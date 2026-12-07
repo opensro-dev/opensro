@@ -17,6 +17,14 @@ in JavaScript.
 - Text read from JMX files is CP949. Decode through the shared reader and
   fold ASCII case only. Empty `RN_RM_*` region banners are shipped data, not a
   bug.
+- An importer lays a file through `write_atomically`
+  (`variant_files.replace_file` calls it), never a raw `write_bytes`,
+  `write_text`, `open(..., "w")` or `shutil` copy: `check:variant-writes`
+  refuses those. The writer names its bytes, so the variant runner records
+  the file without opening it; it replaces by rename, so a file that
+  shares its bytes with the store stays whole; and it leaves an unchanged
+  file alone. A raw write into a file an earlier step laid is refused at
+  run time with the writer's name.
 - A new gate is registered in `tasks/checks.mjs` and added to the `source`
   pipeline when it needs no game data, so CI and the pre-push hook run it.
 - Gates that grandfather existing debt use a ledger that only shrinks (see

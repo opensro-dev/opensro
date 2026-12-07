@@ -25,7 +25,9 @@ package mentor_test
 //	               table stays empty);
 //	disconnect  -> S closing mid-prompt drops the pending invitation;
 //	               a consent from S's NEXT session is a no-op;
-//	refuse      -> the pinned {02 00} (sub_68c4c0 case 7 - NOT guild's
+//	refuse      -> the pinned {02 00}
+//	               (CGInterface_DispatchSimpleMessageBoxResult case 7
+//	               - NOT the guild arm's
 //	               {02 16}) consumes the invitation, commits nothing,
 //	               and the INVITER receives the byte-exact 0x3AC5
 //	               {10, 2, 0x11} rejection notice - the lane's ONE
@@ -82,9 +84,13 @@ import (
 const (
 	campE2EDivision = "global-official"
 	campE2ENameM    = "e2eTcMastr" // level 60 - the master band floor is 0x3c
-	campE2ENameS    = "e2eTcStud"  // level 20 - inside the 0x28 student band
-	campE2ENameO    = "e2eTcOwl"   // level 30 - the second student
-	campE2ENameV    = "e2eTcVet"   // level 41 - OVER the 0x28 student band
+	campE2ENameS    = "e2eTcStud"  // level 20 - inside the apprentice band
+	campE2ENameO    = "e2eTcOwl"   // level 30 - the second apprentice
+	campE2ENameV    = "e2eTcVet"   // level 41 - the assistant band
+	campE2ENameA    = "e2eTcAide"  // level 45 - the second assistant
+	campE2ENameP    = "e2eTcPeer"  // level 50 - past the 2 assistant places
+	campE2ENameD    = "e2eTcDrop"  // level 39 now, 45 at the watermark
+	campE2ENameG    = "e2eTcGran"  // level 65 - at the master floor, no invite class
 	campE2ENameT    = "e2eTcTaru"  // never connects (the offline target)
 	campE2ENameH    = "e2eTcHost"  // level 60 - the cross-dismissal master
 	campE2ENameI    = "e2eTcIvy"   // level 20 - the cross-dismissal target
@@ -117,6 +123,10 @@ type campE2EServer struct {
 	partyRt   *party.Runtime
 	guildInv  *guild.InviteRuntime
 	mentorInv *mentor.InviteRuntime
+	// poses overrides the live pose per character name for the mentor
+	// lane's reach test; everyone else stands together (see the
+	// UseLivePose install in startCampServer).
+	poses map[string]simulation.Spawn
 }
 
 // startCampServer stands the transport up with the bootstrap, party,
@@ -173,9 +183,7 @@ func startCampServer(t *testing.T, dir string, seeds []*enterworld.Character) ca
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.Hub.SetHelloAuth(func([]byte) (transport.AdmissionIdentity, error) {
-		return transport.AdmissionIdentity{AccountID: "test-account", ShardID: "global-official"}, nil
-	})
+	srv.Hub.SetHelloAuth(entryauth.UniqueAccountHelloAuth())
 	entryauth.NewAuthenticatedSessionFixture(t, srv.Hub)
 	directory := presence.NewDirectory(srv.Hub)
 	communitySeeds := community.SeedFramesFunc(directory, deps.Letters)
@@ -196,6 +204,13 @@ func startCampServer(t *testing.T, dir string, seeds []*enterworld.Character) ca
 	})
 	guildInv := guild.NewInviteRuntime(deps, directory)
 	mentorInv := mentor.NewInviteRuntime(deps, directory)
+	poses := map[string]simulation.Spawn{}
+	mentorInv.UseLivePose(func(_ string, character *enterworld.Character) simulation.Spawn {
+		if pose, ok := poses[character.Name]; ok {
+			return pose
+		}
+		return simulation.Spawn{RegionID: 0x6A48, X: 900, Z: 900}
+	})
 	deps.OnCharacterLevelChanged = func(character *enterworld.Character) {
 		mentorInv.NotifyMemberLevel(campE2EDivision, character)
 	}
@@ -229,7 +244,7 @@ func startCampServer(t *testing.T, dir string, seeds []*enterworld.Character) ca
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { campShutdownServer(t, srv) })
-	return campE2EServer{srv: srv, authority: authority, deps: deps, partyRt: partyRt, guildInv: guildInv, mentorInv: mentorInv}
+	return campE2EServer{srv: srv, authority: authority, deps: deps, partyRt: partyRt, guildInv: guildInv, mentorInv: mentorInv, poses: poses}
 }
 
 func campShutdownServer(t *testing.T, srv *transport.Server) {
@@ -276,6 +291,7 @@ func campNextFrame(t *testing.T, c *websocket.Conn, what string) transport.Frame
 		if f.Opcode == transport.OpPing || f.Opcode == transport.OpPong {
 			continue
 		}
+		wiretest.AckRead(t, c, f)
 		return f
 	}
 }
@@ -403,8 +419,9 @@ type campE2EMember struct {
 	level uint8
 }
 
-// campMemberRow appends one member row in the pinned sub_773c60 case-1 /
-// sub_8290e0 read order.
+// campMemberRow appends one member row in the pinned
+// CNetProcess_OnNotification0x3AC5 case-1 /
+// CTrainingCampData_ReadRoster read order.
 func campMemberRow(buf *bytes.Buffer, member campE2EMember) {
 	buf.Write(campU32(member.gid))
 	buf.Write(campU32(member.gid))
@@ -451,7 +468,8 @@ func campOpenAckOracle(localMemberID uint32, members []campE2EMember) []byte {
 	return append([]byte{1}, campSeedOracle(localMemberID, members)[2:]...)
 }
 
-// campOpenCamp gives the master the fee, sends 0x72EC as 702BD0 composes it
+// campOpenCamp gives the master the fee, sends 0x72EC as
+// CGInterface_SendTrainingCampOpen72EC composes it
 // (one u32: the confirm box's UI id, which the server ignores), and asserts
 // the byte-exact 0xB2EC camp record and the 0x30B3 refresh of the balance
 // left after the fee.
@@ -540,7 +558,7 @@ func campAwaitPending(t *testing.T, invites *mentor.InviteRuntime, want int, wha
 func campLevel(v int64) *int64 { return &v }
 
 // TestMentorInviteConsentEndToEndOverWire walks the whole handshake:
-// silent invite refusals (self, offline, over-band target, below-band
+// silent invite refusals (self, offline, no-class target, below-band
 // inviter), the disconnect-mid-prompt drop, the pinned {02 00} refuse
 // with the byte-asserted 0x3AC5 {10,2,0x11} rejection notice toward the
 // inviter, the inviter-disconnect consent invalidation, the {01 01}
@@ -558,18 +576,19 @@ func TestMentorInviteConsentEndToEndOverWire(t *testing.T) {
 		{Name: campE2ENameS, ModelCodename: "CHAR_CH_MAN_ADVENTURER", RaceIndex: race(), Gender: gender(), Level: campLevel(20)},
 		{Name: campE2ENameO, ModelCodename: "CHAR_CH_MAN_ADVENTURER", RaceIndex: race(), Gender: gender(), Level: campLevel(30)},
 		{Name: campE2ENameV, ModelCodename: "CHAR_CH_MAN_ADVENTURER", RaceIndex: race(), Gender: gender(), Level: campLevel(41)},
+		{Name: campE2ENameG, ModelCodename: "CHAR_CH_MAN_ADVENTURER", RaceIndex: race(), Gender: gender(), Level: campLevel(65)},
 		{Name: campE2ENameT, ModelCodename: "CHAR_CH_MAN_ADVENTURER", RaceIndex: race(), Gender: gender(), Level: campLevel(20)},
 	}
 	first := startCampServer(t, dir, seeds)
 	master := campE2ECharacter(t, first.authority, campE2ENameM)
 	stud := campE2ECharacter(t, first.authority, campE2ENameS)
 	owl := campE2ECharacter(t, first.authority, campE2ENameO)
-	vet := campE2ECharacter(t, first.authority, campE2ENameV)
+	gran := campE2ECharacter(t, first.authority, campE2ENameG)
 	taru := campE2ECharacter(t, first.authority, campE2ENameT)
 	gidM := enterworld.ObjectIDForCharacter(master)
 	gidS := enterworld.ObjectIDForCharacter(stud)
 	gidO := enterworld.ObjectIDForCharacter(owl)
-	gidV := enterworld.ObjectIDForCharacter(vet)
+	gidG := enterworld.ObjectIDForCharacter(gran)
 	gidT := enterworld.ObjectIDForCharacter(taru)
 
 	connM := campDialWS(t, first.srv)
@@ -578,9 +597,6 @@ func TestMentorInviteConsentEndToEndOverWire(t *testing.T) {
 	connS := campDialWS(t, first.srv)
 	campHelloWS(t, connS)
 	campEnterWorld(t, connS, campE2ENameS)
-	connV := campDialWS(t, first.srv)
-	campHelloWS(t, connV)
-	campEnterWorld(t, connV, campE2ENameV)
 
 	// ---- a camp is opened at the NPC, never by an invitation ----
 	campSendFrame(t, connM, mentor.OpTCInviteRequest, campU32(gidS))
@@ -595,7 +611,7 @@ func TestMentorInviteConsentEndToEndOverWire(t *testing.T) {
 		t.Fatalf("short-fee 0xB2EC = % X", got)
 	}
 	campOpenCamp(t, connM, first.authority, master, 60)
-	// 4E4680 tests the gold before the camp, so the second try pays again.
+	// The native camp validation tests the gold before the camp, so the second try pays again.
 	refill := int64(mentor.CampOpenFee)
 	first.authority.MutateCharacter(master, "test-refill", func() { master.Gold = &refill })
 	campSendFrame(t, connM, mentor.OpTCOpenRequest, campU32(0x2710))
@@ -605,13 +621,14 @@ func TestMentorInviteConsentEndToEndOverWire(t *testing.T) {
 
 	// ---- silent invite refusals leave the pending table empty ----
 	// Self-invite (the client refuses it before composing - the
-	// sub_702c90 target != data_cedb54 check; a forged one refuses
-	// server-side too), an OFFLINE target (T never connects), an
-	// OVER-BAND target (V at 41 > 0x28), and a below-master-band
-	// INVITER (S at 20 < 0x3c).
+	// NetClient_SendTargetCommand702C90 target != data_cedb54 check;
+	// a forged one refuses
+	// server-side too), an OFFLINE target (T never connects), a
+	// NO-CLASS target (G at 65, at the master floor), and a
+	// below-master-band INVITER (S at 20 < 0x3c).
 	campSendFrame(t, connM, mentor.OpTCInviteRequest, campU32(gidM))
 	campSendFrame(t, connM, mentor.OpTCInviteRequest, campU32(gidT))
-	campSendFrame(t, connM, mentor.OpTCInviteRequest, campU32(gidV))
+	campSendFrame(t, connM, mentor.OpTCInviteRequest, campU32(gidG))
 	campSendFrame(t, connS, mentor.OpTCInviteRequest, campU32(gidO))
 	// The next elicited answer proves all four were processed and
 	// refused silently: nothing rode either stream meanwhile.
@@ -793,11 +810,9 @@ func TestMentorInviteConsentEndToEndOverWire(t *testing.T) {
 	campSendFrame(t, connM2, transport.OpBye, []byte{transport.ByeReasonNormal})
 	campSendFrame(t, connS2, transport.OpBye, []byte{transport.ByeReasonNormal})
 	campSendFrame(t, connO, transport.OpBye, []byte{transport.ByeReasonNormal})
-	campSendFrame(t, connV, transport.OpBye, []byte{transport.ByeReasonNormal})
 	connM2.Close()
 	connS2.Close()
 	connO.Close()
-	connV.Close()
 
 	// ---- reboot: the committed membership persists and the fresh
 	// enter-world reseeds the 0x3AC5 camp state ----
@@ -821,7 +836,7 @@ func TestMentorInviteConsentEndToEndOverWire(t *testing.T) {
 }
 
 // TestMentorInvitePartyGuildOneProposalPerPlayerEndToEnd pins the native
-// one-transaction-per-player rule (46F420) with the party AND guild
+// one-transaction-per-player rule (the native transaction manager) with the party AND guild
 // lanes: while one lane's proposal waits the others refuse, and
 // byte-identical {01 01} accepts route to the lane holding the only
 // pending - MENTOR, then GUILD, then PARTY.
@@ -926,4 +941,42 @@ func TestMentorInvitePartyGuildOneProposalPerPlayerEndToEnd(t *testing.T) {
 	}
 	campSendFrame(t, connH, transport.OpBye, []byte{transport.ByeReasonNormal})
 	campSendFrame(t, connI, transport.OpBye, []byte{transport.ByeReasonNormal})
+}
+
+/*
+================
+TestMentorOpenCampNeedsTheStorageKeeper
+
+Founding an academy needs the storage keeper within reach (#5712):
+with the reach hook answering no, a funded level-60 master gets
+{2, OpenErrInvalidTarget} and keeps every gold piece; with the hook
+answering yes, the same request opens the camp.
+================
+*/
+func TestMentorOpenCampNeedsTheStorageKeeper(t *testing.T) {
+	t.Parallel()
+	race := func() *int64 { v := enterworld.RaceChina; return &v }
+	gender := func() *int64 { v := enterworld.GenderMale; return &v }
+	seeds := []*enterworld.Character{
+		{Name: campE2ENameM, ModelCodename: "CHAR_CH_MAN_ADVENTURER", RaceIndex: race(), Gender: gender(), Level: campLevel(60)},
+	}
+	first := startCampServer(t, t.TempDir(), seeds)
+	master := campE2ECharacter(t, first.authority, campE2ENameM)
+	connM := campDialWS(t, first.srv)
+	campHelloWS(t, connM)
+	campEnterWorld(t, connM, campE2ENameM)
+
+	gold := int64(mentor.CampOpenFee)
+	first.authority.MutateCharacter(master, "test-open-fee", func() { master.Gold = &gold })
+	first.mentorInv.StorageKeeperInReach = func(string, *enterworld.Character) bool { return false }
+	campSendFrame(t, connM, mentor.OpTCOpenRequest, campU32(0x2710))
+	if got := campExpectFrame(t, connM, mentor.OpTCOpenAnswer, "keeperless answer"); !bytes.Equal(got, []byte{2, mentor.OpenErrInvalidTarget}) {
+		t.Fatalf("keeperless 0xB2EC = % X, want [02 %02X]", got, mentor.OpenErrInvalidTarget)
+	}
+	if *master.Gold != gold {
+		t.Fatalf("the keeper refusal moved gold: %d, want %d", *master.Gold, gold)
+	}
+
+	first.mentorInv.StorageKeeperInReach = func(string, *enterworld.Character) bool { return true }
+	campOpenCamp(t, connM, first.authority, master, 60)
 }

@@ -17,42 +17,103 @@ import {
 	type ExtendedQuickslotOptions
 } from "@/engine/foundation/ui/extended-quickslot";
 import { chatBlocks } from "@/engine/foundation/gameplay/chat-blocks";
+import { v1696QuickslotBook, v1696QuickslotRecord } from "@/engine/foundation/ui/v1696-quickslots";
+import {
+	chatHistoryBook,
+	chatHistorySavedBook,
+	storedChatLines,
+	type StoredChatLine
+} from "@/engine/foundation/gameplay/chat-history";
 import {
 	defaultVideoOptions,
 	fitCanvasViewport,
+	surfaceSize,
 	uiPixelScaleFor,
 	videoOptions,
 	type VideoOptions
 } from "@/engine/foundation/rendering/video-options";
 import { defaultInputOptions, inputOptions, virtualKey, type InputOptions } from "@/engine/foundation/ui/input-options";
 import { createLayoutKeys } from "@/engine/foundation/ui/layout-keys";
-import { cameraDragButtons, shortcutButton } from "@/engine/foundation/ui/mouse-modes";
+import { cameraDragButtons, worldMousedownActions } from "@/engine/foundation/ui/mouse-modes";
+import { createPlayerActionPress } from "@/engine/foundation/ui/player-action-menu";
 import { sightMode, type SightMode } from "@/engine/foundation/rendering/camera-options";
 import { initialAudioOptions, audioOptions, type AudioOptions } from "@/engine/foundation/audio/options";
 import { cameraWheelDelta } from "@/engine/foundation/rendering/camera-wheel";
 import { createTouchCamera, type TouchCameraOutput } from "@/engine/foundation/rendering/touch-camera";
 import {
 	EXPERIMENTAL_STORAGE_KEY,
+	FIRST_EXPERIMENTAL_STORAGE_KEY,
+	FOURTH_EXPERIMENTAL_STORAGE_KEY,
 	PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
+	SECOND_EXPERIMENTAL_STORAGE_KEY,
 	experimentalOptions,
+	previewInterfaceOption,
 	storedExperimentalOptions,
 	uiScaleFactor,
 	type ExperimentalOptions
 } from "@/engine/foundation/ui/experimental-options";
 import { gameOptions, initialGameOptions, type GameOptions } from "@/engine/foundation/gameplay/game-options";
+import {
+	uniqueNotifyBook,
+	uniqueNotifySavedBook,
+	type UniqueNotifySettings
+} from "@/engine/foundation/gameplay/unique-status";
 import { windowPositions, type WindowPositions } from "@/engine/foundation/ui/window-positions";
 import { createUiBridge } from "./ui/ui";
 import { createTelemetry } from "./telemetry";
+import { createFeaturesMenu } from "./features-menu";
 import { createKeepAwake } from "./keep-awake";
 import { createCursor } from "./ui/cursor";
 import type { UiEvent, UiSemantics } from "@/engine/contracts/ui";
 import type { RawInput, WorldClickInput } from "@/engine/contracts/input";
-import type { Platform } from "@/engine/contracts/runtime";
+import type { Platform, ReleaseNotice } from "@/engine/contracts/runtime";
 import type { AssetProgress } from "@/engine/contracts/assets";
 import { loadingDetailText } from "@/engine/foundation/ui/loading-detail";
 
 // How often the loading detail line may change while only its rate moves.
 const LOADING_DETAIL_REFRESH_MS = 250;
+
+// The update prompt's line for each shown notice (presentUpdate). "updating"
+// names no click: a reload before the page moves would be refused again.
+const UPDATE_NOTICE_TEXT = {
+	updating: "Silkroad Online is being updated. The game continues on its own in a moment.",
+	newer: "Silkroad Online has been updated. Refresh to continue playing."
+} as const;
+
+// The tab's last automatic reload (sessionStorage), and the gap within which a
+// second one is refused: a page that reloads and is still served the old
+// release must not loop.
+const RELEASE_RELOAD_KEY = "sro-release-reload-ms";
+const RELEASE_RELOAD_GAP_MS = 60 * 1000;
+// The character this tab last entered (sessionStorage): a session
+// restore resumes it, and only it, so a second tab of one browser is
+// offered character select instead of the first tab's character (#5496).
+const TAB_CHARACTER_KEY = "sro-tab-character";
+const V1696_QUICKSLOT_KEY = "sro:v1696:quickslots:1"; // Port-only, not native (v1.696 interface, #5118): scoped bindings.
+// Maximum right-click travel in CSS pixels before it is a camera drag.
+const PLAYER_MENU_CLICK_SLOP = 4;
+const SECONDARY_MOUSE_BUTTON = 2;
+
+/*
+================
+takeReleaseReload
+
+True, and stamps the tab, when no automatic reload ran in the last
+RELEASE_RELOAD_GAP_MS. Storage can throw (a private window, blocked site
+data); then the reload is refused and the player gets the Refresh button,
+the safe side of a loop.
+================
+*/
+function takeReleaseReload( nowMs: number ): boolean {
+	try {
+		const last = Number( sessionStorage.getItem( RELEASE_RELOAD_KEY ) );
+		if ( Number.isFinite( last ) && last > 0 && nowMs - last < RELEASE_RELOAD_GAP_MS ) return false;
+		sessionStorage.setItem( RELEASE_RELOAD_KEY, String( nowMs ) );
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 /*
 ================
@@ -71,7 +132,9 @@ export function createPlatform(
 	onUi: ( event: UiEvent ) => void = () => {},
 	blocksUi: ( x: number, y: number ) => boolean = () => false,
 	onWorldClick: ( x: number, y: number, click?: WorldClickInput ) => void = () => {},
-	onWorldHover: ( point: readonly [number, number] | null ) => void = () => {}
+	onWorldHover: ( point: readonly [number, number] | null ) => void = () => {},
+	placementArmed: () => boolean = () => false,
+	onWorldPlayerMenu: ( x: number, y: number, uiX: number, uiY: number ) => void = () => {}
 ): Platform {
 	const lifetime = new AbortController();
 	let lastUi: UiSemantics | null = null;
@@ -79,6 +142,10 @@ export function createPlatform(
 	// clientWidth every frame forces a synchronous layout whenever the UI
 	// touched the DOM that frame (a trace showed it among the top costs).
 	const canvasBox = { width: canvas.clientWidth, height: canvas.clientHeight };
+	// Backing pixels per CSS pixel: devicePixelRatio unless surfaceSize
+	// clamped the store (#4028); pointer mapping and the UI scale use it so a
+	// click lands on what the clamped frame drew there.
+	let surfacePixelRatio = devicePixelRatio;
 	const canvasObserver = typeof ResizeObserver === "undefined" ?
 		null :
 		new ResizeObserver( refreshCanvasBox );
@@ -130,6 +197,86 @@ export function createPlatform(
 		status.value = "Experimental options could not be restored: " + String( error );
 	}
 	onUi( { kind: "experimental-preferences", value: experimental } );
+	// Port-only (#3531): the Unique Status window's notify book,
+	// character name to its list. A corrupt record restores as empty.
+	const uniqueNotifyKey = "sro:v1150:unique-notify:1";
+	let uniqueNotify: Readonly<Record<string, UniqueNotifySettings>> = {};
+	try {
+		const stored = localStorage.getItem( uniqueNotifyKey );
+		if ( stored !== null ) uniqueNotify = uniqueNotifyBook( JSON.parse( stored ) );
+	} catch ( error ) {
+		status.value = "Unique notify list could not be restored: " + String( error );
+	}
+	/*
+	================
+	storedUniqueNotifyBook
+
+	The book the store holds now (#4433): another tab (the website's
+	/uniques page writes the same record) may have saved since this
+	tab loaded, so saves and cross-tab edits re-read instead of
+	trusting the copy above. A corrupt record reads as the book we
+	already hold, so a bad write never shrinks it here.
+	================
+	*/
+	function storedUniqueNotifyBook(): Readonly<Record<string, UniqueNotifySettings>> {
+		try {
+			const stored = localStorage.getItem( uniqueNotifyKey );
+			return stored === null ? {} : uniqueNotifyBook( JSON.parse( stored ) );
+		} catch {
+			return uniqueNotify;
+		}
+	}
+	// A save in another tab reaches this one without a reload (#4433);
+	// our own writes never fire this event in the tab that made them.
+	addEventListener( "storage", ( event: StorageEvent ) => {
+		if ( event.key !== null && event.key !== uniqueNotifyKey ) return;
+		uniqueNotify = storedUniqueNotifyBook();
+	}, { signal: lifetime.signal } );
+	// Port-only (chat-history.ts; default by owner decision 2026-11-26):
+	// the chat lines the browser keeps per character across a reload,
+	// scope to lines. The worker never touches storage: the runtime
+	// saves the presented log here and offers a character's record back
+	// ahead of its entry. A corrupt record restores as empty.
+	const chatHistoryKey = "sro:v1150:chat-history:1";
+	let chatHistory: Readonly<Record<string, readonly StoredChatLine[]>> = {};
+	try {
+		const stored = localStorage.getItem( chatHistoryKey );
+		if ( stored !== null ) chatHistory = chatHistoryBook( JSON.parse( stored ) );
+	} catch ( error ) {
+		status.value = "Chat history could not be restored: " + String( error );
+	}
+	/*
+	================
+	storedChatHistoryBook
+
+	The book the store holds now (#4433's rule, as the notify book):
+	saves re-read instead of trusting the copy above, so a record
+	another tab wrote since this tab loaded survives; a corrupt record
+	reads as the book we already hold.
+	================
+	*/
+	function storedChatHistoryBook(): Readonly<Record<string, readonly StoredChatLine[]>> {
+		try {
+			const stored = localStorage.getItem( chatHistoryKey );
+			return stored === null ? {} : chatHistoryBook( JSON.parse( stored ) );
+		} catch {
+			return chatHistory;
+		}
+	}
+	/*
+	================
+	storedV1696QuickslotBook
+	================
+	*/
+	function storedV1696QuickslotBook(): ReturnType<typeof v1696QuickslotBook> {
+		// Port-only, not native (v1.696 interface, #5118): corrupt storage restores an empty book.
+		try {
+			const stored = localStorage.getItem( V1696_QUICKSLOT_KEY );
+			return stored === null ? Object.create( null ) : v1696QuickslotBook( JSON.parse( stored ) );
+		} catch {
+			return Object.create( null );
+		}
+	}
 	const preferenceKey = "sro:v1150:game-options:1";
 	let preferences = initialGameOptions();
 	try {
@@ -211,7 +358,8 @@ export function createPlatform(
 	================
 	*/
 	function displayScale(): number {
-		return uiPixelScale() / devicePixelRatio * uiScaleFactor( experimental ); // UI size: 1 at native 100
+		// uiPixelScale reads the viewport first, so the ratio is this frame's.
+		return uiPixelScale() / surfacePixelRatio * uiScaleFactor( experimental ); // UI size: 1 at native 100
 	}
 	/*
 	================
@@ -227,7 +375,7 @@ export function createPlatform(
 	function uiPixelScale(): number {
 		if ( video.displaySize ) return 1;
 		const physical = readViewport();
-		return uiPixelScaleFor( physical.width, physical.height, devicePixelRatio );
+		return uiPixelScaleFor( physical.width, physical.height, surfacePixelRatio );
 	}
 	/*
 	================
@@ -360,12 +508,14 @@ export function createPlatform(
 	let onlineAgain = false;
 	// A newer release is live: like a native client the gateway sends to the
 	// patcher, the outdated page stops playing until it reloads.
-	let updateRequired = false;
+	let updateNoticeShown: ReleaseNotice = "none";
 	window.addEventListener( "online", () => {
 		onlineAgain = true;
 	}, { signal: lifetime.signal } );
 	const updateNotice = document.getElementById( "update-notice" );
-	updateNotice?.querySelector( "button" )?.addEventListener( "click", () => location.reload(), {
+	const updateText = updateNotice?.querySelector( "span" );
+	const updateButton = updateNotice?.querySelector( "button" );
+	updateButton?.addEventListener( "click", () => location.reload(), {
 		signal: lifetime.signal
 	} );
 	document.addEventListener( "visibilitychange", () => {
@@ -417,6 +567,9 @@ export function createPlatform(
 	// The login screen's project credit (index.html #title-credit), hidden
 	// everywhere else.
 	const titleCredit = document.getElementById( "title-credit" );
+	// The Features button beside the minimap (features-menu.ts): a chosen
+	// entry goes to ui.ts as an ordinary activate.
+	const featuresMenu = createFeaturesMenu( fpsChip, id => onUi( { kind: "activate", id } ), lifetime.signal );
 	const keepAwake = createKeepAwake();
 	const telemetry = createTelemetry( {
 		enabled: experimental.developerDiagnostics,
@@ -434,13 +587,21 @@ export function createPlatform(
 		experimental = experimentalOptions( value );
 		try {
 			localStorage.setItem( experimentalKey, JSON.stringify( experimental ) );
+			localStorage.removeItem( FOURTH_EXPERIMENTAL_STORAGE_KEY );
 			localStorage.removeItem( PREVIOUS_EXPERIMENTAL_STORAGE_KEY );
+			localStorage.removeItem( SECOND_EXPERIMENTAL_STORAGE_KEY );
+			localStorage.removeItem( FIRST_EXPERIMENTAL_STORAGE_KEY );
 			localStorage.removeItem( "sro.developerDiagnostics" );
 		} catch ( error ) {
 			status.value = "Experimental options could not be saved: " + String( error );
 		}
 		telemetry.setDiagnostics( experimental.developerDiagnostics );
 		onUi( { kind: "experimental-preferences", value: experimental } );
+	}
+	// Port-only, not native (v1.696 interface, #5118): the developer preview switch, hidden in beta.
+	const interfacePreview = import.meta.env.MODE === "beta" ? null : previewInterfaceOption( location.search );
+	if ( interfacePreview !== null && interfacePreview !== experimental.v1696Interface ) {
+		saveExperimentalOptions( { ...experimental, v1696Interface: interfacePreview } );
 	}
 	window.addEventListener( "pointerdown", onGesture, { signal: lifetime.signal, capture: true } );
 	window.addEventListener( "pagehide", onClose, { signal: lifetime.signal } );
@@ -476,6 +637,63 @@ export function createPlatform(
 		signal: lifetime.signal
 	} );
 	let uiPointer = false;
+	let playerMenuPress: { x: number; y: number; moved: boolean; } | null = null;
+	// Port-only, not native (#3924): the default interface's left-click
+	// player menu press, told from a drag by the foundation's slop.
+	const playerActionPress = createPlayerActionPress();
+	window.addEventListener( "blur", () => {
+		playerMenuPress = null;
+		playerActionPress.cancel();
+	}, { signal: lifetime.signal } );
+	window.addEventListener( "mousemove", event => {
+		playerActionPress.move( event.clientX, event.clientY );
+		if ( !playerMenuPress ) return;
+		if (
+			Math.hypot( event.clientX - playerMenuPress.x, event.clientY - playerMenuPress.y ) > PLAYER_MENU_CLICK_SLOP
+		) {
+			playerMenuPress.moved = true;
+		}
+	}, { signal: lifetime.signal } );
+	// Port-only, not native (v1.696 interface, #5118): release a stationary right-click as a player-menu pick.
+	window.addEventListener( "mouseup", event => {
+		if ( event.button !== SECONDARY_MOUSE_BUTTON || !playerMenuPress ) return;
+		const press = playerMenuPress;
+		playerMenuPress = null;
+		if ( press.moved || Math.hypot( event.clientX - press.x, event.clientY - press.y ) > PLAYER_MENU_CLICK_SLOP ) {
+			return;
+		}
+		if ( event.target !== canvas || !experimental.v1696Interface || bindings.mouseMode !== 0 || placementArmed() ) {
+			return;
+		}
+		const [uiX, uiY] = uiPoint( event ), box = canvas.getBoundingClientRect();
+		if ( blocksUi( uiX, uiY ) || box.width <= 0 || box.height <= 0 ) return;
+		if (
+			event.clientX < box.left || event.clientX >= box.right || event.clientY < box.top ||
+			event.clientY >= box.bottom
+		) return;
+		onWorldPlayerMenu( (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height, uiX, uiY );
+	}, { signal: lifetime.signal } );
+	// Port-only, not native (#3924): release a stationary left click as a
+	// player-menu pick while the Experimental row is on. The press already
+	// selected on its way down (67CCA0); only the menu waits for the
+	// release, so a drag - of the camera or of anything else - never opens
+	// it, and a Shift+click keeps its native whisper.
+	window.addEventListener( "mouseup", event => {
+		if ( event.button !== 0 ) return;
+		if ( event.shiftKey ) {
+			playerActionPress.cancel();
+			return;
+		}
+		if ( !playerActionPress.release( event.clientX, event.clientY ) ) return;
+		if ( event.target !== canvas || !experimental.playerMenuOnClick || placementArmed() ) return;
+		const [uiX, uiY] = uiPoint( event ), box = canvas.getBoundingClientRect();
+		if ( blocksUi( uiX, uiY ) || box.width <= 0 || box.height <= 0 ) return;
+		if (
+			event.clientX < box.left || event.clientX >= box.right || event.clientY < box.top ||
+			event.clientY >= box.bottom
+		) return;
+		onWorldPlayerMenu( (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height, uiX, uiY );
+	}, { signal: lifetime.signal } );
 	const timeMs = () => performance.timeOrigin + performance.now();
 	// Owner-authorized port-only mobile gestures. Only the game surface opts
 	// out of browser pan/zoom; DOM editors and UI controls keep their own input.
@@ -570,16 +788,36 @@ export function createPlatform(
 		) return;
 		const r = canvas.getBoundingClientRect(), x = event.clientX - r.left, y = event.clientY - r.top;
 		const blocked = blocksUi( ...uiPoint( event ) );
+		// Port-only, not native: an armed Magic POP summon-flower placement
+		// takes the secondary button as its cancel, and the mode's shortcut
+		// button (1 in mode 0, 2 in mode 1) must not also fire quickslot 0:
+		// a cancel sends nothing.
+		const actions = worldMousedownActions( bindings.mouseMode, event.button, blocked, placementArmed() );
+		// Port-only, not native (v1.696 interface, #5118): a right click can open a player menu.
+		if (
+			experimental.v1696Interface && event.button === SECONDARY_MOUSE_BUTTON && !blocked &&
+			!actions.cancel && !actions.shortcut && !placementArmed()
+		) {
+			playerMenuPress = { x: event.clientX, y: event.clientY, moved: false };
+		}
+		// Port-only, not native (#3924): a left press can open the player
+		// menu on its release, while the Experimental row is on.
+		if ( experimental.playerMenuOnClick && event.button === 0 && !blocked && !placementArmed() ) {
+			playerActionPress.down( event.clientX, event.clientY );
+		}
+		if ( actions.cancel ) onUi( { kind: "activate", id: "summon-flower-cancel" } );
 		// 67CCA0: the mode's shortcut button uses quickslot 0 (CIFUnderBar
 		// 0x204 in mode 1, 0x207 in mode 0); the other button orbits.
-		if ( event.button === shortcutButton( bindings.mouseMode ) && !blocked ) {
-			onUi( { kind: "activate", id: "hotbar:0" } );
-		}
+		if ( actions.shortcut ) onUi( { kind: "activate", id: "hotbar:0" } );
 		// A wheel click is a game button: the browser must not start its
 		// auto-scroll on the canvas.
 		if ( event.button === 1 ) event.preventDefault();
 		if ( event.button === 0 && !blocked && r.width > 0 && r.height > 0 ) {
-			onWorldClick( x / r.width, y / r.height, { shift: event.shiftKey, alt: event.altKey } );
+			onWorldClick( x / r.width, y / r.height, {
+				shift: event.shiftKey,
+				alt: event.altKey,
+				ctrl: event.ctrlKey
+			} );
 		}
 	}, { signal: lifetime.signal } );
 	canvas.addEventListener( "dblclick", event => {
@@ -595,10 +833,15 @@ export function createPlatform(
 	canvas.addEventListener( "pointercancel", event => {
 		if ( event.pointerType === "touch" ) touchCamera.up( event.pointerId );
 		uiPointer = false;
+		playerMenuPress = null;
+		playerActionPress.cancel();
 		onInput( { kind: "release", timeMs: timeMs() } );
 	}, { signal: lifetime.signal } );
 	const layoutKeys = createLayoutKeys();
+	let altDigitsClaimed = false; // Port-only, not native (v1.696 interface, #5118): second-bar shortcuts.
 	window.addEventListener( "keydown", event => {
+		// Port-only, not native (v1.696 interface, #5118): suppress browser shortcuts while the second bar owns them.
+		if ( altDigitsClaimed && event.altKey && /^Digit[0-9]$/.test( event.code ) ) event.preventDefault();
 		if (
 			/^F([1-9]|1[0-2])$/.test( event.code ) && event.code !== "F5" && event.code !== "F11" &&
 			event.code !== "F12"
@@ -606,8 +849,8 @@ export function createPlatform(
 	}, { signal: lifetime.signal, capture: true } );
 	window.addEventListener( "keydown", event => {
 		if ( !event.code || event.isComposing || event.keyCode === 229 ) return;
-		// The update prompt holds focus; Enter reaches its Refresh button.
-		if ( updateRequired ) return;
+		// The update prompt holds the keys; Enter reaches its Refresh button.
+		if ( updateNoticeShown !== "none" ) return;
 		// A letter is the one the layout prints on the key, as native VKs are.
 		const code = layoutKeys.down( event.code, event.key ), vk = virtualKey( code );
 		if (
@@ -616,7 +859,16 @@ export function createPlatform(
 				event.code !== "F12")
 		) event.preventDefault();
 		if ( !event.repeat ) onGesture();
-		if ( !event.repeat ) onUi( { kind: "key", code, shift: event.shiftKey, ctrl: event.ctrlKey } );
+		if ( !event.repeat ) {
+			onUi( {
+				kind: "key",
+				code,
+				shift: event.shiftKey,
+				ctrl: event.ctrlKey,
+				space: layoutKeys.held( "Space" ),
+				...(event.altKey ? { alt: true } : {}) // Port-only, not native (v1.696 interface, #5118): second-bar modifier.
+			} );
+		}
 		if ( !event.repeat ) {
 			onInput( { kind: "key", code, down: true, timeMs: timeMs() } );
 		}
@@ -665,13 +917,47 @@ export function createPlatform(
 		const fit = fitCanvasViewport( window, video.displaySize, pinVisualViewport ), box = canvasSize();
 		const width = fit.pinned || box.width <= 0 ? fit.width : box.width,
 			height = fit.pinned || box.height <= 0 ? fit.height : box.height;
-		viewport.width = Math.max( 1, Math.round( width * devicePixelRatio ) );
-		viewport.height = Math.max( 1, Math.round( height * devicePixelRatio ) );
+		// Clamped to what the device can configure (#4028).
+		const full = Math.max( 1, Math.round( width * devicePixelRatio ) ),
+			surface = surfaceSize( full, Math.max( 1, Math.round( height * devicePixelRatio ) ) );
+		viewport.width = surface.width;
+		viewport.height = surface.height;
+		surfacePixelRatio = devicePixelRatio * surface.width / full;
 		return viewport;
 	}
 	return {
 		displayScale,
 		saveExperimentalOptions,
+		/*
+		================
+		claimAltDigits
+		================
+		*/
+		claimAltDigits( on: boolean ) {
+			// Port-only, not native (v1.696 interface, #5118): reserve Alt digits only while owned.
+			altDigitsClaimed = on;
+		},
+		// Port-only (#3531): the Unique Status window's notify book.
+		uniqueNotifyBook: () => uniqueNotify,
+		/*
+		================
+		saveUniqueNotify
+
+		One character's saved notify list joins the book and persists.
+		================
+		*/
+		saveUniqueNotify( character: string, value: UniqueNotifySettings ) {
+			if ( !character ) return;
+			// Re-read before writing (#4433): the website's /uniques
+			// page writes the same record, and writing this tab's
+			// stale in-memory book would silently erase its saves.
+			uniqueNotify = uniqueNotifySavedBook( storedUniqueNotifyBook(), character, value );
+			try {
+				localStorage.setItem( uniqueNotifyKey, JSON.stringify( uniqueNotify ) );
+			} catch ( error ) {
+				status.value = "Unique notify list could not be saved: " + String( error );
+			}
+		},
 		/*
 		================
 		saveCameraWaypoints
@@ -681,6 +967,16 @@ export function createPlatform(
 		*/
 		saveCameraWaypoints( text: string ) {
 			bridge.saveCameraWaypoints( text );
+		},
+		/*
+		================
+		pickCrestImage
+
+		The UI bridge owns the DOM pick behind the crest register (#2282).
+		================
+		*/
+		pickCrestImage() {
+			return bridge.pickCrestImage();
 		},
 		/*
 		================
@@ -768,6 +1064,89 @@ export function createPlatform(
 		},
 		/*
 		================
+		chatHistory
+
+		The lines the browser kept for one scope (chat-history.ts),
+		re-read so another tab's saves are honoured.
+		================
+		*/
+		chatHistory( scope: string ) {
+			return storedChatHistoryBook()[scope] ?? [];
+		},
+		/*
+		================
+		tabCharacter
+
+		The character this tab last entered (#5496), or undefined when
+		the tab never entered one or storage refused.
+		================
+		*/
+		tabCharacter() {
+			try {
+				return sessionStorage.getItem( TAB_CHARACTER_KEY ) || undefined;
+			} catch {
+				return undefined;
+			}
+		},
+		/*
+		================
+		saveTabCharacter
+
+		The mark is the tab's own (sessionStorage), so it survives the
+		tab's reload and never reaches another tab (#5496). A tab that
+		cannot keep it simply gets character select after a restore.
+		================
+		*/
+		saveTabCharacter( name: string ) {
+			try {
+				sessionStorage.setItem( TAB_CHARACTER_KEY, name );
+			} catch {
+				// Character select is the safe side of a refused store.
+			}
+		},
+		/*
+		================
+		v1696Quickslots
+		================
+		*/
+		v1696Quickslots( scope: string ) {
+			// Port-only, not native (v1.696 interface, #5118): read only on demand.
+			return storedV1696QuickslotBook()[scope] ?? null;
+		},
+		/*
+		================
+		saveV1696Quickslots
+		================
+		*/
+		saveV1696Quickslots( scope: string, value: unknown ) {
+			// Port-only, not native (v1.696 interface, #5118): preserve other character scopes.
+			try {
+				const book = storedV1696QuickslotBook();
+				book[scope] = v1696QuickslotRecord( value );
+				localStorage.setItem( V1696_QUICKSLOT_KEY, JSON.stringify( book ) );
+			} catch ( error ) {
+				status.value = "Quickslots could not be saved: " + String( error );
+			}
+		},
+		/*
+		================
+		saveChatHistory
+
+		One scope's presented log joins the stored book; the save
+		re-reads first (#4433), so it never erases another scope or
+		another tab's newer record.
+		================
+		*/
+		saveChatHistory( scope: string, lines: readonly import("@/engine/contracts/gameplay").ChatLine[] ) {
+			chatHistory = chatHistorySavedBook( storedChatHistoryBook(), scope, storedChatLines( lines ) );
+			try {
+				localStorage.setItem( chatHistoryKey, JSON.stringify( chatHistory ) );
+			} catch ( error ) {
+				status.value = "Chat history could not be saved: " + String( error );
+			}
+		},
+		/*
+		================
 		saveGameOptions
 		================
 		*/
@@ -818,6 +1197,7 @@ export function createPlatform(
 			lastUi = state;
 			bridge.present( state );
 			if ( titleCredit && titleCredit.hidden === !!state.titleCredit ) titleCredit.hidden = !state.titleCredit;
+			featuresMenu.present( state.featureMenu );
 			if ( fpsChip ) {
 				const scale = displayScale(),
 					right = state.hudCorner ? Math.max( 4, canvasSize().width - state.hudCorner[0] * scale + 6 ) : 8,
@@ -981,19 +1361,31 @@ export function createPlatform(
 		presentUpdate
 		================
 		*/
-		presentUpdate( newer ) {
+		presentUpdate( requested ) {
 			// An outdated page cannot keep playing (its next scene may name files
 			// the release replaced), so the prompt covers the game and takes the
-			// keys. The reload itself is the player's click.
+			// keys. A page still in session reloads on the player's click; a
+			// refused one reloads itself once, unless it already did moments ago
+			// (a cache that still serves the old page), when it offers the click.
 			// Called every frame: write only a change. Assigning hidden, even to its
 			// current value, invalidates style (1.8 ms a frame in a trace).
-			if ( updateNotice && updateNotice.hidden === newer ) updateNotice.hidden = !newer;
-			if ( newer === updateRequired ) return;
-			updateRequired = newer;
-			if ( !newer ) return;
-			uiPointer = false;
-			onInput( { kind: "release", timeMs: timeMs() } );
-			updateNotice?.querySelector( "button" )?.focus();
+			const notice = requested === "reload" && !takeReleaseReload( Date.now() ) ? "newer" : requested;
+			if ( notice === updateNoticeShown ) return;
+			const wasShown = updateNoticeShown !== "none";
+			updateNoticeShown = notice;
+			if ( notice === "reload" ) {
+				location.reload();
+				return;
+			}
+			if ( updateNotice ) updateNotice.hidden = notice === "none";
+			if ( notice === "none" ) return;
+			if ( updateText ) updateText.textContent = UPDATE_NOTICE_TEXT[notice];
+			if ( updateButton ) updateButton.hidden = notice !== "newer";
+			if ( !wasShown ) {
+				uiPointer = false;
+				onInput( { kind: "release", timeMs: timeMs() } );
+			}
+			if ( notice === "newer" ) updateButton?.focus();
 		},
 		/*
 		================

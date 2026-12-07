@@ -1,15 +1,15 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { bootPlayableSession } from "./helpers/playable-session.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 
 test( "native clothing freeze and action refresh through the real presenter and GPU", { timeout: 180000 }, async () => {
 	const out = "temp/artifacts/action-refresh-browser";
 	await mkdir( out, { recursive: true } );
-	const roster = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/char/roster.json", "utf8" ) );
+	const roster = readPublishedAssetJsonSync( "/assets/char/roster.json" );
 	const { browser, page } = await launchProbeBrowser(), evidence = { errors: [], cases: [] };
 	try {
 		await holdProbeRuntime( page );
@@ -36,9 +36,9 @@ test( "native clothing freeze and action refresh through the real presenter and 
 			const body =
 				source.replace( "export function createCharacterPresentation(", "function observedPresentation(" ) + `
 export function createCharacterPresentation(...args){
- const assets=args[0],jobs=new Map();args[0]={...assets,request(...params){const id=assets.request(...params);jobs.set(id,params[0]);return id;},take(id){const row=assets.take(id);if(row?.kind==='bytes'&&jobs.get(id)?.endsWith('/char/roster.json')){const value=JSON.parse(new TextDecoder().decode(row.buffer));value.dress.defaultWearLanguage=0;return {...row,buffer:new TextEncoder().encode(JSON.stringify(value)).buffer};}return row;}};
- const renderer=args[1];args[1]={...renderer,setCharacterActors(rows){globalThis.__refreshActors=rows;renderer.setCharacterActors(rows);},setFootprints(rows){globalThis.__refreshFeet=rows;renderer.setFootprints(rows);}};
- args[5]=()=> 'SNOW';const owner=observedPresentation(...args);
+ const assets=args[0].assets,jobs=new Map();args[0].assets={...assets,request(...params){const id=assets.request(...params);jobs.set(id,params[0]);return id;},take(id){const row=assets.take(id);if(row?.kind==='bytes'&&jobs.get(id)?.endsWith('/char/roster.json')){const value=JSON.parse(new TextDecoder().decode(row.buffer));value.dress.defaultWearLanguage=0;return {...row,buffer:new TextEncoder().encode(JSON.stringify(value)).buffer};}return row;}};
+ const renderer=args[0].renderer;args[0].renderer={...renderer,setCharacterActors(rows,portraits,clocks){globalThis.__refreshActors=rows.map(a=>({...a,...clocks?.get(a)}));renderer.setCharacterActors(rows,portraits,clocks);},setFootprints(rows){globalThis.__refreshFeet=rows;renderer.setFootprints(rows);}};
+ args[0].soundSurface=()=> 'SNOW';const owner=observedPresentation(...args);
  return {...owner,step(entities,gameplay,...rest){const f=globalThis.__refreshFixture;rest[9]=f?.shard??'Server#$T';if(f&&gameplay){entities=entities.map(e=>e.gid===gameplay.localGid?{...e,refObjId:f.refObjId,equipment:f.equipment??[],avatars:f.avatars??[],movementMode:f.mode??3,mountedOn:undefined,appearanceState:[1,0,0]}:e);gameplay={...gameplay,inventory:f.equipment??[],moving:f.moving??false,movementRevision:f.revision??0};rest[9]=f.shard??'Server#$T';}const result=owner.step(entities,gameplay,...rest);globalThis.__refreshError=owner.error();return result;}};}`;
 			await route.fulfill( { response, body, contentType: "application/javascript" } );
 		} );

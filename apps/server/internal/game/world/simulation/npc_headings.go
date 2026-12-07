@@ -54,6 +54,16 @@ func npcPlacementHeading(code string, region uint16, x, y, z float64) (uint16, b
 	if heading, found := supplementalNPCHeadings[key]; found {
 		return heading, true
 	}
-	heading, found := alexandriaNPCHeadings[key]
+	if heading, found := alexandriaNPCHeadings[key]; found {
+		return heading, true
+	}
+	// The arena officers' stands (npc_headings_arena.go), stood only with
+	// SRO_BATTLE_ARENA or SRO_STYRIA_CLASH.
+	if heading, found := arenaOfficerNPCHeadings[key]; found {
+		return heading, true
+	}
+	// Arabia town placements (npc_headings_arabia.go), present only with
+	// SRO_ARABIA: ISRO-R headings, plus 9 port-only inferred rows.
+	heading, found := arabiaNPCHeadings[key]
 	return heading, found
 }

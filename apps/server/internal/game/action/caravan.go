@@ -28,7 +28,7 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-// cargoGoodsWildcard is CGObjCOS_HasAnyTradeGoods' query word 0x046C:
+// cargoGoodsWildcard is the reference server's any-trade-goods query word 0x046C:
 // TID 3.3.8 with a zero (wildcard) TID4.
 const cargoGoodsWildcard uint16 = 0x046c
 
@@ -48,9 +48,9 @@ func (rt *Runtime) caravanRoll() caravan.Roll {
 ================
 registerCaravan
 
-CaravanManager_RegisterCaravan through its callers: a summoned transport
-already carrying goods (4FA861), cargo picked up or loaded into a vehicle
-(4E9676). INFERENCE: v1.150 also loads a transport by buying into it or
+The reference server registers a caravan through its callers: a summoned transport
+already carrying goods, cargo picked up or loaded into a vehicle
+(the item-move result). INFERENCE: v1.150 also loads a transport by buying into it or
 moving goods from the bag, which the v1.188 caller list does not name;
 registering there too is safe because an existing caravan keeps its timer
 and every fire revalidates the cargo.
@@ -85,7 +85,7 @@ func (rt *Runtime) registerCaravanForMove(division string, c *enterworld.Charact
 ================
 advanceCaravans
 
-CaravanManager_Tick (60C684): advance every caravan by the elapsed time,
+The reference server's caravan tick: advance every caravan by the elapsed time,
 then fire the due ones outside the registry lock (they take division
 locks) and drop those that no longer validate.
 ================
@@ -125,8 +125,8 @@ func (rt *Runtime) dueCaravans(nowMs int64) ([]caravan.Entry, error) {
 ================
 fireCaravan
 
-Caravan_Tick after the timer (60BC80): validate the trader and vehicle
-(60BD40) and, when the vehicle stands in a battlefield region, spawn the
+The reference server's per-caravan tick after the timer: validate the trader and vehicle
+and, when the vehicle stands in a battlefield region, spawn the
 bandits. False removes the caravan.
 ================
 */
@@ -147,14 +147,37 @@ func (rt *Runtime) fireCaravan(entry caravan.Entry, nowMs int64) bool {
 	if err := rt.spawnCaravanBandits(entry.Division, c, vehicle, nowMs); err != nil {
 		log.Warnf("caravan: bandits for %s: %v", c.Name, err)
 	}
+	if rt.takeHonorAmbush(c) {
+		// Port-only, not native (#3530): the honor run's rolled ambush
+		// meets the caravan on the same road, beside the native pack.
+		if err := rt.spawnHonorAmbush(entry.Division, c, vehicle, nowMs); err != nil {
+			log.Warnf("caravan: honor ambush for %s: %v", c.Name, err)
+		}
+	}
 	return true
+}
+
+/*
+================
+spawnHonorAmbush
+
+The honor run's bandit pack (#3530): honorAmbushBandits more bandits
+of the caravan's own tables around the vehicle, through the native
+pack spawn - real monsters of the fight the native ambush already
+fights, so a caravan that cannot fight them loses its cargo the
+native way (the death drop), and the honor ledger pays nothing for
+them: the ambush is a run's risk, never a score.
+================
+*/
+func (rt *Runtime) spawnHonorAmbush(division string, c *enterworld.Character, vehicle simulation.Spawn, nowMs int64) error {
+	return rt.spawnBanditPack(division, c, vehicle, nowMs, honorAmbushBandits)
 }
 
 /*
 ================
 spawnCaravanBandits
 
-Caravan_SpawnBandits (60BF30), in native draw order: the tier and star
+The reference server's bandit spawn, in native draw order: the tier and star
 rating from the cargo, the bandit count (capped by the shard's setting),
 the tactics, then per bandit its level, reference, heading and champion
 roll.
@@ -162,15 +185,15 @@ roll.
 */
 func (rt *Runtime) spawnCaravanBandits(division string, c *enterworld.Character, vehicle simulation.Spawn, nowMs int64) error {
 	roll := rt.caravanRoll()
-	// Port-only, not native with SRO_TRADE_TIERS: both from cargo gold
-	// (tradetiers.go).
-	tier, stars := rt.caravanTier(c)
+	// Port-only, not native with SRO_TRADE_TIERS: from cargo gold
+	// (tradetiers.go); the pack reads its own tier (spawnBanditPack).
+	_, stars := rt.caravanTier(c)
 	count, err := caravan.SpawnCount(stars, roll)
 	if err != nil || count == 0 {
 		return err
 	}
 	// Port-only, not native: the shard may cap an ambush (caravan/banditcap.go).
-	// 60BF30 draws each bandit's level, reference, heading and champion roll
+	// The reference server draws each bandit's level, reference, heading and champion roll
 	// inside the loop and nothing after it, so stopping early leaves every
 	// remaining bandit's draws exactly where they fall natively.
 	count = caravan.CappedSpawnCount(count, rt.CaravanBanditCap)
@@ -180,6 +203,23 @@ func (rt *Runtime) spawnCaravanBandits(division string, c *enterworld.Character,
 		// above still ran, so every bandit's draws fall where natively.
 		count = caravan.StarAmbushCount(stars)
 	}
+	return rt.spawnBanditPack(division, c, vehicle, nowMs, count)
+}
+
+/*
+================
+spawnBanditPack
+
+count bandits of the caravan's own tables around the vehicle: the
+tier and tactics from the cargo and job, then per bandit its level,
+reference, heading and champion roll, in that order. The native
+ambush (spawnCaravanBandits) and the honor run's (spawnHonorAmbush)
+share it; the population lease admits both or neither.
+================
+*/
+func (rt *Runtime) spawnBanditPack(division string, c *enterworld.Character, vehicle simulation.Spawn, nowMs int64, count int) error {
+	roll := rt.caravanRoll()
+	tier, _ := rt.caravanTier(c)
 	job := c.Job.Type
 	tacticsID, err := caravan.TacticsID(job, roll)
 	if err != nil {
@@ -236,7 +276,7 @@ func (rt *Runtime) spawnCaravanBandits(division string, c *enterworld.Character,
 ================
 caravanCargoValue
 
-Caravan_CalculateCargoValue (60C1F0) over the active transport.
+The reference server's cargo value over the active transport.
 ================
 */
 func (rt *Runtime) caravanCargoValue(c *enterworld.Character) uint32 {
@@ -266,9 +306,40 @@ func (rt *Runtime) caravanCargoValue(c *enterworld.Character) uint32 {
 
 /*
 ================
+transportBagCapacity
+
+The native size of a transport's cargo bag for its owner (#4490 U11-01):
+the owner's-level size of the row, before the pet-inventory-pages
+deviation raises it. Without the level gold basis the authored size
+stands, as it did before the rule was ported.
+================
+*/
+func (rt *Runtime) transportBagCapacity(c *enterworld.Character, ref *enterworld.CharacterRef) uint8 {
+	if ref == nil || ref.InventoryCapacity == 0 {
+		return 0
+	}
+	levels, ok := rt.deps.LevelData().(interface {
+		WithdrawalGoldBasis(level int64) (int64, bool)
+	})
+	if !ok {
+		return ref.InventoryCapacity
+	}
+	level := int64(1)
+	if c != nil && c.Level != nil {
+		level = *c.Level
+	}
+	gold, found := levels.WithdrawalGoldBasis(level)
+	if !found {
+		return ref.InventoryCapacity
+	}
+	return enterworld.NativeTransportBagCapacity(ref, gold)
+}
+
+/*
+================
 vehicleCarriesGoods
 
-60BD40's vehicle half: a summoned transport (CGObj_IsVehicleCOS) whose
+The reference server's vehicle check: a summoned transport (isVehicleCOS) whose
 cargo holds any trade goods.
 ================
 */
@@ -288,7 +359,7 @@ func vehicleCarriesGoods(rt *Runtime, c *enterworld.Character) bool {
 ================
 isVehicleCOS
 
-CGObj_IsVehicleCOS (4827F0): a COS transport, TID 1.2.3 with TID4 2.
+The reference server's transport test: a COS transport, TID 1.2.3 with TID4 2.
 ================
 */
 func isVehicleCOS(tid uint16) bool {
@@ -299,7 +370,7 @@ func isVehicleCOS(tid uint16) bool {
 ================
 cargoHolds
 
-CGStorageOP_FindItemMatchingTID (4BA130): every zero TID component of the
+The reference server's TID-matching storage query: every zero TID component of the
 query matches anything.
 ================
 */
@@ -333,7 +404,7 @@ func tidMatches(flags, query uint16) bool {
 ================
 cargoGoodsCount
 
-CGObjChar_GetCargoTotalCount (4D2D20): the stack count of every trade
+The reference server's cargo total: the stack count of every trade
 goods row (TID 3.3.8.x) in the transport.
 ================
 */
@@ -368,7 +439,7 @@ func characterLevelByte(c *enterworld.Character) uint8 {
 ================
 maxMasteryByte
 
-CSkillManager_GetMaxMasteryLevel: the highest mastery level.
+The reference server's maximum mastery level: the highest mastery level.
 ================
 */
 func maxMasteryByte(c *enterworld.Character) uint8 {

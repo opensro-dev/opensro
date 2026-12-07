@@ -26,10 +26,11 @@ import (
 )
 
 const (
-	avatarTypeID1    = 3
-	avatarTypeID2    = 1
-	avatarTypeID3    = 13
-	avatarFlagTypeID = 4 // TID4 4, the avatar flag: refused by both sides (6EA1B0)
+	avatarTypeID1     = 3
+	avatarTypeID2     = 1
+	avatarTypeID3     = 13
+	avatarDressTypeID = 2 // TID4 2, avatar dress
+	avatarFlagTypeID  = 4 // TID4 4, the avatar flag: refused by both sides (client ItemTID_IsAvatarFlag)
 
 	// The server's grant handler accepts inventory slots 0x0D..0x6F.
 	avatarSlotFirst = 0x0d
@@ -59,9 +60,9 @@ const (
 loadAvatarOptions
 
 The TID3 13 rows of magicoptionassign.txt: column 0 service, 1 country,
-2 TID3, 3 TID4, then the option codenames up to "xxx". The client's lookup
-(7D4600) keys on TID3/TID4 alone, so a second row for the same part would be
-unreachable; it is refused here.
+2 TID3, 3 TID4, then the option codenames up to "xxx". The client's
+GlobalDataManager_FindMagicOptionAssign keys on TID3/TID4 alone, so a
+second row for the same part would be unreachable; it is refused here.
 ================
 */
 func (c *Catalog) loadAvatarOptions(dir string) error {
@@ -83,6 +84,15 @@ func (c *Catalog) loadAvatarOptions(dir string) error {
 				break
 			}
 			names = append(names, name)
+		}
+		if uint8(part) == avatarDressTypeID {
+			// The dress takes the v1.188 row (TID3 13, TID4 2;
+			// avatar-luck-and-4x-stacking.md): the v1.150 options plus Lucky
+			// and the 4x stacking options, in the v1.188 file order the
+			// client lists them in.
+			if names, err = enterworld.AvatarV188DressRow(names); err != nil {
+				return fmt.Errorf("alchemy: %w", err)
+			}
 		}
 		c.AvatarOptions[uint8(part)] = names
 	}
@@ -106,6 +116,19 @@ func avatarPart(flags uint16) (uint8, bool) {
 		return 0, false
 	}
 	return tid4, true
+}
+
+/*
+================
+AvatarPart
+
+avatarPart, exported for the GM item forge, which offers an avatar's
+blue keys from the same part table the smith's bless reads
+(action/forge.go).
+================
+*/
+func AvatarPart(flags uint16) (uint8, bool) {
+	return avatarPart(flags)
 }
 
 /*
@@ -171,13 +194,11 @@ func (c *Catalog) BlessAvatar(items []inventory.Item, slot uint8, codename strin
 	if !ok {
 		return zero, AvatarNoDegree
 	}
-	index, old := c.findMagic(*item, option.Tag)
+	// The reference server's avatar bless matches an existing option by tag
+	// AND param id (research/findings/avatar-luck-and-4x-stacking.md), so stacking variants
+	// like MDIA vs MDIA_2 occupy distinct slots instead of overwriting by tag.
+	index, old := c.findMagicByTagAndID(*item, option.Tag, option.ID)
 	id := option.ID
-	if index >= 0 {
-		// The bless routine keeps the carried param id (the server's
-		// magic-param lookup on the equipped item).
-		id = uint16(item.MagicOptions[index])
-	}
 	var value uint32
 	switch option.Tag {
 	case 0x61746861, 0x6c75636b, 0x736f6c69, 0x61737472:
@@ -208,6 +229,25 @@ func (c *Catalog) BlessAvatar(items []inventory.Item, slot uint8, codename strin
 		return zero, AvatarFull
 	}
 	return Outcome{Items: out, Target: slot, Success: true}, nil
+}
+
+/*
+================
+findMagicByTagAndID
+
+Matches an existing item option by both magic tag and param id, as the
+reference server's avatar bless does
+(research/findings/avatar-luck-and-4x-stacking.md).
+================
+*/
+func (c *Catalog) findMagicByTagAndID(item inventory.Item, tag uint32, id uint16) (int, uint32) {
+	for i, v := range item.MagicOptions {
+		existingID := uint16(v)
+		if c.Magic[existingID].Tag == tag && existingID == id {
+			return i, uint32(v >> 32)
+		}
+	}
+	return -1, 0
 }
 
 /*

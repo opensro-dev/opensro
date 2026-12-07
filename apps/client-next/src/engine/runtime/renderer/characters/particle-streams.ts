@@ -14,12 +14,22 @@ crossing or a moving birth matrix) and fills the per-frame actor rows.
 Ticks stay native: program particles advance here exactly as before,
 only when drawn and only to their whole tick.
 
+A primitive's own emission (no graph, no ribbon) runs its ticks on the
+GPU while the pass runs (gpuParticlePrimitive, particle-shader.ts
+advanceTicks): the CPU keeps the births (character-emitters.ts
+advanceGpuBirths, the random draws in their order) and writes a slot's
+record once, at its birth, with the region it was born in and its
+reserved random cursor (particle-gpu-program.ts). A row carries the
+actor's transform, region and emission end each frame; no particle is
+visited per frame.
+
 ===========================================================================
 */
 
 import type { CharacterActor, CharacterModel, CharacterPrimitive } from "@/engine/contracts/character";
-import type { ParticleGraphState, ParticleLink } from "@/engine/foundation/animation/particle-graph";
+import type { ParticleGraphImage } from "@/engine/foundation/animation/particle-graph-image";
 import { advanceParticle, type ParticleInstance } from "@/engine/foundation/animation/particle-program";
+import { gpuProgramFits, particleGpuProgram } from "@/engine/foundation/animation/particle-gpu-program";
 import {
 	PARTICLE_TICKS_PER_SECOND,
 	ROTATION_WORK,
@@ -28,9 +38,14 @@ import {
 import {
 	ACTOR_FOLLOW,
 	ACTOR_FRACTION,
+	ACTOR_GRAPH_GENERATION,
+	ACTOR_GRAPH_VIEW,
+	ACTOR_GRAPH_SLOT,
 	ACTOR_OPACITY,
 	ACTOR_PALETTE,
 	ACTOR_TIME,
+	RECORD_RANDOM,
+	RECORD_REGION,
 	emittedMatrixMatches,
 	hideRecord,
 	PARTICLE_ACTOR,
@@ -38,10 +53,43 @@ import {
 	particleView,
 	recordLive,
 	writeEmittedRecord,
-	writeGraphRecord
+	writeRebaseTerms
 } from "@/engine/foundation/animation/particle-records";
 import { cameraAxes } from "@/engine/foundation/rendering/effect-billboard";
-import type { ParticlePresentation } from "../internal/gpu-contract";
+import type { ParticleGraphs, ParticlePresentation } from "../internal/gpu-contract";
+
+// A birth transform's floats and its last one (finite once born); a
+// birth's region and random cursor (ParticleHistory born).
+const MATRIX_FLOATS = 16;
+const MATRIX_LAST = 15;
+export const BORN_FLOATS = 2;
+export const BORN_REGION = 0;
+export const BORN_RANDOM = 1;
+// particle-shader.ts Actor.pivot: for a GPU-tick row, the frame's region,
+// the emission end and the follow flag.
+const ACTOR_PIVOT = ACTOR_FOLLOW + 16;
+// A row with no GPU follow or palette (ParticleGpuRows).
+const NO_GPU_ROW = -1;
+/*
+================
+GraphClock
+
+The CPU's side of an actor's GPU particle graph instance
+(device/particle-graphs.ts): its id on the executor that holds it, its
+model's image and its clock (graphStartTick's start and the last tick it
+was stepped to). The instance's state, the holder at its last tick
+included, never leaves the GPU.
+================
+*/
+export interface GraphClock {
+	readonly id: number;
+	readonly graphs: ParticleGraphs;
+	readonly image: ParticleGraphImage;
+	// Its characters pass's view header (ParticleGraphs claimView).
+	readonly view: number;
+	startTick: number;
+	frame: number;
+}
 
 /*
 ================
@@ -52,11 +100,15 @@ lifetime): its graph, or its primitives' birth matrices and programs.
 ================
 */
 export interface ParticleHistory {
-	readonly graph?: ParticleGraphState;
-	// The graph's holder follow this frame (particle-holder-link.ts).
-	readonly link?: ParticleLink;
+	readonly graph?: GraphClock;
 	readonly matrices: readonly (Float32Array | undefined)[];
 	readonly programs: readonly (ParticleInstance | undefined)[][];
+	// GPU ticks, per primitive: each birth's region and random cursor
+	// (BORN_*), the births not yet written to a record, and the next birth
+	// in time order (character-emitters.ts advanceGpuBirths).
+	readonly born: readonly (Float64Array | undefined)[];
+	readonly fresh: readonly number[][];
+	readonly cursors: Int32Array;
 }
 
 /*
@@ -85,7 +137,13 @@ export interface ParticleRow {
 	// The pose an own-emission particle's palette starts from.
 	pose: { palette( primitive: CharacterPrimitive, out: Float32Array, offset: number ): void; } | undefined;
 	opacity: number;
+	// GPU births: the actor's placement this frame and the frame's region.
+	transform: Float32Array | undefined;
 	origin: number;
+	// The row's socket job, whose GPU world is its follow, and the matrix of
+	// the GPU palette that is its emitter palette (ParticleGpuRows); -1: none.
+	follow: number;
+	gpuPalette: number;
 }
 
 /*
@@ -94,7 +152,16 @@ createParticleRow
 ================
 */
 export function createParticleRow(): ParticleRow {
-	return { actor: undefined, history: undefined, pose: undefined, opacity: 1, origin: 0 };
+	return {
+		actor: undefined,
+		history: undefined,
+		pose: undefined,
+		opacity: 1,
+		transform: undefined,
+		origin: 0,
+		follow: NO_GPU_ROW,
+		gpuPalette: NO_GPU_ROW
+	};
 }
 
 /*
@@ -102,8 +169,9 @@ export function createParticleRow(): ParticleRow {
 ParticleStream
 
 A batch primitive's presentation input, with what its records were last
-written from: per actor, its history, graph tick and origin. A row whose
-actor changes (new batch membership) has a new history and is rewritten.
+written from: per actor, its history. A row whose actor changes (new batch
+membership) has a new history and is rewritten. A graph stream's records
+are its rows' graph instances' (graphRows), copied on the GPU.
 ================
 */
 export interface ParticleStream extends ParticlePresentation {
@@ -112,14 +180,20 @@ export interface ParticleStream extends ParticlePresentation {
 	// Graph particles start from the model's bind scale.
 	readonly graphPalette?: Float32Array;
 	readonly owners: (ParticleHistory | undefined)[];
-	readonly ticks: Float64Array;
-	readonly origins: Float64Array;
-	readonly liveCounts: Uint32Array;
-	readonly extents: Uint32Array;
 	readonly work: Float64Array;
 	readonly basis: Float64Array;
-	// Live particles the last frame drew (the frame probe's count).
+	// Live particles the last frame drew (the frame probe's count); a GPU
+	// birth row counts its slots.
 	live: number;
+	// The pass runs this stream's ticks (setTickMode).
+	gpuTicks: boolean;
+	// Its rows were rewritten since the device last took them (retained
+	// graph streams, writeRetainedRow).
+	rowsChanged: boolean;
+	readonly program?: Float32Array;
+	// Births a row's slots cannot hold (past the emission's capacity): never
+	// drawn on either path, reported by the frame probe.
+	readonly overflow: number;
 }
 
 /*
@@ -138,9 +212,14 @@ export function createParticleStream( model: CharacterModel, index: number, rows
 	const slots = emission.capacity ?? emission.births.length;
 	let graphPalette: Float32Array | undefined;
 	if ( model.particleGraph ) {
-		graphPalette = new Float32Array( 16 );
-		for ( let axis = 0; axis < 3; axis++ ) graphPalette[axis * 5] = model.nodes[0]!.scale[axis]!;
-		graphPalette[15] = 1;
+		// The graph's holder transform already carries the program's header
+		// scale (characters.ts graphHolderTransform), so every element's
+		// record matrix is scaled, a billboard's too: faceEffectMesh replaces
+		// the record's rotation but keeps its column lengths. The palette is
+		// the identity, so the scale applies once, as the native render sets
+		// it once (v1.188 CEFEffect render 0xcabda0: D3D world = diag of the
+		// instance scale, the header float the loader keeps at +0x264).
+		graphPalette = Float32Array.of( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 );
 	}
 	return {
 		rows,
@@ -159,14 +238,115 @@ export function createParticleStream( model: CharacterModel, index: number, rows
 		index,
 		graphPalette,
 		owners: new Array( rows ).fill( undefined ),
-		ticks: new Float64Array( rows ).fill( NaN ),
-		origins: new Float64Array( rows ).fill( NaN ),
-		liveCounts: new Uint32Array( rows ),
-		extents: new Uint32Array( rows ),
+		gpuRows: {
+			follows: new Int32Array( rows ).fill( NO_GPU_ROW ),
+			palettes: new Int32Array( rows ).fill( NO_GPU_ROW ),
+			channel: null,
+			palette: null
+		},
+		graphRows: model.particleGraph ?
+			{ emitter: primitive.particleEmitter!, instances: new Int32Array( rows ).fill( NO_GPU_ROW ) } :
+			undefined,
 		work: new Float64Array( ROTATION_WORK ),
 		basis: new Float64Array( 9 ),
-		live: 0
+		live: 0,
+		gpuTicks: false,
+		retained: !!model.particleGraph,
+		rowsChanged: false,
+		program: primitive.particleProgram && gpuParticlePrimitive( model, primitive ) ?
+			particleGpuProgram( primitive.particleProgram ) :
+			undefined,
+		overflow: Math.max( 0, emission.births.length - slots )
 	};
+}
+
+/*
+================
+gpuParticlePrimitive
+
+Whether primitive's ticks can run on the GPU: its own emission (no
+graph, no ribbon strip), with a program whose frames fit the pass
+(gpuProgramFits) or none.
+================
+*/
+export function gpuParticlePrimitive( model: CharacterModel, primitive: CharacterPrimitive ): boolean {
+	if ( !primitive.emission || model.particleGraph || primitive.ribbon ) return false;
+	return !primitive.particleProgram || gpuProgramFits( primitive.particleProgram );
+}
+
+/*
+================
+setTickMode
+
+The stream's ticks on the GPU (gpu) or the CPU, from this frame. A change
+rewrites every row (the emitters restart their histories with it).
+================
+*/
+export function setTickMode( stream: ParticleStream, gpu: boolean ): void {
+	if ( stream.gpuTicks === gpu ) return;
+	stream.gpuTicks = gpu;
+	stream.owners.fill( undefined );
+}
+
+/*
+================
+writeGpuSlot
+
+Birth b of row index's history as its slot's birth record: the birth
+matrix, its program's state at birth, its region and random cursor; an
+unborn birth (or a slot past the births) is empty.
+================
+*/
+function writeGpuSlot(
+	stream: ParticleStream,
+	index: number,
+	b: number,
+	history: ParticleHistory,
+	rebase: boolean
+): void {
+	const slot = index * stream.slots + b, at = slot * PARTICLE_RECORD, birth = stream.primitive.emission!.births[b];
+	const matrices = history.matrices[stream.index]!, born = history.born[stream.index]!;
+	markDirty( stream, slot, slot + 1 );
+	if ( birth === undefined || !Number.isFinite( matrices[b * MATRIX_FLOATS + MATRIX_LAST] ) ) {
+		stream.records.fill( 0, at, at + PARTICLE_RECORD );
+		return;
+	}
+	const particle = history.programs[stream.index]![b];
+	writeEmittedRecord( stream.records, slot, matrices, b * MATRIX_FLOATS, birth, particle, stream.work );
+	stream.records[at + RECORD_REGION] = born[b * BORN_FLOATS + BORN_REGION]!;
+	stream.records[at + RECORD_RANDOM] = born[b * BORN_FLOATS + BORN_RANDOM]!;
+	// A birth this frame moves onto the GPU's follow at its first draw; a
+	// rewrite of an older one keeps the transform it was recorded at.
+	if ( rebase ) writeRebaseTerms( stream.records, slot, particle?.terms );
+}
+
+/*
+================
+writeGpuRow
+
+A GPU-tick row: the actor's clock, palette, transform, region, emission
+end and follow flag (particle-shader.ts Actor); every slot's record when
+the row changed owner, else only the births since the last write.
+================
+*/
+function writeGpuRow( stream: ParticleStream, index: number, row: ParticleRow ): void {
+	const actor = row.actor!, history = row.history!, at = index * PARTICLE_ACTOR, actors = stream.actors;
+	const fresh = history.fresh[stream.index]!;
+	actors[at + ACTOR_FRACTION] = 0;
+	if ( row.gpuPalette === NO_GPU_ROW ) row.pose!.palette( stream.primitive, actors, at + ACTOR_PALETTE );
+	if ( row.transform ) actors.set( row.transform, at + ACTOR_FOLLOW );
+	actors[at + ACTOR_PIVOT] = row.origin;
+	actors[at + ACTOR_PIVOT + 1] = actor.emissionEnd ?? Infinity;
+	actors[at + ACTOR_PIVOT + 2] = stream.primitive.emission!.follow ? 1 : 0;
+	stream.live += stream.slots;
+	if ( stream.owners[index] !== history ) {
+		stream.owners[index] = history;
+		for ( let b = 0; b < stream.slots; b++ ) writeGpuSlot( stream, index, b, history, fresh.includes( b ) );
+		fresh.length = 0;
+		return;
+	}
+	for ( const b of fresh ) if ( b < stream.slots ) writeGpuSlot( stream, index, b, history, true );
+	fresh.length = 0;
 }
 
 /*
@@ -181,40 +361,27 @@ function markDirty( stream: ParticleStream, start: number, end: number ): void {
 
 /*
 ================
-writeGraphRow
+advanceToTick
 
-A graph changes only at its ticks and region crossings: the actor's
-records are rewritten then, and otherwise left alone.
+A drawn program particle advanced to its whole tick at age, when that is
+a new tick: to the tick before, recorded, then the last step (the same
+sequential steps as one call). Whether it advanced.
 ================
 */
-function writeGraphRow( stream: ParticleStream, index: number, history: ParticleHistory, origin: number ): void {
-	const graph = history.graph!, base = index * stream.slots;
-	const elements = graph.elements[stream.primitive.particleEmitter!]!;
-	if ( elements.length > stream.slots ) throw Error( "Particle graph outside its emission capacity" );
-	if (
-		stream.owners[index] === history && stream.ticks[index] === graph.frame && stream.origins[index] === origin
-	) {
-		stream.live += stream.liveCounts[index]!;
-		return;
+function advanceToTick(
+	particle: ParticleInstance,
+	program: NonNullable<CharacterPrimitive["particleProgram"]>,
+	age: number,
+	random: ParticleRandom
+): boolean {
+	const tick = Math.floor( age * PARTICLE_TICKS_PER_SECOND );
+	if ( tick <= particle.frame ) return false;
+	if ( tick - 1 > particle.frame ) {
+		random.index = advanceParticle( particle, program, tick - 1, random.table, random.index );
 	}
-	// Initial upload clears the full allocation. Later ticks need only the used
-	// prefix, including the previous owner's tail when membership or time resets.
-	const extent = Math.max( elements.length, stream.extents[index]! );
-	let live = 0;
-	for ( let b = 0; b < extent; b++ ) {
-		const element = elements[b];
-		if ( element?.alive ) {
-			writeGraphRecord( stream.records, base + b, element, stream.work, history.link );
-			live++;
-		} else hideRecord( stream.records, base + b );
-	}
-	stream.live += live;
-	stream.liveCounts[index] = live;
-	stream.extents[index] = elements.length;
-	stream.owners[index] = history;
-	stream.ticks[index] = graph.frame;
-	stream.origins[index] = origin;
-	if ( extent ) markDirty( stream, base, base + extent );
+	snapshotParticleTick( particle );
+	random.index = advanceParticle( particle, program, tick, random.table, random.index );
+	return true;
 }
 
 /*
@@ -254,20 +421,7 @@ function writeEmittedRow(
 		}
 		stream.live++;
 		const particle = programs[b];
-		let advanced = false;
-		if ( particle && program ) {
-			const tick = Math.floor( age * PARTICLE_TICKS_PER_SECOND );
-			if ( tick > particle.frame ) {
-				// Advance to the tick before, record it, then take the last
-				// step: the same sequential steps as one call.
-				if ( tick - 1 > particle.frame ) {
-					random.index = advanceParticle( particle, program, tick - 1, random.table, random.index );
-				}
-				snapshotParticleTick( particle );
-				random.index = advanceParticle( particle, program, tick, random.table, random.index );
-				advanced = true;
-			}
-		}
+		const advanced = !!particle && !!program && advanceToTick( particle, program, age, random );
 		if (
 			!fresh && !advanced && recordLive( records, slot ) && emittedMatrixMatches( records, slot, matrices, at )
 		) {
@@ -294,21 +448,66 @@ export function writeParticleRow(
 ): void {
 	const actor = row.actor, history = row.history;
 	if ( !actor || !history ) throw Error( "Incomplete particle row" );
-	const at = index * PARTICLE_ACTOR, actors = stream.actors, graph = history.graph;
+	// A graph stream is retained (writeRetainedRow).
+	if ( stream.retained ) throw Error( "Retained particle stream takes retained rows" );
+	const at = index * PARTICLE_ACTOR, actors = stream.actors;
+	stream.gpuRows!.follows[index] = row.follow;
+	stream.gpuRows!.palettes[index] = row.gpuPalette;
 	actors[at + ACTOR_TIME] = actor.time;
 	actors[at + ACTOR_OPACITY] = row.opacity;
-	if ( stream.graphPalette ) {
-		if ( !graph ) throw Error( "Graph particle stream without its graph" );
-		actors[at + ACTOR_FRACTION] = actor.time * PARTICLE_TICKS_PER_SECOND - graph.frame;
-		actors.set( stream.graphPalette, at + ACTOR_PALETTE );
-		if ( history.link ) actors.set( history.link.follow, at + ACTOR_FOLLOW );
-		writeGraphRow( stream, index, history, row.origin );
+	if ( !row.pose ) throw Error( "Emitted particle stream without its pose" );
+	if ( stream.gpuTicks ) {
+		stream.random = random.table;
+		writeGpuRow( stream, index, row );
 		return;
 	}
-	if ( !row.pose ) throw Error( "Emitted particle stream without its pose" );
 	actors[at + ACTOR_FRACTION] = 0;
-	row.pose.palette( stream.primitive, actors, at + ACTOR_PALETTE );
+	if ( row.gpuPalette === NO_GPU_ROW ) row.pose.palette( stream.primitive, actors, at + ACTOR_PALETTE );
 	writeEmittedRow( stream, index, actor, history, random );
+}
+
+/*
+================
+retainedRowChanged
+
+Whether retained row index no longer holds history at opacity: another
+history or graph instance took it, or its opacity moved. A tick changes
+nothing a row holds: its graph frame carries the clock and the follow.
+================
+*/
+export function retainedRowChanged(
+	stream: ParticleStream,
+	index: number,
+	history: ParticleHistory,
+	opacity: number
+): boolean {
+	if ( stream.owners[index] !== history || stream.graphRows!.instances[index] !== history.graph!.id ) return true;
+	return stream.actors[index * PARTICLE_ACTOR + ACTOR_OPACITY] !== Math.fround( opacity );
+}
+
+/*
+================
+writeRetainedRow
+
+Retained graph row index (particle-records.ts ACTOR_GRAPH_SLOT): its
+graph's frame slot and that slot's generation, its opacity and the graph
+palette. It stays until another history takes the row or the opacity
+moves.
+================
+*/
+export function writeRetainedRow( stream: ParticleStream, index: number, history: ParticleHistory, opacity: number ) {
+	const graph = history.graph!, actors = stream.actors, at = index * PARTICLE_ACTOR;
+	actors.fill( 0, at, at + PARTICLE_ACTOR );
+	actors[at + ACTOR_GRAPH_SLOT] = graph.graphs.slot( graph.id );
+	actors[at + ACTOR_OPACITY] = opacity;
+	actors[at + ACTOR_GRAPH_GENERATION] = graph.graphs.generation( graph.id );
+	actors[at + ACTOR_GRAPH_VIEW] = graph.view;
+	actors.set( stream.graphPalette!, at + ACTOR_PALETTE );
+	stream.gpuRows!.follows[index] = NO_GPU_ROW;
+	stream.gpuRows!.palettes[index] = NO_GPU_ROW;
+	stream.graphRows!.instances[index] = graph.id;
+	stream.owners[index] = history;
+	stream.rowsChanged = true;
 }
 
 /*
@@ -324,18 +523,7 @@ export function beginParticleFrame(
 	view: Float32Array | undefined,
 	activeRows = stream.rows
 ): void {
-	if ( !Number.isInteger( activeRows ) || activeRows < 0 || activeRows > stream.rows ) {
-		throw Error( "Particle rows outside retained capacity" );
-	}
-	// Retained capacity must never keep a retired actor visible. Empty records
-	// produce zero matrices in the existing GPU pass, including opaque effects.
-	for ( let row = activeRows; row < stream.rows; row++ ) {
-		if ( !stream.owners[row] ) continue;
-		const first = row * stream.slots, end = first + stream.slots;
-		for ( let slot = first; slot < end; slot++ ) hideRecord( stream.records, slot );
-		stream.owners[row] = undefined;
-		markDirty( stream, first, end );
-	}
+	hideRetiredRows( stream, activeRows );
 	stream.live = 0;
 	const mode = stream.primitive.billboard;
 	if ( mode !== "camera" && mode !== "y" ) return;
@@ -344,6 +532,43 @@ export function beginParticleFrame(
 	for ( let column = 0; column < 3; column++ ) {
 		for ( let row = 0; row < 3; row++ ) stream.axes[column * 4 + row] = stream.basis[column * 3 + row]!;
 	}
+}
+
+/*
+================
+hideRetiredRows
+
+The rows past activeRows lose their records: retained capacity must never
+keep a retired actor visible.
+================
+*/
+export function hideRetiredRows( stream: ParticleStream, activeRows: number ): void {
+	if ( !Number.isInteger( activeRows ) || activeRows < 0 || activeRows > stream.rows ) {
+		throw Error( "Particle rows outside retained capacity" );
+	}
+	// Retained capacity must never keep a retired actor visible. Empty records
+	// produce zero matrices in the existing GPU pass, including opaque effects.
+	for ( let row = activeRows; row < stream.rows; row++ ) hideRow( stream, row );
+}
+
+/*
+================
+hideRow
+
+Row loses its records and its owner; a retained row names no graph
+instance. Nothing to do for a row that holds none.
+================
+*/
+export function hideRow( stream: ParticleStream, row: number ): void {
+	if ( !stream.owners[row] ) return;
+	const first = row * stream.slots, end = first + stream.slots;
+	for ( let slot = first; slot < end; slot++ ) hideRecord( stream.records, slot );
+	stream.owners[row] = undefined;
+	markDirty( stream, first, end );
+	if ( !stream.graphRows ) return;
+	// A retained row reads its graph's state in place: it names none now.
+	stream.graphRows.instances[row] = NO_GPU_ROW;
+	stream.rowsChanged = true;
 }
 
 /*

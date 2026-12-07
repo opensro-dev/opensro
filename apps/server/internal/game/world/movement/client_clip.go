@@ -71,6 +71,12 @@ type ClipPathValidator interface {
 	ClipMovementPath(from, to simulation.Spawn) ClipReport
 }
 
+// gateClipValidator is the validator's gated chord seam: the same clip with
+// the event-zone doorway rule (event_zone_gate.go).
+type gateClipValidator interface {
+	ClipMovementPathFromGated(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) ClipReport
+}
+
 /*
 ================
 ClientClipStats
@@ -171,7 +177,18 @@ returns anything but `to`.
 ================
 */
 func (c *ClientClip) ProcessMoveFrom(characterName string, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) simulation.Spawn {
-	pose, _ := c.ProcessStepFrom(characterName, from, fromOwner, to)
+	return c.ProcessMoveFromGate(characterName, from, fromOwner, to, simulation.GateRule{})
+}
+
+/*
+================
+ProcessMoveFromGate
+
+ProcessMoveFrom with the event-zone doorway rule (event_zone_gate.go).
+================
+*/
+func (c *ClientClip) ProcessMoveFromGate(characterName string, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) simulation.Spawn {
+	pose, _ := c.ProcessStepFromGate(characterName, from, fromOwner, to, gate)
 	return pose
 }
 
@@ -184,7 +201,18 @@ retail can accept the requested point and still return the native stop bit.
 ================
 */
 func (c *ClientClip) ProcessStepFrom(characterName string, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, bool) {
-	pose, _, blocked := c.processOwnedStep(characterName, from, fromOwner, to)
+	return c.ProcessStepFromGate(characterName, from, fromOwner, to, simulation.GateRule{})
+}
+
+/*
+================
+ProcessStepFromGate
+
+ProcessStepFrom with the event-zone doorway rule (event_zone_gate.go).
+================
+*/
+func (c *ClientClip) ProcessStepFromGate(characterName string, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) (simulation.Spawn, bool) {
+	pose, _, blocked := c.processOwnedStepGate(characterName, from, fromOwner, to, gate)
 	return pose, blocked
 }
 
@@ -198,12 +226,25 @@ the repaired point or treating every displacement as a stop.
 ================
 */
 func (c *ClientClip) processOwnedStep(characterName string, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavOwner, bool) {
+	return c.processOwnedStepGate(characterName, from, fromOwner, to, simulation.GateRule{})
+}
+
+/*
+================
+processOwnedStepGate
+
+processOwnedStep with the event-zone doorway rule (event_zone_gate.go).
+================
+*/
+func (c *ClientClip) processOwnedStepGate(characterName string, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) (simulation.Spawn, simulation.NavOwner, bool) {
 	if c == nil || c.Validator == nil || c.Mode == ClipOff {
 		return to, simulation.NavOwner{}, false
 	}
 
 	var report ClipReport
-	if owned, ok := c.Validator.(ownerClipValidator); ok {
+	if gated, ok := c.Validator.(gateClipValidator); ok {
+		report = gated.ClipMovementPathFromGated(from, fromOwner, to, gate)
+	} else if owned, ok := c.Validator.(ownerClipValidator); ok {
 		report = owned.ClipMovementPathFrom(from, fromOwner, to)
 	} else {
 		report = c.Validator.ClipMovementPath(from, to)
@@ -272,7 +313,16 @@ func (c *ClientClip) processOwnedStep(characterName string, from simulation.Spaw
 	// NativeResult 0, and its Rest.Y is the floor the step reached - dropping
 	// it kept the server at the ramp-top height while the client descended,
 	// so every later dungeon clip started over 2 m off its floor.
-	if c.Mode == ClipApply && report.Outcome == ClipArrived && (report.NativeResult&nativeContinueResult != 0 || arrivalKeepsRestOnPlane(report.Rest.RegionID)) {
+	// A step that changes surface (terrain into a placed object, or back)
+	// stands where the leg reached too (#2368): the entered surface's
+	// height is the clip's Rest, and the step's endpoint carries the
+	// walker's old Y by design (advanceGroundWalk's zero-Y clamp), so
+	// returning the requested point would hand every caller a pose on
+	// the old floor under the surface it just entered, with no owner.
+	// Same-surface steps keep returning the requested point bit-for-bit.
+	surfaceChanged := fromOwner.Resolved() && report.RestOwner.Resolved() &&
+		report.RestOwner.Kind != fromOwner.Kind
+	if c.Mode == ClipApply && report.Outcome == ClipArrived && (report.NativeResult&nativeContinueResult != 0 || arrivalKeepsRestOnPlane(report.Rest.RegionID) || surfaceChanged) {
 		return report.Rest, report.RestOwner, false
 	}
 	return to, simulation.NavOwner{}, false

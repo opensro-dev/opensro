@@ -16,7 +16,7 @@ test('live guide text shows completed titles without placeholder glyphs',{timeou
   await page.route('**/src/engine/runtime/ui/ui.ts',async route=>{
    const response=await route.fetch(),source=await response.text();
    assert.ok(source.includes('export function createUi('));
-   const body=source.replace('export function createUi(','function createObservedUi(')+`\nexport function createUi(...args){const owner=createObservedUi(...args);globalThis.__guideProbe={owner};return {...owner,step(view,now){globalThis.__guideProbe.view=view;return owner.step(view,now);}};}`;
+   const body=source.replace('export function createUi(','function createObservedUi(')+`\nexport function createUi(ports){const owner=createObservedUi(ports);globalThis.__guideProbe={owner};return {...owner,step(view,now){globalThis.__guideProbe.view=view;return owner.step(view,now);}};}`;
    await route.fulfill({response,body,contentType:'application/javascript'});
   });
   await bootPlayableSession(page,'asd2');
@@ -43,6 +43,6 @@ test('live guide text shows completed titles without placeholder glyphs',{timeou
   assert.deepEqual(errors,[]);
  }catch(error){
   await writeFile(directory+'/h-fix-failure.json',JSON.stringify({error:String(error),errors,stages},null,2));
-  await page.screenshot({path:directory+'/h-fix-failure.png'}).catch(()=>{});throw error;
+  throw error;
  }finally{await browser.close();}
 });

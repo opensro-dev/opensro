@@ -10,6 +10,7 @@ and render statistics.
 ===========================================================================
 */
 import type { Geometry } from "./geometry";
+import type { EnvironmentStages } from "@/engine/foundation/rendering/environment-stages";
 /*
 ================
 WorldMaterial
@@ -17,7 +18,8 @@ WorldMaterial
 */
 export interface WorldMaterial {
 	readonly deferredParticle?: boolean;
-	readonly environmentReflection?: boolean;
+	/** The environment map's native stage setup (EnvironmentStages); absent draws none. */
+	readonly environmentReflection?: EnvironmentStages;
 	/** D3DCMPFUNC, default GREATEREQUAL. */
 	readonly alphaCompare?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 	readonly colorTimeline?: import("@/engine/foundation/rendering/material-timeline").MaterialTimeline;
@@ -26,12 +28,16 @@ export interface WorldMaterial {
 	readonly depthWrite?: boolean;
 	/** Native CRTModTexAni mode 1: rates for m00,m01,m10,m11,m20,m21. */
 	readonly uvVelocity?: readonly [number, number, number, number, number, number];
+	/** The texture animation's words24[0]: the stage its matrix was authored for (multi-texture.ts). */
+	readonly textureAnimationStage?: 0 | 1;
+	/** A ModDataMultiTex(Rev) second stage; the draw's second image is its texture (multi-texture.ts). */
+	readonly multiTexture?: import("@/engine/foundation/rendering/multi-texture").MultiTexture;
 	/** D3D SRCBLEND/DESTBLEND when blend is set (blend-state.ts); default SRCALPHA/INVSRCALPHA. */
 	readonly blendPair?: import("@/engine/foundation/rendering/blend-state").BlendPair;
 	/** D3DRS_TEXTUREFACTOR rgba in [0, 1] for a stage's TFACTOR argument; default white. */
 	readonly textureFactor?: readonly [number, number, number, number];
 	/**
-	 * A BSR material modifier's TEXTUREFACTOR pulse (sub_aecab0): an alpha
+	 * A BSR material modifier's TEXTUREFACTOR pulse (CRTModMtrl_AdvancePulseChannel): an alpha
 	 * byte oscillating between low and high at rate * delta ms * 0.01.
 	 */
 	readonly textureFactorPulse?: { readonly low: number; readonly high: number; readonly rate: number; };
@@ -46,6 +52,15 @@ export interface WorldMaterial {
 		readonly nearPlane: number;
 		readonly farPlane: number;
 		readonly intensity: number;
+		/** The .dof height term; dungeon-fog.ts names its fields. */
+		readonly heightFog?: {
+			readonly unk3: number;
+			readonly unk4: number;
+			readonly unk5: number;
+			readonly unk6: number;
+		} | null;
+		/** Table fog over near..far (dungeon water, 8AEEAC), not the block's shader fog. */
+		readonly linear?: boolean;
 	};
 	readonly fogDisabled?: boolean;
 	readonly instanceFade?: boolean;
@@ -82,7 +97,7 @@ export interface WorldMaterial {
 	 * fixed-function vertex diffuse (effects).
 	 */
 	readonly shaderDiffuse?: boolean;
-	/** Native stage-0 colour/alpha ops (effects B153A0, BSR material modifiers sub_aed240). */
+	/** Native stage-0 colour/alpha ops (effects B153A0, BSR material modifiers CRTModMtrl_BeginStates). */
 	readonly textureStage?: import("@/engine/foundation/rendering/texture-stage").TextureStage;
 }
 /*
@@ -127,6 +142,9 @@ export interface WorldGroup {
 		readonly sceneryRange?: boolean;
 		readonly cells: readonly (readonly [number, number])[];
 		readonly cellRadius: number;
+		// A seasonal world layer member: drawn only while its event group
+		// is active (foundation/world/world-layers.ts).
+		readonly layer?: number;
 	}[];
 	readonly animation?: { readonly model: string; readonly primitive: number; readonly clip: string; };
 	readonly instanceRadius?: number;
@@ -167,6 +185,33 @@ export interface WorldEnvironment {
 }
 /*
 ================
+DungeonBlockLight
+
+One authored Light1 point light of a dungeon block (DunBlockLightEntry,
+CRTDunBlock_ReadFromArchive 0x00AD8090), in the region's own coordinate
+frame: the position CRTDunBlock_FindNearestPointLight (0x00AD3C30)
+measures against, the authored diffuse/ambient/specular triplets, the
+range the character channel does not consume (the entry's builder
+0xAD19F0 stores the constant 99999.0 in D3DLIGHT9::Range; no DOF scalar
+is a range), the attenuation pair [constant, linear], and the quadratic
+term kept separate so a tab that checks a two-element pair keeps loading.
+The falloff is 1 / (constant + linear * d + quadratic * d * d). The
+ambient triplet is authored; the 1/1.67 divisor RenderLight_ApplyLight1
+(0x00A5A7F0) applies is taken when a light is bound to an actor, not here.
+================
+*/
+export interface DungeonBlockLight {
+	readonly name: string;
+	readonly position: readonly [number, number, number];
+	readonly diffuse: readonly [number, number, number];
+	readonly ambient: readonly [number, number, number];
+	readonly specular: readonly [number, number, number];
+	readonly range: number;
+	readonly attenuation: readonly [number, number];
+	readonly attenuationQuadratic?: number;
+}
+/*
+================
 WorldScene
 ================
 */
@@ -175,6 +220,7 @@ export interface WorldScene {
 	readonly soundTerrain?: readonly import("@/engine/foundation/audio/terrain-sounds").SoundTerrain[];
 	readonly dungeonVisibility?: readonly (readonly number[])[];
 	readonly dungeonAmbient?: readonly number[];
+	readonly dungeonLights?: readonly (readonly DungeonBlockLight[])[];
 	readonly waterBump?: string;
 	readonly flareTextures?: readonly string[];
 	readonly starRandomState?: number;
@@ -227,10 +273,22 @@ export interface WorldRenderStats {
 	// its owner requests it again. Null once a scene is admitted.
 	readonly lostSceneId?: string | null;
 	readonly residentGroups: number;
+	// The groups the walk found visible; the static object groups
+	// (staticGroups, resident and submitted every frame) are the GPU's to
+	// cull and not among them. walkedGroups: those the last prepare visited.
 	readonly visibleGroups: number;
+	readonly staticGroups?: number;
+	readonly walkedGroups?: number;
+	// The current scene's groups by why the walk visits them ("static": the
+	// GPU alone culls them), the census for moving the walk to the GPU.
+	readonly walkReasons?: Readonly<Record<string, number>>;
+	// Render bundles the frame recorded so far (frame.ts stats).
+	readonly bundleRecords?: { readonly geometryRecords: number; readonly persistentRecords: number; };
 	readonly triangles: number;
 	readonly pendingTextures: number;
 	readonly bundleRebuilds: number;
+	// The weather owner's counters (weather.ts stats), for the frame benchmark.
+	readonly weather?: Readonly<Record<string, number | readonly number[]>>;
 }
 
 /*

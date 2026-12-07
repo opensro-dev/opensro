@@ -1,17 +1,19 @@
 /*
 ===========================================================================
 
-temptation.go - monster hits on monsters in a Temptation fight
+temptation.go - monster hits on monsters in a Temptation or siege fight
 
 The Bard's Temptation (SKILL_EU_BARD_FORGETA_TARGET_A/B, ca) lands
 Confusion on a regular monster, which then plans against the monsters
-around it (world/simulation/monstertemptation.go). Its attack reaches the
-action owner as an ordinary monster action whose target is a monster; this
+around it (world/simulation/monstertemptation.go). A fortress guard or
+tablet monster likewise fights the enemy guild's siege objects at war
+(#5095, siegeobjecthostility.go). Either fight reaches the action owner
+as an ordinary monster action whose target is a monster; this
 module resolves that hit, and the struck monster's answer, through the
 shared combat formula and the one monster HP door, and publishes it as the
 same B245 bracket a monster's attack on a player uses.
 
-58D2F2..58D30A rejects a Confusion cast against a nonzero base monster
+The native target validation rejects a Confusion cast against a nonzero base monster
 grade with 0x3033. Party grade flags and TID4 are not part of that test.
 
 Inferred, recorded deliberately:
@@ -43,14 +45,19 @@ import (
 ================
 monsterFightAdmitted
 
-A monster may strike another monster only inside a Temptation fight: the
-attacker is tempted, or it answers the tempted monster that is its target.
-Both must live in the same population.
+A monster may strike another monster only inside a Temptation fight
+(the attacker is tempted, or it answers the tempted monster that is
+its target) or a siege fight (two siege objects of enemy guilds at
+fortress war, siegeobjecthostility.go). Both must live in the same
+population.
 ================
 */
 func (rt *Runtime) monsterFightAdmitted(division string, attacker monster.Instance, targetGID uint32) (monster.Instance, bool) {
 	target, ok := rt.Monsters.Get(division, targetGID)
-	if !ok || target.CurrentHP == 0 || target.Gid == attacker.Gid || !attacker.Tempted() && !target.Tempted() {
+	if !ok || target.CurrentHP == 0 || target.Gid == attacker.Gid {
+		return monster.Instance{}, false
+	}
+	if !attacker.Tempted() && !target.Tempted() && !rt.siegeFightAdmitted(division, attacker, target) {
 		return monster.Instance{}, false
 	}
 	lease, ok := rt.Monsters.ObjectPopulation(division, attacker.Gid)
@@ -58,6 +65,31 @@ func (rt *Runtime) monsterFightAdmitted(division string, attacker monster.Instan
 		return monster.Instance{}, false
 	}
 	return target, true
+}
+
+/*
+================
+siegeFightAdmitted
+
+A siege fight: the attacker and the target both answer the siege
+object mask (monster.SiegeObjectCandidate) and the war rule calls the
+target hostile. The body-status half reads the target's standing body
+mode through the attacker's observer, as the acquisition scan does.
+================
+*/
+func (rt *Runtime) siegeFightAdmitted(division string, attacker, target monster.Instance) bool {
+	if !monster.SiegeObjectCandidate(attacker.Ref) || !monster.SiegeObjectCandidate(target.Ref) {
+		return false
+	}
+	observer := attacker.Observer()
+	if attacker.Abnormal != nil {
+		fear := attacker.Abnormal.Slots[abnormal.Fear]
+		observer.RestrictionD34 = attacker.Abnormal.Mask
+		observer.Restriction118C = fear.Active
+		observer.ExcludedGID = fear.SourceGID
+	}
+	body := monster.AllowsBodyStatus(observer, monster.HostilityTarget{GID: target.Gid, BodyStatus: target.BodyStatus})
+	return rt.SiegeObjectHostileMonster(division, attacker.SiegeGuildID, target.SiegeGuildID, body)
 }
 
 /*
@@ -76,6 +108,12 @@ func (rt *Runtime) monsterHitMonster(division string, instance, target monster.I
 		return result
 	}
 	result.TargetAlive = true
+	// A Battle Arena world's team test calls two monsters no enemies
+	// (battlearena_attack.go).
+	if rt.battleArenaMonsterWorld(division, instance.Gid) {
+		result.Refusal = simulation.MonsterAttackCommandRejected
+		return result
+	}
 	if skill.Summon.Present || skill.MonsterSelfEffect.Pinned {
 		result.Refusal = simulation.MonsterAttackCommandRejected
 		return result
@@ -108,6 +146,10 @@ func (rt *Runtime) monsterHitMonster(division string, instance, target monster.I
 		result.Refusal = simulation.MonsterAttackApproachRequired
 		return result
 	}
+	if rt.monsterLineBlocked(actorMover, to, nowMs) {
+		result.Refusal = simulation.MonsterAttackCommandRejected
+		return result
+	}
 	attacker, err := combat.MonsterInstanceStats(instance)
 	if err != nil {
 		return simulation.MonsterAttackResult{}
@@ -133,7 +175,7 @@ func (rt *Runtime) monsterHitMonster(division string, instance, target monster.I
 	for _, formula := range formulas {
 		plan := simulation.MonsterDamagePlan{GID: target.Gid, ExpectedHP: remaining, Damage: formula.Damage}
 		if formula.Blocked {
-			plan.Damage = 0 // 5905FB: a blocked impact deals no damage
+			plan.Damage = 0 // natively a blocked impact deals no damage
 		}
 		plans = append(plans, plan)
 		remaining -= min(remaining, plan.Damage)
@@ -176,6 +218,9 @@ func (rt *Runtime) monsterHitMonster(division string, instance, target monster.I
 		target.Gid,
 		impacts,
 	))}
+	// The result bracket is the only publication, so the hit's committed
+	// abnormal publications ride with it (#3680).
+	public = append(public, rt.monsterImpactAbnormalFrames(division, target.Gid, committed)...)
 	bracket := fmt.Sprintf("@monster:%d", instance.Gid)
 	closeAt := nowMs + max(int64(lifecycle), projectileFlightMs(from, to, skill.ProjectileSpeed)+1)
 	rt.queueSkillFinalize(division, bracket, instance.Gid, nowMs, wire.SkillCastReleaseFrame(token, target.Gid))
@@ -183,12 +228,17 @@ func (rt *Runtime) monsterHitMonster(division string, instance, target monster.I
 	fatal := committed[len(committed)-1].Fatal
 	if fatal {
 		rt.queueMonsterDefeat(division, target.Gid, nowMs+monsterDeathPresentationRetention.Milliseconds())
+		rt.trackAchievementKills(division, &settlement)
+		rt.payNasrunUniqueHonor(nil, &settlement, nowMs)
 		// Port-only shard notice for a seal drop (announce.go).
 		rt.announceSealDrops(division, target.Ref.Name, settlement.drops, nowMs)
 		public = append(public, rt.monsterKillBurst(target.Gid, settlement.drops)...)
 		public = append(public, settlement.public...)
 		rt.queueMonsterLegRecipients(division, settlement.others)
 	}
+	// The swing has landed: a caster that queued a deferred vital
+	// instruction at engage takes it now (monsterdeferred.go).
+	public = append(public, rt.applyMonsterDeferredSelfHit(division, instance, skill, nowMs)...)
 	result.Frames = simFrames(public)
 	result.Accepted = true
 	result.TargetAlive = !fatal
@@ -225,8 +275,8 @@ const confusionTag = 0x6361
 ================
 temptationTargetRefusal
 
-58D2F2..58D30A tests ca (+0x458), then the monster's base-grade getter
-(vtable +0x12C). Nonzero base grade returns 0x3033 at 58D424.
+The native target validation tests ca (+0x458), then the monster's base-grade getter
+(vtable +0x12C). Nonzero base grade returns 0x3033.
 ================
 */
 func temptationTargetRefusal(skill enterworld.SkillRow, target monster.Instance) uint16 {

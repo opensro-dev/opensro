@@ -11,7 +11,6 @@ package action
 import (
 	"strings"
 
-	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
@@ -152,7 +151,7 @@ func (rt *Runtime) publishPenguinMagic(step petCombatStep) {
 		}
 	}
 	if step.pet.ArcaneMagicPercent != pct[0] {
-		rt.deps.Update(step.state.character, "penguin-magic", func() bool {
+		rt.deps.UpdateDeferred(step.state.character, "penguin-magic", func() bool {
 			if live := step.state.character.CompanionByGID(step.pet.GID); live != nil {
 				live.ArcaneMagicPercent = pct[0]
 			}
@@ -207,12 +206,12 @@ func (rt *Runtime) penguinMagicWrites(division string, c *enterworld.Character) 
 ================
 penguinShards
 
-Frozen kills release one bounded burst. Proc damage does not re-enter this hook.
+Immobilized kills release one bounded burst. Proc damage does not re-enter this hook.
 ================
 */
 func (rt *Runtime) penguinShards(step petCombatStep, mob monster.Instance, damage uint32) {
 	s, _, ok := companion.Passive(step.pet, "Shatter", companion.ModifiersFor(step.pet))
-	if !ok || s.Option != 3 || mob.Abnormal == nil || !mob.Abnormal.Has(abnormal.Freeze) || damage == 0 {
+	if !ok || s.Option != 3 || !petTargetImmobilized(mob) || damage == 0 {
 		return
 	}
 	lease, ok := rt.casterPopulation(step.key.division, step.snapshot)
@@ -230,7 +229,7 @@ func (rt *Runtime) penguinShards(step petCombatStep, mob monster.Instance, damag
 		if !valid || target.monster == nil || target.gid == mob.Gid || !samePlaneAdjacent(center, target.at) || areaDistance(center, target.at) > 50 {
 			continue
 		}
-		world, _ := step.state.follower.Presentation()
+		world, _ := step.state.mover.AnyFollower().Presentation()
 		if rt.LineOfSight != nil && !rt.LineOfSight(center, world.LiveOwnerAt(step.nowMs), target.at) {
 			continue
 		}
@@ -280,6 +279,9 @@ func (rt *Runtime) penguinAfterSpell(step petCombatStep, primary petCombatTarget
 	}
 	use := ts.uses[0]
 	if use.skill.EffectName() == "Blizzard" {
+		if !step.announced {
+			rt.wolfEmote(step.key.division, step.pet.GID, use.skill.ID)
+		}
 		rt.wolfEmote(step.key.division, primary.gid, 0xd0+use.skill.ID-31)
 	} else {
 		for _, hit := range strikes {
@@ -296,7 +298,7 @@ func (rt *Runtime) penguinAfterSpell(step petCombatStep, primary petCombatTarget
 		for _, hit := range strikes {
 			stayed[hit.gid] = true
 		}
-		step.state.penguin.storms = append(step.state.penguin.storms, penguinStorm{skill: skill, center: primary.at, next: step.nowMs + 1000, left: 3, book: use.skill.ID, extended: ts.coldExtension, stayed: stayed})
+		step.state.penguin.storms = append(step.state.penguin.storms, penguinStorm{skill: skill, center: primary.at, next: step.nowMs + 1000, left: 4, book: use.skill.ID, extended: ts.coldExtension, stayed: stayed})
 	}
 	var echoFrames []simulation.Frame
 	if ts.echo {
@@ -325,12 +327,20 @@ func (rt *Runtime) penguinAfterSpell(step petCombatStep, primary petCombatTarget
 ================
 advancePenguin
 
-At most four four-pulse storms exist; a missed simulation tick never catches up
+At most four five-pulse storms exist; a missed simulation tick never catches up
 with a damage burst. Death, separation, unslot and logout discard the storms.
 ================
 */
 func (rt *Runtime) advancePenguin(key petOwnerKey, now int64) (output []simulation.Frame) {
-	state := rt.petSessionFor(key.division, key.name, key.gid)
+	return rt.advancePenguinSession(key, rt.petSessionFor(key.division, key.name, key.gid), now)
+}
+
+/*
+================
+advancePenguinSession
+================
+*/
+func (rt *Runtime) advancePenguinSession(key petOwnerKey, state *petSession, now int64) (output []simulation.Frame) {
 	if state == nil {
 		return
 	}
@@ -371,7 +381,7 @@ func (rt *Runtime) advancePenguin(key petOwnerKey, now int64) (output []simulati
 			continue
 		}
 		def, ok := companion.PetSkill(step.pet, storm.book)
-		if !ok || companion.Level(step.pet, def) == 0 {
+		if !ok || companion.EffectiveLevel(step.pet, def, companion.ModifiersFor(step.pet)) == 0 {
 			continue
 		}
 		lease, ok := rt.casterPopulation(key.division, step.snapshot)
@@ -386,7 +396,7 @@ func (rt *Runtime) advancePenguin(key petOwnerKey, now int64) (output []simulati
 			if !valid || target.monster == nil || !samePlaneAdjacent(storm.center, target.at) || areaDistance(storm.center, target.at) > radius {
 				continue
 			}
-			world, _ := state.follower.Presentation()
+			world, _ := state.mover.AnyFollower().Presentation()
 			if rt.LineOfSight != nil && !rt.LineOfSight(storm.center, world.LiveOwnerAt(now), target.at) {
 				continue
 			}
@@ -402,10 +412,9 @@ func (rt *Runtime) advancePenguin(key petOwnerKey, now int64) (output []simulati
 				pulse.trained.shatter = s.ValueAt(level)
 			}
 			if hit, ok := rt.strikePetTarget(pulse, target, skill); ok {
+				// The pulse's HP reaches the monster's holders with the
+				// tick's other changes (monstervitals.go).
 				public := hit.strike.public
-				if current, found := rt.Monsters.Get(key.division, target.gid); found {
-					public = append(public, wire.Frame{Opcode: simulation.OpVitalsUpdate, Payload: simulation.HPRefreshPayload(target.gid, 0, current.CurrentHP)})
-				}
 				// The public audience excludes the owner, who needs the same pulse updates.
 				state.public = append(state.public, public...)
 				output = append(output, simFrames(public)...)
@@ -451,7 +460,7 @@ penguinOwnerShatter
 */
 func (rt *Runtime) penguinOwnerShatter(division string, c *enterworld.Character, target monster.Instance, hits []combat.Result, now int64) {
 	step, ok := rt.penguinCompanion(division, c, now)
-	if !ok || !petTargetChilled(target) {
+	if !ok || !(petTargetChilled(target) || petTargetImmobilized(target)) {
 		return
 	}
 	s, level, ok := companion.Passive(step.pet, "Shatter", companion.ModifiersFor(step.pet))

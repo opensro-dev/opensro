@@ -16,7 +16,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -25,8 +25,8 @@ TestAuthoredBasicWeaponRangesAndCasterPursuit
 ================
 */
 func TestAuthoredBasicWeaponRangesAndCasterPursuit(t *testing.T) {
-	licensed.RequireGameData(t)
-	source := enterworld.NewTextdataSkills(licensed.RetailTextdataDir(t))
+	clientdata.RequireGameData(t)
+	source := enterworld.NewTextdataSkills(clientdata.RetailTextdataDir(t))
 	for _, tc := range []struct {
 		code       string
 		kind       uint8
@@ -60,7 +60,7 @@ func TestAuthoredBasicWeaponRangesAndCasterPursuit(t *testing.T) {
 				weapon.TypeIDs[3] = int64(tc.kind)
 				c.MissionInventory[0].TypeFlags = weapon.TypeFlags()
 				rt.deps.SkillData().(staticSkillSource)[skill.ID] = skill
-				result := rt.beginBasicAttack(testDivision, c, wire.BasicAttackEngage{TargetGid: target.Gid}, rt.Now().UnixMilli())
+				result := rt.beginBasicAttack(testDivision, c, wire.BasicAttackEngage{TargetGid: target.Gid}, rt.Now().UnixMilli(), rt.handlerDoors())
 				if result.DiagnosticRefusal != "" {
 					t.Fatal(result.DiagnosticRefusal)
 				}
@@ -90,7 +90,7 @@ func TestAuthoredBasicWeaponRangesAndCasterPursuit(t *testing.T) {
 TestReachAddsCasterRangeParameters
 ================
 */
-// 4ADAB8: a row that asks for CBRA or WIRU adds the caster's value; a row
+// Reference server: a row that asks for CBRA or WIRU adds the caster's value; a row
 // that does not ignores it. The shipped passives set exactly those values.
 func TestReachAddsCasterRangeParameters(t *testing.T) {
 	crossbow := shippedOffense(t, "SKILL_EU_CROSSBOW_BASE_01")

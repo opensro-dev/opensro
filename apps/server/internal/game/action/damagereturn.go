@@ -3,14 +3,14 @@
 
 damagereturn.go - dmgr: a player striking back at whoever damages it
 
-CSkillManager_ProcessDamageEffects (5A0C2D) runs on the defender's skill
-manager for every hit SkillCombat_CalculateHitOutcome resolves. Its rule
+The reference server's skill manager runs its damage effects on the
+defender for every hit the hit-outcome step resolves. Its rule
 is the learned passive's (+0x204, the Warrior's two-hand return) while
 that passive is enabled, else the live buff's (+0x208, the Warlock's Soul
 Return). Each damaging hit of an attacker in range rolls the rule's chance
 under the defender's key 0x46000000; the returns of one attack sum into
-one area-effect context (+0x70) that 593D62 queues on the attacker
-(CSkillManager_QueueAreaEffect 59EC50), so the attacker takes them after
+one area-effect context (+0x70) that the result step queues on the
+attacker, so the attacker takes them after
 the hit, as one credited hit of the defender.
 
 The defender half (rule, roll, range, amount) is attacker-neutral; the
@@ -35,7 +35,7 @@ import (
 damageReturnRule
 
 The defender's dmgr and the row that owns it (the hostility row of the
-returned hit). The passive wins while enabled (5A0C2D 5A0C51..5A0C5E: +0x204
+returned hit). The passive wins while enabled (+0x204
 when its +0x10 is 1, else +0x208). +0x208 is the instance most recently
 installed; inferred: the latest live start stands in for that slot.
 ================
@@ -75,7 +75,7 @@ func (rt *Runtime) damageReturnRule(division string, c *enterworld.Character, de
 rollDamageReturn
 
 The sum the attacker takes back for hits, or zero. Each damaging hit of an
-attacker within range rolls once (CSkillManager_RollProbability with the
+attacker within range rolls once (the skill manager's probability roll with the
 rule's chance) and returns its two lane shares.
 ================
 */
@@ -105,15 +105,21 @@ returnDamageToMonster
 
 The monster branch: after attacker struck c with hits, c's dmgr returns its
 share to the attacker as c's credited hit. The frames are the attack's own
-publication: a pulse result (B3C6 mode 2, the B0BC 59B220 sends for queued
+publication: a pulse result (B3C6 mode 2, the B0BC the reference server sends for queued
 area effects) with c as its source and the attack's skill (context +0xC),
 then the kill. Inferred: the queued context is published as the linked
 pulses' are, since both are tagAreaEffectContext records the attacker's
 manager drains.
+
+The defender is re-read through the combat copy, not the whole record:
+every read below is covered by it - the name, the world instance, the
+combat stats and the credited-hit commit, which the area pulses already
+feed from combat copies. The bag rows and the companions the whole
+record also clones are never read here (#3164).
 ================
 */
 func (rt *Runtime) returnDamageToMonster(division string, c *enterworld.Character, attacker monster.Instance, attackerPose monster.Pose, attackSkill uint32, defender combat.Stats, hits []combat.Result, now int64) OpResult {
-	snapshot := rt.characterSnapshot(division, c)
+	snapshot := rt.characterSnapshotCombat(division, c)
 	if snapshot == nil {
 		return OpResult{}
 	}
@@ -151,10 +157,16 @@ The player branch: c's dmgr returns its share to the attacking player as
 c's credited hit, published as the monster branch's is. INFERENCE: the
 queued context (+0x70) is not a hit outcome, so the attacker's own wall
 does not split it.
+
+The defender is re-read through the combat copy for the monster
+branch's reasons: the reads below are the name, the world instance, the
+target resolution (which takes its own companion copy when the target
+rides) and the credited-hit commit. No bag row or companion is read
+(#3164).
 ================
 */
-func (rt *Runtime) returnDamageToPlayer(division string, c, attacker *enterworld.Character, attackSkill uint32, defender combat.Stats, hits []combat.Result, now int64) OpResult {
-	snapshot := rt.characterSnapshot(division, c)
+func (rt *Runtime) returnDamageToPlayer(division string, c, attacker *enterworld.Character, attackSkill uint32, defender combat.Stats, hits []combat.Result, now int64, doors characterDoors) OpResult {
+	snapshot := rt.characterSnapshotCombat(division, c)
 	if snapshot == nil || attacker == nil {
 		return OpResult{}
 	}
@@ -179,7 +191,7 @@ func (rt *Runtime) returnDamageToPlayer(division string, c, attacker *enterworld
 	}
 	formula := combat.Result{Damage: min(damage, wire.MaxSkillActionDamage), ResultFlags: 1}
 	hit, result, landed := rt.creditPlayerHit(playerHitInput{division: division, caster: c, snapshot: snapshot,
-		attacker: stats, skill: row, target: target, impacts: 1, fixed: &formula, now: now})
+		attacker: stats, skill: row, target: target, impacts: 1, fixed: &formula, now: now}, doors)
 	if !landed {
 		return OpResult{}
 	}

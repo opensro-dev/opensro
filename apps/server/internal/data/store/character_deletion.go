@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -12,7 +13,49 @@ import (
 
 // Mature deletion is one authority transaction: archive the victim, heal all
 // reciprocal social edges, then remove the live record.
+//
+// DeleteReservationWindow is the native wait: seven days.
 const DeleteReservationWindow = 7 * 24 * time.Hour
+
+// QuickDeleteReservationWindow is the port-only one-day wait
+// (SRO_QUICK_CHARACTER_DELETE).
+const QuickDeleteReservationWindow = 24 * time.Hour
+
+// EnvQuickCharacterDelete names the switch. Port-only, not native (owner,
+// 2026-11-27): "on" matures a deletion reservation after one day; unset or
+// "off" keeps the native seven days.
+const EnvQuickCharacterDelete = "SRO_QUICK_CHARACTER_DELETE"
+
+/*
+================
+QuickCharacterDeleteFromEnv
+
+The switch as the environment states it, read once into Options.
+================
+*/
+func QuickCharacterDeleteFromEnv() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvQuickCharacterDelete))) {
+	case "on", "1", "true":
+		return true
+	}
+	return false
+}
+
+/*
+================
+DeletionWindow
+
+How long this store's deletion reservations wait before the reaper archives
+the character. The character list publishes the matured instant from it,
+so the select screen's countdown and the reaper read one value.
+================
+*/
+func (s *Store) DeletionWindow() time.Duration {
+	if s.deleteWindow > 0 {
+		return s.deleteWindow
+	}
+	return DeleteReservationWindow
+}
 
 // ReapMaturedDeletions archives every character whose deletion
 // reservation matured (deleteReservedAt + DeleteReservationWindow <= now):
@@ -35,7 +78,7 @@ func (s *Store) ReapMaturedDeletions() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	cutoff := s.now().Add(-DeleteReservationWindow)
+	cutoff := s.now().Add(-s.DeletionWindow())
 	var victims []reapVictim
 	for divisionID, records := range s.characters {
 		for _, c := range records {
@@ -54,7 +97,7 @@ func (s *Store) ReapMaturedDeletions() []string {
 				log.Errorf("store: character %s/%s has a matured deletion reservation but still belongs to a guild or training camp; NOT reaping it", divisionID, c.Name)
 				continue
 			}
-			raw, err := json.Marshal(c)
+			raw, err := encodeRecordFields(packCharacterForStore(c), s.residues.characters[committedCharacterKey{division: divisionID, id: c.ID}])
 			if err != nil {
 				log.Errorf("store: archiving %s/%s failed to marshal (%v); NOT reaping it", divisionID, c.Name, err)
 				continue
@@ -95,7 +138,8 @@ func (s *Store) ReapMaturedDeletions() []string {
 		byDivision[victim.divisionID][victim.c] = true
 		s.deleted[victim.divisionID] = append(s.deleted[victim.divisionID], victim.raw)
 		delete(s.charDivision, victim.c)
-		s.forgetLedgerLocked(victim.c)
+		// The victim's retained digest went with the archive
+		// transaction's Commit (characterRowTx::deleteCharacter).
 		delete(s.changes.characters, victim.c)
 		// The archived record's mailbox dies with it (the archive keeps
 		// the character's final bytes, not its mail).
@@ -118,7 +162,15 @@ func (s *Store) ReapMaturedDeletions() []string {
 		domain.SwapFriends(update.c, update.next)
 		delete(s.changes.characters, update.c)
 	}
+	// The reap rewrote survivors' friend lists outside a character
+	// door; every cached record copy is stale now.
+	if len(names) > 0 {
+		s.noteRosterWriteLocked()
+	}
 	s.recordWriteSuccessLocked()
+	for _, victim := range victims {
+		s.noteCharacterEventLocked(CharacterEventDeleted, victim.divisionID, victim.c)
+	}
 	log.Infof("store: REAPED %d matured deletion reservation(s): %s", len(names), strings.Join(names, ", "))
 	return names
 }
@@ -165,7 +217,7 @@ func (s *Store) friendUpdatesForReapLocked(victims []reapVictim) ([]reapFriendUp
 			}
 			record := *character
 			record.Friends = next
-			raw, err := json.Marshal(&record)
+			raw, err := encodeRecordFields(packCharacterForStore(&record), s.residues.characters[committedCharacterKey{division: divisionID, id: character.ID}])
 			if err != nil {
 				return nil, fmt.Errorf("marshaling friend cleanup for %s/%s: %w", divisionID, character.Name, err)
 			}
@@ -198,7 +250,7 @@ func (s *Store) archiveTxLocked(victims []reapVictim, friendUpdates []reapFriend
 		}
 		s.db = db
 	}
-	tx, err := s.beginTxLocked()
+	tx, err := s.beginCharacterTxLocked("character-delete")
 	if err != nil {
 		return err
 	}
@@ -211,10 +263,7 @@ func (s *Store) archiveTxLocked(victims []reapVictim, friendUpdates []reapFriend
 	// transaction can never collide.
 	nextSeq := map[string]int{}
 	for _, update := range friendUpdates {
-		if _, err := tx.Exec(
-			"INSERT INTO characters (division, id, name_lower, record) VALUES (?, ?, ?, ?) ON CONFLICT(division, id) DO UPDATE SET name_lower = excluded.name_lower, record = excluded.record",
-			update.divisionID, update.c.ID, strings.ToLower(update.c.Name), string(update.raw),
-		); err != nil {
+		if err := tx.writeCharacterRecord(update.divisionID, update.c, update.raw); err != nil {
 			return err
 		}
 	}
@@ -225,7 +274,7 @@ func (s *Store) archiveTxLocked(victims []reapVictim, friendUpdates []reapFriend
 				return err
 			}
 		}
-		if _, err := tx.Exec("DELETE FROM characters WHERE division = ? AND id = ?", victim.divisionID, victim.c.ID); err != nil {
+		if err := tx.deleteCharacter(victim.divisionID, victim.c.ID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("DELETE FROM memos WHERE division = ? AND char_id = ?", victim.divisionID, victim.c.ID); err != nil {
@@ -236,9 +285,11 @@ func (s *Store) archiveTxLocked(victims []reapVictim, friendUpdates []reapFriend
 			return err
 		}
 	}
-	if err := upsertMetaTx(tx, metaKeyUpdatedAtMs, fmt.Sprintf("%d", s.now().UnixMilli())); err != nil {
+	if err := upsertMetaTx(tx.Tx, metaKeyUpdatedAtMs, fmt.Sprintf("%d", s.now().UnixMilli())); err != nil {
 		return err
 	}
+	// Commit retains the friend updates' digests and drops the
+	// victims' (characterRowTx): the reap below moves only memory.
 	return tx.Commit()
 }
 

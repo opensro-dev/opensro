@@ -4,7 +4,9 @@
 resourceBuildGraph.test.mjs - producer entry points and the build fingerprint
 
 Character producers expose their entry points without starting a build on
-import, and the resource fingerprint records every ownership root. The full
+import, and the resource fingerprint records every ownership root. What
+keys the server's part of it is resourceFingerprintServer.test.mjs, a
+file of its own so the two run side by side. The full
 build's dependency order is run with stub steps in
 scripts/test/pipeline/resourceBuildOrder.test.mjs.
 
@@ -16,8 +18,24 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { computeResourceBuildFingerprint } from "../../build/shared/resourceBuildFingerprint.mjs";
+import { FEW_ROOTS, STUB_FINGERPRINT_KEYS } from "../helpers/fingerprintKeys.mjs";
 
 const rebuildRoot = path.resolve( "." );
+
+// One fingerprint of the tree, shared by the cases that read it: each
+// computation scans every root (about 147,000 files, 5 to 10 s), and seven
+// of them held this file near 50 s (#4337).
+let shared;
+
+/*
+================
+treeFingerprint
+================
+*/
+function treeFingerprint() {
+	shared ??= computeResourceBuildFingerprint( STUB_FINGERPRINT_KEYS );
+	return shared;
+}
 
 test("character producers expose their entry points without starting a build", async () => {
 	for (
@@ -44,22 +62,23 @@ test("native animation registry is pipeline-owned and fingerprinted with the bui
 });
 
 test("resource fingerprint reports every ownership root independently", async () => {
-	const fingerprint = await computeResourceBuildFingerprint();
+	const fingerprint = await treeFingerprint();
 	const labels = fingerprint.roots.map( ( root ) => root.label );
 
 	assert.equal( new Set( labels ).size, labels.length, "fingerprint root labels must be unique" );
 	assert.deepEqual(
 		labels.filter( ( label ) => !label.startsWith( "code:" ) ),
 		[
+			"survival-art",
+			"pet-art",
 			"extracted",
 			"client-executable",
 			"particle-archive",
-			"server-go-mod",
-			"server-go-sum",
-			"server-roster-exporter",
-			"server-roster-policy",
+			"server-exports",
+			"server-monster-data",
 			"server-enterworld",
 			"server-action-data",
+			"server-pet-design",
 			"rebuild-assets",
 			"build-scripts",
 			"build-entry",
@@ -79,16 +98,12 @@ test("resource fingerprint reports every ownership root independently", async ()
 });
 
 test("resource fingerprint covers the code the build runs outside scripts/build", async () => {
-	const labels = (await computeResourceBuildFingerprint()).roots.map( ( root ) => root.label );
+	const labels = (await treeFingerprint()).roots.map( ( root ) => root.label );
 	// A converter change once matched the old fingerprint and skipped the build.
 	for (
 		const file of [
-			"scripts/convert_images.py",
-			"scripts/sro_paths.py",
-			"scripts/lib/generatedRoot.mjs",
-			// Named through path.join pieces; the first closure missed both.
-			"scripts/tools/refresh_native_window_images.py",
-			"apps/client-next/tools/build-skill-ui.py"
+			"scripts/core/sro_paths.py",
+			"scripts/lib/generatedRoot.mjs"
 		]
 	) {
 		assert.ok( labels.includes( `code:${file}` ), file );
@@ -96,7 +111,7 @@ test("resource fingerprint covers the code the build runs outside scripts/build"
 });
 
 test("a pack-layout baseline changes the resource fingerprint", async ( t ) => {
-	const before = await computeResourceBuildFingerprint();
+	const before = await computeResourceBuildFingerprint( STUB_FINGERPRINT_KEYS, FEW_ROOTS );
 	const saved = process.env.SRO_ASSET_PACK_BASELINE;
 	t.after( () => {
 		if ( saved === undefined ) delete process.env.SRO_ASSET_PACK_BASELINE;
@@ -104,7 +119,7 @@ test("a pack-layout baseline changes the resource fingerprint", async ( t ) => {
 	} );
 	// The release builds against the live manifest; an up-to-date tree must not skip that.
 	process.env.SRO_ASSET_PACK_BASELINE = path.join( rebuildRoot, "package.json" );
-	const after = await computeResourceBuildFingerprint();
+	const after = await computeResourceBuildFingerprint( STUB_FINGERPRINT_KEYS, FEW_ROOTS );
 	assert.notEqual( after.hash, before.hash );
 	assert.ok( after.roots.some( ( root ) => root.label === "pack-baseline" ) );
 });

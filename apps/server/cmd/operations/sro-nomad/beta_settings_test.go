@@ -76,7 +76,7 @@ func betaSettingsVariables(t *testing.T) map[string]any {
 	if err := json.Unmarshal([]byte(payload), &variables); err != nil {
 		t.Fatalf("decode job variables: %v", err)
 	}
-	return variables
+	return jobSettings(variables)
 }
 
 /*
@@ -84,8 +84,8 @@ func betaSettingsVariables(t *testing.T) map[string]any {
 TestBetaSettingsDeploymentDefaults
 
 The public defaults are native (#606): a deployment that names no beta
-value runs the original rules. Only the durable mastery policy keeps its
-own default (betamastery.go).
+value runs the original rules, the durable mastery policy included
+(betamastery.go).
 ================
 */
 func TestBetaSettingsDeploymentDefaults(t *testing.T) {
@@ -94,7 +94,7 @@ func TestBetaSettingsDeploymentDefaults(t *testing.T) {
 	want := map[string]string{
 		"beta_starter_kit":       "off",
 		"beta_player_map":        "off",
-		"beta_mastery":           "on",
+		"beta_mastery":           "off",
 		"beta_silk":              "off",
 		"beta_silk_active_only":  "off",
 		"beta_growth":            "off",
@@ -120,14 +120,14 @@ func TestBetaSettingsDeploymentDefaults(t *testing.T) {
 ================
 TestBetaSettingsProductionProfile
 
-Our deployment's beta values (ops/release/shard-settings.json, which
-deploy.py passes as sro-nomad's environment) name only table-filled
+Our deployment's beta values (config/shard-settings.json, which the
+release passes as sro-nomad's environment) name only table-filled
 settings, pass the deployer's validation and reach the job unchanged.
 ================
 */
 func TestBetaSettingsProductionProfile(t *testing.T) {
 	clearShardSettingsEnv(t)
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "ops", "release", "shard-settings.json"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "config", "shard-settings.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,8 +183,8 @@ func TestBetaSettingsDeploymentOff(t *testing.T) {
 			t.Errorf("%s = %#v, want explicit off", name, got)
 		}
 	}
-	if got := variables["beta_mastery"]; got != "on" {
-		t.Fatalf("durable mastery default = %#v, want on", got)
+	if got := jobSetting(variables, "beta_mastery"); got != "off" {
+		t.Fatalf("durable mastery default = %#v, want native off", got)
 	}
 }
 
@@ -315,10 +315,10 @@ func TestBetaSettingsSnapshotOwnsValidatedValues(t *testing.T) {
 		t.Fatalf("captured valid snapshot rejected after environment change: %v", err)
 	}
 	variables := (&deployment{PortOnly: settings}).gameVariables(shardDeployment{})
-	if got := variables["beta_drop_rate"]; got != "7" {
+	if got := jobSetting(variables, "beta_drop_rate"); got != "7" {
 		t.Fatalf("captured beta_drop_rate = %#v, want 7", got)
 	}
-	if got := variables["gm_setspeed"]; got != "operator-specific" {
+	if got := jobSetting(variables, "gm_setspeed"); got != "operator-specific" {
 		t.Fatalf("unchecked setting = %#v, want unchanged operator value", got)
 	}
 }

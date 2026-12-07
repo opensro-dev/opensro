@@ -9,19 +9,21 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { isPlaceholderText, loadEnglishCompletions } from "../../../../scripts/build/shared/englishCompletions.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { questGuideRecords } from "../../../../scripts/build/shared/questGuideRecords.mjs";
 import { completeGuideTitles, GUIDE_TITLE_COMPLETIONS } from "../../../../scripts/build/shared/textResources.mjs";
-import { readLocalizedTextDataRowsSync } from "../../../../scripts/build/shared/textDataIo.mjs";
-import { textDataDir } from "../../../../scripts/build/shared/resourceIo.mjs";
+import { readGameLocalizedTextDataRows, readGameTextDataRows } from "../../../../scripts/build/shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../../../scripts/build/shared/resourceIo.mjs";
+import { extractedRoot } from "../../../../scripts/build/world/paths.mjs";
 import path from "node:path";
+import { readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { decodeQuestGuide, questGuideRows } = await import(
 	sourceFileUrl( "src/engine/foundation/ui/quest-guide.ts" ).href
@@ -49,19 +51,125 @@ function catalog( records ) {
 		]
 	};
 }
+/*
+================
+importedQuests
+
+The quest symbols later-world imports added to questdata, read from each
+enabled import's marker in the extraction (the Roc's MEETROC and ARCHEMY
+chain, roc_import.py step 3c). The native capture predates them, so the
+guide equals the capture plus exactly these.
+================
+*/
+function importedQuests() {
+	const symbols = new Set();
+	for ( const marker of enabledMarkers() ) {
+		if ( Array.isArray( marker.quests ) ) {
+			for ( const symbol of marker.quests ) symbols.add( symbol );
+		}
+	}
+	return symbols;
+}
+
+/*
+================
+importedGuideRows
+
+The gameguidedata ids the enabled imports added (the Arabia quest tables:
+30 region heads and 82 quest articles). The native capture predates them,
+so the catalog equals the native articles plus exactly these.
+================
+*/
+function importedGuideRows() {
+	const ids = new Set();
+	for ( const marker of enabledMarkers() ) {
+		for ( const id of marker.rows?.["gameguidedata.txt"] ?? [] ) ids.add( Number( id ) );
+	}
+	return ids;
+}
+
+/*
+================
+importedGuideTextKeys
+
+The text keys the imported guide rows name (gameguidedata columns 5 and 6,
+the same columns the builder publishes), less any a native row also names:
+named, every one; required, the ones the client must find (each title, and
+the body of a depth-1 article; a region head shows no body, and 340000
+"Lamp of Wish 1" names one no later client wrote).
+================
+*/
+function importedGuideTextKeys() {
+	const ids = importedGuideRows(), named = new Set(), required = new Set(), native = new Set();
+	for ( const fields of readGameTextDataRows( `${TEXTDATA_FOLDER}/gameguidedata.txt` ) ) {
+		if ( fields[0] !== "1" || Number( fields[1] ) < 100000 ) continue;
+		if ( !ids.has( Number( fields[1] ) ) ) {
+			native.add( fields[5] ).add( fields[6] );
+			continue;
+		}
+		named.add( fields[5] ).add( fields[6] );
+		required.add( fields[6] );
+		if ( fields[3] === "1" ) required.add( fields[5] );
+	}
+	const own = keys => new Set( [ ...keys ].filter( key => !native.has( key ) ) );
+	return { named: own( named ), required: own( required ) };
+}
+
+/*
+================
+enabledMarkers
+
+Every enabled import marker in the extraction; a root no build
+on this machine has made yet carries none (contentImportsIn's
+rule), not an ENOENT.
+================
+*/
+function enabledMarkers() {
+	if ( !existsSync( extractedRoot ) ) return [];
+	return readdirSync( extractedRoot )
+		.filter( name => /^\.opensro-.+\.json$/.test( name ) )
+		.map( name => JSON.parse( readFileSync( path.join( extractedRoot, name ), "utf8" ) ) )
+		.filter( marker => marker.enabled === true );
+}
+
+/*
+================
+questLevels
+
+Each quest symbol's level, from the guide projection with no cap: the row
+parse is the producer's own (questGuideRecords), so only its cut at
+guideLevelCap is under test.
+================
+*/
+function questLevels() {
+	const read = name => readGameTextDataRows( `${TEXTDATA_FOLDER}/${name}` );
+	const records = questGuideRecords( read( "questdata.txt" ), read( "questcontentsdata.txt" ), Infinity );
+	return new Map( records.map( record => [ record.symbol, record.level ] ) );
+}
 const children = rows => rows.filter( r => r.depth === 1 );
 
 test("raw guide projection matches native capture; published captions apply explicit localization corrections", async () => {
 	const native = JSON.parse( await readFile( "tests/fixtures/quest-guide-retail.json", "utf8" ) );
-	const data = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/data/questData.json", "utf8" ) );
+	const data = await readPublishedAssetJson( "/assets/data/questData.json" );
 	assert.equal( native.binarySha256, "375e868234437e815af8ce9289ddea7ec9144430f4ea24e32988a6d6c9dd108a" );
-	assert.deepEqual( data.guideRecords, native.records );
+	const imported = importedQuests();
+	assert.deepEqual( data.guideRecords.filter( record => !imported.has( record.symbol ) ), native.records );
+	// ...plus exactly the imported quests the guide's level cap admits: an
+	// import whose reachable quests never reached the guide must fail here,
+	// not pass as a native guide, and one above the cap (the Arabia quests,
+	// 121-130, on a cap-90 shard) must stay out.
+	assert.ok( Number.isSafeInteger( data.guideLevelCap ), "questData names the level cap its guide was cut at" );
+	const guided = new Set( data.guideRecords.map( record => record.symbol ) );
+	const levels = questLevels();
+	const admitted = symbol => levels.get( symbol ) <= data.guideLevelCap;
+	assert.deepEqual( [ ...imported ].filter( symbol => admitted( symbol ) && !guided.has( symbol ) ), [] );
+	assert.deepEqual( [ ...imported ].filter( symbol => !admitted( symbol ) && guided.has( symbol ) ), [] );
 	// This oracle comes from ReadProcessMemory of the hash-bound original client.
 	// Never overwrite it with hashes of our generated/localized product output.
 	const raw = {};
 	const rawSource = {};
 	for ( const name of [ "textquest.txt", "texthelp.txt" ] ) {
-		for ( const fields of readLocalizedTextDataRowsSync( path.join( textDataDir, name ) ) ) {
+		for ( const fields of readGameLocalizedTextDataRows( `${TEXTDATA_FOLDER}/${name}` ) ) {
 			const key = fields[1];
 			if ( fields[0] !== "1" || !(key in native.guideTextHashes) || key in raw ) {
 				continue;
@@ -88,7 +196,16 @@ test("raw guide projection matches native capture; published captions apply expl
 			return [ key, completion === undefined ? value : completion.replaceAll( "\\n", "\n" ) ];
 		} )
 	);
-	assert.deepEqual( data.guideTextEntries, completeGuideTitles( localized ) );
+	// The texts the imported guide rows name (their titles and bodies) come
+	// on top of the native ones, and each must be published.
+	const importedKeys = importedGuideTextKeys();
+	assert.deepEqual(
+		Object.fromEntries(
+			Object.entries( data.guideTextEntries ).filter( ( [key] ) => !importedKeys.named.has( key ) )
+		),
+		completeGuideTitles( localized )
+	);
+	assert.deepEqual( [ ...importedKeys.required ].filter( key => !(key in data.guideTextEntries) ), [] );
 });
 
 test("guide title completions fill only untranslated cells and never shadow shipped English", () => {
@@ -108,14 +225,18 @@ test("guide title completions fill only untranslated cells and never shadow ship
 	assert.equal( entries.OTHER, "0" );
 });
 test("quest dictionary groups carry corrected English region titles, never 0 or blank", async () => {
-	const load = async p => JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/" + p, "utf8" ) );
+	const load = async p => await readPublishedAssetJson( "/assets/" + p );
 	const [guide, quests] = await Promise.all( [
 		load( "data/event-guide-catalog.json" ),
 		load( "data/questData.json" )
 	] );
 	const c = decodeQuestGuide( guide, quests );
-	const groups = c.articles.filter( a => a.depth === 0 ).map( a => a.title );
-	assert.deepEqual( [ ...groups ].sort(), [
+	const imported = importedGuideRows();
+	const heads = c.articles.filter( a => a.depth === 0 );
+	const groups = heads.map( a => a.title );
+	// The native groups exactly; an import's region heads (the Arabia
+	// quests') come on top and must read as titles too.
+	assert.deepEqual( heads.filter( a => !imported.has( a.id ) ).map( a => a.title ).sort(), [
 		"Asia Minor",
 		"Central Asia",
 		"Constantinople",
@@ -240,15 +361,19 @@ test("matching uses content symbols, keeps first collected record, and retains e
 	assert.deepEqual( questGuideRows( c, 246, [], [] ).map( r => r.depth ), [ 0 ], "native uint8 level + 10 wraps" );
 });
 test("retail catalog admits every authored quest article with full body and correct dependency direction", async () => {
-	const load = async p => JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/" + p, "utf8" ) );
+	const load = async p => await readPublishedAssetJson( "/assets/" + p );
 	const [guide, quests, help] = await Promise.all( [
 		load( "data/event-guide-catalog.json" ),
 		load( "data/questData.json" ),
 		load( "text/texthelp.en.json" )
 	] );
 	const c = decodeQuestGuide( guide, quests );
-	assert.equal( c.articles.length, 200 );
-	assert.equal( c.articles.filter( a => a.depth === 1 ).length, 190 );
+	// The 200 native articles, and every article an import added on top.
+	const imported = importedGuideRows();
+	const native = c.articles.filter( a => !imported.has( a.id ) );
+	assert.equal( native.length, 200 );
+	assert.equal( native.filter( a => a.depth === 1 ).length, 190 );
+	assert.deepEqual( [ ...imported ].filter( id => !c.articles.some( a => a.id === id ) ), [] );
 	const tutorial = c.records.find( r => r.symbol === "QTUTORIAL_CH" ),
 		smith = c.records.find( r => r.symbol === "QNO_CH_SMITH_1" );
 	assert.ok( smith.prerequisites.includes( tutorial.id ) );

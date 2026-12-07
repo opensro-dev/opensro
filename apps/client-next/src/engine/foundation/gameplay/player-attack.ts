@@ -9,15 +9,17 @@ CGInterface_OnWorldClick) attacks a player only when it is already the
 selected target or Alt is held, and CICUser_CanAttack (868F40) admits it.
 A party member is never attacked. Below level 20 an attacker without a
 PvP cape (CICPlayer_GetEquippedPvpCape 868F00) is refused with notice
-4:0x16 unless its guild has war enemies (819FC0). The fortress-war
-branches need a fortress war owner the port does not have; outside a war
-they decide nothing.
+4:0x16 unless its guild has war enemies (819FC0). During the local
+player's fortress war the target guild's fortress relation (828150)
+decides before the PvP capes. The same function attacks a fortress
+structure or a guard on a click while it is selected (siegeTargetAttack).
 
 ===========================================================================
 */
 
 import type { EntityState } from "@/engine/contracts/world";
-import { entityHoldType, jobItemType, type NameColorContext, partyName } from "./name-color";
+import { fortressActive, fortressStatus } from "./fortress";
+import { entityHoldType, isNameColorGuard, jobItemType, type NameColorContext, partyName } from "./name-color";
 
 // PLAYER_ATTACK_MIN_LEVEL is 693EF9's local level (+0x820) < 0x14.
 const PLAYER_ATTACK_MIN_LEVEL = 20;
@@ -29,6 +31,26 @@ const FREE_BATTLE_CAPE_TEAM = 5;
 const NO_EVENT_TEAM = 0xff;
 // TRADER, THIEF and HUNTER are the dressed job types (vtable +0xA8).
 const TRADER = 1, THIEF = 2, HUNTER = 3;
+// FORTRESS_RELATION_FIRST..LAST are the 828150 relations client 868FBD
+// dispatches through its jump table at 86904C: both registered (0xC9) and own
+// guild or union (0xCB) refuse, a registered war guild (0xCA) and another
+// guild (0xCC) admit. Any other relation falls through to the capes.
+const FORTRESS_RELATION_FIRST = 0xc9, FORTRESS_RELATION_LAST = 0xcc;
+const FORTRESS_WAR_GUILD = 0xca, FORTRESS_OTHER_GUILD = 0xcc;
+// STRUCTURE_HEADQUARTERS is TID4 5 of a CICATStruct, an attacker's camp
+// (RefTypeID_IsFortressStructure1255 4F3A80: TID 1/2/5/5).
+const STRUCTURE_HEADQUARTERS = 5;
+
+/*
+================
+isPvpCapeItem
+
+RefObj_IsPvpCape (593310): the item is a free-battle cape, TID 3/1/7/5.
+================
+*/
+export function isPvpCapeItem( typeFlags: number ): boolean {
+	return jobItemType( typeFlags ) === PVP_CAPE_ITEM;
+}
 
 /*
 ================
@@ -77,8 +99,9 @@ export function hostileToLocalPlayer( target: EntityState, c: NameColorContext )
 canAttackPlayer
 
 CICUser_CanAttack (868F40). An event match decides by team alone; then a
-hostile player or Alt, a guild at war, or opposing PvP capes (different
-groups, or both the free-battle group) admit.
+hostile player or Alt, a guild at war, the fortress relation of a guilded
+target during the local fortress war (868F91), or opposing PvP capes
+(different groups, or both the free-battle group) admit.
 ================
 */
 export function canAttackPlayer( target: EntityState, c: NameColorContext, alt: boolean ): boolean {
@@ -86,6 +109,13 @@ export function canAttackPlayer( target: EntityState, c: NameColorContext, alt: 
 	if ( team !== NO_EVENT_TEAM ) return team !== (target.arenaTeam ?? NO_EVENT_TEAM);
 	if ( hostileToLocalPlayer( target, c ) || alt ) return true;
 	if ( target.guildName !== undefined && c.social.wars?.some( row => row.name === target.guildName ) ) return true;
+	if ( target.guildId ) {
+		const allies = c.social.alliances?.map( row => row.id ) ?? [];
+		const relation = fortressStatus( c.fortress, c.social.guild?.id ?? 0, target.guildId, allies );
+		if ( relation >= FORTRESS_RELATION_FIRST && relation <= FORTRESS_RELATION_LAST ) {
+			return relation === FORTRESS_WAR_GUILD || relation === FORTRESS_OTHER_GUILD;
+		}
+	}
 	const targetCape = target.equipment?.find( row => row.slot === 8 );
 	if ( !targetCape || !c.localItem ) return false;
 	if (
@@ -118,12 +148,58 @@ export function playerInteraction(
 	return { kind: "attack" };
 }
 
+/*
+================
+siegeTargetAttack
+
+693E50 for a click on a fortress structure (CICATStruct, 6941D8) or a
+guard (CICGuard, 694391): an already selected target, or any target with
+Ctrl held (693E5B), is attacked, and only during the local fortress war. A guard is judged like a player
+by its guild's relation (jump table 694470). A structure is judged by
+the local guild's side: a guild in the registered set (the defenders,
+828100) may strike only a headquarters; any other guild strikes every
+gate, tower, stone and barricade, and a headquarters only of another
+guild (relation 0xCC, 6942FA). The server keeps its own checks
+(structure_attack.go).
+================
+*/
+export function siegeTargetAttack(
+	target: EntityState,
+	c: NameColorContext,
+	input: { readonly selected: boolean; readonly ctrl: boolean; }
+): boolean {
+	if ( !(input.selected || input.ctrl) || !fortressActive( c.fortress ) ) return false;
+	const local = c.social.guild?.id ?? 0, allies = c.social.alliances?.map( row => row.id ) ?? [];
+	const relation = fortressStatus( c.fortress, local, target.guildId ?? 0, allies );
+	if ( isNameColorGuard( target ) ) return relation === FORTRESS_WAR_GUILD || relation === FORTRESS_OTHER_GUILD;
+	if ( target.kind !== "structure" ) return false;
+	const headquarters = (target.tidWord ?? 0) >>> 11 === STRUCTURE_HEADQUARTERS;
+	if ( local !== 0 && c.fortress.registered.includes( local ) ) return headquarters;
+	return !headquarters || relation === FORTRESS_OTHER_GUILD;
+}
+
 // COS_TYPE_WORD is TID 1/2/3 of a COS type word (CICCos +0x648, the entity's
 // tidWord); TID4 sits
 // in bits 11..15: horse 1, transport 2, attack pet 3, pickup pet 4 and guild
 // soldier 5 (RefObjTypeFlags_IsCos* 5500B0 / 5500F0 / 582160).
 const COS_TYPE_MASK = 0x7fe, COS_TYPE_WORD = 0x1c6;
-const COS_HORSE = 1, COS_TRANSPORT = 2, COS_ATTACK_PET = 3, COS_GUILD_SOLDIER = 5;
+const COS_HORSE = 1, COS_TRANSPORT = 2, COS_ATTACK_PET = 3, COS_GUILD_SOLDIER = 5, COS_CAPTURED_MONSTER = 6;
+
+/*
+================
+capturedMonsterCos
+
+Band 6 of the COS type word: a quest's captured monster
+(RefObjType_IsCosBand6_CaptureMonster). canAttackCos refuses it with the
+other unlisted bands; this names the case, because 693E50 answers this
+one refusal - and only this one - with a chat line.
+================
+*/
+export function capturedMonsterCos( target: EntityState ): boolean {
+	const word = target.tidWord ?? 0;
+	return target.kind === "cos" && (word & COS_TYPE_MASK) === COS_TYPE_WORD &&
+		(word >>> 11 & 31) === COS_CAPTURED_MONSTER;
+}
 // Category-4 notices 6FCD50 raises for an offensive skill at a party member
 // or a party member's pet.
 export const SKILL_AT_PARTY_MEMBER_NOTICE = 0x22;
@@ -253,10 +329,17 @@ vtable +0xA4 (CICUser_CanAttack / CICCos_CanAttack) with it. A party
 member is never an attack target, nor is one of the local player's own
 pets (CICPlayer_GetCosDataManager +0x18D4 holds it). Both Alt states are
 judged here so the display thread can follow the key without a round
-trip; anything else answers 0.
+trip. A fortress structure or guard (6879C7, 687ACC) takes the click's
+side rule with neither key, so the war cursor and the click agree; anything
+else answers 0.
 ================
 */
 export function hoverAttack( target: EntityState, c: NameColorContext, r: CosRelations ): number {
+	if ( target.kind === "structure" || isNameColorGuard( target ) ) {
+		return siegeTargetAttack( target, c, { selected: true, ctrl: false } ) ?
+			HOVER_ATTACK_PLAIN | HOVER_ATTACK_ALT :
+			0;
+	}
 	if ( target.kind === "player" ) {
 		if ( partyName( c.social, target.name ) ) return 0;
 		return (canAttackPlayer( target, c, false ) ? HOVER_ATTACK_PLAIN : 0) |

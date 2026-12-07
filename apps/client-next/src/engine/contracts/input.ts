@@ -54,6 +54,9 @@ export interface InputOwner {
 	blindBinding( value: number ): void;
 	blindHeld(): boolean;
 	altHeld(): boolean;
+	// True while the mouse mode's camera-drag button is held over the world:
+	// an orbit is in progress (67CCA0).
+	orbiting(): boolean;
 	mouseMode( value: 0 | 1 ): void;
 	zoomRail( value: boolean ): void;
 	sight( value: import("@/engine/foundation/rendering/camera-options").SightMode ): void;
@@ -79,12 +82,13 @@ export interface CameraInput {
 ================
 WorldClickInput
 
-A left press on the world: double is the browser's dblclick, shift and alt
-the modifiers held (698924 keeps Shift, 693E50 reads Alt).
+A left press on the world: double is the browser's dblclick, shift, alt
+and ctrl the modifiers held (698924 keeps Shift, 693E50 reads Alt and Ctrl).
 ================
 */
 export interface WorldClickInput {
 	readonly double?: boolean;
 	readonly shift?: boolean;
 	readonly alt?: boolean;
+	readonly ctrl?: boolean;
 }

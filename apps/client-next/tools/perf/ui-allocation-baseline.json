@@ -1,0 +1,10 @@
+{
+	"world-hud": {
+		"bytesPerFrame": 34036,
+		"named": "re-measured on the schema-6 .texture tree (#5390); the old row was the schema-5 PNG tree; attribution #5424"
+	},
+	"world-hud-v1696": {
+		"bytesPerFrame": 44672,
+		"named": "re-measured on the schema-6 .texture tree (#5390); attribution #5424: the later hotbar re-resolved its under-menu layout children and re-spelled every digit image path on every frame (3.8 KB/frame of the rise on the attribution box, removed by resolving once per layout); what remains is the later HUD's own extra draw output (later bar family, digit faces, later gauges)"
+	}
+}

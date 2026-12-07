@@ -19,6 +19,7 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+const petBondReviveDelayMs int64 = 5000
 const petBondRange = 120.0          // 12 metres.
 const petBondOpcode uint16 = 0x3fb4 // [recipient u32, bear u32, kind u8: transfer=1/revive=2].
 
@@ -52,6 +53,144 @@ func petBondFrame(recipient, bear uint32, kind uint8) wire.Frame {
 
 /*
 ================
+bondSourceRefused
+
+The bond source's refusal judged on door-read values (#2030), so an
+owner whose record already refuses - deletion-pending, no live
+summoned bear under this gid, the expansion's owner half refused, or
+no Guardian's Bond passive slotted - never pays for the pet-owner
+copy bondSource used to take first. Every input weighs the same facts
+the copy path weighs: the admission's own bear test, the summoned
+flag, petExpansionAllowed's owner half (its pet half is the bear kind
+the admission already enforced), and the passive scan over a detached
+row - CharacterCOS's only deep children are its container and its
+rentals, neither of which makes a Guardian's Bond verdict, so the row
+rides out with both nil. A source the facts admit still takes the
+copy: transfer and revival read its owner and pet roots, and only a
+refusal is provable from values. The companionCopy seam abstains the
+same way petjudged's does.
+================
+*/
+func (rt *Runtime) bondSourceRefused(key petOwnerKey, state *petSession) (refused, judged bool) {
+	if rt.companionCopy != nil {
+		return false, false
+	}
+	guard := rt.deps.AcquireRead(key.division)
+	owner := state.character
+	pet := owner.CompanionByGID(key.gid)
+	if owner.DeletePending || pet == nil || pet.CurrentHP == 0 || companion.PetKind(pet.Codename) != "Bear" || !pet.Summoned {
+		refused = true
+	} else if rt.inFreeBattle(owner) || wearsJobSuit(owner, rt.deps.ItemReferences()) ||
+		domain.CharacterWorldInstance(owner) != domain.DefaultWorldInstance {
+		refused = true
+	} else {
+		row := *pet
+		row.Container, row.Rentals = nil, nil
+		_, _, slotted := companion.Passive(&row, "Guardian's Bond", companion.ModifiersFor(&row))
+		refused = !slotted
+	}
+	guard.Release()
+	return refused, true
+}
+
+/*
+================
+bondRevivalTarget
+
+Whether a candidate record is one the revival walk could take:
+dead by a monster for five seconds and inside the bear's level band. These are
+the target admission's own tests, read on the live record the
+walk itself would find.
+================
+*/
+func bondRevivalTarget(target *enterworld.Character, band, now int64) bool {
+	return target != nil && !enterworld.CharacterAlive(target) &&
+		target.DeathKind == uint8(pk.DeathMonster) && rewardLevel(target) <= band &&
+		(target.SiegeDeathAtMs == 0 || now-target.SiegeDeathAtMs >= petBondReviveDelayMs)
+}
+
+/*
+================
+bondRevivalIdle
+
+Whether this tick's revival provably cannot fire, judged on
+door-read facts before bondSource's companion copy is taken
+(#2033): the bear's rank never fires, its saved cooldown is
+still running, or no candidate - the owner, and at tier III the
+party - is a dead, monster-killed, in-band record. The copy was
+the tick's top flat allocator, and on nearly every tick of a
+bond bear's life one of the three holds (the cooldown alone
+runs for minutes after a revival), so the walk below discarded
+what the copy bought. The detached row answers the bear's half
+exactly: GuardianRevival's rank and the passive ready stamp
+read Training alone (ModifiersFor walks gear and slotted rows),
+never the container or rentals the row detaches. The candidate
+half is the target admission's own tests on the records
+findCharacterByGid returns. Anything the facts cannot prove -
+the forced-copy seam, no live bear, no slotted passive, a
+ready-stamp index outside the training rows - abstains and the
+copy judges as before; a tick the facts prove live also falls
+through, so the copy's own read still owns the firing verdict.
+================
+*/
+func (rt *Runtime) bondRevivalIdle(key petOwnerKey, state *petSession, now int64) (idle, judged bool) {
+	if rt.companionCopy != nil {
+		return false, false
+	}
+	guard := rt.deps.AcquireRead(key.division)
+	owner := state.character
+	pet := owner.CompanionByGID(key.gid)
+	if pet == nil {
+		guard.Release()
+		return false, false
+	}
+	row := *pet
+	row.Container, row.Rentals = nil, nil
+	skill, _, slotted := companion.Passive(&row, "Guardian's Bond", companion.ModifiersFor(&row))
+	if !slotted {
+		guard.Release()
+		return false, false
+	}
+	rank, _ := companion.GuardianRevival(&row)
+	if rank == 0 {
+		guard.Release()
+		return true, true
+	}
+	index := skill.Row - companion.ActiveRowCount
+	if index < 0 || index >= len(row.Training.PassiveReadyAtMs) {
+		guard.Release()
+		return false, false
+	}
+	if row.Training.PassiveReadyAtMs[index] > now {
+		guard.Release()
+		return true, true
+	}
+	ownerGID := enterworld.ObjectIDForCharacter(owner)
+	band := int64(row.Level) + 10
+	party := skill.Option == 3
+	// The owner candidate is the session's own live record - the
+	// record the revival closure itself writes through - so it is
+	// judged in hand; party members resolve through the store.
+	ownerTarget := bondRevivalTarget(owner, band, now)
+	guard.Release()
+	if ownerTarget {
+		return false, true
+	}
+	if party {
+		// The party scan runs with no guard held: findCharacterByGid
+		// takes the store's own read lock per lookup, exactly as
+		// the revival walk below runs it.
+		for gid := range rt.auraParty(key.division, owner) {
+			if gid != ownerGID && bondRevivalTarget(rt.findCharacterByGid(key.division, gid), band, now) {
+				return false, true
+			}
+		}
+	}
+	return true, true
+}
+
+/*
+================
 bondSource
 
 The same opt-in, session, job, world and town gates protect transfer and revival.
@@ -59,10 +198,24 @@ Owner death is allowed here so a living bear can revive its own owner.
 ================
 */
 func (rt *Runtime) bondSource(key petOwnerKey, state *petSession) (*enterworld.Character, *domain.CharacterCOS, companion.SkillDef, uint8, bool) {
-	if !rt.AttackPetExpansion || state == nil || !state.ready || state.follower == nil {
+	if !rt.AttackPetExpansion || state == nil || !state.ready || state.mover.AnyFollower() == nil {
 		return nil, nil, companion.SkillDef{}, 0, false
 	}
-	owner := rt.characterSnapshot(key.division, state.character)
+	// A refusal the door-read facts already decide never reaches the
+	// copy below (#2030); an admitted source judges as before.
+	if refused, judged := rt.bondSourceRefused(key, state); judged && refused {
+		return nil, nil, companion.SkillDef{}, 0, false
+	}
+	// Runs for every bear source per bond plan: copy the owner only when
+	// the record still holds a live summoned bear under this gid. The
+	// copy is the companion copy: the bear below resolves through the
+	// owner's companion rows, which that copy keeps, where the #1943
+	// equipment copy dropped the pet it just admitted (#2030;
+	// TestBondSourceReadsNothingOutsideTheCompanionCopy).
+	owner := rt.characterSnapshotCompanionAdmitted(key.division, state.character, func(c *enterworld.Character) bool {
+		pet := c.CompanionByGID(key.gid)
+		return !c.DeletePending && pet != nil && pet.CurrentHP != 0 && companion.PetKind(pet.Codename) == "Bear"
+	})
 	if owner == nil || owner.DeletePending {
 		return nil, nil, companion.SkillDef{}, 0, false
 	}
@@ -79,7 +232,7 @@ func (rt *Runtime) bondSource(key petOwnerKey, state *petSession) (*enterworld.C
 bondRecipient
 ================
 */
-func (rt *Runtime) bondRecipient(key petOwnerKey, owner, recipient *enterworld.Character, pet *domain.CharacterCOS, skill companion.SkillDef, now int64) bool {
+func (rt *Runtime) bondRecipient(key petOwnerKey, owner, recipient *enterworld.Character, pet *domain.CharacterCOS, skill companion.SkillDef) bool {
 	if recipient == nil || recipient.DeletePending || !rt.petExpansionAllowed(recipient, pet) || rt.inTown(key.division, recipient) {
 		return false
 	}
@@ -87,12 +240,7 @@ func (rt *Runtime) bondRecipient(key petOwnerKey, owner, recipient *enterworld.C
 		return false
 	}
 	session := rt.petSessionFor(key.division, recipient.Name, 0)
-	if session == nil || !session.ready {
-		return false
-	}
-	a := rt.companionLiveSpawn(key.division, owner, pet, now)
-	b := rt.liveSpawn(simulation.WorldKey(key.division, recipient.Name), recipient, now)
-	return samePlaneAdjacent(a, b) && areaDistance(a, b) <= petBondRange
+	return session != nil && session.ready
 }
 
 /*
@@ -123,7 +271,12 @@ func (rt *Runtime) planPetBond(division string, victim *enterworld.Character, no
 	var best *petBondPlan
 	for _, source := range sources {
 		owner, pet, skill, level, ok := rt.bondSource(source.key, source.state)
-		if !ok || skill.Option < 2 || !enterworld.CharacterAlive(owner) || !rt.bondRecipient(source.key, owner, victim, pet, skill, now) {
+		if !ok || skill.Option < 2 || !enterworld.CharacterAlive(owner) || !rt.bondRecipient(source.key, owner, victim, pet, skill) {
+			continue
+		}
+		from := rt.companionLiveSpawn(division, owner, pet, now)
+		to := rt.liveSpawn(simulation.WorldKey(division, victim.Name), victim, now)
+		if !samePlaneAdjacent(from, to) || areaDistance(from, to) > petBondRange {
 			continue
 		}
 		percent := min(float64(skill.Option)*10, skill.ValueAt(min(level, skill.MaxLevel)))
@@ -200,7 +353,9 @@ func (rt *Runtime) commitPetBond(plan *petBondPlan) []wire.Frame {
 	}
 	plan.state.bond.spent += paid
 	rt.petMu.Unlock()
-	return []wire.Frame{{Opcode: simulation.OpVitalsUpdate, Payload: simulation.HPRefreshPayload(plan.bear, 0, hp)}, petBondFrame(plan.recipient, plan.bear, 1)}
+	pulse := petBondFrame(plan.recipient, plan.bear, 1)
+	pulse.Payload = append(pulse.Payload, wire.NewWriter(4).U32(paid).Payload()...)
+	return []wire.Frame{{Opcode: simulation.OpVitalsUpdate, Payload: simulation.HPRefreshPayload(plan.bear, 0, hp)}, pulse}
 }
 
 /*
@@ -212,6 +367,27 @@ scale HP/EXP recovery and the saved shared cooldown, surviving resummon.
 ================
 */
 func (rt *Runtime) advancePetBond(key petOwnerKey, state *petSession, now int64) []simulation.Frame {
+	// Judge every cheap verdict before taking bondSource's answer
+	// home: the SkillDef it returns escapes in this frame, so an
+	// owner who pays the call at all pays ~160 B a tick even when
+	// the admission refuses (#2030). bondSource's own first gates
+	// - expansion off, no ready session - refuse here; the refusal
+	// facts and the idle facts (bondRevivalIdle) judge next, and
+	// none of the three needs the follower the copy path does, so
+	// an owner whose pet is not even out no longer pays for the
+	// call either. An admitted, live tick still takes the copy
+	// and bondSource re-judges everything on it; behind the
+	// companionCopy seam the facts abstain (judged false) and the
+	// copy judges as before. Nothing about any verdict moves.
+	if !rt.AttackPetExpansion || state == nil || !state.ready {
+		return nil
+	}
+	if refused, judged := rt.bondSourceRefused(key, state); judged && refused {
+		return nil
+	}
+	if idle, judged := rt.bondRevivalIdle(key, state, now); judged && idle {
+		return nil
+	}
 	owner, pet, skill, _, ok := rt.bondSource(key, state)
 	if !ok {
 		return nil
@@ -231,8 +407,19 @@ func (rt *Runtime) advancePetBond(key petOwnerKey, state *petSession, now int64)
 	gids = append(gids, party...)
 	for _, gid := range gids {
 		target := rt.findCharacterByGid(key.division, gid)
-		snapshot := rt.characterSnapshot(key.division, target)
-		if snapshot == nil || enterworld.CharacterAlive(snapshot) || snapshot.DeathKind != uint8(pk.DeathMonster) || rewardLevel(snapshot) > int64(pet.Level)+10 || !rt.bondRecipient(key, owner, snapshot, pet, skill, now) {
+		// Revival weighs a dead, monster-killed, in-band target; all
+		// three are record fields, so a living or out-of-band member
+		// never pays for its detached copy (#1943). The copy is the
+		// combat copy: the recipient gate reads equipment and scalars,
+		// and the revival stats walk equipment rows plus the avatar
+		// inventory's option rows (combat avatarOptionWrites), so a
+		// plain bag row is all it may drop - the pet-owner view would
+		// revive a member without their avatar HP/MP options (#2030;
+		// TestBondRevivalTakesTheCombatCopy).
+		snapshot := rt.characterSnapshotCombatAdmitted(key.division, target, func(live *enterworld.Character) bool {
+			return bondRevivalTarget(live, int64(pet.Level)+10, now)
+		})
+		if snapshot == nil || !rt.bondRecipient(key, owner, snapshot, pet, skill) {
 			continue
 		}
 		stats, _, err := rt.playerCombatStats(key.division, snapshot)
@@ -247,7 +434,7 @@ func (rt *Runtime) advancePetBond(key petOwnerKey, state *petSession, now int64)
 		var revived revivedWhereDead
 		if !rt.deps.UpdateManyDeferred(actors, "pet-bond-revival", func() bool {
 			live := state.character.CompanionByGID(pet.GID)
-			if live == nil || !live.Summoned || live.CurrentHP == 0 || live.Training.PassiveReadyAtMs[skill.Row-companion.ActiveRowCount] > now || target.DeletePending || enterworld.CharacterAlive(target) {
+			if live == nil || !live.Summoned || live.CurrentHP == 0 || live.Training.PassiveReadyAtMs[skill.Row-companion.ActiveRowCount] > now || target.DeletePending || !bondRevivalTarget(target, int64(live.Level)+10, now) {
 				return false
 			}
 			live.Training.PassiveReadyAtMs[skill.Row-companion.ActiveRowCount] = now + cooldown

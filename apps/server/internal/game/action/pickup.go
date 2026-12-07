@@ -10,12 +10,14 @@ package action
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	log "github.com/sirupsen/logrus"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
@@ -32,11 +34,11 @@ pending matures at the travel time, and the client gets the latch arm plus
 the movement ack toward the item.
 ==================
 */
-func (rt *Runtime) armApproach(divisionID, worldKey, pendingKey string, character *enterworld.Character, groundItem grounditem.Item, approach grounditem.Approach, now time.Time) OpResult {
-	// CGCharAutoCommandActor_Handler_UseItem (4AE0C0) state 1
-	// (4AE1FB..4AE26C) walks to an out-of-range drop via
-	// CGCharAutoNavigator_StartPursuit (4B0350 at 4AE267), which refuses
-	// when CGObjChar_IsAttackLocked (4AAB40) reports an open cast
+func (rt *Runtime) armApproach(divisionID, worldKey, pendingKey string, character *enterworld.Character, groundItem grounditem.Item, approach grounditem.Approach, now time.Time, doors characterDoors) OpResult {
+	// The reference server's use-item auto command, state 1,
+	// walks to an out-of-range drop via
+	// its pursuit start, which refuses
+	// when the attack lock reports an open cast
 	// (char+C08). The port has no persistent auto-command actor to retry
 	// the walk on later ticks: armApproach is the single-shot scheduling
 	// step for one 7074 interact, so refusing to arm while
@@ -57,7 +59,7 @@ func (rt *Runtime) armApproach(divisionID, worldKey, pendingKey string, characte
 	// walk mode) along the committed path. A fixed run-speed estimate made a
 	// faster character stand on the drop until the estimate ran out.
 	arrivesAtMs := now.Add(approach.Travel).UnixMilli()
-	if !rt.deps.Update(character, "pickup-approach", func() bool {
+	if !doors.update(character, "pickup-approach", func() bool {
 		if character.DeletePending {
 			return false
 		}
@@ -133,16 +135,78 @@ func (rt *Runtime) grantPickup(
 	divisionID, worldKey string,
 	character, characterSnapshot *enterworld.Character,
 	groundItem grounditem.Item,
+	doors characterDoors,
 ) OpResult {
-	// 525DC0: trade goods leave the party's item share for the picker's
-	// transport (tradepickup.go).
+	// Port-only (forge.go, issue #1980): a bound forged drop belongs to
+	// the character that forged it, for good - the native owner
+	// reservation expires, this one does not. Anyone else's pickup,
+	// by hand or by the trade-goods door, is the locked-by-other answer.
+	if groundItem.ForgeBound && !strings.EqualFold(groundItem.DroppedBy, character.Name) {
+		return pickupRefusal(wire.ErrCodeLockedByOther)
+	}
+	if groundItem.ArenaPowerup != 0 {
+		return rt.pickupSookPowerup(divisionID, worldKey, character, groundItem)
+	}
+	// Natively trade goods leave the party's item share for the picker's
+	// transport (tradepickup.go). Trade goods keep their own immediate
+	// door on both lanes (grantTradeGoodsPickup predates the batch).
 	if isPickupTradeGoods(groundItem.TypeFlags) {
 		return rt.grantTradeGoodsPickup(pickupGrant{division: divisionID, worldKey: worldKey, picker: character,
 			recipient: character, snapshot: characterSnapshot, item: groundItem})
 	}
 	recipient := rt.partyPickupRecipient(divisionID, character, groundItem, rt.Now().UnixMilli())
+	// The reference server's player pickup refuses with code 2 when the
+	// recipient its party share chose (the picker, or another member) is
+	// held busy by a Battle Arena flag action: the item stays.
+	if rt.battleArenaFlagBusy(divisionID, recipient) {
+		return pickupRefusal(wire.ErrCodeInvalidRequest)
+	}
 	return rt.grantPickupTo(pickupGrant{division: divisionID, worldKey: worldKey, picker: character,
-		recipient: recipient, snapshot: characterSnapshot, item: groundItem})
+		recipient: recipient, snapshot: characterSnapshot, item: groundItem}, doors)
+}
+
+/*
+================
+groundItemPickable
+
+Whether a ground row may be picked up at all: the item's authored
+pickup permission (itemdata canPick) clear refuses with
+ErrCodeCannotBePicked. An absent permission passes, so a degraded
+reference load never invents a refusal (#4490, U6-10).
+
+Port-only, not native: the Magic Pop ticket is authored canPick 0, but
+SRO_UNIQUE_POP_TICKET puts one on the ground at every unique kill, and
+the gate would strand it there for players and pets alike. While that
+flag runs, a ticket on the ground (the unique's, a GM's or a player's own
+drop) is pickable like any item. Off, the native refusal stands.
+================
+*/
+func (rt *Runtime) groundItemPickable(item grounditem.Item) bool {
+	if rt.UniqueRules.PopTicket && pickupExempt(item.Codename) {
+		return true
+	}
+	refs := rt.deps.ItemReferences()
+	if refs == nil {
+		return true
+	}
+	ref, ok := refs.ItemRefByCodename(item.Codename)
+	if !ok || ref == nil {
+		return true
+	}
+	pick, ok := ref.NativeFields.Lookup("canPick")
+	return !ok || int64(pick) != 0
+}
+
+/*
+================
+pickupExempt
+
+The codenames groundItemPickable admits whatever their canPick says
+while SRO_UNIQUE_POP_TICKET runs.
+================
+*/
+func pickupExempt(codename string) bool {
+	return strings.EqualFold(codename, gacha.CardCodename)
 }
 
 /*
@@ -170,14 +234,26 @@ grantPickupTo
 grantPickup's grant for a recipient the rotation already chose.
 ==================
 */
-func (rt *Runtime) grantPickupTo(g pickupGrant) (result OpResult) {
+func (rt *Runtime) grantPickupTo(g pickupGrant, doors characterDoors) (result OpResult) {
 	divisionID, worldKey, groundItem, characterSnapshot := g.division, g.worldKey, g.item, g.snapshot
 	picker, character := g.picker, g.recipient
+	// Port-only (forge.go, issue #1980): the party rotation may choose
+	// the recipient, but a bound forged drop may only ever land with
+	// the character that forged it.
+	if groundItem.ForgeBound && !strings.EqualFold(groundItem.DroppedBy, character.Name) {
+		return pickupRefusal(wire.ErrCodeLockedByOther)
+	}
+	if !rt.groundItemPickable(groundItem) {
+		return pickupRefusal(wire.ErrCodeCannotBePicked)
+	}
+	if rt.QuestGatheringPickupRefused != nil && rt.QuestGatheringPickupRefused(character, groundItem.Codename) {
+		return pickupRefusal(wire.ErrCodeQuestGoalHeld)
+	}
 	defer func() {
 		result = rt.routeSharedPickup(result, g)
 		// A granted pickup publishes its scoop; only then does the party learn of it.
 		if len(result.Broadcast) > 0 {
-			result.Recipients = append(result.Recipients, rt.partyLootNotice(divisionID, picker, character, groundItem, rt.Now().UnixMilli())...)
+			result.Recipients = append(result.Recipients, rt.partyLootNotice(divisionID, picker, character, groundItem)...)
 		}
 	}()
 	snapshot := rt.Worlds.Snapshot(worldKey, func() simulation.WorldState {
@@ -209,7 +285,7 @@ func (rt *Runtime) grantPickupTo(g pickupGrant) (result OpResult) {
 		}
 		removed := false
 		balances := make([]uint64, len(shares))
-		rt.deps.UpdateMany(credited, "pickup-gold", func() bool {
+		doors.updateMany(credited, "pickup-gold", func() bool {
 			for _, s := range shares {
 				// The durable character stores signed-64 gold. Refuse before removing
 				// the heap rather than publishing a balance that persistence clamps.
@@ -256,7 +332,7 @@ func (rt *Runtime) grantPickupTo(g pickupGrant) (result OpResult) {
 	var grantedItem inventory.Item
 	var questFrames []wire.Frame
 	result = pickupRefusal(wire.ErrCodeInvalidRequest)
-	if !rt.deps.Update(character, "pickup-item", func() bool {
+	if !doors.update(character, "pickup-item", func() bool {
 		if character.DeletePending {
 			return false
 		}
@@ -268,10 +344,12 @@ func (rt *Runtime) grantPickupTo(g pickupGrant) (result OpResult) {
 				// B-11: a full-bag refusal is honest only with the bag
 				// state in the log; a repeat then separates "genuinely
 				// full" from a client that lost earlier grant answers.
+				// Info, not a warning (#2441): the player's own full
+				// bag is a normal outcome, not a server fault.
 				log.WithField("character", character.Name).
 					WithField("occupied", inv.Len()).
 					WithField("capacity", inv.BagEnd()).
-					Warn("pickup: ground item refused, bag full")
+					Info("pickup: ground item refused, bag full")
 			}
 			result = pickupRefusal(fault.Code)
 			return false
@@ -301,18 +379,29 @@ func (rt *Runtime) grantPickupTo(g pickupGrant) (result OpResult) {
 	}
 
 	body := wire.ItemBody{
-		TradeOwner:        grantedItem.TradeOwner,
-		TypeFlags:         grantedItem.TypeFlags,
-		Quantity:          grantedItem.Quantity,
-		RefObjID:          grantedItem.RefObjID,
-		Plus:              grantedItem.Plus,
-		VarianceBits:      grantedItem.VarianceBits,
-		Durability:        grantedItem.Durability,
-		MagicOptions:      grantedItem.MagicOptions,
-		TransformRefObjID: grantedItem.TransformRefObjID, Summon: domain.CloneCOS(grantedItem.Summon),
+		TradeOwner:   grantedItem.TradeOwner,
+		TypeFlags:    grantedItem.TypeFlags,
+		Quantity:     grantedItem.Quantity,
+		RefObjID:     grantedItem.RefObjID,
+		Plus:         grantedItem.Plus,
+		VarianceBits: grantedItem.VarianceBits,
+		Durability:   grantedItem.Durability,
+		MagicOptions: grantedItem.MagicOptions,
+		Data:         grantedItem.Data, Summon: domain.CloneCOS(grantedItem.Summon),
 	}
+	// #2885: the grant leads with the granted item's reference rows, as
+	// the shared-recipient and COS receipts already do (#1612). The
+	// browser has no item table, so a grant naming a reference this
+	// client never received - its spawn delta went to another audience,
+	// or the drop predates its scope - throws "Unknown inventory
+	// reference" on receipt and ends the session. The rows are small
+	// and the client re-admits a reference it already holds.
+	frames := append(
+		rt.itemReferenceFrames([]inventory.Item{grantedItem}),
+		wire.PickupItemGrantFrames(anim, grant.DestSlot, body, groundItem.Gid, grant.GroundRemainder, questFrames)...,
+	)
 	return OpResult{
-		Frames:    wire.PickupItemGrantFrames(anim, grant.DestSlot, body, groundItem.Gid, grant.GroundRemainder, questFrames),
+		Frames:    frames,
 		Broadcast: wire.PickupBroadcastFrames(anim, groundItem.Gid, grant.GroundRemainder),
 	}
 }
@@ -354,17 +443,20 @@ notice links this same form, so its tooltip shows what the bag will hold.
 */
 func groundInventoryItem(g grounditem.Item, quantity uint16) inventory.Item {
 	return inventory.Item{
-		RecordID:          g.RecordID,
-		TradeOwner:        g.TradeOwner,
-		RefObjID:          g.RefObjID,
-		Codename:          g.Codename,
-		TypeFlags:         g.TypeFlags,
-		Plus:              g.Plus,
-		VarianceBits:      g.VarianceBits,
-		Durability:        g.Durability,
-		Quantity:          quantity,
-		MagicOptions:      g.MagicOptions,
-		TransformRefObjID: g.TransformRefObjID,
-		Summon:            domain.CloneCOS(g.Summon),
+		RecordID:      g.RecordID,
+		TradeOwner:    g.TradeOwner,
+		RefObjID:      g.RefObjID,
+		Codename:      g.Codename,
+		TypeFlags:     g.TypeFlags,
+		Plus:          g.Plus,
+		VarianceBits:  g.VarianceBits,
+		Durability:    g.Durability,
+		Quantity:      quantity,
+		MagicOptions:  g.MagicOptions,
+		Data:          g.Data,
+		Summon:        domain.CloneCOS(g.Summon),
+		LinkedStorage: domain.CloneCOSContainer(g.LinkedStorage),
+		ForgeBound:    g.ForgeBound,
+		EarnedBought:  g.EarnedBought,
 	}
 }

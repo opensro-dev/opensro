@@ -3,22 +3,61 @@
 
 item-tooltip.ts - ordered item identity, properties and requirement rows
 
-Native 564230 and 558FF0 select bold name and seal text. The seal sits below
-its heading by requested presentation policy (referencesox.png); v1.150's
-56B099 call instead appends it after requirements.
+Native 564230 and 558FF0 select bold name and seal text. The 56B099 call
+appends the seal after the requirement rows; the under-heading place
+(referencesox.png) is the Experimental sealUnderHeading row (#2496).
 
 ===========================================================================
 */
+import { isSpiritItem } from "@/engine/foundation/gameplay/avatar-socket";
+import { spiritGaugePercent } from "@/engine/foundation/gameplay/spirit-skills";
 import type { InventoryItem } from "@/engine/contracts/gameplay";
+import { ITEM_REQUIREMENT_SLOTS } from "@/engine/contracts/item-wire-fields";
 import type { Progression } from "../gameplay/progression";
+import { itemRarityIsSealed, sealTextSymbol } from "../gameplay/item-seal";
+
+// The seal line of a sealed item without a class (port-only, below).
+const SEALED_WITHOUT_TIER = "Sealed";
 import { isPetGearRef } from "../gameplay/inventory-item";
 import { petGear as petGearDefinition } from "./pet-gear";
 import { itemTooltipMagic } from "./item-tooltip-magic";
 import { tooltipDescription } from "./tooltip-description";
 import { itemTooltipStats } from "./item-tooltip-stats";
 import { itemTooltipRecovery } from "./item-tooltip-recovery";
+import { itemTooltipHole, type HoleCooldowns } from "./item-tooltip-hole";
+import { itemTooltipFortress, type FortressItemViewer } from "./item-tooltip-fortress";
 import { itemTooltipStone } from "./item-tooltip-stone";
+import { itemTooltipSetName } from "./item-tooltip-set";
+import type { EquipmentSet } from "../gameplay/equipment-sets";
 import { tooltipFormat, type TooltipRow } from "./tooltip-rows";
+/*
+================
+weaponTypeSymbol
+
+The text symbol naming a weapon kind (its fourth TypeID), or undefined.
+The tooltip's weapon type row and the weapon switch box share it.
+================
+*/
+export function weaponTypeSymbol( kind: number ): string | undefined {
+	return ({
+		2: "PARAM_WEAPON_SWORD",
+		3: "PARAM_WEAPON_BLADE",
+		4: "PARAM_WEAPON_SPEAR",
+		5: "PARAM_WEAPON_TBLADE",
+		6: "PARAM_WEAPON_BOW",
+		7: "UIO_NEWCHAR_STT_EU_ONEHANDSWORD",
+		8: "UIO_NEWCHAR_STT_EU_TWOHANDSWORD",
+		9: "UIO_NEWCHAR_STT_EU_DUELAXE",
+		10: "UIO_NEWCHAR_STT_EU_DARKSTAFF",
+		11: "UIO_NEWCHAR_STT_EU_TWOHANDSTAFF",
+		12: "UIO_NEWCHAR_STT_EU_CROSSBOW",
+		13: "UIO_NEWCHAR_STT_EU_DAGGER",
+		14: "UIO_NEWCHAR_STT_EU_HARP",
+		15: "UIO_NEWCHAR_STT_EU_ONEHANDSTAFF",
+		16: "UIIT_STT_FORT_ETC_SIEGEWEAPON"
+	} as Record<number, string>)[kind];
+}
+
 // 56CDA0/56CB80 family dispatch, 564230 name, 558CB0 degree and
 // 568500 requirements. This takes an item instance, never just a ref id.
 /*
@@ -30,14 +69,32 @@ export function itemTooltip(
 	item: InventoryItem,
 	progression: Progression,
 	text: ( symbol: string ) => string,
-	identity?: { readonly country?: number; readonly sex?: number; }
+	viewer?: {
+		readonly country?: number;
+		readonly sex?: number;
+		readonly sealUnderHeading?: boolean;
+		// The shard publishes the cap-110 expansion: sealed set pieces and Seal of Nova apply (item-seal.ts).
+		readonly expansion?: boolean;
+		// Port-only (Experimental "Set bonus on item tooltips"): the shard's published sets and the
+		// character's equipment, which together decide the set block.
+		readonly sets?: { readonly groups: readonly EquipmentSet[]; readonly equipment: readonly InventoryItem[]; };
+		// The session's live item-cooldown rows on their simulation clock:
+		// the Hole block's reuse line reads its remaining time from them.
+		readonly cooldowns?: HoleCooldowns;
+		// Port-only SRO_SHIPWRECK_FROM_90: the shard admits level 90 to
+		// the 91-100 Shipwreck Holes, whose band prints from 90.
+		readonly shipwreckFrom90?: boolean;
+		// What the fortress items' use restriction rows are coloured against.
+		readonly fortress?: FortressItemViewer;
+	}
 ): readonly TooltipRow[] {
 	if ( item.name === undefined ) return [];
 	const f = item.tooltip?.fields,
 		t = (item.typeFlags >>> 7) & 15,
 		k = (item.typeFlags >>> 11) & 31,
 		equipment = (item.typeFlags & 0x7e) === 0x2c;
-	const repaired = item.magicReferences?.some( r => r.optionName === "MATTR_REPAIR" ), rare = f?.rarity === 2;
+	const repaired = item.magicReferences?.some( r => r.optionName === "MATTR_REPAIR" ),
+		rare = itemRarityIsSealed( f?.rarity, viewer?.expansion );
 	const nameColor = rare ? (repaired ? 0xff6ce675 : 0xffffd953) : item.magic.length ? 0xff72bfff : 0xffffffff;
 	const petGear = item.refObjId !== undefined && isPetGearRef( item.refObjId );
 	const petDefinition = petGear ? petGearDefinition( item.refObjId ) : undefined;
@@ -71,13 +128,24 @@ export function itemTooltip(
 	const space = () => rows.push( { value: " ", color: 0 } );
 	if ( !f ) return rows;
 	space();
-	if ( rare && f.itemClass ) {
-		rows.push( {
-			value: text( [ "PARAM_RARE_FIRST", "PARAM_RARE_SECOND", "PARAM_RARE_THIRD" ][(f.itemClass - 1) % 3]! ),
-			color: nameColor,
-			strong: true
-		} );
-	}
+	// 558FF0 picks the seal text by (class - 1) % 3 (789350) and colours it
+	// like the name. Native appends it after the requirements; the
+	// under-heading place is the Experimental sealUnderHeading row (#2496).
+	// Port-only, not native: no native sealed item lacks a class; the winter
+	// event's Alchemy Lucky Potion (scripts/content/winter_event_import.py) is sealed
+	// without one, and says "Sealed" (no client text names it) in place of
+	// a Star/Moon/Sun tier.
+	const sealValue = !rare ?
+		undefined :
+		f.itemClass ?
+		text( sealTextSymbol( f.rarity, f.itemClass, viewer?.expansion )! ) :
+		SEALED_WITHOUT_TIER;
+	const seal = sealValue === undefined ? undefined : { value: sealValue, color: nameColor, strong: true };
+	if ( seal && viewer?.sealUnderHeading ) rows.push( seal );
+	// Port-only (Experimental set tooltip): the set's name sits under the title, as in the later client;
+	// its pieces and tiers are a second box (item-tooltip-set.ts, drawn by the UI).
+	const setNameRow = viewer?.sets && equipment ? itemTooltipSetName( item, viewer.sets.groups, text ) : undefined;
+	if ( setNameRow ) rows.push( setNameRow );
 
 	if ( petItem && petDegree ) {
 		add( `${text( "UIIT_STT_ARMOR_POSITION" ) || "Mounting part"}: ${petItem.slot}` );
@@ -128,23 +196,7 @@ export function itemTooltip(
 				add( `${text( "UIIT_STT_ARMOR_POSITION" )}: ${text( "UIIT_STT_ARMOR_POSITION_" + position )}` );
 			}
 		} else if ( t === 6 ) {
-			const symbol = ({
-				2: "PARAM_WEAPON_SWORD",
-				3: "PARAM_WEAPON_BLADE",
-				4: "PARAM_WEAPON_SPEAR",
-				5: "PARAM_WEAPON_TBLADE",
-				6: "PARAM_WEAPON_BOW",
-				7: "UIO_NEWCHAR_STT_EU_ONEHANDSWORD",
-				8: "UIO_NEWCHAR_STT_EU_TWOHANDSWORD",
-				9: "UIO_NEWCHAR_STT_EU_DUELAXE",
-				10: "UIO_NEWCHAR_STT_EU_DARKSTAFF",
-				11: "UIO_NEWCHAR_STT_EU_TWOHANDSTAFF",
-				12: "UIO_NEWCHAR_STT_EU_CROSSBOW",
-				13: "UIO_NEWCHAR_STT_EU_DAGGER",
-				14: "UIO_NEWCHAR_STT_EU_HARP",
-				15: "UIO_NEWCHAR_STT_EU_ONEHANDSTAFF",
-				16: "UIIT_STT_FORT_ETC_SIEGEWEAPON"
-			} as Record<number, string>)[k];
+			const symbol = weaponTypeSymbol( k );
 			if ( symbol ) add( `${text( "UIIT_STT_WEAPON_TYPE" )}: ${text( symbol )}` );
 		} else if ( t === 4 ) add( text( "UIIT_STT_SHIELD" ) );
 		else if ( t === 5 || t === 12 ) {
@@ -183,6 +235,7 @@ export function itemTooltip(
 		rows.push( ...itemTooltipStats( item, text ) );
 	}
 	rows.push( ...itemTooltipRecovery( item, text ) );
+	rows.push( ...itemTooltipHole( item, text, viewer?.cooldowns, viewer?.shipwreckFrom90 ) );
 	const requirements: TooltipRow[] = [];
 	/*
 	================
@@ -206,8 +259,8 @@ export function itemTooltip(
 		517: "UIIT_STT_BARD",
 		518: "UIIT_STT_CLERIC"
 	};
-	for ( let i = 1; i <= 4; i++ ) {
-		const type = f["reqLevelType" + i], level = f["requiredLevel" + (i === 1 ? "" : i)] ?? 0;
+	for ( const [typeKey, levelKey] of ITEM_REQUIREMENT_SLOTS ) {
+		const type = f[typeKey], level = f[levelKey] ?? 0;
 		if ( type === 1 ) requirement( `${text( "PARAM_REQ_LV" )} ${level}`, (progression.level ?? 0) >= level );
 		else if ( type && masterySymbols[type] ) {
 			requirement(
@@ -226,18 +279,26 @@ export function itemTooltip(
 	if ( f.reqGender === 0 || f.reqGender === 1 ) {
 		requirement(
 			text( f.reqGender === 0 ? "UIO_NEWCHAR_CTL_FEMALE" : "UIO_NEWCHAR_CTL_MALE" ),
-			identity?.sex === f.reqGender
+			viewer?.sex === f.reqGender
 		);
 	}
 	if ( f.country === 0 || f.country === 1 || f.country === 2 ) {
 		requirement(
 			text( [ "UIO_NEWCHAR_CTL_CHINESE", "UIO_NEWCHAR_CTL_EUROPEAN", "UIO_NEWCHAR_CTL_ARABIAN" ][f.country]! ),
-			identity?.country === f.country
+			viewer?.country === f.country
 		);
 	}
 	if ( requirements.length ) {
 		space();
 		rows.push( ...requirements );
+	}
+	// 569945: the fortress block closes the requirements (item-tooltip-fortress.ts).
+	rows.push( ...itemTooltipFortress( item, text, viewer?.fortress ?? { inFortress: false } ) );
+	// 56B099: the seal follows the requirements, ahead of the magic rows;
+	// 558FF0 opens with its own blank line.
+	if ( seal && !viewer?.sealUnderHeading ) {
+		space();
+		rows.push( seal );
 	}
 	const magic = itemTooltipMagic( item, text );
 	if ( magic.length ) {
@@ -253,6 +314,60 @@ export function itemTooltip(
 		}
 		if ( !(t === 13 && k === 15 && ((f.itemParam6_2b0 ?? 0) & 2)) ) {
 			add( `${text( "UIIT_STT_AMOUNT" )} ${item.quantity}`, 0xffffffff );
+		}
+	}
+	// The rental clock native keeps on the instance (#4240): the later
+	// client renders the remainder from the 64-bit milliseconds it holds
+	// (ItemTooltip_BuildLines kind 0x15, 9AFB10), whole hours and minutes
+	// with the UIIT_STT_RENT_... rows. The deadline rides the item body
+	// only for a rental kind the session's references taught it.
+	if ( item.rentExpiresUnixMs !== undefined ) {
+		const remainingMs = item.rentExpiresUnixMs - Date.now();
+		if ( remainingMs <= 0 ) {
+			add( text( "UIIT_STT_RENT_USED_TIME_OVER" ), 0xffffffff );
+		} else {
+			add(
+				tooltipFormat(
+					text( "UIIT_STT_RENT_REMNANTS_TIME" ),
+					Math.trunc( remainingMs / 3600000 ),
+					text( "PARAM_HOUR" ),
+					Math.trunc( remainingMs % 3600000 / 60000 ),
+					text( "PARAM_MINUTE" )
+				),
+				0xffffffff
+			);
+		}
+	}
+	// Port-only (SRO_NASRUN, #4384): a Devil's Spirit's awakening clock (its
+	// data word, unix seconds in the durability field; #4381). Dormant,
+	// awake with the time left, or lapsed, in the later client's
+	// UIIT_STT_NASRUN_* words. Inference (the later client's tooltip is not
+	// traced): the time left reads in days, hours and minutes, as a
+	// 28-day period would not fit the rental rows' hours.
+	if ( isSpiritItem( item.typeFlags ) ) {
+		const clock = item.durability ?? 0, remainingMs = clock * 1000 - Date.now();
+		// The basic option the worn Spirit grants: its HP and MP percent
+		// (spirit-skills.ts spiritGaugePercent), in the magic option words.
+		const gauge = spiritGaugePercent( item.codename, item.plus );
+		if ( gauge !== undefined ) {
+			space();
+			add( text( "UIIT_STT_NASRUN_BASIC_OPTION" ), 0xffffffff );
+			for ( const param of [ "PARAM_HP", "PARAM_MP" ] ) {
+				add( `${text( param )} ${gauge}% ${text( "PARAM_INCREASE" )}`, 0xff00eaff );
+			}
+		}
+		space();
+		if ( clock === 0 ) add( text( "UIIT_STT_NASRUN_NOT_AWAKE" ), 0xffffffff );
+		else if ( remainingMs <= 0 ) add( text( "UIIT_STT_NASRUN_AWAKE_TIMEOVER" ), 0xffffffff );
+		else {
+			const minutes = Math.trunc( remainingMs / 60000 );
+			add( text( "UIIT_STT_NASRUN_AWAKE_TIME" ), 0xffffffff );
+			add(
+				`${Math.trunc( minutes / 1440 )} ${text( "PARAM_DAY" )} ${Math.trunc( minutes % 1440 / 60 )} ${
+					text( "PARAM_HOUR" )
+				} ${minutes % 60} ${text( "PARAM_MINUTE" )}`,
+				0xffffffff
+			);
 		}
 	}
 	if ( petDegree ) {

@@ -9,17 +9,38 @@ GameWorld's Nomad job turns them on:
 
 	SRO_ANNOUNCE_SOX_DROP  a seal drop notice, worded by its tier (#1640;
 	                       sealDropText: the Sun's line is the loudest)
-	SRO_ANNOUNCE_PLUS      "<player> advanced <item> to +N" (N >= 7)
+	SRO_ANNOUNCE_PLUS      "[<player>] has succeded in augmenting <<item>> to [+N]"
+	                       (N >= 8; the later client's wording, #3260)
 	SRO_ANNOUNCE_PLUS_TIERS  the plus line leads "Great success!" at +10
 	                       and "LEGENDARY!" at +11 and above (#1739)
 	SRO_ANNOUNCE_JOB_KILL  "[<killer alias>] killed [<victim alias>]" (job aliases, never character names)
-	SRO_ANNOUNCE_MOST_WANTED  "[<alias>] is MOST WANTED LV <N>" on a new wanted level, and
-	                          "[<killer alias>] claimed bounty of [<victim alias>] MOST WANTED LV <N>"
+	                       and (#3151) "[<murderer>] murdered [<victim>]
+	                       (Murderer Lv N)" for an open-field murder: character
+	                       names (neither side wears a suit to alias), N the
+	                       murderer's new PK level - the total the client
+	                       calls the PK level (0x3647) - written MAX at its
+	                       cap; same flag, channel, cap and pair window as
+	                       the job-kill line.
+	SRO_ANNOUNCE_MOST_WANTED  "[<alias>] is MOST WANTED Lv <N>" on a new wanted level, and
+	                          "[<killer alias>] claimed bounty of [<victim alias>] MOST WANTED Lv <N>"
 	SRO_ALCHEMY_BREAK_NOTICE  "<alias> broke <item>" when a reinforcement destroys the
 	                          item of a character who opted in on the account page
 	                          (#1738, #1604 P7.2); no alias shows "a player",
 	                          never a character name, and one character is
 	                          rate-capped on top of the per-minute shard cap.
+	SRO_ANNOUNCE_GACHA_WIN  "<player> won <prize> xN from Magic Pang" on a
+	                          committed Magic Pop win (#2852); the native
+	                          0x30C0 banner is unchanged either way.
+	SRO_ANNOUNCE_PLUS_FAIL  "[<alias>] has failed in augmenting <<item>> to [+N]: ..."
+	                          for a failed reinforce at
+	                          SRO_ANNOUNCE_PLUS_FAIL_MIN (default 9) or
+	                          above, unless the character opted out on the
+	                          account page or with "/plusfail off"
+	                          (#2852 as an opt-in on the break notice's
+	                          field; #3682 made it an opt-out of its own;
+	                          #1738's alias rule: never a character name;
+	                          rides the break channel, its chat line
+	                          linking the item, #3260).
 
 A notice is the native notification packet the operator notices use
 (wire.NotificationFrame), sent to every session of the division and kept
@@ -40,6 +61,7 @@ package action
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf16"
@@ -49,6 +71,7 @@ import (
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/pk"
 	"opensro.online/server/internal/game/social/chatfeed"
 	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/simulation"
@@ -70,7 +93,28 @@ const (
 	// reinforcement item by job alias (owner-approved vote 2026-10-26,
 	// #1604 P7.2 / #1738).
 	EnvAlchemyBreakNotice = "SRO_ALCHEMY_BREAK_NOTICE"
+	// EnvAnnounceGachaWin adds an Event-feed line naming the winner of a
+	// committed Magic Pop win (#2852). The native win banner (0x30C0)
+	// carries no winner and is sent either way.
+	EnvAnnounceGachaWin = "SRO_ANNOUNCE_GACHA_WIN"
+	// EnvAnnouncePlusFail announces a failed reinforce at or above
+	// EnvAnnouncePlusFailMin, by job alias, unless the character opted
+	// out (#2852 on the break notice's opt-in; #3682 made it an opt-out
+	// of its own, plusFailOptOut; failures keep #1738's alias-only rule).
+	EnvAnnouncePlusFail = "SRO_ANNOUNCE_PLUS_FAIL"
+	// EnvAnnouncePlusFailMin is the lowest attempted plus (the plus
+	// before the attempt, +1) a failure notice announces.
+	EnvAnnouncePlusFailMin = "SRO_ANNOUNCE_PLUS_FAIL_MIN"
+	// EnvAnnounceFailNames names the character in the break and failed-
+	// reinforce notices, as the success notice does, instead of #1738's
+	// job alias (port-only, not native; owner decision 2026-12-06: off by
+	// default, on for the official shard).
+	EnvAnnounceFailNames = "SRO_ANNOUNCE_FAIL_NAMES"
 )
+
+// announcePlusFailMinDefault is the attempted plus a failure notice
+// starts at when SRO_ANNOUNCE_PLUS_FAIL_MIN names none (#2852).
+const announcePlusFailMinDefault = 9
 
 const (
 	// announcementsPerMinute caps the seal-drop and plus notices per
@@ -81,8 +125,9 @@ const (
 	// jobKillPairPrune is the pair count past which stale pairs are dropped.
 	jobKillPairPrune = 1024
 	// announcePlusMin is the lowest plus a reinforcement notice announces
-	// (owner decision 2026-10-18: +7 and above, with no upper ceiling).
-	announcePlusMin = 7
+	// (owner decision 2026-11-14: +8 and above, with no upper ceiling;
+	// it replaced 2026-10-18's +7).
+	announcePlusMin = 8
 	// breakNoticePerCharacterMs is #1738's per-character window on top of
 	// the break kind's per-minute shard cap: one character's repeated
 	// breaks show at most one notice per ten minutes.
@@ -99,7 +144,7 @@ const sealCodenameSuffix = "_RARE"
 
 // sealNoticeNames name a sealed item's tier in the drop notice with the
 // client's own words: the English PARAM_RARE_FIRST/SECOND/THIRD rows of
-// textuisystem that ItemTooltip_AppendRareGrade (558FF0) shows, indexed by
+// textuisystem that the client's ItemTooltip_AppendRareGrade (558FF0) shows, indexed by
 // enterworld.EquipmentSeal's tier ((ItemClass - 1) % 3).
 var sealNoticeNames = [enterworld.SealTiers]string{
 	enterworld.SealStar: "Seal Of Star",
@@ -120,6 +165,21 @@ const (
 	// announceBreak has its own per-minute bucket and its own channel, so
 	// a run of breaks never starves the other notices.
 	announceBreak
+	// announceGachaWin has its own bucket, so a run of Magic Pop wins
+	// never starves the drop and plus notices it shares a channel with.
+	announceGachaWin
+	// announcePlusFail has its own bucket; its frame is the break
+	// channel's, like announceBreak's (it links nothing either).
+	announcePlusFail
+	// announceHalloweenWave has its own bucket, so a run of drops never
+	// starves a wave's notice (port-only, halloween_waves.go).
+	announceHalloweenWave
+	// announceWinterMission has its own bucket for the same reason
+	// (winter_missions.go).
+	announceWinterMission
+	// announceJobWar has its own bucket, so the Job War's road notices
+	// never starve another kind (port-only, jobwar.go).
+	announceJobWar
 	announceKinds
 )
 
@@ -138,6 +198,16 @@ type Announcements struct {
 	MostWanted             bool
 	// Break announces an opted-in character's destroyed item (#1738).
 	Break bool
+	// GachaWin adds an Event-feed line naming a Magic Pop winner
+	// (#2852); the native win banner is sent either way.
+	GachaWin bool
+	// PlusFail announces an opted-in character's failed reinforce by
+	// job alias (#2852), from PlusFailMin attempted plus up.
+	PlusFail    bool
+	PlusFailMin int
+	// FailNames names the character in the break and failed-reinforce
+	// notices instead of the job alias (EnvAnnounceFailNames).
+	FailNames bool
 }
 
 /*
@@ -153,9 +223,16 @@ func AnnouncementsFromEnv() Announcements {
 		}
 		return false
 	}
+	failMin := announcePlusFailMinDefault
+	if text := strings.TrimSpace(os.Getenv(EnvAnnouncePlusFailMin)); text != "" {
+		if parsed, err := strconv.Atoi(text); err == nil && parsed >= 1 {
+			failMin = parsed
+		}
+	}
 	return Announcements{SoxDrop: on(EnvAnnounceSoxDrop), Plus: on(EnvAnnouncePlus), PlusTiers: on(EnvAnnouncePlusTiers),
 		JobKill: on(EnvAnnounceJobKill), JobKillRepeat: on(EnvJobKillNoticeRepeat), MostWanted: on(EnvAnnounceMostWanted),
-		Break: on(EnvAlchemyBreakNotice)}
+		Break: on(EnvAlchemyBreakNotice), GachaWin: on(EnvAnnounceGachaWin), PlusFail: on(EnvAnnouncePlusFail),
+		PlusFailMin: failMin, FailNames: on(EnvAnnounceFailNames)}
 }
 
 /*
@@ -197,10 +274,12 @@ linked item's reference (0 when the notice links no item): its reference
 rows ride ahead of the notice in the same division frames, because a
 viewer who was never sent that reference cannot render the link
 (BUG-084 - the bootstrap preloads only Degree-1 references, so a Degree
-2-9 seal or advanced item is unknown on most viewers).
+2-9 seal or advanced item is unknown on most viewers). Returns true when
+the line went out and false when the kind's bucket dropped it, so a
+caller folding another line into this one only folds on a real post.
 ================
 */
-func (rt *Runtime) announce(division string, kind announceKind, text string, link wire.NoticeLink, refObjID uint32, nowMs int64) {
+func (rt *Runtime) announce(division string, kind announceKind, text string, link wire.NoticeLink, refObjID uint32, nowMs int64) bool {
 	limit := announceCap(tunables.Current(), kind)
 	a := &rt.announcer
 	a.mu.Lock()
@@ -217,7 +296,7 @@ func (rt *Runtime) announce(division string, kind announceKind, text string, lin
 	}
 	if int64(len(recent)) >= limit {
 		a.windows[key] = recent
-		return
+		return false
 	}
 	a.windows[key] = append(recent, nowMs)
 	text = clampNotice(text)
@@ -228,16 +307,21 @@ func (rt *Runtime) announce(division string, kind announceKind, text string, lin
 	switch kind {
 	case announceJobKill, announceMostWanted:
 		frame = wire.JobKillNotificationFrame(text)
-	case announceBreak:
-		frame = wire.BreakNotificationFrame(text)
+	case announceBreak, announcePlusFail:
+		// The link is a plus-fail's item (#3260); a break passes none.
+		// Only the body goes on: the break channel never names a player.
+		frame = wire.BreakNotificationFrame(text, link.Body)
 	}
 	frames := make([]simulation.Frame, 0, 2)
-	for _, ref := range rt.itemReferencesByID([]uint32{refObjID}) {
-		frames = append(frames, simulation.Frame{Opcode: ref.Opcode, Payload: ref.Payload})
+	if refObjID != 0 {
+		for _, ref := range rt.itemReferencesByID([]uint32{refObjID}) {
+			frames = append(frames, simulation.Frame{Opcode: ref.Opcode, Payload: ref.Payload, OnceKey: ref.OnceKey})
+		}
 	}
-	frames = append(frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload})
+	frames = append(frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, OnceKey: frame.OnceKey})
 	a.queued = append(a.queued, simulation.DivisionFrames{DivisionID: division, Frames: frames})
 	a.feed = append(a.feed, announcedLine{division, text})
+	return true
 }
 
 /*
@@ -255,7 +339,7 @@ func (rt *Runtime) drainAnnouncements(int64) []simulation.DivisionFrames {
 	a.mu.Unlock()
 	if rt.PublicChat != nil {
 		for _, line := range feed {
-			rt.PublicChat.Record(line.division, chatfeed.KindNotice, "", "", line.text)
+			rt.PublicChat.Record(line.division, chatfeed.KindEvent, "", "", line.text)
 		}
 	}
 	return out
@@ -405,10 +489,15 @@ func plusNoticeLead(plus uint8, tiers bool) string {
 ================
 Runtime.announcePlus
 
-Item 2: a reinforcement that succeeded into +7 or above, after its commit,
-naming a sealed item's seal as the drop notice does. With the plus tiers
-on, +10 and above lead louder (plusNoticeLead); the line's seal colour
-rides the item link as before, tiers or not.
+Item 2: a reinforcement that succeeded into +8 or above, after its commit,
+naming a sealed item's seal as the drop notice does. The line takes the
+later client's announcement wording (#3260, owner ask 2026-11-12, on the
+UIIT_MSG_REINFORCERR_SUCCESS_CENTER pattern): "[<player>] has succeded
+in augmenting <<item>> to [+N]." - "succeded" is the asked-for spelling.
+The chat line links the item name inside the <<>> off the same body the
+line has always carried. With the plus tiers on, +10 and above still
+lead louder (plusNoticeLead); the line's seal colour rides the item
+link as before, tiers or not.
 ================
 */
 func (rt *Runtime) announcePlus(division, player string, outcome alchemy.Outcome, nowMs int64) {
@@ -429,14 +518,14 @@ func (rt *Runtime) announcePlus(division, player string, outcome alchemy.Outcome
 			}
 		}
 		lead := plusNoticeLead(item.Plus, rt.Announce.PlusTiers)
-		text := lead + fmt.Sprintf("%s advanced %s%s to +%d", player, name, seal, item.Plus)
+		text := lead + fmt.Sprintf("[%s] has succeded in augmenting <<%s%s>> to [+%d].", player, name, seal, item.Plus)
 		// The seal is the part to give up: clamping would cut the plus off
 		// the end instead. A tier lead is given up next, for the same reason.
 		if len(utf16.Encode([]rune(text))) > noticeMaxUnits {
-			text = lead + fmt.Sprintf("%s advanced %s to +%d", player, name, item.Plus)
+			text = lead + fmt.Sprintf("[%s] has succeded in augmenting <<%s>> to [+%d].", player, name, item.Plus)
 		}
 		if lead != "" && len(utf16.Encode([]rune(text))) > noticeMaxUnits {
-			text = fmt.Sprintf("%s advanced %s to +%d", player, name, item.Plus)
+			text = fmt.Sprintf("[%s] has succeded in augmenting <<%s>> to [+%d].", player, name, item.Plus)
 		}
 		rt.announce(division, announcePlus, text, wire.NoticeLink{Player: player, Body: item.Body().Encode()}, item.RefObjID, nowMs)
 		return
@@ -445,82 +534,36 @@ func (rt *Runtime) announcePlus(division, player string, outcome alchemy.Outcome
 
 /*
 ================
-Runtime.breakNoticeQuiet
+Runtime.announceGachaWin
 
-Whether this character's last break notice is at least
-breakNoticePerCharacterMs old, recording it when so (#1738: the
-per-character cap under the break kind's per-minute shard cap).
+#2852 (port-only, not native): the Event-feed half of a committed
+Magic Pop win - "<player> won <prize> xN from Magic Pang" on the
+drop/plus channel, naming the winner the native 0x30C0 banner cannot
+(its body is prize and quantity only, one body for every session).
+The banner itself is sent by the caller either way; this line only
+adds the Event tab and the website's event feed. The winner is linked
+as a drop notice links its dropper; the prize is not, the win created
+no item body to link.
 ================
 */
-func (rt *Runtime) breakNoticeQuiet(division, name string, nowMs int64) bool {
-	a := &rt.announcer
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.breaks == nil {
-		a.breaks = map[string]int64{}
-	}
-	key := division + "\x00" + name
-	if at, seen := a.breaks[key]; seen && nowMs-at < breakNoticePerCharacterMs {
-		return false
-	}
-	if len(a.breaks) >= jobKillPairPrune {
-		for key, at := range a.breaks {
-			if nowMs-at >= breakNoticePerCharacterMs {
-				delete(a.breaks, key)
-			}
-		}
-	}
-	a.breaks[key] = nowMs
-	return true
-}
-
-/*
-================
-Runtime.announceBreak
-
-#1738 (port-only, not native; owner-approved vote 2026-10-26, #1604
-P7.2): a reinforcement that destroyed the item, after its commit, when
-the shard flag is on AND the character opted in on the account page
-(character.BreakNotice). The notice names the character's job alias -
-set or not, worn or not; alchemy happens in town, out of the suit - or
-"a player" when they set none, never the character name, and links
-nothing, so the alias cannot lead to a character (the job-kill notice's
-rule). The destroyed item is named by its reference name and seal, as
-the plus notice names it; codename is the item the outcome destroyed,
-read from the bag before the commit because a destroyed item is not in
-outcome.Items. A notice only: the break's odds and outcome are the
-reinforcement's own, untouched.
-================
-*/
-func (rt *Runtime) announceBreak(division string, character *enterworld.Character, codename string, outcome alchemy.Outcome, nowMs int64) {
-	if !rt.Announce.Break || character == nil || !character.BreakNotice {
+func (rt *Runtime) announceGachaWin(division, player string, rewardRefObjID, quantity uint32, nowMs int64) {
+	if !rt.Announce.GachaWin {
 		return
 	}
-	if outcome.Success || !outcome.Destroyed {
-		return
-	}
-	if !rt.breakNoticeQuiet(division, character.Name, nowMs) {
-		return
-	}
-	name, seal := codename, ""
+	name := ""
 	if items := rt.deps.ItemReferences(); items != nil {
-		if ref, found := items.ItemRefByCodename(codename); found && ref.Name != "" {
+		if ref, found := items.ItemRefByID(rewardRefObjID); found && ref != nil {
 			name = ref.Name
-			if tier, sealed := enterworld.EquipmentSeal(ref); sealed {
-				seal = " (" + sealNoticeNames[tier] + ")"
+			if name == "" {
+				name = ref.Codename
 			}
 		}
 	}
-	who := strings.TrimSpace(character.Job.Alias)
-	if who == "" {
-		who = "a player"
+	if name == "" {
+		name = fmt.Sprintf("item %d", rewardRefObjID)
 	}
-	text := fmt.Sprintf("%s broke %s%s", who, name, seal)
-	// The seal is the part to give up, as in the plus notice.
-	if len(utf16.Encode([]rune(text))) > noticeMaxUnits {
-		text = fmt.Sprintf("%s broke %s", who, name)
-	}
-	rt.announce(division, announceBreak, text, wire.NoticeLink{}, 0, nowMs)
+	text := fmt.Sprintf("%s won %s x%d from Magic Pang", player, name, quantity)
+	rt.announce(division, announceGachaWin, text, wire.NoticeLink{Player: player}, rewardRefObjID, nowMs)
 }
 
 // jobNames are the dressed jobs' names (domain.JobTrader/Thief/Hunter).
@@ -596,6 +639,77 @@ func (rt *Runtime) postJobKillNotice(n jobKillNotice) {
 
 /*
 ================
+murderNotice
+
+An open-field murder's notice facts (#3151), read inside the kill's door
+where the murder was booked: the pair's character names key the repeat
+window and are what the notice shows (neither side wears a suit, so no
+job alias exists to show), and level is the murderer's new PK level.
+================
+*/
+type murderNotice struct {
+	division, killer, victim string
+	level                    int
+	nowMs                    int64
+}
+
+/*
+================
+murderNoticeOf
+
+An open-field murder (pk.DeathPlayer) whose booking just counted. Read
+in payPlayerKillInDoor after pk.RecordMurder, so the level is the one
+this murder made; posted by postMurderNotice once the kill commits.
+================
+*/
+func murderNoticeOf(division string, killer, victim *enterworld.Character, nowMs int64) (murderNotice, bool) {
+	if killer.PK == nil {
+		return murderNotice{}, false
+	}
+	return murderNotice{division, killer.Name, victim.Name, int(killer.PK.TotalCount), nowMs}, true
+}
+
+/*
+================
+murderNoticeText
+
+#3151's line on the job-kill notice's pattern: "[<murderer>] murdered
+[<victim>] (Murderer Lv N)", with MAX at the PK level's cap (pk.MaxTotal,
+the total the client calls the PK level on 0x3647).
+================
+*/
+func murderNoticeText(n murderNotice) string {
+	level := "MAX"
+	if n.level < pk.MaxTotal {
+		level = strconv.Itoa(n.level)
+	}
+	return fmt.Sprintf("[%s] murdered [%s] (Murderer Lv %s)", n.killer, n.victim, level)
+}
+
+/*
+================
+Runtime.postMurderNotice
+
+#3151 (port-only, not native): queues a committed open-field murder's
+notice under the same controls as the job-kill notices - the
+SRO_ANNOUNCE_JOB_KILL flag, the job-kill channel and per-minute cap, and
+the pair's quiet window unless the repeat rule lifts it. A companion's
+kill books the murder on its owner but posts nothing, as the job-kill
+notice does (payCOSKillInDoor collects no murder notice).
+================
+*/
+func (rt *Runtime) postMurderNotice(n murderNotice) {
+	if !rt.Announce.JobKill {
+		return
+	}
+	if !rt.Announce.JobKillRepeat && !rt.jobKillPairQuiet(n.killer, n.victim, n.nowMs) {
+		return
+	}
+	rt.announce(n.division, announceJobKill, murderNoticeText(n), wire.NoticeLink{}, 0, n.nowMs)
+}
+
+/*
+================
 mostWantedNotice
 
 A Most Wanted notice read inside the kill's door, while the suits are
@@ -620,7 +734,7 @@ func (rt *Runtime) mostWantedLevelNotice(division string, killer *enterworld.Cha
 	if !rt.Announce.MostWanted || jobNames[job] == "" {
 		return nil
 	}
-	return []mostWantedNotice{{division, fmt.Sprintf("[%s] is MOST WANTED LV %d", jobKillAlias(killer, job), level), nowMs}}
+	return []mostWantedNotice{{division, fmt.Sprintf("[%s] is MOST WANTED Lv %d", jobKillAlias(killer, job), level), nowMs}}
 }
 
 /*
@@ -639,9 +753,9 @@ func (rt *Runtime) mostWantedBountyNotice(division string, killer, victim *enter
 		return nil
 	}
 	victimAlias := jobKillAlias(victim, victimJob)
-	text := fmt.Sprintf("Bounty of [%s] MOST WANTED LV %d was claimed", victimAlias, level)
+	text := fmt.Sprintf("Bounty of [%s] MOST WANTED Lv %d was claimed", victimAlias, level)
 	if jobNames[killerJob] != "" {
-		text = fmt.Sprintf("[%s] claimed bounty of [%s] MOST WANTED LV %d", jobKillAlias(killer, killerJob), victimAlias, level)
+		text = fmt.Sprintf("[%s] claimed bounty of [%s] MOST WANTED Lv %d", jobKillAlias(killer, killerJob), victimAlias, level)
 	}
 	return []mostWantedNotice{{division, text, nowMs}}
 }
@@ -661,7 +775,7 @@ func (rt *Runtime) postMostWantedNotice(n mostWantedNotice) {
 	rt.announce(n.division, announceMostWanted, n.text, wire.NoticeLink{}, 0, n.nowMs)
 }
 
-// noticeMaxUnits is wire.NotificationFrame's UTF-16 budget (753A6F).
+// noticeMaxUnits is wire.NotificationFrame's UTF-16 budget (client 753A6F).
 const noticeMaxUnits = 100
 
 /*

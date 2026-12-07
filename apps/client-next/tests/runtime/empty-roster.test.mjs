@@ -68,13 +68,15 @@ function fixture() {
 	// Empty-roster admission only publishes empty actors and retained sources.
 	// The omitted rendering operations are deliberately unavailable to this fixture.
 	const renderer = { setCharacterActors: ignore, retainCharacterModels: ignore };
-	const owner = createCharacterPresentation(
-		/** @type {Parameters<typeof createCharacterPresentation>[0]} */ (/** @type {unknown} */ (assets)),
-		/** @type {Parameters<typeof createCharacterPresentation>[1]} */ (/** @type {unknown} */ (renderer)),
-		"http://localhost",
-		ignore,
-		createPresentationRandom( 1 )
-	);
+	const owner = createCharacterPresentation( {
+		assets:
+			/** @type {Parameters<typeof createCharacterPresentation>[0]["assets"]} */ (/** @type {unknown} */ (assets)),
+		renderer:
+			/** @type {Parameters<typeof createCharacterPresentation>[0]["renderer"]} */ (/** @type {unknown} */ (renderer)),
+		origin: "http://localhost",
+		play: ignore,
+		random: createPresentationRandom( 1 )
+	} );
 	return {
 		owner,
 		requests,

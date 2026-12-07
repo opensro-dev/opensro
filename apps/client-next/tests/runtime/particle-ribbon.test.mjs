@@ -9,12 +9,11 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readEffectCatalogSync } from "../../../../scripts/lib/effectCatalog.mjs";
 async function load( file ) {
 	return import( sourceFileUrl( "src/engine/foundation/" + file ).href );
 }
@@ -85,7 +84,7 @@ test("relative cone velocity flags 2 transforms velocity by emitter orientation 
 });
 test("published derived rotation and cone parameters use authored inputs rather than serialized scratch", async () => {
 	const { particleRotation, particleCone } = await load( "animation/particle-rotation.ts" );
-	const catalog = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/effects/programs.json", "utf8" ) ),
+	const catalog = readEffectCatalogSync(),
 		counts = { AxisVector4: 0, RotVector: 0, AngleVector1: 0 };
 	function visit( node ) {
 		for ( const op of node.renderProgram ?? [] ) {
@@ -105,6 +104,25 @@ test("published derived rotation and cone parameters use authored inputs rather 
 		counts.AxisVector4 > 3000 && counts.RotVector > 900 && counts.AngleVector1 > 1300,
 		JSON.stringify( counts )
 	);
+	// AFAB10: a zero axis is NaN natively and draws nothing; the port collapses the basis.
+	assert.deepEqual( particleRotation( { kind: "AxisVector4", left: [ 0, 0, 0, 30 ] } ), [
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		1
+	] );
 	assert.notDeepEqual(
 		particleRotation( { kind: "AxisVector4", left: [ 1, 0, 0, 15 ] } ),
 		particleRotation( { kind: "AxisVector4", left: [ 1, 0, 0, 0 ] } )

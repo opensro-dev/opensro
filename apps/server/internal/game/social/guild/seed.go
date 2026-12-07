@@ -36,8 +36,15 @@ func AppendSeedFrame(
 	online := func(name string) bool {
 		return presence != nil && presence.OnlineByName(divisionID, name)
 	}
-	return append(
+	frames = append(
 		frames,
 		enterworld.NewPacket(OpGuildInfo, EncodeGuildInfo32C4(record, members, online, time.Now().UnixMilli())),
 	)
+	// The About text rides its own port-only frame beside the block
+	// (#3917): a guild that never wrote one sends nothing, and a
+	// client that predates the frame drops it and shows no About.
+	if record.Introduce != "" {
+		frames = append(frames, enterworld.NewPacket(OpGuildIntroduceUpdate, EncodeIntroduceUpdate(record.Introduce)))
+	}
+	return frames
 }

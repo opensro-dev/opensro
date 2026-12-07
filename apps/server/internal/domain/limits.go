@@ -38,8 +38,23 @@ const (
 	GuildNameMaxBytes       = 12
 	GuildNoticeSubjectBytes = 127
 	GuildNoticeBodyBytes    = 1023
-	GuildGrantNameMaxBytes  = GuildNameMaxBytes
-	GuildMemberMaxCount     = 255
+	// GuildIntroduceMaxChars is the About Guild editor's cap: the
+	// v1.696 window formats its counter as (current/120) and sets the
+	// same 120 on the edit control (#3917). Counted in characters, as
+	// the client counts them; GuildIntroduceMaxBytes is the integrity
+	// ceiling for the stored UTF-8 form (four bytes a character).
+	GuildIntroduceMaxChars = 120
+	GuildIntroduceMaxBytes = 480
+	GuildGrantNameMaxBytes = GuildNameMaxBytes
+	GuildMemberMaxCount    = 255
+	// GuildGPHistoryRows is how many spends a guild's GP history keeps
+	// (guild_gp_history.go, #3917): the reference history read takes
+	// the newest hundred spends.
+	GuildGPHistoryRows = 100
+	// GuildGPHistoryWindowMs is how long a spend stays on the list:
+	// the reference history read keeps spends of the last thirty days
+	// (its loader's UsedTime >= GETDATE() - 30, #3917).
+	GuildGPHistoryWindowMs = 30 * 24 * 60 * 60 * 1000
 
 	LetterBodyMaxBytes    = 0x100
 	LetterMailboxMaxCount = 0x14

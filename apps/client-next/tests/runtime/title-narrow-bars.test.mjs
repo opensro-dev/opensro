@@ -13,10 +13,9 @@ with retail resources, like title-tiny-viewport.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
-import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createTitleUi } = await import( "../../src/engine/runtime/ui/title/title.ts" );
 const { initialCreation } = await import( "../../src/engine/foundation/ui/character-create.ts" );
 
@@ -38,7 +37,7 @@ function titleFixture() {
 	const owner = createTitleUi( {
 		available: () => 8,
 		request: url => {
-			const bytes = readFileSync( CLIENT_PUBLIC_ROOT + new URL( url ).pathname );
+			const bytes = readPublishedAssetBytesSync( new URL( url ).pathname );
 			jobs.set( ++serial, bytes.buffer.slice( bytes.byteOffset, bytes.byteOffset + bytes.byteLength ) );
 			return serial;
 		},
@@ -72,14 +71,16 @@ function titleFixture() {
 		}
 	};
 	const render = ( /** @type {number} */ w, /** @type {number} */ h ) =>
-		owner.render( state, w, h, "", "", [], "", false, false, {
-			hover: null,
-			pressed: null,
-			focus: null,
-			now: 1000,
-			draft: "",
-			offset: 0,
-			message: ""
+		owner.render( state, {
+			w,
+			h,
+			account: "",
+			password: "",
+			servers: [],
+			selected: "",
+			pending: false,
+			serverList: false,
+			input: { hover: null, pressed: null, focus: null, now: 1000, draft: "", offset: 0, message: "" }
 		} );
 	render( 1024, 768 );
 	render( 1024, 768 );
@@ -96,7 +97,8 @@ bars
  */
 function bars( quads ) {
 	return quads.filter( q =>
-		q.texture.endsWith( "blackbar_up_europe.png" ) || q.texture.endsWith( "blackbar_down_copyright_europe.png" )
+		q.texture.endsWith( "blackbar_up_europe.texture" ) ||
+		q.texture.endsWith( "blackbar_down_copyright_europe.texture" )
 	);
 }
 

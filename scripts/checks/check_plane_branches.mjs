@@ -39,7 +39,7 @@ const LEDGER_NAME = "plane-branches-baseline.txt";
 const BASELINE_HEADER = [
 	"# Server Go and client src files that branch on the dungeon region bit outside",
 	"# the plane owners (#1646, #1793). Format: `<path> <count>`. This ledger may only shrink; run",
-	"# `node scripts/checks/check_plane_branches.mjs --update` after migrating a file."
+	"# `pnpm task check:plane-branches -- --update` after migrating a file."
 ];
 
 // The owners that may read the region bit.
@@ -52,6 +52,8 @@ export const PLANE_OWNERS = new Set( [
 	"apps/server/internal/game/world/movement/plane.go",
 	// The interest buckets: position arithmetic keyed by the plane.
 	"apps/server/internal/game/world/simulation/mover_interest_index.go",
+	// The players' interest cells, the same arithmetic for the live plane.
+	"apps/server/internal/game/world/simulation/worldstore_interest.go",
 	// The client's region arithmetic (the bit's definition) and its plane
 	// owner (#1793).
 	"apps/client-next/src/engine/foundation/world/world-space.ts",
@@ -61,7 +63,7 @@ export const PLANE_OWNERS = new Set( [
 const RATCHET_WORDS = {
 	introduce: "dungeon region-bit branches outside the plane owner",
 	ledger: LEDGER_NAME,
-	updateCommand: "node scripts/checks/check_plane_branches.mjs --update"
+	updateCommand: "pnpm task check:plane-branches -- --update"
 };
 
 const GO_SOURCE = /^apps\/server\/.*\.go$/;
@@ -146,7 +148,7 @@ function trackedPlaneSources() {
 main
 ================
 */
-function main() {
+export function main() {
 	const update = process.argv.includes( "--update" );
 	const baseline = parseBaseline( readFileSync( baselinePath, "utf8" ) );
 	const actual = new Map();
@@ -186,8 +188,4 @@ function main() {
 	process.stdout.write(
 		`plane-branches: ${activeBaseline.size} file(s) (${totalOccurrences} branch(es)) remain in the baseline ledger\n`
 	);
-}
-
-if ( process.argv[1] && path.resolve( process.argv[1] ) === fileURLToPath( import.meta.url ) ) {
-	main();
 }

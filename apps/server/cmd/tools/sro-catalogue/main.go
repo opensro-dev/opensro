@@ -24,6 +24,7 @@ import (
 
 	"opensro.online/server/internal/catalogue"
 	"opensro.online/server/internal/config/shardsettings"
+	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/alchemy"
@@ -191,12 +192,35 @@ func shardShops(dir string, items enterworld.ItemRefSource) (*commerce.Catalog, 
 	if err != nil {
 		return nil, err
 	}
+	// The GameWorld appends the same X-Large potions (SRO_TOWN_XL_POTIONS).
+	xl, err := commerce.TownXLPotionGoodsFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	extra = append(extra, xl...)
+	// The GameWorld appends the same Devil's Spirit token goods (SRO_NASRUN_UNIQUE_DROPS).
+	extra = append(extra, commerce.NasrunGoodsFromEnv()...)
+	// And the same Battle Arena coin store (SRO_BATTLE_ARENA).
+	arenaGoods, err := commerce.ArenaStoreGoodsFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	extra = append(extra, arenaGoods...)
 	shops, err := commerce.LoadWithExtraGoods(dir, items, extra)
 	if err != nil {
 		return nil, err
 	}
 	// The GameWorld withholds the same goods permanently (action.ConfigureCommerce).
 	shops.WithholdGoods(action.SunShopExcluded)
+	// And hides Alexandria's degree-11 goods on the same switch
+	// (SRO_ALEXANDRIA_HIDE_D11_GOODS, port-only, #2842).
+	hideD11, err := commerce.AlexandriaHideD11GoodsFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	if hideD11 {
+		shops.WithholdAlexandriaD11()
+	}
 	// And prices trade goods the same way (SRO_TRADE_TIERS).
 	if action.TradeTiersFromEnv() {
 		shops.ScaleTradeGoodsPrices(enterworld.TradeGoodsPriceFactor)
@@ -253,6 +277,109 @@ func resolveShardSettings() error {
 
 /*
 ================
+shardPopulation
+
+The monster template the shard spawns from, for the catalogue: the
+retail population plus every switch-gated family the server's bootstrap
+appends (enterworld/devdeps.go), with the switches resolved to their
+deployment defaults (resolveShardSettings). The shipped Qin-Shi tomb
+(SRO_QINSHI_TOMB, default on) was missing here, so its 79 species and
+their uniques had no catalogue page (#2025).
+================
+*/
+func shardPopulation(dir string, cap110 bool) (monster.Template, error) {
+	template, err := monster.AppendCap110(monster.LoadTemplate(dir), dir, cap110)
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue population: %w", err)
+	}
+	template, err = template.WithAlexandriaExtraNests(monster.AlexandriaExtraNestsEnabled(), cap110)
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue alexandria extra nests: %w", err)
+	}
+	template, err = monster.AppendPharaohTomb(template, dir, monster.PharaohTombEnabled())
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue tomb population: %w", err)
+	}
+	template, err = monster.AppendTemple(template, dir, monster.TempleEnabled())
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue temple population: %w", err)
+	}
+	template, err = monster.AppendQinshi(template, dir, monster.QinshiEnabled())
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue qinshi population: %w", err)
+	}
+	template, err = monster.AppendSkytemple(template, dir, monster.SkytempleEnabled())
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue skytemple population: %w", err)
+	}
+	template, err = monster.AppendRoc(template, dir, monster.RocEnabled())
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue roc population: %w", err)
+	}
+	template, err = monster.AppendArabia(template, dir, monster.ArabiaEnabled(), monster.BaghdadDungeonEnabled())
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue arabia population: %w", err)
+	}
+	if monster.QinShiTombFromEnv() {
+		template, err = template.WithQinShiTomb(dir)
+		if err != nil {
+			return monster.Template{}, fmt.Errorf("catalogue qinshi tomb population: %w", err)
+		}
+		template, err = template.WithJanganCaveExtraNests(monster.JanganCaveExtraNestsEnabled())
+		if err != nil {
+			return monster.Template{}, fmt.Errorf("catalogue jangan cave extra nests: %w", err)
+		}
+	}
+	template, err = monster.AppendJupiter(template, dir, monster.JupiterEnabled())
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue jupiter field population: %w", err)
+	}
+	template, err = monster.AppendJupiterTemple(template, dir, monster.JupiterTempleEnabled())
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue jupiter temple population: %w", err)
+	}
+	// Muhan appends no nests (its worlds run waves, not nests); the
+	// read exists so the catalogue refuses a Muhan build whose wave
+	// file is missing, and the kinds ride in via their shard.
+	if _, err := monster.LoadMuhanWaves(dir, monster.MuhanEnabled()); err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue muhan waves: %w", err)
+	}
+	template, err = monster.AppendHunting2(template, dir, monster.Hunting2Enabled())
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue hunting2 population: %w", err)
+	}
+	template, err = monster.AppendExportWorld(template, dir, monster.ExportWorldEnabled())
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue export world population: %w", err)
+	}
+	template, err = monster.AppendPharaohTemple(template, dir, monster.PharaohTempleEnabled())
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue pharaoh temple population: %w", err)
+	}
+	template, err = monster.AppendStrIntUniques(template, monster.StrIntUniquesEnabled())
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue str/int unique variants: %w", err)
+	}
+	// Port-only, not native: the clamped levels, hit points and the drops
+	// they key, over the shard's level cap, last as in the bootstrap. The
+	// catalogue publishes no attack, so it fits no attack curve (nil source).
+	on, err := monster.MobLevelClampFromEnv()
+	if err != nil || !on {
+		return template, err
+	}
+	levelCap, err := progression.LevelCapFromEnv()
+	if err != nil {
+		return monster.Template{}, err
+	}
+	template, _, err = template.WithLevelClamp(uint8(levelCap), nil)
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue level clamp: %w", err)
+	}
+	return template, nil
+}
+
+/*
+================
 run
 ================
 */
@@ -264,10 +391,23 @@ func run(out, release, textdata string) error {
 	if err != nil {
 		return err
 	}
-	header := catalogue.Header{SchemaVersion: catalogue.SchemaVersion, Release: release,
-		GeneratedAt: time.Now().UTC().Format(time.RFC3339)}
+	stamp, err := generatedAt(os.Getenv, time.Now)
+	if err != nil {
+		return err
+	}
+	header := catalogue.Header{SchemaVersion: catalogue.SchemaVersion, Release: release, GeneratedAt: stamp}
 	cap110 := monster.Cap110Enabled()
 	if err := loot.InitCap110(dir, cap110); err != nil {
+		return fmt.Errorf("catalogue loot: %w", err)
+	}
+	loot.InitHighLevelSeals(loot.HighLevelSealsEnabled())
+	if err := loot.InitRoc(dir, monster.RocEnabled()); err != nil {
+		return fmt.Errorf("catalogue loot: %w", err)
+	}
+	if err := loot.InitGod(dir, monster.TempleEnabled()); err != nil {
+		return fmt.Errorf("catalogue loot: %w", err)
+	}
+	if err := loot.InitTempleEntry(dir, monster.ForgottenWorldEntryEnabled()); err != nil {
 		return fmt.Errorf("catalogue loot: %w", err)
 	}
 	refItems, err := shardItems(dir)
@@ -278,7 +418,12 @@ func run(out, release, textdata string) error {
 	if len(refs) == 0 {
 		return fmt.Errorf("no item references loaded from %s", dir)
 	}
-	items := catalogue.BuildItems(catalogue.ItemSource{Refs: refs, Usable: action.ItemUseSupported})
+	// The pet gear export (catalogue petgear.go) publishes at the
+	// petGearDropFactor the shard runs by default: store.DefaultPetGearDropFactor.
+	// An operator can retune the setting while the shard is stopped; the
+	// live rule follows the database, the export the shipped default.
+	items := catalogue.BuildItems(catalogue.ItemSource{Refs: refs, Usable: action.ItemUseSupported,
+		PetGearFactor: store.DefaultPetGearDropFactor})
 	itemSource, err := shardItems(dir)
 	if err != nil {
 		return err
@@ -304,6 +449,11 @@ func run(out, release, textdata string) error {
 	// on the shard, so its chances leave the published drop lists; every
 	// other item keeps its own chance (action/sunevent.go).
 	sun := progression.SunEventOnlyFromEnv()
+	// SRO_HALLOWEEN_EVENT (port-only, not native): the timed event's
+	// window, box drop and exchange ride the catalogue (#2540). The box
+	// keeps its drop-list place in every export, before the window too:
+	// readers show it only inside the window events.json publishes, so
+	// one export stays correct for the event's whole life.
 	dropItemID := func(codename string) uint32 {
 		if ref, ok := itemSource.ItemRefByCodename(codename); ok && action.SunExcludes(sun, ref) {
 			return 0
@@ -311,15 +461,11 @@ func run(out, release, textdata string) error {
 		return itemID(codename)
 	}
 	quests := catalogue.BuildQuests(catalogue.QuestSource{Catalog: questCatalog, Definitions: definitions,
-		Text: englishText(dir), Listed: listedQuests(dir), ItemID: itemID})
+		Text: englishText(dir), Listed: listedQuests(dir), ItemID: itemID, Levels: enterworld.NewTextdataLevels(dir)})
 	skillData := enterworld.NewTextdataSkills(dir)
-	template, err := monster.AppendCap110(monster.LoadTemplate(dir), dir, cap110)
+	template, err := shardPopulation(dir, cap110)
 	if err != nil {
-		return fmt.Errorf("catalogue population: %w", err)
-	}
-	template, err = monster.AppendPharaohTomb(template, dir, monster.PharaohTombEnabled())
-	if err != nil {
-		return fmt.Errorf("catalogue tomb population: %w", err)
+		return err
 	}
 	monsters, err := catalogue.BuildMonsters(catalogue.MonsterSource{Template: template, ItemID: dropItemID,
 		Skills: skillData})
@@ -366,8 +512,12 @@ func run(out, release, textdata string) error {
 	// Every magicoption.txt definition, as the enter-world magicOptionSnapshot
 	// ships it: the website's tooltip bundle resolves a worn item's options
 	// through the same rows the game client does.
+	magicOptions := enterworld.NewTextdataMagicOptions(dir)
+	if err := magicOptions.Load(); err != nil {
+		return fmt.Errorf("magic options: %w", err)
+	}
 	if err := writeJSON(filepath.Join(out, "_build", "magic-options.json"),
-		enterworld.NewTextdataMagicOptions(dir).AllMagicOptions()); err != nil {
+		magicOptions.AllMagicOptions()); err != nil {
 		return err
 	}
 	tradeQuotes := catalogue.BuildTrade(shops.TradeQuotations, itemByID, func(id uint32) bool { return placedNpcs[id] })
@@ -383,6 +533,8 @@ func run(out, release, textdata string) error {
 	if err != nil {
 		return err
 	}
+	dropTables := catalogue.BuildDropTables(monsters, dropItemID, header)
+	dropTables.PetGear = catalogue.BuildPetGearRule(store.DefaultPetGearDropFactor, itemID)
 	files := map[string]any{
 		"items.json":    catalogue.ItemsFile{Header: header, Items: items},
 		"quests.json":   catalogue.QuestsFile{Header: header, Quests: quests},
@@ -402,7 +554,8 @@ func run(out, release, textdata string) error {
 		"notes.json":      catalogue.NotesFile{Header: header, Entries: []catalogue.NoteEntry{}},
 		"levels.json":     catalogue.BuildLevels(header, enterworld.NewTextdataLevels(dir), betaMastery, levelCap),
 		"trade.json":      catalogue.TradeFile{Header: header, ThiefRate: catalogue.ThiefRate(), Quotes: tradeQuotes},
-		"droptables.json": catalogue.BuildDropTables(monsters, dropItemID, header),
+		"droptables.json": dropTables,
+		"events.json":     catalogue.BuildEvents(header, itemID),
 		"summary.json": catalogue.Summarize(header, catalogue.SummaryInput{Items: catalogue.ItemStandings(items),
 			Skills: catalogue.SkillStandings(skills), Quests: catalogue.QuestStandings(quests), Monsters: catalogue.MonsterStandings(monsters)}),
 	}
@@ -412,6 +565,7 @@ func run(out, release, textdata string) error {
 		"quests.schema.json":     catalogue.Schema("quests.json", catalogue.QuestsFile{}),
 		"monsters.schema.json":   catalogue.Schema("monsters.json", catalogue.MonstersFile{}),
 		"droptables.schema.json": catalogue.Schema("droptables.json", catalogue.DropTablesFile{}),
+		"events.schema.json":     catalogue.Schema("events.json", catalogue.EventsFile{}),
 		"skills.schema.json":     catalogue.Schema("skills.json", catalogue.SkillsFile{}),
 		"regions.schema.json":    catalogue.Schema("regions.json", catalogue.RegionsFile{}),
 		"npcs.schema.json":       catalogue.Schema("npcs.json", catalogue.NpcsFile{}),

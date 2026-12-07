@@ -58,20 +58,12 @@ test("gameplay frame loop sends automatic pickup and consumes native completion"
 	// A pet pickup holds no lock: a stray receipt applies and arms nothing.
 	gameplay.receive( receipt, 2 );
 	assert.equal( gameplay.take()?.inventoryPending ?? false, false );
-	gameplay.experimental( {
-		predictedRunUp: false,
-		webTransport: false,
-		jobKillNotices: true,
-		dropPlusNotices: true,
-		plusSevenNotices: true,
-		breakNotices: true,
-		homingProjectiles: false,
-		smartPetPickup: false
-	} );
 	gameplay.step( 2, f.frame.local );
 	assert.deepEqual( sent[2], cosPickupRequest( 2, 11 ) );
 	gameplay.receive( { opcode: 0xb69e, payload: Uint8Array.of( 2, 8, 0xb4, 2, 0, 0, 0, 11, 0, 0, 0 ) }, 3 );
-	assert.deepEqual( sent[3], { opcode: 0x705b, payload: Uint8Array.of( 2, 0, 0, 0, 2, 0x47, 0, 0, 0 ) } );
+	// Port-only, not native (owner 2026-11-21: the default, no row): a full
+	// bag sends no 0x705B disable; pickup stays on (cos-pickup.ts result).
+	assert.equal( sent.length, 3 );
 	const fullBag = gameplay.take();
 	assert.equal( fullBag?.cosRecords?.[0]?.commandMode, 0xc7 );
 	assert.equal( fullBag?.notices?.at( -1 )?.key, "UIIT_MSG_COSPETERR_CANT_PICKITEM1" );
@@ -87,9 +79,62 @@ test("gameplay frame loop sends automatic pickup and consumes native completion"
 	assert.throws( () =>
 		gameplay.command( { kind: "cos-follow", gid: 2 }, 5, f.pet, { ...f.frame.local, mountedOn: 2 } )
 	);
+	// A world reset retires the pickup work: the next step sends nothing.
+	const before = sent.length;
 	gameplay.resetWorld();
 	gameplay.step( 6, f.frame.local );
-	assert.equal( sent.length, 6 );
+	assert.equal( sent.length, before );
+});
+
+test("a resumed entry restores the pickup pet's record and pickup (#5173)", () => {
+	const f = fixture();
+	const sent = [];
+	const gameplay = createGameplay( frame => sent.push( frame ), undefined, undefined, f.frame.read );
+	// The band-4 record as the server sends it: pickup on (0xc7), an
+	// empty 28-slot bag.
+	const petRecord = () => {
+		const record = new Uint8Array( 29 );
+		const view = new DataView( record.buffer );
+		view.setUint32( 0, 2, true );
+		view.setUint32( 4, 9, true );
+		view.setUint32( 8, 100, true );
+		view.setUint32( 16, 0xc7, true );
+		record[22] = 28;
+		return record;
+	};
+	gameplay.bootstrap( {
+		inventorySlotCount: 45,
+		equipmentSlotCount: 13,
+		refObjSnapshot: [ { kind: "cos", refObjId: 9, tidWord: 0x21c6 } ]
+	} );
+	gameplay.worldReady();
+	gameplay.seed( f.frame.local );
+	gameplay.receive( { opcode: 0x3158, payload: petRecord() }, 0 );
+	assert.equal( gameplay.take()?.cosRecords?.[0]?.gid, 2 );
+	gameplay.entityLifecycle( { kind: "spawn", entity: f.drop( 10, 20 ) } );
+	gameplay.step( 0, f.frame.local );
+	assert.deepEqual( sent, [ cosPickupRequest( 2, 10 ) ] );
+	// The transport drops and resumes in the same worker: the re-entry
+	// answer states the constants digest it travels under, so its
+	// refObjSnapshot stays home (#4421) while the bootstrap re-sends
+	// the pet's record and spawns.
+	gameplay.bootstrap( {
+		inventorySlotCount: 45,
+		equipmentSlotCount: 13,
+		refObjSnapshot: null
+	}, true );
+	gameplay.worldReady();
+	gameplay.seed( f.frame.local );
+	gameplay.receive( { opcode: 0x3158, payload: petRecord() }, 1 );
+	// The pet's controls bind again (its record is published) ...
+	const restored = gameplay.take();
+	assert.equal( restored?.cosRecords?.[0]?.gid, 2 );
+	assert.equal( restored?.cosRecords?.[0]?.commandMode, 0xc7 );
+	// ... and the pickup loop proposes drops again.
+	gameplay.entityLifecycle( { kind: "spawn", entity: f.drop( 11, 20 ) } );
+	gameplay.step( 2, f.frame.local );
+	assert.deepEqual( sent.at( -1 ), cosPickupRequest( 2, 11 ) );
+	gameplay.dispose();
 });
 
 /*
@@ -335,10 +380,50 @@ test("native retry classes expire on simulation time and stale results cannot re
 	f.owner.result( { subtype: 2, selector: 8, result: 0x14, gid: 2, itemGid: 4 }, 6000 );
 	assert.deepEqual( f.owner.step( { ...f.frame, now: 8999 } ), [] );
 	assert.equal( f.owner.step( { ...f.frame, now: 9000 } ).length, 1 );
-	assert.equal( f.owner.result( { subtype: 2, selector: 8, result: 0xb4, gid: 2, itemGid: 4 }, 9000 ), true );
 });
 
-test("smartPetPickup keeps 0x80 enabled on 0xB4/0xB5, pauses non-gold items without spam, and resumes when bag space changes", () => {
+/*
+================
+an owner-bag refusal holds back only its own drop
+
+Port-only, not native (owner 2026-11-21: the default, no row): 0xB5 says
+the owner's player bag is full, which
+only a drop bound for that bag (a personal quest item) needs. The pet's own
+bag still has room, so the next drop (here equipment) is proposed at once;
+the refused drop returns after its hold or when bag space changes.
+================
+*/
+test("an owner-bag refusal holds back only its own drop, never the pet", () => {
+	const f = fixture();
+	f.drop( 10, 1, 0x4ec, 1 );
+	f.drop( 11, 5, 0x82c, 1 );
+	assert.deepEqual( f.owner.step( f.frame ), [ cosPickupRequest( 2, 10 ) ] );
+	f.owner.result( { subtype: 2, selector: 8, result: 0xb5, gid: 2, itemGid: 10 }, 0 );
+	assert.deepEqual( f.owner.step( { ...f.frame, now: 1 } ), [ cosPickupRequest( 2, 11 ) ] );
+	f.owner.result( { subtype: 1, selector: 8, gid: 2, itemGid: 11 }, 2 );
+	f.entities.delete( 11 );
+	f.owner.track( { kind: "despawn", gid: 11 } );
+	assert.deepEqual( f.owner.step( { ...f.frame, now: 29999 } ), [] );
+	assert.deepEqual( f.owner.step( { ...f.frame, now: 30000 } ), [ cosPickupRequest( 2, 10 ) ] );
+	f.owner.result( { subtype: 2, selector: 8, result: 0xb5, gid: 2, itemGid: 10 }, 30000 );
+	f.owner.spaceChanged();
+	assert.deepEqual( f.owner.step( { ...f.frame, now: 30001 } ), [ cosPickupRequest( 2, 10 ) ] );
+	// An item-share retry (0x9C) holds back the drop, not the pet.
+	const share = fixture();
+	share.drop( 10, 1, 0x4ec, 1 );
+	share.drop( 11, 5, 0x82c, 1 );
+	share.owner.step( share.frame );
+	share.owner.result( { subtype: 2, selector: 8, result: 0x9c, gid: 2, itemGid: 10 }, 0 );
+	assert.deepEqual( share.owner.step( { ...share.frame, now: 1 } ), [
+		cosPickupRequest( 2, 11 )
+	] );
+	// The pet's own full bag (0xB4) still pauses every non-gold drop.
+	f.owner.result( { subtype: 2, selector: 8, result: 0xb4, gid: 2, itemGid: 10 }, 30002 );
+	f.drop( 12, 5, 0x82c, 1 );
+	assert.deepEqual( f.owner.step( { ...f.frame, now: 40000 } ), [] );
+});
+
+test("a full bag keeps 0x80 enabled on 0xB4/0xB5, pauses non-gold items without spam, and resumes when bag space changes", () => {
 	const f = fixture();
 	const sent = [];
 	const gameplay = createGameplay( frame => sent.push( frame ), undefined, undefined, f.frame.read );
@@ -365,7 +450,7 @@ test("smartPetPickup keeps 0x80 enabled on 0xB4/0xB5, pauses non-gold items with
 	assert.deepEqual( sent, [ cosPickupRequest( 2, 20 ) ] );
 	// Server rejects equipment drop 20 with 0xB4 (pet bag full).
 	gameplay.receive( { opcode: 0xb69e, payload: Uint8Array.of( 2, 8, 0xb4, 2, 0, 0, 0, 20, 0, 0, 0 ) }, 1 );
-	// Default smartPetPickup ON: no 0x705B disable sent; bit 0x80 remains set.
+	// Port-only: no 0x705B disable is sent; bit 0x80 remains set.
 	assert.equal( sent.length, 1 );
 	const afterFull = gameplay.take();
 	assert.equal( afterFull?.cosRecords?.[0]?.commandMode, 0xc7 );
@@ -421,7 +506,6 @@ test("the item filter reaches the pickup loop through the experimental slice", (
 		webTransport: false,
 		jobKillNotices: true,
 		dropPlusNotices: true,
-		plusSevenNotices: true,
 		breakNotices: true,
 		petPickupKinds: PICKUP_KIND_GOLD
 	} );
@@ -432,7 +516,6 @@ test("the item filter reaches the pickup loop through the experimental slice", (
 		webTransport: false,
 		jobKillNotices: true,
 		dropPlusNotices: true,
-		plusSevenNotices: true,
 		breakNotices: true,
 		petPickupKinds: undefined
 	} );
@@ -484,4 +567,70 @@ test("ordinary riding horse uses its private record without a public owner tail"
 	assert.equal( gameplay.take()?.cosRecords?.length, 0 );
 	assert.throws( () => gameplay.command( { kind: "cos-ride", gid: 2, mounted: true }, 3, horse, f.frame.local ) );
 	gameplay.dispose();
+});
+
+/*
+================
+an arrival spawn burst proposes only drops the pet may take
+
+BR-261126-1224-8083, the town-arrival shape: entering an area
+republishes every ground item around the pet in one burst, and the
+reporter read the result as his bag scrolls wandering into the pet.
+The loop's whole vocabulary is the native tag-8 request (77DFA0): it
+owns no frame that could move a bag item, so a burst can only ever
+ask for ground drops. With pickup enabled and categories on but
+"other players' items" off (0x87), of three Reverse Return Scroll
+heaps - public, a stranger's, the owner's - only the owner's is
+proposed; a public heap waits for the 0x40 bit. With pickup off
+(7, the mode a freshly summoned pet carries) the same burst
+proposes nothing at all.
+================
+*/
+test("an arrival spawn burst proposes only drops the pet may take", () => {
+	const scroll = 0x19ec; // ITEM_MALL_REVERSE_RETURN_SCROLL (3/3/3/3)
+	const f = fixture();
+	const sent = [];
+	const gameplay = createGameplay( frame => sent.push( frame ), undefined, undefined, f.frame.read );
+	gameplay.bootstrap( {
+		inventorySlotCount: 45,
+		equipmentSlotCount: 13,
+		refObjSnapshot: [ { kind: "cos", refObjId: 9, tidWord: 0x21c6 } ]
+	} );
+	gameplay.worldReady();
+	gameplay.seed( f.frame.local );
+	const record = new Uint8Array( 29 );
+	const view = new DataView( record.buffer );
+	view.setUint32( 0, 2, true );
+	view.setUint32( 4, 9, true );
+	view.setUint32( 8, 100, true );
+	view.setUint32( 16, 0x87, true );
+	record[22] = 28;
+	gameplay.receive( { opcode: 0x3158, payload: record }, 0 );
+	// The arrival burst: three scroll heaps at once.
+	gameplay.entityLifecycle( { kind: "spawn", entity: f.drop( 20, 3, scroll, 0 ) } );
+	gameplay.entityLifecycle( { kind: "spawn", entity: f.drop( 21, 5, scroll, 99 ) } );
+	gameplay.entityLifecycle( { kind: "spawn", entity: f.drop( 22, 10, scroll, 1 ) } );
+	gameplay.step( 0, f.frame.local );
+	assert.deepEqual( sent, [ cosPickupRequest( 2, 22 ) ] );
+	gameplay.receive( { opcode: 0xb69e, payload: Uint8Array.of( 1, 8, 2, 0, 0, 0, 22, 0, 0, 0 ) }, 1 );
+	gameplay.step( 2, f.frame.local );
+	// The public and stranger heaps stay unproposed, and every frame
+	// the loop ever sent is a COS command, never an item move.
+	assert.equal( sent.length, 1 );
+	assert.ok( sent.every( frame => frame.opcode === 0x769e ) );
+	gameplay.dispose();
+
+	const off = fixture( 7 );
+	off.drop( 20, 3, scroll, 1 );
+	assert.deepEqual( off.owner.step( off.frame ), [] );
+});
+
+test("a refused target stays retired through a republication until it despawns", () => {
+	const f = fixture();
+	const entity = f.drop( 901, 10 );
+	f.owner.result( { selector: 8, subtype: 2, itemGid: 901, gid: 7, result: 2 }, 0 );
+	f.owner.track( { kind: "spawn", entity } );
+	assert.equal( f.owner.isRetired( 901 ), true );
+	f.owner.track( { kind: "despawn", gid: 901 } );
+	assert.equal( f.owner.isRetired( 901 ), false );
 });

@@ -11,8 +11,8 @@ package movement
 // navigation. Terrain/object arbitration selects the earliest blocking contact;
 // admitted deck height can override a blocked terrain tile beneath it.
 //
-// Known object-cell contacts retain the original 43b980 intersection stores and
-// 45c1b0 cell-directed inset. They can move off the original chord. Unknown
+// Known object-cell contacts retain the original client 43b980 intersection stores and
+// client 45c1b0 cell-directed inset. They can move off the original chord. Unknown
 // outside cell ownership, circular contacts and terrain retain conservative
 // pullbacks. Explicit resolved links authorize passage; missing links do not.
 //
@@ -64,9 +64,11 @@ const (
 	// ClipDungeonExempt: either end on the dungeon plane (bit 15);
 	// outdoor tile math must not be applied. Never clips.
 	ClipDungeonExempt ClipOutcome = "dungeonExempt"
-	// ClipStartBlocked: the DEPARTURE tile is blocked. Never clips - the
-	// player must always be able to leave (same doctrine as the pathguard
-	// startBlocked verdict).
+	// ClipStartBlocked: the DEPARTURE tile is blocked. The outdoor clip
+	// no longer produces it (#5310: only entered tiles clip, as in the
+	// client's terrain move, so a walk out of a blocked tile steps into
+	// open neighbours and rests at the first blocked tile it would
+	// enter). Kept for the validators and telemetry that still name it.
 	ClipStartBlocked ClipOutcome = "startBlocked"
 )
 
@@ -75,7 +77,7 @@ const (
 // the chord for an object edge. It exists so the rest is unambiguously on
 // the near side of the contact (a rest exactly on a tile boundary would
 // floor into the blocked tile when moving in +x/+z). 0.01u is the
-// client's own portal-entry clamp scale (sub_404510 clamps hop locals to
+// client's own portal-entry clamp scale (CRTNavMeshTerrain_Move clamps hop locals to
 // (0.01, 1919.99)) - far below the frame-quantization residual Q3 measures.
 const clipRestPullback = 0.01
 
@@ -110,6 +112,10 @@ type ClipReport struct {
 	// for ClipBlocked with Class terrain; an object contact is an edge,
 	// not a tile, and leaves these zero).
 	BlockedTileX, BlockedTileZ int
+	// BlockedAtGoal marks a terrain ClipBlocked whose first blocking tile
+	// is the goal's own tile: nothing blocks the chord before the goal's
+	// tile. LineOfSight reads it (#5306); a walk still clips.
+	BlockedAtGoal bool
 	// TilesChecked / TilesUncovered mirror PathReport semantics.
 	TilesChecked   int
 	TilesUncovered int
@@ -125,11 +131,31 @@ type ClipReport struct {
 	// NativeResult is the JMX move-test result bit a ClipBlocked
 	// contact corresponds to: monster.NavResultClipped for a blocked terrain
 	// edge (404510 returns 1) or a side-blocked internal object edge (428930),
-	// monster.NavResultBlocked for a failing object outline leg (403FB0) or
+	// monster.NavResultBlocked for a failing object outline leg (client 403FB0) or
 	// the six-call continuation limit in the server's movement query.
 	// Dungeon mesh and circle contacts propagate the same bits through the
 	// server's dungeon move. Zero for clear moves.
 	NativeResult uint32
+	// SightFlaggedEntry: this leg entered an object mesh from outside
+	// across an outline edge whose flags carry 0x80, at or before the
+	// point the leg stopped. The native move test sets result bit 0x80
+	// on exactly that entry (its object-entry step reads the crossed
+	// edge's flag byte), and the line-of-sight judgment then replaces
+	// the failure-bit test with the endpoint cell-type test (#5345).
+	// Dungeon legs never set it: a dungeon walk starts resident on its
+	// block's cells and crosses only links, and no shipped dungeon mesh
+	// carries the flag on an outline edge (census on #5345). The walk
+	// inside a mesh sets the same bit on an edge it meets whose flags
+	// carry 0x80 (the reference server's in-mesh walk), so a
+	// blocking contact from inside on such an edge marks it too: a
+	// defender on a gatehouse roof whose rim is a 0x80 outline.
+	SightFlaggedEntry bool
+	// SightRegionFlag: the mesh a flagged entry crossed into carries
+	// its header-flags bit 3, so the entry set the native result bit
+	// 0x100 alongside 0x80 and the judgment clears the line outright,
+	// before the endpoint cell-type test (#5345). Set only together
+	// with SightFlaggedEntry.
+	SightRegionFlag bool
 	// RestOwner is the surface the walk reached at Rest (navowner.go), and
 	// Rest.Y is that surface's height there - never the request's int16 Y.
 	// Unresolved on planes without ownership data (dungeon, no coverage).
@@ -173,7 +199,21 @@ the owner the previous leg reached; ownership is never re-guessed from Y.
 ================
 */
 func (v *WaterValidator) ClipMovementPathFrom(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) ClipReport {
-	report, _ := v.clipMovementPathFromWithWalk(from, fromOwner, to)
+	return v.ClipMovementPathFromGated(from, fromOwner, to, simulation.GateRule{})
+}
+
+/*
+================
+ClipMovementPathFromGated
+
+ClipMovementPathFrom with the event-zone doorway rule
+(event_zone_gate.go): a gate crossing the rule blocks stops the walk at
+its boundary; one it passes is no contact. A nil rule passes every
+crossing, which is the package's fail-open posture for missing data.
+================
+*/
+func (v *WaterValidator) ClipMovementPathFromGated(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) ClipReport {
+	report, _ := v.clipMovementPathFromWithGate(from, fromOwner, to, gate)
 	return report
 }
 
@@ -187,11 +227,23 @@ route probes do not walk the same chord a second time.
 ================
 */
 func (v *WaterValidator) clipMovementPathFromWithWalk(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (ClipReport, *navWalk) {
+	return v.clipMovementPathFromWithGate(from, fromOwner, to, simulation.GateRule{})
+}
+
+/*
+================
+clipMovementPathFromWithGate
+
+clipMovementPathFromWithWalk with the event-zone doorway rule
+(event_zone_gate.go).
+================
+*/
+func (v *WaterValidator) clipMovementPathFromWithGate(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) (ClipReport, *navWalk) {
 	start := from
 	startOwner := fromOwner
 	checked, uncovered, overrides, work := 0, 0, 0, 0
 	for calls := 1; calls <= 6; calls++ {
-		report, walk := v.clipMovementSegmentWithWalk(start, startOwner, to)
+		report, walk := v.clipMovementSegmentWithGate(start, startOwner, to, gate)
 		checked += report.TilesChecked
 		uncovered += report.TilesUncovered
 		overrides += report.ObjectDeckOverrides
@@ -243,7 +295,7 @@ The server's movement query ends a continuation run once the leg's start is
 within 5 units of the destination: it breaks with the leg's own result,
 which carries a continuation bit (0x14) and no failure bit (0x10000001 broke
 earlier), and the position the leg reached. That is a completed step, not a
-block. An object outline exit to terrain (403FB0, 4044CE..4044FE) is such a
+block. An object outline exit to terrain (client 403FB0, 4044CE..4044FE) is such a
 leg, so a short step off an open deck edge stands at the exit point on the
 terrain below.
 ================
@@ -355,8 +407,19 @@ are on clips it (clipSegmentOnPlane, plane.go).
 ================
 */
 func (v *WaterValidator) clipMovementSegmentWithWalk(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (ClipReport, *navWalk) {
+	return v.clipMovementSegmentWithGate(from, fromOwner, to, simulation.GateRule{})
+}
+
+/*
+================
+clipMovementSegmentWithGate
+
+clipMovementSegmentWithWalk with the event-zone doorway rule.
+================
+*/
+func (v *WaterValidator) clipMovementSegmentWithGate(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) (ClipReport, *navWalk) {
 	from = v.ownedStart(from, fromOwner)
-	return clipSegmentOnPlane(v, from, fromOwner, to)
+	return clipSegmentOnPlane(v, from, fromOwner, to, gate)
 }
 
 /*
@@ -368,7 +431,7 @@ tile grid walk, then the owned object surfaces and their contacts. The
 start is already owned.
 ================
 */
-func (v *WaterValidator) clipOutdoorSegment(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (ClipReport, *navWalk) {
+func (v *WaterValidator) clipOutdoorSegment(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) (ClipReport, *navWalk) {
 	report := ClipReport{Outcome: ClipArrived, Rest: to}
 
 	tilesPerAxis, tileSize, ok := v.gridParamsForRegion(from.RegionID)
@@ -416,21 +479,20 @@ func (v *WaterValidator) clipOutdoorSegment(from simulation.Spawn, fromOwner sim
 		return true
 	}
 
-	// A blocked departure tile never clips: the player must always be able
-	// to leave (spawn-rescue debris, ungated history).
-	if blockedAt(startTile, 0) {
-		report.Outcome = ClipStartBlocked
-		if covered == 0 {
-			report.Outcome = ClipNoCoverage
-		}
-		return report, nil
-	}
+	// The departure tile never clips: the chord walk tests only the
+	// tiles it enters (the client's terrain move does the same), so a
+	// walk out of a blocked tile steps into open neighbours and rests
+	// at the first blocked tile it would enter. An earlier port-only
+	// rescue let such a walk cross the whole chord unclipped, which
+	// ended slope walks tens of units past the client's stop (#5310).
+	// The probe stays for coverage accounting; its verdict is unused.
+	blockedAt(startTile, 0)
 
 	// The object plane's first contact runs on the FULL chord (a same-tile
 	// move can still cross a deck rail). Composition below is
 	// nearest-wins: the native walk stops at its first clip on either
-	// plane and never continues past it (sub_428930 bit0 semantics).
-	objectT, objectKey, objectFound, objectPoint := v.objectChordFirstContact(fromWX, fromWZ, from.Y, toWX, toWZ, to.Y, walk)
+	// plane and never continues past it (client CRTNavMeshObj_WalkOwnedCells bit0 semantics).
+	objectT, objectKey, objectFound, objectPoint := v.objectChordFirstContact(fromWX, fromWZ, from.Y, toWX, toWZ, to.Y, walk, gate)
 	if transfer != nil && (!objectFound || objectT >= transfer.at-1e-9) {
 		// The next QueryMovement leg starts at the linked cell's repaired
 		// point. Contacts beyond this exit belong to that next leg.
@@ -450,6 +512,8 @@ func (v *WaterValidator) clipOutdoorSegment(from simulation.Spawn, fromOwner sim
 		if report.continuation {
 			return report, nil
 		}
+		report.SightFlaggedEntry = walk.enteredFlaggedBefore(1)
+		report.SightRegionFlag = walk.enteredFlaggedRegionBefore(1)
 		return report, walk
 	}
 
@@ -474,14 +538,19 @@ func (v *WaterValidator) clipOutdoorSegment(from simulation.Spawn, fromOwner sim
 		if report.continuation {
 			return report, nil
 		}
+		report.SightFlaggedEntry = walk.enteredFlaggedBefore(1)
+		report.SightRegionFlag = walk.enteredFlaggedRegionBefore(1)
 		return report, walk
 	}
 
 	report.Outcome = ClipBlocked
 	report.Class = ClipClassTerrain
 	report.continuation = false
+	report.SightFlaggedEntry = walk.enteredFlaggedBefore(contact.t)
+	report.SightRegionFlag = walk.enteredFlaggedRegionBefore(contact.t)
 	report.NativeResult = monster.NavResultClipped
 	report.BlockedTileX, report.BlockedTileZ = contact.tile.x, contact.tile.z
+	report.BlockedAtGoal = contact.tile == endTile
 
 	// Rest = the chord point at the contact parameter, pulled back just
 	// short of the crossed boundary on each crossed axis so the rest tile
@@ -527,6 +596,13 @@ destination. Only contacts without a resolved native cell use chord pullback.
 func (v *WaterValidator) clipObjectRest(report ClipReport, walk *navWalk, from, to simulation.Spawn, fromWX, fromWZ, toWX, toWZ, contactT float64, point objectContactPoint) ClipReport {
 	report.Outcome = ClipBlocked
 	report.Class = ClipClassObject
+	report.SightFlaggedEntry = walk.enteredFlaggedBefore(contactT)
+	report.SightRegionFlag = walk.enteredFlaggedRegionBefore(contactT)
+	// shortcut: the in-mesh hit leaves SightRegionFlag unset (the point
+	// carries no mesh); no shipped mesh sets that bit (census on #5345).
+	if !point.outside && point.edgeFlags&objectEdgeSightRecord != 0 {
+		report.SightFlaggedEntry = true
+	}
 	report.NativeResult = monster.NavResultClipped
 	if point.outline && !point.outside {
 		report.NativeResult = monster.NavResultBlocked
@@ -565,10 +641,20 @@ func (v *WaterValidator) clipObjectRest(report ClipReport, walk *navWalk, from, 
 			if owner, y, ok := v.ResolveNavOwner(report.Rest, simulation.TerrainOwner()); ok {
 				report.RestOwner, report.Rest.Y = owner, y
 			}
+			if report.continuation {
+				// The leg leaves the object and continues on the terrain,
+				// so it carries the continuation bits like a linked
+				// transfer - not the reflect branch's failure bit, which
+				// the native outline step returns only for the blocked
+				// exit below. With the failure bit set, the line-of-sight
+				// test refused targets just past an open edge that the
+				// walk reaches (#2368).
+				report.NativeResult = nativeLinkedResult | nativeContinueResult
+			}
 			return report
 		}
-		// 403FB0 tests the terrain tile under the exit point before it hands
-		// the walker to the terrain (4038D0, 4044D9 test al,1) and fails the
+		// client 403FB0 tests the terrain tile under the exit point before it hands
+		// the walker to the terrain (client 4038D0, 4044D9 test al,1) and fails the
 		// leg on a blocked one (404194: 0x10000000). Nothing continues; the
 		// walker stays on the deck at the rim (the object owner below).
 		report.continuation = false
@@ -594,7 +680,7 @@ func (v *WaterValidator) clipObjectRest(report ClipReport, walk *navWalk, from, 
 exitTileBlocked
 
 Whether the terrain tile under an object exit point (world grid x, z) is
-blocked: the bit-0 tile flag 403FB0 reads through 4038D0 before an outline
+blocked: the client 403FB0 reads the bit-0 tile flag through 4038D0 before an outline
 exit continues on the terrain. Missing coverage is never a block (the
 package's fail-open policy).
 ================

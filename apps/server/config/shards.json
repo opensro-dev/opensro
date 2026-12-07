@@ -11,7 +11,8 @@
       "enabled": true,
       "controlUrl": "http://127.0.0.1:8791",
       "transportUrl": "http://127.0.0.1:8788",
-      "publicTransportUrl": "/shards/global-official"
+      "publicTransportUrl": "/shards/global-official",
+      "publicApiUrl": "http://127.0.0.1:8790"
     },
     {
       "id": "test",

@@ -1,9 +1,19 @@
+/*
+===========================================================================
+
+monsterobjectlist.go - monster entry frames and static character references
+
+The entry stream includes nearby live actors; the reference catalog covers
+every creatable monster and every fortress rank, even outside view.
+
+===========================================================================
+*/
 package enterworld
 
 import (
-	"opensro.online/server/internal/domain"
 	"os"
 
+	"opensro.online/server/internal/domain"
 	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
@@ -13,7 +23,13 @@ import (
 // scoped to the same native interest area used by live visibility updates.
 // The environment flag is a diagnostic kill switch, not a prerequisite gate.
 
-// MonsterSpawnConfig carries the diagnostic population kill switch.
+/*
+================
+MonsterSpawnConfig
+
+The diagnostic population kill switch.
+================
+*/
 type MonsterSpawnConfig struct {
 	// Enabled is the monster population plane, ON BY DEFAULT: retail has
 	// monsters, so requiring an env var to get them was itself a
@@ -22,31 +38,51 @@ type MonsterSpawnConfig struct {
 	// Emission is scoped per viewer through the registry's interest
 	// seam - never spawn-everything.
 	Enabled bool
+	// LevelCap is the shard's max level, which the composition layer
+	// sets (progression imports this package, so it cannot be read here).
+	// Only SRO_MOB_LEVEL_CLAMP reads it (port-only, not native); zero is
+	// unset, and the clamp refuses to guess.
+	LevelCap uint8
 }
 
-// MonsterSpawnConfigFromEnv reads the population kill switch (unset = ON,
-// "0" = off, matching the retail posture).
+/*
+================
+MonsterSpawnConfigFromEnv
+
+Reads the population kill switch (unset = ON, "0" = off).
+================
+*/
 func MonsterSpawnConfigFromEnv() MonsterSpawnConfig {
 	return MonsterSpawnConfig{
 		Enabled: os.Getenv("MISSION_SPAWN_MONSTERS") != "0",
 	}
 }
 
-// monsterWireDef converts a registry instance to the mission-plane row.
-// Native sub_859d40 consumes name-mask bit 0 as the visible CIGIDObject
-// name at +0x108, so this is the localized characterdata/textdataname value,
-// never the internal MOB_* codename during a healthy retail-data load.
+/*
+================
+monsterWireDef
+
+Converts a registry instance to the mission-plane row. Client 859D40
+consumes name-mask bit 0 as the visible CIGIDObject name at +0x108, so this
+is the localized characterdata/textdataname value, never the internal
+MOB_* codename during a healthy retail-data load.
+================
+*/
 func monsterWireDef(instance monster.Instance, nowMs int64) simulation.MonsterDef {
 	return simulation.MonsterWireDefFromInstance(instance, nowMs)
 }
 
-// MonsterObjectListInstances resolves which monster instances ride this
-// bootstrap's object list: the native interest area at the login pose (the
-// 320-unit block neighbourhood the tick's visibility stream also diffs
-// against; see worldgeom.InterestVisible). The tick seeds from the recorded
-// list rather than assuming the sets still agree after the client loads.
-// Development rooms add their anchors to the normal immutable population
-// template; this resolver has no synthetic at-player lane.
+/*
+================
+MonsterObjectListInstances
+
+Resolves the instances on the entry's object list: the native interest area
+at the login pose (the 320-unit block neighbourhood the tick's visibility
+stream also diffs against; see worldgeom.InterestVisible). The tick seeds
+from the recorded list rather than assuming the sets still agree after
+loading. Development rooms add anchors to the immutable population template.
+================
+*/
 func (c MonsterSpawnConfig) MonsterObjectListInstances(registry *simulation.MonsterState, divisionID string, entry *LocalPlayerEntry) []monster.Instance {
 	if !c.Enabled || registry == nil || entry == nil {
 		return nil
@@ -58,8 +94,14 @@ func (c MonsterSpawnConfig) MonsterObjectListInstances(registry *simulation.Mons
 	}, registry.CurrentTimeMillis())
 }
 
-// RecordMonsterObjectList stores the gids a player's object list created so
-// the first visibility tick reconciles against what the client holds.
+/*
+================
+RecordMonsterObjectList
+
+Stores the gids a player's object list created so the first visibility
+tick reconciles against what the client holds.
+================
+*/
 func RecordMonsterObjectList(registry *simulation.MonsterState, divisionID string, character *Character, instances []monster.Instance) {
 	if registry == nil || character == nil {
 		return
@@ -71,9 +113,14 @@ func RecordMonsterObjectList(registry *simulation.MonsterState, divisionID strin
 	registry.RecordObjectList(divisionID, simulation.PlayerObjectID(character.ID), gids)
 }
 
-// MonsterObjectListRows builds the 0x3417 create rows for the resolved
-// instances (rides between the 0x30CB start and 0x330A finalize like the
-// NPC and ground rows).
+/*
+================
+MonsterObjectListRows
+
+Builds the 0x3417 create rows for resolved instances, between the 0x30CB
+start and 0x330A finalize like the NPC and ground rows.
+================
+*/
 func MonsterObjectListRows(
 	registry *simulation.MonsterState,
 	divisionID string,
@@ -94,13 +141,12 @@ func MonsterObjectListRows(
 				pose = mover.LivePoseAt(nowMs, ground)
 			}
 		}
-		row := simulation.BuildMonsterCreateRow(monsterWireDef(instance, nowMs), instance.Gid, simulation.Spawn{
-			RegionID: pose.RegionID,
-			X:        pose.X,
-			Y:        pose.Y,
-			Z:        pose.Z,
-			Angle:    pose.Heading,
-		})
+		at := simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z, Angle: pose.Heading}
+		row := simulation.BuildMonsterCreateRow(monsterWireDef(instance, nowMs), instance.Gid, at)
+		if instance.Ref.EventActor {
+			// Job war (simulation/jobwar_actor.go): the Behemoth's list row is a transport's.
+			row = simulation.JobWarCreateRow(instance, at)
+		}
 		packet := NewPacket(OpcodeObjectListChunk, row)
 		packet.Scope = []domain.ObjectScopeChange{{GID: instance.Gid, Visible: true}}
 		rows = append(rows, packet)
@@ -108,15 +154,17 @@ func MonsterObjectListRows(
 	return rows
 }
 
-// MonsterRefObjSnapshot builds the refObjSnapshot mirror rows (kind
-// "monster") for the FULL spawnable roster, not just the instances on
-// this object list. The client seeds its RefObj mirror ONCE per session
-// before the packet loop; a refObjId first seen on a later 0x30D7 (the
-// player walked into a new region) is silently dropped if it was not in
-// the snapshot (WIP seq70 C contract - soft-assert at
-// remoteSpawnHost.ts:405-411; incremental roster streaming has no client
-// seam and would be divergence). 178 rows against the shipped v1.150
-// npcpos (RZ seq234 admit set) - snapshot-sized, not object-list-sized.
+/*
+================
+MonsterRefObjSnapshot
+
+Builds the mirror rows for the full spawnable roster, including structures.
+The client seeds its RefObj mirror before the packet loop; a reference
+first seen on a later 0x30D7 must already be in the catalog. The public
+reference file now covers these rows; detached entry fixtures still use
+this snapshot, and filteredRefObjSnapshot removes published duplicates.
+================
+*/
 func (c MonsterSpawnConfig) MonsterRefObjSnapshot(registry *simulation.MonsterState) []RefObjRow {
 	if !c.Enabled || registry == nil {
 		return []RefObjRow{}
@@ -133,12 +181,14 @@ func (c MonsterSpawnConfig) MonsterRefObjSnapshot(registry *simulation.MonsterSt
 ================
 PublicMonsterRefObjRows
 
-The monster rows of the public reference file: every monster the server
-can create (Template.CreatableRefs), so a GM LOADMONSTER or a quest
+The monster and structure rows of the public reference file: every monster
+the server can create (Template.CreatableRefs), so a GM LOADMONSTER or a quest
 script spawn resolves in the browser as it does in the native client,
-which holds the whole characterdata (#369). A thief or hunter's row also
+which holds the whole characterdata (#369). Every structure rank is included,
+even without a starting nest, so upgrades can resolve their names and types.
+A thief or hunter's row also
 carries its country byte: 861720 picks the skin pool its body comes from by
-record +0x9d, the Country column (808AD0 stores it at +0x9c and +0x9d).
+record +0x9d, the Country column (client 808AD0 stores it at +0x9c and +0x9d).
 ================
 */
 func PublicMonsterRefObjRows(registry *simulation.MonsterState) []RefObjRow {
@@ -146,7 +196,13 @@ func PublicMonsterRefObjRows(registry *simulation.MonsterState) []RefObjRow {
 		return nil
 	}
 	var rows []RefObjRow
-	for _, ref := range registry.CreatableRefs() {
+	for _, ref := range append(registry.CreatableRefs(), registry.StructureRefs()...) {
+		if ref.EventActor {
+			// Job war (monster/jobwar.go): the Behemoth keeps its own
+			// transport row; a monster row would make the client decode its
+			// transport spawn as a monster's.
+			continue
+		}
 		row := monsterRefObjRow(ref)
 		if ref.TradeAppearance() {
 			row.CountryByte9C = bytePointer(ref.Country)
@@ -165,7 +221,7 @@ func monsterRefObjRow(ref monster.MonsterRef) RefObjRow {
 	return RefObjRow{
 		RefObjID: ref.RefObjID,
 		// The client's RefObj word carries TID4 in bits 11-15: its
-		// thief/hunter (861B00) and headquarters (4FA0B0) rows read
+		// thief/hunter (client 861B00) and headquarters (4FA0B0) rows read
 		// extra fields by it.
 		TidWord:     monster.NativeTypeWord(ref),
 		Codename:    ref.Codename,
@@ -183,12 +239,16 @@ func monsterRefObjRow(ref monster.MonsterRef) RefObjRow {
 ================
 refObjKind
 
-The mirror row's kind: fortress structures decode as CICATStruct.
+The mirror row's kind: fortress structures decode as CICATStruct, a
+fortress guard as CICGuard, the CICNPC kind whose row ends with its guild.
 ================
 */
 func refObjKind(ref monster.MonsterRef) string {
 	if ref.Structure {
 		return "structure"
+	}
+	if monster.SiegeGuardTidGate(ref.TidWord) {
+		return "npc"
 	}
 	return "monster"
 }

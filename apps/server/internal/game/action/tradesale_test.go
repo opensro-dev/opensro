@@ -91,9 +91,9 @@ func TestTraderQuoteAndPartialSaleUseNativeProfitAndTax(t *testing.T) {
 ================
 TestTraderSellsUnquotedForeignGoodAtBaseSellPrice
 
-Native CGObjNPC_QuoteTradeGoods (4C8D10) sells a foreign good that has no
+The native trade quote sells a foreign good that has no
 quotation entry at the item's base sell price instead of refusing it (the
-"CANNOT FIND QUOT DATA" fall-through at 4C8E54..4C8E77), with zero trade
+"CANNOT FIND QUOT DATA" fall-through), with zero trade
 profit. Unquoted goods (such as Asia Minor's TRADE_AM_01..03) have no
 _ItemQuotation rows, so a trader sells them at that fallback price and earns
 no route profit, job experience or pool contribution from the sale.
@@ -231,7 +231,7 @@ func TestTraderPartySettlementFiltersRecipientsAndCommitsTogether(t *testing.T) 
 	calls := 0
 	deps.UpdateCharacters = func(members []*enterworld.Character, label string, update func() bool) bool {
 		calls++
-		if len(members) != 3 || label != fmt.Sprintf("trade-sale %d", c.ID) {
+		if len(members) != 3 || label != fmt.Sprintf("trade-sale-0s0 %d", c.ID) {
 			t.Fatalf("transaction roster %+v %q", members, label)
 		}
 		return update()
@@ -296,7 +296,7 @@ func TestTradeTransactionRefusalDoesNotPublishOrRemoveCargo(t *testing.T) {
 ================
 TestTradePurchaseRequiresMerchantJobQuestAndTransport
 
-6182A0's order and codes: a non-special merchant, then 4EC860 (a suited
+The native purchase check's order and codes: a non-special merchant, then the trader test (a suited
 trader with a transport, else 0x60 even for a suited thief), level 20
 (0x4E), the required quest (0xB0) and the transport's distance.
 ================
@@ -344,9 +344,77 @@ func TestTradePurchaseRequiresMerchantJobQuestAndTransport(t *testing.T) {
 
 /*
 ================
+TestTradePurchaseLoadsOnlyTheSummonedTransport
+
+The goods carry exploit: with a transport out, a bag buy (0x08, which
+the merchant window sends when the transport came after the shop
+opened) put goods in the personal bag, where they rode a town teleport
+once the transport was gone. A purchase must be the COS buy naming the
+summoned transport; anything else is refused with 0x1860 and changes
+nothing. The COS buy itself still loads the transport.
+================
+*/
+func TestTradePurchaseLoadsOnlyTheSummonedTransport(t *testing.T) {
+	cases := []struct {
+		reason string
+		q      func(c *enterworld.Character) wire.ItemMoveRequest
+	}{
+		{"bag buy", func(c *enterworld.Character) wire.ItemMoveRequest {
+			return wire.ItemMoveRequest{MovementType: wire.MoveTypeShopBuy, NpcGID: 17, ShopSlot: 2, Quantity: 3}
+		}},
+		{"other gid", func(c *enterworld.Character) wire.ItemMoveRequest {
+			return wire.ItemMoveRequest{MovementType: wire.MoveTypeCosShopBuy, NpcGID: 17, ShopSlot: 2, Quantity: 3, CosGID: c.ActiveCOS.GID + 1}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.reason, func(t *testing.T) {
+			rt, c := traderFixture(t, false)
+			ref, _ := rt.deps.ItemReferences().ItemRefByCodename(c.MissionInventory[1].Codename)
+			rt.Commerce.Tabs[1] = []commerce.Offer{{Slot: 2, Ref: ref, Price: 60, Stack: 40}}
+			before := c.Snapshot()
+			result := trade(t, rt, c, tc.q(c))
+			if !reflect.DeepEqual(before, c.Snapshot()) || len(result.Frames) != 1 || result.Frames[0].Payload[0] != 2 {
+				t.Fatalf("%s bought goods outside the transport: %+v", tc.reason, result)
+			}
+			// The other-gid case may stop at the container lookup first;
+			// the bag buy must answer the purchase check's own code.
+			if tc.reason == "bag buy" && result.Frames[0].Payload[1] != tradeErrOnlyTrader {
+				t.Fatalf("bag buy refused with 0x%X, want 0x%X", result.Frames[0].Payload[1], tradeErrOnlyTrader)
+			}
+		})
+	}
+	// A COS buy may name any summoned companion with a container the player
+	// owns (ownedCOSContainer); only the summoned transport takes goods.
+	t.Run("another owned companion", func(t *testing.T) {
+		rt, c := traderFixture(t, false)
+		ref, _ := rt.deps.ItemReferences().ItemRefByCodename(c.MissionInventory[1].Codename)
+		rt.Commerce.Tabs[1] = []commerce.Offer{{Slot: 2, Ref: ref, Price: 60, Stack: 40}}
+		other := *c.ActiveCOS
+		other.GID = c.ActiveCOS.GID + 1
+		other.Container = &domain.COSContainer{Capacity: 4}
+		c.MissionInventory = append(c.MissionInventory, domain.InventoryRow{Slot: 20, RefObjID: other.RefObjID, Codename: "ITEM_COS_SUMMON", StackCount: 1, Summon: &other})
+		if found := c.CompanionByGID(other.GID); found != &other {
+			t.Fatalf("fixture: the second companion is not owned and summoned: %+v", found)
+		}
+		trade(t, rt, c, wire.ItemMoveRequest{MovementType: wire.MoveTypeCosShopBuy, NpcGID: 17, ShopSlot: 2, Quantity: 3, CosGID: other.GID})
+		if len(other.Container.Rows) != 0 || len(c.ActiveCOS.Container.Rows) != 0 {
+			t.Fatalf("goods loaded into a companion that is not the summoned transport: %+v", other.Container.Rows)
+		}
+	})
+	rt, c := traderFixture(t, false)
+	ref, _ := rt.deps.ItemReferences().ItemRefByCodename(c.MissionInventory[1].Codename)
+	rt.Commerce.Tabs[1] = []commerce.Offer{{Slot: 2, Ref: ref, Price: 60, Stack: 40}}
+	trade(t, rt, c, wire.ItemMoveRequest{MovementType: wire.MoveTypeCosShopBuy, NpcGID: 17, ShopSlot: 2, Quantity: 3, CosGID: c.ActiveCOS.GID})
+	if len(c.ActiveCOS.Container.Rows) != 1 || c.ActiveCOS.Container.Rows[0].StackCount != 3 {
+		t.Fatalf("the transport buy no longer loads the transport: %+v", c.ActiveCOS.Container.Rows)
+	}
+}
+
+/*
+================
 TestTradeSaleJobAndQuantityRules
 
-617F70 refuses a sale in a hunter's suit or in no suit (job states 3 and
+Natively a sale in a hunter's suit or in no suit is refused (job states 3 and
 4, code 5). Its tail answers a quantity above the held count with 0x14 and one
 above the stack cap with 0x15.
 ================
@@ -445,30 +513,31 @@ func TestCommerceDoorLabelNamesTradeSales(t *testing.T) {
 		Summon: &enterworld.CharacterCOS{GID: petGID, Summoned: true, Container: &domain.COSContainer{
 			Capacity: 4, Rows: []enterworld.InventoryRow{{Slot: 0, TypeFlags: potion, StackCount: 5}}}}})
 	cases := []struct {
-		name    string
-		move    uint8
-		slot    uint8
-		cos     uint32
-		fromCOS bool
-		want    string
+		name     string
+		move     uint8
+		slot     uint8
+		cos      uint32
+		fromCOS  bool
+		want     string
+		wantSize int
 	}{
-		{"goods from the bag", wire.MoveTypeShopSell, 13, 0, false, sale},
-		{"potion from the bag", wire.MoveTypeShopSell, 14, 0, false, "shop-transaction"},
-		{"goods from the transport", wire.MoveTypeShopSell, 0, transportGID, true, sale},
-		{"potion from a pickup pet", wire.MoveTypeShopSell, 0, petGID, true, "shop-transaction"},
-		{"a purchase", wire.MoveTypeShopBuy, 13, 0, false, "shop-transaction"},
+		{"goods from the bag", wire.MoveTypeShopSell, 13, 0, false, sale, 0},
+		{"potion from the bag", wire.MoveTypeShopSell, 14, 0, false, "shop-transaction", -1},
+		{"goods from the transport", wire.MoveTypeShopSell, 0, transportGID, true, sale, 4},
+		{"potion from a pickup pet", wire.MoveTypeShopSell, 0, petGID, true, "shop-transaction", -1},
+		{"a purchase", wire.MoveTypeShopBuy, 13, 0, false, "shop-transaction", -1},
 	}
 	for _, tc := range cases {
 		q := wire.ItemMoveRequest{MovementType: tc.move, SourceSlot: tc.slot, CosGID: tc.cos}
-		if got := commerceDoorLabel(c, q, tc.fromCOS); got != tc.want {
-			t.Fatalf("%s = %q, want %q", tc.name, got, tc.want)
+		if got, size := commerceDoorLabel(c, q, tc.fromCOS); got != tc.want || size != tc.wantSize {
+			t.Fatalf("%s = %q/%d, want %q/%d", tc.name, got, size, tc.want, tc.wantSize)
 		}
 	}
 	// A thief's goods sale names its own door; the seller is still named.
 	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{Slot: enterworld.JobSuitSlot,
 		TypeFlags: wire.PackTypeFlags(3, 1, 7, domain.JobThief), StackCount: 1})
 	q := wire.ItemMoveRequest{MovementType: wire.MoveTypeShopSell, SourceSlot: 13}
-	if got, want := commerceDoorLabel(c, q, false), fmt.Sprintf("thief-sale %d", c.ID); got != want {
-		t.Fatalf("thief goods sale = %q, want %q", got, want)
+	if got, _ := commerceDoorLabel(c, q, false); got != fmt.Sprintf("thief-sale %d", c.ID) {
+		t.Fatalf("thief goods sale = %q, want %q", got, fmt.Sprintf("thief-sale %d", c.ID))
 	}
 }

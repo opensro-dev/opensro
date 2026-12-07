@@ -140,6 +140,8 @@ function playbackFixture() {
 		progress: unexpectedPlaybackWork,
 		health: unexpectedPlaybackWork,
 		textureFeatures: unexpectedPlaybackWork,
+		hdTextures: unexpectedPlaybackWork,
+		wholeGameInstall: unexpectedPlaybackWork,
 		install: unexpectedPlaybackWork,
 		dispose: unexpectedPlaybackWork,
 		request: unexpectedPlaybackWork,

@@ -24,7 +24,7 @@ const RARE = { tooltip: { fields: { rarity: 2 } } };
 test("rare items shine through 32 frames of an 8x4 sheet, 40 ms apart", () => {
 	assert.deepEqual( fx.itemSlotOverlays( { tooltip: { fields: { rarity: 0 } } }, RECT, 0, 0 ), [] );
 	const at = ms => fx.itemSlotOverlays( RARE, RECT, 0, ms )[0];
-	assert.ok( at( 0 ).path.endsWith( "icon/item/etc/icon_edge_rare.png" ) );
+	assert.ok( at( 0 ).path.endsWith( "icon/item/etc/icon_edge_rare.texture" ) );
 	assert.deepEqual( at( 0 ).uv, [ 0, 0, 0.125, 0.25 ] );
 	assert.deepEqual( at( 40 ).uv, [ 0.125, 0, 0.125, 0.25 ] );
 	assert.deepEqual( at( 9 * 40 ).uv, [ 0.125, 0.25, 0.125, 0.25 ] );
@@ -36,7 +36,7 @@ test("rare items shine through 32 frames of an 8x4 sheet, 40 ms apart", () => {
 
 test("a summoned companion's item glows; a dead one's is washed", () => {
 	const glow = fx.itemSlotOverlays( { summon: { state: 2 } }, RECT, 0, 50 )[0];
-	assert.ok( glow.path.endsWith( "interface/pet/pt_edge_effect.png" ) );
+	assert.ok( glow.path.endsWith( "interface/pet/pt_edge_effect.texture" ) );
 	assert.deepEqual( glow.uv, [ 1 / 9, 0, 1 / 9, 1 ] );
 	assert.deepEqual( fx.itemSlotOverlays( { summon: { state: 3 } }, RECT, 0, 50 ), [] );
 	assert.deepEqual( fx.itemSlotWash( { summon: { state: 4 } } ), [ 0, 0x4b / 255, 0x7e / 255, 0x80 / 255 ] );
@@ -66,7 +66,14 @@ const typeFlags = ( tid4, tid3 = 6 ) => (3 << 2) | (1 << 5) | (tid3 << 7) | (tid
 
 test("the blocked overlay is the int_effect sheet over the slot", () => {
 	const overlay = fx.itemSlotBlockedOverlay( RECT );
-	assert.ok( overlay.path.endsWith( "effect/icon/int_effect.png" ) );
+	assert.ok( overlay.path.endsWith( "effect/icon/int_effect.texture" ) );
+	assert.deepEqual( overlay.uv, [ 0, 0, 1, 1 ] );
+	assert.deepEqual( overlay.rect, RECT );
+});
+
+test("the exchange lock overlay is the com_item_exchange sheet over the slot", () => {
+	const overlay = fx.itemSlotExchangeOverlay( RECT );
+	assert.ok( overlay.path.endsWith( "interface/ifcommon/com_item_exchange.texture" ) );
 	assert.deepEqual( overlay.uv, [ 0, 0, 1, 1 ] );
 	assert.deepEqual( overlay.rect, RECT );
 });
@@ -120,7 +127,7 @@ test("a one-piece avatar dress blocks the empty attachment slot", () => {
 
 test("a repair flash runs 20 frames of the 8x4 sheet over 72 px, before the changed flash", () => {
 	const repair = ms => fx.itemSlotOverlays( {}, RECT, 0, ms, [ { kind: "repair", atMs: 1000 } ] );
-	assert.ok( repair( 1000 )[0].path.endsWith( "icon/icon_mall_repair.png" ) );
+	assert.ok( repair( 1000 )[0].path.endsWith( "icon/icon_mall_repair.texture" ) );
 	assert.deepEqual( repair( 1000 )[0].uv, [ 0, 0, 1 / 8, 1 / 4 ] );
 	assert.deepEqual( repair( 1000 + 9 * 50 )[0].uv, [ 1 / 8, 1 / 4, 1 / 8, 1 / 4 ] );
 	assert.deepEqual( repair( 1000 + 19 * 50 )[0].uv, [ 3 / 8, 2 / 4, 1 / 8, 1 / 4 ] );
@@ -130,8 +137,8 @@ test("a repair flash runs 20 frames of the 8x4 sheet over 72 px, before the chan
 	assert.deepEqual( repair( 1000 )[0].rect, [ 80, 180, 72, 72 ] );
 	const both = fx.itemSlotOverlays( {}, RECT, 0, 0, [ { kind: "changed", atMs: 0 }, { kind: "repair", atMs: 0 } ] );
 	assert.deepEqual( both.map( o => o.path.split( "/" ).at( -1 ) ), [
-		"icon_mall_repair.png",
-		"icon_mall_transgender.png"
+		"icon_mall_repair.texture",
+		"icon_mall_transgender.texture"
 	] );
 });
 

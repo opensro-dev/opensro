@@ -42,7 +42,9 @@ const VIDEO = Object.freeze( {
 	floatBloom: false,
 	hdrToneMap: false,
 	sunShadow: false,
-	perPixelLighting: false
+	perPixelLighting: false,
+	msaa: false,
+	sceneFxaa: false
 } );
 
 /*
@@ -71,6 +73,10 @@ function diagnosticDevices( t, features = () => Promise.resolve( [] ) ) {
 		devices.push( row );
 		return {
 			phase: () => row.phase,
+			// A device still building its pipelines: the longest leg of a
+			// start (device-start.ts), so the recovery waits these tests
+			// step the clock through never read as a stalled start.
+			startStage: () => "pipelines",
 			recoverable: () => true,
 			error: () => null,
 			textureOptions() {},
@@ -78,6 +84,7 @@ function diagnosticDevices( t, features = () => Promise.resolve( [] ) ) {
 				row.video.push( value );
 			},
 			gpuTiming: () => null,
+			gpuWork: () => ({ submits: 0, uploadWrites: 0, uploadBytes: 0 }),
 			textureFeatures: () => rowFeatures,
 			geometry: () => null,
 			images: () => null,
@@ -89,13 +96,47 @@ function diagnosticDevices( t, features = () => Promise.resolve( [] ) ) {
 	return devices;
 }
 
+/*
+================
+fakeClock
+
+The recovery budget is paced by frame time (performance.now at the
+frame), so a test that fails devices back to back must own the clock:
+time only moves when advance() says so, across every wait in the
+budget (30 s is the longest).
+================
+*/
+/**
+ * @param {import("node:test").TestContext} t
+ */
+function fakeClock( t ) {
+	let now = 0;
+	const original = Object.getOwnPropertyDescriptor( globalThis, "performance" );
+	Object.defineProperty( globalThis, "performance", {
+		configurable: true,
+		value: { now: () => now }
+	} );
+	t.after( () => {
+		if ( original ) Object.defineProperty( globalThis, "performance", original );
+		else Reflect.deleteProperty( globalThis, "performance" );
+	} );
+	return {
+		advancePastBudget: () => {
+			now += 30000;
+		}
+	};
+}
+
 test("diagnostic selection reaches initial and replacement device owners", t => {
 	for ( const enabled of [ false, true ] ) {
 		const devices = diagnosticDevices( t );
+		const clock = fakeClock( t );
 		const renderer = createRenderer( {}, undefined, undefined, { gpuTiming: enabled } );
 		assert.equal( renderer.gpuTiming().enabled, enabled );
 		for ( let i = 0; i < 3; i++ ) {
 			devices[i].phase = "failed";
+			renderer.frame( { width: 1024, height: 768 } );
+			clock.advancePastBudget();
 			renderer.frame( { width: 1024, height: 768 } );
 			assert.equal( devices[i].disposed, true );
 			assert.equal( devices.length, i + 2 );
@@ -124,12 +165,22 @@ test("texture features come from the replacement of a device lost before it lear
 
 test("texture features are empty once no device will learn them, so texture reads never wait", async t => {
 	const devices = diagnosticDevices( t, () => new Promise( () => {} ) );
+	const clock = fakeClock( t );
 	const renderer = createRenderer( {}, undefined, undefined, {} );
-	for ( let i = 0; i < 4; i++ ) {
+	for ( let i = 0; i < 8; i++ ) {
 		devices[i].phase = "failed";
 		renderer.frame( { width: 1024, height: 768 } );
+		clock.advancePastBudget();
+		renderer.frame( { width: 1024, height: 768 } );
 	}
-	assert.equal( devices.length, 4, "three recoveries, then the renderer gives up" );
+	assert.equal( devices.length, 9, "eight recoveries are attempted" );
+	devices[8].phase = "failed";
+	renderer.frame( { width: 1024, height: 768 } );
+	// One more recovery remains: the software-adapter attempt (#4882).
+	assert.equal( devices.length, 10, "the software attempt follows the ladder" );
+	devices[9].phase = "failed";
+	renderer.frame( { width: 1024, height: 768 } );
+	assert.equal( devices.length, 10, "then the renderer gives up" );
 	assert.deepEqual( await renderer.textureFeatures(), [] );
 	renderer.dispose();
 });

@@ -13,8 +13,7 @@ with [site/attack-pet-system.css](site/attack-pet-system.css). Local preview:
 The visual reference is the live [OpenSRO beta guide](https://opensro.online/guide):
 palace masthead, dark background, left navigation, gold fittings and parchment
 panels. The current live frontend uses Next.js and is not fully present in this
-checkout. `apps/server/ops/site/index.html` is an older minimal landing page;
-do not replace the live homepage with it.
+checkout.
 
 To add the requested tab:
 
@@ -43,9 +42,72 @@ DB dashboard. Administrator SQL and machine paths stay in this manual.
 
 ## System overview
 
-Server flag: `SRO_ATTACK_PET_EXPANSION=on`. Client setting:
-**Experimental → Game → Attack-pet training**. Both must be enabled.
+Server flag: `SRO_ATTACK_PET_EXPANSION=on`. Pet skills and gear are available
+automatically when the server publishes training state (0x3FB1); no Experimental
+toggle is required. Legacy saved client opt-outs are ignored. With the server
+flag off, state probes are silent and the pet window stays native.
 Open pet information with **Insert**.
+
+### Native health and level-90 progression
+
+Pet base maximum HP remains the native per-level character row. Equipment
+and defensive skills modify survival without replacing that base HP.
+
+Books unlock at pet levels **10 / 40 / 90**. The first two books reach rank
+10 at levels 40 and 90. The third book has a single rank, learned at level
+90 for one skill point and requiring the previous book at effective rank 10.
+Gear adds ranks to learned books up to each book's cap (10 / 10 / 1). If removing
+gear drops an earlier book below rank 10, later books become inactive until
+the requirement is met again. Their spent points stay invested. Book III keeps
+the values of its former rank 10 (including Challenging Roar III's 39 m radius).
+A third book saved above rank 1 reads as rank 1 and its extra points return
+as free points. This changes requirements, not the point budget: one starter point
+plus one point per two pet levels. Players must choose where to spend them.
+
+
+### Cumulative books and crow support
+
+For every pet, a higher book upgrades the same skill family: it retains the
+earlier books' behavior and adds its own effect. Only the highest usable
+passive book runs; earlier passive icons are not separately selectable.
+
+The crow revision remains behind `SRO_ATTACK_PET_EXPANSION`. Learned ranks and
+gear remain intact. Values below scale across the three books' learned ranks,
+reaching the maximum at the final rank available at pet level 90.
+
+| Family | Book I | Book II adds | Book III adds |
+| --- | --- | --- | --- |
+| Rejuvenating Plume | Owner healing, 10–30% total maximum HP; half immediately, half over five seconds. Base cooldown 20–15 seconds. | Crow healing and removal of all negative abnormal effects. | Party healing/cleansing within 20 m; healing decreases 20% per additional recipient. |
+| Stormbrood | Egg hatches after 30 seconds; unhealable clone lives ten minutes, copies stats and gear blues, but no learned skills. Base recharge 20–15 minutes. | Three stored casts. | Existing 500% death burst. Maximum ten live eggs/clones remains. |
+| Mana Spring | Actual crow damage restores 10–30% as owner MP. | Also restores nearby party MP. | Every 10,000 actual MP restored deals 5,000 true monster damage within 5 m of the crow. Unused progress carries; full MP grants no progress. Replaces the former cooldown recovery. |
+| Tailwind | One stack every five seconds, ten stacks maximum; full-stack movement bonus scales 20–50%. Only received HP damage clears stacks. Safe-zone stacking remains. | At full stacks, stuns an attacking monster before its damaging hit, keeping stacks. Successful guard has a 30-second recipient cooldown. | Party members gain their own stacks and guard cooldown. |
+
+Crow attacks now use magic damage with a 112% profile, versus the penguin's
+160% (70% of the penguin profile, before differing gear and skills). Flag-off
+native attacks are unchanged. Raven's Refuge replaces Guiding Feathers.
+
+### Raven's Refuge
+
+Replaces Guiding Feathers, preserving book IDs 58/59/60, learned ranks and
+existing individual-skill gear bonuses. All books are cumulative. HP trigger threshold scales from
+20% at the first learned rank to 40% at the final rank available at pet level
+90. Below that threshold, damage reduction is a fixed 15%.
+
+Book II adds an emergency heal for 10% maximum HP when incoming damage first
+crosses the threshold. Its base cooldown scales from 300 seconds at the first
+rank to 120 seconds at maximum progression. Book III extends both protection
+and healing to party members within 20 m; each recipient has an independent
+heal cooldown. Healing above the threshold ends damage reduction. These values
+are capped even with equipment skill bonuses. A fatal hit cannot trigger the
+heal: this is protection, not resurrection. Cooldowns persist on each recipient
+through relogging, changing crows and server restarts. Several crows do not stack
+the 15% reduction or bypass that recovery cooldown. Direct monster attacks and
+monster damage-over-time both use the protection; native flag-off care/combat
+is unchanged. The buff icon appears only while below the threshold.
+
+Raven's persisted recipient cooldown requires the schema 43 to 44 offline
+authority upgrade, even when pets are disabled. Back up the database and stop
+authority writers before upgrading; do not lower schema metadata.
 
 ### Bear: Iron Hide shields
 
@@ -63,29 +125,31 @@ and shield portions scale together to fit the existing bar; actual HP and max HP
 stay unchanged.
 
 Tier III retains the party protection. On natural expiry, each protected
-**player and the Bear** with shield remaining releases an **8 m** burst, dealing **50% of
-that remaining shield** to monsters in range. Each explosion is centred on that recipient. Depleting a shield, death, unsummoning, logout, town or instance entry
-cancel it without a burst. No player-versus-player splash damage is added.
+**player and the Bear** with shield remaining releases an **8 m** burst, dealing **8% of
+that remaining shield** to monsters in range. The bursts share a cap of five distinct monsters per cast. Each explosion is centred on that recipient. Depleting a shield, death, unsummoning, logout and leaving eligible combat cancel it without a burst.
+Iron Hide also protects the owner and bear in Solo Survival. No player-versus-player splash damage is added.
 Iron Hide cannot be cast in town and retains the second active row's shared
-cooldown. Current balance uses the existing Iron Hide rank values; tuning is
-still needed.
+cooldown. Base shield starts at 20% / 35% / 50% maximum HP for books I / II / III
+(pet levels 10 / 40 / 90), with +1.5 percentage points per learned rank. Existing
+gear-rank and Unbroken Spirit empowerment bonuses still apply.
 
 | Pet | Role | Active families | Passive families |
 | --- | --- | --- | --- |
 | Bear | High HP/defense; lower attack | Challenging Roar; Iron Hide | Unbroken Spirit; Guardian’s Bond; Crushing Paw |
 | Wolf | Physical offense | Hunting Howl; Savage Rend | Execute; Bloodscent; Blood Hunt |
 | Penguin | Ranged magic/control; lower HP | Ice Lance; Blizzard | Shatter; Arcane Resonance; Frozen Hourglass |
-| Three Footed Crow | Owner support | Mend; Mark Prey | Carrion Feast; Swift Wings; Murder of Crows |
+| Three Footed Crow | Ranged owner/party support | Rejuvenating Plume; Stormbrood | Mana Spring; Tailwind; Raven's Refuge |
 
 Bear **Guardian’s Bond** replaces Last Stand; learned book IDs and ranks are
-retained. A living summoned bear must be within 12 m. This expansion applies to
-ordinary monster combat, outside towns, jobs, PvP and instances.
+retained. Revival requires a living summoned bear and triggers five seconds after death,
+at any distance. Damage transfer still requires a bear within 12 m. Guardian’s Bond
+applies to ordinary monster combat outside towns, jobs, PvP and instances.
 
 | Book | Ranks 1 → 10 |
 | --- | --- |
 | I | Automatically revives the owner with 10% → 100% maximum HP and 10% → 100% of the latest death’s lost EXP. Shared revival cooldown falls linearly from 600 → 300 seconds. No damage transfer. |
 | II | Adds owner damage transfer of 10% → 20%. Inherits mastered book I’s full HP/EXP recovery and 300-second revival cooldown. |
-| III | Transfer rises from 20% → 30%; also protects and revives online party members in range. Inherits book I’s revival. |
+| III | Transfer rises from 20% → 30%; also transfers damage for nearby party members and revives online party members at any distance. Inherits book I’s revival. |
 
 Revival admits monster deaths only and targets at most ten levels above the
 bear. The owner has priority, followed by party members in stable GID order.
@@ -97,7 +161,7 @@ Transfer applies after native damage links, shields and mana redirection. One
 strongest eligible bear applies; bonds do not stack. Allies share a transfer
 limit of 20% of bear maximum HP each second, and transfer leaves at least one HP.
 Transferred costs do not charge hit counters, damage links or retribution.
-Gold recovery pulses and licensed cleric healing/rebirth sounds mark confirmed
+Gold recovery pulses and native cleric healing/rebirth sounds mark confirmed
 events without changing the bear’s pose. Balance remains subject to testing.
 
 Bear **Crushing Paw** now retaliates after every ten landed physical or spell
@@ -119,12 +183,13 @@ Drag learned active skills to normal numbered quickslots. The currently
 summoned pet must know the skill; offensive commands need a valid target.
 All books in a row share recharge, while the two active rows are independent.
 Timed recharge uses countdowns/sweeps. Event recharge needs attacks, hits,
-kills or spells rather than waiting. The highest learned passive book in each
+kills or spells rather than waiting. The highest available passive book in each
 row is always active automatically; older books are replaced and cannot be
 manually selected. Their effects do not stack.
 
 Skills, gear and recharge persist with the pet's summon item.
-Recall the pet and leave combat before changing gear/training if refused.
+Skill upgrades and gear swaps are allowed during combat. Skill resets still
+require leaving combat; normal point, level and prerequisite checks apply.
 Low HGP affects performance; a pet above its owner's level cannot normally
 be summoned. Preserve those rules when testing.
 
@@ -147,6 +212,29 @@ A 30-second skill takes 15 seconds at 50%, 6 seconds at 80%, and still 6 seconds
 if the uncapped sum is 100% or 150%. Counters round to integer events with a
 minimum of one. Cooldown blues currently roll on harnesses/charms, not collars.
 The total 80% ceiling is source policy, **not a DB setting**.
+
+## Imported pet kinds (#3328)
+
+The later-source pet import (`scripts/content/pet_import.py`, from #3262/#3283)
+adds the kinds only a later source holds. Gate names, confirmed for
+#3328: there is **no** `SRO_PETS_ARCHIVE`. The pass as a whole rides
+`SRO_PETS` (default on, explicit off values only), and the archive
+source rides the one shared pinned zip, `SRO_AVATARS_ZIP`, under that
+same switch — one optional supply chain, not two.
+
+What each imported kind still owes is named by the import report; the
+server side shipped here:
+
+| Kind | Kind of pet | Server rule |
+| --- | --- | --- |
+| Fox (`COS_P_FOX`, levels 1–140) | attack | The design's fifth pet: `pets` entry (120/30/65/65) plus 15 `skills` and 15 `treeSkills` rows on the wolf's implemented families, so the expansion serves it whole when `SRO_ATTACK_PET_EXPANSION` is on. |
+| Winter snowman (`COS_P_WINTER_SNOWMAN`) | pickup | No design entry: the pickup lane is generic. Its two scrolls (ordinary and event copy) summon it through the persistent summoner. |
+| Fellow kinds (`COS_F_*`) | fellow | Inference, recorded in `pet_import.py`: fellows ride the attack-pet lane — summoned by their rows' own band, fighting with their native per-level rows, no `petdesign` entry (the design is attack-pet only). |
+
+Summon scrolls sell in the Item Mall's Pet shop (`SRO_MALL_CATEGORIES`
+on): the fox in Growth, the snowman's two scrolls with the silk pickup
+pets, each its own authored package at 30 silk, listed only when the
+import wrote the item row.
 
 ## Configuration map
 
@@ -171,7 +259,27 @@ level/country/rank tables, level-gap admission, general rate and ordinary item
 cap. Each eligible admitted piece independently gives a chance for one extra
 pet piece **of the same degree**. The original item remains. Pet slot selection
 is random among the three slots. Gold, consumables, NPC stock and unsupported
-degrees do not create pet gear. NPCs must not sell these items.
+degrees do not create pet gear. Monsters supply rolled blues and sealed gear.
+
+Basic, unsealed gear without blues is also sold in the **Pet** tab of stables
+when `SRO_ATTACK_PET_EXPANSION` is enabled:
+
+| Town | Degrees |
+| --- | --- |
+| Jangan, Constantinople | D1–D3 |
+| Donwhang, Samarkand | D3–D5 |
+| Hotan | D5–D9 |
+
+All three slots cost `5,000 × degree²` gold each. Normal shop taxes apply.
+Stock bands and prices live in `apps/server/internal/game/action/petstable.go`.
+Gear can be equipped or removed during combat without a hit penalty; ordinary
+bag-space, pet-level, stall and exchange checks still apply. Guardian’s Bond
+shows its remaining resurrection cooldown on the learned passive icon.
+
+Chance-to-cast gear effects trigger from **pet** attacks or incoming damage,
+according to the blue's wording. They share the configured internal proc
+cooldown; extra proc damage cannot trigger further procs. A chance roll is not
+a guaranteed activation, and a dead primary target cannot take another hit.
 
 `petGearDropFactor` is a fraction, not a percentage from 0 to 100:
 
@@ -291,6 +399,7 @@ Baseline design values before item-find modifiers:
 | D7 | 52 | 4 | 42% | 9% | 37.5% |
 | D8 | 64 | 5 | 44% | 10% | 43.75% |
 | D9 | 76 | 6 | 46% | 12% | 50% |
+| D10 | 90 | 6 | 48% | 14% | 56.25% |
 
 One draw selects rare first, then the additional magic band; the remainder is
 plain. Magic gets one blue with a 40% chance of two, then the degree cap applies.
@@ -309,7 +418,7 @@ items: it can discard the sixth option.
 After editing `apps/server/internal/game/companion/petdesign.json`, from the repo root:
 
 ```powershell
-python scripts/tools/pet_design_export.py
+node scripts/tasks/task.mjs python scripts/tools/pet_design_export.py
 ```
 
 This rewrites the design in its canonical layout and regenerates
@@ -347,7 +456,8 @@ startup logs. A requested drop rate of 1000 is outside the current 1..100 range.
 
 `DROP_MIX=on` keeps potion/cure/scroll/elixir/ammo/stone/tablet at 1× while
 equipment and assigned rewards use the general beta rate. `off` uses the
-uniform beta rate. A custom deployment example:
+uniform beta rate. Either way, the Forgotten World's talismans keep their one
+native roll. A custom deployment example:
 
 ```powershell
 $env:SRO_BETA_GROWTH = 'on'
@@ -395,8 +505,7 @@ Live acceptance on 16 October confirmed legitimate D9 harness/charm 50% blues
 display 80%, Iron Hide III produced exactly 6000ms and early recast was refused.
 One 50% piece produced 15000ms; Roar's 18s became about 3600ms against weak
 Small-eyed Ghosts. Original gear restored; owner full HP in Hotan. This is not
-blanket acceptance of every passive or affix. See the
-[REVIEW-VALIDATION.md](REVIEW-VALIDATION.md) for validation coverage.
+blanket acceptance of every passive or affix.
 
 ### Source map
 
@@ -428,3 +537,273 @@ cooldown and one-second Roar windup remain. Consumption/expiry clamps currentHP;
 it never deals damage or kills. Unsummon/relog/town/invalid passive clears stacks.
 Resolve is transient and never changes saved ranks, equipment or database schema.
 Subtle model growth (+12% at full), amber ground ring and brief full-stack pulse.
+
+## The design lives in one JSON source
+
+[`apps/server/internal/game/companion/petdesign.json`](../../apps/server/internal/game/companion/petdesign.json)
+is the one source of every number: pets, skills, rows, cooldowns, gear degrees, affixes (blues),
+procs. Edit it, then run
+
+```
+node scripts/tasks/task.mjs python scripts/tools/pet_design_export.py
+```
+
+which validates it, rewrites it in its canonical layout and generates the client
+module (`apps/client-next/src/engine/foundation/ui/pet-design-data.ts`). The server
+embeds the file and the asset build reads it in place; `pnpm task check:pet-design`
+fails when the client module no longer matches. Only rows whose
+**Status** is `Implemented` can be learned or rolled; the engine notes column says
+what each rank does in code. Rebuild game data after changing gear rows.
+
+## Wire
+
+Wire: state push 0x3FB1; command = normal COS request 0x769E, tag F0,
+`[petGID:u32le][F0][op][arg]` with ops 0 state, 1 learn, 2 use (queue an action), 3 wear bag
+slot, 4 remove gear slot, 5 reset, 6 slot passive. Retail decoder unchanged.
+
+## Gear degrees
+
+Port-only; the existing
+`SRO_ATTACK_PET_EXPANSION` flag still controls pet gear.
+
+| Degree | Pet/monster level band | Maximum blues | Minimum roll percentile |
+| --- | --- | --- | --- |
+| D1 | 1–7 | 1 | 0% |
+| D2 | 8–15 | 2 | 6.25% |
+| D3 | 16–23 | 2 | 12.5% |
+| D4 | 24–31 | 3 | 18.75% |
+| D5 | 32–41 | 3 | 25% |
+| D6 | 42–51 | 4 | 31.25% |
+| D7 | 52–63 | 4 | 37.5% |
+| D8 | 64–75 | 5 | 43.75% |
+| D9 | 76–89 | 6 | 50% |
+| D10 | 90+ | 6 | 56.25% |
+
+These are the character equipment degree thresholds through D9. Pet drops now
+inherit the degree of actual normal character-equipment loot, including
+lower-degree items a higher-level monster can roll. Uniques use their normal
+equipment tables. Solo Survival pet-gear rewards use D10 at character level 90 and above.
+See [PET-LOOT-DB-CONFIG.md](PET-LOOT-DB-CONFIG.md) for the DB chance multiplier. White pet items may have zero
+blues. Magic drops roll one or two, subject to the degree cap. Rare drops roll
+three through six, also subject to that cap. Six-blue weight is available only
+on D9 and D10. A group may appear only once on an item, and only implemented affixes roll.
+
+Higher degrees unlock the existing stronger affix tiers and improve rolls
+within each eligible tier. The integer roll floor is
+`affixMin + floor((affixMax - affixMin) * percentile)`; the maximum remains the
+affix tier's authored maximum. For example, a 10–30% affix rolls 10–30% at
+D1 if eligible, and 20–30% at D9. A D9 item can still select a lower affix
+tier; D9 does not guarantee six blues or perfect rolls.
+
+### Source and compatibility
+
+Edit [`petdesign.json`](../../apps/server/internal/game/companion/petdesign.json): `gear` owns equipment requirements, maximum blues,
+six-blue weights and roll floors; `rules` owns the global six-blue ceiling.
+Legacy design drop chances/rank multipliers no longer control runtime drops.
+Run `node scripts/tasks/task.mjs python scripts/tools/pet_design_export.py` to regenerate the client
+module; the server and the asset pipeline read the file itself. Do not hand-edit
+generated files.
+
+Worn gear now stores six options. Existing five-option saves load with an
+empty sixth slot; existing items retain their options and are not rerolled.
+Do not roll back to a five-option server after issuing six-option items:
+older code would discard the sixth option when loading them.
+
+All27 slot/degree icons from `assets/README.md` are included. No extra icon
+per blue count is needed: the degree selects the art, while the tooltip
+shows actual options and the new per-degree cap.
+
+## Gear spell procs
+
+These blues have separate **pet dealing damage** and
+**pet taking damage** versions:
+
+|Spell|Effect|
+|---|---|
+|Chain Lightning|Up to 5 distinct monsters;8 m hops,20% less damage per hop.|
+|Blizzard|5 m field,4 damage pulses across 4 seconds. Uses the penguin storm visual.|
+|Fire Burst|3 m burst, up to 8 monsters.|
+|Poison Cloud|5 m field,4 damage pulses across 4 seconds.|
+|Mend|Heals the owner for 5% maximum HP.|
+
+Attack versions generally roll on Collar/Charm; retaliation versions on
+Harness/Charm. Existing attack-Mend stays Charm-only. Proc families start
+atD3, with stronger chance tiers atD6/D7/D9, matching their existing chance
+progressions. Each direction is a separate blue group and may coexist.
+
+### Degree power
+
+|Degree|Base proc damage|
+|---|---:|
+|D1|100|
+|D2|213|
+|D3|325|
+|D4|438|
+|D5|550|
+|D6|663|
+|D7|775|
+|D8|888|
+|D9|1000|
+
+This is damage per target for Fire Burst and the first Chain Lightning hit.
+Blizzard/Poison Cloud split that total across their four pulses, preserving
+the remainder on the last pulse. Mend retains its existing 5% heal. This
+proc damage is separate from flat fire/cold/lightning/poison damage blues.
+Higher roll chance and degree power are independent. Multiple items add the
+same proc's chance (capped 100%) and use its strongest contributing degree.
+
+### Limits
+
+- Only committed damaging pet actions or nonfatal hits taken from ordinary
+  population monsters qualify. Physical and magic hits both qualify.
+- Full blocks, fully shielded hits, player/PvP hits and brood clones do not.
+- At most one proc fires per action, sharing the existing 2 second internal
+  cooldown across both directions. Selection order: Chain, Blizzard, Fire,
+  Poison, Mend. Chances still roll independently in that order.
+- Fixed proc hits use normal credited settlement for loot/EXP. They do not
+  generate more attacks, proc rolls, leech or learned-skill stacks.
+- Only the correct population, range and line-of-sight are admitted. Area
+  pulses hit at most 8 monsters. No player targets.
+- At most 4 fields per pet; missed ticks do not replay a damage backlog.
+  Death, owner death, town entry, separation or unsummon discard fields.
+- Proc state is transient; logout/restart clears cooldowns/fields.
+- Dedicated new visuals were not authored for the other gear spells.
+
+### Configuration and stable IDs
+
+`pet_affix_rules` controls min/max **proc chance**, selection weight and
+roll power, loaded at shard startup. Setting weight 0 disables future rolls.
+Already saved blue rolls retain their values.
+
+Existing attack codes 84–86(Chain),90–91(Fire),96–97(Mend) remain stable.
+Previously planned codes 87–89 now implement Blizzard when struck;
+92–93 implement Poison Cloud when struck. New paired blues use 220–231
+and seed automatically. The local DB metadata for 87–89 and 92–93 was updated
+to match their new groups; configured chance ranges and weights were kept.
+No schema migration is needed.
+
+Power is authored perdegree in `gear[].procDamage` in `petdesign.json`;
+regenerate with `scripts/tools/pet_design_export.py` and rebuild the server
+and client after editing. Recovery uses `rules.procInternalCooldownMs`.
+
+## Sealed gear and elemental blues
+
+Collars, harnesses and charms have ordinary, Seal of Star, Seal of Moon and
+Seal of Sun versions at every degree. They share the degree's icon and the
+native sealed-item animated slot shine and yellow tooltip heading.
+
+| Quality | White stats and rolled blue values |
+| --- | --- |
+| Ordinary | 100% |
+| Seal of Star | 150% |
+| Seal of Moon | 200% |
+| Seal of Sun | 250% |
+
+Blue values are multiplied once when dropped and rounded down to integers.
+The stored values survive pickup, equip, trade, storage and relog without
+being multiplied again. Per-item blue count limits remain unchanged. Global
+cooldown reduction remains capped at 80%; proc chances remain capped at 100%.
+Seals also increase the degree's proc damage, but do not change proc recovery.
+
+The three slots reserve IDs `301xx`, `302xx` and `303xx`. The units digit is
+degree 1–9; tens digit 0/1/2/3 is ordinary/Star/Moon/Sun. Existing ordinary
+references and saved rolls are unchanged. Sealed codenames append `_STAR`,
+`_MOON` or `_SUN` to the ordinary codename. No database schema change is needed.
+
+### Drop configuration
+
+Rolled and sealed pet equipment drops from monsters, through the existing
+`pet_gear_drop_factor` policy described in [PET-LOOT-DB-CONFIG.md](PET-LOOT-DB-CONFIG.md).
+It inherits the triggering normal-equipment drop's degree and seal tier.
+Thus native monster loot tables control seal rarity; there is no second,
+independent seal roll and no NPC source for seals. Stables sell only plain,
+unsealed gear. Changing the pet factor changes the
+number of pet drops, not their relative seal odds.
+
+### Elemental blues
+
+Fire, cold and lightning add separate fixed-damage hits to each successfully
+damaged monster, displayed through the native yellow damage-number packet.
+They are no longer hidden inside the ordinary physical/magic damage formula.
+They do not recursively trigger counters, leech or chance-to-cast blues.
+Their tooltip lines describe these fixed hits, without obsolete 5% status
+chances or a random lightning range. Chance-to-cast proc blues remain separate.
+
+Poison's displayed value is its **total damage over four seconds**. It ticks
+once per second: 12 means four ticks of 3. Remainders are distributed over the
+four ticks without losing damage. Another hit refreshes this pet's poison on
+that monster without postponing the next tick or stacking another copy.
+Different pets retain independent poison applications. Death, recall, town
+entry, logout or an invalid target discards pending ticks. Late simulation
+ticks never replay a backlog.
+
+### Building
+
+`scripts/build/shared/portItemRows.mjs` creates all 108 reference rows. Rebuild
+the server game-data bundle and refresh the client `pet-loot` asset family
+together, then deploy the server and reload the client. Sealed items use the
+same owned icons and models; original PK2 archives are unchanged.
+
+## Source owners
+
+- `apps/server/internal/game/companion/petdesign.json` + `scripts/tools/pet_design_export.py`: design and its client export.
+- `apps/server/internal/game/companion/`: `design.go` (embedded design),
+  `training.go` (points, rows, slots), `gear.go` (rolls, affix encoding, modifiers).
+- `apps/server/internal/domain/character.go`: persisted `PetTraining`.
+- `apps/server/internal/game/action/`: `pettraining.go` (commands, gear moves),
+  `pettrained.go`, `petmanual.go`, `petshield.go`, `petspirit.go`, `petbond.go` (combat effects),
+  `petgeardrop.go` (drops), `petcombat.go`, `monsterstrike.go`, `monsterloot.go` (existing owners hooked).
+- `item/wire/pettraining.go`, `itemmove.go`: state frame and gear options on items.
+- `scripts/build/shared/portItemRows.mjs`: gear item rows and text.
+- Client: worker `pet-training.ts`, `foundation/ui/pet-training.ts`, `ui.ts`
+  pet window, tooltips.
+
+
+### Triggered gear spell damage by degree
+
+Both damage-dealt and damage-taken versions use these ranges. Each activation
+rolls its damage once; Blizzard divides that total over four ticks. Matching
+chances add, while power uses the strongest contributing gear. These spells share
+a 2-second internal cooldown and cannot recursively trigger themselves.
+
+Normal unsealed gear:
+
+| Degree | Fire Burst (immediate) | Chain Lightning (first hit) | Blizzard (4-tick total) |
+|---|---:|---:|---:|
+| D1 | 100 | 100 | 100 |
+| D2 | 213–463 | 275–338 | 213–275 |
+| D3 | 325–825 | 450–575 | 325–450 |
+| D4 | 438–1,188 | 625–813 | 438–625 |
+| D5 | 550–1,550 | 800–1,050 | 550–800 |
+| D6 | 663–1,913 | 975–1,288 | 663–975 |
+| D7 | 775–2,275 | 1,150–1,525 | 775–1,150 |
+| D8 | 888–2,638 | 1,325–1,763 | 888–1,325 |
+| D9 | 1,000–3,000 | 1,500–2,000 | 1,000–1,500 |
+
+- Fire hits within 3 m and attempts a native burn on each surviving damaged
+  target (25% chance). Burn lasts up to 6 seconds and ticks using the pet's native
+  burn-damage level; this extra damage is separate from the immediate roll.
+- Chain hits up to five distinct targets with 8 m hops, retaining 80% of the
+  previous hit on each bounce.
+- Blizzard hits within 5 m across four ticks. Each pulse attempts a 3-second
+  frostbite slow; the final pulse also has a 10% freeze attempt, up to about
+  2 seconds. Native resistance, immunity and cures still apply.
+- Poison is unchanged: D1–D9 totals are 100, 213, 325, 438, 550, 663, 775,
+  888 and 1,000 over four ticks. Mend still heals 5% of owner maximum HP.
+
+Seals retain their existing stat multipliers: Star x1.5, Moon x2, Sun x2.5,
+including these damage ranges. They can therefore exceed the normal D9 values.
+Existing items automatically use their degree's new power; no reroll is needed.
+For operator tuning, `petdesign.json` stores each degree's `procRanges` as
+`[Chain, Blizzard, Fire]`, each `[minimum, maximum]`. `procDamage` remains the
+Poison power. Run `node scripts/tasks/task.mjs python scripts/tools/pet_design_export.py` after editing.
+
+Shatter's bonus includes frostbitten, frozen, stunned and rooted enemies. Book III
+kills of frozen, stunned or rooted enemies burst within 5 m: each of up to five
+nearby monsters takes 50% of the final killing attack's damage. A 1,000-damage
+killing attack bursts for 500 per target, not 50% of enemy HP or a 50% chance.
+Pet summoning and dismissal are blocked while the owner is in the existing
+20-second post-hit battle timeout or any of the owner's summoned companions has
+an active combat session. Scrolls and the pet toolbar enforce the same
+restriction. Casting, teleport, sitting and ownership checks still apply. Pet
+skill upgrades and gear swaps remain allowed during combat.

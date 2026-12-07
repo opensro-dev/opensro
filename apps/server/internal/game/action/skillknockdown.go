@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-skillknockdown.go - knockdown and knockback consequences (58FF7A..590157)
+skillknockdown.go - knockdown and knockback consequences
 
 ===========================================================================
 */
@@ -24,7 +24,7 @@ import (
 ==================
 knockdownConsequence
 
-58FF7A..590157: normalize the planar caster->victim vector, displace
+Natively: normalize the planar caster->victim vector, displace
 twenty units, and hold motion 8 for KORecover + action duration + 0.5s.
 Preserve the explicit float32 spills, including the unsigned duration sum.
 ==================
@@ -84,10 +84,14 @@ and GID. Reward credit is independent of the actor that rolled the hit.
 type monsterImpactCaster struct {
 	division  string
 	character *enterworld.Character
-	actor     criticalActor
-	credit    uint32
-	level     uint8
-	from      simulation.Spawn
+	// owner is the character a companion acts for: it decides a build-locked
+	// unique's admission without a store lookup, while the hit itself stays
+	// the companion's (uniquevariant.go).
+	owner  *enterworld.Character
+	actor  criticalActor
+	credit uint32
+	level  uint8
+	from   simulation.Spawn
 }
 
 /*
@@ -99,6 +103,18 @@ Player and companion attacks share displacement, status and HP admission.
 */
 func (rt *Runtime) planCreatureMonsterImpacts(caster monsterImpactCaster, skill enterworld.SkillRow, target monster.Instance, formulas []combat.Result, now int64) ([]simulation.MonsterDamagePlan, bool) {
 	division, from := caster.division, caster.from
+	// Port-only, not native (SRO_STR_INT_UNIQUES): a build-locked copy admits
+	// no plan from a character whose permanent allocation does not match. The
+	// refusal happens before any status is rolled or any reward credited.
+	if rt.monsterImpactRefused(caster, target) {
+		return nil, false
+	}
+	// A flag takes damage only from a player's own basic attack
+	// (siege_object_attack.go): companions, creatures and credited
+	// hits plan nothing against one.
+	if rt.siegeFlagImpactRefused(caster, skill, target) {
+		return nil, false
+	}
 	mover, ok := rt.Monsters.Mover(division, target.Gid)
 	if !ok {
 		return nil, false
@@ -111,7 +127,7 @@ func (rt *Runtime) planCreatureMonsterImpacts(caster monsterImpactCaster, skill 
 		plan.StatusHit = abnormal.HitContext{Magical: formula.MagicalDamage != 0,
 			Attack: skill.ReplacementPinned && skill.Replacement.MatchesExecutionSelector}
 		if formula.Blocked {
-			// 5905FB: a blocked impact skips damage, knockdown and statuses.
+			// A blocked impact skips damage, knockdown and statuses.
 			plan.Damage = 0
 			plans = append(plans, plan)
 			continue
@@ -146,7 +162,7 @@ func (rt *Runtime) planCreatureMonsterImpacts(caster monsterImpactCaster, skill 
 				pose = point
 			}
 		}
-		// 590680 rolls on every hit; 593F0C applies the records only to a
+		// The status roll runs on every hit; the records apply only to a
 		// surviving victim (MonsterState.applyDamageLocked).
 		records, err := rt.rollMonsterImpactStatus(caster, &skill.Abnormal, target)
 		if err != nil {
@@ -171,11 +187,20 @@ func (rt *Runtime) planCreatureMonsterImpacts(caster monsterImpactCaster, skill 
 committedSkillImpact
 
 Publication uses the committed hit amount, HP outcome and displacement. Native
-585664 packs full damage; clamping the display to HP would hide killing blows.
+hit records pack full damage; clamping the display to HP would hide killing blows.
+
+Job war (port-only, not native, SRO_JOB_WAR): the Behemoth (an EventActor
+ref) shows the HP its debit removed (jobwar_actor.go), not the rolled hit,
+so the damage percent, group scale and immunity read on screen (owner
+decision D11). Every other victim keeps the native full hit.
 ================
 */
 func committedSkillImpact(formula combat.Result, result simulation.MonsterDamageResult) wire.SkillCastTargetImpact {
-	impact := wire.SkillCastTargetImpact{ResultFlags: formula.ResultFlags, Damage: result.Damage, Fatal: result.Fatal, Blocked: formula.Blocked}
+	shown := result.Damage
+	if result.Instance.Ref.EventActor {
+		shown = result.Applied
+	}
+	impact := wire.SkillCastTargetImpact{ResultFlags: formula.ResultFlags, Damage: shown, Fatal: result.Fatal, Blocked: formula.Blocked}
 	if result.Knockdown != nil {
 		pose := result.Knockdown.Pose
 		point, ok := wire.NewSkillCastFacingPoint(pose.RegionID, pose.X, pose.Y, pose.Z)

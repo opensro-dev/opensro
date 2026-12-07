@@ -1,6 +1,7 @@
 package simulation
 
 import (
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/title"
 )
 
 func peerSession(id, division string, characterID int64, name string) SessionSnapshot {
@@ -87,6 +89,62 @@ func TestTickerSpawnsPeerOncePerViewer(t *testing.T) {
 
 /*
 ================
+TestTickerSendsTitleFrameAfterPeerSpawn
+
+A titled peer's spawn push carries the title frame (0x3FC3) right
+after the spawn row, addressed to the peer's gid with its title id
+(#3502); an untitled peer sends none, and the spawn row bytes are the
+pre-title row either way.
+================
+*/
+func TestTickerSendsTitleFrameAfterPeerSpawn(t *testing.T) {
+	const startMs = int64(1_784_000_000_000)
+	titled := peerSession("s2", "DIV_A", 2, "PeerB")
+	titled.Appearance.TitleID = 5
+	source := &fakeSource{sessions: []SessionSnapshot{
+		peerSession("s1", "DIV_A", 1, "PeerA"),
+		titled,
+	}}
+	push := &fakePusher{}
+	ticker := newTestTicker(source, push)
+
+	ticker.RunTick(startMs)
+
+	for _, pushed := range push.toSession {
+		var spawnAt, titleAt = -1, -1
+		for i, frame := range pushed.frames {
+			switch frame.Opcode {
+			case wire.OpSingleObjectSpawn:
+				spawnAt = i
+			case title.OpPeerTitle:
+				titleAt = i
+			}
+		}
+		switch pushed.sessionID {
+		case "s1":
+			if spawnAt < 0 || titleAt != spawnAt+1 {
+				t.Fatalf("s1 push order spawn %d title %d, want the title right after the spawn", spawnAt, titleAt)
+			}
+			body := pushed.frames[titleAt].Payload
+			if len(body) != 10 {
+				t.Fatalf("title frame = %d bytes, want 10 (no table loaded)", len(body))
+			}
+			if gid := binary.LittleEndian.Uint32(body[0:4]); gid != PlayerObjectID(2) {
+				t.Fatalf("title frame gid = %d, want %d", gid, PlayerObjectID(2))
+			}
+			if id := binary.LittleEndian.Uint32(body[4:8]); id != 5 {
+				t.Fatalf("title frame id = %d, want 5", id)
+			}
+		case "s2":
+			if titleAt >= 0 {
+				t.Fatal("the untitled peer's viewer received a title frame")
+			}
+		}
+	}
+}
+
+/*
+================
 TestPeerSpawnCarriesItsItemReferencesFirst
 
 A viewer may not hold the references for items a peer acquired after the
@@ -124,12 +182,137 @@ func TestPeerSpawnCarriesItsItemReferencesFirst(t *testing.T) {
 	}
 	found := false
 	for _, ids := range asked {
-		if len(ids) == 10 && ids[0] == 11459 && ids[2] == 3700 {
+		// The demand names the sendable rows only: PeerB's worn 11459
+		// and the skin's 3700. The skin's empty slots (refObjId 0) were
+		// never references the catalogue could send.
+		if len(ids) == 2 && ids[0] == 11459 && ids[1] == 3700 {
 			found = true
 		}
 	}
 	if !found {
 		t.Fatalf("reference requests = %v, want PeerB's worn 11459 and skin 3700", asked)
+	}
+}
+
+/*
+================
+ledgerPusher
+
+A Pusher with the transport's OnceKey record (transport.Session): it keeps
+the keys each session was pushed and answers OnceQueued from them.
+================
+*/
+type ledgerPusher struct {
+	*fakePusher
+	queued map[string]map[uint64]bool
+}
+
+/*
+================
+ledgerPusher.PushToSession
+================
+*/
+func (p *ledgerPusher) PushToSession(sessionID string, frames []Frame) {
+	for _, frame := range frames {
+		if frame.OnceKey == 0 {
+			continue
+		}
+		if p.queued[sessionID] == nil {
+			p.queued[sessionID] = make(map[uint64]bool)
+		}
+		p.queued[sessionID][frame.OnceKey] = true
+	}
+	p.fakePusher.PushToSession(sessionID, frames)
+}
+
+/*
+================
+ledgerPusher.OnceQueued
+================
+*/
+func (p *ledgerPusher) OnceQueued(sessionID string, key uint64) bool {
+	return p.queued[sessionID][key]
+}
+
+/*
+================
+TestPeerReferencesCrossToAViewerOnce
+
+#2148: a viewer's client keeps every reference row for the whole
+scene, so a row crosses to a viewer once - not again for the second
+peer wearing it, and not again when a peer is evicted and shown once
+more. Two peers share item 11459; the second also wears 22001. Across
+the first show of both, the departure of one, and its return, the tick
+asks the catalogue for 11459 once and 22001 once for s1, every row
+carries its OnceKey, and every spawn row still rides.
+================
+*/
+func TestPeerReferencesCrossToAViewerOnce(t *testing.T) {
+	const startMs = int64(1_784_000_000_000)
+	const referenceOpcode = 14
+	viewer := peerSession("s1", "DIV_A", 1, "PeerA")
+	second := peerSession("s2", "DIV_A", 2, "PeerB")
+	second.Appearance.Equipment = []wire.PlayerEquipItem{{RefObjID: 11459}}
+	third := peerSession("s3", "DIV_A", 3, "PeerC")
+	third.Appearance.Equipment = []wire.PlayerEquipItem{{RefObjID: 11459}, {RefObjID: 22001}}
+	all := []SessionSnapshot{viewer, second, third}
+	source := &fakeSource{sessions: all}
+	push := &ledgerPusher{fakePusher: &fakePusher{}, queued: make(map[string]map[uint64]bool)}
+	ticker := newTestTicker(source, push)
+	// The stub keys one frame per demanded id, as the catalogue does,
+	// and carries the id as the payload.
+	ticker.ItemReferences = func(ids []uint32) []Frame {
+		var frames []Frame
+		for _, id := range ids {
+			payload, err := json.Marshal(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			frames = append(frames, Frame{Opcode: referenceOpcode, Payload: payload, OnceKey: ItemReferenceOnceKey(id)})
+		}
+		return frames
+	}
+
+	ticker.RunTick(startMs)
+	ticker.RunTick(startMs + 250)
+
+	// Peer s2 departs and returns: its spawn rides again, its items
+	// do not cross to s1 again.
+	source.sessions = []SessionSnapshot{viewer, third}
+	ticker.RunTick(startMs + 500)
+	source.sessions = all
+	ticker.RunTick(startMs + 750)
+
+	counts := make(map[uint32]int)
+	for _, payload := range peerFramesTo(push.fakePusher, "s1", referenceOpcode) {
+		var id uint32
+		if err := json.Unmarshal(payload, &id); err != nil {
+			t.Fatalf("reference payload: %v", err)
+		}
+		counts[id]++
+	}
+	if counts[11459] != 1 || counts[22001] != 1 || len(counts) != 2 {
+		t.Fatalf("references sent to s1 = %v, want 11459 and 22001 exactly once each", counts)
+	}
+	if rows := peerFramesTo(push.fakePusher, "s1", wire.OpSingleObjectSpawn); len(rows) != 3 {
+		t.Fatalf("s1 spawn rows = %d, want 3 (two first shows and the return)", len(rows))
+	}
+}
+
+/*
+================
+TestPeerReferencesWithoutALedgerLeaveDedupToTheTransport
+
+A Pusher that keeps no OnceKey record (a test double, a bridge without
+sessions) is asked nothing: every show requests its rows, keyed, and the
+transport's own record drops the repeats.
+================
+*/
+func TestPeerReferencesWithoutALedgerLeaveDedupToTheTransport(t *testing.T) {
+	ticker := newTestTicker(&fakeSource{}, &fakePusher{})
+	ids := ticker.unsentReferenceIDs("s1", []uint32{11459, 0, 22001})
+	if len(ids) != 2 || ids[0] != 11459 || ids[1] != 22001 {
+		t.Fatalf("unsent ids = %v, want 11459 and 22001", ids)
 	}
 }
 
@@ -205,7 +388,7 @@ func TestTickerPeerVisibilityFences(t *testing.T) {
 // peerSpawnFixture is the two-sided contract artifact: this Go test pins the
 // emitter output byte-for-byte against testdata/peer_spawn_row_fixture.json,
 // and the client parity harness reads the SAME file and drives every payload through the client's REAL
-// sub_86afb0 fold chain. Either side drifting fails its own gate.
+// client CICUser_DeserializeAppearanceSpawnData fold chain. Either side drifting fails its own gate.
 //
 // Regenerate with UPDATE_PEER_SPAWN_FIXTURE=1 go test ./internal/game/world/simulation/ -run
 // TestPeerSpawnRowFixturePinned (then re-run the harness test).
@@ -219,7 +402,7 @@ type peerSpawnFixtureScenario struct {
 	Name          string `json:"name"`
 	CharacterName string `json:"characterName"`
 	ModelRefObjID uint32 `json:"modelRefObjId"`
-	// ModelTidWord is the sub_851420 user-leaf classification word the
+	// ModelTidWord is the client GIDObject_SelectRuntimeClassAndSpawn user-leaf classification word the
 	// viewer's spawn roster row carries (char 0x02 | tid1 0x04 | tid2 0x20).
 	ModelTidWord uint16 `json:"modelTidWord"`
 	// CountryByte9c/SexSelector1ac are the client-seed record context bytes
@@ -235,9 +418,9 @@ type peerSpawnFixtureScenario struct {
 	Z              float64                `json:"z"`
 	Heading        uint16                 `json:"heading"`
 	Equipment      []peerSpawnFixtureItem `json:"equipment"`
-	// The guild half of the sub_869df0 non-local tail: a non-empty
+	// The guild half of the client CICPlayer_DeserializeSpawnData non-local tail: a non-empty
 	// GuildName arms the client's +0x7bc BindGuild gate, and CrestParamA
-	// is the G-crest filename parameter (sub_833d40 @0x833e42). Zero
+	// is the G-crest filename parameter (client CGuildCrestManager_UpdateCharacterCrests @0x833e42). Zero
 	// values keep the retail no-guild row shape.
 	GuildName      string `json:"guildName,omitempty"`
 	GuildID        uint32 `json:"guildId,omitempty"`
@@ -296,10 +479,10 @@ func fixtureScenarios() []peerSpawnFixtureScenario {
 		},
 		{
 			// A guild member: the non-empty guild name arms the client's
-			// +0x7bc BindGuild gate (@0x0086a242 - the +0x7a8 wstring size
-			// field) and the @0x0086a12d member sub-block carries the guild
+			// +0x7bc BindGuild gate (client @0x0086a242 - the +0x7a8 wstring size
+			// field) and the client @0x0086a12d member sub-block carries the guild
 			// id + crestParamA the crest filename derives from
-			// (G{prefix}_{guildId}_{crestParamA}.crb, sub_833d40 @0x833e42).
+			// (G{prefix}_{guildId}_{crestParamA}.crb, client CGuildCrestManager_UpdateCharacterCrests @0x833e42).
 			Name:          "guild-member-peer",
 			CharacterName: "PeerC",
 			ModelRefObjID: 1907,

@@ -106,6 +106,8 @@ function fieldOfViewWorldFixture( t ) {
 		progress: unexpectedCameraWork,
 		health: unexpectedCameraWork,
 		textureFeatures: unexpectedCameraWork,
+		hdTextures: unexpectedCameraWork,
+		wholeGameInstall: unexpectedCameraWork,
 		install: unexpectedCameraWork,
 		dispose: unexpectedCameraWork,
 		request: unexpectedCameraWork,
@@ -121,10 +123,14 @@ function fieldOfViewWorldFixture( t ) {
 		dispose: unexpectedCameraWork,
 		scenery: unexpectedCameraWork,
 		gpuTiming: unexpectedCameraWork,
+		gpuWork: unexpectedCameraWork,
+		gpuAllocations: unexpectedCameraWork,
 		adapterFacts: unexpectedCameraWork,
+		startState: unexpectedCameraWork,
 		videoOptions: unexpectedCameraWork,
 		experimentalVideo: unexpectedCameraWork,
 		setSelectionDecal: unexpectedCameraWork,
+		setWorldLayers: unexpectedCameraWork,
 		setWorldRenderMode: unexpectedCameraWork,
 		setFootprints: unexpectedCameraWork,
 		setSunDropMarkers: unexpectedCameraWork,
@@ -170,6 +176,7 @@ function fieldOfViewWorldFixture( t ) {
 		frame: unexpectedCameraWork,
 		phase: unexpectedCameraWork,
 		error: unexpectedCameraWork,
+		errorStack: unexpectedCameraWork,
 		/*
 		================
 		cancelWorldUpdate

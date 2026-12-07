@@ -19,6 +19,7 @@ import type { GameOptions } from "@/engine/foundation/gameplay/game-options";
 import { REGION_SIZE } from "@/engine/foundation/gameplay/native-movement";
 import { hasMonsterPartyMark } from "@/engine/foundation/ui/monster-nameplate";
 import { NO_JOB_CLASS } from "@/engine/foundation/gameplay/job-guild";
+import { jobWarCaravan } from "@/engine/foundation/gameplay/jobwar";
 
 // Squared world distance past which a name board is hidden (300 units).
 const NAME_RANGE_SQUARED = 90000;
@@ -172,10 +173,18 @@ export function overheadBoardVisible(
 blindableCharacter
 
 8602C0/85E550 class mask, with the requested local-character exemption.
+Port-only, not native (SRO_JOB_WAR): the job war's caravan hides with
+them (owner, 2026-12-01). It is a monster on the server, only drawn as
+an ownerless transport (jobWarCaravan), so V treats it as the monster
+it is, without the Experimental companions row.
 ================
 */
-export function blindableCharacter( entity: Pick<EntityState, "kind" | "gid">, localGid?: number ): boolean {
-	return entity.gid !== localGid && [ "monster", "player", "script-object" ].includes( entity.kind );
+export function blindableCharacter(
+	entity: Pick<EntityState, "kind" | "gid"> & Partial<Pick<EntityState, "refObjId" | "ownerGid">>,
+	localGid?: number
+): boolean {
+	return entity.gid !== localGid &&
+		([ "monster", "player", "script-object" ].includes( entity.kind ) || jobWarCaravan( entity ));
 }
 
 /*

@@ -238,7 +238,10 @@ currencyName
 ================
 */
 func currencyName(currency uint8) string {
-	if currency == commerce.PaymentHonor {
+	switch currency {
+	case commerce.PaymentHonor:
+		// The Devil's Spirit goods price in honor since the #5860 fold;
+		// no "nasrun token" kind remains to name.
 		return "honor"
 	}
 	return "gold"

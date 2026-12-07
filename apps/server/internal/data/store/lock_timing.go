@@ -15,12 +15,14 @@ long writers wait and hold, and where a commit's hold goes:
 	             checkpoint runs inside it, the checkpoint and its sync
 	total        the whole commit attempt
 
-SQLite runs its automatic checkpoint inside the commit call, so the sync
-is not separable from the WAL append without taking over checkpointing;
-a commit whose sqlite phase is far above its peers is a checkpointing
-one. Metrics only: nothing here changes what the store does. Recording is
-atomic adds (platform/latency); the longest commit's label and phases are
-kept only when it sets a new maximum.
+Since #2142 slice 0 the sqlite phase is the WAL append and its fsync
+alone: the automatic checkpoint no longer runs inside the commit call
+(wal_checkpoint.go owns it), so a commit whose sqlite phase is far
+above its peers is an fsync the disk made every door wait for. A
+commit over slowCommitLogThreshold also names its door in the log
+(recordSlowCommit). Metrics otherwise change nothing the store does:
+recording is atomic adds (platform/latency), and the longest commit's
+label and phases are kept only when it sets a new maximum.
 
 ===========================================================================
 */
@@ -28,10 +30,14 @@ kept only when it sets a new maximum.
 package store
 
 import (
+	"fmt"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/platform/latency"
 )
 
@@ -43,13 +49,21 @@ The store's lock: a sync.RWMutex that records each reader's wait and each
 writer's wait and hold, and how many readers are waiting right now.
 heldSince is written by the writer that holds the lock, so it needs no
 lock of its own. clock is nil in production (time.Now); a test sets it
-before any door runs, to drive the durations without sleeping.
+before any door runs, to drive the durations without sleeping. It also
+refuses re-entry: an acquire that finds its own door on the caller's
+stack panics instead of deadlocking (checkReentry, #5177).
 ================
 */
 type timedRWMutex struct {
-	mu             sync.RWMutex
-	clock          func() time.Time
-	heldSince      time.Time
+	mu        sync.RWMutex
+	clock     func() time.Time
+	heldSince time.Time
+	// writerHeld and writerPC say who holds the write door:
+	// writerPC is a return address inside the door method that
+	// took the lock, resolved to a name only when an acquisition
+	// fails and re-entry is on the table (checkReentry).
+	writerHeld     atomic.Bool
+	writerPC       atomic.Uintptr
 	readersWaiting atomic.Int64
 	readWait       latency.Live
 	writeWait      latency.Live
@@ -74,8 +88,22 @@ timedRWMutex.Lock
 ================
 */
 func (m *timedRWMutex) Lock() {
+	// An uncontended acquisition has no wait to measure: the try
+	// path pays one clock read (the hold's start) instead of the
+	// pair a timed wait costs (#3126). TryLock refuses while the
+	// lock is held for reading or writing, so a refused try takes
+	// the timed path below; writers were already serialized with
+	// no order between them promised.
+	if m.mu.TryLock() {
+		m.noteWriter()
+		m.heldSince = m.now()
+		m.writeWait.Add(0)
+		return
+	}
+	m.checkReentry()
 	start := m.now()
 	m.mu.Lock()
+	m.noteWriter()
 	m.heldSince = m.now()
 	m.writeWait.Add(m.heldSince.Sub(start))
 }
@@ -87,6 +115,8 @@ timedRWMutex.Unlock
 */
 func (m *timedRWMutex) Unlock() {
 	held := m.now().Sub(m.heldSince)
+	m.writerPC.Store(0)
+	m.writerHeld.Store(false)
 	m.mu.Unlock()
 	m.writeHold.Add(held)
 }
@@ -97,6 +127,16 @@ timedRWMutex.RLock
 ================
 */
 func (m *timedRWMutex) RLock() {
+	// The read door is the tick's hottest lock: an uncontended
+	// acquisition skips both clock reads (#3126). TryRLock refuses
+	// exactly when the plain RLock would block - a writer holds the
+	// lock or waits for it - so a refused try takes the timed path
+	// below and no reader barges past a waiting writer.
+	if m.mu.TryRLock() {
+		m.readWait.Add(0)
+		return
+	}
+	m.checkReentry()
 	start := m.now()
 	m.readersWaiting.Add(1)
 	m.mu.RLock()
@@ -113,6 +153,99 @@ func (m *timedRWMutex) RUnlock() {
 	m.mu.RUnlock()
 }
 
+/*
+================
+timedRWMutex.noteWriter
+
+Records who holds the write door, for checkReentry: the return
+address of the frame that took the lock (two frames up from here:
+this helper, then Lock, then the door). Only the writer is
+recorded - readers are many, and the fatal re-entries of the
+11-29 class (#4883) all ask again while a writer holds. Two
+atomic stores on the write acquire; names resolve only on the
+contended path, when an acquire has already failed.
+================
+*/
+func (m *timedRWMutex) noteWriter() {
+	// Callers, not Caller: Caller resolves the frame's file and
+	// line on every acquire, which cost more than the lock itself
+	// in BenchmarkTimedRWMutexWrite. A raw PC capture is a stack
+	// scan; the name resolves only in checkReentry, on a failed
+	// try. Three frames up: Callers, this helper, Lock - the door.
+	var pcs [1]uintptr
+	if runtime.Callers(3, pcs[:]) == 0 {
+		return
+	}
+	m.writerPC.Store(pcs[0])
+	m.writerHeld.Store(true)
+}
+
+/*
+================
+timedRWMutex.checkReentry
+
+The not-reentrant rule, enforced (#5177). A failed try while a
+writer holds is usually ordinary contention: another goroutine's
+door, waited out below. The tell is the caller's own stack. The
+first frame above the lock is the acquiring method - in ordinary
+contention that frame IS the recorded door (a second goroutine
+inside the same door, waiting its turn), and the door appears
+nowhere deeper. When the recorded door's function appears deeper
+than the acquiring frame, this goroutine is the holder asking
+for its own lock again: the shape that froze the world for 30 s
+at a time on 2026-11-29, because sync.RWMutex does not re-enter
+and only the stall watchdog noticed. That acquire panics at
+once, naming the method that re-entered and the door it is
+inside. No deeper door frame: the wait is real and the caller
+blocks as before. This runs only on a failed try, so the
+uncontended path pays nothing; frames compare as *Func pointers
+and no name resolves unless the panic fires.
+================
+*/
+func (m *timedRWMutex) checkReentry() {
+	if !m.writerHeld.Load() {
+		return
+	}
+	pc := m.writerPC.Load()
+	if pc == 0 {
+		return
+	}
+	holder := runtime.FuncForPC(pc)
+	if holder == nil {
+		return
+	}
+	var pcs [64]uintptr
+	n := runtime.Callers(3, pcs[:])
+	// pcs[0] is the acquiring frame itself; the door condemns
+	// only deeper than it. FuncForPC on a captured PC names the
+	// function holding that frame's return address - a door is
+	// never inlined into its caller, so its frame is a physical
+	// one and the pointer compare is exact.
+	for i := 1; i < n; i++ {
+		if runtime.FuncForPC(pcs[i]) == holder {
+			acquirer, _ := runtime.CallersFrames(pcs[:n]).Next()
+			panic(fmt.Sprintf("store: %s re-entered the store inside door %s: the store lock is not reentrant; call the locked variant or move the call outside the door",
+				shortDoorName(acquirer.Function), shortDoorName(holder.Name())))
+		}
+	}
+}
+
+/*
+================
+shortDoorName
+
+A door's name for the re-entry panic: the module path and the
+receiver syntax go, Store.Method stays.
+================
+*/
+func shortDoorName(full string) string {
+	if i := strings.LastIndex(full, "/"); i >= 0 {
+		full = full[i+1:]
+	}
+	full = strings.TrimPrefix(full, "store.")
+	return strings.Replace(full, "(*Store).", "Store.", 1)
+}
+
 // The commit phases, in the order they run; total covers the attempt.
 const (
 	commitPhaseEncode = iota
@@ -123,6 +256,14 @@ const (
 )
 
 var commitPhaseNames = [commitPhases]string{"encode", "statements", "sqlite", "total"}
+
+// slowCommitLogThreshold is the commit total that names its door in
+// the log (#2142 item 3); slowCommitLogInterval rate-limits the line
+// while slow commits keep coming.
+const (
+	slowCommitLogThreshold = 100 * time.Millisecond
+	slowCommitLogInterval  = time.Second
+)
 
 /*
 ================
@@ -135,6 +276,17 @@ the longest attempt's label and phases.
 type commitTiming struct {
 	phases  [commitPhases]latency.Live
 	longest atomic.Pointer[LongestCommit]
+	// Character rows written, and dirty rows skipped because their
+	// bytes still matched the last committed digest (persistence.go).
+	charactersWritten atomic.Int64
+	charactersSkipped atomic.Int64
+	// The same written/skipped pair for the meta planes the commit
+	// rewrites whole (trade rewards, job rankings, version stamps).
+	metaWritten atomic.Int64
+	metaSkipped atomic.Int64
+	// lastSlowLogUnixNs rate-limits the slow-commit line
+	// (recordSlowCommit).
+	lastSlowLogUnixNs atomic.Int64
 }
 
 /*
@@ -152,7 +304,11 @@ Records one attempt. Only an attempt that sets a new total maximum
 allocates, to keep what it was.
 ================
 */
-func (t *commitTiming) record(label string, d commitPhaseDurations) {
+func (t *commitTiming) record(label string, d commitPhaseDurations, rows commitRowCounts) {
+	t.charactersWritten.Add(rows.written)
+	t.charactersSkipped.Add(rows.skipped)
+	t.metaWritten.Add(rows.metaWritten)
+	t.metaSkipped.Add(rows.metaSkipped)
 	for i := range d {
 		if t.phases[i].Add(d[i]) && i == commitPhaseTotal {
 			longest := &LongestCommit{Label: label}
@@ -162,6 +318,32 @@ func (t *commitTiming) record(label string, d commitPhaseDurations) {
 			t.longest.Store(longest)
 		}
 	}
+	t.recordSlowCommit(label, d)
+}
+
+/*
+================
+commitTiming.recordSlowCommit
+
+The named line for a commit over slowCommitLogThreshold (#2142 item
+3): the 1,126 ms commit this replaces was a number without a door.
+At most one line per slowCommitLogInterval while slow commits keep
+coming - the histograms above carry the full record.
+================
+*/
+func (t *commitTiming) recordSlowCommit(label string, d commitPhaseDurations) {
+	if d[commitPhaseTotal] <= slowCommitLogThreshold {
+		return
+	}
+	now := time.Now()
+	last := t.lastSlowLogUnixNs.Load()
+	if now.UnixNano()-last < int64(slowCommitLogInterval) ||
+		!t.lastSlowLogUnixNs.CompareAndSwap(last, now.UnixNano()) {
+		return
+	}
+	ms := func(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
+	log.Warnf("store: slow commit %q: total %.1f ms (encode %.1f, statements %.1f, sqlite %.1f)",
+		label, ms(d[commitPhaseTotal]), ms(d[commitPhaseEncode]), ms(d[commitPhaseStatements]), ms(d[commitPhaseSQLite]))
 }
 
 /*
@@ -193,6 +375,53 @@ type LockTiming struct {
 	WriteHoldMs    latency.Histogram            `json:"write_hold_ms"`
 	CommitMs       map[string]latency.Histogram `json:"commit_ms"`
 	LongestCommit  *LongestCommit               `json:"longest_commit,omitempty"`
+	// CharacterRowsWritten / CharacterRowsSkipped: the write skip's
+	// running ratio (persistence.go), so a profile can see how much
+	// of the dirty set a commit actually had to write.
+	CharacterRowsWritten int64 `json:"character_rows_written"`
+	CharacterRowsSkipped int64 `json:"character_rows_skipped"`
+	// MetaRowsWritten / MetaRowsSkipped: the same ratio for the meta
+	// planes (persistence.go).
+	MetaRowsWritten int64 `json:"meta_rows_written"`
+	MetaRowsSkipped int64 `json:"meta_rows_skipped"`
+	// WALBytes / WALBytesMax: the WAL file's size now and its peak
+	// since Open, from the background checkpointer (wal_checkpoint.go);
+	// zero until its first cycle runs.
+	WALBytes    int64 `json:"wal_bytes"`
+	WALBytesMax int64 `json:"wal_bytes_max"`
+	// CheckpointCycles ran, CheckpointBusyCycles ended still busy
+	// behind a reader, and CheckpointBusyStreak is the current run of
+	// those - a growing streak with a growing WALBytes is a starved
+	// checkpoint. CheckpointResets counts the TRUNCATE resets the lane
+	// took when a drained file stood past its ceiling
+	// (wal_checkpoint.go); CheckpointResetBusy is a reset a reader
+	// refused, retried by a later cycle.
+	CheckpointCycles     int64 `json:"checkpoint_cycles"`
+	CheckpointBusyCycles int64 `json:"checkpoint_busy_cycles"`
+	CheckpointBusyStreak int64 `json:"checkpoint_busy_streak"`
+	CheckpointResets     int64 `json:"checkpoint_resets"`
+	CheckpointResetBusy  int64 `json:"checkpoint_reset_busy"`
+	// CheckpointCaughtUp counts the cycles that ended level with the
+	// writer and CheckpointLogRestarts the times the log started over
+	// (resets included). A healthy store shows both rising with the
+	// cycles and no resets; restarts standing still under load is the
+	// log growing toward its ceiling. CheckpointResetHoldMs is how long
+	// each reset kept writers out.
+	CheckpointCaughtUp    int64             `json:"checkpoint_caught_up"`
+	CheckpointLogRestarts int64             `json:"checkpoint_log_restarts"`
+	CheckpointResetHoldMs latency.Histogram `json:"checkpoint_reset_hold_ms"`
+	// EconomyFold*: the ledger history fold/delete lane (economy_fold.go,
+	// #3187): how far the fold and delete watermarks have come, whether
+	// the history is fully folded, how many delete batches ran, and how
+	// long each batch held the write lock (its bound is 10 ms).
+	EconomyFoldSeq       int64             `json:"economy_fold_seq"`
+	EconomyFoldDeleteSeq int64             `json:"economy_fold_delete_seq"`
+	EconomyFoldDone      bool              `json:"economy_fold_done"`
+	EconomyFoldBatches   int64             `json:"economy_fold_batches"`
+	EconomyFoldHoldMs    latency.Histogram `json:"economy_fold_hold_ms"`
+	// CommitWriter is the asynchronous writer's queue and lag
+	// (commit_writer.go); absent while SRO_STORE_ASYNC_COMMIT is off.
+	CommitWriter *CommitWriterStats `json:"commit_writer,omitempty"`
 }
 
 /*
@@ -205,15 +434,43 @@ never waits behind the commit it is measuring.
 */
 func (s *Store) LockTiming() LockTiming {
 	out := LockTiming{
-		ReadersWaiting: s.mu.readersWaiting.Load(),
-		ReadWaitMs:     s.mu.readWait.Snapshot(),
-		WriteWaitMs:    s.mu.writeWait.Snapshot(),
-		WriteHoldMs:    s.mu.writeHold.Snapshot(),
-		CommitMs:       make(map[string]latency.Histogram, commitPhases),
-		LongestCommit:  s.commits.longest.Load(),
+		ReadersWaiting:       s.mu.readersWaiting.Load(),
+		ReadWaitMs:           s.mu.readWait.Snapshot(),
+		WriteWaitMs:          s.mu.writeWait.Snapshot(),
+		WriteHoldMs:          s.mu.writeHold.Snapshot(),
+		CommitMs:             make(map[string]latency.Histogram, commitPhases),
+		LongestCommit:        s.commits.longest.Load(),
+		CharacterRowsWritten: s.commits.charactersWritten.Load(),
+		CharacterRowsSkipped: s.commits.charactersSkipped.Load(),
+		MetaRowsWritten:      s.commits.metaWritten.Load(),
+		MetaRowsSkipped:      s.commits.metaSkipped.Load(),
 	}
 	for i, name := range commitPhaseNames {
 		out.CommitMs[name] = s.commits.phases[i].Snapshot()
+	}
+	if f := s.economyFold; f != nil {
+		stats := f.stats()
+		out.EconomyFoldSeq = stats.FoldSeq
+		out.EconomyFoldDeleteSeq = stats.DeleteSeq
+		out.EconomyFoldDone = stats.Done
+		out.EconomyFoldBatches = stats.Batches
+		out.EconomyFoldHoldMs = stats.HoldMs
+	}
+	if w := s.writer; w != nil {
+		stats := w.stats()
+		out.CommitWriter = &stats
+	}
+	if c := s.checkpoints; c != nil {
+		out.WALBytes = c.walBytes.Load()
+		out.WALBytesMax = c.walBytesMax.Load()
+		out.CheckpointCycles = c.cycles.Load()
+		out.CheckpointBusyCycles = c.busyCycles.Load()
+		out.CheckpointBusyStreak = c.busyStreak.Load()
+		out.CheckpointResets = c.resets.Load()
+		out.CheckpointResetBusy = c.resetBusy.Load()
+		out.CheckpointCaughtUp = c.caughtUp.Load()
+		out.CheckpointLogRestarts = c.restarts.Load()
+		out.CheckpointResetHoldMs = c.resetHold.Snapshot()
 	}
 	return out
 }

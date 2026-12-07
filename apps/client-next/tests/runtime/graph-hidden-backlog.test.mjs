@@ -1,0 +1,152 @@
+/*
+===========================================================================
+
+graph-hidden-backlog.test.mjs - a looping graph never replays a hidden tab
+
+A background tab draws no frames while the actor clock runs on. The GPU
+graph step ticks every tick from its last to its target on one thread, so
+a looping effect stepped straight to the actor's time after ten hidden
+minutes would replay 12000 ticks in one dispatch, for every effect in a
+crowded fight: the GPU hang behind "Device was lost" (#5894). These tests
+drive the production character renderer (characters.ts) and require such
+a graph to restart into its warm window instead, while an ordinary slow
+frame still steps on.
+
+===========================================================================
+*/
+import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
+import { pathToFileURL as sourceFileUrl } from "node:url";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+const { createCharacters } = await import(
+	sourceFileUrl( "src/engine/runtime/renderer/characters/characters.ts" ).href
+);
+const { createGraphClocks } = await import( "../helpers/graph-clocks.mjs" );
+
+const TICKS_PER_SECOND = 20;
+// The effect's root lives this many ticks and loops.
+const ROOT_FRAMES = 20;
+// Ten hidden minutes.
+const HIDDEN_SECONDS = 600;
+const identity = () => Float32Array.of( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 );
+const VIEW = Float32Array.of( .01, 0, 0, 0, 0, .01, 0, 0, 0, 0, .001, 0, 0, 0, .5, 1 );
+const POSE = { regionId: 257, x: 0, y: 0, z: 0, yaw: 0 };
+
+const EFFECT = {
+	nodes: [ { name: "root", parent: -1, translation: [ 0, 0, 0 ], rotation: [ 0, 0, 0, 1 ], scale: [ 1, 1, 1 ] } ],
+	images: [],
+	clips: [ { name: "effect", duration: 1, channels: [] } ],
+	particleGraph: [ {
+		parent: -1,
+		parents: [ 0 ],
+		births: [ 0 ],
+		frames: ROOT_FRAMES,
+		loop: true,
+		keepMatrix: true,
+		keepOrigin: true,
+		positionDepth: 0,
+		matrixDepth: 0,
+		velocityDepth: 0,
+		followDepth: 0,
+		scales: [],
+		positions: [],
+		rotations: [],
+		program: { vectors: [ { name: "SetVelocity", value: [ 1, 0, 0 ], flags: 0, frames: [ 0 ] } ] }
+	} ],
+	primitives: [ {
+		name: "particle",
+		node: 0,
+		joints: [ 0 ],
+		inverseBind: identity(),
+		image: -1,
+		particleEmitter: 0,
+		emission: { births: [ 0 ], lifetime: 1, capacity: 1 },
+		geometry: {
+			positions: new Float32Array( 9 ),
+			indices: Uint32Array.of( 0, 1, 2 ),
+			transform: identity(),
+			material: { color: [ 1, 1, 1, 1 ], alphaCutoff: 0, blend: true, doubleSided: true }
+		}
+	} ]
+};
+
+/*
+================
+renderer
+
+The character renderer on a fake device whose graphs record every step.
+================
+*/
+function renderer() {
+	const owner = createCharacters(), clocks = createGraphClocks();
+	owner.model( "effect", EFFECT, [] );
+	const gpu = geometryFake( {
+		upload( g ) {
+			return { particles: false, instances: [ ...g.instances ] };
+		},
+		updateInstances( d, v ) {
+			d.instances = [ ...v ];
+			return d;
+		},
+		particleGraphs: () => clocks.graphs,
+		presentParticles( d ) {
+			d.particles = true;
+		}
+	} );
+	return {
+		clocks,
+		/*
+		================
+		frame
+		================
+		*/
+		frame( time ) {
+			owner.actors( [ { gid: 1, model: "effect", pose: POSE, clip: "effect", time, loop: true, scale: 1 } ] );
+			owner.prepare( gpu, {}, 257, VIEW, false, time );
+		},
+		dispose() {
+			owner.dispose( gpu, null );
+		}
+	};
+}
+
+/*
+================
+widestStep
+
+The most ticks one step of the frames from index from asks the GPU for.
+================
+*/
+function widestStep( steps, from ) {
+	return Math.max( 0, ...steps.slice( from ).map( s => s.target - s.last ) );
+}
+
+test("a looping graph back from a hidden tab restarts instead of replaying the gap", () => {
+	const r = renderer();
+	try {
+		for ( const time of [ 0, .05, .1 ] ) r.frame( time );
+		const before = r.clocks.steps.length;
+		r.frame( .1 + HIDDEN_SECONDS );
+		assert.equal( r.clocks.released(), 1, "the stale instance is let go" );
+		assert.equal( r.clocks.created(), 2, "and a fresh one takes its place" );
+		assert.ok(
+			widestStep( r.clocks.steps, before ) <= 4 * ROOT_FRAMES,
+			`one dispatch replays at most the warm window, not ${HIDDEN_SECONDS * TICKS_PER_SECOND} ticks`
+		);
+	} finally {
+		r.dispose();
+	}
+});
+
+test("a slow frame steps on through its catch-up without a restart", () => {
+	const r = renderer();
+	try {
+		for ( const time of [ 0, .05, .1, 1.1, 1.15 ] ) r.frame( time );
+		assert.equal( r.clocks.released(), 0 );
+		assert.equal( r.clocks.created(), 1 );
+	} finally {
+		r.dispose();
+	}
+});

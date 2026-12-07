@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 
 import {
+	defaultMotionClipPaths,
 	findDefaultAnimationState,
 	pickDefaultSetSoundEvents,
 	pickDefaultSetStateClip
@@ -26,7 +27,7 @@ import { typedArrayToBase64 } from "../../build/shared/binaryUtils.mjs";
 import { compressGzipSync, DEFAULT_GZIP_LEVEL } from "../../build/shared/compressionUtils.mjs";
 import { exportDataAsset } from "../../build/shared/dataAssetExport.mjs";
 import { archiveGeneratedArtifact } from "../../build/artifacts/generatedArtifactArchive.mjs";
-import { isMainScript, listFiles, pathExists } from "../../build/shared/fsUtils.mjs";
+import { isMainScript, listFiles, pathExists } from "../../lib/fsUtils.mjs";
 import { sha256Hex } from "../../build/shared/hash.mjs";
 import {
 	BinaryReader,
@@ -35,6 +36,7 @@ import {
 	readUInt32Array
 } from "../../build/shared/jmxBinaryReader.mjs";
 import { readJsonOrNullSync, readJsonOrUndefined, writeJsonIfChanged } from "../../build/shared/jsonOut.mjs";
+import { writeStateFile, writeStateJson } from "../../build/shared/stateFile.mjs";
 import { quatMultiply, quatRotateVector } from "../../build/shared/math3d.mjs";
 import { extractResinfoSection, parseResinfoSummary } from "../../build/shared/resinfoParser.mjs";
 import {
@@ -47,6 +49,7 @@ import {
 } from "../../build/shared/textDataIo.mjs";
 import { normalizeRegionId, regionIdFromSectorCoordinates } from "../../build/world/paths.mjs";
 import { readDungeonInfoRows } from "../../build/world/assets/dungeonInfo.mjs";
+import { withGameFiles } from "../pipeline/gameFilesFixture.mjs";
 
 test("maintained generated-artifact lifecycle source is visible to version control", () => {
 	const repoRoot = path.resolve( import.meta.dirname, "../../.." );
@@ -136,6 +139,35 @@ test("shared JSON, hash, existence, and atomic publish contracts", async ( t ) =
 	);
 });
 
+test("concurrent saves of one shared build cache leave one whole cache and no temp files", async ( t ) => {
+	const root = await mkdtemp( path.join( os.tmpdir(), "sro-state-json-" ) );
+	t.after( () => rm( root, { recursive: true, force: true } ) );
+	// Two worktrees saving the cache beside the shared tree at once: each
+	// payload is large enough that an in-place write would interleave.
+	const cachePath = path.join( root, "state", "file-hash-cache.json" );
+	const payloads = Array.from( { length: 8 }, ( _, writer ) => ({
+		writer,
+		entries: Object.fromEntries(
+			Array.from( { length: 4000 }, ( _, i ) => [ "k" + i, "v".repeat( 64 ) + writer ] )
+		)
+	}) );
+	await Promise.all( payloads.map( payload => writeStateJson( cachePath, payload ) ) );
+	const saved = JSON.parse( await readFile( cachePath, "utf8" ) );
+	assert.deepEqual( saved, payloads[saved.writer] );
+	assert.deepEqual( await readdir( path.dirname( cachePath ) ), [ "file-hash-cache.json" ] );
+});
+
+test("a state file of raw bytes is replaced whole and leaves no temp file", async ( t ) => {
+	const root = await mkdtemp( path.join( os.tmpdir(), "sro-state-file-" ) );
+	t.after( () => rm( root, { recursive: true, force: true } ) );
+	const target = path.join( root, "pack-member-gzip", "ab", "ab12.gz" );
+	const bytes = Buffer.from( [ 0x1f, 0x8b, 0, 255, 10 ] );
+	assert.equal( await writeStateFile( target, Buffer.from( "older" ) ), true );
+	assert.equal( await writeStateFile( target, bytes ), true );
+	assert.deepEqual( await readFile( target ), bytes );
+	assert.deepEqual( await readdir( path.dirname( target ) ), [ "ab12.gz" ] );
+});
+
 test("superseded generated artifacts move to a recoverable archive with provenance", async ( t ) => {
 	const root = await mkdtemp( path.join( os.tmpdir(), "sro-generated-archive-" ) );
 	t.after( () => rm( root, { recursive: true, force: true } ) );
@@ -171,7 +203,7 @@ test("shared asset paths and region ids preserve each caller's formatting contra
 	assert.equal( publicPathToFile( "/assets/images/icon.png", root ), filePath );
 	assert.equal(
 		toPublicImagePath( "Media_extracted", "Interface\\Guild\\Mark.DDJ" ),
-		"/assets/images/Media_extracted/interface/guild/mark.png"
+		"/assets/images/Media_extracted/interface/guild/mark.texture"
 	);
 	assert.equal(
 		toPublicImagePath( "Map_extracted/tile2d", "Tile.DDJ.PNG", { replaceExtension: false } ),
@@ -183,13 +215,12 @@ test("shared asset paths and region ids preserve each caller's formatting contra
 	assert.throws( () => normalizeRegionId( "region-694e" ), /Invalid 16-bit region id/ );
 });
 
-test("shared concurrency, recursive walking, binary, and dungeon readers retain contracts", async ( t ) => {
+test("shared concurrency, recursive walking and binary readers retain contracts", async ( t ) => {
 	const root = await mkdtemp( path.join( os.tmpdir(), "sro-shared-utils-" ) );
 	t.after( () => rm( root, { recursive: true, force: true } ) );
 
 	await writeFile( path.join( root, "top.JSON" ), "{}" );
 	await writeFile( path.join( root, "ignored.txt" ), "x" );
-	await writeFile( path.join( root, "dungeoninfo.txt" ), '// comment\r\n17 "dungeon\\alpha.dof"\r\n' );
 	const nested = path.join( root, "nested" );
 	await writeFile( path.join( root, "invalid.json" ), "{" );
 	await mkdir( nested );
@@ -206,10 +237,6 @@ test("shared concurrency, recursive walking, binary, and dungeon readers retain 
 		[]
 	);
 	assert.equal( await readJsonOrUndefined( path.join( root, "invalid.json" ) ), undefined );
-	assert.deepEqual( await readDungeonInfoRows( path.join( root, "dungeoninfo.txt" ) ), [
-		{ regionId: 17, dofName: "dungeon\\alpha.dof" }
-	] );
-
 	let active = 0;
 	let maximumActive = 0;
 	const mapped = await mapWithConcurrency( [ 3, 1, 2, 0 ], 2, async ( value, index ) => {
@@ -225,6 +252,86 @@ test("shared concurrency, recursive walking, binary, and dungeon readers retain 
 	const backing = new Uint8Array( [ 9, 1, 2, 3, 8 ] );
 	assert.equal( typedArrayToBase64( backing.subarray( 1, 4 ) ), Buffer.from( [ 1, 2, 3 ] ).toString( "base64" ) );
 	assert.throws( () => typedArrayToBase64( new ArrayBuffer( 2 ) ), /ArrayBuffer view/ );
+});
+
+/*
+================
+dungeonRows
+
+The rows readDungeonInfoRows reads from a game tree of files (game paths
+under Data/dungeon).
+================
+*/
+function dungeonRows( files ) {
+	return withGameFiles( files, () => readDungeonInfoRows() );
+}
+
+test("dungeoninfo rows append the port-only interiors whose DOFs exist", async () => {
+	const table = { "Data/dungeon/dungeoninfo.txt": '// comment\r\n17 "dungeon\\alpha.dof"\r\n' };
+	assert.deepEqual( await dungeonRows( table ), [ { regionId: 17, dofName: "dungeon\\alpha.dof" } ] );
+
+	// Port-only rows ride on file existence (#3295): the Mirror Dimension
+	// interiors join only when the import's DOFs sit beside the table.
+	const jupiter = {
+		...table,
+		"Data/dungeon/jupiter/piety/piety_boss_di.dof": "x",
+		"Data/dungeon/jupiter/hide/hide.dof": "x"
+	};
+	assert.deepEqual( await dungeonRows( jupiter ), [
+		{ regionId: 17, dofName: "dungeon\\alpha.dof" },
+		{ regionId: 32787, dofName: "Dungeon\\jupiter\\piety\\piety_boss_di.dof" },
+		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" }
+	] );
+
+	// The Kalia Hideout row (the later client's dungeoninfo index 25,
+	// region 0x8000 | 25) rides the same existence rule on the Arabia
+	// import's staged DOF (#4134).
+	const arabia = { ...jupiter, "Data/dungeon/Arabia/Bagh_mong/bagh_mong_boss.dof": "x" };
+	assert.deepEqual( await dungeonRows( arabia ), [
+		{ regionId: 17, dofName: "dungeon\\alpha.dof" },
+		{ regionId: 32787, dofName: "Dungeon\\jupiter\\piety\\piety_boss_di.dof" },
+		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" },
+		{ regionId: 25, dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof" }
+	] );
+
+	// The Flame Mountain interior (#4890) is the later clients' dungeon
+	// 18, region 0x8012, and joins only once the GOD import's DOF sits
+	// beside the table: the read above proved its absence adds nothing.
+	const flame = { ...arabia, "Data/dungeon/property/flame/flame.dof": "x" };
+	assert.deepEqual( await dungeonRows( flame ), [
+		{ regionId: 17, dofName: "dungeon\\alpha.dof" },
+		{ regionId: 32787, dofName: "Dungeon\\jupiter\\piety\\piety_boss_di.dof" },
+		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" },
+		{ regionId: 32786, dofName: "Dungeon\\Property\\flame\\flame.dof" },
+		{ regionId: 25, dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof" }
+	] );
+
+	// A row the table itself declares keeps its authored name and is not
+	// appended twice.
+	const authored = {
+		...flame,
+		"Data/dungeon/dungeoninfo.txt": '32787 "authored\\interior.dof"\r\n32786 "authored\\flame.dof"\r\n',
+		"Data/dungeon/jupiter/piety/piety_boss_uno.dof": "x"
+	};
+	assert.deepEqual( await dungeonRows( authored ), [
+		{ regionId: 32787, dofName: "authored\\interior.dof" },
+		{ regionId: 32786, dofName: "authored\\flame.dof" },
+		{ regionId: 32788, dofName: "Dungeon\\jupiter\\piety\\piety_boss_uno.dof" },
+		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" },
+		{ regionId: 25, dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof" }
+	] );
+	// The later clients' authored row names the dungeon by its index with a
+	// service column first (`service index "dof"`): index 18 is sector
+	// 0x8012, the same dungeon as the table's 32786, so the authored row
+	// wins and exactly one row covers 0x8012 (#4890).
+	const later = { ...authored, "Data/dungeon/dungeoninfo.txt": '1\t18\t"Dungeon\\Property\\flame\\flame.dof"\r\n' };
+	assert.deepEqual( await dungeonRows( later ), [
+		{ regionId: 18, dofName: "Dungeon\\Property\\flame\\flame.dof" },
+		{ regionId: 32787, dofName: "Dungeon\\jupiter\\piety\\piety_boss_di.dof" },
+		{ regionId: 32788, dofName: "Dungeon\\jupiter\\piety\\piety_boss_uno.dof" },
+		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" },
+		{ regionId: 25, dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof" }
+	] );
 });
 
 test("shared JMX readers expose one counted-string contract and validate bounds", () => {
@@ -243,6 +350,17 @@ test("shared JMX readers expose one counted-string contract and validate bounds"
 	} );
 	assert.deepEqual( readUInt32Array( counted, 7, 1, "fixture.bsr" ), [ 42 ] );
 	assert.throws( () => readCountedString( counted.subarray( 0, 5 ), 0, "short.bsr" ), /past 5/ );
+
+	// A later writer pads a path with NULs inside the count: the value ends at
+	// the first NUL, the count still places the next field.
+	const padded = Buffer.alloc( 4 + 8 + 4 );
+	padded.writeUInt32LE( 8, 0 );
+	padded.write( "a.bms", 4, "latin1" );
+	padded.writeUInt32LE( 7, 12 );
+	const read = readCountedString( padded, 0, "padded.bsr" );
+	assert.equal( read.value, "a.bms" );
+	assert.equal( read.nextOffset, 12 );
+	assert.equal( padded.readUInt32LE( read.nextOffset ), 7 );
 
 	const primitives = Buffer.alloc( 15 );
 	primitives.writeUInt8( 7, 0 );
@@ -277,7 +395,7 @@ test("JMX names decode as CP949 and asset paths fold ASCII case only", () => {
 	assert.equal( normalizeAssetPath( "ÁÉ/ABC" ), "ÁÉ/abc" );
 	assert.equal(
 		toPublicImagePath( "Media_extracted", "Icon\\ÁB.DDJ" ),
-		"/assets/images/Media_extracted/icon/Áb.png"
+		"/assets/images/Media_extracted/icon/Áb.texture"
 	);
 });
 
@@ -323,6 +441,22 @@ test("shared animation and ResInfo helpers retain authored selection/order", () 
 	assert.deepEqual( pickDefaultSetSoundEvents( bsr, 7, "snd_run1" ), [
 		{ cursorMs: 125, cue: "SND_RUN1" }
 	] );
+
+	// One BAN for every state (the v1.696 devil hat, 2026-11-15): a body
+	// bakes it once as walk; an auxiliary part keeps its stand too.
+	const oneMotion = {
+		animationSets: [ {
+			name: "default",
+			states: [ 0, 1, 7, 14 ].map( ( stateId ) => ({ stateId, animationPath: "hair.ban", trackEvents: [] }) )
+		} ]
+	};
+	assert.deepEqual( defaultMotionClipPaths( oneMotion ), { walk: "hair.ban", run: null, stand: null } );
+	assert.deepEqual( defaultMotionClipPaths( oneMotion, { standSharesWalk: true } ), {
+		walk: "hair.ban",
+		run: null,
+		stand: "hair.ban"
+	} );
+	assert.deepEqual( defaultMotionClipPaths( bsr ).run, "run.ban" );
 
 	const lines = [
 		"Section = Create,0,0,",

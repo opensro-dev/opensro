@@ -30,6 +30,7 @@ const {
 } = await import( "../../src/engine/foundation/gameplay/academy.ts" );
 const {
 	academyHonorBadge,
+	academyHonorHeadText,
 	academyHonorPage,
 	academyHonorPages,
 	academySlotAction
@@ -39,7 +40,7 @@ const { createGameplay } = await import(
 );
 const { uiFixture } = await import( "../helpers/ui-fixture.mjs" );
 
-const empty = { member: false, page: 0, pages: 0, rows: [], request: null, result: null };
+const empty = { member: false, page: 0, pages: 0, rows: [], own: null, request: null, result: null };
 
 /*
 ================
@@ -191,6 +192,21 @@ test("0x72D0 / 0xB2D0 Honor Ranking wire codec and pagination (703070, 771750, 6
 	assert.equal( refused?.honorRanks?.sequence, 1 );
 });
 
+test("Activity Honor 0x3FD5 heads the count column Honor Points; native keeps Graduation (port-only)", () => {
+	const base = defined( academyBootstrap( { academyMember: false } ) );
+	assert.equal( base.honorPointsColumn, undefined );
+	assert.equal( academyHonorHeadText( 24, "Graduation", false ), "Graduation" );
+	const marked = defined( academyPacket( base, { opcode: 0x3fd5, payload: Uint8Array.of( 1 ) } ) );
+	assert.equal( marked.honorPointsColumn, true );
+	assert.equal( academyHonorHeadText( 24, "Graduation", true ), "Honor Points" );
+	assert.equal( academyHonorHeadText( 22, "Guardian", true ), "Guardian", "only the count column is renamed" );
+	const rows = [ { ranking: 1, rank: 1, name: "WeeklyTop", level: 80, maxLevel: 80, graduates: 1234, guild: "" } ];
+	const ranked = defined( academyPacket( marked, { opcode: 0xb2d0, payload: encodeHonorList( rows ) } ) );
+	assert.equal( ranked.honorPointsColumn, true );
+	assert.equal( ranked.honorRanks?.rows[0]?.graduates, 1234 );
+	assert.throws( () => academyPacket( base, { opcode: 0x3fd5, payload: Uint8Array.of( 1, 0 ) } ) );
+});
+
 test("storage keeper always lists Honor Ranking (0x2E); clicking sends 0x72D0 and 0xB2D0 opens the window", () => {
 	for ( const [level, member] of [ [ 1, false ], [ 59, false ], [ 80, true ] ] ) {
 		const { f, commands, step } = storageTalk( level, member );
@@ -258,6 +274,7 @@ test("CIFApprenticeShipSlot button 18 enforces strict > for leader and >= for se
 		entryLevel: 80,
 		model: 1907,
 		offline: false,
+		announced: false,
 		honor: 0,
 		location: ""
 	};
@@ -267,7 +284,7 @@ test("CIFApprenticeShipSlot button 18 enforces strict > for leader and >= for se
 	const app40 = { ...leader, id: 5, name: "App40", kind: 2, level: 40 };
 	const app41 = { ...leader, id: 6, name: "App41", kind: 2, level: 41 };
 	const members = [ leader, sub60, sub61, app39, app40, app41 ];
-	const baseCamp = { member: true, page: 0, pages: 0, rows: [], request: null, result: null, members };
+	const baseCamp = { member: true, page: 0, pages: 0, rows: [], own: null, request: null, result: null, members };
 
 	// Leader view: strict `>` (level > 40 for kind 2, level > 60 for kind 1).
 	const asLeader = { ...baseCamp, localMemberId: 1 };
@@ -320,6 +337,7 @@ test("Academy UI disband, kick, compulsory graduate, leave and Judge graduation 
 		entryLevel: 80,
 		model: 1907,
 		offline: false,
+		announced: false,
 		honor: 0,
 		location: ""
 	};

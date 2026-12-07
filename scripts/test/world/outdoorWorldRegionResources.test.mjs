@@ -18,7 +18,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { verifyOutdoorPayloadContracts } from "../helpers/outdoorRegionPayloadCheck.mjs";
-import { dataExtractedRoot } from "../../build/world/paths.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
 import {
 	OUTDOOR_WORLD_INDEX_PUBLIC_PATH,
 	OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH,
@@ -33,6 +33,9 @@ import {
 	buildWorldRegionCatalogDescriptor,
 	overlayWorldRegionCatalogDescriptor
 } from "../../build/world/buildWorldRegionCatalog.mjs";
+import { publishedGzipJson } from "../../build/shared/compressionUtils.mjs";
+import { sha256Hex } from "../../build/shared/hash.mjs";
+import { openJsonMemberGzip } from "../../build/shared/jsonMemberGzip.mjs";
 
 const sectors = await discoverOutdoorWorldSectors();
 const descriptor = buildOutdoorWorldRegionIndexDescriptor( sectors );
@@ -60,8 +63,8 @@ test("global outdoor discovery admits every complete retail map/navmesh sector",
 	);
 });
 
-test("routing publication keeps loose, Brotli, and gzip schema generations identical", async () => {
-	const tempRoot = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-sidecars-" ) );
+test("routing publication writes the loose index alone; its pack member is derived", async () => {
+	const tempRoot = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-routing-" ) );
 	const indexPath = path.join( tempRoot, "world-regions.json" );
 	const publishedDescriptor = {
 		...buildOutdoorWorldRegionIndexDescriptor( [
@@ -79,24 +82,26 @@ test("routing publication keeps loose, Brotli, and gzip schema generations ident
 			updateCatalog: false,
 			jobs: 1
 		} );
-		const [loose, gzip] = await Promise.all( [
-			readFile( indexPath ),
-			readFile( `${indexPath}.gz` ).then( gunzipSync )
-		] );
+		const loose = await readFile( indexPath );
 
-		// The packed .json.gz is the only published sidecar (PUBLISHED_SIDECAR_SUFFIXES).
-		assert.deepEqual( gzip, loose );
-		assert.equal( JSON.parse( gzip.toString( "utf8" ) ).version, 2 );
-		assert.equal( JSON.parse( gzip.toString( "utf8" ) ).bundleLayout, "one-region-per-bundle" );
+		// No published sidecar: the packs derive the .json.gz member from
+		// these bytes (their published gzip), and loose readers take the raw.
+		await assert.rejects(
+			access( `${indexPath}.gz` ),
+			( error ) => error instanceof Error && "code" in error && error.code === "ENOENT"
+		);
+		const derivation = openJsonMemberGzip( { cacheRoot: path.join( tempRoot, "derivation" ) } );
+		assert.deepEqual( await derivation.derive( loose, sha256Hex( loose ) ), publishedGzipJson( loose ) );
+		assert.equal( JSON.parse( loose.toString( "utf8" ) ).version, 2 );
+		assert.equal( JSON.parse( loose.toString( "utf8" ) ).bundleLayout, "one-region-per-bundle" );
 	} finally {
 		await rm( tempRoot, { recursive: true, force: true } );
 	}
 });
 
 test("global outdoor discovery exactly matches the native mapinfo availability bitmap", async () => {
-	const mapInfo = await readFile(
-		path.join( dataExtractedRoot, "navmesh", "mapinfo.mfo" )
-	);
+	// The availability bitmap as the build reads it: from the archives.
+	const mapInfo = buildGameTree().read( "Data/navmesh/mapinfo.mfo" );
 	assert.equal( mapInfo.subarray( 0, 12 ).toString( "ascii" ), "JMXVMFO 1000" );
 
 	const width = mapInfo.readUInt16LE( 12 );

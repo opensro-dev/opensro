@@ -18,8 +18,12 @@ import { publicRoot } from "../../../../scripts/build/world/paths.mjs";
 import { avatarToGlb } from "../../../../scripts/build/char/exportGlb.mjs";
 
 const load = async path => import( sourceFileUrl( path ).href );
-const { selectPickCandidate, meshUnderRays } = await load( "src/engine/foundation/animation/character-pick.ts" );
+const { selectPickCandidate, meshUnderRays, dropOccludedCandidates, structureMeshDepth, structurePickParts } =
+	await load(
+		"src/engine/foundation/animation/character-pick.ts"
+	);
 const { characterPickVolume } = await load( "src/engine/foundation/animation/character-pick-volume.ts" );
+const { pickVolumeDepth } = await load( "src/engine/foundation/rendering/pick-volume.ts" );
 const { createCharacterPose } = await load( "src/engine/foundation/animation/animation-pose.ts" );
 const { createCharacterDecoder } = await load( "src/engine/runtime/assets/worker/model/character/character.ts" );
 
@@ -71,6 +75,29 @@ test("the nearest box hit wins and an exact-center hit replaces an off-center wi
 	assert.equal( selectPickCandidate( [] ), null );
 });
 
+test("the scenery veto drops a fully occluded candidate and keeps one clear ray (#4125)", () => {
+	const actor = gid => ({ gid, clip: "", time: 0 });
+	// The nearer NPC stands behind a wall: both its hit rays lose to scenery.
+	const walled = {
+		actor: actor( 1 ),
+		hits: [ { ray: 0, depth: .1, distance: 10 }, { ray: 1, depth: .1, distance: 10 } ]
+	};
+	// The farther one peeks past the wall's edge: its center ray is clear.
+	const peeking = {
+		actor: actor( 2 ),
+		hits: [ { ray: 0, depth: .2, distance: 20 }, { ray: 4, depth: .2, distance: 20 } ]
+	};
+	const visible = ray => ray === 4;
+	assert.deepEqual( dropOccludedCandidates( [ walled, peeking ], visible ).map( c => c.actor.gid ), [ 2 ] );
+	// The visible farther candidate wins over the nearer occluded one.
+	assert.equal( selectPickCandidate( dropOccludedCandidates( [ walled, peeking ], visible ) ).gid, 2 );
+	// Nothing occluded keeps every candidate in actor order (selection
+	// over the kept set is the native rule the first test pins).
+	assert.deepEqual( dropOccludedCandidates( [ walled, peeking ], () => true ).map( c => c.actor.gid ), [ 1, 2 ] );
+	// Everything occluded leaves nothing to select.
+	assert.equal( selectPickCandidate( dropOccludedCandidates( [ walled, peeking ], () => false ) ), null );
+});
+
 test("a giant's empty rest-pose box does not confirm its mesh; its body does", () => {
 	const brontes = model( "/assets/npc/mob/europe/kyklopess.material-1.glb" );
 	const box = characterPickVolume( brontes ), pose = createCharacterPose( brontes );
@@ -106,4 +133,22 @@ test("the pick box is the base resource's authored box, carried into model space
 	const decoded = decodeGlb( Buffer.from( glb ) );
 	assert.deepEqual( decoded.aggregateBox, [ -8, 0, -1, 9, 18, 2 ] );
 	assert.deepEqual( characterPickVolume( decoded ), [ -8, 0, -1, 9, 18, 2 ] );
+});
+
+test("a battle camp takes a click on its tent, never on the ground inside its ring", () => {
+	// headquarters_01.bsr's box1 spans the whole ring of stakes (about 240
+	// by 260); the owner's hand test wants a ground click inside the ring to
+	// walk (character-pick.ts structureMeshDepth, an inference).
+	const camp = model( "/assets/npc/artifact/guild/headq/headquarters_01.glb" );
+	const box = characterPickVolume( camp ), parts = structurePickParts( camp );
+	for ( const [x, z] of [ [ 90, 0 ], [ -90, 0 ], [ 0, 90 ], [ 70, -70 ] ] ) {
+		const floor = downRay( x, z );
+		assert.notEqual( pickVolumeDepth( floor, box, IDENTITY ), null, `the box misses (${x}, ${z})` );
+		assert.equal(
+			structureMeshDepth( floor, parts, IDENTITY ),
+			null,
+			`the ring floor at (${x}, ${z}) took the click`
+		);
+	}
+	assert.notEqual( structureMeshDepth( downRay( 0, 0 ), parts, IDENTITY ), null, "the tent took no click" );
 });

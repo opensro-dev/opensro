@@ -129,7 +129,7 @@ TestRandomAssignedGroupDistinctnessAndExhaustion
 */
 func TestRandomAssignedGroupDistinctnessAndExhaustion(t *testing.T) {
 	c := consumableCatalog{groups: map[int][]groupDrop{1: {{"A", 1}, {"B", 1}}}, random: map[string][]assignedRandom{"M": {{Monster: "M", Group: 1, Distinct: true, Min: 2, Max: 2, Probability: 1}}}}
-	got := c.assigned("M", 8, zeroRoll)
+	got := c.assigned("M", 8, talismanPolicy{}, zeroRoll)
 	if len(got) != 2 || got[0].Codename != "A" || got[1].Codename != "B" {
 		t.Fatalf("distinct draw: %+v", got)
 	}
@@ -138,12 +138,12 @@ func TestRandomAssignedGroupDistinctnessAndExhaustion(t *testing.T) {
 	}
 	c.random["M"][0].Distinct = false
 	c.random["M"][0].Min, c.random["M"][0].Max = 3, 3
-	got = c.assigned("M", 8, zeroRoll)
+	got = c.assigned("M", 8, talismanPolicy{}, zeroRoll)
 	if len(got) != 3 || got[2].Codename != "A" {
 		t.Fatal("repeatable group lost copies")
 	}
 	c.groups[1] = []groupDrop{{"A", 0.0000001}}
-	got = c.assigned("M", 8, zeroRoll)
+	got = c.assigned("M", 8, talismanPolicy{}, zeroRoll)
 	if len(got) != 3 {
 		t.Fatal("rare admitted group lost rewards", got)
 	}

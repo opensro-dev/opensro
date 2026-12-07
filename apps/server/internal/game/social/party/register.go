@@ -28,7 +28,9 @@ ConsentArm is one PEER invitation lane on the SHARED 0x3393 opcode
 (guild today; mentor/TC type 9 when it ships). The party lane owns
 the single hub registration, and a C->S reply routes to whichever
 lane holds the answering character's outstanding invitation - the
-reply cannot name its subsystem: the party composers 6FDE80/6FE050
+reply cannot name its subsystem: the party composers
+NetClient_SendPartyFormRefuse3393/
+NetClient_SendPartyJoinRefuse3393
 accept with {01 01}, the guild accept is the byte-identical {01 01},
 and the guild refuse's first byte is a RESULT code 2, never a type.
 Implemented STRUCTURALLY (internal/game/social/guild's InviteRuntime) because the
@@ -65,22 +67,26 @@ readers, which overstate a +HP member as full.
 */
 type MemberVitals func(divisionID string, character *enterworld.Character) (currentHP, maxHP, currentMP, maxMP int64)
 
+// MemberGuild names a character's guild for the party window's GUILD NAME
+// column: "" for a member of no guild (or a dangling guild link).
+type MemberGuild func(divisionID string, character *enterworld.Character) string
+
 // LivePose reads a character's live world position (the movement owner's
 // interpolated spawn), which the native invite range gate measures.
 type LivePose func(divisionID string, character *enterworld.Character) simulation.Spawn
 
 const (
-	// playerHitRange is CGObjChar_CheckHitRange's (4A8E10) range for a
-	// target whose vtable+0x1C CGObjChar_IsPlayer holds.
+	// playerHitRange is the reference server's hit-range check's range for a
+	// target whose vtable+0x1C player test holds.
 	playerHitRange = 600
-	// inviteWrongTarget and inviteTooFar are 4A8E10's results 3 (wrong
+	// inviteWrongTarget and inviteTooFar are the hit-range check's results 3 (wrong
 	// class or not same-plane adjacent sectors) and 4 (beyond the range).
-	// CGObjPC_OnPartyFormRequest (5143B0) returns them in the request's
+	// The reference server's party form request returns them in the request's
 	// error ack; the client shows 0x200+code: 515 invalid target, 516 too far.
 	inviteWrongTarget uint8 = 3
 	inviteTooFar      uint8 = 4
-	// proposerUnable and proposerTooLow are CGObjPC_ValidatePartyFormation's
-	// (513F90) 0x2C09 (the proposer is not alive) and 0x2C0A (level below
+	// proposerUnable and proposerTooLow are the reference server's party formation
+	// check's 0x2C09 (the proposer is not alive) and 0x2C0A (level below
 	// minCreatorLevel); the client shows 0x200+code, 0x20A being
 	// UIIT_MSG_PARTYERR_TOO_LOW_CREATOR_LEVEL. 0x209 has no notice.
 	proposerUnable  uint8 = 0x09
@@ -100,6 +106,7 @@ type Runtime struct {
 	registry     *Registry
 	consentArms  []ConsentArm
 	memberVitals MemberVitals
+	memberGuild  MemberGuild
 	livePose     LivePose
 	updates      memberUpdateState
 	// PartyChanged reports a committed membership change (a join
@@ -107,6 +114,13 @@ type Runtime struct {
 	// instance lane's party-status event (wiring installs it; nil in
 	// detached tests).
 	PartyChanged func(divisionID, name string)
+	// CanPartyWithRuntimeActor reports whether a player is allowed to invite or
+	// auto-party with a runtime-only (AI caravan) character.
+	CanPartyWithRuntimeActor func(divisionID, playerName, actorName string) bool
+	// TargetBusy reports a character held busy (a Battle Arena flag
+	// action of theirs); a busy invite target is refused
+	// (targetBusyRefusal). Nil in detached tests.
+	TargetBusy func(divisionID string, target *enterworld.Character) bool
 }
 
 // NewRuntime builds the lane over a fresh in-memory registry. Construct
@@ -161,6 +175,20 @@ func (r *Runtime) UseMemberVitals(fn MemberVitals) {
 
 /*
 ==================
+UseMemberGuild
+
+UseMemberGuild installs the guild-name read roster rows carry in mask bit
+0x40. Without it rows carry no guild bit and the window shows <No guild>.
+==================
+*/
+func (r *Runtime) UseMemberGuild(fn MemberGuild) {
+	if r != nil {
+		r.memberGuild = fn
+	}
+}
+
+/*
+==================
 UseLivePose
 
 UseLivePose installs the live position read the invite range gate uses.
@@ -178,7 +206,7 @@ func (r *Runtime) UseLivePose(fn LivePose) {
 ==================
 inviteRange
 
-CGObjChar_CheckHitRange (4A8E10) as CGObjPC_OnPartyFormRequest (5143B0)
+The reference server's hit-range check, as its party form request
 calls it for the proposed member: same plane and adjacent sectors, then
 the 3D distance within the player class range. 0 admits; otherwise the
 native result code for the refusal ack.
@@ -196,7 +224,7 @@ func (r *Runtime) inviteRange(divisionID string, actor, target *enterworld.Chara
 		monster.Pose{RegionID: from.RegionID, X: from.X, Y: from.Y, Z: from.Z},
 		monster.Pose{RegionID: to.RegionID, X: to.X, Y: to.Y, Z: to.Z},
 	)
-	// 4A8E10 refuses when the range is below the distance.
+	// The reference server refuses when the range is below the distance.
 	if playerHitRange < distance {
 		return inviteTooFar
 	}
@@ -275,6 +303,13 @@ func findCharacterByGid(deps Dependencies, divisionID string, gid uint32) *enter
 			return characterSnapshot(deps, divisionID, candidate)
 		}
 	}
+	if gid > domain.PlayerGIDBase {
+		if lookup, ok := deps.(domain.CharacterLookup); ok {
+			if candidate := lookup.CharacterByID(divisionID, int64(gid-domain.PlayerGIDBase)); candidate != nil && enterworld.ObjectIDForCharacter(candidate) == gid {
+				return characterSnapshot(deps, divisionID, candidate)
+			}
+		}
+	}
 	return nil
 }
 
@@ -290,6 +325,11 @@ the fold stays defensive like the community lane's).
 func findCharacterByName(deps Dependencies, divisionID, name string) *enterworld.Character {
 	for _, candidate := range deps.CharactersForDivision(divisionID) {
 		if candidate != nil && strings.EqualFold(candidate.Name, name) {
+			return characterSnapshot(deps, divisionID, candidate)
+		}
+	}
+	if lookup, ok := deps.(domain.CharacterLookup); ok {
+		if candidate := lookup.CharacterByName(divisionID, name); candidate != nil {
 			return characterSnapshot(deps, divisionID, candidate)
 		}
 	}
@@ -340,16 +380,20 @@ func (r *Runtime) memberRowFor(divisionID string, character *enterworld.Characte
 	if character == nil {
 		return row
 	}
-	// A suited member shows as its job alias (5BAE80); the registry still
+	// A suited member shows as its job alias (reference server); the registry still
 	// keys members by their own names.
 	row.Name = enterworld.PartyMemberName(character)
-	// CSkillManager_CalculateBuffMasteryBonus (0x5A1890) computes the two
+	// The reference server's buff mastery bonus computes the two
 	// best trained masteries for every native member row; the pair rides
 	// mask bit 8 on roster, match and update rows alike. A row built from a
 	// vanished character record has nothing to compute and stays bare.
 	row.Masteries = true
 	row.PrimaryMastery, row.SecondaryMastery = domain.TopMasteries(character.Masteries)
 	row.ModelRefID = r.deps.CharacterModelRef(character)
+	if r.memberGuild != nil {
+		row.Guilded = true
+		row.Guild = r.memberGuild(divisionID, character)
+	}
 	if character.Level != nil && *character.Level >= 1 {
 		level := *character.Level
 		if level > 0xFF {
@@ -367,11 +411,7 @@ func (r *Runtime) memberRowFor(divisionID string, character *enterworld.Characte
 		currentMP = enterworld.CurrentMP(character)
 	}
 	row.StatusNibbles = VitalStatusNibbles(currentHP, maxHP, currentMP, maxMP)
-	world := enterworld.WorldStateForCharacter(character, enterworld.ResolveCharacterRaceKey(character))
-	row.Region = uint16(world.Spawn.RegionID)
-	row.PosX = int16(world.Spawn.X)
-	row.PosY = int16(world.Spawn.Y)
-	row.PosZ = int16(world.Spawn.Z)
+	row.Region, row.PosX, row.PosY, row.PosZ = r.memberPosition(divisionID, character)
 	return row
 }
 
@@ -416,12 +456,34 @@ func sendPartySeed(s *transport.Session, myMemberID uint32, snapshot Snapshot, r
 
 /*
 ==================
+reseedMember
+
+Sends a member's own party to one session again: the seed pair a join
+sends, built from the registry's current party. A character in no party
+gets nothing.
+==================
+*/
+func (r *Runtime) reseedMember(s *transport.Session, divisionID, name string) {
+	snapshot, partied := r.registry.PartyOf(divisionID, name)
+	if !partied {
+		return
+	}
+	for _, member := range snapshot.Members {
+		if member.Name == name {
+			sendPartySeed(s, member.MemberID, snapshot, r.rosterRows(divisionID, snapshot))
+			return
+		}
+	}
+}
+
+/*
+==================
 handleInvite
 
 handleInvite applies one 0x70D5 create proposal: resolve the target by
 world gid within the actor's division, refuse silently (self, unknown,
 offline, either side already partied), then PROMPT the target with
-0x3393 {u8 1, u32 inviterGid} (the sub_7644e0 party arm) and park the
+0x3393 {u8 1, u32 inviterGid} (the CPSMission_OnConfirmBoxPrompt0x3393 party arm) and park the
 proposal in the pending-invitation table. NOTHING commits here - the
 party forms only when the target's 0x3393 accept consent arrives.
 ==================
@@ -458,9 +520,23 @@ func (r *Runtime) handleInvite(s *transport.Session, opcode uint16, payload []by
 		_ = s.Send(OpCreatePartyAck, []byte{2, code})
 		return
 	}
+	if code := r.targetBusyRefusal(divisionID, target); code != 0 {
+		log.Debugf("party: 0x70D5 (invite) refused for %s: %s is busy", actor.Name, target.Name)
+		_ = s.Send(OpCreatePartyAck, []byte{2, code})
+		return
+	}
 	if _, partied := r.registry.PartyOf(divisionID, target.Name); partied {
 		log.Debugf("party: 0x70D5 (invite) refused for %s: target already in a party", actor.Name)
 		_ = s.Send(OpCreatePartyAck, []byte{2, 0x18})
+		return
+	}
+	if code := eventTeamRefusal(actor, target); code != 0 {
+		log.Debugf("party: 0x70D5 (invite) refused for %s: %s is on another arena team", actor.Name, target.Name)
+		_ = s.Send(OpCreatePartyAck, []byte{2, code})
+		return
+	}
+	if target.RuntimeOnly {
+		r.acceptRuntimeActorFormInvite(s, divisionID, actor, target, request.OptionBits)
 		return
 	}
 	if r.proposalPending(divisionID, target.Name) {
@@ -479,37 +555,11 @@ func (r *Runtime) handleInvite(s *transport.Session, opcode uint16, payload []by
 
 /*
 ==================
-proposerRefusal
-
-CGObjPC_ValidatePartyFormation (513F90), which CGObjPC_OnPartyFormRequest
-(5143B0) runs before it reads the target: a proposer that is not alive
-(life state, CGObjChar_GetLifeStateByte 485EE0, other than 1) or below
-level 5 (CGObjChar_GetLevel 4A6870) cannot form a party. 0 admits.
-
-Its other gates do not reach the port. INFERENCE: the operation mask
-0x1000 (CGObjPC_HasOperationMask 4DDD30, 0x2C19) is a quest operation
-bit, and no v1.150 quest sets it (quest definitions admit only 0x60000).
-The body state bytes +4/+6/+7 (0x2C09) have no proven meaning yet; the
-port leaves them open rather than guess a refusal.
-==================
-*/
-func proposerRefusal(actor *enterworld.Character) uint8 {
-	if !enterworld.CharacterAlive(actor) {
-		return proposerUnable
-	}
-	if actor.Level == nil || *actor.Level < minCreatorLevel {
-		return proposerTooLow
-	}
-	return 0
-}
-
-/*
-==================
 handleJoinInvite
 
 handleJoinInvite applies one 0x751A in-party proposal: the actor must
 be partied and privileged (leader, or the party's join-anyone option
-- the same gate the client dispatch sub_5b78e0 takes), the target
+- the same gate the client dispatch CIFParty_OnFormPartyClicked takes), the target
 resolvable, online and partyless, the roster under its experience-mode
 capacity. The target gets a 0x3393 type-3 prompt (formation uses type 2);
 the join commits only on their accept consent.
@@ -556,9 +606,14 @@ func (r *Runtime) handleJoinInvite(s *transport.Session, opcode uint16, payload 
 		_ = s.Send(OpPartyJoinInviteAck, []byte{2, code})
 		return
 	}
+	if code := r.targetBusyRefusal(divisionID, target); code != 0 {
+		log.Debugf("party: 0x751A (join-invite) refused for %s: %s is busy", actor.Name, target.Name)
+		_ = s.Send(OpPartyJoinInviteAck, []byte{2, code})
+		return
+	}
 	if targetParty, partied := r.registry.PartyOf(divisionID, target.Name); partied {
 		log.Debugf("party: 0x751A (join-invite) refused for %s: target already in a party", actor.Name)
-		// Research server 514063..51407C compares party IDs: same ->
+		// The reference server compares party IDs: same ->
 		// 2C12, different -> 2C18. Client 75B100 reads a BYTE on B51A;
 		// category 2 independently pins existing/other-party member text.
 		code := byte(0x18)
@@ -566,6 +621,15 @@ func (r *Runtime) handleJoinInvite(s *transport.Session, opcode uint16, payload 
 			code = 0x12
 		}
 		_ = s.Send(OpPartyJoinInviteAck, []byte{2, code})
+		return
+	}
+	if code := eventTeamRefusal(actor, target); code != 0 {
+		log.Debugf("party: 0x751A (join-invite) refused for %s: %s is on another arena team", actor.Name, target.Name)
+		_ = s.Send(OpPartyJoinInviteAck, []byte{2, code})
+		return
+	}
+	if target.RuntimeOnly {
+		r.acceptRuntimeActorJoinInvite(s, divisionID, snapshot, actor, target)
 		return
 	}
 	if r.proposalPending(divisionID, target.Name) {
@@ -588,8 +652,9 @@ handleInvitationConsent
 handleInvitationConsent applies one C->S 0x3393 {u8, u8} reply. The
 opcode is the SHARED invitation multiplex and the reply does NOT name
 its subsystem: party accepts use {01 01}, the
-guild accept (sub_6971b0 case 0xc @0x006975c3) is the byte-identical
-{01 01}, and the guild refuse {02 16} (@0x00697616) carries a RESULT
+guild accept (CGInterface_OnMsgBoxResult case 0xc) is the
+byte-identical
+{01 01}, and the guild refuse {02 16} carries a RESULT
 code first, never a type - so the router resolves ownership by WHO
 HOLDS the answering character's outstanding invitation. At most one
 lane holds one at a time: no lane proposes while another's proposal
@@ -634,7 +699,7 @@ proposalPending
 
 A player holds one unanswered proposal of any kind: the transaction
 manager keys them by the answering player and refuses a second
-(TransactionMgr_InsertUnique 46F420). Replies stay routable because
+(it inserts uniquely). Replies stay routable because
 at most one lane ever holds a pending for a character.
 ==================
 */
@@ -654,9 +719,9 @@ func (r *Runtime) proposalPending(divisionID, targetName string) bool {
 ==================
 refuseBusyTarget
 
-A refused submit fails the proposal with reason 2 (Transaction_Submit-
-OrReject 4E7337): PartyProposal_NotifyFormationFailure / JoinFailure
-(5BE9B0 / 5BEA20) answer the proposer on its request ack and the target
+A refused submit fails the proposal with reason 2 (the reference server's
+transaction submit): its formation and join failure notices
+answer the proposer on its request ack and the target
 on its party ack, both {2, 2}. Client category 2 code 2 is the native
 generic refusal notice.
 ==================
@@ -688,7 +753,7 @@ func (r *Runtime) resolveInviteTarget(divisionID string, actor *enterworld.Chara
 		return nil, nil, "target is delete-pending"
 	}
 	targetSession, online := r.sessionByName(divisionID, target.Name)
-	if !online {
+	if !online && !target.RuntimeOnly {
 		return nil, nil, "target is offline"
 	}
 	return target, targetSession, ""
@@ -700,7 +765,8 @@ handleLeave
 
 handleLeave applies one 0x704F request - the empty-body frame whose
 leave-vs-dissolve split the server decides by leadership (the
-sub_6fdc30 fold's note): the leader leaving BREAKS the party (0x3E58
+NetClient_SendPartyLeave704F fold's note): the leader leaving
+BREAKS the party (0x3E58
 type-1 to every member including the initiator - full clear + the
 BROKEN guide); a member leaving emits type-3 SECEDE to everyone (the
 leaver's own is-me split full-clears their client), and a departure
@@ -769,10 +835,16 @@ so the honest posture is the same departure a disconnect takes
 party state does not survive the player's transport).
 
 A resumed transport is not a session boundary: it re-enters the same
-character on the same session (s.Rebound), the client keeps its party
-across that entry as it does across a teleport, and the member stays.
+character on the same session (s.Rebound), and the member stays.
 Dropping here left the resumed client holding a party the server had
-dissolved. A nil session (detached callers) is a new admission.
+dissolved. The resumed session is re-seeded with its party (#4419): the
+client keeps its roster only when it still held a world at the resume
+(world.ts resumedTransport), so a reload inside the resume grace starts
+from an empty roster and painted every member as a stranger. This hook
+runs from game-ready, after the bootstrap frames, so the seed cannot
+race their order, and the client applies it idempotently (0x35D6
+replaces the roster). A nil session (detached callers) is a new
+admission.
 ==================
 */
 func (r *Runtime) WorldBound(s *transport.Session, divisionID string, character *enterworld.Character) {
@@ -786,6 +858,7 @@ func (r *Runtime) WorldBound(s *transport.Session, divisionID string, character 
 		log.Debugf("party: %s re-entered the world; stale pending invitation dropped", character.Name)
 	}
 	if s != nil && s.Rebound() {
+		r.reseedMember(s, divisionID, character.Name)
 		return
 	}
 	if r.dropMember(divisionID, character.Name, PartyLeaveReasonLogout, nil) {
@@ -834,10 +907,11 @@ func (r *Runtime) SessionClosed(s *transport.Session) {
 dropMember
 
 dropMember applies one departure and fans the pinned frames out:
-leader gone -> 0x3E58 type-1 BROKEN to everyone (the native
-leader-leave dissolve); member gone -> type-3 {id, reason} to
-everyone (is-me clears the leaver), plus type-1 to the remainder
-when the roster fell below two. leaverSession carries the initiator's
+type-3 {id, reason} to everyone (is-me clears the leaver), then
+type-1 BROKEN to the remainder when the roster fell below two, or
+type-9 LEADER DELEGATE when the leader left and the lead passed on
+(#3438). A leader leaving a two-member party sends only BROKEN, as
+before. leaverSession carries the initiator's
 own session for the 0x704F path (nil on the disconnect hooks - the
 leaver is gone and receives nothing). Reports whether a departure
 applied.
@@ -848,7 +922,7 @@ func (r *Runtime) dropMember(divisionID, name string, reason uint8, leaverSessio
 	if refusal != "" {
 		return false
 	}
-	if outcome.WasLeader {
+	if outcome.WasLeader && outcome.Dissolved {
 		broken := EncodePartyBroken3E58()
 		if leaverSession != nil {
 			_ = leaverSession.Send(OpPartyUpdate, broken)
@@ -867,6 +941,11 @@ func (r *Runtime) dropMember(divisionID, name string, reason uint8, leaverSessio
 	}
 	r.notifyDeparture(divisionID, outcome, leaveFrame)
 	r.notePartyChanged(divisionID, outcome)
+	if !r.partyHasHumanMember(divisionID, outcome.Others) {
+		for _, member := range outcome.Others {
+			r.dropMember(divisionID, member.Name, PartyLeaveReasonLogout, nil)
+		}
+	}
 	return true
 }
 
@@ -896,11 +975,13 @@ notifyDeparture
 notifyDeparture pushes one member's removal to every remaining
 pre-departure member: the type-3 frame first (the row removal +
 reason toast), then the type-1 BROKEN when the departure dissolved
-the remainder.
+the remainder, or the type-9 LEADER DELEGATE naming the successor
+when the leader left.
 ==================
 */
 func (r *Runtime) notifyDeparture(divisionID string, outcome LeaveOutcome, leaveFrame []byte) {
 	broken := EncodePartyBroken3E58()
+	delegate := EncodePartyDelegate3E58(outcome.Successor.MemberID)
 	for _, member := range outcome.Others {
 		peer, online := r.sessionByName(divisionID, member.Name)
 		if !online {
@@ -909,6 +990,8 @@ func (r *Runtime) notifyDeparture(divisionID string, outcome LeaveOutcome, leave
 		_ = peer.Send(OpPartyUpdate, leaveFrame)
 		if outcome.Dissolved {
 			_ = peer.Send(OpPartyUpdate, broken)
+		} else if outcome.WasLeader {
+			_ = peer.Send(OpPartyUpdate, delegate)
 		}
 	}
 }

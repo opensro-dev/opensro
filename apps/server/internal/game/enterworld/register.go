@@ -10,13 +10,14 @@ package enterworld
 import (
 	"time"
 
-	"encoding/json"
 	"strings"
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/cluster/shard"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/title"
+	"opensro.online/server/internal/platform/jsonscratch"
 	"opensro.online/server/internal/transport"
 )
 
@@ -47,10 +48,22 @@ EnterWorldBlob
 ================
 */
 func EnterWorldBlob(result *BootstrapResult) ([]byte, error) {
-	return json.Marshal(enterWorldBlob{
+	return marshalBlob(plainBlobValue(result))
+}
+
+/*
+================
+plainBlobValue
+
+The plain blob's one shape, shared by EnterWorldBlob and the borrowed
+per-entry path (browserEntryPayload).
+================
+*/
+func plainBlobValue(result *BootstrapResult) enterWorldBlob {
+	return enterWorldBlob{
 		V:         EnterWorldBlobVersion,
 		Bootstrap: result.blobView(),
-	})
+	}
 }
 
 // browserEntryPayload is shared by first entry and resident-world replacement.
@@ -61,17 +74,24 @@ browserEntryPayload
 ================
 */
 func browserEntryPayload(result *BootstrapResult, references *BrowserReferences) ([]byte, error) {
+	// The blob is borrowed from the pooled scratch and copied exactly
+	// once, by EncodeEnterWorldResult into the envelope; the owned
+	// encoders above would clone it first for bytes nobody keeps.
+	scratch := blobScratchPool.Get().(*jsonscratch.Scratch)
 	var blob []byte
 	var err error
 	if references != nil {
-		blob, err = referenceEnterWorldBlob(result, references)
+		blob, err = scratch.Marshal(referenceBlobValue(result, references))
 	} else {
-		blob, err = EnterWorldBlob(result)
+		blob, err = scratch.Marshal(plainBlobValue(result))
 	}
 	if err != nil {
+		releaseBlobScratch(scratch)
 		return nil, err
 	}
-	return transport.EncodeEnterWorldResult(transport.EnterWorldResult{OK: true, Blob: blob}), nil
+	payload := transport.EncodeEnterWorldResult(transport.EnterWorldResult{OK: true, Blob: blob})
+	releaseBlobScratch(scratch)
+	return payload, nil
 }
 
 // EnterWorldOutcome is HandleEnterWorld's transport-agnostic answer: the
@@ -87,6 +107,13 @@ type EnterWorldOutcome struct {
 	// (only meaningful when OK).
 	DivisionID    string
 	CharacterName string
+	// SessionConstants is the constants digest the entry answer carried
+	// (#4421); the hub marks it on the session once the answer is out.
+	SessionConstants string
+	// FullConstants reports the answer carried the constant sections
+	// (#4421): the tab took them fresh, so its commerce-seed mark is
+	// cleared and the next game-ready publishes the seed again.
+	FullConstants bool
 	// ResultPayload is the encoded OpEnterWorldResult payload.
 	ResultPayload []byte
 	// Frames are the bootstrap packets as native frames.
@@ -113,20 +140,53 @@ handleEnterWorldWithDiagnostics
 ================
 */
 func handleEnterWorldWithDiagnostics(deps *Deps, payload []byte, session string) EnterWorldOutcome {
+	result, failure, ok := buildEnterWorld(deps, payload)
+	if !ok {
+		return failure
+	}
+	return encodeEnterWorld(deps, result, session)
+}
+
+/*
+================
+buildEnterWorld
+
+Decode and Build only: the snapshot the publication gate orders
+against tick commits. The encode that follows reads nothing but the
+detached result, so the enter handler releases the gate between the
+two (RegisterEnterWorld).
+================
+*/
+func buildEnterWorld(deps *Deps, payload []byte) (*BootstrapResult, EnterWorldOutcome, bool) {
 	decoded, err := transport.DecodeEnterWorld(payload)
 	if err != nil {
 		failure := Failure(nativeErrorInvalidRequest, "malformedEnterWorld")
-		return enterWorldFailureOutcome(failure)
+		return nil, enterWorldFailureOutcome(failure), false
 	}
 	result := Build(deps, BootstrapRequest{
 		DivisionID:    decoded.Division,
 		CharacterName: decoded.CharName,
+		// The constants digest the tab states it already holds (#4421).
+		SessionConstants: decoded.SessionConstants,
 	})
 	if result.NativeResult != 1 {
-		return enterWorldFailureOutcome(result)
+		return nil, enterWorldFailureOutcome(result), false
 	}
+	return result, EnterWorldOutcome{}, true
+}
+
+/*
+================
+encodeEnterWorld
+
+Marshal the detached result, adopt what it presents and assemble the
+outcome. Touches no live record but its own doors (the adoption, the
+login stamp), so it may run after the publication gate is released.
+================
+*/
+func encodeEnterWorld(deps *Deps, result *BootstrapResult, session string) EnterWorldOutcome {
 	result.DiagnosticSessionID = session
-	resultPayload, err := browserEntryPayload(result, deps.BrowserReferences)
+	resultPayload, err := deps.entryPayload(result)
 	if err != nil {
 		failure := Failure(nativeErrorInvalidRequest, "blobEncodeFailed")
 		return enterWorldFailureOutcome(failure)
@@ -135,12 +195,18 @@ func handleEnterWorldWithDiagnostics(deps *Deps, payload []byte, session string)
 	deps.adoptEncodedInventory(result)
 	// Port-only, not native: the community site's player database shows the
 	// latest login (Character.LastLoginAtMs). Teleport re-entries do not count.
+	// The same stamp restarts the time-online clock (#2675): anchoring here,
+	// in the login door, means a crashed session's un-credited tail is never
+	// credited late and no span is ever counted twice.
 	if loggedIn != nil {
 		at := time.Now()
 		if deps.Now != nil {
 			at = deps.Now()
 		}
-		deps.Mutate(loggedIn, "last-login", func() { loggedIn.LastLoginAtMs = at.UnixMilli() })
+		deps.Mutate(loggedIn, "last-login", func() {
+			loggedIn.LastLoginAtMs = at.UnixMilli()
+			loggedIn.AnchorOnline(at.UnixMilli())
+		})
 	}
 	characterName := ""
 	if result.Character != nil {
@@ -149,7 +215,7 @@ func handleEnterWorldWithDiagnostics(deps *Deps, payload []byte, session string)
 	// The community seeds (empty friend roster / letter list) ride AFTER
 	// the bootstrap sequence, on the transport outcome only: Build's
 	// Packets are a frozen fixture contract, and the client's community
-	// folds (0x3769 sub_75ac30 / 0xB3CD sub_75cef0) dispatch fine once
+	// folds (client 0x3769 75AC30 / 0xB3CD 75CEF0) dispatch fine once
 	// the mission packet owner is live, which the preceding entered
 	// flush guarantees. A fresh slice - appending onto result.Packets
 	// would alias the envelope's backing array.
@@ -160,6 +226,9 @@ func handleEnterWorldWithDiagnostics(deps *Deps, payload []byte, session string)
 		// table, which is keyed by division + character id.
 		seeds = deps.CommunitySeedFramesFor(result.DivisionID, result.Character)
 	}
+	if deps.EntryEventFrames != nil {
+		seeds = append(seeds, deps.EntryEventFrames(result.DivisionID, result.Character)...)
+	}
 	if len(seeds) > 0 {
 		combined := make([]Packet, 0, len(frames)+len(seeds))
 		combined = append(combined, frames...)
@@ -167,12 +236,14 @@ func handleEnterWorldWithDiagnostics(deps *Deps, payload []byte, session string)
 		frames = combined
 	}
 	return EnterWorldOutcome{
-		OK:            true,
-		DivisionID:    result.DivisionID,
-		CharacterName: characterName,
-		ResultPayload: resultPayload,
-		Frames:        frames,
-		Result:        result,
+		OK:               true,
+		DivisionID:       result.DivisionID,
+		CharacterName:    characterName,
+		SessionConstants: result.SessionConstants,
+		FullConstants:    !result.OmitSessionConstants,
+		ResultPayload:    resultPayload,
+		Frames:           frames,
+		Result:           result,
 	}
 }
 
@@ -209,6 +280,50 @@ func packetBytes(p Packet) []byte {
 	return out
 }
 
+// defaultSlowEnterThreshold is the handler duration that earns the
+// "bootstrap: slow enter world" phase log when deps.SlowEnterThreshold
+// is unset. Completed entries in production finish in well under a
+// second; five seconds sits far above the worst legitimate build and
+// far below the client's own admission patience, so a firing line
+// always names a real wait.
+const defaultSlowEnterThreshold = 5 * time.Second
+
+// defaultGateWaitBound is the publication-gate wait that abandons an
+// entry when deps.GateWaitBound is unset. A legitimate gate hold is
+// another entry's build and publish, sub-second even in the slowest
+// measured entries; ten seconds is the client's own admission
+// patience, so a wait past it is a wedge, not slowness, and the entry
+// is worth more as a log line than as a silently parked handler.
+const defaultGateWaitBound = 10 * time.Second
+
+/*
+================
+acquireEnterGate
+
+Take the division publication gate for one entry, giving up when the
+session closes or the bound passes. The gate is taken before scene
+admission, so a handler parked on it is invisible to both the
+bootstrap watchdog and the slow-entry log; abandoning the entry
+unanswered leaves the wait in the log instead, and the client
+retries. The deferred taker still releases the gate when it frees,
+so an abandoned wait never wedges the queue behind it.
+================
+*/
+func acquireEnterGate(lock func(string, string) func(), division string, done <-chan struct{}, bound time.Duration) (func(), bool) {
+	acquired := make(chan func(), 1)
+	go func() { acquired <- lock(division, "enterWorld") }()
+	timer := time.NewTimer(bound)
+	defer timer.Stop()
+	select {
+	case unlock := <-acquired:
+		return unlock, true
+	case <-done:
+	case <-timer.C:
+	}
+	go func() { (<-acquired)() }()
+	return nil, false
+}
+
 // RegisterEnterWorld registers the OpEnterWorld (0x0006) handler: decode,
 // bootstrap, answer OpEnterWorldResult (0x0007), bind the session identity,
 // then push the bootstrap packets as native frames in order. All frames ride
@@ -224,24 +339,79 @@ RegisterEnterWorld
 func RegisterEnterWorld(hub *transport.Hub, deps *Deps) {
 	hub.Handle(transport.OpEnterWorld, func(s *transport.Session, _ uint16, payload []byte) {
 		admission := *deps
+		enteredAt := time.Now()
+		slowThreshold := deps.SlowEnterThreshold
+		if slowThreshold <= 0 {
+			slowThreshold = defaultSlowEnterThreshold
+		}
+		gateBound := deps.GateWaitBound
+		if gateBound <= 0 {
+			gateBound = defaultGateWaitBound
+		}
+		var requestName string
+		var gateWait time.Duration
+		// releaseGate frees the publication gate early (after Build, below)
+		// and is a no-op when no gate was taken; the defer is its safety net.
+		releaseGate := func() {}
 		// Acquire before invalidating the old scene. A committed pickup must
 		// publish before this replacement snapshot, including entry refills.
 		if deps.LockPublication != nil {
 			if request, err := transport.DecodeEnterWorld(payload); err == nil {
+				requestName = request.CharName
 				division := resolveBootstrapDivision(deps, request.Division)
 				admission.ResolveDivisionID = func(string) string { return division }
 				if division != "" {
-					unlock := deps.LockPublication(division, "enterWorld")
-					defer unlock()
+					unlock, ok := acquireEnterGate(deps.LockPublication, division, s.Done(), gateBound)
+					gateWait = time.Since(enteredAt)
+					if !ok {
+						// The client leaving needs no name; a live
+						// session abandoned at the gate is the wedge
+						// this bound exists to expose.
+						select {
+						case <-s.Done():
+						default:
+							log.WithFields(log.Fields{
+								"session":   s.DiagnosticSessionID(),
+								"character": requestName,
+								"division":  division,
+								"waited_ms": gateWait.Milliseconds(),
+								"bound_ms":  gateBound.Milliseconds(),
+							}).Warn("bootstrap: enter world abandoned at the publication gate")
+						}
+						return
+					}
+					release := unlock
+					releaseGate = func() {
+						if release != nil {
+							release()
+							release = nil
+						}
+					}
+					defer releaseGate()
 				}
 			}
+		}
+		// One character of an account in the world at a time: claim the
+		// account's world seat before admission, so a second session of
+		// the account entering another character is refused with the
+		// already-connected answer instead of joining the first in the
+		// world. A malformed request claims nothing (Build refuses it
+		// below); the claim is handed back when this entry fails.
+		var worldClaim *transport.AccountWorldClaim
+		refused := false
+		if request, err := transport.DecodeEnterWorld(payload); err == nil {
+			division := resolveBootstrapDivision(deps, request.Division)
+			worldClaim, refused = hub.ClaimAccountWorld(s, division, request.CharName)
 		}
 		s.BeginSceneAdmission()
 		var claimedDivision, claimedName string
 		published := false
 		defer func() {
-			if !published && claimedName != "" && deps.RetireCharacterSession != nil {
-				deps.RetireCharacterSession(claimedDivision, claimedName, s.ID)
+			if !published {
+				if claimedName != "" && deps.RetireCharacterSession != nil {
+					deps.RetireCharacterSession(claimedDivision, claimedName, s.ID)
+				}
+				hub.ReleaseAccountWorld(worldClaim)
 			}
 		}()
 		if deps.AdmitCharacterSession != nil {
@@ -250,23 +420,60 @@ func RegisterEnterWorld(hub *transport.Hub, deps *Deps) {
 				// The claim remains provisional until the complete bootstrap can
 				// be published. The deferred owner-specific teardown covers a
 				// close before binding as well as projection/delivery failure.
+				// A session already bound to this character is getting a
+				// replacement bootstrap (socket resume): its membership, world
+				// and effects belong to the live scene, which this entry only
+				// re-presents. A failure here must leave them alone; retiring
+				// them reseeded the world at base speed while the client kept
+				// the speed its last 0x376F gave it (#3540).
+				bound := false
+				if d, n, ok := s.CharacterBinding(); ok && d == division && n == name {
+					bound = true
+				}
 				if err := deps.AdmitCharacterSession(division, name, s.ID); err != nil {
 					return err
 				}
-				claimedDivision, claimedName = division, name
+				if !bound {
+					claimedDivision, claimedName = division, name
+				}
 				return nil
 			}
 		}
-		outcome := handleEnterWorldWithDiagnostics(&admission, payload, s.DiagnosticSessionID())
-		if outcome.OK {
-			// Bind identity BEFORE the result frame so any handler racing
-			// on another frame already sees the bound character.
-			s.BindCharacter(outcome.DivisionID, outcome.CharacterName, ObjectIDForCharacter(outcome.Result.Character))
+		var result *BootstrapResult
+		var failure EnterWorldOutcome
+		built := false
+		if refused {
+			failure = enterWorldFailureOutcome(Failure(nativeErrorOverlap, "accountAlreadyInWorld"))
+		} else {
+			result, failure, built = buildEnterWorld(&admission, payload)
 		}
-		// EnterWorld is one ordered admission transaction. Publishing it as
-		// one batch prevents a large legal object list from racing the socket
-		// writer against the transport queue cap, and prevents unrelated
-		// producers from interleaving inside the native bootstrap brackets.
+		if built {
+			// Bind identity before the gate opens (#2294): lanes that
+			// wake during the encode below must see this scene's
+			// not-ready binding, not the previous scene's ready one —
+			// a shared pickup's recipient rotation reads exactly that.
+			s.BindCharacter(result.DivisionID, result.Character.Name, ObjectIDForCharacter(result.Character))
+		}
+		// The gate ordered this snapshot against tick commits; Build is
+		// the last read of live state. Open the gate now: the encode and
+		// publish below read only the detached result, so the marshal no
+		// longer queues every tick behind it (#2294). Wire order still
+		// holds — the transport has parked this scene's work behind its
+		// bootstrap since admission began, and the batch below lands
+		// ahead of everything parked (#2872).
+		releaseGate()
+		var outcome EnterWorldOutcome
+		if !built {
+			outcome = failure
+		} else {
+			outcome = encodeEnterWorld(&admission, result, s.DiagnosticSessionID())
+		}
+		// EnterWorld publishes as one ordered batch: a large legal object
+		// list cannot race the socket writer against the transport queue
+		// cap, and unrelated producers cannot interleave inside the
+		// native bootstrap brackets. The batch goes out after the
+		// publication gate opens (#2294); the transport's visibility
+		// fence and receipt park keep this snapshot first on the wire.
 		frames := make([]transport.Frame, 1, 1+len(outcome.Frames))
 		frames[0] = transport.Frame{
 			Opcode:  transport.OpEnterWorldResult,
@@ -301,6 +508,43 @@ func RegisterEnterWorld(hub *transport.Hub, deps *Deps) {
 			}).Warn("bootstrap: atomic admission delivery failed")
 		} else {
 			published = outcome.OK
+			if published {
+				// The entry is in the world: the seat is this
+				// claim's outright, with no hand-back left.
+				hub.AccountWorldClaimBound(worldClaim)
+			}
+			// The scene has its answer on the wire (bootstrap or
+			// refusal): the transport's unenqueued-window watchdog
+			// stands down for this admission.
+			s.MarkSceneBootstrapEnqueued()
+			// A full entry answer teaches the session which constants
+			// digest it holds (#4421): later entries may state it and
+			// skip the constant sections, and the commerce seed is not
+			// republished while it stands.
+			if outcome.OK && outcome.SessionConstants != "" {
+				s.MarkSessionConstants(outcome.SessionConstants)
+			}
+			// A full answer means the tab (re)took its tables from
+			// scratch — e.g. a fresh tab on a resumed session: its
+			// commerce seed is gone too, so the mark clears and the
+			// next game-ready publishes it again (#4421).
+			if outcome.OK && outcome.FullConstants {
+				s.MarkSeedPublished("")
+			}
+		}
+		// A slow entry names its phases while the trail is warm: the
+		// gate wait, the build and the publish all hide behind the same
+		// silent loading screen from the player's side, and completed
+		// entries are otherwise invisible beyond a histogram bucket.
+		if elapsed := time.Since(enteredAt); elapsed >= slowThreshold {
+			log.WithFields(log.Fields{
+				"session":   s.DiagnosticSessionID(),
+				"character": requestName,
+				"division":  outcome.DivisionID,
+				"gate_ms":   gateWait.Milliseconds(),
+				"total_ms":  elapsed.Milliseconds(),
+				"ok":        outcome.OK,
+			}).Warn("bootstrap: slow enter world")
 		}
 	})
 }
@@ -347,6 +591,13 @@ func HandleGameReady(character *Character, stats wire.BaseStats) []Packet {
 	if character.NativeBodyStatus != 0 {
 		frames = append(frames, NewPacket(wire.OpObjectStateRefresh, (wire.ObjectStateRefresh{Gid: ObjectIDForCharacter(character), StateType: wire.StateChannelBody, Value: character.NativeBodyStatus}).Encode()))
 	}
+	// The local player's own worn title (later-native, #3502): the same
+	// peer title frame, addressed to the local gid, so the own name line
+	// prints through the title format like every peer's.
+	if character.TitleID != 0 {
+		gid := ObjectIDForCharacter(character)
+		frames = append(frames, NewPacket(title.OpPeerTitle, title.EncodePeerTitle(gid, character.TitleID)))
+	}
 	// Current HP rides the entered corpus, but native life state does not.
 	// Game-ready runs after 0x31DB committed the local CICPlayer, so replay a
 	// persisted corpse through the same 0x3122 LIFE-dead transition as a live
@@ -365,6 +616,12 @@ func HandleGameReady(character *Character, stats wire.BaseStats) []Packet {
 
 // OpcodeGameReady is the C->S game-ready trigger (agentGameReadyOpcode).
 const OpcodeGameReady uint16 = 0x3012
+
+// OpcodeResetClientAck is the client's empty answer to OpcodeResetClient
+// (0x3369): the native client sends 0x36DD first, then applies the reset. Native capture shows no server response and no state riding
+// on it - a bare acknowledgement the native server ignores
+// (research/docs/reverse-engineering/gateway/GatewayProtocol.md).
+const OpcodeResetClientAck uint16 = 0x36DD
 
 // ConsentAnswerLength is the body of the native client's only 0x3012
 // send: the confirm-box answer {u32, u32, u8} (NetClient 701A50 from
@@ -425,8 +682,23 @@ func RegisterGameReady(hub *transport.Hub, deps *Deps) {
 				return
 			}
 		}
-		if deps.SceneReferenceFrames != nil {
-			for _, frame := range deps.SceneReferenceFrames() {
+		// The commerce seed is a session constant (#4421): it is sent
+		// once per digest per session and never republished while the
+		// session stands, which was the second half of the teleport
+		// stall. A tab that joins mid-session still gets it exactly
+		// once, whichever of entry or game-ready arrives first. Fixtures
+		// that configure no seed digest keep the per-entry publishing.
+		if deps.SceneReferenceFrames != nil && (deps.SeedDigest == "" || s.SeedPublishedDigest() != deps.SeedDigest) {
+			frames := deps.SceneReferenceFrames()
+			for _, frame := range frames {
+				if err := s.Send(frame.Opcode, frame.Payload); err != nil {
+					return
+				}
+			}
+			s.MarkSeedPublished(deps.SeedDigest)
+		}
+		if deps.SceneWeatherFrames != nil {
+			for _, frame := range deps.SceneWeatherFrames(divisionID, snapshot) {
 				if err := s.Send(frame.Opcode, frame.Payload); err != nil {
 					return
 				}
@@ -448,6 +720,23 @@ func RegisterGameReady(hub *transport.Hub, deps *Deps) {
 	})
 }
 
+/*
+================
+RegisterResetClientAck
+
+Takes the 0x36DD reset acknowledgement and drops it, the native server's
+own posture. Registering the deliberate ignore matters: an unregistered
+ack lands in the unhandled-opcode counter once per scene reset (#2147),
+once per world entry and teleport, which is exactly the noise that hid
+opcodes nobody had explained yet.
+================
+*/
+func RegisterResetClientAck(hub *transport.Hub) {
+	hub.Handle(OpcodeResetClientAck, func(s *transport.Session, _ uint16, _ []byte) {
+		log.Debugf("bootstrap: reset-client ack from session %d ignored", s.ID)
+	})
+}
+
 // Register wires every bootstrap-lane handler onto the hub.
 /*
 ================
@@ -457,8 +746,10 @@ Register
 func Register(hub *transport.Hub, deps *Deps) {
 	RegisterEnterWorld(hub, deps)
 	RegisterGameReady(hub, deps)
+	RegisterResetClientAck(hub)
 	RegisterQuickSlotBindings(hub, deps)
 	RegisterEventGuideAck(hub, deps)
+	RegisterBubbleGuideAck(hub, deps)
 	RegisterStallNetworkLeave(hub, deps)
 }
 

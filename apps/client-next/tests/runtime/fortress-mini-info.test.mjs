@@ -70,7 +70,7 @@ test("all native battle-rank thresholds are inclusive and independent of guild s
 			assert.equal( rows.length, 1 );
 			assert.equal( rows[0].text, `SN_SKILL_${names[expected]}\nKills: ${s.localKills}\nDeaths: 3` );
 			assert.ok( rows[0].image );
-			assert.match( rows[0].image, /icon\/etc\/rank_.+\.png$/ );
+			assert.match( rows[0].image, /icon\/etc\/rank_.+\.texture$/ );
 		}
 	}
 	assert.equal(

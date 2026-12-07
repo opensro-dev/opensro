@@ -13,8 +13,7 @@ decode that never fails the session, the chat-log spans the Experimental
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { createChat } = await import( "../../src/engine/runtime/simulation/worker/session/world/gameplay/chat/chat.ts" );
 const { serverNotification } = await import( "../../src/engine/foundation/gameplay/system-notices.ts" );
@@ -122,7 +121,7 @@ test("an undecodable item still links the player", () => {
 });
 
 const layout = decodeAuthoredLayout(
-	JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/ifchatviewer.json", "utf8" ) )
+	readPublishedAssetJsonSync( "/assets/cif/layouts/ifchatviewer.json" )
 );
 const NOTICE_LINE = {
 	channel: 7,

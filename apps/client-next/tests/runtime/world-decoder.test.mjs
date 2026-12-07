@@ -10,7 +10,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
@@ -18,6 +17,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { root } from "../../tools/project.mjs";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { EXPANDED_BUILD } from "../helpers/expanded-build.mjs";
 
 const { createWorldDecoder } = await import(
 	sourceFileUrl( path.join( root, "src/engine/runtime/assets/worker/world/world.ts" ) ).href
@@ -122,6 +122,107 @@ test("camera eligibility follows the BSR per-mesh collision flag without removin
 	// A BSR without per-mesh flags keeps the constructor default (A859B0): every part collides.
 	delete renderMeshSection.cameraCollision;
 	assert.equal( cameraCollisionParts( createWorldDecoder().decode( bundle ) ).length, 6 );
+});
+
+/*
+================
+structure placeholders
+
+SWorldCell_LoadObjectsAndLinkDynamic (8C27C3) drops an .o2 record whose
+structure byte is set: an unbuilt barricade slot draws nothing.
+================
+*/
+test("a fortress structure placeholder in the map objects is not drawn", () => {
+	const mesh = {
+		sourcePath: "barricade.bms",
+		headerOffsets: [ 0, 0, 0, 0, 0, 0, 0, 0 ],
+		metadata: { materialName: "wood" },
+		positions: [ -1, 0, 0, 1, 0, 0, 0, 1, 0 ],
+		normals: [ 0, 0, 1, 0, 0, 1, 0, 0, 1 ],
+		uvs: [ 0, 0, 1, 0, 0, 1 ],
+		indices: [ 0, 1, 2 ],
+		bounds: { min: [ -1, 0, 0 ], max: [ 1, 1, 0 ] }
+	};
+	const bundle = {
+		source: { sectorX: 1, sectorY: 1 },
+		terrain: { blocks: [] },
+		terrainTextures: { tileCatalog: { referencedTiles: [] } },
+		objects: {
+			placements: [ false, true ].map( ( isStruct, i ) => ({
+				objectId: 1,
+				uid: i,
+				regionId: "257",
+				position: { x: i * 100, y: 0, z: 0 },
+				yaw: 0,
+				isStruct
+			}) ),
+			resources: {
+				meshes: [ mesh ],
+				bsr: [ {
+					objectId: 1,
+					sourcePath: "barricade.bsr",
+					meshPaths: [ mesh.sourcePath ],
+					materialPaths: [ "wood.bmt" ]
+				} ],
+				materialSets: [ {
+					sourcePath: "wood.bmt",
+					materials: [ { name: "wood", flags: 0, colors: { diffuse: [ 1, 1, 1, 1 ] } } ]
+				} ]
+			}
+		}
+	};
+	const scene = createWorldDecoder().decode( bundle );
+	// One instance is 16 matrix floats: only the ordinary placement remains.
+	assert.deepEqual( scene.groups.map( g => g.geometry.instances.length ), [ 16 ] );
+});
+
+test("decode reports monotonic work units so a long city decode can prove it is alive", () => {
+	const mesh = {
+		sourcePath: "part0.bms",
+		headerOffsets: [ 0, 0, 0, 0, 0, 0, 0, 0 ],
+		metadata: { materialName: "shared" },
+		positions: [ -10, -10, 30, 10, -10, 30, 0, 10, 30 ],
+		normals: [ 0, 0, 1, 0, 0, 1, 0, 0, 1 ],
+		uvs: [ 0, 0, 1, 0, 0, 1 ],
+		indices: [ 0, 1, 2 ],
+		bounds: { min: [ -10, -10, 30 ], max: [ 10, 10, 30 ] }
+	};
+	const bundle = {
+		source: { sectorX: 1, sectorY: 1 },
+		terrain: { blocks: [] },
+		terrainTextures: { tileCatalog: { referencedTiles: [] } },
+		objects: {
+			placements: Array.from( { length: 3000 }, ( _, i ) => ({
+				objectId: 1,
+				uid: i,
+				regionId: "257",
+				position: { x: i % 97, y: 0, z: Math.floor( i / 97 ) },
+				yaw: 0
+			}) ),
+			resources: {
+				meshes: [ mesh ],
+				bsr: [ {
+					objectId: 1,
+					sourcePath: "tree.bsr",
+					meshPaths: [ "part0.bms" ],
+					materialPaths: [ "shared.bmt" ]
+				} ],
+				materialSets: [ {
+					sourcePath: "shared.bmt",
+					materials: [ { name: "shared", flags: 0, colors: { diffuse: [ 1, 1, 1, 1 ] } } ]
+				} ]
+			}
+		}
+	};
+	/** @type {number[]} */
+	const notes = [];
+	createWorldDecoder().decode( bundle, false, { onProgress: units => notes.push( units ) } );
+	assert.ok( notes.length >= 2, "a 3000-placement decode must report progress more than once" );
+	assert.ok(
+		notes.every( ( units, i ) => i === 0 || units > notes[i - 1] ),
+		"progress units must increase monotonically"
+	);
+	assert.ok( notes[notes.length - 1] <= 3000, "units must not exceed the placements processed" );
 });
 
 test("a lightmapped mesh carries its lightmap texture and second UV set; a broken UV set drops the mesh", () => {
@@ -247,8 +348,7 @@ test("terrain association masks match the reference at each sampled grid resolut
 });
 test("installed city bundle fits the decoded scene admission budget", () => {
 	const bytes = readPublishedAssetBytesSync(
-		"/assets/world/china/region-62a8.json",
-		CLIENT_PUBLIC_ROOT
+		"/assets/world/china/region-62a8.json"
 	);
 	const scene = createWorldDecoder().decode( bytes );
 	assert.ok( scene.groups.length > 0 );
@@ -261,8 +361,7 @@ test("installed city bundle fits the decoded scene admission budget", () => {
 
 test("published Constantinople sidewalk placements preserve native rotation and visible bounds", async () => {
 	const bytes = readPublishedAssetBytesSync(
-		"/assets/world/constantinople/region-694e.json",
-		CLIENT_PUBLIC_ROOT
+		"/assets/world/constantinople/region-694e.json"
 	);
 	const bundle = JSON.parse( new TextDecoder().decode( bytes ) );
 	const resources = bundle.objects.resources;
@@ -345,7 +444,7 @@ test("published Constantinople sidewalk placements preserve native rotation and 
 
 test("streamed outdoor region resolves its neighborhood and only referenced meshes", async () => {
 	const decoder = createWorldDecoder(),
-		read = path => readPublishedAssetBytesSync( path, CLIENT_PUBLIC_ROOT );
+		read = path => readPublishedAssetBytesSync( path );
 	const resolved = await decoder.resolve(
 		read( "/assets/world/outdoor/regions/region-62a9.json" ),
 		async path => read( path )
@@ -451,12 +550,15 @@ test("normal water is the native depth mask times the 180/255 factor; special wa
 
 test("complete mission Constantinople fits unchanged admission with shared cell heights and lean lightmaps", async () => {
 	const decoder = createWorldDecoder(),
-		read = p => readPublishedAssetBytesSync( p, CLIENT_PUBLIC_ROOT );
+		read = p => readPublishedAssetBytesSync( p );
 	const bundle = await decoder.resolve(
 		read( "/assets/world/outdoor/regions/region-694f.json" ),
 		async p => read( p )
 	);
-	assert.equal( bundle.objects.placements.length, 3324 );
+	// The native region holds 3324 placements; an expanded build adds the
+	// later client's scenery to it, and must still fit the same admission.
+	if ( !EXPANDED_BUILD ) assert.equal( bundle.objects.placements.length, 3324 );
+	else assert.ok( bundle.objects.placements.length >= 3324 );
 	const scene = decoder.decode( bundle );
 
 	const { worldSceneBytes, copyWorldScene, prepareWorldScene, WORLD_SCENE_BYTES } = await import(
@@ -466,7 +568,9 @@ test("complete mission Constantinople fits unchanged admission with shared cell 
 	assert.ok( worldSceneBytes( scene ) < WORLD_SCENE_BYTES );
 	// Authored cloth needs independent simulation per placement: 44 formerly
 	// instanced draws split without removing scenery or raising admission.
-	assert.equal( scene.groups.length, 961, "All scenery and independent cloth draws fit the budget" );
+	if ( !EXPANDED_BUILD ) {
+		assert.equal( scene.groups.length, 961, "All scenery and independent cloth draws fit the budget" );
+	}
 	const cloth = scene.groups.filter( g => g.geometry.cloth );
 	assert.ok( cloth.length );
 	assert.ok( cloth.every( g => g.geometry.instances.length === 16 ) );
@@ -500,8 +604,7 @@ test("complete mission Constantinople fits unchanged admission with shared cell 
 
 test("a cave region's bundle draws no sky or lens flares, an outdoor one does (#1793 plane feature sky)", () => {
 	const bundle = JSON.parse( new TextDecoder().decode( readPublishedAssetBytesSync(
-		"/assets/world/china/region-62a8.json",
-		CLIENT_PUBLIC_ROOT
+		"/assets/world/china/region-62a8.json"
 	) ) );
 	bundle.terrain = { blocks: [] };
 	bundle.objects.placements = [];

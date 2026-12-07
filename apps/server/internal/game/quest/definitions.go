@@ -25,6 +25,7 @@ import (
 	"fmt"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/collectionbook"
 	"opensro.online/server/internal/game/enterworld"
 )
 
@@ -52,6 +53,12 @@ const (
 	// Delivery items are granted on acceptance and surrendered at the NPC.
 	// Possession alone does not complete the displayed conversation objective.
 	ObjectiveDelivery
+	// ObjectiveCollectionTheme is the v1.188 talisman mission
+	// (LuaSetTalismanMissionData, mission type 13): it is done when the named
+	// Collection Book theme's registered count reaches its CompleteNum.
+	// Appended, never inserted: these values are persisted in quest records
+	// and authored in JSON specs.
+	ObjectiveCollectionTheme
 )
 
 /*
@@ -83,6 +90,10 @@ type RewardChoice struct {
 	// country is the single item's itemdata Country, resolved at load:
 	// 0 China, 1 Europe, 3 every character.
 	country int64
+	// refID is the single item's RefObjID, resolved at load: the pick
+	// the client sends names items by it (the later client's
+	// reward-selection packet carries item ids, not row indices).
+	refID uint32
 }
 
 /*
@@ -90,10 +101,11 @@ type RewardChoice struct {
 OfferPage
 
 One story page an NPC shows before a quest offer: its prompt and the single
-reply row that turns the page (Rahid 5's 8A03F0 dialogue states 0xA..0x28).
+reply row that turns the page (the server's Rahid 5 talk handler walks
+dialogue states 0xA..0x28).
 A page with a RefuseSymbol shows it as a second row: choosing it answers
 RefuseResponseSymbol and ends the quest's RefuseEndsQuests (KT_SMITH_2's
-_01 page, rows _02/_04, 8A77A0).
+_01 page, rows _02/_04, in the server's KT_SMITH_2 talk handler).
 ================
 */
 type OfferPage struct {
@@ -108,8 +120,9 @@ type OfferPage struct {
 SideTalk
 
 A line another NPC speaks while the quest is active, from a dialogue mission
-that never completes (CMissionDialog 91D770 without +0x6B): Rahid 4's
-slaves who never met Rahid. 89FDA0 speaks the mission's prompt (+0x1E)
+that never completes (the server's dialogue mission without +0x6B): Rahid 4's
+slaves who never met Rahid. The server's Rahid 4 side-talk handler speaks
+the mission's prompt (+0x1E)
 while its pending bit is set and clears the bit on the next step; once
 heard, the NPC answers its repeat line (+0x22). Without a repeat line the
 prompt is spoken every time (Bukhra's not-achieved line).
@@ -129,7 +142,11 @@ Authored mechanics keyed by codename. Definition resolves media-owned fields.
 ================
 */
 type QuestSpec struct {
-	TimeLimitMinutes uint8
+	// TimeLimitSeconds is the quest's time limit in the questdata's own
+	// unit, seconds (#5740): the timed class's limit goes into the
+	// record's counter unchanged, so QNO_WC_SMITH_1 and
+	// QNO_KT_ACCESSORY_1 allow 120 seconds, not 120 minutes.
+	TimeLimitSeconds uint16
 	TimeoutSymbol    string
 	DayOrNight       uint8
 	PeriodStartLimit uint32
@@ -145,17 +162,22 @@ type QuestSpec struct {
 	// nor shown it as undone.
 	CompletedBy    []string
 	MaxCompletions uint32
+	// DailyReset marks a real-time quest (the script's LuaSetRealTime):
+	// MaxCompletions is per real calendar day, reset at the first offer
+	// on a new day (daily.go). Without it the limit is for good.
+	DailyReset bool
 	// MinLevel is the lowest level that may take the quest (condition
-	// table 0xC2 +0x4 under flag 1, CBasicQuest_MeetsPrerequisites 9262A0).
+	// table 0xC2 +0x4 under flag 1, the server's quest prerequisite check).
 	// Zero means the questdata level, which otherwise only picks the marker.
 	MinLevel uint8
 	// RequiredHeldItems must all be in the bag and RequiredAnyHeldItems needs
 	// one, for the quest to be offered (condition table 0xC2 flag 4, its
-	// vectors at +0x28 and +0x38; CBasicQuest_MeetsPrerequisites 9262A0).
+	// vectors at +0x28 and +0x38; the server's quest prerequisite check).
 	RequiredHeldItems    []string
 	RequiredAnyHeldItems []string
 	// JobCondition gates the offer on the dressed job (condition table
-	// 0xC2 flag 0x1000; 9262A0 compares +0x20 with CGObjPC_GetJobState).
+	// 0xC2 flag 0x1000; the prerequisite check compares +0x20 with the
+	// server's job state).
 	JobCondition         *JobCondition
 	Stages               []QuestStage
 	MonsterDrop          *MonsterDropRule
@@ -163,23 +185,58 @@ type QuestSpec struct {
 	RequiredQuests       []string
 	RequiredActiveQuests []string
 	// RequiredAnyQuests is quest list 0x114 (+0x450): one of these completed
-	// suffices (CBasicQuest_MeetsPrerequisites 9262A0).
+	// suffices (the server's quest prerequisite check).
 	RequiredAnyQuests []string
 	// RequiredQuestCompletions[i] is how many times RequiredQuests[i] must
-	// be completed (the +0x418 bytes, 9262A0); a missing entry is 1.
+	// be completed (the +0x418 bytes, read by the prerequisite check); a
+	// missing entry is 1.
 	RequiredQuestCompletions []uint32
 	// RequiredEndedQuests is quest list 0x108 (+0x420): each must be ended
-	// and never completed (9262A0: count 0 and state 5).
+	// and never completed (the prerequisite check wants count 0 and state 5).
 	RequiredEndedQuests []string
 	// AcceptEndsQuests are ended when the offer's Accept is pressed, and
 	// RefuseEndsQuests when an offer page's refusal row is chosen
-	// (KT_SMITH_2 8A77A0). See ended.go.
+	// (the server's KT_SMITH_2 talk handler). See ended.go.
 	AcceptEndsQuests []string
 	RefuseEndsQuests []string
-	Repeatable       bool
+	// GiveUpForgetsQuests lose their record and completion count when this
+	// quest is given up, and CompleteForgetsQuests when it is paid, so the
+	// NPC offers them again: the native QNO_RM_MEETROC_2 give-up zeroes
+	// QNO_RM_MEETROC_1's record and sets its count to 0, and
+	// QNO_RM_MEETROC_6 does the same to QNO_RM_MEETROC_2 at its give-up
+	// and its pay. See chain_reset.go.
+	GiveUpForgetsQuests   []string
+	CompleteForgetsQuests []string
+	// QuestItemCleanup are items whose every bag stack leaves at the
+	// give-up and at the turn-in (the same MEETROC_6 handlers delete every
+	// matching stack), on top of the missions' own cleanup.
+	QuestItemCleanup []string
+	// GiveUpKeepsCollected leaves the collect items in the bag at the
+	// give-up: the MEETROC_ECT classes replace the native abort with one
+	// that skips the gather missions' item deletion.
+	GiveUpKeepsCollected bool
+	// KillExchange swaps an item once every kill mission stands complete
+	// (QNO_RM_MEETROC_6's native kill handler). See chain_reset.go.
+	KillExchange *KillExchange
+	// DivideType is the kill-share mode (LuaSetDivideType, the quest
+	// class's own byte): in an auto-share party the kill counts for one
+	// holder at a time in turn (0, also unset), every near holder
+	// (1/4/5), or the killer only (2/3). Gather missions ride the same
+	// share. Byte 1 is also the party-quest byte (StartParty): the
+	// offer and every kill or gathering drop of a carrier require a
+	// party sharing experience and items. Zero is the rotation, the
+	// common case: across the original quest script's 542 quests the
+	// setters are the later Arabian, Forgotten-World and temple quests
+	// (106 at 5, 20 at 1), none of which this client's catalog ships,
+	// and no compiled quest class writes the byte - so every spec here
+	// leaves it zero until a share-bearing quest is authored, byte
+	// included.
+	DivideType uint8
+	Repeatable bool
 	// KindByte is the wire u10 the CIFQuestReward content button
-	// switches on (sub_5c26e0): 1/7/8 open the give-up window, 2 opens
-	// the REWARD window (its action button composes 0x729A - the
+	// switches on (CIFQuestReward_OnContentButton): 1/7/8 open the
+	// give-up window, 2 opens the REWARD window (its action button
+	// composes 0x729A - the
 	// turn-in this server can actually receive). DECLARED CHOICE
 	// (grade D): retail's kind assignment never shipped; policy here is
 	// kind 2 for collect quests (completable through the reward window)
@@ -193,6 +250,11 @@ type QuestSpec struct {
 	// CollectItemCodename/CollectCount apply to ObjectiveCollect only.
 	CollectItemCodename string
 	CollectCount        uint32
+	// CollectionThemeCodename is the Collection Book theme an
+	// ObjectiveCollectionTheme quest completes: the v1.188 talisman
+	// mission's theme argument, a collectionbook_theme.txt ThemeCodeName
+	// the loader resolves before any character can accept the quest.
+	CollectionThemeCodename string
 	// Kill targets are codenames: v1.188 numeric RefObj IDs are not portable.
 	KillMonsterCodenames []string
 	KillRanks            []uint8
@@ -202,20 +264,37 @@ type QuestSpec struct {
 	RewardExp      int64
 	RewardGold     int64
 	RewardSkillExp int64
+	// RewardSkillPoints pays whole skill points straight into the SP
+	// balance (the Forgotten World RS quests' reward row). It is not
+	// RewardSkillExp: skill EXP feeds progression's conversion quotient,
+	// this names the points themselves.
+	RewardSkillPoints int64
+	// RewardHwanLevel is the Blue Berserk level the completion raises the
+	// character to (_RefQuestReward.Hwan; the Lua LuaSetHwanLevel call). Zero
+	// grants none. The character's level is the highest of its completed
+	// quests' (Runtime.HwanLevel), so it needs no persisted field of its own.
+	// Port-only, not native: only the cap-110 Blue Berserk quests set it.
+	RewardHwanLevel uint8
 	// RewardItems are committed atomically through the inventory owner.
 	RewardItems []RewardItemLead
-	// RewardChoices are granted on top of RewardItems: exactly one, picked
-	// from the completing NPC's rows (RewardChoice).
+	// RewardChoices are granted on top of RewardItems: RewardSelectionCount
+	// of them, picked in the reward window (RewardChoice).
 	RewardChoices []RewardChoice
+	// RewardSelectionCount is _RefQuestReward SelectionCnt: how many of
+	// RewardChoices the player picks. The v1.188 server refuses a pick
+	// count other than this (its reward-selection handler checks the
+	// count against the row before granting).
+	RewardSelectionCount int
 	// RewardChoiceCheckCountry is _RefQuestReward IsCheckCountry: a choice
 	// whose item belongs to the other country is not offered.
 	RewardChoiceCheckCountry bool
-	// RewardInventorySlots is the reward row's inventory slots (byte +0x3db,
-	// paid after the items and gold by CBasicQuest_PayRewardRow 924CF0). They
-	// wait for the next world entry (domain.GrantInventoryExpansion).
+	// RewardInventorySlots is the reward row's inventory slots, paid after
+	// the items and gold by the server's reward-row payment. They grow the
+	// bag at the turn-in (domain.GrantInventoryExpansion).
 	RewardInventorySlots uint8
 	// TurnInGold is a fee the completing NPC takes once the reward is paid
-	// (QSP_KT_EXINVENTORY_3, 8CF8F0). A character who cannot pay it is
+	// (the server's QSP_KT_EXINVENTORY_3 talk handler). A character who cannot
+	// pay it is
 	// answered with TurnInGoldShortSymbol and keeps the quest.
 	TurnInGold            int64
 	TurnInGoldShortSymbol string
@@ -226,7 +305,7 @@ type QuestSpec struct {
 	EndNpcCodename   string
 	// OfferPages precede OfferPromptSymbol when the quest is offered;
 	// TalkPages precede CompletePromptSymbol at the talk objective's NPC
-	// (CMissionDialog +0x1E/+0x46 rows).
+	// (the dialogue mission's +0x1E/+0x46 rows).
 	OfferPages []OfferPage
 	TalkPages  []OfferPage
 	SideTalks  []SideTalk
@@ -243,6 +322,10 @@ type QuestSpec struct {
 	NotAchievedSymbol       string
 	CompletePromptSymbol    string
 	InventoryFullSymbol     string
+	// CountLimitSymbol is BASIC_MENUSTRING_COUNT_LIMIT: the line the
+	// start NPC answers with once a daily quest's completions for the
+	// day are spent (daily.go owns the reset it belongs to).
+	CountLimitSymbol string
 	// RewardFullSymbol, when set, answers a full bag at the reward instead
 	// of InventoryFullSymbol, which then speaks only for acceptance (the
 	// TRADE_*_SPECIAL talks hard-code _08 at the pay, word 0x136 elsewhere).
@@ -254,45 +337,73 @@ type QuestSpec struct {
 	DeliveryNpcCodename  string
 	DeliveryPromptSymbol string
 	// DeliveryKeepsItems is the deliver mission's byte +0x111 cleared: the
-	// hand-over leaves the delivered items in the bag. 91CA00 removes them
-	// only while it is set, the mission constructor's default (872040).
+	// hand-over leaves the delivered items in the bag. The server's hand-over
+	// removes them only while it is set, the mission constructor's default.
 	// QNO_WC_POTION_3's medicine and letter stay for QNO_WC_POTION_4.
 	DeliveryKeepsItems bool
 	// AcceptanceConsumes leave the bag when the quest is accepted, each up
-	// to Count and only as many as are held: 897680 takes QNO_WC_POTION_3's
-	// medicine and letter before it grants the wrapped gift.
+	// to Count and only as many as are held: QNO_WC_POTION_4's start talk takes
+	// QNO_WC_POTION_3's medicine and letter before it grants the wrapped gift.
 	AcceptanceConsumes []RewardItemLead
 	// CompleteNoticeSymbol is the notice sent once the quest completes
-	// (896360's _16, "Ask Jinjin about the birthday gift").
+	// (QNO_WC_POTION_3's end talk sends _16, "Ask Jinjin about the birthday
+	// gift").
 	CompleteNoticeSymbol string
 	// OfferAcceptRowSymbol replaces the offer's yes/no with this one row,
-	// which accepts: 897680 accepts on _01's SN_TALK_COMMON_NEXT.
+	// which accepts: QNO_WC_POTION_4's start talk accepts on _01's
+	// SN_TALK_COMMON_NEXT.
 	OfferAcceptRowSymbol string
 	// RepeatOfferAcceptRowSymbol and RepeatAcceptResponseSymbol replace the
-	// row and the answer when RepeatOfferPromptSymbol is offered: 895740
-	// offers a second run with _07 and one OK row (word 0x140) that
+	// row and the answer when RepeatOfferPromptSymbol is offered: the server's
+	// QNO_WC_WAREHOUSE_W_2 talk handler offers a second run with _07 and
+	// one OK row (word 0x140) that
 	// accepts, answered _08 (QNO_WC_WAREHOUSE_W_2).
 	RepeatOfferAcceptRowSymbol string
 	RepeatAcceptResponseSymbol string
 	// ToolMissingSymbol is the not-achieved line while ToolCodename is not
-	// held: 8AA0C0 sends the Sunset Witch's players for holy water (_04)
+	// held: the Sunset Witch's talk handler sends players for holy water (_04)
 	// before it reminds them of the hunt (_05).
 	ToolMissingSymbol string
 	ToolCodename      string
 	// HandOverNpcCodename makes a delivery two legs (mission +0x110 clear,
-	// the 872040 default). 91CA00 takes the items at this NPC after
+	// the mission constructor's default). The server's hand-over takes the
+	// items at this NPC after
 	// HandOverSymbol (+0xC0), gives ExchangeItems back (+0x6A count, +0x93
 	// codenames, +0x6B quantities) and latches the mission. The reward then
 	// waits at EndNpcCodename, the start NPC the achieved-now line names, or
-	// back here: CBasicQuest_vf154 pays at either NPC of the quest's table.
+	// back here: the server's quest reward step pays at either NPC of the
+	// quest's table.
 	// ExchangeFullSymbol (+0xC8) answers a bag without room for the exchange.
 	HandOverNpcCodename string
 	HandOverSymbol      string
 	// HandOverPages precede HandOverSymbol at the hand-over NPC (the
-	// mission's +0xBF pages, 91CA00).
+	// mission's +0xBF pages, walked by the server's hand-over).
 	HandOverPages      []OfferPage
 	ExchangeItems      []RewardItemLead
 	ExchangeFullSymbol string
+	// AcceptanceGrants are items the acceptance hands out on top of any
+	// delivery items, in the same inventory transaction (the Blue Berserk
+	// chains: the purified bell, the traps, the Shaman's Talisman).
+	AcceptanceGrants []RewardItemLead
+	// ClearOnEnd are items taken from the bag, every stack held, when the quest
+	// completes or is abandoned (the quest scripts' reset handlers).
+	ClearOnEnd []string
+	// HeldItemGold pays gold for the items still held when the quest
+	// completes, before ClearOnEnd takes them (the Flutter Spirit pay step).
+	HeldItemGold []HeldItemGold
+}
+
+/*
+================
+HeldItemGold
+
+Gold paid per held item at completion, at most GoldCap in total.
+================
+*/
+type HeldItemGold struct {
+	ItemCodename string
+	GoldEach     int64
+	GoldCap      int64
 }
 
 // curatedQuestSpecs is the curated table. SMALL BY DESIGN: the starter
@@ -439,6 +550,48 @@ type Definition struct {
 	RequiredEndedQuestIDs  []uint32
 	AcceptEndsQuestIDs     []uint32
 	RefuseEndsQuestIDs     []uint32
+	giveUpForgetsIDs       []uint32
+	completeForgetsIDs     []uint32
+}
+
+// divideTypeStartParty is the DivideType byte (LuaSetDivideType 1)
+// whose quests are party quests: the native divide type's own party
+// test gates their offer and their counting on a party sharing
+// experience and items.
+const divideTypeStartParty uint8 = 1
+
+/*
+================
+StartParty
+
+Whether the quest is a party quest: the giver offers it only to a
+member of a party sharing experience and items, and each kill and
+gathering drop counts only while its holder stands in such a party.
+No other divide type carries a start or counting condition - in the
+native script only DivideType 1's test asks for the party, so a
+holder of any other share mode counts alone exactly as the share
+itself already provides.
+================
+*/
+func (def *Definition) StartParty() bool {
+	return def.DivideType == divideTypeStartParty
+}
+
+/*
+================
+windowKindByte
+
+The CIFQuestReward kind byte (wire u10) this quest's record carries:
+2 for the quests whose claim is the reward window - kind-2 quests and
+selection quests (RewardChoices), whose completing NPC never settles -
+and the definition's own kind otherwise.
+================
+*/
+func (def *Definition) windowKindByte() uint8 {
+	if len(def.RewardChoices) > 0 {
+		return 2
+	}
+	return def.KindByte
 }
 
 /*
@@ -491,7 +644,7 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 		if spec.DayOrNight > 2 || spec.PeriodStartLimit > 0 && spec.DayOrNight == 0 || spec.DayOrNight > 0 && len(spec.Stages) > 0 {
 			return nil, fmt.Errorf("quest %s has unsupported calendar conditions", spec.Codename)
 		}
-		if spec.TimeLimitMinutes > 0 && (spec.TimeoutSymbol == "" || len(spec.Stages) > 0) {
+		if spec.TimeLimitSeconds > 0 && (spec.TimeoutSymbol == "" || len(spec.Stages) > 0) {
 			return nil, fmt.Errorf("quest %s timed lifecycle lacks an authored abort contract", spec.Codename)
 		}
 		if spec.MaxCompletions > 15 {
@@ -499,7 +652,7 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 		}
 		// A new enum value needs an objective owner and lifecycle acceptance;
 		// it must never inherit the no-counter talk fallback by accident.
-		if spec.Objective != ObjectiveTalk && spec.Objective != ObjectiveCollect && spec.Objective != ObjectiveKill && spec.Objective != ObjectiveParallel && spec.Objective != ObjectiveDelivery {
+		if spec.Objective != ObjectiveTalk && spec.Objective != ObjectiveCollect && spec.Objective != ObjectiveKill && spec.Objective != ObjectiveParallel && spec.Objective != ObjectiveDelivery && spec.Objective != ObjectiveCollectionTheme {
 			return nil, fmt.Errorf("quest %s unsupported objective kind %d", spec.Codename, spec.Objective)
 		}
 		row, ok := catalog.QuestByCodename(spec.Codename)
@@ -523,8 +676,11 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 			NextQuests:     contents.NextQuests,
 			TitleSymbol:    row.TitleSymbol,
 		}
-		if spec.RewardExp < 0 || spec.RewardGold < 0 || spec.RewardSkillExp < 0 {
+		if spec.RewardExp < 0 || spec.RewardGold < 0 || spec.RewardSkillExp < 0 || spec.RewardSkillPoints < 0 {
 			return nil, fmt.Errorf("quest %s negative reward", spec.Codename)
+		}
+		if spec.RewardHwanLevel > domain.HwanLevelMax {
+			return nil, fmt.Errorf("quest %s Blue Berserk level %d exceeds the level table", spec.Codename, spec.RewardHwanLevel)
 		}
 		if spec.DeliveryNpcCodename != "" && (spec.Objective != ObjectiveCollect || spec.DeliveryPromptSymbol == "" || spec.InventoryFullSymbol == "") {
 			return nil, fmt.Errorf("quest %s incomplete delivery contract", spec.Codename)
@@ -562,6 +718,16 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 			}
 			def.CollectItemRefID = ref.RefObjID
 		}
+		if spec.Objective == ObjectiveCollectionTheme {
+			// The native quest loader resolves the theme codename against its
+			// reference table before it admits the quest (claim 1.4).
+			if spec.CollectionThemeCodename == "" {
+				return nil, fmt.Errorf("quest definitions: codename %s declares a Collection Book objective without its theme", spec.Codename)
+			}
+			if _, ok := collectionbook.ThemeByCodeName(spec.CollectionThemeCodename); !ok {
+				return nil, fmt.Errorf("quest definitions: codename %s names the unknown Collection Book theme %q", spec.Codename, spec.CollectionThemeCodename)
+			}
+		}
 		if spec.StartNpcCodename != "" {
 			if def.TitleSymbol == "" || spec.OfferPromptSymbol == "" || spec.EndNpcCodename == "" || spec.CompletePromptSymbol == "" {
 				return nil, fmt.Errorf("quest definitions: codename %s has an incomplete NPC-dialog contract", spec.Codename)
@@ -587,13 +753,19 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 				return nil, fmt.Errorf("quest %s has an unresolved tool drop", spec.Codename)
 			}
 		}
-		if err := loadMissions(def, contents.ContentsSymbols, items); err != nil {
+		if err := loadMissions(def, contents.ContentsSymbols, catalog.ContentsTextShipped, items); err != nil {
 			return nil, err
 		}
 		if err := loadDelivery(def, items); err != nil {
 			return nil, err
 		}
 		if err := validateDeliveryExtras(spec, items); err != nil {
+			return nil, err
+		}
+		if err := validateChainItems(spec, items); err != nil {
+			return nil, err
+		}
+		if err := validateHeldItemSpec(spec, items); err != nil {
 			return nil, err
 		}
 		if err := loadStages(def, items); err != nil {

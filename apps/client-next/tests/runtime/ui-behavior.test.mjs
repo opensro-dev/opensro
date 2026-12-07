@@ -9,7 +9,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
@@ -17,6 +16,9 @@ import assert from "node:assert/strict";
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
 import { uiFixture, fontAtlas } from "../helpers/ui-fixture.mjs";
+import { correctedUiSystemCatalog } from "../helpers/corrected-text.mjs";
+import { readPublishedAssetBytesSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+const { academyBootstrap } = await import( "../../src/engine/foundation/gameplay/academy.ts" );
 /*
 ================
 load
@@ -28,10 +30,12 @@ async function load( file ) {
 const { createUiAssets } = await load( "src/engine/runtime/ui/resources/resources.ts" );
 const { topmostControlAt } = await load( "src/engine/foundation/ui/hit-test.ts" );
 const { panelCloseId } = await load( "src/engine/foundation/ui/panels.ts" );
+const { COLLECTION_BOOK_CLOSE_ID } = await load( "src/engine/runtime/ui/hud/collection-book-view.ts" );
 const { SYSTEM_MENU_HEIGHT } = await load( "src/engine/foundation/ui/system-menu.ts" );
 const { refreshNameColor } = await load( "src/engine/foundation/gameplay/name-color.ts" );
 const { createGameplay } = await load( "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts" );
 const { createQuests } = await load( "src/engine/runtime/simulation/worker/session/world/gameplay/quests/quests.ts" );
+const { emptyStall } = await load( "src/engine/foundation/gameplay/stall.ts" );
 /*
 ================
 assetFixture
@@ -63,7 +67,11 @@ function assetFixture() {
 		},
 		cancel: id => cancelled.push( id )
 	};
-	const resources = createUiAssets( assets, ( ...args ) => published.push( args ), "https://fixture.invalid/" );
+	const resources = createUiAssets(
+		assets,
+		( ...args ) => published.push( args ),
+		"https://fixture.invalid/"
+	);
 	return { assets, resources, requests, results, cancelled, published };
 }
 /*
@@ -78,32 +86,32 @@ reload anything. (In-place edits of an unfrozen array are covered below.)
 */
 test("UI demand is compared by content, whichever array carries it", () => {
 	const f = assetFixture();
-	f.resources.step( [ "/a.png", "/b.png" ], 0 );
+	f.resources.step( [ "/a.texture", "/b.texture" ], 0 );
 	assert.deepEqual( f.requests.length, 2 );
 	f.results.set( 1, { kind: "image", image: { width: 1, height: 1 } } );
 	f.results.set( 2, { kind: "image", image: { width: 1, height: 1 } } );
-	const settled = Object.freeze( [ "/a.png", "/b.png" ] );
+	const settled = Object.freeze( [ "/a.texture", "/b.texture" ] );
 	f.resources.step( settled, 1 );
 	assert.equal( f.resources.step( settled, 2 ), false, "the same frozen array again is the same demand" );
 	assert.equal(
-		f.resources.step( [ "/a.png", "/b.png" ], 3 ),
+		f.resources.step( [ "/a.texture", "/b.texture" ], 3 ),
 		false,
 		"equal contents in a new array change nothing"
 	);
-	f.resources.step( [ "/a.png", "/c.png" ], 4 );
+	f.resources.step( [ "/a.texture", "/c.texture" ], 4 );
 	assert.equal( f.requests.length, 3, "a same-length demand naming a new image requests it" );
-	assert.match( f.requests[2], /c\.png$/ );
+	assert.match( f.requests[2], /c\.texture$/ );
 	// Edited, then frozen: frozen now, but not when it was handed in.
-	const late = [ "/a.png", "/c.png" ];
+	const late = [ "/a.texture", "/c.texture" ];
 	f.resources.step( late, 5 );
-	late[1] = "/d.png";
+	late[1] = "/d.texture";
 	Object.freeze( late );
 	f.resources.step( late, 6 );
 	assert.equal( f.requests.length, 4, "an array frozen after an edit is still read" );
-	assert.match( f.requests[3], /d\.png$/ );
+	assert.match( f.requests[3], /d\.texture$/ );
 });
 test("UI textures recover with backoff, release demand and cannot restart after disposal", () => {
-	const f = assetFixture(), paths = [ "/button.png" ];
+	const f = assetFixture(), paths = [ "/button.texture" ];
 	f.resources.step( paths, 0 );
 	f.results.set( 1, { kind: "error", error: "HTTP 503" } );
 	assert.equal( f.resources.step( paths, 10 ), true, "failure invalidates retained UI error presentation" );
@@ -143,15 +151,15 @@ so it is evicted as soon as demand stops wanting it.
 ================
 */
 test("a resident image list stops reading resident once one of its images is evicted", () => {
-	const f = assetFixture(), baseline = [ "/a.png" ];
+	const f = assetFixture(), baseline = [ "/a.texture" ];
 	assert.equal( f.resources.residentAll( baseline ), false );
 	f.resources.step( baseline, 0 );
 	f.results.set( 1, { kind: "image", image: { width: 4096, height: 4096 } } );
 	f.resources.step( baseline, 1 );
 	assert.equal( f.resources.residentAll( baseline ), true );
 	assert.equal( f.resources.residentAll( baseline ), true, "remembered answer" );
-	f.resources.step( [ "/b.png" ], 2 );
-	assert.equal( f.resources.has( "/a.png" ), false );
+	f.resources.step( [ "/b.texture" ], 2 );
+	assert.equal( f.resources.has( "/a.texture" ), false );
 	assert.equal( f.resources.residentAll( baseline ), false );
 	f.resources.dispose();
 });
@@ -166,7 +174,7 @@ A failure that is still retrying keeps the baseline open.
 ================
 */
 test("a baseline settles over an image the manifest lacks, but not over one still retrying", () => {
-	const f = assetFixture(), baseline = [ "/a.png", "/absent.png" ];
+	const f = assetFixture(), baseline = [ "/a.texture", "/absent.texture" ];
 	f.resources.step( baseline, 0 );
 	f.results.set( 1, { kind: "image", image: { width: 4, height: 4 } } );
 	f.results.set( 2, { kind: "error", error: "network", absent: false } );
@@ -175,7 +183,7 @@ test("a baseline settles over an image the manifest lacks, but not over one stil
 	f.resources.step( baseline, 60_000 );
 	f.results.set( 3, { kind: "error", error: "AssetAbsentError", absent: true } );
 	f.resources.step( baseline, 60_001 );
-	assert.equal( f.resources.has( "/absent.png" ), false );
+	assert.equal( f.resources.has( "/absent.texture" ), false );
 	assert.equal( f.resources.residentAll( baseline ), true );
 	f.resources.dispose();
 });
@@ -185,14 +193,14 @@ test("UI request exceptions are recoverable and released failures do not poison 
 	f.assets.request = () => {
 		throw Error( "queue unavailable" );
 	};
-	f.resources.step( [ "/a.png" ], 0 );
+	f.resources.step( [ "/a.texture" ], 0 );
 	assert.match( f.resources.error(), /queue unavailable/ );
 	f.assets.request = request;
-	f.resources.step( [ "/a.png" ], 999 );
+	f.resources.step( [ "/a.texture" ], 999 );
 	assert.equal( f.requests.length, 0 );
 	f.resources.step( [], 1000 );
 	assert.equal( f.resources.error(), null );
-	f.resources.step( [ "/a.png" ], 1001 );
+	f.resources.step( [ "/a.texture" ], 1001 );
 	assert.equal( f.requests.length, 1 );
 	f.resources.dispose();
 });
@@ -220,36 +228,36 @@ test("released image failures invalidate retained error UI and report attributed
 		"https://fixture.invalid",
 		event => events.push( event )
 	);
-	owner.step( [ "/failed.png" ], 0 );
+	owner.step( [ "/failed.texture" ], 0 );
 	results.set( 1, { kind: "error", error: "Asset HTTP 503" } );
-	assert.equal( owner.step( [ "/failed.png" ], 1 ), true );
-	assert.match( owner.error(), /\/failed.png: Asset HTTP 503/ );
-	owner.step( [ "/failed.png" ], 1001 );
+	assert.equal( owner.step( [ "/failed.texture" ], 1 ), true );
+	assert.match( owner.error(), /\/failed.texture: Asset HTTP 503/ );
+	owner.step( [ "/failed.texture" ], 1001 );
 	results.set( 2, { kind: "error", error: "Asset HTTP 503" } );
-	owner.step( [ "/failed.png" ], 1002 );
+	owner.step( [ "/failed.texture" ], 1002 );
 	assert.equal( events.length, 1, "same retry failure is not repeated in the console" );
 	assert.equal( owner.step( [], 1003 ), true, "clearing failed demand must rebuild the displayed error dialog" );
 	assert.equal( owner.error(), null );
 	assert.equal( events[1].kind, "released" );
 	assert.equal( events[1].attempts, 2 );
-	owner.step( [ "/failed.png" ], 1004 );
+	owner.step( [ "/failed.texture" ], 1004 );
 	results.set( 3, { kind: "error", error: "decode failed" } );
-	owner.step( [ "/failed.png" ], 1005 );
-	owner.step( [ "/failed.png" ], 2005 );
+	owner.step( [ "/failed.texture" ], 1005 );
+	owner.step( [ "/failed.texture" ], 2005 );
 	results.set( 4, { kind: "image", image: { width: 1, height: 1 } } );
-	owner.step( [ "/failed.png" ], 2006 );
+	owner.step( [ "/failed.texture" ], 2006 );
 	assert.equal( events.at( -1 ).kind, "recovered" );
 	assert.equal( owner.error(), null );
 	owner.dispose();
 });
 
 test("settled UI demand notices in-place path edits, waits for completion and retries after release", () => {
-	const f = assetFixture(), paths = [ "/a.png" ];
+	const f = assetFixture(), paths = [ "/a.texture" ];
 	f.resources.step( paths, 0 );
 	f.results.set( 1, { kind: "image", image: { width: 2, height: 2 } } );
 	assert.equal( f.resources.step( paths, 1 ), true );
 	for ( let i = 2; i < 30; i++ ) assert.equal( f.resources.step( paths, i ), false );
-	paths[0] = "/b.png";
+	paths[0] = "/b.texture";
 	assert.equal( f.resources.step( paths, 30 ), false );
 	assert.equal( f.requests.length, 2 );
 	assert.equal( f.resources.step( paths, 31 ), false );
@@ -258,15 +266,15 @@ test("settled UI demand notices in-place path edits, waits for completion and re
 	paths.length = 0;
 	f.resources.step( paths, 33 );
 	assert.equal( f.resources.error(), null );
-	paths.push( "/b.png" );
+	paths.push( "/b.texture" );
 	f.resources.step( paths, 34 );
 	assert.equal( f.requests.length, 3 );
 	f.results.set( 3, { kind: "image", image: { width: 2, height: 2 } } );
 	assert.equal( f.resources.step( paths, 35 ), true );
-	paths[0] = "/a.png";
+	paths[0] = "/a.texture";
 	assert.equal( f.resources.step( paths, 36 ), false );
 	assert.equal( f.requests.length, 3 );
-	assert.equal( f.resources.has( "/a.png" ), true );
+	assert.equal( f.resources.has( "/a.texture" ), true );
 	f.resources.dispose();
 });
 
@@ -293,19 +301,19 @@ test("UI image disposal drains all releases even when cancellation and renderer 
 	}, ( path, image ) => {
 		if ( !image ) {
 			released.push( path );
-			if ( path === "/a.png" ) throw Error( "renderer release failed" );
+			if ( path === "/a.texture" ) throw Error( "renderer release failed" );
 		}
 	}, "https://fixture.invalid" );
-	const paths = [ "/a.png", "/b.png", "/c.png", "/d.png" ];
+	const paths = [ "/a.texture", "/b.texture", "/c.texture", "/d.texture" ];
 	owner.step( paths, 0 );
 	results.set( 1, { kind: "image", image: { width: 10, height: 20 } } );
 	results.set( 2, { kind: "image", image: { width: 20, height: 30 } } );
 	owner.step( paths, 1 );
 	assert.throws( () => owner.dispose(), error => error instanceof AggregateError && error.errors.length === 2 );
 	assert.deepEqual( cancelled, [ 3, 4 ] );
-	assert.deepEqual( released, [ "/a.png", "/b.png" ] );
+	assert.deepEqual( released, [ "/a.texture", "/b.texture" ] );
 	assert.deepEqual( owner.stats(), { pending: 0, failed: [] } );
-	assert.equal( owner.size( "/a.png" ), undefined );
+	assert.equal( owner.size( "/a.texture" ), undefined );
 	owner.dispose();
 	owner.step( paths, 100 );
 	assert.equal( next, 4 );
@@ -323,8 +331,8 @@ transient fault on an icon still retries.
 */
 test("an absent slot icon draws icon_default and an absent image settles blank", () => {
 	const f = assetFixture();
-	const icon = "/assets/images/Media_extracted/icon/item/etc/archemy_reinforce_recipe_a.png";
-	const art = "/assets/images/Media_extracted/interface/missing.png";
+	const icon = "/assets/images/Media_extracted/icon/item/etc/archemy_reinforce_recipe_a.texture";
+	const art = "/assets/images/Media_extracted/interface/missing.texture";
 	const paths = [ icon, art ];
 	f.resources.step( paths, 0 );
 	f.results.set( 1, { kind: "error", error: "Asset absent from published manifest", absent: true } );
@@ -332,7 +340,10 @@ test("an absent slot icon draws icon_default and an absent image settles blank",
 	f.resources.step( paths, 1 );
 	assert.equal( f.resources.error(), null, "absence never blocks the interface" );
 	assert.deepEqual( f.resources.stats().failed, [] );
-	assert.equal( f.requests.at( -1 ), "https://fixture.invalid/assets/images/Media_extracted/icon/icon_default.png" );
+	assert.equal(
+		f.requests.at( -1 ),
+		"https://fixture.invalid/assets/images/Media_extracted/icon/icon_default.texture"
+	);
 	assert.equal( f.requests.length, 3, "the blank image is never requested again" );
 	const image = { width: 32, height: 32 };
 	f.results.set( 3, { kind: "image", image } );
@@ -374,10 +385,10 @@ test("UI image dimensions are captured before ownership is transferred to the re
 			bitmap.height = 0;
 		}
 	}, "https://fixture.invalid" );
-	owner.step( [ "/a.png" ], 0 );
+	owner.step( [ "/a.texture" ], 0 );
 	result = { kind: "image", image };
-	owner.step( [ "/a.png" ], 1 );
-	assert.deepEqual( owner.size( "/a.png" ), [ 32, 64 ] );
+	owner.step( [ "/a.texture" ], 1 );
+	assert.deepEqual( owner.size( "/a.texture" ), [ 32, 64 ] );
 	owner.dispose();
 });
 
@@ -392,7 +403,9 @@ test("retail GM prefix colors player names gold without granting permission", ()
 			fortress: { worldId: 0, worlds: [], fortresses: [], wars: [], registered: [] },
 			capeTeam: () => undefined
 		} );
-		for ( let i = 0; i < 16; i++ ) f.ui.step( f.state, i * 100 );
+		// One step to the loop's endpoint: the fixture settles inside a
+		// step, and only the final scene is read (#2932's step cut).
+		f.ui.step( f.state, 1500 );
 		const glyphs = f.scenes.at( -1 ).quads.filter( q => q.characterAnchor === 1 && q.texture === fontAtlas.image );
 		assert.ok( glyphs.some( q => q.color.join( "," ) === [ 1, 216 / 255, 122 / 255, 1 ].join( "," ) ) );
 		f.ui.event( { kind: "key", code: "Backquote", shift: true } );
@@ -437,7 +450,9 @@ test("F10 opens the Item Mall and a world transfer closes it, as the native rese
 		const open = () => {
 			let result;
 			// A retained frame returns null; keep the last published controls.
-			for ( let i = 0; i < 20; i++ ) result = f.ui.step( f.state, 1100 + i * 50 ) ?? result;
+			// One step to the old loop's endpoint (1100 + 19 * 50): the
+			// fixture settles inside a step (#2932's step cut).
+			result = f.ui.step( f.state, 2050 ) ?? result;
 			return !!result?.controls.some( control => control.id === "item-mall-close" );
 		};
 		assert.equal( open(), false );
@@ -460,7 +475,7 @@ test("the underbar's up arrow selects the next quickslot bar, as native control 
 	try {
 		/** @type {import("../../src/engine/contracts/ui.ts").UiSemantics | null | undefined} */
 		let last;
-		for ( let i = 0; i < 20; i++ ) last = f.ui.step( f.state, 1100 + i * 50 ) ?? last;
+		last = f.ui.step( f.state, 2050 ) ?? last;
 		const next = last?.controls.find( control => control.id === "hotbar-next" );
 		const prev = last?.controls.find( control => control.id === "hotbar-prev" );
 		assert.ok( next && prev, "both quickslot arrows publish" );
@@ -476,7 +491,7 @@ test("the underbar mall button is a clickable button and F10 toggles the mall", 
 		/** @type {import("../../src/engine/contracts/ui.ts").UiSemantics | null | undefined} */
 		let last;
 		const frame = () => {
-			for ( let i = 0; i < 20; i++ ) last = f.ui.step( f.state, 1100 + i * 50 ) ?? last;
+			last = f.ui.step( f.state, 2050 ) ?? last;
 			return last;
 		};
 		const button = frame()?.controls.find( control => control.id === "item-mall" );
@@ -497,7 +512,7 @@ test("the underbar mall button is a clickable button and F10 toggles the mall", 
 test("the Item Mall notice text keeps its static's authored dark FontColor, as 6CC490", () => {
 	const f = uiFixture();
 	try {
-		for ( let i = 0; i < 20; i++ ) f.ui.step( f.state, 1100 + i * 50 );
+		f.ui.step( f.state, 2050 );
 		const face = fontAtlas.fonts["0"],
 			uv = ( /** @type {string} */ c ) => {
 				const g = face.glyphs[c.codePointAt( 0 ) ?? 0];
@@ -519,12 +534,12 @@ test("the Item Mall notice waits for its frame instead of drawing bare text over
 	// A teleport or world entry cold-loads the frame; until it arrives the
 	// window (text and buttons) is withheld as one admission.
 	let held = true;
-	const f = uiFixture( undefined, path => held && path.endsWith( "/interface/mall/mall_communicate.png" ) );
+	const f = uiFixture( undefined, path => held && path.endsWith( "/interface/mall/mall_communicate.texture" ) );
 	try {
 		/** @type {import("../../src/engine/contracts/ui.ts").UiSemantics | null | undefined} */
 		let last;
 		const shown = () => {
-			for ( let i = 0; i < 20; i++ ) last = f.ui.step( f.state, 1100 + i * 50 ) ?? last;
+			last = f.ui.step( f.state, 2050 ) ?? last;
 			return !!last?.controls.some( control => control.id === "mall-notice-close" );
 		};
 		assert.equal( shown(), false, "the notice showed before its frame loaded" );
@@ -541,7 +556,7 @@ test("the Item Mall notice opens once per session at world entry, as 683B40", ()
 		/** @type {import("../../src/engine/contracts/ui.ts").UiSemantics | null | undefined} */
 		let last;
 		const shown = ( /** @type {string} */ id ) => {
-			for ( let i = 0; i < 20; i++ ) last = f.ui.step( f.state, 1100 + i * 50 ) ?? last;
+			last = f.ui.step( f.state, 2050 ) ?? last;
 			return !!last?.controls.some( control => control.id === id );
 		};
 		assert.equal( shown( "mall-notice-close" ), true, "CIFMallNotifyWnd after the first world entry" );
@@ -560,7 +575,7 @@ test("the Item Mall notice opens once per session at world entry, as 683B40", ()
 		/** @type {import("../../src/engine/contracts/ui.ts").UiSemantics | null | undefined} */
 		let last;
 		const shown = ( /** @type {string} */ id ) => {
-			for ( let i = 0; i < 20; i++ ) last = g.ui.step( g.state, 1100 + i * 50 ) ?? last;
+			last = g.ui.step( g.state, 2050 ) ?? last;
 			return !!last?.controls.some( control => control.id === id );
 		};
 		assert.equal( shown( "mall-notice-enter" ), true );
@@ -569,6 +584,88 @@ test("the Item Mall notice opens once per session at world entry, as 683B40", ()
 	} finally {
 		g.dispose();
 	}
+});
+
+/*
+================
+memoryStorage
+
+A Storage stand-in shared by several UIs, as one browser's localStorage.
+================
+*/
+function memoryStorage() {
+	const values = new Map();
+	return {
+		values,
+		getItem: ( /** @type {string} */ key ) => values.get( key ) ?? null,
+		setItem: ( /** @type {string} */ key, /** @type {string} */ value ) => void values.set( key, value )
+	};
+}
+
+/*
+================
+mallNoticeSession
+
+One login on a fresh UI: whether the notice showed at world entry, and,
+when asked, its Close pressed. The account is typed as on the login form.
+================
+*/
+function mallNoticeSession(
+	/** @type {{ storage: ReturnType<typeof memoryStorage>; revision: string; account: string; character?: string; close?: boolean; }} */ run
+) {
+	const f = uiFixture( () => {}, () => false, () => {}, () => {}, () => {}, () => {}, () => {}, {
+		mallNoticeStorage: run.storage,
+		clientRevision: run.revision
+	} );
+	try {
+		f.state.session = { ...f.state.session, character: run.character ?? "Player" };
+		if ( run.account ) f.ui.event( { kind: "edit", id: "account", value: run.account } );
+		/** @type {import("../../src/engine/contracts/ui.ts").UiSemantics | null | undefined} */
+		let last;
+		last = f.ui.step( f.state, 2050 ) ?? last;
+		const shown = !!last?.controls.some( control => control.id === "mall-notice-close" );
+		if ( shown && run.close ) {
+			f.ui.event( { kind: "activate", id: "mall-notice-close" } );
+			last = f.ui.step( f.state, 2350 ) ?? last;
+			assert.equal( !!last?.controls.some( control => control.id === "mall-notice-close" ), false );
+		}
+		return shown;
+	} finally {
+		f.dispose();
+	}
+}
+
+test("a closed Item Mall notice stays closed for that account until the next release (owner deviation)", () => {
+	const storage = memoryStorage();
+	assert.equal( mallNoticeSession( { storage, revision: "aaaaaaa", account: "Alice", close: true } ), true );
+	assert.equal(
+		mallNoticeSession( { storage, revision: "aaaaaaa", account: "alice", character: "Other" } ),
+		false,
+		"the account that closed it, in any case, does not see it again"
+	);
+	assert.equal(
+		mallNoticeSession( { storage, revision: "aaaaaaa", account: "", character: "player" } ),
+		false,
+		"a restored session matches the character that closed it"
+	);
+	assert.equal(
+		mallNoticeSession( { storage, revision: "aaaaaaa", account: "bob", character: "Bobby" } ),
+		true,
+		"another account still sees it"
+	);
+	assert.equal(
+		mallNoticeSession( { storage, revision: "bbbbbbb", account: "alice", character: "Other" } ),
+		true,
+		"a new release brings it back"
+	);
+	assert.equal( mallNoticeSession( { storage, revision: "bbbbbbb", account: "alice", close: true } ), true );
+	assert.equal( mallNoticeSession( { storage, revision: "bbbbbbb", account: "alice" } ), false );
+	storage.values.set( "sro:v1150:mall-notice-closed:1", "{not json" );
+	assert.equal(
+		mallNoticeSession( { storage, revision: "bbbbbbb", account: "alice" } ),
+		true,
+		"an unreadable record shows the notice, as native"
+	);
 });
 
 test("window hotkeys sound on retarget, close once, and preserve sidebar click-only selection", () => {
@@ -595,6 +692,19 @@ test("window hotkeys sound on retarget, close once, and preserve sidebar click-o
 	f.ui.event( { kind: "key", code: "Escape" } );
 	assert.equal( f.sounds.at( -1 ), "close" );
 	f.dispose();
+});
+
+test("the Collection Book's own Close closes the panel as its title-bar X does", () => {
+	const f = uiFixture();
+	try {
+		f.ui.step( f.state, 1000 );
+		f.ui.event( { kind: "key", code: "KeyC" } );
+		assert.equal( f.sounds.at( -1 ), "open" );
+		f.ui.event( { kind: "activate", id: COLLECTION_BOOK_CLOSE_ID } );
+		assert.equal( f.sounds.at( -1 ), "close" );
+	} finally {
+		f.dispose();
+	}
 });
 
 test("NPC UI uses authored talk bounds and native fonts through option, accept, close and reopen", () => {
@@ -704,13 +814,89 @@ test("NPC UI uses authored talk bounds and native fonts through option, accept, 
 	}
 });
 
+test("Styria manager conversation and registration window keep separate control identities", () => {
+	const frames = [], game = createGameplay( frame => frames.push( frame ) );
+	const f = uiFixture( command => {
+		if ( command.kind === "gameplay" ) game.command( command.command, now, npc );
+	} );
+	const npc = { gid: 7, kind: "npc", regionId: 1, x: 0, y: 0, z: 0, heading: 0, name: "Arena Manager" };
+	f.state.entities.push( npc );
+	/** @type {import("../../src/engine/contracts/ui.ts").UiSemantics | null | undefined} */ let semantics;
+	let now = 100;
+	game.seed( { gid: 1, regionId: 1, x: 0, y: 0, z: 0, heading: 0 } );
+	/*
+	================
+	settle
+	================
+	*/
+	function settle() {
+		const state = game.take();
+		if ( state ) f.state.gameplay = state;
+		for ( let i = 0; i < 50; i++ ) semantics = f.ui.step( f.state, now++ ) ?? semantics;
+	}
+	/*
+	================
+	reply
+	================
+	*/
+	function reply( kind, prompt, options = [] ) {
+		const str = s => {
+			const b = Buffer.from( s ), n = Buffer.alloc( 2 );
+			n.writeUInt16LE( b.length );
+			return Buffer.concat( [ n, b ] );
+		};
+		game.receive( {
+			opcode: 0x3773,
+			payload: Buffer.concat( [
+				Buffer.of( kind ),
+				str( prompt ),
+				...(kind === 4 ? [ Buffer.of( options.length ), ...options.map( str ) ] : [])
+			] )
+		}, now );
+		settle();
+	}
+	/*
+	================
+	styriaStatus
+	================
+	*/
+	function styriaStatus() {
+		const p = new Uint8Array( 56 ), v = new DataView( p.buffer );
+		v.setBigUint64( 5, 200_000n, true );
+		v.setBigUint64( 13, 100_000n, true );
+		p[29] = 255;
+		v.setUint16( 31, 2, true );
+		v.setUint16( 33, 1, true );
+		v.setBigUint64( 48, 150_000n, true );
+		game.receive( { opcode: 0x3fc8, payload: p }, now );
+	}
+	try {
+		styriaStatus();
+		game.command( { kind: "select", gid: 7 }, now, npc );
+		game.receive( { opcode: 0xb45a, payload: Buffer.from( "0107000000000200000000", "hex" ) }, now );
+		settle();
+		assert.ok( defined( semantics ).controls.some( c => c.id === "npc-talk" ) );
+		f.ui.event( { kind: "activate", id: "npc-talk" } );
+		settle();
+		reply( 4, "SN_NPC_SD_ARENA_MANAGER_BS", [ "UIIT_PORT_STYRIA_APPLY", "SN_TALK" ] );
+		// The manager's dialogue lists Apply as npc-choice:5 and the
+		// registration window raised beside it offers the same action:
+		// one frame must carry both, under separate identities.
+		const ids = defined( semantics ).controls.map( c => c.id );
+		assert.equal( ids.filter( id => id === "npc-choice:5" ).length, 1 );
+		assert.equal( ids.filter( id => id === "styria-apply" ).length, 1 );
+		f.ui.event( { kind: "activate", id: "styria-apply" } );
+		settle();
+		assert.deepEqual( [ ...frames.at( -1 ).payload ], [ 5 ] );
+	} finally {
+		f.dispose();
+		game.dispose();
+	}
+});
+
 test("quest objectives repaint native progress, per-node status and color after updates and reopen", () => {
 	const f = uiFixture(), quests = createQuests( () => {} );
-	const captures = [],
-		subLayout = JSON.parse(
-			readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/ifquestslotsub.json", "utf8" )
-		)
-			.controlsByName;
+	const captures = [];
 	const symbol = "SN_CON_QNO_CH_SOLDIER_EA1_1";
 	const record = {
 		refId: 2,
@@ -721,8 +907,7 @@ test("quest objectives repaint native progress, per-node status and color after 
 		contents: [ { tag: 1, kind: 1, description: symbol, objectiveSentinel: false, objectiveValues: [ 0 ] } ],
 		targetIds: []
 	};
-	const strings =
-		JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" ) ).entries;
+	const strings = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" ).entries;
 	/*
 	================
 	update
@@ -789,11 +974,12 @@ test("quest objectives repaint native progress, per-node status and color after 
 		settle( 1000 );
 		f.ui.event( { kind: "activate", id: "open-window:Quests" } );
 		settle( 1100 );
+		// The quest list window (#4245) lists each objective under its quest:
+		// the quest's content button stands for the row.
 		assert.ok(
-			defined( semantics ).controls.some( c => c.id === "quest-expand:2" ),
+			defined( semantics ).controls.some( c => c.id === "quest-list-content:2" ),
 			"Production quest row must exist"
 		);
-		f.ui.event( { kind: "activate", id: "quest-expand:2" } );
 		let firstRect;
 		for ( const [index, [kind, count]] of [ [ 1, 0 ], [ 0, 40 ], [ 1, 7 ], [ 2, 40 ], [ 1, 8 ] ].entries() ) {
 			update( kind, count );
@@ -803,16 +989,12 @@ test("quest objectives repaint native progress, per-node status and color after 
 			const description = "Hunt 40 Weasel (" + count + ")",
 				status = strings[complete ? "UIIT_STT_QUEST_END" : "UIIT_STT_QUEST_ING"];
 			const run = glyphRun( description, color ), statusRun = glyphRun( status, color );
-			const background = f.scenes.at( -1 ).quads.find( q =>
-				q.texture === subLayout.GDR_QUESTSLOT_SUB_WND.ddj.publicPath
-			);
-			assert.ok( background, "Expanded row background must be drawn" );
 			captures.push( {
 				kind,
 				count,
 				description,
 				status,
-				origin: background.rect.slice( 0, 2 ),
+				origin: run[0].rect.slice( 0, 2 ),
 				quads: [ ...run, ...statusRun ]
 			} );
 			firstRect ??= run[0].rect;
@@ -977,11 +1159,11 @@ test("unique announcement publishes native warning chrome and glyphs, recenters 
 			"border measures the same bold glyphs it draws"
 		);
 		assert.ok(
-			chrome()[4].texture.endsWith( "com_warning_edge2.png" ),
+			chrome()[4].texture.endsWith( "com_warning_edge2.texture" ),
 			"retail first resource argument is the wide left side fade"
 		);
 		assert.ok(
-			chrome()[6].texture.endsWith( "com_warning_edge.png" ),
+			chrome()[6].texture.endsWith( "com_warning_edge.texture" ),
 			"retail second resource argument is the top strip"
 		);
 		assert.equal( chrome()[4].rect[2], 40 );
@@ -1049,15 +1231,17 @@ test("prepared popup opens on the next step, sidebar selection stays open, hotke
 test("inactive UI textures evict by residency pressure and rehydrate after eviction", () => {
 	const f = assetFixture();
 	for ( let i = 0; i < 4; i++ ) {
-		const path = "/" + i + ".png";
+		const path = "/" + i + ".texture";
 		f.resources.step( [ path ], i * 2 );
 		f.results.set( i + 1, { kind: "image", image: { width: 2048, height: 2048 } } );
 		f.resources.step( [ path ], i * 2 + 1 );
 	}
-	assert.equal( f.resources.has( "/0.png" ), false );
-	assert.equal( f.resources.has( "/1.png" ), true );
-	assert.deepEqual( f.published.filter( ( [, image] ) => image === null ).map( ( [path] ) => path ), [ "/0.png" ] );
-	f.resources.step( [ "/0.png" ], 10 );
+	assert.equal( f.resources.has( "/0.texture" ), false );
+	assert.equal( f.resources.has( "/1.texture" ), true );
+	assert.deepEqual( f.published.filter( ( [, image] ) => image === null ).map( ( [path] ) => path ), [
+		"/0.texture"
+	] );
+	f.resources.step( [ "/0.texture" ], 10 );
 	assert.equal( f.requests.length, 5 );
 	f.resources.dispose();
 	assert.deepEqual( f.cancelled, [ 5 ] );
@@ -1089,9 +1273,75 @@ test("Academy main popup and matching board have separate native entry lifecycle
 	}
 });
 
+test("Academy Matching registers, modifies and deletes its own entry", () => {
+	const sent = [], f = uiFixture( c => sent.push( c ) );
+	try {
+		f.state.gameplay = {
+			...f.state.gameplay,
+			academy: { member: false, page: 2, pages: 3, rows: [], own: null, request: null, result: null }
+		};
+		for ( let t = 0; t < 1200; t += 100 ) f.ui.step( f.state, t );
+		f.ui.event( { kind: "activate", id: "open-window:Academy Matching" } );
+		let scene = f.ui.step( f.state, 1300 );
+		// Page 2 of 3: the scrollbar and both page directions are live, and
+		// only Register is offered while no entry is owned.
+		assert.ok( scene.controls.find( c => c.id === "academy-scroll-thumb" && !c.disabled ) );
+		assert.ok( scene.controls.find( c => c.id === "academy-prev" && !c.disabled ) );
+		assert.ok( scene.controls.find( c => c.id === "academy-register" && !c.disabled ) );
+		assert.ok( scene.controls.find( c => c.id === "academy-modify" && c.disabled ) );
+		assert.ok( scene.controls.find( c => c.id === "academy-delete" && c.disabled ) );
+		f.ui.event( { kind: "activate", id: "academy-register" } );
+		scene = f.ui.step( f.state, 1400 );
+		assert.ok( scene.controls.some( c => c.id === "academy-form-detail" ) );
+		assert.ok( scene.controls.find( c => c.id === "academy-form-confirm" && c.disabled ) );
+		assert.ok( scene.controls.find( c => c.id === "academy-form-kind:1" && c.selected ) );
+		f.ui.event( {
+			kind: "edit",
+			id: "academy-form-detail",
+			value: "Need a guardian",
+			start: 15,
+			end: 15,
+			composing: false
+		} );
+		scene = f.ui.step( f.state, 1450 );
+		assert.ok( scene.controls.find( c => c.id === "academy-form-confirm" && !c.disabled ) );
+		f.ui.event( { kind: "activate", id: "academy-form-kind:2" } );
+		f.ui.event( { kind: "activate", id: "academy-form-confirm" } );
+		assert.deepEqual( sent.at( -1 ).command, {
+			kind: "academy-register",
+			recruit: 2,
+			detail: "Need a guardian"
+		} );
+		scene = f.ui.step( f.state, 1500 );
+		assert.ok( !scene.controls.some( c => c.id === "academy-form-detail" ) );
+		// With an entry owned, Register closes and Modify/Delete open; the
+		// form reopens on the entry's own kind and title.
+		f.state.gameplay = {
+			...f.state.gameplay,
+			academy: {
+				...f.state.gameplay.academy,
+				own: { id: 9, kind: 2, detail: "Need a guardian" }
+			}
+		};
+		scene = f.ui.step( f.state, 1600 );
+		assert.ok( scene.controls.find( c => c.id === "academy-register" && c.disabled ) );
+		assert.ok( scene.controls.find( c => c.id === "academy-modify" && !c.disabled ) );
+		f.ui.event( { kind: "activate", id: "academy-modify" } );
+		scene = f.ui.step( f.state, 1700 );
+		assert.equal( scene.controls.find( c => c.id === "academy-form-detail" ).value, "Need a guardian" );
+		assert.ok( scene.controls.find( c => c.id === "academy-form-kind:2" && c.selected ) );
+		f.ui.event( { kind: "activate", id: "academy-form-cancel" } );
+		f.ui.event( { kind: "activate", id: "academy-delete" } );
+		assert.deepEqual( sent.at( -1 ).command, { kind: "academy-delete" } );
+	} finally {
+		f.dispose();
+	}
+});
+
 test("the player panel selects the local character and frames itself while selected", () => {
 	const sent = [], f = uiFixture( c => sent.push( c ) );
-	const framed = () => f.scenes.at( -1 ).quads.some( q => q.texture?.endsWith( "/playerminiinfo/pmi_select.png" ) );
+	const framed = () =>
+		f.scenes.at( -1 ).quads.some( q => q.texture?.endsWith( "/playerminiinfo/pmi_select.texture" ) );
 	try {
 		let semantics;
 		for ( let t = 0; t < 1200; t += 100 ) semantics = f.ui.step( f.state, t ) ?? semantics;
@@ -1144,7 +1394,7 @@ test("contextual Shop entry leaves Alchemy through the same lifecycle; locked Ma
 
 test("a new inventory icon keeps the previous popup visible and navigation available until ready", () => {
 	let blocked = true;
-	const f = uiFixture( () => {}, path => blocked && path.endsWith( "/hp_potion_01.png" ) );
+	const f = uiFixture( () => {}, path => blocked && path.endsWith( "/hp_potion_01.texture" ) );
 	try {
 		for ( let t = 0; t < 1200; t += 100 ) f.ui.step( f.state, t );
 		f.ui.event( { kind: "key", code: "KeyC" } );
@@ -1169,7 +1419,7 @@ test("a new inventory icon keeps the previous popup visible and navigation avail
 	}
 });
 
-test("System menu inserts Experimental below Options using the authored buttons", () => {
+test("System menu inserts only Experimental below Options using the authored buttons", () => {
 	const f = uiFixture();
 	try {
 		for ( let t = 0; t < 1200; t += 100 ) f.ui.step( f.state, t );
@@ -1179,13 +1429,25 @@ test("System menu inserts Experimental below Options using the authored buttons"
 			[
 				"open-window:Option",
 				"open-window:Experimental",
+				"open-window:Title",
+				"toggle-window:Title",
 				"open-window:Game Guide",
 				"system-restart",
 				"system-exit"
 			].includes( c.id )
 		);
-		assert.deepEqual( buttons.map( c => c.label ), [ "Option", "Experimental", "Help", "Restart", "Exit" ] );
-		assert.deepEqual( buttons.map( c => c.rect ), [ 385, 419, 453, 487, 521 ].map( y => [ 724, y, 152, 24 ] ) );
+		assert.deepEqual( buttons.map( c => c.label ), [
+			"Option",
+			"Experimental",
+			"Help",
+			"Restart",
+			"Exit"
+		] );
+		assert.deepEqual(
+			buttons.map( c => c.rect ),
+			// The 246-high menu centres at (900 - 246) / 2 = 327; rows from +58, 0x22 apart.
+			[ 385, 419, 453, 487, 521 ].map( y => [ 724, y, 152, 24 ] )
+		);
 		assert.ok( !scene.controls.some( c => c.id === "disconnect" || c.id === "logout" ) );
 		f.ui.event( { kind: "activate", id: "system-restart" } );
 		const restarted = f.ui.step( f.state, 1400 );
@@ -1201,7 +1463,7 @@ test("System menu inserts Experimental below Options using the authored buttons"
 
 test("a cold System window admits its frame, buttons and input together after the last texture", () => {
 	let blocked = true;
-	const f = uiFixture( () => {}, path => blocked && path.endsWith( "/system/sys_button.png" ) );
+	const f = uiFixture( () => {}, path => blocked && path.endsWith( "/system/sys_button.texture" ) );
 	try {
 		let scene;
 		for ( let t = 0; t < 1200; t += 100 ) scene = f.ui.step( f.state, t ) ?? scene;
@@ -1416,6 +1678,19 @@ test("death prompt opens 3 s after the death state, never at LIFE ingress, and r
 		f.state = { ...f.state, gameplay: { ...f.state.gameplay, rebirthMode: 4 } };
 		step( 8320 );
 		assert.equal( labelOf( "rebirth-point" ), pointLabel );
+		// 52ff1b is dormant: the native camp-resurrection label tests a
+		// marker no reachable writer sets, so a running flag war never
+		// changes the death box; the team-death label stands (#2428).
+		f.state = {
+			...f.state,
+			gameplay: {
+				...f.state.gameplay,
+				rebirthMode: 2,
+				flagWar: { timerEndsAt: 1, carrierGid: 0 }
+			}
+		};
+		step( 8330 );
+		assert.equal( labelOf( "rebirth-point" ), standingLabel, "a flag war does not change the death box" );
 		f.ui.event( { kind: "activate", id: "rebirth-alternate" } );
 		scene = step( 8400 );
 		assert.equal( sent.length, 2, "high-level alternate waits for rescue without sending choice 2" );
@@ -1664,7 +1939,13 @@ test("mission overlay visibility follows the loading presentation, including its
 		let semantic = f.ui.step( { ...loading, worldReady: true, loadingProgress: 1 }, 100 );
 		assert.ok( !semantic?.controls.some( c => c.id === "academy-open" || c.id === "guide-indicator" ) );
 		const ready = { ...f.state, frontend: { phase: "world", generation: 1 } };
-		for ( let now = 200; now < 1200; now += 100 ) semantic = f.ui.step( ready, now ) ?? semantic;
+		// World entry first runs the unseen window builds (one per frame,
+		// window-warm.ts) while the declared window art settles (#5468);
+		// the first published world frame lands only after both, so step
+		// until it does instead of counting frames.
+		for ( let now = 200; now < 10000 && !semantic?.controls.some( c => c.id === "academy-open" ); now += 100 ) {
+			semantic = f.ui.step( ready, now ) ?? semantic;
+		}
 		assert.ok( semantic.controls.some( c => c.id === "academy-open" ) );
 		assert.ok( f.hasText( "Player" ) );
 		assert.ok( f.scenes.at( -1 ).quads.some( q => q.characterAnchor === 1 && q.texture === fontAtlas.image ) );
@@ -1746,6 +2027,118 @@ test("chat tabs focus their prefixed draft; missing membership emits native stat
 	}
 });
 
+test("a chat line the chat column bans prints the filter line in red and sends nothing", () => {
+	const filter = [
+		"#ALLOW_ID_TABLE\t0x0061\t0x007A",
+		"#ALLOW_ID_TABLE\t0x0020\t0x0020",
+		"chatbad\t0\t2\t0\t0",
+		"chatword\t0\t1\t0\t0",
+		"namebad\t2\t0\t0\t0",
+		""
+	].join( "\n" );
+	const sent = [],
+		f = uiFixture(
+			c => sent.push( c ),
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			{ "/assets/textdata/abusefilter.txt": new TextEncoder().encode( filter ) }
+		);
+	const chatCommands = () => sent.filter( c => c.command?.kind === "chat" ).length;
+	try {
+		for ( let now = 0; now < 1000; now += 100 ) f.ui.step( f.state, now );
+		const say = ( text, now ) => {
+			f.ui.event( {
+				kind: "edit",
+				id: "chat-text",
+				value: text,
+				start: text.length,
+				end: text.length,
+				composing: false
+			} );
+			f.ui.event( { kind: "activate", id: "chat-send" } );
+			f.ui.step( f.state, now );
+		};
+		// The substring row (type 2 in the chat column) refuses the send
+		// and leaves the filter line in the chat pane (790C70 via 545EF0).
+		say( "you chatbad here", 1100 );
+		assert.equal( chatCommands(), 0 );
+		assert.ok( f.hasText( "Some words or expressions" ) );
+		// The whole-word row (type 1) fires on the word alone...
+		say( "a chatword here", 1200 );
+		assert.equal( chatCommands(), 0 );
+		// ...but not inside a longer word.
+		say( "chatwordx is fine", 1300 );
+		assert.equal( chatCommands(), 1 );
+		// The character-name column is a different list: its row does not
+		// block chat.
+		say( "say namebad now", 1400 );
+		assert.equal( chatCommands(), 2 );
+		// And an ordinary line goes out untouched.
+		say( "a clean line", 1500 );
+		assert.equal( chatCommands(), 3 );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("a banned line in a missing party or guild prints the membership refusal, not the filter line", () => {
+	const filter = [
+		"#ALLOW_ID_TABLE\t0x0061\t0x007A",
+		"#ALLOW_ID_TABLE\t0x0020\t0x0020",
+		"chatbad\t0\t2\t0\t0",
+		""
+	].join( "\n" );
+	const sent = [],
+		f = uiFixture(
+			c => sent.push( c ),
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			{ "/assets/textdata/abusefilter.txt": new TextEncoder().encode( filter ) }
+		);
+	const chatCommands = () => sent.filter( c => c.command?.kind === "chat" ).length;
+	try {
+		for ( let now = 0; now < 1000; now += 100 ) f.ui.step( f.state, now );
+		// 6AEBD0 refuses on membership (party 6AEFF4, guild 6AF03E)
+		// before the abuse filter is consulted (790C70 at 6AF0B9), so
+		// the banned word in the line never reaches the filter here.
+		for (
+			const [tab, line, refusal] of [ [ 1, "#you chatbad here", "Cannot find the relevant" ], [
+				2,
+				"@you chatbad here",
+				"Cannot carry this function"
+			] ]
+		) {
+			f.ui.event( { kind: "activate", id: "chat-tab:" + tab } );
+			f.ui.step( { ...f.state }, 1100 );
+			f.ui.event( {
+				kind: "edit",
+				id: "chat-text",
+				value: line,
+				start: line.length,
+				end: line.length,
+				composing: false
+			} );
+			f.ui.event( { kind: "activate", id: "chat-send" } );
+			f.ui.step( f.state, 1200 );
+			assert.ok( f.hasText( refusal ) );
+			assert.equal( f.hasText( "Some words or expressions" ), false );
+			assert.equal( chatCommands(), 0 );
+		}
+	} finally {
+		f.dispose();
+	}
+});
+
 test("guild-war notice modal owns input, dismisses locally and reopens only for a new notice", () => {
 	const sent = [], f = uiFixture( c => sent.push( c ) );
 	try {
@@ -1783,6 +2176,79 @@ test("guild-war notice modal owns input, dismisses locally and reopens only for 
 		f.state.gameplay = { ...f.state.gameplay, notices: [ notice, { ...notice, sequence: 2 } ] };
 		scene = f.rawStep( { ...f.state }, 1150 );
 		assert.deepEqual( confirm().rect, original );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("an answered notice dialog sends its button's chat command and closes", () => {
+	for (
+		const [id, text] of [ [ "notice-dialog-confirm", "/contributor here" ], [
+			"notice-dialog-cancel",
+			"/contributor keep"
+		] ]
+	) {
+		const sent = [], f = uiFixture( c => sent.push( c ) );
+		try {
+			for ( let now = 0; now < 1000; now += 100 ) f.rawStep( { ...f.state }, now );
+			f.state.gameplay = {
+				...f.state.gameplay,
+				notices: [ {
+					sequence: 1,
+					key: "",
+					value: 0,
+					bannerOnly: true,
+					dialog: {
+						title: "UIIT_PORT_CONTRIBUTOR_TITLE",
+						lines: [ "UIIT_PORT_CONTRIBUTOR_ELSEWHERE" ],
+						answers: {
+							confirmLabel: "UIIT_PORT_CONTRIBUTOR_MOVE",
+							confirmChat: "/contributor here",
+							cancelLabel: "UIIT_PORT_CONTRIBUTOR_KEEP",
+							cancelChat: "/contributor keep"
+						}
+					}
+				} ]
+			};
+			let scene = f.rawStep( { ...f.state }, 1100 );
+			const control = name => scene.controls.find( c => c.id === name );
+			assert.ok( control( "notice-dialog-confirm" ) && control( "notice-dialog-cancel" ) );
+			// Side by side under the body, neither overlapping the other.
+			assert.ok(
+				control( "notice-dialog-confirm" ).rect[0] + control( "notice-dialog-confirm" ).rect[2] <=
+					control( "notice-dialog-cancel" ).rect[0]
+			);
+			assert.deepEqual( sent, [] );
+			f.ui.event( { kind: "activate", id } );
+			scene = f.rawStep( { ...f.state }, 1110 ) ?? scene;
+			assert.deepEqual( sent.filter( c => c.command?.kind === "chat" ).map( c => c.command.text ), [ text ] );
+			assert.equal( control( "notice-dialog-confirm" ), undefined );
+		} finally {
+			f.dispose();
+		}
+	}
+});
+
+test("the friend-conclusion box formats the two-name line and leaves the acceptance plain", () => {
+	const sent = [], f = uiFixture( c => sent.push( c ) );
+	try {
+		for ( let now = 0; now < 1000; now += 100 ) f.ui.step( f.state, now );
+		// 52F460 case 0x21: "[%s]and [%s]'s" (UIIT_MSG_YOUNME) takes the
+		// friend's name, then the local player's; the acceptance line
+		// (UIIT_MSG_FRIEND_CONCLUSION) carries no placeholder.
+		f.state.gameplay = {
+			...f.state.gameplay,
+			friends: { conclusion: "Cale" },
+			social: { invitation: null, localName: "Player", members: [] }
+		};
+		const scene = f.ui.step( { ...f.state }, 1100 );
+		assert.ok( scene?.controls.some( c => c.id === "friend-conclusion-confirm" ) );
+		assert.ok( f.hasText( "[Cale]and [Player]'s" ) );
+		assert.ok( f.hasText( "The proposal to make friends is accepted." ) );
+		assert.equal( f.hasText( "%s" ), false, "no raw placeholder reaches the pane" );
+		f.ui.event( { kind: "activate", id: "friend-conclusion-confirm" } );
+		f.ui.step( f.state, 1200 );
+		assert.deepEqual( sent, [ { kind: "gameplay", command: { kind: "friend-conclusion-close" } } ] );
 	} finally {
 		f.dispose();
 	}
@@ -1869,7 +2335,18 @@ test("message scrolling uses current layout and a modal blocks captured backgrou
 });
 
 test("party proposal projects native controls, blocks background input and preserves response ownership", () => {
-	const sent = [], f = uiFixture( c => sent.push( c ) );
+	const sent = [],
+		f = uiFixture(
+			c => sent.push( c ),
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			{},
+			correctedUiSystemCatalog( [ "UIIT_STT_PARTY_SOMEUSER", "UIIT_STT_PARTY_PROPOSAL_ASK" ] )
+		);
 	try {
 		f.ui.step( f.state, 0 );
 		f.ui.event( { kind: "activate", id: "open-window:Inventory" } );
@@ -1882,8 +2359,8 @@ test("party proposal projects native controls, blocks background input and prese
 		f.ui.event( { kind: "drag", id: "invite-drag", dx: 90, dy: -20 } );
 		semantic = f.ui.step( invite, 110 );
 		assert.deepEqual( semantic.controls.find( c => c.id === "invite-accept" ).rect, [ 812, 481, 76, 24 ] );
-		assert.ok( f.hasText( "[Player]has" ) );
-		assert.ok( f.hasText( "Party application success. Will you accept it?" ) );
+		assert.ok( f.hasText( "[Player] has" ) );
+		assert.ok( f.hasText( "invited you to a party. Will you accept?" ) );
 		assert.equal( f.ui.blocks( 100, 100 ), true );
 		f.ui.event( { kind: "activate", id: "logout" } );
 		f.ui.event( { kind: "activate", id: "submit" } );
@@ -1909,7 +2386,18 @@ test("party proposal projects native controls, blocks background input and prese
 	}
 });
 test("guild proposal uses native agreement text, guild admission and independent drag lifetime", () => {
-	const sent = [], f = uiFixture( c => sent.push( c ) );
+	const sent = [],
+		f = uiFixture(
+			c => sent.push( c ),
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			{},
+			correctedUiSystemCatalog( [ "UIIT_MSG_GUILD_JOIN_REQUEST" ] )
+		);
 	try {
 		for ( let t = 0; t < 1000; t += 100 ) f.ui.step( f.state, t );
 		f.state.gameplay = { ...f.state.gameplay, social: { invitation: { type: 5, gid: 1 } } };
@@ -1917,7 +2405,7 @@ test("guild proposal uses native agreement text, guild admission and independent
 		assert.ok( !scene?.controls.some( c => c.id === "invite-accept" ), "native requires inviter guild data" );
 		f.state.entities = [ { ...f.state.entities[0], guildName: "Silkroad" } ];
 		scene = f.ui.step( f.state, 1200 );
-		assert.ok( f.hasText( "[Player]has applied for your guild." ) );
+		assert.ok( f.hasText( "[Player] has invited you to join a guild." ) );
 		assert.ok( f.hasText( "Do you want to join [Silkroad]guild?" ) );
 		assert.deepEqual( scene.controls.filter( c => c.kind === "button" ).map( c => [ c.id, c.label, c.rect ] ), [ [
 			"invite-accept",
@@ -2073,7 +2561,9 @@ test("displayed changes redraw without a dependency list and unchanged output st
 		for ( let i = 1; i <= 5; i++ ) f.ui.step( f.state, i * 20 );
 		assert.ok( f.hasText( "Lv 1" ) );
 		const mounted = { ...f.state, gameplay: { ...f.state.gameplay, progression: { level: 2, masteries: [] } } };
-		assert.ok( f.ui.step( mounted, 200 ) );
+		let published = f.scenes.length;
+		f.ui.step( mounted, 200 );
+		assert.ok( f.scenes.length > published );
 		assert.ok( f.hasText( "Lv 2" ) );
 		const selected = {
 			...mounted,
@@ -2085,7 +2575,9 @@ test("displayed changes redraw without a dependency list and unchanged output st
 			...selected,
 			entities: [ selected.entities[0], { ...selected.entities[1], name: "Renamed NPC" } ]
 		};
-		assert.ok( f.ui.step( renamed, 400 ) );
+		published = f.scenes.length;
+		f.ui.step( renamed, 400 );
+		assert.ok( f.scenes.length > published );
 		assert.ok( f.hasText( "Renamed NPC" ) );
 		const count = f.scenes.length, uploads = f.textures.length;
 		for ( let now = 500; now < 5000; now += 100 ) assert.equal( f.ui.step( renamed, now ), null );
@@ -2214,6 +2706,30 @@ test("GPU management controls send typed intent and preserve the selected guild 
 		f.dispose();
 	}
 });
+test("Space with a digit uses the extended quickslot bar whatever the page", () => {
+	// Game_OnKeyDown 68111A adds 0x28 to the digit while GetKeyState(VK_SPACE)
+	// is down; 572990 takes a key above 10 as the slot itself (41..50).
+	const sent = [], f = uiFixture( c => sent.push( c.command ) );
+	try {
+		f.state.gameplay.skills = [ 7, 8, 9 ];
+		f.state.gameplay.quickSlots = [
+			{ slot: 31, kind: 0x49, payload: 9 },
+			{ slot: 41, kind: 0x49, payload: 7 },
+			{ slot: 50, kind: 0x49, payload: 8 }
+		];
+		f.ui.step( f.state, 0 );
+		f.ui.event( { kind: "key", code: "F4" } );
+		f.ui.step( f.state, 100 );
+		f.ui.event( { kind: "key", code: "Digit1", space: true } );
+		assert.equal( sent.pop().skillId, 7 );
+		f.ui.event( { kind: "key", code: "Digit0", space: true } );
+		assert.equal( sent.pop().skillId, 8 );
+		f.ui.event( { kind: "key", code: "Digit1" } );
+		assert.equal( sent.pop().skillId, 9 );
+	} finally {
+		f.dispose();
+	}
+});
 test("hotbar page keys, clearing and IME suppression are distinct from skill execution", () => {
 	const sent = [], f = uiFixture( c => sent.push( c.command ) );
 	try {
@@ -2297,6 +2813,24 @@ test("GPU inventory uses one native gold confirmation with numeric clamp and mod
 		f.ui.event( { kind: "key", code: "Enter" } );
 		f.ui.step( state, ++now );
 		assert.deepEqual( sent.pop(), { kind: "gameplay", command: { kind: "gold-drop", amount: 5000 } } );
+		// The worker always publishes the conversation, "closed" when no NPC
+		// talk is open (npc.ts): that is no NPC interaction (59A27D), so the
+		// Gold button still opens the drop dialog.
+		const talkClosed = { ...state, gameplay: { ...game, npcConversation: { phase: "closed" } } };
+		let talkScene = f.ui.step( talkClosed, ++now );
+		f.ui.event( { kind: "activate", id: "inventory-gold" } );
+		talkScene = f.ui.step( talkClosed, ++now ) ?? talkScene;
+		assert.equal(
+			defined( talkScene ).controls.some( c => c.id === "gold-amount" ),
+			true,
+			"the drop dialog opens"
+		);
+		f.ui.event( { kind: "edit", id: "gold-amount", value: "300", start: 3, end: 3, composing: false } );
+		f.ui.step( talkClosed, ++now );
+		f.ui.event( { kind: "activate", id: "drop-gold" } );
+		f.ui.step( talkClosed, ++now );
+		assert.deepEqual( sent.pop(), { kind: "gameplay", command: { kind: "gold-drop", amount: 300 } } );
+		f.ui.step( state, ++now );
 		// 6B2070 -> 59A850 / 59C510 / 59AA20: CIFExchange's Gold button (id 15)
 		// opens the shared gold modal (initial "1" selected, capped at carried
 		// gold); CIFInventory's Gold button is gated off while Exchange is open;
@@ -2565,6 +3099,20 @@ test("CTRL shop click buys MaxStack and refuses a rare quick sell", () => {
 		f.ui.event( { kind: "activate", id: "slot:13", ctrl: true } );
 		draw();
 		assert.deepEqual( sent.pop(), { kind: "shop-sell", slot: 13, quantity: 1 } );
+		// 5B27B6: a worn item is refused with the store's line, never quoted.
+		game.inventory = [ ...game.inventory, {
+			slot: 4,
+			refObjId: 902,
+			name: "Worn Staff",
+			quantity: 1,
+			typeFlags: 0x0c
+		} ];
+		draw();
+		f.ui.event( { kind: "activate", id: "slot:4", ctrl: true } );
+		draw();
+		assert.equal( sent.length, 1 );
+		assert.equal( sent[0].kind, "local-notice" );
+		assert.equal( sent[0].notice.key, "UIIT_MSG_STRGERR_CANT_SELL_EQUIPED_ITEM" );
 	} finally {
 		f.dispose();
 	}
@@ -2721,6 +3269,51 @@ test("GPU COS bag leaves a quick transfer's slot to the worker in either directi
 		f.ui.step( { ...f.state, gameplay: game }, 4 );
 		f.ui.event( { kind: "activate", id: "from-cos" } );
 		assert.deepEqual( sent.at( -1 ), { kind: "cos-transfer", gid: 7, toCos: false, source: 0 } );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("COS bag blocks the cells past its capacity under pt_block", () => {
+	const f = uiFixture();
+	try {
+		const game = {
+			...f.state.gameplay,
+			inventorySlotCount: 45,
+			equipmentSlotCount: 13,
+			inventory: [],
+			cosRecords: [ {
+				gid: 7,
+				refObjId: 102,
+				band: 4,
+				name: "Pet",
+				hp: 100,
+				dead: false,
+				status: 30,
+				inventory: []
+			} ]
+		};
+		const state = { ...f.state, gameplay: game };
+		let now = 0;
+		f.ui.step( state, now );
+		f.ui.event( { kind: "activate", id: "open-window:Inventory" } );
+		f.ui.step( state, ++now );
+		f.ui.event( { kind: "activate", id: "cos-bag" } );
+		let output = f.ui.step( state, ++now );
+		const blocked = () =>
+			f.scenes.at( -1 ).quads.filter( q => String( q.texture ).endsWith( "/interface/pet/pt_block.texture" ) )
+				.length;
+		const slot = id => output.controls.find( c => c.id === id );
+		// A full first page: no cell is blocked.
+		assert.equal( slot( "cos-slot:27" )?.disabled, false );
+		assert.equal( blocked(), 0 );
+		f.ui.event( { kind: "activate", id: "cos-next" } );
+		output = f.ui.step( state, ++now ) ?? output;
+		// 30 slots: the second page holds two cells, the other 26 are blocked.
+		assert.equal( slot( "cos-slot:29" )?.disabled, false );
+		assert.equal( slot( "cos-slot:30" )?.disabled, true );
+		assert.equal( slot( "cos-slot:55" )?.disabled, true );
+		assert.equal( blocked(), 26 );
 	} finally {
 		f.dispose();
 	}
@@ -2939,7 +3532,7 @@ test("Character and Party use native main-popup art and share drag placement wit
 		assert.ok( preDrag );
 		assert.ok( f.hasText( "Lv 7" ) );
 		assert.ok( !f.hasText( "Mounted: No" ) );
-		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "/character/chr_job_window.png" ) ) );
+		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "/character/chr_job_window.texture" ) ) );
 		f.ui.event( { kind: "activate", id: "stat-str" } );
 		assert.deepEqual( sent.pop(), { kind: "gameplay", command: { kind: "stat-increase", stat: "str" } } );
 		assert.deepEqual(
@@ -2971,14 +3564,82 @@ test("Character and Party use native main-popup art and share drag placement wit
 		);
 		f.ui.event( { kind: "key", code: "KeyP" } );
 		for ( let i = 22; i < 28; i++ ) result = f.ui.step( f.state, i * 100 ) ?? result;
-		assert.equal( f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/party/pt_slot.png" ) ).length, 7 );
+		assert.equal( f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/party/pt_slot.texture" ) ).length, 7 );
 		f.ui.event( { kind: "activate", id: "party-settings" } );
 		for ( let i = 28; i < 35; i++ ) result = f.ui.step( f.state, i * 100 ) ?? result;
 		assert.ok( result.controls.some( c => c.id === "party-settings-ok" ) );
-		f.ui.event( { kind: "activate", id: "party-setting:1:1" } );
+		f.ui.event( { kind: "activate", id: "party-setting:1:0" } );
 		f.ui.event( { kind: "activate", id: "party-settings-cancel" } );
 		f.ui.step( f.state, 3600 );
-		assert.ok( !f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "/messagebox/msgbox_blackbox_03.png" ) ) );
+		assert.ok(
+			!f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "/messagebox/msgbox_blackbox_03.texture" ) )
+		);
+	} finally {
+		f.dispose();
+	}
+});
+
+test("party properties puts Auto Share above Distribution and OK keeps the chosen bits", () => {
+	const sent = [], f = uiFixture( c => sent.push( c.command ) );
+	// A target so the Party window's invite button sends the formation bits.
+	f.state.gameplay.target = 2;
+	const step = ( from, to ) => {
+		let result;
+		for ( let i = from; i < to; i++ ) result = f.ui.step( f.state, i * 100 ) ?? result;
+		return result;
+	};
+	const control = ( result, id ) => {
+		const found = result.controls.find( c => c.id === id );
+		assert.ok( found, "the dialog publishes " + id );
+		return found;
+	};
+	const openSettings = from => {
+		f.ui.event( { kind: "activate", id: "party-settings" } );
+		return step( from, from + 7 );
+	};
+	try {
+		f.ui.step( f.state, 0 );
+		f.ui.event( { kind: "activate", id: "open-window:Party" } );
+		step( 1, 8 );
+
+		let dialog = openSettings( 8 );
+		const expShare = control( dialog, "party-setting:1:0" ),
+			expSelf = control( dialog, "party-setting:1:1" ),
+			itemShare = control( dialog, "party-setting:2:0" ),
+			itemSelf = control( dialog, "party-setting:2:1" );
+		// The rows' words come from the published catalogue: an expanded
+		// build carries the later client's ("Exp Not Shared").
+		const text = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" ).entries;
+		assert.equal( expShare.label, text.UIIT_STT_PARTY_EXP_SHARE, "row 0 is the EXP share option" );
+		assert.equal( expSelf.label, text.UIIT_STT_PARTY_EXP_SELF, "row 1 is the EXP self option" );
+		assert.equal( itemShare.label, text.UIIT_STT_PARTY_ITEM_SHARE, "row 0 is the item share option" );
+		assert.equal( itemSelf.label, text.UIIT_STT_PARTY_ITEM_SELF, "row 1 is the item self option" );
+		assert.notEqual( expShare.label, expSelf.label, "the two EXP rows say different things" );
+		assert.ok( expShare.rect[1] < expSelf.rect[1], "the share radio is the top row" );
+		assert.ok( itemShare.rect[1] < itemSelf.rect[1], "the share radio is the top row" );
+		// Default formation is invitation only, so Distribution is the chosen row.
+		assert.equal( expShare.selected, false );
+		assert.equal( expSelf.selected, true );
+
+		// The top row selects the share bit; OK carries 1, 2 and the invitation bit.
+		f.ui.event( { kind: "activate", id: "party-setting:1:0" } );
+		f.ui.event( { kind: "activate", id: "party-setting:2:0" } );
+		dialog = step( 15, 17 );
+		assert.equal( control( dialog, "party-setting:1:0" ).selected, true );
+		assert.equal( control( dialog, "party-setting:1:1" ).selected, false );
+		f.ui.event( { kind: "activate", id: "party-settings-ok" } );
+		step( 17, 20 );
+		f.ui.event( { kind: "activate", id: "party-invite" } );
+		assert.equal( sent.pop().options, 7, "top rows set EXP and item share over the invitation bit" );
+
+		// The bottom row clears it again.
+		dialog = openSettings( 20 );
+		f.ui.event( { kind: "activate", id: "party-setting:1:1" } );
+		f.ui.event( { kind: "activate", id: "party-setting:2:1" } );
+		f.ui.event( { kind: "activate", id: "party-settings-ok" } );
+		step( 27, 30 );
+		f.ui.event( { kind: "activate", id: "party-invite" } );
+		assert.equal( sent.pop().options, 4, "bottom rows leave only the invitation bit" );
 	} finally {
 		f.dispose();
 	}
@@ -2994,7 +3655,7 @@ test("Options resizes all five pages without moving the window origin", () => {
 		assert.deepEqual( result.controls.filter( c => c.id.startsWith( "option-tab:" ) ).map( c => c.label ), [
 			"Video",
 			"Audio",
-			"Set time",
+			"View",
 			"Set input",
 			"Set game"
 		] );
@@ -3247,8 +3908,8 @@ test("Apply commits every tab, as OK does, and keeps the Options window open", (
 		assert.equal( saved[0].records[0][9], 0 );
 		// The input tab is committed with the rest.
 		assert.equal( bindings.length, 1 );
-		const result = f.ui.step( f.state, 1700 );
-		assert.ok( result.controls.some( c => c.id === "option-apply" ) );
+		f.ui.step( f.state, 1700 );
+		assert.ok( f.presented()?.controls.some( c => c.id === "option-apply" ) );
 		f.ui.event( { kind: "activate", id: "option-video-record:1" } );
 		f.ui.event( { kind: "activate", id: "option-video-choice:10:0" } );
 		f.ui.event( { kind: "activate", id: "option-cancel" } );
@@ -3287,8 +3948,8 @@ test("player and lower-bar retention invalidate independently for vitals, progre
 		assert.equal( resized.player.rebuilds, sp.player.rebuilds + 1 );
 		assert.equal( resized.bar.rebuilds, sp.bar.rebuilds + 1 );
 		f.ui.event( { kind: "activate", id: "ability-details" } );
-		const semantics = f.ui.step( { ...f.state }, 1004 );
-		assert.ok( semantics.controls.some( c => c.id === "ability-details" ) );
+		f.ui.step( { ...f.state }, 1004 );
+		assert.ok( f.presented()?.controls.some( c => c.id === "ability-details" ) );
 		assert.equal( f.ui.stats().layoutRetention.player.rebuilds, resized.player.rebuilds + 1 );
 	} finally {
 		f.dispose();
@@ -3385,7 +4046,7 @@ test("the party delete question is the native simple message box with its tiled 
 		const [x, y, x2, y2] = bounds( ring );
 		assert.deepEqual( [ x2 - x, y2 - y ], [ 360, 151 ] );
 		const tiles = quads.filter( q =>
-			q.texture.endsWith( "/com_bg_tile_b.png" ) && q.rect[0] >= x && q.rect[1] >= y && q.rect[0] < x2 &&
+			q.texture.endsWith( "/com_bg_tile_b.texture" ) && q.rect[0] >= x && q.rect[1] >= y && q.rect[0] < x2 &&
 			q.rect[1] < y2
 		);
 		assert.deepEqual( bounds( tiles ), [ x + 16, y + 40, x + 360 - 16, y + 151 - 16 ], "the client is tiled" );
@@ -3472,6 +4133,41 @@ test("party matching native form, local filters and owner approval are actionabl
 	}
 });
 
+test("the record form opens on its purpose's default title and a purpose change follows it", () => {
+	const f = uiFixture();
+	try {
+		f.state.gameplay.partyMatching = {
+			page: 0,
+			pages: 1,
+			rows: [],
+			own: null,
+			request: null,
+			pending: null,
+			result: null,
+			auto: []
+		};
+		f.state.gameplay.social = { localName: "Player", self: 1, leader: 0, options: 3, members: [] };
+		f.state.gameplay.progression = { level: 10, masteries: [] };
+		for ( let t = 0; t < 1600; t += 100 ) f.ui.step( f.state, t );
+		f.ui.event( { kind: "key", code: "KeyE" } );
+		f.ui.step( f.state, 1700 );
+		f.ui.event( { kind: "activate", id: "party-match:18" } );
+		let scene = f.ui.step( f.state, 1800 );
+		const title = () => scene.controls.find( c => c.id === "party-form-title" ).value;
+		// No job suit: purpose 0 (hunting), filled by 63BE00 when the form opens.
+		assert.equal( title(), "For open hunting on the Silk Road!" );
+		f.ui.event( { kind: "activate", id: "party-form-purpose:1" } );
+		scene = f.ui.step( f.state, 1900 );
+		assert.equal( title(), "When will the quests end on the Silk Road?", "the default follows the purpose" );
+		f.ui.event( { kind: "edit", id: "party-form-title", value: "Mine", start: 4, end: 4, composing: false } );
+		f.ui.event( { kind: "activate", id: "party-form-purpose:0" } );
+		scene = f.ui.step( f.state, 2000 );
+		assert.equal( title(), "Mine", "a typed title is never replaced" );
+	} finally {
+		f.dispose();
+	}
+});
+
 test("native party join progress owns input for ten seconds and uses the 200ms gauge clock", () => {
 	const sent = [], f = uiFixture( c => sent.push( c ) );
 	try {
@@ -3491,12 +4187,12 @@ test("native party join progress owns input for ten seconds and uses the 200ms g
 		};
 		let scene = f.ui.step( f.state, 2200 );
 		assert.equal( scene.controls.length, 0 );
-		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "pt_progress.png" ) && q.rect[2] > 0 ) );
+		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "pt_progress.texture" ) && q.rect[2] > 0 ) );
 		f.ui.event( { kind: "key", code: "KeyI" } );
 		assert.equal( sent.length, 0 );
 		scene = f.ui.step( f.state, 12000 );
 		assert.ok( scene.controls.length > 0 );
-		assert.ok( !f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "pt_progress.png" ) ) );
+		assert.ok( !f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "pt_progress.texture" ) ) );
 	} finally {
 		f.dispose();
 	}
@@ -3716,6 +4412,118 @@ test("avatar attachment admission requires a dress and split modal retires on di
 	}
 });
 
+test("avatar equip onto a worn class refuses with the native notice on every gesture", () => {
+	const sent = [], f = uiFixture( c => sent.push( c.command ) );
+	try {
+		const game = {
+			...f.state.gameplay,
+			inventorySlotCount: 45,
+			equipmentSlotCount: 13,
+			inventory: [ { slot: 13, refObjId: 1, typeFlags: 0xeac, quantity: 1 } ],
+			avatarInventory: [ { slot: 0, refObjId: 2, typeFlags: 0xeac, quantity: 1 } ]
+		};
+		const state = { ...f.state, gameplay: game };
+		let now = 0;
+		for ( ; now < 1200; now += 100 ) f.ui.step( state, now );
+		f.ui.event( { kind: "key", code: "KeyI" } );
+		f.ui.step( state, ++now );
+		assert.equal( f.hasText( "Cannot equip the selected item" ), false );
+		// Right-click (double-activate): 594980 refuses a worn class with
+		// UIIT_MSG_STRGERR_EQUIPITEM and sends no move; it never swaps.
+		f.ui.event( { kind: "double-activate", id: "slot:13" } );
+		f.ui.step( state, ++now );
+		assert.equal( sent.length, 0 );
+		for ( let k = 0; k < 6; k++ ) f.ui.step( state, now += 100 );
+		assert.equal( f.hasText( "Cannot equip the selected item" ), true );
+		// The avatar button: select the bag slot, then press the class button.
+		f.ui.event( { kind: "activate", id: "equipment-view" } );
+		const scene = f.ui.step( state, ++now );
+		f.ui.event( { kind: "activate", id: "slot:13" } );
+		f.ui.step( state, ++now );
+		f.ui.event( { kind: "activate", id: "avatar:1" } );
+		f.ui.step( state, ++now );
+		assert.equal( sent.length, 0 );
+		// The drag: carry the bag hat onto the avatar panel.
+		const dest = scene.controls.find( c => c.id === "avatar:1" ).rect;
+		f.ui.event( { kind: "drag", id: "slot:13", dx: 36, dy: 0 } );
+		f.ui.event( { kind: "drag-end", id: "slot:13", x: dest[0] + 16, y: dest[1] + 16 } );
+		f.ui.step( state, ++now );
+		assert.equal( sent.length, 0 );
+		assert.equal( f.hasText( "Cannot equip the selected item" ), true );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("avatar attachment with no dress worn refuses with the native notice on every gesture", () => {
+	const sent = [], f = uiFixture( c => sent.push( c.command ) );
+	try {
+		const game = {
+			...f.state.gameplay,
+			inventorySlotCount: 45,
+			equipmentSlotCount: 13,
+			// 0x1eac: the avatar mask (0x6ac) with class 3 in the top bits.
+			inventory: [ { slot: 13, refObjId: 1, typeFlags: 0x1eac, quantity: 1 } ],
+			avatarInventory: []
+		};
+		const state = { ...f.state, gameplay: game };
+		let now = 0;
+		for ( ; now < 1200; now += 100 ) f.ui.step( state, now );
+		f.ui.event( { kind: "key", code: "KeyI" } );
+		f.ui.step( state, ++now );
+		assert.equal( f.hasText( "Can only be equipped when avatar dress is worn." ), false );
+		// Right-click (double-activate): 594BC7 refuses with
+		// UIIT_STT_AVATAR_MAIL_ONLY_WEAR and sends no move.
+		f.ui.event( { kind: "double-activate", id: "slot:13" } );
+		f.ui.step( state, ++now );
+		assert.equal( sent.length, 0 );
+		for ( let k = 0; k < 6; k++ ) f.ui.step( state, now += 100 );
+		assert.equal( f.hasText( "Can only be equipped when avatar dress is worn." ), true );
+		// The avatar button: select the bag slot, then press the class button.
+		f.ui.event( { kind: "activate", id: "equipment-view" } );
+		const scene = f.ui.step( state, ++now );
+		f.ui.event( { kind: "activate", id: "slot:13" } );
+		f.ui.step( state, ++now );
+		f.ui.event( { kind: "activate", id: "avatar:3" } );
+		f.ui.step( state, ++now );
+		assert.equal( sent.length, 0 );
+		// The drag: carry the bag attachment onto the avatar panel.
+		const dest = scene.controls.find( c => c.id === "avatar:3" ).rect;
+		f.ui.event( { kind: "drag", id: "slot:13", dx: 36, dy: 0 } );
+		f.ui.event( { kind: "drag-end", id: "slot:13", x: dest[0] + 16, y: dest[1] + 16 } );
+		f.ui.step( state, ++now );
+		assert.equal( sent.length, 0 );
+		assert.equal( f.hasText( "Can only be equipped when avatar dress is worn." ), true );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("avatar attachment equips once a dress is worn", () => {
+	const sent = [], f = uiFixture( c => sent.push( c.command ) );
+	try {
+		const game = {
+			...f.state.gameplay,
+			inventorySlotCount: 45,
+			equipmentSlotCount: 13,
+			inventory: [ { slot: 13, refObjId: 1, typeFlags: 0x1eac, quantity: 1 } ],
+			// 0x16ac: the avatar mask with class 2 (the dress) in slot 0.
+			avatarInventory: [ { slot: 0, refObjId: 2, typeFlags: 0x16ac, quantity: 1 } ]
+		};
+		const state = { ...f.state, gameplay: game };
+		let now = 0;
+		for ( ; now < 1200; now += 100 ) f.ui.step( state, now );
+		f.ui.event( { kind: "key", code: "KeyI" } );
+		f.ui.step( state, ++now );
+		f.ui.event( { kind: "double-activate", id: "slot:13" } );
+		f.ui.step( state, ++now );
+		assert.equal( sent.filter( c => c?.kind === "avatar-move" ).length, 1 );
+		assert.equal( f.hasText( "Can only be equipped when avatar dress is worn." ), false );
+	} finally {
+		f.dispose();
+	}
+});
+
 test("ground names are hover or hold-only, use gold amount, and invalidate retained UI on release", () => {
 	const f = uiFixture();
 	try {
@@ -3911,7 +4719,7 @@ test("retail extended quickslot layouts, fixed bindings, locks and bottom-bar ac
 		click( "ext-open" );
 		for ( const path of f.requested.filter( path => path.includes( "/quick_slot/" ) ) ) {
 			assert.doesNotThrow(
-				() => readFileSync( CLIENT_PUBLIC_ROOT + path ),
+				() => readPublishedAssetBytesSync( path ),
 				"Quickslot requests only published authored textures: " + path
 			);
 		}
@@ -3932,7 +4740,7 @@ test("retail extended quickslot layouts, fixed bindings, locks and bottom-bar ac
 		// (skill-queue.ts) and the slot keeps drawing the cooldown.
 		click( "hotbar:41" );
 		assert.deepEqual( commands.pop(), { kind: "skill", skillId: 7 } );
-		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "/skill_delay.png" ) ) );
+		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "/skill_delay.texture" ) ) );
 	} finally {
 		f.dispose();
 	}
@@ -4628,7 +5436,7 @@ test("NPC ESC uses target release; modal input cannot move or scroll the underly
 
 test("cold service windows cannot republish the companion inventory as their retained frame", () => {
 	let held = true;
-	const f = uiFixture( () => {}, path => held && path.endsWith( "/alcm_window_2.png" ) );
+	const f = uiFixture( () => {}, path => held && path.endsWith( "/alcm_window_2.texture" ) );
 	try {
 		f.ui.step( f.state, 0 );
 		f.ui.event( { kind: "activate", id: "open-window:Alchemy" } );
@@ -4665,7 +5473,7 @@ test("the alchemy frame keeps its authored height, so the description sits on th
 		f.ui.event( { kind: "activate", id: "open-window:Alchemy" } );
 		for ( let i = 1; i < 20; i++ ) f.ui.step( f.state, i * 100 );
 		const quads = f.scenes.at( -1 ).quads;
-		const frame = quads.find( q => q.texture?.endsWith( "/alcm_window_2.png" ) );
+		const frame = quads.find( q => q.texture?.endsWith( "/alcm_window_2.texture" ) );
 		assert.ok( frame, "the alchemy frame is drawn" );
 		assert.deepEqual( frame.rect.slice( 2 ), [ 376, 152 ] );
 		// The parchment spans image rows 92..138 of 148: 94.5..141.7 once stretched.
@@ -4800,11 +5608,11 @@ test("mini HP/MP and target HP animate without new packets, retain through resiz
 		f.state.gameplay.vitals = [ { gid: 1, hp: 50, mp: 30, maxHp: 100, maxMp: 100 } ];
 		const bars = suffix => f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( suffix ) );
 		for ( let i = 0; i < 250; i++ ) f.ui.step( { ...f.state }, 1000 );
-		const before = bars( "pmi_hp.png" ).at( -1 ).rect[2];
+		const before = bars( "pmi_hp.texture" ).at( -1 ).rect[2];
 		assert.ok( before > 0 );
 		f.state.gameplay = { ...f.state.gameplay, vitals: [ { gid: 1, hp: 60, mp: 20, maxHp: 100, maxMp: 100 } ] };
 		f.rawStep( { ...f.state }, 3000 );
-		let hp = bars( "pmi_hp.png" ), mp = bars( "pmi_mp.png" );
+		let hp = bars( "pmi_hp.texture" ), mp = bars( "pmi_mp.texture" );
 		assert.equal( hp.length, 2 );
 		assert.equal( mp.length, 2 );
 		assert.equal( hp[0].color[3], 96 / 255 );
@@ -4814,11 +5622,14 @@ test("mini HP/MP and target HP animate without new packets, retain through resiz
 			"numbers reflect the packet immediately"
 		);
 		f.rawStep( { ...f.state }, 3016 );
-		assert.ok( bars( "pmi_hp.png" )[1].rect[2] > before, "retained-world earlyout must not stop interpolation" );
-		const advancing = bars( "pmi_hp.png" )[1].rect[2];
+		assert.ok(
+			bars( "pmi_hp.texture" )[1].rect[2] > before,
+			"retained-world earlyout must not stop interpolation"
+		);
+		const advancing = bars( "pmi_hp.texture" )[1].rect[2];
 		f.state.width += 100;
 		f.rawStep( { ...f.state }, 3032 );
-		assert.ok( bars( "pmi_hp.png" )[1].rect[2] > advancing, "resize must not reset current" );
+		assert.ok( bars( "pmi_hp.texture" )[1].rect[2] > advancing, "resize must not reset current" );
 		const monster = {
 			gid: 17,
 			kind: "monster",
@@ -4875,7 +5686,7 @@ test("quick-party vitals interpolate independently and retire on member removal"
 			members: [ { id: 1, name: "Player", status: 0xaa, level: 5 }, member ]
 		};
 		for ( let i = 0; i < 35; i++ ) f.ui.step( { ...f.state }, 1000 );
-		const bars = name => f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "qpt_" + name + ".png" ) );
+		const bars = name => f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "qpt_" + name + ".texture" ) );
 		assert.equal( bars( "hp" ).length, 1 );
 		const width = bars( "hp" )[0].rect[2];
 		f.state.gameplay = {
@@ -5080,7 +5891,7 @@ test("native popup menu, selected tab weight, localized EU mastery and empty-par
 			...f.state.gameplay,
 			guide: { country: 1 },
 			progression: { level: 1, masteries: [ { id: 513, level: 0 }, { id: 515, level: 0 } ] },
-			academy: { member: false, rows: [], request: null },
+			academy: academyBootstrap( { academyMember: false } ),
 			social: { leader: 0, members: [], options: 0 }
 		};
 		let now = 0;
@@ -5236,7 +6047,7 @@ test("minimap zoom advances while world inputs are unchanged and resets on exit"
 		f.state.gameplay.pose = { regionId: 0x6262, x: 900, y: 0, z: 900, angle: 0 };
 		for ( let i = 0; i < 40; i++ ) f.ui.step( f.state, i * 100 );
 		// The tile is what the build published: a native .texture for a DXT1
-		// source, else a .png (copyMissionMinimapTileImages.mjs).
+		// source, else a .texture (copyMissionMinimapTileImages.mjs).
 		const tile = /\/minimap\/98x98\.(png|texture)$/;
 		const width = () => f.scenes.at( -1 ).quads.find( q => tile.test( q.texture ) )?.rect[2];
 		assert.equal( width(), 160 );
@@ -5304,6 +6115,47 @@ test("world admission failures publish a visible native retry dialog and clear a
 		for ( let i = 40; i < 45; i++ ) result = f.ui.step( f.state, i * 100 ) ?? result;
 		assert.equal( result.loadingError, undefined );
 		assert.ok( !result.controls.some( c => c.id === "world-load-retry" ) );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("a UI image still retrying in world keeps the game on screen and draws once it arrives (#2444)", () => {
+	const icon = "/assets/images/Media_extracted/interface/targetwindow/tw_icon_giant.texture";
+	const published = {};
+	const f = uiFixture( undefined, undefined, undefined, undefined, undefined, undefined, undefined, {}, published );
+	try {
+		for ( let i = 0; i < 20; i++ ) f.ui.step( f.state, i * 100 );
+		// The live stall: the giant grade icon's download makes no progress.
+		published[icon] = { error: "Error: No download progress for 15000 ms" };
+		f.state.entities.push( {
+			gid: 9,
+			regionId: 1,
+			x: 0,
+			y: 0,
+			z: 0,
+			heading: 0,
+			kind: "monster",
+			name: "Giant",
+			level: 1,
+			rarity: 4,
+			maxHp: 100
+		} );
+		f.state.gameplay.target = 9;
+		f.state.gameplay.vitals = [ { gid: 9, hp: 100, abnormal: 0 } ];
+		let result;
+		for ( let i = 20; i < 30; i++ ) result = f.ui.step( f.state, i * 100 ) ?? result;
+		assert.ok( f.requested.includes( icon ), "the target window asked for the grade icon" );
+		assert.equal( result.loadingError, undefined, "a retrying image is not a loading failure" );
+		assert.ok( !f.hasText( "Unable to finish loading" ) );
+		assert.equal( f.ui.resourceError(), null, "a retrying image is not a client error" );
+		// The download recovers: the next retry delivers and the icon draws.
+		delete published[icon];
+		const before = f.requested.filter( path => path === icon ).length;
+		for ( let i = 30; i < 120; i++ ) result = f.ui.step( f.state, i * 100 ) ?? result;
+		assert.ok( f.requested.filter( path => path === icon ).length > before, "the image was retried" );
+		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture === icon ), "the icon draws once it arrives" );
+		assert.equal( result.loadingError, undefined );
 	} finally {
 		f.dispose();
 	}
@@ -5495,6 +6347,124 @@ test("academy master can submit the shared notice editor without guild membershi
 		f.ui.event( { kind: "activate", id: "academy-notice" } );
 		out = f.ui.step( f.state, 1800 ) ?? out;
 		assert.equal( out.controls.some( c => c.id === "academy-notice-submit" ), false );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("the Bandit Den gate's return point row sends 0x7495 type 1 and nothing else", () => {
+	const sent = [], f = uiFixture( c => sent.push( c.command ) );
+	try {
+		// Capability 0x100 alone, as the server grants the den gate (row 0x10).
+		f.state.gameplay = {
+			...f.state.gameplay,
+			pose: { ...f.state.gameplay.pose, regionId: 24758 },
+			target: 17,
+			targetCapabilities: 0x100,
+			npcConversation: { phase: "menu", gid: 17 }
+		};
+		f.state.entities.push( {
+			...f.state.entities[0],
+			gid: 17,
+			refObjId: 2197,
+			kind: "teleport",
+			name: "Bandit Den"
+		} );
+		let output, now = 0;
+		const draw = () => {
+			for ( let i = 0; i < 40; i++ ) output = f.ui.step( { ...f.state }, now++ ) ?? output;
+		};
+		draw();
+		const ids = defined( output ).controls.map( c => c.id );
+		assert.ok( ids.includes( "npc-return-point" ) );
+		assert.ok( !ids.includes( "npc-portal-open" ) && !ids.includes( "npc-recall-designate" ) );
+		f.ui.event( { kind: "activate", id: "npc-return-point" } );
+		draw();
+		assert.deepEqual( sent.splice( 0 ), [ { kind: "travel-gate", gid: 17, type: 1, target: 0 } ] );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("capability 0x20000000 adds reverse-return rows on CICNPC (5D95AD) and never on CITeleportGate", () => {
+	const sent = [], f = uiFixture( c => sent.push( c.command ) );
+	try {
+		f.state.gameplay = {
+			...f.state.gameplay,
+			pose: { ...f.state.gameplay.pose, regionId: 25000 },
+			target: 18,
+			targetCapabilities: 0x20000080,
+			npcConversation: { phase: "menu", gid: 18 }
+		};
+		f.state.entities.push( {
+			...f.state.entities[0],
+			gid: 18,
+			refObjId: 19519,
+			kind: "npc",
+			name: "Guide Riise"
+		} );
+		f.state.entities.push( {
+			...f.state.entities[0],
+			gid: 19,
+			refObjId: 2094,
+			kind: "teleport",
+			name: "Jangan Gate"
+		} );
+		let output, now = 0;
+		const draw = () => {
+			for ( let i = 0; i < 40; i++ ) output = f.ui.step( { ...f.state }, now++ ) ?? output;
+		};
+		draw();
+		const npcIds = defined( output ).controls.map( c => c.id );
+		assert.ok( npcIds.includes( "npc-reverse-return:2" ) && npcIds.includes( "npc-reverse-return:3" ) );
+		f.ui.event( { kind: "activate", id: "npc-reverse-return:2" } );
+		draw();
+		assert.deepEqual( sent.splice( 0 ), [ { kind: "travel-gate", gid: 18, type: 5, target: 2 } ] );
+
+		f.state.gameplay = {
+			...f.state.gameplay,
+			target: 19,
+			targetCapabilities: 0x20000080,
+			npcConversation: { phase: "menu", gid: 19 }
+		};
+		draw();
+		const gateIds = defined( output ).controls.map( c => c.id );
+		assert.ok( gateIds.includes( "npc-portal-open" ) );
+		assert.ok( !gateIds.includes( "npc-reverse-return:2" ) && !gateIds.includes( "npc-reverse-return:3" ) );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("a quest exit gate draws its rows and a row click sends 0x7495 type 3", () => {
+	const sent = [], f = uiFixture( c => sent.push( c.command ) );
+	try {
+		// The gate's grant: capability 0x8000000 with one return row.
+		f.state.gameplay = {
+			...f.state.gameplay,
+			target: 285000,
+			targetCapabilities: 0x8000000,
+			targetGateRows: [ { kind: 0 } ],
+			npcConversation: { phase: "menu", gid: 285000 }
+		};
+		f.state.entities.push( {
+			...f.state.entities[0],
+			gid: 285000,
+			refObjId: 19076,
+			kind: "teleport",
+			name: "Exit"
+		} );
+		let output, now = 0;
+		const draw = () => {
+			for ( let i = 0; i < 40; i++ ) output = f.ui.step( { ...f.state }, now++ ) ?? output;
+		};
+		draw();
+		const ids = defined( output ).controls.map( c => c.id );
+		assert.ok( ids.includes( "npc-gate-row:0" ) );
+		assert.ok( !ids.includes( "npc-portal-open" ) );
+		f.ui.event( { kind: "activate", id: "npc-gate-row:0" } );
+		draw();
+		assert.deepEqual( sent.splice( 0 ), [ { kind: "travel-instance", gid: 285000, target: 0 } ] );
 	} finally {
 		f.dispose();
 	}
@@ -5697,17 +6667,17 @@ test("selecting a quick party member keeps its name and gauges above the opaque 
 		f.state.gameplay.target = 22;
 		for ( let i = 0; i < 30; i++ ) f.ui.step( f.state, i * 100 );
 		const quads = f.scenes.at( -1 ).quads;
-		const selection = quads.findIndex( quad => quad.texture.endsWith( "/qpt_grope_select.png" ) );
+		const selection = quads.findIndex( quad => quad.texture.endsWith( "/qpt_grope_select.texture" ) );
 		assert.ok( selection >= 0, "selected row draws the shipped selection texture" );
 		const backing = quads[selection].rect;
 		const content = quads.map( ( quad, index ) => ({ quad, index }) ).filter( ( { quad } ) =>
 			quad.rect[0] >= backing[0] && quad.rect[0] < backing[0] + backing[2] &&
 			quad.rect[1] >= backing[1] && quad.rect[1] < backing[1] + backing[3] &&
-			(quad.texture === fontAtlas.image || /\/qpt_(hp|mp)\.png$/.test( quad.texture ))
+			(quad.texture === fontAtlas.image || /\/qpt_(hp|mp)\.texture$/.test( quad.texture ))
 		);
 		assert.ok( f.hasText( "Peer" ), "selection preserves the member name" );
 		assert.ok( content.some( ( { quad } ) => quad.texture === fontAtlas.image ) );
-		assert.ok( content.some( ( { quad } ) => quad.texture.endsWith( "/qpt_hp.png" ) ) );
+		assert.ok( content.some( ( { quad } ) => quad.texture.endsWith( "/qpt_hp.texture" ) ) );
 		assert.ok( content.every( ( { index } ) => index > selection ), "opaque backing cannot occlude row content" );
 	} finally {
 		f.dispose();
@@ -5808,6 +6778,55 @@ test("chat rows and world whisper selection prepare the same draft without sendi
 		f.ui.event( { kind: "whisper-target", gid: 1 } );
 		f.ui.event( { kind: "whisper-target", gid: 999 } );
 		assert.equal( sent.length, 0, "prefill never sends a chat packet" );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("a skill tab switch returns to the mastery last selected on that tab", () => {
+	const f = uiFixture( () => {} );
+	try {
+		f.state.gameplay = {
+			...f.state.gameplay,
+			progression: {
+				level: 10,
+				skillPoints: 10,
+				masteries: [ 257, 258, 259, 273, 274 ].map( id => ({ id, level: 1 }) )
+			}
+		};
+		for ( let time = 0; time < 1200; time += 100 ) f.ui.step( f.state, time );
+		f.ui.event( { kind: "key", code: "KeyS" } );
+		f.ui.step( f.state, 1300 );
+		// step answers null when nothing changed, so keep the last scene.
+		let scene;
+		const selected = time => {
+			scene = f.ui.step( f.state, time ) ?? scene;
+			return scene?.controls.find( c => c.id.startsWith( "skill-mastery:" ) && c.selected )?.id;
+		};
+		f.ui.event( { kind: "activate", id: "skill-tab:0" } );
+		f.ui.event( { kind: "activate", id: "skill-mastery:258" } );
+		assert.equal( selected( 1400 ), "skill-mastery:258" );
+		f.ui.event( { kind: "activate", id: "skill-tab:1" } );
+		assert.equal( selected( 1500 ), "skill-mastery:273", "an unvisited tab opens on its first mastery" );
+		f.ui.event( { kind: "activate", id: "skill-mastery:274" } );
+		f.ui.event( { kind: "activate", id: "skill-tab:0" } );
+		assert.equal( selected( 1600 ), "skill-mastery:258", "the weapon tab returns to its own last mastery" );
+		f.ui.event( { kind: "activate", id: "skill-tab:1" } );
+		assert.equal( selected( 1700 ), "skill-mastery:274", "the force tab returns to its own last mastery" );
+		// The memory belongs to the session, as the native window does:
+		// leaving the world resets the panel and forgets every tab's mastery.
+		f.ui.event( { kind: "activate", id: "skill-tab:0" } );
+		f.ui.event( { kind: "activate", id: "skill-mastery:258" } );
+		const world = f.state.session;
+		f.state.session = { phase: "signed-out", revision: (world?.revision ?? 0) + 1 };
+		f.ui.step( f.state, 1800 );
+		f.state.session = { ...world, revision: (world?.revision ?? 0) + 2 };
+		for ( let time = 1900; time < 2400; time += 100 ) f.ui.step( f.state, time );
+		f.ui.event( { kind: "key", code: "KeyS" } );
+		selected( 2500 );
+		f.ui.event( { kind: "activate", id: "skill-tab:1" } );
+		f.ui.event( { kind: "activate", id: "skill-tab:0" } );
+		assert.equal( selected( 2600 ), "skill-mastery:257", "a reset panel opens each tab on its first mastery" );
 	} finally {
 		f.dispose();
 	}
@@ -5956,7 +6975,7 @@ test("the player panel draws native siege rank and guild status and removes them
 		for ( let t = 0; t < 1200; t += 100 ) semantics = f.ui.step( { ...f.state }, t ) ?? semantics;
 		assert.ok( semantics.controls.some( c => c.id === "GDR_PMI_BATTLE_GRADE" ) );
 		assert.ok( semantics.controls.some( c => c.id === "GDR_PMI_FORTRESS_INFO" && c.helpText.includes( "Owner" ) ) );
-		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture?.endsWith( "/rank_combat_commander.png" ) ) );
+		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture?.endsWith( "/rank_combat_commander.texture" ) ) );
 		f.state.gameplay = {
 			...f.state.gameplay,
 			fortress: { ...f.state.gameplay.fortress, wars: [ { id: 1, name: "Owner", flags: 0 } ] }
@@ -6199,5 +7218,287 @@ test("store window shows Repair and Repair All buttons only when targetCapabilit
 		assert.equal( f.ui.cursor(), null, "switching to a non-repair store disarms the repair cursor" );
 	} finally {
 		f.dispose();
+	}
+});
+
+test("showing a stall switches the main popup to Inventory once", () => {
+	const f = uiFixture();
+	try {
+		let now = 0, scene;
+		const draw = () => {
+			for ( let i = 0; i < 10; i++ ) scene = f.ui.step( f.state, now += 100 ) ?? scene;
+			assert.ok( scene );
+			return scene;
+		};
+		const control = id => scene.controls.find( row => row.id === id );
+		const inventory = () => !!control( "close-window:Inventory" );
+		f.state.gameplay = {
+			...f.state.gameplay,
+			inventorySlotCount: 45,
+			equipmentSlotCount: 13,
+			stall: emptyStall()
+		};
+		draw();
+		assert.equal( inventory(), false, "a closed stall leaves the popup alone" );
+		f.state.gameplay = {
+			...f.state.gameplay,
+			stall: { ...emptyStall(), phase: "owner", owner: 1 }
+		};
+		draw();
+		assert.equal( inventory(), true, "5A0DC0 shows the inventory beside the stall" );
+		f.ui.event( { kind: "activate", id: "open-window:Character" } );
+		draw();
+		assert.ok( control( "close-window:Character" ), "the player can switch to another tab" );
+		draw();
+		assert.equal( inventory(), false, "later frames do not force the tab back" );
+		// Closing and showing the stall again is a new edge.
+		f.state.gameplay = { ...f.state.gameplay, stall: emptyStall() };
+		draw();
+		f.state.gameplay = {
+			...f.state.gameplay,
+			stall: { ...emptyStall(), phase: "visitor", owner: 2, open: true }
+		};
+		draw();
+		assert.equal( inventory(), true, "a visitor's stall show opens the inventory too" );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("Escape closes the stall network window instead of opening the System menu", () => {
+	const commands = [], f = uiFixture( c => commands.push( c.command ) );
+	try {
+		f.state.gameplay = {
+			...f.state.gameplay,
+			stall: {
+				...emptyStall(),
+				network: { open: true, rows: [], pages: 0, page: 0, category: 0, buying: null }
+			}
+		};
+		for ( let i = 0; i < 10; i++ ) f.ui.step( f.state, 1000 + i );
+		f.ui.event( { kind: "key", code: "Escape" } );
+		assert.deepEqual(
+			commands.filter( c => c.kind === "stall-network-open" ),
+			[ { kind: "stall-network-open", open: false } ],
+			"Escape closes the search window the way its close control does"
+		);
+		assert.equal( f.ui.stats().panel, "", "and does not open the System menu over it" );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("Escape leaves or closes the stall window instead of opening the System menu", () => {
+	for ( const [phase, owner, kind] of [ [ "visitor", 2, "stall-leave" ], [ "owner", 1, "stall-close" ] ] ) {
+		const commands = [], f = uiFixture( c => commands.push( c.command ) );
+		try {
+			f.state.gameplay = {
+				...f.state.gameplay,
+				stall: { ...emptyStall(), phase, owner, open: true }
+			};
+			let now = 1000;
+			const draw = () => {
+				for ( let i = 0; i < 10; i++ ) f.ui.step( f.state, now += 100 );
+			};
+			const stallCommands = () => commands.filter( c => c.kind === "stall-leave" || c.kind === "stall-close" );
+			draw();
+			// 5A0DC0 -> 69C7C0 shows the main popup on its Inventory tab beside
+			// the stall: that window is topmost and takes the first Escape.
+			assert.equal( f.ui.stats().panel, "Inventory", "the stall shows Inventory beside it" );
+			f.ui.event( { kind: "key", code: "Escape" } );
+			draw();
+			assert.deepEqual( stallCommands(), [], `a ${phase}'s first Escape closes Inventory` );
+			assert.equal( f.ui.stats().panel, "", "Inventory closed" );
+			f.ui.event( { kind: "key", code: "Escape" } );
+			assert.deepEqual(
+				stallCommands(),
+				[ { kind } ],
+				`a ${phase}'s Escape does what the stall's close control does`
+			);
+			assert.notEqual( f.ui.stats().panel, "System", "and does not open the System menu over it" );
+		} finally {
+			f.dispose();
+		}
+	}
+});
+
+test("Escape closes a window beside the stall before it closes the stall", () => {
+	const commands = [], f = uiFixture( c => commands.push( c.command ) );
+	try {
+		let now = 0, scene;
+		const draw = () => {
+			for ( let i = 0; i < 10; i++ ) scene = f.ui.step( f.state, now += 100 ) ?? scene;
+			return scene;
+		};
+		const stallCommands = () => commands.filter( c => c.kind === "stall-leave" || c.kind === "stall-close" );
+		// The HUD takes a window press only once it has drawn.
+		draw();
+		f.ui.event( { kind: "activate", id: "open-window:Guild" } );
+		draw();
+		assert.ok( scene.controls.find( row => row.id === "close-window:Guild" ), "Guild opened" );
+		f.state.gameplay = { ...f.state.gameplay, stall: { ...emptyStall(), phase: "owner", owner: 1, open: true } };
+		draw();
+		assert.ok( scene.controls.find( row => row.id === "close-window:Guild" ), "Guild stays open beside the stall" );
+		f.ui.event( { kind: "key", code: "Escape" } );
+		draw();
+		assert.deepEqual( stallCommands(), [], "the first Escape closes Guild, not the owner's stall" );
+		assert.equal( !!scene.controls.find( row => row.id === "close-window:Guild" ), false, "Guild closed" );
+		f.ui.event( { kind: "key", code: "Escape" } );
+		assert.deepEqual( stallCommands(), [ { kind: "stall-close" } ], "the next Escape closes the stall" );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("a stall beside a separate window keeps that window open", () => {
+	const f = uiFixture();
+	try {
+		let now = 0, scene;
+		const draw = () => {
+			for ( let i = 0; i < 10; i++ ) scene = f.ui.step( f.state, now += 100 ) ?? scene;
+			assert.ok( scene );
+			return scene;
+		};
+		const open = name => !!scene.controls.find( row => row.id === "close-window:" + name );
+		f.state.gameplay = {
+			...f.state.gameplay,
+			inventorySlotCount: 45,
+			equipmentSlotCount: 13,
+			stall: emptyStall()
+		};
+		// 69C7C0 looks at the main popup: another tab of it gives way to
+		// Inventory, while a separate window stays open when the stall appears
+		// (the port keeps its one panel slot on that window instead of drawing
+		// the popup beside it).
+		f.ui.event( { kind: "activate", id: "open-window:Character" } );
+		draw();
+		f.state.gameplay = {
+			...f.state.gameplay,
+			stall: { ...emptyStall(), phase: "owner", owner: 1 }
+		};
+		draw();
+		assert.ok( open( "Inventory" ), "the stall selects Inventory over another main popup tab" );
+		f.state.gameplay = { ...f.state.gameplay, stall: emptyStall() };
+		for ( const window of [ "Guild", "Option" ] ) {
+			draw();
+			f.ui.event( { kind: "activate", id: "open-window:" + window } );
+			draw();
+			assert.ok( open( window ), `${window} did not open` );
+			f.state.gameplay = {
+				...f.state.gameplay,
+				stall: { ...emptyStall(), phase: "owner", owner: 1 }
+			};
+			draw();
+			assert.ok( open( window ), `the stall closed ${window}` );
+			assert.equal( open( "Inventory" ), false, `the stall forced Inventory over ${window}` );
+			// Closing the stall again arms the next rising edge.
+			f.state.gameplay = { ...f.state.gameplay, stall: emptyStall() };
+			draw();
+			f.ui.event( { kind: "activate", id: "close-window:" + window } );
+		}
+	} finally {
+		f.dispose();
+	}
+});
+
+test("survival arena death suppresses town rebirth while ordinary deaths keep it", () => {
+	/** @type {[number, number, boolean][]} */
+	const cases = [ [ 25580, 30, false ], [ 25580, 31, false ], [ 25580, 1, true ], [ 25000, 30, true ] ];
+	for ( const [regionId, worldId, expected] of cases ) {
+		const sent = [], f = uiFixture( c => sent.push( c ) );
+		try {
+			const state = {
+				...f.state,
+				entities: [ { ...f.state.entities[0], appearanceState: [ 2, 0, 0 ] } ],
+				gameplay: {
+					...f.state.gameplay,
+					pose: { ...f.state.gameplay.pose, regionId },
+					fortress: { worldId, worlds: [], fortresses: [], wars: [], registered: [] },
+					vitals: [ { gid: 1, hp: 0, mp: 0, deathState: true } ]
+				}
+			};
+			let scene;
+			for ( let now = 0; now <= 10000; now += 100 ) scene = f.ui.step( state, now ) ?? scene;
+			assert.ok( scene );
+			assert.equal( scene.controls.some( c => c.id === "rebirth-point" ), expected );
+			if ( !expected ) {
+				f.ui.event( { kind: "activate", id: "rebirth-point" } );
+				assert.equal( sent.some( c => c.command?.kind === "rebirth" ), false );
+			}
+		} finally {
+			f.ui.dispose();
+		}
+	}
+});
+
+/*
+================
+stall offer click-carry
+
+CIFInventory_OnSlotTransfer (59B1D0): a stall slot (window 0x21) released
+on the bag sends 0x71A8 kind 3 for its owner. Item slots move by click-carry
+(a click lifts the icon onto the cursor, the next click drops it), so the
+owner's offer must lift as the bag's items do, or a priced item can only
+leave by closing the whole stall.
+================
+*/
+test("an owner's stall offer lifts by click and leaves the stall on the bag in modify mode", async () => {
+	const item = {
+		slot: 13,
+		quantity: 20,
+		refObjId: 7,
+		typeFlags: 0x8ec,
+		icon: "item/etc/hp_potion_01.ddj",
+		name: "Potion"
+	};
+	const offer = { slot: 0, bagSlot: 13, quantity: 5, price: 300, item: { ...item, quantity: 5 } };
+	for ( const history of [ "never opened", "opened, then modified" ] ) {
+		const commands = [], f = uiFixture( c => commands.push( c.command ) );
+		try {
+			const stall = { ...emptyStall(), phase: "owner", owner: 1, offers: [ offer ] };
+			f.state.gameplay = {
+				...f.state.gameplay,
+				inventorySlotCount: 45,
+				equipmentSlotCount: 13,
+				inventory: [ item ],
+				stall: { ...stall, open: history !== "never opened" }
+			};
+			let now = 1000, scene;
+			const draw = async () => {
+				for ( let i = 0; i < 10; i++ ) {
+					scene = f.ui.step( f.state, now += 100 ) ?? scene;
+					// The icon resources load asynchronously.
+					await new Promise( resolve => setTimeout( resolve, 5 ) );
+				}
+			};
+			const control = id => scene.controls.find( row => row.id === id );
+			const removes = () => commands.filter( c => c.kind === "stall-remove" );
+			await draw();
+			if ( history !== "never opened" ) {
+				assert.ok( !control( "stall-slot:0" ).carry, "an open stall's offer does not lift" );
+				f.state.gameplay = { ...f.state.gameplay, stall: { ...stall, open: false } };
+				await draw();
+			}
+			const source = control( "stall-slot:0" ), bag = control( "slot:20" ).rect;
+			assert.equal( source.carry, true, `${history}: the offer lifts by click` );
+			// The lift: the platform reports a carry as drag events from the slot.
+			f.ui.event( { kind: "drag", id: "stall-slot:0", dx: 5, dy: 5 } );
+			await draw();
+			const cursor = [ source.rect[0] + 16 + 5 - 16, source.rect[1] + 16 + 5 - 16, 32, 32 ];
+			assert.ok(
+				f.scenes.at( -1 ).quads.some( q =>
+					q.texture?.includes( "hp_potion_01" ) && q.rect.every( ( v, i ) => v === cursor[i] )
+				),
+				`${history}: the carried icon is the offered bag item`
+			);
+			// A drop off the bag leaves the offer where it is.
+			f.ui.event( { kind: "drag-end", id: "stall-slot:0", x: 2, y: 2 } );
+			assert.deepEqual( removes(), [], `${history}: a drop outside the bag removes nothing` );
+			f.ui.event( { kind: "drag", id: "stall-slot:0", dx: 5, dy: 5 } );
+			f.ui.event( { kind: "drag-end", id: "stall-slot:0", x: bag[0] + 4, y: bag[1] + 4 } );
+			assert.deepEqual( removes(), [ { kind: "stall-remove", slot: 0 } ], `${history}: the bag takes it back` );
+		} finally {
+			f.dispose();
+		}
 	}
 });

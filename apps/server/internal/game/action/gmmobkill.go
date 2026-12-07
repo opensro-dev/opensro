@@ -4,7 +4,7 @@
 gmmobkill.go - GM /MOBKILL: kill the monster the GM has selected
 
 The client sends subcommand 0x14 with the selected target's object id and a
-mode word of 0 or 1 (GmCommand_ProcessChatSlashCommand @0x0050b754). The
+mode word of 0 or 1 (client GmCommand_ProcessChatSlashCommand @0x0050b754). The
 mode meaning below is INFERENCE from community GM guides for the V-Sro
 client; no server binary was read:
 
@@ -121,6 +121,10 @@ lifecycle. Returns the frames to publish and whether the kill committed.
 func (rt *Runtime) killGMKillTarget(division string, c *enterworld.Character, request gmKillTarget, now int64) ([]simulation.DivisionFrames, bool) {
 	target, rewards := request.instance, request.rewards
 	gid := target.Gid
+	// A GM command is not a character's attack: the kill is planned here and
+	// committed through the ordinary HP door, never through the impact funnel
+	// that enforces a build-locked unique's admission (uniquevariant.go). Both
+	// /MOBKILL and /ZOE therefore work whatever the GM's own allocation is.
 	plan := simulation.MonsterDamagePlan{GID: gid, ExpectedHP: target.CurrentHP, Damage: target.CurrentHP}
 	var impacts []simulation.MonsterDamageResult
 	var settlement monsterSettlement
@@ -142,6 +146,11 @@ func (rt *Runtime) killGMKillTarget(division string, c *enterworld.Character, re
 		if !rt.deps.UpdateManyDeferred(roster.characters, "gm-mobkill", commit) {
 			return nil, false
 		}
+		// The kill's door has closed: a sharing kill's deferred
+		// fan-out runs now, before the settlement is published (#4883).
+		rt.settleQuestKillShares(division, &settlement)
+		rt.trackAchievementKills(division, &settlement)
+		rt.payNasrunUniqueHonor(c, &settlement, now)
 	} else {
 		impacts = rt.Monsters.ApplyDamageSequence(division, gid, target.CurrentHP, []simulation.MonsterDamagePlan{plan})
 		if len(impacts) == 0 || !impacts[0].Fatal {

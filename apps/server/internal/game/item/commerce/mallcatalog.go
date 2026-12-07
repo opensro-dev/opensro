@@ -18,6 +18,7 @@ import (
 	"strconv"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/nasrun"
 )
 
 const mallGroupCode = "GROUP_MALL"
@@ -26,8 +27,8 @@ const mallGroupCode = "GROUP_MALL"
 ================
 MallAddress
 
-Client 7058E0 resolves these indices; server 526610 validates the registered
-shop before dispatching its ordinary package purchase machinery.
+Client 7058E0 resolves these indices; the reference server validates the
+registered shop before dispatching its ordinary package purchase machinery.
 ================
 */
 type MallAddress struct {
@@ -63,16 +64,32 @@ type MallPackage struct {
 	Contents     []Content `json:"-"`
 	ItemIDs      []uint32  `json:"itemIds"`
 	MallAddress
-	PurchaseLimit uint16     `json:"purchaseLimit"`
-	PackageID     uint32     `json:"packageId"`
-	Name          string     `json:"name"`
-	Description   string     `json:"description"`
-	Icon          string     `json:"icon"`
-	Silk          uint32     `json:"silk"`
-	GiftSilk      uint32     `json:"giftSilk"`
-	AllowsPoints  bool       `json:"allowsPoints"`
-	Code          string     `json:"-"`
-	Scraps        [][]string `json:"-"`
+	PurchaseLimit uint16 `json:"purchaseLimit"`
+	PackageID     uint32 `json:"packageId"`
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	Icon          string `json:"icon"`
+	Silk          uint32 `json:"silk"`
+	GiftSilk      uint32 `json:"giftSilk"`
+	AllowsPoints  bool   `json:"allowsPoints"`
+	// Badge is the later client's N/H/R mark on the goods (issue
+	// #3257): "new", "hot" or "recommended", stamped by the categories
+	// layout (mallcategories.go); "" - and no JSON field - otherwise.
+	Badge string `json:"badge,omitempty"`
+	// Gender is the package's wearer sex for the renewal mall's filter
+	// (issue #4480, port-only): "male" or "female" when a content item's
+	// own ReqGender says so, read in Hydrate from the item reference,
+	// never from a package or item name; "" - and no JSON field - for
+	// ungendered packages. A client predating the field ignores it.
+	Gender string `json:"gender,omitempty"`
+	// Count is how many of its one item the package delivers when that
+	// is more than one (the "_11" packs, eleven scrolls; set in Hydrate
+	// by packageCount, the grant's own rule). The client puts it in the
+	// goods' title, so a single and its pack never look the same; 0
+	// - and no JSON field - for a single or a bundle of several items.
+	Count  uint16     `json:"count,omitempty"`
+	Code   string     `json:"-"`
+	Scraps [][]string `json:"-"`
 }
 
 /*
@@ -83,6 +100,67 @@ MallCatalog
 type MallCatalog struct {
 	Tabs   []MallTab
 	Offers []MallPackage
+
+	// rents is the built tree's refrentitem (the listed goods' terms,
+	// written by scripts/content/later_mall_goods.py): how long a delivered
+	// rental lasts. No table in the tree: no rentals.
+	rents rentTerms
+}
+
+// rentTerms is refrentitem by code: the terms that rent for a period of
+// minutes, the item each period rents, and the terms that rent over a
+// fixed begin/end window (no mall good names those; only periods are
+// sold, issue #4240).
+/*
+================
+rentTerms
+================
+*/
+type rentTerms struct {
+	periods map[string]uint32
+	items   map[string]uint32
+	windows map[string]bool
+}
+
+// rentTermColumns is a refrentitem row's code and period cells: the
+// code, the rented item's RefObjID, and RentTime in minutes (0 with a
+// fixed window in the begin/end cells instead).
+const (
+	rentTermCode    = 1
+	rentTermItem    = 2
+	rentTermMinutes = 9
+)
+
+/*
+================
+parseRentTerms
+
+Malformed rows are skipped, never priced: a scrap naming such a term
+then fails hydration as a term without a row, which names the data.
+================
+*/
+func parseRentTerms(rows [][]string) rentTerms {
+	terms := rentTerms{periods: map[string]uint32{}, items: map[string]uint32{}, windows: map[string]bool{}}
+	for _, row := range rows {
+		if len(row) <= rentTermMinutes || row[rentTermCode] == "" {
+			continue
+		}
+		minutes, err := strconv.ParseUint(row[rentTermMinutes], 10, 32)
+		if err != nil {
+			continue
+		}
+		if minutes == 0 {
+			terms.windows[row[rentTermCode]] = true
+			continue
+		}
+		item, err := strconv.ParseUint(row[rentTermItem], 10, 32)
+		if err != nil {
+			continue
+		}
+		terms.periods[row[rentTermCode]] = uint32(minutes)
+		terms.items[row[rentTermCode]] = uint32(item)
+	}
+	return terms
 }
 
 /*
@@ -111,10 +189,13 @@ Prices are resolved by package codename; the wire package ID is checked again
 at purchase time to reject stale slot mappings. All active mall rows must have
 a package and a price, so a partial catalogue cannot silently ship. extra
 lists further packages (SRO_MALL_EXTRA_GOODS, mallextra.go); nil is the
-shipped mall. refs names the items an authored package sells.
+shipped mall. categories authors the later client's category layout
+(SRO_MALL_CATEGORIES, mallcategories.go) on top of it; false keeps the carried
+layout. The Nasrun switches gate their shelves and authored jewel independently
+of categories. refs names the items an authored package sells.
 ================
 */
-func LoadMall(dir string, extra []MallExtraGood, refs enterworld.ItemRefSource) (*MallCatalog, error) {
+func LoadMall(dir string, extra []MallExtraGood, categories bool, refs enterworld.ItemRefSource) (*MallCatalog, error) {
 	tables := map[string][][]string{}
 	for _, name := range []string{
 		"refshopgroup", "refmappingshopgroup", "refmappingshopwithtab", "refshoptab",
@@ -134,7 +215,79 @@ func LoadMall(dir string, extra []MallExtraGood, refs enterworld.ItemRefSource) 
 	if err := addMallExtraRows(tables, extra, refs); err != nil {
 		return nil, err
 	}
-	return buildMallCatalog(tables)
+	dropNasrunMallTables(tables)
+	if err := addNasrunMallRows(tables, categories, refs); err != nil {
+		return nil, err
+	}
+	var badges map[string]string
+	if categories {
+		var err error
+		badges, err = addMallCategoryRows(tables, refs)
+		if err != nil {
+			return nil, err
+		}
+	}
+	// refrentitem is the one optional mall table: the native tree has
+	// none, and only the later goods' terms are written into it.
+	if _, err := os.Stat(filepath.Join(dir, "refrentitem.txt")); err == nil {
+		rows, err := mallTable(dir, "refrentitem")
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			if len(row) > 0 && row[0] == "1" {
+				tables["refrentitem"] = append(tables["refrentitem"], row)
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	catalog, err := buildMallCatalog(tables)
+	if err != nil {
+		return nil, err
+	}
+	catalog.rents = parseRentTerms(tables["refrentitem"])
+	// One package keeps one listing (addMallCategoryRows), so a
+	// package's badge stamps its only offer.
+	for index := range catalog.Offers {
+		catalog.Offers[index].Badge = badges[catalog.Offers[index].Code]
+	}
+	return catalog, nil
+}
+
+/*
+================
+dropNasrunMallTables
+
+The carried later-client shelves require SRO_NASRUN at runtime.
+Port-only, not native (#4360): the unique-only rule additionally hides
+Awakening Item, before tab indices and slots are assigned. Others stays
+for extension gear and the layout's summon scrolls.
+================
+*/
+func dropNasrunMallTables(tables map[string][][]string) {
+	enabled := nasrun.Enabled(os.Getenv(nasrun.Env))
+	uniqueDrops := nasrun.UniqueDropsEnabled(os.Getenv)
+	drop := map[string]bool{
+		"MALL_PREMIUM_NASRUN":     !enabled || uniqueDrops,
+		"MALL_PREMIUM_NASRUN_ETC": !enabled,
+	}
+	goods := tables["refshopgoods"][:0]
+	for _, row := range tables["refshopgoods"] {
+		if len(row) > 2 && drop[row[2]] {
+			continue
+		}
+		goods = append(goods, row)
+	}
+	tables["refshopgoods"] = goods
+	tabs := tables["refshoptab"][:0]
+	for _, row := range tables["refshoptab"] {
+		if len(row) > 3 && drop[row[3]] {
+			continue
+		}
+		tabs = append(tabs, row)
+	}
+	tables["refshoptab"] = tabs
 }
 
 /*
@@ -264,6 +417,10 @@ func mallPackage(tables map[string][][]string, code string) (MallPackage, error)
 			continue
 		}
 		currency, currencyError := strconv.ParseUint(row[3], 10, 8)
+		if currencyError == nil && npcShopDevice(currency) {
+			// The gold shop's price of a package both list (catalog.go).
+			continue
+		}
 		amount, amountError := strconv.ParseUint(row[4], 10, 32)
 		if currencyError != nil || amountError != nil || seen[currency] {
 			return offer, fmt.Errorf("mall: invalid or repeated price for %s", code)

@@ -3,15 +3,17 @@
 
 authority_upgrade.go - the offline, preserving authority upgrade
 
-Brings schemas 13 through 32 to schema 33, layout 10. Takes the same exclusive authority lock as the game
+Brings every schema from UpgradeFromVersion up to CurrentVersion and
+CurrentLayoutVersion. Takes the same exclusive authority lock as the game
 server, validates every existing record and keeps an independent backup.
-Schema 13 also gains the two account tables from layout 5; every layout 5
-source gains the empty fortress tables of layout 6, and every layout 7
-source the empty fortress production table of layout 8, and every layout 8
-source the empty unique-kill table of layout 9. Existing tables and
-their records survive unchanged; the new record fields are optional. The
-role repair makes each guild master the sole commander
-(guild_leader_role.go); it also runs on a current store that needs it.
+Two tables drive it: storeSteps (schema.go) says which layouts a store
+at each schema may hold, and layoutSteps (layout_steps.go) which tables
+each later layout added. Existing tables and their records survive unchanged; the new record
+fields are optional. The role repair makes each guild master the sole
+commander (guild_leader_role.go); it also runs on a current store that
+needs it. The premium scroll repair turns held Premium Mall pet scrolls
+into their plain twins (premium_scroll_repair.go, #4800) under the same
+terms.
 This operation is never called by server startup or a network request.
 
 ===========================================================================
@@ -19,12 +21,23 @@ This operation is never called by server startup or a network request.
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 )
+
+// upgradeBackupPattern names the full copy each committed upgrade keeps.
+const upgradeBackupPattern = "state.before-upgrade-*.db"
+
+// upgradeBackupsKept is how many of those copies survive a successful
+// upgrade, the new one included. Without a bound every release added one:
+// the owner's shard held 22 (172 MB, the oldest from October) when #5038
+// found them, and the owner kept the newest three.
+const upgradeBackupsKept = 3
 
 // UpgradeFromVersion is the oldest schema the offline upgrade converts.
 // Release admission treats it as an inclusive lower bound, not one version.
@@ -53,10 +66,54 @@ const preGuildFoundedVersion = 25
 const preAcademyHonorVersion = 26
 const preMergedPetVersion = 27
 const preInstanceReturnVersion = 28
-const preStructureMadeVersion = 29
 const preStoredPetCastsVersion = 30
 const preBreakNoticeVersion = 31
-const preSealPityVersion = 32
+const preRenameVersion = 32
+const preHalloweenVersion = 33
+const preMostWantedExpiryVersion = 34
+const preHalloweenAccountVersion = 35
+const preOnlineRecordVersion = 36
+const preAcademyBuffVersion = 37
+const preSilkHistoryVersion = 38
+const preWantedDecayVersion = 39
+const preSookArenaAccountVersion = 42
+const preRavenRefugeVersion = 43
+const preNameReservationLayoutVersion = 10
+const preSilkHistoryLayoutVersion = 11
+const preTradeHistoryVersion = 44
+const preTradeHistoryLayoutVersion = 12
+const preNasrunTokensVersion = 45
+const preCaravanAgentsVersion = 46
+const preCaravanAgentsLayoutVersion = 13
+const preSroMacroVersion = 47
+const preTitleVersion = 48
+const prePlusFailOptOutVersion = 50
+const preRentalVersion = 51
+const preUserReversePointVersion = 54
+const preInstanceGroupCooldownVersion = 61
+const preCollectionBookVersion = 62
+const preJobWarVersion = 63
+const preOwnedTitlesVersion = 68
+const preAchievementsVersion = 69
+
+/*
+================
+upgradeSourceLayout
+
+The layout the source store is validated at: its own, once its schema is
+one the upgrade converts and the layout lies inside that schema's window.
+================
+*/
+func upgradeSourceLayout(schema, layout int) (int, error) {
+	step, ok := storeSteps[schema]
+	if !ok {
+		return 0, fmt.Errorf("authority upgrade: unsupported source schema %d", schema)
+	}
+	if layout < step.minLayout || layout > step.maxLayout {
+		return 0, fmt.Errorf("authority upgrade: unsupported layout %d for schema %d", layout, schema)
+	}
+	return layout, nil
+}
 
 // ErrAuthorityCurrent reports an authority already in the current format: a
 // release retried after a committed upgrade has nothing left to do.
@@ -67,8 +124,11 @@ var ErrAuthorityCurrent = errors.New("authority upgrade: already in the current 
 UpgradeAuthority
 
 Without commit this validates the source and its exclusive ownership only.
-With commit it returns the retained backup path, including on a later failure.
-Account currencies start absent (zero); no character or inventory is rewritten.
+With commit it returns the retained backup path, including on a later failure;
+a validated commit keeps only the newest upgradeBackupsKept such copies.
+Account currencies start absent (zero); no character or inventory is
+rewritten, except a held Premium Mall pet scroll becoming its plain
+twin (premium_scroll_repair.go).
 An authority already in the current format answers ErrAuthorityCurrent after
 the same validation, never a second upgrade.
 ================
@@ -96,7 +156,7 @@ func UpgradeAuthority(dir string, commit bool) (string, error) {
 		return "", err
 	}
 	defer db.Close()
-	if err := quickCheck(db); err != nil {
+	if err := quickCheck(context.Background(), db); err != nil {
 		return "", err
 	}
 	schema, err := readMetaInt(db, metaKeySchemaVersion, 0)
@@ -111,167 +171,32 @@ func UpgradeAuthority(dir string, commit bool) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("authority upgrade: master roles: %w", err)
 	}
-	if schema == CurrentVersion && layout == CurrentLayoutVersion && len(repairs) == 0 {
-		if _, err := loadDB(db, CurrentVersion, CurrentLayoutVersion); err != nil {
+	premiumRepairs, err := premiumScrollRepairs(db)
+	if err != nil {
+		return "", fmt.Errorf("authority upgrade: premium scrolls: %w", err)
+	}
+	if schema == CurrentVersion && layout == CurrentLayoutVersion && len(repairs) == 0 && len(premiumRepairs) == 0 {
+		if _, err := loadDB(db, CurrentVersion, CurrentLayoutVersion, 0); err != nil {
 			return "", fmt.Errorf("authority upgrade: current authority validation: %w", err)
 		}
 		return "", ErrAuthorityCurrent
 	}
-	sourceLayout := preFortressLayoutVersion
-	switch schema {
-	case UpgradeFromVersion:
-		sourceLayout = preMallLayoutVersion
-	case preCompanionVersion, preWorldPointVersion:
-	case preTradeRewardVersion:
-		if layout >= preGuildWarLayoutVersion && layout <= preItemForgeLayoutVersion {
-			sourceLayout = layout
-		}
-	case preEndedQuestVersion:
-		// Schema 17 ran at layouts 5 through 7. Its records may already carry
-		// endedQuestIds (the schema 17 server 491cc962 wrote them), which the
-		// current decoder reads; nothing is rewritten.
-		if layout < preFortressLayoutVersion || layout > preItemForgeLayoutVersion {
-			return "", fmt.Errorf("authority upgrade: unsupported layout %d for schema %d", layout, schema)
-		}
-		sourceLayout = layout
-	case preJobRewardVersion:
-		// Schema 18 ran at layouts 5 through 7 and has no job reward or
-		// ranking snapshot; its records read unchanged.
-		if layout < preFortressLayoutVersion || layout > preItemForgeLayoutVersion {
-			return "", fmt.Errorf("authority upgrade: unsupported layout %d for schema %d", layout, schema)
-		}
-		sourceLayout = layout
-	case preStallDecorationVersion:
-		// Schema 19 ran at layouts 5 through 7 and has no stall decoration;
-		// its records read unchanged.
-		if layout < preFortressLayoutVersion || layout > preItemForgeLayoutVersion {
-			return "", fmt.Errorf("authority upgrade: unsupported layout %d for schema %d", layout, schema)
-		}
-		sourceLayout = layout
-	case preItemForgeVersion:
-		// Schema 20 ran at layouts 5 through 7 and has no production table;
-		// its records read unchanged.
-		if layout < preFortressLayoutVersion || layout > preItemForgeLayoutVersion {
-			return "", fmt.Errorf("authority upgrade: unsupported layout %d for schema %d", layout, schema)
-		}
-		sourceLayout = layout
-	case preCommunityVersion:
-		// Schema 21 ran at layouts 5 through 8 and has no site fields or
-		// unique-kill table; its records read unchanged.
-		if layout < preFortressLayoutVersion || layout > preUniqueKillLayoutVersion {
-			return "", fmt.Errorf("authority upgrade: unsupported layout %d for schema %d", layout, schema)
-		}
-		sourceLayout = layout
-	case preGearPrivacyVersion:
-		// Schema 22 ran at layouts 5 through 9 and has no gear privacy field;
-		// its records read unchanged.
-		if layout < preFortressLayoutVersion || layout > preLedgerLayoutVersion {
-			return "", fmt.Errorf("authority upgrade: unsupported layout %d for schema %d", layout, schema)
-		}
-		sourceLayout = layout
-	case preMostWantedVersion:
-		// Schema 23 ran at layouts 5 through 9 and has no most-wanted streak;
-		// its records read unchanged.
-		if layout < preFortressLayoutVersion || layout > preLedgerLayoutVersion {
-			return "", fmt.Errorf("authority upgrade: unsupported layout %d for schema %d", layout, schema)
-		}
-		sourceLayout = layout
-	case preLedgerVersion:
-		// Schema 24 ran at layouts 5 through 9 and has no economy ledger;
-		// its records read unchanged.
-		if layout < preFortressLayoutVersion || layout > preLedgerLayoutVersion {
-			return "", fmt.Errorf("authority upgrade: unsupported layout %d for schema %d", layout, schema)
-		}
-		sourceLayout = layout
-	case preGuildFoundedVersion:
-		// Schema 25 ran at layouts 5 through 10 and has no guild founding
-		// time; its records read unchanged.
-		if layout < preFortressLayoutVersion || layout > CurrentLayoutVersion {
-			return "", fmt.Errorf("authority upgrade: unsupported layout %d for schema %d", layout, schema)
-		}
-		sourceLayout = layout
-	case preStoredPetCastsVersion, preBreakNoticeVersion:
-		// Stored-cast fields and the break-notice opt-in are optional;
-		// old records read unchanged.
-		if layout != CurrentLayoutVersion {
-			return "", fmt.Errorf("authority upgrade: unsupported layout %d for schema %d", layout, schema)
-		}
-		sourceLayout = layout
-	case preSealPityVersion:
-		// Schema 32 ran at layout 10 and has no seal pity counters;
-		// its records read unchanged.
-		if layout != CurrentLayoutVersion {
-			return "", fmt.Errorf("authority upgrade: unsupported layout %d for schema %d", layout, schema)
-		}
-		sourceLayout = layout
-	case preAcademyHonorVersion, preMergedPetVersion:
-		// Schema 26 ran at layouts 5 through 10 and has no training-camp
-		// honor/evaluation fields or disband timestamp; its records read
-		// unchanged.
-		if layout < preFortressLayoutVersion || layout > CurrentLayoutVersion {
-			return "", fmt.Errorf("authority upgrade: unsupported layout %d for schema %d", layout, schema)
-		}
-		sourceLayout = layout
-	case preInstanceReturnVersion:
-		// Schema 28 ran at layouts 5 through 10 and has no instance return
-		// anchor; its records read unchanged.
-		if layout < preFortressLayoutVersion || layout > CurrentLayoutVersion {
-			return "", fmt.Errorf("authority upgrade: unsupported layout %d for schema %d", layout, schema)
-		}
-		sourceLayout = layout
-	case preStructureMadeVersion:
-		// Schema 29 ran at layouts 5 through 10 and has no structure made
-		// time; its records read unchanged.
-		if layout < preFortressLayoutVersion || layout > CurrentLayoutVersion {
-			return "", fmt.Errorf("authority upgrade: unsupported layout %d for schema %d", layout, schema)
-		}
-		sourceLayout = layout
-	case CurrentVersion:
-		// A current store still upgrades when commander roles disagree with
-		// member grades (guild_leader_role.go): the repair is its only change.
-		if layout < preFortressLayoutVersion || layout > CurrentLayoutVersion {
-			return "", fmt.Errorf("authority upgrade: unsupported layout %d for schema %d", layout, schema)
-		}
-		sourceLayout = layout
-	default:
-		return "", fmt.Errorf("authority upgrade: unsupported source schema %d", schema)
+	sourceLayout, err := upgradeSourceLayout(schema, layout)
+	if err != nil {
+		return "", err
 	}
-	if _, err := loadDB(db, schema, sourceLayout); err != nil {
+	if _, err := loadDB(db, schema, sourceLayout, 0); err != nil {
 		return "", fmt.Errorf("authority upgrade: source validation: %w", err)
 	}
-	var added []string
-	if sourceLayout < preGuildWarLayoutVersion {
-		added = []string{"fortresses", "fortress_requests", "fortress_structures", "alliances"}
-	}
-	if sourceLayout < preItemForgeLayoutVersion {
-		added = append(added, "guild_wars")
-	}
-	if sourceLayout < preUniqueKillLayoutVersion {
-		added = append(added, "fortress_item_forges")
-	}
-	if sourceLayout < preLedgerLayoutVersion {
-		added = append(added, "unique_kills")
-	}
-	if sourceLayout < CurrentLayoutVersion {
-		added = append(added, "economy_ledger")
-	}
-	if sourceLayout == preMallLayoutVersion {
-		added = append(added, "mall_accounts", "account_storage")
-	}
-	for _, table := range added {
-		var existing int
-		if err := db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name = ?", table).Scan(&existing); err != nil {
-			return "", err
-		}
-		if existing != 0 {
-			return "", fmt.Errorf("authority upgrade: layout %d unexpectedly contains %s", sourceLayout, table)
-		}
+	pending, err := pendingLayoutSteps(db, layoutSteps, sourceLayout)
+	if err != nil {
+		return "", fmt.Errorf("authority upgrade: %w", err)
 	}
 	if !commit {
 		return "", nil
 	}
 	// A unique, restrictive file prevents replacing any prior recovery copy.
-	backup, err := os.CreateTemp(dir, "state.before-upgrade-*.db")
+	backup, err := os.CreateTemp(dir, upgradeBackupPattern)
 	if err != nil {
 		return "", err
 	}
@@ -305,50 +230,71 @@ func UpgradeAuthority(dir string, commit bool) (string, error) {
 		return backupPath, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if sourceLayout == preMallLayoutVersion {
-		if _, err := tx.Exec(mallAccountsSchema + accountStorageSchema); err != nil {
-			return backupPath, err
-		}
-	}
-	if sourceLayout < preGuildWarLayoutVersion {
-		if _, err := tx.Exec(fortressSchema + allianceSchema); err != nil {
-			return backupPath, err
-		}
-	}
-	if sourceLayout < preItemForgeLayoutVersion {
-		if _, err := tx.Exec(guildWarSchema); err != nil {
-			return backupPath, err
-		}
-	}
-	if sourceLayout < preUniqueKillLayoutVersion {
-		if _, err := tx.Exec(fortressItemForgeSchema); err != nil {
-			return backupPath, err
-		}
-	}
-	if sourceLayout < preLedgerLayoutVersion {
-		if _, err := tx.Exec(uniqueKillsSchema); err != nil {
-			return backupPath, err
-		}
-	}
-	if sourceLayout < CurrentLayoutVersion {
-		if _, err := tx.Exec(economyLedgerSchema); err != nil {
+	for _, step := range pending {
+		if _, err := tx.Exec(step.schema); err != nil {
 			return backupPath, err
 		}
 	}
 	if err := applyLeaderRoleRepairs(tx, repairs); err != nil {
 		return backupPath, err
 	}
-	if err := upsertMetaTx(tx, metaKeyLayoutVersion, fmt.Sprint(CurrentLayoutVersion)); err != nil {
+	if err := applyPremiumScrollRepairs(tx, premiumRepairs); err != nil {
 		return backupPath, err
 	}
-	if err := upsertMetaTx(tx, metaKeySchemaVersion, fmt.Sprint(CurrentVersion)); err != nil {
+	if err := stampVersionTx(tx, metaKeyLayoutVersion, CurrentLayoutVersion); err != nil {
+		return backupPath, err
+	}
+	// Schemas 44 to 48 add only an optional deadline, tables and optional
+	// character fields: preserve every existing record.
+	if err := stampVersionTx(tx, metaKeySchemaVersion, CurrentVersion); err != nil {
 		return backupPath, err
 	}
 	if err := tx.Commit(); err != nil {
 		return backupPath, err
 	}
-	if _, err := loadDB(db, CurrentVersion, CurrentLayoutVersion); err != nil {
+	if _, err := loadDB(db, CurrentVersion, CurrentLayoutVersion, 0); err != nil {
 		return backupPath, fmt.Errorf("authority upgrade committed, validation failed; retain backup %s: %w", backupPath, err)
 	}
+	pruneUpgradeBackups(dir, backupPath)
 	return backupPath, nil
+}
+
+/*
+================
+pruneUpgradeBackups
+
+Keeps the newest upgradeBackupsKept pre-upgrade copies, the one just made
+always among them, and removes the older ones. It runs only after a
+validated commit, so a failed upgrade never loses a recovery copy. A copy
+that cannot be removed now is removed by the next upgrade: the cleanup
+never fails a committed upgrade.
+================
+*/
+func pruneUpgradeBackups(dir, current string) {
+	paths, err := filepath.Glob(filepath.Join(dir, upgradeBackupPattern))
+	if err != nil {
+		return
+	}
+	type backupFile struct {
+		path     string
+		modified time.Time
+	}
+	older := make([]backupFile, 0, len(paths))
+	for _, path := range paths {
+		if path == current {
+			continue
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		older = append(older, backupFile{path, info.ModTime()})
+	}
+	sort.Slice(older, func(i, j int) bool { return older[i].modified.After(older[j].modified) })
+	for i, file := range older {
+		if i < upgradeBackupsKept-1 {
+			continue
+		}
+		_ = os.Remove(file.path)
+	}
 }

@@ -6,7 +6,7 @@ skilltimedtarget.go - timed effects cast on an allied player
 The Warrior's guards (GUARDA_INTERCEPT, ALL_BLOCK, MAGIC_BLOCK) are the
 timed defense program of skilltimedeffect.go aimed at a player within
 column 21's range. The caster pays; the target receives an independent
-instance in context mode 2 (5830B0), which 59F0E0 never re-checks
+instance in context mode 2, which the native equipment re-evaluation never re-checks
 against anyone's equipment.
 
 ===========================================================================
@@ -40,11 +40,11 @@ func (rt *Runtime) acceptTimedTargetEffect(division string, c, snapshot *enterwo
 	}
 	if !skill.TimedEffect.Pinned || !skill.TimedEffect.Targeted || skill.TimedEffect.Persistent ||
 		!cast.HasTarget || cast.HasGroundTarget || cast.TargetGid == 0 ||
-		!enterworld.CharacterAlive(snapshot) || !enterworld.SkillLearned(snapshot, skill.ID) {
+		!enterworld.CharacterAlive(snapshot) || !enterworld.SkillUsable(snapshot, skill) {
 		return OpResult{DiagnosticRefusal: "timed-target-admission-refused"}
 	}
 	target := rt.findCharacterByGid(division, cast.TargetGid)
-	view := rt.characterSnapshot(division, target)
+	view := rt.characterSnapshotCombat(division, target)
 	if view == nil {
 		return offensiveRefusal(0x3006)
 	}
@@ -73,7 +73,7 @@ func (rt *Runtime) acceptTimedTargetEffect(division string, c, snapshot *enterwo
 		return rt.acceptLinkedTargetEffect(division, c, snapshot, target, view, cast, skill, now)
 	}
 
-	// 58381F: the caster's HLBP, else HLSM, rides the recipient's context.
+	// Natively the caster's HLBP, else HLSM, rides the recipient's context.
 	presentation := EffectPresentation{Phase: 2}
 	if d := skill.TimedEffect; d.PhysicalAddend || d.MagicalAddend {
 		stats, _, err := rt.playerCombatStats(division, snapshot)
@@ -90,7 +90,7 @@ func (rt *Runtime) acceptTimedTargetEffect(division string, c, snapshot *enterwo
 	effectToken := atomic.AddUint32(&rt.castTokenCounter, 1)
 	var refusal uint16
 	if !rt.deps.Update(c, "timed-target-cost", func() bool {
-		if !enterworld.CharacterAlive(c) || !enterworld.SkillLearned(c, skill.ID) {
+		if !enterworld.CharacterAlive(c) || !enterworld.SkillUsable(c, skill) {
 			return false
 		}
 		cost, code := rt.offensivePhaseCost(division, c, skill, now, nil)
@@ -113,6 +113,10 @@ func (rt *Runtime) acceptTimedTargetEffect(division string, c, snapshot *enterwo
 		}
 		var ok bool
 		installed, ok = rt.commitCharacterEffect(division, target, skill, effectToken, statuseffect.StateActive, false, presentation, now)
+		if ok {
+			// A result landing on the wearer ends a suit change.
+			rt.cancelJobDress(division, target)
+		}
 		return ok
 	})
 	if len(installed) != 0 && rt.PushCharacterFrames != nil {

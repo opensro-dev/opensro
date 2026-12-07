@@ -15,7 +15,7 @@ import (
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -23,14 +23,14 @@ import (
 TestLearningForceIncreasingRaisesTheShownMaximumMP
 
 SKILL_CH_WATER_PASSIVE_A_01 (Force Increasing) is mpi 102 0: flat 102 on
-maximum MP (594AC0 0x5954DF). Learning it must resend the stat block with
+maximum MP (the buff installer's mpi block). Learning it must resend the stat block with
 the raised maximum, as a defense passive does; before, only defense
 passives refreshed it and the client kept the old maximum until a relog.
 ================
 */
 func TestLearningForceIncreasingRaisesTheShownMaximumMP(t *testing.T) {
-	licensed.RequireGameData(t)
-	source := enterworld.NewTextdataSkills(licensed.RetailTextdataDir(t))
+	clientdata.RequireGameData(t)
+	source := enterworld.NewTextdataSkills(clientdata.RetailTextdataDir(t))
 	if err := source.Load(); err != nil {
 		t.Fatal(err)
 	}

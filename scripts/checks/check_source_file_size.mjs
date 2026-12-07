@@ -35,6 +35,7 @@ The ledger only shrinks:
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { compareText } from "../build/shared/textOrder.mjs";
 
 const MAX_SOURCE_LINES = 1000;
 const LEDGER_HEADER_LINES = 3;
@@ -188,7 +189,7 @@ function writeSizeLedger( entries ) {
 main
 ================
 */
-function main() {
+export function main() {
 	const update = process.argv.includes( "--update" );
 	const ledger = readLedger( sizeBaselinePath );
 	const unformatted = new Set( readLedger( formatBaselinePath ).keys() );
@@ -236,13 +237,13 @@ function main() {
 		process.stderr.write(
 			`${stale.length} size-baseline.txt entries no longer apply (missing, or formatted and within ` +
 				`${MAX_SOURCE_LINES} lines):\n${stale.map( ( file ) => `\t${file}` ).join( "\n" )}\n` +
-				"Run `node scripts/checks/check_source_file_size.mjs --update`.\n"
+				"Run `pnpm task check:source-size -- --update`.\n"
 		);
 		process.exit( 1 );
 	}
 
 	oversized.sort( ( left, right ) =>
-		right.lines - left.lines || left.relativePath.localeCompare( right.relativePath )
+		right.lines - left.lines || compareText( left.relativePath, right.relativePath )
 	);
 	if ( oversized.length > 0 ) {
 		for ( const file of oversized ) {
@@ -263,5 +264,3 @@ function main() {
 			`largest is ${largest.relativePath} (${largest.lines})\n`
 	);
 }
-
-main();

@@ -5,10 +5,10 @@ fortress_item_forge.go - the fortress production rows and their commits
 
 _SiegeFortressItemForge keeps one row per order (layout 8). Starting an
 order charges the actor's gold and the holder guild's points with the
-row (CSiegeFortress_HandleDatabaseResult case 0xC debits the guild points
+row (the reference server's fortress database-result handler, case 0xC, debits the guild points
 before acknowledging); collecting writes the new bag row with the order's
 remaining count (_SiegeFortressCollectForgedItem). Cancelling refunds
-nothing (QUERY_SIEGE_ITEM_FORGE_REMOVE, 621D40).
+nothing (QUERY_SIEGE_ITEM_FORGE_REMOVE).
 
 ===========================================================================
 */
@@ -16,8 +16,8 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"fmt"
+	"time"
 
 	"opensro.online/server/internal/domain"
 )
@@ -43,7 +43,9 @@ A row's JSON must name the row's own keys and a collectable order.
 */
 func decodeFortressItemForge(fortressID, itemRefID uint32, raw string) (domain.FortressItemForgeRecord, error) {
 	var forge domain.FortressItemForgeRecord
-	if err := decodeJSONStrict([]byte(raw), &forge); err != nil {
+	// Unknown top-level fields stay on disk: saveFortressItemForgeTx
+	// reads them back before replacing the row.
+	if _, err := decodeRecordFields([]byte(raw), &forge); err != nil {
 		return forge, fmt.Errorf("fortress %d item forge %d: %w", fortressID, itemRefID, err)
 	}
 	if forge.FortressID != fortressID || forge.ItemRefID != itemRefID || forge.Count == 0 ||
@@ -91,7 +93,7 @@ func (door storeFortressDoor) FortressItemForges(divisionID string) ([]domain.Fo
 	if s.db == nil {
 		return nil, errFortressUnavailable
 	}
-	rows, err := s.db.Query("SELECT fortress_id, item_ref_id, record FROM fortress_item_forges WHERE division = ? ORDER BY fortress_id, item_ref_id", divisionID)
+	rows, err := s.syncDBLocked().Query("SELECT fortress_id, item_ref_id, record FROM fortress_item_forges WHERE division = ? ORDER BY fortress_id, item_ref_id", divisionID)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +125,13 @@ func saveFortressItemForgeTx(tx *sql.Tx, division string, forge domain.FortressI
 			division, forge.FortressID, forge.ItemRefID)
 		return err
 	}
-	raw, err := json.Marshal(forge)
+	unknown, err := storedUnknownFields[domain.FortressItemForgeRecord](tx,
+		"SELECT record FROM fortress_item_forges WHERE division = ? AND fortress_id = ? AND item_ref_id = ?",
+		division, forge.FortressID, forge.ItemRefID)
+	if err != nil {
+		return err
+	}
+	raw, err := encodeRecordFields(forge, unknown)
 	if err != nil {
 		return err
 	}
@@ -194,7 +202,7 @@ func (door storeFortressDoor) fortressProducerLocked(division string, holder, ac
 ================
 StartFortressItemForge
 
-Gold before guild points, as 632660 tests them. Write copies first, so a
+Gold before guild points, as the server's forge request tests them. Write copies first, so a
 failed commit leaves the actor and the guild as they were.
 ================
 */
@@ -229,30 +237,43 @@ func (door storeFortressDoor) StartFortressItemForge(division string, start doma
 	gold -= start.Gold
 	next.Gold = &gold
 	guild.GP -= start.GP
-	tx, err := s.beginTxLocked()
+	// The start is a fortress item production spend (#3917) when it
+	// charges points: its history row rides this transaction and is
+	// published to the map with the guild row after the commit.
+	key := guildKey{division: division, guildID: guildID}
+	history := s.guildGPHistory[key]
+	if start.GP > 0 {
+		history = domain.GuildGPHistoryPrepend(history, domain.GuildGPHistoryEntry{
+			CharacterID: start.ActorID, Name: actor.Name, Amount: start.GP,
+			Category: domain.GuildGPHistoryItemCreate, AtMs: time.Now().UnixMilli()})
+	}
+	tx, err := s.beginCharacterTxLocked("fortress-item-forge")
 	if err != nil {
 		return domain.FortressForgeErrFailure, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err = upsertCharacterTx(tx, division, &next); err != nil {
+	if err = tx.upsertCharacter(division, &next); err != nil {
 		return domain.FortressForgeErrFailure, err
 	}
-	settle, err := s.ledgerOwnTxLocked(tx, "fortress-item-forge", division, actor, gold)
-	if err != nil {
+	if err = replaceGuildTx(tx.Tx, division, guildID, guild, s.guildMembers[division][guildID], &s.residues); err != nil {
 		return domain.FortressForgeErrFailure, err
 	}
-	if err = replaceGuildTx(tx, division, guildID, guild, s.guildMembers[division][guildID]); err != nil {
-		return domain.FortressForgeErrFailure, err
+	if start.GP > 0 {
+		if err = replaceGuildGPHistoryTx(tx.Tx, division, guildID, history); err != nil {
+			return domain.FortressForgeErrFailure, err
+		}
 	}
-	if err = saveFortressItemForgeTx(tx, division, start.Forge, true); err != nil {
+	if err = saveFortressItemForgeTx(tx.Tx, division, start.Forge, true); err != nil {
 		return domain.FortressForgeErrFailure, err
 	}
 	if err = tx.Commit(); err != nil {
 		return domain.FortressForgeErrFailure, err
 	}
 	actor.Gold = &gold
-	settle()
 	s.guilds[division][guildID] = guild
+	if start.GP > 0 {
+		s.publishGuildGPHistoryLocked(key, history)
+	}
 	s.recordWriteSuccessLocked()
 	return 0, nil
 }
@@ -288,15 +309,15 @@ func (door storeFortressDoor) CollectFortressItemForge(division string, collect 
 	}
 	next := *actor
 	next.MissionInventory = append(append([]domain.InventoryRow(nil), actor.MissionInventory...), collect.Item)
-	tx, err := s.beginTxLocked()
+	tx, err := s.beginCharacterTxLocked("fortress-item-collect")
 	if err != nil {
 		return domain.FortressForgeErrFailure, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err = upsertCharacterTx(tx, division, &next); err != nil {
+	if err = tx.upsertCharacter(division, &next); err != nil {
 		return domain.FortressForgeErrFailure, err
 	}
-	if err = saveFortressItemForgeTx(tx, division, collect.Forge, collect.Forge.Count != 0); err != nil {
+	if err = saveFortressItemForgeTx(tx.Tx, division, collect.Forge, collect.Forge.Count != 0); err != nil {
 		return domain.FortressForgeErrFailure, err
 	}
 	if err = tx.Commit(); err != nil {

@@ -9,9 +9,11 @@
 # encode_pairs groups [source, target] pairs by content, encodes each
 # distinct image once on SRO_BUILD_JOBS processes, and keeps the result in
 # a content cache keyed by the source's bytes, the encoder's settings and
-# Pillow's version: an unchanged image is a file copy. A cache entry is
-# written through a temporary file and a rename, so a killed build never
-# leaves a partial entry behind.
+# Pillow's version: an unchanged image is a hard link to its entry (a copy
+# across volumes). A cache entry is written through a temporary file and a
+# rename and never written in place, so a killed build never leaves a
+# partial entry behind and a target linked to an older entry keeps its
+# bytes.
 #
 # ===========================================================================
 #
@@ -22,8 +24,8 @@ from pathlib import Path
 import PIL
 
 # scripts/ holds the build's shared Python (build_parallelism.py).
-sys.path.insert( 0, str( Path( __file__ ).resolve().parents[2] ) )
-from build_parallelism import build_jobs
+from core import build_env
+from core.build_parallelism import build_jobs
 
 # CHUNK_PAIRS hands each worker this many pairs at a time: small enough to
 # balance tiles and portraits of very different cost, large enough that the
@@ -46,10 +48,31 @@ def cache_key( settings, payload ):
 
 #
 # ================
+# place
+#
+# target as the file entry names: a hard link when both are on one
+# volume, else a copy. A link is the file the cache already holds, so the
+# release's tar reads it as a file the scanner has seen: a fresh copy cost
+# 5.8 ms on its first read on the release PC, a link 0.12 ms, over the
+# catalogue's 19,170 files (opensro #4337). An existing target is removed
+# first: copying onto a target that is itself a link to an entry would
+# write through into the cache.
+# ================
+#
+def place( entry, target ):
+	if os.path.lexists( target ):
+		os.remove( target )
+	try:
+		os.link( entry, target )
+	except OSError:
+		shutil.copyfile( entry, target )
+
+#
+# ================
 # encode_one
 #
 # One distinct image, in a worker: the cached result when there is one,
-# else the encode, stored in the cache, then copied to every target that
+# else the encode, stored in the cache, then placed at every target that
 # shares its bytes. encode_pairs hands each cache entry to exactly one
 # worker, so no two workers ever write or read the same entry at once
 # (Windows refuses a rename onto a file another process holds open).
@@ -77,7 +100,7 @@ def encode_one( job ):
 			raise
 	for target in targets:
 		if target != entry:
-			shutil.copyfile( entry, target )
+			place( entry, target )
 	return hit
 
 #
@@ -101,7 +124,7 @@ def encode_pairs( pairs, encode, settings, cache_dir ):
 	jobs = [ ( encode, cache_dir, key, source, targets ) for key, ( source, targets ) in groups.items() ]
 	if not jobs:
 		return { "written": 0, "cached": 0 }
-	with Pool( min( build_jobs(), len( jobs ) ) ) as pool:
+	with Pool( min( build_jobs(), len( jobs ) ), initializer=build_env.pool_worker ) as pool:
 		hits = pool.map( encode_one, jobs, chunksize=CHUNK_PAIRS )
 	cached = sum( len( job[4] ) for job, hit in zip( jobs, hits ) if hit )
 	return { "written": len( pairs ), "encoded": len( jobs ) - sum( hits ), "cached": cached }

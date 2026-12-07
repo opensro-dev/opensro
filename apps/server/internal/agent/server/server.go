@@ -81,6 +81,24 @@ type sessionEpochAuthority interface {
 
 /*
 ================
+blockAuthority
+
+The staff account block (#2271), optional like sessionEpochAuthority:
+the login path verifies a blocked account's password through
+CredentialAny so the refusal can carry the stored reason and end
+(Block), and clears an expired temporary block before the ordinary
+login proceeds (ClearBlock). A store without it answers a blocked
+account the ordinary credential refusal.
+================
+*/
+type blockAuthority interface {
+	CredentialAny(typedID string) (string, []byte, bool)
+	Block(accountID string) (disabled bool, reason string, untilMs int64, found bool)
+	ClearBlock(ctx context.Context, accountID string) error
+}
+
+/*
+================
 Config
 ================
 */
@@ -97,12 +115,35 @@ type Config struct {
 	HTTPClient              *http.Client
 	Now                     func() time.Time
 	Readiness               *readiness.Gate
+	// MaintenanceMessage names this Agent's not-operating shard refusals
+	// MAINTENANCE instead of SHARD_OFFLINE (SRO_MAINTENANCE_MESSAGE),
+	// but only while a maintenance window is open (MaintenanceGatePath,
+	// #2861): a shard that is merely down or still loading answers
+	// SHARD_OFFLINE, so a plain restart never claims a maintenance.
+	// Port-only, not native: see agentapi.EnvMaintenanceMessage.
+	MaintenanceMessage bool
+	// MaintenanceGatePath is the maintenance release gate (agentapi
+	// .EnvMaintenanceGate); empty means no window can be open.
+	MaintenanceGatePath string
+	// ComingSoonShards lists announced-but-unopened (disabled) catalog
+	// shards on the title server list (SRO_COMING_SOON_SHARDS, #3925).
+	// Port-only, not native: off is the native list; see
+	// agentapi.EnvComingSoonShards.
+	ComingSoonShards bool
 	// BugReports is nil when the operator has not configured bug reports.
 	BugReports *bugreport.Service
 	// BcryptCost is the cost of the unknown-account refusal and of the hashes
 	// a login raises to; zero is auth.AccountBcryptCost. A store that reports
 	// its own cost must agree. Tests pass bcrypt.MinCost.
 	BcryptCost int
+	// LoginSourceKey keys the address and network hashes every login
+	// event carries (login_source.go, #4815); nil records no source.
+	// Port-only, not native: set only while SRO_CONNECTION_JOURNAL is on.
+	LoginSourceKey []byte
+	// AddressRefused reports whether a login's client address is on the
+	// VPN and proxy lists (SRO_VPN_BLOCK, internal/platform/vpnblock);
+	// nil refuses none, the native posture. Port-only, not native.
+	AddressRefused func(address string) bool
 }
 
 /*
@@ -126,6 +167,8 @@ type Server struct {
 	bcryptCost              int
 	passwordSlots           chan struct{}
 	loginAttempts           *loginLimiter
+	loginSourceKey          []byte
+	addressRefused          func(address string) bool
 	// incidentReports paces /client/incident per account; degradedReports
 	// paces its non-fatal "degraded" reports apart, so they never use up the
 	// allowance a session-ending failure needs.
@@ -144,6 +187,11 @@ type Server struct {
 	clientKey        []byte
 	passwordFailures passwordFailures
 	readiness        *readiness.Gate
+	// maintenanceMessage and maintenanceGatePath mirror Config.
+	maintenanceMessage  bool
+	maintenanceGatePath string
+	// comingSoonShards mirrors Config.
+	comingSoonShards bool
 	bugReports       *bugreport.Service
 	// startedAt is when this Agent was built, for /title/build's uptime.
 	startedAt        time.Time
@@ -231,12 +279,17 @@ func New(config Config) (*Server, error) {
 		bcryptCost:              bcryptCost,
 		passwordSlots:           make(chan struct{}, 16),
 		loginAttempts:           newLoginLimiter(now),
+		loginSourceKey:          config.LoginSourceKey,
+		addressRefused:          config.AddressRefused,
 		incidentReports:         newLoginLimiter(now),
 		degradedReports:         newLoginLimiter(now),
 		anonymousIncidents:      newLoginLimiter(now),
 		refusalLines:            newLoginLimiter(now),
 		clientKey:               clientKey,
 		readiness:               config.Readiness,
+		maintenanceMessage:      config.MaintenanceMessage,
+		maintenanceGatePath:     config.MaintenanceGatePath,
+		comingSoonShards:        config.ComingSoonShards,
 		bugReports:              config.BugReports,
 		startedAt:               now(),
 		revokedNonces:           make(map[string]time.Time),
@@ -280,9 +333,18 @@ func (server *Server) Handler() http.Handler {
 		browser(server.requireRunning(http.HandlerFunc(server.handleLogin))),
 	)
 	mux.HandleFunc("/marks/", server.handleMark)
+	// The public schedule feed, relayed from the default shard's public API
+	// (#5856): the in-game Event Schedule and maintenance notice read it
+	// through the Agent origin they already call. A plain read like the
+	// marks, so no release protocol header is asked for.
+	mux.HandleFunc(publicSchedulePath, server.handlePublicSchedule)
 	mux.Handle("/title/session", browser(server.requireRunning(http.HandlerFunc(server.handleBrowserSession))))
-	mux.Handle("/title/logout", browser(http.HandlerFunc(server.handleBrowserLogout)))
-	mux.Handle("/title/character-select", browser(http.HandlerFunc(server.handleBrowserCharacterSelect)))
+	// Leaving for character select and logging out forget the browser's
+	// cookies even for an outdated tab (ops #329).
+	mux.Handle("/title/logout", releaseprotocol.RequireRetiring(server.retireBrowserSession,
+		http.HandlerFunc(server.handleBrowserLogout)))
+	mux.Handle("/title/character-select", releaseprotocol.RequireRetiring(server.retireBrowserCharacter,
+		http.HandlerFunc(server.handleBrowserCharacterSelect)))
 	mux.Handle(bugReportPath, browser(server.requireRunning(http.HandlerFunc(server.handleBugReport))))
 	mux.Handle(buildPath, browser(http.HandlerFunc(server.handleBuild)))
 	mux.Handle(clientIncidentPath, browser(http.HandlerFunc(server.handleClientIncident)))

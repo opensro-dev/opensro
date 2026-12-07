@@ -46,6 +46,76 @@ func (s *Store) ReadState(fn func()) {
 	fn()
 }
 
+/*
+================
+ReadLock / ReadUnlock
+
+The read door's two halves, for callers that hold the door as a
+guard value (enterworld.Deps.AcquireRead, #2030) instead of handing
+the door a closure. The lock is the same store read lock ReadState
+runs between; ReadUnlock must pair with exactly one ReadLock.
+================
+*/
+func (s *Store) ReadLock() {
+	s.mu.RLock()
+}
+
+func (s *Store) ReadUnlock() {
+	s.mu.RUnlock()
+}
+
+/*
+================
+CharacterWriteEpoch
+
+The write epoch of one record: its own door-write count plus the
+roster-wide count, read under the read door. Every mutation of a
+character record passes one of the doors in this file (a deferred
+door mutates at call time, exactly like an immediate one - only its
+commit waits), and each door bumps the count under the write lock
+before its mutation can be observed, so two reads of this epoch that
+agree prove the record between them is unchanged: a detached copy
+taken at the first is the copy a fresh clone would return at the
+second. The count never decreases and never resets; callers compare
+for equality only.
+================
+*/
+func (s *Store) CharacterWriteEpoch(c *domain.Character) uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.writeEpochAll + s.writeEpochs[c]
+}
+
+/*
+================
+noteCharacterWriteLocked
+
+Counts one write to a record. Callers hold the write lock; the map
+is built lazily so a Store assembled by struct literal (test
+fixtures) cannot panic on a nil map.
+================
+*/
+func (s *Store) noteCharacterWriteLocked(c *domain.Character) {
+	if s.writeEpochs == nil {
+		s.writeEpochs = make(map[*domain.Character]uint64)
+	}
+	s.writeEpochs[c]++
+}
+
+/*
+================
+noteRosterWriteLocked
+
+Counts one roster-wide write: a create, a reap, an unscoped door, or
+a commit carrying character rows (its writers are not all declared
+per record). Every record's epoch moves, so no cached copy survives.
+Callers hold the write lock.
+================
+*/
+func (s *Store) noteRosterWriteLocked() {
+	s.writeEpochAll++
+}
+
 // ReadCharacters is the READ door, symmetric with the commit door: fn
 // runs under the store lock with the division's records, so field reads
 // cannot race a Mutate closure's writes. fn must be short and must not
@@ -76,14 +146,31 @@ func (s *Store) ReadCharacters(divisionID string, fn func(characters []*domain.C
 	fn(out)
 }
 
-// CharactersForDivision returns the division's live records (fresh slice,
-// same pointers - append-safe against concurrent CreateCharacter).
+// CharactersForDivision returns the division's live records (same
+// pointers - append-safe against concurrent CreateCharacter).
+//
+// The slice is the roster copy the lookup rebuild published for the
+// division's last roster change (create, reap, rename, load): every
+// caller shares that one list until the next change replaces it, so
+// per-tick readers no longer copy the roster per call. The published
+// copy is never written after publication - the reaper's in-place
+// compaction rewrites the live array, not this one - so a retained
+// slice is merely STALE across a roster change, the guarantee the
+// per-call copy gave. Callers must not write elements or append in
+// place; field reads still need the normal read door. A store whose
+// lookups were never built (struct-literal fixtures) takes the old
+// locked copy instead.
 /*
 ================
 CharactersForDivision
 ================
 */
 func (src storeCharacterSource) CharactersForDivision(divisionID string) []*domain.Character {
+	if published := src.s.characterLookups.Load(); published != nil {
+		if index := (*published)[divisionID]; index != nil {
+			return index.list
+		}
+	}
 	src.s.mu.RLock()
 	defer src.s.mu.RUnlock()
 	live := src.s.characters[divisionID]
@@ -103,6 +190,11 @@ GroundSnapshotSource
 type GroundSnapshotSource interface {
 	Revision() uint64
 	Snapshot() domain.GroundSnapshot
+	// Changes reports the rows changed since the last acknowledged
+	// commit; Acknowledge is called only once that commit is durable
+	// (ground_changes.go).
+	Changes() domain.GroundChanges
+	Acknowledge(revision uint64)
 }
 
 // AttachGround installs the live ground snapshot source for later commits.
@@ -136,6 +228,7 @@ func (s *Store) GroundSnapshotForRestore() domain.GroundSnapshot {
 		for i := range out {
 			out[i].MagicOptions = append([]uint64(nil), out[i].MagicOptions...)
 			out[i].Summon = domain.CloneCOS(out[i].Summon)
+			out[i].LinkedStorage = domain.CloneCOSContainer(out[i].LinkedStorage)
 		}
 		divisions[divisionID] = out
 	}
@@ -181,11 +274,59 @@ Mutate
 func (s *Store) Mutate(label string, fn func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// The unscoped door may have touched any record: every one is in
+	// its door, and its commit counts the roster-wide write (changes.all
+	// in persistence.go).
+	for _, records := range s.characters {
+		s.beginDoorLocked(records...)
+	}
 	if fn != nil {
 		fn()
 	}
 	s.changes.all = true
-	s.commitLocked(label)
+	s.finishDoorLocked(label, false, nil)
+}
+
+/*
+================
+markCharacterLocked
+
+Record one committed write to a character record: the dirty mark the
+commit carries, plus the CommitRevision bump the tick's presentation
+caches key their kept inputs on. Every store door that writes a record
+goes through here, so a change a commit persists is always a change
+the next snapshot rebuilds its presentation from. A door that persists
+through its own transaction instead of the dirty set (the applied
+rename, the ownership transfer) marks here after its commit just the
+same: the caches cannot see a write this count did not move for.
+s.mu held.
+================
+*/
+func (s *Store) markCharacterLocked(c *domain.Character) {
+	if c == nil {
+		return
+	}
+	s.bumpCharacterRevisionLocked(c)
+	if c.RuntimeOnly {
+		return
+	}
+	s.changes.characters[c] = true
+}
+
+/*
+================
+bumpCharacterRevisionLocked
+
+Move only the commit count, without the dirty mark: a door that has
+already persisted the record itself (the applied rename's own
+transaction) owes the presentation caches the count, but a dirty mark
+would make a later commit rewrite bytes this door just wrote - and
+would break the offline rename door, which requires an empty change
+set. s.mu held.
+================
+*/
+func (s *Store) bumpCharacterRevisionLocked(c *domain.Character) {
+	c.CommitRevision++
 }
 
 // MutateCharacter is the scoped commit door: fn's mutations are declared
@@ -210,19 +351,9 @@ mutateCharacterLocked
 ================
 */
 func (s *Store) mutateCharacterLocked(c *domain.Character, label string, fn func(), deferred bool) {
+	s.beginDoorLocked(c)
 	if fn != nil {
 		fn()
-	}
-	if c != nil {
-		if _, known := s.charDivision[c]; known {
-			s.changes.characters[c] = true
-		} else {
-			// A record the store does not own (detached fixture or a
-			// wiring bug): persisting everything is the lossless answer,
-			// and the log makes the wiring bug findable.
-			s.changes.all = true
-			log.Warnf("store: MutateCharacter(%q) received an unknown character record %q; persisting the whole world for this commit", label, c.Name)
-		}
 	}
 	s.finishDoorLocked(label, deferred, []*domain.Character{c})
 }
@@ -260,10 +391,11 @@ func (s *Store) updateCharacterLocked(c *domain.Character, label string, update 
 		log.Warnf("store: UpdateCharacter(%q) refused an unknown character record %q", label, c.Name)
 		return false
 	}
+	s.beginDoorLocked(c)
 	if !update() {
+		s.abandonDoorLocked()
 		return false
 	}
-	s.changes.characters[c] = true
 	s.finishDoorLocked(label, deferred, []*domain.Character{c})
 	return true
 }
@@ -306,23 +438,9 @@ mutateCharactersLocked
 ================
 */
 func (s *Store) mutateCharactersLocked(cs []*domain.Character, label string, fn func(), deferred bool) {
+	s.beginDoorLocked(cs...)
 	if fn != nil {
 		fn()
-	}
-	for _, c := range cs {
-		if c == nil {
-			continue
-		}
-		if _, known := s.charDivision[c]; known {
-			s.changes.characters[c] = true
-		} else {
-			// The MutateCharacter posture for a record the store does
-			// not own (detached fixture or a wiring bug): persisting
-			// everything is the lossless answer, and the log makes the
-			// wiring bug findable.
-			s.changes.all = true
-			log.Warnf("store: MutateCharacters(%q) received an unknown character record %q; persisting the whole world for this commit", label, c.Name)
-		}
 	}
 	s.finishDoorLocked(label, deferred, cs)
 }
@@ -359,11 +477,10 @@ func (s *Store) updateCharactersLocked(cs []*domain.Character, label string, upd
 			return false
 		}
 	}
+	s.beginDoorLocked(cs...)
 	if !update() {
+		s.abandonDoorLocked()
 		return false
-	}
-	for _, character := range cs {
-		s.changes.characters[character] = true
 	}
 	s.finishDoorLocked(label, deferred, cs)
 	return true
@@ -448,7 +565,7 @@ func (door storeLetterDoor) DeliverLetter(
 	senderID, receiverID int64,
 	maxCount int,
 	letter domain.LetterRecord,
-) bool {
+) domain.LetterDelivery {
 	s := door.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -457,12 +574,17 @@ func (door storeLetterDoor) DeliverLetter(
 	receiver := s.characterByIDLocked(divisionID, receiverID)
 	if sender == nil || receiver == nil || sender.DeletePending || receiver.DeletePending ||
 		letter.Sender != sender.Name || validateLetterRecord(letter) != nil {
-		return false
+		return domain.LetterDeliveryRefused
 	}
 	live := s.mailboxes[divisionID][receiverID]
-	if maxCount < 1 || maxCount > domain.LetterMailboxMaxCount ||
-		len(live) >= maxCount || len(live) >= domain.LetterMailboxMaxCount {
-		return false
+	if maxCount < 1 || maxCount > domain.LetterMailboxMaxCount {
+		return domain.LetterDeliveryRefused
+	}
+	// Fullness is counted here, on the same locked read that appends:
+	// the lane answers the sender's "mailbox full" line from this
+	// verdict and must not re-read the mailbox outside the door.
+	if len(live) >= maxCount || len(live) >= domain.LetterMailboxMaxCount {
+		return domain.LetterDeliveryMailboxFull
 	}
 	next := make([]domain.LetterRecord, len(live), len(live)+1)
 	copy(next, live)
@@ -473,7 +595,7 @@ func (door storeLetterDoor) DeliverLetter(
 	s.mailboxes[divisionID][receiverID] = next
 	s.changes.mailboxes[mailboxKey{division: divisionID, charID: receiverID}] = true
 	s.commitLocked("letter-send")
-	return true
+	return domain.LetterDeliveryDone
 }
 
 /*

@@ -9,13 +9,10 @@ injects this constructor at the UI's text dependency without rewriting UI code.
 ===========================================================================
 */
 import "./native-source-loader.mjs";
-import { readFileSync } from "node:fs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createUiText } = await import( "../../src/engine/runtime/ui/text/text.ts" );
 const { decodeUiFont, titleText } = await import( "../../src/engine/foundation/rendering/ui-glyphs.ts" );
-const font = decodeUiFont( JSON.parse(
-	readFileSync( CLIENT_PUBLIC_ROOT + "/assets/fonts/native-ui-font-atlas.json", "utf8" )
-) );
+const font = decodeUiFont( readPublishedAssetJsonSync( "/assets/fonts/native-ui-font-atlas.json" ) );
 const MAX_LAYOUTS = 4096;
 
 /*

@@ -17,6 +17,8 @@ const {
 	createCountJobs,
 	commandOfType,
 	countJobFraction,
+	countJobHelpText,
+	countJobRemainingMs,
 	countJobUseRequest,
 	premiumCommand,
 	COUNT_JOB_ALIVE,
@@ -151,9 +153,136 @@ test("6AFB40: a package window button checks its own row", () => {
 	assert.equal( jobs.admitRow( PACKAGE, RETURN, facts ), null );
 });
 
+/*
+================
+helpCopy
+
+The board help's words, resolved as the client's text lookup resolves
+them.
+================
+*/
+const helpCopy = symbol =>
+	({
+		PARAM_REMAINED_PERIOD: "Left service period",
+		PARAM_DAY: "Day",
+		PARAM_HOUR: "Hour",
+		PARAM_MINUTE: "Minute",
+		PARAM_SECOND: "Second",
+		UIIT_STT_UNIT: "Unit"
+	})[symbol] ?? symbol;
+
+test("the board rows name every limited item once its reference lands", () => {
+	assert.deepEqual( owner().state().map( row => row.itemName ), [ "Resurrection", "Instant return" ] );
+});
+
+test("the kind-5 help reads name, period and one line per limited row", () => {
+	const rows = owner().state(), left = (27 * 86400 + 23 * 3600 + 59 * 60) * 1000;
+	assert.equal(
+		countJobHelpText( "Gold Time", rows, left, helpCopy ),
+		"Gold Time\n \nLeft service period: 27Day 23Hour 59Minute\nResurrection: 1Unit\nInstant return: 3Unit"
+	);
+});
+
+test("under a minute the period line counts seconds", () => {
+	const rows = owner().state();
+	assert.equal(
+		countJobHelpText( "Gold Time", rows, 45000, helpCopy ).split( "\n" )[2],
+		"Left service period: 45Second"
+	);
+	assert.equal(
+		countJobHelpText( "Gold Time", rows, 59999, helpCopy ).split( "\n" )[2],
+		"Left service period: 59Second"
+	);
+	// A whole minute is the shortest day/hour/minute line.
+	assert.equal(
+		countJobHelpText( "Gold Time", rows, 60000, helpCopy ).split( "\n" )[2],
+		"Left service period: 0Day 0Hour 1Minute"
+	);
+});
+
+test("the board slot's hover help is the composed kind-5 text", async () => {
+	const { buffBoard } = await import( "../../src/engine/foundation/ui/buff-board.ts" );
+	// One minute in, the four-week package has 27 days 23:59 left.
+	const board = buffBoard(
+		/** @type {any} */ ({ localGid: 1, countJobs: owner().state() }),
+		60000,
+		new Set(),
+		undefined,
+		true,
+		helpCopy
+	);
+	const slot = board.find( row => row.id === "count-job:" + PACKAGE );
+	assert.ok( slot );
+	assert.equal(
+		slot.helpText,
+		"Gold Time\n \nLeft service period: 27Day 23Hour 59Minute\nResurrection: 1Unit\nInstant return: 3Unit"
+	);
+});
+
+test("the remained period counts from the row's receipt", () => {
+	const [row] = owner().state();
+	assert.equal( countJobRemainingMs( row, 0 ), 2419200 * 1000 );
+	assert.equal( countJobRemainingMs( row, 60000 ), 2419200 * 1000 - 60000 );
+});
+
 test("the reverse return runs from its type word", () => {
 	assert.equal( commandOfType( 0x19ec ), "reverse-return" );
 	assert.equal( commandOfType( 0x09ec | 3 ), "return" );
 	assert.equal( commandOfType( 0x36ec ), "resurrection" );
 	assert.equal( commandOfType( 0x72ec ), null );
+});
+
+/*
+================
+The Energy of Life buff (port-only, cap-110 Blue Berserk)
+================
+*/
+test("the Energy of Life buff's package window button sends its use", async () => {
+	const { rowAdmission } = await import( "../../src/engine/foundation/gameplay/count-job.ts" );
+	const HWAN_TYPE = (3 << 2) | (3 << 5) | (1 << 7) | (8 << 11);
+	assert.equal( commandOfType( HWAN_TYPE ), "hwan-charge" );
+	const row = { packageRefObjId: PACKAGE, itemRefObjId: 23937, uses: 1, remainingSec: 3600, receivedAtMs: 0 };
+	assert.deepEqual( rowAdmission( row, HWAN_TYPE, facts ), { row, command: "hwan-charge" } );
+	// A spent row is a disabled button; a dead player is refused with the client's own notice.
+	assert.equal( rowAdmission( { ...row, uses: 0 }, HWAN_TYPE, facts ), null );
+	assert.deepEqual( rowAdmission( row, HWAN_TYPE, { ...facts, alive: false } ), { code: COUNT_JOB_DEAD } );
+	// Another item of the same type family keeps its own meaning: the old types still resolve.
+	assert.equal( commandOfType( (3 << 2) | (3 << 5) | (3 << 7) | (1 << 11) ), "return" );
+});
+
+test("gameplay sends a count-job use to the server, from the window button and the chat command", async () => {
+	const { createGameplay } = await import(
+		"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
+	);
+	const sent = [], g = createGameplay( frame => sent.push( frame ) );
+	// Only what the use reads; the full entity record is not needed.
+	const local = /** @type {import("../../src/engine/contracts/world").EntityState} */ (/** @type {unknown} */ ({
+		gid: 1,
+		countryByte9c: 1,
+		regionId: 257,
+		x: 0,
+		y: 0,
+		z: 0,
+		heading: 0,
+		appearanceState: [ 1, 0, 0 ]
+	}));
+	g.bootstrap( {
+		inventorySlotCount: 45,
+		equipmentSlotCount: 13,
+		refItemSnapshot: [],
+		equipItems: [],
+		character: { hp: 10, mp: 10, maxHp: 10, maxMp: 10 }
+	} );
+	g.worldReady();
+	g.seed( local );
+	g.references( [ { refObjId: 50134, typeFlags: 0x09ec, name: "Scroll" }, {
+		refObjId: 777,
+		typeFlags: 0x72ec,
+		name: "Pkg"
+	} ] );
+	g.receive( { opcode: 0x3021, payload: Uint8Array.of( ...u32( 777 ), ...u32( 3600 ), ...u32( 50134 ), 1 ) }, 0 );
+	g.command( { kind: "count-job-use", packageRefObjId: 777, itemRefObjId: 50134 }, 10, undefined, local );
+	assert.deepEqual( sent.filter( f => f.opcode === 0x76fd ).map( f => [ ...f.payload ] ), [
+		[ ...u32( 777 ), ...u32( 50134 ) ]
+	] );
 });

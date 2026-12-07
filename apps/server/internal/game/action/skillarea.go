@@ -74,14 +74,16 @@ flight), poseAll every victim's (a trap's explosion).
 ==================
 */
 type areaPlanInput struct {
-	division  string
-	caster    *enterworld.Character
-	snapshot  *enterworld.Character
-	skill     enterworld.SkillRow
-	attacker  combat.Stats
-	victims   []combatTarget
-	reduction uint8
-	// lifeStealBase is an lfst row's 40F750 base (skilllifesteal.go): its
+	bloodTarget   uint32
+	bloodAttacker combat.Stats
+	division      string
+	caster        *enterworld.Character
+	snapshot      *enterworld.Character
+	skill         enterworld.SkillRow
+	attacker      combat.Stats
+	victims       []combatTarget
+	reduction     uint8
+	// lifeStealBase is an lfst row's life-steal base (skilllifesteal.go): its
 	// victims take the life-steal record at their running percent.
 	lifeStealBase        int64
 	impacts              int
@@ -94,7 +96,7 @@ type areaPlanInput struct {
 ==================
 planAreaVictims
 
-SkillCombat_CalculateHitOutcome (58E5F0) per victim in selection order:
+The native hit outcome per victim in selection order:
 every impact's formula at the area's running percent, which falls by the
 reduction after each victim, cumulatively. A monster the planned damage
 kills keeps its live pose for the reward settlement; a player is planned
@@ -139,24 +141,31 @@ func (rt *Runtime) planAreaVictims(in areaPlanInput) (areaStrikePlan, bool) {
 			continue
 		}
 		target := *victim.monster
+		// Port-only, not native (SRO_STR_INT_UNIQUES): a build-locked copy is
+		// left out of the sweep entirely, so one of them in range never
+		// refuses the whole area. It takes no share of the hit chain.
+		if uniqueVariantRefused(in.snapshot, target) {
+			continue
+		}
 		defender, err := combat.MonsterInstanceStats(target)
 		if err != nil {
 			return areaStrikePlan{}, false
 		}
 		defender.MotionState = target.Motion.StateAt(in.now)
+		attacker := in.attacker
+		if index == 0 && victim.gid == in.bloodTarget {
+			attacker = in.bloodAttacker
+		}
 		total := uint64(0)
 		for range in.impacts {
 			if in.skill.LifeSteal.Present {
-				// 58F4B5: the percent rides into 40F750, after its HP cap.
+				// The percent rides into the life-steal formula, after its HP cap.
 				formula := lifeStealResult(in.lifeStealBase, in.attacker, defender, target.CurrentHP, uint32(percent))
 				formula = combat.FinishImpact(formula, combat.ImpactTail{PercentApplied: true, Attack: in.skill.Attack.Present})
 				total += uint64(formula.Damage)
 				plan.formulas = append(plan.formulas, formula)
 				continue
 			}
-			attacker := in.attacker
-			_, precision := rt.crowPlayerBonuses(in.division, in.snapshot, target.Gid, in.skill, in.now)
-			attacker.HitRate *= 1 + precision/100
 			formula, err := rt.resolvePlayerImpact(in.division, in.snapshot.Name, in.skill, attacker, defender, in.now, in.chained && index > 0)
 			if err != nil {
 				return areaStrikePlan{}, false
@@ -167,7 +176,6 @@ func (rt *Runtime) planAreaVictims(in areaPlanInput) (areaStrikePlan, bool) {
 		}
 		percent = percent * uint64(100-in.reduction) / fullAreaPercent
 		rt.penguinOwnerShatter(in.division, in.snapshot, target, plan.formulas, in.now)
-		rt.crowPlayerDamage(in.division, in.snapshot, target, in.skill, plan.formulas, in.now)
 		total = 0
 		for _, f := range plan.formulas {
 			if !f.Blocked {
@@ -220,11 +228,63 @@ type areaCommit struct {
 
 /*
 ==================
+areaSequenceCanKill
+
+One monster victim's planned sequence can kill when its total planned
+damage covers the HP sampled into its first plan's ExpectedHP. The
+sequences refuse outright when the live HP moved off that value and
+applied damage never exceeds planned damage, so a fatal impact
+implies a lethal plan (#2030 strike gate, area site).
+==================
+*/
+func areaSequenceCanKill(plans []simulation.MonsterDamagePlan) bool {
+	if len(plans) == 0 {
+		return false
+	}
+	var plannedDamage uint64
+	for _, plan := range plans {
+		plannedDamage += uint64(plan.Damage)
+	}
+	return plannedDamage >= uint64(plans[0].ExpectedHP)
+}
+
+/*
+==================
+areaDoorCharacters
+
+The characters an area strike's door must hold when no monster
+victim's plan can kill: the caster, every player victim, and every
+struck COS's owner, once each. Player victims and COS owners are
+mutated by any hit, lethal or not (commitAreaInDoor), so they belong
+to the door on both plans; the reward roster's only reader in the
+door is the fatal settlement, which a non-lethal plan never reaches.
+==================
+*/
+func areaDoorCharacters(caster *enterworld.Character, plan *areaStrikePlan) []*enterworld.Character {
+	seen := map[*enterworld.Character]bool{caster: true}
+	out := []*enterworld.Character{caster}
+	for i := range plan.players {
+		if victim := plan.players[i].target.player; victim != nil && !seen[victim] {
+			seen[victim] = true
+			out = append(out, victim)
+		}
+	}
+	for i := range plan.cosHits {
+		if owner := plan.cosHits[i].owner; owner != nil && !seen[owner] {
+			seen[owner] = true
+			out = append(out, owner)
+		}
+	}
+	return out
+}
+
+/*
+==================
 commitAreaInDoor
 
-Inside the roster's door (every character of the division): the monster
-sequences, each player victim, then the monsters' fatal settlements.
-False when nothing landed.
+Inside the strike's door (caster, victims and COS owners, or the whole
+roster when a plan can kill): the monster sequences, each player victim,
+then the monsters' fatal settlements. False when nothing landed.
 ==================
 */
 func (rt *Runtime) commitAreaInDoor(division string, caster *enterworld.Character, roster rewardRoster, plan *areaStrikePlan, now int64) (areaCommit, bool) {
@@ -246,7 +306,7 @@ func (rt *Runtime) commitAreaInDoor(division string, caster *enterworld.Characte
 	// A COS victim commits like the single-target strike (strikeCOSTarget)
 	// inside the same door: the hit, the owner's attacked registration,
 	// a fatal kill's booking against the owner, then the caster's hostile
-	// registration (4E27C0 swaps the COS for COS+0x1CD8).
+	// registration (natively the COS swaps for COS+0x1CD8).
 	for i := range plan.victims {
 		victim := &plan.victims[i]
 		if victim.cos < 0 {
@@ -314,7 +374,7 @@ func areaDrains(plan areaStrikePlan, commit areaCommit) [][]simulation.MonsterDa
 ==================
 settleAreaFatalities
 
-Inside the roster's door: every monster whose last committed impact was
+Inside the strike's door: every monster whose last committed impact was
 fatal settles through the shared reward door at the pose its plan kept.
 ==================
 */
@@ -330,8 +390,22 @@ func (rt *Runtime) settleAreaFatalities(division string, c *enterworld.Character
 		if !impact.Fatal {
 			continue
 		}
+		if !areaSequenceCanKill(plan.sequences[index]) {
+			// A fatal victim its plan could not kill breaks the
+			// invariant the area roster gate rests on (#2030): the
+			// settlement still runs on the roster it was given,
+			// and the break is audible, never silent.
+			rt.noteSurpriseFatal(division, impact.Instance.Gid)
+		}
 		s := rt.settleMonsterInsideDoor(division, c, roster, impact, poses[index], now)
 		progression = append(progression, s.actorFrames...)
+		// The settlement's deferred quest-kill shares ride the
+		// aggregate to the lane's own drain (settleAreaQuestKillShares,
+		// once the strike's door closes, #4883); dropping them here
+		// would credit nobody for a sharing party's area kill.
+		settlements.questShares = append(settlements.questShares, s.questShares...)
+		settlements.achievementKills = append(settlements.achievementKills, s.achievementKills...)
+		settlements.uniqueHonor = append(settlements.uniqueHonor, s.uniqueHonor...)
 		if len(s.drops) > 0 {
 			if drops == nil {
 				drops = make(map[uint32][]grounditem.Item)
@@ -350,7 +424,7 @@ func (rt *Runtime) settleAreaFatalities(division string, c *enterworld.Character
 areaPublication
 
 An area's wire after its door: the target records in selection order (a
-walled player's absorb group follows it, 58EC9F), the victims' follow-ups
+walled player's absorb group follows it), the victims' follow-ups
 (cast interrupts, statuses, deaths, drops, a player's publication), the
 recipients' frames and the returned hits.
 ==================
@@ -370,7 +444,40 @@ The striker's skill row owns the hostility of its monster victims; player
 victims recorded their aggression in the door.
 ==================
 */
-func (rt *Runtime) publishArea(division string, caster *enterworld.Character, skill enterworld.SkillRow, impactCount int, plan areaStrikePlan, commit areaCommit, now int64) areaPublication {
+/*
+================
+settleAreaQuestKillShares
+
+The shares an area strike's settlements deferred inside the door,
+run now that it has closed: each fan-out's frames join the strike's
+progression and its drops its victim's drop set (#4883).
+================
+*/
+func (rt *Runtime) settleAreaQuestKillShares(division string, commit *areaCommit, caster *enterworld.Character, now int64) {
+	rt.trackAchievementKills(division, &commit.settlements)
+	// The folded unique-kill honor (#5860) pays here too; its cap
+	// notices for the caster join the progression, the lane that
+	// publishes the strike's own frames.
+	rt.payNasrunUniqueHonor(caster, &commit.settlements, now)
+	commit.progression = append(commit.progression, commit.settlements.actorFrames...)
+	commit.settlements.actorFrames = nil
+	for _, job := range commit.settlements.questShares {
+		frames, drops := rt.runQuestKillShare(division, job)
+		commit.progression = append(commit.progression, frames...)
+		if len(drops) > 0 {
+			if commit.drops == nil {
+				commit.drops = map[uint32][]grounditem.Item{}
+			}
+			commit.drops[job.target.Gid] = append(commit.drops[job.target.Gid], drops...)
+		}
+	}
+	commit.settlements.questShares = nil
+}
+
+func (rt *Runtime) publishArea(division string, caster *enterworld.Character, skill enterworld.SkillRow, impactCount int, plan areaStrikePlan, commit areaCommit, now int64, doors characterDoors) areaPublication {
+	// publishArea composes after the strike's door: the settlements'
+	// deferred quest-kill shares run first (#4883).
+	rt.settleAreaQuestKillShares(division, &commit, caster, now)
 	var out areaPublication
 	source := enterworld.ObjectIDForCharacter(caster)
 	var deaths []wire.Frame
@@ -395,10 +502,10 @@ func (rt *Runtime) publishArea(division string, caster *enterworld.Character, sk
 			public, private := rt.publishPlayerHit(division, hit, now)
 			out.after = append(out.after, public...)
 			out.recipients = append(out.recipients, private)
-			returned := rt.returnDamageToPlayer(division, victim.target.player, caster, skill.ID, hit.defender, hit.strike.formulas[:len(hit.struck.impacts)], now)
+			returned := rt.returnDamageToPlayer(division, victim.target.player, caster, skill.ID, hit.defender, hit.strike.formulas[:len(hit.struck.impacts)], now, doors)
 			out.returned = mergeOpResults(out.returned, returned)
-			out.returned = mergeOpResults(out.returned, rt.strikeLinkedShares(division, source, hit.strike.killer, skill, hit.struck.linkMoves, now))
-			out.returned = mergeOpResults(out.returned, rt.screamMaskPlayer(division, victim.target.player, caster, now))
+			out.returned = mergeOpResults(out.returned, rt.strikeLinkedShares(division, source, hit.strike.killer, skill, hit.struck.linkMoves, now, doors))
+			out.returned = mergeOpResults(out.returned, rt.screamMaskPlayer(division, victim.target.player, caster, now, doors))
 			continue
 		}
 		if victim.sequence >= len(commit.committed) {
@@ -423,11 +530,11 @@ func (rt *Runtime) publishArea(division string, caster *enterworld.Character, sk
 		out.targets = append(out.targets, wire.SkillAreaTarget{GID: gid, Impacts: padAreaImpacts(records, impactCount)})
 		if final.Fatal {
 			rt.queueMonsterDefeat(division, gid, now+monsterDeathPresentationRetention.Milliseconds())
-			// 4A9C80 publishes LIFE for every alive-to-dead transition, area
+			// Natively LIFE is published for every alive-to-dead transition, area
 			// victims included; without it the client keeps moving the corpse.
 			// Each victim's drops follow its own LIFE frame, as the native
-			// death credit publishes them (CGObjMob_CreditKillerOnDeath
-			// 4C42F0 -> +0x638), so a drop is known by the death it follows.
+			// death credit publishes them (+0x638), so a drop is known by the
+			// death it follows.
 			deaths = append(deaths, monsterLifeDeadFrame(gid))
 			deaths = append(deaths, rt.groundReferences(commit.drops[gid])...)
 			for _, drop := range commit.drops[gid] {
@@ -454,7 +561,7 @@ func (rt *Runtime) publishArea(division string, caster *enterworld.Character, sk
 ==================
 padAreaImpacts
 
-Once an impact is fatal the remaining records are bare type 8 (58EE1B).
+Once an impact is fatal the remaining records are bare type 8.
 ==================
 */
 func padAreaImpacts(records []wire.SkillCastTargetImpact, count int) []wire.SkillCastTargetImpact {
@@ -471,7 +578,7 @@ areaVictims
 
 areaVictims samples live positions without materializing additional nests.
 Shape-2 uses the primary target's position, caster + candidate body radii,
-and a three-dimensional distance (server 58a81c / 58ab6d..58ac23).
+and a three-dimensional distance (as the reference server measures).
 Monsters and attackable players are candidates alike (areacandidates.go),
 in the port's deterministic order. Shapes 3 and 4 select along a line
 (skillarea_directional.go); reach is the action's base range they measure
@@ -483,7 +590,7 @@ func (rt *Runtime) areaVictims(division string, c *enterworld.Character, skill e
 	if area.MaxTargets == 0 || !validShape {
 		return nil
 	}
-	if _, ok := rt.resolveCombatTarget(division, c, primary.gid, nowMs); !ok {
+	if !rt.combatTargetExists(division, c, primary.gid) {
 		return nil
 	}
 	lease, exists := rt.areaPopulation(division, c, primary)
@@ -501,7 +608,7 @@ func (rt *Runtime) areaVictims(division string, c *enterworld.Character, skill e
 		return rt.directionalVictims(q, caster, radius, primary, shape, reach)
 	}
 	if area.Shape == 1 {
-		// Native 58A088..58A0D3 copies the caster position, whereas 58A831
+		// Natively the source-centred selection copies the caster position, whereas the target one
 		// copies the selected target. Sample the authority's current movement
 		// leg, not the character's last persisted position.
 		q.center = rt.liveSpawn(simulation.WorldKey(division, c.Name), c, nowMs)
@@ -531,7 +638,7 @@ func (rt *Runtime) areaVictims(division string, c *enterworld.Character, skill e
 ================
 areaBaseRange
 
-58B29B..58B2A9 uses the row's range word or the truncated attack-range
+The native directional range uses the row's range word or the truncated attack-range
 keeper. Pursuit bonuses do not widen this directional selection geometry.
 ================
 */
@@ -549,19 +656,19 @@ acceptSkillAreaAt
 
 One area strike. A projectile area (the Chinese bow's pierce and special
 shots) selects and resolves its victims at release like any area
-(SkillAction_Projectile 585A1F -> TargetSelection_DispatchByShape, then
-SkillCombat_CalculateHitOutcome), spends its arrow in the same commit, and
-keeps the token open for the flight to the primary target (5860D2).
+(the reference server's projectile action dispatches by shape, then
+resolves the hit outcome), spends its arrow in the same commit, and
+keeps the token open for the flight to the primary target.
 
 area is the row's own efr or, when chained is set, the active imbue's
 (skillcombat.go): every victim after the primary is then a chained one.
 charged is false for a basic attack spread by an imbue: like its single-
 target hit, it pays no phase cost.
 Each victim takes every authored impact; once one is fatal its remaining
-records are bare type 8 (58EE1B, var_e5 set by 58FA53).
+records are bare type 8.
 ==================
 */
-func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enterworld.Character, skill enterworld.SkillRow, area enterworld.SkillOffensiveArea, chained, charged bool, primary combatTarget, attacker combat.Stats, loadout combat.Loadout, consumeAmmo bool, nowMs int64, rootID uint32, release *pendingProjectileCast) (OpResult, skillCastDecision) {
+func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enterworld.Character, skill enterworld.SkillRow, area enterworld.SkillOffensiveArea, chained, charged bool, primary combatTarget, attacker combat.Stats, loadout combat.Loadout, consumeAmmo bool, nowMs int64, rootID uint32, release *pendingProjectileCast, doors characterDoors) (OpResult, skillCastDecision) {
 	if skill.Attack.ImpactCount == 0 {
 		return OpResult{}, skillCastRefused
 	}
@@ -576,8 +683,11 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 	if !stealOK {
 		return OpResult{}, skillCastRefused
 	}
+	wolf, _ := rt.wolfCompanion(division, character, 0, nowMs)
+	bloodAttacker := wolfOwnerBloodStats(wolf, primary.gid, attacker)
 	plan, planned := rt.planAreaVictims(areaPlanInput{
 		division: division, caster: character, snapshot: snapshot, skill: skill, attacker: attacker, victims: victims,
+		bloodTarget: primary.gid, bloodAttacker: bloodAttacker,
 		reduction: area.ReductionPercent, impacts: int(skill.Attack.ImpactCount), chained: chained,
 		lifeStealBase: stealBase, posePrimary: skill.ActionHandler == enterworld.SkillActionProjectile, now: nowMs,
 	})
@@ -587,10 +697,22 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 	var commit areaCommit
 	var battleFrames []wire.Frame
 	var refusal uint16
-	roster := rt.monsterRewardRoster(division, character, nowMs)
+	// The reward roster serves the fatal settlements alone, and an
+	// area whose monster victims all survive their plans reaches
+	// none (#2030): door the caster, the player victims and the COS
+	// owners - each mutated by any hit, as areaDoorCharacters keeps
+	// - and build no roster. A monster victim whose plan can kill
+	// keeps the roster-wide door exactly as before.
+	roster := rewardRoster{division: division, characters: areaDoorCharacters(character, &plan)}
+	for _, sequence := range plan.sequences {
+		if areaSequenceCanKill(sequence) {
+			roster = rt.monsterRewardRoster(division, character, nowMs)
+			break
+		}
+	}
 	var ammo ammunitionResult
 	var stolen wire.Frame
-	if !rt.deps.UpdateMany(roster.characters, "player-area-attack", func() bool {
+	if !doors.updateMany(roster.characters, "player-area-attack", func() bool {
 		var cost skillCharge
 		if charged {
 			cost, refusal = rt.stagePhaseCost(division, character, skill, nowMs, release, rootID)
@@ -615,7 +737,7 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 		}
 		battleFrames = rt.enterBattleState(division, character, nowMs)
 		if consumeAmmo {
-			ammo = applyAmmunitionDebit(character, debit)
+			ammo = applyAmmunitionDebit(character, debit, rt.ammoReloadsSmallest(character))
 		}
 		if charged {
 			rt.commitOffensivePhaseCost(division, character, skill, cost, nowMs, release != nil)
@@ -632,7 +754,7 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 		}
 		return OpResult{}, skillCastRefused
 	}
-	published := rt.publishArea(division, snapshot, skill, int(skill.Attack.ImpactCount), plan, commit, nowMs)
+	published := rt.publishArea(division, snapshot, skill, int(skill.Attack.ImpactCount), plan, commit, nowMs, doors)
 	if len(published.targets) == 0 || published.targets[0].GID != primary.gid {
 		// The primary's record always leads (SkillCastAreaFrame): a primary
 		// that left the door unstruck still steers with bare records.
@@ -647,22 +769,21 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 		token = atomic.AddUint32(&rt.castTokenCounter, 1)
 	}
 	success := wire.SkillCastAreaFrame(wire.SkillCastSuccess{SkillId: skill.ID, CasterGid: caster, InstanceToken: token}, primary.gid, published.targets)
-	lifetime, _ := skill.ActionLifecycleMs()
+	durationMs := rt.wolfHowlActionMs(division, snapshot, skill.ActionDurationMs, isPinnedBaseAttack(snapshot, skill.Codename))
+	closeAt := release.castCloseAtMs(nowMs, skill.ActionCastingTimeMs, durationMs)
 	if release == nil {
 		rt.queueSkillFinalize(division, snapshot.Name, caster, nowMs+int64(skill.ActionCastingTimeMs), wire.SkillCastReleaseFrame(token, primary.gid))
 	} else {
 		success = wire.SkillCastAreaReleaseFrame(wire.SkillCastSuccess{SkillId: skill.ID, CasterGid: caster, InstanceToken: token}, primary.gid, published.targets)
-		lifetime = uint64(skill.ActionDurationMs)
 	}
-	lifetime = lifetime - uint64(skill.ActionDurationMs) + uint64(rt.wolfHowlActionMs(division, snapshot, skill.ActionDurationMs))
 	if skill.ActionHandler == enterworld.SkillActionProjectile {
 		// The original target sample determines flight, even when impact
 		// displaces or kills it. Zero-preparation area shots retain it too.
 		pose := plan.victims[0].pose
 		flight := projectileFlightMs(rt.liveSpawn(simulation.WorldKey(division, snapshot.Name), snapshot, nowMs), simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}, skill.ProjectileSpeed)
-		lifetime = uint64(max(int64(lifetime), flight+1))
+		closeAt = max(closeAt, nowMs+flight+1)
 	}
-	rt.queueSkillCastClose(division, snapshot.Name, caster, token, skill, rootID, nowMs+int64(lifetime))
+	rt.queueSkillCastClose(division, snapshot.Name, caster, token, skill, rootID, closeAt)
 	public := append([]wire.Frame{success}, published.after...)
 	if stolen.Opcode != 0 {
 		public = append(public, stolen)
@@ -679,7 +800,7 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 		actor = append(actor, frames...)
 		private = append(frames, private...)
 	}
-	// 593832: every victim's unblocked attempts wear the attacker's weapon,
+	// Every victim's unblocked attempts wear the attacker's weapon,
 	// rolled once for the execution.
 	var tally wearTally
 	for _, victim := range plan.victims {
@@ -687,7 +808,7 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 			tally.note(formula.Blocked, true)
 		}
 	}
-	wear := rt.applyEquipmentWear(division, character, tally)
+	wear := rt.applyEquipmentWear(division, character, tally, doors)
 	actor = append(actor, wear.actor...)
 	private = append(private, wear.actor...)
 	public = append(public, wear.public...)
@@ -698,7 +819,7 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 	private = append(private, wire.ProgressionPrivateFrames(commit.cosActor)...)
 	public = append(public, commit.settlements.public...)
 	actor = append(actor, commit.settlements.otherPublic...)
-	// Entering battle (4E27C0) follows the hit's burst.
+	// Entering battle follows the hit's burst.
 	actor = append(actor, battleFrames...)
 	public = append(public, battleFrames...)
 	out := OpResult{Frames: actor, Broadcast: public, ActorPrivate: private,
@@ -714,9 +835,7 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 		if !damaged {
 			continue
 		}
-		frames := rt.tailwindDamage(division, character, victim.target.gid, nowMs)
-		out.Frames = append(out.Frames, frames...)
-		out.Broadcast = append(out.Broadcast, frames...)
+		rt.transferSookDamage(sookTransferHit{division: division, character: character, at: simulation.Spawn{RegionID: victim.pose.RegionID, X: victim.pose.X, Y: victim.pose.Y, Z: victim.pose.Z}, impacts: commit.committed[victim.sequence], now: nowMs})
 		break
 	}
 	if rootID == 0 {
@@ -727,6 +846,9 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 			}
 			for _, impact := range commit.committed[victim.sequence] {
 				if impact.Damage > 0 {
+					if wolf.state != nil && victim.target.gid == primary.gid {
+						rt.wolfBloodAttack(wolf, wolfBloodOwner, primary.gid)
+					}
 					targets = append(targets, victim.target.gid)
 					break
 				}
@@ -742,7 +864,6 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 		}
 		rt.penguinOwnerHit(division, character, skill, penguinVictims, penguinHits, nowMs)
 		rt.wolfExecuteAttack(division, character, 0, 1, targets, nowMs)
-		rt.crowPlayerAttack(division, character, skill, targets, nowMs)
 	}
 	return mergeOpResults(out, published.returned), skillCastAccepted
 }

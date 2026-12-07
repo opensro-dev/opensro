@@ -3,9 +3,10 @@
 
 gm.go - the GM's quest tools: /INITQ, /REMOVEQ, /COMPQ and /RESETQ
 
-The v1.150 client composes them as GM subcommands 0x1B, 0x1E, 0x1D and 0x1C
-(509CF0, 50CA69..50CBE6): the discriminator byte, then a sized ANSI quest
-codename for all but /RESETQ. They act on the GM's own journal. The shipped
+The v1.150 client composes them as GM subcommands 0x1B, 0x1E, 0x1D
+and 0x1C (ChatInput_HandleGmCommand): the discriminator byte, then a
+sized ANSI quest codename for all but /RESETQ. They act on the GM's
+own journal. The shipped
 client names no effect and no server binary is at hand, so the meanings are
 INFERRED from the names and the Korean developers' habit of "init" for
 "reset to the starting state":
@@ -261,7 +262,7 @@ func (rt *Runtime) GMCompleteQuest(c *enterworld.Character, codename string) (Op
 			}
 			expected, npc = &stage, current.EndNpcCodename
 		}
-		result, err := rt.settleReward(c, def, expected, npc, noRewardChoice, true)
+		result, err := rt.settleReward(c, def, expected, npc, nil, true)
 		out.Frames = append(out.Frames, result.Frames...)
 		out.Broadcast = append(out.Broadcast, result.Broadcast...)
 		if err != nil {
@@ -287,23 +288,6 @@ func (rt *Runtime) gmActiveStage(c *enterworld.Character, def *Definition) (stag
 		return false
 	})
 	return stage, active
-}
-
-/*
-================
-firstOfferedChoice
-
-The reward choice /COMPQ takes when the quest offers several: the first one
-the character may pick.
-================
-*/
-func firstOfferedChoice(def *Definition, country int) int {
-	for i := range def.RewardChoices {
-		if rewardChoiceOffered(def, country, i) {
-			return i
-		}
-	}
-	return noRewardChoice
 }
 
 /*

@@ -12,6 +12,7 @@ import (
 	"iter"
 	"math"
 	"opensro.online/server/internal/game/abnormal"
+	"opensro.online/server/internal/game/world/temple"
 	"sort"
 
 	"opensro.online/server/internal/domain"
@@ -35,11 +36,24 @@ adapter joins by codename, region, and the rounded anchor coordinates.
 ==================
 */
 type NestRow struct {
+	// NestID is the source Tab_RefNest dwNestID for a later population
+	// (the temple triggers name nests by it); zero for v1.150 anchors.
+	NestID uint32
 	// WorldCode joins the source hive's GameWorldID to the authored world
 	// definition by name; numeric IDs from another version are not portable.
-	WorldCode         string
-	Controls          TacticsControls
-	HasControls       bool
+	WorldCode   string
+	Controls    TacticsControls
+	HasControls bool
+	// Tacticsless marks an instance the spawn replace table took: the
+	// reference server's hatch zeroes the tactics argument on a replace
+	// match, so the actor is created with no tactics row - it never
+	// latches an AggressType, sight-aggroes, or takes a target in
+	// retaliation (WithoutTactics). Template nests never carry it.
+	Tacticsless bool
+	// ConditionalSkills are the nest tactics' health-band AI-skill
+	// bindings (nestConditionalSkills, ai_skills.go); a promoted
+	// champion instance carries its champion tactics' bindings
+	// instead (PromoteToChampionTactics).
 	ConditionalSkills [8]ConditionalSkill
 	TargetPolicy      uint8 // native tactics+20: 0 retain, 1 latest, 2 scored
 	SpawnPoint
@@ -89,7 +103,9 @@ type NestRow struct {
 	RespawnDelayMinSec int
 	RespawnDelayMaxSec int
 	Respawn            bool
-	// Aggressive is btAggressType == 0. Type 1 is passive.
+	// Aggressive is the activation's latched sight aggression, derived
+	// from the row's AggressType by SightAggressive (types 0 and 3, plus
+	// a type-2 row whose per-activation roll landed). Type 1 is passive.
 	Aggressive bool
 	SightRange float64
 	// Raw reference-tactics +90 bits. Aggressive is a different native field;
@@ -102,6 +118,18 @@ type NestRow struct {
 	// InitialDir is Tab_RefNest.wInitialDir: the authored heading word used
 	// for uniques and non-monster classes.
 	InitialDir uint16
+	// SpawnType is the database nest's spawn kind, carried only by the
+	// temple population (the outdoor families refuse any nonzero kind at
+	// import). Preserved as a fact on the nest; what the second kind
+	// changes at spawn time is pinned by #1800 step 3 slice 4.
+	SpawnType int
+	// UniqueShare names the species whose spawn points this nest shares
+	// (strint_uniques.go, SRO_STR_INT_UNIQUES). Every build of the species
+	// keeps the whole anchor list in a hive of its own, and a spawn is
+	// skipped while another live unique already stands on that point, so the
+	// copies can be up together but never on the same ground. Empty is every
+	// shipped nest.
+	UniqueShare string
 }
 
 /*
@@ -141,6 +169,35 @@ func (nest NestRow) PromoteToChampionTactics(rarity uint8) NestRow {
 	nest.NativeTacticsFlags = nest.ChampionTactics.NativeTacticsFlags
 	nest.TargetPolicy = nest.ChampionTactics.TargetPolicy
 	nest.Controls, nest.HasControls = nest.ChampionTactics.Controls, nest.ChampionTactics.HasControls
+	if nest.ChampionTactics.HasControls {
+		// The bindings are tactics-owned like the controls: the
+		// promoted row fires its own tactics' health-band skills.
+		nest.ConditionalSkills = nestConditionalSkills(nest.ChampionTactics.Controls.ID)
+	}
+	return nest
+}
+
+/*
+==================
+WithoutTactics
+
+The nest copy a replaced instance is created with: population and
+geometry fields stay, every tactics-owned field goes, and Tacticsless
+records why. The reference server's hatch does the same to its own
+creation arguments - on a spawn replace match it stores zero over the
+tactics row it had selected (the nest's ordinary row, or the champion
+row after a promotion) before the creation call makes the actor, so
+the winter Snow Slave is born with no AggressType and no sight.
+==================
+*/
+func (nest NestRow) WithoutTactics() NestRow {
+	nest.Controls, nest.HasControls = TacticsControls{}, false
+	nest.ConditionalSkills = [8]ConditionalSkill{}
+	nest.TargetPolicy = 0
+	nest.Aggressive = false
+	nest.SightRange = 0
+	nest.NativeTacticsFlags = 0
+	nest.Tacticsless = true
 	return nest
 }
 
@@ -159,6 +216,21 @@ type Template struct {
 	Refs            map[uint32]MonsterRef
 	Nests           []NestRow
 	EvidenceMatches int
+	// TempleTriggers is the staged Forgotten World in-world trigger data
+	// (world/temple/trigger.go). Nil with SRO_FORGOTTEN_WORLD_ENTRY off.
+	TempleTriggers *temple.Definitions
+	// PillarControls is the Dimension Pillars' tactics by RefObjID,
+	// attached at load only while SRO_FORGOTTEN_WORLD_ENTRY is on. A side
+	// map, never a MonsterRef field: every Instance copies its Ref, so
+	// the rare pillar rows must not widen the hot struct.
+	PillarControls map[uint32]TacticsControls
+	// TempleSummonControls is the default tactics of the pillar's Envy
+	// summons by RefObjID, attached at load only while
+	// SRO_FORGOTTEN_WORLD_ENTRY is on. Each row is the one the native
+	// spawner reads for that kind: its own, or, inferred, its original
+	// reference's (forgotten-world-envy-aggression-v1188.md claim 2). A
+	// side map for the same reason as PillarControls.
+	TempleSummonControls map[uint32]TacticsControls
 	// nestsByRegion indexes Nests by regionID for per-region
 	// materialization.
 	nestsByRegion map[uint16][]int
@@ -224,8 +296,10 @@ func LoadTemplate(textdataDir string) Template {
 			nest.HasChampionTactics = evidence.HasChampion
 			nest.ChampionTactics = evidence.Champion
 			nest.InitialDir = evidence.InitialDir
+			nest.SpawnType = evidence.SpawnType
 			if controls, ok := populationTacticsControls[evidenceKey(ref.Codename, point.RegionID, point.X, point.Y, point.Z)]; ok {
 				nest.Controls, nest.HasControls = controls.Normal, true
+				nest.ConditionalSkills = nestConditionalSkills(nest.Controls.ID)
 				if nest.HasChampionTactics && controls.HasChampion {
 					nest.ChampionTactics.Controls, nest.ChampionTactics.HasControls = controls.Champion, true
 				}
@@ -249,7 +323,8 @@ func LoadTemplate(textdataDir string) Template {
 ==================
 restoreZeroCapNests
 
-Gives a standalone nest capped at zero its live cap from ISRO-R.
+Gives a standalone nest capped at zero its native cap from ISRO-R's
+archived Tab_RefNest_Back.
 
 The v1.188 evidence is one operator's shard backup. Beside the monsters it
 disables everywhere (laterDisabledCodenames), it zeroes single nests of
@@ -258,8 +333,8 @@ building's bandits and archers (regions 0x5BA0, 0x5CA0), the Stone Cave's
 Nachal and Work Earth Ghost (0x8001), three KT Ong. The v1.150 client still
 places every one of them, and the native ordinary hive spawns
 nothing while the live count is not below its authored maximum.
-A second shipped server build's active nest table keeps the
-same nests, by region and anchor, with live caps (isror_zero_cap_caps.tsv,
+A second shipped server build's archived nest table keeps the
+same nests, by region and anchor, with native caps (isror_zero_cap_caps.tsv,
 scripts/build/import_isror_zero_caps.py); the dungeon layer matches by its
 own region id. A hive member (an overwrite cap above zero) is left
 alone: the overwrite hive caps it with the hive's own limit.
@@ -334,10 +409,29 @@ func (t Template) WithAdditionalNests(nests []NestRow) Template {
 	combined := make([]NestRow, 0, len(t.Nests)+len(nests))
 	combined = append(combined, t.Nests...)
 	combined = append(combined, nests...)
-	result := TemplateFromParts(t.Refs, combined)
+	result := TemplateFromParts(t.Refs, combined).withTempleEntry(t)
 	result.EvidenceMatches = t.EvidenceMatches
 	result.SummonRefs = append([]uint32(nil), t.SummonRefs...)
 	return result
+}
+
+/*
+================
+withTempleEntry
+
+The Forgotten World entry's data rides beside the refs and nests: its
+triggers, the pillars' tactics and the Envy summons' tactics. Every append
+that rebuilds a template through TemplateFromParts must carry them from the
+template it replaces, or the boot appends that run after AppendTemple wipe
+them and the pillar dies with nothing to summon
+(forgotten-world-entry-v1188.md claim 2).
+================
+*/
+func (t Template) withTempleEntry(from Template) Template {
+	t.TempleTriggers = from.TempleTriggers
+	t.PillarControls = from.PillarControls
+	t.TempleSummonControls = from.TempleSummonControls
+	return t
 }
 
 /*
@@ -474,6 +568,19 @@ func (t Template) HiveNestIndexSequence(key string) iter.Seq[int] {
 
 /*
 ==================
+StructureOwner
+
+The guild a camp belongs to. Immutable once made: writers replace the
+pointer, never the value behind it.
+==================
+*/
+type StructureOwner struct {
+	GuildID   uint32
+	GuildName string
+}
+
+/*
+==================
 Instance
 
 Instance is a value snapshot of one live monster. Mutable ownership lives
@@ -482,12 +589,17 @@ a pointer into authoritative world state.
 ==================
 */
 type Instance struct {
-	LinkedEffects   *EffectSnapshot
-	ConditionalUsed uint8
-	SelfEffects     SelfEffects
-	TargetEffects   TargetEffects
-	Help            HelpInbox
-	Motion          MotionHold
+	LinkedEffects *EffectSnapshot
+	// Owner is the guild a headquarters (a camp) or a siege summon (a
+	// guard, a tablet monster) belongs to; a camp's and a guard's spawn
+	// rows name it. Nil for every other monster. It sits where the
+	// padding after LinkedEffects was, so Instance keeps its size (the
+	// tick's escaped copies stay in their allocation class).
+	Owner         *StructureOwner
+	SelfEffects   SelfEffects
+	TargetEffects TargetEffects
+	Help          HelpInbox
+	Motion        MotionHold
 	// Abnormal is the immutable abnormal-state block snapshot (nil when no
 	// slot has ever been installed). Writers copy, mutate and replace it.
 	Abnormal *abnormal.Block
@@ -506,6 +618,9 @@ type Instance struct {
 	// its loot is conjured, not hunted: the weekly seal board never counts
 	// its seal drops (#1641).
 	GMSpawned bool
+	// Arena marks a port-only solo-event encounter, never a global unique record.
+	Arena           bool
+	ConditionalUsed uint8
 	// SpawnHeading is the wire heading word of the native creation heading
 	// (native: random for monsters, wInitialDir for uniques).
 	SpawnHeading uint16
@@ -519,6 +634,19 @@ type Instance struct {
 	// client; the reference server's structure state word): bit 0
 	// destroyed.
 	StructureState uint16
+	// BodyStatus is the native body mode the spawn row carries (the
+	// client reads it into +0x460 and applies it at spawn, client
+	// CICMonster_ApplyInitialSpawnState 0x4F3B8B): 2 is untouchable, which
+	// the attack check refuses (action monsterTargetRefusal). Zero for
+	// every monster but an event box (Pandora's Box) the event sets.
+	BodyStatus uint8
+	// InertScenery marks a spawn that is scenery, not an actor: a Magic POP
+	// summon flower never acquires, is never a candidate victim and never
+	// takes damage (port-only, not native). The victim scans and the damage
+	// doors read this field alone; the protected body modes (2 through 4)
+	// stay the direct-attack refusal they always were
+	// (action.monsterBodyProtected), so no existing monster changes.
+	InertScenery bool
 	// CurrentHP is mutable instance state. Ref.MaxHP is only the static
 	// RefObjChar base; EffectiveMaxHP applies the client-pinned rarity and
 	// party-monster multipliers used by the target-status plane.
@@ -537,6 +665,10 @@ type Instance struct {
 	// Acquisition uses default tactics plus body radius; follow uses leader action range.
 	SummonSightRange    float64
 	SummonerFollowRange float64
+	// SiegeGuildID is a siege object's owner guild (a fortress guard or
+	// tablet monster, TID 1/2/4): its target query judges players
+	// against this guild. Zero owns nothing, so it is hostile to nobody.
+	SiegeGuildID uint32
 }
 
 /*
@@ -553,6 +685,30 @@ func (instance Instance) Rarity() uint8 {
 		return instance.Nest.RarityOverride
 	}
 	return instance.Ref.MonsterType & 0x0f
+}
+
+/*
+==================
+IsUnique
+
+Whether this instance is a unique, as the one owner of the rule
+(unique_nests.go) reads this instance's rarity.
+==================
+*/
+func (instance Instance) IsUnique() bool {
+	return RarityIsUnique(instance.Rarity())
+}
+
+/*
+==================
+Announces
+
+Whether the shard is told of this instance's spawn and death, and its
+kill is recorded: a grade-3 unique only (RarityAnnounces).
+==================
+*/
+func (instance Instance) Announces() bool {
+	return RarityAnnounces(instance.Rarity())
 }
 
 /*
@@ -577,11 +733,19 @@ func (instance Instance) EffectiveMaxHP() uint32 {
 		multiplier = 100
 	case 6:
 		multiplier = 4
+	case 7:
+		// The v1.188 server's max-HP rule: grade 7, the strong event
+		// monster, takes x30 (x300 as a party monster).
+		multiplier = 30
 	}
 	if rarity>>4 == 1 {
 		multiplier *= 10
 	}
 	scaled := uint64(instance.Ref.MaxHP) * multiplier
+	// Port-only survival uniques retain their native body and skills at one twentieth HP.
+	if instance.Arena && instance.Ref.MonsterType == 3 {
+		scaled = max(uint64(1), scaled/20)
+	}
 	if scaled > math.MaxUint32 {
 		return math.MaxUint32
 	}

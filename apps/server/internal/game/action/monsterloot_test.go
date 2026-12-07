@@ -21,7 +21,7 @@ import (
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/monster"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -101,10 +101,10 @@ func dropRollSequence(values ...uint32) func() (uint32, error) {
 assignedDropMisses
 
 The rolls that make every assigned reward of the combat fixture's monster
-miss. Assigned rewards roll before gold (7245C0), and the fixture monster
+miss. Assigned rewards roll before gold (reference server), and the fixture monster
 (MOB_CH_MANGNYANG) carries its own characterdata materials: a constant
-32767 keeps each count at its minimum and lands each million roll at 741823,
-above every authored chance, so its consumption is measured, not assumed.
+32767 keeps each count at its minimum and lands each million roll above
+every authored chance, so its consumption is measured, not assumed.
 ================
 */
 func assignedDropMisses() []uint32 {
@@ -356,7 +356,7 @@ TestMonsterDropBootstrapCatalogResolvesAgainstShippedV1150Media
 ================
 */
 func TestMonsterDropBootstrapCatalogResolvesAgainstShippedV1150Media(t *testing.T) {
-	dir := licensed.RetailTextdataDir(t)
+	dir := clientdata.RetailTextdataDir(t)
 	if _, err := os.Stat(filepath.Join(dir, "itemdata_5000.txt")); err != nil {
 		t.Skip("shipped v1.150 itemdata not present")
 	}
@@ -380,7 +380,7 @@ func TestMonsterDropBootstrapCatalogResolvesAgainstShippedV1150Media(t *testing.
 ================
 TestDropAdmissionNegativeThresholdAndGradeSeven
 
-4C1840: thirty levels above the monster the threshold is -20 and even
+Drop admission: thirty levels above the monster the threshold is -20 and even
 roll 0 admits nothing; a grade-7 monster quadruples a 60 threshold to the
 cap of 100.
 ================

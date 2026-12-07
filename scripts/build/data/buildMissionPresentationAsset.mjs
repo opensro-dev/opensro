@@ -15,11 +15,13 @@ skin pools.
 
 import fs from "node:fs";
 import path from "node:path";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
-import { listTextDataShardNamesSync, readTextDataRowsSync } from "../shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { listGameTextDataShards, readGameTextDataRows } from "../shared/textDataIo.mjs";
 import { PORT_ITEM_TEMPLATE, portItemColumns } from "../shared/portItemRows.mjs";
-import { publicRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { publicRoot } from "../world/paths.mjs";
+import { compareText } from "../shared/textOrder.mjs";
+import { loadQinShiTombCharacterRows, qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
 
 const npcManifestPath = path.join( publicRoot, "assets", "npc", "manifest.json" );
 const outputPath = path.join( publicRoot, "assets", "data", "missionPresentation.json" );
@@ -68,11 +70,61 @@ function itemTypeFlags( columns ) {
 
 /*
 ================
+tombCharacterRows
+
+Port-only, not native: with SRO_QINSHI_TOMB on, the server spawns the
+Qin-Shi overlay monsters (shared/qinshiTomb.mjs), so their rows join the
+retail table here as they do in the roster bake (resolveCharRoster.mjs).
+Without them the client had no recovery period for a knocked-down tomb
+monster ("Missing native recovery duration MOB_TQ_TOMBBUGGHOST", r202).
+================
+*/
+function tombCharacterRows() {
+	return qinshiTombCombatEnabled() ? loadQinShiTombCharacterRows().rows : [];
+}
+
+/*
+================
+readCharacterRows
+
+The characterdata facts this projection publishes: each in-service row's
+recovery period and the trade-bandit facts, from the retail shards and then
+the overlay rows. 808670 parses RefObjChar; its common-data base is
+allocation +4. Column 88 -> allocation +210 -> common base +20c, read by
+8E6720.
+================
+*/
+export function readCharacterRows( textdataFolder, overlayRows = [] ) {
+	const recoveryByCodename = {};
+	const charactersById = new Map();
+	const admit = columns => {
+		if ( columns[COL_SERVICE]?.trim() !== "1" ) return;
+		const name = columns[COL_CODENAME]?.trim(), period = Number( columns[COL_RECOVERY] );
+		if ( !name || !Number.isInteger( period ) || period < 0 || period > 0x7fffffff - 500 ) {
+			throw Error( `Invalid native recovery period ${name}` );
+		}
+		recoveryByCodename[name] = period;
+		charactersById.set( columns[COL_REF_OBJ_ID]?.trim(), {
+			codename: name,
+			country: Number( columns[COL_COUNTRY] ),
+			typeIds: [ 0, 1, 2, 3 ].map( i => Number( columns[COL_CHARACTER_TYPE_ID1 + i] ) ),
+			tradeSkill: Number( columns[COL_TRADE_SKILL] )
+		} );
+	};
+	for ( const shard of listGameTextDataShards( textdataFolder, /^characterdata.*\.txt$/i ) ) {
+		for ( const columns of readGameTextDataRows( `${textdataFolder}/${shard}` ) ) admit( columns );
+	}
+	for ( const columns of overlayRows ) admit( columns );
+	return { recoveryByCodename, charactersById };
+}
+
+/*
+================
 buildMissionPresentationAsset
 ================
 */
 export function buildMissionPresentationAsset( options = {} ) {
-	const textdataRoot = options.textdataRoot ?? retailTextdataRoot;
+	const textdataFolder = options.textdataFolder ?? TEXTDATA_FOLDER;
 	const sourceNpcManifest = options.npcManifestPath ?? npcManifestPath;
 	const targetPath = options.outputPath ?? outputPath;
 	const npcManifest = JSON.parse( fs.readFileSync( sourceNpcManifest, "utf8" ) );
@@ -80,7 +132,7 @@ export function buildMissionPresentationAsset( options = {} ) {
 	const charactersByCodename = {};
 	for (
 		const [codename, model] of Object.entries( npcManifest.models ?? {} ).sort( ( [left], [right] ) =>
-			left.localeCompare( right )
+			compareText( left, right )
 		)
 	) {
 		const modelPath = normalizeGamePath( model?.bsr );
@@ -90,33 +142,17 @@ export function buildMissionPresentationAsset( options = {} ) {
 	}
 
 	const itemsByRefObjId = {};
-	const recoveryByCodename = {};
-	const charactersById = new Map();
-	// 808670 parses RefObjChar; its common-data base is allocation +4.
-	// Column 88 -> allocation +210 -> common base +20c, read by 8E6720.
-	for ( const shard of listTextDataShardNamesSync( textdataRoot, /^characterdata.*\.txt$/i ) ) {
-		for ( const columns of readTextDataRowsSync( path.join( textdataRoot, shard ) ) ) {
-			if ( columns[COL_SERVICE] !== "1" ) continue;
-			const name = columns[COL_CODENAME]?.trim(), period = Number( columns[COL_RECOVERY] );
-			if ( !name || !Number.isInteger( period ) || period < 0 || period > 0x7fffffff - 500 ) {
-				throw Error( `Invalid native recovery period ${name}` );
-			}
-			recoveryByCodename[name] = period;
-			charactersById.set( columns[COL_REF_OBJ_ID]?.trim(), {
-				codename: name,
-				country: Number( columns[COL_COUNTRY] ),
-				typeIds: [ 0, 1, 2, 3 ].map( i => Number( columns[COL_CHARACTER_TYPE_ID1 + i] ) ),
-				tradeSkill: Number( columns[COL_TRADE_SKILL] )
-			} );
-		}
-	}
-	const shardNames = listTextDataShardNamesSync( textdataRoot, /^itemdata.*\.txt$/i ).sort( ( left, right ) =>
-		left.localeCompare( right )
+	const { recoveryByCodename, charactersById } = readCharacterRows(
+		textdataFolder,
+		options.characterOverlayRows ?? tombCharacterRows()
+	);
+	const shardNames = listGameTextDataShards( textdataFolder, /^itemdata.*\.txt$/i ).sort( ( left, right ) =>
+		compareText( left, right )
 	);
 	for ( const shardName of shardNames ) {
 		// The port-only rows (portItemRows.mjs) follow their template, as the
 		// server bundle projects them.
-		const rows = readTextDataRowsSync( path.join( textdataRoot, shardName ) ).flatMap( columns =>
+		const rows = readGameTextDataRows( `${textdataFolder}/${shardName}` ).flatMap( columns =>
 			columns[2]?.trim() === PORT_ITEM_TEMPLATE ? [ columns, ...portItemColumns( columns ) ] : [ columns ]
 		);
 		for ( const columns of rows ) {
@@ -149,8 +185,8 @@ export function buildMissionPresentationAsset( options = {} ) {
 		}
 	}
 
-	const tradeSkinPools = readTradeSkinPools( textdataRoot, charactersById );
-	const tradeBandits = readTradeBandits( textdataRoot, charactersById );
+	const tradeSkinPools = readTradeSkinPools( textdataFolder, charactersById );
+	const tradeBandits = readTradeBandits( textdataFolder, charactersById );
 	const value = {
 		format: "sro-mission-presentation",
 		version: 1,
@@ -188,9 +224,9 @@ follows the model's codename, as the server's player snapshot does
 (_WOMAN_ is 0, every other body 1).
 ================
 */
-function readTradeSkinPools( textdataRoot, charactersById ) {
+function readTradeSkinPools( textdataFolder, charactersById ) {
 	const pools = { china: [], europe: [] };
-	for ( const columns of readTextDataRowsSync( path.join( textdataRoot, "usableresobjiddata.txt" ) ) ) {
+	for ( const columns of readGameTextDataRows( `${textdataFolder}/usableresobjiddata.txt` ) ) {
 		if ( columns[0]?.trim() !== "1" ) continue;
 		const id = columns[1]?.trim(), character = charactersById.get( id );
 		if ( !character ) continue;
@@ -231,10 +267,10 @@ first key on a tie). The maps keep the first skill per key in id order
 (CGlobalData_IndexSkillGroupsMasteriesAndImbues 7E8C90). 0 is no imbue.
 ================
 */
-function readTradeBandits( textdataRoot, charactersById ) {
+function readTradeBandits( textdataFolder, charactersById ) {
 	const skills = new Map();
-	for ( const shard of listTextDataShardNamesSync( textdataRoot, /^skilldata.*\.txt$/i ) ) {
-		for ( const columns of readTextDataRowsSync( path.join( textdataRoot, shard ) ) ) {
+	for ( const shard of listGameTextDataShards( textdataFolder, /^skilldata.*\.txt$/i ) ) {
+		for ( const columns of readGameTextDataRows( `${textdataFolder}/${shard}` ) ) {
 			if ( columns[COL_SERVICE] !== "1" ) continue;
 			const id = Number( columns[COL_SKILL_ID] );
 			if ( !Number.isInteger( id ) || id <= 0 ) continue;
@@ -304,8 +340,4 @@ normalizeGamePath
 function normalizeGamePath( value ) {
 	const normalized = String( value ?? "" ).trim().replaceAll( "\\", "/" ).replace( /^\/+/, "" );
 	return normalized || undefined;
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	buildMissionPresentationAsset();
 }

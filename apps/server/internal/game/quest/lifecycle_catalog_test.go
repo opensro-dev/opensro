@@ -14,14 +14,15 @@ package quest
 import (
 	"bytes"
 	"encoding/json"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
-	"opensro.online/server/internal/testsupport/licensed"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/collectionbook"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/progression"
@@ -37,7 +38,7 @@ Capture objectives must acquire their item and clock through the capture owner.
 ================
 */
 func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireNativeGameData(t)
 	textdata := gamedatatest.TextdataDir(t)
 	items := enterworld.NewTextdataItems(textdata)
 	defs, err := LoadDefinitions(NewCatalog(textdata), items)
@@ -67,7 +68,7 @@ func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
 					t.Fatal(err)
 				}
 				deps := &enterworld.Deps{Characters: authority.Characters(), Items: items, Levels: enterworld.NewTextdataLevels(textdata), UpdateCharacter: authority.UpdateCharacter, MutateCharacter: authority.MutateCharacter}
-				rt, err = NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater())
+				rt, err = NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater(), progression.NewRuntime(deps).SkillPointsUpdater())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -214,7 +215,7 @@ func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
 					return true
 				})
 			} else {
-				// A held-item condition (9262A0 flag 4) refuses the offer
+				// A held-item condition (prerequisite flag 4) refuses the offer
 				// until the character carries every item it names.
 				if len(def.RequiredHeldItems) > 0 || len(def.RequiredAnyHeldItems) > 0 {
 					assertIneligible("missing held items")
@@ -232,7 +233,7 @@ func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
 						return true
 					})
 				}
-				// A job condition (9262A0 flag 0x1000) that requires a job
+				// A job condition (prerequisite flag 0x1000) that requires a job
 				// refuses the offer until its suit is worn.
 				if def.JobCondition != nil && def.JobCondition.Required {
 					assertIneligible("undressed job")
@@ -255,13 +256,14 @@ func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
 			}
 			complete := func() (OpResult, error) {
 				if def.EndNpcCodename != "" && len(def.RewardChoices) > 0 {
-					// A selection quest completes through one of the rows its
-					// end NPC offers this character, as a player picks one.
-					rows := rewardChoiceOptions(def, enterworld.NativeCountryByte9C(character))
-					if len(rows) == 0 {
-						t.Fatal("selection quest offers this character no reward row")
+					// A selection quest claims in the reward window with
+					// the first pick it offers this character.
+					picks := firstOfferedChoices(def, enterworld.NativeCountryByte9C(character))
+					if len(picks) == 0 {
+						t.Fatal("selection quest offers this character no pick")
 					}
-					return rt.AdvanceNpcQuest(character, rows[0].Codename, def.EndNpcCodename)
+					payload := append(append(u32le(def.RefID), 1), u32le(def.RewardChoices[picks[0]].refID)...)
+					return rt.HandleRewardSelect(character, payload)
 				}
 				if def.EndNpcCodename != "" {
 					return rt.AdvanceNpcQuest(character, def.Codename, def.EndNpcCodename)
@@ -292,6 +294,22 @@ func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
 						}
 						character.MissionInventory = rows
 						rt.InventoryUpdater()(character)
+					case ObjectiveCollectionTheme:
+						// One talisman at a time through the book's own
+						// registration, then the quest lane's updater: the
+						// count is derived from the book, never stored.
+						theme, ok := collectionTheme(def)
+						if !ok {
+							t.Fatalf("quest %s names the unknown theme %s", def.Codename, def.CollectionThemeCodename)
+						}
+						for registered := collectionThemeRegistered(character, def); registered < count; registered++ {
+							book, added := collectionbook.Register(character.CollectionBook, uint8(theme.ID), uint8(registered+1))
+							if !added {
+								t.Fatalf("theme %s slot %d did not register", theme.CodeName, registered+1)
+							}
+							character.CollectionBook = book
+							rt.InventoryUpdater()(character)
+						}
 					default:
 						t.Fatalf("unhandled objective kind %d", def.Objective)
 					}
@@ -346,7 +364,7 @@ func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
 					m := missionDefinition(def, i)
 					if m.Objective == ObjectiveDelivery {
 						// Acceptance granted every mission's items; each is
-						// handed over at its own NPC (91CA00), through the
+						// handed over at its own NPC (the server's hand-over), through the
 						// runtime's own transaction, not inside this one.
 						if _, err := rt.handOverDelivery(character, def.Codename, m.HandOverNpcCodename); err != nil {
 							t.Fatal(err)
@@ -401,6 +419,24 @@ func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
 				} else {
 					progress(required)
 				}
+				restart()
+			case ObjectiveCollectionTheme:
+				// The native talisman mission: nothing completes at the NPC
+				// until the theme holds its CompleteNum, and a partial theme
+				// never does. The reward is a selection, which complete()
+				// settles through the reward window.
+				if _, err := complete(); err == nil {
+					t.Fatal("completed before any talisman was registered")
+				}
+				required := objectiveRequired(def)
+				if required > 1 {
+					progress(1)
+					restart()
+					if _, err := complete(); err == nil {
+						t.Fatal("a partially registered Collection Book theme completed")
+					}
+				}
+				progress(required)
 				restart()
 			default:
 				t.Fatalf("new objective %d needs lifecycle acceptance", def.Objective)
@@ -472,21 +508,27 @@ Both login lists have byte-sized counts. Refuse overflow without paying rewards.
 ================
 */
 func TestQuestWireCapacityRefusesBeforeMutation(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := testRuntime(t)
 	c := questCharacter()
-	for i := 0; i < 255; i++ {
+	// The native cap refuses a 34th quest under way long before the
+	// 255-row wire boundary: at enterworld.MaxActiveQuests an offer's
+	// Accept row becomes the refusal text, so StartQuest stops there.
+	// A start can therefore never reach the wire check that follows the
+	// cap in runtime.go; that check stays as a defence for a character
+	// authored past the cap, and this half pins the cap instead.
+	for i := 0; i < enterworld.MaxActiveQuests; i++ {
 		c.ActiveQuests = append(c.ActiveQuests, enterworld.ActiveQuestRecord{RefID: uint32(10000 + i)})
 	}
 	before, _ := json.Marshal(c)
 	if _, err := rt.StartQuest(c, "QNO_CH_SOLDIER_EA1_1"); err == nil {
-		t.Fatal("accepted an active quest that cannot survive login")
+		t.Fatal("accepted a quest past the native active limit")
 	}
 	after, _ := json.Marshal(c)
 	if !bytes.Equal(before, after) {
 		t.Fatal("capacity refusal mutated character")
 	}
-	c.ActiveQuests = c.ActiveQuests[:254]
+	c.ActiveQuests = c.ActiveQuests[:enterworld.MaxActiveQuests-1]
 	if _, err := rt.StartQuest(c, "QNO_CH_SOLDIER_EA1_1"); err != nil {
 		t.Fatal(err)
 	}
@@ -520,7 +562,7 @@ Unknown records retain every field through storage, unrelated progress and login
 ================
 */
 func TestUnimplementedCatalogQuestsArePreservedThroughLogin(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	textdata := gamedatatest.TextdataDir(t)
 	catalog := NewCatalog(textdata)
 	defs, err := LoadDefinitions(catalog, enterworld.NewTextdataItems(textdata))
@@ -538,7 +580,10 @@ func TestUnimplementedCatalogQuestsArePreservedThroughLogin(t *testing.T) {
 	slices.Sort(codes)
 	for _, code := range codes {
 		row := catalog.rows[code]
-		c.CompletedQuestIds = append(c.CompletedQuestIds, row.ID)
+		// The wire list holds maxQuestWireRecords ids; a cap-110 catalog is larger.
+		if len(c.CompletedQuestIds) < maxQuestWireRecords {
+			c.CompletedQuestIds = append(c.CompletedQuestIds, row.ID)
+		}
 		if _, implemented := defs.ByRefID(row.ID); implemented {
 			continue
 		}
@@ -579,7 +624,7 @@ func TestUnimplementedCatalogQuestsArePreservedThroughLogin(t *testing.T) {
 	if !bytes.Equal(before, after) || seedCalls != 0 {
 		t.Fatal("login rewrote/reseeded unsupported quests")
 	}
-	rt, err := NewRuntime(&enterworld.Deps{Characters: authority.Characters(), UpdateCharacter: authority.UpdateCharacter}, defs, testRuntime(t).ApplyExperience)
+	rt, err := NewRuntime(&enterworld.Deps{Characters: authority.Characters(), UpdateCharacter: authority.UpdateCharacter}, defs, testRuntime(t).ApplyExperience, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

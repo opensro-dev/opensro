@@ -8,12 +8,21 @@ The worker owns selection; admitted records nominate pets or summoner items.
 
 ===========================================================================
 */
+import { isSpiritItem } from "./avatar-socket";
 import { constantNativeNotice } from "./native-notice";
 import type { SystemNotice } from "./system-notices";
 import type { CosRecord, GameplayCommand, InventoryItem } from "@/engine/contracts/gameplay";
 import { isSkinChangeScroll, skinChangeTail, type SkinChoice } from "./skin-change";
+import { siegeManualTail } from "./siege-manual";
+import { siegeGroundKind, siegeGroundTail } from "./siege-tablet";
 import { REVERSE_RETURN_LAST_DEATH, REVERSE_RETURN_LAST_RECALL } from "./count-job";
 import { REVERSE_RETURN_MAP, reverseMapTail } from "./reverse-return-map";
+import {
+	REVERSE_RETURN_ENROLL,
+	REVERSE_RETURN_PARTY,
+	REVERSE_RETURN_USER,
+	reversePartyTail
+} from "./reverse-user-point";
 
 /*
 ================
@@ -38,6 +47,35 @@ export interface CosItemUseContext {
 	// port-only 7, a map point).
 	readonly reverseChoice?: number;
 	readonly reverseMapPoint?: number;
+	// The party member a party move (choice 4) names, by gid
+	// (reverse-user-point.ts, #3903).
+	readonly reversePartyGid?: number;
+	// The name-change scroll's new name (#1689, port-only), from its
+	// entry window.
+	readonly renameName?: string;
+	// The Magic POP summon flower's clicked ground point (port-only, not
+	// native): region-local coordinates, the frame pick-destination.ts
+	// produces. Without it a flower use only enters placement mode.
+	readonly summonFlowerPoint?: {
+		readonly region: number;
+		readonly x: number;
+		readonly y: number;
+		readonly z: number;
+	};
+	// The weapon switch scroll's picked kind (port-only, weapon-switch.ts).
+	readonly weaponKind?: number;
+	// A siege manual's clicked preview (siege-manual.ts): the fortress and
+	// event zone its use carries.
+	readonly siegeTarget?: { readonly fortress: number; readonly zone: number; };
+	// A fortress tablet's or guard scroll's clicked ground point
+	// (siege-tablet.ts): the fortress its use names and the point picked.
+	readonly siegePoint?: {
+		readonly fortress: number;
+		readonly region: number;
+		readonly x: number;
+		readonly y: number;
+		readonly z: number;
+	};
 }
 
 /*
@@ -117,21 +155,51 @@ export function cosItemUseTail(
 		if ( context?.targetSlot === undefined ) throw Error( "Drop the tool on the armour to change" );
 		return Uint8Array.of( context.targetSlot );
 	}
+	// Port-only, not native (SRO_NASRUN, #3456 slice 4): the Devil's
+	// Spirit extension gear, 3/3/13/16, carries its target the same way
+	// (the v1.188 server's use case 0xF). v1.150 has no row of this type.
+	if ( isSpiritExtensionGear( flags ) ) {
+		if ( context?.targetSlot === undefined ) throw Error( "Drop the gear on the Devil's Spirit to extend" );
+		return Uint8Array.of( context.targetSlot );
+	}
 	if ( isReverseReturnScroll( flags ) ) {
 		// 6971B0 case 0x1E: the choice box's row is the one byte after the type.
 		const choice = context?.reverseChoice;
 		if ( choice === REVERSE_RETURN_MAP ) return reverseMapTail( context?.reverseMapPoint ?? 0 );
-		if ( choice !== REVERSE_RETURN_LAST_RECALL && choice !== REVERSE_RETURN_LAST_DEATH ) {
+		if ( choice === REVERSE_RETURN_PARTY ) return reversePartyTail( context?.reversePartyGid ?? 0 );
+		if (
+			choice !== REVERSE_RETURN_LAST_RECALL && choice !== REVERSE_RETURN_LAST_DEATH &&
+			choice !== REVERSE_RETURN_USER && choice !== REVERSE_RETURN_ENROLL
+		) {
 			throw Error( "Choose where the reverse return scroll goes" );
 		}
 		return Uint8Array.of( choice );
+	}
+	// 696F8A, TID4 8: a siege manual carries its clicked preview's
+	// {fortress, zone}; without a pick it never sends.
+	if ( group === 3 && subtype === 8 ) {
+		if ( !context?.siegeTarget ) throw Error( "Pick a site for the siege manual" );
+		return siegeManualTail( context.siegeTarget.fortress, context.siegeTarget.zone );
+	}
+	// 696EE8 / 696E46, TID4 6, 7 and 9: a fortress tablet, guard scroll or
+	// flag carries its clicked ground point (siege-tablet.ts owns which
+	// items those are); without a pick it never sends.
+	if ( siegeGroundKind( flags ) ) {
+		if ( !context?.siegePoint ) throw Error( "Pick a point for the fortress item" );
+		const point = context.siegePoint;
+		return siegeGroundTail( point.fortress, point.region, point.x, point.y, point.z );
 	}
 	if ( isSkinChangeScroll( flags ) ) {
 		if ( !context?.skin ) throw Error( "Choose a skin in the change window" );
 		return skinChangeTail( context.skin );
 	}
-	if ( group === 1 && subtype === 10 ) {
-		// 697036 / 67A5B0 append the target window's GID, including zero.
+	// The repair kit 3/3/1/10 (client 697071) and the fortress shock bomb
+	// 3/3/6/2 (client 697011..697042: CItemData_IsEtcGroup6, which also
+	// wants bit 1 clear, then TID4 2) take the same tail. Other TID3 6
+	// items, such as the firework 3/3/6/1, send none.
+	if ( group === 1 && subtype === 10 || (flags & 2) === 0 && group === 6 && subtype === 2 ) {
+		// 697036 / 67A5B0 append the target window's GID, including zero:
+		// no notice, no cursor, no refusal for an empty target.
 		const tail = new Uint8Array( 4 );
 		new DataView( tail.buffer ).setUint32( 0, context?.targetGid ?? 0, true );
 		return tail;
@@ -161,6 +229,43 @@ export function cosItemUseTail(
 	if ( !Number.isInteger( gid ) || gid <= 0 || gid > 0xffffffff ) throw Error( "Invalid companion identity" );
 	const tail = new Uint8Array( 4 );
 	new DataView( tail.buffer ).setUint32( 0, gid, true );
+	return tail;
+}
+
+/*
+================
+isSummonFlower
+
+3/3/3/20, ITEM_ETC_SUMMON_FLOWER_0N. A right click enters placement mode
+(port-only, not native: v1.150 has no such row).
+================
+*/
+export function isSummonFlower( flags: number ): boolean {
+	return (flags & 0x7c) === 0x6c && (flags >>> 7 & 15) === 3 && (flags >>> 11 & 31) === 20;
+}
+
+/*
+================
+summonFlowerTail
+
+The v1.696 ground-placement tail: region u16 then x, y, z f32, all
+little-endian, appended to the port's ordinary [u8 slot][u16 type]
+request. Region-local coordinates, as pick-destination.ts produces.
+================
+*/
+export function summonFlowerTail(
+	region: number,
+	x: number,
+	y: number,
+	z: number
+): Uint8Array {
+	if ( !Number.isInteger( region ) || region < 1 || region > 0xffff ) throw Error( "Invalid summon flower region" );
+	if ( ![ x, y, z ].every( Number.isFinite ) ) throw Error( "Invalid summon flower point" );
+	const tail = new Uint8Array( 14 ), view = new DataView( tail.buffer );
+	view.setUint16( 0, region, true );
+	view.setFloat32( 2, x, true );
+	view.setFloat32( 6, y, true );
+	view.setFloat32( 10, z, true );
 	return tail;
 }
 
@@ -201,6 +306,20 @@ export function isPetSkillItem( flags: number ): boolean {
 
 /*
 ================
+isRideStateRefusedItem
+
+5608B0: an EtcGroup6 item (550200: the consumable bits at group 6) of
+subtype 2, activated while the local player rides (+0x434 == 1), is
+refused with UIIT_MSG_SKILL_USE_FAIL_CANT_USEITEM_IN_RIDESTATE and
+nothing is sent.
+================
+*/
+export function isRideStateRefusedItem( flags: number ): boolean {
+	return (flags & 0x7e) === 0x6c && (flags >>> 7 & 15) === 6 && (flags >>> 11 & 31) === 2;
+}
+
+/*
+================
 isRevivalGrass
 
 Grass of Life: ETC group 1, subtype 6 (550340 tests the group; 696490 case 6).
@@ -221,7 +340,43 @@ The next inventory click names the item they act on.
 */
 export function armsItemTargetCursor( flags: number ): boolean {
 	return isRevivalGrass( flags ) || isCompanionLeaseItem( flags ) || isPetSkillItem( flags ) ||
+		isSpiritExtensionGear( flags ) ||
 		(flags & 0x7c) === 0x6c && (flags >>> 7 & 15) === 13 && (flags >>> 11 & 31) === 8;
+}
+
+/*
+================
+isSpiritExtensionGear
+
+The Devil's Spirit extension gear, 3/3/13/16 (port-only, SRO_NASRUN,
+#3456 slice 4). It arms the item target cursor as the gender tool does.
+================
+*/
+export function isSpiritExtensionGear( flags: number ): boolean {
+	return (flags & 0x7c) === 0x6c && (flags >>> 7 & 15) === 13 && (flags >>> 11 & 31) === 16;
+}
+
+/*
+================
+spiritExtensionWornNotice
+
+The later client refuses the extension gear aimed at the worn Spirit
+before anything is sent and prints
+UIIT_MSG_NASRUN_WEAR_EXTENSION_ITEM_NOT_USE as a type-5 system line
+(the key's only use in the v1.696 client sits in its item-use
+admission, ahead of the send). v1.150 has neither the gear nor the
+refusal; the port's gear exists only behind SRO_NASRUN (#3456), and
+this refusal rides with it. The target the caller passes is a row of
+the avatar storage, so it is worn by construction; any Spirit there
+arms the refusal, awake or lapsed.
+================
+*/
+export function spiritExtensionWornNotice(
+	sourceTypeFlags: number,
+	targetTypeFlags: number
+): SystemNotice | null {
+	if ( !isSpiritExtensionGear( sourceTypeFlags ) || !isSpiritItem( targetTypeFlags ) ) return null;
+	return { key: "UIIT_MSG_NASRUN_WEAR_EXTENSION_ITEM_NOT_USE", value: 0, nativeType: 5 };
 }
 
 /*
@@ -238,7 +393,7 @@ export function companionItemTargetCommand(
 	if ( (flags & 0x7c) !== 0x6c ) return null;
 	const group = flags >>> 7 & 15, subtype = flags >>> 11 & 31;
 	// The gender change tool dropped on a bag item uses itself on it.
-	if ( group === 13 && subtype === 8 && target.slot >= 13 ) {
+	if ( (group === 13 && subtype === 8 || isSpiritExtensionGear( flags )) && target.slot >= 13 ) {
 		return { kind: "item-use", slot: source.slot, targetSlot: target.slot };
 	}
 	// A wrong occupied target is still item use: the worker owns its notice.

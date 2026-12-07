@@ -16,8 +16,8 @@ import (
 	"opensro.online/server/internal/game/paramkeeper"
 )
 
-// 596004 tests two bits per parameter: 4+1 0xAE, 4+2 0xAF, 8+1 0xB0,
-// 8+2 0xB1. Bits here are post-parse (588C3B / 588C52 already applied).
+// Natively two bits are tested per parameter: 4+1 0xAE, 4+2 0xAF, 8+1 0xB0,
+// 8+2 0xB1. Bits here are post-parse (the parse's adjustments already applied).
 func TestOdarWritesFollowBitPairs(t *testing.T) {
 	for _, tc := range []struct {
 		bits uint32
@@ -42,6 +42,29 @@ func TestOdarWritesFollowBitPairs(t *testing.T) {
 	}
 }
 
+/*
+================
+TestDruWritesBothDamageRatePairs
+
+The v1.188 server's buff installer puts dru word 0 on
+parameters 0x80 and 0x81 and word 1 on 0x82 and 0x83, mode 0 (flat):
+the physical damage-rate pair first, then the magical pair. Distinct
+words keep the mapping honest (#4407).
+================
+*/
+func TestDruWritesBothDamageRatePairs(t *testing.T) {
+	want := []paramkeeper.Write{
+		{Parameter: 0x80, Channel: paramkeeper.Flat, Value: 7},
+		{Parameter: 0x81, Channel: paramkeeper.Flat, Value: 7},
+		{Parameter: 0x82, Channel: paramkeeper.Flat, Value: 9},
+		{Parameter: 0x83, Channel: paramkeeper.Flat, Value: 9},
+	}
+	got := buffModifierWrites(enterworld.SkillBuffModifiers{Dru: true, DruWords: [2]uint32{7, 9}}, false)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("dru writes %+v, want %+v", got, want)
+	}
+}
+
 // Both blocks read their words unsigned (fild + 2^32).
 func TestBuffModifierWordsAreUnsigned(t *testing.T) {
 	writes := buffModifierWrites(enterworld.SkillBuffModifiers{
@@ -57,7 +80,7 @@ func TestBuffModifierWordsAreUnsigned(t *testing.T) {
 ================
 TestHrWritesHitRatePercentThenFlat
 
-594AC0 files hr on parameter 11: word 1 in the percent-sum channel, then
+The buff installer files hr on parameter 11: word 1 in the percent-sum channel, then
 word 0 flat, both unsigned. An item program that already files the block
 owns it, so the skill-side copy is dropped.
 ================

@@ -23,8 +23,9 @@ const (
 	// The v1.188 SPAWN state dispatches its completion event after 3000ms.
 	RetailSpawnHoldMs int64 = 3000
 
-	// The v1.188 IDLE state calls sub_545b70(1). Its integer result is the
-	// inclusive 2.001..5.999 second band around the 4-second center.
+	// The reference server's IDLE state calls its idle-delay draw (kind 1).
+	// Its integer result is the inclusive 2.001..5.999 second band around
+	// the 4-second center.
 	RetailIdleDelayMinMs int64 = 2001
 	RetailIdleDelayMaxMs int64 = 5999
 
@@ -32,12 +33,13 @@ const (
 	// result is strictly below 25: 24 repeat outcomes, 76 wander outcomes.
 	RetailIdleRepeatThreshold = 25
 
-	// The v1.188 idle-move action calls sub_545b70(2), which returns
-	// rand()%1000 + 5000.
+	// The reference server's idle-move action calls the same draw (kind 2),
+	// which returns rand()%1000 + 5000.
 	retailWanderDelayMinMs int64 = 5000
 	retailWanderDelayMaxMs int64 = 5999
 
-	// sub_545860 probes 30 units ahead; 541730 uses a separate distance.
+	// The native wander direction probes 30 units ahead; its step
+	// destination uses a separate distance.
 	retailWanderProbeDistance = 30
 )
 
@@ -53,8 +55,9 @@ func RetailBehaviorPolicy() BehaviorPolicy { return BehaviorPolicy{} }
 
 func (BehaviorPolicy) SpawnHoldMs() int64 { return RetailSpawnHoldMs }
 
-// 545B84..545BB4: sign draw first, then rand()%2000. The two zero-offset
-// outcomes both produce 4000; a uniform 3999-value distribution is different.
+// The native idle-delay draw: sign draw first, then rand()%2000. The two
+// zero-offset outcomes both produce 4000; a uniform 3999-value distribution
+// is different.
 func NativeIdleDelayMs(random func() uint32) int64 {
 	sign := int64(-1)
 	if random()%2 != 0 {
@@ -109,14 +112,17 @@ type Tactics struct {
 
 // TacticsResolver is an explicit mission-plane dependency. Production uses
 // ResolveTactics; tests may inject a fixed contract without changing shipped
-// monster data.
-type TacticsResolver func(Instance) Tactics
+// monster data. The instance arrives by pointer: it is a 2 KB value and the
+// step resolves tactics for every due actor on every leg, so the by-value
+// copy the resolver used to take was a measurable slice of the monster leg
+// (settled BenchmarkMonsterLegSeeded profile, #2150). A resolver only reads.
+type TacticsResolver func(*Instance) Tactics
 
 // ResolveTactics maps one instance to its server behavior. Every mobile
 // monster receives the class-wide retail idle-wander primitive. Per-nest
 // aggression, sight, and chase containment are applied only with a matched
 // population row. An unmatched monster is therefore mobile but passive.
-func ResolveTactics(instance Instance) Tactics {
+func ResolveTactics(instance *Instance) Tactics {
 	nest := instance.Nest
 	if !nest.PolicyPinned && !nest.RetailEvidence && !nest.HasControls && instance.Ref.WalkSpeed <= 0 {
 		return Tactics{}
@@ -131,11 +137,33 @@ func ResolveTactics(instance Instance) Tactics {
 	tactics.SightRange = nest.SightRange
 	tactics.ChaseLeash = nest.Radius
 	if nest.HasControls {
-		// 53FA37..53FA4F: effective sight includes the actor's body radius.
+		// Native sight computation: effective sight includes the actor's
+		// body radius.
 		tactics.SightRange = float64(float32(nest.SightRange + instance.BodyRadius()))
 		// Native combat containment is TraceData relative to the target.
 		// Radius still owns nest/home geometry; it is not a battle leash.
 		tactics.ChaseLeash = 0
 	}
 	return tactics
+}
+
+// SightAggressive is the sight aggression one activation of a tactics row
+// carries. The reference server's tactics reset (0053f4d0) latches the
+// row's AggressType as the activation's effective type, except type 2,
+// which it replaces with AggressData <= rand()%100: a type-2 activation
+// is sight-aggressive exactly when its roll lands below AggressData. The
+// acquisition query (005478f0) runs for effective types 0 and 3, so both
+// sight-aggro outright; type 1 and any other type never do. draw is the
+// activation's random word and only a type-2 row consumes one; a nil
+// draw (a template row, before any activation) reads a type-2 row as
+// passive until its activation re-derives with a real draw.
+func SightAggressive(controls TacticsControls, draw func() uint32) bool {
+	switch controls.AggressType {
+	case 0, 3:
+		return true
+	case 2:
+		return draw != nil && int64(draw()%100) < int64(controls.AggressData)
+	default:
+		return false
+	}
 }

@@ -34,6 +34,7 @@ whole command.
 ===========================================================================
 */
 import type { WireFrame } from "@/engine/contracts/network";
+import { viewOf } from "@/engine/foundation/binary/byte-view";
 
 export const OP_COUNT_JOB_START = 0x3021;
 export const OP_COUNT_JOB_END = 0x36fc;
@@ -58,8 +59,12 @@ const TYPE_MASK = 0xfffc;
 const RETURN_SCROLL_TYPE = 0x09ec; // 3/3/3/1
 const REVERSE_RETURN_TYPE = 0x19ec; // 3/3/3/3
 const RESURRECTION_TYPE = 0x36ec; // 3/3/13/6
+// Port-only (cap-110 Blue Berserk): the Energy of Life buff item ITEM_ETC_SECOND_HWAN, the
+// limited item whose use fills the Berserk gauge. The 1.188 client composes it through the
+// same package window; the v1.150 type table lacks it, so it is named here.
+const HWAN_CHARGE_TYPE = 0x40ec; // 3/3/1/8
 
-export type PremiumCommand = "return" | "reverse-return" | "resurrection";
+export type PremiumCommand = "return" | "reverse-return" | "resurrection" | "hwan-charge";
 
 /*
 ================
@@ -88,7 +93,7 @@ countJobPacket
 export function countJobPacket( frame: WireFrame, nowMs: number ): CountJobUpdate | null {
 	const op = frame.opcode, p = frame.payload;
 	if ( op !== OP_COUNT_JOB_START && op !== OP_COUNT_JOB_END && op !== OP_COUNT_JOB_ANSWER ) return null;
-	const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
+	const v = viewOf( p );
 	if ( op === OP_COUNT_JOB_START ) {
 		if ( p.length !== 13 ) throw Error( "Invalid count job row" );
 		return {
@@ -172,6 +177,8 @@ function commandItemType( command: PremiumCommand ): number {
 			return REVERSE_RETURN_TYPE;
 		case "resurrection":
 			return RESURRECTION_TYPE;
+		case "hwan-charge":
+			return HWAN_CHARGE_TYPE;
 	}
 }
 
@@ -244,6 +251,8 @@ export function commandOfType( typeFlags: number ): PremiumCommand | null {
 			return "reverse-return";
 		case RESURRECTION_TYPE:
 			return "resurrection";
+		case HWAN_CHARGE_TYPE:
+			return "hwan-charge";
 	}
 	return null;
 }
@@ -281,6 +290,23 @@ export function countJobUseRequest( row: CountJobRow, choice?: number ) {
 	return { opcode: OP_COUNT_JOB_USE, payload };
 }
 
+const MS_PER_SECOND = 1000;
+const MS_PER_MINUTE = 60000;
+const MS_PER_HOUR = 3600000;
+const MS_PER_DAY = 86400000;
+
+/*
+================
+countJobRemainingMs
+
+The milliseconds a count row has left: its remaining seconds counted
+down from the receipt, the same left the kind-5 bar drains.
+================
+*/
+export function countJobRemainingMs( row: CountJobRow, nowMs: number ): number {
+	return row.remainingSec * MS_PER_SECOND - Math.max( 0, nowMs - row.receivedAtMs );
+}
+
 /*
 ================
 countJobFraction
@@ -290,8 +316,55 @@ The kind-5 bar: the row's remaining time against the package's period.
 */
 export function countJobFraction( row: CountJobRow, periodSec: number, nowMs: number ): number {
 	if ( periodSec <= 0 ) return 0;
-	const left = row.remainingSec * 1000 - Math.max( 0, nowMs - row.receivedAtMs );
-	return Math.min( 1, Math.max( 0, left / (periodSec * 1000) ) );
+	const left = countJobRemainingMs( row, nowMs );
+	return Math.min( 1, Math.max( 0, left / (periodSec * MS_PER_SECOND) ) );
+}
+
+/*
+================
+countJobHelpText
+
+The kind-5 arm of the board help builder (6E2C90, kind byte 5 at
+0x6E4270): the package's name, a blank line, the remained period and one
+"<item>: <uses>" line per limited row. The period reads its label and
+units through the client text keys the builder itself looks up
+(PARAM_REMAINED_PERIOD pushed at 0x6E43E2, PARAM_DAY 0x6E43C6,
+PARAM_HOUR 0x6E43AA, PARAM_MINUTE 0x6E4381, UIIT_STT_UNIT 0x6E45C4): at
+a minute or more it prints whole days, hours and minutes of what is
+left; below that, seconds (PARAM_SECOND pushed at 0x6E4442). copy is the
+client text lookup, injected the way premiumCommand takes it.
+================
+*/
+export function countJobHelpText(
+	name: string,
+	rows: readonly { readonly itemName?: string; readonly uses: number; }[],
+	remainingMs: number,
+	copy: ( key: string ) => string
+): string {
+	const lines = [ name, " ", remainedPeriodLine( remainingMs, copy ) ];
+	for ( const row of rows ) lines.push( `${row.itemName ?? ""}: ${row.uses}${copy( "UIIT_STT_UNIT" )}` );
+	return lines.join( "\n" );
+}
+
+/*
+================
+remainedPeriodLine
+
+The remained-period line every timed board arm ends with (kind 5 at
+0x6E43E2, kind 4 at 0x6E3B7F): whole days, hours and minutes of what is
+left at a minute or more; below that, seconds (PARAM_SECOND).
+================
+*/
+export function remainedPeriodLine( remainingMs: number, copy: ( key: string ) => string ): string {
+	if ( remainingMs >= MS_PER_MINUTE ) {
+		const days = Math.trunc( remainingMs / MS_PER_DAY ), afterDays = remainingMs - days * MS_PER_DAY;
+		const hours = Math.trunc( afterDays / MS_PER_HOUR );
+		const minutes = Math.trunc( (afterDays - hours * MS_PER_HOUR) / MS_PER_MINUTE );
+		return `${copy( "PARAM_REMAINED_PERIOD" )}: ${days}${copy( "PARAM_DAY" )} ${hours}${
+			copy( "PARAM_HOUR" )
+		} ${minutes}${copy( "PARAM_MINUTE" )}`;
+	}
+	return `${copy( "PARAM_REMAINED_PERIOD" )}: ${Math.trunc( remainingMs / MS_PER_SECOND )}${copy( "PARAM_SECOND" )}`;
 }
 
 /*

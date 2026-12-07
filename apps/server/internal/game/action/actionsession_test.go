@@ -19,6 +19,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -86,6 +87,80 @@ func TestCommittedSkillPublishesBasicHandoffForHeldMovement(t *testing.T) {
 	}
 	if rt.castTokenCounter != tokens || rt.actionQueueCount(testDivision, c.Name) != 0 {
 		t.Fatal("held movement cancellation failed to stop authored repetition")
+	}
+}
+
+/*
+================
+TestQueuedSkillEndsSilentlyWhenTargetDies
+
+#5679: a skill queued behind a running cast whose target dies before
+the queued cast starts never starts. When the queue hands the press
+to the front it is re-judged, finds no target, and ends silently: no
+cast opens, no error answers (the reference server answers an error
+only for a fresh press - the investigation on the issue), and no
+command state is left behind.
+================
+*/
+func TestQueuedSkillEndsSilentlyWhenTargetDies(t *testing.T) {
+	rt, clock, c, target := newCombatTestRuntime(t, 100000)
+	skill := shippedOffense(t, "SKILL_CH_SWORD_SMASH_A_01")
+	rt.deps.SkillData().(staticSkillSource)[skill.ID] = skill
+	c.Skills = append(c.Skills, skill.ID)
+	c.CurrentMP = testInt64(10000)
+	// The front: a basic swing opens on the monster.
+	rt.HandleTargetInteract(testDivision, c, wire.BasicAttackEngage{TargetGid: target.Gid}.Encode())
+	if !rt.hasOpenSkillCast(testDivision, c.Name) {
+		t.Fatal("fixture: the front swing is not open")
+	}
+	// The skill queues behind it (count two, nothing else published).
+	assertQueuedAction(t, rt.HandleTargetInteract(testDivision, c,
+		wire.SkillAction{ActionId: skill.ID, HasTarget: true, TargetGid: target.Gid}.Encode()))
+	// The target dies before the queued cast can start.
+	live, _ := rt.Monsters.Get(testDivision, target.Gid)
+	if hit, ok := rt.Monsters.ApplyDamage(testDivision, target.Gid, live.CurrentHP); !ok || !hit.Fatal {
+		t.Fatalf("fixture kill failed: %+v %v", hit, ok)
+	}
+	installed, opened, refused := false, false, false
+	for tick := 0; tick < 300; tick++ {
+		clock.Advance(10 * time.Millisecond)
+		for _, burst := range rt.TickHook()(clock.NowMs()) {
+			for _, frame := range burst.Frames {
+				if frame.Opcode == wire.OpActionState && bytes.Equal(frame.Payload, []byte{2, 1}) {
+					installed = true
+					continue
+				}
+				if frame.Opcode != wire.OpSkillCastResult || len(frame.Payload) == 0 {
+					continue
+				}
+				// A short refusal after the install can only be the
+				// replayed press answering; before it, a refusal is
+				// the front's own business and is not judged here.
+				if frame.Payload[0] == 2 && installed {
+					refused = true
+				}
+				if len(frame.Payload) >= 6 && binary.LittleEndian.Uint32(frame.Payload[2:6]) == skill.ID {
+					if frame.Payload[0] == 1 {
+						opened = true
+					}
+					if frame.Payload[0] == 2 {
+						refused = true
+					}
+				}
+			}
+		}
+	}
+	if opened || refused {
+		t.Fatalf("queued skill opened=%v refused=%v; it must end silently", opened, refused)
+	}
+	if !installed {
+		t.Fatal("the queue never handed the press to the front (no count-one publication)")
+	}
+	if rt.actionQueueCount(testDivision, c.Name) != 0 || rt.hasOpenSkillCast(testDivision, c.Name) {
+		t.Fatal("the dead queued press left command state behind")
+	}
+	if enterworld.CurrentMP(c) != 10000 {
+		t.Fatal("the dead queued press charged MP")
 	}
 }
 
@@ -479,11 +554,113 @@ func TestAttackAfterMovementCancelResumesAttacking(t *testing.T) {
 
 /*
 ================
+TestReadySkillPressQueuesDuringBasicSwing
+
+A ready attack pressed while the resumed normal swing is open is queued
+(B2CD count two) and the server casts it once the swing closes. The
+port's Auto-Skills relies on this: after a combo stage it keeps pressing
+its list instead of waiting for the basic attack to finish.
+================
+*/
+func TestReadySkillPressQueuesDuringBasicSwing(t *testing.T) {
+	rt, clock, character, target := newCombatTestRuntime(t, 100_000)
+	skill := shippedOffense(t, "SKILL_CH_SWORD_SMASH_A_01")
+	rt.deps.SkillData().(staticSkillSource)[skill.ID] = skill
+	character.Skills = append(character.Skills, skill.ID)
+	character.CurrentMP = testInt64(10_000)
+
+	rt.HandleTargetInteract(testDivision, character, wire.BasicAttackEngage{TargetGid: target.Gid}.Encode())
+	if !rt.hasOpenSkillCast(testDivision, character.Name) || skillCoolingDown(character, skill, clock.NowMs()) {
+		t.Fatal("expected an open normal swing and a ready Blade skill")
+	}
+
+	press := wire.SkillAction{ActionId: skill.ID, HasTarget: true, TargetGid: target.Gid}.Encode()
+	result := rt.HandleTargetInteract(testDivision, character, press)
+	if len(result.Frames) == 0 || !bytes.Equal(result.Frames[len(result.Frames)-1].Payload, []byte{1, 2}) {
+		t.Fatalf("expected a queued skill press, got %+v", result.Frames)
+	}
+	for range 30 {
+		clock.Advance(100 * time.Millisecond)
+		for _, route := range rt.TickHook()(clock.NowMs()) {
+			for _, frame := range route.Frames {
+				if frame.Opcode == wire.OpSkillCastResult && len(frame.Payload) >= 6 &&
+					frame.Payload[0] == 1 && binary.LittleEndian.Uint32(frame.Payload[2:6]) == skill.ID {
+					return
+				}
+			}
+		}
+	}
+	t.Fatal("queued Blade skill never started after the normal swing")
+}
+
+/*
+================
+TestSkillQueuedBehindChainStartsWithoutBasicSwing
+
+Auto-Skills presses the next entry of its list while a chain still runs.
+The server keeps that one press queued and starts it when the chain's tail
+closes, so no basic swing falls in between: the character never auto-hits
+while a listed skill is ready. A press that waited for the chain to end
+instead met the resumed basic swing and started a swing late.
+================
+*/
+func TestSkillQueuedBehindChainStartsWithoutBasicSwing(t *testing.T) {
+	rt, clock, character, target := newCombatTestRuntime(t, 2_000_000_000)
+	catalogue := enterworld.NewTextdataSkills(clientdata.RetailTextdataDir(t))
+	chain, ok := catalogue.SkillByCodename("SKILL_CH_SWORD_CHAIN_E_1S_20")
+	if !ok {
+		t.Fatal("missing chain root")
+	}
+	smash, ok := catalogue.SkillByCodename("SKILL_CH_SWORD_SMASH_D_10")
+	if !ok {
+		t.Fatal("missing smash")
+	}
+	for _, root := range []enterworld.SkillRow{chain, smash} {
+		for row, next := root, root.ID; next != 0; next = row.ChainNext {
+			row, _ = catalogue.SkillByID(next)
+			row.Consumption.MP = 0
+			rt.deps.SkillData().(staticSkillSource)[row.ID] = row
+		}
+		character.Skills = append(character.Skills, root.ID)
+	}
+
+	rt.HandleTargetInteract(testDivision, character, wire.SkillAction{ActionId: chain.ID, HasTarget: true, TargetGid: target.Gid}.Encode())
+	queued := wire.SkillAction{ActionId: smash.ID, HasTarget: true, TargetGid: target.Gid}.Encode()
+	var opened []uint32
+	for tick := 1; tick <= 120; tick++ {
+		now := clock.At(time.Duration(tick) * 100 * time.Millisecond).UnixMilli()
+		if tick == 10 {
+			rt.HandleTargetInteract(testDivision, character, queued)
+		}
+		for _, route := range rt.TickHook()(now) {
+			for _, frame := range route.Frames {
+				if frame.Opcode == wire.OpSkillCastResult && len(frame.Payload) >= 6 && frame.Payload[0] == 1 {
+					opened = append(opened, binary.LittleEndian.Uint32(frame.Payload[2:6]))
+				}
+			}
+		}
+	}
+	started := -1
+	for i, id := range opened {
+		if id == smash.ID {
+			started = i
+		}
+	}
+	if started < 1 {
+		t.Fatalf("queued skill never started after the chain: %v", opened)
+	}
+	if opened[started-1] == 2 {
+		t.Fatalf("a basic swing fell between the chain and the queued skill: %v", opened)
+	}
+}
+
+/*
+================
 TestCoolingDownSkillPressNeverStopsAutoAttack
 
 Ice River Force pressed again on cooldown dropped every attack: the press
 arrived mid-swing, was queued unchecked and replaced the auto-attack, then
-was refused when the swing closed. 4ACC40 validates first (mask 0x37): the
+was refused when the swing closed. The reference server validates first (mask 0x37): the
 press answers 0x3005 and the swings carry on.
 ================
 */
@@ -498,7 +675,7 @@ func TestCoolingDownSkillPressNeverStopsAutoAttack(t *testing.T) {
 		t.Fatal("fixture: the first swing is not open")
 	}
 	// The skill's own cooldown, keyed as the server reads it (shared group
-	// first, 64C1A0).
+	// first, as the reference server's cooldown check does).
 	if skill.CoolTimeGroup != 0 {
 		if c.SharedSkillCooldowns == nil {
 			c.SharedSkillCooldowns = map[uint8]int64{}

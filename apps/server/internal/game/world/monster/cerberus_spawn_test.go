@@ -19,16 +19,17 @@ import (
 
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
 ================
 TestShippedCerberusSpawnLifecycle
 
-Native 55EC10 tries eligible nests in order when no alternate is selected.
-55EEEE..55EF0A chooses rand() % (members + 1), folding the extra bucket
-onto the final member. The previous member remains a valid choice.
+The reference server's nest selection tries eligible nests in order when
+no alternate is selected. Its member pick chooses rand() % (members + 1),
+folding the extra bucket onto the final member. The previous member
+remains a valid choice.
 ================
 */
 func TestShippedCerberusSpawnLifecycle(t *testing.T) {
@@ -38,7 +39,7 @@ func TestShippedCerberusSpawnLifecycle(t *testing.T) {
 		memberCount  = 13
 		crtWordRange = 32768
 	)
-	dir := licensed.RetailTextdataDir(t)
+	dir := clientdata.RetailTextdataDir(t)
 	if _, err := os.Stat(filepath.Join(dir, "npcpos.txt")); err != nil {
 		t.Skip("shipped textdata not present in this checkout")
 	}

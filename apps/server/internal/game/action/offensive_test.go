@@ -23,7 +23,7 @@ import (
 	"opensro.online/server/internal/game/item/statuseffect"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -33,9 +33,9 @@ shippedOffense
 Resolve authored rows; asset-free environments skip these catalog cases.
 ================
 */
-func shippedOffense(t *testing.T, code string) enterworld.SkillRow {
+func shippedOffense(t testing.TB, code string) enterworld.SkillRow {
 	t.Helper()
-	dir := licensed.RetailTextdataDir(t)
+	dir := clientdata.RetailTextdataDir(t)
 	if _, err := os.Stat(filepath.Join(dir, "skilldata.txt")); err != nil {
 		t.Skip("shipped skilldata unavailable")
 	}
@@ -622,7 +622,7 @@ func TestShippedActionHandlerKinds(t *testing.T) {
 TestProjectileHandlerSkipsMPDecrease
 
 The cut follows the handler, not the flying speed: the same row at speed
-0 loses the cut once it runs SkillAction_Projectile.
+0 loses the cut once it runs the projectile handler.
 ==================
 */
 func TestProjectileHandlerSkipsMPDecrease(t *testing.T) {

@@ -17,6 +17,7 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/wire"
 	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/simulation"
@@ -35,13 +36,13 @@ const (
 	cosSummonCancelDistance      uint8  = 0x97
 	// UIIT_MSG_COSPETERR_CANT_SUMMON_FREEBATTLE (item-use code 0xB9).
 	cosSummonFreeBattle uint8 = 0xb9
-	// 493100 answers 0x1869 to an owner in teleport mode 1 (49314A); the
+	// The reference server answers 0x1869 to an owner in teleport mode 1; the
 	// v1.150 client consumes the byte silently, as at the transport summon.
-	cosSummonTeleporting uint8  = 0x69
-	cosItemStateOpcode   uint16 = 0x3645
-	cosItemStateMask     uint8  = 0x40
-	cosItemLeaseMask     uint8  = 0x80
-	// Spawn sub-state 1: the pet was just called out (854CD0 plays
+	cosSummonTeleporting uint8 = 0x69
+	cosItemStateOpcode         = gacha.OpItemStateDelta // the 0x3645 item-state delta
+	cosItemStateMask     uint8 = 0x40
+	cosItemLeaseMask     uint8 = 0x80
+	// Spawn sub-state 1: the pet was just called out (client 854CD0 plays
 	// SYSTEM_PET_APPEAR and the summon sound for it).
 	cosSpawnFresh uint8 = 1
 	// Observers first meet a summoned pet through the peer COS lane on its
@@ -69,8 +70,9 @@ type persistentSummonUse struct {
 ================
 usePersistentSummoner
 
-493100 validates the retained record and lease; 4E8F20 creates the first
-record and 4E8FC0 toggles the existing actor. Family admission is 4FCEF0.
+Natively the summoner validates the retained record and lease, a creation
+job makes the first record and a toggle flips the existing actor. Family
+admission is a separate native check.
 ================
 */
 func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResult) bool {
@@ -78,7 +80,7 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 	if row.StackCount != 1 {
 		return false
 	}
-	// 493140..49314C: only teleport mode 1 refuses. A free countdown (mode 2,
+	// Only teleport mode 1 refuses. A free countdown (mode 2,
 	// the Bandit Den scroll) summons, as the transport summoner already does.
 	if c.NativeTeleportMode == teleportModeBlocking {
 		*result = itemUseFailure(cosSummonTeleporting)
@@ -91,12 +93,12 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 		*result = itemUseFailure(cosSummonBusy)
 		return false
 	}
-	// Native for pets too: CGItemCOSSummoner_Use (493100) tests the battle
-	// byte before any family branch and refuses 0x1878 (493183..49318C), and
-	// CGObjPC_TogglePersistentSummoner (4E8FC0) opens with the same test
-	// (4E8FC9). UIIT_MSG_COS_CAN_NOT_CREATE_BATTLE's text names vehicles,
+	// Native for pets too: the reference server's pet summoner tests the battle
+	// byte before any family branch and refuses 0x1878, and
+	// the persistent-summoner toggle opens with the same test.
+	// UIIT_MSG_COS_CAN_NOT_CREATE_BATTLE's text names vehicles,
 	// but the server sends it for attack and pickup pets as well.
-	if inBattleState(c, use.nowMs) {
+	if inBattleState(c, use.nowMs) || rt.AttackPetExpansion && use.ref.TypeIDs[3]+2 == attackPetBand && rt.attackPetSummonBlocked(use.division, c, use.nowMs) {
 		*result = itemUseFailure(cosSummonInBattle)
 		return false
 	}
@@ -142,7 +144,7 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 			return rt.togglePersistentCompanion(use, row.Summon, result)
 		}
 	}
-	// INFERENCE: v1.188's pet summoner (493100) has no free-battle check, but
+	// INFERENCE: v1.188's pet summoner has no free-battle check, but
 	// the v1.150 client answers item-use code 0xB9 with "Under free battle
 	// situation, growth pets cannot be summoned", so the v1.150 server refused
 	// a growth (attack) pet to an owner wearing a free-battle cape. Dismissing
@@ -164,13 +166,13 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 	}
 	if pet == nil {
 		pet = &domain.CharacterCOS{RefObjID: ref.RefObjID, Codename: ref.Codename, Level: ref.Level, CurrentHP: ref.MaxHP, CurrentMP: ref.MaxMP, Satiety: initialCompanionSatiety, StateFlags: 1, CommandMode: initialAttackCompanionMode}
-		// 440368/440373 initialize pickup/attack modes to 7/1. The database
-		// creation arm overrides reference capacity at 4404B8/4404D1: pickup
+		// Natively pickup/attack modes initialize to 7/1. The database
+		// creation arm overrides reference capacity: pickup
 		// pets start with 28 slots, attack pets without a bag. Retained records
 		// bypass this arm so upgrades and player-selected modes survive.
 		if ref.TidWord>>11 == 4 {
 			pet.CommandMode = initialPickupCompanionMode
-			pet.Container = &domain.COSContainer{Capacity: initialPickupCompanionSlots}
+			pet.Container = &domain.COSContainer{Capacity: rt.PetInventoryPages.GrabCapacity(initialPickupCompanionSlots)}
 			minutes, present := use.ref.NativeFields.Lookup("itemParam1_29c")
 			if !present || math.IsNaN(minutes) || math.IsInf(minutes, 0) || minutes <= 0 || minutes > math.MaxInt32/60 || math.Trunc(minutes) != minutes {
 				return false
@@ -191,10 +193,19 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 		pet.CurrentHP = min(pet.CurrentHP, ref.MaxHP)
 	}
 	pet.GID, pet.InventorySlot = gid, use.request.Slot
-	pet.Summoned, pet.Mounted = true, false
+	// A fresh summon is never ridden: a stale persisted ride clears
+	// through the ride owner like any other.
+	rt.unmountCompanion(use.division, use.character, pet, use.nowMs)
+	pet.Summoned = true
 	pet.StateFlags |= cosStateSummoned
 	pet.NativeBodyStatus = domain.InitialCOSBodyStatus(c.NativeBodyStatus)
 	pet.RefreshRentalTimes(use.nowMs / 1000)
+	// A retained pet keeps its bag; the grab pet page rule only ever
+	// raises it, so rows above the old capacity stay valid and nothing is
+	// lost. Only a grab pet carries a bag through this summoner.
+	if pet.Container != nil {
+		pet.Container.Capacity = rt.PetInventoryPages.GrabCapacity(pet.Container.Capacity)
+	}
 	record, err := enterworld.BuildCOSRecord(pet, ref, rt.deps.ItemReferences())
 	if err != nil {
 		return false
@@ -213,7 +224,7 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 		Position: wire.Position{RegionID: pose.RegionID, X: float32(pose.X), Y: float32(pose.Y), Z: float32(pose.Z), Heading: pose.Angle},
 		// The same projected speeds the entry bootstrap publishes for this pet
 		// (EntryCompanionMovementSpeeds), so a fresh summon and a relogin agree.
-		Walk: walk, Run: run, Scale: ref.Scale, Name: pet.Name, OwnerName: c.Name, OwnerGid: enterworld.ObjectIDForCharacter(c),
+		Walk: walk, Run: run, Scale: ref.Scale, Name: pet.Name, OwnerName: enterworld.PartyMemberName(c), OwnerGid: enterworld.ObjectIDForCharacter(c),
 		// CICCos_DeserializeSpawnSubState (854CD0): 1 is a fresh summon.
 		State: cosSpawnFresh,
 	})}
@@ -223,6 +234,7 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 	frames = append(frames, rt.cosContainerReferenceFrames(pet)...)
 	*result = OpResult{Frames: append(frames, wire.Frame{Opcode: wire.OpCosRecordCreate, Payload: record}, spawn)}
 	result.Frames = append(result.Frames, companionItemStateFrames(c, pet)...)
+	result.Frames = append(result.Frames, rt.petEffectiveMaxFrames(pet, use.nowMs)...)
 	return true
 }
 
@@ -256,7 +268,7 @@ func (rt *Runtime) togglePersistentCompanion(use persistentSummonUse, pet *domai
 ================
 companionItemStateFrames
 
-7654B0 mask 0x40 forwards the state byte to 59C290/54FC80 and the
+Client 7654B0 mask 0x40 forwards the state byte to 59C290/54FC80 and the
 summoner's rent-state field. Only the owning inventory receives this packet.
 ================
 */

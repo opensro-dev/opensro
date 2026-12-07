@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-sealpity_upgrade_test.go - the schema 33 step (sealPity)
+sealpity_upgrade_test.go - the schema 80 step (sealPity)
 
 ===========================================================================
 */
@@ -18,9 +18,9 @@ import (
 ================
 TestSealPityUpgradeRewritesNothing
 
-A schema 32 authority at layout 10 upgrades to 33 with its records
-untouched (the seal pity counters are optional and absent); a second
-upgrade has nothing to do.
+A schema 79 authority upgrades to 80 with its records untouched
+(the seal pity counters are optional and absent); a second upgrade
+has nothing to do.
 ================
 */
 func TestSealPityUpgradeRewritesNothing(t *testing.T) {
@@ -31,17 +31,17 @@ func TestSealPityUpgradeRewritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	var before string
-	if err := s.db.QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&before); err != nil {
+	if err := s.syncDBLocked().QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
-	rewriteDatabaseMeta(t, dir, metaKeySchemaVersion, preSealPityVersion)
+	rewriteDatabaseMeta(t, dir, metaKeySchemaVersion, CurrentVersion-1)
 	if backup, err := UpgradeAuthority(dir, true); err != nil || backup == "" {
 		t.Fatalf("upgrade %q: %v", backup, err)
 	}
 	reopened := openTest(t, dir, newTestClock())
 	var after string
-	if err := reopened.db.QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&after); err != nil {
+	if err := reopened.syncDBLocked().QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&after); err != nil {
 		t.Fatal(err)
 	}
 	if before != after {

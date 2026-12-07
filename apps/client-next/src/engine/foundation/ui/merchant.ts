@@ -11,8 +11,48 @@ price quote, including honor-priced packages.
 */
 import type { InventoryItem } from "@/engine/contracts/gameplay";
 import type { ShopState, ShopOffer, BuybackOffer } from "@/engine/foundation/gameplay/commerce";
-import { SHOP_CURRENCY_HONOR } from "@/engine/foundation/gameplay/commerce";
+import { SHOP_CURRENCY_GOLD, SHOP_CURRENCY_HONOR } from "@/engine/foundation/gameplay/commerce";
+import { isMagicCube } from "@/engine/foundation/gameplay/magic-cube";
 import type { AuthoredLayout } from "./authored-layout";
+
+// The worn slots that open the inventory (0-12); a bag sale starts after them.
+const MERCHANT_EQUIPMENT_SLOTS = 13;
+// CGInterface_ShowSystemNotification category 1 (storage) lines the store's
+// drop check prints: CANNOT_DEAL_AT_SHOP and CANT_SELL_EQUIPED_ITEM.
+export const MERCHANT_NOTICE_CATEGORY = 1;
+export const MERCHANT_BAG_BUSY_CODE = 0x3b;
+export const MERCHANT_EQUIPPED_CODE = 0x3f;
+
+/*
+================
+MerchantDrop
+
+An item offered to the store: whether it comes from the player's own
+inventory (bag or worn slots), its slot, and whether the store is trading
+a transport's goods (interaction lock 0x800, shop.cosGid set).
+================
+*/
+export interface MerchantDrop {
+	readonly fromInventory: boolean;
+	readonly slot: number;
+	readonly transportTrade: boolean;
+}
+
+/*
+================
+merchantDropRefusal
+
+CIFMerchant_ValidateSlotAction (5B2630) by source window: a worn item
+(message 0x47) is always refused with {1, 0x3F} (5B27B6); a bag item
+(0x46) while the store trades a transport's goods is refused with
+{1, 0x3B} (5B2720). Returns the native code, or null when the sale goes on.
+================
+*/
+export function merchantDropRefusal( drop: MerchantDrop ): number | null {
+	if ( !drop.fromInventory ) return null;
+	if ( drop.slot < MERCHANT_EQUIPMENT_SLOTS ) return MERCHANT_EQUIPPED_CODE;
+	return drop.transportTrade ? MERCHANT_BAG_BUSY_CODE : null;
+}
 
 /*
 ================
@@ -128,7 +168,7 @@ export function merchantSelection(
 	}
 	if ( kind === "sell" ) {
 		const item = inventory.find( i => i.slot === index );
-		return item && item.slot >= (shop.cosGid ? 0 : 13) ?
+		return item && item.slot >= (shop.cosGid ? 0 : MERCHANT_EQUIPMENT_SLOTS) ?
 			{
 				kind,
 				cosGid: shop.cosGid,
@@ -141,6 +181,21 @@ export function merchantSelection(
 	}
 	const item = shop.buyback?.[index];
 	return item ? { kind, npc: shop.npc, id: item.id, binding: merchantBinding( item ) } : null;
+}
+
+/*
+================
+merchantSaleQuantity
+
+Bag stack count for a merchant sell. A Magic Cube's InventoryItem.quantity
+is StoredItemCount (CSOItem Data), not the bag stack; the server quotes and
+commits an empty cube as Quantity 1. A non-empty cube is not sellable
+(UIIT_STT_MAGIC_CUBE_STORE_SELL_ERROR) — return 0 so the quote stays invalid.
+================
+*/
+export function merchantSaleQuantity( item: InventoryItem ): number {
+	if ( !isMagicCube( item.typeFlags ) ) return item.quantity;
+	return item.quantity === 0 ? 1 : 0;
 }
 
 /*
@@ -165,6 +220,8 @@ export function merchantQuote(
 	if ( !item || merchantBinding( item ) !== selection.binding ) return null;
 	const maximum = selection.kind === "buy" ?
 		("maxStack" in item ? item.purchaseLimit ?? item.maxStack : 1) :
+		selection.kind === "sell" && "typeFlags" in item ?
+		merchantSaleQuantity( item ) :
 		"quantity" in item ?
 		item.quantity :
 		1;
@@ -186,11 +243,82 @@ export function merchantQuote(
 		BigInt( unit ) * BigInt( selection.kind === "buyback" ? 1 : quantity );
 	// Honor is not a balance this client holds; the server answers a short
 	// honor balance with the native UIIT_MSG_TC_LACK_HONOR_POINT refusal.
+	// The Devil's Spirit goods price in honor since the #5860 fold, so
+	// they take this same road.
 	const honor = "currency" in item && item.currency === SHOP_CURRENCY_HONOR;
+	const affordable = honor || gold !== undefined && total !== null && total <= BigInt( gold );
 	const valid = quantity >= 1 && quantity <= maximum && total !== null && total <= 0x7fffffffffffffffn &&
-		(selection.kind === "sell" || honor || gold !== undefined && total <= BigInt( gold ));
+		(selection.kind === "sell" || affordable);
 	return { item, quantity, maximum, total, valid, quantityMode: merchantQuantityMode( selection.kind, item ) };
 }
+
+// MERCHANT_PRICE_ROW_STEP is the height of one currency row in the package
+// purchase confirm (CIFItemMallConfirmBuy's slot, as the item mall stacks it).
+export const MERCHANT_PRICE_ROW_STEP = 22;
+
+/*
+================
+MerchantPriceRow
+
+One currency the purchase confirm prices: its amount for the quoted
+quantity and the currency (SHOP_CURRENCY_*).
+================
+*/
+export interface MerchantPriceRow {
+	readonly currency: number;
+	readonly amount: bigint;
+}
+
+/*
+================
+merchantPriceRows
+
+The purchase confirm's currency rows, one per price the package carries,
+in the server's payment order (gold first, honor after): a package sold
+for gold and honor reads "Price 27000000 Gold" over "1000 HP". The
+first row keeps the quoted total (which carries the merchant's tax); the
+others are their authored amount times the quantity. A single-price
+offer has one row in its own currency.
+
+Port-only, not native: the rows above list only under Activity Honor
+(everyCurrency, SRO_ACTIVITY_HONOR published at world entry). Off keeps
+the native confirm: one row, the quoted total, in gold's word.
+================
+*/
+export function merchantPriceRows(
+	item: ShopOffer | BuybackOffer | InventoryItem | undefined,
+	quantity: number,
+	total: bigint | null,
+	everyCurrency: boolean
+): readonly MerchantPriceRow[] {
+	if ( !item || total === null ) return [];
+	if ( !everyCurrency ) return [ { currency: SHOP_CURRENCY_GOLD, amount: total } ];
+	const currency = "currency" in item && item.currency !== undefined ? item.currency : SHOP_CURRENCY_GOLD;
+	const prices = "prices" in item ? item.prices : undefined;
+	if ( !prices || prices.length < 2 ) return [ { currency, amount: total } ];
+	return prices.map( ( price, index ) => ({
+		currency: price.currency,
+		amount: index === 0 ? total : BigInt( price.amount ) * BigInt( quantity )
+	}) );
+}
+
+/*
+================
+merchantPriceLabel
+
+The unit a confirm row names: the native gold word, "HP" (honor points)
+for an honor price - the unit cell is sized for "Gold", so a longer word
+ends in an ellipsis (port-only label; the native tooltip spells honor
+out in a full line, not a unit) - and gold's word for any other currency
+as before.
+================
+*/
+export function merchantPriceLabel( currency: number, goldWord: string ): string {
+	return currency === SHOP_CURRENCY_HONOR ? MERCHANT_HONOR_UNIT : goldWord;
+}
+
+// MERCHANT_HONOR_UNIT is the honor row's unit in the purchase confirm.
+const MERCHANT_HONOR_UNIT = "HP";
 
 /*
 ================

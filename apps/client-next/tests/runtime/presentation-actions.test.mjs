@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 const { createPresentationActions } = await import(
 	"../../src/engine/runtime/characters/presentation-actions.ts"
 );
+const { clipFacts } = await import( "../../src/engine/runtime/characters/presentation-catalog.ts" );
 
 /*
 ================
@@ -23,11 +24,13 @@ fixture
 function fixture() {
 	const actions = createPresentationActions();
 	const definition = { durationMs: 1000, trackEvents: [], timeWarpCurve: { scale: 0, records: [] }, soundEvents: [] };
+	const clips = [ "ready", "wait", "shot" ];
 	const body = {
 		refObjId: 1,
 		codename: "CASTER",
 		glb: "/caster.glb",
-		clips: [ "ready", "wait", "shot" ],
+		clips,
+		clipFacts: clipFacts( clips ),
 		animationStates: { ready: definition, wait: definition, shot: definition }
 	};
 	let activeResource = body;
@@ -44,7 +47,8 @@ function fixture() {
 		movementMode: 2,
 		appearanceState: [ 1, 0, 0 ]
 	};
-	const output = { failure: null };
+	/** @type {{ failure: string | null, degradations: import("../../src/engine/contracts/network").Degradation[], degradedKeys: Set<string> }} */
+	const output = { failure: null, degradations: [], degradedKeys: new Set() };
 	const published = {
 		catalog: new Map(),
 		nativeMotionUrls: new Map(),
@@ -54,6 +58,8 @@ function fixture() {
 	};
 	return {
 		body,
+		output,
+		published,
 		/*
 		================
 		setResource
@@ -103,6 +109,8 @@ function fixture() {
 				seconds,
 				simulationMs: seconds * 1000,
 				castTokens: new Set( casts.map( cast => cast.token ) ),
+				structures: [],
+				adoptingTokens: new Set( casts.map( cast => cast.predictedToken ) ),
 				vitalsByGid: new Map(),
 				groundClocks: new Map(),
 				combatStanceEnds: new Map(),
@@ -176,6 +184,7 @@ test("swapping the caster model retires its cast motion for good: no corpse time
 		codename: "CASTER_CORPSE",
 		glb: "/caster-corpse.glb",
 		clips: [ "death" ],
+		clipFacts: clipFacts( [ "death" ] ),
 		animationStates: {}
 	};
 	const otherBody = {
@@ -183,6 +192,7 @@ test("swapping the caster model retires its cast motion for good: no corpse time
 		codename: "CASTER_OTHER",
 		glb: "/caster-other.glb",
 		clips: [ "ready", "wait", "shot" ],
+		clipFacts: clipFacts( [ "ready", "wait", "shot" ] ),
 		animationStates: f.body.animationStates
 	};
 	assert.equal( f.step( 0, undefined ).waitingActors.has( 1 ), true );
@@ -209,4 +219,82 @@ test("swapping the caster model retires its cast motion for good: no corpse time
 		"deleted clock must not resume after model restore"
 	);
 	assert.equal( restored.waitingActors.has( 1 ), false );
+});
+
+/*
+================
+TestAMissingPhaseTimelineDegradesOnce
+
+A model with no motions at all (missing data) skips the phase's motion
+and files one degraded report; it never fails the presentation, so the
+session lives. The cast's stages still dispatch (8DF480 runs them with no
+motion, #4507).
+================
+*/
+test("a missing action phase timeline degrades once and still dispatches the cast's stages", () => {
+	const f = fixture();
+	f.setResource( {
+		...f.body,
+		clips: [],
+		clipFacts: clipFacts( [] ),
+		animationStates: undefined
+	} );
+	f.published.animationStates.set( "OTHER", {} );
+	const phases = [ ...f.step( 0, undefined ).triggers, ...f.step( 2, 1000 ).triggers ].map( trigger =>
+		trigger.phase
+	);
+	assert.equal( f.output.failure, null );
+	assert.deepEqual( f.output.degradations.map( d => d.code ), [ "presentation-action-timeline" ] );
+	assert.match( f.output.degradations[0].message, /CASTER \(skill 1\)/ );
+	assert.ok( phases.includes( "SHOT" ), "the motionless SHOT still dispatches its stage" );
+});
+
+/*
+================
+TestABodyLackingAStateIsNative
+
+A body with motions that lacks the phase's state plays that phase
+motionless, as native does (the Western Guardian's model has attack1-4 and
+no attack5, #4507): no report, and the stages still dispatch.
+================
+*/
+test("a body with motions that lacks the phase plays it motionless without a report", () => {
+	const f = fixture();
+	f.setResource( {
+		...f.body,
+		clips: [ "ready", "wait" ],
+		clipFacts: clipFacts( [ "ready", "wait" ] ),
+		animationStates: { ready: f.body.animationStates.ready, wait: f.body.animationStates.wait }
+	} );
+	f.published.animationStates.set( "OTHER", {} );
+	const phases = [ ...f.step( 0, undefined ).triggers, ...f.step( 2, 1000 ).triggers ].map( trigger =>
+		trigger.phase
+	);
+	assert.equal( f.output.failure, null );
+	assert.deepEqual( f.output.degradations, [] );
+	assert.ok( phases.includes( "SHOT" ), "the motionless SHOT still dispatches its stage" );
+});
+
+/*
+================
+TestAMissingPhaseWaitsForTheMotionCatalogue
+
+The native motion catalogue (anim/manifest.json) is its own fetch. A cast
+that arrives before it neither reports nor fixes its phases motionless: it
+asks again each frame and plays its motion once the catalogue lands.
+================
+*/
+test("a cast before the motion catalogue waits for it instead of playing motionless", () => {
+	const f = fixture();
+	f.setResource( {
+		...f.body,
+		animationStates: { ready: f.body.animationStates.ready, wait: f.body.animationStates.wait }
+	} );
+	assert.equal( f.step( 0, undefined ).triggers.length, 0 );
+	assert.deepEqual( f.output.degradations, [] );
+	f.setResource( { ...f.body, animationStates: undefined } );
+	f.published.animationStates.set( "CASTER", f.body.animationStates );
+	const layers = [ 0.1, 1.5, 2 ].flatMap( seconds => f.step( seconds, 1100 ).actionLayersByActor.get( 1 ) ?? [] );
+	assert.deepEqual( f.output.degradations, [] );
+	assert.ok( layers.some( layer => layer.clip === "shot" ), "the cast plays its SHOT motion once published" );
 });

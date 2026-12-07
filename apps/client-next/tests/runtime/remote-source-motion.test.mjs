@@ -41,7 +41,7 @@ createPeer
 function createPeer() {
 	const owner = createEntities( undefined, undefined, undefined, ( _from, to ) => to );
 	owner.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [ { refObjId: 1, kind: "npc" } ],
 		localPlayerEntry: { modelRef: 1933, startProfile: { regionId: REGION, x: 1, y: 2, z: 3, angle: 0 } }
@@ -68,8 +68,8 @@ sourcePacket
 */
 function sourcePacket( opcode, x ) {
 	const payload = Buffer.alloc( 20 );
-	const offset = opcode === 0x30e3 ? 0 : 4;
-	payload.writeUInt32LE( GID, opcode === 0x30e3 ? 16 : 0 );
+	const offset = opcode === 0xb2f5 ? 4 : 0;
+	payload.writeUInt32LE( GID, opcode === 0xb2f5 ? 0 : 16 );
 	payload.writeUInt16LE( REGION, offset );
 	payload.writeFloatLE( x, offset + 2 );
 	return { opcode, payload };
@@ -189,7 +189,7 @@ correction-death tests spawn from.
 function figureOwner() {
 	const owner = createEntities( undefined, undefined, undefined, ( _from, to ) => to );
 	owner.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [
 			{ refObjId: 2, kind: "monster", tidWord: 0xc6 },
@@ -242,7 +242,7 @@ test("a dead player's position correction still applies (775B50 checks monsters 
 	const row = fixture.scenarios[0];
 	const owner = createEntities( undefined, undefined, undefined, ( _from, to ) => to );
 	owner.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [ { refObjId: row.modelRefObjId, kind: "player" } ],
 		refItemSnapshot: row.equipment ?? [],

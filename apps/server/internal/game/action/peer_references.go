@@ -4,9 +4,9 @@
 peer_references.go - item reference deltas ahead of peer equipment packets
 
 The native client holds every item record (Media.pk2) and never guards the
-lookup: GlobalDataManager_GetItemRecordById (7EFF90) returns 0 for an
-unknown id, and both the 0x3314 equip visual (7777E0) and the 0x30D7
-appearance equipment loop (86AFB0) dereference the result. The browser holds
+lookup: client GlobalDataManager_GetItemRecordById (7EFF90) returns 0 for an
+unknown id, and both the 0x3314 equip visual (client 7777E0) and the 0x30D7
+appearance equipment loop (client 86AFB0) dereference the result. The browser holds
 only the references the server sent it, and the item's type word decides
 how the rest of a 0x30D7 row parses, so an unknown id cannot be skipped.
 
@@ -32,25 +32,28 @@ import (
 ================
 itemReferenceFrames
 
-The reference deltas for items, one per maxReferencesPerFrame rows, with
-repeats and empty ids left out.
+The reference deltas for items, one row per frame, with repeats and empty
+ids left out. Each frame carries its row's OnceKey
+(simulation.ItemReferenceOnceKey): the client keeps a reference for the
+whole scene, so the transport queues a row to a session once per scene,
+whichever producer sends it - a drop, an item use, a peer's equipment.
+Without the key every drop and every potion re-sent its row to every
+observer: 94% of the control 14 rows eight bots farming together received
+were rows they already held (captures of 2026-11-26, about 4.9 MB of
+11 MB per 14-minute session).
 ================
 */
 func (rt *Runtime) itemReferenceFrames(items []inventory.Item) []wire.Frame {
-	rows := make([]inventory.Item, 0, len(items))
+	var frames []wire.Frame
 	seen := map[uint32]bool{}
 	for _, item := range items {
 		if item.RefObjID == 0 || seen[item.RefObjID] {
 			continue
 		}
 		seen[item.RefObjID] = true
-		rows = append(rows, item)
-	}
-	var frames []wire.Frame
-	for len(rows) > 0 {
-		n := min(len(rows), maxReferencesPerFrame)
-		frames = append(frames, rt.commerceReferences(rows[:n], nil))
-		rows = rows[n:]
+		frame := rt.commerceReferences([]inventory.Item{item}, nil)
+		frame.OnceKey = simulation.ItemReferenceOnceKey(item.RefObjID)
+		frames = append(frames, frame)
 	}
 	return frames
 }
@@ -128,7 +131,7 @@ func (rt *Runtime) PeerItemReferences(ids []uint32) []simulation.Frame {
 	frames := rt.itemReferencesByID(ids)
 	out := make([]simulation.Frame, 0, len(frames))
 	for _, f := range frames {
-		out = append(out, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload})
+		out = append(out, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, OnceKey: f.OnceKey})
 	}
 	return out
 }

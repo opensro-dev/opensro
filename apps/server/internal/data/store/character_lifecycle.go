@@ -1,3 +1,15 @@
+/*
+===========================================================================
+
+character_lifecycle.go - a character's creation and deletion reservation
+
+Character creation and deletion-reservation policy, the roster's lookup
+by id, and the store's published health. Persistence remains behind the
+mutation doors; callers never edit authority state directly.
+
+===========================================================================
+*/
+
 package store
 
 import (
@@ -11,8 +23,6 @@ import (
 	"opensro.online/server/internal/domain"
 )
 
-// Character creation and deletion-reservation policy. Persistence remains
-// behind the mutation doors; callers never edit authority state directly.
 var nativeCharacterNameShapePattern = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 
 var (
@@ -26,12 +36,80 @@ var (
 	ErrCharacterNameConflict = errors.New("character name already exists")
 )
 
-// CharacterNameShapeValid reports whether name matches the native
-// character-name allowance AND the native 2..12 length bound - the same
-// verdict CreateCharacter's name validation reaches. Exported for the agent
-// API's pre-checks; a pre-check answering on charset alone used to say
-// "name is OK" for 1- and 13-char names the create then refused.
-// CreateCharacter enforces the same rules regardless.
+// The character lifecycle facts the store reports to its installed
+// sink: a record installed by CreateCharacter, a record archived by
+// the deletion reap. Kind carries one of these two words.
+const (
+	CharacterEventCreated = "created"
+	CharacterEventDeleted = "deleted"
+)
+
+/*
+================
+CharacterEvent
+
+CharacterEvent is one committed character lifecycle fact: the record
+existed (creation) or stopped existing (deletion) under the store
+lock, so no creation or deletion can be missed by construction (the
+ledger doors' argument). Level is the record's level at the fact.
+================
+*/
+type CharacterEvent struct {
+	Kind     string
+	Division string
+	Account  string
+	Name     string
+	Level    int64
+}
+
+/*
+================
+SetCharacterEventSink
+
+SetCharacterEventSink installs the lifecycle observer (the operator
+history journal, at composition). The sink runs under the store lock:
+it must only enqueue, never block and never call back into the store.
+Nil, the default, records nothing.
+================
+*/
+func (s *Store) SetCharacterEventSink(sink func(CharacterEvent)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.characterEventSink = sink
+}
+
+/*
+================
+noteCharacterEventLocked
+
+noteCharacterEventLocked reports one committed fact to the sink. The
+caller holds the store lock and has just committed the fact. Runtime
+actors are not characters and never report.
+================
+*/
+func (s *Store) noteCharacterEventLocked(kind, divisionID string, c *domain.Character) {
+	if s.characterEventSink == nil || c == nil || c.RuntimeOnly {
+		return
+	}
+	level := int64(1)
+	if c.Level != nil && *c.Level > 1 {
+		level = *c.Level
+	}
+	s.characterEventSink(CharacterEvent{Kind: kind, Division: divisionID, Account: c.AccountID, Name: c.Name, Level: level})
+}
+
+/*
+================
+CharacterNameShapeValid
+
+CharacterNameShapeValid reports whether name matches the native
+character-name allowance AND the native 2..12 length bound - the same
+verdict CreateCharacter's name validation reaches. Exported for the agent
+API's pre-checks; a pre-check answering on charset alone used to say
+"name is OK" for 1- and 13-char names the create then refused.
+CreateCharacter enforces the same rules regardless.
+================
+*/
 func CharacterNameShapeValid(name string) bool {
 	if strings.TrimSpace(name) == "" || !nativeCharacterNameShapePattern.MatchString(name) {
 		return false
@@ -43,10 +121,16 @@ func CharacterNameShapeValid(name string) bool {
 	return n >= domain.CharacterNameMinBytes && n <= domain.CharacterNameMaxBytes
 }
 
-// CreateCharacter allocates the division's next id (watermark, never
-// reused), installs the record and commits. The error is for
-// VALIDATION only (name conflicts refuse before any mutation); write
-// failures follow the door's fail-open rule like every other commit.
+/*
+================
+CreateCharacter
+
+CreateCharacter allocates the division's next id (watermark, never
+reused), installs the record and commits. The error is for
+VALIDATION only (name conflicts refuse before any mutation); write
+failures follow the door's fail-open rule like every other commit.
+================
+*/
 func (s *Store) CreateCharacter(divisionID, accountID string, c *domain.Character) error {
 	if c == nil {
 		return fmt.Errorf("nil character")
@@ -67,13 +151,16 @@ func (s *Store) CreateCharacter(divisionID, accountID string, c *domain.Characte
 	if !nativeCharacterNameShapePattern.MatchString(c.Name) {
 		return fmt.Errorf("%w: %q violates the native name shape (letters, digits, underscore)", ErrCharacterNameInvalid, c.Name)
 	}
-	// Native name-length bound: 2..12 inclusive. Three v1.150 client sites
-	// gate it with the same unsigned idiom (len - 2 > 0xa), refusing len < 2
-	// or len > 12: @0x0072bef7 / @0x0072faa7 (UIO_MSG_ERROR_CHARACTER_NAME_
-	// STRING) and @0x007342f0 (UIO_MSG_ERROR_CHARACTER_NAME); the shipped
-	// string tells the player "Only 12 English letters are available.[Min.,
-	// Max.]". The retail SERVER enforced it too (charselect SMERR vector
-	// @0x00cc9e60: UIO_SMERR_NOT_ALLOWED_CHARNAME + the NAME_STRING key).
+	// Native name-length bound: 2..12 inclusive. Three v1.150 client
+	// sites gate it with the same unsigned idiom (len - 2 > 0xa),
+	// refusing len < 2 or len > 12 (CPSCharacterCreate_ValidateNameLocally
+	// and CPSCharacterCreate_ValidateNameEdit raise
+	// UIO_MSG_ERROR_CHARACTER_NAME_STRING, the rename window's
+	// CPSCharacterSelect_ValidateNameChangeEdit raises
+	// UIO_MSG_ERROR_CHARACTER_NAME); the shipped string tells the
+	// player "Only 12 English letters are available.[Min., Max.]". The
+	// retail server enforced it too, refusing with
+	// UIO_SMERR_NOT_ALLOWED_CHARNAME.
 	// The client counts an edit-control length; the
 	// charset gate above has already restricted the name to ASCII
 	// [A-Za-z0-9_], so byte length == rune count == UTF-16 code-unit count -
@@ -84,12 +171,34 @@ func (s *Store) CreateCharacter(divisionID, accountID string, c *domain.Characte
 	if n := utf8.RuneCountInString(c.Name); n < domain.CharacterNameMinBytes || n > domain.CharacterNameMaxBytes {
 		return fmt.Errorf("%w: %q length %d out of the native 2..12 range", ErrCharacterNameInvalid, c.Name, n)
 	}
+	// Durable door (#2802): the created name is only answered once its
+	// batch is on disk; the wait runs after the unlock.
+	var durable durableTicket
+	defer durable.wait()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer durable.captureLocked(s)
 	for _, existing := range s.characters[divisionID] {
 		if strings.EqualFold(existing.Name, c.Name) {
 			return fmt.Errorf("%w: %q in division %s", ErrCharacterNameConflict, c.Name, divisionID)
 		}
+		if existing.Job.Alias != "" && strings.EqualFold(existing.Job.Alias, c.Name) {
+			// A new name may not take a job alias already spoken for:
+			// the alias would shadow (or be shadowed by) the new
+			// character in every typed-name path, and a suited player
+			// could be impersonated by registration. The reference
+			// server never refuses this clash; that is a native bug
+			// we do not copy (owner, 2026-10-28), so the refusal is
+			// unconditional. It reuses the duplicate-name error class
+			// (and therefore the client's name-taken reply).
+			return fmt.Errorf("%w: %q in division %s", ErrCharacterNameConflict, c.Name, divisionID)
+		}
+	}
+	// A name a rename gave up inside its 90-day hold (#1689) is not
+	// free for a new character: re-registering it at once is the
+	// impersonation the reservation exists to close.
+	if s.nameReservedLocked(divisionID, c.Name, s.now().UnixMilli(), 0) {
+		return fmt.Errorf("%w: %q in division %s", ErrNameReserved, c.Name, divisionID)
 	}
 	owned := 0
 	for _, existing := range s.characters[divisionID] {
@@ -148,9 +257,19 @@ func (s *Store) CreateCharacter(divisionID, accountID string, c *domain.Characte
 	if c.MissionInventory == nil && s.defaultInventory != nil {
 		s.defaultInventory(c)
 	}
+	// The port-only inventory-pages base (SRO_INVENTORY_PAGES, #2769) is
+	// part of the record from birth, not a first-login patch-up: the floor
+	// raise leaves a caller-stamped larger capacity alone.
+	if s.inventoryPages {
+		c.RaiseInventoryFloor(domain.InventoryPagesBase)
+	}
 	id := s.meta.NextCharID[divisionID]
 	if id < 1 {
 		id = s.maxCharIDLocked(divisionID) + 1
+	}
+	// Transient server actors reserve identities without advancing durable character counters.
+	for row := s.characterLookup(divisionID).ids[id]; row != nil && row.RuntimeOnly; row = s.characterLookup(divisionID).ids[id] {
+		id++
 	}
 	if id < 1 || id > domain.MaxCharacterID {
 		return fmt.Errorf("character id space exhausted for division %s (next %d, maximum %d)", divisionID, id, domain.MaxCharacterID)
@@ -179,18 +298,25 @@ func (s *Store) CreateCharacter(divisionID, accountID string, c *domain.Characte
 	s.characters[divisionID] = append(s.characters[divisionID], c)
 	s.rebuildCharacterLookupLocked(divisionID)
 	s.charDivision[c] = divisionID
-	// A new character's gold is minted by its creation: the ledger starts
-	// it at nothing, so the creation commit records the starting gold.
-	s.seedLedgerAtLocked(c, 0)
-	s.changes.characters[c] = true
+	// A new character's gold and items are granted by its creation: its
+	// door starts from nothing, so the creation records what it starts
+	// with (ledger_door.go).
+	s.beginNewCharacterLocked(c)
 	s.changes.nextCharID[divisionID] = true
-	s.commitLocked("create-character " + c.Name)
+	s.finishDoorLocked("create-character "+c.Name, false, []*domain.Character{c})
+	s.noteCharacterEventLocked(CharacterEventCreated, divisionID, c)
 	return nil
 }
 
-// ValidateCharacterOwners proves that every live record belongs to an
-// account accepted by the current title-login configuration. It is a boot
-// gate, not a migration: unknown owners refuse and no record is rewritten.
+/*
+================
+ValidateCharacterOwners
+
+ValidateCharacterOwners proves that every live record belongs to an
+account accepted by the current title-login configuration. It is a boot
+gate, not a migration: unknown owners refuse and no record is rewritten.
+================
+*/
 func (s *Store) ValidateCharacterOwners(accountIDs []string) error {
 	valid := make(map[string]struct{}, len(accountIDs))
 	for _, accountID := range accountIDs {
@@ -214,11 +340,17 @@ func (s *Store) ValidateCharacterOwners(accountIDs []string) error {
 	return nil
 }
 
-// ReserveCharacterDeletion installs the seven-day deletion reservation only
-// when the character is live and belongs to no guild or training camp. An
-// already-pending retry succeeds idempotently without extending its timestamp.
-// The membership check and character mutation share one store lock, so a
-// social-plane join cannot race the reservation.
+/*
+================
+ReserveCharacterDeletion
+
+ReserveCharacterDeletion installs the seven-day deletion reservation only
+when the character is live and belongs to no guild or training camp. An
+already-pending retry succeeds idempotently without extending its timestamp.
+The membership check and character mutation share one store lock, so a
+social-plane join cannot race the reservation.
+================
+*/
 func (s *Store) ReserveCharacterDeletion(c *domain.Character, reservedAt string) bool {
 	if c == nil {
 		return false
@@ -227,8 +359,12 @@ func (s *Store) ReserveCharacterDeletion(c *domain.Character, reservedAt string)
 		return false
 	}
 
+	// Durable door (#2802), as CreateCharacter.
+	var durable durableTicket
+	defer durable.wait()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer durable.captureLocked(s)
 	divisionID, known := s.charDivision[c]
 	if !known || s.characterHasGroupMembershipLocked(divisionID, c.ID) {
 		return false
@@ -238,22 +374,38 @@ func (s *Store) ReserveCharacterDeletion(c *domain.Character, reservedAt string)
 	if c.DeletePending {
 		return true
 	}
+	s.beginDoorLocked(c)
 	c.DeletePending = true
 	c.DeleteReservedAt = reservedAt
-	s.changes.characters[c] = true
-	s.commitLocked("delete-reserve " + c.Name)
+	s.finishDoorLocked("delete-reserve "+c.Name, false, []*domain.Character{c})
 	return true
 }
 
+/*
+================
+characterByIDLocked
+
+The division's character with this id, or nil, through the published
+index (character_lookup.go). It used to walk the whole roster: every
+guild view asks once per member and every session's appearance asks for
+its guild each tick, so that walk was members times characters, 2.1 ms
+of a 61 ms tick at 105 players (live profile 2026-11-10), growing with
+every account created. The index is rebuilt under the write lock by
+every roster change, first row winning as the walk did.
+================
+*/
 func (s *Store) characterByIDLocked(divisionID string, characterID int64) *domain.Character {
-	for _, c := range s.characters[divisionID] {
-		if c != nil && c.ID == characterID {
-			return c
-		}
-	}
-	return nil
+	return s.characterLookup(divisionID).ids[characterID]
 }
 
+/*
+================
+characterHasGroupMembershipLocked
+
+Whether the character sits in any guild or training camp of the
+division: the deletion reservation refuses while it does.
+================
+*/
 func (s *Store) characterHasGroupMembershipLocked(divisionID string, characterID int64) bool {
 	for _, members := range s.guildMembers[divisionID] {
 		for _, member := range members {
@@ -272,9 +424,15 @@ func (s *Store) characterHasGroupMembershipLocked(divisionID string, characterID
 	return false
 }
 
-// maxCharIDLocked is the safety net for an unseeded division (fresh
-// environments without a migration): live records only - the migration
-// tool seeds the watermark for anything with history.
+/*
+================
+maxCharIDLocked
+
+maxCharIDLocked is the safety net for an unseeded division (fresh
+environments without a migration): live records only - the migration
+tool seeds the watermark for anything with history.
+================
+*/
 func (s *Store) maxCharIDLocked(divisionID string) int64 {
 	max := int64(0)
 	for _, c := range s.characters[divisionID] {
@@ -296,10 +454,14 @@ included.
 ================
 */
 func (s *Store) Health() Health {
+	health := Health{}
 	if view := s.healthView.Load(); view != nil {
-		return *view
+		health = *view
 	}
-	return Health{}
+	if message := s.integrityError.Load(); message != nil {
+		health.IntegrityError = *message
+	}
+	return health
 }
 
 /*
@@ -315,8 +477,14 @@ func (s *Store) publishHealthLocked() {
 	s.healthView.Store(&view)
 }
 
-// MetaView copies the counters for boot logs and tests. Never call from
-// inside a Mutate closure.
+/*
+================
+MetaView
+
+MetaView copies the counters for boot logs and tests. Never call from
+inside a Mutate closure.
+================
+*/
 func (s *Store) MetaView() MetaView {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -330,8 +498,3 @@ func (s *Store) MetaView() MetaView {
 	}
 	return MetaView{GidCounter: gid, NextCharID: next}
 }
-
-// DeleteReservationWindow is how long a deletion reservation waits
-// before the reaper archives the character - the same 7 days the
-// character-select screen's countdown renders
-// (CHARACTER_DELETE_RESERVATION_DAYS in CPSCharacterSelect.tsx).

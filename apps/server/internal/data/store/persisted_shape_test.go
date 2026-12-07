@@ -91,7 +91,7 @@ var strictRecords = []struct {
 	{"character", reflect.TypeOf(domain.Character{})},
 	{"ground-item", reflect.TypeOf(domain.GroundItemRecord{})},
 	{"letter", reflect.TypeOf(domain.LetterRecord{})},
-	{"guild", reflect.TypeOf(domain.GuildRecord{})},
+	{"guild", reflect.TypeOf(guildRecordStored{})},
 	{"guild-member", reflect.TypeOf(domain.GuildMemberRecord{})},
 	{"training-camp", reflect.TypeOf(domain.TrainingCampRecord{})},
 	{"training-camp-member", reflect.TypeOf(domain.TrainingCampMemberRecord{})},
@@ -102,8 +102,10 @@ var strictRecords = []struct {
 	{"fortress-item-forge", reflect.TypeOf(domain.FortressItemForgeRecord{})},
 	{"trade-reward-pool", reflect.TypeOf(domain.TradeRewardPool{})},
 	{"job-rankings", reflect.TypeOf(domain.JobRankings{})},
-	{"account-storage", reflect.TypeOf(domain.AccountStorage{})},
+	{"account-storage", reflect.TypeOf(accountStorageRecord{})},
 	{"unique-kill", reflect.TypeOf(domain.UniqueKill{})},
+	{"halloween-box-account", reflect.TypeOf(domain.HalloweenBoxAccount{})},
+	{"sook-arena-account", reflect.TypeOf(domain.SookArenaAccount{})},
 }
 
 /*
@@ -119,6 +121,8 @@ is never edited after it ships.
 ================
 */
 func TestRecordFieldsBelongToTheCurrentSchema(t *testing.T) {
+	t.Parallel()
+
 	for _, record := range strictRecords {
 		t.Run(record.name, func(t *testing.T) {
 			var fields []string
@@ -145,9 +149,19 @@ func TestRecordFieldsBelongToTheCurrentSchema(t *testing.T) {
 }
 
 // tableOnlySchemaSteps are the schema versions whose record fields equal the
-// previous version's, each with the table its layout adds.
+// previous version's, each with the table its layout adds. The stamp is for a
+// store an older binary cannot read: a purely additive table that no older
+// binary reads, created at open, takes no stamp at all (the economy hourly
+// buckets of #3187, economy_ledger.go - an older binary on the same file
+// ignores them and writes rows again).
 var tableOnlySchemaSteps = map[int]string{
 	25: "layout 10 adds economy_ledger (economy_ledger.go)",
+	39: "layout 12 adds silk_history (silkhistory.go)",
+	45: "layout 13 adds trade_history (trade_history.go)",
+	47: "layout 14 adds caravan_agent_memories and caravan_route_heat (caravan_agents.go)",
+	59: "layout 16 adds beta_silk_progress (betasilk.go)",
+	60: "layout 17 adds caravan_escort_days (caravan_escort_days.go)",
+	65: "layout 18 adds Activity Honor tables (activity_honor.go)",
 }
 
 /*
@@ -162,6 +176,8 @@ a schema step to make the receiver run its offline upgrade.
 ================
 */
 func TestSchemaStepCarriesAFieldChange(t *testing.T) {
+	t.Parallel()
+
 	if reason, tableOnly := tableOnlySchemaSteps[CurrentVersion]; tableOnly {
 		t.Logf("schema %d is a table-only step: %s", CurrentVersion, reason)
 		return

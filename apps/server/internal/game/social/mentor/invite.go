@@ -10,8 +10,9 @@ package mentor
 
 // The mentor/TC INVITE HANDSHAKE (backlog T62): 0x76B1 holds a pending
 // invite and prompts the target with 0x3393 {u8 9, u32 inviterGid,
-// u16-len name} (the sub_7644e0 IDCLOSE arm); camp membership commits
-// ONLY on the target's 0x3393 {01 01} accept (sub_68c4c0 case 7)
+// u16-len name} (the CPSMission_OnConfirmBoxPrompt0x3393 IDCLOSE
+// arm); camp membership commits ONLY on the target's 0x3393 {01 01}
+// accept (CGInterface_DispatchSimpleMessageBoxResult case 7)
 // through the ATOMIC AdmitStudent door, then the joiner
 // gets their own 0x3AC5 status-10 sub-1 seed and every sitting online
 // member the status-2 join row. The party lane owns the single 0x3393
@@ -28,9 +29,17 @@ import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/transport"
 )
+
+// LivePose reads a character's live world position (the movement owner's
+// interpolated spawn), which the invitation reach test measures.
+type LivePose func(divisionID string, character *enterworld.Character) simulation.Spawn
 
 // Presence is the single cross-session lookup this lane consumes. The
 // interface stays at the consumer boundary so the lane owns no session map.
@@ -78,13 +87,28 @@ legitimately dies on process reboot, the guild lane's verdict).
 type InviteRuntime struct {
 	deps     Dependencies
 	presence Presence
+	livePose LivePose
 
 	mu              sync.Mutex
 	pendingByTarget map[string]PendingInvite
 
+	// buffMu guards the cumulated-buff ledger (buff.go): the live
+	// per-member buff state the kill path mutates inside the fatal-hit
+	// door, where the authority door cannot be taken. The camp door
+	// stays the durable owner; the ledger is its hot copy, flushed
+	// through WriteMemberBuffs at every lifecycle point and minute.
+	buffMu sync.Mutex
+	// buffFlushMu serialises flushBuffCamp's door writes so two flushes
+	// never land an older snapshot after a newer one. It is taken before
+	// buffMu and is never held by the kill path (see flushBuffCamp).
+	buffFlushMu     sync.Mutex
+	buffLedger      map[buffLedgerKey]*buffLedgerEntry
+	buffCampOf      map[buffCharKey]int64
+	buffPulseMinute int64
+
 	// PeerPending reports another lane's unanswered proposal for a
-	// player. A player holds one at a time (TransactionMgr_InsertUnique
-	// 46F420), so this lane then refuses. The type-9 prompt is a plain
+	// player. A player holds one at a time (the native transaction
+	// manager), so this lane then refuses. The type-9 prompt is a plain
 	// message box outside the client's prompt-retire leg (@0x00764625),
 	// which is why a reply is only routable while one lane holds a
 	// pending. wiring.go points it at the party registry and the other
@@ -102,8 +126,30 @@ type InviteRuntime struct {
 	// skill buffs (20160..20163) against their camp's EvaluationRank.
 	SyncMasterHonorBuffs func(divisionID string, charID int64, evaluationRank uint8)
 
+	// HonorRankRows answers the Honor Ranking window (0x72D0) in place of
+	// the camp store's ranking: port-only Activity Honor's weekly
+	// ranking (SRO_ACTIVITY_HONOR, game/honor). Nil, the native default, ranks
+	// the camps.
+	HonorRankRows func(divisionID string) []domain.TrainingCampHonorRanking
+
+	// HonorRankPointsColumn sends the port-only 0x3FD5 before each 0xB2D0,
+	// telling the browser client the count column holds honor points
+	// (SRO_ACTIVITY_HONOR). False, the native default, sends 0xB2D0 alone.
+	HonorRankPointsColumn bool
+
 	// Now is the clock the 30 s answer window runs on.
 	Now func() time.Time
+
+	// TargetBusy reports a character held busy (a Battle Arena flag
+	// action of theirs); a busy invite target is refused {2, 0x06}.
+	// Nil in detached tests: nobody is busy.
+	TargetBusy func(divisionID string, target *enterworld.Character) bool
+
+	// StorageKeeperInReach answers the camp opening's last test: the
+	// actor's selected NPC is the storage keeper and stands within
+	// range. Wiring points it at the action runtime. Nil in detached
+	// tests: the keeper is taken as present.
+	StorageKeeperInReach func(divisionID string, actor *enterworld.Character) bool
 }
 
 /*
@@ -124,8 +170,48 @@ func NewInviteRuntime(deps Dependencies, presence Presence) *InviteRuntime {
 	}
 }
 
-// inviteAnswerWindowMs is the transaction timeout (Transaction_Construct
-// 46C6C0 stores 30 s); 46F1E0 expires a proposal after it, not at it.
+/*
+================
+UseLivePose
+
+UseLivePose installs the live position read the invitation reach test
+uses. Without it every invite target reads out of reach: a missing
+position source must never admit a cross-map proposal (the party
+lane's posture).
+================
+*/
+func (r *InviteRuntime) UseLivePose(fn LivePose) {
+	if r != nil {
+		r.livePose = fn
+	}
+}
+
+/*
+================
+targetInReach
+
+targetInReach applies the reference server's hit-range test between
+the inviter and the target: the same plane, the sectors the same or
+neighbouring, and the distance within InviteHitRange.
+================
+*/
+func (r *InviteRuntime) targetInReach(divisionID string, actor, target *enterworld.Character) bool {
+	if r.livePose == nil {
+		return false
+	}
+	from, to := r.livePose(divisionID, actor), r.livePose(divisionID, target)
+	if !world.SamePlaneAdjacent(from.RegionID, to.RegionID) {
+		return false
+	}
+	distance := monster.NativeActorDistance(
+		monster.Pose{RegionID: from.RegionID, X: from.X, Y: from.Y, Z: from.Z},
+		monster.Pose{RegionID: to.RegionID, X: to.X, Y: to.Y, Z: to.Z},
+	)
+	return distance <= InviteHitRange
+}
+
+// inviteAnswerWindowMs is the transaction timeout (the native
+// transaction stores 30 s); natively a proposal expires after it, not at it.
 const inviteAnswerWindowMs = 30 * 1000
 
 /*
@@ -171,6 +257,7 @@ func (r *InviteRuntime) Register(hub *transport.Hub) {
 	hub.Handle(OpTCGraduateRequest, r.handleGraduate)
 	hub.Handle(OpTCCompulsoryGraduateRequest, r.handleCompulsoryGraduate)
 	hub.Handle(OpTCHonorRankRequest, r.handleHonorRank)
+	hub.Handle(OpTCPassBuffRequest, r.handlePassBuff)
 }
 
 /*
@@ -396,6 +483,42 @@ func (r *InviteRuntime) campWireRows(divisionID string, members []enterworld.Tra
 
 /*
 ================
+inviteClass
+
+inviteClass is one invitation class: the member kind it installs, the
+inclusive CURRENT-level band that classes into it, and how many
+places of it a camp holds.
+================
+*/
+type inviteClass struct {
+	kind     uint8
+	minLevel int64
+	maxLevel int64
+	places   int
+}
+
+/*
+================
+classForLevel
+
+classForLevel classes an invitation target by its CURRENT level (the
+reference server's invite pre-check): below the 0x28 boundary an
+apprentice, from there to the 0x3c master floor an assistant, and at
+the master floor no class at all.
+================
+*/
+func classForLevel(level uint8) (inviteClass, bool) {
+	if level < StudentMaxLevel {
+		return inviteClass{kind: MemberKindStudent, minLevel: 1, maxLevel: int64(StudentMaxLevel) - 1, places: CampStudentCap}, true
+	}
+	if level < MasterMinLevel {
+		return inviteClass{kind: MemberKindSubMentor, minLevel: int64(StudentMaxLevel), maxLevel: int64(MasterMinLevel) - 1, places: CampSubMentorCap}, true
+	}
+	return inviteClass{}, false
+}
+
+/*
+================
 countCampKind
 
 countCampKind tallies one member kind across a camp's member set.
@@ -416,16 +539,19 @@ func countCampKind(members []enterworld.TrainingCampMemberRecord, kind uint8) in
 handleInvite
 
 handleInvite applies one 0x76B1 proposal: the actor must be a
-recognizable camp MASTER (level >= 0x3c - the sub_81e9f0 kind-0 gate
+recognizable camp MASTER (level >= 0x3c - the
+TrainingCampMember_ClassifyGrade kind-0 gate
 the client's own master-is-me path depends on - and the kind-0 master
-of a camp opened at the NPC, with student headroom), the target
-must resolve by world gid within the actor's division, be someone
-else, not delete-pending, ONLINE (the prompt needs a live session),
-campless and inside the student band. Then the target gets the 0x3393
+of a camp opened at the NPC), the target must resolve by world gid
+within the actor's division, stand within the hit-range reach, be
+someone else, not delete-pending, ONLINE (the prompt needs a live
+session), campless, classed by its CURRENT level (apprentice below
+0x28, assistant up to 0x3c, nothing at the master floor) with a free
+place in that class, and not busy. Then the target gets the 0x3393
 type-9 prompt and the proposal parks in the pending table - NOTHING
 commits here; the membership moves only when the target's accept
-consent arrives. Every refusal stays silent
-(no invite-request refusal carrier is pinned toward the actor).
+consent arrives. Every refusal stays silent but the busy target's
+0xB6B1 {2, 0x06}.
 ==================
 */
 func (r *InviteRuntime) handleInvite(s *transport.Session, opcode uint16, payload []byte) {
@@ -449,7 +575,7 @@ func (r *InviteRuntime) handleInvite(s *transport.Session, opcode uint16, payloa
 		return
 	}
 	if characterLevel(actor) < MasterMinLevel {
-		// Below 0x3c the client's sub_81e9f0 kind-0 leg never publishes
+		// Below 0x3c the client's TrainingCampMember_ClassifyGrade kind-0 leg never publishes
 		// the master name, so the inviter's own pane could not have
 		// armed the Invite button - a frame that arrives anyway is a
 		// desync or forged.
@@ -458,9 +584,10 @@ func (r *InviteRuntime) handleInvite(s *transport.Session, opcode uint16, payloa
 	}
 	campID, joined := r.deps.TrainingCampAuthority().CampOfCharacter(divisionID, actor.ID)
 	if !joined {
-		// A camp is opened at the storage NPC (open.go). The client's Invite
-		// button needs master-is-me (sub_5c4fd0 @0x005c5033), which only a
-		// camp seed arms, so a campless frame is a desync or forged.
+		// A camp is opened at the storage NPC (open.go). The client's
+		// Invite button needs master-is-me (in
+		// CIFApprenticeShip_OnInviteBtn), which only a camp seed arms,
+		// so a campless frame is a desync or forged.
 		log.Debugf("mentor: 0x76B1 (invite) refused for %s: no camp opened", actor.Name)
 		return
 	}
@@ -471,12 +598,8 @@ func (r *InviteRuntime) handleInvite(s *transport.Session, opcode uint16, payloa
 	}
 	if camp.MasterCharID != actor.ID {
 		// A sub-mentor/student cannot invite - the client gates the
-		// button on master-is-me (sub_5c4fd0 @0x005c5033).
+		// button on master-is-me (in CIFApprenticeShip_OnInviteBtn).
 		log.Debugf("mentor: 0x76B1 (invite) refused for %s: not the master of camp %d", actor.Name, campID)
-		return
-	}
-	if countCampKind(members, MemberKindStudent) >= CampStudentCap {
-		log.Debugf("mentor: 0x76B1 (invite) refused for %s: camp %d sits at the %d-student cap", actor.Name, campID, CampStudentCap)
 		return
 	}
 	target := findCampCharacterByGid(r.deps, divisionID, targetRef)
@@ -486,7 +609,8 @@ func (r *InviteRuntime) handleInvite(s *transport.Session, opcode uint16, payloa
 	}
 	if target.ID == actor.ID {
 		// The client refuses a self-target before composing (the
-		// sub_702c90 resolve requires target != data_cedb54).
+		// NetClient_SendTargetCommand702C90 resolve requires target !=
+		// data_cedb54).
 		log.Debugf("mentor: 0x76B1 (invite) refused for %s: cannot invite yourself", actor.Name)
 		return
 	}
@@ -501,8 +625,34 @@ func (r *InviteRuntime) handleInvite(s *transport.Session, opcode uint16, payloa
 		log.Debugf("mentor: 0x76B1 (invite) refused for %s: target %s already sits in a camp", actor.Name, target.Name)
 		return
 	}
-	if characterLevel(target) > StudentMaxLevel {
-		log.Debugf("mentor: 0x76B1 (invite) refused for %s: target %s level %d over the 0x28 student band", actor.Name, target.Name, characterLevel(target))
+	// The class places count by the target's CURRENT level, before the
+	// target's own checks (the reference server's order): below 0x28
+	// an apprentice place, 0x28..0x3b an assistant place, at 0x3c no
+	// class at all.
+	class, classed := classForLevel(characterLevel(target))
+	if !classed {
+		log.Debugf("mentor: 0x76B1 (invite) refused for %s: target %s level %d in no invite class", actor.Name, target.Name, characterLevel(target))
+		return
+	}
+	if countCampKind(members, class.kind) >= class.places {
+		log.Debugf("mentor: 0x76B1 (invite) refused for %s: camp %d sits at the %d-place cap for class %d", actor.Name, campID, class.places, class.kind)
+		return
+	}
+	// The target must stand within the hit-range reach (the reference
+	// server finds the target through that check, so a far or
+	// cross-plane target is simply not found); the refusal is silent
+	// like the other target refusals here.
+	if !r.targetInReach(divisionID, actor, target) {
+		log.Debugf("mentor: 0x76B1 (invite) refused for %s: target %s out of reach", actor.Name, target.Name)
+		return
+	}
+	// The reference server's target check opens with the target's busy
+	// byte, after the level bands: a busy target answers 0x6806, the
+	// one invite refusal this lane sends (the busy requester's own
+	// request never gets here: the busy dispatcher drops it).
+	if r.TargetBusy != nil && r.TargetBusy(divisionID, target) {
+		log.Debugf("mentor: 0x76B1 (invite) refused for %s: target %s is busy", actor.Name, target.Name)
+		_ = s.Send(OpTCInviteResponse, []byte{InviteResultRefused, InviteTargetBusy})
 		return
 	}
 	targetSession, online := r.presence.SessionByName(divisionID, target.Name)
@@ -510,7 +660,7 @@ func (r *InviteRuntime) handleInvite(s *transport.Session, opcode uint16, payloa
 		log.Debugf("mentor: 0x76B1 (invite) refused for %s: target %s is offline", actor.Name, target.Name)
 		return
 	}
-	// One unanswered proposal per player (46F420). Native fails this one
+	// One unanswered proposal per player (as natively). Native fails this one
 	// on 0xB472 {2, 2}; no v1.150 carrier is pinned, so it stays silent.
 	if r.HasPendingInvite(divisionID, target.Name) || r.PeerPending != nil && r.PeerPending(divisionID, target.Name) {
 		log.Debugf("mentor: 0x76B1 (invite) refused for %s: %s already has a proposal waiting", actor.Name, target.Name)
@@ -540,9 +690,10 @@ the wire except the ONE pinned-carrier notice:
     notice (UIIT_MSG_TC_ERROR_INVITE_REJECTION - the trigger pairing
     is the wire.go DECISION);
   - inviter logged off / no longer resolvable, the proposed camp
-    gone or re-mastered, caps reached, target camped or over the
-    band meanwhile -> refused silently, and the admission door
-    re-validates every membership, lifecycle, level, and capacity edge.
+    gone or re-mastered, the target's class places filled, target
+    camped or out of every invite class meanwhile -> refused
+    silently, and the admission door re-validates every membership,
+    lifecycle, level, and capacity edge.
 
 On the committed accept the joiner receives their own 0x3AC5
 status-10 sub-1 seed (their client holds no camp state) and every OTHER
@@ -581,21 +732,28 @@ func (r *InviteRuntime) ApplyConsent(s *transport.Session, divisionID string, ac
 		log.Debugf("mentor: 0x3393 accept from %s dropped: inviter %s logged off", actor.Name, invite.InviterName)
 		return
 	}
-	if characterLevel(actor) > StudentMaxLevel {
-		log.Debugf("mentor: 0x3393 accept from %s dropped: level %d over the student band", actor.Name, characterLevel(actor))
+	// The class re-derives from the CURRENT level at consent time: a
+	// target who crossed a band edge while the prompt was up joins
+	// under the class they stand in now (the admission door enforces
+	// the band and the class place count under its lock).
+	class, classed := classForLevel(characterLevel(actor))
+	if !classed {
+		log.Debugf("mentor: 0x3393 accept from %s dropped: level %d in no invite class", actor.Name, characterLevel(actor))
 		return
 	}
-	joinerRow := enterworld.TrainingCampMemberRecord{CharID: actor.ID, Kind: MemberKindStudent, JoinLevel: characterLevel(actor)}
+	joinerRow := enterworld.TrainingCampMemberRecord{CharID: actor.ID, Kind: class.kind, JoinLevel: characterLevel(actor)}
 	admission, ok := r.deps.TrainingCampAuthority().AdmitStudent(
 		divisionID,
 		enterworld.TrainingCampAdmission{
-			MasterCharID:    inviter.ID,
-			StudentCharID:   actor.ID,
-			ExpectedCampID:  invite.CampID,
-			MasterMinLevel:  MasterMinLevel,
-			StudentMaxLevel: StudentMaxLevel,
-			StudentLimit:    CampStudentCap,
-			NowMs:           r.Now().UnixMilli(),
+			MasterCharID:   inviter.ID,
+			StudentCharID:  actor.ID,
+			ExpectedCampID: invite.CampID,
+			MasterMinLevel: MasterMinLevel,
+			MemberKind:     class.kind,
+			MemberMinLevel: class.minLevel,
+			MemberMaxLevel: class.maxLevel,
+			MemberLimit:    class.places,
+			NowMs:          r.Now().UnixMilli(),
 		},
 	)
 	if !ok {
@@ -604,6 +762,7 @@ func (r *InviteRuntime) ApplyConsent(s *transport.Session, divisionID string, ac
 	}
 	campID := admission.Camp.ID
 	joined := admission.Members
+	r.hydrateBuffCamp(divisionID, campID, joined)
 	rows := r.campWireRows(divisionID, joined)
 	joinerWireRow := r.memberWireRow(divisionID, joinerRow)
 	_ = s.Send(OpTCStatus, EncodeCampSeed3AC5WithEvaluation(joinerWireRow.MemberID, admission.Camp.EvaluationRank, admission.Camp.Subject, admission.Camp.Contents, rows))
@@ -626,6 +785,26 @@ func (r *InviteRuntime) ApplyConsent(s *transport.Session, divisionID string, ac
 }
 
 /*
+================
+otherCampMembers
+
+otherCampMembers returns the camp's member records without the
+subject's own: the connect/disconnect delta is FOR the sitting
+members - the subject's client seeds its own row present at world
+entry, and a closing subject is already gone.
+================
+*/
+func otherCampMembers(members []enterworld.TrainingCampMemberRecord, charID int64) []enterworld.TrainingCampMemberRecord {
+	others := make([]enterworld.TrainingCampMemberRecord, 0, len(members))
+	for _, member := range members {
+		if member.CharID != charID {
+			others = append(others, member)
+		}
+	}
+	return others
+}
+
+/*
 ==================
 WorldBound
 
@@ -635,7 +814,9 @@ received died with it (the party/guild session-boundary rule), and a
 character who is a persisted camp MEMBER gets their 0x3AC5 status-10
 sub-1 camp seed - the fresh client holds no camp state, and the seed
 is what arms the Academy pane's in-camp/master-is-me gates (the
-siege lane's post-bootstrap seed precedent).
+siege lane's post-bootstrap seed precedent). The sitting camp also
+learns the member is back (status 5 flag 1, byte 0; SessionClosed
+carries the byte-1 half).
 ==================
 */
 func (r *InviteRuntime) WorldBound(s *transport.Session, divisionID string, character *enterworld.Character) {
@@ -661,6 +842,8 @@ func (r *InviteRuntime) WorldBound(s *transport.Session, divisionID string, char
 	}
 	rows := r.campWireRows(divisionID, members)
 	_ = s.Send(OpTCStatus, EncodeCampSeed3AC5WithEvaluation(enterworld.ObjectIDForCharacter(character), camp.EvaluationRank, camp.Subject, camp.Contents, rows))
+	r.broadcastCampStatus(divisionID, otherCampMembers(members, character.ID), EncodeCampMemberOnlineUpdate3AC5(enterworld.ObjectIDForCharacter(character), false))
+	r.buffEntrySends(s, divisionID, character, campID, members)
 	if r.SyncMasterHonorBuffs != nil {
 		evalRank := uint8(0)
 		if camp.MasterCharID == character.ID {
@@ -681,7 +864,11 @@ live - the party lane's loser-close guard), then drop any invitation
 targeting them - the prompt died with the target's transport. An
 inviter's disconnect deliberately drops nothing here: the
 consent-time re-validation refuses a commit whose inviter is gone.
-Camp MEMBERSHIP survives the disconnect - it is persisted state.
+Camp MEMBERSHIP survives the disconnect - it is persisted state;
+the sitting camp learns the member left (status 5 flag 1, byte 1;
+WorldBound carries the byte-0 half). The winner guard above is
+what keeps a session REPLACEMENT from announcing a disconnect
+that never happened.
 ==================
 */
 func (r *InviteRuntime) SessionClosed(s *transport.Session) {
@@ -692,6 +879,14 @@ func (r *InviteRuntime) SessionClosed(s *transport.Session) {
 	if winner, live := r.presence.SessionByName(divisionID, character.Name); live && winner != s {
 		return
 	}
+	if authority := r.deps.TrainingCampAuthority(); authority != nil {
+		if campID, joined := authority.CampOfCharacter(divisionID, character.ID); joined {
+			if _, members, ok := authority.Camp(divisionID, campID); ok {
+				r.broadcastCampStatus(divisionID, otherCampMembers(members, character.ID), EncodeCampMemberOnlineUpdate3AC5(enterworld.ObjectIDForCharacter(character), true))
+			}
+		}
+	}
+	r.buffExitFlush(divisionID, character)
 	if r.DropPendingInvite(divisionID, character.Name) {
 		log.Debugf("mentor: %s disconnected; pending TC invitation dropped", character.Name)
 	}

@@ -21,8 +21,8 @@ func TestHuntingGuideJobVariable(t *testing.T) {
 		t.Run(value, func(t *testing.T) {
 			t.Setenv("SRO_HUNTING_GUIDE", value)
 			variables := (&deployment{PortOnly: portOnlySettingsFromEnv()}).gameVariables(shardDeployment{})
-			if variables["hunting_guide"] != value {
-				t.Fatalf("env %q: hunting_guide %v", value, variables["hunting_guide"])
+			if jobSetting(variables, "hunting_guide") != value {
+				t.Fatalf("env %q: hunting_guide %v", value, jobSetting(variables, "hunting_guide"))
 			}
 		})
 	}

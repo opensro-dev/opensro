@@ -1,0 +1,169 @@
+/*
+===========================================================================
+
+changelog.test.mjs - the Changelog's catalogue parsers and HUD state
+
+Port-only, not native (#4962): the window reads the notes the catalogue
+already publishes (latest.json then <release>/notes.json) and refuses
+malformed answers wholesale, mirroring the schedule feed. These tests
+pin the strictness the renderer relies on, the two-step load, that a
+failure keeps the last good notes, and that the view shows the notes
+newest first.
+
+===========================================================================
+*/
+import "../helpers/native-source-loader.mjs";
+import { pathToFileURL as sourceFileUrl } from "node:url";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+async function load( path ) {
+	return import( sourceFileUrl( "src/engine/" + path ).href );
+}
+const { catalogueLatest, catalogueNotes, catalogueReleaseRoute } = await load(
+	"foundation/ui/changelog.ts"
+);
+const { createChangelogHud } = await load( "runtime/ui/hud/changelog-hud.ts" );
+const { changelogView } = await load( "runtime/ui/hud/changelog-view.ts" );
+
+// A published notes.json row, as catalogue NotesFile writes it (its
+// field names and value shapes are the contract these parsers read).
+const NOTES = {
+	schemaVersion: 1,
+	release: "test-release",
+	generatedAt: "2026-11-23T00:00:00Z",
+	since: "",
+	entries: [
+		{ date: "2026-11-20", area: "UI", text: "The map window remembers its place.", pr: 123 },
+		{ date: "2026-11-23", area: "Game", text: "Bandit Den opening is a week earlier.", pr: 124 }
+	]
+};
+
+test("the strict reader takes the published latest pointer", () => {
+	assert.deepEqual( catalogueLatest( { schemaVersion: 1, release: "f12", generatedAt: "x" } ), { release: "f12" } );
+});
+
+test("malformed latest pointers refuse the whole answer", () => {
+	assert.throws( () => catalogueLatest( null ), /Invalid catalogue latest/ );
+	assert.throws( () => catalogueLatest( {} ), /Invalid catalogue latest/ );
+	assert.throws( () => catalogueLatest( { release: "" } ), /Invalid catalogue latest/ );
+});
+
+test("the strict reader takes published notes", () => {
+	const notes = catalogueNotes( NOTES );
+	assert.equal( notes.release, "test-release" );
+	assert.equal( notes.entries.length, 2 );
+	assert.deepEqual( notes.entries[0], NOTES.entries[0] );
+});
+
+test("malformed note rows refuse the whole answer", () => {
+	assert.throws(
+		() => catalogueNotes( { entries: [ { ...NOTES.entries[0], date: "20-11-2026" } ] } ),
+		/Invalid catalogue note/
+	);
+	assert.throws(
+		() => catalogueNotes( { entries: [ { ...NOTES.entries[0], area: "" } ] } ),
+		/Invalid catalogue note/
+	);
+	assert.throws(
+		() => catalogueNotes( { entries: [ { ...NOTES.entries[0], text: "" } ] } ),
+		/Invalid catalogue note/
+	);
+	assert.throws( () => catalogueNotes( { entries: [ { ...NOTES.entries[0], pr: -1 } ] } ), /Invalid catalogue note/ );
+	assert.throws(
+		() => catalogueNotes( { entries: [ { ...NOTES.entries[0], pr: "124" } ] } ),
+		/Invalid catalogue note/
+	);
+	assert.throws( () => catalogueNotes( {} ), /Invalid catalogue notes/ );
+});
+
+test("the notes route names the release's published file", () => {
+	assert.equal( catalogueReleaseRoute( "f12" ), "/catalogue/f12/notes.json" );
+});
+
+test("the hud loads latest then that release's notes, newest listed first", async () => {
+	const seen = [];
+	const hud = createChangelogHud(
+		async () => ({ schemaVersion: 1, release: "test-release", generatedAt: "x" }),
+		async release => {
+			seen.push( release );
+			return NOTES;
+		}
+	);
+	assert.equal( hud.state().status, "idle" );
+	hud.frame( 1000, true );
+	assert.equal( hud.state().status, "loading" );
+	await new Promise( resolve => setTimeout( resolve, 0 ) );
+	assert.deepEqual( seen, [ "test-release" ] );
+	const state = hud.state();
+	assert.equal( state.status, "ready" );
+	assert.equal( state.release, "test-release" );
+	const texts = changelogView( { origin: [ 0, 0 ], tile: "", state } )
+		.filter( op => op.kind === "text" )
+		.map( op => op.value );
+	// The notes are published oldest first; the window reads newest first.
+	assert.ok(
+		texts.indexOf( "Bandit Den opening is a week earlier." ) <
+			texts.indexOf( "The map window remembers its place." )
+	);
+	assert.ok( texts.includes( "Release test-release" ) );
+});
+
+test("a failed refresh keeps the last good notes", async () => {
+	let fail = false;
+	const hud = createChangelogHud(
+		async () => {
+			if ( fail ) throw Error( "down" );
+			return { release: "test-release" };
+		},
+		async () => NOTES
+	);
+	hud.frame( 0, true );
+	await new Promise( resolve => setTimeout( resolve, 0 ) );
+	assert.equal( hud.state().status, "ready" );
+	fail = true;
+	hud.frame( 60_001, true );
+	await new Promise( resolve => setTimeout( resolve, 0 ) );
+	assert.equal( hud.state().status, "ready" );
+	assert.equal( hud.state().entries.length, 2 );
+});
+
+test("a malformed answer refuses instead of replacing the window", async () => {
+	const hud = createChangelogHud(
+		async () => ({ release: "test-release" }),
+		async () => ({ entries: [ { date: "x", area: "UI", text: "Bad.", pr: 1 } ] })
+	);
+	hud.frame( 0, true );
+	await new Promise( resolve => setTimeout( resolve, 0 ) );
+	assert.equal( hud.state().status, "failed" );
+	const texts = changelogView( { origin: [ 0, 0 ], tile: "", state: hud.state() } )
+		.filter( op => op.kind === "text" )
+		.map( op => op.value );
+	assert.ok( texts.includes( "The patch notes could not be loaded." ) );
+});
+
+test("an empty release says it carries no notes", () => {
+	const texts = changelogView( {
+		origin: [ 0, 0 ],
+		tile: "",
+		state: { status: "ready", release: "f12", entries: [] }
+	} ).filter( op => op.kind === "text" ).map( op => op.value );
+	assert.ok( texts.includes( "This release carries no notes." ) );
+});
+
+test("closing the window mid-load drops the answer; reset clears it", async () => {
+	const hud = createChangelogHud(
+		async () => ({ release: "test-release" }),
+		async () => NOTES
+	);
+	hud.frame( 0, true );
+	hud.frame( 1, false );
+	await new Promise( resolve => setTimeout( resolve, 0 ) );
+	assert.equal( hud.state().status, "idle" );
+	hud.frame( 2, true );
+	await new Promise( resolve => setTimeout( resolve, 0 ) );
+	assert.equal( hud.state().status, "ready" );
+	hud.reset();
+	assert.equal( hud.state().status, "idle" );
+	assert.deepEqual( hud.state().entries, [] );
+});

@@ -13,12 +13,12 @@ import ctypes
 import ctypes.wintypes as win
 import hashlib
 import json
-import os
 import sys
 from io import BytesIO
 from pathlib import Path
 
 from PIL import Image, ImageFont
+from core import build_env
 
 
 GDI_ERROR = 0xFFFFFFFF
@@ -41,7 +41,24 @@ EXTRA_CODEPOINTS = (
 # alphabets. Coverage is a separate packing batch: existing ASCII and authored
 # punctuation must keep their pixel coordinates in every font and style.
 LATIN_CODEPOINTS = range(0xA0, 0x180)
-COVERAGE_BATCHES = (CODEPOINTS, EXTRA_CODEPOINTS, LATIN_CODEPOINTS)
+# The Dimension Hole grade stars (U+2605, UIIT_STT_GOD_CLASS_1..4 in the later
+# client's text, #5028). Its own batch for the same reason: no earlier glyph
+# moves.
+STAR_CODEPOINTS = (0x2605,)
+COVERAGE_BATCHES = (CODEPOINTS, EXTRA_CODEPOINTS, LATIN_CODEPOINTS, STAR_CODEPOINTS)
+# Every covered codepoint in batch order, for the per-glyph render loops.
+ALL_CODEPOINTS = tuple(codepoint for batch in COVERAGE_BATCHES for codepoint in batch)
+# Arial has no U+2605: GetGlyphOutlineW draws its missing-glyph box, the
+# empty squares players saw in the Hole's name and grade (12-04). The later
+# client that ships the stars draws text through Uniscribe
+# (ScriptStringAnalyse/ScriptStringOut, sro_client_1696 0x55e160), which
+# can fall back to a face holding the character (its flags come through a
+# vtable, not traced). Segoe UI Symbol is the Windows face that holds it.
+# Port choice for the star alone; every other glyph keeps its Arial pixels.
+SYMBOL_FACE = "Segoe UI Symbol"
+SYMBOL_CODEPOINTS = frozenset(STAR_CODEPOINTS)
+# Coverage that must be a real glyph of its face, never a fallback box.
+REQUIRED_CODEPOINTS = frozenset(LATIN_CODEPOINTS) | SYMBOL_CODEPOINTS
 FONT_RECORDS = (
 	{"fontIndex": 0, "role": "ui-default", "recordHeight": 9},
 	{"fontIndex": 1, "role": "ui-small", "recordHeight": 8},
@@ -164,14 +181,14 @@ def native_gdi_pixel_height(record_height):
 # create_font
 # Native A17690 selects DEFAULT_CHARSET and normal/bold CTextBoard style slots.
 # ================
-def create_font(gdi, record_height, style):
+def create_font(gdi, record_height, style, face):
 	font = LOGFONTW()
 	font.lfHeight = -native_gdi_pixel_height(record_height)
 	font.lfWeight = style["weight"]
 	font.lfItalic = style["italic"]
 	font.lfUnderline = style["underline"]
 	font.lfCharSet = DEFAULT_CHARSET
-	font.lfFaceName = FACE_NAME
+	font.lfFaceName = face
 	handle = gdi.CreateFontIndirectW(ctypes.byref(font))
 	if not handle:
 		raise ctypes.WinError(ctypes.get_last_error())
@@ -179,16 +196,24 @@ def create_font(gdi, record_height, style):
 
 
 # ================
+# face_for
+# The face a codepoint is drawn with: Arial, the star from SYMBOL_FACE.
+# ================
+def face_for(codepoint):
+	return SYMBOL_FACE if codepoint in SYMBOL_CODEPOINTS else FACE_NAME
+
+
+# ================
 # read_glyph
-# Require real glyphs for the new Latin coverage: a successful outline can
-# be a fallback box. Existing authored punctuation retains the native GDI
+# Require real glyphs for the Latin and symbol coverage: a successful
+# outline can be a fallback box. Existing authored punctuation retains the native GDI
 # substitution behavior. Whitespace may have no pixels but has an advance.
 # ================
 def read_glyph(gdi, hdc, codepoint):
 	index = win.WORD()
 	result = gdi.GetGlyphIndicesW(hdc, chr(codepoint), 1, ctypes.byref(index), GGI_MARK_NONEXISTING_GLYPHS)
-	if result == GDI_ERROR or index.value == MISSING_GLYPH and codepoint in LATIN_CODEPOINTS:
-		raise ValueError(f"{FACE_NAME} has no glyph for U+{codepoint:04X}")
+	if result == GDI_ERROR or index.value == MISSING_GLYPH and codepoint in REQUIRED_CODEPOINTS:
+		raise ValueError(f"{face_for(codepoint)} has no glyph for U+{codepoint:04X}")
 	matrix = MAT2()
 	matrix.eM11.value = 1
 	matrix.eM22.value = 1
@@ -227,20 +252,21 @@ def render_style(gdi, font_record, style):
 	hdc = gdi.CreateCompatibleDC(None)
 	if not hdc:
 		raise ctypes.WinError(ctypes.get_last_error())
-	hfont = None
+	hfonts = {}
 	previous = None
 	try:
-		hfont = create_font(gdi, font_record["recordHeight"], style)
-		previous = gdi.SelectObject(hdc, hfont)
+		for face in (FACE_NAME, SYMBOL_FACE):
+			hfonts[face] = create_font(gdi, font_record["recordHeight"], style, face)
+		previous = gdi.SelectObject(hdc, hfonts[FACE_NAME])
 		if not previous:
 			raise ctypes.WinError(ctypes.get_last_error())
 		metrics = TEXTMETRICW()
 		if not gdi.GetTextMetricsW(hdc, ctypes.byref(metrics)):
 			raise ctypes.WinError(ctypes.get_last_error())
 		glyphs = {}
-		for batch in COVERAGE_BATCHES:
-			for codepoint in batch:
-				glyphs[str(codepoint)] = read_glyph(gdi, hdc, codepoint)
+		for codepoint in ALL_CODEPOINTS:
+			gdi.SelectObject(hdc, hfonts[face_for(codepoint)])
+			glyphs[str(codepoint)] = read_glyph(gdi, hdc, codepoint)
 		return {
 			"recordHeight": font_record["recordHeight"],
 			"pixelHeight": native_gdi_pixel_height(font_record["recordHeight"]),
@@ -252,7 +278,7 @@ def render_style(gdi, font_record, style):
 	finally:
 		if previous:
 			gdi.SelectObject(hdc, previous)
-		if hfont:
+		for hfont in hfonts.values():
 			gdi.DeleteObject(hfont)
 		gdi.DeleteDC(hdc)
 
@@ -278,6 +304,11 @@ FREETYPE_FACES = {
 		"/usr/share/fonts/truetype/msttcorefonts/Arial_Bold.ttf",
 		"/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
 	)),
+	"symbol": ("SRO_FONT_SYMBOL", (
+		"/System/Library/Fonts/Apple Symbols.ttf",
+		"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+		"/usr/share/fonts/dejavu/DejaVuSans.ttf",
+	)),
 }
 
 
@@ -287,39 +318,44 @@ FREETYPE_FACES = {
 # ================
 def freetype_face(style_name):
 	variable, candidates = FREETYPE_FACES[style_name]
-	override = os.environ.get(variable)
+	override = build_env.setting(variable)
 	for candidate in ((override,) if override else ()) + candidates:
 		if Path(candidate).is_file():
 			return candidate
-	raise SystemExit(f"No Arial face for style {style_name!r}; set {variable} to a .ttf file.")
+	raise SystemExit(f"No {style_name} face; set {variable} to a .ttf file.")
+
+
+# ================
+# freetype_glyph
+# One monochrome glyph, cropped to its ink, with GDI-style metrics.
+# ================
+def freetype_glyph(font, codepoint):
+	char = chr(codepoint)
+	mask, (left, top) = font.getmask2(char, mode="1", anchor="ls")
+	width, height = mask.size
+	pixels = [(x, y) for y in range(height) for x in range(width) if mask.getpixel((x, y))]
+	advance = round(font.getlength(char))
+	if not pixels:
+		return {"width": 1, "height": 1, "originX": 0, "originY": 0, "advanceX": advance, "pixels": []}
+	xs = [x for x, _ in pixels]
+	ys = [y for _, y in pixels]
+	x0, y0 = min(xs), min(ys)
+	return {
+		"width": max(xs) - x0 + 1, "height": max(ys) - y0 + 1, "originX": left + x0, "originY": -(top + y0),
+		"advanceX": advance, "pixels": [(x - x0, y - y0) for x, y in pixels],
+	}
 
 
 def render_style_freetype(font_record, style):
 	pixel_height = native_gdi_pixel_height(font_record["recordHeight"])
-	font = ImageFont.truetype(freetype_face(style["name"]), pixel_height)
-	font.fontmode = "1"
-	ascent, descent = font.getmetrics()
-	glyphs = {}
-	for batch in COVERAGE_BATCHES:
-		for codepoint in batch:
-			char = chr(codepoint)
-			mask, (left, top) = font.getmask2(char, mode="1", anchor="ls")
-			width, height = mask.size
-			pixels = [(x, y) for y in range(height) for x in range(width) if mask.getpixel((x, y))]
-			if pixels:
-				xs = [x for x, _ in pixels]
-				ys = [y for _, y in pixels]
-				x0, y0 = min(xs), min(ys)
-				pixels = [(x - x0, y - y0) for x, y in pixels]
-				width, height = max(xs) - x0 + 1, max(ys) - y0 + 1
-				left, top = left + x0, top + y0
-			else:
-				width = height = 1
-				left, top = 0, 0
-			glyphs[str(codepoint)] = {
-				"width": width, "height": height, "originX": left, "originY": -top,
-				"advanceX": round(font.getlength(char)), "pixels": pixels,
-			}
+	fonts = {
+		FACE_NAME: ImageFont.truetype(freetype_face(style["name"]), pixel_height),
+		SYMBOL_FACE: ImageFont.truetype(freetype_face("symbol"), pixel_height),
+	}
+	for font in fonts.values():
+		font.fontmode = "1"
+	ascent, descent = fonts[FACE_NAME].getmetrics()
+	glyphs = {str(codepoint): freetype_glyph(fonts[face_for(codepoint)], codepoint) for codepoint in ALL_CODEPOINTS}
 	advances = [glyph["advanceX"] for glyph in glyphs.values()]
 	return {
 		"recordHeight": font_record["recordHeight"], "pixelHeight": pixel_height,
@@ -408,6 +444,11 @@ def main():
 	atlas = {
 		"source": "SRO_Client.exe v1.150 native font path: sub_a122b0 -> sub_a17690 -> GetGlyphOutlineW(GGO_BITMAP)",
 		"image": "/assets/fonts/native-ui-font-atlas.png", "face": FACE_NAME,
+		# Which renderer drew the glyphs: the native GDI path, or the FreeType
+		# stand-in other hosts use. Tests comparing against native-recorded
+		# layout read this to skip on a FreeType atlas (a non-native atlas
+		# legitimately measures a few strings differently).
+		"renderer": "gdi" if gdi else "freetype",
 		"styleSlots": {"0": "normal", "2": "bold"}, "atlasWidth": image.width, "atlasHeight": image.height,
 		"fonts": fonts, "imageSha256": hashlib.sha256(png_bytes).hexdigest(),
 	}
@@ -419,7 +460,3 @@ def main():
 		changed.append("png")
 	status = "+".join(changed) if changed else "unchanged"
 	print(f"Built native UI font atlas ({status}): {json_path} + {image_path} ({image.width}x{image.height})")
-
-
-if __name__ == "__main__":
-	main()

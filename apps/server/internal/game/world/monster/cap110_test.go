@@ -206,3 +206,66 @@ func TestCap110ApisKeepsSourceGradeAndRespawn(t *testing.T) {
 		t.Fatal("unselected special monster admitted")
 	}
 }
+
+/*
+================
+TestCap110HivesJoinAsOneGroup
+
+A source hive's nests share one key: an overwrite hive carries its cap
+on every member and the members group in row (nest-id) order, the
+native hive order; a keep-count hive carries its density policy with
+cap 0. Hive columns that disagree are a bad row.
+================
+*/
+func TestCap110HivesJoinAsOneGroup(t *testing.T) {
+	ref := MonsterRef{RefObjID: 3001, Codename: "MOB_SD_HIVE", Level: 105}
+	template := TemplateFromParts(map[uint32]MonsterRef{ref.RefObjID: ref}, nil)
+	density := HiveDensityPolicy{Kind: cap110HiveDensityKind, MonstersPerPC: 10, Step: 30, Maximum: 80}
+	row := func(nestID uint32, key string, limit int, policy *HiveDensityPolicy) cap110Nest {
+		return cap110Nest{Codename: ref.Codename, NestID: nestID, WorldID: cap110FieldWorldID, RegionID: 0x534b, X: 100, Y: 25, Z: 200,
+			Radius: 350, GenerateRadius: 300, MaxCount: 1, RespawnDelayMinSec: 8, RespawnDelayMaxSec: 10, Respawn: true,
+			Controls: TacticsControls{ObjectID: 9999, ID: 77, ChangeTarget: 2, SightRange: 130},
+			HiveKey:  key, HiveMaxCount: limit, HiveDensity: policy}
+	}
+	marshal := func(rows ...cap110Nest) []byte {
+		data, err := json.Marshal(struct {
+			Version int
+			Rows    []cap110Nest
+		}{cap110PopulationVersion, rows})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	got, err := appendCap110Data(template, marshal(
+		row(21, "cap110-hive:1584", 1, nil), row(22, "cap110-hive:1584", 1, nil), row(23, "cap110-hive:1619", 0, &density)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	members := got.HiveNestIndexes("cap110-hive:1584")
+	if len(members) != 2 || got.Nests[members[0]].NestID != 21 || got.Nests[members[1]].NestID != 22 {
+		t.Fatalf("overwrite hive members %v, want nests 21 then 22", members)
+	}
+	if got.Nests[members[0]].HiveMaxCount != 1 || got.Nests[members[0]].HiveDensity != (HiveDensityPolicy{}) {
+		t.Fatalf("overwrite hive lost its cap or gained a policy: %+v", got.Nests[members[0]])
+	}
+	kept := got.Nests[got.HiveNestIndexes("cap110-hive:1619")[0]]
+	if kept.HiveMaxCount != 0 || kept.HiveDensity != density {
+		t.Fatalf("density hive %+v, want cap 0 and policy %+v", kept, density)
+	}
+	unknownKind := density
+	unknownKind.Kind = 2
+	noPerPC := density
+	noPerPC.MonstersPerPC = 0
+	for name, bad := range map[string]cap110Nest{
+		"key without cap or policy": row(31, "cap110-hive:1", 0, nil),
+		"cap without key":           row(32, "", 1, nil),
+		"policy without key":        row(33, "", 0, &density),
+		"unknown keep kind":         row(34, "cap110-hive:2", 0, &unknownKind),
+		"no count per player":       row(35, "cap110-hive:3", 0, &noPerPC),
+	} {
+		if _, err := appendCap110Data(template, marshal(bad)); err == nil {
+			t.Fatalf("%s admitted", name)
+		}
+	}
+}

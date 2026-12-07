@@ -72,9 +72,10 @@ func (rt *Runtime) clearCompoundJob(key compoundKey) {
 ================
 compoundClock
 
-Native 52ADB1 checks the counter before incrementing it. Execution resets
-it to zero in 50A565, then the same update increments it to one. Never run
-more than one callback per host update. 4AB690 retains elapsed debt after
+Natively the counter is checked before it is incremented. Execution resets
+it to zero when the craft completes, then the same update increments it to
+one. Never run more than one callback per host update. The native timer
+retains elapsed debt after
 subtracting the one-second period; it does not discard overdue time.
 ================
 */
@@ -99,14 +100,22 @@ func compoundClock(job compoundJob, nowMs int64) (compoundJob, bool) {
 /*
 ================
 advanceCompoundJobs
+
+One tick step over every running compound (alchemy batch) job, in
+(division, name) order. The key list refills the runtime's scratch
+under the job lock instead of rebuilding per tick (#2033): the tick
+step list is the only caller, the pass consumes the keys in line,
+and nothing - frames included - retains the slice past the pass, so
+the next tick may refill it.
 ================
 */
 func (rt *Runtime) advanceCompoundJobs(nowMs int64) {
 	rt.compoundMu.Lock()
-	keys := make([]compoundKey, 0, len(rt.compoundJobs))
+	keys := rt.compoundKeys[:0]
 	for key := range rt.compoundJobs {
 		keys = append(keys, key)
 	}
+	rt.compoundKeys = keys
 	rt.compoundMu.Unlock()
 	sort.Slice(keys, func(i, j int) bool {
 		if keys[i].division != keys[j].division {
@@ -140,8 +149,7 @@ func (rt *Runtime) advanceCompoundJob(key compoundKey, nowMs int64) []wire.Frame
 		rt.clearCompoundJob(key)
 		return nil
 	}
-	snapshot := character.Snapshot()
-	if snapshot.DeletePending || enterworld.CurrentHP(snapshot) <= 0 {
+	if alive, deletePending, _ := rt.characterLifeState(key.division, character); deletePending || !alive {
 		rt.clearCompoundJob(key)
 		return []wire.Frame{{Opcode: 0x3359, Payload: []byte{2, 6}}}
 	}
@@ -149,7 +157,7 @@ func (rt *Runtime) advanceCompoundJob(key compoundKey, nowMs int64) []wire.Frame
 	job, due = compoundClock(job, nowMs)
 	if due {
 		step := job.steps[0]
-		frames, ok = rt.commitAlchemyProcess(character, alchemy.OpCompoundResult, step, job.expected)
+		frames, ok = rt.commitAlchemyProcess(character, alchemy.OpCompoundResult, step, job.expected, rt.tickDoors())
 		if !ok {
 			frames[len(frames)-1].Opcode = 0x3359
 		}

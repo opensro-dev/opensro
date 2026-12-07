@@ -1,13 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
-import path from 'node:path';
 import {launchProbeBrowser} from '../../../../scripts/lib/probeBrowser.mjs';
 import {assertCharacterAllowed} from '../../../../scripts/lib/probeCharacter.mjs';
 import {openProbeAgentSession,fetchProbeSessionJson,resolveProbeDivisionId} from '../../../../scripts/lib/probeSession.mjs';
 import {resetMissionMovementFixture} from '../../../../scripts/lib/missionMovementFixture.mjs';
-import {readTextDataRowsSync} from '../../../../scripts/build/shared/textDataIo.mjs';
-import {retailTextdataRoot} from '../../../../scripts/build/world/paths.mjs';
+import {readGameTextDataRows} from '../../../../scripts/build/shared/textDataIo.mjs';
+import {TEXTDATA_FOLDER} from '../../../../scripts/lib/gameTree.mjs';
 import {bootPlayableSession,bindPlayableRuntime,waitPlayableWorld} from './helpers/playable-session.mjs';
 
 // The fixture seeds only level/stats/funds on a disposable, newly created EU
@@ -27,7 +26,7 @@ test('passive '+(damage?'damage':'critical')+' follows learned rank, equipment a
  }
  const report={wire:[],stages:[],errors:[],fixture:await fixture('seed')};assert.equal(report.fixture.level,30);
  await resetMissionMovementFixture({session,characterName:name,fixture:{id:'passive-critical-mangyang',movementMode:3,start:{regionId:0x60a5,x:986,y:208,z:1020},startYawRadians:0},onLog:console.log});
- const rows=[];for(const[file]of readTextDataRowsSync(path.join(retailTextdataRoot,'skilldata.txt')))for(const r of readTextDataRowsSync(path.join(retailTextdataRoot,file)))if(r[0]==='1')rows.push(r);
+ const rows=[];for(const[file]of readGameTextDataRows(`${TEXTDATA_FOLDER}/skilldata.txt`))for(const r of readGameTextDataRows(`${TEXTDATA_FOLDER}/${file}`))if(r[0]==='1')rows.push(r);
  const family=rows.filter(r=>r[3].startsWith(damage?'SKILL_EU_WARRIOR_TWOHANDP_ATTACK_A_':'SKILL_EU_WARRIOR_TWOHANDP_CRITICALUP_A_')).sort((a,b)=>+a[7]-+b[7]);assert.equal(family.length,damage?22:8);
  const bonusAt=rank=>rank?(damage?+family[rank-1][71]:rank+1):0;
  const {browser,page}=await launchProbeBrowser();page.setDefaultTimeout(15000);
@@ -56,6 +55,6 @@ test('passive '+(damage?'damage':'critical')+' follows learned rank, equipment a
   await page.reload();await bindPlayableRuntime(page);await waitPlayableWorld(page,name);await note('authenticated-reload',bonus);
   const learned=await page.evaluate(()=>__playableRuntime.gameplay().skills);assert.equal(family.filter(r=>learned.includes(+r[1])).length,1,'only current rank survives reload');
   assert.deepEqual(report.errors,[]);report.verdict='PASS';
- }catch(e){report.failure=String(e);await page.screenshot({path:out+'/failure.png'}).catch(()=>{});throw e;}
+ }catch(e){report.failure=String(e);throw e;}
  finally{await page.context().tracing.stop({path:out+'/trace.zip'}).catch(()=>{});await writeFile(out+'/incident.json',JSON.stringify(report,null,2));await browser.close();}
 });

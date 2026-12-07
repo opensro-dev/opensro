@@ -30,9 +30,13 @@ mallTestAuthority
 ================
 */
 type mallTestAuthority struct {
-	balance domain.MallBalance
-	calls   int
-	fail    bool
+	balance       domain.MallBalance
+	calls         int
+	fail          bool
+	history       []domain.SilkHistoryRow
+	historyTotal  uint32
+	received      []domain.SilkHistoryRow
+	receivedTotal uint32
 }
 
 /*
@@ -49,23 +53,46 @@ func (a *mallTestAuthority) MallBalance(*domain.Character) (domain.MallBalance, 
 PurchaseMall
 ================
 */
-func (a *mallTestAuthority) PurchaseMall(c *domain.Character, cost domain.MallBalance, grant func([]domain.InventoryRow) ([]domain.InventoryRow, error)) (domain.MallBalance, error) {
+func (a *mallTestAuthority) PurchaseMall(c *domain.Character, cost domain.MallBalance, grant func(rows []domain.InventoryRow, earnedOnly bool) ([]domain.InventoryRow, error)) (domain.MallBalance, error) {
 	a.calls++
 	if cost.Silk > a.balance.Silk || cost.GiftSilk > a.balance.GiftSilk || cost.Points > a.balance.Points {
 		return a.balance, domain.MallInsufficientCurrency{}
 	}
-	rows, err := grant(c.Snapshot().MissionInventory)
+	// The fake decides earnedOnly the way the store does (earned first,
+	// silk alone): the handler's bound marking is what is under test here.
+	earnedOnly := cost.Silk > 0 && cost.GiftSilk == 0 && cost.Points == 0 && cost.Silk <= a.balance.EarnedSilk
+	rows, err := grant(c.Snapshot().MissionInventory, earnedOnly)
 	if err != nil {
 		return a.balance, err
 	}
 	if a.fail {
 		return a.balance, errors.New("durable commit failed")
 	}
-	a.balance.Silk -= cost.Silk
+	earnedTaken := min(cost.Silk, a.balance.EarnedSilk)
+	a.balance.EarnedSilk -= earnedTaken
+	a.balance.Silk -= cost.Silk - earnedTaken
 	a.balance.GiftSilk -= cost.GiftSilk
 	a.balance.Points -= cost.Points
 	c.MissionInventory = rows
 	return a.balance, nil
+}
+
+/*
+================
+SilkHistory
+================
+*/
+func (a *mallTestAuthority) SilkHistory(*domain.Character, int, int) ([]domain.SilkHistoryRow, uint32, error) {
+	return a.history, a.historyTotal, nil
+}
+
+/*
+================
+SilkReceived
+================
+*/
+func (a *mallTestAuthority) SilkReceived(*domain.Character, int, int) ([]domain.SilkHistoryRow, uint32, error) {
+	return a.received, a.receivedTotal, nil
 }
 
 /*
@@ -117,6 +144,64 @@ func TestMallNativePurchaseDispatch(t *testing.T) {
 	wantReply := []byte{1, 0x18, 0x54, 3, 2, 3, 4, 1, 13, 2, 0}
 	if !bytes.Equal(result.Frames[2].Payload, wantReply) {
 		t.Fatalf("wrong native ack: %x", result.Frames[2].Payload)
+	}
+}
+
+/*
+================
+TestMallSilkHistoryLists
+
+A shipped client's period-only inquiry gets the version-1 Buying list
+frame (no list key, the key set its decoder pins); a listed inquiry
+gets version 2 echoing the list - uses for "buy", credits for the
+Obtained list's "receive" (#3916). An unknown list is refused.
+================
+*/
+func TestMallSilkHistoryLists(t *testing.T) {
+	rt, c, authority, _ := mallFixture()
+	authority.history = []domain.SilkHistoryRow{{AtMs: 2_000, Charged: 30}}
+	authority.historyTotal = 30
+	authority.received = []domain.SilkHistoryRow{{AtMs: 3_000, Charged: 500}}
+	authority.receivedTotal = 500
+
+	shipped := rt.HandleMallSilkHistory(testDivision, c, []byte(`{"period":1}`))
+	if len(shipped.Frames) != 1 || shipped.Frames[0].Opcode != opMallSilkHistory {
+		t.Fatalf("unexpected shipped answer: %+v", shipped)
+	}
+	if bytes.Contains(shipped.Frames[0].Payload, []byte(`"list"`)) {
+		t.Fatalf("version-1 frame grew a list key: %s", shipped.Frames[0].Payload)
+	}
+	var answer mallSilkHistoryProjection
+	if err := json.Unmarshal(shipped.Frames[0].Payload, &answer); err != nil {
+		t.Fatal(err)
+	}
+	if answer.Version != mallSilkHistoryVersionShipped || answer.Period != 1 || answer.Total != 30 ||
+		len(answer.Rows) != 1 || answer.Rows[0].At != 2 || answer.Rows[0].Charged != 30 {
+		t.Fatalf("wrong shipped answer: %+v", answer)
+	}
+
+	for list, want := range map[string]struct {
+		at      int64
+		charged uint32
+		total   uint32
+	}{mallSilkListBuy: {2, 30, 30}, mallSilkListReceive: {3, 500, 500}} {
+		result := rt.HandleMallSilkHistory(testDivision, c, []byte(`{"period":0,"list":"`+list+`"}`))
+		if len(result.Frames) != 1 || result.Frames[0].Opcode != opMallSilkHistory {
+			t.Fatalf("unexpected %s answer: %+v", list, result)
+		}
+		answer = mallSilkHistoryProjection{}
+		if err := json.Unmarshal(result.Frames[0].Payload, &answer); err != nil {
+			t.Fatal(err)
+		}
+		if answer.Version != mallSilkHistoryVersionListed || answer.List != list || answer.Total != want.total ||
+			len(answer.Rows) != 1 || answer.Rows[0].At != want.at || answer.Rows[0].Charged != want.charged {
+			t.Fatalf("wrong %s answer: %+v", list, answer)
+		}
+	}
+
+	refused := rt.HandleMallSilkHistory(testDivision, c, []byte(`{"period":0,"list":"bogus"}`))
+	if len(refused.Frames) != 1 || refused.Frames[0].Opcode == opMallSilkHistory {
+		t.Fatalf("unknown list answered: %+v", refused)
 	}
 }
 

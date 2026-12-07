@@ -48,7 +48,7 @@ func TestMonsterStuckDetachAndIdleOnBlockedHoming(t *testing.T) {
 	// Each return step clips to 1 unit (< 20 from sequence origin) so each
 	// admitted leg matures within 20 units and increments the stuck counter.
 	ops.PlanPath = func(from, goal monster.Pose) *monster.NavigationPath {
-		if from == anchorPose(instance) {
+		if from == anchorPose(&instance) {
 			return testShortNavPath(from, goal)
 		}
 		short := from
@@ -63,7 +63,7 @@ func TestMonsterStuckDetachAndIdleOnBlockedHoming(t *testing.T) {
 	mover.Pose = away
 	ops.Monsters.CommitMover(monsterTestDivision, instance.Gid, mover)
 	nowMs := int64(10_000)
-	ops.commitIdleEntry(monsterTestDivision, instance, mover, nil, nowMs)
+	ops.commitIdleEntry(monsterTestDivision, &instance, mover, nil, nowMs)
 
 	for step := 1; step <= testStuckFailureLimit; step++ {
 		m, ok := ops.Monsters.Mover(monsterTestDivision, instance.Gid)
@@ -401,7 +401,7 @@ func TestMonsterStuckProductionPlanRouteAndZeroDistanceClip(t *testing.T) {
 		goal.X += 40
 		nowMs := int64(10_000)
 		for step := 1; step <= testStuckFailureLimit; step++ {
-			mover, _ = ops.planDirectSegment(instance, mover, goal, 20, wire.MoveStateRun, nowMs)
+			mover, _ = ops.planDirectSegment(&instance, mover, goal, 20, wire.MoveStateRun, nowMs)
 			if step < testStuckFailureLimit && mover.Progress().Failures() != uint8(step) {
 				t.Fatalf("step %d: failures = %d, want %d", step, mover.Progress().Failures(), step)
 			}
@@ -440,7 +440,7 @@ func TestMonsterStuckPreservesMaturedSettleFrameWhenNotYetStuck(t *testing.T) {
 	}
 	goal := to
 	goal.X += 50
-	next, frames := ops.planSegment(instance, mover, goal, 20, wire.MoveStateRun, 10_500)
+	next, frames := ops.planSegment(&instance, mover, goal, 20, wire.MoveStateRun, 10_500)
 	if len(frames) != 1 || frames[0].Opcode != wire.OpObjectSourceCorrection {
 		t.Fatalf("expected 1 OpObjectSourceCorrection settle frame on blocked successor after matured leg, got %+v", frames)
 	}
@@ -453,7 +453,7 @@ func TestMonsterStuckPreservesMaturedSettleFrameWhenNotYetStuck(t *testing.T) {
 ================
 TestMonsterStuckCounterClearedOnBattleEntry
 
-Issue #1704: the native stuck counter (CTactics +0x148) is zeroed on every
+Issue #1704: the native stuck counter (tactics record +0x148) is zeroed on every
 state entry, so failures collected while wandering never carry into a
 fight. Nine short stops in MoverWandering, then battle entry - by sight
 aggro and by retaliation - must read zero, and one short chase step after
@@ -681,5 +681,56 @@ func TestStuckRelocationNeverEntersACaveFromOutdoors(t *testing.T) {
 		if got := relocationEntersCave(test.from, test.to); got != test.enters {
 			t.Errorf("%#x -> %#x: enters cave %t, want %t", test.from, test.to, got, test.enters)
 		}
+	}
+}
+
+/*
+================
+TestMoverStuckAtAnswersAsMover
+
+The stuck probe resolveStuck runs on every step answers Mover(...).Stuck()
+through any slot hint: the real slots, the no-slot sentinels and a stale
+slot that names nothing all give the gid door's answer, before and after
+the latch, and an unknown gid answers no (#2133).
+================
+*/
+func TestMoverStuckAtAnswersAsMover(t *testing.T) {
+	ops, instance, mover, _ := pursuitControlsFixture(t)
+	ops.Monsters.CommitMover(monsterTestDivision, instance.Gid, mover)
+
+	const staleSlot = 1 << 20
+	check := func(phase string) {
+		t.Helper()
+		ops.Monsters.mu.Lock()
+		state := ops.Monsters.division(monsterTestDivision)
+		slot, _ := state.movers.slotOf(instance.Gid)
+		monsterSlot, _ := state.instances.hotSlotOf(instance.Gid)
+		ops.Monsters.mu.Unlock()
+		want, ok := ops.Monsters.Mover(monsterTestDivision, instance.Gid)
+		if !ok {
+			t.Fatalf("%s: fixture mover is missing", phase)
+		}
+		hints := [][2]uint32{{slot, monsterSlot}, {behaviorNoMoverSlot, behaviorNoMonsterSlot}, {staleSlot, staleSlot}}
+		for _, h := range hints {
+			if got := ops.Monsters.moverStuckAt(monsterTestDivision, instance.Gid, h[0], h[1]); got != want.Stuck() {
+				t.Fatalf("%s: moverStuckAt(slots %d,%d) = %v, Mover says %v", phase, h[0], h[1], got, want.Stuck())
+			}
+		}
+	}
+	check("before the latch")
+
+	origin := mover.Pose
+	for i := 0; i < testStuckFailureLimit; i++ {
+		mover.NoteMoveIssued(origin, false)
+		mover.NoteMoveStopped(origin)
+	}
+	if !mover.Stuck() {
+		t.Fatal("fixture did not latch the stuck event")
+	}
+	ops.Monsters.CommitMover(monsterTestDivision, instance.Gid, mover)
+	check("after the latch")
+
+	if ops.Monsters.moverStuckAt(monsterTestDivision, instance.Gid+1_000_000, behaviorNoMoverSlot, behaviorNoMonsterSlot) {
+		t.Fatal("an unknown gid answered stuck")
 	}
 }

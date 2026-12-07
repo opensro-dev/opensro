@@ -3,10 +3,10 @@
 
 handover_test.go - two-leg deliveries: hand over, then report
 
-A deliver mission with +0x110 clear (the 872040 default) only latches at
-its NPC: 91CA00 takes the items, gives the exchange back, and the quest
-then pays at its start NPC, or back at the hand-over NPC. QNO_WC_ACCESSORY_3
-takes firecrackers to Jinjin and her receipt back to Yeosun.
+A deliver mission with +0x110 clear (the mission constructor's default)
+only latches at its NPC: the server's hand-over takes the items, gives the
+exchange back, and the quest then pays at its start NPC, or back at the
+hand-over NPC. QNO_WC_ACCESSORY_3 takes firecrackers to Jinjin and her receipt back to Yeosun.
 
 ===========================================================================
 */
@@ -16,7 +16,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 const (
@@ -32,7 +32,7 @@ TestFirecrackersHandOverThenReportToYeosun
 ================
 */
 func TestFirecrackersHandOverThenReportToYeosun(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := expansionRuntime(t)
 	c := deliveryCharacter(t, rt, "QNO_WC_ACCESSORY_2")
 	def := mustQuest(t, rt, "QNO_WC_ACCESSORY_3")
@@ -89,12 +89,12 @@ func TestFirecrackersHandOverThenReportToYeosun(t *testing.T) {
 ================
 TestHandOverNpcPaysOnceHandedOver
 
-CBasicQuest_vf154 admits both NPCs of the quest's table: back at Jinjin,
-the handed-over quest pays as it would at Yeosun.
+The server's quest reward step admits both NPCs of the quest's table: back
+at Jinjin, the handed-over quest pays as it would at Yeosun.
 ================
 */
 func TestHandOverNpcPaysOnceHandedOver(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := expansionRuntime(t)
 	c := deliveryCharacter(t, rt, "QNO_WC_ACCESSORY_2")
 	def := mustQuest(t, rt, "QNO_WC_ACCESSORY_3")
@@ -120,7 +120,7 @@ Abandonment removes the exchange with the delivered items.
 ================
 */
 func TestAbandonedHandOverLeavesNoExchange(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := expansionRuntime(t)
 	c := deliveryCharacter(t, rt, "QNO_WC_ACCESSORY_2")
 	def := mustQuest(t, rt, "QNO_WC_ACCESSORY_3")
@@ -145,7 +145,7 @@ lock, never indexed, and leaves the bag as it was.
 ================
 */
 func TestHandOverRefusesARecordWithoutItsNode(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := expansionRuntime(t)
 	c := deliveryCharacter(t, rt, "QNO_WC_ACCESSORY_2")
 	def := mustQuest(t, rt, "QNO_WC_ACCESSORY_3")
@@ -165,13 +165,13 @@ func TestHandOverRefusesARecordWithoutItsNode(t *testing.T) {
 ================
 TestHandOverPagesPrecedeTheHandOver
 
-91CA00 pages a delivery's hand-over (+0xBF): QNO_CA_THIEF_4's NPC shows
+The server pages a delivery's hand-over (+0xBF): QNO_CA_THIEF_4's NPC shows
 three pages before the hand-over line _12, and QNO_EU_EASTEU_8's smith one
 page [NEXT] before _07, instead of handing over on the first page.
 ================
 */
 func TestHandOverPagesPrecedeTheHandOver(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := expansionRuntime(t)
 	thief := mustQuest(t, rt, "QNO_CA_THIEF_4")
 	if len(thief.TalkPages) != 3 || thief.TalkPages[0].PromptSymbol != "SN_TALK_QNO_CA_THIEF_4_06" ||
@@ -200,13 +200,13 @@ func TestHandOverPagesPrecedeTheHandOver(t *testing.T) {
 TestParallelDeliveriesHandOverInEitherOrder
 
 QNO_CH_POTION_4 carries Doji's medicine and Bori's book together. Each
-latches its own mission at its own NPC (91CEB0's per-mission bit), the
+latches its own mission at its own NPC (the hand-over's per-mission bit), the
 other's +0x108 line reminds the player of what is left, the journal moves
 to the remaining NPC, and Yangyun pays once both are handed over.
 ================
 */
 func TestParallelDeliveriesHandOverInEitherOrder(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := expansionRuntime(t)
 	def := mustQuest(t, rt, "QNO_CH_POTION_4")
 	if def.Objective != ObjectiveParallel || len(def.Objectives) != 2 {
@@ -279,7 +279,7 @@ abandoned quest leaves no plan behind.
 ================
 */
 func TestParallelExchangesReturnAtTheReport(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := expansionRuntime(t)
 	def := mustQuest(t, rt, "QNO_RM_SLAVE1_3")
 	newCharacter := func() *enterworld.Character {
@@ -336,7 +336,7 @@ exchange. Tricia pays once all three missions stand, and takes the water.
 ================
 */
 func TestReceiveOnlyHandOverAmongGathers(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := expansionRuntime(t)
 	def := mustQuest(t, rt, "QNO_CA_TREASURE_4")
 	if def.Objective != ObjectiveParallel || len(def.Objectives) != 3 {

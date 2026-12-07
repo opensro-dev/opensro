@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/alchemy"
 )
 
@@ -141,12 +142,26 @@ func compileProperties(c propertyCatalog) (propertyCatalog, error) {
 
 /*
 ================
+HasEquipmentProperties
+
+Whether the client property table knows the item. Rows the later-client
+imports add are not in it, so their native random roll has no option pool.
+================
+*/
+func HasEquipmentProperties(code string) bool {
+	_, exists := properties.Items[code]
+	return exists
+}
+
+/*
+================
 EquipmentMagic
 
-7276A0: normal equipment enters at rand%%101 <= 30; rare equipment always
-enters. Four six-way draws bound the number of slots. Duplicate choices spend
-a slot; they do not select again. A failed gate discards special equipment
-(725720), while the ordinary producer retains the item without blues.
+In the reference server, normal equipment enters at rand%%101 <= 30; rare
+equipment always enters. Four six-way draws bound the number of slots.
+Duplicate choices spend a slot; they do not select again. A failed gate
+discards special equipment, while the ordinary producer retains the item
+without blues.
 ================
 */
 func EquipmentMagic(code string, roll func() (uint32, error)) ([]uint64, bool, error) {
@@ -154,7 +169,7 @@ func EquipmentMagic(code string, roll func() (uint32, error)) ([]uint64, bool, e
 	if !exists || roll == nil {
 		return nil, false, fmt.Errorf("missing loot properties for %s", code)
 	}
-	if item.Rarity != 2 {
+	if !enterworld.RaritySealed(int(item.Rarity)) {
 		chance, err := roll()
 		if err != nil {
 			return nil, false, err
@@ -217,7 +232,7 @@ Client magicoption.txt encodes its fixed value as [6,400,...]: +400% durability.
 */
 func NonRepairOption(code string, currentOptions int) (uint64, uint32, bool) {
 	item, exists := properties.Items[code]
-	if !exists || item.Rarity == 2 || currentOptions >= item.MaxMagic {
+	if !exists || enterworld.RaritySealed(int(item.Rarity)) || currentOptions >= item.MaxMagic {
 		return 0, 0, false
 	}
 	option := properties.nonRepair

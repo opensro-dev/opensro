@@ -27,26 +27,15 @@ fixture
 */
 function fixture() {
 	const saved = [];
-	const ui = createUi(
-		{ available: () => 0, request: () => 0, take: () => null, cancel: () => {} },
-		() => {},
-		() => {},
-		() => {},
-		"https://fixture.invalid/",
-		"https://fixture.invalid/",
-		undefined,
-		undefined,
-		undefined,
-		undefined,
-		undefined,
-		undefined,
-		undefined,
-		undefined,
-		undefined,
-		undefined,
-		undefined,
-		{ saveWindowPositions: value => saved.push( value ) }
-	);
+	const ui = createUi( {
+		assets: { available: () => 0, request: () => 0, take: () => null, cancel: () => {} },
+		commands: () => {},
+		publish: () => {},
+		texture: () => {},
+		base: "https://fixture.invalid/",
+		apiBase: "https://fixture.invalid/",
+		extensions: { saveWindowPositions: value => saved.push( value ) }
+	} );
 	/** @type {import("../../src/engine/contracts/ui.ts").UiView} */
 	const view = {
 		session: { phase: "world", revision: 1 },
@@ -77,8 +66,10 @@ const LAID_OUT = {
 		store: [ 892, 242 ],
 		storageRoom: [ 892, 242 ],
 		exchange: [ 892, 242 ],
-		worldMap: [ 314, 148 ],
-		cosWindow: [ 314, 148 ],
+		// The M window is the v1.188 650 x 422 (map-chrome.ts), centred
+		// in 1280 x 720 at (315, 149); the COS window shares its default.
+		worldMap: [ 315, 149 ],
+		cosWindow: [ 315, 149 ],
 		gameGuide: [ 100, 110 ],
 		alchemyBox: [ 100, 110 ],
 		autoPotion: [ 100, 110 ],
@@ -136,8 +127,9 @@ test("a fresh viewport mismatch clears UI-owned origins and ignores legacy quick
 	assert.equal( saved[1].width, 1024 );
 	assert.equal( saved[1].height, 768 );
 	assert.deepEqual( saved[1].windows.mainPopup, [ 636, 290 ] );
-	assert.deepEqual( saved[1].windows.worldMap, [ 186, 172 ] );
-	assert.deepEqual( saved[1].windows.extendedQuickslot, [ 186, 172 ], "old quickslot origin was not restored" );
+	assert.deepEqual( saved[1].windows.worldMap, [ 187, 173 ] );
+	// The 650 x 422 map centred in 1024 x 768; the legacy [900, 500] is ignored.
+	assert.deepEqual( saved[1].windows.extendedQuickslot, [ 187, 173 ], "old quickslot origin was not restored" );
 });
 
 test("UI disposal before world entry leaves the stored record untouched", () => {
@@ -169,7 +161,37 @@ test("mismatched placement saves authored eager origins before layout and leaves
 		f.dispose();
 		assert.equal( saved.length, 2, "the initial snapshot did not retire this session" );
 		assert.deepEqual( saved[1].windows.mainPopup, [ 1212, 422 ] );
-		assert.deepEqual( saved[1].windows.worldMap, [ 474, 238 ] );
+		// The 650 x 422 map centred in 1600 x 900.
+		assert.deepEqual( saved[1].windows.worldMap, [ 475, 239 ] );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("the map opens without its chrome art when the build lacks it", () => {
+	// #3407: a build made before the later client's map art was imported
+	// has none of these files. They draw nothing, as a native static with
+	// no texture does; they never load, so they must not hold the window.
+	const WMAP = "/assets/images/Media_extracted/interface/worldmap/";
+	const absent = Object.fromEntries( [
+		...[ 1, 2, 3, 4 ].map( n => "wmap_window_edge_" + n + ".png" ),
+		"wmap_wnd_bottom_frame.png",
+		"wmap_wnd_corner_02.png",
+		"wmap_button_automatic.png",
+		"wmap_button_passivity.png"
+	].map( name => [ WMAP + name, { absent: true } ] ) );
+	const f = uiFixture( undefined, undefined, undefined, undefined, undefined, undefined, undefined, {}, absent );
+	try {
+		f.ui.step( f.state, 0 );
+		f.ui.event( { kind: "key", code: "KeyM" } );
+		// A frame that changes nothing publishes no semantics, so look at
+		// every frame's product.
+		let admitted = false;
+		for ( let frame = 1; frame <= 3; frame++ ) {
+			const semantics = f.ui.step( f.state, frame );
+			admitted ||= !!semantics?.controls.some( control => control.id === "map-drag" );
+		}
+		assert.ok( admitted, "the map is admitted without its chrome art" );
 	} finally {
 		f.dispose();
 	}
@@ -191,7 +213,9 @@ test("resizing the map saves its displayed clamped origin rather than its old dr
 		const drag = semantics?.controls.find( control => control.id === "map-drag" );
 		assert.ok( drag, "the resized map is visibly admitted" );
 		const origin = [ drag.rect[0] - 20, drag.rect[1] - 4 ];
-		assert.deepEqual( origin, [ 148, 176 ] );
+		// Clamped into 800 x 600 by the 650-wide window and its 456-deep
+		// extent (the foot frame reaches 34 below the 422 window).
+		assert.deepEqual( origin, [ 150, 144 ] );
 		f.dispose();
 		assert.deepEqual( saved.at( -1 ).windows.worldMap, origin );
 	} finally {
@@ -233,10 +257,11 @@ for ( const restored of [ false, true ] ) {
 			assert.ok( drag.rect.every( Number.isFinite ) );
 			assert.ok( x >= 0 && y >= 0 && width > 0 && height > 0 );
 			assert.ok( x + width <= view.width && y + height <= view.height );
-			assert.ok(
-				!semantics.controls.some( control => control.id === "ext-drag" ),
-				"extra slots start collapsed"
-			);
+			// Since #2408 the compact strip is the touch layout alone: a
+			// fine pointer keeps the native extended bar beside its strip
+			// at any size, fitted into the viewport like the windows.
+			const extDrag = semantics.controls.find( control => control.id === "ext-drag" );
+			assert.ok( extDrag, "a fine pointer keeps the native extended bar at a tiny viewport" );
 			const next = f.ui.step( { ...view }, 200 ) ?? semantics;
 			const nextDrag = next?.controls.find( control => control.id === "guide-drag" );
 			assert.ok( nextDrag );
@@ -244,8 +269,12 @@ for ( const restored of [ false, true ] ) {
 			assert.equal( nextDrag.draggable, false );
 			f.dispose();
 			assert.deepEqual( saved.at( -1 ).windows.gameGuide, nativeOrigin );
-			// An uncreated bar keeps its remembered entry, or the native serializer's previous pair.
-			assert.deepEqual( saved.at( -1 ).windows.extendedQuickslot, restored ? [ 0, 0 ] : nativeOrigin );
+			// The bar is created at first display now (#2408), so it saves
+			// the origin it was drawn at - never the fitted coordinates.
+			assert.deepEqual(
+				saved.at( -1 ).windows.extendedQuickslot,
+				restored ? [ 0, 0 ] : [ extDrag.rect[0], extDrag.rect[1] ]
+			);
 		} finally {
 			f.dispose();
 		}

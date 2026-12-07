@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"math"
 	"sort"
+
+	"opensro.online/server/internal/game/collectionbook"
 )
 
 //go:embed .generated/consumables.json
@@ -297,25 +299,124 @@ AssignedDrops
 ================
 */
 func AssignedDrops(monster string, limit int, roll func() (uint32, error)) []DropItem {
-	return consumables.assigned(monster, limit, roll)
+	return consumables.assigned(monster, limit, talismanPolicy{}, roll)
+}
+
+/*
+================
+AssignedPass
+
+One assigned pass of a kill, as the loot planner asks for it.
+================
+*/
+type AssignedPass struct {
+	Monster string
+	// Round is the pass's place in the kill: 0 is the native round, every
+	// later one is a beta drop rate round (port-only, not native).
+	Round int
+	// Limit is how many items the pass may still plan.
+	Limit int
+	// TalismanFactor multiplies a Collection Book talisman rule's chance on
+	// the native round, capped at a sure drop; 0 and 1 are native
+	// (port-only, not native, beta balance).
+	TalismanFactor int
+}
+
+/*
+================
+AssignedRound
+
+One assigned pass of a kill. Round 0 is the native round: every rule rolls,
+exactly as AssignedDrops rolls it, except that a talisman rule rolls at
+TalismanFactor times its authored chance. Every later round is one of the
+beta drop rate's extra rounds (port-only, not native): the server rolls a
+kill's assigned rules once
+(research/findings/forgotten-world-talisman-drop-rate-v1188.md), so those
+rounds leave the Collection Book talisman rules out and draw nothing for
+them: the Forgotten World's treasure boxes and bosses keep their one roll
+however high the beta rate is. Every other rule rolls at the beta rate, as
+AssignedDrops rolls it.
+================
+*/
+func AssignedRound(pass AssignedPass, roll func() (uint32, error)) []DropItem {
+	if pass.Round > 0 {
+		return consumables.assigned(pass.Monster, pass.Limit, talismanPolicy{skip: true}, roll)
+	}
+	return consumables.assigned(pass.Monster, pass.Limit, talismanPolicy{factor: pass.TalismanFactor}, roll)
+}
+
+/*
+================
+talismanPolicy
+
+How one assigned pass treats the Collection Book talisman rules. The zero
+value is native: they roll at their authored chance.
+================
+*/
+type talismanPolicy struct {
+	// skip leaves the talisman rules out before they draw.
+	skip bool
+	// factor multiplies their chance; 0 and 1 are native.
+	factor int
+}
+
+/*
+================
+talismanPolicy.active
+
+Whether the policy changes anything. A native pass never asks which rules
+are talismans, so the common kill pays no lookup.
+================
+*/
+func (p talismanPolicy) active() bool {
+	return p.skip || p.factor > 1
+}
+
+/*
+================
+talismanPolicy.threshold
+
+The highest million-roll a rule of this probability admits. A talisman
+rule under a factor scales its chance, capped at a sure drop: the roll is
+below a million, so a threshold of a million admits every roll.
+================
+*/
+func (p talismanPolicy) threshold(probability float32, talisman bool) uint32 {
+	chance := float64(probability)
+	if talisman && p.factor > 1 {
+		chance = min(chance*float64(p.factor), 1)
+	}
+	return uint32(chance * 1e6)
 }
 
 /*
 ================
 assigned
+
+The server's one assigned pass: random groups first, then the fixed rows.
+The talisman policy either leaves the Collection Book talisman rules out
+before they draw, which is what a beta round after the native one asks
+for, or scales their chance on the native round (both port-only, not
+native; see AssignedRound).
 ================
 */
-func (c consumableCatalog) assigned(monster string, limit int, roll func() (uint32, error)) []DropItem {
+func (c consumableCatalog) assigned(monster string, limit int, talismans talismanPolicy, roll func() (uint32, error)) []DropItem {
 	if roll == nil || limit <= 0 {
 		return nil
 	}
 	var out []DropItem
 	for _, r := range c.random[monster] {
+		// Skipping a rule must consume no draw: a skipped talisman would
+		// otherwise shift every later rule's place in the random stream.
+		talisman := talismans.active() && c.talismanGroup(r.Group)
+		if talismans.skip && talisman {
+			continue
+		}
 		v, ok := rollMillion(roll)
 		if !ok {
 			return out
 		}
-		if v > uint32(float64(r.Probability)*1e6) {
+		if v > talismans.threshold(r.Probability, talisman) {
 			continue
 		}
 		n, e := roll()
@@ -342,6 +443,10 @@ func (c consumableCatalog) assigned(monster string, limit int, roll func() (uint
 		if len(out) >= limit {
 			break
 		}
+		talisman := talismans.active() && isTalisman(r.Item)
+		if talismans.skip && talisman {
+			continue
+		}
 		n, e := roll()
 		if e != nil {
 			return out
@@ -352,12 +457,49 @@ func (c consumableCatalog) assigned(monster string, limit int, roll func() (uint
 			if !ok {
 				return out
 			}
-			if chance <= uint32(float64(r.Probability)*1e6) {
+			if chance <= talismans.threshold(r.Probability, talisman) {
 				out = append(out, DropItem{Codename: r.Item, Count: 1, Plus: r.Plus, Assigned: true})
 			}
 		}
 	}
 	return out
+}
+
+/*
+================
+talismanGroup
+
+Whether every member of an assigned group is a Collection Book talisman.
+A group with one non-talisman member is an ordinary reward group and keeps
+rolling: only the Forgotten World's talisman groups are the rule whose
+extra beta rounds have nothing to add. An empty or unknown group is never
+a talisman group.
+================
+*/
+func (c consumableCatalog) talismanGroup(group int) bool {
+	pool := c.groups[group]
+	if len(pool) == 0 {
+		return false
+	}
+	for _, member := range pool {
+		if !isTalisman(member.Codename) {
+			return false
+		}
+	}
+	return true
+}
+
+/*
+================
+isTalisman
+
+Whether the codename is one of the Collection Book's 32 talismans: the
+v1.188 client's own item list, the only place the server names them.
+================
+*/
+func isTalisman(codename string) bool {
+	_, _, ok := collectionbook.Lookup(codename)
+	return ok
 }
 
 // The server's drop-list build sets inventory capacity and category

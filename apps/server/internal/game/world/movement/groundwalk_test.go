@@ -16,6 +16,10 @@ import (
 /*
 ================
 TestGroundRuntimePublishesAcceptedArrivalAndCollision
+
+A blocked walk stops with one fenced 0xB2F5 in both settings. An arrival
+at the goal sends nothing natively (simulation/position_stream.go) and
+one 0xB2F5 with the port-only position stream.
 ================
 */
 func TestGroundRuntimePublishesAcceptedArrivalAndCollision(t *testing.T) {
@@ -23,10 +27,15 @@ func TestGroundRuntimePublishesAcceptedArrivalAndCollision(t *testing.T) {
 		name        string
 		destination int16
 		blocked     bool
-	}{{"open terrain", 60, false}, {"blocked terrain", 190, true}} {
+		stream      bool
+	}{
+		{"open terrain", 60, false, false}, {"blocked terrain", 190, true, false},
+		{"open terrain, position stream", 60, false, true}, {"blocked terrain, position stream", 190, true, true},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			character := clipTestCharacter()
 			rt := testRuntime(character)
+			rt.PositionStream = tc.stream
 			validator := NewWaterValidator(syntheticHeightRoot(t))
 			rt.PathGuard = &PathGuard{Mode: PathGuardEnforce, Validator: validator}
 			rt.ClientClip = &ClientClip{Mode: ClipApply, Validator: validator}
@@ -61,18 +70,23 @@ func TestGroundRuntimePublishesAcceptedArrivalAndCollision(t *testing.T) {
 				}
 				previous = pose.X
 				frames := rt.GroundTickHook()(testStartMs + tick*100)
-				if len(frames) > 0 {
+				if len(frames) > 0 || !directionWorld(rt, character).GroundActive() {
 					terminal = frames
 					break
-				}
-				if !state.GroundActive() {
-					t.Fatal("arrival lost terminal notification")
 				}
 				if *character.World.Spawn.X != 30 {
 					t.Fatal("per-step runtime progress dirtied persisted character")
 				}
 			}
 			state := directionWorld(rt, character)
+			if !tc.blocked && !tc.stream {
+				// Native arrival: the walk ends and nothing is sent.
+				if state.GroundActive() || len(terminal) != 0 || state.Spawn.X != float64(tc.destination) ||
+					*character.World.Spawn.X != state.Spawn.X {
+					t.Fatalf("native arrival state %+v frames=%+v, want the goal persisted and no frame", state, terminal)
+				}
+				return
+			}
 			if state.GroundActive() || len(terminal) != 1 || len(terminal[0].Frames) != 1 {
 				t.Fatalf("terminal state %+v frames=%+v", state, terminal)
 			}
@@ -142,7 +156,7 @@ func TestGroundCollisionStatusStopsAtUnchangedEndpoint(t *testing.T) {
 	from := spawnAt(0x6B4F, 30, 110)
 	to := spawnAt(0x6B4F, 35, 110)
 	rt := &Runtime{ClientClip: &ClientClip{Mode: ClipApply, Validator: &fakeClipValidator{report: ClipReport{Outcome: ClipBlocked, Rest: to, NativeResult: 1}}}}
-	accepted, _, blocked := rt.groundStep(from, simulation.NavOwner{}, to)
+	accepted, _, blocked := rt.groundStep("test:walker", from, simulation.NavOwner{}, to)
 	if accepted != to || !blocked {
 		t.Fatalf("native stop status lost when endpoint unchanged: %+v blocked=%v", accepted, blocked)
 	}
@@ -168,21 +182,21 @@ func TestGroundStepRestsAtObjectContactDespiteEndpointVerdict(t *testing.T) {
 	endpointGuard := &PathGuard{Mode: PathGuardEnforce, Validator: fakePathValidator{PathReport{Verdict: PathEndpointBlocked}}}
 
 	rt := &Runtime{ClientClip: clippedClip, PathGuard: endpointGuard}
-	accepted, _, blocked := rt.groundStep(from, simulation.NavOwner{}, goal)
+	accepted, _, blocked := rt.groundStep("test:walker", from, simulation.NavOwner{}, goal)
 	if accepted != rest || !blocked {
 		t.Fatalf("clipped step did not rest at the contact: %+v blocked=%v", accepted, blocked)
 	}
 
 	arrivedClip := &ClientClip{Mode: ClipApply, Validator: &fakeClipValidator{report: ClipReport{Outcome: ClipArrived, Rest: goal}}}
 	rt = &Runtime{ClientClip: arrivedClip, PathGuard: endpointGuard}
-	accepted, _, blocked = rt.groundStep(from, simulation.NavOwner{}, goal)
+	accepted, _, blocked = rt.groundStep("test:walker", from, simulation.NavOwner{}, goal)
 	if accepted != from || !blocked {
 		t.Fatalf("unconstrained endpoint-blocked step not refused: %+v blocked=%v", accepted, blocked)
 	}
 
 	coverageGuard := &PathGuard{Mode: PathGuardEnforce, Validator: fakePathValidator{PathReport{Verdict: PathNoCoverage}}}
 	rt = &Runtime{ClientClip: clippedClip, PathGuard: coverageGuard}
-	accepted, _, blocked = rt.groundStep(from, simulation.NavOwner{}, goal)
+	accepted, _, blocked = rt.groundStep("test:walker", from, simulation.NavOwner{}, goal)
 	if accepted != from || !blocked {
 		t.Fatalf("coverage refusal of a clipped step not honoured: %+v blocked=%v", accepted, blocked)
 	}

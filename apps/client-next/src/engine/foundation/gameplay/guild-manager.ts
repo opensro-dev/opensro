@@ -55,6 +55,21 @@ export function guildBanRefused( guild: Pick<Guild, "members"> | null, localName
 	return !!member && (member.grade === 0 || member.name === localName);
 }
 
+/*
+================
+guildTransferTargetMissing
+
+5D3EB0 looks the named successor up in the guild roster when the
+transfer is confirmed; absent, it prints
+UIIT_MSG_MLEAVEERR_USERNOTEXIST and sends nothing. The port picks
+the successor from the roster (5F2390), so this is the picked
+member leaving the roster before the confirmation lands.
+================
+*/
+export function guildTransferTargetMissing( guild: Pick<Guild, "members"> | null, memberId: number ): boolean {
+	return !guild?.members.some( m => m.id === memberId );
+}
+
 export type GuildManagerRow =
 	| "create"
 	| "level-up"
@@ -64,6 +79,7 @@ export type GuildManagerRow =
 	| "secede"
 	| "release"
 	| "vote"
+	| "gp-history"
 	| "warehouse";
 
 /*
@@ -89,6 +105,8 @@ function rowLabel( row: GuildManagerRow ): string {
 			return "UIIT_CTL_MASTERRELEASE";
 		case "vote":
 			return "UIIT_CTL_MRELEASE_VOTE";
+		case "gp-history":
+			return "UIIT_STT_GUILD_GP_HISTORY";
 		case "warehouse":
 			return "UIIT_CTL_GUILD_WAREHOUSE";
 	}
@@ -104,7 +122,8 @@ guildManagerRows
 export function guildManagerRows(
 	capabilities: number,
 	guild: Guild | null | undefined,
-	localName: string
+	localName: string,
+	gpHistory: boolean
 ): readonly { readonly row: GuildManagerRow; readonly symbol: string; }[] {
 	if ( !(capabilities & GUILD_CAPABILITY) ) return [];
 	const rows: GuildManagerRow[] = [];
@@ -116,6 +135,11 @@ export function guildManagerRows(
 			...(master ? [ "level-up", "dissolve", "master-leave", "compensation" ] as const : [ "secede" ] as const)
 		);
 		rows.push( guild.votes?.some( v => v.kind === MASTER_RELEASE_VOTE ) ? "vote" : "release" );
+		// Port-only (#3917): the later client's GP usage history read
+		// stands at this manager (the server's 0x7501 gate), offered
+		// only with its Experimental row on; off, the list is
+		// 5D9100's own.
+		if ( gpHistory ) rows.push( "gp-history" );
 		rows.push( "warehouse" );
 	}
 	return rows.map( row => ({ row, symbol: rowLabel( row ) }) );

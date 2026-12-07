@@ -1,52 +1,64 @@
-// Split verbatim from resourcePipeline.mjs (2026-07-28): textdata cluster -
-// text catalogs, worldmap/npcpos rows, message tips, event guide, mall notify.
+/*
+===========================================================================
+
+textResources.mjs - the textdata cluster: text catalogs, worldmap/npcpos
+rows, message tips, event guide, mall notify
+
+Every source is a game path read through the game tree; a catalog's
+sourcePath names it.
+
+===========================================================================
+*/
 import path from "node:path";
 
-import { eventDataDir, publicRoot, readText, textDataDir, toGameRelative, writeJson } from "./resourceIo.mjs";
+import { EVENT_DATA_FOLDER, publicRoot, readGameText, TEXTDATA_FOLDER, writeJson } from "./resourceIo.mjs";
 import { imagePublicPath } from "./cifResources.mjs";
-import { iterateTextDataLines, readLocalizedTextDataRowsSync, stripFullLineComment } from "./textDataIo.mjs";
+import { iterateTextDataLines, readGameLocalizedTextDataRows, stripFullLineComment } from "./textDataIo.mjs";
 import { completeItemText, ITEM_TEXT_COMPLETIONS } from "./itemTextCompletions.mjs";
-import { assertItemNameCoverage } from "./itemNameCoverage.mjs";
+import { assertItemNameCoverage, gameItemDataRows } from "./itemNameCoverage.mjs";
 import { assertEnglishCompletionCoverage, completedEnglish, ENGLISH_COMPLETION_FILES } from "./englishCompletions.mjs";
 import { EXPANDED_BUILD } from "../../lib/expandedBuild.mjs";
 
 export async function buildTextResources() {
 	assertTextEnglishCoverage();
-	const textCatalog = await buildTextCatalog( path.join( textDataDir, "textuisystem.txt" ) );
+	const textCatalog = await buildTextCatalog( `${TEXTDATA_FOLDER}/textuisystem.txt` );
 	completeUiText( textCatalog.entries );
-	const zoneNameCatalog = await buildTextCatalog( path.join( textDataDir, "textzonename.txt" ) );
+	const zoneNameCatalog = await buildTextCatalog( `${TEXTDATA_FOLDER}/textzonename.txt` );
 	// SN_* symbol -> text catalog (textdataname.txt): the world-map overlay
 	// labels resolve their SN_ZONE_* keys through the localized-text manager
-	// twin (sub_796330), seeded from this catalog.
-	const dataNameCatalog = await buildTextCatalog( path.join( textDataDir, "textdataname.txt" ) );
+	// twin (CTextStringManager_GetTextByWString), seeded from this catalog.
+	const dataNameCatalog = await buildTextCatalog( `${TEXTDATA_FOLDER}/textdataname.txt` );
 	completeItemText( dataNameCatalog.entries );
-	assertItemNameCoverage( textDataDir, dataNameCatalog.entries );
+	assertItemNameCoverage( gameItemDataRows(), dataNameCatalog.entries );
 	// worldmap_localinfo.txt rows (native CGlobalDataManager_ParseScriptRecord
 	// case 4): shipped as raw tab-token rows; the browser plane runs the REAL
-	// sub_807cc0 parse fold per row into the 0xcec870 +0x1d8 record map twin.
+	// CWorldMap_LocalInfo_ParseRecordBody parse fold per row into the 0xcec870 +0x1d8 record map twin.
 	const worldMapLocalInfo = await buildWorldMapLocalInfoRows(
-		path.join( textDataDir, "worldmap_localinfo.txt" )
+		`${TEXTDATA_FOLDER}/worldmap_localinfo.txt`
 	);
-	// npcpos.txt rows (native media load @0x00723b34, parser sub_7f22d0 case
+	// npcpos.txt rows (native media load @0x00723b34, parser CGlobalDataManager_LoadTextDataFile case
 	// 0x1d -> the 0xcec870+0x414 CNPCPosData map): shipped as raw tab-token
-	// rows; the quest plane runs the REAL sub_80d9d0 parse fold per row.
-	const npcPosRows = await buildNpcPosRows( path.join( textDataDir, "npcpos.txt" ) );
-	const regionCodeCatalog = await buildRegionCodeCatalog( path.join( textDataDir, "regioncode.txt" ) );
-	const helpTextPath = path.join( textDataDir, "texthelp.txt" );
+	// rows; the quest plane runs the REAL CNpcPositionData_ParseTextRow parse fold per row.
+	const npcPosRows = await buildNpcPosRows( `${TEXTDATA_FOLDER}/npcpos.txt` );
+	const regionCodeCatalog = await buildRegionCodeCatalog( `${TEXTDATA_FOLDER}/regioncode.txt` );
+	const helpTextPath = `${TEXTDATA_FOLDER}/texthelp.txt`;
 	const helpTextCatalog = await buildTextCatalog( helpTextPath );
 	completeGuideTitles( helpTextCatalog.entries );
 	const messageTipTextEntries = await buildStrictEnglishTextEntries( helpTextPath );
 	const messageTipCatalog = await buildMessageTipCatalog(
-		path.join( textDataDir, "messagetipdata.txt" ),
+		`${TEXTDATA_FOLDER}/messagetipdata.txt`,
 		helpTextCatalog,
 		messageTipTextEntries
 	);
 	const eventGuideCatalog = await buildEventGuideCatalog(
-		path.join( textDataDir, "gameguidedata.txt" ),
+		`${TEXTDATA_FOLDER}/gameguidedata.txt`,
 		helpTextCatalog,
 		messageTipTextEntries
 	);
-	const mallNotifyData = await buildMallNotifyData( path.join( eventDataDir, "mall_notify.txt" ) );
+	const mallNotifyData = await buildMallNotifyData( `${EVENT_DATA_FOLDER}/mall_notify.txt` );
+	const eventInterfaceData = await buildEventInterfaceData(
+		`${EVENT_DATA_FOLDER}/event_interface.txt`
+	);
 	await writeJson( path.join( publicRoot, "assets", "text", "textuisystem.en.json" ), textCatalog );
 	await writeJson( path.join( publicRoot, "assets", "text", "textzonename.en.json" ), zoneNameCatalog );
 	await writeJson( path.join( publicRoot, "assets", "text", "textdataname.en.json" ), dataNameCatalog );
@@ -54,7 +66,7 @@ export async function buildTextResources() {
 	if ( EXPANDED_BUILD ) {
 		await writeJson(
 			path.join( publicRoot, "assets", "data", "worldmap-mapinfo.json" ),
-			await buildWorldMapInfoRows( path.join( textDataDir, "worldmap_mapinfo.txt" ) )
+			await buildWorldMapInfoRows( `${TEXTDATA_FOLDER}/worldmap_mapinfo.txt` )
 		);
 	}
 	await writeJson( path.join( publicRoot, "assets", "data", "npcpos.json" ), npcPosRows );
@@ -63,6 +75,7 @@ export async function buildTextResources() {
 	await writeJson( path.join( publicRoot, "assets", "text", "messagetips.en.json" ), messageTipCatalog );
 	await writeJson( path.join( publicRoot, "assets", "data", "event-guide-catalog.json" ), eventGuideCatalog );
 	await writeJson( path.join( publicRoot, "assets", "data", "mall-notify.json" ), mallNotifyData );
+	await writeJson( path.join( publicRoot, "assets", "data", "event-interface.json" ), eventInterfaceData );
 	return {
 		textCatalog,
 		zoneNameCatalog,
@@ -73,11 +86,12 @@ export async function buildTextResources() {
 		helpTextCatalog,
 		messageTipCatalog,
 		eventGuideCatalog,
-		mallNotifyData
+		mallNotifyData,
+		eventInterfaceData
 	};
 }
 async function buildTextCatalog( sourcePath ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const completionFile = englishCompletionFileOf( sourcePath );
 	const entries = {};
 
@@ -101,7 +115,7 @@ async function buildTextCatalog( sourcePath ) {
 	}
 
 	return {
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		language: "en",
 		entries
 	};
@@ -163,9 +177,16 @@ export function completeGuideTitles( entries ) {
 	return entries;
 }
 
-// Product localization disambiguations for regional NPC shop groups where official English
-// omitted Chinese vs European distinctions present in Korean, Chinese, Japanese, and Vietnamese.
+// Corrections to defective shipped English, applied over the shipped cell.
+// - Regional NPC shop groups: official English omitted the Chinese vs
+//   European distinction the Korean, Chinese, Japanese and Vietnamese carry.
+// - UIIT_CTL_MENU_CAMERASET (#4512): the Option window's camera tab (native
+//   0x5c9f19 resolves it into tab slot 2). v1.150 ships "Set time" in the
+//   English cell, while every other cell of the row names the camera page.
+//   The later client corrected the row itself: v1.696 textuisystem_800.txt
+//   row 796 reads "View", its own English, taken here.
 export const UI_TEXT_COMPLETIONS = Object.freeze( {
+	UIIT_CTL_MENU_CAMERASET: "View",
 	SN_STORE_SMITH_GROUP1: "Purchase/sell/repair Chinese weapon",
 	SN_STORE_SMITH_EU_GROUP1: "Purchase/sell/repair European weapon",
 	SN_STORE_ARMOR_GROUP1: "Purchase/sell/repair Chinese protector for men",
@@ -174,6 +195,51 @@ export const UI_TEXT_COMPLETIONS = Object.freeze( {
 	SN_STORE_ARMOR_EU_GROUP2: "Purchase/sell/repair European protector for women",
 	SN_STORE_ACCESSORY_GROUP1: "Purchase/sell Chinese goods",
 	SN_STORE_ACCESSORY_EU_GROUP1: "Purchase/sell European goods"
+} );
+
+// The later client's brightness rows (#3908): v1.696 textuisystem_200.txt
+// rows 100-104 and 107 (the five steps of the video page's brightness spin
+// and its section title), plus textuisystem_1000.txt row 923
+// (UIIT_STT_LUMINOSITY, the label the v1.150-authored video layout already
+// names at GDR_OPT_VIDEO_ST_BR). v1.150 ships neither the rows nor the
+// behaviour, so the built catalog has no value for these keys at all.
+// Applied only when the built value has no ASCII letters, so a shipped
+// row wins over the completion. The later client's own English for the
+// section title reads "Set Brigntness"; the typo is fixed, not copied
+// (UIIT_STT_LUMINOSITY's shipped English is already "Set Brightness").
+export const BRIGHTNESS_TEXT_COMPLETIONS = Object.freeze( {
+	UIIT_STT_LUMINOSITY: "Set Brightness",
+	UILM_TEXT_BRIGHT: "Set Brightness",
+	UILM_TEXT_BRIGHT_FIRST: "Very dark",
+	UILM_TEXT_BRIGHT_SECOND: "Dark",
+	UILM_TEXT_BRIGHT_THIRD: "Normal",
+	UILM_TEXT_BRIGHT_FORTH: "Bright",
+	UILM_TEXT_BRIGHT_FIFTH: "Very bright"
+} );
+
+// v1.696 SRO Macro system-chat rows (00dade90 / 68ea80 / 68b330). v1.150
+// textuisystem has none of these keys; the product catalog completes them
+// so api.notice({ key }) resolves. English follows the v1.696 English
+// column where present; town-refuse uses the exe key CANUSEMACRO
+// (00dade90 @ 0x00daded9 / 0x00dadf73) — Media.pk2 misspells that row
+// CANTUSEMACRO with empty English, so product English follows the
+// Korean meaning (same wording the port already shipped).
+export const MACRO_NOTICE_UIIT_COMPLETIONS = Object.freeze( {
+	UIIT_STT_SRO_MACRO_SYSTEM_RETURN_TOWN_CANUSEMACRO: "You cannot start the skill/hunting macro in town.",
+	UIIT_STT_SRO_MACRO_SYSTEM_RETURN_TOWN_MACRO_OFF: "The skill/hunting macro is disabled in towns.",
+	UIIT_STT_SRO_MACRO_AUTO_POTION_ON_FAIL:
+		"There is no registered item in auto potion. Please register items and try again.",
+	UIIT_STT_SRO_MACRO_AUTO_HUNTING_TELEPORT_OFF: "You’ve moved out of the map, Hunting Macro will end.",
+	UIIT_STT_SRO_MACRO_SYSTEM_RETURN_TOWN_HP_POTION_EMPTY: "Insufficient HP Potions.  Using Return Scroll.",
+	UIIT_STT_SRO_MACRO_SYSTEM_RETURN_TOWN_MP_POTION_EMPTY: "Insufficient MP Potions.  Using Return Scroll.",
+	UIIT_STT_SRO_MACRO_SYSTEM_RETURN_TOWN_ITEM_DURA: "Item durability has reached 0.  Using Return Scroll.",
+	UIIT_STT_SRO_MACRO_SYSTEM_RETURN_TOWN_NOT_HAMMER: "No Repair Hammer.  Using Return Scroll.",
+	UIIT_STT_SRO_MACRO_SYSTEM_RETURN_TOWN_TIME_OVER: "Auto-Hunt time expired.  Using Return Scroll.",
+	UIIT_STT_SRO_MACRO_SYSTEM_RETURN_TOWN_NOT_REVIVAL_SCROLL: "No Resurrection Scroll.  Using Return Scroll.",
+	UIIT_STT_SRO_MACRO_SYSTEM_RETURN_TOWN_DIE: "Character is dead.  Resurrecting in town.",
+	UIIT_STT_SRO_MACRO_SYSTEM_RETURN_TOWN_ERORR: "Using Return Scroll.",
+	UIIT_STT_SRO_MACRO_SYSTEM_WHAN_POTION: "Using Energy of Life",
+	UIIT_STT_SRO_MACRO_SYSTEM_USE_HAMMER: "Using Repair Hammer"
 } );
 
 // Product correction for defective shipped English, not a claim of native output
@@ -193,12 +259,176 @@ export function completeRestrictionText( entries ) {
 	return entries;
 }
 
+// Rows the v1.150 textuisystem does not ship at all, imported from the
+// v1.696 client's textuisystem (Media textuisystem_4200.txt). Injected
+// only when blank in completeUiText, so a shipped row would win.
+// - NASRUN_WEAR_EXTENSION (row id 4174): the v1.696 client refuses the
+//   Devil's Spirit extension gear aimed at the worn Spirit with this line.
+// - REVERSE_RETRUN_SCROLL (#3903): the v1.696 client adds two reverse
+//   return scroll destinations (a party member, a user-registered
+//   location). In its textuisystem_4300.txt the band ids 4200..4221
+//   ships 20 of these rows, with holes at 4207 and 4214; those 20
+//   English texts below are the later client's own wording,
+//   byte-for-byte. The two keys in the holes
+//   (UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION_INTRODUCTION
+//   and ..._SELECTION_RE_CHECK) are port-written: no native row exists
+//   for the settings window's introduction or its overwrite question.
+// - GOD_LV_EXTENT (#4950): the Dimension Hole tooltip's level line, the
+//   VSRO 1.188 textuisystem.txt line 4476, byte-for-byte (no client reads _1.._7).
+// - GOD_CLASS (#5028): the same block's grade label and its 1..4 star
+//   rows, the same VSRO 1.188 textuisystem.txt, byte-for-byte.
+// - QUESTREWARD (textuisystem_4800.txt row ids 4763-4773) and
+//   QUEST_HELPER_FULL (textuisystem_4500.txt row id 4443): the
+//   reward-selection window's prompts, refusals and value labels, and
+//   the quick quest window's full line (#3920).
+// - PARTY_SUMMON (textuisystem_4600.txt row ids 4528-4537, 4552-4563,
+//   4579 and textuisystem_5500.txt row id 5404): the party summon
+//   window's title, headers, eligibility lines, refusals and leader
+//   lines (#3918). The native key spellings (POSSILBE, IMPOSSILBE,
+//   MGS) are kept as the later client ships them.
+// - The rental item strings (#4240): the later client's tooltip renders
+//   the remainder from the instance's millisecond deadline
+//   (ItemTooltip_BuildLines kind 0x15) with the first, and the expired
+//   state with the second. The native template names its units through
+//   <PARAM_HOUR> / <PARAM_MINUTE>; the completion carries them as %s for
+//   the same tooltipFormat that fills them.
+// - NASRUN awakening (textuisystem rows UIIT_STT_NASRUN_*): the Devil's
+//   Spirit tooltip's basic option header, dormant line, awakening header
+//   and lapsed line (#4384), byte-for-byte, the later client's "awaken" included.
+// - UIIT_MSG_USE_MAGIC_HOLE_CREATE_GATE (the v1.188 client's
+//   textuisystem): the question asked before a Dimension Hole is used,
+//   byte-for-byte.
+// - STORAGE_EXPANSION (textuisystem_4300.txt row ids 4223-4224): the
+//   storage expansion items' use questions (#3904), byte-for-byte,
+//   the later client's "expended" included; USE_ERORR (the later key's
+//   own spelling) is the limit refusal's line, 01:FE.
+export const LATER_UI_TEXT_COMPLETIONS = Object.freeze( {
+	UIIT_MSG_NASRUN_WEAR_EXTENSION_ITEM_NOT_USE: "You cannot use this while you are wearing it.",
+	UIIT_CLT_REVERSE_RETRUN_SCROLL_TO_APPOINT_CHANGE: "Move to certain location at the map.",
+	UIIT_CLT_REVERSE_RETRUN_SCROLL_PARTY_MOVE: "Move to party members.",
+	UIIT_CLT_REVERSE_RETRUN_SCROLL_USER_APPOINT: "Move to the user's set location.",
+	UIIT_PAG_REVERSE_RETRUN_SCROLL_PARTY_MOVE: "Movement of Party Members.",
+	UIIT_MSG_REVERSE_RETRUN_SCROLL_PARTY_MOVE: "Cannot move because the user has left the party.",
+	UIIT_MSG_REVERSE_RETRUN_SCROLL_PARTY_MOVE_1: "A party member is in a location you cannot move to.",
+	UIIT_PAG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION: "User Settings Window",
+	// Port-written (#3903; id 4207 is a hole in the v1.696 band).
+	UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION_INTRODUCTION:
+		"Setting Location: Register current location as user location.\nMovement: Move to registered location.",
+	UIIT_CLT_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION: "Setting Location",
+	UIIT_CLT_REVERSE_RETRUN_SCROLL_USER_MOVE: "Movement",
+	UIIT_PAG_REVERSE_RETRUN_SCROLL_USER_APPOINT_ENROLL: "Location Registration Information Window",
+	UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_APPOINT_ENROLL_INTRODUCTION: "Click button to set location.",
+	UIIT_CLT_REVERSE_RETRUN_SCROLL_USER_APPOINT_BUTTON: "Set location",
+	UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_APPOINT_ENROLL_INTRODUCTION_1: "This location cannot be set.",
+	// Port-written (#3903; id 4214 is a hole in the v1.696 band).
+	UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION_RE_CHECK:
+		"Do you want to delete the existing location and register a new location?",
+	UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION_END: "Location has been set.",
+	UIIT_PAG_REVERSE_RETRUN_SCROLL_USER_APPOINT_MOVE: "Location Movement Information Window.",
+	UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_MOVE_INTRODUCTION: "You may move to the set location on the button.",
+	UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_MOVE_INTRODUCTION_1: "This button does not have a set location.",
+	UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_MOVE_FAIL_1: "Failed to save user location.",
+	UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_MOVE_FAIL_2: "Failed to move to set user location.",
+	UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_MOVE_FAIL_3: "Cannot set location.",
+	UIIT_STT_GOD_LV_EXTENT: "Level : %s",
+	UIIT_STT_GOD_CLASS: "Grade : %s",
+	UIIT_STT_GOD_CLASS_1: "★",
+	UIIT_STT_GOD_CLASS_2: "★★",
+	UIIT_STT_GOD_CLASS_3: "★★★",
+	UIIT_STT_GOD_CLASS_4: "★★★★",
+	UIIT_STT_QUESTREWARD_MSG01: "You must select your reward.",
+	UIIT_STT_QUESTREWARD_MSG02: "Will you take this reward?",
+	UIIT_STT_QUESTREWARD_MSG03: "You cannot select more.",
+	UIIT_STT_QUESTREWARD_MSG04: "You must select all items.",
+	UIIT_STT_QUESTREWARD_GOLD: "Gold",
+	UIIT_STT_QUESTREWARD_EXP: "EXP",
+	UIIT_STT_QUESTREWARD_SP: "SP",
+	UIIT_STT_QUESTREWARD_SPEXP: "SP EXP",
+	UIIT_STT_QUESTREWARD_AP: "AP",
+	UIIT_STT_QUESTREWARD_ERROR: "The reward was not given due to an unknown error.",
+	UIIT_STT_QUESTREWARD_JOBEXP: "JOB EXP",
+	UIIT_CTL_QUEST_HELPER_FULL: "Max. of three quests can be listed in quick window.",
+	UIIT_PAG_PARTY_SUMMON: "Summon Party member",
+	UIIT_STT_PARTY_SUMMON: "Number of Players Allowed: 1-%d",
+	UIIT_STT_PARTY_SUMMON_PERSONNEL: "Current summoned number : %d",
+	UIIT_STT_PARTY_SUMMON_MEMBER_NAME: "Party Member Name",
+	UIIT_STT_PARTY_SUMMON_ENTRANCE: "Eligibility",
+	UIIT_STT_PARTY_SUMMON_LIMIT_TIME: "Time Limit for Entry",
+	UIIT_CTL_PARTY_SUMMON: "Summon",
+	UIIT_CTL_PARTY_SUMMON_POSSILBE: "Possible",
+	UIIT_CTL_PARTY_SUMMON_IMPOSSILBE: "Impossible",
+	UIIT_STT_PARTY_SUMMON_CONFIRM_BOX: "[%s] invites you to the world unknown. Would you like to comply?",
+	UIIT_STT_PARTY_SUMMON_IMPOSSILBE:
+		"The target character cannot be summoned for entry if the character is outside of a town, the number of the players allowed in the dungeon is full, or if the target character does not meet the level requirements for the dungeon, is wearing the Job outfit, using a private store, trading, in a guild war, or on a transport or a vehicle.",
+	UIIT_STT_PARTY_SUMMON_IMPOSSILBE_1:
+		"The target character cannot be summoned for entry if the character is outside of a town.",
+	UIIT_STT_PARTY_SUMMON_IMPOSSILBE_2: "The number of players allowed is at full.",
+	UIIT_STT_PARTY_SUMMON_IMPOSSILBE_3:
+		"The level of the target character does not meet the level requirement for the dungeon.",
+	UIIT_STT_PARTY_SUMMON_IMPOSSILBE_4: "The target character is currently wearing a Job outfit.",
+	UIIT_STT_PARTY_SUMMON_IMPOSSILBE_5: "The target character is using a private store or trading.",
+	UIIT_STT_PARTY_SUMMON_IMPOSSILBE_6: "The target character is on a transport.",
+	UIIT_STT_PARTY_SUMMON_IMPOSSILBE_7: "The target character is in a guild war.",
+	UIIT_STT_PARTY_SUMMON_IMPOSSILBE_8: "The target character is dead.",
+	UIIT_STT_PARTY_SUMMON_IMPOSSILBE_9: "The target character is in the Free PvP mode.",
+	UIIT_STT_PARTY_SUMMON_WAIT_ERR: "The summoning request is currently pending.",
+	UIIT_STT_PARTY_SUMMON_BUTTON: "You must wait for 5 seconds before summoning again.",
+	UIIT_MGS_ERR_PARTY_SUMMON_NOT: "You must be a party leader to use it.",
+	UIIT_STT_PARTY_SUMMON_LIMIT_COUNT: "Entry Remaining",
+	// Forgotten World attendant rows and refusals (#4896): the v1.188
+	// client's textuisystem row 5271 (UIIT_STT_DUNGEON_EXIT) and rows
+	// 5290-5301 (the GOD 0x1Cxx router's lines), byte-for-byte. The recall
+	// window reuses the party summon title and status cells above. The
+	// Dimension Hole's level refusal (#4949) joins them.
+	UIIT_STT_DUNGEON_EXIT: "Exit Dungeon",
+	UIIT_MGS_ERR_GOD_LIMIT_TIME: "Unable to enter instance dungeon, because re-entering time limit is not over.",
+	UIIT_MGS_ERR_GOD_LEVEL: "Required level is not reached for entering.",
+	UIIT_MGS_ERR_GOD_TELEPORT_HOLE_NOT_PARTY: "Dimensions Holes can only be used in a party.",
+	UIIT_MSG_PARTYMATCH_RECORD_ERROR_PARTYLEADER: "Only party leader has this option.",
+	UIIT_MGS_ERR_GOD_INS_WORLD: "You already belong to another instance dungeon and cannot enter.",
+	UIIT_MGS_ERR_GOD_DEADSTATE: "Unable to enter while Character is dead.",
+	UIIT_MGS_ERR_GOD_TELEPORT_HOLE_NOT_TOWN: "Dimension Holes cannot be used outside of a town.",
+	UIIT_MGS_ERR_GOD_BATTLE_STATE: "Unable to enter during battle.",
+	UIIT_MGS_ERR_GOD_GUILD: "You cannot enter dungeon during guild or fortress war.",
+	UIIT_MSG_INTERACTION_FAIL_OUT_OF_REQUIRED_NUMBER_FOR_TELEPORT: "Max number is reached therefore unable to enter.",
+	UIIT_MSG_INTERACTION_FAIL_CANT_USE_TELEPORT_WITH_TRADECART: "Cannot teleport while utilizing a transport.",
+	UIIT_STT_RENT_REMNANTS_TIME: "Time Remains: %d %s %d %s",
+	UIIT_STT_RENT_USED_TIME_OVER: "Time Period is over",
+	UIIT_STT_NASRUN_NOT_AWAKE: "This devil's spirit is not awaken.",
+	UIIT_STT_NASRUN_AWAKE_TIME: "Awaken period.",
+	UIIT_STT_NASRUN_AWAKE_TIMEOVER: "Awaken period is over.",
+	UIIT_STT_NASRUN_BASIC_OPTION: "Basic option",
+	// The v1.188 client's Hole use question (textuisystem, byte-for-byte).
+	UIIT_MSG_USE_MAGIC_HOLE_CREATE_GATE: "Will you create the gate to the Forgotten World?",
+	UIIT_STT_STORAGE_EXPANSION_INVENTORY_ADDITION_ITEM_USE:
+		"Inventory will be expended to 32 rooms permanently. Do you want to use it now?",
+	UIIT_STT_STORAGE_EXPANSION_WAREHOUSE_ADDITION_ITEM_USE:
+		"Personal Storage will be expended to 30 rooms permanently. Do you want to use it now?",
+	UIIT_STT_STORAGE_EXPANSION_USE_ERORR: "Limit is reached, unable to use it."
+} );
+
 export function completeUiText( entries ) {
 	completeRestrictionText( entries );
 	// Client 7508C0 requests this key, but v1.150 omits the entire row.
 	// Product completion uses the shipped Shaitan appearance/kill wording.
 	if ( !entries.UIIT_MSG_DEAD_TAHOMET?.trim() ) {
 		entries.UIIT_MSG_DEAD_TAHOMET = "Main shaitan has disappeared from Mt. Roc.";
+	}
+	// Rows the v1.150 data lacks: the SRO Macro system chat (#3907) and
+	// the later client's lines (#3909). Fill-if-blank, so a shipped row wins.
+	for ( const table of [ MACRO_NOTICE_UIIT_COMPLETIONS, LATER_UI_TEXT_COMPLETIONS ] ) {
+		for ( const [key, english] of Object.entries( table ) ) {
+			if ( !entries[key]?.trim() ) {
+				entries[key] = english;
+			}
+		}
+	}
+	// The brightness rows (#3908) apply only when the built value has no
+	// ASCII letters, so a shipped row wins over the completion.
+	for ( const [key, english] of Object.entries( BRIGHTNESS_TEXT_COMPLETIONS ) ) {
+		if ( !/[A-Za-z]/.test( entries[key] ?? "" ) ) {
+			entries[key] = english;
+		}
 	}
 	for ( const [key, english] of Object.entries( UI_TEXT_COMPLETIONS ) ) {
 		if ( key in entries ) {
@@ -213,10 +443,10 @@ export function completeUiText( entries ) {
  * columns mirror the native record-body token stream exactly:
  * id, kind, name x4, eight dwords (mode, pageId, regionX, regionY, posX,
  * posY, sizeW, sizeH/styleIndex), r, g, b, three state bytes - the browser
- * plane feeds them through the REAL sub_807cc0 parse fold.
+ * plane feeds them through the REAL CWorldMap_LocalInfo_ParseRecordBody parse fold.
  */
 async function buildWorldMapLocalInfoRows( sourcePath ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const rows = [];
 
 	for ( const record of splitTextDataRecords( raw ) ) {
@@ -234,7 +464,7 @@ async function buildWorldMapLocalInfoRows( sourcePath ) {
 	return {
 		format: "sro-worldmap-localinfo",
 		version: 1,
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		rows
 	};
 }
@@ -250,7 +480,7 @@ a build that ships another page shows it with no client change.
 ================
 */
 async function buildWorldMapInfoRows( sourcePath ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const rows = [];
 	for ( const record of splitTextDataRecords( raw ) ) {
 		const trimmed = record.trim();
@@ -262,7 +492,7 @@ async function buildWorldMapInfoRows( sourcePath ) {
 	return {
 		format: "sro-worldmap-mapinfo",
 		version: 1,
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		rows
 	};
 }
@@ -270,19 +500,19 @@ async function buildWorldMapInfoRows( sourcePath ) {
 /*
  * npcpos.txt -> raw tab-token rows (comments dropped). The columns mirror
  * the native CNPCPosData record-body token stream exactly: id, regionId,
- * x, y, z (parser sub_80d9d0 @0x0080d9d0 - id/region via sub_9fbec0
- * ParseInt, x/y/z via sub_9fc210 ParseFloat). Native loads the file at
+ * x, y, z (parser CNpcPositionData_ParseTextRow @0x0080d9d0 - id/region via CTextParser_ReadInt
+ * ParseInt, x/y/z via CTextParser_ReadFloat ParseFloat). Native loads the file at
  * media boot ("%stextdata\\npcpos.txt" @0x00723b34, fmt data_c05184) and
- * the sub_7f22d0 case-0x1d walk (@0x007f481f) inserts each record into the
+ * the CGlobalDataManager_LoadTextDataFile case-0x1d walk (@0x007f481f) inserts each record into the
  * data_cec870+0x414 map - the browser quest plane (questPlane.ts) feeds
  * the SAME raw rows through the REAL parse folds into the map twin the
- * minimap quest pass resolves (REAL sub_7e1240).
+ * minimap quest pass resolves (REAL CGlobalDataManager_GetNpcPositionData).
  *
  * (Plain block comment, not JSDoc: the checkJs parser reads the @0x...
  * native offsets above as malformed JSDoc tags - TS1003.)
  */
 async function buildNpcPosRows( sourcePath ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const rows = [];
 
 	for ( const rawLine of raw.split( /\r?\n/ ) ) {
@@ -303,13 +533,29 @@ async function buildNpcPosRows( sourcePath ) {
 	return {
 		format: "sro-npcpos",
 		version: 1,
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		rows
 	};
 }
 
 async function buildRegionCodeCatalog( sourcePath ) {
-	const raw = await readText( sourcePath );
+	return {
+		sourcePath: sourcePath,
+		format: "sro-regioncode",
+		version: 1,
+		...parseRegionCodes( await readGameText( sourcePath ) )
+	};
+}
+
+/*
+================
+parseRegionCodes
+
+regioncode.txt's enabled RN_ rows: entries maps a region id to its code,
+rows lists every row in file order.
+================
+*/
+export function parseRegionCodes( raw ) {
 	const entries = {};
 	const rows = [];
 
@@ -325,7 +571,11 @@ async function buildRegionCodeCatalog( sourcePath ) {
 			continue;
 		}
 
-		entries[String( regionId )] = key;
+		// The client keeps the first row of a repeated id: its region table
+		// insert (sub_721530, called from the regioncode loader sub_722460)
+		// returns the existing entry unchanged. v1.696 names region 22478
+		// both RN_JUPITER_GOD and RN_JUPITER_SEA; the first one stands.
+		entries[String( regionId )] ??= key;
 		rows.push( {
 			regionId,
 			key,
@@ -333,17 +583,11 @@ async function buildRegionCodeCatalog( sourcePath ) {
 		} );
 	}
 
-	return {
-		sourcePath: toGameRelative( sourcePath ),
-		format: "sro-regioncode",
-		version: 1,
-		entries,
-		rows
-	};
+	return { entries, rows };
 }
 
 async function buildStrictEnglishTextEntries( sourcePath ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const entries = {};
 
 	for ( const record of splitTextDataRecords( raw ) ) {
@@ -374,20 +618,21 @@ function englishCompletionFileOf( sourcePath ) {
  * Publication gate: every active row with Korean text has English, from
  * retail, an authored completion, or one of the key-specific layers.
  */
-export function assertTextEnglishCoverage( textDataDirectory = textDataDir ) {
+export function assertTextEnglishCoverage( textDataFolder = TEXTDATA_FOLDER ) {
 	const layers = new Set( [
 		...Object.keys( ITEM_TEXT_COMPLETIONS ),
 		...Object.keys( GUIDE_TITLE_COMPLETIONS ),
-		...Object.keys( UI_TEXT_COMPLETIONS )
+		...Object.keys( UI_TEXT_COMPLETIONS ),
+		...Object.keys( BRIGHTNESS_TEXT_COMPLETIONS )
 	] );
 	for ( const file of ENGLISH_COMPLETION_FILES ) {
-		const rows = readLocalizedTextDataRowsSync( path.join( textDataDirectory, file ) );
+		const rows = readGameLocalizedTextDataRows( `${textDataFolder}/${file}` );
 		assertEnglishCompletionCoverage( file, rows, ( key ) => layers.has( key ) );
 	}
 }
 
 async function buildEventGuideCatalog( sourcePath, helpTextCatalog, strictEnglishEntries ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const rows = [];
 	const rowsById = {};
 	const eventRowsByState = {};
@@ -437,7 +682,7 @@ async function buildEventGuideCatalog( sourcePath, helpTextCatalog, strictEnglis
 	}
 
 	return {
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		format: "sro-gameguidedata",
 		version: 1,
 		eventCategoryId: 50000,
@@ -448,7 +693,7 @@ async function buildEventGuideCatalog( sourcePath, helpTextCatalog, strictEnglis
 }
 
 async function buildMessageTipCatalog( sourcePath, helpTextCatalog, englishTextEntries ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const rows = [];
 	const rowsById = {};
 	const rowsByTextKey = {};
@@ -500,7 +745,7 @@ async function buildMessageTipCatalog( sourcePath, helpTextCatalog, englishTextE
 	}
 
 	return {
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		textSourcePath: helpTextCatalog.sourcePath,
 		format: "sro-messagetipdata",
 		version: 1,
@@ -513,7 +758,7 @@ async function buildMessageTipCatalog( sourcePath, helpTextCatalog, englishTextE
 }
 
 async function buildMallNotifyData( sourcePath ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const fields = {};
 
 	for ( const rawLine of raw.split( /\r?\n/ ) ) {
@@ -525,7 +770,7 @@ async function buildMallNotifyData( sourcePath ) {
 	}
 
 	return {
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		format: "sro-mall-notify",
 		version: 1,
 		open: parseBooleanFlag( fields.Open, false ),
@@ -538,6 +783,80 @@ async function buildMallNotifyData( sourcePath ) {
 		mallSellingTime: fields.Mall_SellingTime ?? "",
 		rawFields: fields
 	};
+}
+
+// CIFEventInterface_LoadLayout (546B50) reads the event gate layout file
+// (type 0 in OnCreate, 547750) as Key = "value" lines; an Open of 0 or a
+// missing file kills the window before it is seen. The published shape is
+// the one the client decodeEventInterfaceLayout accepts; the PC-room and
+// winter files ride import_vsro_event_interface.py in the same shape.
+export function buildEventInterfaceLayout( fields ) {
+	return {
+		open: parseBooleanFlag( fields.Open, true ),
+		titleFont: parseInteger( fields.TitleFont, 0 ),
+		titleColor: parseEventColor( fields.TitleColor ),
+		titlePosition: parseEventInts( fields.TitlePosition, 2, [ 0, 0 ] ),
+		title: decodeRetailEscapes( fields.TitleString ?? "" ),
+		titleCode: fields.TitleStringCode ?? "",
+		textFont: parseInteger( fields.TextFont, 0 ),
+		textColor: parseEventColor( fields.TextColor ),
+		textPosition: parseEventInts( fields.TextPosition, 2, [ 0, 0 ] ),
+		textMargin: parseInteger( fields.TextMargin, 5 ),
+		text: decodeRetailEscapes( fields.TextString ?? "" ),
+		textCode: fields.TextStringCode ?? "",
+		picBg: fields.PicBG ? imagePublicPath( fields.PicBG ) : undefined,
+		picButton: fields.PicButton ? imagePublicPath( fields.PicButton ) : undefined,
+		buttonRect: fields.ButtonPosition ?
+			parseEventInts( fields.ButtonPosition, 4, undefined ) :
+			undefined
+	};
+}
+
+async function buildEventInterfaceData( sourcePath ) {
+	const raw = await readGameText( sourcePath );
+	const fields = {};
+
+	for ( const rawLine of raw.split( /\r?\n/ ) ) {
+		const parsed = parseQuotedKeyValue( rawLine );
+		if ( !parsed ) {
+			continue;
+		}
+		fields[parsed.key] = parsed.value;
+	}
+
+	return {
+		sourcePath: sourcePath,
+		format: "sro-event-interface",
+		version: 1,
+		layout: buildEventInterfaceLayout( fields )
+	};
+}
+
+// Colors are authored "a,r,g,b" in 0..255; the client takes [r,g,b,a] 0..1.
+function parseEventColor( value ) {
+	if ( !value ) {
+		return [ 1, 1, 1, 1 ];
+	}
+
+	const parts = value.split( "," ).map( v => parseInteger( v.trim(), 255 ) );
+	if ( parts.length !== 4 ) {
+		return [ 1, 1, 1, 1 ];
+	}
+
+	return [ parts[1] / 255, parts[2] / 255, parts[3] / 255, parts[0] / 255 ];
+}
+
+function parseEventInts( value, count, fallback ) {
+	if ( !value ) {
+		return fallback;
+	}
+
+	const parts = value.split( "," ).map( v => Number.parseInt( v.trim(), 10 ) );
+	if ( parts.length !== count || parts.some( n => !Number.isFinite( n ) ) ) {
+		return fallback;
+	}
+
+	return parts;
 }
 
 function parseQuotedKeyValue( rawLine ) {

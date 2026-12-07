@@ -13,7 +13,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readZipEntries } from "../helpers/zip-reader.mjs";
 import { createHash } from "node:crypto";
-const { createDiagnosticUpload, diagnosticUploadBudget } = await import(
+const { createDiagnosticUpload, diagnosticUploadBudget, diagnosticValue } = await import(
 	"../../src/engine/runtime/bug-report/archive.ts"
 );
 const OPTIONS = { id: "BR-261007-0125-52FC", clip: { start: 3, end: 8 }, maxBytes: 2 * 1024 * 1024 };
@@ -81,6 +81,21 @@ function fixture() {
 		} )
 	};
 }
+
+test("the shared report replacer keeps bigint, Map, Set and binary values serializable", () => {
+	// Bare JSON.stringify throws on the bigint; every report stringify goes
+	// through diagnosticValue (archive.ts), so none of them can.
+	const text = JSON.stringify( {
+		sessionId: 9007199254740993n,
+		seen: new Map( [ [ "a", 1 ] ] ),
+		tags: new Set( [ "x" ] ),
+		bytes: new Uint8Array( 3 )
+	}, diagnosticValue );
+	assert.equal(
+		text,
+		'{"sessionId":"9007199254740993","seen":{"a":1},"tags":["x"],"bytes":"[Uint8Array: 3 bytes]"}'
+	);
+});
 
 test("shared diagnostic ZIP preserves replay clocks and cast IDs, omitting private fields", async () => {
 	const input = fixture(), before = JSON.stringify( input );
@@ -231,6 +246,21 @@ test("a report keeps the inventory journal's slot rows", async () => {
 	input["state.json"] = JSON.stringify( { gameplay: { inventory: [], inventoryJournal: journal } } );
 	const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );
 	assert.deepEqual( documents["state.json"].gameplay.inventoryJournal, journal );
+});
+
+test("a report keeps the speed, effect, mount and buff journals (#3508)", async () => {
+	const input = fixture();
+	const journals = {
+		speedJournal: [ 1000, 7, 55, 55, 40, 100 ],
+		effectJournal: [ 900, 0xb419, 7, 3, 100 ],
+		mountJournal: [ 0, 0, 800, 55 ],
+		buffJournal: [ 7, 3, 100, 1, 900, 50 ]
+	};
+	input["state.json"] = JSON.stringify( { gameplay: { inventory: [], ...journals } } );
+	const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );
+	for ( const [field, journal] of Object.entries( journals ) ) {
+		assert.deepEqual( documents["state.json"].gameplay[field], journal, field );
+	}
 });
 
 test("a browser without raw DEFLATE still sends a bounded stored ZIP", async t => {
@@ -387,4 +417,181 @@ test("every closed movement refusal code survives receipt error, sample gameplay
 		timelineEvents.slice( MOVEMENT_ERROR_CODES.length + 1 ).map( event => event.refusal ),
 		MOVEMENT_ERROR_CODES.map( code => code === "Movement rejected" ? "movement-rejected" : code )
 	);
+});
+
+/*
+================
+assetSample
+================
+*/
+function assetSample( t, jobs ) {
+	return { t, phase: "character-select", queue: { phase: "running", error: null, available: 0, jobs } };
+}
+
+test("assets.json reaches the uploaded ZIP, rebuilt from typed fields alone (#1975)", async () => {
+	const input = fixture();
+	input["assets.json"] = JSON.stringify( {
+		note: "n",
+		current: assetSample( 9, [] ),
+		samples: [
+			assetSample( 1, [ {
+				id: 4,
+				path: "/assets/world/region.bundle",
+				decode: "frontend-world",
+				ageMs: 30000,
+				state: "cancelling",
+				result: null,
+				extra: "PRIVATE_EXTRA"
+			}, {
+				id: 5,
+				path: "https://x/PRIVATE_URL?token=PRIVATE_TOKEN",
+				decode: "bytes",
+				ageMs: 1,
+				state: "loading",
+				result: null
+			} ] ),
+			{ t: 2, phase: "PRIVATE PHASE", queue: { phase: "failed", error: "PRIVATE_ERROR", available: 3, jobs: [] } }
+		]
+	} );
+	const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );
+	const assets = documents["assets.json"];
+	assert.ok( assets, "the member is in the shared ZIP" );
+	assert.doesNotMatch( JSON.stringify( assets ), /PRIVATE_/ );
+	assert.deepEqual( assets.samples[0].queue.jobs[0], {
+		id: 4,
+		path: "/assets/world/region.bundle",
+		decode: "frontend-world",
+		ageMs: 30000,
+		state: "cancelling",
+		result: null
+	} );
+	assert.equal( assets.samples[0].queue.jobs[1].path, null );
+	assert.equal( assets.samples[1].phase, null );
+	assert.equal( assets.samples[1].queue.failed, true );
+	assert.equal( assets.current.t, 9 );
+});
+
+test("an oversized asset history is trimmed oldest first, never refused", async () => {
+	const input = fixture();
+	const job = ( id ) => ({
+		id,
+		path: `/assets/packs/${createHash( "sha256" ).update( String( id ) ).digest( "hex" )}.bin`,
+		decode: "bytes",
+		ageMs: id,
+		state: "loading",
+		result: null
+	});
+	input["assets.json"] = JSON.stringify( {
+		samples: Array.from(
+			{ length: 72 },
+			( _, i ) => assetSample( i, Array.from( { length: 24 }, ( _, j ) => job( i * 24 + j ) ) )
+		)
+	} );
+	const blob = await createDiagnosticUpload( input, { ...OPTIONS, maxBytes: 8192 } );
+	assert.ok( blob.size <= 8192 );
+	const { documents } = await readZip( blob );
+	const samples = documents["assets.json"].samples;
+	assert.ok( samples.length > 0 && samples.length < 72 );
+	assert.equal( samples.at( -1 ).t, 71, "the newest sample is kept" );
+	assert.ok( documents["manifest.json"].omissions.some( line => line.startsWith( "assets.json: dropped" ) ) );
+});
+
+test("assets.json shares the store's counters as numbers and nothing else", async () => {
+	const input = fixture();
+	const sample = assetSample( 1, [] );
+	sample.queue.store = {
+		hits: 40,
+		misses: 7,
+		writes: 12,
+		skipped: "PRIVATE_TEXT",
+		errors: 0,
+		evictions: 1,
+		writesStopped: true,
+		budget: 4096,
+		rangeBytes: 900,
+		demandedBytes: 600,
+		resets: 1,
+		failures: { open: 0, has: 2, read: "PRIVATE_COUNT", write: 5, remove: 0, PRIVATE_KEY: 9 },
+		lastFailure: { operation: "write", reason: "too-large", atMs: 1234, message: "PRIVATE_MESSAGE" },
+		extra: "PRIVATE_EXTRA"
+	};
+	// A failure reason outside the enumerated words is dropped whole.
+	const freeText = assetSample( 3, [] );
+	freeText.queue.store = {
+		...sample.queue.store,
+		lastFailure: { operation: "write", reason: "PRIVATE_why", atMs: 1 }
+	};
+	input["assets.json"] = JSON.stringify( { samples: [ sample, assetSample( 2, [] ), freeText ] } );
+	const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );
+	const samples = documents["assets.json"].samples;
+	assert.doesNotMatch( JSON.stringify( samples ), /PRIVATE_/ );
+	assert.deepEqual( samples[0].queue.store, {
+		hits: 40,
+		misses: 7,
+		writes: 12,
+		skipped: null,
+		errors: 0,
+		evictions: 1,
+		budget: 4096,
+		rangeBytes: 900,
+		demandedBytes: 600,
+		resets: 1,
+		failures: { open: 0, has: 2, read: null, write: 5, remove: 0 },
+		lastFailure: { operation: "write", reason: "too-large", atMs: 1234 },
+		writesStopped: true
+	} );
+	assert.equal( samples[1].queue.store, null );
+	assert.equal( samples[2].queue.store.lastFailure, null );
+});
+
+test("assets.json shares the current entry's attempt records, typed fields alone (#4580)", async () => {
+	const input = fixture();
+	input["assets.json"] = JSON.stringify( {
+		note: "n",
+		current: {
+			...assetSample( 9, [] ),
+			requests: [
+				{
+					path: "/assets/packs/world.bin",
+					firstByteMs: -1,
+					durationMs: 15000,
+					bytes: 0,
+					outcome: "stall",
+					note: "PRIVATE_NOTE"
+				},
+				{
+					path: "https://elsewhere.example/x?key=PRIVATE_KEY",
+					firstByteMs: 30,
+					durationMs: 900,
+					bytes: 512,
+					outcome: "PRIVATE_OUTCOME"
+				},
+				{
+					path: "/assets/packs/ui.bin",
+					firstByteMs: 12,
+					durationMs: 40,
+					bytes: 2048,
+					outcome: "http",
+					status: 503
+				}
+			]
+		},
+		samples: [ assetSample( 1, [] ) ]
+	} );
+	const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );
+	const assets = documents["assets.json"];
+	assert.doesNotMatch( JSON.stringify( assets ), /PRIVATE_/ );
+	assert.deepEqual( assets.current.requests, [
+		{
+			path: "/assets/packs/world.bin",
+			firstByteMs: -1,
+			durationMs: 15000,
+			bytes: 0,
+			outcome: "stall",
+			status: null
+		},
+		{ path: null, firstByteMs: 30, durationMs: 900, bytes: 512, outcome: null, status: null },
+		{ path: "/assets/packs/ui.bin", firstByteMs: 12, durationMs: 40, bytes: 2048, outcome: "http", status: 503 }
+	] );
+	assert.equal( "requests" in assets.samples[0], false );
 });

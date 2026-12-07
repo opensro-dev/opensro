@@ -46,6 +46,11 @@ type Definition struct {
 	// serving the client proxies to TransportURL, so every client origin
 	// works unchanged, or the absolute URL of a public transport host.
 	PublicTransportURL string `json:"publicTransportUrl,omitempty"`
+	// PublicAPIURL, when set, is the GameWorld's read-only public API
+	// (SRO_PUBLIC_API_ADDR, a loopback listener). The Agent relays the
+	// public reads a browser makes through its own origin there (#5856:
+	// the in-game Event Schedule); it is never returned to clients.
+	PublicAPIURL string `json:"publicApiUrl,omitempty"`
 }
 
 // AdvertisedTransportURL is the transport reference returned to clients. They
@@ -55,6 +60,21 @@ func (definition Definition) AdvertisedTransportURL() string {
 		return definition.PublicTransportURL
 	}
 	return definition.TransportURL
+}
+
+// TransportEdgeRoute reports whether AdvertisedTransportURL is an edge route
+// ("/shards/<id>") rather than a transport host. The web edge serving the
+// client proxies a route over HTTP and carries no QUIC, so clients dial the
+// socket alone; a host is the GameWorld's own and offers WebTransport. Sent
+// beside the URL so no client infers the form from the string.
+func (definition Definition) TransportEdgeRoute() bool {
+	return isEdgeRoute(definition.AdvertisedTransportURL())
+}
+
+// isEdgeRoute is the one test of the advertised form: a route is a path,
+// a host is an absolute URL (validatePublicTransport admits nothing else).
+func isEdgeRoute(raw string) bool {
+	return strings.HasPrefix(raw, "/")
 }
 
 // Catalog is the single source of truth for shards served by this process.
@@ -170,6 +190,11 @@ func validateDefinition(definition Definition) error {
 	if err := validateEndpoint(definition.ID, "transportUrl", definition.TransportURL); err != nil {
 		return err
 	}
+	if definition.PublicAPIURL != "" {
+		if err := validateEndpoint(definition.ID, "publicApiUrl", definition.PublicAPIURL); err != nil {
+			return err
+		}
+	}
 	if definition.PublicTransportURL != "" {
 		return validatePublicTransport(definition.ID, definition.PublicTransportURL)
 	}
@@ -179,7 +204,7 @@ func validateDefinition(definition Definition) error {
 // validatePublicTransport admits an absolute clean URL or an edge route: a
 // canonical absolute path below the site root, never protocol-relative.
 func validatePublicTransport(shardID, raw string) error {
-	if !strings.HasPrefix(raw, "/") {
+	if !isEdgeRoute(raw) {
 		return validateEndpoint(shardID, "publicTransportUrl", raw)
 	}
 	route, err := url.Parse(raw)

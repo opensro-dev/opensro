@@ -8,11 +8,34 @@ Draw handles and the command interfaces the device owners implement
 
 ===========================================================================
 */
-import type { UiScene } from "@/engine/contracts/ui";
+import type { ActorSceneUpdate } from "@/engine/foundation/rendering/actor-scene-layout";
+import type { UiAnchors, UiScene, UiUploads } from "@/engine/contracts/ui";
 import type { Geometry } from "@/engine/contracts/geometry";
 import type { Disposable, RuntimePhase, Viewport } from "@/engine/contracts/runtime";
 import type { UiTexture } from "@/engine/contracts/texture";
+import type { SocketJobs, SocketReadback } from "@/engine/foundation/rendering/socket-jobs";
+import type { ClothGpuPlan } from "@/engine/foundation/animation/cloth-gpu-plan";
+import type { ClothCommand } from "@/engine/foundation/animation/cloth-schedule";
 // Narrow capabilities: device and queue never leave their owner.
+/*
+================
+SocketChannel
+
+One character renderer's GPU sockets. available: whether queue runs
+jobs (the pipeline is built). queue: this frame's jobs, run at the
+frame's encode; the ticket a later readback names, 0 when refused.
+readback: the newest bones that landed, a frame or more old.
+================
+*/
+export type SocketChannel = {
+	available(): boolean;
+	queue( jobs: SocketJobs<GeometryDraw> ): number;
+	// Copies job's composed world of this frame's encode to buffer at
+	// offset, on encoder; false for an invalid or unknown job.
+	copyWorld?( encoder: GPUCommandEncoder, job: number, buffer: GPUBuffer, offset: number ): boolean;
+	readback(): SocketReadback | null;
+	dispose(): void;
+};
 /*
 ================
 FrameCommands
@@ -98,6 +121,41 @@ tone-maps its unassociated color and composites over the presented UI.
 export interface HdrDraw extends BloomDraw {
 	encodePreview( encoder: GPUCommandEncoder, target: GPUTextureView ): void;
 }
+
+/*
+================
+AmbientOcclusionDraw
+
+The experimental occlusion stage (#2094): view is the blurred factor
+the surfaces sample (their binding 15), stable between resizes;
+encode totals this frame's stored depth into it for the next frame.
+The view is null while the live target has no measurement yet
+(creation, resize, re-enable): the surfaces then keep the white view,
+so the factor is 1 and a fresh target's zero is never sampled.
+================
+*/
+export interface AmbientOcclusionDraw {
+	readonly view: GPUTextureView | null;
+	encode( encoder: GPUCommandEncoder, depth: GPUTextureView ): void;
+}
+/*
+================
+MsaaDraw
+
+The experimental 4x multisampled scene buffers (device/msaa.ts). The
+renderer prepares them per frame; the frame owner names the colour view as
+its scene attachment and resolves into the stage chain's own scene view.
+================
+*/
+export interface MsaaDraw {
+	// The 4x colour the scene pass renders into; its resolveTarget is the
+	// stage chain's own scene view.
+	readonly view: GPUTextureView;
+	// The 4x depth of the scene pass.
+	readonly depth: GPUTextureView;
+	// The samples' minimum into the scene's single-sampled depth.
+	resolveDepth( encoder: GPUCommandEncoder, target: GPUTextureView ): void;
+}
 /*
 ================
 SunShadowOwner
@@ -131,8 +189,13 @@ export interface ExperimentalFrame {
 		resolveDepth( encoder: GPUCommandEncoder ): void;
 	};
 	readonly hdr?: HdrDraw;
+	/** The video page's brightness stage (a native setting, not an
+	 * experiment): the scene's gamma resolve, device/brightness.ts. */
+	readonly brightness?: BloomDraw;
 	readonly sunShadow?: SunShadowOwner;
 	readonly casters?: readonly GeometryDraw[];
+	readonly ao?: AmbientOcclusionDraw;
+	readonly msaa?: MsaaDraw;
 }
 /*
 ================
@@ -146,7 +209,12 @@ export interface DeviceOwner extends Disposable {
 	// when it never does (foundation/assets/texture-variants.ts).
 	textureFeatures(): Promise<readonly string[]>;
 	upscale(): {
-		encodeUpscale( encoder: GPUCommandEncoder, source: GPUTextureView, target: GPUTextureView ): void;
+		encodeUpscale(
+			encoder: GPUCommandEncoder,
+			source: GPUTextureView,
+			target: GPUTextureView,
+			antialias?: boolean
+		): void;
 		encodeDepthUpscale( encoder: GPUCommandEncoder, source: GPUTextureView, target: GPUTextureView ): void;
 	};
 	/** Bracket one frame, from its first preparation to its last submit: a GPU
@@ -163,14 +231,29 @@ export interface DeviceOwner extends Disposable {
 	experimentalVideo( value: import("@/engine/foundation/ui/experimental-options").ExperimentalVideo ): void;
 	bloom( width: number, height: number, enabled: boolean ): BloomDraw | undefined;
 	hdr( width: number, height: number, enabled: boolean ): HdrDraw | undefined;
+	brightness( width: number, height: number, gamma: number ): BloomDraw | undefined;
+	msaa( width: number, height: number, enabled: boolean ): MsaaDraw | undefined;
 	sunShadow(): SunShadowOwner;
+	ambientOcclusion(
+		width: number,
+		height: number,
+		enabled: boolean,
+		camera: import("@/engine/contracts/scene").WorldCamera
+	): AmbientOcclusionDraw | undefined;
 	gpuTiming(): GpuTimingStats | null;
+	/** The queue-work totals counted so far (foundation/rendering/gpu-work.ts). */
+	gpuWork(): import("@/engine/foundation/rendering/gpu-work").GpuWorkTotals;
+	/** The live GPU allocation totals counted so far (foundation/rendering/gpu-allocations.ts). */
+	gpuAllocations(): import("@/engine/foundation/rendering/gpu-allocations").GpuAllocationTotals;
 	portraitTarget( id?: string, width?: number, height?: number ): GPUTextureView;
 	/** A portrait target's last frame as packed RGBA (the 3D viewer's still). */
 	readPortrait( id: string ): Promise<{ width: number; height: number; rgba: Uint8ClampedArray; }>;
 	uiTexture( id: string, image: UiTexture | null ): void;
 	// targetWidth: the frame's physical width, so the UI pass knows its pixels per UI unit.
-	ui( scene: UiScene | null, targetWidth?: number ): readonly UiDraw[];
+	// anchors: the rows and view placed labels name (world-labels.ts).
+	ui( scene: UiScene | null, targetWidth?: number, anchors?: UiAnchors ): readonly UiDraw[];
+	/** What the last UI prepare wrote: quad records and anchor rows (ui.ts). */
+	uiUploads?(): UiUploads;
 	// directional: light along the environment's sun direction this frame
 	// (the 3D viewer's studio light), whatever the Experimental stage says.
 	worldView(
@@ -185,8 +268,14 @@ export interface DeviceOwner extends Disposable {
 	geometry(): GeometryCommands | null;
 	images(): ImageCommands | null;
 	recoverable(): boolean;
+	/** The leg this device's start has reached (foundation/rendering/device-start.ts, #5174). */
+	startStage(): import("@/engine/foundation/rendering/device-start").DeviceStartStage;
 	phase(): RuntimePhase;
 	error(): string | null;
+	/** Record a failure the frame met on this device (device.ts fail): a
+	 * memory refusal becomes recoverable, so the renderer replaces the
+	 * device instead of ending on its own failure (#2866). */
+	fail( error: unknown ): void;
 	commands(): FrameCommands | null;
 	surfaceCommands(): SurfaceCommands | null;
 	format(): GPUTextureFormat;
@@ -198,7 +287,7 @@ SurfaceOwner
 */
 export interface SurfaceOwner extends Disposable {
 	depth(): GPUTextureView;
-	acquire( viewport: Viewport, offscreen?: boolean, scale?: number ): GPUTextureView;
+	acquire( viewport: Viewport, offscreen?: boolean, scale?: number, separateScene?: boolean ): GPUTextureView;
 	frameView(): GPUTextureView;
 	frameDepth(): GPUTextureView;
 	/** Acquire the current swapchain texture only when encoding the final
@@ -220,6 +309,8 @@ FrameOwner
 ================
 */
 export interface FrameOwner {
+	// Bundles recorded so far (frame.ts): walked runs and static block.
+	stats?(): { readonly geometryRecords: number; readonly persistentRecords: number; };
 	draw(
 		view: GPUTextureView,
 		image?: ImageDraw,
@@ -250,8 +341,38 @@ export interface FrameOwner {
 		bloom?: BloomDraw,
 		reflection?: { encode( encoder: GPUCommandEncoder ): void; },
 		experimental?: ExperimentalFrame,
-		presentation?: SurfaceOwner
+		presentation?: SurfaceOwner,
+		persistent?: PersistentWorld
 	): void | Promise<void>;
+}
+
+/*
+================
+PersistentWorld
+
+Port-only, not native (#4692): the static object runs (world.ts
+staticObjectGroup), the same GPU-culled draws every frame. Run k draws
+before the world list's draw at[k], its native place in the draw order.
+The recordings are kept while revision (the runs) and drawRevision
+(DeviceDraw.revision: bindings, pipelines, arguments buffers) hold, so a
+frame touches none of their draws.
+================
+*/
+export interface PersistentWorld extends WorldPersistent {
+	readonly drawRevision: number;
+}
+
+/*
+================
+WorldPersistent
+
+The world's side of PersistentWorld, whose at indexes the world's draws.
+================
+*/
+export interface WorldPersistent {
+	readonly blocks: readonly (readonly GeometryDraw[])[];
+	readonly at: readonly number[];
+	readonly revision: number;
 }
 
 /*
@@ -297,6 +418,12 @@ export interface GeometryDraw {
 	readonly indexCount: number;
 	readonly instanceCount: number;
 	readonly instanceCapacity: number;
+	// A GPU-culled draw (index-cull.ts) takes its counts from these five
+	// words (drawIndexedIndirect) instead of indexCount and instanceCount;
+	// its indexCount stays the capacity, so a bundle that records it never
+	// re-records for a culling change. Null for a direct draw.
+	readonly indirect: GPUBuffer | null;
+	readonly indirectOffset: number;
 }
 // Indexed palettes share the exact source storage supplied at upload. Offsets
 // are matrix indices, one per instance; updateBones requires a monotonic revision
@@ -342,6 +469,146 @@ export interface ParticlePresentation {
 	readonly axes: Float32Array;
 	dirtyStart: number;
 	dirtyEnd: number;
+	// The pass runs the stream's ticks after each birth (particle-shader.ts
+	// advanceTicks), from program's block (particle-gpu-program.ts), drawing
+	// from random (the shared table, particleRandomTable).
+	gpuTicks?: boolean;
+	readonly program?: Float32Array;
+	random?: Float32Array;
+	// The rows whose follow and emitter palette the pass takes from this
+	// frame's GPU transforms (ParticleGpuRows).
+	readonly gpuRows?: ParticleGpuRows;
+	// A graph stream's rows: each row's graph instance (ParticleGraphs), or
+	// -1, whose records of emitter the pass copies on the GPU each frame.
+	readonly graphRows?: ParticleGraphRows;
+	// A graph stream whose rows name their graph frames instead of their
+	// clock and follow (particle-streams.ts writeRetainedRow): the device
+	// keeps its parameters and rows resident and takes them again only
+	// when rowsChanged says the owner rewrote a row since its last
+	// presentation.
+	readonly retained?: boolean;
+	rowsChanged?: boolean;
+}
+/*
+================
+ParticleGraphRows
+================
+*/
+export interface ParticleGraphRows {
+	readonly emitter: number;
+	readonly instances: Int32Array;
+}
+/*
+================
+ParticleGraphStep
+
+One frame's step of a graph instance (device/particle-graph-shader.ts):
+the ticks after last up to target on the graph clock that starts at actor
+tick start, the emission stop in actor seconds, the region shift since the
+last step, the program header scale and the holder transform before it,
+which the ticks run at and the holder follow is measured by. job names
+the holder's GPU socket job on channel (-1: none): the step then takes the
+world this frame's socket pass composes over transform, which stays the
+CPU's placement of a job the pass did not compose.
+================
+*/
+export interface ParticleGraphStep {
+	last: number;
+	target: number;
+	start: number;
+	stop: number;
+	keepRoots: boolean;
+	shiftX: number;
+	shiftZ: number;
+	scale: ArrayLike<number>;
+	transform: Float32Array;
+	job: number;
+	channel: SocketChannel | null;
+}
+/*
+================
+ParticleGraphs
+
+The GPU particle graph executor (device/particle-graphs.ts): instances of
+a model's graph image, stepped each frame by the CPU's lifecycle only.
+================
+*/
+export interface ParticleGraphs {
+	create(
+		image: import("@/engine/foundation/animation/particle-graph-image").ParticleGraphImage,
+		cursor: number
+	): number;
+	step( id: number, step: ParticleGraphStep ): void;
+	release( id: number ): void;
+	// The instance's frame this display frame: its graph time and tick
+	// fraction, which its retained streams' rows read beside the holder
+	// follow its step writes (device/particle-graph-frames.ts).
+	publish( id: number, time: number, fraction: number ): void;
+	// A characters pass's view header (device/particle-graph-frames.ts) and
+	// its return: each pass's retained rows face its own camera.
+	claimView(): number;
+	releaseView( index: number ): void;
+	// Pass index's view matrix this frame, whose camera and y axes its
+	// retained rows face.
+	view( view: Float32Array, index: number ): void;
+	// The instance's frame slot (-1: none) and that slot's generation.
+	slot( id: number ): number;
+	generation( id: number ): number;
+}
+/*
+================
+GraphRibbonLook
+
+A ribbon primitive's look by element age: its emission's lifetime and
+loop, its width frames and rate, its material colour frames (rgba) and
+rate.
+================
+*/
+export interface GraphRibbonLook {
+	readonly lifetime: number;
+	readonly loop: boolean;
+	readonly widths: ArrayLike<number>;
+	readonly fps: number;
+	readonly colors: ArrayLike<number>;
+	readonly colorFps: number;
+}
+/*
+================
+GraphRibbonRequest
+
+A graph ribbon draw's rows this frame (device/particle-ribbon-shader.ts):
+per row its instance, tick fraction, graph time and opacity (its holder
+follow is its instance's graph frame); the primitive's look; the view its
+strips face.
+================
+*/
+export interface GraphRibbonRequest {
+	readonly emitter: number;
+	readonly spline: boolean;
+	readonly points: number;
+	readonly ribbon: GraphRibbonLook;
+	rows: number;
+	readonly instances: Int32Array;
+	readonly fractions: Float32Array;
+	readonly times: Float32Array;
+	readonly opacities: Float32Array;
+	readonly view: Float32Array;
+}
+/*
+================
+ParticleGpuRows
+
+Per row: follows[r], the socket job (channel's) whose composed world is
+the row's follow this frame, and palettes[r], the matrix of palette's GPU
+skin palette that is its emitter palette; -1 keeps the CPU's words. Read
+at the frame's encode, after the skeletal and socket passes wrote them.
+================
+*/
+export interface ParticleGpuRows {
+	readonly follows: Int32Array;
+	readonly palettes: Int32Array;
+	channel: SocketChannel | null;
+	palette: Float32Array | null;
 }
 /*
 ================
@@ -358,14 +625,42 @@ export interface DrawRelease {
 }
 /*
 ================
+GpuBonesRequest
+
+One palette stream's GPU sampling. source is the stream's palette words,
+a slot a pose; a null sample is a CPU-owned slot already written there.
+owners[i] names slot i's skeletal sample (its pose) and versions[i] that
+pose's revision: a sample is evaluated once a revision, however many
+streams, primitives or consumers read it (device/animation.ts).
+================
+*/
+export type GpuBonesRequest = {
+	source: Float32Array;
+	model: import("@/engine/contracts/character").CharacterModel;
+	primitive: import("@/engine/contracts/character").CharacterPrimitive;
+	samples: readonly (import("@/engine/contracts/character").CharacterGpuSample | null)[];
+	owners: readonly object[];
+	versions: ArrayLike<number>;
+	revision: number;
+};
+
+/*
+================
 GeometryCommands
 ================
 */
+// A coalesced range of instance rows, [first, end).
+export interface InstanceRows {
+	first: number;
+	end: number;
+}
 export interface GeometryCommands {
 	// Port-only, not native: coverage-alpha siblings for the fullscreen HDR
 	// scratch target consumed by HdrDraw.encodePreview. Portraits use the
 	// original draws because their UI consumer retains native alpha blending.
 	hdrPreview( draws: readonly GeometryDraw[] ): readonly GeometryDraw[];
+	// Port-only, not native: the MSAA stage's draws for single-sampled passes.
+	singleSampled( draws: readonly GeometryDraw[] ): readonly GeometryDraw[];
 	waterReflection(
 		input: { matrix?: Float32Array; height: number; above: boolean; seconds: number; },
 		draws: readonly GeometryDraw[]
@@ -374,17 +669,45 @@ export interface GeometryCommands {
 	// while the draw is live.
 	releasedDraw?( draw: GeometryDraw ): DrawRelease | undefined;
 	characterShadows?( requests: readonly CharacterShadowRequest[], blob?: ImageDraw ): readonly GeometryDraw[];
-	// Null samples are CPU-owned slots already materialized in source; GPU samples preserve their canonical indices.
-	prepareGpuBones?(
-		source: Float32Array,
-		model: import("@/engine/contracts/character").CharacterModel,
-		primitive: import("@/engine/contracts/character").CharacterPrimitive,
-		samples: readonly (
-			| { readonly clip: import("@/engine/contracts/character").CharacterClip; readonly time: number; }
-			| null
-		)[],
-		revision: number
-	): boolean;
+	// A character renderer's own GPU socket channel (device/socket-pass.ts):
+	// attached actors composed from GPU bones, and bones read back a frame
+	// later. Absent without GPU animation.
+	socketChannel?(): SocketChannel;
+	// The GPU cloth solver (device/cloth-pass.ts): whether it runs, and a
+	// cloth draw's command for this frame on plan's state (false: draw is
+	// not a live cloth draw, nothing queued).
+	clothAvailable?(): boolean;
+	// Rows [first, end) of a character draw take their instance matrices
+	// from matrices, the batch's table, on the GPU (device/placement-pass.ts);
+	// the other row fields and the count stay. False: update the instances.
+	placeInstances?( draw: GeometryDraw, matrices: Float32Array, first: number, end: number ): boolean;
+	// Whether the particle pass runs emitted particles' ticks on the GPU
+	// (device/particle-shader.ts advanceTicks): its pipeline is built.
+	particleTicks?(): boolean;
+	// The GPU particle graph executor, once its pipelines are built; a new
+	// device has a new one, whose instances are its own.
+	particleGraphs?(): ParticleGraphs | undefined;
+	// A graph ribbon draw's strips written on the GPU this frame.
+	graphRibbon?( draw: GeometryDraw, request: GraphRibbonRequest ): void;
+	clothStep?( draw: GeometryDraw, plan: ClothGpuPlan, command: ClothCommand ): boolean;
+	// Queues request's palette (GpuBonesRequest); false leaves it to the CPU.
+	prepareGpuBones?( request: GpuBonesRequest ): boolean;
+	// The frame's render clock, in presentation seconds, before any
+	// prepareGpuBones: clocked layers (LayerClock) are evaluated from it.
+	clockGpuBones?( seconds: number ): void;
+	// The persistent actor records' changes this frame (actor-scene-layout.ts)
+	// and the GPU table every subsystem reads them from.
+	publishActors?( update: ActorSceneUpdate ): void;
+	// GPU visibility and compaction of an opaque character draw's rows
+	// (instance-cull.ts): every row stays drawn-eligible, the GPU counts.
+	cullInstances?( draw: GeometryDraw, radius: number ): boolean;
+	// A culled draw's rows' actor slots (NO_ACTOR_SLOT: placed from its own
+	// instances) at the batch's revision of them; true when the cull pass
+	// places every row from the actor table (instance-cull.ts actors), so
+	// the draw needs no placeInstances.
+	mapActors?( draw: GeometryDraw, slots: Int32Array, revision: number ): boolean;
+	instanceCullAvailable?(): boolean;
+	actorTable?(): GPUBuffer | null;
 	gpuAnimationStats?(): {
 		enabled: boolean;
 		ready: boolean;
@@ -394,6 +717,11 @@ export interface GeometryCommands {
 		streamBytes: number;
 		dispatches: number;
 		poses: number;
+		// GPU-culled character draws and their cull dispatches so far
+		// (instance-cull.ts), and the actor table's slot capacity.
+		culledDraws?: number;
+		cullDispatches?: number;
+		actorSlots?: number;
 	};
 	updateMaterialColors( draw: GeometryDraw, rgb: Float32Array, flags: number ): void;
 	updateTextureFactor( draw: GeometryDraw, rgba: Float32Array ): void;
@@ -405,12 +733,31 @@ export interface GeometryCommands {
 		alphaTest: boolean,
 		enabled: boolean
 	): void;
+	// A rowStates draw's per-row equipment glow, ROW_STATE_FLOATS a row from
+	// row 0: (r, g, b, 0), (u, v, 0, 0). The shader reads them in place of
+	// the uniform's colour and UV; gain, alpha test and enabled stay there.
+	updateRowStates( draw: GeometryDraw, states: Float32Array ): void;
 	updateTextureTransform( draw: GeometryDraw, matrix: Float32Array ): void;
 	updateBones( draw: GeometryDraw, bones: Float32Array, revision?: number ): number;
 	// The draw's instances and palettes come from the particle pass this
 	// frame; the draw has one instance and one joint a slot.
 	presentParticles( draw: GeometryDraw, particles: ParticlePresentation ): void;
 	updateIndices( draw: GeometryDraw, indices: Uint32Array ): void;
+	// GPU-driven terrain culling (index-cull.ts), port-only, not native.
+	// cullDraw makes a draw GPU-culled with room for capacity source indices;
+	// cullSource writes source indices (already offset by their vertex slot)
+	// at index at; cullRanges replaces its candidate ranges (RANGE_WORDS a
+	// range: centre xyz and radius as float bits, source start, count);
+	// cullView gives the frame's frustum and the water mirror's
+	// (prepareViewFrustum planes).
+	cullDraw( draw: GeometryDraw, capacity: number ): void;
+	cullSource( draw: GeometryDraw, at: number, indices: Uint32Array ): void;
+	cullRanges( draw: GeometryDraw, table: Uint32Array, count: number ): void;
+	cullView( main: Float64Array, mirror: Float64Array | null ): void;
+	// An opaque world object draw the GPU culls against sphere (object-cull.ts).
+	cullObject( draw: GeometryDraw, sphere: readonly number[] ): void;
+	// DeviceDraw.revision (PersistentWorld.drawRevision).
+	drawRevision(): number;
 	// ranges are vertex start/count pairs within positions. Without a slot the
 	// positions cover the whole draw; with one (0 included) they are a terrain
 	// layer member's vertices at that vertex offset of the draw.
@@ -425,21 +772,35 @@ export interface GeometryCommands {
 	// Writes a packed vertex stream (14 floats a vertex) at vertex base of a
 	// dynamicVertices draw: a terrain layer member taking its slot.
 	writeVertices( draw: GeometryDraw, base: number, vertices: Float32Array ): void;
+	// Writes cloth stream entries (cloth-stream.ts) from slot first on, into
+	// a draw uploaded with clothStream.
+	writeClothStream( draw: GeometryDraw, first: number, entries: Uint32Array ): void;
 	// Writes a packed vertex stream at vertex base of any draw, keeping no CPU
 	// copy: the caller owns the stream (a terrain layer member's vertices).
 	streamVertices( draw: GeometryDraw, base: number, vertices: Float32Array ): void;
 	// Forgets a dynamicVertices draw's CPU mirror once its positions are final
 	// (a settled frontend scene); a later position or vertex write throws.
 	dropMirror( draw: GeometryDraw ): void;
+	// rows, when given, names the only rows whose values changed since the
+	// last update (a coalesced range); the other rows keep their packed bytes.
 	updateInstances(
 		draw: GeometryDraw,
 		instances: Float32Array,
 		opacity?: Float32Array,
 		appearance?: Float32Array,
 		pointLights?: Float32Array,
-		paletteOffsets?: Uint32Array
+		paletteOffsets?: Uint32Array,
+		rows?: InstanceRows
 	): GeometryDraw;
 	updateTransform( draw: GeometryDraw, transform: Float32Array ): void;
+	// The resident weather drops (weather-particles.ts): records of new drops
+	// at a region's slots, a region's billboard corners (written only when
+	// they change) and the frame's one simulation step.
+	weatherSpawn( region: number, slot: number, records: Uint32Array ): void;
+	weatherCorners( region: number, corners: Float32Array ): void;
+	// false: the step was refused (too many unsubmitted), and the caller
+	// must forget its drops (weather-particles.ts step).
+	weatherStep( step: WeatherStep ): boolean;
 	upload(
 		data: Geometry,
 		texture?: ImageDraw,
@@ -448,6 +809,30 @@ export interface GeometryCommands {
 	): GeometryDraw;
 	release( draw: GeometryDraw ): void;
 }
+/*
+================
+WeatherStep
+
+One weather simulation step (weather.ts, device/weather-particles.ts):
+the view (the native visibility test), the reference and the eye's death
+height, dt with the region rebase (x, z), elapsed whole ms, the fixed
+ticks the drops' frame counters advance, the drift hash seed, the step's
+serial (the birth stamp of the drops spawned for it) and each region's
+live window: its oldest live slot and how many slots from there may hold
+a live drop.
+================
+*/
+export interface WeatherStep {
+	readonly matrix: Float32Array;
+	readonly reference: readonly [number, number, number, number];
+	readonly motion: readonly [number, number, number];
+	readonly elapsedMs: number;
+	readonly ticks: number;
+	readonly seed: number;
+	readonly serial: number;
+	readonly windows: readonly { readonly tail: number; readonly live: number; }[];
+}
+
 /*
 ================
 PreparedWorld
@@ -470,6 +855,8 @@ export interface PreparedWorld {
 	readonly originRegion: number;
 	readonly matrix: Float32Array;
 	readonly draws: readonly GeometryDraw[];
+	// Port-only (#4692): the static object runs (WorldPersistent), not among draws.
+	readonly persistent?: WorldPersistent;
 	readonly environment: Float32Array;
 	readonly sky: boolean;
 }

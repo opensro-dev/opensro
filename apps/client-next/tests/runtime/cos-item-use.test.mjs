@@ -15,7 +15,9 @@ const {
 	armsItemTargetCursor,
 	autoPotionTarget,
 	autoPotionTargetNotice,
-	createCosSelection
+	createCosSelection,
+	isRideStateRefusedItem,
+	spiritExtensionWornNotice
 } = await import(
 	"../../src/engine/foundation/gameplay/cos-item-use.ts"
 );
@@ -468,6 +470,42 @@ test("structure repair carries the current target window GID, including no targe
 	);
 });
 
+test("the fortress shock bomb sends the selected target's GID; other TID3 6 items send none", () => {
+	const bomb = flags( 6, 2 ), firework = flags( 6, 1 );
+	assert.deepEqual(
+		cosItemUseTail( bomb, [], { records: [], targetGid: 0x12345678 } ),
+		Uint8Array.of( 0x78, 0x56, 0x34, 0x12 )
+	);
+	const sent = [], gameplay = createGameplay( frame => sent.push( frame ) );
+	gameplay.bootstrap( {
+		refItemSnapshot: [ { refObjId: 19233, typeFlags: bomb }, { refObjId: 4000, typeFlags: firework } ],
+		equipItems: [
+			{ refObjId: 19233, slot: 21, body: [ 33, 75, 0, 0, 3, 0 ] },
+			{ refObjId: 4000, slot: 22, body: [ 160, 15, 0, 0, 1, 0 ] }
+		]
+	} );
+	gameplay.seed( {
+		gid: 1,
+		refObjId: 1,
+		kind: "local-player",
+		regionId: 257,
+		x: 0,
+		y: 0,
+		z: 0,
+		heading: 0,
+		name: "Owner"
+	} );
+	// No target selected: the native copy still appends the empty target window's zero.
+	gameplay.command( { kind: "item-use", slot: 21 }, 1, undefined );
+	gameplay.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 21, 2, 0, bomb & 255, bomb >>> 8 ) }, 1 );
+	gameplay.command( { kind: "item-use", slot: 22 }, 2, undefined );
+	assert.deepEqual( sent, [
+		{ opcode: 0x75bd, payload: Uint8Array.of( 21, bomb & 255, bomb >>> 8, 0, 0, 0, 0 ) },
+		{ opcode: 0x75bd, payload: Uint8Array.of( 22, firework & 255, firework >>> 8 ) }
+	] );
+	gameplay.dispose();
+});
+
 test("native guild representative selection survives additional soldiers and removal", () => {
 	const selection = createCosSelection(), records = new Map();
 	const first = { ...pet, gid: 100, band: 5 }, second = { ...first, gid: 101 };
@@ -595,6 +633,82 @@ test("automatic companion refusal feedback distinguishes absent, incompatible, r
 	assert.equal( autoPotionTargetNotice( flags( 1, 1 ), [], 0 ), null );
 });
 
+test("the ride-state refusal class is EtcGroup6 subtype 2 only (5608B0, 550200)", () => {
+	assert.equal( isRideStateRefusedItem( flags( 6, 2 ) ), true );
+	assert.equal( isRideStateRefusedItem( flags( 6, 3 ) ), false );
+	assert.equal( isRideStateRefusedItem( flags( 3, 2 ) ), false );
+	assert.equal( isRideStateRefusedItem( flags( 6, 2 ) | 2 ), false );
+});
+
+test("a rider activating a ride-refused item is refused at the press (5608B0)", () => {
+	for ( const mounted of [ true, false ] ) {
+		const sent = [];
+		const gameplay = createGameplay( frame => sent.push( frame ) );
+		const typeFlags = flags( 6, 2 );
+		gameplay.bootstrap( {
+			refItemSnapshot: [ { refObjId: 7553, typeFlags } ],
+			equipItems: [ { refObjId: 7553, slot: 21, body: [ 129, 29, 0, 0, 1, 0 ] } ]
+		} );
+		const local = {
+			gid: 1,
+			refObjId: 1,
+			kind: "local-player",
+			regionId: 257,
+			x: 0,
+			y: 0,
+			z: 0,
+			heading: 0,
+			name: "Owner",
+			...(mounted ? { mountedOn: 77 } : {})
+		};
+		gameplay.seed( local );
+		gameplay.command( { kind: "item-use", slot: 21 }, 1, undefined, local );
+		const keys = (gameplay.take()?.notices ?? []).map( n => n.key );
+		if ( mounted ) {
+			assert.equal( sent.filter( f => f.opcode === 0x75bd ).length, 0, "a rider's refused use was sent" );
+			assert.ok( keys.includes( "UIIT_MSG_SKILL_USE_FAIL_CANT_USEITEM_IN_RIDESTATE" ) );
+		} else {
+			assert.equal( sent.filter( f => f.opcode === 0x75bd ).length, 1, "an on-foot use was refused" );
+			assert.ok( !keys.includes( "UIIT_MSG_SKILL_USE_FAIL_CANT_USEITEM_IN_RIDESTATE" ) );
+		}
+		gameplay.dispose();
+	}
+});
+
+test("a stall-change item's answer names the change it made (755E40)", () => {
+	const sent = [];
+	const gameplay = createGameplay( frame => sent.push( frame ) );
+	const typeFlags = flags( 3, 4 );
+	gameplay.bootstrap( {
+		refItemSnapshot: [ { refObjId: 7553, typeFlags, name: "Stall Bell" } ],
+		equipItems: [ { refObjId: 7553, slot: 21, body: [ 129, 29, 0, 0, 1, 0 ] } ]
+	} );
+	gameplay.seed( {
+		gid: 1,
+		refObjId: 1,
+		kind: "local-player",
+		regionId: 257,
+		x: 0,
+		y: 0,
+		z: 0,
+		heading: 0,
+		name: "Owner"
+	} );
+	gameplay.command( { kind: "item-use", slot: 21 }, 1, undefined );
+	assert.equal( sent.filter( f => f.opcode === 0x75bd ).length, 1 );
+	gameplay.receive(
+		{ opcode: 0xb5bd, payload: Uint8Array.of( 1, 21, 0, 0, typeFlags & 255, typeFlags >>> 8 ) },
+		2
+	);
+	const notice = (gameplay.take()?.notices ?? []).find( n => n.key === "UIIT_MSG_ITEMB_STSTALL_CHAINGE" );
+	assert.ok( notice, "the stall-change line was not printed" );
+	assert.deepEqual( notice.arguments, [ "Stall Bell" ] );
+	// 755E40: the line belongs to the notice window (67D030), not chat.
+	assert.equal( notice.notificationBanner, true );
+	assert.equal( notice.bannerOnly, true );
+	gameplay.dispose();
+});
+
 test("the reverse return scroll carries its chosen point as one byte (6971B0 case 0x1E)", () => {
 	const scroll = flags( 3, 3 );
 	assert.deepEqual( cosItemUseTail( scroll, [], { records: [], reverseChoice: 2 } ), Uint8Array.of( 2 ) );
@@ -607,4 +721,42 @@ test("the reverse return scroll carries its chosen point as one byte (6971B0 cas
 		cosItemUseTail( scroll, [], { records: [], reverseChoice: 7, reverseMapPoint: 258 } ),
 		Uint8Array.of( 7, 2, 1, 0, 0 )
 	);
+});
+
+test("the Devil's Spirit extension gear arms the target cursor and carries the bag slot it lands on", () => {
+	const gear = flags( 13, 16 );
+	assert.equal( armsItemTargetCursor( gear ), true );
+	const source = {
+		slot: 21,
+		refObjId: 90020,
+		typeFlags: gear,
+		quantity: 2,
+		plus: 0,
+		durability: 0,
+		variance: "0",
+		magic: []
+	};
+	const spirit = { ...source, slot: 20, refObjId: 90010, typeFlags: 0x7064, quantity: 1 };
+	assert.deepEqual( companionItemTargetCommand( source, spirit ), { kind: "item-use", slot: 21, targetSlot: 20 } );
+	// A worn slot is no target: the reference server reads the bag alone.
+	assert.equal( companionItemTargetCommand( source, { ...spirit, slot: 4 } ), null );
+	assert.deepEqual( [ ...cosItemUseTail( gear, [], { records: [], targetSlot: 20 } ) ], [ 20 ] );
+	assert.throws( () => cosItemUseTail( gear, [] ), /Drop the gear/ );
+});
+
+test("the extension gear aimed at the worn Spirit is refused with the later client's line (#3909)", () => {
+	const gear = flags( 13, 16 );
+	// The worn Spirit's own type word (3/1/14, TID4 the hat's), as the
+	// avatar storage rows carry it.
+	const wornSpirit = 3 << 2 | 1 << 5 | 14 << 7 | 1 << 11;
+	assert.deepEqual( spiritExtensionWornNotice( gear, wornSpirit ), {
+		key: "UIIT_MSG_NASRUN_WEAR_EXTENSION_ITEM_NOT_USE",
+		value: 0,
+		nativeType: 5
+	} );
+	// Nothing else refuses: another avatar in the Spirit's window, and
+	// another tool on the Spirit itself.
+	assert.equal( spiritExtensionWornNotice( gear, 3 << 2 | 1 << 5 | 13 << 7 | 1 << 11 ), null );
+	assert.equal( spiritExtensionWornNotice( flags( 13, 8 ), wornSpirit ), null );
+	assert.equal( spiritExtensionWornNotice( flags( 13, 12 ), wornSpirit ), null );
 });

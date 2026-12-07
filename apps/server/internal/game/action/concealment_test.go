@@ -35,7 +35,7 @@ learnShipped
 
 Installs a shipped row into the fixture's skill table and the character's
 learned list. The weapon requirement is lifted: these tests are about the
-program, not 58D480.
+program, not the equipment requirement check.
 ==================
 */
 func learnShipped(t *testing.T, rt *Runtime, c *enterworld.Character, id uint32) enterworld.SkillRow {
@@ -57,7 +57,7 @@ func learnShipped(t *testing.T, rt *Runtime, c *enterworld.Character, id uint32)
 	return row
 }
 
-// concealmentFixture is the combat fixture out of battle (58DF20 refuses a
+// concealmentFixture is the combat fixture out of battle (the reference server refuses a
 // hide in battle) with the given rows learned.
 /*
 ================
@@ -161,7 +161,7 @@ func TestStealthEndsOnTheNextCast(t *testing.T) {
 ==================
 TestDamageCancelFollowsTheMasks
 
-5A1612: a hit whose att flags share a bit with skc word 0 ends the hide
+Reference server: a hit whose att flags share a bit with skc word 0 ends the hide
 (chance word 0: every such hit); a hit with other flags does not.
 ==================
 */
@@ -211,7 +211,7 @@ func hasSkillEffect(rt *Runtime, name string, id uint32) bool {
 ==================
 TestRevealLandsAroundTheCasterButNotOnItsParty
 
-58A020 select 26: every character within 100 of the caster gets the dttp
+Around-source select 26: every character within 100 of the caster gets the dttp
 instance, except the caster and the caster's party; one 150 away does not.
 ==================
 */
@@ -266,15 +266,25 @@ func TestPartyInvisibilityCoversCasterAndParty(t *testing.T) {
 ==================
 TestNpcActionEndsTheHide
 
-510262 retires the hide before the NPC request is even validated.
+The reference server retires the hide before the NPC request is even
+validated, and before its busy refusal: a talk refused IM_BUSY during an
+open exchange ends the hide too.
 ==================
 */
 func TestNpcActionEndsTheHide(t *testing.T) {
-	rt, _, c := concealmentFixture(t, rogueStealthID)
-	castSelf(rt, c, rogueStealthID)
-	rt.HandleNpcAction(testDivision, c, wire.NewWriter(8).U32(999).U32(1).Payload())
-	if c.NativeBodyStatus != 0 || hasSkillEffect(rt, c.Name, rogueStealthID) {
-		t.Fatal("an NPC request left the hide on")
+	for _, busy := range []bool{false, true} {
+		rt, _, c := concealmentFixture(t, rogueStealthID)
+		castSelf(rt, c, rogueStealthID)
+		if busy {
+			rt.Exchanges.Open(testDivision, c.Name, "partner")
+		}
+		_, refusal := rt.HandleNpcAction(testDivision, c, wire.NewWriter(8).U32(999).U32(1).Payload())
+		if c.NativeBodyStatus != 0 || hasSkillEffect(rt, c.Name, rogueStealthID) {
+			t.Fatalf("busy %v: an NPC request left the hide on", busy)
+		}
+		if busy && refusal != "an exchange, a stall or a stall visit is open" {
+			t.Fatalf("busy talk: refusal %q, want the IM_BUSY refusal", refusal)
+		}
 	}
 }
 

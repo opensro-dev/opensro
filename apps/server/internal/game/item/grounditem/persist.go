@@ -15,7 +15,6 @@ package grounditem
 // the domain-owned persistence values.
 
 import (
-	"sort"
 	"strconv"
 	"time"
 
@@ -29,26 +28,29 @@ persistedFromItem
 */
 func persistedFromItem(item Item) domain.GroundItemRecord {
 	row := domain.GroundItemRecord{
-		RecordID:          item.RecordID,
-		TradeOwner:        item.TradeOwner,
-		PopulationWorld:   item.Population.World,
-		MagicOptions:      append([]uint64(nil), item.MagicOptions...),
-		TransformRefObjID: item.TransformRefObjID, Summon: domain.CloneCOS(item.Summon),
-		Gid:        item.Gid,
-		RefObjID:   item.RefObjID,
-		Codename:   item.Codename,
-		TypeFlags:  item.TypeFlags,
-		GoldAmount: item.GoldAmount,
-		Plus:       item.Plus,
-		Durability: item.Durability,
-		StackCount: item.StackCount,
-		RegionID:   item.Position.RegionID,
-		X:          item.Position.X,
-		Y:          item.Y,
-		Z:          item.Position.Z,
-		Heading:    item.Heading,
-		OwnerJID:   item.OwnerJID,
-		DroppedBy:  item.DroppedBy,
+		RecordID:        item.RecordID,
+		TradeOwner:      item.TradeOwner,
+		PopulationWorld: item.Population.World,
+		MagicOptions:    append([]uint64(nil), item.MagicOptions...),
+		Data:            item.Data, Summon: domain.CloneCOS(item.Summon),
+		LinkedStorage: domain.CloneCOSContainer(item.LinkedStorage),
+		Gid:           item.Gid,
+		RefObjID:      item.RefObjID,
+		Codename:      item.Codename,
+		TypeFlags:     item.TypeFlags,
+		GoldAmount:    item.GoldAmount,
+		Plus:          item.Plus,
+		Durability:    item.Durability,
+		StackCount:    item.StackCount,
+		RegionID:      item.Position.RegionID,
+		X:             item.Position.X,
+		Y:             item.Y,
+		Z:             item.Position.Z,
+		Heading:       item.Heading,
+		OwnerJID:      item.OwnerJID,
+		DroppedBy:     item.DroppedBy,
+		ForgeBound:    item.ForgeBound,
+		EarnedBought:  item.EarnedBought,
 	}
 	if item.VarianceBits != 0 {
 		row.VarianceBits = strconv.FormatUint(item.VarianceBits, 10)
@@ -72,24 +74,27 @@ func itemFromPersisted(row domain.GroundItemRecord) Item {
 		variance = 0
 	}
 	item := Item{
-		RecordID:          row.RecordID,
-		TradeOwner:        row.TradeOwner,
-		MagicOptions:      append([]uint64(nil), row.MagicOptions...),
-		TransformRefObjID: row.TransformRefObjID, Summon: domain.CloneCOS(row.Summon),
-		Gid:          row.Gid,
-		RefObjID:     row.RefObjID,
-		Codename:     row.Codename,
-		TypeFlags:    row.TypeFlags,
-		GoldAmount:   row.GoldAmount,
-		Plus:         row.Plus,
-		VarianceBits: variance,
-		Durability:   row.Durability,
-		StackCount:   row.StackCount,
-		Position:     Point{RegionID: row.RegionID, X: row.X, Z: row.Z},
-		Y:            row.Y,
-		Heading:      row.Heading,
-		OwnerJID:     row.OwnerJID,
-		DroppedBy:    row.DroppedBy,
+		RecordID:     row.RecordID,
+		TradeOwner:   row.TradeOwner,
+		MagicOptions: append([]uint64(nil), row.MagicOptions...),
+		Data:         row.Data, Summon: domain.CloneCOS(row.Summon),
+		LinkedStorage: domain.CloneCOSContainer(row.LinkedStorage),
+		Gid:           row.Gid,
+		RefObjID:      row.RefObjID,
+		Codename:      row.Codename,
+		TypeFlags:     row.TypeFlags,
+		GoldAmount:    row.GoldAmount,
+		Plus:          row.Plus,
+		VarianceBits:  variance,
+		Durability:    row.Durability,
+		StackCount:    row.StackCount,
+		Position:      Point{RegionID: row.RegionID, X: row.X, Z: row.Z},
+		Y:             row.Y,
+		Heading:       row.Heading,
+		OwnerJID:      row.OwnerJID,
+		DroppedBy:     row.DroppedBy,
+		ForgeBound:    row.ForgeBound,
+		EarnedBought:  row.EarnedBought,
 	}
 	// The ORIGINAL drop timestamp comes back so the fixture TTL continues
 	// across a restart as if it never happened (witnessed red: without this
@@ -127,10 +132,9 @@ func (r *Registry) snapshotLocked() domain.GroundSnapshot {
 			continue
 		}
 		rows := make([]domain.GroundItemRecord, 0, len(items))
-		for _, item := range items {
-			rows = append(rows, persistedFromItem(item))
+		for _, gid := range sortedGids(items) {
+			rows = append(rows, persistedFromItem(items[gid]))
 		}
-		sort.Slice(rows, func(a, b int) bool { return rows[a].Gid < rows[b].Gid })
 		divisions[divisionID] = rows
 	}
 	return domain.GroundSnapshot{Version: domain.GroundSnapshotVersion, GidCounter: r.counter, Divisions: divisions}
@@ -157,6 +161,11 @@ func (r *Registry) Restore(s domain.GroundSnapshot) {
 		r.counter = domain.MaxGroundItemGIDCounter
 	}
 	r.revision++
+	// Rows the snapshot holds but the registry drops (retired
+	// populations, unkeyable gids) are known to no stamp, so the next
+	// commit diffs the whole plane.
+	r.changes = changeJournal{}
+	r.resyncLocked()
 	for divisionID, rows := range s.Divisions {
 		items := make(map[uint32]Item, len(rows))
 		for _, row := range rows {
@@ -179,4 +188,21 @@ func (r *Registry) Restore(s domain.GroundSnapshot) {
 			r.byDivision[divisionID] = items
 		}
 	}
+	// The plane was replaced wholesale: every division a per-division
+	// cache could hold - the ones the registry held and the ones the
+	// snapshot brought alike - takes the new global value as its
+	// stamp, so no division keeps serving its pre-restore copy.
+	if r.divRevisions == nil {
+		r.divRevisions = make(map[string]uint64)
+	}
+	for divisionID := range r.divRevisions {
+		r.divRevisions[divisionID] = r.revision
+	}
+	for divisionID := range r.byDivision {
+		r.divRevisions[divisionID] = r.revision
+	}
+	r.forgetDivisionLogsLocked()
+	// The plane was replaced wholesale, so the earliest owned stamp
+	// may have moved either way: the next peek refreshes it.
+	r.ownerStampStale = true
 }

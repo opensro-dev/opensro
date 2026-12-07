@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-skilltimedeffect.go - timed self effects (5830B0 mode zero)
+skilltimedeffect.go - timed self effects (persistent cast, mode zero)
 
 ===========================================================================
 */
@@ -21,8 +21,8 @@ import (
 ==================
 acceptTimedSelfEffect
 
-5830B0 mode zero releases the cast and creates independent recipient
-instances. 59BB80 releases the root without adding a second cancel packet;
+The persistent cast's mode zero releases the cast and creates independent recipient
+instances. The skill queue releases the root without adding a second cancel packet;
 the recipient's later retirement is B6A0, using its own identity.
 
 Hiding and detection programs (concealment.go) take the same path. Their
@@ -30,11 +30,11 @@ efr kind 1 recipients are installed after the caster's own door; the
 caster itself receives an instance only when its select word names it.
 ==================
 */
-func (rt *Runtime) acceptTimedSelfEffect(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, skill enterworld.SkillRow, now int64, pending *pendingProjectileCast) (OpResult, skillCastDecision) {
+func (rt *Runtime) acceptTimedSelfEffect(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, skill enterworld.SkillRow, now int64, pending *pendingProjectileCast, doors characterDoors) (OpResult, skillCastDecision) {
 	timed := skill.TimedEffect.Pinned && !skill.TimedEffect.Persistent && !skill.TimedEffect.Targeted
 	concealment := skill.Concealment.Pinned && !skill.Concealment.Persistent
 	if !timed && !concealment || skill.ChainSub || cast.HasTarget || cast.HasGroundTarget ||
-		!enterworld.CharacterAlive(snapshot) || !enterworld.SkillLearned(snapshot, skill.ID) {
+		!enterworld.CharacterAlive(snapshot) || !enterworld.SkillUsable(snapshot, skill) {
 		return OpResult{DiagnosticRefusal: "timed-effect-admission-refused"}, skillCastRefused
 	}
 	if rt.skillCastPostureBlocked(division, snapshot, now) || pending == nil && rt.hasOpenSkillCast(division, snapshot.Name) {
@@ -48,11 +48,11 @@ func (rt *Runtime) acceptTimedSelfEffect(division string, c, snapshot *enterworl
 	}
 	if pending == nil && skill.ActionCastingTimeMs > 0 {
 		var refusal uint16
-		if !rt.deps.Update(c, "prepare-timed-effect", func() bool {
-			if !enterworld.CharacterAlive(c) || !enterworld.SkillLearned(c, skill.ID) {
+		if !doors.update(c, "prepare-timed-effect", func() bool {
+			if !enterworld.CharacterAlive(c) || !enterworld.SkillUsable(c, skill) {
 				return false
 			}
-			// 58E2F4 validates replacement before the cast becomes current.
+			// The reference server validates replacement before the cast becomes current.
 			// Its stop request survives a later cancellation of this cast.
 			if !rt.requestSelfEffectReplacement(division, c, skill) {
 				refusal = 0x300c
@@ -76,7 +76,7 @@ func (rt *Runtime) acceptTimedSelfEffect(division string, c, snapshot *enterworl
 	var token uint32
 	if pending != nil {
 		token = pending.token
-		// Native 5835EF clears the current preparation before target/effect
+		// The reference server clears the current preparation before target/effect
 		// validation. Its own packed states must not reject its recipient.
 		rt.clearCurrentSkillCommand(division, c.Name)
 	} else {
@@ -95,8 +95,8 @@ func (rt *Runtime) acceptTimedSelfEffect(division string, c, snapshot *enterworl
 	self := !field && (!area.Present || area.Select&enterworld.SelectCaster != 0)
 	var effects []wire.Frame
 	var refusal uint16
-	if !rt.deps.Update(c, "release-timed-effect", func() bool {
-		if !enterworld.CharacterAlive(c) || !enterworld.SkillLearned(c, skill.ID) {
+	if !doors.update(c, "release-timed-effect", func() bool {
+		if !enterworld.CharacterAlive(c) || !enterworld.SkillUsable(c, skill) {
 			return false
 		}
 		cost, code := rt.offensivePhaseCost(division, c, skill, now, pending)
@@ -122,7 +122,7 @@ func (rt *Runtime) acceptTimedSelfEffect(division string, c, snapshot *enterworl
 			return false
 		}
 		rt.commitOffensivePhaseCost(division, c, skill, cost, now, pending != nil)
-		// Native 4E6330 clamps stored HP before serializing changed vitals.
+		// The reference server clamps stored HP before serializing changed vitals.
 		// Keeping only a projected clamp would restore the lost HP on expiry.
 		rt.clampStoredGaugeToKeeper(division, c)
 		return true
@@ -133,7 +133,7 @@ func (rt *Runtime) acceptTimedSelfEffect(division string, c, snapshot *enterworl
 		return OpResult{DiagnosticRefusal: "timed-effect-release-commit-refused"}, skillCastRefused
 	}
 	if area.Present {
-		rt.installRecipientEffects(division, rt.concealmentRecipients(division, c, area, now), skill, rider, now)
+		rt.installRecipientEffectsThrough(doors.update, division, rt.concealmentRecipients(division, c, area, now), skill, rider, now)
 	}
 	if skill.TimedEffect.PulseArea.Present {
 		rt.trackPulseArea(division, c.Name)
@@ -156,7 +156,7 @@ func (rt *Runtime) acceptTimedSelfEffect(division string, c, snapshot *enterworl
 	// closing B505 after the recovery phase, or the client keeps the
 	// casting aura on the ground. The release already ended action
 	// ownership, so the close must not hold the caster busy.
-	rt.queueDetachedCastClose(division, c.Name, gid, token, now+int64(skill.ActionDurationMs))
+	rt.queueDetachedCastClose(division, c.Name, gid, token, pending.castCloseAtMs(now, skill.ActionCastingTimeMs, int64(skill.ActionDurationMs)))
 	frames = append(frames, private...)
 	frames = append(frames, released...)
 	broadcast = append(broadcast, released...)

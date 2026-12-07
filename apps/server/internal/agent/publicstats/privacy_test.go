@@ -9,6 +9,7 @@ package publicstats
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -52,6 +53,15 @@ func privacyService(f *fixture, token string) *Service {
 		for _, c := range f.chars {
 			if strings.EqualFold(c.Name, name) && c.AccountID == account {
 				c.BreakNotice = on
+				return nil
+			}
+		}
+		return ErrNotOwned
+	}
+	s.src.SetPlusFailNotice = func(account, name string, on bool) error {
+		for _, c := range f.chars {
+			if strings.EqualFold(c.Name, name) && c.AccountID == account {
+				c.PlusFailOptOut = !on
 				return nil
 			}
 		}
@@ -288,10 +298,274 @@ func TestBreakNoticeOptInWritesAtOnce(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer "+testWriteToken)
 	s.Handler().ServeHTTP(rec, request)
 	var own OwnCharactersResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &own); err != nil || len(own.Characters) != 1 || !own.Characters[0].BreakNotice {
+	if err := json.Unmarshal(rec.Body.Bytes(), &own); err != nil || len(own.Characters) != 1 ||
+		own.Characters[0].BreakNotice == nil || !*own.Characters[0].BreakNotice {
 		t.Fatalf("own characters %s %v", rec.Body.String(), err)
 	}
 	if code := put(s, "/v1/accounts/alpha/characters/Kekw/break-notice", "", `{"on":false}`); code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated write = %d", code)
+	}
+}
+
+/*
+================
+TestPlusFailNoticeOptOutWritesAtOnce
+
+#3682's announcement choice is on until the account page turns it off:
+the write carries "on" in its positive sense while the stored field
+is the opt-out, and the owner's list shows the choice at once. The
+route answers exactly like the break notice's: 404 across accounts,
+400 on a malformed body, 401 without the token.
+================
+*/
+func TestPlusFailNoticeOptOutWritesAtOnce(t *testing.T) {
+	f := newFixture()
+	s := privacyService(f, testWriteToken)
+	if code := put(s, "/v1/accounts/beta/characters/kekw/plus-fail-notice", testWriteToken, `{"on":false}`); code != http.StatusNotFound {
+		t.Fatalf("another account's write = %d, want 404", code)
+	}
+	if code := put(s, "/v1/accounts/alpha/characters/kekw/plus-fail-notice", testWriteToken, `{"onn":false}`); code != http.StatusBadRequest {
+		t.Fatalf("malformed body = %d, want 400", code)
+	}
+	ownCharacters := func() OwnCharactersResponse {
+		rec := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet, "/v1/accounts/alpha/characters", nil)
+		request.Header.Set("Authorization", "Bearer "+testWriteToken)
+		s.Handler().ServeHTTP(rec, request)
+		var own OwnCharactersResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &own); err != nil || len(own.Characters) != 1 {
+			t.Fatalf("own characters %s %v", rec.Body.String(), err)
+		}
+		return own
+	}
+	if own := ownCharacters(); own.Characters[0].PlusFailNotice == nil || !*own.Characters[0].PlusFailNotice {
+		t.Fatalf("own characters %+v, want the announcements on by default", own.Characters)
+	}
+	if code := put(s, "/v1/accounts/alpha/characters/kekw/plus-fail-notice", testWriteToken, `{"on":false}`); code != http.StatusNoContent {
+		t.Fatalf("opt out = %d", code)
+	}
+	if !f.chars[0].PlusFailOptOut {
+		t.Fatal("the write left the stored opt-out off")
+	}
+	if own := ownCharacters(); own.Characters[0].PlusFailNotice == nil || *own.Characters[0].PlusFailNotice {
+		t.Fatalf("own characters %+v, want the announcements off at once", own.Characters)
+	}
+	if code := put(s, "/v1/accounts/alpha/characters/kekw/plus-fail-notice", testWriteToken, `{"on":true}`); code != http.StatusNoContent {
+		t.Fatalf("opt back in = %d", code)
+	}
+	if f.chars[0].PlusFailOptOut {
+		t.Fatal("the write left the stored opt-out on")
+	}
+	if code := put(s, "/v1/accounts/alpha/characters/Kekw/plus-fail-notice", "", `{"on":false}`); code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated write = %d", code)
+	}
+}
+
+/*
+================
+TestNoticeSwitchesFollowTheirShardFlags
+
+#4305: a notice setter wiring leaves nil while its shard flag is off
+(public_api.go reads action.AnnouncementsFromEnv), and the service
+answers for that exactly: the write route is not registered (404)
+and the character row sends no field, so the account page hides the
+switch. Each notice follows its own flag, independently.
+================
+*/
+func TestNoticeSwitchesFollowTheirShardFlags(t *testing.T) {
+	ownRow := func(s *Service) map[string]any {
+		rec := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet, "/v1/accounts/alpha/characters", nil)
+		request.Header.Set("Authorization", "Bearer "+testWriteToken)
+		s.Handler().ServeHTTP(rec, request)
+		var own struct {
+			Characters []map[string]any `json:"characters"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &own); err != nil || len(own.Characters) != 1 {
+			t.Fatalf("own characters %s %v", rec.Body.String(), err)
+		}
+		return own.Characters[0]
+	}
+	for _, tc := range []struct {
+		name       string
+		breakOn    bool
+		plusFailOn bool
+	}{
+		{"both flags off", false, false},
+		{"break on, plus fail off", true, false},
+		{"break off, plus fail on", false, true},
+	} {
+		f := newFixture()
+		s := privacyService(f, testWriteToken)
+		if !tc.breakOn {
+			s.src.SetBreakNotice = nil
+		}
+		if !tc.plusFailOn {
+			s.src.SetPlusFailNotice = nil
+		}
+		row := ownRow(s)
+		if _, sent := row["breakNotice"]; sent != tc.breakOn {
+			t.Fatalf("%s: the row sent breakNotice = %v, want sent = %v (%v)", tc.name, sent, tc.breakOn, row)
+		}
+		if _, sent := row["plusFailNotice"]; sent != tc.plusFailOn {
+			t.Fatalf("%s: the row sent plusFailNotice = %v, want sent = %v (%v)", tc.name, sent, tc.plusFailOn, row)
+		}
+		breakCode := put(s, "/v1/accounts/alpha/characters/kekw/break-notice", testWriteToken, `{"on":true}`)
+		if tc.breakOn && breakCode != http.StatusNoContent {
+			t.Fatalf("%s: break-notice write = %d, want 204", tc.name, breakCode)
+		}
+		if !tc.breakOn && breakCode != http.StatusNotFound {
+			t.Fatalf("%s: break-notice write = %d, want 404 (unregistered)", tc.name, breakCode)
+		}
+		plusFailCode := put(s, "/v1/accounts/alpha/characters/kekw/plus-fail-notice", testWriteToken, `{"on":true}`)
+		if tc.plusFailOn && plusFailCode != http.StatusNoContent {
+			t.Fatalf("%s: plus-fail-notice write = %d, want 204", tc.name, plusFailCode)
+		}
+		if !tc.plusFailOn && plusFailCode != http.StatusNotFound {
+			t.Fatalf("%s: plus-fail-notice write = %d, want 404 (unregistered)", tc.name, plusFailCode)
+		}
+	}
+}
+
+/*
+================
+titleGroup
+
+A fake of the game's Contributor title for the route tests: one member's
+accounts and the one that holds the title. An account outside the group
+is no contributor, and a take the save refuses leaves the holder where it
+was.
+================
+*/
+type titleGroup struct {
+	accounts []string
+	holder   string
+	failSave bool
+}
+
+/*
+================
+has
+
+Whether account belongs to the group.
+================
+*/
+func (g *titleGroup) has(account string) bool {
+	for _, id := range g.accounts {
+		if id == account {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
+title
+
+The read the game's registry answers (TitleOf): ok is false for an account
+outside the group.
+================
+*/
+func (g *titleGroup) title(account string) (bool, bool, bool) {
+	if !g.has(account) {
+		return false, false, false
+	}
+	return g.holder == account, false, true
+}
+
+/*
+================
+take
+
+The write the game's registry answers (TakeTitle): an account outside the
+group is ErrNotOwned; a save that is refused returns its own error.
+================
+*/
+func (g *titleGroup) take(account string) error {
+	if !g.has(account) {
+		return ErrNotOwned
+	}
+	if g.failSave {
+		return errors.New("save refused")
+	}
+	g.holder = account
+	return nil
+}
+
+/*
+================
+readTitle
+
+One authenticated read of an account's Contributor title: the status and,
+when it is 200, the decoded answer.
+================
+*/
+func readTitle(t *testing.T, s *Service, account, token string) (int, ContributorTitleResponse) {
+	t.Helper()
+	code, body := authorizedGet(s, "/v1/accounts/"+account+"/contributor-title", token)
+	var out ContributorTitleResponse
+	if code == http.StatusOK {
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return code, out
+}
+
+/*
+================
+TestContributorTitleNeedsTheTokenAndNamesNoOtherAccount
+
+The Contributor title sits behind the privacy token. A read says only
+whether this account carries the title, and its answer holds no other
+account's id; the write moves the title onto the signed-in account (204)
+and the next read shows it. An account that is no contributor answers 404,
+a refused save is 503 and keeps the holder, and with no setter the routes
+are not served at all.
+================
+*/
+func TestContributorTitleNeedsTheTokenAndNamesNoOtherAccount(t *testing.T) {
+	group := &titleGroup{accounts: []string{"alpha", "beta"}, holder: "alpha"}
+	s := privacyService(newFixture(), testWriteToken)
+	s.src.ContributorTitleOf = group.title
+	s.src.TakeContributorTitle = group.take
+	const path = "/v1/accounts/beta/contributor-title"
+	if code, _ := authorizedGet(s, path, ""); code != http.StatusUnauthorized {
+		t.Fatalf("read without a token = %d, want 401", code)
+	}
+	if code := put(s, path, "", ""); code != http.StatusUnauthorized {
+		t.Fatalf("take without a token = %d, want 401", code)
+	}
+	code, body := authorizedGet(s, path, testWriteToken)
+	if code != http.StatusOK || strings.Contains(string(body), "alpha") {
+		t.Fatalf("beta's read = %d %s, want 200 naming no other account", code, body)
+	}
+	if code, out := readTitle(t, s, "beta", testWriteToken); code != http.StatusOK || out.Carries || out.Hidden {
+		t.Fatalf("beta's read = %d %+v, want a contributor without the title", code, out)
+	}
+	if code, _ := readTitle(t, s, "gamma", testWriteToken); code != http.StatusNotFound {
+		t.Fatalf("read by a non-contributor = %d, want 404", code)
+	}
+	if code := put(s, "/v1/accounts/gamma/contributor-title", testWriteToken, ""); code != http.StatusNotFound || group.holder != "alpha" {
+		t.Fatalf("take by a non-contributor = %d (holder %q), want 404 and no move", code, group.holder)
+	}
+	group.failSave = true
+	if code := put(s, path, testWriteToken, ""); code != http.StatusServiceUnavailable || group.holder != "alpha" {
+		t.Fatalf("refused save = %d (holder %q), want 503 and no move", code, group.holder)
+	}
+	group.failSave = false
+	if code := put(s, path, testWriteToken, ""); code != http.StatusNoContent {
+		t.Fatalf("take = %d, want 204", code)
+	}
+	if code, out := readTitle(t, s, "beta", testWriteToken); code != http.StatusOK || !out.Carries {
+		t.Fatalf("read after the take = %d %+v", code, out)
+	}
+	unserved := privacyService(newFixture(), testWriteToken)
+	if code, _ := authorizedGet(unserved, path, testWriteToken); code != http.StatusNotFound {
+		t.Fatalf("read with no setter = %d, want 404 (not served)", code)
+	}
+	if code := put(unserved, path, testWriteToken, ""); code != http.StatusNotFound {
+		t.Fatalf("take with no setter = %d, want 404 (not served)", code)
 	}
 }

@@ -7,7 +7,7 @@ The native renderer draws with one texture stage, configured from the
 resource: CEFEffect_Render (B153A0) sets COLOROP/ARG1/ARG2 and
 ALPHAOP/ARG1/ARG2 from an effect resource (+0x1B0..+0x1C4), and a BSR
 material modifier sets the same six states from its +0x62..+0x67 bytes
-(sub_aed240). This module is the reference the geometry shader mirrors
+(CRTModMtrl_BeginStates). This module is the reference the geometry shader mirrors
 (pipelines.ts): stageColor evaluates stage 0 exactly as the fixed-function
 pipeline defines each op, on rgba values in [0, 1], saturating the result.
 
@@ -129,6 +129,36 @@ export function validTextureStage( stage: TextureStage ): boolean {
 	return opDefined( stage.colorOp, false ) && opDefined( stage.alphaOp, true ) &&
 		argumentDefined( stage.colorArg1 ) && argumentDefined( stage.colorArg2 ) &&
 		argumentDefined( stage.alphaArg1 ) && argumentDefined( stage.alphaArg2 );
+}
+
+/*
+================
+unboundTextureStage
+
+Stage 0 as D3D9 runs it with no texture bound (an effect mesh whose resource
+names no texture: CEFStoredEffect_DeserializeTree reads only the payload
+resource at runtime, so an empty name there is what the draw gets). The
+fixed-function rule: a stage whose COLORARG1 is D3DTA_TEXTURE while the
+stage's texture is NULL is not processed, nor any stage after it, so the
+draw takes CURRENT, the diffuse colour, for colour and alpha (Texture
+Blending, Direct3D 9; wined3d passes such a stage through the same way).
+A stage whose COLORARG1 is not the texture runs as authored; one of its
+other arguments naming the texture has no defined value, and is refused.
+================
+*/
+export function unboundTextureStage( stage: TextureStage ): TextureStage | undefined {
+	if ( (stage.colorArg1 & D3DTA_SELECTMASK) === D3DTA_TEXTURE ) {
+		return {
+			colorOp: D3DTOP_SELECTARG1,
+			colorArg1: D3DTA_DIFFUSE,
+			colorArg2: D3DTA_DIFFUSE,
+			alphaOp: D3DTOP_SELECTARG1,
+			alphaArg1: D3DTA_DIFFUSE,
+			alphaArg2: D3DTA_DIFFUSE
+		};
+	}
+	const reads = [ stage.colorArg2, stage.alphaArg1, stage.alphaArg2 ];
+	return reads.some( arg => (arg & D3DTA_SELECTMASK) === D3DTA_TEXTURE ) ? undefined : stage;
 }
 
 /*

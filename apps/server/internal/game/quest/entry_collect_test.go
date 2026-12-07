@@ -4,7 +4,7 @@
 entry_collect_test.go - collect counts are re-derived at world entry
 
 An in-game report: the quest window said 9 Tiger's grinding teeth while the
-bag held 11. Native gather counts are never stored (91C7F0 / 91D5E0 count
+bag held 11. Native gather counts are never stored (the server's gather missions count
 the held items); a saved count that lags the saved bag must not survive
 world entry, while a kill count, which only the record holds, must.
 
@@ -16,7 +16,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -39,11 +39,12 @@ func nodeValue(t *testing.T, record enterworld.ActiveQuestRecord, tag uint8) uin
 ================
 TestEntryRederivesALaggingCollectCount
 
-The saved record says 9 while 11 teeth are held: entry shows 10 of 10.
+The saved record says 9 while 11 teeth are held: entry shows the held 11,
+the unclamped count the reference server's gather mission reports.
 ================
 */
 func TestEntryRederivesALaggingCollectCount(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := expansionRuntime(t)
 	def := mustQuest(t, rt, "QNO_CH_SPECIAL_1")
 	level, gold := int64(30), int64(0)
@@ -61,8 +62,8 @@ func TestEntryRederivesALaggingCollectCount(t *testing.T) {
 	if err := rt.NormalizeEntryRecords(c); err != nil {
 		t.Fatal(err)
 	}
-	if got := nodeValue(t, c.ActiveQuests[0], 1); got != 10 {
-		t.Fatalf("entry shows %d teeth with 11 held, want 10", got)
+	if got := nodeValue(t, c.ActiveQuests[0], 1); got != 11 {
+		t.Fatalf("entry shows %d teeth with 11 held, want 11", got)
 	}
 }
 
@@ -75,7 +76,7 @@ the four kills the record alone knows.
 ================
 */
 func TestEntryKeepsKillsWhileRederivingItems(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := expansionRuntime(t)
 	def := mustQuest(t, rt, stableQuest)
 	level, gold := int64(10), int64(0)

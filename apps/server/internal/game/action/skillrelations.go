@@ -16,6 +16,8 @@ import (
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -24,7 +26,7 @@ const (
 	playerCombatMaxPenalty   = 200000
 	playerCombatMaxDailyPK   = 15
 	freeBattleAllOpponents   = 5
-	// 528F40's refusal for an attack on the owner's free-battle team.
+	// The native companion refusal for an attack on the owner's free-battle team.
 	companionTeamRefused uint16 = 0x3020
 	freeBattleGroupField        = "itemParam2_2a0"
 )
@@ -38,7 +40,7 @@ reference rather than trusting the inventory row's serialized type flags.
 ================
 */
 func (rt *Runtime) playerRelationEquipment(c *enterworld.Character) (job, cape uint8) {
-	ref, _, ok := (combat.ReqiEquipment{C: c, Items: rt.deps.ItemReferences()}).Item(8)
+	ref, _, ok := (combat.ReqiEquipment{C: c, Items: rt.deps.ItemReferences()}).Item(domain.JobSuitSlot)
 	if !ok || ref.TypeIDs[0] != 3 || ref.TypeIDs[1] != 1 || ref.TypeIDs[2] != 7 {
 		return 0, 0
 	}
@@ -69,7 +71,7 @@ func (rt *Runtime) hostilePlayerEquipment(caster, target *enterworld.Character) 
 ================
 hostilePlayerCapes
 
-4EB320 (CGObjPC_IsHostileTeamOrParty): different capes fight, while cape
+Natively different capes fight, while cape
 five also fights itself.
 ================
 */
@@ -83,7 +85,7 @@ func (rt *Runtime) hostilePlayerCapes(caster, target *enterworld.Character) bool
 ================
 inFreeBattle
 
-CGObjPC_IsInFreeBattle (4959D0): the player wears a free-battle cape, group
+Natively the player is in free battle when it wears a free-battle cape, group
 1..5 (+0x21EC).
 ================
 */
@@ -96,9 +98,9 @@ func (rt *Runtime) inFreeBattle(c *enterworld.Character) bool {
 ================
 companionTeamRefusal
 
-CGObjCOS_ValidateAttackTargetThroughOwner (528F40): a companion never
+Natively a companion never
 strikes a player on its owner's free-battle team. With the owner in free
-battle (CGObjPC_IsInFreeBattle 4959D0, groups 1..5) and its group not the
+battle (groups 1..5) and its group not the
 everyone-opposes group 5, a target in the same group is refused 0x3020
 before the owner's own target check (vtable +0x628) is consulted, so guild
 war, jobs or aggression cannot open a team-mate to the owner's pet.
@@ -117,7 +119,7 @@ func (rt *Runtime) companionTeamRefusal(owner, target *enterworld.Character) uin
 ================
 hostilePlayerJobs
 
-4EB620 (CGObjPC_IsHostileJobType): thieves oppose traders and hunters;
+Natively thieves oppose traders and hunters;
 traders and hunters are allies. Capes take precedence when both wear one.
 ================
 */
@@ -135,12 +137,21 @@ func (rt *Runtime) hostilePlayerJobs(caster, target *enterworld.Character) bool 
 hostilePlayerRelation
 
 The area enemy selector does not acquire neutral bystanders merely because
-a deliberate primary attack could enter the PK branch. 4E23E0 checks criminal
+a deliberate primary attack could enter the PK branch. The native relation predicate checks criminal
 state only after both players meet the normal-world level floor.
 ================
 */
 func (rt *Runtime) hostilePlayerRelation(division string, caster, target *enterworld.Character) bool {
-	if caster == nil || target == nil || caster.ID == target.ID || rt.sharePartyObject(division, caster, target) {
+	if caster == nil || target == nil || caster.ID == target.ID {
+		return false
+	}
+	// A begun Battle Arena match's world has its own relation, the side
+	// test alone, ahead of parties, capes, jobs and PK state
+	// (battlearena_attack.go).
+	if hostile, arena := rt.battleArenaRelation(division, caster, target); arena {
+		return hostile
+	}
+	if rt.sharePartyObject(division, caster, target) {
 		return false
 	}
 	// The flag war's event-world hostility precedes the normal-world
@@ -169,12 +180,17 @@ func (rt *Runtime) hostilePlayerRelation(division string, caster, target *enterw
 ================
 playerSkillRelationAllowed
 
-58D02F..58D14A compares the common relation and each actor's highest relation.
+Natively the common relation and each actor's highest relation are compared.
 Friendly skills cannot cross incompatible job/cape contexts; hostile skills
 cannot attack allies inside the same non-PK context.
 ================
 */
 func (rt *Runtime) playerSkillRelationAllowed(division string, caster, target *enterworld.Character, hostile bool) bool {
+	// In a begun Battle Arena match an enemy takes hostile skills only
+	// and anyone else friendly ones only (battlearena_attack.go).
+	if enemy, arena := rt.battleArenaRelation(division, caster, target); arena {
+		return enemy == hostile
+	}
 	if rt.hostilePlayerRelation(division, caster, target) {
 		return hostile
 	}
@@ -189,29 +205,83 @@ func (rt *Runtime) playerSkillRelationAllowed(division string, caster, target *e
 	return true
 }
 
-// 5293A0's control flags (arg3). A direct attack (58CF1F) passes none; an
-// area selection passes them through CSkillManager_IsHostileTargetEligible
-// (5A1AD0): 3 for a player caster, 1 for any other (a pet).
+// The native attack validation's control flags (arg3). A direct attack passes none; an
+// area selection passes them through the native hostile-target check:
+// 3 for a player caster, 1 for any other (a pet).
 const (
 	// playerAttackIndirect refuses a neutral target the caster is not
-	// already fighting (not in its aggression map, 529610).
+	// already fighting (not in its aggression map).
 	playerAttackIndirect uint8 = 1
 	// playerAttackSparesAggressor refuses an aggressor target (state 1)
-	// to a white caster (state 0), 5295A4.
+	// to a white caster (state 0).
 	playerAttackSparesAggressor uint8 = 2
-	// playerAttackArea and petAttackArea are 5A1AD0's two modes.
+	// playerAttackArea and petAttackArea are the native hostile-target check's two modes.
 	playerAttackArea = playerAttackIndirect | playerAttackSparesAggressor
 	petAttackArea    = playerAttackIndirect
-	// playerAttackFlagRefused stands for 5293A0's flag returns, which
+	// playerAttackFlagRefused stands for the native attack validation's flag returns, which
 	// refuse without writing a code.
 	playerAttackFlagRefused uint16 = 0x3006
 )
 
 /*
 ================
+monsterTargetRefusal
+
+The attack-target validation's monster branch. Body modes come first,
+as for a player target (playerAttackRefusal): a monster in body modes
+2 through 4 (the Pandora box stands untouchable, mode 2) refuses with
+0x3020. Then a job bandit refuses its own side: a thief bandit may be
+struck only by a trader or a hunter, a hunter bandit only by a thief,
+and a player outside job mode (no suit answers state 4) by neither,
+with the generic 0x3006 the validation answers. A Battle Arena world
+runs the arena's check instead (battlearena_attack.go).
+================
+*/
+func (rt *Runtime) monsterTargetRefusal(division string, attacker *enterworld.Character, target monster.Instance, now int64) uint16 {
+	// A Battle Arena world answers with its own check alone
+	// (battlearena_attack.go).
+	if code, arena := rt.battleArenaMonsterRefusal(division, attacker, attacker.NativeBodyStatus, target, now); arena {
+		return code
+	}
+	if monsterBodyProtected(target) {
+		return 0x3020
+	}
+	// A siege object answers with its own check, war or peace
+	// (siege_object_attack.go), before the job bandit test.
+	if code := rt.siegeObjectRefusal(division, attacker, target, now); code != 0 {
+		return code
+	}
+	job, _ := rt.playerRelationEquipment(attacker)
+	if job == 0 {
+		job = enterworld.NoJobClass
+	}
+	if target.JobAttackerRefused(job) {
+		return 0x3006
+	}
+	return 0
+}
+
+/*
+================
+monsterBodyProtected
+
+Whether a direct attack on a monster answers the native 0x3020 refusal: a
+protected body mode (2 through 4, as for a player target) or inert scenery
+(a Magic POP summon flower). This is the attack refusal alone: the victim
+scans and the damage doors exclude inert scenery, never a body mode, so a
+Pandora box stays a candidate and still takes its scripted damage.
+================
+*/
+func monsterBodyProtected(target monster.Instance) bool {
+	return target.InertScenery ||
+		target.BodyStatus >= mercenaryBodyProtectedFirst && target.BodyStatus <= mercenaryBodyProtectedLast
+}
+
+/*
+================
 playerAttackTargetRefusal
 
-5293A0, with the zero control flags supplied by 58CF1F. Both region records
+The native attack validation, with the zero control flags of a direct attack. Both region records
 must permit battle. Party protection precedes cape/job and ordinary PK rules.
 ================
 */
@@ -223,18 +293,33 @@ func (rt *Runtime) playerAttackTargetRefusal(division string, caster, target *en
 ================
 playerAttackRefusal
 
-5293A0 with its control flags. An area strike passes playerAttackArea (a pet
-petAttackArea): a white caster's area spares an aggressor (5295A4), and a
+The native attack validation with its control flags. An area strike passes playerAttackArea (a pet
+petAttackArea): a white caster's area spares an aggressor, and a
 neutral target the caster is not fighting is refused before the PK limits
-(529610). Without them, every area aimed at a monster struck the white
+natively. Without them, every area aimed at a monster struck the white
 players standing in it, made the caster a PK and, because each strike renews
 the client's twenty-second no-Alt window on that player, kept that player
 open to attack indefinitely.
+
+Body modes are judged before the relation chain, as in the reference
+server's attackable check: an untouchable attacker (body mode 2) may not
+attack, and a target in body modes 2 through 4 (the untouchable grace, a
+GM's invincible or invisible mode) refuses with 0x3020. The COS lanes
+judge the same band in cosTargetRefusal and petAttackBodyAllowed.
 ================
 */
 func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterworld.Character, now int64, flags uint8) uint16 {
 	if caster.ID == target.ID {
 		return 0x3006
+	}
+	// A Battle Arena world answers with its own check alone: play, body
+	// modes and sides, none of the chain below (battlearena_attack.go).
+	if code, arena := rt.battleArenaAttackRefusal(division, caster, caster.NativeBodyStatus, target, target.NativeBodyStatus, now); arena {
+		return code
+	}
+	if caster.NativeBodyStatus == untouchableBodyStatus ||
+		target.NativeBodyStatus >= mercenaryBodyProtectedFirst && target.NativeBodyStatus <= mercenaryBodyProtectedLast {
+		return 0x3020
 	}
 	for _, actor := range []*enterworld.Character{caster, target} {
 		at := rt.liveSpawn(simulation.WorldKey(division, actor.Name), actor, now)
@@ -248,6 +333,14 @@ func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterwor
 	}
 	if rt.sharePartyObject(division, caster, target) {
 		return 0x3022
+	}
+	// The fortress war's ally refusal (siege_object_attack.go) precedes
+	// every admitting relation; an area spares an ally silently instead,
+	// through the neutral answers below.
+	if flags&playerAttackIndirect == 0 {
+		if code := rt.fortressAllyRefusal(division, caster, target); code != 0 {
+			return code
+		}
 	}
 	var aggressionWeight uint32
 	for _, weight := range target.Aggressions {
@@ -269,10 +362,10 @@ func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterwor
 	if rt.flagWarHostile(division, caster, target) {
 		return 0
 	}
-	// 529521 admits opposing jobs at once: the suit's job byte is written when
-	// it is worn (CGObjPC_SetJobStateChannel 4E0B20), before its +0x2178
-	// activation runs out. The 0x3019 refusal at 529557 sits behind a second
-	// CGObjPC_IsHostileJobType call that sees the same answer, so it is never
+	// Natively opposing jobs are admitted at once: the suit's job byte is written when
+	// it is worn (the job state channel), before its +0x2178
+	// activation runs out. The native 0x3019 refusal sits behind a second
+	// hostile-job test that sees the same answer, so it is never
 	// sent; the activation only holds the suit on (jobStripRefusal, 0x47).
 	if rt.hostilePlayerJobs(caster, target) {
 		return 0
@@ -280,14 +373,16 @@ func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterwor
 	if flags&playerAttackSparesAggressor != 0 && caster.PVPState() == 0 && target.PVPState() == 1 {
 		return playerAttackFlagRefused
 	}
+	// The native enemy test of the attacker's world comes next and admits
+	// at once, before the aggression map, the level floors and the PK limits.
+	if rt.attackWorldEnemy(division, caster, target) {
+		return 0
+	}
 	if caster.Aggressions[enterworld.ObjectIDForCharacter(target)] != 0 {
 		return 0
 	}
-	// 5294A6 then 529610: an enemy target (aggressor or murderer, both at
-	// level 20) is legal; anything else is neutral, which an area refuses.
-	enemy := caster.Level != nil && *caster.Level >= playerCombatMinimumLevel &&
-		target.Level != nil && *target.Level >= playerCombatMinimumLevel && target.PVPState() != 0
-	if flags&playerAttackIndirect != 0 && !enemy {
+	// Anything that is not an enemy is neutral, which an area refuses.
+	if flags&playerAttackIndirect != 0 {
 		return playerAttackFlagRefused
 	}
 	if caster.Level == nil || *caster.Level < playerCombatMinimumLevel {
@@ -295,12 +390,6 @@ func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterwor
 	}
 	if target.Level == nil || *target.Level < playerCombatMinimumLevel {
 		return 0x3017
-	}
-	// 5294A6 CGObjPC_IsEnemyInWorldContext -> CGObjPC_IsNormalCombatEnemy
-	// (52B6D0): with both players at level 20, an aggressor or murderer
-	// target is a legal enemy, so the attacker's PK limits are not read.
-	if target.PVPState() != 0 {
-		return 0
 	}
 	if caster.PK != nil {
 		if caster.PK.Penalty >= playerCombatMaxPenalty {
@@ -315,16 +404,36 @@ func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterwor
 
 /*
 ================
+attackWorldEnemy
+
+The native attack validation asks the attacker's world controller whether
+the target is an enemy. A fortress (siege) world answers with the fortress
+rule (worldPlayerEnemy): an aggressor or murderer, else any player outside
+the attacker's guild and union while the fortress war runs, with no level
+floor. Every other world answers with the normal combat enemy test: both
+players at level 20 and the target an aggressor or murderer.
+================
+*/
+func (rt *Runtime) attackWorldEnemy(division string, caster, target *enterworld.Character) bool {
+	if world, found := instance.Lookup(instance.ID(domain.CharacterWorldInstance(caster)).Definition()); found && world.Siege() {
+		return rt.worldPlayerEnemy(division, caster, target)
+	}
+	return caster.Level != nil && *caster.Level >= playerCombatMinimumLevel &&
+		target.Level != nil && *target.Level >= playerCombatMinimumLevel && target.PVPState() != 0
+}
+
+/*
+================
 protectedCaravanRefusal
 
-CGObjPC_ValidateProtectedTradeAttack (52B760), between the cape and the
-guild-war relations of 5293A0: a dressed thief may not attack a dressed
+The reference server's protected trade attack check, between the cape and the
+guild-war relations of the native attack validation: a dressed thief may not attack a dressed
 trader whose transport carries a level-1 caravan (0x3024
 CANT_ATTACK_CARAVAN_LEVEL1), and that trader may not attack a thief
 (0x3006).
 
 INFERENCE: v1.188 also requires the trader's opt-in trade-safety state
-(CJobInfo_GetTradeSafetyState 60E4D0, published on 0x34D5 from
+(its trade-safety state, published on 0x34D5 from
 TRADE_SAFETY_NUM). The v1.150 client has no 0x34D5 handler, so that
 mode did not exist; it keeps the 0x3024 text, so the level-1 caravan
 protection itself is read as always on.
@@ -346,9 +455,9 @@ func (rt *Runtime) protectedCaravanRefusal(caster, target *enterworld.Character)
 ================
 levelOneCaravan
 
-A summoned transport carrying trade goods (CGObjPC_AnyCOSCarriesTradeGoods,
-vtable +0x2E8) whose cargo is difficulty tier 1 or below
-(Caravan_GetTradeDifficultyTier 60C330).
+A summoned transport carrying trade goods (vtable +0x2E8)
+whose cargo is difficulty tier 1 or below
+(the native trade difficulty tier).
 ================
 */
 func (rt *Runtime) levelOneCaravan(c *enterworld.Character) bool {

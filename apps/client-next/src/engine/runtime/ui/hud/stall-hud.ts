@@ -17,13 +17,16 @@ and an open stall closes for modification without asking.
 
 ===========================================================================
 */
-import type { StallCommand, StallListing, StallState } from "@/engine/foundation/gameplay/stall";
+import { INSERT_MESSAGE_GEOMETRY } from "@/engine/foundation/ui/insert-message-box";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import type { StallCommand, StallLine, StallListing, StallState } from "@/engine/foundation/gameplay/stall";
 import type { ChatLine } from "@/engine/contracts/gameplay";
+import type { StallNetworkCategory } from "@/engine/foundation/ui/stall-network-categories";
 
 // CIFStallSlot_UpdateContents 0x5B0500 and Clear 0x5B06F0 select these backplates.
 export const STALL_SLOT_IMAGES = {
-	occupied: "/assets/images/Media_extracted/interface/stall/stl_slot_02.png",
-	empty: "/assets/images/Media_extracted/interface/stall/stl_slot_05.png"
+	occupied: nativeImage( "Media/interface/stall/stl_slot_02.ddj" ),
+	empty: nativeImage( "Media/interface/stall/stl_slot_05.ddj" )
 } as const;
 
 // CIFStall_SetTradingState uses byte alpha 128 for a visitor's closed stall.
@@ -39,7 +42,7 @@ The resource file's unpadded icon name is replaced before the window paints.
 */
 export function stallTradingPresentation( owner: boolean, open: boolean ) {
 	return {
-		icon: "/assets/images/Media_extracted/interface/stall/stl_condition_icon_" + (open ? "01" : "02") + ".png",
+		icon: nativeImage( "Media/interface/stall/stl_condition_icon_" + (open ? "01" : "02") + ".ddj" ),
 		status: open ? "UIIT_STT_TRADING_NOW" : "UIIT_STT_STALL_MODIFYING",
 		toggle: open ? "UIIT_STT_END_STALL" : "UIIT_STT_START_STALL",
 		canModify: owner && !open,
@@ -55,6 +58,18 @@ export const STALL_CHAT_LIMIT = 100;
 // CIFChatModule's message textbox retains 50 logical entries (545BE0 / 53A150).
 const STALL_HISTORY_LIMIT = 50;
 const STALL_CHANNEL = 9;
+
+/*
+================
+StallChatEntry
+
+One row of the stall window's chat module: a player's channel-9 line,
+printed "name:text", or one of the stall's own system lines.
+================
+*/
+export type StallChatEntry =
+	| { readonly kind: "chat"; readonly line: ChatLine; }
+	| { readonly kind: "system"; readonly line: StallLine; };
 // CIFStall OnCreate 5A2F76..5A2FA0 configures its display manager: 6px inset,
 // two columns, 206px column pitch and 41px row pitch. Layout 6F3D43..6F3D81
 // adds the inset to the display origin; slot art's final 3px are transparent.
@@ -63,15 +78,40 @@ export const STALL_CELL_PITCH_X = 206;
 export const STALL_CELL_PITCH_Y = 41;
 // 5A1DF0 / 5A1A40: authored edit sizes. Questions use textMessageBoxLayout.
 export const STALL_PROMPT_SIZE = {
-	title: [ 280, 144 ],
-	greeting: [ 420, 144 ],
+	title: INSERT_MESSAGE_GEOMETRY[0].size,
+	greeting: INSERT_MESSAGE_GEOMETRY[1].size,
 	price: [ 308, 148 ]
 } as const;
-// 5A1A40: the price edit takes ten digits, the quantity five.
-const PRICE_DIGITS = 10;
+// 5A1A40: the quantity edit takes five digits.
 const QUANTITY_DIGITS = 5;
-// 5A1D85 -> 5203B0: the native price editor's upper bound.
-const MAX_PRICE = 1000000000;
+// 5A1D85 -> 5203B0: the native price editor's upper bound (ten digits).
+export const STALL_PRICE_LIMIT = 1000000000;
+// Port-only, not native: SRO_RAISED_GOLD_CAPS raises the bound to ten
+// billion, which needs an eleventh digit.
+export const STALL_PRICE_LIMIT_RAISED = 10000000000;
+
+/*
+================
+stallPriceLimit
+
+The price editor's upper bound for the shard's raised-gold-caps rule.
+================
+*/
+export function stallPriceLimit( raisedGoldCaps: boolean ): number {
+	return raisedGoldCaps ? STALL_PRICE_LIMIT_RAISED : STALL_PRICE_LIMIT;
+}
+
+/*
+================
+stallPriceDigits
+
+The price editor's digit width for a cap: ten natively, eleven with the
+raised cap. Both the prompt draft and the published edit control use it.
+================
+*/
+export function stallPriceDigits( limit: number ): number {
+	return String( limit ).length;
+}
 
 export type StallPrompt =
 	| { readonly kind: "title"; readonly text: string; }
@@ -121,6 +161,27 @@ export function stallPromptLive( prompt: StallPrompt, stall: StallState | undefi
 export const STALL_COMBO_LARGE = 41;
 export const STALL_COMBO_MEDIUM = 42;
 export const STALL_COMBO_DEGREE = 43;
+// CIFStallNetwork_OnCreate: CIFComboBox_SetVisibleRowCount( combo, 0xC ) on each.
+export const STALL_COMBO_ROWS = 12;
+// A combo's value before a category is chosen, and the degree combo's "any" row.
+const STALL_SCAN_SELECT = "UIIT_CTL_WARENETWORK_SCAN_SELECT";
+const STALL_SCAN_END = "UIIT_CTL_WARENETWORK_SCAN_END";
+// The level column counts the item's first requirement only when it is the level.
+const REQUIREMENT_LEVEL = 1;
+
+/*
+================
+StallNetworkCombo
+
+One search combo as a stall network window shows it.
+================
+*/
+export interface StallNetworkCombo {
+	readonly id: number;
+	readonly entries: readonly string[];
+	readonly value: string;
+	readonly disabled: boolean;
+}
 
 /*
 ================
@@ -135,6 +196,8 @@ export interface StallNetworkDraft {
 	readonly medium: number;
 	readonly degree: number;
 	readonly combo: number;
+	// The open list's top item (its scroll position).
+	readonly comboFirst: number;
 	readonly row: number;
 	readonly sort: StallNetworkSort;
 	readonly ascending: boolean;
@@ -151,6 +214,7 @@ const EMPTY_NETWORK: StallNetworkDraft = {
 	medium: -1,
 	degree: 0,
 	combo: 0,
+	comboFirst: 0,
 	row: -1,
 	sort: "number",
 	ascending: true
@@ -190,6 +254,59 @@ export function stallNetworkOrder(
 		if ( x === y ) return a - b;
 		return (x < y ? -1 : 1) * (draft.ascending ? 1 : -1);
 	} );
+}
+
+/*
+================
+stallListingLevel
+
+A network row's required level, the one the level column shows and
+sorts by: the item's first requirement when that is the level,
+otherwise 0 (the column stays empty).
+================
+*/
+export function stallListingLevel( row: StallListing ): number {
+	const fields = row.item.tooltip?.fields;
+	return fields?.reqLevelType1 === REQUIREMENT_LEVEL ? fields.requiredLevel ?? 0 : 0;
+}
+
+/*
+================
+stallNetworkCombos
+
+The three search combos (large, medium and degree) with their entries,
+shown value and whether they can open, for both stall network windows
+(the v1.150 one and the port-only v1.696 one). copy resolves a text key.
+================
+*/
+export function stallNetworkCombos(
+	draft: StallNetworkDraft,
+	roots: readonly StallNetworkCategory[] | null,
+	copy: ( key: string ) => string
+): StallNetworkCombo[] {
+	const large = roots?.[draft.large], medium = large?.children[draft.medium];
+	const choose = copy( STALL_SCAN_SELECT ), any = copy( STALL_SCAN_END );
+	const degrees = Array.from( { length: medium?.degrees ?? 0 }, ( _, i ) => String( i + 1 ) );
+	return [
+		{
+			id: STALL_COMBO_LARGE,
+			entries: (roots ?? []).map( row => copy( row.label ) ),
+			value: large ? copy( large.label ) : choose,
+			disabled: !roots
+		},
+		{
+			id: STALL_COMBO_MEDIUM,
+			entries: (large?.children ?? []).map( row => copy( row.label ) ),
+			value: medium ? copy( medium.label ) : choose,
+			disabled: !large
+		},
+		{
+			id: STALL_COMBO_DEGREE,
+			entries: [ any, ...degrees ],
+			value: draft.degree ? String( draft.degree ) : any,
+			disabled: !medium?.degrees
+		}
+	];
 }
 
 /*
@@ -240,24 +357,31 @@ export function stallPromptCommand(
 /*
 ================
 createStallHud
+
+The price editor's cap follows the shard's raised-gold-caps rule; the UI
+sets it again when the world-entry flag arrives.
 ================
 */
-export function createStallHud() {
+export function createStallHud( raisedGoldCaps = false ) {
+	let maxPrice = stallPriceLimit( raisedGoldCaps );
 	let prompt: StallPrompt | null = null;
+	let windowOpen = false;
 	let network = EMPTY_NETWORK;
 	let searchedAt = -Infinity;
 	let chat = "";
 	let chatOwner: number | undefined;
 	let observedLine: ChatLine | undefined;
-	let messages: readonly ChatLine[] = [];
+	let observedLog = 0;
+	let messages: readonly StallChatEntry[] = [];
 	return {
 		/*
 		================
 		observeChat
 
 		5457C0 clears the module when a stall is left. Global chat survives
-		that exit; only newly delivered channel-9 lines belong to this module.
-		Sequence numbers also survive cloned worker snapshots.
+		that exit; only newly delivered channel-9 lines belong to this module,
+		with the stall's own system lines past the last one seen. Sequence
+		numbers also survive cloned worker snapshots.
 		================
 		*/
 		observeChat( stall: StallState | undefined, lines: readonly ChatLine[] ) {
@@ -270,23 +394,30 @@ export function createStallHud() {
 			if ( cleared ) {
 				chat = "";
 				messages = [];
+				observedLog = 0;
 			}
 			const added = owner !== undefined && !same( last ) ?
 				lines.slice( observedLine ? lines.findIndex( same ) + 1 : 0 ).filter( line =>
 					line.channel === STALL_CHANNEL
 				) :
 				[];
-			if ( added.length ) messages = [ ...messages, ...added ].slice( -STALL_HISTORY_LIMIT );
+			const system = owner !== undefined && stall ? stall.log.filter( line => line.sequence > observedLog ) : [];
+			const entries: StallChatEntry[] = [
+				...added.map( line => ({ kind: "chat" as const, line }) ),
+				...system.map( line => ({ kind: "system" as const, line }) )
+			];
+			if ( entries.length ) messages = [ ...messages, ...entries ].slice( -STALL_HISTORY_LIMIT );
 			chatOwner = owner;
 			observedLine = last;
-			return { cleared, appended: added.length > 0 };
+			observedLog = Math.max( observedLog, stall?.logSequence ?? 0 );
+			return { cleared, appended: entries.length > 0 };
 		},
 		/*
 		================
 		messages
 		================
 		*/
-		messages(): readonly ChatLine[] {
+		messages(): readonly StallChatEntry[] {
 			return messages;
 		},
 		/*
@@ -337,7 +468,18 @@ export function createStallHud() {
 		================
 		*/
 		toggleCombo( combo: number ) {
-			network = { ...network, combo: network.combo === combo ? 0 : combo };
+			network = { ...network, combo: network.combo === combo ? 0 : combo, comboFirst: 0 };
+		},
+		/*
+		================
+		scrollCombo
+
+		Moves the open list by whole items; the drawing clamps it to the
+		list's range (comboListLayout).
+		================
+		*/
+		scrollCombo( delta: number, range: number ) {
+			network = { ...network, comboFirst: Math.max( 0, Math.min( range, network.comboFirst + delta ) ) };
 		},
 		/*
 		================
@@ -381,11 +523,36 @@ export function createStallHud() {
 		},
 		/*
 		================
+		windowOpened
+
+		CIFStall::ShowWindow (5A0DC0) opens the inventory beside the stall
+		window on every show, owner and visitor alike; true on the frame the
+		window first appears so a later tab switch is not undone.
+		================
+		*/
+		windowOpened( phase: StallState["phase"] | undefined ): boolean {
+			const now = phase === "owner" || phase === "visitor",
+				rising = now && !windowOpen;
+			windowOpen = now;
+			return rising;
+		},
+		/*
+		================
 		prompt
 		================
 		*/
 		prompt(): StallPrompt | null {
 			return prompt;
+		},
+		/*
+		================
+		setRaisedGoldCaps
+
+		The world-entry rule raises or restores the price editor's cap.
+		================
+		*/
+		setRaisedGoldCaps( on: boolean ) {
+			maxPrice = stallPriceLimit( on );
 		},
 		/*
 		================
@@ -400,10 +567,10 @@ export function createStallHud() {
 		type
 
 		Text is clipped to the field; the quantity is clamped to the carried
-		stack and the price to a u32.
+		stack and the price to the shard's price cap.
 		================
 		*/
-		type( field: StallPromptField, raw: string ) {
+		type( field: StallPromptField, raw: string, limit = maxPrice ) {
 			if ( !prompt ) return;
 			if ( field === "text" && (prompt.kind === "title" || prompt.kind === "greeting") ) {
 				prompt = {
@@ -414,8 +581,8 @@ export function createStallHud() {
 				const digits = raw.replace( /[^0-9]/g, "" ).slice( 0, QUANTITY_DIGITS );
 				prompt = { ...prompt, quantity: digits ? String( Math.min( prompt.carried, Number( digits ) ) ) : "" };
 			} else if ( field === "price" && prompt.kind === "price" ) {
-				const digits = raw.replace( /[^0-9]/g, "" ).slice( 0, PRICE_DIGITS );
-				prompt = { ...prompt, price: digits ? String( Math.min( MAX_PRICE, Number( digits ) ) ) : "" };
+				const digits = raw.replace( /[^0-9]/g, "" ).slice( 0, stallPriceDigits( limit ) );
+				prompt = { ...prompt, price: digits ? String( Math.min( limit, Number( digits ) ) ) : "" };
 			}
 		},
 		/*

@@ -403,7 +403,9 @@ TestMoveThenTickBroadcastsLivePosition
 TestMoveThenTickBroadcastsLivePosition is the proof chain the resume
 brief asks for: client 0x7738 -> WorldState mover updated -> the tick
 broadcasts the mover's interpolated 0x30E3 (never the goal) and settles
-with one 0xB2F5.
+with one 0xB2F5. Both are the port-only position stream
+(simulation/position_stream.go); the native fan-out is pinned in
+simulation's peer movement tests.
 ================
 */
 func TestMoveThenTickBroadcastsLivePosition(t *testing.T) {
@@ -430,6 +432,7 @@ func TestMoveThenTickBroadcastsLivePosition(t *testing.T) {
 	source := &staticSource{snapshots: []simulation.SessionSnapshot{snapshot, viewer}}
 	push := &recordingPusher{}
 	ticker := simulation.NewTicker(source, push)
+	ticker.PositionStream = true
 
 	probeMs := testStartMs + 1000 // mid-flight of the 4000ms segment
 	ticker.RunTick(probeMs)
@@ -480,7 +483,7 @@ func TestMoveThenTickBroadcastsLivePosition(t *testing.T) {
 TestHandleMoveDungeonRegionSameNineByteForm
 
 TestHandleMoveDungeonRegionSameNineByteForm pins the dungeon behavior end
-to end: v1.150's client serializer (sub_877cc0) has NO s32 dungeon arm -
+to end: v1.150's client serializer (CNavigationDeadreckon_WriteMovementPayloadToStream) has NO s32 dungeon arm -
 dungeon clicks ride the SAME 9-byte i16 form - so the handler must accept
 a dungeon-region body, ack it byte-identically, and interpolate the live
 plane with the dungeon bit intact, including across a sector crossing.
@@ -582,7 +585,7 @@ func TestHandleMoveCannotForgeOutdoorDungeonTransition(t *testing.T) {
 encodeTurnBody
 
 encodeTurnBody builds the native 4-byte angular 0x7738 body
-(sub_877cc0's mode-0 arm: [u8 0][u8 angularMode][u16 headingWord LE]).
+(client CNavigationDeadreckon_WriteMovementPayloadToStream's mode-0 arm: [u8 0][u8 angularMode][u16 headingWord LE]).
 ================
 */
 func encodeTurnBody(angularMode uint8, headingWord uint16) []byte {
@@ -600,7 +603,7 @@ TestHandleMoveAngularTurnInPlace
 TestHandleMoveAngularTurnInPlace drives the stationary angular arm end to
 end: a 4-byte angular body WITHOUT AngularFlagGo (the SetCommand arm that
 latches the angle but not the moving flag) is accepted, acked on 0xB738
-with the angular arm sub_776170 parses, and the heading lands on the
+with the angular arm client MovementPayload_ReadFromStream parses, and the heading lands on the
 settled plane without starting any travel. The GO form walks instead
 (direction_test.go).
 ================
@@ -631,7 +634,7 @@ func TestHandleMoveAngularTurnInPlace(t *testing.T) {
 	}
 	// Raw wire-shape pin, independent of the builder: [u32 gid][u8 0]
 	// [u8 angularMode][u16 headingWord][u8 srcFlag=1]... - exactly what
-	// sub_776170's mode-0 read consumes.
+	// client MovementPayload_ReadFromStream's mode-0 read consumes.
 	head := []byte{byte(gid), byte(gid >> 8), byte(gid >> 16), byte(gid >> 24), 0x00, 0x00, 0x00, 0x40, 0x01}
 	if !bytes.HasPrefix(outcome.Frames[0].Payload, head) {
 		t.Errorf("ack head\n got % X\nwant prefix % X", outcome.Frames[0].Payload, head)
@@ -741,7 +744,7 @@ TestHandleMoveAngularMalformedAndUnknownModesStayDistinct
 TestHandleMoveAngularMalformedAndUnknownModesStayDistinct preserves the
 deliberate refusal split now that the turn lane is real: a WRONG-LENGTH
 angular body is a malformed frame, a mode byte the client serializer
-cannot emit (sub_877cc0 produces only 0/1) is the loud unsupported-mode
+cannot emit (client CNavigationDeadreckon_WriteMovementPayloadToStream produces only 0/1) is the loud unsupported-mode
 refusal, and both stay wire-silent without touching the world plane.
 ================
 */

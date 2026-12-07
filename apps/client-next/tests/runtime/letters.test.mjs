@@ -192,6 +192,25 @@ test("the mailbox seeds at world entry, takes arrivals and erases what the serve
 	assert.equal( lettersOf( state ).rows.length, 2, "an error answer keeps the mailbox" );
 });
 
+test("an arrival lights the LetterAlarmGuide and viewing the mailbox puts it out", () => {
+	const { g } = lane();
+	g.receive( { opcode: 0xb3cd, payload: MAILBOX }, 0 );
+	assert.equal( lettersOf( g.take() ).alarm, false, "the entry seed never lights the guide" );
+	g.receive( { opcode: 0x3f9a, payload: bytes( 8, "Dora", u32( 1909 ), u32( 5 ) ) }, 0 );
+	assert.equal( lettersOf( g.take() ).alarm, true, "an arrival lights it (69D400)" );
+	// Reading a letter is not the mailbox view: the light stays.
+	g.command( { kind: "letter-read", index: 0 }, 0, undefined );
+	g.receive( { opcode: 0xb3f2, payload: bytes( 1, 0, "Hi" ) }, 0 );
+	assert.equal( lettersOf( g.take() ).alarm, true, "the read window does not put it out" );
+	g.command( { kind: "letter-view" }, 0, undefined );
+	assert.equal( lettersOf( g.take() ).alarm, false, "the mailbox view puts it out" );
+	g.receive( { opcode: 0x3f9a, payload: bytes( 8, "Edda", u32( 1910 ), u32( 6 ) ) }, 0 );
+	assert.equal( lettersOf( g.take() ).alarm, true, "the next arrival lights it again" );
+	g.command( { kind: "letter-delete", index: 0 }, 0, undefined );
+	g.receive( { opcode: 0xb0cc, payload: bytes( 1, 0 ) }, 0 );
+	assert.equal( lettersOf( g.take() ).alarm, true, "a delete does not put it out" );
+});
+
 test("a read fetches a body once, opens the read window, and marks the letter read", () => {
 	const { sent, g } = lane();
 	g.receive( { opcode: 0xb3cd, payload: MAILBOX }, 0 );
@@ -225,6 +244,14 @@ test("a send refuses empty fields with the write window's notices and confirms w
 	g.command( { kind: "letter-send", receiver: "Berk", body: "" }, 0, undefined );
 	assert.equal( lastNotice( g.take() ).key, "UIIT_MSG_LETTERERR_MESSAGEWRITE" );
 	assert.equal( sent.length, 0 );
+	// 704730: a job alias (its leading '*') is refused and never sent;
+	// the refusal is a guide line, not the write window's banner.
+	g.command( { kind: "letter-send", receiver: "*Thief", body: "Hi" }, 0, undefined );
+	const aliasNotice = lastNotice( g.take() );
+	assert.equal( aliasNotice.key, "UIIT_MSG_MEMO_NOTUSE_JOB" );
+	assert.equal( aliasNotice.notificationBanner, undefined );
+	assert.equal( aliasNotice.bannerOnly, undefined );
+	assert.equal( sent.length, 0, "a letter to a job alias leaves the client" );
 	g.command( { kind: "letter-send", receiver: "Berk", body: "Hi" }, 0, undefined );
 	assert.deepEqual( sent.at( -1 ), { opcode: 0x7261, payload: bytes( "Berk", "Hi" ) } );
 	g.receive( { opcode: 0xb261, payload: bytes( 1 ) }, 0 );
@@ -269,4 +296,90 @@ test("the write window's caps count UTF-8 bytes and never split a character", ()
 	// A three-byte character that would cross the cap is left out whole.
 	assert.equal( letters.clampLetterText( "ab한", 4 ), "ab" );
 	assert.equal( new TextEncoder().encode( letters.clampLetterText( "한".repeat( 10 ), 12 ) ).length, 12 );
+});
+
+test("the group send composes 0x7600 and its answer decodes both arms", () => {
+	assert.deepEqual( letters.groupLetterSend( 1, [ "Berk", "Cale" ], "Hi all" ), {
+		opcode: 0x7600,
+		payload: bytes( 1, 2, "Berk", "Cale", "Hi all" )
+	} );
+	// An empty recipient list still composes, as the original sends it.
+	assert.deepEqual( letters.groupLetterSend( 2, [], "Hi" ), {
+		opcode: 0x7600,
+		payload: bytes( 2, 0, "Hi" )
+	} );
+	assert.equal( letters.groupLetterSend( 0, [ "Berk" ], "Hi" ), null );
+	assert.equal( letters.groupLetterSend( 3, [ "Berk" ], "Hi" ), null );
+	assert.equal( letters.groupLetterSend( 1, [ "" ], "Hi" ), null );
+	assert.equal( letters.groupLetterSend( 1, [ "Berk" ], "" ), null );
+	assert.equal( letters.groupLetterSend( 1, [ "Berk" ], "x".repeat( 257 ) ), null );
+	assert.equal( letters.groupLetterSend( 1, Array( 256 ).fill( "A" ), "Hi" ), null );
+	assert.deepEqual( letters.decodeGroupLetterSendResult( bytes( 1, 0 ) ), { kind: "ok", failed: [] } );
+	assert.deepEqual( letters.decodeGroupLetterSendResult( bytes( 1, 1, "Berk" ) ), {
+		kind: "ok",
+		failed: [ "Berk" ]
+	} );
+	assert.deepEqual( letters.decodeGroupLetterSendResult( bytes( 2, 0x10 ) ), { kind: "code", code: 0x10 } );
+	assert.throws( () => letters.decodeGroupLetterSendResult( bytes( 1, 1 ) ), /Truncated/ );
+	assert.throws( () => letters.decodeGroupLetterSendResult( bytes( 3 ) ) );
+});
+
+test("a group send refuses an empty body and its answer banners and names full boxes", () => {
+	const { sent, g } = lane();
+	g.command( { kind: "letter-send-group", mode: 1, names: [ "Berk", "Cale" ], body: "" }, 0, undefined );
+	assert.equal( lastNotice( g.take() ).key, "UIIT_MSG_LETTERERR_MESSAGEWRITE" );
+	assert.equal( sent.length, 0 );
+	g.command( { kind: "letter-send-group", mode: 1, names: [ "Berk", "Cale" ], body: "Hi all" }, 0, undefined );
+	assert.deepEqual( sent.at( -1 ), {
+		opcode: 0x7600,
+		payload: bytes( 1, 2, "Berk", "Cale", "Hi all" )
+	} );
+	// Every letter landed: the plain SENDOK banner.
+	assert.equal( g.receive( { opcode: 0xb600, payload: bytes( 1, 0 ) }, 0 ), true );
+	assert.deepEqual( lastNotice( g.take() ), {
+		key: "UIIT_MSG_LETTER_SENDOK",
+		value: 0,
+		notificationBanner: true,
+		bannerOnly: true,
+		sequence: undefined
+	} );
+	// One box full of two: still SENDOK, the full box named in chat.
+	g.command( { kind: "letter-send-group", mode: 2, names: [ "Berk", "Cale" ], body: "Hi" }, 0, undefined );
+	g.receive( { opcode: 0xb600, payload: bytes( 1, 1, "Cale" ) }, 0 );
+	let lastNotices = [];
+	const noticesNow = () => {
+		const state = g.take();
+		if ( state ) lastNotices = defined( state.notices ).map( notice => ({ ...notice, sequence: undefined }) );
+		return lastNotices;
+	};
+	assert.deepEqual( noticesNow().slice( -2 ), [
+		{
+			key: "UIIT_MSG_LETTERERR_GUILD_FULLLETTERBOX",
+			value: 0,
+			arguments: [ "Cale" ],
+			formatKinds: [ "s" ],
+			nativeType: 0,
+			sequence: undefined
+		},
+		{ key: "UIIT_MSG_LETTER_SENDOK", value: 0, notificationBanner: true, bannerOnly: true, sequence: undefined }
+	] );
+	// Every box full: SENDERR, each name in chat first.
+	g.command( { kind: "letter-send-group", mode: 1, names: [ "Berk", "Cale" ], body: "Hi" }, 0, undefined );
+	g.receive( { opcode: 0xb600, payload: bytes( 1, 2, "Berk", "Cale" ) }, 0 );
+	const tail = noticesNow().slice( -3 );
+	assert.equal( tail.length, 3 );
+	assert.deepEqual( tail.map( notice => notice.key ), [
+		"UIIT_MSG_LETTERERR_GUILD_FULLLETTERBOX",
+		"UIIT_MSG_LETTERERR_GUILD_FULLLETTERBOX",
+		"UIIT_MSG_LETTERERR_SENDERR"
+	] );
+	assert.deepEqual( tail[1].arguments, [ "Cale" ] );
+	// A refusal code shows its 0x14 notice; one with no row shows nothing.
+	g.command( { kind: "letter-send-group", mode: 1, names: [ "Berk" ], body: "Hi" }, 0, undefined );
+	g.receive( { opcode: 0xb600, payload: bytes( 2, 0x10 ) }, 0 );
+	assert.deepEqual( noticesNow().at( -1 ), { ...constantNativeNotice( 0x14, 0x10 ), sequence: undefined } );
+	const before = noticesNow().length;
+	g.command( { kind: "letter-send-group", mode: 1, names: [ "Berk" ], body: "Hi" }, 0, undefined );
+	g.receive( { opcode: 0xb600, payload: bytes( 2, 0x15 ) }, 0 );
+	assert.equal( noticesNow().length, before );
 });

@@ -14,16 +14,25 @@ import type { EntityState } from "@/engine/contracts/world";
 shieldGauge
 ================
 */
-export function shieldGauge( entity: Pick<EntityState, "shield"> | undefined, hpRatio: number, now: number ) {
-	const s = entity?.shield;
-	const ratio = s && s.untilMs > now ? s.amount / s.maxHp : 0;
+export function shieldGauge(
+	entity: Pick<EntityState, "shield" | "huntShield"> | undefined,
+	hpRatio: number,
+	now: number,
+	maxHp?: number
+) {
+	const iron = entity?.shield, hunt = entity?.huntShield;
+	const ironAmount = iron && iron.untilMs > now ? iron.amount : 0;
+	const huntAmount = hunt && hunt.untilMs > now ? hunt.amount : 0;
+	const ratio = maxHp && maxHp > 0 ?
+		(ironAmount + huntAmount) / maxHp :
+		(ironAmount / (iron?.maxHp ?? 1)) + (huntAmount / (hunt?.maxHp ?? 1));
 	const hp = Math.max( 0, Math.min( 1, hpRatio ) );
 	const denominator = Math.max( 1, hp + ratio );
 	return {
 		health: hp / denominator,
 		start: hp / denominator,
 		shield: ratio / denominator,
-		amount: ratio > 0 ? s!.amount : 0
+		amount: ironAmount + huntAmount
 	};
 }
 

@@ -22,7 +22,7 @@ retaliation is already owned by the ordinary chase/attack state and never
 enters this idle-only acquisition path.
 ==================
 */
-func (ops *MonsterMoverOps) summonedTarget(divisionID string, instance monster.Instance, mover monster.MoverState, players []playerPose, nowMs int64) (playerPose, bool) {
+func (ops *MonsterMoverOps) summonedTarget(divisionID string, instance *monster.Instance, mover monster.MoverState, players []playerPose, nowMs int64) (playerPose, bool) {
 	if !ops.acquisitionReady(divisionID, instance, nowMs) {
 		return playerPose{}, false
 	}
@@ -45,8 +45,8 @@ summonedCandidate
 The one candidate the idle acquisition offers the target set.
 ==================
 */
-func (ops *MonsterMoverOps) summonedCandidate(divisionID string, instance monster.Instance, mover monster.MoverState, players []playerPose, nowMs int64) (playerPose, bool) {
-	if target, ok := nearestEligiblePlayer(instance, mover.LivePoseAt(nowMs, nil), players, instance.SummonSightRange); instance.SummonSightRange > 0 && ok {
+func (ops *MonsterMoverOps) summonedCandidate(divisionID string, instance *monster.Instance, mover monster.MoverState, players []playerPose, nowMs int64) (playerPose, bool) {
+	if target, ok := nearestEligiblePlayer(instance, mover.LivePoseAt(nowMs, nil), players, instance.SummonSightRange, ops.siegeJudge(divisionID, instance)); instance.SummonSightRange > 0 && ok {
 		return target, true
 	}
 	parent, ok := ops.Monsters.Get(divisionID, mover.ControllerGID())
@@ -87,7 +87,7 @@ The boolean means this decision handled the tick, not packet acceptance.
 A rejected snapshot must not fall through into another stale-state plan.
 ==================
 */
-func (ops *MonsterMoverOps) followSummoner(divisionID string, instance monster.Instance, mover monster.MoverState, nowMs int64) ([]Frame, bool) {
+func (ops *MonsterMoverOps) followSummoner(divisionID string, instance *monster.Instance, mover monster.MoverState, nowMs int64) ([]Frame, bool) {
 	if mover.ControllerGID() == 0 {
 		return nil, false
 	}
@@ -96,12 +96,12 @@ func (ops *MonsterMoverOps) followSummoner(divisionID string, instance monster.I
 		return nil, true
 	}
 	if !plan.timers.CheckTimer(7, uint32(nowMs)) {
-		frames, accepted := ops.Monsters.commitFollow(plan, mover, nil)
+		frames, accepted := ops.commitSteppedFollow(plan, mover, nil)
 		return frames, !accepted
 	}
 	live, target := mover.LivePoseAt(nowMs, nil), plan.leader.LivePoseAt(nowMs, nil)
 	if !followLeaderCompatible(plan, live, target) {
-		frames, accepted := ops.Monsters.commitFollow(plan, mover, nil)
+		frames, accepted := ops.commitSteppedFollow(plan, mover, nil)
 		return frames, !accepted
 	}
 	return ops.planFollowSegment(plan, live, target, nowMs)
@@ -118,16 +118,16 @@ func (ops *MonsterMoverOps) planFollowSegment(plan monsterFollowPlan, live, targ
 	// its
 	// movement callback runs on Timer 0, not in the Timer 7 selector.
 	if !(distance >= float32(plan.instance.SummonerFollowRange)) {
-		frames, accepted := ops.Monsters.commitFollow(plan, plan.mover, nil)
+		frames, accepted := ops.commitSteppedFollow(plan, plan.mover, nil)
 		return frames, !accepted
 	}
 	mover := plan.mover
 	mustMoverTransition(&mover, monster.MoverEventFollowStarted, mover.ControllerGID())
-	frames, _ := ops.Monsters.commitFollow(plan, mover, nil)
+	frames, _ := ops.commitSteppedFollow(plan, mover, nil)
 	return frames, true
 }
 
-func (ops *MonsterMoverOps) stopOrAdvanceFollow(divisionID string, instance monster.Instance, mover monster.MoverState, nowMs int64) ([]Frame, bool) {
+func (ops *MonsterMoverOps) stopOrAdvanceFollow(divisionID string, instance *monster.Instance, mover monster.MoverState, nowMs int64) ([]Frame, bool) {
 	plan, ok := ops.Monsters.prepareFollow(divisionID, instance, mover, nowMs)
 	if !ok {
 		return nil, true
@@ -142,7 +142,7 @@ func (ops *MonsterMoverOps) stopOrAdvanceFollow(divisionID string, instance mons
 		mover.DepartMs, mover.ArriveMs = 0, 0
 		frames = append(frames, correctionFrame(instance.Gid, mover.Pose))
 		if mover.NoteMoveStopped(mover.Pose) {
-			frames, _ = ops.Monsters.commitFollow(plan, mover, frames)
+			frames, _ = ops.commitSteppedFollow(plan, mover, frames)
 			return frames, true
 		}
 		mustMoverTransition(&mover, monster.MoverEventSegmentArrived, 0)
@@ -157,7 +157,7 @@ func (ops *MonsterMoverOps) stopOrAdvanceFollow(divisionID string, instance mons
 			mover, movement = ops.planSegment(instance, mover, goal, speed, channel, nowMs)
 			frames = append(frames, movement...)
 		}
-		frames, _ = ops.Monsters.commitFollow(plan, mover, frames)
+		frames, _ = ops.commitSteppedFollow(plan, mover, frames)
 		return frames, true
 	}
 	live := mover.LivePoseAt(nowMs, ops.GroundHeight)
@@ -187,6 +187,6 @@ func (ops *MonsterMoverOps) stopOrAdvanceFollow(divisionID string, instance mons
 		mover, movement = ops.planSegment(instance, mover, goal, speed, channel, nowMs)
 		frames = append(frames, movement...)
 	}
-	frames, _ = ops.Monsters.commitFollow(plan, mover, frames)
+	frames, _ = ops.commitSteppedFollow(plan, mover, frames)
 	return frames, true
 }

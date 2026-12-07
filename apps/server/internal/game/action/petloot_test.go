@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-petloot_test.go - monster-only pet gear creation, publication and pickup
+petloot_test.go - rolled pet loot, publication and restricted shop admission
 
 ===========================================================================
 */
@@ -49,6 +49,40 @@ func TestMonsterPetGearAllDegreesAndSlots(t *testing.T) {
 			if !ok || drop.RefObjID != item.ID || drop.StackCount != 1 || len(drop.MagicOptions) != degree.MaxBlues {
 				t.Fatalf("D%d %s drop: %+v", degree.Degree, item.Slot, drop)
 			}
+			rt.AttackPetExpansion = false
+			rt.DropRoll = func() (uint32, error) { t.Fatal("disabled expansion drew a pet-gear roll"); return 0, nil }
+			if _, ok := rt.preparePetGearDrop(c, grounditem.Item{RefObjID: parent.RefObjID}, simulation.Spawn{RegionID: 1}, clock.Now()); ok {
+				t.Fatal("disabled expansion dropped pet gear")
+			}
+		}
+	}
+}
+
+/*
+================
+TestArenaPetGearStartsDegreeTenAtLevelNinety
+================
+*/
+func TestArenaPetGearStartsDegreeTenAtLevelNinety(t *testing.T) {
+	rt, _, c, _ := newCombatTestRuntime(t, 1)
+	rt.AttackPetExpansion = true
+	rt.DropRoll = constantDropRoll(dropRollDomain - 1)
+	items := rt.deps.ItemReferences().(staticItemSource)
+	for _, degree := range companion.D.Gear[8:] {
+		for _, gear := range degree.Items {
+			items[gear.Codename] = &enterworld.ItemRef{RefObjID: gear.ID, Codename: gear.Codename, TypeIDs: [4]int64{3, 3, 9, 0}}
+		}
+	}
+	for _, level := range []int64{89, 90, 100} {
+		c.Level = testInt64(level)
+		reward, delivered := rt.arenaReward(&sookArenaRun{}, c, 1, 1)
+		degree, _, ok := companion.GearByID(reward.RefObjID)
+		want := 9
+		if level >= 90 {
+			want = 10
+		}
+		if !delivered || !ok || degree.Degree != want {
+			t.Fatalf("level %d pet reward = %+v, want degree %d", level, reward, want)
 		}
 	}
 }
@@ -172,10 +206,10 @@ func TestPetGearFactorAndNativeParentRestrictions(t *testing.T) {
 
 /*
 ================
-TestPetGearCannotBeBoughtFromNPCs
+TestPetGearCannotBeBoughtFromUnrelatedNPCs
 ================
 */
-func TestPetGearCannotBeBoughtFromNPCs(t *testing.T) {
+func TestPetGearCannotBeBoughtFromUnrelatedNPCs(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		for _, bundled := range []bool{false, true} {
 			rt, c := merchantFixture(t)

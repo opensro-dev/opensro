@@ -58,7 +58,9 @@ resolveStuck
 
 Answers a latched event-0x28 (mover.Stuck) at the end of advanceInstance using
 monster.NativeStuckResponse. The non-stuck fast path returns without acquiring
-a second population lock when no stop crossed nativeStuckFailureLimit.
+a second population lock when no stop crossed nativeStuckFailureLimit. That
+fast path reads only the latch, through the step's gid-verified slots
+(moverStuckAt, #2133): stale slots outside an armed step fall back to the gid.
 ================
 */
 func (ops *MonsterMoverOps) resolveStuck(
@@ -68,6 +70,9 @@ func (ops *MonsterMoverOps) resolveStuck(
 	nowMs int64,
 	frames []Frame,
 ) []Frame {
+	if !ops.Monsters.moverStuckAt(divisionID, gid, ops.stepSlot, ops.stepMonsterSlot) {
+		return frames
+	}
 	mover, ok := ops.Monsters.Mover(divisionID, gid)
 	if !ok || !mover.Stuck() {
 		return frames
@@ -122,7 +127,7 @@ func (ops *MonsterMoverOps) resolveStuck(
 		next.BehaviorDeadlineMs = nowMs + ops.idleDelayMs()
 		detached := current
 		detached.NestDetached = true
-		if !needsHoming(detached, live) {
+		if !needsHoming(&detached, live) {
 			next.TakeIdleEntry()
 		}
 		if ops.Monsters.commitStuckMover(divisionID, gid, current, mover, next, true, nowMs) && hadSegment {
@@ -314,11 +319,38 @@ life-state setter. From alive that state skips the death
 broadcast: the monster vanishes without a kill or a reward, and
 its nest respawns it. This is why monsters never walk into a
 town.
+
+The job war event actor is exempt (port-only, not native,
+SRO_JOB_WAR): no AI moves it, its road ends in a town, and a
+vanish there would interrupt the run instead of letting it
+arrive. A training dummy keeps the native rule.
 ================
 */
-func (ops *MonsterMoverOps) vanishInSafeZone(divisionID string, gid uint32, nowMs int64) {
-	mover, ok := ops.Monsters.Mover(divisionID, gid)
-	if ok && SafeZoneRegion(mover.LivePoseAt(nowMs, nil).RegionID) {
+func (ops *MonsterMoverOps) vanishInSafeZone(divisionID string, actor *behaviorActorSnapshot, nowMs int64) {
+	if actor.instance.Ref.EventActor {
+		return
+	}
+	// Only the region is weighed. The snapshot mover answers it
+	// whenever the step left the actor on that mover: the row's
+	// commit generation still equals the generation the snapshot
+	// was read at, and every write that can move the actor - the
+	// step's own commits, a knockback, the stuck resolver - lands
+	// through a door that advances it (#2137), while a pure
+	// cadence stamp advances nothing and moves nothing. So under
+	// a matching generation the stored mover's pose fields are
+	// the snapshot's, and its live region is the stored pose's.
+	// A moved or gone actor falls back to the stored pose read
+	// through the same carried slots as before (#2133); the door
+	// verifies them, so the pose is the gid read's either way.
+	gid := actor.instance.Gid
+	if gen, ok := ops.Monsters.moverGenerationAt(divisionID, gid, actor.slot, actor.monsterSlot); ok && gen == actor.moverGen {
+		if SafeZoneRegion(actor.mover.LiveRegionAt(nowMs)) {
+			ops.Monsters.Defeat(divisionID, gid, time.UnixMilli(nowMs))
+		}
+		return
+	}
+	pose, ok := ops.Monsters.livePoseAt(divisionID, gid, actor.slot, actor.monsterSlot, nowMs)
+	if ok && SafeZoneRegion(pose.RegionID) {
 		ops.Monsters.Defeat(divisionID, gid, time.UnixMilli(nowMs))
 	}
 }

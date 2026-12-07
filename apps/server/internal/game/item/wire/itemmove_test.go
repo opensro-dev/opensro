@@ -1,13 +1,16 @@
 package wire
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"reflect"
 	"testing"
 )
 
-// The CSOItem body sub_78c830 writes: refObjId, plus, variance, durability,
-// magic-option count. Same shape the 0x31DB equipment rows use.
+// The CSOItem body the client's CSOItem_Deserialize writes: refObjId,
+// plus, variance, durability, magic-option count. Same shape the 0x31DB
+// equipment rows use.
 func TestItemBodyLayout(t *testing.T) {
 	got := ItemBody{RefObjID: 11459, Durability: 100}.Encode()
 
@@ -34,20 +37,23 @@ func TestItemMoveResultEncodings(t *testing.T) {
 		want []byte
 	}{
 		{
-			// sub_759a30 case 0 @0x00759ac5: [src][dst][qty u16], then the
-			// sub-move count @0x00759aea.
+			// Client ItemMoveResponse_Deserialize case 0 at client 0x00759AC5:
+			// [src][dst][qty u16], then the sub-move count at
+			// client 0x00759AEA.
 			name: "type 0 bag move",
 			got:  EncodeInventoryMoveResult(13, 14, 1, nil),
 			want: []byte{0x01, 0x00, 13, 14, 1, 0, 0x00},
 		},
 		{
-			// sub_759a30 case 7 @0x00759c8c: [src].
+			// Client ItemMoveResponse_Deserialize case 7 at client 0x00759C8C:
+			// [src].
 			name: "type 7 ground drop",
 			got:  EncodeGroundDropResult(13),
 			want: []byte{0x01, 0x07, 13},
 		},
 		{
-			// sub_759a30 case 0xa @0x00759fbd: [amount u32].
+			// Client ItemMoveResponse_Deserialize case 0xA at client 0x00759FBD:
+			// [amount u32].
 			name: "type 0x0A gold drop",
 			got:  EncodeGoldDropResult(8800),
 			want: []byte{0x01, 0x0A, 0x60, 0x22, 0x00, 0x00},
@@ -214,8 +220,10 @@ func TestIsGoldPickupOnlyForSentinelSlot(t *testing.T) {
 	}
 }
 
-// sub_697e80 @0x00697f8e writes the sub-move count and then five bytes per
-// row; sub_759a30 @0x00759b04 reads the same five back.
+// Client ItemMoveRequest_Serialize at client 0x00697F8E writes the
+// sub-move count and then five bytes per row; client
+// ItemMoveResponse_Deserialize at client 0x00759B04 reads the same five
+// back.
 func TestInventoryMoveResultCarriesSubMoveRows(t *testing.T) {
 	subMoves := []SubMove{
 		{MovementType: MoveTypeInventory, SourceSlot: 13, DestSlot: 14, Quantity: 20},
@@ -249,22 +257,38 @@ func TestItemMoveRequestEncodings(t *testing.T) {
 		want    []byte
 	}{
 		{
-			// sub_697e80 @0x00697f7c
+			// client ItemMoveRequest_Serialize @0x00697f7c
 			name:    "type 0 bag move",
 			request: ItemMoveRequest{MovementType: MoveTypeInventory, SourceSlot: 13, DestSlot: 14, Quantity: 1},
 			want:    []byte{0x00, 13, 14, 1, 0},
 		},
 		{
-			// sub_697e80 @0x006980d0
+			// client ItemMoveRequest_Serialize @0x006980d0
 			name:    "type 7 ground drop",
 			request: ItemMoveRequest{MovementType: MoveTypeGroundDrop, SourceSlot: 13},
 			want:    []byte{0x07, 13},
 		},
 		{
-			// sub_697e80 @0x006984cb
+			// client ItemMoveRequest_Serialize @0x006984cb
 			name:    "type 0x0A gold drop",
 			request: ItemMoveRequest{MovementType: MoveTypeGoldDrop, GoldAmount: 8800},
 			want:    []byte{0x0A, 0x60, 0x22, 0x00, 0x00},
+		},
+		{
+			// v1.696 client 0x7f7be0
+			name: "type 0x27 push into Magic Cube",
+			request: ItemMoveRequest{
+				MovementType: MoveTypePushIntoMagicCube, SourceSlot: 14, DestSlot: 13, Quantity: 2,
+			},
+			want: []byte{0x27, 14, 13, 2, 0},
+		},
+		{
+			// v1.696 client 0x7f7b90
+			name: "type 0x28 pop from Magic Cube",
+			request: ItemMoveRequest{
+				MovementType: MoveTypePopFromMagicCube, RefObjID: 2151, SourceSlot: 13, DestSlot: 15, Quantity: 1,
+			},
+			want: []byte{0x28, 0x67, 0x08, 0, 0, 13, 15, 1, 0},
 		},
 	}
 
@@ -289,10 +313,11 @@ func TestItemMoveRequestEncodings(t *testing.T) {
 	}
 }
 
-// The serializer clamps at its head (@0x00697eb5) before the amount is ever
-// written, so an over-ceiling request goes out clamped rather than truncated.
+// The serializer clamps at its head (client 0x00697EB5) before the amount
+// is ever written, so an over-ceiling request goes out clamped rather
+// than truncated.
 func TestGoldDropRequestClampsAtTheNativeCeiling(t *testing.T) {
-	request := ItemMoveRequest{MovementType: MoveTypeGoldDrop, GoldAmount: MaxGold + 1000}
+	request := ItemMoveRequest{MovementType: MoveTypeGoldDrop, GoldAmount: uint64(MaxGold) + 1000}
 
 	got, err := request.Encode()
 	if err != nil {
@@ -352,7 +377,8 @@ func TestItemMoveRequestSubMoveCountIsOptional(t *testing.T) {
 TestGoldGroupItemBodyCarriesU32Quantity
 
 The v1.150 client reads a u32 amount for the gold-heap group (TID3 5) and a
-u16 stack count for every other ETC group (CSOItem 78C830). An SD token
+u16 stack count for every other ETC group (client CSOItem_Deserialize).
+An SD token
 (TID 3/3/5/1) belongs to that group, so a u16 body ended the session on pickup
 with "Truncated inventory item".
 ================
@@ -371,7 +397,7 @@ func TestGoldGroupItemBodyCarriesU32Quantity(t *testing.T) {
 	if len(got) != body.EncodedSize() {
 		t.Fatalf("EncodedSize = %d, body is %d bytes", body.EncodedSize(), len(got))
 	}
-	back, err := readItemBody(NewReader(got), sdToken)
+	back, err := readItemBody(NewReader(got), sdToken, nil)
 	if err != nil || back.Quantity != 5 || back.RefObjID != 42864 {
 		t.Fatalf("round trip = %+v, %v", back, err)
 	}
@@ -406,5 +432,68 @@ func TestGoldHeapExcludesShopTokens(t *testing.T) {
 	}
 	if !IsGoldHeap(gold) || IsGoldHeap(sdToken) {
 		t.Fatalf("gold heap: gold %v, token %v; want true, false", IsGoldHeap(gold), IsGoldHeap(sdToken))
+	}
+}
+
+/*
+================
+TestWideGoldDepositRoundTrip
+
+A warehouse deposit or trade-table gold above the u32 range travels as a
+u64 and decodes back whole; below it, and for every other gold move, the native four bytes
+stay (port-only wide form, WideGoldMove).
+================
+*/
+func TestWideGoldDepositRoundTrip(t *testing.T) {
+	for _, tc := range []struct {
+		move   uint8
+		amount uint64
+		size   int
+	}{
+		// The narrow form keeps the native client's 100,000,000 pre-clamp.
+		{MoveTypeStorageGoldDeposit, 100_000_000, 5},
+		{MoveTypeStorageGoldDeposit, 10_000_000_000, 9},
+		{MoveTypeGuildStorageGoldDeposit, 10_000_000_000, 9},
+		{MoveTypeStorageGoldWithdraw, 100_000_000, 5},
+		// The trade table's gold has no native pre-clamp (#4264).
+		{MoveTypeExchangeGold, 4_294_967_295, 5},
+		{MoveTypeExchangeGold, 5_000_000_000, 9},
+	} {
+		payload, err := ItemMoveRequest{MovementType: tc.move, GoldAmount: tc.amount}.Encode()
+		if err != nil || len(payload) != tc.size {
+			t.Fatalf("type 0x%02X %d: % X, %v, want %d bytes", tc.move, tc.amount, payload, err, tc.size)
+		}
+		back, err := DecodeItemMoveRequest(payload)
+		if err != nil || back.GoldAmount != tc.amount {
+			t.Fatalf("type 0x%02X %d decoded %d, %v", tc.move, tc.amount, back.GoldAmount, err)
+		}
+	}
+	// A withdraw never reads the wide form: eight bytes is a trailing-byte
+	// refusal, as before.
+	if _, err := DecodeItemMoveRequest([]byte{MoveTypeStorageGoldWithdraw, 0, 0, 0, 0, 1, 0, 0, 0}); err == nil {
+		t.Fatal("a withdraw decoded a u64 amount")
+	}
+}
+
+/*
+================
+TestWideTradeGoldFrames
+
+The trade gold's echo and the partner's 0x30BB keep the native u32 at the
+bound and grow to a u64 past it (WideGoldMove, #4264).
+================
+*/
+func TestWideTradeGoldFrames(t *testing.T) {
+	if got := EncodeExchangeGoldResult(4_294_967_295); !bytes.Equal(got, []byte{1, MoveTypeExchangeGold, 0xff, 0xff, 0xff, 0xff}) {
+		t.Fatalf("narrow echo % X", got)
+	}
+	if got := EncodeExchangeGoldResult(5_000_000_000); len(got) != 10 || binary.LittleEndian.Uint64(got[2:]) != 5_000_000_000 {
+		t.Fatalf("wide echo % X", got)
+	}
+	if got := EncodeExchangePartnerGold30BB(1000); !bytes.Equal(got, []byte{2, 0xe8, 3, 0, 0}) {
+		t.Fatalf("narrow partner gold % X", got)
+	}
+	if got := EncodeExchangePartnerGold30BB(5_000_000_000); len(got) != 9 || got[0] != 2 || binary.LittleEndian.Uint64(got[1:]) != 5_000_000_000 {
+		t.Fatalf("wide partner gold % X", got)
 	}
 }

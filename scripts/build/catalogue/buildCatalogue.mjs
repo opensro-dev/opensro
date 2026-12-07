@@ -14,8 +14,9 @@ usage: node scripts/build/catalogue/buildCatalogue.mjs [--release <id>] [--out <
 (--out writes the catalogue somewhere else, for a trial run; the inputs
 always come from the generated tree. --since is the previous release's
 commit: notes.json lists the player notes of the merges after it.
---portraits draws each monster's portrait through the client's viewer,
-which must already be served at that URL, e.g. http://127.0.0.1:5173/.)
+--portraits takes each monster's portrait from the published still family
+(/assets/npc/hunting-portraits/, drawn by the asset build's viewer pass)
+of the release served at that URL, e.g. http://127.0.0.1:5173/.)
 
 ===========================================================================
 */
@@ -27,16 +28,21 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { clientPublicPath, generatedPath } from "../../lib/generatedRoot.mjs";
+import { buildStatePath, clientPublicPath, generatedPath } from "../../lib/generatedRoot.mjs";
+import { sharedCacheEnvironment } from "../../lib/goEnvironment.mjs";
 import { runPython } from "../shared/pythonRun.mjs";
+import { cachedFileWriter } from "./cachedFiles.mjs";
+import { removeUnlinkedIdleFiles } from "../shared/cacheRetention.mjs";
+import { fillFormerIds, readFormerIds } from "./formerIds.mjs";
 import { playerNotes } from "./playerNotes.mjs";
-import { renderPortraits } from "./renderPortraits.mjs";
+import { publishedPortraits } from "./publishedPortraits.mjs";
 
 // The client's TypeScript loads through the loader above, so these import
 // late: an item's tooltip as the game prints it, and the website's bundle.
 const { createMagicTable, itemTooltipRows } = await import( "./siteTooltip.mjs" );
 const { writeTooltipBundle } = await import( "./tooltipBundle.mjs" );
 const { skillTooltip } = await import( "../../../apps/client-next/src/engine/foundation/ui/skill-tooltip.ts" );
+const { portShopTabCopy } = await import( "../../../apps/client-next/src/engine/foundation/ui/port-shop-copy.ts" );
 const { createTooltipSkillDecoder } = await import(
 	"../../../apps/client-next/src/engine/foundation/ui/skill-tooltip-catalog.ts"
 );
@@ -45,10 +51,12 @@ const repositoryRoot = fileURLToPath( new URL( "../../../", import.meta.url ) );
 const serverRoot = path.join( repositoryRoot, "apps", "server" );
 // Our deployment's shard settings (#606): the site describes the shard it
 // links to, whose beta values deploy.py passes from this file.
-const SHARD_SETTINGS = path.join( serverRoot, "ops", "release", "shard-settings.json" );
+const SHARD_SETTINGS = path.join( serverRoot, "config", "shard-settings.json" );
 // The WebP encoders' content cache (webp_pool.py): an image unchanged since
-// any earlier build is copied, not encoded again.
-const WEBP_CACHE = path.join( repositoryRoot, ".state", "catalogue-webp-cache" );
+// any earlier build is linked, not encoded again.
+const WEBP_CACHE = buildStatePath( "catalogue-webp-cache" );
+// The tooltip files' content cache (cachedFiles.mjs), beside the WebP one.
+const FILE_CACHE = buildStatePath( "catalogue-file-cache" );
 // A requirement value no item asks for: requirements read as met (white),
 // since the catalogue has no player to compare against.
 const MET = 0xffff;
@@ -327,8 +335,9 @@ async function main() {
 	try {
 		execFileSync( "go", [ "run", "./cmd/tools/sro-catalogue", "-out", work, "-release", options.release ], {
 			cwd: serverRoot,
-			// The operator's own environment still wins, as it does for sro-nomad.
-			env: { ...readJSON( SHARD_SETTINGS ), ...process.env },
+			// The operator's own environment still wins, as it does for sro-nomad;
+			// the tool is compiled once for every checkout (goEnvironment.mjs).
+			env: sharedCacheEnvironment( { ...readJSON( SHARD_SETTINGS ), ...process.env } ),
 			stdio: [ "ignore", "inherit", "inherit" ]
 		} );
 		const text = textLookup();
@@ -366,7 +375,14 @@ async function main() {
 		rmSync( out, { recursive: true, force: true } );
 		mkdirSync( path.join( out, "schema" ), { recursive: true } );
 		writeFileSync( path.join( out, "items.json" ), JSON.stringify( items ) + "\n" );
-		const tooltip = await writeTooltipBundle( { out, items: items.items, references, magicRows, text } );
+		const tooltip = await writeTooltipBundle( {
+			out,
+			items: items.items,
+			references,
+			magicRows,
+			text,
+			writeFile: cachedFileWriter( FILE_CACHE )
+		} );
 		console.log(
 			`tooltip bundle: ${tooltip.items} items, ${tooltip.symbols} text symbols, ${tooltip.vectors} golden vectors`
 		);
@@ -376,7 +392,9 @@ async function main() {
 		writeFileSync( path.join( out, "regions.json" ), JSON.stringify( regions ) + "\n" );
 		const npcs = readJSON( path.join( work, "npcs.json" ) );
 		for ( const tab of npcs.npcs.flatMap( npc => npc.tabs ) ) {
-			tab.label = text( tab.labelSymbol ) || tab.labelSymbol;
+			// A tab the port synthesizes has no text row; the shop window's
+			// port copy names it (port-shop-copy.ts).
+			tab.label = text( tab.labelSymbol ) || portShopTabCopy( tab.labelSymbol ) || tab.labelSymbol;
 		}
 		writeFileSync( path.join( out, "npcs.json" ), JSON.stringify( npcs ) + "\n" );
 		const search = readJSON( path.join( work, "search.json" ) );
@@ -396,7 +414,7 @@ async function main() {
 		const monsters = readJSON( path.join( work, "monsters.json" ) );
 		const portraitPairs = [];
 		if ( options.portraits ) {
-			const { drawn, failed } = await renderPortraits( {
+			const { drawn, failed } = await publishedPortraits( {
 				viewerBase: options.portraits,
 				monsters: monsters.monsters,
 				workDir: path.join( work, "portraits" )
@@ -413,6 +431,7 @@ async function main() {
 				);
 			}
 		}
+		fillFormerIds( monsters.monsters, await readFormerIds() );
 		writeFileSync( path.join( out, "monsters.json" ), JSON.stringify( monsters ) + "\n" );
 		const atlas = readJSON( path.join( work, "atlas.json" ) );
 		const tiles = atlasTiles( out );
@@ -470,6 +489,12 @@ async function main() {
 		console.log(
 			`catalogue ${options.release}: ${items.items.length} items, ${pairs.length} icons, ${tiles.length} atlas tiles -> ${out}`
 		);
+		// Both caches link their entries into the catalogues that use them:
+		// an entry no catalogue links any more goes once idle
+		// (cacheRetention.mjs; until 2026-12-02 neither cache ever shrank, #5087).
+		const files = await removeUnlinkedIdleFiles( FILE_CACHE, { depth: 1 } );
+		const images = await removeUnlinkedIdleFiles( WEBP_CACHE );
+		console.log( `catalogue caches: dropped ${files.removed + images.removed} unlinked idle entries` );
 	} finally {
 		rmSync( work, { recursive: true, force: true } );
 	}

@@ -10,6 +10,7 @@ modules the client ships, not a per-test bundle.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -23,7 +24,7 @@ async function load( file ) {
 const { selectEquipmentGlow, createEquipmentGlowClock, validateEquipmentGlows } = await load(
 	"src/engine/foundation/rendering/equipment-glow.ts"
 );
-const { createCharacters } = await load( "src/engine/runtime/renderer/characters/characters.ts" );
+const { createCharacters, BATCH_IDLE_SECONDS } = await load( "src/engine/runtime/renderer/characters/characters.ts" );
 const { createCharacterDecoder } = await load( "src/engine/runtime/assets/worker/model/character/character.ts" );
 const identity = () => Float32Array.of( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 );
 const row = {
@@ -143,21 +144,17 @@ test("real assembly applies both handles, owns clocks, replaces enhancement and 
 		} ] );
 	}
 	let released = 0;
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( data, image, offsets, secondary ) {
 			return { secondary, data };
 		},
 		release() {
 			released++;
 		},
-		updateInstances: d => d,
-		updateBones() {},
-		updateMaterialColors() {},
-		updateTextureTransform() {},
 		updateEquipmentGlow( d, color, uv, gain, alpha, enabled ) {
 			d.glow = { color: [ ...color ], uv: [ ...uv ], gain, alpha, enabled };
 		}
-	};
+	} );
 	const imageOwner = { upload: image => image, release() {} },
 		actor = ( model, extra = {} ) => ({
 			gid: 1,
@@ -190,6 +187,8 @@ test("real assembly applies both handles, owns clocks, replaces enhancement and 
 	assert.ok( draws.every( d => !d.glow && d.secondary.id === 1 ) );
 	owner.actors( [] );
 	assert.equal( owner.prepare( gpu, imageOwner, 257, undefined, false, 2 ).length, 0 );
+	// Each variant's batch idles for its key's next rows, then goes.
+	owner.prepare( gpu, imageOwner, 257, undefined, false, 2.1 + BATCH_IDLE_SECONDS );
 	assert.ok( released >= 10 );
 	owner.dispose( gpu, imageOwner );
 });
@@ -245,19 +244,14 @@ test("the assembly's enhanced flag reaches the glow selection", () => {
 	arm( "on6", { refObjId: 1, plus: 6, enhanced: true } );
 	arm( "off8", { refObjId: 1, plus: 8 } );
 	arm( "flag8", { refObjId: 1, plus: 8, enhanced: false } );
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( data, image, offsets, secondary ) {
 			return { secondary, data };
 		},
-		release() {},
-		updateInstances: d => d,
-		updateBones() {},
-		updateMaterialColors() {},
-		updateTextureTransform() {},
 		updateEquipmentGlow( d, color, uv, gain, alpha, enabled ) {
 			d.glow = { gain, enabled };
 		}
-	};
+	} );
 	const imageOwner = { upload: image => image, release() {} };
 	const gain = model => {
 		owner.actors( [ {
@@ -450,19 +444,14 @@ test("an assembly part's enhanced flag selects the enhanced glow tier, and only 
 		covers: [],
 		equipment: { refObjId: 1, plus: 6 }
 	} ] );
-	const gpu = {
+	const gpu = geometryFake( {
 			upload( data, image, offsets, secondary ) {
 				return { secondary, data };
 			},
-			release() {},
-			updateInstances: d => d,
-			updateBones() {},
-			updateMaterialColors() {},
-			updateTextureTransform() {},
 			updateEquipmentGlow( d, color, uv, gain, alpha, enabled ) {
 				d.glow = { color: [ ...color ], uv: [ ...uv ], gain, alpha, enabled };
 			}
-		},
+		} ),
 		imageOwner = { upload: image => image, release() {} },
 		step = ( model ) => {
 			owner.actors( [ {

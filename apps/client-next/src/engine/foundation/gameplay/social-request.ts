@@ -8,6 +8,7 @@ rosters, invitations and guild updates remain owned by social.ts.
 
 ===========================================================================
 */
+import { GUILD_INTRODUCE_MAX_CHARS, introduceCharCount } from "./guild-introduce";
 import { guildWarRequest, type GuildWarCommand } from "./guild-war";
 import type { WireFrame } from "@/engine/contracts/network";
 import { UNION_PROPOSAL, type SocialState } from "./social";
@@ -41,6 +42,17 @@ export type SocialCommand =
 		accept: boolean;
 	}
 	| {
+		kind: "instance-consent";
+		accept: boolean;
+	}
+	| {
+		kind: "party-summon-roster" | "party-summon";
+	}
+	| {
+		kind: "party-summon-answer";
+		accept: boolean;
+	}
+	| {
 		kind: "guild-create";
 		gid: number;
 		name: string;
@@ -61,6 +73,14 @@ export type SocialCommand =
 		kind: "guild-notice";
 		subject: string;
 		contents: string;
+	}
+	| {
+		kind: "guild-introduce";
+		text: string;
+	}
+	| {
+		kind: "guild-gp-history";
+		gid: number;
 	}
 	| {
 		kind: "guild-donate";
@@ -214,6 +234,38 @@ export function socialRequest( state: SocialState, c: SocialCommand ): WireFrame
 			u8( c.accept ? 1 : 2 );
 			opcode = 0x3393;
 			break;
+		case "instance-consent":
+			if ( !state.instance ) {
+				throw Error( "Instance invitation is no longer available" );
+			}
+			// The instance box (simple_msgbox_type 4) forwards its confirm to
+			// the same case-1 answer as the resurrection box: {1, button},
+			// button 1 is yes, 2 is no. Confirming while dead never reaches
+			// here - the gameplay lane swallows it (0x52EDD0).
+			u8( 1 );
+			u8( c.accept ? 1 : 2 );
+			opcode = 0x3393;
+			break;
+		case "party-summon-roster":
+		case "party-summon":
+			// The summon conversation (party_summon.go): the roster
+			// request {0, 0} is the port's completion; the summon
+			// {1, 0} is the later client's staged request bytes.
+			if ( !state.leader || state.self !== state.leader ) {
+				throw Error( "Only the party leader may summon" );
+			}
+			u8( c.kind === "party-summon" ? 1 : 0 );
+			u8( 0 );
+			opcode = 0x34c6;
+			break;
+		case "party-summon-answer":
+			if ( !state.summonPrompt ) {
+				throw Error( "Party summon is no longer available" );
+			}
+			u8( 2 );
+			u8( c.accept ? 1 : 0 );
+			opcode = 0x34c6;
+			break;
 		case "guild-create":
 			if ( state.guild ) {
 				throw Error( "You are already in a guild" );
@@ -239,6 +291,26 @@ export function socialRequest( state: SocialState, c: SocialCommand ): WireFrame
 			str( c.subject, 128 );
 			str( c.contents, 1024 );
 			opcode = 0x777a;
+			break;
+		case "guild-introduce": {
+			// Port-only (#3917): {u16-len about text} on the port's own
+			// number. An empty text clears the About, so unlike str()
+			// it may be empty; the editor's 120 characters are the cap
+			// (the server counts the same runes and refuses past it).
+			if ( c.text.includes( "\0" ) || introduceCharCount( c.text ) > GUILD_INTRODUCE_MAX_CHARS ) {
+				throw Error( "Invalid social text" );
+			}
+			const encoded = new TextEncoder().encode( c.text );
+			bytes.push( encoded.length & 255, encoded.length >>> 8 );
+			bytes.push( ...encoded );
+			opcode = 0x7fd8;
+			break;
+		}
+		case "guild-gp-history":
+			// The later client's own read (#3917): {u32 guild-manager
+			// gid}; the server stands the read at that manager.
+			u32( c.gid );
+			opcode = 0x7501;
 			break;
 		case "guild-donate":
 			if ( !c.amount ) {

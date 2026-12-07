@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"testing"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
@@ -160,6 +161,156 @@ func TestExchangeRefusals(t *testing.T) {
 	}
 	if failed := lastFrame(t, pushed[b.Name], wire.OpExchangeFailed); !bytes.Equal(failed.Payload, []byte{wire.ExchangeErrCancelledByPeer}) {
 		t.Fatalf("partner heard % X", failed.Payload)
+	}
+}
+
+/*
+================
+TestExchangeSummonedPetItemRefused
+
+#4490 U18-01: a summoned pet's item offered to the table answers the
+pet refusal (the native word 0x18B6 in its low byte), not the
+generic cannot-trade byte an untradable item gets.
+================
+*/
+func TestExchangeSummonedPetItemRefused(t *testing.T) {
+	rt, a, b, _ := exchangeFixture(t)
+	rt.HandleExchangeRequest(testDivision, a, wire.NewWriter(4).U32(enterworld.ObjectIDForCharacter(b)).Payload())
+	rt.ExchangeConsent().ApplyConsent(nil, testDivision, b, 1, 1)
+	for i := range a.MissionInventory {
+		if a.MissionInventory[i].Slot == 20 {
+			a.MissionInventory[i].Summon = &domain.CharacterCOS{Summoned: true}
+		}
+	}
+	put := rt.HandleItemMove(testDivision, a, []byte{wire.MoveTypeExchangePut, 20})
+	if len(put.Frames) != 1 || !bytes.Equal(put.Frames[0].Payload, []byte{2, wire.ExchangeErrSummonedPet}) {
+		t.Fatalf("a summoned pet's item answered %+v, want the pet refusal", put.Frames)
+	}
+}
+
+/*
+================
+TestExchangeAskInteractionStates
+
+#4490 U18-10, the asker's own interaction state at the request door:
+a stall visitor is refused with the stall byte, a dead asker and one
+keeping a stall of their own with the asker-busy byte, and an asker
+already inside an exchange hears nothing at all. The asked side in a
+stall answers the asked busy byte. An NPC function window counts as
+busy on both sides (#5748): the asker-busy byte for the asker, the
+asked busy byte for the asked.
+================
+*/
+func TestExchangeAskInteractionStates(t *testing.T) {
+	ask := func(rt *Runtime, from, to *enterworld.Character) OpResult {
+		return rt.HandleExchangeRequest(testDivision, from, wire.NewWriter(4).U32(enterworld.ObjectIDForCharacter(to)).Payload())
+	}
+	refused := func(t *testing.T, out OpResult, code uint8) {
+		t.Helper()
+		if len(out.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, []byte{2, code}) {
+			t.Fatalf("ask answered %+v, want [02 %02x]", out.Frames, code)
+		}
+	}
+
+	t.Run("visitor asker", func(t *testing.T) {
+		rt, a, b, _ := exchangeFixture(t)
+		if err := rt.Stalls.Open(testDivision, b.Name, "stall", 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rt.Stalls.Enter(testDivision, a.Name, b.Name); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, ask(rt, a, b), wire.ExchangeErrStallVisit)
+	})
+
+	t.Run("dead asker", func(t *testing.T) {
+		rt, a, b, _ := exchangeFixture(t)
+		zero := int64(0)
+		a.CurrentHP = &zero
+		refused(t, ask(rt, a, b), wire.ExchangeErrAskerBusy)
+	})
+
+	t.Run("keeper asker", func(t *testing.T) {
+		rt, a, b, _ := exchangeFixture(t)
+		if err := rt.Stalls.Open(testDivision, a.Name, "stall", 0); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, ask(rt, a, b), wire.ExchangeErrAskerBusy)
+	})
+
+	t.Run("NPC window asker", func(t *testing.T) {
+		rt, a, b, _ := exchangeFixture(t)
+		rt.Selected.Set(testDivision, a.Name, 17)
+		rt.Selected.OpenFunction(testDivision, a.Name, 17)
+		refused(t, ask(rt, a, b), wire.ExchangeErrAskerBusy)
+	})
+
+	t.Run("NPC window asked", func(t *testing.T) {
+		rt, a, b, _ := exchangeFixture(t)
+		rt.Selected.Set(testDivision, b.Name, 17)
+		rt.Selected.OpenFunction(testDivision, b.Name, 17)
+		refused(t, ask(rt, a, b), wire.ExchangeErrBusy)
+	})
+
+	t.Run("trading asker hears nothing", func(t *testing.T) {
+		rt, a, b, _ := exchangeFixture(t)
+		rt.Exchanges.Open(testDivision, a.Name, b.Name)
+		if out := ask(rt, a, b); len(out.Frames) != 0 {
+			t.Fatalf("a trading asker was answered %+v, want silence", out.Frames)
+		}
+	})
+
+	t.Run("visitor asked", func(t *testing.T) {
+		rt, a, b, _ := exchangeFixture(t)
+		keeper := testCharacter()
+		keeper.ID, keeper.Name = 9, "keeper"
+		if err := rt.Stalls.Open(testDivision, keeper.Name, "stall", 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rt.Stalls.Enter(testDivision, b.Name, keeper.Name); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, ask(rt, a, b), wire.ExchangeErrBusy)
+	})
+
+	t.Run("keeper asked", func(t *testing.T) {
+		rt, a, b, _ := exchangeFixture(t)
+		if err := rt.Stalls.Open(testDivision, b.Name, "stall", 0); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, ask(rt, a, b), wire.ExchangeErrBusy)
+	})
+}
+
+/*
+================
+TestExchangeReaskCancelsTheEarlierAsk
+
+#4490 U18-10: an asker with an ask still out cancels that ask and
+asks again - the first target's slot is free, the second target
+holds the live ask and got the prompt.
+================
+*/
+func TestExchangeReaskCancelsTheEarlierAsk(t *testing.T) {
+	rt, a, b, pushed := exchangeFixture(t)
+	third := testCharacter()
+	third.ID, third.Name, third.MissionInventory = 9, "third", nil
+	deps := rt.deps.(*enterworld.Deps)
+	deps.Characters = enterworld.StaticCharacterSource{testDivision: {a, b, third}}
+
+	rt.HandleExchangeRequest(testDivision, a, wire.NewWriter(4).U32(enterworld.ObjectIDForCharacter(b)).Payload())
+	if !rt.Exchanges.Pending(testDivision, b.Name, rt.Now().UnixMilli()) {
+		t.Fatal("the first ask was not parked")
+	}
+	rt.HandleExchangeRequest(testDivision, a, wire.NewWriter(4).U32(enterworld.ObjectIDForCharacter(third)).Payload())
+	if rt.Exchanges.Pending(testDivision, b.Name, rt.Now().UnixMilli()) {
+		t.Fatal("the first ask survived the re-ask")
+	}
+	if !rt.Exchanges.Pending(testDivision, third.Name, rt.Now().UnixMilli()) {
+		t.Fatal("the second ask was not parked")
+	}
+	if prompt := lastFrame(t, pushed[third.Name], 0x3393); !bytes.Equal(prompt.Payload, wire.NewWriter(5).U8(1).U32(enterworld.ObjectIDForCharacter(a)).Payload()) {
+		t.Fatalf("prompt % X", prompt.Payload)
 	}
 }
 

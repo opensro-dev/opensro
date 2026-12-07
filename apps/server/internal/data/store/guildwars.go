@@ -3,7 +3,7 @@
 
 guildwars.go - atomic guild-war stakes, combat accounting and settlement
 
-SR_ShardManager 43BE90 / 43C320 / 43C130 commit these operations through
+The v1.188 shard manager commits these operations (stake, combat, settlement) through
 three database procedures. Each corresponding port operation is one SQLite
 transaction; live character and guild copies change only after commit.
 
@@ -13,7 +13,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -125,7 +124,9 @@ func readGuildWars(db *sql.DB, division string) ([]domain.GuildWarRecord, error)
 			return nil, err
 		}
 		var war domain.GuildWarRecord
-		if err := decodeJSONStrict([]byte(raw), &war); err != nil {
+		// Unknown top-level fields stay on disk: writeGuildWarTx reads
+		// them back before replacing the row.
+		if _, err := decodeRecordFields([]byte(raw), &war); err != nil {
 			return nil, err
 		}
 		if war.ID != id || a <= 0 || b <= 0 || a == b || war.Guilds != [2]int64{a, b} || war.ScoreIndex >= guildWarScoreOptions || war.Stake > guildWarMaxCombinedStake || war.EndMs < 0 {
@@ -147,7 +148,7 @@ func (door storeGuildWarDoor) GuildWars(division string) ([]domain.GuildWarRecor
 	if door.s.db == nil {
 		return nil, errors.New("guild war: authority unavailable")
 	}
-	return readGuildWars(door.s.db, division)
+	return readGuildWars(door.s.syncDBLocked(), division)
 }
 
 /*
@@ -156,7 +157,12 @@ writeGuildWarTx
 ================
 */
 func writeGuildWarTx(tx *sql.Tx, division string, war domain.GuildWarRecord) error {
-	raw, err := json.Marshal(war)
+	unknown, err := storedUnknownFields[domain.GuildWarRecord](tx,
+		"SELECT record FROM guild_wars WHERE division = ? AND id = ?", division, war.ID)
+	if err != nil {
+		return err
+	}
+	raw, err := encodeRecordFields(war, unknown)
 	if err != nil {
 		return err
 	}
@@ -185,7 +191,7 @@ func (door storeGuildWarDoor) BeginGuildWar(division string, start domain.GuildW
 	if war.Guilds[0] == war.Guilds[1] || war.Stake > guildWarMaxCombinedStake || war.Stake%2 != 0 || war.ScoreIndex >= guildWarScoreOptions {
 		return record, 3, nil
 	}
-	wars, err := readGuildWars(s.db, division)
+	wars, err := readGuildWars(s.syncDBLocked(), division)
 	if err != nil {
 		return record, 2, err
 	}
@@ -220,7 +226,7 @@ func (door storeGuildWarDoor) BeginGuildWar(division string, start domain.GuildW
 		gold := *actor.Gold - int64(war.Stake/2)
 		next[side].Gold = &gold
 	}
-	tx, err := s.beginTxLocked()
+	tx, err := s.beginCharacterTxLocked("guild-war-begin")
 	if err != nil {
 		return record, 2, err
 	}
@@ -237,15 +243,11 @@ func (door storeGuildWarDoor) BeginGuildWar(division string, start domain.GuildW
 		return record, 2, errors.New("guild war: exhausted native ID space")
 	}
 	war.ID = uint32(id)
-	if err = writeGuildWarTx(tx, division, war); err != nil {
+	if err = writeGuildWarTx(tx.Tx, division, war); err != nil {
 		return record, 2, err
 	}
-	var settles [2]func()
 	for i := range next {
-		if err = upsertCharacterTx(tx, division, &next[i]); err != nil {
-			return record, 2, err
-		}
-		if settles[i], err = s.ledgerOwnTxLocked(tx, "guild-war-begin", division, actors[i], *next[i].Gold); err != nil {
+		if err = tx.upsertCharacter(division, &next[i]); err != nil {
 			return record, 2, err
 		}
 	}
@@ -254,7 +256,6 @@ func (door storeGuildWarDoor) BeginGuildWar(division string, start domain.GuildW
 	}
 	for i, actor := range actors {
 		actor.Gold = next[i].Gold
-		settles[i]()
 	}
 	s.recordWriteSuccessLocked()
 	return war, 0, nil
@@ -264,7 +265,7 @@ func (door storeGuildWarDoor) BeginGuildWar(division string, start domain.GuildW
 ================
 AccountGuildWarCombat
 
-43C320 updates war and member accounts together, with uint32 wrap.
+The shard manager's combat accounting updates war and member accounts together, with uint32 wrap.
 ================
 */
 func (door storeGuildWarDoor) AccountGuildWarCombat(division string, combat domain.GuildWarCombat) (record domain.GuildWarRecord, code uint8, err error) {
@@ -276,7 +277,7 @@ func (door storeGuildWarDoor) AccountGuildWarCombat(division string, combat doma
 			s.recordWriteFailureLocked("guild-war-combat", err)
 		}
 	}()
-	wars, err := readGuildWars(s.db, division)
+	wars, err := readGuildWars(s.syncDBLocked(), division)
 	if err != nil {
 		return record, 2, err
 	}
@@ -332,7 +333,7 @@ func (door storeGuildWarDoor) AccountGuildWarCombat(division string, combat doma
 				member.Dword38++
 			}
 		}
-		if err = replaceGuildTx(tx, division, gid, s.guilds[division][gid], nextMembers[i]); err != nil {
+		if err = replaceGuildTx(tx, division, gid, s.guilds[division][gid], nextMembers[i], &s.residues); err != nil {
 			return record, 2, err
 		}
 	}
@@ -350,7 +351,7 @@ func (door storeGuildWarDoor) AccountGuildWarCombat(division string, combat doma
 ================
 EndGuildWar
 
-43C130 credits the complete stake to the winning guild's compensation.
+The shard manager's war settlement credits the complete stake to the winning guild's compensation.
 Deleting the war and crediting the guild are indivisible and idempotent.
 ================
 */
@@ -363,7 +364,7 @@ func (door storeGuildWarDoor) EndGuildWar(division string, id uint32, winner int
 			s.recordWriteFailureLocked("guild-war-end", err)
 		}
 	}()
-	wars, err := readGuildWars(s.db, division)
+	wars, err := readGuildWars(s.syncDBLocked(), division)
 	if err != nil {
 		return 2, err
 	}
@@ -384,7 +385,7 @@ func (door storeGuildWarDoor) EndGuildWar(division string, id uint32, winner int
 		return 2, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err = replaceGuildTx(tx, division, winner, guild, s.guildMembers[division][winner]); err != nil {
+	if err = replaceGuildTx(tx, division, winner, guild, s.guildMembers[division][winner], &s.residues); err != nil {
 		return 2, err
 	}
 	if _, err = tx.Exec("DELETE FROM guild_wars WHERE division = ? AND id = ?", division, id); err != nil {

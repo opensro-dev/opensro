@@ -12,14 +12,18 @@ readable, and a naming answer stays dismissed across asynchronous snapshots.
 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { defined } from "../helpers/defined.mjs";
 import { uiFixture, fontAtlas } from "../helpers/ui-fixture.mjs";
 const { emptyStall, stallRequest, stallFrame } = await import( "../../src/engine/foundation/gameplay/stall.ts" );
 const { stallTradingPresentation } = await import( "../../src/engine/runtime/ui/hud/stall-hud.ts" );
+const { POPUP_LIST_HOVER_BAR, POPUP_LIST_HOVER_TEXT, POPUP_LIST_PRESSED_TEXT, popupListRowBar } = await import(
+	"../../src/engine/foundation/ui/combo-box.ts"
+);
 
 const ICON_ROOT = "/assets/images/Media_extracted/interface/stall/";
-const ITEM_ICON = "/assets/images/Media_extracted/icon/item/etc/hp_potion_01.png";
-const PRICE_BACKGROUND = "/assets/images/Media_extracted/interface/messagebox/msgbox_iteminfo.png";
-const CHAT_BACKGROUND = "/assets/images/Media_extracted/interface/ifcommon/bg_tile/com_bg_tile_e.png";
+const ITEM_ICON = "/assets/images/Media_extracted/icon/item/etc/hp_potion_01.texture";
+const PRICE_BACKGROUND = "/assets/images/Media_extracted/interface/messagebox/msgbox_iteminfo.texture";
+const CHAT_BACKGROUND = "/assets/images/Media_extracted/interface/ifcommon/bg_tile/com_bg_tile_e.texture";
 // Chat module interiors and ifstall display inside its 12px frame, relative to the stall.
 const STALL_INTERIORS = [
 	{ name: "message", rect: [ 34, 369, 281, 86 ] },
@@ -60,7 +64,9 @@ function assertStallBackgrounds( quads, origin ) {
 	const backgrounds = quads.flatMap( quad => {
 		if ( !quad.color.every( channel => channel === 1 ) ) return [];
 		if ( quad.texture === CHAT_BACKGROUND ) return [ quad ];
-		if ( quad.texture !== ICON_ROOT + "stl_slot_02.png" && quad.texture !== ICON_ROOT + "stl_slot_05.png" ) {
+		if (
+			quad.texture !== ICON_ROOT + "stl_slot_02.texture" && quad.texture !== ICON_ROOT + "stl_slot_05.texture"
+		) {
 			return [];
 		}
 		assert.deepEqual( quad.rect.slice( 2 ), SLOT_IMAGE_SIZE, "slot artwork retains its native extent" );
@@ -150,11 +156,11 @@ for ( const owner of [ true, false ] ) {
 			assert.ok( drag );
 			assertStallBackgrounds( quads, [ drag.rect[0] - 10, drag.rect[1] ] );
 			const origin = [ drag.rect[0] - 10, drag.rect[1] ];
-			assert.deepEqual( control( "stall-slot:0" )?.rect, [ origin[0] + 31, origin[1] + 117, 32, 32 ] );
+			assert.deepEqual( control( "stall-slot:0" )?.rect, [ origin[0] + 28, origin[1] + 114, 208, 44 ] );
 			// 5A2D60's one runtime tab: "Sell goods", selected, owner and visitor alike.
 			assert.deepEqual( control( "stall-tab-sell" )?.rect, [ origin[0] + 28, origin[1] + 86, 80, 24 ] );
 			assert.equal( control( "stall-tab-sell" )?.selected, true );
-			assert.deepEqual( control( "stall-slot:9" )?.rect, [ origin[0] + 237, origin[1] + 281, 32, 32 ] );
+			assert.deepEqual( control( "stall-slot:9" )?.rect, [ origin[0] + 234, origin[1] + 278, 208, 44 ] );
 			assert.deepEqual( control( "stall-chat-text" )?.rect, [ origin[0] + 31, origin[1] + 443, 270, 20 ] );
 			const messageClip = [ origin[0] + 31, origin[1] + 365, 270, 75 ];
 			assert.ok(
@@ -175,19 +181,19 @@ for ( const owner of [ true, false ] ) {
 				memberNames.map( glyphWindows ),
 				"roster paints the owner, known visitors in packet order, and the local visitor once"
 			);
-			assert.equal( quads.filter( row => row.texture === ICON_ROOT + "stl_slot_02.png" ).length, 1 );
-			assert.equal( quads.filter( row => row.texture === ICON_ROOT + "stl_slot_05.png" ).length, 9 );
+			assert.equal( quads.filter( row => row.texture === ICON_ROOT + "stl_slot_02.texture" ).length, 1 );
+			assert.equal( quads.filter( row => row.texture === ICON_ROOT + "stl_slot_05.texture" ).length, 9 );
 			assert.ok( f.hasText( "12,345" ), "price uses native three-digit grouping" );
-			const expected = ICON_ROOT + `stl_condition_icon_${open ? "01" : "02"}.png`;
+			const expected = ICON_ROOT + `stl_condition_icon_${open ? "01" : "02"}.texture`;
 			assert.ok( quads.some( row => row.texture === expected ), expected );
 			assert.ok(
-				!quads.some( row => row.texture === ICON_ROOT + `stl_condition_icon_${open ? "02" : "01"}.png` )
+				!quads.some( row => row.texture === ICON_ROOT + `stl_condition_icon_${open ? "02" : "01"}.texture` )
 			);
 			assert.ok(
 				quads.some( row => row.texture === ITEM_ICON && row.color[3] === (!owner && !open ? 128 / 255 : 1) )
 			);
 			assert.ok(
-				!f.requested.includes( ICON_ROOT + "stl_condition_icon_1.png" ),
+				!f.requested.includes( ICON_ROOT + "stl_condition_icon_1.texture" ),
 				"authored placeholder is never requested"
 			);
 			const presentation = stallTradingPresentation( owner, open );
@@ -197,7 +203,7 @@ for ( const owner of [ true, false ] ) {
 			for ( let i = 0; i < 20; i++ ) frame = f.ui.step( f.state, now += 100 ) ?? frame;
 			const emptyQuads = f.scenes.at( -1 )?.quads ?? [];
 			assertStallBackgrounds( emptyQuads, origin );
-			assert.equal( emptyQuads.filter( quad => quad.texture === ICON_ROOT + "stl_slot_05.png" ).length, 10 );
+			assert.equal( emptyQuads.filter( quad => quad.texture === ICON_ROOT + "stl_slot_05.texture" ).length, 10 );
 		}
 	});
 }
@@ -363,7 +369,7 @@ test("stall prompts use native edits, item artwork and nonoverlapping confirmati
 				quad.clip[0] + quad.clip[2] <= clip[0] + clip[2] && quad.clip[1] + quad.clip[3] <= clip[1] + clip[3]
 			) ?? [];
 			const caret = quads.find( quad =>
-				quad.texture === "" && quad.rect[2] === 1 && quad.color.every( c => c === 1 )
+				quad.texture === "" && quad.rect[2] === 2 && quad.color.every( c => c === 1 )
 			);
 			assert.ok( caret, "the focused overflowing prompt paints its caret" );
 			assert.ok(
@@ -401,6 +407,22 @@ test("stall prompts use native edits, item artwork and nonoverlapping confirmati
 	assert.deepEqual( control( "stall-prompt-quantity" )?.rect, [ x + 20, y + 102, 42, 20 ] );
 	assert.deepEqual( control( "stall-prompt-ok" )?.rect, [ x + 123, y + 101, 76, 24 ] );
 	assert.deepEqual( control( "stall-prompt-cancel" )?.rect, [ x + 203, y + 101, 76, 24 ] );
+	// 528920 captions the primary button per mode: the modify modal
+	// (mode 0xB, entry 529212) pushes UIIT_STT_BUY at 529240 before the
+	// shared tail, so this prompt's button reads Buy, not Register.
+	const okRect = control( "stall-prompt-ok" )?.rect ?? [ 0, 0, 0, 0 ];
+	const captionRun = f.products.at( -1 )?.quads.find( quad =>
+		quad.run && quad.run.glyphs.length === "Buy".length &&
+		quad.rect[0] >= okRect[0] && quad.rect[1] >= okRect[1] &&
+		quad.rect[0] + quad.rect[2] <= okRect[0] + okRect[2] &&
+		quad.rect[1] + quad.rect[3] <= okRect[1] + okRect[3]
+	);
+	assert.ok( captionRun, "the modify prompt's primary button carries a 3-glyph caption" );
+	assert.deepEqual(
+		captionRun.run.glyphs.map( glyph => glyph.uv ),
+		glyphWindows( "Buy" ),
+		"the modify prompt's primary button reads Buy"
+	);
 	assert.ok(
 		f.scenes.at( -1 )?.quads.some( quad =>
 			quad.texture === ITEM_ICON && quad.rect.every( ( value, i ) => value === [ x + 25, y + 51, 32, 32 ][i] )
@@ -474,9 +496,9 @@ test("stall prompts use native edits, item artwork and nonoverlapping confirmati
 			} else f.ui.event( { kind: "activate", id: kind === "buy" ? "stall-slot:0" : "stall-trading" } );
 			draw();
 			const quads = f.products.at( -1 )?.quads ?? [],
-				corners = quads.filter( quad => quad.texture.endsWith( "/msgbox2_window_left_up.png" ) ),
+				corners = quads.filter( quad => quad.texture.endsWith( "/msgbox2_window_left_up.texture" ) ),
 				corner = corners.at( -1 ),
-				bottom = quads.filter( quad => quad.texture.endsWith( "/msgbox2_window_right_down.png" ) ).at( -1 );
+				bottom = quads.filter( quad => quad.texture.endsWith( "/msgbox2_window_right_down.texture" ) ).at( -1 );
 			assert.ok( corner && bottom && control( "stall-prompt-ok" ), `${kind} opens its question` );
 			const left = corner.rect[0],
 				top = corner.rect[1],
@@ -574,5 +596,200 @@ test("a naming answer stays dismissed across queued commands and coalesced serve
 				assert.ok( input(), "each coalesced Cancel -> Stall action reopens a fresh naming prompt" );
 			}
 		}
+	}
+});
+
+test("a bag item dropped anywhere on an empty owner stall cell opens its focused price edit", t => {
+	const sent = [], f = uiFixture( command => sent.push( command ) );
+	t.after( () => f.dispose() );
+	const item = {
+		slot: 13,
+		refObjId: 1,
+		typeFlags: 0x6c,
+		quantity: 20,
+		plus: 0,
+		durability: 0,
+		variance: "0",
+		magic: [],
+		name: "Potion",
+		icon: "item/etc/hp_potion_01.ddj"
+	};
+	Object.assign( f.state.gameplay, {
+		inventory: [ item ],
+		inventorySlotCount: 45,
+		equipmentSlotCount: 13,
+		stall: { ...emptyStall(), phase: "owner", owner: 1 }
+	} );
+	let now = 0, frame;
+	const draw = () => {
+		for ( let i = 0; i < 10; i++ ) frame = f.ui.step( f.state, now += 100 ) ?? frame;
+		assert.ok( frame );
+		return frame;
+	};
+	const control = id => frame.controls.find( row => row.id === id );
+	const drop = ( x, y ) => {
+		f.ui.event( { kind: "drag", id: "slot:13", dx: 0, dy: 0 } );
+		f.ui.event( { kind: "drag-end", id: "slot:13", x, y } );
+		return draw();
+	};
+	draw();
+	const cell = defined( control( "stall-slot:5" ) );
+	assert.deepEqual( cell.rect.slice( 2 ), [ 208, 44 ], "CIFStallSlot owns its whole backplate" );
+	// The name/price rows, not the 32x32 icon.
+	const promptFrame = drop( cell.rect[0] + 120, cell.rect[1] + 34 );
+	// A drop on the cell's price area opens the price prompt.
+	const price = defined( control( "stall-prompt-price" ), "the price prompt" );
+	assert.equal( price.value, "" );
+	assert.equal( control( "stall-prompt-quantity" )?.value, "20" );
+	assert.equal( promptFrame?.focusRequest?.id, "stall-prompt-price", "5A1D9B focuses the price edit" );
+	// 528920 mode 0xA (entry 52915C) falls into the tail at 52918F, which
+	// captions the +0x800 button UIIT_CTL_STALL_REGISTER: a fresh
+	// registration's price prompt confirms with Register, where the
+	// modify prompt above reads Buy.
+	const okButton = defined( control( "stall-prompt-ok" ), "the register prompt's primary button" );
+	assert.equal( okButton.label, "Register", "the register prompt's primary button reads Register" );
+	const caret = (f.scenes.at( -1 )?.quads ?? []).find( quad =>
+		quad.texture === "" && quad.rect[2] === 2 && quad.color.every( c => c === 1 ) &&
+		quad.clip.every( ( value, i ) => value === price.rect[i] )
+	);
+	assert.ok( caret, "the focused empty price edit paints its caret" );
+	assert.ok(
+		caret.rect[0] >= price.rect[0] && caret.rect[0] + caret.rect[2] <= price.rect[0] + price.rect[2],
+		"the caret stays inside the right-aligned price field"
+	);
+	f.ui.event( { kind: "edit", id: "stall-prompt-price", value: "123", start: 3, end: 3, composing: false } );
+	draw();
+	assert.equal( control( "stall-prompt-price" )?.value, "123", "typed digits land in the price" );
+	f.ui.event( { kind: "activate", id: "stall-prompt-cancel" } );
+	draw();
+	// An occupied cell is never a drop target.
+	Object.assign( f.state.gameplay, {
+		stall: {
+			...emptyStall(),
+			phase: "owner",
+			owner: 1,
+			offers: [ { slot: 0, bagSlot: 13, quantity: 2, price: 12345, item: { ...item, quantity: 2 } } ]
+		}
+	} );
+	draw();
+	const occupied = defined( control( "stall-slot:0" ) );
+	drop( occupied.rect[0] + 120, occupied.rect[1] + 34 );
+	assert.equal( control( "stall-prompt-price" ), undefined, "an occupied cell refuses the drop" );
+	// A visitor's stall refuses it too.
+	Object.assign( f.state.gameplay, {
+		stall: {
+			...emptyStall(),
+			phase: "visitor",
+			owner: 2,
+			open: true,
+			offers: [ { slot: 0, bagSlot: 13, quantity: 2, price: 12345, item: { ...item, quantity: 2 } } ]
+		}
+	} );
+	draw();
+	const visiting = defined( control( "stall-slot:0" ) );
+	drop( visiting.rect[0] + 120, visiting.rect[1] + 34 );
+	assert.equal( control( "stall-prompt-price" ), undefined, "a visitor's stall refuses the drop" );
+	assert.deepEqual( sent, [] );
+});
+
+test("the stall network page manager is the mall's: groups of four 20 pixel pages", async () => {
+	const { pageManagerLayout } = await import( "../../src/engine/foundation/ui/item-mall-layout.ts" );
+	// ifstallnetwork 80 (PAGE_MGR) at 80,582 385x26; 5ABE5B: InitializePages( 1, 4, 0x14 ).
+	assert.deepEqual( pageManagerLayout( [ 80, 582, 385, 26 ], 0, 1 ), {
+		first: 0,
+		count: 1,
+		pages: 1,
+		x: 262,
+		y: 588,
+		width: 20,
+		height: 14,
+		left: 245,
+		right: 299,
+		previous: -4,
+		next: 4
+	} );
+	// The sixth page of nine shows the second group, both ways open.
+	const second = pageManagerLayout( [ 80, 582, 385, 26 ], 5, 9 );
+	assert.equal( second.first, 4 );
+	assert.equal( second.count, 4 );
+	assert.equal( second.previous, 0 );
+	assert.equal( second.next, 8 );
+});
+
+test("an open stall network combo shows twelve rows at the font height plus four", async () => {
+	const { comboListLayout } = await import( "../../src/engine/foundation/ui/combo-box.ts" );
+	const { STALL_COMBO_ROWS } = await import( "../../src/engine/runtime/ui/hud/stall-hud.ts" );
+	assert.equal( STALL_COMBO_ROWS, 12 );
+	// Fourteen large categories: a scroll bar, a list 20 narrower, the top clamped to the range.
+	const long = comboListLayout( [ 100, 50, 96, 20 ], 14, STALL_COMBO_ROWS, 12, 5 );
+	assert.deepEqual( long.popup, [ 100, 70, 96, 200 ] );
+	assert.equal( long.first, 2 );
+	assert.equal( long.range, 2 );
+	assert.equal( long.rows.length, 12 );
+	assert.deepEqual( long.rows[0], { index: 2, rect: [ 104, 74, 68, 16 ] } );
+	assert.deepEqual( long.rows[11], { index: 13, rect: [ 104, 250, 68, 16 ] } );
+	assert.deepEqual( long.track, [ 176, 90, 16, 144 ] );
+	// Three medium categories: no scroll bar, the full width, the popup still twelve rows tall.
+	const short = comboListLayout( [ 100, 50, 96, 20 ], 3, STALL_COMBO_ROWS, 12, 0 );
+	assert.deepEqual( short.popup, [ 100, 70, 96, 200 ] );
+	assert.equal( short.rows.length, 3 );
+	assert.deepEqual( short.rows[2], { index: 2, rect: [ 104, 106, 88, 16 ] } );
+	assert.equal( short.track, undefined );
+});
+
+/*
+================
+argb
+
+A native 0xAARRGGBB colour as the renderer's [r, g, b, a].
+================
+*/
+function argb( value ) {
+	return [ (value >>> 16 & 255) / 255, (value >>> 8 & 255) / 255, (value & 255) / 255, (value >>> 24 & 255) / 255 ];
+}
+
+test("the stall network's combo rows hover pale yellow over a blue bar and press blue, as the original (#4403)", () => {
+	// 536E20: CIFListCtrl_SetRowStateColors (523CD0) state 1 0xFFFFFF80 and
+	// state 2 0xFF8080FF; CIFListCtrl_SetHoverBarColor (523D30) 0xFF8080FF.
+	assert.deepEqual( [ ...POPUP_LIST_HOVER_TEXT ], argb( 0xFFFFFF80 ) );
+	assert.deepEqual( [ ...POPUP_LIST_PRESSED_TEXT ], argb( 0xFF8080FF ) );
+	assert.deepEqual( [ ...POPUP_LIST_HOVER_BAR ], argb( 0xFF8080FF ) );
+	// The bar spans the row's client width at the text height, centred in
+	// the pitch (font 12, pitch 16).
+	assert.deepEqual( popupListRowBar( [ 104, 224, 92, 16 ], 12 ), [ 104, 226, 92, 12 ] );
+});
+
+test("an open stall network combo draws the hover bar behind the row under the cursor only (#4403)", () => {
+	const fixture = uiFixture();
+	try {
+		let time = 0, published;
+		const draw = () => {
+			for ( let i = 0; i < 4; i++ ) published = fixture.ui.step( fixture.state, ++time * 100 ) ?? published;
+			assert.equal( fixture.ui.stats().error, null );
+			return defined( published );
+		};
+		fixture.state.gameplay.stall = /** @type {any} */ ({
+			network: { open: true, rows: [], page: 0, pages: 1 }
+		});
+		draw();
+		fixture.ui.event( { kind: "activate", id: "stall-net-combo:41" } );
+		const opened = draw();
+		const row = defined( opened.controls.find( c => c.id === "stall-net-choice:1" ) );
+		const bars = () =>
+			defined( fixture.scenes.at( -1 ) ).quads.filter( q =>
+				q.texture === "" && q.color[0] === POPUP_LIST_HOVER_BAR[0] && q.color[2] === POPUP_LIST_HOVER_BAR[2] &&
+				q.color[1] === POPUP_LIST_HOVER_BAR[1]
+			);
+		assert.equal( bars().length, 0, "no bar before the cursor is on a row" );
+		fixture.ui.event( { kind: "hover", id: row.id } );
+		draw();
+		const drawn = bars();
+		assert.equal( drawn.length, 1 );
+		const [x, y, w, h] = defined( drawn[0] ).rect;
+		assert.equal( x, row.rect[0] );
+		assert.equal( w, row.rect[2] );
+		assert.ok( y >= row.rect[1] && y + h <= row.rect[1] + row.rect[3], "inside the hovered row" );
+	} finally {
+		fixture.dispose();
 	}
 });

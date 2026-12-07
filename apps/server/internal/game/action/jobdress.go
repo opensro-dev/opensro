@@ -4,17 +4,17 @@
 jobdress.go - putting a job suit on and taking it off
 
 A job suit (3/1/7/{1 trader, 2 thief, 3 hunter}) changes job mode, so the
-move that wears or removes it is not immediate. v1.188's
-CGObjPC_AttachJobSuit (524950) and DetachJobSuit (524B20) admit the move,
-remember it, start a ten-second state changer (CGObjPC_SetStateFlag13,
+move that wears or removes it is not immediate. The reference server's
+suit attach and detach admit the move,
+remember it, start a ten-second state changer (state flag 13,
 job kind 0xE) and answer nothing yet (0x189B); every observer sees the
 overhead dress bar (v1.150 0x3434 [u32 gid][2][2][u8 seconds],
 CICUser_SetActionProgressDurationSeconds). When the timer runs out
-(AJStateChanger_Advance case 0xE -> 4F0C90) the remembered move is
+(state changer case 0xE) the remembered move is
 validated again and carried out, and its 0xB06D answer goes out then.
 
-Wearing admits through CGItemEquip_Equip (497630) and the game rule
-(CGameRule_CheckJobSuitWear 5297E0), notice category 1:
+Wearing admits through the native equip step and the game rule
+for job suits, notice category 1:
 
   - no dress in progress (0x47), the socket empty (0x46), not riding (0xCA);
   - the suit's job is the player's (0x9E), the player has an alias (0x9F),
@@ -22,7 +22,10 @@ Wearing admits through CGItemEquip_Equip (497630) and the game rule
   - the ordinary equip requirements, and the suit's job grade (0xA3).
 
 Taking it off refuses in battle (0x48) or with a full bag (0x07). A
-player who dies or travels before the timer ends keeps the old outfit.
+player who dies or travels before the timer ends keeps the old outfit,
+and so does one who fights: an accepted move, entering battle either
+way, a handled skill command, or a friendly skill result landing on
+the wearer cancels the dress (cancelJobDress).
 
 INFERENCE: v1.188 tests the suit's job grade from its own record layout;
 v1.150 carries it as requirement type 2..4 (the job grades the tooltip
@@ -48,13 +51,17 @@ import (
 
 const (
 	opJobDressBar uint16 = 0x3434
+	// opJobDressCancel is v1.150 0x3514 [u32 gid] (75D1E0): it clears the
+	// gid's action bar and, for the local player, prints
+	// UIIT_MSG_STRIP_CANCEL.
+	opJobDressCancel uint16 = 0x3514
 
 	// jobSuitSlot is the job suit's equipment socket.
 	jobSuitSlot uint8 = enterworld.JobSuitSlot
-	// jobDressSeconds is SetStateFlag13's 10.0 s state changer.
+	// jobDressSeconds is the native 10.0 s state changer.
 	jobDressSeconds = 10
-	// jobActivationMs is +0x2178 = 10 (4E9EA9), counted down once a second
-	// by CGObjPC_TickStateTimers (52AC33).
+	// jobActivationMs is +0x2178 = 10, counted down once a second
+	// by the native state-timer tick.
 	jobActivationMs = 10 * 1000
 	// jobDressKind and jobDressStep are 0x3434's two lead bytes.
 	jobDressKind uint8 = 2
@@ -62,9 +69,13 @@ const (
 
 	// Category 1 notices (v1.188 0x18xx low bytes).
 	jobWearErrBagFull uint8 = 0x07
-	jobWearErrSwap    uint8 = 0x46
-	jobWearErrPending uint8 = 0x47
-	jobWearErrBattle  uint8 = 0x48
+	// jobDressErrCancelled answers a cancelled suit move. Client 75AA1D
+	// prints category 1 code 2 as nothing, so the answer closes silently
+	// and the 0x3514 line is the only text the player sees.
+	jobDressErrCancelled uint8 = 0x02
+	jobWearErrSwap       uint8 = 0x46
+	jobWearErrPending    uint8 = 0x47
+	jobWearErrBattle     uint8 = 0x48
 	// UIIT_MSG_STRGERR_CANT_DETACH_FREEBATTLEITEM_IN_BATTLESTATE.
 	capeStripErrBattle   uint8 = 0x77
 	jobWearErrCart       uint8 = 0x5A
@@ -102,10 +113,11 @@ const errCodeThiefCartInTown uint8 = 0x95
 ================
 transportJob
 
-INFERENCE: a trade transport (COS band 2) answers only a trader or thief
-in job mode. Neither binary's summoner shows the test this port could
-read; v1.150 keeps the refusal text (UIIT_MSG_STRGERR_YOU_CANT_ACTIVATE_CART)
-and retail trade animals were job-mode vehicles.
+A trade transport (COS band 2) answers only a trader or thief in job
+mode: the reference server's vehicle summon check refuses a transport
+0x1849 unless the summoner's job byte is 1 (trader) or 2 (thief)
+(vehicleSummonAdmission step 14); v1.150 keeps the refusal text
+(UIIT_MSG_STRGERR_YOU_CANT_ACTIVATE_CART).
 ================
 */
 func transportJob(c *enterworld.Character) bool {
@@ -219,7 +231,7 @@ func (rt *Runtime) jobWearRefusal(division string, c *enterworld.Character, sour
 	}
 	// The ordinary equip gates (level, sex, country) on a trial move.
 	inv := bagOf(c)
-	inv.Requirements = equipRequirements(rt.deps.ItemReferences(), c, rt.FortressGuildRole)
+	inv.Requirements = equipRequirements(rt.deps.ItemReferences(), c, rt.guildFortressRole(division, c), rt.Now().Unix())
 	if _, fault := inv.Transfer(source, jobSuitSlot, 1, 1); fault != nil {
 		return fault.Code
 	}
@@ -230,9 +242,9 @@ func (rt *Runtime) jobWearRefusal(division string, c *enterworld.Character, sour
 ================
 jobStripRefusal
 
-The refusal for taking the worn suit off, or 0, in CGItemEquip_CanUnequip's
-order (497340 region 4975xx): riding (0xCA), battle (0x48), a summoned
-cart (0x5A, CGObjPC_FirstCOSIsVehicle), the job activation wait (0x47),
+The refusal for taking the worn suit off, or 0, in the native unequip
+check's order: riding (0xCA), battle (0x48), a summoned
+cart (0x5A), the job activation wait (0x47),
 a party (0xA0), standing where players may fight (0xA2); then the bag.
 Native's first test (state +6 == 7, 0x18CD) names a v1.188 state the
 v1.150 tables give no text for, so it is not ported.
@@ -279,7 +291,7 @@ ThiefCargoTownBlocked
 
 #721, the movement side of the stolen-goods rule: a thief in job mode
 whose transport is summoned may not cross from a battlefield region into a
-protected one. v1.188 CGObjCOS_AdmitJobRegionTransition (4D2C20) refuses a
+protected one. The reference server's COS region admission refuses a
 COS's region change only when its owner's job state is thief (2), the
 region it leaves has IsBattleField set and the one it enters has it clear
 (region record +2): moving within a protected region, the Thieves' Den
@@ -299,6 +311,22 @@ func (rt *Runtime) ThiefCargoTownBlocked(c *enterworld.Character, fromRegion, to
 
 /*
 ================
+ThiefCargoTownAreaEntered
+
+#1985, port-only, not native (SRO_THIEF_CART_TOWN_AREAS, on by default):
+the same thief and transport test as ThiefCargoTownBlocked, against the
+town parts of regioninfo.txt that lie in battlefield regions (townarea).
+Natively the rule sees regions only, so a cart reaches a town's outer
+walls wherever they stand in a battlefield region.
+================
+*/
+func (rt *Runtime) ThiefCargoTownAreaEntered(c *enterworld.Character, from, to worldgeom.RegionXZ) bool {
+	return rt.ThiefCartTownAreas.Len() != 0 && enterworld.DressedJob(c) == domain.JobThief && rt.summonedVehicle(c) &&
+		rt.ThiefCartTownAreas.EnteredFromBattlefield(from, to)
+}
+
+/*
+================
 battlefieldRegion
 
 A region whose _RefRegion.IsBattleField is set: players may fight there.
@@ -313,7 +341,7 @@ func battlefieldRegion(regionID uint16) bool {
 ================
 summonedVehicle
 
-CGObjPC_FirstCOSIsVehicle (vtable +0x2EC): a summoned cart or trade animal.
+Natively a summoned cart or trade animal (vtable +0x2EC).
 ================
 */
 func (rt *Runtime) summonedVehicle(c *enterworld.Character) bool {
@@ -329,7 +357,7 @@ func (rt *Runtime) summonedVehicle(c *enterworld.Character) bool {
 ================
 startJobActivation
 
-A worn suit is not active at once: +0x2178 = 10 (4E9EA9, when the suit's
+A worn suit is not active at once: +0x2178 = 10 (when the suit's
 equip result 0x3038 goes out) holds the suit's removal (0x47) for ten
 state ticks. Job attacks do not wait for it (skillrelations.go).
 ================
@@ -352,8 +380,8 @@ func (rt *Runtime) jobActivationPending(division string, c *enterworld.Character
 ================
 endJobActivation
 
-CGObjPC_ClearJobFlagAndBroadcast30CF (4E1EF4): a hit taken ends the wait
-(CGObjPC_EnterBattleOnAttacked). Its 0x30CF broadcast has no v1.150
+Natively a hit taken ends the wait
+(entering battle on being attacked). Its 0x30CF broadcast has no v1.150
 handler, so nothing is sent.
 ================
 */
@@ -401,6 +429,49 @@ func (rt *Runtime) beginJobDress(division string, c *enterworld.Character, reque
 
 /*
 ================
+cancelJobDress
+
+Ends a suit move still waiting for its timer. The bar is cleared for
+every observer (0x3514) and the held item move is answered with the
+silent refusal, so the client's inventory lane closes and the suit
+stays where it was.
+
+The reference server clears the same state from its move handler, from
+both battle entries (striking and being struck), after a skill command
+is handled, and from its skill-result application, which clears it on
+every player a result lands on. The port calls this from the matching
+events: an accepted move (RetireMoveEffects), entering battle
+(enterBattleState), a handled skill command (HandleTargetInteract),
+and a non-hostile result landing on another player - an instant heal
+(skill-target-heal and skill-party-heal), a heal-over-time install
+(heal-over-time-install) or a timed buff (timed-target-install) - each
+inside the recipient's own update door, the hostile landings already
+covered by the battle entry.
+
+INFERENCE: the cancel's own frames are the port's reading; the v1.150
+client carries 0x3514 for exactly this bar (75D1E0, "Item unequip
+cancelled"). The native event set above is traced. Callers hold the
+division lock or the character's own update door.
+================
+*/
+func (rt *Runtime) cancelJobDress(division string, c *enterworld.Character) {
+	if c == nil {
+		return
+	}
+	if _, ok := rt.jobDresses.LoadAndDelete(simulation.WorldKey(division, c.Name)); !ok {
+		return
+	}
+	cancel := wire.Frame{Opcode: opJobDressCancel, Payload: wire.NewWriter(4).U32(enterworld.ObjectIDForCharacter(c)).Payload()}
+	if rt.PushCharacterFrames != nil {
+		rt.PushCharacterFrames(division, c.Name, append([]wire.Frame{cancel}, failureResult(jobDressErrCancelled).Frames...))
+	}
+	if rt.PushDivisionPeerFrames != nil {
+		rt.PushDivisionPeerFrames(division, c.Name, []wire.Frame{cancel})
+	}
+}
+
+/*
+================
 reloadJobDress
 
 Re-enters the wearer in place after a suit goes on or comes off, so every
@@ -414,18 +485,23 @@ CharacterDependentData_ApplyEquipItemSlot (596190) only raises event-guide
 triggers for a suit. Without a re-spawn, the native wearer would keep the
 plain name until the next teleport, which is what players report and not
 what they remember from the original: a teleport right after suiting up.
-v1.188's dress path (AttachJobSuit 524950, CompleteJobSuitMove 4F0C90,
-SetStateFlag13 4E0C60) shows no teleport call, so the re-spawn sits behind
+The reference server's dress path (suit attach, suit move completion,
+state flag 13) shows no teleport call, so the re-spawn sits behind
 an item virtual this audit did not reach. The server's own in-place reload
-is the skin change's: 4EFFC0 calls CGObjChar_SetTeleportModeAndScheduleRestore
-(4E0B50) in mode 3 for 1.0 s, which this reuses.
+is the skin change's: its model change sets teleport mode 3 and schedules
+the restore after 1.0 s, which this reuses.
 ================
 */
 func (rt *Runtime) reloadJobDress(division string, c *enterworld.Character, now int64, result *OpResult) {
 	key := simulation.WorldKey(division, c.Name)
 	here := travelPoint{spawn: rt.liveSpawn(key, c, now), world: instance.ID(domain.CharacterWorldInstance(c))}
+	// Port-only, not native: SRO_JOB_DRESS_TOWN_SPAWN reloads at the
+	// nearest town's spawn instead (jobdresstown.go).
+	if rt.JobDressTownSpawn {
+		here = rt.jobDressTownPoint(division, c, here)
+	}
 	var reload OpResult
-	if !rt.deps.Update(c, "job-dress-reload", func() bool {
+	if !rt.deps.UpdateDeferred(c, "job-dress-reload", func() bool {
 		return rt.startReturnCast(returnCast{division: division, character: c, row: -1, duration: skinReloadMs,
 			destination: &here, now: now, mode: skinTeleportMode}, &reload)
 	}) {
@@ -439,7 +515,7 @@ func (rt *Runtime) reloadJobDress(division string, c *enterworld.Character, now 
 ================
 advanceJobDresses
 
-Carries out every suit move whose timer ran out: 4F0C90 validates the
+Carries out every suit move whose timer ran out: the native completion validates the
 remembered move again and answers it.
 ================
 */
@@ -493,14 +569,31 @@ func (rt *Runtime) completeJobDressInDivision(dress jobDress, c *enterworld.Char
 			rt.startJobActivation(dress.division, c, now)
 		}
 		if rt.jobDressed(c) != dressed {
+			// #1983: a completed dress or undress changes the owner's public
+			// name, so already-summoned companions respawn with the new
+			// label (alias while suited, real name once bare).
 			rt.reloadJobDress(dress.division, c, now, &result)
+			rt.refreshCompanionOwnerLabels(dress.division, c)
+			// Port-only, not native: the suit tier starts or stops with
+			// the suit, so the stat block and speeds follow the change.
+			if rt.JobSuitTiers {
+				private, public := rt.jobSuitBuffRefresh(dress.division, c, now)
+				result.Frames = append(result.Frames, private...)
+				result.Broadcast = append(result.Broadcast, public...)
+			}
 		}
-		// Port-only, not native: taking the suit off clears the streak.
-		if dressed && !rt.jobDressed(c) && c.MostWanted != nil {
+		// Port-only, not native (#1849): the streak survives the suit
+		// now; only its bonuses shelve while it is off, because the
+		// projection gates on the dressed job (mostWantedWrites). A
+		// dress or undress with a live level re-projects the stats and
+		// re-sends the wanted state, so the holder's buff-board row
+		// follows the suit. Nothing here clears any more.
+		if rt.MostWanted && dressed != rt.jobDressed(c) && c.MostWanted != nil && mostWantedLevel(c) > 0 {
 			var private, public []wire.Frame
-			rt.deps.Update(c, "most-wanted-undress", func() bool {
-				private, public = rt.clearMostWantedInDoor(dress.division, c, "suit removed", now)
-				return true
+			rt.deps.UpdateDeferred(c, "most-wanted-dress", func() bool {
+				private, public = rt.mostWantedRefresh(dress.division, c, now)
+				private = append(private, rt.mostWantedStateFrame(c, now))
+				return false
 			})
 			result.Frames = append(result.Frames, private...)
 			result.Broadcast = append(result.Broadcast, public...)

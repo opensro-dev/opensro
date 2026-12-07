@@ -11,11 +11,13 @@ is rendered. The parent supplies current frame inputs and owns publication.
 import { emoteRoute, emoteAttachments } from "@/engine/foundation/animation/emote";
 import { transitionPosture } from "@/engine/foundation/animation/posture";
 import { advanceRandomIdle } from "@/engine/foundation/animation/random-idle";
+import { advanceStructureGate } from "@/engine/foundation/animation/structure-gate";
 import type { AnimationMetadata } from "@/engine/foundation/animation/animation-metadata";
 import { MOVEMENT_MODE_SEATED, type EntityState } from "@/engine/contracts/world";
 import type { Pose } from "@/engine/contracts/gameplay";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
 import type { DeathModel, Resource, PresentationIdleState, PresentationOutput } from "./internal/presentation-contract";
+import { recordDegradation } from "@/engine/foundation/session/degradation-record";
 import { STALL_TITLE_MODE } from "@/engine/foundation/gameplay/interaction-approach";
 
 /*
@@ -117,7 +119,7 @@ export function createPresentationState() {
 		*/
 		step(
 			frame: PresentationStateFrame,
-			output: Pick<PresentationOutput, "failure">,
+			output: Pick<PresentationOutput, "degradations" | "degradedKeys">,
 			published: PresentationStateCatalog
 		) {
 			const {
@@ -174,7 +176,7 @@ export function createPresentationState() {
 				enterDeath( entry, shownDead, {
 					previousMask: state?.actionMask ?? 0,
 					deathModel: deathModels.has( resource.codename ),
-					deathLoop: resource.clips.includes( "deathLoop" ) || resource.clips.includes( "deathloop" ),
+					deathLoop: resource.clipFacts.loopsDeath,
 					uncensored
 				} );
 				if ( shownDead || entity.mountedOn || entity.movementMode === MOVEMENT_MODE_SEATED ) {
@@ -183,7 +185,13 @@ export function createPresentationState() {
 					if ( hit?.downAt !== undefined ) {
 						const recoveryMs = recoveryByCodename.get( resource.codename );
 						if ( recoveryMs === undefined ) {
-							output.failure = `Missing native recovery duration ${resource.codename}`;
+							// The knockdown keeps standing: no recovery length to
+							// time the get-up by (recordDegradation).
+							recordDegradation(
+								output,
+								"presentation-recovery-duration",
+								`Missing native recovery duration ${resource.codename}`
+							);
 						} else {entry.posture = transitionPosture( entry.posture, {
 								kind: "down",
 								at: hit.downAt,
@@ -229,7 +237,7 @@ export function createPresentationState() {
 							};
 						} else if (
 							action !== null && !moving && !castByActor.has( entity.gid ) &&
-							resource.clips.includes( `emote${action}` )
+							resource.clipFacts.names.has( `emote${action}` )
 						) {
 							entry.posture = transitionPosture( entry.posture, {
 								kind: "emote",
@@ -269,7 +277,11 @@ export function createPresentationState() {
 				// 85DE06 precedes countdown subtraction. The expiry frame also
 				// resets the fidget timer to 15s; it does not consume that frame.
 				const suppressIdle = (combatStanceEnds.get( entity.gid ) ?? -Infinity) > entry.idle.previous;
-				const eligible = !suppressIdle && !dead && !moving && !entity.mountedOn &&
+				// A structure never fidgets (4F4834 sets +0x454 bit 0, 85DDE4
+				// skips motion 7); its motion follows its state (structure-gate.ts).
+				const structure = entity.kind === "structure";
+				if ( structure ) entry.gate = advanceStructureGate( entry.gate, entity.structureState ?? 0, seconds );
+				const eligible = !structure && !suppressIdle && !dead && !moving && !entity.mountedOn &&
 					entity.movementMode !== MOVEMENT_MODE_SEATED && entity.appearanceState?.[6] !== STALL_TITLE_MODE &&
 					!entry.posture && !castByActor.has( entity.gid ) && !hit && !state?.postureClip &&
 					!(state?.pickupStarted !== undefined &&

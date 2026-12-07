@@ -10,7 +10,8 @@ package chat
 // Transport-free pins for the 0x7367 decode and the HandleChat routing:
 // every wire body asserted BYTE-EXACT against hand-rolled expectations
 // (never against this package's own encoders), so the client agent's
-// parser folds (sub_753290 / sub_753760) are pinned against the same
+// parser folds (client CPSMission_OnChatSendErrorResponse0xB367 /
+// CPSMission_HandleChatBroadcast0x3667) are pinned against the same
 // contract.
 
 import (
@@ -112,6 +113,35 @@ func (g stubGuilds) Guild(_ string, guildID int64) (enterworld.GuildRecord, []en
 
 /*
 ================
+GuildRecord
+================
+*/
+func (g stubGuilds) GuildRecord(_ string, guildID int64) (enterworld.GuildRecord, bool) {
+	if guildID != g.guildID {
+		return enterworld.GuildRecord{}, false
+	}
+	return enterworld.GuildRecord{}, true
+}
+
+/*
+================
+GuildMember
+================
+*/
+func (g stubGuilds) GuildMember(_ string, guildID int64, characterID int64) (enterworld.GuildMemberRecord, bool) {
+	if guildID != g.guildID {
+		return enterworld.GuildMemberRecord{}, false
+	}
+	for _, member := range g.members {
+		if member.CharID == characterID {
+			return member, true
+		}
+	}
+	return enterworld.GuildMemberRecord{}, false
+}
+
+/*
+================
 GuildOfCharacter
 ================
 */
@@ -174,7 +204,7 @@ func (g stubGuilds) LeaveGuild(string, int64) (enterworld.GuildRemovalResult, en
 DissolveGuildAs
 ================
 */
-func (g stubGuilds) DissolveGuildAs(string, int64) (enterworld.GuildSnapshot, enterworld.GuildRefusal) {
+func (g stubGuilds) DissolveGuildAs(string, int64, bool) (enterworld.GuildSnapshot, enterworld.GuildRefusal) {
 	return enterworld.GuildSnapshot{}, enterworld.GuildRefusalUpdateRejected
 }
 
@@ -184,6 +214,15 @@ DonateGuildPoints
 ================
 */
 func (g stubGuilds) DonateGuildPoints(string, int64, uint32) (enterworld.GuildDonationResult, enterworld.GuildRefusal) {
+	return enterworld.GuildDonationResult{}, enterworld.GuildRefusalUpdateRejected
+}
+
+/*
+================
+CreditGuildPoints
+================
+*/
+func (g stubGuilds) CreditGuildPoints(string, int64, uint32) (enterworld.GuildDonationResult, enterworld.GuildRefusal) {
 	return enterworld.GuildDonationResult{}, enterworld.GuildRefusalUpdateRejected
 }
 
@@ -209,6 +248,14 @@ func (g stubGuilds) TransactGuildStorageAs(string, int64, func(*domain.Character
 
 func (g stubGuilds) LevelUpGuildAs(string, int64) (enterworld.GuildSnapshot, enterworld.GuildRefusal) {
 	return enterworld.GuildSnapshot{}, enterworld.GuildRefusalUpdateRejected
+}
+
+func (g stubGuilds) GuildGPHistory(string, int64) []domain.GuildGPHistoryEntry {
+	return nil
+}
+
+func (g stubGuilds) RecordGuildGPSpend(string, int64, domain.GuildGPHistoryEntry) bool {
+	return false
 }
 
 /*
@@ -563,7 +610,7 @@ TestHandleChatSuitedSenderSpeaksUnderJobAlias
 
 While the author is dressed in a job suit, every composed chat line
 carries the job alias instead of the character name (native
-CGObjPC_GetNickName 4DDC50). Deliveries still route by character name,
+the job alias getter). Deliveries still route by character name,
 and an author who owns an alias but is not wearing the suit speaks
 under the character name.
 ================

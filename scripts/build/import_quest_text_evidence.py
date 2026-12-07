@@ -25,6 +25,9 @@ import json
 import re
 from pathlib import Path
 
+
+from vsro.import_vsro_alexandria import records
+
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "scripts/data/quest"
 TEXT_FORMAT = "sro-quest-v150-text-v1"
@@ -33,15 +36,11 @@ SQL_FORMAT = "sro-quest-sql-rewards-v2"
 # The reward paragraph of a v1.150 popup opens with this heading.
 REWARD_HEADING = "보상"
 
-# A table record opens with its service flag (or a numeric id) and a tab.
-RECORD_START = re.compile(r"^\d+\t")
-
-
 # ================
 # read_table
 #
-# A popup body may hold line breaks, so a line that does not open a record
-# continues the one above it.
+# A popup body may hold line breaks: a record ends only at CRLF
+# (import_vsro_alexandria.records, #4608), so a body's own LF stays in it.
 # ================
 def read_table(path):
 	raw = path.read_bytes()
@@ -49,13 +48,7 @@ def read_table(path):
 		text = raw.decode("utf-16")
 	else:
 		text = raw.decode("cp949")
-	records = []
-	for line in text.splitlines():
-		if records and not RECORD_START.match(line):
-			records[-1] += "\n" + line
-		elif line.strip():
-			records.append(line)
-	return raw, [record.split("\t") for record in records]
+	return raw, [record.split("\t") for record in records(text) if record.strip()]
 
 
 # ================
@@ -145,6 +138,18 @@ def snapshot_text(quests, textdata):
 # snapshot_sql
 # ================
 def snapshot_sql(quests, sql):
+	rewards = sql_rewards(quests, sql)
+	(DATA / "sql-rewards-source.json").write_text(json.dumps(rewards, indent="\t", ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+
+
+# ================
+# sql_rewards
+#
+# The named quests' reward rows from one SR_GameRefData folder, with the
+# two tables' hashes: the shape sql-rewards-source.json pins, and the one
+# the Forgotten World snapshot reuses (import_forgotten_world_quest_evidence.py).
+# ================
+def sql_rewards(quests, sql):
 	reward_raw, reward_rows = read_table(sql / "refqusetreward.txt")
 	item_raw, item_rows = read_table(sql / "refquestrewarditems.txt")
 	rewards = {"format": SQL_FORMAT, "refqusetrewardSHA256": hashlib.sha256(reward_raw).hexdigest(),
@@ -170,8 +175,4 @@ def snapshot_sql(quests, sql):
 		code = row[1]
 		if code in rewards["quests"]:
 			rewards["quests"][code]["items"].append({"choice": int(row[2]), "item": row[3], "count": int(row[7])})
-	(DATA / "sql-rewards-source.json").write_text(json.dumps(rewards, indent="\t", ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-
-
-if __name__ == "__main__":
-	main()
+	return rewards

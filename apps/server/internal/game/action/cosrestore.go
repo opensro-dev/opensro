@@ -22,7 +22,7 @@ import (
 ================
 restoreCharacterCOS
 
-4FA430 recreates saved nonpersistent vehicles and calls 4EC640 when usable.
+The reference server recreates saved nonpersistent vehicles and mounts them when usable.
 The caller holds the division lock. This updates authority before packets
 are composed; bootstrap never invents a relation solely for presentation.
 ================
@@ -76,11 +76,19 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 				continue
 			}
 			pet.InventorySlot = uint8(row.Slot)
+			// The grab pet page rule raises a retained bag on restore; it
+			// is never lowered, so every row survives the change either way.
+			if pet.Container != nil {
+				if raised := rt.PetInventoryPages.GrabCapacity(pet.Container.Capacity); raised != pet.Container.Capacity {
+					pet.Container.Capacity = raised
+					changed = true
+				}
+			}
 			if rt.AttackPetExpansion && ref.TidWord>>11 == attackPetBand && pet.CurrentHP > ref.MaxHP {
 				pet.CurrentHP = ref.MaxHP
 				changed = true
 			}
-			// 4FA430 restores only records whose alive and summoned bits are set.
+			// The reference server restores only records whose alive and summoned bits are set.
 			// A retained corpse remains on the item for revival, not in the world.
 			if pet.CurrentHP == 0 || pet.StateFlags&1 == 0 || (ref.TidWord>>11 == 4 && pet.RentalExpiresAtUnix <= now) {
 				pet.Summoned = false
@@ -109,18 +117,29 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 			return changed
 		}
 		ref, found := refs.CharacterRefByCodename(pet.Codename)
-		if !found || ref == nil || ref.RefObjID != pet.RefObjID || !ref.CanRide || ref.TidWord&0x7fe != 0x1c6 || (ref.TidWord>>11 != 1 && ref.TidWord>>11 != 2) {
+		if !found || ref == nil || ref.RefObjID != pet.RefObjID || !ref.CanRide || ref.TidWord&0x7fe != 0x1c6 || !rt.cosRideAdmitted(ref) {
+			// No ride is restored beside the owner, so the record must
+			// not claim one: a mounted claim with no ride in the world
+			// refuses every on-foot ground command (#5167).
+			if forgetUnrestoredRide(pet) {
+				changed = true
+			}
 			return changed
 		}
 		// A transport summoned before summons kept the reference capacity
-		// (itemuse.go, 4404A1..4404DA) was saved without its cargo bag; it
-		// comes back with the authored one.
+		// (itemuse.go) was saved without its cargo bag; it
+		// comes back with the owner's-level size creation would give it.
 		if pet.Container == nil && ref.InventoryCapacity > 0 {
-			pet.Container = &domain.COSContainer{Capacity: ref.InventoryCapacity}
+			pet.Container = &domain.COSContainer{Capacity: rt.PetInventoryPages.TransportCapacity(rt.transportBagCapacity(c, ref))}
 			changed = true
+		} else if pet.Container != nil {
+			if raised := rt.PetInventoryPages.TransportCapacity(pet.Container.Capacity); raised != pet.Container.Capacity {
+				pet.Container.Capacity = raised
+				changed = true
+			}
 		}
 		changed = changed || !pet.Mounted
-		pet.Mounted = true
+		rt.mountCompanion(division, c, pet, rt.Now().UnixMilli())
 		rt.refreshCosAbnormalSpeed(rt.newCosAbnormalOwner(division, c, rt.Now().UnixMilli()))
 		return changed
 	})

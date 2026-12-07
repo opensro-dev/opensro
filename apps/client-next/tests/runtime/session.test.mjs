@@ -187,7 +187,7 @@ test("disposing an admitted session with a full journal does not enqueue a reset
 	await settle();
 	session.step( 4 );
 	const bootstrap = {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [],
 		localPlayerEntry: { modelRef: 1933, startProfile: { regionId: 25256, x: 1, y: 2, z: 3, angle: 0 } }
@@ -256,6 +256,80 @@ test("an Agent edge route resolves against the API URL, so the socket stays on t
 	}
 });
 
+test("the Agent's transportRoute alone decides whether WebTransport is dialed", async t => {
+	const sockets = [], transports = [];
+	class Socket {
+		static OPEN = 1;
+		readyState = 0;
+		bufferedAmount = 0;
+		constructor( url ) {
+			sockets.push( String( url ) );
+		}
+		send() {}
+		close() {}
+	}
+	// A QUIC path that refuses at once, so the host case falls back too.
+	class Transport {
+		ready = Promise.reject( new Error( "refused" ) );
+		closed = new Promise( () => {} );
+		constructor( url ) {
+			this.ready.catch( () => {} );
+			transports.push( String( url ) );
+		}
+		close() {}
+	}
+	for ( const [name, value] of [ [ "WebSocket", Socket ], [ "WebTransport", Transport ] ] ) {
+		const descriptor = Object.getOwnPropertyDescriptor( globalThis, name );
+		Object.defineProperty( globalThis, name, { value, configurable: true, writable: true } );
+		t.after( () => {
+			if ( descriptor ) Object.defineProperty( globalThis, name, descriptor );
+			else Reflect.deleteProperty( globalThis, name );
+		} );
+	}
+	const { experimentalGameplay, experimentalOptions } = await import(
+		sourceFileUrl( path.join( root, "src/engine/foundation/ui/experimental-options.ts" ) ).href
+	);
+	// The Agent states the form (catalog.go TransportEdgeRoute). The client
+	// reads that, never the string: an Agent that sends no statement is a
+	// host as before, whatever its URL looks like.
+	for (
+		const [transportUrl, transportRoute, quic] of [
+			[ "/shards/shard", true, 0 ],
+			[ "https://play.example.com/eu", false, 1 ],
+			[ "/shards/shard", undefined, 1 ]
+		]
+	) {
+		sockets.length = 0;
+		transports.length = 0;
+		t.mock.method(
+			globalThis,
+			"fetch",
+			async url =>
+				Response.json(
+					url.endsWith( "/title/login" ) ?
+						{ ...response, transportUrl, transportRoute } :
+						{ ok: true, token: "fixture-ticket" }
+				)
+		);
+		const session = createSession();
+		// The shipped default turns the WebTransport row on.
+		session.command( { kind: "experimental-gameplay", value: experimentalGameplay( experimentalOptions() ) } );
+		session.command( { ...command, apiBase: "https://192.168.1.20:5180/api" } );
+		session.step( 0 );
+		await settle();
+		session.step( 1 );
+		session.command( { kind: "enter-world", character: "fixture" } );
+		for ( let i = 0; i < 20 && !sockets.length; i++ ) {
+			await new Promise( resolve => setTimeout( resolve, 5 ) );
+			session.step( 2 + i );
+		}
+		assert.equal( transports.length, quic, `${transportUrl} (${transportRoute}) WebTransport dials` );
+		assert.equal( sockets.length, 1, `${transportUrl} (${transportRoute}) reaches the socket` );
+		session.dispose();
+		t.mock.restoreAll();
+	}
+});
+
 test("native login argument is validated, published and cleared on retry and success", async t => {
 	let body = {
 		ok: false,
@@ -282,6 +356,34 @@ test("native login argument is validated, published and cleared on retry and suc
 	session.step();
 	await settle();
 	assert.equal( session.step().nativeTitleArgument, undefined );
+	session.dispose();
+});
+
+test("blocked login strings are published with the refusal and validated", async t => {
+	let body = {
+		ok: false,
+		nativeTitleStatus: 3,
+		nativeTitleArgument: 1,
+		code: "ACCOUNT_BLOCKED",
+		message: "The account is blocked.",
+		blockReason: "chargeback review",
+		blockEnd: "2030-01-01 00:00:00"
+	};
+	t.mock.method( globalThis, "fetch", async () => Response.json( body ) );
+	const session = createSession();
+	session.command( command );
+	session.step();
+	await settle();
+	const state = session.step();
+	assert.equal( state.phase, "failed" );
+	assert.equal( state.nativeTitleStatus, 3 );
+	assert.equal( state.nativeTitleBlockReason, "chargeback review" );
+	assert.equal( state.nativeTitleBlockEnd, "2030-01-01 00:00:00" );
+	body = { ...body, blockReason: 42 };
+	session.command( command );
+	session.step();
+	await settle();
+	assert.match( session.step().error, /Invalid block detail/ );
 	session.dispose();
 });
 test("authentication commits on a tick and never publishes the bearer", async t => {
@@ -440,6 +542,7 @@ test("restoration validates the remembered character against the roster before o
 		rows = { ...roster, characters: [ { ...character, deletePending: !eligible } ] };
 		calls.length = 0;
 		const session = createSession();
+		session.command( { kind: "tab-character", name: "fixture" } );
 		session.command( { kind: "servers", apiBase: command.apiBase } );
 		session.step();
 		await settle();
@@ -456,6 +559,37 @@ test("restoration validates the remembered character against the roster before o
 			assert.equal( failed.restoringWorld, false );
 			assert.equal( failed.characters[0].name, "fixture" );
 		} else assert.equal( calls.length, 2, "deleted characters must not request admission" );
+		session.dispose();
+	}
+});
+
+test("a restore remembered from another tab of the browser offers character select", async t => {
+	const calls = [];
+	t.mock.method( globalThis, "fetch", async ( url, options ) => {
+		calls.push( { url, options } );
+		return Response.json(
+			url.endsWith( "/title/session" ) ?
+				{ ...response, resumeCharacter: "fixture" } :
+				url.endsWith( "/character/list" ) ?
+				roster :
+				{ ok: false }
+		);
+	} );
+	// A fresh tab (no mark) and a tab whose own entry was another
+	// character: neither resumes the remembered character (#5496).
+	for ( const mark of [ undefined, "someone-else" ] ) {
+		calls.length = 0;
+		const session = createSession();
+		if ( mark !== undefined ) session.command( { kind: "tab-character", name: mark } );
+		session.command( { kind: "servers", apiBase: command.apiBase } );
+		session.step();
+		await settle();
+		assert.equal( session.step().phase, "loading-roster" );
+		await settle();
+		const state = session.step();
+		assert.equal( state.phase, "character-select" );
+		assert.equal( state.restoringWorld, undefined );
+		assert.equal( calls.length, 2, "another tab's character must not request admission" );
 		session.dispose();
 	}
 });
@@ -599,6 +733,7 @@ test("server listing is unauthenticated and rejects duplicate routing identities
 		nativeFarmId: 1,
 		isTest: false,
 		operating: true,
+		comingSoon: false,
 		transportUrl: "http://localhost:9000"
 	};
 	let rows = [ server ];
@@ -844,6 +979,83 @@ test("entry admission failure returns the authenticated roster without another l
 	session.dispose();
 });
 
+test("a maintenance refusal explains itself and is not retried", async t => {
+	const authUrls = [];
+	t.mock.method(
+		globalThis,
+		"fetch",
+		async url => {
+			if ( url.includes( "/auth/" ) ) authUrls.push( url );
+			return Response.json(
+				url.endsWith( "/title/login" ) ? response : url.endsWith( "/character/list" ) ?
+					roster :
+					url.includes( "/auth/" ) ?
+					{ ok: false, code: "MAINTENANCE" } :
+					{ ok: false }
+			);
+		}
+	);
+	const session = createSession();
+	session.command( command );
+	session.step();
+	await settle();
+	session.step();
+	session.command( { kind: "roster" } );
+	session.step();
+	await settle();
+	session.step();
+	session.command( { kind: "enter-world", character: "fixture" } );
+	session.step();
+	await settle();
+	const value = session.step();
+	assert.equal( value.phase, "character-select" );
+	assert.equal( value.error, "The server is under maintenance. Please try again later." );
+	// The one refused mint is the whole story: later steps never ask again.
+	await settle();
+	session.step();
+	await settle();
+	session.step();
+	assert.equal( authUrls.length, 1 );
+	session.dispose();
+});
+
+test("a coded refusal without a maintenance name keeps the generic error", async t => {
+	const authUrls = [];
+	t.mock.method(
+		globalThis,
+		"fetch",
+		async url => {
+			if ( url.includes( "/auth/" ) ) authUrls.push( url );
+			return Response.json(
+				url.endsWith( "/title/login" ) ? response : url.endsWith( "/character/list" ) ?
+					roster :
+					url.includes( "/auth/" ) ?
+					{ ok: false, code: "SHARD_OFFLINE" } :
+					{ ok: false }
+			);
+		}
+	);
+	const session = createSession();
+	session.command( command );
+	session.step();
+	await settle();
+	session.step();
+	session.command( { kind: "roster" } );
+	session.step();
+	await settle();
+	session.step();
+	session.command( { kind: "enter-world", character: "fixture" } );
+	session.step();
+	await settle();
+	const value = session.step();
+	assert.equal( value.phase, "character-select" );
+	assert.equal( value.error, "Admission request failed" );
+	await settle();
+	session.step();
+	assert.equal( authUrls.length, 1 );
+	session.dispose();
+});
+
 test("raw native shard name survives login, roster and restoration, and clears on logout", async t => {
 	const name = "Native#$Tdisplay suffix";
 	t.mock.method(
@@ -906,11 +1118,32 @@ test("a server speaking another release protocol marks the session outdated and 
 	await settle();
 	const state = session.step();
 	assert.equal( state.releaseOutdated, true );
-	assert.match( state.error, /newer version/i );
-	// Every later state keeps saying so: the page must be refreshed.
+	assert.match( state.error, /being updated/i );
+	// Every later state keeps saying so: the page reloads once a newer one is served.
 	session.command( { kind: "servers", apiBase: command.apiBase } );
 	session.step();
 	await settle();
 	assert.equal( session.step().releaseOutdated, true );
+	session.dispose();
+});
+
+test("world lifecycle commands with no world session publish no error", () => {
+	const session = createSession();
+	for ( const kind of [ "world-ready", "restart", "exit", "reconnect", "disconnect" ] ) {
+		session.command( { kind } );
+		assert.equal( session.step()?.error, undefined, kind );
+	}
+	session.dispose();
+});
+
+test("a failed entry error is not replaced by lifecycle commands with no world session", () => {
+	const session = createSession();
+	session.command( { kind: "enter-world", character: "fixture" } );
+	const failed = session.step();
+	assert.equal( failed?.error, "Error: Authentication required" );
+	for ( const kind of [ "world-ready", "restart", "exit", "reconnect" ] ) {
+		session.command( { kind } );
+		assert.equal( session.step()?.error ?? failed?.error, "Error: Authentication required", kind );
+	}
 	session.dispose();
 });

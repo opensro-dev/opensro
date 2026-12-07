@@ -30,7 +30,6 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/social/union"
 	worldgeom "opensro.online/server/internal/game/world"
-	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/transport"
 )
@@ -48,6 +47,10 @@ independently; the shared WorldStore protects cross-lane reads.
 type Runtime struct {
 	deps   Dependencies
 	Worlds *simulation.WorldStore
+	// PositionStream is SRO_POSITION_STREAM (simulation/position_stream.go):
+	// port-only, not native. True adds the 0xB2F5 at a destination walk's
+	// arrival; false, the default, sends nothing there, as the original.
+	PositionStream bool
 	// Unions names a peer's guild union on its spawn row (nil: none).
 	Unions *union.Authority
 	// Stalls titles a peer's stall on its spawn row (nil: none).
@@ -73,14 +76,28 @@ type Runtime struct {
 	// rules and may use authoritative character privileges. Nil is accepted
 	// only by narrow tests with no restricted-area catalog.
 	CanEnterRegion func(character *enterworld.Character, regionID uint16) bool
+	// GateRule is the event-zone doorway rule (event_zone_gate.go): the
+	// action lane binds it once per shard, and each clip copies it with the
+	// mover named. movement owns the crossing detection and the stop
+	// geometry, never the gate state. The zero value passes every crossing.
+	GateRule simulation.GateRule
+	// WalkAllowed is the port-only leash of a quest arena that stands in an open region (the rituals): false for
+	// a pose the character may not walk to, so a destination click there is refused and a direction walk stops at the
+	// edge. Nil allows every pose.
+	WalkAllowed func(character *enterworld.Character, at simulation.Spawn) bool
 	// TownEntryBlocked is the thief's stolen-goods rule (#721): a thief in
 	// job mode with a summoned transport may not cross from a battlefield
 	// region into a protected one (the server's job-region transition rule
 	// for transports). It gets one region change, and movement asks it for
 	// every change a walk makes (thiefCargoCrossingBlocked): a refused
 	// destination move carries the native 0x3058 notice, a direction walk
-	// stops at the border. Nil allows every entry.
+	// stops at the border and shows the same notice. Nil allows every entry.
 	TownEntryBlocked func(character *enterworld.Character, fromRegion, toRegion uint16) bool
+	// TownAreaEntryBlocked is the port-only twin of TownEntryBlocked for
+	// the town parts that lie in battlefield regions (#1985,
+	// SRO_THIEF_CART_TOWN_AREAS): it gets the whole chord, since those
+	// parts end inside a region. Nil is native.
+	TownAreaEntryBlocked func(character *enterworld.Character, from, to worldgeom.RegionXZ) bool
 	// ClearPendingPickup, when set, clears the character's pickup-approach
 	// latch before a ground move applies (the reference clears
 	// missionPendingPickups on every accepted move; the tracker itself
@@ -106,6 +123,15 @@ type Runtime struct {
 	// MotionLocked is the move handler's motion gate: a knocked-down player (motion 8)
 	// drops its ground command. Nil admits.
 	MotionLocked func(divisionID, characterName string) bool
+	// MotionChangeLocked is the motion-state handler's cast gate: while a
+	// cast is preparing or casting, or a chain holds the casting instance,
+	// every 0x7017 request is ignored (#4490 U8-17). Nil admits.
+	MotionChangeLocked func(divisionID, characterName string) bool
+	// InteractionLocked is the move handler's interaction gate: a player
+	// keeping a stall, visiting one or holding an NPC's window drops its
+	// ground command; an open exchange still walks (#4490 U8-16).
+	// Nil admits.
+	InteractionLocked func(divisionID, characterName string) bool
 	// AdvanceResidentRegion commits a crossed live region before this command
 	// replaces the segment. The population owner owns the saved-return effect.
 	AdvanceResidentRegion func(divisionID, characterName string, nowMs int64)
@@ -113,8 +139,11 @@ type Runtime struct {
 	// read door, preserving action -> character lock ordering.
 	PetPresentation        func(divisionID, characterName string) *simulation.PeerCOS
 	CompanionPresentations func(divisionID, characterName string) []*simulation.PeerCOS
-	// SpawnSkills is the character's active effect projection (the same one
-	// the local entry snapshot carries); peer spawn rows publish it.
+	// SpawnSkills is the character's active effect projection (the same
+	// rows the local entry snapshot carries); peer spawn rows publish
+	// it. The wired implementation (action SpawnEntrySkills, #2030)
+	// hands out a shared projection: the tick reads it promptly and
+	// never retains or mutates it.
 	ActionSpeed func(divisionID, characterName string) float32
 	SpawnSkills func(divisionID, characterName string) []enterworld.EntrySkill
 	// Now abstracts the clock for deterministic tests.
@@ -209,16 +238,30 @@ func (rt *Runtime) Register(hub *transport.Hub) {
 		}
 		s.OnSceneReady(rearm)
 	})
-	hub.OnSessionClose(func(s *transport.Session, _ error) { rt.forgetLoadingQueue(s.ID) })
+	hub.OnSessionClose(func(s *transport.Session, _ error) { rt.answerHeldOnClose(s, s.Send) })
 	hub.Handle(simulation.OpClientMovementRequest, func(s *transport.Session, _ uint16, payload []byte) {
-		if _, live := s.SceneRevision(); !live {
-			// Scene still loading: hold the command for scene-ready so
-			// its 0xB738 acknowledgement answers inside the live scene.
-			rt.queueLoadingMove(s, false, payload)
-			return
-		}
-		rt.handleNativeMove(s, payload)
+		rt.ReceiveMove(s, payload)
 	})
+}
+
+/*
+==================
+ReceiveMove
+
+One 0x7738 body taken as the session's own movement request: the
+client's, or one the server posts for the session, as the reference
+server posts a movement request into a character's own command queue
+(the Battle Arena flag's approach). It runs the client's path whole.
+==================
+*/
+func (rt *Runtime) ReceiveMove(s *transport.Session, payload []byte) {
+	if _, live := s.SceneRevision(); !live {
+		// Scene still loading: hold the command for scene-ready so
+		// its 0xB738 acknowledgement answers inside the live scene.
+		rt.queueLoadingMove(s, false, payload)
+		return
+	}
+	rt.handleNativeMove(s, payload)
 }
 
 /*
@@ -243,8 +286,24 @@ func (rt *Runtime) handleNativeMove(s *transport.Session, payload []byte) {
 		rt.AdvanceResidentRegion(divisionID, character.Name, rt.Now().UnixMilli())
 	}
 	unlock := rt.lockCharacter(divisionID, character.Name)
-	defer unlock()
-	outcome := rt.handleMoveLocked(divisionID, character, payload, 0)
+	var outcome MoveOutcome
+	retireEffects := false
+	defer func() {
+		unlock()
+		if retireEffects {
+			rt.RetireMoveEffects(divisionID, character.Name, outcome.ServerTimeMs)
+		}
+	}()
+	outcome = rt.handleMoveLocked(divisionID, character, payload, 0)
+	// The accepted move's event retires the mover's move-cancelled
+	// effects (and a running job-dress bar), as the 0x0009 path does
+	// (predictedMove): the reference move handler runs it for every
+	// accepted movement request, whichever path delivered it, so a
+	// server-posted move (the Battle Arena flag approach) and a command
+	// held through loading retire them too.
+	if outcome.Refusal == nil && outcome.Result != nil && rt.RetireMoveEffects != nil {
+		retireEffects = true
+	}
 	if outcome.Refusal != nil {
 		// Retail keeps movement refusals silent on the wire. Keep the
 		// authority verdict observable here, at the one live transport
@@ -257,7 +316,7 @@ func (rt *Runtime) handleNativeMove(s *transport.Session, payload []byte) {
 		}).Info("movement: 0x7738 refused")
 	}
 	for _, frame := range outcome.Frames {
-		if err := s.SendBatch([]transport.Frame{{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: transport.ScopeChanges(frame.Scope)}}); err != nil {
+		if err := s.SendBatch([]transport.Frame{{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: transport.ScopeChanges(frame.Scope)}}); err != nil {
 			return
 		}
 	}
@@ -311,15 +370,28 @@ notice. The move itself stays silent on the wire, as every refusal.
 func thiefCargoTownRefusal() MoveOutcome {
 	return MoveOutcome{
 		Refusal: &simulation.MoveError{NativeErrorCode: simulation.NativeErrorInvalidRequest, Reason: "thiefCargoInTown"},
-		Frames:  []wire.Frame{{Opcode: opEventNotice, Payload: []byte{eventNoticeThiefCargoTown}}},
+		Frames:  []wire.Frame{thiefCargoTownNotice()},
 	}
+}
+
+/*
+==================
+thiefCargoTownNotice
+
+The 0x3058 kind 1 notice: a thief may not bring its transport into a town.
+==================
+*/
+func thiefCargoTownNotice() wire.Frame {
+	return wire.Frame{Opcode: opEventNotice, Payload: []byte{eventNoticeThiefCargoTown}}
 }
 
 /*
 ==================
 thiefCargoCrossingBlocked
 
-Whether the walk from->to makes a region change TownEntryBlocked refuses.
+Whether the walk from->to makes a region change TownEntryBlocked refuses,
+or, with the port-only town areas on, enters a town part
+TownAreaEntryBlocked refuses.
 The reference server tests the transport's region on every movement step
 (its per-step movement asks the transport's job-region check), so a walk
 from a battlefield through a protected sector and back out is refused at
@@ -327,13 +399,15 @@ its first protected entry, not only judged by its two ends (#721).
 ==================
 */
 func (rt *Runtime) thiefCargoCrossingBlocked(character *enterworld.Character, from, to simulation.Spawn) bool {
+	fromXZ := worldgeom.RegionXZ{RegionID: from.RegionID, X: from.X, Z: from.Z}
+	toXZ := worldgeom.RegionXZ{RegionID: to.RegionID, X: to.X, Z: to.Z}
+	if rt.TownAreaEntryBlocked != nil && rt.TownAreaEntryBlocked(character, fromXZ, toXZ) {
+		return true
+	}
 	if rt.TownEntryBlocked == nil {
 		return false
 	}
-	regions := worldgeom.RegionsAlong(
-		worldgeom.RegionXZ{RegionID: from.RegionID, X: from.X, Z: from.Z},
-		worldgeom.RegionXZ{RegionID: to.RegionID, X: to.X, Z: to.Z},
-	)
+	regions := worldgeom.RegionsAlong(fromXZ, toXZ)
 	for i := 1; i < len(regions); i++ {
 		if rt.TownEntryBlocked(character, regions[i-1], regions[i]) {
 			return true
@@ -354,7 +428,7 @@ Transport-free so tests drive it without a Hub; Register is the only
 glue.
 
 RUN/WALK - CLOSED ANSWER: the world's current mode times the travel.
-The native 0x7738 has no mode field (sub_877cc0 serializes only
+The native 0x7738 has no mode field (client CNavigationDeadreckon_WriteMovementPayloadToStream serializes only
 region+xyz after the hasDestination byte). The browser DID send
 characterMovementMode on the JSON path, but its value is a closed loop
 with the server: seeded from the bootstrap spawn block, sent back
@@ -365,7 +439,7 @@ the request field always equals the server's stored mode and world-mode
 timing is behaviorally identical for every producible flow. When a real
 toggle lands, the native wire is a C->S toggle exchange answered by an
 0x3122 move-channel push for the local gid (S->C half RE-pinned:
-sub_777b60 -> sub_573b70 HUD icon refresh; the C->S opcode is not yet
+client CPSMission_OnEntityStateUpdate0x3122 -> CIFUnderBar_SetMotionStateIcons HUD icon refresh; the C->S opcode is not yet
 pinned in the reconstruct evidence) - NOT a new field on 0x7738.
 ==================
 */
@@ -458,7 +532,7 @@ func (rt *Runtime) handleMoveLocked(divisionID string, character *enterworld.Cha
 	worldKey := admission.worldKey
 
 	// A new ground move supersedes any pickup approach in flight (native:
-	// the target-move latch clears on the next click command, sub_67b0e0).
+	// the target-move latch clears on the next click command, client CGInterface_SetTargetMoveActive).
 	// Reference order preserved: the latch clears BEFORE the movement body
 	// is even coerced, so a malformed or refused move still released it.
 	if rt.ClearPendingPickup != nil {
@@ -522,6 +596,12 @@ func (rt *Runtime) handleMoveLocked(divisionID string, character *enterworld.Cha
 		}
 		if rt.thiefCargoCrossingBlocked(character, live, goal) {
 			return thiefCargoTownRefusal()
+		}
+		if rt.WalkAllowed != nil && !rt.WalkAllowed(character, goal) {
+			return refusedMove(&simulation.MoveError{
+				NativeErrorCode: simulation.NativeErrorInvalidRequest,
+				Reason:          "arenaLeash",
+			})
 		}
 		committed, committedWalk, refusal := rt.AdmitGroundWalk(character.Name, live, state.LiveOwnerAt(nowMs), goal)
 		if refusal != nil {
@@ -597,10 +677,13 @@ the action/death lane. The caller holds the character operation lock.
 */
 func (rt *Runtime) admitMove(divisionID string, character *enterworld.Character, cosGID uint32) (moveAdmission, *simulation.MoveError) {
 	admission := moveAdmission{worldKey: simulation.WorldKey(divisionID, character.Name)}
-	var riding, deletePending, teleportCasting, alive bool
+	var riding, mounted, deletePending, teleportCasting, alive bool
 	rt.deps.Read(divisionID, func() {
-		if cos := character.ActiveCOS; cos != nil && cos.GID == cosGID && cos.Mounted && cos.Summoned && cos.CurrentHP != 0 {
-			riding = true
+		if cos := character.ActiveCOS; cos != nil && cos.Mounted && cos.Summoned && cos.CurrentHP != 0 {
+			mounted = true
+			if cos.GID == cosGID {
+				riding = true
+			}
 		}
 		deletePending = character.DeletePending
 		teleportCasting = character.NativeTeleportMode == 1
@@ -609,6 +692,11 @@ func (rt *Runtime) admitMove(divisionID string, character *enterworld.Character,
 	})
 	if cosGID != 0 && !riding {
 		return admission, &simulation.MoveError{NativeErrorCode: simulation.NativeErrorInvalidRequest, Reason: "invalidCosOwner"}
+	}
+	if cosGID == 0 && mounted {
+		// The original ignores a ground command from a rider: the ride
+		// moves by its own command, never the walker's (audit U8-16).
+		return admission, &simulation.MoveError{NativeErrorCode: simulation.NativeErrorInvalidRequest, Reason: "mounted"}
 	}
 	if deletePending {
 		return admission, &simulation.MoveError{NativeErrorCode: simulation.NativeErrorInvalidRequest, Reason: "deletePending"}
@@ -630,6 +718,9 @@ func (rt *Runtime) admitMove(divisionID string, character *enterworld.Character,
 	}
 	if rt.MotionLocked != nil && rt.MotionLocked(divisionID, character.Name) {
 		return admission, &simulation.MoveError{NativeErrorCode: simulation.NativeErrorInvalidRequest, Reason: "knockedDown"}
+	}
+	if rt.InteractionLocked != nil && rt.InteractionLocked(divisionID, character.Name) {
+		return admission, &simulation.MoveError{NativeErrorCode: simulation.NativeErrorInvalidRequest, Reason: "interactionLocked"}
 	}
 	return admission, nil
 }
@@ -676,189 +767,6 @@ func (rt *Runtime) commitMove(character *enterworld.Character, admission moveAdm
 		return committedWorld, &simulation.MoveError{NativeErrorCode: simulation.NativeErrorInvalidRequest, Reason: reason}
 	}
 	return committedWorld, nil
-}
-
-/*
-==================
-ConstrainMovement
-
-ConstrainMovement is the single server-authoritative geometry seam used by
-player clicks and system-generated movement such as pickup approaches.
-It clips the requested chord to the first blocking contact, then validates
-the reachable approach before committing it.
-==================
-*/
-func (rt *Runtime) ConstrainMovement(characterName string, from, to simulation.Spawn) (simulation.Spawn, *simulation.MoveError) {
-	committed, _, refusal := rt.ConstrainMovementFrom(characterName, from, simulation.NavOwner{}, to)
-	return committed, refusal
-}
-
-// maxLineOfSightLegs is the line-of-sight leg cap: the native test re-runs the
-// move test from each reached point at most six times.
-const maxLineOfSightLegs = 6
-
-// lineOfSightSettleDistance is the within-5-units completion the movement
-// query breaks a continuation run on (see continuedReport): a leg that started
-// this close to the target settles the run, clear of its contact bits.
-const lineOfSightSettleDistance = 5
-
-/*
-================
-clipConstrained
-
-clipConstrained reports whether the client clip changed the goal a move
-asked for: an applied blocking contact, or a reached rest point other
-than the requested endpoint. A Y-only change is the floor lift every
-arrival gets, not a constraint.
-================
-*/
-func clipConstrained(requested, clipped simulation.Spawn, blocked bool) bool {
-	return blocked || clipped.RegionID != requested.RegionID || clipped.X != requested.X || clipped.Z != requested.Z
-}
-
-/*
-==================
-LineOfSight
-
-The server's line-of-sight test: the region-manager query the skill
-prerequisite check asks for every action target
-in phase 0x40. It runs the
-ground move test leg by leg toward the target, at most
-six legs; a leg whose result carries the linked bit (0x2) without the
-failure bit 0x10000000 is re-run from the point it reached, and the
-line is clear exactly when the final leg's result carries neither
-failure bit (0x10000001). The clip validator is that move test, walked
-from the caster's retained owner. Nobody moves, so no clip statistics
-are counted.
-
-Only an applied clip is authority: with the clip off or observing, walls
-do not stop walks either, so they do not stop skills.
-==================
-*/
-func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) bool {
-	if !worldgeom.SamePlane(from.RegionID, to.RegionID) {
-		return false
-	}
-	clip := rt.ClientClip
-	if clip == nil || clip.Validator == nil || clip.Mode != ClipApply {
-		return true
-	}
-	from, to = simulation.NormalizeSpawnFrame(from), simulation.NormalizeSpawnFrame(to)
-	segments, ok := clip.Validator.(segmentClipValidator)
-	if !ok {
-		// Validators without a leg seam keep the single-query answer.
-		var report ClipReport
-		if owned, ok := clip.Validator.(ownerClipValidator); ok {
-			report = owned.ClipMovementPathFrom(from, fromOwner, to)
-		} else {
-			report = clip.Validator.ClipMovementPath(from, to)
-		}
-		return report.Outcome != ClipBlocked
-	}
-	var report ClipReport
-	legFrom, legOwner := from, fromOwner
-	for leg := 0; leg < maxLineOfSightLegs; leg++ {
-		report = segments.ClipMovementSegmentFrom(legFrom, legOwner, to)
-		if report.NativeResult&monster.NavResultBlocked != 0 {
-			return false
-		}
-		if !report.continuation {
-			return report.NativeResult&monster.NavResultClipped == 0
-		}
-		// A continued leg is not a failure: when the leg started within
-		// the native completion distance of the target, the movement query settles
-		// the run and clears the contact bits (continuedReport), so an
-		// open outline exit's Clipped bit must not refuse the line.
-		if lineOfSightSettles(legFrom, to) {
-			return true
-		}
-		legFrom, legOwner = report.Rest, report.RestOwner
-	}
-	// The leg cap ran out on a leg that still continues: the line-of-sight
-	// test judges the final leg's result, and a continuing leg carries no failure.
-	return true
-}
-
-/*
-================
-lineOfSightSettles
-
-lineOfSightSettles reports whether a continued leg started within the
-native completion distance of the target: the movement query (the
-same break ClipMovementPathFrom models) compares the squared 3D
-distance from the leg's start - not the point it reached - to the
-target against 25 and ends the continuation run there. Sector
-expansion puts both ends in the world frame first.
-================
-*/
-func lineOfSightSettles(legFrom, to simulation.Spawn) bool {
-	dx := to.X + float64(simulation.SectorX(to.RegionID)-simulation.SectorX(legFrom.RegionID))*1920 - legFrom.X
-	dz := to.Z + float64(simulation.SectorY(to.RegionID)-simulation.SectorY(legFrom.RegionID))*1920 - legFrom.Z
-	dy := to.Y - legFrom.Y
-	return dx*dx+dy*dy+dz*dz < lineOfSightSettleDistance*lineOfSightSettleDistance
-}
-
-/*
-==================
-ConstrainMovementFrom
-
-ConstrainMovementFrom is ConstrainMovement for a mover that retains its
-surface owner (navowner.go, native source pNavCell). The walk starts from
-fromOwner, and the committed goal stands on the surface it reached: its Y
-is that surface's height, and the returned walk carries the owner spans the
-caller commits with WorldState.CommitWalk. A caller without a retained owner
-passes the zero owner and gets the native teleport rule at the start.
-==================
-*/
-func (rt *Runtime) ConstrainMovementFrom(characterName string, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavWalk, *simulation.MoveError) {
-	if !worldgeom.SamePlane(from.RegionID, to.RegionID) {
-		return from, simulation.NavWalk{}, &simulation.MoveError{
-			NativeErrorCode: simulation.NativeErrorInvalidRequest,
-			Reason:          "ground movement cannot cross the outdoor/dungeon authority boundary",
-		}
-	}
-	// Client CRTNavMeshTerrain_Move (404970..40499C) keeps the reached
-	// contact point on a blocked step. Validate that clipped approach,
-	// not the unreachable requested endpoint, just as direction legs do.
-	requested := to
-	clipBlocked := false
-	if rt.ClientClip != nil {
-		to, clipBlocked = rt.ClientClip.ProcessStepFrom(characterName, from, fromOwner, to)
-	}
-	if rt.PathGuard != nil {
-		// A goal the clip already constrained is native-legal by
-		// construction: the stock client composes target clicks past an
-		// object edge and rests at the same contact. The endpoint
-		// verdict exists for goals no stock client can compose, so it
-		// must not discard the rest (Case B2); coverage refusals still
-		// refuse, constrained or not.
-		report, refusal := rt.PathGuard.InspectMoveFromReport(characterName, from, fromOwner, to)
-		if refusal != nil && !(clipConstrained(requested, to, clipBlocked) && endpointBlockedOnly(report)) {
-			return from, simulation.NavWalk{}, refusal
-		}
-	}
-	to, walk := rt.walkOwners(from, fromOwner, to)
-	return to, walk, nil
-}
-
-/*
-==================
-walkOwners
-
-The surface ownership of an already constrained chord: the owner spans
-walked from fromOwner, and the goal lifted onto the surface the walk
-reached. Without a nav authority ownership stays unresolved.
-==================
-*/
-func (rt *Runtime) walkOwners(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavWalk) {
-	if rt.Nav == nil {
-		return to, simulation.NavWalk{}
-	}
-	walk := rt.Nav.WalkOwners(from, fromOwner, to)
-	if owner, y, ok := rt.Nav.ResolveNavOwner(to, walk.Rest); ok {
-		to.Y, walk.Rest = y, owner
-	}
-	return to, walk
 }
 
 /*

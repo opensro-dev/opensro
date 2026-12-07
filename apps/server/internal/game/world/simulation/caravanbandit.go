@@ -102,7 +102,7 @@ func (s *MonsterState) SpawnCaravanBandit(request CaravanBanditSpawn) bool {
 		nest.Controls, nest.HasControls = request.Tactics.Controls, true
 		nest.ConditionalSkills = request.Tactics.ConditionalSkills
 		nest.SightRange = float64(request.Tactics.Controls.SightRange)
-		nest.Aggressive = request.Tactics.Controls.AggressType == 0
+		nest.Aggressive = monster.SightAggressive(request.Tactics.Controls, s.randomWord)
 	}
 	s.counter++
 	actor := monster.Instance{
@@ -111,6 +111,12 @@ func (s *MonsterState) SpawnCaravanBandit(request CaravanBanditSpawn) bool {
 	}
 	actor.CurrentHP = actor.EffectiveMaxHP()
 	mover := monster.NewSpawnMover(actor, request.NowMs)
+	if monster.JobMonsterAggressionFromEnv() {
+		// Port-only, not native (#2474): a job monster attacks as soon
+		// as it spawns - its mover holds no spawn hold, so the first AI
+		// leg can acquire and strike. Off, the native 3 s hold stands.
+		mover.BehaviorDeadlineMs = request.NowMs
+	}
 	mover.Activity = monster.NewActivityCadence(uint32(request.NowMs), s.randomWord())
 	if state.movers == nil {
 		state.movers = newMoverStorage(nil)
@@ -118,9 +124,46 @@ func (s *MonsterState) SpawnCaravanBandit(request CaravanBanditSpawn) bool {
 	state.instances.set(actor.Gid, actor)
 	state.movers.set(actor.Gid, mover)
 	state.behavior.set(actor.Gid, 0)
-	state.byRegion[spawn.RegionID] = append(state.byRegion[spawn.RegionID], actor.Gid)
+	state.listRegionGid(spawn.RegionID, actor.Gid)
 	// The retail server's monster spawn arms a bandit's timers like any
 	// monster's: a thief or hunter leaves 20 s after its spawn or its last attack.
 	armLifetimeLocked(state, actor, request.NowMs)
 	return true
+}
+
+/*
+================
+VisitJobMonstersInRing
+
+Calls visit on each living Thief or Hunter monster in the 3x3 region ring
+around center without reconciling world-wide mover blocks or allocating an
+instance slice.
+================
+*/
+func (s *MonsterState) VisitJobMonstersInRing(
+	division string,
+	lease instance.Lease,
+	center uint16,
+	nowMs int64,
+	visit func(npc monster.Instance, live monster.Pose, targetGID uint32),
+) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForLease(division, lease)
+	if state == nil || state.movers == nil {
+		return
+	}
+	for _, region := range RegionScopeRing(center) {
+		for _, gid := range state.byRegion[region] {
+			npc, exists := state.instances.lookup(gid)
+			if !exists || npc.CurrentHP == 0 || !(npc.ThiefMonster() || npc.HunterMonster()) {
+				continue
+			}
+			mover, mExists := state.movers.lookup(gid)
+			if !mExists {
+				continue
+			}
+			visit(npc, mover.LivePoseAt(nowMs, nil), mover.TargetGID())
+		}
+	}
 }

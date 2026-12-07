@@ -149,7 +149,7 @@ func TestDungeonWalkDoorwayEntersTheLandingCell(t *testing.T) {
 		from.Y = y
 	}
 	to := simulation.Spawn{RegionID: tomb, X: toX, Y: from.Y, Z: toZ}
-	leg := v.walkDungeon(from, simulation.NavOwner{}, to)
+	leg := v.walkDungeon(from, simulation.NavOwner{}, to, simulation.GateRule{})
 	if !leg.continuation || leg.NativeResult != dungeonResultDoorway|dungeonResultSlid {
 		t.Fatalf("the leg toward the doorway: %+v, want a doorway hand-over", leg)
 	}

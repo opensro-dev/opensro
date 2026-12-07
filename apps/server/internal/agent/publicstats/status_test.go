@@ -182,3 +182,227 @@ func TestChatWithoutSourceIsEmpty(t *testing.T) {
 		t.Fatalf("chat answered %d %+v", code, chat)
 	}
 }
+
+/*
+================
+TestEventsServeAnnouncementsApartFromChat
+
+The events route serves the announcer's lines with time and text only;
+the chat route never sees them, and no source serves an empty list.
+================
+*/
+func TestEventsServeAnnouncementsApartFromChat(t *testing.T) {
+	s := newFixture().service()
+	var empty EventsResponse
+	if code := get(t, s, "/public/v1/events", &empty); code != http.StatusOK || empty.Lines == nil || len(empty.Lines) != 0 {
+		t.Fatalf("events answered %d %+v", code, empty)
+	}
+	feed := chatfeed.New()
+	feed.Record("shard", chatfeed.KindChat, "kekw", "kekw", "hi")
+	feed.Record("shard", chatfeed.KindEvent, "", "", "Shy got a Seal of Star")
+	s = newFixture().service()
+	s.src.Chat = func() []chatfeed.Line { return feed.Lines("shard", nil) }
+	s.src.Events = func() []chatfeed.Line { return feed.Events("shard") }
+	var events EventsResponse
+	if code := get(t, s, "/public/v1/events", &events); code != http.StatusOK || len(events.Lines) != 1 ||
+		events.Lines[0].Text != "Shy got a Seal of Star" || events.Lines[0].At == "" {
+		t.Fatalf("events answered %d %+v", code, events)
+	}
+	var chat ChatResponse
+	if code := get(t, s, "/public/v1/chat", &chat); code != http.StatusOK || len(chat.Lines) != 1 || chat.Lines[0].Text != "hi" {
+		t.Fatalf("chat answered %d %+v", code, chat)
+	}
+}
+
+/*
+================
+TestStatusPublishesCensusPeople
+
+The census's two public counts (people online now, unique people
+over 7 days, opensro-web#78) ride the status answer once sampled:
+their sampled values while the census answers, null while it
+cannot - a failed read clears the sampled pair, so the next
+uncached answer goes null instead of serving a stale people
+number beside live session counts.
+================
+*/
+func TestStatusPublishesCensusPeople(t *testing.T) {
+	s, _, _, now := statusService(t)
+	available := true
+	s.src.CensusPeople = func() (int, int, bool) {
+		if !available {
+			return 0, 0, false
+		}
+		return 3, 42, true
+	}
+	s.recordStatus(*now)
+
+	var raw map[string]any
+	if code := get(t, s, "/public/v1/status", &raw); code != http.StatusOK {
+		t.Fatalf("GET status: %d", code)
+	}
+	if raw["people"] != float64(3) || raw["uniquePlayers7d"] != float64(42) {
+		t.Fatalf("census on: got people=%v uniquePlayers7d=%v, want 3/42", raw["people"], raw["uniquePlayers7d"])
+	}
+
+	// A failed read clears the sampled pair; the route's cache may
+	// still hold the last answer, but nothing new carries people.
+	available = false
+	s.recordStatus(now.Add(censusRefresh + time.Second))
+	s.status.mu.Lock()
+	carried := s.status.censusOK
+	s.status.mu.Unlock()
+	if carried {
+		t.Fatal("census unavailable: sampled state still carries people")
+	}
+
+	off, _, _, offNow := statusService(t)
+	off.src.CensusPeople = func() (int, int, bool) { return 0, 0, false }
+	off.recordStatus(*offNow)
+	var offRaw map[string]any
+	if code := get(t, off, "/public/v1/status", &offRaw); code != http.StatusOK {
+		t.Fatalf("GET status unavailable: %d", code)
+	}
+	if value, ok := offRaw["people"]; !ok || value != nil {
+		t.Fatalf("census unavailable: people = %v (present %v), want null", value, ok)
+	}
+	if value, ok := offRaw["uniquePlayers7d"]; !ok || value != nil {
+		t.Fatalf("census unavailable: uniquePlayers7d = %v (present %v), want null", value, ok)
+	}
+
+	// A counted zero is a real answer, not an absence: an empty
+	// world still prints its people.
+	zero, _, _, zeroNow := statusService(t)
+	zero.src.CensusPeople = func() (int, int, bool) { return 0, 0, true }
+	zero.recordStatus(*zeroNow)
+	var zeroRaw map[string]any
+	if code := get(t, zero, "/public/v1/status", &zeroRaw); code != http.StatusOK {
+		t.Fatalf("GET status zero: %d", code)
+	}
+	if zeroRaw["people"] != float64(0) || zeroRaw["uniquePlayers7d"] != float64(0) {
+		t.Fatalf("census at zero: got people=%v uniquePlayers7d=%v, want both present at 0",
+			zeroRaw["people"], zeroRaw["uniquePlayers7d"])
+	}
+}
+
+/*
+================
+TestStatusAnswersWhileTheCensusReads
+
+The census read walks the connection journal, so it is sampled
+outside the status lock: a status answer never waits for it.
+================
+*/
+func TestStatusAnswersWhileTheCensusReads(t *testing.T) {
+	s, _, _, now := statusService(t)
+	release := make(chan struct{})
+	s.src.CensusPeople = func() (int, int, bool) {
+		<-release
+		return 1, 2, true
+	}
+	sampled := make(chan struct{})
+	go func() {
+		defer close(sampled)
+		s.recordStatus(*now)
+	}()
+
+	answered := make(chan error, 1)
+	go func() {
+		_, err := s.serverStatus(nil)
+		answered <- err
+	}()
+	select {
+	case err := <-answered:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("status answer waited for the census read")
+	}
+	close(release)
+	<-sampled
+}
+
+/*
+================
+TestStatusSamplesTheCensusAtMostEveryMinute
+
+The census read is throttled (censusRefresh): samples inside the
+minute reuse the pair, the first sample past it reads again.
+================
+*/
+func TestStatusSamplesTheCensusAtMostEveryMinute(t *testing.T) {
+	s, _, _, now := statusService(t)
+	reads := 0
+	s.src.CensusPeople = func() (int, int, bool) {
+		reads++
+		return reads, reads, true
+	}
+	s.recordStatus(*now)
+	s.recordStatus(now.Add(30 * time.Second))
+	if reads != 1 {
+		t.Fatalf("reads inside the minute: got %d, want 1", reads)
+	}
+	s.recordStatus(now.Add(censusRefresh + time.Second))
+	if reads != 2 {
+		t.Fatalf("reads past the minute: got %d, want 2", reads)
+	}
+}
+
+/*
+================
+TestFortressesNameOwnersAndTheWarState
+
+P11: every fortress in the wiring's order, an unclaimed one with a null
+owner, and the shard's state from the schedule's war window (the fixture's
+war is running).
+================
+*/
+func TestFortressesNameOwnersAndTheWarState(t *testing.T) {
+	f := newFixture()
+	s := f.service()
+	s.src.Fortresses = func() []FortressEntry {
+		return []FortressEntry{{Town: "jangan", Owner: "Silk", TaxRate: 12}, {Town: "hotan"}}
+	}
+	var answer FortressesResponse
+	if code := get(t, s, "/public/v1/fortresses", &answer); code != http.StatusOK {
+		t.Fatalf("fortresses answered %d", code)
+	}
+	if answer.State != "war" || answer.War == nil || !answer.War.Running || answer.War.EndsAt == nil ||
+		answer.Registration != nil {
+		t.Fatalf("state %q war %+v registration %+v", answer.State, answer.War, answer.Registration)
+	}
+	if len(answer.Fortresses) != 2 || answer.Fortresses[0].Owner == nil || *answer.Fortresses[0].Owner != "Silk" ||
+		answer.Fortresses[0].TaxRate != 12 || answer.Fortresses[1].Owner != nil {
+		t.Fatalf("fortresses %+v", answer.Fortresses)
+	}
+}
+
+/*
+================
+TestFortressStateFollowsTheWindows
+
+Registration running and the war ahead reads as registration; nothing
+running reads as peace, with the next windows still given.
+================
+*/
+func TestFortressStateFollowsTheWindows(t *testing.T) {
+	now := time.Date(2026, 11, 18, 3, 0, 0, 0, time.UTC)
+	cases := []struct {
+		events []ScheduledEvent
+		want   string
+	}{
+		{[]ScheduledEvent{{Kind: "fortress-registration", Start: now.Add(-time.Hour), End: now.Add(time.Hour), Running: true},
+			{Kind: "fortress", Start: now.Add(10 * time.Hour), End: now.Add(12 * time.Hour)}}, "registration"},
+		{[]ScheduledEvent{{Kind: "fortress-registration", Start: now.Add(24 * time.Hour), End: now.Add(30 * time.Hour)},
+			{Kind: "fortress", Start: now.Add(34 * time.Hour), End: now.Add(36 * time.Hour)}}, "peace"},
+	}
+	for _, c := range cases {
+		s := New(Sources{Now: func() time.Time { return now }, Schedule: func(time.Time) []ScheduledEvent { return c.events }})
+		var answer FortressesResponse
+		get(t, s, "/public/v1/fortresses", &answer)
+		if answer.State != c.want || answer.War == nil || answer.Registration == nil || len(answer.Fortresses) != 0 {
+			t.Fatalf("want %s, got %+v", c.want, answer)
+		}
+	}
+}

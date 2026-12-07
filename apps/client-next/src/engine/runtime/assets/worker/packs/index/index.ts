@@ -1,6 +1,10 @@
 import type { PackEntry, PackDescriptor } from "../internal/pack-contract";
+import { viewOf } from "@/engine/foundation/binary/byte-view";
 // The pack layout version (scripts/build/shared/packFormat.mjs).
 export const PACK_MAGIC = "SROPACK2", PACK_VERSION = 2;
+// The pack index versions admitted (packFormat.mjs ASSET_PACK_INDEX_VERSIONS):
+// 3 may carry aliases, paths served by another member of the same group.
+const PACK_INDEX_VERSIONS: readonly number[] = [ 2, 3 ];
 export function createPackIndex() {
 	const object = ( v: unknown ): Record<string, unknown> => {
 		if ( !v || typeof v !== "object" || Array.isArray( v ) ) throw new Error( "Invalid pack object" );
@@ -18,10 +22,13 @@ export function createPackIndex() {
 		if ( typeof v !== "string" || !v ) throw new Error( "Invalid pack string" );
 		return v;
 	};
-	function path( v: unknown ): string {
+	// A pack index is admitted under one published root: /assets for the
+	// default set, /hd for the HD set (#2061). The root is part of the
+	// admission rule, never inferred from a path the index itself names.
+	function path( v: unknown, root: string ): string {
 		const s = text( v ).toLowerCase();
 		if (
-			!s.startsWith( "/assets/" ) || s.includes( "\\" ) || s.includes( "%" ) || s.includes( "?" ) ||
+			!s.startsWith( root + "/" ) || s.includes( "\\" ) || s.includes( "%" ) || s.includes( "?" ) ||
 			s.includes( "#" ) || s.split( "/" ).some( p => p === "." || p === ".." )
 		) throw new Error( "Invalid asset path" );
 		return s;
@@ -31,11 +38,11 @@ export function createPackIndex() {
 		if ( !/^[a-f0-9]{64}$/.test( s ) ) throw new Error( "Invalid pack digest" );
 		return s;
 	}
-	function entry( value: unknown, packPath: string ): PackEntry {
+	function entry( value: unknown, packPath: string, root: string ): PackEntry {
 		const v = object( value );
 		return {
 			publicPath: text( v.path ),
-			path: path( v.path ),
+			path: path( v.path, root ),
 			packPath,
 			offset: integer( v.offset ),
 			length: integer( v.length ),
@@ -68,9 +75,9 @@ export function createPackIndex() {
 		}
 	}
 	return {
-		manifest( value: unknown ) {
+		manifest( value: unknown, root = "/assets" ) {
 			const v = object( value );
-			if ( v.version !== PACK_VERSION ) throw new Error( "Unsupported pack manifest" );
+			if ( !PACK_INDEX_VERSIONS.includes( v.version as number ) ) throw new Error( "Unsupported pack manifest" );
 			const packs = new Map<string, PackDescriptor>(),
 				assets = new Map<string, PackEntry>(),
 				groups = new Set<string>();
@@ -80,8 +87,8 @@ export function createPackIndex() {
 				groups.add( name );
 				let count = 0;
 				for ( const rawPack of array( group.packs ) ) {
-					const p = object( rawPack ), key = path( p.path );
-					if ( !key.startsWith( "/assets/packs/" ) || !key.endsWith( ".bin" ) || packs.has( key ) ) {
+					const p = object( rawPack ), key = path( p.path, root );
+					if ( !key.startsWith( root + "/packs/" ) || !key.endsWith( ".bin" ) || packs.has( key ) ) {
 						throw new Error( "Invalid or duplicate pack identity" );
 					}
 					const bytes = integer( p.bytes ), assetCount = integer( p.assetCount );
@@ -99,7 +106,9 @@ export function createPackIndex() {
 				if ( count !== integer( group.assetCount ) ) throw new Error( "Pack group count mismatch" );
 			}
 			for ( const raw of array( v.assets ) ) {
-				const row = object( raw ), e = entry( row, path( row.packPath ) ), pack = packs.get( e.packPath );
+				const row = object( raw ),
+					e = entry( row, path( row.packPath, root ), root ),
+					pack = packs.get( e.packPath );
 				if ( !pack || assets.has( e.path ) ) throw new Error( "Missing pack or duplicate asset" );
 				assets.set( e.path, e );
 				pack.entries.push( e );
@@ -107,6 +116,18 @@ export function createPackIndex() {
 			for ( const pack of packs.values() ) {
 				if ( pack.entries.length !== pack.assetCount ) throw new Error( "Pack entry count mismatch" );
 				ranges( pack.entries, pack.bytes );
+			}
+			// An alias serves its member's bytes under its own path
+			// (scripts/build/assetPackAliases.mjs). It names a member, never
+			// another alias, and is no pack entry, so the counts and ranges
+			// above stay the members' alone.
+			const members = new Set( assets.keys() );
+			for ( const raw of v.aliases === undefined ? [] : array( v.aliases ) ) {
+				const row = object( raw ), key = path( row.path, root ), member = assets.get( path( row.of, root ) );
+				if ( !member || !members.has( member.path ) || assets.has( key ) ) {
+					throw new Error( "Invalid or duplicate asset alias" );
+				}
+				assets.set( key, { ...member, path: key, publicPath: text( row.path ) } );
 			}
 			const animationManifests = [ ...assets.values() ].filter( e =>
 				/^\/assets\/world\/[^/]+\/animated-objects\.json(?:\.gz)?$/.test( e.path )
@@ -126,6 +147,9 @@ export function createPackIndex() {
 			return {
 				packs,
 				assets,
+				// The build's HD certification (#2800): the main index sets
+				// hd when the published tree carries /hd/packs/manifest.json.
+				hd: v.hd === true,
 				animations,
 				animationManifests: animationManifests.map( e => e.publicPath ),
 				animationOrder: new Map( animationManifests.map( ( e, i ) => [ e.publicPath, i ] ) )
@@ -136,7 +160,7 @@ export function createPackIndex() {
 				(!partial && bytes.length !== pack.bytes) || bytes.length < 12 ||
 				new TextDecoder().decode( bytes.subarray( 0, 8 ) ) !== PACK_MAGIC
 			) throw new Error( "Invalid pack identity" );
-			const start = 12 + new DataView( bytes.buffer, bytes.byteOffset, bytes.byteLength ).getUint32( 8, true );
+			const start = 12 + viewOf( bytes ).getUint32( 8, true );
 			if ( start > bytes.length ) throw new Error( "Truncated pack header" );
 			const header = object(
 				JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( bytes.subarray( 12, start ) ) )
@@ -144,7 +168,13 @@ export function createPackIndex() {
 			if ( header.format !== "sro-asset-pack" || header.version !== PACK_VERSION ) {
 				throw new Error( "Unsupported pack header" );
 			}
-			const files = array( header.files ).map( v => entry( v, pack.path ) );
+			// The header's members live under the same root its manifest
+			// was admitted with: the pack's own path names it
+			// (<root>/packs/<file>), and the manifest already held it to
+			// that root, so the header cannot widen it.
+			const files = array( header.files ).map( v =>
+				entry( v, pack.path, pack.path.slice( 0, pack.path.indexOf( "/packs/" ) ) )
+			);
 			if ( files.length !== pack.assetCount ) throw new Error( "Pack header count mismatch" );
 			if ( partial && bytes.length !== start ) throw new Error( "Invalid partial pack header" );
 			const table = new Map<string, PackEntry>();

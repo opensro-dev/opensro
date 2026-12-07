@@ -10,8 +10,8 @@ package inventory
 import (
 	"fmt"
 	"math"
-	"opensro.online/server/internal/domain"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/item/wire"
 )
 
@@ -86,12 +86,28 @@ type Item struct {
 	// CSOItem body carries (wire.ItemBody.MagicOptions). Only
 	// equipment-family rows carry them; they ride every move/drop/pickup
 	// so a bag shuffle can never strip a persisted option.
-	MagicOptions      []uint64
-	TransformRefObjID uint32 // monster capsule Data
+	MagicOptions  []uint64
+	Data          uint32               // +0x38: capsule monster, Spirit clock, Magic Cube StoredItemCount
+	LinkedStorage *domain.COSContainer // Magic Cube elixir rows (#3906); bag moves must carry it
 	// RecordID projects the native item-record +20/+24 search identity when
 	// supplied by an owner. Its DB allocation/load lifecycle is not implemented
 	// by this field. A newly split row starts at zero; RefObjID is not a substitute.
 	RecordID uint64
+	// ForgeBound marks a GM-forged item (port only, issue #1980): it
+	// refuses trade, NPC sale, stall offer and player drop, and it is
+	// part of stack identity (tradegoods.go) so a merge can never pour
+	// bound quantity into an unbound row.
+	ForgeBound bool
+	// EarnedBought marks an Item Mall item paid for wholly with earned
+	// Silk (port only, issue #4133): the tradability its reference row
+	// denies, decided at delivery and read by Runtime.Tradeable. Part
+	// of stack identity for the same reason as the seal: a merge can
+	// never pour quantity into or out of a marked row.
+	EarnedBought bool
+	// RentExpiresUnix is a rental's expiry in unix seconds (native
+	// _RentItemInfo PeriodEndTime): the world-entry sweep deletes the
+	// row at or past it. Zero is not a rental (issue #4240).
+	RentExpiresUnix int64
 }
 
 // Body returns the CSOItem body for this row, the remainder of a type-0x06
@@ -102,17 +118,21 @@ Body
 ================
 */
 func (i Item) Body() wire.ItemBody {
-	return wire.ItemBody{
-		TradeOwner:        i.TradeOwner,
-		RefObjID:          i.RefObjID,
-		TypeFlags:         i.TypeFlags,
-		Plus:              i.Plus,
-		VarianceBits:      i.VarianceBits,
-		Durability:        i.Durability,
-		Quantity:          i.Quantity,
-		MagicOptions:      append([]uint64(nil), i.MagicOptions...),
-		TransformRefObjID: i.TransformRefObjID, Summon: domain.CloneCOS(i.Summon),
+	body := wire.ItemBody{
+		TradeOwner:   i.TradeOwner,
+		RefObjID:     i.RefObjID,
+		TypeFlags:    i.TypeFlags,
+		Plus:         i.Plus,
+		VarianceBits: i.VarianceBits,
+		Durability:   i.Durability,
+		Quantity:     i.Quantity,
+		MagicOptions: append([]uint64(nil), i.MagicOptions...),
+		Data:         i.Data, Summon: domain.CloneCOS(i.Summon),
 	}
+	if i.RentExpiresUnix > 0 {
+		body.RentExpiresUnixMs = i.RentExpiresUnix * 1000
+	}
+	return body
 }
 
 // Inventory is a character's authoritative slot map.
@@ -137,7 +157,8 @@ type Inventory struct {
 }
 
 // New returns a player Inventory holding a copy of items, its bag ending
-// at bagEnd (the character's capacity byte, BagEnd).
+// at bagEnd (the character's capacity byte, BagEnd). Rows that share one
+// slot are healed first (healDuplicateSlots).
 /*
 ================
 New
@@ -148,7 +169,7 @@ func New(items []Item, bagEnd uint8) *Inventory {
 	for n := range items {
 		owned[n] = cloneInventoryRow(items[n])
 	}
-	return &Inventory{items: owned, bagStart: EquipmentSlotEnd, slotEnd: bagEnd}
+	return &Inventory{items: healDuplicateSlots(owned, bagEnd), bagStart: EquipmentSlotEnd, slotEnd: bagEnd}
 }
 
 // NewContainer shares transfer arithmetic with player bags while declaring
@@ -322,9 +343,10 @@ func (inv *Inventory) Move(sourceSlot, destSlot uint8) (MoveResult, *Fault) {
 	return out, nil
 }
 
-// TransferLeg names which native sub_756a60 leg an applied type-0x00 transfer
-// took. The values match the reference fixture's log strings so server logs
-// line up across the two implementations.
+// TransferLeg names which leg of the client's CPSMission_MergeOrSwapItems
+// an applied type-0x00 transfer took. The values match the reference
+// fixture's log strings so server logs line up across the two
+// implementations.
 type TransferLeg string
 
 const (
@@ -367,7 +389,7 @@ type TransferResult struct {
 
 // Transfer applies a type-0x00 item operation with the full native routing:
 // the equip gates on both directions, then the merge/split/swap legs of
-// sub_756a60 / CNetProcessInner_TransferSlotStack.
+// the client's CPSMission_MergeOrSwapItems.
 //
 // quantity is the wire quantity field. It only drives the SPLIT leg - the
 // native merge ignores it and combines the full counts - and a whole-stack
@@ -386,9 +408,10 @@ type TransferResult struct {
 //     (EquipSocketForTypeFlags) and the clothes/hard exclusivity
 //     (ClothesHardExclusivityConflict, bug C).
 //   - a source in 0..12 with an OCCUPIED destination is an equip too: the
-//     swap seats the occupant in the vacated socket (sub_756a60's full swap
-//     writes BOTH records), so the occupant faces the same socket-class and
-//     exclusivity gates against the vacated slot. Without this the measured
+//     swap seats the occupant in the vacated socket (the full swap of
+//     client CPSMission_MergeOrSwapItems writes BOTH records), so the
+//     occupant faces the same socket-class and exclusivity gates against
+//     the vacated slot. Without this the measured
 //     back door put a chest piece in the weapon socket.
 //
 // DEVIATION: sourceSlot == destSlot is refused. The native client cannot
@@ -412,7 +435,8 @@ func (inv *Inventory) Transfer(sourceSlot, destSlot uint8, quantity uint16, stac
 
 	// Forward equip gates: the source item is moving INTO a socket. The
 	// requirement checks bracket the exclusivity scan in the native
-	// full-mask order (sub_789c60: level/stats/gender -> 0x080 -> country).
+	// full-mask order (client CSOItem_Query_789C60: level/stats/gender ->
+	// 0x080 -> country).
 	if inv.equipmentSlot(destSlot) {
 		socket, equipable := EquipSocketForTypeFlags(inv.items[sourceIndex].TypeFlags)
 		if !equipable {
@@ -507,12 +531,13 @@ func (inv *Inventory) Transfer(sourceSlot, destSlot uint8, quantity uint16, stac
 	// after their operator cap returns to one. This does not enable merging.
 	splittable := stackable || (bothInBag && retainedOversizedStack(inv.items[sourceIndex], stackCap))
 	if bothInBag && splittable && destIndex < 0 && quantity != sourceCount {
-		// Per-cause notice bytes (client sub_689420 copy): zero asks for a
-		// positive number (01:29), over-stack says fewer-than-remain
-		// (01:14). Retail UI clamps the divide input to [1, stack-1] before
-		// composing, so both are hostile/malformed-packet guards - the
-		// split keeps the semantically matching notice for each cause
-		// instead of collapsing both onto 0x14.
+		// Per-cause notice bytes (the client's
+		// CGInterface_ShowSystemNotification copy): zero asks for a positive
+		// number (01:29), over-stack says fewer-than-remain (01:14). Retail
+		// UI clamps the divide input to [1, stack-1] before composing, so
+		// both are hostile/malformed-packet guards - the split keeps the
+		// semantically matching notice for each cause instead of collapsing
+		// both onto 0x14.
 		if quantity < 1 {
 			return out, newFault(wire.ErrCodePositiveNumberOnly, "splitQuantityNotPositive")
 		}
@@ -606,7 +631,7 @@ only value-carrying stones may retain a nonzero assimilation byte.
 */
 func retainedOversizedStack(item Item, stackCap uint16) bool {
 	if stackCap == 0 || item.Quantity <= stackCap || item.VarianceBits != 0 ||
-		len(item.MagicOptions) != 0 || item.TransformRefObjID != 0 || item.Summon != nil || item.TradeOwner != "" {
+		len(item.MagicOptions) != 0 || item.Data != 0 || item.Summon != nil || item.TradeOwner != "" {
 		return false
 	}
 	const itemTypeMask uint16 = 0xfffe
@@ -624,7 +649,8 @@ func retainedOversizedStack(item Item, stackCap uint16) bool {
 	}
 	switch flags {
 	case wire.PackTypeFlags(3, 3, 1, 1), wire.PackTypeFlags(3, 3, 1, 2), wire.PackTypeFlags(3, 3, 1, 3),
-		wire.PackTypeFlags(3, 3, 1, 4), wire.PackTypeFlags(3, 3, 1, 9), wire.PackTypeFlags(3, 3, 10, 2):
+		wire.PackTypeFlags(3, 3, 1, 4), wire.PackTypeFlags(3, 3, 1, 9), wire.PackTypeFlags(3, 3, 2, 1),
+		wire.PackTypeFlags(3, 3, 2, 6), wire.PackTypeFlags(3, 3, 2, 7), wire.PackTypeFlags(3, 3, 10, 2):
 		return true
 	default:
 		return false
@@ -694,9 +720,10 @@ func (inv *Inventory) Drop(sourceSlot uint8) (Item, *Fault) {
 		return Item{}, newFault(wire.ErrCodeInvalidRequest, "slotOutOfRange")
 	}
 	// A WORN item cannot be ground-dropped. The retail drop-confirm dialog
-	// (sub_68d430 @0x0068d430) opens only for a bag source and routes an
-	// equipment source to notice 01:6d @0x0068d606 without composing the
-	// type-0x07 packet, so a stock client never reaches here from a socket;
+	// (client CGInterface_RequestItemGroundDrop) opens only for a bag
+	// source and routes an equipment source to notice 01:6d without
+	// composing the type-0x07 packet, so a stock client never reaches
+	// here from a socket;
 	// a modified client can, and it would unequip-by-dropping the worn row.
 	// This gate touches only the type-0x07 drop path (Drop's sole callers):
 	// the equip/unequip plane is type-0x00 (Transfer) and pickup is Grant,
@@ -831,52 +858,6 @@ func (inv *Inventory) Grant(item Item) (uint8, *Fault) {
 	}
 	inv.items = append(inv.items, cloneInventoryRow(item))
 	return destSlot, nil
-}
-
-// MergeTargetSlot returns the bag row a pickup of refObjID would merge onto:
-// the LOWEST bag wire slot holding the same ref below stackCap. Lowest slot
-// wins, not row order - the persisted row order is an artifact of past moves,
-// and the destination must be reproducible. The second result is false when
-// no mergeable row exists.
-/*
-================
-MergeTargetSlot
-================
-*/
-func (inv *Inventory) MergeTargetSlot(refObjID uint32, stackCap uint16) (uint8, bool) {
-	return inv.mergeTargetSlot(Item{RefObjID: refObjID}, stackCap)
-}
-
-/*
-================
-mergeTargetSlot
-
-Cargo grants carry the owner name; reference-only callers cannot merge into
-an owned cargo stack without that identity.
-================
-*/
-func (inv *Inventory) mergeTargetSlot(item Item, stackCap uint16) (uint8, bool) {
-	best := -1
-	for index := range inv.items {
-		row := &inv.items[index]
-		if !inv.bagSlot(row.Slot) || !stackIdentityMatches(*row, item) {
-			continue
-		}
-		count := row.Quantity
-		if count == 0 {
-			count = 1
-		}
-		if count >= stackCap {
-			continue
-		}
-		if best < 0 || row.Slot < inv.items[best].Slot {
-			best = index
-		}
-	}
-	if best < 0 {
-		return 0, false
-	}
-	return inv.items[best].Slot, true
 }
 
 // PickupGrant describes an applied ground-item grant.

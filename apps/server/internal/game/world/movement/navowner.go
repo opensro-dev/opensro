@@ -254,6 +254,59 @@ type navWalk struct {
 	// bridges are the [visit, crossing] fractions an outline entry skips
 	// (CRTNavMeshObj_EnterFromOutside places the walker at the crossing).
 	bridges [][2]float64
+	// sightEntries are the crossing fractions of the outline entries
+	// whose edge flags carry 0x80: the entries the native move test
+	// marks with result bit 0x80 (#5345). Almost every chord has none,
+	// so the slice stays nil.
+	sightEntries []float64
+	// sightRegion[i] says the mesh sightEntries[i] entered carries
+	// its header-flags bit 3: that entry also sets the move test's
+	// result bit 0x100, which clears the line outright (#5345).
+	sightRegion []bool
+}
+
+// enteredFlaggedBefore reports whether the walk entered an object across
+// a 0x80-flagged outline edge at or before chord fraction t: an entry
+// past the point a leg stopped was never walked by that leg, so it does
+// not mark the leg's result.
+/*
+================
+navWalk.enteredFlaggedBefore
+================
+*/
+func (w *navWalk) enteredFlaggedBefore(t float64) bool {
+	if w == nil {
+		return false
+	}
+	for _, at := range w.sightEntries {
+		if at <= t {
+			return true
+		}
+	}
+	return false
+}
+
+// enteredFlaggedRegionBefore reports whether a flagged entry at or
+// before chord fraction t crossed into a mesh whose header-flags
+// bit 3 is set: the entry the native move test answers with result
+// bit 0x100 alongside 0x80 (#5345). Same window as
+// enteredFlaggedBefore: an entry past the stop point never marked
+// the leg.
+/*
+================
+navWalk.enteredFlaggedRegionBefore
+================
+*/
+func (w *navWalk) enteredFlaggedRegionBefore(t float64) bool {
+	if w == nil {
+		return false
+	}
+	for i, at := range w.sightEntries {
+		if at <= t && w.sightRegion[i] {
+			return true
+		}
+	}
+	return false
 }
 
 // lastExitBefore is the chord fraction at which the walker last left an
@@ -458,7 +511,8 @@ ownership along the chord, from an already-owned start.
 */
 func (v *WaterValidator) outdoorOwnerWalk(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) *navWalk {
 	owner := fromOwner
-	if !owner.Resolved() {
+	retained := owner.Resolved()
+	if !retained {
 		var ok bool
 		if owner, _, ok = v.ResolveNavOwner(from, simulation.NavOwner{}); !ok {
 			return nil
@@ -468,6 +522,7 @@ func (v *WaterValidator) outdoorOwnerWalk(from simulation.Spawn, fromOwner simul
 	b := worldgeom.ExpandGrid(worldgeom.RegionXZ{RegionID: to.RegionID, X: to.X, Z: to.Z})
 	walk := &navWalk{}
 	t := 0.0
+	seatTried := false
 	var stand *objectDeckStand
 	if owner.Kind == simulation.NavOwnerObject {
 		if stand = v.standForOwner(owner); stand == nil {
@@ -511,13 +566,46 @@ func (v *WaterValidator) outdoorOwnerWalk(from simulation.Spawn, fromOwner simul
 			stand = nil
 			continue
 		}
-		entered, at, visit := v.terrainOutlineEntry(a.X, a.Z, b.X, b.Z, t)
+		// A mover that already stands inside a placed object's cell is
+		// resident on it: the object's own walk owns the chord from the
+		// stand (client-next dungeonOwnerPath's resident seat), and no
+		// outline entry is crossed on the way in. Only a retained owner
+		// seats this way - a fresh point still takes the teleport rule's
+		// nearest-|deltaY| arbitration in ResolveNavOwner. Without the
+		// seat, a terrain-owned stand on the Hotan terrace (0x5E87) could
+		// never board the stair ramp under it: every town-ward chord
+		// clipped at the first blocked terrain tile (#3006).
+		//
+		// The seat is refused on a sealed lane sunk below the mover's
+		// own height: seating converts a free terrain walker into a
+		// trapped object-owned one - the sealed sunken tree skirt at
+		// 0x61A8 (asset 574, cells 1.25 below the flat terrain) wedged
+		// a retained terrain stand this way (#4148). A sealed lane at
+		// grade (a building floor) keeps its seat. The walker stays on
+		// the terrain it stands on, and the chord contact lets it walk
+		// back out (sealedExit in objectnav_collision.go).
+		if t == 0 && retained && !seatTried {
+			// Tried once only: a seated stand whose cell trace yields no
+			// span (the cell test and the trace disagree on a boundary
+			// point) must fall through to the terrain walk below, not
+			// re-seat until the leg budget runs out.
+			seatTried = true
+			if seated := v.residentObjectStand(a.X, a.Z, from.Y); seated != nil && !sunkenSealedStand(v, seated, a.X, a.Z, from.Y) {
+				stand = seated
+				continue
+			}
+		}
+		entered, at, visit, entryFlags := v.terrainOutlineEntry(a.X, a.Z, b.X, b.Z, t)
 		if entered == nil {
 			break
 		}
 		// 428300 moves the walker straight to the outline crossing: the terrain
 		// between the visit and the crossing is never walked.
 		walk.bridges = append(walk.bridges, [2]float64{visit, at})
+		if entryFlags&sightEntryEdgeFlag != 0 {
+			walk.sightEntries = append(walk.sightEntries, at)
+			walk.sightRegion = append(walk.sightRegion, entered.mesh.regionFlag)
+		}
 		stand, t = entered, at
 	}
 	return walk
@@ -635,17 +723,106 @@ func (v *WaterValidator) sectorObjectNavProbes(sectorX, sectorZ int) []sectorObj
 	return table[regionID].Load().probes
 }
 
+/*
+================
+residentObjectStand
+
+The stand of a mover already inside a placed object's cell at world-grid
+point (gx, gz): the containing cell nearest the mover's own height y, over
+the point sector's placement sets (the same probes terrainOutlineEntry
+scans, reach first). The height window is the native resident window the
+client port carries (contains, initial): a cell more than 2 above or below
+the mover does not seat it. This is not the banned chord-height guess -
+the mover's own retained position is inside the cell; ownership follows
+the surface it stands in, and fresh points still arbitrate by
+nearest-|deltaY| before any walk runs.
+================
+*/
+func (v *WaterValidator) residentObjectStand(gx, gz float64, y float64) *objectDeckStand {
+	sectorX := int(math.Floor(gx / simulation.NativeRegionSize))
+	sectorZ := int(math.Floor(gz / simulation.NativeRegionSize))
+	if sectorX < 0 || sectorZ < 0 || sectorX > 0xff || sectorZ > 0xff {
+		return nil
+	}
+	var best *objectDeckStand
+	bestDelta := 2.0
+	probes := v.sectorObjectNavProbes(sectorX, sectorZ)
+	for pIdx := range probes {
+		p := &probes[pIdx]
+		baseX, baseZ := p.baseX, p.baseZ
+		if p.reach.missedBy(gx-baseX, gz-baseZ, gx-baseX, gz-baseZ) {
+			continue
+		}
+		for i := range p.set {
+			if p.set[i].reach.missedBy(gx-baseX, gz-baseZ, gx-baseX, gz-baseZ) {
+				continue
+			}
+			pl := p.set[i].placement
+			c, sn := p.set[i].cosYaw, p.set[i].sinYaw
+			dx, dz := gx-(baseX+pl.x), gz-(baseZ+pl.z)
+			lx, lz := c*dx+sn*dz, -sn*dx+c*dz
+			for meshIndex, mesh := range p.set[i].meshes {
+				if lx < mesh.minX || lx > mesh.maxX || lz < mesh.minZ || lz > mesh.maxZ {
+					continue
+				}
+				for cell := 0; cell < mesh.cellCount(); cell++ {
+					planeY, inside := objectCellPlaneYAt(mesh, cell, lx, lz)
+					if !inside {
+						continue
+					}
+					if delta := math.Abs(planeY + pl.y - y); delta < bestDelta {
+						bestDelta = delta
+						best = &objectDeckStand{
+							set: p.set, objectIndex: i, mesh: mesh, cellIndex: cell,
+							placement: pl, anchorX: baseX, anchorZ: baseZ,
+							surface: p.surface, setDX: p.dx, setDZ: p.dz, meshIndex: meshIndex,
+						}
+					}
+				}
+			}
+		}
+	}
+	return best
+}
+
+/*
+================
+sunkenSealedStand
+
+Whether seating on this stand would trap the mover: the stand's lane is
+sealed (no reachable terrain exit) and its plane lies more than
+sealedDeckBelowGradeUnits below the mover's own height, so the mover
+stands on real ground above a sunken nav artifact (the 0x61A8 tree
+skirt), not on a floor the seat would board them onto (#4148).
+================
+*/
+func sunkenSealedStand(v *WaterValidator, stand *objectDeckStand, gx, gz, y float64) bool {
+	planeY, ok := stand.heightAt(gx, gz)
+	if !ok || y-planeY <= sealedDeckBelowGradeUnits {
+		return false
+	}
+	return v.objectDeckStandSealed(stand)
+}
+
+// sightEntryEdgeFlag is the outline-edge flag bit the native move test
+// turns into result bit 0x80 when a walk enters an object across the
+// edge: the object-entry step reads the crossed edge's flag byte, and
+// the line-of-sight judgment keys on that result bit (#5345).
+const sightEntryEdgeFlag = 0x80
+
 // terrainOutlineEntry finds the first object the terrain walker enters on
 // the chord after tMin: an OUTLINE edge crossed from outside whose flags
 // carry neither side-block bit 0x01 nor 0x10 (the same admission client-next
-// ports as terrainOwnerPath, 404510 -> 403FB0 -> 428300). The entered cell is
-// the edge's source cell; the object's own walk then owns the chord.
+// ports as terrainOwnerPath (client 404510 -> 403FB0 -> 428300). The entered cell is
+// the edge's source cell; the object's own walk then owns the chord. The
+// fourth return is the crossed edge's flag byte, which the sight rule
+// reads on the walk (sightEntries).
 /*
 ================
 terrainOutlineEntry
 ================
 */
-func (v *WaterValidator) terrainOutlineEntry(ax, az, bx, bz, tMin float64) (*objectDeckStand, float64, float64) {
+func (v *WaterValidator) terrainOutlineEntry(ax, az, bx, bz, tMin float64) (*objectDeckStand, float64, float64, byte) {
 	const eps = 1e-9
 	var sectorBuf [8]globalTile
 	sectors := v.chordSectors(sectorBuf[:], ax, az, bx, bz)
@@ -655,6 +832,7 @@ func (v *WaterValidator) terrainOutlineEntry(ax, az, bx, bz, tMin float64) (*obj
 	var checkedBuf [32]objectNavSetKey
 	checked := checkedBuf[:0]
 	var best *objectDeckStand
+	var bestFlags byte
 	bestT, bestKey := math.Inf(1), math.Inf(1)
 	for _, sector := range sectors {
 		if sector.x < 0 || sector.z < 0 || sector.x > 0xff || sector.z > 0xff {
@@ -733,16 +911,16 @@ func (v *WaterValidator) terrainOutlineEntry(ax, az, bx, bz, tMin float64) (*obj
 							placement: pl, anchorX: baseX, anchorZ: baseZ,
 							surface: p.surface, setDX: p.dx, setDZ: p.dz, meshIndex: meshIndex,
 						}
-						bestT, bestKey = t, visit
+						bestT, bestKey, bestFlags = t, visit, edges.flags[e]
 					}
 				}
 			}
 		}
 	}
 	if best == nil {
-		return nil, 0, 0
+		return nil, 0, 0, 0
 	}
-	return best, bestT, bestKey
+	return best, bestT, bestKey, bestFlags
 }
 
 // NavAuthority is the surface-ownership seam the movement runtime consumes.

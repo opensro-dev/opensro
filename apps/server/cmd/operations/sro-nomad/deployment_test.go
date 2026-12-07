@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	nomad "github.com/hashicorp/nomad/api"
 	"opensro.online/server/internal/cluster/shard"
+	"opensro.online/server/internal/testsupport/opstree"
 	"opensro.online/server/internal/transport"
 )
 
@@ -258,6 +260,93 @@ func TestNomadJobVariablesAlwaysCarryAllowedOrigins(t *testing.T) {
 	}
 }
 
+/*
+================
+TestNomadJobsShareOneMaintenanceMessage
+
+The Agent and the GameWorld must answer the same refusal code in one
+window (#2331), so the one shard setting fills both jobs, at its native
+default when the deployer names nothing. Both jobs also carry the same
+maintenance gate file, the Agent's proof a window is open (#2861).
+================
+*/
+func TestNomadJobsShareOneMaintenanceMessage(t *testing.T) {
+	for _, value := range []string{"on", ""} {
+		t.Setenv("SRO_MAINTENANCE_MESSAGE", value)
+		want := value
+		if want == "" {
+			want = "off"
+		}
+		deployment := &deployment{PortOnly: portOnlySettingsFromEnv()}
+		if got := deployment.agentVariables()["maintenance_message"]; got != want {
+			t.Fatalf("SRO_MAINTENANCE_MESSAGE=%q: Agent maintenance_message = %#v, want %q", value, got, want)
+		}
+		if got := jobSetting(deployment.gameVariables(shardDeployment{}), "maintenance_message"); got != want {
+			t.Fatalf("SRO_MAINTENANCE_MESSAGE=%q: GameWorld maintenance_message = %#v, want %q", value, got, want)
+		}
+		// The Agent may name the maintenance only while a window is
+		// open, so both jobs carry the same gate file (#2861).
+		agentGate := deployment.agentVariables()["maintenance_gate_path"]
+		gameGate := deployment.gameVariables(shardDeployment{})["maintenance_gate_path"]
+		if agentGate == nil || agentGate != gameGate {
+			t.Fatalf("maintenance_gate_path: Agent = %#v, GameWorld = %#v, want the same path", agentGate, gameGate)
+		}
+	}
+}
+
+/*
+================
+TestNomadAgentComingSoonShards
+
+Port-only (#3925): the one shard setting fills the Agent job's
+coming_soon_shards variable - the Agent lists announced-but-unopened
+shards as coming soon - at its native default when the deployer names
+nothing. Only the Agent reads it; the GameWorld has no list to mark.
+================
+*/
+func TestNomadAgentComingSoonShards(t *testing.T) {
+	for _, value := range []string{"on", ""} {
+		t.Setenv("SRO_COMING_SOON_SHARDS", value)
+		want := value
+		if want == "" {
+			want = "off"
+		}
+		deployment := &deployment{PortOnly: portOnlySettingsFromEnv()}
+		if got := deployment.agentVariables()["coming_soon_shards"]; got != want {
+			t.Fatalf("SRO_COMING_SOON_SHARDS=%q: Agent coming_soon_shards = %#v, want %q", value, got, want)
+		}
+	}
+}
+
+/*
+================
+TestAgentVariablesAreAllDeclaredInTheJob
+
+sro-nomad hands agentVariables() to Nomad's job-parse API; a key the
+Agent job template does not declare is at best silently dropped (the
+Agent never sees the value - the maintenance gate path before its ops
+companion landed, #2861) and at worst a parse error that fails a
+deploy. Every key needs a variable block in the template. The
+GameWorld side has the same guard in shardsettings.
+================
+*/
+func TestAgentVariablesAreAllDeclaredInTheJob(t *testing.T) {
+	job, err := os.ReadFile(filepath.Join(opstree.Require(t), "nomad", "jobs", agentTemplateName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	declared := map[string]bool{}
+	for _, match := range regexp.MustCompile(`variable "([^"]+)"`).FindAllSubmatch(job, -1) {
+		declared[string(match[1])] = true
+	}
+	deployment := &deployment{PortOnly: portOnlySettingsFromEnv()}
+	for name := range deployment.agentVariables() {
+		if !declared[name] {
+			t.Fatalf("agentVariables passes %q, but the Agent job declares no variable %q", name, name)
+		}
+	}
+}
+
 func TestNomadGameWorldVariablesCarryGMAllowlist(t *testing.T) {
 	const allowlist = "global-official:asd2"
 	deployment := &deployment{GMCharacters: allowlist}
@@ -267,24 +356,13 @@ func TestNomadGameWorldVariablesCarryGMAllowlist(t *testing.T) {
 }
 
 func TestRawExecBoundariesDenyInheritedControlPlaneCredentials(t *testing.T) {
-	moduleRoot := filepath.Clean("../../..")
+	// The job templates are in the private ops tree (opstree).
+	ops := opstree.Require(t)
 	paths := []string{
-		filepath.Join(moduleRoot, "ops", "nomad", "jobs", agentTemplateName),
-		filepath.Join(moduleRoot, "ops", "nomad", "jobs", gameTemplateName),
-		filepath.Join(
-			moduleRoot,
-			"ops",
-			"nomad",
-			"config",
-			"client-windows-agent-production.hcl.example",
-		),
-		filepath.Join(
-			moduleRoot,
-			"ops",
-			"nomad",
-			"config",
-			"client-windows-production.hcl.example",
-		),
+		filepath.Join(ops, "nomad", "jobs", agentTemplateName),
+		filepath.Join(ops, "nomad", "jobs", gameTemplateName),
+		filepath.Join(ops, "nomad", "config", "client-windows-agent-production.hcl.example"),
+		filepath.Join(ops, "nomad", "config", "client-windows-production.hcl.example"),
 	}
 	for _, path := range paths {
 		payload, err := os.ReadFile(path)
@@ -454,7 +532,14 @@ func TestValidateWebTransportPostureRefusesHalfPostures(t *testing.T) {
 		"advertised port must match":      {certificate, on("203.0.113.7:8443", 0), []shardDeployment{game}, "advertises WebTransport on port 443, but clients reach port 8443"},
 		"redirect must reach advertised":  {certificate, on("[::]:18443", 8443), []shardDeployment{game}, "clients reach port 8443"},
 		"high bind needs the redirect":    {certificate, on("203.0.113.7:18443", 0), []shardDeployment{game}, "clients reach port 18443"},
-		"advertised route must be WT":     {certificate, on("203.0.113.7:443", 0), other("https://localhost/"), "must end /transport/ws"},
+		"advertised origin base":          {certificate, on("203.0.113.7:443", 0), other("https://localhost"), ""},
+		"advertised origin base slash":    {certificate, on("203.0.113.7:443", 0), other("https://localhost/"), ""},
+		"advertised route base refused":   {certificate, on("203.0.113.7:443", 0), other("https://localhost/shards/global-official"), "must be the transport base"},
+		"routed socket form refused":      {certificate, on("203.0.113.7:443", 0), other("https://localhost/x/transport/ws"), "must be the transport base"},
+		"socket form still tolerated":     {certificate, on("203.0.113.7:443", 0), other("https://localhost/transport/ws"), ""},
+		"advertised WT path refused":      {certificate, on("203.0.113.7:443", 0), other("https://localhost/transport/wt"), "must be the transport base"},
+		"advertised references refused":   {certificate, on("203.0.113.7:443", 0), other("https://localhost/transport/references"), "must be the transport base"},
+		"advertised bare transport":       {certificate, on("203.0.113.7:443", 0), other("https://localhost/transport"), "must be the transport base"},
 		"advertised URL must be https":    {certificate, on("203.0.113.7:443", 0), other("http://localhost/transport/ws"), "absolute HTTPS URL"},
 		"certificate must cover host":     {certificate, on("203.0.113.7:443", 0), other("https://play.example.com/transport/ws"), "does not cover"},
 	} {

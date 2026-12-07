@@ -18,6 +18,8 @@ from PIL import Image
 # convert
 # ================
 def convert(source, destination):
+	# "-" reads the source PNG from stdin (the build passes the archive image).
+	source = io.BytesIO(sys.stdin.buffer.read()) if source == "-" else source
 	image = Image.open(source).convert("RGBA")
 	width, height = image.size
 	pixels = image.load()
@@ -41,5 +43,8 @@ def convert(source, destination):
 		target.write(data)
 
 
-if __name__ == "__main__":
+# ================
+# main
+# ================
+def main():
 	convert(sys.argv[1], sys.argv[2])

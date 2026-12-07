@@ -11,10 +11,10 @@ reduce their hostility": at the release up to efr's most-targets monsters
 within efr's radius of the caster receive one hate event whose amounts
 are negative, as Discord Wave's (discordwave.go).
 
-SkillCombat_ApplyResultRecipients (593D62..593D90) sources a dtnt event
+The reference server's result step sources a dtnt event
 at the cast's target, or at the caster (arg4+8) when the cast has none;
 an untargeted cast has none, so the hate cut is the caster's. The ledger
-update (5473C0) clamps at zero, so a monster that holds no hate for the
+update clamps at zero, so a monster that holds no hate for the
 caster is unchanged.
 
 ===========================================================================
@@ -38,7 +38,7 @@ around the caster (the taunt's caster-centred selection); each is a
 successful zero-damage record of the release.
 ================
 */
-func (rt *Runtime) acceptMirage(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, skill enterworld.SkillRow, now int64, pending *pendingProjectileCast) (OpResult, skillCastDecision) {
+func (rt *Runtime) acceptMirage(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, skill enterworld.SkillRow, now int64, pending *pendingProjectileCast, doors characterDoors) (OpResult, skillCastDecision) {
 	if !skill.Threat.Decrease || skill.TargetRequired || rt.Monsters == nil {
 		return OpResult{DiagnosticRefusal: "mirage-admission-refused"}, skillCastRefused
 	}
@@ -52,8 +52,8 @@ func (rt *Runtime) acceptMirage(division string, c, snapshot *enterworld.Charact
 	}
 	victims := rt.tauntVictims(tauntCast{division: division, character: c, snapshot: snapshot, skill: skill, now: now})
 	var refusal uint16
-	if !rt.deps.Update(c, "release-mirage", func() bool {
-		if !enterworld.CharacterAlive(c) || !enterworld.SkillLearned(c, skill.ID) {
+	if !doors.update(c, "release-mirage", func() bool {
+		if !enterworld.CharacterAlive(c) || !enterworld.SkillUsable(c, skill) {
 			return false
 		}
 		cost, code := rt.offensivePhaseCost(division, c, skill, now, pending)
@@ -80,7 +80,7 @@ func (rt *Runtime) acceptMirage(division string, c, snapshot *enterworld.Charact
 	if len(targets) > 0 {
 		released = wire.SkillCastUntargetedAreaReleaseFrame(wire.SkillCastSuccess{SkillId: skill.ID, CasterGid: gid, InstanceToken: pending.token}, targets)
 	}
-	rt.queueSkillCastClose(division, c.Name, gid, pending.token, skill, 0, now+int64(skill.ActionDurationMs))
+	rt.queueSkillCastClose(division, c.Name, gid, pending.token, skill, 0, pending.castCloseAtMs(now, skill.ActionCastingTimeMs, int64(skill.ActionDurationMs)))
 	vitals := wire.Frame{Opcode: simulation.OpVitalsUpdate, Payload: simulation.VitalsRefreshWithSourcePayload(gid, simulation.VitalsSourceSkillRecovery, rt.publishedVitals(division, c))}
 	return OpResult{Frames: []wire.Frame{released, vitals}, Broadcast: []wire.Frame{released}, ActorPrivate: []wire.Frame{vitals}}, skillCastAccepted
 }

@@ -9,6 +9,8 @@ sends and receives. The server's envelope.go is the wire authority.
 ===========================================================================
 */
 import type { WireFrame } from "@/engine/contracts/network";
+// Value imports here stay relative: perf tools and script tests load
+// this file in Node, which does not resolve the "@/" alias (so no viewOf).
 // Wire authority: apps/server/internal/transport/envelope.go (protocol v2).
 const SERVER_LIMIT = 16 << 20, CLIENT_LIMIT = 64 << 10;
 // The session-internal range (envelope.go maxReservedOpcode): HELLO,
@@ -92,9 +94,18 @@ export function createCodec() {
 				resume: payload.slice( 11 )
 			};
 		},
-		enterWorld( division: string, character: string, admission: string ): WireFrame {
+		enterWorld( division: string, character: string, admission: string, sessionConstants = "" ): WireFrame {
 			const parts = [ text.encode( division ), text.encode( character ), text.encode( admission ) ];
-			if ( parts.some( p => p.length > 65535 ) || parts[2]!.length < 1 || parts[2]!.length > 512 ) {
+			// A held session-constants digest (#4421) rides as one
+			// optional tail after the token; the server refuses a longer
+			// one, so the same cap is spent here first.
+			if ( sessionConstants ) {
+				parts.push( text.encode( sessionConstants ) );
+			}
+			if (
+				parts.some( p => p.length > 65535 ) || parts[2]!.length < 1 || parts[2]!.length > 512 ||
+				(parts[3] !== undefined && parts[3].length > 128)
+			) {
 				throw new Error( "Invalid world admission" );
 			}
 			const size = parts.reduce( ( sum, p ) => sum + 2 + p.length, 0 );

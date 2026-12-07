@@ -24,8 +24,7 @@ import json
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import import_vsro_alexandria as archive  # noqa: E402
+from vsro import import_vsro_alexandria as archive
 
 # The codename column of each table; the numeric ID is column 1 in all three.
 TABLE_KEYS = {"characterdata": 2, "skilldata": 3, "itemdata": 2}
@@ -89,7 +88,3 @@ def main():
 	if not clean:
 		print("The client and server tables disagree: re-export the server data from the same extraction.")
 	return 0 if clean else 1
-
-
-if __name__ == "__main__":
-	sys.exit(main())

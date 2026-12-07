@@ -145,3 +145,115 @@ test("VAT pipeline shares bakes, reuses fresh artifacts, and retires only orphan
 		/shared GLB requested incompatible VAT settings/
 	);
 });
+
+test("identical bakes from different GLBs publish once and link the copies (#5626)", async ( t ) => {
+	const root = await mkdtemp( path.join( os.tmpdir(), "sro-vat-dedupe-" ) );
+	t.after( () => rm( root, { recursive: true, force: true } ) );
+
+	const publicRoot = path.join( root, "public" );
+	const manifestPath = path.join( publicRoot, "assets", "npc", "manifest.json" );
+	const glbA = "/assets/npc/res/mob/cursefire.glb";
+	const glbB = "/assets/npc/res/mob/cursefireblood.glb";
+	const publicPathToDisk = ( publicPath ) =>
+		path.join( publicRoot, ...normalizePublicPath( publicPath ).slice( 1 ).split( "/" ) );
+	for ( const glb of [ glbA, glbB ] ) {
+		await mkdir( path.dirname( publicPathToDisk( glb ) ), { recursive: true } );
+		await writeFile( publicPathToDisk( glb ), `fixture glb ${glb}` );
+	}
+	await mkdir( path.dirname( manifestPath ), { recursive: true } );
+	await writeFile(
+		manifestPath,
+		JSON.stringify( {
+			models: {
+				CURSEFIRE: { codename: "CURSEFIRE", glb: glbA, clips: [ "stand" ] },
+				CURSEFIREBLOOD: { codename: "CURSEFIREBLOOD", glb: glbB, clips: [ "stand" ] }
+			}
+		} )
+	);
+
+	const settings = {
+		format: "fixture-vat",
+		version: 1,
+		compilerVersion: "fixture-compiler",
+		clipRoles: [ "stand" ],
+		materialMode: "fixture"
+	};
+	// Both monsters share a skeleton and clips, so their bakes are the
+	// same bytes; a per-GLB override stands in for one monster changing.
+	let bakeOverride = null;
+	let bakeCalls = 0;
+	const options = {
+		manifestPath,
+		settings,
+		logTag: "vat-test",
+		getModels: ( manifest ) => Object.values( manifest.models ),
+		classifyModel: ( model ) => (model.glb ? "include" : "ignore"),
+		vatPublicPathsForGlb: ( glbPublicPath ) => {
+			const rel = normalizePublicPath( glbPublicPath ).replace( /^\/assets\/npc\/res\//, "" )
+				.replace( /\.glb$/i, "" );
+			return {
+				manifest: `/assets/npc/vat/${rel}.vat.json`,
+				bin: `/assets/npc/vat/${rel}.vat.bin`
+			};
+		},
+		publicPathToDisk,
+		bakeVatFromGlb: async ( { glbPublicPath: source, glbSha256 } ) => {
+			bakeCalls += 1;
+			return {
+				data: bakeOverride?.( source ) ?? new Uint16Array( [ 1, 2, 3, 4 ] ),
+				componentType: "float16",
+				f16MaxAbsError: 0,
+				manifestCore: {
+					format: settings.format,
+					version: settings.version,
+					compilerVersion: settings.compilerVersion,
+					source: { glb: source, sha256: glbSha256 },
+					settings: { materialMode: settings.materialMode },
+					texture: { frameCount: 1 },
+					clips: { stand: { frameCount: 1 } }
+				}
+			};
+		},
+		isExistingVatFresh: ( manifest, binPath, { glbSha256 } ) =>
+			manifest?.source?.sha256 === glbSha256 && fs.existsSync( binPath ),
+		createVatPrecisionCensus: () => ({ baked: 0 }),
+		reportVatPrecision: () => {},
+		recordVatPrecision: ( census ) => {
+			census.baked += 1;
+		},
+		createVatReference: ( vatManifest, vatPublic ) => ({
+			manifest: vatPublic.manifest,
+			bin: vatPublic.bin,
+			bytes: vatManifest.bin.byteLength,
+			frames: vatManifest.texture.frameCount
+		}),
+		updateManifest: ( manifest ) => {
+			manifest.vat = settings;
+		},
+		shareByGlb: true,
+		skipMissingGlb: true
+	};
+
+	const first = await runVatPipeline( options );
+	assert.equal( first.built, 2 );
+	assert.equal( first.linked, 1 );
+	assert.equal( bakeCalls, 2 );
+
+	const published = JSON.parse( await readFile( manifestPath, "utf8" ) );
+	const binA = publicPathToDisk( published.models.CURSEFIRE.vat.bin );
+	const binB = publicPathToDisk( published.models.CURSEFIREBLOOD.vat.bin );
+	assert.notEqual( binA, binB );
+	// One file on disk, two names: the copies are hard links.
+	assert.equal( fs.statSync( binA ).ino, fs.statSync( binB ).ino );
+	assert.ok( fs.statSync( binA ).nlink >= 2 );
+
+	// One monster's GLB changes: it rebakes alone, and the rename publish
+	// must not write through the link into its former twin.
+	await writeFile( publicPathToDisk( glbA ), "fixture glb cursefire v2" );
+	bakeOverride = ( source ) => (source === glbA ? new Uint16Array( [ 7, 7, 7, 7 ] ) : null);
+	const second = await runVatPipeline( options );
+	assert.equal( second.reused, 1 );
+	assert.deepEqual( [ ...(await readFile( binA )) ], [ 7, 0, 7, 0, 7, 0, 7, 0 ] );
+	assert.deepEqual( [ ...(await readFile( binB )) ], [ 1, 0, 2, 0, 3, 0, 4, 0 ] );
+	assert.notEqual( fs.statSync( binA ).ino, fs.statSync( binB ).ino );
+});

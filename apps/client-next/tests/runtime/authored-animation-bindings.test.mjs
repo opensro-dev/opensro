@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { authoredAnimationBindings } from "../../../../scripts/build/char/authoredAnimationBindings.mjs";
+import {
+	authoredAnimationBindings,
+	UNSELECTABLE_STATE_ID
+} from "../../../../scripts/build/char/authoredAnimationBindings.mjs";
 import { parseCharacterBsr } from "../../../../scripts/build/char/formats.mjs";
 import { loadDataAsset } from "../../../../scripts/build/shared/jmxAssetIO.mjs";
 import { loadOptionalDataAsset } from "../../../../scripts/build/shared/optionalDataAsset.mjs";
@@ -10,7 +13,7 @@ import { npcManifestModels } from "../../../../scripts/build/shared/npcManifest.
 
 test("original NPC and monster state selectors retain independent events without duplicating shared BAN clips", async () => {
 	const manifest = readPublishedAssetJsonSync( "/assets/npc/manifest.json", publicRoot ), seen = new Set();
-	let selectors = 0, state122 = 0, aliases = 0;
+	let selectors = 0, state122 = 0, aliases = 0, particleSelectors = 0;
 	for ( const [key, row] of Object.entries( npcManifestModels( manifest ) ) ) {
 		if ( !/KISAENG|SHAMAN|MANGNYANG/.test( key ) || seen.has( row.bsr ) ) continue;
 		seen.add( row.bsr );
@@ -30,8 +33,11 @@ test("original NPC and monster state selectors retain independent events without
 				} else assert.ok( binding.reason );
 			}
 		}
-		if ( /KISAENG2|SHAMAN/.test( key ) ) {
-			assert.ok( bsr.particleModifiers.some( m => m.stateId === 6 ) );
+		// The native kisaeng2 and shaman author a state-6 particle selector and
+		// no state-6 animation. A later client's event kisaeng2 (expanded build)
+		// authors neither, so the check reads the selector, not the name.
+		if ( /KISAENG2|SHAMAN/.test( key ) && bsr.particleModifiers.some( m => m.stateId === 6 ) ) {
+			particleSelectors++;
 			assert.ok(
 				!bindings.some( b => b.stateId === 6 ),
 				"unreferenced particle selector manufactured an animation"
@@ -40,6 +46,7 @@ test("original NPC and monster state selectors retain independent events without
 		aliases += bindings.filter( b => b.clip ).length - clips.length;
 	}
 	assert.ok( selectors > 20 );
+	assert.equal( particleSelectors, 2, "native kisaeng2 and shaman each author a state-6 particle selector" );
 	assert.ok( state122 > 0 );
 	assert.ok( aliases > 0 );
 });
@@ -65,4 +72,24 @@ test("absent and malformed optional BAN resources remain per-state failures and 
 		"no-authored-animation"
 	] );
 	assert.ok( result.every( r => r.clip === null ) );
+});
+
+test("a state no action can select never reaches the manifest", async () => {
+	// The later client's jupiter.bsr shape: one attack state keyed
+	// 0xFFFFFFFF beside ordinary ones. The manifest refuses any state id
+	// outside 0..65535, so one such row failed every monster portrait.
+	const ban = "prim\\ani\\mob\\jupiter\\jupiter_attack10.ban",
+		bsr = {
+			animationSets: [ {
+				name: "default",
+				states: [ { stateId: 2, animationPath: null }, { stateId: UNSELECTABLE_STATE_ID, animationPath: ban } ]
+			} ]
+		},
+		reads = [];
+	const result = await authoredAnimationBindings( bsr, [], async path => {
+		reads.push( path );
+		return null;
+	} );
+	assert.deepEqual( result.map( row => row.stateId ), [ 2 ] );
+	assert.deepEqual( reads, [], "the unselectable state's clip is not even read" );
 });

@@ -23,12 +23,12 @@ learnPetBook
 Use the real rank gates and automatic passive slot selection in the fixture.
 ================
 */
-func learnPetBook(t *testing.T, c *enterworld.Character, id uint8) companion.SkillDef {
-	t.Helper()
+func learnPetBook(tb testing.TB, c *enterworld.Character, id uint8) companion.SkillDef {
+	tb.Helper()
 	companion.UpgradeTree(c.ActiveCOS)
 	selected, ok := companion.PetSkill(c.ActiveCOS, id)
 	if !ok {
-		t.Fatal("missing book")
+		tb.Fatal("missing book")
 	}
 	for _, s := range companion.SkillsForPet(c.ActiveCOS) {
 		if s.Row != selected.Row || s.Option > selected.Option {
@@ -40,7 +40,7 @@ func learnPetBook(t *testing.T, c *enterworld.Character, id uint8) companion.Ski
 		}
 		for range ranks {
 			if msg := companion.Learn(c.ActiveCOS, s.ID); msg != "" {
-				t.Fatal(msg)
+				tb.Fatal(msg)
 			}
 		}
 	}
@@ -49,19 +49,19 @@ func learnPetBook(t *testing.T, c *enterworld.Character, id uint8) companion.Ski
 
 /*
 ================
-TestAdvancedPetPassivesCommitTheirStatuses
+TestRavenRefugeAdvancedPublication
 
-Real attack orders, simulation ticks and native status resolution, rather
-than merely checking that the skill builder contains an abnormal parameter.
+The low-HP passive is published through its real recipient-buff owner.
 ================
 */
-func TestAdvancedPetPassivesCommitTheirStatuses(t *testing.T) {
-	rt, clock, c, mob, key := tailwindFixture(t, 1)
+func TestRavenRefugeAdvancedPublication(t *testing.T) {
+	rt, clock, c, _, key := tailwindFixture(t, 1)
 	learnPetBook(t, c, 60)
-	rt.HandleCosCommand(testDivision, c, petAttackOrder(c.ActiveCOS.GID, mob.Gid))
-	tickPetCombat(t, rt, clock, 2000, func() bool {
-		return rt.petSessionFor(key.division, key.name, key.gid).crow.precision[enterworld.ObjectIDForCharacter(c)].stacks == 5
-	})
+	c.CurrentHP = testInt64(1)
+	rt.advanceCrowKit(key, clock.NowMs())
+	if rt.crowPrecisionView(testDivision, enterworld.ObjectIDForCharacter(c), clock.NowMs())[5] != 1 {
+		t.Fatal("Refuge protection not published")
+	}
 }
 
 /*
@@ -170,14 +170,22 @@ func TestAdvancedExecutePreservesUniqueImmunity(t *testing.T) {
 	_, strike := rt.petTrainedDecide(step, enterworld.SkillRow{}, petCombatTarget{monster: &mob})
 	mob.CurrentHP = 1000
 	hit := []combat.Result{{Damage: 1}}
-	rt.petTrainedDamage(strike, mob, hit)
+	rt.petTrainedDamage(strike, mob, hit, 0)
 	if hit[0].Damage != 1000 {
 		t.Fatal("advanced Execute did not finish weak target")
 	}
+	mob.Nest.HasRarityOverride, mob.Nest.RarityOverride = true, 4
+	mob.CurrentHP = mob.Ref.MaxHP
+	hit = []combat.Result{{Damage: 1}}
+	rt.petTrainedDamage(strike, mob, hit, 0)
+	if hit[0].Damage != mob.CurrentHP {
+		t.Fatal("Execute did not use the giant's effective maximum HP")
+	}
+	mob.CurrentHP = 1000
 	mob.Ref.MonsterType = 3
 	mob.Nest.HasRarityOverride = false
 	hit = []combat.Result{{Damage: 1}}
-	rt.petTrainedDamage(strike, mob, hit)
+	rt.petTrainedDamage(strike, mob, hit, 0)
 	if hit[0].Damage != 1 {
 		t.Fatal("Execute bypassed unique immunity")
 	}

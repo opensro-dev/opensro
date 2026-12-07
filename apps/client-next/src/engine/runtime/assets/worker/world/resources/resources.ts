@@ -27,8 +27,30 @@ type Read = ( path: string ) => Promise<Uint8Array>;
 const PARSED_REGION_LIMIT = 12;
 // Parsed mesh files kept: a town scene places a few hundred distinct meshes.
 const PARSED_MESH_LIMIT = 1024;
-// Parallel mesh file reads while resolving one scene.
+// Parallel mesh file reads while resolving one scene. More do not help: a
+// cold read waits on its pack block (packs/blocks.ts, four blocks in
+// flight), so 24 readers measured the same 3.3 s for Jangan's 293 meshes
+// as 3, each read only waiting longer (2026-12-05). The block count is
+// what costs; the outdoor packs' order (outdoorPackOrder.mjs) cuts it.
 const MESH_READS = 3;
+// The last sector coordinate on each axis of the world grid.
+const SECTOR_LIMIT = 255;
+// A region id holds its sector's x in the low byte and z in the high one,
+// and the catalogue spells it as four hex digits ("0x63a7").
+const SECTOR_Z_SHIFT = 8;
+const REGION_ID_RADIX = 16;
+const REGION_ID_DIGITS = 4;
+// The eight sectors around a scene's centre, in row order (dz, then dx).
+const NEIGHBOUR_OFFSETS: readonly (readonly [number, number])[] = [
+	[ -1, -1 ],
+	[ 0, -1 ],
+	[ 1, -1 ],
+	[ -1, 0 ],
+	[ 1, 0 ],
+	[ -1, 1 ],
+	[ 0, 1 ],
+	[ 1, 1 ]
+];
 
 /*
 ================
@@ -119,6 +141,35 @@ export function createWorldResources() {
 		return remember( meshes, path, mesh, PARSED_MESH_LIMIT );
 	}
 
+	/*
+	================
+	neighbourPaths
+
+	The published outdoor bundles of the eight sectors around a region, in
+	row order (dz, then dx).
+	================
+	*/
+	function neighbourPaths( center: Region, catalog: Catalog ): string[] {
+		const paths: string[] = [];
+		for ( const [dx, dz] of NEIGHBOUR_OFFSETS ) {
+			const path = neighbourPath( center.source.sectorX + dx, center.source.sectorY + dz, catalog );
+			if ( path ) paths.push( path );
+		}
+		return paths;
+	}
+
+	/*
+	================
+	neighbourPath
+	================
+	*/
+	function neighbourPath( x: number, z: number, catalog: Catalog ): string | undefined {
+		if ( x < 0 || x > SECTOR_LIMIT || z < 0 || z > SECTOR_LIMIT ) return undefined;
+		const id = (x | (z << SECTOR_Z_SHIFT)).toString( REGION_ID_RADIX ).padStart( REGION_ID_DIGITS, "0" );
+		return catalog.regionsById[`0x${id}`]
+			?.find( row => row.area === "outdoor" )?.bundlePublicPath;
+	}
+
 	return {
 		/*
 		================
@@ -135,17 +186,11 @@ export function createWorldResources() {
 				throw new Error( "World resource references are missing" );
 			}
 			const catalog = await document<Catalog>( "/assets/world/world-region-catalog.json", read );
-			const around: Region[] = [ center ];
-			for ( let dz = -1; dz <= 1; dz++ ) {
-				for ( let dx = -1; dx <= 1; dx++ ) {
-					if ( !dx && !dz ) continue;
-					const x = center.source.sectorX + dx, z = center.source.sectorY + dz;
-					if ( x < 0 || x > 255 || z < 0 || z > 255 ) continue;
-					const neighbour = catalog.regionsById[`0x${(x | (z << 8)).toString( 16 ).padStart( 4, "0" )}`]
-						?.find( row => row.area === "outdoor" )?.bundlePublicPath;
-					if ( neighbour ) around.push( await regionAt( neighbour, read ) );
-				}
-			}
+			// The neighbours are read together; their order stays the sector order.
+			const neighbours = await Promise.all(
+				neighbourPaths( center, catalog ).map( path => regionAt( path, read ) )
+			);
+			const around: Region[] = [ center, ...neighbours ];
 			const index = await document<ResourceIndex>( center.objects.resourceIndexPublicPath, read );
 			const shared = await document<Pick<Bundle, "sky" | "water">>(
 				center.sharedRenderResourcesPublicPath,

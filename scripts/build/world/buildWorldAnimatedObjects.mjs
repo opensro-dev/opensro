@@ -1,36 +1,38 @@
-// Build animated world-object GLBs + per-area manifests.
-//
-// Native placed .o2 objects whose BSR carries a skeleton (.bsk) + clips (.ban)
-// animate automatically in the client: the compound object resolves its
-// "default" animation set and loops it (CRTBranch_FindAnimationSetEntry has an
-// explicit "default" fallback). The browser's static thin-instance pipeline
-// cannot represent that, so this step bakes each animated BSR into a skinned
-// GLB (reusing the character avatar pipeline, like buildCharacterSelectLizard)
-// and emits a per-area manifest the runtime uses to route those placements to
-// the AnimatedWorldObjectController instead of StaticObjectRenderer.
-//
-// Outputs:
-//   .generated/client-public/assets/world/animated-objects/<slug>.glb   (shared)
-//   .generated/client-public/assets/world/<area>/animated-objects.json  (per area)
+/*
+===========================================================================
+
+buildWorldAnimatedObjects.mjs - animated world-object GLBs and per-area manifests
+
+Build animated world-object GLBs + per-area manifests.
+
+Native placed .o2 objects whose BSR carries a skeleton (.bsk) + clips (.ban)
+animate automatically in the client: the compound object resolves its
+"default" animation set and loops it (CRTBranch_FindAnimationSetEntry has an
+explicit "default" fallback). The browser's static thin-instance pipeline
+cannot represent that, so this step bakes each animated BSR into a skinned
+GLB (reusing the character avatar pipeline, like buildCharacterSelectLizard)
+and emits a per-area manifest the runtime uses to route those placements to
+the AnimatedWorldObjectController instead of StaticObjectRenderer.
+
+Outputs:
+  .generated/client-public/assets/world/animated-objects/<slug>.glb   (shared)
+  .generated/client-public/assets/world/<area>/animated-objects.json  (per area)
+
+===========================================================================
+*/
 
 import { writeIntoPublicTreeSync } from "../shared/publicWrite.mjs";
 import { CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { runConvertImages, textureConversionSkipped } from "../shared/convertImagesRunner.mjs";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
-import { fileURLToPath } from "node:url";
+import { readPublishedJsonBytesSync } from "../shared/compressionUtils.mjs";
 import { assembleAvatar } from "../char/buildAvatar.mjs";
 import { avatarToGlb } from "../char/exportGlb.mjs";
 import { parseBan, parseCharacterBsr } from "../char/formats.mjs";
 import { parseJmxResourceBsr } from "./objects/formats.mjs";
-import { dataAssetPath, loadDataAsset, loadMaterialTextures } from "../shared/jmxAssetIO.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
+import { dataAssetExists, loadDataAsset, loadMaterialTextures } from "../shared/jmxAssetIO.mjs";
 
-const isCli = isMainScript( import.meta.url );
-
-const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
-const rebuildRoot = path.resolve( scriptDir, "..", "..", ".." );
 const worldAssetsRoot = path.join( CLIENT_PUBLIC_ROOT, "assets", "world" );
 const glbOutputDir = path.join( worldAssetsRoot, "animated-objects" );
 const GLB_PUBLIC_PREFIX = "/assets/world/animated-objects";
@@ -89,6 +91,11 @@ export function pickDefaultWorldObjectClip( bsr ) {
 	return bsr.animationPaths[0] ?? null;
 }
 
+/*
+================
+classifyBsr
+================
+*/
 async function classifyBsr( bsrGamePath ) {
 	const buffer = await loadDataAsset( bsrGamePath );
 	const bsr = parseCharacterBsr( buffer, bsrGamePath );
@@ -109,23 +116,38 @@ async function classifyBsr( bsrGamePath ) {
 	return { bsr, resource, skinnedMeshPaths, staticMeshPaths, clipPath };
 }
 
-function listAreaRegionBundles() {
+/*
+================
+listAreaRegionBundles
+
+Each area's region bundles, by their .json names. A bundle is published as
+its .json.gz alone (constants.mjs isGzipPrimaryJson), so the listing takes
+either form on disk and names each bundle once.
+================
+*/
+export function listAreaRegionBundles( root = worldAssetsRoot ) {
 	const areas = new Map();
-	if ( !fs.existsSync( worldAssetsRoot ) ) return areas;
-	for ( const entry of fs.readdirSync( worldAssetsRoot, { withFileTypes: true } ) ) {
+	if ( !fs.existsSync( root ) ) return areas;
+	for ( const entry of fs.readdirSync( root, { withFileTypes: true } ) ) {
 		if ( !entry.isDirectory() || entry.name === "animated-objects" ) continue;
-		const areaDir = path.join( worldAssetsRoot, entry.name );
-		const bundles = fs
+		const areaDir = path.join( root, entry.name );
+		const names = fs
 			.readdirSync( areaDir )
-			.filter( ( name ) => /^region-[0-9a-f]+\.json$/i.test( name ) )
-			.map( ( name ) => path.join( areaDir, name ) );
+			.filter( ( name ) => /^region-[0-9a-f]+\.json(?:\.gz)?$/i.test( name ) )
+			.map( ( name ) => name.replace( /\.gz$/i, "" ) );
+		const bundles = [ ...new Set( names ) ].map( ( name ) => path.join( areaDir, name ) );
 		if ( bundles.length > 0 ) areas.set( entry.name, bundles );
 	}
 	return areas;
 }
 
+/*
+================
+collectBundleBsrPaths
+================
+*/
 function collectBundleBsrPaths( bundlePath ) {
-	const bundle = JSON.parse( fs.readFileSync( bundlePath, "utf8" ) );
+	const bundle = JSON.parse( readPublishedJsonBytesSync( bundlePath ).toString( "utf8" ) );
 	const paths = new Set();
 	for ( const resource of bundle.objects?.resources?.bsr ?? [] ) {
 		for ( const branch of resource.branches ?? [ resource ] ) {
@@ -135,20 +157,12 @@ function collectBundleBsrPaths( bundlePath ) {
 	return paths;
 }
 
-async function convertMissingTextures( missingTexturePaths ) {
-	if ( missingTexturePaths.length === 0 ) return { converted: 0, skipped: true };
-	// convert_images.py filters are case-insensitive substrings of the
-	// Data_extracted-relative path; pass each missing texture path directly.
-	const filters = [ ...new Set( missingTexturePaths ) ];
-	console.log( `[animated-objects] converting ${filters.length} missing texture(s) ...` );
-	const result = await runConvertImages( filters );
-	if ( result.status !== 0 ) {
-		console.warn( `[animated-objects] texture conversion exited ${result.status}; GLBs may be untextured` );
-	}
-	return { converted: filters.length, skipped: false };
-}
-
-export async function buildWorldAnimatedObjects( { skipTextures = false } = {} ) {
+/*
+================
+buildWorldAnimatedObjects
+================
+*/
+export async function buildWorldAnimatedObjects() {
 	const areas = listAreaRegionBundles();
 	const bsrPathsByArea = new Map();
 	const allBsrPaths = new Set();
@@ -164,26 +178,13 @@ export async function buildWorldAnimatedObjects( { skipTextures = false } = {} )
 	// Classify every referenced BSR once (shared across areas).
 	const animatedByBsrPath = new Map();
 	for ( const bsrPath of [ ...allBsrPaths ].sort() ) {
-		if ( !fs.existsSync( dataAssetPath( bsrPath ) ) ) continue;
+		if ( !dataAssetExists( bsrPath ) ) continue;
 		try {
 			const classified = await classifyBsr( bsrPath );
 			if ( classified ) animatedByBsrPath.set( bsrPath, classified );
 		} catch ( error ) {
 			console.warn( `[animated-objects] ${bsrPath}: classification failed: ${error?.message ?? error}` );
 		}
-	}
-
-	// Texture pre-pass: convert only PNGs that are missing on disk.
-	const textureSkip = skipTextures || textureConversionSkipped();
-	if ( !textureSkip ) {
-		const missing = new Set();
-		for ( const { resource } of animatedByBsrPath.values() ) {
-			const materials = await loadMaterialTextures( resource.materialPaths, { onWarning: () => {} } );
-			for ( const material of materials.values() ) {
-				if ( material.texturePath && !fs.existsSync( material.pngPath ) ) missing.add( material.texturePath );
-			}
-		}
-		await convertMissingTextures( [ ...missing ] );
 	}
 
 	// Emit one GLB per animated BSR (deduped across areas).
@@ -256,15 +257,5 @@ export async function buildWorldAnimatedObjects( { skipTextures = false } = {} )
 		glbBytes,
 		areas: areaSummaries
 	};
-	if ( isCli ) {
-		console.log(
-			`[animated-objects] OK ${summary.animatedResourceCount} GLB(s), ${glbBytes} B total; ` +
-				areaSummaries.map( ( s ) => `${s.area}: ${s.animatedResourceCount}` ).join( ", " )
-		);
-	}
 	return summary;
-}
-
-if ( isCli ) {
-	await buildWorldAnimatedObjects( { skipTextures: process.argv.slice( 2 ).includes( "--skip-textures" ) } );
 }

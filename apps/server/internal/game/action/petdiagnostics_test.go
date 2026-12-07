@@ -113,9 +113,37 @@ func TestPetFightOnKilledTargetIsCountedNotLogged(t *testing.T) {
 
 /*
 ================
+TestPetTargetEndedReadsLifeWithoutACopy
+
+A player target's end is a life question, answered from the record's
+life facts under the read door instead of a detached copy (#1943):
+the same died verdict the copy gave, at a fraction of its cost.
+================
+*/
+func TestPetTargetEndedReadsLifeWithoutACopy(t *testing.T) {
+	rt, _, a, v := newPvpPair(t)
+	target := enterworld.ObjectIDForCharacter(v)
+	if got := rt.petTargetEnded(testDivision, a, target); got != "" {
+		t.Fatalf("a living player target ended: %q", got)
+	}
+	copyAllocs := testing.AllocsPerRun(20, func() { rt.characterSnapshot(testDivision, v) })
+	endedAllocs := testing.AllocsPerRun(20, func() { rt.petTargetEnded(testDivision, a, target) })
+	t.Logf("allocs: one character copy %.0f, target-end read %.0f", copyAllocs, endedAllocs)
+	if endedAllocs >= copyAllocs {
+		t.Fatalf("the target-end read still copies the target: %.0f allocs; one copy is %.0f",
+			endedAllocs, copyAllocs)
+	}
+	v.CurrentHP = testInt64(0)
+	if got := rt.petTargetEnded(testDivision, a, target); got != petTargetDied {
+		t.Fatalf("a dead player target ended as %q, want %q", got, petTargetDied)
+	}
+}
+
+/*
+================
 TestStalledPetApproachIsLogged
 
-A pet that pursues for petApproachStallMs without reaching strike range is
+A pet that pursues for petProgressStallMs without reaching strike range is
 reported once, with the distances that tell a blocked path from a bad goal.
 ================
 */
@@ -127,7 +155,7 @@ func TestStalledPetApproachIsLogged(t *testing.T) {
 	rt.ConstrainMovement = func(_ string, from, _ simulation.Spawn) (simulation.Spawn, *simulation.MoveError) { return from, nil }
 	state := rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID)
 	live, _ := rt.Monsters.Get(testDivision, m.Gid)
-	state.follower = simulation.NewPetFollower(c.ActiveCOS.GID, simulation.Spawn{RegionID: live.Spawn.RegionID, X: live.Spawn.X - 60, Y: live.Spawn.Y, Z: live.Spawn.Z})
+	state.mover.FollowFrom(c.ActiveCOS.GID, simulation.Spawn{RegionID: live.Spawn.RegionID, X: live.Spawn.X - 60, Y: live.Spawn.Y, Z: live.Spawn.Z})
 	rt.HandleCosCommand(testDivision, c, petAttackOrder(c.ActiveCOS.GID, m.Gid))
 	for range 40 {
 		clock.now = clock.now.Add(100 * time.Millisecond)

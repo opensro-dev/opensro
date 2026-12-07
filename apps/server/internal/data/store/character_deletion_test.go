@@ -113,7 +113,7 @@ func TestReapCascadesFriendEdgesAtomically(t *testing.T) {
 	s.MutateCharacter(survivor, "inject-one-sided-friend", func() {
 		enterworld.SwapFriends(survivor, []enterworld.FriendRecord{{ID: doomed.ID, Name: doomed.Name}})
 	})
-	if _, err := loadDB(s.db, CurrentVersion, CurrentLayoutVersion); err == nil ||
+	if _, err := loadDB(s.syncDBLocked(), CurrentVersion, CurrentLayoutVersion, 0); err == nil ||
 		!strings.Contains(err.Error(), "no reciprocal edge") {
 		t.Fatalf("one-sided friend load error = %v", err)
 	}
@@ -183,7 +183,7 @@ func TestReapSurvivesArchiveSeqGap(t *testing.T) {
 	// below it (as if an operator deleted the seq-0 row). After a reload
 	// the in-memory archive count (1) equals the survivor's seq - the
 	// exact collision shape a len()-derived next seq walks into.
-	if _, err := s.db.Exec("INSERT INTO deleted_characters (division, seq, record) VALUES (?, 1, ?)", testDivision, `{"id":99,"name":"handedit","deleted":true}`); err != nil {
+	if _, err := s.syncDBLocked().Exec("INSERT INTO deleted_characters (division, seq, record) VALUES (?, 1, ?)", testDivision, `{"id":99,"name":"handedit","deleted":true}`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -259,5 +259,59 @@ func TestReadCharactersHandsOutACopy(t *testing.T) {
 	}
 	if captured[0] != doomed || captured[1] != survivor {
 		t.Fatalf("the retained slice was rewritten by the reap's compaction: %v", captured)
+	}
+}
+
+/*
+================
+TestQuickDeleteMaturesAfterOneDay
+
+Port-only SRO_QUICK_CHARACTER_DELETE: with the one-day window a
+reservation matures a day later, while the native window still holds it.
+================
+*/
+func TestQuickDeleteMaturesAfterOneDay(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		window time.Duration
+		reaped int
+	}{
+		{"native seven days", 0, 0},
+		{"quick one day", QuickDeleteReservationWindow, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clock := newTestClock()
+			s := openTest(t, t.TempDir(), clock)
+			s.deleteWindow = tc.window
+			c := &enterworld.Character{Name: "quickdoomed"}
+			if err := s.CreateCharacter(testDivision, "test-account", c); err != nil {
+				t.Fatal(err)
+			}
+			s.MutateCharacter(c, "delete-reserve", func() {
+				c.DeletePending = true
+				c.DeleteReservedAt = clock.Now().UTC().Format(time.RFC3339)
+			})
+			clock.Advance(QuickDeleteReservationWindow + time.Hour)
+			if reaped := s.ReapMaturedDeletions(); len(reaped) != tc.reaped {
+				t.Fatalf("reaped %v after 25 h, want %d", reaped, tc.reaped)
+			}
+		})
+	}
+}
+
+/*
+================
+TestQuickCharacterDeleteFromEnv
+
+"on" selects the one-day window; unset and "off" keep the native seven.
+================
+*/
+func TestQuickCharacterDeleteFromEnv(t *testing.T) {
+	for value, want := range map[string]time.Duration{"on": QuickDeleteReservationWindow, "off": 0, "": 0} {
+		t.Setenv(EnvQuickCharacterDelete, value)
+		if got := OptionsFromEnv().DeleteReservationWindow; got != want {
+			t.Fatalf("%s=%q: window %v, want %v", EnvQuickCharacterDelete, value, got, want)
+		}
 	}
 }

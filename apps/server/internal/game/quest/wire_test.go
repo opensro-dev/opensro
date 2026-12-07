@@ -8,8 +8,9 @@ import (
 )
 
 // The byte pins below mirror the client grammar the re-harness
-// questInfoWireParity suite pins from the other side (sub_788210 /
-// sub_75c1d0): every emitted stream must deserialize on the REAL folds
+// questInfoWireParity suite pins from the other side
+// (SQuestInfo_Deserialize / CPSMission_OnNetProcessInLog0x31ED): every
+// emitted stream must deserialize on the REAL folds
 // byte-for-byte. The enter-world 0x32B3 section-2 emission
 // (bootstrap/wire.go) follows the same flag-driven rules; the corpus
 // suite pins that half.
@@ -29,6 +30,35 @@ func TestDecodeQuestRefRequest(t *testing.T) {
 	}
 	if _, err := DecodeQuestRefRequest([]byte{1, 2, 3, 4, 5}); err == nil {
 		t.Fatal("trailing bytes must refuse (strict decode)")
+	}
+}
+
+// TestDecodeQuestRewardRequest pins the 0x729A body: a bare refId alone
+// (a plain claim), or the pick form [refId][count][itemRefIds] the
+// selection window composes. Truncated, trailing and absurd-count forms
+// all refuse.
+func TestDecodeQuestRewardRequest(t *testing.T) {
+	t.Parallel()
+	refID, picks, err := DecodeQuestRewardRequest(u32le(0x2001))
+	if err != nil || refID != 0x2001 || picks != nil {
+		t.Fatalf("bare decode = %d, %v, %v; want 0x2001 without picks", refID, picks, err)
+	}
+	picked := append(u32le(0x2001), 1)
+	picked = append(picked, u32le(42)...)
+	refID, picks, err = DecodeQuestRewardRequest(picked)
+	if err != nil || refID != 0x2001 || len(picks) != 1 || picks[0] != 42 {
+		t.Fatalf("pick decode = %d, %v, %v; want 0x2001 [42]", refID, picks, err)
+	}
+	for name, bad := range map[string][]byte{
+		"short refId":  {1, 2, 3},
+		"zero count":   append(u32le(0x2001), 0),
+		"short picks":  append(u32le(0x2001), 2, 1, 0, 0, 0),
+		"trailing":     append(picked, 9),
+		"absurd count": append(u32le(0x2001), maxRewardPicks+1),
+	} {
+		if _, _, err := DecodeQuestRewardRequest(bad); err == nil {
+			t.Fatalf("%s must refuse", name)
+		}
 	}
 }
 

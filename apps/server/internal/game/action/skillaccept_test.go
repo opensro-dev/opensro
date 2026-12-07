@@ -335,8 +335,14 @@ func TestBasicAttackPursuitKeepsOneLegAndResteersOnBoundedTargetDrift(t *testing
 		t.Fatalf("re-aim target X = %.3f, want live target %.3f", intent.ApproachTargetSample.X, liveTarget.X)
 	}
 	world = rt.Worlds.Snapshot(worldKey, func() simulation.WorldState { return simulation.SeedWorldState(character) })
-	if distance := simulation.WorldDistance2D(world.Spawn, intent.ApproachTargetSample); math.Abs(distance-14) > math.Sqrt2/2 {
-		t.Fatalf("moving-target re-aim stand-off is %.3f, want the same complete spacing contract", distance)
+	// The re-aim leads the target (simulation.LeadTarget): it runs 60 units a
+	// second, faster than the pursuer's 50, so the leg aims at its pose one
+	// second on, the lead's cap, and stops the same stand-off short of it.
+	const targetRunPerSecond, leadSeconds = 60.0, 1.0
+	ahead := world.Spawn.X - intent.ApproachTargetSample.X
+	if distance := simulation.WorldDistance2D(world.Spawn, intent.ApproachTargetSample); ahead <= 0 ||
+		math.Abs(distance-(targetRunPerSecond*leadSeconds-14)) > math.Sqrt2/2 {
+		t.Fatalf("moving-target re-aim is %.3f units from the target (%.3f ahead), want its pose a second on less the stand-off 14", distance, ahead)
 	}
 	for _, after := range []time.Duration{10 * time.Millisecond, 50 * time.Millisecond, 99 * time.Millisecond} {
 		if again := rt.TickHook()(clock.Now().Add(100*time.Millisecond + after).UnixMilli()); len(again) != 0 {
@@ -739,7 +745,7 @@ func TestCombatAdmissionFailsClosedBeforeHPMutation(t *testing.T) {
 		"unpinned item option": func(_ *Runtime, character *enterworld.Character) {
 			character.MissionInventory[0].MagicOptions = []uint64{1}
 		},
-		// An empty ammunition weapon is not silent: 58E32D answers 0x300E
+		// An empty ammunition weapon is not silent: natively it answers 0x300E
 		// (TestBasicAttackWithoutAmmunitionReportsTheNotice).
 	}
 	for name, arrange := range tests {

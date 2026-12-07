@@ -54,7 +54,7 @@ func (s *MonsterState) ApplyDamageSequence(division string, gid, expectedHP uint
 	defer s.mu.Unlock()
 	state := s.populationForObject(division, gid)
 	instance, ok := state.instances.lookup(gid)
-	if !ok || instance.CurrentHP == 0 || instance.CurrentHP != expectedHP {
+	if !ok || instance.InertScenery || instance.CurrentHP == 0 || instance.CurrentHP != expectedHP {
 		return nil
 	}
 	for _, p := range plans {
@@ -83,7 +83,7 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	knockdown, knockback := plan.Knockdown, plan.Knockback
 	nowMs := s.nowMillis()
 	instance := finishSummonAction(state.instances.get(gid), nowMs)
-	if instance.Ref.TrainingDummy {
+	if instance.Ref.Scripted() {
 		knockdown, knockback = nil, nil
 	}
 	before := instance.CurrentHP
@@ -97,6 +97,9 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 		damage = 0
 	}
 	applied := vitals.HitDebit(before, damage)
+	if instance.Ref.EventActor {
+		applied = s.jobWar.debit(jobWarDebit{kind: "hit", gid: gid, credit: creditGID, hp: before, maxHP: instance.EffectiveMaxHP(), damage: damage, nowMs: nowMs}) // job war: jobwar_actor.go
+	}
 	instance.CurrentHP -= applied
 	instance.DamageSinceSummon += applied
 	var committed *MonsterKnockdownPlan
@@ -155,8 +158,14 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	}
 	// Preserve the formula's magical lane and execution selector through
 	// commit; neither can be recovered from the final HP debit.
-	effects := s.applyAbnormalLocked(monsterAbnormalInput{division: division, ctx: s.abnormalContext, state: state, ground: s.ground, instance: &instance, now: nowMs, sources: plan.AbnormalSources}, plan.StatusHit, plan.Abnormal)
+	effects := s.applyAbnormalLocked(monsterAbnormalInput{division: division, jobWar: &s.jobWar, ctx: s.abnormalContext, state: state, ground: s.ground, instance: &instance, now: nowMs, sources: plan.AbnormalSources}, plan.StatusHit, plan.Abnormal)
 	state.instances.set(gid, instance)
+	if instance.CurrentHP != before {
+		s.noteVitalsLocked(division, gid, VitalsSourceCombatDamage)
+	}
+	if effects.MaskChanged {
+		s.noteVitalsLocked(division, gid, VitalsSourceStatus)
+	}
 	result := MonsterDamageResult{Population: state.lease, Instance: instance, BeforeHP: before, CurrentHP: instance.CurrentHP, Damage: damage, Applied: applied, Fatal: before > 0 && instance.CurrentHP == 0, Knockdown: committed, Abnormal: effects}
 	if knockback != nil {
 		result.Knockback = committed
@@ -164,8 +173,47 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	}
 	if result.Fatal {
 		result.Contributions = state.contributionSnapshot(gid)
+		result.LinkedFatal = s.linkedFatalLocked(division, state, gid, creditGID, nowMs)
 	}
 	return result
+}
+
+/*
+================
+linkedFatalLocked
+
+The linked pair rule for a fatal hit (monster.LinkedSummonBody;
+the native behaviour is recorded on #5718, audit U15-03): a mode-0
+god's death strikes its body for the
+body's whole remaining HP in the killer's name, and the strike's own
+fatal result rides the god's impact so the reward lane settles the
+body as the killer's kill; a mode-1 body's own death only clears the
+bond, and a partner already dead leaves nothing to strike. The
+strike is a commit, not a second impact: the body stands untouchable,
+so no caller can race this debit.
+================
+*/
+func (s *MonsterState) linkedFatalLocked(division string, state *divisionMonsterState, gid uint32, killerGID uint32, nowMs int64) *MonsterDamageResult {
+	pair, linked := state.linkedSummons[gid]
+	if !linked {
+		return nil
+	}
+	state.unlinkSummonedPair(gid)
+	if pair.body {
+		return nil
+	}
+	partner, found := state.instances.lookup(pair.partner)
+	if !found || partner.CurrentHP == 0 {
+		return nil
+	}
+	before := partner.CurrentHP
+	state.recordContribution(pair.partner, killerGID, before)
+	partner.CurrentHP = 0
+	partner.DamageSinceSummon += before
+	state.settleCorpseLocked(&partner, nowMs, s.ground)
+	state.instances.set(pair.partner, partner)
+	s.noteVitalsLocked(division, pair.partner, VitalsSourceCombatDamage)
+	return &MonsterDamageResult{Population: state.lease, Instance: partner, BeforeHP: before, CurrentHP: 0, Damage: before, Applied: before, Fatal: true, Contributions: state.contributionSnapshot(pair.partner)}
 }
 
 /*

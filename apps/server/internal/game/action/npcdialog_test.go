@@ -1,6 +1,7 @@
 package action
 
 import (
+	"bytes"
 	"errors"
 	"testing"
 
@@ -23,7 +24,7 @@ func TestUnfinishedQuestDialogueCannotMutateQuest(t *testing.T) {
 		return nil, nil
 	}
 	frames, refusal := rt.HandleNpcDialogResponse(testDivision, c, []byte{5})
-	if refusal != "" || len(frames) != 1 || string(frames[0].Payload) != string(wire.EncodeNpcDialogSymbol("ONGOING")) {
+	if refusal != "" || len(frames) != 1 || string(frames[0].Payload) != string(wire.EncodeNpcDialogAnswer("ONGOING")) {
 		t.Fatalf("%v %q", frames, refusal)
 	}
 	if _, refusal := rt.HandleNpcDialogResponse(testDivision, c, []byte{2}); refusal == "" {
@@ -36,7 +37,7 @@ func TestUnfinishedQuestDialogueCannotMutateQuest(t *testing.T) {
 TestSideTalkRecordsItsLineThroughFinish
 
 A side-talk row speaks its line once and records it as heard through the
-quest owner (89FDA0's pending bit); a refusal answers the NPC's base line.
+quest owner (the native pending bit); a refusal answers the NPC's base line.
 ================
 */
 func TestSideTalkRecordsItsLineThroughFinish(t *testing.T) {
@@ -61,7 +62,7 @@ func TestSideTalkRecordsItsLineThroughFinish(t *testing.T) {
 		if refused {
 			want = "BASE"
 		}
-		if refusal != "" || len(frames) != 1 || string(frames[0].Payload) != string(wire.EncodeNpcDialogSymbol(want)) {
+		if refusal != "" || len(frames) != 1 || string(frames[0].Payload) != string(wire.EncodeNpcDialogAnswer(want)) {
 			t.Fatalf("refused=%v: %v %q", refused, frames, refusal)
 		}
 		if len(heard) != 1 || heard[0] != "side-talk:QUEST~1@"+npc.Codename {
@@ -88,7 +89,7 @@ func TestQuestAcceptanceAndDenialUseAuthoredResponses(t *testing.T) {
 		if choice == 2 {
 			want, count = "ACCEPT", 1
 		}
-		if refusal != "" || len(frames) != 1 || string(frames[0].Payload) != string(wire.EncodeNpcDialogSymbol(want)) || calls != count {
+		if refusal != "" || len(frames) != 1 || string(frames[0].Payload) != string(wire.EncodeNpcDialogAnswer(want)) || calls != count {
 			t.Fatalf("choice %d: %v %q calls %d", choice, frames, refusal, calls)
 		}
 		if _, exists := rt.NpcDialogs.Get(testDivision, c.Name); exists {
@@ -124,7 +125,7 @@ func TestNpcEligibilityRefusalConfirmClosesAndReselectionRefreshesOffers(t *test
 	}
 	eligible = false
 	frames, refusal := rt.HandleNpcDialogResponse(testDivision, c, []byte{2})
-	if refusal != "" || len(frames) != 1 || string(frames[0].Payload) != string(wire.EncodeNpcDialogSymbol("NPC_BS")) {
+	if refusal != "" || len(frames) != 1 || string(frames[0].Payload) != string(wire.EncodeNpcDialogAnswer("NPC_BS")) {
 		t.Fatalf("refusal left client waiting: %v %q", frames, refusal)
 	}
 	if _, exists := rt.NpcDialogs.Get(testDivision, c.Name); exists {
@@ -176,7 +177,7 @@ func TestNpcRewardRefusalUsesAuthoredTextAndReopenCanRetry(t *testing.T) {
 		return nil, fullQuestBag{}
 	}
 	frames, refusal := rt.HandleNpcDialogResponse(testDivision, c, []byte{2})
-	if refusal != "" || len(frames) != 1 || string(frames[0].Payload) != string(wire.EncodeNpcDialogSymbol(fullQuestBag{}.DialogueSymbol())) {
+	if refusal != "" || len(frames) != 1 || string(frames[0].Payload) != string(wire.EncodeNpcDialogAnswer(fullQuestBag{}.DialogueSymbol())) {
 		t.Fatalf("inventory refusal disappeared: %v %q", frames, refusal)
 	}
 	if calls != 1 {
@@ -224,7 +225,7 @@ func TestNpcDialogQuestSessionIsSelectionBound(t *testing.T) {
 		t.Fatalf("option = frames %#v refusal %q accepted %q, want confirm only", frames, refusal, accepted)
 	}
 	frames, refusal = rt.HandleNpcDialogResponse(testDivision, character, []byte{2})
-	if refusal != "" || accepted != "Q_TEST" || len(frames) != 2 || frames[0].Opcode != 0x31ED || frames[1].Payload[0] != 1 {
+	if refusal != "" || accepted != "Q_TEST" || len(frames) != 2 || frames[0].Opcode != 0x31ED || frames[1].Payload[0] != 4 {
 		t.Fatalf("confirm = frames %#v refusal %q accepted %q", frames, refusal, accepted)
 	}
 
@@ -235,6 +236,77 @@ func TestNpcDialogQuestSessionIsSelectionBound(t *testing.T) {
 	accepted = ""
 	if _, refusal = rt.HandleNpcDialogResponse(testDivision, character, []byte{5}); refusal == "" || accepted != "" {
 		t.Fatalf("stale response refusal=%q accepted=%q", refusal, accepted)
+	}
+}
+
+/*
+================
+TestNpcDialogOfferAtTheQuestCapShowsTheMaxQuestRow
+
+At 33 quests under way the offer's confirmation is the single
+SN_TALK_COMMON_MAXQUEST row and nothing can be accepted; a hand-in at
+the cap still confirms.
+================
+*/
+func TestNpcDialogOfferAtTheQuestCapShowsTheMaxQuestRow(t *testing.T) {
+	character := testCharacter()
+	for i := 0; i < enterworld.MaxActiveQuests; i++ {
+		character.ActiveQuests = append(character.ActiveQuests, enterworld.ActiveQuestRecord{RefID: 900000 + uint32(i)})
+	}
+	rt := selectTestRuntime(character)
+	rt.NpcSpawn = enterworld.NpcSpawnConfig{Enabled: true, AtPlayer: true}
+	rt.NpcRoster[0].BaseSpeechSymbol = "NPC_BS"
+	rt.NpcRoster[0].QuestSpeechSymbol = "NPC_PS"
+	rt.NpcRoster[0].TalkFlags |= simulation.NpcTalkFlagTalk
+	gid := rt.NpcRoster[0].ObjectID
+	rt.Selected.Set(testDivision, character.Name, gid)
+
+	calls := 0
+	rt.NpcQuests = NpcQuestHooks{
+		Options: func(string, *enterworld.Character, string) []NpcQuestOption {
+			return []NpcQuestOption{
+				{Codename: "Q_NEW", TitleSymbol: "SN_Q_NEW", PromptSymbol: "SN_TALK_Q_NEW"},
+				{Codename: "Q_DONE", TitleSymbol: "SN_Q_DONE", PromptSymbol: "SN_TALK_Q_DONE", Complete: true},
+			}
+		},
+		Accept: func(_ *enterworld.Character, _ string) ([]wire.Frame, error) {
+			calls++
+			return nil, nil
+		},
+		Finish: func(_ *enterworld.Character, _ string, _ string) ([]wire.Frame, error) {
+			calls++
+			return []wire.Frame{{Opcode: 0x31ED, Payload: []byte{1}}}, nil
+		},
+	}
+
+	frames, refusal := rt.HandleNpcAction(testDivision, character, npcActionBody(gid, simulation.NpcTalkFlagTalk))
+	if refusal != "" || len(frames) != 1 || frames[0].Payload[0] != 4 {
+		t.Fatalf("talk open = frames %#v refusal %q, want kind-4", frames, refusal)
+	}
+	frames, refusal = rt.HandleNpcDialogResponse(testDivision, character, []byte{5})
+	if refusal != "" || len(frames) != 1 || frames[0].Payload[0] != 4 {
+		t.Fatalf("capped offer = frames %#v refusal %q, want kind-4 rows", frames, refusal)
+	}
+	if !bytes.Contains(frames[0].Payload, []byte(npcDialogMaxQuestRow)) {
+		t.Fatalf("capped offer rows = %x, want the max-quest row", frames[0].Payload)
+	}
+	if calls != 0 {
+		t.Fatal("a capped offer called the quest owner")
+	}
+	if _, exists := rt.NpcDialogs.Get(testDivision, character.Name); exists {
+		t.Fatal("the max-quest row left a live conversation")
+	}
+
+	// The second row is a hand-in: it still confirms at the cap.
+	rt.Selected.Set(testDivision, character.Name, gid)
+	_, _ = rt.HandleNpcAction(testDivision, character, npcActionBody(gid, simulation.NpcTalkFlagTalk))
+	frames, refusal = rt.HandleNpcDialogResponse(testDivision, character, []byte{6})
+	if refusal != "" || len(frames) != 1 || frames[0].Payload[0] != 3 {
+		t.Fatalf("capped hand-in = frames %#v refusal %q, want the confirm", frames, refusal)
+	}
+	frames, refusal = rt.HandleNpcDialogResponse(testDivision, character, []byte{2})
+	if refusal != "" || calls != 1 || len(frames) != 2 {
+		t.Fatalf("capped hand-in confirm = frames %#v refusal %q calls %d", frames, refusal, calls)
 	}
 }
 
@@ -273,7 +345,7 @@ func TestQuestOfferPagesTurnBeforeTheQuestion(t *testing.T) {
 		t.Fatalf("last page did not open the offer: %v %q", frames, refusal)
 	}
 	frames, refusal = rt.HandleNpcDialogResponse(testDivision, c, []byte{2})
-	if refusal != "" || accepted != 1 || string(frames[len(frames)-1].Payload) != string(wire.EncodeNpcDialogSymbol("ACCEPT")) {
+	if refusal != "" || accepted != 1 || string(frames[len(frames)-1].Payload) != string(wire.EncodeNpcDialogAnswer("ACCEPT")) {
 		t.Fatalf("offer after pages did not accept: %v %q %d", frames, refusal, accepted)
 	}
 }
@@ -282,7 +354,7 @@ func TestQuestOfferPagesTurnBeforeTheQuestion(t *testing.T) {
 ================
 TestQuestOfferAcceptRowAcceptsWithoutAQuestion
 
-QNO_WC_POTION_4's _01 shows one NEXT row and NEXT accepts (897680): no
+QNO_WC_POTION_4's _01 shows one NEXT row and NEXT accepts: no
 yes/no confirm opens, and only that row is answered.
 ================
 */
@@ -304,7 +376,7 @@ func TestQuestOfferAcceptRowAcceptsWithoutAQuestion(t *testing.T) {
 		t.Fatal("a confirm yes answered the accept row")
 	}
 	frames, refusal = rt.HandleNpcDialogResponse(testDivision, c, []byte{npcDialogFirstRow})
-	if refusal != "" || accepted != 1 || string(frames[len(frames)-1].Payload) != string(wire.EncodeNpcDialogSymbol("ACCEPT")) {
+	if refusal != "" || accepted != 1 || string(frames[len(frames)-1].Payload) != string(wire.EncodeNpcDialogAnswer("ACCEPT")) {
 		t.Fatalf("the accept row did not accept: %v %q %d", frames, refusal, accepted)
 	}
 	if _, open := rt.NpcDialogs.Get(testDivision, c.Name); open {
@@ -346,11 +418,188 @@ func TestQuestOfferPageRefusalRow(t *testing.T) {
 		if refuseError != nil {
 			answer = "BASE"
 		}
-		if refusal != "" || refused != "QUEST" || len(frames) != 1 || string(frames[0].Payload) != string(wire.EncodeNpcDialogSymbol(answer)) {
+		if refusal != "" || refused != "QUEST" || len(frames) != 1 || string(frames[0].Payload) != string(wire.EncodeNpcDialogAnswer(answer)) {
 			t.Fatalf("refusal row (owner error %v) = %v %q refused %q, want %s", refuseError, frames, refusal, refused, answer)
 		}
 		if _, live := rt.NpcDialogs.Get(testDivision, c.Name); live {
 			t.Fatal("the refusal left the conversation open")
 		}
+	}
+}
+
+/*
+================
+dialogRefusalFixture
+
+A live selected roster NPC with the spawn gate the dialog liveness
+checks read; the caller stores the conversation it wants refused.
+================
+*/
+func dialogRefusalFixture(t *testing.T) (*Runtime, *enterworld.Character, simulation.NpcDef) {
+	t.Helper()
+	c := testCharacter()
+	rt := selectTestRuntime(c)
+	rt.NpcSpawn = enterworld.NpcSpawnConfig{Enabled: true, AtPlayer: true}
+	npc := rt.NpcRoster[0]
+	rt.Selected.Set(testDivision, c.Name, npc.ObjectID)
+	return rt, c, npc
+}
+
+/*
+================
+assertDialogRefused
+
+A refused choice answers the one closing dialog line (the base symbol
+with its Exit row), leaves no conversation behind, and counts once
+under its reason class (#2293).
+================
+*/
+func assertDialogRefused(t *testing.T, rt *Runtime, c *enterworld.Character, frames []wire.Frame, refusal, symbol string) {
+	t.Helper()
+	if refusal == "" || len(frames) != 1 || frames[0].Opcode != wire.OpNpcDialog ||
+		string(frames[0].Payload) != string(wire.EncodeNpcDialogAnswer(symbol)) {
+		t.Fatalf("refusal = %+v / %q, want one closing answer %q", frames, refusal, symbol)
+	}
+	if _, live := rt.NpcDialogs.Get(testDivision, c.Name); live {
+		t.Fatal("the refusal left the conversation open")
+	}
+}
+
+/*
+================
+TestNpcDialogMalformedChoiceIsAnswered
+================
+*/
+func TestNpcDialogMalformedChoiceIsAnswered(t *testing.T) {
+	rt, c, npc := dialogRefusalFixture(t)
+	for _, payload := range [][]byte{{}, {5, 5}} {
+		rt.NpcDialogs.Put(testDivision, c.Name, npcDialogSession{NpcGID: npc.ObjectID, NpcCode: npc.Codename, DefaultSymbol: "BASE",
+			Stage: npcDialogOptions, Options: []NpcQuestOption{{Codename: "QUEST", PromptSymbol: "OFFER", Informational: true}}})
+		frames, refusal := rt.HandleNpcDialogResponse(testDivision, c, payload)
+		assertDialogRefused(t, rt, c, frames, refusal, "BASE")
+	}
+	if got := rt.npcDialogRefusals.count(npcDialogRefusalMalformed); got != 2 {
+		t.Fatalf("malformed refusals counted %d, want 2", got)
+	}
+}
+
+/*
+================
+TestNpcDialogChoiceWithoutConversationIsAnswered
+
+The still-selected live NPC's base line closes a pane the server has
+forgotten; with no selection there is no line, only the count.
+================
+*/
+func TestNpcDialogChoiceWithoutConversationIsAnswered(t *testing.T) {
+	rt, c, _ := dialogRefusalFixture(t)
+	rt.NpcRoster[0].BaseSpeechSymbol = "NPC_BS"
+	frames, refusal := rt.HandleNpcDialogResponse(testDivision, c, []byte{7})
+	assertDialogRefused(t, rt, c, frames, refusal, "NPC_BS")
+	rt.Selected.Clear(testDivision, c.Name)
+	frames, refusal = rt.HandleNpcDialogResponse(testDivision, c, []byte{7})
+	if refusal == "" || len(frames) != 0 {
+		t.Fatalf("unanswerable refusal = %+v / %q, want no frames and a reason", frames, refusal)
+	}
+	if got := rt.npcDialogRefusals.count(npcDialogRefusalNoConversation); got != 2 {
+		t.Fatalf("no-conversation refusals counted %d, want 2", got)
+	}
+}
+
+/*
+================
+TestNpcDialogChoiceForUnselectedNpcIsAnswered
+================
+*/
+func TestNpcDialogChoiceForUnselectedNpcIsAnswered(t *testing.T) {
+	rt, c, npc := dialogRefusalFixture(t)
+	rt.NpcDialogs.Put(testDivision, c.Name, npcDialogSession{NpcGID: npc.ObjectID, NpcCode: npc.Codename, DefaultSymbol: "BASE",
+		Stage: npcDialogOptions, Options: []NpcQuestOption{{Codename: "QUEST", PromptSymbol: "OFFER", Informational: true}}})
+	rt.Selected.Set(testDivision, c.Name, npc.ObjectID+1)
+	frames, refusal := rt.HandleNpcDialogResponse(testDivision, c, []byte{5})
+	assertDialogRefused(t, rt, c, frames, refusal, "BASE")
+	if got := rt.npcDialogRefusals.count(npcDialogRefusalNpcUnselected); got != 1 {
+		t.Fatalf("unselected refusals counted %d, want 1", got)
+	}
+}
+
+/*
+================
+TestNpcDialogChoiceForOutOfScopeNpcIsAnswered
+================
+*/
+func TestNpcDialogChoiceForOutOfScopeNpcIsAnswered(t *testing.T) {
+	rt, c, npc := dialogRefusalFixture(t)
+	rt.NpcDialogs.Put(testDivision, c.Name, npcDialogSession{NpcGID: npc.ObjectID, NpcCode: npc.Codename, DefaultSymbol: "BASE",
+		Stage: npcDialogOptions, Options: []NpcQuestOption{{Codename: "QUEST", PromptSymbol: "OFFER", Informational: true}}})
+	rt.NpcRoster = nil
+	frames, refusal := rt.HandleNpcDialogResponse(testDivision, c, []byte{5})
+	assertDialogRefused(t, rt, c, frames, refusal, "BASE")
+	if got := rt.npcDialogRefusals.count(npcDialogRefusalNpcOutOfScope); got != 1 {
+		t.Fatalf("out-of-scope refusals counted %d, want 1", got)
+	}
+}
+
+/*
+================
+TestNpcDialogChoiceOutsideRowsIsCounted
+
+A choice byte that matches no row on screen (an options row past the
+end, a confirm choice that is neither yes nor no) cannot come from the
+rows the client shows: the live conversation is kept for the real
+click, and the refusal is only counted.
+================
+*/
+func TestNpcDialogChoiceOutsideRowsIsCounted(t *testing.T) {
+	rt, c, npc := dialogRefusalFixture(t)
+	rt.NpcDialogs.Put(testDivision, c.Name, npcDialogSession{NpcGID: npc.ObjectID, NpcCode: npc.Codename, DefaultSymbol: "BASE",
+		Stage: npcDialogOptions, Options: []NpcQuestOption{{Codename: "QUEST", PromptSymbol: "OFFER", Informational: true}}})
+	frames, refusal := rt.HandleNpcDialogResponse(testDivision, c, []byte{9})
+	if refusal == "" || len(frames) != 0 {
+		t.Fatalf("options mismatch = %+v / %q, want no frames and a reason", frames, refusal)
+	}
+	rt.NpcDialogs.Put(testDivision, c.Name, npcDialogSession{NpcGID: npc.ObjectID, NpcCode: npc.Codename, DefaultSymbol: "BASE",
+		Stage: npcDialogConfirm, Pending: NpcQuestOption{Codename: "QUEST"}})
+	frames, refusal = rt.HandleNpcDialogResponse(testDivision, c, []byte{7})
+	if refusal == "" || len(frames) != 0 {
+		t.Fatalf("confirm mismatch = %+v / %q, want no frames and a reason", frames, refusal)
+	}
+	if _, live := rt.NpcDialogs.Get(testDivision, c.Name); !live {
+		t.Fatal("a mismatched choice ended the live conversation")
+	}
+	if got := rt.npcDialogRefusals.count(npcDialogRefusalChoiceMismatch); got != 2 {
+		t.Fatalf("mismatched-choice refusals counted %d, want 2", got)
+	}
+}
+
+/*
+================
+TestNpcDialogChoiceWithoutOwnerIsAnswered
+================
+*/
+func TestNpcDialogChoiceWithoutOwnerIsAnswered(t *testing.T) {
+	rt, c, npc := dialogRefusalFixture(t)
+	rt.NpcDialogs.Put(testDivision, c.Name, npcDialogSession{NpcGID: npc.ObjectID, NpcCode: npc.Codename, DefaultSymbol: "BASE",
+		Stage: npcDialogOptions, Options: []NpcQuestOption{{Codename: "SERVICE", PromptSymbol: "OFFER", Immediate: true}}})
+	frames, refusal := rt.HandleNpcDialogResponse(testDivision, c, []byte{5})
+	assertDialogRefused(t, rt, c, frames, refusal, "BASE")
+	if got := rt.npcDialogRefusals.count(npcDialogRefusalOwnerMissing); got != 1 {
+		t.Fatalf("owner-missing refusals counted %d, want 1", got)
+	}
+}
+
+/*
+================
+TestNpcDialogChoiceWithUnknownStageIsAnswered
+================
+*/
+func TestNpcDialogChoiceWithUnknownStageIsAnswered(t *testing.T) {
+	rt, c, npc := dialogRefusalFixture(t)
+	rt.NpcDialogs.Put(testDivision, c.Name, npcDialogSession{NpcGID: npc.ObjectID, NpcCode: npc.Codename, DefaultSymbol: "BASE",
+		Stage: npcDialogStage(99), Pending: NpcQuestOption{Codename: "QUEST"}})
+	frames, refusal := rt.HandleNpcDialogResponse(testDivision, c, []byte{5})
+	assertDialogRefused(t, rt, c, frames, refusal, "BASE")
+	if got := rt.npcDialogRefusals.count(npcDialogRefusalUnknownStage); got != 1 {
+		t.Fatalf("unknown-stage refusals counted %d, want 1", got)
 	}
 }

@@ -35,17 +35,37 @@ the Go exporter or a research checkout.
   `refquestrewarditems` rows for the same quests.
 
 The HLIL and methods dumps the class snapshot is imported from are kept
-outside the product, in `research/investigations/quest/compiled-dumps/`
-(`compiled_hlil.json`, sha256 `1a23832e...`, the snapshot's `dumpSHA256`, and
-`compiled_methods.json`, with `SHA256SUMS`). Re-importing them must reproduce
-`compiled-quests-source.json` byte for byte.
+outside the product, in `research/investigations/quest/compiled-dumps/`,
+with `SHA256SUMS`. There are three pairs, given in this order:
+
+- `compiled_hlil.json` (sha256 `1a23832e...`) and `compiled_methods.json`: the
+  91 v1.150 classes;
+- `meetroc_hlil.json` (sha256 `8ff172d3...`) and `meetroc_methods.json`: the
+  Roc chain's six (`QNO_RM_MEETROC_1`, `_2`, `_6`, `_ECT_1` to `_ECT_3`, #3399).
+  The ISRO-R questdata ships exactly these six; the v1.150 text's MEETROC_3-5
+  and 7-12 symbols belong to no shipped quest;
+- `archemy_hlil.json` (sha256 `051eca3f...`) and `archemy_methods.json`: the
+  eight trophy exchanges (`QNO_RM_ARCHEMY_1` to `_8`, #3399 step 5d). These
+  were decoded with revtool (rizin) rather than Binary Ninja: the
+  initializers are hand-rendered in the same HLIL dialect, and the methods
+  dump carries each override's name and address with an empty body - the
+  importer reads only its keys.
+
+The snapshot's `dumpSHA256` lists the HLIL hashes in that order. A class in
+two dumps, or a method whose class its HLIL dump lacks, is refused.
+Re-importing all three pairs must reproduce `compiled-quests-source.json` byte for
+byte.
+
+The Roc classes are inert on native data: v1.150's `questdata.txt` has no
+MEETROC or ARCHEMY row, and the server admits a compiled spec only for a quest the loaded
+catalog lists. The Roc variant build (`SRO_ROC`) stages those rows.
 
 ```text
-python -B scripts/build/import_compiled_quest_evidence.py --hlil <dump> --methods <dump>
-python -B scripts/build/import_quest_text_evidence.py --textdata <v1.150-textdata> --sql <SR_GameRefData>
-python -B scripts/build/import_quest_text_evidence.py --textdata <v1.150-textdata>   # the text snapshot alone
-python -B scripts/build/generate_compiled_quests.py
-python -B scripts/build/generate_compiled_quests.py --check
+node scripts/tasks/task.mjs python scripts/build/import_compiled_quest_evidence.py --hlil compiled_hlil.json --methods compiled_methods.json --hlil meetroc_hlil.json --methods meetroc_methods.json --hlil archemy_hlil.json --methods archemy_methods.json
+node scripts/tasks/task.mjs python scripts/build/import_quest_text_evidence.py --textdata <v1.150-textdata> --sql <SR_GameRefData>
+node scripts/tasks/task.mjs python scripts/build/import_quest_text_evidence.py --textdata <v1.150-textdata>   # the text snapshot alone
+node scripts/tasks/task.mjs python scripts/build/generate_compiled_quests.py
+node scripts/tasks/task.mjs python scripts/build/generate_compiled_quests.py --check
 ```
 
 ## What each source decides
@@ -67,7 +87,8 @@ A 0x102 entry must be completed as many times as its byte at +0x418 says
 (one byte per entry, 1 by default). The importer records such byte and word
 writes as `"0x106.b"`, keeping a value read at run time as null. The generator
 projects the first entry's count as `RequiredQuestCompletions`, and refuses
-any other field that differs from the constructor's default (91E200), such
+any other field that differs from the constructor's default (91E200; 0x125.b
+is cleared there and `QNO_RM_MEETROC_1` only rewrites it), such
 as 0x15B/0x15C, which tie the quest to an instance world.
 The condition table (0xC2) gates the offer through its flag word, which the
 initializer sets through a pointer copy (`*eax |= 1`); the importer records
@@ -100,3 +121,53 @@ count, +0x19 monsters, +0x149 count. Deliver: +0x19 (byte) the number of
 items, +0x42 their codenames and +0x1A their quantities (stride 4, the pairs
 9208D0 grants), +0xC0 the hand-over line, +0xC4 the not-yet-delivered line.
 Dialog: +0x1E the line.
+
+## Forgotten World quests (#4933)
+
+The 98 `QNO_FW_*` quests are Lua chunks in the v1.188 `Quest.sct`, not
+classes. `forgotten-world-source.json` keeps each chunk's calls in bytecode
+order, from the decoded script (`research/investigations/quest/quest-bytecode-dossier.json`),
+plus each quest's reward rows, read from the v1.188 `SR_GameRefData` by the
+same reader as `sql-rewards-source.json`. The rows are the v1.188 shard's, not
+ISRO-R's: the two shards' Forgotten World reward weapons differ. Every input
+is pinned by its sha256.
+
+`generate_forgotten_world_quests.py` compiles the snapshot into
+`apps/server/internal/game/quest/.generated/forgotten_world_quests.json`.
+Every quest it does not project, and why, goes to
+`forgotten_world_quests_audit.json`, which lists only:
+
+- the four talisman quests, authored in `forgotten_world_collection_quests.go`.
+
+The 15 RS quests pay skill points directly from their reward rows; the
+spec carries that payment as `RewardSkillPoints`, and progression pays it
+whole into the SP balance at the turn-in.
+
+`pnpm task check:forgotten-world-quests` checks the regeneration byte for byte.
+
+```text
+node scripts/tasks/task.mjs python scripts/build/import_forgotten_world_quest_evidence.py --dossier <quest-bytecode-dossier.json> --sql <v1.188 SR_GameRefData>
+node scripts/tasks/task.mjs python scripts/build/generate_forgotten_world_quests.py
+node scripts/tasks/task.mjs python scripts/build/generate_forgotten_world_quests.py --check
+```
+
+The calls are read the way the server's Lua bindings store them
+(`QuestLua_RegisterNativeBindings` 8706B0):
+
+- **`LuaSetStartCodition`** (869F90): the marker level goes to quest +0x23 and the
+  minimum level to condition table 0xC2 +0x4 (the minimum level comes last).
+- **Kill, `LuaSetMissionData_EX`** (86B710): the first of its three trailing values
+  becomes the kill count at mission +0x149.
+- **Gather, `LuaSetCollectionItemMissionData`** (86BF20): each monster's float is
+  copied unchanged into the drop percent at +0x14D by `QuestScript_BuildMissions`
+  (929660). That is the same field as the compiled gathers above.
+- **Delivery, `LuaSetDeliverMissionData`** (86AB00): the end NPC, (count, item)
+  pairs, and the hand-over line.
+
+The 52 `LuaSetRealTime` quests are daily in the original (#4933 slice 3): the
+script's flag projects as `DailyReset`, the server's daily owner
+(`apps/server/internal/game/quest/daily.go`) zeroes such a quest's completion
+count at the first offer on a new real calendar day, and the count-limit menu
+row projects as `CountLimitSymbol` for the day the quest is spent. 42 of the
+52 are among the projected 79 today; the rest project as dailies when they
+leave the audit.

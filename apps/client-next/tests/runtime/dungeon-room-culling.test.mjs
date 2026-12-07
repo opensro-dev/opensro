@@ -27,9 +27,7 @@ const { minimapPoseKey } = await import(
 	"../../src/engine/foundation/gameplay/minimap-floor-key.ts"
 );
 const { publishCharacters } = await import( "../../src/engine/runtime/characters/presentation-finalize.ts" );
-const { experimentalOptions, experimentalVideo } = await import(
-	"../../src/engine/foundation/ui/experimental-options.ts"
-);
+const { createRepublisher } = await import( "../../src/engine/foundation/animation/actor-clock.ts" );
 
 const DUNGEON = 0x8001, OUTDOOR = 25000, WEST_ROOM = 3, EAST_ROOM = 4, DOOR_X = 500;
 const roomAt = x => x < DOOR_X ? WEST_ROOM : EAST_ROOM;
@@ -50,7 +48,7 @@ function world( calls ) {
 		}
 	);
 	e.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [ { refObjId: 2029, kind: "monster", tidWord: 0 } ],
 		localPlayerEntry: { modelRef: 1933, startProfile: { regionId: OUTDOOR, x: 1, y: 2, z: 3, angle: 0 } }
@@ -195,7 +193,6 @@ function selectDungeon( entities, gameplayOverrides = {}, options = {} ) {
 		gameplay,
 		localGid: options.localGid ?? gameplay.localGid,
 		mountedOn: options.mountedOn,
-		dungeonCharacterPvs: options.dungeonCharacterPvs ?? true,
 		dungeonBlockHides
 	} );
 	const selection = createCharacterSelection( options.limit ?? 375 );
@@ -235,17 +232,12 @@ test("selection rejects other-room and other-floor entities before top-K ranking
 	);
 });
 
-test("selection admits everything when dungeonCharacterPvs is off or outdoors", () => {
+test("selection admits everything outdoors", () => {
 	const entities = [
 		entityAt( 1, { kind: "local-player", x: 100, dungeonBlock: WEST_ROOM, floor: FLOOR_4 } ),
 		entityAt( 2, { x: 101, dungeonBlock: EAST_ROOM, floor: FLOOR_4 } ),
 		entityAt( 3, { x: 102, dungeonBlock: WEST_ROOM, floor: FLOOR_1 } )
 	];
-	assert.deepEqual(
-		selectDungeon( entities, {}, { dungeonCharacterPvs: false } ),
-		[ 1, 2, 3 ],
-		"Experimental off matches native selection"
-	);
 	assert.deepEqual(
 		selectDungeon(
 			entities.map( e => ({ ...e, regionId: OUTDOOR }) ),
@@ -332,8 +324,11 @@ test("publishCharacters publishes selected actors without a second room-culling 
 		local: undefined,
 		gameplay: { navigationBlock: WEST_ROOM },
 		next: new Map( [ 1, 2 ].map( gid => [ gid, { gid, model: "m" + gid, blindable: gid === 2 } ] ) ),
+		clocks: new Map(),
+		republish: createRepublisher(),
 		seconds: 0,
-		blindHeld: true
+		blindHeld: true,
+		modelParticles: 0
 	});
 	const bindings = /** @type {any} */ ({
 		renderer: {
@@ -346,7 +341,7 @@ test("publishCharacters publishes selected actors without a second room-culling 
 		mallPreview: { skin: () => null, step: () => [] }
 	});
 	const catalog = /** @type {any} */ ({ catalog: new Map(), dress: null, manifest: 0 });
-	publishCharacters( frame, { displayed: new Map() }, catalog, bindings );
+	publishCharacters( frame, { displayed: new Map(), displayedClocks: new Map() }, catalog, bindings );
 	const byGid = new Map( published.map( a => [ a.gid, a ] ) );
 	assert.equal( byGid.get( 1 ).opacity, undefined );
 	assert.equal( byGid.get( 2 ).opacity, 0 );
@@ -359,8 +354,11 @@ test("publishCharacters drops the /hideme local player's body", () => {
 		local: { gid: 1, refObjId: 9, debugHidden: true },
 		gameplay: undefined,
 		next: new Map( [ 1, 2 ].map( gid => [ gid, { gid, model: "m" + gid } ] ) ),
+		clocks: new Map(),
+		republish: createRepublisher(),
 		seconds: 0,
-		blindHeld: false
+		blindHeld: false,
+		modelParticles: 0
 	});
 	const bindings = /** @type {any} */ ({
 		renderer: {
@@ -373,20 +371,9 @@ test("publishCharacters drops the /hideme local player's body", () => {
 		mallPreview: { skin: () => null, step: () => [] }
 	});
 	const catalog = /** @type {any} */ ({ catalog: new Map(), dress: null, manifest: 0 });
-	publishCharacters( frame, { displayed: new Map() }, catalog, bindings );
+	publishCharacters( frame, { displayed: new Map(), displayedClocks: new Map() }, catalog, bindings );
 	const byGid = new Map( published.map( a => [ a.gid, a ] ) );
 	assert.equal( byGid.get( 1 ).opacity, 0 );
 	assert.equal( byGid.get( 1 ).pickable, false );
 	assert.equal( byGid.get( 2 ).opacity, undefined );
-});
-
-test("dungeon character PVS is on unless explicitly false", () => {
-	for ( const value of [ undefined, null, {}, { dungeonCharacterPvs: 1 }, { dungeonCharacterPvs: "true" } ] ) {
-		assert.equal( experimentalOptions( value ).dungeonCharacterPvs, true );
-	}
-	const off = experimentalOptions( { dungeonCharacterPvs: false } );
-	assert.equal( off.dungeonCharacterPvs, false );
-	assert.equal( experimentalVideo( off ).dungeonCharacterPvs, false );
-	assert.equal( experimentalVideo( experimentalOptions( {} ) ).dungeonCharacterPvs, true );
-	assert.equal( "dungeonRoomCulling" in experimentalOptions( { dungeonRoomCulling: false } ), false );
 });

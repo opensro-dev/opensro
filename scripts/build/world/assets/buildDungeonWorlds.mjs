@@ -15,9 +15,10 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { publishBytesAtomically } from "../../shared/atomicPublish.mjs";
 import { buildTitleSectorObjectResources } from "../objects/buildTitleSectorObjectResources.mjs";
-import { extractedRoot, gameRoot, normalizeAssetPath, publicRoot } from "../paths.mjs";
+import { normalizeAssetPath, publicRoot } from "../paths.mjs";
 import { copyReferencedWaterImages, resolveWaterTextures } from "./copyWaterImages.mjs";
 import { blockObjectDefinitions, blockObjectPlacements } from "./dungeonBlockObjects.mjs";
+import { buildDungeonSoundTiles } from "./dungeonSoundTiles.mjs";
 
 /*
 ================
@@ -61,8 +62,6 @@ export async function buildDungeonWorlds( manifest, options = {} ) {
 				sourcePath: block.path
 			}) ).concat( blockObjectDefinitions( blocks ).definitions );
 			objects = await buildTitleSectorObjectResources( {
-				extractedRoot,
-				gameRoot,
 				area: "dungeon",
 				objectDefinitions: definitions,
 				publishTextures: publishFiles
@@ -70,22 +69,40 @@ export async function buildDungeonWorlds( manifest, options = {} ) {
 			if ( objects.missingCount ) {
 				throw Error( "Incomplete dungeon render resources: " + JSON.stringify( objects.missing ) );
 			}
+			if ( objects.lightmapsMissing.length ) {
+				console.log(
+					`${resource.normalizedName}: ${objects.lightmapsMissing.length} mesh lightmap(s) absent, drawn ` +
+						"without one as retail does: " + objects.lightmapsMissing.join( ", " )
+				);
+			}
 			built.set( resource.normalizedName, objects );
 			for ( const image of objects.textures ) {
 				textures.add( image.imagePublicPath );
 			}
 		}
 		const region = entry.sectorId;
+		// The floor's footstep surfaces (#5802): the placed block nav
+		// cells rasterized over the region frame, classified by texture.
+		const soundTiles = buildDungeonSoundTiles( {
+			blocks,
+			navResources: manifest.navResources,
+			objectResources: objects,
+			waterSurfaces: resource.waterSurfaces
+		} );
 		const bundle = {
 			source: { sectorX: region & 255, sectorY: region >>> 8 },
 			terrain: { blocks: [] },
-			terrainTextures: { tileCatalog: { referencedTiles: [] } },
+			...(soundTiles ? { navmesh: { regions: [ soundTiles.region ] } } : {}),
+			terrainTextures: {
+				tileCatalog: { referencedTiles: soundTiles ? soundTiles.referencedTiles : [] }
+			},
 			water,
-			dungeonBlocks: blocks.map( ( { index, visibleBlocks, ambientColor, fog } ) => ({
+			dungeonBlocks: blocks.map( ( { index, visibleBlocks, ambientColor, fog, lights } ) => ({
 				index,
 				visibleBlocks,
 				ambientColor,
-				fog
+				fog,
+				lights
 			}) ),
 			dungeonWater: resource.waterSurfaces,
 			objects: {

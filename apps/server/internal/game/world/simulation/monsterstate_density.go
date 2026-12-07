@@ -113,6 +113,6 @@ func (s *MonsterState) sampleHiveDensity(state *divisionMonsterState, players []
 			n.ratePct = rate
 			n.intervalMs, n.reduceMs = s.nestDelay(nest, rate)
 		}
-		s.scheduleHive(state, key)
+		s.scheduleHive(state, key, now)
 	}
 }

@@ -12,7 +12,8 @@ package party_test
 // inherently spans sessions) plus a never-entering fourth character for
 // the offline-target refusal. Every invite is the CONSENT HANDSHAKE: the
 // proposal answers the target with the byte-exact 0x3393 {01, inviterGid}
-// prompt (the sub_7644e0 party arm) and commits nothing until the
+// prompt (the CPSMission_OnConfirmBoxPrompt0x3393 party arm) and
+// commits nothing until the
 // target's 0x3393 {01 01} accept:
 //
 //	stray consents        -> SILENT (no outstanding invitation, and an
@@ -29,8 +30,8 @@ package party_test
 //	   (0x751A)              0xB0D5 + 0x35D6 seed, A and B get 0x3E58
 //	                         type-2 JOIN {C's masked row};
 //	A banishes C (0x7664) -> type-3 BOOTED {gid C} to all three;
-//	A (leader) leaves     -> type-1 BROKEN to A and B (the native
-//	   (0x704F)              leader-leave dissolve); registry empty;
+//	A (leader) leaves     -> type-1 BROKEN to A and B (one member
+//	   (0x704F)              would remain); registry empty;
 //	join-anyone reform    -> B leads with option bit 0x4; the NON-leader
 //	                         A extends with C successfully (prompt +
 //	                         accept both hops);
@@ -156,7 +157,7 @@ func startPartyServer(t *testing.T, dir string, createCharacters bool) e2eServer
 				ModelCodename: "CHAR_CH_MAN_ADVENTURER",
 				RaceIndex:     e2eInt64(enterworld.RaceChina),
 				Gender:        e2eInt64(enterworld.GenderMale),
-				// 513F90 refuses a proposer below level 5.
+				// The reference server refuses a proposer below level 5.
 				Level: e2eInt64(5),
 			}
 			if err := authority.CreateCharacter(e2eDivision, "test-account", seed); err != nil {
@@ -187,9 +188,7 @@ func startPartyServer(t *testing.T, dir string, createCharacters bool) e2eServer
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.Hub.SetHelloAuth(func([]byte) (transport.AdmissionIdentity, error) {
-		return transport.AdmissionIdentity{AccountID: "test-account", ShardID: "global-official"}, nil
-	})
+	srv.Hub.SetHelloAuth(entryauth.AdmissionTokenHelloAuth())
 	entryauth.NewAuthenticatedSessionFixture(t, srv.Hub)
 
 	presence := presence.NewDirectory(srv.Hub)
@@ -283,7 +282,7 @@ func nextFrame(t *testing.T, c *websocket.Conn, what string) transport.Frame {
 		if f.Opcode == transport.OpPing || f.Opcode == transport.OpPong {
 			continue
 		}
-		wiretest.NoteRead(c, f)
+		wiretest.AckRead(t, c, f)
 		return f
 	}
 }
@@ -346,6 +345,25 @@ enterWorld
 */
 func enterWorld(t *testing.T, c *websocket.Conn, charName string) {
 	t.Helper()
+	enterWorldFrames(t, c, charName)
+	// The exclusive bind and the world-bound hooks (party WorldBound
+	// included) run at the end of the game-ready handler, after the frames
+	// above. Another session's action or a direct registry read can outrun
+	// that tail, so entering the world waits for it.
+	gameReadyBarrier(t, c, "world-bound tail "+charName)
+}
+
+/*
+================
+enterWorldFrames
+
+The bind, the frozen bootstrap sequence and game-ready, without the
+drained-queue barrier: a caller expecting a world-bound frame (a resumed
+member's party re-seed) reads it before its own barrier.
+================
+*/
+func enterWorldFrames(t *testing.T, c *websocket.Conn, charName string) {
+	t.Helper()
 	sendFrame(t, c, transport.OpEnterWorld, transport.EncodeEnterWorld(
 		entryauth.NewAuthenticatedEntryFixture(t, e2eDivision, charName),
 	))
@@ -364,11 +382,6 @@ func enterWorld(t *testing.T, c *websocket.Conn, charName string) {
 	expectFrame(t, c, enterworld.OpcodeObjectListStart, "bootstrap[5]")
 	expectFrame(t, c, enterworld.OpcodeObjectListFinalize, "bootstrap[6]")
 	wiretest.ActivateWorld(t, c, "enter world "+charName)
-	// The exclusive bind and the world-bound hooks (party WorldBound
-	// included) run at the end of the game-ready handler, after the frames
-	// above. Another session's action or a direct registry read can outrun
-	// that tail, so entering the world waits for it.
-	gameReadyBarrier(t, c, "world-bound tail "+charName)
 }
 
 // gameReadyBarrier proves NOTHING is queued using a non-mutating transport
@@ -428,9 +441,9 @@ func chinaMaleRow(gid uint32, name string) party.MemberRow {
 		Name:          name,
 		ModelRefID:    1907,
 		Level:         5,
-		StatusNibbles: 0xAA,
+		StatusNibbles: 0xAB,
 		War:           domain.DefaultWorldInstance,
-		// Live rows always carry the mastery pair (0x5A1890); these seed
+		// Live rows always carry the mastery pair (reference server); these seed
 		// characters train none, so the pair is (0, 0).
 		Masteries: true,
 		Region:    0x62A8,
@@ -440,7 +453,7 @@ func chinaMaleRow(gid uint32, name string) party.MemberRow {
 	}
 }
 
-// inviteFrame renders the sub_6fd830 0x70D5 body.
+// inviteFrame renders the NetClient_SendPartyInvite70D5 0x70D5 body.
 /*
 ================
 inviteFrame
@@ -464,7 +477,8 @@ func consentFrame(button uint8) []byte {
 }
 
 // expectPartyPrompt asserts the byte-exact S->C 0x3393 prompt: {01,
-// inviterGid} - the frame the sub_7644e0 party arm opens msgbox kind 7
+// inviterGid} - the frame the CPSMission_OnConfirmBoxPrompt0x3393
+// party arm opens msgbox kind 7
 // from.
 /*
 ================
@@ -619,7 +633,8 @@ func TestPartyLaneEndToEndOverWire(t *testing.T) {
 	}
 
 	// ---- A invites B (0x70D5, exp+item share): B gets the byte-exact
-	// prompt and REFUSES (button 2, the sub_52c800 result id) - no party
+	// prompt and REFUSES (button 2, the CIFMessageBox_OnRefuseButton
+	// result id) - no party
 	// forms and NOTHING is emitted to anyone ----
 	sendFrame(t, connA, party.OpPartyInviteRequest, inviteFrame(gidB, 0x03))
 	expectPartyPrompt(t, connB, gidA, "B's proposal", 2, 3)
@@ -636,7 +651,8 @@ func TestPartyLaneEndToEndOverWire(t *testing.T) {
 	}
 
 	// ---- A re-invites B: the prompt again, B ACCEPTS (button 1, the
-	// sub_526020 result id) - the party forms and both sessions get the
+	// CIFMessageBox_OnAcceptButton result id) - the party forms and
+	// both sessions get the
 	// 0xB0D5 + 0x35D6 seed; C gets NOTHING ----
 	sendFrame(t, connA, party.OpPartyInviteRequest, inviteFrame(gidB, 0x03))
 	expectPartyPrompt(t, connB, gidA, "B's re-proposal", 2, 3)
@@ -697,8 +713,9 @@ func TestPartyLaneEndToEndOverWire(t *testing.T) {
 	sendFrame(t, connB, party.OpPartyBanishRequest, u32le(gidA))
 	gameReadyBarrier(t, connB, "post-nonleader-banish")
 
-	// ---- the LEADER leaves (0x704F): the native dissolve split -
-	// type-1 BROKEN to every member including the initiator ----
+	// ---- the LEADER leaves (0x704F) a party of two: one member would
+	// remain, so type-1 BROKEN to every member including the initiator
+	// (a larger party hands the lead on, leaderhandover_e2e_test.go) ----
 	sendFrame(t, connA, party.OpPartyLeaveRequest, nil)
 	broken := party.EncodePartyBroken3E58()
 	expectExactFrame(t, connA, party.OpPartyUpdate, broken, "A's dissolve BROKEN")
@@ -708,7 +725,8 @@ func TestPartyLaneEndToEndOverWire(t *testing.T) {
 	}
 
 	// ---- reform under B with JOIN-ANYONE (0x4): the NON-leader A may
-	// extend the party (the sub_5b78e0 dispatch gate's other arm) ----
+	// extend the party (the CIFParty_OnFormPartyClicked dispatch
+	// gate's other arm) ----
 	sendFrame(t, connB, party.OpPartyInviteRequest, inviteFrame(gidA, 0x04))
 	expectPartyPrompt(t, connA, gidB, "A's reform proposal", 2, 4)
 	sendFrame(t, connA, party.OpInvitationProposal, consentFrame(1))
@@ -827,7 +845,7 @@ func TestPartyRebindDropsStaleMembership(t *testing.T) {
 //
 //	inviter logged off    -> the accept resolves no live inviter session
 //	                         and commits nothing;
-//	second proposal       -> refused while the first waits (46F420),
+//	second proposal       -> refused while the first waits (native),
 //	                         {2, 2} to both; after a decline the retry
 //	                         prompts and commits;
 //	inviter got partied   -> a form-kind accept re-validates under the
@@ -906,7 +924,7 @@ func TestPartyConsentRaceEdges(t *testing.T) {
 	// B answers - the join-kind accept finds no party.
 	sendFrame(t, connA2, party.OpPartyJoinInviteRequest, u32le(gidB))
 	expectPartyPrompt(t, connB, gidA, "B's join proposal from A", 3, 3)
-	sendFrame(t, connA2, party.OpPartyLeaveRequest, nil) // the leader leaves: dissolve
+	sendFrame(t, connA2, party.OpPartyLeaveRequest, nil) // the leader of two leaves: dissolve
 	expectExactFrame(t, connA2, party.OpPartyUpdate, party.EncodePartyBroken3E58(), "A's dissolve BROKEN")
 	expectExactFrame(t, connC, party.OpPartyUpdate, party.EncodePartyBroken3E58(), "C's dissolve BROKEN")
 	sendFrame(t, connB, party.OpInvitationProposal, consentFrame(1))

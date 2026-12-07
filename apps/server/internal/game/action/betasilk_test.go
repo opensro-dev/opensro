@@ -14,9 +14,11 @@ package action
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -32,6 +34,10 @@ type fakeSilkWallet struct {
 	starters int
 	exists   bool
 	fail     bool
+	// progress is the persisted hour clock, shared across a simulated
+	// restart (a second BetaSilk on the same wallet).
+	progress map[string]int64
+	saves    int
 }
 
 /*
@@ -53,7 +59,7 @@ func (w *fakeSilkWallet) GrantBetaSilkStarter(_ string, starter uint32) (bool, e
 CreditBetaSilk
 ================
 */
-func (w *fakeSilkWallet) CreditBetaSilk(_ string, amount, bankCap uint32) (domain.MallBalance, bool, error) {
+func (w *fakeSilkWallet) CreditBetaSilk(account string, amount, bankCap uint32, progressMs int64) (domain.MallBalance, bool, error) {
 	if w.fail {
 		return domain.MallBalance{}, false, errors.New("credit failure")
 	}
@@ -62,7 +68,92 @@ func (w *fakeSilkWallet) CreditBetaSilk(_ string, amount, bankCap uint32) (domai
 	}
 	w.silk = min(w.silk+amount, bankCap)
 	w.exists = true
+	w.setProgress(account, progressMs)
 	return domain.MallBalance{Silk: w.silk}, true, nil
+}
+
+/*
+================
+BetaSilkProgress
+================
+*/
+func (w *fakeSilkWallet) BetaSilkProgress(account string) (int64, error) {
+	return w.progress[account], nil
+}
+
+/*
+================
+setProgress
+================
+*/
+func (w *fakeSilkWallet) setProgress(account string, earnedMs int64) {
+	if w.progress == nil {
+		w.progress = make(map[string]int64)
+	}
+	w.progress[account] = earnedMs
+}
+
+/*
+================
+SaveBetaSilkProgress
+================
+*/
+func (w *fakeSilkWallet) SaveBetaSilkProgress(account string, earnedMs int64) error {
+	w.setProgress(account, earnedMs)
+	w.saves++
+	return nil
+}
+
+/*
+================
+TestBetaSilkHourSurvivesARestart
+
+#4429: a restart mid-hour used to drop the hour, so a player under the
+cap on a day of several deploys was never paid. 40 minutes, a restart
+(a new owner on the same store), then 20 minutes completes the hour;
+the payment leaves no persisted time behind, so a further restart
+cannot pay it twice.
+================
+*/
+func TestBetaSilkHourSurvivesARestart(t *testing.T) {
+	wallet := &fakeSilkWallet{}
+	character := &domain.Character{ID: 7, Name: "Tester", AccountID: "acct"}
+	lookup := func(_ string, id int64) *domain.Character {
+		if id == character.ID {
+			return character
+		}
+		return nil
+	}
+	online := []simulation.SessionView{{DivisionID: "d", CharacterID: character.ID}}
+	now := int64(0)
+	play := func(beta *BetaSilk, minutes int) {
+		beta.Tick(now, online, lookup)
+		for range minutes {
+			now += 60 * 1000
+			beta.Tick(now, online, lookup)
+		}
+	}
+	first := NewBetaSilk(wallet, 50)
+	first.Starter(character)
+	start := wallet.silk
+	play(first, 40)
+	if wallet.progress["acct"] != 40*60*1000 || wallet.saves > 40 {
+		t.Fatalf("after 40 minutes the store holds %d ms over %d saves", wallet.progress["acct"], wallet.saves)
+	}
+	// The restart: the boot's own sessions arrive a few seconds later.
+	now += 5 * 1000
+	play(NewBetaSilk(wallet, 50), 20)
+	if wallet.silk != start+50 {
+		t.Fatalf("40 + 20 minutes across a restart paid %d silk, want 50", wallet.silk-start)
+	}
+	if wallet.progress["acct"] != 0 {
+		t.Fatalf("the paid hour left %d ms persisted", wallet.progress["acct"])
+	}
+	now += 5 * 1000
+	play(NewBetaSilk(wallet, 50), 1)
+	if wallet.silk != start+50 {
+		t.Fatalf("a second restart paid the hour again: %d silk", wallet.silk-start)
+	}
 }
 
 /*
@@ -105,7 +196,7 @@ func TestBetaSilkEarnsPerInWorldHourUpToTheCap(t *testing.T) {
 	}
 	beta.Starter(character)
 	beta.Starter(character)
-	if wallet.starters != 1 || wallet.silk != betaSilkStarter {
+	if wallet.starters != 1 || wallet.silk != betaSilkStarterSilk() {
 		t.Fatalf("starter: %d grants, silk %d", wallet.starters, wallet.silk)
 	}
 	online := []simulation.SessionView{{DivisionID: "d", CharacterID: character.ID}}
@@ -119,23 +210,28 @@ func TestBetaSilkEarnsPerInWorldHourUpToTheCap(t *testing.T) {
 	for range 59 {
 		pushed = append(pushed, tick()...)
 	}
-	if wallet.silk != betaSilkStarter || len(pushed) != 0 {
+	if wallet.silk != betaSilkStarterSilk() || len(pushed) != 0 {
 		t.Fatalf("59 minutes credited: silk %d, %d pushes", wallet.silk, len(pushed))
 	}
 	pushed = tick()
-	if wallet.silk != betaSilkStarter+50 || len(pushed) != 1 || pushed[0].OnlyCharacterID != character.ID {
+	if wallet.silk != betaSilkStarterSilk()+50 || len(pushed) != 1 || pushed[0].OnlyCharacterID != character.ID {
 		t.Fatalf("hour 1: silk %d, pushes %+v", wallet.silk, pushed)
 	}
 	var balance domain.MallBalance
 	if frame := pushed[0].Frames[0]; frame.Opcode != opMallBalance || json.Unmarshal(frame.Payload, &balance) != nil || balance.Silk != wallet.silk {
 		t.Fatalf("push: %+v", pushed[0].Frames[0])
 	}
+	// The push carries the earned half the hourly credit lands in, so
+	// the open mall's Earned figure moves with it (#4429).
+	if frame := pushed[0].Frames[0]; !strings.Contains(string(frame.Payload), `"earnedSilk":`) {
+		t.Fatalf("push lacks earnedSilk: %s", frame.Payload)
+	}
 
 	// Time away (no session in the tick) never counts.
 	now += 5 * betaSilkHourMs
 	beta.Tick(now, nil, lookup)
 	beta.Tick(now, online, lookup)
-	if wallet.silk != betaSilkStarter+50 {
+	if wallet.silk != betaSilkStarterSilk()+50 {
 		t.Fatalf("away time credited: silk %d", wallet.silk)
 	}
 
@@ -191,15 +287,33 @@ func (w *fakeSilkWallet) MallBalance(*domain.Character) (domain.MallBalance, err
 PurchaseMall
 ================
 */
-func (w *fakeSilkWallet) PurchaseMall(_ *domain.Character, cost domain.MallBalance, grant func([]domain.InventoryRow) ([]domain.InventoryRow, error)) (domain.MallBalance, error) {
+func (w *fakeSilkWallet) PurchaseMall(_ *domain.Character, cost domain.MallBalance, grant func(rows []domain.InventoryRow, earnedOnly bool) ([]domain.InventoryRow, error)) (domain.MallBalance, error) {
 	if cost.Silk > w.silk {
 		return domain.MallBalance{}, domain.MallInsufficientCurrency{}
 	}
-	if _, err := grant(nil); err != nil {
+	if _, err := grant(nil, false); err != nil {
 		return domain.MallBalance{}, err
 	}
 	w.silk -= cost.Silk
 	return domain.MallBalance{Silk: w.silk}, nil
+}
+
+/*
+================
+SilkHistory
+================
+*/
+func (w *fakeSilkWallet) SilkHistory(*domain.Character, int, int) ([]domain.SilkHistoryRow, uint32, error) {
+	return nil, 0, nil
+}
+
+/*
+================
+SilkReceived
+================
+*/
+func (w *fakeSilkWallet) SilkReceived(*domain.Character, int, int) ([]domain.SilkHistoryRow, uint32, error) {
+	return nil, 0, nil
 }
 
 /*
@@ -243,7 +357,7 @@ func TestBetaSilkCapPausesTimeUntilPurchase(t *testing.T) {
 	for minute := int64(0); minute <= 59; minute++ {
 		beta.Tick(minute*betaSilkMaxStepMs, online, lookup)
 	}
-	_, err := beta.PurchaseMall(character, domain.MallBalance{Silk: 100}, func(rows []domain.InventoryRow) ([]domain.InventoryRow, error) { return rows, nil })
+	_, err := beta.PurchaseMall(character, domain.MallBalance{Silk: 100}, func(rows []domain.InventoryRow, _ bool) ([]domain.InventoryRow, error) { return rows, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,8 +395,8 @@ func TestBetaSilkAccountCountsOnceAndPushesEverySession(t *testing.T) {
 TestBetaSilkForgetsAccountsAwayForADay
 
 An absent account keeps its partial hour; one gone for betaSilkForgetMs
-is dropped, so the map holds only recent accounts, and it starts over on
-return.
+is dropped, so the map holds only recent accounts, and on return it
+resumes the persisted time (#4429), not zero.
 ================
 */
 func TestBetaSilkForgetsAccountsAwayForADay(t *testing.T) {
@@ -304,8 +418,8 @@ func TestBetaSilkForgetsAccountsAwayForADay(t *testing.T) {
 		t.Fatalf("an account away for a day kept its clock: %d clocks", len(b.clocks))
 	}
 	b.Tick(away+betaSilkMaxStepMs, both, lookup)
-	if clock := b.clocks["account-2"]; clock == nil || clock.earnedMs != 0 {
-		t.Fatalf("a returning account kept earlier time: %+v", clock)
+	if clock := b.clocks["account-2"]; clock == nil || clock.earnedMs != betaSilkMaxStepMs {
+		t.Fatalf("a returning account lost its persisted time: %+v", clock)
 	}
 }
 
@@ -439,5 +553,60 @@ func TestParseBetaSilkActiveOnly(t *testing.T) {
 		if (err != nil) != value.bad || got != value.want {
 			t.Errorf("ParseBetaSilkActiveOnly(%q) = %t, %v; want %t", value.raw, got, err, value.want)
 		}
+	}
+}
+
+/*
+================
+TestBetaSilkStarterFollowsItsTunable
+
+A new account's wallet starts with the tunable's value read at that moment:
+700 at the default, 400 after a live change, with no restart.
+================
+*/
+func TestBetaSilkStarterFollowsItsTunable(t *testing.T) {
+	const defaultStarter = 700
+	const changedStarter = 400
+	character := &domain.Character{ID: 7, Name: "Tester", AccountID: "acct"}
+	wallet := &fakeSilkWallet{}
+	NewBetaSilk(wallet, 50).Starter(character)
+	if wallet.silk != defaultStarter || wallet.starters != 1 {
+		t.Fatalf("default starter: silk %d, %d grants, want %d", wallet.silk, wallet.starters, defaultStarter)
+	}
+	restore := tunables.Swap(tunables.Current())
+	t.Cleanup(restore)
+	if applied, err := tunables.Apply(tunables.BetaSilkStarter, "400"); err != nil || !applied {
+		t.Fatalf("live apply: applied=%v err=%v", applied, err)
+	}
+	other := &fakeSilkWallet{}
+	NewBetaSilk(other, 50).Starter(character)
+	if other.silk != changedStarter || other.starters != 1 {
+		t.Fatalf("changed starter: silk %d, %d grants, want %d", other.silk, other.starters, changedStarter)
+	}
+}
+
+/*
+================
+TestBetaSilkStarterNeverTopsUpAnExistingWallet
+
+An account that already has a wallet keeps its balance when the starter
+runs again or the setting changes: the starter only creates a missing wallet.
+================
+*/
+func TestBetaSilkStarterNeverTopsUpAnExistingWallet(t *testing.T) {
+	const existingSilk = 120
+	character := &domain.Character{ID: 7, Name: "Tester", AccountID: "acct"}
+	wallet := &fakeSilkWallet{exists: true, silk: existingSilk}
+	beta := NewBetaSilk(wallet, 50)
+	beta.Starter(character)
+	swapTunables(t, map[string]string{"SRO_MALL_STARTER_SILK": "1500"})
+	beta.Starter(character)
+	if wallet.silk != existingSilk || wallet.starters != 0 {
+		t.Fatalf("existing wallet: silk %d, %d grants, want %d and none", wallet.silk, wallet.starters, existingSilk)
+	}
+	swapTunables(t, map[string]string{"SRO_MALL_STARTER_SILK": "0"})
+	beta.Starter(character)
+	if wallet.silk != existingSilk || wallet.starters != 0 {
+		t.Fatalf("after change: silk %d, %d grants", wallet.silk, wallet.starters)
 	}
 }

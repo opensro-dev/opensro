@@ -38,6 +38,9 @@ type tauntCast struct {
 	skill               enterworld.SkillRow
 	primary             monster.Instance
 	now                 int64
+	// doors is the lane's commit pair for releaseTaunt (handlerDoors
+	// on a press, tickDoors on a tick strike); tauntVictims ignores it.
+	doors characterDoors
 }
 
 /*
@@ -49,9 +52,8 @@ as the targeted attack owner. No selection is inferred from a stale UI target.
 ================
 */
 func (rt *Runtime) acceptUntargetedTaunt(c tauntCast, cast wire.SkillAction) OpResult {
-	c.now = rt.Now().UnixMilli()
 	if cast.HasTarget || cast.HasGroundTarget || !c.skill.Threat.Only || c.skill.TargetRequired ||
-		!enterworld.CharacterAlive(c.snapshot) || !enterworld.SkillLearned(c.snapshot, c.skill.ID) || rt.Monsters == nil {
+		!enterworld.CharacterAlive(c.snapshot) || !enterworld.SkillUsable(c.snapshot, c.skill) || rt.Monsters == nil {
 		return offensiveRefusal(0x3011)
 	}
 	if rt.skillCastPostureBlocked(c.division, c.snapshot, c.now) || rt.hasOpenSkillCast(c.division, c.snapshot.Name) {
@@ -142,7 +144,7 @@ func (rt *Runtime) tauntAggression(c tauntCast) (uint32, bool) {
 ================
 releaseTaunt
 
-58E5F0 emits a normal successful result with zero HP damage. Aggression is
+The native hit outcome emits a normal successful result with zero HP damage. Aggression is
 committed through the shared link-aware hostility owner after resource debit.
 ================
 */
@@ -153,8 +155,8 @@ func (rt *Runtime) releaseTaunt(c tauntCast) (OpResult, skillCastDecision) {
 		return OpResult{}, skillCastRefused
 	}
 	var refusal uint16
-	if !rt.deps.Update(c.character, "skill-taunt", func() bool {
-		if !enterworld.CharacterAlive(c.character) || !enterworld.SkillLearned(c.character, c.skill.ID) {
+	if !c.doors.update(c.character, "skill-taunt", func() bool {
+		if !enterworld.CharacterAlive(c.character) || !enterworld.SkillUsable(c.character, c.skill) {
 			return false
 		}
 		cost, code := rt.offensivePhaseCost(c.division, c.character, c.skill, c.now, nil)

@@ -1,6 +1,6 @@
 # ===========================================================================
 # source-linux.yml - prove release inputs on a clean Linux checkout.
-# These checks need no extracted game data or deployment credentials. Asset
+# These checks need no game data or deployment credentials. Asset
 # verification remains in the full client check on a licensed asset workspace.
 # The full Go gate (check_go_server.mjs) runs here, once: Linux runners build
 # and restore the Go cache several times faster than Windows ones, and a
@@ -31,19 +31,35 @@ jobs:
       client: ${{ steps.diff.outputs.client }}
       server: ${{ steps.diff.outputs.server }}
     steps:
+      # The base branch's gate selector: a pull request cannot narrow which
+      # jobs prove it by editing the selector or the input sets it reads.
+      # fsUtils.mjs is listed at both homes (scripts/lib since #5072, before
+      # that scripts/build/shared): the base may be either, and a sparse path
+      # the base lacks is skipped.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          sparse-checkout: |
+            scripts/checks/changed_gates.mjs
+            scripts/lib/inputSets.mjs
+            scripts/data/input-sets.json
+            scripts/lib/fsUtils.mjs
+            scripts/build/shared/fsUtils.mjs
+            scripts/build/shared/textOrder.mjs
+          sparse-checkout-cone-mode: false
       - id: diff
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          if [ -z "$PR" ]; then printf 'client=true\nserver=true\n' >> "$GITHUB_OUTPUT"; exit 0; fi
-          files=$(gh api "repos/${{ github.repository }}/pulls/$PR/files" --paginate --jq '.[].filename')
-          # Shared inputs (workflows, lockfile, task runner) affect both sides.
-          shared='^(\.github/|pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|scripts/tasks/)'
-          match() { printf '%s\n' "$files" | grep -qE "$1|$shared" && echo true || echo false; }
-          echo "client=$(match '^(apps/client-next/|packages/)')" >> "$GITHUB_OUTPUT"
-          # The Go gate also reads the pipeline paths and its own scripts.
-          echo "server=$(match '^(apps/server/|scripts/checks/(check_go_server|checkStamps)\.mjs|scripts/build/world/paths\.mjs)')" >> "$GITHUB_OUTPUT"
+          # A push to main, or a base from before the selector, runs every gate.
+          if [ -z "$PR" ] || [ ! -f scripts/checks/changed_gates.mjs ]; then
+            printf 'client=true\nserver=true\n' >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # One list of what each gate reads (scripts/data/input-sets.json),
+          # the same one the local stamps and the release graph key on.
+          gh api "repos/${{ github.repository }}/pulls/$PR/files" --paginate --jq '.[].filename' |
+            node scripts/checks/changed_gates.mjs >> "$GITHUB_OUTPUT"
 
   client-source:
     needs: changes
@@ -61,7 +77,36 @@ jobs:
       - name: Require dependency inputs to remain unchanged
         run: git diff --exit-code HEAD -- pnpm-lock.yaml pnpm-workspace.yaml package.json ':(glob)apps/*/package.json'
       - name: Verify client without generated retail assets
-        run: node apps/client-next/tools/check.mjs --source
+        # The tight test budgets bind where the profile was measured
+        # (docs/agents/client-test-profile.md); the runner's defaults
+        # stay loose for the unmeasured full lane (#2929).
+        env:
+          SRO_TEST_FILE_BUDGET_MS: "20000"
+          SRO_TEST_SUITE_BUDGET_MS: "300000"
+        run: node apps/client-next/tools/check/run.mjs --source=gates
+
+  # Every runtime test file that reads no built asset (ops #335 row 1: the
+  # lane ran a hand-picked 17 of 766, so the rest regressed unseen until a
+  # release build). Its own runner: beside the typechecks on one two-core
+  # runner the ~600 test processes took the job from 87-132 s to 220-230 s.
+  client-runtime:
+    needs: changes
+    if: needs.changes.outputs.client == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@24
+          require-lockfile: true
+      - name: Run the asset-free runtime tests
+        env:
+          SRO_TEST_FILE_BUDGET_MS: "20000"
+          SRO_TEST_SUITE_BUDGET_MS: "300000"
+        run: node apps/client-next/tools/check/run.mjs --source=runtime
 
   # The repository source policies that cover server files too. source-check
   # (check.yml) skips a server-only pull request, so without this job such a
@@ -84,40 +129,64 @@ jobs:
       # One step per gate (the task runner takes one task), each run even
       # after an earlier one fails so a pull request sees every problem.
       - name: Source size
-        run: node scripts/task.mjs check:source-size
+        run: node scripts/tasks/task.mjs check:source-size
       - name: Source encoding
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:source-encoding
+        run: node scripts/tasks/task.mjs check:source-encoding
+      - name: Doc links
+        if: ${{ !cancelled() }}
+        run: node scripts/tasks/task.mjs check:doc-links
       - name: Generated root
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:generated-root
+        run: node scripts/tasks/task.mjs check:generated-root
+      - name: Python imports
+        if: ${{ !cancelled() }}
+        run: node scripts/tasks/task.mjs check:python-imports
       - name: Shared fixtures
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:shared-fixtures
+        run: node scripts/tasks/task.mjs check:shared-fixtures
+      # The whole-tree citation ledger: a server-only change that moves a
+      # ledgered line into another file must fail here, since source-check
+      # skips server-only pull requests.
+      - name: Server citations
+        if: ${{ !cancelled() }}
+        run: node scripts/tasks/task.mjs check:server-citations
+      # The plane owner (#1646): on the server only simulation and movement
+      # plane.go may read the dungeon region bit; #1906 slipped one past.
+      - name: Plane branches
+        if: ${{ !cancelled() }}
+        run: node scripts/tasks/task.mjs check:plane-branches
       # Both check generated server outputs against their sources: the
       # compiled quest package (internal/game/quest) and the loot catalogs
       # (internal/game/item/loot/.generated). Standard-library Python only.
       - name: Compiled quests
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:compiled-quests
+        run: node scripts/tasks/task.mjs check:compiled-quests
+      - name: Forgotten World quests
+        if: ${{ !cancelled() }}
+        run: node scripts/tasks/task.mjs check:forgotten-world-quests
       - name: Loot catalog
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:loot-catalog
+        run: node scripts/tasks/task.mjs check:loot-catalog
       # The client's pet design module against the server's design JSON.
       - name: Pet design
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:pet-design
-      # ops/release's receivers and compatibility.json are server files; on
-      # Linux this also runs the POSIX-only tests Windows skips.
+        run: node scripts/tasks/task.mjs check:pet-design
+      # The client protocol against config/compatibility.json, the release
+      # declaration the server ships.
       - name: Release
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:release
+        run: node scripts/tasks/task.mjs check:release
 
   server-source:
     needs: changes
     if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # Every Go command of the job compiles with -trimpath, as the gate's
+      # own steps do (scripts/lib/goEnvironment.mjs): one build-cache key.
+      GOFLAGS: -trimpath
     # The Go gate spread over four runners: on one 4-core runner its steps
     # fought for the CPU (race 271 s). Each shard gets the whole machine.
     strategy:
@@ -176,7 +245,7 @@ jobs:
   # failed, or was skipped although this pull request's files needed it.
   gate-summary:
     name: gate-summary (linux)
-    needs: [changes, client-source, server-policy, server-source]
+    needs: [changes, client-source, client-runtime, server-policy, server-source]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -187,6 +256,7 @@ jobs:
           CLIENT: ${{ needs.changes.outputs.client }}
           SERVER: ${{ needs.changes.outputs.server }}
           CLIENT_SOURCE: ${{ needs.client-source.result }}
+          CLIENT_RUNTIME: ${{ needs.client-runtime.result }}
           SERVER_POLICY: ${{ needs.server-policy.result }}
           SERVER_SOURCE: ${{ needs.server-source.result }}
         run: |
@@ -202,6 +272,7 @@ jobs:
             esac
           }
           need client-source "$CLIENT_SOURCE" "$CLIENT"
+          need client-runtime "$CLIENT_RUNTIME" "$CLIENT"
           need server-policy "$SERVER_POLICY" "$SERVER"
           need server-source "$SERVER_SOURCE" "$SERVER"
           exit $failed

@@ -16,9 +16,21 @@ creation anchor (ginterface GDR_TIMER_WND) and the digit-texture
 mapping are pinned in foundation/ui/flagwar-timer-plate.ts. The
 carrier's interaction-state-5 model waits on the entity lane.
 
+#2279: UIIT_MSG_FLAGWAR_GO_TO_REVIVAL (the death box's first-button
+label at 52ff1b) is dormant natively: the branch tests the marker at
+0xCE883C against 0xFF, and a write census of that address finds no
+reachable writer that stores anything but 0xFF, so the native death
+box never offers it. The port does not print it either; row 2 of
+#2279 is closed dormant (PR #2428). UIIT_MSG_FLAGWAR_GO_TO_ZONE is
+not printed: natively it follows accepting a type-3 go-to-zone
+confirm, whose accept sends request 0x7538 (5260de/526107); the port
+enters by server teleport instead, so the confirm, the request and
+the line are one feature, tracked as its own issue (#2426).
+
 ===========================================================================
 */
 import type { SystemNotice } from "./system-notices";
+import { viewOf } from "@/engine/foundation/binary/byte-view";
 
 // The reference server's register handler refuses below level 20; the talk row
 // hides the same way (0x5d3630 reads player+0x820 >= 0x14).
@@ -67,7 +79,7 @@ A trailing name field: u16 count, then that many single-byte characters.
 */
 function flagWarName( p: Uint8Array, offset: number ): string {
 	if ( p.length < offset + 2 ) throw Error( "Truncated flag-war name" );
-	const n = new DataView( p.buffer, p.byteOffset, p.byteLength ).getUint16( offset, true );
+	const n = viewOf( p ).getUint16( offset, true );
 	if ( p.length !== offset + 2 + n ) throw Error( "Invalid flag-war name length" );
 	let name = "";
 	for ( let i = 0; i < n; i++ ) name += String.fromCharCode( p[offset + 2 + i]! );
@@ -87,7 +99,7 @@ export function decodeFlagWarEvent( p: Uint8Array ): FlagWarEvent | null {
 	if ( !p.length ) throw Error( "Empty flag-war event" );
 	const tag = p[0]!;
 	if ( tag !== 0xff ) {
-		const view = new DataView( p.buffer, p.byteOffset, p.byteLength );
+		const view = viewOf( p );
 		switch ( tag ) {
 			case 0x02:
 				if ( p.length !== 1 ) throw Error( "Invalid flag-war standby length" );
@@ -139,7 +151,7 @@ export function decodeFlagWarEvent( p: Uint8Array ): FlagWarEvent | null {
 			return { type: "pickupTheirs" };
 		case 0x0b: {
 			if ( p.length < 8 ) throw Error( "Truncated flag-war master key" );
-			const view = new DataView( p.buffer, p.byteOffset, p.byteLength );
+			const view = viewOf( p );
 			return {
 				type: "masterKey",
 				gid: view.getUint32( 2, true ),
@@ -154,7 +166,7 @@ export function decodeFlagWarEvent( p: Uint8Array ): FlagWarEvent | null {
 			if ( p.length !== 6 ) throw Error( "Invalid flag-war elapsed length" );
 			return {
 				type: "elapsed",
-				ms: new DataView( p.buffer, p.byteOffset, p.byteLength ).getUint32( 2, true )
+				ms: viewOf( p ).getUint32( 2, true )
 			};
 		case 0x0f:
 			if ( p.length !== 2 ) throw Error( "Invalid flag-war flag drop length" );

@@ -3,7 +3,7 @@
 
 fortress_staff.go - atomic fortress employment and payment
 
-632100 tests gold before guild points. Database completion 623DF9 sets the
+The server's staff hire tests gold before guild points. Database completion sets the
 staff flags and charges 3000 GP and 30000 gold before acknowledging.
 
 ===========================================================================
@@ -11,7 +11,8 @@ staff flags and charges 3000 GP and 30000 gold before acknowledging.
 package store
 
 import (
-	"encoding/json"
+	"time"
+
 	"opensro.online/server/internal/domain"
 )
 
@@ -67,34 +68,36 @@ func (door storeFortressDoor) HireFortressStaff(division string, record domain.F
 	gold := *actor.Gold - domain.FortressStaffGold
 	next.Gold = &gold
 	guild.GP -= domain.FortressStaffGP
-	raw, err := json.Marshal(record)
-	if err != nil {
-		return 2, err
-	}
-	tx, err := s.beginTxLocked()
+	// The hire is a fortress NPC employment spend (#3917): its history
+	// row rides this transaction and is published to the map with the
+	// guild row after the commit, the door's copies-first shape.
+	key := guildKey{division: division, guildID: guildID}
+	history := domain.GuildGPHistoryPrepend(s.guildGPHistory[key], domain.GuildGPHistoryEntry{
+		CharacterID: actorID, Name: actor.Name, Amount: domain.FortressStaffGP,
+		Category: domain.GuildGPHistoryNPCEmployment, AtMs: time.Now().UnixMilli()})
+	tx, err := s.beginCharacterTxLocked("fortress-staff")
 	if err != nil {
 		return 2, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err = upsertCharacterTx(tx, division, &next); err != nil {
+	if err = tx.upsertCharacter(division, &next); err != nil {
 		return 2, err
 	}
-	settle, err := s.ledgerOwnTxLocked(tx, "fortress-staff", division, actor, gold)
-	if err != nil {
+	if err = replaceGuildTx(tx.Tx, division, guildID, guild, s.guildMembers[division][guildID], &s.residues); err != nil {
 		return 2, err
 	}
-	if err = replaceGuildTx(tx, division, guildID, guild, s.guildMembers[division][guildID]); err != nil {
+	if err = replaceGuildGPHistoryTx(tx.Tx, division, guildID, history); err != nil {
 		return 2, err
 	}
-	if _, err = tx.Exec("INSERT INTO fortresses (division, fortress_id, record) VALUES (?, ?, ?) ON CONFLICT(division, fortress_id) DO UPDATE SET record = excluded.record", division, record.FortressID, string(raw)); err != nil {
+	if err = upsertFortressTx(tx.Tx, division, record); err != nil {
 		return 2, err
 	}
 	if err = tx.Commit(); err != nil {
 		return 2, err
 	}
 	actor.Gold = &gold
-	settle()
 	s.guilds[division][guildID] = guild
+	s.publishGuildGPHistoryLocked(key, history)
 	s.recordWriteSuccessLocked()
 	return 0, nil
 }

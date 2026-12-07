@@ -38,7 +38,8 @@ over auth, domain, store, and the dependency-free readiness gate. The
 privatepath leaf is shared only by the two packages that own service-private
 files: store and transport. The latency leaf (fixed-bucket histograms) is
 shared by the same two: transport times handlers and ticks with it, store its
-authority lock.
+authority lock. The jsonscratch leaf (a reusable JSON encode buffer) is
+dependency-free; store encodes its commit records through it.
 ================================================================================
 */
 
@@ -69,29 +70,62 @@ func TestCorePackageBoundaries(t *testing.T) {
 	// identity table the monster catalog maps tomb rows through, and the
 	// world catalogue derives its registered definitions from.
 	checkPackageImports(t, root, modulePath, "internal/game/world/pharaohtomb", nil, false)
+	// The temple band worlds (port-only): the same leaf shape again.
+	checkPackageImports(t, root, modulePath, "internal/game/world/temple", nil, false)
+	// The Arabia dungeon world (port-only): the same leaf shape again.
+	checkPackageImports(t, root, modulePath, "internal/game/world/arabia", nil, false)
+	// The Jupiter worlds (port-only): the same leaf shape again.
+	checkPackageImports(t, root, modulePath, "internal/game/world/jupiter", nil, false)
+	// The Pharaoh Temple (port-only, the job temple): the switch and the
+	// identity table the portal catalogue and the movement authority ask.
+	// Its dependencies are world's dependency-free plane geometry, which
+	// owns how a dungeon id becomes a region (world.DungeonRegionID), and
+	// the schedule row type (world/schedule, time alone), in which the
+	// sanctum pairs' windows are written as the Roc's are.
+	checkPackageImports(t, root, modulePath, "internal/game/world/pharaohtemple", map[string]bool{
+		modulePath + "/internal/game/world":          true,
+		modulePath + "/internal/game/world/schedule": true,
+	}, false)
+	// The Muhan wave worlds (port-only): the same leaf shape again.
+	checkPackageImports(t, root, modulePath, "internal/game/world/muhan", nil, false)
+	// The export-world admission index (port-only): the same leaf shape again.
+	checkPackageImports(t, root, modulePath, "internal/game/world/exportworld", nil, false)
 	checkPackageImports(t, root, modulePath, "internal/game/world/monster", map[string]bool{
-		modulePath + "/internal/domain":                 true,
-		modulePath + "/internal/game/world":             true,
-		modulePath + "/internal/game/world/alexandria":  true,
-		modulePath + "/internal/game/world/pharaohtomb": true,
-		modulePath + "/internal/data/texttable":         true,
-		modulePath + "/internal/game/abnormal":          true,
-		modulePath + "/internal/game/paramkeeper":       true,
+		modulePath + "/internal/domain":                   true,
+		modulePath + "/internal/game/world":               true,
+		modulePath + "/internal/game/world/alexandria":    true,
+		modulePath + "/internal/game/world/pharaohtomb":   true,
+		modulePath + "/internal/game/world/pharaohtemple": true,
+		modulePath + "/internal/game/world/temple":        true,
+		modulePath + "/internal/game/world/arabia":        true,
+		modulePath + "/internal/game/world/jupiter":       true,
+		modulePath + "/internal/game/world/exportworld":   true,
+		modulePath + "/internal/game/world/muhan":         true,
+		modulePath + "/internal/data/texttable":           true,
+		modulePath + "/internal/game/abnormal":            true,
+		modulePath + "/internal/game/paramkeeper":         true,
 	}, false)
 	checkPackageImports(t, root, modulePath, "internal/game/item/wire", map[string]bool{
 		modulePath + "/internal/domain": true,
 	}, true)
 	checkPackageImports(t, root, modulePath, "internal/security/auth", map[string]bool{
-		modulePath + "/internal/domain": true,
+		modulePath + "/internal/domain":             true,
+		modulePath + "/internal/platform/sqlitecol": true,
 	}, true)
 	checkPackageImports(t, root, modulePath, "internal/security/workload", nil, true)
 	checkPackageImports(t, root, modulePath, "internal/platform/readiness", nil, false)
 	checkPackageImports(t, root, modulePath, "internal/platform/latency", nil, false)
+	checkPackageImports(t, root, modulePath, "internal/platform/jsonscratch", nil, false)
+	checkPackageImports(t, root, modulePath, "internal/platform/pacer", nil, false)
+	// The additive column migration every SQLite owner shares: a leaf.
+	checkPackageImports(t, root, modulePath, "internal/platform/sqlitecol", nil, false)
 	checkPackageImports(t, root, modulePath, "internal/data/store", map[string]bool{
 		modulePath + "/internal/domain":                 true,
 		modulePath + "/internal/domain/charactervitals": true,
+		modulePath + "/internal/platform/jsonscratch":   true,
 		modulePath + "/internal/platform/latency":       true,
 		modulePath + "/internal/platform/privatepath":   true,
+		modulePath + "/internal/platform/sqlitecol":     true,
 	}, true)
 	checkPackageImports(t, root, modulePath, "internal/transport", map[string]bool{
 		modulePath + "/internal/platform/latency":     true,
@@ -102,6 +136,7 @@ func TestCorePackageBoundaries(t *testing.T) {
 		modulePath + "/internal/domain/charactervitals": true,
 		modulePath + "/internal/security/auth":          true,
 		modulePath + "/internal/platform/readiness":     true,
+		modulePath + "/internal/platform/pacer":         true,
 		modulePath + "/internal/data/store":             true,
 		modulePath + "/internal/game/world/worldarea":   true,
 		modulePath + "/internal/releaseprotocol":        true,

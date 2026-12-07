@@ -137,12 +137,117 @@ test("a visitor sees the offers, buys one into the bag, and the owner gives it u
 	const owner = { ...stall.emptyStall(), phase: /** @type {const} */ ("owner"), owner: LOCAL, offers: state.offers };
 	const sold = defined( stall.stallFrame( owner, frame( 0x3260, [ 3, 2, ...u16( 3 ), 66, 111, 98, 0xff ] ), ctx ) );
 	assert.deepEqual( sold.give, [ { bagSlot: 20, quantity: 5 } ] );
-	assert.equal( sold.message?.key, "UIIT_MSG_STREET_STORE_SELL_COMMODITY" );
-	assert.equal( sold.message?.args[0], "Bob" );
+	assert.deepEqual( sold.messages?.map( m => m.key ), [ "UIIT_MSG_STREET_STORE_SELL_COMMODITY" ] );
+	assert.equal( sold.messages?.[0]?.args[0], "Bob" );
 	assert.equal( sold.state.offers.length, 0 );
 	// 74F8F0: the stall closing under a visitor closes the window.
 	state = defined( stall.stallFrame( state, frame( 0x33d1, [ ...u32( OWNER ), 0 ] ), ctx ) ).state;
 	assert.equal( state.phase, "none" );
+});
+
+test("the stall open/close lines print ahead of the registration line (751A60)", () => {
+	const owner = { ...stall.emptyStall(), phase: /** @type {const} */ ("owner"), owner: LOCAL };
+	const registered = defined( stall.stallFrame( owner, frame( 0xb1a8, [ 1, 5, 1, 1 ] ), ctx ) );
+	assert.equal( registered.state.open, true );
+	assert.equal( registered.state.networkRegistered, true );
+	assert.deepEqual( registered.messages, [
+		{ key: "UIIT_STT_STALL_CONDITION_START", args: [] },
+		{ key: "UIIT_MSG_WARENETWORK_REGIST_SUCCESS", args: [] }
+	] );
+	// Opening without registering prints only the state line; closing
+	// prints the END line; other ware codes add no register line.
+	for (
+		const c of [
+			{ edit: [ 1, 5, 1, 0 ], key: "UIIT_STT_STALL_CONDITION_START" },
+			{ edit: [ 1, 5, 1, 2 ], key: "UIIT_STT_STALL_CONDITION_START" },
+			{ edit: [ 1, 5, 0, 1 ], key: "UIIT_STT_STALL_CONDITION_END" }
+		]
+	) {
+		assert.deepEqual( defined( stall.stallFrame( owner, frame( 0xb1a8, c.edit ), ctx ) ).messages, [
+			{ key: c.key, args: [] }
+		] );
+	}
+});
+
+test("the stall's own lines print in its chat module, in order, once", () => {
+	const visit = frame( 0xb61f, [
+		1,
+		...u32( OWNER ),
+		...wstr( "Welcome" ),
+		1,
+		0,
+		...offer( 2, 20, 5, 300 ),
+		0xff,
+		0
+	] );
+	const seen = defined( stall.stallFrame( stall.emptyStall(), visit, ctx ) ).state;
+	/** @type {import("../../src/engine/foundation/gameplay/stall.ts").StallState} */
+	let owner = { ...stall.emptyStall(), phase: "owner", owner: LOCAL, offers: seen.offers };
+	const box = hud.createStallHud();
+	box.observeChat( owner, [] );
+	owner = defined( stall.stallFrame( owner, frame( 0xb1a8, [ 1, 5, 1, 0 ] ), ctx ) ).state;
+	box.observeChat( owner, [] );
+	const said = { sequence: 1, channel: 9, name: "Bob", text: "hi", outgoing: false };
+	box.observeChat( owner, [ said ] );
+	// The wire offer carries no display name; the sale line takes it from
+	// the reference names the bag uses.
+	const named = { ...ctx, names: new Map( [ [ POTION, "HP Recovery Herb" ] ] ) };
+	owner = defined( stall.stallFrame( owner, frame( 0x3260, [ 3, 2, ...u16( 3 ), 66, 111, 98, 0xff ] ), named ) )
+		.state;
+	box.observeChat( owner, [ said ] );
+	// A later snapshot of the same state appends nothing again.
+	assert.deepEqual( box.observeChat( structuredClone( owner ), [ said ] ), { cleared: false, appended: false } );
+	assert.deepEqual(
+		box.messages().map( entry => entry.kind === "chat" ? entry.line.text : entry.line.key ),
+		[ "UIIT_STT_STALL_CONDITION_START", "hi", "UIIT_MSG_STREET_STORE_SELL_COMMODITY" ]
+	);
+	const sale = box.messages()[2];
+	assert.deepEqual( sale?.kind === "system" ? sale.line.args : null, [ "Bob", "HP Recovery Herb" ] );
+	// A fresh stall starts an empty log whose sequence keeps growing, so a
+	// window that never saw the empty phase still prints its first line.
+	const reopened = defined( stall.stallFrame( owner, frame( 0xb049, [ 1 ] ), ctx ) ).state;
+	assert.deepEqual( reopened.log, [] );
+	const opened = defined( stall.stallFrame( reopened, frame( 0xb1a8, [ 1, 5, 1, 0 ] ), ctx ) ).state;
+	assert.deepEqual( opened.log.map( line => line.sequence ), [ owner.logSequence + 1 ] );
+	// Only the owner reads the sale line; a visitor's log stays empty.
+	const visitor = defined( stall.stallFrame( seen, frame( 0x3260, [ 3, 2, ...u16( 3 ), 66, 111, 98, 0xff ] ), ctx ) )
+		.state;
+	assert.deepEqual( visitor.log, [] );
+});
+
+test("a network sale prints the commission under the sale line", () => {
+	const soldAt = ( /** @type {number} */ price ) => {
+		const visit = frame( 0xb61f, [
+			1,
+			...u32( OWNER ),
+			...wstr( "Welcome" ),
+			1,
+			0,
+			...offer( 2, 20, 5, price ),
+			0xff,
+			1,
+			...u32( 7 )
+		] );
+		const seen = defined( stall.stallFrame( stall.emptyStall(), visit, ctx ) ).state;
+		const owner = {
+			...stall.emptyStall(),
+			phase: /** @type {const} */ ("owner"),
+			owner: LOCAL,
+			offers: seen.offers
+		};
+		return defined( stall.stallFrame( owner, frame( 0x3260, [ 4, 2, ...u16( 3 ), 66, 111, 98, 0xff ] ), ctx ) );
+	};
+	const sold = soldAt( 250_000 );
+	assert.deepEqual( sold.messages?.map( m => m.key ), [
+		"UIIT_MSG_WARENETWORK_BUY_SUCCESS",
+		"UIIT_MSG_WARENETWORK_CHARGE"
+	] );
+	assert.equal( sold.messages?.[1]?.args[0], "2,500" );
+	// One percent floored, clamped to [1, 100000].
+	assert.equal( soldAt( 50 ).messages?.[1]?.args[0], "1" );
+	assert.equal( soldAt( 20_000_000 ).messages?.[1]?.args[0], "100,000" );
+	// A free network sale prints no commission line.
+	assert.deepEqual( soldAt( 0 ).messages?.map( m => m.key ), [ "UIIT_MSG_WARENETWORK_BUY_SUCCESS" ] );
 });
 
 test("a visitor still receives the purchase when the sold notice lands first", () => {

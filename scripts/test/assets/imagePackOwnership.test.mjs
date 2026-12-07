@@ -14,21 +14,41 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { collectAssetPackGroups } from "../../build/assetPackGroups.mjs";
+import { imagePackGroup } from "../../build/assetPackOwnership.mjs";
 import { LOOSE_FAMILIES } from "../../build/families/looseFamilies.mjs";
 import { publicIndex } from "../../../apps/client-next/tools/beta/policy.mjs";
 import { ASSET_PACK_VERSION } from "../../build/shared/packFormat.mjs";
+import { effectProgramFile } from "../../../apps/client-next/src/engine/foundation/assets/effect-programs.ts";
 
 test("focused publishers give new images their full-build group", () => {
 	const particle = "/assets/images/Particles_extracted/textures/new.texture";
 	for ( const family of [ "effect", "entity-bsr" ] ) {
 		assert.equal( LOOSE_FAMILIES[family].defaultGroup( particle, {} ), "particle-textures", family );
-		assert.equal( LOOSE_FAMILIES[family].defaultGroup( "/assets/effects/programs.json.gz", {} ), "game-data" );
+		assert.equal( LOOSE_FAMILIES[family].defaultGroup( "/assets/skill/effectRecords.json.gz", {} ), "game-data" );
+		assert.equal(
+			LOOSE_FAMILIES[family].defaultGroup( effectProgramFile( "battle/hit.efp" ), {} ),
+			"game-data"
+		);
 	}
 	assert.equal( LOOSE_FAMILIES["entity-bsr"].defaultGroup( "/assets/skillfx/new.glb", {} ), "game-models" );
 	assert.equal(
 		LOOSE_FAMILIES["slot-effect"].defaultGroup( "/assets/images/Media_extracted/icon/new.png", {} ),
 		"ui-icons"
 	);
+});
+
+test("every minimap tile is a mission-minimap image, whichever step published it", () => {
+	assert.equal( imagePackGroup( "/assets/images/Media_extracted/minimap/12x93.png" ), "mission-minimap" );
+	assert.equal(
+		imagePackGroup( "/assets/images/Media_extracted/minimap_d/jinsi/qt_a01_floor01_126x125.png" ),
+		"mission-minimap"
+	);
+	assert.equal( imagePackGroup( "/assets/images/Media_extracted/interface/minimap/frame.png" ), "game-images" );
+});
+
+test("each texture variant set owns its lazy group", () => {
+	assert.equal( imagePackGroup( "/assets/texture-variants/astc/world/x.texture" ), "texture-variants-astc" );
+	assert.equal( imagePackGroup( "/assets/texture-variants/bc7/world/x.texture" ), "texture-variants-bc7" );
 });
 
 test("new dungeon textures do not inherit the provider's data group", () => {
@@ -49,6 +69,8 @@ test("image collection folds family paths and preserves explicit owners", async 
 		[ "/assets/images/particles_extracted/TEXTURES/spark.png", "particle-textures" ],
 		[ "/assets/images/media_extracted/ICON/preload.png", "native-ui" ],
 		[ "/assets/images/map_extracted/TILE2D/minimap.png", "mission-minimap" ],
+		// A tile no explicit list names (the later client's tomb floors): the path rule.
+		[ "/assets/images/media_extracted/minimap_d/jinsi/qt_a01_floor01_126x125.png", "mission-minimap" ],
 		[ "/assets/images/media_extracted/interface/chrome.png", "game-images" ],
 		[ "/assets/world/outdoor/ground.texture", "outdoor-world" ]
 	] );

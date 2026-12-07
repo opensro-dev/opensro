@@ -31,6 +31,28 @@ export function guideBootstrap(value:unknown):GuideState|undefined {
  if(country!==0&&country!==1)throw Error('Missing guide country authority');
  return {seenMask:mask,event:0,country};
 }
+// Port-only beginner bubbles (#5735): the same 21 event articles under
+// their own seen mask, so a bubble never repeats after a relog. The popup
+// lane below (0x707b) never shares these bits.
+export interface BubbleGuideState {readonly seenMask:number;}
+// All 21 guide event articles' bits set; higher bits are refused so the
+// stored mask always survives the server's 21-bit article mask exactly.
+const BUBBLE_GUIDE_ARTICLE_BITS=0x1fffff;
+// Port-only ack (no native wire claimed): [u64le seenMask], no reply.
+const BUBBLE_GUIDE_ACK_OPCODE=0x7fde;
+export function bubbleGuideBootstrap(value:unknown):BubbleGuideState|undefined {
+ const mask=(value as {bubbleGuideStateMask?:unknown}).bubbleGuideStateMask;
+ if(mask===undefined)return undefined;
+ if(typeof mask!=='number'||!Number.isInteger(mask)||mask<0||mask>BUBBLE_GUIDE_ARTICLE_BITS)throw Error('Invalid bubble-guide mask');
+ return {seenMask:mask};
+}
+// No response packet exists: retain accepted state only after enqueue succeeds.
+export function dismissBubbleGuide(state:BubbleGuideState,event:number):{state:BubbleGuideState;frame:WireFrame}|null {
+ if(!Number.isInteger(event)||event<1||event>21)throw Error('Invalid bubble-guide event');
+ const bit=1<<(event-1);if(state.seenMask&bit)return null;
+ const seenMask=state.seenMask|bit,payload=new Uint8Array(8);new DataView(payload.buffer).setBigUint64(0,BigInt(seenMask),true);
+ return {state:{seenMask},frame:{opcode:BUBBLE_GUIDE_ACK_OPCODE,payload}};
+}
 // CICPlayer::EvalEventGuideState 863A00: bits are event ID minus one.
 // No response packet exists: retain accepted state only after enqueue succeeds.
 export function revealGuide(state:GuideState,event:number):{state:GuideState;frame:WireFrame}|null {

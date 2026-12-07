@@ -13,8 +13,9 @@ infinity sign instead, drawn in the same pixel style as the digits.
 import type { InventoryItem } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { isPetGearRef } from "@/engine/foundation/gameplay/inventory-item";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
-const ROOT = "/assets/images/Media_extracted/interface/item_number/item_number_";
+const ROOT = "Media/interface/item_number/item_number_";
 // Each digit sprite is a 4x7 white glyph on a 5x8 black backing.
 const DIGIT_STEP = 5;
 const DIGIT_SIZE = 8;
@@ -85,6 +86,19 @@ function infinityQuads( r: UiRect, clip: UiRect ): UiQuad[] {
 
 /*
 ================
+itemCountArt
+
+Every count sprite a slot can draw (itemCountQuads): the ten digits.
+The warm set holds them from world entry, so a stack's first window
+never waits on its count (window-warm.ts).
+================
+*/
+export function itemCountArt(): string[] {
+	return Array.from( { length: 10 }, ( _, digit ) => nativeImage( ROOT + digit + ".ddj" ) );
+}
+
+/*
+================
 itemCountQuads
 
 The count sprites for a slot, or the infinity sign for an unlimited item.
@@ -105,7 +119,7 @@ export function itemCountQuads(
 			rect: [ x, r[1] + DIGIT_TOP, DIGIT_SIZE, DIGIT_SIZE ],
 			clip,
 			color: [ 1, 1, 1, 1 ],
-			texture: ROOT + digits[i] + ".png",
+			texture: nativeImage( ROOT + digits[i] + ".ddj" ),
 			uv: [ 0, 0, 1, 1 ]
 		} );
 	}

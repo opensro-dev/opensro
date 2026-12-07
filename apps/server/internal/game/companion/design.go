@@ -56,28 +56,14 @@ PetDef
 ================
 */
 type PetDef struct {
-	HealthByLevel       []PetHealth `json:"healthByLevel"`
-	Name                string      `json:"name"`
-	Role                string      `json:"role"`
-	CodenamePrefix      string      `json:"codenamePrefix"`
-	HPPercent           float64     `json:"hpPercent"`
-	PhysicalPercent     float64     `json:"physicalPercent"`
-	MagicalPercent      float64     `json:"magicalPercent"`
-	DefensePercent      float64     `json:"defensePercent"`
-	MagicDefensePercent float64     `json:"magicDefensePercent"`
-	MagicPrimary        bool        `json:"magicPrimary"`
-}
-
-/*
-================
-PetHealth
-
-An authored survival benchmark; intermediate levels interpolate.
-================
-*/
-type PetHealth struct {
-	Level uint8  `json:"level"`
-	HP    uint32 `json:"hp"`
+	Name                string  `json:"name"`
+	Role                string  `json:"role"`
+	CodenamePrefix      string  `json:"codenamePrefix"`
+	PhysicalPercent     float64 `json:"physicalPercent"`
+	MagicalPercent      float64 `json:"magicalPercent"`
+	DefensePercent      float64 `json:"defensePercent"`
+	MagicDefensePercent float64 `json:"magicDefensePercent"`
+	MagicPrimary        bool    `json:"magicPrimary"`
 }
 
 /*
@@ -121,16 +107,18 @@ type GearItem struct {
 }
 
 type GearDegree struct {
-	ProcDamage  uint32     `json:"procDamage"`
-	Degree      int        `json:"degree"`
-	MinPetLevel uint8      `json:"minPetLevel"`
-	DropChance  float64    `json:"dropChance"`
-	MagicChance float64    `json:"magicChance"`
-	RareChance  float64    `json:"rareChance"`
-	RareWeights []float64  `json:"rareWeights"`
-	MaxBlues    int        `json:"maxBlues"`
-	RollFloor   float64    `json:"rollFloor"`
-	Items       []GearItem `json:"items"`
+	// Chain, Blizzard, Fire ranges; poison retains ProcDamage.
+	ProcRanges  [3][2]uint32 `json:"procRanges"`
+	ProcDamage  uint32       `json:"procDamage"`
+	Degree      int          `json:"degree"`
+	MinPetLevel uint8        `json:"minPetLevel"`
+	DropChance  float64      `json:"dropChance"`
+	MagicChance float64      `json:"magicChance"`
+	RareChance  float64      `json:"rareChance"`
+	RareWeights []float64    `json:"rareWeights"`
+	MaxBlues    int          `json:"maxBlues"`
+	RollFloor   float64      `json:"rollFloor"`
+	Items       []GearItem   `json:"items"`
 }
 
 /*
@@ -191,6 +179,11 @@ func mustDesign(raw []byte) Design {
 	}
 	ids := map[uint8]bool{}
 	for i, g := range d.Gear {
+		for _, span := range g.ProcRanges {
+			if span[0] == 0 || span[1] < span[0] {
+				panic(fmt.Sprintf("companion: petdesign.json degree %d proc range is invalid", g.Degree))
+			}
+		}
 		if g.Degree != i+1 || g.MaxBlues < 1 || g.MaxBlues > d.Rules.MaxBlues || g.RollFloor < 0 || g.RollFloor > 1 || len(g.RareWeights) != 4 {
 			panic(fmt.Sprintf("companion: petdesign.json degree %d is invalid", g.Degree))
 		}
@@ -270,17 +263,43 @@ func Skill(id uint8) (SkillDef, bool) {
 ================
 PetSkills
 
-The skills of one pet, in workbook order (rows, then options).
+The skills of one pet, in workbook order (rows, then options), from
+the per-kind index built once at package init: the workbook is parsed
+once from the embedded design and never changes at runtime, so the
+lists are shared read-only instead of rebuilt on every call. Every
+caller ranges the result and none writes, appends to, sorts or
+retains it (SlottedPassive keeps one element copy, the rest only
+read fields), and the stored slices are capacity-trimmed, so even a
+future caller's append allocates its own backing.
 ================
 */
 func PetSkills(pet string) []SkillDef {
-	var out []SkillDef
-	for _, s := range D.Skills {
-		if s.Pet == pet {
-			out = append(out, s)
-		}
+	return petSkillsByKind[pet]
+}
+
+// The workbook's two skill tables, indexed by pet kind once.
+var (
+	petSkillsByKind  = skillsByKind(D.Skills)
+	treeSkillsByKind = skillsByKind(D.TreeSkills)
+)
+
+/*
+================
+skillsByKind
+
+One pet kind's rows in workbook order, capacity-trimmed so the
+shared slice can never be grown in place.
+================
+*/
+func skillsByKind(rows []SkillDef) map[string][]SkillDef {
+	byKind := make(map[string][]SkillDef)
+	for _, s := range rows {
+		byKind[s.Pet] = append(byKind[s.Pet], s)
 	}
-	return out
+	for kind, skills := range byKind {
+		byKind[kind] = skills[:len(skills):len(skills)]
+	}
+	return byKind
 }
 
 /*
@@ -298,6 +317,15 @@ func (s SkillDef) ValueAt(level uint8) float64 {
 	if s.Family == "Hunting Howl" {
 		return min(500, value) // +skills equipment must respect the howl's ceiling too.
 	}
+	if s.Family == "Rejuvenating Plume" || s.Family == "Mana Spring" {
+		return min(30, value)
+	}
+	if s.Family == "Raven's Refuge" {
+		return min(40, value)
+	}
+	if s.Family == "Tailwind" {
+		return min(5, value)
+	}
 	return value
 }
 
@@ -309,7 +337,17 @@ func (s SkillDef) CooldownAt(level uint8) float64 {
 	if s.CooldownPerLevel != nil {
 		per = *s.CooldownPerLevel
 	}
-	return *s.Cooldown + per*float64(max(level, 1)-1)
+	value := *s.Cooldown + per*float64(max(level, 1)-1)
+	if s.Family == "Rejuvenating Plume" {
+		return max(15, value)
+	}
+	if s.Family == "Raven's Refuge" {
+		return max(120, value)
+	}
+	if s.Family == BroodSkill {
+		return max(900, value)
+	}
+	return value
 }
 
 /*
@@ -317,6 +355,7 @@ func (s SkillDef) CooldownAt(level uint8) float64 {
 RoarRadiusMeters
 
 Port-only tier I/III range tuning; tier II retains its existing progression.
+Tier III's single rank starts where its former rank 10 ended (39 m).
 ================
 */
 func (s SkillDef) RoarRadiusMeters(level uint8) float64 {
@@ -325,7 +364,7 @@ func (s SkillDef) RoarRadiusMeters(level uint8) float64 {
 	case 1:
 		return 10 + steps
 	case 3:
-		return 30 + steps
+		return 39 + steps
 	default:
 		return 12 + steps*0.4
 	}

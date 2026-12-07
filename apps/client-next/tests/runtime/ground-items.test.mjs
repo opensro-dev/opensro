@@ -9,12 +9,23 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
-const { decodeGroundItem, nearestGroundItem } = await import( "../../src/engine/foundation/gameplay/ground-item.ts" );
+import { readPublishedAssetBytes, readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
+const { decodeGroundItem, nearestGroundItem, isDropInAppear, isSurvivalPowerEgg } = await import(
+	"../../src/engine/foundation/gameplay/ground-item.ts"
+);
+
+test("survival egg art is confined to private arena layers", () => {
+	assert.equal( isSurvivalPowerEgg( 9272, 25580, 0x1001e ), true );
+	assert.equal( isSurvivalPowerEgg( 9272, 25580, 0x2001f ), true );
+	assert.equal( isSurvivalPowerEgg( 9272, 25580, 0x10001 ), false );
+	assert.equal( isSurvivalPowerEgg( 9272, 17989, 0x1001e ), false );
+	assert.equal( isSurvivalPowerEgg( 9272, 23687, 0x1001e ), false );
+	assert.equal( isSurvivalPowerEgg( 9273, 25580, 0x1001e ), false );
+});
 const { createWorldCore } = await import( "../../src/engine/runtime/simulation/worker/session/world/core.ts" );
 const { createEntities } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/entities/entities.ts"
@@ -32,7 +43,7 @@ test("unseeded higher-level loot receives public metadata before single spawn an
 			return b;
 		};
 	core.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [],
 		refItemSnapshot: [],
@@ -79,7 +90,7 @@ test("unseeded higher-level loot receives public metadata before single spawn an
 test("single drops request native ITEM audio once; visibility lists do not replay it", () => {
 	const e = createEntities();
 	e.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [],
 		refItemSnapshot: [ { refObjId: 3810, typeFlags: 0x2ec, codename: "Gold" } ],
@@ -106,10 +117,44 @@ test("single drops request native ITEM audio once; visibility lists do not repla
 	e.dispose();
 });
 
+test("an item met already lying (appear byte clear) spawns without the drop cue (#5900)", () => {
+	// The appear byte is the spawn cause: only its drop-in forms (1, and
+	// the claimant forms 5/6) carry the fanfare; 0 already stands, and a
+	// grouped list carries no byte at all.
+	assert.equal( isDropInAppear( undefined ), false );
+	assert.equal( isDropInAppear( 0 ), false );
+	assert.equal( isDropInAppear( 1 ), true );
+	assert.equal( isDropInAppear( 5 ), true );
+	assert.equal( isDropInAppear( 6 ), true );
+	const e = createEntities();
+	e.bootstrap( {
+		protocolVersion: 3,
+		nativeResult: 1,
+		refObjSnapshot: [],
+		refItemSnapshot: [ { refObjId: 3810, typeFlags: 0x2ec, codename: "Gold" } ],
+		localPlayerEntry: { modelRef: 1933, startProfile: { regionId: 0x6b4f, x: 1, y: 2, z: 3, angle: 0 } }
+	} );
+	const flush = () => {
+		const b = e.take();
+		if ( b ) e.ack( b.sequence );
+		return b;
+	};
+	flush();
+	// The server's arrival form: the single spawn with its appear byte
+	// clear (action/ground_scope.go). The item lands, quietly.
+	const arrival = Buffer.concat( [ gold.subarray( 0, -1 ), Buffer.from( [ 0 ] ) ] );
+	e.receive( { opcode: 0x30d7, payload: arrival }, 100 );
+	const batch = defined( flush() );
+	const spawned = defined( batch.events.find( row => row.kind === "spawn" ) ).entity;
+	assert.equal( defined( spawned.groundItem ).appear, 0 );
+	assert.equal( batch.events.filter( row => row.kind === "item-sound" || row.kind === "ui-sound" ).length, 0 );
+	e.dispose();
+});
+
 test("non-gold single drops reach the category resolver without inventing a gold cue", () => {
 	const e = createEntities();
 	e.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [],
 		refItemSnapshot: [ { refObjId: 11459, typeFlags: 0x8ac } ],
@@ -133,7 +178,7 @@ test("non-gold single drops reach the category resolver without inventing a gold
 test("ownership expiry preserves the ground item and publishes its released ownership", () => {
 	const e = createEntities();
 	e.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [],
 		refItemSnapshot: [ { refObjId: 3810, typeFlags: 0x2ec, codename: "Gold" } ],
@@ -205,7 +250,7 @@ test("item selection/pickup is wire-driven and despawn clears the selected item"
 			return b;
 		};
 	core.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [],
 		refItemSnapshot: [ { refObjId: 3810, typeFlags: 0x2ec, codename: "Gold" } ],
@@ -251,7 +296,7 @@ test("gold grant and balance refresh reach gameplay without an unhandled packet 
 			return b;
 		};
 	core.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [],
 		refItemSnapshot: [],
@@ -288,7 +333,7 @@ test("an item pickup prints the native gain line: the stack it lands as, then on
 			return b;
 		};
 	core.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [],
 		refItemSnapshot: [ { refObjId: 1, typeFlags: 0x6c, nativeFields: { maxStack: 50 } } ],
@@ -319,7 +364,7 @@ test("COS record gates mounting; result feedback never invents a ride and the re
 		return b;
 	};
 	core.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [ { refObjId: 3914, tidWord: 0x11c6, kind: "cos" } ],
 		refItemSnapshot: [],
@@ -383,7 +428,7 @@ test("a mounted rider's position correction moves the local pose to the mount, n
 		return b;
 	};
 	core.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [ { refObjId: 3914, tidWord: 0x11c6, kind: "cos" } ],
 		refItemSnapshot: [],
@@ -428,7 +473,7 @@ test("a correction naming the ridden mount stops the rider there, and only the r
 		return b;
 	};
 	core.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [ { refObjId: 3914, tidWord: 0x11c6, kind: "cos" } ],
 		refItemSnapshot: [],
@@ -529,7 +574,7 @@ test("pickup shortcut uses native strict 50-unit 3D distance, adjacent sectors a
 test("pickup claims persist for a live character and release when the claimant leaves", () => {
 	const e = createEntities();
 	e.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [],
 		refItemSnapshot: [ { refObjId: 3810, typeFlags: 0x2ec, codename: "Gold" } ],
@@ -560,13 +605,11 @@ test("pickup claims persist for a live character and release when the claimant l
 
 test("every published drop material uses the shared native cutoff while opaque materials stay opaque", async () => {
 	const { readFile } = await import( "node:fs/promises" ),
-		manifest = JSON.parse(
-			await readFile( CLIENT_PUBLIC_ROOT + "/assets/itemdrop/manifest.json", "utf8" )
-		);
+		manifest = await readPublishedAssetJson( "/assets/itemdrop/manifest.json" );
 	let masked = 0, opaque = 0;
 	for ( const [name, row] of Object.entries( manifest.models ) ) {
 		assert.ok( row.glb, name + " must have its authored model" );
-		const b = await readFile( CLIENT_PUBLIC_ROOT + row.glb ),
+		const b = await readPublishedAssetBytes( row.glb ),
 			j = JSON.parse( b.subarray( 20, 20 + b.readUInt32LE( 12 ) ) );
 		for ( const material of j.materials ?? [] ) {
 			if ( material.alphaMode === "MASK" ) {
@@ -586,7 +629,7 @@ test("ground item spawn and late navigation resolve surface height before model 
 	let height = 125;
 	const e = createEntities( p => ({ ...p, y: height }) );
 	e.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [],
 		refItemSnapshot: [ { refObjId: 3810, typeFlags: 0x2ec, codename: "Gold" } ],

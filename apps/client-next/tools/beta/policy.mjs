@@ -17,7 +17,10 @@ import {
 	REQUIRED_RUNTIME_TEXT_ASSETS
 } from "../../../../scripts/build/assetPackOwnership.mjs";
 import { validateAssetPackIndex } from "../../../../scripts/build/assetPackIndexValidation.mjs";
+import { indexAliasFields, indexedPaths } from "../../../../scripts/build/assetPackAliases.mjs";
+import { SOURCE_MAP_ROOT } from "../build-metadata.mjs";
 import {
+	ASSET_PACK_INDEX_VERSIONS,
 	ASSET_PACK_MAGIC,
 	ASSET_PACK_VERSION,
 	decodeStoredMember,
@@ -65,6 +68,12 @@ const audiences = {
 	"ui-icons": "public",
 	"particle-textures": "public",
 	"texture-variants-astc": "public",
+	"texture-variants-bc7": "public",
+	// The v1.696 interface option (#5148): the same files game-images and
+	// game-data carried before they moved to their own lazy group.
+	"v1696-interface": "public",
+	"texture-variants-hd-bc7": "public",
+	"texture-variants-hd-astc": "public",
 	"game-models": "public",
 	"mission-minimap": "public",
 	"mission-npc-vat": "public",
@@ -94,7 +103,7 @@ publicIndex
 */
 export function publicIndex( index ) {
 	if (
-		index?.format !== "sro-asset-pack-index" || index.version !== ASSET_PACK_VERSION ||
+		index?.format !== "sro-asset-pack-index" || !ASSET_PACK_INDEX_VERSIONS.includes( index.version ) ||
 		!Array.isArray( index.groups ) ||
 		!Array.isArray( index.assets )
 	) throw Error( "Invalid publication authority" );
@@ -110,7 +119,20 @@ export function publicIndex( index ) {
 	}
 	const groups = index.groups.filter( g => audiences[g.name] === "public" );
 	const names = new Set( groups.map( g => g.name ) );
-	return { ...index, groups, assets: index.assets.filter( a => names.has( a.group ) && !isPrivateAsset( a.path ) ) };
+	const assets = index.assets.filter( a => names.has( a.group ) && !isPrivateAsset( a.path ) );
+	// An alias (scripts/build/assetPackAliases.mjs) goes with its group and
+	// its own path's audience. A public alias of a private member would ship
+	// a path without bytes: refuse it instead of dropping it.
+	const aliases = (index.aliases ?? []).filter( a => names.has( a.group ) && !isPrivateAsset( a.path ) );
+	if ( aliases.length > 0 ) {
+		const kept = new Set( assets.map( a => a.path.toLowerCase() ) );
+		for ( const a of aliases ) {
+			if ( !kept.has( a.of.toLowerCase() ) ) throw Error( "Public alias of a withheld member: " + a.path );
+		}
+	}
+	// The projected index's version follows the aliases it keeps.
+	const { aliases: _allAliases, ...rest } = index;
+	return { ...rest, groups, assets, ...indexAliasFields( aliases ) };
 }
 /*
 ================
@@ -119,6 +141,10 @@ inspect
 */
 export function inspect( name, bytes, { application = false } = {} ) {
 	safeName( name );
+	if ( application && PUBLISHED_MAP.test( name ) ) {
+		inspectSourceMap( name, bytes );
+		return;
+	}
 	// Any SROPACK magic is a pack: an unknown version must fail here, never
 	// fall through to the plain-file rules and skip its members' inspection.
 	if ( bytes.subarray( 0, 7 ).toString() === ASSET_PACK_MAGIC.slice( 0, 7 ) ) {
@@ -161,14 +187,21 @@ export function inspect( name, bytes, { application = false } = {} ) {
 		const decoded = gunzipSync( bytes, { maxOutputLength: 128 << 20 } );
 		// Transport objects have digest filenames. Preserve inspection of JSON even
 		// after its authored extension has been replaced by the content-addressed name.
+		// A name that kept its extension (an encoded variant) is inspected as that.
+		const inner = name.slice( 0, -3 ), named = path.posix.extname( inner ) !== "";
 		return inspect(
-			name.slice( 0, -3 ) + (/^\s*[\[{]/.test( decoded.subarray( 0, 64 ).toString() ) ? ".json" : ""),
+			inner + (!named && /^\s*[\[{]/.test( decoded.subarray( 0, 64 ).toString() ) ? ".json" : ""),
 			decoded,
 			{ application }
 		);
 	}
 	if ( !/\.(?:js|mjs|css|html|json|txt|wgsl)$/.test( name ) ) return;
-	const text = bytes.toString( "utf8" );
+	let text = bytes.toString( "utf8" );
+	// A chunk may end by naming a sibling map by its bare file name (the
+	// map is inspected on its own, inspectSourceMap). A data URI, a path, a
+	// URL or a second reference stays an exposure. The name is not matched
+	// to the chunk's: a compressed variant carries a digest name (compression.mjs).
+	if ( application && /\.(?:js|mjs)$/.test( name ) ) text = text.replace( SIBLING_MAP_REFERENCE, "" );
 	const forbidden = [
 		/sourceMappingURL\s*=/,
 		/\bsourcesContent"?\s*:/,
@@ -176,8 +209,7 @@ export function inspect( name, bytes, { application = false } = {} ) {
 		/\/__client-next-dev-/,
 		/\/(?:src\/bootstrap|src\/engine)\b/,
 		/["'`](?:[A-Za-z]:[\\/]|file:\/\/\/)/,
-		/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
-		/\bAKIA[0-9A-Z]{16}\b/,
+		...SECRET_PATTERNS,
 		/__(?:playableRuntime|worldProbe\w*|hitRenderer|guideProbe|characterResourceProbe)/
 	];
 	for ( const rule of forbidden ) {
@@ -187,6 +219,65 @@ export function inspect( name, bytes, { application = false } = {} ) {
 		throw Error( "Debugger instruction in " + name );
 	}
 }
+// A published source map sits beside its chunk under the application's
+// assets, or is its compressed variant: an application file, never data,
+// and only for a script.
+const PUBLISHED_MAP = /^(?:(?:application\/)?assets\/[A-Za-z0-9_.-]+\.m?js|encoded\/[a-f0-9]{64})\.map$/;
+// The one map reference a chunk may carry: its last line, a bare file name.
+const SIBLING_MAP_REFERENCE = /\n\/\/# sourceMappingURL=[A-Za-z0-9_-][A-Za-z0-9_.-]*\.m?js\.map\n?$/;
+// Secrets no published byte may carry, the source maps' readable source too.
+const SECRET_PATTERNS = [
+	/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
+	/\bAKIA[0-9A-Z]{16}\b/
+];
+
+/*
+================
+inspectSourceMap
+
+The one shape a published source map may take (the client is AGPL source,
+public on purpose; NOTICE.md): a version 3 map whose every source is a
+client module under SOURCE_MAP_ROOT - no build machine path, no climb out
+of the client - with one readable text per source and no secret in any.
+frozen, when the builder passes its frozen inputs (name -> text), must
+hold each source with exactly that text: a map shows only what the
+release compiled from the tracked tree.
+================
+*/
+export function inspectSourceMap( name, bytes, frozen ) {
+	let map;
+	try {
+		map = JSON.parse( bytes.toString( "utf8" ) );
+	} catch {
+		throw Error( "Unreadable source map " + name );
+	}
+	const sources = map?.sources, contents = map?.sourcesContent;
+	if (
+		map?.version !== 3 || typeof map.mappings !== "string" || !Array.isArray( sources ) ||
+		sources.length === 0 || !Array.isArray( contents ) || contents.length !== sources.length
+	) throw Error( "Invalid source map " + name );
+	if ( map.sourceRoot !== undefined && map.sourceRoot !== "" ) throw Error( "Source map root in " + name );
+	for ( const [index, source] of sources.entries() ) {
+		const local = typeof source === "string" && source.startsWith( SOURCE_MAP_ROOT ) ?
+			source.slice( SOURCE_MAP_ROOT.length ) :
+			"";
+		if (
+			!/^src\/[A-Za-z0-9_.\/-]+$/.test( local ) ||
+			local.split( "/" ).some( part => part === ".." || part === "." )
+		) {
+			throw Error( "Source map " + name + " names an unpublished source: " + JSON.stringify( source ) );
+		}
+		const content = contents[index];
+		if ( typeof content !== "string" ) throw Error( "Source map " + name + " lacks the text of " + source );
+		if ( frozen && frozen[local] !== content ) {
+			throw Error( "Source map " + name + " differs from the frozen source of " + local );
+		}
+		for ( const rule of SECRET_PATTERNS ) {
+			if ( rule.test( content ) ) throw Error( "Secret exposure in " + name + " (" + local + ")" );
+		}
+	}
+}
+
 /*
 ================
 files
@@ -209,9 +300,15 @@ export async function files( root, prefix = "" ) {
 /*
 ================
 verifyDirectory
+
+inspected maps a release path to the sha256 of the bytes its builder
+already inspected in this process (build.mjs add). A file whose bytes still
+hash to that record is hash-checked but not inspected again: re-decoding
+every pack member took about 30 s of each release package (#4337). Every
+other caller passes nothing and gets the full inspection.
 ================
 */
-export async function verifyDirectory( root ) {
+export async function verifyDirectory( root, { inspected = new Map() } = {} ) {
 	const manifest = JSON.parse( await readFile( path.join( root, "release.json" ), "utf8" ) );
 	if (
 		manifest.format !== "sro-beta-release-v1" || !Array.isArray( manifest.files ) ||
@@ -234,7 +331,7 @@ export async function verifyDirectory( root ) {
 	for ( const e of manifest.files ) {
 		const b = await readFile( path.join( root, e.path ) );
 		if ( b.length !== e.length || sha( b ) !== e.sha256 ) throw Error( "Release hash mismatch: " + e.path );
-		inspect( e.path, b, { application: e.kind === "application" } );
+		if ( inspected.get( e.path ) !== e.sha256 ) inspect( e.path, b, { application: e.kind === "application" } );
 	}
 	const routes = new Set();
 	const entries = new Map( manifest.files.map( e => [ e.path, e ] ) );
@@ -291,7 +388,7 @@ async function verifyRuntimeTextAssets( root, manifest ) {
 	};
 	const index = JSON.parse( (await readRoute( "/assets/packs/manifest.json" )).toString( "utf8" ) );
 	const published = publicIndex( index );
-	requireRuntimeTextAssets( published.assets.map( row => row.path ) );
+	requireRuntimeTextAssets( indexedPaths( published ) );
 	validateAssetPackIndex( index );
 	const packs = new Map();
 	for ( const name of REQUIRED_RUNTIME_TEXT_ASSETS ) {

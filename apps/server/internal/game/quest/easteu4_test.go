@@ -3,7 +3,7 @@
 
 easteu4_test.go - QNO_EU_EASTEU_4's story page before the offer
 
-8AB930 is the base talk behind one page: the Sunset Witch asks _01 with
+The server's base talk sits behind one page: the Sunset Witch asks _01 with
 the reply _02, then offers the quest with the 0x130 word.
 
 ===========================================================================
@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -23,7 +23,7 @@ TestSunsetWitchPagesBeforeTheOffer
 ================
 */
 func TestSunsetWitchPagesBeforeTheOffer(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := expansionRuntime(t)
 	// Level 12 is the questdata level: the plain offer mark. The class's
 	// MinLevel (2) opens it earlier under the red scroll (min_level_test.go).

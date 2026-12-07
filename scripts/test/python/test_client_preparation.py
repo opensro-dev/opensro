@@ -1,19 +1,23 @@
 """
 ===========================================================================
 
-test_client_preparation.py - the PK2 reader and the client preparation tool
+test_client_preparation.py - the PK2 reader and the music preparation
 
 Builds small synthetic PK2 archives with the client's directory cipher, so
-the reader (scripts/sro_pk2.py) and the extractor
-(scripts/prepare_client_resources.py) are tested without game data:
-nested folders, CP949 names with ASCII-only case folding, directory guards,
-path containment, and repair of a damaged extraction. The doctor runs as a
-process against scratch game roots.
+the reader (scripts/core/sro_pk2.py) and the one preparation the build
+still makes (scripts/core/prepare_client_music.py: Music.pk2's OGG tracks
+as MP3, recorded in .opensro-music.json) are tested without game data:
+nested folders, CP949 names with ASCII-only case folding, directory guards
+and path containment. The doctor runs as a process against scratch game
+roots. ArchiveBuilder and sample_archive are shared with the importer
+suites through pk2_fixture.py: keep them still.
 
 	py -3 -B -m unittest discover -s scripts/test/python
 
 ===========================================================================
 """
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import json
 import os
 import struct
 import subprocess
@@ -21,11 +25,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-import prepare_client_resources as prepare  # noqa: E402
-import sro_pk2  # noqa: E402
+from core import atomic_write
+from core import prepare_client_music as music
+from core import sro_pk2
 
 HEADER_BYTES = 256
 
@@ -111,6 +116,19 @@ class ReaderTests(unittest.TestCase):
 			"nested/deep.bin": b"deep bytes",
 		})
 
+	def test_a_mapped_archive_reads_as_its_bytes(self):
+		# The importers read Media.pk2 through map_archive, not read_bytes.
+		with tempfile.TemporaryDirectory() as scratch:
+			path = Path(scratch) / "Media.pk2"
+			path.write_bytes(sample_archive())
+			mapped = sro_pk2.map_archive(path)
+			try:
+				entries = {e.path: sro_pk2.payload(mapped, e) for e in sro_pk2.read_directory(mapped)}
+			finally:
+				mapped.close()
+		self.assertEqual(entries["텍스쳐/검.ddj"], b"\x01\x02\x03")
+		self.assertEqual(entries["nested/deep.bin"], b"deep bytes")
+
 	def test_folds_ascii_only(self):
 		# str.lower() would also fold non-ASCII letters: on Latin-1-decoded
 		# CP949 bytes that corrupts Korean lead bytes (0xC0-0xDE).
@@ -136,37 +154,157 @@ class ReaderTests(unittest.TestCase):
 			sro_pk2.read_directory(b"not an archive".ljust(4096, b"\0"))
 
 
-class ExtractionTests(unittest.TestCase):
-	def test_extracts_then_repairs_only_damaged_files(self):
-		with tempfile.TemporaryDirectory() as scratch:
-			archive = Path(scratch) / "Sample.pk2"
-			archive.write_bytes(sample_archive())
-			output = Path(scratch) / "Sample_extracted"
-			files, written, _ = prepare.extract_archive(archive, output)
-			self.assertEqual((files, written), (3, 3))
-			self.assertEqual((output / "텍스쳐" / "검.ddj").read_bytes(), b"\x01\x02\x03")
-			self.assertEqual(prepare.extract_archive(archive, output)[1], 0)
-			(output / "Readme.TXT").write_bytes(b"damaged")
-			(output / "nested" / "deep.bin").unlink()
-			self.assertEqual(prepare.extract_archive(archive, output)[1], 2)
-			self.assertEqual((output / "Readme.TXT").read_bytes(), b"hello")
+def nested_archive(name=b"Inner.txt"):
+	"""A root folder holding one subfolder (its own directory block) with one file."""
+	builder = ArchiveBuilder()
+	root = builder.folder([])
+	inner = builder.folder([(sro_pk2.ENTRY_FILE, name, *builder.add_payload(b"payload"))])
+	builder.blocks[root] = [(sro_pk2.ENTRY_FOLDER, b"Folder", inner, 0)]
+	return builder.build()
 
+
+class KeptWalkTests(unittest.TestCase):
+	"""#4337: a directory is walked once for the same directory bytes, in a process and across builds."""
+
+	def setUp(self):
+		sro_pk2._walks.clear()
+		self.addCleanup(sro_pk2._walks.clear)
+		self.cache = self.enterContext(tempfile.TemporaryDirectory())
+		self.enterContext(mock.patch.dict(os.environ, {"SRO_SHARED_CACHE_ROOT": self.cache}))
+		self.walk = self.enterContext(mock.patch.object(sro_pk2, "walk_directory", wraps=sro_pk2.walk_directory))
+
+	def entries(self, data):
+		return [(entry.path, entry.offset, entry.size) for entry in sro_pk2.read_directory(data)]
+
+	def test_the_same_directory_is_walked_once(self):
+		data = nested_archive()
+		first = sro_pk2.read_directory(data)
+		walked = [(entry.path, entry.offset, entry.size) for entry in first]
+		first[0].offset = 0
+		self.assertEqual(self.entries(bytes(data)), walked, "a caller's edit stays in its own entries")
+		self.assertEqual(self.walk.call_count, 1)
+
+	def test_a_changed_inner_block_is_walked_again(self):
+		# Same length and the same root block: only the subfolder's block moved.
+		self.assertEqual(self.entries(nested_archive(b"Inner.txt")), [("Folder/Inner.txt", 5376, 7)])
+		self.assertEqual(self.entries(nested_archive(b"Other.txt")), [("Folder/Other.txt", 5376, 7)])
+		self.assertEqual(self.walk.call_count, 2)
+
+	def test_a_later_build_reads_the_shared_walk_and_never_trusts_a_bad_one(self):
+		data = nested_archive()
+		with mock.patch.object(sro_pk2, "DIRECTORY_CACHE_MIN_ENTRIES", 1):
+			walked = self.entries(data)
+			sro_pk2._walks.clear()
+			self.assertEqual(self.entries(data), walked)
+			self.assertEqual(self.walk.call_count, 1, "a new process read the shared walk")
+			[record] = Path(self.cache).rglob("*.json")
+			for bad in (b"not json", b'{"blocks": [[256, "' + b"0" * 64 + b'"]], "files": []}'):
+				record.write_bytes(bad)
+				sro_pk2._walks.clear()
+				self.assertEqual(self.entries(data), walked)
+		self.assertEqual(self.walk.call_count, 3)
+
+	def test_a_small_directory_stays_out_of_the_shared_cache(self):
+		self.entries(nested_archive())
+		self.assertEqual(list(Path(self.cache).rglob("*.json")), [])
+
+
+def music_archive():
+	"""Music.pk2 shape: two ASCII OGG tracks, a CP949-named one, a non-track."""
+	builder = ArchiveBuilder()
+	root = builder.folder([])
+	one = builder.add_payload(b"ogg-one")
+	two = builder.add_payload(b"ogg-two")
+	korean = builder.add_payload(b"ogg-korean")
+	note = builder.add_payload(b"not music")
+	builder.blocks[root] = [
+		(sro_pk2.ENTRY_FILE, b"one.ogg", *one),
+		(sro_pk2.ENTRY_FILE, b"two.OGG", *two),
+		(sro_pk2.ENTRY_FILE, "음악.ogg".encode("cp949"), *korean),
+		(sro_pk2.ENTRY_FILE, b"notes.txt", *note),
+	]
+	return builder.build()
+
+
+def fake_convert(ffmpeg, stored, entry_name, target, scratch):
+	"""The encoder seam, without ffmpeg: the MP3 is its source, named."""
+	target.parent.mkdir(parents=True, exist_ok=True)
+	target.write_bytes(b"mp3:" + stored)
+
+
+class MusicTests(unittest.TestCase):
+	"""prepare_client_music: only ASCII OGG tracks convert, and a kept track converts once."""
+
+	def prepare(self, scratch):
+		archive = Path(scratch) / music.MUSIC_ARCHIVE
+		archive.write_bytes(music_archive())
+		output = Path(scratch) / "Music_mp3"
+		with mock.patch.object(music, "ffmpeg_version", return_value="stub 1.0"), \
+			mock.patch.object(music, "convert_track", side_effect=fake_convert):
+			record, converted = music.prepare_music(archive, output, "stub-ffmpeg")
+		# main() persists the record; the kept-track rule reads it back.
+		output.mkdir(parents=True, exist_ok=True)
+		(output / music.RECORD_NAME).write_text(json.dumps(record), encoding="utf-8")
+		return archive, output, (record, converted)
+
+	def test_converts_only_ascii_ogg_tracks_and_records_them(self):
+		with tempfile.TemporaryDirectory() as scratch:
+			archive, output, (record, converted) = self.prepare(scratch)
+			self.assertEqual(converted, 2)
+			self.assertEqual(sorted(record["tracks"]), ["one.mp3", "two.mp3"])
+			self.assertEqual(record["format"], music.RECORD_FORMAT)
+			self.assertEqual(record["archive"], music.MUSIC_ARCHIVE)
+			self.assertEqual((output / "one.mp3").read_bytes(), b"mp3:ogg-one")
+			self.assertFalse((output / "음악.mp3").exists())
+
+	def test_a_kept_track_converts_once_and_a_tampered_one_again(self):
+		with tempfile.TemporaryDirectory() as scratch:
+			archive, output, _ = self.prepare(scratch)
+			with mock.patch.object(music, "ffmpeg_version", return_value="stub 1.0"), \
+				mock.patch.object(music, "convert_track", side_effect=fake_convert):
+				self.assertEqual(music.prepare_music(archive, output, "stub-ffmpeg")[1], 0)
+				(output / "one.mp3").write_bytes(b"tampered")
+				self.assertEqual(music.prepare_music(archive, output, "stub-ffmpeg")[1], 1)
+
+	def test_a_foreign_record_keeps_no_track(self):
+		with tempfile.TemporaryDirectory() as scratch:
+			output = Path(scratch)
+			(output / music.RECORD_NAME).write_text('{"format": "other", "tracks": {}}', encoding="utf-8")
+			self.assertEqual(music.read_record(output), {})
+
+
+class SafeTargetTests(unittest.TestCase):
 	def test_refuses_names_that_leave_the_output_folder(self):
 		with tempfile.TemporaryDirectory() as scratch:
 			root = Path(scratch)
 			for name in ("../escape.txt", "a/../../b", "stream:alternate", "c:/x"):
 				with self.assertRaises(ValueError, msg=name):
-					prepare.safe_target(root, name)
-			self.assertEqual(prepare.safe_target(root, "a/b.txt"), root / "a" / "b.txt")
+					atomic_write.safe_target(root, name)
+			self.assertEqual(atomic_write.safe_target(root, "a/b.txt"), root / "a" / "b.txt")
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-EXTRACTED_FOLDERS = ("Media_extracted", "Data_extracted", "Map_extracted", "Particles_extracted", "Music_mp3")
+# What the build reads in the game root (clientInputs.mjs): the client
+# files and the four archives in place, plus the converted music folder.
+CLIENT_FILES = ("SRO_Client.exe", "Particles.pk2", "Media.pk2", "Data.pk2", "Map.pk2")
 
 
-def run_doctor(game_root):
-	env = dict(os.environ, SRO_GAME_ROOT=str(game_root))
-	return subprocess.run(["node", "scripts/assets_doctor.mjs"], cwd=REPO_ROOT, env=env, capture_output=True, text=True)
+LATER_SOURCES = ("SRO_VSRO_ROOT", "SRO_V1696_ROOT", "SRO_AVATARS_ZIP")
+PORTABLE_MIPS = "SRO_PORTABLE_MIPS"
+
+
+def run_doctor(game_root, **later):
+	env = {k: v for k, v in os.environ.items() if k not in LATER_SOURCES and k != PORTABLE_MIPS}
+	env.update(later, SRO_GAME_ROOT=str(game_root))
+	return subprocess.run(["node", "scripts/build/assets_doctor.mjs"], cwd=REPO_ROOT, env=env, capture_output=True, text=True)
+
+
+def complete_root(root):
+	for name in CLIENT_FILES:
+		(Path(root) / name).write_bytes(b"x")
+	music_folder = Path(root) / "extracted" / "Music_mp3"
+	music_folder.mkdir(parents=True)
+	(music_folder / "track.mp3").write_bytes(b"x")
 
 
 class DoctorTests(unittest.TestCase):
@@ -176,24 +314,61 @@ class DoctorTests(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			result = run_doctor(root)
 			self.assertEqual(result.returncode, 1)
-			for name in ("SRO_Client.exe", "Particles.pk2", *EXTRACTED_FOLDERS):
+			for name in (*CLIENT_FILES, "Music_mp3"):
 				self.assertIn(name, result.stdout)
 
 	def test_a_complete_root_passes_the_build_inputs(self):
 		with tempfile.TemporaryDirectory() as root:
-			for name in ("SRO_Client.exe", "Particles.pk2"):
-				(Path(root) / name).write_bytes(b"x")
-			for folder in EXTRACTED_FOLDERS:
-				(Path(root) / "extracted" / folder).mkdir(parents=True)
-				(Path(root) / "extracted" / folder / "file").write_bytes(b"x")
+			complete_root(root)
 			result = run_doctor(root)
 			self.assertRegex(result.stdout, r"ok\s+build inputs")
 			self.assertNotIn("build input  ", result.stdout.replace("build inputs", ""))
 
-	def test_an_empty_folder_counts_as_missing(self):
+	def test_a_v1150_client_alone_is_ready_and_names_each_later_source(self):
+		# #4466: a contributor with only a v1.150 client was told nothing
+		# about the later sources; each now shows, with what it adds.
+		with tempfile.TemporaryDirectory() as root:
+			complete_root(root)
+			result = run_doctor(root)
+			for name in LATER_SOURCES:
+				self.assertRegex(result.stdout, rf"warn\s+{name}\s+not set: no ")
+			self.assertNotRegex(result.stdout, r"FAIL\s+SRO_")
+
+	def test_a_named_later_source_without_its_archive_fails(self):
+		with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as later:
+			complete_root(root)
+			result = run_doctor(root, SRO_V1696_ROOT=later)
+			self.assertEqual(result.returncode, 1)
+			self.assertRegex(result.stdout, r"FAIL\s+SRO_V1696_ROOT\s+.*Media\.pk2 is missing")
+			(Path(later) / "Media.pk2").write_bytes(b"x")
+			self.assertRegex(run_doctor(root, SRO_V1696_ROOT=later).stdout, r"ok\s+SRO_V1696_ROOT")
+
+	@unittest.skipUnless(sys.platform == "win32", "the DirectX runtime is checked on Windows only")
+	def test_a_missing_directx_runtime_fails_unless_portable_mips_are_chosen(self):
+		# A fresh clone without the runtime and with SRO_PORTABLE_MIPS=1 builds
+		# (nativeMipGenerator.mjs), so the doctor must not call that host a
+		# failure; without the opt-in the build stops, and so does the doctor.
+		with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as windir:
+			complete_root(root)
+			result = run_doctor(root, WINDIR=windir)
+			self.assertRegex(result.stdout, r"FAIL\s+DirectX runtime\s+.*SRO_PORTABLE_MIPS=1")
+			result = run_doctor(root, WINDIR=windir, **{PORTABLE_MIPS: "1"})
+			self.assertRegex(result.stdout, r"warn\s+DirectX runtime\s+.*portable mips")
+			self.assertNotRegex(result.stdout, r"FAIL\s+DirectX")
+
+	def test_an_empty_music_folder_counts_as_missing(self):
 		with tempfile.TemporaryDirectory() as root:
 			(Path(root) / "extracted" / "Music_mp3").mkdir(parents=True)
-			self.assertIn("extracted/Music_mp3 is missing or empty", run_doctor(root).stdout)
+			self.assertIn("holds no converted music", run_doctor(root).stdout)
+
+	def test_a_leftover_extraction_record_fails_and_names_it(self):
+		with tempfile.TemporaryDirectory() as root:
+			complete_root(root)
+			record = Path(root) / "extracted" / ".opensro-preparation.json"
+			record.write_text("{}", encoding="utf-8")
+			result = run_doctor(root)
+			self.assertEqual(result.returncode, 1)
+			self.assertIn("left over from the retired extraction", result.stdout)
 
 
 if __name__ == "__main__":

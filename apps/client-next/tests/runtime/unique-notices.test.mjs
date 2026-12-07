@@ -10,7 +10,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -18,12 +17,39 @@ import { readFile, readdir } from "node:fs/promises";
 import { defined } from "../helpers/defined.mjs";
 import path from "node:path";
 import { serverGameDataRoot } from "../../../../scripts/build/world/paths.mjs";
-const { uniqueNotice, uniqueReferences } = await import( "../../src/engine/foundation/gameplay/unique-notices.ts" );
+import { EXPANDED_BUILD } from "../helpers/expanded-build.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+const { isSpecialtySellEnd, uniqueNotice, uniqueReferences } = await import(
+	"../../src/engine/foundation/gameplay/unique-notices.ts"
+);
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
 );
 const { noticeText, createHudMessages } = await import( "../../src/engine/runtime/ui/hud/messages.ts" );
 const { createUniqueBanner } = await import( "../../src/engine/runtime/ui/hud/unique-banner.ts" );
+// The rank-3 MOB_ rows of the native characterdata (v1.150 server data):
+// an expanded build must keep every one of them.
+const NATIVE_UNIQUE_CODES = [
+	"MOB_AM_IVY",
+	"MOB_AM_IVY_L3",
+	"MOB_CH_TIGERWOMAN",
+	"MOB_CH_TIGERWOMAN_L2",
+	"MOB_CH_TIGERWOMAN_L3",
+	"MOB_EU_KERBEROS",
+	"MOB_EU_KERBEROS_L3",
+	"MOB_KK_ISYUTARU",
+	"MOB_KK_ISYUTARU_L2",
+	"MOB_KK_ISYUTARU_L3",
+	"MOB_OA_URUCHI",
+	"MOB_OA_URUCHI_L2",
+	"MOB_OA_URUCHI_L3",
+	"MOB_RM_TAHOMET",
+	"MOB_RM_TAHOMET_L2",
+	"MOB_RM_TAHOMET_L3",
+	"MOB_TK_BONELORD",
+	"MOB_TK_BONELORD_L2",
+	"MOB_TK_BONELORD_L3"
+];
 const symbols = [ "CH_TIGERWOMAN", "KK_ISYUTARU", "OA_URUCHI", "TK_BONELORD", "RM_TAHOMET", "EU_KERBEROS" ];
 const refObjSnapshot = symbols.map( ( s, i ) => ({
 	refObjId: i + 1,
@@ -44,9 +70,9 @@ function packet( kind, id, killer = "asd2" ) {
 
 test("every shipped unique reference resolves appearance and death text without a visible entity", async () => {
 	const dir = path.join( serverGameDataRoot, "textdata" );
-	const names = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/text/textdataname.en.json", "utf8" ) )
+	const names = readPublishedAssetJsonSync( "/assets/text/textdataname.en.json" )
 		.entries;
-	const copy = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" ) )
+	const copy = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" )
 		.entries;
 	const rows = [];
 	for ( const file of (await readdir( dir )).filter( f => /^characterdata_.*\.txt$/.test( f ) ) ) {
@@ -57,11 +83,22 @@ test("every shipped unique reference resolves appearance and death text without 
 		) {
 			const f = line.split( "\t" );
 			if ( f[0] === "1" && f[2]?.startsWith( "MOB_" ) && Number( f[15] ) === 3 ) {
-				rows.push( { refObjId: Number( f[1] ), kind: "monster", nameStrId: f[5], name: names[f[5]] } );
+				rows.push( {
+					refObjId: Number( f[1] ),
+					kind: "monster",
+					nameStrId: f[5],
+					name: names[f[5]],
+					code: f[2]
+				} );
 			}
 		}
 	}
-	assert.equal( rows.length, 19 );
+	// The native data ships 19 uniques. An expanded build adds later ones
+	// (Arabia's Karkadann, Mad General and Mustafa); every row, added or
+	// native, must still resolve its notices below.
+	const codes = rows.map( row => row.code );
+	if ( !EXPANDED_BUILD ) assert.deepEqual( [ ...codes ].sort(), NATIVE_UNIQUE_CODES );
+	else assert.deepEqual( NATIVE_UNIQUE_CODES.filter( code => !codes.includes( code ) ), [] );
 	const refs = uniqueReferences( { refObjSnapshot: rows } );
 	for ( const row of rows ) {
 		for ( const [kind, killer] of [ [ 5, "" ], [ 6, "asd2" ], [ 6, "???" ] ] ) {
@@ -105,7 +142,6 @@ test("truncations and trailing bytes reject before any gameplay notice is publis
 	}
 	assert.deepEqual( defined( g.take() ).notices, [] );
 	assert.equal( uniqueNotice( 0x3058, packet( 5, 99 ), refs ), null );
-	assert.equal( uniqueNotice( 0x3058, Uint8Array.of( 10 ), refs ), null );
 	g.receive( { opcode: 0x3058, payload: packet( 6, 6 ) }, 0 );
 	const notices = defined( g.take() ).notices;
 	assert.equal( defined( notices ).length, 1 );
@@ -133,7 +169,16 @@ test("banner waits for assets, replaces rather than queues, fades and resets acr
 	b.step( [ n ], 24000, true );
 	assert.equal( b.alpha(), 1 );
 });
-test("other 0x3058 kinds show their category 0x11 notice; kinds 7 and 10 stay unpresented", () => {
+test("kind 10 alone is the specialty sell-end that closes the shop", () => {
+	assert.equal( isSpecialtySellEnd( 0x3058, Uint8Array.of( 10 ) ), true );
+	assert.equal( isSpecialtySellEnd( 0x3058, Uint8Array.of( 10, 9, 9 ) ), true );
+	for ( const kind of [ 1, 5, 6, 7, 8, 9, 11 ] ) {
+		assert.equal( isSpecialtySellEnd( 0x3058, Uint8Array.of( kind ) ), false );
+	}
+	assert.equal( isSpecialtySellEnd( 0x3059, Uint8Array.of( 10 ) ), false );
+	assert.equal( isSpecialtySellEnd( 0x3058, new Uint8Array( 0 ) ), false );
+});
+test("other 0x3058 kinds show their category 0x11 notice, kind 10 included", () => {
 	// 7508C0: kind 1 is the thief's stolen-goods rule (#721).
 	assert.equal(
 		defined( uniqueNotice( 0x3058, Uint8Array.of( 1 ), refs ) ).key,
@@ -144,6 +189,98 @@ test("other 0x3058 kinds show their category 0x11 notice; kinds 7 and 10 stay un
 		defined( uniqueNotice( 0x3058, Uint8Array.of( 1, 9, 9 ), refs ) ).key,
 		"UIIT_MSG_JSERR_ROBBER_CANT_ENTER_TOWN_WITH_CART"
 	);
-	assert.equal( uniqueNotice( 0x3058, Uint8Array.of( 7 ), refs ), null );
-	assert.equal( uniqueNotice( 0x3058, Uint8Array.of( 10 ), refs ), null );
+	// 751155 via the 75118C table: kinds 8, 9 and 10 are the specialty
+	// sell announcements, banner notices like the unique ones.
+	for (
+		const [kind, key] of [
+			[ 8, "UIIT_MSG_SPECIALTY_ANNOUNCE_SELL_READY" ],
+			[ 9, "UIIT_MSG_SPECIALTY_ANNOUNCE_SELL_START" ],
+			[ 10, "UIIT_MSG_SPECIALTY_ANNOUNCE_SELL_END" ]
+		]
+	) {
+		const notice = defined( uniqueNotice( 0x3058, Uint8Array.of( kind ), refs ) );
+		assert.equal( notice.key, key );
+		assert.equal( notice.banner, true );
+	}
+});
+/*
+================
+badgePacket
+
+A kind-7 frame: badge byte, then the length-prefixed guild name.
+================
+*/
+function badgePacket( badge, name = "Haneul" ) {
+	const bytes = new TextEncoder().encode( name );
+	return Uint8Array.from( [ 7, badge, bytes.length, 0, ...bytes ] );
+}
+test("kind 7 prints the badge event line for bytes 1..4 and nothing outside them", async () => {
+	const copy = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" ).entries;
+	const keys = [
+		"UIIT_MSG_EVENT_051021_BADGEGAIN_BLUEDRAGON",
+		"UIIT_MSG_EVENT_051021_BADGEGAIN_PHOENIX",
+		"UIIT_MSG_EVENT_051021_BADGEGAIN_WHITETIGER",
+		"UIIT_MSG_EVENT_051021_BADGEGAIN_TURTLE"
+	];
+	for ( let badge = 1; badge <= 4; badge++ ) {
+		const n = defined( uniqueNotice( 0x3058, badgePacket( badge ), refs ) );
+		assert.equal( n.key, keys[badge - 1] );
+		assert.equal( n.banner, true );
+		assert.deepEqual( n.arguments, [ "Haneul" ] );
+		assert.ok( copy[n.key], n.key );
+		const rendered = noticeText( key => copy[key], n );
+		assert.ok( rendered.startsWith( "Haneul guild obtained" ), rendered );
+		assert.ok( !rendered.includes( "%s" ), rendered );
+	}
+	// 750FE7: a badge byte outside 1..4 formats nothing.
+	for ( const badge of [ 0, 5, 255 ] ) {
+		assert.equal( uniqueNotice( 0x3058, badgePacket( badge ), refs ), null );
+	}
+	// The name read is as strict as the killer read: no truncation, no tail.
+	assert.throws( () => uniqueNotice( 0x3058, Uint8Array.of( 7 ), refs ) );
+	assert.throws( () => uniqueNotice( 0x3058, Uint8Array.of( 7, 1, 9 ), refs ) );
+	assert.throws( () => uniqueNotice( 0x3058, Uint8Array.from( [ ...badgePacket( 1 ), 0 ] ), refs ) );
+});
+test("kinds 0x14 and 0x15 count the Roc down as the later client shows them", async () => {
+	const copy = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" ).entries;
+	// v1.696 0xD9E91F: 0 is _START, 0xFF _AGAIN, any other byte the count.
+	const berserk = defined( uniqueNotice( 0x3058, Uint8Array.of( 0x14, 15 ), refs ) );
+	assert.equal( berserk.key, "UIIT_MSG_QUEST_ROC_BERSERKER" );
+	assert.equal( berserk.banner, true );
+	assert.equal( noticeText( key => copy[key], berserk ), copy[berserk.key].replace( "%d", "15" ) );
+	assert.equal(
+		defined( uniqueNotice( 0x3058, Uint8Array.of( 0x14, 0 ), refs ) ).key,
+		"UIIT_MSG_QUEST_ROC_BERSERKER_START"
+	);
+	assert.equal(
+		defined( uniqueNotice( 0x3058, Uint8Array.of( 0x14, 0xff ), refs ) ).key,
+		"UIIT_MSG_QUEST_ROC_BERSERKER_AGAIN"
+	);
+	// 0xD9EAF2: the departure carries its count whatever the byte.
+	const leaving = defined( uniqueNotice( 0x3058, Uint8Array.of( 0x15, 3 ), refs ) );
+	assert.equal( leaving.key, "UIIT_MSG_QUEST_ROC_BYEBYE" );
+	assert.equal( noticeText( key => copy[key], leaving ), copy[leaving.key].replace( "%d", "3" ) );
+	for ( const bad of [ [ 0x14 ], [ 0x15 ], [ 0x14, 1, 0 ] ] ) {
+		assert.throws( () => uniqueNotice( 0x3058, Uint8Array.from( bad ), refs ), /Invalid Roc countdown/ );
+	}
+	// The kinds beside them keep their category 0x11 notice.
+	for ( const kind of [ 0x13, 0x16 ] ) {
+		const notice = uniqueNotice( 0x3058, Uint8Array.of( kind ), refs );
+		assert.ok( notice === null || !notice.key.startsWith( "UIIT_MSG_QUEST_ROC" ), String( kind ) );
+	}
+});
+test("kinds 0x10 and 0x11 announce the Sarin gate as the later client shows them", async () => {
+	const copy = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" ).entries;
+	// v1.696 0xDA07B8 and 0xDA082B: the banner and the chat line.
+	for (
+		const [kind, key] of [
+			[ 0x10, "UIIT_TQ_F4_TELEPORT_OPEN" ],
+			[ 0x11, "UIIT_TQ_F4_TELEPORT_CLOSE" ]
+		]
+	) {
+		const notice = defined( uniqueNotice( 0x3058, Uint8Array.of( kind ), refs ) );
+		assert.equal( notice.key, key );
+		assert.equal( notice.banner, true );
+		assert.ok( copy[key], `${key} has v1.150 text` );
+	}
 });

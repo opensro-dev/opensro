@@ -21,6 +21,9 @@ func (api *API) handleTransportAdmissionToken(w http.ResponseWriter, r *http.Req
 		return
 	}
 	identity := requestIdentity(r)
+	if !api.admitTicket(w, TicketTransport, identity.accountID) {
+		return
+	}
 	expiresAt := api.now().Add(transportAdmissionTokenTTL)
 	token, err := auth.MintTransportAdmission(
 		api.enterWorldAuthSecret,
@@ -34,6 +37,7 @@ func (api *API) handleTransportAdmissionToken(w http.ResponseWriter, r *http.Req
 		return
 	}
 	api.recordIssuedTicket(identity.accountID, token, expiresAt)
+	api.noteTicket(identity.accountID, TicketTransport, true)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":            true,
 		"token":         token,

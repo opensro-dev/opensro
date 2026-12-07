@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"reflect"
 	"testing"
 
 	worldgeom "opensro.online/server/internal/game/world"
@@ -12,7 +13,7 @@ import (
 )
 
 // ---- synthetic object-nav payload building (wire grammar of
-// nativeObjectNavPayload.ts / sub_4265b0, navFlags = 0) ----
+// nativeObjectNavPayload.ts / client CRTNavMeshObj_Load, navFlags = 0) ----
 
 type testNavEdge struct {
 	vA, vB, src, dst uint16
@@ -93,12 +94,19 @@ func deckPayload(openExit bool) []byte {
 // meshJSON wraps a payload in the mesh resource JSON shape the loader
 // reads (headerOffsets[7] = payload offset, headerOffsets[11] = navFlags).
 func meshJSON(payload []byte) string {
+	return meshJSONWithFlags(payload, 0)
+}
+
+// meshJSONWithFlags is meshJSON with a chosen header flags word
+// (headerOffsets[11]): the word the decoder masks for optional bytes
+// and whose bit 3 it retains for the sight rule (#5345).
+func meshJSONWithFlags(payload []byte, navFlags int) string {
 	const navOffset = 100
 	return fmt.Sprintf(`{
 		"format": "sro-world-object-mesh",
 		"mesh": {
 			"byteLength": %d,
-			"headerOffsets": [0, 0, 0, 0, 0, 0, 0, %d, 0, 0, 0, 0],
+			"headerOffsets": [0, 0, 0, 0, 0, 0, 0, %d, 0, 0, 0, %d],
 			"nativePayloads": [{
 				"kind": "bms-offset7-post-payload-tail",
 				"byteOffset": %d,
@@ -106,7 +114,7 @@ func meshJSON(payload []byte) string {
 				"rawBase64": %q
 			}]
 		}
-	}`, navOffset+len(payload), navOffset, navOffset, len(payload), base64.StdEncoding.EncodeToString(payload))
+	}`, navOffset+len(payload), navOffset, navFlags, navOffset, len(payload), base64.StdEncoding.EncodeToString(payload))
 }
 
 // syntheticObjectNavRoot builds a region 0x6B4F world (flat terrain at
@@ -266,11 +274,6 @@ func TestDecodeObjectNavPayloadRejectsHostileCountsAndCoordinates(t *testing.T) 
 				u32s(0, 0, math.MaxUint32, 0, 0)...,
 			),
 		},
-		{
-			name:  "unsupported nav flag",
-			raw:   deckPayload(false),
-			flags: 1 << 7,
-		},
 	}
 
 	nonFinite := deckPayload(false)
@@ -290,6 +293,31 @@ func TestDecodeObjectNavPayloadRejectsHostileCountsAndCoordinates(t *testing.T) 
 				t.Fatal("hostile payload must fail to decode")
 			}
 		})
+	}
+}
+
+// TestDecodeObjectNavPayloadIgnoresUnknownFlags pins the native reading of
+// the flags word: the client's CRTNavMeshObj_Load (4265B0) tests 1, 2, 4 only,
+// so the later client's flag 8 (its Arabia meshes) changes no payload
+// byte. Bit 3 is retained on the mesh for the sight rule (#5345); the
+// geometry decode is identical either way.
+func TestDecodeObjectNavPayloadIgnoresUnknownFlags(t *testing.T) {
+	plain, err := decodeObjectNavPayload(deckPayload(false), 0)
+	if err != nil {
+		t.Fatalf("decode without flags: %v", err)
+	}
+	for _, flags := range []int{8, 1 << 7, 8 | 1<<7} {
+		mesh, err := decodeObjectNavPayload(deckPayload(false), flags)
+		if err != nil {
+			t.Fatalf("flags 0x%x: %v", flags, err)
+		}
+		if mesh.regionFlag != (flags&objectNavFlagRegion != 0) {
+			t.Fatalf("flags 0x%x: regionFlag = %v, want %v", flags, mesh.regionFlag, flags&objectNavFlagRegion != 0)
+		}
+		mesh.regionFlag = plain.regionFlag
+		if !reflect.DeepEqual(mesh, plain) {
+			t.Fatalf("flags 0x%x decoded differently from no flags", flags)
+		}
 	}
 }
 
@@ -590,7 +618,7 @@ func TestObjectMeshChordContact(t *testing.T) {
 
 	// Directional internal side-blocks: flags 0x2 blocks leaving srcCell
 	// (cell 0, the lower-right triangle), not entering it; flags 0x1 the
-	// reverse (sub_428930 side-block bits).
+	// reverse (client CRTNavMeshObj_WalkOwnedCells side-block bits).
 	src2, err := decodeObjectNavPayload(internalFlagsPayload(0x2), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -676,4 +704,24 @@ func standHasUnresolvedLink(s *objectDeckStand) bool {
 		}
 	}
 	return s.placement.linkEdgeCount > len(s.placement.links)
+}
+
+// TestExemptStrandedRescueLeavesAnArenaSpawnAlone pins the arena exemption: the
+// sealed-deck spawn the rescue strands is untouched in an exempt region, and the
+// exemption names only the regions it was given.
+func TestExemptStrandedRescueLeavesAnArenaSpawnAlone(t *testing.T) {
+	validator := NewWaterValidator(syntheticObjectNavRoot(t))
+	spawn := simulation.Spawn{RegionID: 0x6B4F, X: 100, Y: 10, Z: 100, Angle: 11}
+	if _, stranded, _ := validator.RelocateStrandedSpawn(spawn); !stranded {
+		t.Fatal("control: the sealed-deck spawn must strand before the exemption")
+	}
+	validator.ExemptStrandedRescue([]uint16{0x1234})
+	if _, stranded, _ := validator.RelocateStrandedSpawn(spawn); !stranded {
+		t.Fatal("an exemption for another region must not free this one")
+	}
+	validator.ExemptStrandedRescue([]uint16{0x6B4F})
+	got, stranded, found := validator.RelocateStrandedSpawn(spawn)
+	if stranded || found || got != spawn {
+		t.Fatalf("exempt region: got %+v stranded=%v found=%v, want the spawn untouched", got, stranded, found)
+	}
 }

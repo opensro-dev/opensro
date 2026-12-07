@@ -28,6 +28,7 @@ import (
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/commerce"
+	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/quest"
 	"opensro.online/server/internal/game/world/worldarea"
 	"opensro.online/server/internal/gamedata"
@@ -66,6 +67,13 @@ func Check() (Result, error) {
 	devPaths := enterworld.DevPathsFromEnv(dataPaths.CharacterAuthorityDir, dataPaths.TextdataDir)
 	devPaths.AuthoredAreas = authoredAreas
 	devPaths.StructureZones = filepath.Join(dataPaths.WorldAuthorityDir, "structure-zones.json")
+	// The population's level clamp (SRO_MOB_LEVEL_CLAMP, port-only) reads
+	// the cap, as the GameWorld hands it in.
+	levelCap, err := progression.LevelCapFromEnv()
+	if err != nil {
+		return result, err
+	}
+	devPaths.MonsterSpawns.LevelCap = uint8(levelCap)
 	roster, err := enterworld.LoadRoster(devPaths.RosterPath)
 	if err != nil {
 		return result, fmt.Errorf("character roster: %w", err)

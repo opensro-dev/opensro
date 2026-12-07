@@ -80,7 +80,7 @@ func ResolveStarterRefills(items ItemRefSource) []StarterRefill {
 			}
 			refill.Grades = append(refill.Grades, WireItem{
 				RefObjID: row.RefObjID, TypeFlags: row.TypeFlags(), Codename: row.Codename,
-				Name: row.Name, NativeFields: row.NativeFields, Icon: row.Icon, Kind: "item",
+				Name: row.Name, NativeFields: ItemWireFields(row.NativeFields), Icon: row.Icon, Kind: "item",
 			})
 			refill.Stack = append(refill.Stack, stack)
 		}
@@ -171,7 +171,7 @@ func RefillStarterPotions(character *Character, refills []StarterRefill) int {
 		if !raised {
 			slot, ok := firstFreeBagSlot(character)
 			if !ok {
-				log.Warnf("bootstrap: %s has no free bag slot for starter refill %s", character.Name, item.Codename)
+				log.Infof("bootstrap: %s has no free bag slot for starter refill %s", character.Name, item.Codename)
 				continue
 			}
 			rows = append(rows, InventoryRow{

@@ -11,6 +11,9 @@ buyback ledger. Pure decoders: the inventory owner applies their results.
 */
 import { itemTooltipReference, type ItemTooltipReference } from "./item-tooltip-reference";
 import type { InventoryItem } from "@/engine/contracts/gameplay";
+import { ITEM_MOVE_RESPONSE_OPCODE } from "@/engine/contracts/opcodes";
+import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { isMagicCube } from "./magic-cube";
 
 /*
 ================
@@ -21,10 +24,10 @@ The trailing byte is retained without inventing a buyback-slot interpretation.
 ================
 */
 export function saleResult( opcode: number, p: Uint8Array ) {
-	if ( opcode !== 0xb06d || p[0] !== 1 || (p[1] !== 9 && p[1] !== 20) ) return null;
+	if ( opcode !== ITEM_MOVE_RESPONSE_OPCODE || p[0] !== 1 || (p[1] !== 9 && p[1] !== 20) ) return null;
 	const cos = p[1] === 20, offset = cos ? 6 : 2;
 	if ( p.length !== offset + 8 ) throw Error( "Invalid sale result" );
-	const v = new DataView( p.buffer, p.byteOffset, p.byteLength ),
+	const v = viewOf( p ),
 		cosGid = cos ? v.getUint32( 2, true ) : undefined,
 		slot = p[offset]!,
 		quantity = v.getUint16( offset + 1, true ),
@@ -36,6 +39,10 @@ export function saleResult( opcode: number, p: Uint8Array ) {
 /*
 ================
 soldInventory
+
+Remove sold units from a bag projection. A Magic Cube's quantity field is
+StoredItemCount (0 when empty), not the bag stack; the server always sells
+the cube as Quantity 1 and the whole row leaves the bag.
 ================
 */
 export function soldInventory(
@@ -44,9 +51,14 @@ export function soldInventory(
 	quantity: number
 ): readonly InventoryItem[] {
 	const item = items.find( row => row.slot === slot );
-	if ( !item || !Number.isInteger( quantity ) || quantity < 1 || quantity > item.quantity ) {
+	if ( !item || !Number.isInteger( quantity ) || quantity < 1 ) {
 		throw Error( "Stale sale result" );
 	}
+	if ( isMagicCube( item.typeFlags ) ) {
+		if ( quantity !== 1 ) throw Error( "Stale sale result" );
+		return items.filter( row => row.slot !== slot );
+	}
+	if ( quantity > item.quantity ) throw Error( "Stale sale result" );
 	return items.flatMap( row =>
 		row.slot !== slot ? [ row ] : quantity === row.quantity ? [] : [ { ...row, quantity: row.quantity - quantity } ]
 	);
@@ -64,8 +76,17 @@ export interface CommercePreview {
 export const SHOP_CURRENCY_GOLD = 1;
 export const SHOP_CURRENCY_GUILD_POINT = 8;
 export const SHOP_CURRENCY_HONOR = 32;
-// The most price rows a package can carry: one per currency above.
-const SHOP_PRICE_ROWS_MAX = 3;
+// Kind 64 was the port-only Devil's Spirit token balance; it folded into
+// honor (#5860): the server prices those goods in honor and sends no
+// token balance or token offers, so no client kind names it.
+// Port-only, not native to v1.150 (#3910, the shard's SRO_BATTLE_ARENA): the
+// arena coin store's coin row (the v1.696 store's payment device 1024,
+// ITEM_ETC_ARENA_COIN; the server's PaymentArenaCoin bit). Only the store's
+// own offers carry it, beside their gold row.
+export const SHOP_CURRENCY_ARENA_COIN = 128;
+// The most price rows a package can carry: one per native currency above,
+// and the arena coin row.
+const SHOP_PRICE_ROWS_MAX = 4;
 
 /*
 ================
@@ -128,10 +149,33 @@ export interface ShopState {
 	}[];
 	readonly tabs?: readonly { readonly index: number; readonly labelSymbol: string; }[];
 	readonly buyback?: readonly BuybackOffer[];
+	// The open page is the specialty-goods page: the catalogue's goods are
+	// trade goods. Derived where the catalogue lands (inventory.ts); the
+	// sell-end notice tests it before closing the shop (75113D).
+	readonly specialty?: boolean;
 	readonly npc: number;
 	readonly name: string;
 	readonly offers: readonly ShopOffer[];
 	readonly error?: string;
+	// The Devil's Spirit goods ride the ordinary offers in honor since
+	// the #5860 fold; no balance field travels with the shop.
+}
+
+/*
+================
+liveShopTransport
+
+The specialty shop buys into the transport the player has out when the
+buy happens: the native buy handler reads the active COS record then
+(830410 at 567824, a class byte of 1 composing the COS buy, 0x13 at
+699B61), never one captured when the shop opened. So while a specialty
+page is open the shop's COS follows the summoned transport, or none;
+any other page keeps what the shop answer carried.
+================
+*/
+export function liveShopTransport<T extends ShopState>( shop: T, transportGid: number | undefined ): T {
+	if ( !shop.specialty || shop.cosGid === transportGid ) return shop;
+	return { ...shop, cosGid: transportGid };
 }
 
 /*
@@ -174,8 +218,9 @@ function commerceGold( value: unknown ): boolean {
 shopCurrency
 ================
 */
-function shopCurrency( value: unknown ) {
-	return value === SHOP_CURRENCY_GOLD || value === SHOP_CURRENCY_GUILD_POINT || value === SHOP_CURRENCY_HONOR;
+function shopCurrency( value: unknown, arenaStore: boolean ) {
+	return value === SHOP_CURRENCY_GOLD || value === SHOP_CURRENCY_GUILD_POINT || value === SHOP_CURRENCY_HONOR ||
+		arenaStore && value === SHOP_CURRENCY_ARENA_COIN;
 }
 
 /*
@@ -186,14 +231,14 @@ A package's price rows: two or more known currencies, each once, in payment
 order, the first matching the offer's own price and currency.
 ================
 */
-function shopPrices( value: unknown, currency: number, price: string ) {
+function shopPrices( value: unknown, currency: number, price: string, arenaStore = false ) {
 	if ( !Array.isArray( value ) || value.length < 2 || value.length > SHOP_PRICE_ROWS_MAX ) {
 		throw Error( "Invalid shop price list" );
 	}
 	let previous = 0;
 	for ( const row of value ) {
 		if (
-			!row || typeof row !== "object" || !shopCurrency( row.currency ) || row.currency <= previous ||
+			!row || typeof row !== "object" || !shopCurrency( row.currency, arenaStore ) || row.currency <= previous ||
 			!commerceGold( row.amount )
 		) throw Error( "Invalid shop price row" );
 		previous = row.currency;
@@ -206,9 +251,31 @@ function shopPrices( value: unknown, currency: number, price: string ) {
 shopCatalog
 ================
 */
-export function shopCatalog( p: Uint8Array ): ShopState {
+export function shopCatalog( p: Uint8Array, arenaStore = false ): ShopState {
 	const r = commerceJson( p );
 	commerceInteger( r.npc, 0xffffffff, 1 );
+	// Port-only (#3910, the shard's SRO_BATTLE_ARENA): the arena coin store's
+	// goods travel apart from the stock, because a
+	// client built before them refuses their coin row. With the arena off they
+	// are dropped unread and the shop is the native stock; on, each must
+	// carry a coin row and joins the stock, whose checks then cover it.
+	if ( r.arenaOffers !== undefined ) {
+		if ( arenaStore ) {
+			if ( !Array.isArray( r.arenaOffers ) || !Array.isArray( r.offers ) ) throw Error( "Invalid arena offers" );
+			for ( const row of r.arenaOffers ) {
+				if ( !row || typeof row !== "object" || !Array.isArray( row.prices ) ) {
+					throw Error( "Invalid arena offer" );
+				}
+				let coinPriced = false;
+				for ( const price of row.prices as { currency?: unknown; }[] ) {
+					if ( price?.currency === SHOP_CURRENCY_ARENA_COIN ) coinPriced = true;
+				}
+				if ( !coinPriced ) throw Error( "Invalid arena offer" );
+			}
+			r.offers = [ ...r.offers, ...r.arenaOffers ];
+		}
+		delete r.arenaOffers;
+	}
 	if (
 		typeof r.name !== "string" || r.name.length > 256 ||
 		r.error !== undefined && (typeof r.error !== "string" || r.error.length > 256) || !Array.isArray( r.offers ) ||
@@ -228,7 +295,9 @@ export function shopCatalog( p: Uint8Array ): ShopState {
 		if (
 			row.currency !== undefined && row.currency !== SHOP_CURRENCY_GOLD && row.currency !== SHOP_CURRENCY_HONOR
 		) throw Error( "Invalid shop currency" );
-		if ( row.prices !== undefined ) shopPrices( row.prices, row.currency ?? SHOP_CURRENCY_GOLD, row.price );
+		if ( row.prices !== undefined ) {
+			shopPrices( row.prices, row.currency ?? SHOP_CURRENCY_GOLD, row.price, arenaStore );
+		}
 		if ( row.contents !== undefined ) {
 			if ( !Array.isArray( row.contents ) || row.contents.length > 96 ) throw Error( "Invalid package contents" );
 			for ( const item of row.contents ) {
@@ -344,6 +413,10 @@ export interface CommerceItemReference {
 	readonly refObjId: number;
 	readonly typeFlags: number;
 	readonly name: string;
+	readonly codename?: string;
+	// A rental kind (native _RefRentItem, #4240): an owned row of this
+	// reference carries a rent deadline in its item body.
+	readonly rent?: boolean;
 }
 
 /*
@@ -362,10 +435,14 @@ export function commerceReferences( p: Uint8Array ): readonly CommerceItemRefere
 		if ( row.icon !== undefined && (typeof row.icon !== "string" || row.icon.length > 256) ) {
 			throw Error( "Invalid item icon" );
 		}
+		if ( row.codename !== undefined && (typeof row.codename !== "string" || row.codename.length > 256) ) {
+			throw Error( "Invalid item codename" );
+		}
 		const id = commerceInteger( row.refObjId, 0xffffffff, 1 );
 		commerceInteger( row.typeFlags, 65535 );
 		if ( row.maxStack !== undefined ) commerceInteger( row.maxStack, 65535, 1 );
 		if ( row.purchaseLimit !== undefined ) commerceInteger( row.purchaseLimit, 65535, 1 );
+		if ( row.rent !== undefined && typeof row.rent !== "boolean" ) throw Error( "Invalid item rent mark" );
 		if ( seen.has( id ) ) throw Error( "Duplicate commerce reference" );
 		seen.add( id );
 	}

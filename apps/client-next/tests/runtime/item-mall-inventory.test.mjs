@@ -33,6 +33,7 @@ function catalog() {
 	return {
 		version: 1,
 		silk: 100,
+		earnedSilk: 0,
 		giftSilk: 20,
 		points: 10,
 		tabs: [ { shop: 2, tab: 3, category: "MALL_CONSUME", label: "SN_TAB" } ],
@@ -77,6 +78,7 @@ function delivery() {
 	return {
 		...catalog(),
 		silk: 45,
+		earnedSilk: 0,
 		giftSilk: 16,
 		points: 5,
 		items: [ { slot: 13, refObjId: 3630, typeFlags: 0x8ec, name: "Potion", body: [ 46, 14, 0, 0, 20, 0 ] } ]
@@ -98,7 +100,7 @@ test("mall commits currency and items only after matching native receipt", () =>
 	assert.equal( owner.state().inventoryPending, false );
 });
 
-test("mall rejects unsolicited, stale and malformed delivery without publishing staged changes", () => {
+test("mall rejects malformed delivery and sets unsolicited delivery aside without publishing staged changes", () => {
 	for (
 		const kind of [
 			"unsolicited",
@@ -111,7 +113,12 @@ test("mall rejects unsolicited, stale and malformed delivery without publishing 
 	) {
 		const { owner, request } = fixture();
 		if ( kind === "unsolicited" ) {
-			assert.throws( () => owner.receive( 15, json( delivery() ) ) );
+			// A delivery for a request the client no longer holds (the
+			// scene reset retired it, #2864) is set aside: never fatal,
+			// and nothing it carries is published.
+			owner.receive( 15, json( delivery() ) );
+			assert.equal( owner.state().inventory.length, 0 );
+			assert.equal( owner.state().itemMall?.silk, 100 );
 			continue;
 		}
 		owner.purchaseMall( request, 1 );
@@ -205,5 +212,39 @@ test("mall refusal retains native banner context after clearing the pending requ
 	assert.equal( result?.itemMall?.pending, false );
 	assert.equal( result?.itemMall?.silk, 100 );
 	assert.equal( result?.notices?.at( -1 )?.banner, true );
+	game.dispose();
+});
+
+test("a mall purchase confirmed behind a busy window prints the blocked line and sends nothing (6CB5C0)", () => {
+	const sent = [];
+	const game = createGameplay( frame => sent.push( frame ) );
+	game.bootstrap( { inventorySlotCount: 109, equipmentSlotCount: 13 } );
+	game.seed( {
+		gid: 1,
+		refObjId: 1907,
+		kind: "local-player",
+		name: "Mall tester",
+		regionId: 25000,
+		x: 0,
+		y: 0,
+		z: 0,
+		heading: 0
+	} );
+	game.command( { kind: "mall-open" }, 0, undefined );
+	game.receive( { opcode: 15, payload: json( catalog() ) }, 1 );
+	const request = { group: 852, shop: 2, tab: 3, slot: 4, packageId: 100, quantity: 1, points: 0 };
+	// The stall network is one of the windows 67D090 tests.
+	game.command( { kind: "stall-network-open", open: true }, 2, undefined );
+	game.take();
+	const before = sent.length;
+	assert.equal( game.command( { kind: "mall-buy", request }, 3, undefined ), null );
+	assert.equal( sent.length, before );
+	const blocked = game.take();
+	assert.equal( blocked?.notices?.at( -1 )?.key, "UIIT_MSG_STRGERR_STORAGE_OPERATION_BLOCKED" );
+	assert.notEqual( blocked?.itemMall?.pending, true );
+	// Closed again, the same purchase goes out.
+	game.command( { kind: "stall-network-open", open: false }, 4, undefined );
+	game.command( { kind: "mall-buy", request }, 5, undefined );
+	assert.equal( sent.length, before + 1 );
 	game.dispose();
 });

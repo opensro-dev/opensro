@@ -24,6 +24,11 @@ the entity gid as coalesce key. Mixed action batches use one reliable
 enqueue, preserving movement preludes and result/HP/life order.
 Neither path blocks on network I/O, which is the Pusher contract.
 
+The bridge is also the tick's write window (simulation.TickWindow): a
+session the tick pushes to is held until the tick's last push, so its
+writer carries the tick's output in one transport write
+(transport/session_write.go) with the same frames in the same order.
+
 ===========================================================================
 */
 package worldsession
@@ -33,6 +38,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"opensro.online/server/internal/game/world/instance"
@@ -67,6 +73,23 @@ type ViewProvider interface {
 	WorldView() simulation.SessionView
 }
 
+/*
+==================
+SnapshotIntoProvider
+
+An optional SnapshotProvider face that fills a retained snapshot slot
+in place (#2989), the fill-in-place pattern of the monster leg
+(#2984/#2985): every field of the slot is written, so the bridge can
+publish from the same slots each tick instead of allocating a fresh
+snapshot of every session. The bridge-owned fields (SessionID,
+Population, PublishedObjects) stay the bridge's to write. A provider
+without it is read through WorldSnapshot and copied into the slot.
+==================
+*/
+type SnapshotIntoProvider interface {
+	WorldSnapshotInto(dst *simulation.SessionSnapshot)
+}
+
 // SessionIDString is the canonical mapping from a transport session ID to
 // the string ids the simulation package speaks.
 func SessionIDString(id uint64) string { return strconv.FormatUint(id, 10) }
@@ -81,9 +104,40 @@ type Bridge struct {
 	// (resume.go), written by the hub hook and drained by the ticker.
 	resumeMu sync.Mutex
 	resumed  map[string]struct{}
+	// tickViews is the light face of the most recent full snapshot walk,
+	// shared read-only by that tick's view hooks (SnapshotSessionViews).
+	// The next full walk replaces it wholesale; it is never mutated.
+	//
+	// snapshots is the full face of that same walk, retained with it
+	// (#2989): every reader of the full walk is tick-scoped (the tick's
+	// prepare and the legs and hooks it feeds - the lifetime the monster
+	// leg snapshot already relies on), so the next walk fills the same
+	// slots in place instead of allocating a fresh snapshot of every
+	// session each tick. snapIDs keeps each scene's canonical id string
+	// across walks: a scene's id changes only with its revision, so the
+	// string built for it is built once. viewsMu guards all three.
+	viewsMu   sync.Mutex
+	tickViews []simulation.SessionView
+	snapshots []simulation.SessionSnapshot
+	snapIDs   map[sceneIDKey]string
+	// The tick's write window (simulation.TickWindow): while it is open,
+	// the first push to a session holds its writer, and EndTick releases
+	// every session in held, so each one's tick output leaves in one
+	// transport write. windowOpen is read lock-free on every push; the
+	// hold itself is taken under windowMu, so no session is held after
+	// EndTick took the list.
+	windowOpen atomic.Bool
+	windowMu   sync.Mutex
+	held       []*transport.Session
 }
 
-// New builds the bridge. One per Hub is enough; it is stateless.
+// sceneIDKey identifies one scene admission: the transport session and
+// its scene revision, the two inputs of sceneSessionID.
+type sceneIDKey struct {
+	id, revision uint64
+}
+
+// New builds the bridge. One per Hub is enough.
 func New(hub *transport.Hub) *Bridge { return &Bridge{hub: hub} }
 
 /*
@@ -110,7 +164,7 @@ owner appends to ticker.Hooks after this call run behind the sample.
 func NewTicker(
 	hub *transport.Hub,
 	roster []simulation.NpcDef,
-	hooks ...simulation.TickHook,
+	hooks ...simulation.NamedTickHook,
 ) *simulation.Ticker {
 	bridge := New(hub)
 	// The ticker bridge owns the resume registry (resume.go): a resumed
@@ -123,10 +177,54 @@ func NewTicker(
 	}
 	ticker := simulation.NewTicker(bridge, bridge)
 	ticker.Roster = append([]simulation.NpcDef(nil), roster...)
+	// SRO_POSITION_STREAM (port-only, not native): off is the native
+	// movement fan-out (simulation/position_stream.go).
+	ticker.PositionStream = simulation.PositionStreamFromEnv()
 	ticker.Hooks = append(ticker.Hooks, hooks...)
-	ticker.Hooks = append(ticker.Hooks, tickDurationHook(hub, ticker))
+	ticker.Hooks = append(ticker.Hooks, simulation.NamedTickHook{Name: "tick-duration", Hook: tickDurationHook(hub, ticker)})
 	ticker.PhaseObserver = tickPhaseObserver(hub)
+	// Exact per-zone tick totals (#2824), always on: the budget read
+	// for #2150 diffs two /transport/metrics snapshots of tick_zones.
+	ticker.Zones = simulation.NewZoneLedger()
+	if hub != nil {
+		hub.SetTickZoneMetrics(tickZoneMetrics(ticker.Zones))
+	}
+	// Slow-tick zone timelines (#2301): armed only by SRO_TICK_TRACE,
+	// otherwise every zone point answers the shared no-op and the
+	// tick pays the nil checks. The sink hands each slow tick's
+	// rendered trace to the hub's writer (directory enabled at boot
+	// in wiring.go, beside the spike journal).
+	if transport.TickTraceEnabled() {
+		ticker.Trace = simulation.NewTickTracer()
+		ticker.TraceSink = func(trace simulation.TickTrace) {
+			if hub != nil {
+				hub.RecordTickTrace(trace.JSON)
+			}
+		}
+	}
 	return ticker
+}
+
+/*
+==================
+tickZoneMetrics
+
+The tick_zones provider: the ledger's rows keyed "<kind>:<name>", in
+milliseconds.
+==================
+*/
+func tickZoneMetrics(ledger *simulation.ZoneLedger) func() map[string]transport.TickZone {
+	return func() map[string]transport.TickZone {
+		rows := ledger.Snapshot()
+		out := make(map[string]transport.TickZone, len(rows))
+		for _, row := range rows {
+			out[row.Kind+":"+row.Name] = transport.TickZone{
+				Count:   row.Count,
+				TotalMs: float64(row.Total) / float64(time.Millisecond),
+			}
+		}
+		return out
+	}
 }
 
 /*
@@ -184,13 +282,38 @@ Every in-world session's full snapshot for one tick, in hub order.
 */
 func (b *Bridge) SnapshotSessions() []simulation.SessionSnapshot {
 	sessions := b.hub.Sessions()
-	out := make([]simulation.SessionSnapshot, 0, len(sessions))
+	b.viewsMu.Lock()
+	defer b.viewsMu.Unlock()
+	// Scene ids outlive their scenes in the cache (a closed session's id
+	// is never asked again); bound it by the live hub size and rebuild
+	// lazily rather than tracking closures.
+	if len(b.snapIDs) > 4*len(sessions)+64 {
+		clear(b.snapIDs)
+	}
+	snaps := b.snapshots
+	n := 0
 	for _, s := range sessions {
-		if snap, ok := b.sessionSnapshot(s, false); ok {
-			out = append(out, snap)
+		if n == len(snaps) {
+			snaps = append(snaps, simulation.SessionSnapshot{})
+		}
+		if b.sessionSnapshotInto(&snaps[n], s, false) {
+			n++
 		}
 	}
-	return out
+	snaps = snaps[:n]
+	b.snapshots = snaps
+	// The tick's view hooks read the light face of this same walk
+	// (SnapshotSessionViews), so no hook walks the hub again this tick.
+	// The views stay a fresh slice per walk as before: out-of-tick
+	// readers (the public API's online checks) hold them across walks,
+	// so only their elements' world pointees are shared with the slots,
+	// and those readers never read the world.
+	views := make([]simulation.SessionView, len(snaps))
+	for i := range snaps {
+		views[i] = snaps[i].View()
+	}
+	b.tickViews = views
+	return snaps
 }
 
 /*
@@ -202,13 +325,26 @@ presentation (action speed, spawn skills, guild, stall, companions): the
 tick hooks that read only identity, population, publication and world.
 Each view is taken straight from its session's snapshot, so no full
 snapshot slice is built just to be narrowed.
+
+Within a tick, the full walk (SnapshotSessions) runs first and leaves
+its light face behind; the hooks then share that one slice instead of
+each walking the hub again. The shared views are read-only: no reader
+may modify the slice or its elements. Before the first full walk of a
+bridge (callers outside a tick) a fresh light walk is built and not
+kept.
 ==================
 */
 func (b *Bridge) SnapshotSessionViews() []simulation.SessionView {
+	b.viewsMu.Lock()
+	defer b.viewsMu.Unlock()
+	if views := b.tickViews; views != nil {
+		return views
+	}
 	sessions := b.hub.Sessions()
 	views := make([]simulation.SessionView, 0, len(sessions))
 	for _, s := range sessions {
-		if snap, ok := b.sessionSnapshot(s, true); ok {
+		var snap simulation.SessionSnapshot
+		if b.sessionSnapshotInto(&snap, s, true) {
 			views = append(views, snap.View())
 		}
 	}
@@ -217,67 +353,97 @@ func (b *Bridge) SnapshotSessionViews() []simulation.SessionView {
 
 /*
 ==================
-sessionSnapshot
+sessionSnapshotInto
 
-One session's snapshot for both faces: light skips the peer presentation
-where the provider offers WorldView. Every session filter is here, so the
-full walk and the views agree on which sessions are in the world.
+One session's snapshot for both faces, written into dst: light skips the
+peer presentation where the provider offers WorldView. Every session
+filter is here, so the full walk and the views agree on which sessions
+are in the world. A false return leaves dst holding a previous fill;
+callers only publish slots this call filled.
 ==================
 */
-func (b *Bridge) sessionSnapshot(s *transport.Session, light bool) (simulation.SessionSnapshot, bool) {
+func (b *Bridge) sessionSnapshotInto(dst *simulation.SessionSnapshot, s *transport.Session, light bool) bool {
 	if s.Evicted() {
 		// A session evicted by the single-bind swap is a
 		// lame duck — it neither drives the tick nor receives its
 		// pushes while the BYE drains. (Delivery is also refused at
 		// the Session level; this skip stops its snapshot from
 		// feeding the world computation at all.)
-		return simulation.SessionSnapshot{}, false
+		return false
 	}
 	revision, active := s.SceneRevision()
 	if !active {
-		return simulation.SessionSnapshot{}, false
+		return false
 	}
 	v, ok := s.WorldSnapshot()
 	if !ok {
-		return simulation.SessionSnapshot{}, false
+		return false
 	}
 	provider, ok := v.(SnapshotProvider)
 	if !ok {
-		return simulation.SessionSnapshot{}, false
+		return false
 	}
-	var snap simulation.SessionSnapshot
 	if viewer, ok := v.(ViewProvider); ok && light {
 		view := viewer.WorldView()
-		snap = simulation.SessionSnapshot{DivisionID: view.DivisionID, CharacterID: view.CharacterID,
+		*dst = simulation.SessionSnapshot{DivisionID: view.DivisionID, CharacterID: view.CharacterID,
 			WorldInstance: view.WorldInstance, World: view.World}
+	} else if into, ok := v.(SnapshotIntoProvider); ok {
+		into.WorldSnapshotInto(dst)
 	} else {
-		snap = provider.WorldSnapshot()
+		*dst = provider.WorldSnapshot()
 	}
 	if b.PopulationLease != nil {
 		division, name, bound := s.CharacterBinding()
 		if !bound {
-			return simulation.SessionSnapshot{}, false
+			return false
 		}
 		lease, valid := b.PopulationLease(division, name, s.ID)
-		if !valid || uint32(lease.ID) != snap.WorldInstance {
-			return simulation.SessionSnapshot{}, false
+		if !valid || uint32(lease.ID) != dst.WorldInstance {
+			return false
 		}
-		snap.Population = lease
+		dst.Population = lease
+	} else {
+		// A retained slot may carry a previous walk's lease; the field
+		// is the bridge's, so a bridge without leases clears it.
+		dst.Population = instance.Lease{}
 	}
-	snap.SessionID = sceneSessionID(s.ID, revision)
+	dst.SessionID = b.sceneID(s.ID, revision)
 	// Shared, not copied: the full walk and every view hook read this set
 	// each tick, and every tick reader only reads it (SessionSnapshot).
 	published, current := s.PublishedObjectsShared(revision)
 	if !current {
-		return simulation.SessionSnapshot{}, false
+		return false
 	}
-	snap.PublishedObjects = published
-	if snap.DivisionID == "" {
+	dst.PublishedObjects = published
+	if dst.DivisionID == "" {
 		if div, ok := s.DivisionID(); ok {
-			snap.DivisionID = div
+			dst.DivisionID = div
 		}
 	}
-	return snap, true
+	return true
+}
+
+/*
+==================
+sceneID
+
+The canonical scene id string for one session admission, kept across
+walks (#2989): the id is a pure function of (session, revision), both
+stable for an admission's life, so the string is built once per
+admission instead of once per session per tick. Callers hold viewsMu.
+==================
+*/
+func (b *Bridge) sceneID(id, revision uint64) string {
+	key := sceneIDKey{id: id, revision: revision}
+	if cached, ok := b.snapIDs[key]; ok {
+		return cached
+	}
+	built := sceneSessionID(id, revision)
+	if b.snapIDs == nil {
+		b.snapIDs = make(map[sceneIDKey]string)
+	}
+	b.snapIDs[key] = built
+	return built
 }
 
 /*
@@ -295,6 +461,20 @@ func (b *Bridge) PushToSession(sessionID string, frames []simulation.Frame) {
 		return
 	}
 	b.deliver(s, frames, revision)
+}
+
+/*
+==================
+OnceQueued
+
+simulation.OnceLedger: whether the scene a tick session id names already
+queued the keyed frame. A closed session or malformed id has queued
+nothing.
+==================
+*/
+func (b *Bridge) OnceQueued(sessionID string, key uint64) bool {
+	s, revision, ok := b.SceneSession(sessionID)
+	return ok && s.OnceQueued(revision, key)
 }
 
 /*
@@ -353,7 +533,64 @@ func (b *Bridge) PushToDivision(divisionID string, frames []simulation.Frame, ex
 	}
 }
 
+/*
+==================
+BeginTick
+
+Opens the tick's write window (simulation.TickWindow). Only the ticker's
+bridge sees it; the bridges the handler lanes build (New) never open
+one, so their pushes are written as soon as the writer gets to them.
+==================
+*/
+func (b *Bridge) BeginTick() {
+	b.windowMu.Lock()
+	b.windowOpen.Store(true)
+	b.windowMu.Unlock()
+}
+
+/*
+==================
+EndTick
+
+Closes the window and releases every session the tick held, so each
+writes its tick output in one transport write. Releasing is a lock and a
+wake-up per session, never I/O: a slow session's write runs on its own
+writer and delays nobody else's.
+==================
+*/
+func (b *Bridge) EndTick() {
+	b.windowMu.Lock()
+	defer b.windowMu.Unlock()
+	b.windowOpen.Store(false)
+	for i, s := range b.held {
+		s.ReleaseTickWrites()
+		b.held[i] = nil
+	}
+	b.held = b.held[:0]
+}
+
+/*
+==================
+holdForTick
+
+Holds s's writer for the rest of the open window, before the push that
+asks enqueues anything: the frames already queued stay writable, the
+push and everything behind it wait for EndTick.
+==================
+*/
+func (b *Bridge) holdForTick(s *transport.Session) {
+	if !b.windowOpen.Load() || s.TickWritesHeld() {
+		return
+	}
+	b.windowMu.Lock()
+	if b.windowOpen.Load() && s.HoldTickWrites() {
+		b.held = append(b.held, s)
+	}
+	b.windowMu.Unlock()
+}
+
 func (b *Bridge) deliver(s *transport.Session, frames []simulation.Frame, revision uint64) {
+	b.holdForTick(s)
 	var changes []transport.ObjectScopeChange
 	ordered := false
 	for _, f := range frames {
@@ -366,7 +603,7 @@ func (b *Bridge) deliver(s *transport.Session, frames []simulation.Frame, revisi
 	if len(changes) != 0 || ordered {
 		batch := make([]transport.Frame, len(frames))
 		for i, f := range frames {
-			batch[i] = transport.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current}
+			batch[i] = transport.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey}
 		}
 		if len(changes) != 0 {
 			_ = s.PublishSceneObjects(revision, changes, batch)

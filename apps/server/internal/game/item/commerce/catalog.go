@@ -15,6 +15,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 )
 
@@ -31,6 +32,11 @@ type Content struct {
 	Variance   uint64
 	Data       uint32
 	Magic      []uint64
+	// RentMinutes is the item's rental period in minutes (v1.696
+	// refrentitem RentTime, issue #4240): 0 = not a rental. The grant
+	// stamps the item's expiry from it (grant.go). Only mall packages
+	// carry it; NPC templates never name a rent term.
+	RentMinutes uint32
 }
 
 /*
@@ -50,22 +56,86 @@ type Offer struct {
 	Currency        uint8
 	GuildPointPrice uint64
 	HonorPrice      uint64
-	Stack           uint16
-	Contents        []Content
+	// ArenaCoinPrice is the arena coin row of a gold-priced Battle Arena
+	// store package (port-only, SRO_BATTLE_ARENA; arenastore.go): both
+	// rows are charged, as for the guild and honor stores.
+	ArenaCoinPrice uint64
+	Stack          uint16
+	Contents       []Content
 }
 
 // refpricepolicyofitem payment types. 2/4/16 are the Item Mall's silk
 // currencies and stay out of NPC shops.
+//
+// The set is closed (#5860, owner 2026-12-07): the Devil's Spirit token
+// balance (formerly kind 64) folded into Activity Honor, and the
+// Battle Arena coin was kept as the one native-shaped exception (its
+// settlement #5863). A new payment kind here, or a new per-character
+// balance anywhere else, needs a recorded owner decision on its issue.
+// The remainder of kind 64: Load never admitted it from data, and the
+// folded goods now price in PaymentHonor.
 const (
 	PaymentGold uint8 = 1
 	// PaymentGuildPoint is Guild Points (GROUP_STORE_*_GUILD packages;
 	// the server's purchase checks, client 689BBA
-	// UIIT_MSG_GUILD_STORE_BUY_LIMIT and 689CA4 UIIT_MSG_GUILD_LACK_GP).
+	// UIIT_MSG_GUILD_STORE_BUY_LIMIT and client 689CA4 UIIT_MSG_GUILD_LACK_GP).
 	PaymentGuildPoint uint8 = 8
 	// PaymentHonor is Training Camp honor (GROUP_STORE_*_HONOR packages;
 	// client 689CDE UIIT_MSG_TC_LACK_HONOR_POINT).
 	PaymentHonor uint8 = 32
+	// PaymentArenaCoin is the Battle Arena coin (port-only, not native
+	// to v1.150: SRO_BATTLE_ARENA, #3910; arenastore.go). The later
+	// client prices the arena store in payment device 1024 (bit 10,
+	// which the reference server's token-slot finder maps to
+	// ITEM_ETC_ARENA_COIN);
+	// a currency byte cannot carry 1024, so the port names it by the
+	// first free bit. v1.150 authors no price row with 128, so Load
+	// never admits one: only the arena store goods carry it.
+	PaymentArenaCoin uint8 = 128
+	// The Item Mall's devices (mallcatalog.go): silk, gift silk and the
+	// silk-point eligibility row.
+	PaymentSilk      uint8 = 2
+	PaymentGiftSilk  uint8 = 4
+	PaymentSilkPoint uint8 = 16
 )
+
+/*
+================
+mallDevice / npcShopDevice
+
+Which catalogue owns a refpricepolicyofitem PaymentDevice. A package
+the Silk Mall and a gold shop both list (a degree 10 stone that joined
+the mall on its own package, #4658) carries both shops' rows; each
+catalogue reads its own and leaves the other's alone. v1.150's own data
+never shares a package (NPC goods are priced {1}, {1,32} or {1,8}; the
+mall's {2,4,16}), and the client keeps every device a package names in
+one price list (the v1.188 server's package price list), so the split is
+the inferred native rule: a shop window shows and charges its own
+devices. A device neither owns stays refused by both.
+================
+*/
+func mallDevice(device uint64) bool {
+	return device == uint64(PaymentSilk) || device == uint64(PaymentGiftSilk) || device == uint64(PaymentSilkPoint)
+}
+
+/*
+================
+PaymentKinds
+
+The closed payment-kind set, sorted: gold, the two native point
+currencies, the kept arena coin (option A, #5863), and the Item Mall's
+silk devices. A kind is named here exactly when mallDevice,
+npcShopDevice or a catalogue admits it, so the #5860 guard test can pin
+the whole set in one place.
+================
+*/
+func PaymentKinds() []uint8 {
+	return []uint8{PaymentGold, PaymentSilk, PaymentGiftSilk, PaymentGuildPoint, PaymentSilkPoint, PaymentHonor, PaymentArenaCoin}
+}
+
+func npcShopDevice(device uint64) bool {
+	return device == uint64(PaymentGold) || device == uint64(PaymentGuildPoint) || device == uint64(PaymentHonor)
+}
 
 /*
 ================
@@ -79,6 +149,12 @@ type Catalog struct {
 	Magic           enterworld.MagicOptionSource
 	// tabIDs maps an authored tab name to its id (AddExtraGoods).
 	tabIDs map[string]int32
+	// Unpriced lists, sorted and once each, the packages a shop tab sells
+	// that carry no gold, guild point or honor price row. The goods are
+	// left out of the tabs; the native load check names each one too
+	// (the v1.188 server's package price check, "(%s) register gold
+	// price."), so a data defect is reported instead of a silent gap.
+	Unpriced []string
 }
 
 /*
@@ -123,7 +199,11 @@ func Load(dir string, refs enterworld.ItemRefSource) (*Catalog, error) {
 		tables[name] = rows
 	}
 	tabIDs := map[string]int32{}
-	c := &Catalog{Tabs: map[int32][]Offer{}, Magic: enterworld.NewTextdataMagicOptions(dir), tabIDs: tabIDs}
+	magic := enterworld.NewTextdataMagicOptions(dir)
+	if err := magic.Load(); err != nil {
+		return nil, fmt.Errorf("commerce: %w", err)
+	}
+	c := &Catalog{Tabs: map[int32][]Offer{}, Magic: magic, tabIDs: tabIDs}
 	for _, r := range tables["refshoptab"] {
 		if len(r) >= 6 && r[0] == "1" {
 			n, e := strconv.ParseInt(r[2], 10, 32)
@@ -141,37 +221,7 @@ func Load(dir string, refs enterworld.ItemRefSource) (*Catalog, error) {
 			}
 		}
 	}
-	goldPrices, guildPointPrices, honorPrices := map[string]uint64{}, map[string]uint64{}, map[string]uint64{}
-	for _, r := range tables["refpricepolicyofitem"] {
-		if len(r) < 5 || r[0] != "1" {
-			continue
-		}
-		n, e := strconv.ParseUint(r[4], 10, 32)
-		currency, ce := strconv.ParseUint(r[3], 10, 8)
-		if e != nil || ce != nil || n == 0 {
-			blocked[r[2]] = true
-			continue
-		}
-		switch uint8(currency) {
-		case PaymentGold:
-			if goldPrices[r[2]] != 0 {
-				blocked[r[2]] = true
-			}
-			goldPrices[r[2]] = n
-		case PaymentGuildPoint:
-			if guildPointPrices[r[2]] != 0 {
-				blocked[r[2]] = true
-			}
-			guildPointPrices[r[2]] = n
-		case PaymentHonor:
-			if honorPrices[r[2]] != 0 {
-				blocked[r[2]] = true
-			}
-			honorPrices[r[2]] = n
-		default:
-			blocked[r[2]] = true
-		}
-	}
+	prices := npcShopPrices(tables["refpricepolicyofitem"], blocked)
 	scraps := map[string][][]string{}
 	for _, r := range tables["refscrapofpackageitem"] {
 		if len(r) < 20 || r[0] != "1" {
@@ -179,6 +229,9 @@ func Load(dir string, refs enterworld.ItemRefSource) (*Catalog, error) {
 		}
 		scraps[r[2]] = append(scraps[r[2]], r)
 	}
+	c.Unpriced = listedWithoutPrice(tables["refshopgoods"], func(code string) bool {
+		return blocked[code] || prices.mall[code] || prices.gold[code] != 0 || prices.guildPoint[code] != 0 || prices.honor[code] != 0
+	})
 	seen := map[string]bool{}
 	for _, r := range tables["refshopgoods"] {
 		if len(r) < 5 || r[0] != "1" {
@@ -198,11 +251,11 @@ func Load(dir string, refs enterworld.ItemRefSource) (*Catalog, error) {
 		}
 		seen[key] = true
 		rows := scraps[r[3]]
-		goldPrice, guildPointPrice, honorPrice := goldPrices[r[3]], guildPointPrices[r[3]], honorPrices[r[3]]
+		goldPrice, guildPointPrice, honorPrice := prices.gold[r[3]], prices.guildPoint[r[3]], prices.honor[r[3]]
 		if blocked[r[3]] || len(rows) == 0 || (goldPrice == 0 && guildPointPrice == 0 && honorPrice == 0) || refs == nil {
 			continue
 		}
-		contents, err := packageContents(rows, refs)
+		contents, err := packageContents(rows, refs, rentTerms{})
 		if err != nil {
 			continue
 		}
@@ -241,4 +294,84 @@ func Load(dir string, refs enterworld.ItemRefSource) (*Catalog, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+/*
+================
+npcPrices / npcShopPrices
+
+The NPC shop prices of live refpricepolicyofitem rows, by package: one
+gold, guild point and honor amount each. A Silk Mall row is the mall's
+(mallDevice): skipped, its package noted in mall; any other row this shop cannot charge (an
+unknown device, a zero or unparsable amount, a repeated device) marks
+its package in blocked, so the package is never sold at a partial price.
+================
+*/
+type npcPrices struct {
+	gold, guildPoint, honor map[string]uint64
+	mall                    map[string]bool
+}
+
+func npcShopPrices(rows [][]string, blocked map[string]bool) npcPrices {
+	p := npcPrices{gold: map[string]uint64{}, guildPoint: map[string]uint64{}, honor: map[string]uint64{}, mall: map[string]bool{}}
+	for _, r := range rows {
+		if len(r) < 5 || r[0] != "1" {
+			continue
+		}
+		currency, ce := strconv.ParseUint(r[3], 10, 8)
+		if ce == nil && mallDevice(currency) {
+			p.mall[r[2]] = true
+			continue
+		}
+		n, e := strconv.ParseUint(r[4], 10, 32)
+		if e != nil || ce != nil || n == 0 {
+			blocked[r[2]] = true
+			continue
+		}
+		switch uint8(currency) {
+		case PaymentGold:
+			if p.gold[r[2]] != 0 {
+				blocked[r[2]] = true
+			}
+			p.gold[r[2]] = n
+		case PaymentGuildPoint:
+			if p.guildPoint[r[2]] != 0 {
+				blocked[r[2]] = true
+			}
+			p.guildPoint[r[2]] = n
+		case PaymentHonor:
+			if p.honor[r[2]] != 0 {
+				blocked[r[2]] = true
+			}
+			p.honor[r[2]] = n
+		default:
+			blocked[r[2]] = true
+		}
+	}
+	return p
+}
+
+/*
+================
+listedWithoutPrice
+
+The packages live refshopgoods rows list that settled does not cover
+(settled: priced in a currency the shop takes, or held back by a sell
+condition), sorted and once each: the native load check's report set
+(the v1.188 server's package price check).
+================
+*/
+func listedWithoutPrice(goods [][]string, settled func(code string) bool) []string {
+	missing := map[string]bool{}
+	for _, r := range goods {
+		if len(r) >= 5 && r[0] == "1" && !settled(r[3]) {
+			missing[r[3]] = true
+		}
+	}
+	codes := make([]string, 0, len(missing))
+	for code := range missing {
+		codes = append(codes, code)
+	}
+	sort.Strings(codes)
+	return codes
 }

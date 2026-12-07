@@ -10,13 +10,12 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
-const asset = p => JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/" + p, "utf8" ) );
+import { publishedAssetExistsSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+const asset = p => readPublishedAssetJsonSync( "/assets/" + p );
 const { decodeMapLabels, decodeMapIcons, worldMapPresentation, worldMapDemand, worldMapPages } = await import(
 	"../../src/engine/foundation/ui/world-map.ts"
 );
@@ -45,9 +44,9 @@ test("retail action records occupy the authored group/index slots", () => {
 			Object.values( layout.controlsByName ).some( n => n.type === "CIFSlotWithHelp" && n.id === row.slot )
 		);
 		assert.ok(
-			existsSync(
-				CLIENT_PUBLIC_ROOT + "/assets/images/Media_extracted/icon/" +
-					row.icon.replace( /\.ddj$/i, ".png" )
+			publishedAssetExistsSync(
+				"/assets/images/Media_extracted/icon/" +
+					row.icon.replace( /\.ddj$/i, ".texture" )
 			),
 			row.icon
 		);
@@ -76,17 +75,17 @@ test("world map admits native town and fortress icons and clips town click areas
 		town = icons.find( i => i.destination === 1 && i.page === 0 );
 	assert.equal( defined( town ).x, (167 - 66) * 32 + 16 );
 	assert.equal( defined( town ).y, (113 - 98) * 32 + 2 );
-	assert.ok( icons.some( i => i.path.includes( "/icon/npc/fortress_manager.png" ) ) );
+	assert.ok( icons.some( i => i.path.includes( "/icon/npc/fortress_manager.texture" ) ) );
 	const p = { regionId: 0x62a8, x: 0, y: 0, z: 0, angle: 0 };
 	const q = worldMapPresentation( p, 0, [ 0, 0, 640, 384 ], [ 0, 0 ], p, [], icons );
-	assert.ok( q.overlay.some( q => q.texture.endsWith( "city_jangan.png" ) ) );
+	assert.ok( q.overlay.some( q => q.texture.endsWith( "city_jangan.texture" ) ) );
 	assert.ok( q.hits.some( h => h.icon.destination === 1 ) );
 	assert.ok( q.hits.every( ( { rect: r } ) => r[0] >= 0 && r[1] >= 0 && r[0] + r[2] <= 640 && r[1] + r[3] <= 384 ) );
 });
 test("world map paints in 57FE60 order and projects every marker like the player arrow", () => {
 	const icons = decodeMapIcons( asset( "data/worldmap-localinfo.json" ) ).filter( i => i.page === 1 );
 	const p = { regionId: 97 * 256 + 168, x: 960, y: 0, z: 960, angle: 0 }, clip = [ 0, 0, 640, 384 ];
-	const sign = "/assets/images/Media_extracted/interface/worldmap/wmap_sign_party.png";
+	const sign = "/assets/images/Media_extracted/interface/worldmap/wmap_sign_party.texture";
 	const q = worldMapPresentation( p, 1, clip, [ 0, 0 ], p, [], icons, [ {
 		regionId: p.regionId,
 		x: p.x,
@@ -102,7 +101,7 @@ test("world map paints in 57FE60 order and projects every marker like the player
 	);
 	assert.equal(
 		defined( q.markers.at( -1 ) ).texture,
-		"/assets/images/Media_extracted/interface/minimap/mm_sign_character.png"
+		"/assets/images/Media_extracted/interface/minimap/mm_sign_character.texture"
 	);
 	// A marker standing exactly where the player stands must land on the arrow:
 	// 57B1C0/57B550/57CE80 reuse the 575660 projection verbatim.

@@ -18,7 +18,8 @@ import json
 import pathlib
 import struct
 
-from loot_sql_pages import Backup, variable_fields
+from build.loot_sql_pages import Backup, variable_fields
+from build.import_region_combat import region_ranges
 
 CARAVAN_TACTICS = (2001, 2002, 2003, 2004, 2011, 2012, 2013, 2014)
 
@@ -100,19 +101,6 @@ def read_zones(backup):
 
 
 # ================
-# zone_ranges
-# ================
-def zone_ranges(zones):
-	ranges = []
-	for region, zone in sorted(zones.items()):
-		if ranges and ranges[-1][1] + 1 == region and ranges[-1][2] == zone:
-			ranges[-1][1] = region
-		else:
-			ranges.append([region, region, zone])
-	return ranges
-
-
-# ================
 # main
 # ================
 def main():
@@ -139,11 +127,7 @@ def main():
 		"",
 		"var regionCaravanZoneRanges = [...]regionCaravanZoneRange{",
 	]
-	for first, last, zone in zone_ranges(zones):
+	for first, last, zone in region_ranges(zones):
 		lines.append(f"\t{{0x{first:04x}, 0x{last:04x}, {zone}}},")
 	lines.extend(["}", ""])
 	args.zones.write_text("\n".join(lines), encoding="utf-8", newline="\n")
-
-
-if __name__ == "__main__":
-	main()

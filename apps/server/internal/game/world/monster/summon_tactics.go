@@ -5,8 +5,9 @@ import (
 	"strings"
 )
 
-// 54BDE0 partitions default tactics by ChampionTacticsID (runtime +8C).
-// 54C0E0/54C1C0: own reference, then original reference; grade zero uses
+// The reference server partitions default tactics by ChampionTacticsID
+// (runtime +8C). Its fallback chain: own reference, then original
+// reference; grade zero uses
 // the normal list, nonzero the other list; missing list flips preference.
 // Multiple candidates consume one CRT modulo draw; singleton lists do not.
 //
@@ -57,7 +58,9 @@ func loadSummonTactics() map[string][2][]SummonTactics {
 		})
 		out[cols[0]] = rows
 	}
+	attachSummonTacticsControls(out, loadTacticsPolicies(tacticsControlsJSON))
 	loadSupplementalSummonTactics(out)
+	loadSiegeGuardTactics(out)
 	return out
 }
 
@@ -68,7 +71,7 @@ func SummonedSightRange(ref MonsterRef, grade uint8, random func() float64) (flo
 
 // ResolveSummonTactics selects one whole record, consuming at most one draw.
 func ResolveSummonTactics(ref MonsterRef, grade uint8, random func() float64) (SummonTactics, bool) {
-	rows, ok := summonTacticsByCode[ref.Codename]
+	rows, ok := summonTacticsByCode[ref.BaseCodename()]
 	if !ok {
 		rows, ok = summonTacticsByCode[ref.OriginalCodename]
 	}

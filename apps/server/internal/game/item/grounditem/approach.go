@@ -118,8 +118,9 @@ type Approach struct {
 // PlanApproach decides whether a pickup executes now or has to walk first.
 //
 // Retail does not refuse an out-of-range interact: the server walks the
-// character to the drop and executes on arrival. The client sub_693190
-// one-byte 0x72CD lane is a throttled CANCEL/recovery command, not a pickup
+// character to the drop and executes on arrival. The client's
+// CGInterface_CancelSkillForKeyboardMove (0x693190) one-byte 0x72CD lane is
+// a throttled CANCEL/recovery command, not a pickup
 // heartbeat; completion therefore remains server-owned. A cross-world pair
 // can never be in range.
 /*
@@ -161,8 +162,8 @@ type Pending struct {
 // PendingTracker holds the one approach each character may have in flight.
 //
 // The native target-move latch is a single slot: issuing any new command
-// replaces it (sub_67b0e0), which is why arming an approach overwrites rather
-// than queues.
+// replaces it (client CGInterface_SetTargetMoveActive), which is why
+// arming an approach overwrites rather than queues.
 /*
 ================
 PendingTracker
@@ -245,6 +246,8 @@ func (t *PendingTracker) Clear(key string) {
 // timer matured. Entries remain in the tracker until TakeMatured consumes
 // them under the division operation lock; this makes a concurrent cancel or
 // replacement win cleanly instead of granting from a stale snapshot.
+// Nothing matured reads as nil and builds nothing: the tick asks every
+// 100 ms and the answer is almost always empty (#2033).
 /*
 ================
 Due
@@ -254,7 +257,17 @@ func (t *PendingTracker) Due(now time.Time) []Pending {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	out := make([]Pending, 0, len(t.pending))
+	matured := 0
+	for _, entry := range t.pending {
+		if entry.DivisionID == "" || entry.CharacterName == "" || entry.ArrivesAt.After(now) {
+			continue
+		}
+		matured++
+	}
+	if matured == 0 {
+		return nil
+	}
+	out := make([]Pending, 0, matured)
 	for _, entry := range t.pending {
 		if entry.DivisionID == "" || entry.CharacterName == "" || entry.ArrivesAt.After(now) {
 			continue

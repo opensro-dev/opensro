@@ -21,11 +21,14 @@ load
 async function load( path ) {
 	return import( sourceFileUrl( path ).href );
 }
-const { createCharacterPose, createPaletteStreams, createGpuClipPlan, createGpuSkeletonPlan } = {
+const { createCharacterPose, createPaletteStreams, createGpuClipPlan, createGpuSkeletonPlan, MAX_GPU_LAYERS } = {
 	...(await load( "src/engine/foundation/animation/animation-pose.ts" )),
 	...(await load( "src/engine/runtime/renderer/characters/palette-streams.ts" )),
 	...(await load( "src/engine/foundation/animation/gpu-animation-plan.ts" ))
 };
+// cursefire.glb's node count, and the GPU skeleton pass's workgroup size.
+const CURSE_MONSTER_NODES = 221;
+const WORKGROUP_NODES = 256;
 const I = () => Float32Array.of( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 );
 /*
 ================
@@ -55,6 +58,15 @@ function model() {
 		primitives: [ { joints: [ 0, 1 ], inverseBind: Float32Array.from( [ ...I(), ...I() ] ) } ]
 	};
 }
+// A third layer: past the two the GPU skeleton pass mixes (MAX_GPU_LAYERS).
+const THIRD_LAYER = Object.freeze( { clip: "move", time: .6, weight: .25, lane: "timed", loop: true } );
+// With the two of a crossfade, one layer past the GPU's MAX_GPU_LAYERS.
+const PAST_GPU_LAYERS = Object.freeze( Array.from( { length: MAX_GPU_LAYERS - 1 }, () => THIRD_LAYER ) );
+// With the two of a crossfade, exactly MAX_GPU_LAYERS: still one GPU sample.
+const AT_GPU_LAYERS = PAST_GPU_LAYERS.slice( 1 );
+// Two identity joints: the palette a refused pose drew before it took its CPU palette.
+const IDENTITY_PALETTE = Float32Array.from( [ ...I(), ...I() ] );
+
 test("deferred poses preserve seeks, long clocks, CPU sockets, layers and failed-request isolation", () => {
 	const m = model(),
 		a = createCharacterPose( m ),
@@ -64,7 +76,7 @@ test("deferred poses preserve seeks, long clocks, CPU sockets, layers and failed
 	for ( const time of [ 0, .5, 86400.333333, .1, 1, 0 ] ) {
 		a.evaluate( "move", time );
 		const changed = b.evaluate( "move", time, true, undefined, true );
-		assert.equal( b.gpuSample().time, time % 1 );
+		assert.equal( b.gpuSample().layers[0].time, time % 1 );
 		const before = b.cpuEvaluations();
 		assert.deepEqual( b.socket( "socket" ), a.socket( "socket" ) );
 		assert.equal( b.cpuEvaluations(), before + Number( changed ) );
@@ -82,11 +94,31 @@ test("deferred poses preserve seeks, long clocks, CPU sockets, layers and failed
 	} ];
 	a.evaluate( "", 0, false, layers );
 	b.evaluate( "", 0, false, layers, true );
-	assert.equal( b.gpuSample(), null );
+	// A crossfade's two layers are one GPU sample: the event layer first,
+	// then the timed one, each with its weight (sampleLayers' lanes).
+	const layerWords = sample => sample.layers.map( layer => [ layer.clip, layer.time, layer.weight, layer.event ] );
+	assert.deepEqual( layerWords( b.gpuSample() ), [ [ m.clips[0], .8, .5, true ], [ m.clips[0], .2, .5, false ] ] );
+	assert.deepEqual( b.socket( "socket" ), a.socket( "socket" ) );
+	// A third layer is still one GPU sample, in its lane's order.
+	b.evaluate( "", 0, false, [ ...layers, THIRD_LAYER ], true );
+	assert.equal( b.gpuSample().layers.length, 3 );
+	// Exactly MAX_GPU_LAYERS is one GPU sample, every layer in it.
+	b.evaluate( "", 0, false, [ ...layers, ...AT_GPU_LAYERS ], true );
+	assert.equal( b.gpuSample().layers.length, MAX_GPU_LAYERS );
+	// Past MAX_GPU_LAYERS the pose is still sampled, from its heaviest
+	// layers; it is never refused (a refused pose drew its bind pose).
+	const crowded = [ ...layers, ...PAST_GPU_LAYERS ];
+	a.evaluate( "", 0, false, crowded );
+	b.evaluate( "", 0, false, crowded, true );
+	assert.equal( b.gpuSample().layers.length, MAX_GPU_LAYERS );
+	assert.equal( b.gpuRefusal(), null );
 	assert.deepEqual( b.socket( "socket" ), a.socket( "socket" ) );
 	const revision = b.revision();
+	// A rejected request (an invalid layer weight) must not poison the
+	// retained pose or its revision. A missing clip is no longer rejected:
+	// it plays the rest pose (missing-clip.test.mjs).
 	assert.throws( () =>
-		b.evaluate( "", 0, false, [ ...layers, { clip: "missing", time: 0, weight: 1, lane: "timed" } ], true )
+		b.evaluate( "", 0, false, [ ...layers, { clip: "move", time: 0, weight: 2, lane: "timed" } ], true )
 	);
 	assert.equal( b.revision(), revision );
 	assert.deepEqual( b.socket( "socket" ), a.socket( "socket" ) );
@@ -96,7 +128,7 @@ test("deferred poses preserve seeks, long clocks, CPU sockets, layers and failed
 	assert.equal( p.evaluate( "move", .25 ), false );
 	assert.equal( p.cpuEvaluations(), 1 );
 });
-test("retained palettes use the appended GPU catalog and recover exact CPU data on fallback", () => {
+test("retained palettes use the appended GPU catalog; a declined batch is named and drawn in its CPU pose", () => {
 	const m = model(), pose = createCharacterPose( m ), bank = createPaletteStreams( m, 1 );
 	const data = bank.streams[0].data;
 	const catalogs = [];
@@ -106,9 +138,9 @@ test("retained palettes use the appended GPU catalog and recover exact CPU data 
 	prepareGpuBones
 	================
 	*/
-	function prepareGpuBones( storage, source ) {
-		assert.equal( storage, data );
-		catalogs.push( source );
+	function prepareGpuBones( { source, model } ) {
+		assert.equal( source, data );
+		catalogs.push( model );
 		return gpuAccepts;
 	}
 	pose.evaluate( "move", .1, true, undefined, true );
@@ -121,13 +153,16 @@ test("retained palettes use the appended GPU catalog and recover exact CPU data 
 	assert.deepEqual( catalogs, [ m, extended ] );
 	assert.equal( bank.streams[0].data, data );
 	gpuAccepts = false;
+	// Stale words in the stream: a declined batch uploads its data as it
+	// stands, so every slot must be rewritten.
+	data.fill( 7 );
 	pose.evaluate( clip.name, .6, true, undefined, true );
-	bank.update( [ pose ], prepareGpuBones, extended );
-	const expected = createCharacterPose( extended ), palette = new Float32Array( data.length );
-	expected.evaluate( clip.name, .6 );
-	expected.palette( extended.primitives[0], palette );
-	assert.deepEqual( data, palette );
-	assert.equal( bank.streams[0].cpuValid, true );
+	assert.deepEqual( bank.update( [ pose ], prepareGpuBones, extended ), [ "batch declined" ] );
+	const cpu = new Float32Array( 32 );
+	pose.palette( m.primitives[0], cpu );
+	assert.notDeepEqual( cpu, IDENTITY_PALETTE );
+	assert.deepEqual( data.subarray( 0, cpu.length ), cpu, "the CPU pose, not stale words or the identity" );
+	assert.equal( bank.streams[0].cpuValid, false );
 });
 
 test("missing socket probes preserve deferred CPU work and later real sockets and palettes", () => {
@@ -149,7 +184,7 @@ test("missing socket probes preserve deferred CPU work and later real sockets an
 	}
 });
 
-test("CPU fallback restores every palette after GPU ownership, including unchanged poses", () => {
+test("without a GPU pass the CPU restores every palette after GPU ownership, including unchanged poses", () => {
 	const m = model(),
 		a = createCharacterPose( m ),
 		b = createCharacterPose( m ),
@@ -165,7 +200,7 @@ test("CPU fallback restores every palette after GPU ownership, including unchang
 	assert.equal( requests, 1 );
 	assert.equal( a.cpuEvaluations() + b.cpuEvaluations(), 0 );
 	a.evaluate( "move", .6, true, undefined, true );
-	bank.update( [ a, b ], () => false );
+	bank.update( [ a, b ] );
 	a.palette( m.primitives[0], expected );
 	b.palette( m.primitives[0], expected, 32 );
 	assert.deepEqual( bank.streams[0].data, expected );
@@ -183,10 +218,11 @@ test("GPU admission bounds rigs and packs all bindings without changing model in
 	assert.equal( skeleton.configurations.get( m.primitives[0] )[0], 2 );
 	assert.equal( skeleton.configurations.get( m.primitives[0] )[9], clips.nodes, "the shader bounds clip tables" );
 	assert.deepEqual( m, snapshot );
-	assert.equal(
-		createGpuSkeletonPlan( { ...m, nodes: Array.from( { length: 129 }, () => m.nodes[0] ) }, clips.nodes ),
-		null
-	);
+	// The largest rigs built (the Arabia curse monsters) have 221 nodes; they
+	// are admitted, and only a rig past the workgroup's 256 is declined.
+	const rig = ( nodes ) => ({ ...m, nodes: Array.from( { length: nodes }, () => m.nodes[0] ) });
+	assert.ok( createGpuSkeletonPlan( rig( CURSE_MONSTER_NODES ), clips.nodes ), "a 221-node rig is admitted" );
+	assert.equal( createGpuSkeletonPlan( rig( WORKGROUP_NODES + 1 ), clips.nodes ), null );
 	assert.throws(
 		() => createGpuSkeletonPlan( { ...m, nodes: [ { ...m.nodes[0], parent: 0 } ] }, clips.nodes ),
 		/hierarchy/
@@ -205,7 +241,58 @@ test("models that share clips share one clip plan; a skeleton is per model", () 
 	assert.ok( a.data.length < clips.data.length + a.data.length, "skeleton holds no keyframes" );
 });
 
-test("one layered pose cannot force eligible siblings onto CPU", () => {
+test("a model with no clips draws its bind pose and refuses nothing (#5658)", () => {
+	// A guild flag: one joint, no animation.
+	const m = { ...model(), clips: [] }, pose = createCharacterPose( m ), bank = createPaletteStreams( m, 1 );
+	pose.evaluate( "", 0, true, undefined, true );
+	assert.equal( pose.gpuRefusal(), null );
+	assert.equal( pose.gpuSample(), null );
+	// The GPU pass declines a batch with nothing to sample; it is never asked.
+	let asked = 0;
+	const refusals = bank.update( [ pose ], () => {
+		asked++;
+		return false;
+	} );
+	assert.equal( asked, 0 );
+	assert.deepEqual( refusals, [] );
+	const bind = new Float32Array( 32 ), reference = createCharacterPose( m );
+	reference.evaluate( "", 0 );
+	reference.palette( m.primitives[0], bind );
+	assert.deepEqual( bank.streams[0].words, bind, "the stream draws the pose's own bind palette" );
+	assert.equal( bank.streams[0].words[29], 3, "the socket joint keeps its 3 units above the root" );
+});
+
+test("a clip-less model with a mirrored root keeps the mirror in its bind palette", () => {
+	// The import adapter's left-handed root (x scaled by -1) over a drop's
+	// one joint: an identity palette drew it mirrored, inside out.
+	const base = model(), root = { ...base.nodes[0], scale: [ -1, 1, 1 ], translation: [ 0, -.75, 0 ] };
+	const m = { ...base, nodes: [ root, base.nodes[1] ], clips: [] };
+	const pose = createCharacterPose( m ), bank = createPaletteStreams( m, 1 );
+	pose.evaluate( "", 0, true, undefined, true );
+	bank.update( [ pose ], () => false );
+	const words = bank.streams[0].words;
+	assert.equal( words[0], -1, "the root's mirror" );
+	assert.equal( words[13], -.75, "the root's offset" );
+});
+
+test("a refused pose draws its CPU palette, not the identity, beside GPU siblings", () => {
+	const m = model(), a = createCharacterPose( m ), b = createCharacterPose( m ), bank = createPaletteStreams( m, 2 );
+	a.evaluate( "move", .2, true, undefined, true );
+	// Clips admitted but none playing: the GPU pass refuses the pose ("no clip").
+	b.evaluate( "", 0, true, undefined, true );
+	const source = new Float32Array( 32 );
+	bank.update( [ b, a ], request => {
+		assert.equal( request.samples[0], null );
+		source.set( request.source.subarray( 0, 32 ) );
+		return true;
+	} );
+	const expected = new Float32Array( 32 );
+	b.palette( m.primitives[0], expected );
+	assert.notDeepEqual( expected, IDENTITY_PALETTE );
+	assert.deepEqual( source, expected, "the refused pose holds its CPU palette" );
+});
+
+test("one pose past the GPU layers samples its heaviest layers beside GPU siblings", () => {
 	const m = model(), a = createCharacterPose( m ), b = createCharacterPose( m ), bank = createPaletteStreams( m, 2 );
 	a.evaluate( "move", .2, true, undefined, true );
 	b.evaluate( "", 0, true, [ { clip: "move", time: .5, weight: .5, lane: "event", loop: true }, {
@@ -214,22 +301,110 @@ test("one layered pose cannot force eligible siblings onto CPU", () => {
 		weight: .5,
 		lane: "timed",
 		loop: true
-	} ], true );
-	bank.update( [ b, a ], ( source, model, primitive, samples ) => {
-		assert.equal( samples[0], null );
-		assert.equal( samples[1].clip, m.clips[0] );
-		const expected = new Float32Array( 32 );
-		b.palette( primitive, expected );
-		assert.deepEqual( source.subarray( 0, 32 ), expected );
+	}, ...PAST_GPU_LAYERS ], true );
+	const refusals = bank.update( [ b, a ], ( { samples } ) => {
+		// The crossfade's two halves outweigh the faintest third layer the
+		// sample leaves out (gpu-pose-layers.ts gpuPoseSample).
+		assert.equal( samples[0].layers.length, MAX_GPU_LAYERS );
+		assert.deepEqual( samples[0].layers.slice( 0, 2 ).map( layer => layer.weight ), [ .5, .5 ] );
+		assert.equal( samples[1].layers[0].clip, m.clips[0] );
 		return true;
 	} );
+	assert.deepEqual( refusals, [] );
 	assert.equal( a.cpuEvaluations(), 0 );
-	assert.equal( b.cpuEvaluations(), 1 );
-	a.evaluate( "move", .7, true, undefined, true );
-	bank.update( [ a, b ], () => false );
-	assert.equal( a.cpuEvaluations(), 1 );
-	const expected = new Float32Array( 64 );
-	a.palette( m.primitives[0], expected );
-	b.palette( m.primitives[0], expected, 32 );
-	assert.deepEqual( bank.streams[0].data, expected );
+	assert.equal( b.cpuEvaluations(), 0, "the GPU samples the pose: nothing builds on the CPU" );
+});
+
+test("a pose deferred to its consumers builds no skeleton until one asks, then the eager one's bytes", () => {
+	const m = model(), eager = createCharacterPose( m ), lazy = createCharacterPose( m );
+	const layers = [ { clip: "move", time: .5, weight: .5, lane: "event", loop: true }, {
+		clip: "move",
+		time: .3,
+		weight: .5,
+		lane: "timed",
+		loop: true
+	} ];
+	// More layers than the GPU mixes still defer: the GPU samples the
+	// heaviest, so nothing builds on the CPU until a consumer asks.
+	const hybrid = createCharacterPose( m );
+	hybrid.evaluate( "", 0, true, [ ...layers, ...PAST_GPU_LAYERS ], true );
+	assert.equal( hybrid.cpuEvaluations(), 0 );
+	const out = new Float32Array( 32 ), expected = new Float32Array( 32 );
+	for ( const time of [ .1, .4, .9 ] ) {
+		const request = layers.map( layer => ({ ...layer, time: layer.time + time }) );
+		eager.evaluate( "", 0, true, request );
+		assert.equal( lazy.evaluate( "", 0, true, request, "consumer" ), true );
+		assert.equal( lazy.evaluate( "", 0, true, request, "consumer" ), false, "the same inputs are no change" );
+	}
+	assert.equal( lazy.cpuEvaluations(), 0, "three frames without a consumer build nothing" );
+	assert.deepEqual( lazy.socket( "socket" ), eager.socket( "socket" ) );
+	assert.equal( lazy.cpuEvaluations(), 1 );
+	lazy.palette( m.primitives[0], out );
+	eager.palette( m.primitives[0], expected );
+	assert.deepEqual( out, expected );
+	assert.equal( lazy.cpuEvaluations(), 1, "the palette reuses the socket's evaluation" );
+});
+
+/*
+================
+branchedModel
+
+A root with two children: the socket's chain (root, socket) and a side
+branch (arm) a socket request never needs. Two clips animate all three.
+================
+*/
+function branchedModel() {
+	const node = ( name, parent, y ) => ({
+		name,
+		parent,
+		translation: [ 0, y, 0 ],
+		rotation: [ 0, 0, 0, 1 ],
+		scale: [ 1, 1, 1 ]
+	});
+	const turn = ( n, z ) => ({
+		node: n,
+		path: "rotation",
+		interpolation: "LINEAR",
+		times: Float32Array.of( 0, 1 ),
+		values: Float32Array.of( 0, 0, 0, 1, 0, 0, Math.sin( z ), Math.cos( z ) )
+	});
+	const slide = ( n, x ) => ({
+		node: n,
+		path: "translation",
+		interpolation: "LINEAR",
+		times: Float32Array.of( 0, 1 ),
+		values: Float32Array.of( 0, 0, 0, x, 1, 0 )
+	});
+	return {
+		nodes: [ node( "root", -1, 0 ), node( "socket", 0, 3 ), node( "arm", 0, 2 ) ],
+		clips: [
+			{ name: "cast", duration: 1, channels: [ slide( 0, 4 ), turn( 1, .7 ), turn( 2, -1.1 ), slide( 2, 2 ) ] },
+			{ name: "walk", duration: 1, channels: [ turn( 0, .3 ), slide( 1, -3 ), turn( 2, .9 ) ] }
+		],
+		primitives: [ { joints: [ 0, 1, 2 ], inverseBind: Float32Array.from( [ ...I(), ...I(), ...I() ] ) } ]
+	};
+}
+
+test("a blended pose sampled by its socket chain first, then the rest, gives the bytes of one whole pass", () => {
+	const m = branchedModel();
+	const layers = [
+		{ clip: "cast", time: .35, weight: .3, lane: "event", loop: true },
+		{ clip: "walk", time: .6, weight: .4, lane: "timed", loop: true },
+		{ clip: "cast", time: .9, weight: .5, lane: "timed", loop: true }
+	];
+	for ( const order of [ "socket-first", "palette-first" ] ) {
+		const eager = createCharacterPose( m ), lazy = createCharacterPose( m );
+		eager.evaluate( "", 0, false, layers );
+		lazy.evaluate( "", 0, false, layers, true );
+		const expected = new Float32Array( 48 ), out = new Float32Array( 48 );
+		eager.palette( m.primitives[0], expected );
+		if ( order === "socket-first" ) {
+			assert.deepEqual( lazy.socket( "socket" ), eager.socket( "socket" ), order );
+			lazy.palette( m.primitives[0], out );
+		} else {
+			lazy.palette( m.primitives[0], out );
+			assert.deepEqual( lazy.socket( "socket" ), eager.socket( "socket" ), order );
+		}
+		assert.deepEqual( out, expected, order );
+	}
 });

@@ -333,6 +333,50 @@ func TestArmedNestSpawnsOnePartyMonster(t *testing.T) {
 
 /*
 ================
+TestAuthoredPartyNestArmsAtBoot
+
+In the retail server, a nest whose authored spawn kind is 1 starts with its
+live spawn-kind byte set, so its first hatch already rolls a party monster;
+the party hatch clears the byte, and later spawns are ordinary until something
+arms the nest again. A kind carried without population evidence (the cap-110
+families' own preserved fact) never arms a nest here.
+================
+*/
+func TestAuthoredPartyNestArmsAtBoot(t *testing.T) {
+	nest := lifecycleNest(100)
+	nest.SpawnType = 1
+	w := newLifecycleWorld(t, lifecycleRef(1), nest)
+	live := w.expectLive(0, 1)
+	if live[0].Rarity() != 0x10 || w.nest(0).partyArmed {
+		t.Fatalf("first hatch rarity=%#02x armed=%v, want 0x10 disarmed", live[0].Rarity(), w.nest(0).partyArmed)
+	}
+	if live[0].EffectiveMaxHP() != 1000 {
+		t.Fatalf("party monster HP = %d, want x10", live[0].EffectiveMaxHP())
+	}
+	w.kill(0, live[0].Gid)
+	live = w.expectLive(10000, 1)
+	if live[0].Rarity() != 0 {
+		t.Fatalf("respawn rarity=%#02x, want ordinary after the one-shot arm", live[0].Rarity())
+	}
+
+	foreign := lifecycleNest(100)
+	foreign.SpawnType = 1
+	foreign.RetailEvidence = false
+	w = newLifecycleWorld(t, lifecycleRef(1), foreign)
+	live = w.expectLive(0, 1)
+	if live[0].Rarity() != 0 || w.nest(0).partyArmed {
+		t.Fatalf("evidence-less kind armed: rarity=%#02x armed=%v, want ordinary unarmed", live[0].Rarity(), w.nest(0).partyArmed)
+	}
+
+	w = newLifecycleWorld(t, lifecycleRef(1), lifecycleNest(100))
+	live = w.expectLive(0, 1)
+	if live[0].Rarity() != 0 || w.nest(0).partyArmed {
+		t.Fatalf("ordinary nest armed: rarity=%#02x armed=%v", live[0].Rarity(), w.nest(0).partyArmed)
+	}
+}
+
+/*
+================
 overwriteHiveNests
 ================
 */
@@ -443,6 +487,98 @@ func TestBetaUniqueRespawnWindow(t *testing.T) {
 			got := w.nest(0).intervalMs
 			if got < tc.min || got > tc.max {
 				t.Fatalf("intervalMs = %d, want in [%d, %d]", got, tc.min, tc.max)
+			}
+		})
+	}
+}
+
+/*
+================
+TestJanganCaveRespawnWindow
+
+With SRO_JANGAN_CAVE_RESPAWN on, a respawning nest in the Ch'in Tomb cave
+regions (32770-32775) draws its respawn interval over 1-3 seconds instead
+of the authored 6-8 seconds, while the off setting, a non-cave region (the
+neighbouring Donwhang Stone Cave, 32769) and a non-respawning nest keep the
+authored seconds (#2719).
+================
+*/
+func TestJanganCaveRespawnWindow(t *testing.T) {
+	ordinaryRef := lifecycleRef(1)
+	caveNest := lifecycleNest(100)
+	caveNest.SpawnPoint.RegionID = 32774
+	// The shipped cave rows' authored range (qinshi_tomb_nests.tsv).
+	caveNest.RespawnDelayMinSec = 6
+	caveNest.RespawnDelayMaxSec = 8
+	stoneCaveNest := caveNest
+	stoneCaveNest.SpawnPoint.RegionID = 32769
+	noRespawnNest := caveNest
+	noRespawnNest.Respawn = false
+	for _, tc := range []struct {
+		name string
+		env  string
+		nest monster.NestRow
+		min  uint32
+		max  uint32
+	}{
+		{"cave off", "off", caveNest, 6_000, 8_000},
+		{"cave on", "on", caveNest, 1_000, 3_000},
+		{"stone cave on", "on", stoneCaveNest, 6_000, 8_000},
+		{"non-respawning cave on", "on", noRespawnNest, 6_000, 8_000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(EnvJanganCaveRespawn, tc.env)
+			w := newLifecycleWorld(t, ordinaryRef, tc.nest)
+			// The synthetic nest position stands on no cave floor, so the
+			// spawn itself never materializes here; assert the rolled
+			// interval the nest runtime starts with.
+			w.s.StartDivision("division")
+			got := w.nest(0).intervalMs
+			if got < tc.min || got > tc.max {
+				t.Fatalf("intervalMs = %d, want in [%d, %d]", got, tc.min, tc.max)
+			}
+		})
+	}
+}
+
+/*
+================
+TestJanganCaveRespawnSkipsUniqueNests
+
+A unique nest in the cave regions (the shipped rows are the tomb
+guardians, Flame Master and White Snake, authored 1800-3600 seconds)
+keeps its own rule: the authored seconds with only the cave flag on, and
+the beta unique window when SRO_BETA_UNIQUE_RESPAWN is also on, as the
+deployment enables both (#2719).
+================
+*/
+func TestJanganCaveRespawnSkipsUniqueNests(t *testing.T) {
+	uniqueRef := lifecycleRef(1)
+	uniqueRef.MonsterType = 3
+	caveUniqueNest := lifecycleNest(100)
+	caveUniqueNest.SpawnPoint.RegionID = 32774
+	caveUniqueNest.RespawnDelayMinSec = 1800
+	caveUniqueNest.RespawnDelayMaxSec = 3600
+	for _, tc := range []struct {
+		name  string
+		cave  string
+		beta  string
+		minMs uint32
+		maxMs uint32
+	}{
+		{"cave only", "on", "off", 1800_000, 3600_000},
+		{"cave and beta", "on", "on", 45 * 60 * 1000, 90 * 60 * 1000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(EnvJanganCaveRespawn, tc.cave)
+			t.Setenv(EnvBetaUniqueRespawn, tc.beta)
+			w := newLifecycleWorld(t, uniqueRef, caveUniqueNest)
+			// As above, the spawn never materializes; assert the rolled
+			// interval the nest runtime starts with.
+			w.s.StartDivision("division")
+			got := w.nest(0).intervalMs
+			if got < tc.minMs || got > tc.maxMs {
+				t.Fatalf("intervalMs = %d, want in [%d, %d]", got, tc.minMs, tc.maxMs)
 			}
 		})
 	}

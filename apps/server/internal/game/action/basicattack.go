@@ -15,8 +15,8 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"time"
 
-	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
@@ -32,7 +32,7 @@ import (
 // basics use their item range; EU caster basics override it with skill range.
 const defaultUnarmedActionRange = 6
 
-// Research server 004B04CA: target-range navigation has a 100 ms floor.
+// Reference server: target-range navigation has a 100 ms floor.
 // Waiting 500 ms (or for a reach-relative drift threshold) lets short legs
 // expire and repeatedly strands the actor outside live attack range.
 // The simulation owns scheduling; this owner only gates goal publication.
@@ -45,11 +45,11 @@ const attackPursuitPositionEpsilon = 0.01
 skillActionReach
 
 skillActionReach resolves the action before its equipment fallback. Native
-4ADA8C..4ADAB8 uses the skill's nonzero range for basic and advanced casts;
+the reference server uses the skill's nonzero range for basic and advanced casts;
 only zero calls the equipped/unarmed range resolver. Keep pursuit and hit
 admission on this same rule (EU caster basic skills author 150, not zero).
 
-4ADAB8..4ADB4E (and 4AE87E..4AE912 for casts) then add the caster's CBRA
+The reference server's normal-attack and cast handlers then add the caster's CBRA
 and WIRU values when the row asks for them (getv +0x50C, +0x4E8), and cut
 the sum by keeper param 0xB7 percent. Each step is stored as a float.
 ==================
@@ -60,7 +60,7 @@ func skillActionReach(skill enterworld.SkillRow, loadout combat.Loadout, caster 
 	case skill.ActionRange > 0:
 		reach = float32(skill.ActionRange)
 	case loadout.HasWeapon:
-		// 4AC890 truncates the keeper: the weapon's range plus every ru
+		// The reference server truncates the keeper: the weapon's range plus every ru
 		// an active buff adds (Demon Soul Arrow), else the weapon alone.
 		reach = float32(loadout.ActionRange)
 		if keeper, ok := caster.Param(combat.AttackRangeParameter); ok && keeper > 0 {
@@ -69,7 +69,7 @@ func skillActionReach(skill enterworld.SkillRow, loadout combat.Loadout, caster 
 	default:
 		reach = defaultUnarmedActionRange
 	}
-	// 4AE849..4AE87A adds ru only on the equipment fallback, before getv
+	// The reference server's cast handler adds ru only on the equipment fallback, before getv
 	// bonuses and the range-reduction keeper. It is a distance, not a rate.
 	if skill.ActionRange == 0 && skill.BuffModifiers.Ru {
 		reach = float32(float64(reach) + float64(skill.BuffModifiers.RuRate))
@@ -87,7 +87,7 @@ func skillActionReach(skill enterworld.SkillRow, loadout combat.Loadout, caster 
 ================
 reducedActionReach
 
-4ADAB8..4ADB4E applies Myopia after the skill and keeper range contributions.
+The reference server applies Myopia after the skill and keeper range contributions.
 Players, monsters and their COS targets share the same float store boundary.
 ================
 */
@@ -129,9 +129,11 @@ type basicAttackIntent struct {
 	SupportCast    bool                  // a player-targeted heal, cure or resurrection waiting for reach
 	CaptureCast    bool                  // a Monster Mask waiting to reach its corpse
 	SingleCast     bool                  // executes the explicit sequence before any authored basic continuation
+	ItemSkill      bool                  // the single cast is an item's own skill, never learned (itemSkillCast)
 	ResumeBasic    bool                  // transition resolves the current weapon after the explicit action closes
 	ResumeNotified bool                  // the skill-to-basic count transition has reached the actor
 	ComboRootID    uint32                // nonzero only after a root stage commits; never supplied by the client
+	ChainPercent   float32               // action percent captured when the chain root committed; zero until then
 	DivisionID     string
 	CharacterName  string
 	TargetGid      uint32
@@ -139,12 +141,13 @@ type basicAttackIntent struct {
 	ActionReach    simulation.ActionReach
 	CooldownMs     int64
 	NextActionMs   int64
-	// ChainLatencyConsumedMs is how much of the command's native 500 ms chain
-	// latency budget (record+28, reset by CActionRecord_Release 4AC954) the
-	// chain steps have consumed. ChainLatencyUsedMs mirrors record+2C, which
-	// grows only when a step outlasts the remaining budget (4AEC48).
-	ChainLatencyConsumedMs int64
-	ChainLatencyUsedMs     int64
+	// WaitUntilMs is the first tick at which the full evaluation may
+	// act again, stamped by the evaluation itself when it settles
+	// into the swing wait (#3101). The tick skips the intent while
+	// nowMs < WaitUntilMs instead of re-resolving its whole combat
+	// context to arrive at the same wait. Zero - every fresh,
+	// promoted or replaced intent - always evaluates.
+	WaitUntilMs int64
 
 	// ApproachTargetSample is the live target pose from which the most recent
 	// player movement goal was authored. It belongs to this attack intent; the
@@ -156,36 +159,17 @@ type basicAttackIntent struct {
 	ApproachIssuedAtMs       int64
 	HasApproach              bool
 	ApproachMovementRevision uint64
+	// StructureContact: the approach ended blocked against the targeted
+	// structure, its footing the contact (approachesStructure); a new leg clears it.
+	StructureContact bool
 }
 
-// chainLatencyBudgetMs is the per-command allowance native chain steps take
-// out of their waits so client latency does not stretch the authored combo.
-const chainLatencyBudgetMs = 500
-
-/*
-==================
-spendChainLatency
-
-spendChainLatency returns how long a chain step holds before the next step
-may execute. Native EXECUTE (4AEC2D..4AEC62) waits the step's action
-duration (ref+78, column 13), NOT casting+duration, after first spending
-what remains of the 500 ms budget. The wait is measured from the step's
-own execution; KEEP_UP (4AECDA) compares strictly, hence the caller's +1.
-==================
-*/
-func (intent *basicAttackIntent) spendChainLatency(durationMs int64) int64 {
-	budget := chainLatencyBudgetMs - intent.ChainLatencyConsumedMs
-	if budget <= 0 {
-		return durationMs
-	}
-	if durationMs > budget {
-		intent.ChainLatencyUsedMs += budget
-		intent.ChainLatencyConsumedMs = chainLatencyBudgetMs
-		return durationMs - budget
-	}
-	intent.ChainLatencyConsumedMs += durationMs
-	return 0
-}
+// basicAttackSpreadBudget is the per-tick ceiling on advancing attack
+// intents: a burst of due intents drains over later ticks instead of
+// inside one (#2143). At least one intent always advances, so a single
+// expensive intent cannot stall the step either. A var so tests can
+// shrink it to zero and watch the spread happen.
+var basicAttackSpreadBudget = 4 * time.Millisecond
 
 /*
 ================
@@ -244,11 +228,28 @@ func (rt *Runtime) combatIntentIsCurrent(intent basicAttackIntent) bool {
 combatIntentSnapshot
 
 Release the intent mutex before callers enter character or world authority.
+The result is the caller's own; readers that outlive a tick (the tests)
+take this form.
 ================
 */
 func (rt *Runtime) combatIntentSnapshot() []basicAttackIntent {
+	return rt.fillCombatIntents(nil)
+}
+
+/*
+================
+fillCombatIntents
+
+The tick's snapshot of the intent map, refilled into dst and sorted in
+the order the advance pass serves: division, then the case-folded name.
+The tick passes its runtime scratch (basicAttackSnapshot) and consumes
+the result in line, so a steady tick grows nothing (#2033); the intent
+mutex is released before the caller enters character or world authority.
+================
+*/
+func (rt *Runtime) fillCombatIntents(dst []basicAttackIntent) []basicAttackIntent {
 	rt.basicAttackIntentsMu.Lock()
-	out := make([]basicAttackIntent, 0, len(rt.basicAttackIntents))
+	out := dst[:0]
 	for _, intent := range rt.basicAttackIntents {
 		out = append(out, intent)
 	}
@@ -257,9 +258,39 @@ func (rt *Runtime) combatIntentSnapshot() []basicAttackIntent {
 		if out[i].DivisionID != out[j].DivisionID {
 			return out[i].DivisionID < out[j].DivisionID
 		}
-		return strings.ToLower(out[i].CharacterName) < strings.ToLower(out[j].CharacterName)
+		return foldedNameLess(out[i].CharacterName, out[j].CharacterName)
 	})
 	return out
+}
+
+/*
+================
+foldedNameLess
+
+Whether a sorts before b in the order strings.ToLower imposes, without
+building the lowered copies the sort used to allocate per comparison.
+ASCII folds byte-wise, which is exactly ToLower there; a name carrying
+non-ASCII bytes takes the ToLower comparison itself, so the order never
+moves.
+================
+*/
+func foldedNameLess(a, b string) bool {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		ca, cb := a[i], b[i]
+		if ca >= 0x80 || cb >= 0x80 {
+			return strings.ToLower(a) < strings.ToLower(b)
+		}
+		if 'A' <= ca && ca <= 'Z' {
+			ca += 'a' - 'A'
+		}
+		if 'A' <= cb && cb <= 'Z' {
+			cb += 'a' - 'A'
+		}
+		if ca != cb {
+			return ca < cb
+		}
+	}
+	return len(a) < len(b)
 }
 
 /*
@@ -272,12 +303,21 @@ Keep the root bracket open while another server-owned chain stage remains.
 func (rt *Runtime) liveChainOwners() map[string]struct{} {
 	rt.basicAttackIntentsMu.Lock()
 	defer rt.basicAttackIntentsMu.Unlock()
-	owners := make(map[string]struct{})
+	// The drain consumes the set in line and keeps nothing, so the
+	// runtime's scratch map serves every tick instead of a fresh one
+	// (#2033). It is only ever read by the drain that refilled it.
+	owners := rt.liveChainScratch
+	if owners == nil {
+		owners = make(map[string]struct{})
+	} else {
+		clear(owners)
+	}
 	for key, intent := range rt.basicAttackIntents {
 		if intent.ComboRootID != 0 && !intent.ResumeBasic {
 			owners[key] = struct{}{}
 		}
 	}
+	rt.liveChainScratch = owners
 	return owners
 }
 
@@ -361,11 +401,11 @@ beginBasicAttack
 Run the whole transition at the caller's one simulation instant.
 ================
 */
-func (rt *Runtime) beginBasicAttack(divisionID string, character *enterworld.Character, engage wire.BasicAttackEngage, nowMs int64) OpResult {
+func (rt *Runtime) beginBasicAttack(divisionID string, character *enterworld.Character, engage wire.BasicAttackEngage, nowMs int64, doors characterDoors) OpResult {
 	if character == nil || rt.Monsters == nil || engage.TargetGid == 0 {
 		return OpResult{DiagnosticRefusal: "attack-context-unavailable"}
 	}
-	snapshot := rt.characterSnapshot(divisionID, character)
+	snapshot := rt.characterSnapshotCombat(divisionID, character)
 	if snapshot == nil || snapshot.DeletePending {
 		return OpResult{DiagnosticRefusal: "character-unavailable"}
 	}
@@ -377,7 +417,7 @@ func (rt *Runtime) beginBasicAttack(divisionID string, character *enterworld.Cha
 	if !ok {
 		return OpResult{DiagnosticRefusal: "target-unavailable"}
 	}
-	// CGObjPC_CanAttackTarget (52BF90 -> 5293A0): a player (or a COS through
+	// The reference server's attack-target check: a player (or a COS through
 	// its owner) the attacker may not fight is refused at the command, before
 	// any walk.
 	if target.cos != nil {
@@ -388,9 +428,13 @@ func (rt *Runtime) beginBasicAttack(divisionID string, character *enterworld.Cha
 		if code := rt.playerAttackTargetRefusal(divisionID, snapshot, target.snapshot, nowMs); code != 0 {
 			return offensiveRefusal(code)
 		}
+	} else if target.monster != nil {
+		if code := rt.monsterTargetRefusal(divisionID, snapshot, *target.monster, nowMs); code != 0 {
+			return offensiveRefusal(code)
+		}
 	}
-	// Command acceptance runs phase 0x37 (4ACED4) with the ammo bit 0x20
-	// (58E32D): an empty bow is refused at the double-click, before the
+	// Command acceptance runs phase 0x37 with the ammo bit 0x20
+	// (the reference server's cost check): an empty bow is refused at the double-click, before the
 	// approach. A transformed strike is the monster's and spends nothing.
 	if rt.transformAttackSkill(snapshot) == 0 && weaponRequiresAmmunition(loadout.WeaponKind) {
 		if _, valid := rt.planEquippedAmmunition(snapshot, loadout.WeaponKind, ammunitionSpent(skill, false)); !valid {
@@ -407,7 +451,7 @@ func (rt *Runtime) beginBasicAttack(divisionID string, character *enterworld.Cha
 		NextActionMs: skillCooldownDeadline(snapshot, skill),
 	}
 	rt.setCombatIntent(intent)
-	return rt.advanceBasicAttackIntent(character, intent, nowMs)
+	return rt.advanceBasicAttackIntent(character, intent, nowMs, doors)
 }
 
 /*
@@ -417,21 +461,25 @@ advanceBasicAttackIntent
 Dispatch the command owner before resolving any combat skill or cost.
 ================
 */
-func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, intent basicAttackIntent, nowMs int64) OpResult {
+func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, intent basicAttackIntent, nowMs int64, doors characterDoors) OpResult {
+	// An evaluation that runs has consumed the wait: every write-back
+	// below carries a cleared stamp, and only the two swing-wait
+	// gates stamp a new one (#3101).
+	intent.WaitUntilMs = 0
 	if intent.Deferred != nil {
 		rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)
-		return rt.handleTargetInteractLocked(intent.DivisionID, character, intent.Deferred.payload)
+		return rt.handleTargetInteractLocked(intent.DivisionID, character, intent.Deferred.payload, nowMs, doors, false)
 	}
 	if intent.FollowTarget {
-		return rt.advanceFollowIntent(character, intent, nowMs)
+		return rt.advanceFollowIntent(character, intent, nowMs, doors)
 	}
 	if intent.SupportCast {
-		return rt.advanceSupportCastIntent(character, intent, nowMs)
+		return rt.advanceSupportCastIntent(character, intent, nowMs, doors)
 	}
 	if intent.CaptureCast {
-		return rt.advanceCaptureIntent(character, intent, nowMs)
+		return rt.advanceCaptureIntent(character, intent, nowMs, doors)
 	}
-	snapshot := rt.characterSnapshot(intent.DivisionID, character)
+	snapshot := rt.characterSnapshotCombat(intent.DivisionID, character)
 	if snapshot == nil || snapshot.DeletePending || !enterworld.CharacterAlive(snapshot) {
 		rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)
 		return OpResult{}
@@ -444,8 +492,8 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 		rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)
 		return OpResult{}
 	}
-	// CGObjChar_CheckTargetAttackable (5291D0), reached from
-	// CGObjPC_CanAttackTarget (52BF90, vtable +0x62C): an untouchable attacker
+	// The reference server's target-attackable check, reached from
+	// its player attack-target check (vtable +0x62C): an untouchable attacker
 	// (body mode 2) may not attack anything.
 	if snapshot.NativeBodyStatus == untouchableBodyStatus {
 		rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)
@@ -455,10 +503,20 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 	var loadout combat.Loadout
 	var refusal string
 	if intent.ResumeBasic {
-		if nowMs <= intent.NextActionMs || rt.hasOpenSkillCast(intent.DivisionID, intent.CharacterName) {
+		if nowMs <= intent.NextActionMs {
+			// The resume is purely time-gated while no skill cast is
+			// open: stamp the wait so the tick skips to the first
+			// tick that can act (this gate fires past NextActionMs).
+			if !rt.hasOpenSkillCast(intent.DivisionID, intent.CharacterName) {
+				intent.WaitUntilMs = intent.NextActionMs + 1
+				rt.setCombatIntent(intent)
+			}
 			return OpResult{}
 		}
-		// 4AED19..4AEDD0 transfers the target to a new basic command. Resolve
+		if rt.hasOpenSkillCast(intent.DivisionID, intent.CharacterName) {
+			return OpResult{}
+		}
+		// The reference server transfers the target to a new basic command. Resolve
 		// its weapon/learned row now, never repeat or re-charge the old skill.
 		basic, _, why := rt.resolveBasicAttack(snapshot)
 		if why != "" {
@@ -468,11 +526,10 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 		intent.SingleCast, intent.ResumeBasic = false, false
 		intent.ResumeNotified = false
 		intent.ComboRootID, intent.SkillID = 0, basic.ID
-		intent.ChainLatencyConsumedMs, intent.ChainLatencyUsedMs = 0, 0
 	}
 	if intent.SingleCast {
 		if intent.ComboRootID == 0 {
-			skill, loadout, refusal = rt.resolveOffensiveSkill(snapshot, intent.SkillID)
+			skill, loadout, refusal = rt.resolveItemOffensiveSkill(snapshot, intent.SkillID, intent.ItemSkill)
 		} else {
 			skill, loadout, refusal = rt.resolveOffensiveStage(snapshot, intent.ComboRootID, intent.SkillID)
 		}
@@ -510,10 +567,15 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 		rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)
 		return OpResult{DiagnosticRefusal: "combat-spacing-unavailable"}
 	}
-	// 4AECE7 returns a linked stage to action state 2, which executes it;
+	// The reference server returns a linked stage to action state 2, which executes it;
 	// only state 1 measures range and pursues. A combo stage therefore
 	// never pursues, and never waits for its target to come back in reach.
-	if !spacing.Contains(live, targetSpawn) && intent.ComboRootID == 0 {
+	inReach, blocked := rt.structureAttackReach(intent, target.monster, spacing, live, targetSpawn)
+	if blocked {
+		rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)
+		return OpResult{}
+	}
+	if !inReach && intent.ComboRootID == 0 {
 		// Equipment is an authority input for every continuation tick. Keep the
 		// pursuit stop distance in the same freshly-resolved loadout snapshot as
 		// the eventual strike; otherwise swapping weapon families while chasing
@@ -523,7 +585,7 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 		if !reachChanged && !rt.pursuitSteerDue(intent, worldKey, snapshot, targetSpawn, nowMs) {
 			return OpResult{}
 		}
-		return rt.approachIntentTarget(character, snapshot, intent, spacing, live, targetSpawn, nowMs)
+		return rt.approachIntentTarget(character, snapshot, intent, spacing, live, targetSpawn, nowMs, doors)
 	}
 	// Entering action range (or, for a combo stage, its turn, in reach or
 	// not) transfers ownership from movement to combat.
@@ -536,6 +598,7 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 		worldKey,
 		targetSpawn,
 		nowMs,
+		doors,
 	)
 	if !transitioned {
 		rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)
@@ -543,17 +606,32 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 	}
 	intent.HasApproach = false
 	rt.setCombatIntent(intent)
-	// CGCharAutoCommandActor_Handler_NormalAttack (4AD8E0) checks vt+0x5A0
-	// (CGObjPC_IsMotionChangeLocked 4EF880 -> CGObjChar_IsAttackLocked 4AAB40)
-	// in state 0 (4AD91A..4AD929), holding basic attacks while a wall stands
-	// or a skill cast is open; SkillCast (4AE590) allows an in-range non-ao/pw
+	// The reference server's normal-attack handler checks vt+0x5A0
+	// (the motion-change lock, which asks the attack lock)
+	// in state 0, holding basic attacks while a wall stands
+	// or a skill cast is open; its cast handler allows an in-range non-ao/pw
 	// skill to fire in place.
-	if nowMs < intent.NextActionMs || rt.actionAdmissionBlocked(intent.DivisionID, intent.CharacterName, intent.ComboRootID != 0) || (!intent.SingleCast && rt.PlayerAttackLocked(intent.DivisionID, intent.CharacterName)) {
+	if nowMs < intent.NextActionMs {
+		// Settled into the swing wait and the transition published
+		// nothing: stamp the wait so the tick skips the resolution
+		// above until the first tick the swing can fire (this gate
+		// fires at NextActionMs). Admission blocks and the attack
+		// lock are re-judged by that evaluation, exactly as they
+		// were re-judged on every waiting tick before (#3101).
+		if len(combatTransition.Frames) == 0 && len(combatTransition.Broadcast) == 0 &&
+			len(combatTransition.ActorPrivate) == 0 && len(combatTransition.Recipients) == 0 &&
+			len(combatTransition.Around) == 0 {
+			intent.WaitUntilMs = intent.NextActionMs
+			rt.setCombatIntent(intent)
+		}
+		return combatTransition
+	}
+	if rt.actionAdmissionBlocked(intent.DivisionID, intent.CharacterName, intent.ComboRootID != 0) || (!intent.SingleCast && rt.PlayerAttackLocked(intent.DivisionID, intent.CharacterName)) {
 		return combatTransition
 	}
 	result, decision := rt.acceptSkillStageAt(intent.DivisionID, character, snapshot, wire.SkillAction{
 		ActionId: skill.ID, HasTarget: true, TargetGid: intent.TargetGid,
-	}, nowMs, intent.ComboRootID)
+	}, nowMs, intent.ComboRootID, doors)
 	switch decision {
 	case skillCastDeferred:
 		// Range and the previous action bracket are transient states. Preserve
@@ -565,22 +643,48 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 	}
 	intent.ActionReach = actionReach
 	if intent.SingleCast {
-		_, alive := rt.resolveCombatTarget(intent.DivisionID, snapshot, intent.TargetGid, nowMs)
+		alive := rt.combatTargetExists(intent.DivisionID, snapshot, intent.TargetGid)
+		lifecycle, _ := skill.ActionLifecycleMs()
+		// The cast's motion plays at the caster's action rate, so the
+		// stage boundaries are the percent-scaled action times; an
+		// unscaled wait lets a sped cast's later stages flush at packet
+		// arrival, after the drawn swing (#5163).
+		percent := rt.chainActionPercent(intent.DivisionID, character, skill, intent)
+		lifecycle = scaledActionLifecycleMs(lifecycle, percent)
+		if intent.ComboRootID != 0 || skill.ChainNext != 0 {
+			// The root deco carries the chain's one authored clip, so the
+			// bracket closes only when the last performed stage's whole
+			// action (casting + duration) ends, not at its casting point.
+			rt.extendChainBracket(intent.DivisionID, intent.CharacterName, nowMs+int64(lifecycle))
+		}
+		// Judged before a root names itself the combo root.
+		mark := chainStageMark(intent, nowMs)
 		if skill.ChainNext != 0 && alive {
 			if intent.ComboRootID == 0 {
 				intent.ComboRootID = skill.ID
+				intent.ChainPercent = percent
 			}
 			intent.SkillID = skill.ChainNext
-			intent.NextActionMs = nowMs + intent.spendChainLatency(int64(skill.ActionDurationMs)) + 1
+			// Native stage pacing: the client sends the next stage when
+			// this stage's motion completes (casting + duration) and the
+			// reference server executes it on arrival, linked to the
+			// previous stage's cast. The port drives
+			// the stages itself, so it waits the same full action time.
+			// The native 500 ms figure (the record's chain-latency
+			// fields) only tolerates a late client stage command; with
+			// no client command to tolerate it must not compress the
+			// schedule (#3152). Nor may it stretch it: the next stage
+			// counts from this stage's scheduled mark, not from the tick
+			// that ran it (chainStageMark).
+			intent.NextActionMs = mark + int64(lifecycle)
 			rt.setCombatIntent(intent)
 			return prependOpResult(combatTransition, result)
 		}
 		if skill.ContinueBasicAttack && alive {
 			intent.ResumeBasic = true
-			lifetime, _ := skill.ActionLifecycleMs()
-			// 4AEC9E..4AECB3: an authored basic-attack continuation also
-			// returns the chain latency the steps borrowed.
-			intent.NextActionMs = nowMs + int64(lifetime) + intent.ChainLatencyUsedMs
+			// An authored basic-attack continuation waits the stage's
+			// full action time, like every other stage boundary.
+			intent.NextActionMs = mark + int64(lifecycle)
 			rt.setCombatIntent(intent)
 		} else {
 			rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)
@@ -591,6 +695,71 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 	intent.NextActionMs = nowMs + intent.CooldownMs
 	rt.setCombatIntent(intent)
 	return prependOpResult(combatTransition, result)
+}
+
+/*
+==================
+chainStageMark
+
+The time a chain's next stage counts its action from. The client plays
+the root deco's one authored clip from the press, so stage n's hit
+callbacks sit at the sum of the earlier stages' actions. A stage the
+simulation ran on the first tick past its scheduled mark started at that
+mark, as a native client command sent at the motion's end would have:
+counting from the tick instead added up to one tick per stage, and a
+five-stage chain's last results reached the client up to 400 ms behind
+the hits its animation had already played. A stage held longer than one
+tick (a casting instance still open, a slow tick) was really late, so it
+counts from now and the schedule never compresses (#3152).
+==================
+*/
+func chainStageMark(intent basicAttackIntent, nowMs int64) int64 {
+	if intent.ComboRootID == 0 || intent.NextActionMs == 0 || intent.NextActionMs > nowMs {
+		return nowMs
+	}
+	if nowMs-intent.NextActionMs > simulation.DefaultTickInterval.Milliseconds() {
+		return nowMs
+	}
+	return intent.NextActionMs
+}
+
+/*
+==================
+chainActionPercent
+
+The action percent pacing a cast's stage schedule. A running chain
+keeps the percent its root committed with: the client captures its
+animation rate once when the cast's motion starts, so a status change
+mid-chain must not pull the later stage boundaries off the drawn clip.
+Any other cast reads the caster's live percent.
+==================
+*/
+func (rt *Runtime) chainActionPercent(division string, character *enterworld.Character, skill enterworld.SkillRow, intent basicAttackIntent) float32 {
+	if intent.ComboRootID != 0 && intent.ChainPercent != 0 {
+		return intent.ChainPercent
+	}
+	stats, _, err := rt.playerCombatStats(division, character)
+	if err != nil {
+		return 100
+	}
+	percent, _ := stats.Param(actionSpeedParameter)
+	return rt.playerSkillActionPercent(division, character, skill, percent)
+}
+
+/*
+==================
+scaledActionLifecycleMs
+
+An authored action lifetime at an action percent, with the same
+float32 scaling the action-recovery path applies: percent is a time
+scale, so 125 runs the action a quarter longer and 80 a fifth shorter.
+==================
+*/
+func scaledActionLifecycleMs(lifecycle uint64, percent float32) uint64 {
+	if percent <= 0 || percent == 100 {
+		return lifecycle
+	}
+	return uint64(int64(float32(float64(lifecycle) * float64(percent) / 100)))
 }
 
 /*
@@ -609,7 +778,7 @@ func (rt *Runtime) pursuitSteerDue(intent basicAttackIntent, worldKey string, sn
 	if !intent.HasApproach {
 		return true
 	}
-	world := rt.Worlds.Snapshot(worldKey, func() simulation.WorldState { return simulation.SeedWorldState(snapshot) })
+	world := rt.liveWorld(worldKey, snapshot, nowMs)
 	approachInFlight := world.MovingAt(nowMs)
 	targetMoved := simulation.WorldDistance2D(intent.ApproachTargetSample, target) > 0.01
 	young := nowMs-intent.ApproachIssuedAtMs < attackPursuitResteerMinMs
@@ -621,11 +790,14 @@ func (rt *Runtime) pursuitSteerDue(intent basicAttackIntent, worldKey string, sn
 approachIntentTarget
 
 Publishes one approach leg toward the intent's target, a monster or a
-player, and records the sample it was authored from.
+player, and records the sample it was authored from. The leg is aimed
+where the pursuer meets a moving target (simulation.LeadTarget,
+port-only), so it outlasts the re-steer tick instead of stopping short.
 ==================
 */
-func (rt *Runtime) approachIntentTarget(character, snapshot *enterworld.Character, intent basicAttackIntent, spacing simulation.CombatSpacing, from, target simulation.Spawn, nowMs int64) OpResult {
-	goal, disposition := spacing.ApproachGoal(from, target)
+func (rt *Runtime) approachIntentTarget(character, snapshot *enterworld.Character, intent basicAttackIntent, spacing simulation.CombatSpacing, from, target simulation.Spawn, nowMs int64, doors characterDoors) OpResult {
+	aim := rt.pursuitAim(snapshot, intent, spacing, from, target, nowMs)
+	goal, disposition := spacing.ApproachGoal(from, aim)
 	if disposition == simulation.CombatApproachInvalid {
 		rt.ClearCombatIntent(intent.DivisionID, intent.CharacterName)
 		return OpResult{}
@@ -638,7 +810,29 @@ func (rt *Runtime) approachIntentTarget(character, snapshot *enterworld.Characte
 	}
 	return rt.commitIntentMovement(character, snapshot, intentMovement{
 		intent: intent, from: from, target: target, goal: goal, nowMs: nowMs,
-	})
+	}, doors)
+}
+
+/*
+==================
+pursuitAim
+
+Where an approach leg aims: the target led along its velocity since the
+last leg, at the speed the pursuer will run the leg (a follow always
+runs, commitIntentMovement).
+==================
+*/
+func (rt *Runtime) pursuitAim(snapshot *enterworld.Character, intent basicAttackIntent, spacing simulation.CombatSpacing, from, target simulation.Spawn, nowMs int64) simulation.Spawn {
+	world := rt.liveWorld(simulation.WorldKey(intent.DivisionID, snapshot.Name), snapshot, nowMs)
+	walk, run := world.MovementSpeeds()
+	speed := run
+	if world.MovementMode == simulation.WalkMode && !intent.FollowTarget {
+		speed = walk
+	}
+	previous := simulation.LeadSample{
+		At: intent.ApproachTargetSample, AtMs: intent.ApproachIssuedAtMs, Exists: intent.HasApproach,
+	}
+	return simulation.LeadTarget(from, target, previous, nowMs, float64(speed), spacing.StandOffRadius())
 }
 
 /*
@@ -660,11 +854,11 @@ type intentMovement struct {
 commitIntentMovement
 ================
 */
-func (rt *Runtime) commitIntentMovement(character, snapshot *enterworld.Character, move intentMovement) OpResult {
-	// CGCharAutoNavigator_TickPursuit (4B0490 at 4B0813 / 4B0A89) dispatches
-	// its pursuit walk through CGObjChar_HandleMoveCommand (4B0EA0), which
-	// drops the move at 4B0F8E when vt+0x5A0 (CGObjPC_IsMotionChangeLocked
-	// 4EF880 -> CGObjChar_IsAttackLocked 4AAB40) is true.
+func (rt *Runtime) commitIntentMovement(character, snapshot *enterworld.Character, move intentMovement, doors characterDoors) OpResult {
+	// The reference server's pursuit tick dispatches
+	// its pursuit walk through the character's move command handler, which
+	// drops the move when vt+0x5A0 (the motion-change lock, which asks
+	// the attack lock) is true.
 	if rt.PlayerAttackLocked(move.intent.DivisionID, character.Name) {
 		return OpResult{}
 	}
@@ -686,7 +880,7 @@ func (rt *Runtime) commitIntentMovement(character, snapshot *enterworld.Characte
 	var movementRevision uint64
 	var movementState simulation.WorldState
 	rt.bindResidentRegion(worldKey, nowMs)
-	if !rt.deps.Update(character, "basic-attack-approach", func() bool {
+	if !doors.update(character, "basic-attack-approach", func() bool {
 		if character.DeletePending {
 			return false
 		}
@@ -717,12 +911,13 @@ func (rt *Runtime) commitIntentMovement(character, snapshot *enterworld.Characte
 	intent.ApproachTargetSample = target
 	intent.ApproachIssuedAtMs = nowMs
 	intent.HasApproach = true
+	intent.StructureContact = false
 	intent.ApproachMovementRevision = movementRevision
 	rt.setCombatIntent(intent)
 	frames := []wire.Frame{{Opcode: simulation.OpMovementAck, Payload: ack,
 		Current: func() bool { return rt.Worlds.GroundPathCurrent(worldKey, movementState) }}}
 	if runChanged {
-		// 4B0800 switches a pursuing walker to run after issuing its goal.
+		// The reference server switches a pursuing walker to run after issuing its goal.
 		frames = append(frames, wire.Frame{Opcode: wire.OpObjectStateRefresh, Payload: wire.ObjectStateRefresh{
 			Gid: enterworld.ObjectIDForCharacter(character), StateType: wire.StateChannelMove, Value: simulation.RunMode,
 		}.Encode()})
@@ -750,8 +945,9 @@ func (rt *Runtime) enterBasicAttackRange(
 	worldKey string,
 	target simulation.Spawn,
 	nowMs int64,
+	doors characterDoors,
 ) (OpResult, bool) {
-	world := rt.Worlds.Snapshot(worldKey, func() simulation.WorldState { return simulation.SeedWorldState(snapshot) })
+	world := rt.liveWorld(worldKey, snapshot, nowMs)
 	live := world.LiveSpawnAt(nowMs)
 	heading, hasHeading := simulation.HeadingFromMovement(live, target)
 	needsCorrection := world.MoveSegment.Valid() || (hasHeading && live.Angle != heading)
@@ -759,7 +955,7 @@ func (rt *Runtime) enterBasicAttackRange(
 		return OpResult{}, true
 	}
 	var committed simulation.Spawn
-	accepted := rt.deps.Update(character, "basic-attack-enter-range", func() bool {
+	accepted := doors.update(character, "basic-attack-enter-range", func() bool {
 		if character.DeletePending {
 			return false
 		}
@@ -801,89 +997,4 @@ func prependOpResult(prefix, tail OpResult) OpResult {
 		Around:       append(append([]ObservedFrames{}, prefix.Around...), tail.Around...),
 		Pending:      tail.Pending,
 	}
-}
-
-/*
-================
-advanceBasicAttackIntents
-
-The simulation tick advances detached commands under their division lock,
-then routes their results after releasing authority locks.
-================
-*/
-func (rt *Runtime) advanceBasicAttackIntents(nowMs int64, openActionOwners map[string]bool) []simulation.DivisionFrames {
-	var out []simulation.DivisionFrames
-	for _, intent := range rt.combatIntentSnapshot() {
-		// A chain stage waits only on the casting instance; its root bracket
-		// is deliberately still open (see chainStageBlocked).
-		casting, ownsOpenAction := openActionOwners[simulation.WorldKey(intent.DivisionID, intent.CharacterName)]
-		if ownsOpenAction && (casting || intent.ComboRootID == 0 || intent.ResumeBasic) {
-			continue
-		}
-		character, result, ok := rt.advanceBasicAttackIntentInDivision(intent, nowMs)
-		if !ok {
-			continue
-		}
-		if result.DiagnosticRefusal != "" {
-			log.Debugf(
-				"action: 0x72CD continuation refused for %s: %s",
-				intent.CharacterName, result.DiagnosticRefusal,
-			)
-		}
-		if intent.SingleCast && len(result.Broadcast) == 0 {
-			if character != nil && len(result.Frames) > 0 {
-				private := simulation.DivisionFrames{DivisionID: intent.DivisionID, OnlyCharacterID: character.ID}
-				for _, frame := range result.Frames {
-					private.Frames = append(private.Frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope})
-				}
-				out = append(out, private)
-			}
-			continue
-		}
-		// A result that declares an actor-only tail has said what is public;
-		// only a result with neither portion publishes its whole burst.
-		frames := result.Broadcast
-		if len(frames) == 0 && len(result.ActorPrivate) == 0 {
-			frames = result.Frames
-		}
-		if len(frames) > 0 {
-			routed := simulation.DivisionFrames{DivisionID: intent.DivisionID, SourceGID: enterworld.ObjectIDForCharacter(character)}
-			for _, frame := range frames {
-				routed.Frames = append(routed.Frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope})
-			}
-			out = append(out, routed)
-		}
-		out = append(out, observedDivisionFrames(intent.DivisionID, result.Around)...)
-		out = append(out, recipientDivisionFrames(intent.DivisionID, result.Recipients)...)
-		if character != nil && len(result.ActorPrivate) > 0 {
-			private := simulation.DivisionFrames{
-				DivisionID:      intent.DivisionID,
-				OnlyCharacterID: character.ID,
-			}
-			for _, frame := range result.ActorPrivate {
-				private.Frames = append(private.Frames, simulation.Frame{
-					Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope,
-				})
-			}
-			out = append(out, private)
-		}
-	}
-	return out
-}
-
-/*
-================
-advanceBasicAttackIntentInDivision
-================
-*/
-func (rt *Runtime) advanceBasicAttackIntentInDivision(intent basicAttackIntent, nowMs int64) (*enterworld.Character, OpResult, bool) {
-	unlock := rt.lockDivision(intent.DivisionID)
-	defer unlock()
-	// A request can cancel/replace an intent after the tick snapshots it but
-	// before this division lock is acquired. Never resurrect that stale cast.
-	if !rt.combatIntentIsCurrent(intent) {
-		return nil, OpResult{}, false
-	}
-	character := rt.findCharacter(intent.DivisionID, intent.CharacterName)
-	return character, rt.advanceBasicAttackIntent(character, intent, nowMs), true
 }

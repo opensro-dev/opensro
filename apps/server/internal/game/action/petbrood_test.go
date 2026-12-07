@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
@@ -83,6 +84,140 @@ func TestCrowBroodLifecycle(t *testing.T) {
 
 /*
 ================
+TestCrowWithoutBroodStillRecharges
+
+#1943: a crow with no brood out takes no owner copy on its tick, but its
+brood charges still recharge and publish, as they did when every crow
+copied its owner.
+================
+*/
+func TestCrowWithoutBroodStillRecharges(t *testing.T) {
+	rt, clock, c, _, key := tailwindFixture(t, 1)
+	learnPetBook(t, c, 51)
+	now := clock.NowMs()
+	c.ActiveCOS.Training.Rows[1] = domain.PetRowCooldown{Kind: companion.ChargeKind, Capacity: 3, Charges: 0, RechargeMs: 300000, ReadyAtMs: now + 1000}
+	if len(c.Brood) != 0 {
+		t.Fatal("the fixture laid a brood")
+	}
+	frames := rt.advanceCrowBrood(key, now+1000)
+	if c.ActiveCOS.Training.Rows[1].Charges == 0 {
+		t.Fatalf("no charge came back: %+v", c.ActiveCOS.Training.Rows[1])
+	}
+	if len(frames) == 0 {
+		t.Fatal("the recharge published nothing")
+	}
+}
+
+/*
+================
+TestCrowRechargeIdleTickTakesNoUpdateDoor
+
+#2139: the recharge row is judged under the read door; the deferred
+update door opens only on the tick whose row actually moves.
+================
+*/
+func TestCrowRechargeIdleTickTakesNoUpdateDoor(t *testing.T) {
+	rt, clock, c, _, key := tailwindFixture(t, 1)
+	learnPetBook(t, c, 51)
+	now := clock.NowMs()
+	doors := 0
+	rt.deps.(*enterworld.Deps).UpdateCharacterDeferred = func(_ *enterworld.Character, label string, update func() bool) bool {
+		if label == "crow-brood-recharge" {
+			doors++
+		}
+		return update()
+	}
+	c.ActiveCOS.Training.Rows[1] = domain.PetRowCooldown{Kind: companion.ChargeKind, Capacity: 3, Charges: 0, RechargeMs: 300000, ReadyAtMs: now + 3600000}
+	// The first tick settles the hand-written row (BroodRow rewrites
+	// the recharge period from the book); only then is a tick idle.
+	rt.advanceCrowBrood(key, now)
+	doors = 0
+	c.ActiveCOS.Training.Rows[1].ReadyAtMs = now + 3600000
+	if frames := rt.advanceCrowBrood(key, now); len(frames) != 0 {
+		t.Fatalf("idle recharge published %d frames", len(frames))
+	}
+	if doors != 0 {
+		t.Fatalf("idle recharge tick opened %d update doors", doors)
+	}
+	c.ActiveCOS.Training.Rows[1].ReadyAtMs = now + 1000
+	frames := rt.advanceCrowBrood(key, now+1000)
+	if c.ActiveCOS.Training.Rows[1].Charges == 0 {
+		t.Fatalf("no charge came back: %+v", c.ActiveCOS.Training.Rows[1])
+	}
+	if len(frames) == 0 {
+		t.Fatal("the recharge published nothing")
+	}
+	if doors != 1 {
+		t.Fatalf("maturing recharge opened %d update doors, want 1", doors)
+	}
+}
+
+/*
+================
+TestBroodRechargeVerdictMemoAnswersAsTheRow
+
+The session's recharge verdict memo (petbrood.go) answers idle
+ticks from the fields the full row walk reads: its verdict equals
+crowRechargeRow's on every tick of a scripted life - settled,
+idle, the charge deadline itself, a skill level raising the
+period's input, and the ticks after each door write lands.
+================
+*/
+func TestBroodRechargeVerdictMemoAnswersAsTheRow(t *testing.T) {
+	rt, clock, c, _, key := tailwindFixture(t, 1)
+	learnPetBook(t, c, 51)
+	now := clock.NowMs()
+	state := rt.petSessionFor(key.division, key.name, key.gid)
+	live := c.ActiveCOS
+	verdict := func(at int64) {
+		t.Helper()
+		row, moved := state.broodRechargeVerdict(live, at)
+		wantRow, wantMoved := crowRechargeRow(live, at)
+		if row != wantRow || moved != wantMoved {
+			t.Fatalf("verdict at %d = (%+v, %v), want the row walk's (%+v, %v)", at, row, moved, wantRow, wantMoved)
+		}
+		if moved {
+			// The update door lands the judged row before the
+			// next tick reads the record.
+			live.Training.Rows[1] = row
+		}
+	}
+
+	// Settle the hand-written row through one judged write.
+	live.Training.Rows[1] = domain.PetRowCooldown{Kind: companion.ChargeKind, Capacity: 3, Charges: 1, RechargeMs: 300000, ReadyAtMs: now + 3600000}
+	verdict(now)
+	if state.broodRecharge.set {
+		t.Fatal("a moving verdict was memoised")
+	}
+	// Idle ticks ride the memo until the row's own deadline.
+	verdict(now + 1000)
+	if !state.broodRecharge.set || state.broodRecharge.untilMs != live.Training.Rows[1].ReadyAtMs {
+		t.Fatalf("idle verdict left the memo %+v, want it set to the row deadline", state.broodRecharge)
+	}
+	verdict(now + 2000)
+	verdict(now + 3599999)
+	// The deadline tick itself re-derives and grants the charge.
+	verdict(now + 3600000)
+	if live.Training.Rows[1].Charges != 2 {
+		t.Fatalf("deadline verdict left %+v, want the second charge", live.Training.Rows[1])
+	}
+	// A level on the brood book moves the period's input: the
+	// next tick judges it, memo or not.
+	for _, def := range companion.SkillsForPet(live) {
+		if def.EffectName() == companion.BroodSkill {
+			live.Training.Levels[def.Index()]++
+		}
+	}
+	verdict(now + 3600001)
+	verdict(now + 3600002)
+	// A gear swap is a compared field too.
+	live.Training.Gear[0].RefObjID++
+	verdict(now + 3600003)
+	verdict(now + 3600004)
+}
+
+/*
+================
 TestCrowBroodDestroyedEggAndCaps
 ================
 */
@@ -131,7 +266,8 @@ func TestCrowBroodNativeDamageAndWindBurst(t *testing.T) {
 	for _, test := range []struct {
 		book   uint8
 		collar uint32
-	}{{50, 0}, {51, 0}, {51, 30101}, {51, 30109}, {51, 30139}} {
+		slowed bool
+	}{{50, 0, false}, {51, 0, false}, {51, 30101, false}, {51, 30109, false}, {51, 30139, false}, {51, 0, true}} {
 		book := test.book
 		rt, clock, c, mob, key := tailwindFixture(t, 1)
 		c.ActiveCOS.Training.Gear[0] = domain.PetGear{RefObjID: test.collar}
@@ -155,7 +291,11 @@ func TestCrowBroodNativeDamageAndWindBurst(t *testing.T) {
 			t.Fatal("missing monster")
 		}
 		child.broodAt = target.at
-		child.follower = simulation.NewPetFollower(egg.GID, child.broodAt)
+		child.mover.FollowFrom(egg.GID, child.broodAt)
+		if test.slowed {
+			// A slowed target's strike carries its status, never its HP.
+			seedBroodTargetSlow(t, rt, c, mob.Gid)
+		}
 		cloneStep := petCombatStep{key: petOwnerKey{division: key.division, name: key.name, gid: egg.GID}, state: child, snapshot: rt.characterSnapshot(key.division, c), pet: egg, ref: ref, nowMs: clock.NowMs(), percent: fullAreaPercent}
 		attack, found := rt.petAttackSkill(cloneStep, &petCombatIntent{}, simulation.AttackTarget{})
 		if !found {
@@ -168,10 +308,14 @@ func TestCrowBroodNativeDamageAndWindBurst(t *testing.T) {
 		}
 		before, _ := rt.Monsters.Get(testDivision, mob.Gid)
 		rt.drainMonsterLegRecipients()
+		rt.Monsters.DrainChangedVitals(nil)
+		// The owner holds the monster, so its HP reaches the owner with
+		// the tick's changes (monstervitals.go).
+		rt.Selected.Set(testDivision, c.Name, mob.Gid)
 		egg.CurrentHP = 0
 		rt.advanceCrowBrood(key, clock.NowMs())
 		visuals := 0
-		var shown, hpRefresh uint32
+		var shown, hpFrames uint32
 		for _, batch := range rt.drainMonsterLegRecipients() {
 			for _, frame := range batch.Frames {
 				if frame.Opcode == 0x3128 && binary.LittleEndian.Uint32(frame.Payload) == mob.Gid {
@@ -180,8 +324,8 @@ func TestCrowBroodNativeDamageAndWindBurst(t *testing.T) {
 					}
 					shown += binary.LittleEndian.Uint32(frame.Payload[4:])
 				}
-				if frame.Opcode == simulation.OpVitalsUpdate && binary.LittleEndian.Uint32(frame.Payload) == mob.Gid {
-					hpRefresh = binary.LittleEndian.Uint32(frame.Payload[7:])
+				if frame.Opcode == simulation.OpVitalsUpdate && binary.LittleEndian.Uint32(frame.Payload) == mob.Gid && frame.Payload[6]&1 != 0 {
+					hpFrames++
 				}
 				if frame.Opcode == broodWindOpcode {
 					visuals++
@@ -205,8 +349,17 @@ func TestCrowBroodNativeDamageAndWindBurst(t *testing.T) {
 			if uint64(damage) < normal.hpDamage*5 || uint64(damage) > normal.hpDamage*5+rounding {
 				t.Fatal("wind must deal 500% of the same normal roll", test.collar, normal.hpDamage, damage)
 			}
-			if shown != damage || hpRefresh != after.CurrentHP {
-				t.Fatal("wind damage/HP feedback missing", damage, shown, after.CurrentHP, hpRefresh)
+			if shown != damage {
+				t.Fatal("wind damage feedback missing", damage, shown)
+			}
+			// The burst's HP rides no public frame; the holder receives it.
+			if hpFrames != 0 {
+				t.Fatal("wind published the monster's HP", test.collar, hpFrames)
+			}
+			held := rt.publishMonsterVitals(clock.NowMs())
+			if len(held) != 1 || held[0].OnlyCharacterID != c.ID || len(held[0].Frames) != 1 ||
+				binary.LittleEndian.Uint32(held[0].Frames[0].Payload[7:]) != after.CurrentHP {
+				t.Fatal("holder vitals after the wind", test.collar, held, after.CurrentHP)
 			}
 		}
 		if len(c.Brood) != 0 {
@@ -312,5 +465,23 @@ func TestCrowBroodSlotReuseChangesSummonGeneration(t *testing.T) {
 	rt.castCrowBrood(testDivision, c, key.gid, s, clock.NowMs())
 	if len(c.Brood) != 1 || c.Brood[0].GID != first.GID || c.Brood[0].SummonGeneration == first.SummonGeneration {
 		t.Fatal("stale hit could target replacement egg")
+	}
+}
+
+/*
+================
+seedBroodTargetSlow
+
+Puts a long Slow on the burst's target, so every strike on it meets a
+monster that carries a status.
+================
+*/
+func seedBroodTargetSlow(t *testing.T, rt *Runtime, c *enterworld.Character, gid uint32) {
+	t.Helper()
+	record := abnormal.Record{Status: abnormal.Slow, Grade: 1, DurationMs: 600000, SourceGID: enterworld.ObjectIDForCharacter(c), SourceName: c.Name}
+	current, _ := rt.Monsters.Get(testDivision, gid)
+	plan := simulation.MonsterDamagePlan{GID: gid, CreditGID: record.SourceGID, Abnormal: []abnormal.Record{record}, AbnormalSources: rt.Monsters.PrepareAbnormalSources(testDivision, []abnormal.Record{record})}
+	if r := rt.Monsters.ApplyDamageSequence(testDivision, gid, current.CurrentHP, []simulation.MonsterDamagePlan{plan}); len(r) != 1 || r[0].Instance.Abnormal == nil {
+		t.Fatal("slow admission")
 	}
 }

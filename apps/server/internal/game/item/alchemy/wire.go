@@ -12,7 +12,9 @@ const OpStone uint16 = 0x7651
 const OpStoneResult uint16 = 0xb651
 
 func DecodeStone(p []byte) ([]uint8, bool, error) {
-	if len(p) != 4 || (p[0] != 2 && p[0] != 3) || p[1] != 2 {
+	// Two slots (target, stone); a third names the Alchemy catalyst
+	// (#3915), which the v1.150 request never carried.
+	if len(p) < 4 || len(p) > 5 || (p[0] != 2 && p[0] != 3) || int(p[1]) != len(p)-2 || (p[1] != 2 && p[1] != 3) {
 		return nil, false, fmt.Errorf("alchemy: invalid stone request")
 	}
 	return append([]uint8(nil), p[2:]...), p[0] == 3, nil
@@ -48,6 +50,13 @@ func ResultFrames(op uint16, before []inventory.Item, result Outcome) []wire.Fra
 		if quantity != old.Quantity {
 			frames = append(frames, wire.Frame{Opcode: 0x3645, Payload: wire.NewWriter(4).U8(old.Slot).U8(8).U16(quantity).Payload()})
 		}
+	}
+	if result.CubeConsume != nil {
+		cc := result.CubeConsume
+		frames = append(frames, wire.Frame{
+			Opcode:  wire.OpItemMoveResponse,
+			Payload: wire.EncodeConsumeMagicCubeResult(cc.Slot, cc.RefObjID, cc.Quantity),
+		})
 	}
 	status := uint8(0)
 	if result.Success {

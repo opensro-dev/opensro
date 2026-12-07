@@ -3,9 +3,9 @@
 
 petstuck_test.go - tests for petstuck.go: which COS the stuck rule warps
 
-The native stuck rule (559010 -> 5599C0) relocates an attack, pickup or
+The native stuck rule relocates an attack, pickup or
 fellow COS onto its owner after ten stalled stops, in FOLLOW and in PICKITEM
-alike; BATTLE keeps fighting (55A250), and a pet that keeps reaching its
+alike; BATTLE keeps fighting, and a pet that keeps reaching its
 formation never accumulates the count.
 
 ===========================================================================
@@ -27,7 +27,7 @@ import (
 )
 
 // stuckOwnerAt is an owner one sector from the stranded pet's region
-// 0x62a8, inside 430CE0's adjacency, so only the stuck rule can warp.
+// 0x62a8, inside the native sector adjacency, so only the stuck rule can warp.
 var stuckOwnerAt = simulation.Spawn{RegionID: 0x62a9, X: 300, Z: 500}
 
 /*
@@ -43,10 +43,10 @@ func tickUntilWarp(rt *Runtime, key petOwnerKey, state *petSession, owner simula
 	for i := 0; i < ticks; i++ {
 		now := int64(2_000_000 + i*100)
 		frames = append(frames, rt.advancePet(key, now)...)
-		if state.follower == nil {
+		if state.mover.AnyFollower() == nil {
 			continue
 		}
-		if at := state.follower.Position(now); at.RegionID == owner.RegionID && at.X == owner.X && at.Z == owner.Z {
+		if at := state.mover.AnyFollower().Position(now); at.RegionID == owner.RegionID && at.X == owner.X && at.Z == owner.Z {
 			return frames, i
 		}
 	}
@@ -57,14 +57,22 @@ func tickUntilWarp(rt *Runtime, key petOwnerKey, state *petSession, owner simula
 ================
 TestWalledInPickupPetWarpsWhileFollowing
 
-A pickup pet (band 4, 44B460) follows through the same FOLLOW state and
-warps on its tenth stalled stop.
+A pickup pet (band 4) follows through the same FOLLOW state: walled in
+with no way home it warps at once (petrecovery.go); with a known route
+whose steps are all refused it warps on its tenth stalled stop.
 ================
 */
 func TestWalledInPickupPetWarpsWhileFollowing(t *testing.T) {
 	rt, key, state := strandedPet(t, 4, stuckOwnerAt)
+	if _, at := tickUntilWarp(rt, key, state, stuckOwnerAt, 50); at < 0 || at > 1 {
+		t.Fatalf("a walled-in pickup pet with no way home warped on tick %d, want at once", at)
+	}
+	rt, key, state = strandedPet(t, 4, stuckOwnerAt)
+	rt.PlanCompanionRoute = func(from, goal simulation.Spawn) []simulation.Spawn {
+		return []simulation.Spawn{from, {RegionID: from.RegionID, X: from.X, Z: from.Z + 100}, goal}
+	}
 	if _, at := tickUntilWarp(rt, key, state, stuckOwnerAt, 50); at < 9 {
-		t.Fatalf("a walled-in pickup pet warped on tick %d, want after its tenth stalled stop", at)
+		t.Fatalf("a routed but refused pickup pet warped on tick %d, want after its tenth stalled stop", at)
 	}
 }
 
@@ -72,7 +80,7 @@ func TestWalledInPickupPetWarpsWhileFollowing(t *testing.T) {
 ================
 TestWalledInPickupPetWarpsWhileCollecting
 
-PICKITEM uses the base stuck handler too (5599C0): a pickup pet walled away
+PICKITEM uses the base stuck handler too: a pickup pet walled away
 from its item warps to its owner, and leaving PICKITEM answers the pending
 pickup with a failure, as any state change does.
 ================
@@ -81,7 +89,7 @@ func TestWalledInPickupPetWarpsWhileCollecting(t *testing.T) {
 	rt, key, state := strandedPet(t, 4, stuckOwnerAt)
 	c := state.character
 	c.ActiveCOS.Container = &domain.COSContainer{Capacity: 2}
-	pose := state.follower.Position(2_000_000)
+	pose := state.mover.AnyFollower().Position(2_000_000)
 	item := rt.Ground.Add(testDivision, grounditem.Item{GoldAmount: 50, Position: grounditem.Point{
 		RegionID: pose.RegionID, X: float32(pose.X) + 100, Z: float32(pose.Z)}})
 	body := wire.NewWriter(9).U32(key.gid).U8(wire.CosCommandPickupTag).U32(item.Gid).Payload()
@@ -89,6 +97,10 @@ func TestWalledInPickupPetWarpsWhileCollecting(t *testing.T) {
 	if state.pickup == nil {
 		t.Fatal("fixture: the pickup did not start an approach")
 	}
+	// The order ran on the runtime's clock; the ticks below run later, so
+	// carry the deadline with them or the pickup retires on the first tick
+	// and only the follow lane is ever tested.
+	state.pickupDeadline = 2_000_000 + 60_000
 	if _, at := tickUntilWarp(rt, key, state, stuckOwnerAt, 50); at < 9 {
 		t.Fatalf("a walled-in collecting pet warped on tick %d, want after its tenth stalled stop", at)
 	}
@@ -101,8 +113,8 @@ func TestWalledInPickupPetWarpsWhileCollecting(t *testing.T) {
 ================
 stallFollower
 
-Drive a follower through n refused steps (each a stalled stop, 4A9430 event
-8 counted by 559010) toward a far goal, starting at nowMs.
+Drive a follower through n refused steps (each a stalled stop, event
+8 counted as stuck) toward a far goal, starting at nowMs.
 ================
 */
 func stallFollower(f *simulation.PetFollower, n int, nowMs int64) {
@@ -119,8 +131,8 @@ func stallFollower(f *simulation.PetFollower, n int, nowMs int64) {
 ================
 TestStuckGateByCOSKind
 
-5599C0's gate (CGObj_IsAttackOrPickupCOS 4838C0 -> 44B460, CGObj_IsFellowCOS
-483980): attack (3), pickup (4) and fellow (5) COS are relocated onto their
+The stuck handler's gate (the attack-or-pickup and fellow COS tests
+): attack (3), pickup (4) and fellow (5) COS are relocated onto their
 owner; a captured COS (6) only drops its order and stays. Outside BATTLE.
 ================
 */
@@ -128,9 +140,9 @@ func TestStuckGateByCOSKind(t *testing.T) {
 	for _, band := range []uint16{3, 4, 5, 6} {
 		rt, key, state := strandedPet(t, band, stuckOwnerAt)
 		state.combat = nil
-		stallFollower(state.follower, 10, 2_000_000)
+		stallFollower(state.mover.AnyFollower(), 10, 2_000_000)
 		frames := rt.answerPetStuck(key, state, state.character.Snapshot(), state.character.ActiveCOS, band<<11|0x1c6, 2_001_000)
-		at := state.follower.Position(2_001_000)
+		at := state.mover.AnyFollower().Position(2_001_000)
 		warped := at.RegionID == stuckOwnerAt.RegionID && at.X == stuckOwnerAt.X
 		if want := band != 6; warped != want {
 			t.Fatalf("band %d: warped %v, want %v (at %+v, frames %d)", band, warped, want, at, len(frames))
@@ -146,22 +158,22 @@ func TestStuckGateByCOSKind(t *testing.T) {
 TestStuckNeedsTenStalledStopsAndClearsOnStateChange
 
 Nine stalled stops raise nothing; the count survives until a state change
-(53FF30, here entering BATTLE through resetPetStuck) and then starts over.
+(here entering BATTLE through resetPetStuck) and then starts over.
 ================
 */
 func TestStuckNeedsTenStalledStopsAndClearsOnStateChange(t *testing.T) {
 	rt, key, state := strandedWolf(t, stuckOwnerAt)
 	snapshot, pet, tid := state.character.Snapshot(), state.character.ActiveCOS, uint16(3<<11|0x1c6)
-	stallFollower(state.follower, 9, 2_000_000)
+	stallFollower(state.mover.AnyFollower(), 9, 2_000_000)
 	if frames := rt.answerPetStuck(key, state, snapshot, pet, tid, 2_001_000); len(frames) != 0 || state.relocatedAtMs != 0 {
 		t.Fatal("nine stalled stops warped the pet")
 	}
 	resetPetStuck(state)
-	stallFollower(state.follower, 9, 2_002_000)
+	stallFollower(state.mover.AnyFollower(), 9, 2_002_000)
 	if rt.answerPetStuck(key, state, snapshot, pet, tid, 2_003_000); state.relocatedAtMs != 0 {
 		t.Fatal("the count survived a state change")
 	}
-	stallFollower(state.follower, 1, 2_003_000)
+	stallFollower(state.mover.AnyFollower(), 1, 2_003_000)
 	if rt.answerPetStuck(key, state, snapshot, pet, tid, 2_004_000); state.relocatedAtMs != 2_004_000 {
 		t.Fatal("the tenth stalled stop after the reset did not warp the pet")
 	}
@@ -171,8 +183,10 @@ func TestStuckNeedsTenStalledStopsAndClearsOnStateChange(t *testing.T) {
 ================
 TestHorsesAndTransportsNeverStuckWarp
 
-A ride horse (band 1) and a trade transport (band 2) run no follower AI
-unmounted in the port, and 5599C0's gate excludes them: they never warp.
+A ride horse (band 1) and a trade transport (band 2) never warp: the
+stuck handler's gate excludes them, and the spacing state (#5716)
+only ever walks them - so walled in on every side, fifty ticks move
+nothing and no relocation is ever published.
 ================
 */
 func TestHorsesAndTransportsNeverStuckWarp(t *testing.T) {
@@ -184,11 +198,15 @@ func TestHorsesAndTransportsNeverStuckWarp(t *testing.T) {
 		gid := c.ActiveCOS.GID
 		state := rt.petSessionFor(testDivision, c.Name, gid)
 		key := petOwnerKey{division: testDivision, name: lowerName(c), gid: gid}
+		start := rt.cosLiveSpawn(testDivision, c, 2_000_000)
 		for i := 0; i < 50; i++ {
 			rt.advancePet(key, int64(2_000_000+i*100))
 		}
-		if state.relocatedAtMs != 0 || state.follower != nil {
-			t.Fatalf("band %d: relocated at %d, follower %v", band, state.relocatedAtMs, state.follower != nil)
+		if state.relocatedAtMs != 0 {
+			t.Fatalf("band %d: relocated at %d", band, state.relocatedAtMs)
+		}
+		if at := rt.cosLiveSpawn(testDivision, c, 2_004_900); at.RegionID != start.RegionID || simulation.WorldDistance2D(at, start) > 0.01 {
+			t.Fatalf("band %d: the walled-in vehicle moved from %+v to %+v", band, start, at)
 		}
 	}
 }
@@ -197,14 +215,14 @@ func TestHorsesAndTransportsNeverStuckWarp(t *testing.T) {
 ================
 TestPetInBattleKeepsFighting
 
-BATTLE overrides the stuck handler (55A250): with no warp-to-target trace
+BATTLE overrides the stuck handler: with no warp-to-target trace
 mode the pet stays in BATTLE where it is.
 ================
 */
 func TestPetInBattleKeepsFighting(t *testing.T) {
 	rt, key, state := strandedWolf(t, stuckOwnerAt)
 	state.combat = &petCombatIntent{target: 0xdead, nextAttackMs: 1 << 62}
-	state.follower.ResetStuck()
+	state.mover.AnyFollower().ResetStuck()
 	for i := 0; i < 30; i++ {
 		rt.answerPetStuck(key, state, state.character.Snapshot(), state.character.ActiveCOS, 3<<11|0x1c6, int64(2_000_000+i*100))
 	}
@@ -219,8 +237,8 @@ TestPetFollowingFreelyNeverStuckWarps
 
 The soak: an owner walking an open field in short and long legs, the pet
 following through 1000 ticks with nothing in its way. Every time it reaches
-its formation FOLLOW changes state and clears the count (55A960 ->
-5599A0), so its short catch-up moves never add up to a warp.
+its formation FOLLOW changes state and clears the count (the FOLLOW
+tick enters a new state), so its short catch-up moves never add up to a warp.
 ================
 */
 func TestPetFollowingFreelyNeverStuckWarps(t *testing.T) {
@@ -315,11 +333,11 @@ func soakPetPair(t *testing.T, rt *Runtime, c *enterworld.Character, pets []*pet
 		rt.Worlds.Update(worldKey, func() simulation.WorldState { return simulation.SeedWorldState(c) },
 			func(w *simulation.WorldState) { w.Spawn, w.MoveSegment = owner, nil })
 		for p, state := range pets {
-			rt.advancePet(petOwnerKey{division: testDivision, name: lowerName(c), gid: state.transportCOS.GID}, now)
+			rt.advancePet(petOwnerKey{division: testDivision, name: lowerName(c), gid: state.boundCOS.GID}, now)
 			if state.relocatedAtMs != 0 {
 				t.Fatalf("pet %d was warped on tick %d (owner %+v)", p, i, owner)
 			}
-			if state.follower != nil && simulation.WorldDistance2D(state.follower.Position(now), owner) <= 2*simulation.PetFollowDistance {
+			if state.mover.AnyFollower() != nil && simulation.WorldDistance2D(state.mover.AnyFollower().Position(now), owner) <= 2*simulation.PetFollowDistance {
 				near[p]++
 			}
 		}
@@ -351,8 +369,8 @@ func TestPetsInFormationWithAStillOwnerNeverStuckWarp(t *testing.T) {
 TestPetsFollowingShortHopsAndACirclingOwnerNeverStuckWarp
 
 Stop-start hops under 20 make every catch-up move end within 20 of where it
-began - each such stop counts (559010) - but every arrival in formation
-changes state and clears the count (55A960 -> 5599A0). An owner circling
+began - each such stop counts - but every arrival in formation
+changes state and clears the count. An owner circling
 the pets keeps moving their slots; the slots stay reachable, so neither pet
 warps.
 ================

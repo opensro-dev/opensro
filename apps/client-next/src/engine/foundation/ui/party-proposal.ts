@@ -11,12 +11,22 @@ question lines and the two answer buttons.
 */
 import type { UiRect } from "@/engine/contracts/ui";
 import type { AuthoredControl } from "./authored-layout";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { frameParts } from "./frame-ring";
 import { messageBox } from "./message-box";
 
-export const MESSAGE_FRAME = "/assets/images/Media_extracted/interface/messagebox/msgbox2_window_";
-export const MESSAGE_TILE = "/assets/images/Media_extracted/interface/ifcommon/bg_tile/com_bg_tile_b.png";
-export const PARTY_OPTION = "/assets/images/Media_extracted/interface/messagebox/msgbox_blackbox.png";
+export const MESSAGE_FRAME = "Media/interface/messagebox/msgbox2_window_";
+export const MESSAGE_TILE = "Media/interface/ifcommon/bg_tile/com_bg_tile_b.ddj";
+export const PARTY_OPTION = "Media/interface/messagebox/msgbox_blackbox.ddj";
+
+// The MsgBoxINIF box 5C82D0 seeds for every proposal kind: 308x148
+// (kind 6 alone seeds 308x160, and its case resizes anyway). A kind whose
+// 52F460 case sets no size (7 the exchange box, 15 the guild box) draws
+// its controls at the authored places below: GDR_MBIN_STATIC_MESSAGE1
+// (id 1), GDR_MBIN_STATIC_MESSAGE2 (id 2), GDR_MBIN_BTN_OK (id 200) and
+// GDR_MBIN_BTN_CANCEL (id 201).
+const AUTHORED_BOX_WIDTH = 308;
+const AUTHORED_BOX_HEIGHT = 148;
 
 // 52F460 case 0x1C: the union box resizes to 470x144 and moves the name
 // line by 0x4C and both buttons by 0x51 from the guild box's places.
@@ -31,17 +41,24 @@ partyProposalAssets
 ================
 */
 export function partyProposalAssets() {
-	return [ MESSAGE_TILE, PARTY_OPTION, ...frameParts().map( p => MESSAGE_FRAME + p + ".png" ) ];
+	return [
+		nativeImage( MESSAGE_TILE ),
+		nativeImage( PARTY_OPTION ),
+		...frameParts().map( p => nativeImage( MESSAGE_FRAME + p + ".ddj" ) )
+	];
 }
 
 /*
 ================
 partyProposalLayout
 
-52F460 case 7 (5305D0..530988), 525D60 and MsgBoxINIF. 7644E0 passes
-zero option bits for inbound type-1 invitations. The option art's natural
-extent and (3,7,3,6) client insets are native; the old port's 100x14
-stretched option rectangles are not.
+52F460 kinds 6/8 (5305AA..53097E), 525D60 and MsgBoxINIF: the party box
+resizes the 5C82D0 seed to 300x176 and puts the name, question and
+buttons over the two option blackboxes. 7644E0 types 2 and 3 open it as
+kind 6 with the option bits; type 1 is the exchange box
+(exchangeProposalLayout), not this one. The option art's natural extent
+and (3,7,3,6) client insets are native; the old port's 100x14 stretched
+option rectangles are not.
 ================
 */
 export function partyProposalLayout(
@@ -69,17 +86,21 @@ export function partyProposalLayout(
 
 /*
 ================
-guildProposalLayout
+authoredProposalLayout
 
-7644E0 type 5 -> kind 15; 52F460 retains the MsgBoxINIF geometry.
+The proposal box at its authored places in the 5C82D0 seed: the name and
+question lines and the two answer buttons where MsgBoxINIF put them.
+Kinds whose 52F460 case sets no size or position keep this geometry
+exactly; the resizing kinds (the party and union boxes) start from the
+same controls and move them.
 ================
 */
-export function guildProposalLayout(
+function authoredProposalLayout(
 	width: number,
 	height: number,
 	position: readonly [number, number] | null = null
 ) {
-	const box = messageBox( width, height, 308, 148, position ), [x, y] = box.frame;
+	const box = messageBox( width, height, AUTHORED_BOX_WIDTH, AUTHORED_BOX_HEIGHT, position ), [x, y] = box.frame;
 	const at = ( dx: number, dy: number, w: number, h: number ): UiRect => [ x + dx, y + dy, w, h ];
 	return {
 		...box,
@@ -91,12 +112,48 @@ export function guildProposalLayout(
 	};
 }
 
+/*
+================
+guildProposalLayout
+
+7644E0 type 5 -> kind 15; 52F460 retains the MsgBoxINIF geometry.
+================
+*/
+export function guildProposalLayout(
+	width: number,
+	height: number,
+	position: readonly [number, number] | null = null
+) {
+	return authoredProposalLayout( width, height, position );
+}
+
+/*
+================
+exchangeProposalLayout
+
+7644E0 type 1 -> kind 7 (53097F): the case sets the name, question and
+button texts only, so the exchange box keeps the seed at the authored
+places - the guild box's geometry, with none of the party box's resize.
+================
+*/
+export function exchangeProposalLayout(
+	width: number,
+	height: number,
+	position: readonly [number, number] | null = null
+) {
+	return authoredProposalLayout( width, height, position );
+}
+
 // The message's room in guildProposalLayout: from its top (52) to the
 // buttons (99) with a 4-pixel gap, or to the alias field (70) above it.
 const QUESTION_MESSAGE_ROOM = 43;
 const QUESTION_MESSAGE_ROOM_ABOVE_FIELD = 18;
 // The message's left inset within the 308-pixel box.
 const QUESTION_MESSAGE_INSET = 4;
+// A wrapped message line's pitch, and the second message's top under the
+// first line in guildProposalLayout (question 70 - name 52).
+export const GUILD_MESSAGE_LINE = 14;
+export const GUILD_MESSAGE_SECOND_TOP = 18;
 
 /*
 ================
@@ -129,7 +186,7 @@ export function guildQuestionLayout( width: number, height: number, messageHeigh
 // three stacked buttons in this art: ids 200 and 202 the two points, 201
 // Cancel. CIFButton's texture setter (541100, slot 0x34 of its +0x84
 // vtable) derives the _focus, _press and _disable siblings.
-export const REVERSE_RETURN_BUTTON = "/assets/images/Media_extracted/interface/ifcommon/com_return_button.png";
+export const REVERSE_RETURN_BUTTON = "Media/interface/ifcommon/com_return_button.ddj";
 // The box (5325CF), the question line (id 1, 5325EF and 532608) and the
 // buttons (53264A..5326DA): 252 x 24 at x 25, from y 76 at a 31 px pitch.
 const REVERSE_RETURN_WIDTH = 300;
@@ -147,9 +204,11 @@ reverseReturnLayout
 The reverse return box: the question, then one button per point and
 Cancel under them. A port-only third point (the map, reverse-return-map.ts)
 takes Cancel's place, and Cancel and the box move down by one row pitch.
+The port-only weapon switch box (weapon-switch.ts) grows the same way, a
+row per offered kind.
 ================
 */
-export function reverseReturnLayout( width: number, height: number, rows: 2 | 3 ) {
+export function reverseReturnLayout( width: number, height: number, rows: number ) {
 	const extra = (rows - 2) * REVERSE_RETURN_ROW;
 	const box = messageBox( width, height, REVERSE_RETURN_WIDTH, REVERSE_RETURN_HEIGHT + extra ),
 		[x, y] = box.frame;
@@ -184,7 +243,7 @@ export function reverseReturnButton( r: UiRect ): AuthoredControl {
 		rect: r,
 		client: [ 0, 6, 0, 0 ],
 		uv: [ 0, 0, 1, 1 ],
-		texture: REVERSE_RETURN_BUTTON,
+		texture: nativeImage( REVERSE_RETURN_BUTTON ),
 		size: [ REVERSE_RETURN_BUTTON_WIDTH, REVERSE_RETURN_BUTTON_HEIGHT ],
 		text: "",
 		color: [ 254 / 255, 251 / 255, 216 / 255, 1 ],
@@ -223,8 +282,8 @@ export function unionProposalLayout(
 ================
 proposalLayout
 
-The box an inbound 0x3393 kind opens: 5 the guild box, 6 the union box,
-the party box otherwise.
+The box an inbound 0x3393 invitation opens: 1 the exchange box, 5 the
+guild box, 6 the union box, the party box otherwise (types 2 and 3).
 ================
 */
 export function proposalLayout(
@@ -234,6 +293,7 @@ export function proposalLayout(
 	optionSize: readonly [number, number] | undefined,
 	position: readonly [number, number] | null = null
 ) {
+	if ( type === 1 ) return exchangeProposalLayout( width, height, position );
 	if ( type === 5 ) return guildProposalLayout( width, height, position );
 	if ( type === 6 ) return unionProposalLayout( width, height, position );
 	return partyProposalLayout( width, height, optionSize, position );

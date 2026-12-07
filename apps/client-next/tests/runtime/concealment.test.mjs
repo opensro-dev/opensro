@@ -20,6 +20,7 @@ const { concealmentState, concealmentAlpha, hasConcealmentEffects, seenAlpha } =
 const { applyCharacterVisibility } = await import(
 	sourceFileUrl( "src/engine/runtime/characters/presentation-finalize.ts" ).href
 );
+const { createRepublisher } = await import( sourceFileUrl( "src/engine/foundation/animation/actor-clock.ts" ).href );
 
 // Shipped levels: rogue stealth hide 1/3, wizard invisibility hide 2/3,
 // rogue detect dtt 5/3 range 100, wizard detect dttp 6/3 range 100.
@@ -117,6 +118,8 @@ test("866B90 and 85CBD0 keep the local player at seenAlpha (0x50/255) in body 6 
 			{
 				entities: [ local ],
 				next,
+				clocks: new Map(),
+				republish: createRepublisher(),
 				local,
 				gameplay: { attachedEffects, skillCatalog: [] },
 				seconds: 1,

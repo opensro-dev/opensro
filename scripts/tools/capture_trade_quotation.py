@@ -153,7 +153,3 @@ def main():
 	}
 	args.output.write_text(json.dumps(document, indent="\t") + "\n", encoding="utf-8", newline="\n")
 	print(f"Captured {len(quotations)} quotations and {len(thieves)} thief values")
-
-
-if __name__ == "__main__":
-	main()

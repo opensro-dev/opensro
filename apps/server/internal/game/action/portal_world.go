@@ -4,10 +4,10 @@
 portal_world.go - teleports that cross into another game world
 
 A teleport destination names its RefGameWorld (teleportdata GenWorldID).
-CGObjPC_HandleTeleportUseRequest0x705A_Body (4F2B50) sends a teleport into
+The native teleport request sends a teleport into
 a siege world through the fortress entry rules, asks the destination world
-whether it takes the PC (CGameWorld_CheckTransfer 5EC5B0), then moves the
-PC into layer 1 (CGameWorld_SelectResidentLayerOne 5ECF90) through the PC's
+whether it takes the PC (the world's transfer check), then moves the
+PC into layer 1 through the PC's
 world teleport (vtable +0x378). Refusals are the 0x1Cxx teleport errors;
 the wire carries their low byte (portalNotice, category 13).
 
@@ -24,6 +24,8 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/muhan"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -31,8 +33,9 @@ const (
 	// 0x1C1A UIIT_MSG_FORT_ENTRANCE_FORTRESS_FAIL_01: a fortress gate refuses
 	// a PC whose job state is not 4 (none) - one wearing a job suit.
 	portalFortressJobSuit byte = 0x1a
-	// 0x1C1D UIIT_MSG_FORT_NOT_POSSESS_FORTRESS_MEMBER: a fortress's other
-	// portals (its portal stones and town portal) serve the owning guild.
+	// 0x1C1D UIIT_MSG_FORT_NOT_POSSESS_FORTRESS_MEMBER: the gates inside a
+	// fortress (its charge, glory and revival gates) serve only the holder's
+	// guild and its allies. The town gate links to none of them.
 	portalFortressOwnersOnly byte = 0x1d
 	// 0x1C1B UIIT_MSG_FORT_PORTALSTONE_FAIL_04: one side of the war has
 	// brought its MaxEntrance into the fortress.
@@ -43,7 +46,7 @@ const (
 	// 0x1C1E UIIT_MSG_FORT_ETC_ERR_CANT_ENTER_5MINBEFORE: attackers wait five
 	// minutes after a temporary capture.
 	portalFortressCaptureWait byte = 0x1e
-	// 4F2B50 enters every world on layer 1.
+	// Natively every world is entered on layer 1.
 	portalWorldLayer = 1
 )
 
@@ -53,7 +56,10 @@ loadFortressCatalog
 
 siegefortress.txt's enabled rows: Service, FortressID, CodeName, the Korean
 name, NameStrID, the town gate, then the u16 pair at +0x78/+0x7A whose
-second member is MaxEntrance.
+second member is MaxEntrance, the bytes at +0x7C/+0x7D/+0x7E (the first
+the guard cap, the second the barricade cap) and the request fee at +0x80.
+A row whose fortress switch is off (monster.FortressEnabled, #5322,
+port-only) comes back Off: the authority parks it instead of serving it.
 ================
 */
 func loadFortressCatalog(dir string) ([]fortress.Catalog, error) {
@@ -77,12 +83,21 @@ func loadFortressCatalog(dir string) ([]fortress.Catalog, error) {
 		if err != nil {
 			return nil, fmt.Errorf("siegefortress row %d entrance limit", i+1)
 		}
+		guards, err := strconv.ParseUint(r[8], 10, 8)
+		if err != nil {
+			return nil, fmt.Errorf("siegefortress row %d guard limit", i+1)
+		}
+		barricades, err := strconv.ParseUint(r[9], 10, 8)
+		if err != nil {
+			return nil, fmt.Errorf("siegefortress row %d barricade limit", i+1)
+		}
 		fee, err := strconv.ParseUint(r[11], 10, 32)
 		if err != nil {
 			return nil, fmt.Errorf("siegefortress row %d request fee", i+1)
 		}
 		out = append(out, fortress.Catalog{ID: uint32(id), CodeName: r[2], MaxEntrance: uint32(maximum),
-			RequestFee: fee, OfficialNpc: r[13], TownGate: r[5]})
+			MaxGuards: uint8(guards), MaxBarricades: uint8(barricades), RequestFee: fee, OfficialNpc: r[13], TownGate: r[5],
+			Off: !monster.FortressEnabled(r[2])})
 	}
 	return out, nil
 }
@@ -103,8 +118,8 @@ type travelPoint struct {
 ================
 portalTransferError
 
-CGameWorldMgr_TransferStatusToTeleportError (5F9950) for the statuses
-CheckTransfer can answer.
+The native transfer-status-to-teleport-error map for the statuses the
+transfer check can answer.
 ================
 */
 func portalTransferError(status instance.Status) byte {
@@ -134,7 +149,7 @@ func portalWorld(destination portalDestination) instance.ID {
 ================
 portalWorldAdmission
 
-The world half of 4F2B50: the destination's world and layer, after the
+The world half of the native teleport request: the destination's world and layer, after the
 fortress entry rules for a siege world and the destination world's
 transfer check. Runs under the division lock, outside the character
 update, because the fortress head count reads other characters.
@@ -148,6 +163,27 @@ func (rt *Runtime) portalWorldAdmission(division string, c *enterworld.Character
 	if world.Siege() {
 		if refusal := rt.fortressEntry(division, c, arrival, world); refusal != 0 {
 			return 0, refusal
+		}
+	}
+	if arena, ok := muhan.Lookup(int(arrival.world)); ok {
+		// Port-only, not native (#3314): the solo/party rule the world
+		// codename carried alone until now. A solo arena refuses a
+		// player in a live party; a party arena refuses one without.
+		party := rt.rewardPartyOf(division, enterworld.ObjectIDForCharacter(c))
+		if arena.Solo && party != nil || !arena.Solo && party == nil {
+			return 0, 2
+		}
+	}
+	if refusal := rt.rocEntry(division, c, arrival.world); refusal != 0 {
+		return 0, refusal
+	}
+	// A Qin-Shi floor teleport used from inside that floor's own layer
+	// stays in the layer (#5720): the Floor 6 arena gates move a
+	// resident around its own instance, never into layer 1, which is
+	// not a layer that exists for a type-1 world.
+	if arrival.world == tombFloor5Definition || arrival.world == tombFloor6Definition {
+		if current := instance.ID(domain.CharacterWorldInstance(c)); current.Definition() == arrival.world {
+			return current, 0
 		}
 	}
 	destination := portalWorld(arrival)
@@ -167,13 +203,13 @@ func (rt *Runtime) portalWorldAdmission(division string, c *enterworld.Character
 ================
 fortressEntry
 
-4F2B50's siege branch. The destination gate's own building decides the
-rule: a fortress gate (TypeId_IsFortressGate 4F8820) takes anyone not in a
-job suit while no war runs (CSiegeFortressMgr_CheckWarEntry 61D3D0 returns
-before its war checks when MainProcess_IsMode42425 is clear); every other
-portal of the fortress takes only the owning guild
-(CSiegeFortressMgr_IsGuildOwner 6353F0) or an allied one (IsGuildAllied
-635440, fortress_allies.go).
+The native teleport's siege branch. The destination gate's own building decides the
+rule: a fortress gate takes anyone not in a
+job suit while no war runs (the native war-entry check returns
+before its war checks when the server's war mode is clear); the gates
+inside the fortress (charge, glory, revival) take only the holder's guild (a temporary
+holder while a capture stands) or one allied with it (the defender
+test, fortress_allies.go).
 ================
 */
 func (rt *Runtime) fortressEntry(division string, c *enterworld.Character, destination portalDestination, world instance.Definition) byte {
@@ -195,11 +231,9 @@ func (rt *Runtime) fortressEntry(division string, c *enterworld.Character, desti
 	if c.GuildID != nil {
 		guildID = *c.GuildID
 	}
-	if !rt.Fortresses.GuildOwns(division, fortressID, guildID) {
-		record, _ := rt.Fortresses.Get(division, fortressID)
-		if guildID == 0 || record.GuildID == 0 || !rt.Unions.Allied(division, record.GuildID, guildID) {
-			return portalFortressOwnersOnly
-		}
+	record, _ := rt.Fortresses.Get(division, fortressID)
+	if !rt.fortressDefender(division, record, guildID) {
+		return portalFortressOwnersOnly
 	}
 	return 0
 }
@@ -208,13 +242,15 @@ func (rt *Runtime) fortressEntry(division string, c *enterworld.Character, desti
 ================
 fortressWarEntry
 
-CSiegeFortressMgr_CheckWarEntry (61D3D0) past its war-mode test. The
-occupying guild needs no application; everyone else must have applied.
-Defenders (the holder, CSiegeFortress_GetHolderGuild 61D280: a temporary
-holder while one exists) may bring half of MaxEntrance; attackers the
-whole of it, or half once the fortress is occupied, and only after the
-post-capture wait. Each side counts the PCs already in the world's layer
-(siege slots 39 and 40).
+The native war-entry check past its war-mode test. The
+owning guild (the occupied-guild query, not the holder query) needs
+no application; everyone else must have applied - a capturing guild
+always has, so a temporary holder passes as an applicant. The side
+split is the holder's: defenders (the holder, a temporary one while
+one stands, and its allies) may bring half of MaxEntrance; attackers
+the whole of it, or half once the fortress has an owner, and only
+after the post-capture wait. Each side counts the PCs already in the
+world's layer (siege slots 39 and 40).
 ================
 */
 func (rt *Runtime) fortressWarEntry(division string, c *enterworld.Character, fortressID uint32) byte {
@@ -310,12 +346,27 @@ func (rt *Runtime) moveWorldMembership(division string, c *enterworld.Character,
 setCharacterWorld
 
 Writes the semantic world a PC now resides in. The default world is the
-absent value, so field characters keep their records unchanged.
+absent value, so field characters keep their records unchanged. An event
+membership belongs to the layer it was granted on: moving to any other
+world ends it, so the character data the destination sends already
+carries no team (the Battle Arena's team byte, battlearena_field.go).
 ================
 */
 func setCharacterWorld(c *enterworld.Character, world instance.ID) {
 	if c.World == nil {
 		c.World = &domain.CharacterWorld{}
+	}
+	if c.EventMembership != nil && c.EventMembership.ID != uint32(world) {
+		c.EventMembership = nil
+	}
+	// The return anchor belongs to the layer the transfer entered:
+	// arriving at the world the anchor points back to ends that
+	// membership, whichever exit carried the character there (the
+	// lane's return, a return scroll, a town rebirth, a GM warp).
+	// Clearing it in this write, not a later one, leaves no exit that
+	// strands it until the next login's repair (#5678).
+	if c.World.InstanceReturn != nil && uint32(world) == c.World.InstanceReturn.PackedInstance {
+		c.World.InstanceReturn = nil
 	}
 	if uint32(world) == domain.DefaultWorldInstance {
 		c.World.PackedInstance = nil

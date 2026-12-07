@@ -4,11 +4,19 @@
 storage-room.ts - the NPC warehouse (CIFStorageRoom) state and wire
 
 The talk menu's storage row (CIFNpcTalk_ExecuteMenuAction case 3) sends
-0x72C3 [u32 npc][u8 0] while the room is unloaded, then, once the gold
+0x72C3 [u32 npc][u8 0] first, then, once the gold
 (0x3126) and the list (0x321A) arrived, the storage function itself:
-0x7338 [u32 npc][u32 4]. B338 [1][u32 4] opens the room. A loaded room is
-not listed again in the session (+0x7BC); the next visit asks for the
-function directly.
+0x7338 [u32 npc][u32 4]. B338 [1][u32 4] opens the room.
+
+Port-only, not native: the original lists a loaded room once per session
+(+0x7BC) and asks later visits for the function directly, which is safe
+only because its account holds one session. The port binds play per
+character, so another character of the same account can change the
+account's warehouse between two visits (#3944's report: a second
+character emptied it while the first still drew the old rows). Every
+visit therefore lists the room again; with one session the list is the
+same room the copy held. The server keeps the room to one open window
+per account (storage.go accountStorageHolder).
 
 Moves ride 0x706D (ItemMoveRequest_Serialize) and answer on 0xB06D:
 
@@ -36,6 +44,7 @@ import type { InventoryItem } from "@/engine/contracts/gameplay";
 import type { WireFrame } from "@/engine/contracts/network";
 import { planContainerMove, planWholeTransfer } from "./container-transfer";
 import { decodeInventoryItem } from "./inventory-item";
+import { viewOf } from "@/engine/foundation/binary/byte-view";
 
 export const OP_STORAGE_LIST_REQUEST = 0x72c3;
 export const OP_STORAGE_GOLD = 0x3126;
@@ -54,6 +63,44 @@ export const STORAGE_MOVE_DEPOSIT = 0x02;
 export const STORAGE_MOVE_WITHDRAW = 0x03;
 export const STORAGE_GOLD_WITHDRAW = 0x0b;
 export const STORAGE_GOLD_DEPOSIT = 0x0c;
+
+// 59A430 caps one warehouse gold deposit at 100,000,000 natively;
+// SRO_RAISED_GOLD_CAPS raises both the dialog and the server check, to
+// 10,000,000,000 or to the shard's chosen value (port-only, not native).
+export const STORAGE_GOLD_DEPOSIT_LIMIT = 100000000n;
+// The native gold move carries a u32. A deposit above it travels in the
+// port's wide form, a u64 told apart by length (server item/wire
+// WideGoldDeposit); a native server never publishes a cap that needs it.
+const NATIVE_GOLD_MOVE_MAX = 0xffffffff;
+
+/*
+================
+publishedStorageGoldDepositLimit
+
+The world entry's storageGoldDepositLimit as a cap, or undefined when it is
+absent or not a whole number the dialog holds exactly (a safe integer of at
+least 1). The worker and the dialog read the published value through this
+one rule, so a cap above the u32 range reaches the dialog.
+================
+*/
+export function publishedStorageGoldDepositLimit( published: unknown ): number | undefined {
+	return typeof published === "number" && Number.isSafeInteger( published ) && published >= 1 ? published : undefined;
+}
+
+/*
+================
+storageGoldDepositLimit
+
+The highest amount one deposit dialog accepts: the shard's published cap
+(enterworld storageGoldDepositLimit, beside raisedGoldCaps), or the
+native 59A430 cap when the server published none. A published value
+counts only as a whole number the dialog holds exactly (a safe integer).
+================
+*/
+export function storageGoldDepositLimit( published?: number ): bigint {
+	const cap = publishedStorageGoldDepositLimit( published );
+	return cap === undefined ? STORAGE_GOLD_DEPOSIT_LIMIT : BigInt( cap );
+}
 
 // The guild warehouse's function mask and requests.
 export const GUILD_STORAGE_FUNCTION = 0x4000;
@@ -165,12 +212,17 @@ storageMoveRequest
 */
 export function storageMoveRequest( npc: number, move: StorageMove, guild?: boolean ): WireFrame {
 	if ( move.type === STORAGE_GOLD_WITHDRAW || move.type === STORAGE_GOLD_DEPOSIT ) {
-		if ( !Number.isInteger( move.gold ) || move.gold < 1 || move.gold > 0xffffffff ) {
+		const wide = move.type === STORAGE_GOLD_DEPOSIT && move.gold > NATIVE_GOLD_MOVE_MAX;
+		if ( !Number.isSafeInteger( move.gold ) || move.gold < 1 || (!wide && move.gold > NATIVE_GOLD_MOVE_MAX) ) {
 			throw Error( "Invalid storage gold" );
 		}
-		const payload = new Uint8Array( 5 );
+		const payload = new Uint8Array( wide ? 9 : 5 ), v = new DataView( payload.buffer );
 		payload[0] = storageWireType( move.type, guild );
-		new DataView( payload.buffer ).setUint32( 1, move.gold, true );
+		if ( wide ) {
+			v.setBigUint64( 1, BigInt( move.gold ), true );
+		} else {
+			v.setUint32( 1, move.gold, true );
+		}
 		return { opcode: OP_ITEM_MOVE, payload };
 	}
 	if ( ![ move.source, move.destination ].every( slot => Number.isInteger( slot ) && slot >= 0 && slot <= 255 ) ) {
@@ -198,7 +250,8 @@ storage failed every list and dropped the session).
 export function decodeStorageList(
 	p: Uint8Array,
 	refs: ReadonlyMap<number, number>,
-	objRefs: ReadonlyMap<number, number> = new Map()
+	objRefs: ReadonlyMap<number, number> = new Map(),
+	rentRefs: ReadonlySet<number> = new Set()
 ) {
 	if ( p.length < 2 ) throw Error( "Invalid storage list" );
 	const capacity = p[0]!, count = p[1]!, items: InventoryItem[] = [];
@@ -207,7 +260,7 @@ export function decodeStorageList(
 	for ( let i = 0; i < count; i++ ) {
 		if ( o >= p.length ) throw Error( "Truncated storage list" );
 		const slot = p[o]!;
-		const decoded = decodeInventoryItem( p, o + 1, refs, objRefs );
+		const decoded = decodeInventoryItem( p, o + 1, refs, objRefs, rentRefs );
 		if ( !decoded.item || slot >= capacity || items.some( row => row.slot === slot ) ) {
 			throw Error( "Invalid storage row" );
 		}
@@ -269,7 +322,7 @@ B338 [1][u32 4] for the storage function.
 export function storageOpened( frame: WireFrame ): boolean {
 	const p = frame.payload;
 	return frame.opcode === OP_NPC_INTERACTION && p.length === 5 && p[0] === 1 &&
-		new DataView( p.buffer, p.byteOffset, p.byteLength ).getUint32( 1, true ) === STORAGE_FUNCTION;
+		viewOf( p ).getUint32( 1, true ) === STORAGE_FUNCTION;
 }
 
 /*
@@ -303,35 +356,39 @@ export function guildStorageFunctionRequest( npc: number ): WireFrame {
 ================
 createStorageRoom
 
-The owner of the local player's warehouse: the session's loaded flag
-(+0x7BC), the room rows and gold, and the open phase. Moves change the room
+The owner of the local player's warehouse: the room rows and gold, and
+the open phase. Moves change the room
 only through apply(), fed by the inventory transaction that owns them.
 ================
 */
 export function createStorageRoom( send: ( frame: WireFrame ) => void ) {
 	let room: StorageRoom | null = null;
-	// The room a close left while a move it admitted may still be answered:
-	// the warehouse data outlives its window, so the echo settles here.
+	// The last open room while no room is open: a move it admitted may
+	// still be answered after a close, or after a reopen whose list has not
+	// arrived yet (#4737), so the echo settles here. The server answers the
+	// move before the list it was sent ahead of, and that list replaces it.
 	let closed: StorageRoom | null = null;
-	let loaded: { readonly capacity: number; readonly gold: string; readonly items: readonly InventoryItem[]; } | null =
-		null;
+	/*
+	================
+	lastOpenRoom
+
+	The room a pending move was planned on: the open one, else the one a
+	close or a reopen left behind.
+	================
+	*/
+	const lastOpenRoom = (): StorageRoom | null => room?.phase === "open" ? room : closed;
 	let gold = "0";
 	return {
 		/*
 ================
 open
 
-The talk menu's storage row: list the room once, then ask for the function.
+The talk menu's storage row: list the room, then ask for the function.
 ================
 		*/
 		open( npc: number ) {
 			if ( !Number.isInteger( npc ) || npc < 1 || npc > 0xffffffff ) throw Error( "Invalid storage NPC" );
-			closed = null;
-			if ( loaded ) {
-				room = { npc, phase: "opening", ...loaded };
-				send( storageOpenRequest( npc ) );
-				return;
-			}
+			closed = lastOpenRoom();
 			room = { npc, phase: "listing", capacity: 0, gold, items: [] };
 			send( storageListRequest( npc ) );
 		},
@@ -344,7 +401,7 @@ The guild manager's warehouse row: ask for the function, then the room.
 		*/
 		openGuild( npc: number ) {
 			if ( !Number.isInteger( npc ) || npc < 1 || npc > 0xffffffff ) throw Error( "Invalid guild manager" );
-			closed = null;
+			closed = lastOpenRoom();
 			room = { npc, guild: true, phase: "function", capacity: 0, gold: "0", items: [] };
 			send( guildStorageFunctionRequest( npc ) );
 		},
@@ -358,11 +415,12 @@ True when the frame belonged to the warehouse.
 		receive(
 			frame: WireFrame,
 			refs: ReadonlyMap<number, number>,
-			objRefs: ReadonlyMap<number, number> = new Map()
+			objRefs: ReadonlyMap<number, number> = new Map(),
+			rentRefs: ReadonlySet<number> = new Set()
 		): boolean {
 			const p = frame.payload;
 			if ( room?.guild ) {
-				const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
+				const v = viewOf( p );
 				// B338 lock 0x4000 sends the claim itself (75AE50).
 				if (
 					frame.opcode === OP_NPC_INTERACTION && p.length === 5 && p[0] === 1 &&
@@ -393,7 +451,7 @@ True when the frame belonged to the warehouse.
 					return true;
 				}
 				if ( frame.opcode === OP_GUILD_STORAGE_LIST ) {
-					room = { ...room, ...decodeStorageList( p, refs, objRefs ) };
+					room = { ...room, ...decodeStorageList( p, refs, objRefs, rentRefs ) };
 					return true;
 				}
 				if ( frame.opcode === OP_GUILD_STORAGE_LISTED ) {
@@ -411,10 +469,9 @@ True when the frame belonged to the warehouse.
 				return true;
 			}
 			if ( frame.opcode === OP_STORAGE_LIST ) {
-				const list = decodeStorageList( frame.payload, refs, objRefs );
-				loaded = { ...list, gold };
+				const list = decodeStorageList( frame.payload, refs, objRefs, rentRefs );
 				if ( room?.phase === "listing" ) {
-					room = { ...room, phase: "opening", ...loaded };
+					room = { ...room, phase: "opening", ...list, gold };
 					send( storageOpenRequest( room.npc ) );
 				}
 				return true;
@@ -439,19 +496,20 @@ or not the window is still open.
 ================
 		*/
 		apply( next: StorageRoom ) {
-			// A move answered after its window closed changes the data, never
-			// the window: the closed room takes it and stays closed.
-			if ( room ) room = next;
+			// A move answered after its window closed, or while a reopened
+			// room still lists, changes the data, never the window: the room
+			// it was planned on takes it, and the server's list follows.
+			if ( room?.phase === "open" ) room = next;
 			else closed = next;
 			if ( next.guild ) return;
-			loaded = { capacity: next.capacity, gold: next.gold, items: next.items };
 			gold = next.gold;
 		},
 		/*
 ================
 close
 
-Leaving the warehouse keeps the session copy (+0x7BC stays set).
+Leaving the warehouse keeps the closed room, so a move answered after the
+close still settles.
 ================
 		*/
 		close() {
@@ -464,23 +522,22 @@ Leaving the warehouse keeps the session copy (+0x7BC stays set).
 settling
 
 The room a pending move's answer applies to: the open one, or the one a
-close left behind.
+close or a not-yet-listed reopen left behind.
 ================
 		*/
 		settling(): StorageRoom | null {
-			return room ?? closed;
+			return lastOpenRoom();
 		},
 		/*
 ================
 reset
 
-World leave: the next session lists again.
+World leave.
 ================
 		*/
 		reset() {
 			room = null;
 			closed = null;
-			loaded = null;
 			gold = "0";
 		},
 		/*

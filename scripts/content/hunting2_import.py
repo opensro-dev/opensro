@@ -1,0 +1,340 @@
+"""
+===========================================================================
+
+hunting2_import.py - optional second hunting grounds (port-only).
+
+Port-only, not native. Off unless SRO_HUNTING2 is "1", "on" or "true".
+
+The second hunting ground set (the v1.696 client's regioncode row
+RN_NEW_HUNTING_SECOND_FIELD, 104 regions) postdates the later shard
+backup, so no server nest export names its monsters. Its population
+evidence is the pinned v1.696 client's own: the npcpos placements
+standing in its regions (4,060, measured in
+research/investigations/later-sources-3247, T3647), naming 71 MOB_*
+kinds joined to characterdata by codename, and the regions' terrain,
+navmesh and minimap tiles, all present in the same client.
+
+Decisions recorded (docs/features/HUNTING2.md):
+
+	admission   exactly the kinds npcpos places in the set's regions,
+	            at the levels characterdata authors (49-140, grades
+	            0 and 1). The set re-stages known species, the same
+	            species at several levels; the authored level is the
+	            spawn level - no re-banding, nothing raises the
+	            player level cap.
+	placements  become nests by the cap-110 client posture
+	            (cap110_monsters.client_field_population): one nest
+	            of one monster per placement point, radius 0, the
+	            synthesized ordinary controls and respawn posture.
+	world       the regions join the default world (nests name
+	            world 1, INS_DEFAULT), like the cap-110 field; no
+	            new world is registered.
+
+The kinds are converted to the v1.150 layout in a character shard of
+their own (characterdata_180000.txt, one importer per shard name:
+120000 is the cap-110 family's, 170000 Jupiter's), their identities
+allocated above every published row and kept in the marker, their
+monster skills merged the cap-110 way, and the nests written
+as one Version-2 population file (hunting2-field.txt) the server
+reads behind the same flag. add_hunting2 is the variant-side merge:
+the regions' terrain, navmesh, names and Data files. A switch off
+removes exactly what the marker records. No authored drops: the
+monsters keep the native loot posture.
+
+The region merge and the reap are later_world_import's
+(merge_world / reap_world, #3326); this module is the hunting2
+spec and the placement shapes that are truly its own: the region
+set, the npcpos join, the admission window and the synthesized
+nests. The set postdates the shard backup, so no population
+export drives it - it takes the engine's merge and reap, not its
+export-driven monster pass.
+
+===========================================================================
+"""
+import json
+import mmap
+from pathlib import Path
+
+from content import alexandria_npcs as characters
+from cap110 import cap110_monsters as cap110
+from vsro import import_vsro_alexandria as tables
+from content import later_world_import
+from core.atomic_write import write_atomically
+from core import shard_switch
+from content import later_tables
+from content import variant_tables
+from core.sro_paths import V1696_ARCHIVE_PINS
+from core import build_env
+
+FLAG = "SRO_HUNTING2"
+MARKER = ".opensro-hunting2.json"
+CHARACTER_SHARD = "characterdata_180000.txt"
+SKILL_SHARD = "skilldata_180000.txt"
+FIELD_FILE = "hunting2-field.txt"
+REGION_CODE = "RN_NEW_HUNTING_SECOND_FIELD"
+PIN_FILE = V1696_ARCHIVE_PINS
+
+# The family's recorded window: the levels and grades the placed
+# kinds author (measured: 49-140, grades 0 and 1). A placed kind
+# outside its own window refuses by name rather than shifting it.
+MIN_LEVEL = 49
+MAX_LEVEL = 140
+GRADES = (0, 1)
+WORLD = 1
+
+
+# ================
+# flag_enabled
+# ================
+def flag_enabled(env=None):
+	"""True only when SRO_HUNTING2 names an on value; unset is native."""
+	return build_env.switch(FLAG, env)
+
+
+# ================
+# hunting_regions
+#
+# The set's region ids: the regioncode rows carrying its code. Every
+# one is an outdoor sector region; a dungeon-bit row would have no
+# sector terrain and refuses here.
+# ================
+def hunting_regions(rows):
+	ids = sorted({int(row[1]) for row in rows if len(row) >= 3 and row[2].strip() == REGION_CODE})
+	for region_id in ids:
+		if region_id & 0x8000:
+			raise ValueError(f"hunting ground region {region_id} is a dungeon region")
+	return ids
+
+
+# ================
+# hunting_placements
+#
+# The client placements standing in the set's regions: (codename,
+# region, x, y, z) for every npcpos row whose character stands
+# there, joined by the client's numeric id as the Alexandria NPC
+# join makes it, the region masked to its unsigned form. A
+# duplicate row stands once, and a row naming no character is the
+# client's own dead authoring and is skipped, as npcpos_placements
+# skips it.
+# ================
+def hunting_placements(npcpos_raw, later, regions):
+	by_id = {row[1]: row[2] for row in later.values() if len(row) > 2}
+	placements, seen = [], set()
+	for row in tables.table_rows(npcpos_raw):
+		if len(row) < 5 or row[0] not in by_id:
+			continue
+		try:
+			region, x, y, z = int(row[1]) & 0xFFFF, float(row[2]), float(row[3]), float(row[4])
+		except ValueError:
+			continue
+		if region not in regions:
+			continue
+		code = by_id[row[0]]
+		key = (code, region, row[2], row[3], row[4])
+		if key in seen:
+			continue
+		seen.add(key)
+		placements.append((code, region, x, y, z))
+	return placements
+
+
+# ================
+# standing_characters
+#
+# Every character row that stands beside this import's own shard: the
+# tree's other shards, and the Qin-Shi overlay's rows while the shard
+# admits them. A kind standing here is placed on its row, never staged
+# again: one codename, one row (the bake's roster refuses a duplicate).
+# ================
+def standing_characters(variant, env=None):
+	rows = cap110.tree_characters(variant, CHARACTER_SHARD) + shard_switch.server_characters(env)
+	return {row[2]: row for row in rows if len(row) > 2}
+
+
+# ================
+# family_admits
+#
+# One placed character row against the family's recorded window: a
+# MOB_* codename, its level (row 57) inside 49-140 and its grade
+# (row 15) one of the authored grades.
+# ================
+def family_admits(code, row):
+	return code.startswith("MOB_") and MIN_LEVEL <= int(row[57]) <= MAX_LEVEL and int(row[15]) in GRADES
+
+
+# ================
+# synthesize_population
+#
+# The set's nests from its placements, by the cap-110 client posture:
+# one nest of one monster standing on each placement point of an
+# admitted species (kinds, staged or standing in the tree), identities sequential over the sorted
+# placements so a rebuild of the pinned client writes the same
+# file. The rows name the default world, whose regions these are.
+# ================
+def synthesize_population(placements, kinds):
+	ordered = sorted((p for p in placements if p[0] in kinds),
+		key=lambda p: (p[1], p[0], p[2], p[3], p[4]))
+	rows = []
+	for nest_id, (code, region, x, y, z) in enumerate(ordered, 1):
+		rows.append({
+			"Codename": code, "NestID": nest_id, "WorldID": WORLD, "RegionID": region,
+			"X": x, "Y": y, "Z": z, "Radius": cap110.CLIENT_NEST_RADIUS,
+			"GenerateRadius": cap110.CLIENT_NEST_GENERATE_RADIUS, "MaxCount": 1,
+			"RespawnDelayMinSec": cap110.CLIENT_NEST_RESPAWN_MIN_SEC,
+			"RespawnDelayMaxSec": cap110.CLIENT_NEST_RESPAWN_MAX_SEC,
+			"Respawn": True, "InitialDir": 0, "ChampionGenPercentage": 0,
+			"Controls": cap110.client_controls(), "Champion": None,
+		})
+	return {"Version": 2, "Rows": rows}
+
+
+SPEC = later_world_import.WorldImport(
+	label="hunting2",
+	flag=FLAG,
+	root_env=build_env.V1696_ROOT_ENV,
+	character_shard=CHARACTER_SHARD,
+	skill_shard=SKILL_SHARD,
+	marker=MARKER,
+	pin_file=PIN_FILE,
+	pin_sentence="The second hunting grounds are built from one pinned v1.696 client; its archives are never committed.",
+	region_label="hunting ground",
+	population_files=(("field", FIELD_FILE),),
+)
+
+
+#============================================================================
+# The engine, under this import's names
+#============================================================================
+
+
+#============================================================================
+# The monster import (hunting2's own: the client's npcpos placements)
+#============================================================================
+
+
+# ================
+# add_monsters
+# ================
+def add_monsters(v1696_root, native, output):
+	with later_world_import.open_variant(SPEC.label, native, output) as variant:
+		return stage_monsters(v1696_root, variant)
+
+
+# ================
+# stage_monsters
+#
+# The monster pass over the variant: off, the enrolled outputs are
+# reaped and no archive is read.
+# ================
+def stage_monsters(v1696_root, variant):
+	marker = variant.root / MARKER
+	prior = cap110.read_json(marker) if marker.exists() else {}
+	if not flag_enabled():
+		later_world_import.reap_monsters(SPEC, variant, prior)
+		return {"enabled": False}
+	if not v1696_root:
+		raise SystemExit(f"Pass the v1.696 client folder or set {build_env.V1696_ROOT_ENV}.")
+	later_world_import.require_pin(SPEC, v1696_root, ("Media",))
+	with open(Path(v1696_root) / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
+		read = later_tables.Archive.media(media, tables.archive_index(media))
+		regions = hunting_regions(tables.table_rows(read("regioncode.txt")))
+		if not regions:
+			raise ValueError(f"the v1.696 client has no {REGION_CODE} regions")
+		placements = hunting_placements(read("npcpos.txt"), later_tables.characters(read), set(regions))
+		refs, placed = hunting_refs(sorted({code for code, region, x, y, z in placements}),
+			standing_characters(variant), later_tables.characters(read))
+		staged = later_world_import.stage_kinds("hunting ground", read, refs, variant, prior, CHARACTER_SHARD, SKILL_SHARD,
+			lambda code: code in refs)
+	population = synthesize_population(placements, placed)
+	variant.write(variant_tables.text_path(FIELD_FILE), (json.dumps(population) + "\n").encode())
+	summary = {"enabled": True,
+		"characters": staged["characters"], "skills": staged["skills"],
+		"families": {"field": {"nests": len(population["Rows"]),
+			"regions": sorted({r["RegionID"] for r in population["Rows"]})}},
+		"animationBases": staged["animationBases"], "effectBases": staged["effectBases"], "characterInfo": staged["characterInfo"], "nameSymbols": staged["nameSymbols"],
+		"sourceRegions": regions}
+	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
+	return summary
+
+
+# ================
+# hunting_refs
+#
+# 49 of the 71 placed kinds already stand in the tree (native Donwhang
+# and Karakoram kinds, the cap-110, Arabia and Jupiter layers'): one
+# codename stands in one row, so those are placed on their own row,
+# under the same window the server admits them by (monster/hunting2.go
+# admitHunting2), and only the rest are staged. Staging them again
+# collided with their published ids (r203), and the Qin-Shi overlay's
+# five with the bake's roster (r203g). Returns (the kinds to stage,
+# converted, by codename; every placed codename). A placed kind the
+# family does not admit refuses.
+# ================
+def hunting_refs(codes, tree, later):
+	refs, placed = {}, set()
+	for code in codes:
+		if code in tree:
+			placed |= {code} if family_admits(code, tree[code]) else set()
+			continue
+		if code not in later:
+			raise ValueError("placed monster has no v1.696 character row: " + code)
+		if family_admits(code, later[code]):
+			refs[code] = characters.convert_character(later[code])
+			placed.add(code)
+	missing = sorted(set(codes) - placed)
+	if missing:
+		raise ValueError(f"hunting ground placements name unadmitted monsters: {missing}")
+	return refs, placed
+
+#============================================================================
+# The variant-side merge is later_world_import's (merge_world, on the
+# Alexandria merge's catalog machinery); the population is add_monsters.
+#============================================================================
+
+
+# ================
+# add_hunting2
+# ================
+def add_hunting2(native, out, v1696_root=None):
+	"""
+	Merge the second hunting grounds from the pinned v1.696 client
+	into the variant: the regions' terrain remapped onto the merged
+	tile catalog, their navmesh and availability bits, every Data
+	file the native tree lacks, the regions' minimap tiles and
+	names, and the monster population. Port-only, not native; off,
+	exactly what the marker records is reaped - monster and region
+	merge alike - and no archive is read.
+	"""
+	with later_world_import.open_variant(SPEC.label, native, out) as variant:
+		return merge_hunting2(variant, v1696_root)
+
+
+# ================
+# merge_hunting2
+# ================
+def merge_hunting2(variant, v1696_root):
+	if not flag_enabled():
+		later_world_import.reap_world(SPEC, variant)
+		return {"enabled": False}
+	v1696_root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
+	later_world_import.require_pin(SPEC, v1696_root, later_world_import.MERGE_ARCHIVES)
+	with open(v1696_root / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
+		regions = hunting_regions(later_tables.Archive.media(media, tables.archive_index(media)).rows("regioncode.txt"))
+	if not regions:
+		raise ValueError(f"the v1.696 client has no {REGION_CODE} regions")
+	return later_world_import.merge_world(SPEC, variant, v1696_root, regions,
+		lambda: stage_monsters(v1696_root, variant))
+
+
+# ================
+# main
+# ================
+def main():
+	import argparse
+	parser = argparse.ArgumentParser(description=__doc__)
+	parser.add_argument("--v1696-root", default=build_env.setting(build_env.V1696_ROOT_ENV) or None)
+	parser.add_argument("--native-root", required=True)
+	parser.add_argument("--output", required=True)
+	args = parser.parse_args()
+	# Off, add_monsters only removes its owned outputs and reads no archive.
+	print(json.dumps(add_monsters(args.v1696_root, args.native_root, args.output), indent=2))

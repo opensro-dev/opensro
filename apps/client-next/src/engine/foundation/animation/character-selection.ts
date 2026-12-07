@@ -30,7 +30,6 @@ export interface DungeonAdmissionInput {
 	readonly gameplay: GameplayState | null;
 	readonly localGid?: number;
 	readonly mountedOn?: number;
-	readonly dungeonCharacterPvs?: boolean;
 	readonly dungeonBlockHides?: ( block: number, activeBlock?: number ) => boolean;
 }
 
@@ -38,8 +37,8 @@ export interface DungeonAdmissionInput {
 ================
 dungeonCharacterAdmission
 
-Port-only, not native (Experimental "Dungeon character PVS", default ON;
-when off, returns undefined so selection behaves identically to native):
+Port-only, not native (owner 2026-11-21: the default, no row; outside a
+character-PVS region it returns undefined, so selection is native there):
 filters out dungeon entities before top-K selection when:
 1. Room PVS: the entity's mover has a dungeonBlock that the active dungeon
    block does not draw (dungeonBlockHides(block, activeBlock)).
@@ -55,9 +54,9 @@ Never rejects:
 export function dungeonCharacterAdmission(
 	input: DungeonAdmissionInput
 ): (( entity: EntityState ) => boolean) | undefined {
-	const { entities, gameplay, dungeonCharacterPvs = true, dungeonBlockHides } = input;
+	const { entities, gameplay, dungeonBlockHides } = input;
 	const anchor = input.anchor ?? gameplay?.pose ?? undefined;
-	if ( !dungeonCharacterPvs || !anchor || !featuresAt( anchor.regionId ).characterPvs ) {
+	if ( !anchor || !featuresAt( anchor.regionId ).characterPvs ) {
 		return undefined;
 	}
 	const localAnchor: Pick<Pose, "regionId" | "x" | "y" | "z"> = anchor;
@@ -202,13 +201,18 @@ export function createCharacterSelection( limit: number, effects?: () => readonl
 			anchor: Pose | undefined,
 			localGid: number | undefined,
 			mountedOn: number | undefined,
-			admit?: ( entity: EntityState ) => boolean
+			admit?: ( entity: EntityState ) => boolean,
+			charactersFirst = false
 		): readonly EntityState[] {
 			let count = 0, changed = false;
 			for ( let i = 0; i < entities.length; i++ ) {
 				const entity = entities[i]!;
 				if ( admit && !admit( entity ) ) continue;
-				const priority = entity.gid === localGid ? 0 : entity.gid === mountedOn ? 1 : 2;
+				let priority = entity.gid === localGid ? 0 : entity.gid === mountedOn ? 1 : 2;
+				if ( charactersFirst && priority === 2 ) {
+					priority = entity.groundItem && entity.refObjId !== 9272 ? 4 : 3;
+					if ( entity.kind === "monster" && entity.appearanceState?.[0] !== 2 ) priority = 2;
+				}
 				const distance = anchor ? planarDistanceSquared( anchor, entity ) : 0;
 				const row = input[count];
 				if ( !row ) {
@@ -235,7 +239,7 @@ export function createCharacterSelection( limit: number, effects?: () => readonl
 					a.priority - b.priority || a.distance - b.distance || a.entity.gid - b.entity.gid
 				);
 			}
-			const shared = effects?.();
+			const shared = charactersFirst ? undefined : effects?.();
 			selected.length = shared?.length ?
 				sharedCharacterRoom( ranked, shared, limit ) :
 				Math.min( limit, ranked.length );

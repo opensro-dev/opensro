@@ -32,6 +32,7 @@ import (
 	"opensro.online/server/internal/platform/history"
 	"opensro.online/server/internal/platform/logging"
 	"opensro.online/server/internal/platform/readiness"
+	"opensro.online/server/internal/platform/vpnblock"
 	"opensro.online/server/internal/security/auth"
 	"opensro.online/server/internal/security/workload"
 )
@@ -121,17 +122,47 @@ func main() {
 	if err != nil {
 		log.Fatalf("agent: history reader: %v", err)
 	}
+	loginSourceKey, err := openLoginSourceKey(filepath.Dir(directoryPath))
+	if err != nil {
+		log.Fatalf("agent: login source key: %v", err)
+	}
+	vpnConfig, err := vpnblock.ConfigFromEnv(os.Getenv)
+	if err != nil {
+		log.Fatalf("agent: %v", err)
+	}
+	vpnList, err := vpnblock.Load(vpnConfig)
+	if err != nil {
+		log.Fatalf("agent: %v", err)
+	}
+	var addressRefused func(string) bool
+	if vpnList != nil {
+		// Port-only, not native: the SRO_VPN_BLOCK lists at login.
+		addressRefused = vpnList.Refuses
+		blocked, allowed := vpnList.Counts()
+		log.Infof("agent: VPN and proxy lists armed, mode %s: %d blocked ranges, %d allowed (%s, port-only, not native)",
+			vpnList.Mode(), blocked, allowed, vpnblock.EnvMode)
+		go func() {
+			ticker := time.NewTicker(vpnblock.ReloadInterval)
+			defer ticker.Stop()
+			vpnList.Run(root, ticker.C)
+		}()
+	}
 	server, err := agentserver.New(agentserver.Config{
 		History: journal, HistoryHandler: historyHandler,
 		Accounts:                accounts,
 		Catalog:                 catalog,
 		Directory:               directory,
 		SessionSigner:           sessionSigner,
+		MaintenanceMessage:      agentapi.MaintenanceMessageFromEnv(),
+		MaintenanceGatePath:     strings.TrimSpace(os.Getenv(agentapi.EnvMaintenanceGate)),
+		ComingSoonShards:        agentapi.ComingSoonShardsFromEnv(),
 		ControlIdentityVerifier: controlVerifier,
 		ControlNamespace:        nomadNamespace,
 		AllowedOrigins:          splitCSV(os.Getenv(envOrigins)),
 		Readiness:               ready,
 		BugReports:              bugReports,
+		LoginSourceKey:          loginSourceKey,
+		AddressRefused:          addressRefused,
 	})
 	if err != nil {
 		log.Fatalf("agent: construction: %v", err)

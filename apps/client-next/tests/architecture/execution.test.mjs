@@ -5,9 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { root, ts, visit } from "../../tools/project.mjs";
-import { executionFlow } from "../../tools/execution-flow.mjs";
-import { verifyExecution } from "../../tools/verify-execution.mjs";
-import { serializeExecutionMap } from "../../tools/generate-execution-map.mjs";
+import { executionFlow } from "../../tools/execution/flow.mjs";
+import { barrierSource, verifyExecution } from "../../tools/check/verify-execution.mjs";
+import { serializeExecutionMap } from "../../tools/execution/map.mjs";
 import { defined } from "../helpers/defined.mjs";
 let applicationGraph;
 const realGraph = () => applicationGraph ??= executionFlow();
@@ -90,7 +90,8 @@ export function frame() {
 					frameBarriers: [ {
 						file: runtime,
 						function: "frame",
-						sourceSha256: createHash( "sha256" ).update( fs.readFileSync( path.join( dir, runtime ) ) )
+						sourceSha256: createHash( "sha256" )
+							.update( barrierSource( fs.readFileSync( path.join( dir, runtime ), "utf8" ), "frame" ) )
 							.digest( "hex" ),
 						reason: "Fixture seal",
 						evidence: "proof.json",
@@ -178,7 +179,7 @@ test("resolves issued GPU methods and input callback implementations", () => {
 	const graph = realGraph();
 	const defs = new Map( graph.functions.map( f => [ f.id, f ] ) );
 	const move = graph.calls.find( c =>
-		c.file.endsWith( "/renderer/world/world.ts" ) && c.expression === "lease.takeWorld"
+		c.file.endsWith( "/renderer/world/world-scenes.ts" ) && c.expression === "lease.takeWorld"
 	);
 	assert.ok(
 		move.targets.some( t =>
@@ -200,7 +201,8 @@ test("Map-held scene handoffs still require their explicit consumer grant", () =
 	fixture( dir => {
 		const p = path.join( dir, "execution-contract.json" ), contract = JSON.parse( fs.readFileSync( p, "utf8" ) );
 		contract.capabilities = contract.capabilities.filter( g =>
-			!(g.consumer.endsWith( "/renderer/world/world.ts" ) && g.provider.endsWith( "/assets/world-lease.ts" ))
+			!(g.consumer.endsWith( "/renderer/world/world-scenes.ts" ) &&
+				g.provider.endsWith( "/assets/world-lease.ts" ))
 		);
 		fs.writeFileSync( p, JSON.stringify( contract ) );
 	}, dir => {
@@ -243,7 +245,7 @@ test("scenery admission, warnings, material updates and frontend logout require 
 				grant.provider === "src/engine/runtime/renderer/world/world.ts"
 			) grant.functions = grant.functions.filter( n => n !== "scenery" );
 			if (
-				grant.consumer === "src/engine/runtime/renderer/world/world.ts" &&
+				grant.consumer === "src/engine/runtime/renderer/world/world-animation.ts" &&
 				grant.provider === "src/engine/runtime/renderer/device/geometry.ts"
 			) grant.functions = grant.functions.filter( n => n !== "updateMaterialColors" );
 			if ( grant.consumer === "src/engine/runtime/frontend/frontend.ts" && grant.provider === runtime ) {
@@ -261,7 +263,7 @@ test("scenery admission, warnings, material updates and frontend logout require 
 		const issues = verifyExecution( dir, realGraph() );
 		for (
 			const target of [
-				"characters/actor-motion.ts#callback:step:2",
+				"characters/actor-advance.ts#callback:step:2",
 				"characters/presentation-finalize.ts#callback:step:4",
 				"renderer/renderer.ts#presentationCamera",
 				"world/world.ts#callback:sceneryParticles:5",
@@ -319,6 +321,22 @@ test("rejects undeclared issued capability even with valid imports", () =>
 		fs.writeFileSync( p, JSON.stringify( contract ) );
 	}, dir =>
 		assert.ok( verifyExecution( dir, realGraph() ).some( x => x.includes( "undeclared capability" ) ) ), true ));
+test("rejects a declared grant no resolved call takes", () => {
+	// #3808: a split or a rename can leave a grant behind that widens what its
+	// consumer may call; the planted name sits on an edge the code does take.
+	let planted;
+	fixture( dir => {
+		const p = path.join( dir, "execution-contract.json" ), contract = JSON.parse( fs.readFileSync( p, "utf8" ) );
+		planted = defined( contract.capabilities.find( c => c.consumer.endsWith( "/frame/frame.ts" ) ) );
+		planted.functions.push( "neverCalled" );
+		fs.writeFileSync( p, JSON.stringify( contract ) );
+	}, dir =>
+		// The copied application keeps its frame-barrier seals unproven, so only
+		// the grant issues are compared, and exactly.
+		assert.deepEqual( verifyExecution( dir, realGraph() ).filter( x => x.startsWith( "unused grant" ) ), [
+			`unused grant ${planted.consumer} -> ${planted.provider}#neverCalled`
+		] ), true );
+});
 test("follows local aliases instead of trusting spelling", () =>
 	fixture( dir => {
 		const p = path.join( dir, runtime ),
@@ -346,4 +364,45 @@ test("follows local aliases instead of trusting spelling", () =>
 			[ `Unverified native frame barrier: ${runtime}#frame` ],
 			"alias resolves correctly but does not bypass the source seal"
 		);
+	} ));
+// A callback handed to a synchronous array method on a property receiver
+// (`holder.list.every(...)`) is the same execution as one handed to the
+// same method on a local: the callback's calls are covered as
+// callback:array:<argument>, never by the receiving method's spelling
+// (#4878, where `.every( path => resources.ready( path ) )` failed while
+// the `.map(...)` spelling passed).
+test("covers a callback passed to an array method on a property receiver", () =>
+	fixture( dir => {
+		const write = ( name, text ) => fs.writeFileSync( path.join( dir, name ), text );
+		write(
+			"src/globals.d.ts",
+			"declare function fetch(url: string): void;\ninterface ReadonlyArray<T> {\n\tevery( predicate: ( value: T ) => unknown ): boolean;\n}\n"
+		);
+		write( "src/engine/runtime/dep.ts", "export interface Dep {\n\tfn( item: string ): boolean;\n}\n" );
+		write(
+			"src/engine/runtime/aux.ts",
+			`import type { Dep } from "./dep";
+export interface Holder {
+	readonly list: readonly string[];
+}
+export function checkAll( holder: Holder, dep: Dep ): boolean {
+	return holder.list.every( item => dep.fn( item ) );
+}
+`
+		);
+		const contractPath = path.join( dir, "execution-contract.json" ),
+			contract = JSON.parse( fs.readFileSync( contractPath, "utf8" ) );
+		contract.boundaries.push( {
+			file: "src/engine/runtime/aux.ts",
+			expression: "dep.fn",
+			function: "callback:array:0",
+			kind: "callback",
+			reason: "The port is reached only synchronously through the array callback."
+		} );
+		fs.writeFileSync( contractPath, JSON.stringify( contract ) );
+	}, dir => {
+		const graph = executionFlow( dir );
+		const call = defined( graph.calls.find( c => c.expression === "dep.fn" ) );
+		assert.ok( call.caller.endsWith( "/checkAll/callback:array:0" ), call.caller );
+		assert.deepEqual( verifyExecution( dir, graph ), [] );
 	} ));

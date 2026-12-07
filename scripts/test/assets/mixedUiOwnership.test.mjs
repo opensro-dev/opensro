@@ -77,8 +77,11 @@ async function publishFixture() {
 		[ STATE, "native-ui" ],
 		[ EXISTING, "game-images" ]
 	] );
-	assert.equal( after.assets.length, files.length );
-	assert.deepEqual( new Map( after.assets.map( row => [ row.path, row.group ] ) ), expected );
+	// The fixture images are all empty, so one member per group serves them
+	// and the rest are aliases (assetPackAliases.mjs); each names its group.
+	const served = [ ...after.assets, ...(after.aliases ?? []) ];
+	assert.equal( served.length, files.length );
+	assert.deepEqual( new Map( served.map( row => [ row.path, row.group ] ) ), expected );
 	assert.deepEqual(
 		after.assets.find( row => row.path === EXISTING ),
 		before.assets.find( row => row.path === EXISTING )
@@ -120,7 +123,8 @@ if ( process.argv[2] === CHILD_FLAG ) {
 			new Map( [
 				[ INTERFACE, "native-interface" ],
 				[ NORMAL, "interactive-normal" ],
-				[ STATE, "interactive-state" ]
+				[ STATE, "interactive-state" ],
+				[ TEXTURE, "native-interface" ]
 			] )
 		);
 		const expected = new Map( [
@@ -129,7 +133,7 @@ if ( process.argv[2] === CHILD_FLAG ) {
 			[ NORMAL, "native-ui" ],
 			[ STATE, "native-ui" ],
 			[ ORPHAN, "ui-icons" ],
-			[ TEXTURE, "game-images" ]
+			[ TEXTURE, "native-ui" ]
 		] );
 		for ( const family of [ "slot-effect", "overlay" ] ) {
 			for ( const file of files ) {

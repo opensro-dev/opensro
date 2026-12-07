@@ -19,8 +19,8 @@ SOURCE = "apps/server/internal/game/companion/petdesign.json"
 CLIENT_MODULE = "apps/client-next/src/engine/foundation/ui/pet-design-data.ts"
 SECTIONS = ("rules", "pets", "skills", "treeSkills", "gear", "affixes", "procs")
 UNIQUE_ID_SECTIONS = ("skills", "treeSkills", "affixes")
-GEAR_DEGREES = 9
-TREE_SKILL_BOOKS = 60
+GEAR_DEGREES = 10
+TREE_SKILL_BOOKS = 75
 
 
 # ================
@@ -37,7 +37,7 @@ def validate(design):
 		if len(ids) != len(set(ids)):
 			raise ValueError("Duplicate IDs in " + key)
 	if len(design["gear"]) != GEAR_DEGREES or len(design["treeSkills"]) != TREE_SKILL_BOOKS:
-		raise ValueError("Expected nine degrees and sixty skill books")
+		raise ValueError("Expected ten degrees and seventy-five skill books")
 
 
 # ================
@@ -55,7 +55,8 @@ def render(design):
 # ================
 # main
 # ================
-def main(argv):
+def main(argv=None):
+	argv = sys.argv[1:] if argv is None else argv
 	check = "--check" in argv
 	design = json.loads((ROOT / SOURCE).read_text(encoding="utf-8"))
 	validate(design)
@@ -72,7 +73,3 @@ def main(argv):
 		print("pet design out of date; run python scripts/tools/pet_design_export.py: " + ", ".join(stale))
 		return 1
 	return 0
-
-
-if __name__ == "__main__":
-	sys.exit(main(sys.argv[1:]))

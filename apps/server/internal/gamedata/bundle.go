@@ -51,6 +51,8 @@ var requiredServerFiles = []string{
 	"textdata/magicoption.txt",
 	"textdata/npcpos.txt",
 	"textdata/questdata.txt",
+	// regioninfo.txt: the town walls of SRO_THIEF_CART_TOWN_AREAS (world/townarea).
+	"textdata/regioninfo.txt",
 	"textdata/skilldata.txt",
 	"world-authority/areas/catalog.json",
 	"world-authority/movement/catalog.json",
@@ -81,11 +83,14 @@ that deployment pins.
 ================
 */
 type Manifest struct {
-	Format          string       `json:"format"`
-	SchemaVersion   int          `json:"schemaVersion"`
-	GameVersion     string       `json:"gameVersion"`
-	DataVersion     string       `json:"dataVersion"`
-	SourceRevision  string       `json:"sourceRevision"`
+	Format         string `json:"format"`
+	SchemaVersion  int    `json:"schemaVersion"`
+	GameVersion    string `json:"gameVersion"`
+	DataVersion    string `json:"dataVersion"`
+	SourceRevision string `json:"sourceRevision"`
+	// Imports names the content imports the tree was built with (empty for
+	// a native tree); only the data tests read it (clientdata).
+	Imports         []string     `json:"imports,omitempty"`
 	Projection      string       `json:"projection"`
 	ProtocolVersion int          `json:"protocolVersion"`
 	ContentDigest   string       `json:"contentDigest"`

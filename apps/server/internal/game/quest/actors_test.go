@@ -3,8 +3,9 @@ package quest
 import (
 	"fmt"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
-	"opensro.online/server/internal/testsupport/licensed"
 	"opensro.online/server/internal/testsupport/tier"
 	"path/filepath"
 	"testing"
@@ -39,7 +40,7 @@ func validateQuestActors(def *Definition, codesInMedia map[string]bool) error {
 // all character files a second time on every server startup.
 func TestEveryQuestActorResolvesInPrimaryMedia(t *testing.T) {
 	tier.Long(t, "every quest actor exists in the v1.150 media")
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	codes := make(map[string]bool)
 	files, err := filepath.Glob(filepath.Join(dir, "characterdata*.txt"))
@@ -56,6 +57,11 @@ func TestEveryQuestActorResolvesInPrimaryMedia(t *testing.T) {
 	defs, err := LoadDefinitions(NewCatalog(dir), enterworld.NewTextdataItems(dir))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The Ch'in Tomb's monsters are the server's own embedded table
+	// (SRO_QINSHI_TOMB), not the primary media; the Blue Berserk bell drops from them.
+	for _, name := range monster.QinShiTombCodenames() {
+		codes[name] = true
 	}
 	if len(codes) == 0 || defs.Len() == 0 {
 		t.Fatal("primary media missing")

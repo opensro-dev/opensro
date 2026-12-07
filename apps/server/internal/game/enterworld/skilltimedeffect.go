@@ -62,6 +62,10 @@ const (
 	tagTimedElementResistance  = 0x62677261 // bgra
 	tagTimedRecovery           = 0x69726763 // irgc
 	tagTimedShieldAttack       = 0x73706461 // spda
+	tagTimedIgnoreDefense      = 0x6d736964 // msid
+	tagTimedHeal               = 0x6865616c // heal
+	tagTimedPulse              = 0x70756c73 // puls
+	maxIgnoreDefensePercent    = 100
 	efrKindArea                = 1
 	efrKindField               = 3
 	efrShapeCircle             = 1
@@ -164,6 +168,12 @@ type SkillTimedEffect struct {
 	// PulseArea is the Warlock's Soul Chaos: the instance strikes the
 	// enemies around its owner every period (skillpulsearea.go).
 	PulseArea SkillPulseArea
+	// IgnoreDefense is msid's one word (+0x4C4): the percent chance an
+	// attack ignores a monster's defence, which the v1.188 server's buff
+	// installer writes flat to parameter 0xBC.
+	// No v1.150 row carries msid; the Devil's Spirit's Monster Defence
+	// Ignore rows do (port-only, behind SRO_NASRUN).
+	IgnoreDefense uint32
 }
 
 /*
@@ -216,7 +226,7 @@ type SkillShieldAttack struct {
 SkillPreemptiveGuard
 
 pola {grade mask, level}, the "Preemptive attack prevention (lv word 1)"
-row of the client tooltip (sub_7f9bd0). Inferred from the protection
+row of the client tooltip (CSkillParameters_AppendLocalizedTooltip). Inferred from the protection
 branch of the server's monster hostility evaluation, whose target carries a
 mask and a level: a regular monster (type word 0x8C6) whose grade bit
 (normal 1, champion 2, unique 4, elite 8) is in Mask and whose level does
@@ -421,7 +431,7 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 		row.TimedEffect = SkillTimedEffect{PulseArea: pulse, Pinned: true}
 		return
 	}
-	if len(fields) != 118 || fields[0] != "1" || fields[8] != "2" || fields[68] != "3" ||
+	if len(fields) != 118 || fields[0] != "1" || fields[8] != "2" && !instantIgnoreDefense(fields) || fields[68] != "3" ||
 		row.ChainNext != 0 || !row.Consumption.Pinned || !row.ActionCastingTimePinned ||
 		!row.ActionDurationPinned || !row.TimingPinned || !row.ReplacementPinned ||
 		row.Consumption.HP != 0 || row.Consumption.HPPercent != 0 {
@@ -463,9 +473,12 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 			switch {
 			case kind == efrKindArea:
 				result.Area = area
-			case kind == efrKindField && sel != 0 && sel&^(SelectCaster|SelectCharacter|SelectParty) == 0:
+			case kind == efrKindField && sel != 0 &&
+				(sel&^(SelectCaster|SelectCharacter|SelectParty) == 0 || sel == SelectMonster):
 				// A buff field: the hostile (8) and handler (0x20) bits
 				// belong to trap fields, which have their own owner.
+				// Port-only, not native: SelectMonster is the Magic POP
+				// summon flowers' slow field, and it stands alone.
 				result.Field = area
 			default:
 				return
@@ -488,6 +501,26 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 		if (result.Area.Present || disguise) && col == 21 {
 			continue // an area buff's range word is not a target reach
 		}
+		// The operator Harmony (SKILL_OP_HARMONY_A_01, the /GMSKILL cast)
+		// authors Self (column 26) on a buff field; the player Harmony does
+		// not. A field stands where its caster stands and its select word
+		// already names the caster, so Self adds no reach. Inferred: the
+		// original reads it the same way, or /GMSKILL could never cast.
+		if result.Field.Present && col == 26 {
+			continue
+		}
+		// A field's column 15 is its own range word, not a target reach.
+		// Inferred: the Magic POP flowers author 1000 there while their
+		// reach is the efr radius; every v1.150 field leaves it zero.
+		if result.Field.Present && col == 15 {
+			continue
+		}
+		// A monster field authors the target-required flag (column 22) the
+		// v1.150 monster-targeted rows carry. Port-only, not native: no
+		// v1.150 buff field selects monsters.
+		if result.Field.Present && result.Field.Select == SelectMonster && col == 22 {
+			continue
+		}
 		if fields[col] != "0" {
 			return
 		}
@@ -498,6 +531,10 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 		}
 	}
 	duration, defense, movement, musicParameters := false, false, false, false
+	// fieldHeal and pulseMs are the Magic POP summon flowers' field words
+	// (port-only, not native): a field that heals each recipient once per
+	// puls. No v1.150 field carries heal or puls.
+	fieldHeal, pulseMs := false, uint32(0)
 	attributeTags := make(map[uint32]bool)
 	boost := func(b *SkillStatBoost, op SkillInstruction) bool {
 		if b.Present || op.Count != 2 {
@@ -724,6 +761,24 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 				return
 			}
 			result.Recovery = SkillRecoveryRates{Present: true, HP: op.Arguments[0], MP: op.Arguments[1]}
+		case tagTimedHeal:
+			// heal {HP, HP%, MP, MP%} on a field: the field's own pulse
+			// heals each recipient in it. Port-only, not native: no v1.150
+			// field authors heal, and a non-field heal keeps its own
+			// Recovery producer.
+			if fieldHeal || op.Count != 4 || !row.Heal.Present ||
+				op.Arguments[0] != row.Heal.HP || op.Arguments[1] != row.Heal.HPPercent ||
+				op.Arguments[2] != row.Heal.MP || op.Arguments[3] != row.Heal.MPPercent {
+				return
+			}
+			fieldHeal = true
+		case tagTimedPulse:
+			// puls {ms} on a field: its pulse period. Port-only, not native
+			// for a buff field (the Magic POP life flower authors it).
+			if pulseMs != 0 || op.Count != 1 || op.Arguments[0] == 0 {
+				return
+			}
+			pulseMs = op.Arguments[0]
 		case tagTimedElementResistance:
 			if result.Bgra.Mask != 0 || op.Count != 2 || op.Arguments[0] == 0 || op.Arguments[0]&^0x3f != 0 {
 				return
@@ -756,6 +811,14 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 			}
 		case tagNbuf, tagBbuf: // cancellation policy and secondary board, already projected
 		case tagReqi, tagTimedRequireNot: // the equipment gate admits, its re-check runs on equipment change
+		case tagTimedIgnoreDefense:
+			// msid {percent} on the caster alone: the installer's one flat
+			// write needs no recipient rule.
+			if result.IgnoreDefense != 0 || op.Count != 1 || op.Arguments[0] == 0 ||
+				op.Arguments[0] > maxIgnoreDefensePercent || targeted || result.Area.Present {
+				return
+			}
+			result.IgnoreDefense = op.Arguments[0]
 		case tagEfr: // read above
 		case tagGetv:
 			switch op.Arguments[0] {
@@ -775,6 +838,14 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 			case parameterBlessingIntellect:
 				result.IntellectAddend = true
 			default:
+				return
+			}
+		case uint32(skillMultiImpactTag), tagProgramIgnoredOneWord:
+			// Port-only, not native: the Magic POP flowers author mc (the
+			// multi-impact tag) and tmc, whose meanings this port does not
+			// know. On a field both are accepted and ignored; elsewhere the
+			// row keeps its own refusal.
+			if !result.Field.Present {
 				return
 			}
 		case tagCbuf: // cbuf + dura enters the owner timed-job path
@@ -802,7 +873,12 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 	// The server installs one link slot per effect (+0x478, +0x3E0, +0x480,
 	// +0x47C, in that order); every shipped row authors one kind.
 	kinds := 0
-	if statusBlocks != 0 && !linkScream {
+	// A buff field that selects monsters carries its status blocks into
+	// the field (the Magic POP slow flower's sl). Port-only, not native:
+	// every v1.150 buff field's blocks are the recipients' own and ride a
+	// scream-mask link instead.
+	monsterField := result.Field.Present && result.Field.Select == SelectMonster
+	if statusBlocks != 0 && !linkScream && !monsterField {
 		return
 	}
 	for _, kind := range []bool{linkThreat, linkDamage, linkFence, linkQuota, linkScream} {
@@ -859,14 +935,34 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 		return
 	}
 	partySelection := result.Area.Select == SelectParty || result.Area.Select == SelectParty|SelectCaster
-	if movement && (targeted || result.Field.Present || !result.Area.Present || !partySelection || result.Persistent || result.Link.Present || row.EffectDurationMs == 0) ||
+	// selfMovement is a lane on the caster alone (the Devil's Spirit's
+	// Devil skills: dura, dru, hst3, reqi). The installer writes the lane
+	// to the cast's one instance as it does to each party recipient's, and
+	// writes dru beside it from the row's BuffModifiers. dru is the one
+	// attribute the shape takes. No v1.150 row has it, so the party rule
+	// below still owns every native row.
+	selfMovement := movement && !targeted && !result.Area.Present && !result.Field.Present && !result.Persistent &&
+		!result.Link.Present && row.EffectDurationMs != 0 && !defense && !result.Block.Present &&
+		!result.Strength.Present && !result.Intellect.Present &&
+		(len(attributeTags) == 0 || len(attributeTags) == 1 && attributeTags[tagTimedDamageRate])
+	if movement && !selfMovement && (targeted || result.Field.Present || !result.Area.Present || !partySelection || result.Persistent || result.Link.Present || row.EffectDurationMs == 0) ||
 		musicParameters && !movement && !result.Preemptive.Present && !result.Link.Mana {
+		return
+	}
+	// A field's heal and pulse words are its own (port-only, not native).
+	if (fieldHeal || pulseMs != 0) && !result.Field.Present {
+		return
+	}
+	if result.Field.Present {
+		result.Field.PulseMs = pulseMs
+	}
+	if monsterField && !row.Abnormal.Present() {
 		return
 	}
 	result.Defense = defense
 	attributes := result.Attributes.MaxHP || result.Attributes.Attack || result.Attributes.DamagePenalty ||
 		result.Attributes.DamageRate || result.Attributes.MaxHPPenalty || result.Attributes.DefensePenalty
-	if len(attributeTags) != 0 && (!attributes || result.Persistent || result.Link.Present || movement || defense ||
+	if len(attributeTags) != 0 && (!attributes || result.Persistent || result.Link.Present || movement && !selfMovement || defense ||
 		result.Block.Present || result.Strength.Present || result.Intellect.Present || row.EffectDurationMs == 0) {
 		return
 	}
@@ -876,12 +972,45 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 		result.Preemptive.Present || result.Disguise ||
 		result.DamageReturn.Present ||
 		result.DamageToMP || result.Reat.Mask != 0 || result.Real.Mask != 0 || result.Bgra.Mask != 0 || result.Recovery.Present ||
-		result.ShieldAttack.Present)
+		result.ShieldAttack.Present || result.IgnoreDefense != 0 || fieldHeal || monsterField)
 	result.Targeted = targeted
 	row.TimedEffect = result
 	if result.Pinned && movement {
 		row.MovementModifier.Supported = true
 	}
+}
+
+/*
+================
+instantIgnoreDefense
+
+Whether an instant row (activity 1, column 8) is a Monster Defence Ignore
+program: dura, msid and reqi and nothing else. The buff compiler takes
+activity 2 alone; this one instant shape joins it, because its effect is a
+self buff like any other and the instant activity only skips the cast
+animation. Every other instant row keeps its own producer (imbues,
+coatings, item programs).
+================
+*/
+func instantIgnoreDefense(fields []string) bool {
+	if fields[8] != "1" {
+		return false
+	}
+	program, err := CompileSkillProgram(fields)
+	if err != nil {
+		return false
+	}
+	ignore := false
+	for i := 0; i < program.Len(); i++ {
+		switch program.Instruction(i).Tag {
+		case tagTimedIgnoreDefense:
+			ignore = true
+		case tagDura, tagReqi:
+		default:
+			return false
+		}
+	}
+	return ignore
 }
 
 /*

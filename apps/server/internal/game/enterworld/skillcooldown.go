@@ -34,17 +34,31 @@ entrySkillCooldowns
 Read the detached character used for the rest of the entry projection.
 No cooldown is cleared or extended by reconnecting. The browser receives
 only current learned references, so an upgrade restores its family's timer.
+lent names the worn Devil's Spirit's skills (port-only, SRO_NASRUN, #4384):
+they are not learned, but their timer is the character's all the same.
 ================
 */
-func entrySkillCooldowns(deps *Deps, character *Character) []EntrySkillCooldown {
+func entrySkillCooldowns(deps *Deps, character *Character, lent []uint32) []EntrySkillCooldown {
+	return RemainingSkillCooldowns(deps.Skills, character, deps.clock().UnixMilli(), lent...)
+}
+
+/*
+================
+RemainingSkillCooldowns - shared entry and checkpoint reuse projection.
+
+The running timers of the learned skills and of lent, the skills a worn
+Spirit lends, which keep theirs in the same per-group maps.
+================
+*/
+func RemainingSkillCooldowns(skills SkillDataSource, character *Character, now int64, lent ...uint32) []EntrySkillCooldown {
 	rows := []EntrySkillCooldown{}
-	if deps.Skills == nil {
+	if skills == nil {
 		return rows
 	}
-	now := deps.clock().UnixMilli()
 	seen := map[uint32]bool{}
-	for _, id := range character.Skills {
-		skill, found := deps.Skills.SkillByID(id)
+	ids := append(append([]uint32{}, character.Skills...), lent...)
+	for _, id := range ids {
+		skill, found := skills.SkillByID(id)
 		if !found || !skillHasUI(skill) || skill.CoolTimeMs == 0 || seen[id] {
 			continue
 		}
@@ -64,4 +78,70 @@ func entrySkillCooldowns(deps *Deps, character *Character) []EntrySkillCooldown 
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Skill < rows[j].Skill })
 	return rows
+}
+
+/*
+================
+EntryItemCooldown
+
+An item cooldown group still running at entry (a scroll or a premium item
+whose use started it). Remaining time is relative to entry creation; the browser
+reads the sweep's length from the group's authored duration. Group 0 times one
+item reference (#5326), which RefObjID names; a tab that predates it skips it.
+================
+*/
+type EntryItemCooldown struct {
+	Group       uint32 `json:"group"`
+	RefObjID    uint32 `json:"refObjId,omitempty"`
+	RemainingMs uint32 `json:"remainingMs"`
+}
+
+/*
+================
+entryItemCooldowns
+
+The character's item cooldown groups that have not ended. A teleport or a
+reconnect re-enters the world and must not forget them: the server keeps
+refusing the item ("still have time to reuse"), so the icon must keep
+showing it.
+================
+*/
+func entryItemCooldowns(deps *Deps, character *Character) []EntryItemCooldown {
+	now := deps.clock().UnixMilli()
+	rows := []EntryItemCooldown{}
+	for group, until := range character.ItemGroupCooldowns {
+		// Group 0 is timed per reference (ItemRefCooldowns); a key 0 left
+		// from before that split no longer holds any item.
+		if remaining, ok := entryRemainingMs(until, now); ok && group != 0 {
+			rows = append(rows, EntryItemCooldown{Group: group, RemainingMs: remaining})
+		}
+	}
+	for ref, until := range character.ItemRefCooldowns {
+		if remaining, ok := entryRemainingMs(until, now); ok {
+			rows = append(rows, EntryItemCooldown{RefObjID: ref, RemainingMs: remaining})
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].Group != rows[j].Group {
+			return rows[i].Group < rows[j].Group
+		}
+		return rows[i].RefObjID < rows[j].RefObjID
+	})
+	return rows
+}
+
+/*
+================
+entryRemainingMs
+
+The time left on a clock ending at untilMs, false when it has ended or is
+too far out for the entry row's 32-bit field.
+================
+*/
+func entryRemainingMs(untilMs, nowMs int64) (uint32, bool) {
+	remaining := untilMs - nowMs
+	if remaining <= 0 || remaining > int64(^uint32(0)) {
+		return 0, false
+	}
+	return uint32(remaining), true
 }

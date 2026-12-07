@@ -17,15 +17,8 @@ draws from it every frame.
 */
 import type { Pose } from "@/engine/contracts/gameplay";
 import type { FortressState } from "@/engine/foundation/gameplay/fortress";
-import {
-	FORTRESS_STRUCTURE_LIST,
-	type FortressMapPage,
-	type FortressMapZone
-} from "@/engine/foundation/gameplay/fortress-map";
-import { nativeLayout, type WorldMapLayout, type worldMapFrame } from "@/engine/foundation/ui/world-map";
-
-// A region's side in map units (1920 local units / 10), as world-map.ts.
-const MAP_REGION_UNITS = 192;
+import { FORTRESS_STRUCTURE_LIST, type FortressMapPage } from "@/engine/foundation/gameplay/fortress-map";
+import { nativeLayout, type WorldMapLayout } from "@/engine/foundation/ui/world-map";
 
 /*
 ================
@@ -237,28 +230,4 @@ export function fortressMapLayout( page: FortressMapPage ): WorldMapLayout {
 			bounds: page.bounds
 		} ]
 	};
-}
-
-/*
-================
-fortressMarkerAt
-
-A zone's marker centre in the view: the page projection CIFWorldMap uses
-for every overlay (57BE10 offsets the region-local position by the
-page's origin and scales it to the drawn size).
-================
-*/
-export function fortressMarkerAt(
-	zone: FortressMapZone,
-	frame: Pick<
-		ReturnType<typeof worldMapFrame>,
-		"ox" | "oy" | "left" | "right" | "top" | "bottom" | "width" | "height"
-	>
-): readonly [number, number] {
-	const u = (zone.regionId & 255) * MAP_REGION_UNITS + zone.x / 10,
-		v = (zone.regionId >>> 8) * MAP_REGION_UNITS + zone.z / 10;
-	return [
-		frame.ox + (u - frame.left) / (frame.right - frame.left) * frame.width,
-		frame.oy + (frame.top - v) / (frame.top - frame.bottom) * frame.height
-	];
 }

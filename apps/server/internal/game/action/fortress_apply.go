@@ -11,10 +11,10 @@ is 0xB1E1 [u8 subtype][u8 1][u32 fortress][u8 kind], or [u8 subtype][u8 2]
 [u8 code] with the low byte of v1.188's 0x28xx error, shown as notice
 category 0x1E (CPSMission_OnFortressManagerResponse0xB1E1 754A40). Every
 member of the guild then hears 0x3887 [0x0C or 0x0D][u32 fortress][u8 kind]
-(v1.188 61E620 / 61E7E0 send it to the guild through 5C4260; the client
+(the reference server sends it to the guild's local members; the client
 stores the fortress as its guild's and shows the notice).
 
-Admission is v1.188 633910 (apply) and 633C40 (withdraw), in their order.
+Admission is the reference server's apply and withdraw handlers, in their order.
 
 ===========================================================================
 */
@@ -31,9 +31,10 @@ import (
 )
 
 const (
-	opFortressInteraction       uint16 = 0x71e1
-	opFortressInteractionResult uint16 = 0xb1e1
-	opFortressWarState          uint16 = 0x3887
+	// The siege package owns these opcodes; the short names stay local.
+	opFortressInteraction       = siege.OpInteractionRequest
+	opFortressInteractionResult = siege.OpInteractionResponse
+	opFortressWarState          = siege.OpFortressWarState
 
 	fortressWarStatus uint8 = 6
 	fortressApply     uint8 = 7
@@ -56,9 +57,10 @@ const (
 	fortressErrAlliance      uint8 = 0x12 // UIIT_MSG_FORT_ETC_ERROR_WRONGALLIANCE
 	fortressErrNotApplied    uint8 = 0x13 // UIIT_MSG_FORT_OFFICIAL_FORTWAR_APPLY_ERROR_01
 	fortressErrPeriod        uint8 = 0x14 // UIIT_MSG_FORT_OFFICIAL_FORTWAR_APPLY_ERROR_02
-	fortressErrWrongOfficial uint8 = 0x3a // the NPC is another fortress's official
+	fortressErrWrongOfficial uint8 = 0x3a // apply: the NPC is another fortress's official
+	fortressErrWithdrawNpc   uint8 = 0x3b // withdraw: the NPC is another fortress's official
 
-	// 633910: a guild of level 3 with 7 members may apply.
+	// Reference server: a guild of level 3 with 7 members may apply.
 	fortressApplyMinGuildLevel   = 3
 	fortressApplyMinGuildMembers = 7
 	// The guild master is the grade-0 member.
@@ -102,12 +104,13 @@ func (rt *Runtime) HandleFortressInteraction(division string, c *enterworld.Char
 	gid := request.Target
 	if subtype == siege.ActionSchedule || subtype == siege.ActionAide || subtype == siege.ActionTaxQuery || subtype == siege.ActionTaxRate || subtype == siege.ActionTaxCollect || subtype == siege.ActionStaffQuery || subtype == siege.ActionStaffHire ||
 		subtype == siege.ActionStructureQuery || subtype == siege.ActionRepair || subtype == siege.ActionUpgrade ||
-		subtype == siege.ActionGate {
+		subtype == siege.ActionGate || subtype == siege.ActionDungeonQuery || subtype == siege.ActionDungeonCreate || subtype == siege.ActionDungeonEnter ||
+		subtype == siege.ActionIntroQuery || subtype == siege.ActionIntroSet {
 		unlock := rt.lockDivision(division)
 		defer unlock()
 		return rt.fortressServiceQuery(division, c, request)
 	}
-	// 519E60 skips the NPC range check for these two: the target is the
+	// The reference server skips the NPC range check for these two: the target is the
 	// summoned object or structure itself.
 	if subtype == siege.ActionDismiss || subtype == siege.ActionDemolish {
 		unlock := rt.lockDivision(division)
@@ -130,10 +133,9 @@ func (rt *Runtime) HandleFortressInteraction(division string, c *enterworld.Char
 	if subtype != fortressApply && subtype != fortressWithdraw {
 		return fortressRefusal(subtype, fortressErrUnknown)
 	}
+	// The reference server reads the kind only to apply, where any byte but
+	// the alliance answer is refused 0x12; withdrawing never reads it.
 	fortressID, kindByte := request.Fortress, request.Value8
-	if kindByte > uint8(fortress.RequestAlly) {
-		return fortressRefusal(subtype, fortressErrInvalid)
-	}
 	kind := fortress.RequestKind(kindByte)
 	unlock := rt.lockDivision(division)
 	defer unlock()
@@ -144,8 +146,14 @@ func (rt *Runtime) HandleFortressInteraction(division string, c *enterworld.Char
 		return fortressRefusal(subtype, code)
 	}
 	guildID := *c.GuildID
+	record, _ := rt.Fortresses.Get(division, fortressID)
+	if subtype == fortressWithdraw {
+		// Inference: the reference server answers a withdrawal from its
+		// stored request, so the echoed kind is the one applied with.
+		kind = record.Applicants[guildID]
+		kindByte = uint8(kind)
+	}
 	if subtype == fortressApply && kind == fortress.RequestAttack {
-		record, _ := rt.Fortresses.Get(division, fortressID)
 		charged := rt.deps.Update(c, "fortress-war-apply", func() bool {
 			if c.Gold == nil || uint64(*c.Gold) < record.RequestFee {
 				return false
@@ -188,10 +196,10 @@ fortressWarStatus
 Subtype 6, the official's "fortress war" row (CIFNpcTalk action 0x34 row
 1): [6][1], the next war's start as a 16-byte SYSTEMTIME, then whether the
 guild has applied and, if so, the fortress and kind. The v1.150 client
-opens the application window on it (754A40 -> 69EA10, 663200) and derives
-every date it shows from that one time (660C70: the war until two hours
-later, applications from three days before to the day before). v1.188's
-633610 writes four month/day/hour/minute quadruples instead; the v1.150
+opens the application window on it (client 754A40 -> 69EA10, 663200) and derives
+every date it shows from that one time (client 660C70: the war until two hours
+later, applications from three days before to the day before). The reference
+server writes four month/day/hour/minute quadruples instead; the v1.150
 reader is the contract here.
 ================
 */
@@ -268,12 +276,16 @@ func (rt *Runtime) fortressApplicationRefusal(division string, c *enterworld.Cha
 	if !ok {
 		return fortressErrInvalid
 	}
+	wrongOfficial := fortressErrWrongOfficial
+	if subtype == fortressWithdraw {
+		wrongOfficial = fortressErrWithdrawNpc
+	}
 	if selected, ok := rt.Selected.Get(division, c.Name); !ok || selected != gid {
-		return fortressErrWrongOfficial
+		return wrongOfficial
 	}
 	npc, ok := rt.npcForCurrentViewer(division, c, gid)
 	if !ok || npc.Codename != record.OfficialNpc {
-		return fortressErrWrongOfficial
+		return wrongOfficial
 	}
 	if c.GuildID == nil || *c.GuildID == 0 {
 		return fortressErrNoGuild
@@ -283,25 +295,25 @@ func (rt *Runtime) fortressApplicationRefusal(division string, c *enterworld.Cha
 	if !ok {
 		return fortressErrNoGuild
 	}
-	if !guildMaster(members, c.ID) {
-		return fortressErrNotMaster
-	}
 	if subtype == fortressWithdraw {
-		if record.GuildID == guildID {
-			return fortressErrOwns
-		}
-		if applied, ok := record.Applicants[guildID]; !ok || applied != kind {
-			return fortressErrNotApplied
-		}
-		return 0
+		return rt.fortressWithdrawRefusal(division, record, guildID, members, c.ID)
 	}
-	if _, owns := rt.Fortresses.OwnedFortress(division, guildID); owns {
+	// Reference server: holding any fortress (the temporary holder while one
+	// exists) or owning this one refuses before the master is asked.
+	if _, holds := rt.Fortresses.HeldFortress(division, guildID); holds || record.GuildID == guildID {
 		return fortressErrOwns
 	}
-	// 61D300: an ally of the owning guild must apply as one, and only an
-	// ally may.
-	if allied := record.GuildID != 0 && rt.Unions.Allied(division, record.GuildID, guildID); allied != (kind == fortress.RequestAlly) {
+	// Reference server: an ally of the holder must apply as one, and only an
+	// ally may; any other kind byte is refused here too.
+	wanted := fortress.RequestAttack
+	if holder := record.Holder(); holder != 0 && rt.Unions.Allied(division, holder, guildID) {
+		wanted = fortress.RequestAlly
+	}
+	if kind != wanted {
 		return fortressErrAlliance
+	}
+	if !guildMaster(members, c.ID) {
+		return fortressErrNotMaster
 	}
 	if guild.Level < fortressApplyMinGuildLevel {
 		return fortressErrGuildLevel
@@ -309,11 +321,39 @@ func (rt *Runtime) fortressApplicationRefusal(division string, c *enterworld.Cha
 	if len(members) < fortressApplyMinGuildMembers {
 		return fortressErrGuildMembers
 	}
-	if c.Gold == nil || uint64(*c.Gold) < record.RequestFee {
+	// Only an attacker pays the fee, so only an attacker is asked for it.
+	if kind == fortress.RequestAttack && (c.Gold == nil || uint64(*c.Gold) < record.RequestFee) {
 		return fortressErrGold
 	}
 	if _, applied := rt.Fortresses.AppliedFortress(division, guildID); applied {
 		return fortressErrApplied
+	}
+	return 0
+}
+
+/*
+================
+fortressWithdrawRefusal
+
+The reference server's withdrawal checks after the guild: the master, the
+owner of this fortress, a request at all, then a request at this fortress.
+The kind byte is never read.
+================
+*/
+func (rt *Runtime) fortressWithdrawRefusal(division string, record fortress.Record, guildID int64, members []domain.GuildMemberRecord, characterID int64) uint8 {
+	if !guildMaster(members, characterID) {
+		return fortressErrNotMaster
+	}
+	// The owner, not the temporary holder, as the reference server reads it here.
+	if record.GuildID == guildID {
+		return fortressErrOwns
+	}
+	appliedID, applied := rt.Fortresses.AppliedFortress(division, guildID)
+	if !applied {
+		return fortressErrNotApplied
+	}
+	if appliedID != record.ID {
+		return fortressErrInvalid
 	}
 	return 0
 }

@@ -26,11 +26,20 @@ func parseRegionID(id string) uint16 {
 	return uint16(parsed)
 }
 
-func normalizeRegionID(id string) string {
-	if id == "" {
-		return ""
-	}
-	return formatRegionID(parseRegionID(id))
+/*
+================
+regionIDMatches
+
+Whether a region id as the assets spell it ("0x6060", "6060", any case)
+names regionID, without formatting a string: the surface resolution
+compares it against every row of the world index on a region's first
+touch, and formatting each row was most of what a caravan agent
+allocated entering new ground (#4587). An empty id matches nothing and
+an unparseable one reads as 0, as the formatted comparison did.
+================
+*/
+func regionIDMatches(id string, regionID uint16) bool {
+	return id != "" && parseRegionID(id) == regionID
 }
 
 func jsonInt(number json.Number) (int, bool) {
@@ -45,4 +54,36 @@ func jsonInt(number json.Number) (int, bool) {
 		return 0, false
 	}
 	return int(value), true
+}
+
+/*
+================
+jsonU16
+
+A non-negative integral JSON number no wider than a u16, else 0. The
+placement identity fields (event_zone_gate.go) degrade to 0, which matches
+no objectstring row.
+================
+*/
+func jsonU16(number json.Number) uint16 {
+	value, ok := jsonInt(number)
+	if !ok || value < 0 || value > 0xffff {
+		return 0
+	}
+	return uint16(value)
+}
+
+/*
+================
+jsonU32
+
+jsonU16 for the placement's local object id.
+================
+*/
+func jsonU32(number json.Number) uint32 {
+	value, ok := jsonInt(number)
+	if !ok || value < 0 {
+		return 0
+	}
+	return uint32(value)
 }

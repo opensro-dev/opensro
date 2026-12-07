@@ -6,6 +6,7 @@ binding fallback. BAN bytes remain unchanged for the browser native loader.
 ===========================================================================
 */
 import { loadAvatarVisualOverrides, avatarAnimationRequirements } from "./avatarVisualOverrides.mjs";
+import { loadLaterAnimationSources, withLaterAnimationSets } from "./laterAnimationSets.mjs";
 import { writeIntoPublicTreeSync } from "../shared/publicWrite.mjs";
 import { loadEquipmentRecords } from "./equipmentVisualRecords.mjs";
 import { attachedMotionMetadata, pickAttachedMotionClips } from "./attachedMotionClips.mjs";
@@ -19,8 +20,8 @@ import { expandCharacterInfoCodenames } from "../shared/characterInfo.mjs";
 // state-id -> clip-path authority. Locomotion resolves by exact default-set
 // motion ids (0 stand, 1 walk, 7 run), never by filename. The raw .ban
 // BYTES are shipped untouched - the browser parses them with the REAL WIP
-// CResAnimationClip loader chain (sub_a6c500 -> sub_a6c2d0 -> sub_a673e0 ->
-// sub_a6c150) over ArrayBuffer-backed CJArchiveFm ops.
+// CResAnimationClip loader chain (CResChar_ForEachLinkedItem_Helper -> CResAnimationClip_LoadBan -> CJArchiveFm_ReadBlock1K_A673E0 ->
+// CResAnimationClip_ReadBody) over ArrayBuffer-backed CJArchiveFm ops.
 //
 // Output:
 //   .generated/client-public/assets/anim/<game-relative path>.ban   (raw bytes)
@@ -43,18 +44,21 @@ import {
 } from "./animationUtils.mjs";
 import { parseBan, parseCharacterBsr } from "./formats.mjs";
 import { parseSkillAniSet } from "./parseSkillEffect.mjs";
-import { SKILL_EFFECT_ANIMATION_NAME_ID_ROWS } from "./native/skillEffectAnimationRegistry.ts";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
+import {
+	LATER_SKILL_EFFECT_ANIMATION_ID_BY_NAME,
+	SKILL_EFFECT_ANIMATION_NAME_ID_ROWS
+} from "./native/skillEffectAnimationRegistry.ts";
 import { resolveRoster } from "./resolveCharRoster.mjs";
-import { dataAssetPath, loadDataAsset } from "../shared/jmxAssetIO.mjs";
+import { loadDataAsset } from "../shared/jmxAssetIO.mjs";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { splitTextDataRow } from "../shared/textDataIo.mjs";
-import { normalizeAssetPath, publicRoot, retailTextdataRoot, clientV150ResinfoRoot } from "../world/paths.mjs";
+import { buildGameTree, RESINFO_FOLDER, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { extractedRoot, normalizeAssetPath, publicRoot } from "../world/paths.mjs";
 
 const animPublicRoot = path.join( publicRoot, "assets", "anim" );
-const textdataDir = retailTextdataRoot;
-const skillEffectPath = path.join( textdataDir, "skilleffect.txt" );
+// Game paths of the native text sources, read in place (#5294).
+const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
+const AVATAR_ITEM_DATA_GAME_PATH = `${RESINFO_FOLDER}/avataritemdata.txt`;
 
 /*
 ================
@@ -62,9 +66,14 @@ collectRequiredSkillMotionIdsBySetName
 ================
 */
 function collectRequiredSkillMotionIdsBySetName() {
-	const animationIdByName = new Map( SKILL_EFFECT_ANIMATION_NAME_ID_ROWS );
+	// Port-only (SRO_NASRUN, #4407): the later Spirit rows' ANI_SHOT, which
+	// parseSkillAniSet admits for them alone.
+	const animationIdByName = new Map( [
+		...SKILL_EFFECT_ANIMATION_NAME_ID_ROWS,
+		...LATER_SKILL_EFFECT_ANIMATION_ID_BY_NAME
+	] );
 	const requiredSkillMotionIdsBySetName = new Map();
-	for ( const row of parseSkillAniSet( skillEffectPath ).values() ) {
+	for ( const row of parseSkillAniSet( SKILL_EFFECT_GAME_PATH ).values() ) {
 		const setName = row.aniGroup.toLowerCase();
 		let required = requiredSkillMotionIdsBySetName.get( setName );
 		if ( !required ) {
@@ -93,8 +102,8 @@ function collectRequiredSkillMotionIdsBySetName() {
 	return requiredSkillMotionIdsBySetName;
 }
 
-// Native sub_920020 / SkillEffectData_LoadAll selects #section
-// `characterInfo`, then sub_91b830 / SkillEffectCharacterInfo_ParseRow
+// Native CSkillEffectManager_LoadSkillEffectTextData / SkillEffectData_LoadAll selects #section
+// `characterInfo`, then CharacterInfo_ParseAndRegisterRow / SkillEffectCharacterInfo_ParseRow
 // interns column 2 (`ResourceTypeName`) into action-effect record +0x04.
 // CICharactor_BindRecords copies that pointer to CICharactor+0x64c, where
 // the CGEffSound profile handlers use it as the first lookup-key component.
@@ -103,8 +112,8 @@ function collectRequiredSkillMotionIdsBySetName() {
 parseCharacterSoundProfiles
 ================
 */
-function parseCharacterSoundProfiles( filePath ) {
-	const text = fs.readFileSync( filePath, "utf16le" ).replace( /^\uFEFF/, "" );
+function parseCharacterSoundProfiles( gamePath ) {
+	const text = buildGameTree().read( gamePath ).toString( "utf16le" ).replace( /^\uFEFF/, "" );
 	const profiles = new Map();
 	let inCharacterInfo = false;
 	for ( const line of text.split( /\r?\n/ ) ) {
@@ -132,11 +141,10 @@ async function publishClip( gamePath, publishedByPath ) {
 	const existing = publishedByPath.get( normalized );
 	if ( existing ) return existing;
 
-	const sourcePath = dataAssetPath( gamePath );
 	const buffer = await loadDataAsset( gamePath );
 	// Validate the raw payload with the proven parser before publishing; the
 	// browser-side WIP loader will re-parse the same bytes for real.
-	const ban = parseBan( buffer, sourcePath );
+	const ban = parseBan( buffer, gamePath );
 
 	const destPath = path.join( animPublicRoot, ...normalized.split( "/" ) );
 	writeIntoPublicTreeSync( destPath, buffer );
@@ -162,21 +170,27 @@ buildLocomotionBanAssets
 export async function buildLocomotionBanAssets() {
 	const requiredSkillMotionIdsBySetName = collectRequiredSkillMotionIdsBySetName();
 	const avatarOverrides = loadAvatarVisualOverrides(
-		path.join( clientV150ResinfoRoot, "avataritemdata.txt" ),
-		loadEquipmentRecords( retailTextdataRoot )
+		AVATAR_ITEM_DATA_GAME_PATH,
+		loadEquipmentRecords()
 	);
-	const { resolved, missing } = resolveRoster( textdataDir );
+	const { resolved, missing } = resolveRoster();
 	if ( missing.length ) throw new Error( `[anim] unresolved codenames: ${missing.join( ", " )}` );
-	const soundProfileByModel = parseCharacterSoundProfiles( skillEffectPath );
+	const soundProfileByModel = parseCharacterSoundProfiles( SKILL_EFFECT_GAME_PATH );
 
 	const publishedByPath = new Map();
 	const models = {};
 	let clipCount = 0;
+	// Port-only (SRO_NASRUN, #4407): the later bodies' transformation sets.
+	const laterSets = loadLaterAnimationSources( extractedRoot );
 
 	for ( const model of resolved ) {
 		let bsr;
 		try {
-			bsr = parseCharacterBsr( await loadDataAsset( model.bsrPath ), model.bsrPath );
+			bsr = withLaterAnimationSets(
+				parseCharacterBsr( await loadDataAsset( model.bsrPath ), model.bsrPath ),
+				model.bsrPath,
+				laterSets
+			);
 		} catch ( error ) {
 			throw new Error( `[anim] ${model.codename}: cannot read ${model.bsrPath}: ${error?.message ?? error}`, {
 				cause: error
@@ -186,7 +200,7 @@ export async function buildLocomotionBanAssets() {
 		const standPath = pickDefaultSetStateClip( bsr, 0 );
 		const walkPath = pickDefaultSetStateClip( bsr, 1 );
 		const runPath = pickDefaultSetStateClip( bsr, 7 );
-		// ANI_ATTACK1..4 resolve through sub_8719d0 to motions 2/5/0x10/0x11.
+		// ANI_ATTACK1..4 resolve through CICScriptObjManager_RegisterAnimationAliases to motions 2/5/0x10/0x11.
 		// SkillEffectObj_Init selects these authored names from skilleffect records,
 		// then the state-2 motion bracket plays the resolved one-shot. Human-player
 		// BSRs author SND_SWING1 in each corresponding ModDataSound state.
@@ -194,10 +208,10 @@ export async function buildLocomotionBanAssets() {
 		const attack2Path = pickDefaultSetStateClip( bsr, 5 );
 		const attack3Path = pickDefaultSetStateClip( bsr, 0x10 );
 		const attack4Path = pickDefaultSetStateClip( bsr, 0x11 );
-		// Motion 0x26 = the pickup scoop (ANI_PICK, state-10 enter sub_8e6150);
+		// Motion 0x26 = the pickup scoop (ANI_PICK, state-10 enter CICharactor_Action_PickupItem);
 		// resolved from the .bsr default set state 0x26, not a filename heuristic.
 		const pickPath = pickDefaultSetStateClip( bsr, 0x26 );
-		// Motion 3 = the ordinary state-11 hit reaction (sub_8e6260). Every
+		// Motion 3 = the ordinary state-11 hit reaction (CICharactor_Action_DamageFlinch). Every
 		// published character BSR authors VOC_MOAN at cursor 0 on this state.
 		const hitPath = pickDefaultSetStateClip( bsr, 3 );
 		const hit2Path = pickDefaultSetStateClip( bsr, 9 );
@@ -208,15 +222,15 @@ export async function buildLocomotionBanAssets() {
 		const downDamagePath = pickDefaultSetStateClip( bsr, 0x40 );
 		const wakeupPath = pickDefaultSetStateClip( bsr, 0x41 );
 		// Motions 0x0d/0x0e/0x0f = the sit trio (sit-down / sit / stand-up):
-		// state-6 enter sub_8e6a90 plays 0x0e (quirk branch adds 0x0d) and the
-		// Stall3 sit->stand enter sub_8e6980 plays 0x0f through vt+0xb8
+		// state-6 enter CICharactor_Action_SitDown plays 0x0e (quirk branch adds 0x0d) and the
+		// Stall3 sit->stand enter CICharactor_Action_StandUp plays 0x0f through vt+0xb8
 		// PlayMotionBlend. Same default-set state-id resolution as the pickup -
 		// these are the NATIVE_CHARACTER_SELECT_STATE_IDS trio the GLB pipeline
 		// already picks for the char-select campfire.
 		const sitDownPath = pickDefaultSetStateClip( bsr, 0x0d );
 		const sitPath = pickDefaultSetStateClip( bsr, 0x0e );
 		const standUpPath = pickDefaultSetStateClip( bsr, 0x0f );
-		// State-1 death enter (sub_8e64f0) plays motion 0x24, optionally follows
+		// State-1 death enter (CICharactor_Action_KnockdownDie) plays motion 0x24, optionally follows
 		// with motion 4 when states 2/3 were active, and uses 0x42 for the native
 		// quick-death branch. The authored SND_DEATH/VOC_DEATH ModDataSound tracks
 		// live on motion 4, so publish the complete trio from their native state ids.
@@ -226,11 +240,11 @@ export async function buildLocomotionBanAssets() {
 		const soundProfileName = soundProfileByModel.get( model.codename );
 		if ( !soundProfileName ) {
 			throw new Error(
-				`[anim] ${model.codename}: no characterInfo.ResourceTypeName in ${skillEffectPath}`
+				`[anim] ${model.codename}: no characterInfo.ResourceTypeName in ${SKILL_EFFECT_GAME_PATH}`
 			);
 		}
 		const entry = { soundProfileName };
-		// Motion 0 = the state-8 fallback/idle overlay (sub_8e5a60 plays it via
+		// Motion 0 = the state-8 fallback/idle overlay (CICharactor_UpdateCombatStanceAnimation plays it via
 		// the REAL PlayMotionBlend chain at spawn and after every walk arrival).
 		if ( standPath ) {
 			entry.stand = {
@@ -368,7 +382,7 @@ export async function buildLocomotionBanAssets() {
 		// skillaniset/skillaniset2 rows
 		// are the native consumers of these set/state pairs; every authored
 		// Ready/Wait/Shot ANI_* token is resolved through native data_ccd620 (the
-		// same map sub_91dae0 queries), then joined to the exact BSR set state. This replaces the old
+		// same map CSkillEffectManager_ParseSkillLightRecord queries), then joined to the exact BSR set state. This replaces the old
 		// runtime shortcut that collapsed every AniGroup to DEFAULT.
 		for ( const motion of pickAttachedMotionClips( bsr ) ) {
 			const clip = parseBan( await loadDataAsset( motion.path ), motion.path );
@@ -454,7 +468,6 @@ export async function buildLocomotionBanAssets() {
 	// The packs hold the manifest's .json.gz, so a sidecar left behind here would
 	// pack the PREVIOUS manifest while the fresh bytes sit on disk. That is how
 	// the motion-0x26 pick entries once stayed invisible for sixteen days.
-	await refreshPrecompressedSidecars( [ manifestPath ] );
 
 	console.log(
 		`[anim] published ${publishedByPath.size} raw .ban file(s) (${clipCount} model-clip link(s)) for ${
@@ -469,8 +482,4 @@ export async function buildLocomotionBanAssets() {
 		missing,
 		manifestPath
 	};
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	await buildLocomotionBanAssets();
 }

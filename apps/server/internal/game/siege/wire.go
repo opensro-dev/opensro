@@ -3,10 +3,10 @@
 
 wire.go - the 0x3887 fortress-war frames the v1.150 client reads
 
-0x3887 (CNetProcessSecond_OnFortressWarState 76C870) is the client half of
-SR_GameServer's 0x385F: CSiegeFortressMgr_OnShardMessage (62EE90) relays
-each schedule edge with the same subtype byte, and the per-player fortress
-list is CGObjPC_SendFortressList (4E04D0 -> 62EBE0 -> 61D540). The subtype
+0x3887 (CNetProcessSecond_OnFortressWarState3887) is the client half of
+the reference server's 0x385F: its fortress manager relays each schedule
+edge with the same subtype byte, and the per-player fortress list is the
+player's fortress-list send, one row per fortress. The subtype
 numbering is shared by both versions (0x0C/0x0D applications, 7 NPC
 refresh, 8 conquest, 0x10 war guilds all pair up).
 
@@ -16,11 +16,13 @@ Subtypes this file writes:
 	1     war begins in 30 minutes        2    war begins
 	3/4/5 war ends in 30/20/10 minutes    9    war ends in 1 minute
 	6     war ends
+	7     a fortress's new tax ratio (the talk pane refresh)
 	8     a fortress changed hands (the conquest notice)
 	0x0A  the last guard tower fell: the stone's countdown starts
 	0x0B  a structure's state changed (destroyed)
 	0x0F  every structure of a fortress world (the zone roster)
 	0x10  the guilds registered for the war (clear and replace)
+	0x13  port-only (#3917): the holder guilds' About texts by fortress
 	0x31/0x32  tax period on/off          0x33/0x34  request period on/off
 
 Strings are the sized narrow layout (u16 byte length, the bytes).
@@ -37,49 +39,89 @@ import (
 const OpFortressWarState uint16 = 0x3887
 
 const (
-	SubtypeFortressList      uint8 = 0x00
-	SubtypeWarSoon           uint8 = 0x01
-	SubtypeWarBegin          uint8 = 0x02
-	SubtypeWarEnds30         uint8 = 0x03
-	SubtypeWarEnds20         uint8 = 0x04
-	SubtypeWarEnds10         uint8 = 0x05
-	SubtypeWarEnd            uint8 = 0x06
-	SubtypeConquest          uint8 = 0x08
-	SubtypeWarEnds1          uint8 = 0x09
-	SubtypeTowersFallen      uint8 = 0x0a
-	SubtypeStructureState    uint8 = 0x0b
-	SubtypeStructureRoster   uint8 = 0x0f
-	SubtypeWarGuildRegistry  uint8 = 0x10
+	SubtypeFortressList     uint8 = 0x00
+	SubtypeWarSoon          uint8 = 0x01
+	SubtypeWarBegin         uint8 = 0x02
+	SubtypeWarEnds30        uint8 = 0x03
+	SubtypeWarEnds20        uint8 = 0x04
+	SubtypeWarEnds10        uint8 = 0x05
+	SubtypeWarEnd           uint8 = 0x06
+	SubtypeTaxRate          uint8 = 0x07
+	SubtypeConquest         uint8 = 0x08
+	SubtypeWarEnds1         uint8 = 0x09
+	SubtypeTowersFallen     uint8 = 0x0a
+	SubtypeStructureState   uint8 = 0x0b
+	SubtypeStructureRoster  uint8 = 0x0f
+	SubtypeWarGuildRegistry uint8 = 0x10
+	// SubtypeHolderIntroduce (0x13) is port-only (#3917): the holder guilds'
+	// About texts by fortress. The v1.150 client has no case 0x13; it
+	// returns null and ignores the frame.
+	SubtypeHolderIntroduce   uint8 = 0x13
 	SubtypeTaxPeriodBegin    uint8 = 0x31
 	SubtypeTaxPeriodEnd      uint8 = 0x32
 	SubtypeRequestPeriodOpen uint8 = 0x33
 	SubtypeRequestPeriodEnd  uint8 = 0x34
 )
 
-// OpSiegeRelationList is the S->C 0x341E alliance list (client 75AB60 ->
-// 82A560), the relation block the fortress status reads for allies.
+// OpSiegeRelationList is the S->C 0x341E alliance list
+// (CPSMission_OnPartyMemberListUpdate0x341E ->
+// CCharacterDependentData_ReadAllianceGuildList), the relation block the
+// fortress status reads for allies.
 const OpSiegeRelationList uint16 = 0x341e
+
+/*
+================
+FortressHolder
+
+The guild that holds a fortress as one list or conquest row names it:
+its name, id and crest revision, and its union's id and crest revision.
+The v1.150 client hands the four u32s to its crest manager under the
+fortress id (client 76C870 -> 688EE0 -> 833D40), which loads
+G<prefix>_<guild>_<crest>.crb and A<prefix>_<union>_<crest>.crb; a zero
+revision clears that crest. The reference server writes the holder's
+guild crest, union id and union crest revision after the guild id, and
+zeros when no guild holds the fortress.
+================
+*/
+type FortressHolder struct {
+	Name          string
+	GuildID       uint32
+	GuildCrest    uint32
+	AllianceID    uint32
+	AllianceCrest uint32
+}
 
 /*
 ================
 FortressRow
 
-One fortress of the list, in CSiegeFortress_WriteListRow (61D540) order.
-Discarded are four u32s the v1.150 client reads and drops (76C980..); the
-server writes the occupying guild id first. CaptureWait is the siege
-world's post-capture wait in seconds (sent only while the gates are closed,
-slot 41/42); EndCountdown the war-end countdown (sent while it runs, slots
-44/45).
+One fortress of the list, in the server's list-row write order. Holder
+is the guild holding it: the temporary holder during a war, else the
+owner. CaptureWait is the siege world's post-capture wait in seconds
+(sent only while the gates are closed, slot 41/42); EndCountdown the
+war-end countdown (sent while it runs, slots 44/45).
 ================
 */
 type FortressRow struct {
 	FortressID      uint32
-	OwnerName       string
-	Discarded       [4]uint32
+	Holder          FortressHolder
 	HasCaptureWait  bool
 	CaptureWait     uint32
 	HasEndCountdown bool
 	EndCountdown    uint32
+}
+
+/*
+================
+writeHolder
+
+The holder's part of a list or conquest row: the name, then the guild
+id, guild crest, union id and union crest.
+================
+*/
+func writeHolder(writer *wire.Writer, holder FortressHolder) {
+	writeSizedString(writer, holder.Name)
+	writer.U32(holder.GuildID).U32(holder.GuildCrest).U32(holder.AllianceID).U32(holder.AllianceCrest)
 }
 
 /*
@@ -97,10 +139,7 @@ func EncodeFortressList3887(rows []FortressRow, periods uint8, guildFortressID u
 	writer.U8(uint8(len(rows)))
 	for _, row := range rows {
 		writer.U32(row.FortressID)
-		writeSizedString(writer, row.OwnerName)
-		for _, value := range row.Discarded {
-			writer.U32(value)
-		}
+		writeHolder(writer, row.Holder)
 		if row.HasCaptureWait {
 			writer.U8(1).U32(row.CaptureWait)
 		} else {
@@ -152,18 +191,67 @@ func EncodeEdge3887(subtype uint8) []byte {
 ================
 EncodeConquest3887
 
-Subtype 8 (76C870 case 8): u32 the fortress, the holding guild's name and
-the row's four discarded u32s, the guild id first as in the list; the
-client prints UIIT_MSG_FORT_WAR_CONQUER and refreshes the fortress.
+Subtype 8 (case 8): u32 the fortress and its holder as in the list
+row; the client prints UIIT_MSG_FORT_WAR_CONQUER, renames the fortress
+and hands the crests to its crest manager.
 ================
 */
-func EncodeConquest3887(row FortressRow) []byte {
-	writer := wire.NewWriter(23 + len(row.OwnerName))
+func EncodeConquest3887(fortressID uint32, holder FortressHolder) []byte {
+	writer := wire.NewWriter(23 + len(holder.Name))
 	writer.U8(SubtypeConquest)
-	writer.U32(row.FortressID)
-	writeSizedString(writer, row.OwnerName)
-	for _, value := range row.Discarded {
-		writer.U32(value)
+	writer.U32(fortressID)
+	writeHolder(writer, holder)
+	return writer.Payload()
+}
+
+/*
+================
+EncodeTaxRate3887
+
+Subtype 7 (case 7): u32 the fortress, u16 its new tax ratio (signed).
+The reference server sends it to every player after the holder's master
+changes the rate; the client rebuilds an open talk pane whose context
+is that fortress, so its SN_FORTRESS_SHOP_TAX line shows the new rate
+(client 76D28E).
+================
+*/
+func EncodeTaxRate3887(fortressID uint32, rate int16) []byte {
+	return wire.NewWriter(7).U8(SubtypeTaxRate).U32(fortressID).U16(uint16(rate)).Payload()
+}
+
+/*
+================
+HolderIntroduceRow
+
+One holder's About text for a fortress (#3917): the string caps itself
+at GuildIntroduceMaxChars in the editor and store, so a row rides
+whole.
+================
+*/
+type HolderIntroduceRow struct {
+	FortressID uint32
+	Introduce  string
+}
+
+/*
+================
+EncodeHolderIntroduces3887
+
+Subtype 0x13 (#3917, port-only): u8 count, then per fortress a u32 id
+and a sized About text. The list and conquest frames are unchanged, so
+older and newer clients sit side by side. Texts reach a viewer at the
+same moments holder names and crests already do (world entry and a
+conquest), never on a division push: the introduce-edit op fans out
+presence-only, and a fortress tooltip is for looking at, not watching.
+================
+*/
+func EncodeHolderIntroduces3887(rows []HolderIntroduceRow) []byte {
+	writer := wire.NewWriter(64)
+	writer.U8(SubtypeHolderIntroduce)
+	writer.U8(uint8(len(rows)))
+	for _, row := range rows {
+		writer.U32(row.FortressID)
+		writeSizedString(writer, row.Introduce)
 	}
 	return writer.Payload()
 }
@@ -184,8 +272,8 @@ func EncodeTowersFallen3887(fortressID uint32) []byte {
 ================
 StructureState
 
-One structure's state change (CGObjSiegeStruct_BroadcastState385F_0B
-4CF9A0): its fortress, object, event zone and state word; a headquarters
+One structure's state change (the server's structure state broadcast,
+0x385F subtype 0x0B): its fortress, object, event zone and state word; a headquarters
 also names its guild.
 ================
 */
@@ -244,7 +332,7 @@ EncodeStructureRoster3887
 Subtype 0x0F, the reference server's structure roster: u8 0x0F,
 u32 fortress, u8 count, then per structure u32 event zone, u32 reference,
 u32 hit points, u16 state, u8 has-guild and the guild's name. The client
-(76C870 case 0xF) fills each zone's record for the fortress map. Rows past
+(case 0xF) fills each zone's record for the fortress map. Rows past
 the one-byte count are dropped.
 ================
 */
@@ -270,7 +358,8 @@ func EncodeStructureRoster3887(fortressID uint32, rows []StructureRosterRow) []b
 ================
 AllianceRow
 
-One 0x341E entry in the client's read order (82A560).
+One 0x341E entry in the client's read order
+(CCharacterDependentData_ReadAllianceGuildList).
 ================
 */
 type AllianceRow struct {

@@ -1,5 +1,27 @@
+/*
+===========================================================================
+
+ground-item.ts - native ground-item widths, labels and pickup selection
+
+===========================================================================
+*/
 import type { EntityState } from "@/engine/contracts/world";
 import { worldDelta } from "@/engine/foundation/world/world-space";
+import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { jobWarGoodsOwner } from "@/engine/foundation/gameplay/jobwar";
+
+/*
+================
+isSurvivalPowerEgg
+
+Port-only asset choice in the server-flagged arena's private courtyard.
+The ordinary Easter item keeps its native drop model everywhere else.
+================
+*/
+export function isSurvivalPowerEgg( refObjId: number, regionId: number, worldId: number ): boolean {
+	const definition = worldId & 65535;
+	return refObjId === 9272 && regionId === 25580 && (definition === 30 || definition === 31);
+}
 /*
 ================
 isGoldGroupType
@@ -72,7 +94,7 @@ export function pickupItemKind( typeFlags: number ): number {
 }
 // CIItem_ParseSpawnPacket 0x86e4e0; server item/wire/grounditemrow.go.
 export function decodeGroundItem( p: Uint8Array, typeFlags: number, appear: boolean, name: string ): EntityState {
-	const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
+	const v = viewOf( p );
 	let o = 0;
 	function take( n: number ) {
 		if ( o + n > p.length ) throw new Error( "Truncated ground item" );
@@ -108,7 +130,9 @@ export function decodeGroundItem( p: Uint8Array, typeFlags: number, appear: bool
 		appearFlag = appear ? u8() : undefined;
 	const claimant = appearFlag === 5 || appearFlag === 6 ? u32() : undefined,
 		claimantGid = appearFlag === 5 ? claimant : undefined;
-	if ( suffix ) name += (group === 0x400 ? "(*" : "(") + suffix + ")";
+	// Port-only, not native (SRO_JOB_WAR): the war's goods name the
+	// caravan, not the server's marker.
+	if ( suffix ) name += (group === 0x400 ? "(*" : "(") + jobWarGoodsOwner( suffix ) + ")";
 	if ( !gid || o !== p.length ) throw new Error( "Invalid ground item length/identity" );
 	return {
 		gid,
@@ -129,6 +153,24 @@ export function decodeGroundItem( p: Uint8Array, typeFlags: number, appear: bool
 			...(claimantGid ? { claimantGid } : {})
 		}
 	};
+}
+
+/*
+================
+isDropInAppear
+
+Whether a ground item's wire appear byte presents it dropping in, as
+opposed to already standing where it lies: 1 is a fresh drop (5 and 6
+are its claimant forms), 0 already stands, and a grouped visibility
+list carries no byte at all. The drop sound and the gold fanfare
+belong to the drop-in only: the grouped spawn handler suppresses the
+same fanfare for its items (86DC10, entities.ts), and the server's
+in-range arrival form (action/ground_scope.go) carries the byte clear
+for exactly this distinction (#5900).
+================
+*/
+export function isDropInAppear( appear: number | undefined ): boolean {
+	return appear !== undefined && appear !== 0;
 }
 
 // 86E0D0: the pickup shortcut scans unclaimed items within a strict 50-unit 3D range.

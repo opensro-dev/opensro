@@ -14,6 +14,7 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/world/fortress"
+	"opensro.online/server/internal/testsupport/tier"
 )
 
 // forgeTestSmith classifies every item but the two trainer refs as the
@@ -72,12 +73,14 @@ func setForgeRole(t *testing.T, s *Store, leader, member *domain.Character, role
 ================
 TestFortressItemForgeStartChargesAndOrders
 
-Refusals in 632660's order after the period and fortress: the holder's
+Refusals in the server's forge request order after the period and fortress: the holder's
 member needs the staff role, then gold, then guild points; a second order
 for the same staff is busy. The payment and the order commit together.
 ================
 */
 func TestFortressItemForgeStartChargesAndOrders(t *testing.T) {
+	t.Parallel()
+
 	s, a, leader, member, id := forgeFixture(t, t.TempDir())
 	order := domain.FortressItemForgeRecord{FortressID: 1, ItemRefID: 19227, Count: 10, StartedAtMs: 1000, EndsAtMs: 601000}
 	start := func(actor int64, gold int64, gp uint32) uint8 {
@@ -120,7 +123,7 @@ func TestFortressItemForgeStartChargesAndOrders(t *testing.T) {
 		t.Fatalf("war period: %#x", code)
 	}
 	a.SetPeriod(testDivision, fortress.PeriodWar, false)
-	if _, err := s.db.Exec("CREATE TRIGGER reject_forge BEFORE INSERT ON fortress_item_forges BEGIN SELECT RAISE(ABORT, 'forge failure'); END"); err != nil {
+	if _, err := s.syncDBLocked().Exec("CREATE TRIGGER reject_forge BEFORE INSERT ON fortress_item_forges BEGIN SELECT RAISE(ABORT, 'forge failure'); END"); err != nil {
 		t.Fatal(err)
 	}
 	trainer := func(ref uint32) bool { return !forgeTestSmith(ref) }
@@ -144,6 +147,8 @@ removes the order. A cancelled order refunds nothing.
 ================
 */
 func TestFortressItemForgeCollectAndRestart(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	s, a, leader, _, id := forgeFixture(t, dir)
 	setForgeRole(t, s, leader, leader, 0, 0)
@@ -230,6 +235,8 @@ table, its records untouched; a second upgrade has nothing to do.
 ================
 */
 func TestItemForgeUpgradeAddsTheProductionTable(t *testing.T) {
+	tier.Long(t, "a schema-20 layout-7 authority upgrades to 21 with the empty production table")
+
 	dir := t.TempDir()
 	s := openTest(t, dir, newTestClock())
 	c := seededCharacter()
@@ -237,7 +244,7 @@ func TestItemForgeUpgradeAddsTheProductionTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	var before string
-	if err := s.db.QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&before); err != nil {
+	if err := s.syncDBLocked().QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -248,7 +255,7 @@ func TestItemForgeUpgradeAddsTheProductionTable(t *testing.T) {
 	}
 	reopened := openTest(t, dir, newTestClock())
 	var after string
-	if err := reopened.db.QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&after); err != nil {
+	if err := reopened.syncDBLocked().QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&after); err != nil {
 		t.Fatal(err)
 	}
 	if before != after {

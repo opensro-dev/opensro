@@ -4,7 +4,7 @@
 tradercargodrop_test.go - SRO_TRADER_CARGO_DROP, both settings and each case
 
 Port-only, not native (tradercargodrop.go). Off, a rider's death and a
-logout take the goods with the vehicle, as 529B10 does. On, a trader dying
+logout take the goods with the vehicle, as the native death does. On, a trader dying
 on its transport, or leaving the world with a loaded transport outside a
 town, leaves the goods on the ground.
 
@@ -86,7 +86,7 @@ func cargoOnGround(t *testing.T, rt *Runtime) bool {
 ================
 TestRiderDeathCargo
 
-Off: native 529B10 releases the vehicle with its goods. On: the goods
+Off: the native death releases the vehicle with its goods. On: the goods
 drop before the release.
 ================
 */
@@ -239,6 +239,32 @@ func TestDisconnectCargoFollowsTheCloseCause(t *testing.T) {
 		kept := character.ActiveCOS == pet && pet.Summoned && len(pet.Container.Rows) == 1
 		if kept == tc.drops {
 			t.Fatalf("%s: transport kept %v with %+v", tc.name, kept, pet)
+		}
+	}
+}
+
+/*
+================
+TestRiderDeathCargoIsLostToThePlayerKiller
+
+Job honor's real cost (jobhonor.go): goods a player's kill scatters carry
+that killer's account, and goods no player killed for carry none.
+================
+*/
+func TestRiderDeathCargoIsLostToThePlayerKiller(t *testing.T) {
+	_, field := regionsByCombat(t)
+	for _, killer := range []*enterworld.Character{nil, {ID: 77, Name: "Thief", AccountID: "thief-account"}} {
+		rt, character := newCargoTestRuntime(t, true, field, cosBandTransport, true)
+		zero := int64(0)
+		character.CurrentHP = &zero
+		rt.settlePlayerDeathInDoor(testDivision, character, deathKiller{player: killer}, rt.Now().UnixMilli())
+		want := ""
+		if killer != nil {
+			want = killer.AccountID
+		}
+		ground := rt.Ground.All(testDivision)
+		if len(ground) != 1 || ground[0].LostTo != want {
+			t.Fatalf("killer %v: ground %+v, want lost to %q", killer != nil, ground, want)
 		}
 	}
 }

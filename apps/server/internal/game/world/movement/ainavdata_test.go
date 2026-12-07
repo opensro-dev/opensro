@@ -7,8 +7,9 @@ the v1.150 meshes (#1698)
 The real files are read from the generated server bundle and skip
 without game data; no route bytes are committed. Donwhang (0x8001) must
 load and match its mesh exactly; 0x8009 must be refused on its cell
-counts and keep the port's route. The parser's own checks run on a
-synthetic file built here.
+counts and keep the port's route, and the later-world three (0x8012,
+0x8013, 0x8016) must refuse the same recorded way when the root serves
+them. The parser's own checks run on a synthetic file built here.
 
 ===========================================================================
 */
@@ -16,6 +17,8 @@ package movement
 
 import (
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -24,6 +27,11 @@ import (
 const (
 	aiNavDonwhangRegion = 0x8001
 	aiNavRefusedRegion  = 0x8009
+	// The later-world recorded mismatches (#5423): Flame Mountain, the
+	// Jupiter piety boss room Di and the Jupiter hideout.
+	aiNavFlameRegion   = 0x8012
+	aiNavPietyDiRegion = 0x8013
+	aiNavHideRegion    = 0x8016
 )
 
 /*
@@ -82,6 +90,78 @@ func TestAINavDataLoadsDonwhangAndRefuses8009(t *testing.T) {
 	_, err := decodeAINavFile(aiNavRefusedRegion, length, raw, refused)
 	if err == nil || !strings.Contains(err.Error(), "route cells") {
 		t.Fatalf("0x8009 refused for %v, want a cell-count mismatch", err)
+	}
+	// #1979: this refusal is the recorded decision, logged at info level.
+	if _, known := aiNavKnownRefusal(aiNavRefusedRegion, err); !known {
+		t.Fatalf("0x8009's cell-count refusal is not the recorded mismatch: %v", err)
+	}
+}
+
+/*
+================
+TestAINavDataRefusesTheLaterWorldFilesAsRecorded
+
+#5423: the later client's Flame Mountain (0x8012), Jupiter piety boss
+room Di (0x8013) and Jupiter hideout (0x8016) route files were built
+for room meshes no shipped client carries - the dungeon files and room
+meshes a later-world root serves are that archive's own - so each
+refusal is the recorded decision, like 0x8009's. A root without the
+later-world layers holds no surfaces for these regions and has nothing
+to hold here.
+================
+*/
+func TestAINavDataRefusesTheLaterWorldFilesAsRecorded(t *testing.T) {
+	v, _, _ := dungeonValidators(t)
+	for _, region := range []uint16{aiNavFlameRegion, aiNavPietyDiRegion, aiNavHideRegion} {
+		surface := v.dungeonSpawnSurfaces[region]
+		if surface == nil {
+			t.Logf("0x%04X has no surface in this root; nothing to refuse", region)
+			continue
+		}
+		if surface.routeTable != nil {
+			t.Errorf("0x%04X's route table loaded; its blocks do not match the shipped rooms", region)
+			continue
+		}
+		length, raw := packedAINavFile(t, v, region)
+		_, err := decodeAINavFile(region, length, raw, surface)
+		if err == nil || !strings.Contains(err.Error(), "route cells") {
+			t.Errorf("0x%04X refused for %v, want a cell-count mismatch", region, err)
+			continue
+		}
+		if _, known := aiNavKnownRefusal(region, err); !known {
+			t.Errorf("0x%04X's cell-count refusal is not a recorded mismatch: %v", region, err)
+		}
+	}
+}
+
+/*
+================
+TestAINavKnownRefusalOnlyCoversTheRecordedMismatch
+
+#1979, #5423: only the recorded regions' cell-count refusals are the
+decision. The same region failing another way, or another region
+failing on cell counts, still warns.
+================
+*/
+func TestAINavKnownRefusalOnlyCoversTheRecordedMismatch(t *testing.T) {
+	cells := fmt.Errorf("block 0: 57 route cells, the mesh has 187: %w", errAINavCellMismatch)
+	for _, c := range []struct {
+		name   string
+		region uint16
+		err    error
+		known  bool
+	}{
+		{"the arena's cell counts", aiNavRefusedRegion, cells, true},
+		{"Flame Mountain's cell counts", aiNavFlameRegion, cells, true},
+		{"the piety Di room's cell counts", aiNavPietyDiRegion, cells, true},
+		{"the hideout's cell counts", aiNavHideRegion, cells, true},
+		{"the arena failing to parse", aiNavRefusedRegion, errors.New("route trailer 7, want 0"), false},
+		{"Flame Mountain failing to parse", aiNavFlameRegion, errors.New("route trailer 7, want 0"), false},
+		{"another dungeon's cell counts", aiNavDonwhangRegion, cells, false},
+	} {
+		if _, known := aiNavKnownRefusal(c.region, c.err); known != c.known {
+			t.Errorf("%s: known = %v, want %v", c.name, known, c.known)
+		}
 	}
 }
 

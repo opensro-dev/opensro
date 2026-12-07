@@ -12,14 +12,19 @@ resource identity survive the same publication contract.
 
 import { writeIntoPublicTreeSync } from "../shared/publicWrite.mjs";
 import fs from "node:fs";
-import { listTextDataShardNamesSync, readTextDataLinesSync, splitTextDataRow } from "../shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import {
+	gameTextDataExists,
+	listGameTextDataShards,
+	readGameTextDataLines,
+	splitTextDataRow
+} from "../shared/textDataIo.mjs";
 import path from "node:path";
 
 import { buildEffectRecordTable, parseSkillAniSet, parseSkillEffectSet } from "./parseSkillEffect.mjs";
 import { compileBsrVisualToGlb } from "./compileBsrVisual.mjs";
-import { dataAssetPath } from "../shared/jmxAssetIO.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
-import { publicRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { dataAssetExists } from "../shared/jmxAssetIO.mjs";
+import { publicRoot } from "../world/paths.mjs";
 import {
 	claimResourceOutput,
 	finalizeResourceGlbManifest,
@@ -27,7 +32,8 @@ import {
 	resourceGlbOutput
 } from "./resourceGlbOutput.mjs";
 
-const skillEffectPath = path.join( retailTextdataRoot, "skilleffect.txt" );
+// Game path of the native skilleffect source, read in place (#5294).
+const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
 const outputRoot = path.join( publicRoot, "assets", "skillfx" );
 
 /*
@@ -38,8 +44,8 @@ Keep stationary-object admission independent of the full cast-effect catalog.
 The shared native join still owns aliases and version-local skill identities.
 ================
 */
-export function collectSkillObjectResources( textdataDir = retailTextdataRoot, sourcePath = skillEffectPath ) {
-	const { table } = buildEffectRecordTable( textdataDir, sourcePath );
+export function collectSkillObjectResources( folder = TEXTDATA_FOLDER, sourcePath = SKILL_EFFECT_GAME_PATH ) {
+	const { table } = buildEffectRecordTable( folder, sourcePath );
 	const objects = {};
 	for ( const [id, entry] of Object.entries( table ) ) {
 		// A Basic_Original alias (917240) draws its original's record.
@@ -57,7 +63,7 @@ collectSkillStageBsrPaths
 cast stages loses stationary objects even when their casting effect exists.
 ================
 */
-export function collectSkillStageBsrPaths( sourcePath = skillEffectPath ) {
+export function collectSkillStageBsrPaths( sourcePath = SKILL_EFFECT_GAME_PATH ) {
 	const paths = new Set();
 	for ( const rows of parseSkillEffectSet( sourcePath ).values() ) {
 		for ( const row of rows ) {
@@ -79,10 +85,10 @@ collectThrownWeaponResources
 avatar-bound attachment models do not preserve that independent identity.
 ================
 */
-export function collectThrownWeaponResources( textdataDir = retailTextdataRoot ) {
+export function collectThrownWeaponResources( folder = TEXTDATA_FOLDER ) {
 	const resources = {};
-	for ( const file of listTextDataShardNamesSync( textdataDir, /^itemdata.*\.txt$/i ) ) {
-		for ( const line of readTextDataLinesSync( path.join( textdataDir, file ) ) ) {
+	for ( const file of listGameTextDataShards( folder, /^itemdata.*\.txt$/i ) ) {
+		for ( const line of readGameTextDataLines( `${folder}/${file}` ) ) {
 			const c = splitTextDataRow( line );
 			// All shipped kind-5 stages are CH spear-shoot actions, accepting spear
 			// and glaive (TypeID4 4/5). Include every rarity and degree, not crowd rolls.
@@ -107,14 +113,14 @@ Missing source models remain explicit errors in that manifest.
 ================
 */
 export async function buildSkillStageModelAssets() {
-	if ( !fs.existsSync( skillEffectPath ) ) {
-		console.warn( `[skill-stage-models] source missing (${skillEffectPath}) - skipping` );
+	if ( !gameTextDataExists( SKILL_EFFECT_GAME_PATH ) ) {
+		console.warn( `[skill-stage-models] source missing (${SKILL_EFFECT_GAME_PATH}) - skipping` );
 		return { written: false, built: 0, referenced: 0 };
 	}
 
 	const weapons = collectThrownWeaponResources();
 	const movers = new Set();
-	for ( const rows of parseSkillEffectSet( skillEffectPath ).values() ) {
+	for ( const rows of parseSkillEffectSet( SKILL_EFFECT_GAME_PATH ).values() ) {
 		for ( const row of rows ) {
 			if ( row.scripts?.[0] === "SCT_MOVER" && row.objectResourcePath ) {
 				movers.add( row.objectResourcePath );
@@ -131,7 +137,6 @@ export async function buildSkillStageModelAssets() {
 	fs.mkdirSync( outputRoot, { recursive: true } );
 
 	for ( const resourcePath of references ) {
-		const source = dataAssetPath( resourcePath );
 		const output = resourceGlbOutput( resourcePath, {
 			namespace: "skillfx",
 			publicAssetsRoot: path.join( publicRoot, "assets" )
@@ -139,8 +144,8 @@ export async function buildSkillStageModelAssets() {
 		claimResourceOutput( outputOwners, resourcePath, output.publicPath );
 		const { publicPath, diskPath } = output;
 		const entry = { bsr: resourcePath, glb: publicPath };
-		if ( !fs.existsSync( source ) ) {
-			entry.error = "not present in Data_extracted";
+		if ( !dataAssetExists( resourcePath ) ) {
+			entry.error = "not present in Data";
 			models[resourcePath] = entry;
 			absent += 1;
 			console.warn( `[skill-stage-models] SKIP ${resourcePath} (${entry.error})` );
@@ -204,8 +209,4 @@ export async function buildSkillStageModelAssets() {
 	}
 	console.log( `[skill-stage-models] manifest -> ${manifestPath} (${built}/${references.length})` );
 	return { written: true, built, referenced: references.length, absent, manifestPath };
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	await buildSkillStageModelAssets();
 }

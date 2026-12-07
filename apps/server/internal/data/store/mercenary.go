@@ -14,6 +14,7 @@ import (
 	"database/sql"
 	"errors"
 	"math/bits"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 
@@ -43,7 +44,7 @@ func (door storeGuildDoor) UpdateMercenaryOwner(division string, c *domain.Chara
 			return false
 		}
 		var raw string
-		err := s.db.QueryRow("SELECT record FROM alliances WHERE division = ? AND alliance_id = ?", division, id).Scan(&raw)
+		err := s.syncDBLocked().QueryRow("SELECT record FROM alliances WHERE division = ? AND alliance_id = ?", division, id).Scan(&raw)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			log.WithError(err).Error("mercenary union lookup failed")
 			return false
@@ -57,11 +58,12 @@ func (door storeGuildDoor) UpdateMercenaryOwner(division string, c *domain.Chara
 			context.UnionMaster = alliance.Guilds[0] == id
 		}
 	}
+	s.beginDoorLocked(c)
 	if !update(context) {
+		s.abandonDoorLocked()
 		return false
 	}
-	s.changes.characters[c] = true
-	s.commitLocked("mercenary-summon")
+	s.finishDoorLocked("mercenary-summon", false, []*domain.Character{c})
 	return true
 }
 
@@ -69,7 +71,7 @@ func (door storeGuildDoor) UpdateMercenaryOwner(division string, c *domain.Chara
 ================
 PurchaseMercenaryAttribute
 
-5C7900 checks guild, level, master, gold and GP in that order, before testing
+The server's mercenary attribute purchase checks guild, level, master, gold and GP in that order, before testing
 the current flags. One store commit owns the guild flag and both debits.
 The returned byte is the native guild notice reason (zero means committed).
 ================
@@ -110,18 +112,23 @@ func (door storeGuildDoor) PurchaseMercenaryAttribute(division string, actorID i
 	} else {
 		guild.Byte10 = 0
 	}
+	s.beginDoorLocked(actor)
 	remaining := *actor.Gold - gold
 	actor.Gold = &remaining
 	guild.GP -= gp
+	// The attribute is a guild-soldier spend with no closer v1.696
+	// category: misc (domain/guild_gp_history.go, #3917).
+	s.noteGuildGPHistoryLocked(division, id, domain.GuildGPHistoryEntry{
+		CharacterID: actorID, Name: actor.Name, Amount: gp,
+		Category: domain.GuildGPHistoryEtc, AtMs: time.Now().UnixMilli()})
 	s.guilds[division][id] = guild
-	s.changes.guilds[guildKey{division: division, guildID: id}] = true
-	s.changes.characters[actor] = true
-	// 5C99A0 refreshes only the requester; 4FDC70 skips dead/unspawned actors.
+	s.markGuildLocked(guildKey{division: division, guildID: id})
+	// The server refreshes only the requester and skips dead/unspawned actors.
 	for _, pet := range actor.Mercenaries {
 		if pet != nil && pet.Summoned && pet.CurrentHP > 0 {
 			pet.MercenaryAttributes = guild.Byte10
 		}
 	}
-	s.commitLocked("mercenary-attribute")
+	s.finishDoorLocked("mercenary-attribute", false, []*domain.Character{actor})
 	return domain.GuildSnapshot{Guild: guild, Members: members}, 0
 }

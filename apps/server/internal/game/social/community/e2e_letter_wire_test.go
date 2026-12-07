@@ -81,6 +81,7 @@ func startLetterServer(t *testing.T, dir string, seeds []*enterworld.Character) 
 		authority.MutateCharacter(c, label, fn)
 	}
 	deps.Letters = authority.Letters()
+	deps.Guilds = authority.Guilds()
 
 	srv, err := transport.NewServer(transport.Config{
 		WTAddr:            "127.0.0.1:0",
@@ -95,9 +96,7 @@ func startLetterServer(t *testing.T, dir string, seeds []*enterworld.Character) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.Hub.SetHelloAuth(func([]byte) (transport.AdmissionIdentity, error) {
-		return transport.AdmissionIdentity{AccountID: "test-account", ShardID: "global-official"}, nil
-	})
+	srv.Hub.SetHelloAuth(entryauth.UniqueAccountHelloAuth())
 	entryauth.NewAuthenticatedSessionFixture(t, srv.Hub)
 	directory := presence.NewDirectory(srv.Hub)
 	deps.CommunitySeedFramesFor = community.SeedFramesFunc(directory, deps.Letters)
@@ -228,10 +227,16 @@ func TestLetterLaneEndToEndOverWire(t *testing.T) {
 	}
 	packedTime := mailbox[0].PackedReceiveTime
 
-	// Refusal arms stay silent and the mailbox untouched: a body past
-	// the 0x100 edit cap, then an unknown receiver.
+	// Refusals leave the mailbox untouched. A body past the 0x100 edit
+	// cap is the client's own gate: silent, which the drained queue
+	// proves. An unknown receiver is a server-side truth: the 0xB261
+	// result-2 answer names the unknown-user row.
 	sendFrame(t, connAsh, community.OpLetterSendRequest, letterSendRequest(letterE2EReceiver, strings.Repeat("x", community.LetterBodyMaxBytes+1)))
+	gameReadyBarrier(t, connAsh, "post-cap-refusal")
 	sendFrame(t, connAsh, community.OpLetterSendRequest, letterSendRequest("Nobody", "hello?"))
+	if got := expectFrame(t, connAsh, community.OpLetterSendAckAnswer, "unknown-receiver refusal"); !bytes.Equal(got, []byte{0x02, 0x0d}) {
+		t.Fatalf("0xB261 refusal payload = % X, want [02 0D]", got)
+	}
 	gameReadyBarrier(t, connAsh, "post-refusals")
 	if got := first.authority.Letters().Mailbox(e2eDivision, beeID); len(got) != 1 {
 		t.Fatalf("mailbox after refusals = %d letter(s), want 1", len(got))

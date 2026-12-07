@@ -18,6 +18,7 @@ import type { CharacterActor, CharacterModel } from "@/engine/contracts/characte
 import type { PortraitPart, PortraitSource } from "@/engine/contracts/portrait";
 import { isCharacterAnimationExtension } from "@/engine/foundation/animation/character-render-plan";
 import type { GeometryCommands, ImageCommands, GeometryDraw } from "../internal/gpu-contract";
+import { sameValue } from "@/engine/foundation/world/record-identity";
 
 const DEFAULT_PREVIEW_YAW = 0.100000001;
 const PORTRAIT_PITCH = 0.2;
@@ -26,6 +27,10 @@ const PREVIEW_NEAR = 0.01;
 const PREVIEW_FAR = 500000;
 const DOLL_ASPECT = 176 / 318;
 const EMPTY_DRAWS: readonly GeometryDraw[] = Object.freeze( [] );
+// Worn glows whose start the doll remembers. A glow missing for a frame (the
+// world's particle budget, a program still loading) keeps its start; past this
+// many, the ones not shown this frame are forgotten.
+const MAX_GLOW_BIRTHS = 64;
 // Actor fields the HUD preview replaces; the rest decide what is drawn.
 const OVERRIDDEN_ROOT = new Set( [
 	"animationLod",
@@ -40,37 +45,6 @@ const OVERRIDDEN_ROOT = new Set( [
 	"scale"
 ] );
 const OVERRIDDEN_CHILD = new Set( [ "pose", "time", "opacity", "layers", "animationLod", "modelAnimation" ] );
-
-/*
-================
-sameValue
-
-Structural equality of plain actor data (numbers, strings, arrays, typed
-arrays, plain objects). Snapshots are owned deep copies, so an in-place
-edit of a source snapshot can never hide behind shared identity.
-================
-*/
-function sameValue( a: unknown, b: unknown, skip?: ReadonlySet<string> ): boolean {
-	if ( Object.is( a, b ) ) return true;
-	if ( typeof a !== "object" || typeof b !== "object" || a === null || b === null ) return false;
-	if ( ArrayBuffer.isView( a ) || ArrayBuffer.isView( b ) ) {
-		if ( !ArrayBuffer.isView( a ) || !ArrayBuffer.isView( b ) || a.constructor !== b.constructor ) return false;
-		const x = a as unknown as ArrayLike<number>, y = b as unknown as ArrayLike<number>;
-		if ( x.length !== y.length ) return false;
-		for ( let i = 0; i < x.length; i++ ) if ( !Object.is( x[i], y[i] ) ) return false;
-		return true;
-	}
-	if ( Array.isArray( a ) !== Array.isArray( b ) ) return false;
-	const x = a as Record<string, unknown>, y = b as Record<string, unknown>;
-	let count = 0;
-	for ( const key in x ) {
-		if ( skip?.has( key ) || x[key] === undefined ) continue;
-		count++;
-		if ( !sameValue( x[key], y[key] ) ) return false;
-	}
-	for ( const key in y ) if ( !skip?.has( key ) && y[key] !== undefined ) count--;
-	return count === 0;
-}
 
 // Synchronous GPU projection. Model/bitmap lifetime stays with world characters;
 // this owner owns only its pose, preview geometry and texture uploads.
@@ -113,6 +87,15 @@ export function createPortrait(
 
 		/*
 		================
+		takeDegradations
+
+		The snapshot owner's non-fatal fault reports since the last take.
+		================
+		*/
+		takeDegradations(): import("@/engine/contracts/network").Degradation[];
+
+		/*
+		================
 		invalidate
 
 		Release device-bound preview handles while preserving the borrowed source.
@@ -134,6 +117,8 @@ export function createPortrait(
 	// The doll clock: seconds the doll has been drawn since its model or gid last
 	// changed, and the frame time it last advanced to (undefined while at rest).
 	let drawn = 0, drawnAt: number | undefined;
+	// The doll clock at which each worn glow (by gid) first showed, and on which model.
+	const glowBirths = new Map<number, { readonly model: string; readonly birth: number; }>();
 	let borrowed: readonly PortraitPart[] = [];
 	let empty = true;
 	// The retained HUD result: owned copies of every input that decides the
@@ -260,6 +245,7 @@ export function createPortrait(
 			if ( bodyChanged || identity !== value.actor.gid ) {
 				drawn = 0;
 				drawnAt = undefined;
+				glowBirths.clear();
 				identity = value.actor.gid;
 				if ( bodyChanged ) {
 					preview.actors( [] );
@@ -281,6 +267,22 @@ export function createPortrait(
 				if ( drawnAt !== undefined ) drawn += Math.max( 0, seconds - drawnAt );
 				drawnAt = seconds;
 			}
+			// A worn glow is a fresh attachment (ApplyWeaponGlow 8EA960) whose
+			// effect starts at its own zero. Handed the doll's age instead, a glow
+			// equipped late replayed that whole age in one frame. Wearing an item
+			// again gives its glow new gids (model-emission.ts), so a gid that
+			// skipped frames is the same glow and keeps its start.
+			for ( const child of value.children ?? [] ) {
+				if ( !child.effect ) continue;
+				const known = glowBirths.get( child.actor.gid );
+				if ( known?.model !== child.actor.model ) {
+					glowBirths.set( child.actor.gid, { model: child.actor.model, birth: drawn } );
+				}
+			}
+			if ( glowBirths.size > MAX_GLOW_BIRTHS ) {
+				const shown = new Set( (value.children ?? []).map( child => child.actor.gid ) );
+				for ( const gid of glowBirths.keys() ) if ( !shown.has( gid ) ) glowBirths.delete( gid );
+			}
 			const actor: CharacterActor = {
 				...value.actor,
 				animationLod: undefined,
@@ -301,7 +303,7 @@ export function createPortrait(
 				...(value.children ?? []).map( child => ({
 					...child.actor,
 					pose: actor.pose,
-					time: actor.time,
+					time: Math.max( 0, actor.time - (glowBirths.get( child.actor.gid )?.birth ?? 0) ),
 					opacity: 1,
 					layers: undefined,
 					animationLod: undefined,
@@ -368,6 +370,16 @@ export function createPortrait(
 		*/
 		pause() {
 			drawnAt = undefined;
+		},
+		/*
+		================
+		takeDegradations
+
+		The preview snapshot owner's held-clock reports since the last take.
+		================
+		*/
+		takeDegradations() {
+			return preview.takeDegradations();
 		},
 		/*
 		================

@@ -12,6 +12,7 @@ import (
 	"encoding/binary"
 	"reflect"
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
@@ -131,7 +132,7 @@ func TestHandleItemUseConsumesPotionRecoversHPAndAnswersNativeBurst(t *testing.T
 		wire.EncodeItemUseSuccess(21, 1, 0x08EC); !reflect.DeepEqual(got, want) {
 		t.Fatalf("0xB5BD = % X, want % X", got, want)
 	}
-	// 49AA70 sizes 125 HP; 49A5B0 credits 25 now and queues four steps.
+	// The reference server sizes 125 HP, credits 25 now and queues four steps.
 	if character.CurrentHP == nil || *character.CurrentHP != 65 {
 		t.Fatalf("CurrentHP = %v, want first-pulse HP 65", character.CurrentHP)
 	}
@@ -308,7 +309,7 @@ func TestCosMountAndMountedAttackShareAuthorityOnlyAfterCosGates(t *testing.T) {
 ================
 TestMountedAttackOrderNeverMakesTheRiderFight
 
-4D2200 hands the attack order to the vehicle's AI (event 0x19). A rider on a
+The reference server hands the attack order to the vehicle's AI (event 0x19). A rider on a
 horse or transport never swings its own weapon from the saddle: no strike,
 no attack intent, whatever the rider carries (a bow included).
 ================
@@ -349,7 +350,7 @@ func TestMountedAttackOrderNeverMakesTheRiderFight(t *testing.T) {
 ==================
 TestCosSummonDoesNotFabricateABoardWindow
 
-A COS summoner never drives the kind-3 board slot: sub_6E6E00 reads Param1
+A COS summoner never drives the kind-3 board slot: client 6E6E00 reads Param1
 as SECONDS and a summoner's Param1 is MINUTES (ITEM_COS_P_EXTENSION_1D
 carries 1440 for one day). The v1.150 family that satisfies the contract is
 ITEM_MALL_PET_SKILL_*, raised on use below, so a summon must not fabricate a
@@ -384,7 +385,7 @@ func TestCosSummonDoesNotFabricateABoardWindow(t *testing.T) {
 	}
 }
 
-// ITEM_MALL_PET_SKILL_* authors Param1 in seconds, as 6E6E00 expects.
+// ITEM_MALL_PET_SKILL_* authors Param1 in seconds, as client 6E6E00 expects.
 /*
 ================
 petSkillSource
@@ -471,7 +472,7 @@ func TestPetSkillItemRaisesTheKind3WindowOnlyWithALivePet(t *testing.T) {
 	if spent := petSkillWindowRemaining(character.PetSkillWindows[0], rt.Now().UnixMilli()+1800_000); spent != 0 {
 		t.Fatalf("spent remaining = %d", spent)
 	}
-	// The same item restarts its own row; sub_6E6150 keys on kind and id.
+	// The same item restarts its own row; client 6E6150 keys on kind and id.
 	character.PetSkillWindows = upsertPetSkillWindow(character.PetSkillWindows, 24001, "ITEM_MALL_PET_SKILL_COLD", 5)
 	if len(character.PetSkillWindows) != 1 || character.PetSkillWindows[0].EndUnixMs != 5 {
 		t.Fatalf("restart replaced the wrong row: %+v", character.PetSkillWindows)
@@ -482,8 +483,8 @@ func TestPetSkillItemRaisesTheKind3WindowOnlyWithALivePet(t *testing.T) {
 	}
 }
 
-// 49B710 consumes a potion into a full gauge: only both amounts <= 0 is a
-// refusal, and 4EF450 clamps the recovery to the maximum.
+// The reference server consumes a potion into a full gauge: only both amounts <= 0 is a
+// refusal, and the recovery is clamped to the maximum.
 /*
 ================
 TestHandleItemUseConsumesIntoAFullGauge
@@ -508,7 +509,7 @@ func TestHandleItemUseConsumesIntoAFullGauge(t *testing.T) {
 ==================
 TestComputePotionAmountFollowsNative
 
-49AA70 against independently computed values: the absolute arm scales by
+The reference server's recovery amount against independently computed values: the absolute arm scales by
 (stat/416+1) * 1.02^(level-1); the percentage arm multiplies the maximum by
 the float32 fraction; a nonzero absolute param wins over percentages.
 ==================
@@ -544,7 +545,7 @@ func TestComputePotionAmountFollowsNative(t *testing.T) {
 TestQuestToolSpendsItsOwnRowAfterAGrant
 
 A quest tool's handler may grant its result before the tool is spent
-(the warehouse amulets, 895BC0); the spend finds the used row by its slot
+(the warehouse amulets); the spend finds the used row by its slot
 even when the grant moved it in the inventory slice.
 ================
 */
@@ -576,5 +577,79 @@ func TestQuestToolSpendsItsOwnRowAfterAGrant(t *testing.T) {
 	}
 	if used != 1 || granted != 1 {
 		t.Fatalf("tool stack %d and grant %d, want 1 and 1: %+v", used, granted, character.MissionInventory)
+	}
+}
+
+/*
+================
+TestHandleItemUseRefusedWhileInteractingWithAStall
+
+The native use door answers 01:35 while the character interacts with
+a stall, as its keeper or as a visitor, before the item is read; the
+refused use consumes nothing. Once the stall interaction ends the
+same use goes through. (An open exchange is a different interaction
+state and keeps its uses; that door is pinned by the exchange seats.)
+================
+*/
+func TestHandleItemUseRefusedWhileInteractingWithAStall(t *testing.T) {
+	potions := func(c *enterworld.Character) {
+		hp := int64(40)
+		c.CurrentHP = &hp
+		c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{
+			Slot: 21, RefObjID: 3630, Codename: "ITEM_ETC_HP_POTION_01",
+			TypeFlags: wire.PackTypeFlags(3, 3, 1, 1), VarianceBits: "0", StackCount: 2,
+		})
+	}
+	refused := func(rt *Runtime, c *enterworld.Character) {
+		t.Helper()
+		before := c.Snapshot()
+		result := rt.HandleItemUse(testDivision, c, []byte{21, 0xEC, 0x08})
+		if len(result.Frames) != 1 || !reflect.DeepEqual(
+			result.Frames[0].Payload,
+			wire.EncodeItemUseError(wire.ErrCodeCantUseItemWhileInteract),
+		) {
+			t.Fatalf("use while interacting = %+v", result.Frames)
+		}
+		if !reflect.DeepEqual(before.MissionInventory, c.MissionInventory) {
+			t.Fatal("refused use changed the bag")
+		}
+	}
+
+	keeper := testCharacter()
+	potions(keeper)
+	rt, _ := newTestRuntime(keeper, testItems())
+	if err := rt.Stalls.Open(testDivision, keeper.Name, "stall", 0); err != nil {
+		t.Fatal(err)
+	}
+	refused(rt, keeper)
+	rt.Stalls.Close(testDivision, keeper.Name)
+	if result := rt.HandleItemUse(testDivision, keeper, []byte{21, 0xEC, 0x08}); len(result.Frames) == 0 ||
+		result.Frames[0].Payload[0] != 1 {
+		t.Fatalf("use after the stall closed = %+v", result.Frames)
+	}
+
+	host := testCharacter()
+	visitor := testCharacter()
+	visitor.ID, visitor.Name = 4, "peer"
+	potions(visitor)
+	rt2 := NewRuntime(&enterworld.Deps{
+		Characters: enterworld.StaticCharacterSource{testDivision: {host, visitor}},
+		Items:      testItems(),
+		NpcSpawns:  enterworld.NpcSpawnConfig{Roster: simulation.DefaultNpcRoster()},
+	}, nil)
+	rt2.Now = (&fakeClock{now: time.UnixMilli(1_000_000)}).Now
+	if err := rt2.Stalls.Open(testDivision, host.Name, "stall", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rt2.Stalls.Enter(testDivision, visitor.Name, host.Name); err != nil {
+		t.Fatal(err)
+	}
+	refused(rt2, visitor)
+	if _, err := rt2.Stalls.Leave(testDivision, visitor.Name); err != nil {
+		t.Fatal(err)
+	}
+	if result := rt2.HandleItemUse(testDivision, visitor, []byte{21, 0xEC, 0x08}); len(result.Frames) == 0 ||
+		result.Frames[0].Payload[0] != 1 {
+		t.Fatalf("use after leaving the stall = %+v", result.Frames)
 	}
 }

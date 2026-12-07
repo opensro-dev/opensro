@@ -12,9 +12,13 @@ import type { CharacterActor } from "@/engine/contracts/character";
 import type { EntityState } from "@/engine/contracts/world";
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { Renderer, FrameWork } from "@/engine/contracts/runtime";
+import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
+import type { FrameClocks, Republisher } from "@/engine/foundation/animation/actor-clock";
+import { dressedAvatars } from "@/engine/foundation/gameplay/avatar-socket";
+import { visualChangeAvatars } from "@/engine/foundation/animation/visual-changes";
 import type { DressCatalog, WornItem } from "@/engine/foundation/animation/equipment-appearance";
 import type { SkillLookup } from "@/engine/foundation/ui/buff-viewer";
-import type { Resource, PresentationOutput, PresentationDisappear } from "./internal/presentation-contract";
+import type { FadeFrame, Resource, PresentationOutput, PresentationDisappear } from "./internal/presentation-contract";
 import { advanceCharacterFade } from "@/engine/foundation/animation/character-fade";
 import {
 	concealmentState,
@@ -24,7 +28,11 @@ import {
 } from "@/engine/foundation/gameplay/concealment";
 import { partyMembers, partyPortraitGid } from "@/engine/foundation/ui/party-overlay";
 import { radians } from "@/engine/foundation/math/angles";
-import { CHARACTER_ACTORS } from "@/engine/foundation/animation/character-budget";
+import {
+	CHARACTER_ACTORS,
+	MODEL_PARTICLE_ACTORS,
+	RENDERED_ACTORS
+} from "@/engine/foundation/animation/character-budget";
 import { disappearActor } from "@/engine/foundation/animation/disappear";
 import { hiddenSilkCos } from "@/engine/foundation/ui/name-visibility";
 import type { ModelParticle } from "@/engine/foundation/animation/model-particles";
@@ -106,6 +114,10 @@ VisibilityFrame
 interface VisibilityFrame {
 	readonly entities: readonly EntityState[];
 	readonly next: Map<number, CharacterActor>;
+	readonly clocks: FrameClocks;
+	// The presenter's held copies (actor-clock.ts createRepublisher): a
+	// fade or hide whose value holds publishes the same copy again.
+	readonly republish: Republisher;
 	readonly local: EntityState | undefined;
 	readonly gameplay: GameplayState | null;
 	readonly seconds: number;
@@ -122,7 +134,8 @@ Keep body status, party concealment and camera fade in their original order.
 ================
 */
 export function applyCharacterVisibility( frame: VisibilityFrame, output: CameraOutput ) {
-	const { entities, next, local, gameplay, seconds, cameraPitch, concealmentSkills, entityLod } = frame;
+	const { entities, next, clocks, republish, local, gameplay, seconds, cameraPitch, concealmentSkills, entityLod } =
+		frame;
 	// 85EC00 sets body state 4's alpha 0x50 on the model and its mount,
 	// but 85D890 runs on every update of every character except the
 	// local player (CICUser/CICCos_OnUpdate) and restores 0xFF unless
@@ -130,7 +143,9 @@ export function applyCharacterVisibility( frame: VisibilityFrame, output: Camera
 	// local player's own model, and 6/7 follow concealment.ts.
 	for ( const entity of entities ) {
 		const actor = next.get( entity.gid );
-		if ( actor?.opacity !== undefined ) next.set( entity.gid, { ...actor, opacity: undefined } );
+		if ( actor?.opacity !== undefined ) {
+			next.set( entity.gid, republish( actor, { opacity: undefined }, clocks ) );
+		}
 	}
 	// 866B90 (CICPlayer_OnUpdate): when camera fade is not transitioning,
 	// body 4 (0x866BD1..0x866BF5) or an active hide effect on body 6/7 via
@@ -145,7 +160,7 @@ export function applyCharacterVisibility( frame: VisibilityFrame, output: Camera
 		localTranslucent = localBody === 4 || localConcealed;
 	if ( local && localTranslucent ) {
 		const actor = next.get( local.gid );
-		if ( actor ) next.set( local.gid, { ...actor, opacity: seenAlpha() } );
+		if ( actor ) next.set( local.gid, republish( actor, { opacity: seenAlpha() }, clocks ) );
 	}
 	if (
 		entities.some( e => e.gid !== local?.gid && (e.appearanceState?.[2] === 6 || e.appearanceState?.[2] === 7) )
@@ -171,7 +186,9 @@ export function applyCharacterVisibility( frame: VisibilityFrame, output: Camera
 			);
 			const alpha = concealmentAlpha( state, party.has( entity.name ) );
 			const actor = next.get( entity.gid );
-			if ( actor && alpha !== undefined ) next.set( entity.gid, { ...actor, opacity: alpha } );
+			if ( actor && alpha !== undefined ) {
+				next.set( entity.gid, republish( actor, { opacity: alpha }, clocks ) );
+			}
 		}
 	}
 	if ( local ) {
@@ -190,7 +207,7 @@ export function applyCharacterVisibility( frame: VisibilityFrame, output: Camera
 		// after it finishes, the body-4 or 85CBD0 concealment branch restores alpha 0x50.
 		const actor = next.get( local.gid );
 		if ( actor && (transition || !localTranslucent) ) {
-			next.set( local.gid, { ...actor, opacity: alpha } );
+			next.set( local.gid, republish( actor, { opacity: alpha }, clocks ) );
 		}
 	} else output.cameraFade = null;
 }
@@ -264,6 +281,8 @@ EmissionFrame
 interface EmissionFrame {
 	readonly entities: readonly EntityState[];
 	readonly next: Map<number, CharacterActor>;
+	readonly clocks: FrameClocks;
+	readonly republish: Republisher;
 	readonly seconds: number;
 	readonly hideSilkCos: boolean;
 	readonly particleHolders: { actor: CharacterActor; particles: readonly ModelParticle[]; }[];
@@ -283,11 +302,7 @@ interface EmissionBindings {
 	readonly animationEmission: ReturnType<typeof createAnimationEmission>;
 	readonly scenery: ReturnType<typeof createSceneryEmission>;
 	readonly entityLod: { fraction( gid: number ): number; };
-	readonly applySpawnFades: (
-		entities: readonly EntityState[],
-		next: Map<number, CharacterActor>,
-		seconds: number
-	) => void;
+	readonly applySpawnFades: ( entities: readonly EntityState[], frame: FadeFrame ) => void;
 }
 
 /*
@@ -295,43 +310,66 @@ interface EmissionBindings {
 presentEmission
 
 Opacity and holder replacement precede particle publication, as in the parent.
+The model particles (a Seal item's glow, a garment's ambient set) take, in
+holder order (the local player first, then nearest first,
+character-selection.ts), their own MODEL_PARTICLE_ACTORS plus whatever the
+scene leaves free, up to RENDERED_ACTORS in all. A crowd and its loot fill the
+scene's CHARACTER_ACTORS and used to leave them no slot at all; a sparse scene
+still shows every glow, as before the reserved room. What follows them
+shares the scene's room, less the glows that spilled into it. Returns how
+many model particles sit outside the scene's room (at most
+MODEL_PARTICLE_ACTORS; publishCharacters leaves them out of it too).
 ================
 */
-export function presentEmission( frame: EmissionFrame, bindings: EmissionBindings ) {
-	const { entities, next, seconds, hideSilkCos, particleHolders, animationHolders, frameWork } = frame;
+export function presentEmission( frame: EmissionFrame, bindings: EmissionBindings ): number {
+	const { entities, next, clocks, republish, seconds, hideSilkCos, particleHolders, animationHolders, frameWork } =
+		frame;
 	const { resources, renderer, modelEmission, animationEmission, scenery, entityLod, applySpawnFades } = bindings;
 	for ( const entity of entities ) {
 		if ( hiddenSilkCos( entity, hideSilkCos ) ) {
 			const actor = next.get( entity.gid );
-			if ( actor ) next.set( entity.gid, { ...actor, opacity: 0 } );
+			if ( actor ) next.set( entity.gid, republish( actor, { opacity: 0 }, clocks ) );
 		}
 	}
-	applySpawnFades( entities, next, seconds );
+	applySpawnFades( entities, { next, clocks, seconds } );
 	for ( const holder of particleHolders ) holder.actor = next.get( holder.actor.gid )!;
+	let modelParticles = 0;
 	for (
 		const actor of modelEmission.step(
 			particleHolders,
 			seconds,
 			resources.ready,
-			CHARACTER_ACTORS - next.size,
-			gid => frameWork?.level() && next.get( gid )?.animationLod?.optional ? 1 : entityLod.fraction( gid )
+			RENDERED_ACTORS - next.size,
+			gid => frameWork?.level() && next.get( gid )?.animationLod?.optional ? 1 : entityLod.fraction( gid ),
+			clocks
 		)
-	) next.set( actor.gid, actor );
+	) {
+		next.set( actor.gid, actor );
+		modelParticles++;
+	}
+	// Only the reserved share stands outside the scene's room; glows past it
+	// took free scene slots, so what follows counts them.
+	const reserved = Math.min( modelParticles, MODEL_PARTICLE_ACTORS );
 	for ( const holder of animationHolders ) holder.actor = next.get( holder.actor.gid )!;
 	for (
 		const actor of animationEmission.step(
 			animationHolders,
 			seconds,
 			resources.ready,
-			CHARACTER_ACTORS - next.size,
+			CHARACTER_ACTORS - (next.size - reserved),
 			renderer.presentationNight?.() ?? true,
 			( gid, actor ) => {
 				if ( !actor ) return renderer.characterParticleSnapshot( gid );
-				const matrix = renderer.characterMatrix( [ ...next.values(), actor ], gid );
+				// The matrix resolves this holder through its own attachment
+				// chain; spreading the whole actor table into the query (plus
+				// the holder, per emission, per frame) rebuilt the resolver's
+				// gid index over every actor for one row it reads.
+				const matrix = renderer.characterMatrix( actorQueryRows( next, [ actor ], clocks ), gid );
 				return matrix ? { matrix, regionId: actor.pose.regionId } : null;
 			},
 			gid => renderer.characterParticleTime?.( gid ),
-			path => resources.duration( path, "effect" )
+			path => resources.duration( path, "effect" ),
+			clocks
 		)
 	) next.set( actor.gid, actor );
 	for (
@@ -339,9 +377,10 @@ export function presentEmission( frame: EmissionFrame, bindings: EmissionBinding
 			renderer.scenery?.() ?? null,
 			seconds,
 			resources.ready,
-			CHARACTER_ACTORS - next.size
+			CHARACTER_ACTORS - (next.size - reserved)
 		)
 	) next.set( actor.gid, actor );
+	return reserved;
 }
 
 /*
@@ -353,8 +392,13 @@ interface PortraitFrame {
 	readonly local: EntityState | undefined;
 	readonly gameplay: GameplayState | null;
 	readonly next: Map<number, CharacterActor>;
+	readonly clocks: FrameClocks;
+	readonly republish: Republisher;
 	readonly seconds: number;
 	readonly blindHeld: boolean;
+	// The model particles presentEmission published into next: outside
+	// the scene's room.
+	readonly modelParticles: number;
 }
 
 /*
@@ -389,25 +433,42 @@ Borrow only the mall mannequin operations this publication phase consumes.
 interface PortraitBindings {
 	readonly renderer: Pick<
 		Renderer,
-		"setCharacterAssembly" | "setCharacterActors" | "vHidesCompanions"
+		"setCharacterAssembly" | "setCharacterActors" | "vHidesCompanions" | "enchantSparks"
 	>;
 	readonly resources: PortraitResources;
-	readonly mallPreview: {
+	readonly portraitEmission: Pick<ReturnType<typeof createModelEmission>, "step">;
+	readonly mallPreview: MannequinLane & {
 		skin(): { model: number; shape: number; } | null;
-		step(
-			frame: {
-				resource: Resource;
-				dress: DressCatalog;
-				equipment: readonly WornItem[];
-				avatars: readonly { readonly refObjId: number; }[];
-				seconds: number;
-				source?: CharacterActor;
-				shape?: number;
-			},
-			resources: Pick<PortraitResources, "ready" | "plan">,
-			renderer: Pick<Renderer, "setCharacterAssembly">
-		): readonly CharacterActor[];
 	};
+	// Port-only (SRO_NASRUN, #4407): the inventory doll's costume-free clone.
+	readonly costumeDoll: MannequinLane & {
+		request( items: readonly number[] | null ): void;
+	};
+}
+
+/*
+================
+MannequinLane
+
+A dressed clone of the player (mall-preview.ts createMallPreview).
+================
+*/
+interface MannequinLane {
+	glow(): { actor: CharacterActor; particles: readonly ModelParticle[]; } | null;
+	step(
+		frame: {
+			resource: Resource;
+			dress: DressCatalog;
+			equipment: readonly WornItem[];
+			avatars: readonly { readonly refObjId: number; }[];
+			seconds: number;
+			source?: CharacterActor;
+			shape?: number;
+			gid?: number;
+		},
+		resources: Pick<PortraitResources, "ready" | "plan">,
+		renderer: Pick<Renderer, "setCharacterAssembly" | "enchantSparks">
+	): readonly CharacterActor[];
 }
 
 /*
@@ -419,13 +480,13 @@ Portraits share admission but do not enter the world actor map.
 */
 export function publishCharacters(
 	frame: PortraitFrame,
-	output: Pick<PresentationOutput, "displayed">,
+	output: Pick<PresentationOutput, "displayed" | "displayedClocks">,
 	published: PortraitCatalog,
 	bindings: PortraitBindings
 ) {
-	const { local, gameplay, next, seconds, blindHeld } = frame;
+	const { local, gameplay, next, seconds, blindHeld, modelParticles } = frame;
 	const { catalog, dress, manifest } = published;
-	const { renderer, resources, mallPreview } = bindings;
+	const { renderer, resources, mallPreview, costumeDoll, portraitEmission } = bindings;
 	// 5BAF70 -> 5B9DF0 builds a slot-owned preview from the roster model.
 	// It remains admitted even when no world entity exists for that member.
 	const portraits: CharacterActor[] = [];
@@ -441,7 +502,8 @@ export function publishCharacters(
 				resource: mallResource,
 				dress,
 				equipment: worn ? gameplay.inventory : [],
-				avatars: worn ? local.avatars ?? [] : [],
+				// The try-on dresses what the world actor dresses: no Spirit.
+				avatars: worn ? dressedAvatars( local.avatars ?? [] ) : [],
 				seconds,
 				source: next.get( local.gid ),
 				shape: skin?.shape
@@ -449,6 +511,47 @@ export function publishCharacters(
 			resources,
 			renderer
 		) );
+		// The mannequin's rare items glow as the player's do (native
+		// 6BBEA0 clones the player's composite, glow attachments
+		// included). Its emitters ride the portrait lane, not the world
+		// pass's owner: step() retires every row its own call does not
+		// present, so one owner sees one lane's call per frame. A closed
+		// mannequin (glow() null) still steps the lane with no holders,
+		// so its rows retire that frame instead of idling until reset.
+		// Port-only (SRO_NASRUN, #4407): a lent Spirit skill's costume dresses
+		// the world actor alone. The native doll is its own character built
+		// from the worn items (8EADC0, see renderer portraitSource), so it
+		// keeps the gear: while a costume is on, a clone dressed as the world
+		// actor would be without it presents under the local gid, which the
+		// portrait lookup prefers over the world actor.
+		const costume = visualChangeAvatars( local.gid, gameplay.attachedEffects, dress.visualChanges );
+		costumeDoll.request( costume ? [] : null );
+		if ( costume ) {
+			portraits.push( ...costumeDoll.step(
+				{
+					resource: localResource,
+					dress,
+					equipment: gameplay.inventory,
+					avatars: dressedAvatars( local.avatars ?? [] ),
+					seconds,
+					source: next.get( local.gid ),
+					gid: local.gid
+				},
+				resources,
+				renderer
+			) );
+		}
+		const glow = mallPreview.glow(), dollGlow = costume ? costumeDoll.glow() : null;
+		portraits.push(
+			...portraitEmission.step(
+				[ glow, dollGlow ].filter( holder => holder !== null ),
+				seconds,
+				resources.ready,
+				CHARACTER_ACTORS - (next.size - modelParticles) - portraits.length,
+				undefined,
+				frame.clocks
+			)
+		);
 	}
 	for ( const member of gameplay ? partyMembers( gameplay ) : [] ) {
 		const resource = catalog.get( member.model );
@@ -464,6 +567,7 @@ export function publishCharacters(
 		} );
 	}
 	output.displayed = next;
+	output.displayedClocks = frame.clocks;
 	// One pass builds both the published actors and the wanted models, in the
 	// same order the spread-and-map version produced, without temporaries.
 	const presentedActors: CharacterActor[] = [], wanted: string[] = [];
@@ -471,13 +575,50 @@ export function publishCharacters(
 	// /hideme (690C40 case 113): the shown byte (CICPlayer +0xB8) cleared
 	// on the local player's record drops its body like a blinded actor's.
 	const localHiddenGid = local?.debugHidden ? local.gid : -1;
+	// A blinded character hides whole (2570): everything riding on it -
+	// attachments and the staged effects chained through attachment.gid,
+	// the same links the renderer's fades walk - goes invisible with the
+	// body instead of outdrawing it. The native draw submits a character
+	// with its attachments as one unit (8602C0 behind 855DA0), so the
+	// hide resolves the holder chain to its root before publishing.
+	const hiddenGids = new Set<number>();
 	for ( const actor of next.values() ) {
-		const hidden = blindHeld && actor.blindable || companionsBlind && actor.blindableCompanion ||
-			actor.gid === localHiddenGid;
-		presentedActors.push( hidden ? { ...actor, opacity: 0, pickable: false } : actor );
+		if (
+			blindHeld && actor.blindable || companionsBlind && actor.blindableCompanion ||
+			actor.gid === localHiddenGid
+		) hiddenGids.add( actor.gid );
+	}
+	// Only a hidden holder hides what rides on it.
+	let grew = hiddenGids.size > 0;
+	while ( grew ) {
+		grew = false;
+		for ( const actor of next.values() ) {
+			if (
+				actor.attachment && !hiddenGids.has( actor.gid ) &&
+				hiddenGids.has( actor.attachment.gid )
+			) {
+				hiddenGids.add( actor.gid );
+				grew = true;
+			}
+		}
+	}
+	// The publication contract (actor-snapshots.ts): what reaches the
+	// renderer is frozen, and nothing it references changes after it is
+	// published but its clocks. Every producer replaces a changed value
+	// rather than writing into it, so a stage effect, a fading copy or a
+	// booth whose other fields hold is published as its kept actor again,
+	// its clocks in the frame's table, and the renderer copies those
+	// alone; any other actor is validated and copied in full. A steady
+	// character is its kept actor again, its clocks in the frame's table.
+	const { clocks, republish } = frame;
+	for ( const actor of next.values() ) {
+		const shown = hiddenGids.has( actor.gid ) ?
+			republish( actor, { opacity: 0, pickable: false }, clocks ) :
+			actor;
+		presentedActors.push( Object.isFrozen( shown ) ? shown : Object.freeze( shown ) );
 		wanted.push( actor.model );
 	}
 	for ( const actor of portraits ) wanted.push( actor.model );
-	renderer.setCharacterActors( presentedActors, portraits );
+	renderer.setCharacterActors( presentedActors, portraits, clocks );
 	resources.retainWanted( wanted );
 }

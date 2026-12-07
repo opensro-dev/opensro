@@ -1,23 +1,81 @@
+/*
+===========================================================================
+
+vatPipeline.mjs - the shared VAT artifact lifecycle
+
+Both VAT callers (crowd and NPC) run their models through here: classify,
+reuse a fresh artifact, bake the rest, publish each bin and its manifest,
+and fold the reference back into the caller's manifest. Two dedupes keep
+stagings small: shareByGlb joins every model naming one GLB to a single
+bake, and a baked bin is published by content - a bake whose bytes an
+earlier bin already holds is laid as a hard link to it (#5626), so
+monster variants sharing a skeleton and clips hold one file between
+them. Nothing in the public tree is ever written in place
+(atomicPublish.mjs), so a linked name can never be written through into
+its twins.
+
+===========================================================================
+*/
 import fs from "node:fs";
+import { publishLinked } from "../shared/atomicPublish.mjs";
 import { writeIntoPublicTree } from "../shared/publicWrite.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import path from "node:path";
 import { readFile, unlink } from "node:fs/promises";
 
 import { PRECOMPRESSED_ASSET_SUFFIXES } from "../shared/compressionUtils.mjs";
-import { listFiles } from "../shared/fsUtils.mjs";
+import { listFiles } from "../../lib/fsUtils.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 import { normalizePublicPath } from "../shared/assetPaths.mjs";
 import { readJsonOrNullSync, writeJsonIfChanged } from "../shared/jsonOut.mjs";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 
 function dataBytes( data ) {
 	return Buffer.from( data.buffer, data.byteOffset, data.byteLength );
 }
 
+/*
+================
+publishBakedBin
+
+Publishes one baked bin by its content sha256 (#5626): the first bin of a
+content is written and remembered; a later bin with the same bytes is a
+hard link to it (publishLinked copies only where a volume refuses a
+link), so identical bakes stop each holding a copy - 57 duplicate
+groups, 202 MB in one 2026-12-05 staging. Returns 1 when this publish
+linked, 0 when it wrote (or claimed its own name again).
+================
+*/
+async function publishBakedBin( binPathBySha256, vatBinPath, binBytes, binSha256 ) {
+	const priorBinPath = binPathBySha256.get( binSha256 );
+	if ( priorBinPath === undefined ) {
+		await writeIntoPublicTree( vatBinPath, binBytes );
+		return 0;
+	}
+	await publishLinked( priorBinPath, vatBinPath, { bytes: binBytes } );
+	return priorBinPath === vatBinPath ? 0 : 1;
+}
+
+/*
+================
+recordBinSource
+
+Remembers the first on-disk path holding a bin content (#5626), whether
+this run wrote it or kept it fresh; publishBakedBin links later copies
+to it. A path whose file is gone (a freshness verdict this module did
+not check) is never offered as a link source.
+================
+*/
+function recordBinSource( binPathBySha256, binSha256, vatBinPath ) {
+	if ( !binSha256 || binPathBySha256.has( binSha256 ) ) return;
+	if ( fs.existsSync( vatBinPath ) ) binPathBySha256.set( binSha256, vatBinPath );
+}
+
 /**
  * Shared high-level VAT artifact lifecycle. Callers retain ownership of model
  * admission, bake settings, manifest metadata, and the runtime-facing VAT row.
+ * Bins are published by content (publishBakedBin): duplicate bakes link
+ * instead of copying, while every model's own bin path, manifest and
+ * runtime-facing row stay exactly as they were.
  */
 export async function runVatPipeline( {
 	manifestPath,
@@ -39,7 +97,6 @@ export async function runVatPipeline( {
 	shareByGlb = false,
 	skipMissingGlb = false,
 	skipEmptyBake = false,
-	refreshSidecars = false,
 	cleanupRoot = null
 } ) {
 	if ( !fs.existsSync( manifestPath ) ) {
@@ -58,8 +115,11 @@ export async function runVatPipeline( {
 	const precision = createVatPrecisionCensus();
 	const vatByGlb = new Map();
 	const settingsKeyByGlb = new Map();
+	// The first published path holding each bin content (#5626).
+	const binPathBySha256 = new Map();
 	let built = 0;
 	let reused = 0;
+	let linked = 0;
 	let shared = 0;
 	let skipped = 0;
 	let failed = 0;
@@ -121,19 +181,23 @@ export async function runVatPipeline( {
 				reportVatPrecision( logTag, label, baked );
 				recordVatPrecision( precision, label, baked );
 				const binBytes = dataBytes( baked.data );
-				await writeIntoPublicTree( vatBinPath, binBytes );
+				const binSha256 = sha256Hex( binBytes );
+				linked += await publishBakedBin( binPathBySha256, vatBinPath, binBytes, binSha256 );
 				vatManifest = {
 					...baked.manifestCore,
 					bin: {
 						path: vatPublic.bin,
 						byteLength: binBytes.length,
-						sha256: sha256Hex( binBytes )
+						sha256: binSha256
 					}
 				};
 				await writeJsonIfChanged( vatManifestPath, vatManifest );
 				built += 1;
 			}
 
+			// Whichever branch produced this model's bin, its path can
+			// be the one file later identical bakes link to (#5626).
+			recordBinSource( binPathBySha256, vatManifest?.bin?.sha256, vatBinPath );
 			model.vat = createVatReference( vatManifest, vatPublic );
 			if ( shareByGlb ) {
 				vatByGlb.set( glbPublicPath, model.vat );
@@ -147,17 +211,6 @@ export async function runVatPipeline( {
 
 	updateManifest( document );
 	await writeJsonIfChanged( manifestPath, document );
-
-	if ( refreshSidecars ) {
-		const vatManifestPaths = [
-			...new Set(
-				models.map( ( model ) => model?.vat?.manifest ).filter( Boolean )
-			)
-		].map( ( publicPath ) => publicPathToDisk( publicPath ) );
-		await refreshPrecompressedSidecars( [ manifestPath, ...vatManifestPaths ], {
-			onlyWhenStale: true
-		} );
-	}
 
 	if ( cleanupRoot && failed === 0 ) {
 		const retained = new Set();
@@ -180,6 +233,7 @@ export async function runVatPipeline( {
 	return {
 		built,
 		reused,
+		linked,
 		shared,
 		skipped,
 		failed,

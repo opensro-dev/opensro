@@ -15,9 +15,9 @@ package domain
 ================
 COSRental
 
-492D40 writes kind 0 or 5; kind 5 additionally carries a tag and flag.
-Absolute deadlines survive offline time. RemainingSeconds is the native
-projection cached at the last authority checkpoint.
+The server's rental writer writes kind 0 or 5; kind 5 additionally carries a
+tag and flag. Absolute deadlines survive offline time. RemainingSeconds is
+the native projection cached at the last authority checkpoint.
 ================
 */
 type COSRental struct {
@@ -44,18 +44,82 @@ func CloneCOS(source *CharacterCOS) *CharacterCOS {
 	copy := *source
 	copy.Rentals = cloneSlice(source.Rentals)
 	if source.Container != nil {
-		bag := *source.Container
-		bag.Rows = cloneInventoryRows(source.Container.Rows)
-		copy.Container = &bag
+		copy.Container = CloneCOSContainer(source.Container)
 	}
 	return &copy
 }
 
 /*
 ================
+CloneCOSContainer
+
+Detach a COS (or Magic Cube linked) bag so a door copy cannot mutate
+the live rows.
+================
+*/
+func CloneCOSContainer(source *COSContainer) *COSContainer {
+	return cloneLinkedStorage(source)
+}
+
+/*
+================
+cloneCOSCompanion
+
+The pet-owner view's companion copy (character_clone.go): the record
+whole but for its deep children, which no reader of the view reads -
+the lanes judge on the record's scalars and training, values and
+fixed arrays the struct copy carries intact (petbond.go rides a door
+copy with both nil for the same reason). What remains aliases
+nothing mutable, so the copy is as detached as CloneCOS's; cloning a
+transport's 177 trade rows into every per-tick owner copy was the
+view's bulk (#2030). A reader that grows a container or rental read
+through the view widens this copy first.
+================
+*/
+func cloneCOSCompanion(source *CharacterCOS) *CharacterCOS {
+	if source == nil {
+		return nil
+	}
+	copy := *source
+	copy.Container = nil
+	copy.Rentals = nil
+	return &copy
+}
+
+/*
+================
+cloneCOSCompanionActive
+
+The view's active companion: cloneCOSCompanion, except the container
+rides as its cargo facts. The one container read through the view is
+the caravan verdict (the combat target lane's cargoGoldValue): it
+weighs each row's codename, stack and type, so the rows ride as
+values with their own deep children (the row's summon and magic
+options) left behind - nothing through the view reads those either,
+and VisitCompanions never walks container rows.
+================
+*/
+func cloneCOSCompanionActive(source *CharacterCOS) *CharacterCOS {
+	clone := cloneCOSCompanion(source)
+	if clone == nil || source.Container == nil {
+		return clone
+	}
+	bag := *source.Container
+	bag.Rows = cloneSlice(source.Container.Rows)
+	for i := range bag.Rows {
+		bag.Rows[i].Summon = nil
+		bag.Rows[i].MagicOptions = nil
+		bag.Rows[i].LinkedStorage = nil
+	}
+	clone.Container = &bag
+	return clone
+}
+
+/*
+================
 COSItemState
 
-492D20 derives the item state from the retained record's alive/summoned bits.
+The server derives the item state from the retained record's alive/summoned bits.
 State 1 means the item has never acquired a record, not a dormant companion.
 ================
 */
@@ -86,7 +150,7 @@ func (c *Character) Companions() []*CharacterCOS {
 		return nil
 	}
 	var pets []*CharacterCOS
-	c.visitCompanions(func(pet *CharacterCOS) bool {
+	c.VisitCompanions(func(pet *CharacterCOS) bool {
 		pets = append(pets, pet)
 		return true
 	})
@@ -95,16 +159,22 @@ func (c *Character) Companions() []*CharacterCOS {
 
 /*
 ================
-visitCompanions
+VisitCompanions
 
 Visits the records Companions returns, in the same order, without building
 the slice; visit returns false to stop. Lookups by GID run on every pet,
 combat and abnormal tick for every character a division walk touches, and
 the slice cost an allocation per call plus a walk of the whole bag (#1820).
+Read-door admission checks use it for the same reason (#2032).
 The order is the one canonical order: Companions is built from it.
+
+One record is visited once. A restore adoption (cosrestore.go) can leave
+the active record seated in its summoner row as well; the row is then
+skipped, or every walker would see the one companion twice - an area
+query listed such a transport as two targets (#3129).
 ================
 */
-func (c *Character) visitCompanions(visit func(*CharacterCOS) bool) {
+func (c *Character) VisitCompanions(visit func(*CharacterCOS) bool) {
 	if c == nil {
 		return
 	}
@@ -112,7 +182,11 @@ func (c *Character) visitCompanions(visit func(*CharacterCOS) bool) {
 		return
 	}
 	for i := range c.MissionInventory {
-		if pet := c.MissionInventory[i].Summon; pet != nil && !visit(pet) {
+		pet := c.MissionInventory[i].Summon
+		if pet == nil || pet == c.ActiveCOS {
+			continue
+		}
+		if !visit(pet) {
 			return
 		}
 	}
@@ -137,6 +211,11 @@ CompanionByGID
 
 Duplicate identities cannot select the first record and silently authorize a
 second companion. Dormant records retain data but do not own a world GID.
+
+One record seated in two slots is one identity, not a duplicate: the active
+record and its summoner row can hold the same record after a restore
+adoption (cosrestore.go), and counting it twice made the companion
+unfindable, so every lookup lane judged a live pet ownerless (#3129).
 ================
 */
 func (c *Character) CompanionByGID(gid uint32) *CharacterCOS {
@@ -145,8 +224,11 @@ func (c *Character) CompanionByGID(gid uint32) *CharacterCOS {
 	}
 	var found *CharacterCOS
 	duplicate := false
-	c.visitCompanions(func(pet *CharacterCOS) bool {
+	c.VisitCompanions(func(pet *CharacterCOS) bool {
 		if pet.Summoned && pet.GID == gid {
+			if pet == found {
+				return true
+			}
 			if found != nil {
 				duplicate = true
 				return false
@@ -165,7 +247,7 @@ func (c *Character) CompanionByGID(gid uint32) *CharacterCOS {
 ================
 RefreshRentalTimes
 
-Native 492D40 clamps calendar-time differences to a signed wire dword. The
+The native rental writer clamps calendar-time differences to a signed wire dword. The
 clock belongs to the authority caller, so offline time cannot pause leases.
 ================
 */

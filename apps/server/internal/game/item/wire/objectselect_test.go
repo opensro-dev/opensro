@@ -36,7 +36,8 @@ func TestDecodeObjectSelectRequestRejectsWrongLengths(t *testing.T) {
 // for the frame the live NPC_EU_SMITH click elicits: gid 200001 (the
 // traced roster gid), capability flags 0x23, npcExtra 0. The bytes are
 // pasted, byte-identical to the client composer devComposeSyntheticB45A for
-// the same inputs - the frame the folded sub_764c60 CHARACTER arm reads.
+// the same inputs - the frame the folded client's
+// CPSMission_OnNpcSelectResponse0xB45A CHARACTER arm reads.
 func TestEncodeNpcObjectSelectResultPinsTheSmithGrantBytes(t *testing.T) {
 	want := []byte{
 		0x01,                   // result 1
@@ -70,6 +71,27 @@ func TestEncodeNpcObjectSelectResultPinsTheFieldOrder(t *testing.T) {
 	}
 	if !bytes.Equal(got, want) {
 		t.Errorf("grant body\n got % X\nwant % X", got, want)
+	}
+}
+
+// TestEncodeGatePulleySelectResultWritesTheStateBeforeTheEventByte pins
+// the native order of a pulley grant (#5504): the u16 gate state at
+// offsets 10..11, then the event byte at 12 (client 764E8C, then 764EAC).
+func TestEncodeGatePulleySelectResultWritesTheStateBeforeTheEventByte(t *testing.T) {
+	const (
+		gid      uint32 = 0xA1B2C3D4
+		flags    uint32 = 0x40000000
+		state    uint16 = 0x0302
+		npcExtra uint8  = 0x01
+	)
+	want := []byte{0x01}
+	want = binary.LittleEndian.AppendUint32(want, gid)
+	want = append(want, 0x00)
+	want = binary.LittleEndian.AppendUint32(want, flags)
+	want = binary.LittleEndian.AppendUint16(want, state)
+	want = append(want, npcExtra)
+	if got := EncodeGatePulleySelectResult(gid, flags, state, npcExtra); !bytes.Equal(got, want) {
+		t.Errorf("pulley grant\n got % X\nwant % X", got, want)
 	}
 }
 

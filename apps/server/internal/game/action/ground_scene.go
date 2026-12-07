@@ -51,7 +51,8 @@ func (rt *Runtime) ReconcileGroundScope(s *transport.Session, divisionID string,
 		return
 	}
 	at := rt.liveSpawn(simulation.WorldKey(divisionID, c.Name), c, rt.Now().UnixMilli())
-	spawn, despawn := groundScope(placeDrops(rt.CharacterGroundItems(divisionID, c)), viewerBlock(at), published)
+	spawn, despawn := groundScope(bucketDrops(rt.CharacterGroundItems(divisionID, c), nil), viewerBlock(at), published,
+		make(map[uint32]struct{}))
 	rt.publishGroundScope(s, revision, spawn, despawn)
 }
 
@@ -61,7 +62,8 @@ ReconcileScene
 
 The game-ready hook (enterworld.Deps.ReconcileSceneObjects): settle the
 ground drops, start a teleport arrival's untouchable grace
-(teleportprotection.go), then repeat the transport's trade level (0x352D)
+(teleportprotection.go), reconcile Activity Honor buffs when that
+port-only system is on (honor_buffs.go), then repeat the transport's trade level (0x352D)
 when goods are aboard. Without goods the new player's 0 is already right. c is the
 detached snapshot enterworld takes for game-ready, so no lock is needed.
 ================
@@ -69,11 +71,20 @@ detached snapshot enterworld takes for game-ready, so no lock is needed.
 func (rt *Runtime) ReconcileScene(s *transport.Session, divisionID string, c *enterworld.Character) {
 	rt.ReconcileGroundScope(s, divisionID, c)
 	rt.startTeleportGrace(divisionID, c.Name)
+	rt.syncSceneHonorBuffs(divisionID, c)
+	rt.startBattleArenaArrivalGrace(divisionID, c)
 	frame, loaded := rt.sceneTradeStars(c)
 	if !loaded {
 		return
 	}
 	if err := s.Send(frame.Opcode, frame.Payload); err != nil {
 		log.Debugf("action: trade level for session %d failed: %v", s.ID, err)
+	}
+	// #3163: the port-only progress answer repeats with the level
+	// under SRO_TRADE_TIERS, from the same detached snapshot.
+	if progress, ok := rt.tradeProgressFrame(c); ok {
+		if err := s.Send(progress.Opcode, progress.Payload); err != nil {
+			log.Debugf("action: trade progress for session %d failed: %v", s.ID, err)
+		}
 	}
 }

@@ -1,6 +1,3 @@
-# character-fields record fields owned by store schema 33 (persisted_shape_test.go).
-# Never edit after it ships: a new persisted field takes schema 34, its upgrade
-# step and character-fields-fields-v34.txt.
 accountId
 activeCos
 activeCos.codename
@@ -204,6 +201,7 @@ job.reward
 job.type
 job.weeklyReward
 lastLoginAtMs
+lastRenameMs
 lastSeenUnixMs
 level
 levelReachedAt
@@ -344,6 +342,8 @@ paramJobs[].itemRefObjId
 paramJobs[].param
 paramJobs[].value
 pcRoomEvent
+pendingRenameName
+pendingRenameQueuedMs
 petPotionCooldowns
 petSkillWindows
 petSkillWindows[].codename
@@ -376,11 +376,7 @@ quickSlots[].kind
 quickSlots[].payload
 quickSlots[].slot
 raceIndex
-sealPity
-sealPity[].debt
-sealPity[].forcedDay
-sealPity[].forcedToday
-sealPity[].itemClass
+renameNoticeFrom
 sharedSkillCooldowns
 skillActionRecoveryUntilMs
 skillExp

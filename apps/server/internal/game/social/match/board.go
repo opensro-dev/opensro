@@ -16,14 +16,15 @@ import "sync"
 const PageRows = 12
 
 // PartyEntry is one party-match registration. Per the earlier finding
-// the client's listing row (CPartyRegData, sub_75e5e0's per-row parse)
-// IS the registration snapshot struct, so the registry holds exactly the
+// the client's listing row (the per-row parse in
+// CPSMission_OnPartyMatchingListResponse0xB588) IS the
+// registration snapshot struct, so the registry holds exactly the
 // row fields. MasterName / RaceByte are SERVER-derived from the bound
 // character (identity is never client-supplied); MemberCount comes from
 // the party registry seam when the owner is partied, 1 otherwise (the
-// client's own ack writer uses the same no-active-party fallback,
-// sub_80e6b0). The stored count is only the registration's; every page
-// re-reads it live (handlePartyPage).
+// client's own ack writer (PartyMatchManager_SetOwnRecord) uses the
+// same no-active-party fallback). The stored count is only the
+// registration's; every page re-reads it live (handlePartyPage).
 /*
 ================
 PartyEntry
@@ -123,10 +124,37 @@ func (b *Board) allocID() uint32 {
 	return id
 }
 
+// HasRegistration reports whether the owner already holds a live
+// registration on either board. One character holds at most one
+// registration across the party and mentor boards: while one is live a
+// fresh registration is refused (the client modifies through 0x73DC
+// instead), which the register handlers answer with
+// partyMatchErrStandingHeld.
+/*
+================
+HasRegistration
+================
+*/
+func (b *Board) HasRegistration(ownerKey string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, existing := range b.party {
+		if existing.ownerKey == ownerKey {
+			return true
+		}
+	}
+	for _, existing := range b.mentor {
+		if existing.ownerKey == ownerKey {
+			return true
+		}
+	}
+	return false
+}
+
 // RegisterParty inserts a party-match registration for ownerKey,
 // assigning the entry id. It refuses (ok=false) when the owner already
-// holds one - the client modifies through 0x73DC instead, and the
-// refusal stays silent because the flag-2 error codes are unpinned.
+// holds one - the client modifies through 0x73DC instead. The handlers
+// pre-check HasRegistration, so this refusal is the race backstop.
 /*
 ================
 RegisterParty
@@ -229,8 +257,9 @@ func (b *Board) MentorEntryByID(division string, entryID uint32) (MentorEntry, b
 PartyPage
 
 Puts the requester's current party listing in row 0 of every page. The
-native client shows its own registration in slot 0 on every refresh
-(636CE0), so the row rides each page. Inference: the native server's paging
+client shows its own registration in slot 0 on every refresh
+(CIFPartyMatch_RebuildRows), so the row rides each page. Inference: the
+native server's paging
 is not in hand, so the row's slot is reserved before paging and no other
 listing is lost. Port-only, not native: ownerKey may name the requester's
 party leader (MatchListingOwner); it grants no edit rights.

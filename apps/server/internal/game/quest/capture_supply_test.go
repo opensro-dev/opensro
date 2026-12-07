@@ -19,7 +19,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/world/calendar"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -38,7 +38,7 @@ func captureCatalogRuntime(t *testing.T) *Runtime {
 		t.Fatal(err)
 	}
 	deps := &enterworld.Deps{Items: items, Levels: enterworld.NewTextdataLevels(textdata)}
-	rt, err := NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater())
+	rt, err := NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater(), progression.NewRuntime(deps).SkillPointsUpdater())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ single-use and the saved reservation retains those rules after JSON reload.
 ================
 */
 func TestCaptureSupplyAcceptanceRefillAndCleanup(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	for _, supply := range captureSupplies {
 		if supply.afterCompletion {
 			continue

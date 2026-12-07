@@ -1,6 +1,5 @@
 # Node-side test files that still have type errors under tsconfig.tests.json.
-# This ledger only shrinks: fix a file, then run `node tools/verify-test-types.mjs --update`.
-tests/architecture/bsr-dependency-audit.test.mjs
+# This ledger only shrinks: fix a file, then run `node tools/check/verify-test-types.mjs --update`.
 tests/architecture/dev-updates.test.mjs
 tests/architecture/execution.test.mjs
 tests/architecture/frame-barriers.test.mjs
@@ -89,14 +88,11 @@ tests/browser/mob-death-motion-live.test.mjs
 tests/browser/monster-wander-spread-live.test.mjs
 tests/browser/movement-cadence.test.mjs
 tests/browser/movement-snap-live.test.mjs
-tests/browser/native-filtered-alpha.test.mjs
-tests/browser/native-flares.test.mjs
 tests/browser/native-menu-windows.test.mjs
 tests/browser/native-service-windows.test.mjs
 tests/browser/nested-particle-motion.test.mjs
 tests/browser/notice-input-live.test.mjs
 tests/browser/npc-travel-live.test.mjs
-tests/browser/npc-window-live.test.mjs
 tests/browser/orb-continuity.test.mjs
 tests/browser/overlays.test.mjs
 tests/browser/particle-query.test.mjs
@@ -106,10 +102,8 @@ tests/browser/picking-alpha.test.mjs
 tests/browser/picking.test.mjs
 tests/browser/player-camera-fade.test.mjs
 tests/browser/popup-response.test.mjs
-tests/browser/portal-live.test.mjs
 tests/browser/potion-cooldown-live.test.mjs
 tests/browser/quest-marker-effects.test.mjs
-tests/browser/quickslot-inventory.test.mjs
 tests/browser/rebirth-self-selection-live.test.mjs
 tests/browser/recall-appointment-live.test.mjs
 tests/browser/region-music-live.test.mjs
@@ -138,7 +132,6 @@ tests/browser/travel.test.mjs
 tests/browser/ui-bridge-lifecycle.test.mjs
 tests/browser/ui-retail-audit.test.mjs
 tests/browser/ui.test.mjs
-tests/browser/window-chrome-live.test.mjs
 tests/browser/world-admission.test.mjs
 tests/browser/world-character-lighting.test.mjs
 tests/browser/world-chat.test.mjs
@@ -182,7 +175,6 @@ tests/runtime/character-shadows.test.mjs
 tests/runtime/character-state-plan.test.mjs
 tests/runtime/chat-presentation.test.mjs
 tests/runtime/clock-backlog.test.mjs
-tests/runtime/combat-followup.test.mjs
 tests/runtime/combat-presentation.test.mjs
 tests/runtime/combat-results.test.mjs
 tests/runtime/combat-stance.test.mjs
@@ -190,7 +182,6 @@ tests/runtime/crests-war-buffs.test.mjs
 tests/runtime/damage-visuals.test.mjs
 tests/runtime/effect-billboard.test.mjs
 tests/runtime/effect-material.test.mjs
-tests/runtime/effect-script.test.mjs
 tests/runtime/effective-hp.test.mjs
 tests/runtime/entity-material.test.mjs
 tests/runtime/entry-consumers.test.mjs

@@ -24,7 +24,7 @@ test('live authored speed item consumes once, publishes speed and buff, and show
   });
   await page.route('**/src/engine/runtime/ui/ui.ts',async route=>{
    const response=await route.fetch(),source=await response.text();
-   const body=source.replace('export function createUi(','function createObservedUi(')+`\nexport function createUi(...args){const owner=createObservedUi(...args);globalThis.__speedScrollProbe={};return {...owner,step(view,now){globalThis.__speedScrollProbe.view=view;const result=owner.step(view,now);if(result)globalThis.__speedScrollProbe.controls=result.controls;return result;}};}`;
+   const body=source.replace('export function createUi(','function createObservedUi(')+`\nexport function createUi(ports){const owner=createObservedUi(ports);globalThis.__speedScrollProbe={};return {...owner,step(view,now){globalThis.__speedScrollProbe.view=view;const result=owner.step(view,now);if(result)globalThis.__speedScrollProbe.controls=result.controls;return result;}};}`;
    await route.fulfill({response,body,contentType:'application/javascript'});
   });
   await bootPlayableSession(page,character);
@@ -61,6 +61,6 @@ test('live authored speed item consumes once, publishes speed and buff, and show
   const effect=result.effects.find(e=>e.skill===skillId);assert.ok(effect.remainingMs>0&&effect.remainingMs<=3600000);
   await page.screenshot({path:directory+'/active.png'});
   await writeFile(directory+'/incident.json',JSON.stringify({character,item,result,errors,packets},null,2));assert.deepEqual(errors,[]);
- }catch(error){await page.screenshot({path:directory+'/failure.png'}).catch(()=>{});await writeFile(directory+'/failure.json',JSON.stringify({error:String(error),errors,packets,session:await page.evaluate(()=>globalThis.__playableRuntime?.sessionState()).catch(()=>null),state:await page.evaluate(()=>globalThis.__playableRuntime?.gameplay()).catch(()=>null)},null,2));throw error;}
+ }catch(error){await writeFile(directory+'/failure.json',JSON.stringify({error:String(error),errors,packets,session:await page.evaluate(()=>globalThis.__playableRuntime?.sessionState()).catch(()=>null),state:await page.evaluate(()=>globalThis.__playableRuntime?.gameplay()).catch(()=>null)},null,2));throw error;}
  finally{await browser.close();}
 });

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/staff"
 )
 
 const testDivision = "global-official"
@@ -37,8 +38,12 @@ func nameFrame(subcmd uint8, name string) []byte {
 	return append(frame, []byte(name)...)
 }
 
+// gmChar is a host-allowlist GM (every staff capability) when gm is set.
 func gmChar(name string, gm bool, region int64) *enterworld.Character {
 	c := &enterworld.Character{Name: name, GMPrivilege: gm}
+	if gm {
+		c.GMCapabilities = uint32(staff.All)
+	}
 	c.World = &enterworld.CharacterWorld{Spawn: &enterworld.WorldSpawn{RegionID: &region}}
 	return c
 }
@@ -498,5 +503,29 @@ func TestLowSpecGmCommandsWireAndDispatch(t *testing.T) {
 	}
 	if out := HandleGmCommand(testDeps(gm), &stubPresence{}, testDivision, gm, periodFrame, owner); !bytes.Equal(out.Ack, []byte{AckResultOK, SubSiegePeriod}) || owner.periodCalls != 1 || owner.periodAction != SiegePeriodStartWar {
 		t.Fatalf("siege period dispatch = %x, %+v", out.Ack, owner)
+	}
+}
+
+// liveOwner is the action owner's live-region port: the region the
+// target stands in now, which the saved row may trail.
+type liveOwner struct{ region uint16 }
+
+func (o liveOwner) ToggleGMBodyStatus(string, string, uint8) bool { return false }
+
+func (o liveOwner) LiveRegionFor(string, *enterworld.Character) uint16 { return o.region }
+
+// TestPrivilegedFindUserReportsTheLiveRegion: a target that walked on
+// since its last save is found where it stands, not where the row says.
+func TestPrivilegedFindUserReportsTheLiveRegion(t *testing.T) {
+	sender := gmChar("Gm", true, 0x1000)
+	target := gmChar("Remo", false, 0x62A8)
+	presence := &stubPresence{online: map[string]bool{"remo": true}}
+
+	outcome := HandleGmCommand(testDeps(sender, target), presence, testDivision, sender, nameFrame(SubFindUser, "Remo"), liveOwner{region: 0x62AA})
+
+	guide := "Remo (region 0x62AA)"
+	want := append([]byte{AckResultOK, SubFindUser, byte(len(guide)), byte(len(guide) >> 8)}, []byte(guide)...)
+	if !bytes.Equal(outcome.Ack, want) {
+		t.Fatalf("FINDUSER ack\n got % X\nwant % X", outcome.Ack, want)
 	}
 }

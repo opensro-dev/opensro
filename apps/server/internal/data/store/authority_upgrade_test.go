@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/testsupport/tier"
 )
 
 /*
@@ -23,6 +24,8 @@ TestTradeUpgradePreservesExistingFortressTablesAndRecords
 ================
 */
 func TestTradeUpgradePreservesExistingFortressTablesAndRecords(t *testing.T) {
+	tier.Long(t, "the trade upgrade preserves existing fortress tables and records")
+
 	dir := t.TempDir()
 	s := openTest(t, dir, newTestClock())
 	c := seededCharacter()
@@ -33,7 +36,7 @@ func TestTradeUpgradePreservesExistingFortressTablesAndRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	var before string
-	if err := s.db.QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&before); err != nil {
+	if err := s.syncDBLocked().QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -48,12 +51,12 @@ func TestTradeUpgradePreservesExistingFortressTablesAndRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer old.Close()
-	if _, err := loadDB(old, preTradeRewardVersion, preItemForgeLayoutVersion); err != nil {
+	if _, err := loadDB(old, preTradeRewardVersion, preItemForgeLayoutVersion, 0); err != nil {
 		t.Fatal(err)
 	}
 	s = openTest(t, dir, newTestClock())
 	var after string
-	if err := s.db.QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&after); err != nil {
+	if err := s.syncDBLocked().QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&after); err != nil {
 		t.Fatal(err)
 	}
 	if before != after {
@@ -177,6 +180,7 @@ TestMallUpgradePreservesAuthorityAndBackup
 ================
 */
 func TestMallUpgradePreservesAuthorityAndBackup(t *testing.T) {
+	tier.Long(t, "the mall upgrade preserves authority contents and its backup")
 	dir := filepath.Join(t.TempDir(), "quoted' authority")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -202,7 +206,7 @@ func TestMallUpgradePreservesAuthorityAndBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer old.Close()
-	oldGraph, err := loadDB(old, UpgradeFromVersion, preMallLayoutVersion)
+	oldGraph, err := loadDB(old, UpgradeFromVersion, preMallLayoutVersion, 0)
 	if err != nil || len(oldGraph.characters[testDivision]) != 1 {
 		t.Fatal("backup does not restore the pre-upgrade graph", err)
 	}
@@ -231,6 +235,7 @@ TestMallUpgradeRefusesInvalidSource
 ================
 */
 func TestMallUpgradeRefusesInvalidSource(t *testing.T) {
+	tier.Long(t, "the mall upgrade refuses an invalid source")
 	dir := t.TempDir()
 	makePreMallAuthority(t, dir)
 	db, err := connectDB(filepath.Join(dir, DBFileName))
@@ -254,6 +259,7 @@ TestMallUpgradeRollsBackSchemaOnCommitFailure
 ================
 */
 func TestMallUpgradeRollsBackSchemaOnCommitFailure(t *testing.T) {
+	tier.Long(t, "the mall upgrade rolls the schema back when its commit fails")
 	dir := t.TempDir()
 	makePreMallAuthority(t, dir)
 	db, err := connectDB(filepath.Join(dir, DBFileName))
@@ -276,7 +282,7 @@ WHEN NEW.key = 'layoutVersion' BEGIN SELECT RAISE(ABORT, 'injected failure'); EN
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := loadDB(db, UpgradeFromVersion, preMallLayoutVersion); err != nil {
+	if _, err := loadDB(db, UpgradeFromVersion, preMallLayoutVersion, 0); err != nil {
 		t.Fatal("failed upgrade changed the original authority", err)
 	}
 	for _, table := range []string{"mall_accounts", "account_storage"} {
@@ -296,6 +302,7 @@ contents, validate the existing graph, and only advance the record version.
 ================
 */
 func TestCompanionUpgradePreservesExistingWarehouseAndBackup(t *testing.T) {
+	tier.Long(t, "a schema-14 upgrade preserves the account tables, validates the graph and only advances the record version")
 	dir := t.TempDir()
 	s := openTest(t, dir, newTestClock())
 	c := seededCharacter()
@@ -343,7 +350,7 @@ func TestCompanionUpgradePreservesExistingWarehouseAndBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer old.Close()
-	if _, err := loadDB(old, preCompanionVersion, preFortressLayoutVersion); err != nil {
+	if _, err := loadDB(old, preCompanionVersion, preFortressLayoutVersion, 0); err != nil {
 		t.Fatal("backup invalid", err)
 	}
 	reopened := openTest(t, dir, newTestClock())
@@ -366,6 +373,7 @@ in place and the upgraded store then keeps a fortress death point's world.
 ================
 */
 func TestWorldPointUpgradeKeepsSchema15Records(t *testing.T) {
+	tier.Long(t, "schema-15 records stay byte-for-byte through the world-point upgrade")
 	dir := t.TempDir()
 	s := openTest(t, dir, newTestClock())
 	if err := s.CreateCharacter(testDivision, "account", seededCharacter()); err != nil {
@@ -427,6 +435,7 @@ TestGuildWarUpgradePreservesLayoutSixAuthority
 ================
 */
 func TestGuildWarUpgradePreservesLayoutSixAuthority(t *testing.T) {
+	tier.Long(t, "the guild-war upgrade preserves a layout-six authority")
 	dir := t.TempDir()
 	s := openTest(t, dir, newTestClock())
 	c := seededCharacter()
@@ -437,13 +446,13 @@ func TestGuildWarUpgradePreservesLayoutSixAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	var before string
-	if err := s.db.QueryRow("SELECT record FROM characters WHERE division=? AND id=?", testDivision, c.ID).Scan(&before); err != nil {
+	if err := s.syncDBLocked().QueryRow("SELECT record FROM characters WHERE division=? AND id=?", testDivision, c.ID).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec("DROP TABLE guild_wars; DROP TABLE fortress_item_forges; DROP TABLE unique_kills; DROP TABLE economy_ledger"); err != nil {
+	if _, err := s.syncDBLocked().Exec("DROP TABLE guild_wars; DROP TABLE fortress_item_forges; DROP TABLE unique_kills; DROP TABLE economy_ledger"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec("UPDATE meta SET value=? WHERE key=?", preGuildWarLayoutVersion, metaKeyLayoutVersion); err != nil {
+	if _, err := s.syncDBLocked().Exec("UPDATE meta SET value=? WHERE key=?", preGuildWarLayoutVersion, metaKeyLayoutVersion); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -453,7 +462,7 @@ func TestGuildWarUpgradePreservesLayoutSixAuthority(t *testing.T) {
 	}
 	s = openTest(t, dir, newTestClock())
 	var after string
-	if err := s.db.QueryRow("SELECT record FROM characters WHERE division=? AND id=?", testDivision, c.ID).Scan(&after); err != nil {
+	if err := s.syncDBLocked().QueryRow("SELECT record FROM characters WHERE division=? AND id=?", testDivision, c.ID).Scan(&after); err != nil {
 		t.Fatal(err)
 	}
 	if before != after {
@@ -479,6 +488,7 @@ validates as schema 17, and the upgraded store reads the ended quests.
 ================
 */
 func TestEndedQuestUpgradeKeepsSchema17Records(t *testing.T) {
+	tier.Long(t, "schema-17 records survive the ended-quest upgrade byte-for-byte")
 	dir := t.TempDir()
 	s := openTest(t, dir, newTestClock())
 	c := seededCharacter()
@@ -487,7 +497,7 @@ func TestEndedQuestUpgradeKeepsSchema17Records(t *testing.T) {
 		t.Fatal(err)
 	}
 	var before string
-	if err := s.db.QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&before); err != nil {
+	if err := s.syncDBLocked().QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -502,12 +512,12 @@ func TestEndedQuestUpgradeKeepsSchema17Records(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer old.Close()
-	if _, err := loadDB(old, preEndedQuestVersion, preItemForgeLayoutVersion); err != nil {
+	if _, err := loadDB(old, preEndedQuestVersion, preItemForgeLayoutVersion, 0); err != nil {
 		t.Fatalf("schema 17 backup no longer validates: %v", err)
 	}
 	reopened := openTest(t, dir, newTestClock())
 	var after string
-	if err := reopened.db.QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&after); err != nil {
+	if err := reopened.syncDBLocked().QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&after); err != nil {
 		t.Fatal(err)
 	}
 	if before != after {
@@ -532,6 +542,7 @@ Schema 18 has no job reward or ranking snapshot: its authority upgrades to
 ================
 */
 func TestJobRewardUpgradeKeepsSchema18Records(t *testing.T) {
+	tier.Long(t, "a schema-18 authority upgrades to 19 with every record in place")
 	dir := t.TempDir()
 	s := openTest(t, dir, newTestClock())
 	c := seededCharacter()
@@ -540,7 +551,7 @@ func TestJobRewardUpgradeKeepsSchema18Records(t *testing.T) {
 		t.Fatal(err)
 	}
 	var before string
-	if err := s.db.QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&before); err != nil {
+	if err := s.syncDBLocked().QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -551,7 +562,7 @@ func TestJobRewardUpgradeKeepsSchema18Records(t *testing.T) {
 	}
 	reopened := openTest(t, dir, newTestClock())
 	var after string
-	if err := reopened.db.QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&after); err != nil {
+	if err := reopened.syncDBLocked().QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&after); err != nil {
 		t.Fatal(err)
 	}
 	if before != after {
@@ -571,6 +582,7 @@ every record in place, and a decoration written afterwards persists.
 ================
 */
 func TestStallDecorationUpgradeKeepsSchema19Records(t *testing.T) {
+	tier.Long(t, "a schema-19 authority upgrades to 20 with every record in place")
 	dir := t.TempDir()
 	s := openTest(t, dir, newTestClock())
 	c := seededCharacter()
@@ -578,7 +590,7 @@ func TestStallDecorationUpgradeKeepsSchema19Records(t *testing.T) {
 		t.Fatal(err)
 	}
 	var before string
-	if err := s.db.QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&before); err != nil {
+	if err := s.syncDBLocked().QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -589,7 +601,7 @@ func TestStallDecorationUpgradeKeepsSchema19Records(t *testing.T) {
 	}
 	reopened := openTest(t, dir, newTestClock())
 	var after string
-	if err := reopened.db.QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&after); err != nil {
+	if err := reopened.syncDBLocked().QueryRow("SELECT record FROM characters WHERE division = ? AND id = ?", testDivision, c.ID).Scan(&after); err != nil {
 		t.Fatal(err)
 	}
 	if before != after {

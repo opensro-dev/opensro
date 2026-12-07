@@ -142,7 +142,26 @@ export interface Guild {
 	readonly gp: number;
 	readonly subject: string;
 	readonly contents: string;
+	// The About Guild text (v1.696, #3917): the 0x32C4 block predates
+	// it, so the block starts it empty and the port-only 0x3FD9 frame
+	// (seeded at entry, fanned on every edit) is its only writer.
+	readonly introduce?: string;
 	readonly members: readonly GuildMember[];
+}
+/*
+================
+GuildGpHistoryRow
+
+One recorded guild-point spend (0xB501, #3917): the spender's name as
+it stood, the points, the category byte (guild-introduce.ts owns its
+labels) and the spend time in unix seconds, as the frame carries it.
+================
+*/
+export interface GuildGpHistoryRow {
+	readonly at: number;
+	readonly name: string;
+	readonly amount: number;
+	readonly category: number;
 }
 // 75AD90 / 828D50: peer-relative projection; retain opaque native words by offset.
 /*
@@ -179,7 +198,6 @@ export interface SocialState {
 		readonly names: readonly string[];
 		readonly sequence: number;
 	};
-	readonly roleUpdates?: readonly { name: string; role: number; }[];
 	readonly crestUpdates?: readonly {
 		name: string;
 		guildId?: number;
@@ -199,6 +217,11 @@ export interface SocialState {
 	readonly jobParty?: boolean;
 	readonly members: readonly PartyMember[];
 	readonly guild: Guild | null;
+	// The last GP usage history read (0xB501, #3917), newest first;
+	// gpHistorySeq counts the answers so a window can tell a standing
+	// list from the one its own request brought.
+	readonly gpHistory?: readonly GuildGpHistoryRow[];
+	readonly gpHistorySeq?: number;
 	readonly alliances?: readonly {
 		id: number;
 		name: string;
@@ -219,9 +242,67 @@ export interface SocialState {
 	// the caster. It has its own slot so it never displaces an invitation
 	// and no invitation displaces it.
 	readonly resurrection?: { readonly gid: number; readonly mutation?: boolean; };
+	// The open quest instance invitation (0x3393 type 7, 0x7644E0's type-7
+	// arm); its gid is the party leader. Its own slot for the same reason:
+	// the native prompt lives in its own invite struct beside the others.
+	readonly instance?: { readonly gid: number; };
+	// The party summon window's roster (0xB4C6 kind 1, the later client's
+	// interface 214): the authored allowed count, how many members
+	// already stand inside, the entry limit's remaining seconds, and one
+	// native-shaped row per member {gid, eligibility, entered,
+	// remaining}. Eligibility keeps the native status-cell bytes: 2
+	// Possible, 3 Impossible. The header fields and the 0xB4C6 kinds are
+	// the port's completion (see party_summon.go); the rows are native.
+	readonly summon?: {
+		readonly allowed: number;
+		readonly summoned: number;
+		readonly limitSeconds: number;
+		readonly rows: readonly {
+			readonly gid: number;
+			readonly eligibility: number;
+			readonly entered: boolean;
+			readonly remaining: number;
+		}[];
+	};
+	// The open party summon invitation (0xB4C6 kind 2): the leader's gid
+	// and name for UIIT_STT_PARTY_SUMMON_CONFIRM_BOX. Its own slot, like
+	// the instance invitation beside it.
+	readonly summonPrompt?: { readonly gid: number; readonly name: string; };
+	// The Forgotten World recall roster (0xB519 {1, u8 n, rows}): one row
+	// per online member other than the leader, native status 1 in the
+	// layer, 2 possible, 3 impossible, and the remaining keeper minutes
+	// (temple_attendant.go).
+	readonly partyRecall?: {
+		readonly rows: readonly {
+			readonly gid: number;
+			readonly status: number;
+			readonly level: number;
+			readonly cooldownMinutes: number;
+		}[];
+	};
+	// The member's open recall prompt (S->C 0x751A): the request serial
+	// its 0x751C answer echoes, the leader's name for
+	// UIIT_STT_GNGWC_PARTY_MEMBER_CALL, and the 20-second deadline after
+	// which the box closes and sends nothing.
+	readonly partyRecallPrompt?: { readonly serial: number; readonly name: string; readonly expiresAt: number; };
+	// A one-shot refusal from 0xB519, 0xB51B, 0xB51C or 0xB51D, drained
+	// through the GOD 0x1Cxx router beside the notice.
+	readonly partyRecallNotice?: { readonly code: number; };
+	// A one-shot summon line for the system message board: a refusal
+	// code the item-use error router maps (kind 0) or a leader-side
+	// UIIT key the worker queues verbatim (kind 3). Drained beside
+	// notice and cleared the same way.
+	readonly summonNotice?: { readonly code?: number; readonly key?: string; };
 	// Native war-proposal replies reach the same system-message board as the
 	// fortress announcements. The gameplay owner drains this each frame.
 	readonly notice?: import("./system-notices").SystemNotice;
+	// The member-delta arm can announce several members in one frame
+	// (5F3340 prints per flipped row); drained alongside notice.
+	readonly notices?: readonly import("./system-notices").SystemNotice[];
+	// A cosmetic step the frame skipped (a member delta naming a member
+	// this roster does not hold); the gameplay owner drains it into the
+	// world's degraded reports, alongside notice.
+	readonly degradation?: { readonly code: string; readonly message: string; };
 	// Diagnostic state, not player-facing invented text. These native bodies
 	// require a formatted message/modal owner beyond the constant dispatcher.
 	readonly unresolvedNotice?: { readonly category: number; readonly code: number; };
@@ -229,6 +310,23 @@ export interface SocialState {
 	// claim box (5D4050) asks before 0x73F7 collects it.
 	readonly compensation?: number;
 	readonly error: string | null;
+}
+
+/*
+================
+assertUniqueRosterRows
+
+Every roster the wire publishes is keyed by id: a repeated id, or a
+roster past the budget its native reader allows, is a corrupt frame,
+and the decode throws rather than guess which row the native client
+would keep. Shared by the party and guild lanes (social,
+social-guild-union).
+================
+*/
+export function assertUniqueRosterRows<T extends { id: number; }>( rows: readonly T[], max: number ): void {
+	if ( rows.length > max || new Set( rows.map( r => r.id ) ).size !== rows.length ) {
+		throw Error( "Invalid social roster" );
+	}
 }
 
 /*

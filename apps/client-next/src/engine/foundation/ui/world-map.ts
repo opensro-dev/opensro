@@ -12,16 +12,30 @@ CIFWorldMap's paint order. Pure layout; the UI owns the window state.
 import type { Pose } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { featuresAt } from "@/engine/foundation/world/plane";
-import { REGION_SIZE, sectorX, sectorY } from "@/engine/foundation/world/world-space";
+import { dungeonId, REGION_SIZE, sectorX, sectorY } from "@/engine/foundation/world/world-space";
 import { minimapRotation } from "./hud-readouts";
-const WORLD_MAP_ROOT = "/assets/images/Media_extracted/interface/worldmap/map/";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+const WORLD_MAP_ROOT = "Media/interface/worldmap/map/";
 // The overview page is tiles of 128 pixels; tile names count four regions per
 // tile from the layout's top-left region (66 x 113 and 28 x 8 tiles natively;
 // worldmap_mapinfo.txt row 0 widens it for a client that ships more map).
 // The local player's map sign, drawn last (57ce80).
-export const MAP_LOCAL_MARKER = "/assets/images/Media_extracted/interface/minimap/mm_sign_character.png";
+export const MAP_LOCAL_MARKER = "Media/interface/minimap/mm_sign_character.ddj";
+const MAP_SIGN_ROOT = "Media/interface/minimap/";
 const WORLD_TILE_SIZE = 128;
 const WORLD_TILE_REGIONS = 4;
+// 575660 measures map points from this sector, in 192-unit sectors.
+const WORLD_MAP_ORIGIN_SECTOR_X = 0x87;
+const WORLD_MAP_ORIGIN_SECTOR_Z = 0x5c;
+const WORLD_MAP_SECTOR_UNITS = 192;
+const WORLD_MAP_POSE_SCALE = 10;
+// 5757EB: Donwhang Stone Cave is dungeon 1 (floats at BD929C and BD9298).
+export const DONWHANG_CAVE_DUNGEON = 1;
+const DONWHANG_CAVE_MAP_POINT = [ 2465, 2693 ] as const;
+// 575827: every Ch'in Tomb floor, dungeons 2 to 7 (BD9294 and BD9290).
+export const TOMB_FIRST_DUNGEON = 2;
+const TOMB_LAST_DUNGEON = 7;
+const TOMB_MAP_POINT = [ 7200, 2102 ] as const;
 
 /*
 ================
@@ -31,8 +45,10 @@ The overview tile at column x, row y.
 ================
 */
 function worldMapTilePath( x: number, y: number, overview: WorldOverview ): string {
-	return WORLD_MAP_ROOT +
-		`map_world_${overview.left + x * WORLD_TILE_REGIONS}x${overview.top - y * WORLD_TILE_REGIONS}.png`;
+	return nativeImage(
+		WORLD_MAP_ROOT +
+			`map_world_${overview.left + x * WORLD_TILE_REGIONS}x${overview.top - y * WORLD_TILE_REGIONS}.ddj`
+	);
 }
 
 /*
@@ -43,7 +59,7 @@ A town page's single picture.
 ================
 */
 function worldMapPagePath( image: string ): string {
-	return WORLD_MAP_ROOT + "map_" + image + ".png";
+	return nativeImage( WORLD_MAP_ROOT + "map_" + image + ".ddj" );
 }
 
 /*
@@ -61,12 +77,27 @@ export function worldMapImagePaths(
 	icons: readonly MapIcon[] = [],
 	layout: WorldMapLayout = nativeLayout()
 ): string[] {
+	const paths: string[] = [ ...worldMapOverviewTilePaths( layout ) ];
+	for ( const page of worldMapPages( layout ) ) paths.push( worldMapPagePath( page.image ) );
+	for ( const icon of icons ) paths.push( icon.path );
+	return paths;
+}
+
+/*
+================
+worldMapOverviewTilePaths
+
+Every overview tile alone (worldMapImagePaths without the town pages
+and icons): the warm demand (hud/world-map.ts). 210 tiles of 128x128
+at the published layout, 13 MiB decoded - the price of a drag that
+never waits, which native pays at window build (worldMapImagePaths).
+================
+*/
+export function worldMapOverviewTilePaths( layout: WorldMapLayout = nativeLayout() ): string[] {
 	const paths: string[] = [];
 	for ( let x = 0; x < layout.overview.columns; x++ ) {
 		for ( let y = 0; y < layout.overview.rows; y++ ) paths.push( worldMapTilePath( x, y, layout.overview ) );
 	}
-	for ( const page of worldMapPages( layout ) ) paths.push( worldMapPagePath( page.image ) );
-	for ( const icon of icons ) paths.push( icon.path );
 	return paths;
 }
 
@@ -120,9 +151,12 @@ export function nativeLayout(): WorldMapLayout {
 	return { overview: nativeOverview(), extra: [] };
 }
 
-interface TownPage {
+export interface TownPage {
 	readonly id: number;
 	readonly name: string;
+	// The caption's string key when it is not UIIT_STT_ + name (an arena
+	// page's UIIT_STT_BATTLE_ARENA_MAP_*).
+	readonly caption?: string;
 	readonly image: string;
 	readonly size: readonly [number, number];
 	readonly texture: readonly [number, number];
@@ -177,95 +211,268 @@ export function decodeWorldMapLayout( raw: unknown ): WorldMapLayout {
 
 /*
 ================
-worldMapPages
+expandedWorldMapOn
 
-The shipped worldmap_mapinfo.txt fields; 5758D0 probes towns 1..5 in order.
-Pages published beyond those five (decodeWorldMapLayout) follow them.
+Port-only, not native: the published wider overview and Alexandria town
+pages are used only while the shard runs Alexandria (SRO_ALEXANDRIA, the
+world-entry "alexandria" switch). Off, the M window keeps the native five
+towns and 28 x 8 overview, whatever the build published.
 ================
 */
-export function worldMapPages( layout: WorldMapLayout = nativeLayout() ) {
-	return [ ...worldMapTownPages(), ...layout.extra ];
+export function expandedWorldMapOn( game: { readonly alexandria?: boolean; } | null | undefined ): boolean {
+	return game?.alexandria === true;
 }
 
 /*
 ================
-worldMapTownPages
+worldMapPages
+
+Every page the window can show: the shipped worldmap_mapinfo.txt towns,
+the pages published beyond them (decodeWorldMapLayout), and the fortress
+pages a fortress icon opens (#3513).
 ================
 */
-function worldMapTownPages() {
-	return [
-		{
-			id: 1,
-			name: "JANGAN",
-			image: "jangan",
-			size: [ 1024, 768 ],
-			texture: [ 1024, 1024 ],
-			bounds: [ 166, 99, 170, 96, 96, 96, 96, 96 ]
-		},
-		{
-			id: 2,
-			name: "DONHWANG",
-			image: "donhwang",
-			size: [ 640, 640 ],
-			texture: [ 512, 512 ],
-			picture: [ 512, 512 ],
-			bounds: [ 152, 104, 154, 101, 0, 48, 96, 144 ]
-		},
-		{
-			id: 3,
-			name: "KHOTAN",
-			image: "khotan",
-			size: [ 640, 1047 ],
-			texture: [ 512, 1024 ],
-			picture: [ 512, 838 ],
-			bounds: [ 134, 95, 136, 91, 48, 96, 192, 0 ]
-		},
-		{
-			id: 4,
-			name: "SAMARKAND",
-			image: "samarkand",
-			size: [ 640, 534 ],
-			texture: [ 512, 512 ],
-			picture: [ 512, 427 ],
-			bounds: [ 106, 108, 109, 105, 96, 48, 96, 144 ]
-		},
-		{
-			id: 5,
-			name: "CONSTANTINOPLE",
-			image: "constantinople",
-			size: [ 890, 1024 ],
-			texture: [ 1024, 1024 ],
-			picture: [ 890, 1024 ],
-			bounds: [ 77, 108, 81, 102, 0, 48, 192, 96 ]
-		}
-	] as const;
+export function worldMapPages( layout: WorldMapLayout = nativeLayout() ) {
+	return [ ...WORLD_MAP_TOWN_PAGES, ...layout.extra, ...WORLD_MAP_FORTRESS_PAGES ];
 }
+
+/*
+================
+worldMapPageCaption
+
+The string key a page's caption names after UIIT_PAG_LOCALMAP:
+a town's UIIT_STT_ string, page 1001's SN_FORTRESS_JANGAN object text.
+The mode-caption switch picks the key per page (compares at 0x576a92
+for 1001, 0x576acc for 1002); 0x576949, cited here before, is a
+UIIT_PAG_LOCALMAP push in a sibling path, not the caption case.
+================
+*/
+export function worldMapPageCaption( page: { readonly name: string; readonly caption?: string; } ): string {
+	return page.caption ?? "UIIT_STT_" + page.name;
+}
+
+/*
+================
+WORLD_MAP_FORTRESS_PAGES
+
+worldmap_mapinfo.txt row 1001, the Jangan fortress (world INS_FORT_JA):
+the page the three fort_worldmap icons (localinfo 91006-91008) open. Its
+regions (69..74 across, 71..67 down) lie outside the overview, so the
+town-page projection places the fortress's own positions unchanged.
+The mode-caption switch (page compare at 0x576a92) captions it
+SN_FORTRESS_JANGAN.
+
+Row 1002 is the Bandit fortress (world INS_FORT_BJ), the same table's
+row in the v1.188 client, which the build imports (#3586): the two
+fort_small_worldmap icons (91009-91010) open it, and the caption case
+for page 1002 is already in the client (cmp esi, 0x3ea at 0x576acc,
+the SN_FORTRESS_BIJEOKDAN push at 0x576ad4).
+================
+*/
+const WORLD_MAP_FORTRESS_PAGES = [
+	{
+		id: 1001,
+		name: "FORTRESS_JANGAN",
+		caption: "SN_FORTRESS_JANGAN",
+		image: "fort_jangan",
+		size: [ 1024, 819 ],
+		texture: [ 1024, 1024 ],
+		picture: [ 1024, 819 ],
+		bounds: [ 69, 71, 74, 67, -48, 48, 48, 0 ]
+	},
+	{
+		id: 1002,
+		name: "FORTRESS_BIJEOKDAN",
+		caption: "SN_FORTRESS_BIJEOKDAN",
+		image: "fort_bijuckdan",
+		size: [ 964, 1024 ],
+		texture: [ 1024, 1024 ],
+		picture: [ 964, 1024 ],
+		bounds: [ 77, 71, 81, 67, 48, 0, 48, -48 ]
+	}
+] as const;
+
+/*
+================
+WORLD_MAP_TOWN_PAGES
+
+The five shipped town pages, as one readonly table: worldMapPages and
+worldMapPageAt run every frame, so the pages are built once, not per call.
+================
+*/
+const WORLD_MAP_TOWN_PAGES = [
+	{
+		id: 1,
+		name: "JANGAN",
+		image: "jangan",
+		size: [ 1024, 768 ],
+		texture: [ 1024, 1024 ],
+		bounds: [ 166, 99, 170, 96, 96, 96, 96, 96 ]
+	},
+	{
+		id: 2,
+		name: "DONHWANG",
+		image: "donhwang",
+		size: [ 640, 640 ],
+		texture: [ 512, 512 ],
+		picture: [ 512, 512 ],
+		bounds: [ 152, 104, 154, 101, 0, 48, 96, 144 ]
+	},
+	{
+		id: 3,
+		name: "KHOTAN",
+		image: "khotan",
+		size: [ 640, 1047 ],
+		texture: [ 512, 1024 ],
+		picture: [ 512, 838 ],
+		bounds: [ 134, 95, 136, 91, 48, 96, 192, 0 ]
+	},
+	{
+		id: 4,
+		name: "SAMARKAND",
+		image: "samarkand",
+		size: [ 640, 534 ],
+		texture: [ 512, 512 ],
+		picture: [ 512, 427 ],
+		bounds: [ 106, 108, 109, 105, 96, 48, 96, 144 ]
+	},
+	{
+		id: 5,
+		name: "CONSTANTINOPLE",
+		image: "constantinople",
+		size: [ 890, 1024 ],
+		texture: [ 1024, 1024 ],
+		picture: [ 890, 1024 ],
+		bounds: [ 77, 108, 81, 102, 0, 48, 192, 96 ]
+	}
+] as const;
+
+/*
+================
+betaPlayerSign
+
+Port-only, not native: the sign a beta-roster player (beta-map.ts,
+SRO_BETA_PLAYER_MAP) wears on a map page. An [AI] trader wears the NPC
+sign and an [AI] thief the monster sign, so a caravan reads apart from
+its raiders; every other player wears the other-player sign. ai says the
+row is an AI player, which the world page draws larger.
+================
+*/
+export function betaPlayerSign( name: string ): { readonly path: string; readonly ai: boolean; } {
+	const ai = name.startsWith( "[AI]" );
+	if ( ai && name.includes( "Trader" ) ) return { path: nativeImage( MAP_SIGN_ROOT + "mm_sign_npc.ddj" ), ai };
+	if ( ai && name.includes( "Thief" ) ) return { path: nativeImage( MAP_SIGN_ROOT + "mm_sign_monster.ddj" ), ai };
+	return { path: nativeImage( MAP_SIGN_ROOT + "mm_sign_otherplayer.ddj" ), ai };
+}
+/*
+================
+worldMapDungeonOf
+
+The world map's dungeon of a region, the one 5757EB and 575827 test for:
+DONWHANG_CAVE_DUNGEON for Donwhang Stone Cave, TOMB_FIRST_DUNGEON for any
+Ch'in Tomb floor (dungeons 2 to 7 are one dungeon on the map), null for
+the open world and every other dungeon.
+================
+*/
+export function worldMapDungeonOf( regionId: number ): number | null {
+	if ( featuresAt( regionId ).worldMap ) return null;
+	const dungeon = dungeonId( regionId );
+	if ( dungeon === DONWHANG_CAVE_DUNGEON ) return DONWHANG_CAVE_DUNGEON;
+	if ( dungeon >= TOMB_FIRST_DUNGEON && dungeon <= TOMB_LAST_DUNGEON ) return TOMB_FIRST_DUNGEON;
+	return null;
+}
+
+/*
+================
+worldMapDungeonPose
+
+The outdoor pose of a dungeon's place on the world map, or null when the
+client has none. 575660 stores this point at +618C and only 57A570 reads it,
+to centre the view, so it moves the map and never the player's sign.
+================
+*/
+export function worldMapDungeonPose( regionId: number ): Pose | null {
+	const dungeon = worldMapDungeonOf( regionId );
+	const point = dungeon === DONWHANG_CAVE_DUNGEON ?
+		DONWHANG_CAVE_MAP_POINT :
+		dungeon === TOMB_FIRST_DUNGEON ?
+		TOMB_MAP_POINT :
+		null;
+	if ( !point ) return null;
+	const x = WORLD_MAP_ORIGIN_SECTOR_X * WORLD_MAP_SECTOR_UNITS + point[0],
+		z = WORLD_MAP_ORIGIN_SECTOR_Z * WORLD_MAP_SECTOR_UNITS + point[1],
+		sectorColumn = Math.floor( x / WORLD_MAP_SECTOR_UNITS ),
+		sectorRow = Math.floor( z / WORLD_MAP_SECTOR_UNITS );
+	return {
+		regionId: (sectorRow << 8) | sectorColumn,
+		x: (x - sectorColumn * WORLD_MAP_SECTOR_UNITS) * WORLD_MAP_POSE_SCALE,
+		y: 0,
+		z: (z - sectorRow * WORLD_MAP_SECTOR_UNITS) * WORLD_MAP_POSE_SCALE,
+		angle: 0
+	};
+}
+
 /*
 ================
 worldMapPageAt
 
-The town page whose region box holds the pose, or 0 for the overview.
+The town page whose region box holds the pose; else the first fortress
+page whose region box holds it; else 0 for the overview.
 ================
 */
 export function worldMapPageAt( p: Pose, layout: WorldMapLayout = nativeLayout() ): number {
 	if ( !featuresAt( p.regionId ).worldMap ) return 0;
 	const rx = sectorX( p.regionId ),
 		rz = sectorY( p.regionId );
-	for ( const page of worldMapPages( layout ) ) {
-		const [l, t, r, b, lx, ly, rxoff, ry] = page.bounds;
-		if ( rx < l || rx > r || rz < b || rz > t ) continue;
-		const x = (rx - l) * REGION_SIZE + p.x,
-			y = (rz - b) * REGION_SIZE + p.z;
-		if (
-			x >= lx * 10 &&
-			x < ((r - l) * 192 + rxoff) * 10 &&
-			y >= ly * 10 &&
-			y < ((t - b) * 192 + ry) * 10
-		) {
-			return page.id;
-		}
+	// Index loops over the shared town table, then the layout's extra
+	// pages: the follow check runs every frame and must not build the
+	// page list (or an iterator) to answer it. First match wins, in the
+	// probe order 5758D0 uses (towns 1..5, then the published extra
+	// towns).
+	for ( let i = 0; i < WORLD_MAP_TOWN_PAGES.length; i++ ) {
+		const page = WORLD_MAP_TOWN_PAGES[i]!;
+		if ( worldMapPageHolds( page.bounds, rx, rz, p ) ) return page.id;
+	}
+	for ( let i = 0; i < layout.extra.length; i++ ) {
+		const page = layout.extra[i]!;
+		if ( worldMapPageHolds( page.bounds, rx, rz, p ) ) return page.id;
+	}
+	// No town: 57FE60 asks 577FA0 (call at 57FF96), which tests the
+	// fortress pages from 0x3E9 (1001) up, by region box only, with no
+	// in-region bound. v1.150 stops before 0x3EA, its only fortress page;
+	// the VSRO 1.188 client's copy (68FFA0) runs to 0x3E9 plus the
+	// fortress count, so it follows onto the Bandit page 1002 the build
+	// imports (#3586), first match in id order.
+	for ( let i = 0; i < WORLD_MAP_FORTRESS_PAGES.length; i++ ) {
+		const page = WORLD_MAP_FORTRESS_PAGES[i]!;
+		const box = page.bounds;
+		if ( rx >= box[0] && rx <= box[2] && rz >= box[3] && rz <= box[1] ) return page.id;
 	}
 	return 0;
+}
+
+/*
+================
+worldMapPageHolds
+
+Whether one page's region box holds the pose: the box test 5758D0 runs
+per page, read by index so no page list or tuple iterator is built.
+================
+*/
+function worldMapPageHolds(
+	bounds: readonly [number, number, number, number, number, number, number, number],
+	rx: number,
+	rz: number,
+	p: Pose
+): boolean {
+	const l = bounds[0], t = bounds[1], r = bounds[2], b = bounds[3];
+	if ( rx < l || rx > r || rz < b || rz > t ) return false;
+	const x = (rx - l) * REGION_SIZE + p.x,
+		y = (rz - b) * REGION_SIZE + p.z;
+	return x >= bounds[4] * 10 &&
+		x < ((r - l) * MAP_REGION_UNITS + bounds[6]) * 10 &&
+		y >= bounds[5] * 10 &&
+		y < ((t - b) * MAP_REGION_UNITS + bounds[7]) * 10;
 }
 export interface MapLabel {
 	readonly page: number;
@@ -296,6 +503,7 @@ export interface MapMarker {
 	readonly z: number;
 	readonly rotation: number;
 	readonly path: string;
+	readonly size?: number;
 }
 /*
 ================
@@ -344,7 +552,7 @@ export function decodeMapIcons( raw: unknown, layout: WorldMapLayout = nativeLay
 				width,
 				height,
 				destination,
-				path: "/assets/images/Media_extracted/" + path.replace( /\.ddj$/, ".png" )
+				path: nativeImage( "Media/" + path )
 			}
 		];
 	} );
@@ -469,9 +677,10 @@ export function worldMapPresentation(
 		x: number,
 		z: number,
 		texture: string,
-		rotation: number
+		rotation: number,
+		size = MAP_MARKER_SIZE
 	) {
-		const rect = worldMapMarkerRect( frame, { regionId, x, z } );
+		const rect = worldMapMarkerRect( frame, { regionId, x, z, size } );
 		if ( rect && sprite( markerQuads, texture, rect, [ 0, 0, 1, 1 ], rotation ) ) markerRows.push( row );
 	}
 	if ( page ) {
@@ -510,13 +719,13 @@ export function worldMapPresentation(
 	// Caller-supplied passes first, then the local player, matching 57fe60's
 	// order (quest NPCs, hunting points, apprenticeship, party) and 57ce80's
 	// decision to draw mm_sign_character last.
-	markers.forEach( ( row, index ) => marker( index, row.regionId, row.x, row.z, row.path, row.rotation ) );
+	markers.forEach( ( row, index ) => marker( index, row.regionId, row.x, row.z, row.path, row.rotation, row.size ) );
 	marker(
 		markers.length,
 		p.regionId,
 		p.x,
 		p.z,
-		MAP_LOCAL_MARKER,
+		nativeImage( MAP_LOCAL_MARKER ),
 		minimapRotation( p.angle )
 	);
 	return {
@@ -699,7 +908,7 @@ const MAP_MARKER_SIZE = 16;
 const MAP_REGION_UNITS = 192;
 // REVERSE_MAP_MARKER marks a reverse return map point (port-only): the
 // shipped hunting-point sign.
-export const REVERSE_MAP_MARKER = "/assets/images/Media_extracted/interface/worldmap/wmap_sign_huntingpoint.png";
+export const REVERSE_MAP_MARKER = "Media/interface/worldmap/wmap_sign_huntingpoint.ddj";
 
 /*
 ================
@@ -711,13 +920,14 @@ One projection owns the native markers and the reverse return map points
 */
 function worldMapMarkerRect(
 	frame: ReturnType<typeof worldMapFrame>,
-	point: { readonly regionId: number; readonly x: number; readonly z: number; }
+	point: { readonly regionId: number; readonly x: number; readonly z: number; readonly size?: number; }
 ): UiRect | null {
 	if ( !featuresAt( point.regionId ).worldMap ) return null;
 	const { left, right, top, bottom, width, height, ox, oy } = frame;
 	const x = ((sectorX( point.regionId ) * MAP_REGION_UNITS + point.x / 10 - left) / (right - left)) * width;
 	const y = ((top - (sectorY( point.regionId ) * MAP_REGION_UNITS + point.z / 10)) / (top - bottom)) * height;
-	return [ ox + x - MAP_MARKER_SIZE / 2, oy + y - MAP_MARKER_SIZE / 2, MAP_MARKER_SIZE, MAP_MARKER_SIZE ];
+	const size = point.size ?? MAP_MARKER_SIZE;
+	return [ ox + x - size / 2, oy + y - size / 2, size, size ];
 }
 
 /*
@@ -729,7 +939,7 @@ rect each one is painted and clicked at.
 ================
 */
 export function worldMapPointMarkers<
-	Point extends { readonly regionId: number; readonly x: number; readonly z: number; }
+	Point extends { readonly regionId: number; readonly x: number; readonly z: number; readonly size?: number; }
 >(
 	view: {
 		readonly page: number;

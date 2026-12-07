@@ -10,28 +10,36 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { defined } from "../helpers/defined.mjs";
+import {
+	readPublishedAssetBytes,
+	readPublishedAssetJson,
+	readPublishedAssetJsonSync
+} from "../../../../scripts/lib/publishedAsset.mjs";
+import { readFile } from "node:fs/promises";
 const {
 	minimapEntityIcon,
 	minimapMarkers,
 	minimapEdge,
 	minimapHunting,
 	minimapOffset,
+	minimapWaypoint,
 	questMarkerTargets
 } = await import(
 	"../../src/engine/foundation/ui/minimap-markers.ts"
 );
-const { minimapTiles, minimapDungeons, minimapArt } = await import( "../../src/engine/foundation/ui/minimap-tiles.ts" );
+const { minimapTiles, minimapDungeons, minimapDungeonRooms, minimapArt } = await import(
+	"../../src/engine/foundation/ui/minimap-tiles.ts"
+);
 const { minimapNpcPositions } = await import( "../../src/engine/foundation/ui/minimap-catalog.ts" );
 const { minimapSameFloor, minimapPoseKey, minimapFloorQueries } = await import(
 	"../../src/engine/foundation/ui/minimap-floor.ts"
 );
 const { academyPacket } = await import( "../../src/engine/foundation/gameplay/academy.ts" );
+const { huntingPose } = await import( "../../src/engine/foundation/gameplay/hunting.ts" );
 const { createCombat } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/combat/combat.ts"
 );
@@ -55,16 +63,16 @@ test("NPC catalog preserves signed dungeon sectors, float32 coordinates and firs
 		angle: 0
 	} );
 });
-test("all rarity bytes use equality 3; transparent state removes every ordinary actor class", () => {
+test("all rarity bytes use equality 3 or 8 (v1.188 663790); transparent state removes every ordinary actor class", () => {
 	for ( let rarity = 0; rarity < 256; rarity++ ) {
 		assert.ok(
 			defined( minimapEntityIcon( entity( 2, { rarity } ) ) ).endsWith(
-				rarity === 3 ? "_unique.png" : "_monster.png"
+				rarity === 3 || rarity === 8 ? "_unique.texture" : "_monster.texture"
 			)
 		);
 	}
 	for ( const [kind, icon] of [ [ "cos", "animal" ], [ "npc", "npc" ], [ "player", "otherplayer" ] ] ) {
-		assert.ok( defined( minimapEntityIcon( entity( 2, { kind } ) ) ).endsWith( "_" + icon + ".png" ) );
+		assert.ok( defined( minimapEntityIcon( entity( 2, { kind } ) ) ).endsWith( "_" + icon + ".texture" ) );
 		assert.equal( minimapEntityIcon( entity( 2, { kind, appearanceState: [ 1, 0, 4 ] } ) ), null );
 	}
 	assert.equal( minimapEntityIcon( entity( 2, { kind: "ground-item" } ) ), null );
@@ -83,7 +91,7 @@ test("3122 status writer crosses the entity journal and changes minimap eligibil
 		return b;
 	};
 	owner.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: fixture.refObjSnapshot,
 		localPlayerEntry: { modelRef: 1933, startProfile: { regionId: 25256, x: 1, y: 2, z: 3, angle: 0 } }
@@ -107,7 +115,7 @@ test("registry has no 512 prefix; strict circular cutoff excludes corners and eq
 	const rows = Array.from( { length: 600 }, ( _, i ) => entity( i + 2 ) );
 	rows[599] = { ...rows[599], rarity: 3 };
 	assert.equal( minimapMarkers( pose, game, rows, 1920, 55 ).length, 600 );
-	assert.ok( defined( minimapMarkers( pose, game, rows, 1920, 55 ).at( -1 ) ).path.endsWith( "_unique.png" ) );
+	assert.ok( defined( minimapMarkers( pose, game, rows, 1920, 55 ).at( -1 ) ).path.endsWith( "_unique.texture" ) );
 	assert.equal(
 		minimapMarkers( pose, game, [ entity( 2, { x: 847 } ), entity( 3, { x: 840, z: 840 } ) ], 1920, 55 ).length,
 		0
@@ -142,16 +150,25 @@ test("party and academy retain separate self, offline, world, order and edge rul
 	assert.deepEqual( markers.map( m => [ m.size, m.x, m.path.split( "_" ).at( -1 ) ] ), [ [
 		32,
 		47,
-		"apprenticeshiparrow.png"
-	], [ 16, 47, "partyarrow.png" ] ] );
+		"apprenticeshiparrow.texture"
+	], [ 16, 47, "partyarrow.texture" ] ] );
 	const live = entity( 8, { kind: "player", name: "Friend", x: 810 } );
 	assert.equal( defined( minimapMarkers( pose, { ...game, social }, [ live ], 1920, 55 ).at( -1 ) ).x, 10 );
 	assert.equal( minimapMarkers( pose, { ...game, social, fortress: { worldId: 2 } }, [], 1920, 55 ).length, 0 );
 	for ( const kind of [ "party", "apprenticeship", "quest" ] ) {
 		assert.equal( minimapEdge( [ 0, 0 ], kind ).rotation, 0 );
-		assert.ok( minimapEdge( [ 47, 0 ], kind ).path.endsWith( "arrow.png" ) );
+		assert.ok( minimapEdge( [ 47, 0 ], kind ).path.endsWith( "arrow.texture" ) );
 		assert.equal( minimapEdge( [ 46, 0 ], kind ).size, kind === "quest" ? 16 : 8 );
 	}
+});
+test("guide waypoint rings its point on the radar and arrow-clamps off it (#3394)", () => {
+	const inside = defined( minimapWaypoint( pose, { ...pose, x: 810, z: 790 }, 1920 ) );
+	assert.deepEqual( [ inside.x, inside.y, inside.size, inside.rotation ], [ 10, 10, 16, 0 ] );
+	assert.ok( inside.path.endsWith( "wmap_sign_huntingpoint.texture" ) );
+	const outside = defined( minimapWaypoint( pose, { ...pose, x: 900 }, 1920 ) );
+	assert.deepEqual( [ outside.x, outside.size, outside.rotation ], [ 47, 32, -Math.PI ] );
+	assert.ok( outside.y === 0 );
+	assert.ok( outside.path.endsWith( "mm_sign_questarrow.texture" ) );
 });
 test("academy location and online lifecycle packets preserve detached snapshots and signed coordinates", () => {
 	let state = { member: true, localMemberId: 1, members: [ { id: 2, name: "Peer", offline: true } ], rows: [] };
@@ -208,6 +225,18 @@ test("B5ED creates hunting records; duplicate owner, unspawned movement and orde
 	assert.deepEqual( c.state().huntingPoints.map( p => p.gid ), [ 9 ] );
 	c.clear();
 	assert.deepEqual( c.state().huntingPoints, [] );
+});
+test("a hunted peer in view turns its marker by its live heading, not the last 0x30E3 sample", () => {
+	// Native movement (#3721) sends one B738 per move and no per-tick 0x30E3,
+	// so a peer in view walks and turns without the marker's sample changing.
+	const point = { ...pose, z: 900, gid: 8, token: 4, name: "Hunt", angle: 0 };
+	const live = entity( 8, { x: 900, z: 900, heading: 16384 } );
+	assert.deepEqual( huntingPose( point, [ live ] ), { regionId: 257, x: 900, y: 10, z: 900, angle: 16384 } );
+	assert.equal( huntingPose( point, [] ), point );
+	const [marker] = minimapHunting( pose, { huntingPoints: [ point ] }, [ live ], 1920 );
+	assert.equal( marker.rotation, -Math.PI / 2 );
+	assert.ok( marker.x > 0 );
+	assert.equal( minimapHunting( pose, { huntingPoints: [ point ] }, [], 1920 )[0].rotation, -0 );
 });
 test("B5ED linked source retains its subject and authored duration without creating a hunting point", () => {
 	const c = createCombat();
@@ -288,6 +317,41 @@ test("dungeon navigation owns floor identity, invalidates admission and clears q
 	assert.equal( m.state().navigationFloor, undefined );
 	assert.deepEqual( m.state().minimapFloors, {} );
 });
+test("an ownerless stand re-resolves floor and block within one navigation cell", () => {
+	// Two dungeon decks over one footprint at different heights. Without
+	// an owner the floor and block belong to the exact point (height
+	// included), so a second stand in the same 20-unit cell must not
+	// inherit the first stand's values (#3184 review).
+	const mesh = y => ({
+		vertices: Float32Array.from( [ 0, y, 0, 100, y, 0, 100, y, 100, 0, y, 100 ] ),
+		cells: Uint16Array.from( [ 0, 1, 2, 0, 2, 3 ] ),
+		edges: Uint32Array.from( [ 1, 2, 0, 65535, 3, 0, 0, 2, 0, 1, 4, 1 ] ),
+		bounds: [ 0, y, 0, 100, y, 100 ],
+		passThrough: false
+	});
+	const m = createMovement( () => {} );
+	m.seed( { regionId: 32769, x: 10, y: 10, z: 50, angle: 0 } );
+	m.navigation( 32769, {
+		regionId: 32769,
+		complete: true,
+		objects: [ { x: 0, y: 0, z: 0, yaw: 0, mesh: mesh( 10 ), block: 0, floor: 0 }, {
+			x: 0,
+			y: 0,
+			z: 0,
+			yaw: 0,
+			mesh: mesh( 100 ),
+			block: 1,
+			floor: 1
+		} ]
+	} );
+	const low = m.state();
+	assert.equal( low.navigationFloor, 0 );
+	assert.equal( low.navigationBlock, 0 );
+	m.seed( { regionId: 32769, x: 15, y: 100, z: 55, angle: 0 } );
+	const high = m.state();
+	assert.equal( high.navigationFloor, 1 );
+	assert.equal( high.navigationBlock, 1 );
+});
 test("a walking dungeon entity keeps its floor answer across the query round trip", () => {
 	const mesh = y => ({
 		vertices: Float32Array.from( [ 0, y, 0, 100, y, 0, 100, y, 100, 0, y, 100 ] ),
@@ -327,6 +391,81 @@ test("a walking dungeon entity keeps its floor answer across the query round tri
 	m.minimapFloors( minimapFloorQueries( { pose: p }, [], [ upper ] ) );
 	assert.equal( minimapSameFloor( p, { ...upper, x: upper.x + 3 }, m.state() ), false );
 });
+test("a party member on the same Ch'in Tomb floor passes the floor gate (issue #3775)", async () => {
+	// The Tomb spreads its floors over regions 0x8002..0x8007, one DOF
+	// each; B3 is jinsi_floor03 (32773). Its blocks all author floor 0,
+	// so a member broadcast on the player's own floor resolves to it.
+	const { dungeonNavigation } = await import( "../../src/engine/foundation/navigation/dungeon-navigation.ts" );
+	const { rosterPositions } = await import( "../../src/engine/foundation/ui/minimap-markers.ts" );
+	// The reader serves the packed .json.gz member decoded.
+	const manifest = readPublishedAssetJsonSync( "/assets/world/dungeon/dungeon-resources.json" );
+	const regionId = 32773, product = dungeonNavigation( manifest, regionId );
+	// A standable point: the yaw-applied centroid of the first object's
+	// mesh that owns one (decorative pieces own no cell within 2 units).
+	const stand = ( object ) => {
+		const vs = object.mesh.vertices, c = Math.cos( object.yaw ), s = Math.sin( object.yaw );
+		let x = 0, y = 0, z = 0;
+		for ( let i = 0; i < vs.length; i += 3 ) {
+			x += object.x + c * vs[i] - s * vs[i + 2];
+			y += object.y + vs[i + 1];
+			z += object.z + s * vs[i] + c * vs[i + 2];
+		}
+		const n = vs.length / 3;
+		return { regionId, x: x / n, y: y / n, z: z / n, angle: 0 };
+	};
+	const m = createMovement( () => {} );
+	let p, stood;
+	for ( const object of product.objects ) {
+		const candidate = stand( object );
+		m.seed( candidate );
+		m.navigation( regionId, product );
+		if ( m.state().navigationFloor === 0 ) {
+			p = candidate;
+			stood = object;
+			break;
+		}
+	}
+	assert.ok( p && stood, "a standable point on B3 resolves floor 0" );
+	// The mate stands on a vertex of the same floor mesh.
+	const vs = stood.mesh.vertices, c = Math.cos( stood.yaw ), s = Math.sin( stood.yaw );
+	const mate = {
+		x: stood.x + c * vs[0] - s * vs[2],
+		y: stood.y + vs[1],
+		z: stood.z + s * vs[0] + c * vs[2]
+	};
+	const social = {
+		localName: "me",
+		self: 1,
+		members: [
+			{
+				id: 1,
+				name: "me",
+				region: regionId,
+				x: Math.trunc( p.x ),
+				y: Math.trunc( p.y ),
+				z: Math.trunc( p.z ),
+				war: 0x10001
+			},
+			{
+				id: 2,
+				name: "mate",
+				region: regionId,
+				x: Math.trunc( mate.x ),
+				y: Math.trunc( mate.y ),
+				z: Math.trunc( mate.z ),
+				war: 0x10001
+			}
+		]
+	};
+	const game = { pose: p, fortress: { worldId: 0x10001 }, social };
+	m.minimapFloors( minimapFloorQueries( game, [], [] ) );
+	const state = m.state();
+	assert.equal( state.navigationFloor, 0 );
+	assert.deepEqual(
+		rosterPositions( p, { ...state, fortress: { worldId: 0x10001 }, social }, [] ).map( row => row.name ),
+		[ "mate" ]
+	);
+});
 test("dungeon tiles use floor-specific art and negative logical coordinate sectors; absent art stays absent", () => {
 	const floor = {
 		floorIndex: 1,
@@ -341,6 +480,26 @@ test("dungeon tiles use floor-specific art and negative logical coordinate secto
 		dungeons: [ { sectorId: 32769, floors: [ floor ] } ]
 	} );
 	assert.equal( defined( map.get( 32769 ) )[0], floor );
+	// The same catalog carries the DOF room-name symbols, by room index.
+	const rooms = minimapDungeonRooms( {
+		format: "sro-mission-dungeon-minimap-manifest",
+		version: 1,
+		dungeons: [
+			{ sectorId: 32769, rooms: [ "DH_A01_F01_ROOM_01", "DH_A01_F01_ROOM_02" ] },
+			{ sectorId: 32770 }
+		]
+	} );
+	assert.deepEqual( rooms.get( 32769 ), [ "DH_A01_F01_ROOM_01", "DH_A01_F01_ROOM_02" ] );
+	assert.deepEqual( rooms.get( 32770 ), [] );
+	assert.throws(
+		() =>
+			minimapDungeonRooms( {
+				format: "sro-mission-dungeon-minimap-manifest",
+				version: 1,
+				dungeons: [ { sectorId: 32769, rooms: [ 1 ] } ]
+			} ),
+		/region/
+	);
 	const p = { ...pose, regionId: 32769, x: -10, z: -10 };
 	assert.equal( minimapTiles( p, 160 ).length, 0 );
 	const art = new Map(
@@ -380,9 +539,7 @@ test("unique marker keeps its 12px artwork readable alongside 8px ordinary dots"
 });
 
 test("all outdoor region grids request only retail artwork, including every edge and hole", async () => {
-	const catalog = JSON.parse(
-			await readFile( CLIENT_PUBLIC_ROOT + "/assets/data/mission-dungeon-minimap.json", "utf8" )
-		),
+	const catalog = await readPublishedAssetJson( "/assets/data/mission-dungeon-minimap.json" ),
 		art = minimapArt( catalog ),
 		seen = new Set();
 	const published = new Set( [ ...art.values() ].map( p => p.toLowerCase() ) );
@@ -404,7 +561,7 @@ test("all outdoor region grids request only retail artwork, including every edge
 		/path/
 	);
 	assert.throws(
-		() => minimapArt( { ...catalog, tilePaths: [ "/assets/images/Media_extracted/minimap/../bad.png" ] } ),
+		() => minimapArt( { ...catalog, tilePaths: [ "/assets/images/Media_extracted/minimap/../bad.texture" ] } ),
 		/path/
 	);
 	// One tile cannot ship as both a texture and a PNG.
@@ -413,7 +570,7 @@ test("all outdoor region grids request only retail artwork, including every edge
 			minimapArt( {
 				...catalog,
 				tilePaths: [
-					"/assets/images/Media_extracted/minimap/1x1.png",
+					"/assets/images/Media_extracted/minimap/1x1.texture",
 					"/assets/images/Media_extracted/minimap/1x1.texture"
 				]
 			} ),
@@ -438,7 +595,7 @@ test("minimap catalog commits complete coverage atomically and disposes pending 
 	const owner = createMinimapResources( assets, "https://fixture.invalid" );
 	owner.step( false, true );
 	assert.equal( owner.art(), undefined );
-	const catalog = await readFile( CLIENT_PUBLIC_ROOT + "/assets/data/mission-dungeon-minimap.json" );
+	const catalog = await readPublishedAssetBytes( "/assets/data/mission-dungeon-minimap.json" );
 	result = { kind: "bytes", buffer: Uint8Array.from( catalog ).buffer };
 	assert.equal( owner.step( false, true ), true );
 	assert.ok( defined( owner.art() ).size > 0 );
@@ -447,7 +604,9 @@ test("minimap catalog commits complete coverage atomically and disposes pending 
 	const other = createMinimapResources( assets, "https://fixture.invalid" );
 	other.step( false, true );
 	other.dispose();
-	assert.deepEqual( cancelled, [ 2 ] );
+	// Each owner has a retail and a later floor catalogue and the dungeon pages:
+	// the first owner left the last two pending, the second all three.
+	assert.deepEqual( cancelled, [ 2, 3, 4, 5, 6 ] );
 });
 
 /*
@@ -471,4 +630,20 @@ test("quest marker targets are the tracked quest's own until the tracker row wid
 	assert.deepEqual( questMarkerTargets( quests, 0, true ), [ 101, 102, 201 ] );
 	assert.deepEqual( questMarkerTargets( quests, 22, true ), [ 101, 102, 201 ] );
 	assert.deepEqual( questMarkerTargets( undefined, 0, true ), [] );
+});
+
+test("a riding party member is marked where its transport carries it, not where it mounted", async () => {
+	const { rosterPositions } = await import( "../../src/engine/foundation/ui/minimap-markers.ts" );
+	const local = { regionId: 25000, x: 100, y: 0, z: 100, angle: 0 };
+	const social = {
+		self: 1,
+		members: [ { id: 2, name: "[AI]Trader_Jin", war: 0x10001, region: 25000, x: 10, y: 0, z: 10 } ]
+	};
+	const entities = [
+		{ gid: 2, kind: "player", name: "[AI]Trader_Jin", regionId: 25000, x: 10, y: 0, z: 10, mountedOn: 77 },
+		{ gid: 77, kind: "cos", name: "", regionId: 25000, x: 900, y: 0, z: 800 }
+	];
+	const [row] = rosterPositions( local, { fortress: { worldId: 0x10001 }, social }, entities );
+	assert.equal( row?.x, 900 );
+	assert.equal( row?.z, 800 );
 });

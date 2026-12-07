@@ -18,14 +18,38 @@ worker-side clear or failure then retires it without a guess here.
 */
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { Pose, GameplayCommand } from "@/engine/contracts/gameplay";
-import { assetFailure, createAssetRecovery } from "@/engine/foundation/assets/asset-recovery";
+import { assetFailure, assetFailurePath, createAssetRecovery } from "@/engine/foundation/assets/asset-recovery";
 import { featuresAt } from "@/engine/foundation/world/plane";
+import { samePlaneAdjacent } from "@/engine/foundation/world/world-space";
 import { createNavigation, type NavigationView } from "@/engine/foundation/navigation/clipper";
 
 const LOAD_TIMEOUT_MS = 60000;
 const ADMISSION_TIMEOUT_MS = 15000;
 const CATALOG_LIMIT_BYTES = 16 << 20;
 const NAVIGATION_LIMIT_BYTES = 128 << 20;
+// World entry waits on the admitted region's navigation (the catalogue,
+// then the region): its reads take the entry lane (asset-slots.ts), not a
+// stream slot the world stream fills first each frame.
+const ENTRY_LANE = "entry";
+
+/*
+================
+covers
+
+Whether the product requested for center still covers a walker in
+region. An outdoor product is the center's 3x3 neighbourhood (the asset
+worker's navigation decoder assembles it), as the original requests a
+region with its 3x3 neighbours outdoors and a dungeon region alone
+(RegionSet_RequestRegionAnd3x3, 0x9216C0, skips the ring when region
+bit 0x8000 is set). So a walker one sector over still stands on an
+outdoor product; a dungeon product covers its own region only.
+================
+*/
+function covers( center: number, region: number ): boolean {
+	if ( center === region ) return true;
+	return !!featuresAt( center ).terrainGrid && !!featuresAt( region ).terrainGrid &&
+		samePlaneAdjacent( center, region );
+}
 
 /*
 ================
@@ -45,6 +69,12 @@ export function createNavigationStream(
 		| { phase: "failed"; region: number; error: string; } = { phase: "idle" };
 	let disposed = false, requestId = 0, deadline = 0, progressBytes = -1;
 	const recovery = createAssetRecovery();
+	// The asset the open request is loading, and the latest failure's
+	// facts for the incident its terminal state files (#2337).
+	// terminalFailure hands each terminal episode out exactly once.
+	let loadPath: string | undefined;
+	let lastFailure: { error: string; path?: string; } | undefined;
+	let reportedFailure: { error: string; path?: string; } | undefined;
 	// The main thread's clipper and the request id of the product it holds
 	// (0: none). The same product goes to the worker under that id.
 	const clipper = createNavigation();
@@ -83,6 +113,18 @@ export function createNavigationStream(
 	}
 	/*
 	================
+	forgetFailure
+
+	Drops the facts of the last asset failure, so a later admission
+	timeout or an unrelated refusal can't report them (#2337).
+	================
+	*/
+	function forgetFailure() {
+		lastFailure = undefined;
+		loadPath = undefined;
+	}
+	/*
+	================
 	cancel
 	================
 	*/
@@ -101,28 +143,53 @@ export function createNavigationStream(
 			admittedRegion?: number,
 			failure?: { region: number; requestId?: number; error: string; },
 			admittedRequestId?: number,
-			now = performance.now()
+			now = performance.now(),
+			visibilityReturned = false
 		) {
 			if ( disposed ) return;
 			if ( !pose ) {
 				cancel();
 				recovery.reset();
+				forgetFailure();
 				return;
 			}
-			if ( state.phase !== "idle" && state.region !== pose.regionId ) {
+			// A walker that left the requested region keeps a load or an
+			// admission whose product still covers it: at riding speed a
+			// load cancelled at every sector crossing never lands, the
+			// installed product falls two sectors behind and the walk
+			// pauses off coverage while the server walks on (#3928). The
+			// catalog serves every region. Once that product is admitted
+			// (ready), the walker's own region is requested next.
+			const kept = state.phase === "loading" && (state.catalog || covers( state.region, pose.regionId )) ||
+				state.phase === "admitting" && covers( state.region, pose.regionId );
+			if ( state.phase !== "idle" && state.region !== pose.regionId && !kept ) {
 				cancel();
 				recovery.reset();
+				forgetFailure();
 			}
 			if ( state.phase === "failed" && recovery.due( now ) ) state = { phase: "idle" };
 			if ( state.phase === "admitting" && failure?.region === state.region && failure.requestId === requestId ) {
 				state = { phase: "failed", region: state.region, error: failure.error };
+				// The worker's admission answer is not an asset failure:
+				// it files no asset incident (#2337).
+				lastFailure = undefined;
 				recovery.reset();
 				return;
 			}
 			if ( state.phase === "admitting" && admittedRegion === state.region && admittedRequestId === requestId ) {
 				state = { phase: "ready", region: state.region };
 				recovery.reset();
+				forgetFailure();
+				// A product kept across a crossing is installed; the walker's
+				// own sector is requested in this same step.
+				if ( state.region !== pose.regionId ) state = { phase: "idle" };
 			}
+			// A page that slept or was frozen could not step at all, and
+			// neither could the simulation it waits on: the admission
+			// window never really ran. The frame that returns visibility
+			// re-arms it instead of failing a wait nobody attended
+			// (#2337). An attended window still expires below.
+			if ( visibilityReturned && state.phase === "admitting" ) deadline = now + ADMISSION_TIMEOUT_MS;
 			try {
 				if ( state.phase === "admitting" && now >= deadline ) {
 					throw Error( "Navigation admitting timed out for region " + state.region );
@@ -157,7 +224,7 @@ export function createNavigationStream(
 						state = { phase: "idle" };
 					} else {
 						if ( result.kind !== "navigation" ) throw new Error( "Navigation product response" );
-						if ( result.product.regionId !== pose.regionId ) {
+						if ( result.product.regionId !== state.region ) {
 							throw Error( "Navigation product region mismatch" );
 						}
 						installView( ++requestId, result.product.regionId, result.product );
@@ -168,10 +235,11 @@ export function createNavigationStream(
 							bundle: result.product
 						} );
 						deadline = now + ADMISSION_TIMEOUT_MS;
-						state = { phase: "admitting", region: pose.regionId };
+						state = { phase: "admitting", region: state.region };
 					}
 				}
-				if ( state.phase !== "idle" || !assets.available() ) return;
+				if ( state.phase !== "idle" || !assets.available( ENTRY_LANE ) ) return;
+				loadPath = undefined;
 				const dungeon = !featuresAt( pose.regionId ).regionCatalog, isCatalog = !dungeon && !catalog;
 				const path = dungeon ?
 					"/assets/world/dungeon/dungeon-resources.json" :
@@ -183,6 +251,7 @@ export function createNavigationStream(
 				}
 				const url = new URL( path, origin );
 				if ( !isCatalog ) url.hash = String( pose.regionId );
+				loadPath = path;
 				progressBytes = loadProgressBytes();
 				deadline = now + LOAD_TIMEOUT_MS;
 				state = {
@@ -192,10 +261,16 @@ export function createNavigationStream(
 					id: assets.request(
 						url.href,
 						isCatalog ? CATALOG_LIMIT_BYTES : NAVIGATION_LIMIT_BYTES,
-						isCatalog ? undefined : "navigation"
+						isCatalog ? undefined : "navigation",
+						{ lane: ENTRY_LANE }
 					)
 				};
 			} catch ( error ) {
+				// The admitting deadline is the worker's silence, not an
+				// asset failure: it files no asset incident (#2337).
+				lastFailure = state.phase === "admitting" ?
+					undefined :
+					{ error: String( error ), path: assetFailurePath( error ) ?? loadPath };
 				cancel();
 				state = { phase: "failed", region: pose.regionId, error: String( error ) };
 				recovery.failed( error, now );
@@ -227,12 +302,36 @@ export function createNavigationStream(
 		},
 		/*
 		================
+		terminalFailure
+
+		The failure that ended this stream's retries, once per episode:
+		a permanent failure at once, a transient one only when its
+		automatic retries are used up. The runtime files it as a client
+		incident (#2337); a later failure is a new episode and reports
+		again under its own facts.
+		================
+		*/
+		terminalFailure() {
+			if ( state.phase !== "failed" || recovery.reconnecting() ) return undefined;
+			const failure = lastFailure;
+			if ( !failure || failure === reportedFailure ) return undefined;
+			reportedFailure = failure;
+			return {
+				error: failure.error,
+				path: failure.path,
+				transient: recovery.transient(),
+				attempts: recovery.attempts()
+			};
+		},
+		/*
+		================
 		retryTransient
 		================
 		*/
 		retryTransient() {
 			if ( !disposed && state.phase === "failed" && recovery.transient() ) {
 				recovery.reset();
+				forgetFailure();
 				state = { phase: "idle" };
 			}
 		},
@@ -244,6 +343,7 @@ export function createNavigationStream(
 		retry() {
 			if ( disposed || state.phase !== "failed" ) return;
 			recovery.reset();
+			forgetFailure();
 			state = { phase: "idle" };
 		},
 		/*
@@ -266,6 +366,7 @@ export function createNavigationStream(
 		reset() {
 			cancel();
 			recovery.reset();
+			forgetFailure();
 		},
 		/*
 		================
@@ -276,6 +377,7 @@ export function createNavigationStream(
 			if ( disposed ) return;
 			cancel();
 			recovery.reset();
+			forgetFailure();
 			catalog = null;
 			clipper.clear();
 			viewRequestId = 0;

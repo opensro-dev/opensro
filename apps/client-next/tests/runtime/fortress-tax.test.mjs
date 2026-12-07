@@ -11,19 +11,25 @@ boxes (665BA0, 664CE0), through the production HUD and the 0xB1E1 notices.
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { fontAtlas, uiFixture } from "../helpers/ui-fixture.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const fortress = await import( "../../src/engine/foundation/gameplay/fortress.ts" );
 const services = await import( "../../src/engine/foundation/gameplay/fortress-services.ts" );
 const { noticeText } = await import( "../../src/engine/foundation/ui/notice-text.ts" );
 const { emptySocial } = await import( "../../src/engine/foundation/gameplay/social.ts" );
 const { fortressTaxAmount } = await import( "../../src/engine/runtime/ui/hud/fortress-tax-hud.ts" );
 const { fortressWarFormat } = await import( "../../src/engine/foundation/ui/fortress-war-apply.ts" );
-const TEXT_FILE = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" ) );
+const TEXT_FILE = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" );
 const TEXT = TEXT_FILE.entries ?? TEXT_FILE;
 
 const MANAGER = 23;
+// Jangan's forge group with a row in each staff vector, and Bandit's
+// smith-only group (#5433: the v1.188 Bandit list has no trainer items).
+const MANAGER_FORGE = [
+	{ fortress: 1, refObjId: 19231, gold: 1, gp: 1, minutes: 1, staff: "smith" },
+	{ fortress: 1, refObjId: 19569, gold: 1, gp: 1, minutes: 1, staff: "trainer" },
+	{ fortress: 6, refObjId: 19570, gold: 1, gp: 1, minutes: 1, staff: "trainer" }
+];
 const SELF = 5;
 const COPY = {
 	SN_FORTRESS_JANGAN: "Jangan",
@@ -63,7 +69,7 @@ managerFixture
 An open talk menu with a fortress manager (capability 0x400000).
 ================
 */
-function managerFixture( t, holder, alliances = [], role = 1 ) {
+function managerFixture( t, holder, alliances = [], role = 1, forge = MANAGER_FORGE ) {
 	const sent = [];
 	const f = uiFixture( message => {
 		if ( message.kind === "gameplay" ) sent.push( message.command );
@@ -74,6 +80,7 @@ function managerFixture( t, holder, alliances = [], role = 1 ) {
 		target: MANAGER,
 		targetCapabilities: 0x400000,
 		npcConversation: { phase: "menu", gid: MANAGER },
+		fortressForge: forge,
 		fortress: taxState( holder ),
 		social: {
 			...emptySocial( "Player" ),
@@ -115,10 +122,12 @@ function rows( presentation ) {
 
 test("the manager lists tax, staff and service for the holder and its allies only", t => {
 	const holder = managerFixture( t, "Holders" );
+	// The cave row (#5880) rides the same list, after the service row.
 	assert.deepEqual( rows( holder.step() ), [
 		[ "npc-fortress-tax", false ],
 		[ "npc-fortress-staff", false ],
-		[ "npc-fortress-schedule", false ]
+		[ "npc-fortress-schedule", false ],
+		[ "npc-fortress-dungeon", false ]
 	] );
 	// 5D7AD0 draws an ally's staff row red and 5D8930 ignores it.
 	const ally = managerFixture( t, "Friends", [ {
@@ -132,7 +141,8 @@ test("the manager lists tax, staff and service for the holder and its allies onl
 	assert.deepEqual( rows( ally.step() ), [
 		[ "npc-fortress-tax", false ],
 		[ "npc-fortress-staff", true ],
-		[ "npc-fortress-schedule", false ]
+		[ "npc-fortress-schedule", false ],
+		[ "npc-fortress-dungeon", false ]
 	] );
 	assert.deepEqual( rows( managerFixture( t, "Strangers" ).step() ), [] );
 });
@@ -154,16 +164,42 @@ test("the tax row queries the fortress and the answer fills the window", t => {
 	assert.ok( shown.controls.some( c => c.id === "fortress-tax-help:19" && c.helpText ) );
 });
 
+test("the cave row queries, the answer fills the window and its buttons send the doors", t => {
+	const { f, sent, step, answer } = managerFixture( t, "Holders" );
+	step();
+	f.ui.event( { kind: "activate", id: "npc-fortress-dungeon" } );
+	assert.deepEqual( sent.at( -1 ), { kind: "fortress-dungeon-query", gid: MANAGER, fortress: 1 } );
+	// The window shows before the answer, its buttons inert.
+	let shown = step();
+	assert.ok( f.hasText( "Asking the manager..." ) );
+	assert.equal( shown.controls.find( c => c.id === "fortress-dungeon-create" ), undefined );
+	shown = answer( { action: 0x1d, result: 1, creations: 1, dungeonOpen: false, freeAdmission: false } );
+	assert.ok( f.hasText( "The cave is closed." ) );
+	assert.ok( f.hasText( "Created today: 1" ) );
+	// The commander creates; the window stands the cave up in place.
+	f.ui.event( { kind: "activate", id: "fortress-dungeon-create" } );
+	assert.deepEqual( sent.at( -1 ), { kind: "fortress-dungeon-create", gid: MANAGER, fortress: 1 } );
+	shown = answer( { action: 0x1e, result: 1, created: true } );
+	assert.ok( f.hasText( "The cave is open." ) );
+	assert.ok( f.hasText( "Players inside: 0" ) );
+	assert.ok( f.hasText( "Entry charges your guild 600,000 gold and 3,000 guild points." ) );
+	// Entering sends the door and the entry answer closes the window.
+	f.ui.event( { kind: "activate", id: "fortress-dungeon-enter" } );
+	assert.deepEqual( sent.at( -1 ), { kind: "fortress-dungeon-enter", gid: MANAGER, fortress: 1 } );
+	shown = answer( { action: 0x1f, result: 1 } );
+	assert.equal( shown.controls.find( c => c.id === "fortress-dungeon-enter" ), undefined );
+});
+
 test("the seven tax target boxes are ticked from the fortress and drawn disabled at half alpha", t => {
 	const { f, step, answer } = managerFixture( t, "Holders" );
 	step();
 	f.ui.event( { kind: "activate", id: "npc-fortress-tax" } );
 	step();
 	answer( { action: 0, result: 1, fortress: 1, taxRate: 10, gold: "100" } );
-	const boxes = f.scenes.at( -1 ).quads.filter( q => /\/com_checkbutton_o(n|ff)\.png$/.test( q.texture ) );
+	const boxes = f.scenes.at( -1 ).quads.filter( q => /\/com_checkbutton_o(n|ff)\.texture$/.test( q.texture ) );
 	assert.equal( boxes.length, 7 );
 	// taxTargets 63 ticks boxes 0..5; box 6 stays off.
-	assert.equal( boxes.filter( q => q.texture.endsWith( "_on.png" ) ).length, 6 );
+	assert.equal( boxes.filter( q => q.texture.endsWith( "_on.texture" ) ).length, 6 );
 	// 665470 disables every box through CIFButton_SetEnabledWithFaceAlpha
 	// (541640), whose disabled face alpha is 0x80.
 	for ( const box of boxes ) assert.equal( box.color[3], 0x80 / 255 );
@@ -323,6 +359,22 @@ test("the staff employ question grows to its widest line, as 52BCF0 grows the bo
 	assert.equal( width, Math.ceil( widest ) + 60 );
 });
 
+test("a fortress whose forge group has no trainer rows offers no trainer hire, as 5D7AD0 skips it", t => {
+	const { f, step } = managerFixture( t, "Holders", [], 1, MANAGER_FORGE.filter( item => item.staff === "smith" ) );
+	step();
+	f.ui.event( { kind: "activate", id: "npc-fortress-staff" } );
+	const ids = step()?.controls.map( c => c.id ).filter( id => id.startsWith( "npc-fortress-hire:" ) );
+	assert.deepEqual( ids, [ "npc-fortress-hire:1", "npc-fortress-hire:2" ] );
+});
+
+test("a fortress the forge table does not name offers the battle aide alone", t => {
+	const { f, step } = managerFixture( t, "Holders", [], 1, MANAGER_FORGE.filter( item => item.fortress !== 1 ) );
+	step();
+	f.ui.event( { kind: "activate", id: "npc-fortress-staff" } );
+	const ids = step()?.controls.map( c => c.id ).filter( id => id.startsWith( "npc-fortress-hire:" ) );
+	assert.deepEqual( ids, [ "npc-fortress-hire:1" ] );
+});
+
 test("the staff hire rows quote the filled fee, as 5D7AD0 prints it", t => {
 	const { f, step } = managerFixture( t, "Holders" );
 	step();
@@ -336,4 +388,66 @@ test("the staff hire rows quote the filled fee, as 5D7AD0 prints it", t => {
 		assert.ok( row.label.endsWith( " " + fee ), row.label );
 		assert.ok( !row.label.includes( "%d" ), row.label );
 	}
+});
+
+test("the war schedule's applicant list is CIFScrollManager 554 with its scroll bar (651450, 6F3620)", t => {
+	const { f, step, answer } = managerFixture( t, "Holders" );
+	step();
+	f.ui.event( { kind: "activate", id: "npc-fortress-schedule" } );
+	const applicants = Array.from( { length: 12 }, ( _, i ) => ({ name: "G" + i, level: 1, side: i % 2 }) );
+	let shown = answer( {
+		action: 5,
+		result: 1,
+		schedules: [ Array( 8 ).fill( 0 ), Array( 8 ).fill( 0 ) ],
+		applicants
+	} );
+	const rect = id => shown.controls.find( c => c.id === id )?.rect;
+	const list = rect( "fortress-schedule-list" ), frame = rect( "fortress-schedule-close" );
+	assert.ok( list && frame, "the applicant list region is laid out" );
+	// iffortressbusiness.txt id 554: 305 x 185; zero header and insets put the
+	// bar at the right edge, the down arrow ending at the list's bottom.
+	assert.deepEqual( list.slice( 2 ), [ 305, 185 ] );
+	const [lx, ly, lw, lh] = list;
+	assert.deepEqual( rect( "fortress-schedule-up" ), [ lx + lw - 16, ly, 16, 16 ] );
+	assert.deepEqual( rect( "fortress-schedule-thumb" ), [ lx + lw - 16, ly + 16, 16, 16 ] );
+	assert.deepEqual( rect( "fortress-schedule-down" ), [ lx + lw - 16, ly + lh - 16, 16, 16 ] );
+	assert.equal(
+		shown.controls.some( c => c.id === "fortress-schedule-prev" || c.id === "fortress-schedule-next" ),
+		false
+	);
+	// 651450: eight 23-pixel rows show; the arrow moves one row.
+	f.ui.event( { kind: "activate", id: "fortress-schedule-down" } );
+	shown = step();
+	assert.deepEqual( rect( "fortress-schedule-thumb" ).slice( 0, 1 ), [ lx + lw - 16 ] );
+	assert.ok( rect( "fortress-schedule-thumb" )[1] > ly + 16, "the thumb follows the first shown row" );
+	f.ui.event( { kind: "scroll", x: lx + 10, y: ly + 10, delta: 1 } );
+	f.ui.event( { kind: "scroll", x: lx + 10, y: ly + 10, delta: 1 } );
+	f.ui.event( { kind: "scroll", x: lx + 10, y: ly + 10, delta: 1 } );
+	shown = step();
+	assert.deepEqual(
+		rect( "fortress-schedule-thumb" ),
+		[ lx + lw - 16, ly + lh - 32, 16, 16 ],
+		"four rows down is the end of twelve"
+	);
+});
+
+test("the war schedule writes its texts as native does (656140, iffortressbusiness.txt)", t => {
+	const { f, step, answer } = managerFixture( t, "Holders" );
+	step();
+	f.ui.event( { kind: "activate", id: "npc-fortress-schedule" } );
+	answer( {
+		action: 5,
+		result: 1,
+		schedules: [ Array( 8 ).fill( 0 ), Array( 8 ).fill( 0 ) ],
+		applicants: [ { name: "Sieger", level: 3, side: 0 }, { name: "Helper", level: 4, side: 1 } ]
+	} );
+	// CIFFortressBusinessSlot (656140): "LV%d", then RESPECT_WAR for a
+	// side-0 guild and RESPECT_ALLY for side 1, in the slot's 84-pixel static.
+	for ( const key of [ "UIIT_STT_GUILD_RESPECT_WAR", "UIIT_STT_GUILD_RESPECT_ALLY" ] ) {
+		assert.ok( f.hasText( TEXT[key] ), key );
+	}
+	assert.ok( f.hasText( "LV3" ) && f.hasText( "LV4" ) );
+	assert.equal( f.hasText( TEXT.UIIT_CTL_FORT_OFFICAL_OCCUPYAPPLY ), false );
+	// The applicant label (31,227,142,14) is one line, as CIFStatic draws it.
+	assert.ok( f.hasText( TEXT.UIIT_STT_FORT_MANAGER_WAR_APPLYGUILD ) );
 });

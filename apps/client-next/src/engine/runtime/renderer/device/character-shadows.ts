@@ -29,7 +29,7 @@ export interface ShadowBinding {
 	readonly instances: GPUBufferBinding;
 	readonly material: GPUBufferBinding;
 	readonly skin: GPUBuffer;
-	readonly bones: GPUBuffer;
+	readonly bones: GPUBufferBinding;
 }
 /*
 ================
@@ -43,9 +43,10 @@ export function createCharacterShadows(
 	view: GPUBuffer,
 	texture: ( image: ImageDraw ) => GPUTexture,
 	binding: ( draw: GeometryDraw ) => ShadowBinding | undefined,
-	// The receiver draws land in the scene target; the getter follows the
-	// HDR stage's scene format.
+	// The receiver draws land in the scene target; the getters follow the
+	// HDR stage's scene format and the MSAA stage's sample count.
 	format: () => GPUTextureFormat,
+	samples: () => number,
 	// The frame that drew a slot may still be recording: the device destroys it.
 	retire: Retire = destroyNow
 ) {
@@ -62,7 +63,10 @@ struct Skin {joints:vec4u,weights:vec4f};
 @vertex fn vs(@location(0) position:vec3f,@builtin(vertex_index) v:u32,@builtin(instance_index) i:u32)->@builtin(position) vec4f {
  var p=vec4f(position,1);let n=material[2].x;
  if(n!=0){let s=skin[v];let base=select(select(i*u32(abs(n)),0u,n<0),u32(instances[i].opacity.y),instances[i].opacity.z>0);
- p=(bones[base+s.joints.x]*p)*s.weights.x+(bones[base+s.joints.y]*p)*s.weights.y+(bones[base+s.joints.z]*p)*s.weights.z+(bones[base+s.joints.w]*p)*s.weights.w;}
+ p=(bones[base+s.joints.x]*p)*s.weights.x+(bones[base+s.joints.y]*p)*s.weights.y+(bones[base+s.joints.z]*p)*s.weights.z+(bones[base+s.joints.w]*p)*s.weights.w;
+ // A cloth draw's solver-owned vertices take their stream position: the slot
+ // map at V names the slot, the stream at 2V holds it (pipelines.ts vs).
+ let cloth=u32(instances[i].opacity.w);if(cloth>0u){let slot=skin[cloth+v].joints.x;if(slot!=0xffffffffu){let c=skin[2u*cloth+slot];if((c.joints.w&1u)!=0u){p=vec4f(bitcast<vec3f>(c.joints.xyz),1);}}}}
  return projection*instances[i].world*p;
 }
 @fragment fn fs()->@location(0) vec4f{return vec4f(0,0,0,1);}`
@@ -106,7 +110,7 @@ struct Out {@builtin(position) p:vec4f,@location(0) uv:vec2f};
 		fragment: { module: resample, entryPoint: "fs", targets: [ { format: "rgba8unorm" } ] },
 		primitive: { topology: "triangle-list" }
 	} );
-	const groundPipeline = ( target: GPUTextureFormat ) =>
+	const groundPipeline = ( target: GPUTextureFormat, sampleCount: number ) =>
 		device.createRenderPipeline( {
 			label: "character-shadow-ground",
 			layout: "auto",
@@ -140,9 +144,10 @@ struct Out {@builtin(position) p:vec4f,@location(0) uv:vec2f};
 				depthCompare: "less-equal",
 				depthBias: -1,
 				depthBiasSlopeScale: -1
-			}
+			},
+			multisample: { count: sampleCount }
 		} );
-	let ground = groundPipeline( format() ), groundFormat = format();
+	let groundFormat = format(), groundSamples = samples(), ground = groundPipeline( groundFormat, groundSamples );
 	const sampler = device.createSampler( {
 		minFilter: "linear",
 		magFilter: "linear",
@@ -297,7 +302,7 @@ struct Out {@builtin(position) p:vec4f,@location(0) uv:vec2f};
 										{ binding: 1, resource: b.instances },
 										{ binding: 2, resource: b.material },
 										{ binding: 3, resource: { buffer: b.skin } },
-										{ binding: 4, resource: { buffer: b.bones } }
+										{ binding: 4, resource: b.bones }
 									]
 								} )
 							};
@@ -307,10 +312,11 @@ struct Out {@builtin(position) p:vec4f,@location(0) uv:vec2f};
 					}
 				}
 				const groundTexture = r.blob ? texture( blob! ) : s.filtered;
-				const sceneFormat = format();
-				if ( sceneFormat !== groundFormat ) {
-					ground = groundPipeline( sceneFormat );
+				const sceneFormat = format(), sceneSamples = samples();
+				if ( sceneFormat !== groundFormat || sceneSamples !== groundSamples ) {
+					ground = groundPipeline( sceneFormat, sceneSamples );
 					groundFormat = sceneFormat;
+					groundSamples = sceneSamples;
 				}
 				if ( s.groundTexture !== groundTexture || s.groundPipeline !== ground ) {
 					s.groundTexture = groundTexture;
@@ -331,7 +337,9 @@ struct Out {@builtin(position) p:vec4f,@location(0) uv:vec2f};
 					count: indices.length,
 					indexCount: indices.length,
 					instanceCount: 1,
-					instanceCapacity: 1
+					instanceCapacity: 1,
+					indirect: null,
+					indirectOffset: 0
 				};
 				draws.push( s.draw );
 			}

@@ -106,7 +106,7 @@ type SkillConcealment struct {
 	// it the caster alone receives the effect.
 	Area SkillRecipientArea
 	// Range is the client's detection distance: an efr whose shape is 1
-	// lends its radius (85CC70), 0 means everywhere.
+	// lends its radius (client 85CC70), 0 means everywhere.
 	Range uint32
 }
 
@@ -117,6 +117,12 @@ type SkillRecipientArea struct {
 	Radius     uint32
 	MaxTargets uint32
 	Select     uint32
+	// PulseMs is the field's puls word: a healing field heals each
+	// recipient once per period, and a status field restamps its status
+	// on the same clock. Zero for an area that is not a field. Port-only,
+	// not native for the Magic POP flowers (the v1.150 fields carry no
+	// period of their own).
+	PulseMs uint32
 }
 
 // The select bits the server's around-source selection reads.
@@ -124,7 +130,13 @@ const (
 	SelectCaster    uint32 = 0x01
 	SelectCharacter uint32 = 0x02
 	SelectParty     uint32 = 0x04
-	SelectHostile   uint32 = 0x08
+	// SelectMonster is the later client's monster selector bit (0x10), the
+	// same bit the offensive area selectors use for non-character objects.
+	// The Magic POP slow flower's field names it (efr select 16): its
+	// recipients are living monsters, never players. Port-only, not native:
+	// no v1.150 buff field selects monsters.
+	SelectMonster uint32 = 0x10
+	SelectHostile uint32 = 0x08
 )
 
 /*
@@ -242,7 +254,7 @@ func parseSkillConcealment(fields []string, row *SkillRow) {
 	row.Concealment = c
 }
 
-// encodedDetectRange is what 85CC70 reads from +0x64: the radius of the
+// encodedDetectRange is what client 85CC70 reads from +0x64: the radius of the
 // last efr block when its shape is 1, else 0.
 func encodedDetectRange(fields []string) uint32 {
 	values, ok := encodedLastParameters(fields, tagEfr)

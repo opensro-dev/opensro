@@ -13,6 +13,8 @@ class, never on the band directly, as the original does.
 */
 import type { CosRecord } from "@/engine/contracts/gameplay";
 import type { UiRect } from "@/engine/contracts/ui";
+import { isTradeGoods } from "@/engine/foundation/gameplay/specialty-deal";
+import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 
 export const COS_CLASS_RIDING = 0;
 export const COS_CLASS_TRANSPORT = 1;
@@ -53,9 +55,9 @@ const COMMAND_TOGGLE_DX = 5;
 const COMMAND_TOGGLE_DY = -18;
 // SCharCosData +0x10: satiety in 1/10000 (CIFCosInfo_RefreshSatietyGauge).
 const SATIETY_FULL = 10000;
-const ICON = "/assets/images/Media_extracted/icon/action/";
-const ANIMAL = "/assets/images/Media_extracted/interface/animal/";
-const OUTLINE = "/assets/images/Media_extracted/icon/etc/";
+const ICON = "Media/icon/action/";
+const ANIMAL = "Media/interface/animal/";
+const OUTLINE = "Media/icon/etc/";
 
 /*
 ================
@@ -81,6 +83,9 @@ export interface CosReference {
 	// The catalogue always fills it (0 for a row without one); a reference
 	// built elsewhere may leave it out.
 	readonly speed2?: number;
+	// RefObjCommon +0xC4 SellPrice, present only when +0xA5 CanSell is set:
+	// what the stable keeper pays (5B6CA0 / 6A9F50).
+	readonly sellPrice?: number;
 }
 
 /*
@@ -122,6 +127,41 @@ export function cosHasInventory( record: Pick<CosRecord, "band" | "inventory"> |
 	if ( !record?.inventory ) return false;
 	const cls = cosClass( record.band );
 	return cls === COS_CLASS_TRANSPORT || cls === COS_CLASS_PICKUP;
+}
+
+/*
+================
+cosSpecialtyMoveRefused
+
+The trade-goods refusal at the COS move sites: 550300 tests the item for
+the specialty class (Etc tid 3/8) and 830410 compares the active record's
+class (+0x14) against 1, so a trade good may enter only a transport COS's
+bag. 567290 and 570120 test both facts outright; 59B1D0 and 6A8740 print
+the same line through the COS interaction state. A refused move prints
+UIIT_MSG_COS_CANNOT_BUY_SPECIALTY_TO_INVENTORY and sends nothing.
+================
+*/
+export function cosSpecialtyMoveRefused( typeFlags: number, band: number ): boolean {
+	return isTradeGoods( typeFlags ) && cosClass( band ) !== COS_CLASS_TRANSPORT;
+}
+
+/*
+================
+cosShopTradeRefused
+
+The merchant refusal for a COS bag at a shop: CIFMerchant_ValidateSlotAction
+(5B2630) and CIFMerchant_OnSlotTransfer (5B6CA0) route a COS-inventory slot
+(message 0x7A) to UIIT_MSG_COSPETERR_CANT_TRADE_SHOP whenever the special
+trade function (interaction lock 0x800) is closed, and 5B6CA0 repeats the
+same line under that lock when the active record's class (+0x14) is not 1.
+Only a transport COS may trade at a shop; every other class is refused
+before anything is sent. In this port a COS shop command is only composed
+for the shop's own COS (the special-trade container the server published),
+so the class arm is the reachable one here.
+================
+*/
+export function cosShopTradeRefused( band: number ): boolean {
+	return cosClass( band ) !== COS_CLASS_TRANSPORT;
 }
 
 /*
@@ -168,6 +208,9 @@ export interface CosCommandContext {
 	readonly reference: CosReference | undefined;
 	readonly ownerDead: boolean;
 	readonly mounted: boolean;
+	// The shard runs SRO_FELLOW_RIDING (later-native v1.696, #4796), as
+	// world entry published it; absent is the v1.150 baseline.
+	readonly fellowRiding?: boolean;
 }
 
 /*
@@ -185,7 +228,11 @@ export function cosCommandEnabled( command: number, context: CosCommandContext )
 	if ( ownerDead ) return false;
 	switch ( command ) {
 		case COS_COMMAND_RIDE:
-			return !!reference?.rideable;
+			// The reference's rideable byte gates every class; an attack
+			// pet's Ride row lights only for a Fellow while the shard
+			// runs SRO_FELLOW_RIDING (#4796) — a Fellow's rows are the
+			// band's only rideable ones, so the byte still gates.
+			return !!reference?.rideable && (cls !== COS_CLASS_ATTACK || context.fellowRiding === true);
 		case COS_COMMAND_ATTACK:
 		case COS_COMMAND_STANCE:
 			return cls === COS_CLASS_ATTACK;
@@ -209,14 +256,14 @@ The stance icon shows the current mode (+0xAB08: 1 aggressive, 0 defensive).
 */
 export function cosCommandIcon( command: number, context: CosCommandContext ): string {
 	const enabled = cosCommandEnabled( command, context );
-	const state = ( name: string ) => ICON + name + (enabled ? "" : "_disable") + ".png";
+	const state = ( name: string ) => nativeImageState( ICON + name + ".ddj", enabled ? "" : "_disable" );
 	switch ( command ) {
 		case COS_COMMAND_INFO:
 			return state( "cos_cmd_coswindow" );
 		case COS_COMMAND_RIDE:
 			return enabled ?
-				ICON + (context.mounted ? "cos_cmd_disembark" : "cos_cmd_embark") + ".png" :
-				ICON + "cos_cmd_embark_disable.png";
+				nativeImage( ICON + (context.mounted ? "cos_cmd_disembark" : "cos_cmd_embark") + ".ddj" ) :
+				nativeImage( ICON + "cos_cmd_embark_disable.ddj" );
 		case COS_COMMAND_ATTACK:
 			return state( "cos_cmd_skill_page" );
 		case COS_COMMAND_FOLLOW:
@@ -227,12 +274,54 @@ export function cosCommandIcon( command: number, context: CosCommandContext ): s
 			return state( "cos_cmd_ai_destruction" );
 		case COS_COMMAND_STANCE: {
 			const mode = context.record?.commandMode;
-			if ( !enabled || (mode !== 0 && mode !== 1) ) return ICON + "cos_cmd_aggressive_disable.png";
-			return ICON + (mode === 1 ? "cos_cmd_aggressive" : "cos_cmd_defensive") + ".png";
+			if ( !enabled || (mode !== 0 && mode !== 1) ) return nativeImage( ICON + "cos_cmd_aggressive_disable.ddj" );
+			return nativeImage( ICON + (mode === 1 ? "cos_cmd_aggressive" : "cos_cmd_defensive") + ".ddj" );
 		}
 		default:
-			return ICON + "cos_cmd_coswindow_disable.png";
+			return nativeImage( ICON + "cos_cmd_coswindow_disable.ddj" );
 	}
+}
+
+// Every icon name cosCommandIcon can return, in its command order.
+const COS_COMMAND_ICONS = [
+	"cos_cmd_coswindow",
+	"cos_cmd_embark",
+	"cos_cmd_disembark",
+	"cos_cmd_skill_page",
+	"cos_cmd_follower",
+	"cos_cmd_unsummon",
+	"cos_cmd_ai_destruction",
+	"cos_cmd_aggressive",
+	"cos_cmd_defensive"
+] as const;
+
+/*
+================
+cosCommandArt
+
+Every image the COS command bar, status row and info window can draw:
+each command icon in both states, the two status frames and outlines
+(cosStatusChrome over the classes), and the command row's frame pieces
+(cosCommandLayout). The warm set holds them from world entry, so the
+first COS window never waits on its chrome (window-warm.ts).
+================
+*/
+export function cosCommandArt(): string[] {
+	const paths: string[] = [];
+	for ( const name of COS_COMMAND_ICONS ) {
+		paths.push(
+			nativeImage( ICON + name + ".ddj" ),
+			nativeImageState( ICON + name + ".ddj", "_disable" )
+		);
+	}
+	for ( const cls of [ COS_CLASS_RIDING, COS_CLASS_ATTACK ] ) {
+		const chrome = cosStatusChrome( cls );
+		paths.push( chrome.frame, chrome.outline );
+	}
+	for ( const piece of [ "front", "middle", "end" ] ) {
+		paths.push( nativeImage( ANIMAL + "am_ctrl_window_" + piece + ".ddj" ) );
+	}
+	return paths;
 }
 
 /*
@@ -287,9 +376,9 @@ am_window and outline 2. A guild soldier also hides its HP gauge.
 export function cosStatusChrome( cls: number ) {
 	const attack = cls === COS_CLASS_ATTACK;
 	return {
-		frame: ANIMAL + (attack ? "am_cos_window.png" : "am_window.png"),
+		frame: nativeImage( ANIMAL + (attack ? "am_cos_window.ddj" : "am_window.ddj") ),
 		size: attack ? [ 44, 68 ] as const : [ 44, 56 ] as const,
-		outline: OUTLINE + (attack ? "cos_outline_1.png" : "cos_outline_2.png"),
+		outline: nativeImage( OUTLINE + (attack ? "cos_outline_1.ddj" : "cos_outline_2.ddj") ),
 		outlineSize: attack ? [ 68, 86 ] as const : [ 65, 75 ] as const,
 		showHp: cls !== COS_CLASS_GUILD,
 		showHgp: attack
@@ -372,7 +461,7 @@ export function cosCommandLayout( underBarX: number, underBarY: number, count: n
 		const x = x0 + COMMAND_BUTTON_STEP * i;
 		const piece = i === 0 ? "front" : i === count - 1 ? "end" : "middle";
 		return {
-			frame: ANIMAL + "am_ctrl_window_" + piece + ".png",
+			frame: nativeImage( ANIMAL + "am_ctrl_window_" + piece + ".ddj" ),
 			at: [ x, underBarY + COMMAND_FRAME_DY ] as const,
 			slot: [ x + COMMAND_SLOT_DX, underBarY + COMMAND_SLOT_DY, COMMAND_SLOT_SIZE, COMMAND_SLOT_SIZE ] as UiRect
 		};
@@ -435,12 +524,13 @@ decodeCosReferences
 
 /assets/data/cosPresentation.json (buildCosPresentationAsset.mjs):
 refObjId -> [icon, maxHp, rideable, physicalDefence, magicalDefence, parry,
-hit, skills], and a refObjId -> speed2 map beside the rows (0 when a row
-has none: no trade scale). Malformed rows reject the catalog.
+hit, skills], a refObjId -> speed2 map beside the rows (0 when a row
+has none: no trade scale), and a refObjId -> SellPrice sale map of the rows
+that can be sold. Malformed rows reject the catalog.
 ================
 */
 export function decodeCosReferences( raw: unknown ): ReadonlyMap<number, CosReference> {
-	const value = raw as { format?: unknown; rows?: unknown; speed2?: unknown; };
+	const value = raw as { format?: unknown; rows?: unknown; speed2?: unknown; sale?: unknown; };
 	if ( value?.format !== "sro-cos-presentation" || !value.rows || typeof value.rows !== "object" ) {
 		throw Error( "Invalid COS presentation catalog" );
 	}
@@ -448,6 +538,7 @@ export function decodeCosReferences( raw: unknown ): ReadonlyMap<number, CosRefe
 	const speeds = value.speed2 && typeof value.speed2 === "object" ?
 		value.speed2 as Record<string, unknown> :
 		undefined;
+	const prices = value.sale && typeof value.sale === "object" ? value.sale as Record<string, unknown> : undefined;
 	for ( const [key, row] of Object.entries( value.rows as Record<string, unknown> ) ) {
 		const id = Number( key );
 		if (
@@ -460,6 +551,10 @@ export function decodeCosReferences( raw: unknown ): ReadonlyMap<number, CosRefe
 		if ( speed !== undefined && !(Number.isSafeInteger( speed ) && (speed as number) >= 0) ) {
 			throw Error( "Invalid COS presentation speed " + key );
 		}
+		const price = prices?.[key];
+		if ( price !== undefined && !(Number.isSafeInteger( price ) && (price as number) >= 0) ) {
+			throw Error( "Invalid COS presentation sale price " + key );
+		}
 		references.set( id, {
 			icon: row[0],
 			maxHp: row[1],
@@ -469,7 +564,8 @@ export function decodeCosReferences( raw: unknown ): ReadonlyMap<number, CosRefe
 			parry: row[5],
 			hit: row[6],
 			skills: row[7],
-			speed2: (speed as number | undefined) ?? 0
+			speed2: (speed as number | undefined) ?? 0,
+			...(price === undefined ? {} : { sellPrice: price as number })
 		} );
 	}
 	return references;
@@ -579,4 +675,65 @@ the range's maximum is zero.
 */
 export function cosAttackText( range: readonly [number, number] ): string {
 	return range[1] === 0 ? "0" : `${range[0]} ~ ${range[1]}`;
+}
+
+/*
+================
+cosSatietyDroppedLow
+
+The one satiety fall that prints UIIT_MSG_COSPETERR_HGP_30LOW: the COS
+manager's per-update drain (8304F0) stores the drained word (+0x10) and,
+when the old value was still at or above 3000 while the new one is below
+(830585/83058F against 830591/830595), calls the presentation refresh
+(830330) with its flag set. The packet paths (77A194, 77A9F8) only ever
+pass the flag clear - they refresh the gauge on the rise back above
+3000 - so in this client, whose satiety arrives by packet, the fall is
+watched where the value lands. 82D300's at-or-below test (<= 3000)
+drives the halved stats, never the line.
+================
+*/
+export function cosSatietyDroppedLow( previous: number | undefined, next: number ): boolean {
+	return previous !== undefined && previous >= SATIETY_LOW && next < SATIETY_LOW;
+}
+
+/*
+================
+cosCapeWarnsGrowthPet
+
+594980's pet condition for the free-battle warning: the COS manager
+holds an attack-class entry (82EF30 sought with class 3) and no
+guild-class one (class 4). 82EF30 walks the manager's list comparing
+the entry's class byte (record +0x14) and tests nothing else, so a
+dead pet of either class counts as out until it leaves the manager.
+
+Of 594980's remaining conditions, the empty target socket and the
+0x40 gender leg are judged at the equip command, where the socket
+rows and the item's ReqGender live.
+================
+*/
+export function cosCapeWarnsGrowthPet( records: readonly Pick<CosRecord, "band">[] ): boolean {
+	let attack = false, guild = false;
+	for ( const record of records ) {
+		const cls = cosClass( record.band );
+		if ( cls === COS_CLASS_ATTACK ) attack = true;
+		if ( cls === COS_CLASS_GUILD ) guild = true;
+	}
+	return attack && !guild;
+}
+
+/*
+================
+cosCapeGenderPasses
+
+The 0x40 leg of 789C60 as 594980 calls it (789E18): the item's
+ReqGender (type data +0x1AC) passes when it equals the wearer's sex
+selector (the local player model's +0x1AC), and item value 2 is cut
+for both sexes and always passes. A lane that cannot supply a value
+(the published reference carries no ReqGender for the item, or the
+wearer's model is unknown) does not suppress the warning: the
+original always holds both, the port's references are best-effort.
+================
+*/
+export function cosCapeGenderPasses( reqGender: number | undefined, sex: number | undefined ): boolean {
+	return reqGender === undefined || reqGender === 2 || sex === undefined || reqGender === sex;
 }

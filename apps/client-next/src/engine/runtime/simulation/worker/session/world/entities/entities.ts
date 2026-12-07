@@ -5,7 +5,21 @@ entities.ts - The entity journal owns wire admission and ordered lifecycle publi
 
 ===========================================================================
 */
+import {
+	AVATAR_STORAGE_CAPACITY,
+	BALLOON_SLOT,
+	avatarSlotFits,
+	isAvatarItem,
+	isBalloonItem,
+	isSpiritItem
+} from "@/engine/foundation/gameplay/avatar-socket";
 import { petNameUpdate } from "@/engine/foundation/gameplay/pet-name";
+import {
+	decodePeerFortressRole,
+	decodePeerGuildAppearance,
+	decodePeerGuildCleared
+} from "@/engine/foundation/gameplay/peer-guild-face";
+import { decodePetBondPulse } from "@/engine/foundation/gameplay/damage-feedback";
 import { animationRate, decodeAnimationSpeed } from "@/engine/foundation/animation/animation-rate";
 import {
 	refreshNameColor,
@@ -18,8 +32,10 @@ import { decodeMovementSpeeds } from "@/engine/foundation/gameplay/native-moveme
 import { spawnSkillReferences, entrySpawnSkills } from "@/engine/foundation/gameplay/spawn-skills";
 import { merchantBranches } from "@/engine/foundation/gameplay/merchant-branches";
 import { decodeCharacterSpawn } from "@/engine/foundation/gameplay/character-spawn";
-import { decodeGroundItem, sunSealDrop } from "@/engine/foundation/gameplay/ground-item";
+import { AUTOMOB_CODENAME, autoMobSpawn } from "@/engine/foundation/gameplay/automob";
+import { decodeGroundItem, isDropInAppear, sunSealDrop } from "@/engine/foundation/gameplay/ground-item";
 import { fortressStructureState } from "@/engine/foundation/gameplay/fortress";
+import { eventZoneState } from "@/engine/foundation/gameplay/god-trigger-notices";
 import {
 	decodeSkillObject,
 	DYNAMIC_OBJECT_REFERENCE,
@@ -40,11 +56,70 @@ import type { Degradation, WireFrame } from "@/engine/contracts/network";
 import { SYSTEM_PET_APPEAR } from "@/engine/contracts/orb";
 import { STALL_TITLE_MODE } from "@/engine/foundation/gameplay/interaction-approach";
 import { JOB_SUIT_SLOT, partyActiveJob } from "@/engine/foundation/gameplay/party-matching";
+import {
+	ACTION_EMOTE_OPCODE,
+	ACTION_SPEED_OPCODE,
+	BROOD_WIND_OPCODE,
+	COS_INFO_UPDATE_OPCODE,
+	COS_RIDE_STATE_OPCODE,
+	CROW_VISUAL_OPCODE,
+	EQUIP_VISUAL_OPCODE,
+	GROUND_OWNERSHIP_EXPIRED_OPCODE,
+	HOLD_PVP_STATE_OPCODE,
+	ITEM_USE_VISUAL_OPCODE,
+	JOB_DRESS_BAR_OPCODE,
+	JOB_DRESS_CANCEL_OPCODE,
+	MOVEMENT_ACK_OPCODE,
+	MOVEMENT_SPEED_OPCODE,
+	OBJECT_DESPAWN_OPCODE,
+	OBJECT_LIST_CHUNK_OPCODE,
+	OBJECT_LIST_FINALIZE_OPCODE,
+	OBJECT_LIST_START_OPCODE,
+	OBJECT_SOURCE_CORRECTION_OPCODE,
+	OBJECT_SOURCE_MOVE_OPCODE,
+	OBJECT_STATE_REFRESH_OPCODE,
+	OBJECT_STEER_OPCODE,
+	PET_BOND_OPCODE,
+	PET_COUNTER_PULSE_OPCODE,
+	PET_SHIELD_OPCODE,
+	PEER_FORTRESS_ROLE_OPCODE,
+	PEER_GUILD_APPEARANCE_OPCODE,
+	PEER_GUILD_CLEARED_OPCODE,
+	PET_SPIRIT_OPCODE,
+	PICKUP_ANIM_OPCODE,
+	RESET_CLIENT_OPCODE,
+	RESET_REGION_OPCODE,
+	SERVER_CLOCK_GID_LATCH_OPCODE,
+	SINGLE_OBJECT_SPAWN_OPCODE,
+	SKIN_CHANGE_OPCODE,
+	STALL_CLOSED_OPCODE,
+	STALL_OPENED_OPCODE,
+	STALL_RENAMED_OPCODE,
+	UNEQUIP_VISUAL_OPCODE,
+	VISUAL_FLAGS_UPDATE_OPCODE,
+	EVENT_ZONE_STATE_OPCODE
+} from "@/engine/contracts/opcodes";
+import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { JOB_WAR_REF, jobWarCaravan } from "@/engine/foundation/gameplay/jobwar";
 // The kinds whose spawn builds a CICharactor (players, NPCs, monsters, COS,
 // fortress structures); ground items and skill objects are not characters.
 const CHARACTER_KINDS = new Set( [ "player", "local-player", "npc", "monster", "cos", "structure" ] );
+// 6875F0 judges a hovered player, pet, fortress structure or guard (an npc).
+const HOVER_JUDGED_KINDS = new Set( [ "player", "cos", "structure", "npc" ] );
 // Peer appearance slot 6 selects the overhead title; STALL_TITLE_MODE owns a stall.
 const STALL_TITLE_SLOT = 6;
+// The peer title frame (later-native titles, #3502): a port-carried S->C
+// opcode (server game/title/wire.go). The later native client keeps the
+// title id on the character object (v1.696 client, pinned sha256
+// 52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34: name
+// builder 0xF5F7C0 reads it at object+0x88 and resolves it by id); which
+// spawn-stream read stores it there was not isolated in that build, so
+// no native byte position is claimed. The port carries it here instead,
+// because a tab loaded before this release decodes the spawn
+// row length-strictly - a grown row would fail it at the first player
+// spawn, while a client that predates this frame drops the unknown
+// opcode. It rides right after the peer's spawn row.
+const PEER_TITLE_OPCODE = 0x3fc3;
 // Skipped cosmetic steps held between world takes (degrade).
 const MAX_PENDING_DEGRADATIONS = 64;
 // The one-shot natives a compaction keeps for its resync (dropQueuedJournal):
@@ -67,6 +142,54 @@ play a death, with its cry, that the next HP update stood back up.
 */
 function localAppearanceRow( pvpState: number ): number[] {
 	return [ 1, 0, 0, pvpState, 0, 0, 0, 0, 0 ];
+}
+/*
+================
+localAvatarSeed
+
+The local player's worn avatar set at entry, read from the blob's
+avatar item rows - the same rows the gameplay inventory map is parsed
+from (inventory.bootstrap), so the drawn set and the gameplay set are
+one authority. The seed used to read the projection rows
+(character.avatarInventory) instead, a second blob view of the same
+record rows: an entry whose projection rows came back empty while the
+item rows kept the pieces left the inventory showing them worn and the
+world model and equipment doll bare (#5164). The projection rows still
+carry the plus the item rows do not restate; it is matched back by
+slot, 0 when no projection row names the slot.
+================
+*/
+function localAvatarSeed(
+	avatarItems: readonly { slot: number; refObjId: number; }[],
+	projectionPlus: ReadonlyMap<number, number>,
+	itemRefs: ReadonlyMap<number, number>,
+	itemCodenames: ReadonlyMap<number, string>
+): { slot: number; refObjId: number; typeFlags: number; plus: number; }[] {
+	if ( avatarItems.length > AVATAR_STORAGE_CAPACITY ) throw new Error( "Avatar capacity exceeded" );
+	const seen = new Set<number>(), worn: { slot: number; refObjId: number; typeFlags: number; plus: number; }[] = [];
+	for ( const row of avatarItems ) {
+		const typeFlags = itemRefs.get( row.refObjId );
+		const balloon = typeFlags !== undefined &&
+			isBalloonItem( typeFlags, itemCodenames.get( row.refObjId ) );
+		// A world saved before #5621 can hold a plain 3/3/13 consumable in
+		// the balloon slot (the server admitted the whole kind): it is no
+		// balloon, so it is not worn - and it must not fail the entry
+		// either; the server owns moving it back to the bag.
+		if (
+			row.slot === BALLOON_SLOT && typeFlags !== undefined &&
+			avatarSlotFits( typeFlags, BALLOON_SLOT ) && !balloon
+		) continue;
+		if (
+			!Number.isInteger( row.slot ) || row.slot < 0 || row.slot >= AVATAR_STORAGE_CAPACITY ||
+			seen.has( row.slot ) ||
+			typeFlags === undefined || !(equipmentBand( typeFlags ) || balloon) ||
+			!isAvatarItem( typeFlags, itemCodenames.get( row.refObjId ) ) ||
+			!avatarSlotFits( typeFlags, row.slot )
+		) throw new Error( "Invalid local avatar" );
+		seen.add( row.slot );
+		worn.push( { slot: row.slot, refObjId: row.refObjId, typeFlags, plus: projectionPlus.get( row.slot ) ?? 0 } );
+	}
+	return worn;
 }
 // Wire authorities: server enterworld/{register,bootstrap,wire}.go,
 // world/simulation/{npc,monster}.go and item/wire/objectmove.go.
@@ -97,16 +220,27 @@ export function createEntities(
 	// /LOADMONSTER resolves a typed codename here, as the native client reads
 	// its own character data (GlobalDataManager_GetItemRecordByCodeName).
 	const monsterCodenames = new Map<string, { readonly refObjId: number; readonly monsterType: number; }>();
+	// Reverse of monsterCodenames: hunt pillar skip (68c3d0) reads CodeName
+	// by the living monster's RefObjID.
+	const monsterCodenameByRef = new Map<number, string>();
+	// The reference of the last COS whose selection the server granted
+	// (CGInterface+0x4e0, CIFTargetWindow_SetTarget 0x581851): the look a
+	// MOB_AUTOMOB spawn takes (automob.ts). It outlives world entries, as
+	// the interface does.
+	let lastTargetedCosRef = 0;
 	// Port-only (#1640): the Experimental Sun drop marker's admission state:
 	// the row's byte and the local player's gid (its drops are the marked).
 	let sunMarkerOn = false, ownGid = 0;
 	const entities = new Map<number, EntityState>(),
 		refs = new Map<number, {
 			teleport?: EntityState["teleport"];
+			fortressId?: number;
 			kind: string;
 			tidWord: number;
 			name?: string;
+			codename?: string;
 			level?: number;
+			fortressUpgradeRef?: number;
 			maxHp?: number;
 			countryByte9c?: number;
 			sexSelector1ac?: number;
@@ -142,8 +276,9 @@ export function createEntities(
 	let events: WorldEvent[] = [], staged: WorldEvent[] | null = null, remaining = 0, stagedBytes = 0;
 	// Cosmetic steps skipped since the world owner last took them (Degradation).
 	let degradations: Degradation[] = [];
-	// Only locally sampled coordinates are replaceable. Wire state/lifecycle
-	// events remain reliable barriers; never mutate an already offered batch.
+	// The queued state slot of each entity (queueState): a newer row of the
+	// gid replaces it. Lifecycle events and natives are barriers that clear
+	// it; an already offered batch is never mutated.
 	const pendingPoses = new Map<number, { index: number; size: number; }>();
 	// The queued gameplay snapshot a newer one merges into (supersedeGameplay).
 	let pendingGameplay: { index: number; size: number; } | undefined;
@@ -153,6 +288,22 @@ export function createEntities(
 	// costed against their own graph instead, so replacing one never uncounts
 	// a shared value.
 	let sharedArrays = new WeakSet<object>();
+	// The sizes of flat values the journal measured (journal-cost.ts): the
+	// gameplay snapshot and the entity rows republish the same chat lines,
+	// inventory rows and path points, so each is walked once. Weakly held, it
+	// lives with the journal and needs no reset.
+	//
+	// A kept size is right only while the value is not written in place
+	// after it is published. That is the journal's contract already, not a
+	// new one: every WorldEvent field is readonly (contracts/world.ts,
+	// contracts/gameplay.ts); a published value is costed once, at publish,
+	// and cloned later at take, so a write in between was never charged;
+	// and publication treats an unchanged reference as unchanged content
+	// (core.ts gameplayEvent omits an unchanged shop or social, inventory.ts
+	// yields a new bag array on every change), so a write in place would
+	// not reach presentation either. A producer that needs to change a
+	// published value publishes a new one.
+	const flatSizes = new WeakMap<object, number>();
 	let stagedMode = 1, removalTail = new Uint8Array( 0 );
 	let synchronized = false, localName = "", localActiveJob = 4;
 	let localSkills: readonly import("@/engine/foundation/gameplay/spawn-skills").SpawnSkill[] = [];
@@ -164,7 +315,7 @@ export function createEntities(
 	================
 	*/
 	function cost( event: WorldEvent ) {
-		return event.kind === "native" ? event.payload.byteLength : journalCost( event );
+		return event.kind === "native" ? event.payload.byteLength : journalCost( event, undefined, flatSizes );
 	}
 	/*
 	================
@@ -182,7 +333,7 @@ export function createEntities(
 	*/
 	function snapshotCost( event: Extract<WorldEvent, { kind: "gameplay"; }> ) {
 		const { skillCatalog: _skills, gmCatalog: _gm, ...dynamic } = event.state;
-		return journalCost( { kind: "gameplay", state: dynamic }, new WeakSet<object>() );
+		return journalCost( { kind: "gameplay", state: dynamic }, new WeakSet<object>(), flatSizes );
 	}
 	/*
 	================
@@ -193,7 +344,7 @@ export function createEntities(
 	================
 	*/
 	function batchCost( event: WorldEvent ) {
-		return event.kind === "native" ? event.payload.byteLength : journalCost( event, sharedArrays );
+		return event.kind === "native" ? event.payload.byteLength : journalCost( event, sharedArrays, flatSizes );
 	}
 	/*
 	================
@@ -354,8 +505,13 @@ export function createEntities(
 			pendingGameplay = { index: events.length - 1, size };
 			return;
 		}
-		const state = mergeGameplaySnapshots( queued.state, event.state );
-		const merged: WorldEvent = { kind: "gameplay", state }, size = snapshotCost( merged );
+		// Two deltas merge into a delta; a whole snapshot on either side makes
+		// the merged publication whole.
+		const state = mergeGameplaySnapshots( queued.state, event.state, event.delta );
+		const merged: Extract<WorldEvent, { kind: "gameplay"; }> = queued.delta && event.delta ?
+			{ kind: "gameplay", state, delta: true } :
+			{ kind: "gameplay", state };
+		const size = snapshotCost( merged );
 		const nextBytes = bytes - pendingGameplay.size + size;
 		if ( nextBytes + stagedBytes > journalByteLimit ) {
 			// The merged snapshot alone outgrows the queue behind a stalled
@@ -377,28 +533,60 @@ export function createEntities(
 	*/
 	function samplePose( entity: EntityState ) {
 		entity = withBlock( entity );
-		const event: WorldEvent = { kind: "state", entity },
-			pending = pendingPoses.get( entity.gid ),
-			size = cost( event );
-		if ( pending === undefined ) {
-			append( event, size );
-			pendingPoses.set( entity.gid, { index: events.length - 1, size } );
-		} else {
-			const nextBytes = bytes - pending.size + size;
-			if ( nextBytes + stagedBytes > journalByteLimit ) {
-				// The pose replaces a queued one, but the queue behind a
-				// stalled consumer is already past its budget: compact,
-				// then queue this pose on its own.
-				dropQueuedJournal();
-				append( event, size );
-				pendingPoses.set( entity.gid, { index: events.length - 1, size } );
-			} else {
-				events[pending.index] = event;
-				bytes = nextBytes;
-				pending.size = size;
-			}
-		}
+		queueState( { kind: "state", entity } );
 		entities.set( entity.gid, entity );
+	}
+	/*
+	================
+	queueState
+
+	A state event is the entity's whole row, and every consumer keeps only
+	the newest row of a batch: presentation.apply sets the gid's entry,
+	characters.receiveLifecycle and weather want the gid once. So a newer
+	state of an entity replaces its state still queued (unoffered) behind
+	an unacknowledged batch, sampled pose or wire state alike.
+
+	Each state used to queue on its own. A busy town's walking monsters
+	publish about 125 states a second, each with its own fresh path
+	(~30 KB in the budget): a consumer that stopped acknowledging for 4.5 s
+	filled the 32 MiB bound with ~1000 states of a few hundred entities and
+	the journal compacted into a resync (#2868, 12 hits on the live build,
+	"state":1017 of 1105 dropped). Coalesced, the queue holds one row per
+	entity and the bound tracks the world's size, not the stall's length.
+
+	Barriers stay barriers: a spawn, despawn, reset or native clears the
+	gid's (or every) pending slot in append, so a row never moves across a
+	lifecycle edge or an undecoded opcode. One more: a non-title state
+	retires a stall booth (presentation-auxiliary receiveBooths), so a
+	title-mode row never replaces a queued non-title one. A replaced row is
+	costed against its own graph (cost), never the batch's shared set, so
+	replacing one never uncounts a value another event still carries.
+	================
+	*/
+	function queueState( event: Extract<WorldEvent, { kind: "state"; }> ) {
+		const gid = event.entity.gid, pending = pendingPoses.get( gid ), size = cost( event );
+		const queued = pending && events[pending.index];
+		const retiresBooth = ( state: EntityState ) => state.appearanceState?.[6] !== STALL_TITLE_MODE;
+		const replaceable = pending !== undefined && queued?.kind === "state" &&
+			(!retiresBooth( queued.entity ) || retiresBooth( event.entity ));
+		if ( !replaceable ) {
+			append( event, size );
+			pendingPoses.set( gid, { index: events.length - 1, size } );
+			return;
+		}
+		const nextBytes = bytes - pending.size + size;
+		if ( nextBytes + stagedBytes > journalByteLimit ) {
+			// The row replaces a queued one, but the queue behind a stalled
+			// consumer is already past its budget: compact, then queue this
+			// row on its own.
+			dropQueuedJournal();
+			append( event, size );
+			pendingPoses.set( gid, { index: events.length - 1, size } );
+			return;
+		}
+		events[pending.index] = event;
+		bytes = nextBytes;
+		pending.size = size;
 	}
 	/*
 	================
@@ -523,7 +711,8 @@ export function createEntities(
 				}
 			}
 		}
-		append( event );
+		if ( event.kind === "state" ) queueState( event );
+		else append( event );
 		if ( event.kind === "spawn" || event.kind === "despawn" ) lifecycle?.( event );
 	}
 	/*
@@ -569,13 +758,13 @@ export function createEntities(
 		if ( p.length < 4 ) {
 			throw new Error( "Truncated spawn" );
 		}
-		const v = new DataView( p.buffer, p.byteOffset, p.byteLength ),
+		const v = viewOf( p ),
 			refObjId = v.getUint32( 0, true ),
 			ref = refs.get( refObjId );
 		if ( refObjId === DYNAMIC_OBJECT_REFERENCE ) {
 			if ( p.length < 6 ) throw Error( "Truncated dynamic object discriminator" );
 			if ( v.getUint16( 4, true ) !== SKILL_OBJECT_TYPE ) return raw( frame );
-			return { kind: "spawn", entity: decodeSkillObject( p, frame.opcode === 0x30d7 ) };
+			return { kind: "spawn", entity: decodeSkillObject( p, frame.opcode === SINGLE_OBJECT_SPAWN_OPCODE ) };
 		}
 		if ( ref?.kind === "teleport" ) {
 			if ( p.length !== 24 || !ref.teleport ) throw Error( "Invalid teleport gate spawn" );
@@ -587,13 +776,24 @@ export function createEntities(
 		if ( itemType !== undefined && !(itemType & 2) && (itemType & 0x1c) === 0xc ) {
 			return {
 				kind: "spawn",
-				entity: decodeGroundItem( p, itemType, frame.opcode === 0x30d7, itemNames.get( refObjId ) ?? "" )
+				entity: decodeGroundItem(
+					p,
+					itemType,
+					frame.opcode === SINGLE_OBJECT_SPAWN_OPCODE,
+					itemNames.get( refObjId ) ?? ""
+				)
 			};
 		}
 		// Other native families stay in the reliable journal until their exact
 		// variable spawn schemas are implemented. Never guess offsets.
 		if ( ref?.kind === "player" ) {
-			const appearance = decodePeerAppearance( p, itemRefs, frame.opcode === 0x30d7, refs, skillRefs );
+			const appearance = decodePeerAppearance(
+				p,
+				itemRefs,
+				frame.opcode === SINGLE_OBJECT_SPAWN_OPCODE,
+				refs,
+				skillRefs
+			);
 			// 86AFB0 classifies the spawn's slot-8 suit (868D00); a later 0x3314
 			// leaves the class until the next spawn row, as natively.
 			return {
@@ -604,8 +804,28 @@ export function createEntities(
 		if ( !ref || ![ "npc", "monster", "cos", "structure" ].includes( ref.kind ) ) {
 			return raw( frame );
 		}
-		const entity = decodeCharacterSpawn( p, ref.kind, ref.tidWord, frame.opcode === 0x30d7, skillRefs );
-		return { kind: "spawn", entity: { ...ref, ...entity, name: entity.name || ref.name || "" } };
+		const entity = decodeCharacterSpawn(
+			p,
+			ref.kind,
+			ref.tidWord,
+			frame.opcode === SINGLE_OBJECT_SPAWN_OPCODE,
+			skillRefs
+		);
+		const merged = { ...ref, ...entity, name: entity.name || ref.name || "" };
+		// Port-only (SRO_JOB_WAR): every caravan animal runs on the Behemoth's
+		// numbers, so its gauges read that reference's max HP, not its own
+		// (the level-120 Elephant and Rhinoceros stood at a third when full).
+		const spawned = jobWarCaravan( merged ) ?
+			{ ...merged, maxHp: refs.get( JOB_WAR_REF )?.maxHp ?? merged.maxHp } :
+			merged;
+		if ( ref.kind !== "monster" || monsterCodenameByRef.get( refObjId ) !== AUTOMOB_CODENAME ) {
+			return { kind: "spawn", entity: spawned };
+		}
+		const look = refs.get( lastTargetedCosRef );
+		return {
+			kind: "spawn",
+			entity: autoMobSpawn( spawned, look && { refObjId: lastTargetedCosRef, name: look.name } )
+		};
 	}
 	/*
 	================
@@ -626,13 +846,13 @@ export function createEntities(
 	================
 	refreshHoverAttack
 
-	Republishes each player's and pet's hover attack verdict (6875F0) when
-	it changes; verdict judges one entity.
+	Republishes each player's, pet's, fortress structure's and guard's hover
+	attack verdict (6875F0) when it changes; verdict judges one entity.
 	================
 	*/
 	function refreshHoverAttack( verdict: ( e: EntityState ) => number ) {
 		for ( const e of entities.values() ) {
-			if ( e.kind !== "player" && e.kind !== "cos" ) continue;
+			if ( !HOVER_JUDGED_KINDS.has( e.kind ) ) continue;
 			const hoverAttack = verdict( e );
 			if ( hoverAttack !== (e.hoverAttack ?? 0) ) apply( { kind: "state", entity: { ...e, hoverAttack } } );
 		}
@@ -660,8 +880,84 @@ export function createEntities(
 		monsterReference( codename: string ): { readonly refObjId: number; readonly monsterType: number; } | undefined {
 			return monsterCodenames.get( codename );
 		},
+		/*
+		================
+		monsterCodename
+
+		The catalog CodeName for a monster RefObjID, or undefined when the
+		snapshot never named that row. Hunt byte 10 feeds this into
+		isDimensionPillarTarget.
+		================
+		*/
+		monsterCodename( refObjId: number ): string | undefined {
+			return monsterCodenameByRef.get( refObjId );
+		},
+		/*
+		================
+		noteTarget
+
+		The server granted the selection of gid (0xB45A): a COS becomes the
+		look of the next MOB_AUTOMOB spawn (automob.ts); any other target
+		leaves the remembered look alone, as 0x581851 only writes for a COS.
+		================
+		*/
+		noteTarget( gid: number ) {
+			const entity = entities.get( gid );
+			if ( entity?.kind === "cos" ) lastTargetedCosRef = entity.refObjId;
+		},
 		characterCountry( refObjId: number ): number | undefined {
 			return refs.get( refObjId )?.countryByte9c;
+		},
+		/*
+		================
+		structureReference
+
+		Fortress service replies name a zone, not a visible actor. Resolve
+		its structure through the catalog even when it is outside view.
+		================
+		*/
+		structureReference( refObjId: number ) {
+			const reference = refs.get( refObjId );
+			if ( reference?.kind !== "structure" ) return undefined;
+			const upgraded = refs.get( reference.fortressUpgradeRef ?? refObjId );
+			return {
+				name: reference.name,
+				tidWord: reference.tidWord,
+				level: reference.level ?? 0,
+				upgradeName: upgraded?.kind === "structure" ? upgraded.name : undefined
+			};
+		},
+		/*
+		================
+		placePreview
+
+		A siege manual's preview structure (CIFInventory 560EF4
+		CEntityManager_AddEntity): a client object of the site's structure
+		reference, standing on the site. False when the reference is not a
+		structure this session knows.
+		================
+		*/
+		placePreview(
+			gid: number,
+			refObjId: number,
+			at: { readonly regionId: number; readonly x: number; readonly y: number; readonly z: number; }
+		): boolean {
+			const ref = refs.get( refObjId );
+			if ( ref?.kind !== "structure" ) return false;
+			const { regionId, x, y, z } = at;
+			apply( {
+				kind: "spawn",
+				entity: { ...ref, gid, refObjId, regionId, x, y, z, heading: 0, name: ref.name ?? "" }
+			} );
+			return true;
+		},
+		/*
+		================
+		removePreview
+		================
+		*/
+		removePreview( gid: number ) {
+			if ( entities.has( gid ) ) apply( { kind: "despawn", gid } );
 		},
 		/*
 		================
@@ -782,8 +1078,13 @@ export function createEntities(
 				throw new Error( "Missing world bootstrap" );
 			}
 			const b = value as Record<string, unknown>;
+			// Contract 3 lets a digest-held answer omit the constant
+			// snapshot (#4421): the server nulls refObjSnapshot exactly
+			// when the entry stated the digest this worker already holds.
+			const heldConstants = b.refObjSnapshot === undefined || b.refObjSnapshot === null;
 			if (
-				b.protocolVersion !== 2 || b.nativeResult !== 1 || !Array.isArray( b.refObjSnapshot ) ||
+				b.protocolVersion !== 3 || b.nativeResult !== 1 ||
+				(!heldConstants && !Array.isArray( b.refObjSnapshot )) ||
 				!b.localPlayerEntry
 			) {
 				throw new Error( "Invalid world bootstrap" );
@@ -791,70 +1092,91 @@ export function createEntities(
 			skillRefs = spawnSkillReferences(
 				(b.refSkillSnapshot ?? []) as { id: number; token: boolean; status: boolean; }[]
 			);
-			refs.clear();
-			itemRefs.clear();
-			itemNames.clear();
-			monsterCodenames.clear();
-			for ( const row of b.refObjSnapshot ) {
-				if (
-					!row || typeof row.refObjId !== "number" || !Number.isInteger( row.refObjId ) ||
-					row.refObjId <= 0 || row.refObjId > 0xffffffff || typeof row.kind !== "string" ||
-					refs.has( row.refObjId )
-				) {
-					throw new Error( "Invalid world reference catalog" );
-				}
-				if (
-					row.kind === "cos" && (!Number.isInteger( row.tidWord ) || row.tidWord < 0 || row.tidWord > 65535)
-				) throw new Error( "Missing COS type authority" );
-				for (
-					const [field, max] of [ [ "level", 255 ], [ "maxHp", 0xffffffff ], [
-						"countryByte9c",
-						255
-					], [ "sexSelector1ac", 255 ] ] as const
-				) {
+			// On a held answer the installed catalogues stay: the
+			// reference tables and monster codenames keep their owners,
+			// and the commerce-seed rows in itemRefs survive (#4421).
+			if ( !heldConstants && Array.isArray( b.refObjSnapshot ) ) {
+				refs.clear();
+				itemRefs.clear();
+				itemNames.clear();
+				monsterCodenames.clear();
+				monsterCodenameByRef.clear();
+				for ( const row of b.refObjSnapshot ) {
 					if (
-						row[field] !== undefined &&
-						(!Number.isInteger( row[field] ) || row[field] < 0 || row[field] > max)
-					) throw Error( "Invalid entity reference " + field );
+						!row || typeof row.refObjId !== "number" || !Number.isInteger( row.refObjId ) ||
+						row.refObjId <= 0 || row.refObjId > 0xffffffff || typeof row.kind !== "string" ||
+						refs.has( row.refObjId )
+					) {
+						throw new Error( "Invalid world reference catalog" );
+					}
+					if (
+						row.kind === "cos" &&
+						(!Number.isInteger( row.tidWord ) || row.tidWord < 0 || row.tidWord > 65535)
+					) throw new Error( "Missing COS type authority" );
+					for (
+						const [field, max] of [
+							[ "level", 255 ],
+							[ "maxHp", 0xffffffff ],
+							[
+								"countryByte9c",
+								255
+							],
+							[ "sexSelector1ac", 255 ],
+							[ "fortressUpgradeRef", 0xffffffff ],
+							[ "fortressId", 0xffffffff ]
+						] as const
+					) {
+						if (
+							row[field] !== undefined &&
+							(!Number.isInteger( row[field] ) || row[field] < 0 || row[field] > max)
+						) throw Error( "Invalid entity reference " + field );
+					}
+					if ( row.name !== undefined && typeof row.name !== "string" ) {
+						throw Error( "Invalid entity reference name" );
+					}
+					if (
+						row.monsterType !== undefined &&
+						(!Number.isInteger( row.monsterType ) || row.monsterType < 0 || row.monsterType > 255)
+					) throw Error( "Invalid entity reference monsterType" );
+					if ( row.kind === "monster" && typeof row.codename === "string" && row.codename ) {
+						monsterCodenames.set( row.codename, {
+							refObjId: row.refObjId,
+							monsterType: row.monsterType ?? 0
+						} );
+						monsterCodenameByRef.set( row.refObjId, row.codename );
+					}
+					if (
+						row.kind === "teleport" &&
+						(!row.teleport || !Number.isFinite( row.teleport.radius ) ||
+							!Number.isFinite( row.teleport.height ) || row.teleport.radius <= 0 ||
+							row.teleport.height <= 0 ||
+							(row.teleport.fortressId !== undefined &&
+								(!Number.isInteger( row.teleport.fortressId ) || row.teleport.fortressId < 0 ||
+									row.teleport.fortressId > 0xffffffff)))
+					) throw Error( "Missing teleport gate bounds" );
+					refs.set( row.refObjId, {
+						...(row.kind === "teleport" ?
+							{
+								teleport: {
+									radius: row.teleport.radius,
+									height: row.teleport.height,
+									fortressId: row.teleport.fortressId
+								}
+							} :
+							{}),
+						kind: row.kind,
+						tidWord: row.tidWord ?? 0,
+						name: row.name,
+						codename: row.codename,
+						level: row.level,
+						fortressUpgradeRef: row.fortressUpgradeRef,
+						maxHp: row.maxHp,
+						countryByte9c: row.countryByte9c,
+						sexSelector1ac: row.sexSelector1ac,
+						...(row.kind === "npc" ? { merchantBranches: merchantBranches( row.npcTalkStoreGroups ) } : {}),
+						...(row.kind === "npc" && row.fortressId ? { fortressId: row.fortressId } : {})
+					} );
 				}
-				if ( row.name !== undefined && typeof row.name !== "string" ) {
-					throw Error( "Invalid entity reference name" );
-				}
-				if (
-					row.monsterType !== undefined &&
-					(!Number.isInteger( row.monsterType ) || row.monsterType < 0 || row.monsterType > 255)
-				) throw Error( "Invalid entity reference monsterType" );
-				if ( row.kind === "monster" && typeof row.codename === "string" && row.codename ) {
-					monsterCodenames.set( row.codename, { refObjId: row.refObjId, monsterType: row.monsterType ?? 0 } );
-				}
-				if (
-					row.kind === "teleport" &&
-					(!row.teleport || !Number.isFinite( row.teleport.radius ) ||
-						!Number.isFinite( row.teleport.height ) || row.teleport.radius <= 0 ||
-						row.teleport.height <= 0 ||
-						(row.teleport.fortressId !== undefined &&
-							(!Number.isInteger( row.teleport.fortressId ) || row.teleport.fortressId < 0 ||
-								row.teleport.fortressId > 0xffffffff)))
-				) throw Error( "Missing teleport gate bounds" );
-				refs.set( row.refObjId, {
-					...(row.kind === "teleport" ?
-						{
-							teleport: {
-								radius: row.teleport.radius,
-								height: row.teleport.height,
-								fortressId: row.teleport.fortressId
-							}
-						} :
-						{}),
-					kind: row.kind,
-					tidWord: row.tidWord ?? 0,
-					name: row.name,
-					level: row.level,
-					maxHp: row.maxHp,
-					countryByte9c: row.countryByte9c,
-					sexSelector1ac: row.sexSelector1ac,
-					...(row.kind === "npc" ? { merchantBranches: merchantBranches( row.npcTalkStoreGroups ) } : {})
-				} );
 			}
 			for (
 				const row of (b.refItemSnapshot ?? []) as {
@@ -866,8 +1188,15 @@ export function createEntities(
 			) {
 				if (
 					!Number.isInteger( row.refObjId ) || row.refObjId <= 0 || !Number.isInteger( row.typeFlags ) ||
-					row.typeFlags < 0 || row.typeFlags > 65535 || itemRefs.has( row.refObjId )
+					row.typeFlags < 0 || row.typeFlags > 65535
 				) throw new Error( "Invalid peer item catalog" );
+				// A fresh table was cleared above, so only a held one can
+				// name a ref twice (#4421); there the rule is the one
+				// references() keeps: same type may repeat, a different
+				// type for a held ref is a conflict.
+				if (
+					itemRefs.has( row.refObjId ) && itemRefs.get( row.refObjId ) !== row.typeFlags
+				) throw new Error( "Conflicting public item reference" );
 				itemRefs.set( row.refObjId, row.typeFlags );
 				itemNames.set( row.refObjId, row.name ?? row.codename ?? String( row.refObjId ) );
 				if ( row.codename ) itemCodenames.set( row.refObjId, row.codename );
@@ -901,21 +1230,25 @@ export function createEntities(
 			localActiveJob = partyActiveJob(
 				suit ? [ { slot: JOB_SUIT_SLOT, typeFlags: itemRefs.get( suit.refObjId ) ?? 0 } ] : []
 			);
-			const avatarRows = (b.character as
-				| { avatarInventory?: { rows?: { slot: number; refObjId: number; plus: number; }[]; }; }
-				| undefined)?.avatarInventory?.rows ?? [];
-			if ( avatarRows.length > 5 ) throw new Error( "Avatar capacity exceeded" );
-			const seen = new Set<number>();
-			localAvatars = avatarRows.map( row => {
-				const typeFlags = itemRefs.get( row.refObjId );
+			// The worn set is seeded from the avatar item rows, the same
+			// authority the gameplay map parses (localAvatarSeed, #5164);
+			// the projection rows only restate their plus, by slot.
+			const projectionPlus = new Map<number, number>();
+			for (
+				const row of (b.character as
+					| { avatarInventory?: { rows?: { slot: number; refObjId: number; plus: number; }[]; }; }
+					| undefined)?.avatarInventory?.rows ?? []
+			) {
 				if (
-					!Number.isInteger( row.slot ) || row.slot < 0 || row.slot > 4 || seen.has( row.slot ) ||
-					typeFlags === undefined || !equipmentBand( typeFlags ) || (typeFlags & 0x780) !== 0x680 ||
-					!Number.isInteger( row.plus ) || row.plus < 0 || row.plus > 255
-				) throw new Error( "Invalid local avatar" );
-				seen.add( row.slot );
-				return { slot: row.slot, refObjId: row.refObjId, typeFlags, plus: row.plus };
-			} );
+					Number.isInteger( row.slot ) && Number.isInteger( row.plus ) && row.plus >= 0 && row.plus <= 255
+				) projectionPlus.set( row.slot, row.plus );
+			}
+			localAvatars = localAvatarSeed(
+				(b as { avatarItems?: { slot: number; refObjId: number; }[]; }).avatarItems ?? [],
+				projectionPlus,
+				itemRefs,
+				itemCodenames
+			);
 			entities.clear();
 			motion.clear();
 			staged = null;
@@ -946,10 +1279,10 @@ export function createEntities(
 		receive( frame: WireFrame, now = 0 ) {
 			journalNow = now;
 			// Port-only position feedback is journaled independently of the retiring clone.
-			if ( frame.opcode === 0x3fba ) {
+			if ( frame.opcode === BROOD_WIND_OPCODE ) {
 				const p = frame.payload;
 				if ( p.length !== 18 ) throw Error( "Invalid brood wind length" );
-				const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
+				const v = viewOf( p );
 				const gid = v.getUint32( 0, true ), regionId = v.getUint16( 4, true );
 				const x = v.getFloat32( 6, true ), y = v.getFloat32( 10, true ), z = v.getFloat32( 14, true );
 				if ( gid < 0x08000000 || gid >= 0x0a800000 || !regionId || ![ x, y, z ].every( Number.isFinite ) ) {
@@ -958,14 +1291,14 @@ export function createEntities(
 				append( { kind: "pet-crow-effect", source: { regionId, x, y, z } } );
 				return;
 			}
-			if ( frame.opcode === 0x3fbb ) {
+			if ( frame.opcode === CROW_VISUAL_OPCODE ) {
 				const p = frame.payload;
 				if ( p.length !== 20 ) throw Error( "Invalid crow effect length" );
-				const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
+				const v = viewOf( p );
 				const gid = v.getUint32( 0, true ), cue = p[4]!, book = p[5]!, regionId = v.getUint16( 6, true );
 				const x = v.getFloat32( 8, true ), y = v.getFloat32( 12, true ), z = v.getFloat32( 16, true );
 				if (
-					!gid || cue < 1 || cue > 8 || book < 1 || book > 3 || !regionId ||
+					!gid || cue < 1 || cue > 10 || book < 1 || book > 3 || !regionId ||
 					![ x, y, z ].every( Number.isFinite )
 				) {
 					throw Error( "Invalid crow effect position or kind" );
@@ -974,10 +1307,10 @@ export function createEntities(
 				return;
 			}
 			// Port-only Resolve state; exact, bounded packet independent of native animations.
-			if ( frame.opcode === 0x3fb5 ) {
+			if ( frame.opcode === PET_SPIRIT_OPCODE ) {
 				const p = frame.payload;
 				if ( p.length !== 10 ) throw Error( "Invalid pet Resolve length" );
-				const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
+				const v = viewOf( p );
 				const gid = v.getUint32( 0, true ),
 					stacks = v.getUint8( 4 ),
 					tier = v.getUint8( 5 ),
@@ -992,12 +1325,8 @@ export function createEntities(
 				return;
 			}
 			// Port-only Guardian's Bond cue; independent of emotes and native casts.
-			if ( frame.opcode === 0x3fb4 ) {
-				const p = frame.payload;
-				if ( p.length !== 9 ) throw Error( "Invalid pet bond pulse length" );
-				const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
-				const gid = v.getUint32( 0, true ), bear = v.getUint32( 4, true ), kind = v.getUint8( 8 );
-				if ( !gid || !bear || (kind !== 1 && kind !== 2) ) throw Error( "Invalid pet bond pulse" );
+			if ( frame.opcode === PET_BOND_OPCODE ) {
+				const { gid, bear, kind } = decodePetBondPulse( frame.payload );
 				const entity = entities.get( gid );
 				if ( entity ) {
 					samplePose( {
@@ -1013,10 +1342,10 @@ export function createEntities(
 				return;
 			}
 			// Port-only retaliation cue; separate from emotes so it cannot interrupt a cast.
-			if ( frame.opcode === 0x3fb3 ) {
+			if ( frame.opcode === PET_COUNTER_PULSE_OPCODE ) {
 				const p = frame.payload;
 				if ( p.length !== 4 ) throw Error( "Invalid pet counter pulse length" );
-				const gid = new DataView( p.buffer, p.byteOffset, p.byteLength ).getUint32( 0, true );
+				const gid = viewOf( p ).getUint32( 0, true );
 				if ( !gid ) throw Error( "Invalid pet counter pulse recipient" );
 				const entity = entities.get( gid );
 				if ( entity ) {
@@ -1028,29 +1357,31 @@ export function createEntities(
 				return;
 			}
 			// Port-only absorption is separate from native health and max-health packets.
-			if ( frame.opcode === 0x3fb2 ) {
+			if ( frame.opcode === PET_SHIELD_OPCODE ) {
 				const p = frame.payload;
 				if ( p.length !== 21 ) throw Error( "Invalid shield state length" );
-				const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
+				const v = viewOf( p );
 				const gid = v.getUint32( 0, true ),
 					amount = v.getUint32( 4, true ),
 					maxHp = v.getUint32( 8, true ),
 					duration = v.getUint32( 12, true );
+				const flags = p[20]!, hunt = flags === 2;
 				if (
-					!gid || !maxHp || amount > Math.floor( maxHp * 1.5 ) || duration > 5000 || p[20]! > 1 ||
-					(p[20] && (amount || duration))
+					!gid || !maxHp || flags > 2 || duration > (hunt ? 10000 : 5000) ||
+					(!hunt && amount > Math.floor( maxHp * 1.5 )) || (flags === 1 && (amount || duration))
 				) throw Error( "Invalid shield state" );
 				const entity = entities.get( gid );
 				if ( entity ) {
+					const field = hunt ? "huntShield" : "shield";
 					samplePose( {
 						...entity,
-						shield: {
+						[field]: {
 							amount,
 							maxHp,
 							atMs: now,
 							untilMs: now + duration,
-							revision: (entity.shield?.revision ?? 0) + 1,
-							burst: p[20] === 1
+							revision: (entity[field]?.revision ?? 0) + 1,
+							burst: flags === 1
 						}
 					} );
 				}
@@ -1060,8 +1391,8 @@ export function createEntities(
 			// Any frame but the dead monster's own drops ends its publication.
 			const followsDeath = dropSource;
 			dropSource = 0;
-			const p = frame.payload, v = new DataView( p.buffer, p.byteOffset, p.byteLength );
-			if ( frame.opcode === 0x3449 ) {
+			const p = frame.payload, v = viewOf( p );
+			if ( frame.opcode === ITEM_USE_VISUAL_OPCODE ) {
 				if ( p.length !== 8 ) throw Error( "Invalid external item effect" );
 				const source = entities.get( v.getUint32( 0, true ) ), item = v.getUint32( 4, true );
 				if ( item === 0 || !source || source.groundItem ) return;
@@ -1089,7 +1420,21 @@ export function createEntities(
 				}
 				return;
 			}
-			if ( frame.opcode === 0x30df || frame.opcode === 0x34b7 || frame.opcode === 0x33d1 ) {
+			if ( frame.opcode === EVENT_ZONE_STATE_OPCODE ) {
+				// 0x351E kind 0x10: the zone object's enable flag. The client
+				// hides an opened gate; a closed one is its standing model.
+				const zone = eventZoneState( frame.payload );
+				if ( !zone ) return;
+				const entity = entities.get( zone.gid );
+				if ( entity?.kind === "structure" ) {
+					apply( { kind: "state", entity: { ...entity, zoneEnabled: zone.flag === 1 } } );
+				}
+				return;
+			}
+			if (
+				frame.opcode === STALL_OPENED_OPCODE || frame.opcode === STALL_RENAMED_OPCODE ||
+				frame.opcode === STALL_CLOSED_OPCODE
+			) {
 				// 751430 opens a stall (title mode 4, its title and decoration),
 				// 751520 renames it, 74F8F0 takes it down (CICharactor_SetStallState).
 				const entity = entities.get( v.getUint32( 0, true ) );
@@ -1097,7 +1442,7 @@ export function createEntities(
 				// The local latch has no peer appearance row (localAppearanceRow),
 				// so the owner's booth reaches presentation too.
 				const appearanceState = [ ...(entity.appearanceState ?? localAppearanceRow( entity.pvpState ?? 0 )) ];
-				if ( frame.opcode === 0x33d1 ) {
+				if ( frame.opcode === STALL_CLOSED_OPCODE ) {
 					appearanceState[STALL_TITLE_SLOT] = 0;
 					apply( {
 						kind: "state",
@@ -1113,7 +1458,7 @@ export function createEntities(
 				const n = v.getUint16( 4, true );
 				if ( 6 + n * 2 > p.length ) throw Error( "Invalid stall title" );
 				const titleText = new TextDecoder( "utf-16le" ).decode( p.subarray( 6, 6 + n * 2 ) );
-				const titleId = frame.opcode === 0x30df ? v.getUint32( 6 + n * 2, true ) : entity.titleId;
+				const titleId = frame.opcode === STALL_OPENED_OPCODE ? v.getUint32( 6 + n * 2, true ) : entity.titleId;
 				appearanceState[STALL_TITLE_SLOT] = STALL_TITLE_MODE;
 				apply( {
 					kind: "state",
@@ -1121,7 +1466,63 @@ export function createEntities(
 				} );
 				return;
 			}
-			if ( frame.opcode === 0x31e2 ) {
+			if ( frame.opcode === PEER_TITLE_OPCODE ) {
+				// u32 gid, u32 title id, u16 length + the format's UTF-8 bytes
+				// (server game/title EncodePeerTitle). A frame for a gid with
+				// no entity is dropped: the spawn row it follows creates the
+				// entity first, in the same pushed batch.
+				if ( p.length < 10 ) throw Error( "Invalid peer title" );
+				const gid = v.getUint32( 0, true ), titleId = v.getUint32( 4, true ), n = v.getUint16( 8, true );
+				if ( 10 + n !== p.length ) throw Error( "Invalid peer title" );
+				const entity = entities.get( gid );
+				if ( entity ) {
+					const format = n ?
+						new TextDecoder( "utf-8", { fatal: true } ).decode( p.subarray( 10, 10 + n ) ) :
+						"";
+					apply( {
+						kind: "state",
+						entity: {
+							...entity,
+							characterTitleId: titleId || undefined,
+							characterTitleFormat: format || undefined
+						}
+					} );
+				}
+				return;
+			}
+			if ( frame.opcode === PEER_GUILD_APPEARANCE_OPCODE || frame.opcode === PEER_GUILD_CLEARED_OPCODE ) {
+				// A watched player's guild changed (peer-guild-face.ts, #4413).
+				// A frame for a gid with no entity is dropped, as 75FE90's
+				// registry lookup finds nothing to bind.
+				const face = frame.opcode === PEER_GUILD_APPEARANCE_OPCODE ?
+					decodePeerGuildAppearance( p ) :
+					decodePeerGuildCleared( p );
+				const entity = face && entities.get( face.gid );
+				if ( face && entity ) {
+					apply( {
+						kind: "state",
+						entity: {
+							...entity,
+							guildName: face.guildName,
+							guildId: face.guildId,
+							guildGrantName: face.guildGrantName,
+							guildCrests: face.guildCrests,
+							guildWarTeam: face.guildWarTeam
+						}
+					} );
+				}
+				return;
+			}
+			if ( frame.opcode === PEER_FORTRESS_ROLE_OPCODE ) {
+				// The named player's officer title, only while in view (client
+				// 768F55-768F76); out of view it is dropped, and the next spawn
+				// row's role replaces it, as natively.
+				const { name, role } = decodePeerFortressRole( frame.payload );
+				const entity = [ ...entities.values() ].find( e => e.kind === "player" && e.name === name );
+				if ( entity ) apply( { kind: "state", entity: { ...entity, guildWarTeam: role } } );
+				return;
+			}
+			if ( frame.opcode === GROUND_OWNERSHIP_EXPIRED_OPCODE ) {
 				// 777af0 clears CIItem owner flag/JID, preserving the item itself.
 				if ( p.length !== 4 ) throw new Error( "Invalid ground ownership expiry" );
 				const entity = entities.get( v.getUint32( 0, true ) );
@@ -1140,7 +1541,7 @@ export function createEntities(
 				if ( entity ) apply( { kind: "state", entity: { ...entity, name: named.name } } );
 				return;
 			}
-			if ( frame.opcode === 0x3508 && p[4] === 7 ) {
+			if ( frame.opcode === COS_INFO_UPDATE_OPCODE && p[4] === 7 ) {
 				// 77A570 case 7 calls the entity's reference setter: the pet's
 				// next form replaces its model for every viewer.
 				if ( p.length !== 9 ) throw Error( "Invalid COS reference change" );
@@ -1150,7 +1551,7 @@ export function createEntities(
 				if ( entity ) apply( { kind: "state", entity: { ...entity, refObjId, tidWord: tid } } );
 				return;
 			}
-			if ( frame.opcode === 0x323a ) {
+			if ( frame.opcode === SKIN_CHANGE_OPCODE ) {
 				// CPSMission_OnCharacterSkinChangeSuccess0x323A (7641D0): u32 gid, u32 skin.
 				if ( p.length < 8 ) throw Error( "Invalid skin change" );
 				const entity = entities.get( v.getUint32( 0, true ) ), refObjId = v.getUint32( 4, true );
@@ -1164,11 +1565,11 @@ export function createEntities(
 				if ( entity ) apply( { kind: "state", entity: { ...entity, transformSkin: skin } } );
 				return;
 			}
-			if ( frame.opcode === 0x3434 || frame.opcode === 0x3514 ) {
+			if ( frame.opcode === JOB_DRESS_BAR_OPCODE || frame.opcode === JOB_DRESS_CANCEL_OPCODE ) {
 				// 75D130 starts a kind-2 action bar ([u32 gid][2][1|2][u8 seconds]);
 				// 75D1E0 clears it ([u32 gid], the strip cancel).
 				const entity = entities.get( v.getUint32( 0, true ) );
-				if ( frame.opcode === 0x3434 ) {
+				if ( frame.opcode === JOB_DRESS_BAR_OPCODE ) {
 					if ( p.length !== 7 || p[4] !== 2 ) return;
 					if ( entity ) {
 						apply( {
@@ -1184,7 +1585,7 @@ export function createEntities(
 				}
 				return;
 			}
-			if ( frame.opcode === 0x324b ) {
+			if ( frame.opcode === ACTION_EMOTE_OPCODE ) {
 				if ( p.length !== 5 ) throw Error( "Invalid emote broadcast" );
 				const entity = entities.get( v.getUint32( 0, true ) );
 				if ( entity ) {
@@ -1198,12 +1599,13 @@ export function createEntities(
 				}
 				return;
 			}
-			if ( frame.opcode === 0xb683 || frame.opcode === 0x35c7 ) {
+			if ( frame.opcode === VISUAL_FLAGS_UPDATE_OPCODE || frame.opcode === PICKUP_ANIM_OPCODE ) {
 				if ( p.length !== 5 ) throw new Error( "Invalid visual/motion packet" );
 				const entity = entities.get( v.getUint32( 0, true ) );
 				if ( !entity ) return;
-				if ( frame.opcode === 0xb683 ) apply( { kind: "state", entity: { ...entity, visualFlags: p[4]! } } );
-				else if ( !entity.mountedOn ) {
+				if ( frame.opcode === VISUAL_FLAGS_UPDATE_OPCODE ) {
+					apply( { kind: "state", entity: { ...entity, visualFlags: p[4]! } } );
+				} else if ( !entity.mountedOn ) {
 					apply( {
 						kind: "state",
 						entity: { ...entity, heading: p[4]! * 257, pickupRevision: (entity.pickupRevision ?? 0) + 1 }
@@ -1211,21 +1613,36 @@ export function createEntities(
 				}
 				return;
 			}
-			if ( frame.opcode === 0x3314 || frame.opcode === 0x377c ) {
+			if ( frame.opcode === EQUIP_VISUAL_OPCODE || frame.opcode === UNEQUIP_VISUAL_OPCODE ) {
 				if ( p.length < 9 ) throw new Error( "Truncated equipment visual" );
 				const gid = v.getUint32( 0, true ),
 					refObjId = v.getUint32( 5, true ),
 					typeFlags = itemRefs.get( refObjId );
-				const equip = frame.opcode === 0x3314;
+				const equip = frame.opcode === EQUIP_VISUAL_OPCODE;
 				if ( equip && typeFlags === undefined ) throw new Error( "Unknown peer equipment reference" );
 				// 777980: a missing reference is the ordinary clear-by-slot arm.
 				// Avatar removal alone is addressed by an existing item reference.
-				const avatar = typeFlags !== undefined && equipmentBand( typeFlags ) && (typeFlags & 0x780) === 0x680;
+				const avatar = typeFlags !== undefined &&
+					(equipmentBand( typeFlags ) && (typeFlags & 0x780) === 0x680 ||
+						isBalloonItem( typeFlags, itemCodenames.get( refObjId ) ));
 				if ( p.length !== (equip && equipmentBand( typeFlags! ) ? 10 : 9) || equip && p[4] !== 0 ) {
 					throw new Error( "Invalid equipment visual" );
 				}
 				const entity = entities.get( gid );
 				if ( !entity ) return;
+				// Port-only (SRO_NASRUN): a Devil's Spirit put on or taken off plays
+				// its dark force on the wearer for every viewer (spirit-effects.ts).
+				// Only this visual is a transition: a spawn or re-entry wears the
+				// Spirit without it.
+				if ( typeFlags !== undefined && isSpiritItem( typeFlags ) ) {
+					append( {
+						kind: "spirit-effect",
+						gid,
+						item: refObjId,
+						typeFlags,
+						transition: equip ? "equip" : "unequip"
+					} );
+				}
 				const key = avatar ? "avatars" : "equipment",
 					slot = avatar ? -1 : equip ? equipmentSlot( typeFlags! ) : p[4]!;
 				// 868a80 returns -1 for non-visual equipment (including jewelry).
@@ -1249,7 +1666,7 @@ export function createEntities(
 				} );
 				return;
 			}
-			if ( frame.opcode === 0xb4b5 ) {
+			if ( frame.opcode === COS_RIDE_STATE_OPCODE ) {
 				// 777F60 routes refusals to notification category 14 without
 				// changing either actor. Gameplay owns that notification.
 				if ( p.length === 2 && p[0] === 2 ) return;
@@ -1269,7 +1686,7 @@ export function createEntities(
 				apply( { kind: "state", entity: { ...rider, mountedOn: p[5] === 1 ? mount : undefined } } );
 				return;
 			}
-			if ( frame.opcode === 0x3369 || frame.opcode === 0x366a ) {
+			if ( frame.opcode === RESET_CLIENT_OPCODE || frame.opcode === RESET_REGION_OPCODE ) {
 				if ( p.length !== 2 ) throw Error( "Invalid reset region packet" );
 				entities.clear();
 				motion.clear();
@@ -1280,7 +1697,7 @@ export function createEntities(
 				append( { kind: "reset", epoch: ++epoch } );
 				return;
 			}
-			if ( frame.opcode === 0x32a6 ) {
+			if ( frame.opcode === SERVER_CLOCK_GID_LATCH_OPCODE ) {
 				if ( p.length !== 8 || !local || v.getUint32( 0, true ) === 0 ) {
 					throw new Error( "Invalid local entity latch" );
 				}
@@ -1325,7 +1742,7 @@ export function createEntities(
 				} );
 				return;
 			}
-			if ( frame.opcode === 0x30cb ) {
+			if ( frame.opcode === OBJECT_LIST_START_OPCODE ) {
 				if ( staged || p.length !== 3 || (p[0] !== 1 && p[0] !== 2) ) {
 					throw new Error( "Invalid object-list start" );
 				}
@@ -1339,7 +1756,7 @@ export function createEntities(
 				removalTail = new Uint8Array( 0 );
 				return;
 			}
-			if ( frame.opcode === 0x3417 ) {
+			if ( frame.opcode === OBJECT_LIST_CHUNK_OPCODE ) {
 				// Native 0x777370 mode 2 consumes count calls to 0x777310:
 				// four-byte identities, buffered across arbitrary chunks.
 				// The server emits this bracket when a region ring is evicted.
@@ -1370,7 +1787,16 @@ export function createEntities(
 					removalTail = data.slice( count * 4 );
 					return;
 				}
-				if ( !staged || remaining <= 0 ) {
+				if ( !staged ) {
+					// #2882: a chunk can outlive its bracket (the bracket was
+					// split away by a reset, or this is a replayed tail after
+					// the finalize). Native 0x77BDC0 appends into the
+					// persistent key-0 buffer that the next start (0x77BD30)
+					// rewinds, so stray bytes are never consumed; drop the
+					// chunk instead of killing the session.
+					return;
+				}
+				if ( remaining <= 0 ) {
 					throw new Error( "Unexpected object-list chunk" );
 				}
 				// Reserve raw payload capacity before spawn can copy an unknown family.
@@ -1401,7 +1827,7 @@ export function createEntities(
 				remaining--;
 				return;
 			}
-			if ( frame.opcode === 0x330a ) {
+			if ( frame.opcode === OBJECT_LIST_FINALIZE_OPCODE ) {
 				if ( !staged || remaining || p.length ) {
 					throw new Error( "Incomplete object list" );
 				}
@@ -1431,7 +1857,7 @@ export function createEntities(
 				append( { kind: "synchronized", epoch } );
 				return;
 			}
-			if ( frame.opcode === 0x30d7 ) {
+			if ( frame.opcode === SINGLE_OBJECT_SPAWN_OPCODE ) {
 				let event = spawn( frame );
 				if ( event.kind === "spawn" && event.entity.groundItem && followsDeath ) {
 					event = {
@@ -1445,9 +1871,14 @@ export function createEntities(
 				}
 				apply( event );
 				// 86DC10 suppresses drop fanfare for grouped visibility lists.
-				// Every single item reaches ITEM/snd_dropitem. The authored
+				// A single spawn whose appear byte is clear is an item met
+				// already lying (the server's arrival form, #5900): no cue.
+				// Every drop-in reaches ITEM/snd_dropitem. The authored
 				// category lookup decides whether it has a sound (v1.150: GOLD).
-				if ( event.kind === "spawn" && event.entity.groundItem ) {
+				if (
+					event.kind === "spawn" && event.entity.groundItem &&
+					isDropInAppear( event.entity.groundItem.appear )
+				) {
 					append( {
 						kind: "item-sound",
 						cue: { handle: "SND_DROPITEM", typeFlags: event.entity.groundItem.typeFlags },
@@ -1465,14 +1896,14 @@ export function createEntities(
 				}
 				return;
 			}
-			if ( frame.opcode === 0x36ab ) {
+			if ( frame.opcode === OBJECT_DESPAWN_OPCODE ) {
 				if ( p.length !== 4 ) {
 					throw new Error( "Invalid despawn" );
 				}
 				apply( { kind: "despawn", gid: v.getUint32( 0, true ) } );
 				return;
 			}
-			if ( frame.opcode === 0x3204 ) {
+			if ( frame.opcode === HOLD_PVP_STATE_OPCODE ) {
 				if ( p.length < 5 ) throw Error( "Truncated hold/PvP state" );
 				const flags = p[4]!, expected = 5 + (flags & 1 ? 1 : 0) + (flags & 2 ? 1 : 0);
 				if ( p.length !== expected ) throw Error( "Invalid hold/PvP state length" );
@@ -1489,7 +1920,7 @@ export function createEntities(
 				apply( { kind: "state", entity: next } );
 				return;
 			}
-			if ( frame.opcode === 0x3122 ) {
+			if ( frame.opcode === OBJECT_STATE_REFRESH_OPCODE ) {
 				if ( p.length !== 6 ) {
 					throw new Error( "Invalid entity state channel" );
 				}
@@ -1553,7 +1984,7 @@ export function createEntities(
 					return;
 				}
 			}
-			if ( frame.opcode === 0x3453 ) {
+			if ( frame.opcode === ACTION_SPEED_OPCODE ) {
 				const update = decodeAnimationSpeed( p ), source = entities.get( update.gid );
 				// 775EB0 resolves the riding actor before setting +4DC. Existing
 				// installations keep their captured rate (8DF527, ADF030).
@@ -1563,7 +1994,7 @@ export function createEntities(
 				}
 				return;
 			}
-			if ( frame.opcode === 0x376f ) {
+			if ( frame.opcode === MOVEMENT_SPEED_OPCODE ) {
 				const channels = decodeMovementSpeeds( p ), source = entities.get( channels.gid );
 				// CPSMission_OnEntitySpeedUpdate0x376F (0x775E40) consumes server speeds;
 				// CCharactor_GetActiveMoverEntity (0x85E000) resolves the riding actor.
@@ -1577,7 +2008,7 @@ export function createEntities(
 				}
 				return;
 			}
-			if ( frame.opcode === 0xb738 ) {
+			if ( frame.opcode === MOVEMENT_ACK_OPCODE ) {
 				if ( p.length < 4 ) {
 					throw new Error( "Truncated movement broadcast" );
 				}
@@ -1600,7 +2031,7 @@ export function createEntities(
 			}
 			// 0xB2CF [u32 gid][u16 heading] (0x775A90): another mover's steer.
 			// The client ignores its own gid; its walk already turned.
-			if ( frame.opcode === 0xb2cf ) {
+			if ( frame.opcode === OBJECT_STEER_OPCODE ) {
 				if ( p.length !== 6 ) throw new Error( "Invalid entity steer" );
 				const source = entities.get( v.getUint32( 0, true ) );
 				if ( !source || source.kind === "local-player" || source.appearanceState?.[0] === 2 ) return;
@@ -1620,44 +2051,57 @@ export function createEntities(
 				}
 				return;
 			}
-			if ( frame.opcode === 0x30e3 || frame.opcode === 0xb2f5 ) {
+			if ( frame.opcode === OBJECT_SOURCE_MOVE_OPCODE || frame.opcode === OBJECT_SOURCE_CORRECTION_OPCODE ) {
 				if ( p.length !== 20 ) {
 					throw new Error( "Invalid entity position" );
 				}
-				const gid = v.getUint32( frame.opcode === 0x30e3 ? 16 : 0, true ), source = entities.get( gid );
+				const sourced = frame.opcode !== OBJECT_SOURCE_CORRECTION_OPCODE;
+				const gid = v.getUint32( sourced ? 16 : 0, true ),
+					source = entities.get( gid );
 				// A rider's position belongs to its active mover, the mount (0x85E000).
 				const entity = source?.mountedOn ? entities.get( source.mountedOn ) ?? source : source;
 				// Source movement is advisory travel; LIFE-dead retires it.
-				if ( frame.opcode === 0x30e3 && entity?.appearanceState?.[0] === 2 ) return;
+				if ( sourced && entity?.appearanceState?.[0] === 2 ) return;
 				// 775B50 (0x775C1A): once the mover is resolved (85E000), a
 				// monster or COS mover whose life state (+0x263) is 2 (dead)
 				// ignores its B2F5 - no halt, no reseed. Players are not
 				// checked: a dead player's B2F5 remains admissible, as
 				// present rebirth corrects before LIFE-alive.
 				if (
-					frame.opcode === 0xb2f5 && entity?.appearanceState?.[0] === 2 &&
+					frame.opcode === OBJECT_SOURCE_CORRECTION_OPCODE && entity?.appearanceState?.[0] === 2 &&
 					(entity.kind === "monster" || entity.kind === "cos")
 				) return;
 				if ( entity ) {
-					const corrected = position( v, frame.opcode === 0x30e3 ? 0 : 4 );
+					const corrected = position( v, sourced ? 0 : 4 );
 					// The local mover has one navigation owner in gameplay. Its
 					// entity row does not follow B738 or prediction; projecting a
 					// correction from that stale row can replace the arena floor
 					// with terrain before core passes it to the actual mover.
 					// Native 775B50/775CB0 pass wire XYZ to that mover's controller.
 					const localMover = source?.kind === "local-player" || entity.kind === "local-player";
-					if ( localMover && frame.opcode === 0xb2f5 ) motion.remove( entity.gid );
+					// A correction naming the mount names the same mover (85E000
+					// resolves the rider's active mover). The mount's row is not
+					// exempt above: its entity-motion arbitration never walked
+					// the rider's surface, so it re-seats the wire height at the
+					// terrain below a deck the rider stands on (#2574).
+					const localMount = frame.opcode === OBJECT_SOURCE_CORRECTION_OPCODE && !localMover &&
+						entities.get( ownGid )?.mountedOn === entity.gid;
+					if ( (localMover || localMount) && frame.opcode === OBJECT_SOURCE_CORRECTION_OPCODE ) {
+						motion.remove( entity.gid );
+					}
 					apply( {
 						kind: "state",
 						entity: Object.freeze( {
 							...entity,
 							movementRevision: (entity.movementRevision ?? 0) + 1,
-							...(localMover ?
+							...((localMover || localMount) ?
 								{
 									...corrected,
-									...(frame.opcode === 0xb2f5 ? { moving: false, movementPath: undefined } : {})
+									...(frame.opcode === OBJECT_SOURCE_CORRECTION_OPCODE ?
+										{ moving: false, movementPath: undefined } :
+										{})
 								} :
-								frame.opcode === 0x30e3 ?
+								sourced ?
 								motion.source( entity, { ...corrected, angle: corrected.heading }, now ) :
 								motion.correct( entity, { ...corrected, angle: corrected.heading } ))
 						} )
@@ -1845,6 +2289,16 @@ export function createEntities(
 		},
 		/*
 		================
+		monsters
+
+		The monsters in the table now (861580's CICMonster list).
+		================
+		*/
+		monsters(): EntityState[] {
+			return [ ...entities.values() ].filter( entity => entity.kind === "monster" );
+		},
+		/*
+		================
 		npcs
 
 		The NPCs and guards in the table now (the non-user list StartGroundMove
@@ -1882,6 +2336,38 @@ export function createEntities(
 		},
 		/*
 		================
+		placeMount
+
+		Puts a mount the local player just left where the rider stands. While
+		the local player rides, its walk is the gameplay owner's and drives the
+		mount in presentation; the mount's own row keeps the pose it was
+		mounted at (no B738 or prediction moves it). Native has one mover for
+		both (85E000 resolves the ridden actor), so the vehicle stays where the
+		ride ended; without this the dismounted vehicle was drawn back where
+		the ride began.
+		================
+		*/
+		placeMount( gid: number, pose: import("@/engine/contracts/gameplay").Pose | null ) {
+			const entity = entities.get( gid );
+			if ( !entity || !pose ) return;
+			motion.remove( gid );
+			apply( {
+				kind: "state",
+				entity: Object.freeze( {
+					...entity,
+					regionId: pose.regionId,
+					x: pose.x,
+					y: pose.y,
+					z: pose.z,
+					heading: pose.angle,
+					moving: false,
+					movementPath: undefined,
+					movementRevision: (entity.movementRevision ?? 0) + 1
+				} )
+			} );
+		},
+		/*
+		================
 		displace
 		================
 		*/
@@ -1912,6 +2398,9 @@ export function createEntities(
 		// How many queues compaction dropped into a resync (dropQueuedJournal):
 		// the world core republishes the gameplay catalogue when this moves.
 		resyncs: () => resyncs,
+		// The world publication's epoch: every reset starts a new one, and the
+		// reader on the other side drops its gameplay state with it.
+		epoch: () => epoch,
 		// Port-only (#1640): the Experimental Sun drop marker row, applied
 		// to the drops already on the ground and to every later one.
 		sunDropMarker( enabled: boolean ) {

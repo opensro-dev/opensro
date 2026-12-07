@@ -42,6 +42,48 @@ export interface CharacterChannel {
 }
 /*
 ================
+CharacterGpuLayer
+
+One live layer of a GPU-sampled pose: its clip, local time, weight and
+whether it is an event layer (event layers commit before timed ones).
+A clocked layer (clock) is evaluated from the shared render clock on the
+GPU instead: its loop says whether its time wraps.
+================
+*/
+export interface CharacterGpuLayer {
+	readonly clip: CharacterClip;
+	readonly time: number;
+	readonly weight: number;
+	readonly event: boolean;
+	readonly loop: boolean;
+	readonly clock: LayerClock | undefined;
+}
+
+/*
+================
+CharacterGpuSample
+
+One pose as the GPU skeleton pass samples it (CharacterPose.gpuSample): its
+live layers, event layers first, each lane in the CPU mixer's order. Per
+node and path the pass mixes the layers of one lane that animate it by
+weight, then commits each lane into the headroom the earlier left, from
+the rest pose: the CPU mixer's result (animation-pose.ts sampleLayers).
+================
+*/
+export interface CharacterGpuSample {
+	readonly layers: readonly CharacterGpuLayer[];
+	// Body volume index (0 to 4, 2 the default) and sex: the radial scale of
+	// each bone's global matrix (body-shape.ts bodyBoneScale).
+	readonly volume: number;
+	readonly female: boolean;
+	// The node a bone rotator turns (-1 for none) and its quaternion, applied
+	// after the sampled local rotation.
+	readonly rotatedNode: number;
+	readonly rotation: ArrayLike<number>;
+}
+
+/*
+================
 CharacterClip
 
 A named set of channels sharing the authored clip duration.
@@ -109,7 +151,7 @@ export interface CharacterModel {
 		string,
 		readonly import("@/engine/foundation/rendering/equipment-glow").EquipmentGlow[]
 	>;
-	readonly particleGraph?: readonly import("@/engine/foundation/animation/particle-graph").ParticleEmitter[];
+	readonly particleGraph?: readonly import("@/engine/foundation/animation/particle-graph-plan").ParticleEmitter[];
 	readonly nodes: readonly CharacterNode[];
 	readonly primitives: readonly CharacterPrimitive[];
 	readonly clips: readonly CharacterClip[];
@@ -145,12 +187,40 @@ export interface CharacterSource extends Omit<CharacterModel, "images"> {
 }
 /*
 ================
+LayerClock
+
+How a layer's time and weight run on after a frame, so the GPU evaluates
+them from the one shared render clock (device/skeletal-samples.ts). At
+presentation seconds at, the time is time and the weight weight, both
+before any clamp; each advances rate and weightRate a second. The time is
+then clamped to [0, end] (NO_CLOCK_END for none) and wrapped by its
+clip when the layer loops,
+the weight clamped to [0, 1]: the producer's own clamps, so the time and
+weight fields of the layer are this line read at the frame's seconds.
+
+A later frame's layer on the same line is the same layer: its pose takes
+no new revision and nothing is uploaded (animation-pose.ts sameLine).
+================
+*/
+export interface LayerClock {
+	readonly at: number;
+	readonly time: number;
+	readonly rate: number;
+	readonly weight: number;
+	readonly weightRate: number;
+	readonly end: number;
+}
+/*
+================
 CharacterLayer
 
-An event or timed animation layer with explicit activation and blend weight.
+An event or timed animation layer with explicit activation and blend
+weight; clock, when the producer knows it, is the line its time and
+weight follow (LayerClock).
 ================
 */
 export interface CharacterLayer {
+	readonly clock?: LayerClock;
 	readonly rate?: number;
 	readonly clip: string;
 	readonly time: number;
@@ -170,7 +240,14 @@ export interface CharacterPointLight {
 	readonly pose: { readonly regionId: number; readonly x: number; readonly y: number; readonly z: number; };
 	readonly ambient: readonly [number, number, number];
 	readonly diffuse: readonly [number, number, number];
+	/** The falloff's linear term: the diffuse contribution is divided by
+	 * (attenuationConstant + attenuation * distance + attenuationQuadratic *
+	 * distance^2). Effect lights leave the constant and the quadratic term
+	 * at 0, the authored 1 / (k * d) glow; dungeon block lights carry their
+	 * authored constant and quadratic terms (DunBlockLightEntry). */
 	readonly attenuation: number;
+	readonly attenuationConstant?: number;
+	readonly attenuationQuadratic?: number;
 	readonly range: number;
 }
 /*
@@ -187,6 +264,10 @@ export interface CharacterActor {
 	readonly modifierId?: number;
 	readonly modelAnimation?: import("@/engine/foundation/animation/model-animation").ModelAnimationFrame;
 	readonly animationLod?: { readonly fraction: number; readonly crowded: boolean; readonly optional?: boolean; };
+	/** A scenery emitter's holder (its placement) was in the last view
+	 * (world.ts scenery). false stops the emitter's clock: an object attached
+	 * to a compound ticks only on a frame its compound is visible (A9EFB0). */
+	readonly holderVisible?: boolean;
 	readonly deferredParticle?: {
 		readonly offset: number;
 		readonly nightOnly?: boolean;
@@ -223,6 +304,10 @@ export interface CharacterActor {
 	/** A linked ride's rider: a pick on the ride answers with this gid
 	 * (World_PickEntityAtScreenPoint 692680 reads the ride's +0x2A4). */
 	readonly pickOwner?: number;
+	/** Port-only, not native: a fortress structure, picked by its drawn body
+	 * above its footing rather than its box (character-pick.ts
+	 * structureMeshDepth). */
+	readonly pickByMesh?: boolean;
 	/** Port-only, not native: the dungeon navmesh room the actor's holder
 	 * stands in, copied from its entity at frame assembly. Publication
 	 * resolves the live entity first; the stamp is the fallback for actors
@@ -267,9 +352,31 @@ export interface CharacterActor {
 	};
 	readonly clip: string;
 	readonly time: number;
+	// The line time follows when the actor plays one clip (no layers).
+	readonly clock?: LayerClock;
 	readonly loop: boolean;
 	readonly scale: number;
 }
+/*
+================
+ActorClock, ActorClocks
+
+The clocks of a published actor: what changes on a frame its other fields
+hold. A producer that republishes the same frozen actor hands its clocks in
+an ActorClocks entry beside it, keyed by that actor object; an actor with
+no entry carries its own (foundation/animation/actor-clock.ts actorClock).
+
+An entry's base is the producer's promise that the actor equals that
+earlier frozen actor in every field but its clocks and its pose: a steady
+walker is published as its kept actor moved, and the renderer copies only
+the clocks and the pose. A copy that changes any other field never keeps
+the base (actor-clock.ts ownClock).
+================
+*/
+export type ActorClock = Pick<CharacterActor, "time" | "clock" | "layers" | "modelAnimation"> & {
+	readonly base?: CharacterActor;
+};
+export type ActorClocks = ReadonlyMap<CharacterActor, ActorClock>;
 /*
 ================
 CharacterAttachment
@@ -286,4 +393,8 @@ export interface CharacterAttachment {
 	readonly model: string;
 	readonly parts: readonly string[];
 	readonly covers: readonly number[];
+	// The body primitives (by material name) that draw this attachment's
+	// first image instead of their own: the fortress banner's crest
+	// (fortress-flags.ts, client 4B89F0 -> A962A0 texture override).
+	readonly skins?: readonly string[];
 }

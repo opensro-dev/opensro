@@ -83,22 +83,25 @@ func PlanItemDrop(dropped inventory.Item, dropCount uint16, at simulation.Spawn,
 	}
 	point, y, heading := placementFor(at)
 	return grounditem.Item{
-		RecordID:          dropped.RecordID,
-		TradeOwner:        dropped.TradeOwner,
-		RefObjID:          dropped.RefObjID,
-		Codename:          dropped.Codename,
-		TypeFlags:         dropped.TypeFlags,
-		Plus:              dropped.Plus,
-		VarianceBits:      dropped.VarianceBits,
-		Durability:        dropped.Durability,
-		MagicOptions:      append([]uint64(nil), dropped.MagicOptions...),
-		TransformRefObjID: dropped.TransformRefObjID, Summon: domain.CloneCOS(dropped.Summon),
-		StackCount: dropCount,
-		Position:   point,
-		Y:          y,
-		Heading:    heading,
-		DroppedBy:  droppedBy,
-		DroppedAt:  now,
+		RecordID:     dropped.RecordID,
+		TradeOwner:   dropped.TradeOwner,
+		RefObjID:     dropped.RefObjID,
+		Codename:     dropped.Codename,
+		TypeFlags:    dropped.TypeFlags,
+		Plus:         dropped.Plus,
+		VarianceBits: dropped.VarianceBits,
+		Durability:   dropped.Durability,
+		MagicOptions: append([]uint64(nil), dropped.MagicOptions...),
+		Data:         dropped.Data, Summon: domain.CloneCOS(dropped.Summon),
+		LinkedStorage: domain.CloneCOSContainer(dropped.LinkedStorage),
+		ForgeBound:    dropped.ForgeBound,
+		EarnedBought:  dropped.EarnedBought,
+		StackCount:    dropCount,
+		Position:      point,
+		Y:             y,
+		Heading:       heading,
+		DroppedBy:     droppedBy,
+		DroppedAt:     now,
 	}
 }
 
@@ -156,7 +159,7 @@ func PlanGoldDrop(ref GoldHeapRef, amount uint32, at simulation.Spawn, droppedBy
 	}
 }
 
-// scatterMonsterDrop follows CGItem::vtable+0x4dc (server 0048FDF0):
+// scatterMonsterDrop follows the reference server's monster drop scatter:
 // independent angle, radius and heading draws after admission. The server
 // reference is v1.188; it is mechanism evidence, not a v1.150 pixel proof.
 // Rejected geometry falls back to the live death position, never the move goal.
@@ -175,6 +178,19 @@ func (rt *Runtime) scatterMonsterDrop(item grounditem.Item, at simulation.Spawn,
 	case 5:
 		minRadius, maxRadius = 20, 100
 	}
+	return rt.scatterWithin(item, at, minRadius, maxRadius)
+}
+
+/*
+================
+scatterWithin
+
+scatterMonsterDrop's draws on a ring of minRadius..maxRadius around at:
+the native scatter itself, which a port-only drop (the Job War caravan's
+wider ring) reuses with its own radii.
+================
+*/
+func (rt *Runtime) scatterWithin(item grounditem.Item, at simulation.Spawn, minRadius, maxRadius float32) grounditem.Item {
 	draw := func() (float32, bool) {
 		if rt.DropRoll == nil {
 			return 0, false

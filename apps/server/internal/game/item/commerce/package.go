@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"math"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"strconv"
 )
@@ -25,19 +26,34 @@ const maxPackageContents = 96
 packageContents
 ================
 */
-func packageContents(rows [][]string, refs enterworld.ItemRefSource) ([]Content, error) {
+func packageContents(rows [][]string, refs enterworld.ItemRefSource, rents rentTerms) ([]Content, error) {
 	if refs == nil || len(rows) == 0 || len(rows) > maxPackageContents {
 		return nil, fmt.Errorf("commerce: invalid package contents")
 	}
 	contents := make([]Content, 0, len(rows))
 	for _, row := range rows {
-		content, err := packageContent(row, refs)
+		content, err := packageContent(row, refs, rents)
 		if err != nil {
 			return nil, err
 		}
 		contents = append(contents, content)
 	}
 	return contents, nil
+}
+
+// scrapRentTerm is the rental term a scrap row names (refrentitem's
+// code), or "" for an ordinary scrap (native rows carry "xxx"; the
+// rental term is what later_mall_goods.py lists a good by, #4240).
+/*
+================
+scrapRentTerm
+================
+*/
+func scrapRentTerm(row []string) string {
+	if len(row) > 21 && row[21] != "xxx" {
+		return row[21]
+	}
+	return ""
 }
 
 /*
@@ -48,7 +64,7 @@ Equipment, ordinary expendables and unopened COS summoners carry different
 Data meanings. Reject a template that the shared item body cannot preserve.
 ================
 */
-func packageContent(row []string, refs enterworld.ItemRefSource) (Content, error) {
+func packageContent(row []string, refs enterworld.ItemRefSource, rents rentTerms) (Content, error) {
 	if len(row) < 20 {
 		return Content{}, fmt.Errorf("commerce: truncated item template")
 	}
@@ -93,10 +109,87 @@ func packageContent(row []string, refs enterworld.ItemRefSource) (Content, error
 		if data != 0 || plus != 0 || variance != 0 || count != 0 {
 			return Content{}, fmt.Errorf("commerce: summoner template has an unexpected record: %s", row[3])
 		}
+	case wire.IsMagicCube(flags):
+		// Port-only (#3906): an unopened Magic Cube (TID 3/2/3/1) holds zero
+		// elixirs (Data = 0) and carries no plus, variance or magic options.
+		if data != 0 || plus != 0 || variance != 0 || count != 0 {
+			return Content{}, fmt.Errorf("commerce: magic cube template has an unexpected record: %s", row[3])
+		}
 	default:
 		return Content{}, fmt.Errorf("commerce: unsupported item template %s", row[3])
 	}
-	return Content{Ref: ref, Stack: stack, Plus: uint8(plus), Variance: variance, Data: uint32(data), Magic: magic}, nil
+	content := Content{Ref: ref, Stack: stack, Plus: uint8(plus), Variance: variance, Data: uint32(data), Magic: magic}
+	if term := scrapRentTerm(row); term != "" {
+		minutes, found := rents.periods[term]
+		if !found {
+			if rents.windows[term] {
+				return Content{}, fmt.Errorf("commerce: rent term %s is a fixed window; only periods are sold", term)
+			}
+			return Content{}, fmt.Errorf("commerce: rent term %s has no refrentitem row", term)
+		}
+		// The wire measures a row by its reference: the leg rides every
+		// row of the item the term's row names (itemrefs_rent.go,
+		// wire/rentrefs.go), and the deadline rides this content's rows.
+		// A term renting another item would send a deadline the client
+		// does not measure for, as r204l's rows did (they named the
+		// later client's ids), so the catalogue refuses it.
+		if rented := rents.items[term]; rented != ref.RefObjID {
+			return Content{}, fmt.Errorf("commerce: rent term %s rents item %d, not %s (%d)", term, rented, ref.Codename, ref.RefObjID)
+		}
+		content.RentMinutes = minutes
+	}
+	return content, nil
+}
+
+/*
+================
+packageGender
+
+The package's wearer sex for the renewal mall's gender filter (issue
+#4480): the first content whose item reference carries a ReqGender of
+0 or 1 (female, male) names it. A ReqGender of 2 or an absent field is
+ungendered and never names the package. The sex is read from the
+item's own field, never from a package or item name.
+================
+*/
+func packageGender(contents []Content) string {
+	for _, content := range contents {
+		value, present := content.Ref.NativeFields.Lookup("reqGender")
+		if !present {
+			continue
+		}
+		switch value {
+		case 0:
+			return "female"
+		case 1:
+			return "male"
+		}
+	}
+	return ""
+}
+
+/*
+================
+packageCount
+
+How many of its one item a package delivers per purchase, by the grant's
+own rule (GrantPackage): a stackable expendable's scrap Data is the
+units one package hands over. 0 for a single, a non-stackable item or a
+bundle of several items, whose title needs no count.
+================
+*/
+func packageCount(contents []Content) uint16 {
+	if len(contents) != 1 || !inventory.IsEtcStackableTypeFlags(contents[0].Ref.TypeFlags()) {
+		return 0
+	}
+	// packageContent already refuses an expendable's Data above a u16;
+	// the bound is restated on the value converted, so the narrowing
+	// stands on its own.
+	data := contents[0].Data
+	if data <= 1 || data > math.MaxUint16 {
+		return 0
+	}
+	return uint16(data)
 }
 
 /*
@@ -110,11 +203,13 @@ turn one authored package into a different, partially delivered package.
 func (catalog *MallCatalog) Hydrate(refs enterworld.ItemRefSource) error {
 	for index := range catalog.Offers {
 		offer := &catalog.Offers[index]
-		contents, err := packageContents(offer.Scraps, refs)
+		contents, err := packageContents(offer.Scraps, refs, catalog.rents)
 		if err != nil {
 			return fmt.Errorf("mall: %s: %w", offer.Code, err)
 		}
 		offer.Contents = contents
+		offer.Gender = packageGender(contents)
+		offer.Count = packageCount(contents)
 		offer.PurchaseLimit = 5
 		if len(contents) == 1 && wire.IsEtcBand(contents[0].Ref.TypeFlags()) && contents[0].Data == 0 {
 			offer.PurchaseLimit = contents[0].Stack

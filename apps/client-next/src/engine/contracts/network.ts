@@ -38,13 +38,26 @@ export interface NetworkOwner {
 	// Every frame received on the current socket, transport control (pings,
 	// pongs) included: a live link changes it even when no game frame comes.
 	received(): number;
+	// Every inbound byte, counted as it arrives: a record still being
+	// reassembled (the ~1 MB 0x0007 answer) moves this long before
+	// received() can, so the world's stall detector reads a link that
+	// is still streaming as alive (#2311).
+	receivedBytes(): number;
 	// When the last frame arrived, on the event clock (performance.now()),
 	// or -Infinity before the current socket's first frame. The one owner
 	// of the last-inbound time (#1474): the close detail's silence and the
 	// world session's stall wording both read this stamp, never a second
 	// clock's dating of it.
 	receivedAt(): number;
-	connect( url: string, admission: string, resume?: Uint8Array ): void;
+	// The server's transport session id from the latest WELCOME, kept
+	// past the link's end: an incident names it to join the client's
+	// report to the transport's session log lines (#2558). Undefined
+	// before the first WELCOME.
+	transportSessionId(): string | undefined;
+	// edgeRoute: the Agent advertised a route (a path) that the web edge
+	// serving the client proxies over HTTP, not a transport host. Such an
+	// edge carries no QUIC, so the connect skips WebTransport for the socket.
+	connect( url: string, admission: string, resume?: Uint8Array, edgeRoute?: boolean ): void;
 	// Experimental (#1448): attempt WebTransport (QUIC) before the socket
 	// on connect, the socket the fallback when the path fails. Applies
 	// from the next connect; off is the socket alone.
@@ -53,7 +66,7 @@ export interface NetworkOwner {
 	// False retains this frame and its successors while admission awaits data.
 	drain( consume: ( frame: WireFrame ) => boolean | void ): void;
 	disconnect(): void;
-	enterWorld( division: string, character: string, token: string ): void;
+	enterWorld( division: string, character: string, token: string, sessionConstants: string ): void;
 	// Frames journaled since the last take (epoch ms, direction, opcode,
 	// bytes per frame), or null; the bug report's network.json.
 	takeJournal(): Float64Array | null;
@@ -74,6 +87,17 @@ the frame being applied; payloadSize is its full length.
 export interface ClientIncident {
 	readonly id?: string;
 	readonly session?: string;
+	// The transport session a failure happened on (NetworkOwner
+	// .transportSessionId), when a WELCOME arrived: the join key to
+	// the server's transport session log lines (#2558).
+	readonly transportSession?: string;
+	// Why the transport ended, as the failure's code (server_bye_3 is
+	// the server's idle-timeout BYE): present when the close named one.
+	readonly closeReason?: string;
+	// How long the page was hidden during a world entry attempt, in
+	// milliseconds (frontend.ts): a throttled background tab reads
+	// very differently from a stalled device. 0 means never hidden.
+	readonly tabHiddenMs?: number;
 	readonly code?: string;
 	readonly category?: NetworkFailure["category"] | "degraded";
 	readonly stack?: string;
@@ -129,6 +153,21 @@ export const DEGRADED_CODES_PER_SESSION = 16;
 export const INCIDENT_DUMP_BYTES = 512;
 // The Agent's bound on the message length.
 export const INCIDENT_MESSAGE_LENGTH = 500;
+// The incident codes of an uncaught failure: ours, or one whose stack ran
+// only code the page did not load (journal.ts UncaughtFailure.foreign).
+export const UNCAUGHT_ERROR_CODE = "uncaught_error";
+export const FOREIGN_UNCAUGHT_ERROR_CODE = "foreign_uncaught_error";
+
+/*
+================
+uncaughtIncidentCode
+
+The incident code an uncaught failure files under.
+================
+*/
+export function uncaughtIncidentCode( failure: { readonly foreign: boolean; } ): string {
+	return failure.foreign ? FOREIGN_UNCAUGHT_ERROR_CODE : UNCAUGHT_ERROR_CODE;
+}
 
 // A missing movement receipt invalidates prediction; the session must resume
 // through fresh server state without replaying the unacknowledged command.

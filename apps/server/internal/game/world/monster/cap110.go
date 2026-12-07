@@ -37,6 +37,10 @@ const cap110PopulationFile = "cap110-monsters.txt"
 const cap110PopulationVersion = 2
 const cap110FieldWorldID = 1
 
+// The keep-count kind a row's density policy may name: the one the
+// native hive sampler acts on (HiveDensityPolicy, sampleHiveDensity).
+const cap110HiveDensityKind = 1
+
 // Port-only, not native: the optional expansion's monster level window.
 const (
 	cap110FirstLevel = 100
@@ -88,9 +92,15 @@ type cap110Nest struct {
 	MaxCount, RespawnDelayMinSec, RespawnDelayMaxSec int
 	Respawn                                          bool
 	InitialDir                                       uint16
+	SpawnType                                        int
 	ChampionGenPercentage                            int
 	Controls                                         TacticsControls
 	Champion                                         *TacticsControls
+	HiveKey                                          string
+	HiveMaxCount                                     int
+	// A keep-count hive's player-density policy, from the source hive
+	// (btKeepMonsterCountType, fMonsterCountPerPC and the two rates).
+	HiveDensity *HiveDensityPolicy
 }
 
 /*
@@ -142,6 +152,43 @@ func skipCap110Level100(ref MonsterRef, _ string) bool {
 
 /*
 ================
+validCap110Hive
+
+A row's hive columns agree: no key means no cap and no density policy;
+a key names an overwrite hive (a positive cap), a density hive (the
+policy, cap 0, the native ordinary hive the sampler paces), or both.
+================
+*/
+func validCap110Hive(row cap110Nest) bool {
+	if row.HiveMaxCount < 0 {
+		return false
+	}
+	if row.HiveKey == "" {
+		return row.HiveMaxCount == 0 && row.HiveDensity == nil
+	}
+	if row.HiveDensity == nil {
+		return row.HiveMaxCount > 0
+	}
+	perPC := float64(row.HiveDensity.MonstersPerPC)
+	return row.HiveDensity.Kind == cap110HiveDensityKind && !math.IsNaN(perPC) && !math.IsInf(perPC, 0) && perPC > 0
+}
+
+/*
+================
+cap110HiveDensity
+
+The row's density policy, or the zero policy (no sampling) without one.
+================
+*/
+func cap110HiveDensity(row cap110Nest) HiveDensityPolicy {
+	if row.HiveDensity == nil {
+		return HiveDensityPolicy{}
+	}
+	return *row.HiveDensity
+}
+
+/*
+================
 admitCap110Field
 
 Port-only, not native: Apis retains source grade 8; other later special
@@ -170,6 +217,50 @@ whose rows must name the field world and join the default world.
 ================
 */
 func appendNests(template Template, data []byte, label string, admit func(MonsterRef, string) bool, skip func(MonsterRef, string) bool, worldOf func(cap110Nest) (string, error)) (Template, error) {
+	return appendNestRows(template, data, nestRules{Label: label, Admit: admit, Skip: skip, WorldOf: worldOf})
+}
+
+/*
+================
+nestRules
+
+What one optional population may hold (appendNests' arguments, see its
+banner). Skip judges the installed reference; SkipRow judges the row's
+own fields, for the rows a switched-off world holds back. Region is the
+one rule appendNests does not take: nil admits outdoor regions only
+(every field and band population); a population whose nests stand in
+dungeon regions names the regions it owns.
+================
+*/
+type nestRules struct {
+	Label   string
+	Admit   func(MonsterRef, string) bool
+	Skip    func(MonsterRef, string) bool
+	SkipRow func(cap110Nest) bool
+	WorldOf func(cap110Nest) (string, error)
+	Region  func(uint16) bool
+}
+
+/*
+================
+admitsRegion
+================
+*/
+func (rules nestRules) admitsRegion(region uint16) bool {
+	if rules.Region == nil {
+		return region&0x8000 == 0
+	}
+	return rules.Region(region)
+}
+
+/*
+================
+appendNestRows
+
+appendNests over one rules value; see appendNests.
+================
+*/
+func appendNestRows(template Template, data []byte, rules nestRules) (Template, error) {
 	var source struct {
 		Version int
 		Rows    []cap110Nest
@@ -177,13 +268,13 @@ func appendNests(template Template, data []byte, label string, admit func(Monste
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&source); err != nil {
-		return Template{}, fmt.Errorf("%s: %w", label, err)
+		return Template{}, fmt.Errorf("%s: %w", rules.Label, err)
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		return Template{}, fmt.Errorf("%s has trailing data", label)
+		return Template{}, fmt.Errorf("%s has trailing data", rules.Label)
 	}
 	if source.Version != cap110PopulationVersion || len(source.Rows) == 0 {
-		return Template{}, fmt.Errorf("%s has invalid version or no nests", label)
+		return Template{}, fmt.Errorf("%s has invalid version or no nests", rules.Label)
 	}
 	refs := make(map[string]MonsterRef, len(template.Refs))
 	for _, ref := range template.Refs {
@@ -194,62 +285,71 @@ func appendNests(template Template, data []byte, label string, admit func(Monste
 	skipped := 0
 	for _, row := range source.Rows {
 		ref, ok := refs[row.Codename]
-		if !ok || !admit(ref, row.Codename) {
-			return Template{}, fmt.Errorf("%s has invalid field reference %q", label, row.Codename)
+		if !ok || !rules.Admit(ref, row.Codename) {
+			return Template{}, fmt.Errorf("%s has invalid field reference %q", rules.Label, row.Codename)
 		}
-		if row.NestID == 0 || seen[row.NestID] || row.RegionID&0x8000 != 0 || row.MaxCount < 0 || row.MaxCount > math.MaxUint16 ||
+		if row.NestID == 0 || seen[row.NestID] || !rules.admitsRegion(row.RegionID) || row.MaxCount < 0 || row.MaxCount > math.MaxUint16 ||
 			row.RespawnDelayMinSec < 0 || row.RespawnDelayMaxSec < row.RespawnDelayMinSec ||
 			row.ChampionGenPercentage < 0 || row.ChampionGenPercentage > 100 || row.Controls.ChangeTarget > 2 {
-			return Template{}, fmt.Errorf("%s has invalid nest %d", label, row.NestID)
+			return Template{}, fmt.Errorf("%s has invalid nest %d", rules.Label, row.NestID)
 		}
 		for _, value := range []float64{row.X, row.Y, row.Z, row.Radius, row.GenerateRadius} {
 			if math.IsNaN(value) || math.IsInf(value, 0) {
-				return Template{}, fmt.Errorf("%s has nonfinite nest %d", label, row.NestID)
+				return Template{}, fmt.Errorf("%s has nonfinite nest %d", rules.Label, row.NestID)
 			}
 		}
 		if row.Radius < 0 || row.GenerateRadius < 0 || row.Controls.SightRange < 0 ||
 			(row.Champion != nil) != (row.Controls.ChampionID != 0) {
-			return Template{}, fmt.Errorf("%s has inconsistent tactics %d", label, row.NestID)
+			return Template{}, fmt.Errorf("%s has inconsistent tactics %d", rules.Label, row.NestID)
+		}
+		if !validCap110Hive(row) {
+			return Template{}, fmt.Errorf("%s has inconsistent hive %d", rules.Label, row.NestID)
 		}
 		seen[row.NestID] = true
-		if skip != nil && skip(ref, row.Codename) {
+		if rules.Skip != nil && rules.Skip(ref, row.Codename) {
+			skipped++
+			continue
+		}
+		if rules.SkipRow != nil && rules.SkipRow(row) {
 			skipped++
 			continue
 		}
 		worldCode := "INS_DEFAULT"
-		if worldOf == nil {
+		if rules.WorldOf == nil {
 			if row.WorldID != cap110FieldWorldID {
-				return Template{}, fmt.Errorf("%s has nest %d in another world %d", label, row.NestID, row.WorldID)
+				return Template{}, fmt.Errorf("%s has nest %d in another world %d", rules.Label, row.NestID, row.WorldID)
 			}
 		} else {
-			code, err := worldOf(row)
+			code, err := rules.WorldOf(row)
 			if err != nil {
 				return Template{}, err
 			}
 			worldCode = code
 		}
 		nest := NestRow{
-			WorldCode: worldCode, PolicyPinned: true,
+			NestID: row.NestID, WorldCode: worldCode, PolicyPinned: true,
 			SpawnPoint: SpawnPoint{RefObjID: ref.RefObjID, RegionID: row.RegionID, X: row.X, Y: row.Y, Z: row.Z},
 			Radius:     row.Radius, GenerateRadius: row.GenerateRadius, MaxCount: row.MaxCount,
 			RespawnDelayMinSec: row.RespawnDelayMinSec, RespawnDelayMaxSec: row.RespawnDelayMaxSec,
-			Respawn: row.Respawn, InitialDir: row.InitialDir, ChampionGenPercentage: row.ChampionGenPercentage,
-			Controls: row.Controls, HasControls: true, Aggressive: row.Controls.AggressType == 0,
+			Respawn: row.Respawn, InitialDir: row.InitialDir, SpawnType: row.SpawnType, ChampionGenPercentage: row.ChampionGenPercentage,
+			HiveKey: row.HiveKey, HiveMaxCount: row.HiveMaxCount,
+			HiveDensity: cap110HiveDensity(row),
+			Controls:    row.Controls, HasControls: true, Aggressive: SightAggressive(row.Controls, nil),
 			SightRange: float64(row.Controls.SightRange), TargetPolicy: row.Controls.ChangeTarget,
 			NativeTacticsFlags: row.Controls.Flags,
 		}
 		if row.Champion != nil {
 			c := *row.Champion
 			nest.HasChampionTactics = true
-			nest.ChampionTactics = ChampionTactics{Controls: c, HasControls: true, Aggressive: c.AggressType == 0,
+			nest.ChampionTactics = ChampionTactics{Controls: c, HasControls: true, Aggressive: SightAggressive(c, nil),
 				SightRange: float64(c.SightRange), TargetPolicy: c.ChangeTarget, NativeTacticsFlags: c.Flags}
 		}
 		nests = append(nests, nest)
 	}
 	if skipped > 0 {
-		log.Printf("%s: %d authored nest(s) held back by their admission flag (port-only)", label, skipped)
+		log.Printf("%s: %d authored nest(s) held back by their admission flag (port-only)", rules.Label, skipped)
 	}
-	result := TemplateFromParts(template.Refs, nests)
+	result := TemplateFromParts(template.Refs, nests).withTempleEntry(template)
 	result.SummonRefs = append([]uint32(nil), template.SummonRefs...)
 	result.EvidenceMatches = template.EvidenceMatches
 	return result, nil

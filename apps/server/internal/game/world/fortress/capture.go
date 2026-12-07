@@ -10,7 +10,7 @@ three-minute countdown (the siege world's end countdown, 0xB4 s) during
 which the stone still refuses (0x3046). Breaking the stone hands the
 fortress to the guild that dealt it the most damage (the stone's
 top-damage guild) as its TempGuildID, shuts the gates to attackers for
-five minutes and reinstalls every structure for the new holder. The
+five minutes and drops every structure one level for the new holder. The
 holder at the war's end occupies the fortress (_SiegeFortressFinished).
 
 ===========================================================================
@@ -33,8 +33,8 @@ const (
 ================
 capture
 
-The per-war state CSiegeFortress (+0x0C) and its siege world (+0x84,
-+0x8C) keep: whether guard towers still stand, when the stone's
+The reference server's per-war fortress state (+0x0C) and its siege world
+(+0x84, +0x8C) keep: whether guard towers still stand, when the stone's
 countdown ends and when the gates reopen.
 ================
 */
@@ -173,7 +173,10 @@ FinishWar
 
 The war ended (_SiegeFortressFinished, result 0x1E): a temporary holder
 occupies the fortress, and the war's capture state and requests are
-cleared. Returns the occupying guild and whether it changed.
+cleared. Returns the occupying guild and whether it changed. A change
+of owner drops every production order of the fortress: the native
+war-end settle deletes them, so the new holder collects nothing the
+former holder paid for.
 
 INFERENCE: requests belong to one war, so they end with it; the next
 request period takes new applications.
@@ -191,6 +194,13 @@ func (a *Authority) FinishWar(divisionID string, fortressID uint32) (int64, bool
 		record.StaffFlags = 0 // The war-end settle clears flags even if the former holder recaptures.
 		record.GuildID = record.TempGuildID
 	}
+	if changed {
+		a.dropItemForgesLocked(divisionID, record)
+	}
+	// The war end resets the introduction (#5341): the text belongs
+	// to the war that was fought under it, whoever holds the
+	// fortress next.
+	record.Introduction = ""
 	record.TempGuildID = 0
 	record.EntryOpen = true
 	record.capture = capture{}

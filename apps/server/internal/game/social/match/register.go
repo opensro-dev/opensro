@@ -66,7 +66,7 @@ type Runtime struct {
 	// ride from inside the commit).
 	CommitPartyJoin func(divisionID, ownerName, joinerName string, optionBits uint8) string
 	// PartyMemberInfoFor renders the joiner's masked member-info record
-	// (the sub_75db30 wire shape) through internal/game/social/party's ONE encoder - the
+	// (the CPartyMemberInfo_ReadMasked wire shape) through internal/game/social/party's ONE encoder - the
 	// 0x75BF owner notify's tail.
 	PartyMemberInfoFor func(divisionID, name string) ([]byte, bool)
 
@@ -83,6 +83,15 @@ type Runtime struct {
 	// and fans its own 0x3AC5 frames; the joiner's live session receives
 	// the status-10 sub-1 seed.
 	CommitMentorJoin func(joinerSession *transport.Session, divisionID, ownerName, joinerName string) string
+
+	// V1696Social registers the port-only v1.696 actions (members.go);
+	// false, the native default, leaves them unregistered. Assigned by
+	// wiring before Register.
+	V1696Social bool
+	// PartyMembersFor renders a listing owner's party as member records
+	// through internal/game/social/party's one encoder (the
+	// PartyMemberInfoFor posture), for the v1.696 member card.
+	PartyMembersFor func(divisionID, ownerName string) [][]byte
 }
 
 // NewRuntime builds the lane over a fresh in-memory board and retains the
@@ -150,6 +159,9 @@ func (r *Runtime) Register(hub *transport.Hub) {
 	hub.Handle(OpPartyJoinAnswer, r.handlePartyJoinAnswer)
 	hub.Handle(OpMentorJoinRequest, r.handleMentorJoin)
 	hub.Handle(OpMentorJoinAnswer, r.handleMentorJoinAnswer)
+	if r.V1696Social {
+		hub.Handle(OpPartyMembersRequest, r.handlePartyMembers)
+	}
 }
 
 // ownerKey is the board's owner identity: the same division+":"+lowered
@@ -274,7 +286,8 @@ func (r *Runtime) mentorEntryFromRequest(character *enterworld.Character, reques
 }
 
 // handlePartyRegister answers 0x76FF with the 0xB6FF success ack. A
-// duplicate registration returns native category-2 unknown error (modify is 0x73DC).
+// matching standing already held (a registration or a join application)
+// refuses first with 0x24, then the form is checked (modify is 0x73DC).
 /*
 ================
 handlePartyRegister
@@ -291,6 +304,11 @@ func (r *Runtime) handlePartyRegister(s *transport.Session, opcode uint16, paylo
 		_ = s.Send(opcode+0x4000, []byte{2, 2})
 		return
 	}
+	if r.standingHeld(divisionID, character) {
+		log.Debugf("match: party register from %s refused (matching standing held)", character.Name)
+		_ = s.Send(opcode+0x4000, []byte{2, partyMatchErrStandingHeld})
+		return
+	}
 	request, refusal := r.preparePartyRegistration(divisionID, character, request)
 	if refusal != 0 {
 		_ = s.Send(opcode+0x4000, []byte{2, refusal})
@@ -298,8 +316,8 @@ func (r *Runtime) handlePartyRegister(s *transport.Session, opcode uint16, paylo
 	}
 	entry, ok := r.board.RegisterParty(divisionID, ownerKey(divisionID, character.Name), r.partyEntryFromRequest(divisionID, character, request))
 	if !ok {
-		log.Debugf("match: party register from %s refused (already registered)", character.Name)
-		_ = s.Send(opcode+0x4000, []byte{2, 2})
+		log.Debugf("match: party register from %s refused (registered meanwhile)", character.Name)
+		_ = s.Send(opcode+0x4000, []byte{2, partyMatchErrStandingHeld})
 		return
 	}
 	_ = s.Send(OpPartyRegisterAck, EncodePartyRegAck(entry))
@@ -389,7 +407,7 @@ func (r *Runtime) handlePartyPage(s *transport.Session, opcode uint16, payload [
 		listingOwner = r.PartyListingOwnerFor(divisionID, character.Name)
 	}
 	curPage, pageCount, rows := r.board.PartyPage(divisionID, ownerKey(divisionID, listingOwner), page)
-	// A listing names its party (v1.188 CPartyMatch_SubmitShardJob 5BF2A0
+	// A listing names its party (the reference server's party match shard job
 	// stores the party ID, not a count), so the count is the party's size
 	// as each page is asked for. The registration snapshot went stale as
 	// soon as anyone joined or left. rows is the page's own copy.
@@ -415,9 +433,15 @@ func (r *Runtime) handleMentorRegister(s *transport.Session, opcode uint16, payl
 		log.Debugf("match: 0x%04X malformed from %s: %v", opcode, character.Name, err)
 		return
 	}
+	if r.standingHeld(divisionID, character) {
+		log.Debugf("match: mentor register from %s refused (matching standing held)", character.Name)
+		_ = s.Send(OpMentorRegisterAck, []byte{2, partyMatchErrStandingHeld})
+		return
+	}
 	entry, ok := r.board.RegisterMentor(divisionID, ownerKey(divisionID, character.Name), r.mentorEntryFromRequest(character, request))
 	if !ok {
-		log.Debugf("match: mentor register from %s refused silently (already registered; flag-2 codes unpinned)", character.Name)
+		log.Debugf("match: mentor register from %s refused (registered meanwhile)", character.Name)
+		_ = s.Send(OpMentorRegisterAck, []byte{2, partyMatchErrStandingHeld})
 		return
 	}
 	_ = s.Send(OpMentorRegisterAck, EncodeMentorRegisterAckB55D(entry))
@@ -551,17 +575,22 @@ func (r *Runtime) SessionClosed(s *transport.Session) {
 }
 
 // Party-matching refusal codes (category 2), from the server register
-// precheck sub_514170 and its purpose test sub_5BF240 (0x2C0A, 0x2C1D,
+// precheck and its purpose test (0x2C0A, 0x2C1D,
 // 0x2C23); the v1.150 client shows them as UIIT_MSG_PARTYERR_* /
 // UIIT_MSG_PARTYMATCH_RECORD_ERROR_* through the 0x200 notice table.
+// StandingHeld is the register precheck's standing refusal (0x2C24): a
+// registration already held or a join application outstanding, refused
+// ahead of the form checks. The v1.150 client's category-2 table 0x68B8E8
+// shows it as UIIT_MSG_PARTYMATCH_JOIN_ERROR_DUPLE.
 const (
 	partyMatchErrUnknown        uint8 = 0x02
 	partyMatchErrCreatorLevel   uint8 = 0x0A
 	partyMatchErrNotPartyLeader uint8 = 0x1D
 	partyMatchErrPurpose        uint8 = 0x23
+	partyMatchErrStandingHeld   uint8 = 0x24
 )
 
-// minPartyCreatorLevel is the level a partyless registrant needs: sub_514170
+// minPartyCreatorLevel is the level a partyless registrant needs: the native precheck
 // refuses level < 5 with 0x2C0A when the character has no party.
 const minPartyCreatorLevel = 5
 
@@ -570,23 +599,45 @@ const minPartyCreatorLevel = 5
 levelCap
 
 The highest level a listing window may name: the running cap, read the
-progression runtime's own way (zero keeps the native cap, only the
-expansion value lifts it). Natively the era's 90 sat in both validators;
+progression runtime's own way (zero keeps the native cap, a configured
+cap above it lifts it). Natively the era's 90 sat in both validators;
 the port keys it to the configured cap instead (#1749).
 ================
 */
 func (r *Runtime) levelCap() int64 {
-	if r.LevelLimit == progression.ExpansionLevelCap {
-		return progression.ExpansionLevelCap
+	if r.LevelLimit >= progression.LevelCap && r.LevelLimit <= progression.MaxLevelMax {
+		return r.LevelLimit
 	}
 	return progression.LevelCap
 }
 
 /*
 ================
+standingHeld
+
+The register precheck's standing test: one matching standing at a
+time. The reference server keeps it in one byte - a join request sets
+1, a registration's success reply sets 4 - and its register precheck
+refuses any standing but free or in a party with 0x2C24 before it
+reads the form. The port derives the standing from its owners instead:
+a live registration on either board or an outstanding join
+application. The mentor board follows the party board's rule (the
+reference server has no mentor board to read; inferred).
+================
+*/
+func (r *Runtime) standingHeld(divisionID string, character *domain.Character) bool {
+	if r.board.HasRegistration(ownerKey(divisionID, character.Name)) {
+		return true
+	}
+	return r.joins.hasJoiner(divisionID, character.Name)
+}
+
+/*
+================
 preparePartyRegistration
 
-Retail 63BBA0/63C010 validate the form; authority independently enforces
+Retail CGInterface_Uses_UIIT_MSG_PARTYMATCH_RECORD_ERROR_LEVEL and
+CIFPartyMatchRegister_Initialize validate the form; authority enforces
 it. A party member who is not the master is refused (0x1D), a partyless
 registrant below level 5 too (0x0A); a party's listing takes the party's
 options. Returns the refusal code, 0 when admitted.

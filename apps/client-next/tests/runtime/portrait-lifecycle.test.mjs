@@ -9,11 +9,13 @@ skip work only after their last borrowed model and uploads have been retired.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 const { createCharacters } = await import( "../../src/engine/runtime/renderer/characters/characters.ts" );
 const { createPortrait } = await import( "../../src/engine/runtime/renderer/characters/portrait.ts" );
 const { radians } = await import( "../../src/engine/foundation/math/angles.ts" );
+const { effectProgramModel } = await import( "../../src/engine/foundation/assets/effect-programs.ts" );
 
 /*
 ================
@@ -24,7 +26,7 @@ Keep the real preview owner, replacing only its GPU device capabilities.
 */
 function fixture() {
 	const characters = createCharacters(), handles = new Set();
-	let calls = 0, closes = 0, failRelease = false, actorTime = 0;
+	let calls = 0, closes = 0, failRelease = false, actorTime = 0, actorTimes = new Map();
 	/*
 	================
 	upload
@@ -47,13 +49,7 @@ function fixture() {
 		}
 		assert.ok( handles.delete( handle ), "retired an absent handle" );
 	}
-	const geometry = /** @type {any} */ ({
-		upload,
-		release,
-		updateInstances: draw => draw,
-		updateTransform() {},
-		updateBones() {}
-	});
+	const geometry = geometryFake( { upload, release } );
 	const images = /** @type {any} */ ({ upload, release });
 	const preview = createPortrait( {
 		...characters,
@@ -64,6 +60,7 @@ function fixture() {
 		*/
 		actors( actors ) {
 			actorTime = actors[0]?.time ?? 0;
+			actorTimes = new Map( actors.map( actor => [ actor.gid, actor.time ] ) );
 			characters.actors( actors );
 		},
 		/*
@@ -136,6 +133,7 @@ function fixture() {
 		calls: () => calls,
 		closes: () => closes,
 		actorTime: () => actorTime,
+		timeOf: gid => actorTimes.get( gid ),
 		/*
 		================
 		failNextRelease
@@ -326,8 +324,8 @@ test("a doll wears its items' glows, never the world's skill and buff effects", 
 	// (8EAA90) -> ApplyWeaponGlow (8EA960): a rare weapon's itemrare effects
 	// draw on the inventory doll and the viewer. Buff effects stay world-only.
 	const f = fixture();
-	const glowModel = "/assets/effects/programs.json#" + encodeURIComponent( "system/system_raretype_a_step1.efp" );
-	const buffModel = "/assets/effects/programs.json#" + encodeURIComponent( "skill/buff_aura.efp" );
+	const glowModel = effectProgramModel( "system/system_raretype_a_step1.efp" );
+	const buffModel = effectProgramModel( "skill/buff_aura.efp" );
 	for ( const model of [ "body", glowModel, buffModel ] ) {
 		f.characters.borrowModel( model, f.source.model, f.source.images );
 	}
@@ -352,6 +350,56 @@ test("a doll wears its items' glows, never the world's skill and buff effects", 
 	assert.equal( doll?.children?.[0]?.actor.attachment?.bone, "equipment:6:EQ0:ai_end" );
 	f.preview.dispose( f.geometry, f.images );
 });
+test("a doll wears its avatar handle's own effects, never the world's skill and buff effects", () => {
+	// An avatar dress's wings are an animated worn handle (8E9DD0, the item's
+	// second handle): the dress's smoke is emitted onto the handle's actor,
+	// and the composite the native doll rebuilds (8EAA90) carries it, as it
+	// carries an equipment socket's glow (#4219).
+	const f = fixture();
+	const smokeModel = effectProgramModel( "system/avatar_devil_smoke.efp" );
+	const buffModel = effectProgramModel( "skill/buff_aura.efp" );
+	for ( const model of [ "body", "wings", smokeModel, buffModel ] ) {
+		f.characters.borrowModel( model, f.source.model, f.source.images );
+	}
+	const wing = {
+		...f.source.actor,
+		gid: 2,
+		model: "wings",
+		attachment: { gid: 1, bone: "Bip01 Spine1", offset: [ 0, 0, 0 ], basis: "compound" }
+	};
+	const smoke = {
+		...f.source.actor,
+		gid: 3,
+		model: smokeModel,
+		clip: "effect",
+		attachment: { gid: 2, bone: "Dummy_wing", root: false, offset: [ 0, 0, 0 ], basis: "bsr" },
+		deferredParticle: { offset: 0, lodHidden: false }
+	};
+	const strut = {
+		...f.source.actor,
+		gid: 4,
+		model: "body",
+		attachment: { gid: 2, bone: "Dummy_wing", root: false, offset: [ 0, 0, 0 ], basis: "bsr" }
+	};
+	const buff = {
+		...f.source.actor,
+		gid: 10,
+		model: buffModel,
+		clip: "effect",
+		attachment: { gid: 1, bone: "Bip01 Spine", root: false, offset: [ 0, 0, 0 ], basis: "bsr" }
+	};
+	f.characters.actors( [ f.source.actor, wing, smoke, strut, buff ] );
+	const doll = f.characters.portraitSource( 1, true );
+	assert.deepEqual(
+		doll?.children?.map( child => child.actor.gid ),
+		[ 2, 3 ],
+		"the wing and its smoke follow the doll; the buff and the bare strut do not"
+	);
+	const part = doll?.children?.find( child => child.actor.gid === 3 );
+	assert.equal( part?.effect, true );
+	assert.equal( part?.actor.deferredParticle, undefined, "the doll draws it without an occlusion query" );
+	f.preview.dispose( f.geometry, f.images );
+});
 test("a doll that was not drawn resumes its clock where it stopped, however long it was closed", () => {
 	const f = fixture();
 	f.preview.prepare( f.source, f.geometry, f.images, { yaw: 0, seconds: 10 } );
@@ -372,4 +420,44 @@ test("a warmed doll starts its clock when the window first draws it, not at the 
 	assert.equal( f.actorTime(), 0 );
 	f.preview.prepare( f.source, f.geometry, f.images, { yaw: 0, seconds: 5001 } );
 	assert.equal( f.actorTime(), 1 );
+});
+test("a glow that appears on a long-drawn doll starts its own clock, not the doll's", () => {
+	// Equipping a rare item attaches a fresh itemrare effect (ApplyWeaponGlow
+	// 8EA960). Handing it the doll's age replayed that whole age in one frame.
+	const f = fixture();
+	const glowModel = effectProgramModel( "system/system_raretype_a_step1.efp" );
+	f.characters.borrowModel( glowModel, f.source.model, f.source.images );
+	/** @type {import("../../src/engine/contracts/portrait.ts").PortraitPart} */
+	const glow = {
+		actor: {
+			...f.source.actor,
+			gid: 9,
+			model: glowModel,
+			time: 7200,
+			attachment: { gid: 1, bone: "equipment:6:EQ0:ai_end", root: false, offset: [ 0, 0, 0 ], basis: "bsr" }
+		},
+		model: f.source.model,
+		images: f.source.images,
+		effect: true
+	};
+	f.preview.prepare( f.source, f.geometry, f.images, { yaw: 0, seconds: 10 } );
+	f.preview.prepare( f.source, f.geometry, f.images, { yaw: 0, seconds: 3610 } );
+	const worn = { ...f.source, children: [ glow ] };
+	f.preview.prepare( worn, f.geometry, f.images, { yaw: 0, seconds: 3611 } );
+	assert.equal( f.actorTime(), 3601, "the body keeps the doll clock" );
+	assert.equal( f.timeOf( 9 ), 0, "the new glow starts at its own zero" );
+	f.preview.prepare( worn, f.geometry, f.images, { yaw: 0, seconds: 3611.5 } );
+	assert.equal( f.timeOf( 9 ), 0.5 );
+	// Missing for a frame (the world's particle budget), it is the same glow:
+	// it keeps its own clock instead of restarting.
+	f.preview.prepare( f.source, f.geometry, f.images, { yaw: 0, seconds: 3612 } );
+	f.preview.prepare( worn, f.geometry, f.images, { yaw: 0, seconds: 3613 } );
+	assert.equal( f.timeOf( 9 ), 2 );
+	// Taken off and worn again, the world hands it a new gid (model-emission.ts):
+	// a fresh attachment that starts at its own zero once more.
+	const rewornGlow = { ...glow, actor: { ...glow.actor, gid: 10 } };
+	f.preview.prepare( f.source, f.geometry, f.images, { yaw: 0, seconds: 3614 } );
+	f.preview.prepare( { ...f.source, children: [ rewornGlow ] }, f.geometry, f.images, { yaw: 0, seconds: 3620 } );
+	assert.equal( f.timeOf( 10 ), 0 );
+	f.preview.dispose( f.geometry, f.images );
 });

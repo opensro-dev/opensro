@@ -18,10 +18,14 @@ package chat
 
 import (
 	"encoding/binary"
+	"opensro.online/server/internal/game/item/wire"
 	"sync"
 	"time"
 
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/social/chatfeed"
+	"opensro.online/server/internal/game/social/chatlog"
+	"opensro.online/server/internal/game/social/chatreport"
 	"opensro.online/server/internal/transport"
 )
 
@@ -38,6 +42,9 @@ time it was published, in Unix milliseconds.
 type publicLine struct {
 	payload  []byte
 	sentAtMs int64
+	// prelude is the line's item reference frames (itemlinks.go), sent
+	// ahead of it live and ahead of the replayed history.
+	prelude []wire.Frame
 }
 
 /*
@@ -69,9 +76,58 @@ type Runtime struct {
 	Unions UnionView
 	// Stalls answers stall chat; set by wiring before the hub serves.
 	Stalls StallView
+	// ItemLinks is the port-only SRO_CHAT_ITEM_LINKS switch (itemlinks.go):
+	// nil keeps the native lane. Set by wiring before the hub serves.
+	ItemLinks *ItemLinks
 	// Feed receives every published public line for the website
 	// (chatfeed, port-only); nil keeps the transcript in-game only.
 	Feed *chatfeed.Feed
+	// ShadowMuted reports a staff shadow-muted line, by account or by word (shadowmute,
+	// port-only, not native); nil mutes no one.
+	ShadowMuted func(accountID, text string) bool
+	// ModerationLog keeps every accepted line for the staff (chatlog,
+	// port-only, not native), muted lines included and marked; nil
+	// keeps no log.
+	ModerationLog *chatlog.Log
+	// Reports is the /report chat-abuse intake (chatreport, port-only,
+	// not native, #2959); nil leaves "/report ..." as ordinary chat
+	// text, the native posture for a command the original lacks.
+	Reports *chatreport.Service
+	// Contributor is the /contributor title switch (contributor,
+	// port-only, not native, #3358): the answer line and true when the
+	// line was the command; nil leaves "/contributor" ordinary text.
+	Contributor func(accountID, message string) (answer string, handled bool)
+	// CaravanCommand handles port-only AI caravan commands (!caravans,
+	// !memory, !accept, !hire, !attack) when SRO_AI_CARAVANS is on.
+	CaravanCommand func(divisionID, playerName string, playerJob uint8, message string) (answer string, handled bool)
+	// PlusFailNotice commits the speaker's failed-reinforcement
+	// announcement choice (the /plusfail command, plusfail.go,
+	// port-only, not native, #3682): on asks for the announcements on,
+	// and the result reports whether the choice was stored. Nil
+	// leaves "/plusfail" ordinary text.
+	PlusFailNotice func(character *enterworld.Character, on bool) bool
+	// HonorBalance reads the speaker's Activity Honor balances for the
+	// /honor command (honor.go, port-only, not native, SRO_ACTIVITY_HONOR):
+	// the permanent currency and this week's score. Nil leaves "/honor"
+	// ordinary text.
+	HonorBalance func(character *enterworld.Character) (permanent, weekly int64)
+	// EventBotWhisper is the EventBot host's intake (social/eventbot,
+	// port-only, not native, #3533): the host is asked about every
+	// whisper and claims the ones addressed to it (handled), answering
+	// with the bot's reply lines. Nil is never asked: a whisper to the
+	// bot's name is the native cannot-find-target refusal.
+	EventBotWhisper func(divisionID string, sender *enterworld.Character, target, text string) (replies []string, handled bool)
+}
+
+/*
+================
+AgentChatPayload
+
+Builds a normal, local chat line for observers that know the agent's GID.
+================
+*/
+func AgentChatPayload(gid uint32, text string) []byte {
+	return EncodeChatBroadcastGid(ChatTypeAll, gid, ClampChatUnits(text, MaxChatNoticeUnits))
 }
 
 /*
@@ -92,6 +148,9 @@ func (rt *Runtime) WorldBound(session *transport.Session, division string) {
 		return
 	}
 	if rows := rt.history[division]; len(rows) != 0 {
+		for _, row := range rows {
+			sendPrelude(session, row.prelude)
+		}
 		if err := session.Send(OpChatHistory, encodeChatHistory(rows)); err != nil {
 			return
 		}
@@ -119,10 +178,12 @@ line to its author too: the native acknowledgement echoes the requested
 channel and therefore cannot describe a beta remap from All to Global.
 author is the sender's character name, threaded from the handler: the
 payload carries only the display name, and the feed's identity must never
-be decoded back out of it.
+be decoded back out of it. text is the line as the feed stores it
+(Outcome.PlainText: item-link markers replaced by labels).
 ================
 */
-func (rt *Runtime) publish(division, author string, payload []byte) {
+func (rt *Runtime) publish(division, author, text string, line publicLine) {
+	payload := line.payload
 	if len(payload) == 0 || payload[0] != ChatTypeGlobal {
 		return
 	}
@@ -133,13 +194,14 @@ func (rt *Runtime) publish(division, author string, payload []byte) {
 		copy(rows, rows[1:])
 		rows = rows[:publicHistoryLimit-1]
 	}
-	rows = append(rows, publicLine{payload: append([]byte(nil), payload...), sentAtMs: rt.now().UnixMilli()})
+	rows = append(rows, publicLine{payload: append([]byte(nil), payload...), sentAtMs: rt.now().UnixMilli(), prelude: line.prelude})
 	rt.history[division] = rows
-	if _, name, text, ok := DecodeChatBroadcastNamed(payload); ok {
+	if _, name, _, ok := decodeNamedHead(payload); ok {
 		rt.Feed.Record(division, chatfeed.KindChat, author, name, text)
 	}
 	for _, member := range rt.members {
 		if member.division == division && member.session.WorldReady() && !member.session.Evicted() {
+			sendPrelude(member.session, line.prelude)
 			_ = member.session.Send(OpChatBroadcast, payload)
 		}
 	}

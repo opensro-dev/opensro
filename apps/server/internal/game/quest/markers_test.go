@@ -4,18 +4,20 @@ import (
 	"encoding/binary"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/alexandria"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
-	"opensro.online/server/internal/testsupport/licensed"
 	"opensro.online/server/internal/testsupport/tier"
 	"slices"
+	"strings"
 	"testing"
 )
 
 func TestMarkerStatesFollowAuthoritativeQuestLifecycle(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	defs, items := loadShippedDefinitions(t)
-	rt, err := NewRuntime(&enterworld.Deps{Items: items}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true })
+	rt, err := NewRuntime(&enterworld.Deps{Items: items}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +90,7 @@ so the world map and minimap can place it; a stage advance moves it.
 ================
 */
 func TestJournalTargetsFollowTheQuestNpc(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	defs, items := loadShippedDefinitions(t)
 	refs := map[string]uint32{"NPC_EU_ADVICE": 7526, "NPC_EU_ARMOR": 7527}
 	if err := defs.ResolveJournalNpcs(func(code string) (uint32, bool) {
@@ -99,7 +101,7 @@ func TestJournalTargetsFollowTheQuestNpc(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	rt, err := NewRuntime(&enterworld.Deps{Items: items}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true })
+	rt, err := NewRuntime(&enterworld.Deps{Items: items}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,13 +162,13 @@ func TestMarkerPublicationReplacementRemovalAndReconnect(t *testing.T) {
 }
 
 func TestUnfinishedQuestConversationIsInformational(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	defs, err := LoadDefinitions(NewCatalog(dir), enterworld.NewTextdataItems(dir))
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt, err := NewRuntime(&enterworld.Deps{}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true })
+	rt, err := NewRuntime(&enterworld.Deps{}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,8 +197,8 @@ func TestUnfinishedQuestConversationIsInformational(t *testing.T) {
 }
 
 func TestMarkerGoingStateHonorsEquippedStagePrerequisite(t *testing.T) {
-	licensed.RequireGameData(t)
-	rt, err := NewRuntime(&enterworld.Deps{}, loadTestDefinitions(t), func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true })
+	clientdata.RequireGameData(t)
+	rt, err := NewRuntime(&enterworld.Deps{}, loadTestDefinitions(t), func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,6 +244,9 @@ func TestEveryQuestMarkerNpcHasAuthoredPlacement(t *testing.T) {
 	for _, npc := range simulation.LoadNpcWorldRoster(dir) {
 		anchors[npc.Codename]++
 	}
+	// The roster hides Alexandria's NPCs while SRO_ALEXANDRIA is off, so the
+	// Blue Berserk quests that name them (cap-110 data) have no placement then.
+	alexandriaOn, _ := alexandria.EnabledFromEnv()
 	for _, def := range defs.All() {
 		specs := []QuestSpec{def.QuestSpec}
 		for _, stage := range def.Stages {
@@ -249,6 +254,9 @@ func TestEveryQuestMarkerNpcHasAuthoredPlacement(t *testing.T) {
 		}
 		for _, spec := range specs {
 			for _, code := range []string{spec.StartNpcCodename, spec.EndNpcCodename, spec.DeliveryNpcCodename} {
+				if strings.HasPrefix(code, "NPC_SD_") && !alexandriaOn {
+					continue
+				}
 				if code != "" && anchors[code] != 1 {
 					t.Errorf("%s: NPC %s has %d authored placements", def.Codename, code, anchors[code])
 				}
@@ -262,9 +270,9 @@ func TestEveryQuestMarkerNpcHasAuthoredPlacement(t *testing.T) {
 ================
 TestOfferMarkerFollowsTheNativeLevelGap
 
-925D20 / 40FE90: below the quest's level the NPC shows the red scroll;
+The server's level classifier: below the quest's level the NPC shows the red scroll;
 within six levels above it the offer mark; further above, nothing. A
-minimum level (9262A0 flag 1) hides the quest below it.
+minimum level (prerequisite flag 1) hides the quest below it.
 ================
 */
 func TestOfferMarkerFollowsTheNativeLevelGap(t *testing.T) {
@@ -298,13 +306,13 @@ penalty) still sees the report marker and the turn-in it advertises.
 ================
 */
 func TestTurnInSurvivesALevelLoss(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	defs, err := LoadDefinitions(NewCatalog(dir), enterworld.NewTextdataItems(dir))
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt, err := NewRuntime(&enterworld.Deps{}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true })
+	rt, err := NewRuntime(&enterworld.Deps{}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

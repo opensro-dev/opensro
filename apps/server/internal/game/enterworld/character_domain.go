@@ -28,6 +28,8 @@ const (
 	VisualFlagBeginner   = domain.VisualFlagBeginner
 	VisualFlagHelper     = domain.VisualFlagHelper
 	VisualFlagsKnownMask = domain.VisualFlagsKnownMask
+
+	MaxActiveQuests = domain.MaxActiveQuests
 )
 
 type InventoryRow = domain.InventoryRow
@@ -56,6 +58,10 @@ func SwapFriends(c *Character, next []FriendRecord) {
 
 func ResolveEventGuideStateMask(c *Character) uint32 {
 	return domain.ResolveEventGuideStateMask(c)
+}
+
+func ResolveBubbleGuideStateMask(c *Character) uint64 {
+	return domain.ResolveBubbleGuideStateMask(c)
 }
 
 func ResolveVisualFlags(c *Character) uint8 {
@@ -180,19 +186,6 @@ func coerceOptionalInt(value *int64, min, max int64) (int64, bool) {
 		v = max
 	}
 	return v, true
-}
-
-func clampFloat(value, min, max float64) float64 {
-	if value != value {
-		return min
-	}
-	if value < min {
-		return min
-	}
-	if value > max {
-		return max
-	}
-	return value
 }
 
 func derivedVitalMax(level, stat int64) int64 {

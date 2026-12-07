@@ -7,7 +7,7 @@ Owns casts and vitals; validated presentation events and animation never own HP.
 
 ===========================================================================
 */
-import { SYSTEM_KNOCKBACK } from "@/engine/contracts/orb";
+import { damageFeedback } from "@/engine/foundation/gameplay/damage-feedback";
 import {
 	appendCastResults,
 	castResultStageCount,
@@ -31,8 +31,11 @@ import {
 	type AttachedEffectReference
 } from "@/engine/foundation/gameplay/attached-effects";
 import type { CastState } from "@/engine/contracts/gameplay";
-import { castPhase, skillPulse } from "@/engine/foundation/gameplay/combat-result";
+import { castPhase, damageTicks, skillPulse } from "@/engine/foundation/gameplay/combat-result";
 import { MAX_OPEN_CASTS, openCastOverflow } from "@/engine/foundation/gameplay/open-casts";
+import { OBJECT_SOURCE_MOVE_OPCODE, TARGET_INTERACT_OPCODE } from "@/engine/contracts/opcodes";
+import { skillRequest } from "@/engine/foundation/gameplay/skill-request";
+import { viewOf } from "@/engine/foundation/binary/byte-view";
 /*
 ================
 createCombat
@@ -50,7 +53,10 @@ export function createCombat(
 	) => void = () => {},
 	// One delivery, server to client (skill-queue.ts): a cast-start answer
 	// started its cooldown that long ago.
-	oneWayMs: () => number = () => 0
+	oneWayMs: () => number = () => 0,
+	// Port-only diagnostics (#3508): the local player's effects as they
+	// arrive and retire (speed-journal.ts).
+	noteEffect: ( row: import("@/engine/foundation/gameplay/speed-journal").EffectRow ) => void = () => {}
 ) {
 	let huntingPoints: readonly HuntingPoint[] = [];
 	let attackedName: string | undefined, attackedNameUntil = 0;
@@ -133,14 +139,10 @@ export function createCombat(
 				} );
 			}
 			for ( const impact of row.impacts ) {
+				// The SYSTEM_KNOCKBACK decoration and the drawn recoil wait for
+				// the hit (8D5440, presented by presentation-events.ts).
 				if ( impact.displacement ) {
 					displacements.impact( token, caster, row.target, impact.type as 4 | 5, impact.displacement );
-					// CIDecoDamageEffect_Initialize (8D5440): a type-5 knockback is
-					// carried by a SYSTEM_KNOCKBACK decoration on the struck
-					// character, whose guided trajectory is the 250/s travel.
-					if ( impact.type === 5 ) {
-						publishHp( { kind: "system-effect", gid: row.target, effect: SYSTEM_KNOCKBACK } );
-					}
 				}
 			}
 		}
@@ -396,7 +398,7 @@ export function createCombat(
 		attack( gid: number ) {
 			const p = Uint8Array.of( 1, 1, 1, 0, 0, 0, 0 );
 			new DataView( p.buffer ).setUint32( 3, gid, true );
-			return { opcode: 0x72cd, payload: p };
+			return { opcode: TARGET_INTERACT_OPCODE, payload: p };
 		},
 		/*
 		================
@@ -446,20 +448,7 @@ export function createCombat(
 		A skill request carries an optional object target, never client damage.
 		================
 		*/
-		skill( id: number, gid?: number ) {
-			if ( !Number.isInteger( id ) || id <= 0 || id > 0xffffffff ) {
-				throw new Error( "Invalid skill ID" );
-			}
-			const p = new Uint8Array( gid ? 11 : 7 ), v = new DataView( p.buffer );
-			p[0] = 1;
-			p[1] = 4;
-			v.setUint32( 2, id, true );
-			p[6] = gid ? 1 : 0;
-			if ( gid ) {
-				v.setUint32( 7, gid, true );
-			}
-			return { opcode: 0x72cd, payload: p };
-		},
+		skill: skillRequest,
 		/*
 		================
 		receive
@@ -469,6 +458,38 @@ export function createCombat(
 		receive( op: number, p: Uint8Array, now = 0 ) {
 			if ( cooldowns.receiveRecovery( op, p, now ) ) return true;
 			if ( op === 0xb3c6 ) {
+				// Deferred damage is display-only, like the periodic notice
+				// below: the label lane shows the tick, HP and death stay
+				// with the vitals and life-state owners. On the tick's
+				// death byte the native handler enters the death state and
+				// stops the target's motion at once (client 0x775790);
+				// here the server sends the tick in the same broadcast as
+				// the life frames that own that death (the zero baseline,
+				// then the dead state), and this receive pass commits the
+				// whole batch before the next presented frame, so the
+				// death and the stop land at the same presented instant
+				// without this lane writing life state: the LIFE dead
+				// state stops the motion in the entities owner
+				// (motion.stopForDeath), pinned by "a fatal deferred tick
+				// labels the mover" (tests/runtime/world.test.mjs).
+				const ticks = damageTicks( p );
+				if ( ticks ) {
+					if ( readEntity( ticks.target ) ) {
+						for ( const damage of ticks.ticks ) {
+							if ( !damage ) continue;
+							if ( environmentalDamage.length >= 2048 ) {
+								throw Error( "Environmental feedback capacity exceeded" );
+							}
+							environmentalDamage = [ ...environmentalDamage, {
+								sequence: ++feedbackSequence,
+								gid: ticks.target,
+								damage,
+								atMs: now
+							} ];
+						}
+					}
+					return true;
+				}
 				const pulse = skillPulse( p, gid => {
 					const object = readEntity( gid );
 					if ( !object?.skillObject ) return undefined;
@@ -491,28 +512,23 @@ export function createCombat(
 			if ( op === 0x3122 && p.length === 6 && p[4] === 0 && p[5] === 1 ) {
 				publishHp( {
 					kind: "hp-revive",
-					gid: new DataView( p.buffer, p.byteOffset, p.byteLength ).getUint32( 0, true )
+					gid: viewOf( p ).getUint32( 0, true )
 				} );
 			}
-			// 74D9FD -> 74FE80: periodic damage is display-only. HP and
-			// death remain owned by 33A6; this packet never debits HP again.
-			if ( op === 0x3128 ) {
-				if ( p.length !== 8 ) throw Error( "Invalid periodic damage notification" );
-				const v = new DataView( p.buffer, p.byteOffset, p.byteLength ),
-					gid = v.getUint32( 0, true ),
-					damage = v.getUint32( 4, true );
-				if ( readEntity( gid ) && damage ) {
+			// Cosmetic feedback never debits HP; 33A6 owns the committed vitals.
+			if ( op === 0x3fb4 || op === 0x3128 ) {
+				const hit = damageFeedback( op, p );
+				if ( hit && readEntity( hit.gid ) && hit.damage ) {
 					if ( environmentalDamage.length >= 2048 ) throw Error( "Environmental feedback capacity exceeded" );
 					environmentalDamage = [ ...environmentalDamage, {
+						...hit,
 						sequence: ++feedbackSequence,
-						gid,
-						damage,
 						atMs: now
 					} ];
 				}
 				return true;
 			}
-			if ( op === 0x30e3 ) {
+			if ( op === OBJECT_SOURCE_MOVE_OPCODE ) {
 				huntingPoints = huntingMovement( huntingPoints, p );
 				return false;
 			}
@@ -594,6 +610,9 @@ export function createCombat(
 					);
 				attachedEffects = [ ...kept, effect ];
 				admitBuff( effect );
+				if ( effect.gid === localGid ) {
+					noteEffect( { atMs: now, opcode: op, gid: effect.gid, skill: effect.skill, token: effect.token } );
+				}
 				return true;
 			}
 			// CPSMission_OnEffectTeardownTokens0xB6A0 (0x7759B0) removes only retired tokens.
@@ -608,6 +627,7 @@ export function createCombat(
 					if ( effect ) {
 						attachedEffects = attachedEffects.filter( row => row !== effect );
 						if ( effect.gid === localGid ) {
+							noteEffect( { atMs: now, opcode: op, gid: effect.gid, skill: effect.skill, token } );
 							retireBuff( effect.skill, token, now );
 							const first = huntingPoints.find( row => row.token === token );
 							if ( first ) huntingPoints = huntingPoints.filter( row => row !== first );
@@ -619,7 +639,10 @@ export function createCombat(
 						if ( cast ) requestCancellation( cast, now );
 					} else if ( cast ) {
 						requestCancellation( cast, now );
-						if ( cast.caster === localGid ) retireBuff( cast.skill, token, now );
+						if ( cast.caster === localGid ) {
+							noteEffect( { atMs: now, opcode: op, gid: localGid, skill: cast.skill, token } );
+							retireBuff( cast.skill, token, now );
+						}
 					}
 				}
 				return true;
@@ -627,7 +650,7 @@ export function createCombat(
 			if ( [ 0xb45a, 0x33a6, 0xb505, 0xb245 ].includes( op ) ) {
 				publishedCasts = publishedVitals = null;
 			}
-			const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
+			const v = viewOf( p );
 			if ( op === 0xb45a && p.length === 14 && p[0] === 1 && p[5] === 1 ) {
 				const gid = v.getUint32( 1, true );
 				vitals.set( gid, { ...vitals.get( gid ), gid, hp: v.getUint32( 6, true ) } );
@@ -948,6 +971,7 @@ export function createCombat(
 				huntingPoints,
 				skillCooldowns: cooldowns.state(),
 				castPrediction: prediction.state(),
+				predictionOutcomes: prediction.outcomes(),
 				attachedEffects,
 				environmentalDamage,
 				casts: publishedCasts ?? (publishedCasts = [ ...casts.values() ]),

@@ -63,7 +63,10 @@ func validateOffensiveSequence(source SkillDataSource, rootID uint32) ([]SkillRo
 			return nil, false
 		}
 		lifetime, valid := row.ActionLifecycleMs()
-		if !valid || lifetime == 0 && !row.PositionEffect.Charge {
+		// A damage-free status cast may author no action time: its release
+		// ends the action at once, targeted (the fortress shock bomb) as
+		// untargeted (Frost Nova D, skillstatuscast.go).
+		if !valid || lifetime == 0 && !row.PositionEffect.Charge && !row.StatusCast {
 			return nil, false
 		}
 		// The server resolves the next row and returns to state 2;

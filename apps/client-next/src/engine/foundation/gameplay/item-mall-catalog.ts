@@ -8,7 +8,7 @@ owned by the shared inventory decoder, including item-family validation.
 
 ===========================================================================
 */
-import type { MallOffer, MallState, MallTab } from "@/engine/contracts/item-mall";
+import type { MallBadge, MallGender, MallOffer, MallState, MallTab } from "@/engine/contracts/item-mall";
 import { commerceInteger, commerceJson } from "./commerce";
 
 const MAX_MALL_OFFERS = 65536;
@@ -38,11 +38,74 @@ function caption( value: unknown ): string {
 
 /*
 ================
+badge
+
+The N/H/R mark is cosmetic (mallcategories.go): an unknown or absent
+mark decodes as none, so a badge can never brick the catalogue.
+================
+*/
+function badge( value: unknown ): MallBadge | undefined {
+	return value === "new" || value === "hot" || value === "recommended" ? value : undefined;
+}
+
+/*
+================
+gender
+
+The package's wearer sex (issue #4480): an unknown or absent sex
+decodes as none, so a gender can never brick the catalogue, and a
+server predating the field leaves every package ungendered.
+================
+*/
+function gender( value: unknown ): MallGender | undefined {
+	return value === "male" || value === "female" ? value : undefined;
+}
+
+/*
+================
+packCount
+
+How many of its one item a package delivers when more than one (the
+"_11" packs). Absent, malformed or 1 decodes as none: the count only
+names the goods, so it can never brick the catalogue, and a server
+predating the field shows every title as before.
+================
+*/
+function packCount( value: unknown ): number | undefined {
+	return Number.isInteger( value ) && (value as number) > 1 && (value as number) <= 65535 ?
+		value as number :
+		undefined;
+}
+
+/*
+================
 mallProjection
 ================
 */
 export function mallProjection( payload: Uint8Array ) {
 	const value = commerceJson( payload );
+	// The server's entering refusal (ops #1455) is an answer too: the
+	// balances and a reason, no catalogue. Surface it instead of
+	// rejecting the frame for the catalogue it does not carry.
+	if ( typeof value.error === "string" && value.error !== "" ) {
+		return {
+			state: {
+				tabs: [],
+				offers: [],
+				silk: commerceInteger( value.silk ),
+				// Absent against a server predating the split (#4133):
+				// no earned balance, everything granted.
+				earnedSilk: value.earnedSilk === undefined ? 0 : commerceInteger( value.earnedSilk ),
+				earnedTradable: value.earnedTradable === true,
+				giftSilk: commerceInteger( value.giftSilk ),
+				points: commerceInteger( value.points ),
+				pending: false,
+				revision: 0
+			},
+			items: undefined,
+			error: caption( value.error )
+		};
+	}
 	if (
 		!Array.isArray( value.tabs ) || value.tabs.length > MAX_MALL_TABS || !Array.isArray( value.offers ) ||
 		value.offers.length > MAX_MALL_OFFERS
@@ -100,17 +163,24 @@ export function mallProjection( payload: Uint8Array ) {
 			giftSilk,
 			allowsPoints: row.allowsPoints,
 			purchaseLimit: commerceInteger( row.purchaseLimit, 65535, 1 ),
-			itemIds: row.itemIds.map( id => commerceInteger( id, 0xffffffff, 1 ) )
+			itemIds: row.itemIds.map( id => commerceInteger( id, 0xffffffff, 1 ) ),
+			badge: badge( row.badge ),
+			gender: gender( row.gender ),
+			count: packCount( row.count )
 		};
 	} );
 	const state: MallState = {
 		tabs,
 		offers,
 		silk: commerceInteger( value.silk ),
+		// Absent against a server predating the split (#4133):
+		// no earned balance, everything granted.
+		earnedSilk: value.earnedSilk === undefined ? 0 : commerceInteger( value.earnedSilk ),
+		earnedTradable: value.earnedTradable === true,
 		giftSilk: commerceInteger( value.giftSilk ),
 		points: commerceInteger( value.points ),
 		pending: false,
 		revision: 0
 	};
-	return { state, items: value.items };
+	return { state, items: value.items, error: undefined };
 }

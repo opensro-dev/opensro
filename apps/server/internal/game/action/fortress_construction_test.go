@@ -10,12 +10,14 @@ package action
 
 import (
 	"bytes"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"testing"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/siege"
+	"opensro.online/server/internal/game/staff"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
@@ -84,10 +86,11 @@ func constructionFixtureWith(t *testing.T, refs map[uint32]monster.MonsterRef, n
 	rt.Guilds = fortressGuilds{guild: domain.GuildRecord{ID: 77}, members: []domain.GuildMemberRecord{{CharID: c.ID, FortressRole: fortressRoleCommander}}}
 	store := &structureRowStore{rows: map[uint32]domain.FortressStructureRecord{}}
 	rt.FortressStore = store
-	rt.NpcRoster[0].Services = simulation.NpcServices(0).With(simulation.NpcServiceFortressAide)
+	aide := standTestNpc(rt, c, func(npc simulation.NpcDef) bool { return npc.Codename == fortressFixtureGate })
+	aide.Services = simulation.NpcServices(0).With(simulation.NpcServiceFortressAide)
 	live := rt.Worlds.Snapshot(simulation.WorldKey(testDivision, c.Name), func() simulation.WorldState { return simulation.SeedWorldState(c) })
-	rt.NpcRoster[0].Spawn = live.LiveSpawnAt(clock.NowMs())
-	rt.Selected.Set(testDivision, c.Name, rt.NpcRoster[0].ObjectID)
+	aide.Spawn = live.LiveSpawnAt(clock.NowMs())
+	rt.Selected.Set(testDivision, c.Name, aide.ObjectID)
 	return rt, c, store, jangan, clock
 }
 
@@ -110,7 +113,7 @@ func construct(rt *Runtime, c *enterworld.Character, fortressID, zone uint32) []
 ================
 TestFortressConstructionRefusalOrder
 
-6341B0 in order: an unknown zone 3, a structure without a reference
+The reference server's construction checks in order: an unknown zone 3, a structure without a reference
 0x281E, a structure that is not a barricade 0x281F, a zone of another
 fortress 0x2820. A request with no aide selected is refused 3.
 ================
@@ -145,6 +148,37 @@ func TestFortressConstructionRefusalOrder(t *testing.T) {
 
 /*
 ================
+TestFortressConstructionDistantAideIsTooFar
+
+The aide admission tests range before the aide's service: an aide beyond
+the gate-class range (the fixture aide wears the gate codename)
+answers the hit-range code (4, too far), not 3.
+================
+*/
+func TestFortressConstructionDistantAideIsTooFar(t *testing.T) {
+	rt, c, store, jangan := constructionFixture(t)
+	for i := range rt.worldNpcs {
+		if rt.worldNpcs[i].Npc.Codename == fortressFixtureGate {
+			rt.worldNpcs[i].Npc.SpawnOffsetX += teleportHitRange + 10
+			rt.worldNpcs[i].Npc.Services = 0
+		}
+	}
+	for i := range rt.NpcRoster {
+		if rt.NpcRoster[i].Codename == fortressFixtureGate {
+			rt.NpcRoster[i].SpawnOffsetX += teleportHitRange + 10
+			rt.NpcRoster[i].Services = 0
+		}
+	}
+	if got := construct(rt, c, jangan, testBarricadeZone); !bytes.Equal(got, []byte{siege.ActionConstruct, 2, hitRangeTooFar}) {
+		t.Fatalf("distant aide answered % x", got)
+	}
+	if len(store.rows) != 0 {
+		t.Fatalf("a refusal stored a row: %+v", store.rows)
+	}
+}
+
+/*
+================
 TestFortressConstructionBuildsTheBarricade
 
 The success reply is {0x0A, 1, fortress, zone}, whoever's guild asks;
@@ -155,13 +189,14 @@ now occupied zone is refused 2.
 ================
 */
 func TestFortressConstructionBuildsTheBarricade(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	rt, c, store, jangan := constructionFixture(t)
 	world := instance.Pack(2, 1)
 	if _, stands := rt.structureOnZone(testDivision, world, testBarricadeZone); stands {
 		t.Fatal("the barricade site did not start vacant")
 	}
 	// No holder check: a member of another guild builds, and the row is
-	// that guild's (6226B0 passes the actor's guild).
+	// that guild's (the reference server passes the actor's guild).
 	builder := int64(78)
 	c.GuildID = &builder
 	want := wire.NewWriter(10).U8(siege.ActionConstruct).U8(1).U32(jangan).U32(testBarricadeZone).Payload()
@@ -199,7 +234,7 @@ naming it is never read as a construction, whatever byte follows.
 */
 func TestFortressConstructionIsNotAnOrdinaryRequest(t *testing.T) {
 	rt, c, _, jangan := constructionFixture(t)
-	aide := rt.NpcRoster[0].ObjectID
+	aide := standTestNpc(rt, c, func(npc simulation.NpcDef) bool { return npc.Codename == fortressFixtureGate }).ObjectID
 	request := wire.NewWriter(9).U32(aide).U8(siege.ActionConstruct).U32(jangan).Payload()
 	if _, ok := rt.fortressConstructionRequest(testDivision, c, request); ok {
 		t.Fatal("a request naming the selected aide was read as a construction")
@@ -214,14 +249,14 @@ func TestFortressConstructionIsNotAnOrdinaryRequest(t *testing.T) {
 ================
 TestGMSiegeStructureAndPeriodCommands
 
-51A4F0 (/SIEGE STRUCT_BUILD|STRUCT_UPGRADE|STRUCT_REPAIR|GATE) and 62EE90
+The GM siege command (/SIEGE STRUCT_BUILD|STRUCT_UPGRADE|STRUCT_REPAIR|GATE) and the shard message
 (/SIEGE STARTWAR..ENDREQ) execute without a selected fortress aide and push
 their 0xB1E1 / 0x3887 replies.
 ================
 */
 func TestGMSiegeStructureAndPeriodCommands(t *testing.T) {
 	rt, c, _, jangan := constructionFixture(t)
-	c.GMPrivilege = true
+	c.GMPrivilege, c.GMCapabilities = true, uint32(staff.All)
 	rt.Selected.Clear(testDivision, c.Name)
 	var pushed []wire.Frame
 	rt.PushCharacterFrames = func(_, _ string, frames []wire.Frame) {
@@ -239,7 +274,7 @@ func TestGMSiegeStructureAndPeriodCommands(t *testing.T) {
 		t.Fatalf("GM STRUCT_BUILD frames = %+v, want the roster then % x", pushed, wantBuild)
 	}
 
-	// STRUCT_UPGRADE (0x0B) checks 634350 refusal codes in order:
+	// STRUCT_UPGRADE (0x0B) checks the reference server's refusal codes in order:
 	// - unknown zone -> 3 (fortressErrInvalid)
 	// - zone without structure reference -> 0x21 (fortressErrUpgradeNoReference)
 	// - barricade zone -> 0x22 (fortressErrUpgradeKind)
@@ -298,9 +333,9 @@ func TestGMSiegeStructureAndPeriodCommands(t *testing.T) {
 	}
 
 	// GATE (0x15) toggles gate state on gateFixture (zone 88) and pushes 0xB1E1.
-	gateRT, gateFortress, _ := gateFixture(t)
+	gateRT, _, gateFortress, _ := gateFixture(t)
 	gateChars := gateRT.deps.(*enterworld.Deps).Characters.(enterworld.StaticCharacterSource)[testDivision]
-	gateChars[0].GMPrivilege = true
+	gateChars[0].GMPrivilege, gateChars[0].GMCapabilities = true, uint32(staff.All)
 	pushed = nil
 	gateRT.PushCharacterFrames = func(_, _ string, frames []wire.Frame) {
 		pushed = append(pushed, frames...)

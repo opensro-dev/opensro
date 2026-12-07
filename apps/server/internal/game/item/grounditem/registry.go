@@ -20,6 +20,7 @@ registry.go - owns registry behavior and its checked data boundaries
 package grounditem
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -33,13 +34,15 @@ import (
 // live at 100000+ and NPCs at 200000+, so drops start above both.
 const GidBase uint32 = domain.GroundItemGIDBase
 
-// Ground-item lifetime: FIXTURE POLICY, *NOT* NATIVE TRUTH. The client binary
-// carries no ground-item expiry to recover - CIItem_Draw has no lifetime or
-// fade clock, and the 0x36AB handler only despawns when the SERVER says to.
-// Retail's drop lifetime lives in the server binary, which this project does
-// not have, so the duration below is INVENTED for the fixture and must never
-// be cited as reversed truth. The sweep emits the same 0x36AB despawn the
-// pickup path already uses, so the client needs no new case.
+// Ground-item lifetime. The client binary carries no ground-item expiry -
+// CIItem_Draw has no lifetime or fade clock, and the 0x36AB handler only
+// despawns when the SERVER says to. The server's clock is each item's
+// itemdata DecayTime (RefObjCommon column 13, milliseconds): 180000 on
+// almost every v1.150 row, 1800000 on the trade goods. The action sweep
+// reads it per item (ExpireItemsBy); FixtureLifetime is the fallback for a
+// row without one and equals the common 180000. The sweep emits the same
+// 0x36AB despawn the pickup path already uses, so the client needs no new
+// case.
 const (
 	FixtureLifetime = 180 * time.Second
 	SweepInterval   = 5 * time.Second
@@ -64,7 +67,9 @@ type Item struct {
 	Codename   string
 	// TypeFlags is the itemdata type-flag word; it selects the conditional
 	// fields of the spawn row.
-	TypeFlags uint16
+	// ArenaPowerup is ephemeral; tagged pickups never enter an inventory.
+	ArenaPowerup uint8
+	TypeFlags    uint16
 	// GoldAmount is non-zero only for a gold heap.
 	GoldAmount   uint32
 	Plus         uint8
@@ -74,8 +79,11 @@ type Item struct {
 	// CSOItem body carries (wire.ItemBody.MagicOptions): server state
 	// so a pickup restores them onto the granted row - the ground spawn
 	// wire itself never carries them.
-	MagicOptions      []uint64
-	TransformRefObjID uint32 // monster capsule Data
+	MagicOptions []uint64
+	Data         uint32 // item record data word (+0x38): capsule monster, Spirit clock
+	// LinkedStorage holds a Magic Cube's elixir rows (#3906) across a
+	// drop so pickup restores them; absent on every other ground item.
+	LinkedStorage *domain.COSContainer
 	// StackCount is the heap's count for a stackable ETC drop. It never
 	// reaches the CIItem spawn wire - the native ground label carries no
 	// count for non-gold items - but it is server state so a pickup can
@@ -92,8 +100,22 @@ type Item struct {
 	SealPityForced bool
 	// OwnerJID is the temporary native pickup reservation. Zero is public.
 	OwnerJID uint32
+	// ForgeBound marks a GM-forged item on the ground plane (port only,
+	// issue #1980): pickup restores the mark, so a bound drop stays bound.
+	ForgeBound bool
+	// EarnedBought marks an earned-Silk mall item on the ground plane
+	// (port only, issue #4133): pickup restores the mark, so a dropped
+	// earned-bought item stays tradable.
+	EarnedBought bool
 	// DroppedBy records the character that dropped or earned it.
 	DroppedBy string
+	// LostTo is the account whose player kill scattered these trade goods
+	// (a transport's death, or its rider's under SRO_TRADER_CARGO_DROP),
+	// "" for any other drop. Port-only, not native: job honor
+	// (game/action/jobhonor.go) scores a thief's haul only when the
+	// thief's own account dealt that kill. Memory only: a restart forgets
+	// it, as it forgets the honor runs, so restored goods score nothing.
+	LostTo string
 	// DroppedAt is when the drop hit the ground; the fixture-policy expiry
 	// sweep keys off it. The zero value means "never expires", matching the
 	// fixture, which skips entries without a timestamp.
@@ -168,6 +190,28 @@ type Registry struct {
 	// it to skip re-persisting ground rows on commits that never touched
 	// the ground plane.
 	revision uint64
+	// divRevisions counts the same mutations per division, so a reader
+	// cached on one division (the ground scope cache) rebuilds only when
+	// its own division moved - under the one global counter, any
+	// division's drop rebuilt every division's copy (#2030).
+	divRevisions map[string]uint64
+	// changes stamps every gid a mutation touched, for the store's
+	// commit to persist only those rows (changes.go).
+	changes changeJournal
+	// divLogs notes the same stamps per division, in division
+	// revisions, for a reader that keeps a copy of one division and
+	// asks only for what moved (division_delta.go). divLogFloor is the
+	// revision of the last Restore: no log reaches behind it.
+	divLogs     map[string]*divisionLog
+	divLogFloor uint64
+	// ownerStamp is the earliest DroppedAt among owned (reserved)
+	// drops, held so the tick's owner-expiry peek answers in O(1)
+	// instead of walking the plane (#2033). Adds can only lower it;
+	// ownerStampStale says a removal, release, population retirement,
+	// clear or restore may have raised it, so the next peek pays one
+	// refresh walk and is exact again.
+	ownerStamp      time.Time
+	ownerStampStale bool
 }
 
 // Revision reports the mutation counter. Two equal reads with no
@@ -183,6 +227,37 @@ func (r *Registry) Revision() uint64 {
 	return r.revision
 }
 
+/*
+================
+bumpLocked
+
+One content mutation in one division: the global counter moves (the
+commit door's skip test reads it) and the division's own counter
+moves with it, so a per-division cache rebuilds only for its own
+division's edits. Callers hold the lock.
+================
+*/
+func (r *Registry) bumpLocked(divisionID string) {
+	r.revision++
+	if r.divRevisions == nil {
+		r.divRevisions = make(map[string]uint64)
+	}
+	r.divRevisions[divisionID]++
+}
+
+// DivisionRevision reports one division's mutation counter, with
+// Revision's guarantee for that division's content alone.
+/*
+================
+DivisionRevision
+================
+*/
+func (r *Registry) DivisionRevision(divisionID string) uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.divRevisions[divisionID]
+}
+
 // NewRegistry returns an empty Registry.
 /*
 ================
@@ -190,7 +265,9 @@ NewRegistry
 ================
 */
 func NewRegistry() *Registry {
-	return &Registry{byDivision: make(map[string]map[uint32]Item)}
+	// No store has persisted this registry yet: its first commit
+	// diffs the whole plane (changes.go).
+	return &Registry{byDivision: make(map[string]map[uint32]Item), changes: changeJournal{full: true}}
 }
 
 // division returns the division's map, creating it on first use. Callers must
@@ -229,13 +306,17 @@ func (r *Registry) Add(divisionID string, item Item) Item {
 		return Item{}
 	}
 	r.counter = slot
-	r.revision++
+	r.bumpLocked(divisionID)
 	item.Gid = GidBase + slot
 	item.MagicOptions = append([]uint64(nil), item.MagicOptions...)
 	item.Summon = domain.CloneCOS(item.Summon)
+	item.LinkedStorage = domain.CloneCOSContainer(item.LinkedStorage)
 	r.division(divisionID)[item.Gid] = item
+	r.noteOwnerStampLocked(item)
+	r.stampLocked(divisionID, item.Gid)
 	item.MagicOptions = append([]uint64(nil), item.MagicOptions...)
 	item.Summon = domain.CloneCOS(item.Summon)
+	item.LinkedStorage = domain.CloneCOSContainer(item.LinkedStorage)
 	return item
 }
 
@@ -291,6 +372,7 @@ func (r *Registry) Get(divisionID string, gid uint32) (Item, bool) {
 	item, ok := r.byDivision[divisionID][gid]
 	item.MagicOptions = append([]uint64(nil), item.MagicOptions...)
 	item.Summon = domain.CloneCOS(item.Summon)
+	item.LinkedStorage = domain.CloneCOSContainer(item.LinkedStorage)
 	return item, ok
 }
 
@@ -317,7 +399,11 @@ func (r *Registry) Remove(divisionID string, gid uint32) (Item, bool) {
 		return Item{}, false
 	}
 	delete(items, gid)
-	r.revision++
+	r.bumpLocked(divisionID)
+	r.stampLocked(divisionID, gid)
+	if item.OwnerJID != 0 {
+		r.ownerStampStale = true
+	}
 	return item, true
 }
 
@@ -344,38 +430,158 @@ func (r *Registry) SetStackCount(divisionID string, gid uint32, count uint16) bo
 	}
 	item.StackCount = count
 	items[gid] = item
-	r.revision++
+	r.bumpLocked(divisionID)
+	r.stampLocked(divisionID, gid)
 	return true
 }
 
-// ExpireItems removes and returns the division's entries whose fixture
-// lifetime has elapsed: DroppedAt is set and now-DroppedAt >= lifetime. The
-// caller emits one 0x36AB despawn per returned entry, exactly like the pickup
-// path. Entries without a timestamp never expire. Results are ordered by
-// entity id so the despawn burst is deterministic.
+// Lifetime answers how long a ground entry lasts after its DroppedAt,
+// from its item kind and its trade owner (a port-only event may mark its
+// goods with a shorter life: action groundLifetime). It runs under the
+// registry lock, so it must not call back into the registry.
+type Lifetime func(refObjID uint32, tradeOwner string) time.Duration
+
 /*
 ================
 ExpireItems
+
+ExpireItemsBy with one lifetime for every entry.
 ================
 */
 func (r *Registry) ExpireItems(divisionID string, now time.Time, lifetime time.Duration) []Item {
+	return r.ExpireItemsBy(divisionID, now, func(uint32, string) time.Duration { return lifetime })
+}
+
+/*
+================
+ExpireItemsBy
+
+Removes and returns the division's entries whose lifetime has elapsed:
+DroppedAt is set and now-DroppedAt >= lifetimeOf(RefObjID, TradeOwner). The caller
+emits one 0x36AB despawn per returned entry, exactly like the pickup
+path. Entries without a timestamp never expire. Results are ordered by
+entity id so the despawn burst is deterministic.
+================
+*/
+func (r *Registry) ExpireItemsBy(divisionID string, now time.Time, lifetimeOf Lifetime) []Item {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	items := r.byDivision[divisionID]
 	var expired []Item
 	for gid, item := range items {
-		if item.DroppedAt.IsZero() || now.Sub(item.DroppedAt) < lifetime {
+		if item.DroppedAt.IsZero() || now.Sub(item.DroppedAt) < lifetimeOf(item.RefObjID, item.TradeOwner) {
 			continue
 		}
 		expired = append(expired, item)
 		delete(items, gid)
 	}
 	if len(expired) > 0 {
-		r.revision++
+		r.bumpLocked(divisionID)
+		for _, item := range expired {
+			r.stampLocked(divisionID, item.Gid)
+			if item.OwnerJID != 0 {
+				r.ownerStampStale = true
+			}
+		}
 	}
 	sort.Slice(expired, func(a, b int) bool { return expired[a].Gid < expired[b].Gid })
 	return expired
+}
+
+/*
+================
+HasExpired
+
+HasExpiredBy with one lifetime for every entry.
+================
+*/
+func (r *Registry) HasExpired(divisionID string, now time.Time, lifetime time.Duration) bool {
+	return r.HasExpiredBy(divisionID, now, func(uint32, string) time.Duration { return lifetime })
+}
+
+/*
+================
+HasExpiredBy
+
+The expiry peek behind ExpireItemsBy: some entry sits at or past its
+lifetime. Reads only the stored DroppedAt stamps and never detaches a
+record, so scanning the whole plane costs no copy (the sweep's cadence
+probe used to clone every drop, pet records and their cargo included,
+just to read two fields per row, #2030).
+================
+*/
+func (r *Registry) HasExpiredBy(divisionID string, now time.Time, lifetimeOf Lifetime) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for _, item := range r.byDivision[divisionID] {
+		if !item.DroppedAt.IsZero() && now.Sub(item.DroppedAt) >= lifetimeOf(item.RefObjID, item.TradeOwner) {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
+HasExpiredOwner
+
+The owner-expiry peek behind ReleaseExpiredOwners, across every
+division: some reserved drop sits at or past its owner lifetime.
+Answers from the cached earliest owned DroppedAt under the registry
+lock (#2033): adds lower it in O(1), and the only writes that can
+raise it - removals, owner releases, population retirements, clears
+and restores - mark it stale, so the next peek pays one refresh walk
+and every peek stays exact. The release pass still re-checks every
+row under the maintenance barrier.
+================
+*/
+func (r *Registry) HasExpiredOwner(now time.Time, lifetime time.Duration) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.ownerStampStale {
+		r.refreshOwnerStampLocked()
+	}
+	return !r.ownerStamp.IsZero() && now.Sub(r.ownerStamp) >= lifetime
+}
+
+/*
+================
+noteOwnerStampLocked
+
+Lower the cached earliest owned stamp for one stored row. An add can
+only move the earliest boundary earlier, never later, so this is the
+one owner write that needs no refresh walk. Caller holds r.mu.
+================
+*/
+func (r *Registry) noteOwnerStampLocked(item Item) {
+	if item.OwnerJID == 0 || item.DroppedAt.IsZero() {
+		return
+	}
+	if r.ownerStamp.IsZero() || item.DroppedAt.Before(r.ownerStamp) {
+		r.ownerStamp = item.DroppedAt
+	}
+}
+
+/*
+================
+refreshOwnerStampLocked
+
+Recompute the earliest owned stamp with one walk of the plane. Runs
+only when a mutation that can raise the minimum marked the cache
+stale, so idle ticks never pay it. Caller holds r.mu.
+================
+*/
+func (r *Registry) refreshOwnerStampLocked() {
+	r.ownerStamp = time.Time{}
+	for _, items := range r.byDivision {
+		for _, item := range items {
+			r.noteOwnerStampLocked(item)
+		}
+	}
+	r.ownerStampStale = false
 }
 
 // ReleaseExpiredOwners makes reserved drops public at the native 30-second
@@ -400,10 +606,15 @@ func (r *Registry) ReleaseExpiredOwners(divisionID string, now time.Time, lifeti
 		items[gid] = item
 		item.MagicOptions = append([]uint64(nil), item.MagicOptions...)
 		item.Summon = domain.CloneCOS(item.Summon)
+		item.LinkedStorage = domain.CloneCOSContainer(item.LinkedStorage)
 		released = append(released, item)
 	}
 	if len(released) > 0 {
-		r.revision++
+		r.bumpLocked(divisionID)
+		r.ownerStampStale = true
+		for _, item := range released {
+			r.stampLocked(divisionID, item.Gid)
+		}
 	}
 	sort.Slice(released, func(a, b int) bool { return released[a].Gid < released[b].Gid })
 	return released
@@ -431,6 +642,37 @@ func (r *Registry) DivisionIDs() []string {
 	return out
 }
 
+// Codenames returns the division's distinct item codenames in entity
+// id order (first sighting wins), read under the lock without copying
+// a single entry: the bootstrap's reference seam needs the names of
+// what lies on the ground, never the drops themselves, and the deep
+// copy All pays per entry (magic options, the summon record) was
+// bought for two fields (#2030).
+/*
+================
+Codenames
+================
+*/
+func (r *Registry) Codenames(divisionID string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	items := r.byDivision[divisionID]
+	// Distinct codenames are a small fraction of a division's drops;
+	// the seen set grows to them, never to the division's size.
+	seen := map[string]bool{}
+	var out []string
+	for _, gid := range sortedGids(items) {
+		codename := items[gid].Codename
+		if codename == "" || seen[codename] {
+			continue
+		}
+		seen[codename] = true
+		out = append(out, codename)
+	}
+	return out
+}
+
 // All returns the division's entries ordered by entity id, so an object list
 // built from them is deterministic.
 /*
@@ -442,15 +684,27 @@ func (r *Registry) All(divisionID string) []Item {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	items := r.byDivision[divisionID]
-	out := make([]Item, 0, len(items))
-	for _, item := range items {
-		item.MagicOptions = append([]uint64(nil), item.MagicOptions...)
-		item.Summon = domain.CloneCOS(item.Summon)
-		out = append(out, item)
+	return r.allLocked(divisionID)
+}
+
+/*
+================
+sortedGids
+
+A division's gids in ascending order. All and the persisted snapshot
+read their items in this order: sorting the gids and then reading the
+map moves 4-byte keys, where sorting the copied rows moved whole items
+through sort.Slice's reflective swapper - 17% of the synthetic tick's
+CPU in the per-commit snapshot (#2031).
+================
+*/
+func sortedGids(items map[uint32]Item) []uint32 {
+	gids := make([]uint32, 0, len(items))
+	for gid := range items {
+		gids = append(gids, gid)
 	}
-	sort.Slice(out, func(a, b int) bool { return out[a].Gid < out[b].Gid })
-	return out
+	slices.Sort(gids)
+	return gids
 }
 
 // Count reports how many entries a division holds.
@@ -477,7 +731,14 @@ func (r *Registry) Clear(divisionID string) {
 	defer r.mu.Unlock()
 
 	if items, ok := r.byDivision[divisionID]; ok && len(items) > 0 {
-		r.revision++
+		r.bumpLocked(divisionID)
+		// Every gid of the vanished division is a delete.
+		for gid := range items {
+			r.stampLocked(divisionID, gid)
+			if items[gid].OwnerJID != 0 {
+				r.ownerStampStale = true
+			}
+		}
 	}
 	delete(r.byDivision, divisionID)
 }

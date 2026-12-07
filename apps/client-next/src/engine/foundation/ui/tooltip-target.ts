@@ -11,9 +11,14 @@ hovers resolve through the same owners (BUG-084).
 
 ===========================================================================
 */
+import { avatarSocket } from "@/engine/foundation/gameplay/avatar-socket";
 import type { GameplayState, InventoryItem } from "@/engine/contracts/gameplay";
 import type { ActionSlot } from "./action-layout";
 import { quickSlotItemSlot } from "../gameplay/quickslots";
+import { ACTION_FORTRESS_RETURN } from "../gameplay/fortress-return";
+
+const MS_PER_SECOND = 1000;
+const SECONDS_PER_MINUTE = 60;
 
 // Resolve the owning container, not an arbitrary item with the same reference.
 // Shop instances are supplied by the authoritative offer/buyback projection.
@@ -31,11 +36,18 @@ export function tooltipItems(
 	gachaCard?: InventoryItem
 ): readonly InventoryItem[] {
 	let item: InventoryItem | undefined;
+	if ( id.startsWith( "arena-chest-item:" ) ) {
+		return game.arenaChest?.items.filter( row => row.slot === Number( id.slice( 17 ) ) ) ?? [];
+	}
+	if ( id.startsWith( "market-item:" ) ) return marketTooltipItems( id.slice( 12 ), game );
 	if ( id.startsWith( "slot:" ) ) item = game.inventory.find( row => row.slot === Number( id.slice( 5 ) ) );
-	else if ( id.startsWith( "item-mall-slot:" ) ) {
+	else if ( id.startsWith( "market-sell-slot:" ) ) {
+		// Port-only (#3529): the market's sell grid is the bag.
+		item = game.inventory.find( row => row.slot === Number( id.slice( 17 ) ) );
+	} else if ( id.startsWith( "item-mall-slot:" ) ) {
 		item = game.inventory.find( row => row.slot === Number( id.slice( "item-mall-slot:".length ) ) );
 	} else if ( id.startsWith( "avatar:" ) ) {
-		item = game.avatarInventory?.find( row => row.typeFlags >>> 11 === Number( id.slice( 7 ) ) );
+		item = game.avatarInventory?.find( row => avatarSocket( row.typeFlags ) === Number( id.slice( 7 ) ) );
 	} else if ( id.startsWith( "cos-player:" ) ) {
 		item = game.inventory.find( row => row.slot === Number( id.slice( 11 ) ) );
 	} else if ( id.startsWith( "alchemy-slot:" ) ) {
@@ -75,12 +87,19 @@ export function tooltipItems(
 	else if ( id.startsWith( "shop-buyback:" ) ) item = game.shop?.buyback?.[Number( id.slice( 13 ) )]?.item;
 	else if ( id.startsWith( "stall-slot:" ) ) {
 		item = game.stall?.offers.find( row => row.slot === Number( id.slice( "stall-slot:".length ) ) )?.item;
-	} else if ( id.startsWith( "stall-net-row:" ) ) {
-		item = game.stall?.network.rows[Number( id.slice( "stall-net-row:".length ) )]?.item;
+	} else if ( id.startsWith( "stall-net-item:" ) ) {
+		// The result row's CIFSlotWithHelp (ifstallnetworkslot 12) owns the
+		// help, so the tooltip sits beside the icon, not past the whole row.
+		item = game.stall?.network.rows[Number( id.slice( "stall-net-item:".length ) )]?.item;
 	} else if ( id.startsWith( "notice-item:" ) ) {
 		// Port-only: the item a chat-log notice names (notice-links.ts).
 		const sequence = parseInt( id.slice( "notice-item:".length ), 10 );
 		item = game.chat?.lines.find( line => line.sequence === sequence )?.notice?.item;
+	} else if ( id.startsWith( "chat-item:" ) ) {
+		// Port-only: the item a player line links, chat-item:<sequence>:<index>
+		// with a wrapped part after (chat-item-links.ts).
+		const [, sequence, index] = id.split( ":" ).map( Number );
+		item = game.chat?.lines.find( line => line.sequence === sequence )?.links?.[index!];
 	} else if ( id.startsWith( "hotbar:" ) ) {
 		const binding = game.quickSlots?.find( row => row.slot === Number( id.slice( 7 ) ) );
 		if ( binding && (binding.kind === 0x46 || binding.kind === 0x47) ) {
@@ -90,8 +109,22 @@ export function tooltipItems(
 	return item ? [ item ] : [];
 }
 
-// 58B720 explicitly excludes action 1015; 58BBC0 / 573B70 replace the
-// sit/run action help together with its icon as movement mode changes.
+/*
+================
+tooltipActionId
+
+The action an "action:<id>" control or a hotbar action binding names.
+================
+*/
+function tooltipActionId( id: string, game: GameplayState ): number | undefined {
+	if ( id.startsWith( "action:" ) ) return Number( id.slice( 7 ) );
+	if ( !id.startsWith( "hotbar:" ) ) return undefined;
+	const binding = game.quickSlots?.find( row => row.slot === Number( id.slice( 7 ) ) );
+	return binding?.kind === 0x4a ? binding.payload & 0xffffff : undefined;
+}
+
+// 58BBC0 / 573B70 replace the sit/run action help together with its icon
+// as movement mode changes.
 /*
 ================
 actionTooltipKey
@@ -103,14 +136,59 @@ export function actionTooltipKey(
 	actions: readonly ActionSlot[],
 	movementMode: number | undefined
 ): string | undefined {
-	const actionId = id.startsWith( "action:" ) ? Number( id.slice( 7 ) ) : id.startsWith( "hotbar:" ) ?
-		(() => {
-			const binding = game.quickSlots?.find( row => row.slot === Number( id.slice( 7 ) ) );
-			return binding?.kind === 0x4a ? binding.payload & 0xffffff : undefined;
-		})() :
-		undefined;
-	if ( actionId === 1015 ) return undefined;
+	const actionId = tooltipActionId( id, game );
 	if ( actionId === 1000 ) return movementMode === 4 ? "UIIT_CTL_STAND" : "UIIT_CTL_SIT";
 	if ( actionId === 1001 ) return movementMode === 2 ? "UIIT_CTL_RUN" : "UIIT_CTL_WALK";
 	return actions.find( row => row.id === actionId )?.name;
+}
+
+/*
+================
+fortressPortalTooltipLine
+
+The second help line of the "Return to fortress" action (1015) while its
+portal cooldown runs: "<UIIT_STT_ITEM_FORMAT_COOLTIME>: <minutes, seconds>"
+(client 558A90, CIFSlotWithHelp_FormatFortressPortalTooltip, joins the two
+with "%s: %s" under the action's name and redraws every 1000 ms). Without
+a cooldown the help is the name alone, so this is undefined.
+================
+*/
+export function fortressPortalTooltipLine(
+	id: string,
+	game: GameplayState,
+	nowMs: number,
+	text: ( key: string ) => string
+): string | undefined {
+	if ( tooltipActionId( id, game ) !== ACTION_FORTRESS_RETURN ) return undefined;
+	// The client counts whole seconds down (CIFActionTabPanel +0x390).
+	const seconds = Math.ceil( ((game.fortressPortalUntilMs ?? 0) - nowMs) / MS_PER_SECOND );
+	if ( seconds <= 0 ) return undefined;
+	const remain = text( "UIIT_STT_FORT_PORTALACTION_REMAINTIME" )
+		.replace( "%d", String( Math.floor( seconds / SECONDS_PER_MINUTE ) ) )
+		.replace( "%d", String( seconds % SECONDS_PER_MINUTE ) );
+	return `${text( "UIIT_STT_ITEM_FORMAT_COOLTIME" )}: ${remain}`;
+}
+
+/*
+================
+marketTooltipItems
+
+Port-only, not native (SRO_CONSIGNMENT, #3529): a market row's item,
+from the list that drew it - "browse:<listing>", "mine:<listing>",
+"in:<offer>", "out:<offer>" or "dialog:<listing>" (the open box's
+listing, which is a browse row).
+================
+*/
+function marketTooltipItems( key: string, game: GameplayState ): readonly InventoryItem[] {
+	const [list, raw] = key.split( ":" ), id = Number( raw ), market = game.market;
+	const item = list === "browse" || list === "dialog" ?
+		market?.browse?.rows.find( row => row.id === id )?.item :
+		list === "mine" ?
+		market?.mine?.listings.find( row => row.id === id )?.item :
+		list === "in" ?
+		market?.mine?.offersIn.find( offer => offer.id === id )?.item :
+		list === "out" ?
+		market?.mine?.offersOut.find( offer => offer.id === id )?.item :
+		undefined;
+	return item ? [ item ] : [];
 }

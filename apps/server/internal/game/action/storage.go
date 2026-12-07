@@ -10,15 +10,21 @@ them into atomic store transactions. The wire is item/wire/storage.go.
 Admission rules:
   - the selected object is a live warehouse NPC (capability 0x4);
   - only bag slots trade with the room, never the equipment sockets
-    ("Ooops! Trying to store equiped item to chest!", SR_GameServer 45AF70);
+    ("Ooops! Trying to store equiped item to chest!" in the reference server);
   - a deposited item must be storable: CanBorrow (itemdata token 19,
     RefObjData+0xA7) has bit 0x80, or the client's own check raises
     UIIT_MSG_STRGERR_INVALID_TARGET_STORAGE (1:0x43, CIFStorage_OnSlotTransfer);
-  - a deposit charges KeepingFee (token 30) per unit. INFERENCE: the column
-    is authored per unit (potion 1, a 890-gold sword 21).
+  - the guild warehouse judges by its own rule instead (the same code
+    answers): the CanBorrow guild bit 0x40, never a quest-shaped row
+    (TypeIDs 3/3/9), and only a tradeable one (CanTrade, token 16);
+  - a deposit charges the row's KeepingFee (token 30, row +0xAC) per
+    piece times the moved stack: the whole fee at the account door,
+    half of it (truncated) at the guild door, the total clamped to
+    [1, 10,000,000] at both (#5707, native read 2026-12-05). The gold
+    is taken only once the transfer has succeeded, as natively.
 
 The remote warehouse ticket (ITEM_MALL_WAREHOUSE_TICKET, 3/3/13/10) has no
-native rule in either binary: v1.188 49C2B0 case 9 falls through, and the
+native rule in either binary: v1.188's special-consumable case 9 falls through, and the
 v1.150 client only starts cooldown 0x1A on its 0xB04C success
 (CPSMission_OnItemUseResponse0xB5BD). INFERENCE: the ticket opens the
 same room with the player standing in for the NPC. A spent ticket selects
@@ -41,6 +47,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/nasrun"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/transport"
 )
@@ -48,8 +55,38 @@ import (
 // storableFlag is the CanBorrow bit that admits an item to the warehouse.
 const storableFlag = 0x80
 
+// guildStorableFlag is the CanBorrow bit the guild warehouse tests
+// instead: the column byte's 0x40, where the account room tests 0x80
+// (the server packs the two into its row flags word as bits 13 and 12).
+const guildStorableFlag = 0x40
+
+// keepingFeeFloor is the least a deposit costs: both deposit handlers
+// clamp the total fee to [1, 10,000,000] (#5707), so a row with
+// KeepingFee 0 still pays 1.
+const keepingFeeFloor int64 = 1
+
+// keepingFeeCap is the clamp's other end: no deposit costs more than
+// 10,000,000 gold, however dear the row's KeepingFee runs per piece.
+const keepingFeeCap int64 = 10_000_000
+
 // errCodeInvalidStorageTarget is UIIT_MSG_STRGERR_INVALID_TARGET_STORAGE.
 const errCodeInvalidStorageTarget uint8 = 0x43
+
+// errCodeKeeperBusy is the B338 refusal UIIT_MSG_INTERACTION_FAIL_IM_BUSY
+// (category 13, code 0x0B): the account's warehouse is open for another of
+// its characters (accountStorageHolder), or the talk's busy state
+// (stallBusy).
+const errCodeKeeperBusy uint8 = 0x0b
+
+// storageOpen is one character's open warehouse. account names the
+// account whose warehouse it is; it is empty for a guild warehouse, which
+// keeps its own single-user lock (npcguildstorage.go).
+type storageOpen struct {
+	gid      uint32
+	division string
+	name     string
+	account  string
+}
 
 // storageRefusal carries the native notice code of a refused transfer.
 type storageRefusal uint8
@@ -115,7 +152,7 @@ openStorageNpc
 The warehouse a move may use: the one the character's warehouse session
 names, while its keeper is still live (a ticket names the character's own
 gid). Native warehouse moves read the player's own warehouse-open record
-(pc+0x1D88: CGObjPC_ItemMove_StorageGold 526CE0, _StorageDeposit 524160),
+(pc+0x1D88: the native storage gold and deposit moves),
 never the selection, so selecting the keeper again, or anything else,
 while the window is open leaves the room usable.
 ================
@@ -142,7 +179,56 @@ it.
 ================
 */
 func (rt *Runtime) openStorageSession(divisionID, characterName string, gid uint32) {
-	rt.storageSessions.Store(simulation.WorldKey(divisionID, characterName), gid)
+	rt.storageSessions.Store(simulation.WorldKey(divisionID, characterName),
+		storageOpen{gid: gid, division: divisionID, name: characterName})
+}
+
+/*
+================
+openAccountStorageSession
+
+Records the account warehouse a character just opened (a keeper or a
+ticket), so a sibling character of the same account finds it held.
+================
+*/
+func (rt *Runtime) openAccountStorageSession(divisionID string, character *enterworld.Character, gid uint32) {
+	rt.storageSessions.Store(simulation.WorldKey(divisionID, character.Name),
+		storageOpen{gid: gid, division: divisionID, name: character.Name, account: character.AccountID})
+}
+
+/*
+================
+accountStorageHolder
+
+Another character of the same account that has its account warehouse
+open, if any.
+
+Port-only, not native: the original holds one session per account, so its
+warehouse is never open twice and its client lists the room once per
+session (CIFStorageRoom +0x7BC). The port binds play per character, so
+two characters of one account can stand at two keepers at once. One open
+room per account keeps the second window from moving items out of a stale
+copy. A holder that left the world is dropped, as guildStorageHolder does.
+================
+*/
+func (rt *Runtime) accountStorageHolder(divisionID string, character *enterworld.Character) (string, bool) {
+	if character.AccountID == "" {
+		return "", false
+	}
+	holder := ""
+	rt.storageSessions.Range(func(key, value any) bool {
+		open := value.(storageOpen)
+		if open.division != divisionID || open.account != character.AccountID || open.name == character.Name {
+			return true
+		}
+		if _, online := rt.characterAdmissions.Load(key); !online {
+			rt.storageSessions.CompareAndDelete(key, value)
+			return true
+		}
+		holder = open.name
+		return false
+	})
+	return holder, holder != ""
 }
 
 /*
@@ -157,7 +243,7 @@ func (rt *Runtime) storageSession(divisionID, characterName string) (uint32, boo
 	if !ok {
 		return 0, false
 	}
-	return value.(uint32), true
+	return value.(storageOpen).gid, true
 }
 
 /*
@@ -165,7 +251,7 @@ func (rt *Runtime) storageSession(divisionID, characterName string) (uint32, boo
 endStorageInteraction
 
 Another interaction took the player's one native interaction state (a
-shop, an exchange, a stall, death): the open warehouse ends, as 526CE0 and
+shop, an exchange, a stall, death): the open warehouse ends, as the native gold move and
 the item handlers then refuse it.
 ================
 */
@@ -197,7 +283,7 @@ func (rt *Runtime) openRemoteStorage(divisionID string, character *enterworld.Ch
 	self := enterworld.ObjectIDForCharacter(character)
 	rt.Selected.Set(divisionID, character.Name, self)
 	rt.Selected.OpenFunction(divisionID, character.Name, self)
-	rt.openStorageSession(divisionID, character.Name, self)
+	rt.openAccountStorageSession(divisionID, character, self)
 }
 
 /*
@@ -233,13 +319,29 @@ func (rt *Runtime) HandleStorageList(divisionID string, character *enterworld.Ch
 		return nil, "the selected object is not a warehouse NPC"
 	}
 	// INFERENCE: the list request is the storage row's first step, so it
-	// takes the same 4A8E10 range gate as the function request that follows.
+	// takes the same hit-range gate as the function request that follows.
 	if !rt.remoteStorageOpen(divisionID, character, gid) && !rt.npcWithinHitRange(divisionID, character, npc) {
 		return npcFunctionTooFar(), fmt.Sprintf("NPC %s is beyond its interaction range", npc.Codename)
+	}
+	if holder, held := rt.accountStorageHolder(divisionID, character); held {
+		rt.closeStorageSession(divisionID, character.Name)
+		return npcFunctionRefusal(errCodeKeeperBusy), "the account warehouse is open for " + holder
 	}
 	storage, err := rt.storageAuthority.AccountStorage(character)
 	if err != nil {
 		return nil, err.Error()
+	}
+	// Native deletes an out-of-period rental as the warehouse loads
+	// (_DelExpiredRentItemInStorage, rental_items.go): an expired
+	// rental leaves before the room lists.
+	if rentalRowsExpired(storage.Rows, rt.Now().Unix()) {
+		storage, err = rt.storageAuthority.TransactStorage(character, func(_ *domain.Character, room *domain.AccountStorage) error {
+			removeExpiredRentRows(&room.Rows, rt.Now().Unix())
+			return nil
+		})
+		if err != nil {
+			return nil, err.Error()
+		}
 	}
 	list, err := rt.storageListPayload(storage)
 	if err != nil {
@@ -283,6 +385,17 @@ storableItem
 ================
 */
 func (rt *Runtime) storableItem(item inventory.Item) bool {
+	// Port-only, not native (halloween.go): a sealed event helmet never
+	// enters either warehouse, however storable its row is.
+	if rt.HalloweenHelmetSeal.Sealed(item.Codename) {
+		return false
+	}
+	// Port-only, not native (#4459): a mall copy of the Devil's Spirit
+	// keeps the later row's warehouse bit, which the imported row clears
+	// for the bound token and drop copies (nasrun.StorableMallCopy).
+	if nasrun.StorableMallCopy(item.TypeFlags, item.ForgeBound, item.EarnedBought) {
+		return true
+	}
 	ref, ok := rt.deps.ItemReferences().ItemRefByCodename(item.Codename)
 	if !ok || ref == nil {
 		return false
@@ -293,23 +406,74 @@ func (rt *Runtime) storableItem(item inventory.Item) bool {
 
 /*
 ================
-keepingFee
+guildStorableItem
+
+The guild warehouse's deposit admission, read in the v1.188 server:
+where the account room tests the CanBorrow account bit, the guild door
+tests the guild bit, and adds two more refusals of its own - a
+quest-shaped row (TypeIDs 3/3/9, however borrowable or tradeable its
+columns read: shipped quest rows carry 255 and CanTrade 1) never
+enters, and neither does an untradeable one. Every failure answers the
+same 0x43 the account room uses. The port-only bars storableItem
+carries (a sealed helmet, the mall copy) hold here too.
 ================
 */
-func (rt *Runtime) keepingFee(item inventory.Item) (int64, bool) {
+func (rt *Runtime) guildStorableItem(item inventory.Item) bool {
+	if rt.HalloweenHelmetSeal.Sealed(item.Codename) {
+		return false
+	}
+	if nasrun.StorableMallCopy(item.TypeFlags, item.ForgeBound, item.EarnedBought) {
+		return true
+	}
+	ref, ok := rt.deps.ItemReferences().ItemRefByCodename(item.Codename)
+	if !ok || ref == nil {
+		return false
+	}
+	borrow, present := ref.NativeFields.Lookup("canBorrow")
+	if !present || int64(borrow)&guildStorableFlag == 0 {
+		return false
+	}
+	if ref.TypeIDs[0] == 3 && ref.TypeIDs[1] == 3 && ref.TypeIDs[2] == 9 {
+		return false
+	}
+	trade, present := ref.NativeFields.Lookup("canTrade")
+	return present && int64(trade) != 0
+}
+
+/*
+================
+keepingFee
+
+The deposit fee for one moved stack: the row's KeepingFee (token 30,
+row +0xAC) per piece, times the pieces. The guild room pays half,
+truncated; the account room pays it whole; both clamp the total to
+[keepingFeeFloor, keepingFeeCap] (#5707).
+================
+*/
+func (rt *Runtime) keepingFee(item inventory.Item, guild bool) (int64, bool) {
 	ref, ok := rt.deps.ItemReferences().ItemRefByCodename(item.Codename)
 	if !ok || ref == nil {
 		return 0, false
 	}
-	fee, present := ref.NativeFields.Lookup("keepingFee")
-	if !present || fee < 0 || math.Trunc(fee) != fee || fee > math.MaxInt32 {
+	perPiece, present := ref.NativeFields.Lookup("keepingFee")
+	if !present || perPiece < 0 || math.Trunc(perPiece) != perPiece || perPiece > math.MaxInt32 {
 		return 0, false
 	}
 	units := int64(1)
 	if inventory.IsEtcStackableTypeFlags(item.TypeFlags) && item.Quantity > 0 {
 		units = int64(item.Quantity)
 	}
-	return int64(fee) * units, true
+	fee := int64(perPiece) * units
+	if guild {
+		fee /= 2
+	}
+	if fee < keepingFeeFloor {
+		fee = keepingFeeFloor
+	}
+	if fee > keepingFeeCap {
+		fee = keepingFeeCap
+	}
+	return fee, true
 }
 
 /*
@@ -324,7 +488,7 @@ func (rt *Runtime) applyStorageMove(divisionID string, character *enterworld.Cha
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
 	// Item moves name the NPC; gold moves name none and use the open
-	// warehouse (526CE0 reads the open record, not the selection).
+	// warehouse (natively the open record is read, not the selection).
 	gid := q.NpcGID
 	if q.MovementType != wire.MoveTypeStorage && q.MovementType != wire.MoveTypeStorageDeposit && q.MovementType != wire.MoveTypeStorageWithdraw {
 		gid, _ = rt.storageSession(divisionID, character.Name)
@@ -332,10 +496,10 @@ func (rt *Runtime) applyStorageMove(divisionID string, character *enterworld.Cha
 	if !rt.openStorageNpc(divisionID, character, gid) {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
-	// _StorageRoomMove 523EC0, _StorageDeposit 524160 and _StorageWithdraw
-	// 524090 run CGObjPC_CheckNpcFunctionTargetInRange (4E72A0 -> 4A8E10)
+	// The native room move, deposit and withdraw item moves
+	// run the NPC-function range test
 	// on the packet's keeper and answer its code: 4 beyond the range. Gold
-	// (526CE0) has no range test. A ticket's room has no keeper to reach.
+	// has no range test. A ticket's room has no keeper to reach.
 	if gid != enterworld.ObjectIDForCharacter(character) && (q.MovementType == wire.MoveTypeStorage ||
 		q.MovementType == wire.MoveTypeStorageDeposit || q.MovementType == wire.MoveTypeStorageWithdraw) {
 		if npc, live := rt.npcForCurrentViewer(divisionID, character, gid); !live || !rt.npcWithinHitRange(divisionID, character, npc) {
@@ -343,7 +507,7 @@ func (rt *Runtime) applyStorageMove(divisionID string, character *enterworld.Cha
 		}
 	}
 	var questFrames []wire.Frame
-	_, err := rt.storageAuthority.TransactStorage(character, rt.storageMutation(q.MovementType, q))
+	_, err := rt.storageAuthority.TransactStorage(character, rt.storageMutation(q.MovementType, q, false))
 	var refusal storageRefusal
 	if errors.As(err, &refusal) {
 		return failureResult(uint8(refusal))
@@ -369,10 +533,12 @@ storageMutation
 
 One warehouse move on detached copies of the character and a room: the
 five personal types, which the guild warehouse's five stand for
-(wire.PersonalStorageMove).
+(wire.PersonalStorageMove). guild says which room is served, because
+a deposit is judged by the room's own admission (storableItem for the
+account room, guildStorableItem for the guild's).
 ================
 */
-func (rt *Runtime) storageMutation(movement uint8, q wire.ItemMoveRequest) func(next *domain.Character, storage *domain.AccountStorage) error {
+func (rt *Runtime) storageMutation(movement uint8, q wire.ItemMoveRequest, guild bool) func(next *domain.Character, storage *domain.AccountStorage) error {
 	return func(next *domain.Character, storage *domain.AccountStorage) error {
 		room, fault := inventory.NewStorageRoom(invItemsFromRowsWithin(storage.Rows, storage.Capacity), uint8(storage.Capacity))
 		if fault != nil {
@@ -397,10 +563,14 @@ func (rt *Runtime) storageMutation(movement uint8, q wire.ItemMoveRequest) func(
 			if !present || !inventory.IsBagSlot(q.SourceSlot, inventory.BagEnd(next)) {
 				return storageRefusal(wire.ErrCodeInvalidRequest)
 			}
-			if !rt.storableItem(item) {
+			admitted := rt.storableItem(item)
+			if guild {
+				admitted = rt.guildStorableItem(item)
+			}
+			if !admitted {
 				return storageRefusal(errCodeInvalidStorageTarget)
 			}
-			fee, ok := rt.keepingFee(item)
+			fee, ok := rt.keepingFee(item, guild)
 			if !ok {
 				return storageRefusal(wire.ErrCodeInvalidRequest)
 			}
@@ -421,7 +591,18 @@ func (rt *Runtime) storageMutation(movement uint8, q wire.ItemMoveRequest) func(
 			}
 		case wire.MoveTypeStorageGoldDeposit:
 			amount := int64(q.GoldAmount)
-			if amount <= 0 || amount > gold {
+			// No amount is the original's own refusal, before any cap
+			// (#4490 U6-16); too little gold keeps its code below.
+			if amount <= 0 {
+				return storageRefusal(wire.ErrCodePositiveNumberOnly)
+			}
+			// The client caps a deposit at 100,000,000 natively (59A430);
+			// SRO_RAISED_GOLD_CAPS raises both sides, to 10,000,000,000 or
+			// to the shard's chosen value (goldcaps.go).
+			if uint64(amount) > rt.storageGoldDepositLimit() {
+				return storageRefusal(wire.ErrCodeInvalidRequest)
+			}
+			if amount > gold {
 				return storageRefusal(wire.ErrCodeNotEnoughGold)
 			}
 			if storage.Gold > math.MaxInt64-amount {
@@ -431,7 +612,10 @@ func (rt *Runtime) storageMutation(movement uint8, q wire.ItemMoveRequest) func(
 			storage.Gold += amount
 		case wire.MoveTypeStorageGoldWithdraw:
 			amount := int64(q.GoldAmount)
-			if amount <= 0 || amount > storage.Gold {
+			if amount <= 0 {
+				return storageRefusal(wire.ErrCodePositiveNumberOnly)
+			}
+			if amount > storage.Gold {
 				return storageRefusal(wire.ErrCodeNotEnoughGold)
 			}
 			if gold > math.MaxInt64-amount {

@@ -327,7 +327,7 @@ Valid world bootstrap payload for createWorldCore covering initial login,
 */
 function worldBootstrapFixture( { gm = true, regionId = 32769 } = {} ) {
 	return {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		character: {
 			name: gm ? "[GM]Test2" : "asd2",
@@ -578,7 +578,10 @@ test("core republishes the gameplay snapshot in full behind a journal resync", (
 		return { opcode: 0x3122, payload };
 	};
 	let compacted = [];
-	for ( let i = 0; i < 2000000 && !compacted.length; i++ ) {
+	// One entity's states coalesce (#2868): the flood interleaves a native
+	// the worker forwards raw, a barrier no row can replace.
+	for ( let i = 0; i < 200000 && !compacted.length; i++ ) {
+		core.receive( { opcode: 0x300c, payload: Uint8Array.of( 1 ) }, 10 );
 		core.receive( packet( i % 2 ? 4 : 0 ), 10 );
 		compacted = core.takeDegradations().filter( d => d.code === "world-journal-resync" );
 	}
@@ -658,4 +661,33 @@ test("core republishes the pending travel inside a journal resync", () => {
 	presentation.apply( resync );
 	core.ack( resync.sequence );
 	assert.equal( presentation.travel()?.revision, core.readyRevision() );
+});
+
+test("a snapshot with stall network bigint price and serial publishes and costs without throwing", () => {
+	const owner = createEntities();
+	const event = {
+		kind: "gameplay",
+		state: {
+			stall: {
+				phase: "none",
+				network: {
+					open: true,
+					rows: [ {
+						item: {},
+						owner: 1,
+						slot: 0,
+						quantity: 1,
+						price: 12345678901234567890n,
+						serial: 987654321n
+					} ]
+				}
+			}
+		}
+	};
+	assert.ok( journalCost( event ) > 0 );
+	owner.publish( event );
+	const batch = owner.take();
+	assert.equal( batch.events.length, 1 );
+	assert.equal( batch.events[0].state.stall.network.rows[0].price, 12345678901234567890n );
+	assert.equal( batch.events[0].state.stall.network.rows[0].serial, 987654321n );
 });

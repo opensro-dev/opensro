@@ -100,6 +100,30 @@ export function isDungeonRegion( regionId: number ): boolean {
 
 /*
 ================
+dungeonId
+
+The dungeon a dungeon region names: its id with the dungeon bit taken
+off (32775, 0x8007, is dungeon 7). Meaningful only for a region
+isDungeonRegion accepts.
+================
+*/
+export function dungeonId( regionId: number ): number {
+	return regionId & 0xffff & ~DUNGEON_REGION_BIT;
+}
+
+/*
+================
+dungeonRegionId
+
+The region id of dungeon id: the inverse of dungeonId.
+================
+*/
+export function dungeonRegionId( id: number ): number {
+	return DUNGEON_REGION_BIT | dungeonId( id );
+}
+
+/*
+================
 samePlane
 
 Reports whether both regions belong to the same outdoor or dungeon coordinate
@@ -145,6 +169,24 @@ export function samePlaneAdjacent( a: number, b: number ): boolean {
 
 /*
 ================
+writeRegionOffsetXZ
+
+The allocation-free form of regionOffsetXZ for the per-frame geometry passes:
+writes the sector displacement into out instead of returning a fresh tuple.
+================
+*/
+export function writeRegionOffsetXZ( fromRegion: number, toRegion: number, out: [number, number] ) {
+	if ( isDungeonRegion( fromRegion ) || isDungeonRegion( toRegion ) ) {
+		out[0] = 0;
+		out[1] = 0;
+		return;
+	}
+	out[0] = (sectorX( toRegion ) - sectorX( fromRegion )) * REGION_SIZE;
+	out[1] = (sectorY( toRegion ) - sectorY( fromRegion )) * REGION_SIZE;
+}
+
+/*
+================
 regionOffsetXZ
 
 Returns the sector displacement [ox, oz] from fromRegion's origin to toRegion's
@@ -153,13 +195,31 @@ when either region is a dungeon region, or 1920-unit sector steps outdoors.
 ================
 */
 export function regionOffsetXZ( fromRegion: number, toRegion: number ): [number, number] {
-	if ( isDungeonRegion( fromRegion ) || isDungeonRegion( toRegion ) ) {
-		return [ 0, 0 ];
-	}
-	return [
-		(sectorX( toRegion ) - sectorX( fromRegion )) * REGION_SIZE,
-		(sectorY( toRegion ) - sectorY( fromRegion )) * REGION_SIZE
-	];
+	const out: [number, number] = [ 0, 0 ];
+	writeRegionOffsetXZ( fromRegion, toRegion, out );
+	return out;
+}
+
+/*
+================
+nativeDistanceSquared
+
+Navigation_CalculateDisplacementAndDistanceSq (879250): the squared 3D
+distance from one region-local point to another, the region offset
+(regionOffsetXZ) added to the planar steps, with the float stores between
+steps.
+================
+*/
+export function nativeDistanceSquared(
+	from: RegionXZ & { readonly y: number; },
+	to: RegionXZ & { readonly y: number; }
+): number {
+	const f = Math.fround,
+		[ox, oz] = regionOffsetXZ( from.regionId, to.regionId ),
+		dx = f( f( to.x - from.x ) + ox ),
+		dz = f( f( to.z - from.z ) + oz ),
+		dy = f( to.y - from.y );
+	return f( dx * dx + dy * dy + dz * dz );
 }
 
 /*
@@ -219,8 +279,22 @@ samePlaneAdjacent is false).
 ================
 */
 export function worldDelta( from: RegionXZ, to: RegionXZ ): [number, number] {
-	const [ox, oz] = regionOffsetXZ( from.regionId, to.regionId );
-	return [ to.x - from.x + ox, to.z - from.z + oz ];
+	const out: [number, number] = [ 0, 0 ];
+	writeWorldDelta( from, to, out );
+	return out;
+}
+
+/*
+================
+writeWorldDelta
+
+The allocation-free form of worldDelta for the per-frame geometry passes.
+================
+*/
+export function writeWorldDelta( from: RegionXZ, to: RegionXZ, out: [number, number] ) {
+	writeRegionOffsetXZ( from.regionId, to.regionId, out );
+	out[0] += to.x - from.x;
+	out[1] += to.z - from.z;
 }
 
 /*

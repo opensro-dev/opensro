@@ -17,7 +17,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -27,7 +27,7 @@ shippedCatalog
 */
 func shippedCatalog(t *testing.T) (*Catalog, enterworld.ItemRefSource) {
 	t.Helper()
-	dir := licensed.RetailTextdataDir(t)
+	dir := clientdata.RetailTextdataDir(t)
 	if _, e := os.Stat(dir); e != nil {
 		t.Skip("original media unavailable")
 	}
@@ -51,11 +51,11 @@ func TestParseExtraGoods(t *testing.T) {
 		}
 	}
 	on, err := ParseExtraGoods("on")
-	if err != nil || len(on) != 13+28+25+4 {
+	if err != nil || len(on) != 10+28+25+4*3 {
 		t.Fatalf("on = %d goods, %v", len(on), err)
 	}
 	list, err := ParseExtraGoods(" STORE_CH_POTION_TAB1 : ITEM_ETC_ALL_SPOTION_01 : 1000 ")
-	if err != nil || !reflect.DeepEqual(list, []ExtraGood{{"STORE_CH_POTION_TAB1", "ITEM_ETC_ALL_SPOTION_01", 1000}}) {
+	if err != nil || !reflect.DeepEqual(list, []ExtraGood{{Tab: "STORE_CH_POTION_TAB1", Codename: "ITEM_ETC_ALL_SPOTION_01", Price: 1000}}) {
 		t.Fatalf("list = %+v, %v", list, err)
 	}
 	for _, bad := range []string{"tab:item", "tab:item:0", "tab:item:4294967296", "tab:item:-1", "tab:item:x",
@@ -157,6 +157,7 @@ func TestDefaultExtraGoodsBetaBalance(t *testing.T) {
 	smithPrices := map[string]uint64{
 		"ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_09":      5000000,
 		"ITEM_ETC_ARCHEMY_MAGICSTONE_SOLID_09":     5000000,
+		"ITEM_ETC_ARCHEMY_MAGICSTONE_SOLID_10":     5000000,
 		"ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_09":    50000000,
 		"ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_09": 25000000,
 		"ITEM_ETC_ARCHEMY_MAGICSTONE_REPAIR_09":    5000000,
@@ -172,7 +173,7 @@ func TestDefaultExtraGoodsBetaBalance(t *testing.T) {
 			smith[code] = true
 		}
 	}
-	if len(smith) != 5 {
+	if len(smith) != 6 {
 		t.Fatalf("smith sells %d stones, want Luck, Steady, Astral, Athanasia and Repair", len(smith))
 	}
 	for _, offer := range stones {
@@ -201,6 +202,36 @@ func TestDefaultExtraGoodsBetaBalance(t *testing.T) {
 		if found != len(vigor) {
 			t.Fatalf("%s herbalist sells %d vigor potions, want %d", town, found, len(vigor))
 		}
+	}
+}
+
+/*
+================
+TestDefaultExtraGoodsGoodsOffPowdersStopAtDegree9
+
+SRO_ABOVE_DEGREE9_GOODS_OFF on (the shipped posture, owner 2026-11-30):
+the default list's grocer powders stop at degree 9 in every town, and
+the smith's degree 10 Steady stone stays out with them.
+================
+*/
+func TestDefaultExtraGoodsGoodsOffPowdersStopAtDegree9(t *testing.T) {
+	t.Setenv(EnvAboveDegree9GoodsOff, "on")
+	goods, err := ParseExtraGoods("on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	powders := 0
+	for _, good := range goods {
+		switch good.Codename {
+		case "ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_10", "ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_11",
+			"ITEM_ETC_ARCHEMY_MAGICSTONE_SOLID_10":
+			t.Fatalf("goods off still lists %s", good.Codename)
+		case "ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_09":
+			powders++
+		}
+	}
+	if powders != 4 {
+		t.Fatalf("degree 9 powder listed %d times, want every town's grocer (4)", powders)
 	}
 }
 
@@ -296,13 +327,13 @@ func TestExtraGoodsRefuseWhatAShopCannotSell(t *testing.T) {
 	full := c.tabIDs["STORE_CH_SMITH_TAB2"]
 	c.Tabs[full] = append(c.Tabs[full], Offer{Slot: maxShopSlot, Ref: c.Tabs[full][0].Ref, Price: 1, Currency: PaymentGold})
 	for name, good := range map[string]ExtraGood{
-		"unknown tab":  {"STORE_NOWHERE", "ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_01", 1},
-		"unknown item": {"STORE_CH_SMITH_TAB3", "ITEM_NOT_A_THING", 1},
-		"gold heap":    {"STORE_CH_SMITH_TAB3", "ITEM_ETC_GOLD_01", 1},
-		"full tab":     {"STORE_CH_SMITH_TAB2", "ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_01", 1},
+		"unknown tab":  {Tab: "STORE_NOWHERE", Codename: "ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_01", Price: 1},
+		"unknown item": {Tab: "STORE_CH_SMITH_TAB3", Codename: "ITEM_NOT_A_THING", Price: 1},
+		"gold heap":    {Tab: "STORE_CH_SMITH_TAB3", Codename: "ITEM_ETC_GOLD_01", Price: 1},
+		"full tab":     {Tab: "STORE_CH_SMITH_TAB2", Codename: "ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_01", Price: 1},
 	} {
 		before := len(c.Tabs[c.tabIDs[good.Tab]])
-		ok := []ExtraGood{{"STORE_CH_SMITH_TAB3", "ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_02", 1}}
+		ok := []ExtraGood{{Tab: "STORE_CH_SMITH_TAB3", Codename: "ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_02", Price: 1}}
 		err := c.AddExtraGoods(append(ok, good), refs)
 		if err == nil || !strings.Contains(err.Error(), EnvShopExtraGoods) {
 			t.Fatalf("%s accepted (%v)", name, err)

@@ -13,16 +13,16 @@ before they can be translated into that version's execution vocabulary.
 
 // Parser for the skill-effect DATA plane: the f0902c GlobalEffectManager
 // effect-record map the WIP skill folds read through
-// sub_917240 GlobalEffectManager_FindEffectRecordBySkillId.
+// GlobalEffectManager_FindSkillMotionMetadata GlobalEffectManager_FindEffectRecordBySkillId.
 //
 // RE (Revtool SkillEffectData_LoadAll / SkillAnimationSet_ParseRow; Rizin
 // 0x0092008f and 0x00920304..0x00920465, audited 2026-08-05):
-//   The native loader sub_920020 opens textdata\skilleffect.txt. Both
-//   #section skillaniset and #section skillaniset2 dispatch to sub_91dae0;
+//   The native loader CSkillEffectManager_LoadSkillEffectTextData opens textdata\skilleffect.txt. Both
+//   #section skillaniset and #section skillaniset2 dispatch to CSkillEffectManager_ParseSkillLightRecord;
 //   the latter is the service-column form shipped by this v1.150 archive.
 //   The parser inserts a CIDecoSkillRecord into the f0902c std::map per
-//   enabled row, keyed by the id sub_9169d0 assigns the row's skill NAME.
-//   The record fields sub_8e06e0 SkillEffectObj_Init
+//   enabled row, keyed by the id GlobalDataManager_FindOrRegisterSkillIdByName assigns the row's skill NAME.
+//   The record fields CIDecoSkill_InitializeCast SkillEffectObj_Init
 //   consumes: +0x04 anim-slot key (AniGroup), +0x08/+0x09/+0x0a per-phase
 //   anim-table COUNTS + +0x0e/+0x16/+0x1e the tables (AniReady/AniWait/
 //   AniShot), +0x3e target count, +0x02 flags.
@@ -47,22 +47,25 @@ before they can be translated into that version's execution vocabulary.
 // loader host can fill g_effectRecordMap and the REAL 917240 find resolves
 // shipped skills without the registerSkillRecord test stub.
 
-import fs from "node:fs";
-import path from "node:path";
 import { animationSetKeyForName } from "./native/animationSetNames.ts";
-import { SKILL_EFFECT_ANIMATION_ID_BY_NAME } from "./native/skillEffectAnimationRegistry.ts";
+import {
+	LATER_SKILL_EFFECT_ANIMATION_ID_BY_NAME,
+	SKILL_EFFECT_ANIMATION_ID_BY_NAME
+} from "./native/skillEffectAnimationRegistry.ts";
 import {
 	SKILL_EFFECT_ACTION_TYPE_ID_BY_NAME,
 	SKILL_EFFECT_MOVE_TYPE_ID_BY_NAME,
 	SKILL_EFFECT_PHASE_ID_BY_NAME
 } from "./native/skillEffectStage.ts";
 import { SkillEffectSet_ParseRow } from "./native/skillEffectSetParseRow.ts";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { listGameTextDataShards, readGameTextDataLines, splitTextDataRow as tabCols } from "../shared/textDataIo.mjs";
 import {
-	listTextDataShardNamesSync,
-	readTextDataLinesSync,
-	splitTextDataRow as tabCols
-} from "../shared/textDataIo.mjs";
-import { isQinShiTombSkillEffectName, loadQinShiTombSkillRows, qinshiTombEnabled } from "../shared/qinshiTomb.mjs";
+	isQinShiTombSkillEffectName,
+	loadQinShiTombSkillRows,
+	qinshiTombCombatEnabled
+} from "../shared/qinshiTomb.mjs";
+import { cap110ExpansionEnabled } from "../shared/levelCap.mjs";
 
 const SKILLDATA_COL_ID = 1;
 const SKILLDATA_COL_LEVEL_NAME = 3;
@@ -72,12 +75,24 @@ const SKILLDATA_COL_ANIMSET_BASE = 5;
 // motion-metadata remap GlobalEffectManager_FindSkillMotionMetadata
 // (917240) follows.
 const SKILLDATA_COL_ORIGINAL = 6;
+// Port-only, not native: the Blue Berserk effect rows the later client marks Service == 0 and the
+// port draws: the second Hwan body, and the two quest traps (the Niya General spirit trap and the
+// level 100 trial's Annihilation Trap), whose ground model the player must see. They are the
+// cap-110 expansion's records and stand only while it runs (cap110ExpansionEnabled): the second
+// Hwan body names system_hwan2_*.efp, which the v1.150 Particles.pk2 does not ship, so admitting
+// it on a native shard failed every build without the VSRO particles (#4466).
+export const HWAN_EFFECTS_WITHOUT_SERVICE = new Set( [
+	"SYSTEM_CH_HWAN2MODE",
+	"SKILL_QNO_CH_HWAN_1_4_04_01",
+	"SKILL_QNO_CH_WHAN_2_1_01_01",
+	"SKILL_QNO_EU_WHAN_2_1_01_01"
+] );
 
 /**
  * Native data_ccdca8: the built-in effect-name/id pairs registered into the
- * same name resolver as ordinary skill effects by sub_bbeab0.  The ids are
+ * same name resolver as ordinary skill effects by StaticInit_RegisterSkillEffectNames.  The ids are
  * signed int32 keys in g_effectRecordMap; keeping that representation here is
- * important because sub_917240 deliberately skips the positive-SkillData
+ * important because GlobalEffectManager_FindSkillMotionMetadata deliberately skips the positive-SkillData
  * override for them.
  */
 export const BUILTIN_EFFECT_NAME_ID_PAIRS = Object.freeze( [
@@ -152,8 +167,18 @@ readSkillEffectSourceText
  * production output remains derived from the retail textdata authority.
 ================
 */
-export function readSkillEffectSourceText( skillEffectPath ) {
-	const bytes = fs.readFileSync( skillEffectPath );
+export function readSkillEffectSourceText( gamePath ) {
+	return decodeSkillEffectSource( buildGameTree().read( gamePath ) );
+}
+
+/*
+================
+decodeSkillEffectSource
+
+The detection above, on bytes already read from the game tree.
+================
+*/
+function decodeSkillEffectSource( bytes ) {
 	const utf16Bom = bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe;
 	const looksUtf16Le = bytes.length >= 4 &&
 		bytes[1] === 0 &&
@@ -203,7 +228,9 @@ must describe those admitted tokens, including repeated animation entries.
 */
 function animationNames( value ) {
 	if ( !value || value === "none" ) return [];
-	return value.split( "," ).filter( name => name && SKILL_EFFECT_ANIMATION_ID_BY_NAME.has( name ) );
+	return value.split( "," ).filter( name =>
+		name && (SKILL_EFFECT_ANIMATION_ID_BY_NAME.has( name ) || LATER_SKILL_EFFECT_ANIMATION_ID_BY_NAME.has( name ))
+	);
 }
 
 /*
@@ -247,8 +274,8 @@ parseSkillAniSet
  * its enabled rows through the same SkillAnimationSet_ParseRow function.
 ================
 */
-export function parseSkillAniSet( skillEffectPath ) {
-	const text = readSkillEffectSourceText( skillEffectPath );
+export function parseSkillAniSet( gamePath ) {
+	const text = readSkillEffectSourceText( gamePath );
 	const lines = text.split( /\r?\n/ );
 	const lights = parseSkillLights( lines );
 	const out = new Map();
@@ -269,11 +296,17 @@ export function parseSkillAniSet( skillEffectPath ) {
 			// Port-only, not native: retail v1.150 ships the Qin-Shi Emperor Tomb
 			// skillaniset2 rows with Service == 0 while their skilleffectset rows
 			// are already present. Admit them only when SRO_QINSHI_TOMB is on.
-			if ( !qinshiTombEnabled() || !isQinShiTombSkillEffectName( baseName ) ) {
+			// Port-only, not native: the 2nd Hwan body record (hit_4_hwan2mode.efp) also has
+			// Service == 0. Only a Blue Berserk owner (level frame 0x3FCB, cap-110 server)
+			// selects it, so it stands only on a shard running the expansion.
+			if (
+				!(HWAN_EFFECTS_WITHOUT_SERVICE.has( baseName ) && cap110ExpansionEnabled()) &&
+				(!qinshiTombCombatEnabled() || !isQinShiTombSkillEffectName( baseName ))
+			) {
 				continue;
 			}
 		}
-		// Native sub_9169d0 resolves the authored name; it is not restricted to
+		// Native GlobalDataManager_FindOrRegisterSkillIdByName resolves the authored name; it is not restricted to
 		// the player SKILL_ namespace. MSKILL_ and PSKILL_ rows share this table.
 		if ( !baseName ) continue;
 		// Native 0x91def3..0x91df0a resolves each comma token through the
@@ -317,7 +350,7 @@ export function parseSkillAniSet( skillEffectPath ) {
 			arrowForceEffectPath: optionalResourcePath( c[ANI_COL.arrowForceEffect] ),
 			hideWeapon: Number( c[ANI_COL.hideWeapon] ) || 0,
 			spineAimAxis: spineAimAxis( baseName, c[ANI_COL.spineAimAxis] ),
-			// sub_91dae0 @0x91e6f4 stores the final authored byte at record+0xbe.
+			// CSkillEffectManager_ParseSkillLightRecord @0x91e6f4 stores the final authored byte at record+0xbe.
 			// Single-projectile 8ddde0 snapshots that record into stage+0x1b4;
 			// 8d7fd0 uses +0xbe to gate the target's secondary action effect.
 			attackSkillFlagBe: Number( c[ANI_COL.attackSkillFlagBe] ) || 0
@@ -328,15 +361,30 @@ export function parseSkillAniSet( skillEffectPath ) {
 
 /*
 ================
+resolveSoundPublicPath
+
+Only publish sound handles backed by a native resource in the game tree.
+================
+*/
+function resolveSoundPublicPath( primitiveSoundFolder, soundPath ) {
+	if ( !soundPath ) return null;
+	const normalized = soundPath.replaceAll( "\\", "/" ).toLowerCase();
+	return buildGameTree().exists( `${primitiveSoundFolder}/${normalized}` ) ?
+		`/assets/audio/sfx/prim/snd/${normalized}` :
+		null;
+}
+
+/*
+================
 parseSkillEffectSet
 
- * Parse the native `skilleffectset` section through the folded sub_91e720
+ * Parse the native `skilleffectset` section through the folded CSkillEffectManager_ParseSkillEffectRecord
  * field reader.  The output map preserves file order because rows sharing one
  * SkillEffectID are ordered stages, not a last-write-wins table.
 ================
 */
-export function parseSkillEffectSet( skillEffectPath, primitiveSoundRoot = null ) {
-	const text = readSkillEffectSourceText( skillEffectPath );
+export function parseSkillEffectSet( gamePath, primitiveSoundFolder = null ) {
+	const text = readSkillEffectSourceText( gamePath );
 	const out = new Map();
 	let inSection = false;
 	for ( const line of text.split( /\r?\n/ ) ) {
@@ -351,23 +399,9 @@ export function parseSkillEffectSet( skillEffectPath, primitiveSoundRoot = null 
 		if ( columns.length < 28 || !columns[1] ) continue;
 		const record = SkillEffectSet_ParseRow( columns );
 		if ( !record.skillEffectId ) continue;
-		if ( primitiveSoundRoot ) {
-			/*
-		================
-		resolveSoundPublicPath
-
-		Only publish sound handles backed by an extracted native resource.
-		================
-		*/
-			const resolveSoundPublicPath = ( soundPath ) => {
-				if ( !soundPath ) return null;
-				const normalized = soundPath.replaceAll( "\\", "/" ).toLowerCase();
-				return fs.existsSync( path.join( primitiveSoundRoot, ...normalized.split( "/" ) ) ) ?
-					`/assets/audio/sfx/prim/snd/${normalized}` :
-					null;
-			};
-			record.soundBeginPublicPath = resolveSoundPublicPath( record.soundBegin );
-			record.soundEndPublicPath = resolveSoundPublicPath( record.soundEnd );
+		if ( primitiveSoundFolder ) {
+			record.soundBeginPublicPath = resolveSoundPublicPath( primitiveSoundFolder, record.soundBegin );
+			record.soundEndPublicPath = resolveSoundPublicPath( primitiveSoundFolder, record.soundEnd );
 		}
 		const rows = out.get( record.skillEffectId ) ?? [];
 		rows.push( record );
@@ -507,7 +541,7 @@ function spineAimRecord( axis, authoredStages ) {
 ================
 deriveTargetResultCapacity
 
- * Reproduce sub_916aa0's post-load damage-stage census for
+ * Reproduce GlobalEffectManager_ValidateDamageEffectEntry's post-load damage-stage census for
  * CIDecoSkillRecord+0x3e. Retail scans animation phases 0..9, rejects more
  * than one damage row in any phase, then stores the total in one byte.
 ================
@@ -536,8 +570,8 @@ loadSkillDataRows
 Retain both authored names: player ranks and monster skills join differently.
 ================
 */
-export function loadSkillDataRows( textdataDir ) {
-	const files = listTextDataShardNamesSync( textdataDir, /^skilldata_\d+\.txt$/i );
+export function loadSkillDataRows( folder = TEXTDATA_FOLDER ) {
+	const files = listGameTextDataShards( folder, /^skilldata_\d+\.txt$/i );
 	const rows = [];
 	const pushCols = ( c ) => {
 		const name = c[SKILLDATA_COL_LEVEL_NAME];
@@ -553,13 +587,13 @@ export function loadSkillDataRows( textdataDir ) {
 		} );
 	};
 	for ( const file of files ) {
-		for ( const line of readTextDataLinesSync( path.join( textdataDir, file ) ) ) {
+		for ( const line of readGameTextDataLines( `${folder}/${file}` ) ) {
 			pushCols( tabCols( line ) );
 		}
 	}
 	// Port-only, not native: append the Qin-Shi Emperor Tomb skilldata overlay
 	// when SRO_QINSHI_TOMB is on, matching monster.WithQinShiTomb on the server.
-	if ( qinshiTombEnabled() ) {
+	if ( qinshiTombCombatEnabled() ) {
 		for ( const c of loadQinShiTombSkillRows().rows ) {
 			pushCols( c );
 		}
@@ -613,20 +647,20 @@ buildEffectRecordTable
 ================
 */
 export function buildEffectRecordTable(
-	textdataDir,
-	skillEffectPath,
-	primitiveSoundRoot = null,
-	clientSkillEffectPath = null
+	folder = TEXTDATA_FOLDER,
+	skillEffectGamePath,
+	primitiveSoundFolder = null,
+	clientSkillEffectGamePath = null
 ) {
-	const aniSets = parseSkillAniSet( skillEffectPath );
-	const parsedEffectSets = parseSkillEffectSet( skillEffectPath, primitiveSoundRoot );
-	const effectSets = clientSkillEffectPath ?
+	const aniSets = parseSkillAniSet( skillEffectGamePath );
+	const parsedEffectSets = parseSkillEffectSet( skillEffectGamePath, primitiveSoundFolder );
+	const effectSets = clientSkillEffectGamePath ?
 		adaptSkillEffectSetsToClientNative(
 			parsedEffectSets,
-			parseSkillEffectSet( clientSkillEffectPath )
+			parseSkillEffectSet( clientSkillEffectGamePath )
 		) :
 		parsedEffectSets;
-	const rows = loadSkillDataRows( textdataDir );
+	const rows = loadSkillDataRows( folder );
 	const table = {};
 	let matched = 0;
 	let builtinRegistered = 0;
@@ -639,7 +673,7 @@ export function buildEffectRecordTable(
   ================
   */
 	const addRecord = ( id, ani, destination = table ) => {
-		// Native sub_91dae0 appends every comma-separated ANI_* token into one
+		// Native CSkillEffectManager_ParseSkillLightRecord appends every comma-separated ANI_* token into one
 		// of six fixed four-word tables.  At 0x91defd it reads the table's byte
 		// count from record+0x08[index], writes the next u16 at
 		// record+0x0e + (index * 4 + count) * 2, then increments that SAME count
@@ -725,7 +759,7 @@ export function buildEffectRecordTable(
 		addRecord( row.id, ani );
 	}
 
-	// sub_bbeab0 registers these names before sub_91e720 parses
+	// StaticInit_RegisterSkillEffectNames registers these names before CSkillEffectManager_ParseSkillEffectRecord parses
 	// skilleffectset. They do not have positive SkillData rows, so joining only
 	// through SkillData silently dropped the complete SYSTEM_* record family.
 	// A registered name without a v1.150 skillaniset row remains absent, just

@@ -11,13 +11,29 @@ structures in _SiegeFortressStruct and installs new ones through
 _SiegeFortressStructInsert; nothing in the server creates a fortress's
 first structures, which a new shard's database holds.
 
+The Forgotten World's gate zones use the same table and spawn path
+(forgotten-world-triggers-v1188.md claim 5): their Param1 is the OBJECT
+kind 4 and their world is INS_GOD_*. Only with SRO_FORGOTTEN_WORLD_ENTRY
+on do they join; each new layer then stands its gates closed until a
+trigger switches one on.
+
 INFERENCE: a fresh shard's fortress holds, on every placed zone of kinds 1
 (fort stone, guard towers) and 3 (gates), that zone's default structure.
 Kind 2 zones (barricades) are nests that start vacant: a barricade stands
-there only once construction (0x71E1 action 0x0A) places it. A default
-whose record has no hit points (the _00 defensive sites) is an unbuilt site,
-not a live object. Each structure is one ordinary population nest of its
-fortress world: one instance, no respawn, never roaming.
+there only once construction (0x71E1 action 0x0A) or the barricade manual
+places it. The defensive positions and headquarters sites stand from the
+start as their level-0 bases (the _00 records, no hit points): the v1.188
+shard registers each with HP 0 and its spawn pass tests no hit points. An
+upgrade or a camp manual replaces the base (action/fortress_upgrade.go,
+action/siege_manual.go). A zone objectstring does not place spawns
+nothing, as natively (INFERENCE: the server holds no "_R0" string, so it
+places a zone by its exact objectstring name), and Jangan's DEFENSIVE_01..06 are placed only as retired *_R0 rows (object
+id 0xffffffff, a name no zone carries) and DEFENSIVE_17 not at all, so the
+v1.188 spawn pass drops those rows on its position check. A nest whose
+default is a camp rather than a base (no shipped data) still starts
+vacant. Each structure is one ordinary
+population nest of its fortress world: one instance, no respawn, never
+roaming.
 
 ===========================================================================
 */
@@ -26,12 +42,15 @@ package enterworld
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/temple"
 )
 
 const (
@@ -40,6 +59,23 @@ const (
 	eventZoneBuilt     = "1"
 	eventZoneBarricade = "2"
 	eventZoneGate      = "3"
+	// eventZoneGodObject is the Forgotten World gates' OBJECT kind (the
+	// zone's _RefEventZone Param1; forgotten-world-triggers-v1188.md claim 5).
+	eventZoneGodObject = "4"
+	// structureKindHeadquarters is a structure's TypeID4 for a camp and its
+	// site (the server's headquarters type test: 1/2/5/5).
+	structureKindHeadquarters = 5
+	// structureYawToHeading turns a zone's objectstring yaw (the map
+	// editor's yaw: o2 places the same BSR, big_gate_ja.bsr, at
+	// STRUCTURE_POS_JA_GATE_01 with yaw 0) into the wire bearing. The
+	// client adds a quarter turn to every spawn heading
+	// (spawn pose parse, client 853012 -> 8535A0), so the
+	// bearing is the yaw less a quarter turn, as the server's own facing
+	// codec writes it (simulation.HeadingFromMovement).
+	structureYawToHeading = -math.Pi / 2
+	// headingWordsPerTurn is the full circle of Tab_RefNest.wInitialDir
+	// (monster.InitialDirRadians divides by it).
+	headingWordsPerTurn = 65535
 )
 
 /*
@@ -55,6 +91,46 @@ type structureZone struct {
 	X        float64 `json:"x"`
 	Y        float64 `json:"y"`
 	Z        float64 `json:"z"`
+	// Yaw is the objectstring yaw in radians, the native server's spawn
+	// angle for the structure.
+	Yaw float64 `json:"yaw"`
+}
+
+/*
+================
+structureInitialDir
+
+The nest heading word that makes the client draw the structure at its
+zone's yaw, the way the map editor placed it. INFERENCE: the native
+server's own yaw-to-word step was not traced; the result is what the
+client's quarter turn needs to land on the editor's placement.
+================
+*/
+func structureInitialDir(yaw float64) uint16 {
+	turn := math.Mod(yaw+structureYawToHeading, 2*math.Pi)
+	if turn < 0 {
+		turn += 2 * math.Pi
+	}
+	return uint16(int64(math.Round(turn/(2*math.Pi)*headingWordsPerTurn)) % headingWordsPerTurn)
+}
+
+/*
+================
+switchedOffFortressWorlds
+
+The siege worlds (gameworlddata codenames) whose fortress switch is off
+(#5322, port-only): their structures do not stand. A siege world names
+its fortress in its first string column, as Authority.ForWorld reads it.
+================
+*/
+func switchedOffFortressWorlds() map[string]bool {
+	off := map[string]bool{}
+	for _, definition := range instance.Shipped() {
+		if definition.Siege() && !monster.FortressEnabled(definition.Strings[0]) {
+			off[definition.CodeName] = true
+		}
+	}
+	return off
 }
 
 /*
@@ -91,35 +167,102 @@ func appendFortressStructures(template monster.Template, textdataDir, zonesPath 
 			refs[ref.Codename] = ref
 		}
 	}
+	camps := headquartersCamps(textdataDir, refs)
+	templeGateZones := template.TempleTriggers != nil
+	off := switchedOffFortressWorlds()
 	var nests []monster.NestRow
 	for _, row := range ReadTextdataFile(filepath.Join(textdataDir, "eventzonedata.txt")) {
-		if len(row) < 11 || row[0] != "1" || (row[4] != eventZoneBuilt && row[4] != eventZoneBarricade && row[4] != eventZoneGate) {
+		if len(row) < 11 || row[0] != "1" {
 			continue
 		}
 		world := strings.TrimSpace(row[10])
-		if !strings.HasPrefix(world, "INS_FORT_") {
+		zoneName := strings.TrimSpace(row[2])
+		godZone := templeGateZones && row[4] == eventZoneGodObject && strings.HasPrefix(zoneName, "POS_STRUCTURE_GOD_")
+		if !godZone && (row[4] != eventZoneBuilt && row[4] != eventZoneBarricade && row[4] != eventZoneGate) {
 			continue
 		}
-		zone, ok := placed[strings.TrimSpace(row[2])]
+		if !godZone && (!strings.HasPrefix(world, "INS_FORT_") || off[world]) {
+			continue
+		}
+		zone, ok := placed[zoneName]
 		if !ok {
+			if godZone {
+				return monster.Template{}, fmt.Errorf("temple gate zone %q has no objectstring placement (rebuild the server game data)", zoneName)
+			}
 			continue
 		}
 		ref, ok := refs[strings.TrimSpace(row[9])]
-		if !ok || ref.MaxHP == 0 {
+		camp, campSite := camps[strings.TrimSpace(row[9])]
+		campSite = campSite && !ok && !godZone
+		if campSite {
+			ref, ok = camp, true
+		}
+		// A built zone's level-0 structure has no hit points and still
+		// stands: the v1.188 shard registers every defensive position and
+		// headquarters site of a fortress with HP 0 (_SiegeFortressStruct)
+		// and SpawnRegisteredStructures spawns each row with no HP test.
+		if !ok || ref.MaxHP == 0 && row[4] != eventZoneBuilt {
+			if godZone {
+				return monster.Template{}, fmt.Errorf("temple gate zone %q names missing structure %q", zoneName, row[9])
+			}
 			continue
 		}
 		id, err := strconv.ParseUint(row[1], 10, 32)
 		if err != nil || id == 0 {
-			return monster.Template{}, fmt.Errorf("fortress structures: event zone %q has no id", row[2])
+			return monster.Template{}, fmt.Errorf("fortress structures: event zone %q has no id", zoneName)
 		}
-		nests = append(nests, monster.NestRow{
-			WorldCode:     world,
-			SpawnPoint:    monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: zone.RegionID, X: zone.X, Y: zone.Y, Z: zone.Z},
-			PolicyPinned:  true,
-			MaxCount:      1,
-			EventStructID: uint32(id),
-			StartVacant:   row[4] == eventZoneBarricade,
-		})
+		nest := func(worldCode string) monster.NestRow {
+			return monster.NestRow{
+				WorldCode:     worldCode,
+				SpawnPoint:    monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: zone.RegionID, X: zone.X, Y: zone.Y, Z: zone.Z},
+				InitialDir:    structureInitialDir(zone.Yaw),
+				PolicyPinned:  true,
+				MaxCount:      1,
+				EventStructID: uint32(id),
+				StartVacant:   !godZone && (row[4] == eventZoneBarricade || campSite),
+			}
+		}
+		if godZone {
+			// The gate rows' world column is "xxx": the worlds come from the
+			// triggers that switch the zone, not from eventzonedata
+			// (forgotten-world-triggers-v1188.md claim 5). Tier worlds share
+			// geography, so one zone can stand in several worlds.
+			worlds := template.TempleTriggers.WorldsForZone(zoneName)
+			if len(worlds) == 0 {
+				return monster.Template{}, fmt.Errorf("temple gate zone %q is switched by no world trigger", zoneName)
+			}
+			for _, worldID := range worlds {
+				code, known := temple.CodeName(worldID)
+				if !known {
+					return monster.Template{}, fmt.Errorf("temple gate zone %q names unknown world %d", zoneName, worldID)
+				}
+				nests = append(nests, nest(code))
+			}
+			continue
+		}
+		nests = append(nests, nest(world))
 	}
 	return template.WithAdditionalNests(nests), nil
+}
+
+/*
+================
+headquartersCamps
+
+Each headquarters site's camp: the first target its siegestructupgradedata
+row names, when that is a headquarters structure.
+================
+*/
+func headquartersCamps(textdataDir string, refs map[string]monster.MonsterRef) map[string]monster.MonsterRef {
+	camps := map[string]monster.MonsterRef{}
+	for _, row := range ReadTextdataFile(filepath.Join(textdataDir, structureUpgradeFile)) {
+		if len(row) <= structureUpgradeTargetColumn || row[0] != "1" {
+			continue
+		}
+		camp, ok := refs[strings.TrimSpace(row[structureUpgradeTargetColumn])]
+		if ok && camp.TypeID4 == structureKindHeadquarters {
+			camps[strings.TrimSpace(row[1])] = camp
+		}
+	}
+	return camps
 }

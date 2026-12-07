@@ -15,6 +15,7 @@ import {
 } from "../../apps/client-next/src/engine/foundation/release/protocol.ts";
 
 import { readFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 import { assertCharacterAllowed } from "./probeCharacter.mjs";
@@ -159,7 +160,62 @@ async function fetchJson( url, init ) {
 
 /*
 ================
+postJsonFrom
+
+POSTs body as JSON from a chosen loopback source address. The Agent paces
+logins per client address (login_limiter.go: a burst of ten, then one
+every six seconds), and in production each player arrives from its own;
+a probe crowd logging in many accounts gives each its own 127/8 source,
+as sro-loadtest's bots do (target.go botSourceIP): a real network
+identity per player, not a forged header. fetch cannot bind a source
+address, so this one request goes through node:http.
+================
+*/
+export function postJsonFrom( url, body, sourceAddress ) {
+	const payload = JSON.stringify( body );
+	const headers = Object.fromEntries( declared( { "content-type": "application/json" } ) );
+	return new Promise( ( resolve, reject ) => {
+		const outgoing = httpRequest( url, { method: "POST", headers, localAddress: sourceAddress }, response => {
+			let text = "";
+			response.setEncoding( "utf8" );
+			response.on( "data", chunk => text += chunk );
+			response.on( "end", () => settleJson( { url, response, text, resolve, reject } ) );
+		} );
+		outgoing.on( "error", reject );
+		outgoing.end( payload );
+	} );
+}
+
+/*
+================
+settleJson
+
+postJsonFrom's answer: the parsed body, or the same ProbeSessionHttpError
+fetchJson throws for a refusal.
+================
+*/
+function settleJson( { url, response, text, resolve, reject } ) {
+	let body = null;
+	try {
+		body = JSON.parse( text );
+	} catch {
+		body = null;
+	}
+	if ( response.statusCode >= 200 && response.statusCode < 300 ) {
+		resolve( body );
+		return;
+	}
+	reject(
+		new ProbeSessionHttpError( String( url ), response.statusCode, body, response.headers["retry-after"] ?? null )
+	);
+}
+
+/*
+================
 openProbeAgentSession
+
+options.sourceAddress, when given, is the loopback address the login is
+sent from (postJsonFrom); every other request is an ordinary fetch.
 ================
 */
 export async function openProbeAgentSession( options = {} ) {
@@ -176,15 +232,14 @@ export async function openProbeAgentSession( options = {} ) {
 		throw new Error( `probe shard "${divisionId}" is absent or not operating` );
 	}
 
-	const body = await fetchJson( probeAgentUrl( "/title/login" ), {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify( {
-			id: loginId,
-			password: loginPassword,
-			serverId: divisionId
-		} )
-	} );
+	const login = { id: loginId, password: loginPassword, serverId: divisionId };
+	const body = options.sourceAddress ?
+		await postJsonFrom( probeAgentUrl( "/title/login" ), login, options.sourceAddress ) :
+		await fetchJson( probeAgentUrl( "/title/login" ), {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify( login )
+		} );
 	const session = validateProbeSessionRoute( body, divisionId );
 	return {
 		...session,

@@ -23,7 +23,7 @@ import (
 // W3 base falsifiers for the 0x745A object select/interact handler; W5
 // extends, and the NPC-select lane appends the 0xB45A emission pins. The
 // wire bytes are the client contract: exactly [u32le gid] (native
-// NPC-click trace body 41 0D 03 00, and the sub_692ba0 4-byte append).
+// NPC-click trace body 41 0D 03 00, and the client 692BA0 4-byte append).
 // The live roster-NPC grant answers the 0xB45A talk grant (hand-rolled
 // oracle bytes below); player and ground grants and every refusal stay
 // frameless - see the select.go package comment.
@@ -226,7 +226,7 @@ func TestObjectSelectMonsterGrantCarriesCurrentHPAndEnforcesViewerScope(t *testi
 TestObjectSelectRefusesMalformedSilentlyAndAnswersUnknown
 
 A malformed body stays silent. A well-formed gid that resolves to nothing
-gets 50FE50's answer, [2][3]: without it the client held its selection
+gets the reference server's answer, [2][3]: without it the client held its selection
 pending until the reply timeout, with no target window and a dead X.
 ================
 */
@@ -463,7 +463,7 @@ func b45aGrantOracle(gid, flags uint32) []byte {
 // talk window opens from: the live roster-NPC grant carries exactly one
 // 0xB45A frame whose bytes match the hand-rolled oracle - NPC_EU_SMITH's
 // word is 0x8000000B: shop, talk, repair and the smith avatar magic grant
-// (4C6350 option 0x20; 75AE50 dispatches the client grant window).
+// (service option 0x20; 75AE50 dispatches the client grant window).
 /*
 ================
 TestObjectSelectNpcGrantAnswersTheTalkGrant
@@ -493,6 +493,49 @@ func TestObjectSelectNpcGrantAnswersTheTalkGrant(t *testing.T) {
 	// The grant still records the selection (guild create reads it).
 	if gid, ok := rt.Selected.Get(testDivision, character.Name); !ok || gid != npcGid {
 		t.Errorf("selection store = %d/%v, want %d recorded", gid, ok, npcGid)
+	}
+}
+
+/*
+================
+TestCharacterInNpcConversationTracksTheTalkSelection
+
+The give-up door's conversation fact: nothing selected is no
+conversation, a granted NPC selection is one (it opens the talk
+pane and outlives a base-speech answer), a selected player is not,
+and a live dialog choice is one until it clears.
+================
+*/
+func TestCharacterInNpcConversationTracksTheTalkSelection(t *testing.T) {
+	character := testCharacter()
+	rt := selectTestRuntime(character)
+	setSelectCharacters(t, rt, enterworld.StaticCharacterSource{testDivision: {character}})
+	rt.NpcSpawn = enterworld.NpcSpawnConfig{Enabled: true, AtPlayer: true}
+
+	if rt.CharacterInNpcConversation(testDivision, character) {
+		t.Fatal("nothing selected, yet in an NPC conversation")
+	}
+	npcGid := rt.NpcRoster[0].ObjectID
+	if outcome := rt.HandleObjectSelect(testDivision, character, selectBody(npcGid)); outcome.Refusal != "" {
+		t.Fatalf("NPC grant refused: %s", outcome.Refusal)
+	}
+	if !rt.CharacterInNpcConversation(testDivision, character) {
+		t.Fatal("a selected NPC is an open conversation")
+	}
+	self := enterworld.ObjectIDForCharacter(character)
+	if outcome := rt.HandleObjectSelect(testDivision, character, selectBody(self)); outcome.Refusal != "" {
+		t.Fatalf("self grant refused: %s", outcome.Refusal)
+	}
+	if rt.CharacterInNpcConversation(testDivision, character) {
+		t.Fatal("a selected player is not an NPC conversation")
+	}
+	rt.NpcDialogs.Put(testDivision, character.Name, npcDialogSession{NpcGID: npcGid, Stage: npcDialogOptions})
+	if !rt.CharacterInNpcConversation(testDivision, character) {
+		t.Fatal("a live dialog choice is an open conversation")
+	}
+	rt.NpcDialogs.Clear(testDivision, character.Name)
+	if rt.CharacterInNpcConversation(testDivision, character) {
+		t.Fatal("the conversation survived its dialog clearing")
 	}
 }
 

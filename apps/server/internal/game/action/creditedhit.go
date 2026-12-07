@@ -55,13 +55,13 @@ commitCompanionCreditedMonsterHit
 
 commitCreditedMonsterHit for a hit a pet or COS landed in its owner's name
 (the port-only pet shield and wolf hunt bursts): the owner keeps the
-rewards, but a fatal one is a companion kill, which credits no quest and
+rewards and the pet takes the threat, but a fatal one is a companion kill, which credits no quest and
 no job EXP (reward_group.go).
 ================
 */
-func (rt *Runtime) commitCompanionCreditedMonsterHit(division string, c, snapshot *enterworld.Character, row enterworld.SkillRow, target monster.Instance, formula combat.Result, reason string, now int64) (creditedMonsterHit, bool) {
+func (rt *Runtime) commitCompanionCreditedMonsterHit(division string, c, snapshot *enterworld.Character, attacker uint32, row enterworld.SkillRow, target monster.Instance, formula combat.Result, reason string, now int64) (creditedMonsterHit, bool) {
 	return rt.commitCredited(creditedHitRequest{division: division, c: c, snapshot: snapshot, row: row, target: target,
-		formula: formula, reason: reason, now: now, companion: true})
+		formula: formula, reason: reason, now: now, companion: true, attacker: attacker})
 }
 
 /*
@@ -79,6 +79,7 @@ type creditedHitRequest struct {
 	now         int64
 	// companion: a pet or COS landed the hit in c's name.
 	companion bool
+	attacker  uint32
 }
 
 /*
@@ -93,14 +94,31 @@ func (rt *Runtime) commitCredited(in creditedHitRequest) (creditedMonsterHit, bo
 	if !ok {
 		return hit, false
 	}
-	roster := rt.monsterRewardRoster(division, c, now)
-	roster.companionKill = in.companion
+	// The roster serves a kill and nothing else: the deferred door's
+	// participant list for a hit that can kill, and the settlement when
+	// one lands. A surviving hit reads none of it, so the whole-division
+	// build waits until a kill is possible (#2030); a hit planned short
+	// of lethal that still kills builds it at the fatal impact, outside
+	// any door, as the build has always run.
+	// The flag is copied out: a closure reading in.companion would move
+	// the whole input to the heap on every hit, surviving or not.
+	companionKill := in.companion
+	rosterForKill := func() rewardRoster {
+		built := rt.monsterRewardRoster(division, c, now)
+		built.companionKill = companionKill
+		return built
+	}
+	var roster rewardRoster
+	haveRoster := false
 	commit := func() bool {
 		hit.impacts = rt.Monsters.ApplyDamageSequence(division, target.Gid, target.CurrentHP, plans)
 		if len(hit.impacts) == 0 {
 			return false
 		}
 		if hit.impacts[0].Fatal {
+			if !haveRoster {
+				roster, haveRoster = rosterForKill(), true
+			}
 			pose := monster.Pose{}
 			if mover, exists := rt.Monsters.Mover(division, target.Gid); exists {
 				pose = mover.LivePoseAt(now, nil)
@@ -111,6 +129,7 @@ func (rt *Runtime) commitCredited(in creditedHitRequest) (creditedMonsterHit, bo
 	}
 	committed := false
 	if plans[0].Damage >= target.CurrentHP {
+		roster, haveRoster = rosterForKill(), true
 		committed = rt.deps.UpdateManyDeferred(roster.characters, reason, commit)
 	} else {
 		committed = commit()
@@ -118,11 +137,16 @@ func (rt *Runtime) commitCredited(in creditedHitRequest) (creditedMonsterHit, bo
 	if !committed {
 		return hit, false
 	}
-	rt.commitSkillHostility(division, enterworld.ObjectIDForCharacter(c), target.Gid, row, hit.impacts, now)
-	if formula.Damage > 0 {
-		frames := rt.tailwindDamage(division, c, target.Gid, now)
-		rt.queueMonsterLegFrames([]simulation.DivisionFrames{{DivisionID: division, SourceGID: target.Gid, Frames: simFrames(frames)}})
+	// The hit's door has closed: a sharing kill's deferred fan-out
+	// runs now, before the settlement is published (#4883).
+	rt.settleQuestKillShares(division, &hit.settlement)
+	rt.trackAchievementKills(division, &hit.settlement)
+	rt.payNasrunUniqueHonor(c, &hit.settlement, now)
+	attacker := in.attacker
+	if attacker == 0 {
+		attacker = enterworld.ObjectIDForCharacter(c)
 	}
+	rt.commitSkillHostility(division, attacker, target.Gid, row, hit.impacts, now)
 	return hit, true
 }
 
@@ -136,6 +160,11 @@ and the other recipients' frames.
 ================
 */
 func (rt *Runtime) creditedHitResult(division string, target monster.Instance, hit creditedMonsterHit, public []wire.Frame, now int64) OpResult {
+	// Every credited lane publishes the status its hit landed here, after
+	// the lane's own frame: the result frames of a hawk strike, a pulse,
+	// a returned hit or a linked tick carry no status answer (#3680). A
+	// hit that landed none publishes nothing; a kill publishes no status.
+	public = append(public, rt.monsterImpactAbnormalFrames(division, target.Gid, hit.impacts)...)
 	if hit.impacts[0].Fatal {
 		public = append(public, monsterLifeDeadFrame(target.Gid))
 		public = append(public, rt.groundReferences(hit.settlement.drops)...)

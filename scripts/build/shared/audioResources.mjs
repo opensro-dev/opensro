@@ -4,39 +4,44 @@
 audioResources.mjs - native audio tables and sound resource publication
 
 Publishes music and sound effects with their authored selection and cadence
-fields. All copies use the shared public-tree writer.
+fields. The tables and sound effects are game files read through the game
+tree; the music is the converted MP3 on disk (#5300's open music question).
+All copies use the shared public-tree writer.
 
 ===========================================================================
 */
-import { copyIntoPublicTree } from "./publicWrite.mjs";
+import { copyIntoPublicTree, publishGameFile } from "./publicWrite.mjs";
 import { copyFile, mkdir, readdir, stat, readFile } from "node:fs/promises";
 import path from "node:path";
+import { extractedRoot, MUSIC_FOLDER, musicSourceRoots } from "../world/paths.mjs";
 
 import {
 	audioPublicRoot,
-	dataRoot,
-	exists,
-	musicSourceRoot,
+	DATA_FOLDER,
 	normalizeAssetPath,
-	readText,
-	resinfoDir,
+	readGameText,
+	RESINFO_FOLDER,
 	splitHierarchyTokens,
 	splitIndexedRowCells,
 	stripQuotes,
-	textDataDir,
+	TEXTDATA_FOLDER,
 	toGameRelative,
 	writeJson
 } from "./resourceIo.mjs";
 import { iterateTextDataLines } from "./textDataIo.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
+import { compareText } from "./textOrder.mjs";
 
-const effectEnvSndPath = path.join( textDataDir, "effectenvsnd.txt" );
-const effectSoundPath = path.join( textDataDir, "effectsound.txt" );
-const clientEffectSoundPath = path.join( resinfoDir, "effectsound.txt" );
-const regionInfoPath = path.join( textDataDir, "regioninfo.txt" );
+const effectEnvSndPath = `${TEXTDATA_FOLDER}/effectenvsnd.txt`;
+const effectSoundPath = `${TEXTDATA_FOLDER}/effectsound.txt`;
+const clientEffectSoundPath = `${RESINFO_FOLDER}/effectsound.txt`;
+const regionInfoPath = `${TEXTDATA_FOLDER}/regioninfo.txt`;
 // The textdata copy is authoritative for sounds, same as effectsound.txt: the
 // resinfo copy's skilleffectset sound set is a strict subset (measured
 // 2026-07-29: 35 unique wavs, all also present among textdata's 169).
-const skillEffectPath = path.join( textDataDir, "skilleffect.txt" );
+const skillEffectPath = `${TEXTDATA_FOLDER}/skilleffect.txt`;
+// The converted music's file type (prepare_client_music.py MUSIC_SUFFIX).
+const MUSIC_SUFFIX = ".mp3";
 /*
 ================
 buildAudioResources
@@ -77,31 +82,57 @@ export async function buildAudioResources() {
 }
 /*
 ================
+musicTracks
+
+The converted tracks by file name, from every music folder in order
+(paths.mjs musicSourceRoots: a variant's own tracks first, then the
+native client's): the first folder that holds a name supplies it.
+================
+*/
+async function musicTracks() {
+	const tracks = new Map();
+	for ( const root of musicSourceRoots ) {
+		const entries = await readdir( root, { withFileTypes: true } ).catch( () => [] );
+		for ( const entry of entries.filter( isMusicFile ) ) {
+			if ( !tracks.has( entry.name ) ) tracks.set( entry.name, path.join( root, entry.name ) );
+		}
+	}
+	return [ ...tracks ].sort( ( [a], [b] ) => compareText( a, b ) );
+}
+
+/*
+================
+isMusicFile
+================
+*/
+function isMusicFile( entry ) {
+	return entry.isFile() && path.extname( entry.name ).toLowerCase() === MUSIC_SUFFIX;
+}
+
+/*
+================
 buildAudioCatalog
+
+Each track is named as the game root's music folder holds it
+(extracted/Music_mp3/<name>), wherever the layered lookup found it.
 ================
 */
 async function buildAudioCatalog() {
 	const musicPublicRoot = path.join( audioPublicRoot, "music" );
 	await mkdir( musicPublicRoot, { recursive: true } );
+	const musicFolder = path.join( extractedRoot, MUSIC_FOLDER );
 
 	const musicByName = {};
 	const musicByOriginalName = {};
-	const entries = await readdir( musicSourceRoot, { withFileTypes: true } );
-
-	for ( const entry of entries ) {
-		if ( !entry.isFile() || path.extname( entry.name ).toLowerCase() !== ".mp3" ) {
-			continue;
-		}
-
-		const source = path.join( musicSourceRoot, entry.name );
-		const target = path.join( musicPublicRoot, entry.name );
+	for ( const [name, source] of await musicTracks() ) {
+		const target = path.join( musicPublicRoot, name );
 		await copyIntoPublicTree( source, target );
 
-		const normalizedMp3 = normalizeAudioFileName( entry.name );
+		const normalizedMp3 = normalizeAudioFileName( name );
 		const normalizedOgg = normalizedMp3.replace( /\.mp3$/, ".ogg" );
-		const publicPath = `/assets/audio/music/${entry.name}`;
+		const publicPath = `/assets/audio/music/${name}`;
 		const track = {
-			sourcePath: toGameRelative( source ),
+			sourcePath: toGameRelative( path.join( musicFolder, name ) ),
 			publicPath,
 			kind: "music",
 			codec: "mp3",
@@ -114,7 +145,7 @@ async function buildAudioCatalog() {
 	}
 
 	return {
-		sourcePath: toGameRelative( musicSourceRoot ),
+		sourcePath: toGameRelative( musicFolder ),
 		musicByName,
 		musicByOriginalName
 	};
@@ -135,7 +166,7 @@ buildEffectEnvSndCatalog
 ================
 */
 async function buildEffectEnvSndCatalog( copiedSfxAssets = null ) {
-	const raw = await readText( effectEnvSndPath );
+	const raw = await readGameText( effectEnvSndPath );
 	const profiles = [];
 	/** @type {EnvSoundProfile | null} */
 	let currentProfile = null;
@@ -204,7 +235,7 @@ async function buildEffectEnvSndCatalog( copiedSfxAssets = null ) {
 	const profilesByName = Object.fromEntries( profiles.map( ( profile ) => [ profile.name, profile ] ) );
 
 	return {
-		sourcePath: toGameRelative( effectEnvSndPath ),
+		sourcePath: effectEnvSndPath,
 		profiles,
 		profilesByName
 	};
@@ -220,7 +251,7 @@ buildEffectSoundCatalog
 ================
 */
 export async function buildEffectSoundCatalog( copiedSfxAssets = null ) {
-	const raw = await readText( effectSoundPath );
+	const raw = await readGameText( effectSoundPath );
 	const rules = [];
 	/** @type {Record<string, number[]>} */
 	const rulesByObjectHandle = {};
@@ -234,9 +265,9 @@ export async function buildEffectSoundCatalog( copiedSfxAssets = null ) {
 		ruleKeys
 	} );
 
-	if ( await exists( clientEffectSoundPath ) ) {
-		const clientRaw = await readText( clientEffectSoundPath );
-		supplementalSourcePaths.push( toGameRelative( clientEffectSoundPath ) );
+	if ( buildGameTree().exists( clientEffectSoundPath ) ) {
+		const clientRaw = await readGameText( clientEffectSoundPath );
+		supplementalSourcePaths.push( clientEffectSoundPath );
 		await appendEffectSoundRules( clientRaw, {
 			copiedSfxAssets,
 			includeRule: ( cells ) => normalizeEffectSoundKeyPart( cells[0] ?? "" ) === "UI",
@@ -248,7 +279,7 @@ export async function buildEffectSoundCatalog( copiedSfxAssets = null ) {
 	}
 
 	return {
-		sourcePath: toGameRelative( effectSoundPath ),
+		sourcePath: effectSoundPath,
 		supplementalSourcePaths,
 		rules,
 		rulesByObjectHandle
@@ -374,7 +405,7 @@ buildSkillEffectSoundCatalog
 ================
 */
 async function buildSkillEffectSoundCatalog( copiedSfxAssets = null ) {
-	const raw = await readText( skillEffectPath );
+	const raw = await readGameText( skillEffectPath );
 	/** @type {SkillEffectSoundEntry[]} */
 	const entries = [];
 	/** @type {Record<string, number[]>} */
@@ -417,7 +448,7 @@ async function buildSkillEffectSoundCatalog( copiedSfxAssets = null ) {
 	}
 
 	return {
-		sourcePath: toGameRelative( skillEffectPath ),
+		sourcePath: skillEffectPath,
 		entries,
 		entriesBySkillEffectId
 	};
@@ -452,7 +483,7 @@ async function resolveSkillEffectSound( cell, copiedSfxAssets ) {
  * @param {Set<string> | null} copiedSfxAssets copy ledger; pass null to only
  *   resolve the publicPath (existence check, no copy) for in-memory probes.
  * @returns {Promise<string | undefined>} undefined when the source wav is
- *   absent from the extract - callers ship no path rather than a broken one.
+ *   absent from Data - callers ship no path rather than a broken one.
  */
 /*
 ================
@@ -462,15 +493,15 @@ copySfxReference
 async function copySfxReference( sourcePath, copiedSfxAssets ) {
 	const normalized = normalizeAssetPath( sourcePath );
 	const publicPath = `/assets/audio/sfx/${normalized}`;
-	const source = path.join( dataRoot, normalized );
+	const source = `${DATA_FOLDER}/${normalized}`;
 	const target = path.join( audioPublicRoot, "sfx", normalized );
 
-	if ( !(await exists( source )) ) {
+	if ( !buildGameTree().exists( source ) ) {
 		return undefined;
 	}
 
 	if ( copiedSfxAssets && !copiedSfxAssets.has( publicPath ) ) {
-		await copyIntoPublicTree( source, target );
+		await publishGameFile( source, target );
 		copiedSfxAssets.add( publicPath );
 	}
 
@@ -483,10 +514,10 @@ buildRegionInfoCatalog
 ================
 */
 async function buildRegionInfoCatalog() {
-	const raw = await readText( regionInfoPath );
+	const raw = await readGameText( regionInfoPath );
 
 	return {
-		sourcePath: toGameRelative( regionInfoPath ),
+		sourcePath: regionInfoPath,
 		regions: parseRegionInfoRegions( raw )
 	};
 }

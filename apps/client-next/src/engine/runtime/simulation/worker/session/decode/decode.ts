@@ -15,6 +15,7 @@ as the world (SCharacterInfo_BuildDisplayActor -> CCObjCharacter_SetEquipSlotVis
 ===========================================================================
 */
 import type { CharacterItem, CharacterRecord, ServerRecord } from "@/engine/contracts/session";
+import { RENAME_CANCELLED_REASONS } from "@/engine/foundation/gameplay/name-change";
 
 // Roster contract 2: loadouts carry items, not presentation set keys.
 const CHARACTER_ROSTER_CONTRACT_VERSION = 2;
@@ -132,6 +133,12 @@ export function createSessionDecoder() {
 			deletionBlocker !== undefined &&
 			(typeof deletionBlocker !== "string" || !DELETION_BLOCKERS.includes( deletionBlocker ))
 		) throw Error( "Invalid deletion blocker" );
+		const renameCancelled = v.renameCancelled;
+		if (
+			renameCancelled !== undefined &&
+			(typeof renameCancelled !== "string" ||
+				!(RENAME_CANCELLED_REASONS as readonly string[]).includes( renameCancelled ))
+		) throw Error( "Invalid rename cancellation" );
 		const numeric: Record<string, number> = {};
 		for (
 			const key of [
@@ -148,7 +155,17 @@ export function createSessionDecoder() {
 				"maxMp"
 			]
 		) numeric[key] = integer( v[key] );
-		for ( const key of [ "bodyShapeByte", "experiencePercent", "skillPoints", "currentHp", "currentMp" ] ) {
+		for (
+			const key of [
+				"bodyShapeByte",
+				"experiencePercent",
+				"skillPoints",
+				"statPoints",
+				"regionId",
+				"currentHp",
+				"currentMp"
+			]
+		) {
 			if ( v[key] !== undefined ) numeric[key] = number( v[key] );
 		}
 		const height = number( loadout.heightScale ), volume = number( loadout.volumeScale );
@@ -156,11 +173,13 @@ export function createSessionDecoder() {
 		return Object.freeze( {
 			...numeric,
 			...(deletionBlocker !== undefined ? { deletionBlocker } : {}),
+			...(renameCancelled !== undefined ? { renameCancelled } : {}),
 			name: string( v.name ),
 			armorSelected: boolean( v.armorSelected ),
 			weaponSelected: boolean( v.weaponSelected ),
 			deletePending: boolean( v.deletePending ),
 			...(v.deleteReservedAt !== undefined ? { deleteReservedAt: string( v.deleteReservedAt ) } : {}),
+			...(v.deleteMaturesAt !== undefined ? { deleteMaturesAt: string( v.deleteMaturesAt ) } : {}),
 			visualLoadout: Object.freeze( {
 				modelCodename: string( loadout.modelCodename ),
 				animationSetName: string( loadout.animationSetName ),
@@ -185,6 +204,11 @@ export function createSessionDecoder() {
 					const v = object( item ), id = string( v.id );
 					if ( ids.has( id ) ) throw new Error( "Duplicate server identity" );
 					ids.add( id );
+					// Port-only, not native (#3925): only the port's own
+					// flag-on Agent marks a row; an absent mark is the native
+					// row. A marked row carries no transport URL at all -
+					// the one empty string this decoder admits.
+					const comingSoon = v.comingSoon === true;
 					return Object.freeze( {
 						id,
 						name: string( v.name ),
@@ -194,7 +218,8 @@ export function createSessionDecoder() {
 						nativeFarmId: integer( v.nativeFarmId ),
 						isTest: boolean( v.isTest ),
 						operating: boolean( v.operating ),
-						transportUrl: string( v.transportUrl )
+						comingSoon,
+						transportUrl: comingSoon && v.transportUrl === "" ? "" : string( v.transportUrl )
 					} );
 				} )
 			);
@@ -205,21 +230,32 @@ export function createSessionDecoder() {
 		roster
 		================
 		*/
-		roster( value: unknown ): readonly CharacterRecord[] {
+		roster( value: unknown ): {
+			readonly characters: readonly CharacterRecord[];
+			// The shard's port-only suit-look rules (SRO_JOB_SUIT_HIDES_ARMOR,
+			// SRO_MOONLIT_THIEF_SUIT), when it turned them on; absent is
+			// native. The dock dresses by them exactly as the world does.
+			readonly jobSuitHidesArmor: boolean;
+			readonly moonlitThiefSuit: boolean;
+		} {
 			const v = object( value );
 			if (
 				v.characterRosterContractVersion !== CHARACTER_ROSTER_CONTRACT_VERSION || v.action !== 2 ||
 				v.nativeResult !== 1
 			) throw new Error( "Unsupported character roster response" );
 			const ids = new Set<number>();
-			return Object.freeze(
-				array( v.characters ).map( row => {
-					const result = character( row );
-					if ( ids.has( result.id ) ) throw new Error( "Duplicate character identity" );
-					ids.add( result.id );
-					return result;
-				} )
-			);
+			return Object.freeze( {
+				characters: Object.freeze(
+					array( v.characters ).map( row => {
+						const result = character( row );
+						if ( ids.has( result.id ) ) throw new Error( "Duplicate character identity" );
+						ids.add( result.id );
+						return result;
+					} )
+				),
+				jobSuitHidesArmor: v.jobSuitHidesArmor === undefined ? false : boolean( v.jobSuitHidesArmor ),
+				moonlitThiefSuit: v.moonlitThiefSuit === undefined ? false : boolean( v.moonlitThiefSuit )
+			} );
 		}
 	};
 }

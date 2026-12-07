@@ -168,7 +168,7 @@ test("admission preserves pending CPU work and duplicate names never replace act
 	assert.equal( actual.admitClip( { ...added, name: old.name } ), false );
 	assert.equal( actual.revision(), revision );
 	assert.equal( actual.cpuEvaluations(), 0 );
-	assert.equal( actual.gpuSample()?.clip, old );
+	assert.equal( actual.gpuSample()?.layers[0]?.clip, old );
 	comparePose( actual, expected, model );
 	assert.equal( actual.cpuEvaluations(), 1 );
 	actual.evaluate( old.name, .8 );
@@ -181,10 +181,13 @@ test("an initially empty clip catalog admits its first animated branch", () => {
 	const actual = createCharacterPose( { ...model, clips: [] } );
 	const expected = createCharacterPose( { ...model, clips: [ added ] } );
 	actual.evaluate( "", 0 );
-	assert.throws( () => actual.evaluate( added.name, .5 ), /Missing animation/ );
+	// Before admission the clip is missing: it plays the rest pose and is
+	// reported, never thrown (missing-clip.test.mjs).
+	actual.evaluate( added.name, .5 );
+	assert.deepEqual( actual.takeMissingClips(), [ added.name ] );
 	assert.equal( actual.admitClip( added ), true );
 	actual.evaluate( added.name, .5, true, undefined, true );
 	expected.evaluate( added.name, .5 );
-	assert.equal( actual.gpuSample()?.clip, added );
+	assert.equal( actual.gpuSample()?.layers[0]?.clip, added );
 	comparePose( actual, expected, model );
 });

@@ -1,0 +1,344 @@
+/*
+===========================================================================
+
+world-camera.ts - the world camera's presentation
+
+Camera presentation is independent of asset transaction success. Each step
+the camera comes from one of three arms: the interface track's playback
+(waypoint-player.ts), the free-fly arm while its byte stands (free-fly.ts),
+or the follow camera behind the pose, its drawn distance gliding to the
+native wheel distance (camera-zoom-ease.ts) and offset by the scripted
+camera shakes (camera/camera.ts). The last applied camera is held: the
+free arm seeds from it and re-applies it until it moves.
+
+===========================================================================
+*/
+import type { Renderer } from "@/engine/contracts/runtime";
+import type { Pose } from "@/engine/contracts/gameplay";
+import type { CameraInput } from "@/engine/contracts/input";
+import type { FollowCameraTarget, WorldCamera } from "@/engine/contracts/scene";
+import type { PresentationRandom } from "@/engine/contracts/presentation-random";
+import type { CameraScript } from "@/engine/contracts/camera-script";
+import type { CameraWaypoint } from "@/engine/foundation/ui/camera-waypoints";
+import type { FreeCameraKeys } from "@/engine/foundation/rendering/free-camera";
+import { createZoomEase } from "@/engine/foundation/rendering/camera-zoom-ease";
+import {
+	cameraFieldOfViewRadians,
+	initialCameraFieldOfView,
+	initialCameraPitch,
+	initialCameraYaw
+} from "@/engine/foundation/rendering/camera-options";
+import { createCameraScripts } from "./camera/camera";
+import { createFreeFly, type FreeFlyView } from "./free-fly";
+import { type CameraWaypointSample, createWaypointPlayer } from "./waypoint-player";
+
+// The follow camera's distance before the input names one.
+const DEFAULT_FOLLOW_DISTANCE = 80;
+// The follow camera's eye height above the pose before the pitch lifts it.
+const FOLLOW_EYE_HEIGHT = 20;
+// Every world camera's clip planes.
+const CAMERA_NEAR = 1;
+const CAMERA_FAR = 3500;
+// The engine's basis: identity looks along -Z with +Y up (the follow
+// camera at yaw 0 sits at +Z behind its target).
+const FORWARD: readonly [number, number, number] = [ 0, 0, -1 ];
+const UP: readonly [number, number, number] = [ 0, 1, 0 ];
+
+/*
+================
+rotateWaypointVector
+
+A sampled orientation applied to a basis vector (v + 2 * q x (q x v +
+w * v) for the quaternion's vector part q): the aim the keyframe's
+quaternion describes.
+================
+*/
+function rotateWaypointVector(
+	orientation: { readonly x: number; readonly y: number; readonly z: number; readonly w: number; },
+	vector: readonly [number, number, number]
+): [number, number, number] {
+	const qx = orientation.x, qy = orientation.y, qz = orientation.z, qw = orientation.w;
+	const vx = vector[0], vy = vector[1], vz = vector[2];
+	// Inner cross q x v, then the full turn v + 2 * q x (inner + w * v).
+	const ix = qy * vz - qz * vy, iy = qz * vx - qx * vz, iz = qx * vy - qy * vx;
+	const tx = ix + qw * vx, ty = iy + qw * vy, tz = iz + qw * vz;
+	return [
+		vx + 2 * (qy * tz - qz * ty),
+		vy + 2 * (qz * tx - qx * tz),
+		vz + 2 * (qx * ty - qy * tx)
+	];
+}
+
+/*
+================
+CameraStep
+
+One step's inputs: the pose (null off the world), the camera input, the
+follow target (null freezes the follow), the dungeon block, the time and
+the scripted camera events.
+================
+*/
+export type CameraStep = {
+	pose: Pose | null;
+	camera?: CameraInput;
+	target?: FollowCameraTarget | null;
+	block?: number;
+	nowMs: number;
+	events: readonly CameraScript[];
+};
+
+/*
+================
+createWorldCamera
+================
+*/
+export function createWorldCamera( renderer: Renderer, random: PresentationRandom ) {
+	const scripts = createCameraScripts( random );
+	const zoomEase = createZoomEase();
+	const freeFly = createFreeFly();
+	const waypoints = createWaypointPlayer();
+	// Native UI construction resets App+0x38C (818790 via vtable+0x24).
+	// Asset resets reuse this runtime's UI and keep its committed projection.
+	let fieldOfView = initialCameraFieldOfView();
+	let dungeonBlock: number | undefined;
+	let lastCamera: WorldCamera | null = null;
+
+	/*
+	================
+	apply
+
+	camera is applied and held.
+	================
+	*/
+	function apply( camera: WorldCamera ) {
+		lastCamera = camera;
+		renderer.setWorldCamera( camera );
+	}
+
+	/*
+	================
+	waypointCamera
+
+	The sampled track pose as a camera: the final pose stays applied
+	(lastCamera holds it for the free-camera hold, as the 6900F8 tail
+	copies the camera back to +0x42C).
+	================
+	*/
+	function waypointCamera( pose: Pose, sample: CameraWaypointSample ): WorldCamera {
+		const forward = rotateWaypointVector( sample.orientation, FORWARD ), at = sample.position;
+		return {
+			dungeonBlock,
+			originRegion: pose.regionId,
+			eye: [ at.x, at.y, at.z ],
+			target: [ at.x + forward[0], at.y + forward[1], at.z + forward[2] ],
+			up: rotateWaypointVector( sample.orientation, UP ),
+			fov: fieldOfView,
+			near: CAMERA_NEAR,
+			far: CAMERA_FAR
+		};
+	}
+
+	/*
+	================
+	followCamera
+
+	The follow camera orbiting pose at the input's yaw, pitch and distance.
+	================
+	*/
+	function followCamera(
+		pose: Pose,
+		camera: CameraInput | undefined,
+		target: FollowCameraTarget | undefined,
+		offset: readonly [number, number]
+	): WorldCamera {
+		const yaw = camera?.yaw ?? initialCameraYaw(), pitch = camera?.pitch ?? initialCameraPitch();
+		const distance = camera?.distance ?? DEFAULT_FOLLOW_DISTANCE;
+		return {
+			dungeonBlock,
+			originRegion: pose.regionId,
+			follow: { yaw, pitch, distance, height: target?.height, mounted: target?.mounted, offset },
+			eye: [
+				pose.x + Math.sin( yaw ) * Math.cos( pitch ) * distance,
+				pose.y + FOLLOW_EYE_HEIGHT + Math.sin( pitch ) * distance,
+				pose.z + Math.cos( yaw ) * Math.cos( pitch ) * distance
+			],
+			target: [ pose.x, pose.y, pose.z ],
+			fov: fieldOfView,
+			near: CAMERA_NEAR,
+			far: CAMERA_FAR
+		};
+	}
+
+	/*
+	================
+	freeCamera
+
+	The moved rig's camera, without the follow: native skips the clamp
+	while the byte stands.
+	================
+	*/
+	function freeCamera( pose: Pose, seed: WorldCamera, view: FreeFlyView ): WorldCamera {
+		return {
+			dungeonBlock,
+			originRegion: seed.originRegion ?? pose.regionId,
+			eye: view.eye,
+			target: view.target,
+			up: view.up,
+			fov: fieldOfView,
+			near: CAMERA_NEAR,
+			far: CAMERA_FAR
+		};
+	}
+
+	/*
+	================
+	stepFreeFly
+
+	68FAD0 and 68F830 apply nothing while +0x3CE stands, so the player can
+	walk away from the camera; the free-fly arm (690146) moves it instead.
+	Until a key first moves the rig the last applied camera is re-applied
+	as it was, follow and all, so the renderer keeps resolving it the way
+	it drew it. A camera the clamp had pulled in therefore springs to the
+	eye the follow requested on that first move, since the port's clamp
+	lives in the renderer; native baked the clamped distance into +0x37C
+	before the byte stood. The byte can stand before any camera was
+	applied (the first frame): the live follow becomes the held camera.
+	================
+	*/
+	function stepFreeFly( pose: Pose, live: WorldCamera, nowMs: number ) {
+		const seed = lastCamera ??= live;
+		const view = freeFly.step( seed, nowMs );
+		if ( !view ) {
+			renderer.setWorldCamera( seed );
+			return;
+		}
+		apply( freeCamera( pose, seed, view ) );
+	}
+
+	/*
+	================
+	drawnInput
+
+	The camera input with its drawn distance, which glides to the native
+	wheel distance. The ease steps with every input, drawn or not.
+	================
+	*/
+	function drawnInput( input: CameraStep ): CameraInput | undefined {
+		if ( !input.camera ) return input.camera;
+		return { ...input.camera, distance: zoomEase.step( input.camera.distance, input.nowMs ) };
+	}
+
+	/*
+	================
+	follow
+
+	The follow camera behind the followed pose (the target's, else the
+	player's), or the free-fly arm while its byte stands.
+	================
+	*/
+	function follow(
+		pose: Pose,
+		input: CameraStep,
+		camera: CameraInput | undefined,
+		offset: readonly [number, number]
+	) {
+		const target = input.target ?? undefined, followed = target?.pose ?? pose;
+		const live = followCamera( followed, camera, target, offset );
+		if ( freeFly.active() ) stepFreeFly( followed, live, input.nowMs );
+		else apply( live );
+	}
+
+	/*
+	================
+	playWaypoints
+
+	While the play byte stands the player drives the camera and the follow
+	stays frozen (68F830 returns at once); the end clear inside it hands
+	the next step back to the follow. Playback writes the app camera itself
+	(6900F8 copies it back to +0x42C), so the free arm resumes from the
+	played pose. Returns whether it drove the camera.
+	================
+	*/
+	function playWaypoints( pose: Pose, nowMs: number ): boolean {
+		const sample = waypoints.step( nowMs );
+		if ( !sample ) return false;
+		apply( waypointCamera( pose, sample ) );
+		freeFly.forget();
+		return true;
+	}
+
+	/*
+	================
+	step
+
+	This step's camera: the track while it plays, else the follow unless
+	the target freezes it.
+	================
+	*/
+	function step( input: CameraStep ) {
+		dungeonBlock = input.block;
+		const offset = scripts.step( input.nowMs, input.events ), camera = drawnInput( input );
+		const pose = input.pose;
+		if ( !pose ) return;
+		if ( playWaypoints( pose, input.nowMs ) ) return;
+		if ( input.target !== null ) follow( pose, input, camera, offset );
+	}
+
+	return {
+		step,
+		/*
+		================
+		setFieldOfView
+
+		The GM console supplies the native command's bounded degree value.
+		The world camera owns its projection; no setting is sent to the
+		server.
+		================
+		*/
+		setFieldOfView( degrees: number ) {
+			fieldOfView = cameraFieldOfViewRadians( degrees );
+		},
+		setFree: ( free: boolean ) => freeFly.setFree( free ),
+		setFreeSpeed: ( speed: number ) => freeFly.setSpeed( speed ),
+		setFreeKeys: ( keys: FreeCameraKeys | null ) => freeFly.setKeys( keys ),
+		setWaypoints: ( keyframes: readonly CameraWaypoint[] ) => waypoints.setKeyframes( keyframes ),
+		setPlaying: ( playing: boolean ) => waypoints.setPlaying( playing ),
+		/*
+		================
+		setCollision
+
+		690C40 ids 118/119 (/colon, /coloff) write the interface byte +0x3CC.
+		Only the clamp consults it (68FAD0): set, the eye-to-target segment
+		is cast and a hit pulls the camera in; clear, the clamp takes its
+		no-hit arm. The follow (68F830) never reads the byte, so this only
+		forwards to the renderer, which owns the clamp.
+		================
+		*/
+		setCollision( collision: boolean ) {
+			renderer.setWorldCameraCollision( collision );
+		},
+		/*
+		================
+		pumpScripts
+
+		A0F567 pumps state timers before the process update (+2C), hence
+		before action callbacks can consume projectile/particle random draws.
+		================
+		*/
+		pumpScripts( nowMs: number ) {
+			scripts.step( nowMs, [] );
+		},
+		/*
+		================
+		reset
+		================
+		*/
+		reset() {
+			scripts.reset();
+			zoomEase.reset();
+		},
+		dispose: () => scripts.dispose()
+	};
+}
+
+export type WorldCameraPresentation = ReturnType<typeof createWorldCamera>;

@@ -23,6 +23,7 @@ const { uiPanels, panelCloseId, closedPanel } = await import( "../../src/engine/
 const { emptyStall, stallRequest } = await import( "../../src/engine/foundation/gameplay/stall.ts" );
 const { fortressPacket } = await import( "../../src/engine/foundation/gameplay/fortress.ts" );
 const { fortressProductionQuery } = await import( "../../src/engine/foundation/gameplay/fortress-production.ts" );
+const { academyBootstrap } = await import( "../../src/engine/foundation/gameplay/academy.ts" );
 
 const OFFICIAL = 17;
 // A type word isGlobalChatItem accepts (global-chat.ts): TID 3/3/5/2.
@@ -74,17 +75,12 @@ const OPENERS = {
 		f.ui.event( { kind: "activate", id: "open-window:Storage" } );
 	},
 	"Academy Matching"( f ) {
-		f.state.gameplay.academy = { member: false, rows: [], request: null, page: 0 };
+		f.state.gameplay.academy = academyBootstrap( { academyMember: false } );
 		f.ui.event( { kind: "activate", id: "open-window:Academy Matching" } );
 	},
 	"Academy honor"( f ) {
 		f.state.gameplay.academy = {
-			member: false,
-			rows: [],
-			request: null,
-			page: 0,
-			pages: 0,
-			result: null,
+			...academyBootstrap( { academyMember: false } ),
 			honorRanks: {
 				rows: [ { ranking: 1, rank: 1, name: "Mentor", level: 60, maxLevel: 80, graduates: 3, guild: "" } ],
 				sequence: 1
@@ -170,6 +166,50 @@ const OPENERS = {
 			service: { action: 0, result: 1, fortress: 1, taxRate: 10, gold: "1234" }
 		};
 	},
+	"Cave of Discipline"( f, step ) {
+		// The manager's cave row shows the window at once (#5880).
+		talkTo( f );
+		Object.assign( f.state.gameplay, {
+			fortress: {
+				...f.state.gameplay.fortress,
+				worldId: 7,
+				worlds: [ { id: 7, code: "FORTRESS_JANGAN" } ],
+				fortresses: [ { id: 1, code: "FORTRESS_JANGAN", nameStrId: "FORTRESS_NAME" } ],
+				wars: [],
+				registered: [],
+				serviceSequence: 0
+			}
+		} );
+		step();
+		f.ui.event( { kind: "activate", id: "npc-fortress-dungeon" } );
+		f.state.gameplay.fortress = {
+			...f.state.gameplay.fortress,
+			serviceSequence: 1,
+			service: { action: 0x1d, result: 1, creations: 0, dungeonOpen: false, freeAdmission: false }
+		};
+	},
+	"Fortress Introduction"( f, step ) {
+		// The manager's introduction row shows the window at once (#5341).
+		talkTo( f );
+		Object.assign( f.state.gameplay, {
+			fortress: {
+				...f.state.gameplay.fortress,
+				worldId: 7,
+				worlds: [ { id: 7, code: "FORTRESS_JANGAN" } ],
+				fortresses: [ { id: 1, code: "FORTRESS_JANGAN", nameStrId: "FORTRESS_NAME" } ],
+				wars: [],
+				registered: [],
+				serviceSequence: 0
+			}
+		} );
+		step();
+		f.ui.event( { kind: "activate", id: "npc-fortress-intro" } );
+		f.state.gameplay.fortress = {
+			...f.state.gameplay.fortress,
+			serviceSequence: 1,
+			service: { action: 0x19, result: 1, fortress: 1, introduction: "We hold this gate." }
+		};
+	},
 	"Fortress map"( f, step ) {
 		// The aide's structure row asks for the list; its answer opens the map
 		// (754A40 0x18 -> 5D22B0).
@@ -198,7 +238,15 @@ const OPENERS = {
 		talkTo( f );
 		Object.assign( f.state.gameplay, {
 			targetCapabilities: 0x4000000,
-			fortressForge: [ { refObjId: 9001, gold: 1, gp: 1, minutes: 1, staff: "trainer", name: "Cart" } ],
+			fortressForge: [ {
+				fortress: 1,
+				refObjId: 9001,
+				gold: 1,
+				gp: 1,
+				minutes: 1,
+				staff: "trainer",
+				name: "Cart"
+			} ],
 			fortress: {
 				...f.state.gameplay.fortress,
 				worldId: 7,
@@ -290,7 +338,10 @@ for ( const panel of [ ...uiPanels(), ...Object.keys( SERVICE_WINDOWS ) ] ) {
 			/** @type {import("../../src/engine/contracts/ui.ts").UiSemantics | null} */ presentation: null
 		};
 		const step = () => {
-			for ( let i = 0; i < 16; i++ ) seen.presentation = f.ui.step( f.state, now += 100 ) ?? seen.presentation;
+			// One step to the same endpoint: the fixture settles assets and
+			// the skill catalogue inside a step, so the old sixteen ticks
+			// only repainted the settled frame (#2932's party-matching cut).
+			seen.presentation = f.ui.step( f.state, now += 1600 ) ?? seen.presentation;
 		};
 		step();
 		const before = new Set( seen.presentation?.controls.map( control => control.id ) ?? [] );
@@ -314,6 +365,75 @@ for ( const panel of [ ...uiPanels(), ...Object.keys( SERVICE_WINDOWS ) ] ) {
 	});
 }
 
+/*
+================
+WARMTH_CONTENT
+
+The art a first open may still demand, named as content rather than
+chrome (#5467): item icons (the bag, COS and shop contents a window
+shows - they ride the item data, not the window), and the world map's
+town pages (each a separate picture a pick from the overview loads;
+the overview's tiles and markers are warm, hud/world-map.ts). Any
+other interface art first requested after a window opens is chrome
+that window forgot to declare (window-warm.ts WINDOW_WARM_ART).
+================
+*/
+const WARMTH_CONTENT = [
+	/^\/assets\/images\/Media_extracted\/icon\/item\//,
+	/^\/assets\/images\/Media_extracted\/interface\/worldmap\/map\/(?!map_world_\d+x\d+\.texture$)[^/]+\.texture$/
+];
+
+/*
+================
+LATER_ART_ON_OPEN
+
+Later-client art the default interface first requests when a window
+that borrows it opens (the Title window, #5856): later art is opt-in,
+so nothing requests it at world entry (interface-skin-ui.test.mjs), and
+the window's first open arms its index. Once armed, the art joins the
+warm set (ui.ts declareTitleWarmArt).
+================
+*/
+const LATER_ART_ON_OPEN = /^\/assets\/images\/v1696\//;
+
+test("every window's interface art is warm at world entry", t => {
+	const cold = [];
+	for ( const panel of [ ...uiPanels(), ...Object.keys( SERVICE_WINDOWS ) ] ) {
+		const f = uiFixture();
+		try {
+			let now = 0;
+			const step = () => f.ui.step( f.state, now += 1600 );
+			// Settle: the world-entry demand (HUD and guide warm sets, the
+			// declared window art) has all been requested.
+			let last = -1, stable = 0;
+			for ( let i = 0; i < 120 && stable < 3; i++ ) {
+				step();
+				if ( f.requested.length === last ) stable++;
+				else {
+					stable = 0;
+					last = f.requested.length;
+				}
+			}
+			const warm = new Set( f.requested );
+			const open = OPENERS[panel] ?? SERVICE_WINDOWS[panel] ??
+				(() => f.ui.event( { kind: "activate", id: "open-window:" + panel } ));
+			open( f, step );
+			step();
+			step();
+			step();
+			for ( const path of new Set( f.requested.filter( path => !warm.has( path ) ) ) ) {
+				if ( !path.endsWith( ".texture" ) ) continue;
+				if ( WARMTH_CONTENT.some( pattern => pattern.test( path ) ) ) continue;
+				if ( LATER_ART_ON_OPEN.test( path ) ) continue;
+				cold.push( `${panel}: ${path}` );
+			}
+		} finally {
+			f.dispose();
+		}
+	}
+	assert.deepEqual( cold, [], "interface art first demanded after a window opened:\n" + cold.join( "\n" ) );
+});
+
 test("the transport bag beside a shop closes the trade through its own control", t => {
 	const sent = [], f = uiFixture( command => sent.push( command ) );
 	t.after( () => f.dispose() );
@@ -324,7 +444,7 @@ test("the transport bag beside a shop closes the trade through its own control",
 		/** @type {import("../../src/engine/contracts/ui.ts").UiSemantics | null} */ presentation: null
 	};
 	const step = () => {
-		for ( let i = 0; i < 16; i++ ) seen.presentation = f.ui.step( f.state, now += 100 ) ?? seen.presentation;
+		seen.presentation = f.ui.step( f.state, now += 1600 ) ?? seen.presentation;
 	};
 	step();
 	tradeWithTransport( f );
@@ -343,6 +463,32 @@ test("the transport bag beside a shop closes the trade through its own control",
 		"both windows closed"
 	);
 });
+
+for ( const panel of [ "Storage", "Shop" ] ) {
+	test(`Escape on the ${panel} window ends the NPC interaction, as its close control does`, t => {
+		const sent = [], f = uiFixture( command => sent.push( command ) );
+		t.after( () => f.dispose() );
+		let now = 0;
+		const step = () => {
+			f.ui.step( f.state, now += 1600 );
+		};
+		step();
+		if ( panel === "Shop" ) tradeWithTransport( f );
+		else OPENERS.Storage( f, step );
+		step();
+		assert.equal( f.ui.stats().panel, panel, `the ${panel} window opened` );
+		sent.length = 0;
+		f.ui.event( { kind: "key", code: "Escape" } );
+		step();
+		assert.equal( f.ui.stats().panel, "", "Escape closed the window" );
+		// Without the release the worker keeps the NPC held and the player
+		// cannot move (a player report: closing the warehouse by Escape).
+		assert.ok(
+			sent.some( command => command.kind === "gameplay" && command.command.kind === "npc-close" ),
+			"Escape released the NPC"
+		);
+	});
+}
 
 /*
 ================
@@ -440,7 +586,7 @@ function scenario( open ) {
 			/** @type {import("../../src/engine/contracts/ui.ts").UiSemantics | null} */ presentation: null
 		};
 		const step = () => {
-			for ( let i = 0; i < 16; i++ ) seen.presentation = f.ui.step( f.state, now += 100 ) ?? seen.presentation;
+			seen.presentation = f.ui.step( f.state, now += 1600 ) ?? seen.presentation;
 		};
 		const check = () => {
 			step();
@@ -571,4 +717,43 @@ test("buying trade goods opens the deal box beside the shop and its transport", 
 			"beside the shop and its transport bag"
 		);
 	} );
+});
+
+test("F toggles the stall network through the worker, not a bare panel that never draws", t => {
+	const sent = [], f = uiFixture( command => sent.push( command ) );
+	t.after( () => f.dispose() );
+	let now = 0;
+	const step = () => f.ui.step( f.state, now += 1600 );
+	step();
+	const toggles = () =>
+		sent.filter( command => command.kind === "gameplay" && command.command.kind === "stall-network-open" )
+			.map( command => command.command.open );
+	f.ui.event( { kind: "key", code: "KeyF" } );
+	step();
+	assert.deepEqual( toggles(), [ true ], "F asks the worker to open the network" );
+	assert.notEqual( f.ui.stats().panel, "Stall network", "no bare panel sounds over an undrawn window" );
+	// The worker opened it: F again closes it the same way.
+	f.state.gameplay.stall = stallRequest( emptyStall(), { kind: "stall-network-open", open: true } ).state;
+	step();
+	f.ui.event( { kind: "key", code: "KeyF" } );
+	step();
+	assert.deepEqual( toggles(), [ true, false ] );
+});
+
+test("a windowBox window draws the shared frame ring, not a bare fill under its title", t => {
+	const f = uiFixture();
+	t.after( () => f.dispose() );
+	let now = 0;
+	const step = () => f.ui.step( f.state, now += 1600 );
+	const corners = () =>
+		(f.scenes.at( -1 )?.quads ?? []).filter( quad =>
+			String( quad.texture ).endsWith( "/mframe_wnd_left_up.texture" )
+		)
+			.length;
+	step();
+	const before = corners();
+	// The Event Calendar draws through windowBox alone, as the M window does.
+	f.ui.event( { kind: "activate", id: "open-window:Event Calendar" } );
+	step();
+	assert.ok( corners() > before, "the window's own frame corner is drawn" );
 });

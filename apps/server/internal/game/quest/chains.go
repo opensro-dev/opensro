@@ -62,10 +62,11 @@ func prerequisitesMet(c *enterworld.Character, def *Definition) bool {
 ================
 heldItemsMet
 
-9262A0 under flag 4: every RequiredHeldItems codename held at least once
-(CountItemByCodename > 0), and one of RequiredAnyHeldItems when listed.
-The count's location argument (2) is taken to mean the bag: inference, as
-every item these lists name is a quest item that only the bag holds.
+The server's prerequisite check under flag 4: every RequiredHeldItems
+codename held at least once (an item count above zero), and one of
+RequiredAnyHeldItems when listed. The count's location argument (2) is
+taken to mean the bag: inference, as every item these lists name is a
+quest item that only the bag holds.
 ================
 */
 func heldItemsMet(c *enterworld.Character, def *Definition) bool {
@@ -83,8 +84,8 @@ func heldItemsMet(c *enterworld.Character, def *Definition) bool {
 ================
 JobCondition
 
-9262A0 under flag 0x1000: byte +0x21 set requires the job state
-(CGObjPC_GetJobState 4DDC80, the worn suit's job, zero outside job mode)
+The prerequisite check under flag 0x1000: byte +0x21 set requires the job state
+(the server's player job state, the worn suit's job, zero outside job mode)
 to equal +0x20; clear, to differ from it. The trade quests require a
 dressed trader (1, set); Rahid 3 and 4 refuse a dressed thief (2, clear).
 ================
@@ -119,6 +120,30 @@ func admissionLevel(def *Definition) int64 {
 		return int64(def.MinLevel)
 	}
 	return int64(def.Level)
+}
+
+/*
+================
+CountAboveLevel
+
+How many of defs no character capped at limit can take, and the
+highest level any of them asks: the boot warning's count (#5013).
+Content above the max stays loaded; this only measures it, on the
+same admission level the quest offer checks.
+================
+*/
+func CountAboveLevel(defs []*Definition, limit int64) (int, int64) {
+	count, highest := 0, int64(0)
+	for _, def := range defs {
+		if def == nil {
+			continue
+		}
+		if level := admissionLevel(def); level > limit {
+			count++
+			highest = max(highest, level)
+		}
+	}
+	return count, highest
 }
 
 /*

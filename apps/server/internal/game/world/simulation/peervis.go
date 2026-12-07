@@ -12,6 +12,10 @@ import (
 	worldgeom "opensro.online/server/internal/game/world"
 )
 
+// itemReferenceOnceSpace is the high word of an item reference row's
+// OnceKey (ItemReferenceOnceKey); the low word is the item's RefObjID.
+const itemReferenceOnceSpace uint64 = 1 << 32
+
 // Peer visibility: the character-appearance / object-list lane that makes a
 // second connected character SPAWN as a CICUser on other clients.
 //
@@ -21,7 +25,7 @@ import (
 // leg pushes one 0x30D7 single-object spawn per (viewer, peer) pair when the
 // peer first becomes visible, and one 0x36AB despawn when the peer's session
 // leaves the division. The row bytes are the wire.PlayerSpawnRow layout,
-// which the client's REAL sub_86afb0 CICUser_DeserializeFull fold chain
+// which the client's REAL CICUser_DeserializeAppearanceSpawnData CICUser_DeserializeFull fold chain
 // parses field for field (proven end-to-end by the client parity harness).
 
 // PeerAppearance is the wire-visible appearance of one connected character,
@@ -39,35 +43,39 @@ type PeerAppearance struct {
 	Walk, Run   float32
 	ActionSpeed float32
 	// RefObjID is the character-model RefObjData id (character.ModelRef,
-	// the same record the local player resolves through sub_850c60).
+	// the same record the local player resolves through client CIGIDObject_ResolveRefObj).
 	RefObjID uint32
-	// Name is the character name (-> CICUser +0x108 via sub_4b1710).
+	// Name is the character name (-> CICUser +0x108 via CMsgStreamBuffer_ReadAsciiString).
 	Name string
-	// BodyShapeByte rides the sub_869110 lead byte into +0x758.
+	// BodyShapeByte rides the client CICUser_DeserializeSpawnTail lead byte into +0x758.
 	BodyShapeByte uint8
 	// JobType/JobGrade are a dressed job player's job and grade (+0x782 /
 	// +0x783); zero outside job mode.
-	JobType     uint8
-	JobGrade    uint8
+	JobType  uint8
+	JobGrade uint8
+	// TitleID is the worn character title (later-native, #3502): the
+	// title frame after the spawn row carries it (game/title), never
+	// the row itself, whose decoder is length-strict in older tabs.
+	TitleID     uint32
 	VisualFlags uint8
 	// Skin is the transform the player wears (RefObjID 0: none).
 	Skin wire.TransformSkin
 	// Equipment is the WORN set (equipment-band inventory slots), in slot
-	// order, for the sub_86afb0 equip loop.
+	// order, for the client CICUser_DeserializeAppearanceSpawnData equip loop.
 	Equipment []wire.PlayerEquipItem
 	// Avatars are the worn avatar dresses (the avatar inventory, socket
-	// order) for the @0x0086b0c7 avatar loop. Without them a peer who comes
+	// order) for the client @0x0086b0c7 avatar loop. Without them a peer who comes
 	// into view is drawn without its dress.
 	Avatars []wire.PlayerEquipItem
 	// GuildName/GuildID/GuildGrantName/CrestParam are the guild half of
-	// the sub_869df0 non-local tail, resolved from the store's guild door
+	// the client CICPlayer_DeserializeSpawnData non-local tail, resolved from the store's guild door
 	// (the same rows the 0x32C4 seed encodes) for guild members and left
 	// zero otherwise. A NON-EMPTY GuildName is what arms the client's
-	// sub_869810 BindGuild leg (@0x0086a242 tests the +0x7a8 wstring's
+	// client CICPlayer_BindCompanionOwner BindGuild leg (@0x0086a242 tests the +0x7a8 wstring's
 	// size field at +0x7bc), so crests and banner labels can resolve for
 	// peers at all; CrestParam is the wire crestParamA - the
 	// G{prefix}_{guildId}_{crestParamA}.crb filename parameter
-	// (sub_833d40 @0x833e42). AllianceID/AllianceCrest are params B/C: the
+	// (client CGuildCrestManager_UpdateCharacterCrests @0x833e42). AllianceID/AllianceCrest are params B/C: the
 	// peer guild's union and its emblem (the A{prefix}_{B}_{C}.crb file),
 	// zero outside a union.
 	GuildName      string
@@ -81,12 +89,12 @@ type PeerAppearance struct {
 	// StallDecoration is that stall's booth item (zero: the default stall).
 	StallDecoration uint32
 	// FortSiegeAuthority is the guild sub-block's trailing team byte
-	// (client sub_869df0 @0x0086a1b2 -> sub_869940 -> CICPlayer+0x7e0),
+	// (client CICPlayer_DeserializeSpawnData @0x0086a1b2 -> CICPlayer_SetFortressWarOfficerTitle -> CICPlayer+0x7e0),
 	// sourced from the member row's FortressRole - the SAME byte the
 	// 0x32C4 member loop carries at +0x5c for the local player. The
 	// six-mark fortress-war gate needs it in {1 Commander, 2 Deputy}.
 	FortSiegeAuthority uint8
-	// SpawnSkills is the peer's active effect list (85FB20), so a buff the
+	// SpawnSkills is the peer's active effect list (client 85FB20), so a buff the
 	// peer already had shows when it comes into view.
 	SpawnSkills []wire.SpawnSkillEntry
 }
@@ -180,99 +188,60 @@ func BuildPeerSpawnRow(appearance PeerAppearance, gid uint32, pose Spawn) []byte
 	return row.Encode()
 }
 
-// runPeerVisibility is the per-tick peer spawn/despawn leg. For every viewer
-// it shows other same-instance characters in interest exactly once
-// (0x30D7 at the peer's live pose), and despawns gids whose scope ended
-// (0x36AB, the same 4-byte gid wire the pickup path sends). The local player
-// is never pushed to itself - the client renders self on the local plane and
-// the remote view must never carry it (the wave-3 negative pin).
 /*
 ================
-runPeerVisibility
+ItemReferenceOnceKey
+
+The OnceKey (Frame.OnceKey) of an item's reference row. A client keeps
+every reference row until its next bootstrap (the client contract,
+core.ts: "References stay: a re-entry does not resend the item
+snapshot"), so a row crosses to a session once per scene, whichever
+producer sends it: a peer's equipment, a drop, an item use. The high
+word keeps item ids apart from any other keyed content.
 ================
 */
-func (t *Ticker) runPeerVisibility(state *divisionTickState, nowMs int64, sessions []SessionSnapshot, live map[string]bool) {
-	if !state.peerVisibilityChanged(sessions, nowMs, live) {
-		return
-	}
-	// A recovered delivery panic must not certify a partial visibility pass.
-	state.peerVisibilityValid = false
-	index := buildPeerInterestIndex(sessions, nowMs, false)
-	var candidates []int
-	liveGids := make(map[uint32]bool)
-	for _, viewer := range sessions {
-		shown := state.shownPeers[viewer.SessionID]
-		if shown == nil {
-			shown = make(map[uint32]bool)
-			state.shownPeers[viewer.SessionID] = shown
-		}
+func ItemReferenceOnceKey(refObjID uint32) uint64 {
+	return itemReferenceOnceSpace | uint64(refObjID)
+}
 
-		clear(liveGids)
-		candidates = index.candidates(&viewer, viewer.World.LiveSpawnAt(nowMs), candidates)
-		for _, peerIndex := range candidates {
-			peer := &sessions[peerIndex]
-			if peer.SessionID == viewer.SessionID {
-				continue
-			}
-			gid := PlayerObjectID(peer.CharacterID)
-			liveGids[gid] = true
-			if shown[gid] {
-				continue
-			}
-			pose := index.poses[peerIndex]
-			appearance := *peer.Appearance
-			appearance.Walk, appearance.Run = peer.World.MovementSpeeds()
-			// The row's items resolve only through references the viewer
-			// holds, and the peer may have acquired them after the viewer's
-			// bootstrap: they ride ahead of the row.
-			var frames []Frame
-			if t.ItemReferences != nil {
-				frames = t.ItemReferences(appearance.ItemIDs())
-			}
-			frames = append(frames, Frame{
-				ScopeGID: gid, ScopeVisible: true,
-				Opcode:  wire.OpSingleObjectSpawn,
-				Payload: BuildPeerSpawnRow(appearance, gid, pose),
-			})
-			if peer.NativeBodyStatus != 0 {
-				frames = append(frames, Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelBody, Value: peer.NativeBodyStatus}).Encode()})
-			}
-			if peer.World.MovingAt(nowMs) {
-				source := MovementSourceFromSpawn(pose)
-				goal := peer.World.Spawn
-				frames = append(frames,
-					Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelMove, Value: peer.World.MovementMode}).Encode()},
-					Frame{Opcode: OpMovementAck, Payload: BuildMovementAckPayload(gid, MovementRequest{Mode: MovementAckDestinationMode, RegionID: goal.RegionID, X: goal.X, Y: goal.Y, Z: goal.Z}, &source)},
-				)
-			}
-			t.Push.PushToSession(viewer.SessionID, frames)
-			state.rememberPeerPath(viewer.SessionID, gid, peer.World)
-			shown[gid] = true
-		}
+/*
+================
+OnceLedger
 
-		for gid := range shown {
-			if liveGids[gid] {
-				continue
-			}
-			despawn := wire.ObjectDespawn{Gid: gid}
-			t.Push.PushToSession(viewer.SessionID, []Frame{{
-				ScopeGID: gid,
-				Opcode:   wire.OpObjectDespawn,
-				Payload:  despawn.Encode(),
-			}})
-			delete(shown, gid)
-			delete(state.peerPaths[viewer.SessionID], gid)
-		}
-	}
+The Pusher face that tells whether a session's current scene already
+queued a keyed frame (transport.Session.OnceQueued). The transport drops
+a repeated key on its own; the tick asks first only to skip building
+rows the viewer holds.
+================
+*/
+type OnceLedger interface {
+	OnceQueued(sessionID string, key uint64) bool
+}
 
-	// Departed viewers must not leak show bookkeeping (the settled-map rule).
-	for sessionID := range state.shownPeers {
-		if !live[sessionID] {
-			delete(state.shownPeers, sessionID)
-			delete(state.peerPaths, sessionID)
+/*
+================
+Ticker.unsentReferenceIDs
+
+The demanded ids the viewer's scene has not been sent yet. A crowded
+square re-showed each peer's full item set on every show - the ~150 KB
+reference frames every 1.5 s to one viewer in the 2026-11-05 stall
+journal (#2148), ahead of which that viewer's inventory answer queued
+for 8.8 s. The transport's record of what each scene queued (OnceKey)
+now covers every producer; this read only spares the tick the rows.
+First-show order is untouched: the fresh rows still ride ahead of the
+spawn row that names them, in the same pushed batch.
+================
+*/
+func (t *Ticker) unsentReferenceIDs(viewerID string, ids []uint32) []uint32 {
+	ledger, _ := t.Push.(OnceLedger)
+	fresh := make([]uint32, 0, len(ids))
+	for _, id := range ids {
+		if id == 0 || ledger != nil && ledger.OnceQueued(viewerID, ItemReferenceOnceKey(id)) {
+			continue
 		}
+		fresh = append(fresh, id)
 	}
-	state.peerVisibilityValid = true
+	return fresh
 }
 
 /*

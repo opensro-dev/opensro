@@ -26,6 +26,9 @@ this way (see `internal/game/world/movement/runtime.go`); match it.
 - A new runtime hook is not done until it is wired in
   `cmd/services/sro-gameworld`, not only in tests. Check the wiring before
   reporting a feature complete.
+- Port-only rewards pay Activity Honor (`honor.Engine.Award`), never a new
+  balance, payment kind or shop. A new currency needs a recorded owner
+  decision on its issue. See #5860.
 - Tests read only files inside this module (the module is also built and
   tested on its own). A native capture the client also checks lives in the
   client's `tests/fixtures/native/` as the canonical file, with a
@@ -40,13 +43,17 @@ this way (see `internal/game/world/movement/runtime.go`); match it.
 - The verified game-data projection lives in the module, at
   `.generated/game-data/1.150/server` (git-ignored). Tests reach it only
   through `internal/testsupport/gamedatatest` (which gates on
-  `licensed.RequireGameData`), never through a relative path, and never at
+  `clientdata.RequireGameData`), never through a relative path, and never at
   package initialization: reads before the test log starts are invisible to
   Go's test cache, which the gate keeps on.
 - Tests that read the published client tree get it from
-  `licensed.ClientPublicRoot`, which resolves the main checkout's tree (or
+  `clientdata.ClientPublicRoot`, which resolves the main checkout's tree (or
   `SRO_GENERATED_ROOT`) the way `scripts/lib/generatedRoot.mjs` does. Never join a relative
   `.generated/client-public`.
+- A test finds its files from its working directory (`go test` runs it in
+  the package's folder) or through `config.FindModuleRoot`, never through
+  `runtime.Caller`: the gate compiles with `-trimpath`, so a compiled file
+  carries its import path, not the folder it came from.
 - Test fixtures in `internal/game/action` use the level-1 leveldata row;
   raising a fixture character's level silently breaks `playerCombatStats`.
 
@@ -87,6 +94,23 @@ golangci-lint is pinned in its own tool module so the repository's Go
 toolchain builds it; do not use a globally installed binary. A `//nolint`
 must name its linter and give a reason (nolintlint enforces both). The
 reasons each linter is on or off are in `.golangci.yml`.
+
+Every checkout shares one build cache. Go keys a compiled package by the
+folder it was compiled in unless `-trimpath` is set, so each git worktree
+compiled the whole server again (measured 2026-11-10: 535 MB per tree for
+one build, vet and test compile; 39.8 GB in twelve hours of four agents).
+The scripts compile with `-trimpath` (`scripts/lib/goEnvironment.mjs`). Set
+the same flag once per workstation for the commands you type yourself, and
+pin the cache folders in the same file (the scripts drop inherited ones,
+so the file is what every script-started command uses):
+
+```
+go env -w GOFLAGS=-trimpath GOCACHE=<roomy-drive-cache> GOTMPDIR=<roomy-drive-temp> GOMODCACHE=<roomy-drive-mod>
+```
+
+Build a test binary you want to keep (`go test -c -o`) into the worktree's
+ignored `temp/`, never into a scratch folder outside it: it then goes when
+the worktree does.
 
 `pnpm task check:server` runs the full gate (tidy, gofmt, vet, tests, race
 subset, govulncheck). Each step is skipped when its inputs match a recorded

@@ -75,8 +75,8 @@ ApplyCharacterEffect
 ApplyCharacterEffect is the checked producer boundary for server gameplay
 systems that create a persistent character effect. The skill table owns
 canonical group identity and the `nbuf` non-forced-stop protection; callers
-may only supply the live source-descriptor override proven at
-ActiveCharacterEffect_RequestStop+0x20.
+may only supply the live source-descriptor override proven in the reference
+server's effect stop request.
 ==================
 */
 func (rt *Runtime) ApplyCharacterEffect(
@@ -92,7 +92,7 @@ func (rt *Runtime) ApplyCharacterEffect(
 ================
 EffectPresentation
 
-Presentation is distinct from registry lifecycle state. Native 59AF00
+Presentation is distinct from registry lifecycle state. The native broadcast
 serializes +20/+24, while state eligibility comes from +0c.
 ================
 */
@@ -101,20 +101,20 @@ type EffectPresentation struct {
 	Phase           uint8
 	Rider           uint32
 	// TransformRefObjID is the RefObj an msch 1 cast carries (context
-	// +0x20, set by BeginIndirectSkill from a monster mask), or the model
+	// +0x20, set by the indirect skill start from a monster mask), or the model
 	// of the player an msch 2 Duplicate copies, with that player's record
-	// byte and worn slots (4F0320).
+	// byte and worn slots.
 	TransformRefObjID  uint32
 	TransformShape     uint8
 	TransformEquipment [9]uint32
-	// DefenseAddend is a recipient context's +0x34/+0x38 (58381F): the
+	// DefenseAddend is a recipient context's +0x34/+0x38: the
 	// caster's getv HLBP or HLSM value, added to defp's physical/magical.
 	DefenseAddend [2]uint32
 	// AuraParent is the caster instance token a party aura's child joins
 	// under (skillparty.go joinAura); zero for any other application.
 	AuraParent uint32
 	// Native context +0x6C links both area instances to their source
-	// caster (584115, 5850CE), including the caster's own instance.
+	// caster, including the caster's own instance.
 	AreaSourceGID  uint32
 	AreaSourceName string
 }
@@ -202,7 +202,7 @@ func (rt *Runtime) commitCharacterEffectWithCheckpoint(divisionID string, charac
 	}
 	wirePhase := presentation.Phase
 	if !row.SpawnStatus {
-		// Native 59AF00 omits context mode for ordinary unlinked effects;
+		// The reference server omits context mode for ordinary unlinked effects;
 		// client 776450 defaults the absent byte to 2. The authority retains
 		// mode 1 for self applications, including its replacement semantics.
 		wirePhase = 2
@@ -217,7 +217,7 @@ func (rt *Runtime) commitCharacterEffectWithCheckpoint(divisionID string, charac
 		duration := int64(row.EffectDurationMs + presentation.Rider)
 		if persistent {
 			duration = duration / 1000 * 1000
-		} // 59B91D: timed jobs store seconds.
+		} // natively, timed jobs store seconds.
 		if duration <= 0 && persistent {
 			return nil, false
 		}
@@ -257,7 +257,7 @@ func (rt *Runtime) commitCharacterEffectWithCheckpoint(divisionID string, charac
 		effect.EventCancelMask = row.Replacement.EventCancelMask
 	}
 	if hide := row.Concealment; hide.Pinned && hide.Hide {
-		// 5965A2..59667D: the recipient's own STSP answers the hide's cut.
+		// Natively the recipient's own STSP answers the hide's cut.
 		effect.HidePenaltyPercent = hide.SpeedPercent
 		if hide.SpeedBonus {
 			stats, _, err := rt.playerCombatStats(divisionID, character)
@@ -269,7 +269,7 @@ func (rt *Runtime) commitCharacterEffectWithCheckpoint(divisionID string, charac
 	}
 	word := transformWord(row)
 	if word != 0 {
-		// 5940BA / 5940F1: msch 1 and 2 apply the RefObj or player their
+		// msch 1 and 2 apply the RefObj or player their
 		// context names.
 		if presentation.TransformRefObjID == 0 {
 			return nil, false
@@ -277,7 +277,7 @@ func (rt *Runtime) commitCharacterEffectWithCheckpoint(divisionID string, charac
 		effect.TransformRefObjID = presentation.TransformRefObjID
 	}
 	var statusFrames []wire.Frame
-	// 594AC0 installs every block the row carries in one pass.
+	// The reference server installs every block the row carries in one pass.
 	writes := buffModifierWrites(row.BuffModifiers, itemProgramWritesAccuracy(row.TimedEffect))
 	itemWrites, err := rt.timedItemModifierWrites(divisionID, character, row.TimedEffect)
 	if err != nil {
@@ -288,22 +288,26 @@ func (rt *Runtime) commitCharacterEffectWithCheckpoint(divisionID string, charac
 		writes = append(writes, combat.AttributeEffectWrites(row.TimedEffect.Attributes)...)
 	}
 	if row.HostileDebuff.Pinned {
-		// 59591A / 595954: Vital Spot's terd or thrd, negated, on the flat channel.
+		// Vital Spot's terd or thrd, negated, on the flat channel.
 		writes = append(writes, combat.HostileDebuffWrites(row.HostileDebuff.Evasion, row.HostileDebuff.HitRate)...)
 	}
 	if row.TimedEffect.Pinned && row.TimedEffect.Block.Present {
 		writes = append(writes, combat.BlockRateWrites(row.TimedEffect.Block.Mask, row.TimedEffect.Block.Value)...)
 	}
+	if row.TimedEffect.Pinned && row.TimedEffect.IgnoreDefense != 0 {
+		// msid: Monster Defence Ignore (the Devil's Spirit, SRO_NASRUN).
+		writes = append(writes, combat.IgnoreDefenseWrites(row.TimedEffect.IgnoreDefense)...)
+	}
 	if row.TimedEffect.Pinned && row.TimedEffect.Reat.Mask != 0 {
-		// 595542..59568F: a buff's reat, as a resistance passive's.
+		// A buff's reat, as a resistance passive's.
 		writes = append(writes, combat.StatusReductionWrites(row.TimedEffect.Reat)...)
 	}
 	if row.TimedEffect.Pinned && row.TimedEffect.Bgra.Mask != 0 {
-		// 595698..5957EE: Fire Shield's element resistances.
+		// Fire Shield's element resistances.
 		writes = append(writes, combat.ElementResistanceWrites(row.TimedEffect.Bgra)...)
 	}
 	if row.TimedEffect.Pinned && row.TimedEffect.ShieldAttack.Present {
-		// 5950FD: no intact shield in socket 7, no trade (reqi already
+		// No intact shield in socket 7, no trade (reqi already
 		// refused the cast without one).
 		if pd, ok := combat.ShieldPhysicalDefense(character, rt.statCatalogs().Items); ok {
 			writes = append(writes, combat.ShieldAttackWrites(row.TimedEffect.ShieldAttack, pd)...)
@@ -329,7 +333,7 @@ func (rt *Runtime) commitCharacterEffectWithCheckpoint(divisionID string, charac
 			return nil, false
 		}
 	}
-	// 584222..5842EA and 582AF7..582C8C: an area link at +6C does not
+	// An area link at +6C does not
 	// change the ordinary state words; the source-link branch is +68/LNKS.
 	// Durable jobs restore both words; recipients have mode-specific words.
 	unlinked := !row.Replacement.Lnks && !row.Replacement.Efr2
@@ -388,7 +392,7 @@ func (rt *Runtime) commitCharacterEffectWithCheckpoint(divisionID string, charac
 		if effect.Persistent && checkpoint {
 			rt.checkpointSkillJobs(character, rt.effects.Snapshot(divisionID, character.Name), nowMs)
 		}
-		// 4F00F0 always refills the block; 4F0040 only an empty one.
+		// A monster mask always refills the block; a Duplicate only an empty one.
 		if effect.TransformRefObjID != 0 && (word == 1 || character.TransformMode == 0) {
 			// A Duplicate copies another player's worn items, which neither
 			// the caster nor a viewer need hold (peer_references.go).
@@ -463,7 +467,7 @@ func (rt *Runtime) drainStoppedCharacterEffects() []simulation.DivisionFrames {
 				statusFrames, changed = rt.finishCharacterEffectRetirement(batch.DivisionID, c, batch.Effects, rt.Now().UnixMilli())
 				return changed
 			})
-			// 4B3660 removes instance-owned contributions before calling the
+			// The reference server removes instance-owned contributions before calling the
 			// player's private 303D stat publisher. Never broadcast these stats.
 			changedParameters := false
 			for _, effect := range batch.Effects {
@@ -515,13 +519,13 @@ func (rt *Runtime) drainStoppedCharacterEffects() []simulation.DivisionFrames {
 			continue
 		}
 		if sourceGID == 0 {
-			// CGObj_SendPacketToNearbySessions (484D90) publishes from the actor
+			// The reference server's nearby broadcast publishes from the actor
 			// object; a character absent from the division has no origin to route.
 			continue
 		}
 		var frames []simulation.Frame
 		for _, frame := range statusFrames {
-			frames = append(frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope})
+			frames = append(frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: frame.Scope})
 		}
 		frames = append(frames, simulation.Frame{Opcode: wire.OpEndedEffectInstances, Payload: payload})
 		out = append(out, simulation.DivisionFrames{
@@ -557,14 +561,33 @@ func (rt *Runtime) entrySkillsAt(divisionID, characterName string, nowMs int64) 
 		return nil
 	}
 	rows := rt.effects.Snapshot(divisionID, characterName)
+	out, _, _ := rt.projectEntrySkills(rows, nowMs)
+	return out
+}
+
+/*
+================
+projectEntrySkills
+
+The spawn projection of one registry view at one instant, in one
+pass: the entry rows, the view row each entry row came from, and
+whether each view row was live. EntrySkills and SpawnEntrySkills
+share this pass so the entry bootstrap and the tick can never
+disagree on the projection's shape.
+================
+*/
+func (rt *Runtime) projectEntrySkills(rows []statuseffect.Effect, nowMs int64) ([]enterworld.EntrySkill, []int, []bool) {
 	out := make([]enterworld.EntrySkill, 0, len(rows))
-	for _, effect := range rows {
-		// 59CDC0 omits source-phase linked rows from ordinary spawn effects;
+	sourceIndex := make([]int, 0, len(rows))
+	live := make([]bool, len(rows))
+	for i, effect := range rows {
+		live[i] = !effect.Expired(nowMs)
+		// Natively the buff list omits source-phase linked rows from ordinary spawn effects;
 		// they use the private B5ED relationship presentation instead.
 		if (effect.LinkToken != 0 || effect.SourceTargetGID != 0) && effect.Phase == 1 {
 			continue
 		}
-		if effect.StopRequested || effect.Expired(nowMs) {
+		if effect.StopRequested || !live[i] {
 			continue
 		}
 		ref, ok := rt.deps.SkillData().SkillByID(effect.SkillID)
@@ -582,17 +605,149 @@ func (rt *Runtime) entrySkillsAt(divisionID, characterName string, nowMs int64) 
 			row.Remaining = &remaining
 		}
 		out = append(out, row)
+		sourceIndex = append(sourceIndex, i)
 	}
-	return out
+	return out, sourceIndex, live
+}
+
+/*
+================
+entrySpawnOwner
+
+The cache key: the caller-supplied division and character name as a
+pair, so a lookup builds no joined string per tick.
+================
+*/
+type entrySpawnOwner struct {
+	divisionID    string
+	characterName string
+}
+
+/*
+================
+entrySpawnProjection
+
+One owner's cached spawn projection (SpawnEntrySkills): the registry
+view it was built from (a published view is never edited, so holding
+its header is safe), each view row's liveness at build time, and for
+each projected row the view row it came from, so a later call can
+refresh the remaining times in place instead of rebuilding.
+================
+*/
+type entrySpawnProjection struct {
+	source      []statuseffect.Effect
+	live        []bool
+	sourceIndex []int
+	out         []enterworld.EntrySkill
+	builtAtMs   int64
+}
+
+/*
+================
+SpawnEntrySkills
+
+The tick's spawn projection: the same rows EntrySkills builds, kept
+per owner and handed out again while the owner's registry view and
+every row's liveness are unchanged, with the remaining times
+refreshed in place. The peer-appearance tick calls this once per
+session per tick; rebuilding the projection each time allocated a
+fresh slice plus two boxed values per token row for a check that
+almost always finds nothing changed (#2030).
+
+The returned slice is SHARED: the caller reads it promptly, never
+retains it past the tick and never mutates it. The entry bootstrap
+must not use this - EntrySkills still builds it a fresh projection,
+because the bootstrap retains its rows while it encodes.
+================
+*/
+func (rt *Runtime) SpawnEntrySkills(divisionID, characterName string) []enterworld.EntrySkill {
+	if rt == nil {
+		return nil
+	}
+	return rt.spawnEntrySkillsAt(divisionID, characterName, rt.Now().UnixMilli())
+}
+
+/*
+================
+spawnEntrySkillsAt
+
+SpawnEntrySkills at a supplied world instant (the deterministic
+clock the projection tests drive).
+================
+*/
+func (rt *Runtime) spawnEntrySkillsAt(divisionID, characterName string, nowMs int64) []enterworld.EntrySkill {
+	if rt == nil || rt.deps == nil || rt.effects == nil || rt.deps.SkillData() == nil {
+		return nil
+	}
+	rows := rt.effects.Snapshot(divisionID, characterName)
+	if len(rows) == 0 {
+		out, _, _ := rt.projectEntrySkills(rows, nowMs)
+		return rt.withPetrifySpawnSkill(divisionID, characterName, nowMs, out)
+	}
+	key := entrySpawnOwner{divisionID: divisionID, characterName: characterName}
+	rt.entrySpawnMu.Lock()
+	defer rt.entrySpawnMu.Unlock()
+	if cached, ok := rt.entrySpawnCache[key]; ok && cached != nil && nowMs >= cached.builtAtMs &&
+		entrySpawnSourceUnchanged(rows, cached, nowMs) {
+		for i, row := range cached.out {
+			if row.Remaining != nil {
+				*row.Remaining = rows[cached.sourceIndex[i]].RemainingMs(nowMs)
+			}
+		}
+		return rt.withPetrifySpawnSkill(divisionID, characterName, nowMs, cached.out)
+	}
+	out, sourceIndex, live := rt.projectEntrySkills(rows, nowMs)
+	if rt.entrySpawnCache == nil {
+		rt.entrySpawnCache = make(map[entrySpawnOwner]*entrySpawnProjection)
+	}
+	// Bound the book by owner count: past the cap the whole cache is
+	// dropped and the tick rebuilds what it still needs. Owners are
+	// online characters, so the cap is far above a shard's population.
+	if len(rt.entrySpawnCache) > 4096 {
+		rt.entrySpawnCache = make(map[entrySpawnOwner]*entrySpawnProjection)
+	}
+	rt.entrySpawnCache[key] = &entrySpawnProjection{
+		source:      rows,
+		live:        live,
+		sourceIndex: sourceIndex,
+		out:         out,
+		builtAtMs:   nowMs,
+	}
+	return rt.withPetrifySpawnSkill(divisionID, characterName, nowMs, out)
+}
+
+/*
+================
+entrySpawnSourceUnchanged
+
+Whether a registry view still projects exactly what the cached
+projection was built from: same rows in the fields the projection
+reads, and no row's liveness flipped at the new instant (a row can
+expire on time alone, with the view untouched). Nothing allocates.
+================
+*/
+func entrySpawnSourceUnchanged(rows []statuseffect.Effect, cached *entrySpawnProjection, nowMs int64) bool {
+	if len(rows) != len(cached.source) {
+		return false
+	}
+	for i, row := range rows {
+		was := cached.source[i]
+		if row.SkillID != was.SkillID || row.Phase != was.Phase || row.StopRequested != was.StopRequested ||
+			row.LinkToken != was.LinkToken || row.SourceTargetGID != was.SourceTargetGID ||
+			row.InstanceToken != was.InstanceToken || row.Expired(nowMs) == cached.live[i] {
+			return false
+		}
+	}
+	return true
 }
 
 /*
 ================
 buffModifierWrites
 
-The dru (595A97), odar (596004), hr and ru part of 594AC0.
+The dru, odar, hr and ru part of the reference server's buff installer.
 
-ru (+0x250, 0x5958E7..0x59591A) adds its word to the attack-range keeper
+ru (+0x250) adds its word to the attack-range keeper
 (0x21) in the flat channel: Demon Soul Arrow lengthens the bow's reach
 while it runs (skillActionReach).
 
@@ -600,8 +755,8 @@ hr (+0x24C) writes parameter 11, the hit rate: word 1 enters the percent-sum
 channel, then word 0 the flat channel, the same order the timed item path
 already installs for the same tag (timeditemmodifier.go). Both parsers read
 hr from one row, so an item program that already files its Accuracy block
-owns the write and the skill-side copy is skipped (itemAccuracy): 594AC0
-installs the block once.
+owns the write and the skill-side copy is skipped (itemAccuracy): the block
+is installed once.
 ================
 */
 func buffModifierWrites(m enterworld.SkillBuffModifiers, itemAccuracy bool) []paramkeeper.Write {
@@ -612,7 +767,7 @@ func buffModifierWrites(m enterworld.SkillBuffModifiers, itemAccuracy bool) []pa
 			paramkeeper.Write{Parameter: itemParamAccuracy, Channel: paramkeeper.Flat, Value: float32(m.HrFlat)},
 		)
 	}
-	// 594AC0 0x595883..0x5958DE: er adds its flat (channel 0) and its rate
+	// er adds its flat (channel 0) and its rate
 	// (channel 1) to the parry keeper, as hr does to the hit rate.
 	if m.Er {
 		writes = append(writes,
@@ -623,6 +778,10 @@ func buffModifierWrites(m enterworld.SkillBuffModifiers, itemAccuracy bool) []pa
 	if m.Ru {
 		writes = append(writes, paramkeeper.Write{Parameter: combat.AttackRangeParameter, Channel: paramkeeper.Flat, Value: float32(m.RuRate)})
 	}
+	// The v1.188 server's buff installer reads dru's two words from the
+	// skill's parsed parameter block and writes word 0 on
+	// parameters 0x80 and 0x81, word 1 on 0x82 and 0x83, mode 0 (flat) -
+	// the physical pair first, then the magical pair (#4407).
 	if m.Dru {
 		for i, params := range [2][2]uint16{{0x80, 0x81}, {0x82, 0x83}} {
 			for _, param := range params {
@@ -630,7 +789,7 @@ func buffModifierWrites(m enterworld.SkillBuffModifiers, itemAccuracy bool) []pa
 			}
 		}
 	}
-	// 594AC0 0x5962C1..0x596316: rhru raises the healing received, word 0
+	// rhru raises the healing received, word 0
 	// on parameter 0xAA (HP) and word 1 on 0xAB (MP), the scale the heal
 	// already applies (skillheal.go healScale).
 	if m.Rhru {
@@ -639,7 +798,7 @@ func buffModifierWrites(m enterworld.SkillBuffModifiers, itemAccuracy bool) []pa
 			paramkeeper.Write{Parameter: 0xab, Channel: paramkeeper.Flat, Value: float32(m.RhruWords[1])},
 		)
 	}
-	// 594AC0 0x5963F7..0x596423: dcmp lowers the MP consumption rate
+	// dcmp lowers the MP consumption rate
 	// (parameter 0x8D) by its word, negated with FCHS.
 	if m.Dcmp {
 		writes = append(writes, paramkeeper.Write{Parameter: 0x8d, Channel: paramkeeper.Flat, Value: float32(-float64(m.DcmpPercent))})

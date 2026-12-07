@@ -6,7 +6,7 @@ fortress.go - who holds each fortress, and whether its war is running
 Package fortress is the fortress-manager state the rest of the server asks
 about a fortress: the occupying guild (_SiegeFortress.GuildID), the guild
 holding it temporarily during a war (TempGuildID), and the war mode the
-entry rules branch on (MainProcess_IsMode42425). It owns no wire and no
+entry rules branch on. It owns no wire and no
 schedule; the war lane drives it through its functions.
 
 A fresh shard has every fortress unoccupied and no war running, which is
@@ -29,7 +29,7 @@ import (
 ================
 Record
 
-One fortress row: the CRefSiegeFortress identity joined to its live state.
+One fortress row: the authored fortress identity joined to its live state.
 ================
 */
 type Record struct {
@@ -47,14 +47,39 @@ type Record struct {
 	// tax gold.
 	TaxRate int16
 	TaxGold int64
+	// The Cave of Discipline's daily creation counter and the last
+	// creation's instant (_SiegeFortress CreatedDungeonCount and
+	// CreatedDungeonTime), persisted on the row. The counter is the
+	// raw stored value: only the manager's query resets it on a new
+	// local day (dungeon.go), so a create always reads it as stored.
+	CreatedDungeonCount   int
+	CreatedDungeonStampMs int64
+	// Introduction is the holder guild's fortress introduction text
+	// (_SiegeFortress.Introduction, at most MaxIntroductionBytes
+	// bytes), written by the guild master through the manager
+	// (introduction.go, port-only #5341). It rides the fortress row,
+	// so it survives a restart; a war end resets it.
+	Introduction string
+	// IntroductionPermission mirrors the stored
+	// IntroductionModificationPermission flag (default 1): while
+	// false the master may not rewrite the introduction. Nothing in
+	// the game writes it; it stands at the database default here.
+	IntroductionPermission bool
+	// dungeon is the cave's live state (dungeon.go). It is never
+	// persisted: the native open layer dies with the server process,
+	// and a restart finds every cave shut with its counter intact.
+	dungeon dungeonState
 	// savedTax is the TaxGold last written (the native record's +0x80); the
 	// treasury is written again once it has grown past it by taxFlushThreshold.
 	savedTax int64
-	// MaxEntrance, RequestFee and OfficialNpc copy the catalog row.
-	MaxEntrance uint32
-	RequestFee  uint64
-	OfficialNpc string
-	TownGate    string
+	// MaxEntrance, MaxGuards, MaxBarricades, RequestFee and OfficialNpc
+	// copy the catalog row.
+	MaxEntrance   uint32
+	MaxGuards     uint8
+	MaxBarricades uint8
+	RequestFee    uint64
+	OfficialNpc   string
+	TownGate      string
 	// Applicants are the guilds registered for the coming war
 	// (_SiegeFortressRequest), each with its request kind.
 	Applicants map[int64]RequestKind
@@ -85,6 +110,14 @@ type Catalog struct {
 	// MaxEntrance is the row's u16 at +0x7A (siegefortress.txt column 8):
 	// how many PCs one side may bring into the fortress during its war.
 	MaxEntrance uint32
+	// MaxGuards is the row's byte at +0x7C (column 9): how many guards
+	// may stand in the fortress at once (the server's siege summon
+	// refuses a guard scroll 0x18EF at the cap).
+	MaxGuards uint8
+	// MaxBarricades is the row's byte at +0x7D (column 10): how many
+	// barricades may stand in the fortress at once (the server's
+	// barricade manual refuses 0x18EF at the cap).
+	MaxBarricades uint8
 	// RequestFee is the row's u32 at +0x80 (column 12), the gold an
 	// attacking guild pays to apply (charged by the 0xA result).
 	RequestFee uint64
@@ -95,6 +128,9 @@ type Catalog struct {
 	// TownGate is the teleport code of the fortress's town gate (column 6),
 	// where the war's phases send the PCs that must leave.
 	TownGate string
+	// Off marks a fortress whose shard switch is off (#5322, port-only,
+	// not native): it is not served, and its stored rows are parked.
+	Off bool
 }
 
 /*
@@ -120,8 +156,15 @@ The per-division fortress table. One lock orders every read and change.
 ================
 */
 type Authority struct {
-	mu        sync.Mutex
-	catalog   []Catalog
+	mu      sync.Mutex
+	catalog []Catalog
+	// parked are the switched-off fortresses (Catalog.Off) and the
+	// stored ones the catalogue does not list at all: Restore leaves
+	// their stored rows in the store, unread and untouched.
+	parked map[uint32]bool
+	// unserved are the stored fortresses the catalogue does not list
+	// (parkUnservedLocked), named for the boot log.
+	unserved  []uint32
 	divisions map[string]*division
 	// war mirrors each division's warActive (division -> bool) so WarActive
 	// takes no lock: action code asks it while holding a character store
@@ -166,8 +209,65 @@ New
 ================
 */
 func New(catalog []Catalog) *Authority {
-	return &Authority{catalog: append([]Catalog(nil), catalog...), divisions: map[string]*division{}}
+	a := &Authority{divisions: map[string]*division{}, parked: map[uint32]bool{}}
+	for _, row := range catalog {
+		if row.Off {
+			a.parked[row.ID] = true
+			continue
+		}
+		a.catalog = append(a.catalog, row)
+	}
+	return a
 }
+
+/*
+================
+parkUnservedLocked
+
+Parks a stored fortress the catalogue does not list. A fortress switch
+is a build input too: with SRO_FORT_HOTAN off the importer leaves Hotan
+out of the data, so its catalogue row is gone, not marked Off, and the
+holding #5884 promised to keep stopped the world at boot ("stored
+fortress 3 is not served", #5940). Its rows stay in the store unread,
+as a switched-off fortress's do, and come back with the fortress. A
+foreign catalogue, the case that refusal guarded, is the world's
+game-data bundle record's to refuse (#5776), before Restore runs.
+================
+*/
+func (a *Authority) parkUnservedLocked(id uint32) {
+	if a.parked[id] {
+		return
+	}
+	a.parked[id] = true
+	a.unserved = append(a.unserved, id)
+}
+
+/*
+================
+Unserved
+
+The stored fortresses Restore parked because the catalogue does not
+list them, in the order met.
+================
+*/
+func (a *Authority) Unserved() []uint32 {
+	if a == nil {
+		return nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]uint32(nil), a.unserved...)
+}
+
+/*
+================
+Serves
+
+Whether the shard serves any fortress; with every switch off there is no
+fortress war at all.
+================
+*/
+func (a *Authority) Serves() bool { return a != nil && len(a.catalog) > 0 }
 
 /*
 ================
@@ -183,7 +283,10 @@ func (a *Authority) divisionLocked(divisionID string) *division {
 	state := &division{records: make(map[uint32]*Record, len(a.catalog))}
 	for _, row := range a.catalog {
 		state.records[row.ID] = &Record{ID: row.ID, CodeName: row.CodeName, MaxEntrance: row.MaxEntrance,
-			RequestFee: row.RequestFee, OfficialNpc: row.OfficialNpc, TownGate: row.TownGate, EntryOpen: true}
+			MaxGuards: row.MaxGuards, MaxBarricades: row.MaxBarricades, RequestFee: row.RequestFee, OfficialNpc: row.OfficialNpc, TownGate: row.TownGate, EntryOpen: true,
+			// The stored IntroductionModificationPermission defaults
+			// to 1 (allowed); no writer turns it off.
+			IntroductionPermission: true}
 	}
 	a.divisions[divisionID] = state
 	return state
@@ -249,27 +352,6 @@ func (a *Authority) AppliedFortress(divisionID string, guildID int64) (uint32, b
 	defer a.mu.Unlock()
 	for id, record := range a.divisionLocked(divisionID).records {
 		if _, ok := record.Applicants[guildID]; ok {
-			return id, true
-		}
-	}
-	return 0, false
-}
-
-/*
-================
-OwnedFortress
-
-The fortress a guild occupies, if any.
-================
-*/
-func (a *Authority) OwnedFortress(divisionID string, guildID int64) (uint32, bool) {
-	if guildID == 0 {
-		return 0, false
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for id, record := range a.divisionLocked(divisionID).records {
-		if record.GuildID == guildID {
 			return id, true
 		}
 	}
@@ -454,6 +536,94 @@ func (a *Authority) GuildInWar(divisionID string, guildID int64) bool {
 		}
 	}
 	return false
+}
+
+/*
+================
+GuildInFortressWar
+
+The disband test's wider set, at any time (the reference server's
+out-of-war scan): the guild has a request standing on a fortress or
+owns one. A temporary holder rides its request row, as natively.
+================
+*/
+func (a *Authority) GuildInFortressWar(divisionID string, guildID int64) bool {
+	if a == nil || guildID == 0 {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, record := range a.divisionLocked(divisionID).records {
+		if _, applied := record.Applicants[guildID]; applied || record.GuildID == guildID {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
+GuildHoldsOrRequestsInWar
+
+The position grant's war lock (the reference server's holder-or-request
+test): a war runs and the guild holds a fortress (Record.Holder) or has
+a request standing on one. Unlike GuildInWar, an owner displaced by a
+temporary holder does not count unless it applied (#5396).
+================
+*/
+func (a *Authority) GuildHoldsOrRequestsInWar(divisionID string, guildID int64) bool {
+	if a == nil || guildID == 0 {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	state := a.divisionLocked(divisionID)
+	if !state.warActive {
+		return false
+	}
+	for _, record := range state.records {
+		if _, applied := record.Applicants[guildID]; applied || record.Holder() == guildID {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
+GuildHoldsFortress
+
+The guild holds a fortress at any time (the reference server's holder
+test, used by disband and the position grant): the temporary holder
+while one exists, else the owner, so a displaced owner does not hold
+until the war's end settles the fortress (#5396).
+================
+*/
+func (a *Authority) GuildHoldsFortress(divisionID string, guildID int64) bool {
+	_, ok := a.HeldFortress(divisionID, guildID)
+	return ok
+}
+
+/*
+================
+HeldFortress
+
+The fortress a guild holds (Record.Holder), if any: the one GuildHoldsFortress
+tests, by id, for the return to fortress (#5400).
+================
+*/
+func (a *Authority) HeldFortress(divisionID string, guildID int64) (uint32, bool) {
+	if a == nil || guildID == 0 {
+		return 0, false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for id, record := range a.divisionLocked(divisionID).records {
+		if record.Holder() == guildID {
+			return id, true
+		}
+	}
+	return 0, false
 }
 
 /*

@@ -32,7 +32,7 @@ const (
 	// noiseDistance places the Bard well inside that sight.
 	noiseDistance = 20
 	// everyEffectEvent raises every event bit an action can retire
-	// effects on (5A16C0), the casts of the Bard's own attacks included.
+	// effects on, the casts of the Bard's own attacks included.
 	everyEffectEvent = 0xff
 )
 
@@ -91,7 +91,7 @@ func newNoiseField(t *testing.T) noiseField {
 	viewer := simulation.SessionSnapshot{SessionID: "noise", DivisionID: testDivision, CharacterID: c.ID,
 		Population: lease, WorldInstance: uint32(lease.ID), BodyRadius: 4, CombatEligible: true,
 		World: simulation.SeedWorldState(c)}
-	aggressive := func(monster.Instance) monster.Tactics {
+	aggressive := func(*monster.Instance) monster.Tactics {
 		return monster.Tactics{Aggressive: true, SightRange: noiseSight}
 	}
 	ops := &simulation.MonsterMoverOps{Monsters: state, Rand: func() float64 { return 0 }, AttackPlan: rt.MonsterAttackPlan,
@@ -248,7 +248,7 @@ func TestNoiseLastsFifteenMinutes(t *testing.T) {
 ================
 TestNoiseDoesNotBlockMonsterAreaSplash
 
-5A1AD0 -> 5A1ADE calls vtable +0x58C (4A98A0) with checkFirstAttack=0:
+The native hostile-target check evaluates hostility with checkFirstAttack=0:
 when a regular monster executes an area attack on an unprotected primary
 target, a nearby Bard under Noise and its summoned companion both take
 collateral splash damage.

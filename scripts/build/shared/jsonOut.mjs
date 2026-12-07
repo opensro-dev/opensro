@@ -4,15 +4,15 @@
 // pack even when the bytes are identical. Minified output matches the form the JSON
 // optimizer would rewrite the file to anyway.
 
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { claimPublicFile } from "./publicationLedger.mjs";
+import { publishBytesAtomically, replaceFileSync } from "./atomicPublish.mjs";
 
 /** Returns true when the file was written (content changed or file was missing). */
 export async function writeJsonIfChanged( targetPath, value ) {
 	const bytes = Buffer.from( JSON.stringify( value ), "utf8" );
-	claimPublicFile( targetPath );
+	claimPublicFile( targetPath, bytes );
 	try {
 		if ( (await readFile( targetPath )).equals( bytes ) ) {
 			return false;
@@ -20,15 +20,14 @@ export async function writeJsonIfChanged( targetPath, value ) {
 	} catch {
 		// Missing or unreadable target: fall through to the write.
 	}
-	await mkdir( path.dirname( targetPath ), { recursive: true } );
-	await writeFile( targetPath, bytes );
+	await publishBytesAtomically( targetPath, bytes, { skipIfUnchanged: false, claim: false } );
 	return true;
 }
 
 /** Synchronous variant for the sync build steps. */
 export function writeJsonIfChangedSync( targetPath, value ) {
 	const bytes = Buffer.from( JSON.stringify( value ), "utf8" );
-	claimPublicFile( targetPath );
+	claimPublicFile( targetPath, bytes );
 	try {
 		if ( readFileSync( targetPath ).equals( bytes ) ) {
 			return false;
@@ -36,8 +35,7 @@ export function writeJsonIfChangedSync( targetPath, value ) {
 	} catch {
 		// Missing or unreadable target: fall through to the write.
 	}
-	mkdirSync( path.dirname( targetPath ), { recursive: true } );
-	writeFileSync( targetPath, bytes );
+	replaceFileSync( targetPath, bytes );
 	return true;
 }
 

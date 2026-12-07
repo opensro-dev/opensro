@@ -98,13 +98,16 @@ func TestPenguinStormPulsesAndFinalFreeze(t *testing.T) {
 			learnPetBook(t, c, 33+book)
 			learnPetBook(t, c, 42+book)
 			castPenguinFixture(t, rt, clock, c, mob, 33+book)
+			// The owner holds the monster its pet fights, so the storm's HP
+			// reaches the owner with each tick's changes.
+			rt.Selected.Set(testDivision, c.Name, mob.Gid)
 			step, _ := rt.penguinCompanion(testDivision, c, clock.NowMs())
 			first, _ := rt.Monsters.Get(testDivision, mob.Gid)
 			if len(step.state.penguin.storms) != 1 {
 				t.Fatal("storm not armed")
 			}
 			last := first.CurrentHP
-			for range 3 {
+			for range 4 {
 				clock.now = clock.now.Add(time.Second)
 				batches := rt.TickHook()(clock.NowMs())
 				next, _ := rt.Monsters.Get(testDivision, mob.Gid)
@@ -159,8 +162,14 @@ func TestPenguinStormPulsesAndFinalFreeze(t *testing.T) {
 			if frozen != (book == 3) {
 				t.Fatal("end freeze book gate", book, frozen)
 			}
-			if c.ActiveCOS.Training.Rows[1].ReadyAtMs-clock.NowMs() != 17000 {
+			if c.ActiveCOS.Training.Rows[1].ReadyAtMs-clock.NowMs() != 16000 {
 				t.Fatal("pulses refreshed cooldown")
+			}
+			clock.now = clock.now.Add(time.Second)
+			rt.TickHook()(clock.NowMs())
+			afterExpiry, _ := rt.Monsters.Get(testDivision, mob.Gid)
+			if afterExpiry.CurrentHP != end.CurrentHP {
+				t.Fatal("storm dealt a sixth pulse after expiry")
 			}
 		})
 	}
@@ -182,7 +191,7 @@ func TestPenguinStormPulsesKeepSpeciesAndGearScaling(t *testing.T) {
 		t.Fatal("initial storm did not hit")
 	}
 	last := first.CurrentHP
-	for range 3 {
+	for range 4 {
 		clock.now = clock.now.Add(time.Second)
 		rt.TickHook()(clock.NowMs())
 		next, _ := rt.Monsters.Get(testDivision, mob.Gid)
@@ -286,10 +295,7 @@ func TestPenguinShatterOwnerGateAndFrozenKillBurst(t *testing.T) {
 			}
 			hits := []combat.Result{{Damage: 100}}
 			rt.penguinOwnerShatter(testDivision, c, chilled, hits, clock.NowMs())
-			want := uint32(100)
-			if book >= 2 {
-				want = 110
-			}
+			want := []uint32{100, 110, 120}[book-1] // book III's single rank: +20%
 			if hits[0].Damage != want {
 				t.Fatal("owner Shatter tier gate", hits)
 			}
@@ -299,7 +305,7 @@ func TestPenguinShatterOwnerGateAndFrozenKillBurst(t *testing.T) {
 	learnPetBook(t, c, 36)
 	learnPetBook(t, c, 39)
 	castPenguinFixture(t, rt, clock, c, mob, 36)
-	for range 3 {
+	for range 4 {
 		clock.now = clock.now.Add(time.Second)
 		rt.TickHook()(clock.NowMs())
 	}
@@ -308,7 +314,7 @@ func TestPenguinShatterOwnerGateAndFrozenKillBurst(t *testing.T) {
 		t.Fatal("native freeze missing")
 	}
 	step, _ := rt.penguinCompanion(testDivision, c, clock.NowMs())
-	at := step.state.follower.Position(clock.NowMs())
+	at := step.state.mover.AnyFollower().Position(clock.NowMs())
 	at.X += 35
 	near := wolfSpawnAt(t, rt, c, at, clock.NowMs())
 	wolfWeaken(t, rt, frozen, 1)
@@ -317,6 +323,49 @@ func TestPenguinShatterOwnerGateAndFrozenKillBurst(t *testing.T) {
 	after, _ := rt.Monsters.Get(testDivision, near.Gid)
 	if after.CurrentHP >= near.CurrentHP {
 		t.Fatal("frozen kill did not damage nearby monster")
+	}
+}
+
+/*
+================
+TestPenguinShatterControlEffectsAndHalfKillingDamage
+================
+*/
+func TestPenguinShatterControlEffectsAndHalfKillingDamage(t *testing.T) {
+	for _, status := range []abnormal.Status{abnormal.Freeze, abnormal.Frostbite, abnormal.Stun, abnormal.Root, abnormal.Poison} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			rt, clock, c, mob := penguinFixture(t)
+			learnPetBook(t, c, 39)
+			mob.Abnormal = &abnormal.Block{}
+			mob.Abnormal.Slots[status].Active = true
+			// The strike carries 10%; the owner uses book III's single-rank 20%.
+			want, ownerWant := uint32(110), uint32(120)
+			if status == abnormal.Poison {
+				want, ownerWant = 100, 100
+			}
+			hits := []combat.Result{{Damage: 100}}
+			rt.petTrainedDamage(&petTrainedStrike{shatter: 10}, mob, hits, 0)
+			if hits[0].Damage != want {
+				t.Fatal("pet Shatter control bonus", hits)
+			}
+			hits[0].Damage = 100
+			rt.penguinOwnerShatter(testDivision, c, mob, hits, clock.NowMs())
+			if hits[0].Damage != ownerWant {
+				t.Fatal("owner Shatter control bonus", hits)
+			}
+			step, _ := rt.penguinCompanion(testDivision, c, clock.NowMs())
+			at := simulation.Spawn{RegionID: mob.Spawn.RegionID, X: mob.Spawn.X + 10, Y: mob.Spawn.Y, Z: mob.Spawn.Z}
+			near := wolfSpawnAt(t, rt, c, at, clock.NowMs())
+			rt.penguinShards(step, mob, 1000)
+			after, _ := rt.Monsters.Get(testDivision, near.Gid)
+			want = 500
+			if status == abnormal.Poison || status == abnormal.Frostbite {
+				want = 0
+			}
+			if near.CurrentHP-after.CurrentHP != want {
+				t.Fatalf("burst damage=%d want=%d", near.CurrentHP-after.CurrentHP, want)
+			}
+		})
 	}
 }
 
@@ -353,7 +402,7 @@ func TestPenguinLancePiercesForwardOnly(t *testing.T) {
 	rt, clock, c, primary := penguinFixture(t)
 	learnPetBook(t, c, 32)
 	step, _ := rt.penguinCompanion(testDivision, c, clock.NowMs())
-	from := step.state.follower.Position(clock.NowMs())
+	from := step.state.mover.AnyFollower().Position(clock.NowMs())
 	ahead := from
 	ahead.X += 95
 	second := wolfSpawnAt(t, rt, c, ahead, clock.NowMs())
@@ -413,7 +462,7 @@ func TestPenguinStormNeedsContinuousExposureAndCancelsOnDeath(t *testing.T) {
 	clock.now = clock.now.Add(time.Second)
 	rt.TickHook()(clock.NowMs())
 	rt.LineOfSight = nil
-	for range 2 {
+	for range 3 {
 		clock.now = clock.now.Add(time.Second)
 		rt.TickHook()(clock.NowMs())
 	}
@@ -452,7 +501,7 @@ func TestPenguinBlizzardEchoDoesNotFeedCounters(t *testing.T) {
 	if len(step.state.penguin.storms) != 2 {
 		t.Fatal("Blizzard echo missing")
 	}
-	for range 3 {
+	for range 4 {
 		clock.now = clock.now.Add(time.Second)
 		rt.TickHook()(clock.NowMs())
 	}
@@ -493,12 +542,12 @@ func TestPenguinEchoFrozenKillStillShattersWithoutProgress(t *testing.T) {
 	learnPetBook(t, c, 36)
 	learnPetBook(t, c, 39)
 	castPenguinFixture(t, rt, clock, c, mob, 36)
-	for range 3 {
+	for range 4 {
 		clock.now = clock.now.Add(time.Second)
 		rt.TickHook()(clock.NowMs())
 	}
 	step, _ := rt.penguinCompanion(testDivision, c, clock.NowMs())
-	at := step.state.follower.Position(clock.NowMs())
+	at := step.state.mover.AnyFollower().Position(clock.NowMs())
 	at.X += 35
 	near := wolfSpawnAt(t, rt, c, at, clock.NowMs())
 	frozen, _ := rt.Monsters.Get(testDivision, mob.Gid)

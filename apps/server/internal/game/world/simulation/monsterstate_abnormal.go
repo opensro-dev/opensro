@@ -22,8 +22,9 @@ import (
 MonsterAbnormalContext
 
 MonsterAbnormalContext supplies what MonsterState cannot own: caster
-resolution (ObjMgr_FindByID and life state), the actor's CZoeZoeRnd stream
-and parameter reads that include self effects (combat stats).
+resolution (finding the caster object and its life state), the actor's
+seeded random stream and parameter reads that include self effects
+(combat stats).
 ==================
 */
 type MonsterAbnormalContext interface {
@@ -55,6 +56,8 @@ MonsterAbnormalHit
 ================
 */
 type MonsterAbnormalHit struct {
+	Applied    uint32 // HP removed by this tick, excluding overkill.
+	SavageRend bool
 	Status     abnormal.Status
 	SourceGID  uint32
 	CreditGID  uint32
@@ -122,13 +125,18 @@ monsterAbnormalInput
 */
 type monsterAbnormalInput struct {
 	division string
-	ctx      MonsterAbnormalContext
-	state    *divisionMonsterState
+	// jobWar debits the job war's Behemoth (jobwar_actor.go).
+	jobWar *jobWarSwitches
+	ctx    MonsterAbnormalContext
+	state  *divisionMonsterState
 	// ground re-grounds a halted pose (see groundedLivePose).
 	ground   MonsterSpawnGroundResolver
 	instance *monster.Instance
 	now      int64
 	sources  map[uint32]MonsterAbnormalSource
+	// scripted marks a status the job war places on its own caravan
+	// (StunJobWar): the one status an event actor takes.
+	scripted bool
 }
 
 /*
@@ -411,8 +419,13 @@ func (o *monsterAbnormalOwner) Hit(source uint32, credited bool, damage uint32, 
 		return
 	}
 	hit := MonsterAbnormalHit{Status: status, SourceGID: source, SourceName: o.names[source], CreditGID: o.sources[source].CreditGID, Credited: credited, Damage: damage, Reason: reason}
+	hit.SavageRend = status == abnormal.Bleeding && o.block.Slots[status].SavageRend
+	hit.Applied = min(o.instance.CurrentHP, damage)
+	if o.instance.Ref.EventActor {
+		hit.Applied = o.jobWar.debit(jobWarDebit{kind: "status", gid: o.instance.Gid, credit: o.sources[source].CreditGID, hp: o.instance.CurrentHP, maxHP: o.instance.EffectiveMaxHP(), damage: damage, nowMs: o.now}) // job war: jobwar_actor.go
+	}
 	o.fx.Hits = append(o.fx.Hits, hit)
-	o.instance.CurrentHP -= min(o.instance.CurrentHP, damage)
+	o.instance.CurrentHP -= hit.Applied
 }
 
 /*
@@ -448,6 +461,12 @@ applyAbnormalLocked
 */
 func (s *MonsterState) applyAbnormalLocked(input monsterAbnormalInput, hit abnormal.HitContext, records []abnormal.Record) MonsterAbnormalEffects {
 	instance, state, now := input.instance, input.state, input.now
+	if instance.Ref.EventActor && !input.scripted {
+		// Job war (jobwar_actor.go): the scripted Behemoth takes no status:
+		// a stun, a knockdown or a slow would stall its route walk. Only
+		// the run's own load stun (StunJobWar) reaches it.
+		records = nil
+	}
 	if instance.CurrentHP == 0 || !hit.Magical && !hit.Attack && len(records) == 0 {
 		return MonsterAbnormalEffects{}
 	}
@@ -498,6 +517,10 @@ func (state *divisionMonsterState) queueAIEvents(gid uint32, events []monsterAIE
 		state.aiEvents = make(map[uint32][]monsterAIEvent)
 	}
 	state.aiEvents[gid] = append(state.aiEvents[gid], events...)
+	// A queued event is a wake like the other event doors (impact,
+	// help, hostility set the due to 0): an idle actor now sleeps
+	// until a real due (#2136) and would otherwise sit on the event.
+	state.behavior.set(gid, 0)
 }
 
 // takeAIEvents consumes the tactics events queued by fear and confusion.
@@ -507,12 +530,88 @@ takeAIEvents
 ================
 */
 func (s *MonsterState) takeAIEvents(division string, gid uint32) []monsterAIEvent {
+	return s.takeAIEventsAt(division, gid, behaviorNoMonsterSlot)
+}
+
+/*
+================
+takeAIEventsAt
+
+takeAIEvents with the population resolved through the monster slot
+the step carried (#2133): the events queue itself stays keyed by
+gid, only the population walk rides the verified hint, so the
+drained events are takeAIEvents' either way.
+================
+*/
+func (s *MonsterState) takeAIEventsAt(division string, gid uint32, monsterSlot uint32) []monsterAIEvent {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	state := s.populationForObject(division, gid)
+	state := s.populationForObjectAt(division, gid, monsterSlot)
 	events := state.aiEvents[gid]
 	delete(state.aiEvents, gid)
 	return events
+}
+
+/*
+================
+peekAIEvents
+
+The queued tactics events without consuming them: a planning
+step (#2205) reads them now and consumes them at commit.
+================
+*/
+func (s *MonsterState) peekAIEvents(division string, gid uint32) []monsterAIEvent {
+	return s.peekAIEventsAt(division, gid, behaviorNoMonsterSlot)
+}
+
+/*
+================
+peekAIEventsAt
+
+peekAIEvents with the population resolved through the monster
+slot the step carried, as takeAIEventsAt (#2133).
+================
+*/
+func (s *MonsterState) peekAIEventsAt(division string, gid uint32, monsterSlot uint32) []monsterAIEvent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForObjectAt(division, gid, monsterSlot)
+	return append([]monsterAIEvent(nil), state.aiEvents[gid]...)
+}
+
+/*
+================
+consumeAIEvents
+
+Drop exactly the events a planning step read (peekAIEvents), once
+its plan commits. Events queued behind them since survive - the
+queue only grows by append between the read and the commit. A
+queue that no longer starts with the read set is left untouched:
+the events then process at the actor's next due, which risks a
+second processing but never the loss the stale-plan rule forbids.
+================
+*/
+func (s *MonsterState) consumeAIEvents(division string, gid uint32, events []monsterAIEvent) {
+	if len(events) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForObject(division, gid)
+	queued := state.aiEvents[gid]
+	if len(queued) < len(events) {
+		return
+	}
+	for i, event := range events {
+		if queued[i] != event {
+			return
+		}
+	}
+	if queued = queued[len(events):]; len(queued) == 0 {
+		delete(state.aiEvents, gid)
+		return
+	}
+	state.aiEvents[gid] = queued
 }
 
 // MonsterAbnormalCandidate is one monster with an active block.
@@ -604,8 +703,10 @@ func (s *MonsterState) PlanAbnormalUpdate(division string, gid uint32, now int64
 	plan := MonsterAbnormalPlan{Division: division, GID: gid, before: instance.Abnormal, beforeHP: instance.CurrentHP}
 	copyInstance := instance
 	// The dry run must not mutate the live mover; StopMove is a start-only
-	// callback, so updates never reach it.
-	o := newMonsterAbnormalOwner(monsterAbnormalInput{division: division, ctx: s.abnormalContext, state: state, ground: s.ground, instance: &copyInstance, now: now, sources: sources})
+	// callback, so updates never reach it. It gets no job war switches
+	// either (the debit is nil-safe: floor only): the commit debits the
+	// Behemoth and records its group hit once (jobwar_actor.go).
+	o := newMonsterAbnormalOwner(monsterAbnormalInput{division: division, jobWar: nil, ctx: s.abnormalContext, state: state, ground: s.ground, instance: &copyInstance, now: now, sources: sources})
 	if instance.CurrentHP == 0 {
 		o.block.ClearAll(o)
 		o.fx.MaskChanged = true
@@ -648,6 +749,9 @@ func (s *MonsterState) CommitAbnormalUpdate(plan MonsterAbnormalPlan, now int64)
 		}
 		state.recordContribution(plan.GID, credit, hit.Damage)
 		debit := min(next.CurrentHP, hit.Damage)
+		if next.Ref.EventActor {
+			debit = s.jobWar.debit(jobWarDebit{kind: "periodic", gid: plan.GID, credit: credit, hp: next.CurrentHP, maxHP: next.EffectiveMaxHP(), damage: hit.Damage, nowMs: now}) // job war: jobwar_actor.go
+		}
 		next = finishSummonAction(next, now)
 		next.CurrentHP -= debit
 		next.DamageSinceSummon += debit
@@ -657,6 +761,12 @@ func (s *MonsterState) CommitAbnormalUpdate(plan MonsterAbnormalPlan, now int64)
 		state.settleCorpseLocked(&next, now, s.ground)
 	}
 	state.instances.set(plan.GID, next)
+	if next.CurrentHP != before {
+		s.noteVitalsLocked(plan.Division, plan.GID, VitalsSourceStatusDamage)
+	}
+	if plan.Effects.MaskChanged {
+		s.noteVitalsLocked(plan.Division, plan.GID, VitalsSourceStatus)
+	}
 	state.trackAbnormal(plan.GID, next.Abnormal)
 	state.queueAIEvents(plan.GID, plan.ai)
 	result := MonsterDamageResult{Population: state.lease, Instance: next, BeforeHP: before, CurrentHP: next.CurrentHP, Applied: applied, Fatal: before > 0 && next.CurrentHP == 0}
@@ -676,15 +786,8 @@ order over 017FCFC0}.
 ==================
 */
 func MonsterAbnormalPayload(instance monster.Instance) []byte {
-	var mask uint32
-	var grades []uint8
-	if instance.CurrentHP > 0 && instance.Abnormal != nil {
-		mask, grades = instance.Abnormal.Mask, instance.Abnormal.Grades()
-	}
-	w := wire.NewWriter(12).U32(instance.Gid).U16(0x100).U8(4).U32(mask)
-	for _, g := range grades {
-		w.U8(g)
-	}
+	w := wire.NewWriter(12).U32(instance.Gid).U16(uint16(VitalsSourceStatus)).U8(4)
+	writeMonsterStatus(w, instance)
 	return w.Payload()
 }
 

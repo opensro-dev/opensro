@@ -53,7 +53,13 @@ export type SetEntry = {
 };
 
 // particleModifiers: the resource's ambient sets, on its own animated bones.
-export type AuxiliaryEntry = SetEntry & { bone: string; clips: readonly string[]; particleModifiers?: unknown; };
+export type AuxiliaryEntry = SetEntry & {
+	bone: string;
+	clips: readonly string[];
+	particleModifiers?: unknown;
+	animationBindings?: unknown;
+	modifierSets?: unknown;
+};
 
 export interface EquipmentRecord {
 	code?: string;
@@ -75,10 +81,19 @@ export interface DressCatalog {
 	specialGlows?: Record<string, readonly ModelParticle[]>;
 	// Port-only, not native: equipmentEnchantSparks' rows, by item id.
 	enchantSparks?: Record<string, readonly ModelParticle[]>;
+	// Port-only, not native: the later mall avatars' worn auras
+	// (avatarWornEffects), by item id, on the wearer's own bones.
+	avatarEffects?: Record<string, readonly ModelParticle[]>;
 	avatarVisualOverrides?: Record<string, { animation: string; priority: number; additionalBsr: string; }>;
 	avatarAuxiliary?: Record<string, AuxiliaryEntry>;
 	equipment?: Record<string, EquipmentRecord>;
 	hwan?: Record<string, SetEntry & { clip: string; bone: string; }>;
+	// Port-only (SRO_NASRUN, #4407): each lent Spirit skill's costume
+	// pieces, avatar records of equipment by reserved id (visual-changes.ts).
+	visualChanges?: Record<string, readonly number[]>;
+	// Port-only (SRO_NASRUN): each Spirit's presentation record by transition,
+	// by item codename (spirit-effects.ts).
+	spiritItemEffects?: Record<string, Readonly<Record<string, string>>>;
 }
 
 export interface AppearanceResource {
@@ -95,6 +110,10 @@ export interface AppearanceInput {
 	readonly hwanHair: boolean;
 	readonly mounted: boolean;
 	readonly weaponHidden: boolean;
+	// The costume's own rule (visual-changes.ts costumeArmsAway): the
+	// shield leaves with the weapon; the effects' weaponHidden above
+	// stays weapon-only, as its native skills author it.
+	readonly shieldHidden: boolean;
 	readonly attachmentsHidden: boolean;
 	readonly fortressIndex: number;
 	readonly player: boolean;
@@ -187,6 +206,30 @@ export function createItemCodenameIndex( dress: DressCatalog ): ReadonlyMap<stri
 
 /*
 ================
+branchAmbientParticles
+
+A worn resource's own ambient set (ModDataParticle kind 2) on its private
+bones, socketed under slot. A worn item and a worn avatar are both CRes
+models, so both start their set through this one path; only the socket
+differs (the compound slot, or the avatar's own socket).
+================
+*/
+function branchAmbientParticles( slot: number, branches: readonly EquipmentBranch[] | undefined ): ModelParticle[] {
+	const particles: ModelParticle[] = [];
+	for ( const branch of branches ?? [] ) {
+		for ( const particle of ambientModelParticles( branch.particleModifiers ) ) {
+			particles.push( {
+				...particle,
+				source: "equipment",
+				bone: equipmentSocket( slot, branch.part, particle.bone )
+			} );
+		}
+	}
+	return particles;
+}
+
+/*
+================
 assembleEquipmentAppearance
 
 Native slot visuals for one wearer. Validation is strict: a referenced item
@@ -265,6 +308,7 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 		if ( item.slot < 0 || item.slot >= WORN_SLOT_COUNT ) continue;
 		if ( !equipmentIds.has( item.refObjId ) ) continue;
 		if ( item.slot === WEAPON_SLOT && input.weaponHidden ) continue;
+		if ( item.slot === SHIELD_SLOT && input.shieldHidden ) continue;
 		if ( item.slot >= WEAPON_SLOT && input.attachmentsHidden ) continue;
 		const visual = dress.equipment![String( item.refObjId )]!;
 		// Inventory-only categories (jewelry/ammunition) have no compound slot.
@@ -294,16 +338,8 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 			covers: coverIndices( entry, resource )
 		} );
 		// The resource's own ambient set (the shoulder garments' orbs and
-		// crystals) on its private bones: equipmentAmbientParticles.
-		for ( const branch of entry.branches ?? [] ) {
-			for ( const particle of ambientModelParticles( branch.particleModifiers ) ) {
-				particles.push( {
-					...particle,
-					source: "equipment",
-					bone: equipmentSocket( item.slot, branch.part, particle.bone )
-				} );
-			}
-		}
+		// crystals) on its private bones.
+		particles.push( ...branchAmbientParticles( item.slot, entry.branches ) );
 		if ( !armament ) continue;
 		const sparks = input.enchantSparks ?
 			(dress.enchantSparks?.[item.refObjId] ?? []).filter( spark =>
@@ -330,6 +366,9 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 		const entry = visual.bodies[prefix];
 		if ( entry === undefined ) throw Error( `Missing cosmetic attachment ${prefix}/${item.refObjId}` );
 		if ( entry === null ) continue;
+		// Port-only, not native: a later mall avatar's worn aura, on the
+		// wearer's bones (or origin) like the body's own ambient set.
+		particles.push( ...(dress.avatarEffects?.[item.refObjId] ?? []) );
 		// Native item masks already decide admission. Mesh coverage hides
 		// base-body geometry; it must not remove another accepted item.
 		if ( entry.auxiliary ) {
@@ -338,10 +377,22 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 			parts.push( { model: entry.auxiliary.glb, parts: [], covers: coverIndices( entry.auxiliary, resource ) } );
 			continue;
 		}
-		parts.push( { model: entry.glb, parts: entry.parts, covers: coverIndices( entry, resource ) } );
-		if ( dress.avatarVisualOverrides?.[item.refObjId]?.additionalBsr ) {
-			const extra = dress.avatarAuxiliary?.[item.refObjId];
-			if ( !extra ) throw Error( "Missing auxiliary avatar " + item.refObjId );
+		parts.push( {
+			model: entry.glb,
+			parts: entry.parts,
+			...(entry.branches ? { branches: { slot: visual.avatarSlot, entries: entry.branches } } : {}),
+			covers: coverIndices( entry, resource )
+		} );
+		// The avatar resource's own ambient set (the noblesse and halloween
+		// dresses' fires), socketed under the avatar's own slot.
+		particles.push( ...branchAmbientParticles( visual.avatarSlot, entry.branches ) );
+		// A second handle beside the item's own: an override's additional
+		// resource, or a worn balloon's left half (#4668).
+		const extra = dress.avatarAuxiliary?.[item.refObjId];
+		if ( dress.avatarVisualOverrides?.[item.refObjId]?.additionalBsr && !extra ) {
+			throw Error( "Missing auxiliary avatar " + item.refObjId );
+		}
+		if ( extra ) {
 			auxiliary.push( { id: item.refObjId, entry: extra } );
 			// Reserve resource/coverage with the body transaction. The animated
 			// geometry is published as a private-skeleton socket child.

@@ -13,6 +13,8 @@ the same 'bsr' particle transform.
 */
 import { ambientModelParticles, type ModelParticle } from "./model-particles";
 import type { CharacterActor } from "@/engine/contracts/character";
+import { actorClock, type FrameClocks } from "./actor-clock";
+import { effectProgramModel } from "@/engine/foundation/assets/effect-programs";
 
 /*
 ================
@@ -65,7 +67,11 @@ createModelEmission
 
 The presentation owner supplies admitted holders. Each emitter identity
 lives with that holder/resource, independently of its changing animation
-clip.
+clip. Each emitter's actor is frozen, and its attachment and deferred
+descriptor are kept frozen on the row: while its holder's pose object,
+dungeon block and level-of-detail test stay the same, its actor differs
+from the frame before only in its clock, which is all the renderer then
+copies (actor-snapshots.ts).
 ================
 */
 export function createModelEmission( allocate: () => number ) {
@@ -75,8 +81,28 @@ export function createModelEmission( allocate: () => number ) {
 			model: string;
 			scale: number;
 			particles: readonly ModelParticle[];
+			// Each particle's effect program path, made with the row: the
+			// particles are the row's own, so the paths cannot change.
+			programs: string[];
 			ids: number[];
 			started: (number | null)[];
+			// Each particle's attachment to its holder, frozen, and the holder
+			// it was made for (transfer hands a row to a fading copy).
+			holder: number;
+			attachments: NonNullable<CharacterActor["attachment"]>[];
+			// Each particle's deferred descriptor last published, frozen.
+			deferred: (NonNullable<CharacterActor["deferredParticle"]> | undefined)[];
+			// Each particle's published actor, kept while the inputs it was
+			// built from (holder pose, deferred descriptor, dungeon block)
+			// hold: it is pushed again and its time travels in the frame's
+			// clock table instead.
+			published: ({
+				actor: CharacterActor;
+				pose: CharacterActor["pose"];
+				deferred: NonNullable<CharacterActor["deferredParticle"]>;
+				block: CharacterActor["dungeonBlock"];
+				attachment: NonNullable<CharacterActor["attachment"]>;
+			} | undefined)[];
 		}
 	>();
 	return {
@@ -102,7 +128,8 @@ export function createModelEmission( allocate: () => number ) {
 			seconds: number,
 			ready: ( path: string ) => boolean,
 			capacity: number,
-			lod: ( gid: number ) => number = () => 0
+			lod: ( gid: number ) => number = () => 0,
+			clocks?: FrameClocks
 		): readonly CharacterActor[] {
 			const keep = new Set<number>(), out: CharacterActor[] = [];
 			for ( const { actor, particles } of holders ) {
@@ -114,33 +141,64 @@ export function createModelEmission( allocate: () => number ) {
 						model: actor.model,
 						scale: actor.scale,
 						particles,
+						programs: particles.map( particle => effectProgramModel( particle.effectPath ) ),
 						ids: particles.map( () => allocate() ),
-						started: particles.map( () => null )
+						started: particles.map( () => null ),
+						holder: -1,
+						attachments: [],
+						deferred: [],
+						published: particles.map( () => undefined )
 					};
 					rows.set( actor.gid, row );
 				}
+				if ( row.holder !== actor.gid ) {
+					const scale = row.scale;
+					row.holder = actor.gid;
+					row.attachments = particles.map( particle =>
+						Object.freeze( modelParticleAttachment( actor.gid, particle, particle.scale ?? scale ) )
+					);
+				}
 				for ( let i = 0; i < particles.length; i++ ) {
 					const particle = particles[i]!,
-						model = "/assets/effects/programs.json#" + encodeURIComponent( particle.effectPath );
+						model = row.programs[i]!;
 					if ( out.length >= capacity || !ready( model ) ) continue;
 					if ( row.started[i] === null || seconds < row.started[i]! ) row.started[i] = seconds;
-					out.push( {
-						gid: row.ids[i]!,
-						dungeonBlock: actor.dungeonBlock,
-						deferredParticle: {
-							offset: particle.deferred ?? 0,
-							lodHidden: particle.source !== "equipment" && !!actor.modelAnimation?.selected?.override ||
-								lod( actor.gid ) > Math.fround( .9 )
-						},
-						model,
-						pose: actor.pose,
-						clip: "effect",
-						time: seconds - row.started[i]!,
-						loop: particle.loop ?? true,
-						scale: 1,
-						pickable: false,
-						attachment: modelParticleAttachment( actor.gid, particle, particle.scale ?? row.scale )
-					} );
+					const lodHidden = particle.source !== "equipment" &&
+							!!actorClock( actor, clocks ).modelAnimation?.selected?.override ||
+						lod( actor.gid ) > Math.fround( .9 );
+					let deferred = row.deferred[i];
+					if ( deferred?.lodHidden !== lodHidden ) {
+						deferred = row.deferred[i] = Object.freeze( { offset: particle.deferred ?? 0, lodHidden } );
+					}
+					let published = row.published[i];
+					if (
+						!published || published.pose !== actor.pose || published.deferred !== deferred ||
+						published.block !== actor.dungeonBlock || published.attachment !== row.attachments[i]
+					) {
+						published = row.published[i] = {
+							pose: actor.pose,
+							deferred,
+							block: actor.dungeonBlock,
+							attachment: row.attachments[i]!,
+							actor: Object.freeze( {
+								gid: row.ids[i]!,
+								dungeonBlock: actor.dungeonBlock,
+								deferredParticle: deferred,
+								model,
+								pose: actor.pose,
+								clip: "effect",
+								time: 0,
+								loop: particle.loop ?? true,
+								scale: 1,
+								pickable: false,
+								attachment: row.attachments[i]!
+							} )
+						};
+					}
+					if ( clocks ) {
+						clocks.set( published.actor, { time: seconds - row.started[i]! } );
+						out.push( published.actor );
+					} else out.push( { ...published.actor, time: seconds - row.started[i]! } );
 				}
 			}
 			for ( const id of rows.keys() ) if ( !keep.has( id ) ) rows.delete( id );

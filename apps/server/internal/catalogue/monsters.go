@@ -6,7 +6,7 @@ what a kill drops
 
 The monsters are the server's population template (monster.LoadTemplate):
 every monster with a nest, and every unique. A monster can spawn as more
-than its authored grade (5607B0: a nest with champion tactics promotes to
+than its authored grade (the server's spawn grade roll: a nest with champion tactics promotes to
 champion or giant, an armed nest makes a party monster), so each row lists
 the variants it can spawn as, each with the kill budget the planner uses
 (loot.MonsterDropBudget) and its gold heap range.
@@ -16,7 +16,7 @@ never sampled. A monster's assigned drops are on its row; the level tables
 every monster of a level shares (equipment, consumables, a unique's
 special picks) are in droptables.json, keyed by level and country, so the
 same table is not repeated on hundreds of rows. Every chance is before
-the kill's item capacity and before the level-gap admission (4C1840),
+the kill's item capacity and before the level-gap admission (the server's drop admission),
 which depends on the killer.
 
 ===========================================================================
@@ -46,7 +46,7 @@ const (
 )
 
 // questMonsterTypeID4 is TID4 4, the MOB_QT_* quest monsters, which never
-// become party monsters (561020).
+// become party monsters, as the server's nest spawn makes them.
 const questMonsterTypeID4 = 4
 
 var gradeEnum = []string{"normal", "champion", "unique", "giant", "titan", "elite"}
@@ -70,6 +70,11 @@ type MonsterVariant struct {
 	Capacity int `json:"capacity"`
 	Passes   int `json:"passes"`
 	Attempts int `json:"attempts"`
+	// GearRate is the Pharaoh Tomb equipment multiplier (port-only)
+	// the server applies to this variant's equipment rolls alone
+	// (action.PharaohGearRate); gold heaps and consumable draws stay
+	// at Passes. Absent at the native rate 1.
+	GearRate int `json:"gearRate,omitempty"`
 	// GoldMin and GoldMax bound one gold heap; a kill makes one per pass.
 	GoldMin uint64 `json:"goldMin"`
 	GoldMax uint64 `json:"goldMax"`
@@ -132,6 +137,9 @@ type Monster struct {
 	Model   string `json:"model,omitempty"`
 	// Portrait is filled by the Node stage's portrait pass.
 	Portrait string `json:"portrait,omitempty" doc:"The monster's portrait, portraits/<id>.webp beside this file: a transparent still of its model from the game's own renderer (the viewer). Absent when the build drew none."`
+	// FormerIDs is filled by the Node stage from the published-id pin
+	// (scripts/build/catalogue/formerIds.mjs, #3994).
+	FormerIDs []uint32 `json:"formerIds,omitempty" doc:"The ids this monster had in earlier releases, ascending. A monster moves only off a released id a player-held item also shipped on (#3994); a link to an old id names this monster. Absent when it never moved."`
 	// Regions are the world regions with a nest of this monster.
 	Regions  []uint16         `json:"regions"`
 	Variants []MonsterVariant `json:"variants"`
@@ -184,8 +192,10 @@ func BuildMonsters(source MonsterSource) ([]Monster, error) {
 	regions := map[uint32]map[uint16]bool{}
 	promotes := map[uint32]bool{}
 	for _, nest := range source.Template.Nests {
-		// A nest with no instance cap never spawns (Template.SpawnableRefs).
-		if nest.InstanceLimit() == 0 {
+		// A nest with no instance cap never spawns (Template.SpawnableRefs),
+		// unless the TombChain owns it: the chain spawns at the nest point,
+		// so the nest still names where the species stands (#2856).
+		if nest.InstanceLimit() == 0 && !chainOwnedNest(source.Template, nest) {
 			continue
 		}
 		if regions[nest.RefObjID] == nil {
@@ -207,7 +217,7 @@ func BuildMonsters(source MonsterSource) ([]Monster, error) {
 		if m.Name == "" {
 			m.Name = ref.Codename
 		}
-		drops, err := assignedDrops(ref.Codename, source.ItemID)
+		drops, err := assignedDrops(ref.BaseCodename(), source.ItemID)
 		if err != nil {
 			return nil, err
 		}
@@ -225,14 +235,16 @@ func BuildMonsters(source MonsterSource) ([]Monster, error) {
 producibleMonsters
 
 The world monsters the server itself creates, from its own spawn sources:
-  - a nest with an instance cap (the population's nests, 560D00);
+  - a nest with an instance cap (the population's nests);
+  - a nest the Qin-Shi TombChain owns: its cap is pinned to zero for the
+    chain (#2372, #2373), but the chain spawns the species at that nest;
   - a quest script's monster (quest.ScriptMonsterCodenames);
   - a summon child of a placed unique's default skills, transitively, as the
     unique encounter roster resolves it (enterworld.MonsterSummonClosure),
     seeded only with uniques one of the sources above produces.
 
 Two creators are left out on purpose. A GM's LOADMONSTER can create any row
-and is not a player-facing source. Caravan bandits (60BF30) are the four
+and is not a player-facing source. Caravan bandits (the caravan ambush) are the four
 job families MOB_THIEF_NPC, MOB_HUNTER_NPC and their EU kin, 1250 level
 rows each: real, but a list of them is a site design question, not a
 monster page per row, and the catalogue never listed them.
@@ -250,6 +262,8 @@ func producibleMonsters(source MonsterSource) (map[uint32]string, error) {
 	for _, nest := range template.Nests {
 		if nest.InstanceLimit() > 0 {
 			admit(nest.RefObjID, SourceNest)
+		} else if chainOwnedNest(template, nest) {
+			admit(nest.RefObjID, SourceChain)
 		}
 	}
 	byCodename := map[string]uint32{}
@@ -263,9 +277,15 @@ func producibleMonsters(source MonsterSource) (map[uint32]string, error) {
 		}
 		admit(id, SourceQuest)
 	}
+	// v1.188 claim 1.3: the kill hook, not a nest, produces pillars.
+	for id, ref := range template.Refs {
+		if monster.IsTemplePillar(ref.Codename) {
+			admit(id, "temple-pillar-trigger")
+		}
+	}
 	var summoners []uint32
 	for id := range produced {
-		if monster.UniqueSummonPolicy(template.Refs[id].Codename) != monster.NoSummonPolicy {
+		if monster.UniqueSummonPolicy(template.Refs[id].BaseCodename()) != monster.NoSummonPolicy || monster.IsTemplePillar(template.Refs[id].BaseCodename()) {
 			summoners = append(summoners, id)
 		}
 	}
@@ -282,9 +302,25 @@ func producibleMonsters(source MonsterSource) (map[uint32]string, error) {
 // The spawn sources producibleMonsters reads, as its result names them.
 const (
 	SourceNest   = "nest"
+	SourceChain  = "chain"
 	SourceQuest  = "quest"
 	SourceSummon = "summon"
 )
+
+/*
+================
+chainOwnedNest
+
+Whether this nest's species is spawned by the Qin-Shi TombChain at this
+nest instead of by the nest lifecycle: the chain owns the nest exactly
+when monster says so for its region and codename (#2372, #2373). A
+codename the chain owns on one floor may nest normally on another.
+================
+*/
+func chainOwnedNest(template monster.Template, nest monster.NestRow) bool {
+	ref, ok := template.Refs[nest.RefObjID]
+	return ok && monster.QinShiTombChainOwned(nest.RegionID, ref.Codename)
+}
 
 /*
 ================
@@ -302,7 +338,7 @@ func gradeName(grade uint8) string {
 ================
 monsterVariants
 
-5607B0: an authored grade spawns as itself; an ordinary monster spawns
+The spawn grade roll: an authored grade spawns as itself; an ordinary monster spawns
 normal, as a champion or giant from a nest with champion tactics, and as a
 party monster from an armed nest unless it is a quest monster. A nest
 that forces its own grade (RarityOverride) is per position, not per
@@ -321,10 +357,19 @@ func monsterVariants(ref monster.MonsterRef, promotes bool) []MonsterVariant {
 	}
 	out := make([]MonsterVariant, 0, len(grades))
 	for _, grade := range grades {
-		capacity, passes, attempts := loot.MonsterDropBudget(grade, ref.Codename)
+		capacity, passes, attempts := loot.MonsterDropBudget(grade, ref.BaseCodename())
 		goldMin, goldMax, _ := action.MonsterGoldHeapRange(ref.Level, grade)
-		out = append(out, MonsterVariant{Grade: gradeName(grade), Party: grade>>4 == 1, Capacity: capacity, Passes: passes,
-			Attempts: attempts, GoldMin: goldMin, GoldMax: goldMax})
+		variant := MonsterVariant{Grade: gradeName(grade), Party: grade>>4 == 1, Capacity: capacity, Passes: passes,
+			Attempts: attempts, GoldMin: goldMin, GoldMax: goldMax}
+		// Port-only, not native: the Pharaoh Tomb gear rate the tomb
+		// stamped on the reference (monster.EnvPharaohGearRate) rides on
+		// its own field. The runtime (monsterloot.go) spends it on the
+		// equipment family alone: gold heaps stay at the native passes
+		// and consumables at theirs, so the passes above stay native.
+		if gearRate := action.PharaohGearRate(grade, int(ref.PharaohGearRate)); gearRate > 1 {
+			variant.GearRate = gearRate
+		}
+		out = append(out, variant)
 	}
 	return out
 }
@@ -364,10 +409,24 @@ func uniqueBonus(ref monster.MonsterRef) *UniqueBonus {
 	if !action.RollsUniqueDrops(ref.MonsterType) {
 		return nil
 	}
-	c := action.UniqueDropCounts(ref.MonsterType, ref.Codename)
-	return &UniqueBonus{Table: equipmentTableKey(ref.Level, ref.Country),
+	// The runtime reads the grade's low nibble (Instance.Rarity), so
+	// a party nibble on the authored byte changes none of its counts;
+	// the published counts read the same nibble.
+	grade := ref.MonsterType & 0x0f
+	c := action.UniqueDropCounts(grade, ref.BaseCodename())
+	bonus := &UniqueBonus{Table: equipmentTableKey(ref.Level, ref.Country),
 		EquipmentMin: c[0].Min + c[1].Min, EquipmentMax: c[0].Max + c[1].Max,
 		RecipesMin: c[2].Min, RecipesMax: c[2].Max, ScrollsMin: c[3].Min, ScrollsMax: c[3].Max}
+	// Port-only, not native: the same tomb gear rate multiplies the
+	// prepass equipment count of a tomb unique. The prepass admission
+	// above (action.RollsUniqueDrops, grades 3 and 8) is wider than the
+	// gear rate's own gate (action.PharaohGearRate, grades 6 and 8), so
+	// of the prepass grades only the grade-8 tomb uniques take it.
+	if rate := action.PharaohGearRate(grade, int(ref.PharaohGearRate)); rate > 1 {
+		bonus.EquipmentMin *= rate
+		bonus.EquipmentMax *= rate
+	}
+	return bonus
 }
 
 /*

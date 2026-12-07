@@ -36,6 +36,32 @@ func writeTestAsset(t *testing.T, root, publicPath, contents string) {
 // type-1 waveType-0 (dry); block (4,0) type-1 waveType-2 (water).
 func syntheticWaterRoot(t *testing.T) string {
 	t.Helper()
+	return syntheticWaterRootWith(t, sectorListTerrain)
+}
+
+// syntheticWaterBlocks are the five water records syntheticWaterRoot
+// describes, as bundle JSON.
+const syntheticWaterBlocks = `[
+	{"blockX": 0, "blockZ": 0, "water": {"type": 0, "waveType": 1, "height": 50}},
+	{"blockX": 1, "blockZ": 0, "water": {"type": -1, "waveType": 3, "height": -20}},
+	{"blockX": 2, "blockZ": 0, "water": {"type": 0, "waveType": 0, "height": 50}},
+	{"blockX": 3, "blockZ": 0, "water": {"type": 1, "waveType": 0, "height": 50}},
+	{"blockX": 4, "blockZ": 0, "water": {"type": 1, "waveType": 2, "height": 50}}
+]`
+
+// The two terrain shapes a region bundle ships. A bundle covering several
+// sectors lists each one; a split outdoor region covers only its own and
+// carries its rows once, at the top level, with no sector list
+// (sectorList in scripts/build/world/maploader/buildMapLoaderRegionBundle.mjs).
+const (
+	sectorListTerrain = `{"sectors": [{"sectorX": 79, "sectorY": 107, "blocks": ` + syntheticWaterBlocks + `}]}`
+	topLevelTerrain   = `{"sectorCount": 1, "blocks": ` + syntheticWaterBlocks + `}`
+)
+
+// syntheticWaterRootWith is syntheticWaterRoot with the bundle's terrain
+// object given.
+func syntheticWaterRootWith(t *testing.T, terrain string) string {
+	t.Helper()
 	root := t.TempDir()
 	writeTestAsset(t, root, "assets/world/world-region-catalog.json", `{
 		"regionsById": {
@@ -56,16 +82,7 @@ func syntheticWaterRoot(t *testing.T) string {
 	}`)
 	writeTestAsset(t, root, "assets/world/outdoor/regions/region-6b4f.json", `{
 		"source": {"sectorId": "0x6b4f", "sectorX": 79, "sectorY": 107},
-		"terrain": {"sectors": [{
-			"sectorX": 79, "sectorY": 107,
-			"blocks": [
-				{"blockX": 0, "blockZ": 0, "water": {"type": 0, "waveType": 1, "height": 50}},
-				{"blockX": 1, "blockZ": 0, "water": {"type": -1, "waveType": 3, "height": -20}},
-				{"blockX": 2, "blockZ": 0, "water": {"type": 0, "waveType": 0, "height": 50}},
-				{"blockX": 3, "blockZ": 0, "water": {"type": 1, "waveType": 0, "height": 50}},
-				{"blockX": 4, "blockZ": 0, "water": {"type": 1, "waveType": 2, "height": 50}}
-			]
-		}]},
+		"terrain": `+terrain+`,
 		"navmesh": {"regionSize": 1920, "regions": [{}]}
 	}`)
 	// A no-navmesh region: the reference builds NO surface for it, so every
@@ -79,9 +96,30 @@ func moveTo(regionID uint16, x, y, z float64) simulation.MovementRequest {
 }
 
 func TestWaterValidatorSyntheticSurface(t *testing.T) {
-	validator := NewWaterValidator(syntheticWaterRoot(t))
-	validator.SetDeepWaterRefusal(true)
+	// Both terrain shapes must give the same surface: split outdoor regions
+	// ship only the top-level blocks.
+	for _, shape := range []struct{ name, terrain string }{
+		{"sectorList", sectorListTerrain},
+		{"topLevelBlocksOnly", topLevelTerrain},
+	} {
+		t.Run(shape.name, func(t *testing.T) {
+			validator := NewWaterValidator(syntheticWaterRootWith(t, shape.terrain))
+			validator.SetDeepWaterRefusal(true)
+			checkSyntheticSurface(t, validator)
+		})
+	}
+}
 
+/*
+================
+checkSyntheticSurface
+
+The syntheticWaterRoot surface's verdict at each corner of the
+isNativeWaterCell gate.
+================
+*/
+func checkSyntheticSurface(t *testing.T, validator *WaterValidator) {
+	t.Helper()
 	cases := []struct {
 		name   string
 		move   simulation.MovementRequest
@@ -551,7 +589,46 @@ func TestConcurrentColdRegionLoadsDoNotSerialize(t *testing.T) {
 func realAuthorityValidator(t testing.TB) *WaterValidator {
 	t.Helper()
 	paths := gamedatatest.Paths(t)
-	return NewAuthorityValidator(paths.WorldAuthorityDir)
+	v := NewAuthorityValidator(paths.WorldAuthorityDir)
+	seedSharedDungeonSurfaces(v)
+	return v
+}
+
+// sharedDungeonSurfaces holds the one parse of the shipped dungeon
+// resident surfaces for the whole test process. loadDungeonSpawnSurfaces
+// re-reads the manifest, decodes every DOF resource and nav mesh and
+// attaches the AI-nav route tables, and every validator a test built
+// paid that again until the package blew its test budget (#2562). The
+// surfaces are read-only after load - the cave tests that set a route
+// table aside restore it before returning - so every authority
+// validator shares the parse. Each validator keeps its own outdoor
+// caches: the readFile probes and the scanEveryPlacement reference
+// depend on cold per-instance loads, and they build NewWaterValidator
+// directly, never this helper.
+var (
+	sharedDungeonSurfacesOnce sync.Once
+	sharedDungeonSurfaces     map[uint16]*dungeonSpawnSurface
+)
+
+/*
+================
+seedSharedDungeonSurfaces
+
+Hand v the process-shared dungeon surfaces, parsing them on first use.
+================
+*/
+func seedSharedDungeonSurfaces(v *WaterValidator) {
+	sharedDungeonSurfacesOnce.Do(func() {
+		sharedDungeonSurfaces = v.loadDungeonSpawnSurfaces()
+	})
+	if len(sharedDungeonSurfaces) == 0 {
+		return
+	}
+	v.dungeonSpawnSurfaces = sharedDungeonSurfaces
+	// Consume this validator's once so a later explicit load (the
+	// dungeonValidators helper) keeps the shared map instead of
+	// parsing a second, private copy.
+	v.dungeonSpawnOnce.Do(func() {})
 }
 
 // TestWaterValidatorRealHarborAndGorge drives the validator over the REAL

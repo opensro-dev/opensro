@@ -24,8 +24,10 @@ import (
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/game/world/temple"
 )
 
 const (
@@ -90,22 +92,21 @@ type petTrainedStrike struct {
 	mods                                                        companion.Modifiers
 	uses                                                        []petRowUse
 	// ownerState is the owner's 0x3FB1 push after a row was spent.
-	ownerState  []wire.Frame
-	reserved    bool
-	execute     float64 // kill non-bosses below this share of max HP
-	execBleed   float64 // extra execute share against bleeding targets
-	executed    bool    // this strike's Execute raised the last hit to a kill
-	critBonus   float64
-	critWound   float64 // Scent of Blood: crit against bleeding or wounded
-	shatter     float64 // bonus damage share against frozen or frostbitten
-	ownerHeal   float64 // owner heal (percent of max HP) at commit
-	petHeal     float64 // pet heal (percent of max HP) at commit
-	passive     int     // passive row whose timer the commit restarts (-1)
-	passiveMs   int64
-	damageBonus float64 // Bloodscent adds once after mitigation.
-	rend        bool
-	rendBleed   bool
-	fixed       uint32 // Retribution's release: fixed damage per target
+	ownerState []wire.Frame
+	reserved   bool
+	execute    float64 // kill non-bosses below this share of max HP
+	execBleed  float64 // extra execute share against bleeding targets
+	executed   bool    // this strike's Execute raised the last hit to a kill
+	critBonus  float64
+	critWound  float64 // Scent of Blood: crit against bleeding or wounded
+	shatter    float64 // bonus damage share against chilled or immobilized
+	ownerHeal  float64 // owner heal (percent of max HP) at commit
+	petHeal    float64 // pet heal (percent of max HP) at commit
+	passive    int     // passive row whose timer the commit restarts (-1)
+	passiveMs  int64
+	rend       bool
+	rendBleed  bool
+	fixed      uint32 // Retribution's release: fixed damage per target
 }
 
 /*
@@ -113,12 +114,33 @@ type petTrainedStrike struct {
 petExpansionAllowed
 
 Bonuses apply only to ordinary monster combat. No job suit, free battle or
-instanced-world bonuses; attacks on players/COS never enter this path.
+instanced-world bonuses, except the Forgotten World (petExpansionWorld);
+attacks on players/COS never enter this path.
 ================
 */
 func (rt *Runtime) petExpansionAllowed(c *enterworld.Character, pet *domain.CharacterCOS) bool {
 	return rt.AttackPetExpansion && companion.PetKind(pet.Codename) != "" &&
-		!rt.inFreeBattle(c) && !wearsJobSuit(c, rt.deps.ItemReferences()) && domain.CharacterWorldInstance(c) == domain.DefaultWorldInstance
+		!rt.inFreeBattle(c) && !wearsJobSuit(c, rt.deps.ItemReferences()) && petExpansionWorld(c)
+}
+
+/*
+================
+petExpansionWorld
+
+Whether the character's world admits the attack-pet expansion: the open
+world, or one of the Forgotten World's temple band worlds, where the
+owner hunts ordinary monsters the way the open world does. Every other
+instance keeps the exclusion (port-only, not native, owner decision
+2026-12-04: wolf skills refused in the Forgotten World).
+================
+*/
+func petExpansionWorld(c *enterworld.Character) bool {
+	world := domain.CharacterWorldInstance(c)
+	if world == domain.DefaultWorldInstance {
+		return true
+	}
+	definition, ok := instance.Lookup(instance.ID(world).Definition())
+	return ok && temple.IsWorldCode(definition.CodeName)
 }
 
 /*
@@ -221,7 +243,7 @@ func (rt *Runtime) petTrainedDecide(step petCombatStep, skill enterworld.SkillRo
 		}
 		run.retribution, run.retribStored = 0, 0
 	}
-	if s, ok := companion.PetSkill(pet, pet.Training.Queued); ok && s.Active && s.Live() &&
+	if s, ok := companion.PetSkill(pet, pet.Training.Queued); step.huntTier == 0 && ok && s.Active && s.Live() &&
 		companion.RowReady(&pet.Training, s.Row, step.nowMs) {
 		if lvl := companion.EffectiveLevel(pet, s, ts.mods); lvl > 0 && rt.petApplyAction(step, &skill, s, lvl, ts) {
 			ts.uses = append(ts.uses, petRowUse{row: s.Row, skill: s, level: lvl})
@@ -229,11 +251,6 @@ func (rt *Runtime) petTrainedDecide(step petCombatStep, skill enterworld.SkillRo
 	}
 	rt.petApplyPassives(step, &skill, ts, level, hpPercent)
 	penguinPlan(step, &skill, ts)
-	if companion.PetKind(pet.Codename) == "Wolf" {
-		damage, crit := wolfDamageBonus(step, 0)
-		ts.damageBonus += damage
-		ts.critBonus += crit
-	}
 	m := ts.mods
 	// Native COS damage lives mainly in the attack block, not the actor's
 	// base attack. Scaling only combat.Stats left equipment almost inert.
@@ -505,14 +522,24 @@ func petTargetChilled(target monster.Instance) bool {
 
 /*
 ================
+petTargetImmobilized
+================
+*/
+func petTargetImmobilized(target monster.Instance) bool {
+	return target.Abnormal != nil && (target.Abnormal.Has(abnormal.Freeze) || target.Abnormal.Has(abnormal.Stun) || target.Abnormal.Has(abnormal.Root))
+}
+
+/*
+================
 petTrainedDamage
 
 Adjusts the resolved hits of one target: Retribution's fixed damage,
-Shatter, crushing blow and deadly strike, then Execute.
+Shatter, deadly strike and crushing blow (each a chance of double
+damage, the same rule on every target), then Execute.
 ================
 */
-func (rt *Runtime) petTrainedDamage(ts *petTrainedStrike, target monster.Instance, formulas []combat.Result) {
-	unique := target.Rarity()&0x0f == 3 || target.Rarity()&0x0f == 8
+func (rt *Runtime) petTrainedDamage(ts *petTrainedStrike, target monster.Instance, formulas []combat.Result, bloodDamage float64) {
+	unique := target.IsUnique()
 	total := uint32(0)
 	lastHit := -1
 	for i := range formulas {
@@ -521,7 +548,7 @@ func (rt *Runtime) petTrainedDamage(ts *petTrainedStrike, target monster.Instanc
 			continue
 		}
 		lastHit = i
-		bonus := ts.damageBonus
+		bonus := bloodDamage
 		if ts.lanceShatter && target.Abnormal != nil && target.Abnormal.Has(abnormal.Frostbite) {
 			bonus += 50
 		}
@@ -532,18 +559,19 @@ func (rt *Runtime) petTrainedDamage(ts *petTrainedStrike, target monster.Instanc
 		if ts.fixed > 0 {
 			f.Damage = max(f.Damage, ts.fixed)
 		}
-		if ts.shatter > 0 && petTargetChilled(target) {
+		if ts.shatter > 0 && (petTargetChilled(target) || petTargetImmobilized(target)) {
 			f.Damage += uint32(float64(f.Damage) * ts.shatter / 100)
 		}
+		// Deadly strike and crushing blow each add one more copy of the hit
+		// as it stood here, so both together triple it. A crushing blow
+		// never takes a share of the target's HP: that let a pet out-damage
+		// every class on high-HP targets (2.4M per blow on a 120M unique).
+		dealt := f.Damage
 		if rt.petChance(ts.mods.DeadlyPct) {
-			f.Damage *= 2
+			f.Damage += dealt
 		}
 		if rt.petChance(ts.mods.CrushPct) {
-			share := uint32(10)
-			if unique {
-				share = 2
-			}
-			f.Damage += target.CurrentHP * share / 100
+			f.Damage += dealt
 		}
 		total += f.Damage
 	}
@@ -555,7 +583,7 @@ func (rt *Runtime) petTrainedDamage(ts *petTrainedStrike, target monster.Instanc
 		return
 	}
 	left := float64(target.CurrentHP - total)
-	if left*100 < float64(target.Ref.MaxHP)*threshold {
+	if left*100 < float64(target.EffectiveMaxHP())*threshold {
 		formulas[lastHit].Damage += target.CurrentHP - total
 		ts.executed = true
 	}
@@ -609,7 +637,12 @@ func (rt *Runtime) petTrainedCommit(step petCombatStep, owner *enterworld.Charac
 		live.Training.PassiveReadyAtMs[ts.passive-companion.ActiveRowCount] = ts.passiveMs
 	}
 	var frames []wire.Frame
+	// The heal caps at the pet's effective max, gear included: clamping
+	// to the bare reference cut a geared pet's HP on every leech (#1896).
 	maxHP := uint64(max(1, step.ref.MaxHP))
+	if effective := rt.petEffectiveMaxHP(live); effective != 0 {
+		maxHP = uint64(max(1, effective))
+	}
 	heal := uint64(float64(damage)*ts.mods.LeechPct/100) + uint64(float64(maxHP)*ts.petHeal/100)
 	if heal > 0 && live.CurrentHP > 0 && live.BroodStage == 0 {
 		live.CurrentHP = uint32(min(maxHP, uint64(live.CurrentHP)+heal))

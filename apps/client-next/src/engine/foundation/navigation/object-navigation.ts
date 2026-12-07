@@ -16,17 +16,27 @@ import { cellEntry, edgeResponse, slideNormal } from "./contact-response";
 import type { NavPassage } from "./topology";
 import type { NavMesh, NavPlacement, ObjectNavWire } from "@/engine/contracts/navigation";
 import { base64Bytes } from "@/engine/foundation/assets/base64";
-// Native BMS offset 7: sub_4265b0, sub_426160. Header word 11 is flags, not an offset.
+// Native BMS offset 7: CRTNavMeshObj_Load, CRTNavMeshObj_ReadEdges. Header word 11 is flags, not an offset.
+// CRTNavMeshObj_Load (4265B0) tests bits 2, 1 and 4 only (0x426709, 0x4269CB, 0x426DFB).
+const NAV_KNOWN_FLAGS = 7;
+// A cell's event byte: 0x40 arms the entering event, 0x80 the leaving one
+// (428300 shifts the two high bits out of cell byte +0x38).
+const CELL_EVENT_ENTERING = 0x40;
+const CELL_EVENT_LEAVING = 0x80;
 /*
 ================
 objectNavigation
+
+Header word 11 gates the optional bytes through its three known bits; any
+other bit is ignored, as natively. The later client's Arabia meshes carry
+8 (bagh_masin_center01.bms, arabianf_tree03_01.bms), and refusing them
+failed every Arabia region's navigation.
 ================
 */
 export function objectNavigation( row: ObjectNavWire ): NavMesh[] {
 	const offsets = row.headerOffsets as number[];
 	if ( !Array.isArray( offsets ) || !offsets[7] ) return [];
-	const flags = offsets[11] ?? 0;
-	if ( flags & ~7 ) throw new Error( "Unsupported object navigation flags" );
+	const flags = (offsets[11] ?? 0) & NAV_KNOWN_FLAGS;
 	const payload = row.nativePayloads?.find( p =>
 		p.kind === "bms-offset7-post-payload-tail" && p.byteOffset === offsets[7]
 	);
@@ -251,6 +261,16 @@ export function navContactDetail(
 				span.cell === (approach * side > 0 ? src : e[i + 3]) && t >= span.from - 1e-8 && t <= span.to + 1e-8
 			)
 		) continue;
+		// An event doorway (a fortress gate, tower or barricade footing) is no
+		// wall to the client: 428300 hands the crossing to the cell's event
+		// dispatcher before any edge test, and the v1.150 dispatcher always
+		// answers 0 (see registerEvent), so the walk goes on and the server's
+		// gate rule is what stops it.
+		if (
+			outline && (m.cellEvents?.[src] ?? 0) & (approach * side > 0 ? CELL_EVENT_LEAVING : CELL_EVENT_ENTERING)
+		) {
+			continue;
+		}
 		if ( outline && exits && flags === 0 && approach * side <= 0 ) continue;
 		if (
 			outline && (flags & 8) && passages.some( link =>

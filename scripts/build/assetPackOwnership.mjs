@@ -50,6 +50,33 @@ export function requireRuntimeTextAssets( paths ) {
 	}
 }
 
+// The port-only v1.696 interface option's roots (#5118, #5148): its art,
+// .2dt layouts, resinfo layouts and English text. The option is off by
+// default, so they pack in one lazy group, never pinned at startup.
+export const V1696_INTERFACE_GROUP = "v1696-interface";
+const V1696_INTERFACE_PREFIXES = [
+	"/assets/images/v1696/",
+	"/assets/data/res-ui-v1696/",
+	"/assets/cif/layouts-v1696/",
+	"/assets/data/v1696-text/"
+];
+
+/*
+================
+isV1696InterfaceAsset
+================
+*/
+export function isV1696InterfaceAsset( publicPath ) {
+	const lower = publicPath.toLowerCase();
+	return V1696_INTERFACE_PREFIXES.some( prefix => lower.startsWith( prefix ) );
+}
+
+// The minimap tile folders (native CIFMinimap paths under Media's interface art).
+const MISSION_MINIMAP_PREFIXES = [
+	"/assets/images/media_extracted/minimap/",
+	"/assets/images/media_extracted/minimap_d/"
+];
+
 // Native texture containers preserve authored mip levels alongside ordinary images.
 export const IMAGE_ASSET_EXTENSIONS = [ ".png", ".jpg", ".jpeg", ".dds", ".webp", ".cur", ".texture" ];
 
@@ -75,11 +102,21 @@ export function imagePackGroup( publicPath ) {
 	// Port-only re-encodings for devices without BC (textures/buildTextureVariants
 	// .mjs): their own lazy group, so a BC device never fetches them.
 	if ( lower.startsWith( "/assets/texture-variants/astc/" ) ) return "texture-variants-astc";
+	// Port-only BC7 re-encodings of the BC2 textures (#2060,
+	// textures/buildBc7TextureVariants.mjs): their own lazy group, so a
+	// device with the row off never fetches them.
+	if ( lower.startsWith( "/assets/texture-variants/bc7/" ) ) return "texture-variants-bc7";
+	if ( isV1696InterfaceAsset( lower ) ) return V1696_INTERFACE_GROUP;
 	if ( lower.startsWith( "/assets/world/outdoor/" ) ) return "outdoor-world";
 	if ( lower.startsWith( "/assets/world/" ) ) return "world-textures";
 	if ( lower.startsWith( "/assets/images/map_extracted/tile2d/" ) ) return "map-tiles";
 	if ( lower.startsWith( "/assets/images/media_extracted/icon/" ) ) return "ui-icons";
 	if ( lower.startsWith( "/assets/images/particles_extracted/textures/" ) ) return "particle-textures";
+	// Every minimap tile, whichever step published it: the retail tiles
+	// (copyMissionMinimapTileImages) and the later client's Ch'in Tomb floors
+	// (import_vsro_tomb_minimap.py, minimap_d/jinsi). The tomb tiles had no
+	// rule here and fell to the startup game-images group.
+	if ( MISSION_MINIMAP_PREFIXES.some( ( prefix ) => lower.startsWith( prefix ) ) ) return "mission-minimap";
 	return "game-images";
 }
 

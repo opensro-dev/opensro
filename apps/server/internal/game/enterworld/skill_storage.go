@@ -72,6 +72,8 @@ type residentSkill struct {
 	Recovery                unique.Handle[SkillRecovery]
 	TimedEffect             unique.Handle[SkillTimedEffect]
 	MonsterSelfEffect       unique.Handle[SkillMonsterSelfEffect]
+	MonsterStackingEffect   SkillMonsterStackingEffect
+	DeferredVital           SkillDeferredVital
 	HostileDebuff           unique.Handle[SkillHostileDebuff]
 	Consumption             unique.Handle[SkillConsumption]
 	DirectOffensePinned     bool
@@ -80,11 +82,13 @@ type residentSkill struct {
 	CreatureStatusCast      bool
 	AreaBurst               bool
 	FixedDamage             SkillFixedDamage
+	RatioDamage             SkillRatioDamage
 	LifeSteal               SkillLifeSteal
 	CombatTrap              SkillCombatTrap
 	TrapField               SkillTrapField
 	OffensiveArea           unique.Handle[SkillOffensiveArea]
 	ActionArea              unique.Handle[SkillOffensiveArea]
+	FixTargetPosition       bool
 	AlchemyStoneBonus       uint32
 	AlchemyReinforceBonus   uint32
 	SpawnToken              bool
@@ -189,6 +193,8 @@ func compactSkill(row SkillRow) residentSkill {
 		Recovery:                unique.Make(row.Recovery),
 		TimedEffect:             unique.Make(row.TimedEffect),
 		MonsterSelfEffect:       unique.Make(row.MonsterSelfEffect),
+		MonsterStackingEffect:   row.MonsterStackingEffect,
+		DeferredVital:           row.DeferredVital,
 		HostileDebuff:           unique.Make(row.HostileDebuff),
 		Consumption:             unique.Make(row.Consumption),
 		DirectOffensePinned:     row.DirectOffensePinned,
@@ -197,11 +203,13 @@ func compactSkill(row SkillRow) residentSkill {
 		CreatureStatusCast:      row.CreatureStatusCast,
 		AreaBurst:               row.AreaBurst,
 		FixedDamage:             row.FixedDamage,
+		RatioDamage:             row.RatioDamage,
 		LifeSteal:               row.LifeSteal,
 		CombatTrap:              row.CombatTrap,
 		TrapField:               row.TrapField,
 		OffensiveArea:           unique.Make(row.OffensiveArea),
 		ActionArea:              unique.Make(row.ActionArea),
+		FixTargetPosition:       row.FixTargetPosition,
 		AlchemyStoneBonus:       row.AlchemyStoneBonus,
 		AlchemyReinforceBonus:   row.AlchemyReinforceBonus,
 		SpawnToken:              row.SpawnToken,
@@ -309,6 +317,8 @@ func (r residentSkill) value() SkillRow {
 		Recovery:                r.Recovery.Value(),
 		TimedEffect:             r.TimedEffect.Value(),
 		MonsterSelfEffect:       r.MonsterSelfEffect.Value(),
+		MonsterStackingEffect:   r.MonsterStackingEffect,
+		DeferredVital:           r.DeferredVital,
 		HostileDebuff:           r.HostileDebuff.Value(),
 		Consumption:             r.Consumption.Value(),
 		DirectOffensePinned:     r.DirectOffensePinned,
@@ -317,11 +327,13 @@ func (r residentSkill) value() SkillRow {
 		CreatureStatusCast:      r.CreatureStatusCast,
 		AreaBurst:               r.AreaBurst,
 		FixedDamage:             r.FixedDamage,
+		RatioDamage:             r.RatioDamage,
 		LifeSteal:               r.LifeSteal,
 		CombatTrap:              r.CombatTrap,
 		TrapField:               r.TrapField,
 		OffensiveArea:           r.OffensiveArea.Value(),
 		ActionArea:              r.ActionArea.Value(),
+		FixTargetPosition:       r.FixTargetPosition,
 		AlchemyStoneBonus:       r.AlchemyStoneBonus,
 		AlchemyReinforceBonus:   r.AlchemyReinforceBonus,
 		SpawnToken:              r.SpawnToken,

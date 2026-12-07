@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-wc_delivery_test.go - the 8E6440 deliveries: Bori's birthday gifts and paddles
+wc_delivery_test.go - the start/end-NPC talk deliveries: Bori's birthday gifts and paddles
 
 QNO_WC_POTION_3 hands over medicine and a letter that stay in the bag
 (+0x111 cleared) and sends _16 once it completes; QNO_WC_POTION_4 takes them
@@ -16,7 +16,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -44,7 +44,7 @@ TestBirthdayGiftsStayForTheSecondDelivery
 ================
 */
 func TestBirthdayGiftsStayForTheSecondDelivery(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := expansionRuntime(t)
 	c := deliveryCharacter(t, rt, "QNO_WC_POTION_2")
 	const medicine, letter, gift = "ITEM_QNO_WC_POTION_3_01", "ITEM_QNO_WC_POTION_3_02", "ITEM_QNO_WC_POTION_3_03"
@@ -107,14 +107,14 @@ func TestBirthdayGiftsStayForTheSecondDelivery(t *testing.T) {
 ================
 TestSecondGiftNeedsBothFirstGifts
 
-9262A0's held-item condition (flag 4, vector +0x28) offers POTION_4 only
+The prerequisite check's held-item condition (flag 4, vector +0x28) offers POTION_4 only
 while the medicine and the letter are both in the bag; with one of them
-it is neither offered nor accepted. 897680's minidump for a missing gift
+it is neither offered nor accepted. POTION_4's talk handler's minidump for a missing gift
 is therefore unreachable through an offer.
 ================
 */
 func TestSecondGiftNeedsBothFirstGifts(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := expansionRuntime(t)
 	c := deliveryCharacter(t, rt, "QNO_WC_POTION_3")
 	holdItems(t, rt, c, "ITEM_QNO_WC_POTION_3_01", 1)
@@ -142,7 +142,7 @@ all fifty; Agol's _04 answers while they travel.
 ================
 */
 func TestPaddleDeliveryAsksAndAnswers(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := expansionRuntime(t)
 	c := deliveryCharacter(t, rt, "QNO_WC_SMITH_2")
 	const paddle = "ITEM_QNO_WC_SMITH_3_01"

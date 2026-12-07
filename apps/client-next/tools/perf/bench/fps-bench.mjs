@@ -5,8 +5,11 @@ fps-bench.mjs - frame rate of the real client in the scenarios that matter
 
 Usage:
   node tools/perf/bench/fps-bench.mjs [--seconds N] [--at a,b] [--only a,b]
-       [--counts] [--spans] [--cpu] [--heap] [--out DIR] [--trace] [--json FILE]
+       [--counts] [--spans] [--cpu] [--heap] [--out DIR] [--trace] [--gpu-process] [--json FILE]
+       [--screenshot] [--clear] [--frames N] [--frame-ms MS] [--memory] [--gpu-time]
+       [--hide ground,sky,objects,characters] [--render-scale 100|75|50]
        [--paced] [--cpu-rate N] [--frame-limit 0|60|120|240] [--shadow-detail 0|1|2]
+       [--expect-commit SHA] [--v1696ui] [--cpu-budget MEAN,P95,P99] [--missed-budget SHARE]
 
 For each location (--at) resets the scratch character there, boots the dev
 client uncapped at 1600x900 (core/client.mjs) and runs the location's
@@ -17,6 +20,22 @@ scenarios (scenarios.mjs):
   move    - walking back and forth;
   skill   - skills and attacks on a live monster;
   cross   - walking across a region boundary until arrival.
+
+The crowd location (--at crowd, run only when named) stands --crowd N real
+peers in a grid in front of the character (core/crowd.mjs crowdLayout):
+authenticated characters on real GameWorld sockets, admitted through the
+local provisioning endpoint (--provisioning, --token; at most 32), or
+attached from a crowd-host.mjs that holds a matching crowd (any size its
+accounts file holds; docs/guides/PROFILING.md). --crowd-fixture FILE.json
+stands the character and the crowd at that fixture instead of the Europe
+field; a held crowd matches only at its own fixture, and --crowd-host URL
+names the host to ask (default core/crowd.mjs CROWD_HOST_URL). It measures what
+every drawn character costs (#3563); its rows record the crowd's size,
+where it came from and its activity.
+--act walk=0.5,chat=0.2 [--seed N] sets the crowd's life (core/crowd-activity.mjs):
+shares of it walk, chat, roam or stay busy (roam while changing clothes
+and recasting an imbue, the default busy=1; --act still stands it), each
+peer wielding the Seal of Sun sword (crowd-activity.mjs CROWD_LOADOUT).
 
 Each row reports frames per second, frame-interval percentiles, and the
 main thread's frame and world-preparation time per frame. Options add:
@@ -32,12 +51,77 @@ main thread's frame and world-preparation time per frame. Options add:
   --heap    a sampled allocation profile per scenario (.heapprofile) and
             the allocation rate in the row;
   --trace   a Chrome trace per location, OUT/<location>.json.
+  --screenshot  the page as each timed window ends, OUT/<location>-<scenario>.png
+            (taken after the window, so it never touches the timed numbers):
+            the before/after picture a performance PR carries.
+  every run holds the client's weather at full snow (owner, 2026-12-05;
+            core/scene-evidence.mjs holdSnow; the observer must be a GM,
+            SRO_GM_CHARACTERS on the scratch stack); --clear keeps the
+            server's weather, --rain holds full rain (weather mode 2).
+  --frames N  after each timed window, a verify window of N frames (one
+            every --frame-ms, default 500) with the scenario's input still
+            running: OUT/<location>-<scenario>-NN.png beside a record of
+            what the client held (camera, each peer's position, chest
+            garment and imbue, weather, heap), and a verdict in the row
+            that fails the run when the scene was not what it claims
+            (the camera turned in a drag, the actors moved, dressed and
+            imbued in a busy crowd, it snowed unless --clear or --rain).
+  --memory  the JS heap's start, peak and end MB per timed window, and the
+            MB collections freed in it (sampled every 250 ms); with --heap
+            the sampled allocation profile names who allocated.
+  --gpu-process  CPU time in Chrome's GPU process per frame: after each
+            timed window, a second, traced window of the same scenario
+            (reduced as it arrives; no trace file); the row gains the
+            GPU main thread's CPU and wall ms per frame, every GPU-process
+            thread above 2% busy and the frames they divide by, and the
+            CPU ms per frame of every page thread above 2% busy: its main
+            thread, the simulation, asset and particle workers and the
+            compositor, so no thread's cost goes unread. Tracing
+            slows frames, so this never touches the timed numbers. The
+            cross and combat scenarios run once and get no traced window.
+  --hide    switch native graphic options off (ground, sky, objects,
+            characters) before measuring: with --gpu-time, what each costs.
+  --v1696ui  the Experimental v1.696 interface option on (port-only, #5118):
+            the later client's HUD and windows instead of v1.150's.
+  --render-scale  the Experimental render scale (port-only): the scene at
+            75% or 50% resolution; with --gpu-time, whether the pass is fill-bound.
+  --cpu-budget MEAN,P95,P99  fail the run unless every row's main-thread
+            CPU ms per frame meets these (core/frame-budget.mjs); the
+            240 Hz definition of done is 3,3.5,4 on the bench bundle.
+  --frame-p99 MS  fail the run unless every row's frame-interval p99 is at
+            most MS.
+  --certify  the 500 FPS drag milestone's gate (core/certify.mjs).
+  --missed-budget SHARE  fail the run unless every row misses a
+            presentation opportunity (an interval past 1.5 display
+            periods) in at most this share of frames, such as 0.01;
+            meaningful with --paced or --frame-limit.
+  --gpu-time  the GPU's own time per frame: the page opens with the
+            renderer's pass timestamps on (gpu-timing=1) and each row gains
+            the frames' GPU ms (mean, p50, p99) and the costliest passes
+            (core/gpu-time.mjs). The timestamps ride the measured frames, so
+            compare a --gpu-time run only with another.
   --paced   retain display pacing; the default remains uncapped throughput.
   --cpu-rate N  apply Chrome CPU throttling after warm-up (for example 4).
   --frame-limit N  use the player's presentation limit; default 0 preserves
                   the uncapped throughput benchmark.
+  --expect-commit SHA  fail the run unless the served bundle's stamped
+            revision is this commit (core/build-identity.mjs): an A/B side
+            served by a stale preview is refused, not measured.
+  --expect-assets HASH  fail the run unless the served /assets/manifest.json
+            manifestHash starts with HASH: one machine's stale generated
+            tree is refused, not measured.
+A busy crowd (--act busy=...) is a combat window: the run fails unless at
+least COMBAT_FRAME_SHARE of its frames drew effect actors and particles
+(core/frame-measure.mjs verifyCombatWorkload). Every row records the per-second
+workload timeline (workload in --json).
 
 Read the captures with tools/perf/analyze (profile.mjs, trace.mjs).
+
+This file owns the options, the run over the selected locations and the
+verdict. The locations are fps-locations.mjs's, one location's session
+fps-session.mjs's, one scenario window fps-window.mjs's; the combat scene,
+the verify windows and the traced GPU-process window have their own
+owners (fps-combat.mjs, fps-verify.mjs, fps-gpu-process.mjs).
 
 The goal these measure: 500 frames a second in every scenario, on the
 built bundle. The dev server serves unbundled modules and is slower to
@@ -52,496 +136,42 @@ bench bundle is the release build with exactly those two kept:
 Every row records what it ran against (identity: dev server or bundle,
 origin, served entry URL, separate harness revision, replay capture state).
 Both boundaries are recorded; changed or unknown state invalidates the row.
+It also records the machine, browser, display (resolution, measured idle
+refresh rate) and WebGPU adapter it ran on (core/bench-environment.mjs).
 
 ===========================================================================
 */
-import { mkdir, writeFile } from "node:fs/promises";
-import { MISSION_MOVEMENT_FIXTURES } from "../../../../../scripts/lib/missionMovementFixture.mjs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { readFile, writeFile } from "node:fs/promises";
 import { parseOptions } from "../core/report.mjs";
 import { frameLimits } from "../../../src/engine/foundation/rendering/video-options.ts";
-import { openClient, closeClient, createCaptures, measure, revive } from "../core/client.mjs";
-import { buildIdentity, verifyMeasuredIdentity } from "../core/build-identity.mjs";
-import { keepGoing, drag, walk, approach, fight, cross, loadCombat, combat, strike, localAlive } from "./scenarios.mjs";
-import { cleanupCombat, combatResidue } from "../core/combat-cleanup.mjs";
+import { applyCertification, CERTIFY_FPS } from "../core/certify.mjs";
+import { CROWD_HOST_URL, DEFAULT_ACTIVITY_SEED } from "../core/crowd.mjs";
+import { parseActivity } from "../core/crowd-activity.mjs";
+import { budgetFailures, parseBudget } from "../core/frame-budget.mjs";
+import { DEFAULT_LOCATIONS, HIDE_MODES, SCENARIOS, selectLocations } from "./fps-locations.mjs";
+import { session } from "./fps-session.mjs";
 
+const REPO_ROOT = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "../../../../.." );
 const GOAL_FPS = 500;
-const CROSS_LIMIT_MS = 30000;
-const SCENARIOS = [ "still", "drag", "move", "skill", "cross", "combat" ];
-// A quiet Europe field with a measured region crossing, the water ghost
-// field outside Jangan (a busier scene), and a field with a live monster:
-// the scratch character's skills all need a target.
-const LOCATIONS = [ {
-	name: "field",
-	fixture: MISSION_MOVEMENT_FIXTURES.region_cross,
-	scenarios: [ "still", "drag", "move", "cross" ]
-}, {
-	name: "jangan",
-	fixture: {
-		id: "fps-bench-jangan-water-ghost-field",
-		movementMode: 3,
-		start: { regionId: 25511, x: 1110, y: 64, z: 1800 },
-		startYawRadians: 0
-	},
-	scenarios: [ "still", "drag", "move" ]
-}, {
-	name: "hunt",
-	fixture: {
-		id: "fps-bench-hunt-field",
-		movementMode: 3,
-		start: { regionId: 0x62a6, x: 863, y: 20, z: 1746 },
-		startYawRadians: 0
-	},
-	scenarios: [ "skill" ]
-}, {
-	// A repeatable heavy fight: the native GM /LOADMONSTER scene (--combat)
-	// around the character at the hunt field, measured only while every
-	// loaded monster is alive and the server accepts damaging casts.
-	name: "combat",
-	fixture: {
-		id: "fps-bench-combat-field",
-		movementMode: 3,
-		start: { regionId: 0x62a6, x: 863, y: 20, z: 1746 },
-		startYawRadians: 0
-	},
-	scenarios: [ "combat" ]
-}, {
-	// Donwhang Stone Cave 4F (0x8001, floor y 420): a room block over three
-	// lower floors, where the dungeon room and floor culling decide the frame.
-	name: "cave",
-	fixture: {
-		id: "fps-bench-donwhang-cave-4f",
-		movementMode: 3,
-		start: { regionId: 0x8001, x: 1299.7, y: 420, z: 202.4 },
-		startYawRadians: 0
-	},
-	scenarios: [ "still", "drag", "move" ]
-} ];
-const USAGE = "fps-bench.mjs [--seconds N] [--at a,b] [--only a,b] [--counts] [--spans] [--cpu] [--heap] [--out DIR] " +
-	"[--trace] [--json FILE] [--paced] [--cpu-rate N] [--frame-limit 0|60|120|240] [--shadow-detail 0|1|2] " +
-	"[--combat codename:count:CHAMP|GIANT|NORMAL] [--vulnerable]";
-
-// Units the character may stand from where a sample expects it (the boot
-// fixture start, or its place before a revive) before the sample is rejected.
-const REVIVE_TOLERANCE = 50;
-// The local GameWorld's own view, for counting GM-loaded residue; its snapshot is cached.
-const OBSERVATORY_URL = process.env.SRO_BENCH_OBSERVATORY ??
-	"http://127.0.0.1:8791/internal/diagnostics/observatory";
-const OBSERVATORY_CACHE_MS = 2000;
-const OBSERVATORY_TIMEOUT_MS = 10000;
-
-// The GameWorld's transport metrics; its tick count dates the server's start
-// (artifacts record minutes since start: a fresh server measures boot state).
-const METRICS_URL = process.env.SRO_BENCH_GAMEWORLD_METRICS ?? "http://127.0.0.1:8788/transport/metrics";
-const TICKS_PER_MINUTE = 600;
-
-/*
-================
-serverUptimeMinutes
-================
-*/
-async function serverUptimeMinutes() {
-	try {
-		const metrics = await (await fetch( METRICS_URL )).json();
-		return Math.round( metrics.tick_count / TICKS_PER_MINUTE * 10 ) / 10;
-	} catch {
-		return null;
-	}
-}
-
-/*
-================
-sceneAlive
-
-The scene's monsters still alive anywhere in view (gids). The residue
-check: wider than the fight radius, so one that wandered off still counts.
-================
-*/
-function sceneAlive( page, scene ) {
-	return page.evaluate( gids => {
-		const ids = new Set( gids );
-		return globalThis.__benchRuntime.entities().filter( e => ids.has( e.gid ) && e.appearanceState?.[0] !== 2 )
-			.map( e => e.gid );
-	}, scene.gids );
-}
-
-/*
-================
-sceneDead
-
-The scene gids the client shows dead (life state 2): positive evidence of
-a kill, which a monster that only left view range never gives.
-================
-*/
-function sceneDead( page, scene ) {
-	return page.evaluate( gids => {
-		const ids = new Set( gids );
-		return globalThis.__benchRuntime.entities().filter( e => ids.has( e.gid ) && e.appearanceState?.[0] === 2 )
-			.map( e => e.gid );
-	}, scene.gids );
-}
-
-/*
-================
-recordResidue
-
-Decides what the session left from three sources: the deaths the client
-shows (native life state 2), the GameWorld's monster list, and the
-client's view. GM-loaded monsters have no nest, so anything alive stays
-until a restart. A gid alive in either, or absent from a truncated server
-list without a seen death, is residue and fails the run. The record goes
-to its own artifact (a rejected window has no result row) and onto each of
-the location's results.
-================
-*/
-async function recordResidue( page, scene, location, results, options ) {
-	const dead = new Set( [ ...await sceneDead( page, scene ), ...(scene.cleanup?.dead ?? []) ] );
-	const inView = new Set( await sceneAlive( page, scene ) );
-	const server = await serverMonsters();
-	const classified = combatResidue( scene, server );
-	// Positive server HP outranks all earlier death observations. A live
-	// client observation also prevents a clean report until it reconciles.
-	const alive = [ ...new Set( [ ...classified.alive, ...inView ] ) ];
-	const unknown = classified.unknown.filter( gid => !dead.has( gid ) && !inView.has( gid ) );
-	const unaccounted = classified.unaccounted;
-	const residue = {
-		codename: scene.codename,
-		loaded: scene.count,
-		dead: dead.size,
-		alive,
-		unknown,
-		unaccounted,
-		cleanup: scene.cleanup
-	};
-	if ( alive.length || unknown.length || unaccounted ) process.exitCode = 1;
-	await mkdir( options.out, { recursive: true } );
-	await writeFile( `${options.out}/${location.name}-residue.json`, JSON.stringify( residue, null, 2 ) );
-	for ( const result of results ) {
-		if ( result.name.startsWith( `${location.name}/` ) ) result.residue = residue;
-	}
-	if ( options.json ) await writeFile( options.json, JSON.stringify( results, null, 2 ) );
-	console.log(
-		!alive.length && !unknown.length && !unaccounted ?
-			`  combat residue: none; all ${scene.count} GM-loaded ${scene.codename} are dead or gone from the server` :
-			`  combat residue: ${alive.length} alive, ${unknown.length} unknown, ${unaccounted} unaccounted of ` +
-			`${scene.count} GM-loaded ` +
-			`${scene.codename}; restart the GameWorld (announce it first) before other measurements`
-	);
-}
-
-/*
-================
-serverMonsters
-
-The GameWorld's own monster list (the local observatory), read after its
-snapshot cache has turned over so it postdates the window.
-================
-*/
-async function serverMonsters( timeoutMs = OBSERVATORY_TIMEOUT_MS ) {
-	const started = Date.now();
-	await new Promise( resolve => setTimeout( resolve, Math.min( OBSERVATORY_CACHE_MS + 250, timeoutMs ) ) );
-	const remaining = timeoutMs - (Date.now() - started);
-	if ( remaining <= 0 ) throw Error( "observatory deadline exceeded before cache expiry" );
-	const response = await fetch( OBSERVATORY_URL, {
-		headers: { "X-SRO-Local-Diagnostics": "1" },
-		signal: AbortSignal.timeout( Math.max( 1, Math.min( OBSERVATORY_TIMEOUT_MS, Math.floor( remaining ) ) ) )
-	} );
-	if ( !response.ok ) throw Error( `observatory ${response.status}` );
-	const population = (await response.json()).population;
-	return {
-		truncated: !!population.truncated,
-		monsters: new Map( population.monsters.map( row => [ row.gid, row ] ) )
-	};
-}
-
-/*
-================
-combatScene
-
---combat codename:count:type (type CHAMP, GIANT or NORMAL); --vulnerable
-keeps the character mortal so incoming damage is part of the load.
-================
-*/
-function combatScene( options ) {
-	const [codename, count, type] = options.combat.split( ":" );
-	if ( !/^MOB_[A-Z0-9_]+$/.test( codename ?? "" ) ) throw Error( `invalid --combat codename ${codename}` );
-	const n = Number( count );
-	if ( !Number.isInteger( n ) || n < 1 || n > 250 ) throw Error( `invalid --combat count ${count}` );
-	if ( ![ "CHAMP", "GIANT", "NORMAL" ].includes( type ) ) throw Error( `invalid --combat type ${type}` );
-	return { codename, count: n, type, vulnerable: options.vulnerable };
-}
-
-/*
-================
-localPose
-
-The local character's region and position, or null before it is placed.
-================
-*/
-function localPose( page ) {
-	return page.evaluate( () => {
-		const pose = globalThis.__benchRuntime.gameplay().pose;
-		return pose ? { regionId: pose.regionId, x: pose.x, z: pose.z } : null;
-	} );
-}
-
-/*
-================
-row
-================
-*/
-function row( result ) {
-	const counts = Object.entries( result.counts ).map( ( [k, v] ) => `${k} ${v}` ).join( ", " );
-	const allocated = result.allocatedMBs === null ?
-		"" :
-		`  alloc ${result.allocatedMBs.toFixed( 1 )} MB/s ${
-			(result.allocatedMBs * 1024 / result.fps).toFixed( 0 )
-		} KB/f`;
-	return `${result.name.padEnd( 13 )} ${result.fps.toFixed( 0 ).padStart( 5 )} fps  frame p50 ${
-		result.p50.toFixed( 2 )
-	} p99 ${result.p99.toFixed( 2 )} max ${result.max.toFixed( 1 )} ms  main ${result.main.toFixed( 2 )} world ${
-		result.world.toFixed( 2 )
-	} ms/f${allocated}${counts ? "  | " + counts : ""}`;
-}
-
-/*
-================
-drive
-
-The scenario's input, and how long its measured span may last.
-================
-*/
-async function drive( page, name, location, seconds, scene ) {
-	if ( name === "combat" ) {
-		// measure() keeps no return value; the window's evidence rides the scene.
-		return [ seconds, async more => {
-			scene.evidence = await combat( page, more, scene );
-		} ];
-	}
-	if ( name === "still" ) return [ seconds, more => keepGoing( page, more ) ];
-	if ( name === "drag" ) return [ seconds, more => drag( page, more ) ];
-	if ( name === "move" ) return [ seconds, more => walk( page, more ) ];
-	if ( name === "skill" ) {
-		await approach( page );
-		return [ seconds, more => fight( page, more ) ];
-	}
-	return [ CROSS_LIMIT_MS, await cross( page, location.fixture ) ];
-}
-
-/*
-================
-session
-
-One location: open the client there and run its scenarios.
-================
-*/
-async function session( options, location, results ) {
-	console.log( `Opening ${location.name}: frame limit ${options.frameLimit || "uncapped"}, CPU ${options.cpuRate}x` );
-	let scene = null, captures = null, capturing = false;
-	const client = await openClient( location.fixture, {
-		counts: options.counts,
-		spans: options.spans,
-		uncapped: !options.paced,
-		cpuRate: options.cpuRate,
-		frameLimit: options.frameLimit,
-		shadowDetail: options.shadowDetail,
-		// A profile is attribution: line positions matter, its timing is perturbed anyway.
-		lineInfo: options.cpu
-	} );
-	try {
-		// A stale or replaced session can boot outside the scene; every
-		// scenario of this location would then measure the wrong place.
-		const booted = await localPose( client.page ), start = location.fixture.start;
-		if (
-			!booted || booted.regionId !== start.regionId ||
-			Math.hypot( booted.x - start.x, booted.z - start.z ) > REVIVE_TOLERANCE
-		) throw Error( `${location.name}: the character booted outside the scene (${JSON.stringify( booted )})` );
-		// The combat scene loads once per session, on a fresh isolated server;
-		// GM-loaded monsters have no nest and would accumulate across runs.
-		if ( location.name === "combat" ) {
-			// From here the GM command may have run: until the load returns its
-			// gids, a failure of any kind leaves the whole request unaccounted.
-			const requested = combatScene( options );
-			scene = { ...requested, refObjId: null, gids: [], ambient: null };
-			scene = await loadCombat( client.page, requested ).catch( error => {
-				if ( error.scene ) scene = error.scene;
-				throw error;
-			} );
-		}
-		captures = await createCaptures( client.page, {
-			dir: options.out,
-			cpu: options.cpu,
-			heap: options.heap,
-			trace: options.trace ? `${options.out}/${location.name}.json` : null
-		} );
-		for ( const name of location.scenarios ) {
-			if ( !options.only.includes( name ) ) continue;
-			const before = await localPose( client.page );
-			await revive( client.page );
-			const after = await localPose( client.page );
-			// A revive at the resurrection point (choice 2) can move the
-			// character out of the scene; such a sample measures elsewhere.
-			if (
-				!before || !after || before.regionId !== after.regionId ||
-				Math.hypot( before.x - after.x, before.z - after.z ) > REVIVE_TOLERANCE
-			) throw Error( `${location.name}/${name}: the character is not where the scene expects after revive` );
-			const [ms, input] = await drive( client.page, name, location, options.seconds * 1000, scene );
-			const identity = await buildIdentity( client.page );
-			console.log(
-				`  measuring ${identity.build} ${identity.entry ?? identity.origin}, replay ${identity.replay}; ` +
-					`harness ${identity.harnessCommit}, served commit ${identity.servedCommit}`
-			);
-			await captures.start();
-			capturing = true;
-			const started = Date.now();
-			const result = await measure( client.page, `${location.name}/${name}`, ms, input );
-			// The page's frame probe fills the intervals; none means the client
-			// never called it, as in a release bundle, which compiles it away.
-			if ( result.frames < 2 ) {
-				throw Error(
-					`${location.name}/${name}: no frame samples; benchmark the dev server or a bench bundle (pnpm build:bench)`
-				);
-			}
-			result.frameLimit = options.frameLimit;
-			result.cpuRate = options.cpuRate;
-			result.shadowDetail = options.shadowDetail;
-			result.identity = identity;
-			if ( scene ) {
-				result.serverUptimeMinutes = await serverUptimeMinutes();
-				result.scene = {
-					codename: scene.codename,
-					count: scene.count,
-					type: scene.type,
-					vulnerable: scene.vulnerable,
-					refObjId: scene.refObjId,
-					gids: scene.gids,
-					ambient: scene.ambient
-				};
-				result.combat = scene.evidence;
-			}
-			const allocated = await captures.stop( `${location.name}-${name}` );
-			capturing = false;
-			result.identityAfter = await buildIdentity( client.page, identity.harnessCommit );
-			try {
-				verifyMeasuredIdentity( identity, result.identityAfter );
-			} catch ( error ) {
-				// Keep refused evidence separate from valid FPS rows.
-				const evidence = {
-					valid: false,
-					error: String( error ),
-					before: identity,
-					after: result.identityAfter
-				};
-				console.error( "Rejected measurement identity:", JSON.stringify( evidence ) );
-				await mkdir( options.out, { recursive: true } );
-				await writeFile(
-					`${options.out}/${location.name}-${name}-identity-rejected.json`,
-					JSON.stringify( evidence, null, 2 )
-				);
-				throw error;
-			}
-			result.allocatedMBs = allocated === null ? null : allocated / 1048576 / ((Date.now() - started) / 1000);
-			results.push( result );
-			if ( options.json ) await writeFile( options.json, JSON.stringify( results, null, 2 ) );
-			console.log( row( result ) );
-		}
-	} finally {
-		// Rejected windows keep their profiles too. Cleanup is outside every
-		// measured window and trace, so its falling monster count cannot score.
-		try {
-			if ( capturing ) await captures.stop( `${location.name}-rejected` );
-			await captures?.finish();
-		} catch ( error ) {
-			process.exitCode = 1;
-			console.log( `  capture finalization failed: ${error?.message ?? error}` );
-		}
-		// Residue is reported for rejected windows too: GM monsters outlive them.
-		// A run that leaves any (or cannot tell) fails, and its artifact says so.
-		if ( scene ) {
-			await mkdir( options.out, { recursive: true } ).catch( () => {} );
-			await writeFile( `${options.out}/${location.name}-combat.json`, JSON.stringify( scene, null, 2 ) )
-				.catch( error => {
-					process.exitCode = 1;
-					console.log( `  combat evidence write failed: ${error?.message ?? error}` );
-				} );
-			try {
-				scene.cleanup = await cleanupCombat( {
-					scene,
-					read: serverMonsters,
-					attack: ( gids, turn ) => strike( client.page, gids, turn ),
-					isAlive: () => localAlive( client.page ),
-					pause: ms => client.page.waitForTimeout( ms )
-				} );
-				if ( scene.cleanup.status !== "clean" ) process.exitCode = 1;
-			} catch ( error ) {
-				process.exitCode = 1;
-				scene.cleanup = { status: "error", error: String( error?.message ?? error ) };
-			}
-			// Never let the residue report replace the window's own exception.
-			try {
-				await recordResidue( client.page, scene, location, results, options );
-			} catch ( error ) {
-				// The check itself failed: every loaded gid is unknown, and the
-				// record still lands so the restart decision has an artifact.
-				process.exitCode = 1;
-				console.log( `  combat residue: unknown (${error?.message ?? error})` );
-				const residue = {
-					codename: scene.codename,
-					loaded: scene.count,
-					alive: [],
-					unknown: scene.gids,
-					unaccounted: scene.count - scene.gids.length,
-					cleanup: scene.cleanup,
-					error: String( error?.message ?? error )
-				};
-				await mkdir( options.out, { recursive: true } ).catch( () => {} );
-				await writeFile( `${options.out}/${location.name}-residue.json`, JSON.stringify( residue, null, 2 ) )
-					.catch( () => {} );
-			}
-		}
-		await closeClient( client );
-	}
-}
-
-/*
-================
-run
-================
-*/
-async function run( options ) {
-	for ( const name of options.at ) {
-		if ( !LOCATIONS.some( location => location.name === name ) ) throw Error( `unknown location ${name}` );
-	}
-	const selected = LOCATIONS.filter( location =>
-		options.at.includes( location.name ) && location.scenarios.some( name => options.only.includes( name ) )
-	);
-	if ( !selected.length ) throw Error( "no scenarios match --at and --only" );
-	const results = [];
-	for ( const location of selected ) {
-		await session( options, location, results );
-	}
-	if ( options.json ) await writeFile( options.json, JSON.stringify( results, null, 2 ) );
-	if ( !results.length || results.some( result => !Number.isFinite( result.fps ) || result.fps <= 0 ) ) {
-		throw Error( "no valid frame-rate verdict: missing or invalid measurements" );
-	}
-	const worst = Math.min( ...results.map( r => r.fps ) );
-	// Report the measured capture configuration without assuming player defaults.
-	const builds = new Set( results.map( r => `${r.identity.build}, replay ${r.identity.replay}` ) );
-	const verdict = worst >= GOAL_FPS ? "MET" : "not met";
-	console.log(
-		options.paced || options.frameLimit ?
-			`slowest paced scenario ${worst.toFixed( 0 )} fps; see frame-interval percentiles` :
-			`slowest scenario ${worst.toFixed( 0 )} fps; goal ${GOAL_FPS} ${verdict} on ${
-				[ ...builds ].join( " / " )
-			}` +
-			(results.some( r => r.identity.build === "dev-server" ) ? " (dev server: not a release verdict)" : "")
-	);
-}
-
-const options = parseOptions( process.argv.slice( 2 ), {
+// The render scales and shadow details a run may ask for.
+const RENDER_SCALES = [ 100, 75, 50 ];
+const SHADOW_DETAILS = [ 0, 1, 2 ];
+// The local Agent's account provisioning endpoint (crowd admission).
+const PROVISIONING_URL = "http://127.0.0.1:8789";
+// The JSON artifacts' indentation.
+const JSON_INDENT = 2;
+const USAGE =
+	"fps-bench.mjs [--certify] [--frame-p99 MS] [--seconds N] [--at a,b] [--only a,b] [--counts] [--spans] [--cpu] [--heap] [--out DIR] " +
+	"[--trace] [--screenshot] [--gpu-process] [--json FILE] [--paced] [--cpu-rate N] [--frame-limit 0|60|120|240] [--shadow-detail 0|1|2] " +
+	"[--combat codename:count:CHAMP|GIANT|NORMAL] [--vulnerable] [--crowd N] [--crowd-fixture FILE.json] " +
+	"[--crowd-host URL] [--act walk=SHARE,chat=SHARE,roam=SHARE,busy=SHARE] [--seed N] [--provisioning URL] " +
+	"[--token FILE] [--clear] [--rain] [--frames N] [--frame-ms MS] [--memory] [--gpu-time] [--expect-commit SHA] [--expect-assets HASH] [--v1696ui]";
+// Every option and its default.
+const DEFAULTS = {
 	seconds: 3,
-	// combat runs only when named: it needs a GM character and an isolated
-	// server, since its monsters stay until that server stops.
-	at: LOCATIONS.map( l => l.name ).filter( name => name !== "combat" ),
+	at: DEFAULT_LOCATIONS,
 	only: SCENARIOS,
 	counts: false,
 	paced: false,
@@ -552,12 +182,142 @@ const options = parseOptions( process.argv.slice( 2 ), {
 	cpu: false,
 	heap: false,
 	trace: false,
+	screenshot: false,
+	// Snow is held unless --clear or --rain (owner, 2026-12-05).
+	snow: false,
+	clear: false,
+	rain: false,
+	frames: 0,
+	frameMs: 500,
+	memory: false,
+	gpuProcess: false,
+	gpuTime: false,
+	v1696ui: false,
+	hide: [],
+	renderScale: 100,
 	combat: "MOB_CH_TIGER:10:GIANT",
 	vulnerable: false,
+	crowd: 32,
+	crowdFixture: "",
+	crowdHost: CROWD_HOST_URL,
+	act: "busy=1",
+	seed: DEFAULT_ACTIVITY_SEED,
+	provisioning: PROVISIONING_URL,
+	token: path.join( REPO_ROOT, "apps/server/.state/cluster/agent-provisioning-token" ),
 	out: "temp/artifacts/fps-bench",
+	// The CPU frame budget every row must meet: mean,p95,p99 ms of the
+	// main thread (frame-budget.mjs); empty for none.
+	cpuBudget: [],
+	// The largest share of frames that may miss a presentation opportunity
+	// (0 for no limit).
+	missedBudget: 0,
+	// The frame-interval p99 (ms) every row must meet (0 for no limit).
+	frameP99: 0,
+	// The drag milestone's certification (CERTIFY_*).
+	certify: false,
+	// The commit the served bundle must name (build-identity.mjs verifyServedCommit).
+	expectCommit: "",
+	// The asset manifest hash the page must serve (verifyServedAssets).
+	expectAssets: "",
 	json: ""
-}, USAGE );
-if ( !frameLimits().includes( options.frameLimit ) ) throw Error( `unsupported frame limit ${options.frameLimit}` );
-for ( const name of options.only ) if ( !SCENARIOS.includes( name ) ) throw Error( `unknown scenario ${name}` );
-if ( ![ 0, 1, 2 ].includes( options.shadowDetail ) ) throw Error( `unsupported shadow detail ${options.shadowDetail}` );
+};
+
+/*
+================
+checkOptions
+
+Refuses options no run can honour, and settles the held weather: snow
+unless --clear or --rain.
+================
+*/
+function checkOptions( options ) {
+	if ( !frameLimits().includes( options.frameLimit ) ) throw Error( `unsupported frame limit ${options.frameLimit}` );
+	const unknownScenario = options.only.find( name => !SCENARIOS.includes( name ) );
+	if ( unknownScenario ) throw Error( `unknown scenario ${unknownScenario}` );
+	if ( !RENDER_SCALES.includes( options.renderScale ) ) throw Error( "--render-scale must be 100, 75 or 50" );
+	const unknownHide = options.hide.find( name => !(name in HIDE_MODES) );
+	if ( unknownHide ) throw Error( `unknown --hide ${unknownHide}` );
+	// Chrome runs one trace at a time.
+	if ( options.trace && options.gpuProcess ) {
+		throw Error( "choose --trace or --gpu-process per run; each records a trace" );
+	}
+	if ( !SHADOW_DETAILS.includes( options.shadowDetail ) ) {
+		throw Error( `unsupported shadow detail ${options.shadowDetail}` );
+	}
+	if ( !Number.isInteger( options.seed ) || options.seed < 0 ) throw Error( `--seed must be a whole number` );
+	parseActivity( options.act );
+	if ( !Number.isInteger( options.frames ) || options.frames < 0 ) throw Error( "--frames must be a whole number" );
+	options.snow = !options.clear && !options.rain;
+}
+
+/*
+================
+writeResults
+================
+*/
+async function writeResults( options, results ) {
+	if ( options.json ) await writeFile( options.json, JSON.stringify( results, null, JSON_INDENT ) );
+}
+
+/*
+================
+printVerdict
+
+The slowest row against GOAL_FPS on the builds the rows measured, without
+assuming player defaults; a paced run points at its interval percentiles.
+================
+*/
+function printVerdict( options, results ) {
+	const worst = Math.min( ...results.map( result => result.fps ) );
+	if ( options.paced || options.frameLimit ) {
+		console.log( `slowest paced scenario ${worst.toFixed( 0 )} fps; see frame-interval percentiles` );
+		return;
+	}
+	const builds = new Set( results.map( result => `${result.identity.build}, replay ${result.identity.replay}` ) );
+	const verdict = worst >= GOAL_FPS ? "MET" : "not met";
+	const dev = results.some( result => result.identity.build === "dev-server" );
+	console.log(
+		`slowest scenario ${worst.toFixed( 0 )} fps; goal ${GOAL_FPS} ${verdict} on ${[ ...builds ].join( " / " )}` +
+			(dev ? " (dev server: not a release verdict)" : "")
+	);
+}
+
+/*
+================
+checkBudget
+
+Every row against the CPU frame budget, the frame-interval p99 and, with
+--certify, the milestone's frame rate.
+================
+*/
+function checkBudget( options, results ) {
+	const limits = { frameP99: options.frameP99, minFps: options.certify ? CERTIFY_FPS : 0 };
+	const budget = parseBudget( options.cpuBudget, options.missedBudget, limits );
+	if ( !budget ) return;
+	const failures = budgetFailures( results, budget );
+	if ( failures.length ) throw Error( `CPU frame budget not met:\n  ${failures.join( "\n  " )}` );
+	console.log( `CPU frame budget met by every row (${results.length})` );
+}
+
+/*
+================
+run
+================
+*/
+async function run( options ) {
+	const crowdFixture = options.crowdFixture ? JSON.parse( await readFile( options.crowdFixture, "utf8" ) ) : null;
+	const selected = selectLocations( options.at, options.only, crowdFixture );
+	const results = [];
+	for ( const location of selected ) await session( options, location, results );
+	await writeResults( options, results );
+	if ( !results.length || results.some( result => !Number.isFinite( result.fps ) || result.fps <= 0 ) ) {
+		throw Error( "no valid frame-rate verdict: missing or invalid measurements" );
+	}
+	printVerdict( options, results );
+	checkBudget( options, results );
+}
+
+const options = parseOptions( process.argv.slice( 2 ), DEFAULTS, USAGE );
+if ( options.certify ) applyCertification( options, SCENARIOS );
+checkOptions( options );
 await run( options );

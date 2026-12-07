@@ -9,7 +9,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { isPlaceholderText, loadEnglishCompletions } from "../../../../scripts/build/shared/englishCompletions.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
@@ -17,14 +16,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { collectGuideImageReferences } from "../../../../scripts/build/shared/guideImageReferences.mjs";
-import {
-	readText,
-	textDataDir,
-	imageSourceRoot,
-	imagePublicRoot
-} from "../../../../scripts/build/shared/resourceIo.mjs";
+import { readGameText, TEXTDATA_FOLDER, imagePublicRoot } from "../../../../scripts/build/shared/resourceIo.mjs";
+import { gameImageTexture } from "../../../../scripts/build/textures/gameImages.mjs";
 import path from "node:path";
-import { readLocalizedTextDataRowsSync } from "../../../../scripts/build/shared/textDataIo.mjs";
+import { readGameLocalizedTextDataRows } from "../../../../scripts/build/shared/textDataIo.mjs";
+import { readPublishedAssetBytes, readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
+
 /*
 ================
 load
@@ -33,14 +30,16 @@ load
 async function load( path ) {
 	return import( sourceFileUrl( path ).href );
 }
-const { guideBootstrap, revealGuide, automaticGuide } = await load( "src/engine/foundation/gameplay/guide.ts" );
+const { guideBootstrap, revealGuide, automaticGuide, bubbleGuideBootstrap, dismissBubbleGuide } = await load(
+	"src/engine/foundation/gameplay/guide.ts"
+);
 const { guideTokens } = await load( "src/engine/foundation/ui/guide-content.ts" );
 const { createGuideResources } = await load( "src/engine/runtime/ui/guide/resources.ts" );
 const { createGameplay } = await load( "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts" );
 const { createEntities } = await load( "src/engine/runtime/simulation/worker/session/world/entities/entities.ts" );
 const { generalGuideArticles, CLOSING_ARTICLE } = await load( "src/engine/foundation/ui/guide-catalog.ts" );
 
-test("guide publication discovers inline images and preserves converted retail pixels", async () => {
+test("guide publication discovers inline images and publishes the retail containers", async () => {
 	assert.deepEqual(
 		collectGuideImageReferences(
 			'<IMG src="interface\\guide\\gd_start.ddj"><img src="interface/guide/gd_start.ddj">'
@@ -48,14 +47,16 @@ test("guide publication discovers inline images and preserves converted retail p
 		[ "interface/guide/gd_start.ddj" ]
 	);
 	assert.throws( () => collectGuideImageReferences( '<img src="interface/../secret.ddj">' ) );
-	const references = collectGuideImageReferences( await readText( path.join( textDataDir, "texthelp.txt" ) ) );
+	const references = collectGuideImageReferences( await readGameText( `${TEXTDATA_FOLDER}/texthelp.txt` ) );
 	assert.ok( references.includes( "interface/guide/gd_start.ddj" ) );
 	assert.ok( references.includes( "interface/image/eguide_minimap.ddj" ) );
 	for ( const reference of references ) {
-		const relative = path.join( "Media_extracted", reference.replace( /\.ddj$/, ".png" ) );
+		const relative = path.join( "Media_extracted", reference.replace( /\.ddj$/, ".texture" ) );
+		// The published image is the archive image's own native container
+		// (textures/gameImages.mjs), not a staged copy: the same bytes.
 		assert.deepEqual(
 			await readFile( path.join( imagePublicRoot, relative ) ),
-			await readFile( path.join( imageSourceRoot, relative ) ),
+			gameImageTexture( `Media/${reference}` ),
 			reference
 		);
 	}
@@ -79,10 +80,38 @@ test("gameplay retains guide state only after successful native enqueue and rese
 	owner.bootstrap( { localPlayerEntry: { countryByte9c: 0 }, eventGuideStateMask: 0 } );
 	assert.equal( owner.take().guide.seenMask, 0 );
 });
+test("gameplay retains bubble state only after the ack enqueues and resets at bootstrap", () => {
+	let refuse = true;
+	const sent = [],
+		owner = createGameplay( f => {
+			if ( refuse ) throw Error( "closed transport" );
+			sent.push( f );
+		} );
+	const entry = { localPlayerEntry: { countryByte9c: 0 }, eventGuideStateMask: 0, bubbleGuideStateMask: 0 };
+	owner.bootstrap( entry );
+	owner.seed( { gid: 1, regionId: 0x62a7, x: 0, y: 0, z: 0, heading: 0 } );
+	assert.throws(
+		() => owner.command( { kind: "bubble-guide-dismiss", event: 2 }, 0, undefined ),
+		/closed transport/
+	);
+	assert.equal( owner.take().bubbleGuide.seenMask, 0 );
+	refuse = false;
+	owner.command( { kind: "bubble-guide-dismiss", event: 2 }, 0, undefined );
+	const view = owner.take();
+	assert.equal( view.bubbleGuide.seenMask, 2 );
+	assert.equal( view.guide.seenMask, 0, "the popup lane's bits never move" );
+	assert.equal( sent.length, 1 );
+	assert.equal( sent[0].opcode, 0x7fde );
+	assert.deepEqual( [ ...sent[0].payload ], [ 2, 0, 0, 0, 0, 0, 0, 0 ] );
+	owner.command( { kind: "bubble-guide-dismiss", event: 2 }, 0, undefined );
+	assert.equal( sent.length, 1, "an already-seen bubble acks nothing twice" );
+	owner.bootstrap( entry );
+	assert.equal( owner.take().bubbleGuide.seenMask, 0 );
+});
 test("local spawn retains server visual flags instead of synthesizing a beginner mark", () => {
 	const owner = createEntities();
 	owner.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [],
 		character: { name: "Fixture" },
@@ -114,6 +143,28 @@ test("first entry acknowledges exact native mask once; durable re-entry preserve
 	assert.throws( () => guideBootstrap( { localPlayerEntry: { countryByte9c: 0 }, eventGuideStateMask: -1 } ) );
 	assert.throws( () => revealGuide( original, 22 ) );
 });
+test("beginner bubbles keep their own mask; a dismissal acks the full mask once", () => {
+	const state = bubbleGuideBootstrap( { bubbleGuideStateMask: 5 } );
+	assert.deepEqual( state, { seenMask: 5 } );
+	assert.equal( bubbleGuideBootstrap( {} ), undefined, "no server mask, no bubble plane" );
+	assert.throws( () => bubbleGuideBootstrap( { bubbleGuideStateMask: -1 } ) );
+	assert.throws( () => bubbleGuideBootstrap( { bubbleGuideStateMask: 1 << 21 } ) );
+	// Bit 0 is already seen: a repeated dismissal sends nothing.
+	assert.equal( dismissBubbleGuide( state, 1 ), null );
+	const next = dismissBubbleGuide( state, 2 );
+	assert.equal( next.frame.opcode, 0x7fde );
+	assert.deepEqual( [ ...next.frame.payload ], [ 7, 0, 0, 0, 0, 0, 0, 0 ] );
+	assert.equal( next.state.seenMask, 7 );
+	assert.equal( state.seenMask, 5, "the accepted state is a new snapshot" );
+	assert.equal( dismissBubbleGuide( next.state, 2 ), null );
+	assert.throws( () => dismissBubbleGuide( state, 0 ) );
+	assert.throws( () => dismissBubbleGuide( state, 22 ) );
+	// The stored mask returns through bootstrap exactly (relog memory).
+	assert.equal(
+		dismissBubbleGuide( bubbleGuideBootstrap( { bubbleGuideStateMask: next.state.seenMask } ), 2 ),
+		null
+	);
+});
 test("automatic guide scan preserves native precedence and novice-region edges", () => {
 	const facts = { moved: true, regionId: 0x62a7, monster: true, hp: 50, maxHp: 100 };
 	assert.equal( automaticGuide( 0, facts ), 7 );
@@ -123,10 +174,8 @@ test("automatic guide scan preserves native precedence and novice-region edges",
 	assert.equal( automaticGuide( 82, { ...facts, moved: false, regionId: 0x62aa } ), 4 );
 });
 test("published event articles parse without dropping native images, colors or emphasis", async () => {
-	const data = JSON.parse(
-		await readFile( CLIENT_PUBLIC_ROOT + "/assets/data/event-guide-catalog.json", "utf8" )
-	);
-	const nativeQuest = readLocalizedTextDataRowsSync( path.join( textDataDir, "texthelp.txt" ) ).find( row =>
+	const data = await readPublishedAssetJson( "/assets/data/event-guide-catalog.json" );
+	const nativeQuest = readGameLocalizedTextDataRows( `${TEXTDATA_FOLDER}/texthelp.txt` ).find( row =>
 		row[1] === "SRO_GGW_EVE_QUEST"
 	);
 	assert.equal( nativeQuest?.[8], "", "the extracted English quest article is authored empty" );
@@ -140,7 +189,7 @@ test("published event articles parse without dropping native images, colors or e
 		assert.ok( guideTokens( row.englishContent ).length > 0, `article ${id}` );
 	}
 	const first = guideTokens( data.eventRowsByState[1].englishContent );
-	assert.ok( first.some( t => t.kind === "image" && t.path.endsWith( "gd_start.png" ) ) );
+	assert.ok( first.some( t => t.kind === "image" && t.path.endsWith( "gd_start.texture" ) ) );
 	assert.ok( first.some( t => t.kind === "text" && t.strong ) );
 	assert.ok( first.some( t => t.kind === "text" && t.color?.[0] === 1 ) );
 	assert.throws( () => guideTokens( '<img src="interface\\..\\secret.ddj">' ) );
@@ -177,7 +226,7 @@ test("published guide resource batch admits completely", async () => {
 		"cif/layouts/ifggmenu.json"
 	];
 	const buffers = await Promise.all( paths.map( async p => {
-		const b = await readFile( CLIENT_PUBLIC_ROOT + "/assets/" + p );
+		const b = await readPublishedAssetBytes( "/assets/" + p );
 		return b.buffer.slice( b.byteOffset, b.byteOffset + b.byteLength );
 	} ) );
 	let id = 0;
@@ -205,7 +254,7 @@ cancel
 	for ( const image of pictures ) assert.ok( data.warmPaths.includes( image.path ), image.path );
 	for ( const layout of [ data.layout, data.menu, data.mentor, data.mentorSlot ] ) {
 		for ( const node of Object.values( layout ) ) {
-			if ( node.texture?.endsWith( ".png" ) ) {
+			if ( node.texture?.endsWith( ".texture" ) ) {
 				assert.ok( data.warmPaths.includes( node.texture ), node.texture );
 			}
 		}
@@ -222,9 +271,7 @@ cancel
 	}
 	// This extracted media's English European fields are empty. Editing notes
 	// from another column must never become guide text or trigger a seen ack.
-	const source = JSON.parse(
-		await readFile( CLIENT_PUBLIC_ROOT + "/assets/data/event-guide-catalog.json", "utf8" )
-	);
+	const source = await readPublishedAssetJson( "/assets/data/event-guide-catalog.json" );
 	for ( const id of [ 1, 3, 13 ] ) {
 		assert.equal(
 			owner.data().articles.find( a => a.id === id ).european === null,
@@ -243,7 +290,7 @@ cancel
 test("general guide menu carries the completed guild title with no unrenderable rows", async () => {
 	const [guide, help] = await Promise.all(
 		[ "data/event-guide-catalog.json", "text/texthelp.en.json" ].map( async p =>
-			JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/" + p, "utf8" ) )
+			await readPublishedAssetJson( "/assets/" + p )
 		)
 	);
 	const articles = generalGuideArticles( guide, help.entries );
@@ -288,12 +335,14 @@ test("academy page and join are independent of persisted membership and clear on
 		"src/engine/foundation/gameplay/academy.ts"
 	);
 	const original = academyBootstrap( { academyMember: false } ),
-		page = academyRequest( original, { kind: "academy-page", page: 0 } );
-	assert.deepEqual( [ ...page.frame.payload ], [ 0 ] );
+		page = academyRequest( original, { kind: "academy-page", page: 1 } );
+	assert.equal( original.page, 1, "pages are 1-based, the party board's convention" );
+	assert.deepEqual( [ ...page.frame.payload ], [ 1 ] );
 	assert.equal( page.frame.opcode, 0x7701 );
 	assert.equal( original.request, null );
+	assert.throws( () => academyRequest( original, { kind: "academy-page", page: 0 } ) );
 	assert.throws( () => academyRequest( page.state, { kind: "academy-page", page: 1 } ) );
-	const bytes = [ 1, 0, 1, 1 ],
+	const bytes = [ 1, 1, 1, 1 ],
 		u32 = n => bytes.push( n & 255, n >>> 8 & 255, n >>> 16 & 255, n >>> 24 ),
 		str = ( s, wide ) => {
 			bytes.push( s.length, 0 );
@@ -304,7 +353,7 @@ test("academy page and join are independent of persisted membership and clear on
 		};
 	u32( 7 );
 	u32( 0 );
-	bytes.push( 0 );
+	bytes.push( 2 );
 	str( "Welcome", true );
 	u32( 4 );
 	bytes.push( 60, 60 );
@@ -316,8 +365,13 @@ test("academy page and join are independent of persisted membership and clear on
 	u32( 0 );
 	const frame = { opcode: 0xb701, payload: Uint8Array.from( bytes ) }, listed = academyPacket( page.state, frame );
 	assert.equal( listed.request, null );
+	assert.equal( listed.page, 1, "the answer's page byte is stored as shown" );
 	assert.equal( listed.rows[0].name, "Guardian" );
 	assert.equal( listed.rows[0].detail, "Welcome" );
+	assert.equal( listed.own, null, "another player's row is not the own entry" );
+	// 0x769A30: a listed row under the local name is the own entry, so one
+	// registered before this session still opens Modify and Delete.
+	assert.deepEqual( academyPacket( page.state, frame, 0, "Guardian" ).own, { id: 7, kind: 2, detail: "Welcome" } );
 	const join = academyRequest( listed, { kind: "academy-join", id: 7 }, 59 );
 	assert.equal( join.frame.opcode, 0x7592 );
 	assert.deepEqual( [ ...join.frame.payload ], [ 7, 0, 0, 0 ] );
@@ -376,6 +430,61 @@ test("academy page and join are independent of persisted membership and clear on
 	assert.equal( admitted.members[0].entryLevel, 39 );
 	assert.throws( () => academyPacket( listed, { ...frame, payload: frame.payload.subarray( 0, -1 ) } ) );
 	assert.throws( () => academyRequest( { ...listed, member: true }, { kind: "academy-join", id: 7 }, 39 ) );
+});
+
+test("academy own entry registers, modifies and deletes through its acks", async () => {
+	const { academyBootstrap, academyRequest, academyPacket } = await load(
+		"src/engine/foundation/gameplay/academy.ts"
+	);
+	const u32 = n => [ n & 255, n >>> 8 & 255, n >>> 16 & 255, n >>> 24 & 255 ],
+		wide = s => {
+			const out = [ s.length & 255, s.length >>> 8 & 255 ];
+			for ( const c of s ) out.push( c.charCodeAt( 0 ) & 255, c.charCodeAt( 0 ) >>> 8 );
+			return out;
+		};
+	const base = academyBootstrap( { academyMember: false } );
+	assert.equal( base.own, null );
+	// Ownership gates close before any frame is composed.
+	assert.throws( () => academyRequest( base, { kind: "academy-modify", recruit: 1, detail: "Hi" } ) );
+	assert.throws( () => academyRequest( base, { kind: "academy-delete" } ) );
+	// The kind byte is 1 (student invitation) or 2 (second guardian), never 0.
+	assert.throws( () => academyRequest( base, { kind: "academy-register", recruit: 0, detail: "Hi" } ) );
+	assert.throws( () => academyRequest( base, { kind: "academy-register", recruit: 3, detail: "Hi" } ) );
+	assert.throws( () => academyRequest( base, { kind: "academy-register", recruit: 1, detail: "" } ) );
+	assert.throws( () => academyRequest( base, { kind: "academy-register", recruit: 1, detail: "x".repeat( 51 ) } ) );
+	const reg = academyRequest( base, { kind: "academy-register", recruit: 2, detail: "Need a guardian" } );
+	assert.equal( reg.frame.opcode, 0x755d );
+	assert.deepEqual( [ ...reg.frame.payload ], [ ...u32( 0 ), ...u32( 0 ), 2, ...wide( "Need a guardian" ) ] );
+	assert.deepEqual( reg.state.request, { kind: "register", id: 0 } );
+	const registered = academyPacket( reg.state, {
+		opcode: 0xb55d,
+		payload: Uint8Array.from( [ 1, ...u32( 9 ), ...u32( 0 ), 2, ...wide( "Need a guardian" ), ...u32( 3 ) ] )
+	} );
+	assert.deepEqual( registered.own, { id: 9, kind: 2, detail: "Need a guardian" } );
+	assert.equal( registered.request, null );
+	assert.throws( () => academyRequest( registered, { kind: "academy-register", recruit: 1, detail: "x" } ) );
+	const mod = academyRequest( registered, { kind: "academy-modify", recruit: 1, detail: "Edited" } );
+	assert.equal( mod.frame.opcode, 0x713e );
+	assert.deepEqual( [ ...mod.frame.payload ], [ ...u32( 9 ), ...u32( 0 ), 1, ...wide( "Edited" ) ] );
+	const modified = academyPacket( mod.state, {
+		opcode: 0xb13e,
+		payload: Uint8Array.from( [ 1, ...u32( 9 ), ...u32( 0 ), 1, ...wide( "Edited" ) ] )
+	} );
+	assert.deepEqual( modified.own, { id: 9, kind: 1, detail: "Edited" } );
+	assert.equal( modified.request, null );
+	const del = academyRequest( modified, { kind: "academy-delete" } );
+	assert.equal( del.frame.opcode, 0x770b );
+	assert.deepEqual( [ ...del.frame.payload ], u32( 9 ) );
+	const deleted = academyPacket( del.state, { opcode: 0xb70b, payload: Uint8Array.from( [ 1, ...u32( 9 ) ] ) } );
+	assert.equal( deleted.own, null );
+	assert.equal( deleted.request, null );
+	// A foreign delete ack and a failure arm leave the snapshot standing.
+	const foreign = academyPacket( modified, { opcode: 0xb70b, payload: Uint8Array.from( [ 1, ...u32( 4 ) ] ) } );
+	assert.deepEqual( foreign.own, { id: 9, kind: 1, detail: "Edited" } );
+	const refused = academyPacket( reg.state, { opcode: 0xb55d, payload: Uint8Array.of( 2, 2 ) } );
+	assert.equal( refused.own, null );
+	assert.equal( refused.request, null );
+	assert.equal( refused.result, 2 );
 });
 
 test("anchored UI retains native sampling and drops retired character products", async () => {

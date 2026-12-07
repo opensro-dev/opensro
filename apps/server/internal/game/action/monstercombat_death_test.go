@@ -11,6 +11,7 @@ and a fatal monster attack publishes the death and its progression.
 package action
 
 import (
+	"bytes"
 	"encoding/binary"
 	"opensro.online/server/internal/game/pk"
 	"testing"
@@ -20,7 +21,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -29,7 +30,7 @@ TestShippedMangnyangAttackPlanIsRunnable
 ================
 */
 func TestShippedMangnyangAttackPlanIsRunnable(t *testing.T) {
-	dir := licensed.RetailTextdataDir(t)
+	dir := clientdata.RetailTextdataDir(t)
 	ref, ok := monster.LoadMonsterRefs(dir)[1933]
 	if !ok {
 		t.Skip("shipped characterdata is unavailable")
@@ -48,7 +49,7 @@ TestShippedMoviaAttackPlanIncludesCastingAndRecoveryPhases
 ================
 */
 func TestShippedMoviaAttackPlanIncludesCastingAndRecoveryPhases(t *testing.T) {
-	dir := licensed.RetailTextdataDir(t)
+	dir := clientdata.RetailTextdataDir(t)
 	ref, ok := monster.LoadMonsterRefs(dir)[5850]
 	if !ok {
 		t.Skip("shipped characterdata is unavailable")
@@ -103,10 +104,15 @@ func TestMonsterAttackFinalizeWaitsForCastingPlusRecovery(t *testing.T) {
 	if enterworld.CurrentHP(character) >= before {
 		t.Fatal("release did not commit HP")
 	}
-	if len(released) != 1 || len(released[0].Frames) != 1 ||
+	gid := enterworld.ObjectIDForCharacter(character)
+	wantPrivate := simulation.HPRefreshPayload(gid, simulation.VitalsSourceCombatDamage, uint32(enterworld.CurrentHP(character)))
+	if len(released) != 2 || len(released[0].Frames) != 1 ||
 		binary.LittleEndian.Uint32(released[0].Frames[0].Payload[1:]) != token ||
-		binary.LittleEndian.Uint32(released[0].Frames[0].Payload[5:]) != enterworld.ObjectIDForCharacter(character) {
-		t.Fatalf("casting-time release lost token/target identity: %+v", released)
+		binary.LittleEndian.Uint32(released[0].Frames[0].Payload[5:]) != gid ||
+		released[1].OnlyCharacterID != character.ID || len(released[1].Frames) != 1 ||
+		released[1].Frames[0].Opcode != simulation.OpVitalsUpdate ||
+		!bytes.Equal(released[1].Frames[0].Payload, wantPrivate) {
+		t.Fatalf("casting-time release lost token/target identity or private HP refresh: %+v", released)
 	}
 	assertOnlySkillReleases(t, rt.MonsterActionTickHook()(clock.At(2000*time.Millisecond).UnixMilli()))
 	assertSkillCastClose(t, rt.MonsterActionTickHook()(clock.At(2001*time.Millisecond).UnixMilli()), testDivision, token)
@@ -241,7 +247,7 @@ func TestFatalMonsterAttackCommitsAndReturnsDeathProgression(t *testing.T) {
 	if len(pushed) != 0 {
 		t.Fatalf("monster combat invoked an asynchronous character callback: %+v", pushed)
 	}
-	// The EXP loss, then the monster-death notice (kind 4, 529D6D).
+	// The EXP loss, then the monster-death notice (kind 4).
 	if private := privateFramesOf(result); len(private) != 2 || private[0].Opcode != wire.OpExpUpdate ||
 		private[1].Opcode != wire.OpDeathNotice || private[1].Payload[0] != uint8(pk.DeathMonster) {
 		t.Fatalf("same-turn death progression = %+v, want target-only 30D2 then 37CE {4}", private)

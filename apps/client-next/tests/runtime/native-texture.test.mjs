@@ -13,7 +13,7 @@ import "../helpers/native-source-loader.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 
-const { decodeNativeTexture, decodeNativeTextureLevel } = await import(
+const { decodeNativeTexture, decodeNativeTextureLevel, validateNativeTexture } = await import(
 	"../../src/engine/foundation/assets/native-texture.ts"
 );
 const { createImages } = await import( "../../src/engine/runtime/renderer/device/images.ts" );
@@ -184,6 +184,36 @@ test("native admission rejects malformed headers, trailing bytes and incomplete 
 	const padded = new Uint8Array( bytes.length + 5 );
 	padded.set( bytes, 5 );
 	assert.equal( decodeNativeTexture( padded.subarray( 5 ) ).format, "bc1-rgba-unorm" );
+});
+
+/*
+================
+singleLevel
+
+A one-level NTX resource of any extent, its level zero-filled.
+================
+*/
+function singleLevel( format, width, height, levelBytes ) {
+	const bytes = new Uint8Array( 20 + levelBytes );
+	const header = new DataView( bytes.buffer );
+	[ 0x3158544e, width, height, format, 1 ].forEach( ( value, index ) => header.setUint32( index * 4, value, true ) );
+	return bytes;
+}
+
+test("BGRA and one level admit any rectangle; a block chain needs whole blocks or a power of two", () => {
+	const BGRA = 21, BC1_BLOCK = 8, BC3_BLOCK = 16;
+	assert.equal( decodeNativeTexture( singleLevel( BGRA, 300, 7, 300 * 7 * 4 ) ).width, 300 );
+	assert.equal( decodeNativeTexture( singleLevel( DXT1, 12, 8, 3 * 2 * BC1_BLOCK ) ).width, 12 );
+	assert.equal( decodeNativeTexture( singleLevel( DXT1, 2, 1, BC1_BLOCK ) ).width, 2 );
+	assert.equal( decodeNativeTexture( singleLevel( DXT1, 6, 4, 2 * BC1_BLOCK ) ).width, 6 );
+	// Retail's Attuma and Seth avatar icons: 32x30 DXT5, one level (#5856).
+	const icon = decodeNativeTexture( singleLevel( DXT5, 32, 30, 8 * 8 * BC3_BLOCK ) );
+	assert.deepEqual( [ icon.width, icon.height ], [ 32, 30 ] );
+	assert.equal( validateNativeTexture( icon ), 8 * 8 * BC3_BLOCK );
+	// A 6x4 chain of two levels is neither whole blocks nor a power of two.
+	const chain = singleLevel( DXT1, 6, 4, 2 * BC1_BLOCK + BC1_BLOCK );
+	new DataView( chain.buffer ).setUint32( 16, 2, true );
+	assert.throws( () => decodeNativeTexture( chain ), /dimensions/ );
 });
 
 test("all BC formats upload original mip blocks and retire the allocation exactly once", t => {

@@ -18,7 +18,7 @@ import (
 )
 
 // The magic-option definition plane: the v1.150 magicoption.txt rows the
-// client's CSOItem magic-option parse resolves per wire param (sub_78b1b0
+// client's CSOItem magic-option parse resolves per wire param (CSOItem_DeserializeMagicOptions
 // REINFORCE leg: the encoded u64's low u16 is a param id that MUST exist in
 // the client's magicOptionDefsByParamId3e4 table - a miss throws "missing
 // required magic-option definition"). The server therefore ships a
@@ -29,21 +29,22 @@ import (
 // Content discipline: param ids are v1.150-NATIVE magicoption.txt rows
 // (extracted/Media_extracted/server_dep/silkroad/textdata/magicoption.txt,
 // ~255 rows), resolved by MATTR_* CODENAME + degree - never transplanted
-// from the v1.188 shard dump.
+// from the v1.188 shard dump. The one exception is the seven v1.188 avatar
+// rows (ids 370..376) that avatarv188.go owns and load() appends.
 
 /*
 ==================
 MagicOptionRow
 
 MagicOptionRow is one magicOptionSnapshot row: exactly the
-MagicOptionDefRecord fields the client's sub_78b1b0 reads - optionName
+MagicOptionDefRecord fields the client's CSOItem_DeserializeMagicOptions reads - optionName
 (the MATTR_* identity; equality with MATTR_REINFORCE_ITEM sets the +0x30
 reinforce flag) and paramName (a '-' in it decrements the visible-option
 count +0x85).
 ==================
 */
 type MagicOptionRow struct {
-	// Native body+0x4c..0x54, consumed by 563700/55b540.
+	// Native body+0x4c..0x54, consumed by client 563700/55b540.
 	RangeWords *[3]uint32 `json:"rangeWords,omitempty"`
 	ParamID    uint32     `json:"paramId"`
 	OptionName string     `json:"optionName"`
@@ -89,9 +90,11 @@ type TextdataMagicOptions struct {
 
 	once      sync.Once
 	byParamID map[uint32]*MagicOptionRow
+	loadErr   error
 }
 
-// NewTextdataMagicOptions returns a lazy loader over dir (magicoption.txt).
+// NewTextdataMagicOptions returns a lazy loader over dir (magicoption.txt)
+// with the v1.188 avatar rows (ids 370..376) applied.
 /*
 ================
 NewTextdataMagicOptions
@@ -99,6 +102,19 @@ NewTextdataMagicOptions
 */
 func NewTextdataMagicOptions(dir string) *TextdataMagicOptions {
 	return &TextdataMagicOptions{dir: dir}
+}
+
+/*
+================
+Load
+
+Load populates the table once and returns any id-collision error on the
+v1.188 avatar rows.
+================
+*/
+func (t *TextdataMagicOptions) Load() error {
+	t.once.Do(t.load)
+	return t.loadErr
 }
 
 // MagicOptionByParamID implements MagicOptionSource.
@@ -130,6 +146,31 @@ func (t *TextdataMagicOptions) MagicOptionByCodenameDegree(codename string, degr
 		}
 	}
 	return nil, false
+}
+
+/*
+==================
+MagicOptionByCodename
+
+MagicOptionByCodename resolves a row by its MATTR_* codename alone,
+the lowest param id when several degrees carry it: the tag a
+codename dispatches on is degree-invariant, so any of its rows
+answers for the codename (the worn title's option join,
+internal/game/combat/titleoptions.go).
+==================
+*/
+func (t *TextdataMagicOptions) MagicOptionByCodename(codename string) (*MagicOptionRow, bool) {
+	t.once.Do(t.load)
+	var best *MagicOptionRow
+	for _, row := range t.byParamID {
+		if row.OptionName != codename {
+			continue
+		}
+		if best == nil || row.ParamID < best.ParamID {
+			best = row
+		}
+	}
+	return best, best != nil
 }
 
 /*
@@ -235,6 +276,24 @@ func (t *TextdataMagicOptions) load() {
 			Descriptors: descriptors,
 		}
 	}
+	// Always append the v1.188 avatar Lucky and 4x stacking rows absent from
+	// v1.150 magicoption.txt (Media.pk2 rows 370..376; avatar-luck-and-4x-stacking.md),
+	// refusing any id collision with the loaded table. A collision leaves the
+	// table empty, so a caller that skips Load() fails closed instead of
+	// serving a half-applied table.
+	// The Devil's Spirit stone's row rides with them (nasrunoption.go).
+	overlays := PortMagicOptions()
+	for _, overlay := range overlays {
+		if _, exists := t.byParamID[overlay.ParamID]; exists {
+			t.loadErr = AvatarV188OptionCollisionError(overlay.ParamID)
+			t.byParamID = map[uint32]*MagicOptionRow{}
+			return
+		}
+	}
+	for _, overlay := range overlays {
+		row := overlay
+		t.byParamID[row.ParamID] = &row
+	}
 	log.Infof("bootstrap: magicoption.txt loaded from %s (%d row(s))", t.dir, len(t.byParamID))
 }
 
@@ -244,7 +303,7 @@ EncodeMagicOption
 
 EncodeMagicOption packs one reinforce-leg wire param: low u16 = the
 magicoption.txt param id, high u32 = the modifier magnitude (the client
-stores the high dword as the map value, sub_78b1b0 @0x0078b29f).
+stores the high dword as the map value, client 78B1B0 @0x0078b29f).
 ==================
 */
 func EncodeMagicOption(paramID uint32, magnitude uint32) uint64 {
@@ -327,7 +386,7 @@ AvatarMagicOptionRow
 
 One avatar part's grantable options: the TID4 (1 hat, 2 dress,
 3 attachment) and the codenames of its magicoptionassign.txt row. The
-grant window (CSOItem_FillAvatarMagicOptionCandidates 78C720) lists
+grant window (client CSOItem_FillAvatarMagicOptionCandidates 78C720) lists
 these, resolved through the magicOptionSnapshot definitions.
 ==================
 */

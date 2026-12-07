@@ -11,7 +11,10 @@ package party_test
 // same session re-enters the same character and keeps its membership.
 
 import (
+	"fmt"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -85,10 +88,13 @@ func TestPartyReplacedTabKeepsWinnerMembership(t *testing.T) {
 ================
 TestPartyResumeKeepsMembership
 
-A resumed transport re-enters the same character on the same session. The
-client keeps its party across that entry, so the server keeps the member:
-the partner hears no LOGOUT, the registry still holds the pair, and the
-resumed session is still the member the party lane routes to.
+A resumed transport re-enters the same character on the same session, so
+the server keeps the member: the partner hears no LOGOUT, the registry
+still holds the pair, and the resumed session is still the member the
+party lane routes to. The resumed session is also re-seeded with its own
+party (#4419): a client that resumes holding no world (a reload inside
+the resume grace) starts with an empty roster, and without the seed it
+painted every member as a stranger while the server kept them partied.
 ================
 */
 func TestPartyResumeKeepsMembership(t *testing.T) {
@@ -122,7 +128,9 @@ func TestPartyResumeKeepsMembership(t *testing.T) {
 	if !resumed.Resumed || resumed.SessionID != welcomeB.SessionID {
 		t.Fatalf("second socket did not resume B's session: %+v", resumed)
 	}
-	enterWorld(t, connB2, e2eNameB)
+	enterWorldFrames(t, connB2, e2eNameB)
+	expectPartySeed(t, connB2, gidB, gidA, 0x00, pair, "B's re-seed after the resume")
+	gameReadyBarrier(t, connB2, "B after its re-seed")
 
 	gameReadyBarrier(t, connA, "A after B's resume: no LOGOUT, no BROKEN")
 	if got := server.runtime.Registry().Count(); got != 1 {
@@ -137,6 +145,38 @@ func TestPartyResumeKeepsMembership(t *testing.T) {
 	sendFrame(t, connB2, transport.OpBye, []byte{transport.ByeReasonNormal})
 }
 
+// admissionTokens holds the admission token each socket greeted with,
+// so a socket resuming an earlier session re-presents that player's
+// token (its account identity) instead of minting a new player.
+var (
+	admissionTokensMu sync.Mutex
+	admissionTokens   = map[*websocket.Conn][]byte{}
+	admissionSeq      atomic.Int64
+)
+
+/*
+================
+admissionTokenFor
+
+The admission token a greeting socket presents: the resumed socket
+(old non-nil) re-presents the token its predecessor greeted with; a
+fresh socket mints a new player's token.
+================
+*/
+func admissionTokenFor(c *websocket.Conn, old *websocket.Conn) []byte {
+	admissionTokensMu.Lock()
+	defer admissionTokensMu.Unlock()
+	if old != nil {
+		if token, ok := admissionTokens[old]; ok {
+			admissionTokens[c] = token
+			return token
+		}
+	}
+	token := []byte(fmt.Sprintf("test-admission-%d", admissionSeq.Add(1)))
+	admissionTokens[c] = token
+	return token
+}
+
 /*
 ================
 helloResumeWS
@@ -147,7 +187,7 @@ client read); old nil sends a fresh HELLO.
 */
 func helloResumeWS(t *testing.T, c *websocket.Conn, resumeToken []byte, old *websocket.Conn) transport.Welcome {
 	t.Helper()
-	hello := transport.Hello{ResumeToken: resumeToken, AdmissionToken: []byte("test-admission")}
+	hello := transport.Hello{ResumeToken: resumeToken, AdmissionToken: admissionTokenFor(c, old)}
 	if old != nil {
 		hello.HasPosition, hello.LastApplied = true, wiretest.StreamPosition(old)
 	}

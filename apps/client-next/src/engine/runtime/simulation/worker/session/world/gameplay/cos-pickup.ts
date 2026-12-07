@@ -20,6 +20,7 @@ import type { WireFrame } from "@/engine/contracts/network";
 import type { EntityState, WorldEvent } from "@/engine/contracts/world";
 import { groundItemDistance } from "@/engine/foundation/gameplay/ground-item";
 import { sameCoordinateSpace } from "@/engine/foundation/world/world-space";
+import { COS_COMMAND_REQUEST_OPCODE } from "@/engine/contracts/opcodes";
 
 const PICKUP_ENABLED = 0x80;
 const PICKUP_PUBLIC = 0x40;
@@ -29,7 +30,11 @@ const PICKUP_OTHER = 4;
 const PICKUP_RANGE = 500;
 const DROP_RETRY_MS = 5000;
 const PET_RETRY_MS = 3000;
-const DISABLE_RETRY_MS = 1000;
+// Port-only: how long a drop the owner's full player bag
+// refused (0xB5) stays out of the proposal set, unless bag space changes
+// first. The player bag can free space without a pet receipt (a sale, a
+// manual drop), so the hold also ends on its own.
+const OWNER_BAG_RETRY_MS = 30000;
 
 /*
 ================
@@ -42,7 +47,6 @@ interface PickupFrame {
 	readonly records: Iterable<CosRecord>;
 	readonly sharedOwners: ReadonlySet<number>;
 	readonly read: ( gid: number ) => EntityState | undefined;
-	readonly smartPetPickup?: boolean;
 	// Port-only (#841): the Experimental filter's kind mask
 	// (ground-item's PICKUP_KIND bits). Undefined is the native loop:
 	// every natively admitted drop may be proposed.
@@ -89,7 +93,7 @@ export function cosPickupRequest( gid: number, target: number ): WireFrame {
 	view.setUint32( 0, gid, true );
 	payload[4] = 8;
 	view.setUint32( 5, target, true );
-	return { opcode: 0x769e, payload };
+	return { opcode: COS_COMMAND_REQUEST_OPCODE, payload };
 }
 
 /*
@@ -99,11 +103,23 @@ createCosPickup
 */
 export function createCosPickup() {
 	const drops = new Set<number>();
+	// Targets a refusal retired (77DD10 retire class): out of the
+	// proposal set until the item actually leaves the world. A spawn
+	// republication of the same entity must not resurrect them.
+	const retired = new Set<number>();
 	const pending = new Map<number, number>();
 	const receipts = new Set<number>();
 	const dropRetry = new Map<number, number>();
 	const petRetry = new Map<number, number>();
 	const bagFull = new Set<number>();
+	// Port-only: drops refused with 0xB5, the owner's
+	// player bag is full, mapped to the time their hold ends. 0xB5 names
+	// only the drop that must enter the owner's bag (a personal quest
+	// item, server cosground.go sharePetPickup); the pet's own bag still
+	// has room, so the pet keeps picking up everything else. Pausing the
+	// whole pet here (as for 0xB4) starved every other drop behind one
+	// quest item (a player report: a Sun staff left on the ground).
+	const ownerBagFull = new Map<number, number>();
 	return {
 		/*
 ================
@@ -116,11 +132,13 @@ track
 				return;
 			}
 			drops.delete( event.gid );
+			retired.delete( event.gid );
 			dropRetry.delete( event.gid );
 			pending.delete( event.gid );
 			receipts.delete( event.gid );
 			petRetry.delete( event.gid );
 			bagFull.delete( event.gid );
+			ownerBagFull.delete( event.gid );
 			for ( const [gid, target] of pending ) {
 				if ( target === event.gid ) {
 					pending.delete( gid );
@@ -137,7 +155,6 @@ ordered-map tie break independently of the browser's spawn arrival order.
 ================
 		*/
 		step( frame: PickupFrame ): WireFrame[] {
-			if ( frame.smartPetPickup === false && bagFull.size > 0 ) bagFull.clear();
 			const local = frame.local;
 			if ( !local || local.appearanceState?.[0] === 2 ) return [];
 			const frames: WireFrame[] = [], claimed = new Set( pending.values() );
@@ -153,8 +170,9 @@ ordered-map tie break independently of the browser's spawn arrival order.
 					const item = frame.read( gid ), drop = item?.groundItem;
 					const category = drop ? pickupCategory( drop.typeFlags ) : 0;
 					if (
-						!item || !drop || drop.claimantGid || claimed.has( gid ) ||
-						(dropRetry.get( gid ) ?? 0) > frame.now || !(mode & category)
+						!item || !drop || drop.claimantGid || claimed.has( gid ) || retired.has( gid ) ||
+						(dropRetry.get( gid ) ?? 0) > frame.now || (ownerBagFull.get( gid ) ?? 0) > frame.now ||
+						!(mode & category)
 					) continue;
 					// Port-only (#841): the item filter narrows the native
 					// admission above; it can only ever refuse a proposal.
@@ -162,7 +180,7 @@ ordered-map tie break independently of the browser's spawn arrival order.
 						frame.pickupKinds !== undefined &&
 						(frame.pickupKinds & pickupItemKind( drop.typeFlags )) === 0
 					) continue;
-					if ( frame.smartPetPickup !== false && bagFull.has( record.gid ) && category !== PICKUP_GOLD ) {
+					if ( bagFull.has( record.gid ) && category !== PICKUP_GOLD ) {
 						continue;
 					}
 					const owned = drop.ownerJid === local.gid ||
@@ -201,59 +219,72 @@ Accept one receipt per submitted automatic command, never a replay.
 ================
 result
 
-The return value asks gameplay to submit the native disable-setting request
-for full/disabled inventory feedback; settings change only on server receipt.
-Port-only, not native: when smartPetPickup is enabled, 0xB4/0xB5 keeps bit
-0x80 enabled and pauses non-gold item pickup for that pet until spaceChanged
-fires so gold pickup continues without spamming 0x769E.
+Port-only, not native (owner 2026-11-21: the default, no row): the
+original answers 0xB4/0xB5 by sending the disable-setting request
+(DropItemManager_ApplyCosPickupResult 0x77DE3D -> CosEntryPanel_
+SendCashPetPickupSetting 0x6A1B10: 0x705B selector 2 with commandMode
+bit 0x80 cleared), which turns pickup off. Here pickup stays on: 0xB4 (the pet's
+bag is full) pauses non-gold item pickup for that pet until spaceChanged
+fires, so gold pickup continues without spamming 0x769E; 0xB5 (the owner's
+player bag is full) holds back only the refused drop, since every other
+drop still fits the pet's own bag.
 ================
 		*/
-		result( result: PickupResult, now: number, smartPetPickup = false ): boolean {
-			if ( result.selector !== 8 || !result.itemGid ) return false;
+		result( result: PickupResult, now: number ): void {
+			if ( result.selector !== 8 || !result.itemGid ) return;
 			const target = pending.get( result.gid );
-			if ( target !== undefined && target !== result.itemGid ) return false;
+			if ( target !== undefined && target !== result.itemGid ) return;
 			pending.delete( result.gid );
 			receipts.delete( result.gid );
 			const code = result.subtype === 1 ? 1 : result.result;
-			if ( [ 1, 2, 3, 0x12, 0x39, 0xb1 ].includes( code ?? 0 ) ) drops.delete( result.itemGid );
-			else if ( code === 0x13 || code === 0x99 ) dropRetry.set( result.itemGid, now + DROP_RETRY_MS );
-			else if ( code === 0x14 || code === 0x9c ) petRetry.set( result.gid, now + PET_RETRY_MS );
-			else if ( code === 0xb4 || code === 0xb5 ) {
-				if ( smartPetPickup ) {
-					bagFull.add( result.gid );
-					dropRetry.set( result.itemGid, now + DROP_RETRY_MS );
-					return false;
-				}
-				bagFull.delete( result.gid );
-				petRetry.set( result.gid, now + DISABLE_RETRY_MS );
-				return true;
+			if ( [ 1, 2, 3, 0x12, 0x39, 0xb1 ].includes( code ?? 0 ) ) {
+				drops.delete( result.itemGid );
+				retired.add( result.itemGid );
+			} else if ( code === 0x13 || code === 0x99 ) dropRetry.set( result.itemGid, now + DROP_RETRY_MS );
+			else if ( code === 0x9c ) {
+				// Port-only: an item-share party answers 0x9C
+				// for a drop it cannot land yet (a quest item for a full owner
+				// bag, a full peer pet). Pausing the pet re-proposed the same
+				// nearest drop every 3 s and starved every other one; holding
+				// back that drop lets the pet take the rest meanwhile.
+				dropRetry.set( result.itemGid, now + DROP_RETRY_MS );
+			} else if ( code === 0x14 ) petRetry.set( result.gid, now + PET_RETRY_MS );
+			else if ( code === 0xb5 ) ownerBagFull.set( result.itemGid, now + OWNER_BAG_RETRY_MS );
+			else if ( code === 0xb4 ) {
+				bagFull.add( result.gid );
+				dropRetry.set( result.itemGid, now + DROP_RETRY_MS );
 			}
-			return false;
 		},
 		/*
 ================
 spaceChanged
 
-Clears the smartPetPickup full-bag pause when pet or player bag space changes.
+Clears the full-bag pauses when pet or player bag space changes.
 ================
 		*/
 		spaceChanged( gid?: number ) {
 			if ( gid !== undefined ) bagFull.delete( gid );
 			else bagFull.clear();
 			dropRetry.clear();
+			ownerBagFull.clear();
 		},
 		/*
 ================
 clear
 ================
 		*/
+		isRetired( gid: number ) {
+			return retired.has( gid );
+		},
 		clear() {
 			drops.clear();
+			retired.clear();
 			pending.clear();
 			receipts.clear();
 			dropRetry.clear();
 			petRetry.clear();
 			bagFull.clear();
+			ownerBagFull.clear();
 		}
 	};
 }

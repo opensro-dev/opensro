@@ -12,9 +12,18 @@ import (
 	"opensro.online/server/internal/game/social/union"
 	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
 const testOfficialGid uint32 = 919521
+
+// The port-only Constantinople fortress (siegefortress.txt row id 4, behind
+// SRO_FORT_CONSTANTINOPLE) and its own official's object id.
+const (
+	testConstantinopleID  uint32 = 4
+	testEUOfficialGid     uint32 = testOfficialGid + 1
+	testConstantinopleFee uint64 = 5000000
+)
 
 /*
 ================
@@ -39,6 +48,35 @@ func (g fortressGuilds) Guild(_ string, id int64) (domain.GuildRecord, []domain.
 		return domain.GuildRecord{}, nil, false
 	}
 	return g.guild, g.members, true
+}
+
+/*
+================
+fortressGuilds.GuildRecord
+================
+*/
+func (g fortressGuilds) GuildRecord(_ string, id int64) (domain.GuildRecord, bool) {
+	if id != g.guild.ID {
+		return domain.GuildRecord{}, false
+	}
+	return g.guild, true
+}
+
+/*
+================
+fortressGuilds.GuildMember
+================
+*/
+func (g fortressGuilds) GuildMember(_ string, id int64, characterID int64) (domain.GuildMemberRecord, bool) {
+	if id != g.guild.ID {
+		return domain.GuildMemberRecord{}, false
+	}
+	for _, member := range g.members {
+		if member.CharID == characterID {
+			return member, true
+		}
+	}
+	return domain.GuildMemberRecord{}, false
 }
 
 /*
@@ -81,9 +119,9 @@ func applyFrame(subtype, kind uint8) []byte {
 ================
 TestGuildMasterAppliesForTheFortressWar
 
-633910 -> the 0xA result: the fee leaves the master's gold, the guild is
+The reference server's application -> the 0xA result: the fee leaves the master's gold, the guild is
 registered, the master hears [7][1][fortress][kind] and everyone hears
-0x3887 0x0C. Withdrawing (633C40) removes the registration.
+0x3887 0x0C. Withdrawing removes the registration.
 ================
 */
 func TestGuildMasterAppliesForTheFortressWar(t *testing.T) {
@@ -104,7 +142,7 @@ func TestGuildMasterAppliesForTheFortressWar(t *testing.T) {
 	if record, _ := rt.Fortresses.Get(testDivision, 1); record.Applicants[41] != fortress.RequestAttack || len(record.Applicants) != 1 {
 		t.Fatalf("guild not registered: %+v", record.Applicants)
 	}
-	// 633910 tests the fee before the existing registration.
+	// The reference server tests the fee before the existing registration.
 	gold := int64(6000000)
 	c.Gold = &gold
 	again := rt.HandleFortressInteraction(testDivision, c, applyFrame(fortressApply, 0))
@@ -124,7 +162,7 @@ func TestGuildMasterAppliesForTheFortressWar(t *testing.T) {
 ================
 TestFortressApplicationRefusals
 
-633910's checks, each in its native order.
+The reference server's application checks, each in its native order.
 ================
 */
 func TestFortressApplicationRefusals(t *testing.T) {
@@ -206,7 +244,7 @@ func TestOfficialOpensTheApplicationWindow(t *testing.T) {
 ================
 TestUnionAllyAppliesAsAnAlly
 
-61D300: a guild in the occupier's union must apply as an ally (kind 1),
+Reference server: a guild in the occupier's union must apply as an ally (kind 1),
 which registers it; applying to attack is refused.
 ================
 */
@@ -226,5 +264,41 @@ func TestUnionAllyAppliesAsAnAlly(t *testing.T) {
 	rt.HandleFortressInteraction(testDivision, c, applyFrame(fortressApply, 1))
 	if record, _ := rt.Fortresses.Get(testDivision, 1); record.Applicants[*c.GuildID] != fortress.RequestAlly {
 		t.Fatalf("the ally is not registered: %+v", record.Applicants)
+	}
+}
+
+/*
+================
+TestConstantinopleTakesApplicationsAtItsOwnOfficial
+
+Port-only (#5340): with SRO_FORT_CONSTANTINOPLE on, the import stands
+NPC_EU_FORTRESS_OFFICIAL in Constantinople town, and the application
+for fortress 4 is made there. Jangan's official refuses it 0x3A.
+================
+*/
+func TestConstantinopleTakesApplicationsAtItsOwnOfficial(t *testing.T) {
+	rt, c := officialFixture(t)
+	catalog, err := loadFortressCatalog(gamedatatest.TextdataDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.Fortresses = fortress.New(append(catalog, fortress.Catalog{ID: testConstantinopleID,
+		CodeName: "FORTRESS_CONSTANTINOPLE", RequestFee: testConstantinopleFee, OfficialNpc: "NPC_EU_FORTRESS_OFFICIAL"}))
+	rt.Fortresses.SetPeriod(testDivision, fortress.PeriodRequest, true)
+	rt.Unions = union.New()
+	rt.PushCharacterFrames = func(string, string, []wire.Frame) {}
+	apply := func(gid uint32) OpResult {
+		frame := wire.NewWriter(10).U32(gid).U8(fortressApply).U32(testConstantinopleID).U8(0).Payload()
+		return rt.HandleFortressInteraction(testDivision, c, frame)
+	}
+	refused(t, apply(testOfficialGid), fortressApply, fortressErrWrongOfficial)
+
+	rt.NpcRoster = append(rt.NpcRoster, simulation.NpcDef{ObjectID: testEUOfficialGid, RefObjID: 2, Codename: "NPC_EU_FORTRESS_OFFICIAL"})
+	rt.Selected.Set(testDivision, c.Name, testEUOfficialGid)
+	if out := apply(testEUOfficialGid); len(out.Frames) == 0 || out.Frames[0].Payload[1] != 1 {
+		t.Fatalf("the application at Constantinople's official answered %+v", out.Frames)
+	}
+	if record, _ := rt.Fortresses.Get(testDivision, testConstantinopleID); record.Applicants[*c.GuildID] != fortress.RequestAttack {
+		t.Fatalf("the guild is not registered for Constantinople: %+v", record.Applicants)
 	}
 }

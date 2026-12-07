@@ -128,7 +128,7 @@ func (rt *Runtime) DevelopmentStartSummonAtHealth(division string, gid uint32, p
 	if rt.PushDivisionPeerFrames != nil {
 		frames := make([]wire.Frame, len(result.Frames))
 		for i, frame := range result.Frames {
-			frames[i] = wire.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope}
+			frames[i] = wire.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: frame.Scope}
 		}
 		rt.PushDivisionPeerFrames(division, "", frames)
 	}

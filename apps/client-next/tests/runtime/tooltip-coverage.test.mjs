@@ -10,12 +10,12 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
+import { publishedAssetExistsSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { readFileSync } from "node:fs";
 const { tooltipItems, actionTooltipKey } = await import( "../../src/engine/foundation/ui/tooltip-target.ts" );
 const { decodeTooltipMasteries, masteryTooltip } = await import( "../../src/engine/foundation/ui/mastery-tooltip.ts" );
 const { abnormalTooltip, buffTooltip } = await import( "../../src/engine/foundation/ui/buff-tooltip.ts" );
@@ -27,7 +27,7 @@ const { createInventory } = await import(
 const { shopCatalog } = await import( "../../src/engine/foundation/gameplay/commerce.ts" );
 const { itemTooltipRecovery } = await import( "../../src/engine/foundation/ui/item-tooltip-recovery.ts" );
 const { itemTooltip } = await import( "../../src/engine/foundation/ui/item-tooltip.ts" );
-const json = path => JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/" + path, "utf8" ) );
+const json = path => readPublishedAssetJsonSync( "/assets/" + path );
 const strings = { ...json( "text/textdataname.en.json" ).entries, ...json( "text/textuisystem.en.json" ).entries },
 	text = key => strings[key] ?? "";
 test("avatar help distinguishes dress attachment permission and magic capacity without equipment degree", () => {
@@ -124,7 +124,7 @@ test("every admitted item-container route resolves its instance, including dupli
 			[ "shop-offer:0", offer ],
 			[ "shop-buyback:0", sold ],
 			[ "stall-slot:3", stallOffer ],
-			[ "stall-net-row:0", networkOffer ],
+			[ "stall-net-item:0", networkOffer ],
 			[ "exchange-my:3", exchangeMine ],
 			[ "exchange-their:5", exchangeTheirs ],
 			[ "gacha-bag:13", bag ],
@@ -140,7 +140,9 @@ test("every admitted item-container route resolves its instance, including dupli
 	assert.deepEqual( tooltipItems( "cos-slot:13", game, 43 ), [] );
 	assert.deepEqual( tooltipItems( "shop-buyback:1", game, 42 ), [] );
 	assert.deepEqual( tooltipItems( "stall-slot:0", game, 42 ), [] );
-	assert.deepEqual( tooltipItems( "stall-net-row:1", game, 42 ), [] );
+	assert.deepEqual( tooltipItems( "stall-net-item:1", game, 42 ), [] );
+	// The result row itself carries no help: only its item slot does.
+	assert.deepEqual( tooltipItems( "stall-net-row:0", game, 42 ), [] );
 	// BUG-084: the bound-item windows above resolved to nothing before.
 	assert.deepEqual( tooltipItems( "exchange-my:0", game, 42 ), [] );
 	assert.deepEqual( tooltipItems( "exchange-their:3", game, 42 ), [] );
@@ -168,12 +170,13 @@ test("a resolved exchange item produces its tooltip heading (BUG-084)", () => {
 });
 test("native actions replace sit/run help together with movement mode and preserve packed hotbar payload", () => {
 	const game = { quickSlots: [ { slot: 41, kind: 0x4a, payload: 0x010003e8 } ] },
-		actions = [ { id: 4000, name: "HELLO" }, { id: 1015, name: "NO_NATIVE_HELP" } ];
+		actions = [ { id: 4000, name: "HELLO" }, { id: 1015, name: "RETURN" } ];
 	assert.equal( actionTooltipKey( "hotbar:41", game, actions, 4 ), "UIIT_CTL_STAND" );
 	assert.equal( actionTooltipKey( "action:1000", game, actions, 0 ), "UIIT_CTL_SIT" );
 	assert.equal( actionTooltipKey( "action:1001", game, actions, 2 ), "UIIT_CTL_RUN" );
 	assert.equal( actionTooltipKey( "action:1001", game, actions, 3 ), "UIIT_CTL_WALK" );
-	assert.equal( actionTooltipKey( "action:1015", game, actions, 0 ), undefined );
+	// 558A90 heads the return action's help with its name.
+	assert.equal( actionTooltipKey( "action:1015", game, actions, 0 ), "RETURN" );
 	assert.equal( actionTooltipKey( "action:4000", game, actions, 0 ), "HELLO" );
 });
 test("every published mastery and skill-group description has authored help and images", () => {
@@ -198,9 +201,9 @@ test("every published mastery and skill-group description has authored help and 
 			const native = JSON.parse( readFileSync( "tests/fixtures/tooltip-retail-text.json", "utf8" ) );
 			assert.equal( native.texts[g.name], "", g.name + " must have native empty-cell evidence" );
 		}
-		const path = CLIENT_PUBLIC_ROOT + "/assets/images/Media_extracted/icon/" +
-			g.icon.replace( /^icon[\\/]/i, "" ).replaceAll( "\\", "/" ).replace( ".ddj", "_focus.png" );
-		assert.ok( existsSync( path ), path );
+		const path = "/assets/images/Media_extracted/icon/" +
+			g.icon.replace( /^icon[\\/]/i, "" ).replaceAll( "\\", "/" ).replace( ".ddj", "_focus.texture" );
+		assert.ok( publishedAssetExistsSync( path ), path );
 	}
 	const row = masteries.get( 257 );
 	assert.ok(

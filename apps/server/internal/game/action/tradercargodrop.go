@@ -6,8 +6,8 @@ leaves it
 
 Port-only, not native (owner decision 2026-10-14, the balance advisor's
 option 3). Natively only the transport's own death drops its goods
-(4D1FD0, cosdeath.go). A rider's death releases the ridden vehicle with
-its record and its cargo (529B10, coscancel.go), and a logout takes a
+(cosdeath.go). A rider's death releases the ridden vehicle with
+its record and its cargo (coscancel.go), and a logout takes a
 summoned transport and its goods offline with the trader. Either way a
 trader cornered by thieves or hunters can make the goods vanish.
 
@@ -90,15 +90,17 @@ func (rt *Runtime) loadedTransport(pet *enterworld.CharacterCOS) bool {
 dropRiddenCargoInDoor
 
 The death-while-riding case, called from releaseRiddenVehicleInDoor before
-the vehicle is released. The caller holds c's door. Returns the drops'
+the vehicle is released. lostTo is the killing player's account ("" for
+a monster or no dealer), stamped on the bags for job honor. The caller
+holds c's door. Returns the drops'
 public frames, nil when the rule is off or the ride carries nothing.
 ================
 */
-func (rt *Runtime) dropRiddenCargoInDoor(division string, c *enterworld.Character, now int64) []wire.Frame {
+func (rt *Runtime) dropRiddenCargoInDoor(division string, c *enterworld.Character, now int64, lostTo string) []wire.Frame {
 	if !rt.TraderCargoDrop || !rt.loadedTransport(c.ActiveCOS) {
 		return nil
 	}
-	return rt.scatterTransportCargo(division, c, c.ActiveCOS, now)
+	return rt.scatterTransportCargo(division, c, c.ActiveCOS, now, cargoLoss{cause: "rider-death", lostTo: lostTo})
 }
 
 /*
@@ -157,18 +159,18 @@ func (rt *Runtime) dropDisconnectedCargoInDoor(division string, c *enterworld.Ch
 	if allowed, known := world.RegionPlayerCombat(at.RegionID); known && !allowed {
 		return nil
 	}
-	public := rt.scatterTransportCargo(division, c, pet, now)
+	public := rt.scatterTransportCargo(division, c, pet, now, cargoLoss{cause: "disconnect"})
 	gid := pet.GID
 	if pet.Mounted {
 		public = append(public, wire.Frame{Opcode: wire.OpCosRideState,
 			Payload: wire.EncodeCosRideState(enterworld.ObjectIDForCharacter(c), false, gid)})
 	}
-	pet.Mounted = false
+	rt.unmountCompanion(division, c, pet, now)
 	pet.Summoned = false
 	pet.StateFlags &^= cosStateSummoned
 	public = append(public, rt.retireCosRuntime(division, c, gid)...)
 	public = append(public, wire.Frame{Opcode: wire.OpObjectDespawn, Payload: wire.ObjectDespawn{Gid: gid}.Encode()})
-	// The kind-1 release of a vehicle's death (52A000 -> 4FA8B0) deletes
+	// The kind-1 release of a vehicle's death deletes
 	// the record.
 	c.ActiveCOS = nil
 	return public

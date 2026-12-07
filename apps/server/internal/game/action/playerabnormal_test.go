@@ -66,7 +66,37 @@ func TestMonsterStunLandsOnThePlayer(t *testing.T) {
 	}
 }
 
-// 77C110: mask, then each set bit low to high as duration/100, elapsed/100,
+/*
+================
+TestPlayerAbnormalEmptyStoreAnswersNil
+
+A store holding no block answers nil; once a block is stored the keyed
+path answers exactly as before - the stored character reads its block
+back, every other character reads nil - and clearing the last block
+returns the store to the empty answer (#2033).
+================
+*/
+func TestPlayerAbnormalEmptyStoreAnswersNil(t *testing.T) {
+	c := testCharacter()
+	rt, _ := newTestRuntime(c, testItems())
+	if got := rt.playerAbnormal(testDivision, c.Name); got != nil {
+		t.Fatalf("empty store answered %+v", got)
+	}
+	block := &abnormal.Block{Mask: 1}
+	rt.storePlayerAbnormal(testDivision, c.Name, block)
+	if got := rt.playerAbnormal(testDivision, c.Name); got != block {
+		t.Fatalf("stored block read back %+v", got)
+	}
+	if got := rt.playerAbnormal(testDivision, "nobody"); got != nil {
+		t.Fatalf("another character answered %+v", got)
+	}
+	rt.storePlayerAbnormal(testDivision, c.Name, nil)
+	if got := rt.playerAbnormal(testDivision, c.Name); got != nil {
+		t.Fatalf("cleared store answered %+v", got)
+	}
+}
+
+// Client 77C110: mask, then each set bit low to high as duration/100, elapsed/100,
 // and one byte (level for 0x203F, grade for 0x017FCFC0, otherwise 0).
 /*
 ================
@@ -107,6 +137,7 @@ func TestPlayerAbnormalGates(t *testing.T) {
 		{abnormal.Sleep, true, true},
 		{abnormal.Root, true, false},
 		{abnormal.Stun, true, true},
+		{abnormal.Petrify, true, true},
 		{abnormal.Slow, false, false},
 	}
 	for _, tc := range cases {
@@ -114,6 +145,37 @@ func TestPlayerAbnormalGates(t *testing.T) {
 		if rt.PlayerMovementBlocked(testDivision, c.Name) != tc.move || rt.playerCastBlocked(testDivision, c.Name) != tc.cast {
 			t.Fatalf("%v move %v cast %v", tc.status, rt.PlayerMovementBlocked(testDivision, c.Name), rt.playerCastBlocked(testDivision, c.Name))
 		}
+	}
+}
+
+/*
+================
+TestPlayerMovementBlockedReadsFactsNotACopy
+
+Guard for the #1943 movement-gate slice: the gate reads the mounted
+flag and COS GID as values under the read door. On this rig the former
+whole-record copy measured 29 allocations per call; the fact path
+measures 8, so the bound leaves headroom while a returning clone
+(29 and up with any real bag) still trips it.
+================
+*/
+func TestPlayerMovementBlockedReadsFactsNotACopy(t *testing.T) {
+	rt, clock, c, source := newCombatTestRuntime(t, 100)
+	equipCombatTestPet(t, rt, c, 2)
+	c.ActiveCOS.Mounted = true
+	owner := rt.newCosAbnormalOwner(testDivision, c, clock.NowMs())
+	record := abnormal.Record{Status: abnormal.Freeze, Level: 1, DurationMs: 10000, SourceGID: source.Gid}
+	owner.sources = rt.captureAbnormalSources(testDivision, owner.block, []abnormal.Record{record})
+	owner.changed = owner.block.Apply(owner, record, clock.NowMs())
+	owner.commit()
+
+	allocs := testing.AllocsPerRun(200, func() {
+		if !rt.PlayerMovementBlocked(testDivision, c.Name) {
+			t.Fatal("expected blocked")
+		}
+	})
+	if allocs > 16 {
+		t.Fatalf("movement gate allocations %v, want <= 16 (whole-record copy back?)", allocs)
 	}
 }
 
@@ -260,6 +322,13 @@ func hasLifeDead(frames []simulation.Frame, gid uint32) bool {
 	return false
 }
 
+// The monster burn walk's step and the slack past its duration in which
+// the expiry lands on an update.
+const (
+	monsterBurnStepMs   = 250
+	monsterBurnSettleMs = 1000
+)
+
 /*
 ================
 TestTickPublicBatchesScopeSourceGID
@@ -282,7 +351,12 @@ func TestTickPublicBatchesScopeSourceGID(t *testing.T) {
 			Abnormal:        []abnormal.Record{mobBurn},
 			AbnormalSources: rt.Monsters.PrepareAbnormalSources(testDivision, []abnormal.Record{mobBurn}),
 		}})
-		mobBatches := rt.advanceMonsterAbnormals(now)
+		// A monster's status tick publishes no HP; the burn's expiry
+		// changes the status, which every observer of the monster receives.
+		var mobBatches []simulation.DivisionFrames
+		for at := now; at <= now+int64(mobBurn.DurationMs)+monsterBurnSettleMs; at += monsterBurnStepMs {
+			mobBatches = append(mobBatches, rt.advanceMonsterAbnormals(at)...)
+		}
 		assertPublicBatchesSourceGID(t, "monster abnormal", mobBatches, instance.Gid, 0)
 
 		pcBurn := abnormal.Record{Status: abnormal.Burn, Level: 4, DurationMs: 30000, Rate24: 10, Scale20: 1, SourceGID: instance.Gid}
@@ -367,5 +441,55 @@ func assertPublicBatchesSourceGID(t *testing.T, label string, batches []simulati
 	}
 	if !sawPublic {
 		t.Fatalf("%s produced no public DivisionFrames: %+v", label, batches)
+	}
+}
+
+/*
+================
+TestStoneCursePetrifiesPlayer
+
+The White Snake's curse at the action layer: a monster hit carrying
+snts mints the petrify record beside the roll, the record blocks
+movement and casting while it lasts and rides the 0x36C7 snapshot
+mask to the client, and its expiry frees the player.
+================
+*/
+func TestStoneCursePetrifiesPlayer(t *testing.T) {
+	rt, clock, c, attacker := newCombatTestRuntime(t, 100)
+	now := clock.NowMs()
+	params := abnormal.SkillParams{Stone: abnormal.StoneCurse{
+		Present: true, DelayMs: 5000, Percent: 12, PeriodMs: 5000, DurationMs: 20000,
+	}}
+	defender, _, err := rt.playerCombatStats(testDivision, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := rt.rollMonsterOnPlayer(testDivision, attacker, &params, c, defender, nil)
+	if err != nil || len(records) != 1 {
+		t.Fatalf("curse roll: %+v, %v", records, err)
+	}
+	record := records[0]
+	if record.Status != abnormal.Petrify || record.SourceGID != attacker.Gid ||
+		record.DurationMs != 20000 || record.Param38 != 12 {
+		t.Fatalf("curse record %+v", record)
+	}
+	owner := rt.applyPlayerAbnormalInDoor(testDivision, c, false, records, now)
+	if owner == nil || !owner.block.Has(abnormal.Petrify) {
+		t.Fatal("the curse did not petrify the player")
+	}
+	if !rt.PlayerMovementBlocked(testDivision, c.Name) || !rt.playerCastBlocked(testDivision, c.Name) ||
+		!rt.casterDisabled(testDivision, c) {
+		t.Fatal("a petrified player can still move or cast")
+	}
+	payload := playerAbnormalSnapshotPayload(rt.playerAbnormal(testDivision, c.Name), now)
+	if got := binary.LittleEndian.Uint32(payload); got != abnormal.Petrify.Bit() {
+		t.Fatalf("snapshot mask %#x, want the petrify bit %#x", got, abnormal.Petrify.Bit())
+	}
+	owner.now = now + 20001
+	owner.block.Update(owner, owner.now)
+	owner.commit()
+	if rt.PlayerMovementBlocked(testDivision, c.Name) || rt.playerCastBlocked(testDivision, c.Name) ||
+		rt.casterDisabled(testDivision, c) {
+		t.Fatal("an expired curse still holds the player")
 	}
 }

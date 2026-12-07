@@ -24,7 +24,15 @@ func creatureImpactCount(skill enterworld.SkillRow) int {
 	if skill.CreatureStatusCast || skill.StatusCast {
 		return 1
 	}
-	return int(skill.Attack.ImpactCount)
+	if count := int(skill.Attack.ImpactCount); count > 0 {
+		return count
+	}
+	// A ratio program authors its hit count nowhere else: one impact
+	// record per hit, as the hit outcome writes it.
+	if skill.RatioDamage.Present {
+		return 1
+	}
+	return 0
 }
 
 /*
@@ -41,7 +49,7 @@ func (rt *Runtime) resolveCreatureImpact(actor criticalActor, skill enterworld.S
 ================
 resolveCreatureImpactBehindWall
 
-58E5F0 omits damage calculation when the skill has no att program.
+The reference server omits damage calculation when the skill has no att program.
 ================
 */
 func (rt *Runtime) resolveCreatureImpactBehindWall(actor criticalActor, skill enterworld.SkillRow, attacker, defender combat.Stats, wall *enterworld.SkillWall) (combat.WallOutcome, error) {

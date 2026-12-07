@@ -32,27 +32,17 @@ commerceReferences
 ================
 */
 func (rt *Runtime) commerceReferences(items, before []inventory.Item) wire.Frame {
-	rows := []inventory.Item{}
-	for _, item := range items {
-		same := false
-		for _, old := range before {
-			if reflect.DeepEqual(item, old) {
-				same = true
-				break
-			}
-		}
-		if !same {
-			rows = append(rows, item)
-		}
-	}
+	rows := changedItems(items, before)
 	type ref struct {
 		DescriptionSymbol string                  `json:"descriptionSymbol,omitempty"`
 		ID                uint32                  `json:"refObjId"`
 		Type              uint16                  `json:"typeFlags"`
+		Codename          string                  `json:"codename,omitempty"`
 		Name              string                  `json:"name"`
 		MaxStack          uint16                  `json:"maxStack"`
 		Icon              string                  `json:"icon,omitempty"`
 		NativeFields      enterworld.NativeFields `json:"nativeFields,omitempty"`
+		Rent              bool                    `json:"rent,omitempty"`
 	}
 	refs := []ref{}
 	seen := map[uint32]bool{}
@@ -84,9 +74,10 @@ func (rt *Runtime) commerceReferences(items, before []inventory.Item) wire.Frame
 				name = reference.Name
 				icon = reference.Icon
 				descriptionSymbol = reference.DescriptionSymbol
-				nativeFields = enterworld.ItemUseNativeFields(reference, rt.deps.SkillData())
+				nativeFields = enterworld.ItemWireFields(enterworld.ItemUseNativeFields(reference, rt.deps.SkillData()))
 			}
-			refs = append(refs, ref{descriptionSymbol, row.RefObjID, row.TypeFlags, name, rt.maxStackFor(row.TypeFlags, codename), icon, nativeFields})
+			rent := reference != nil && reference.Rent
+			refs = append(refs, ref{descriptionSymbol, row.RefObjID, row.TypeFlags, codename, name, rt.maxStackFor(row.TypeFlags, codename), icon, nativeFields, rent})
 		}
 	}
 	b, _ := json.Marshal(struct {
@@ -94,6 +85,44 @@ func (rt *Runtime) commerceReferences(items, before []inventory.Item) wire.Frame
 		Items   []ref `json:"items"`
 	}{1, refs})
 	return wire.Frame{Opcode: opCommerceItemReferences, Payload: b}
+}
+
+/*
+================
+changedItems
+
+The items not equal to any row of before: what a transaction added or
+changed.
+================
+*/
+func changedItems(items, before []inventory.Item) []inventory.Item {
+	rows := []inventory.Item{}
+	for _, item := range items {
+		same := false
+		for _, old := range before {
+			if reflect.DeepEqual(item, old) {
+				same = true
+				break
+			}
+		}
+		if !same {
+			rows = append(rows, item)
+		}
+	}
+	return rows
+}
+
+/*
+================
+publicCommerceReferences
+
+The observers' copy of commerceReferences(items, before): the same rows,
+keyed one per frame (itemReferenceFrames), so a session that already
+holds a row is not sent it again. The actor keeps its single frame.
+================
+*/
+func (rt *Runtime) publicCommerceReferences(items, before []inventory.Item) []wire.Frame {
+	return rt.itemReferenceFrames(changedItems(items, before))
 }
 
 // The immutable merchandise dictionary is retained compressed and decoded into
@@ -125,7 +154,7 @@ func (rt *Runtime) CommerceReferenceSeed() []wire.Frame {
 ================
 prepareCommerceReferences
 
-The seed covers every shop content and every fortress forge item. The
+The seed covers every shop content and every fortress's forge items. The
 native client reads its own refobjitem; here the production window names
 and draws the forge items, which no shop sells, from this seed.
 ================
@@ -147,7 +176,7 @@ func (rt *Runtime) prepareCommerceReferences() {
 		}
 	}
 	if source := rt.deps.ItemReferences(); source != nil {
-		for id := range fortressForgeRows() {
+		for id := range rt.fortressForges.refs() {
 			if ref, ok := source.ItemRefByID(id); ok && ref != nil && !seen[id] {
 				seen[id] = true
 				items = append(items, inventory.Item{RefObjID: id, Codename: ref.Codename, TypeFlags: ref.TypeFlags()})

@@ -51,6 +51,15 @@ func (j *Journal) Levels() []log.Level {
 /*
 ================
 Fire
+
+Every line at warning or above is stored, and so is an info line that
+names no session. A chattier line (info, or debug if a test fires one)
+carrying a session is the transport lane's per-session chatter: the
+supervisor log keeps it, but the journal does not store it as an event
+(#3307) - one session looping three times a second otherwise writes
+the whole raw window on its own. A session's lifecycle facts are
+already rows in the sessions table, and explicit history events
+(refusals, incidents) are recorded beside this hook, never through it.
 ================
 */
 func (j *Journal) Fire(entry *log.Entry) error {
@@ -69,19 +78,28 @@ func (j *Journal) Fire(entry *log.Entry) error {
 	if e.Session != "" {
 		e.Session = j.SessionID(e.Session)
 	}
+	if e.Session != "" && entry.Level >= log.InfoLevel {
+		return nil
+	}
 	e.Opcode = e.Fields["opcode"]
 	if value, ok := entry.Data["stack"]; ok {
 		e.Stack = fmt.Sprint(value)
 	}
 	if entry.Level <= log.FatalLevel {
-		// The process may exit as soon as this hook returns.
+		// The process may exit as soon as this hook returns. The
+		// journal's answer stays here: a hook that returns an error
+		// makes logrus print "Failed to fire hook" at the operator,
+		// and a "history queue unavailable" from a journal the
+		// shutdown already closed cost a clean stop its exit 0 - the
+		// entry itself still reaches the console formatter (#3186).
 		ctx := entry.Context
 		if ctx == nil {
 			ctx = context.TODO()
 		}
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
-		return j.RecordConfirmed(ctx, e)
+		_ = j.RecordConfirmed(ctx, e)
+		return nil
 	}
 	j.Record(e)
 	return nil

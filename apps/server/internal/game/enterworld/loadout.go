@@ -10,14 +10,18 @@ CCObjCharacter_SetEquipSlotVisual. The loadout therefore names the model,
 the worn items, the avatar items and the scale; it never invents
 presentation keys. Creation owns which starter items a choice grants, with
 the native Europe weapon/protector rule (CPSCharacterCreateEurope_OnProtectorChanged
-0x730690) and the darkstaff as Europe weapon choice 6.
+client 0x730690) and the darkstaff as Europe weapon choice 6.
 
 ===========================================================================
 */
 
 package enterworld
 
-import "sort"
+import (
+	"sort"
+
+	"opensro.online/server/internal/game/nasrun"
+)
 
 // VisualItem is one worn or avatar item: native (RefItemID, plus).
 type VisualItem struct {
@@ -53,7 +57,7 @@ type europeWeaponRule struct {
 }
 
 // europeWeaponRules is the Europe creation weapon list in choice order ("" =
-// no weapon) with the protectors each weapon class allows (0x730690): sword,
+// no weapon) with the protectors each weapon class allows (client 0x730690): sword,
 // two-hand sword and axe take heavy or light armor; darkstaff, two-hand staff
 // and harp the robe only; crossbow and dagger light armor only; the one-hand
 // staff light armor or the robe.
@@ -178,8 +182,8 @@ var nativeWeaponAnimationSetByKind = map[string]string{
 
 // nativeWeaponAnimationSetByTid4 is the string-name projection of v1.150
 // ItemTypeWord_ToAnimationSetName: weapon class -> animation set. Class 0x0a
-// (darkstaff) returns the second std::string object at 0xccce10, whose text
-// is "onehand_staff" (InitGlobalAnimationSetNameStrings 0xbbdd61..0xbbdd84).
+// (darkstaff) returns the second std::string object at client 0xccce10, whose text
+// is "onehand_staff" (client InitGlobalAnimationSetNameStrings 0xbbdd61..0xbbdd84).
 var nativeWeaponAnimationSetByTid4 = map[uint16]string{
 	2: "sword", 3: "sword",
 	4: "spear", 5: "spear",
@@ -288,7 +292,8 @@ func CreationStarterItems(c *Character, modelCodename string) []StarterItem {
 ================
 creationAnimationSetName
 
-The animation set of the creation weapon, used until slot 6 holds an item.
+The animation set of the creation weapon, used only until the inventory
+is seeded; from then on slot 6 alone decides.
 ================
 */
 func creationAnimationSetName(c *Character, modelCodename string) string {
@@ -310,8 +315,10 @@ ResolveVisualLoadout
 The character-list loadout: the model, the worn items (sockets 0..8 in
 socket order) and the avatar items, straight from the persisted
 inventories. The worn weapon's type word chooses the animation set, as
-CInterfaceModel does; before the inventory is seeded the creation weapon
-does.
+CInterfaceModel reads it at equipment slot 6; before the inventory is
+seeded the creation weapon does. Once seeded, an empty weapon socket
+is an unarmed character: the default set, never the creation stance
+gripping air (#5279).
 ================
 */
 func ResolveVisualLoadout(character *Character, roster *Roster, modelRef uint32) VisualLoadout {
@@ -339,22 +346,47 @@ func ResolveVisualLoadout(character *Character, roster *Roster, modelRef uint32)
 		}
 	}
 	sort.SliceStable(worn, func(a, b int) bool { return worn[a].Slot < worn[b].Slot })
+	weaponWorn := false
 	for _, row := range worn {
 		loadout.Items = append(loadout.Items, VisualItem{RefObjID: row.RefObjID, Plus: row.Plus})
-		if row.Slot == slotWeapon {
-			if name := NativeWeaponAnimationSetNameForTypeFlags(row.TypeFlags); name != "" {
-				loadout.AnimationSetName = name
-			}
+		if row.Slot != slotWeapon {
+			continue
+		}
+		weaponWorn = true
+		if name := NativeWeaponAnimationSetNameForTypeFlags(row.TypeFlags); name != "" {
+			loadout.AnimationSetName = name
 		}
 	}
-	if character.AvatarInventory != nil {
-		for _, row := range character.AvatarInventory.Rows {
-			if row.RefObjID != 0 {
-				loadout.Avatars = append(loadout.Avatars, VisualItem{RefObjID: row.RefObjID, Plus: row.Plus})
-			}
-		}
+	// MissionInventory nil means the inventory was never seeded (domain
+	// Character): only then may the creation weapon stand in for slot 6.
+	if character.MissionInventory != nil && !weaponWorn {
+		loadout.AnimationSetName = nativeDefaultAnimationSet
 	}
+	loadout.Avatars = visualAvatars(character)
 	return loadout
+}
+
+/*
+================
+visualAvatars
+
+The avatar rows the character list draws, in row order. A worn Devil's
+Spirit (port-only, SRO_NASRUN) has no worn model: the select dock
+dresses only the four avatars (#4384).
+================
+*/
+func visualAvatars(character *Character) []VisualItem {
+	avatars := []VisualItem{}
+	if character.AvatarInventory == nil {
+		return avatars
+	}
+	for _, row := range character.AvatarInventory.Rows {
+		if row.RefObjID == 0 || nasrun.IsSpirit(row.TypeFlags) {
+			continue
+		}
+		avatars = append(avatars, VisualItem{RefObjID: row.RefObjID, Plus: row.Plus})
+	}
+	return avatars
 }
 
 /*

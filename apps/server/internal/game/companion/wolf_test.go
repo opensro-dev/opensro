@@ -16,7 +16,7 @@ func TestWolfBookScalingNeverDropsAtPromotion(t *testing.T) {
 	for _, family := range []string{"Hunting Howl", "Bloodscent"} {
 		previous := 0.0
 		for _, skill := range D.TreeSkills {
-			if skill.Family != family {
+			if skill.Family != family || skill.Pet != "Wolf" {
 				continue
 			}
 			if skill.ValueAt(1) < previous {
@@ -40,7 +40,7 @@ TestExecutionThreshold
 */
 func TestExecutionThreshold(t *testing.T) {
 	for _, s := range D.TreeSkills {
-		if s.Family != "Execute" {
+		if s.Family != "Execute" || s.Pet != "Wolf" {
 			continue
 		}
 		for _, rank := range []uint8{1, 5, 10, 12} {
@@ -48,7 +48,7 @@ func TestExecutionThreshold(t *testing.T) {
 				t.Fatal("base threshold changed")
 			}
 			bonus := 0.0
-			if rank >= D.Rules.Rank2Level || s.Option > 1 {
+			if s.Option != 3 && (rank >= D.Rules.Rank2Level || s.Option > 1) {
 				bonus = 5
 			}
 			if ExecutionThreshold(s, rank, true) != s.ValueAt(rank)+bonus {

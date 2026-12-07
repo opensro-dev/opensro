@@ -118,11 +118,11 @@ test( "movement cadence captures live click reversal and authoritative receipts"
 		// owner = predictedOwner;" is gone: the prediction rewrite removed that
 		// line, and nothing in this file asserts on receipts. Re-add it against
 		// the new receipt seam when the epic's budget part needs the stream.
-		await page.route( "**/runtime/characters/actor-motion.ts*", async route => {
+		await page.route( "**/runtime/characters/actor-advance.ts*", async route => {
 			const response = await route.fetch(),
 				body = await response.text(),
 				needle = "displayedDependencies.set(entity.gid, dependencies);";
-			assert.ok( body.includes( needle ), "actor-motion dependency seam drifted" );
+			assert.ok( body.includes( needle ), "actor-advance dependency seam drifted" );
 			await route.fulfill( {
 				response,
 				body: body.replace(
@@ -163,8 +163,9 @@ test( "movement cadence captures live click reversal and authoritative receipts"
 			canvas.width = 1024;
 			canvas.height = 768;
 			const ctx = canvas.getContext( "2d" ), points = [ [ 800, 200 ], [ 400, 350 ], [ 900, 400 ], [ 600, 200 ] ];
+			const { publishedBitmap } = await import( "/tests/browser/published-bitmap.mjs" );
 			async function samples( url ) {
-				const image = await createImageBitmap( await (await fetch( url )).blob() );
+				const image = await publishedBitmap( url );
 				ctx.clearRect( 0, 0, 1024, 768 );
 				ctx.drawImage( image, 0, 0, 1024, 768 );
 				image.close();
@@ -173,7 +174,7 @@ test( "movement cadence captures live click reversal and authoritative receipts"
 			const actual = await samples( "data:image/png;base64," + png ), errors = [];
 			for ( const variant of [ 1, 2 ] ) {
 				const expected = await samples(
-					"/assets/images/Media_extracted/interface/loading/loading_europe_" + variant + ".png"
+					"/assets/images/Media_extracted/interface/loading/loading_europe_" + variant + ".texture"
 				);
 				errors.push( Math.max( ...actual.map( ( v, i ) => Math.abs( v - expected[i] ) ) ) );
 			}

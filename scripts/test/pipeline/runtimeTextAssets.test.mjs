@@ -8,6 +8,7 @@ licensed data. Unrelated text is excluded and native bytes stay unchanged.
 
 ===========================================================================
 */
+import { resolveIndexRows } from "../../build/assetPackAliases.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -61,8 +62,11 @@ test("canonical collection packs required raw tables exactly once and preserves 
 		memberCacheRoot: path.join( root, "member-cache" )
 	} );
 	const index = JSON.parse( await readFile( result.outputPath, "utf8" ) );
+	// The fixture tables share their bytes, so one member serves them all
+	// (assetPackAliases.mjs); every name must still read those bytes.
+	const served = resolveIndexRows( index );
 	for ( const name of REQUIRED_RUNTIME_TEXT_ASSETS ) {
-		const member = index.assets.find( row => row.path === name );
+		const member = served.get( name.toLowerCase() );
 		const packed = await readFile( path.join( publicRoot, member.packPath.slice( 1 ) ) );
 		const { dataStart } = parsePackHeader( packed, member.packPath );
 		assert.deepEqual(

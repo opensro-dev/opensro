@@ -12,6 +12,40 @@ import type { InventoryItem } from "@/engine/contracts/gameplay";
 import type { AlchemyMode, AlchemyOutcome, AlchemyState } from "@/engine/contracts/item-process";
 import { isAlchemyEquipment } from "@/engine/foundation/ui/alchemy-selection";
 import type { UiSoundHandle } from "@/engine/foundation/ui/sound-catalog";
+import { COMPOUND_REQUEST_OPCODE } from "@/engine/contracts/opcodes";
+import { ALCHEMY_EFFECT_FRAME_MS, ALCHEMY_EFFECT_FRAMES } from "@/engine/foundation/ui/alchemy-result";
+
+// 62AFA0 plays alcm_effect_prepare in control 50 before anything is sent:
+// timer 0xB steps it one cell every 50 ms (62C350) and sends the request
+// (62B5E0) once the sixteen-cell atlas wraps.
+export const ALCHEMY_PREPARE_MS = ALCHEMY_EFFECT_FRAMES * ALCHEMY_EFFECT_FRAME_MS;
+
+/*
+================
+stoneDesignatedAttribute
+
+The attribute a stone designates, from its codename: an attribute stone
+(ITEM_ETC_ARCHEMY_ATTRSTONE_<stat>_<degree>) designates the white
+attribute NATTR_<stat>, a magic stone the option MATTR_<stat> (the five
+disease stones name their MATTR_RESIST_* option). 625980 stages this
+name at request time (CC3E54, from the stone's record) and names the
+designated attribute's change apart from an assimilated one; anything
+else designates nothing the presenter knows. Eight magic-stone stems
+(ABYSS, DEVIL, GUARD, HEAT, IRONWALL, SHARP, STRONGMIND, STUPOR) name
+no MATTR option among the nineteen kinds, so their derived name
+matches nothing and no blue arm designates them, as natively.
+================
+*/
+export function stoneDesignatedAttribute( mode: AlchemyMode, codename: string | undefined ): string | undefined {
+	if ( !codename ) return undefined;
+	const attribute = /^ITEM_ETC_ARCHEMY_ATTRSTONE_(.+)_\d+$/.exec( codename )?.[1];
+	if ( attribute !== undefined ) return mode === "attribute" ? "NATTR_" + attribute : undefined;
+	const magic = /^ITEM_ETC_ARCHEMY_MAGICSTONE_(.+)_\d+$/.exec( codename )?.[1];
+	if ( magic === undefined || mode !== "magic" ) return undefined;
+	return [ "FROSTBITE", "ESHOCK", "BURN", "POISON", "ZOMBIE" ].includes( magic ) ?
+		"MATTR_RESIST_" + magic :
+		"MATTR_" + magic;
+}
 
 /*
 ================
@@ -21,7 +55,24 @@ createAlchemy
 export function createAlchemy() {
 	let state: AlchemyState = { visible: false, pending: false, mode: "reinforce", flags: 0, error: null, slot: null };
 	let outcomes = 0;
+	// The reinforcement request held while the prepare effect plays.
+	let prepared: { readonly opcode: number; readonly payload: Uint8Array; } | null = null;
+	// The server's port-only SRO_QUICK_FUSE rule (quickFuse); false is native.
+	let quick = false;
 	return {
+		/*
+		================
+		quickFuse
+
+		The server's port-only rule, from the world-entry bootstrap: with it
+		a reinforcement is sent on the press instead of after the prepare
+		effect, and the window publishes quick so the UI takes the next
+		press once the answer is in, not after the result effect.
+		================
+		*/
+		quickFuse( on: boolean ) {
+			quick = on;
+		},
 		/*
 		================
 		open
@@ -36,6 +87,12 @@ export function createAlchemy() {
 		================
 		*/
 		close() {
+			// 625550: closing the window during the prepare effect cancels
+			// it; the request was never sent.
+			if ( prepared ) {
+				prepared = null;
+				state = { ...state, pending: false, preparing: undefined };
+			}
 			state = { ...state, visible: false };
 		},
 		/*
@@ -48,7 +105,8 @@ export function createAlchemy() {
 			selected: readonly number[],
 			items: ReadonlyMap<number, InventoryItem>,
 			now = 0,
-			quantity = 1
+			quantity = 1,
+			designated?: string
 		) {
 			const process = [ "compound", "advanced", "dissolve" ].includes( mode );
 			if (
@@ -73,7 +131,11 @@ export function createAlchemy() {
 				throw Error( "Alchemy target must be equipment" );
 			}
 			if ( process ) {
-				if ( mode === "dissolve" && quantity !== 1 ) throw Error( "Dissolve has no quantity field" );
+				// 6220A0 window mode 2 sends a dissolve through Enchant7549 as
+				// {n, s0, s1}: the frame has no quantity field, so the window's
+				// count edit (the All button sums the staged stacks) never reaches
+				// the wire and never refuses the request. One request, one step.
+				const steps = mode === "dissolve" ? 1 : quantity;
 				if ( mode === "advanced" && quantity !== 1 ) throw Error( "Tablet manufacture requires quantity one" );
 				const available = mode === "compound" ?
 					selected.reduce(
@@ -84,7 +146,7 @@ export function createAlchemy() {
 					) :
 					items.get( selected[0]! )!.quantity;
 				if (
-					!Number.isSafeInteger( quantity ) || quantity < 1 || quantity > 0xffffffff || quantity > available
+					!Number.isSafeInteger( steps ) || steps < 1 || steps > 0xffffffff || steps > available
 				) {
 					throw Error( "Invalid compound quantity" );
 				}
@@ -111,8 +173,9 @@ export function createAlchemy() {
 					flags: 0,
 					error: null,
 					slot: selected[0]!,
-					remaining: quantity,
-					total: quantity,
+					designated,
+					remaining: steps,
+					total: steps,
 					lockUntil: now + 2000,
 					locked: true,
 					cancelled: false
@@ -125,8 +188,37 @@ export function createAlchemy() {
 					selected.length,
 					...selected
 				] );
-			state = { visible: true, pending: true, mode, flags: 0, error: null, slot: selected[0]! };
-			return { opcode, payload };
+			// 62AFA0 holds the request until the prepare effect has played
+			// (prepare); the window stays busy from the press on. Under the
+			// quick rule it goes now, and only the answer keeps it busy.
+			state = {
+				visible: true,
+				pending: true,
+				mode,
+				flags: 0,
+				error: null,
+				slot: selected[0]!,
+				designated,
+				...(quick ? {} : { preparing: now })
+			};
+			if ( quick ) return { opcode, payload };
+			prepared = { opcode, payload };
+			return null;
+		},
+		/*
+		================
+		prepare
+
+		The held reinforcement request once its prepare effect has played
+		(62C350 timer 0xB, then 62B5E0), or null.
+		================
+		*/
+		prepare( now: number ) {
+			if ( !prepared || now - (state.preparing ?? now) < ALCHEMY_PREPARE_MS ) return null;
+			const frame = prepared;
+			prepared = null;
+			state = { ...state, preparing: undefined };
+			return frame;
 		},
 		/*
 		================
@@ -139,9 +231,11 @@ export function createAlchemy() {
 			error: number | null = null,
 			detail?: Omit<AlchemyOutcome, "sequence" | "flags">
 		): readonly UiSoundHandle[] {
+			prepared = null;
 			state = {
 				...state,
 				pending: false,
+				preparing: undefined,
 				slot,
 				flags,
 				error,
@@ -159,7 +253,7 @@ export function createAlchemy() {
 		cancel() {
 			if ( !state.pending || ![ "compound", "advanced", "dissolve" ].includes( state.mode ) ) return null;
 			state = { ...state, pending: false, cancelled: true, remaining: 0 };
-			return { opcode: 0x716f, payload: Uint8Array.of( 1 ) };
+			return { opcode: COMPOUND_REQUEST_OPCODE, payload: Uint8Array.of( 1 ) };
 		},
 		/*
 		================
@@ -189,13 +283,14 @@ export function createAlchemy() {
 		state
 		================
 		*/
-		state: () => state,
+		state: (): AlchemyState => quick ? { ...state, quick } : state,
 		/*
 		================
 		reset
 		================
 		*/
 		reset() {
+			prepared = null;
 			state = { visible: false, pending: false, mode: "reinforce", flags: 0, error: null, slot: null };
 		}
 	};

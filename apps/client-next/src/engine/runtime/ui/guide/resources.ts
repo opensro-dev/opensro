@@ -18,24 +18,27 @@ import {
 	type QuestGuideRow
 } from "@/engine/foundation/ui/quest-guide";
 import { generalGuideArticles, type GuideArticle } from "@/engine/foundation/ui/guide-catalog";
+import { jobWarGuides, type JobWarGuides } from "@/engine/foundation/ui/job-war-guide";
 import { NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
 import type { AssetOwner } from "@/engine/contracts/assets";
 import { decodeAuthoredLayout, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { guideTokens, type GuideToken } from "@/engine/foundation/ui/guide-content";
-const IMAGE_ROOT = "/assets/images/Media_extracted/interface/";
+import { iconPath } from "@/engine/foundation/ui/icon";
+import { isNativeImageUrl, nativeImage } from "@/engine/foundation/assets/native-image-path";
+const IMAGE_ROOT = "Media/interface/";
 // These controls are assembled by the native guide at runtime, outside CIF layouts.
 const GUIDE_ARTWORK = {
-	side: IMAGE_ROOT + "guide/gd_side_tab.png",
-	expanded: IMAGE_ROOT + "ifcommon/com_side_button.png",
-	collapsed: IMAGE_ROOT + "ifcommon/com_side02_button.png",
-	tabOn: IMAGE_ROOT + "ifcommon/com_tab_on.png",
-	tabOff: IMAGE_ROOT + "ifcommon/com_tab_off.png",
-	group: IMAGE_ROOT + "guide/gd_index.png",
-	article: IMAGE_ROOT + "guide/gd_contents.png",
-	event: IMAGE_ROOT + "guide/gd_contents_event.png",
-	selected: IMAGE_ROOT + "guide/gd_contents_lamp.png",
-	groupOpen: IMAGE_ROOT + "guide/gd_index_button_open.png",
-	groupClosed: IMAGE_ROOT + "guide/gd_index_button_close.png"
+	side: nativeImage( IMAGE_ROOT + "guide/gd_side_tab.ddj" ),
+	expanded: nativeImage( IMAGE_ROOT + "ifcommon/com_side_button.ddj" ),
+	collapsed: nativeImage( IMAGE_ROOT + "ifcommon/com_side02_button.ddj" ),
+	tabOn: nativeImage( IMAGE_ROOT + "ifcommon/com_tab_on.ddj" ),
+	tabOff: nativeImage( IMAGE_ROOT + "ifcommon/com_tab_off.ddj" ),
+	group: nativeImage( IMAGE_ROOT + "guide/gd_index.ddj" ),
+	article: nativeImage( IMAGE_ROOT + "guide/gd_contents.ddj" ),
+	event: nativeImage( IMAGE_ROOT + "guide/gd_contents_event.ddj" ),
+	selected: nativeImage( IMAGE_ROOT + "guide/gd_contents_lamp.ddj" ),
+	groupOpen: nativeImage( IMAGE_ROOT + "guide/gd_index_button_open.ddj" ),
+	groupClosed: nativeImage( IMAGE_ROOT + "guide/gd_index_button_close.ddj" )
 } as const;
 
 /*
@@ -77,6 +80,8 @@ export function createGuideResources(
 			mentorSlot: AuthoredLayout;
 			strings: Readonly<Record<string, string>>;
 			general: readonly GuideArticle[];
+			// Port-only Job War category, shown only when the shard runs it (job-war-guide.ts).
+			jobWar: JobWarGuides;
 			caption: string;
 			layout: AuthoredLayout;
 			articles: readonly {
@@ -198,8 +203,7 @@ export function createGuideResources(
 						};
 						for ( const row of Object.values( source.resourcesByDdjPath ?? {} ) ) {
 							if (
-								typeof row.publicPath !== "string" || !row.publicPath.startsWith( "/assets/images/" ) ||
-								!row.publicPath.endsWith( ".png" )
+								typeof row.publicPath !== "string" || !isNativeImageUrl( row.publicPath )
 							) throw Error( "Invalid guide image catalogue" );
 							warm.add( row.publicPath );
 						}
@@ -212,6 +216,18 @@ export function createGuideResources(
 					) {
 						for ( const token of tokens ) if ( token.kind === "image" ) warm.add( token.path );
 					}
+					// The reward window's choice icons warm with the rest of
+					// the quest art (#3920): each pickable item's native icon
+					// path, resolved by iconPath exactly as the window draws it.
+					const rewardBlocks =
+						(values[6] as { rewards?: Record<string, { choices?: { icon?: unknown; }[]; }>; }).rewards ??
+							{};
+					for ( const block of Object.values( rewardBlocks ) ) {
+						for ( const choice of block.choices ?? [] ) {
+							const icon = typeof choice.icon === "string" ? iconPath( choice.icon ) : null;
+							if ( icon ) warm.add( icon );
+						}
+					}
 					data = {
 						warmPaths: [ ...warm ],
 						artwork: GUIDE_ARTWORK,
@@ -222,6 +238,7 @@ export function createGuideResources(
 						mentorSlot: decodeAuthoredLayout( values[5] ),
 						strings,
 						general,
+						jobWar: jobWarGuides(),
 						caption,
 						layout,
 						articles

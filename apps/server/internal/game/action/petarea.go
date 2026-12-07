@@ -26,14 +26,19 @@ petAreaTargets
 
 The candidate mask is the authored hostile/object mask (24). Guild soldiers
 use the owner's world-context predicate; ordered attack pets use the owner's
-ordinary attack permission. Each target retains its own body radius.
+ordinary attack permission. Each target retains its own body radius. The
+ordinary permission refuses an aggression weight of exactly one on the
+target's record alone (areaTargetAggressionRefusal), so that player is
+refused before its copy is detached; the soldier's query admits any
+target with a non-empty aggression map (presence, never the weights),
+so a weight-one player is its candidate and always pays for the copy.
 ================
 */
 func (rt *Runtime) petAreaTargets(step petCombatStep, primary petCombatTarget, skill enterworld.SkillRow) []petCombatTarget {
 	if skill.ActionArea.Shape == 0 || skill.ActionArea.MaxTargets <= 1 {
 		return nil
 	}
-	from := step.state.follower.Position(step.nowMs)
+	from := step.state.mover.AnyFollower().Position(step.nowMs)
 	center, reach := primary.at, float64(skill.ActionArea.Radius)
 	nearest := skill.ActionArea.Shape == 6
 	if skill.ActionArea.Shape == 1 {
@@ -64,7 +69,7 @@ func (rt *Runtime) petAreaTargets(step petCombatStep, primary petCombatTarget, s
 			return
 		}
 		if (penguin || step.trained != nil && step.trained.rend) && rt.LineOfSight != nil {
-			world, _ := step.state.follower.Presentation()
+			world, _ := step.state.mover.AnyFollower().Presentation()
 			if !rt.LineOfSight(from, world.LiveOwnerAt(step.nowMs), target.at) {
 				return
 			}
@@ -81,22 +86,38 @@ func (rt *Runtime) petAreaTargets(step petCombatStep, primary petCombatTarget, s
 		}
 	}
 	world := domain.CharacterWorldInstance(step.snapshot)
+	soldier := step.ref.TidWord>>11 == domain.MercenaryBand
+	// A Battle Arena world's check reads no aggression weight
+	// (battlearena_attack.go), so no arena victim is pre-refused on one.
+	admitPlayer := func(live *enterworld.Character) bool {
+		return soldier || battleArenaWorld(live) || !areaTargetAggressionRefusal(live)
+	}
 	for _, present := range rt.PopulationPlayers(step.key.division, step.nowMs) {
 		if present.World != world || !worldgeom.SamePlane(present.Spawn.RegionID, from.RegionID) {
 			continue
 		}
 		owner := rt.findCharacterByGid(step.key.division, present.GID)
-		snapshot := rt.characterSnapshot(step.key.division, owner)
+		// The copy is the companion copy: the refusal chains and the
+		// body-radius door below read the victim's slot-8 cape/job
+		// equipment, relation scalars and model ref - never plain bag
+		// or avatar rows (#2030; TestPetAreaVictimsReadNothingOutsideTheCompanionCopy).
+		snapshot := rt.characterSnapshotCompanionAdmitted(step.key.division, owner, admitPlayer)
 		if snapshot == nil || snapshot.DeletePending {
 			continue
 		}
-		// 528F40 excludes same-team player targets before owner permission.
-		// INFERENCE: apply that companion rule to secondary owners and their
-		// companions too, so area selection cannot bypass team protection.
-		if rt.companionTeamRefusal(step.snapshot, snapshot) != 0 {
+		// A Battle Arena world's check alone judges the victim, the COS
+		// attacking (battlearena_attack.go).
+		if code, arena := rt.battleArenaCompanionRefusal(step.key.division, step.snapshot, step.pet,
+			petCombatTarget{combatTarget: combatTarget{snapshot: snapshot}}, step.nowMs); arena {
+			if code != 0 {
+				continue
+			}
+		} else if rt.companionTeamRefusal(step.snapshot, snapshot) != 0 {
+			// Natively same-team player targets are excluded before owner permission.
+			// INFERENCE: apply that companion rule to secondary owners and their
+			// companions too, so area selection cannot bypass team protection.
 			continue
-		}
-		if step.ref.TidWord>>11 == domain.MercenaryBand {
+		} else if soldier {
 			if !rt.worldPlayerEnemy(step.key.division, step.snapshot, snapshot) {
 				continue
 			}
@@ -140,12 +161,17 @@ func (rt *Runtime) strikePetTarget(step petCombatStep, target petCombatTarget, s
 ================
 strikePetTargets
 
-58E5F0 reduces the running share after each victim. B245/B505 names all
+The native hit outcome reduces the running share after each victim. B245/B505 names all
 victims under one token, and one finalize closes the action.
 ================
 */
 func (rt *Runtime) strikePetTargets(step petCombatStep, primary petCombatTarget, skill enterworld.SkillRow) (petStrikeResult, bool) {
-	secondary := rt.petAreaTargets(step, primary, skill)
+	var secondary []petCombatTarget
+	if step.huntTier == 0 {
+		secondary = rt.petAreaTargets(step, primary, skill)
+	} else {
+		skill.ActionArea = enterworld.SkillOffensiveArea{}
+	}
 	step.percent = fullAreaPercent
 	first, ok := rt.strikePetTarget(step, primary, skill)
 	if !ok {
@@ -196,7 +222,7 @@ func (rt *Runtime) strikePetTargets(step petCombatStep, primary petCombatTarget,
 	} else {
 		rt.queueSkillFinalize(step.key.division, bracket, step.pet.GID, step.nowMs, wire.SkillCastReleaseFrame(token, first.strike.gid))
 	}
-	from := step.state.follower.Position(step.nowMs)
+	from := step.state.mover.AnyFollower().Position(step.nowMs)
 	closeAt := step.nowMs + max(int64(lifecycle), projectileFlightMs(from, primary.at, skill.ProjectileSpeed)+1)
 	rt.queueSkillFinalize(step.key.division, bracket, step.pet.GID, closeAt, wire.SkillCastFinalizeFrame(token))
 	public := []wire.Frame{frame}
@@ -204,9 +230,6 @@ func (rt *Runtime) strikePetTargets(step petCombatStep, primary petCombatTarget,
 		public = append(public, hit.public...)
 	}
 	rt.crowManaSpring(step, hpDamage)
-	if step.trained != nil {
-		rt.crowAfterAttack(step, wolfTargets)
-	}
 	echoFrames := rt.penguinAfterSpell(step, primary, skill, append([]petCombatTarget{primary}, secondary...), strikes)
 	if len(wolfTargets) > 0 && step.trained != nil && !step.trained.penguinRepeat {
 		for _, gid := range wolfTargets {
@@ -214,7 +237,9 @@ func (rt *Runtime) strikePetTargets(step petCombatStep, primary petCombatTarget,
 		}
 		rt.petGearProcs(step.key.division, step.state.character, step.pet.GID, primary.gid, primary.at, false, step.nowMs)
 	}
-	rt.wolfHuntRend(step, primary, first.strike)
+	if step.trained != nil && primary.monster != nil && petStrikeDamaged(first.strike) && companion.PetKind(step.pet.Codename) == "Wolf" {
+		rt.wolfBloodAttack(step, wolfBloodPet, primary.gid)
+	}
 	rt.wolfExecuteAttack(step.key.division, step.state.character, step.pet.GID, 0, wolfTargets, step.nowMs)
 	step.state.public = append(step.state.public, public...)
 	return petStrikeResult{frames: append(simFrames(append(public, actor...)), echoFrames...), actor: actor, fatal: first.fatal}, true

@@ -9,9 +9,22 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 const { createItemMall } = await import( "../../src/engine/runtime/ui/hud/item-mall.ts" );
-const { mallCurrencyRows, mallPageLayout, compactMallBagLayout } = await import(
+const {
+	mallCurrencyRows,
+	mallPurchaseTradable,
+	mallPageLayout,
+	mallPageNumberPresentation,
+	compactMallBagLayout,
+	mallQuestionLayout,
+	mallCategories,
+	mallCategoriesLater,
+	mallTabCaptionLater,
+	mallBadgeMark,
+	mallDescription
+} = await import(
 	"../../src/engine/foundation/ui/item-mall-layout.ts"
 );
+const { mallProjection } = await import( "../../src/engine/foundation/gameplay/item-mall-catalog.ts" );
 
 /*
 ================
@@ -39,6 +52,8 @@ function catalogue() {
 		tabs: [ { shop: 2, tab: 0, category: "MALL_CONSUME", label: "Consumables" } ],
 		offers,
 		silk: 100,
+		earnedSilk: 0,
+		earnedTradable: false,
 		giftSilk: 0,
 		points: 15,
 		pending: false,
@@ -49,22 +64,47 @@ function catalogue() {
 test("mall category order preserves the independent wire shop address and six-row pages", () => {
 	const mall = createItemMall(), state = catalogue();
 	mall.open();
-	mall.browse( 1 );
+	mall.browse( 0 );
 	assert.equal( mall.read( state ).offers.length, 6 );
 	assert.equal( mall.read( state ).tabs[0]?.shop, 2 );
 	mall.paginate( 1, state.offers.length );
 	assert.deepEqual( mall.read( state ).offers.map( row => row.slot ), [ 6, 7 ] );
-	mall.browse( 2 );
+	mall.browse( 1 );
 	assert.equal( mall.read( state ).offers.length, 0 );
 	assert.equal( mall.read( state ).page, 0 );
 	mall.close();
 	assert.equal( mall.read().visible, false );
 });
 
+test("isOpen answers what read().visible does through open, close and reset", () => {
+	const mall = createItemMall();
+	const agree = expected => {
+		assert.equal( mall.isOpen(), expected );
+		assert.equal( mall.read().visible, expected );
+	};
+	agree( false );
+	mall.open();
+	agree( true );
+	mall.close();
+	agree( false );
+	mall.open();
+	mall.reset();
+	agree( false );
+});
+
+test("each rail is one shared table, so reading it allocates nothing", () => {
+	// The frame reads a rail every step (the mall model's categories).
+	assert.equal( mallCategories(), mallCategories() );
+	assert.equal( mallCategoriesLater(), mallCategoriesLater() );
+	// The browse rail is the later one, always (#3916).
+	const mall = createItemMall();
+	assert.equal( mall.read().categories, mallCategoriesLater() );
+});
+
 test("compact pages keep action indices and purchase identity aligned through rotation", () => {
 	const mall = createItemMall(), state = catalogue();
 	mall.open();
-	mall.browse( 1 );
+	mall.browse( 0 );
 	mall.setPageSize( 2 );
 	mall.paginate( 2, state.offers.length );
 	assert.deepEqual( mall.read( state ).offers.map( row => row.slot ), [ 4, 5 ] );
@@ -93,7 +133,7 @@ test("compact populated pages select Buy, Wear and Basket by displayed index wit
 			offers: initial.offers.map( offer => ({ ...offer, tab: 1 }) )
 		};
 		mall.open();
-		mall.browse( 2 );
+		mall.browse( 1 );
 		mall.setPageSize( pageSize );
 		mall.previewState( { gid: 99, wearable: state.offers.flatMap( offer => offer.itemIds ) } );
 		const seen = [];
@@ -121,7 +161,7 @@ test("compact populated pages select Buy, Wear and Basket by displayed index wit
 			}
 		}
 		assert.deepEqual( seen, state.offers.map( offer => offer.packageId ) );
-		mall.browse( 7 );
+		mall.browse( 6 );
 		assert.equal( mall.read( state ).count, state.offers.length );
 		mall.askBatch( "worn", state );
 		assert.equal( mall.takeNextPurchase( state ), null );
@@ -161,7 +201,7 @@ test("compact bag pages keep native cells inside small windows and expose every 
 test("secondary compact views preserve catalogue and purchase state and reset on close", () => {
 	const mall = createItemMall(), state = catalogue();
 	mall.open();
-	mall.browse( 1 );
+	mall.browse( 0 );
 	mall.setPageSize( 2 );
 	mall.paginate( 2, state.offers.length );
 	const offers = mall.read( state ).offers;
@@ -211,20 +251,30 @@ test("completion and session reset clear confirmation without retrying it", () =
 	assert.ok( mall.read().selected );
 	assert.equal( mall.observe( { ...state, revision: 2 } ), true );
 	assert.equal( mall.read().selected, null );
-	mall.browse( 7 );
+	mall.browse( 6 );
 	assert.equal( mall.read( state ).offers.length, 1 );
 	mall.reset();
-	mall.browse( 7 );
+	mall.browse( 6 );
 	assert.equal( mall.read( state ).offers.length, 0 );
 	assert.equal( mall.read().visible, false );
 });
 
-test("native currency rows retain zero-priced currencies and their distinct window growth", () => {
+test("native currency rows retain zero-priced currencies, their distinct window growth, and the notice row", () => {
 	const offer = catalogue().offers[0];
 	const layout = mallCurrencyRows( offer, 2, 7 );
-	assert.equal( layout.height, 219 );
+	assert.equal( layout.height, 241 );
 	assert.deepEqual( layout.rows.map( row => [ row.y, row.amount ] ), [ [ 102, 33 ], [ 124, 0 ], [ 146, 7 ] ] );
-	assert.equal( mallCurrencyRows( { ...offer, currencyMask: 2 }, 1, 0 ).height, 177 );
+	assert.equal( mallCurrencyRows( { ...offer, currencyMask: 2 }, 1, 0 ).height, 199 );
+	// The port-only outcome line (#4133) takes the row under the last
+	// currency row, inside the window the layout grew for it, clear of
+	// the buttons the native build sets at height - 40 (#4424).
+	assert.equal( layout.noticeY, 168 );
+	for ( const mask of [ 2, 4, 6, 16, 18, 20, 22 ] ) {
+		const grown = mallCurrencyRows( { ...offer, currencyMask: mask }, 1, 0 );
+		const last = grown.rows.at( -1 );
+		assert.ok( grown.noticeY > (last?.y ?? 80), `mask ${mask}: the notice sits under the last row` );
+		assert.ok( grown.noticeY + 14 < grown.height - 40, `mask ${mask}: the notice clears the buttons` );
+	}
 });
 
 test("point editor cancels without applying and bounds applied contribution", () => {
@@ -246,7 +296,7 @@ test("point editor cancels without applying and bounds applied contribution", ()
 test("reserved list clamps its page after removing the last item", () => {
 	const mall = createItemMall(), state = catalogue();
 	for ( const offer of state.offers ) mall.reserve( offer );
-	mall.browse( 7 );
+	mall.browse( 6 );
 	mall.paginate( 1, state.offers.length );
 	mall.reserve( state.offers[6] );
 	mall.reserve( state.offers[7] );
@@ -267,12 +317,21 @@ test("reserved list clamps its page after removing the last item", () => {
 	} );
 });
 
+test("the current page number takes the highlight colour and styled face", () => {
+	assert.deepEqual( mallPageNumberPresentation( 2, 2 ), {
+		color: [ 1, 0x99 / 255, 0x51 / 255, 1 ],
+		fontStyle: 2
+	} );
+	assert.deepEqual( mallPageNumberPresentation( 1, 2 ), { color: undefined, fontStyle: 0 } );
+	assert.deepEqual( mallPageNumberPresentation( 3, 2 ), { color: undefined, fontStyle: 0 } );
+});
+
 test("reservation requires confirmation and batch purchases advance once per receipt", () => {
 	const mall = createItemMall(), state = catalogue();
 	mall.open();
 	mall.askReserve( state.offers[0] );
 	mall.cancelQuestion();
-	mall.browse( 7 );
+	mall.browse( 6 );
 	assert.equal( mall.read( state ).count, 0 );
 	for ( const offer of state.offers.slice( 0, 2 ) ) {
 		mall.askReserve( offer );
@@ -343,4 +402,288 @@ test("rejection and closing cancel unsent purchases without retrying the in-flig
 		assert.equal( mall.takeNextPurchase( state ), null );
 		assert.equal( mall.read().batchPending, false );
 	}
+});
+
+/*
+================
+laterCatalogue
+
+The SRO_MALL_CATEGORIES catalogue's shape (issue #3257): Alchemy with
+its Others tab, the premium ticket badged recommended, and the HOT
+shop's two tabs with a Halloween outfit badged hot.
+================
+*/
+function laterCatalogue() {
+	const offer = ( shop, tab, slot, packageId, name, badge ) => ({
+		group: 852,
+		shop,
+		tab,
+		slot,
+		packageId,
+		name,
+		description: "Description",
+		icon: "item/example.ddj",
+		silk: 5,
+		giftSilk: 0,
+		currencyMask: 2,
+		allowsPoints: false,
+		purchaseLimit: 5,
+		itemIds: [ 100 + packageId % 10 ],
+		...(badge ? { badge } : {})
+	});
+	return {
+		tabs: [
+			{ shop: 0, tab: 0, category: "MALL_ARCHEMY", label: "UIIT_STT_SILKMALL_ARCHEMY_ASTRAL" },
+			{ shop: 0, tab: 2, category: "MALL_ARCHEMY", label: "UIIT_STT_SILKMALL_ETC" },
+			{ shop: 4, tab: 0, category: "MALL_PREMIUM", label: "UIIT_STT_SILKMALL_PREMIUM_PREMIUM" },
+			{ shop: 5, tab: 0, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_EVENT" },
+			{ shop: 5, tab: 1, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_AVATA" }
+		],
+		offers: [
+			offer( 0, 0, 0, 90002, "Astral Stone" ),
+			offer( 0, 2, 0, 90001, "Destruction Rondo", "new" ),
+			offer( 4, 0, 0, 90003, "Premium Goldtime", "recommended" ),
+			offer( 5, 0, 0, 90005, "Halloween Attach", "hot" ),
+			offer( 5, 1, 0, 90004, "Halloween Dress", "hot" )
+		],
+		silk: 100,
+		earnedSilk: 0,
+		earnedTradable: false,
+		giftSilk: 0,
+		points: 0,
+		pending: false,
+		revision: 0
+	};
+}
+
+test("the later rail orders Expendables first and the HOT shop before the basket; the native rail table stands for the server opt-out", () => {
+	assert.deepEqual(
+		mallCategoriesLater().map( category => category.key ),
+		[ "MALL_CONSUME", "MALL_AVATAR", "MALL_PET", "MALL_PREMIUM", "MALL_ARCHEMY", "MALL_HOT", "basket" ]
+	);
+	assert.deepEqual(
+		mallCategories().map( category => category.key ),
+		[ "hot", "MALL_CONSUME", "MALL_AVATAR", "MALL_PET", "package", "MALL_PREMIUM", "MALL_ARCHEMY", "basket" ]
+	);
+	// The later captions and the N/H/R marks the offer rows draw.
+	assert.equal( mallTabCaptionLater( "MALL_HOT", 0 ), "Halloween Exclusive" );
+	assert.equal( mallTabCaptionLater( "MALL_HOT", 1 ), "Halloween Models" );
+	assert.equal( mallTabCaptionLater( "MALL_HOT", 2 ), "Recommended" );
+	assert.equal( mallTabCaptionLater( "MALL_PREMIUM", 0 ), undefined );
+	assert.equal( mallTabCaptionLater( "MALL_PREMIUM", 1 ), undefined );
+	assert.equal( mallTabCaptionLater( "MALL_PREMIUM", 2 ), undefined );
+	assert.equal( mallTabCaptionLater( "MALL_ARCHEMY", 2 ), "Others" );
+	assert.equal( mallBadgeMark( "new" )?.letter, "N" );
+	assert.equal( mallBadgeMark( "hot" )?.letter, "H" );
+	assert.equal( mallBadgeMark( "recommended" )?.letter, "R" );
+	assert.equal( mallBadgeMark( undefined ), undefined );
+	// Alchemy's subtitle names tabs 0 and 1 as before; tab 2 has none.
+	assert.equal( mallDescription( "MALL_ARCHEMY", 0 ), "UIIT_STT_SILKMALL_MAIN_SUB_ARCHEMY_ASTRAL" );
+	assert.equal( mallDescription( "MALL_ARCHEMY", 1 ), "UIIT_STT_SILKMALL_MAIN_SUB_ARCHEMY_ATHANASIA" );
+	assert.equal( mallDescription( "MALL_ARCHEMY", 2 ), "" );
+});
+
+test("the mall browses the HOT shop, gathers the Recommended tab and searches across tabs", () => {
+	const mall = createItemMall(), state = laterCatalogue();
+	mall.open();
+	assert.deepEqual(
+		mall.read( state ).categories.map( category => category.key ),
+		mallCategoriesLater().map( category => category.key )
+	);
+	// The HOT shop is rail index 5: two server tabs plus the virtual one.
+	mall.browse( 5 );
+	const hot = mall.read( state );
+	assert.equal( hot.tabs.length, 3 );
+	assert.deepEqual( hot.offers.map( offer => offer.name ), [ "Halloween Attach" ] );
+	mall.browse( 5, 1 );
+	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Halloween Dress" ] );
+	// The virtual Recommended tab gathers badged offers from every tab.
+	mall.browse( 5, 2 );
+	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Premium Goldtime" ] );
+	// Alchemy is rail index 4; the Rondo stands badged in its Others tab.
+	mall.browse( 4 );
+	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Astral Stone" ] );
+	mall.browse( 4, 1 );
+	const rondo = mall.read( state ).offers;
+	assert.deepEqual( rondo.map( offer => offer.name ), [ "Destruction Rondo" ] );
+	assert.equal( rondo[0]?.badge, "new" );
+	// The search looks across the whole catalogue, case folded.
+	mall.setSearch( "halloween" );
+	assert.deepEqual(
+		mall.read( state ).offers.map( offer => offer.name ),
+		[ "Halloween Attach", "Halloween Dress" ]
+	);
+	mall.setSearch( "" );
+	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Destruction Rondo" ] );
+	// The basket is the rail's last entry and still reads.
+	mall.browse( 6 );
+	mall.reserve( state.offers[0] );
+	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Astral Stone" ] );
+});
+
+test("the catalogue decoder keeps a known badge and drops an unknown one", () => {
+	const offer = ( slot, badge ) => ({
+		group: 852,
+		shop: 0,
+		tab: 0,
+		slot,
+		currencyMask: 2,
+		packageId: 90000 + slot,
+		name: "Package " + slot,
+		description: "Description",
+		icon: "item/example.ddj",
+		silk: 5,
+		giftSilk: 0,
+		allowsPoints: false,
+		purchaseLimit: 5,
+		itemIds: [ 42 ],
+		...(badge === null ? {} : { badge })
+	});
+	const payload = new TextEncoder().encode( JSON.stringify( {
+		version: 1,
+		tabs: [ { shop: 0, tab: 0, category: "MALL_ARCHEMY", label: "Astral" } ],
+		offers: [ offer( 0, "new" ), offer( 1, "bogus" ), offer( 2, null ) ],
+		silk: 0,
+		earnedSilk: 0,
+		giftSilk: 0,
+		points: 0
+	} ) );
+	const { state } = mallProjection( payload );
+	assert.equal( state.offers[0]?.badge, "new" );
+	assert.equal( state.offers[1]?.badge, undefined );
+	assert.equal( state.offers[2]?.badge, undefined );
+});
+
+test("the catalogue decoder keeps a known package gender and drops an unknown one (#4480)", () => {
+	const offer = ( slot, gender ) => ({
+		group: 852,
+		shop: 0,
+		tab: 0,
+		slot,
+		currencyMask: 2,
+		packageId: 90000 + slot,
+		name: "Package " + slot,
+		description: "Description",
+		icon: "item/example.ddj",
+		silk: 5,
+		giftSilk: 0,
+		allowsPoints: false,
+		purchaseLimit: 5,
+		itemIds: [ 42 ],
+		...(gender === null ? {} : { gender })
+	});
+	const payload = new TextEncoder().encode( JSON.stringify( {
+		version: 1,
+		tabs: [ { shop: 0, tab: 0, category: "MALL_ARCHEMY", label: "Astral" } ],
+		offers: [ offer( 0, "male" ), offer( 1, "female" ), offer( 2, "bogus" ), offer( 3, null ) ],
+		silk: 0,
+		earnedSilk: 0,
+		giftSilk: 0,
+		points: 0
+	} ) );
+	const { state } = mallProjection( payload );
+	assert.equal( state.offers[0]?.gender, "male" );
+	assert.equal( state.offers[1]?.gender, "female" );
+	assert.equal( state.offers[2]?.gender, undefined );
+	assert.equal( state.offers[3]?.gender, undefined );
+});
+
+test("the catalogue decoder keeps a pack's count and drops a single's or a malformed one", () => {
+	const offer = ( slot, count ) => ({
+		group: 852,
+		shop: 0,
+		tab: 0,
+		slot,
+		currencyMask: 2,
+		packageId: 90100 + slot,
+		name: "Scroll " + slot,
+		description: "Description",
+		icon: "item/example.ddj",
+		silk: 15,
+		giftSilk: 0,
+		allowsPoints: false,
+		purchaseLimit: 5,
+		itemIds: [ 42 ],
+		...(count === null ? {} : { count })
+	});
+	const payload = new TextEncoder().encode( JSON.stringify( {
+		version: 1,
+		tabs: [ { shop: 0, tab: 0, category: "MALL_CONSUME_SCROLL", label: "Scroll" } ],
+		offers: [ offer( 0, 11 ), offer( 1, 1 ), offer( 2, "11" ), offer( 3, null ), offer( 4, 2.5 ) ],
+		silk: 0,
+		earnedSilk: 0,
+		giftSilk: 0,
+		points: 0
+	} ) );
+	const { state } = mallProjection( payload );
+	assert.deepEqual( state.offers.map( offer => offer.count ), [ 11, undefined, undefined, undefined, undefined ] );
+});
+
+test("the lump-buy boxes caption their total row with the total-price line", () => {
+	// 528920 sets the total control's text on both boxes that draw a
+	// total row: UIIT_MSG_QUESTION_SILKMALL_ZZIM_LUMP_BUY_TOTAL
+	// ("Total price"), at 529846 for the worn box and 529BE7 for the
+	// basket, on the rect the layouts already draw.
+	const basket = mallQuestionLayout( "basket", 3 );
+	assert.equal( basket.totalCaption, "UIIT_MSG_QUESTION_SILKMALL_ZZIM_LUMP_BUY_TOTAL" );
+	assert.equal( basket.totalY, 74 );
+	const worn = mallQuestionLayout( "worn", 3 );
+	assert.equal( worn.totalCaption, "UIIT_MSG_QUESTION_SILKMALL_ZZIM_LUMP_BUY_TOTAL" );
+	assert.equal( worn.totalY, 152 );
+	// The reservation and removal boxes draw no total row.
+	assert.equal( mallQuestionLayout( "reserve", 1 ).totalCaption, undefined );
+	assert.equal( mallQuestionLayout( "remove", 1 ).totalCaption, undefined );
+});
+
+test("the lump-buy boxes grow one band for the outcome line, the other boxes do not (#4424)", () => {
+	for ( const kind of /** @type {const} */ ([ "basket", "worn" ]) ) {
+		const layout = mallQuestionLayout( kind, 3 );
+		assert.equal( layout.noticeY, layout.pointY + 22, `${kind}: the notice takes the row under the points row` );
+		assert.ok( layout.noticeY + 14 < layout.buttonY, `${kind}: the notice clears the buttons` );
+		assert.ok( layout.buttonY + 22 <= layout.height, `${kind}: the buttons stay inside the window` );
+	}
+	// No outcome line prints on the reservation and removal boxes; their
+	// native heights stand.
+	assert.equal( mallQuestionLayout( "reserve", 1 ).height, 203 );
+	assert.equal( mallQuestionLayout( "remove", 1 ).height, 183 );
+	assert.equal( mallQuestionLayout( "reserve", 1 ).noticeY, 0 );
+	assert.equal( mallQuestionLayout( "remove", 1 ).noticeY, 0 );
+});
+
+test("Empty clears the reserved list and drops its open buy-all question (#3916)", () => {
+	const mall = createItemMall(), state = catalogue();
+	mall.open();
+	mall.reserve( state.offers[0] );
+	mall.reserve( state.offers[1] );
+	// The basket is the later rail's last entry.
+	mall.browse( 6 );
+	assert.equal( mall.read( state ).count, 2 );
+	mall.askBatch( "basket", state );
+	assert.equal( mall.read( state ).question?.kind, "basket" );
+	// The native basket window's second footer button: the list goes,
+	// and the question that quoted it goes with it.
+	mall.emptyBasket();
+	const after = mall.read( state );
+	assert.equal( after.count, 0 );
+	assert.deepEqual( after.offers, [] );
+	assert.equal( after.question, null );
+	// Emptying an empty basket is a no-op, and reserving still works.
+	mall.emptyBasket();
+	mall.reserve( state.offers[0] );
+	assert.equal( mall.read( state ).count, 1 );
+});
+
+test("the purchase outcome follows what pays (#4133)", () => {
+	const state = { ...catalogue(), earnedSilk: 100, earnedTradable: true };
+	// Silk only, earned covers it: tradable.
+	assert.equal( mallPurchaseTradable( state, 60, 0, 0 ), true );
+	// Past the earned balance the granted half pays too: bound.
+	assert.equal( mallPurchaseTradable( state, 160, 0, 0 ), false );
+	// Gift silk or points in the price: bound.
+	assert.equal( mallPurchaseTradable( state, 60, 5, 0 ), false );
+	assert.equal( mallPurchaseTradable( state, 60, 0, 5 ), false );
+	// A free package has no earned payment behind it: bound.
+	assert.equal( mallPurchaseTradable( state, 0, 0, 0 ), false );
+	// The shard rule off: everything bound, as native.
+	assert.equal( mallPurchaseTradable( { ...state, earnedTradable: false }, 60, 0, 0 ), false );
 });

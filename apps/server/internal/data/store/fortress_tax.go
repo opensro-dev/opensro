@@ -12,7 +12,6 @@ commit; neither in-memory owner changes when a write fails.
 package store
 
 import (
-	"encoding/json"
 	"math"
 
 	"opensro.online/server/internal/domain"
@@ -22,9 +21,9 @@ import (
 ================
 CollectFortressTax
 
-62F7C0 admits the current holder's master; 62347E credits the query amount.
+The server's tax request admits the current holder's master; its completion credits the query amount.
 The recovered _SiegeFortressTaxCollect refuses over-treasury requests;
-626180 maps its failure to code 2. Refuse signed balance overflow as the
+The server maps its failure to code 2. Refuse signed balance overflow as the
 SQL BIGINT addition would, without consuming any treasury.
 ================
 */
@@ -67,30 +66,21 @@ func (door storeFortressDoor) CollectFortressTax(division string, record domain.
 	next := *actor
 	next.Gold = &gold
 	record.TaxGold -= amount
-	raw, err := json.Marshal(record)
-	if err != nil {
-		return 0, domain.FortressTaxErrFailure, err
-	}
-	tx, err := s.beginTxLocked()
+	tx, err := s.beginCharacterTxLocked("fortress-tax")
 	if err != nil {
 		return 0, domain.FortressTaxErrFailure, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err = upsertCharacterTx(tx, division, &next); err != nil {
+	if err = tx.upsertCharacter(division, &next); err != nil {
 		return 0, domain.FortressTaxErrFailure, err
 	}
-	settle, err := s.ledgerOwnTxLocked(tx, "fortress-tax", division, actor, gold)
-	if err != nil {
-		return 0, domain.FortressTaxErrFailure, err
-	}
-	if _, err = tx.Exec("INSERT INTO fortresses (division, fortress_id, record) VALUES (?, ?, ?) ON CONFLICT(division, fortress_id) DO UPDATE SET record = excluded.record", division, record.FortressID, string(raw)); err != nil {
+	if err = upsertFortressTx(tx.Tx, division, record); err != nil {
 		return 0, domain.FortressTaxErrFailure, err
 	}
 	if err = tx.Commit(); err != nil {
 		return 0, domain.FortressTaxErrFailure, err
 	}
 	actor.Gold = &gold
-	settle()
 	s.recordWriteSuccessLocked()
 	return amount, 0, nil
 }

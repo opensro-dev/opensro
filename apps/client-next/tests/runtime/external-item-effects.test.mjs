@@ -10,26 +10,26 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
+import { createCatalogEffects } from "../helpers/effect-programs.mjs";
+import { readEffectCatalogSync } from "../../../../scripts/lib/effectCatalog.mjs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createCharacterEffects } = await import( "../../src/engine/runtime/characters/effects/effects.ts" );
 const { createEffectDecoder } = await import( "../../src/engine/runtime/assets/worker/effects/effects.ts" );
-const { createEffectPrograms } = await import( "../../src/engine/runtime/assets/worker/effects/program/program.ts" );
 const { createPresentationRandom } = await import( "../../src/engine/runtime/random/random.ts" );
 const { createEntities } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/entities/entities.ts"
 );
-const read = p => readFileSync( CLIENT_PUBLIC_ROOT + "/assets/" + p );
+const read = p => readPublishedAssetBytesSync( "/assets/" + p );
 const decoder = createEffectDecoder(),
 	named = decoder.decode( read( "skill/namedEffectRecords.json" ) ),
 	catalog = decoder.decode( read( "skill/effectRecords.json" ) );
 const items = JSON.parse( read( "data/missionPresentation.json" ) ).itemsByRefObjId,
 	drops = JSON.parse( read( "itemdrop/manifest.json" ) ).models;
-const programs = createEffectPrograms(), durations = new Map();
+const programs = createCatalogEffects(), durations = new Map();
 const source = {
 	gid: 17,
 	kind: "player",
@@ -79,7 +79,10 @@ function harness( item, typeFlags = 0x36c, recordOverride ) {
 		if ( !path.includes( "#" ) ) return 1;
 		const efp = decodeURIComponent( path.split( "#" )[1] );
 		if ( !durations.has( efp ) ) {
-			durations.set( efp, programs.decode( read( "effects/programs.json" ), efp ).model.clips[0].duration );
+			durations.set(
+				efp,
+				programs.decode( readEffectCatalogSync(), efp ).model.clips[0].duration
+			);
 		}
 		return durations.get( efp );
 	}
@@ -150,7 +153,7 @@ test("native emitter advances at most once after a stall and reset removes delay
 test("3449 snapshots the existing character and ignores missing targets", () => {
 	const e = createEntities();
 	e.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [],
 		refItemSnapshot: [ { refObjId: 69, typeFlags: 0x36c } ],
@@ -186,7 +189,7 @@ test("3449 snapshots the existing character and ignores missing targets", () => 
 test("3449 with an item the client does not know skips the sparkle and reports it, never ending the session", () => {
 	const e = createEntities();
 	e.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [],
 		refItemSnapshot: [],

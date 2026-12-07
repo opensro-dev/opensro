@@ -31,6 +31,19 @@ type FortressRecord struct {
 	TaxRate       int16                  `json:"taxRate,omitempty"`
 	TaxGold       int64                  `json:"taxGold,omitempty"`
 	BattleRecords []FortressBattleRecord `json:"battleRecords,omitempty"`
+	// The Cave of Discipline's daily creation counter (_SiegeFortress
+	// CreatedDungeonCount) and the last creation's instant
+	// (CreatedDungeonTime), in unix milliseconds; absent before the
+	// first creation or before schema 75. The count is the raw
+	// persisted byte: the manager's query is what resets it on a new
+	// local day, never a read.
+	CreatedDungeonCount   int   `json:"createdDungeonCount,omitempty"`
+	CreatedDungeonStampMs int64 `json:"createdDungeonStampMs,omitempty"`
+	// The holder guild's fortress introduction (_SiegeFortress
+	// Introduction, varchar(120)); absent before schema 79 or while
+	// nobody has written one. Port-only behind SRO_FORT_INTRODUCTION
+	// (#5341): an old row simply has no text.
+	Introduction string `json:"introduction,omitempty"`
 }
 
 /*
@@ -70,6 +83,28 @@ type FortressStructureRecord struct {
 
 /*
 ================
+FortressSiegeObjectRecord
+
+One _SiegeFortressObject row: a summoned siege object (a guard, a
+tablet monster, a flag) standing for its guild in a fortress, and where
+it was raised. The summon stores it, a release (its countdown, its
+death, a dismissal) removes it, and a restart stands the stored guards
+back up; the fortress and guild name the owners the dismissal reads.
+================
+*/
+type FortressSiegeObjectRecord struct {
+	FortressID uint32  `json:"fortressId"`
+	GID        uint32  `json:"gid"`
+	Codename   string  `json:"codename"`
+	GuildID    int64   `json:"guildId"`
+	RegionID   uint16  `json:"regionId"`
+	X          float64 `json:"x"`
+	Y          float64 `json:"y"`
+	Z          float64 `json:"z"`
+}
+
+/*
+================
 FortressStore
 
 The authority store's fortress door. Each save commits before it
@@ -89,6 +124,12 @@ type FortressStore interface {
 	FortressStructures(divisionID string) ([]FortressStructureRecord, error)
 	// SaveFortressStructure writes (present) or removes one zone's structure.
 	SaveFortressStructure(divisionID string, structure FortressStructureRecord, present bool) error
+	// FortressSiegeObjects returns a division's stored siege objects in
+	// fortress and gid order.
+	FortressSiegeObjects(divisionID string) ([]FortressSiegeObjectRecord, error)
+	// SaveFortressSiegeObject writes (present) or removes one summoned
+	// object's row.
+	SaveFortressSiegeObject(divisionID string, object FortressSiegeObjectRecord, present bool) error
 }
 
 /*

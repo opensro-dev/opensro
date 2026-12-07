@@ -11,6 +11,7 @@ with the existing fortress stream owner. These functions only present it.
 */
 import { fortressActive, fortressBattleRanks, type FortressState } from "@/engine/foundation/gameplay/fortress";
 import { fortressWarFormat } from "./fortress-war-apply";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
 const SECONDS_PER_MINUTE = 60;
 
@@ -47,7 +48,7 @@ export function fortressMiniIndicators(
 		if ( rank ) {
 			out.push( {
 				control: "GDR_PMI_BATTLE_GRADE",
-				image: `/assets/images/Media_extracted/icon/etc/${rank.icon}.png`,
+				image: nativeImage( `Media/icon/etc/${rank.icon}.ddj` ),
 				text: [
 					text( rank.name ),
 					fortressWarFormat( text( "UIIT_STT_FORT_PK_NUM_01" ), [ kills ] ),

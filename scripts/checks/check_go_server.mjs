@@ -27,9 +27,9 @@ Go's test cache is on. A cached result is valid only for the inputs it was
 produced from, so every input must be visible to Go:
   - the server game-data projection lives inside the module
     (apps/server/.generated), where Go validates the files a test opened;
-  - the licensed data outside the module (the retail textdata and the
-    published client assets) is named by SRO_LICENSED_DATA_IDENTITY, which
-    licensed.RequireGameData reads, so it joins every licensed test's key.
+  - the game data outside the module (the retail textdata and the
+    published client assets) is named by SRO_GAME_DATA_IDENTITY, which
+    clientdata.RequireGameData reads, so it joins every game-data test's key.
 Measured 2026-09-29: the projection outside the module made a fully cached
 run cost 105s, because Go resolved symlinks for each of ~89k logged file
 operations per package; inside it, a cached run of every package takes 10s.
@@ -38,7 +38,14 @@ Tiers. The everyday gate runs the tests with -short: whole-catalogue and
 brute-force evidence sweeps (marked tier.Long, internal/testsupport/tier)
 skip there, and every package's tests must finish inside
 TEST_BUDGET_SECONDS; a package over it fails the gate unless the shrinking
-ledger scripts/checks/go-test-budget.txt names it. `--long`
+ledger scripts/checks/go-test-budget.txt names it. A green run that trips
+the budget first re-measures the offenders alone (one package worker, no
+test cache) and judges those times, so a busy box cannot fail an all-green
+run (#2582); the packages still over then get one more launch and are
+judged by their better time, because a freshly linked test binary's first
+launch can pay a one-off process-init toll that is the box, not the
+package (#3306). SRO_GO_BUDGET_REMEASURE=off restores judging the full run's
+wall times directly. `--long`
 (check:server:long, and every release freeze) runs only the test steps,
 without -short, so the sweeps run; neither tier needs a hosted CI.
 SRO_GO_GATES=label,label runs only the named steps (CI spreads the gate
@@ -67,13 +74,26 @@ makes the race step independent of how the gate was launched.
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { publicAssetsRoot, retailTextdataRoot } from "../build/world/paths.mjs";
+import { serverGameDataRoot } from "../build/world/paths.mjs";
+import { retailTextdataDir } from "../build/shared/textDataIo.mjs";
+import { checkoutStatePath } from "../lib/generatedRoot.mjs";
+import { packManifestFile } from "../lib/publishedAsset.mjs";
+import { sharedCacheEnvironment } from "../lib/goEnvironment.mjs";
 import { findPass, fingerprintOf, recordPass, snapshotAsync } from "./checkStamps.mjs";
-import { failureSummary, printFailureReports } from "./failureReport.mjs";
+import {
+	betterSoloTimes,
+	budgetOffenders,
+	isLintRunnerRefusal,
+	overBudgetPackages,
+	packageTestTimes,
+	soloVerdicts
+} from "./goTestBudget.mjs";
+import { failureSummary, persistFailureReports, printFailureReports } from "./failureReport.mjs";
+import { readSourceRevision, staleReason } from "./gameDataFreshness.mjs";
 
 const scriptDirectory = path.dirname( fileURLToPath( import.meta.url ) );
 const rebuildRoot = path.resolve( scriptDirectory, "..", ".." );
@@ -83,6 +103,10 @@ const packageParallelism = positiveInteger(
 	Math.max( 2, Math.floor( os.availableParallelism() / 2 ) )
 );
 const testCache = process.env.SRO_GO_TEST_CACHE !== "off";
+// A green run that trips the test budget re-measures the offenders alone
+// before it may reject them (withinTestBudget); off judges the full run's
+// wall times directly.
+const budgetRemeasure = process.env.SRO_GO_BUDGET_REMEASURE !== "off";
 const startedAt = performance.now();
 const lintModfile = "tools/golangci-lint/go.mod";
 const STEP_ENVIRONMENT = [
@@ -98,13 +122,30 @@ const STEP_ENVIRONMENT = [
 ];
 // TEST_BUDGET_SECONDS is the most one package's everyday tests may take.
 const TEST_BUDGET_SECONDS = 30;
+// SOLO_RUN_ATTEMPTS is how often one budget re-measure launch may run
+// before it gives up: one retry, for a solo run killed by the box (#2971).
+const SOLO_RUN_ATTEMPTS = 2;
+// A golangci-lint parallel-runner refusal (another session holds the
+// tool's cache lock) is waited out and retried this many times before
+// the step may fail: peer lint runs are minutes, not seconds (#2971).
+const LINT_REFUSAL_RETRIES = 12;
+const LINT_REFUSAL_WAIT_SECONDS = 10;
 const VULNERABILITY_DATABASE_INDEX = "https://vuln.go.dev/index/db.json";
 // A database update is noticed within this long; govulncheck itself always
 // scans against the live database. The key is kept under .state.
 const VULNERABILITY_DATABASE_KEY_MS = 15 * 60 * 1000;
-const vulnerabilityDatabaseKeyPath = path.join( rebuildRoot, ".state", "check-stamps", "vulndb-index.json" );
+const vulnerabilityDatabaseKeyPath = checkoutStatePath( rebuildRoot, "check-stamps", "vulndb-index.json" );
 // Built on first use by goEnvironment().
 let goEnvironmentValue;
+// toolModules are the Go modules nested under the server module that carry
+// code and tests of their own (the lint tool module only pins a tool). A
+// `./...` pattern stops at a module boundary, so the module's own steps
+// never reach them: each gets a vet and a test step run inside it. Without
+// them the tick budget tool's tests ran in no gate, and a branch that
+// touched it failed the changed scope on "main module does not contain
+// package".
+const toolModules = [ "tools/tickbudget" ];
+const SERVER_MODULE = "apps/server";
 const racePackages = [
 	"./internal/agent/api",
 	"./internal/agent/server",
@@ -123,7 +164,14 @@ const [moduleFiles, goVersion, vulnerabilityDatabase] = await Promise.all( [
 	commandOutput( "go", [ "version" ] ),
 	vulnerabilityDatabaseModified()
 ] );
-const licensedIdentity = licensedDataIdentity();
+const gameIdentity = gameDataIdentity();
+// A projection older than its producers skips its tests with this reason
+// (SRO_GAME_DATA_STALE, clientdata.RequireGameData) instead of failing them
+// on missing content (#4759).
+const gameDataStale = staleReason( readSourceRevision( serverGameDataRoot ), repositoryGit );
+if ( gameDataStale.length > 0 ) {
+	console.log( `server: game data is older than its producers (${gameDataStale}); its tests skip until a rebuild` );
+}
 const toolchain = `=${goVersion}`;
 // Environment that changes what a step checks: a pass under one setting is
 // no evidence for another (SRO_REQUIRE_GAME_DATA=1 turns skips into failures).
@@ -133,6 +181,7 @@ const stepEnvironment = "=env " +
 // Step file selections, as repository-relative paths.
 const isModuleGo = ( file ) => file.endsWith( ".go" ) || file === "apps/server/go.mod" || file === "apps/server/go.sum";
 const isLintTool = ( file ) => file.startsWith( "apps/server/tools/golangci-lint/" );
+const isToolModuleFile = ( module ) => ( file ) => file.startsWith( `${SERVER_MODULE}/${module}/` );
 const isFormatted = ( file ) =>
 	file.endsWith( ".go" ) && (file.startsWith( "apps/server/cmd/" ) || file.startsWith( "apps/server/internal/" ));
 const isScannedGo = ( file ) =>
@@ -140,7 +189,8 @@ const isScannedGo = ( file ) =>
 	file === "apps/server/go.sum";
 const testKeys = [
 	"!apps/server/.generated/game-data/1.150/server/manifest.json",
-	`=licensed ${licensedIdentity}`,
+	`=game-data ${gameIdentity}`,
+	`=stale ${gameDataStale}`,
 	`=cache ${testCache} p ${packageParallelism}`,
 	toolchain,
 	stepEnvironment
@@ -189,7 +239,13 @@ const steps = selectSteps(
 		{
 			label: "golangci-lint",
 			command: "go",
-			args: [ "tool", `-modfile=${lintModfile}`, "golangci-lint", "run", "./..." ],
+			// Serialized like the changed scope: another session's lint run
+			// holds the tool's cache lock, and the default refusal
+			// ("parallel golangci-lint is running", exit 3) is shared-box
+			// contention, not a finding (#2971). Serial runners wait on
+			// that lock instead of failing; runStep also retries a refusal
+			// that still slips through (a runner started without the flag).
+			args: [ "tool", `-modfile=${lintModfile}`, "golangci-lint", "run", "--allow-serial-runners", "./..." ],
 			select: ( file ) => isModuleGo( file ) || isLintTool( file ) || file === "apps/server/.golangci.yml",
 			keys: [ toolchain, stepEnvironment ]
 		},
@@ -199,7 +255,10 @@ const steps = selectSteps(
 			args: testArgs,
 			accept: longTier ? undefined : withinTestBudget,
 			select: () => true,
-			keys: [ ...testKeys, `=budget ${TEST_BUDGET_SECONDS} ${budgetLedger.join( "," )}` ]
+			keys: [
+				...testKeys,
+				`=budget ${TEST_BUDGET_SECONDS} ${budgetLedger.join( "," )} remeasure=${budgetRemeasure}`
+			]
 		},
 		{
 			label: "race",
@@ -224,9 +283,10 @@ const steps = selectSteps(
 			command: "go",
 			args: [ "run", "./cmd/operations/sro-release-contract" ],
 			accept: matchesDeclaredServerContract,
-			select: ( file ) => isModuleGo( file ) || file === "apps/server/ops/release/compatibility.json",
+			select: ( file ) => isModuleGo( file ) || file === "apps/server/config/compatibility.json",
 			keys: [ toolchain, stepEnvironment ]
-		}
+		},
+		...toolModules.flatMap( toolModuleSteps )
 	] )
 );
 
@@ -264,28 +324,149 @@ Accepts the everyday test output when every package that ran finished
 inside TEST_BUDGET_SECONDS, or is still named in the budget ledger. Cached
 packages ("(cached)") cost nothing and are not timed. Prints every package
 over budget, ledger or not, so the ledger can only shrink.
+
+A green run that still trips the budget has usually measured the box, not
+the packages: parallel suites on one machine inflate every wall time
+together (#2582). The offenders are then re-measured alone
+(remeasureOffenders) and the budget judges those solo times instead; a
+package still over budget alone is rejected with its solo time as the
+evidence. SRO_GO_BUDGET_REMEASURE=off judges the full run's times
+directly, the original behaviour.
 ================
 */
-function withinTestBudget( output ) {
-	const over = [];
-	for ( const match of output.matchAll( /^ok\s+(\S+)\s+([0-9.]+)s/gm ) ) {
-		const seconds = Number( match[2] );
-		if ( seconds > TEST_BUDGET_SECONDS ) over.push( { pkg: match[1], seconds } );
-	}
-	for ( const { pkg, seconds } of over ) {
+async function withinTestBudget( output ) {
+	for ( const { pkg, seconds } of overBudgetPackages( output, TEST_BUDGET_SECONDS ) ) {
 		const listed = budgetLedger.includes( pkg );
 		console.log(
 			`test budget: ${pkg} took ${seconds}s (budget ${TEST_BUDGET_SECONDS}s)${listed ? ", in ledger" : ""}`
 		);
 	}
-	const offenders = over.filter( ( { pkg } ) => !budgetLedger.includes( pkg ) );
-	if ( offenders.length ) {
+	const offenders = budgetOffenders( output, TEST_BUDGET_SECONDS, budgetLedger );
+	if ( offenders.length === 0 ) {
+		return true;
+	}
+	if ( budgetRemeasure ) {
+		const solo = await remeasureOffenders( offenders );
+		if ( solo !== null ) {
+			return solo;
+		}
+	}
+	console.log(
+		`test budget: ${offenders.length} package(s) over ${TEST_BUDGET_SECONDS}s; make them faster or move ` +
+			"evidence sweeps to tier.Long (internal/testsupport/tier)"
+	);
+	return false;
+}
+
+/*
+================
+remeasureOffenders
+
+Runs the offenders' packages alone - one package worker, no test cache -
+and judges their solo times against the budget. A package still over on
+its solo time gets one more launch and is judged by its better time: the
+first launch of a freshly linked test binary can pay a one-off toll
+(process init under Windows AV scanning; #3306) that the solo run exists
+to exclude, and a package genuinely over budget is over on both launches.
+Returns null when the re-measure itself produced no verdict (its run
+failed), leaving the full run's times to judge as before; the re-measure's
+output tail is printed either way it fails, so the evidence is never
+silent. Prints each offender's two times when it does judge.
+================
+*/
+/**
+ * @param {{ pkg: string, seconds: number }[]} offenders
+ * @returns {Promise<boolean | null>}
+ */
+async function remeasureOffenders( offenders ) {
+	const packages = offenders.map( ( { pkg } ) => pkg );
+	console.log(
+		`test budget: re-measuring ${packages.length} package(s) alone (-p=1, -count=1); ` +
+			"a busy box inflates the full run's wall times together"
+	);
+	const rerun = await soloRun( packages );
+	if ( !rerun?.ok ) {
+		console.log( "test budget: the re-measure run failed; judging the full run's times" );
+		console.log( (rerun?.output ?? "").split( "\n" ).slice( -40 ).join( "\n" ) );
+		return null;
+	}
+	const soloTimes = packageTestTimes( rerun.output );
+	const verdicts = soloVerdicts( offenders, soloTimes, TEST_BUDGET_SECONDS );
+	for ( const { pkg, seconds, solo } of verdicts ) {
 		console.log(
-			`test budget: ${offenders.length} package(s) over ${TEST_BUDGET_SECONDS}s; make them faster or move ` +
-				"evidence sweeps to tier.Long (internal/testsupport/tier)"
+			`test budget: ${pkg} took ${seconds}s in the full run, ${
+				solo === undefined ? "no solo time" : `${solo}s alone`
+			}`
 		);
 	}
-	return offenders.length === 0;
+	const stillOver = verdicts.filter( ( { fits } ) => !fits );
+	if ( stillOver.length === 0 ) {
+		return true;
+	}
+	// One more launch for the packages still over, judged by the better
+	// time (betterSoloTimes): the first launch above may itself have paid
+	// the toll this re-measure exists to exclude (#3306). Only these
+	// packages pay the extra run, so a healthy gate never runs it.
+	console.log(
+		`test budget: ${stillOver.length} package(s) still over alone; one more launch each, ` +
+			"judged by the better time"
+	);
+	const second = await soloRun( stillOver.map( ( { pkg } ) => pkg ) );
+	if ( !second?.ok ) {
+		// The first launch's times are still over, so the verdict stands.
+		console.log( "test budget: the second solo run failed; judging the first launch's times" );
+		console.log( (second?.output ?? "").split( "\n" ).slice( -40 ).join( "\n" ) );
+		return false;
+	}
+	const judged = soloVerdicts(
+		offenders,
+		betterSoloTimes( soloTimes, packageTestTimes( second.output ) ),
+		TEST_BUDGET_SECONDS
+	);
+	for ( const { pkg, solo } of judged ) {
+		if ( stillOver.some( ( over ) => over.pkg === pkg ) ) {
+			console.log(
+				`test budget: ${pkg} judged by its better launch, ${
+					solo === undefined ? "no solo time" : `${solo}s alone`
+				}`
+			);
+		}
+	}
+	return judged.every( ( { fits } ) => fits );
+}
+
+/*
+================
+soloRun
+
+One solo test run of the given packages (one package worker, no test
+cache), with one retry: the solo run itself can die to the same loaded
+box (or to a peer's cache lock), and a single such death would reject a
+package the solo pass exists to clear (#2971). Both re-measure launches
+go through here, so the second launch (#3306) has the same retry as the
+first. Returns the last attempt's step result.
+================
+*/
+/**
+ * @param {string[]} packages
+ */
+async function soloRun( packages ) {
+	let run = null;
+	for ( let attempt = 1; attempt <= SOLO_RUN_ATTEMPTS; attempt++ ) {
+		run = await runStep(
+			"tests (budget re-measure)",
+			"go",
+			[ "test", "-p=1", ...tierArgs, "-count=1", ...packages ],
+			undefined
+		);
+		if ( run.ok ) {
+			break;
+		}
+		if ( attempt < SOLO_RUN_ATTEMPTS ) {
+			console.log( "test budget: the re-measure run failed; measuring once more" );
+		}
+	}
+	return run;
 }
 
 /*
@@ -309,11 +490,56 @@ function readBudgetLedger() {
 
 /*
 ================
+toolModuleSteps
+
+One nested tool module's own steps, run inside it. toolModule marks them
+for the changed scope, which keeps them only when that module changed.
+================
+*/
+function toolModuleSteps( module ) {
+	const step = ( label, args ) => ({
+		label: `${label} (${module})`,
+		command: "go",
+		args: [ "-C", module, ...args ],
+		select: isToolModuleFile( module ),
+		keys: [ toolchain, stepEnvironment ],
+		toolModule: module
+	});
+	return [
+		step( "tool vet", [ "vet", "./..." ] ),
+		step( "tool tests", [ "test", ...(testCache ? [] : [ "-count=1" ]), "./..." ] )
+	];
+}
+
+/*
+================
+nestedModuleOf
+
+The module nested under the server module that holds a repository-relative
+file, as a path relative to the server module; "" when the file is the
+server module's own. The nearest go.mod above the file decides.
+================
+*/
+function nestedModuleOf( file ) {
+	let directory = path.posix.dirname( file );
+	while ( directory.startsWith( `${SERVER_MODULE}/` ) ) {
+		if ( existsSync( path.join( rebuildRoot, directory, "go.mod" ) ) ) {
+			return directory.slice( SERVER_MODULE.length + 1 );
+		}
+		directory = path.posix.dirname( directory );
+	}
+	return "";
+}
+
+/*
+================
 changedGoPackages
 
 The module's packages (as ./dir) that hold a .go file changed since the
-merge base with origin/main, committed, staged, unstaged or untracked, and
-whether go.mod, go.sum or the lint tool module changed.
+merge base with origin/main, committed, staged, unstaged or untracked;
+the tool modules that hold one; and whether go.mod, go.sum or the lint
+tool module changed. A file of a nested module is never a package of the
+server module.
 ================
 */
 function changedGoPackages() {
@@ -328,18 +554,19 @@ function changedGoPackages() {
 		...git( [ "ls-files", "--others", "--exclude-standard", "--", "apps/server" ] )
 	] );
 	const packages = new Set();
+	const tools = new Set();
 	for ( const file of files ) {
-		if ( !file.endsWith( ".go" ) ) continue;
-		try {
-			statSync( path.join( rebuildRoot, file ) );
-		} catch {
-			continue; // deleted: its package's other files still count if changed
-		}
-		packages.add( "./" + path.posix.dirname( file.slice( "apps/server/".length ) ) );
+		// A deleted file is skipped: its package's other files still count
+		// if they changed.
+		if ( !file.endsWith( ".go" ) || !existsSync( path.join( rebuildRoot, file ) ) ) continue;
+		const nested = nestedModuleOf( file );
+		if ( nested === "" ) packages.add( "./" + path.posix.dirname( file.slice( `${SERVER_MODULE}/`.length ) ) );
+		if ( toolModules.includes( nested ) ) tools.add( nested );
 	}
 	return {
 		base,
 		packages: [ ...packages ].sort(),
+		tools: [ ...tools ].sort(),
 		goMod: files.has( "apps/server/go.mod" ) || files.has( "apps/server/go.sum" ),
 		lintTool: [ ...files ].some( isLintTool )
 	};
@@ -358,9 +585,11 @@ function scopeSteps( steps ) {
 	if ( !changedScope ) return steps;
 	const changed = changedGoPackages();
 	console.log(
-		`server gates: changed scope since ${changed.base.slice( 0, 9 )}: ${changed.packages.length} packages`
+		`server gates: changed scope since ${changed.base.slice( 0, 9 )}: ${changed.packages.length} packages` +
+			(changed.tools.length ? `, tool modules ${changed.tools.join( ", " )}` : "")
 	);
-	if ( changed.packages.length === 0 ) return [];
+	const toolSteps = steps.filter( ( step ) => changed.tools.includes( step.toolModule ) );
+	if ( changed.packages.length === 0 ) return toolSteps;
 	const testPackages = [ ...new Set( [ ...changed.packages, "./internal/gates" ] ) ];
 	const raced = racePackages.filter( ( pkg ) => changed.packages.includes( pkg ) );
 	const scoped = [ { label: "build", command: "go", args: [ "build", "./..." ], select: () => true, keys: [] } ];
@@ -397,7 +626,7 @@ function scopeSteps( steps ) {
 				break; // govulncheck and the release contract: the full gate's
 		}
 	}
-	return scoped;
+	return [ ...scoped, ...toolSteps ];
 }
 
 /*
@@ -443,8 +672,15 @@ async function wave( name, steps ) {
 	} ) );
 	const failed = results.filter( ( result ) => !result.ok );
 	if ( failed.length > 0 ) {
+		// Persisted before anything can lose them: a captured log that
+		// truncates keeps no step name to attribute, the artifact does.
+		const artifactDir = checkoutStatePath( rebuildRoot, "gate-failures", name );
+		const written = await persistFailureReports( failed, artifactDir );
 		// Drained before the throw, or a pipe keeps only the report's head.
 		await printFailureReports( failed );
+		if ( written.length > 0 ) {
+			process.stderr.write( `failure reports also written to ${artifactDir}\n` );
+		}
 		throw new Error(
 			`server ${name}: ${failed.map( ( result ) => failureSummary( result ) ).join( ", " )}`
 		);
@@ -469,8 +705,7 @@ field; anything else (extra, missing or different) is a failed step.
 ================
 */
 function matchesDeclaredServerContract( output ) {
-	const declared =
-		JSON.parse( readFileSync( path.join( serverRoot, "ops/release/compatibility.json" ), "utf8" ) ).server;
+	const declared = JSON.parse( readFileSync( path.join( serverRoot, "config/compatibility.json" ), "utf8" ) ).server;
 	// The step's output also carries Go's own progress ("go: downloading ..."
 	// on a cold module cache): the contract is the one JSON line it prints.
 	const line = output.split( /\r?\n/ ).reverse().find( ( row ) => row.trim().startsWith( "{" ) );
@@ -544,11 +779,17 @@ function commandOutput( command, args ) {
 goEnvironment
 
 The environment every Go step runs with, built on first use: when every
-step is up to date, no compiler lookup runs.
+step is up to date, no compiler or flag lookup runs. Every step compiles
+with -trimpath (goEnvironment.mjs), so this checkout reuses what any other
+checkout of the same sources already put in the build cache.
 ================
 */
 function goEnvironment() {
-	goEnvironmentValue ??= { ...compilerFirstEnvironment(), SRO_LICENSED_DATA_IDENTITY: licensedIdentity };
+	goEnvironmentValue ??= {
+		...sharedCacheEnvironment( compilerFirstEnvironment() ),
+		SRO_GAME_DATA_IDENTITY: gameIdentity,
+		SRO_GAME_DATA_STALE: gameDataStale
+	};
 	return goEnvironmentValue;
 }
 
@@ -561,10 +802,62 @@ runStep
  * @param {string} label
  * @param {string} command
  * @param {string[]} args
- * @param {((output: string) => boolean) | undefined} accept
+ * @param {((output: string) => boolean | Promise<boolean>) | undefined} accept
  * @returns {Promise<{ label: string, ok: boolean, code: number | null, signal: string | null, output: string, seconds: string }>}
  */
-function runStep( label, command, args, accept ) {
+async function runStep( label, command, args, accept ) {
+	const stepStarted = performance.now();
+	let result = await runStepOnce( label, command, args, accept );
+	// A golangci-lint parallel-runner refusal is another session holding
+	// the tool's cache lock (#2971): contention, not a finding. The step
+	// now runs --allow-serial-runners, which waits on that lock, but a
+	// refusal can still arrive (a peer binary predating the flag, a lock
+	// released and retaken between attempts). Wait briefly and retry a
+	// bounded number of times; a refusal that outlives the retries is
+	// reported as the failure it then is.
+	for (
+		let attempt = 1;
+		!result.ok && isLintRunnerRefusal( result.output ) && attempt <= LINT_REFUSAL_RETRIES;
+		attempt++
+	) {
+		console.log(
+			`${label}: another golangci-lint instance is running; waiting ` +
+				`${LINT_REFUSAL_WAIT_SECONDS}s and retrying (${attempt}/${LINT_REFUSAL_RETRIES})`
+		);
+		await sleep( LINT_REFUSAL_WAIT_SECONDS * 1000 );
+		result = await runStepOnce( label, command, args, accept );
+	}
+	return { ...result, seconds: formatSeconds( performance.now() - stepStarted ) };
+}
+
+/*
+================
+sleep
+
+The lint-refusal wait, as a promise.
+================
+*/
+/** @param {number} ms */
+function sleep( ms ) {
+	return new Promise( ( resolve ) => setTimeout( resolve, ms ) );
+}
+
+/*
+================
+runStepOnce
+
+One spawn of a step's command, its output captured whole. ok is a zero
+exit that the step's accept() predicate (when it has one) also accepts.
+================
+*/
+/**
+ * @param {string} label
+ * @param {string} command
+ * @param {string[]} args
+ * @param {((output: string) => boolean | Promise<boolean>) | undefined} accept
+ * @returns {Promise<{ label: string, ok: boolean, code: number | null, signal: string | null, output: string, seconds: string }>}
+ */
+function runStepOnce( label, command, args, accept ) {
 	const stepStarted = performance.now();
 	return new Promise( ( resolve ) => {
 		const child = spawn( command, args, { windowsHide: true, cwd: serverRoot, env: goEnvironment() } );
@@ -578,8 +871,8 @@ function runStep( label, command, args, accept ) {
 		child.on( "error", ( error ) => {
 			output += String( error );
 		} );
-		child.on( "close", ( code, signal ) => {
-			const ok = code === 0 && (accept === undefined || accept( output ));
+		child.on( "close", async ( code, signal ) => {
+			const ok = code === 0 && (accept === undefined || await accept( output ));
 			resolve( { label, ok, code, signal, output, seconds: formatSeconds( performance.now() - stepStarted ) } );
 		} );
 	} );
@@ -618,26 +911,36 @@ function compilerFirstEnvironment() {
 
 /*
 ================
-licensedDataIdentity
+repositoryGit
 
-A digest of the licensed data the server's tests read from outside the
+git in the repository, for staleReason: { status, stdout }.
+================
+*/
+function repositoryGit( args ) {
+	const result = spawnSync( "git", args, { windowsHide: true, cwd: rebuildRoot, encoding: "utf8" } );
+	return { status: result.status, stdout: result.stdout ?? "" };
+}
+
+/*
+================
+gameDataIdentity
+
+A digest of the game data the server's tests read from outside the
 module: the stat of every retail textdata file and the published pack
 manifest's bytes (which pin every packed asset by sha256). Absent data
 contributes its absence, so building it later changes the identity.
 ================
 */
-function licensedDataIdentity() {
+function gameDataIdentity() {
 	const hash = createHash( "sha256" );
 	try {
-		for ( const name of readdirSync( retailTextdataRoot ).sort() ) {
-			const info = statSync( path.join( retailTextdataRoot, name ) );
-			hash.update( `${name}|${info.size}|${info.mtimeMs}\n` );
-		}
+		// The laid folder is named by its content's digest.
+		hash.update( `textdata|${path.basename( retailTextdataDir() )}\n` );
 	} catch ( error ) {
 		hash.update( `textdata ${error.code ?? error}\n` );
 	}
 	try {
-		hash.update( readFileSync( path.join( publicAssetsRoot, "packs", "manifest.json" ) ) );
+		hash.update( readFileSync( packManifestFile() ) );
 	} catch ( error ) {
 		hash.update( `packs ${error.code ?? error}\n` );
 	}

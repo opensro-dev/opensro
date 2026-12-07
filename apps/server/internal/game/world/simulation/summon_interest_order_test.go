@@ -45,7 +45,7 @@ func TestSummonEntersShownMonstersAfterTheBeforeHook(t *testing.T) {
 	ticker.Monsters = ops
 	var child uint32
 	seen := map[int64]bool{}
-	ticker.BeforeHooks = []TickHook{func(at int64) []DivisionFrames {
+	ticker.BeforeHooks = []NamedTickHook{{Hook: func(at int64) []DivisionFrames {
 		registry.AdvanceSummons(at)
 		for _, actor := range registry.MaterializedInstances("summon") {
 			if actor.SummonerGID == parent.Gid {
@@ -54,14 +54,14 @@ func TestSummonEntersShownMonstersAfterTheBeforeHook(t *testing.T) {
 		}
 		shown := false
 		if state := ticker.states["summon"]; state != nil && state.monsters != nil && child != 0 {
-			shown = state.monsters.shownMonsters["viewer"][child]
+			shown = state.monsters.scopeShown("viewer")[child]
 		}
 		seen[at] = shown
 		if child == 0 {
 			return nil
 		}
 		return []DivisionFrames{{DivisionID: "summon", SourceGID: child, Frames: []Frame{{Opcode: wire.OpEndedEffectInstances, Payload: []byte{1}}}}}
-	}}
+	}}}
 	ticker.RunTick(*now)
 	ticker.RunTick(*now + 500)
 	ticker.RunTick(*now + 600)

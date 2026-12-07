@@ -1,15 +1,15 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { bootPlayableSession } from "./helpers/playable-session.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 
 test( "native fortress/team uniforms replace and restore gear on all four rigs", { timeout: 180000 }, async () => {
 	const out = "temp/artifacts/fortress-browser";
 	await mkdir( out, { recursive: true } );
-	const roster = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/char/roster.json", "utf8" ) );
+	const roster = readPublishedAssetJsonSync( "/assets/char/roster.json" );
 	const { browser, page } = await launchProbeBrowser(), evidence = { errors: [], cases: [] };
 	try {
 		await holdProbeRuntime( page );
@@ -21,7 +21,7 @@ test( "native fortress/team uniforms replace and restore gear on all four rigs",
 				"export function createCharacterPresentation(",
 				"function createObservedPresentation("
 			) + `
-export function createCharacterPresentation(...args){const renderer=args[1];args[1]={...renderer,setCharacterActors(actors){globalThis.__fortActors=actors;renderer.setCharacterActors(actors);}};const health=args[6];if(health)args[6]={...health,dead(gid){return globalThis.__fortFixture?false:health.dead(gid);}};const owner=createObservedPresentation(...args);return {...owner,step(entities,gameplay,...rest){const f=globalThis.__fortFixture;if(f&&gameplay){entities=entities.map(e=>e.gid===gameplay.localGid?{...e,refObjId:f.refObjId,appearanceState:[1,0,0],movementMode:3,arenaTeam:f.team??255,mountedOn:f.mountedOn,equipment:f.inventory,avatars:f.avatars??[]}:e);gameplay={...gameplay,moving:false,inventory:f.inventory,social:{...gameplay.social,guild:{...gameplay.social?.guild,id:10}},fortress:{worldId:1,worlds:[{id:1,code:'war'}],fortresses:[{id:99,code:'war'}],wars:[{id:99,flags:f.war?1:0}],registered:[10],listId:99}};rest[10]=!!f.normal;}const result=owner.step(entities,gameplay,...rest);globalThis.__fortError=owner.error();return result;}};}`;
+export function createCharacterPresentation(...args){const renderer=args[0].renderer;args[0].renderer={...renderer,setCharacterActors(actors,portraits,clocks){globalThis.__fortActors=actors;renderer.setCharacterActors(actors,portraits,clocks);}};const health=args[0].health;if(health)args[0].health={...health,dead(gid){return globalThis.__fortFixture?false:health.dead(gid);}};const owner=createObservedPresentation(...args);return {...owner,step(entities,gameplay,...rest){const f=globalThis.__fortFixture;if(f&&gameplay){entities=entities.map(e=>e.gid===gameplay.localGid?{...e,refObjId:f.refObjId,appearanceState:[1,0,0],movementMode:3,arenaTeam:f.team??255,mountedOn:f.mountedOn,equipment:f.inventory,avatars:f.avatars??[]}:e);gameplay={...gameplay,moving:false,inventory:f.inventory,social:{...gameplay.social,guild:{...gameplay.social?.guild,id:10}},fortress:{worldId:1,worlds:[{id:1,code:'war'}],fortresses:[{id:99,code:'war'}],wars:[{id:99,flags:f.war?1:0}],registered:[10],listId:99}};rest[10]=!!f.normal;}const result=owner.step(entities,gameplay,...rest);globalThis.__fortError=owner.error();return result;}};}`;
 			await route.fulfill( { response, body, contentType: "application/javascript" } );
 		} );
 		await bootPlayableSession( page, "asd2" );

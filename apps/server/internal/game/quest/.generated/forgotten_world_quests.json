@@ -1,0 +1,3650 @@
+[
+	{
+		"Codename": "QNO_FW_BA1_002",
+		"MaxCompletions": 1,
+		"MinLevel": 71,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_EU_GENERAL",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA1_002_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA1_002_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA1_002_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA1_002_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA1_002_05",
+		"RequiredQuests": [],
+		"RewardExp": 2600,
+		"RewardGold": 0,
+		"RewardSkillExp": 500,
+		"RewardItems": [],
+		"Objective": 0
+	},
+	{
+		"Codename": "QNO_FW_BA1_003",
+		"MaxCompletions": 1,
+		"MinLevel": 71,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA1_003_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA1_003_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA1_003_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA1_003_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA1_003_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA1_003_06",
+		"RequiredQuests": [
+			"QNO_FW_BA1_002"
+		],
+		"RewardExp": 163700,
+		"RewardGold": 0,
+		"RewardSkillExp": 12500,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_BA1_003_1",
+		"CollectCount": 20,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_FLAME_SALAMANDER_A1",
+				"MOB_GOD_FLAME_SALAMANDER_A2",
+				"MOB_GOD_FLAME_SALAMANDER_A3",
+				"MOB_GOD_FLAME_SALAMANDER_A4"
+			],
+			"ChancePercent": 5.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_BA1_004",
+		"MaxCompletions": 1,
+		"MinLevel": 71,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_ACCESSORY",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA1_004_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA1_004_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA1_004_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA1_004_04",
+		"InventoryFullSymbol": "SN_TALK_QNO_FW_BA1_004_05",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA1_004_06",
+		"RequiredQuests": [
+			"QNO_FW_BA1_003"
+		],
+		"RewardExp": 2600,
+		"RewardGold": 0,
+		"RewardSkillExp": 500,
+		"RewardItems": [],
+		"Objective": 4,
+		"DeliveryItems": [
+			{
+				"ItemCodename": "ITEM_QNO_FW_BA1_004_1",
+				"Count": 1
+			}
+		]
+	},
+	{
+		"Codename": "QNO_FW_BA1_005",
+		"MaxCompletions": 1,
+		"MinLevel": 71,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_ACCESSORY",
+		"EndNpcCodename": "NPC_KT_ACCESSORY",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA1_005_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA1_005_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA1_005_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA1_005_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA1_005_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA1_005_06",
+		"RequiredQuests": [
+			"QNO_FW_BA1_004"
+		],
+		"RewardExp": 130900,
+		"RewardGold": 0,
+		"RewardSkillExp": 10000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_BA1_005_1",
+		"CollectCount": 20,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_FLAME_ARCHER_A1",
+				"MOB_GOD_FLAME_ARCHER_A2",
+				"MOB_GOD_FLAME_ARCHER_A3",
+				"MOB_GOD_FLAME_ARCHER_A4"
+			],
+			"ChancePercent": 5.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_BA1_006",
+		"MaxCompletions": 1,
+		"MinLevel": 71,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_ACCESSORY",
+		"EndNpcCodename": "NPC_KT_ACCESSORY",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA1_006_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA1_006_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA1_006_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA1_006_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA1_006_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA1_006_06",
+		"RequiredQuests": [
+			"QNO_FW_BA1_005"
+		],
+		"RewardExp": 99000,
+		"RewardGold": 0,
+		"RewardSkillExp": 7500,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_BA1_006_1",
+		"CollectCount": 20,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_FLAME_EVIL_A1",
+				"MOB_GOD_FLAME_EVIL_A2",
+				"MOB_GOD_FLAME_EVIL_A3",
+				"MOB_GOD_FLAME_EVIL_A4"
+			],
+			"ChancePercent": 5.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_BA1_007",
+		"MaxCompletions": 1,
+		"MinLevel": 71,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_ACCESSORY",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA1_007_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA1_007_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA1_007_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA1_007_04",
+		"InventoryFullSymbol": "SN_TALK_QNO_FW_BA1_007_05",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA1_007_06",
+		"RequiredQuests": [
+			"QNO_FW_BA1_006"
+		],
+		"RewardExp": 2600,
+		"RewardGold": 0,
+		"RewardSkillExp": 500,
+		"RewardItems": [],
+		"Objective": 4,
+		"DeliveryItems": [
+			{
+				"ItemCodename": "ITEM_QNO_FW_BA1_007_1",
+				"Count": 1
+			}
+		]
+	},
+	{
+		"Codename": "QNO_FW_BA1_008",
+		"MaxCompletions": 1,
+		"MinLevel": 71,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA1_008_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA1_008_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA1_008_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA1_008_04",
+		"InventoryFullSymbol": "SN_TALK_QNO_FW_BA1_008_07",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA1_008_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA1_008_06",
+		"RequiredQuests": [
+			"QNO_FW_BA1_007"
+		],
+		"RewardExp": 327300,
+		"RewardGold": 0,
+		"RewardSkillExp": 40000,
+		"RewardItems": [],
+		"RewardSelectionCount": 1,
+		"RewardChoices": [
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_BLADE_09_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_BOW_09_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_SPEAR_09_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_SWORD_09_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_TBLADE_09_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_AXE_09_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_CROSSBOW_09_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_DAGGER_09_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_DARKSTAFF_09_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_HARP_09_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_STAFF_09_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_SWORD_09_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_TSTAFF_09_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_TSWORD_09_A_RARE",
+						"Count": 1
+					}
+				]
+			}
+		],
+		"RewardChoiceCheckCountry": true,
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_BA1_008_1",
+		"CollectCount": 2,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_FLAME_ADJUTANT_A1",
+				"MOB_GOD_FLAME_ADJUTANT_A2",
+				"MOB_GOD_FLAME_ADJUTANT_A3",
+				"MOB_GOD_FLAME_ADJUTANT_A4"
+			],
+			"ChancePercent": 20.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_BA1_009",
+		"MaxCompletions": 1,
+		"MinLevel": 81,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA1_009_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA1_009_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA1_009_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA1_009_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA1_009_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA1_009_06",
+		"RequiredQuests": [],
+		"RewardExp": 205000,
+		"RewardGold": 0,
+		"RewardSkillExp": 17500,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_FLAME_GIGANTIC_B1",
+			"MOB_GOD_FLAME_GIGANTIC_B2",
+			"MOB_GOD_FLAME_GIGANTIC_B3",
+			"MOB_GOD_FLAME_GIGANTIC_B4"
+		],
+		"KillCount": 120
+	},
+	{
+		"Codename": "QNO_FW_BA1_010",
+		"MaxCompletions": 1,
+		"MinLevel": 81,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA1_010_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA1_010_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA1_010_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA1_010_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA1_010_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA1_010_06",
+		"RequiredQuests": [
+			"QNO_FW_BA1_009"
+		],
+		"RewardExp": 150000,
+		"RewardGold": 0,
+		"RewardSkillExp": 12500,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_FLAME_CRAZY_B1",
+			"MOB_GOD_FLAME_CRAZY_B2",
+			"MOB_GOD_FLAME_CRAZY_B3",
+			"MOB_GOD_FLAME_CRAZY_B4"
+		],
+		"KillCount": 100
+	},
+	{
+		"Codename": "QNO_FW_BA1_011",
+		"MaxCompletions": 1,
+		"MinLevel": 81,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA1_011_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA1_011_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA1_011_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA1_011_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA1_011_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA1_011_06",
+		"RequiredQuests": [
+			"QNO_FW_BA1_010"
+		],
+		"RewardExp": 125000,
+		"RewardGold": 0,
+		"RewardSkillExp": 10000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_BA1_011_1",
+		"CollectCount": 10,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_FLAME_WITCH_B1",
+				"MOB_GOD_FLAME_WITCH_B2",
+				"MOB_GOD_FLAME_WITCH_B3",
+				"MOB_GOD_FLAME_WITCH_B4"
+			],
+			"ChancePercent": 10.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_BA1_012",
+		"MaxCompletions": 1,
+		"MinLevel": 81,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA1_012_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA1_012_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA1_012_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA1_012_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA1_012_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA1_012_06",
+		"RequiredQuests": [
+			"QNO_FW_BA1_011"
+		],
+		"RewardExp": 292500,
+		"RewardGold": 0,
+		"RewardSkillExp": 40000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_BA1_012_1",
+		"CollectCount": 2,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_FLAME_CAPTAIN_B1",
+				"MOB_GOD_FLAME_CAPTAIN_B2",
+				"MOB_GOD_FLAME_CAPTAIN_B3",
+				"MOB_GOD_FLAME_CAPTAIN_B4"
+			],
+			"ChancePercent": 50.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_BA1_013",
+		"MaxCompletions": 1,
+		"MinLevel": 81,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA1_013_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA1_013_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA1_013_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA1_013_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA1_013_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA1_013_06",
+		"RequiredQuests": [
+			"QNO_FW_BA1_012"
+		],
+		"RewardExp": 37840200,
+		"RewardGold": 0,
+		"RewardSkillExp": 300000,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_FLAME_COWKING_B1",
+			"MOB_GOD_FLAME_COWKING_B2",
+			"MOB_GOD_FLAME_COWKING_B3",
+			"MOB_GOD_FLAME_COWKING_B4"
+		],
+		"KillCount": 1
+	},
+	{
+		"Codename": "QNO_FW_BA2_001",
+		"MaxCompletions": 1,
+		"MinLevel": 81,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SOLDIER_EA1",
+		"EndNpcCodename": "NPC_KT_SOLDIER_EA1",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA2_001_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA2_001_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA2_001_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA2_001_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA2_001_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA2_001_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_BA2_001_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 2082000,
+		"RewardGold": 0,
+		"RewardSkillExp": 12500,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_FLAME_SALAMANDER_B1",
+			"MOB_GOD_FLAME_GIANT_B1",
+			"MOB_GOD_FLAME_GHOST_B1",
+			"MOB_GOD_FLAME_ARCHER_B1",
+			"MOB_GOD_FLAME_EVIL_B1",
+			"MOB_GOD_FLAME_GIGANTIC_B1",
+			"MOB_GOD_FLAME_CRAZY_B1",
+			"MOB_GOD_FLAME_WITCH_B1",
+			"MOB_GOD_FLAME_CAPTAIN_B1",
+			"MOB_GOD_FLAME_ADJUTANT_B1",
+			"MOB_GOD_FLAME_SALAMANDER_B2",
+			"MOB_GOD_FLAME_GIANT_B2",
+			"MOB_GOD_FLAME_GHOST_B2",
+			"MOB_GOD_FLAME_ARCHER_B2",
+			"MOB_GOD_FLAME_EVIL_B2",
+			"MOB_GOD_FLAME_GIGANTIC_B2",
+			"MOB_GOD_FLAME_CRAZY_B2",
+			"MOB_GOD_FLAME_WITCH_B2",
+			"MOB_GOD_FLAME_CAPTAIN_B2",
+			"MOB_GOD_FLAME_ADJUTANT_B2",
+			"MOB_GOD_FLAME_SALAMANDER_B3",
+			"MOB_GOD_FLAME_GIANT_B3",
+			"MOB_GOD_FLAME_GHOST_B3",
+			"MOB_GOD_FLAME_ARCHER_B3",
+			"MOB_GOD_FLAME_EVIL_B3",
+			"MOB_GOD_FLAME_GIGANTIC_B3",
+			"MOB_GOD_FLAME_CRAZY_B3",
+			"MOB_GOD_FLAME_WITCH_B3",
+			"MOB_GOD_FLAME_CAPTAIN_B3",
+			"MOB_GOD_FLAME_ADJUTANT_B3",
+			"MOB_GOD_FLAME_SALAMANDER_B4",
+			"MOB_GOD_FLAME_GIANT_B4",
+			"MOB_GOD_FLAME_GHOST_B4",
+			"MOB_GOD_FLAME_ARCHER_B4",
+			"MOB_GOD_FLAME_EVIL_B4",
+			"MOB_GOD_FLAME_GIGANTIC_B4",
+			"MOB_GOD_FLAME_CRAZY_B4",
+			"MOB_GOD_FLAME_WITCH_B4",
+			"MOB_GOD_FLAME_CAPTAIN_B4",
+			"MOB_GOD_FLAME_ADJUTANT_B4",
+			"MOB_GOD_FLAME_COWKING_B1",
+			"MOB_GOD_FLAME_COWKING_B2",
+			"MOB_GOD_FLAME_COWKING_B3",
+			"MOB_GOD_FLAME_COWKING_B4"
+		],
+		"KillCount": 250
+	},
+	{
+		"Codename": "QNO_FW_BA2_002",
+		"MaxCompletions": 1,
+		"MinLevel": 81,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SOLDIER_EA2",
+		"EndNpcCodename": "NPC_KT_SOLDIER_EA2",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA2_002_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA2_002_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA2_002_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA2_002_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA2_002_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA2_002_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_BA2_002_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 1998000,
+		"RewardGold": 0,
+		"RewardSkillExp": 12000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_BA2_002_1",
+		"CollectCount": 120,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_FLAME_SALAMANDER_B1",
+				"MOB_GOD_FLAME_GIANT_B1",
+				"MOB_GOD_FLAME_GHOST_B1",
+				"MOB_GOD_FLAME_ARCHER_B1",
+				"MOB_GOD_FLAME_EVIL_B1",
+				"MOB_GOD_FLAME_GIGANTIC_B1",
+				"MOB_GOD_FLAME_CRAZY_B1",
+				"MOB_GOD_FLAME_WITCH_B1",
+				"MOB_GOD_FLAME_CAPTAIN_B1",
+				"MOB_GOD_FLAME_ADJUTANT_B1",
+				"MOB_GOD_FLAME_SALAMANDER_B2",
+				"MOB_GOD_FLAME_GIANT_B2",
+				"MOB_GOD_FLAME_GHOST_B2",
+				"MOB_GOD_FLAME_ARCHER_B2",
+				"MOB_GOD_FLAME_EVIL_B2",
+				"MOB_GOD_FLAME_GIGANTIC_B2",
+				"MOB_GOD_FLAME_CRAZY_B2",
+				"MOB_GOD_FLAME_WITCH_B2",
+				"MOB_GOD_FLAME_CAPTAIN_B2",
+				"MOB_GOD_FLAME_ADJUTANT_B2",
+				"MOB_GOD_FLAME_SALAMANDER_B3",
+				"MOB_GOD_FLAME_GIANT_B3",
+				"MOB_GOD_FLAME_GHOST_B3",
+				"MOB_GOD_FLAME_ARCHER_B3",
+				"MOB_GOD_FLAME_EVIL_B3",
+				"MOB_GOD_FLAME_GIGANTIC_B3",
+				"MOB_GOD_FLAME_CRAZY_B3",
+				"MOB_GOD_FLAME_WITCH_B3",
+				"MOB_GOD_FLAME_CAPTAIN_B3",
+				"MOB_GOD_FLAME_ADJUTANT_B3",
+				"MOB_GOD_FLAME_SALAMANDER_B4",
+				"MOB_GOD_FLAME_GIANT_B4",
+				"MOB_GOD_FLAME_GHOST_B4",
+				"MOB_GOD_FLAME_ARCHER_B4",
+				"MOB_GOD_FLAME_EVIL_B4",
+				"MOB_GOD_FLAME_GIGANTIC_B4",
+				"MOB_GOD_FLAME_CRAZY_B4",
+				"MOB_GOD_FLAME_WITCH_B4",
+				"MOB_GOD_FLAME_CAPTAIN_B4",
+				"MOB_GOD_FLAME_ADJUTANT_B4",
+				"MOB_GOD_FLAME_COWKING_B1",
+				"MOB_GOD_FLAME_COWKING_B2",
+				"MOB_GOD_FLAME_COWKING_B3",
+				"MOB_GOD_FLAME_COWKING_B4"
+			],
+			"ChancePercent": 50.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_BA2_003",
+		"MaxCompletions": 1,
+		"MinLevel": 71,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_FERRY",
+		"EndNpcCodename": "NPC_KT_FERRY",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA2_003_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA2_003_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA2_003_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA2_003_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA2_003_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA2_003_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_BA2_003_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 479000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1300,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_FLAME_SALAMANDER_A1",
+			"MOB_GOD_FLAME_SALAMANDER_A2",
+			"MOB_GOD_FLAME_SALAMANDER_A3",
+			"MOB_GOD_FLAME_SALAMANDER_A4"
+		],
+		"KillCount": 25
+	},
+	{
+		"Codename": "QNO_FW_BA2_004",
+		"MaxCompletions": 1,
+		"MinLevel": 71,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SMITH",
+		"EndNpcCodename": "NPC_KT_SMITH",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA2_004_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA2_004_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA2_004_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA2_004_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA2_004_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA2_004_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_BA2_004_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 479000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1300,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_FLAME_GIANT_A1",
+			"MOB_GOD_FLAME_GIANT_A2",
+			"MOB_GOD_FLAME_GIANT_A3",
+			"MOB_GOD_FLAME_GIANT_A4"
+		],
+		"KillCount": 25
+	},
+	{
+		"Codename": "QNO_FW_BA2_005",
+		"MaxCompletions": 1,
+		"MinLevel": 71,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SOLDIER_WE1",
+		"EndNpcCodename": "NPC_KT_SOLDIER_WE1",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA2_005_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA2_005_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA2_005_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA2_005_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA2_005_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA2_005_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_BA2_005_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 575000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1500,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_FLAME_GHOST_A1",
+			"MOB_GOD_FLAME_GHOST_A2",
+			"MOB_GOD_FLAME_GHOST_A3",
+			"MOB_GOD_FLAME_GHOST_A4"
+		],
+		"KillCount": 30
+	},
+	{
+		"Codename": "QNO_FW_BA2_006",
+		"MaxCompletions": 1,
+		"MinLevel": 72,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA2_006_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA2_006_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA2_006_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA2_006_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA2_006_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA2_006_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_BA2_006_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 498000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1300,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_FLAME_ARCHER_A1",
+			"MOB_GOD_FLAME_ARCHER_A2",
+			"MOB_GOD_FLAME_ARCHER_A3",
+			"MOB_GOD_FLAME_ARCHER_A4"
+		],
+		"KillCount": 26
+	},
+	{
+		"Codename": "QNO_FW_BA2_007",
+		"MaxCompletions": 1,
+		"MinLevel": 81,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_WAREHOUSE",
+		"EndNpcCodename": "NPC_KT_WAREHOUSE",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA2_007_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA2_007_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA2_007_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA2_007_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA2_007_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA2_007_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_BA2_007_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 208000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1250,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_FLAME_EVIL_B1",
+			"MOB_GOD_FLAME_EVIL_B2",
+			"MOB_GOD_FLAME_EVIL_B3",
+			"MOB_GOD_FLAME_EVIL_B4"
+		],
+		"KillCount": 25
+	},
+	{
+		"Codename": "QNO_FW_BA2_008",
+		"MaxCompletions": 1,
+		"MinLevel": 81,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SOLDIER_WE2",
+		"EndNpcCodename": "NPC_KT_SOLDIER_WE2",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA2_008_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA2_008_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA2_008_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA2_008_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA2_008_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA2_008_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_BA2_008_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 333000,
+		"RewardGold": 0,
+		"RewardSkillExp": 2000,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_FLAME_GIGANTIC_B1",
+			"MOB_GOD_FLAME_GIGANTIC_B2",
+			"MOB_GOD_FLAME_GIGANTIC_B3",
+			"MOB_GOD_FLAME_GIGANTIC_B4"
+		],
+		"KillCount": 40
+	},
+	{
+		"Codename": "QNO_FW_BA2_009",
+		"MaxCompletions": 1,
+		"MinLevel": 81,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_HORSE",
+		"EndNpcCodename": "NPC_KT_HORSE",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA2_009_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA2_009_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA2_009_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA2_009_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA2_009_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA2_009_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_BA2_009_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 250000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1500,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_FLAME_CRAZY_B1",
+			"MOB_GOD_FLAME_CRAZY_B2",
+			"MOB_GOD_FLAME_CRAZY_B3",
+			"MOB_GOD_FLAME_CRAZY_B4"
+		],
+		"KillCount": 30
+	},
+	{
+		"Codename": "QNO_FW_BA2_010",
+		"MaxCompletions": 1,
+		"MinLevel": 81,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_DESIGNER",
+		"EndNpcCodename": "NPC_KT_DESIGNER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA2_010_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA2_010_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA2_010_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA2_010_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA2_010_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA2_010_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_BA2_010_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 250000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1500,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_FLAME_WITCH_B1",
+			"MOB_GOD_FLAME_WITCH_B2",
+			"MOB_GOD_FLAME_WITCH_B3",
+			"MOB_GOD_FLAME_WITCH_B4"
+		],
+		"KillCount": 30
+	},
+	{
+		"Codename": "QNO_FW_BA2_011",
+		"MaxCompletions": 1,
+		"MinLevel": 71,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_ARMOR",
+		"EndNpcCodename": "NPC_KT_ARMOR",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA2_011_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA2_011_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA2_011_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA2_011_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA2_011_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA2_011_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_BA2_011_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 540000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_BA2_011_1",
+		"CollectCount": 10,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_FLAME_GIANT_A1",
+				"MOB_GOD_FLAME_GIANT_A2",
+				"MOB_GOD_FLAME_GIANT_A3",
+				"MOB_GOD_FLAME_GIANT_A4"
+			],
+			"ChancePercent": 40.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_BA2_012",
+		"MaxCompletions": 1,
+		"MinLevel": 71,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SMITH",
+		"EndNpcCodename": "NPC_KT_SMITH",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA2_012_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA2_012_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA2_012_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA2_012_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA2_012_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA2_012_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_BA2_012_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 575000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1500,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_BA2_012_1",
+		"CollectCount": 30,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_FLAME_CRAZY_A1",
+				"MOB_GOD_FLAME_CRAZY_A2",
+				"MOB_GOD_FLAME_CRAZY_A3",
+				"MOB_GOD_FLAME_CRAZY_A4"
+			],
+			"ChancePercent": 100.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_BA2_013",
+		"MaxCompletions": 1,
+		"MinLevel": 71,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_DESIGNER",
+		"EndNpcCodename": "NPC_KT_DESIGNER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA2_013_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA2_013_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA2_013_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA2_013_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA2_013_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA2_013_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_BA2_013_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 575000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1500,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_BA2_013_1",
+		"CollectCount": 15,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_FLAME_WITCH_A1",
+				"MOB_GOD_FLAME_WITCH_A2",
+				"MOB_GOD_FLAME_WITCH_A3",
+				"MOB_GOD_FLAME_WITCH_A4"
+			],
+			"ChancePercent": 50.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_BA2_014",
+		"MaxCompletions": 1,
+		"MinLevel": 81,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MANAGER",
+		"EndNpcCodename": "NPC_KT_MANAGER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_BA2_014_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_BA2_014_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_BA2_014_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_BA2_014_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_BA2_014_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_BA2_014_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_BA2_014_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 208000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1250,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_BA2_014_1",
+		"CollectCount": 25,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_FLAME_EVIL_B1",
+				"MOB_GOD_FLAME_EVIL_B2",
+				"MOB_GOD_FLAME_EVIL_B3",
+				"MOB_GOD_FLAME_EVIL_B4"
+			],
+			"ChancePercent": 100.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_GS1_002",
+		"MaxCompletions": 1,
+		"MinLevel": 91,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_CH_GENARAL",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_GS1_002_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_GS1_002_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_GS1_002_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_GS1_002_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_GS1_002_05",
+		"RequiredQuests": [],
+		"RewardExp": 157700,
+		"RewardGold": 0,
+		"RewardSkillExp": 500,
+		"RewardItems": [],
+		"Objective": 0
+	},
+	{
+		"Codename": "QNO_FW_GS1_003",
+		"MaxCompletions": 1,
+		"MinLevel": 91,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_GS1_003_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_GS1_003_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_GS1_003_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_GS1_003_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_GS1_003_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_GS1_003_06",
+		"RequiredQuests": [
+			"QNO_FW_GS1_002"
+		],
+		"RewardExp": 1261600,
+		"RewardGold": 0,
+		"RewardSkillExp": 10000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_GS1_003_1",
+		"CollectCount": 20,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_GHOST_SEIREN_A1",
+				"MOB_GOD_GHOST_SEIREN_A2",
+				"MOB_GOD_GHOST_SEIREN_A3",
+				"MOB_GOD_GHOST_SEIREN_A4"
+			],
+			"ChancePercent": 15.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_GS1_004",
+		"MaxCompletions": 1,
+		"MinLevel": 91,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_GS1_004_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_GS1_004_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_GS1_004_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_GS1_004_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_GS1_004_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_GS1_004_06",
+		"RequiredQuests": [
+			"QNO_FW_GS1_003"
+		],
+		"RewardExp": 1261600,
+		"RewardGold": 0,
+		"RewardSkillExp": 10000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_GS1_004_1",
+		"CollectCount": 20,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_GHOST_KINGNIPPER_A1",
+				"MOB_GOD_GHOST_KINGNIPPER_A2",
+				"MOB_GOD_GHOST_KINGNIPPER_A3",
+				"MOB_GOD_GHOST_KINGNIPPER_A4"
+			],
+			"ChancePercent": 15.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_GS1_005",
+		"MaxCompletions": 1,
+		"MinLevel": 91,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_GS1_005_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_GS1_005_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_GS1_005_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_GS1_005_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_GS1_005_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_GS1_005_06",
+		"RequiredQuests": [
+			"QNO_FW_GS1_004"
+		],
+		"RewardExp": 47788160,
+		"RewardGold": 0,
+		"RewardSkillExp": 300000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_GS1_005_1",
+		"CollectCount": 100,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_GHOST_MARAUDER_A1",
+				"MOB_GOD_GHOST_SEIREN_A1",
+				"MOB_GOD_GHOST_KINGNIPPER_A1",
+				"MOB_GOD_GHOST_PIRATE_A1",
+				"MOB_GOD_GHOST_COMMANDER_A1",
+				"MOB_GOD_GHOST_SPECTER_A1",
+				"MOB_GOD_GHOST_WRECK_A1",
+				"MOB_GOD_GHOST_GLUTTONY_A1",
+				"MOB_GOD_GHOST_BEAST_A1",
+				"MOB_GOD_GHOST_CURSE_A1",
+				"MOB_GOD_GHOST_MARAUDER_A2",
+				"MOB_GOD_GHOST_SEIREN_A2",
+				"MOB_GOD_GHOST_KINGNIPPER_A2",
+				"MOB_GOD_GHOST_PIRATE_A2",
+				"MOB_GOD_GHOST_COMMANDER_A2",
+				"MOB_GOD_GHOST_SPECTER_A2",
+				"MOB_GOD_GHOST_WRECK_A2",
+				"MOB_GOD_GHOST_GLUTTONY_A2",
+				"MOB_GOD_GHOST_BEAST_A2",
+				"MOB_GOD_GHOST_CURSE_A2",
+				"MOB_GOD_GHOST_MARAUDER_A3",
+				"MOB_GOD_GHOST_SEIREN_A3",
+				"MOB_GOD_GHOST_KINGNIPPER_A3",
+				"MOB_GOD_GHOST_PIRATE_A3",
+				"MOB_GOD_GHOST_COMMANDER_A3",
+				"MOB_GOD_GHOST_SPECTER_A3",
+				"MOB_GOD_GHOST_WRECK_A3",
+				"MOB_GOD_GHOST_GLUTTONY_A3",
+				"MOB_GOD_GHOST_BEAST_A3",
+				"MOB_GOD_GHOST_CURSE_A3",
+				"MOB_GOD_GHOST_MARAUDER_A4",
+				"MOB_GOD_GHOST_SEIREN_A4",
+				"MOB_GOD_GHOST_KINGNIPPER_A4",
+				"MOB_GOD_GHOST_PIRATE_A4",
+				"MOB_GOD_GHOST_COMMANDER_A4",
+				"MOB_GOD_GHOST_SPECTER_A4",
+				"MOB_GOD_GHOST_WRECK_A4",
+				"MOB_GOD_GHOST_GLUTTONY_A4",
+				"MOB_GOD_GHOST_BEAST_A4",
+				"MOB_GOD_GHOST_CURSE_A4",
+				"MOB_GOD_GHOST_UNDINE_A1",
+				"MOB_GOD_GHOST_UNDINE_A2",
+				"MOB_GOD_GHOST_UNDINE_A3",
+				"MOB_GOD_GHOST_UNDINE_A4"
+			],
+			"ChancePercent": 10.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_GS2_001",
+		"MaxCompletions": 1,
+		"MinLevel": 91,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SOLDIER_SO1",
+		"EndNpcCodename": "NPC_KT_SOLDIER_SO1",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_GS2_001_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_GS2_001_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_GS2_001_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_GS2_001_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_GS2_001_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_GS2_001_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_GS2_001_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 5150000,
+		"RewardGold": 0,
+		"RewardSkillExp": 10000,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_GHOST_MARAUDER_A1",
+			"MOB_GOD_GHOST_SEIREN_A1",
+			"MOB_GOD_GHOST_KINGNIPPER_A1",
+			"MOB_GOD_GHOST_PIRATE_A1",
+			"MOB_GOD_GHOST_COMMANDER_A1",
+			"MOB_GOD_GHOST_SPECTER_A1",
+			"MOB_GOD_GHOST_WRECK_A1",
+			"MOB_GOD_GHOST_GLUTTONY_A1",
+			"MOB_GOD_GHOST_BEAST_A1",
+			"MOB_GOD_GHOST_CURSE_A1",
+			"MOB_GOD_GHOST_MARAUDER_A2",
+			"MOB_GOD_GHOST_SEIREN_A2",
+			"MOB_GOD_GHOST_KINGNIPPER_A2",
+			"MOB_GOD_GHOST_PIRATE_A2",
+			"MOB_GOD_GHOST_COMMANDER_A2",
+			"MOB_GOD_GHOST_SPECTER_A2",
+			"MOB_GOD_GHOST_WRECK_A2",
+			"MOB_GOD_GHOST_GLUTTONY_A2",
+			"MOB_GOD_GHOST_BEAST_A2",
+			"MOB_GOD_GHOST_CURSE_A2",
+			"MOB_GOD_GHOST_MARAUDER_A3",
+			"MOB_GOD_GHOST_SEIREN_A3",
+			"MOB_GOD_GHOST_KINGNIPPER_A3",
+			"MOB_GOD_GHOST_PIRATE_A3",
+			"MOB_GOD_GHOST_COMMANDER_A3",
+			"MOB_GOD_GHOST_SPECTER_A3",
+			"MOB_GOD_GHOST_WRECK_A3",
+			"MOB_GOD_GHOST_GLUTTONY_A3",
+			"MOB_GOD_GHOST_BEAST_A3",
+			"MOB_GOD_GHOST_CURSE_A3",
+			"MOB_GOD_GHOST_MARAUDER_A4",
+			"MOB_GOD_GHOST_SEIREN_A4",
+			"MOB_GOD_GHOST_KINGNIPPER_A4",
+			"MOB_GOD_GHOST_PIRATE_A4",
+			"MOB_GOD_GHOST_COMMANDER_A4",
+			"MOB_GOD_GHOST_SPECTER_A4",
+			"MOB_GOD_GHOST_WRECK_A4",
+			"MOB_GOD_GHOST_GLUTTONY_A4",
+			"MOB_GOD_GHOST_BEAST_A4",
+			"MOB_GOD_GHOST_CURSE_A4",
+			"MOB_GOD_GHOST_UNDINE_A1",
+			"MOB_GOD_GHOST_UNDINE_A2",
+			"MOB_GOD_GHOST_UNDINE_A3",
+			"MOB_GOD_GHOST_UNDINE_A4"
+		],
+		"KillCount": 200
+	},
+	{
+		"Codename": "QNO_FW_GS2_002",
+		"MaxCompletions": 1,
+		"MinLevel": 91,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MANAGER",
+		"EndNpcCodename": "NPC_KT_MANAGER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_GS2_002_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_GS2_002_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_GS2_002_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_GS2_002_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_GS2_002_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_GS2_002_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_GS2_002_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 901000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1750,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_GHOST_MARAUDER_A1",
+			"MOB_GOD_GHOST_MARAUDER_A2",
+			"MOB_GOD_GHOST_MARAUDER_A3",
+			"MOB_GOD_GHOST_MARAUDER_A4"
+		],
+		"KillCount": 35
+	},
+	{
+		"Codename": "QNO_FW_GS2_003",
+		"MaxCompletions": 1,
+		"MinLevel": 91,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SPECIAL",
+		"EndNpcCodename": "NPC_KT_SPECIAL",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_GS2_003_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_GS2_003_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_GS2_003_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_GS2_003_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_GS2_003_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_GS2_003_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_GS2_003_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 901000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1750,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_GHOST_SEIREN_A1",
+			"MOB_GOD_GHOST_SEIREN_A2",
+			"MOB_GOD_GHOST_SEIREN_A3",
+			"MOB_GOD_GHOST_SEIREN_A4"
+		],
+		"KillCount": 35
+	},
+	{
+		"Codename": "QNO_FW_GS2_004",
+		"MaxCompletions": 1,
+		"MinLevel": 91,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SOLDIER_WE1",
+		"EndNpcCodename": "NPC_KT_SOLDIER_WE1",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_GS2_004_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_GS2_004_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_GS2_004_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_GS2_004_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_GS2_004_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_GS2_004_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_GS2_004_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 772000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1500,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_GHOST_KINGNIPPER_A1",
+			"MOB_GOD_GHOST_KINGNIPPER_A2",
+			"MOB_GOD_GHOST_KINGNIPPER_A3",
+			"MOB_GOD_GHOST_KINGNIPPER_A4"
+		],
+		"KillCount": 30
+	},
+	{
+		"Codename": "QNO_FW_GS2_005",
+		"MaxCompletions": 1,
+		"MinLevel": 91,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_WAREHOUSE",
+		"EndNpcCodename": "NPC_KT_WAREHOUSE",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_GS2_005_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_GS2_005_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_GS2_005_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_GS2_005_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_GS2_005_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_GS2_005_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_GS2_005_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 360000,
+		"RewardGold": 0,
+		"RewardSkillExp": 700,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_GHOST_PIRATE_A1",
+			"MOB_GOD_GHOST_PIRATE_A2",
+			"MOB_GOD_GHOST_PIRATE_A3",
+			"MOB_GOD_GHOST_PIRATE_A4"
+		],
+		"KillCount": 14
+	},
+	{
+		"Codename": "QNO_FW_GS2_006",
+		"MaxCompletions": 1,
+		"MinLevel": 91,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SOLDIER_EA2",
+		"EndNpcCodename": "NPC_KT_SOLDIER_EA2",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_GS2_006_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_GS2_006_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_GS2_006_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_GS2_006_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_GS2_006_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_GS2_006_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_GS2_006_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 772000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1500,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_GHOST_COMMANDER_A1",
+			"MOB_GOD_GHOST_COMMANDER_A2",
+			"MOB_GOD_GHOST_COMMANDER_A3",
+			"MOB_GOD_GHOST_COMMANDER_A4"
+		],
+		"KillCount": 30
+	},
+	{
+		"Codename": "QNO_FW_GS2_007",
+		"MaxCompletions": 1,
+		"MinLevel": 91,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_GS2_007_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_GS2_007_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_GS2_007_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_GS2_007_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_GS2_007_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_GS2_007_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_GS2_007_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 515000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1000,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_GHOST_SPECTER_A1",
+			"MOB_GOD_GHOST_SPECTER_A2",
+			"MOB_GOD_GHOST_SPECTER_A3",
+			"MOB_GOD_GHOST_SPECTER_A4"
+		],
+		"KillCount": 20
+	},
+	{
+		"Codename": "QNO_FW_GS2_008",
+		"MaxCompletions": 1,
+		"MinLevel": 91,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_GS2_008_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_GS2_008_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_GS2_008_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_GS2_008_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_GS2_008_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_GS2_008_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_GS2_008_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 515000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1000,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_GHOST_WRECK_A1",
+			"MOB_GOD_GHOST_WRECK_A2",
+			"MOB_GOD_GHOST_WRECK_A3",
+			"MOB_GOD_GHOST_WRECK_A4"
+		],
+		"KillCount": 20
+	},
+	{
+		"Codename": "QNO_FW_GS2_009",
+		"MaxCompletions": 1,
+		"MinLevel": 91,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_ACCESSORY",
+		"EndNpcCodename": "NPC_KT_ACCESSORY",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_GS2_009_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_GS2_009_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_GS2_009_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_GS2_009_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_GS2_009_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_GS2_009_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_GS2_009_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 901000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1750,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_GS2_009_1",
+		"CollectCount": 35,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_GHOST_MARAUDER_A1",
+				"MOB_GOD_GHOST_MARAUDER_A2",
+				"MOB_GOD_GHOST_MARAUDER_A3",
+				"MOB_GOD_GHOST_MARAUDER_A4"
+			],
+			"ChancePercent": 100.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_GS2_010",
+		"MaxCompletions": 1,
+		"MinLevel": 91,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_ARMOR",
+		"EndNpcCodename": "NPC_KT_ARMOR",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_GS2_010_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_GS2_010_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_GS2_010_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_GS2_010_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_GS2_010_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_GS2_010_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_GS2_010_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 901000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1500,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_GS2_010_1",
+		"CollectCount": 30,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_GHOST_KINGNIPPER_A1",
+				"MOB_GOD_GHOST_KINGNIPPER_A2",
+				"MOB_GOD_GHOST_KINGNIPPER_A3",
+				"MOB_GOD_GHOST_KINGNIPPER_A4"
+			],
+			"ChancePercent": 100.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RB1_002",
+		"MaxCompletions": 1,
+		"MinLevel": 35,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_CH_GENARAL",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_002_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_002_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_002_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_002_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_002_05",
+		"RequiredQuests": [],
+		"RewardExp": 1100,
+		"RewardGold": 0,
+		"RewardSkillExp": 500,
+		"RewardItems": [],
+		"Objective": 0
+	},
+	{
+		"Codename": "QNO_FW_RB1_003",
+		"MaxCompletions": 1,
+		"MinLevel": 35,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_DESIGNER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_003_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_003_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_003_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_003_04",
+		"InventoryFullSymbol": "SN_TALK_QNO_FW_RB1_003_05",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_003_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_002"
+		],
+		"RewardExp": 1100,
+		"RewardGold": 0,
+		"RewardSkillExp": 500,
+		"RewardItems": [],
+		"Objective": 4,
+		"DeliveryItems": [
+			{
+				"ItemCodename": "ITEM_QNO_FW_RB1_003_1",
+				"Count": 1
+			}
+		]
+	},
+	{
+		"Codename": "QNO_FW_RB1_004",
+		"MaxCompletions": 1,
+		"MinLevel": 35,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_DESIGNER",
+		"EndNpcCodename": "NPC_KT_DESIGNER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_004_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_004_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_004_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_004_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_004_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB1_004_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_003"
+		],
+		"RewardExp": 27600,
+		"RewardGold": 0,
+		"RewardSkillExp": 30000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RB1_004_1",
+		"CollectCount": 60,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_TOGUI_TOGUI_A1",
+				"MOB_GOD_TOGUI_TOGUI_A2"
+			],
+			"ChancePercent": 10.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RB1_005",
+		"MaxCompletions": 1,
+		"MinLevel": 35,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_DESIGNER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_005_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_005_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_005_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_005_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_005_05",
+		"RequiredQuests": [
+			"QNO_FW_RB1_004"
+		],
+		"RewardExp": 1100,
+		"RewardGold": 0,
+		"RewardSkillExp": 500,
+		"RewardItems": [],
+		"Objective": 0
+	},
+	{
+		"Codename": "QNO_FW_RB1_006",
+		"MaxCompletions": 1,
+		"MinLevel": 35,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_006_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_006_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_006_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_006_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_006_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB1_006_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_005"
+		],
+		"RewardExp": 9200,
+		"RewardGold": 0,
+		"RewardSkillExp": 10000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RB1_006_1",
+		"CollectCount": 80,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_TOGUI_TOGUIMAGIC_A1",
+				"MOB_GOD_TOGUI_TOGUIMAGIC_A2"
+			],
+			"ChancePercent": 50.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RB1_007",
+		"MaxCompletions": 1,
+		"MinLevel": 35,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_CH_SHAMAN",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_007_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_007_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_007_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_007_04",
+		"InventoryFullSymbol": "SN_TALK_QNO_FW_RB1_007_05",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_007_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_006"
+		],
+		"RewardExp": 1100,
+		"RewardGold": 0,
+		"RewardSkillExp": 500,
+		"RewardItems": [],
+		"Objective": 4,
+		"DeliveryItems": [
+			{
+				"ItemCodename": "ITEM_QNO_FW_RB1_007_1",
+				"Count": 1
+			}
+		]
+	},
+	{
+		"Codename": "QNO_FW_RB1_008",
+		"MaxCompletions": 1,
+		"MinLevel": 35,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_CH_SHAMAN",
+		"EndNpcCodename": "NPC_CH_SHAMAN",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_008_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_008_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_008_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_008_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_008_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB1_008_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_007"
+		],
+		"RewardExp": 9200,
+		"RewardGold": 0,
+		"RewardSkillExp": 10000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RB1_008_1",
+		"CollectCount": 20,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_TOGUI_TOGUISOLDIER_A1",
+				"MOB_GOD_TOGUI_TOGUISOLDIER_A2"
+			],
+			"ChancePercent": 15.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RB1_009",
+		"MaxCompletions": 1,
+		"MinLevel": 35,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_CH_SHAMAN",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_009_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_009_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_009_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_009_04",
+		"InventoryFullSymbol": "SN_TALK_QNO_FW_RB1_009_05",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_009_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_008"
+		],
+		"RewardExp": 1100,
+		"RewardGold": 0,
+		"RewardSkillExp": 500,
+		"RewardItems": [],
+		"Objective": 4,
+		"DeliveryItems": [
+			{
+				"ItemCodename": "ITEM_QNO_FW_RB1_009_1",
+				"Count": 1
+			}
+		]
+	},
+	{
+		"Codename": "QNO_FW_RB1_010",
+		"MaxCompletions": 1,
+		"MinLevel": 35,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_010_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_010_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_010_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_010_04",
+		"InventoryFullSymbol": "SN_TALK_QNO_FW_RB1_010_07",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_010_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB1_010_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_009"
+		],
+		"RewardExp": 3200,
+		"RewardGold": 0,
+		"RewardSkillExp": 3500,
+		"RewardItems": [],
+		"RewardSelectionCount": 1,
+		"RewardChoices": [
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_BLADE_06_B_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_BOW_06_B_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_SPEAR_06_B_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_SWORD_06_B_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_TBLADE_06_B_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_AXE_06_B_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_CROSSBOW_06_B_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_DAGGER_06_B_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_DARKSTAFF_06_B_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_HARP_06_B_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_STAFF_06_B_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_SWORD_06_B_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_TSTAFF_06_B_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_TSWORD_06_B_RARE",
+						"Count": 1
+					}
+				]
+			}
+		],
+		"RewardChoiceCheckCountry": true,
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUIDOLL_A1",
+			"MOB_GOD_TOGUI_TOGUIDOLL_A2"
+		],
+		"KillCount": 150
+	},
+	{
+		"Codename": "QNO_FW_RB1_011",
+		"MaxCompletions": 1,
+		"MinLevel": 51,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_011_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_011_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_011_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_011_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_011_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB1_011_06",
+		"RequiredQuests": [],
+		"RewardExp": 9620,
+		"RewardGold": 0,
+		"RewardSkillExp": 3500,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RB1_011_1",
+		"CollectCount": 100,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_TOGUI_TOGUIDOLL_B1",
+				"MOB_GOD_TOGUI_TOGUIDOLL_B2"
+			],
+			"ChancePercent": 50.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RB1_012",
+		"MaxCompletions": 1,
+		"MinLevel": 51,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_CH_SHAMAN",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_012_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_012_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_012_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_012_04",
+		"InventoryFullSymbol": "SN_TALK_QNO_FW_RB1_012_05",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_012_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_011"
+		],
+		"RewardExp": 8420,
+		"RewardGold": 0,
+		"RewardSkillExp": 500,
+		"RewardItems": [],
+		"Objective": 4,
+		"DeliveryItems": [
+			{
+				"ItemCodename": "ITEM_QNO_FW_RB1_012_1",
+				"Count": 100
+			}
+		]
+	},
+	{
+		"Codename": "QNO_FW_RB1_013",
+		"MaxCompletions": 1,
+		"MinLevel": 51,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_CH_SHAMAN",
+		"EndNpcCodename": "NPC_CH_SHAMAN",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_013_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_013_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_013_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_013_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_013_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB1_013_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_012"
+		],
+		"RewardExp": 27500,
+		"RewardGold": 0,
+		"RewardSkillExp": 12500,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RB1_013_1",
+		"CollectCount": 100,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_TOGUI_TOGUIMAGIC_B1",
+				"MOB_GOD_TOGUI_TOGUIMAGIC_B2"
+			],
+			"ChancePercent": 50.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RB1_014",
+		"MaxCompletions": 1,
+		"MinLevel": 51,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_CH_SHAMAN",
+		"EndNpcCodename": "NPC_CH_SHAMAN",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_014_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_014_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_014_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_014_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_014_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB1_014_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_013"
+		],
+		"RewardExp": 19200,
+		"RewardGold": 0,
+		"RewardSkillExp": 7000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RB1_014_1",
+		"CollectCount": 100,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_TOGUI_TOGUISTRONG_B1",
+				"MOB_GOD_TOGUI_TOGUISTRONG_B2"
+			],
+			"ChancePercent": 80.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RB1_015",
+		"MaxCompletions": 1,
+		"MinLevel": 51,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_CH_SHAMAN",
+		"EndNpcCodename": "NPC_CH_SHAMAN",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_015_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_015_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_015_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_015_04",
+		"InventoryFullSymbol": "SN_TALK_QNO_FW_RB1_015_07",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_015_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB1_015_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_014"
+		],
+		"RewardExp": 19200,
+		"RewardGold": 0,
+		"RewardSkillExp": 7000,
+		"RewardItems": [],
+		"RewardSelectionCount": 1,
+		"RewardChoices": [
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_BLADE_07_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_BOW_07_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_SPEAR_07_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_SWORD_07_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_TBLADE_07_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_AXE_07_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_CROSSBOW_07_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_DAGGER_07_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_DARKSTAFF_07_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_HARP_07_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_STAFF_07_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_SWORD_07_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_TSTAFF_07_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_TSWORD_07_A_RARE",
+						"Count": 1
+					}
+				]
+			}
+		],
+		"RewardChoiceCheckCountry": true,
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RB1_015_1",
+		"CollectCount": 100,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_TOGUI_TOGUISOLDIER_B1",
+				"MOB_GOD_TOGUI_TOGUISOLDIER_B2"
+			],
+			"ChancePercent": 80.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RB1_016",
+		"MaxCompletions": 1,
+		"MinLevel": 61,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_016_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_016_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_016_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_016_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_016_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB1_016_06",
+		"RequiredQuests": [],
+		"RewardExp": 50800,
+		"RewardGold": 0,
+		"RewardSkillExp": 40000,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUI_C1",
+			"MOB_GOD_TOGUI_TOGUI_C2"
+		],
+		"KillCount": 500
+	},
+	{
+		"Codename": "QNO_FW_RB1_017",
+		"MaxCompletions": 1,
+		"MinLevel": 61,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_017_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_017_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_017_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_017_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_017_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB1_017_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_016"
+		],
+		"RewardExp": 19800,
+		"RewardGold": 0,
+		"RewardSkillExp": 16000,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUIBOOM_C1",
+			"MOB_GOD_TOGUI_TOGUIBOOM_C2"
+		],
+		"KillCount": 180
+	},
+	{
+		"Codename": "QNO_FW_RB1_018",
+		"MaxCompletions": 1,
+		"MinLevel": 61,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_019_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_019_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_019_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_019_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_019_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB1_019_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_017"
+		],
+		"RewardExp": 17500,
+		"RewardGold": 0,
+		"RewardSkillExp": 14000,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUIMAGIC_C1",
+			"MOB_GOD_TOGUI_TOGUIMAGIC_C2"
+		],
+		"KillCount": 160
+	},
+	{
+		"Codename": "QNO_FW_RB1_019",
+		"MaxCompletions": 1,
+		"MinLevel": 61,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_018_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_018_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_018_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_018_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_018_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB1_018_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_018"
+		],
+		"RewardExp": 12250,
+		"RewardGold": 0,
+		"RewardSkillExp": 10000,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUISTRONG_C1",
+			"MOB_GOD_TOGUI_TOGUISTRONG_C2"
+		],
+		"KillCount": 120
+	},
+	{
+		"Codename": "QNO_FW_RB1_020",
+		"MaxCompletions": 1,
+		"MinLevel": 61,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_020_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_020_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_020_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_020_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_020_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB1_020_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_019"
+		],
+		"RewardExp": 12250,
+		"RewardGold": 0,
+		"RewardSkillExp": 10000,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUISOLDIER_C1",
+			"MOB_GOD_TOGUI_TOGUISOLDIER_C2"
+		],
+		"KillCount": 120
+	},
+	{
+		"Codename": "QNO_FW_RB1_021",
+		"MaxCompletions": 1,
+		"MinLevel": 61,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_021_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_021_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_021_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_021_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_021_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB1_021_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_020"
+		],
+		"RewardExp": 30800,
+		"RewardGold": 0,
+		"RewardSkillExp": 40000,
+		"RewardItems": [],
+		"Objective": 3,
+		"Objectives": [
+			{
+				"ContentsSymbol": "SN_CON_QNO_FW_RB1_021_1",
+				"Objective": 2,
+				"KillMonsterCodenames": [
+					"MOB_GOD_TOGUI_TOGUIGENERAL_C1",
+					"MOB_GOD_TOGUI_TOGUIGENERAL_C2"
+				],
+				"KillCount": 8
+			},
+			{
+				"ContentsSymbol": "SN_CON_QNO_FW_RB1_021_2",
+				"Objective": 2,
+				"KillMonsterCodenames": [
+					"MOB_GOD_TOGUI_TOGUICAPTAIN_C1",
+					"MOB_GOD_TOGUI_TOGUICAPTAIN_C2"
+				],
+				"KillCount": 8
+			}
+		]
+	},
+	{
+		"Codename": "QNO_FW_RB1_022",
+		"MaxCompletions": 1,
+		"MinLevel": 61,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB1_022_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB1_022_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB1_022_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB1_022_04",
+		"InventoryFullSymbol": "SN_TALK_QNO_FW_RB1_022_07",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB1_022_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB1_022_06",
+		"RequiredQuests": [
+			"QNO_FW_RB1_021"
+		],
+		"RewardExp": 61600,
+		"RewardGold": 0,
+		"RewardSkillExp": 50000,
+		"RewardItems": [],
+		"RewardSelectionCount": 1,
+		"RewardChoices": [
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_BLADE_08_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_BOW_08_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_SPEAR_08_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_SWORD_08_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_CH_TBLADE_08_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_AXE_08_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_CROSSBOW_08_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_DAGGER_08_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_DARKSTAFF_08_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_HARP_08_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_STAFF_08_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_SWORD_08_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_TSTAFF_08_A_RARE",
+						"Count": 1
+					}
+				]
+			},
+			{
+				"TitleSymbol": "",
+				"Items": [
+					{
+						"ItemCodename": "ITEM_EU_TSWORD_08_A_RARE",
+						"Count": 1
+					}
+				]
+			}
+		],
+		"RewardChoiceCheckCountry": true,
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUIELDER_C1",
+			"MOB_GOD_TOGUI_TOGUIELDER_C2"
+		],
+		"KillCount": 1
+	},
+	{
+		"Codename": "QNO_FW_RB2_001",
+		"MaxCompletions": 1,
+		"MinLevel": 61,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SOLDIER_EM1",
+		"EndNpcCodename": "NPC_KT_SOLDIER_EM1",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_001_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_001_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_001_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_001_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_001_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_001_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_001_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 291600,
+		"RewardGold": 0,
+		"RewardSkillExp": 17500,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUI_C1",
+			"MOB_GOD_TOGUI_TOGUICRAZY_C1",
+			"MOB_GOD_TOGUI_TOGUIBOOM_C1",
+			"MOB_GOD_TOGUI_TOGUIMAGIC_C1",
+			"MOB_GOD_TOGUI_TOGUISTRONG_C1",
+			"MOB_GOD_TOGUI_TOGUISOLDIER_C1",
+			"MOB_GOD_TOGUI_TOGUIDOLL_C1",
+			"MOB_GOD_TOGUI_TOGUIGENERAL_C1",
+			"MOB_GOD_TOGUI_TOGUICAPTAIN_C1",
+			"MOB_GOD_TOGUI_TOGUI_C2",
+			"MOB_GOD_TOGUI_TOGUICRAZY_C2",
+			"MOB_GOD_TOGUI_TOGUIBOOM_C2",
+			"MOB_GOD_TOGUI_TOGUIMAGIC_C2",
+			"MOB_GOD_TOGUI_TOGUISTRONG_C2",
+			"MOB_GOD_TOGUI_TOGUISOLDIER_C2",
+			"MOB_GOD_TOGUI_TOGUIDOLL_C2",
+			"MOB_GOD_TOGUI_TOGUIGENERAL_C2",
+			"MOB_GOD_TOGUI_TOGUICAPTAIN_C2",
+			"MOB_GOD_TOGUI_TOGUIELDER_C1",
+			"MOB_GOD_TOGUI_TOGUIELDER_C2"
+		],
+		"KillCount": 350
+	},
+	{
+		"Codename": "QNO_FW_RB2_002",
+		"MaxCompletions": 1,
+		"MinLevel": 61,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SOLDIER_EM2",
+		"EndNpcCodename": "NPC_KT_SOLDIER_EM2",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_002_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_002_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_002_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_002_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_002_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_002_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_002_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 250000,
+		"RewardGold": 0,
+		"RewardSkillExp": 15000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RB2_002_1",
+		"CollectCount": 100,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_TOGUI_TOGUI_C1",
+				"MOB_GOD_TOGUI_TOGUICRAZY_C1",
+				"MOB_GOD_TOGUI_TOGUIBOOM_C1",
+				"MOB_GOD_TOGUI_TOGUIMAGIC_C1",
+				"MOB_GOD_TOGUI_TOGUISTRONG_C1",
+				"MOB_GOD_TOGUI_TOGUISOLDIER_C1",
+				"MOB_GOD_TOGUI_TOGUIDOLL_C1",
+				"MOB_GOD_TOGUI_TOGUIGENERAL_C1",
+				"MOB_GOD_TOGUI_TOGUICAPTAIN_C1",
+				"MOB_GOD_TOGUI_TOGUI_C2",
+				"MOB_GOD_TOGUI_TOGUICRAZY_C2",
+				"MOB_GOD_TOGUI_TOGUIBOOM_C2",
+				"MOB_GOD_TOGUI_TOGUIMAGIC_C2",
+				"MOB_GOD_TOGUI_TOGUISTRONG_C2",
+				"MOB_GOD_TOGUI_TOGUISOLDIER_C2",
+				"MOB_GOD_TOGUI_TOGUIDOLL_C2",
+				"MOB_GOD_TOGUI_TOGUIGENERAL_C2",
+				"MOB_GOD_TOGUI_TOGUICAPTAIN_C2",
+				"MOB_GOD_TOGUI_TOGUIELDER_C1",
+				"MOB_GOD_TOGUI_TOGUIELDER_C2"
+			],
+			"ChancePercent": 30.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RB2_003",
+		"MaxCompletions": 1,
+		"MinLevel": 35,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SOLDIER_EA2",
+		"EndNpcCodename": "NPC_KT_SOLDIER_EA2",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_003_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_003_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_003_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_003_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_003_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_003_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_003_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 131000,
+		"RewardGold": 0,
+		"RewardSkillExp": 7000,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUI_A1",
+			"MOB_GOD_TOGUI_TOGUI_A2"
+		],
+		"KillCount": 140
+	},
+	{
+		"Codename": "QNO_FW_RB2_004",
+		"MaxCompletions": 1,
+		"MinLevel": 35,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_004_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_004_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_004_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_004_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_004_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_004_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_004_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 37600,
+		"RewardGold": 0,
+		"RewardSkillExp": 2000,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUICRAZY_A1",
+			"MOB_GOD_TOGUI_TOGUICRAZY_A2"
+		],
+		"KillCount": 40
+	},
+	{
+		"Codename": "QNO_FW_RB2_005",
+		"MaxCompletions": 1,
+		"MinLevel": 35,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_ACCESSORY",
+		"EndNpcCodename": "NPC_KT_ACCESSORY",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_005_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_005_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_005_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_005_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_005_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_005_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_005_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 42300,
+		"RewardGold": 0,
+		"RewardSkillExp": 2250,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUIBOOM_A1",
+			"MOB_GOD_TOGUI_TOGUIBOOM_A2"
+		],
+		"KillCount": 45
+	},
+	{
+		"Codename": "QNO_FW_RB2_006",
+		"MaxCompletions": 1,
+		"MinLevel": 51,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_WAREHOUSE",
+		"EndNpcCodename": "NPC_KT_WAREHOUSE",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_006_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_006_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_006_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_006_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_006_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_006_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_006_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 91000,
+		"RewardGold": 0,
+		"RewardSkillExp": 2000,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUIMAGIC_B1",
+			"MOB_GOD_TOGUI_TOGUIMAGIC_B2"
+		],
+		"KillCount": 40
+	},
+	{
+		"Codename": "QNO_FW_RB2_007",
+		"MaxCompletions": 1,
+		"MinLevel": 51,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SOLDIER_EA1",
+		"EndNpcCodename": "NPC_KT_SOLDIER_EA1",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_007_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_007_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_007_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_007_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_007_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_007_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_007_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 68300,
+		"RewardGold": 0,
+		"RewardSkillExp": 1500,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUISTRONG_B1",
+			"MOB_GOD_TOGUI_TOGUISTRONG_B2"
+		],
+		"KillCount": 30
+	},
+	{
+		"Codename": "QNO_FW_RB2_008",
+		"MaxCompletions": 1,
+		"MinLevel": 61,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SPECIAL",
+		"EndNpcCodename": "NPC_KT_SPECIAL",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_008_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_008_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_008_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_008_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_008_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_008_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_008_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 25000,
+		"RewardGold": 0,
+		"RewardSkillExp": 1500,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUISOLDIER_C1",
+			"MOB_GOD_TOGUI_TOGUISOLDIER_C2"
+		],
+		"KillCount": 30
+	},
+	{
+		"Codename": "QNO_FW_RB2_009",
+		"MaxCompletions": 1,
+		"MinLevel": 61,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SPECIAL",
+		"EndNpcCodename": "NPC_KT_SPECIAL",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_009_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_009_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_009_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_009_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_009_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_009_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_009_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 33300,
+		"RewardGold": 0,
+		"RewardSkillExp": 2000,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUIDOLL_C1",
+			"MOB_GOD_TOGUI_TOGUIDOLL_C2"
+		],
+		"KillCount": 40
+	},
+	{
+		"Codename": "QNO_FW_RB2_010",
+		"MaxCompletions": 1,
+		"MinLevel": 61,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SOLDIER_WE1",
+		"EndNpcCodename": "NPC_KT_SOLDIER_WE1",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_010_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_010_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_010_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_010_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_010_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_010_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_010_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 42000,
+		"RewardGold": 0,
+		"RewardSkillExp": 2500,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUIGENERAL_C1",
+			"MOB_GOD_TOGUI_TOGUIGENERAL_C2"
+		],
+		"KillCount": 2
+	},
+	{
+		"Codename": "QNO_FW_RB2_011",
+		"MaxCompletions": 1,
+		"MinLevel": 61,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SOLDIER_SO2",
+		"EndNpcCodename": "NPC_KT_SOLDIER_SO2",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_011_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_011_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_011_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_011_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_011_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_011_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_011_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 42000,
+		"RewardGold": 0,
+		"RewardSkillExp": 2500,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_TOGUI_TOGUICAPTAIN_C1",
+			"MOB_GOD_TOGUI_TOGUICAPTAIN_C2"
+		],
+		"KillCount": 2
+	},
+	{
+		"Codename": "QNO_FW_RB2_012",
+		"MaxCompletions": 1,
+		"MinLevel": 35,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SOLDIER_SO1",
+		"EndNpcCodename": "NPC_KT_SOLDIER_SO1",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_012_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_012_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_012_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_012_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_012_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_012_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_012_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 113000,
+		"RewardGold": 0,
+		"RewardSkillExp": 7000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RB2_012_1",
+		"CollectCount": 35,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_TOGUI_TOGUI_A1",
+				"MOB_GOD_TOGUI_TOGUI_A2"
+			],
+			"ChancePercent": 25.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RB2_013",
+		"MaxCompletions": 1,
+		"MinLevel": 35,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_POTION",
+		"EndNpcCodename": "NPC_KT_POTION",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_013_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_013_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_013_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_013_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_013_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_013_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_013_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 37600,
+		"RewardGold": 0,
+		"RewardSkillExp": 2000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RB2_013_1",
+		"CollectCount": 40,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_TOGUI_TOGUIMAGIC_A1",
+				"MOB_GOD_TOGUI_TOGUIMAGIC_A2"
+			],
+			"ChancePercent": 100.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RB2_014",
+		"MaxCompletions": 1,
+		"MinLevel": 35,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_ARMOR",
+		"EndNpcCodename": "NPC_KT_ARMOR",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_014_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_014_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_014_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_014_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_014_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_014_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_014_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 37600,
+		"RewardGold": 0,
+		"RewardSkillExp": 2000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RB2_014_1",
+		"CollectCount": 40,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_TOGUI_TOGUIDOLL_A1",
+				"MOB_GOD_TOGUI_TOGUIDOLL_A2"
+			],
+			"ChancePercent": 100.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RB2_015",
+		"MaxCompletions": 1,
+		"MinLevel": 51,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_ARMOR",
+		"EndNpcCodename": "NPC_KT_ARMOR",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_015_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_015_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_015_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_015_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_015_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_015_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_015_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 273000,
+		"RewardGold": 0,
+		"RewardSkillExp": 6000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RB2_015_1",
+		"CollectCount": 20,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_TOGUI_TOGUI_B1",
+				"MOB_GOD_TOGUI_TOGUI_B2"
+			],
+			"ChancePercent": 16.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RB2_016",
+		"MaxCompletions": 1,
+		"MinLevel": 51,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_SMITH",
+		"EndNpcCodename": "NPC_KT_SMITH",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_016_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_016_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_016_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_016_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_016_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_016_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_016_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 68300,
+		"RewardGold": 0,
+		"RewardSkillExp": 1500,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RB2_016_1",
+		"CollectCount": 10,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_TOGUI_TOGUISTRONG_B1",
+				"MOB_GOD_TOGUI_TOGUISTRONG_B2"
+			],
+			"ChancePercent": 33.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RB2_017",
+		"MaxCompletions": 1,
+		"MinLevel": 51,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_MINISTER",
+		"EndNpcCodename": "NPC_KT_MINISTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_017_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_017_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_017_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_017_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_017_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_017_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_017_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 91000,
+		"RewardGold": 0,
+		"RewardSkillExp": 2000,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RB2_017_1",
+		"CollectCount": 40,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_TOGUI_TOGUICRAZY_B1",
+				"MOB_GOD_TOGUI_TOGUICRAZY_B2"
+			],
+			"ChancePercent": 100.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RB2_018",
+		"MaxCompletions": 1,
+		"MinLevel": 61,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_KT_HORSE",
+		"EndNpcCodename": "NPC_KT_HORSE",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RB2_018_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RB2_018_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RB2_018_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RB2_018_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RB2_018_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RB2_018_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RB2_018_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 37500,
+		"RewardGold": 0,
+		"RewardSkillExp": 1500,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RB2_018_1",
+		"CollectCount": 30,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_TOGUI_TOGUIBOOM_C1",
+				"MOB_GOD_TOGUI_TOGUIBOOM_C2"
+			],
+			"ChancePercent": 100.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RS1_002",
+		"MaxCompletions": 1,
+		"MinLevel": 101,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_SD_M_AREA_SENMUTE",
+		"EndNpcCodename": "NPC_SD_M_AREA_LENENUNE",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RS1_002_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RS1_002_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RS1_002_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RS1_002_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RS1_002_05",
+		"RequiredQuests": [],
+		"RewardExp": 212000,
+		"RewardGold": 0,
+		"RewardSkillExp": 0,
+		"RewardSkillPoints": 100,
+		"RewardItems": [],
+		"Objective": 0
+	},
+	{
+		"Codename": "QNO_FW_RS1_003",
+		"MaxCompletions": 1,
+		"MinLevel": 101,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_SD_M_AREA_LENENUNE",
+		"EndNpcCodename": "NPC_SD_M_AREA_LENENUNE",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RS1_003_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RS1_003_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RS1_003_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RS1_003_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RS1_003_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RS1_003_06",
+		"RequiredQuests": [
+			"QNO_FW_RS1_002"
+		],
+		"RewardExp": 270700,
+		"RewardGold": 0,
+		"RewardSkillExp": 0,
+		"RewardSkillPoints": 500,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RS1_003_1",
+		"CollectCount": 50,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_GHOST_SEIREN_B1",
+				"MOB_GOD_GHOST_SEIREN_B2",
+				"MOB_GOD_GHOST_SEIREN_B3",
+				"MOB_GOD_GHOST_SEIREN_B4"
+			],
+			"ChancePercent": 30.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RS1_004",
+		"MaxCompletions": 1,
+		"MinLevel": 101,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_SD_M_AREA_LENENUNE",
+		"EndNpcCodename": "NPC_SD_M_AREA_LENENUNE",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RS1_004_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RS1_004_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RS1_004_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RS1_004_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RS1_004_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RS1_004_06",
+		"RequiredQuests": [
+			"QNO_FW_RS1_003"
+		],
+		"RewardExp": 270700,
+		"RewardGold": 0,
+		"RewardSkillExp": 0,
+		"RewardSkillPoints": 500,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RS1_004_1",
+		"CollectCount": 50,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_GHOST_PIRATE_B1",
+				"MOB_GOD_GHOST_PIRATE_B2",
+				"MOB_GOD_GHOST_PIRATE_B3",
+				"MOB_GOD_GHOST_PIRATE_B4"
+			],
+			"ChancePercent": 30.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RS1_005",
+		"MaxCompletions": 1,
+		"MinLevel": 101,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_SD_M_AREA_LENENUNE",
+		"EndNpcCodename": "NPC_SD_M_AREA_LENENUNE",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RS1_005_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RS1_005_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RS1_005_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RS1_005_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RS1_005_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RS1_005_06",
+		"RequiredQuests": [
+			"QNO_FW_RS1_004"
+		],
+		"RewardExp": 270700,
+		"RewardGold": 0,
+		"RewardSkillExp": 0,
+		"RewardSkillPoints": 500,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RS1_005_1",
+		"CollectCount": 50,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_GHOST_COMMANDER_B1",
+				"MOB_GOD_GHOST_COMMANDER_B2",
+				"MOB_GOD_GHOST_COMMANDER_B3",
+				"MOB_GOD_GHOST_COMMANDER_B4"
+			],
+			"ChancePercent": 30.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RS1_006",
+		"MaxCompletions": 1,
+		"MinLevel": 101,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_SD_M_AREA_LENENUNE",
+		"EndNpcCodename": "NPC_SD_M_AREA_LENENUNE",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RS1_006_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RS1_006_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RS1_006_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RS1_006_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RS1_006_05",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RS1_006_06",
+		"RequiredQuests": [
+			"QNO_FW_RS1_005"
+		],
+		"RewardExp": 63671500,
+		"RewardGold": 0,
+		"RewardSkillExp": 0,
+		"RewardSkillPoints": 1000,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_GHOST_UNDINE_B1",
+			"MOB_GOD_GHOST_UNDINE_B2",
+			"MOB_GOD_GHOST_UNDINE_B3",
+			"MOB_GOD_GHOST_UNDINE_B4"
+		],
+		"KillCount": 1
+	},
+	{
+		"Codename": "QNO_FW_RS2_001",
+		"MaxCompletions": 1,
+		"MinLevel": 101,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_SD_M_AREA_SENMUTE",
+		"EndNpcCodename": "NPC_SD_M_AREA_SENMUTE",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RS2_001_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RS2_001_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RS2_001_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RS2_001_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RS2_001_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RS2_001_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RS2_001_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 5260000,
+		"RewardGold": 0,
+		"RewardSkillExp": 0,
+		"RewardSkillPoints": 100,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RS2_001_1",
+		"CollectCount": 200,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_GHOST_MARAUDER_B1",
+				"MOB_GOD_GHOST_SEIREN_B1",
+				"MOB_GOD_GHOST_KINGNIPPER_B1",
+				"MOB_GOD_GHOST_PIRATE_B1",
+				"MOB_GOD_GHOST_COMMANDER_B1",
+				"MOB_GOD_GHOST_SPECTER_B1",
+				"MOB_GOD_GHOST_WRECK_B1",
+				"MOB_GOD_GHOST_GLUTTONY_B1",
+				"MOB_GOD_GHOST_BEAST_B1",
+				"MOB_GOD_GHOST_CURSE_B1",
+				"MOB_GOD_GHOST_MARAUDER_B2",
+				"MOB_GOD_GHOST_SEIREN_B2",
+				"MOB_GOD_GHOST_KINGNIPPER_B2",
+				"MOB_GOD_GHOST_PIRATE_B2",
+				"MOB_GOD_GHOST_COMMANDER_B2",
+				"MOB_GOD_GHOST_SPECTER_B2",
+				"MOB_GOD_GHOST_WRECK_B2",
+				"MOB_GOD_GHOST_GLUTTONY_B2",
+				"MOB_GOD_GHOST_BEAST_B2",
+				"MOB_GOD_GHOST_CURSE_B2",
+				"MOB_GOD_GHOST_MARAUDER_B3",
+				"MOB_GOD_GHOST_SEIREN_B3",
+				"MOB_GOD_GHOST_KINGNIPPER_B3",
+				"MOB_GOD_GHOST_PIRATE_B3",
+				"MOB_GOD_GHOST_COMMANDER_B3",
+				"MOB_GOD_GHOST_SPECTER_B3",
+				"MOB_GOD_GHOST_WRECK_B3",
+				"MOB_GOD_GHOST_GLUTTONY_B3",
+				"MOB_GOD_GHOST_BEAST_B3",
+				"MOB_GOD_GHOST_CURSE_B3",
+				"MOB_GOD_GHOST_MARAUDER_B4",
+				"MOB_GOD_GHOST_SEIREN_B4",
+				"MOB_GOD_GHOST_KINGNIPPER_B4",
+				"MOB_GOD_GHOST_PIRATE_B4",
+				"MOB_GOD_GHOST_COMMANDER_B4",
+				"MOB_GOD_GHOST_SPECTER_B4",
+				"MOB_GOD_GHOST_WRECK_B4",
+				"MOB_GOD_GHOST_GLUTTONY_B4",
+				"MOB_GOD_GHOST_BEAST_B4",
+				"MOB_GOD_GHOST_CURSE_B4",
+				"MOB_GOD_GHOST_UNDINE_B1",
+				"MOB_GOD_GHOST_UNDINE_B2",
+				"MOB_GOD_GHOST_UNDINE_B3",
+				"MOB_GOD_GHOST_UNDINE_B4"
+			],
+			"ChancePercent": 100.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RS2_002",
+		"MaxCompletions": 1,
+		"MinLevel": 101,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_SD_M_AREA_SMITH",
+		"EndNpcCodename": "NPC_SD_M_AREA_SMITH",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RS2_002_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RS2_002_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RS2_002_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RS2_002_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RS2_002_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RS2_002_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RS2_002_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 1316770,
+		"RewardGold": 0,
+		"RewardSkillExp": 0,
+		"RewardSkillPoints": 100,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_GHOST_CURSE_B1",
+			"MOB_GOD_GHOST_CURSE_B2",
+			"MOB_GOD_GHOST_CURSE_B3",
+			"MOB_GOD_GHOST_CURSE_B4"
+		],
+		"KillCount": 1
+	},
+	{
+		"Codename": "QNO_FW_RS2_003",
+		"MaxCompletions": 1,
+		"MinLevel": 101,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_SD_M_AREA_LENENUNE",
+		"EndNpcCodename": "NPC_SD_M_AREA_LENENUNE",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RS2_003_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RS2_003_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RS2_003_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RS2_003_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RS2_003_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RS2_003_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RS2_003_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 1316770,
+		"RewardGold": 0,
+		"RewardSkillExp": 0,
+		"RewardSkillPoints": 100,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_GHOST_GLUTTONY_B1",
+			"MOB_GOD_GHOST_GLUTTONY_B2",
+			"MOB_GOD_GHOST_GLUTTONY_B3",
+			"MOB_GOD_GHOST_GLUTTONY_B4"
+		],
+		"KillCount": 1
+	},
+	{
+		"Codename": "QNO_FW_RS2_004",
+		"MaxCompletions": 1,
+		"MinLevel": 101,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_SD_M_AREA_AHHA",
+		"EndNpcCodename": "NPC_SD_M_AREA_AHHA",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RS2_004_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RS2_004_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RS2_004_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RS2_004_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RS2_004_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RS2_004_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RS2_004_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 1316770,
+		"RewardGold": 0,
+		"RewardSkillExp": 0,
+		"RewardSkillPoints": 100,
+		"RewardItems": [],
+		"Objective": 2,
+		"KillMonsterCodenames": [
+			"MOB_GOD_GHOST_BEAST_B1",
+			"MOB_GOD_GHOST_BEAST_B2",
+			"MOB_GOD_GHOST_BEAST_B3",
+			"MOB_GOD_GHOST_BEAST_B4"
+		],
+		"KillCount": 1
+	},
+	{
+		"Codename": "QNO_FW_RS2_005",
+		"MaxCompletions": 1,
+		"MinLevel": 101,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_SD_M_AREA_HUNTER",
+		"EndNpcCodename": "NPC_SD_M_AREA_HUNTER",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RS2_005_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RS2_005_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RS2_005_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RS2_005_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RS2_005_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RS2_005_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RS2_005_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 921000,
+		"RewardGold": 0,
+		"RewardSkillExp": 0,
+		"RewardSkillPoints": 100,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RS2_005_1",
+		"CollectCount": 35,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_GHOST_SEIREN_B1",
+				"MOB_GOD_GHOST_SEIREN_B2",
+				"MOB_GOD_GHOST_SEIREN_B3",
+				"MOB_GOD_GHOST_SEIREN_B4"
+			],
+			"ChancePercent": 100.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RS2_006",
+		"MaxCompletions": 1,
+		"MinLevel": 101,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_SD_T_AREA_SMITH",
+		"EndNpcCodename": "NPC_SD_T_AREA_SMITH",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RS2_006_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RS2_006_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RS2_006_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RS2_006_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RS2_006_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RS2_006_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RS2_006_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 368000,
+		"RewardGold": 0,
+		"RewardSkillExp": 0,
+		"RewardSkillPoints": 100,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RS2_006_1",
+		"CollectCount": 14,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_GHOST_PIRATE_B1",
+				"MOB_GOD_GHOST_PIRATE_B2",
+				"MOB_GOD_GHOST_PIRATE_B3",
+				"MOB_GOD_GHOST_PIRATE_B4"
+			],
+			"ChancePercent": 100.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RS2_007",
+		"MaxCompletions": 1,
+		"MinLevel": 101,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_SD_M_AREA_SMITH",
+		"EndNpcCodename": "NPC_SD_M_AREA_SMITH",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RS2_007_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RS2_007_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RS2_007_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RS2_007_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RS2_007_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RS2_007_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RS2_007_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 790000,
+		"RewardGold": 0,
+		"RewardSkillExp": 0,
+		"RewardSkillPoints": 100,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RS2_007_1",
+		"CollectCount": 30,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_GHOST_COMMANDER_B1",
+				"MOB_GOD_GHOST_COMMANDER_B2",
+				"MOB_GOD_GHOST_COMMANDER_B3",
+				"MOB_GOD_GHOST_COMMANDER_B4"
+			],
+			"ChancePercent": 100.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RS2_008",
+		"MaxCompletions": 1,
+		"MinLevel": 101,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_SD_M_AREA_SPECIAL",
+		"EndNpcCodename": "NPC_SD_M_AREA_SPECIAL",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RS2_008_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RS2_008_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RS2_008_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RS2_008_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RS2_008_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RS2_008_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RS2_008_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 790000,
+		"RewardGold": 0,
+		"RewardSkillExp": 0,
+		"RewardSkillPoints": 100,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RS2_008_1",
+		"CollectCount": 10,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_GHOST_COMMANDER_B1",
+				"MOB_GOD_GHOST_COMMANDER_B2",
+				"MOB_GOD_GHOST_COMMANDER_B3",
+				"MOB_GOD_GHOST_COMMANDER_B4"
+			],
+			"ChancePercent": 33.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RS2_009",
+		"MaxCompletions": 1,
+		"MinLevel": 101,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_SD_M_AREA_MERCHANT",
+		"EndNpcCodename": "NPC_SD_M_AREA_MERCHANT",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RS2_009_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RS2_009_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RS2_009_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RS2_009_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RS2_009_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RS2_009_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RS2_009_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 526000,
+		"RewardGold": 0,
+		"RewardSkillExp": 0,
+		"RewardSkillPoints": 100,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RS2_009_1",
+		"CollectCount": 1,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_GHOST_SPECTER_B1",
+				"MOB_GOD_GHOST_SPECTER_B2",
+				"MOB_GOD_GHOST_SPECTER_B3",
+				"MOB_GOD_GHOST_SPECTER_B4"
+			],
+			"ChancePercent": 5.0
+		}
+	},
+	{
+		"Codename": "QNO_FW_RS2_010",
+		"MaxCompletions": 1,
+		"MinLevel": 101,
+		"KindByte": 1,
+		"DivideType": 5,
+		"StartNpcCodename": "NPC_SD_M_AREA_LENENUNE",
+		"EndNpcCodename": "NPC_SD_M_AREA_LENENUNE",
+		"OfferPromptSymbol": "SN_TALK_QNO_FW_RS2_010_01",
+		"AcceptResponseSymbol": "SN_TALK_QNO_FW_RS2_010_02",
+		"DenyResponseSymbol": "SN_TALK_QNO_FW_RS2_010_03",
+		"NotAchievedSymbol": "SN_TALK_QNO_FW_RS2_010_04",
+		"CompletePromptSymbol": "SN_TALK_QNO_FW_RS2_010_06",
+		"AchievedNowSymbol": "SN_TALK_QNO_FW_RS2_010_07",
+		"CountLimitSymbol": "SN_TALK_QNO_FW_RS2_010_05",
+		"RequiredQuests": [],
+		"DailyReset": true,
+		"RewardExp": 526000,
+		"RewardGold": 0,
+		"RewardSkillExp": 0,
+		"RewardSkillPoints": 100,
+		"RewardItems": [],
+		"Objective": 1,
+		"CollectItemCodename": "ITEM_QNO_FW_RS2_010_1",
+		"CollectCount": 10,
+		"MonsterDrop": {
+			"MonsterCodenames": [
+				"MOB_GOD_GHOST_WRECK_B1",
+				"MOB_GOD_GHOST_WRECK_B2",
+				"MOB_GOD_GHOST_WRECK_B3",
+				"MOB_GOD_GHOST_WRECK_B4"
+			],
+			"ChancePercent": 50.0
+		}
+	}
+]

@@ -8,12 +8,11 @@ asset owner. Runtime metadata contains a URL rather than raw payload bytes.
 
 ===========================================================================
 */
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { MAPM_TILES_PER_AXIS } from "../constants.mjs";
 import { publishTerrainLightmap } from "../assets/copyTerrainLightmaps.mjs";
 import { parseJmxMapTerrainTexture } from "../jmx/JMXVMAPT1001.mjs";
-import { toGameRelative, toHex16 } from "../paths.mjs";
+import { buildGameTree, extractedGamePath } from "../../../lib/gameTree.mjs";
+import { toHex16 } from "../paths.mjs";
 
 /*
 ================
@@ -26,8 +25,6 @@ publisher owns those bytes and their public representation.
 export async function readJmxMapTerrainTextureSector(
 	sectorX,
 	sectorY,
-	sourceExtractedRoot,
-	sourceGameRoot,
 	area
 ) {
 	assertSectorByte( sectorX, "sectorX" );
@@ -36,15 +33,15 @@ export async function readJmxMapTerrainTextureSector(
 		throw new TypeError( "area must be a non-empty world asset namespace" );
 	}
 
-	const sourcePath = path.join( sourceExtractedRoot, "Map_extracted", String( sectorY ), `${sectorX}.t` );
-	const parsed = parseJmxMapTerrainTexture( await readFile( sourcePath ), sourcePath );
+	const gamePath = `Map/${sectorY}/${sectorX}.t`;
+	const parsed = parseJmxMapTerrainTexture( buildGameTree().read( gamePath ), gamePath );
 	const lightmapPublicPath = await publishTerrainLightmap( area, sectorX, sectorY, parsed.embeddedTexturePayload );
 
 	return {
 		sectorId: toHex16( (sectorY << 8) | sectorX ),
 		sectorX,
 		sectorY,
-		sourcePath: toGameRelative( sourcePath, sourceGameRoot ),
+		sourcePath: extractedGamePath( gamePath ),
 		signature: parsed.signature,
 		byteLength: parsed.byteLength,
 		consumedBytes: parsed.consumedBytes,

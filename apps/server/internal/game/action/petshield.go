@@ -9,7 +9,9 @@ tick expires/publishes them; normal hit doors consume them before HP debit.
 package action
 
 import (
+	"cmp"
 	"encoding/binary"
+	"slices"
 	"strings"
 	"sync"
 
@@ -23,6 +25,8 @@ import (
 
 const petShieldOpcode uint16 = 0x3FB2
 const petShieldDuration int64 = 5000
+const petShieldBurstPercent = 8
+const petShieldBurstTargets = 5
 const petShieldPartyRange = 200.0 // 20m, matching the expansion's game-unit scale.
 const petShieldBurstRange = 80.0  // 8m around each protected player and bear.
 
@@ -41,11 +45,13 @@ type petShield struct {
 	name             string
 	amount, maxHP    uint32
 	until, publishAt int64
-	burst            bool
+	burst            *[petShieldBurstTargets]uint32
+	hunt             bool
 }
 type petShieldStore struct {
 	sync.Mutex
-	rows map[petShieldKey]petShield
+	rows     map[petShieldKey]petShield
+	huntRows map[petShieldKey]petShield
 }
 
 /*
@@ -53,18 +59,25 @@ type petShieldStore struct {
 petShieldFrame
 
 Fixed 21-byte port frame: recipient, absorption HP, reference max HP, remaining
-milliseconds, caster and flags (bit0 = expiry explosion). No native opcode changes.
+milliseconds, caster and flags (bit0 = expiry explosion, bit1 = Blood Hunt). No native opcode changes.
 ================
 */
 func petShieldFrame(s petShield, now int64, explode bool) wire.Frame {
 	p := binary.LittleEndian.AppendUint32(nil, s.key.gid)
 	p = binary.LittleEndian.AppendUint32(p, s.amount)
 	p = binary.LittleEndian.AppendUint32(p, s.maxHP)
-	p = binary.LittleEndian.AppendUint32(p, uint32(max(int64(0), s.until-now)))
+	duration := petShieldDuration
+	if s.hunt {
+		duration = wolfHuntShieldMs
+	}
+	p = binary.LittleEndian.AppendUint32(p, frameRemainingMs(s.until, now, duration))
 	p = binary.LittleEndian.AppendUint32(p, s.source.gid)
 	flags := byte(0)
 	if explode {
 		flags = 1
+	}
+	if s.hunt {
+		flags = 2
 	}
 	p = append(p, flags)
 	return wire.Frame{Opcode: petShieldOpcode, Payload: p}
@@ -79,7 +92,10 @@ Replacing a shield never stacks absorption or detonates the old shield.
 ================
 */
 func (rt *Runtime) castPetShield(division string, owner, snapshot *enterworld.Character, pet *domain.CharacterCOS, skill companion.SkillDef, now int64) OpResult {
-	if rt.inTown(division, snapshot) {
+	if !rt.petShieldRecipientAllowed(division, snapshot) {
+		return petTrainingReceipt("Iron Hide cannot be cast here.")
+	}
+	if rt.inTown(division, snapshot) && rt.sookRun(division, snapshot) == nil {
 		return petTrainingReceipt("Iron Hide cannot be cast in town.")
 	}
 	mods := companion.ModifiersFor(pet)
@@ -112,9 +128,14 @@ func (rt *Runtime) castPetShield(division string, owner, snapshot *enterworld.Ch
 		return petTrainingReceipt("The shield could not be cast.")
 	}
 	source := petOwnerKey{division: division, name: owner.Name, gid: pet.GID}
+	// Each recipient burst draws from the same cast’s target budget.
+	var burst *[petShieldBurstTargets]uint32
+	if skill.Option == 3 {
+		burst = new([petShieldBurstTargets]uint32)
+	}
 	var shields []petShield
 	if shieldMaxHP > 0 {
-		shields = append(shields, petShield{key: petShieldKey{division, pet.GID}, source: source, maxHP: shieldMaxHP, burst: skill.Option == 3})
+		shields = append(shields, petShield{key: petShieldKey{division, pet.GID}, source: source, maxHP: shieldMaxHP, burst: burst})
 	}
 	from := rt.liveSpawn(simulation.WorldKey(division, snapshot.Name), snapshot, now)
 	members := map[uint32]bool{enterworld.ObjectIDForCharacter(snapshot): true}
@@ -128,7 +149,9 @@ func (rt *Runtime) castPetShield(division string, owner, snapshot *enterworld.Ch
 		if gid == enterworld.ObjectIDForCharacter(snapshot) {
 			member = snapshot
 		}
-		if member == nil || !enterworld.CharacterAlive(member) || !rt.petExpansionAllowed(member, pet) || rt.inTown(division, member) {
+		if member == nil || !enterworld.CharacterAlive(member) || !rt.petShieldRecipientAllowed(division, member) ||
+			domain.CharacterWorldInstance(member) != domain.CharacterWorldInstance(snapshot) ||
+			(rt.inTown(division, member) && rt.sookRun(division, member) == nil) {
 			continue
 		}
 		at := rt.liveSpawn(simulation.WorldKey(division, member.Name), member, now)
@@ -140,7 +163,7 @@ func (rt *Runtime) castPetShield(division string, owner, snapshot *enterworld.Ch
 			continue
 		}
 		maxHP, _, _, _ := keeperVitalsFrom(member, stats, nil)
-		shields = append(shields, petShield{key: petShieldKey{division, gid}, source: source, name: member.Name, maxHP: uint32(maxHP), burst: skill.Option == 3})
+		shields = append(shields, petShield{key: petShieldKey{division, gid}, source: source, name: member.Name, maxHP: uint32(maxHP), burst: burst})
 	}
 	public := []wire.Frame{{
 		Opcode:  wire.OpActionEmote,
@@ -183,15 +206,19 @@ func (rt *Runtime) absorbPetShield(division string, gid, damage uint32, now int6
 	rt.petShields.Lock()
 	defer rt.petShields.Unlock()
 	key := petShieldKey{division, gid}
-	s, ok := rt.petShields.rows[key]
-	if !ok || s.until <= now {
-		return damage
+	// Spend Blood Hunt first so Iron Hide keeps its own expiry and burst.
+	for _, rows := range []map[petShieldKey]petShield{rt.petShields.huntRows, rt.petShields.rows} {
+		s, exists := rows[key]
+		if !exists || s.until <= now || s.amount == 0 || damage == 0 {
+			continue
+		}
+		absorbed := min(damage, s.amount)
+		s.amount -= absorbed
+		damage -= absorbed
+		s.publishAt = 0
+		rows[key] = s
 	}
-	absorbed := min(damage, s.amount)
-	s.amount -= absorbed
-	s.publishAt = 0
-	rt.petShields.rows[key] = s
-	return damage - absorbed
+	return damage
 }
 
 /*
@@ -199,44 +226,68 @@ func (rt *Runtime) absorbPetShield(division string, gid, damage uint32, now int6
 advancePetShields
 
 No independent timers. Revalidate the caster and recipient before expiry damage;
-death, logout, unsummon, town/instance entry cancel without detonating.
+death, logout, unsummon and departure from eligible combat cancel the shield.
 ================
 */
 func (rt *Runtime) advancePetShields(now int64) []simulation.DivisionFrames {
 	rt.petShields.Lock()
 	var due []petShield
-	for key, s := range rt.petShields.rows {
-		if s.publishAt <= now || s.until <= now {
-			due = append(due, s)
-			s.publishAt = now + 500
-			rt.petShields.rows[key] = s
+	for _, rows := range []map[petShieldKey]petShield{rt.petShields.rows, rt.petShields.huntRows} {
+		for key, s := range rows {
+			if s.publishAt <= now || s.until <= now {
+				due = append(due, s)
+				s.publishAt = now + 500
+				rows[key] = s
+			}
 		}
 	}
 	rt.petShields.Unlock()
+	slices.SortFunc(due, func(a, b petShield) int {
+		if order := cmp.Compare(a.key.division, b.key.division); order != 0 {
+			return order
+		}
+		if order := cmp.Compare(a.key.gid, b.key.gid); order != 0 {
+			return order
+		}
+		if a.hunt == b.hunt {
+			return 0
+		}
+		if a.hunt {
+			return 1
+		}
+		return -1
+	})
 	var out []simulation.DivisionFrames
 	for _, s := range due {
 		unlock := rt.lockDivision(s.key.division)
 		// A cast/hit may have changed this row while we waited for its division.
 		rt.petShields.Lock()
-		current, exists := rt.petShields.rows[s.key]
+		rows := rt.petShields.rows
+		if s.hunt {
+			rows = rt.petShields.huntRows
+		}
+		current, exists := rows[s.key]
 		rt.petShields.Unlock()
 		if !exists {
 			unlock()
 			continue
 		}
 		s = current
-		owner := rt.characterSnapshot(s.key.division, rt.findCharacter(s.key.division, s.source.name))
-		valid := owner != nil && enterworld.CharacterAlive(owner) && !rt.inTown(s.key.division, owner)
-		if valid {
+		owner := rt.characterSnapshotCompanionAdmitted(s.key.division, rt.findCharacter(s.key.division, s.source.name), nil)
+		valid := owner != nil && enterworld.CharacterAlive(owner) && rt.petShieldRecipientAllowed(s.key.division, owner) &&
+			(rt.sookRun(s.key.division, owner) != nil || !rt.inTown(s.key.division, owner))
+		if valid && !s.hunt {
 			pet := owner.CompanionByGID(s.source.gid)
 			session := rt.petSessionFor(s.key.division, owner.Name, s.source.gid)
-			valid = pet != nil && pet.Summoned && pet.CurrentHP > 0 && session != nil && session.ready && rt.petExpansionAllowed(owner, pet)
+			valid = pet != nil && pet.Summoned && pet.CurrentHP > 0 && session != nil && session.ready
 		}
 		var recipient *enterworld.Character
 		if valid && s.name != "" {
-			recipient = rt.characterSnapshot(s.key.division, rt.findCharacter(s.key.division, s.name))
+			recipient = rt.characterSnapshotCompanionAdmitted(s.key.division, rt.findCharacter(s.key.division, s.name), nil)
 			valid = recipient != nil && enterworld.CharacterAlive(recipient) &&
-				rt.petExpansionAllowed(recipient, owner.CompanionByGID(s.source.gid)) && !rt.inTown(s.key.division, recipient)
+				rt.petShieldRecipientAllowed(s.key.division, recipient) &&
+				domain.CharacterWorldInstance(recipient) == domain.CharacterWorldInstance(owner) &&
+				(rt.sookRun(s.key.division, recipient) != nil || !rt.inTown(s.key.division, recipient))
 		}
 		if valid && recipient != nil && recipient.Name != owner.Name {
 			_, valid = rt.auraParty(s.key.division, owner)[s.key.gid]
@@ -247,10 +298,10 @@ func (rt *Runtime) advancePetShields(now int64) []simulation.DivisionFrames {
 			valid = samePlaneAdjacent(a, b)
 		}
 		expired := now >= s.until
-		explode := valid && expired && s.burst && s.amount > 0
+		explode := valid && expired && s.burst != nil && s.amount > 0
 		if expired || !valid || s.amount == 0 {
 			rt.petShields.Lock()
-			delete(rt.petShields.rows, s.key)
+			delete(rows, s.key)
 			rt.petShields.Unlock()
 			remaining := s.amount
 			s.amount = 0
@@ -260,7 +311,7 @@ func (rt *Runtime) advancePetShields(now int64) []simulation.DivisionFrames {
 				if recipient != nil {
 					at = rt.liveSpawn(simulation.WorldKey(s.key.division, recipient.Name), recipient, now)
 				}
-				out = append(out, rt.burstPetShield(s, owner, at, remaining/2, now)...)
+				out = append(out, rt.burstPetShield(s, owner, at, uint32(uint64(remaining)*petShieldBurstPercent/100), now)...)
 			}
 		}
 		out = append(out, simulation.DivisionFrames{DivisionID: s.key.division, SourceGID: s.key.gid, Frames: simFrames([]wire.Frame{petShieldFrame(s, now, explode)})})
@@ -301,12 +352,23 @@ func (rt *Runtime) burstPetShield(s petShield, owner *enterworld.Character, at s
 	}
 	var out []simulation.DivisionFrames
 	for _, mob := range rt.Monsters.CombatCandidatesInPopulation(s.key.division, lease, at, petShieldBurstRange, now, false) {
+		// The burst's victims come from the population, not an order (#2080).
+		if rt.companionMonsterRefusal(s.key.division, owner, pet, mob, now) != 0 {
+			continue
+		}
+		alreadyHit := slices.Contains(s.burst[:], mob.Gid)
+		free := slices.Index(s.burst[:], 0)
+		if !alreadyHit && free < 0 {
+			continue
+		}
 		formula := combat.Result{Damage: min(damage, wire.MaxSkillActionDamage), ResultFlags: 1}
-		hit, ok := rt.commitCompanionCreditedMonsterHit(s.key.division, liveOwner, owner, row, mob, formula, "pet-shield-burst", now)
+		hit, ok := rt.commitCompanionCreditedMonsterHit(s.key.division, liveOwner, owner, s.source.gid, row, mob, formula, "pet-shield-burst", now)
 		if !ok {
 			continue
 		}
-		rt.commitSkillHostility(s.key.division, s.source.gid, mob.Gid, row, hit.impacts, now)
+		if !alreadyHit {
+			s.burst[free] = mob.Gid
+		}
 		public := []wire.Frame{wire.SkillPulseFrame(s.key.gid, row.ID, []wire.SkillAreaTarget{{GID: mob.Gid, Impacts: []wire.SkillCastTargetImpact{committedSkillImpact(formula, hit.impacts[0])}}})}
 		result := rt.creditedHitResult(s.key.division, mob, hit, public, now)
 		out = append(out, simulation.DivisionFrames{DivisionID: s.key.division, SourceGID: s.key.gid, Frames: simFrames(result.Broadcast)})
@@ -327,8 +389,9 @@ petShieldRecipientAllowed
 Hit-time exclusion without reading character storage inside its write door.
 ================
 */
-func (rt *Runtime) petShieldRecipientAllowed(c *enterworld.Character) bool {
-	return rt.AttackPetExpansion && !rt.inFreeBattle(c) && !wearsJobSuit(c, rt.deps.ItemReferences()) && domain.CharacterWorldInstance(c) == domain.DefaultWorldInstance
+func (rt *Runtime) petShieldRecipientAllowed(division string, c *enterworld.Character) bool {
+	return rt.AttackPetExpansion && !rt.inFreeBattle(c) && !wearsJobSuit(c, rt.deps.ItemReferences()) &&
+		(domain.CharacterWorldInstance(c) == domain.DefaultWorldInstance || rt.sookRun(division, c) != nil)
 }
 
 /*
@@ -342,10 +405,12 @@ The next tick publishes zero; a disconnected party recipient cannot burst.
 func (rt *Runtime) retirePetShields(division, name string) {
 	rt.petShields.Lock()
 	defer rt.petShields.Unlock()
-	for key, shield := range rt.petShields.rows {
-		if key.division == division && (strings.EqualFold(shield.name, name) || strings.EqualFold(shield.source.name, name)) {
-			shield.amount, shield.publishAt, shield.burst = 0, 0, false
-			rt.petShields.rows[key] = shield
+	for _, rows := range []map[petShieldKey]petShield{rt.petShields.rows, rt.petShields.huntRows} {
+		for key, shield := range rows {
+			if key.division == division && (strings.EqualFold(shield.name, name) || strings.EqualFold(shield.source.name, name)) {
+				shield.amount, shield.publishAt, shield.burst = 0, 0, nil
+				rows[key] = shield
+			}
 		}
 	}
 }

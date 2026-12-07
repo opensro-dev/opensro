@@ -35,6 +35,12 @@ const (
 	// after the skill generically (basicattack.go; the server accepts exactly 1),
 	// so the flag needs nothing from this owner. Any byte is admissible here.
 	statusCastContinueColumn = continueBasicAttackColumn
+	// tagKnockback is kb {chance, distance}. Among the damage-free rows
+	// only the fortress shock bomb (SKILL_FORT_SHOCK_BOMB) authors it,
+	// beside its stun: the record's displacement roll is the attack's.
+	tagKnockback = 0x6b62
+	// tagKnockdown is ko {victim-level rank, chance}.
+	tagKnockdown = 0x6b6f
 )
 
 /*
@@ -108,6 +114,7 @@ func compileSkillStatusCast(fields []string, row SkillRow) (SkillThreat, bool) {
 				threat.Present, threat.Flat, threat.Percent = true, op.Arguments[0], op.Arguments[1]
 			}
 		case tagReqi: // row.Reqi; admitted before dispatch
+		case tagKnockback: // row.Knockback (noteParameterIndex); the release rolls it per victim
 		case tagGetv: // caster getv modifiers (WIMD, WIRU, RPDU, RPTU) read at cast
 			if _, known := SkillParameterFromKey(op.Arguments[0]); !known {
 				return SkillThreat{}, false

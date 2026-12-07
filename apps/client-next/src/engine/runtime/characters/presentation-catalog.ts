@@ -36,14 +36,18 @@ import { skillSoundRoots } from "@/engine/foundation/animation/sound-selectors";
 import { animationMetadata, type AnimationMetadata } from "@/engine/foundation/animation/animation-metadata";
 import type { CharacterActor } from "@/engine/contracts/character";
 import type {
+	ClipFacts,
 	DeathModel,
 	DropModel,
 	ItemPresentation,
 	LinkedRide,
 	Resource,
+	FortressFlagModel,
 	SecondaryModel,
 	SoundRule
 } from "./internal/presentation-contract";
+import { effectProgramModel } from "@/engine/foundation/assets/effect-programs";
+import { decodeFortressFlagPlacements } from "@/engine/foundation/gameplay/fortress-flags";
 
 /*
 ================
@@ -74,6 +78,29 @@ One fetched manifest, as the resource owner's poll returns it.
 export interface PublishedResult {
 	readonly path: string;
 	readonly buffer: ArrayBuffer;
+}
+
+/*
+================
+clipFacts
+
+A body's clip facts (ClipFacts), from its validated clip list. Each
+choice is the one actor-motion.ts made by scanning the list every frame.
+================
+*/
+export function clipFacts( clips: readonly string[] ): ClipFacts {
+	const names: ReadonlySet<string> = new Set( clips );
+	return {
+		names,
+		fallback: names.has( "stand" ) ? "stand" : clips[0] ?? "",
+		quickDeath: names.has( "deathquick" ) ? "deathquick" : names.has( "downdie" ) ? "downdie" : "death",
+		deathLoop: names.has( "deathLoop" ) ? "deathLoop" : names.has( "deathloop" ) ? "deathloop" : "death",
+		loopsDeath: names.has( "deathLoop" ) || names.has( "deathloop" ),
+		sitting: names.has( "sit" ) ? "sit" : "charselect-state14",
+		sitDown: names.has( "sitdown" ) ? "sitdown" : "charselect-state13",
+		standUp: names.has( "standup" ) ? "standup" : "charselect-state15",
+		hit: names.has( "hit1" ) ? "hit1" : names.has( "hit" ) ? "hit" : ""
+	};
 }
 
 /*
@@ -111,14 +138,13 @@ function admitSecondaryModel( row: Partial<Resource> ): SecondaryModel {
 	const model: SecondaryModel = {
 		glb: row.glb,
 		clips: row.clips,
+		clipFacts: clipFacts( row.clips ),
 		animationStates: row.animationStates ? animationMetadata( row.animationStates ) : undefined,
 		ambientParticles: modelAmbientParticles( row.particleModifiers ),
 		animationParticles: particles,
 		animationParticlePaths: [
 			...new Set(
-				particles.flatMap( set =>
-					set.particles.map( p => "/assets/effects/programs.json#" + encodeURIComponent( p.effectPath ) )
-				)
+				particles.flatMap( set => set.particles.map( p => effectProgramModel( p.effectPath ) ) )
 			)
 		],
 		modifierBindings: modelAnimationBindings( row.animationBindings ),
@@ -211,10 +237,70 @@ function readTradeBandits( value: unknown ): ReadonlyMap<number, TradeBandit> {
 
 /*
 ================
+strIntUniqueModels
+
+The model a build-locked STR/INT copy of a field unique wears, keyed by the
+copy's reference id and holding its base's id. Port-only (SRO_STR_INT_UNIQUES):
+the copies are synthetic references, so the published NPC manifest has no row
+for them. The ids are the server's own, assigned in roster order
+(apps/server/internal/game/world/monster/strint_uniques.go); a copy the server
+publishes without a base row here would stream with no model.
+================
+*/
+const strIntUniqueModels: Readonly<Record<number, number>> = {
+	// Tiger Girl
+	5001000: 1954,
+	5001001: 1954,
+	// Cerberus
+	5001002: 5871,
+	5001003: 5871,
+	// Captain Ivy
+	5001004: 14778,
+	5001005: 14778,
+	// Uruchi
+	5001006: 1982,
+	5001007: 1982,
+	// Isyutaru
+	5001008: 2002,
+	5001009: 2002,
+	// Lord Yarkan
+	5001010: 3810,
+	5001011: 3810,
+	// Main Shaitan
+	5001012: 3875,
+	5001013: 3875
+} as const;
+
+/*
+================
+PRESENTATION_MANIFESTS
+
+Every catalogue manifest, in admission order. A catalogue built for a
+lone viewer subject admits only its demanded subset of these, still in
+this order (characters.ts viewerCatalogueDemand); completeness
+(manifest === manifests.length) then means the demanded set, which is
+what the body, equipment and viewer gates read.
+================
+*/
+export const PRESENTATION_MANIFESTS: readonly string[] = [
+	"/assets/char/roster.json",
+	"/assets/npc/manifest.json",
+	"/assets/data/missionPresentation.json",
+	"/assets/audio/effectsound.json",
+	"/assets/anim/manifest.json",
+	"/assets/itemdrop/manifest.json",
+	// The skill sound plane and the characterInfo plane, published apart from
+	// the 27,835-row skill catalogue the HUD owns (buildSkillDataAsset.mjs).
+	"/assets/data/skillAudioData.json",
+	"/assets/data/characterActionData.json"
+];
+
+/*
+================
 createPresentationCatalog
 ================
 */
-export function createPresentationCatalog( owners: CatalogOwners ) {
+export function createPresentationCatalog( owners: CatalogOwners, demanded?: readonly string[] ) {
 	const { resources, sounds, referenceAppearances } = owners;
 	const recoveryByCodename = new Map<string, number>();
 	const catalog = new Map<number, Resource>();
@@ -228,18 +314,12 @@ export function createPresentationCatalog( owners: CatalogOwners ) {
 	const animationStates = new Map<string, Record<string, AnimationMetadata>>(),
 		soundProfiles = new Map<string, string>();
 	let skillSounds = skillSoundRoots( [] );
-	const manifests = [
-		"/assets/char/roster.json",
-		"/assets/npc/manifest.json",
-		"/assets/data/missionPresentation.json",
-		"/assets/audio/effectsound.json",
-		"/assets/anim/manifest.json",
-		"/assets/itemdrop/manifest.json",
-		// The skill sound plane and the characterInfo plane, published apart from
-		// the 27,835-row skill catalogue the HUD owns (buildSkillDataAsset.mjs).
-		"/assets/data/skillAudioData.json",
-		"/assets/data/characterActionData.json"
-	];
+	const manifests = demanded ?
+		PRESENTATION_MANIFESTS.filter( path => demanded.includes( path ) ) :
+		PRESENTATION_MANIFESTS;
+	if ( demanded && manifests.length !== demanded.length ) {
+		throw new Error( "Catalogue demand names an unpublished manifest" );
+	}
 	const shadowSizes = new Map<number, number>();
 	const heights = new Map<string, number>(), heightFactors = new Map<string, number>();
 	const bloodEffects = new Map<string, readonly [string | null, string | null]>(),
@@ -252,6 +332,8 @@ export function createPresentationCatalog( owners: CatalogOwners ) {
 	// characterInfo death models: the dying codename -> the mesh 8E64F0 loads.
 	const deathModels = new Map<string, DeathModel>();
 	const boothModels = new Map<string, SecondaryModel>();
+	// force_addobject.txt's fortress crest banners by BSR (fortress-flags.ts).
+	const fortressFlags = new Map<string, FortressFlagModel>();
 	let manifest = 0;
 	return {
 		recoveryByCodename,
@@ -269,6 +351,7 @@ export function createPresentationCatalog( owners: CatalogOwners ) {
 		ridesByRider,
 		deathModels,
 		boothModels,
+		fortressFlags,
 		get dress() {
 			return dress;
 		},
@@ -375,7 +458,9 @@ export function createPresentationCatalog( owners: CatalogOwners ) {
 					nextProfiles = new Map( soundProfiles ),
 					nextMotionUrls = new Map( nativeMotionUrls );
 				const rows = Object.values( value.models ?? {} ).filter( row => row.refObjId !== undefined );
-				const nextRides = new Map( ridesByRider ), nextDeaths = new Map( deathModels );
+				const nextRides = new Map( ridesByRider ),
+					nextDeaths = new Map( deathModels ),
+					nextFlags = new Map( fortressFlags );
 				for (
 					const row of Object.values( value.models ?? {} ) as (Resource & {
 						kind?: string;
@@ -386,6 +471,13 @@ export function createPresentationCatalog( owners: CatalogOwners ) {
 						admitDeathModel( row, nextDeaths );
 						continue;
 					}
+					if ( row.kind === "fortress-flag" ) {
+						nextFlags.set( row.codename, {
+							resource: admitSecondaryModel( row ),
+							placements: decodeFortressFlagPlacements( (row as { placements?: unknown; }).placements )
+						} );
+						continue;
+					}
 					if ( row.kind !== "ride" ) continue;
 					if (
 						typeof row.glb !== "string" || !row.glb.startsWith( "/assets/npc/" ) ||
@@ -394,7 +486,7 @@ export function createPresentationCatalog( owners: CatalogOwners ) {
 						!Array.isArray( row.requiredBy ) || row.requiredBy.some( rider => typeof rider !== "string" )
 					) throw new Error( "Invalid linked ride" );
 					for ( const rider of row.requiredBy as string[] ) {
-						nextRides.set( rider, { glb: row.glb, clips: row.clips } );
+						nextRides.set( rider, { codename: row.codename, glb: row.glb, clips: row.clips } );
 					}
 				}
 				for ( const row of rows ) {
@@ -410,6 +502,9 @@ export function createPresentationCatalog( owners: CatalogOwners ) {
 						throw new Error( "Invalid character manifest" );
 					}
 				}
+				// The manifest's references share their BSR's clip list
+				// (joinModelResources), so they share its facts.
+				const factsByClips = new Map<readonly string[], ClipFacts>();
 				for ( const row of rows ) {
 					if (
 						row.materialKind !== undefined &&
@@ -426,17 +521,21 @@ export function createPresentationCatalog( owners: CatalogOwners ) {
 							))
 					) throw Error( "Invalid monster material variants" );
 					const staged = readStructureVisuals( row, modelAmbientParticles );
+					let facts = factsByClips.get( row.clips );
+					if ( !facts ) {
+						facts = clipFacts( row.clips );
+						factsByClips.set( row.clips, facts );
+					}
 					nextCatalog.set( row.refObjId, {
 						...row,
+						clipFacts: facts,
 						...(staged ? { structureVisuals: staged } : {}),
 						ambientParticles: modelAmbientParticles( row.particleModifiers ),
 						animationParticles: modelAnimationParticles( row.particleModifiers ),
 						animationParticlePaths: [
 							...new Set(
 								modelAnimationParticles( row.particleModifiers ).flatMap( s =>
-									s.particles.map( p =>
-										"/assets/effects/programs.json#" + encodeURIComponent( p.effectPath )
-									)
+									s.particles.map( p => effectProgramModel( p.effectPath ) )
 								)
 							)
 						],
@@ -444,6 +543,14 @@ export function createPresentationCatalog( owners: CatalogOwners ) {
 						modifierSelectors: modelModifierSets( row.modifierSets ),
 						animationStates: row.animationStates ? animationMetadata( row.animationStates ) : undefined
 					} );
+				}
+				const dhorseBase = nextCatalog.get( 3912 );
+				if ( dhorseBase ) {
+					for ( const id of [ 3913, 3914 ] as const ) {
+						if ( !nextCatalog.has( id ) ) {
+							nextCatalog.set( id, { ...dhorseBase, refObjId: id } );
+						}
+					}
 				}
 
 				if ( result.path === "/assets/anim/manifest.json" ) {
@@ -538,6 +645,7 @@ export function createPresentationCatalog( owners: CatalogOwners ) {
 				if ( value.dress ) {
 					validateEquipmentParticles( value.dress.specialGlows );
 					validateEquipmentParticles( value.dress.enchantSparks );
+					validateEquipmentParticles( value.dress.avatarEffects, true );
 					if (
 						value.dress.defaultWearLanguage !== undefined &&
 						(!Number.isInteger( value.dress.defaultWearLanguage ) ||
@@ -568,6 +676,15 @@ export function createPresentationCatalog( owners: CatalogOwners ) {
 							if ( entry.auxiliary ) auxiliaryEntries[id + body] = entry.auxiliary;
 						}
 					}
+					// Port-only (SRO_NASRUN, #4407): a costume names avatar records the
+					// catalog holds (visual-changes.ts).
+					const records = value.dress.equipment ?? {};
+					for ( const [skill, pieces] of Object.entries( value.dress.visualChanges ?? {} ) ) {
+						if (
+							!/^\d+$/.test( skill ) || !Array.isArray( pieces ) || !pieces.length ||
+							pieces.some( id => records[String( id )]?.avatarSlot === undefined )
+						) throw Error( "Invalid visual change" );
+					}
 					for (
 						const entry of [
 							...Object.values( value.dress.avatarAuxiliary ?? {} ),
@@ -580,6 +697,9 @@ export function createPresentationCatalog( owners: CatalogOwners ) {
 							entry.clips.some( clip => typeof clip !== "string" )
 						) throw Error( "Invalid auxiliary avatar" );
 						modelAmbientParticles( entry.particleModifiers );
+						modelAnimationParticles( entry.particleModifiers );
+						modelAnimationBindings( entry.animationBindings );
+						modelModifierSets( entry.modifierSets );
 					}
 					for (
 						const entries of [
@@ -702,6 +822,15 @@ export function createPresentationCatalog( owners: CatalogOwners ) {
 				heightFactors.clear();
 				for ( const [key, factor] of nextHeightFactors ) heightFactors.set( key, factor );
 				catalog.clear();
+				// Port-only (SRO_STR_INT_UNIQUES): a build-locked copy of a
+				// field unique is a synthetic reference the published NPC
+				// manifest has no row for, so it wears its base's model. The
+				// ids are the server's constants, assigned in roster order
+				// (apps/server/internal/game/world/monster/strint_uniques.go).
+				for ( const [copy, base] of Object.entries( strIntUniqueModels ) ) {
+					const row = nextCatalog.get( base );
+					if ( row ) nextCatalog.set( Number( copy ), { ...row, refObjId: Number( copy ) } );
+				}
 				for ( const [key, row] of nextCatalog ) catalog.set( key, row );
 				ridesByRider.clear();
 				for ( const [key, row] of nextRides ) ridesByRider.set( key, row );
@@ -709,6 +838,8 @@ export function createPresentationCatalog( owners: CatalogOwners ) {
 				for ( const [key, row] of nextDeaths ) deathModels.set( key, row );
 				boothModels.clear();
 				for ( const [key, row] of nextBooths ) boothModels.set( key, row );
+				fortressFlags.clear();
+				for ( const [key, row] of nextFlags ) fortressFlags.set( key, row );
 				animationStates.clear();
 				for ( const [key, row] of nextAnimations ) animationStates.set( key, row );
 				nativeMotionUrls.clear();

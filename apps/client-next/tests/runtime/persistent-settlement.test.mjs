@@ -71,6 +71,9 @@ function backend( t, hooks = {} ) {
 	t.mock.timers.enable( { apis: [ "setTimeout" ] } );
 	const rows = new Map();
 	const events = [];
+	// Caches opened through this storage, for has(): one shared cache
+	// serves every name, but a name exists only once opened.
+	const opened = new Set();
 	const cache = {
 		/*
 		================
@@ -127,10 +130,19 @@ function backend( t, hooks = {} ) {
 			open
 			================
 			*/
-			async open() {
-				events.push( [ "open" ] );
+			async open( name ) {
+				events.push( [ "open", name ] );
 				await hooks.open?.();
+				opened.add( name );
 				return cache;
+			},
+			/*
+			================
+			has
+			================
+			*/
+			async has( name ) {
+				return opened.has( name );
 			}
 		}
 	} );
@@ -228,7 +240,10 @@ test("a shared slow open and healthy burst produce every cache hit", async t => 
 		return store.read( ORIGIN, String( i ), BYTES.length );
 	} );
 	await settle();
-	assert.deepEqual( events, [ [ "open" ] ] );
+	// One shared open: each of the store's caches opened once, not once per read.
+	const names = events.map( ( [kind, name] ) => kind === "open" ? name : null );
+	assert.ok( names.length > 0 && names.every( name => typeof name === "string" ), "the reads opened no cache" );
+	assert.equal( new Set( names ).size, names.length, "a cache was opened once per read" );
 	opening.resolve();
 	await settle();
 	assert.equal( active, NATIVE_LIMIT );

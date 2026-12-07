@@ -13,11 +13,32 @@ import (
 	"time"
 
 	"opensro.online/server/internal/game/abnormal"
+	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
 )
+
+/*
+================
+TestManualRendRepeatDoesNotCancel
+================
+*/
+func TestManualRendRepeatDoesNotCancel(t *testing.T) {
+	rt, clock, c, mob := wolfFieldFixture(t, 1)
+	skill := learnPetBook(t, c, 4)
+	for range 2 {
+		rt.manualPetSkill(testDivision, c, c, c.ActiveCOS.GID, skill.ID, mob.Gid, clock.NowMs())
+		if c.ActiveCOS.Training.Queued != skill.ID {
+			t.Fatal("repeated manual cast cancelled Rend")
+		}
+		state := rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID)
+		if state.combat == nil || state.combat.target != mob.Gid {
+			t.Fatal("manual cast lost its attack target")
+		}
+	}
+}
 
 /*
 ================
@@ -43,6 +64,18 @@ func TestWolfHuntingHowlTargetsCooldownAndExpiry(t *testing.T) {
 			}
 			if (rt.EntryActionSpeed(testDivision, c.Name) < 100) != (tier >= 2) || (rt.EntryActionSpeed(testDivision, near.Name) < 100) != (tier == 3) || rt.EntryActionSpeed(testDivision, far.Name) != 100 {
 				t.Fatal("owner/party tier or range")
+			}
+			indicators := 0
+			for _, frame := range out.Broadcast {
+				if frame.Opcode == 0x3fbd {
+					indicators++
+					if len(frame.Payload) != 11 || frame.Payload[4] != tier || binary.LittleEndian.Uint32(frame.Payload[7:]) != 8000 {
+						t.Fatal("invalid owner howl indicator", frame.Payload)
+					}
+				}
+			}
+			if indicators != int(tier)-1 {
+				t.Fatal("howl indicator recipient count", indicators)
 			}
 			emotes := 0
 			for _, f := range out.Broadcast {
@@ -72,6 +105,11 @@ func TestWolfHuntingHowlTargetsCooldownAndExpiry(t *testing.T) {
 			rt.advanceWolfKit(step.key, clock.NowMs())
 			if rt.EntryActionSpeed(testDivision, c.Name) != 100 || rt.EntryActionSpeed(testDivision, near.Name) != 100 || len(rt.wolfHowls.rows) != 0 {
 				t.Fatal("expired howl remains")
+			}
+			for _, frame := range rt.wolfHowlFrames(testDivision, wolfHowl{members: map[uint32]string{enterworld.ObjectIDForCharacter(c): c.Name}}) {
+				if frame.Opcode == 0x3fbd && (frame.Payload[4] != 0 || binary.LittleEndian.Uint32(frame.Payload[7:]) != 0) {
+					t.Fatal("expired howl indicator remains", frame.Payload)
+				}
 			}
 		})
 	}
@@ -124,12 +162,22 @@ TestWolfMaximumHowlAppliesSixfoldRate
 func TestWolfMaximumHowlAppliesSixfoldRate(t *testing.T) {
 	rt, clock, c, _ := wolfFieldFixture(t, 1)
 	c.MissionInventory = nil
-	skill := learnPetBook(t, c, 3)
-	c.ActiveCOS.Training.Levels[skill.Index()] = 10
+	skill := learnPetBook(t, c, 3) // book III's only rank: +500%
 	rt.castWolfHowl(testDivision, c, c.ActiveCOS.GID, skill, clock.NowMs())
 	step, ok := rt.wolfCompanion(testDivision, c, c.ActiveCOS.GID, clock.NowMs())
 	if !ok || rt.petAttackSpeed(step) != 6 || rt.EntryActionSpeed(testDivision, c.Name) != float32(100.0/6) {
 		t.Fatal("maximum Howl did not reach +500% for wolf and owner")
+	}
+	if basic, cast := rt.wolfHowlActionMs(testDivision, c, 1200, true), rt.wolfHowlActionMs(testDivision, c, 1200, false); basic != 200 || cast != 1000 {
+		t.Fatal("basic and skill rates", basic, cast)
+	}
+	rows := rt.deps.SkillData().(staticSkillSource)
+	row := rows[2]
+	row.ActionCastingTimeMs = 1200
+	row.Codename = "SKILL_TEST_HOWL_CAST"
+	rt.prepareProjectileCast(testDivision, c, wire.SkillAction{ActionId: row.ID}, row, clock.NowMs(), 0)
+	if got := rt.pendingProjectileCasts[0].releaseAtMs - clock.NowMs(); got != 1001 {
+		t.Fatal("skill windup deadline", got)
 	}
 	peer := rt.companionPresentation(testDivision, step.state, c.ActiveCOS)
 	if peer == nil || peer.Row.Scale != float32(100.0/6) || rt.EntryCompanionActionSpeed(testDivision, c, c.ActiveCOS) != peer.Row.Scale {
@@ -154,7 +202,7 @@ func TestWolfHowlExpiryBroadcastsToRecipientViewers(t *testing.T) {
 	rt.castWolfHowl(testDivision, c, c.ActiveCOS.GID, skill, clock.NowMs())
 	clock.now = clock.now.Add(8 * time.Second)
 	key := petOwnerKey{division: testDivision, name: c.Name, gid: c.ActiveCOS.GID}
-	rt.advancePetInDivision(key, clock.NowMs())
+	rt.advancePetInDivision(key, rt.petSessionFor(key.division, key.name, key.gid), clock.NowMs())
 	seen := map[uint32]bool{}
 	for _, batch := range rt.drainMonsterLegRecipients() {
 		for _, frame := range batch.Frames {
@@ -176,58 +224,53 @@ func TestWolfHowlExpiryBroadcastsToRecipientViewers(t *testing.T) {
 
 /*
 ================
-TestWolfBloodscentStacksAreIndependentAndExpire
+TestWolfBloodscentRetargetAndExpiry
 ================
 */
-func TestWolfBloodscentStacksAreIndependentAndExpire(t *testing.T) {
-	for tier := uint8(1); tier <= 3; tier++ {
-		t.Run(fmt.Sprint(tier), func(t *testing.T) {
-			rt, clock, c, mob := wolfFieldFixture(t, 1)
-			skill := learnPetBook(t, c, 9+tier)
-			step, _ := rt.wolfCompanion(testDivision, c, c.ActiveCOS.GID, clock.NowMs())
-			rt.drainMonsterLegRecipients()
-			for range 12 {
-				rt.wolfKitAttack(step, 0, []uint32{mob.Gid, mob.Gid})
-			}
-			full := 0
-			for _, batch := range rt.drainMonsterLegRecipients() {
-				for _, f := range batch.Frames {
-					if f.Opcode == wire.OpActionEmote && string(f.Payload) == string(wolfEmoteFrame(c.ActiveCOS.GID, wolfEmoteBloodFull).Payload) {
-						full++
-					}
-				}
-			}
-			if full != 1 {
-				t.Fatalf("full-stack signals %d, want one at the cap", full)
-			}
-			for range 2 {
-				rt.wolfKitAttack(step, 1, []uint32{mob.Gid})
-			}
-			cap := wolfBloodCap(int(tier))
-			if step.state.wolf.blood[0] != cap || (step.state.wolf.blood[1] == 2) != (tier >= 2) {
-				t.Fatal("stack cap or owner tier", step.state.wolf.blood)
-			}
-			damage, crit := wolfDamageBonus(step, 0)
-			if damage != float64(cap)*skill.ValueAt(1) || (crit > 0) != (tier == 3) || crit > 5 {
-				t.Fatal("wrong stack bonuses", damage, crit)
-			}
-			writes := rt.wolfBloodWrites(testDivision, c)
-			if (len(writes) > 0) != (tier >= 2) {
-				t.Fatal("owner projection")
-			}
-			f := petSkillCounterFrame(step.state, c.ActiveCOS.GID)
-			if len(f.Payload) != 17 || f.Payload[10] != cap {
-				t.Fatal("stack wire snapshot", f.Payload)
-			}
-			step.nowMs += 6000
-			if damage, crit = wolfDamageBonus(step, 0); damage != 0 || crit != 0 {
-				t.Fatal("stack expiry")
-			}
-			rt.advanceWolfKit(step.key, step.nowMs)
-			if step.state.wolf.blood != [2]uint8{} {
-				t.Fatal("expired stack badge")
-			}
-		})
+func TestWolfBloodscentRetargetAndExpiry(t *testing.T) {
+	rt, clock, c, a := wolfFieldFixture(t, 1)
+	skill := learnPetBook(t, c, 12)
+	at := rt.LiveSpawnFor(testDivision, c)
+	at.X += 5
+	b := wolfSpawnAt(t, rt, c, at, clock.NowMs())
+	step, ok := rt.wolfCompanion(testDivision, c, c.ActiveCOS.GID, clock.NowMs())
+	if !ok {
+		t.Fatal("wolf ineligible")
+	}
+	mods := companion.ModifiersFor(step.pet)
+	for range 12 {
+		rt.wolfBloodAttack(step, wolfBloodPet, a.Gid)
+	}
+	rt.wolfBloodAttack(step, wolfBloodOwner, a.Gid)
+	if damage, crit := wolfBloodBonus(step, wolfBloodPet, a.Gid, mods); damage != 10*skill.ValueAt(1) || crit != 5 {
+		t.Fatal("full stacks", damage, crit)
+	}
+	if damage, _ := wolfBloodBonus(step, wolfBloodPet, b.Gid, mods); damage != 0 {
+		t.Fatal("secondary enemy inherited the bonus")
+	}
+	frame := petSkillCounterFrame(step.state, c.ActiveCOS.GID)
+	if frame.Payload[10] != 10 || frame.Payload[11] != 1 {
+		t.Fatal("independent stacks were not published", frame.Payload)
+	}
+	rt.HandleCosCommand(testDivision, c, petAttackOrder(c.ActiveCOS.GID, b.Gid))
+	rt.HandleCosCommand(testDivision, c, petAttackOrder(c.ActiveCOS.GID, a.Gid))
+	if step.state.wolf.blood[wolfBloodPet].count != 0 || step.state.wolf.blood[wolfBloodOwner].count != 1 {
+		t.Fatal("wolf order did not clear only the wolf's stacks")
+	}
+	stats := combat.Stats{PhysicalAttackMin: 100}
+	if boosted := wolfOwnerBloodStats(step, a.Gid, stats); boosted.PhysicalAttackMin <= 100 {
+		t.Fatal("owner attacks did not use Bloodscent")
+	}
+	if next := wolfOwnerBloodStats(step, b.Gid, stats); next.PhysicalAttackMin != 100 {
+		t.Fatal("owner bonus followed a target change")
+	}
+	if back := wolfOwnerBloodStats(step, a.Gid, stats); back.PhysicalAttackMin != 100 {
+		t.Fatal("owner regained previous stacks by switching back")
+	}
+	rt.wolfBloodAttack(step, wolfBloodPet, a.Gid)
+	rt.advanceWolfKit(step.key, step.nowMs+wolfBloodWindowMs)
+	if step.state.wolf.blood[wolfBloodPet].count != 0 {
+		t.Fatal("expired stacks remained")
 	}
 }
 
@@ -279,49 +322,15 @@ func TestWolfSavageRendRealCleaveAndBleed(t *testing.T) {
 
 /*
 ================
-TestWolfOwnerBloodscentChangesRealAttackDamage
+TestWolfRendBleedingKillWithoutChargingAttackPassives
 ================
 */
-func TestWolfOwnerBloodscentChangesRealAttackDamage(t *testing.T) {
-	damage := func(boost bool) uint32 {
-		rt, clock, c, _ := wolfFieldFixture(t, 1)
-		armed, _, _, _ := newCombatTestRuntime(t, 100000)
-		weapon, _ := armed.deps.ItemReferences().ItemRefByCodename("ITEM_CH_SWORD_01_A")
-		rt.deps.ItemReferences().(cosTestItemSource).staticItemSource[weapon.Codename] = weapon
-		if boost {
-			learnPetBook(t, c, 11)
-			step, _ := rt.wolfCompanion(testDivision, c, c.ActiveCOS.GID, clock.NowMs())
-			step.state.wolf.bloodBook, step.state.wolf.blood[1], step.state.wolf.bloodUntil[1] = 11, 8, clock.NowMs()+6000
-			rt.refreshWolfBlood(step, true)
-		}
-		at := rt.LiveSpawnFor(testDivision, c)
-		at.X += 3
-		mob := wolfSpawnAt(t, rt, c, at, clock.NowMs())
-		rt.HandleTargetInteract(testDivision, c, wire.BasicAttackEngage{TargetGid: mob.Gid}.Encode())
-		var dealt uint32
-		tickPetCombat(t, rt, clock, 100, func() bool {
-			live, _ := rt.Monsters.Get(testDivision, mob.Gid)
-			dealt = mob.CurrentHP - live.CurrentHP
-			return dealt > 0
-		})
-		return dealt
-	}
-	normal, boosted := damage(false), damage(true)
-	if boosted <= normal {
-		t.Fatal("owner's real attack ignored Bloodscent", normal, boosted)
-	}
-}
-
-/*
-================
-TestWolfRendBleedingKillDoesNotChargeHunt
-================
-*/
-func TestWolfRendBleedingKillDoesNotChargeHunt(t *testing.T) {
+func TestWolfRendBleedingKillWithoutChargingAttackPassives(t *testing.T) {
 	rt, clock, c, mob := wolfFieldFixture(t, 1)
 	rt.Monsters.SetAbnormalContext(monsterAbnormalContext{rt})
 	learnPetBook(t, c, 4)
-	learnPetBook(t, c, 13)
+	learnPetBook(t, c, 10)
+	learnPetBook(t, c, 15)
 	payload := binary.LittleEndian.AppendUint32(trainingCommand(c.ActiveCOS.GID, petTrainingUse, 4), mob.Gid)
 	rt.HandleCosCommand(testDivision, c, payload)
 	tickPetCombat(t, rt, clock, 100, func() bool { return !companion.RowReady(&c.ActiveCOS.Training, 1, clock.NowMs()) })
@@ -329,15 +338,19 @@ func TestWolfRendBleedingKillDoesNotChargeHunt(t *testing.T) {
 	live, _ := rt.Monsters.Get(testDivision, mob.Gid)
 	wolfWeaken(t, rt, live, 1)
 	step, _ := rt.wolfCompanion(testDivision, c, c.ActiveCOS.GID, clock.NowMs())
-	before, charges := step.state.wolfHits, step.state.wolf.huntHits
+	before, charges := step.state.wolfHits, step.state.wolf.blood[wolfBloodPet].count
 	clock.now = clock.now.Add(2100 * time.Millisecond)
 	rt.advanceMonsterAbnormal(testDivision, mob.Gid, clock.NowMs())
 	dead, _ := rt.Monsters.Get(testDivision, mob.Gid)
-	if dead.CurrentHP != 0 || step.state.wolf.huntHits != charges {
-		t.Fatal("bleed kill charged Blood Hunt", dead.CurrentHP, step.state.wolf.huntHits)
+	if dead.CurrentHP != 0 || step.state.wolf.blood[wolfBloodPet].count != charges {
+		t.Fatal("bleed kill charged Bloodscent", dead.CurrentHP, step.state.wolf.blood[wolfBloodPet].count)
 	}
 	if step.state.wolfHits != before {
 		t.Fatal("bleed kill charged an attack")
+	}
+	shield := rt.petShields.huntRows[petShieldKey{testDivision, enterworld.ObjectIDForCharacter(c)}]
+	if shield.amount != 1 || shield.until != clock.NowMs()+wolfHuntShieldMs {
+		t.Fatal("Rend bleed kill shield", shield)
 	}
 }
 
@@ -393,54 +406,5 @@ func TestWolfHowlAcceleratesRealAttackCadence(t *testing.T) {
 				t.Fatalf("Howl slowed attacks: normal=%d boosted=%d", normal, boosted)
 			}
 		})
-	}
-}
-
-/*
-================
-TestWolfBloodscentPublishesActualAttackStatsAndRestores
-================
-*/
-func TestWolfBloodscentPublishesActualAttackStatsAndRestores(t *testing.T) {
-	rt, clock, c, mob := wolfFieldFixture(t, 1)
-	armed, _, _, _ := newCombatTestRuntime(t, 100000)
-	weapon, _ := armed.deps.ItemReferences().ItemRefByCodename("ITEM_CH_SWORD_01_A")
-	rt.deps.ItemReferences().(cosTestItemSource).staticItemSource[weapon.Codename] = weapon
-	learnPetBook(t, c, 12)
-	base, err := rt.PlayerBaseStats(testDivision, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	step, _ := rt.wolfCompanion(testDivision, c, c.ActiveCOS.GID, clock.NowMs())
-	for range 4 {
-		rt.wolfKitAttack(step, 1, []uint32{mob.Gid})
-	}
-	boosted, err := rt.PlayerBaseStats(testDivision, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stats, _, err := rt.playerCombatStats(testDivision, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if boosted.PhysicalAttackMin <= base.PhysicalAttackMin || boosted.MagicalAttackMin <= base.MagicalAttackMin || boosted.PhysicalAttackMin != uint32(stats.PhysicalAttackMin) || boosted.MagicalAttackMin != uint32(stats.MagicalAttackMin) {
-		t.Fatal("panel and actual attack diverged", base, boosted, stats)
-	}
-	published := false
-	for _, batch := range rt.drainMonsterLegRecipients() {
-		for _, frame := range batch.Frames {
-			if frame.Opcode == wire.OpBaseStats {
-				published = true
-			}
-		}
-	}
-	if !published {
-		t.Fatal("no private character-sheet refresh")
-	}
-	clock.now = clock.now.Add(6 * time.Second)
-	rt.advanceWolfKit(step.key, clock.NowMs())
-	reset, err := rt.PlayerBaseStats(testDivision, c)
-	if err != nil || reset != base {
-		t.Fatal("expired attack stats", err, base, reset)
 	}
 }

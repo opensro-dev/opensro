@@ -14,16 +14,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
+	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/simulation"
-	"reflect"
 	"strconv"
+	"strings"
 )
 
 // Browser extensions, not retail opcodes. Prices and item identities never
@@ -40,9 +40,17 @@ native; commerce.AddExtraGoods). Nil extra is the v1.150 stock.
 ================
 */
 func (rt *Runtime) ConfigureCommerce(dir string, extra []commerce.ExtraGood) error {
+	if rt.AttackPetExpansion {
+		extra = append(append([]commerce.ExtraGood(nil), extra...), petStableGoods()...)
+	}
 	c, e := commerce.LoadWithExtraGoods(dir, rt.deps.ItemReferences(), extra)
 	if e != nil {
 		return e
+	}
+	// The native load check's report (the v1.188 server's package
+	// price check): a listed package with no price the shop can take.
+	for _, code := range c.Unpriced {
+		log.Warnf("commerce: (%s) register gold price.", code)
 	}
 	// Port-only, not native, and permanent (owner 2026-10-20): no NPC
 	// sells degree-9 Sun gear, whatever SRO_SUN_EVENT_ONLY says. That
@@ -50,7 +58,17 @@ func (rt *Runtime) ConfigureCommerce(dir string, extra []commerce.ExtraGood) err
 	// made drops the Sun source; the shop half was deliberately kept, so
 	// Sun supply is drop-side only, forever. Do not make this conditional
 	// again - withholding here is the rule, not a leftover of the gate.
+	// The one exception is the Battle Arena store (SRO_BATTLE_ARENA,
+	// owner 2026-11-26), which lists the later client's stock exactly;
+	// WithholdGoods leaves its tabs alone.
 	c.WithholdGoods(func(ref *enterworld.ItemRef) bool { return SunShopExcluded(ref) })
+	// Port-only, not native (commerce/alexandriashops.go): an operator
+	// who wants degree-11 gear from grinding only hides Alexandria's
+	// degree-11 shop goods; off - the default - sells the native stock
+	// the original game sold there (#2842).
+	if rt.AlexandriaHideD11Goods {
+		c.WithholdAlexandriaD11()
+	}
 	if rt.TradeTiers {
 		// Port-only, not native: the shops price trade goods with their
 		// scaled references (SRO_TRADE_TIERS).
@@ -98,7 +116,8 @@ type shopOffer struct {
 	Ref           uint32             `json:"refObjId"`
 	Name          string             `json:"name"`
 	Price         string             `json:"price"`
-	// Currency is the refpricepolicyofitem payment type: 1 gold, 32 honor.
+	// Currency is the refpricepolicyofitem payment type: 1 gold, 8 guild
+	// points, 32 honor; 64 is the port-only Devil's Spirit token.
 	Currency uint8          `json:"currency"`
 	Prices   []shopPriceRow `json:"prices,omitempty"`
 	Stack    uint16         `json:"maxStack"`
@@ -129,6 +148,12 @@ type shopProjection struct {
 	Offers     []shopOffer           `json:"offers"`
 	Buyback    []buybackOffer        `json:"buyback"`
 	Error      string                `json:"error,omitempty"`
+	// ArenaOffers: the arena coin store's goods (port-only, arenastore.go),
+	// apart from Offers so a client built before them, which refuses an
+	// unknown payment in Offers and loses its session on it, reads the
+	// native stock alone. The Devil's Spirit goods folded into the native
+	// honor rows travel in Offers like any honor price (#5860).
+	ArenaOffers []shopOffer `json:"arenaOffers,omitempty"`
 }
 
 /*
@@ -137,7 +162,7 @@ commerceNpc
 
 The merchant a trade may use: the selected, live, authored shop NPC whose
 shop function an in-range request opened (npcrange.go). Native trades check
-that function state (CGObjPC +0xC+6 == 5), never distance, so a shop that
+that function state (the player's +0xC+6 == 5), never distance, so a shop that
 opened validly keeps trading until the selection is released or replaced.
 ================
 */
@@ -168,7 +193,7 @@ func (rt *Runtime) eachShopOffer(npc simulation.NpcDef, visit func(uint8, commer
 				return
 			}
 			for _, offer := range rt.Commerce.Tabs[tab.TabID] {
-				if rt.AttackPetExpansion && petGearShopOffer(offer) {
+				if rt.AttackPetExpansion && petGearShopOffer(offer) && !petStableOffer(tab.TabID, offer) {
 					continue
 				}
 				visit(uint8(index), offer)
@@ -234,7 +259,7 @@ func (rt *Runtime) shopCatalog(division string, c *enterworld.Character, gid uin
 				purchaseLimit = templates[0].Stack
 			}
 			var prices []shopPriceRow
-			if o.Currency == commerce.PaymentGold && (o.GuildPointPrice > 0 || o.HonorPrice > 0) {
+			if o.Currency == commerce.PaymentGold && (o.GuildPointPrice > 0 || o.HonorPrice > 0 || o.ArenaCoinPrice > 0) {
 				prices = append(prices, shopPriceRow{Currency: commerce.PaymentGold, Amount: strconv.FormatUint(price, 10)})
 				if o.GuildPointPrice > 0 {
 					prices = append(prices, shopPriceRow{Currency: commerce.PaymentGuildPoint, Amount: strconv.FormatUint(o.GuildPointPrice, 10)})
@@ -242,8 +267,17 @@ func (rt *Runtime) shopCatalog(division string, c *enterworld.Character, gid uin
 				if o.HonorPrice > 0 {
 					prices = append(prices, shopPriceRow{Currency: commerce.PaymentHonor, Amount: strconv.FormatUint(o.HonorPrice, 10)})
 				}
+				// Port-only, SRO_BATTLE_ARENA: the arena store's coin row.
+				if o.ArenaCoinPrice > 0 {
+					prices = append(prices, shopPriceRow{Currency: commerce.PaymentArenaCoin, Amount: strconv.FormatUint(o.ArenaCoinPrice, 10)})
+				}
 			}
-			p.Offers = append(p.Offers, shopOffer{PurchaseLimit: purchaseLimit, Previews: previews, Contents: contents, Tab: tab, Slot: o.Slot, Ref: o.Ref.RefObjID, Name: o.Ref.Name, Price: strconv.FormatUint(price, 10), Currency: o.Currency, Prices: prices, Stack: o.Stack})
+			offer := shopOffer{PurchaseLimit: purchaseLimit, Previews: previews, Contents: contents, Tab: tab, Slot: o.Slot, Ref: o.Ref.RefObjID, Name: o.Ref.Name, Price: strconv.FormatUint(price, 10), Currency: o.Currency, Prices: prices, Stack: o.Stack}
+			if o.ArenaCoinPrice > 0 {
+				p.ArenaOffers = append(p.ArenaOffers, offer)
+				return
+			}
+			p.Offers = append(p.Offers, offer)
 		})
 	}
 	b, _ := json.Marshal(p)
@@ -262,17 +296,26 @@ or a pickup pet's) pays out under "trade-sale <seller id>", or under
 id lets the ledger tell the seller's credit from the party's shares. Every
 other purchase or sale stays "shop-transaction". The snapshot is read
 before the door; the door's own admission still decides.
+
+A cargo sale also returns the bag the goods sat in - its slot count, 0
+for the personal bag, -1 when the sale is no cargo sale - so the caller
+can stamp the caravan's size and stars on the door (#3162,
+tradeDoorLabel): the ledger then shows caravan outcomes by transport
+size and stars (started at the trade-load door below, sold here, robbed
+at the thief's den sale), which the star stakes are tuned from.
 ================
 */
-func commerceDoorLabel(snapshot *enterworld.Character, q wire.ItemMoveRequest, fromCOS bool) string {
+func commerceDoorLabel(snapshot *enterworld.Character, q wire.ItemMoveRequest, fromCOS bool) (string, int) {
 	if q.MovementType != wire.MoveTypeShopSell {
-		return "shop-transaction"
+		return "shop-transaction", -1
 	}
 	rows := snapshot.MissionInventory
+	capacity := 0
 	if fromCOS {
 		rows = nil
 		if cos := snapshot.CompanionByGID(q.CosGID); cos != nil && cos.Container != nil {
 			rows = cos.Container.Rows
+			capacity = int(cos.Container.Capacity)
 		}
 	}
 	for _, row := range rows {
@@ -280,11 +323,75 @@ func commerceDoorLabel(snapshot *enterworld.Character, q wire.ItemMoveRequest, f
 			continue
 		}
 		if enterworld.DressedJob(snapshot) == domain.JobThief {
-			return fmt.Sprintf("thief-sale %d", snapshot.ID)
+			return fmt.Sprintf("thief-sale %d", snapshot.ID), capacity
 		}
-		return fmt.Sprintf("trade-sale %d", snapshot.ID)
+		return fmt.Sprintf("trade-sale %d", snapshot.ID), capacity
 	}
-	return "shop-transaction"
+	return "shop-transaction", -1
+}
+
+/*
+================
+tradeDoorLabel
+
+Port-only, not native (#3162): a cargo door stamped with the caravan it
+moved gold for - the bag's slot count and the seller's star rating at
+the sale - as "trade-sale-32s5 42". The store keeps the door word, so
+the ledger's caravan outcomes group by transport size and stars while
+the reason vocabulary (domain/economy.go) is untouched. The stars are
+the caravan tier the bandits and sales read (tradetiers.go): the gold
+tier under SRO_TRADE_TIERS, the native rating with it off.
+================
+*/
+func (rt *Runtime) tradeDoorLabel(label string, capacity int, seller *enterworld.Character) string {
+	_, stars := rt.caravanTier(seller)
+	door, rest, _ := strings.Cut(label, " ")
+	return fmt.Sprintf("%s-%ds%d %s", door, capacity, stars, rest)
+}
+
+/*
+================
+tradeLoadDoorLabel
+
+Port-only, not native (#3162): the door a trade-goods purchase into a
+transport commits under, "trade-load-32s5" - a caravan run's start on
+the economy ledger, stamped like the sale doors with the transport's
+size and the load's stars once this purchase is aboard. Any other
+purchase stays "shop-transaction". The offer is the shop row the buy
+names, resolved by the caller from the same catalogue the door reads.
+================
+*/
+func (rt *Runtime) tradeLoadDoorLabel(snapshot *enterworld.Character, q wire.ItemMoveRequest, offer *commerce.Offer) string {
+	if offer == nil || offer.Ref == nil || !inventory.IsTradeGoods(offer.Ref.TypeFlags()) {
+		return "shop-transaction"
+	}
+	cos := snapshot.CompanionByGID(q.CosGID)
+	if cos == nil || cos.Container == nil {
+		return "shop-transaction"
+	}
+	_, stars := rt.caravanTierAfterLoad(snapshot, cos, offer.Ref, int64(q.Quantity))
+	return fmt.Sprintf("trade-load-%ds%d", cos.Container.Capacity, stars)
+}
+
+/*
+================
+caravanTierAfterLoad
+
+The star rating of the caravan once one more purchase is aboard: the
+tier of a copy of the owner whose named transport carries the bought
+goods on top of its present rows, so the trade-load door records the
+load the run actually starts with. A purchase into a companion that is
+not the active transport (a pickup pet's bag) reads the owner's
+present tier - the pet's rows never made the caravan's stars.
+================
+*/
+func (rt *Runtime) caravanTierAfterLoad(snapshot *enterworld.Character, cos *enterworld.CharacterCOS, ref *enterworld.ItemRef, quantity int64) (uint8, uint32) {
+	if snapshot.ActiveCOS == nil || snapshot.ActiveCOS.GID != cos.GID || snapshot.ActiveCOS.Container == nil {
+		return rt.caravanTier(snapshot)
+	}
+	rows := append(append([]domain.InventoryRow{}, snapshot.ActiveCOS.Container.Rows...), domain.InventoryRow{
+		Codename: ref.Codename, TypeFlags: ref.TypeFlags(), StackCount: quantity})
+	return rt.caravanTierRows(snapshot, rows)
 }
 
 /*
@@ -292,6 +399,24 @@ func commerceDoorLabel(snapshot *enterworld.Character, q wire.ItemMoveRequest, f
 applyCommerce
 ================
 */
+/*
+================
+noteItemSale
+
+Notes one committed ordinary merchant sale's item evidence with
+the deps that keep it (enterworld Deps.NoteItemSale, #3307): the
+economy's per-item hourly buckets. A composition that keeps no
+ledger (a fixture) simply has nothing to note with.
+================
+*/
+func (rt *Runtime) noteItemSale(charID int64, item string, count int, gold int64) {
+	if recorder, ok := rt.deps.(interface {
+		NoteItemSale(charID int64, item string, count int, gold int64)
+	}); ok {
+		recorder.NoteItemSale(charID, item, count, gold)
+	}
+}
+
 func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wire.ItemMoveRequest) OpResult {
 	snapshot := rt.characterSnapshot(division, c)
 	npc, ok := rt.commerceNpc(division, snapshot, q.NpcGID)
@@ -318,277 +443,73 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 	roster := rt.commerceRoster(division, c)
 	availableHonor := rt.honorPoints(division, snapshot)
 	isGuildMaster, availableGuildPoints := rt.guildShopAdmission(division, snapshot)
-	var collected int64
-	var guildPointCost uint64
-	var honorCost uint64
-	committed := rt.deps.SettleTrade(roster.members, commerceDoorLabel(snapshot, q, isCOS), func(pool *domain.TradeRewardPool) bool {
-		if c.DeletePending {
-			return false
-		}
-		before := invItemsFromBag(c)
-		inv := inventory.New(before, inventory.BagEnd(c))
-		var container *domain.COSContainer
-		if isCOS {
-			var valid bool
-			container, inv, valid = rt.ownedCOSContainer(c, q.CosGID)
-			if !valid {
-				return false
+	label, cargoCapacity := commerceDoorLabel(snapshot, q, isCOS)
+	if cargoCapacity >= 0 {
+		// The stars are read off the snapshot, as the door word was: the
+		// live character is only read behind a door.
+		label = rt.tradeDoorLabel(label, cargoCapacity, snapshot)
+	} else if q.MovementType == wire.MoveTypeShopBuy && isCOS {
+		// A trade-goods load names its own door (#3162); the offer is
+		// resolved here from the same catalogue the door will read.
+		var offer *commerce.Offer
+		rt.eachShopOffer(npc, func(tab uint8, o commerce.Offer) {
+			if tab == q.ShopTab && o.Slot == q.ShopSlot {
+				resolved := o
+				offer = &resolved
 			}
-			before = inv.Items()
-		}
-
-		balance := goldOf(c)
-		var response []byte
-		var payouts []tradePayout
-		var weeklyCredit uint64
-		// collected is the fortress tax this trade paid (the taxed price
-		// minus the untaxed one): 6186D0 for a purchase, 619610 for a trade
-		// goods sale. An ordinary item sale collects nothing; no sale path
-		// in the original calls 486330.
-		collected = 0
-		guildPointCost = 0
-		honorCost = 0
-		settledPool := *pool
-		buyback, nextID := c.Buyback, c.BuybackNext
-		switch q.MovementType {
-		case wire.MoveTypeShopBuy:
-			var offer *commerce.Offer
-			rt.eachShopOffer(npc, func(tab uint8, o commerce.Offer) {
-				if tab == q.ShopTab && o.Slot == q.ShopSlot {
-					copy := o
-					offer = &copy
-				}
-			})
-			if offer == nil || q.Quantity == 0 {
-				return false
-			}
-			unit, valid := offerUnitPrice(*offer, rt.commerceTax(division, npc, c))
-			if !valid || unit > math.MaxInt64/uint64(q.Quantity) {
-				return false
-			}
-			cost := unit * uint64(q.Quantity)
-			if offer.Currency == 0 || offer.Currency == commerce.PaymentGold {
-				collected = int64(cost) - int64(offer.Price*uint64(q.Quantity))
-			}
-			switch offer.Currency {
-			case commerce.PaymentHonor:
-				if cost > math.MaxUint32 || cost > availableHonor {
-					refusal = wire.ErrCodeNotEnoughHonor
-					return false
-				}
-				honorCost = cost
-				// Paid in honor: the gold balance is untouched.
-				cost = 0
-			case commerce.PaymentGuildPoint:
-				if !isGuildMaster {
-					refusal = wire.ErrCodeGuildShopNotMaster
-					return false
-				}
-				if cost > math.MaxUint32 || cost > availableGuildPoints {
-					refusal = wire.ErrCodeNotEnoughGuildPoints
-					return false
-				}
-				guildPointCost = cost
-				cost = 0
-			default:
-				if cost > balance {
-					refusal = wire.ErrCodeNotEnoughGold
-					return false
-				}
-				if offer.HonorPrice > 0 {
-					if offer.HonorPrice > math.MaxUint32/uint64(q.Quantity) {
-						return false
-					}
-					honorCost = offer.HonorPrice * uint64(q.Quantity)
-					if honorCost > availableHonor {
-						refusal = wire.ErrCodeNotEnoughHonor
-						return false
-					}
-				}
-				if offer.GuildPointPrice > 0 {
-					if !isGuildMaster {
-						refusal = wire.ErrCodeGuildShopNotMaster
-						return false
-					}
-					if offer.GuildPointPrice > math.MaxUint32/uint64(q.Quantity) {
-						return false
-					}
-					guildPointCost = offer.GuildPointPrice * uint64(q.Quantity)
-					if guildPointCost > availableGuildPoints {
-						refusal = wire.ErrCodeNotEnoughGuildPoints
-						return false
-					}
-				}
-			}
-			contents := append([]commerce.Content(nil), offer.Contents...)
-			if len(contents) == 0 {
-				contents = []commerce.Content{{Ref: offer.Ref, Stack: offer.Stack}}
-			}
-			// INFERENCE from 490930/490230's owner checks: seed purchased goods
-			// with the buyer's original job alias,
-			// including when another holder later picks them up. Set it before
-			// GrantPackage chooses a merge destination, on a private template.
-			for index := range contents {
-				if contents[index].Ref != nil && inventory.IsTradeGoods(contents[index].Ref.TypeFlags()) {
-					contents[index].TradeOwner = c.Job.Alias
-					// 6182A0: a suited trader with a transport out buys.
-					if code := rt.tradePurchaseAdmission(division, c, npc); code != 0 {
-						refusal = code
-						return false
-					}
-				}
-			}
-			capacity := uint16(inventory.BagEnd(c) - inventory.EquipmentSlotEnd)
-			if container != nil {
-				capacity = uint16(container.Capacity)
-			}
-			dest, grantErr := commerce.GrantPackage(inv, contents, q.Quantity, capacity)
-			if grantErr != nil {
-				refusal = commerceFailureCode(grantErr)
-				return false
-			}
-			balance -= cost
-			w := wire.NewWriter(7 + len(dest)).U8(1).U8(8).U8(q.ShopTab).U8(q.ShopSlot).U8(uint8(len(dest)))
-			for _, slot := range dest {
-				w.U8(slot)
-			}
-			response = w.U16(q.Quantity).Payload()
-		case wire.MoveTypeShopSell:
-			item, found := inv.At(q.SourceSlot)
-			if !found || !isCOS && q.SourceSlot < inventory.EquipmentSlotEnd {
-				return false
-			}
-			ref, found := rt.deps.ItemReferences().ItemRefByCodename(item.Codename)
-			if !found || ref == nil || ref.RefObjID != item.RefObjID || ref.TypeFlags() != item.TypeFlags {
-				return false
-			}
-			admitted := commerceSaleAdmitted(ref)
-			if !admitted || !inventory.IsEtcStackableTypeFlags(item.TypeFlags) && q.Quantity != 1 {
-				return false
-			}
-			if code := rt.tradeAdmission(division, c, npc, item); code != 0 {
-				refusal = code
-				return false
-			}
-			// 617F70's tail: above the stack cap 0x1815, above the held count
-			// 0x1814, both after the merchant's admission.
-			if q.Quantity > rt.maxStackFor(item.TypeFlags, item.Codename) {
-				refusal = tradeErrOverStack
-				return false
-			}
-			if q.Quantity > item.Quantity {
-				refusal = wire.ErrCodeInputFewerThanRemain
-				return false
-			}
-			if q.Quantity == 0 {
-				return false
-			}
-			price, restore, priced := commerce.SalePrices(ref, item.MagicOptions, rt.Commerce.Magic, rt.commerceTax(division, npc, c))
-			if !priced || price > math.MaxInt64/uint64(q.Quantity) || restore > math.MaxInt64/uint64(q.Quantity) {
-				return false
-			}
-			credit := price * uint64(q.Quantity)
-			if inventory.IsTradeGoods(item.TypeFlags) {
-				part := item
-				part.Quantity = q.Quantity
-				var profit int64
-				// One snapshot of the live tunables prices the sale and splits it.
-				settings := tunables.Current()
-				credit, profit, collected, priced = rt.tradeSaleValue(division, c, npc, part, settings)
-				if !priced {
-					return false
-				}
-				payouts = rt.tradeRewards(division, c, roster, commerce.TradeRewardInput{Credit: int64(credit), Profit: profit},
-					settings)
-				for _, payout := range payouts {
-					if payout.Gold < 0 || uint64(payout.Gold) > math.MaxInt64-goldOf(payout.character) {
-						return false
-					}
-				}
-				if profit > 0 {
-					weeklyCredit = credit
-					// 465220 routes the same ten-percent contribution to the
-					// shard's hunter pool for traders or thief pool for thieves.
-					if !settledPool.Credit(c.Job.Type, int64(float64(credit)*0.1)) {
-						return false
-					}
-				}
-				credit = uint64(payouts[0].Gold)
-			}
-			if credit > math.MaxInt64-balance {
-				return false
-			}
-			if _, fault := inv.DropQuantity(q.SourceSlot, q.Quantity); fault != nil {
-				refusal = commerceFailureCode(fault)
-				return false
-			}
-			if !commerceNoBuyback(item.TypeFlags, item.Codename) {
-				var retained bool
-				buyback, nextID, retained = retainSale(c, npc.RefObjID, item, q.Quantity, restore*uint64(q.Quantity))
-				if !retained {
-					return false
-				}
-			}
-			balance += credit
-			response = wire.NewWriter(10).U8(1).U8(9).U8(q.SourceSlot).U16(q.Quantity).U32(q.NpcGID).U8(uint8(len(buyback) - 1)).Payload()
-		default:
-			return false
-		}
-		frames := []wire.Frame{}
-		broadcasts := []wire.Frame{}
-		if q.MovementType == wire.MoveTypeShopBuy {
-			frame, e := rt.shopInventory(inv.Items(), before, q)
-			if e != nil {
-				return false
-			}
-			reference := rt.commerceReferences(inv.Items(), before)
-			frames = append(frames, reference, frame)
-			broadcasts = append(broadcasts, reference)
-		}
-		if isCOS {
-			response = append(wire.NewWriter(6).U8(1).U8(nativeType).U32(q.CosGID).Payload(), response[2:]...)
-		}
-		frames = append(frames, wire.Frame{Opcode: wire.OpItemMoveResponse, Payload: response}, wire.Frame{Opcode: wire.OpPointsUpdate, Payload: wire.GoldRefresh{Balance: balance}.Encode()})
-		if isCOS {
-			container.Rows = rowsFromInvItems(inv.Items())
-		} else {
-			c.MissionInventory = rowsFromInvItems(inv.Items())
-		}
-		setGold(c, balance)
-		c.Buyback, c.BuybackNext = buyback, nextID
-		if q.MovementType == wire.MoveTypeShopSell {
-			frames = append(frames, rt.buybackFrame(c, q.NpcGID, npc.RefObjID, 0, nil, ""))
-		}
-		var recipients []RecipientFrames
-		for _, payout := range payouts {
-			if payout.character.ID != c.ID {
-				setGold(payout.character, goldOf(payout.character)+uint64(payout.Gold))
-			}
-			experience, _ := rt.addJobExperience(payout.character, payout.Experience)
-			if payout.character.ID == c.ID {
-				frames = append(frames, experience...)
-			} else {
-				private := append([]wire.Frame{goldFrame(payout.character)}, experience...)
-				recipients = append(recipients, RecipientFrames{CharacterID: payout.character.ID, Frames: private})
-			}
-		}
-		if weeklyCredit > 0 && c.Job.Type == domain.JobTrader {
-			c.Job.WeeklyReward = commerce.AddWeeklyTradeReward(c.Job.WeeklyReward, int32(float64(weeklyCredit)*0.1))
-		}
-		*pool = settledPool
-		result = OpResult{Frames: frames, Broadcast: broadcasts, Recipients: recipients}
-		return true
-	})
+		})
+		label = rt.tradeLoadDoorLabel(snapshot, q, offer)
+	}
+	// Port-only (#5291, expansion.go): held storage additions that can
+	// no longer be used sell for 0 gold. Read before the door, since
+	// the warehouse rule reads the store.
+	var spentAdditions map[uint32]bool
+	if q.MovementType == wire.MoveTypeShopSell && !isCOS {
+		spentAdditions = rt.unusableStorageAdditions(snapshot)
+	}
+	s := &commerceSettlement{
+		rt: rt, division: division, c: c, q: q, npc: npc, isCOS: isCOS,
+		nativeType: nativeType, roster: roster, spentAdditions: spentAdditions,
+		availableHonor: availableHonor, isGuildMaster: isGuildMaster,
+		availableGuildPoints: availableGuildPoints,
+		result:               result, refusal: refusal,
+	}
+	committed := rt.deps.SettleTrade(roster.members, label, s.settle)
 	if !committed {
-		return failureResult(refusal)
+		return failureResult(s.refusal)
 	}
-	if honorCost > 0 {
-		rt.spendHonorPoints(division, snapshot, uint32(honorCost))
+	result = s.result
+	if s.soldItem != "" {
+		rt.noteItemSale(c.ID, s.soldItem, s.soldCount, s.soldGold)
 	}
-	if guildPointCost > 0 {
-		result = rt.spendGuildPoints(division, snapshot, uint32(guildPointCost), result)
+	if s.boughtGoods {
+		rt.openHonorRun(snapshot)
 	}
-	rt.collectFortressTax(division, npc, collected)
+	if s.honorProfit > 0 {
+		rt.scoreTradeSale(snapshot, s.honorJob, s.honorProfit, s.honorHot, rt.Now())
+	}
+	if s.tradeArrival {
+		// Port-only, not native (#3530): the caravan arrived; its
+		// escorts' held damage pays out.
+		rt.payHonorEscorts(snapshot, s.honorHot, rt.Now())
+	}
+	if s.jobWarSold.runID != "" {
+		result.Frames = append(result.Frames, rt.postJobWarSale(snapshot, s.jobWarSold)...)
+	}
+	if s.honorCost > 0 {
+		if rt.HonorWallet != nil {
+			after := rt.characterSnapshot(division, c)
+			result.Frames = append(result.Frames, wire.PrivateLineFrame(honor.NoticeSender, honor.SpendNotice(s.honorCost, int64(rt.HonorWallet.Balance(after)))))
+		} else if s.honorDebited && rt.NotifyHonorPointsSpent != nil {
+			rt.NotifyHonorPointsSpent(division, snapshot, s.honorRemaining, s.honorMembers)
+		}
+	}
+	if s.guildPointCost > 0 {
+		result = rt.spendGuildPoints(division, snapshot, uint32(s.guildPointCost), result)
+	}
+	// The folded Devil's Spirit goods cost Activity Honor (#5860): their
+	// spend is told by the honor notice above, like every honor price.
+	rt.collectFortressTax(division, npc, s.collected)
 	return result
 }
 
@@ -605,111 +526,6 @@ func offerUnitPrice(o commerce.Offer, tax commerce.Tax) (uint64, bool) {
 		return o.Price, o.Price > 0
 	}
 	return commerce.AdjustPrice(o.Price, tax, true)
-}
-
-/*
-================
-honorPoints
-
-Returns the character's usable Training Camp honor points via the runtime's
-HonorPoints hook (CShopApp_CheckPurchasePayment 0x00617360 @ 0x00617629 ->
-CGObjPC_GetTrainingCampHonorPoints 0x004EA600 ->
-CTrainingCamp_FindMemberByCharID 0x005E4260, member [member+0x34]+0x54),
-or 0 when unconfigured.
-================
-*/
-func (rt *Runtime) honorPoints(division string, c *enterworld.Character) uint64 {
-	if rt == nil || rt.HonorPoints == nil || c == nil {
-		return 0
-	}
-	return uint64(rt.HonorPoints(division, c))
-}
-
-/*
-================
-spendHonorPoints
-
-Deducts cost honor points via the runtime's SpendHonorPoints hook after a
-shop purchase commits.
-================
-*/
-func (rt *Runtime) spendHonorPoints(division string, c *enterworld.Character, cost uint32) {
-	if rt == nil || rt.SpendHonorPoints == nil || c == nil || cost == 0 {
-		return
-	}
-	_ = rt.SpendHonorPoints(division, c, cost)
-}
-
-/*
-================
-shopInventoryRow
-================
-*/
-type shopInventoryRow struct {
-	Slot uint8  `json:"slot"`
-	Ref  uint32 `json:"refObjId"`
-	Type uint16 `json:"typeFlags"`
-	Name string `json:"name"`
-	Body []int  `json:"body"`
-}
-
-/*
-================
-shopInventoryRows
-================
-*/
-func (rt *Runtime) shopInventoryRows(items []inventory.Item, before []inventory.Item) ([]shopInventoryRow, error) {
-	rows := []shopInventoryRow{}
-	for _, item := range items {
-		unchanged := false
-		for _, old := range before {
-			if old.Slot == item.Slot && reflect.DeepEqual(old, item) {
-				unchanged = true
-				break
-			}
-		}
-		if unchanged {
-			continue
-		}
-		bodyValue := item.Body()
-		bodyValue.Summon.RefreshRentalTimes(rt.Now().Unix())
-		body := bodyValue.Encode()
-		if len(body) == 0 {
-			return nil, fmt.Errorf("invalid shop item body in slot %d", item.Slot)
-		}
-		bytes := make([]int, len(body))
-		for i, b := range body {
-			bytes[i] = int(b)
-		}
-		name := item.Codename
-		if ref, ok := rt.deps.ItemReferences().ItemRefByCodename(item.Codename); ok && ref != nil {
-			name = ref.Name
-		}
-		rows = append(rows, shopInventoryRow{item.Slot, item.RefObjID, item.TypeFlags, name, bytes})
-	}
-	return rows, nil
-}
-
-/*
-================
-shopInventory
-================
-*/
-func (rt *Runtime) shopInventory(items []inventory.Item, before []inventory.Item, q wire.ItemMoveRequest) (wire.Frame, error) {
-	rows, e := rt.shopInventoryRows(items, before)
-	if e != nil {
-		return wire.Frame{}, e
-	}
-	payload, e := json.Marshal(struct {
-		CosGID   uint32             `json:"cosGid,omitempty"`
-		Version  int                `json:"version"`
-		Npc      uint32             `json:"npc"`
-		Tab      uint8              `json:"tab"`
-		Slot     uint8              `json:"slot"`
-		Quantity uint16             `json:"quantity"`
-		Items    []shopInventoryRow `json:"items"`
-	}{q.CosGID, 1, q.NpcGID, q.ShopTab, q.ShopSlot, q.Quantity, rows})
-	return wire.Frame{Opcode: opShopInventory, Payload: payload}, e
 }
 
 /*

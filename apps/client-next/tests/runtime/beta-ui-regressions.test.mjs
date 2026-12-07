@@ -10,12 +10,12 @@ same window definitions and localized strings used by the running client.
 ===========================================================================
 */
 
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
+import { PUBLISHED_LEVEL_CAP, readServedBytes } from "../helpers/ui-fixture.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { createUi } = await import( "../../src/engine/runtime/ui/ui.ts" );
 const { expandTextRuns } = await import( "../../src/engine/foundation/rendering/text-run.ts" );
@@ -24,9 +24,7 @@ const { emptySocial } = await import( "../../src/engine/foundation/gameplay/soci
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 const WARM_FRAMES = 24;
 const FRAME_MS = 100;
-const fontAtlas = JSON.parse(
-	readFileSync( CLIENT_PUBLIC_ROOT + "/assets/fonts/native-ui-font-atlas.json", "utf8" )
-);
+const fontAtlas = readPublishedAssetJsonSync( "/assets/fonts/native-ui-font-atlas.json" );
 
 /*
 ================
@@ -90,7 +88,9 @@ function createFixture( held = [] ) {
 			inventoryPending: false,
 			vitals: [],
 			casts: [],
-			error: null
+			error: null,
+			// The published tree's cap, as the server sends it (#5594).
+			levelCap: PUBLISHED_LEVEL_CAP
 		},
 		entities: [ {
 			gid: 1,
@@ -107,8 +107,8 @@ function createFixture( held = [] ) {
 		height: 900,
 		worldReady: true
 	};
-	const ui = createUi(
-		{
+	const ui = createUi( {
+		assets: {
 			available: () => 8,
 			/*
 			================
@@ -143,15 +143,15 @@ function createFixture( held = [] ) {
 				inFlight.delete( id );
 			}
 		},
-		command => commands.push( command ),
+		commands: command => commands.push( command ),
 		// Recorded as drawn: text runs expanded into their glyph quads (text-run.ts).
-		next => {
+		publish: next => {
 			scene = next && { ...next, quads: expandTextRuns( next.quads ) };
 		},
-		() => {},
-		"https://fixture.invalid/",
-		"https://fixture.invalid/"
-	);
+		texture: () => {},
+		base: "https://fixture.invalid/",
+		apiBase: "https://fixture.invalid/"
+	} );
 	/*
 	================
 	load
@@ -162,7 +162,10 @@ function createFixture( held = [] ) {
 	/** @param {number} id @param {string} path */
 	function load( id, path ) {
 		try {
-			const bytes = readFileSync( CLIENT_PUBLIC_ROOT + path );
+			// One read per path per process (readServedBytes): every fixture
+			// in this file serves the same generated catalog, and re-reading
+			// it per fixture was most of each test's wall time (#2924).
+			const bytes = readServedBytes( path );
 			if ( path.endsWith( ".png" ) ) {
 				pending.set( id, {
 					kind: "image",
@@ -349,41 +352,36 @@ test("pet setting tab disables save when unchanged and re-binds on 0xB05B and cy
 	}
 });
 
-test("a pet's disabled setting tab is dimmed with the Experimental row and looks native without it", () => {
-	for ( const grey of [ true, false ] ) {
-		const f = createFixture();
-		try {
-			f.ui.event( {
-				kind: "experimental-preferences",
-				value: experimentalOptions( { greyDisabledTabs: grey } )
-			} );
-			// band 3 is an attack pet: 6A1920 disables Setting (class 2 only).
-			f.setGame( { cosRecords: [ { gid: 7, refObjId: 100, band: 3, hp: 100, mp: 0, status: 0, dead: false } ] } );
-			f.ui.event( { kind: "key", code: "Insert" } );
-			const semantics = f.step();
-			const quads = f.scene()?.quads ?? [];
-			const tabLook = id => {
-				const tab = semantics?.controls.find( c => c.id === id );
-				assert.ok( tab, id );
-				const inside = q =>
-					q.rect[0] >= tab.rect[0] && q.rect[1] >= tab.rect[1] &&
-					q.rect[0] < tab.rect[0] + tab.rect[2] && q.rect[1] < tab.rect[1] + tab.rect[3];
-				const plate = quads.find( q => q.texture.includes( "/com_long_tab_" ) && inside( q ) );
-				const label = quads.filter( q => q.texture.endsWith( "/native-ui-font-atlas.png" ) && inside( q ) );
-				assert.ok( plate, id + " plate" );
-				assert.ok( label.length, id + " label" );
-				return { tab, plateAlpha: plate.color[3], labelRed: label[0].color[0] };
-			};
-			const setting = tabLook( "cos-tab:2" ), info = tabLook( "cos-tab:0" );
-			assert.equal( setting.tab.disabled, true );
-			// The original draws the off plate in white (5376A0 at 53784F).
-			assert.equal( setting.plateAlpha, grey ? 0x80 / 255 : 1, "plate alpha, grey " + grey );
-			assert.equal( setting.labelRed, grey ? 0x99 / 255 : 1, "label colour, grey " + grey );
-			assert.equal( info.plateAlpha, 1, "an enabled tab is never dimmed" );
-			assert.equal( info.labelRed, 1, "an enabled tab's label stays white" );
-		} finally {
-			f.ui.dispose();
-		}
+// Port-only, not native (owner 2026-11-21: the default, no row): the
+// original draws the off plate in white (5376A0 at 53784F).
+test("a pet's disabled setting tab is dimmed", () => {
+	const f = createFixture();
+	try {
+		// band 3 is an attack pet: 6A1920 disables Setting (class 2 only).
+		f.setGame( { cosRecords: [ { gid: 7, refObjId: 100, band: 3, hp: 100, mp: 0, status: 0, dead: false } ] } );
+		f.ui.event( { kind: "key", code: "Insert" } );
+		const semantics = f.step();
+		const quads = f.scene()?.quads ?? [];
+		const tabLook = id => {
+			const tab = semantics?.controls.find( c => c.id === id );
+			assert.ok( tab, id );
+			const inside = q =>
+				q.rect[0] >= tab.rect[0] && q.rect[1] >= tab.rect[1] &&
+				q.rect[0] < tab.rect[0] + tab.rect[2] && q.rect[1] < tab.rect[1] + tab.rect[3];
+			const plate = quads.find( q => q.texture.includes( "/com_long_tab_" ) && inside( q ) );
+			const label = quads.filter( q => q.texture.endsWith( "/native-ui-font-atlas.png" ) && inside( q ) );
+			assert.ok( plate, id + " plate" );
+			assert.ok( label.length, id + " label" );
+			return { tab, plateAlpha: plate.color[3], labelRed: label[0].color[0] };
+		};
+		const setting = tabLook( "cos-tab:2" ), info = tabLook( "cos-tab:0" );
+		assert.equal( setting.tab.disabled, true );
+		assert.equal( setting.plateAlpha, 0x80 / 255, "plate alpha" );
+		assert.equal( setting.labelRed, 0x99 / 255, "label colour" );
+		assert.equal( info.plateAlpha, 1, "an enabled tab is never dimmed" );
+		assert.equal( info.labelRed, 1, "an enabled tab's label stays white" );
+	} finally {
+		f.ui.dispose();
 	}
 });
 
@@ -432,7 +430,7 @@ test("matching filter frames paint above the enclosing background and retain nat
 		let background = -1;
 		for ( const [index, quad] of quads.entries() ) {
 			if (
-				quad.texture.endsWith( "/com_bg_tile_b.png" ) &&
+				quad.texture.endsWith( "/com_bg_tile_b.texture" ) &&
 				quad.rect[0] <= name.rect[0] && quad.rect[1] <= name.rect[1] &&
 				quad.rect[0] + quad.rect[2] > name.rect[0] &&
 				quad.rect[1] + quad.rect[3] > name.rect[1]
@@ -524,17 +522,17 @@ test("party-monster mark is published beside its owner and removed when the spaw
 	};
 	try {
 		f.setEntities( [ local, monster ] );
-		const mark = f.scene()?.quads.find( q => q.texture.endsWith( "/europe_partymob.png" ) );
+		const mark = f.scene()?.quads.find( q => q.texture.endsWith( "/europe_partymob.texture" ) );
 		assert.ok( mark, "the native auxiliary flag admits the generated icon resource" );
 		assert.equal( mark.characterAnchor, monster.gid );
 		assert.deepEqual( mark.rect.slice( 2 ), [ 16, 16 ] );
 		f.setEntities( [ local, { ...monster, rarityAuxIcon: 0 } ] );
-		assert.equal( f.scene()?.quads.some( q => q.texture.endsWith( "/europe_partymob.png" ) ), false );
+		assert.equal( f.scene()?.quads.some( q => q.texture.endsWith( "/europe_partymob.texture" ) ), false );
 		// Natively the icon pass (85F5FD) outlives the 300-unit name range. Owner's
 		// call: an icon never shows alone, so beyond the range both show.
 		f.setEntities( [ local, { ...monster, x: 400 } ] );
 		const far = f.scene()?.quads ?? [];
-		assert.equal( far.some( q => q.texture.endsWith( "/europe_partymob.png" ) ), true );
+		assert.equal( far.some( q => q.texture.endsWith( "/europe_partymob.texture" ) ), true );
 		assert.ok(
 			far.some( q => q.characterAnchor === monster.gid && q.texture === "" ),
 			"the far party monster's name board is drawn with its mark"
@@ -597,7 +595,7 @@ call to the animated overlay owner.
 */
 test("SOX bag and equipped icons publish advancing sparkle quads and stop when closed", () => {
 	const f = createFixture();
-	const sparkle = "/assets/images/Media_extracted/icon/item/etc/icon_edge_rare.png";
+	const sparkle = "/assets/images/Media_extracted/icon/item/etc/icon_edge_rare.texture";
 	try {
 		f.setGame( {
 			inventorySlotCount: 45,
@@ -635,7 +633,7 @@ test("SOX bag and equipped icons publish advancing sparkle quads and stop when c
 
 test("merchant offers and buyback use their item instances for rare sparkle", () => {
 	const f = createFixture();
-	const sparkle = "/assets/images/Media_extracted/icon/item/etc/icon_edge_rare.png";
+	const sparkle = "/assets/images/Media_extracted/icon/item/etc/icon_edge_rare.texture";
 	const bow = {
 		slot: 13,
 		refObjId: 4161,
@@ -750,49 +748,82 @@ test("a worn job suit dragged to the bag sends the move and shows the server's r
 
 /*
 ================
+Drop between bag cells
+
+BUG-092: an item released in the 4 px between two bag cells landed on no
+cell and nothing happened, as in the original. Each cell now takes its half
+of the gap (port-only, the default with no row, owner 2026-11-21), so the
+drop lands in the nearer cell.
+================
+*/
+test("an item dropped between two bag cells lands in the nearer one", () => {
+	const f = createFixture();
+	try {
+		const earring = {
+			slot: 13,
+			refObjId: 1,
+			typeFlags: 0x8ec,
+			quantity: 1,
+			name: "Earring",
+			plus: 0,
+			durability: 0,
+			variance: "0",
+			magic: []
+		};
+		f.setGame( { inventorySlotCount: 45, equipmentSlotCount: 13, inventory: [ earring ] } );
+		f.ui.event( { kind: "key", code: "KeyI" } );
+		const cell = defined( f.step()?.controls.find( c => c.id === "slot:14" ) );
+		// One pixel into the gap right of slot 14, level with its middle.
+		const x = cell.rect[0] + cell.rect[2], y = cell.rect[1] + cell.rect[3] / 2;
+		f.ui.event( { kind: "drag", id: "slot:13", dx: 50, dy: 0 } );
+		f.ui.event( { kind: "drag-end", id: "slot:13", x, y } );
+		f.step();
+		assert.deepEqual( f.commands, [ {
+			kind: "gameplay",
+			command: { kind: "inventory-move", source: 13, destination: 14, quantity: 1 }
+		} ] );
+	} finally {
+		f.ui.dispose();
+	}
+});
+
+/*
+================
 Drop on bag tabs
 
 A player dragged the first item of the bag's second page onto the first
 page's tab and nothing happened (the original's tabs answer a press only).
-With the port-only Experimental "Drop on bag tabs" on, the drop moves it to
-that page's first free slot; off, it does nothing, as the original.
+Port-only, not native (owner 2026-11-21: the default, no row): the drop
+moves it to that page's first free slot.
 ================
 */
-for ( const on of [ true, false ] ) {
-	test(`an item dropped on the other page's tab ${on ? "moves to its first free slot" : "stays (row off)"}`, () => {
-		const f = createFixture();
-		try {
-			const earring = {
-				slot: 46,
-				refObjId: 1,
-				typeFlags: 0x8ec,
-				quantity: 1,
-				name: "Earring",
-				plus: 0,
-				durability: 0,
-				variance: "0",
-				magic: []
-			};
-			f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: { dropOnBagTab: on } }) );
-			f.setGame( { inventorySlotCount: 59, equipmentSlotCount: 13, inventory: [ earring ] } );
-			f.ui.event( { kind: "key", code: "KeyI" } );
-			f.step();
-			f.ui.event( { kind: "activate", id: "inventory-page:1" } );
-			const tab = defined( f.step()?.controls.find( c => c.id === "inventory-page:0" ) );
-			f.ui.event( { kind: "drag", id: "slot:46", dx: 50, dy: 50 } );
-			f.ui.event( { kind: "drag-end", id: "slot:46", x: tab.rect[0] + 5, y: tab.rect[1] + 5 } );
-			f.step();
-			assert.deepEqual(
-				f.commands,
-				on ?
-					[ {
-						kind: "gameplay",
-						command: { kind: "inventory-move", source: 46, destination: 13, quantity: 1 }
-					} ] :
-					[]
-			);
-		} finally {
-			f.ui.dispose();
-		}
-	});
-}
+test("an item dropped on the other page's tab moves to its first free slot", () => {
+	const f = createFixture();
+	try {
+		const earring = {
+			slot: 46,
+			refObjId: 1,
+			typeFlags: 0x8ec,
+			quantity: 1,
+			name: "Earring",
+			plus: 0,
+			durability: 0,
+			variance: "0",
+			magic: []
+		};
+		f.setGame( { inventorySlotCount: 59, equipmentSlotCount: 13, inventory: [ earring ] } );
+		f.ui.event( { kind: "key", code: "KeyI" } );
+		f.step();
+		f.ui.event( { kind: "activate", id: "inventory-page:1" } );
+		const tab = defined( f.step()?.controls.find( c => c.id === "inventory-page:0" ) );
+		f.ui.event( { kind: "drag", id: "slot:46", dx: 50, dy: 50 } );
+		f.ui.event( { kind: "drag-end", id: "slot:46", x: tab.rect[0] + 5, y: tab.rect[1] + 5 } );
+		f.step();
+		assert.deepEqual( f.commands, [ {
+			kind: "gameplay",
+			command: { kind: "inventory-move", source: 46, destination: 13, quantity: 1 }
+		} ] );
+	} finally {
+		f.ui.dispose();
+	}
+});

@@ -1,16 +1,16 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { bootPlayableSession } from "./helpers/playable-session.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 
 test( "real 9th-degree equipment resources render on all four body rigs", { timeout: 180000 }, async () => {
 	const out = "temp/artifacts/equipment-models";
 	await mkdir( out, { recursive: true } );
-	const roster = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/char/roster.json", "utf8" ) );
-	const items = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/data/missionPresentation.json", "utf8" ) )
+	const roster = readPublishedAssetJsonSync( "/assets/char/roster.json" );
+	const items = readPublishedAssetJsonSync( "/assets/data/missionPresentation.json" )
 		.itemsByRefObjId;
 	const byCode = new Map( Object.entries( items ).map( ( [id, r] ) => [ r.codename, Number( id ) ] ) );
 	const { browser, page } = await launchProbeBrowser();
@@ -39,7 +39,7 @@ test( "real 9th-degree equipment resources render on all four body rigs", { time
 				"export function createCharacterPresentation(",
 				"function createObservedPresentation("
 			) + `
-export function createCharacterPresentation(...args){const renderer=args[1];args[1]={...renderer,setCharacterActors(actors){globalThis.__equipmentActors=actors;renderer.setCharacterActors(actors);}};const owner=createObservedPresentation(...args);return {...owner,step(entities,gameplay,...rest){const f=globalThis.__equipmentFixture;if(f&&gameplay){entities=entities.map(e=>e.gid===gameplay.localGid?{...e,refObjId:f.refObjId,appearanceState:[1,0,f.hwan?1:0],mountedOn:f.mountedOn,equipment:f.inventory,avatars:f.avatars??[],movementMode:f.movementMode??e.movementMode}:e);gameplay={...gameplay,inventory:f.inventory,moving:f.moving??gameplay.moving};}const result=owner.step(entities,gameplay,...rest);globalThis.__equipmentError=owner.error();return result;}};}`;
+export function createCharacterPresentation(...args){const renderer=args[0].renderer;args[0].renderer={...renderer,setCharacterActors(rows,portraits,clocks){globalThis.__equipmentActors=rows.map(a=>({...a,...clocks?.get(a)}));renderer.setCharacterActors(rows,portraits,clocks);}};const owner=createObservedPresentation(...args);return {...owner,step(entities,gameplay,...rest){const f=globalThis.__equipmentFixture;if(f&&gameplay){entities=entities.map(e=>e.gid===gameplay.localGid?{...e,refObjId:f.refObjId,appearanceState:[1,0,f.hwan?1:0],mountedOn:f.mountedOn,equipment:f.inventory,avatars:f.avatars??[],movementMode:f.movementMode??e.movementMode}:e);gameplay={...gameplay,inventory:f.inventory,moving:f.moving??gameplay.moving};}const result=owner.step(entities,gameplay,...rest);globalThis.__equipmentError=owner.error();return result;}};}`;
 			await route.fulfill( { response, body, contentType: "application/javascript" } );
 		} );
 		await bootPlayableSession( page, "asd2" );

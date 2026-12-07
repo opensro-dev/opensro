@@ -80,7 +80,9 @@ func TestTextdataSkillsReadsThePinnedColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	skills := NewTextdataSkills(dir)
+	// The fixture is the datum: state the native position at
+	// construction so no shell export can add the tomb rows (#2850).
+	skills := NewTextdataSkillsWithTomb(dir, false)
 	if err := skills.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -352,5 +354,63 @@ func TestTextdataSkillsMatchesShippedRows(t *testing.T) {
 	}
 	if smashB.ReqStr != 0 || smashB.ReqInt != 0 {
 		t.Fatalf("shipped row 4 STR/INT = %d/%d, want 0/0 (all shipped rows carry 0)", smashB.ReqStr, smashB.ReqInt)
+	}
+}
+
+/*
+================
+TestTextdataSkillsReadsANegativeCoolTimeGroup
+
+Column 18 is a DWORD the shard writes signed: the Monster Defence Ignore
+ranks' 0xCC000000 arrives as -872415232 and must load as group 0xCC and
+packed replacement states 0xCC000000, so the two ranks share one cooldown and
+their replacement metadata pins (#3456). Out-of-range negatives still refuse.
+================
+*/
+func TestTextdataSkillsReadsANegativeCoolTimeGroup(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "skilldata.txt"), []byte("shard_a.txt\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	makeRow := func(id, group, code, level, col18 string) string {
+		cells := map[int]string{
+			1: id, 2: group, 3: code, 5: code, 7: level, 8: "1", 14: "1200000", 18: col18, 68: "3",
+		}
+		for col := skilldataColEncodedTail; col < 118; col++ {
+			cells[col] = "0"
+		}
+		return syntheticSkillRow(cells)
+	}
+	shard := makeRow("31149", "887", "SKILL_MALL_NASRUN_MOBDEFENCEIGNORE_01", "1", "-872415232") + "\n" +
+		makeRow("31150", "888", "SKILL_MALL_NASRUN_MOBDEFENCEIGNORE_02", "2", "-872415232") + "\n" +
+		makeRow("31151", "889", "SKILL_TEST_OUT_OF_RANGE_COL18", "1", "-2147483649") + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "shard_a.txt"), []byte(shard), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	skills := NewTextdataSkillsWithTomb(dir, false)
+	if err := skills.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	for _, id := range []uint32{31149, 31150} {
+		row, ok := skills.SkillByID(id)
+		if !ok {
+			t.Fatalf("row %d did not load", id)
+		}
+		if row.CoolTimeGroup != 0xCC {
+			t.Fatalf("row %d cool-time group = %#x, want 0xCC (0xCC000000's high byte)", id, row.CoolTimeGroup)
+		}
+		if !row.ReplacementPinned || row.ReplacementRefusal != "" {
+			t.Fatalf("row %d replacement refused: %q", id, row.ReplacementRefusal)
+		}
+		if row.Replacement.PackedStates != 0xCC000000 {
+			t.Fatalf("row %d replacement packed states = %#x, want 0xcc000000", id, row.Replacement.PackedStates)
+		}
+	}
+	outOfRange, ok := skills.SkillByID(31151)
+	if !ok {
+		t.Fatal("row 31151 did not load")
+	}
+	if outOfRange.ReplacementPinned {
+		t.Fatalf("row 31151 out-of-range negative column 18 pinned replacement: %+v", outOfRange.Replacement)
 	}
 }

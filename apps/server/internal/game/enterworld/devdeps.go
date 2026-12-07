@@ -15,9 +15,14 @@ import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
+	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/sookarena"
+	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/game/world/styria"
 	"opensro.online/server/internal/game/world/worldarea"
 )
 
@@ -155,13 +160,24 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 	chatConfig := LoadMissionChatConfig(chatPath)
 
 	npcSpawns := paths.NpcSpawns
+	var nestWorldNpcs []simulation.WorldNpc
 	if len(npcSpawns.Roster) == 0 {
-		npcSpawns.Roster = simulation.LoadNpcWorldRoster(textdataDir)
-		var gateErr error
-		npcSpawns.Roster, gateErr = simulation.AppendTeleportGates(textdataDir, npcSpawns.Roster)
+		roster, gateErr := simulation.AppendTeleportGates(textdataDir, simulation.LoadNpcWorldRoster(textdataDir))
 		if gateErr != nil {
 			return nil, gateErr
 		}
+		// The fortress staff, pulleys and inner gates stand in their
+		// fortress world, not the field (simulation/npcnestworld.go).
+		var nestErr error
+		npcSpawns.Roster, nestWorldNpcs, nestErr = simulation.SplitNestWorldNpcs(roster)
+		if nestErr != nil {
+			return nil, fmt.Errorf("bootstrap: %w", nestErr)
+		}
+		gateKinds, kindsErr := simulation.LoadRuntimeGateKinds(textdataDir)
+		if kindsErr != nil {
+			return nil, kindsErr
+		}
+		npcSpawns.GateKinds = gateKinds
 		if len(npcSpawns.Roster) == 0 && npcSpawns.Enabled {
 			return nil, fmt.Errorf(
 				"bootstrap: NPC spawning is enabled but the shipped npcpos/characterdata roster is empty under %s",
@@ -169,9 +185,50 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 			)
 		}
 	}
+	// Port-only (#3648, #3910): the arena kinds the switches in force
+	// stand, resolved by codename from the tables; a switch whose kind
+	// the tables lack refuses here, naming the build layer that stages
+	// it, rather than spawn an object no client can draw.
+	arenaKinds, kindsErr := simulation.LoadArenaKinds(textdataDir)
+	if kindsErr != nil {
+		return nil, fmt.Errorf("bootstrap: %w", kindsErr)
+	}
+	npcSpawns.ArenaKinds = arenaKinds
+	if len(npcSpawns.WorldNpcs) == 0 {
+		// Port-only (#3314): the Muhan arenas' managers and change NPCs
+		// stand in their arena worlds while SRO_MUHAN is on.
+		var err error
+		npcSpawns.WorldNpcs, err = simulation.LoadMuhanArenaNpcs(textdataDir, monster.MuhanEnabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		// Port-only (#3648): the Styria Clash treasure boxes stand in
+		// the arena world while SRO_STYRIA_CLASH is on.
+		npcSpawns.WorldNpcs = append(npcSpawns.WorldNpcs, simulation.StyriaArenaBoxes(arenaKinds)...)
+		// Port-only (#4891): the v1.188 Forgotten World attendants stand in
+		// every layer of their own world (63-84) while
+		// SRO_FORGOTTEN_WORLD_ENTRY is on.
+		attendants, err := simulation.LoadTempleAttendants(textdataDir, monster.ForgottenWorldEntryEnabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		npcSpawns.WorldNpcs = append(npcSpawns.WorldNpcs, attendants...)
+	}
+	npcSpawns.WorldNpcs = append(npcSpawns.WorldNpcs, nestWorldNpcs...)
 	if npcSpawns.Enabled {
 		if err := simulation.ValidateNpcRoster(npcSpawns.Roster); err != nil {
 			return nil, fmt.Errorf("bootstrap: invalid NPC roster: %w", err)
+		}
+	}
+	// Port-only, not native: a seasonal look (So-Ok's Christmas Gift's
+	// Santa So-Ok) dresses its NPC for its window. A reference the data
+	// does not ship dresses nothing and the boot log says so.
+	if look := npcSpawns.Look; look != nil {
+		ref, ok := simulation.LoadNpcLookRef(textdataDir, look.LookCodename)
+		if !ok {
+			log.Warnf("bootstrap: seasonal look %s is not an enabled NPC reference under %s; %s keeps its own look", look.LookCodename, textdataDir, look.Codename)
+		} else {
+			npcSpawns.Looks = simulation.NewNpcLookRosters(npcSpawns.Roster, simulation.NpcLook{Codename: look.Codename, Look: ref, StartsAt: look.StartsAt, EndsAt: look.EndsAt})
 		}
 	}
 
@@ -189,7 +246,17 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
+		template, err = monster.AppendJobWarActor(template, monster.JobWarEnabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
 		template, err = monster.AppendCap110(template, textdataDir, monster.Cap110Enabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		// Port-only, not native: a denser Alexandria field
+		// (monster/alexandria_nests.go).
+		template, err = template.WithAlexandriaExtraNests(monster.AlexandriaExtraNestsEnabled(), monster.Cap110Enabled())
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
@@ -201,6 +268,151 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 			}
 		}
 		template, err = monster.AppendPharaohTomb(template, textdataDir, monster.PharaohTombEnabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		if monster.TempleEnabled() {
+			// Port-only (#1800 step 3): the temple band worlds join the
+			// catalogue only while their switch is on, before any
+			// division opens.
+			if err := instance.RegisterPortOnly(instance.TempleDefinitions()); err != nil {
+				return nil, fmt.Errorf("bootstrap: %w", err)
+			}
+		}
+		template, err = monster.AppendTemple(template, textdataDir, monster.TempleEnabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		template, err = monster.AppendQinshi(template, textdataDir, monster.QinshiEnabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		template, err = monster.AppendSkytemple(template, textdataDir, monster.SkytempleEnabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		template, err = monster.AppendRoc(template, textdataDir, monster.RocEnabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		if monster.BaghdadDungeonEnabled() {
+			// Port-only (#4134): the Baghdad dungeon worlds join the
+			// catalogue only while their own switch is on, apart from
+			// the continent's, before any division opens.
+			if err := instance.RegisterPortOnly(instance.ArabiaDefinitions()); err != nil {
+				return nil, fmt.Errorf("bootstrap: %w", err)
+			}
+		}
+		template, err = monster.AppendArabia(template, textdataDir, monster.ArabiaEnabled(), monster.BaghdadDungeonEnabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		if monster.JupiterEnabled() {
+			// Port-only (#3267): the Jupiter field world joins the
+			// catalogue only while its switch is on, before any
+			// division opens.
+			if err := instance.RegisterPortOnly(instance.JupiterFieldDefinitions()); err != nil {
+				return nil, fmt.Errorf("bootstrap: %w", err)
+			}
+		}
+		template, err = monster.AppendJupiter(template, textdataDir, monster.JupiterEnabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		if monster.JupiterTempleEnabled() {
+			// Port-only (#3267): the temple worlds join beside the
+			// field while their switch is on.
+			if err := instance.RegisterPortOnly(instance.JupiterTempleDefinitions()); err != nil {
+				return nil, fmt.Errorf("bootstrap: %w", err)
+			}
+		}
+		template, err = monster.AppendJupiterTemple(template, textdataDir, monster.JupiterTempleEnabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		if monster.MuhanEnabled() {
+			// Port-only (#3273): the Muhan wave worlds join the
+			// catalogue only while their switch is on, before any
+			// division opens.
+			if err := instance.RegisterPortOnly(instance.MuhanDefinitions()); err != nil {
+				return nil, fmt.Errorf("bootstrap: %w", err)
+			}
+		}
+		if styria.Enabled() {
+			// Port-only (#3648): the Styria Clash arena world joins
+			// the catalogue only while its switch is on, before any
+			// division opens.
+			if err := instance.RegisterPortOnly(instance.StyriaDefinitions()); err != nil {
+				return nil, fmt.Errorf("bootstrap: %w", err)
+			}
+		}
+		if battlearena.Enabled() {
+			// Port-only (#3910): the Battle Arena worlds join the
+			// catalogue only while their switch is on, before any
+			// division opens.
+			if err := instance.RegisterPortOnly(instance.BattleArenaDefinitions()); err != nil {
+				return nil, fmt.Errorf("bootstrap: %w", err)
+			}
+		}
+		if siegedungeon.Enabled() {
+			// Port-only (#5726): the Cave of Discipline world joins
+			// the catalogue only while its switch is on, before any
+			// division opens.
+			if err := instance.RegisterPortOnly(instance.SiegeDungeonDefinitions()); err != nil {
+				return nil, fmt.Errorf("bootstrap: %w", err)
+			}
+		}
+		muhanWaves, err := monster.LoadMuhanWaves(textdataDir, monster.MuhanEnabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap muhan waves: %w", err)
+		}
+		// Before the second hunting grounds: five of their kinds are the
+		// tomb overlay's MOB_TQ_* rows while the tomb is on (the build
+		// places them there, hunting2_import.standing_characters), so the
+		// refs must stand when their nests resolve (sro-catalogue's order).
+		if monster.QinShiTombFromEnv() {
+			// Port-only, not native: Qin-Shi Emperor Tomb Floor 1-4
+			// monster refs and spawn nests (monster/qinshi_tomb.go).
+			template, err = template.WithQinShiTomb(textdataDir)
+			if err != nil {
+				return nil, fmt.Errorf("bootstrap: %w", err)
+			}
+			// Port-only, not native: copies of tomb nests in the
+			// floors' walkable gaps (monster/jangan_cave_nests.go).
+			template, err = template.WithJanganCaveExtraNests(monster.JanganCaveExtraNestsEnabled())
+			if err != nil {
+				return nil, fmt.Errorf("bootstrap: %w", err)
+			}
+		} else if sookarena.Enabled(os.Getenv(sookarena.Env)) {
+			// Port-only: arena encounters need cave actors, not cave nests or doors.
+			template, err = template.WithQinShiArenaRefs(textdataDir)
+			if err != nil {
+				return nil, fmt.Errorf("arena cave references: %w", err)
+			}
+		}
+		// Port-only (#3270): the second hunting grounds' population
+		// joins the default world while its switch is on.
+		template, err = monster.AppendHunting2(template, textdataDir, monster.Hunting2Enabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		// Port-only (#3329): the export-world areas' population joins
+		// only while its switch is on, gated by the packed areas'
+		// admission index; no file yet is the native population.
+		template, err = monster.AppendExportWorld(template, textdataDir, monster.ExportWorldEnabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		// Port-only: the Pharaoh Temple's kinds and nests join its seven
+		// dungeons while the temple's switch is on.
+		template, err = monster.AppendPharaohTemple(template, textdataDir, monster.PharaohTempleEnabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		// Port-only, not native: the build-locked STR and INT copies of the
+		// field uniques (SRO_STR_INT_UNIQUES). Before the summon references,
+		// so a copy keeps its base's unique summon behaviour.
+		template, err = monster.AppendStrIntUniques(template, monster.StrIntUniquesEnabled())
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
@@ -216,43 +428,68 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
-		if monster.QinShiTombFromEnv() {
-			// Port-only, not native: Qin-Shi Emperor Tomb Floor 1-4
-			// monster refs and spawn nests (monster/qinshi_tomb.go).
-			template, err = template.WithQinShiTomb(textdataDir)
-			if err != nil {
-				return nil, fmt.Errorf("bootstrap: %w", err)
-			}
-		}
 		template, err = WithMonsterSummonReferences(template, skills)
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
 		if monster.JobMonsterSpeedFromEnv() {
-			// Port-only, not native: thief and hunter monsters move 20%
+			// Port-only, not native: thief and hunter monsters move 30%
 			// faster (monster/jobmonsterspeed.go).
 			var scaled int
 			template, scaled = template.WithJobMonsterSpeed()
-			log.Infof("bootstrap: %d job monster types move 20%% faster (%s)", scaled, monster.EnvJobMonsterSpeed)
+			log.Infof("bootstrap: %d job monster types move 30%% faster (%s)", scaled, monster.EnvJobMonsterSpeed)
+		}
+		// Port-only, not native: with SRO_MOB_LEVEL_CLAMP on, ordinary monsters
+		// above the level cap stand one below it (monster/levelclamp.go).
+		// Last, so its curve sees every family the switches above appended.
+		template, err = WithMobLevelClamp(template, skills, monsterSpawns.LevelCap)
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
 		monsters = simulation.NewMonsterState(template)
+		if monster.QinShiTombFromEnv() {
+			// Port-only, not native: the tomb trigger chain owns the
+			// Floor 5 unique spawns (simulation/tomb_chain.go, #2372).
+			if err := monsters.InstallTombChain(); err != nil {
+				return nil, fmt.Errorf("bootstrap: %w", err)
+			}
+		}
+		if monster.MuhanEnabled() {
+			// Port-only, not native: the wave director owns the Muhan
+			// arenas' twenty-wave runs (simulation/muhan_chain.go).
+			if err := monsters.InstallMuhanChain(muhanWaves); err != nil {
+				return nil, fmt.Errorf("bootstrap: %w", err)
+			}
+		}
 		log.Infof("bootstrap: monster population ON (kill switch MISSION_SPAWN_MONSTERS=0): template %d nest rows / %d spawnable types; per-viewer native 320-unit block interest",
 			len(template.Nests), len(template.SpawnableRefs()))
+		// The camp a cave grinder stands in refills on this rule or on
+		// the authored delays; #5162 shipped blind because the state
+		// was on no surface. Announce it like every other port-only
+		// feature so a dropped job row shows in the first boot line.
+		if minSec, maxSec, on := simulation.CaveRespawnWindow(); on {
+			log.Infof("bootstrap: fast cave respawn ON (%s): respawning non-unique nests in the Ch'in Tomb regions 32770-32775 draw %d-%d s instead of their authored delays (port-only, not native)",
+				simulation.EnvJanganCaveRespawn, minSec, maxSec)
+		} else {
+			log.Infof("bootstrap: fast cave respawn OFF (%s): the Ch'in Tomb regions keep their authored respawn delays",
+				simulation.EnvJanganCaveRespawn)
+		}
 	} else {
 		log.Infof("bootstrap: monster population KILLED via MISSION_SPAWN_MONSTERS=0 (retail default is ON)")
 	}
 
 	deps := &Deps{
-		Roster:            roster,
-		Characters:        source,
-		Items:             items,
-		Levels:            levels,
-		Skills:            skills,
-		MagicOptions:      magicOptions,
-		SetGroups:         textdata.SetGroups,
-		EquipItemsEnabled: paths.EquipItemsEnabled,
-		NpcSpawns:         npcSpawns,
-		ResolveDivisionID: DevResolveDivisionIDFromCatalog(source),
+		Roster:              roster,
+		Characters:          source,
+		Items:               items,
+		SiegeStructUpgrades: siegeStructureUpgradeRows(textdataDir, items),
+		Levels:              levels,
+		Skills:              skills,
+		MagicOptions:        magicOptions,
+		SetGroups:           textdata.SetGroups,
+		EquipItemsEnabled:   paths.EquipItemsEnabled,
+		NpcSpawns:           npcSpawns,
+		ResolveDivisionID:   DevResolveDivisionIDFromCatalog(source),
 		SystemMessages: func(character *Character) interface{} {
 			return BuildSystemMessages(chatConfig, character)
 		},
@@ -280,6 +517,12 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 			return append(rows, monsterSpawns.MonsterRefObjSnapshot(monsters)...)
 		},
 	}
+	// Every fortress's forge group, keyed by fortress id (siegeforge.go).
+	forgeGroups, err := ReadSiegeItemForgeGroups(textdataDir, items)
+	if err != nil {
+		return nil, fmt.Errorf("bootstrap: %w", err)
+	}
+	deps.SiegeItemForgeGroups = forgeGroups
 	// The RefObj snapshot's inputs are all loaded above and never
 	// mutated afterwards, so Build may memoize the filtered snapshot
 	// instead of rebuilding the catalogues per entry (#1820).
@@ -295,7 +538,12 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 	// rows). Monster rows ride between the two - POLICY: no native pin on
 	// the intra-list ordering of monster vs NPC vs ground rows exists yet.
 	deps.ObjectListRows = func(divisionID string, character *Character, entry *LocalPlayerEntry) []Packet {
-		rows := npcSpawns.NpcObjectListRows(entry)
+		// The field roster stands in the field world only; another world's
+		// own NPCs reach the session through the tick's scope pass.
+		var rows []Packet
+		if simulation.RosterStandsIn(domain.CharacterWorldInstance(character)) {
+			rows = npcSpawns.NpcObjectListRows(entry)
+		}
 		instances := monsterSpawns.MonsterObjectListInstances(monsters, divisionID, entry)
 		RecordMonsterObjectList(monsters, divisionID, character, instances)
 		// The bootstrap rows still sample the bare terrain here: the

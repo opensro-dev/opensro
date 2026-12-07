@@ -42,8 +42,9 @@ func DefaultMasteries(raceKey string) []CharacterMastery {
 TopMasteries
 
 The two trained masteries a party shows for a character. The native mastery
-tree is ID ordered and 5A87E0 sorts it by descending trained level without
-moving equal levels (5A1890 picks the first two), so ties keep the lower ID.
+tree is ID ordered and the server sorts it by descending trained level
+without moving equal levels (then picks the first two), so ties keep the
+lower ID.
 Untrained masteries never qualify; a missing slot is 0. The persisted slice
 is neither sorted nor mutated.
 ================
@@ -66,7 +67,10 @@ func TopMasteries(masteries []CharacterMastery) (primary, secondary uint32) {
 	return first.ID, second.ID
 }
 
-// SkillLearned reports whether the exact skill is learned.
+// SkillLearned reports whether the exact skill is learned, or is lent by
+// the worn, awake Devil's Spirit (SpiritEffect; port-only, SRO_NASRUN),
+// which the reference server's item-plus abilities hand their wearer
+// without a learn.
 func SkillLearned(character *Character, skillID uint32) bool {
 	if character == nil {
 		return false
@@ -74,6 +78,13 @@ func SkillLearned(character *Character, skillID uint32) bool {
 	for _, id := range character.Skills {
 		if id == skillID {
 			return true
+		}
+	}
+	if character.AvatarInventory != nil && character.AvatarInventory.Spirit != nil {
+		for _, id := range character.AvatarInventory.Spirit.Skills {
+			if id == skillID {
+				return true
+			}
 		}
 	}
 	return false

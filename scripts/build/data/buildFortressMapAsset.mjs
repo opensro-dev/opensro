@@ -14,6 +14,8 @@ the status panel (65D970) read the standing structure's RefObjChar fields:
 
 	column  5 -> +0x060 name symbol (the zone record's +0x24)
 	column 27 -> +0x0B4 repair cost   column 28 -> +0x0B8 revive cost
+	column 33 -> +0x0D8 required level (CRefObjCommon_ParseTextRow 808DDD);
+	                  the tooltip's PARAM_REQ_LV reads it off the upgrade target
 	column 54 -> +0x154 icon; "_d" is drawn at 0 HP, "_r" below full
 	column 57 -> +0x1A8 level (the panel's rank)
 	column 59 -> +0x1B0 max HP        column 77 -> +0x1E0 physical defence
@@ -30,17 +32,16 @@ structures }.
 
 ===========================================================================
 */
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { parseObjectStringIfo } from "../server/structureZones.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
-import { listTextDataShardNamesSync, readTextDataRowsSync } from "../shared/textDataIo.mjs";
-import { mapExtractedRoot, publicRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { listGameTextDataShards, readGameTextDataRows } from "../shared/textDataIo.mjs";
+import { publicRoot } from "../world/paths.mjs";
 
 const FORMAT = "sro-fortress-map";
 const VERSION = 1;
+// The world's object placements (structureZones.mjs parseObjectStringIfo).
+const OBJECT_STRING_PATH = "Map/ObjectString.ifo";
 
 // worldmap_mapinfo.txt: ids 1000 and up are fortress and arena pages.
 const MAP_PAGE_FIRST = 1000;
@@ -60,6 +61,7 @@ const CHAR_COLUMN_CODENAME = 2;
 const CHAR_COLUMN_NAME = 5;
 const CHAR_COLUMN_COST_REPAIR = 27;
 const CHAR_COLUMN_COST_REVIVE = 28;
+const CHAR_COLUMN_REQ_LEVEL = 33;
 const CHAR_COLUMN_ICON = 54;
 const CHAR_COLUMN_LEVEL = 57;
 const CHAR_COLUMN_MAX_HP = 59;
@@ -178,6 +180,7 @@ export function fortressStructures( characterRows, upgradeRows ) {
 			skill: integer( cols[CHAR_COLUMN_SKILL], `${codeName} skill` ),
 			costRepair: integer( cols[CHAR_COLUMN_COST_REPAIR], `${codeName} repair cost` ),
 			costRevive: integer( cols[CHAR_COLUMN_COST_REVIVE], `${codeName} revive cost` ),
+			requiredLevel: integer( cols[CHAR_COLUMN_REQ_LEVEL], `${codeName} required level` ),
 			upgradeGold: integer( cols[CHAR_COLUMN_UPGRADE_GOLD], `${codeName} upgrade gold` ),
 			upgradeGuildPoints: integer( cols[CHAR_COLUMN_UPGRADE_POINTS], `${codeName} upgrade points` ),
 			upgrades: null
@@ -221,17 +224,17 @@ export function fortressMapImageReferences( structures ) {
 readFortressMapSources
 ================
 */
-export function readFortressMapSources( textdataRoot = retailTextdataRoot ) {
+export function readFortressMapSources() {
 	const characterRows = [];
-	for ( const shard of listTextDataShardNamesSync( textdataRoot, /^characterdata.*\.txt$/i ) ) {
-		characterRows.push( ...readTextDataRowsSync( path.join( textdataRoot, shard ) ) );
+	for ( const shard of listGameTextDataShards( TEXTDATA_FOLDER, /^characterdata.*\.txt$/i ) ) {
+		characterRows.push( ...readGameTextDataRows( `${TEXTDATA_FOLDER}/${shard}` ) );
 	}
 	return {
-		mapRows: readTextDataRowsSync( path.join( textdataRoot, "worldmap_mapinfo.txt" ) ),
-		zoneRows: readTextDataRowsSync( path.join( textdataRoot, "eventzonedata.txt" ) ),
-		upgradeRows: readTextDataRowsSync( path.join( textdataRoot, "siegestructupgradedata.txt" ) ),
+		mapRows: readGameTextDataRows( `${TEXTDATA_FOLDER}/worldmap_mapinfo.txt` ),
+		zoneRows: readGameTextDataRows( `${TEXTDATA_FOLDER}/eventzonedata.txt` ),
+		upgradeRows: readGameTextDataRows( `${TEXTDATA_FOLDER}/siegestructupgradedata.txt` ),
 		characterRows,
-		placements: parseObjectStringIfo( readFileSync( path.join( mapExtractedRoot, "ObjectString.ifo" ), "latin1" ) )
+		placements: parseObjectStringIfo( buildGameTree().read( OBJECT_STRING_PATH ).toString( "latin1" ) )
 	};
 }
 
@@ -250,7 +253,6 @@ export async function buildFortressMapAsset( options = {} ) {
 		outputFileName: "fortressMap.json",
 		value: { format: FORMAT, version: VERSION, pages, zones, structures }
 	} );
-	await refreshPrecompressedSidecars( [ outPath ], { onlyWhenStale: true } );
 	console.log(
 		`[fortress-map] wrote ${pages.length} page(s), ${zones.length} zone(s), ` +
 			`${Object.keys( structures ).length} structure reference(s)`
@@ -262,5 +264,3 @@ export async function buildFortressMapAsset( options = {} ) {
 		imageReferences: fortressMapImageReferences( structures )
 	};
 }
-
-if ( isMainScript( import.meta.url ) ) await buildFortressMapAsset();

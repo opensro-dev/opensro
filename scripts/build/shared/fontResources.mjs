@@ -1,22 +1,64 @@
-// Split verbatim from resourcePipeline.mjs (2026-07-28): font cluster -
-// packaged TTF repair, JMX glyph metrics and the native UI font atlas.
-import { mkdir, readFile } from "node:fs/promises";
+/*
+===========================================================================
+
+fontResources.mjs - packaged TTF repair, JMX glyph metrics, native UI atlas
+
+The fonts lane. Each packaged TTF is repaired by fontTools as a
+content-addressed action (graph/action.mjs), keyed on the source font's
+bytes, this module's code closure (the repair script lives here) and the
+Python and fontTools versions that run it, so a warm build lays the three
+repaired fonts down from the store instead of starting fontTools three
+times (5.8 s of the lane's 9). The GDI atlas renders whenever the lane
+runs: its pixels follow the machine's own Arial and rasterizer.
+
+On Windows the atlas child declares what it reads (declaredPython.mjs):
+its code, the Arial faces GDI renders and the GDI libraries that
+rasterize them, so the lane keys on its reads and a Windows update that
+replaces either reruns it. Undeclared, the child made the lane opaque,
+keyed on every setting's answer: the e5a94a7d6 release rehearsal reran
+it (7.3 s) for a pack baseline it never reads (#5204 item 11). Elsewhere
+the child picks a FreeType face by settings and candidate paths only it
+knows (native_ui_font_atlas.py freetype_face), so it stays undeclared and
+the lane stays keyed on every setting.
+
+===========================================================================
+*/
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { buildGameTree } from "../../lib/gameTree.mjs";
+import { defineAction, outputPath } from "../graph/action.mjs";
+import { runPublicActions } from "./publicActions.mjs";
 
 import {
-	assertExists,
+	assertGameFileExists,
 	fontPublicRoot,
-	fontSourceRoot,
+	FONT_FOLDER,
 	gameRoot,
 	publicRoot,
 	publishFileFromTemp,
 	rebuildRoot,
-	toGameRelative,
+	TEXTDATA_FOLDER,
 	writeJson
 } from "./resourceIo.mjs";
-import { runPython } from "./pythonRun.mjs";
+import { pythonToolchain, runPython } from "./pythonRun.mjs";
+import { runDeclaredPython } from "./declaredPython.mjs";
 
-const fontsToCopy = [
+// This module: the font repair actions' code closure (the repair script
+// below is part of it).
+const FONT_RESOURCES_MODULE = fileURLToPath( import.meta.url );
+// The one platform whose atlas child declares its reads: GDI renders there.
+const GDI_PLATFORM = "win32";
+// The Windows folder when the environment does not name it.
+const DEFAULT_WINDOWS_ROOT = "C:\\Windows";
+// What GDI reads to render the atlas: the Arial faces native_ui_font_atlas.py
+// asks for (FACE_NAME, normal and bold), the symbol face its star is drawn
+// with (SYMBOL_FACE), and the libraries that rasterize them.
+const GDI_FACE_FILES = Object.freeze( [ "Fonts/arial.ttf", "Fonts/arialbd.ttf", "Fonts/seguisym.ttf" ] );
+const GDI_LIBRARIES = Object.freeze( [ "System32/gdi32.dll", "System32/gdi32full.dll" ] );
+
+export const PACKAGED_FONTS = Object.freeze( [
 	{
 		fontIndex: 0,
 		role: "default",
@@ -38,7 +80,7 @@ const fontsToCopy = [
 		sourceFile: "\uC601\uBB38\uC11C\uCCB4.ttf",
 		publicFile: "sro-english.ttf"
 	}
-];
+] );
 const nativeUiFontsByIndex = [
 	{ fontIndex: 0, role: "ui-default", family: "Arial", nativeHeight: 9 },
 	{ fontIndex: 1, role: "ui-small", family: "Arial", nativeHeight: 8 },
@@ -52,8 +94,9 @@ const fontRepairScript = [
 	"from fontTools import subset",
 	"from fontTools.ttLib import TTFont",
 	"",
-	"source, target = sys.argv[1], sys.argv[2]",
-	"font = TTFont(source, recalcBBoxes=True, recalcTimestamp=False)",
+	"import io",
+	"target = sys.argv[1]",
+	"font = TTFont(io.BytesIO(sys.stdin.buffer.read()), recalcBBoxes=True, recalcTimestamp=False)",
 	"",
 	"bad_glyphs = set()",
 	"for glyph_name in font.getGlyphOrder():",
@@ -98,14 +141,11 @@ async function buildFontAssets() {
 	const defaultLineHeight = Math.max( ...Object.values( glyphMetrics ).map( ( metric ) => metric.height ) );
 	const packagedFonts = {};
 
-	for ( const font of fontsToCopy ) {
-		const source = path.join( fontSourceRoot, font.sourceFile );
-		const target = path.join( fontPublicRoot, font.publicFile );
-		await assertExists( source );
-		await repairFontForBrowser( source, target );
-
+	for ( const font of PACKAGED_FONTS ) assertGameFileExists( fontGamePath( font ) );
+	await repairPackagedFonts( fontPublicRoot );
+	for ( const font of PACKAGED_FONTS ) {
 		packagedFonts[font.role] = {
-			sourcePath: toGameRelative( source ),
+			sourcePath: fontGamePath( font ),
 			publicPath: `/assets/fonts/${font.publicFile}`,
 			family: font.family,
 			role: font.role,
@@ -116,7 +156,7 @@ async function buildFontAssets() {
 	const fontsByIndex = {};
 	for ( const font of nativeUiFontsByIndex ) {
 		fontsByIndex[String( font.fontIndex )] = {
-			sourcePath: "extracted/Media_extracted/server_dep/silkroad/textdata/textuisystem.txt:UIC_STT_FONTNAME",
+			sourcePath: `${TEXTDATA_FOLDER}/textuisystem.txt:UIC_STT_FONTNAME`,
 			publicPath: "",
 			family: font.family,
 			role: font.role,
@@ -127,7 +167,7 @@ async function buildFontAssets() {
 	await buildNativeUiFontAtlas();
 
 	return {
-		sourcePath: toGameRelative( fontSourceRoot ),
+		sourcePath: FONT_FOLDER,
 		defaultLineHeight,
 		glyphMetrics,
 		packagedFonts,
@@ -141,6 +181,21 @@ async function buildFontAssets() {
 			availableStyleSlots: [ 0, 2 ]
 		}
 	};
+}
+
+/*
+================
+gdiAtlasReads
+
+What the Windows atlas child reads beyond its code: the Arial faces GDI
+renders and the GDI libraries that rasterize them, under the Windows
+folder the environment names. A file a host lacks (gdi32full.dll before
+Windows 10) is kept as a "missing" read, so its arrival reruns the lane.
+================
+*/
+export function gdiAtlasReads( env ) {
+	const windowsRoot = env.SystemRoot ?? env.windir ?? DEFAULT_WINDOWS_ROOT;
+	return [ ...GDI_FACE_FILES, ...GDI_LIBRARIES ].map( file => path.join( windowsRoot, file ) );
 }
 
 async function buildNativeUiFontAtlas() {
@@ -160,18 +215,73 @@ async function buildNativeUiFontAtlas() {
 	// (see pythonRun.mjs); the publish runs once, AFTER the interpreter question
 	// is settled, so a Node-side publish failure can never trigger a pointless
 	// second Python run.
-	await runPython( [ scriptPath, temporaryJsonPath, temporaryImagePath ], {
+	const atlasArgs = [ scriptPath, temporaryJsonPath, temporaryImagePath ];
+	const atlasOptions = {
 		task: "Build the native UI font atlas with Win32 GDI",
 		context: [ "The atlas is part of the CTextBoard style-slot contract; do not reuse a stale normal-only atlas." ],
 		cwd: gameRoot
-	} );
+	};
+	if ( process.platform === GDI_PLATFORM ) {
+		await runDeclaredPython( atlasArgs, atlasOptions, { reads: gdiAtlasReads( process.env ) } );
+	} else await runPython( atlasArgs, atlasOptions );
 	await publishFileFromTemp( temporaryJsonPath, atlasJsonPath );
 	await publishFileFromTemp( temporaryImagePath, atlasImagePath );
 }
 
+/*
+================
+fontRepairAction
+
+One packaged font's repair as an action: the game's TTF in (a game
+read, keyed by its bytes), the served TTF out. toolchain names the
+Python and fontTools that write it; repair( bytes, target ) writes it
+(fontTools by default).
+================
+*/
+export function fontRepairAction( font, toolchain, publicFontRoot, repair = repairFontForBrowser ) {
+	return defineAction( {
+		name: `font:${font.publicFile}`,
+		outputRoot: publicFontRoot,
+		outputs: [ font.publicFile ],
+		code: [ FONT_RESOURCES_MODULE ],
+		params: { toolchain },
+		run: async ( { action } ) => {
+			await repair( buildGameTree().read( fontGamePath( font ) ), outputPath( action, font.publicFile ) );
+		}
+	} );
+}
+
+/*
+================
+repairPackagedFonts
+
+Every packaged font from the action store, repairing the misses. Each
+served font is claimed in the open publication whether it was repaired or
+laid down: materialize does not claim. options: store (an open store),
+toolchain (skips the version probe), repair (fontRepairAction's).
+Returns the graph's results.
+================
+*/
+export async function repairPackagedFonts( publicFontRoot, options = {} ) {
+	const toolchain = options.toolchain ?? (await pythonToolchain( [ "fontTools" ] ));
+	const actions = PACKAGED_FONTS.map( font => fontRepairAction( font, toolchain, publicFontRoot, options.repair ) );
+	return runPublicActions( "font", actions, { store: options.store } );
+}
+
+/*
+================
+fontGamePath
+
+A packaged font's TTF in the game.
+================
+*/
+function fontGamePath( font ) {
+	return `${FONT_FOLDER}/${font.sourceFile}`;
+}
+
 async function readJmxGlyphMetric( fileName ) {
-	const source = path.join( fontSourceRoot, fileName );
-	const bytes = await readFile( source );
+	const source = `${FONT_FOLDER}/${fileName}`;
+	const bytes = buildGameTree().read( source );
 	const magic = bytes.subarray( 0, 12 ).toString( "ascii" );
 
 	if ( magic !== "JMXVIMG11000" || bytes.length < 16 ) {
@@ -179,13 +289,13 @@ async function readJmxGlyphMetric( fileName ) {
 	}
 
 	return {
-		sourcePath: toGameRelative( source ),
+		sourcePath: source,
 		width: bytes.readUInt16LE( 12 ),
 		height: bytes.readUInt16LE( 14 )
 	};
 }
 
-async function repairFontForBrowser( source, target ) {
+async function repairFontForBrowser( bytes, target ) {
 	// fontTools saves to a temp sibling, never to the served TTF directly: a dev
 	// server holding the font (Windows readers without write/delete sharing)
 	// made the previous in-place save die with PermissionError at the end of a
@@ -199,9 +309,10 @@ async function repairFontForBrowser( source, target ) {
 	// operation failure and is reported as the held file it is, never as a
 	// missing-fontTools environment problem. The publish runs once, after the
 	// interpreter question is settled.
-	await runPython( [ "-c", fontRepairScript, source, temporaryTarget ], {
-		task: `Repair font for browser use: ${source}`,
-		cwd: gameRoot
+	await runPython( [ "-c", fontRepairScript, temporaryTarget ], {
+		task: `Repair font for browser use: ${path.basename( target )}`,
+		cwd: gameRoot,
+		input: bytes
 	} );
 	await publishFileFromTemp( temporaryTarget, target );
 }

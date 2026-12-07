@@ -21,7 +21,7 @@ import (
 	"strings"
 	"testing"
 
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -30,7 +30,7 @@ TestOpenValidatesCompletePinnedBundle
 ================
 */
 func TestOpenValidatesCompletePinnedBundle(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	root, manifestDigest := writeTestBundle(t, nil)
 
 	bundle, err := Open(root, manifestDigest)
@@ -165,17 +165,26 @@ func TestOpenRefusesUnsafeDescriptorPath(t *testing.T) {
 ================
 realTempDir
 
-t.TempDir with symlinks resolved. Open and Resolve report the real root, and
-macOS TMPDIR lives under /var, a symlink to /private/var.
+A scratch dir with symlinks resolved. Open and Resolve report the real
+root, and macOS TMPDIR lives under /var, a symlink to /private/var. The
+dir is made under os.TempDir, not t.TempDir: the test binary's temp root
+follows GOTMPDIR, which on a workstation can sit under an NTFS junction
+where EvalSymlinks cannot resolve an existing directory - every test
+building its bundle here then refused its own fixture (#5117).
 ================
 */
 func realTempDir(t *testing.T) string {
 	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
+	dir, err := os.MkdirTemp("", "gamedata-test-*")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return dir
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return real
 }
 
 /*

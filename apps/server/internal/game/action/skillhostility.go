@@ -22,7 +22,7 @@ import (
 ================
 commitSkillHostility
 
-Each impact contributes to the cumulative aggression (5903EC), while damage
+Each impact contributes to the cumulative aggression (reference server), while damage
 remains separate. Fatal results no longer own a live opponent ledger, but
 their damage still feeds the attacker's Mana Switch links (linkedmana.go),
 so the area owners call this for a killed victim too.
@@ -60,7 +60,7 @@ func (rt *Runtime) commitAggression(division string, target uint32, event simula
 dispatchAggression
 
 The healing caller dispatches even when halving a nonzero heal yields zero
-threat (5A0752..5A07A6). Keep that event and any linked source in the ledger.
+threat (reference server). Keep that event and any linked source in the ledger.
 ================
 */
 func (rt *Runtime) dispatchAggression(division string, target uint32, event simulation.HostilityEvent, now int64) {
@@ -114,6 +114,11 @@ func (rt *Runtime) recordSkillHostility(division string, target uint32, events [
 			// A monster in a Temptation fight (temptation.go).
 			if candidate, ok := rt.temptedOpponentCandidate(division, instance, gid, from, now); ok {
 				candidates[gid] = candidate
+				continue
+			}
+			// A siege object in a siege fight (#5095).
+			if candidate, ok := rt.siegeOpponentCandidate(division, instance, gid, from, now); ok {
+				candidates[gid] = candidate
 			}
 			continue
 		}
@@ -125,6 +130,29 @@ func (rt *Runtime) recordSkillHostility(division string, target uint32, events [
 		candidates[gid] = monster.OpponentCandidate{GID: gid, Eligible: true, Distance: simulation.WorldDistance2D(from, to), ActorDistance: monster.NativeActorDistance(pose, monster.Pose{RegionID: to.RegionID, X: to.X, Y: to.Y, Z: to.Z})}
 	}
 	rt.Monsters.RecordHostilitySequence(division, target, events, candidates, now)
+}
+
+/*
+================
+siegeOpponentCandidate
+
+A siege attacker resolves as an eligible opponent of the siege object
+it struck while the war rule calls it hostile; its distance is the live
+centre-to-centre distance the player candidates use.
+================
+*/
+func (rt *Runtime) siegeOpponentCandidate(division string, struck monster.Instance, gid uint32, from simulation.Spawn, now int64) (monster.OpponentCandidate, bool) {
+	attacker, ok := rt.Monsters.Get(division, gid)
+	if !ok || attacker.CurrentHP == 0 || !rt.siegeFightAdmitted(division, attacker, struck) {
+		return monster.OpponentCandidate{}, false
+	}
+	mover, ok := rt.Monsters.Mover(division, gid)
+	if !ok {
+		return monster.OpponentCandidate{}, false
+	}
+	pose := mover.LivePoseAt(now, nil)
+	to := simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}
+	return monster.OpponentCandidate{GID: gid, Eligible: true, Distance: simulation.WorldDistance2D(from, to), ActorDistance: monster.NativeActorDistance(monster.Pose{RegionID: from.RegionID, X: from.X, Y: from.Y, Z: from.Z}, pose)}, true
 }
 
 /*

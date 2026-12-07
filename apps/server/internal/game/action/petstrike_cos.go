@@ -25,7 +25,7 @@ petStrikeCOS
 */
 func (rt *Runtime) petStrikeCOS(step petCombatStep, target petCombatTarget, skill enterworld.SkillRow) (petStrikeResult, bool) {
 	block := rt.cosAbnormal(step.key.division, step.snapshot.Name, step.pet.GID)
-	attacker, err := cosCombatStats(step.ref, step.pet, block, rt.cosDebuffWords(step.key.division, step.snapshot.Name, step.pet.GID, step.nowMs))
+	attacker, err := cosCombatStats(step.ref, step.pet, block, rt.cosWordsHeld(step.key.division, step.snapshot.Name, step.pet.GID, step.nowMs))
 	if err != nil {
 		return petStrikeResult{}, false
 	}
@@ -39,9 +39,12 @@ func (rt *Runtime) petStrikeCOS(step petCombatStep, target petCombatTarget, skil
 	if ref.Level == 0 {
 		ref.Level = step.ref.Level
 	}
-	from := step.state.follower.Position(step.nowMs)
+	from := step.state.mover.AnyFollower().Position(step.nowMs)
 	in := monsterStrikeInput{division: step.key.division, instance: monster.Instance{Gid: step.pet.GID, Ref: ref},
 		skill: skill, attacker: attacker, from: monster.Pose{RegionID: from.RegionID, X: from.X, Y: from.Y, Z: from.Z}, percent: step.percent, now: step.nowMs}
+	// The pet's owner is the dealer for the death settlement's relation
+	// gate, as natively (a COS answers with its owner).
+	_, in.dealerCape = rt.playerRelationEquipment(step.snapshot)
 	outcome := rt.monsterStrikeCOS(in, target.player, live, target.cosRef, target.at)
 	if !outcome.committed {
 		return petStrikeResult{}, false
@@ -52,9 +55,9 @@ func (rt *Runtime) petStrikeCOS(step petCombatStep, target petCombatTarget, skil
 	if !outcome.strike.fatal {
 		return petStrikeResult{strike: outcome.strike, fatal: outcome.strike.fatal}, true
 	}
-	// 4E27F4 -> 4E1F60 for a pet's fatal hit: the pet's owner is the
+	// Natively, for a pet's fatal hit, the pet's owner is the
 	// killer, classified against the COS's owner, booked before its own
-	// penalty relief for the COS (4EB6B0). The hit already settled inside
+	// penalty relief for the COS. The hit already settled inside
 	// the victim owner's door; the booking takes a door holding both.
 	killer, victimOwner := step.state.character, target.player
 	cosLevel := live.Level

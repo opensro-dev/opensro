@@ -25,7 +25,7 @@ import (
 ================
 petSkillItemType
 
-The magic-state board's kind-3 slot (sub_67A470 -> sub_6E6E00) is driven by
+The magic-state board's kind-3 slot (client 67A470 -> 6E6E00) is driven by
 an item whose RefItemData+0x29C Param1 is authored in SECONDS. The
 classification and the remaining-seconds rule live in enterworld so the
 item-use path, the tick sweep and the world-entry re-raise share one owner.
@@ -54,7 +54,7 @@ func itemParam1Seconds(ref *enterworld.ItemRef) int64 {
 	return int64(seconds)
 }
 
-// petSkillWindowCapacity bounds one character's live rows. sub_6E6150 keys a
+// petSkillWindowCapacity bounds one character's live rows. Client 6E6150 keys a
 // row by kind and id, so distinct items stack rather than replace; the same
 // item restarts its own row.
 const petSkillWindowCapacity = 8
@@ -90,11 +90,18 @@ func petSkillWindowRemaining(window domain.PetSkillWindow, nowMs int64) uint32 {
 /*
 ================
 petSkillWindowIndex
+
+The owners one timed-row sweep (pet-skill windows, param jobs, PK
+records) walks. sorted caches the owners in keys() order between
+membership turns: the sweeps run every tick, the membership turns
+only when track hands an owner in or a sweep forgets an empty one,
+so the per-tick rebuild and re-sort bought the same list (#2033).
 ================
 */
 type petSkillWindowIndex struct {
 	mu     sync.Mutex
 	owners map[petOwnerKey]struct{}
+	sorted []petOwnerKey
 }
 
 /*
@@ -108,17 +115,33 @@ func (index *petSkillWindowIndex) track(divisionID, characterName string) {
 	if index.owners == nil {
 		index.owners = map[petOwnerKey]struct{}{}
 	}
-	index.owners[petOwnerKey{division: divisionID, name: characterName}] = struct{}{}
+	key := petOwnerKey{division: divisionID, name: characterName}
+	if _, ok := index.owners[key]; !ok {
+		// A new owner turns the membership; re-tracking a live
+		// one leaves the cached order standing.
+		index.sorted = nil
+	}
+	index.owners[key] = struct{}{}
 }
 
 /*
 ================
 keys
+
+The owners in (division, name) order - unique in an index, so the
+order is total and the cached list is the list a fresh sort builds.
+A rebuild always allocates a fresh slice and the cache swaps to it
+whole: a sweep ranging the list while it forgets an owner mid-range
+(forget drops the cache, not the backing) never sees it move.
+Callers only range the result.
 ================
 */
 func (index *petSkillWindowIndex) keys() []petOwnerKey {
 	index.mu.Lock()
 	defer index.mu.Unlock()
+	if index.sorted != nil {
+		return index.sorted
+	}
 	keys := make([]petOwnerKey, 0, len(index.owners))
 	for key := range index.owners {
 		keys = append(keys, key)
@@ -129,6 +152,7 @@ func (index *petSkillWindowIndex) keys() []petOwnerKey {
 		}
 		return keys[i].name < keys[j].name
 	})
+	index.sorted = keys
 	return keys
 }
 
@@ -140,7 +164,10 @@ forget
 func (index *petSkillWindowIndex) forget(key petOwnerKey) {
 	index.mu.Lock()
 	defer index.mu.Unlock()
-	delete(index.owners, key)
+	if _, ok := index.owners[key]; ok {
+		delete(index.owners, key)
+		index.sorted = nil
+	}
 }
 
 /*
@@ -174,8 +201,8 @@ func (rt *Runtime) TrackTimedWindows(divisionID, characterName string) {
 advancePetSkillWindows
 
 advancePetSkillWindows retires each spent row with the native zero pair,
-which sub_775F20 turns into sub_6E6150's remove selector. An exhausted
-window is not self-retiring on the client: sub_6E6AA0 holds the row at zero
+which client 775F20 turns into 6E6150's remove selector. An exhausted
+window is not self-retiring on the client: CIFMagicStateBoard_OnUpdate holds the row at zero
 because only server teardown may remove it.
 ================
 */

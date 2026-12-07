@@ -1,4 +1,6 @@
 import { decodeWeather, type WeatherOptions } from "./weather";
+import { EVENT_GROUP_STATE_OPCODE, WEATHER_OPCODE } from "@/engine/contracts/opcodes";
+import { viewOf } from "@/engine/foundation/binary/byte-view";
 export interface EventEnvironment {
 	readonly groups: Readonly<Record<number, number>>;
 	readonly server: WeatherOptions;
@@ -37,14 +39,14 @@ export function environmentPacket(
 ): { state: EventEnvironment; notice?: string; } | null {
 	// 7775A0 opens with the console's hold byte: while a console rain or snow
 	// stands, the packet is discarded whole and neither slot moves.
-	if ( opcode === 0x3bde ) {
+	if ( opcode === WEATHER_OPCODE ) {
 		if ( state.debug ) return { state };
 		const server = decodeWeather( p );
 		return { state: { ...state, server, effective: derivedEffective( state.groups, server, null ) } };
 	}
-	if ( opcode !== 0x3347 ) return null;
+	if ( opcode !== EVENT_GROUP_STATE_OPCODE ) return null;
 	if ( p.length !== 5 ) throw Error( "Invalid event state packet" );
-	const id = new DataView( p.buffer, p.byteOffset, p.byteLength ).getUint32( 0, true ), active = p[4]!;
+	const id = viewOf( p ).getUint32( 0, true ), active = p[4]!;
 	const next = { ...state, groups: { ...state.groups, [id]: active } };
 	// Only exact 0/1 changes weather immediately. Subsequent 3BDE checks bit 0.
 	if ( id !== 1 || (active !== 0 && active !== 1) ) return { state: next };
@@ -53,6 +55,25 @@ export function environmentPacket(
 		notice: active === 1 ? "UIIT_MSG_EVENT_START" : "UIIT_MSG_EVENT_END"
 	};
 }
+/*
+================
+transferEnvironment
+
+A world reset (0x3369, 0x366A) keeps the event groups and drops the
+server's weather and the console's hold. The browser's entry blob comes
+before the 0x3369 that opens its own packet sequence, so a reset that
+dropped the groups would erase what the entry just set (the Christmas
+snow and the seasonal decoration were gone on every first login and back
+after a teleport, whose reset comes before its entry). Every entry
+replaces the groups whole and 0x3347 changes one, so keeping them across
+the reset never outlives the server's word.
+================
+*/
+export function transferEnvironment( state: EventEnvironment ): EventEnvironment {
+	const server: WeatherOptions = { mode: 1, amount: 0 };
+	return { groups: state.groups, server, debug: null, effective: derivedEffective( state.groups, server, null ) };
+}
+
 // The debug console's weather rows (690C40 ids 99/105-107). Rain and snow
 // write the console's own slot and hold it: 7775A0 discards every 3BDE
 // while the hold stands. Clear releases the hold, writing its (1, amount)
@@ -75,4 +96,86 @@ export function debugWeather( state: EventEnvironment, mode: 1 | 2 | 3 | undefin
 	}
 	const server: WeatherOptions = { mode: state.server.mode, amount: value };
 	return { ...state, server, effective: derivedEffective( state.groups, server, null ) };
+}
+
+/*
+================
+releaseDebugWeather
+
+Port-only, not native: a GM's /WEATHER the server accepts (its OK reply,
+gm-command.ts gmReply weatherSet) drops the console's weather hold, so
+the server's weather it asked for is drawn. The server's SRO_GM_WEATHER
+(default off, native) gates it: off, every /WEATHER is refused and the
+native hold stands.
+Natively a console /rain or /snow holds until a console /clear and
+discards every 0x3BDE meanwhile; with the port's server command beside
+it, a forgotten /rain made /WEATHER look broken (2026-11-28). The
+server slot keeps its last word; the next 0x3BDE refreshes it.
+================
+*/
+export function releaseDebugWeather( state: EventEnvironment ): EventEnvironment {
+	if ( !state.debug ) return state;
+	return { ...state, debug: null, effective: derivedEffective( state.groups, state.server, null ) };
+}
+
+// CHRISTMAS_EVENT_GROUP is the native Christmas event's group (the
+// stolen socks): its notice and its snow. CAROL_MUSIC_MODE is the music
+// manager's carol mode (8F7A43, event_carol_0%d.ogg).
+const CHRISTMAS_EVENT_GROUP = 1;
+const CAROL_MUSIC_MODE = 1;
+// TOWN_CAROLS_EVENT_GROUP is port-only, not native: the server's switch
+// for So-Ok's Christmas Gift's carols in the towns, the whole window
+// (action/event_groups.go ChristmasTownCarolsEventGroup). No native table
+// names it. TOWN_CAROL_MUSIC_MODE is port-only too: no native music mode
+// is 4; regionMusicMode resolves it where the region is known.
+const TOWN_CAROLS_EVENT_GROUP = 2006;
+export const TOWN_CAROL_MUSIC_MODE = 4;
+// CAROL_TOWN_PROFILES are the ambient profiles (effectenvsnd.txt) of the
+// towns whose squares play the carols: Jangan, Donwhang, Hotan,
+// Samarkand, Constantinople, and Alexandria and Baghdad (the later
+// client's profiles, present when the shard carries them) - every city
+// the Christmas decoration layer dresses. The fortress, field and
+// dungeon profiles beside them keep their own music.
+const CAROL_TOWN_PROFILES: readonly string[] = [
+	"장안",
+	"돈황",
+	"호탄",
+	"사마르칸트",
+	"콘스탄티노플",
+	"알렉산드리아",
+	"바그다드"
+] as const;
+
+/*
+================
+eventMusicMode
+
+Port-only, not native (the Experimental "Christmas carols" row): the
+carol mode while the Christmas event group is on and no other special
+music (the fortress war's) holds the latch. No v1.150 code sets the
+native carol mode, so carols off is the native region music. While the
+town carols' group is on (So-Ok's Christmas Gift) the town carol mode
+wins over the snow's: the carols play in the towns whether it snows or
+not, and nowhere else.
+================
+*/
+export function eventMusicMode( mode: number, groups: Readonly<Record<number, number>>, carols: boolean ): number {
+	if ( !carols || mode !== 0 ) return mode;
+	if ( ((groups[TOWN_CAROLS_EVENT_GROUP] ?? 0) & 1) !== 0 ) return TOWN_CAROL_MUSIC_MODE;
+	return ((groups[CHRISTMAS_EVENT_GROUP] ?? 0) & 1) !== 0 ? CAROL_MUSIC_MODE : mode;
+}
+
+/*
+================
+regionMusicMode
+
+The music mode the region's track plays under: the town carol mode is
+the carol mode inside a carol town's profile and the region's own track
+everywhere else, so leaving the town brings its music back. Every other
+mode passes through.
+================
+*/
+export function regionMusicMode( mode: number, profile: string | null | undefined ): number {
+	if ( mode !== TOWN_CAROL_MUSIC_MODE ) return mode;
+	return profile && CAROL_TOWN_PROFILES.includes( profile ) ? CAROL_MUSIC_MODE : 0;
 }

@@ -27,7 +27,9 @@ import (
 const (
 	// Slots is the server flea market's slot count (slot < 0xA).
 	Slots = 10
-	// TextLimit is the title and greeting cap in the server's stall reads.
+	// TextLimit is the title and greeting cap, counted in the wide
+	// units the stall reads carry (#5747): natively the reader's own
+	// string length against 0x40; here, the wstr's unit count.
 	TextLimit = 64
 	// ModeLimit bounds the mode byte (the modify action's case 3: < 3).
 	ModeLimit = 3
@@ -40,7 +42,6 @@ var (
 	ErrFull        = errors.New("stall: every slot is taken")
 	ErrOffered     = errors.New("stall: bag slot already offered")
 	ErrOpen        = errors.New("stall: open for business")
-	ErrClosed      = errors.New("stall: not open")
 	ErrNotVisiting = errors.New("stall: not visiting")
 )
 
@@ -56,7 +57,7 @@ type Slot struct {
 	BagSlot  uint8
 	RefObjID uint32
 	Quantity uint16
-	Price    uint32
+	Price    uint64
 	Category uint32
 	// Body is the item's encoded body when listed, at a count of one: an
 	// item rewritten in place (plus, options) no longer matches it.

@@ -5,7 +5,7 @@ fortress_query.go - fortress manager tax, dates and aide entry admission
 
 The existing siege lane owns dates and the fortress authority owns the
 applications. 754A40 requires the v1.150 dates and guild list, not the
-v1.188 6322A0 compact dates and 61D980 attack-present flag.
+reference server's compact dates and attack-present flag.
 
 ===========================================================================
 */
@@ -20,6 +20,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/siege"
 	"opensro.online/server/internal/game/world/fortress"
+	"opensro.online/server/internal/game/world/simulation"
 )
 
 const fortressMaxApplicants = 255
@@ -28,8 +29,8 @@ const fortressMaxApplicants = 255
 ================
 fortressServiceQuery
 
-519E60 checks the selected NPC's service. Case 9 deliberately returns
-without a response after admission (51A0FF..51A11C).
+The reference server checks the selected NPC's service. Case 9 deliberately returns
+without a response after admission.
 ================
 */
 func (rt *Runtime) fortressServiceQuery(division string, c *enterworld.Character, request siege.Interaction) OpResult {
@@ -38,11 +39,30 @@ func (rt *Runtime) fortressServiceQuery(division string, c *enterworld.Character
 		return fortressRefusal(request.Action, fortressErrInvalid)
 	}
 	npc, ok := rt.npcForCurrentViewer(division, c, request.Target)
-	if !ok || !npc.Services.Has(siege.InteractionService(request.Action)) || !rt.npcWithinHitRange(division, c, npc) {
+	if !ok {
+		return fortressRefusal(request.Action, fortressErrInvalid)
+	}
+	// The reference server's NPC function admission refuses a distant NPC
+	// with the hit-range code before it reads the NPC's function option.
+	if !rt.npcWithinHitRange(division, c, npc) {
+		return fortressRefusal(request.Action, hitRangeTooFar)
+	}
+	if !npc.Services.Has(siege.InteractionService(request.Action)) {
+		return fortressRefusal(request.Action, fortressErrInvalid)
+	}
+	// The visible-service filter's re-check (fortress_services.go): a
+	// fortress service serves only the viewers it is offered to.
+	if !rt.fortressServiceRequestAdmitted(division, c, request) {
 		return fortressRefusal(request.Action, fortressErrInvalid)
 	}
 	if request.Action == siege.ActionStaffQuery || request.Action == siege.ActionStaffHire {
 		return rt.fortressStaffService(division, c, request)
+	}
+	if request.Action == siege.ActionDungeonQuery || request.Action == siege.ActionDungeonCreate || request.Action == siege.ActionDungeonEnter {
+		return rt.fortressDungeonService(division, c, request)
+	}
+	if request.Action == siege.ActionIntroQuery || request.Action == siege.ActionIntroSet {
+		return rt.fortressIntroService(division, c, request)
 	}
 	if request.Action == siege.ActionTaxCollect {
 		return rt.fortressTaxCollect(division, c, request)
@@ -60,7 +80,7 @@ func (rt *Runtime) fortressServiceQuery(division string, c *enterworld.Character
 		return rt.fortressStructureUpgrade(division, c, request)
 	}
 	if request.Action == siege.ActionGate {
-		return rt.fortressGatePulley(division, npc, request)
+		return rt.fortressGatePulley(division, c, npc, request)
 	}
 	if request.Action >= siege.ActionSmithQuery && request.Action <= siege.ActionTrainerCollect {
 		return rt.fortressProductionService(division, c, request)
@@ -104,8 +124,11 @@ func (rt *Runtime) fortressServiceQuery(division string, c *enterworld.Character
 ================
 fortressTaxService
 
-62F4E0 permits the admitted manager query. 62F640 checks range, period,
-fortress, unchanged ratio, ownership and master in that order.
+The reference server permits the admitted manager query, then checks range, period,
+fortress, unchanged ratio, the holder (the temporary holder while a war
+capture stands) and its master in that order - as the levy door already
+does; the rate belonged to the owner alone here, which the capture
+inverts.
 ================
 */
 func (rt *Runtime) fortressTaxService(division string, c *enterworld.Character, request siege.Interaction) OpResult {
@@ -139,13 +162,13 @@ func (rt *Runtime) fortressTaxService(division string, c *enterworld.Character, 
 	if record.TaxRate == rate {
 		return fortressRefusal(request.Action, errTaxUnchanged)
 	}
-	if c.GuildID == nil || *c.GuildID == 0 || *c.GuildID != record.GuildID {
+	if c.GuildID == nil || *c.GuildID == 0 || *c.GuildID != record.Holder() {
 		return fortressRefusal(request.Action, errOwner)
 	}
 	if rt.Guilds == nil {
 		return fortressRefusal(request.Action, fortressErrUnknown)
 	}
-	_, members, exists := rt.Guilds.Guild(division, record.GuildID)
+	_, members, exists := rt.Guilds.Guild(division, record.Holder())
 	if !exists {
 		return fortressRefusal(request.Action, errOwner)
 	}
@@ -155,6 +178,12 @@ func (rt *Runtime) fortressTaxService(division string, c *enterworld.Character, 
 	if !rt.Fortresses.SetTaxRate(division, record.ID, rate) {
 		return fortressRefusal(request.Action, fortressErrUnknown)
 	}
+	// The reference server stores the ratio and sends 0x3887 subtype 7 to
+	// every player, so an open talk pane bound to this fortress redraws its
+	// tax line. The tick delivers it to the whole division.
+	payload := siege.EncodeTaxRate3887(record.ID, rate)
+	rt.queueMonsterLegFrames([]simulation.DivisionFrames{{DivisionID: division,
+		Frames: []simulation.Frame{{Opcode: opFortressWarState, Payload: payload}}}})
 	w.U16(uint16(rate))
 	return OpResult{Frames: []wire.Frame{{Opcode: opFortressInteractionResult, Payload: w.Payload()}}}
 }

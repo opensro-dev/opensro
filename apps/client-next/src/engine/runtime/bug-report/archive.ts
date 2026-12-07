@@ -15,7 +15,8 @@ media; saving a new report drops the oldest ones first.
 */
 import type { BugReportField } from "@/engine/contracts/bug-report";
 import { zipStore, type ZipFile } from "@/engine/foundation/archive/zip";
-import { MOVEMENT_ERROR_CODES, REFUSAL_OTHER, REFUSAL_REASONS, UI_CONTROL_PREFIX } from "./journal";
+import { DEVICE_PHASES, DEVICE_START_STAGES } from "@/engine/foundation/rendering/device-start";
+import { MAX_ERROR_FRAMES, MOVEMENT_ERROR_CODES, REFUSAL_OTHER, REFUSAL_REASONS, UI_CONTROL_PREFIX } from "./journal";
 import {
 	GPU_TOKEN_PATTERN,
 	reportedDegradedPipelines,
@@ -30,6 +31,39 @@ const MAX_BYTES = 600 * 1024 * 1024;
 const MAX_DIAGNOSTIC_BYTES = 2 * 1024 * 1024;
 // Agent bugreport.maxDiagnosticsUnpacked is part of the upload contract.
 const MAX_DIAGNOSTIC_UNPACKED_BYTES = 8 * 1024 * 1024;
+// assets.json's shared strings: enumerated words (phases, states, decode
+// kinds) and request paths, nothing free-form.
+const SHARED_ASSET_WORD = /^[a-z][a-z0-9-]{0,31}$/;
+const SHARED_ASSET_PATH = /^\/[A-Za-z0-9_\-./%]{1,240}$/;
+// assets.json's store counters (AssetStoreStats), copied as numbers only.
+const SHARED_STORE_COUNTERS = [
+	"hits",
+	"misses",
+	"writes",
+	"skipped",
+	"errors",
+	"evictions",
+	"budget",
+	"rangeBytes",
+	"demandedBytes",
+	"resets"
+] as const;
+// The store's operations and failure reasons (AssetStoreOperation,
+// AssetStoreFailureReason): the only words lastFailure may carry.
+const SHARED_STORE_OPERATIONS = [ "open", "has", "read", "write", "remove" ] as const;
+// A finished download attempt's endings (AssetRequestTiming.outcome):
+// the only words a shared attempt record's outcome may carry.
+const SHARED_REQUEST_OUTCOMES = [ "ok", "stall", "http", "error" ] as const;
+const SHARED_STORE_REASONS = new Set( [
+	"timeout",
+	"suspended",
+	"queue-full",
+	"quota",
+	"too-large",
+	"unavailable",
+	"corrupt",
+	"other"
+] );
 const MIN_DIAGNOSTIC_BYTES = 4096;
 const MAX_USER_AGENT_LENGTH = 512;
 const SHARED_GAMEPLAY_FIELDS = [
@@ -49,10 +83,15 @@ const SHARED_GAMEPLAY_FIELDS = [
 	"targetPending",
 	"casts",
 	"castPrediction",
+	"predictionOutcomes",
 	"vitals",
 	"inventory",
 	"inventoryPending",
 	"inventoryJournal",
+	"speedJournal",
+	"effectJournal",
+	"mountJournal",
+	"buffJournal",
 	"avatarInventory",
 	"equipmentSlotCount",
 	"inventorySlotCount",
@@ -77,7 +116,10 @@ const SHARED_ENVIRONMENT_FIELDS = [
 	"canvas",
 	"network",
 	"replay",
-	"gpu"
+	"gpu",
+	"gpuAllocations",
+	"renderer",
+	"previousPage"
 ] as const;
 const SHARED_MOVEMENT_FIELDS = [
 	"version",
@@ -87,6 +129,40 @@ const SHARED_MOVEMENT_FIELDS = [
 	"localGid",
 	"events"
 ] as const;
+// The error classes an engine throws; a shared error event names one of
+// these, or none.
+const ENGINE_ERROR_CLASSES = [
+	"Error",
+	"RangeError",
+	"TypeError",
+	"ReferenceError",
+	"SyntaxError",
+	"EvalError",
+	"URIError",
+	"AggregateError",
+	"InternalError",
+	"DOMException",
+	"OperationError"
+];
+// Messages the engines word themselves (V8, SpiderMonkey, JavaScriptCore),
+// which carry no game or player text. Any other message stays behind.
+const ENGINE_ERROR_MESSAGES = [
+	"Maximum call stack size exceeded",
+	"too much recursion",
+	"out of memory",
+	"Out of memory",
+	"Invalid array length",
+	"Invalid typed array length",
+	"Invalid string length",
+	"Array buffer allocation failed",
+	"Array size is not a small enough positive integer."
+];
+// A frame as the journal verified it ("    at /assets/index-abc.js:1:2"):
+// a script path of the page and two numbers, nothing else.
+const SHARED_STACK_FRAME = /^ {4}at \/[\w\-.~%@+/]*:\d{1,7}:\d{1,7}$/;
+// A stack header's class: "RangeError: ..." or a bare "Error".
+const STACK_HEADER_CLASS = /^([A-Za-z]*(?:Error|Exception))(?::|$)/;
+
 const TECHNICAL_FIELDS = new Set( [
 	...SHARED_GAMEPLAY_FIELDS,
 	...SHARED_MOVEMENT_FIELDS,
@@ -142,7 +218,7 @@ const TECHNICAL_FIELDS = new Set( [
 	"caster",
 	"skill",
 	"count",
-	"lastAtMs",
+	"lastT",
 	"elapsedMs",
 	"cpuMs",
 	"durationMs",
@@ -245,12 +321,30 @@ const TECHNICAL_FIELDS = new Set( [
 	"acknowledged",
 	"cos",
 	"error",
+	"errorClass",
+	"message",
 	"stack",
 	"gameplayError",
 	"worldSequence",
 	"walkSpeed",
 	"runSpeed",
-	"animationRate"
+	"animationRate",
+	// The previous page's death certificate (#4545, page-lifetime.ts),
+	// with the GPU totals it died holding (gpu-allocations.ts).
+	"died",
+	"uptimeS",
+	"lastEntities",
+	"lastPhase",
+	"lastGpu",
+	"buffers",
+	"bufferBytes",
+	"textures",
+	"textureBytes",
+	"secondsSinceLastBeat",
+	"devicePhase",
+	"startStage",
+	"devicesStarted",
+	"deviceAgeMs"
 ] );
 const TECHNICAL_STRINGS: Readonly<Record<string, readonly string[]>> = {
 	kind: [
@@ -270,11 +364,31 @@ const TECHNICAL_STRINGS: Readonly<Record<string, readonly string[]>> = {
 	],
 	event: [ "request", "receipt", "correction", "clock", "frame-spike", "world-reset" ],
 	error: MOVEMENT_ERROR_CODES,
+	// An error event's class and message: engine names and engine texts
+	// only (sharedErrorEvent); a free-text message stays on the machine.
+	errorClass: ENGINE_ERROR_CLASSES,
+	message: ENGINE_ERROR_MESSAGES,
 	gameplayError: MOVEMENT_ERROR_CODES,
 	visibility: [ "visible", "hidden" ],
 	reason: [ "spawn", "input", "correction", "receipt", "native", "cast", "displacement", "death", "clear" ],
 	source: [ "native", "receipt", "server", "prediction", "cast", "pickup", "native-stop", "native-source" ],
 	phase: [ "starting", "title", "connecting", "login", "character", "loading-world", "world", "disconnected" ],
+	// The dead page's last session phase (#4545): the session contract's
+	// vocabulary (contracts/session.ts), not the journal sample's above.
+	lastPhase: [
+		"signed-out",
+		"listing-servers",
+		"loading-roster",
+		"authenticating",
+		"character-select",
+		"failed",
+		"connecting",
+		"entering-world",
+		"world",
+		"reconnecting",
+		"disconnected",
+		"unknown"
+	],
 	targetKind: [ "player", "monster", "npc", "item", "pet" ],
 	type: [ "slow-2g", "2g", "3g", "4g" ],
 	key: [
@@ -315,7 +429,10 @@ const TECHNICAL_STRINGS: Readonly<Record<string, readonly string[]>> = {
 	refusal: [ ...new Set( [ ...REFUSAL_REASONS.map( ( [, reason] ) => reason ), REFUSAL_OTHER ] ) ],
 	// The adapter features and degraded compute pipelines gpu-facts.ts names.
 	features: reportedGpuFeatures(),
-	degradedPipelines: reportedDegradedPipelines()
+	degradedPipelines: reportedDegradedPipelines(),
+	// The renderer's device phase and start leg (device-start.ts, #5174).
+	devicePhase: DEVICE_PHASES,
+	startStage: DEVICE_START_STAGES
 };
 // Strings a field may carry by shape rather than by list: a UI control's
 // scheme prefix (journal.ts uiControl), never free text.
@@ -350,8 +467,12 @@ movement.json     up to two minutes of movement commands, server receipts, corre
                   and frame hitches; clock domains are explicit in the header/events.
 state.json        the game's state when the report was sent (large catalogs omitted).
 environment.json  browser, screen, CPU, memory, network, the WebGPU adapter's features,
-                  limits, vendor and architecture, the player's options, and every
-                  resource loaded during the last minute (time, size, status).
+                  limits, vendor and architecture, the page's GPU allocation totals,
+                  the player's options, and every resource loaded during the last
+                  minute (time, size, status).
+assets.json       the asset queue every 5 s for the last six minutes (#1975): free
+                  request slots and each open load's path, state and age, with the
+                  session phase; it says why a loading screen stalled.
 screenshot.jpg    only when no replay was attached.
 `;
 
@@ -428,6 +549,25 @@ export function diagnosticUploadBudget( maxBytes: number, advertised: unknown ):
 
 /*
 ================
+diagnosticValue
+
+The one JSON replacer for report data, shared with bug-report.ts: Maps and
+Sets as plain data, binary as its size, bigints as decimal text.
+JSON.stringify throws on a bigint, and report documents carry bigint values
+(the codec's session id among them), so every stringify of report data in
+this module goes through it instead of the bare form.
+================
+*/
+export function diagnosticValue( _key: string, item: unknown ): unknown {
+	if ( item instanceof Map ) return Object.fromEntries( item );
+	if ( item instanceof Set ) return [ ...item ];
+	if ( ArrayBuffer.isView( item ) ) return `[${item.constructor.name}: ${item.byteLength} bytes]`;
+	if ( typeof item === "bigint" ) return item.toString();
+	return item;
+}
+
+/*
+================
 sharedValue
 
 The shared attachment excludes chat, identities and credentials. Numeric cast
@@ -454,6 +594,40 @@ function sharedValue( value: unknown, field = "" ): unknown {
 		if ( shared !== undefined ) out[key] = shared;
 	}
 	return out;
+}
+
+/*
+================
+sharedErrorEvent
+
+An error event as the shared copy carries it. The class comes from the
+stack's header; the header is rebuilt from that class and an engine
+message, so the thrown message's free text never rides along on line 1.
+No line of the stack itself is shared: its frames are the journal's
+frames, each one a location the journal matched to a script the page
+loaded (stackFrames), so a message line shaped like a frame, however the
+message was built or changed, never ships. Each is checked again for that
+shape, and the first MAX_ERROR_FRAMES are kept. sharedValue then admits
+only engine classes and messages.
+================
+*/
+function sharedErrorEvent( event: Record<string, unknown> ): Record<string, unknown> {
+	const { stack, message, frames: journalFrames, ...rest } = event;
+	const firstLine = typeof stack === "string" ? stack.split( "\n", 1 )[0] ?? "" : "";
+	const errorClass = STACK_HEADER_CLASS.exec( firstLine )?.[1];
+	const engineMessage = typeof message === "string" && ENGINE_ERROR_MESSAGES.includes( message ) ?
+		message :
+		undefined;
+	const frames = (Array.isArray( journalFrames ) ? journalFrames : [])
+		.filter( ( frame ): frame is string => typeof frame === "string" && SHARED_STACK_FRAME.test( frame ) )
+		.slice( 0, MAX_ERROR_FRAMES );
+	const header = (errorClass ?? "Error") + (engineMessage ? ": " + engineMessage : "");
+	return {
+		...rest,
+		...(errorClass ? { errorClass } : {}),
+		...(engineMessage ? { message: engineMessage } : {}),
+		...(frames.length ? { stack: [ header, ...frames ].join( "\n" ) } : {})
+	};
 }
 
 /*
@@ -522,7 +696,7 @@ async function diagnosticZip( documents: Record<string, unknown> ): Promise<{ bl
 	const files: ZipFile[] = [];
 	let unpackedBytes = 0;
 	for ( const [name, value] of Object.entries( documents ) ) {
-		const data = new TextEncoder().encode( JSON.stringify( value ) + "\n" );
+		const data = new TextEncoder().encode( JSON.stringify( value, diagnosticValue ) + "\n" );
 		unpackedBytes += data.byteLength;
 		let deflated: Uint8Array | undefined;
 		try {
@@ -537,6 +711,88 @@ async function diagnosticZip( documents: Record<string, unknown> ): Promise<{ bl
 	return {
 		blob: new Blob( [ zipStore( files, new Date( 0 ) ) as BlobPart ], { type: "application/zip" } ),
 		unpackedBytes
+	};
+}
+
+/*
+================
+sharedAssets
+
+assets.json rebuilt from typed fields alone (asset-history.ts): times, slot
+counts, ages, enumerated states, request paths, the store's counters and the
+current entry's finished download attempts (#4580). Paths are public asset
+locations (the asset owner already strips credentials and queries); one that
+does not look like one is dropped, as is any free-form error text.
+================
+*/
+function sharedAssets( value: Record<string, unknown> ): Record<string, unknown> {
+	const word = ( text: unknown ) => typeof text === "string" && SHARED_ASSET_WORD.test( text ) ? text : null;
+	const number = ( n: unknown ) => typeof n === "number" && Number.isFinite( n ) ? n : null;
+	const store = ( raw: unknown ) => {
+		if ( !raw || typeof raw !== "object" ) return null;
+		const s = raw as Record<string, unknown>;
+		const failures = s.failures && typeof s.failures === "object" ? s.failures as Record<string, unknown> : {};
+		const last = s.lastFailure && typeof s.lastFailure === "object" ?
+			s.lastFailure as Record<string, unknown> :
+			null;
+		const operation = SHARED_STORE_OPERATIONS.find( name => name === last?.operation ) ?? null;
+		const reason = typeof last?.reason === "string" && SHARED_STORE_REASONS.has( last.reason ) ? last.reason : null;
+		return {
+			...Object.fromEntries( SHARED_STORE_COUNTERS.map( name => [ name, number( s[name] ) ] ) ),
+			failures: Object.fromEntries( SHARED_STORE_OPERATIONS.map( name => [ name, number( failures[name] ) ] ) ),
+			lastFailure: operation && reason ? { operation, reason, atMs: number( last?.atMs ) } : null,
+			writesStopped: s.writesStopped === true
+		};
+	};
+	const queue = ( raw: unknown ) => {
+		if ( !raw || typeof raw !== "object" ) return null;
+		const q = raw as Record<string, unknown>;
+		const jobs = Array.isArray( q.jobs ) ? q.jobs : [];
+		return {
+			phase: word( q.phase ),
+			failed: typeof q.error === "string",
+			available: number( q.available ),
+			jobs: jobs.filter( ( job ): job is Record<string, unknown> => !!job && typeof job === "object" ).map(
+				job => ({
+					id: number( job.id ),
+					path: typeof job.path === "string" && SHARED_ASSET_PATH.test( job.path ) ? job.path : null,
+					decode: word( job.decode ),
+					ageMs: number( job.ageMs ),
+					state: word( job.state ),
+					result: word( job.result )
+				})
+			),
+			...(typeof q.omittedJobs === "number" ? { omittedJobs: q.omittedJobs } : {}),
+			store: store( q.store )
+		};
+	};
+	const sample = ( raw: unknown ) => {
+		const s = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+		return { t: number( s.t ), phase: word( s.phase ), queue: queue( s.queue ) };
+	};
+	// The finished download attempts only the current entry carries
+	// (#4580): rebuilt from typed fields alone, like the queue above,
+	// so the shared report can tell a slow link from a stalled request.
+	const requests = ( raw: unknown ) => {
+		const rows = Array.isArray( raw ) ? raw : [];
+		return rows.filter( ( row ): row is Record<string, unknown> => !!row && typeof row === "object" ).map( row => ({
+			path: typeof row.path === "string" && SHARED_ASSET_PATH.test( row.path ) ? row.path : null,
+			firstByteMs: number( row.firstByteMs ),
+			durationMs: number( row.durationMs ),
+			bytes: number( row.bytes ),
+			outcome: SHARED_REQUEST_OUTCOMES.find( name => name === row.outcome ) ?? null,
+			status: number( row.status )
+		}) );
+	};
+	const current = ( raw: unknown ) => {
+		const c = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+		return { ...sample( c ), requests: requests( c.requests ) };
+	};
+	const samples = Array.isArray( value.samples ) ? value.samples : [];
+	return {
+		note: typeof value.note === "string" ? value.note : "",
+		...(value.current ? { current: current( value.current ) } : {}),
+		samples: samples.map( sample )
 	};
 }
 
@@ -581,7 +837,9 @@ export async function createDiagnosticUpload(
 	const events = Array.isArray( timeline.events ) ? timeline.events : [];
 	const sharedTimeline = sharedValue( {
 		clip: timeline.clip,
-		events: events.filter( event => event.kind !== "chat" )
+		events: events.filter( event => event.kind !== "chat" ).map( event =>
+			event.kind === "error" ? sharedErrorEvent( event ) : event
+		)
 	} ) as Record<string, unknown>;
 	const state = read( "state.json" );
 	const gameplay = selectedFields( markIconless( state.gameplay ), SHARED_GAMEPLAY_FIELDS );
@@ -608,35 +866,50 @@ export async function createDiagnosticUpload(
 		// Opcode, direction, size and time only: technical by construction.
 		"network.json": sharedNetwork( read( "network.json" ) ),
 		"state.json": { session: selectedFields( state.session, [ "phase" ] ), entities: state.entities, gameplay },
-		"environment.json": environment
+		"environment.json": environment,
+		"assets.json": sharedAssets( read( "assets.json" ) )
 	};
 	for ( ;; ) {
 		const zip = await diagnosticZip( documents );
 		if ( zip.blob.size <= limit && zip.unpackedBytes <= MAX_DIAGNOSTIC_UNPACKED_BYTES ) return zip.blob;
-		const candidates = [ "timeline.json", "movement.json", "network.json" ].map( name => ({
+		// The trimmable histories: each document's rows, oldest first.
+		const candidates = ([
+			[ "timeline.json", "events" ],
+			[ "movement.json", "events" ],
+			[ "network.json", "events" ],
+			[ "assets.json", "samples" ]
+		] as const).map( ( [name, rows] ) => ({
 			name,
+			rows,
 			document: documents[name] as Record<string, unknown>
-		}) ).filter( entry => Array.isArray( entry.document.events ) && entry.document.events.length > 0 )
+		}) ).filter( entry =>
+			Array.isArray( entry.document[entry.rows] ) && (entry.document[entry.rows] as unknown[]).length > 0
+		)
 			.sort( ( a, b ) =>
-				JSON.stringify( b.document.events ).length - JSON.stringify( a.document.events ).length
+				JSON.stringify( b.document[b.rows], diagnosticValue ).length -
+				JSON.stringify( a.document[a.rows], diagnosticValue ).length
 			);
 		const entry = candidates[0];
 		const key = Object.keys( gameplay ).sort( ( a, b ) =>
-			JSON.stringify( gameplay[b] ).length - JSON.stringify( gameplay[a] ).length
+			JSON.stringify( gameplay[b], diagnosticValue ).length -
+			JSON.stringify( gameplay[a], diagnosticValue ).length
 		)[0];
 		// A large inventory snapshot must not evict a tiny, decisive receipt.
 		if (
-			key && (!entry || JSON.stringify( gameplay[key] ).length >= JSON.stringify( entry.document.events ).length)
+			key &&
+			(!entry ||
+				JSON.stringify( gameplay[key], diagnosticValue ).length >=
+					JSON.stringify( entry.document[entry.rows], diagnosticValue ).length)
 		) {
 			delete gameplay[key];
 			omissions.push( `state.json: omitted gameplay.${key} to fit upload limit` );
 			continue;
 		}
 		if ( entry ) {
-			const rows = entry.document.events as unknown[];
+			const rows = entry.document[entry.rows] as unknown[];
 			const dropped = Math.ceil( rows.length / 2 );
-			entry.document.events = rows.slice( dropped );
-			omissions.push( `${entry.name}: dropped ${dropped} oldest events to fit upload limit` );
+			entry.document[entry.rows] = rows.slice( dropped );
+			omissions.push( `${entry.name}: dropped ${dropped} oldest ${entry.rows} to fit upload limit` );
 			continue;
 		}
 		throw Error( "Technical diagnostics exceed the report attachment budget" );
@@ -723,7 +996,7 @@ export function createReportArchive(): ReportArchive {
 			const { replay, screenshot, diagnostics, ...details } = row;
 			const files = [ {
 				name: "report.json",
-				data: new TextEncoder().encode( JSON.stringify( details, null, "\t" ) + "\n" )
+				data: new TextEncoder().encode( JSON.stringify( details, diagnosticValue, "\t" ) + "\n" )
 			} ];
 			if ( replay ) files.push( { name: "replay.mp4", data: new Uint8Array( await replay.arrayBuffer() ) } );
 			if ( screenshot ) {

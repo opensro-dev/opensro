@@ -11,8 +11,8 @@ or renaming a callback must not change whether a regression detects silence.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sourceSoundCandidates, classifySoundRow, audit } from "../../tools/audit-audio-parity.mjs";
-import { itemSoundSource } from "../../tools/generate-item-sounds.mjs";
+import { sourceSoundCandidates, classifySoundRow, audit, soundResources } from "../../tools/audit/audio.mjs";
+import { itemSoundSource } from "../../tools/generate/item-sounds.mjs";
 import fs from "node:fs";
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
@@ -40,6 +40,52 @@ test("sound census cannot count comments, a catalog or a dead documentation lane
 		classifySoundRow( row, { ...withProducer, uiHandles: new Set() } ).reasons.includes(
 			"missing-production-catalog"
 		)
+	);
+});
+
+test("worker-returned arrays, flow-fed ternaries and path plays are producers; dead dictionaries are not", () => {
+	// The producing shapes the runtime lanes actually use: a worker owner
+	// returns its cue array, a packet handler feeds a ternary into play(),
+	// and a world lane plays by file path while nobody names the handle.
+	const input =
+		`function result( flags ) { return [ "SND_ELIXIR_USE", flags & 0x10 ? "SND_ELIXIR_SUCCESS" : "SND_ELIXIR_FAILURE" ]; }
+function durability( value, old ) { const cue = value > old ? (old === 0 ? "SND_REVIVE" : "SND_REPAIR") : null; if ( cue ) play( cue ); }
+const orbs = { arrival: "/assets/audio/sfx/prim/snd/ui/hyanget.wav" };`;
+	const candidates = sourceSoundCandidates( input, "src/engine/runtime/worker-lane.ts" );
+	const byHandle = handle => candidates.filter( c => c.value === handle );
+	assert.deepEqual(
+		byHandle( "SND_ELIXIR_USE" ).map( c => c.returned ),
+		[ true ],
+		"a returned cue array marks its rows"
+	);
+	assert.deepEqual( byHandle( "SND_REPAIR" ).map( c => c.assigned ), [ true ] );
+	assert.deepEqual( byHandle( "SND_REVIVE" ).map( c => c.assigned ), [ true ] );
+	const hyan = candidates.find( c => c.value.endsWith( "/hyanget.wav".toUpperCase() ) );
+	assert.ok( hyan?.wav, "a played path carries its wav mark" );
+	// The classifier takes all three shapes as the row's producer, and the
+	// path play produces the row whose file it plays even unnamed.
+	const uiHandles = new Set( [ "SND_ELIXIR_USE", "SND_REPAIR", "SND_HYAN" ] );
+	const state = { itemCategories: new Set(), uiHandles, animationCues: new Set(), sourceCandidates: candidates };
+	assert.deepEqual(
+		classifySoundRow( { object: "UI", handle: "SND_ELIXIR_USE", publicPath: "/x.wav" }, state ).reasons,
+		[]
+	);
+	assert.deepEqual(
+		classifySoundRow( { object: "UI", handle: "SND_REPAIR", publicPath: "/x.wav" }, state ).reasons,
+		[]
+	);
+	assert.deepEqual(
+		classifySoundRow(
+			{ object: "UI", handle: "SND_HYAN", fileName: "hyanget.wav", publicPath: "/x.wav" },
+			state
+		).reasons,
+		[]
+	);
+	assert.ok(
+		classifySoundRow( { object: "UI", handle: "SND_WARNING", publicPath: "/x.wav" }, state ).reasons.includes(
+			"no-literal-production-producer"
+		),
+		"an unproduced row stays unproduced"
 	);
 });
 
@@ -96,7 +142,7 @@ test("accepted equipment emits world ITEM audio and detects an injected silent c
 	body.writeUInt32LE( 1 );
 	body.writeUInt32LE( 50, 13 );
 	const entry = {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [],
 		character: { name: "fixture" },
@@ -137,6 +183,45 @@ test("accepted equipment emits world ITEM audio and detects an injected silent c
 	}
 });
 
+test("the live census sees the worker lane's real production and keeps the truly silent rows open", async () => {
+	// The regression this pins: the worker owners return their cue arrays
+	// and the packet handlers feed ternaries into play(), so the rows they
+	// produce must not read as unproduced - while the three genuinely
+	// unproduced rows stay open instead of being assumed away.
+	const report = await audit();
+	const silent = new Set(
+		report.rows.filter( row => row.lane === "ui" && row.reasons.includes( "no-literal-production-producer" ) )
+			.map( row => row.key.split( ":" )[1] )
+	);
+	for (
+		const handle of [
+			"SND_BUTTON_CLICK",
+			"SND_WINDOW_OPEN",
+			"SND_WINDOW_CLOSE",
+			"SND_ERROR",
+			"SND_POTION",
+			"SND_REPAIR",
+			"SND_REVIVE",
+			"SND_EQBREAK",
+			"SND_EQDANGER",
+			"SND_ELIXIR_USE",
+			"SND_ELIXIR_SUCCESS",
+			"SND_ELIXIR_FAILURE",
+			"SND_GACHA_MOVE",
+			"SND_GACHA_TURN",
+			"SND_GACHA_WIN",
+			"SND_GACHA_END",
+			"SND_HYAN",
+			"SND_COS_SUMMON"
+		]
+	) {
+		assert.equal( silent.has( handle ), false, handle + " is produced by the runtime" );
+	}
+	for ( const handle of [ "SND_WARNING", "SND_GACHA_CHANGE", "SND_ELIXIR_DESTROY" ] ) {
+		assert.equal( silent.has( handle ), true, handle + " stays honestly open" );
+	}
+});
+
 test("whole-surface audit reports removed assets and generated selector drift without claiming unrun closure", async () => {
 	const report = await audit( {
 		assetExists: p => !p.endsWith( "/itsword.wav" ),
@@ -155,4 +240,16 @@ test("whole-surface audit reports removed assets and generated selector drift wi
 	assert.ok( report.nativeCallsites.some( x => x.status === "declared-regression-not-run" ) );
 	assert.equal( report.nativeCallsites.some( x => x.status === "production-regression-covered" ), false );
 	assert.ok( report.open.nativeCallsites > 0 );
+});
+
+test("a sound resource is found at its key path, and a sibling's path never leaks into the next", () => {
+	const data = {
+		effects: { "a.efp": { stages: [ { sound: "snd/hit.wav" }, { image: "x.ddj" } ] } },
+		music: "bgm/town.MP3",
+		silent: { volume: 3, name: "town.wavx" }
+	};
+	assert.deepEqual( soundResources( data, "f.json" ), [
+		{ file: "f.json", location: "/effects/a.efp/stages/0/sound", value: "snd/hit.wav" },
+		{ file: "f.json", location: "/music", value: "bgm/town.MP3" }
+	] );
 });

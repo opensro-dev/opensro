@@ -26,9 +26,16 @@ type PresenceView interface {
 type Outcome struct {
 	Ack     []byte
 	Refusal string
+	// ExtraAcks are 0xB5B6 bodies register.go sends after Ack, in order
+	// (/FORGE help answers one guide line per key; most commands have none).
+	ExtraAcks [][]byte
 	// PrivilegeDenied marks a command from a character without GMPrivilege:
 	// silent on the wire, but an operator audit event (register.go).
 	PrivilegeDenied bool
+	// Notice, when non-nil, is a 0x3667 notice line register.go sends to
+	// every world-ready session of the sender's division (/NOTICE,
+	// notice.go).
+	Notice []byte
 }
 
 func refused(reason string) Outcome {
@@ -67,7 +74,25 @@ func HandleGmCommand(deps Dependencies, presence PresenceView, divisionID string
 	if err != nil {
 		return refused(err.Error())
 	}
+	// Port-only, not native (owner decision 2026-11-23): a staff grant
+	// opens only its ticked commands (capability.go). The sender is the
+	// live record, so a revoke or an unticked box applies right here.
+	if !capabilityAllows(sender, request.Subcmd) {
+		return Outcome{Ack: EncodeRequestFailure(request),
+			Refusal: fmt.Sprintf("gmcommand: subcommand 0x%02X not in %s's staff grant", request.Subcmd, sender.Name)}
+	}
+	return dispatchGmCommand(deps, presence, divisionID, sender, payload, request, status)
+}
 
+/*
+================
+dispatchGmCommand
+
+Runs one admitted request (payload is its raw body): the sender is a GM whose grant carries the
+subcommand's capability.
+================
+*/
+func dispatchGmCommand(deps Dependencies, presence PresenceView, divisionID string, sender *enterworld.Character, payload []byte, request Request, status []BodyStatusCommands) Outcome {
 	switch request.Subcmd {
 	case SubWarp:
 		if len(status) > 0 {
@@ -106,8 +131,9 @@ func HandleGmCommand(deps Dependencies, presence PresenceView, divisionID string
 		}
 		return Outcome{Ack: EncodeRequestFailure(request), Refusal: "zoe-refused"}
 	case SubMobKill:
-		// sub_751ec0 selects case 5 (no tail) for result 1 and the generic
-		// system message for result 2, like every other relayed command.
+		// NetMsg_OnGmCommandAck_B5B6 (client @0x00751ec0) selects case 5
+		// (no tail) for result 1 and the generic system message for
+		// result 2, like every other relayed command.
 		if len(status) > 0 {
 			if owner, ok := status[0].(interface {
 				KillGMMonster(string, string, uint32, bool) bool
@@ -129,7 +155,8 @@ func HandleGmCommand(deps Dependencies, presence PresenceView, divisionID string
 		if !status[0].ToggleGMBodyStatus(divisionID, sender.Name, value) {
 			return Outcome{Ack: EncodeRequestFailure(request), Refusal: "body-status-refused"}
 		}
-		// 751EC0: both subcommands select case 5 (no success tail).
+		// NetMsg_OnGmCommandAck_B5B6 (client @0x00751ec0): both subcommands
+		// select case 5 (no success tail).
 		return Outcome{Ack: []byte{AckResultOK, request.Subcmd}}
 	case SubGoTown:
 		if len(status) > 0 {
@@ -179,9 +206,10 @@ func HandleGmCommand(deps Dependencies, presence PresenceView, divisionID string
 		}
 		return Outcome{Ack: EncodeRequestFailure(request), Refusal: "siege-period-refused"}
 	case SubFlagWorld:
-		// 0x0051FCF3..0x0051FD7D (subcmd 0x30): reads u8 flagCmd, sends
-		// 0x74B0 [u8(3), u32(flagCmd)] to ShardManager (CFlagWorldMgr Capture
-		// the Flag, a v1.188 battle-arena feature outside v1.150), and
+		// The reference server's special-command handler (subcmd 0x30) reads
+		// u8 flagCmd, sends 0x74B0 [u8(3), u32(flagCmd)] to its shard manager
+		// (the Capture the Flag world, a v1.188 battle-arena feature outside
+		// v1.150), and
 		// unconditionally replies [1, 0x30].
 		return Outcome{Ack: []byte{AckResultOK, SubFlagWorld}}
 	case SubSetTime:
@@ -192,10 +220,21 @@ func HandleGmCommand(deps Dependencies, presence PresenceView, divisionID string
 		return handleBan(deps, presence, divisionID, sender, request, status)
 	case SubRecallGuild:
 		return handleRecallGuild(divisionID, sender, request, status)
+	case SubChatMute, SubChatUnmute, SubShadowMute, SubShadowUnmute, SubBlockLogout, SubAllowLogout,
+		SubTradeBlock, SubTradeUnblock:
+		return handleModeration(deps, divisionID, sender, request, status)
+	case SubNotice:
+		return handleNotice(divisionID, sender, request)
+	case SubNameplate:
+		return handleNameplate(divisionID, sender, request, status)
+	case SubWeather:
+		return handleWeather(divisionID, sender, request, status)
+	case SubHonor:
+		return handleHonor(divisionID, sender, request, status)
 	case SubLieName, SubRealName:
 		return handleWho(deps, presence, divisionID, request)
 	case SubFindUser:
-		return handleFindUser(deps, presence, divisionID, sender, request)
+		return handleFindUser(deps, presence, divisionID, request, status)
 	case SubGrantSilk:
 		// Operator tooling (action/operator_silk.go): the ack carries the
 		// recipient's new balance.
@@ -209,6 +248,26 @@ func HandleGmCommand(deps Dependencies, presence PresenceView, divisionID string
 			}
 		}
 		return Outcome{Ack: []byte{AckResultFail, SubGrantSilk}, Refusal: "silk-grant-refused"}
+	case SubSetBerserk:
+		// The port's /SETBERSERK (action/hwan.go): the ack echoes the level now in force.
+		if len(status) > 0 && status[0] != nil && request.Name != "" {
+			if owner, ok := status[0].(interface {
+				SetGMBerserkLevel(string, string, string, uint8) bool
+			}); ok && owner.SetGMBerserkLevel(divisionID, sender.Name, request.Name, request.BerserkLevel) {
+				return Outcome{Ack: wire.NewWriter(3).U8(AckResultOK).U8(SubSetBerserk).U8(request.BerserkLevel).Payload()}
+			}
+		}
+		return Outcome{Ack: []byte{AckResultFail, SubSetBerserk}, Refusal: "set-berserk-refused"}
+	case SubSetGauge:
+		// The port's /SETGAUGE (action/hwan.go): the ack echoes the balls now in the gauge.
+		if len(status) > 0 && status[0] != nil && request.Name != "" {
+			if owner, ok := status[0].(interface {
+				SetGMBerserkGauge(string, string, string, uint8) bool
+			}); ok && owner.SetGMBerserkGauge(divisionID, sender.Name, request.Name, request.GaugeBalls) {
+				return Outcome{Ack: wire.NewWriter(3).U8(AckResultOK).U8(SubSetGauge).U8(request.GaugeBalls).Payload()}
+			}
+		}
+		return Outcome{Ack: []byte{AckResultFail, SubSetGauge}, Refusal: "set-gauge-refused"}
 	case SubSetSpeed:
 		// The port's /SETSPEED (action/gmspeed.go): the ack echoes the percent.
 		if len(status) > 0 && status[0] != nil {
@@ -219,6 +278,24 @@ func HandleGmCommand(deps Dependencies, presence PresenceView, divisionID string
 			}
 		}
 		return Outcome{Ack: []byte{AckResultFail, SubSetSpeed}, Refusal: "set-speed-refused"}
+	case SubForge:
+		// The port's /FORGE (action/forge.go): the owner answers guide
+		// lines - one for a forged item, one per key for /forge help.
+		// The first line rides Ack, the rest ride ExtraAcks in order.
+		if len(status) > 0 && status[0] != nil {
+			if owner, ok := status[0].(interface {
+				ForgeGMItem(string, string, string) ([]string, bool)
+			}); ok {
+				if lines, forged := owner.ForgeGMItem(divisionID, sender.Name, request.Forge); forged && len(lines) > 0 {
+					outcome := Outcome{Ack: EncodeAckGuide(SubForge, lines[0])}
+					for _, line := range lines[1:] {
+						outcome.ExtraAcks = append(outcome.ExtraAcks, EncodeAckGuide(SubForge, line))
+					}
+					return outcome
+				}
+			}
+		}
+		return Outcome{Ack: EncodeAckFail(SubForge), Refusal: "forge-refused"}
 	default:
 		// Every command this server cannot honor: the faithful result-2
 		// refusal, no state touched.
@@ -237,9 +314,10 @@ type PlayerTeleports interface {
 	RecallUserGM(division, name, target string) bool
 }
 
-// handlePlayerTeleport honors /TOTOWN, /MOVETOUSER and /RECALLUSER. 51DE90
-// acks the teleport it performed with [1, subcmd]; an empty name, a target
-// not in the world or a refused move is the result-2 ack.
+// handlePlayerTeleport honors /TOTOWN, /MOVETOUSER and /RECALLUSER. The
+// server's GM handler acks the teleport it performed with [1, subcmd]; an
+// empty name, a target not in the world or a refused move is the result-2
+// ack.
 func handlePlayerTeleport(divisionID string, sender *enterworld.Character, request Request, status []BodyStatusCommands) Outcome {
 	refusal := Outcome{Ack: EncodeRequestFailure(request), Refusal: fmt.Sprintf("gmcommand: teleport 0x%02X refused", request.Subcmd)}
 	if !request.HasName || request.Name == "" || len(status) == 0 {
@@ -274,8 +352,9 @@ type QuestTools interface {
 }
 
 // handleQuestTool honors /INITQ, /RESETQ, /COMPQ and /REMOVEQ (subs 0x1B,
-// 0x1C, 0x1D, 0x1E). 751EC0 selects case 5 (no tail) for result 1 and the
-// generic system message for result 2, like every other relayed command. An
+// 0x1C, 0x1D, 0x1E). NetMsg_OnGmCommandAck_B5B6 (client @0x00751ec0)
+// selects case 5 (no tail) for result 1 and the generic system message
+// for result 2, like every other relayed command. An
 // empty codename is a refusal; the owner refuses an unknown or inactive quest.
 func handleQuestTool(divisionID string, sender *enterworld.Character, request Request, status []BodyStatusCommands) Outcome {
 	refusal := Outcome{Ack: EncodeRequestFailure(request), Refusal: fmt.Sprintf("gmcommand: quest tool 0x%02X refused", request.Subcmd)}
@@ -317,10 +396,11 @@ type BodyStatusCommands interface {
 
 // handleFindUser honors /FINDUSER (subcmd 0x01): resolve the target name in
 // the sender's division and answer with the result-1 guide message the
-// client's sub_751ec0 case-0 arm presents. Read-only - it mutates nothing.
+// client's NetMsg_OnGmCommandAck_B5B6 case-0 arm presents. Read-only -
+// it mutates nothing.
 // A target that is unknown or offline is refused with the result-2 ack (the
 // native FINDUSER-fail leg, generic subcmd-1 system message).
-func handleFindUser(deps Dependencies, presence PresenceView, divisionID string, sender *enterworld.Character, request Request) Outcome {
+func handleFindUser(deps Dependencies, presence PresenceView, divisionID string, request Request, status []BodyStatusCommands) Outcome {
 	if !request.HasName || request.Name == "" {
 		return Outcome{
 			Refusal: "gmcommand: /FINDUSER with an empty name",
@@ -336,14 +416,27 @@ func handleFindUser(deps Dependencies, presence PresenceView, divisionID string,
 			Ack:     EncodeAckFail(SubFindUser),
 		}
 	}
-	return Outcome{Ack: EncodeAckGuide(SubFindUser, findUserGuideText(target))}
+	return Outcome{Ack: EncodeAckGuide(SubFindUser, findUserGuideText(divisionID, target, status))}
+}
+
+// LivePositions is the action owner's live-region port. The saved spawn
+// on the record trails the walk (it is written back at settles, not per
+// step), so an online character's region is the live world's, never the
+// row's.
+type LivePositions interface {
+	LiveRegionFor(divisionID string, character *enterworld.Character) uint16
 }
 
 // findUserGuideText builds the guide string the client shows for a located
-// user: the stored name plus, when a spawn pose is persisted, its region id.
-// This is the only server-authored content in the lane; it reports real
-// state (name + region) and nothing invented.
-func findUserGuideText(target *enterworld.Character) string {
+// user: the name plus its live region (the persisted one only when no
+// live owner is wired). This is the only server-authored content in the
+// lane; it reports real state (name + region) and nothing invented.
+func findUserGuideText(divisionID string, target *enterworld.Character, status []BodyStatusCommands) string {
+	if len(status) > 0 {
+		if live, ok := status[0].(LivePositions); ok {
+			return fmt.Sprintf("%s (region 0x%04X)", target.Name, live.LiveRegionFor(divisionID, target))
+		}
+	}
 	if target.World != nil && target.World.Spawn != nil && target.World.Spawn.RegionID != nil {
 		return fmt.Sprintf("%s (region 0x%04X)", target.Name, uint16(*target.World.Spawn.RegionID))
 	}

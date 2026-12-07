@@ -17,6 +17,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/siege"
+	"opensro.online/server/internal/game/staff"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/testsupport/gamedatatest"
 )
@@ -43,6 +44,9 @@ A guild store holding one guild whose points the upgrade spends.
 type upgradeGuilds struct {
 	fortressGuilds
 	gp *uint32
+	// spends records the GP history entries the upgrade flow files
+	// (#3917), shared by pointer like gp.
+	spends *[]domain.GuildGPHistoryEntry
 }
 
 /*
@@ -54,6 +58,25 @@ func (g upgradeGuilds) Guild(division string, id int64) (domain.GuildRecord, []d
 	record, members, ok := g.fortressGuilds.Guild(division, id)
 	record.GP = *g.gp
 	return record, members, ok
+}
+
+/*
+================
+upgradeGuilds.GuildRecord
+
+The record door must apply the same live-GP override Guild does
+(#3126): guildPointsOf reads a guild's spendable points through it,
+and the promoted fortressGuilds door would answer the seeded GP the
+fixture has since spent.
+================
+*/
+func (g upgradeGuilds) GuildRecord(division string, id int64) (domain.GuildRecord, bool) {
+	record, ok := g.fortressGuilds.GuildRecord(division, id)
+	if !ok {
+		return domain.GuildRecord{}, false
+	}
+	record.GP = *g.gp
+	return record, true
 }
 
 /*
@@ -76,20 +99,60 @@ func (g upgradeGuilds) UpdateGuildAs(_ string, _ int64, _ string, _ domain.Guild
 
 /*
 ================
+upgradeGuilds.GuildGPHistory
+
+The spends RecordGuildGPSpend filed, newest first (#3917).
+================
+*/
+func (g upgradeGuilds) GuildGPHistory(string, int64) []domain.GuildGPHistoryEntry {
+	if g.spends == nil {
+		return nil
+	}
+	return *g.spends
+}
+
+/*
+================
+upgradeGuilds.RecordGuildGPSpend
+================
+*/
+func (g upgradeGuilds) RecordGuildGPSpend(_ string, _ int64, entry domain.GuildGPHistoryEntry) bool {
+	if g.spends == nil {
+		return false
+	}
+	*g.spends = domain.GuildGPHistoryPrepend(*g.spends, entry)
+	return true
+}
+
+/*
+================
 upgradeFixture
 
-The construction fixture plus a level-0 defensive position standing on
+The construction fixture plus a level-0 defensive position (no hit
+points, as its characterdata row) standing on
 zone 130 whose table row raises it to level 1, and level 1 to level 2, a
 guild with points and a member with gold.
 ================
 */
 func upgradeFixture(t *testing.T) (*Runtime, *enterworld.Character, *structureRowStore, uint32, *uint32, *fakeClock) {
 	t.Helper()
+	return upgradeFixtureNeeding(t, 0)
+}
+
+/*
+================
+upgradeFixtureNeeding
+
+upgradeFixture whose level-1 target asks reqLevel of the member.
+================
+*/
+func upgradeFixtureNeeding(t *testing.T, reqLevel uint8) (*Runtime, *enterworld.Character, *structureRowStore, uint32, *uint32, *fakeClock) {
+	t.Helper()
 	positions := map[uint32]monster.MonsterRef{
-		testPositionRef0: {RefObjID: testPositionRef0, Codename: "STRUCTURE_SMALL_DEFENSIVE_POSITION_00", MaxHP: 400, ScaleDenom: 100,
+		testPositionRef0: {RefObjID: testPositionRef0, Codename: "STRUCTURE_SMALL_DEFENSIVE_POSITION_00", MaxHP: 0, ScaleDenom: 100,
 			Structure: true, TypeID4: 4, UpgradeGold: testPositionGold, UpgradeGuildPoints: testPositionGP},
 		testPositionRef1: {RefObjID: testPositionRef1, Codename: "STRUCTURE_SMALL_DEFENSIVE_POSITION_01", MaxHP: 800, ScaleDenom: 100,
-			Structure: true, TypeID4: 4, Level: 1, UpgradeGold: testLevel1Gold, UpgradeGuildPoints: testLevel1GP, BuildMinutes: testLevel1Build},
+			Structure: true, TypeID4: 4, Level: 1, ReqLevel: reqLevel, UpgradeGold: testLevel1Gold, UpgradeGuildPoints: testLevel1GP, BuildMinutes: testLevel1Build},
 		testPositionRef2: {RefObjID: testPositionRef2, Codename: "STRUCTURE_SMALL_DEFENSIVE_POSITION_02", MaxHP: 1600, ScaleDenom: 100,
 			Structure: true, TypeID4: 4, Level: 2},
 	}
@@ -102,7 +165,8 @@ func upgradeFixture(t *testing.T) (*Runtime, *enterworld.Character, *structureRo
 		"STRUCTURE_SMALL_DEFENSIVE_POSITION_01": {"STRUCTURE_SMALL_DEFENSIVE_POSITION_02"},
 	}
 	gp := uint32(100000)
-	rt.Guilds = upgradeGuilds{fortressGuilds: rt.Guilds.(fortressGuilds), gp: &gp}
+	spends := []domain.GuildGPHistoryEntry{}
+	rt.Guilds = upgradeGuilds{fortressGuilds: rt.Guilds.(fortressGuilds), gp: &gp, spends: &spends}
 	gold := int64(1000000)
 	c.Gold = &gold
 	return rt, c, store, jangan, &gp, clock
@@ -139,6 +203,77 @@ func upgradeAnswer(t *testing.T, out OpResult) []byte {
 
 /*
 ================
+TestFortressUpgradeReferences
+
+The client default (-1) prefers the second target even though a server
+request with index 0 chooses the first. Missing rows and unresolved named
+targets remain distinct on the public reference boundary.
+================
+*/
+func TestFortressUpgradeReferences(t *testing.T) {
+	rt, _, _, _, _, _ := upgradeFixture(t)
+	refs := rt.FortressUpgradeReferences()
+	if refs[testPositionRef0] != testPositionRef1 || refs[testPositionRef1] != testPositionRef2 {
+		t.Fatalf("first target fallback = %v", refs)
+	}
+	if _, present := refs[testPositionRef2]; present {
+		t.Fatal("a structure with no upgrade row acquired a target")
+	}
+	const code = "STRUCTURE_SMALL_DEFENSIVE_POSITION_00"
+	rt.structureUpgrades[code] = [structureUpgradeTargets]string{
+		"STRUCTURE_SMALL_DEFENSIVE_POSITION_01", "STRUCTURE_SMALL_DEFENSIVE_POSITION_02",
+	}
+	if got := rt.FortressUpgradeReferences()[testPositionRef0]; got != testPositionRef2 {
+		t.Fatalf("default target = %d, want second target %d", got, testPositionRef2)
+	}
+	rt.structureUpgrades[code] = [structureUpgradeTargets]string{"STRUCTURE_SMALL_DEFENSIVE_POSITION_01", "UNRESOLVED_TARGET"}
+	if got, present := rt.FortressUpgradeReferences()[testPositionRef0]; !present || got != 0 {
+		t.Fatalf("unresolved target = %d, present %t; want explicit zero", got, present)
+	}
+	rt.structureUpgrades[code] = [structureUpgradeTargets]string{}
+	if _, present := rt.FortressUpgradeReferences()[testPositionRef0]; present {
+		t.Fatal("an empty target list must resolve to the original structure")
+	}
+}
+
+/*
+================
+TestStructureUpgradeGMOrdersReplyBeforeRoster
+
+The GM command shares the same reply and roster burst as a battle-aide request.
+================
+*/
+func TestStructureUpgradeGMOrdersReplyBeforeRoster(t *testing.T) {
+	rt, c, _, jangan, _, _ := upgradeFixture(t)
+	c.GMPrivilege, c.GMCapabilities = true, uint32(staff.All)
+	var frames []wire.Frame
+	rt.PushCharacterFrames = func(_, name string, sent []wire.Frame) {
+		if name == c.Name {
+			frames = append(frames, sent...)
+		}
+	}
+	if !rt.SiegeStructureGM(testDivision, c.Name, siege.ActionUpgrade, jangan, testPositionZone, 0) {
+		t.Fatal("GM upgrade refused")
+	}
+	replied, rosters := false, 0
+	for _, frame := range frames {
+		if frame.Opcode == opFortressInteractionResult {
+			replied = true
+		}
+		if frame.Opcode == opFortressWarState {
+			if !replied {
+				t.Fatal("GM saw the replacement before the upgrade result")
+			}
+			rosters++
+		}
+	}
+	if !replied || rosters != 1 {
+		t.Fatalf("reply %t, rosters %d; want reply then one roster", replied, rosters)
+	}
+}
+
+/*
+================
 TestStructureUpgradeBuildsADefensivePosition
 
 The map window's construction: type 0 on a level-0 defensive position.
@@ -164,6 +299,72 @@ func TestStructureUpgradeBuildsADefensivePosition(t *testing.T) {
 	row := store.rows[testPositionZone]
 	if row.RefObjID != testPositionRef1 || row.MadeAtMs != clock.NowMs() {
 		t.Fatalf("stored row %+v, want level 1 made at %d", row, clock.NowMs())
+	}
+}
+
+/*
+================
+TestStructureUpgradeRecordsTheStructureSpend
+
+A paid upgrade files one structures entry in the guild's GP history
+(#3917); an upgrade whose gold side fails refunds the points and files
+nothing.
+================
+*/
+func TestStructureUpgradeRecordsTheStructureSpend(t *testing.T) {
+	rt, c, _, jangan, _, _ := upgradeFixture(t)
+	out := upgradeRequest(rt, c, jangan, testPositionZone, 0)
+	if got := upgradeAnswer(t, out); got[1] != 1 {
+		t.Fatalf("answer % x, want a built upgrade", got)
+	}
+	spends := rt.Guilds.(upgradeGuilds).GuildGPHistory(testDivision, 0)
+	if len(spends) != 1 {
+		t.Fatalf("history holds %d entries, want 1", len(spends))
+	}
+	entry := spends[0]
+	if entry.Category != domain.GuildGPHistoryStructures || entry.Amount != testPositionGP ||
+		entry.CharacterID != c.ID || entry.Name != c.Name {
+		t.Fatalf("structure entry = %+v", entry)
+	}
+
+	poor, poorActor, _, poorFortress, _, _ := upgradeFixture(t)
+	broke := int64(1)
+	poorActor.Gold = &broke
+	out = upgradeRequest(poor, poorActor, poorFortress, testPositionZone, 0)
+	if got := upgradeAnswer(t, out); got[1] == 1 {
+		t.Fatalf("answer % x, want a refused upgrade", got)
+	}
+	if spends := poor.Guilds.(upgradeGuilds).GuildGPHistory(testDivision, 0); len(spends) != 0 {
+		t.Fatalf("a refunded upgrade recorded %d entries", len(spends))
+	}
+}
+
+/*
+================
+TestStructureUpgradeNeedsNoHolderGuild
+
+The upgrade asks only for the position - commander or battle
+commander - in the member's own guild, not for the fortress's holder:
+while another guild holds Jangan (a war capture stands), guild 77's
+commander still raises the position, pays his own guild's points, and
+the stored row names the holder as its owner.
+================
+*/
+func TestStructureUpgradeNeedsNoHolderGuild(t *testing.T) {
+	rt, c, store, jangan, gp, clock := upgradeFixture(t)
+	if !rt.Fortresses.Capture(testDivision, jangan, 99, clock.NowMs()) {
+		t.Fatal("the capture did not stand")
+	}
+	out := upgradeRequest(rt, c, jangan, testPositionZone, 0)
+	want := wire.NewWriter(11).U8(siege.ActionUpgrade).U8(1).U32(jangan).U32(testPositionZone).U8(0).Payload()
+	if got := upgradeAnswer(t, out); !bytes.Equal(got, want) {
+		t.Fatalf("answer % x, want % x", got, want)
+	}
+	if *c.Gold != 1000000-testPositionGold || *gp != 100000-testPositionGP {
+		t.Fatalf("gold %d guild points %d, want %d and %d", *c.Gold, *gp, 1000000-testPositionGold, 100000-testPositionGP)
+	}
+	if row := store.rows[testPositionZone]; row.OwnerGuildID != 99 {
+		t.Fatalf("stored row names owner %d, want the holder 99", row.OwnerGuildID)
 	}
 }
 
@@ -233,6 +434,38 @@ func TestStructureUpgradeRefusalsAfterTheTarget(t *testing.T) {
 		t.Fatalf("a refusal paid: gold %d points %d", *c.Gold, *gp)
 	}
 	structureByRef(t, rt, testPositionRef0)
+}
+
+/*
+================
+TestStructureUpgradeNeedsTheTargetsRequiredLevel
+
+The level refusal (0x2834) compares the member's level with the target's
+ReqLevel1, not its tier: one level short of 40, 60 or 90 is refused and
+nothing is paid, the level itself is admitted.
+================
+*/
+func TestStructureUpgradeNeedsTheTargetsRequiredLevel(t *testing.T) {
+	for _, required := range []int64{40, 60, 90} {
+		for _, level := range []int64{required - 1, required} {
+			rt, c, _, jangan, gp, _ := upgradeFixtureNeeding(t, uint8(required))
+			c.Level = &level
+			got := upgradeAnswer(t, upgradeRequest(rt, c, jangan, testPositionZone, 0))
+			if level < required {
+				if want := []byte{siege.ActionUpgrade, 2, fortressErrUpgradeLevel}; !bytes.Equal(got, want) {
+					t.Fatalf("level %d for a level-%d target: % x, want the level refusal", level, required, got)
+				}
+				if *c.Gold != 1000000 || *gp != 100000 {
+					t.Fatalf("the level refusal paid: gold %d points %d", *c.Gold, *gp)
+				}
+				continue
+			}
+			if got[1] != 1 {
+				t.Fatalf("level %d for a level-%d target: % x, want admitted", level, required, got)
+			}
+			structureByRef(t, rt, testPositionRef1)
+		}
+	}
 }
 
 /*

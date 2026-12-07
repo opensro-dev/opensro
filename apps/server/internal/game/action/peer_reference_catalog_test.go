@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
@@ -82,11 +83,11 @@ func TestPreparedPeerReferencesNeverReadTheSource(t *testing.T) {
 	source.reads = 0
 	source.staticItemSource = nil
 	got := catalog.Frames(ids)
-	if source.reads != 0 || len(got) != len(want) || len(got) != 2 {
-		t.Fatalf("reads=%d, frames=%d, want no reads and two frames", source.reads, len(got))
+	if source.reads != 0 || len(got) != len(want) || len(got) != maxReferencesPerFrame+1 {
+		t.Fatalf("reads=%d, frames=%d, want no reads and one frame per item", source.reads, len(got))
 	}
 	for i := range want {
-		if got[i].Opcode != want[i].Opcode || !bytes.Equal(got[i].Payload, want[i].Payload) {
+		if got[i].Opcode != want[i].Opcode || !bytes.Equal(got[i].Payload, want[i].Payload) || got[i].OnceKey != want[i].OnceKey {
 			t.Fatalf("frame %d changed the reference wire contract", i)
 		}
 	}
@@ -138,12 +139,12 @@ func TestPreparedPeerReferencesCoverTheShippedCatalogue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog.rows) != len(commands) {
-		t.Fatalf("prepared %d rows, want %d", len(catalog.rows), len(commands))
+	if len(catalog.payloads) != len(commands) {
+		t.Fatalf("prepared %d rows, want %d", len(catalog.payloads), len(commands))
 	}
 	var encodedBytes int
-	for _, row := range catalog.rows {
-		encodedBytes += len(row)
+	for _, payload := range catalog.payloads {
+		encodedBytes += len(payload)
 	}
 	// Close releases the backing file and resident pages; cleanup is idempotent.
 	if err := source.Close(); err != nil {
@@ -154,9 +155,9 @@ func TestPreparedPeerReferencesCoverTheShippedCatalogue(t *testing.T) {
 		ids = append(ids, command.RefObjID)
 	}
 	frames := catalog.Frames(ids)
-	wantFrames := (len(ids) + maxReferencesPerFrame - 1) / maxReferencesPerFrame
-	if len(frames) != wantFrames {
-		t.Fatalf("closed-source frames=%d, want %d", len(frames), wantFrames)
+	// One keyed row per frame: the transport queues each once per scene.
+	if len(frames) != len(ids) {
+		t.Fatalf("closed-source frames=%d, want %d", len(frames), len(ids))
 	}
 	seen := make(map[uint32]bool, len(ids))
 	var delivered int
@@ -173,8 +174,11 @@ func TestPreparedPeerReferencesCoverTheShippedCatalogue(t *testing.T) {
 		if err := json.Unmarshal(frame.Payload, &delta); err != nil {
 			t.Fatalf("frame %d: %v", i, err)
 		}
-		if delta.Version != 1 || len(delta.Items) == 0 || len(delta.Items) > maxReferencesPerFrame {
+		if delta.Version != 1 || len(delta.Items) != 1 {
 			t.Fatalf("frame %d version=%d rows=%d", i, delta.Version, len(delta.Items))
+		}
+		if frame.OnceKey != simulation.ItemReferenceOnceKey(delta.Items[0].ID) {
+			t.Fatalf("frame %d OnceKey=%#x, want the key of %d", i, frame.OnceKey, delta.Items[0].ID)
 		}
 		for _, row := range delta.Items {
 			if delivered >= len(ids) || row.ID != ids[delivered] || seen[row.ID] {
@@ -187,5 +191,5 @@ func TestPreparedPeerReferencesCoverTheShippedCatalogue(t *testing.T) {
 	if delivered != len(commands) {
 		t.Fatalf("closed-source rows=%d, want %d", delivered, len(commands))
 	}
-	t.Logf("prepared %d public item rows, %d encoded bytes", len(catalog.rows), encodedBytes)
+	t.Logf("prepared %d public item rows, %d encoded bytes", len(catalog.payloads), encodedBytes)
 }

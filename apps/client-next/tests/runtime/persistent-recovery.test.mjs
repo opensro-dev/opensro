@@ -239,7 +239,18 @@ function workerFixture( t, corrupt = false, expected = 1 ) {
 		complete = () => resolve( undefined );
 	} );
 	const loader = createLoader( message => {
-		if ( ![ "progress", "job-progress", "job-decoding", "job-fetching" ].includes( message.kind ) ) {
+		if (
+			![
+				"progress",
+				"job-progress",
+				"job-decoding",
+				"job-fetching",
+				"hd-availability",
+				"release-stale",
+				"request-timings"
+			]
+				.includes( message.kind )
+		) {
 			messages.push( message );
 		}
 		if ( messages.length === expected ) complete();

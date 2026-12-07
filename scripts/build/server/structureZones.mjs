@@ -12,8 +12,10 @@ the server joins the two to place each fortress structure.
 
 ===========================================================================
 */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { buildGameTree } from "../../lib/gameTree.mjs";
+import { listGameTextDataShards } from "../shared/textDataIo.mjs";
 
 const HEADER = "JMXVOBJI1000";
 const FORMAT = "sro-server-structure-zones";
@@ -73,13 +75,57 @@ export function parseObjectStringIfo( text ) {
 
 /*
 ================
-buildStructureZoneProjection
+portOnlyObjectStringFiles
 
-Writes world-authority/structure-zones.json into the bundle.
+The port-only placement files beside objectstring.ifo, in name order:
+objectstring.portonly.ifo (scripts/content/constantinople_import.py) and one
+objectstring.<fortress>.portonly.ifo per later fortress importer
+(scripts/content/later_fortress_import.py). Each exists only while its flag is
+on. A missing folder lists none.
 ================
 */
-export async function buildStructureZoneProjection( bundleRoot, objectStringFile ) {
-	const zones = parseObjectStringIfo( await readFile( objectStringFile, "latin1" ) );
+const PORT_ONLY_OBJECT_STRING = /^objectstring\.(?:[a-z0-9_]+\.)?portonly\.ifo$/;
+
+export async function portOnlyObjectStringFiles( navmeshFolder ) {
+	return listGameTextDataShards( navmeshFolder, PORT_ONLY_OBJECT_STRING ).sort().map( name =>
+		`${navmeshFolder}/${name}`
+	);
+}
+
+/*
+================
+buildStructureZoneProjection
+
+Writes world-authority/structure-zones.json into the bundle. The
+port-only placement files (portOnlyObjectStringFiles; one path or a
+list) join when they exist: their zone names are the later fortresses',
+disjoint from the native file's and from each other's by construction.
+A name two files place at the same spot is kept once; a name they place
+differently is a build error rather than a silent pick. Without them the
+projection is exactly the native one.
+================
+*/
+export async function buildStructureZoneProjection( bundleRoot, objectStringFile, portOnlyStringFiles ) {
+	const tree = buildGameTree();
+	const zones = parseObjectStringIfo( tree.read( objectStringFile ).toString( "latin1" ) );
+	const placed = new Map( zones.map( zone => [ zone.name, zone ] ) );
+	for ( const file of [].concat( portOnlyStringFiles ?? [] ) ) {
+		if ( !tree.exists( file ) ) continue;
+		const extra = tree.read( file ).toString( "latin1" );
+		for ( const zone of parseObjectStringIfo( extra ) ) {
+			const existing = placed.get( zone.name );
+			if ( existing ) {
+				if ( JSON.stringify( existing ) !== JSON.stringify( zone ) ) {
+					throw new Error(
+						`objectstring port-only file ${path.basename( file )} re-places ${zone.name} elsewhere`
+					);
+				}
+				continue;
+			}
+			placed.set( zone.name, zone );
+			zones.push( zone );
+		}
+	}
 	const target = path.join( bundleRoot, "world-authority", "structure-zones.json" );
 	await mkdir( path.dirname( target ), { recursive: true } );
 	await writeFile( target, `${JSON.stringify( { format: FORMAT, version: VERSION, zones }, null, 2 )}\n` );

@@ -21,7 +21,7 @@ import (
 ================
 rosterRow
 
-One decoded roster row (76C870 case 0xF's read order).
+One decoded roster row (client 76C870 case 0xF's read order).
 ================
 */
 type rosterRow struct {
@@ -117,7 +117,7 @@ order with its reference and hit points. A player outside gets none.
 */
 func TestFortressRosterOnEntryAndEveryThirtySeconds(t *testing.T) {
 	rt, c, _, _ := constructionFixture(t)
-	frames := rt.FortressRosterFrames(testDivision, c)
+	frames := rt.fortressRosterFramesFor(testDivision, entrantOf(c))
 	if len(frames) != 1 {
 		t.Fatalf("entry roster frames = %d, want 1", len(frames))
 	}
@@ -146,7 +146,7 @@ func TestFortressRosterOnEntryAndEveryThirtySeconds(t *testing.T) {
 	}
 
 	outside, field, _ := fortressFixtureWithPopulation(t, testFieldFortGate, monster.TemplateFromParts(nil, nil))
-	if got := outside.FortressRosterFrames(testDivision, field); len(got) != 0 {
+	if got := outside.fortressRosterFramesFor(testDivision, entrantOf(field)); len(got) != 0 {
 		t.Fatalf("a player outside a fortress got a roster: %+v", got)
 	}
 }
@@ -202,9 +202,23 @@ raised structure.
 func TestStructureUpgradeResendsTheRoster(t *testing.T) {
 	rt, c, _, jangan, _, _ := upgradeFixture(t)
 	rosters := captureRosters(t, rt, c.Name)
-	if got := upgradeAnswer(t, upgradeRequest(rt, c, jangan, testPositionZone, 0)); len(got) < 2 || got[1] != 1 {
+	result := upgradeRequest(rt, c, jangan, testPositionZone, 0)
+	if got := upgradeAnswer(t, result); len(got) < 2 || got[1] != 1 {
 		t.Fatalf("upgrade answered % x", got)
 	}
+	if len(*rosters) != 0 {
+		t.Fatal("replacement roster was pushed before the upgrade reply")
+	}
+	replied := false
+	for _, frame := range result.Frames {
+		if frame.Opcode == opFortressInteractionResult {
+			replied = true
+		}
+		if frame.Opcode == opFortressWarState && !replied {
+			t.Fatal("replacement roster precedes the upgrade reply in the actor burst")
+		}
+	}
+	rt.PushCharacterFrames(testDivision, c.Name, result.Frames)
 	if len(*rosters) != 1 {
 		t.Fatalf("rosters after the upgrade = %d, want 1", len(*rosters))
 	}

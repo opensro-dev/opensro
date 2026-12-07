@@ -39,9 +39,9 @@ item identities from newer backups never become runtime item identities.
 To refresh the client, reward and drop snapshots from local evidence:
 
 ```text
-python -B scripts/build/import_loot_evidence.py --media <v1.150-textdata> --vsro <vSRO-backup> --isro <ISRO-backup> --output scripts/data/loot
-python -B scripts/build/generate_loot_catalog.py
-python -B scripts/build/generate_loot_catalog.py --check
+node scripts/tasks/task.mjs python scripts/build/import_loot_evidence.py --media <v1.150-textdata> --vsro <vSRO-backup> --isro <ISRO-backup> --output scripts/data/loot
+node scripts/tasks/task.mjs python scripts/build/generate_loot_catalog.py
+node scripts/tasks/task.mjs python scripts/build/generate_loot_catalog.py --check
 ```
 
 The importer rejects newly applicable fixed modifiers, rent codes, or random

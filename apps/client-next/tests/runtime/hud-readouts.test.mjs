@@ -19,7 +19,7 @@ async function load( file ) {
 	return import( sourceFileUrl( path.join( root, "src/engine", file + ".ts" ) ).href );
 }
 const { bootstrapProgression, progressionPacket } = await load( "foundation/gameplay/progression" );
-const { experienceReadout, minimapCoordinates, minimapRotation, skillPointReadouts } = await load(
+const { experienceReadout, minimapAreaName, minimapCoordinates, minimapRotation, skillPointReadouts } = await load(
 	"foundation/ui/hud-readouts"
 );
 const { movementHeading } = await load( "foundation/gameplay/native-movement" );
@@ -59,9 +59,24 @@ test("native XP formatting caps incomplete bars and coordinates truncate negativ
 	assert.equal( experienceReadout( "118", 1, levels ), "99.99 %" );
 	assert.equal( experienceReadout( "0", 255, levels ), "" );
 	assert.deepEqual( minimapCoordinates( { regionId: 92 * 256 + 135, x: -19, z: 19 } ), [ "X: -1", "Y:  1" ] );
-	assert.deepEqual( minimapCoordinates( { regionId: 0x8001, x: 0, z: 0 } ), [ "", "" ] );
+	// A cave reads from its own origin, signed, truncating toward zero.
+	assert.deepEqual( minimapCoordinates( { regionId: 0x8007, x: -19, z: 8025 } ), [ "X: -1", "Y:802" ] );
 	assert.ok( minimapRotation( 0 ) === 0 );
 	assert.ok( Math.abs( minimapRotation( 65535 ) - minimapRotation( 0 ) + Math.PI * 2 ) < 1e-9 );
+});
+test("minimap area name is the dungeon room name, and a nameless room keeps the last name", () => {
+	const zones = { DH_A01_F01_ROOM_01: "1F-Chamber(A)" },
+		strings = { DH_A01_F01_ROOM_02: "1F-Chamber(B)" },
+		base = { outdoorName: "Donwhang", zones, strings, lastRoomName: "1F-Chamber(A)" };
+	// Outdoors the zone name shows, room or not.
+	assert.equal( minimapAreaName( { ...base, dungeon: false, roomLabel: "DH_A01_F01_ROOM_02" } ), "Donwhang" );
+	// A named room shows its text, through zones first, then strings.
+	assert.equal( minimapAreaName( { ...base, dungeon: true, roomLabel: "DH_A01_F01_ROOM_01" } ), "1F-Chamber(A)" );
+	assert.equal( minimapAreaName( { ...base, dungeon: true, roomLabel: "DH_A01_F01_ROOM_02" } ), "1F-Chamber(B)" );
+	// A room with no name (room index -1) leaves the control as it was.
+	assert.equal( minimapAreaName( { ...base, dungeon: true, roomLabel: undefined } ), "1F-Chamber(A)" );
+	// A symbol the text tables do not carry keeps the last name too.
+	assert.equal( minimapAreaName( { ...base, dungeon: true, roomLabel: "DH_A01_F09_ROOM_99" } ), "1F-Chamber(A)" );
 });
 test("skill remainder follows unsigned native arithmetic; malformed packets do not advance it", () => {
 	const owner = createFeedback();
@@ -120,14 +135,17 @@ const MAPINFO_ALEXANDRIA = [
 
 test("map pages and the overview box come from the published mapinfo rows", () => {
 	const inCity = { regionId: 90 * 256 + 48, x: 960, y: 0, z: 960, angle: 0 };
-	// No published rows, or none beyond the native ones: the native five pages and 28 x 8 overview.
+	// No published rows, or none beyond the native ones: the native five towns, the
+	// Jangan fortress page (1001, #3513), the Bandit fortress page (1002, #3586) and
+	// the 28 x 8 overview.
 	for ( const raw of [ null, {}, { rows: [] }, { rows: [ MAPINFO_NATIVE_ROW0 ] } ] ) {
 		const layout = decodeWorldMapLayout( raw );
-		assert.deepEqual( worldMapPages( layout ).map( page => page.id ), [ 1, 2, 3, 4, 5 ] );
+		assert.deepEqual( worldMapPages( layout ).map( page => page.id ), [ 1, 2, 3, 4, 5, 1001, 1002 ] );
 		assert.equal( worldMapPageAt( inCity, layout ), 0 );
 		assert.equal( worldMapImagePaths( [], layout ).filter( path => path.includes( "map_world_" ) ).length, 28 * 8 );
 	}
-	// A published town page appears; a fortress page (id 1001) does not.
+	// A published town page appears; a published fortress row (id 1001) adds no
+	// second page beside the native one.
 	const fortress = [
 		"1001",
 		"1",
@@ -136,14 +154,14 @@ test("map pages and the overview box come from the published mapinfo rows", () =
 		...MAPINFO_ALEXANDRIA.slice( 4 )
 	];
 	const layout = decodeWorldMapLayout( { rows: [ MAPINFO_NATIVE_ROW0, MAPINFO_ALEXANDRIA, fortress ] } );
-	assert.deepEqual( worldMapPages( layout ).map( page => page.id ), [ 1, 2, 3, 4, 5, 12 ] );
+	assert.deepEqual( worldMapPages( layout ).map( page => page.id ), [ 1, 2, 3, 4, 5, 12, 1001, 1002 ] );
 	assert.equal( worldMapPageAt( inCity, layout ), 12 );
 	// A native town keeps its page.
 	assert.equal( worldMapPageAt( { regionId: 105 * 256 + 79, x: 1000, y: 0, z: 1000, angle: 0 }, layout ), 5 );
 	const quads = worldMapQuads( inCity, 12, [ 100, 100, 256, 256 ], [ 0, 0 ], inCity, layout );
 	assert.ok( quads[0].uv[2] <= 1 && quads[0].uv[3] <= 1 );
 	// A layout is data the caller passes: decoding one leaves the native default untouched.
-	assert.deepEqual( worldMapPages().map( page => page.id ), [ 1, 2, 3, 4, 5 ] );
+	assert.deepEqual( worldMapPages().map( page => page.id ), [ 1, 2, 3, 4, 5, 1001, 1002 ] );
 	assert.equal( worldMapPageAt( inCity ), 0 );
 	assert.equal( worldMapPageAt( inCity, nativeLayout() ), 0 );
 });
@@ -156,8 +174,8 @@ test("a wider overview box adds the tile columns and rows it names", () => {
 		path.includes( "map_world_" )
 	);
 	assert.equal( tiles.length, 33 * 11 );
-	assert.ok( tiles.some( path => path.endsWith( "map_world_46x113.png" ) ) );
-	assert.ok( tiles.some( path => path.endsWith( "map_world_174x73.png" ) ) );
+	assert.ok( tiles.some( path => path.endsWith( "map_world_46x113.texture" ) ) );
+	assert.ok( tiles.some( path => path.endsWith( "map_world_174x73.texture" ) ) );
 	// A box that is not a whole number of tiles is ignored.
 	const ragged = [ ...MAPINFO_NATIVE_ROW0 ];
 	ragged[10] = "47";
@@ -217,7 +235,7 @@ test("minimap and full-map arrows face movement across all quadrants and sector 
 		assert.ok( Math.abs( Math.sin( rotation ) + dz / length ) < 0.0001, `vertical ${dx},${dz}` );
 		const pose = { ...from, angle },
 			arrow = worldMapQuads( pose, 0, [ 0, 0, 512, 512 ], [ 0, 0 ] ).find( q =>
-				q.texture.endsWith( "/mm_sign_character.png" )
+				q.texture.endsWith( "/mm_sign_character.texture" )
 			);
 		assert.ok( arrow, "full map admits the player arrow" );
 		assert.equal( arrow.rotation, rotation );

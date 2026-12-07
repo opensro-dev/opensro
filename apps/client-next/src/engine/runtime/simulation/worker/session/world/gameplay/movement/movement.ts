@@ -58,13 +58,22 @@ import {
 } from "@/engine/foundation/gameplay/direction-movement";
 const ENDPOINT_EPSILON = .01;
 const PRESENTATION_LOOKAHEAD_MS = 100;
+// The navigation grid's cell (clipper.ts): floor, room and block are
+// read once per cell the pose stands in, not once per publication.
+const NAVIGATION_CELL_SIZE = 20;
 // The navigation step's status bits live with the step (walk-step.ts).
 const NAVIGATION_STOP = WALK_NAVIGATION_STOP;
 const NAVIGATION_REJECT = WALK_NAVIGATION_REJECT;
 // A skill run-up's server goal lies within this heading of the predicted
 // one, seen from the predicted start (sameApproachWalk).
 const APPROACH_HEADING_TOLERANCE = Math.PI / 8;
+// Cast displacement kind 2: B245 result bit 2, a teleport that lands at once
+// (combat.ts routes it; cast-displacement.ts gives it no duration).
+const CAST_TELEPORT = 2;
 const MOVEMENT_RECEIPT_TIMEOUT_MS = 10000;
+// The hard backstop: even with the stream still flowing, a receipt this
+// late is lost - answers are ordered, so it can only be missing (#1978).
+const MOVEMENT_RECEIPT_MAX_WAIT_MS = 90000;
 // What reconcile does when the walk to a server position is blocked
 // (86D9D0's fourth argument): keep the nav cell, find it at the point, or
 // walk from the predicted pose when reachable and otherwise resolve at the
@@ -208,6 +217,21 @@ export function createMovement(
 				admitted?: boolean;
 				admittedFrom?: Pose;
 				admittedTo?: Pose;
+				// The presentation lookahead this segment's clip admitted
+				// (presentationPath, #3178): while the pose stays behind
+				// it, the admitted extension is reused, not recomputed
+				// per tick. presentationTail holds the sampled points
+				// beyond the accepted history's end at admit time; the
+				// published chain is the history as it stands now plus
+				// this tail.
+				presentationTo?: Pose;
+				presentationTail?: readonly Pose[];
+				// The admitted span and its window at admit time: the
+				// presentation derives velocity from span over window,
+				// so a reused corridor must scale the window by the
+				// span remaining or its recovery budget decays (#3178).
+				presentationSpan?: number;
+				presentationWindowMs?: number;
 				history?: readonly Pose[];
 				presentationHistory?: readonly Pose[];
 				walking?: { direction: readonly [number, number]; speed: number; };
@@ -222,12 +246,30 @@ export function createMovement(
 	let navigationRequestId: number | undefined;
 	let navigationFailure: { region: number; requestId?: number; error: string; } | undefined;
 	let navigationRegion: number | undefined, owner: NavOwner | undefined;
+	// The dungeon cell the last state() read resolved (#3178): with an
+	// owner, floor, room and block are the owner's values, resolved
+	// once per cell (and owner), not per publication. An ownerless
+	// stand retains nothing (retainedCell).
+	let navigationCellKey: string | undefined;
+	let navigationCell: {
+		floor: number | undefined;
+		room: number | undefined;
+		block: number | undefined;
+	} | undefined;
+	// Terrain retention beside owner: true when the stand is terrain the
+	// mover walked to (the server's retained TerrainOwner), false at a
+	// fresh point (seed, teleport, a correction's resolve-cell) where
+	// FindNavCell arbitrates. A retained terrain stand inside a placed
+	// object's cell seats that cell for the walk (#3006); an object
+	// owner (owner set) makes the flag meaningless.
+	let terrainRetained = false;
 	let surfaceCursor: import("@/engine/contracts/navigation").SurfaceCursor = {};
 	let speed = 50, walkSpeed = 20, runSpeed = 50, mode = 3;
 	let movementRevision = 0;
 	// The last main-thread movement input processed (#1441a, movement-input.ts).
 	let inputSeq = 0;
 	let transitionOwner: NavOwner | undefined;
+	let transitionTerrainRetained = false;
 	let transition: import("@/engine/contracts/gameplay").MovementTransition = {
 		relocation: 0,
 		reason: "spawn",
@@ -242,6 +284,10 @@ export function createMovement(
 	// approach: a skill press's run-up, whose goal the server derives from
 	// combat spacing and navigation (sameApproachWalk); since: its start.
 	let predicted: { from: Pose; to: Pose; approach: boolean; since: number; } | null = null;
+	// The local player's abnormal state makes the server drop every move
+	// (holdPrediction): commands are still sent, nothing walks before the
+	// server's answer.
+	let predictionHeld = false;
 	// A walk stopped where a cast command left it (holdForCast): the held
 	// pose, when the hold lapses, and the server walk to follow if it does.
 	let castHold: {
@@ -262,6 +308,10 @@ export function createMovement(
 		sent: number;
 		direction?: number;
 	}>();
+	// Simulation time of the last inbound frame of any kind
+	// (noteInboundProgress): receipts travel in stream order, so while
+	// frames keep arriving a missing receipt is behind them, not lost.
+	let lastInboundAt = 0;
 	// The goal of the last walk requested, the latest measured round trip,
 	// and a walk correctsWalkStart kept while its receipt is outstanding.
 	let lastGoal: Pose | undefined, roundTripMs = DEFAULT_ROUND_TRIP_MS;
@@ -277,6 +327,7 @@ changes survive multiple worker steps being delivered in one publication.
 	function beginTransition( reason: typeof transition.reason, reset = false ) {
 		movementRevision++;
 		transitionOwner = owner;
+		transitionTerrainRetained = terrainRetained;
 		transition = { relocation: transition.relocation + Number( reset ), reason, eligible: !reset };
 	}
 	/*
@@ -285,20 +336,33 @@ admitCorrection
 
 Only complete, non-sliding navigation coverage permits a cosmetic glide.
 This query does not change the authoritative pose or its surface owner.
+
+The verdict is glide permission only, never a snap order: a server
+correction (a mid-walk stop, 0xB2F5) inside one coordinate frame is not
+a relocation the worker chose, so it does not move the relocation
+generation even when its corridor cannot be clipped clean - the
+presenters give the residual back within the shared cap instead of
+seating the body at the stop in one frame (#5310). A correction into
+another frame cannot be glided at all (no corridor crosses the plane),
+so it stays a relocation; worker-chosen discontinuities (spawn, death,
+displacement, clear) bump the generation through beginTransition's
+reset.
 ================
 	*/
 	function admitCorrection( before: Pose, after: Pose ) {
-		const query = { slide: false, sourceOwner: transitionOwner, status: 0 };
-		const resolved = sameNavigationSpace( before, after ) ?
-			navigation.clip( before, after, query ) :
-			null;
+		const query = {
+			slide: false,
+			sourceOwner: transitionOwner,
+			sourceTerrainRetained: transitionTerrainRetained,
+			status: 0
+		};
+		const sameSpace = sameNavigationSpace( before, after );
+		const resolved = sameSpace ? navigation.clip( before, after, query ) : null;
 		const eligible = !!resolved && !(query.status & NAVIGATION_REJECT) &&
 			Math.hypot( poseDistance( resolved, after ), resolved.y - after.y ) < ENDPOINT_EPSILON;
-		// A newer input can replace the reason before publication, but cannot
-		// erase a discontinuity through disconnected navigation.
 		transition = {
 			...transition,
-			relocation: transition.relocation + Number( !eligible ),
+			relocation: transition.relocation + Number( !sameSpace ),
 			eligible,
 			corridor: eligible ? { from: before, to: after } : undefined
 		};
@@ -319,6 +383,7 @@ the tiny connector alone cannot prove the last actually displayed position.
 			from: before,
 			to: after,
 			sourceOwner: transitionOwner,
+			sourceTerrainRetained: transitionTerrainRetained,
 			clip: navigation.clip
 		} );
 		if ( !walkingPath ) return;
@@ -326,6 +391,10 @@ the tiny connector alone cannot prove the last actually displayed position.
 		if ( segment ) {
 			segment.history = walkingPath;
 			segment.presentationHistory = undefined;
+			segment.presentationTo = undefined;
+			segment.presentationTail = undefined;
+			segment.presentationSpan = undefined;
+			segment.presentationWindowMs = undefined;
 		}
 	}
 	/*
@@ -402,13 +471,21 @@ float Y is the better witness.
 	*/
 	function reconcile( from: Pose, blocked: "keep-cell" | "resolve-cell" | "receipt-cell" ): Pose {
 		if ( pose && (owner || blocked !== RESOLVE_CELL) ) {
-			const query: { slide: boolean; sourceOwner?: NavOwner; owner?: NavOwner; } = {
+			const query: {
+				slide: boolean;
+				sourceOwner?: NavOwner;
+				sourceTerrainRetained?: boolean;
+				owner?: NavOwner;
+			} = {
 				slide: false,
-				sourceOwner: owner
+				sourceOwner: owner,
+				sourceTerrainRetained: terrainRetained
 			};
 			const resolved = navigation.clip( pose, from, query );
 			if ( resolved && poseDistance( resolved, from ) < .01 ) {
 				owner = query.owner;
+				// The walk reached the corrected point: retained there.
+				terrainRetained = !owner;
 				return { ...from, y: resolved.y };
 			}
 			// A walk that stopped short is blocked; no answer (navigation not
@@ -416,6 +493,8 @@ float Y is the better witness.
 			if ( resolved && blocked === KEEP_CELL ) return pose;
 		}
 		owner = undefined;
+		// Resolve-cell seats the point afresh by nearest height: unretained.
+		terrainRetained = false;
 		return navigation.surface( from );
 	}
 	/*
@@ -488,6 +567,7 @@ catches up no faster than CATCHUP_SPEED_FACTOR.
 		accepted: boolean,
 		predicted: Pose | null,
 		predictedOwner: NavOwner | undefined,
+		predictedTerrainRetained: boolean,
 		server: NonNullable<typeof segment>,
 		to: Pose
 	): ReceiptReconciliation<NonNullable<typeof segment>> {
@@ -501,7 +581,12 @@ catches up no faster than CATCHUP_SPEED_FACTOR.
 		if ( walked[0] * ahead[0] + walked[1] * ahead[1] > remaining * (remaining + ENDPOINT_EPSILON) ) {
 			return { kind: "settle", reason: "passed the server's stop", tail, remaining };
 		}
-		const routeQuery = { slide: false, sourceOwner: predictedOwner, status: 0 };
+		const routeQuery = {
+			slide: false,
+			sourceOwner: predictedOwner,
+			sourceTerrainRetained: predictedTerrainRetained,
+			status: 0
+		};
 		const route = navigation.clip( predicted, to, routeQuery );
 		if ( !route ) return { kind: "server", reason: "route blocked", tail, remaining };
 		if (
@@ -510,9 +595,14 @@ catches up no faster than CATCHUP_SPEED_FACTOR.
 		) {
 			const serverCheck = navigation.clip( predicted, authoritative, {
 				slide: false,
-				sourceOwner: predictedOwner
+				sourceOwner: predictedOwner,
+				sourceTerrainRetained: predictedTerrainRetained
 			} );
-			const serverRoute = navigation.clip( authoritative, to, { slide: false, sourceOwner: owner } );
+			const serverRoute = navigation.clip( authoritative, to, {
+				slide: false,
+				sourceOwner: owner,
+				sourceTerrainRetained: terrainRetained
+			} );
 			if (
 				serverCheck && poseDistance( serverCheck, authoritative ) >= .01 ||
 				!serverRoute || poseDistance( route, serverRoute ) >= ENDPOINT_EPSILON
@@ -635,13 +725,44 @@ is endPrediction); the next server walk reconciles from here.
 	}
 	/*
 ================
+predictedApproachSegment
+
+The one build of a predicted approach leg (an attack chase, a skill
+run-up), shared by retargetPrediction's re-aim and correct()'s re-aim
+from a corrected pose. Null off navigation coverage, as predictApproach
+refuses there; the goal is taken as admitted (the callers admit it), so
+no clip is re-run. owners is never set: the prediction's spans were
+never bound (bindOwners binds them when the server's walk adopts).
+================
+	*/
+	function predictedApproachSegment( current: Pose, to: Pose, now: number ): NonNullable<typeof segment> | null {
+		if ( !navigation.available( current ) ) return null;
+		return {
+			from: current,
+			to: { ...to, angle: movementHeading( current, to ) },
+			start: now,
+			timing: "speed",
+			lead: "client",
+			duration: movementDuration( poseDistance( current, to ), speed ),
+			admitted: true
+		};
+	}
+	/*
+================
 bindOwners
 ================
 	*/
 	function bindOwners( value: NonNullable<typeof segment> ) {
-		const query: { slide: boolean; sourceOwner?: NavOwner; owners?: readonly NavOwnerSpan[]; status: number; } = {
+		const query: {
+			slide: boolean;
+			sourceOwner?: NavOwner;
+			sourceTerrainRetained?: boolean;
+			owners?: readonly NavOwnerSpan[];
+			status: number;
+		} = {
 			slide: false,
 			sourceOwner: owner,
+			sourceTerrainRetained: terrainRetained,
 			status: 0
 		};
 		const resolved = navigation.clip( value.from, value.to, query );
@@ -652,6 +773,10 @@ bindOwners
 			admittedFrom: value.from,
 			walking: undefined,
 			presentationHistory: undefined,
+			presentationTo: undefined,
+			presentationTail: undefined,
+			presentationSpan: undefined,
+			presentationWindowMs: undefined,
 			admitted,
 			owners: admitted ? query.owners : undefined
 		};
@@ -744,6 +869,7 @@ new leg from the live pose; the walk's own heading is kept for later legs.
 		if ( drift.heading === segment.direction.heading && drift.factor === walk.factor ) return;
 		walk.factor = drift.factor;
 		owner = liveOwner( now );
+		terrainRetained = liveTerrainRetained( now );
 		pose = navigation.surface( local, pose ?? local, owner, surfaceCursor );
 		poseAtMs = now;
 		segment = directionSegment( pose, drift.heading, now, segment.lead, drift.factor );
@@ -770,6 +896,7 @@ every high-latency acknowledgement and skill press.
 				segment,
 				// A fixed-timing leg surfaces at the live owner (a deck that moved).
 				owner: segment.fixedTiming ? liveOwner( now ) : owner,
+				terrainRetained: segment.fixedTiming ? liveTerrainRetained( now ) : terrainRetained,
 				cursor: surfaceCursor,
 				now,
 				clip: navigation.clip,
@@ -779,6 +906,7 @@ every high-latency acknowledgement and skill press.
 			if ( result.kind === "sampled" ) {
 				pose = result.pose;
 				owner = result.owner;
+				terrainRetained = !owner;
 			} else if ( result.kind === "rejected" ) {
 				// Native 86D6D0 retires a rejected move without accepting the
 				// collision candidate, even when its coordinates are unchanged.
@@ -796,6 +924,7 @@ every high-latency acknowledgement and skill press.
 					from: result.from,
 					to: result.pose,
 					sourceOwner: owner,
+					sourceTerrainRetained: terrainRetained,
 					clip: navigation.clip
 				} );
 				pose = result.pose;
@@ -806,9 +935,11 @@ every high-latency acknowledgement and skill press.
 					turn: transition.turn ? { ...transition.turn, outgoing: walkingPath } : undefined
 				};
 				owner = result.owner;
+				// A stepped stand is retained where it now stands.
+				terrainRetained = !owner;
 				surfaceCursor = {};
 				if ( result.segment ) {
-					segment = { ...result.segment, admittedFrom, history, presentationHistory: undefined };
+					segment = { ...result.segment, admittedFrom, history };
 				} else {
 					segment = null;
 					walk = null;
@@ -819,12 +950,81 @@ every high-latency acknowledgement and skill press.
 	}
 
 	/*
-	================
-	presentationPath
+================
+retainedCell
 
-	The goal is intent. Only a separately checked short corridor authorizes
-	cosmetic extrapolation; a blocked future step is never simulated here.
-	================
+The pose's dungeon floor, room and block (#3178). With an owner the
+three are the owner's own values - the clipper reads them from
+objects[placement] - so they cannot change while the owner (and the
+cell) lasts, and are resolved once per navigation cell, not per
+publication. Without an owner they are not cell values: the clipper
+resolves the dungeon owner from the exact point, height included,
+and owner volumes are not the navigation grid, so one cell can
+straddle two owners or two heights. The ownerless path therefore
+resolves on every publication; the clipper memoizes that per exact
+pose itself.
+================
+	*/
+	function retainedCell() {
+		if ( !pose ) {
+			navigationCellKey = undefined;
+			navigationCell = undefined;
+			return undefined;
+		}
+		if ( !owner ) {
+			navigationCellKey = undefined;
+			navigationCell = undefined;
+			return {
+				floor: navigation.floor( pose, owner ),
+				room: navigation.room( pose, owner ),
+				block: navigation.block( pose, owner )
+			};
+		}
+		const key = [
+			pose.regionId,
+			Math.floor( pose.x / NAVIGATION_CELL_SIZE ),
+			Math.floor( pose.z / NAVIGATION_CELL_SIZE ),
+			owner.placement,
+			owner.cell
+		].join( ":" );
+		if ( key !== navigationCellKey ) {
+			navigationCellKey = key;
+			navigationCell = {
+				floor: navigation.floor( pose, owner ),
+				room: navigation.room( pose, owner ),
+				block: navigation.block( pose, owner )
+			};
+		}
+		return navigationCell;
+	}
+
+	/*
+================
+admittedTail
+
+The part of an admitted extension worth caching (#3178): the sampled
+points beyond the pose it was extended from, toward the point it was
+extended to. A chain that never anchored at the pose (a degraded
+single point) has no tail; the split is geometric, so it holds whether
+the extension grew the accepted history or replaced it at its cap.
+================
+	*/
+	function admittedTail( chain: readonly Pose[], from: Pose, to: Pose ): readonly Pose[] | undefined {
+		const reach = poseDistance( from, to );
+		let split = -1;
+		for ( let index = 0; index < chain.length; index++ ) {
+			if ( poseDistance( chain[index]!, to ) >= reach - ENDPOINT_EPSILON ) split = index;
+		}
+		return split >= 0 ? chain.slice( split + 1 ) : undefined;
+	}
+
+	/*
+================
+presentationPath
+
+The goal is intent. Only a separately checked short corridor authorizes
+cosmetic extrapolation; a blocked future step is never simulated here.
+================
 	*/
 	function presentationPath() {
 		if ( !segment || !pose ) return undefined;
@@ -837,14 +1037,57 @@ every high-latency acknowledgement and skill press.
 				startedAtMs: segment.start
 			};
 		}
+		// The lookahead corridor is admitted once per window (#3178):
+		// while the pose stays behind the point it was clipped to, the
+		// admitted tail still covers the ground ahead, so the clip and
+		// the sampled extension do not run again; the published chain
+		// is the accepted history as it stands now plus that tail. A
+		// pose that outruns the lookahead (a stall, a long catch-up
+		// step) falls through and admits the next window.
+		if (
+			segment.admitted && segment.presentationTo && segment.presentationTail &&
+			poseDistance( pose, segment.to ) > poseDistance( segment.presentationTo, segment.to )
+		) {
+			const walkingPath = { from: segment.admittedFrom ?? pose, to: segment.presentationTo };
+			segment.presentationHistory = segment.history ?
+				[ ...segment.history, ...segment.presentationTail ] :
+				segment.presentationTail;
+			transition = {
+				...transition,
+				walkingPath: segment.presentationHistory,
+				turn: transition.turn ? { ...transition.turn, outgoing: walkingPath } : undefined
+			};
+			const span = segment.presentationSpan ?? 0;
+			const remaining = poseDistance( pose, segment.presentationTo );
+			return {
+				from: pose,
+				to: segment.presentationTo,
+				durationMs: span > 0 && segment.presentationWindowMs !== undefined ?
+					segment.presentationWindowMs * remaining / span :
+					Math.min( PRESENTATION_LOOKAHEAD_MS, segment.duration )
+			};
+		}
 		const desired = sampleMovement( segment, segment.start + PRESENTATION_LOOKAHEAD_MS );
-		const query = { slide: false, sourceOwner: owner, status: 0 };
+		const query = {
+			slide: false,
+			sourceOwner: owner,
+			sourceTerrainRetained: terrainRetained,
+			status: 0
+		};
 		const resolved = navigation.clip( pose, desired, query );
 		const admitted = !!resolved && !(query.status & (NAVIGATION_STOP | NAVIGATION_REJECT)) &&
 			poseDistance( resolved, desired ) < ENDPOINT_EPSILON;
 		segment.admitted = admitted;
 		if ( admitted ) {
 			segment.admittedTo = resolved!;
+			segment.presentationTo = resolved!;
+			segment.presentationSpan = poseDistance( pose, resolved! );
+			segment.presentationWindowMs = Math.min( PRESENTATION_LOOKAHEAD_MS, segment.duration );
+		} else {
+			segment.presentationTo = undefined;
+			segment.presentationTail = undefined;
+			segment.presentationSpan = undefined;
+			segment.presentationWindowMs = undefined;
 		}
 		segment.admittedFrom ??= pose;
 		// Keep the accepted past even when the next lookahead hits a wall.
@@ -852,15 +1095,24 @@ every high-latency acknowledgement and skill press.
 		// publication; the displayed pose still belongs to this admitted walk.
 		if ( segment.admittedFrom ) {
 			const walkingPath = { from: segment.admittedFrom, to: admitted ? resolved! : pose };
-			segment.presentationHistory ??= admitted ?
+			const history = segment.history;
+			const extended = admitted ?
 				extendWalkingHistory( {
-					points: segment.history,
+					points: history,
 					from: pose,
 					to: resolved!,
 					sourceOwner: owner,
+					sourceTerrainRetained: terrainRetained,
 					clip: navigation.clip
 				} ) :
-				segment.history;
+				undefined;
+			segment.presentationHistory = extended ?? history;
+			// Cache the sampled points beyond this pose (#3178): they
+			// stay admitted while the pose stays behind them, and the
+			// published chain is the accepted history as it stands
+			// then plus this tail. An extension that never anchored
+			// at the pose (a degraded single point) caches nothing.
+			segment.presentationTail = extended ? admittedTail( extended, pose, resolved! ) : undefined;
 			transition = {
 				...transition,
 				walkingPath: segment.presentationHistory,
@@ -887,6 +1139,24 @@ liveOwner
 			if ( t >= span.from && t <= span.to ) result = { placement: span.placement, cell: span.cell };
 		}
 		return result;
+	}
+
+	/*
+================
+liveTerrainRetained
+
+Terrain retention at the segment's live point: inside an owned span the
+mover is on that object; everywhere else on an admitted walk it stands
+on terrain it walked to.
+================
+	*/
+	function liveTerrainRetained( now: number ) {
+		if ( !segment?.owners ) return terrainRetained;
+		const t = segment.duration ? Math.max( 0, Math.min( 1, (now - segment.start) / segment.duration ) ) : 1;
+		for ( const span of segment.owners ) {
+			if ( t >= span.from && t <= span.to ) return false;
+		}
+		return true;
 	}
 	return {
 		/*
@@ -937,7 +1207,17 @@ displace
 			// one after the displacement, and its receipt owns the outcome.
 			surfaceCursor = {};
 			walk = null;
-			pose = authoritative = navigation.surface( next.from, from, owner );
+			if ( command.kind !== CAST_TELEPORT ) pose = authoritative = navigation.surface( next.from, from, owner );
+			else {
+				// A teleport (kind 2) does not walk: the server seats the point by
+				// FindNavCell at the point itself (nearest |deltaY|, terrain wins
+				// ties; 0x98B1D0 -> 0x99FD90), as a correction's RESOLVE_CELL
+				// does. Resolving it against the old height and owner put a
+				// Wizard who teleported from the ground onto stairs under them.
+				owner = undefined;
+				terrainRetained = false;
+				pose = authoritative = navigation.surface( next.from );
+			}
 			poseAtMs = now;
 			segment = next.duration ?
 				bindOwners( {
@@ -1025,25 +1305,6 @@ current
 		},
 		/*
 ================
-constrainDisplacement
-================
-		*/
-		constrainDisplacement(
-			command: import("@/engine/contracts/gameplay").CastDisplacement,
-			from: Pose,
-			local = false,
-			now = 0
-		) {
-			if ( command.kind === 2 ) return command;
-			const to = { ...command.destination, angle: from.angle },
-				resolved = navigation.clip( from, to, {
-					slide: true,
-					sourceOwner: local ? liveOwner( now ) : undefined
-				} );
-			return resolved ? { ...command, destination: resolved } : command;
-		},
-		/*
-================
 groundSkillGoal
 ================
 		*/
@@ -1053,7 +1314,13 @@ groundSkillGoal
 			const picked = navigation.pick( query ),
 				from = pose,
 				to = positionSkillGoal( from, query, picked );
-			const clipped = to ? navigation.clip( from, to, { slide: false, sourceOwner: liveOwner( now ) } ) : null;
+			const clipped = to ?
+				navigation.clip( from, to, {
+					slide: false,
+					sourceOwner: liveOwner( now ),
+					sourceTerrainRetained: liveTerrainRetained( now )
+				} ) :
+				null;
 			return clipped;
 		},
 		pick: navigation.pick,
@@ -1094,6 +1361,7 @@ standing character turns where it stands.
 			// the drift reference rather than pull the turn back onto it.
 			walk.reference = null;
 			owner = liveOwner( now );
+			terrainRetained = liveTerrainRetained( now );
 			pose = navigation.surface( pose, pose, owner, surfaceCursor );
 			poseAtMs = now;
 			segment = directionSegment( pose, angle, now, segment.lead, walk.factor );
@@ -1242,9 +1510,14 @@ navigation
 				return;
 			}
 			navigationRegion = region;
+			navigationCellKey = undefined;
+			navigationCell = undefined;
 			transition = { ...transition, walkingPath: undefined };
 			surfaceCursor = {};
 			owner = navigation.relocate( kept );
+			// A retained object cell that no longer resolves leaves the
+			// stand unretained; a terrain stand is untouched by reinstall.
+			if ( kept && !owner ) terrainRetained = false;
 			if ( segment ) {
 				segment = {
 					...segment,
@@ -1252,6 +1525,10 @@ navigation
 					admitted: false,
 					admittedFrom: undefined,
 					admittedTo: undefined,
+					presentationTo: undefined,
+					presentationTail: undefined,
+					presentationSpan: undefined,
+					presentationWindowMs: undefined,
 					history: undefined,
 					presentationHistory: undefined
 				};
@@ -1278,6 +1555,8 @@ seed
 			life = "alive";
 			surfaceCursor = {};
 			owner = undefined;
+			// A spawn is a fresh point: FindNavCell arbitrates its stand.
+			terrainRetained = false;
 			acknowledged = nextId;
 			pose = authoritative = navigation.surface( admitPose( value ) );
 			poseAtMs = 0;
@@ -1337,6 +1616,13 @@ correct
 				} );
 				retainCorrectionHistory( previousHistory, before, pose );
 			}
+			// A predicted approach (an attack chase, a skill run-up) survives
+			// the correction and re-aims from the corrected pose below: the
+			// native B2F5 handler (775B50) only reseeds the walker
+			// (86C9C0, 86D9D0) and writes no target or action state, so the
+			// pending cast's approach is still owed. Dropping it here left
+			// the player standing with the target held (#2368).
+			const keptApproach = predicted?.approach ? predicted : null;
 			predicted = null;
 			surfaceCursor = {};
 			segment = null;
@@ -1367,6 +1653,19 @@ correct
 						admitted: true,
 						history: transition.walkingPath
 					};
+				}
+			}
+			// No pending request resumed the walk: re-aim the kept approach
+			// from the corrected pose (predictedApproachSegment). Off
+			// navigation coverage the approach is dropped, as a refused
+			// re-aim drops nothing else. The rebuilt leg carries the
+			// correction's walking history, as the pending resume above
+			// does, so the display keeps the proven return edges.
+			if ( keptApproach && !segment && now !== undefined ) {
+				const rebuilt = predictedApproachSegment( pose, keptApproach.to, now );
+				if ( rebuilt ) {
+					predicted = keptApproach;
+					segment = { ...rebuilt, history: transition.walkingPath };
 				}
 			}
 		},
@@ -1422,7 +1721,7 @@ request
 				slide: false,
 				sourceOwner: owner
 			};
-			const clipped = navigation.available( pose ) ? to : null;
+			const clipped = !predictionHeld && navigation.available( pose ) ? to : null;
 			const frame = { opcode: OP_PREDICTED_MOVE, payload };
 			send( frame );
 			record( {
@@ -1462,6 +1761,22 @@ request
 		},
 		/*
 ================
+holdPrediction
+
+Port-only, not native: the native client never predicts a walk, it walks
+on the server's answer. While the local player is asleep, rooted,
+petrified or stunned the server's move handler drops every command
+(action PlayerMovementBlocked), so a walk predicted then snapped back to
+where the player stood. Held, request and direct still send their command
+and predict nothing, and no run-up is predicted: only the server's answer
+walks, as on the native client.
+================
+		*/
+		holdPrediction( held: boolean ) {
+			predictionHeld = held;
+		},
+		/*
+================
 predictApproach
 
 Start a walk the server drives (a pickup run-up: 0x72CD answered by a
@@ -1472,7 +1787,7 @@ walk (native); a refusal ends it (endPrediction).
 ================
 		*/
 		predictApproach( value: Pose, now: number, approach = false ): boolean {
-			if ( !pose || life === "dead" || walk || pending.size || predicted ) return false;
+			if ( !pose || life === "dead" || walk || pending.size || predicted || predictionHeld ) return false;
 			advanceTo( now );
 			const current = pose,
 				to = admitPose( value ),
@@ -1514,25 +1829,12 @@ coverage, like predictApproach; the caller then keeps the old leg.
 			advanceTo( now );
 			const current = pose,
 				to = admitPose( value ),
-				query: { slide: boolean; sourceOwner?: NavOwner; owners?: readonly NavOwnerSpan[]; } = {
-					slide: false,
-					sourceOwner: owner
-				};
-			const clipped = navigation.available( current ) ? to : null;
-			if ( !clipped || poseDistance( clipped, to ) >= ENDPOINT_EPSILON ) return false;
+				rebuilt = predictedApproachSegment( current, to, now );
+			if ( !rebuilt ) return false;
 			beginTransition( "input" );
 			predicted = { ...predicted, to };
 			pose = current;
-			segment = {
-				from: current,
-				to: { ...clipped, angle: movementHeading( current, clipped ) },
-				start: now,
-				timing: "speed",
-				lead: "client",
-				duration: movementDuration( poseDistance( current, clipped ), speed ),
-				owners: query.owners,
-				admitted: true
-			};
+			segment = rebuilt;
 			return true;
 		},
 		/*
@@ -1618,7 +1920,7 @@ over complete navigation coverage; otherwise the receipt starts the walk.
 			} );
 			nextId = id;
 			beginTransition( "input" );
-			const leg = directionSegment( pose, heading, now, "client", 1, true );
+			const leg = predictionHeld ? null : directionSegment( pose, heading, now, "client", 1, true );
 			pending.set( id, {
 				to: leg?.to ?? directionLegEnd( pose, heading ),
 				from: pose,
@@ -1727,9 +2029,12 @@ receive
 					limit: blocked ? poseDistance( start, to ) : Infinity
 				};
 				const walkingOwner = owner;
+				const walkingTerrainRetained = terrainRetained;
 				authoritative = reconcile( start, RECEIPT_CELL );
-				if ( segment?.direction && !blocked ) owner = walkingOwner;
-				else {
+				if ( segment?.direction && !blocked ) {
+					owner = walkingOwner;
+					terrainRetained = walkingTerrainRetained;
+				} else {
 					// Nothing was predicted: follow the server's leg.
 					pose = authoritative;
 					segment = replacement ?
@@ -1753,6 +2058,7 @@ receive
 			if ( command.direction !== undefined ) walk = null;
 			beginTransition( "receipt" );
 			const predictedOwner = owner;
+			const predictedTerrainRetained = terrainRetained;
 			authoritative = reconcile( replacement?.from ?? to, RECEIPT_CELL );
 			// A receipt confirms an endpoint, not the client's old frame. The
 			// server's endpoint is the one that counts, and it is accepted from
@@ -1768,11 +2074,12 @@ receive
 			// rejection or a blocked route still wins.
 			const predicted = pose;
 			const reconciled: ReceiptReconciliation<NonNullable<typeof segment>> = replacement ?
-				reconcileReceipt( r.accepted, predicted, predictedOwner, replacement, to ) :
+				reconcileReceipt( r.accepted, predicted, predictedOwner, predictedTerrainRetained, replacement, to ) :
 				{ kind: "server", reason: r.accepted ? "no server walk" : "rejected" };
 			if ( reconciled.kind === "keep" ) {
 				pose = predicted!;
 				owner = predictedOwner;
+				terrainRetained = predictedTerrainRetained;
 				replacement = reconciled.segment ?? null;
 			} else if ( reconciled.kind === "settle" ) {
 				// The prediction already passed the server's stop: settle on the
@@ -1825,6 +2132,20 @@ receive
 		},
 		/*
 ================
+noteInboundProgress
+
+Records that an inbound frame of any kind arrived at now (gameplay's
+receive path). Receipts travel in stream order, so while frames keep
+arriving a missing receipt is behind them, not lost: step's watchdog
+calls a receipt lost only after a full timeout with no inbound
+progress at all, with the backstop as the outer bound (#1978).
+================
+		*/
+		noteInboundProgress( now: number ) {
+			if ( now > lastInboundAt ) lastInboundAt = now;
+		},
+		/*
+================
 oldestPendingSentAt
 
 When the oldest unanswered movement command left, or undefined.
@@ -1841,12 +2162,24 @@ step
 		step( now: number ) {
 			const oldest = pending.entries().next().value;
 			if ( oldest && now - oldest[1].sent > MOVEMENT_RECEIPT_TIMEOUT_MS ) {
-				throw new Error(
-					`Movement receipt timed out: command ${oldest[0]}, age ${
-						now - oldest[1].sent
-					} ms, pending ${pending.size}`,
-					{ cause: MOVEMENT_RECEIPT_TIMEOUT }
-				);
+				// Receipts are ordered behind the inbound stream: while
+				// frames still arrive this one is in transit behind what
+				// has not been consumed yet, not lost. Only a full
+				// timeout of silence - or the hard backstop - calls it
+				// lost (#1978).
+				const silent = now - lastInboundAt > MOVEMENT_RECEIPT_TIMEOUT_MS;
+				const overdue = now - oldest[1].sent > MOVEMENT_RECEIPT_MAX_WAIT_MS;
+				if ( silent || overdue ) {
+					// The incident's socket suffix is fed by keepalive pings,
+					// so this lane's own silence rides here beside it: the
+					// two clocks must not be conflated (#2148).
+					throw new Error(
+						`Movement receipt timed out: command ${oldest[0]}, age ${
+							now - oldest[1].sent
+						} ms, pending ${pending.size}, gameplay silence ${Math.round( now - lastInboundAt )} ms`,
+						{ cause: MOVEMENT_RECEIPT_TIMEOUT }
+					);
+				}
 			}
 			// A kept walk's receipt is overdue: the server never walked it.
 			// Walk back to the stop it sent instead of staying ahead of it.
@@ -1911,6 +2244,7 @@ state
 ================
 		*/
 		state() {
+			const cell = retainedCell();
 			return {
 				navigationRequestId,
 				navigationFailure,
@@ -1928,13 +2262,15 @@ state
 				movementSpeedFactor: segment?.direction && walk ? walk.factor : 1,
 				movementTransition: { ...transition, pathEligible: segment?.admitted === true },
 				movementDiagnostics: { total: reanchorReports, recent: recentReanchors.slice() },
-				navigationFloor: navigation.floor( pose, owner ),
+				navigationFloor: cell?.floor,
+				navigationRoom: cell?.room,
 				minimapFloors: Object.fromEntries(
 					minimapQueries.map( p => [ minimapPoseKey( p ), navigation.floor( p ) ] )
 				),
 				navigationRegion,
-				navigationBlock: navigation.block( pose, owner ),
+				navigationBlock: cell?.block,
 				navigationOwner: owner ? { ...owner } : undefined,
+				navigationTerrainRetained: terrainRetained,
 				moving: !!segment && segment.duration > 0,
 				// The heading of the direction walk in progress, if any.
 				directionWalk: walk ? walk.heading : undefined,
@@ -1961,6 +2297,7 @@ clear
 			mode = 3;
 			surfaceCursor = {};
 			owner = undefined;
+			terrainRetained = false;
 			pose = authoritative = null;
 			poseAtMs = 0;
 			segment = null;
@@ -1968,11 +2305,14 @@ clear
 			predicted = null;
 			castHold = null;
 			pending.clear();
+			lastInboundAt = 0;
 			keptWalk = null;
 			lastGoal = undefined;
 			error = null;
 			navigation.clear();
 			navigationRegion = undefined;
+			navigationCellKey = undefined;
+			navigationCell = undefined;
 			navigationRequestId = undefined;
 			navigationFailure = undefined;
 		}

@@ -19,6 +19,72 @@ import type { MerchantBranch } from "@/engine/foundation/gameplay/merchant-branc
 
 /*
 ================
+EVENT_EXCHANGE_FUNCTION
+
+The NPC capability bit the event exchange hangs on: 5D9100 tests
+capabilities & 0x40000 at 5D9409 (the prompt becomes the SO-OK line)
+and at 5D96BD (row 0x15 joins the menu). Named once here because the
+runtime UI and the gameplay guard both test it.
+================
+*/
+export const EVENT_EXCHANGE_FUNCTION = 0x40000;
+
+/*
+================
+GATE_STATE_SHUT / GATE_STATE_OPEN
+
+The gate state word's two pulley values: bit 0 (1) destroyed, bit 1
+(2) open, so the operate requests are 2 (open) and 0 (close). The
+talk window latches the last requested word; only 0 and 2 offer a row.
+================
+*/
+export const GATE_STATE_SHUT = 0;
+export const GATE_STATE_OPEN = 2;
+
+// The fortress smith's repair row (action 0x36 row 2, 5D84FA).
+export const FORTRESS_SMITH_REPAIR_ROW = "npc-fortress-repair";
+
+/*
+================
+fortressShopTaxLine
+
+5D9337: SN_FORTRESS_SHOP_TAX through swprintf, the fortress's name
+(7D4E70) for %s and the signed ratio for %d; %% prints one percent.
+================
+*/
+export function fortressShopTaxLine( template: string, fortressName: string, rate: number ): string {
+	return template.replace(
+		/%(%|s|d)/g,
+		( _, kind: string ) => kind === "%" ? "%" : kind === "s" ? fortressName : String( rate )
+	);
+}
+
+/*
+================
+gatePulleyRow
+
+Action 0x35's row (5D7AD0 case 0x35): the latch at 0 offers "Opens the
+gate." and sends GATE_STATE_OPEN; at 2, "Closed the gate." sending
+GATE_STATE_SHUT; any other word offers nothing. The row's id carries
+the state its click sends. Without an operator role (fortressGateOperator)
+the row is drawn 0xFFFF4A4A and disabled, so its click sends nothing.
+================
+*/
+function gatePulleyRow(
+	gate: { readonly state: number; readonly allowed: boolean; },
+	copy: ( symbol: string ) => string
+) {
+	if ( gate.state !== GATE_STATE_SHUT && gate.state !== GATE_STATE_OPEN ) return null;
+	const open = gate.state === GATE_STATE_SHUT;
+	return {
+		id: "npc-gate-pulley:" + (open ? GATE_STATE_OPEN : GATE_STATE_SHUT),
+		label: copy( open ? "SN_FORTRESS_STRUCTURE_OPERATE_OPEN" : "SN_FORTRESS_STRUCTURE_OPERATE_CLOSE" ),
+		...(gate.allowed ? {} : { disabled: true, color: [ 1, 74 / 255, 74 / 255, 1 ] as UiQuad["color"] })
+	};
+}
+
+/*
+================
 npcChoiceColor
 
 5D31D0: signed difference of two level bytes. Only SN_ choices consult
@@ -97,8 +163,8 @@ One frame of the talk window: the conversation, the authored layout and
 its origin, the text services, the pointer state and the NPC's service
 menu. Service flags left out are off, except talk; portalRows replaces
 the service menu with the teleport destinations. canReverseReturn adds the
-reverse return's two destinations (5D4410, capability 0x20000000): the
-beginner guides' free return, or a gate's while a scroll is held.
+reverse return's two destinations (5D4410, capability 0x20000000, CICNPC only at
+5D95AD): the beginner guides' free return.
 ================
 */
 export interface NpcTalkInput {
@@ -118,9 +184,19 @@ export interface NpcTalkInput {
 	readonly canPortal?: boolean;
 	readonly portalRows?: readonly { id: string; label: string; }[] | null;
 	readonly canTalk?: boolean;
+	// Port-only, not native: the caravan hire row (caravan-hire.ts), listed
+	// first so hiring needs no conversation.
+	readonly caravanHireRow?: string;
 	readonly prompt?: string;
 	readonly canRecall?: boolean;
+	// canReturnPoint is row 0x10 (capability 0x100, the Bandit Den gate):
+	// "Teleport to return point", 0x7495 type 1.
+	readonly canReturnPoint?: boolean;
 	readonly canStorage?: boolean;
+	// Port-only, not native (SRO_CONSIGNMENT, #3529): the storage keeper's
+	// consignment market row, after the storage row, while the Experimental
+	// row is on.
+	readonly canMarket?: boolean;
 	// canAcademyOpen is 5D9100's row 0x2D under capability 4: a campless
 	// player of level 60 or more may open an Academy.
 	readonly canAcademyOpen?: boolean;
@@ -130,27 +206,59 @@ export interface NpcTalkInput {
 	readonly canGacha?: boolean;
 	// canGachaOperator is row 0x28 (5D9750, mask 0x20000): Gori's voucher exchange.
 	readonly canGachaOperator?: boolean;
+	// canEventExchange is row 0x15 (5D9100 tests capability 0x40000 at
+	// 5D96BD and appends it at 5D96CF, right before row 0x16): the
+	// Christmas socks-for-a-gift exchange row (5D6A50 case 0x15).
+	readonly canEventExchange?: boolean;
+	// canWithdrawSkill is row 0x16 (5D9100, capability 0x200): the
+	// herbalist's skill-withdrawal row; the click sends mask 0x200.
+	readonly canWithdrawSkill?: boolean;
 	readonly canReverseReturn?: boolean;
+	// gateRows are a quest exit gate's rows (capability 0x8000000):
+	// 5D9100 appends them after every service row, each action 0x2A.
+	readonly gateRows?: readonly import("@/engine/contracts/gameplay").GateRow[];
 	// 5D8FF0 0x800000: the fortress official's application row.
 	readonly canFortressOfficial?: boolean;
 	// 5D8FF0 0x1000000, 5D7AD0 action 0x32: the battle aide's structure row,
-	// only for the holding guild.
+	// only for the holding guild while the aide is hired (#5316).
 	readonly canFortressAide?: boolean;
 	// 5D7AD0 action 0x33: the manager's rows, only for the holding guild and
 	// its allies (canFortressManager); canFortressHire is the holder alone.
 	readonly canFortressManager?: boolean;
+	// Port-only (#5341): the manager's introduction row joins the list
+	// only while the player's Fortress introduction row is on.
+	readonly fortressIntroduction?: boolean;
 	readonly guildSoldierRows?: readonly { id: string; label: string; }[] | null;
 	readonly fortressStaffRows?: readonly { id: string; label: string; disabled?: boolean; }[] | null;
 	readonly canFortressHire?: boolean;
 	// 5D8C86: the fortress smith's (0x2000000) and trainer's (0x4000000)
-	// production rows.
+	// production rows, only for the holding guild while that staff
+	// member is hired (#5316).
 	readonly canFortressSmith?: boolean;
 	readonly canFortressTrainer?: boolean;
+	// 5D9337: the SN_FORTRESS_SHOP_TAX line of an NPC bound to a fortress,
+	// already formatted (fortressShopTaxLine); empty for any other NPC.
+	readonly taxLine?: string;
+	// gatePulley is the gate pulley's operate row (5D7AD0 case 0x35,
+	// capability 0x40000000): present only for the holding guild, with
+	// the window's requested-state latch and the role 1/2/4 test.
+	readonly gatePulley?: { readonly state: number; readonly allowed: boolean; };
 	// jobRows are the job guild rows (job-guild.ts jobMenuRows).
 	readonly jobRows?: readonly { readonly id: string; readonly label: string; }[];
 	// flagWarMode is the grant byte the reference server writes for the registration
 	// NPC: 1 offers sign-up, 2 offers cancel (5D3630, action 0x38).
 	readonly flagWarMode?: number;
+	// Port-only (#3910, the shard's SRO_BATTLE_ARENA): the arena manager's
+	// row (the VSRO client's 6F87B0: the open mode's join row, or the
+	// cancel row while registered), after the service menu.
+	readonly battleArenaRow?: { readonly id: string; readonly label: string; } | null;
+	// Port-only (#3910): the manager's second page (VSRO 7037DC) replaces
+	// the menu with its register row; the end row still closes it.
+	readonly battleArenaPageRows?: readonly { readonly id: string; readonly label: string; }[] | null;
+	// The Forgotten World attendants' rows (finding claim 4): the recall
+	// pillar's UIIT_PAG_PARTY_SUMMON and the exit NPC's
+	// UIIT_STT_DUNGEON_EXIT. Empty for every other NPC.
+	readonly attendantRows?: readonly { readonly id: string; readonly label: string; }[] | null;
 }
 
 /*
@@ -181,15 +289,32 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 		for ( const text of wrap( prompt ) ) rows.push( { text, color: [ 1, 1, 1, 1 ] } );
 		rows.push( { text: "", color: normal } );
 	}
-	if ( dialogue ) {
-		for ( const text of wrap( copy( dialogue.prompt ) ) ) rows.push( { text, color: [ 1, 1, 1, 1 ] } );
+	// 5D9100 appends the tax line after the greeting, in 0xFFD6FF7E (5D9386), then
+	// one empty line, before the service rows.
+	if ( !dialogue && input.taxLine ) {
+		const taxColor: UiQuad["color"] = [ 0xd6 / 255, 1, 0x7e / 255, 1 ];
+		for ( const text of wrap( input.taxLine ) ) rows.push( { text, color: taxColor } );
 		rows.push( { text: "", color: normal } );
 	}
+	if ( dialogue ) {
+		// 5D60C0 kind 5: the prompt formats the item's name, then its count.
+		const item = dialogue.item,
+			promptText = item ?
+				copy( dialogue.prompt ).replace( "%s", copy( "SN_" + item.codename ) ).replace(
+					"%d",
+					String( item.count )
+				) :
+				copy( dialogue.prompt );
+		for ( const text of wrap( promptText ) ) rows.push( { text, color: [ 1, 1, 1, 1 ] } );
+		rows.push( { text: "", color: normal } );
+	}
+	const pulleyRow = !dialogue && input.gatePulley ? gatePulleyRow( input.gatePulley, copy ) : null;
 	const options: { id: string; label: string; disabled?: boolean; color?: UiQuad["color"]; }[] = dialogue ?
 		dialogue.options.map( r => ({ id: "npc-choice:" + r.choice, label: npcDialogueCaption( r.symbol, copy ) }) ) :
 		[
-			...(input.guildSoldierRows ?? input.fortressStaffRows ?? portalRows ??
+			...(input.battleArenaPageRows ?? input.guildSoldierRows ?? input.fortressStaffRows ?? portalRows ??
 				[
+					...(input.caravanHireRow ? [ { id: "npc-caravan-hire", label: input.caravanHireRow } ] : []),
 					...((input.canTalk ?? true) ?
 						[ { id: "npc-talk", label: copy( "UIIT_STT_NPC_CHATTING_WND_TALKSTART" ) } ] :
 						[]),
@@ -212,6 +337,9 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 					...(input.canStorage ?
 						[ { id: "npc-academy-honor", label: copy( "UIIT_STT_TC_HONOR_RANKING" ) } ] :
 						[]),
+					// Port-only (#3529): after the storage keeper's native rows, so
+					// they keep their order.
+					...(input.canMarket ? [ { id: "market-open", label: "Consignment market" } ] : []),
 					// 5D9100 lists row 0x2F after the storage rows.
 					...(input.canMagicOption ?
 						[ {
@@ -221,6 +349,10 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 						[]),
 					...(input.canRecall ?
 						[ { id: "npc-recall-designate", label: copy( "UIIT_CTL_RECALL_POSITION" ) } ] :
+						[]),
+					// 5D9100 tests 0x40, then 0x100, then 0x80.
+					...(input.canReturnPoint ?
+						[ { id: "npc-return-point", label: copy( "UIIT_CTL_TELEPORT_TO_RESURRECT_POS" ) } ] :
 						[]),
 					...(input.canPortal ?
 						[ { id: "npc-portal-open", label: copy( "UIIT_CTL_TELEPORT_TARGET" ) } ] :
@@ -237,6 +369,14 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 						} ] :
 						[]),
 					...(input.jobRows ?? []),
+					...(input.gateRows ?? []).map( ( row, index ) => ({
+						id: "npc-gate-row:" + index,
+						label: row.kind === 1 && row.symbol ?
+							copy( row.symbol ) :
+							row.kind === 2 ?
+							copy( "UIIT_CTL_TELEPORT_FREE_RESULT" ).replace( "%s", copy( String( row.point ?? 0 ) ) ) :
+							copy( "SN_TALK_COMMON_INS_WADDUNGOT" )
+					}) ),
 					// 5D7AD0 action 0x33 lists tax, staff and service in that order. An
 					// ally's staff row is drawn 0xFFFF4A4A and 5D8930 ignores its click.
 					...(input.canFortressManager ?
@@ -249,7 +389,15 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 									{} :
 									{ disabled: true, color: [ 1, 74 / 255, 74 / 255, 1 ] })
 							},
-							{ id: "npc-fortress-schedule", label: copy( "SN_FORTRESS_MANAGER_SERVICE" ) }
+							{ id: "npc-fortress-schedule", label: copy( "SN_FORTRESS_MANAGER_SERVICE" ) },
+							// Port-only (#5880): the cave row under the same
+							// manager grant; the stock window lists three.
+							{ id: "npc-fortress-dungeon", label: copy( "UIIT_PORT_FORTRESS_DUNGEON" ) },
+							// Port-only (#5341): the introduction row under
+							// the same grant, behind its Experimental row.
+							...(input.fortressIntroduction ?
+								[ { id: "npc-fortress-intro", label: copy( "UIIT_PORT_FORTRESS_INTRO" ) } ] :
+								[])
 						] :
 						[]),
 					// 5D7AD0 action 0x34: the official's one row.
@@ -260,11 +408,28 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 					...(input.canFortressAide ?
 						[ { id: "npc-fortress-structure", label: copy( "SN_FORTRESS_BATTLEAIDE_STRUCTURE" ) } ] :
 						[]),
+					// 5D8439/5D84FA: action 0x36 row 1 produces, row 2 repairs
+					// everything like the shop's Repair All (5D8C6F).
 					...(input.canFortressSmith ?
-						[ { id: "npc-fortress-production:smith", label: copy( "SN_FORTRESS_SMITH_PRODUCT" ) } ] :
+						[
+							{ id: "npc-fortress-production:smith", label: copy( "SN_FORTRESS_SMITH_PRODUCT" ) },
+							{ id: FORTRESS_SMITH_REPAIR_ROW, label: copy( "SN_FORTRESS_SMITH_REPAIR" ) }
+						] :
 						[]),
 					...(input.canFortressTrainer ?
 						[ { id: "npc-fortress-production:trainer", label: copy( "UIIT_STT_FORT_ETC_TRAINING" ) } ] :
+						[]),
+					// 5D7AD0 appends the pulley's action 0x35 after the
+					// trainer's 0x37 in the fortress cluster.
+					...(pulleyRow ? [ pulleyRow ] : []),
+					// 5D96BD appends row 0x15 under capability 0x40000,
+					// immediately before the 0x200 test at 5D96D6.
+					...(input.canEventExchange ?
+						[ { id: "npc-event-exchange", label: copy( "UIIT_MSG_XMAS_EVENT_CHANGE" ) } ] :
+						[]),
+					// 5D9100 appends row 0x16 after the job rows, before 0x27.
+					...(input.canWithdrawSkill ?
+						[ { id: "npc-withdraw", label: copy( "UIIT_MSG_CIRCULATION_WITHDRAW_SKILL" ) } ] :
 						[]),
 					// 5D9100 adds row 0x27 after the fortress rows; 5D6E92 labels it.
 					...(input.canGacha ?
@@ -279,7 +444,9 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 						[ { id: "npc-flagwar", label: copy( "UIIT_MSG_FLAGWAR_GAME_JOIN_REQ" ) } ] :
 						input.flagWarMode === 2 ?
 						[ { id: "npc-flagwar", label: copy( "UIIT_MSG_FLAGWAR_GAME_JOIN_REQ_CANCEL" ) } ] :
-						[])
+						[]),
+					...(input.battleArenaRow ? [ input.battleArenaRow ] : []),
+					...(input.attendantRows ?? [])
 				]),
 			{ id: "npc-talkend", label: copy( "UIIT_STT_NPC_CHATTING_WND_TALKEND" ) }
 		];

@@ -19,6 +19,8 @@ TestGuildWarAtomicLifecycle
 ================
 */
 func TestGuildWarAtomicLifecycle(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	s := openTest(t, dir, newTestClock())
 	var masters [2]*domain.Character
@@ -41,7 +43,7 @@ func TestGuildWarAtomicLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec("CREATE TRIGGER reject_war BEFORE UPDATE ON guild_wars BEGIN SELECT RAISE(ABORT, 'war failure'); END"); err != nil {
+	if _, err := s.syncDBLocked().Exec("CREATE TRIGGER reject_war BEFORE UPDATE ON guild_wars BEGIN SELECT RAISE(ABORT, 'war failure'); END"); err != nil {
 		t.Fatal(err)
 	}
 	if _, code, err := a.Begin(start); code != 2 || err == nil {
@@ -50,7 +52,7 @@ func TestGuildWarAtomicLifecycle(t *testing.T) {
 	if *masters[0].Gold != 1000 || *masters[1].Gold != 1000 || len(a.Wars(testDivision, guilds[0])) != 0 {
 		t.Fatal("failed begin leaked payment")
 	}
-	if _, err := s.db.Exec("DROP TRIGGER reject_war"); err != nil {
+	if _, err := s.syncDBLocked().Exec("DROP TRIGGER reject_war"); err != nil {
 		t.Fatal(err)
 	}
 	war, code, err := a.Begin(start)
@@ -63,8 +65,13 @@ func TestGuildWarAtomicLifecycle(t *testing.T) {
 	if _, code, err := a.Begin(start); code != 0x3a || err != nil {
 		t.Fatalf("duplicate %d %v", code, err)
 	}
-	if _, refusal := s.Guilds().DissolveGuildAs(testDivision, masters[0].ID); refusal != domain.GuildRefusalWarActive {
+	if _, refusal := s.Guilds().DissolveGuildAs(testDivision, masters[0].ID, false); refusal != domain.GuildRefusalWarActive {
 		t.Fatalf("disband %d", refusal)
+	}
+	// #4710: the war test comes before the warehouse holder's, so a held
+	// guild at war hears the war, not the holder.
+	if _, refusal := s.Guilds().DissolveGuildAs(testDivision, masters[0].ID, true); refusal != domain.GuildRefusalWarActive {
+		t.Fatalf("held disband at war %d, want the war refusal", refusal)
 	}
 	if len(a.Expired(2000)) != 0 {
 		t.Fatal("expired tied war must remain active")
@@ -90,7 +97,7 @@ func TestGuildWarAtomicLifecycle(t *testing.T) {
 	if err != nil || len(accounts) != 1 || accounts[0].Score != 100 || accounts[0].Kills != 1 {
 		t.Fatalf("member account %+v %v", accounts, err)
 	}
-	if _, err := s.db.Exec("CREATE TRIGGER reject_end BEFORE DELETE ON guild_wars BEGIN SELECT RAISE(ABORT, 'end failure'); END"); err != nil {
+	if _, err := s.syncDBLocked().Exec("CREATE TRIGGER reject_end BEFORE DELETE ON guild_wars BEGIN SELECT RAISE(ABORT, 'end failure'); END"); err != nil {
 		t.Fatal(err)
 	}
 	if code, err := a.End(war.ID, guilds[0]); code != 2 || err == nil {
@@ -100,7 +107,7 @@ func TestGuildWarAtomicLifecycle(t *testing.T) {
 	if g.WarCompensation != 0 || len(a.Wars(testDivision, guilds[0])) != 1 {
 		t.Fatal("failed end leaked compensation")
 	}
-	if _, err := s.db.Exec("DROP TRIGGER reject_end"); err != nil {
+	if _, err := s.syncDBLocked().Exec("DROP TRIGGER reject_end"); err != nil {
 		t.Fatal(err)
 	}
 	if code, err := a.End(war.ID, guilds[0]); code != 0 || err != nil {
@@ -117,7 +124,7 @@ func TestGuildWarAtomicLifecycle(t *testing.T) {
 	if refusal.Refused() || paid != 1000 {
 		t.Fatalf("claim %d %d", paid, refusal)
 	}
-	if err := validateGuildWars(s.db); err != nil {
+	if err := validateGuildWars(s.syncDBLocked()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -128,6 +135,8 @@ TestGuildWarNativeTermsAndScores
 ================
 */
 func TestGuildWarNativeTermsAndScores(t *testing.T) {
+	t.Parallel()
+
 	for _, test := range []struct {
 		delta int64
 		score uint8

@@ -89,7 +89,7 @@ func (game *gameplayPlane) installFollowFixture(api *agentapi.API, ticker *simul
 	}
 	c := &followFixtureControl{game: game, ops: ticker.Monsters, bridge: worldsession.New(game.hub), active: make(map[string]*liveFollowFixture), requests: make(chan followFixtureRequest, 8)}
 	api.InstallFollowFixture(c.command)
-	ticker.Hooks = append(ticker.Hooks, c.tick)
+	ticker.Hooks = append(ticker.Hooks, simulation.NamedTickHook{Name: "dev-follow-fixture", Hook: c.tick})
 }
 
 func (c *followFixtureControl) observe(f *liveFollowFixture, now int64) {
@@ -429,9 +429,10 @@ func (c *followFixtureControl) commandLocked(division, name, command string) (an
 		if f.Phase != fixtureFollowing {
 			return nil, fmt.Errorf("leader-loss requires following")
 		}
-		// Normal visibility publishes leader despawn; children remain live so
-		// their production FOLLOW tick suspends steering (55A98F), while an
-		// accepted navigation command can finish. Removal is not CSNM 12.
+		// Normal visibility publishes leader despawn; children remain live
+		// so their production FOLLOW tick suspends steering (as the
+		// server's follow tick does), while an accepted navigation command
+		// can finish. Removal is not CSNM 12.
 		c.ops.Monsters.DevelopmentRemoveLeader(division, f.Leader)
 		f.Phase = fixtureLeaderLost
 	default:

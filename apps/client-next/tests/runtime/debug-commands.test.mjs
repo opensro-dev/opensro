@@ -13,9 +13,8 @@ and the time rows (ids 100-109) drive the local clock (debug-clock.ts).
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const commands = await import( "../../src/engine/foundation/ui/debug-commands.ts" );
 
 /*
@@ -24,7 +23,7 @@ publishedTable
 ================
 */
 function publishedTable() {
-	const bytes = readFileSync( CLIENT_PUBLIC_ROOT + "/assets/config/command.txt" );
+	const bytes = readPublishedAssetBytesSync( "/assets/config/command.txt" );
 	return commands.decodeCommandTable( bytes.buffer.slice( bytes.byteOffset, bytes.byteOffset + bytes.byteLength ) );
 }
 
@@ -317,8 +316,9 @@ test("the GM console runs /hideme, /showme, /uioff and /uion", () => {
 		assert.deepEqual( sent[1], { kind: "debug-local-visible", visible: true } );
 		type( "/Debug" );
 		assert.ok( f.hasText( "DebugMsg On" ) );
-		const hudResult = f.ui.step( f.state, now() + 100 );
-		assert.ok( hudResult, "the HUD step produced nothing" );
+		f.ui.step( f.state, now() + 100 );
+		const hudResult = f.presented();
+		assert.ok( hudResult, "the HUD presented nothing" );
 		const hudQuads = f.scenes.at( -1 ).quads.length,
 			hudControls = hudResult.controls.map( c => c.id );
 		assert.ok(
@@ -328,8 +328,9 @@ test("the GM console runs /hideme, /showme, /uioff and /uion", () => {
 		type( "/uioff" );
 		assert.equal( sent.length, 2, "a UI row reached the worker" );
 		assert.ok( f.hasText( "DebugMsg On" ), "the console hid with the UI" );
-		const offResult = f.ui.step( f.state, now() + 100 );
-		assert.ok( offResult, "the /uioff step produced nothing" );
+		f.ui.step( f.state, now() + 100 );
+		const offResult = f.presented();
+		assert.ok( offResult, "the /uioff step presented nothing" );
 		assert.ok( f.scenes.at( -1 ).quads.length < hudQuads, "the HUD stayed up under /uioff" );
 		assert.ok(
 			offResult.controls.length > 0 && offResult.controls.every( c => c.id.startsWith( "gm-" ) ),

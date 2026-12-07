@@ -1,0 +1,497 @@
+"""
+===========================================================================
+
+muhan_import.py - optional Muhan, the Battlefield of Infinity.
+
+Port-only, not native. Off unless SRO_MUHAN is "1", "on" or "true".
+
+Two later sources, both the operator's own and never committed:
+
+	the v1.696 client   SRO_V1696_ROOT, hash-pinned before anything is
+	                    read (v1696_archive_pins.json beside this tool).
+	                    It carries the MOB_MUHAN_* character and skill
+	                    rows the waves name by level.
+	the population      SRO_MUHAN_DATABASE names a folder holding
+	export              muhan-population.json: the eight wave worlds,
+	                    their 160 authored wave rows and the two wave
+	                    regions, extracted from the later server's
+	                    shard backup. The export records the backup's
+	                    sha256; only the pinned backup's export is
+	                    admitted.
+
+Muhan is not a nest import: the source authors no monster nests for
+these worlds at all. Its wave table (_RefMuhanMonsterWave) names a
+world, a sequence, a point, a delay, a count, a level offset, a
+radius and a monster type - never a kind. The kinds are the v1.696
+client's level-stamped MOB_MUHAN_* clones (one combat kind per level,
+grade 0); a wave spawns the kind at its world's band level plus the
+wave's offset (the band rides the world codename: GROUP_MUHAN_*_75
+spawns levels 72-80). That selection rule is inference - no binary
+this port may cite implements the system - recorded here and in
+docs/features/MUHAN.md, as the scope rule requires. The admitted
+kinds are converted to the v1.150 layout in a character shard of
+their own, their skills merged the cap-110 way, and the wave rows
+written as a Version-2 file (muhan-waves.txt) the server's wave
+director reads behind the same flag. add_muhan (below) is the
+variant-side merge of the two wave regions (terrain, navmesh, names
+and Data files) on the Alexandria merge's catalog machinery. A
+switch off removes exactly the rows and files the marker records.
+The entry slice (#3314) admits the manager and change NPCs (24
+export nests) into the same character shard and writes them as
+muhan-npcs.txt, so the arenas have a gatekeeper to talk to. The
+transform slice (#3349) admits the monster forms the export's
+transMask rows name (MOB_MUHAN_CHANGE_*) and their BUFF01 skills, and
+writes the change NPC -> skill -> form pairing as muhan-transforms.txt.
+A form never joins the wave level map: the wave director must never
+resolve one as a wave kind (it refuses the CHANGE prefix too).
+
+The region merge and the reap are later_world_import's
+(merge_world / reap_world, #3326); this module is the Muhan spec
+and the wave shapes that are truly its own: the banded worlds, the
+level admission, the wave and NPC projections.
+
+===========================================================================
+"""
+import json
+import mmap
+from pathlib import Path
+
+from content import alexandria_npcs as characters
+from cap110 import cap110_monsters as cap110
+from vsro import import_vsro_alexandria as tables
+from content import later_world_import
+from content import later_world_population
+from core import sro_pk2
+from content import later_tables
+from content import variant_tables
+from core.atomic_write import write_atomically
+from core.sro_paths import V1696_ARCHIVE_PINS
+from core import build_env
+
+FLAG = "SRO_MUHAN"
+SOURCE_ENV = "SRO_MUHAN_DATABASE"
+MARKER = ".opensro-muhan.json"
+# The 220000 identity band: 120000 is the cap-110 family's, 130000 the
+# pet import's (140000/150000 held for its later sources), 160000 the
+# Sky Temple's, 170000 Jupiter's, 180000 Hunting Ground 2's, 190000
+# the GOD-era temples', 200000 Arabia's, 210000 Constantinople's. One
+# importer owns one shard file in a build: every off path unlinks its
+# shard whether or not it wrote it, so a shared name deletes the other
+# layer's rows (Muhan once shared Arabia's 200000 and, off, removed
+# Arabia's monsters; test_later_shard_bands pins the rule).
+CHARACTER_SHARD = "characterdata_220000.txt"
+SKILL_SHARD = "skilldata_220000.txt"
+WAVES_FILE = "muhan-waves.txt"
+NPCS_FILE = "muhan-npcs.txt"
+TRANSFORMS_FILE = "muhan-transforms.txt"
+NPC_PREFIX = "NPC_MUHAN_"
+CHANGE_NPC_PREFIX = "NPC_MUHAN_CHANGE_"
+SKILL_PREFIX = "SKILL_MUHAN_"
+POPULATION_NAME = "muhan-population.json"
+# A characterdata row's level column.
+LEVEL_COLUMN = 57
+PIN_FILE = V1696_ARCHIVE_PINS
+
+# The later server's shard backup the population export was extracted
+# from (research/investigations/later-sources-3247, extract_muhan_population.py).
+# An export made from another backup is refused before anything is staged.
+POPULATION_SOURCE_SHA256 = "89c6835f8e51b1a75950242c89cf3ad639ea7d50a22191a90632cca333664a45"
+
+# The eight banded wave worlds; 99-102 are unbound shells with no
+# wave rows and stay unregistered (docs/features/MUHAN.md).
+WAVE_WORLDS = (103, 104, 105, 106, 108, 109, 110, 111)
+WAVES_PER_WORLD = 20
+PREFIX = "MOB_MUHAN_"
+CHANGE_PREFIX = "MOB_MUHAN_CHANGE_"
+GRADE = 0
+
+
+#============================================================================
+# Flags
+#============================================================================
+
+
+# ================
+# flag_enabled
+# ================
+def flag_enabled(env=None):
+	"""True only when SRO_MUHAN names an on value; unset is native."""
+	return build_env.switch(FLAG, env)
+
+
+#============================================================================
+# Population export
+#============================================================================
+
+
+# ================
+# world_band
+#
+# The band level a wave world's codename carries (GROUP_MUHAN_*_75).
+# ================
+def world_band(code):
+	for band in (75, 85, 95, 105):
+		if code.endswith("_" + str(band)):
+			return band
+	raise ValueError("muhan wave world names no band level: " + code)
+
+
+# ================
+# read_population
+#
+# The population export: the shared read (its recorded backup hash
+# must be the pinned one, the eight wave worlds all present), then
+# Muhan's own contract - every wave world banded and region-bound,
+# and carrying its full sequence of waves.
+# ================
+def read_population(source_root):
+	export = later_world_population.read_population(SPEC, source_root)
+	path = Path(source_root) / POPULATION_NAME
+	worlds = export.get("worlds") or {}
+	for world in WAVE_WORLDS:
+		row = worlds.get(str(world))
+		if row is None:
+			raise ValueError(f"population export {path} has no wave world {world}")
+		world_band(row["CodeName"])
+		if not row.get("Regions"):
+			raise ValueError(f"population export {path} binds no region to wave world {world}")
+	waves = export.get("waves") or []
+	sequences = {}
+	for wave in waves:
+		sequences.setdefault(wave["WorldID"], []).append(wave["Seq"])
+	for world in WAVE_WORLDS:
+		if sorted(sequences.get(world, [])) != list(range(1, WAVES_PER_WORLD + 1)):
+			raise ValueError(f"population export {path} does not carry waves 1-{WAVES_PER_WORLD} for world {world}")
+	return export
+
+
+# ================
+# population_regions
+#
+# The region ids the wave worlds bind: the build covers exactly these.
+# ================
+def population_regions(export):
+	ids = set()
+	for world in WAVE_WORLDS:
+		ids |= set(export["worlds"][str(world)]["Regions"])
+	return sorted(ids)
+
+
+# ================
+# needed_levels
+#
+# Every level a wave can name: each world's band plus each of its
+# waves' offsets. The import admits exactly the kinds at these levels.
+# ================
+def needed_levels(export):
+	worlds = export["worlds"]
+	levels = set()
+	for wave in export["waves"]:
+		if wave["WorldID"] in WAVE_WORLDS:
+			levels.add(world_band(worlds[str(wave["WorldID"])]["CodeName"]) + wave["LevelOffset"])
+	return levels
+
+
+# ================
+# project_waves
+#
+# The wave rows in the Version-2 schema the server reads, sorted by
+# world then sequence. A wave outside its world's bound regions, or
+# with no monsters, is a data defect and refuses the build.
+# ================
+def project_waves(export):
+	worlds = export["worlds"]
+	projected = []
+	for wave in export["waves"]:
+		if wave["WorldID"] not in WAVE_WORLDS:
+			continue
+		if wave["RegionID"] not in worlds[str(wave["WorldID"])]["Regions"]:
+			raise ValueError(
+				f"muhan wave {wave['WorldID']}/{wave['Seq']} stands in region {wave['RegionID']}, "
+				"which its world does not bind"
+			)
+		if wave["Count"] < 1:
+			raise ValueError(f"muhan wave {wave['WorldID']}/{wave['Seq']} spawns nothing")
+		projected.append({
+			"WorldID": wave["WorldID"], "Seq": wave["Seq"], "RegionID": wave["RegionID"],
+			"X": wave["X"], "Y": wave["Y"], "Z": wave["Z"], "DelayMs": wave["DelayMs"],
+			"Count": wave["Count"], "LevelOffset": wave["LevelOffset"],
+			"Radius": wave["Radius"], "MonsterType": wave["MonsterType"],
+		})
+	projected.sort(key=lambda row: (row["WorldID"], row["Seq"]))
+	return {"Version": 2, "Rows": projected}
+
+
+# ================
+# project_npcs
+#
+# The arena NPCs (managers and change NPCs) in the Version-2 nest
+# schema the server's population join reads (cap110Nest). Every row
+# must stand in one of its world's bound regions; a nest naming
+# another world or region is a data defect and refuses the build.
+# ================
+def project_npcs(export):
+	worlds = export["worlds"]
+	projected = []
+	for nest in export.get("npcNests") or []:
+		world = nest["WorldID"]
+		if world not in WAVE_WORLDS:
+			raise ValueError(f"muhan npc nest {nest['NestID']} stands in non-wave world {world}")
+		if nest["RegionID"] not in worlds[str(world)]["Regions"]:
+			raise ValueError(
+				f"muhan npc nest {nest['NestID']} stands in region {nest['RegionID']}, "
+				"which its world does not bind"
+			)
+		code = nest["Codename"]
+		if not code.startswith(NPC_PREFIX):
+			raise ValueError(f"muhan npc nest {nest['NestID']} names non-muhan npc {code}")
+		projected.append({
+			"Codename": code, "NestID": nest["NestID"], "WorldID": world,
+			"RegionID": nest["RegionID"], "X": nest["X"], "Y": nest["Y"], "Z": nest["Z"],
+			"Radius": nest["Radius"], "GenerateRadius": nest["GenerateRadius"],
+			"MaxCount": nest["MaxCount"], "RespawnDelayMinSec": nest["RespawnDelayMinSec"],
+			"RespawnDelayMaxSec": nest["RespawnDelayMaxSec"], "Respawn": bool(nest["Respawn"]),
+			"InitialDir": nest["InitialDir"], "SpawnType": nest["SpawnType"],
+			"ChampionGenPercentage": nest["ChampionGenPercentage"],
+			"Controls": nest["Controls"], "Champion": nest["Champion"],
+		})
+	projected.sort(key=lambda row: row["NestID"])
+	return {"Version": 2, "Rows": projected}
+
+
+# ================
+# project_transforms
+#
+# The change pairing (_RefMuhanMonsterTransMask) in the Version-2
+# schema the server reads: one row per change NPC naming the BUFF01
+# skill its Talk casts and the monster form that skill becomes. Every
+# row's NPC must be a change NPC with a nest in the projection, each
+# NPC changes into one form only, and the three codenames must carry
+# their Muhan prefixes; anything else is a data defect and refuses
+# the build.
+# ================
+def project_transforms(export, npcs):
+	nested = {row["Codename"] for row in npcs["Rows"]}
+	projected = {}
+	for row in export.get("transMask") or []:
+		npc, skill, form = row.get("NpcCodename", ""), row.get("SkillCodename", ""), row.get("MonsterCodename", "")
+		if not npc.startswith(CHANGE_NPC_PREFIX) or not skill.startswith(SKILL_PREFIX) or not form.startswith(CHANGE_PREFIX):
+			raise ValueError(f"muhan transform row {row} names a non-muhan npc, skill or form")
+		if npc not in nested:
+			raise ValueError(f"muhan transform npc {npc} has no nest")
+		if npc in projected and projected[npc] != (skill, form):
+			raise ValueError(f"muhan transform npc {npc} names two forms")
+		projected[npc] = (skill, form)
+	rows = [{"NpcCodename": npc, "SkillCodename": skill, "MonsterCodename": form}
+		for npc, (skill, form) in sorted(projected.items())]
+	return {"Version": 2, "Rows": rows}
+
+
+# ================
+# family_admits
+#
+# One later character row against the family's wave admission: a combat
+# MOB_MUHAN_* kind (the MOB_MUHAN_CHANGE_* transform forms join only
+# through the pairing, project_transforms, never as a wave kind),
+# grade 0 (row 15), at a level (row 57) some wave can name; or one of
+# the arena NPCs (NPC_MUHAN_*), which carry no wave level and are
+# admitted on codename alone (#3314).
+# ================
+def family_admits(code, row, levels):
+	if code.startswith(NPC_PREFIX):
+		return True
+	if not code.startswith(PREFIX) or code.startswith(CHANGE_PREFIX):
+		return False
+	return int(row[15]) == GRADE and int(row[57]) in levels
+
+
+SPEC = later_world_import.WorldImport(
+	label="muhan",
+	flag=FLAG,
+	root_env=build_env.V1696_ROOT_ENV,
+	character_shard=CHARACTER_SHARD,
+	skill_shard=SKILL_SHARD,
+	marker=MARKER,
+	pin_file=PIN_FILE,
+	pin_sentence="Muhan is built from one pinned v1.696 client; its archives are never committed.",
+	region_label="Muhan",
+	population_files=(("waves", WAVES_FILE), ("npcs", NPCS_FILE), ("transforms", TRANSFORMS_FILE)),
+	source_env=SOURCE_ENV,
+	population_name=POPULATION_NAME,
+	source_sha256=POPULATION_SOURCE_SHA256,
+	worlds_required=WAVE_WORLDS,
+)
+
+
+#============================================================================
+# The engine, under this import's names
+#============================================================================
+
+
+#============================================================================
+# The monster import (Muhan's own: waves name kinds by level)
+#============================================================================
+
+
+# ================
+# add_monsters
+# ================
+def add_monsters(v1696_root, native, output, source_root=None):
+	with later_world_import.open_variant(SPEC.label, native, output) as variant:
+		return stage_monsters(v1696_root, variant, source_root)
+
+
+# ================
+# stage_monsters
+#
+# The monster pass over the variant: off, the enrolled outputs are
+# reaped and no archive is read.
+# ================
+def stage_monsters(v1696_root, variant, source_root=None):
+	marker = variant.root / MARKER
+	prior = cap110.read_json(marker) if marker.exists() else {}
+	if not flag_enabled():
+		later_world_import.reap_monsters(SPEC, variant, prior)
+		return {"enabled": False}
+	if not v1696_root:
+		raise SystemExit(f"Pass the v1.696 client folder or set {build_env.V1696_ROOT_ENV}.")
+	later_world_import.require_pin(SPEC, v1696_root, ("Media",))
+	source_root = Path(source_root or build_env.require_path(SOURCE_ENV, "the Muhan population export folder"))
+	export = read_population(source_root)
+	levels = needed_levels(export)
+	waves = project_waves(export)
+	npcs = project_npcs(export)
+	transforms = project_transforms(export, npcs)
+	with open(Path(v1696_root) / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
+		read = later_tables.Archive.media(media, tables.archive_index(media))
+		later = later_tables.characters(read)
+		refs = muhan_refs(later, levels, npcs, transforms)
+		# The v1.696 client gives every change form one name symbol,
+		# SN_MOB_MUHAN_SOLO_A_75, and no text row for it in any of its
+		# 2,468 textdata files (checked 2026-11-19). The form is the
+		# player's own transformed body, named by the player, so the
+		# client never looks the symbol up (an inference from the missing
+		# row, recorded as AGENTS.md asks). Staged as the client ships them.
+		staged = later_world_import.stage_kinds("muhan", read, refs, variant, prior, CHARACTER_SHARD, SKILL_SHARD,
+			lambda code: code in refs, sorted({row["SkillCodename"] for row in transforms["Rows"]}),
+			unnamed={row["MonsterCodename"] for row in transforms["Rows"]})
+	for name, document in ((WAVES_FILE, waves), (NPCS_FILE, npcs), (TRANSFORMS_FILE, transforms)):
+		variant.write(variant_tables.text_path(name), (json.dumps(document) + "\n").encode())
+	summary = {"enabled": True,
+		"characters": staged["characters"], "skills": staged["skills"],
+		"levels": sorted(levels),
+		"waves": {str(world): sum(1 for row in waves["Rows"] if row["WorldID"] == world) for world in WAVE_WORLDS},
+		"npcNests": len(npcs["Rows"]),
+		"npcRows": len(export.get("npcNests") or []),
+		"transMaskRows": len(export.get("transMask") or []),
+		"transforms": len(transforms["Rows"]),
+		"animationBases": staged["animationBases"], "effectBases": staged["effectBases"], "characterInfo": staged["characterInfo"], "nameSymbols": staged["nameSymbols"],
+		"sourcePopulationSha256": POPULATION_SOURCE_SHA256,
+		"populationFileSha256": sro_pk2.digest((source_root / POPULATION_NAME).read_bytes())}
+	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
+	return summary
+
+
+# ================
+# muhan_refs
+#
+# The kinds Muhan stages, converted: every later kind the family admits,
+# then the change forms the pairing names. The forms join after the
+# wave level map is built, so no wave can resolve one. Every arena
+# NPC's nest must name an admitted character row: a nest without a kind
+# can never materialize, so a mismatch between the export and the
+# client refuses the build here.
+# ================
+def muhan_refs(later, levels, npcs, transforms):
+	refs = {code: characters.convert_character(row) for code, row in sorted(later.items())
+		if family_admits(code, row, levels)}
+	check_wave_levels(later, refs, levels)
+	for row in npcs["Rows"]:
+		if row["Codename"] not in refs:
+			raise ValueError(f"muhan npc nest {row['NestID']} names unadmitted character {row['Codename']}")
+	for row in transforms["Rows"]:
+		form = row["MonsterCodename"]
+		if form not in later:
+			raise ValueError(f"muhan transform form {form} is absent from the later client")
+		refs[form] = characters.convert_character(later[form])
+	return refs
+
+
+# ================
+# check_wave_levels
+#
+# The wave selection rule names a kind by level alone, so every level a
+# wave can name must resolve to exactly one admitted monster kind (the
+# arena NPCs aside).
+# ================
+def check_wave_levels(later, refs, levels):
+	by_level = {}
+	for code in sorted(code for code in refs if not code.startswith(NPC_PREFIX)):
+		by_level.setdefault(int(later[code][LEVEL_COLUMN]), []).append(code)
+	for level in sorted(levels):
+		codes = by_level.get(level, [])
+		if len(codes) != 1:
+			raise ValueError(f"muhan level {level} resolves to {len(codes)} kinds {codes}, want exactly one")
+
+#============================================================================
+# The variant-side merge is later_world_import's (merge_world, on the
+# Alexandria merge's catalog machinery); the population is add_monsters.
+#============================================================================
+
+
+# ================
+# merge_muhan_region_tables
+# ================
+def merge_muhan_region_tables(native, later, region_ids):
+	"""
+	The native regioncode.txt and textzonename.txt with the Muhan
+	regions' rows from the v1.696 tables: a region code replaces the
+	native placeholder of its id, and each region's zone names join by
+	id and by code prefix, as the Alexandria map merge does.
+	"""
+	merged, summary, _prefixes = later_world_import.merge_region_tables_record(native, later, region_ids)
+	return merged, summary
+
+
+# ================
+# add_muhan
+# ================
+def add_muhan(native, out, v1696_root=None, source_root=None):
+	"""
+	Merge Muhan, the Battlefield of Infinity, from the pinned v1.696
+	client into the variant: the two wave regions' terrain remapped
+	onto the merged tile catalog, their navmesh and availability
+	bits, every Data file the native tree lacks, the regions' minimap
+	tiles and names, and the monster population (later_world_import's
+	merge_world; the wave regions are outdoor halls, so its dungeon-
+	interior split is a guard here). Port-only, not native; off,
+	exactly what the marker records is reaped - monster and region
+	merge alike - and no archive is read.
+	"""
+	with later_world_import.open_variant(SPEC.label, native, out) as variant:
+		return merge_muhan(variant, v1696_root, source_root)
+
+
+# ================
+# merge_muhan
+# ================
+def merge_muhan(variant, v1696_root, source_root):
+	if not flag_enabled():
+		later_world_import.reap_world(SPEC, variant)
+		return {"enabled": False}
+	v1696_root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
+	source_root = source_root or build_env.setting(SOURCE_ENV)
+	if not source_root:
+		raise later_world_import.missing_export(FLAG, SOURCE_ENV, "its wave export folder")
+	later_world_import.require_pin(SPEC, v1696_root, later_world_import.MERGE_ARCHIVES)
+	export = read_population(source_root)
+	regions = population_regions(export)
+	return later_world_import.merge_world(SPEC, variant, v1696_root, regions,
+		lambda: stage_monsters(v1696_root, variant, source_root))
+
+
+# ================
+# main
+# ================
+def main():
+	later_world_import.monster_import_main(__doc__, add_monsters, SOURCE_ENV)

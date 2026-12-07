@@ -11,8 +11,8 @@ import (
 	"opensro.online/server/internal/testsupport/tier"
 	"testing"
 
+	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
-	"opensro.online/server/internal/testsupport/licensed"
 )
 
 /*
@@ -81,9 +81,11 @@ func TestStackSizesRaiseOnlyTheirGroups(t *testing.T) {
 		{"vigor potion", stackRef(1, 3, 50), true, 2000, 50},
 		{"pet hp potion", stackRef(1, 4, 50), true, 500, 50},
 		{"pet hunger potion", stackRef(1, 9, 50), true, 500, 50},
+		{"pet abnormal state recovery potion", stackRef(2, 7, 50), true, 500, 50},
 		{"universal pill", stackRef(2, 6, 50), true, 500, 50},
-		// Other cures (purification pills, 3/3/2/1) are not universal pills.
-		{"purification pill", stackRef(2, 1, 50), false, 50, 50},
+		{"purification pill", stackRef(2, 1, 50), true, 500, 50},
+		// Other cures stay native.
+		{"other cure", stackRef(2, 2, 50), false, 50, 50},
 		{"elixir", stackRef(10, 1, 1), true, 50, 1},
 		{"lucky powder", stackRef(10, 2, 50), true, 100, 50},
 		// A single item in a potion family keeps its cap.
@@ -130,7 +132,7 @@ potion refill still tops up to the native 50.
 */
 func TestShippedStackSizesReachEveryReader(t *testing.T) {
 	tier.Long(t, "stack-size raises reach every reader of the shipped itemdata")
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	items := NewTextdataItems(gamedatatest.TextdataDir(t))
 	raised, err := items.ApplyStackSizes(StackSizes{"potion": 2000, "elixir": 50, "universalpill": 500})
 	if err != nil {
@@ -200,7 +202,7 @@ so no stored stack or mall bag exceeds its row; nothing else changes.
 ================
 */
 func TestShippedLuckyPowderStacksTo500(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	native := NewTextdataItems(dir)
 	items := NewTextdataItems(dir)
@@ -243,7 +245,7 @@ only raises. Every other row keeps its cap.
 ================
 */
 func TestShippedAmmunitionStacksTo2500(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	native := NewTextdataItems(dir)
 	items := NewTextdataItems(dir)

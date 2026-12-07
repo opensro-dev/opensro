@@ -20,11 +20,10 @@ so Walk=col(bsr)-6, Run=col(bsr)-5, Berserk=col(bsr)-4. Verified across EU/CH/CO
 ===========================================================================
 */
 
-import fs from "node:fs";
 import path from "node:path";
-import { isMainScript } from "../shared/fsUtils.mjs";
-import { listTextDataShardNamesSync, readTextDataLinesSync, splitTextDataRow } from "../shared/textDataIo.mjs";
-import { loadQinShiTombCharacterRows, qinshiTombEnabled } from "../shared/qinshiTomb.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { listGameTextDataShards, readGameTextDataLines, splitTextDataRow } from "../shared/textDataIo.mjs";
+import { loadQinShiTombCharacterRows, qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
 
 const CODENAME_COL = 2;
 
@@ -105,10 +104,10 @@ enumeration order through Map's otherwise-silent last-write-wins behavior.
 ================
 */
 export function loadCharacterDataRows(
-	textdataDir,
+	folder = TEXTDATA_FOLDER,
 	{ codenamePattern = /^(CHAR_|COS_T_)/, qinshiTombOverlay = false } = {}
 ) {
-	const files = listTextDataShardNamesSync( textdataDir, /^characterdata.*\.txt$/i );
+	const files = listGameTextDataShards( folder, /^characterdata.*\.txt$/i );
 	const rows = new Map();
 	const sources = new Map();
 	const admit = ( cols, source ) => {
@@ -125,7 +124,7 @@ export function loadCharacterDataRows(
 		sources.set( codename, source );
 	};
 	for ( const file of files ) {
-		const lines = readTextDataLinesSync( path.join( textdataDir, file ) );
+		const lines = readGameTextDataLines( `${folder}/${file}` );
 		for ( const [lineIndex, line] of lines.entries() ) {
 			admit( splitTextDataRow( line ), `${file}:${lineIndex + 1}` );
 		}
@@ -135,7 +134,7 @@ export function loadCharacterDataRows(
 	// resolves the Tomb references the flag-on server can spawn. Callers
 	// that feed the server's own game-data projection stay out: the server
 	// appends the overlay itself and would meet its rows twice.
-	if ( qinshiTombOverlay && qinshiTombEnabled() ) {
+	if ( qinshiTombOverlay && qinshiTombCombatEnabled() ) {
 		const { sourcePath, rows: overlayRows } = loadQinShiTombCharacterRows();
 		for ( const [index, cols] of overlayRows.entries() ) {
 			admit( cols, `${path.basename( sourcePath )}:${index + 1}` );
@@ -208,8 +207,8 @@ export function resolveCharModel( codename, rows ) {
 resolveRoster
 ================
 */
-export function resolveRoster( textdataDir, codenames = TITLE_CROWD_ROSTER ) {
-	const rows = loadCharacterDataRows( textdataDir );
+export function resolveRoster( folder = TEXTDATA_FOLDER, codenames = TITLE_CROWD_ROSTER ) {
+	const rows = loadCharacterDataRows( folder );
 	const resolved = [];
 	const missing = [];
 	for ( const codename of codenames ) {
@@ -221,18 +220,3 @@ export function resolveRoster( textdataDir, codenames = TITLE_CROWD_ROSTER ) {
 }
 
 // ---- CLI: print the resolved roster as a table ----
-if ( isMainScript( import.meta.url ) ) {
-	const { retailTextdataRoot } = await import( "../world/paths.mjs" );
-	const textdataDir = process.argv[2] ?? retailTextdataRoot;
-	const { resolved, missing } = resolveRoster( textdataDir );
-	for ( const m of resolved ) {
-		console.log(
-			`${m.codename.padEnd( 28 )} ${String( m.refObjId ).padStart( 6 )}  ${m.region.padEnd( 6 )} ` +
-				`walk=${m.walkSpeed} run=${m.runSpeed}${m.isMount ? " [mount]" : ""}  ${m.bsrPath}`
-		);
-	}
-	console.log(
-		`\nresolved ${resolved.length}/${resolved.length + missing.length}` +
-			(missing.length ? `  MISSING: ${missing.join( ", " )}` : "")
-	);
-}

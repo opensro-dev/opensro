@@ -15,9 +15,11 @@ type Position struct {
 
 // ObjectSourceMove is the 0x30E3 remote-entity source move.
 //
-// Handler sub_775cb0 reads the payload in three steps: @0x00775cc1 a 2-byte
-// region, @0x00775ccf a single 14-byte block covering x/y/z and the heading,
-// then @0x00775cdd the 4-byte gid. The gid therefore arrives LAST.
+// The client's CPSMission_OnEntitySpeedMode0x30E3 handler reads the
+// payload in three steps: at client 0x00775CC1 a 2-byte region, at
+// client 0x00775CCF a single 14-byte block covering x/y/z and the
+// heading, then at client 0x00775CDD the 4-byte gid. The gid therefore
+// arrives LAST.
 //
 // ObjectSourceCorrection (0xB2F5) carries the same six fields in the mirror
 // order with the gid FIRST, and both encode to 20 bytes. Transposing them is
@@ -33,14 +35,33 @@ const ObjectMoveSize = 20
 // Encode returns the 0x30E3 payload:
 // [u16 region][f32 x][f32 y][f32 z][u16 heading][u32 gid].
 func (m ObjectSourceMove) Encode() []byte {
-	return NewWriter(ObjectMoveSize).
+	return m.encodeInto(NewWriter(ObjectMoveSize)).Payload()
+}
+
+/*
+================
+ObjectSourceMove.AppendEncode
+
+AppendEncode appends the 0x30E3 payload to dst and returns the
+grown slice: the batch frame builders (simulation's NPC legs)
+encode a whole roster into one backing buffer instead of a
+writer per NPC (#2033).
+================
+*/
+func (m ObjectSourceMove) AppendEncode(dst []byte) []byte {
+	w := Writer{buf: dst}
+	return m.encodeInto(&w).buf
+}
+
+// encodeInto writes the 0x30E3 payload into w.
+func (m ObjectSourceMove) encodeInto(w *Writer) *Writer {
+	return w.
 		U16(m.RegionID).
 		F32(m.X).
 		F32(m.Y).
 		F32(m.Z).
 		U16(m.Heading).
-		U32(m.Gid).
-		Payload()
+		U32(m.Gid)
 }
 
 // DecodeObjectSourceMove parses a 0x30E3 payload.
@@ -69,8 +90,9 @@ func DecodeObjectSourceMove(payload []byte) (ObjectSourceMove, error) {
 // lenient (strict=0) sibling of the 0xB738 move ack. It hard-stops the
 // entity's PathCtl and repositions it.
 //
-// Layout is asm-pinned at asm.asm @0x00775b62 (sub_775b50): the gid comes
-// FIRST here, the mirror image of 0x30E3.
+// Layout is asm-pinned at asm.asm, client 0x00775B62 inside the client's
+// CPSMission_OnEntityMoveUpdate0xB2F5: the gid comes FIRST here, the
+// mirror image of 0x30E3.
 type ObjectSourceCorrection struct {
 	Gid uint32
 	Position
@@ -79,14 +101,31 @@ type ObjectSourceCorrection struct {
 // Encode returns the 0xB2F5 payload:
 // [u32 gid][u16 region][f32 x][f32 y][f32 z][u16 heading].
 func (c ObjectSourceCorrection) Encode() []byte {
-	return NewWriter(ObjectMoveSize).
+	return c.encodeInto(NewWriter(ObjectMoveSize)).Payload()
+}
+
+/*
+================
+ObjectSourceCorrection.AppendEncode
+
+AppendEncode appends the 0xB2F5 payload to dst (see
+ObjectSourceMove.AppendEncode).
+================
+*/
+func (c ObjectSourceCorrection) AppendEncode(dst []byte) []byte {
+	w := Writer{buf: dst}
+	return c.encodeInto(&w).buf
+}
+
+// encodeInto writes the 0xB2F5 payload into w.
+func (c ObjectSourceCorrection) encodeInto(w *Writer) *Writer {
+	return w.
 		U32(c.Gid).
 		U16(c.RegionID).
 		F32(c.X).
 		F32(c.Y).
 		F32(c.Z).
-		U16(c.Heading).
-		Payload()
+		U16(c.Heading)
 }
 
 // DecodeObjectSourceCorrection parses a 0xB2F5 payload.
@@ -112,7 +151,8 @@ func DecodeObjectSourceCorrection(payload []byte) (ObjectSourceCorrection, error
 }
 
 // ObjectStateRefresh is the 0x3122 discrete state channel update
-// (handler sub_777b60, asm-pinned at asm.asm @0x00777b62).
+// (the client's CPSMission_OnEntityStateUpdate0x3122 handler,
+// asm-pinned at asm.asm, client 0x00777B62).
 type ObjectStateRefresh struct {
 	Gid uint32
 	// StateType selects the channel; see the StateChannel* constants.
@@ -125,11 +165,28 @@ const ObjectStateRefreshSize = 6
 
 // Encode returns the 0x3122 payload: [u32 gid][u8 stateType][u8 value].
 func (s ObjectStateRefresh) Encode() []byte {
-	return NewWriter(ObjectStateRefreshSize).
+	return s.encodeInto(NewWriter(ObjectStateRefreshSize)).Payload()
+}
+
+/*
+================
+ObjectStateRefresh.AppendEncode
+
+AppendEncode appends the 0x3122 payload to dst (see
+ObjectSourceMove.AppendEncode).
+================
+*/
+func (s ObjectStateRefresh) AppendEncode(dst []byte) []byte {
+	w := Writer{buf: dst}
+	return s.encodeInto(&w).buf
+}
+
+// encodeInto writes the 0x3122 payload into w.
+func (s ObjectStateRefresh) encodeInto(w *Writer) *Writer {
+	return w.
 		U32(s.Gid).
 		U8(s.StateType).
-		U8(s.Value).
-		Payload()
+		U8(s.Value)
 }
 
 // DecodeObjectStateRefresh parses a 0x3122 payload.

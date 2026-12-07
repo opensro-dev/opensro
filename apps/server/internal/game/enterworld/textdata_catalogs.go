@@ -52,6 +52,9 @@ func LoadTextdataCatalogs(dir string) (*TextdataCatalogs, error) {
 		return nil, fmt.Errorf("textdata readiness: directory is required")
 	}
 
+	// The shard switch is read once, here at the composition root:
+	// the skill table's tomb position is instance state from this
+	// point, never a parse-time environment read (#2850).
 	catalogs := &TextdataCatalogs{
 		Items:        NewTextdataItems(dir),
 		Levels:       NewTextdataLevels(dir),
@@ -66,6 +69,9 @@ func LoadTextdataCatalogs(dir string) (*TextdataCatalogs, error) {
 		return nil, fmt.Errorf("textdata readiness: no leveldata rows loaded from %s", dir)
 	}
 	if err := catalogs.Skills.Load(); err != nil {
+		return nil, fmt.Errorf("textdata readiness: %w", err)
+	}
+	if err := catalogs.MagicOptions.Load(); err != nil {
 		return nil, fmt.Errorf("textdata readiness: %w", err)
 	}
 	if catalogs.MagicOptions.Len() == 0 {

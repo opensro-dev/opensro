@@ -3,142 +3,196 @@
 
 particles.ts - batched GPU particle presentation and frame input ownership
 
-CPU tick records retain their dirty-range contract. Ordered staging copies
-update resident records before each batched dispatch. Geometry retains its
-draw buffers: initial copies preserve untouched hidden fields, then each pass
-returns its computed instances and palettes before drawing. Arenas and pass
-pages are partitioned by the actual device storage and dispatch limits.
+Composes the particle pass's owners and admits streams to it:
 
-A frame can encode twice around deferred visibility. Each encode owns a
-different input page, so queue writes cannot overwrite an earlier pass's
-inputs before submission. beginFrame reuses pages only after the preceding
-frame has submitted. Geometry and the device own that lifecycle.
+- particle-arenas.ts: the resident output, arenas of aligned slots;
+- particle-pages.ts: per-pass input pages and the shared random table;
+- particle-batches.ts: device-bounded dispatches over an arena;
+- particle-materials.ts: resident material frames;
+- particle-cpu-fallback.ts: the CPU path when the pipeline is rejected;
+- particle-graphs.ts: the GPU particle graph executor, whose records the
+  graph streams copy and whose ribbons it strips, before the pass.
+
+A stream's draw reads its computed instances and palettes in place, from
+its slice of the arena output (ParticleBinding): one initial copy
+preserves the draw's untouched hidden fields, and nothing is copied back.
+Copying every stream's output into the draw's own buffers each frame was
+the GPU process's largest particle cost (#4692). A slice is bound before
+the frame records its bundles, which is before encode: present allocates
+and grows the output and binds the stream, and encode only copies a grown
+arena's old contents across. Geometry and the device own the frame
+lifecycle (beginFrame after the preceding frame has submitted).
 
 ===========================================================================
 */
-import { followMatrix } from "@/engine/foundation/animation/particle-holder-link";
-import { ROTATION_WORK, turnByStep } from "@/engine/foundation/animation/particle-presentation";
 import {
-	ACTOR_FOLLOW,
-	ACTOR_FRACTION,
-	ACTOR_OPACITY,
-	ACTOR_PALETTE,
-	ACTOR_TIME,
+	ACTOR_GRAPH_COUNT,
+	ACTOR_GRAPH_PAGE,
+	ACTOR_GRAPH_RECORDS,
 	PARTICLE_ACTOR,
-	PARTICLE_RECORD,
-	PARTICLE_VIEW_NONE,
-	PARTICLE_VIEW_V,
-	RECORD_BIRTH,
-	RECORD_FLAGS,
-	RECORD_LIVE,
-	RECORD_MATRIX,
-	RECORD_MATRIX_STEP,
-	RECORD_MOTION,
-	RECORD_POSITION,
-	RECORD_POSITION_MOTION,
-	RECORD_PRESENTED,
-	RECORD_ROTATION,
-	RECORD_ROTATION_STEP,
-	RECORD_SCALE,
-	RECORD_SCALE_MOTION,
-	RECORD_TICK,
-	RECORD_VELOCITY
+	PARTICLE_RECORD
 } from "@/engine/foundation/animation/particle-records";
-import { multiply } from "@/engine/foundation/math/pose-math";
-import { faceEffectMesh } from "@/engine/foundation/rendering/effect-billboard";
+import type { GpuWork } from "@/engine/foundation/rendering/gpu-work";
 import type { GeometryDraw, GpuTimingFrame, ParticlePresentation } from "../internal/gpu-contract";
+import { createParticleArenas } from "./particle-arenas";
+import { createParticleBatches, type ParticleSources } from "./particle-batches";
+import { createParticleGraphs } from "./particle-graphs";
+import { evaluateCpuStream } from "./particle-cpu-fallback";
+import {
+	type Arena,
+	AXES_FLOATS,
+	FRAME_AXES,
+	FRAME_FLOATS,
+	FRAME_FPS,
+	FRAME_FRAMES,
+	FRAME_LIFETIME,
+	FRAME_LOOP,
+	GROUP_BYTES,
+	INSTANCE_BYTES,
+	PALETTE_BYTES,
+	PARAMS_FLOATS,
+	type ParticleBinding,
+	RETAINED_GRAPH,
+	type Stream,
+	VEC4_FLOATS,
+	WORD_BYTES,
+	WORD_COUNT,
+	WORD_GPU_TICKS,
+	WORD_GRAPH,
+	WORD_PROGRAM,
+	WORD_SLOTS,
+	WORD_STEP_SAMPLING,
+	WORD_VIEW,
+	WORKGROUP
+} from "./particle-layout";
+import { createParticleMaterials } from "./particle-materials";
+import { createParticlePages } from "./particle-pages";
 import { particleShader } from "./particle-shader";
 import { destroyNow, type Retire } from "./retirement";
 
-const PARAMS_FLOATS = 24;
-const WORKGROUP = 64;
-const INSTANCE_BYTES = 160;
-const PALETTE_BYTES = 64;
-const INSTANCE_FLOATS = INSTANCE_BYTES / 4;
-const PALETTE_FLOATS = PALETTE_BYTES / 4;
-const TICKS_PER_SECOND = 20;
-const INITIAL_BYTES = 16384;
+// Device limits when the adapter reports none.
 const DEFAULT_STORAGE_BYTES = 128 * 1024 * 1024;
 const DEFAULT_WORKGROUP_LIMIT = 65535;
-const cpuWork = new Float64Array( ROTATION_WORK );
-const cpuMatrix = new Float32Array( 16 );
-const cpuRotation = new Float32Array( 16 );
-const cpuPalette = new Float32Array( 16 );
-const cpuView = new Float32Array( 16 );
+// The state page a retained stream reads when no row names a live graph.
+const FIRST_STATE_PAGE = 0;
+
+export type { MatrixTarget, ParticleSources } from "./particle-batches";
+export type { ParticleBinding } from "./particle-layout";
 
 /*
 ================
-Stream
+validShape
 
-Tick records copy only admitted dirty ranges. Frame parameters snapshot at
-presentation, before the caller can reuse its scratch rows.
+Whether a presentation's counts and arrays agree.
 ================
 */
-type Stream = {
-	readonly rows: number;
-	readonly slots: number;
-	readonly frames: ParticlePresentation["frames"];
-	readonly records: Float32Array;
-	readonly frame: Float32Array;
-	readonly words: Uint32Array;
-	readonly material: Float32Array;
-	readonly instances: GPUBuffer;
-	readonly bones: GPUBuffer;
-	readonly outputStart: number;
-	readonly arena: Arena;
-	initialized: boolean;
-	dirtyStart: number;
-	dirtyEnd: number;
-	empty: boolean;
-};
+function validShape( particles: ParticlePresentation ): boolean {
+	const count = particles.rows * particles.slots;
+	if ( !Number.isSafeInteger( particles.rows ) || particles.rows <= 0 ) return false;
+	if ( !Number.isSafeInteger( particles.slots ) || particles.slots <= 0 ) return false;
+	if ( !Number.isSafeInteger( count ) || count <= 0 || particles.records.length !== count * PARTICLE_RECORD ) {
+		return false;
+	}
+	return particles.actors.length === particles.rows * PARTICLE_ACTOR && particles.axes.length === AXES_FLOATS;
+}
 
 /*
 ================
-Page
+sameShape
 
-One immutable input snapshot per encoded pass in a frame. Bindings follow
-output arena growth without changing already encoded commands.
+Whether a held stream still has the presentation's shape.
 ================
 */
-type Page = {
-	readonly records: Float32Array;
-	readonly frame: Float32Array;
-	readonly words: Uint32Array;
-	readonly material: Float32Array;
-	readonly buffers: readonly GPUBuffer[];
-	binding: GPUBindGroup;
-	output: Output;
-	readonly count: number;
-};
+function sameShape( stream: Stream, particles: ParticlePresentation ): boolean {
+	return stream.rows === particles.rows && stream.slots === particles.slots && stream.frames === particles.frames &&
+		stream.program === particles.program;
+}
 
 /*
 ================
-Output
+streamFrame
 
-Resident slots preserve the fields an expired particle does not overwrite.
+A new stream's frame: parameters, actor rows, then its program block on a
+vec4 boundary.
 ================
 */
-type Output = {
-	readonly count: number;
-	readonly records: GPUBuffer;
-	readonly instances: GPUBuffer;
-	readonly bones: GPUBuffer;
-};
+function streamFrame( particles: ParticlePresentation ): Float32Array {
+	const actorsEnd = PARAMS_FLOATS + particles.rows * PARTICLE_ACTOR;
+	const programFloats = Math.ceil( (particles.program?.length ?? 0) / VEC4_FLOATS ) * VEC4_FLOATS;
+	const frame = new Float32Array( actorsEnd + programFloats );
+	if ( particles.program ) frame.set( particles.program, actorsEnd );
+	return frame;
+}
 
 /*
 ================
-Arena
+writeFrame
 
-Each arena fits the device's largest storage binding. Streams keep their
-slot ranges until release; empty arenas are retired at the next frame.
+The presentation's parameters into the stream's frame.
 ================
 */
-type Arena = {
-	top: number;
-	live: number;
-	readonly free: [number, number][];
-	readonly pending: Set<Stream>;
-	output?: Output;
+function writeFrame( stream: Stream, particles: ParticlePresentation ) {
+	const words = stream.words, frame = stream.frame, frames = particles.frames;
+	words[WORD_SLOTS] = particles.slots;
+	words[WORD_COUNT] = particles.rows * particles.slots;
+	words[WORD_GRAPH] = particles.graph ? 1 : 0;
+	words[WORD_VIEW] = particles.view;
+	frame[FRAME_LIFETIME] = particles.lifetime;
+	frame[FRAME_LOOP] = particles.loop ? 1 : 0;
+	frame[FRAME_FPS] = frames?.fps ?? 0;
+	frame[FRAME_FRAMES] = frames ? frames.colors.length / FRAME_FLOATS : 0;
+	words[WORD_STEP_SAMPLING] = frames?.sampling === "step" ? 1 : 0;
+	// particle-shader.ts: the stream's ticks run on the GPU, or its rows name
+	// their graph frames.
+	words[WORD_GPU_TICKS] = stream.retained ? RETAINED_GRAPH : particles.gpuTicks ? 1 : 0;
+	const programAt = (PARAMS_FLOATS + particles.rows * PARTICLE_ACTOR) / VEC4_FLOATS;
+	words[WORD_PROGRAM] = particles.program ? programAt : 0;
+	frame.set( particles.axes, FRAME_AXES );
+	frame.set( particles.actors, PARAMS_FLOATS );
+}
+
+/*
+================
+sameRecord
+
+Whether held already holds records' slot s, word for word.
+================
+*/
+function sameRecord( held: Float32Array, records: Float32Array, s: number ): boolean {
+	const at = s * PARTICLE_RECORD;
+	for ( let i = at; i < at + PARTICLE_RECORD; i++ ) if ( held[i] !== records[i] ) return false;
+	return true;
+}
+
+/*
+================
+markChanged
+
+Takes records' slots [start, end) the stream does not already hold
+(every one for a stream not yet uploaded), marking them changed.
+================
+*/
+function markChanged( stream: Stream, records: Float32Array, start: number, end: number ) {
+	for ( let s = start; s < end; s++ ) {
+		if ( stream.initialized && sameRecord( stream.records, records, s ) ) continue;
+		stream.records.set( records.subarray( s * PARTICLE_RECORD, (s + 1) * PARTICLE_RECORD ), s * PARTICLE_RECORD );
+		stream.changed[s] = 1;
+		stream.dirtyStart = Math.min( stream.dirtyStart, s );
+		stream.dirtyEnd = Math.max( stream.dirtyEnd, s + 1 );
+	}
+}
+
+/*
+================
+DrawBuffers
+
+A draw's own instance and palette buffers, and how it binds a slice.
+================
+*/
+type DrawBuffers = {
+	instances: GPUBuffer;
+	bones: GPUBuffer;
+	bind: ( binding: ParticleBinding ) => void;
 };
 
 /*
@@ -146,218 +200,117 @@ type Arena = {
 createParticlePresentation
 ================
 */
-export function createParticlePresentation( device: GPUDevice, retire: Retire = destroyNow ) {
-	let pipeline: GPUComputePipeline | undefined,
-		failure: string | null = null,
-		disposed = false,
-		dispatches = 0,
-		slots = 0,
-		pageIndex = 0;
-	const streams = new Map<GeometryDraw, Stream>(), pending = new Set<Arena>(), pages: Page[] = [];
-	const arenas: Arena[] = [], oldOutputs: Output[] = [], batch: Stream[] = [];
+export function createParticlePresentation( device: GPUDevice, retire: Retire = destroyNow, work?: GpuWork ) {
+	let pipeline: GPUComputePipeline | undefined, failure: string | null = null, disposed = false, cpuSlots = 0;
+	let cpuDispatches = 0;
+	const streams = new Map<GeometryDraw, Stream>();
+	// The arenas with streams this frame: a new set after each encode.
+	let pending = new Set<Arena>();
 	const storageLimit = Math.min(
 		device.limits.maxStorageBufferBindingSize ?? DEFAULT_STORAGE_BYTES,
 		device.limits.maxBufferSize ?? DEFAULT_STORAGE_BYTES
 	);
-	const slotLimit = Math.floor( storageLimit / (PARTICLE_RECORD * 4) );
 	const groupLimit = device.limits.maxComputeWorkgroupsPerDimension ?? DEFAULT_WORKGROUP_LIMIT;
-	const ready = Promise.resolve()
-		.then( () =>
-			device.createComputePipelineAsync( {
-				label: "particle-presentation",
-				layout: "auto",
-				compute: {
-					module: device.createShaderModule( { label: "particle-presentation", code: particleShader } ),
-					entryPoint: "main"
-				}
-			} )
-		)
+	const arenas = createParticleArenas( { device, retire, storageLimit, streams } );
+	const graphs = createParticleGraphs( { device, retire, storageLimit, work } );
+	const pages = createParticlePages( {
+		device,
+		retire,
+		storageLimit,
+		pipeline: () => pipeline!,
+		graphFrames: graphs.framesBuffer,
+		graphStates: graphs.stateBuffer
+	} );
+	const materials = createParticleMaterials( device, storageLimit, retire, work );
+	const batches = createParticleBatches( {
+		device,
+		work,
+		storageLimit,
+		groupLimit,
+		arenas,
+		pages,
+		materials,
+		graphs,
+		pipeline: () => pipeline!,
+		retire
+	} );
+	const built = Promise.resolve()
+		.then( () => {
+			const module = device.createShaderModule( { label: "particle-presentation", code: particleShader } );
+			const compute = { module, entryPoint: "main" };
+			return device.createComputePipelineAsync( { label: "particle-presentation", layout: "auto", compute } );
+		} )
 		.then( value => {
 			if ( !disposed ) pipeline = value;
 		} )
 		.catch( error => {
 			if ( !disposed ) failure = String( error );
 		} );
+	const ready = Promise.all( [ built, graphs.ready ] ).then( () => undefined );
 
 	/*
 	================
-	capacity
+	checkLimits
+
+	A new stream must fit one pass and its draw's buffers.
 	================
 	*/
-	function capacity( bytes: number ): number {
-		if ( bytes > storageLimit ) throw Error( "Particle buffer exceeds device storage limit" );
-		let size = INITIAL_BYTES;
-		while ( size < bytes ) size *= 2;
-		return Math.min( size, storageLimit );
-	}
-
-	/*
-	================
-	allocateOutput
-	================
-	*/
-	function allocateOutput( count: number ): { arena: Arena; outputStart: number; } {
-		if ( count > slotLimit ) throw Error( "Particle stream exceeds device storage limit" );
-		for ( const arena of arenas ) {
-			const index = arena.free.findIndex( block => block[1] >= count );
-			if ( index < 0 && arena.top + count > slotLimit ) continue;
-			arena.live++;
-			if ( index < 0 ) {
-				const outputStart = arena.top;
-				arena.top += count;
-				return { arena, outputStart };
-			}
-			const block = arena.free[index]!, outputStart = block[0];
-			block[0] += count;
-			block[1] -= count;
-			if ( !block[1] ) arena.free.splice( index, 1 );
-			return { arena, outputStart };
-		}
-		const arena: Arena = { top: count, live: 1, free: [], pending: new Set() };
-		arenas.push( arena );
-		return { arena, outputStart: 0 };
-	}
-
-	/*
-	================
-	reclaimOutput
-	================
-	*/
-	function reclaimOutput( arena: Arena, start: number, count: number ) {
-		const free = arena.free;
-		arena.live--;
-		let at = free.findIndex( block => block[0] > start );
-		if ( at < 0 ) at = free.length;
-		free.splice( at, 0, [ start, count ] );
-		const next = free[at + 1];
-		if ( next && start + count === next[0] ) {
-			free[at]![1] += next[1];
-			free.splice( at + 1, 1 );
-		}
-		const previous = free[at - 1];
-		if ( previous && previous[0] + previous[1] === start ) {
-			previous[1] += free[at]![1];
-			free.splice( at, 1 );
-		}
-		const tail = free.at( -1 );
-		if ( tail && tail[0] + tail[1] === arena.top ) {
-			arena.top = tail[0];
-			free.pop();
-		}
-	}
-
-	/*
-	================
-	ensureOutput
-
-	The copy is encoded after previous deferred work, so it preserves that
-	work too. Old buffers survive until the next frame begins after submit.
-	================
-	*/
-	function ensureOutput( encoder: GPUCommandEncoder, arena: Arena ): Output {
-		const output = arena.output;
-		if ( output && output.count >= arena.top ) return output;
-		const count = Math.floor( capacity( arena.top * PARTICLE_RECORD * 4 ) / (PARTICLE_RECORD * 4) );
-		const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
-		const instances = device.createBuffer( {
-			label: "particle-output-instances",
-			size: count * INSTANCE_BYTES,
-			usage
-		} );
-		let bones: GPUBuffer | undefined, records: GPUBuffer;
-		try {
-			bones = device.createBuffer( { label: "particle-output-bones", size: count * PALETTE_BYTES, usage } );
-			records = device.createBuffer( {
-				label: "particle-resident-records",
-				size: count * PARTICLE_RECORD * 4,
-				usage
-			} );
-		} catch ( error ) {
-			instances.destroy();
-			bones?.destroy();
-			throw error;
-		}
-		if ( output ) {
-			encoder.copyBufferToBuffer( output.instances, 0, instances, 0, output.count * INSTANCE_BYTES );
-			encoder.copyBufferToBuffer( output.bones, 0, bones, 0, output.count * PALETTE_BYTES );
-			encoder.copyBufferToBuffer( output.records, 0, records, 0, output.count * PARTICLE_RECORD * 4 );
-			oldOutputs.push( output );
-		}
-		arena.output = { count, records, instances, bones };
-		return arena.output;
-	}
-
-	/*
-	================
-	bindPage
-	================
-	*/
-	function bindPage( buffers: readonly GPUBuffer[], output: Output ): GPUBindGroup {
-		return device.createBindGroup( {
-			layout: pipeline!.getBindGroupLayout( 0 ),
-			entries: [ output!.records, buffers[1]!, buffers[2]!, output!.instances, output!.bones ].map( (
-				buffer,
-				binding
-			) => ({ binding, resource: { buffer } }) )
-		} );
-	}
-
-	/*
-	================
-	pageFor
-
-	This ordinal has not been encoded in the current frame. Growth retires
-	its previous buffers through the device's ordinary frame lifetime owner.
-	================
-	*/
-	function pageFor( count: number, frameFloats: number, materialFloats: number, output: Output ): Page {
-		const index = pageIndex++, previous = pages[index];
+	function checkLimits( particles: ParticlePresentation, buffers: DrawBuffers ) {
+		const count = particles.rows * particles.slots, groups = Math.ceil( count / WORKGROUP );
+		const frames = particles.frames;
+		const materialBytes = frames ? frames.colors.byteLength + frames.windows.byteLength : 0;
+		const frameFloats = PARAMS_FLOATS + particles.rows * PARTICLE_ACTOR + (particles.program?.length ?? 0);
+		const frameBytes = frameFloats * WORD_BYTES + groups * GROUP_BYTES;
 		if (
-			previous && previous.count >= count && previous.frame.length >= frameFloats &&
-			previous.material.length >= materialFloats
+			count > arenas.slotLimit || groups > groupLimit || materialBytes > storageLimit || frameBytes > storageLimit
 		) {
-			if ( previous.output !== output ) {
-				previous.binding = bindPage( previous.buffers, output );
-				previous.output = output!;
-			}
-			return previous;
+			throw Error( "Particle stream exceeds device storage limit" );
 		}
-		const records = new Float32Array( capacity( count * PARTICLE_RECORD * 4 ) / 4 );
-		const frame = new Float32Array( capacity( frameFloats * 4 ) / 4 );
-		const material = new Float32Array( capacity( materialFloats * 4 ) / 4 );
-		const sizes = [
-			records.byteLength,
-			frame.byteLength,
-			material.byteLength
-		];
-		const buffers: GPUBuffer[] = [];
-		try {
-			for ( const size of sizes ) {
-				buffers.push( device.createBuffer( {
-					label: "particle-batch",
-					size,
-					usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC
-				} ) );
-			}
-			const binding = bindPage( buffers, output );
-			const countCapacity = records.length / PARTICLE_RECORD;
-			const page = {
-				records,
-				frame,
-				words: new Uint32Array( frame.buffer ),
-				material,
-				buffers,
-				binding,
-				output: output!,
-				count: countCapacity
-			};
-			pages[index] = page;
-			if ( previous ) { for ( const buffer of previous.buffers ) retire( buffer ); }
-			return page;
-		} catch ( error ) {
-			for ( const buffer of buffers ) buffer.destroy();
-			throw error;
+		if ( count * INSTANCE_BYTES > buffers.instances.size || count * PALETTE_BYTES > buffers.bones.size ) {
+			throw Error( "Particle presentation outside its draw" );
 		}
+	}
+
+	/*
+	================
+	admit
+
+	A new stream: its slots, frame and material table. Under the CPU
+	fallback it writes its draw's own buffers instead of binding a slice.
+	================
+	*/
+	function admit( draw: GeometryDraw, particles: ParticlePresentation, buffers: DrawBuffers ): Stream {
+		checkLimits( particles, buffers );
+		const count = particles.rows * particles.slots, frame = streamFrame( particles );
+		const stream: Stream = {
+			rows: particles.rows,
+			slots: particles.slots,
+			frames: particles.frames,
+			program: particles.program,
+			records: new Float32Array( count * PARTICLE_RECORD ),
+			frame,
+			words: new Uint32Array( frame.buffer ),
+			table: particles.frames && pipeline ? materials.acquire( particles.frames ) : undefined,
+			instances: buffers.instances,
+			bones: buffers.bones,
+			...arenas.allocate( count ),
+			bind: buffers.bind,
+			bound: !!pipeline,
+			retained: !!particles.retained && !!pipeline,
+			frameDirty: true,
+			shownFrame: -1,
+			statePages: [],
+			initialized: false,
+			dirtyStart: 0,
+			dirtyEnd: count,
+			changed: new Uint8Array( count ),
+			gpuRows: undefined,
+			graphRows: undefined,
+			empty: false
+		};
+		streams.set( draw, stream );
+		if ( stream.bound ) arenas.place( stream );
+		return stream;
 	}
 
 	/*
@@ -368,245 +321,112 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 	function release( draw: GeometryDraw ) {
 		const stream = streams.get( draw );
 		if ( !stream ) return;
+		batches.leave( stream );
 		stream.arena.pending.delete( stream );
 		if ( !stream.arena.pending.size ) pending.delete( stream.arena );
-		reclaimOutput( stream.arena, stream.outputStart, stream.rows * stream.slots );
+		arenas.reclaim( stream.arena, stream.outputStart, stream.outputSlots );
+		if ( stream.table ) materials.release( stream.table );
 		streams.delete( draw );
 	}
 
 	/*
 	================
-	encodeBatch
+	encodeCpu
 
-	One device-bounded dispatch over immutable input staging and resident output.
+	The degraded path: every pending stream evaluated on the CPU.
 	================
 	*/
-	function encodeBatch(
-		encoder: GPUCommandEncoder,
-		timing: GpuTimingFrame | undefined,
-		selected: readonly Stream[],
-		target: Output
-	) {
-		let count = 0, dirtyCount = 0, groups = 0, frameFloats = 0, materialFloats = 0;
-		for ( const stream of selected ) {
-			const size = stream.rows * stream.slots;
-			count += size;
-			dirtyCount += Math.max( 0, stream.dirtyEnd - stream.dirtyStart );
-			groups += Math.ceil( size / WORKGROUP );
-			frameFloats += stream.frame.length;
-			materialFloats += stream.material.length;
+	function encodeCpu() {
+		for ( const arena of pending ) {
+			for ( const stream of arena.pending ) cpuSlots += evaluateCpuStream( device, stream, work );
+			cpuDispatches += arena.pending.size;
+			arena.pending = new Set();
 		}
-		const page = pageFor( dirtyCount, frameFloats + groups * 4, materialFloats, target );
-		let dirtySlot = 0, group = 0, at = groups * 4, material = 0;
-		for ( const stream of selected ) {
-			const size = stream.rows * stream.slots;
-			if ( stream.dirtyStart < stream.dirtyEnd ) {
-				const dirty = stream.dirtyEnd - stream.dirtyStart;
-				page.records.set(
-					stream.records.subarray( stream.dirtyStart * PARTICLE_RECORD, stream.dirtyEnd * PARTICLE_RECORD ),
-					dirtySlot * PARTICLE_RECORD
-				);
-				encoder.copyBufferToBuffer(
-					page.buffers[0]!,
-					dirtySlot * PARTICLE_RECORD * 4,
-					target.records,
-					(stream.outputStart + stream.dirtyStart) * PARTICLE_RECORD * 4,
-					dirty * PARTICLE_RECORD * 4
-				);
-				dirtySlot += dirty;
-				stream.dirtyStart = size;
-				stream.dirtyEnd = 0;
-			}
-			page.frame.set( stream.frame, at );
-			page.words[at + 9] = material / 4;
-			page.material.set( stream.material, material );
-			for ( let offset = 0; offset < size; offset += WORKGROUP ) {
-				page.words[group++] = at / 4;
-				page.words[group++] = stream.outputStart;
-				page.words[group++] = stream.outputStart;
-				page.words[group++] = offset;
-			}
-			if ( !stream.initialized ) {
-				encoder.copyBufferToBuffer(
-					stream.instances,
-					0,
-					target.instances,
-					stream.outputStart * INSTANCE_BYTES,
-					size * INSTANCE_BYTES
-				);
-				encoder.copyBufferToBuffer(
-					stream.bones,
-					0,
-					target.bones,
-					stream.outputStart * PALETTE_BYTES,
-					size * PALETTE_BYTES
-				);
-				stream.initialized = true;
-			}
-			at += stream.frame.length;
-			material += stream.material.length;
-		}
-		if ( dirtySlot ) {
-			device.queue.writeBuffer( page.buffers[0]!, 0, page.records.buffer, 0, dirtySlot * PARTICLE_RECORD * 4 );
-		}
-		device.queue.writeBuffer( page.buffers[1]!, 0, page.frame.buffer, 0, at * 4 );
-		if ( material ) device.queue.writeBuffer( page.buffers[2]!, 0, page.material.buffer, 0, material * 4 );
-		const pass = encoder.beginComputePass( {
-			label: "particle-presentation",
-			timestampWrites: timing?.pass( "particle-presentation" )
-		} );
-		pass.setPipeline( pipeline! );
-		pass.setBindGroup( 0, page.binding );
-		pass.dispatchWorkgroups( groups );
-		pass.end();
-		for ( const stream of selected ) {
-			const size = stream.rows * stream.slots;
-			encoder.copyBufferToBuffer(
-				target.instances,
-				stream.outputStart * INSTANCE_BYTES,
-				stream.instances,
-				0,
-				size * INSTANCE_BYTES
-			);
-			encoder.copyBufferToBuffer(
-				target.bones,
-				stream.outputStart * PALETTE_BYTES,
-				stream.bones,
-				0,
-				size * PALETTE_BYTES
-			);
-		}
-		dispatches++;
-		slots += count;
+		pending = new Set();
 	}
 
 	/*
 	================
-	encodeCpuStream
+	writeSources
 
-	Degraded fallback when the device driver rejects the particle-presentation
-	compute pipeline: evaluate the stream's slots on the CPU and upload its
-	instance and palette buffers directly.
+	A retained stream's rows' record sources (particle-graphs.ts
+	recordSource) into its frame's actor rows, when its rows changed: a
+	row without a live graph reads no records. The stream's state pages
+	are the pages its rows read; a row without a source names the first,
+	so the batch of that page hides it.
 	================
 	*/
-	function encodeCpuStream( stream: Stream ) {
-		const size = stream.rows * stream.slots;
-		const instances = new Float32Array( size * INSTANCE_FLOATS );
-		const bones = new Float32Array( size * PALETTE_FLOATS );
-		const data = stream.records, frame = stream.frame, words = stream.words;
-		const graph = words[2] === 1, view = words[3]!, lifetime = frame[4]!, loop = frame[5]! > 0.5;
-		const fps = frame[6]!, frameCount = frame[7]!, stepSampling = words[8] === 1;
-		for ( let k = 0; k < 3; k++ ) {
-			cpuView[k * 4] = frame[12 + k]!;
-			cpuView[k * 4 + 1] = frame[16 + k]!;
-			cpuView[k * 4 + 3] = frame[20 + k]!;
+	function writeSources( stream: Stream ) {
+		const rows = stream.graphRows!, words = stream.words, pages: number[] = [];
+		for ( let r = 0; r < stream.rows; r++ ) {
+			const id = rows.instances[r]!, at = PARAMS_FLOATS + r * PARTICLE_ACTOR;
+			const source = id >= 0 ? graphs.recordSource( id, rows.emitter, stream.slots ) : undefined;
+			words[at + ACTOR_GRAPH_RECORDS] = source?.word ?? 0;
+			words[at + ACTOR_GRAPH_COUNT] = source?.records ?? 0;
+			words[at + ACTOR_GRAPH_PAGE] = source?.page ?? FIRST_STATE_PAGE;
+			if ( source && !pages.includes( source.page ) ) pages.push( source.page );
 		}
-		for ( let slot = 0; slot < size; slot++ ) {
-			const at = slot * PARTICLE_RECORD;
-			const row = PARAMS_FLOATS + Math.floor( slot / stream.slots ) * PARTICLE_ACTOR;
-			let age = frame[row + ACTOR_TIME]! - data[at + RECORD_BIRTH]!;
-			if ( loop && age >= 0 && lifetime > 0 ) age %= lifetime;
-			const flags = data[at + RECORD_FLAGS]!;
-			if ( !(flags & RECORD_LIVE) || age < 0 || age >= lifetime ) continue;
-			const rawFraction = graph ?
-				frame[row + ACTOR_FRACTION]! :
-				age * TICKS_PER_SECOND - data[at + RECORD_TICK]!;
-			const fraction = Math.max( 0, Math.min( 1, rawFraction ) );
-			const step = at + RECORD_MATRIX_STEP;
-			turnByStep(
-				data.subarray( at + RECORD_MATRIX, at + RECORD_MATRIX + 16 ),
-				data[step]!,
-				data[step + 1]!,
-				data[step + 2]!,
-				data[step + 3]!,
-				fraction,
-				cpuMatrix,
-				0,
-				cpuWork
-			);
-			for ( let axis = 0; axis < 3; axis++ ) {
-				cpuMatrix[12 + axis] = data[at + RECORD_MATRIX + 12 + axis]! +
-					data[at + RECORD_MOTION + axis]! * fraction;
-			}
-			followMatrix( flags, frame, row + ACTOR_FOLLOW, cpuMatrix, 0 );
-			const presented = (flags & RECORD_PRESENTED) !== 0;
-			for ( let i = 0; i < 16; i++ ) cpuPalette[i] = frame[row + ACTOR_PALETTE + i]!;
-			if ( presented ) {
-				for ( let axis = 0; axis < 3; axis++ ) {
-					const scale = data[at + RECORD_SCALE + axis]! + data[at + RECORD_SCALE_MOTION + axis]! * fraction;
-					for ( let k = 0; k < 3; k++ ) cpuPalette[axis * 4 + k]! *= scale;
-					if ( !graph ) {
-						cpuPalette[12 + axis]! += data[at + RECORD_POSITION + axis]! +
-							data[at + RECORD_POSITION_MOTION + axis]! * fraction;
-					}
-				}
-			}
-			if ( view !== PARTICLE_VIEW_NONE ) {
-				const velocity = presented ?
-					[
-						data[at + RECORD_VELOCITY]!,
-						data[at + RECORD_VELOCITY + 1]!,
-						data[at + RECORD_VELOCITY + 2]!
-					] as const :
-					undefined;
-				faceEffectMesh(
-					cpuPalette,
-					0,
-					cpuMatrix,
-					cpuView,
-					view === PARTICLE_VIEW_V ? "v" : "camera",
-					velocity
-				);
-			}
-			if ( presented ) {
-				const rotStep = at + RECORD_ROTATION_STEP;
-				turnByStep(
-					data.subarray( at + RECORD_ROTATION, at + RECORD_ROTATION + 16 ),
-					data[rotStep]!,
-					data[rotStep + 1]!,
-					data[rotStep + 2]!,
-					data[rotStep + 3]!,
-					fraction,
-					cpuRotation,
-					0,
-					cpuWork
-				);
-				multiply( cpuPalette.slice(), cpuRotation, cpuPalette );
-			}
-			const outAt = slot * INSTANCE_FLOATS;
-			instances.set( cpuMatrix, outAt );
-			instances[outAt + 16] = frame[row + ACTOR_OPACITY]!;
-			if ( frameCount > 0 && stream.frames ) {
-				const colors = stream.frames.colors, windows = stream.frames.windows;
-				const position = Math.max( 0, Math.min( frameCount - 1, age * fps ) );
-				const index = Math.floor( position );
-				const next = Math.min( frameCount - 1, index + 1 );
-				const blend = stepSampling ? 0 : position - index;
-				for ( let c = 0; c < 4; c++ ) {
-					instances[outAt + 20 + c] = colors[index * 4 + c]! * (1 - blend) + colors[next * 4 + c]! * blend;
-					instances[outAt + 24 + c] = windows[index * 4 + c]!;
-				}
-			} else {
-				instances[outAt + 20] = 1;
-				instances[outAt + 21] = 1;
-				instances[outAt + 22] = 1;
-				instances[outAt + 23] = 1;
-				instances[outAt + 24] = 1;
-				instances[outAt + 25] = 1;
-			}
-			bones.set( cpuPalette, slot * PALETTE_FLOATS );
+		if ( !pages.length ) pages.push( FIRST_STATE_PAGE );
+		for ( let r = 0; r < stream.rows; r++ ) {
+			const at = PARAMS_FLOATS + r * PARTICLE_ACTOR;
+			if ( !words[at + ACTOR_GRAPH_COUNT] ) words[at + ACTOR_GRAPH_PAGE] = pages[0]!;
 		}
-		device.queue.writeBuffer( stream.instances, 0, instances.buffer, 0, instances.byteLength );
-		device.queue.writeBuffer( stream.bones, 0, bones.buffer, 0, bones.byteLength );
-		stream.dirtyStart = size;
-		stream.dirtyEnd = 0;
-		stream.initialized = true;
-		dispatches++;
-		slots += size;
+		stream.statePages = pages;
+	}
+
+	/*
+	================
+	queue
+
+	The stream draws this frame: its frame parameters are written, unless
+	it stays empty. A retained stream's frame is written only when its rows
+	changed (or before its batch first took it): its clock and follow are
+	its graph frames', and its records its graphs' state (writeSources).
+	It presents in its retained batches (hold), not in the arena's
+	pending streams.
+	================
+	*/
+	function queue( stream: Stream, particles: ParticlePresentation ) {
+		stream.gpuRows = particles.gpuRows;
+		stream.graphRows = particles.graphRows;
+		if ( particles.rowsChanged ) stream.frameDirty = true;
+		if ( particles.live === 0 && stream.empty ) return;
+		stream.empty = particles.live === 0;
+		if ( particles.random ) pages.random( particles.random );
+		if ( !stream.retained ) {
+			writeFrame( stream, particles );
+			stream.arena.pending.add( stream );
+			pending.add( stream.arena );
+			return;
+		}
+		if ( stream.frameDirty ) {
+			writeFrame( stream, particles );
+			writeSources( stream );
+		}
+		batches.hold( stream );
 	}
 
 	return {
+		connect: ( next: ParticleSources ) => batches.connect( next ),
 		ready,
+		/*
+		================
+		graphs
+
+		The GPU particle graph executor, once its passes and the particle
+		pass are built.
+		================
+		*/
+		graphs: () => pipeline && graphs.available() ? graphs : undefined,
+		/*
+		================
+		available
+
+		Whether the GPU pass runs (and with it GPU ticks): its pipeline is
+		built.
+		================
+		*/
+		available: (): boolean => !!pipeline,
 		failed: () => failure !== null,
 		/*
 		================
@@ -614,167 +434,63 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 		================
 		*/
 		beginFrame() {
-			for ( let i = arenas.length - 1; i >= 0; i-- ) {
-				const arena = arenas[i]!;
-				if ( arena.live ) continue;
-				if ( arena.output ) oldOutputs.push( arena.output );
-				arenas.splice( i, 1 );
-			}
-			for ( const old of oldOutputs ) {
-				retire( old.instances );
-				retire( old.bones );
-				retire( old.records );
-			}
-			oldOutputs.length = 0;
-			pageIndex = 0;
+			arenas.beginFrame();
+			graphs.beginFrame();
+			pages.beginFrame();
+			materials.beginFrame();
+			batches.beginFrame();
 		},
 		/*
 		================
 		present
 		================
 		*/
-		present( draw: GeometryDraw, instances: GPUBuffer, bones: GPUBuffer, particles: ParticlePresentation ) {
+		present(
+			draw: GeometryDraw,
+			instances: GPUBuffer,
+			bones: GPUBuffer,
+			particles: ParticlePresentation,
+			bind: ( binding: ParticleBinding ) => void
+		) {
 			if ( disposed || (!pipeline && !failure) ) throw Error( "Particle presentation is not ready" );
-			const count = particles.rows * particles.slots;
-			if (
-				!Number.isSafeInteger( particles.rows ) || particles.rows <= 0 ||
-				!Number.isSafeInteger( particles.slots ) || particles.slots <= 0 ||
-				!Number.isSafeInteger( count ) || count <= 0 || particles.records.length !== count * PARTICLE_RECORD ||
-				particles.actors.length !== particles.rows * PARTICLE_ACTOR || particles.axes.length !== 12
-			) {
-				throw Error( "Invalid particle presentation" );
-			}
-			let stream = streams.get( draw ), start = particles.dirtyStart, end = particles.dirtyEnd;
-			if (
-				stream &&
-				(stream.rows !== particles.rows || stream.slots !== particles.slots ||
-					stream.frames !== particles.frames)
-			) {
-				throw Error( "Particle presentation changed shape" );
-			}
-			if ( !stream ) {
-				const groups = Math.ceil( count / WORKGROUP );
-				const materialBytes = particles.frames ?
-					particles.frames.colors.byteLength + particles.frames.windows.byteLength :
-					0;
-				if (
-					count > slotLimit || groups > groupLimit || materialBytes > storageLimit ||
-					(PARAMS_FLOATS + particles.rows * PARTICLE_ACTOR) * 4 + groups * 16 > storageLimit
-				) {
-					throw Error( "Particle stream exceeds device storage limit" );
-				}
-				if ( count * INSTANCE_BYTES > instances.size || count * PALETTE_BYTES > bones.size ) {
-					throw Error( "Particle presentation outside its draw" );
-				}
-				const frame = new Float32Array( PARAMS_FLOATS + particles.rows * PARTICLE_ACTOR );
-				const material = new Float32Array(
-					particles.frames ? particles.frames.colors.length + particles.frames.windows.length : 0
-				);
-				if ( particles.frames ) {
-					material.set( particles.frames.colors );
-					material.set( particles.frames.windows, particles.frames.colors.length );
-				}
-				stream = {
-					rows: particles.rows,
-					slots: particles.slots,
-					frames: particles.frames,
-					records: new Float32Array( count * PARTICLE_RECORD ),
-					frame,
-					words: new Uint32Array( frame.buffer ),
-					material,
-					instances,
-					bones,
-					...allocateOutput( count ),
-					initialized: false,
-					dirtyStart: 0,
-					dirtyEnd: count,
-					empty: false
-				};
-				streams.set( draw, stream );
-				start = 0;
-				end = count;
-			}
-			if ( start < end ) {
-				if ( start < 0 || end > count ) throw Error( "Invalid particle record range" );
-				stream.records.set(
-					particles.records.subarray( start * PARTICLE_RECORD, end * PARTICLE_RECORD ),
-					start * PARTICLE_RECORD
-				);
-				stream.dirtyStart = Math.min( stream.dirtyStart, start );
-				stream.dirtyEnd = Math.max( stream.dirtyEnd, end );
-			}
-			if ( particles.live === 0 && stream.empty ) return;
-			stream.empty = particles.live === 0;
-			const words = stream.words, frame = stream.frame;
-			words[0] = particles.slots;
-			words[1] = count;
-			words[2] = particles.graph ? 1 : 0;
-			words[3] = particles.view;
-			frame[4] = particles.lifetime;
-			frame[5] = particles.loop ? 1 : 0;
-			frame[6] = particles.frames?.fps ?? 0;
-			frame[7] = particles.frames ? particles.frames.colors.length / 4 : 0;
-			words[8] = particles.frames?.sampling === "step" ? 1 : 0;
-			frame.set( particles.axes, 12 );
-			frame.set( particles.actors, PARAMS_FLOATS );
-			stream.arena.pending.add( stream );
-			pending.add( stream.arena );
+			if ( !validShape( particles ) ) throw Error( "Invalid particle presentation" );
+			const held = streams.get( draw ), count = particles.rows * particles.slots;
+			if ( held && !sameShape( held, particles ) ) throw Error( "Particle presentation changed shape" );
+			const stream = held ?? admit( draw, particles, { instances, bones, bind } );
+			const start = held ? particles.dirtyStart : 0, end = held ? particles.dirtyEnd : count;
+			if ( start < end && (start < 0 || end > count) ) throw Error( "Invalid particle record range" );
+			// A retained stream's records are its graphs' state: the CPU's
+			// are never staged.
+			if ( start < end && !stream.retained ) markChanged( stream, particles.records, start, end );
+			queue( stream, particles );
 		},
 		/*
 		================
 		encode
 
-		Partition independent streams by resident arena and per-pass limits.
-		No stream or update is dropped when a batch reaches a device limit.
+		Partition independent streams by resident arena, material store and
+		per-pass limits. No stream or update is dropped when a batch reaches
+		a device limit.
 		================
 		*/
 		encode( encoder: GPUCommandEncoder, timing?: GpuTimingFrame ) {
-			if ( !pipeline ) {
-				for ( const arena of pending ) {
-					for ( const stream of arena.pending ) encodeCpuStream( stream );
-					arena.pending.clear();
-				}
-				pending.clear();
-				return;
-			}
+			if ( !pipeline ) return encodeCpu();
+			graphs.encode( encoder, timing );
 			for ( const arena of pending ) {
-				const target = ensureOutput( encoder, arena );
-				let groups = 0, frameBytes = 0, materialBytes = 0;
-				for ( const stream of arena.pending ) {
-					const nextGroups = Math.ceil( stream.rows * stream.slots / WORKGROUP );
-					const nextFrameBytes = stream.frame.byteLength + nextGroups * 16;
-					if (
-						nextGroups > groupLimit || nextFrameBytes > storageLimit ||
-						stream.material.byteLength > storageLimit
-					) {
-						throw Error( "Particle stream exceeds device dispatch limit" );
-					}
-					if (
-						batch.length &&
-						(groups + nextGroups > groupLimit || frameBytes + nextFrameBytes > storageLimit ||
-							materialBytes + stream.material.byteLength > storageLimit)
-					) {
-						encodeBatch( encoder, timing, batch, target );
-						batch.length = 0;
-						groups = frameBytes = materialBytes = 0;
-					}
-					batch.push( stream );
-					groups += nextGroups;
-					frameBytes += nextFrameBytes;
-					materialBytes += stream.material.byteLength;
-				}
-				if ( batch.length ) encodeBatch( encoder, timing, batch, target );
-				batch.length = 0;
-				arena.pending.clear();
+				batches.encode( encoder, timing, arena );
+				arena.pending = new Set();
 			}
-			pending.clear();
+			pending = new Set();
+			batches.encodeRetained( encoder, timing );
 		},
 		release,
 		stats: () => ({
 			streams: streams.size,
-			dispatches,
-			slots,
-			arenaBytes: pages.reduce( ( sum, page ) => sum + page.frame.byteLength, 0 )
+			dispatches: batches.dispatches() + cpuDispatches,
+			slots: batches.slots() + cpuSlots,
+			arenaBytes: pages.bytes(),
+			materials: materials.stats(),
+			graphs: graphs.stats()
 		}),
 		/*
 		================
@@ -786,21 +502,11 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 			disposed = true;
 			streams.clear();
 			pending.clear();
-			for ( const page of pages ) for ( const buffer of page.buffers ) buffer.destroy();
-			for ( const arena of arenas ) {
-				arena.output?.instances.destroy();
-				arena.output?.bones.destroy();
-				arena.output?.records.destroy();
-			}
-			for ( const old of oldOutputs ) {
-				old.instances.destroy();
-				old.bones.destroy();
-				old.records.destroy();
-			}
-			oldOutputs.length = 0;
-			arenas.length = 0;
-			batch.length = 0;
-			pages.length = 0;
+			pages.dispose();
+			materials.dispose();
+			graphs.dispose();
+			arenas.dispose();
+			batches.dispose();
 			pipeline = undefined;
 		}
 	};

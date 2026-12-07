@@ -1,16 +1,16 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { publishedAssets } from "../../tools/published-assets.mjs";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 test( "gzip-stored pack members survive cold decode, warm worker replacement and arbitrary member reads", {
 	timeout: 120000
 }, async () => {
-	const index = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/packs/manifest.json", "utf8" ) );
+	const index = readPublishedAssetJsonSync( "/assets/packs/manifest.json" );
 	assert.ok( index.assets.some( e => e.stored ), "build the assets with SROPACK2 stored members first" );
 	let middleware;
 	const requests = [];
@@ -108,9 +108,10 @@ test( "gzip-stored pack members survive cold decode, warm worker replacement and
 						// Native (block-compressed) textures own no bitmap; close bitmaps only.
 						for ( const image of row.images ) if ( !("kind" in image) ) image.close();
 					}
-					const cache = await caches.open( "sro-next-verified-v1" ), deadline = performance.now() + 10000;
+					// The store's shards are its own business: caches.match searches them all.
+					const deadline = performance.now() + 10000;
 					for ( const entry of entries ) {
-						while ( !await cache.match( location.origin + "/assets/.verified/" + entry.sha256 ) ) {
+						while ( !await caches.match( location.origin + "/assets/.verified/" + entry.sha256 ) ) {
 							if ( performance.now() > deadline ) {
 								throw Error( "Cache publication timeout" );
 							}

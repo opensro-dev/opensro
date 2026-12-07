@@ -80,7 +80,7 @@ a continuation at the crossing, owned by the landing cell; the shared
 query loop decides whether it walks on.
 ================
 */
-func (v *WaterValidator) walkDungeon(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) ClipReport {
+func (v *WaterValidator) walkDungeon(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) ClipReport {
 	report := ClipReport{Outcome: ClipBlocked, Class: ClipClassObject, Rest: from, NativeResult: monster.NavResultBlocked}
 	if from.RegionID != to.RegionID {
 		return report
@@ -94,7 +94,7 @@ func (v *WaterValidator) walkDungeon(from simulation.Spawn, fromOwner simulation
 	if !ok {
 		return report
 	}
-	end, bits, work := surface.walkLeg(state, to, v.caveObstacleEscape)
+	end, bits, work := surface.walkLeg(state, to, v.caveObstacleEscape, gate)
 	switch {
 	case bits&(monster.NavResultBlocked|monster.NavResultClipped) != 0:
 		return surface.walkReport(from, end, bits, work)
@@ -149,12 +149,13 @@ dungeonSpawnSurface.walkLeg
 
 One leg from state toward to inside state's block: the cell trace, then
 what stopped it - the destination, a doorway (handing over to the linked
-block), a wall, a one-sided edge, a dead doorway - and the block's
+block), a wall, a one-sided edge, a shut gate's doorway cells, a dead
+doorway - and the block's
 obstacle circles (escape: a start inside a circle is not stopped by it).
 Returns where the leg ends, its bits and its work.
 ================
 */
-func (s *dungeonSpawnSurface) walkLeg(state dungeonWalkState, to simulation.Spawn, escape bool) (dungeonWalkState, uint32, int) {
+func (s *dungeonSpawnSurface) walkLeg(state dungeonWalkState, to simulation.Spawn, escape bool, gate simulation.GateRule) (dungeonWalkState, uint32, int) {
 	object := &s.objects[state.block]
 	block := &s.blocks[state.block]
 	mesh := object.meshes[0]
@@ -163,7 +164,8 @@ func (s *dungeonSpawnSurface) walkLeg(state dungeonWalkState, to simulation.Spaw
 	// The native start handling moves a start outside the retained cell
 	// onto it (ownedCellStart); the chord's end is kept.
 	x0, z0 = ownedCellStart(mesh, state.cell, x0, z0)
-	side := dungeonSideCrossing(mesh)
+	gateStop := false
+	side := dungeonGateCrossing(mesh, dungeonSideCrossing(mesh), gate, &gateStop)
 	spans := traceMeshCells(mesh, state.cell, x0, z0, x1, z1, 0, side)
 	work := len(spans) + mesh.cellCount()
 	endT, lastCell := 0.0, state.cell
@@ -196,8 +198,13 @@ func (s *dungeonSpawnSurface) walkLeg(state dungeonWalkState, to simulation.Spaw
 		return s.pulledBack(state, to, endT, lastCell), monster.NavResultClipped, work
 	}
 	if !outline {
-		// A one-sided internal edge stopped the trace.
-		return s.contactAt(state, to, mesh, &mesh.internal, edge, lastCell, x0, z0, x1, z1), monster.NavResultClipped, work
+		// A one-sided internal edge stopped the trace, or a shut gate's
+		// doorway did: an edge event reports bit 28 (dungeonOutlineResult).
+		result := monster.NavResultClipped
+		if gateStop {
+			result = monster.NavResultBlocked
+		}
+		return s.contactAt(state, to, mesh, &mesh.internal, edge, lastCell, x0, z0, x1, z1), result, work
 	}
 	flags := mesh.outline.flags[edge]
 	if flags&dungeonDoorwayFlag != 0 {
@@ -272,6 +279,39 @@ func dungeonSideCrossing(mesh *objectNavMesh) func(from, to int) bool {
 			case dst == from && src == to && flags&dungeonSideFromDest != 0:
 				return false
 			}
+		}
+		return true
+	}
+}
+
+/*
+================
+dungeonGateCrossing
+
+The crossing test with the event-zone doorway rule added (event_zone_gate.go):
+side's one-sided refusals, plus a crossing into or out of a gate's doorway
+cells that the installed rule blocks. The Forgotten World's Flame Mountain
+room meshes name their big gates' doorway cells after the zone
+("pos_structure_god_big_gate_flame_1_r90", finding
+forgotten-world-named-gate-doorways-v1188.md claim 2), and the v1.188
+server runs the same event callback for every cell walker, monsters
+included (event-zone-gate-blocking-v1188.md section 3). A dungeon block has
+no objectstring placement, so only a cell's own named zone binds. gateStop
+records that the rule, not a one-sided edge, refused. side is returned
+unchanged when the rule is off or the mesh names no zone.
+================
+*/
+func dungeonGateCrossing(mesh *objectNavMesh, side func(from, to int) bool, gate simulation.GateRule, gateStop *bool) func(from, to int) bool {
+	if !gate.Enabled() || !mesh.namedEventZones || mesh.cellEvents == nil {
+		return side
+	}
+	return func(from, to int) bool {
+		if side != nil && !side(from, to) {
+			return false
+		}
+		if blocked, known := eventCellCrossing(mesh, from, to, "", gate); known && blocked {
+			*gateStop = true
+			return false
 		}
 		return true
 	}

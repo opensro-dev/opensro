@@ -137,6 +137,7 @@ func (rt *Runtime) sealChanceSettings(mob monster.Instance) loot.SealChanceSetti
 		DropCap:       rt.DropCap,
 		Band:          rt.SealRates.Enabled(),
 		SunMultiplier: rt.SunRate.MassMultiplier(),
+		SunCurveFix:   rt.SunCurveFix,
 	}
 	for category, name := range consumableMixNames {
 		settings.CategoryRates[category] = familyRate(name)

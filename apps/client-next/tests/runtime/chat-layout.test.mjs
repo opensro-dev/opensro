@@ -11,13 +11,12 @@ smaller viewport cannot leave input geometry behind the visible artwork.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { chatLayout } = await import( "../../src/engine/foundation/ui/chat-layout.ts" );
 const { decodeAuthoredLayout } = await import( "../../src/engine/foundation/ui/authored-layout.ts" );
 const layout = decodeAuthoredLayout(
-	JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/ifchatviewer.json", "utf8" ) )
+	readPublishedAssetJsonSync( "/assets/cif/layouts/ifchatviewer.json" )
 );
 
 /*
@@ -112,6 +111,42 @@ test("compact wrapping retains sender identity and scrolls by displayed rows", (
 	assert.equal( older.controls.filter( c => c.id.startsWith( "chat-line:" ) ).length, 4 );
 });
 
+test("kept wraps rebuild identically while measuring only the new line (#3176)", () => {
+	const lines = Array.from( { length: 128 }, ( _, i ) => ({
+		channel: 6,
+		name: "Peer" + (i % 7),
+		text: ("silk road caravan talk " + i + " ").repeat( 3 ).trim(),
+		outgoing: false
+	}) );
+	const wrapCache = new Map();
+	let measured = 0;
+	const counting = value => {
+		measured += value.length;
+		return value.length * 7;
+	};
+	const first = chatLayout( input( { lines, welcome: "", wrapCache, measure: counting } ) );
+	const firstCost = measured;
+	const grown = [ ...lines.slice( 1 ), {
+		channel: 6,
+		name: "Peer1",
+		text: "one fresh line over the road",
+		outgoing: false
+	} ];
+	const second = chatLayout( input( { lines: grown, welcome: "", wrapCache, measure: counting } ) );
+	// The rebuild wrapped only the fresh line: nowhere near the whole
+	// log's glyphs again (the eight displayed rows still measure their
+	// hover widths, one new line's worth beside).
+	assert.ok(
+		measured - firstCost < firstCost / 4,
+		`rebuild measured ${measured - firstCost} of ${firstCost} glyphs`
+	);
+	// And what it shows is the uncached layout, row for row.
+	const plain = chatLayout( input( { lines: grown, welcome: "" } ) );
+	assert.deepEqual( second.controls, plain.controls );
+	assert.deepEqual( second.quads, plain.quads );
+	assert.ok( first.controls.length > 0 );
+});
+
 test("compact landscape limits row groups by height without changing the requested size", () => {
 	const state = input( { width: 667, height: 375, rows: 6, compact: { bottom: 140, maxRows: 6 } } );
 	const result = chatLayout( state );
@@ -119,6 +154,128 @@ test("compact landscape limits row groups by height without changing the request
 	assert.deepEqual( result.scrolling.bounds, [ 0, 5, 399, 210 ] );
 	assert.deepEqual( result.controls.find( c => c.id === "chat-text" )?.rect, [ 22, 218, 373, 14 ] );
 	assert.deepEqual( chatLayout( { ...state, height: 667 } ).scrolling.bounds, [ 0, 129, 399, 378 ] );
+});
+
+const EVENT_LINES = [
+	{ channel: 1, name: "Peer", text: "hello all", outgoing: false },
+	{ channel: 4, name: "Peer", text: "hello party", outgoing: false },
+	{
+		channel: 7,
+		name: "",
+		text: "Looter has dropped D6 Star Blade (Seal Of Star) from Tiger Girl",
+		outgoing: false,
+		// The drop notice arrives on the port-only 0x81 channel.
+		event: true
+	},
+	// The operator's restart warning, a native type-7 notice.
+	{ channel: 7, name: "", text: "Server restart in two minutes.", outgoing: false }
+];
+
+const TAB_LINES = [
+	{ channel: 1, name: "Peer", text: "hello everyone", outgoing: false },
+	{ channel: 2, name: "Pal", text: "psst, still there?", outgoing: false },
+	{ channel: 4, name: "Peer", text: "hello party", outgoing: false },
+	{ channel: 5, name: "Peer", text: "hello guild", outgoing: false },
+	{ channel: 11, name: "Peer", text: "hello ally", outgoing: false },
+	{ channel: 3, name: "", gid: 7, text: "gm speaking", outgoing: false },
+	{ channel: 10, name: "", text: "type ten line", outgoing: false },
+	{ channel: 0xff, name: "", text: "type ff line", outgoing: false }
+];
+
+/*
+================
+visibleLabels
+================
+*/
+/** @param {ReturnType<typeof chatLayout>} result */
+function visibleLabels( result ) {
+	return result.controls.filter( c => c.id.startsWith( "chat-line:" ) ).map( c => c.label );
+}
+
+test("without the Event tab the four native tabs keep notices in All", () => {
+	const result = chatLayout( input( { lines: EVENT_LINES, welcome: "" } ) );
+	assert.deepEqual(
+		result.controls.filter( c => c.id.startsWith( "chat-tab:" ) ).map( c => c.id ),
+		[ "chat-tab:0", "chat-tab:1", "chat-tab:2", "chat-tab:3" ]
+	);
+	assert.ok( visibleLabels( result ).some( label => label.includes( "Seal Of Star" ) ) );
+});
+
+// Native filings put a whisper, a GM line and the type 10 and 0xff lines
+// on every native tab (6ad280 files types 2, 3, 0xa and 0xff into the
+// All, Party, Guild and Ally lists alike), so each channel tab shows its
+// own channel beside them and nothing else; the port-only Event tab
+// stays notice-only, those lines included out (#3356, #3370).
+test("whisper, GM and type 10 lines show on every native chat tab beside the tab's own channel", () => {
+	for ( const eventTab of [ false, true ] ) {
+		const shows = ( tab, text ) =>
+			visibleLabels( chatLayout( input( { lines: TAB_LINES, welcome: "", eventTab, tab, rows: 12 } ) ) )
+				.some( label => label.includes( text ) );
+		// The addressed sender prefix pins the whisper row even where its
+		// text wraps onto a second displayed row.
+		const everyTab = [
+			"Pal(UIIT_CHATERR_WHISPER_FROM_MESSAGE):psst",
+			"gm speaking",
+			"type ten line",
+			"type ff line"
+		];
+		for ( const text of everyTab ) {
+			for ( const tab of [ 0, 1, 2, 3 ] ) assert.ok( shows( tab, text ), `${text} on tab ${tab}` );
+			if ( eventTab ) assert.ok( !shows( 4, text ), `${text}: the Event tab stays notice-only` );
+		}
+		assert.ok( shows( 1, "hello party" ) && !shows( 1, "hello guild" ) && !shows( 1, "hello ally" ) );
+		assert.ok( shows( 2, "hello guild" ) && !shows( 2, "hello party" ) );
+		assert.ok( shows( 3, "hello ally" ) && !shows( 3, "hello party" ) );
+		for ( const tab of [ 1, 2, 3 ] ) {
+			assert.ok( !shows( tab, "hello everyone" ), `general chat stays off tab ${tab}` );
+		}
+	}
+});
+
+test("the Event tab holds channel-7 notices and All skips the event notices", () => {
+	const tabs = chatLayout( input( { lines: EVENT_LINES, welcome: "", eventTab: true } ) );
+	assert.deepEqual(
+		tabs.controls.filter( c => c.id.startsWith( "chat-tab:" ) ).map( c => [ c.id, c.label ] ),
+		[
+			[ "chat-tab:0", "UIIT_CTL_CHAT_ALL" ],
+			[ "chat-tab:1", "UIIT_CTL_PARTY" ],
+			[ "chat-tab:2", "UIIT_CTL_GUILD" ],
+			[ "chat-tab:3", "UIIT_STT_GUILD_RESPECT_ALLY" ],
+			[ "chat-tab:4", "Event" ]
+		]
+	);
+	const all = visibleLabels( chatLayout( input( { lines: EVENT_LINES, welcome: "", eventTab: true, tab: 0 } ) ) );
+	assert.ok( all.some( label => label.includes( "hello all" ) ) );
+	assert.ok( !all.some( label => label.includes( "Seal Of Star" ) ) );
+	assert.ok( all.some( label => label.includes( "Server restart" ) ), "All keeps the restart warning" );
+	const party = visibleLabels( chatLayout( input( { lines: EVENT_LINES, welcome: "", eventTab: true, tab: 1 } ) ) );
+	assert.deepEqual( party.filter( label => label.includes( "hello" ) ).length, 1 );
+	assert.ok( !party.some( label => label.includes( "Seal Of Star" ) ) );
+	const event = visibleLabels( chatLayout( input( { lines: EVENT_LINES, welcome: "", eventTab: true, tab: 4 } ) ) );
+	assert.ok( event.length >= 1 );
+	assert.ok( event.some( label => label.includes( "Seal Of Star" ) ) );
+	assert.ok( event.some( label => label.includes( "Server restart" ) ) );
+	assert.ok( !event.some( label => label.includes( "hello" ) ) );
+});
+
+test("a saved Event selection clamps when the row is off, and five tabs fit narrow chat", () => {
+	const clamped = chatLayout( input( { lines: EVENT_LINES, welcome: "", tab: 4 } ) );
+	assert.equal( clamped.controls.find( c => c.id === "chat-tab:3" )?.selected, true );
+	const narrow = chatLayout( input( {
+		width: 375,
+		height: 667,
+		lines: EVENT_LINES,
+		welcome: "",
+		eventTab: true,
+		tab: 4,
+		compact: { bottom: 100, maxRows: 1 }
+	} ) );
+	const tabRects = narrow.controls.filter( c => c.id.startsWith( "chat-tab:" ) ).map( c => c.rect );
+	assert.equal( tabRects.length, 5 );
+	for ( const r of tabRects ) assert.ok( r[0] >= 0 && r[0] + r[2] <= 375, JSON.stringify( r ) );
+	const desktop = chatLayout( input( { lines: EVENT_LINES, welcome: "", eventTab: true, tab: 4 } ) );
+	const last = desktop.controls.find( c => c.id === "chat-tab:4" )?.rect;
+	assert.ok( last && last[0] + last[2] <= 399, JSON.stringify( last ) );
 });
 
 test("zero displayed rows keeps only the input strip and preserves requested history size", () => {

@@ -11,7 +11,7 @@ says how its files are produced and which pack group a new file joins.
 produce() only writes files: it never reads the published pack index, so it
 runs on a fresh tree. packFiles( output, index ), when a row has it, picks
 which representations a focused republish repacks; the full build packs by
-sweep and does not need it. scripts/refresh_asset_family.mjs runs one row
+sweep and does not need it. scripts/build/assetCommands.mjs family runs one row
 under the generated-assets lock and hands the result to the one pack owner
 (shared/looseFamilyPublication.mjs). kind names the row's task:
 assets:refresh:<name> or assets:publish:<name>.
@@ -21,12 +21,14 @@ family is a new row, never a new script.
 
 ===========================================================================
 */
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { indexedPaths, resolveIndexRows } from "../assetPackAliases.mjs";
+import { existsSync, readFileSync } from "node:fs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { imagePackGroup, isImageAsset } from "../assetPackOwnership.mjs";
 import { uiImagePreloadReason } from "../shared/uiImageEligibility.mjs";
+import { NATIVE_IMAGE_SUFFIX } from "../shared/assetPaths.mjs";
 import { buildSkillStageModelAssets } from "../char/buildSkillStageModelAssets.mjs";
 import { publishEntityBsrModifiers } from "../char/publishEntityBsrModifiers.mjs";
 import { buildQuestDataAsset } from "../data/buildQuestDataAsset.mjs";
@@ -36,9 +38,9 @@ import { buildPetItemIcons } from "../shared/petItemIcons.mjs";
 import { completeItemText } from "../shared/itemTextCompletions.mjs";
 import { buildSkillDataAsset } from "../data/buildSkillDataAsset.mjs";
 import { buildFortressMapAsset } from "../data/buildFortressMapAsset.mjs";
-import { parseWeatherEvents } from "../char/weatherEvents.mjs";
+import { buildUniqueNestsAsset } from "../data/buildUniqueNestsAsset.mjs";
 import { buildEffectProgramsAsset } from "../effects/buildEffectPrograms.mjs";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
+import { packedJsonSource } from "../assetPacks.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
 import { npcManifestModels } from "../shared/npcManifest.mjs";
 import {
@@ -61,43 +63,67 @@ import {
 	slotEffectRuntimeImageReferences,
 	worldMapMarkerRuntimeImageReferences
 } from "../shared/cifRuntimeImageCatalog.mjs";
-import { convertedImageFolder, publishConvertedImage } from "../shared/convertedImages.mjs";
+import { clientImageNames, publishClientImage } from "../shared/clientImages.mjs";
 import { writeJsonIfChanged } from "../shared/jsonOut.mjs";
-import { pythonExecutable, runPython } from "../shared/pythonRun.mjs";
+import { runPython } from "../shared/pythonRun.mjs";
 import { buildTextResources, completeRestrictionText } from "../shared/textResources.mjs";
-import { buildDungeonResourceManifest, DUNGEON_RESOURCE_PUBLIC_PATH } from "../world/assets/buildDungeonResources.mjs";
-import { buildDungeonWorlds } from "../world/assets/buildDungeonWorlds.mjs";
+import { DUNGEON_RESOURCE_PUBLIC_PATH } from "../world/assets/buildDungeonResources.mjs";
+import { publishDungeonWorlds } from "../world/assets/dungeonWorldsAction.mjs";
+import { openStore } from "../graph/store.mjs";
 import { copyMissionMinimapTileImages } from "../world/assets/copyMissionMinimapTileImages.mjs";
+import { worldSkyFiles } from "../world/assets/worldSkyFiles.mjs";
 import {
 	buildNativeSkyStarPrimitive,
 	copyReferencedSkyImages,
 	resolveSkyTextures
 } from "../world/assets/copySkyImages.mjs";
-import { publicRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { publicRoot } from "../world/paths.mjs";
+import { publishedGzipJson } from "../shared/compressionUtils.mjs";
+import { writeGzipPrimaryBytes } from "../world/io.mjs";
 import { claimPublicPaths, withPublication } from "../shared/publicationLedger.mjs";
+import {
+	EFFECT_PROGRAM_INDEX,
+	effectProgramIndexFiles
+} from "../../../apps/client-next/src/engine/foundation/assets/effect-programs.ts";
 
-// The CIFButton state family (sub_5419c0) for the quickslot and return-scroll
+// The CIFButton state family (CIFCloseButton_OnCreate) for the quickslot and return-scroll
 // buttons; none of these ships a _disable.
 const BUTTON_STATES = [ "", "_focus", "_press" ];
 const SPRITE_CATALOG = "/assets/cif/cif-sprite-catalog.json";
-const NATIVE_WINDOW_SCRIPT = path.join( import.meta.dirname, "..", "..", "tools", "refresh_native_window_images.py" );
+// The window families whose RGB16 art the native window code draws, and the
+// controls 5B4C30/620450/620180 create outside resinfo (published even when
+// no layout names them).
+const NATIVE_WINDOW_FAMILIES = [
+	"frame",
+	"ifcommon",
+	"system",
+	"messagebox",
+	"inventory",
+	"equipment",
+	"mainpopup",
+	"character",
+	"party",
+	"option",
+	"alchemy",
+	"guild",
+	"pet",
+	"icon"
+];
+const NATIVE_WINDOW_DYNAMIC_FAMILIES = [ "alchemy", "icon" ];
+const NATIVE_WINDOW_ICONS = [ "icon_disable", "icon_item_broken", "icon_item_warning" ];
+const NATIVE_WINDOW_DYNAMIC_PREFIX = "com_short_tab_";
+// DDS (inside the 20-byte DDJ header) pixel format: flags, bit count and the
+// red/alpha masks of A1R5G5B5 and R5G6B5.
+const DDJ_DDS_OFFSET = 20;
+const DDS_PIXEL_FLAGS_OFFSET = 80;
+const DDS_BIT_COUNT_OFFSET = 88;
+const DDS_RED_MASK_OFFSET = 92;
+const DDS_ALPHA_MASK_OFFSET = 104;
+const DDPF_FOURCC = 0x4;
+const RGB16_LAYOUTS = [ [ 0x7c00, 0x8000 ], [ 0xf800, 0 ] ];
 const FOOTPRINT_DDJ = /^effect\/footstep_(sand|snow)\.ddj$/;
 const WORLD_ROOT = path.join( publicRoot, "assets", "world" );
-// Lighter sidecar levels for the large world files these families rewrite.
-const WORLD_SIDECAR_LEVELS = { gzipLevel: 3 };
-// The top-level key a sky-carrying world file spells. The world writers are
-// JSON.stringify, which never escapes a key's characters.
-const SKY_KEY = Buffer.from( '"sky"' );
-const SKILL_UI_SCRIPT = path.join(
-	import.meta.dirname,
-	"..",
-	"..",
-	"..",
-	"apps",
-	"client-next",
-	"tools",
-	"build-skill-ui.py"
-);
+const SKILL_UI_SCRIPT = path.join( import.meta.dirname, "..", "build_skill_ui.py" );
 const SKILL_MASTERY_DATA = "/assets/data/skillmasterydata.json.gz";
 
 /**
@@ -146,12 +172,12 @@ function buttonStates( stem ) {
 ================
 publishImages
 
-Publishes each referenced DDJ's converted image and returns the public paths.
+Publishes each referenced DDJ's image and returns the public paths.
 ================
 */
 async function publishImages( references ) {
 	const files = [];
-	for ( const reference of references ) files.push( await publishConvertedImage( imagePublicPath( reference ) ) );
+	for ( const reference of references ) files.push( await publishClientImage( imagePublicPath( reference ) ) );
 	return files;
 }
 
@@ -160,30 +186,44 @@ async function publishImages( references ) {
 registerSprites
 
 Code-selected CIF art must stay in the shared sprite catalog, or the client
-draws a published sprite with no dimensions (cifSpriteCatalog.test.mjs). The
-browser is served the catalog's precompressed sidecars, so they follow a
-rewrite.
+draws a published sprite with no dimensions (cifSpriteCatalog.test.mjs).
 ================
 */
 async function registerSprites( references ) {
 	const catalog = await readPublicJson( SPRITE_CATALOG );
 	for ( const reference of references ) await registerSpriteResource( catalog, reference );
-	if ( await writeJsonIfChanged( publicFile( SPRITE_CATALOG ), catalog ) ) {
-		await refreshPrecompressedSidecars( [ publicFile( SPRITE_CATALOG ) ] );
-	}
+	await writeJsonIfChanged( publicFile( SPRITE_CATALOG ), catalog );
 }
 
 /*
 ================
 packedJson
 
-Refreshes stale sidecars of loose JSON records and returns the .json.gz
-members the packs hold for them.
+The loose JSON records themselves: the packs derive each .json.gz
+member from the raw file at pack time, so a family's file list names
+the source.
 ================
 */
 async function packedJson( publicPaths ) {
-	await refreshPrecompressedSidecars( publicPaths.map( publicFile ), { onlyWhenStale: true } );
-	return publicPaths.map( publicPath => publicPath + ".gz" );
+	return publicPaths;
+}
+
+/*
+================
+effectProgramFiles
+
+The published effect-program closure (#3951): its index, one file per
+effect, one per BMS mesh, and the particle textures they draw. The files
+are plain JSON, packed as the full build packs raw JSON (game-data).
+================
+*/
+async function effectProgramFiles() {
+	const index = await readPublicJson( EFFECT_PROGRAM_INDEX );
+	return [
+		EFFECT_PROGRAM_INDEX,
+		...effectProgramIndexFiles( index ),
+		...new Set( Object.values( index.textures ) )
+	];
 }
 
 /*
@@ -207,8 +247,16 @@ full build left it.
 ================
 */
 function packedRepresentations( index, publicPaths ) {
-	const packed = new Set( index.assets.map( row => row.path ) );
-	return publicPaths.flatMap( logical => [ logical, logical + ".gz" ].filter( path => packed.has( path ) ) );
+	const packed = new Set( indexedPaths( index ) );
+	// The pack input for each representation the index holds is its loose
+	// source: a derived .json.gz member reads its raw .json; a
+	// gzip-primary member is its own source.
+	return publicPaths.flatMap( logical => {
+		const sources = [];
+		if ( packed.has( logical ) ) sources.push( logical );
+		if ( packed.has( logical + ".gz" ) ) sources.push( packedJsonSource( logical + ".gz" ) );
+		return sources;
+	} );
 }
 
 /*
@@ -219,7 +267,7 @@ The pack group that holds a public path in the index, for a default group.
 ================
 */
 function groupOf( index, publicPath ) {
-	return index.assets.find( row => row.path.toLowerCase() === publicPath.toLowerCase() )?.group;
+	return resolveIndexRows( index ).get( publicPath.toLowerCase() )?.group;
 }
 
 /*
@@ -230,27 +278,25 @@ Rewrites the sky block of every published world file through update( sky,
 world, file ), which returns true when it changed it. The whole set is
 validated (update may throw) before any file is replaced. Returns the world
 files carrying a sky, changed or not, so an interrupted run is repaired by
-refreshing their sidecars too.
+republishing them on the next run.
 
-Six of ~8000 world files carry a sky; a file whose bytes never spell the
-key cannot, so only those are parsed (the full parse was 2.5 GiB of JSON,
-~6 s per call).
+Six of 12,523 world files carry a sky. worldSkyFiles finds them by content
+hash instead of reading 3.7 GB per call, and only they are parsed.
 ================
 */
 async function rewriteWorldSkies( update ) {
 	const changes = [], published = [];
-	for ( const name of await readdir( WORLD_ROOT, { recursive: true } ) ) {
-		if ( !name.endsWith( ".json" ) ) continue;
-		const file = path.join( WORLD_ROOT, name );
-		const bytes = await readFile( file );
-		if ( !bytes.includes( SKY_KEY ) ) continue;
+	for ( const { file, bytes, gzipPrimary } of await worldSkyFiles( WORLD_ROOT ) ) {
 		const value = JSON.parse( bytes.toString( "utf8" ) );
 		if ( !value.sky ) continue;
 		published.push( file );
-		if ( update( value.sky, value, file ) ) changes.push( [ file, JSON.stringify( value ) ] );
+		if ( update( value.sky, value, file ) ) changes.push( { file, gzipPrimary, json: JSON.stringify( value ) } );
 	}
-	for ( const [file, json] of changes ) await publishBytesAtomically( file, Buffer.from( json ) );
-	await refreshPrecompressedSidecars( published, { onlyWhenStale: true, ...WORLD_SIDECAR_LEVELS } );
+	for ( const { file, gzipPrimary, json } of changes ) {
+		const bytes = Buffer.from( json );
+		if ( gzipPrimary ) await writeGzipPrimaryBytes( file, publishedGzipJson( bytes ) );
+		else await publishBytesAtomically( file, bytes );
+	}
 	return { changed: changes.length, published: published.map( toPublic ) };
 }
 
@@ -260,7 +306,7 @@ entityBsrGroup
 ================
 */
 function entityBsrGroup( file ) {
-	if ( file.endsWith( ".gz" ) ) return "game-data";
+	if ( file.endsWith( ".gz" ) || file.endsWith( ".json" ) ) return "game-data";
 	if ( file.endsWith( ".glb" ) || file.endsWith( ".vat.bin" ) ) return "game-models";
 	return imagePackGroup( file );
 }
@@ -294,17 +340,15 @@ async function produceEntityBsr( flags ) {
 		manifests.push( "/assets/npc/animation-catalog.json" );
 	}
 	const dependencies = [ ...new Set( manifests ) ];
-	await refreshPrecompressedSidecars( dependencies.map( publicFile ), { onlyWhenStale: true } );
-	const programs = await readPublicJson( "/assets/effects/programs.json" );
-	const json = [ ...dependencies.filter( url => url.endsWith( ".json" ) ), "/assets/effects/programs.json" ];
+	const json = dependencies.filter( url => url.endsWith( ".json" ) );
 	const other = [
 		...new Set( [
 			...dependencies.filter( url => !url.endsWith( ".json" ) ),
-			...Object.values( programs.textures )
+			...await effectProgramFiles()
 		] )
 	];
 	return {
-		files: [ ...other, ...json.map( url => url + ".gz" ) ],
+		files: [ ...other, ...json ],
 		json,
 		other,
 		note: flags.has( "--rebuilt-npc" ) ?
@@ -317,19 +361,14 @@ async function produceEntityBsr( flags ) {
 ================
 entityBsrPackFiles
 
-Preserve and refresh every existing logical representation. VAT JSON was
-originally packed without gzip; refreshing only its sidecar would leave a
-client requesting the plain path on the old bytes.
+Every JSON record republishes from its raw file: the pack derives the
+.json.gz member and the plain path resolves to that member, so no
+representation can keep old bytes (the stale-sidecar failure listing
+both spellings once guarded against).
 ================
 */
 function entityBsrPackFiles( output, index ) {
-	const existing = new Set( index.assets.map( row => row.path ) );
-	return [
-		...new Set( [
-			...output.other,
-			...output.json.flatMap( url => existing.has( url ) ? [ url, url + ".gz" ] : [ url + ".gz" ] )
-		] )
-	];
+	return [ ...new Set( [ ...output.other, ...output.json ] ) ];
 }
 
 /*
@@ -353,14 +392,13 @@ async function produceSlotEffects() {
 ================
 slotEffectPackFiles
 
-Republish whichever catalog representations the index owns, both when both
-are packed, so the publication owner keeps their original groups.
+Republish the sprite catalog from its raw file (the pack derives its
+member) beside the sheets the run produced, so the publication owner
+keeps its original group.
 ================
 */
 function slotEffectPackFiles( output, index ) {
-	const catalog = index.assets.filter( row => row.path === SPRITE_CATALOG || row.path === SPRITE_CATALOG + ".gz" )
-		.map( row => row.path );
-	return [ ...output.sheets, ...(catalog.length ? catalog : [ SPRITE_CATALOG ]) ];
+	return [ ...output.sheets, SPRITE_CATALOG ];
 }
 
 /*
@@ -372,7 +410,7 @@ packed-only siblings and all incoming files when applying UI preload rules.
 ================
 */
 function mixedUiImageGroup( file, index, files = [] ) {
-	const inventory = new Set( [ ...(index.assets ?? []).map( row => row.path ), ...files ]
+	const inventory = new Set( [ ...indexedPaths( index ), ...files ]
 		.map( path => path.toLowerCase() ) );
 	return uiImagePreloadReason( file, inventory ) ? "native-ui" : imagePackGroup( file );
 }
@@ -381,17 +419,23 @@ function mixedUiImageGroup( file, index, files = [] ) {
 ================
 produceOverlays
 
-Each folder contributes only the files its selector keeps. A <stem>.ddj.png
+Each folder contributes only the files its selector keeps. A <stem>.ddj.texture
 collision is published under its plain name.
 ================
 */
 async function produceOverlays() {
 	const folders = [
-		{ folder: "/assets/images/Media_extracted/icon/", keep: file => file === "buf_effect.png" },
+		{ folder: "/assets/images/Media_extracted/icon/", keep: file => file === "buf_effect.texture" },
 		{ folder: "/assets/images/Media_extracted/icon/stateodd/", keep: () => true },
 		{
+			// The Academy cumulated buff's board icons (6E1470 kinds 7 and 8),
+			// named in code and owned by no item or skill record.
+			folder: "/assets/images/Media_extracted/icon/skill/etc/",
+			keep: file => file === "tc_amends_buff.texture" || file === "tc_reserve_buff.texture"
+		},
+		{
 			folder: "/assets/images/Media_extracted/icon/etc/",
-			keep: file => file.startsWith( "mark_" ) || file === "fort_jangan.png"
+			keep: file => file.startsWith( "mark_" ) || file === "fort_jangan.texture"
 		},
 		{
 			folder: "/assets/images/Media_extracted/interface/ifcommon/",
@@ -404,14 +448,14 @@ async function produceOverlays() {
 			folder: "/assets/images/Media_extracted/interface/game/",
 			keep: file =>
 				file.startsWith( "gacha_roll" ) || file.startsWith( "ga_effect_sucess" ) ||
-				(file.startsWith( "ga_effect_" ) && file !== "ga_effect_01.png")
+				(file.startsWith( "ga_effect_" ) && file !== "ga_effect_01.texture")
 		}
 	];
 	const files = [];
 	for ( const { folder, keep } of folders ) {
-		for ( const file of await readdir( convertedImageFolder( folder ) ) ) {
-			if ( !file.endsWith( ".png" ) || file.endsWith( ".ddj.png" ) || !keep( file ) ) continue;
-			files.push( await publishConvertedImage( folder + file ) );
+		for ( const file of await clientImageNames( folder ) ) {
+			if ( !keep( file ) ) continue;
+			files.push( await publishClientImage( folder + file ) );
 		}
 	}
 	return { files };
@@ -427,7 +471,7 @@ export const LOOSE_FAMILIES = {
 		defaultGroup: file =>
 			file.endsWith( ".glb" ) ? "game-models" : file.endsWith( ".png" ) ? imagePackGroup( file ) : "game-data",
 		async produce() {
-			await buildDropModelAssets( { skipTextures: true } );
+			await buildDropModelAssets();
 			const icons = await buildPetItemIcons();
 			buildMissionPresentationAsset();
 			const names = "/assets/text/textdataname.en.json";
@@ -435,21 +479,13 @@ export const LOOSE_FAMILIES = {
 			completeItemText( catalog.entries );
 			await writeJsonIfChanged( publicFile( names ), catalog );
 			const manifest = "/assets/itemdrop/manifest.json", presentation = "/assets/data/missionPresentation.json";
-			await refreshPrecompressedSidecars( [
-				publicFile( manifest ),
-				publicFile( presentation ),
-				publicFile( names )
-			] );
 			const drops = await readPublicJson( manifest );
 			return {
 				files: [
 					...icons,
 					manifest,
-					manifest + ".gz",
 					presentation,
-					presentation + ".gz",
 					names,
-					names + ".gz",
 					...Object.values( drops.models ).map( row => row.glb )
 				]
 			};
@@ -465,6 +501,12 @@ export const LOOSE_FAMILIES = {
 		label: "Native monster portrait stills",
 		packFolder: "npc",
 		defaultGroup: file => file.endsWith( ".png" ) ? "game-images" : "game-data",
+		// Whether a still must be drawn: the full build publishes its early
+		// pack pass first (produceAllFamilies, resourceBuild.mjs viewerPackPass).
+		async needsViewer() {
+			const { portraitsNeedViewer } = await import( "../char/buildMonsterPortraitAssets.mjs" );
+			return portraitsNeedViewer();
+		},
 		async produce() {
 			const { buildMonsterPortraitAssets } = await import( "../char/buildMonsterPortraitAssets.mjs" );
 			return buildMonsterPortraitAssets();
@@ -482,9 +524,9 @@ export const LOOSE_FAMILIES = {
 			await buildSkillDataAsset();
 			return {
 				files: [
-					"/assets/data/skillData.json.gz",
-					"/assets/data/skillAudioData.json.gz",
-					"/assets/data/characterActionData.json.gz"
+					"/assets/data/skillData.json",
+					"/assets/data/skillAudioData.json",
+					"/assets/data/characterActionData.json"
 				]
 			};
 		}
@@ -504,15 +546,13 @@ export const LOOSE_FAMILIES = {
 		kind: "refresh",
 		label: "effect resources",
 		packFolder: "effects",
-		defaultGroup: file => file.endsWith( ".gz" ) ? "game-data" : imagePackGroup( file ),
+		defaultGroup: file => /\.(?:gz|json)$/.test( file ) ? "game-data" : imagePackGroup( file ),
 		async produce() {
-			const catalog = await readPublicJson( "/assets/effects/programs.json" );
 			const records = await packedJson( [
 				"/assets/skill/effectRecords.json",
-				"/assets/skill/namedEffectRecords.json",
-				"/assets/effects/programs.json"
+				"/assets/skill/namedEffectRecords.json"
 			] );
-			return { files: [ ...records, ...new Set( Object.values( catalog.textures ) ) ] };
+			return { files: [ ...records, ...await effectProgramFiles() ] };
 		}
 	},
 	// The renderer's terrain dependency must be published, not merely present in
@@ -571,20 +611,17 @@ export const LOOSE_FAMILIES = {
 			return { files: [ ...new Set( catalog.rows.map( row => row.publicPath ) ) ] };
 		}
 	},
-	// scripts/tools/refresh_native_window_images.py re-decodes the window DDJ
-	// families whose RGB16 payloads the generic converter cannot express and
-	// prints the public paths it wrote.
+	// The window DDJ families whose RGB16 payloads the native window code
+	// draws, published from the archives with the retail bit replication.
 	"native-window": {
 		kind: "refresh",
 		label: "native RGB16 window textures",
 		packFolder: "native-window",
 		defaultGroup: "native-ui",
 		async produce() {
-			const output = execFileSync( pythonExecutable(), [ NATIVE_WINDOW_SCRIPT ], {
-				encoding: "utf8",
-				env: process.env
-			} );
-			return { files: JSON.parse( output ) };
+			const files = [];
+			for ( const family of NATIVE_WINDOW_FAMILIES ) files.push( ...(await nativeWindowImages( family )) );
+			return { files };
 		}
 	},
 	// The party member status icons, the fortress markers and the party control
@@ -603,11 +640,9 @@ export const LOOSE_FAMILIES = {
 		packFolder: "quick-status",
 		async produce() {
 			const files = [];
-			for ( const kind of [ "hp", "mp" ] ) {
-				files.push(
-					await publishConvertedImage( `/assets/images/Media_extracted/interface/ifcommon/quick_${kind}.png` )
-				);
-			}
+			files.push(
+				...await publishImages( [ "interface/ifcommon/quick_hp.ddj", "interface/ifcommon/quick_mp.ddj" ] )
+			);
 			const sound = await buildAlarmSoundResource();
 			return {
 				files: [ ...files, sound ],
@@ -674,7 +709,7 @@ export const LOOSE_FAMILIES = {
 	},
 	// CIFWorldMap_InitPageResources 576bd0 acquires its five marker sprites by
 	// literal path, so neither resinfo\ifworldmap.txt nor the data-driven
-	// worldmap_*.txt closure (refresh_world_map_asset_packs.mjs) reaches them.
+	// worldmap_*.txt closure (assetCommands.mjs world-map) reaches them.
 	"world-map-markers": {
 		kind: "refresh",
 		label: "native world-map marker textures",
@@ -701,14 +736,22 @@ export const LOOSE_FAMILIES = {
 			return group;
 		},
 		async produce() {
-			await buildDungeonResourceManifest();
-			const providerFile = publicFile( DUNGEON_RESOURCE_PUBLIC_PATH );
-			const provider = JSON.parse( await readFile( providerFile, "utf8" ) );
-			const result = await buildDungeonWorlds( provider );
-			const worlds = [ providerFile, ...result.files ];
-			await refreshPrecompressedSidecars( worlds, { onlyWhenStale: true, ...WORLD_SIDECAR_LEVELS } );
+			const store = await openStore();
+			let result;
+			try {
+				result = await publishDungeonWorlds( store );
+			} finally {
+				await store.shutdown();
+			}
+			// The region bundles are their .json.gz alone (gzip-primary);
+			// the manifest packs from its raw file.
+			const manifest = toPublic( result.manifestFile );
 			return {
-				files: [ ...worlds.map( toPublic ).flatMap( name => [ name, name + ".gz" ] ), ...result.textures ],
+				files: [
+					manifest,
+					...result.files.map( file => toPublic( file ) + ".gz" ),
+					...result.textures
+				],
 				note: `(${result.files.length} regions, ${result.textures.length} textures)`
 			};
 		}
@@ -767,7 +810,7 @@ export const LOOSE_FAMILIES = {
 			const catalog = JSON.parse(
 				readFileSync( publicFile( "/assets/data/mission-dungeon-minimap.json" ), "utf8" )
 			);
-			const packed = new Set( index.assets.map( row => row.path.toLowerCase() ) );
+			const packed = new Set( indexedPaths( index ).map( path => path.toLowerCase() ) );
 			const missing = catalog.tilePaths.filter( tile => !packed.has( tile.toLowerCase() ) );
 			if ( missing.length > 0 ) throw new Error( `Retail minimap tile missing from publication: ${missing[0]}` );
 			return output.files;
@@ -786,7 +829,19 @@ export const LOOSE_FAMILIES = {
 			return { files: [ ...await packedJson( [ "/assets/data/fortressMap.json" ] ), ...icons.copiedImages ] };
 		}
 	},
-	// build-skill-ui.py projects the skill window data into assets/data/skillUi.json,
+	// Port-only, not native: the world map's unique nests (the Experimental
+	// unique spawn signs; their image is the minimap's mm_sign_unique).
+	"unique-nests": {
+		kind: "refresh",
+		label: "world map unique nests",
+		packFolder: "unique-nests",
+		defaultGroup: "game-data",
+		async produce() {
+			await buildUniqueNestsAsset();
+			return { files: await packedJson( [ "/assets/data/uniqueNests.json" ] ) };
+		}
+	},
+	// build_skill_ui.py projects the skill window data into assets/data/skillUi.json,
 	// packed beside the skill mastery data it is read with.
 	"skill-ui": {
 		kind: "publish",
@@ -833,26 +888,19 @@ export const LOOSE_FAMILIES = {
 		},
 		packFiles: ( output, index ) => packedRepresentations( index, output.files )
 	},
-	// The NPC models that play the rain event (skilleffect.txt) flagged in the NPC
-	// manifest, and the weather sounds; a new weather sound joins game-audio.
+	// The weather sounds; a new weather sound joins game-audio. The NPC models
+	// that play the rain event are flagged by the npc lane, which owns the NPC
+	// manifest (buildNpcModelAssets.mjs eventRain, with the base-codename
+	// fallback). This family rewrote that manifest after it, without the
+	// fallback, and a replayed npc lane then failed the publication commit
+	// (the e96205dab release staging).
 	"weather-assets": {
 		kind: "publish",
-		label: "NPC rain-event flags and weather sounds",
+		label: "weather sounds",
 		packFolder: "weather",
 		defaultGroup: file => file.endsWith( ".wav" ) ? "game-audio" : undefined,
 		async produce() {
-			const flags = parseWeatherEvents(
-				await readFile( path.join( retailTextdataRoot, "skilleffect.txt" ), "utf16le" )
-			);
-			const npcPath = publicFile( "/assets/npc/manifest.json" );
-			const npc = JSON.parse( await readFile( npcPath, "utf8" ) );
-			for ( const row of Object.values( npc.models ) ) row.eventRain = flags.get( row.codename ) ?? false;
-			await publishBytesAtomically( npcPath, Buffer.from( JSON.stringify( npc ) ), {
-				logLabel: "weather event metadata"
-			} );
-			await refreshPrecompressedSidecars( [ npcPath ], { onlyWhenStale: true } );
-			const sounds = await buildWeatherSoundResources();
-			return { files: [ "/assets/npc/manifest.json.gz", ...sounds ] };
+			return { files: await buildWeatherSoundResources() };
 		}
 	}
 };
@@ -866,20 +914,78 @@ recorded as its own ledger owner (family-<name>), after the builders whose
 outputs the families extend and before the pack tail, which packs their
 files with everything else. One full build therefore makes a complete
 tree; `pnpm assets publish <family>` reruns one family for iteration.
+context.ensureViewerPacks is the build's early pack pass: a family whose
+needsViewer() answers true gets it first, asked here between families and
+outside every family's publication, so the packs it writes stay the
+resource build's claims (a pass inside a family's withPublication would
+claim the packs for that family). The check runs after the families
+before it, which patch the viewer's manifests (pet-loot). A family's note
+(what it drew, reused or skipped) is printed with its time: the
+portraits' "N rendered" was computed and dropped before (#5204).
+seams replaces the family table and the publication runner (tests).
 ================
 */
-export async function produceAllFamilies( log = console.log ) {
+export async function produceAllFamilies( log = console.log, context = {}, seams = {} ) {
+	const { families = LOOSE_FAMILIES, publish = withPublication } = seams;
 	const results = [];
-	for ( const [name, family] of Object.entries( LOOSE_FAMILIES ) ) {
+	for ( const [name, family] of Object.entries( families ) ) {
 		const startedAt = performance.now();
-		const output = await withPublication( `family-${name}`, async () => {
+		if ( family.needsViewer && context.ensureViewerPacks && await family.needsViewer() ) {
+			await context.ensureViewerPacks();
+		}
+		const output = await publish( `family-${name}`, async () => {
 			const produced = await family.produce( new Set() );
 			claimPublicPaths( produced.files );
 			return produced;
 		} );
 		const seconds = ((performance.now() - startedAt) / 1000).toFixed( 1 );
-		log( `[families] ${name}: ${output.files.length} file(s) in ${seconds}s` );
+		const note = output.note ? ` - ${output.note}` : "";
+		log( `[families] ${name}: ${output.files.length} file(s) in ${seconds}s${note}` );
 		results.push( { name, files: output.files.length } );
 	}
 	return results;
+}
+
+/*
+================
+nativeWindowImages
+
+One window family's published images: its RGB16 art an earlier publisher
+laid, and every control the native code creates outside resinfo.
+================
+*/
+async function nativeWindowImages( family ) {
+	const tree = buildGameTree();
+	const folder = family === "icon" ? "Media/icon" : `Media/interface/${family}`;
+	const published = [];
+	for ( const gamePath of tree.files( folder ).filter( name => /\.ddj$/i.test( name ) ) ) {
+		const stem = path.basename( gamePath, path.extname( gamePath ) );
+		if ( family === "icon" && !NATIVE_WINDOW_ICONS.includes( stem ) ) continue;
+		const publicPath = `/assets/images/Media_extracted/${
+			gamePath.slice( "Media/".length ).replace( /\.ddj$/i, NATIVE_IMAGE_SUFFIX )
+		}`;
+		const dynamic = NATIVE_WINDOW_DYNAMIC_FAMILIES.includes( family ) ||
+			stem.startsWith( NATIVE_WINDOW_DYNAMIC_PREFIX );
+		if ( !dynamic && !(existsSync( path.join( publicRoot, publicPath ) ) && isRgb16( tree.read( gamePath ) )) ) {
+			continue;
+		}
+		published.push( await publishClientImage( publicPath ) );
+	}
+	return published;
+}
+
+/*
+================
+isRgb16
+
+Whether a DDJ holds A1R5G5B5 or R5G6B5 pixels.
+================
+*/
+function isRgb16( ddj ) {
+	const bytes = Buffer.from( ddj );
+	if ( bytes.readUInt32LE( DDJ_DDS_OFFSET + DDS_PIXEL_FLAGS_OFFSET ) & DDPF_FOURCC ) return false;
+	if ( bytes.readUInt32LE( DDJ_DDS_OFFSET + DDS_BIT_COUNT_OFFSET ) !== 16 ) return false;
+	const red = bytes.readUInt32LE( DDJ_DDS_OFFSET + DDS_RED_MASK_OFFSET );
+	const alpha = bytes.readUInt32LE( DDJ_DDS_OFFSET + DDS_ALPHA_MASK_OFFSET );
+	return RGB16_LAYOUTS.some( ( [layoutRed, layoutAlpha] ) => red === layoutRed && alpha === layoutAlpha );
 }

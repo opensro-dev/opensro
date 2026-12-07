@@ -6,6 +6,7 @@ petbond_test.go - Guardian recovery, tier gates, shared budget and admission
 package action
 
 import (
+	"encoding/binary"
 	"testing"
 	"time"
 
@@ -82,7 +83,7 @@ func TestGuardianSharingTiersBudgetAndParty(t *testing.T) {
 			c.MissionInventory = nil
 			rt.AttackPetExpansion = true
 			skill := learnPetBook(t, c, 24+tier)
-			c.ActiveCOS.Training.Levels[skill.Index()] = 10
+			c.ActiveCOS.Training.Levels[skill.Index()] = skill.MaxLevel
 			near := nearbyCharacter(rt, c, 21, "bond-near", 50)
 			near.ActiveCOS = nil
 			rt.BindPetSession(testDivision, near, 2)
@@ -104,8 +105,12 @@ func TestGuardianSharingTiersBudgetAndParty(t *testing.T) {
 			if damage != 100-uint32(tier)*10 {
 				t.Fatal("transfer percent", damage)
 			}
-			if len(rt.commitPetBond(plan)) != 2 || c.ActiveCOS.CurrentHP != oldHP-(100-damage) {
+			frames := rt.commitPetBond(plan)
+			if len(frames) != 2 || c.ActiveCOS.CurrentHP != oldHP-(100-damage) {
 				t.Fatal("bear did not pay transfer")
+			}
+			if len(frames[1].Payload) != 13 || binary.LittleEndian.Uint32(frames[1].Payload[9:]) != 100-damage {
+				t.Fatal("wrong paid damage feedback")
 			}
 			if len(rt.commitPetBond(plan)) != 0 {
 				t.Fatal("duplicate debit")
@@ -159,7 +164,7 @@ func TestGuardianPartyRevivalAndLevelLimit(t *testing.T) {
 			c.MissionInventory = nil
 			rt.AttackPetExpansion = true
 			learnPetBook(t, c, 24+tier)
-			near := nearbyCharacter(rt, c, 21, "bond-near", 50)
+			near := nearbyCharacter(rt, c, 21, "bond-near", 300)
 			near.ActiveCOS = nil
 			rt.BindPetSession(testDivision, near, 2)
 			rt.RewardParties = func(string) []RewardParty {
@@ -246,7 +251,7 @@ func TestGuardianPartyRevivalRoutingAndOfferDrop(t *testing.T) {
 	c.MissionInventory = nil
 	rt.AttackPetExpansion = true
 	learnPetBook(t, c, 27)
-	near := nearbyCharacter(rt, c, 21, "bond-near", 50)
+	near := nearbyCharacter(rt, c, 21, "bond-near", 300)
 	near.ActiveCOS = nil
 	rt.BindPetSession(testDivision, near, 2)
 	rt.RewardParties = func(string) []RewardParty {
@@ -319,7 +324,12 @@ func TestGuardianMonsterDamageAndFatalPublication(t *testing.T) {
 				if *c.CurrentHP != 0 {
 					t.Fatal("fatal fixture did not die")
 				}
-				clock.now = clock.now.Add(time.Second)
+				clock.now = clock.now.Add(4999 * time.Millisecond)
+				rt.TickHook()(clock.NowMs())
+				if *c.CurrentHP != 0 {
+					t.Fatal("guardian revived before five seconds")
+				}
+				clock.now = clock.now.Add(time.Millisecond)
 				if len(rt.TickHook()(clock.NowMs())) == 0 || *c.CurrentHP == 0 {
 					t.Fatal("real monster death did not auto-revive")
 				}
@@ -349,7 +359,7 @@ func TestGuardianWaitsThroughDeadOwnerTicks(t *testing.T) {
 		t.Fatal("revived before cooldown")
 	}
 	state := rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID)
-	if state.follower == nil {
+	if state.mover.AnyFollower() == nil {
 		t.Fatal("living guardian lost its stationary anchor while owner awaited revival")
 	}
 	clock.now = clock.now.Add(2 * time.Second)

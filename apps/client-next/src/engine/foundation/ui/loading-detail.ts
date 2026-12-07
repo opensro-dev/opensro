@@ -42,7 +42,9 @@ function packGroupName( group: string ): string {
 			return "game data";
 		case "game-images":
 		case "ui-icons":
-			// The image families share game-images' player-facing line.
+		case "v1696-interface":
+			// The image families (and the v1.696 interface option's own
+			// art and layouts, #5148) share game-images' player-facing line.
 			return "interface images";
 		case "map-tiles":
 			return "map pages";

@@ -9,15 +9,16 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { goldDropModels } from "../helpers/gold-drop-models.mjs";
+import { entity, fixture, model } from "../helpers/presentation-fixture.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { publicRoot } from "../../../../scripts/build/world/paths.mjs";
+import { readPublishedAssetBytes, readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 /*
 ================
 load
@@ -27,53 +28,43 @@ async function load( entry ) {
 	return import( sourceFileUrl( entry ).href );
 }
 const { createCharacterPresentation } = await load( "src/engine/runtime/characters/characters.ts" );
-const { createCharacters } = await load( "src/engine/runtime/renderer/characters/characters.ts" );
+const { createCharacters, BATCH_IDLE_PREPARES } = await load( "src/engine/runtime/renderer/characters/characters.ts" );
+const { createModelMaterialClocks } = await load( "src/engine/foundation/animation/model-material-clock.ts" );
 const { createPresentationRandom } = await load( "src/engine/runtime/random/random.ts" );
-const identity = () => new Float32Array( [ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 ] );
+// The mall balloons' codename family (avatar-socket.ts BALLOON_CODENAME_PREFIX).
+const BALLOON_CODE_PREFIX = "ITEM_MALL_BALLOON_";
+let publishedRosterValue, publishedItemsValue;
 /*
 ================
-model
+publishedRoster
 
-A minimal decoded character source; positionFloats sizes its geometry so a
-test can charge the residency byte budget. It carries Bip01 Neck and
-Bip01 Neck1, the wearer sockets shoulder garments' private branches link
-under.
+The published character roster, read and parsed once per process: a
+dozen tests admit the same 5 MB catalog, and re-reading and re-parsing
+it per test was seconds of this file's wall time (#2924). Tests only
+read the result and the presentation only ever receives re-encoded
+bytes, so sharing the parsed object cannot leak state between tests.
 ================
 */
-function model( positionFloats = 9 ) {
-	return {
-		nodes: [
-			{ name: "root", parent: -1, translation: [ 0, 0, 0 ], rotation: [ 0, 0, 0, 1 ], scale: [ 1, 1, 1 ] },
-			{ name: "Bip01 Neck", parent: 0, translation: [ 0, 140, 0 ], rotation: [ 0, 0, 0, 1 ], scale: [ 1, 1, 1 ] },
-			{ name: "Bip01 Neck1", parent: 1, translation: [ 0, 10, 0 ], rotation: [ 0, 0, 0, 1 ], scale: [ 1, 1, 1 ] }
-		],
-		clips: [ "stand", "walk", "run", "pick", "death" ].map( name => ({ name, duration: 1, channels: [] }) ),
-		images: [],
-		primitives: [ {
-			name: "mesh",
-			node: 0,
-			joints: [ 0 ],
-			inverseBind: identity(),
-			image: -1,
-			geometry: {
-				positions: new Float32Array( positionFloats ),
-				indices: new Uint32Array( [ 0, 1, 2 ] ),
-				transform: identity()
-			}
-		} ]
-	};
+function publishedRoster() {
+	publishedRosterValue ??= JSON.parse(
+		readFileSync( path.join( publicRoot, "assets/char/roster.json" ), "utf8" )
+	);
+	return publishedRosterValue;
 }
-const entity = ( gid, extra = {} ) => ({
-	gid,
-	refObjId: gid,
-	regionId: 1,
-	x: 10,
-	y: 20,
-	z: 30,
-	heading: 16384,
-	movementMode: 2,
-	...extra
-});
+/*
+================
+publishedItems
+
+The published item presentation rows, parsed once per process on the
+same terms as publishedRoster.
+================
+*/
+function publishedItems() {
+	publishedItemsValue ??= JSON.parse(
+		readFileSync( path.join( publicRoot, "assets/data/missionPresentation.json" ), "utf8" )
+	).itemsByRefObjId;
+	return publishedItemsValue;
+}
 
 test("BSR particles cross real manifest admission for drops and NPCs and follow holder lifetime", () => {
 	const modifiers = [ {
@@ -134,7 +125,7 @@ test("BSR particles cross real manifest admission for drops and NPCs and follow 
 	}
 });
 
-test("spawned characters fade in over two seconds and NPCs appear at once", () => {
+test("spawned monsters fade in over two seconds; players, COS and NPCs appear at once", () => {
 	const f = fixture();
 	f.warm();
 	const alpha = ( kind, at ) => {
@@ -152,6 +143,17 @@ test("spawned characters fade in over two seconds and NPCs appear at once", () =
 	f.presentation.receiveLifecycle( [ { kind: "spawn", entity: entity( 1, { kind: "npc" } ) } ] );
 	// 86EE85 clears the NPC's spawn-fade flag.
 	assert.equal( alpha( "npc", 4 ), 1 );
+	// The factory clears the same flag for CHAR_ and COS_ creations
+	// (CICharactor_SetSpawnFadeEnabled(result, 0), 0x4CD624): a peer or a
+	// COS is opaque on the first frame it is drawn, so the spawn/despawn
+	// churn of interest range around a moving viewer never ghosts it
+	// (#3217).
+	for ( const [kind, at] of [ [ "player", 5 ], [ "cos", 6 ] ] ) {
+		f.presentation.receiveLifecycle( [ { kind: "despawn", gid: 1 } ] );
+		f.step( [], at - .5 );
+		f.presentation.receiveLifecycle( [ { kind: "spawn", entity: entity( 1, { kind } ) } ] );
+		assert.equal( alpha( kind, at ), 1, kind + " is opaque on its first drawn frame" );
+	}
 	f.dispose();
 });
 
@@ -355,462 +357,6 @@ test("a rider whose vehicle is still loading stands until the vehicle draws (BUG
 	assert.equal( f.presentation.error(), null );
 	f.dispose();
 });
-/*
-================
-fixture
-================
-*/
-function fixture(
-	effectCatalog = {},
-	modelCount = 2,
-	drops = false,
-	eventRain = false,
-	postures = false,
-	idles = false,
-	gear = false,
-	audio = false,
-	host = false,
-	reference = false,
-	modifiers = undefined,
-	animationAudio = undefined,
-	animationBindings = undefined,
-	stageModels = {},
-	metadataAdmission = {},
-	options = {}
-) {
-	const characters = createCharacters(),
-		pending = new Map(),
-		requests = [],
-		assemblies = [],
-		played = [],
-		failures = new Set();
-	let next = 0, actors = [], instances = [], released = 0;
-	const footprints = [];
-	const assets = {
-		available: () => 4,
-		/*
-		================
-		request
-		================
-		*/
-		request( url, limit, decode ) {
-			const id = ++next;
-			pending.set( id, { url, decode } );
-			requests.push( { url, decode } );
-			return id;
-		},
-		/*
-		================
-		cancel
-		================
-		*/
-		cancel( id ) {
-			pending.delete( id );
-		},
-		/*
-		================
-		take
-		================
-		*/
-		take( id ) {
-			const job = pending.get( id );
-			if ( !job || metadataAdmission.blockedPaths?.has( job.url ) ) return null;
-			if ( metadataAdmission.failOnce && job.url.endsWith( "/data/characterActionData.json" ) ) {
-				metadataAdmission.failOnce = false;
-				pending.delete( id );
-				return { kind: "error", error: "Metadata temporarily unavailable" };
-			}
-			if ( metadataAdmission.pending && job.url.endsWith( "/data/characterActionData.json" ) ) return null;
-			pending.delete( id );
-			if ( metadataAdmission.appearance ) {
-				const value = job.url.endsWith( "/char/roster.json" ) ?
-					metadataAdmission.appearance.roster :
-					job.url.endsWith( "/data/missionPresentation.json" ) ?
-					{ itemsByRefObjId: metadataAdmission.appearance.items } :
-					undefined;
-				if ( value ) {
-					return { kind: "bytes", buffer: new TextEncoder().encode( JSON.stringify( value ) ).buffer };
-				}
-			}
-			if ( failures.has( job.url ) ) return { kind: "error", error: "Unavailable " + job.url };
-			if ( options.boothModels && job.url.endsWith( "/npc/manifest.json" ) ) {
-				return {
-					kind: "bytes",
-					buffer:
-						new TextEncoder().encode( JSON.stringify( { models: {}, boothModels: options.boothModels } ) )
-							.buffer
-				};
-			}
-			if ( gear && job.url.endsWith( "/char/roster.json" ) ) {
-				return {
-					kind: "bytes",
-					buffer: new TextEncoder().encode( JSON.stringify( {
-						models: [],
-						dress: {
-							equipment: {
-								100: { slot: 6, bodies: { "": { glb: "/assets/sword.glb", parts: [ "mesh" ] } } },
-								101: { slot: 7, bodies: { "": { glb: "/assets/shield.glb", parts: [ "mesh" ] } } }
-							}
-						}
-					} ) ).buffer
-				};
-			}
-			if ( gear && job.url.endsWith( "/data/missionPresentation.json" ) ) {
-				return {
-					kind: "bytes",
-					buffer: new TextEncoder().encode(
-						JSON.stringify( {
-							itemsByRefObjId: {
-								100: { codename: "ITEM_CH_SWORD_01" },
-								101: { codename: "ITEM_CH_SHIELD_01" }
-							}
-						} )
-					).buffer
-				};
-			}
-			if ( metadataAdmission.rows && job.url.endsWith( "/data/characterActionData.json" ) ) {
-				return {
-					kind: "bytes",
-					buffer: new TextEncoder().encode(
-						JSON.stringify( { characterActionEffectRows: metadataAdmission.rows } )
-					).buffer
-				};
-			}
-			if ( reference && job.url.endsWith( "/data/characterActionData.json" ) ) {
-				const data = JSON.parse(
-					readFileSync( path.join( publicRoot, "assets/data/characterActionData.json" ), "utf8" )
-				);
-				data.effectAppearanceStores = [ [ 2 ], [ 2 ] ];
-				return { kind: "bytes", buffer: new TextEncoder().encode( JSON.stringify( data ) ).buffer };
-			}
-			if ( audio && job.url.endsWith( "/data/skillAudioData.json" ) ) {
-				return {
-					kind: "bytes",
-					buffer: new TextEncoder().encode(
-						JSON.stringify( { skillAudioRows: [ "7\t0\tSKILL_TEST_01\tSKILL_TEST" ] } )
-					).buffer
-				};
-			}
-			if ( animationAudio && job.url.endsWith( "/audio/effectsound.json" ) ) {
-				return {
-					kind: "bytes",
-					buffer: new TextEncoder().encode( JSON.stringify( { rules: animationAudio.rules } ) ).buffer
-				};
-			}
-			if ( audio && job.url.endsWith( "/audio/effectsound.json" ) ) {
-				return {
-					kind: "bytes",
-					buffer: new TextEncoder().encode(
-						JSON.stringify( {
-							rules: [ {
-								object: "PLAYER",
-								handle: "SND_ACTIVATE",
-								skillId: "SKILL_TEST",
-								event1: "-",
-								publicPath: "/assets/audio/activate.wav"
-							} ]
-						} )
-					).buffer
-				};
-			}
-			if (
-				job.url.endsWith( "/anim/manifest.json" ) || job.url.endsWith( "/data/skillAudioData.json" ) ||
-				job.url.endsWith( "/data/characterActionData.json" )
-			) {
-				return { kind: "bytes", buffer: new TextEncoder().encode( JSON.stringify( { models: {} } ) ).buffer };
-			}
-			if ( job.url.endsWith( "/itemdrop/manifest.json" ) ) {
-				return {
-					kind: "bytes",
-					buffer: new TextEncoder().encode( JSON.stringify( {
-						format: "sro-mission-itemdrop-models",
-						models: metadataAdmission.dropModels ?? {
-							...goldDropModels(),
-							...(drops ?
-								{
-									"item/drop.bsr": {
-										glb: "/assets/itemdrop/drop.glb",
-										clips: [ "stand" ],
-										clipLoop: false,
-										particleModifiers: modifiers
-									}
-								} :
-								{})
-						}
-					} ) ).buffer
-				};
-			}
-			if ( drops && job.url.endsWith( "/data/missionPresentation.json" ) ) {
-				return {
-					kind: "bytes",
-					buffer: new TextEncoder().encode(
-						JSON.stringify( {
-							itemsByRefObjId: { 1: { codename: "ITEM_GOLD", dropModelPath: "item/drop.bsr" } }
-						} )
-					).buffer
-				};
-			}
-			if ( job.decode === "effects" ) return { kind: "effects", catalog: effectCatalog };
-			if ( job.url.endsWith( "/skillfx/manifest.json" ) ) {
-				return {
-					kind: "bytes",
-					buffer: new TextEncoder().encode(
-						JSON.stringify( { format: "sro-skill-stage-models", models: stageModels } )
-					).buffer
-				};
-			}
-			if ( job.decode === "character" || job.decode === "effect" ) {
-				const value = model( options.sourceFloats );
-				for ( const name of options.extraClips ?? [] ) value.clips.push( { name, duration: 1, channels: [] } );
-				for ( const name of metadataAdmission.appearance?.extraClips ?? [] ) {
-					value.clips.push( { name, duration: 1, channels: [] } );
-				}
-				for ( const clip of value.clips ) clip.duration = options.clipDurations?.[clip.name] ?? clip.duration;
-				if ( metadataAdmission.appearance?.overrideTest ) {
-					value.clips.push( { name: "native:avatar_wing:7", duration: 1, channels: [] } );
-				}
-				if ( host ) value.clips.push( { name: "attached-default-188", duration: 1, channels: [] } );
-				if ( idles ) {
-					value.clips.push(
-						...[ "idle122", "idle61", "idle81" ].map( name => ({ name, duration: 1, channels: [] }) )
-					);
-				}
-				if ( postures ) {
-					value.clips.push(
-						...[
-							"charselect-state13",
-							"charselect-state14",
-							"charselect-state15",
-							"deathloop",
-							"down",
-							"downwait",
-							"downdamage",
-							"wakeup",
-							"deathquick",
-							"emote0",
-							"emote2",
-							"emote6"
-						].map( name => ({ name, duration: 1, channels: [] }) )
-					);
-				}
-				if ( job.url.endsWith( "interface_lizard.glb" ) ) {
-					value.clips.push( { name: "move", duration: 1, channels: [] } );
-				}
-				if ( job.decode === "effect" ) value.clips.push( { name: "effect", duration: 1, channels: [] } );
-				return { kind: "character", model: value, images: [] };
-			}
-			return {
-				kind: "bytes",
-				buffer: new TextEncoder().encode( JSON.stringify( {
-					recoveryByCodename: postures ? { NPC_1: 2000, NPC_2: 2000 } : undefined,
-					models: [
-						...(options.rides ?? []),
-						...Array.from( { length: modelCount }, ( _, i ) => i + 1 ).map( refObjId => ({
-							refObjId,
-							eventRain,
-							codename: metadataAdmission.appearance?.roster.models.find( r =>
-								r.refObjId === refObjId
-							)?.codename ?? "NPC_" + refObjId,
-							particleModifiers: drops ? undefined : modifiers,
-							modifierSets: modifiers?.map( m => ({
-								kind: m.kind,
-								stateId: m.stateId,
-								animationSetName: m.animationSetName,
-								count: 1,
-								firstBaseWord4: m.baseWords?.[4] ?? 0
-							}) ),
-							animationBindings,
-							glb: `/assets/${refObjId}.glb`,
-							animationStates: metadataAdmission.appearance?.roster.models.find( r =>
-								r.refObjId === refObjId
-							)?.animationStates ?? animationAudio?.states ?? (host ?
-								{
-									"attached-default-188": {
-										loop: true,
-										durationMs: 1000,
-										soundEvents: [],
-										trackEvents: [],
-										timeWarpCurve: { scale: 0, records: [] }
-									}
-								} :
-								undefined),
-							clips: [
-								"stand",
-								"walk",
-								"run",
-								"pick",
-								"death",
-								...(metadataAdmission.appearance?.overrideTest ? [ "native:avatar_wing:7" ] : []),
-								...(metadataAdmission.appearance?.extraClips ?? []),
-								...(host ? [ "attached-default-188" ] : []),
-								...(idles ? [ "idle122", "idle61", "idle81" ] : []),
-								...(postures ?
-									[
-										"charselect-state13",
-										"charselect-state14",
-										"charselect-state15",
-										"deathloop",
-										"down",
-										"downwait",
-										"downdamage",
-										"wakeup",
-										"deathquick",
-										"emote0",
-										"emote2",
-										"emote6"
-									] :
-									[])
-							]
-						}) )
-					]
-				} ) ).buffer
-			};
-		}
-	};
-	const renderer = {
-		/*
-		================
-		setFootprints
-		================
-		*/
-		setFootprints( rows ) {
-			footprints.push( rows );
-		},
-		characterParticleSnapshot: characters.particleSnapshot,
-		characterMatrix: characters.matrix,
-		characterParticleTime: characters.particleTime,
-		presentationNight: () => true,
-		// No listener: rule sounds are not distance-culled in these tests.
-		audioListener: () => null,
-		characterSocket: () => null,
-		setCharacterModel: characters.model,
-		/*
-		================
-		setCharacterAssembly
-		================
-		*/
-		setCharacterAssembly( id, base, parts ) {
-			assemblies.push( { id, base, parts } );
-			characters.assembly( id, base, parts );
-		},
-		retainCharacterModels: characters.retain,
-		/*
-		================
-		setCharacterActors
-		================
-		*/
-		setCharacterActors( value, portraits = [] ) {
-			actors = value;
-			characters.actors( value, portraits );
-		}
-	};
-	const gpu = {
-		/*
-		================
-		upload
-		================
-		*/
-		upload( data ) {
-			instances.push( data.instances.slice() );
-			return {};
-		},
-		/*
-		================
-		updateInstances
-		================
-		*/
-		updateInstances( draw, value ) {
-			instances.push( value.slice() );
-			return draw;
-		},
-		/*
-		================
-		updateBones
-		================
-		*/
-		updateBones() {},
-		/*
-		================
-		release
-		================
-		*/
-		release() {
-			released++;
-		}
-	};
-	const presentation = createCharacterPresentation(
-		assets,
-		renderer,
-		"http://localhost",
-		event => played.push( event ),
-		createPresentationRandom( 1 ),
-		metadataAdmission.surface ?? (() => undefined)
-	);
-	return {
-		footprints,
-		portraitSource: characters.portraitSource,
-		presentation,
-		renderer,
-		requests,
-		assemblies,
-		played,
-		failures,
-		pending,
-		get actors() {
-			return actors;
-		},
-		get instances() {
-			return instances;
-		},
-		get released() {
-			return released;
-		},
-		/*
-		================
-		step
-		================
-		*/
-		/** @param {Record<string, unknown> | null} [gameplay] Partial gameplay fixture for this owner. */
-		step( entities, time, gameplay = null ) {
-			presentation.step( entities, gameplay, time, undefined, options.cameraPitch );
-			return characters.prepare( gpu, {
-				/*
-				================
-				upload
-				================
-				*/
-				upload() {
-					return {};
-				},
-				/*
-				================
-				release
-				================
-				*/
-				release() {}
-			}, 1 );
-		},
-		/*
-		================
-		warm
-		================
-		*/
-		warm() {
-			for ( let t = 0; t < 30 && actors.length === 0; t++ ) this.step( [ entity( 1 ) ], t / 100 );
-			assert.equal( actors.length, 1 );
-			assert.equal( presentation.error(), null );
-		},
-		/*
-		================
-		dispose
-		================
-		*/
-		dispose() {
-			presentation.dispose();
-			characters.dispose( gpu, null );
-		}
-	};
-}
 test("stall state selects motion 80, keeps full height and retires its independently animated booth on close", () => {
 	const role = "native:default:80", bsr = "res/item/china/item/cj_store.bsr";
 	const options = {
@@ -900,6 +446,139 @@ test("stall state selects motion 80, keeps full height and retires its independe
 		assert.equal( f.actors.some( actor => actor.model.startsWith( "booth:" ) ), false );
 		f.presentation.reset();
 		assert.equal( f.actors.length, 0 );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("a rewound frame clock republishes the previous instant on every published clock", () => {
+	// #2561: the host frame clock steps back when animation-frame and
+	// maintenance frames interleave. The presenter owns the contract:
+	// a rewound frame presents the latest reading it has ever seen, so
+	// no published clip or effect clock runs backwards or negative.
+	const role = "native:default:80", bsr = "res/item/china/item/cj_store.bsr";
+	const roster = publishedRoster();
+	const items = publishedItems();
+	const wingId = Number(
+		Object.keys( roster.dress.avatarAuxiliary ).find( id => roster.dress.equipment[id].bodies.CH_M )
+	);
+	assert.ok( wingId > 0, "the roster carries a CH_M auxiliary avatar" );
+	const stage = {
+		phase: "ACT_S",
+		startEvent: 0,
+		move: "MOV_NONE",
+		scripts: [],
+		action: "AT_ONE_FOLLOW",
+		resource: "system/cos_p_gold_pig_etc.efp",
+		count: 1,
+		offset: [ 0, 0, 0 ],
+		life: 60
+	};
+	const f = fixture(
+		{ "-2147483642": { stages: [ stage ] } },
+		2,
+		false,
+		false,
+		false,
+		false,
+		false,
+		false,
+		false,
+		false,
+		undefined,
+		undefined,
+		undefined,
+		{},
+		{
+			appearance: {
+				extraClips: [ role ],
+				items,
+				roster: {
+					models: [
+						{
+							refObjId: 1,
+							codename: "NPC_1",
+							glb: "/assets/1.glb",
+							clips: [ "stand", role ],
+							animationStates: { [role]: { stateId: 80, durationMs: 1000, loop: true } }
+						},
+						{
+							refObjId: 2,
+							codename: "CHAR_CH_MAN_TEST",
+							glb: "/assets/2.glb",
+							clips: [ "stand", "walk", "run" ]
+						}
+					],
+					dress: roster.dress
+				}
+			},
+			rows: [ { codename: "NPC_1", soundProfileName: "NPC_1", heightFactor: 2 } ]
+		},
+		{
+			cameraPitch: 0,
+			extraClips: [ role ],
+			boothModels: { [bsr]: { glb: "/assets/npc/booth.glb", clips: [ "stand" ] } }
+		}
+	);
+	const gameplay = { localGid: 1, inventory: [], vitals: [], casts: [], skills: [], moving: false };
+	const entities = [
+		entity( 1, { kind: "local-player", countryByte9c: 0, appearanceState: [ 1, 0, 0, 0, 0, 0, 4 ] } ),
+		entity( 2, { kind: "player", equipment: [], avatars: [ { refObjId: wingId } ] } )
+	];
+	const clocks = () =>
+		new Map(
+			f.actors.filter( a => typeof a.time === "number" ).map( a => [
+				a.gid,
+				{ time: a.time, layers: (a.layers ?? []).map( layer => layer.time ) }
+			] )
+		);
+	const markers = () => ({
+		pig: f.actors.find( a => a.model.includes( "cos_p_gold_pig_etc" ) ),
+		booth: f.actors.find( a => a.model.startsWith( "booth:" ) ),
+		wing: f.actors.find( a => a.attachment && a.model.includes( "/avatar_aux_" ) )
+	});
+	try {
+		let now = 0;
+		const stepTo = target => {
+			while ( now < target ) {
+				now = Math.min( target, now + .05 );
+				f.step( entities, now, gameplay );
+				assert.equal( f.presentation.error(), null );
+			}
+		};
+		stepTo( 1 );
+		f.presentation.receiveFeedback( [ { kind: "level-up", gid: 1 } ], entities );
+		for ( let i = 0; i < 200 && !(markers().pig && markers().booth && markers().wing); i++ ) {
+			stepTo( now + .05 );
+		}
+		const found = markers();
+		assert.ok( found.pig && found.booth && found.wing, "pig, booth and wing all publish before the rewind" );
+		stepTo( 10 );
+		const ahead = clocks();
+		assert.ok( ahead.get( found.pig.gid ).time > 0, "the pig clock is running" );
+		assert.ok( ahead.get( found.booth.gid ).time > 0, "the booth clock is running" );
+		assert.ok( ahead.get( found.wing.gid ).time > 0, "the wing clock is running" );
+		for ( const rewound of [ 9.5, 9.75 ] ) {
+			f.step( entities, rewound, gameplay );
+			assert.equal( f.presentation.error(), null );
+			const held = clocks();
+			assert.deepEqual( [ ...held.keys() ].sort(), [ ...ahead.keys() ].sort(), "the same actors publish" );
+			for ( const [gid, clock] of held ) {
+				assert.ok( clock.time >= 0, `actor ${gid} never publishes a negative clock` );
+				assert.equal( clock.time, ahead.get( gid ).time, `actor ${gid} republishes the previous instant` );
+				assert.deepEqual(
+					clock.layers,
+					ahead.get( gid ).layers,
+					`actor ${gid} layers republish the previous instant`
+				);
+			}
+		}
+		stepTo( 10.5 );
+		const advanced = clocks();
+		for ( const marker of [ found.pig, found.booth, found.wing ] ) {
+			const delta = advanced.get( marker.gid ).time - ahead.get( marker.gid ).time;
+			assert.ok( Math.abs( delta - .5 ) < 1e-9, `marker ${marker.gid} advances with the caught-up clock` );
+		}
 	} finally {
 		f.dispose();
 	}
@@ -1156,6 +835,15 @@ test("cast WAIT holds the drawn pose when the stop and the cast arrive in one bu
 		}
 	}
 	assert.ok( chainedGroundSeen, "the chained cast's ground effect is presented at the held pose" );
+	// BR-261127-0952-B0CA: a correction that MOVES the actor during a cast
+	// (a unique casting back to back while the server repositions it) ends
+	// the hold. Absorbing it left the Tiger Girl at her old drawn spot until
+	// the hold ended and she jumped metres in one frame.
+	let moved = frame( 140, 1.6, 2, false, 5, 24000 );
+	for ( let step = 1; step <= 60 && Math.abs( moved.x - 140 ) > 0.5; step++ ) {
+		moved = frame( 140, 1.6 + step * 0.05, 2, false, 5, 24000 );
+	}
+	assert.ok( Math.abs( moved.x - 140 ) <= 0.5, `a moving correction mid-cast is followed (${moved.x})` );
 	f.dispose();
 });
 
@@ -1785,6 +1473,8 @@ test("failed model loading permits movement, despawn and a paced successful retr
 	f.failures.add( "http://localhost/assets/1.glb" );
 	f.step( [], 4 );
 	assert.deepEqual( f.actors, [] );
+	// The emptied batches idle, then go (this fixture's renderer clock stands still).
+	for ( let i = 0; i < BATCH_IDLE_PREPARES; i++ ) f.step( [], 4 );
 	assert.ok( f.released > 0 );
 	f.dispose();
 });
@@ -2059,18 +1749,18 @@ test("rejected manifest publishes no rows and repaired retry commits completely"
 		}
 	};
 	const c = createCharacters(),
-		p = createCharacterPresentation(
+		p = createCharacterPresentation( {
 			assets,
-			{
+			renderer: {
 				setCharacterModel: c.model,
 				setCharacterAssembly: c.assembly,
 				setCharacterActors: c.actors,
 				retainCharacterModels: c.retain
 			},
-			"http://localhost",
-			event => played.push( event ),
-			createPresentationRandom( 1 )
-		);
+			origin: "http://localhost",
+			play: event => played.push( event ),
+			random: createPresentationRandom( 1 )
+		} );
 	p.step( [ entity( 1 ), entity( 2 ) ], null, 0 );
 	p.step( [ entity( 1 ), entity( 2 ) ], null, 0.1 );
 	assert.match( p.error(), /animation duration/ );
@@ -2339,7 +2029,7 @@ test("published gecko starts at the walk-on pose, never at the stand pose, acros
 		{ createCharacterPose } = await load( "src/engine/foundation/animation/animation-pose.ts" ),
 		{ oneShotLayers } = await load( "src/engine/foundation/animation/one-shot-layers.ts" );
 	const decoder = createModelDecoder(),
-		bytes = await readFile( CLIENT_PUBLIC_ROOT + "/assets/character-select/interface_lizard.glb" ),
+		bytes = await readPublishedAssetBytes( "/assets/character-select/interface_lizard.glb" ),
 		m = decoder.character( decoder.decode( bytes ) ),
 		pose = createCharacterPose( m ),
 		reference = createCharacterPose( m ),
@@ -2368,7 +2058,7 @@ test("customization prepares both genders and swaps every figure without a new r
 	const { initialCreation, creationLoadout, creationRange } = await load(
 		"src/engine/foundation/ui/character-create.ts"
 	);
-	const roster = readFileSync( CLIENT_PUBLIC_ROOT + "/assets/char/roster.json" ),
+	const roster = readPublishedAssetBytesSync( "/assets/char/roster.json" ),
 		pending = new Map(),
 		requests = [];
 	let serial = 0, allow = false, actors = [];
@@ -2437,13 +2127,13 @@ test("customization prepares both genders and swaps every figure without a new r
 			actors = value;
 		}
 	};
-	const owner = createCharacterPresentation(
+	const owner = createCharacterPresentation( {
 			assets,
 			renderer,
-			"http://localhost",
-			event => played.push( event ),
-			createPresentationRandom( 1 )
-		),
+			origin: "http://localhost",
+			play: event => played.push( event ),
+			random: createPresentationRandom( 1 )
+		} ),
 		selection = initialCreation( 0, 0 );
 	const step = () => owner.step( [], null, 1, undefined, 0, undefined, { selection, yaw: 0, protectorFloor: 0 } );
 	step();
@@ -2457,7 +2147,9 @@ test("customization prepares both genders and swaps every figure without a new r
 	const { createItemCodenameIndex } = await load( "src/engine/foundation/animation/equipment-appearance.ts" );
 	const itemIds = createItemCodenameIndex( JSON.parse( roster.toString( "utf8" ) ).dress );
 	// No protector: the ownerless preview wears the native default clothing.
-	const defaultClothing = ':["clothes_BA","clothes_LA"]';
+	// The trailing :0 is the wear key's enchant-sparks flag (#3145): this
+	// fake renderer has no such answer, so the preview dresses native.
+	const defaultClothing = ':["clothes_BA","clothes_LA"]:0';
 	for ( const gender of [ 0, 1, 0 ] ) {
 		for ( let figure = 1; figure <= 13; figure++ ) {
 			Object.assign( selection, { gender, figure } );
@@ -2581,6 +2273,30 @@ test("wire despawn retires identity immediately but preserves the final rendered
 	assert.ok( Math.abs( f.actors[0].opacity - .5 ) < 1e-7 );
 	f.step( [], 2.81 );
 	assert.equal( f.actors.length, 0 );
+	f.dispose();
+});
+test("a vanishing monster (MOB_AUTOMOB) leaves no fading copy when it despawns", () => {
+	// CIGIDObject_Despawn 0x852848 fades an exact CICMonster with +0x774
+	// set over 0 s; every other despawn keeps the 1.5 s copy (above).
+	const f = fixture();
+	f.warm();
+	const vanisher = entity( 1, { kind: "monster", vanishes: true } );
+	f.presentation.receiveLifecycle( [ { kind: "spawn", entity: vanisher } ] );
+	f.step( [ vanisher ], 1 );
+	f.step( [ vanisher ], 4 );
+	assert.equal( f.actors.length, 1 );
+	f.presentation.receiveLifecycle( [ { kind: "despawn", gid: 1 } ] );
+	f.step( [], 4.1 );
+	assert.equal( f.actors.length, 0, "the body is gone on the next frame" );
+	// A plain monster spawned under the same gid fades again.
+	const plain = entity( 1, { kind: "monster" } );
+	f.presentation.receiveLifecycle( [ { kind: "spawn", entity: plain } ] );
+	f.step( [ plain ], 5 );
+	f.step( [ plain ], 8 );
+	f.presentation.receiveLifecycle( [ { kind: "despawn", gid: 1 } ] );
+	f.step( [], 8.1 );
+	assert.equal( f.actors.length, 1 );
+	assert.ok( f.actors[0].gid < 0, "the plain monster keeps its fading copy" );
 	f.dispose();
 });
 
@@ -2938,7 +2654,8 @@ test("held native blind masks players and monsters without retiring presentation
 	const f = fixture();
 	f.warm();
 	const local = entity( 1, { kind: "player" } );
-	// Let CIDecoAppear (spawn-fade.ts) finish: this test pins the blind mask.
+	// Settle the local player: players carry no CIDecoAppear (spawn-fade.ts),
+	// so this only pins the blind mask below.
 	for ( let i = 0; i < 5; i++ ) f.presentation.step( [ local ], null, 1 + i / 10 );
 	f.presentation.step(
 		[ local ],
@@ -2965,8 +2682,18 @@ test("held native blind masks players and monsters without retiring presentation
 		assert.equal( actor.opacity ?? 1, hidden ? 0 : 1, kind );
 		if ( hidden ) assert.equal( actor.pickable, false );
 		assert.equal( f.presentation.ready( 1 ), true );
+		// The release frame still composes the CIDecoAppear ramp for kinds
+		// that carry one: a monster masked since t=4 resumes its 2 s ramp
+		// (it was 1 s in when the blind landed at t=5), while kinds without
+		// a ramp are opaque again at once.
 		f.presentation.step( [ body ], null, 5 );
-		assert.equal( f.actors.find( a => a.gid === 1 ).opacity ?? 1, 1, kind + " restores on release" );
+		assert.equal(
+			f.actors.find( a => a.gid === 1 ).opacity ?? 1,
+			kind === "monster" ? 127 / 255 : 1,
+			kind + " restores on release"
+		);
+		f.presentation.step( [ body ], null, 7 );
+		assert.equal( f.actors.find( a => a.gid === 1 ).opacity ?? 1, 1, kind + " is opaque once its ramp ends" );
 	}
 	f.dispose();
 });
@@ -3124,6 +2851,45 @@ test("cold production animation particles dispatch both blend installations and 
 	f.dispose();
 });
 
+test("despawn copy keeps the old material owner and a same-batch respawn takes a fresh one", () => {
+	const f = fixture(), body = entity( 1, { kind: "monster" } );
+	for ( let i = 0; i < 50 && !f.actors.some( a => a.gid === 1 ); i++ ) f.step( [ body ], i / 100 );
+	assert.equal( f.presentation.error(), null );
+	const shown = f.actors.find( a => a.gid === 1 );
+	assert.ok( shown, "body is displayed before it despawns" );
+	// #2438: the despawn and the respawn land in one inter-frame batch
+	// (teleport, resync, server gid reuse), so the gid never sits out a
+	// frame and its per-gid presentation state survives to be reused.
+	f.presentation.receiveLifecycle( [ { kind: "despawn", gid: 1 } ] );
+	f.step( [ body ], .5 );
+	const copy = f.actors.find( a => a.gid !== 1 && a.model === shown.model && !a.attachment ),
+		respawned = f.actors.find( a => a.gid === 1 );
+	assert.ok( copy, "the despawned body leaves a fading copy" );
+	assert.ok( respawned, "the respawned body is presented beside its copy" );
+	assert.equal( copy.modifierId, shown.modifierId, "the fading copy keeps the old material owner" );
+	assert.notEqual( respawned.modifierId, copy.modifierId, "the respawned body owns a fresh material instance" );
+	// The strict clock is the assertion the renderer no longer throws: two
+	// animated-material actors, two owners, one step, no throw.
+	const animated = {
+			primitives: [ {
+				geometry: {
+					material: {
+						colorTimeline: {
+							duration: 10000,
+							mode: 2,
+							flags: 2,
+							colors: [ { time: 0, value: [ 1, 0, 0, 1 ] }, { time: 10000, value: [ 0, 1, 0, 1 ] } ]
+						},
+						uvVelocity: [ 0, 0, 0, 0, 1, 0 ]
+					}
+				}
+			} ]
+		},
+		clocks = createModelMaterialClocks( true );
+	assert.doesNotThrow( () => clocks.step( [ copy, respawned ], .5, () => animated ) );
+	f.dispose();
+});
+
 test("cold skill BSR publication dispatches authored state keys through the production holder", () => {
 	const particleModifiers = [ {
 		kind: 1,
@@ -3209,7 +2975,7 @@ test("quest marker waits for character metadata admission without reporting a mi
 			count: 1,
 			resource: "marker.bsr",
 			life: 0,
-			// sub_91e720 decodes '*' into no bone plus binding +0x09.
+			// CSkillEffectManager_ParseSkillEffectRecord decodes '*' into no bone plus binding +0x09.
 			bone: null,
 			addHeight: true,
 			offset: [ 0, 5, 0 ]
@@ -3258,26 +3024,27 @@ test("quest marker waits for character metadata admission without reporting a mi
 });
 
 test("all CH/EU armor families and degrees assemble by native reference for local and remote players", () => {
-	const roster = JSON.parse( readFileSync( path.join( publicRoot, "assets/char/roster.json" ), "utf8" ) );
-	const items = JSON.parse( readFileSync( path.join( publicRoot, "assets/data/missionPresentation.json" ), "utf8" ) )
-		.itemsByRefObjId;
+	const roster = publishedRoster();
+	const items = publishedItems();
 	const byCode = new Map( Object.entries( items ).map( ( [id, row] ) => [ row.codename, Number( id ) ] ) );
 	for ( const race of [ "CH", "EU" ] ) {
 		for ( const sex of [ "M", "W" ] ) {
+			// One appearance per race and sex: the fixtures below admit the
+			// same payload, and appearanceBuffer encodes it once (#2924).
+			const appearance = {
+				items,
+				roster: {
+					models: [ {
+						refObjId: 1,
+						codename: `CHAR_${race}_${sex === "M" ? "MAN" : "WOMAN"}_TEST`,
+						glb: "/assets/1.glb",
+						clips: [ "stand" ]
+					} ],
+					dress: roster.dress
+				}
+			};
 			for ( const family of [ "HEAVY", "LIGHT", "CLOTHES" ] ) {
 				for ( const local of [ false, true ] ) {
-					const appearance = {
-						items,
-						roster: {
-							models: [ {
-								refObjId: 1,
-								codename: `CHAR_${race}_${sex === "M" ? "MAN" : "WOMAN"}_TEST`,
-								glb: "/assets/1.glb",
-								clips: [ "stand" ]
-							} ],
-							dress: roster.dress
-						}
-					};
 					const f = fixture(
 						{},
 						2,
@@ -3330,9 +3097,8 @@ test("all CH/EU armor families and degrees assemble by native reference for loca
 });
 
 test("event avatars and mall avatars use the same native reference catalog", () => {
-	const roster = JSON.parse( readFileSync( path.join( publicRoot, "assets/char/roster.json" ), "utf8" ) );
-	const items = JSON.parse( readFileSync( path.join( publicRoot, "assets/data/missionPresentation.json" ), "utf8" ) )
-		.itemsByRefObjId;
+	const roster = publishedRoster();
+	const items = publishedItems();
 	let checked = 0;
 	for ( const prefix of [ "CH_M", "CH_W", "EU_M", "EU_W" ] ) {
 		const [race, sex] = prefix.split( "_" ),
@@ -3385,9 +3151,8 @@ test("event avatars and mall avatars use the same native reference catalog", () 
 });
 
 test("default clothing assembles and retires through repeated raw equipment and avatar changes", () => {
-	const roster = JSON.parse( readFileSync( path.join( publicRoot, "assets/char/roster.json" ), "utf8" ) );
-	const items = JSON.parse( readFileSync( path.join( publicRoot, "assets/data/missionPresentation.json" ), "utf8" ) )
-		.itemsByRefObjId;
+	const roster = publishedRoster();
+	const items = publishedItems();
 	for ( const prefix of [ "CH_M", "CH_W", "EU_M", "EU_W" ] ) {
 		const [race, sex] = prefix.split( "_" ),
 			appearance = {
@@ -3485,9 +3250,8 @@ keeps running its track, and its ambient glow rides that child's bones.
 ================
 */
 test("a worn EU shoulder garment is its own animated handle carrying its crystal glow", () => {
-	const roster = JSON.parse( readFileSync( path.join( publicRoot, "assets/char/roster.json" ), "utf8" ) );
-	const items = JSON.parse( readFileSync( path.join( publicRoot, "assets/data/missionPresentation.json" ), "utf8" ) )
-		.itemsByRefObjId;
+	const roster = publishedRoster();
+	const items = publishedItems();
 	for ( const prefix of [ "EU_M", "EU_W" ] ) {
 		const [race, sex] = prefix.split( "_" ),
 			appearance = {
@@ -3560,9 +3324,8 @@ test("a worn EU shoulder garment is its own animated handle carrying its crystal
 });
 
 test("auxiliary avatar wings keep independent tracks and retire across cold replacement, masking, unequip, despawn and reset", () => {
-	const roster = JSON.parse( readFileSync( path.join( publicRoot, "assets/char/roster.json" ), "utf8" ) );
-	const items = JSON.parse( readFileSync( path.join( publicRoot, "assets/data/missionPresentation.json" ), "utf8" ) )
-		.itemsByRefObjId;
+	const roster = publishedRoster();
+	const items = publishedItems();
 	for ( const prefix of [ "CH_M", "CH_W", "EU_M", "EU_W" ] ) {
 		const [race, sex] = prefix.split( "_" ),
 			appearance = {
@@ -3595,8 +3358,12 @@ test("auxiliary avatar wings keep independent tracks and retire across cold repl
 				{},
 				{ appearance, blockedPaths }
 			);
+		// The wings only: since #5614 the mall balloons are auxiliary handles
+		// too (a pair per body, scripts/build/char/buildEquipmentVisuals.mjs),
+		// published wherever the avatar import is on.
 		const ids = Object.keys( roster.dress.avatarAuxiliary ).map( Number ).filter( id =>
-			roster.dress.equipment[id].bodies[prefix]
+			roster.dress.equipment[id].bodies[prefix] &&
+			!roster.dress.equipment[id].code.startsWith( BALLOON_CODE_PREFIX )
 		);
 		assert.equal( ids.length, 2 );
 		let now = 0;
@@ -3685,9 +3452,8 @@ test("auxiliary avatar wings keep independent tracks and retire across cold repl
 });
 
 test("body avatar override restores normal run and restarts same-name replacements only once", () => {
-	const roster = JSON.parse( readFileSync( path.join( publicRoot, "assets/char/roster.json" ), "utf8" ) ),
-		items = JSON.parse( readFileSync( path.join( publicRoot, "assets/data/missionPresentation.json" ), "utf8" ) )
-			.itemsByRefObjId;
+	const roster = publishedRoster(),
+		items = publishedItems();
 	for ( const prefix of [ "CH_M", "CH_W", "EU_M", "EU_W" ] ) {
 		const [race, sex] = prefix.split( "_" ), role = "native:avatar_wing:7";
 		const appearance = {
@@ -3729,8 +3495,12 @@ test("body avatar override restores normal run and restarts same-name replacemen
 			{},
 			{ appearance }
 		);
+		// The wings only: since #5614 the mall balloons are auxiliary handles
+		// too (a pair per body, scripts/build/char/buildEquipmentVisuals.mjs),
+		// published wherever the avatar import is on.
 		const ids = Object.keys( roster.dress.avatarAuxiliary ).map( Number ).filter( id =>
-			roster.dress.equipment[id].bodies[prefix]
+			roster.dress.equipment[id].bodies[prefix] &&
+			!roster.dress.equipment[id].code.startsWith( BALLOON_CODE_PREFIX )
 		);
 		let now = 0, movementRevision = 0;
 		const step = ( avatars, movementMode = 3, moving = true ) => {
@@ -3759,7 +3529,10 @@ test("body avatar override restores normal run and restarts same-name replacemen
 		assert.equal( a.clip, role );
 		const age = a.time;
 		a = step( [ ids[0] ] );
-		assert.ok( a.time > age, "unchanged override keeps clock" );
+		// The wearer first draws dressed, its wing set playing from that frame,
+		// so the 1 s loop can wrap inside this step: the clock reads exactly
+		// the 0.4 s stepped past age, modulo the loop. A restart reads 0.4.
+		assert.ok( Math.abs( a.time - (age + .4) % 1 ) < 1e-6, "unchanged override keeps clock" );
 		a = step( [ ids[1] ] );
 		assert.equal( a.clip, "stand", "native re-entry rejects movement before restoring standing" );
 		movementRevision++;
@@ -3801,9 +3574,8 @@ test("the equipped weapon's animation set drives stand and run, falling back per
 	// CCObjCharacter_ResolveWeaponAnimationPrefix (8E83F0): a spear (band 4)
 	// plays the spear set's two-handed stand/run; a state the set lacks keeps
 	// the default clip. Reported: a spear ran holding the weapon in one hand.
-	const items = JSON.parse( readFileSync( path.join( publicRoot, "assets/data/missionPresentation.json" ), "utf8" ) )
-		.itemsByRefObjId;
-	const roster = JSON.parse( readFileSync( path.join( publicRoot, "assets/char/roster.json" ), "utf8" ) );
+	const items = publishedItems();
+	const roster = publishedRoster();
 	const run = "native:spear:7", stand = "native:spear:0";
 	const appearance = {
 		items,
@@ -3865,9 +3637,8 @@ test("partial avatar override (avatar_wing) falls through per state to the weapo
 	// for state 7 (run) and falls through 8E7210 -> 8E89D0 -> 8E7150 to the
 	// spear set for state 0 (stand, spear planted in the ground) and state 1
 	// (walk), matching the inventory preview's preview-state0-spear pose.
-	const items = JSON.parse( readFileSync( path.join( publicRoot, "assets/data/missionPresentation.json" ), "utf8" ) )
-		.itemsByRefObjId;
-	const roster = JSON.parse( readFileSync( path.join( publicRoot, "assets/char/roster.json" ), "utf8" ) );
+	const items = publishedItems();
+	const roster = publishedRoster();
 	const wingRun = "native:avatar_wing:7",
 		spearRun = "native:spear:7",
 		spearWalk = "native:spear:1",
@@ -3972,9 +3743,8 @@ test("partial avatar override (avatar_wing) falls through per state to the weapo
 });
 
 test("native Korean wear freeze preserves committed default handles while equipment still changes", () => {
-	const roster = JSON.parse( readFileSync( path.join( publicRoot, "assets/char/roster.json" ), "utf8" ) );
-	const items = JSON.parse( readFileSync( path.join( publicRoot, "assets/data/missionPresentation.json" ), "utf8" ) )
-		.itemsByRefObjId;
+	const roster = publishedRoster();
+	const items = publishedItems();
 	for ( const prefix of [ "CH_M", "CH_W", "EU_M", "EU_W" ] ) {
 		const [race, sex] = prefix.split( "_" ), dress = { ...roster.dress, defaultWearLanguage: 0 };
 		const appearance = {
@@ -4401,7 +4171,7 @@ admission and lifetime; the renderer owns the compound attachment transform.
 ================
 */
 test("berserk hair publishes compound attachments only after the resource is ready", () => {
-	const roster = JSON.parse( readFileSync( path.join( publicRoot, "assets/char/roster.json" ), "utf8" ) );
+	const roster = publishedRoster();
 	for ( const prefix of [ "CH_M", "CH_W" ] ) {
 		const hair = roster.dress.hwan[prefix];
 		const blockedPaths = new Set( [ "http://localhost" + hair.glb ] );
@@ -4594,6 +4364,98 @@ test("a characterInfo ride joins its rider, follows its motions and links by the
 		f.step( riders.slice( 1 ), 4 );
 		assert.equal( f.actors.some( actor => actor.pickOwner === 1 ), false, "the ride leaves with its rider" );
 	} finally {
+		f.dispose();
+	}
+});
+
+test("a character seen for the first time waits unseen for its worn parts instead of showing its bare body", () => {
+	// The original loads a wearer's parts with the wearer and never shows one
+	// undressed; this port loads them one at a time. A crowd seen at world
+	// entry stood naked for seconds until each part came in, and several
+	// clients logging in at once (#4472) stretched the same window until
+	// alt accounts stood bare beside their owner: a part's first answer on
+	// such a login is routinely one transient error, which used to end the
+	// unseen wait on the spot.
+	const roster = publishedRoster();
+	const appearance = {
+		items: publishedItems(),
+		roster: {
+			models: [ {
+				refObjId: 1,
+				codename: "CHAR_CH_MAN_TEST",
+				glb: "/assets/1.glb",
+				clips: [ "stand", "walk", "run" ]
+			} ],
+			dress: roster.dress
+		}
+	};
+	const id = Number(
+		Object.entries( roster.dress.equipment ).find( ( [, r] ) => r.slot === 1 && r.bodies.CH_M?.glb )?.[0]
+	);
+	assert.ok( id, "the roster carries a CH_M chest garment" );
+	const part = "http://localhost" + roster.dress.equipment[id].bodies.CH_M.glb;
+	// loads: the part lands late. never: it never lands. transient: each
+	// fetch errors until the test lets it through. gone: the release does
+	// not publish it at all.
+	for ( const branch of [ "loads", "never", "transient", "gone" ] ) {
+		const blockedPaths = new Set( branch === "loads" || branch === "never" ? [ part ] : [] );
+		const absentPaths = new Set( branch === "gone" ? [ part ] : [] );
+		const f = fixture(
+			{},
+			2,
+			false,
+			false,
+			false,
+			false,
+			false,
+			false,
+			false,
+			false,
+			undefined,
+			undefined,
+			undefined,
+			{},
+			{ appearance, blockedPaths, absentPaths }
+		);
+		f.warm();
+		// A gid the warm-up never drew: a character seen for the first time.
+		const wearer = [ entity( 7, { kind: "player", refObjId: 1, equipment: [ { slot: 1, refObjId: id } ] } ) ];
+		const drawn = () => f.actors.find( a => a.gid === 7 );
+		let now = 0;
+		const stepTo = target => {
+			while ( now < target ) f.presentation.step( wearer, null, now = Math.min( target, now + .05 ) );
+		};
+		if ( branch === "transient" ) f.failures.add( part );
+		stepTo( 1 );
+		if ( branch === "gone" ) {
+			// A part that can never arrive this page hides nobody.
+			assert.equal( drawn()?.model, "/assets/1.glb", "the body shows at once, not after the wait" );
+			f.dispose();
+			continue;
+		}
+		// The transient branch's error is the fixture's own, recorded while
+		// the part retries; the quiet branches carry none.
+		if ( branch === "transient" ) assert.match( String( f.presentation.error() ), /Unavailable/ );
+		else assert.equal( f.presentation.error(), null );
+		assert.equal( drawn(), undefined, "the wearer stays unseen while its chest garment loads" );
+		if ( branch === "loads" ) {
+			blockedPaths.clear();
+			stepTo( 2 );
+			assert.match( drawn()?.model ?? "", /^assembly:/, "the wearer first appears dressed" );
+		} else if ( branch === "transient" ) {
+			// One transient error used to show the bare body immediately.
+			stepTo( 8 );
+			assert.equal( drawn(), undefined, "a part retrying keeps its wearer unseen, not bare" );
+			f.failures.delete( part );
+			stepTo( 12 );
+			assert.match( drawn()?.model ?? "", /^assembly:/, "the wearer first appears dressed" );
+		} else {
+			// A part that never arrives must not hide its wearer for good.
+			stepTo( 6 );
+			assert.equal( drawn(), undefined, "still unseen past the old five-second bound" );
+			stepTo( 21 );
+			assert.equal( drawn()?.model, "/assets/1.glb", "after the bounded wait the body shows as before" );
+		}
 		f.dispose();
 	}
 });

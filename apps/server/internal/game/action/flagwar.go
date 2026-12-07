@@ -26,8 +26,8 @@ SRO_FLAGWAR_MIN_PLAYERS the house minimum (default 4); a start with
 fewer registrants cancels with the native game-cancel notice, whose
 text is exactly that the required number was not met. With enough
 registrants the match owner takes the queue in sign-up order through
-FlagWarMatchStart; until that lane lands, a full house cancels like
-an empty one.
+FlagWarMatchStart (flagwar_match.go), which builds the arena and runs
+the match.
 
 ===========================================================================
 */
@@ -162,14 +162,65 @@ func (s FlagWarSettings) startOn(now time.Time) time.Time {
 
 /*
 ================
+NextMatch
+
+The next daily match the scheduler runs, as the public schedule shows
+it: sign-up opens flagWarSignupMinutes before the start. Today's match
+until its start instant, tomorrow's from then on.
+================
+*/
+func (s FlagWarSettings) NextMatch(now time.Time) (signupAt, startsAt time.Time) {
+	s = s.normalized()
+	startsAt = s.startOn(now)
+	if !now.Before(startsAt) {
+		startsAt = startsAt.AddDate(0, 0, 1)
+	}
+	return startsAt.Add(-flagWarSignupMinutes * time.Minute), startsAt
+}
+
+/*
+================
+FlagWarMatchLength
+
+How long one match runs (flagWarMatchDurationMs), for the public calendar.
+================
+*/
+func FlagWarMatchLength() time.Duration {
+	return time.Duration(flagWarMatchDurationMs) * time.Millisecond
+}
+
+/*
+================
+nearStarts
+
+Yesterday's start, today's and tomorrow's. A start in the first minutes
+after midnight UTC has its sign-up and standby notices on the day before,
+so every check looks at tomorrow's too; a tick that stalls across
+midnight right after a late start (23:59) resumes on the next UTC day,
+and only yesterday's start names the edge it still owes (#3706). The
+three are a day apart, so at most one edge of each is ever in reach.
+================
+*/
+func (s FlagWarSettings) nearStarts(now time.Time) [3]time.Time {
+	today := s.startOn(now)
+	return [3]time.Time{today.AddDate(0, 0, -1), today, today.AddDate(0, 0, 1)}
+}
+
+/*
+================
 signupOpen
 
-Sign-up is open in the ten minutes before today's start.
+Sign-up is open in the ten minutes before a start, even when those
+minutes fall on the day before it (a start before 00:10 UTC).
 ================
 */
 func (s FlagWarSettings) signupOpen(now time.Time) bool {
-	start := s.startOn(now)
-	return !now.Before(start.Add(-flagWarSignupMinutes*time.Minute)) && now.Before(start)
+	for _, start := range s.nearStarts(now) {
+		if !now.Before(start.Add(-flagWarSignupMinutes*time.Minute)) && now.Before(start) {
+			return true
+		}
+	}
+	return false
 }
 
 /*
@@ -204,6 +255,10 @@ type flagWarEvent struct {
 	seq         int64
 	lastTickMs  int64
 	ticked      bool
+	// cancelledStartMs is the latest start instant that resolved without
+	// a match (too few registrants, or no match owner): the public
+	// schedule must not list it as running (#3706).
+	cancelledStartMs int64
 }
 
 /*
@@ -228,13 +283,49 @@ func (rt *Runtime) flagWarSettings() FlagWarSettings {
 
 /*
 ================
+flagWarCanEnter
+
+The native entry admission (the reference server's flag-war entry
+check; research/docs/reverse-engineering/server/FlagWarServer.md
+checkpoint 1 and the #2426 server trace), which the gameserver runs
+at registration (its try-enter path) and again in the batch
+admission before a registrant is teleported into the arena. Of its
+queries, the ones a bound character record can answer:
+the life state is alive (native life byte == 1), the ride state byte
+is 0 (not mounted on a COS), the player is not in a free battle, and
+the player stands in the open world, not an instanced one (the port's
+region test). The object-exists and IsPlayer queries are true by
+construction for a bound character. The action-state byte (native
+refuses {7, 4, 6, 2}), the job-state == 4 query and the operation
+mask 0x40000 have no counterpart readable on the port's character
+record - that state lives in session lanes this admission cannot
+see - so they are recorded here, not guessed.
+================
+*/
+func (rt *Runtime) flagWarCanEnter(character *enterworld.Character) bool {
+	if character == nil || !enterworld.CharacterAlive(character) {
+		return false
+	}
+	if domain.CharacterWorldInstance(character) != domain.DefaultWorldInstance {
+		return false
+	}
+	if character.ActiveCOS != nil && character.ActiveCOS.Mounted {
+		return false
+	}
+	return !rt.inFreeBattle(character)
+}
+
+/*
+================
 HandleFlagWarRegister
 
 HandleFlagWarRegister answers the empty C->S 0x7753: it toggles the
-bound character's registration while sign-up is open. Below the
-native level gate the answer is [0xFF, 0x05]; outside the window, or
-for a character already inside an instanced world, [0xFF, 0x15]; a
-toggle answers [0xFF, 0x00].
+bound character's registration while sign-up is open. A queued
+character cancels first, ungated, exactly as the native register
+body orders it; on the join path below the native level gate the
+answer is [0xFF, 0x05]; outside the window, or for a character the
+entry admission refuses (dead, mounted, in a free battle, inside an
+instanced world), [0xFF, 0x15]; a toggle answers [0xFF, 0x00].
 ================
 */
 func (rt *Runtime) HandleFlagWarRegister(divisionID string, character *enterworld.Character, payload []byte) OpResult {
@@ -255,16 +346,27 @@ func (rt *Runtime) HandleFlagWarRegister(divisionID string, character *enterworl
 	defer unlock()
 
 	level := int64(1)
-	deletePending, instanced := false, false
+	deletePending, admitted := false, false
+	// The admission reads life, mount, equipment and world: record
+	// fields the store's writers change under the door, so they are read
+	// under it with the level, as the instance test was.
 	rt.deps.Read(divisionID, func() {
 		deletePending = character.DeletePending
 		if character.Level != nil {
 			level = *character.Level
 		}
-		instanced = domain.CharacterWorldInstance(character) != domain.DefaultWorldInstance
+		admitted = rt.flagWarCanEnter(character)
 	})
 	if deletePending {
 		return OpResult{DiagnosticRefusal: "deletePending"}
+	}
+	// The native register body checks the queue first: a queued
+	// character cancels with no level or admission gate in the way,
+	// so a registrant who dies or mounts after joining can still
+	// leave the queue (match start re-checks admission anyway).
+	if rt.flagWarRegistered(divisionID, character.Name) {
+		rt.flagWarToggle(divisionID, character)
+		return answer(wire.FlagWarJoinResult)
 	}
 	if !rt.flagWarSettings().signupOpen(rt.Now()) {
 		return answer(wire.FlagWarEnteredError)
@@ -272,7 +374,7 @@ func (rt *Runtime) HandleFlagWarRegister(divisionID string, character *enterworl
 	if level < flagWarLevelMinimum {
 		return answer(wire.FlagWarLevelError)
 	}
-	if instanced {
+	if !admitted {
 		return answer(wire.FlagWarEnteredError)
 	}
 	rt.flagWarToggle(divisionID, character)
@@ -357,7 +459,6 @@ so a stalled tick announces late rather than never.
 */
 func (rt *Runtime) advanceFlagWar(nowMs int64) []simulation.DivisionFrames {
 	settings := rt.flagWarSettings()
-	start := settings.startOn(time.UnixMilli(nowMs))
 
 	event := &rt.flagWar
 	event.mu.Lock()
@@ -369,22 +470,26 @@ func (rt *Runtime) advanceFlagWar(nowMs int64) []simulation.DivisionFrames {
 	event.lastTickMs = nowMs
 	event.mu.Unlock()
 
-	edges := []struct {
-		at   time.Time
-		fire func() []simulation.DivisionFrames
-	}{
-		{start.Add(-flagWarSignupMinutes * time.Minute),
-			func() []simulation.DivisionFrames { return rt.flagWarBroadcast(wire.FlagWarStandby10) }},
-		{start.Add(-5 * time.Minute),
-			func() []simulation.DivisionFrames { return rt.flagWarBroadcast(wire.FlagWarStandby5) }},
-		{start.Add(-time.Minute),
-			func() []simulation.DivisionFrames { return rt.flagWarBroadcast(wire.FlagWarStandby1) }},
-		{start, func() []simulation.DivisionFrames { return rt.flagWarStart(settings) }},
-	}
+	// Both near starts: a start just after midnight UTC has its notices
+	// on the day before (nearStarts).
 	var out []simulation.DivisionFrames
-	for _, edge := range edges {
-		if previous < edge.at.UnixMilli() && edge.at.UnixMilli() <= nowMs {
-			out = append(out, edge.fire()...)
+	for _, start := range settings.nearStarts(time.UnixMilli(nowMs)) {
+		edges := []struct {
+			at   time.Time
+			fire func() []simulation.DivisionFrames
+		}{
+			{start.Add(-flagWarSignupMinutes * time.Minute),
+				func() []simulation.DivisionFrames { return rt.flagWarBroadcast(wire.FlagWarStandby10) }},
+			{start.Add(-5 * time.Minute),
+				func() []simulation.DivisionFrames { return rt.flagWarBroadcast(wire.FlagWarStandby5) }},
+			{start.Add(-time.Minute),
+				func() []simulation.DivisionFrames { return rt.flagWarBroadcast(wire.FlagWarStandby1) }},
+			{start, func() []simulation.DivisionFrames { return rt.flagWarStart(settings, start) }},
+		}
+		for _, edge := range edges {
+			if previous < edge.at.UnixMilli() && edge.at.UnixMilli() <= nowMs {
+				out = append(out, edge.fire()...)
+			}
 		}
 	}
 	return out
@@ -398,16 +503,7 @@ One event notice to every division with admitted players.
 ================
 */
 func (rt *Runtime) flagWarBroadcast(eventType uint8) []simulation.DivisionFrames {
-	divisions := map[string]bool{}
-	rt.characterAdmissions.Range(func(_, value any) bool {
-		divisions[value.(populationAdmission).division] = true
-		return true
-	})
-	names := make([]string, 0, len(divisions))
-	for division := range divisions {
-		names = append(names, division)
-	}
-	sort.Strings(names)
+	names := rt.admittedDivisionIDs()
 	out := make([]simulation.DivisionFrames, 0, len(names))
 	for _, division := range names {
 		out = append(out, simulation.DivisionFrames{
@@ -427,11 +523,12 @@ flagWarStart
 
 The start instant: the queue drains in sign-up order. The match
 owner, when installed, takes a full house from there; anything else
-cancels every registrant with the native game-cancel notice and the
-queue clears for tomorrow.
+cancels every registrant with the native game-cancel notice, records
+the start as cancelled for the public schedule (FlagWarCancelled), and
+the queue clears for tomorrow.
 ================
 */
-func (rt *Runtime) flagWarStart(settings FlagWarSettings) []simulation.DivisionFrames {
+func (rt *Runtime) flagWarStart(settings FlagWarSettings, start time.Time) []simulation.DivisionFrames {
 	event := &rt.flagWar
 	event.mu.Lock()
 	registrants := make([]FlagWarRegistrant, 0, len(event.registrants))
@@ -439,10 +536,14 @@ func (rt *Runtime) flagWarStart(settings FlagWarSettings) []simulation.DivisionF
 		registrants = append(registrants, registrant)
 	}
 	event.registrants = make(map[string]FlagWarRegistrant)
+	matched := rt.FlagWarMatchStart != nil && len(registrants) >= settings.MinPlayers
+	if !matched {
+		event.cancelledStartMs = start.UnixMilli()
+	}
 	event.mu.Unlock()
 	sort.Slice(registrants, func(i, j int) bool { return registrants[i].Seq < registrants[j].Seq })
 
-	if rt.FlagWarMatchStart != nil && len(registrants) >= settings.MinPlayers {
+	if matched {
 		return rt.FlagWarMatchStart(registrants)
 	}
 	out := make([]simulation.DivisionFrames, 0, len(registrants))
@@ -457,4 +558,21 @@ func (rt *Runtime) flagWarStart(settings FlagWarSettings) []simulation.DivisionF
 		})
 	}
 	return out
+}
+
+/*
+================
+FlagWarCancelled
+
+Whether the match that starts at start was cancelled at its start
+instant, for the public schedule: a cancelled match is not listed as
+running (#3706). Only the latest cancelled start is kept, which is all
+the schedule asks about (the match that would still be running).
+================
+*/
+func (rt *Runtime) FlagWarCancelled(start time.Time) bool {
+	event := &rt.flagWar
+	event.mu.Lock()
+	defer event.mu.Unlock()
+	return event.cancelledStartMs != 0 && event.cancelledStartMs == start.UnixMilli()
 }

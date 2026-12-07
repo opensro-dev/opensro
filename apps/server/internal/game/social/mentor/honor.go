@@ -4,12 +4,12 @@
 honor.go - academy dissolution, leave, kick, graduation, and honor rankings
 
 Implements the v1.150 Academy and Honor Camp lifecycle handlers:
-  - 0x77C5 -> 0xB7C5: camp dissolution (CGObjPC_HandleAcademyDisband7471 0x00519120)
-  - 0x7785 -> 0xB785: voluntary leave (CGObjPC_HandleAcademyLeave7474 0x00519510, flag 1)
-  - 0x74D4 -> 0xB4D4: member expulsion (CGObjPC_HandleAcademyKick7473 0x005193A0, flag 2)
-  - 0x710A -> 0xB10A: voluntary graduation + evaluation (CGObjPC_HandleAcademyGraduate7475 0x00519600, flag 0)
-  - 0x736D -> 0xB36D: compulsory graduation by master (CGObjPC_HandleAcademyCompulsoryGraduate7476 0x00519770, flag 1)
-  - 0x72D0 -> 0xB2D0: honor rankings board (client 771750, server 0x00519AD0 / 0x005DF010 / 0x005DD1C0)
+  - 0x77C5 -> 0xB7C5: camp dissolution
+  - 0x7785 -> 0xB785: voluntary leave (flag 1)
+  - 0x74D4 -> 0xB4D4: member expulsion (flag 2)
+  - 0x710A -> 0xB10A: voluntary graduation + evaluation (flag 0)
+  - 0x736D -> 0xB36D: compulsory graduation by master (flag 1)
+  - 0x72D0 -> 0xB2D0: honor rankings board (client 771750)
 
 ===========================================================================
 */
@@ -39,9 +39,8 @@ const (
 	OpTCHonorRankAnswer           uint16 = 0xB2D0
 )
 
-// Category-0x1D error codes (v1.188 SR_GameServer.exe 0x004E4780 /
-// 0x00519120..0x005198F2 low bytes; client sub_689420 category 0x1D switch at
-// 0x0068AFD0..0x0068B0DF).
+// Category-0x1D error codes (v1.188 server low bytes; the client
+// CGInterface_ShowSystemNotification category 0x1D switch).
 const (
 	ErrTCDead          uint8 = 0x07 // 0x6807 -> UIIT_MSG_TC_ERROR_DIE_PASSING
 	ErrTCNotInCamp     uint8 = 0x0B // 0x680B -> UIIT_MSG_TC_ERROR_TRAININGCAMP_NOTHING
@@ -55,9 +54,9 @@ const (
 )
 
 // GraduateBonusExp is the flat 2,000,000 EXP reward granted to an apprentice
-// upon voluntary graduation (v1.188 CTrainingCampMgr_OnGraduateDBSuccess
-// 0x005DFC30 @ 0x005DFC69: push 0x1E8480 -> vtable+0x170 CGObjPC_ApplyExpDelta
-// 0x004E5250 when +0x38 == 1 && +0x40 == 1).
+// upon voluntary graduation (natively the reference server's graduation
+// success pushes 0x1E8480 into the EXP delta
+// when +0x38 == 1 && +0x40 == 1).
 const GraduateBonusExp int64 = 2_000_000
 
 /*
@@ -65,8 +64,7 @@ const GraduateBonusExp int64 = 2_000_000
 BonusGraduateExp
 
 BonusGraduateExp returns the native voluntary apprentice graduation experience
-reward (2,000,000 EXP = 0x1E8480, v1.188 CTrainingCampMgr_OnGraduateDBSuccess
-0x005DFC30 @ 0x005DFC69).
+reward (2,000,000 EXP = 0x1E8480, the v1.188 graduation success).
 ================
 */
 func BonusGraduateExp(joinLevel uint8, _ enterworld.LevelDataSource) int64 {
@@ -100,7 +98,7 @@ encodeDisbandWaitError
 
 CPSMission_OnTrainingCampResponse0xB7C5 (0x0076FC90 @ 0x0076FCD0..0x0076FCDF)
 reads [u8 2][u8 0x1D][u32 remainingSeconds] when DisbandCamp refuses within the
-7-day creation window (0x004E4780 -> 0x005DD350).
+7-day creation window.
 ================
 */
 func encodeDisbandWaitError(remainingSeconds uint32) []byte {
@@ -152,8 +150,8 @@ func (r *InviteRuntime) publishRankChanges(divisionID string, changes []domain.T
 ================
 handleDisband
 
-Handles 0x77C5 (client 702E70, 0 bytes; v1.188 CGObjPC_HandleAcademyDisband7471
-0x00519120 -> TrainingCamp_ValidateDisband 0x004E4780). The master dissolves the
+Handles 0x77C5 (client 702E70, 0 bytes; v1.188 camp disband handler and
+its validation). The master dissolves the
 camp at least 7 days after opening, receives 0xB7C5 [1], all online members
 receive 0x3AC5 [1], and any changed Honor Rank buffs are synchronized.
 ================
@@ -172,6 +170,10 @@ func (r *InviteRuntime) handleDisband(s *transport.Session, opcode uint16, paylo
 	case domain.TrainingCampDisbandAccepted:
 		_ = s.Send(OpTCDisbandAnswer, encodeResultAck())
 		r.broadcastCampStatus(divisionID, res.MembersBefore, EncodeCampDisband3AC5())
+		for _, member := range res.MembersBefore {
+			r.clearBuffOnMembershipEnd(divisionID, res.Camp.ID, member, BuffStateRemoval)
+		}
+		r.dropBuffCamp(divisionID, res.Camp.ID)
 		if r.SyncMasterHonorBuffs != nil {
 			r.SyncMasterHonorBuffs(divisionID, actor.ID, 0)
 		}
@@ -199,8 +201,8 @@ func (r *InviteRuntime) handleDisband(s *transport.Session, opcode uint16, paylo
 ================
 handleLeave
 
-Handles 0x7785 (client 702FD0, 0 bytes; v1.188 CGObjPC_HandleAcademyLeave7474
-0x00519510). A non-master member leaves their camp voluntarily after 24 hours
+Handles 0x7785 (client 702FD0, 0 bytes; v1.188 camp leave handler).
+A non-master member leaves their camp voluntarily after 24 hours
 in the camp, receives 0xB785 [1], and all online camp members (including the
 leaver) receive 0x3AC5 [3][u32 gid][1].
 ================
@@ -221,9 +223,8 @@ func (r *InviteRuntime) handleLeave(s *transport.Session, opcode uint16, payload
 		leaverGID := enterworld.ObjectIDForCharacter(actor)
 		leavePush := EncodeCampMemberLeave3AC5(leaverGID, 1)
 		r.broadcastCampStatus(divisionID, res.MembersBefore, leavePush)
+		r.clearBuffOnMembershipEnd(divisionID, res.Camp.ID, res.RemovedMember, BuffStateRemoval)
 		log.Debugf("mentor: %s left academy (camp %d)", actor.Name, res.Camp.ID)
-	case domain.TrainingCampLeaveDead:
-		_ = s.Send(OpTCLeaveAnswer, encodeResultError(ErrTCDead))
 	case domain.TrainingCampLeaveIsMaster:
 		_ = s.Send(OpTCLeaveAnswer, encodeResultError(ErrTCNotCancel))
 	case domain.TrainingCampLeaveWait24h:
@@ -257,8 +258,8 @@ func decodeCampTargetName(payload []byte) (string, bool) {
 ================
 handleKick
 
-Handles 0x74D4 (client 704BB0, {str name}; v1.188 CGObjPC_HandleAcademyKick7473
-0x005193A0). The master expels a non-master camp member after 24 hours in the
+Handles 0x74D4 (client 704BB0, {str name}; v1.188 camp kick handler).
+The master expels a non-master camp member after 24 hours in the
 camp, receives 0xB4D4 [1], and all online camp members (including the kicked
 target) receive 0x3AC5 [3][u32 targetGid][2].
 ================
@@ -287,9 +288,8 @@ func (r *InviteRuntime) handleKick(s *transport.Session, opcode uint16, payload 
 		}
 		kickPush := EncodeCampMemberLeave3AC5(targetGID, 2)
 		r.broadcastCampStatus(divisionID, res.MembersBefore, kickPush)
+		r.clearBuffOnMembershipEnd(divisionID, res.Camp.ID, res.RemovedMember, BuffStateRemoval)
 		log.Debugf("mentor: %s kicked %s from academy (camp %d)", actor.Name, targetName, res.Camp.ID)
-	case domain.TrainingCampKickDead:
-		_ = s.Send(OpTCKickAnswer, encodeResultError(ErrTCDead))
 	case domain.TrainingCampKickWait24h:
 		_ = s.Send(OpTCKickAnswer, encodeResultError(ErrTCNotBan24h))
 	case domain.TrainingCampKickTargetNotFound:
@@ -305,8 +305,8 @@ func (r *InviteRuntime) handleKick(s *transport.Session, opcode uint16, payload 
 ================
 handleGraduate
 
-Handles 0x710A (client 702F10, {u8 satisfaction}; v1.188
-CGObjPC_HandleAcademyGraduate7475 0x00519600). A level-40+ student graduates,
+Handles 0x710A (client 702F10, {u8 satisfaction}; v1.188 camp
+graduate handler). A level-40+ student graduates,
 awards the camp's evaluation points and mentor honor points, receives bonus
 graduate EXP, and broadcasts 0x3AC5 [4][gid][0], [5][mentorGid][3][honor],
 and (when any camp's EvaluationRank changes) [12][evaluationRank].
@@ -329,11 +329,12 @@ func (r *InviteRuntime) handleGraduate(s *transport.Session, opcode uint16, payl
 		gradGID := enterworld.ObjectIDForCharacter(actor)
 		gradPush := EncodeCampMemberGraduate3AC5(gradGID, 0)
 		r.broadcastCampStatus(divisionID, res.MembersBefore, gradPush)
+		r.clearBuffOnMembershipEnd(divisionID, res.Camp.ID, res.Graduate, BuffStateGraduated)
 		r.publishGraduationUpdates(divisionID, res)
 		if res.AwardedExp {
 			// The EXP grant rides behind the status-4 broadcast. The native
-			// order between CTrainingCamp_OnMemberGraduatedUpdatePoints
-			// 0x005DDD50 and CTrainingCampMgr_OnGraduateDBSuccess 0x005DFC30
+			// order between the native graduation point update
+			// and the graduation success
 			// is not documented in the v1.188 sources we hold, so the port
 			// keeps the order it always had and the client sees the grant
 			// after the membership frame. Inference, not a verified order.
@@ -357,11 +358,11 @@ func (r *InviteRuntime) handleGraduate(s *transport.Session, opcode uint16, payl
 ================
 handleCompulsoryGraduate
 
-Handles 0x736D (client 704D30, {str name}; v1.188
-CGObjPC_HandleAcademyCompulsoryGraduate7476 0x00519770). The master
+Handles 0x736D (client 704D30, {str name}; v1.188 compulsory
+graduate handler). The master
 compulsory-graduates a level-41+ student, awarding satisfaction=2
-(Compulsory: +1 eval point per 0x005198A4: push 0x1) and mentor honor points
-(no bonus EXP per 0x005DFC30).
+(Compulsory: +1 eval point, natively push 0x1) and mentor honor points
+(no bonus EXP natively).
 ================
 */
 func (r *InviteRuntime) handleCompulsoryGraduate(s *transport.Session, opcode uint16, payload []byte) {
@@ -388,6 +389,7 @@ func (r *InviteRuntime) handleCompulsoryGraduate(s *transport.Session, opcode ui
 		}
 		gradPush := EncodeCampMemberGraduate3AC5(targetGID, 1)
 		r.broadcastCampStatus(divisionID, res.MembersBefore, gradPush)
+		r.clearBuffOnMembershipEnd(divisionID, res.Camp.ID, res.Graduate, BuffStateGraduated)
 		r.publishGraduationUpdates(divisionID, res)
 		if res.AwardedExp && target != nil {
 			if bonus := BonusGraduateExp(res.Graduate.JoinLevel, r.LevelData); bonus > 0 && r.GrantGraduateExperience != nil {
@@ -464,7 +466,9 @@ func EncodeHonorRankB2D0(rows []domain.TrainingCampHonorRanking) []byte {
 handleHonorRank
 
 Handles 0x72D0 (client 703070, {u32 npcGid}). Replies with 0xB2D0 carrying
-the division's top 50 Honor Rank camps.
+the division's top 50 Honor Rank camps, or, with the port-only
+Activity Honor on, its weekly ranking (HonorRankRows) after the
+points-column frame.
 ================
 */
 func (r *InviteRuntime) handleHonorRank(s *transport.Session, opcode uint16, payload []byte) {
@@ -472,9 +476,24 @@ func (r *InviteRuntime) handleHonorRank(s *transport.Session, opcode uint16, pay
 	if !bound || (len(payload) != 4 && len(payload) != 1) || r.deps.TrainingCampAuthority() == nil {
 		return
 	}
-	rows := r.deps.TrainingCampAuthority().HonorRankings(divisionID)
+	var rows []domain.TrainingCampHonorRanking
+	if r.HonorRankRows != nil {
+		rows = r.HonorRankRows(divisionID)
+	} else {
+		rows = r.deps.TrainingCampAuthority().HonorRankings(divisionID)
+	}
+	if r.HonorRankPointsColumn {
+		_ = s.Send(OpHonorPointsColumn, []byte{1})
+	}
 	_ = s.Send(OpTCHonorRankAnswer, EncodeHonorRankB2D0(rows))
 }
+
+// OpHonorPointsColumn is the port-only frame Activity Honor sends
+// before each 0xB2D0 (SRO_ACTIVITY_HONOR), body {u8 1}: the ranking's count
+// column holds weekly honor points, and the browser client heads it so.
+// A separate frame, not a tail on 0xB2D0, so a tab that predates it drops
+// it as unknown and still reads the native rows. Natively never sent.
+const OpHonorPointsColumn uint16 = 0x3FD5
 
 /*
 ================
@@ -493,26 +512,37 @@ func (r *InviteRuntime) HonorPoints(divisionID string, character *enterworld.Cha
 
 /*
 ================
-SpendHonorPoints
+SpendHonorPointsInDoor
 
-Deducts cost honor points from a character's camp membership row and
-broadcasts 0x3AC5 status 5 flag 3 to all online camp members.
+Debits cost honor points from a character's camp membership row from
+inside the caller's store door (the Honor Shop's purchase door), so
+the payment commits with the goods or not at all. False changes
+nothing. The spend notice is the caller's post-commit step
+(NotifyHonorPointsSpent): a refused door must not announce a spend
+that never landed.
 ================
 */
-func (r *InviteRuntime) SpendHonorPoints(divisionID string, character *enterworld.Character, cost uint32) bool {
+func (r *InviteRuntime) SpendHonorPointsInDoor(divisionID string, character *enterworld.Character, cost uint32) (uint32, []domain.TrainingCampMemberRecord, bool) {
 	if r == nil || character == nil || r.deps == nil || r.deps.TrainingCampAuthority() == nil {
-		return false
+		return 0, nil, false
 	}
-	if cost == 0 {
-		return true
-	}
-	remaining, members, ok := r.deps.TrainingCampAuthority().SpendHonorPoints(divisionID, character.ID, cost)
-	if !ok {
-		return false
+	return r.deps.TrainingCampAuthority().SpendHonorPointsInDoor(divisionID, character.ID, cost)
+}
+
+/*
+================
+NotifyHonorPointsSpent
+
+Broadcasts 0x3AC5 status 5 flag 3 for a committed honor debit to all
+online camp members.
+================
+*/
+func (r *InviteRuntime) NotifyHonorPointsSpent(divisionID string, character *enterworld.Character, remaining uint32, members []domain.TrainingCampMemberRecord) {
+	if r == nil || character == nil {
+		return
 	}
 	memberGID := enterworld.ObjectIDForCharacter(character)
 	r.broadcastCampStatus(divisionID, members, EncodeCampMemberHonorUpdate3AC5(memberGID, remaining))
-	return true
 }
 
 /*
@@ -521,8 +551,8 @@ NotifyMemberLevel
 
 NotifyMemberLevel broadcasts a 0x3AC5 status 5 flag 2 level update to all
 online members of character's camp when character's level changes
-(v1.188 CGObjPC_ApplyLevelTransitionAndRecoverVitals 0x004E4D90 @ 0x004E4E21 /
-0x004E4E50 -> CTrainingCampMgr_SendMemberStatusUpdateToSM 0x005DE6C0).
+(v1.188's level transition sends the member status update to the shard
+manager).
 ================
 */
 func (r *InviteRuntime) NotifyMemberLevel(divisionID string, character *enterworld.Character) {
@@ -542,5 +572,9 @@ func (r *InviteRuntime) NotifyMemberLevel(divisionID string, character *enterwor
 		return
 	}
 	gid := enterworld.ObjectIDForCharacter(character)
-	r.broadcastCampStatus(divisionID, members, EncodeCampMemberLevelUpdate3AC5(gid, characterLevel(character)))
+	level := characterLevel(character)
+	r.broadcastCampStatus(divisionID, members, EncodeCampMemberLevelUpdate3AC5(gid, level))
+	if level >= buffLevelCap {
+		r.clearBuffOnLevelCap(divisionID, character)
+	}
 }

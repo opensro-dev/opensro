@@ -3,7 +3,7 @@
 
 viewer.ts - the 3D viewer: one model drawn alone, with no session
 
-Port-only, not native (docs/VIEWER.md). runtime.ts startViewerRuntime
+Port-only, not native (docs/guides/VIEWER.md). viewer-runtime.ts startViewerRuntime
 creates the owners (assets, renderer, character presentation) and calls
 frame() once per animation frame; this module decides what each frame
 shows and reports the outcome. The model is one entity fed through the
@@ -20,6 +20,11 @@ A batch still (batch=1, the catalogue's portraits) keeps the owners after
 its picture and offers window.__viewerNext(refObjId): the next monster
 replaces the drawn one in the same page, so assets, pipelines and shared
 textures load once for the whole catalogue instead of once per monster.
+A batch page also offers window.__viewerDescribe(refObjId): the monster
+is stepped until its presentation is drawn, then described
+(viewer-queries.ts StillDescription) without a picture, so the portrait
+builder can draw one still per description instead of one per monster
+(#5204 item 3 PR B).
 
 ===========================================================================
 */
@@ -32,6 +37,7 @@ import {
 	parseViewerRequest,
 	viewerError,
 	viewerReason,
+	type StillDescription,
 	type ViewerLook,
 	type ViewerReason,
 	type ViewerRequest,
@@ -62,6 +68,27 @@ const SETTLE_FRAMES = 2;
 // Drawing time a doll's effect particles (a SoX glow) run before the picture
 // settles, so a still shows them emitted rather than at their first frame.
 const GLOW_WARMUP_MS = 600;
+// A still's presentation clock: one fixed step a drawn frame, never wall
+// time. The pose and the particles a still shows are a function of the
+// model alone, so a redraw of an unchanged model gives the same bytes and
+// keeps its content-named publication (buildMonsterPortraitAssets.mjs,
+// #3104). With wall time the pose followed how long the model took to
+// load: 20 of 24 sampled portraits differed between two batches.
+//
+// The clock counts in seconds, and both steps are binary fractions
+// (1/64 s a frame, 2 s between monsters), so every sum and difference is
+// exact. The renderer samples a monster at its own time (actor-motion.ts:
+// seconds minus its first step), and an exact clock gives that time the
+// same bits wherever the monster falls in a batch. With 1000/60 ms steps
+// the 3rd monster's time came out 6e-17 off the 1st's (viewer-batch test).
+const STILL_FRAME_SECONDS = 1 / 64;
+// How far a batch's clock jumps between two monsters: past the 1.5 s a
+// despawned doll's fading copy lives (characters.ts retireDespawned), so
+// the copy and its models retire before the next monster draws. The clock
+// never runs backwards: a copy dated after a reset clock would never age
+// out, and a long batch then failed "Character model residency exceeds
+// budget" (MOB_EV_JINN, 23488).
+const BATCH_GAP_SECONDS = 2;
 // How long a framed doll waits for its effect programs before it settles
 // without them (an effect that cannot load must not fail the picture).
 const GLOW_WAIT_MS = 8000;
@@ -87,7 +114,7 @@ const WHITE: readonly [number, number, number, number] = [ 1, 1, 1, 1 ];
 // exceeds that 0.6 diffuse scale. An invented brighter key (1.15) doubled
 // through the equipment env-map stage (AEE6D0, MODULATE2X) and turned pale
 // armour white. Only the direction is the viewer's (port-only,
-// docs/VIEWER.md): from in front of the model and above, since the retail
+// docs/guides/VIEWER.md): from in front of the model and above, since the retail
 // sun would light it from the side. Models face -z (MODEL_FRONT).
 const VIEWER_LIGHT: ViewerLight = {
 	diffuse: [ 0.285, 0.285, 0.285 ],
@@ -99,6 +126,7 @@ declare global {
 	interface Window {
 		__viewerStill?: Promise<string>;
 		__viewerNext?: ( refObjId: number ) => Promise<string>;
+		__viewerDescribe?: ( refObjId: number ) => Promise<StillDescription>;
 	}
 }
 
@@ -118,8 +146,10 @@ export interface ViewerCharacters {
 	dressed( gid: number ): boolean;
 	glows( gid: number ): boolean;
 	glowing( gid: number ): boolean;
+	describe( entity: EntityState ): StillDescription | undefined;
 	linkedRide( entity: EntityState ): number | null | undefined;
 	error(): string | null | undefined;
+	failure?(): { path: string | null; message: string; } | null;
 }
 
 /*
@@ -188,24 +218,27 @@ function viewerEntity( request: ViewerRequest | null, gid = VIEWER_GID ): Entity
 dressedEntity
 
 The look's body wearing its items, each typed from the catalogue (the
-weapon's type word picks the armed idle, actor-motion.ts). Null when the
-catalogue lacks an item: the look names something the game does not have.
+weapon's type word picks the armed idle, actor-motion.ts). An item the
+catalogue cannot type is left off, never a failed look: the game draws
+such a wearer with the part refused (actor-appearance.ts falls back to
+the body), and published looks name real items the catalogue lacks
+(#2772).
 ================
 */
 function dressedEntity(
 	body: EntityState,
 	look: ViewerLook,
 	itemType: ( refObjId: number ) => number | undefined
-): EntityState | null {
+): EntityState {
 	const equipment: EntityEquipment[] = [], avatars: EntityEquipment[] = [];
 	for ( const item of look.worn ) {
 		const typeFlags = itemType( item.refItemId );
-		if ( typeFlags === undefined ) return null;
+		if ( typeFlags === undefined ) continue;
 		equipment.push( { slot: item.slot, refObjId: item.refItemId, typeFlags, plus: item.plus } );
 	}
 	for ( const item of look.avatar ) {
 		const typeFlags = itemType( item.refItemId );
-		if ( typeFlags === undefined ) return null;
+		if ( typeFlags === undefined ) continue;
 		avatars.push( { slot: item.slot, refObjId: item.refItemId, typeFlags, plus: 0 } );
 	}
 	return { ...body, equipment, avatars };
@@ -290,13 +323,22 @@ createViewer
 
 Parses the request and returns the per-frame step. frame() answers
 whether it wants another frame; once it says no the runtime disposes the
-owners. A look whose body or items the catalogue lacks fails
-"bad-request" ("unknown-monster" names a monster request's id).
+owners. A look whose body the catalogue lacks fails "bad-request"
+("unknown-monster" names a monster request's id); items it cannot type
+are left off (dressedEntity).
 ================
 */
 export function createViewer( host: ViewerHost ) {
 	// settle is the one way out of the still promise: a PNG or a reason.
-	let settle: ( outcome: { png: string; } | { reason: ViewerReason; stage: ViewerStage; } ) => void = () => {};
+	let settle: (
+		outcome: { png: string; } | { reason: ViewerReason; stage: ViewerStage; detail?: string; }
+	) => void = () => {};
+	// A batch description in flight (__viewerDescribe): settleDescribe is
+	// its one way out, a description or a reason, as settle is a still's.
+	let settleDescribe: (
+		outcome: StillDescription | { reason: ViewerReason; stage: ViewerStage; detail?: string; }
+	) => void = () => {};
+	let describeArmed = false;
 	/*
 	================
 	armStill
@@ -309,7 +351,10 @@ export function createViewer( host: ViewerHost ) {
 			settle = outcome =>
 				"png" in outcome ?
 					resolve( outcome.png ) :
-					reject( Error( outcome.reason, { cause: { stage: outcome.stage } } ) );
+					reject( Error(
+						outcome.detail ? `${outcome.reason}: ${outcome.detail}` : outcome.reason,
+						{ cause: { stage: outcome.stage } }
+					) );
 		} );
 		// An unawaited rejection is still reported through the message.
 		still.catch( () => {} );
@@ -332,8 +377,14 @@ export function createViewer( host: ViewerHost ) {
 	// dresses it once the catalogue can type the items.
 	let entity = viewerEntity( request ), entities = [ entity ], dressed = request?.kind !== "look";
 	let last = -1, elapsed = 0, revision = 0, settled = 0, reading = false, finished = false;
+	// Why the doll readback refused, when it did: a "render" failure names
+	// its cause instead of discarding it (#4015).
+	let readbackError: string | null = null;
 	// When the framed doll began waiting for its glows, and when they all drew.
 	let glowWaitAt = -1, glowingAt = -1;
+	// A still's presentation clock in seconds (STILL_FRAME_SECONDS): it stands still until
+	// the doll is framed and its glows draw, then steps once a drawn frame.
+	let pose = 0;
 	let camera: WorldCamera | null = null;
 	// The interactive view: the model's turn and the camera's zoom, whether
 	// they changed since the last picture, and the drag in progress.
@@ -350,8 +401,22 @@ export function createViewer( host: ViewerHost ) {
 		if ( finished ) return;
 		finished = true;
 		const at = stage();
-		post( { type: "viewer-error", reason, stage: at } );
-		settle( { reason, stage: at } );
+		// An asset failure names its source: the batch reading this
+		// rejection cannot tell one monster's model from another's by
+		// "asset-load" alone.
+		const failure = reason === "asset-load" ? host.characters.failure?.() ?? null : null;
+		let detail: string | undefined;
+		if ( failure ) detail = failure.path ? `${failure.path}: ${failure.message}` : failure.message;
+		// A renderer that failed says why (renderer.error: a device loss, a
+		// validation error, a frame exception); a bare "render" left the
+		// intermittent guild-flag portraits undiagnosable (#5658).
+		else if ( reason === "render" ) detail = readbackError ?? host.renderer.error() ?? undefined;
+		post( { type: "viewer-error", reason, stage: at, ...(detail ? { detail } : {}) } );
+		settle( { reason, stage: at, detail } );
+		if ( describeArmed ) {
+			describeArmed = false;
+			settleDescribe( { reason, stage: at, detail } );
+		}
 	};
 	/*
 	================
@@ -389,7 +454,10 @@ export function createViewer( host: ViewerHost ) {
 	================
 	*/
 	const next = ( refObjId: number ): Promise<string> => {
-		if ( !finished || !Number.isInteger( refObjId ) || refObjId < 1 || refObjId > 0xffffffff ) {
+		if (
+			!finished || describeArmed ||
+			!Number.isInteger( refObjId ) || refObjId < 1 || refObjId > 0xffffffff
+		) {
 			return Promise.reject( viewerError( "bad-request" ) );
 		}
 		const still = armStill();
@@ -403,6 +471,7 @@ export function createViewer( host: ViewerHost ) {
 		// The glow wait is the new monster's own (8EA960's glows are per doll).
 		glowWaitAt = -1;
 		glowingAt = -1;
+		pose += BATCH_GAP_SECONDS;
 		reading = false;
 		finished = false;
 		camera = null;
@@ -414,6 +483,56 @@ export function createViewer( host: ViewerHost ) {
 		return still;
 	};
 	if ( request?.batch ) window.__viewerNext = next;
+	/*
+	================
+	describeNext
+
+	A batch description's next monster: placed like next(), but its
+	promise is settled by frame() from the stepped presentation - no
+	still is read back (#5204 item 3 PR B, the portrait builder's
+	grouping pass).
+	================
+	*/
+	const describeNext = ( refObjId: number ): Promise<StillDescription> => {
+		if (
+			describeArmed ||
+			!Number.isInteger( refObjId ) || refObjId < 1 || refObjId > 0xffffffff
+		) {
+			return Promise.reject( viewerError( "bad-request" ) );
+		}
+		const described = new Promise<StillDescription>( ( resolve, reject ) => {
+			settleDescribe = outcome =>
+				"reason" in outcome ?
+					reject( Error(
+						outcome.detail ? `${outcome.reason}: ${outcome.detail}` : outcome.reason,
+						{ cause: { stage: outcome.stage } }
+					) ) :
+					resolve( outcome );
+		} );
+		describeArmed = true;
+		// An unawaited rejection is still reported through fail().
+		described.catch( () => {} );
+		const gid = entity.gid + 1;
+		host.characters.receiveLifecycle( [ { kind: "despawn", gid: entity.gid } ] );
+		entity = viewerEntity( { kind: "monster", refObjId, still: true, size: viewport.width, batch: true }, gid );
+		entities = [ entity ];
+		last = -1;
+		elapsed = 0;
+		settled = 0;
+		glowWaitAt = -1;
+		glowingAt = -1;
+		pose += BATCH_GAP_SECONDS;
+		reading = false;
+		finished = false;
+		camera = null;
+		box = null;
+		framing = true;
+		fitting = { widened: 0, refits: 0 };
+		host.characters.receiveLifecycle( [ { kind: "spawn", entity } ] );
+		host.wake();
+		return described;
+	};
+	if ( request?.batch ) window.__viewerDescribe = describeNext;
 	/*
 	================
 	stopped
@@ -523,8 +642,14 @@ export function createViewer( host: ViewerHost ) {
 			if ( finished && !shown ) return stopped();
 			elapsed += last < 0 ? 0 : Math.min( Math.max( now - last, 0 ), MAX_FRAME_STEP_MS );
 			last = now;
+			// A latched presentation failure never fails the draw early:
+			// the first failure is sticky across a batch and may belong
+			// to an earlier monster, per-path loads keep retrying behind
+			// it, and a refused part still draws the wearer without it
+			// (actor-appearance.ts falls back). Only the timeout names a
+			// failure asset-load (#2772).
 			if ( !finished && elapsed > VIEWER_TIMEOUT_MS ) {
-				fail( "timeout" );
+				fail( host.characters.error() ? "asset-load" : "timeout" );
 				return stopped();
 			}
 			// A still keeps the loop until it is settled; the interactive view
@@ -534,26 +659,26 @@ export function createViewer( host: ViewerHost ) {
 				fail( "render" );
 				return stopped();
 			}
+			// The renderer draws nothing until its device is running: the
+			// warm-up compiles the pipelines first, which a software adapter
+			// (SwiftShader, the only WebGPU in a GPU-less VM) needs seconds
+			// for. Counting those frames as settled would read the doll back
+			// before its target exists (#4015). The timeout above still
+			// bounds a renderer that never starts.
+			if ( host.renderer.phase() !== "running" ) return "draw";
 			const known = host.characters.knows( entity );
 			if ( known === false ) {
 				fail( request?.kind === "look" ? "bad-request" : "unknown-monster" );
 				return stopped();
 			}
 			if ( !dressed && known && request?.kind === "look" ) {
-				const worn = dressedEntity( entity, request.look, refObjId => host.characters.itemType( refObjId ) );
-				if ( !worn ) {
-					fail( "bad-request" );
-					return stopped();
-				}
-				entity = worn;
+				entity = dressedEntity( entity, request.look, refObjId => host.characters.itemType( refObjId ) );
 				entities = [ entity ];
 				dressed = true;
 			}
-			if ( host.characters.error() ) {
-				fail( "asset-load" );
-				return stopped();
-			}
-			const seconds = elapsed / 1000;
+			// The interactive view animates in real time; a still on its own
+			// clock (STILL_FRAME_SECONDS).
+			const seconds = request?.still ? pose : elapsed / 1000;
 			host.characters.step( entities, null, seconds );
 			// A riding unique waits for its ride, which the doll draws with it.
 			const ride = host.characters.linkedRide( entity );
@@ -579,14 +704,37 @@ export function createViewer( host: ViewerHost ) {
 					} )
 				);
 			}
+			// A pending batch description settles from this stepped state;
+			// its page draws nothing for it (no readback, no PNG), and a
+			// linked ride that is not drawn yet keeps it waiting.
+			if ( describeArmed ) {
+				const described = host.characters.describe( entity );
+				if ( described && host.characters.linkedRide( entity ) !== null ) {
+					describeArmed = false;
+					// The monster's turn is over, as a settled still's is:
+					// a following __viewerNext may replace it.
+					finished = true;
+					settleDescribe( described );
+					return stopped();
+				}
+				return "draw";
+			}
 			host.renderer.frame( viewport, seconds );
 			if ( !camera ) return "draw";
 			// A doll with effect particles (a SoX glow, 8EA960) settles once they
 			// draw and have run GLOW_WARMUP_MS, or after GLOW_WAIT_MS without them.
-			if ( host.characters.glows( entity.gid ) ) {
+			// The warm-up counts on the presentation clock, the give-up on wall
+			// time (an effect still loading is not part of the picture).
+			const glows = host.characters.glows( entity.gid ), clock = request?.still ? pose * 1000 : elapsed;
+			if ( glows ) {
 				if ( glowWaitAt < 0 ) glowWaitAt = elapsed;
-				if ( glowingAt < 0 && host.characters.glowing( entity.gid ) ) glowingAt = elapsed;
-				const warmed = glowingAt >= 0 && elapsed - glowingAt >= GLOW_WARMUP_MS;
+				if ( glowingAt < 0 && host.characters.glowing( entity.gid ) ) glowingAt = clock;
+			}
+			// A still's clock runs only once its glows are drawn: how many
+			// frames their programs took to load never reaches the pose.
+			if ( request?.still && (!glows || glowingAt >= 0) ) pose += STILL_FRAME_SECONDS;
+			if ( glows ) {
+				const warmed = glowingAt >= 0 && clock - glowingAt >= GLOW_WARMUP_MS;
 				if ( !warmed && elapsed - glowWaitAt < GLOW_WAIT_MS ) return "draw";
 			}
 			if ( ++settled < SETTLE_FRAMES ) return "draw";
@@ -626,7 +774,10 @@ export function createViewer( host: ViewerHost ) {
 				// A change while the readback ran draws again, and a doll with
 				// effect particles keeps animating them.
 				if ( changed || host.characters.glows( entity.gid ) ) host.wake();
-			} ).catch( () => fail( "render" ) );
+			} ).catch( error => {
+				readbackError = error instanceof Error ? error.message : String( error );
+				fail( "render" );
+			} );
 			return request?.still ? "draw" : "idle";
 		}
 	};

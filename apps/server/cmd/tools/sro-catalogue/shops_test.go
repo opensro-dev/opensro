@@ -13,6 +13,7 @@ operator's goods (the elixirs at 1,000,000, the degree 9 stones).
 package main
 
 import (
+	"opensro.online/server/internal/testsupport/clientdata"
 	"testing"
 
 	"opensro.online/server/internal/catalogue"
@@ -54,25 +55,34 @@ grocer's degree 9 STR stone at 2,000,000.
 */
 func TestPublishedShopsAreTheShardsShops(t *testing.T) {
 	tier.Long(t, "the published shops are the shard's shipped shops")
+	clientdata.RequireNativeGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	items := enterworld.NewTextdataItems(dir)
-	roster := simulation.LoadNpcWorldRoster(dir)
 	priced := map[string]uint64{
-		"ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_WEAPON_A": 1000000,
+		"ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_WEAPON_B": 1000000,
 		"ITEM_ETC_ARCHEMY_MAGICSTONE_STR_09":         2000000,
 		"ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_09":   25000000,
 		"ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_09":      50000000,
 	}
 	for _, setting := range []string{"off", "on"} {
 		t.Setenv(commerce.EnvShopExtraGoods, setting)
+		// The roster and both catalogues read the same environment, as the
+		// GameWorld and the catalogue tool do when they load.
+		roster := simulation.LoadNpcWorldRoster(dir)
 		published, err := shardShops(dir, items)
 		if err != nil {
 			t.Fatalf("%s: %v", setting, err)
 		}
-		extra, err := commerce.ParseExtraGoods(setting)
+		extra, err := commerce.ExtraGoodsFromEnv()
 		if err != nil {
 			t.Fatal(err)
 		}
+		// shardShops appends the X-Large potions the same way (SRO_TOWN_XL_POTIONS).
+		xl, err := commerce.TownXLPotionGoodsFromEnv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		extra = append(extra, xl...)
 		shard, err := commerce.LoadWithExtraGoods(dir, items, extra)
 		if err != nil {
 			t.Fatal(err)

@@ -37,7 +37,7 @@ func berserkPointsFrame(c *enterworld.Character, source uint32) wire.Frame {
 ================
 HandleBerserk
 
-The retail request is 7341 [1]; research 515B30 uses 70A7. Success is
+The retail request is 7341 [1]; the research server uses 70A7. Success is
 authoritative points/body/speed publication; B341 carries refusals only.
 ================
 */
@@ -53,7 +53,7 @@ func (rt *Runtime) HandleBerserk(division string, c *enterworld.Character, paylo
 		if c.DeletePending || !enterworld.CharacterAlive(c) || c.NativeTeleportMode != 0 {
 			return false
 		}
-		// 515B8E: any transform (msch 1..4) refuses before the body checks.
+		// Natively any transform (msch 1..4) refuses before the body checks.
 		if c.NativeBodyStatus != 2 && c.TransformMode != 0 {
 			code = 5
 			return false
@@ -89,7 +89,7 @@ func (rt *Runtime) HandleBerserk(division string, c *enterworld.Character, paylo
 		}
 
 		c.ModifyBerserkPoints(-5)
-		c.NativeBodyStatus, c.BodyStatusOwner, c.BerserkUntilMs = 1, 0, now+60000
+		c.NativeBodyStatus, c.BodyStatusOwner, c.BerserkUntilMs = 1, 0, now+berserkBaseMs+hwanBerserkExtraMs(c, now)
 		rt.berserkActors.Store(simulation.WorldKey(division, c.Name), berserkExpiry{division, c.Name, c.BerserkUntilMs})
 		frames = append(frames, berserkPointsFrame(c, 0))
 		public = append(public, bodyStatusFrame(enterworld.ObjectIDForCharacter(c), 1))
@@ -156,7 +156,7 @@ func (rt *Runtime) expireBerserkInDivision(key string, job berserkExpiry, now in
 				return false
 			}
 			c.BerserkUntilMs = 0
-			// AJStateChanger kind4 preserves current invisible body4.
+			// The reference server's kind-4 state change keeps an invisible body 4.
 			if c.NativeBodyStatus != 4 {
 				if c.TransitionBodyStatus(domain.BodyStatusTransition{}) {
 					frames = append(frames, bodyStatusFrame(sourceGID, 0))
@@ -176,9 +176,80 @@ func (rt *Runtime) expireBerserkInDivision(key string, job berserkExpiry, now in
 
 /*
 ================
-berserkKillAward
+endBerserkForLoading
 
-410880, consumed as unsigned16 by 593800. Preserve native CRT modulo
+A teleport ends berserk (#4145). The reference server never writes the
+body mode on its teleport path, so its timed restore still fires after
+the move - but no client presents that residue: state channels are
+published only by the state setters, never at an entry, a player spawn
+row carries no body byte, and the v1.150 client's berserk answer
+handler (client 0x00778260) records nothing, its HUD following the
+local player's state (client 0x006B41F0). A teleport therefore reads
+as berserk ending on every screen of the original, while the port
+kept the mode, its publication and the speed with it. End it here,
+through this owner, the way death retires it: clear the deadline,
+drop the tick index,
+retire the body mode and publish the change. A successor body mode
+keeps its own lifecycle; only berserk's own mode 1 is retired.
+================
+*/
+func (rt *Runtime) endBerserkForLoading(division string, c *enterworld.Character) {
+	rt.endBerserkForLoadingVia(division, c, rt.deps.Update)
+}
+
+/*
+================
+endBerserkForLoadingDeferred
+
+endBerserkForLoading for the tick's return-scroll completion: its
+commit joins the tick's batched commit (#1820). Handler re-entries
+(portal, relocation) keep the immediate door, so their answer still
+follows its commit.
+================
+*/
+func (rt *Runtime) endBerserkForLoadingDeferred(division string, c *enterworld.Character) {
+	rt.endBerserkForLoadingVia(division, c, rt.deps.UpdateDeferred)
+}
+
+/*
+================
+endBerserkForLoadingVia
+
+The shared body behind both doors. The tick index is the cheap
+pre-check: body mode 1 exists only alongside a live berserk deadline
+(the body transition refuses value 1 to every other producer).
+================
+*/
+func (rt *Runtime) endBerserkForLoadingVia(division string, c *enterworld.Character, door func(*enterworld.Character, string, func() bool) bool) {
+	if c == nil {
+		return
+	}
+	key := simulation.WorldKey(division, c.Name)
+	if _, ok := rt.berserkActors.Load(key); !ok {
+		return
+	}
+	var frames []wire.Frame
+	door(c, "berserk-loading-end", func() bool {
+		if c.BerserkUntilMs == 0 && c.NativeBodyStatus != 1 {
+			return false
+		}
+		c.BerserkUntilMs = 0
+		rt.berserkActors.Delete(key)
+		if c.NativeBodyStatus == 1 && c.TransitionBodyStatus(domain.BodyStatusTransition{}) {
+			frames = append(frames, bodyStatusFrame(enterworld.ObjectIDForCharacter(c), 0))
+		}
+		frames = append(frames, rt.refreshMovementEffects(division, c, rt.Now().UnixMilli())...)
+		return true
+	})
+	rt.publishBodyStatus(division, c.Name, frames)
+}
+
+/*
+================
+berserkKillAward
+The native berserk point gain, consumed as unsigned16 when results apply.
+Preserve native CRT modulo sampling: threshold 800 is not an exact uniform
+8-percent probability.
 sampling: threshold 800 is not an exact uniform 8-percent probability.
 ================
 */
@@ -190,7 +261,7 @@ func berserkKillAward(playerLevel, monsterLevel int64, rarity uint8, roll uint32
 ================
 berserkKillAwardWithGainRate
 
-Formulae_CalculateBerserkPointGain (0x00410880..0x004109dc): after computing
+The native berserk point gain formula: after computing
 the base and monster-rarity threshold, native reads parameter 0xb8 ('hwir',
 base 100, +20 from SKILL_TC_CROWN_BUFF_01 20163) and scales
 threshold = param_0xb8 * threshold / 100 before the uint16 truncation.

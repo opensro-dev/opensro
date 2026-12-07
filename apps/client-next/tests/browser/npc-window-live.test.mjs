@@ -15,7 +15,7 @@ test('live NPC title drag and ESC retire the selected conversation',{timeout:300
   await page.route('**/src/engine/runtime/ui/ui.ts',async route=>{
    const response=await route.fetch(),source=await response.text();
    assert.ok(source.includes('export function createUi('));
-   const body=source.replace('export function createUi(','function createObservedUi(')+`\nexport function createUi(...args){const commands=args[1],publish=args[2],events=[];let scene;args[2]=s=>{scene=s;return publish(s);};args[1]=c=>{events.push(c);return commands(c);};const owner=createObservedUi(...args);globalThis.__npcWindowProbe={owner,commands:args[1],events,get scene(){return scene;}};return {...owner,step(view,now){globalThis.__npcWindowProbe.view=view;return owner.step(view,now);}};}`;
+   const body=source.replace('export function createUi(','function createObservedUi(')+`\nexport function createUi(ports){const commands=ports.commands,publish=ports.publish,events=[];let scene;ports.publish=s=>{scene=s;return publish(s);};ports.commands=c=>{events.push(c);return commands(c);};const owner=createObservedUi(ports);globalThis.__npcWindowProbe={owner,commands:ports.commands,events,get scene(){return scene;}};return {...owner,step(view,now){globalThis.__npcWindowProbe.view=view;return owner.step(view,now);}};}`;
    await route.fulfill({response,body,contentType:'application/javascript'});
   });
   await bootPlayableSession(page,'asd2');
@@ -119,7 +119,7 @@ test('live NPC title drag and ESC retire the selected conversation',{timeout:300
   if(!baseline){assert.equal(systemOpen,'System');}
   await page.keyboard.press('Escape');
   await page.waitForFunction(()=>__npcWindowProbe.owner.stats().panel==='',null,{timeout:10000});
-  // Retail sub_5d03e0 hides the menu and sends restart type 2; no placeholder panel.
+  // Retail UI_HideMenuAndRequestRestartType2 hides the menu and sends restart type 2; no placeholder panel.
   await page.keyboard.press('Escape');
   await page.locator('[data-ui-id="system-restart"]').waitFor({timeout:10000});
   await page.locator('[data-ui-id="system-restart"]').click();
@@ -133,6 +133,6 @@ test('live NPC title drag and ESC retire the selected conversation',{timeout:300
   if(!baseline){assert.equal(logout.session,'signed-out');assert.deepEqual(errors,[]);}
  } catch(error) {
   await writeFile(directory+'/failure.json',JSON.stringify({error:String(error),errors,state:await page.evaluate(()=>({session:globalThis.__playableRuntime?.sessionState(),game:globalThis.__playableRuntime?.gameplay(),ui:globalThis.__npcWindowProbe?.owner.stats(),events:globalThis.__npcWindowProbe?.events})).catch(()=>null)},null,2));
-  await page.screenshot({path:directory+'/failure.png'}).catch(()=>{});throw error;
+  throw error;
  } finally {await browser.close();}
 });

@@ -10,29 +10,30 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { isPlaceholderText, loadEnglishCompletions } from "../../../../scripts/build/shared/englishCompletions.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
 import fc from "fast-check";
-import path from "node:path";
-import { textDataDir } from "../../../../scripts/build/shared/resourceIo.mjs";
-import { readLocalizedTextDataRowsSync } from "../../../../scripts/build/shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../../../scripts/build/shared/resourceIo.mjs";
+import { readGameLocalizedTextDataRows } from "../../../../scripts/build/shared/textDataIo.mjs";
 import { defined } from "../helpers/defined.mjs";
+import { listPublishedAssetPathsSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { buttonAccess, buttonTextColor } = await import( "../../src/engine/foundation/ui/button-state.ts" );
 const { titleStatusKey, titleStatusMessage } = await import( "../../src/engine/foundation/ui/title-status.ts" );
 const { titleTextBox } = await import( "../../src/engine/foundation/rendering/ui-glyphs.ts" );
 const { createTitleUi } = await import( "../../src/engine/runtime/ui/title/title.ts" );
-const assets = CLIENT_PUBLIC_ROOT + "/assets",
-	read = async path => JSON.parse( await readFile( assets + path, "utf8" ) );
+const read = async path => readPublishedAssetJsonSync( "/assets" + path );
 const atlas = await read( "/fonts/native-ui-font-atlas.json" ),
 	catalog = (await read( "/text/textuisystem.en.json" )).entries;
 
 test("all published authored control colors survive input inhibition; true disabling uses native state 3", async () => {
 	let controls = 0;
-	for ( const file of await readdir( assets + "/cif/layouts" ) ) {
+	// Every published layout, from the pack index (a .json.gz member reads as its .json).
+	const files = new Set(
+		listPublishedAssetPathsSync( "/assets/cif/layouts/" ).map( p => p.replace( /\.gz$/, "" ).split( "/" ).at( -1 ) )
+	);
+	for ( const file of [ ...files ].sort() ) {
 		if ( !file.endsWith( ".json" ) ) continue;
 		const layout = await read( "/cif/layouts/" + file );
 		for ( const node of layout.sections?.flatMap( section => section.nodes ) ?? [] ) {
@@ -93,13 +94,37 @@ test("native title statuses preserve packed argument order and every simple mess
 	// The branch exists even when the shipped English cell is empty; the
 	// English completion layer supplies the message, so the branch must resolve
 	// it rather than treat the empty retail cell as an unsupported subtype.
-	const stopped = readLocalizedTextDataRowsSync( path.join( textDataDir, "textuisystem.txt" ) ).find( row =>
+	const stopped = readGameLocalizedTextDataRows( `${TEXTDATA_FOLDER}/textuisystem.txt` ).find( row =>
 		row[1] === "UIO_MSG_ERROR_ACCOUNT_STOP"
 	);
 	assert.equal( stopped?.[8], "" );
 	assert.equal(
 		titleStatusMessage( 3, 1, resolve ),
 		loadEnglishCompletions( "textuisystem.txt" ).UIO_MSG_ERROR_ACCOUNT_STOP?.english
+	);
+	// #2271: the blocked case appends STOP_BLOCK + reason and
+	// BLOCK_TIME + end in the native order. A part appends only when it
+	// arrived, so a permanent block shows no BLOCK_TIME line, and the
+	// detail never leaks into another status or subtype.
+	assert.equal(
+		titleStatusMessage( 3, 1, resolve, { reason: "chargeback review", end: "2030-01-01 00:00:00" } ),
+		`${catalog.UIO_MSG_ERROR_ACCOUNT_STOP}\n${catalog.UIO_MSG_ERROR_ACCOUNT_STOP_BLOCK}chargeback review\n${catalog.UIO_MSG_ERROR_ACCOUNT_BLOCK_TIME}2030-01-01 00:00:00`
+	);
+	assert.equal(
+		titleStatusMessage( 3, 1, resolve, { reason: "botting" } ),
+		`${catalog.UIO_MSG_ERROR_ACCOUNT_STOP}\n${catalog.UIO_MSG_ERROR_ACCOUNT_STOP_BLOCK}botting`
+	);
+	assert.equal(
+		titleStatusMessage( 3, 1, resolve, {} ),
+		loadEnglishCompletions( "textuisystem.txt" ).UIO_MSG_ERROR_ACCOUNT_STOP?.english
+	);
+	assert.equal(
+		titleStatusMessage( 3, 2, resolve, { reason: "chargeback review", end: "2030-01-01 00:00:00" } ),
+		catalog[titleStatusKey( 3, 2 )]
+	);
+	assert.equal(
+		titleStatusMessage( 2, undefined, resolve, { reason: "chargeback review", end: "2030-01-01 00:00:00" } ),
+		"Invalid ID or password."
 	);
 	for ( const subtype of [ 1, 2, 3, 4 ] ) {
 		const key = titleStatusKey( 3, subtype );
@@ -108,7 +133,25 @@ test("native title statuses preserve packed argument order and every simple mess
 	}
 	for ( const subtype of [ 2, 3, 4 ] ) assert.ok( titleStatusMessage( 3, subtype, resolve ) );
 	for ( const subtype of [ 0, 5, 65536 ] ) assert.equal( titleStatusMessage( 3, subtype, resolve ), undefined );
-	for ( const status of [ undefined, 0, 1, 17, 255 ] ) {
+	// Dispatch table 0x74a0c8 entries 17-20 exist but the cmp 0xF guard
+	// at 0x749635 makes them unreachable: statuses 17-20 have no message.
+	for ( const status of [ 17, 18, 19, 20 ] ) {
+		assert.equal( titleStatusKey( status, undefined ), undefined );
+		assert.equal( titleStatusMessage( status, undefined, resolve ), undefined );
+	}
+	// The retail web-address strings are never a title refusal here.
+	for ( let status = 0; status <= 32; status++ ) {
+		for ( const argument of [ undefined, 0, 1, 2, 3, 4, 5 ] ) {
+			const key = titleStatusKey( status, argument );
+			assert.ok(
+				key !== "UIO_MSG_ERROR_ACCOUNT_BLOCK_LINK" &&
+					key !== "UIO_MSG_ERROR_NO_ACCOUNT_INFO_GOTO_HOMEPAGE" &&
+					key !== "UIO_MSG_ERROR_NO_ACCOUNT_INFO_GOTO_HOMEPAGE_1",
+				`status ${status} argument ${argument} resolved ${key}`
+			);
+		}
+	}
+	for ( const status of [ undefined, 0, 1, 17, 18, 19, 20, 21, 255 ] ) {
 		assert.equal( titleStatusMessage( status, 0, resolve ), undefined );
 	}
 	assert.equal(
@@ -148,20 +191,19 @@ test("title and dock projections preserve every glyph across request and camera 
 	const base = { phase: "login", generation: 1, elapsed: 10, alpha: 1, logoAlpha: 0, error: null },
 		input = { hover: null, pressed: null, focus: null, now: 1000, draft: "s", offset: 0, message: "" };
 	const render = ( phase, pending ) =>
-		owner.render(
-			{ ...base, phase, cameraMoving: pending },
-			1024,
-			768,
-			"",
-			"",
-			[],
-			"",
-			pending,
-			false,
-			input,
-			[],
-			""
-		);
+		owner.render( { ...base, phase, cameraMoving: pending }, {
+			w: 1024,
+			h: 768,
+			account: "",
+			password: "",
+			servers: [],
+			selected: "",
+			pending: pending,
+			serverList: false,
+			input: input,
+			roster: [],
+			selectedCharacter: ""
+		} );
 	render( "login", false );
 	for ( const phase of [ "login", "dock" ] ) {
 		const normal = render( phase, false );
@@ -173,20 +215,19 @@ test("title and dock projections preserve every glyph across request and camera 
 	}
 	for ( const alpha of [ 0, .5, 1 ] ) {
 		const state = { ...base, phase: "dock-arrival", alpha };
-		const output = owner.render(
-			state,
-			1024,
-			768,
-			"",
-			"",
-			[],
-			"",
-			false,
-			false,
-			{ ...input, message: "UIO_MSG_ERROR_CITATION" },
-			[],
-			""
-		);
+		const output = owner.render( state, {
+			w: 1024,
+			h: 768,
+			account: "",
+			password: "",
+			servers: [],
+			selected: "",
+			pending: false,
+			serverList: false,
+			input: { ...input, message: "UIO_MSG_ERROR_CITATION" },
+			roster: [],
+			selectedCharacter: ""
+		} );
 		const overlay = output.quads.findLastIndex( q => q.texture === "" && q.rect.join( "," ) === "0,0,1024,768" );
 		if ( alpha < 1 ) {
 			assert.ok( overlay >= 0 );
@@ -199,20 +240,19 @@ test("title and dock projections preserve every glyph across request and camera 
 	}
 	for ( const [width, height] of [ [ 1024, 768 ], [ 1835, 945 ], [ 2560, 1080 ], [ 800, 1200 ] ] ) {
 		for ( const phase of [ "login", "dock", "customize" ] ) {
-			const output = owner.render(
-				{ ...base, phase, race: 0 },
-				width,
-				height,
-				"",
-				"",
-				[],
-				"",
-				false,
-				false,
-				input,
-				[],
-				""
-			);
+			const output = owner.render( { ...base, phase, race: 0 }, {
+				w: width,
+				h: height,
+				account: "",
+				password: "",
+				servers: [],
+				selected: "",
+				pending: false,
+				serverList: false,
+				input: input,
+				roster: [],
+				selectedCharacter: ""
+			} );
 			const bars = output.quads.filter( q => /bar_(up|down)/.test( q.texture ) );
 			assert.equal( bars.length, 2 );
 			assert.ok( bars.every( q => q.rect[0] === 0 && q.rect[2] === width ), "bars cover the entire viewport" );

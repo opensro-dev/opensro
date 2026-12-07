@@ -6,8 +6,8 @@
 # and reproduce the original mip bytes exactly. Elsewhere this generator writes
 # the same NTX1 container (NativeLensResources.cs SerializeTexture): authored
 # levels are copied verbatim and only the missing suffix of the mip chain is
-# generated (box filter, Pillow BCn encoders). Generated levels are visually
-# equivalent, not byte-identical.
+# generated (box filter per channel, Pillow BCn encoders). Generated levels
+# are visually equivalent, not byte-identical.
 #
 # Same arguments as the PowerShell helper:
 #   -SourceRoot <dir> -OutputRoot <dir>   the eight lens*.ddj -> lens*.texture
@@ -22,11 +22,12 @@ from pathlib import Path
 
 from PIL import Image
 
+from core.native_texture import (
+	D3DFMT_A8R8G8B8, D3DFMT_DXT1, D3DFMT_DXT3, D3DFMT_DXT5, DDJ_HEADER_BYTES, DDJ_MAGIC, DDS_HEADER_BYTES, DDS_MAGIC,
+	NTX_MAGIC
+)
 
-DDJ_SIGNATURE = b"JMXVDDJ 1000"
-DDJ_HEADER_SIZE = 20
-DDS_SIGNATURE = b"DDS "
-DDS_HEADER_SIZE = 128
+
 DDS_HEIGHT_WIDTH_OFFSET = 12  # u32 height, u32 width
 DDS_MIP_COUNT_OFFSET = 28
 DDS_PIXEL_FORMAT_OFFSET = 80  # flags, fourCC, bit count, R/G/B/A masks
@@ -36,11 +37,6 @@ ARGB_MASKS = (0xFF0000, 0xFF00, 0xFF)
 ARGB_BITS = 32
 MAX_DDJ_BYTES = 16 * 1024 * 1024
 
-NTX_MAGIC = 0x3158544E
-D3DFMT_A8R8G8B8 = 21
-D3DFMT_DXT1 = 0x31545844
-D3DFMT_DXT3 = 0x33545844
-D3DFMT_DXT5 = 0x35545844
 PILLOW_BCN = {D3DFMT_DXT1: 1, D3DFMT_DXT3: 2, D3DFMT_DXT5: 3}
 
 BLOCK_SIDE = 4
@@ -77,17 +73,17 @@ def read_dds(source):
 	data = Path(source).read_bytes()
 	if len(data) > MAX_DDJ_BYTES:
 		raise ValueError(f"DDJ/DDS input exceeds size budget: {source}")
-	if data.startswith(DDJ_SIGNATURE):
-		if len(data) < DDJ_HEADER_SIZE + DDS_HEADER_SIZE:
+	if data.startswith(DDJ_MAGIC):
+		if len(data) < DDJ_HEADER_BYTES + DDS_HEADER_BYTES:
 			raise ValueError(f"Truncated DDJ wrapper: {source}")
-		dds = data[DDJ_HEADER_SIZE:]
-	elif data.startswith(DDS_SIGNATURE):
-		if len(data) < DDS_HEADER_SIZE:
+		dds = data[DDJ_HEADER_BYTES:]
+	elif data.startswith(DDS_MAGIC):
+		if len(data) < DDS_HEADER_BYTES:
 			raise ValueError(f"Truncated DDS header: {source}")
 		dds = data
 	else:
 		raise ValueError(f"Not a DDJ or DDS source (bad signature): {source}")
-	if dds[: len(DDS_SIGNATURE)] != DDS_SIGNATURE:
+	if dds[: len(DDS_MAGIC)] != DDS_MAGIC:
 		raise ValueError(f"DDJ wrapper does not contain a DDS payload: {source}")
 	if struct.unpack_from("<I", dds, 4)[0] != 124:
 		raise ValueError(f"Unsupported DDS header size in {source}")
@@ -152,6 +148,18 @@ def encode(fmt, image):
 
 
 # ================
+# box_filter
+# One mip level down. Each channel is averaged on its own, as D3DX does:
+# Pillow's RGBA resize premultiplies colour by alpha, which turns every
+# texel the artist left at alpha 0 black in the small levels. The native
+# armour textures keep valid colour under alpha 0 (their materials ignore
+# it), so a premultiplied chain made them go dark at a distance.
+# ================
+def box_filter(image, size):
+	return Image.merge("RGBA", [band.resize(size, Image.BOX) for band in image.split()])
+
+
+# ================
 # build_file
 # Full chain down to 1x1: authored levels verbatim, then each missing level
 # box-filtered from the one above it.
@@ -161,7 +169,7 @@ def build_file(source, target):
 	full = max(width, height).bit_length()
 	authored = min(authored, full)
 	out = bytearray(struct.pack("<5I", NTX_MAGIC, width, height, fmt, full))
-	offset = DDS_HEADER_SIZE
+	offset = DDS_HEADER_BYTES
 	level_width, level_height = width, height
 	previous = None
 	for level in range(full):
@@ -174,7 +182,7 @@ def build_file(source, target):
 			if level == authored - 1:
 				previous = decode(fmt, raw, level_width, level_height)
 		else:
-			previous = previous.resize((level_width, level_height), Image.BOX)
+			previous = box_filter(previous, (level_width, level_height))
 			raw = encode(fmt, previous)
 			if len(raw) != size:
 				raise ValueError(f"Encoder wrote {len(raw)} bytes for {level_width}x{level_height}, expected {size}")
@@ -205,7 +213,3 @@ def main():
 		parser.error("supply -SourceRoot and -OutputRoot, or -Manifest")
 	for source, target in pairs:
 		build_file(source, target)
-
-
-if __name__ == "__main__":
-	main()

@@ -13,8 +13,10 @@ import (
 	"math"
 	"strings"
 
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/nasrun"
 )
 
 // The degree refusals, the low bytes of v1.188's 0x5421 and 0x540F.
@@ -22,6 +24,12 @@ const (
 	stoneErrAttributeDegree = 0x21
 	stoneErrMagicDegree     = 0x0f
 )
+
+// alchemyCatalystCodename is the Alchemy catalyst (v1.696 Alchemy box,
+// #3915): ISRO-R itemdata ITEM_EVENT_ARCHEMY_REINFORCE_RATIO_100 (TID
+// 3/3/11/17), already in the shipped catalogue as a Magic Pop reward.
+// Named in a stone request's third slot, it makes the stone succeed.
+const alchemyCatalystCodename = "ITEM_EVENT_ARCHEMY_REINFORCE_RATIO_100"
 
 /*
 ================
@@ -72,7 +80,7 @@ varianceValue
 func (c *Catalog) varianceValue(item inventory.Item, roll Roll) (uint64, error) {
 	n := uint32(c.magicLimit(item))
 	count := 4
-	if c.Items[item.Codename].Rarity == 2 {
+	if enterworld.RaritySealed(c.Items[item.Codename].Rarity) {
 		count = 5
 	}
 	for i := 0; i < count; i++ {
@@ -210,9 +218,15 @@ func (c *Catalog) assimilate(item *inventory.Item, stone inventory.Item, changed
 	case 0x61746861, 0x6c75636b, 0x736f6c69, 0x61737472, 0x64757261, 0x726570:
 		return nil
 	}
-	v, e := RollMagicValue(m, roll)
-	if e != nil {
-		return e
+	// NOT_REPARABLE is not spared, but its row's value kind is zero, so
+	// the native re-roll writes the clamp's floor without drawing.
+	v := uint32(1)
+	if m.Tag != 0x6e726570 {
+		var e error
+		v, e = RollMagicValue(m, roll)
+		if e != nil {
+			return e
+		}
 	}
 	if v < 1 {
 		v = 1
@@ -224,9 +238,16 @@ func (c *Catalog) assimilate(item *inventory.Item, stone inventory.Item, changed
 	return nil
 }
 
-// Stone applies one attribute or magic stone. Invalid recipes are refused
-// before consuming anything. Assimilation runs only after a successful
-// application, and all its changes belong to the same detached plan.
+// Stone applies one attribute or magic stone. Structural problems (bad
+// slots, wrong items) and an attribute stone's target check are refused
+// before the roll and consume nothing. A magic stone's recipe gates run
+// after the roll, as native does: a failed roll consumes the stone and
+// answers as a plain failure, while a passed roll reaches the gates and
+// keeps the stone when one of them refuses. Assimilation runs only after
+// a successful application, and all its changes belong to the same
+// detached plan. A third slot naming the Alchemy catalyst (#3915)
+// forces the roll to pass and is consumed with the stone; the gates
+// still run, so a gate refusal spends neither.
 /*
 ================
 Stone
@@ -234,11 +255,18 @@ Stone
 */
 func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus int, roll Roll) (Outcome, error) {
 	var zero Outcome
-	if len(slots) != 2 || slots[0] == slots[1] {
+	if len(slots) < 2 || len(slots) > 3 {
 		return zero, Refusal(0x12)
 	}
+	seen := map[uint8]bool{}
+	for _, slot := range slots {
+		if seen[slot] {
+			return zero, Refusal(0x12)
+		}
+		seen[slot] = true
+	}
 	out := clone(items)
-	target, material := -1, -1
+	target, material, catalyst := -1, -1, -1
 	for _, slot := range slots {
 		// items holds the character's bag only (see Reinforce).
 		if slot < inventory.EquipmentSlotEnd || slot >= inventory.MaxBagEnd {
@@ -257,7 +285,12 @@ func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus
 			if !ok || r.ID != item.RefObjID || r.Flags != item.TypeFlags || item.Quantity == 0 {
 				return zero, Refusal(0x10)
 			}
-			if category(r.Flags) != "" {
+			if item.Codename == alchemyCatalystCodename {
+				if catalyst >= 0 {
+					return zero, Refusal(0x12)
+				}
+				catalyst = i
+			} else if category(r.Flags) != "" || c.Nasrun && nasrun.IsSpirit(r.Flags) {
 				if target >= 0 {
 					return zero, Refusal(0x12)
 				}
@@ -283,20 +316,22 @@ func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus
 	if material < 0 {
 		return zero, Refusal(7)
 	}
+	if nasrun.IsSpirit(out[target].TypeFlags) {
+		return c.spiritStone(out, target, material, magic, roll)
+	}
 	item := &out[target]
 	stone := out[material]
 	r := c.Items[stone.Codename]
-	if c.Items[item.Codename].Degree() != int(r.Params[0]) {
+	degreeMismatch := c.Items[item.Codename].Degree() != int(r.Params[0])
+	if !magic && degreeMismatch {
 		// v1.188 answers each stone with its own code: 0x5421 for an
-		// attribute stone (its target check) and 0x540F for a magic stone
-		// (its magic-param application); the client names each in
-		// category 0x12 (7503D0).
-		if magic {
-			return zero, Refusal(stoneErrMagicDegree)
-		}
+		// attribute stone (its target check, before the roll) and 0x540F
+		// for a magic stone (its magic-param application, after the
+		// roll); the client names each in category 0x12 (client
+		// CPSMission_OnAlchemyStoneResponse0xB651).
 		return zero, Refusal(stoneErrAttributeDegree)
 	}
-	if len(item.MagicOptions) > c.magicLimit(*item) {
+	if !magic && len(item.MagicOptions) > c.magicLimit(*item) {
 		return zero, Refusal(0x22)
 	}
 	for _, v := range item.MagicOptions {
@@ -308,36 +343,18 @@ func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus
 	var option Magic
 	oldIndex := -1
 	var oldValue uint32
+	optionKnown := false
+	var immortalValue uint32
 	if magic {
+		// The gates these values feed run after the roll (below); this
+		// only reads the detached clone.
 		var ok bool
 		option, ok = c.Option(r.Descriptions[0], int(r.Params[0]))
-		if !ok {
-			return zero, Refusal(0x21)
-		}
-		if !option.Allows(item.TypeFlags) {
-			return zero, Refusal(9)
-		}
-		oldIndex, oldValue = c.findMagic(*item, option.Tag)
-		if oldIndex < 0 && len(item.MagicOptions) >= c.magicLimit(*item) {
-			return zero, Refusal(0x22)
-		}
-		if option.Tag == 0x726570 && oldIndex < 0 {
-			return zero, Refusal(0x25)
-		}
-		if option.Tag == MagicTagAstral {
-			_, immortal := c.findMagic(*item, 0x61746861)
-			if immortal <= oldValue {
-				return zero, Refusal(0x24)
-			}
-		}
-		switch option.Tag {
-		case 0x61746861, 0x6c75636b, 0x736f6c69, 0x61737472, 0x617065:
-			if oldValue >= 6 {
-				return zero, Refusal(0x22)
-			}
-		case 0x726570:
-			if oldValue >= 7 {
-				return zero, Refusal(0x22)
+		optionKnown = ok
+		if ok {
+			oldIndex, oldValue = c.findMagic(*item, option.Tag)
+			if option.Tag == MagicTagAstral {
+				_, immortalValue = c.findMagic(*item, 0x61746861)
 			}
 		}
 	} else {
@@ -371,9 +388,54 @@ func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus
 		return zero, e
 	}
 	result := Outcome{Target: item.Slot, Success: int(n) <= chance}
+	// The catalyst (a third slot, #3915) makes the stone succeed: the
+	// roll is still drawn so every later draw keeps its place, and the
+	// magic recipe gates below still run on the passed roll.
+	if catalyst >= 0 {
+		result.Success = true
+	}
 	if result.Success {
 		oldCount := len(item.MagicOptions)
 		if magic {
+			// Native magic-stone order: every
+			// recipe gate runs only on a passed roll, in this order,
+			// and a refusal consumes nothing - a failed roll has
+			// already been answered as a plain failure and consumes
+			// the stone below. A new option on a full item answers 2
+			// and adds nothing; the port also skips the assimilation
+			// native runs on that path, whose change native never
+			// saves (a native bug, not copied).
+			if len(item.MagicOptions) > c.magicLimit(*item) {
+				return zero, Refusal(2)
+			}
+			if !optionKnown {
+				return zero, Refusal(2)
+			}
+			if degreeMismatch {
+				return zero, Refusal(stoneErrMagicDegree)
+			}
+			if !option.Allows(item.TypeFlags) {
+				return zero, Refusal(9)
+			}
+			if option.Tag == 0x726570 && oldIndex < 0 {
+				return zero, Refusal(0x25)
+			}
+			if option.Tag == MagicTagAstral && immortalValue <= oldValue {
+				return zero, Refusal(0x24)
+			}
+			switch option.Tag {
+			case 0x61746861, 0x6c75636b, 0x736f6c69, 0x61737472, 0x617065:
+				if oldValue >= 6 {
+					return zero, Refusal(0x22)
+				}
+			case 0x726570:
+				if oldValue >= 7 {
+					return zero, Refusal(0x22)
+				}
+			}
+			if oldIndex < 0 && len(item.MagicOptions) >= c.magicLimit(*item) {
+				return zero, Refusal(2)
+			}
 			value := oldValue + 1
 			switch option.Tag {
 			case 0x61746861, 0x6c75636b, 0x736f6c69, 0x61737472, 0x617065, 0x726570:
@@ -411,6 +473,9 @@ func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus
 		}
 	}
 	out[material].Quantity--
+	if catalyst >= 0 {
+		out[catalyst].Quantity--
+	}
 	for _, row := range out {
 		if row.Quantity > 0 {
 			result.Items = append(result.Items, row)

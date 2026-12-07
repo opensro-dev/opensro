@@ -19,17 +19,12 @@ idle/dash-out/walk-back wander. Output:
 */
 
 import { writeIntoPublicTreeSync } from "../shared/publicWrite.mjs";
-import fs from "node:fs";
 import path from "node:path";
 import { assembleAvatar } from "../char/buildAvatar.mjs";
 import { avatarToGlb } from "../char/exportGlb.mjs";
 import { parseBan } from "../char/formats.mjs";
-import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
 import { loadDataAsset } from "../shared/jmxAssetIO.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
-import { gameRoot, publicAssetsRoot } from "./paths.mjs";
-
-const isCli = isMainScript( import.meta.url );
+import { publicAssetsRoot } from "./paths.mjs";
 
 const LIZARD_BSR = "res/interface/interface_lizard.bsr";
 
@@ -51,9 +46,7 @@ const outPath = path.join(
 buildCharacterSelectLizard
 ================
 */
-export async function buildCharacterSelectLizard( { skipTextures = false } = {} ) {
-	if ( !skipTextures ) await convertTextureTrees( "lizard", [ "prim/mtrl/interface", "prim/mtrl/nature" ] );
-
+export async function buildCharacterSelectLizard() {
 	const avatar = await assembleAvatar( LIZARD_BSR );
 
 	// Replace the auto-picked (likely empty) clip set with the lizard's stand/move/run.
@@ -78,25 +71,10 @@ export async function buildCharacterSelectLizard( { skipTextures = false } = {} 
 	const glb = avatarToGlb( avatar );
 	writeIntoPublicTreeSync( outPath, glb );
 
-	if ( isCli ) {
-		console.log(
-			`[lizard] OK ${avatar.name} -> ${path.relative( gameRoot, outPath )} ` +
-				`(${glb.length} B, bones=${avatar.skeleton.boneCount}, parts=${avatar.parts.length}, ` +
-				`clips=[${
-					clips.map( ( c ) => `${c.role}:${c.clip.frameCount}f/${c.clip.durationMs}ms` ).join( ", " )
-				}], ` +
-				`materials=${avatar.materials.size})`
-		);
-	}
-
 	return {
 		bytes: glb.length,
 		bones: avatar.skeleton.boneCount,
 		parts: avatar.parts.length,
 		clips: clips.map( ( c ) => c.role )
 	};
-}
-
-if ( isCli ) {
-	await buildCharacterSelectLizard( { skipTextures: process.argv.slice( 2 ).includes( "--skip-textures" ) } );
 }

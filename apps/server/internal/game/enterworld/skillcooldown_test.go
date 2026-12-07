@@ -142,3 +142,87 @@ func TestBootstrapCooldownsOnlyProjectClientCatalogueSkills(t *testing.T) {
 		t.Fatal("projection discarded a hidden skill's authoritative deadline")
 	}
 }
+
+/*
+================
+TestBootstrapRestoresRunningItemCooldownGroups
+================
+*/
+func TestBootstrapRestoresRunningItemCooldownGroups(t *testing.T) {
+	character := chinaSpearman()
+	character.ItemGroupCooldowns = map[uint32]int64{0xc9: 1201000, 7: 1000, 9: 500, 0: 5000}
+	// Group-0 clocks are per item reference (#5326): a running camp manual
+	// (19230) and shock bomb (19233) each come back with their reference.
+	character.ItemRefCooldowns = map[uint32]int64{19233: 300000, 19230: 1801000, 19231: 900}
+	deps := testDeps(character)
+	deps.Now = func() time.Time { return time.UnixMilli(1000) }
+	result := Build(deps, BootstrapRequest{CharacterName: character.Name})
+	if result.NativeResult != nativeResultSuccess {
+		t.Fatalf("bootstrap refused: %+v", result)
+	}
+	want := []EntryItemCooldown{
+		{RefObjID: 19230, RemainingMs: 1800000},
+		{RefObjID: 19233, RemainingMs: 299000},
+		{Group: 0xc9, RemainingMs: 1200000},
+	}
+	if !reflect.DeepEqual(result.ItemCooldowns, want) {
+		t.Fatalf("entry item cooldowns %+v, want %+v (an ended group is not restored)", result.ItemCooldowns, want)
+	}
+}
+
+/*
+================
+TestBootstrapRestoresLentSpiritSkillCooldowns
+
+Port-only (SRO_NASRUN, #4384): a worn Spirit's skill is not learned, but a
+reconnect inside its timer must still show the sweep, as the server keeps
+refusing the cast until the group's deadline.
+================
+*/
+func TestBootstrapRestoresLentSpiritSkillCooldowns(t *testing.T) {
+	character := chinaSpearman()
+	character.Skills = nil
+	character.OffensiveSkillCooldowns = map[uint32]int64{880: 1801000}
+	deps := testDeps(character)
+	deps.Now = func() time.Time { return time.UnixMilli(1000) }
+	deps.Skills = fakeSeedSkills{
+		"spirit": {ID: 31275, Codename: "SKILL_MALL_NASRUN_ECCENTRICDEMON_01", Icon: "skill/nasrun.ddj", Group: 880, CoolTimeMs: 1800000},
+	}
+	deps.SpiritSkills = func(string, *Character) []uint32 { return []uint32{31275} }
+	result := Build(deps, BootstrapRequest{CharacterName: character.Name})
+	want := []EntrySkillCooldown{{Skill: 31275, RemainingMs: 1800000, DurationMs: 1800000}}
+	if result.NativeResult != nativeResultSuccess || !reflect.DeepEqual(result.SkillCooldowns, want) {
+		t.Fatalf("lent cooldowns %+v, want %+v", result.SkillCooldowns, want)
+	}
+	deps.SpiritSkills = nil
+	if result = Build(deps, BootstrapRequest{CharacterName: character.Name}); len(result.SkillCooldowns) != 0 {
+		t.Fatalf("an unworn Spirit's timer leaked: %+v", result.SkillCooldowns)
+	}
+}
+
+/*
+================
+TestBootstrapNamesTheSpiritSocketSwitch
+
+Port-only (SRO_NASRUN, #5933): with the switch on, the entry names the
+spirit skills field even when no Spirit lends any, so the client can
+follow the switch and lay out the fifth avatar socket; off, the field
+stays absent and the entry is the native one.
+================
+*/
+func TestBootstrapNamesTheSpiritSocketSwitch(t *testing.T) {
+	character := chinaSpearman()
+	deps := testDeps(character)
+	if result := Build(deps, BootstrapRequest{CharacterName: character.Name}); result.SpiritSkills != nil {
+		t.Fatalf("switch off named skills: %+v", result.SpiritSkills)
+	}
+	deps.SpiritSocket = true
+	result := Build(deps, BootstrapRequest{CharacterName: character.Name})
+	if result.SpiritSkills == nil || len(result.SpiritSkills) != 0 {
+		t.Fatalf("switch on lent nothing: %+v", result.SpiritSkills)
+	}
+	deps.SpiritSkills = func(string, *Character) []uint32 { return []uint32{31275} }
+	if result = Build(deps, BootstrapRequest{CharacterName: character.Name}); !reflect.DeepEqual(result.SpiritSkills, []uint32{31275}) {
+		t.Fatalf("switch on lent: %+v", result.SpiritSkills)
+	}
+}

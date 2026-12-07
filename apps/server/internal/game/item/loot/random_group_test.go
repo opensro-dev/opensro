@@ -106,7 +106,7 @@ TestAssignedGroupUsesAuthoredEquipmentInitialization
 func TestAssignedGroupUsesAuthoredEquipmentInitialization(t *testing.T) {
 	c := consumableCatalog{groups: map[int][]groupDrop{1: {{"ITEM_CH_SWORD_03_A", 1}}},
 		random: map[string][]assignedRandom{"M": {{Monster: "M", Group: 1, Min: 1, Max: 1, Probability: 1}}}}
-	got := c.assigned("M", 1, zeroRoll)
+	got := c.assigned("M", 1, talismanPolicy{}, zeroRoll)
 	if len(got) != 1 || !got[0].Assigned || got[0].Special || got[0].Plus != 0 {
 		t.Fatal("assigned equipment lost its initialization contract", got)
 	}

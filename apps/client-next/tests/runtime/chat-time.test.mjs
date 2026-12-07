@@ -9,11 +9,10 @@ nothing.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createChat } = await import( "../../src/engine/runtime/simulation/worker/session/world/gameplay/chat/chat.ts" );
 const { chatLineTime } = await import( "../../src/engine/foundation/ui/chat-time.ts" );
 const { chatLayout } = await import( "../../src/engine/foundation/ui/chat-layout.ts" );
@@ -79,7 +78,7 @@ test("a line from an earlier day also names its date; one from today does not", 
 
 test("a chat row publishes its line's time as hover text, and a line without one publishes none", () => {
 	const layout = decodeAuthoredLayout(
-		JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/ifchatviewer.json", "utf8" ) )
+		readPublishedAssetJsonSync( "/assets/cif/layouts/ifchatviewer.json" )
 	);
 	const draw = ( lines, chatTimestamps = false ) =>
 		chatLayout( {

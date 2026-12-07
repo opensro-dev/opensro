@@ -3,7 +3,7 @@
 
 viewer-request.ts - what the embeddable 3D viewer is asked to draw
 
-Port-only, not native (docs/VIEWER.md). Parses viewer.html's query into one
+Port-only, not native (docs/guides/VIEWER.md). Parses viewer.html's query into one
 request, a monster by reference id or a character by the public API's look
 object, and owns the fixed failure reasons the website and the catalogue
 record. Pure: no browser, no assets.
@@ -69,6 +69,66 @@ ViewerRequest
 export type ViewerRequest =
 	& ({ readonly kind: "monster"; readonly refObjId: number; } | { readonly kind: "look"; readonly look: ViewerLook; })
 	& { readonly still: boolean; readonly size: number; readonly batch: boolean; };
+
+/*
+================
+StillDescription
+
+Everything that decides one batch still's pixels, resolved from the live
+presentation (#5204 item 3 PR B): the drawn model and its worn parts, the
+particle definitions it emits, its pose clip, scale, shadow and anchor
+facts, its linked ride, and the codename-keyed table values the draw
+consults (animation states, motion urls, death model, blood, rider mode).
+No refObjId and no gid: two references whose descriptions agree draw the
+same still, which is what the portrait builder's grouping keys on. The
+builder hashes this shape; reads names the published files whose bytes
+the still is drawn from, so a change to one redraws only its readers.
+The shape is plain JSON data; the viewer's queries build it
+(runtime/characters/viewer-queries.ts describe).
+================
+*/
+export interface StillDescription {
+	readonly model: string;
+	readonly body: string;
+	readonly scale: number;
+	readonly clip: { readonly name: string; readonly loop: boolean; };
+	readonly layers: readonly {
+		readonly clip: string;
+		readonly loop: boolean;
+		readonly weight: number;
+		readonly lane: string;
+	}[];
+	readonly shadowSize: number | null;
+	readonly height: number | null;
+	readonly heightFactor: number | null;
+	readonly anchor: { readonly bone: string | null; readonly offset: readonly number[]; } | null;
+	readonly attachment: {
+		readonly bone: string;
+		readonly offset: readonly number[];
+		readonly rootIfMissing: boolean;
+		readonly root: boolean;
+		readonly basis: string | null;
+		readonly keepRotation: boolean | null;
+		readonly modelScale: number | null;
+		readonly ground: boolean;
+	} | null;
+	readonly parts: readonly unknown[];
+	readonly particles: readonly unknown[];
+	readonly auxiliaryParticles: readonly unknown[];
+	readonly glows: boolean;
+	readonly ride: {
+		readonly model: string;
+		readonly glb: string;
+		readonly clip: string | null;
+		readonly scale: number | null;
+		readonly riderMode: number | null;
+	} | null;
+	readonly animation: Readonly<Record<string, { readonly durationMs?: number; }>> | null;
+	readonly motion: Readonly<Record<string, string>> | null;
+	readonly death: { readonly glb: string; readonly clips: readonly string[]; } | null;
+	readonly blood: readonly [string | null, string | null] | null;
+	readonly reads: { readonly models: readonly string[]; readonly effects: readonly string[]; };
+}
 
 /*
 ================

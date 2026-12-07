@@ -3,9 +3,9 @@
 
 team_rebirth_test.go - tests for the death notice and the team-death rebirth
 
-A death tells its victim its kind (529D6D, 0x37CE on the v1.150 client),
+A death tells its victim its kind (0x37CE on the v1.150 client),
 and a team death (free-battle capes, arena) revives where it fell at any
-level whatever the choice (50FEE0, 5100D6); any other death keeps the
+level whatever the choice (reference server); any other death keeps the
 beginner gate on the present point.
 
 ===========================================================================
@@ -81,6 +81,9 @@ func TestTeamDeathRevivesInPlaceAtAnyLevel(t *testing.T) {
 	}
 
 	monster := rebirthTestCharacter(80, 0)
+	// A level-80 record's watermark is 80 too: these fixtures gate on the
+	// native watermark read, not the current level.
+	monster.MaxLevel = testInt64(80)
 	monster.DeathKind = uint8(pk.DeathMonster)
 	rt, _ = newTestRuntime(monster, testItems())
 	if result := rt.HandleLocalRebirth(testDivision, monster, []byte{wire.RebirthAtPresentPoint}); len(result.Frames) != 0 || enterworld.CharacterAlive(monster) {
@@ -117,6 +120,7 @@ func TestTeamDeathTownRuleSetting(t *testing.T) {
 	}
 
 	team := rebirthTestCharacter(80, 0)
+	team.MaxLevel = testInt64(80)
 	team.DeathKind = uint8(pk.DeathTeam)
 	rt, _ := newTestRuntime(team, testItems())
 	rt.TeamDeathTownRule = true
@@ -129,13 +133,14 @@ func TestTeamDeathTownRuleSetting(t *testing.T) {
 ================
 TestSessionEndForgetsTheDeathKind
 
-CGObjPC_ResetRuntimeState (4DE9ED, 4DEA23) zeroes the death kind and the
+The reference server's runtime reset zeroes the death kind and the
 last EXP loss with the actor, so a corpse that relogs takes the town rule
 and refunds no earlier loss.
 ================
 */
 func TestSessionEndForgetsTheDeathKind(t *testing.T) {
 	c := rebirthTestCharacter(80, 0)
+	c.MaxLevel = testInt64(80)
 	c.DeathKind, c.LastExpLoss = uint8(pk.DeathTeam), 5000
 	rt, _ := newTestRuntime(c, testItems())
 	rt.ForgetCharacter(testDivision, c.Name)

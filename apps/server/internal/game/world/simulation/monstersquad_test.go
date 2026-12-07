@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 )
 
@@ -82,17 +83,17 @@ func TestSightAcquisitionRespectsTheSquadLimit(t *testing.T) {
 	last := actors[monster.SquadMemberLimit]
 	from := monster.Pose{RegionID: last.Spawn.RegionID, X: last.Spawn.X, Y: last.Spawn.Y, Z: last.Spawn.Z}
 	tactics := aggressiveTactics()
-	if _, ok := ops.acquireSightTarget(monsterTestDivision, last, from, []playerPose{target}, tactics); ok {
+	if _, ok := ops.acquireSightTarget(monsterTestDivision, &last, from, []playerPose{target}, tactics); ok {
 		t.Fatal("an unforced seventh joined a full squad")
 	}
 	uruchi := last
 	uruchi.Nest.HasControls, uruchi.Nest.Controls.ID = true, 0x3F
-	if got, ok := ops.acquireSightTarget(monsterTestDivision, uruchi, from, []playerPose{target}, tactics); !ok || got.Gid != target.Gid {
+	if got, ok := ops.acquireSightTarget(monsterTestDivision, &uruchi, from, []playerPose{target}, tactics); !ok || got.Gid != target.Gid {
 		t.Fatal("the fixed query did not force its target")
 	}
 	caravan := last
 	caravan.Nest.HasControls, caravan.Nest.Controls.Flags = true, 0x21E
-	if _, ok := ops.acquireSightTarget(monsterTestDivision, caravan, from, []playerPose{target}, tactics); !ok {
+	if _, ok := ops.acquireSightTarget(monsterTestDivision, &caravan, from, []playerPose{target}, tactics); !ok {
 		t.Fatal("a flag-4 row did not force its target")
 	}
 	// A flag-4 row loses the fixed query even with a fixed-query ID.
@@ -103,8 +104,85 @@ func TestSightAcquisitionRespectsTheSquadLimit(t *testing.T) {
 	mover, _ := ops.Monsters.Mover(monsterTestDivision, actors[0].Gid)
 	mustMoverTransition(&mover, monster.MoverEventTargetLost, 0)
 	ops.Monsters.CommitMover(monsterTestDivision, actors[0].Gid, mover)
-	if _, ok := ops.acquireSightTarget(monsterTestDivision, last, from, []playerPose{target}, tactics); !ok {
+	if _, ok := ops.acquireSightTarget(monsterTestDivision, &last, from, []playerPose{target}, tactics); !ok {
 		t.Fatal("a freed place did not admit the seventh")
+	}
+}
+
+/*
+================
+TestSightAcquisitionUsesTheForgottenWorldSquadLimit
+
+Inside a Forgotten World band layer the squad holds thirty, not six:
+a seventh actor still takes the target the field would refuse, and
+the thirty-first finds the squad full.
+================
+*/
+func TestSightAcquisitionUsesTheForgottenWorldSquadLimit(t *testing.T) {
+	if err := instance.RegisterPortOnly(instance.TempleDefinitions()); err != nil {
+		t.Fatal(err)
+	}
+	band := instance.TempleDefinitions()[0]
+	refs := map[uint32]monster.MonsterRef{
+		1933: {RefObjID: 1933, TidWord: 0x00C6, Codename: "MOB_CH_MANGNYANG", WalkSpeed: 8, RunSpeed: 22, ScaleDenom: 100, BodyRadius: 6, MaxHP: 54},
+	}
+	var nests []monster.NestRow
+	for i := 0; i < monster.ForgottenWorldSquadMemberLimit+1; i++ {
+		nests = append(nests, monster.NestRow{SpawnPoint: monster.SpawnPoint{RefObjID: 1933, RegionID: monsterTestRegion, X: 1000 + float64(i), Y: 20, Z: 1000}, WorldCode: band.CodeName})
+	}
+	registry := NewMonsterState(monster.TemplateFromParts(refs, nests))
+	registry.StartDivision(monsterTestDivision)
+	lease, opened := registry.OpenInstanceLayer(monsterTestDivision, band.ID)
+	if !opened {
+		t.Fatalf("band world %s did not open a layer", band.CodeName)
+	}
+	registry.AdvancePopulation(time.Now().UnixMilli())
+	actors := registry.PopulationInstances(monsterTestDivision, lease, []uint16{monsterTestRegion})
+	if len(actors) != monster.ForgottenWorldSquadMemberLimit+1 {
+		t.Fatalf("fixture spawned %d monsters", len(actors))
+	}
+	ops := &MonsterMoverOps{Monsters: registry, TacticsFor: fixedTactics(aggressiveTactics()), Rand: func() float64 { return 0.5 }}
+	target := playerPose{Gid: squadTestTarget, Pose: Spawn{RegionID: monsterTestRegion, X: 1010, Y: 20, Z: 1000}, BodyRadius: 4}
+	for _, actor := range actors[:monster.SquadMemberLimit] {
+		squadEngage(t, ops, actor.Gid, target.Gid)
+	}
+	seventh := actors[monster.SquadMemberLimit]
+	from := monster.Pose{RegionID: seventh.Spawn.RegionID, X: seventh.Spawn.X, Y: seventh.Spawn.Y, Z: seventh.Spawn.Z}
+	if _, ok := ops.acquireSightTarget(monsterTestDivision, &seventh, from, []playerPose{target}, aggressiveTactics()); !ok {
+		t.Fatal("the seventh actor was refused inside a Forgotten World")
+	}
+	squadEngage(t, ops, seventh.Gid, target.Gid)
+	for _, actor := range actors[monster.SquadMemberLimit+1 : monster.ForgottenWorldSquadMemberLimit] {
+		squadEngage(t, ops, actor.Gid, target.Gid)
+	}
+	last := actors[monster.ForgottenWorldSquadMemberLimit]
+	from = monster.Pose{RegionID: last.Spawn.RegionID, X: last.Spawn.X, Y: last.Spawn.Y, Z: last.Spawn.Z}
+	if _, ok := ops.acquireSightTarget(monsterTestDivision, &last, from, []playerPose{target}, aggressiveTactics()); ok {
+		t.Fatal("a thirty-first actor joined a full Forgotten World squad")
+	}
+}
+
+/*
+================
+TestAcquireSightTargetLeavesTheActorUntouched
+
+The leg reads its actor by pointer into the view (#2982) under a
+read-only contract: the fixed-query flag clear is the query's own
+business and must not land in the caller's instance, where the rest
+of the step would read a tactics word the snapshot never held.
+================
+*/
+func TestAcquireSightTargetLeavesTheActorUntouched(t *testing.T) {
+	ops, actors, target := squadFixture(t)
+	last := actors[monster.SquadMemberLimit]
+	last.Nest.HasControls, last.Nest.Controls.ID = true, 0x3F
+	last.Nest.NativeTacticsFlags |= 0x100
+	from := monster.Pose{RegionID: last.Spawn.RegionID, X: last.Spawn.X, Y: last.Spawn.Y, Z: last.Spawn.Z}
+	if _, ok := ops.acquireSightTarget(monsterTestDivision, &last, from, []playerPose{target}, aggressiveTactics()); !ok {
+		t.Fatal("the fixed query did not force its target")
+	}
+	if last.Nest.NativeTacticsFlags&0x100 == 0 {
+		t.Fatal("the query cleared the 0x100 bit in the caller's instance")
 	}
 }
 
@@ -112,8 +190,9 @@ func TestSightAcquisitionRespectsTheSquadLimit(t *testing.T) {
 ================
 TestFixedQueryUniqueSwitchesToSecondaryOpponentInReach
 
-548340: with the target beyond body radius + 15 and the secondary opponent
-inside it, Uruchi's tactics retarget the secondary; an ordinary row, a
+The native secondary-opponent switch: with the target beyond body radius
++ 15 and the secondary opponent inside it, Uruchi's tactics retarget the
+secondary; an ordinary row, a
 secondary out of reach, or a target in reach keep the target.
 ================
 */
@@ -132,16 +211,16 @@ func TestFixedQueryUniqueSwitchesToSecondaryOpponentInReach(t *testing.T) {
 	}
 	ordinary := actor
 	ordinary.Nest.Controls.ID = 1
-	if ops.switchToSecondaryOpponent(monsterTestDivision, ordinary, mover, at(far, reach+5), []playerPose{at(far, reach+5), at(near, 3)}, live, 1000) {
-		t.Fatal("an ordinary row ran 548340")
+	if ops.switchToSecondaryOpponent(monsterTestDivision, &ordinary, mover, at(far, reach+5), []playerPose{at(far, reach+5), at(near, 3)}, live, 1000) {
+		t.Fatal("an ordinary row ran the secondary-opponent switch")
 	}
-	if ops.switchToSecondaryOpponent(monsterTestDivision, actor, mover, at(far, reach-1), []playerPose{at(far, reach-1), at(near, 3)}, live, 1000) {
+	if ops.switchToSecondaryOpponent(monsterTestDivision, &actor, mover, at(far, reach-1), []playerPose{at(far, reach-1), at(near, 3)}, live, 1000) {
 		t.Fatal("a target in reach was switched")
 	}
-	if ops.switchToSecondaryOpponent(monsterTestDivision, actor, mover, at(far, reach+5), []playerPose{at(far, reach+5), at(near, reach)}, live, 1000) {
+	if ops.switchToSecondaryOpponent(monsterTestDivision, &actor, mover, at(far, reach+5), []playerPose{at(far, reach+5), at(near, reach)}, live, 1000) {
 		t.Fatal("a secondary at the reach edge was taken")
 	}
-	if !ops.switchToSecondaryOpponent(monsterTestDivision, actor, mover, at(far, reach+5), []playerPose{at(far, reach+5), at(near, 3)}, live, 1000) {
+	if !ops.switchToSecondaryOpponent(monsterTestDivision, &actor, mover, at(far, reach+5), []playerPose{at(far, reach+5), at(near, 3)}, live, 1000) {
 		t.Fatal("the secondary in reach was not taken")
 	}
 	after, _ := ops.Monsters.Mover(monsterTestDivision, actor.Gid)
@@ -174,17 +253,17 @@ func TestFlagRowsRedirectBetweenTraderAndVehicle(t *testing.T) {
 	trader.JobState = 1
 	transport := at(vehicle, 25.5)
 	transport.OwnerGid, transport.Band = owner, 2
-	if ops.redirectToVehicle(monsterTestDivision, actor, mover, trader, []playerPose{trader, transport}, live, 1000) {
+	if ops.redirectToVehicle(monsterTestDivision, &actor, mover, trader, []playerPose{trader, transport}, live, 1000) {
 		t.Fatal("a vehicle 14.5 closer was taken")
 	}
 	transport = at(vehicle, 25)
 	transport.OwnerGid, transport.Band = owner, 2
 	thief := trader
 	thief.JobState = 2
-	if ops.redirectToVehicle(monsterTestDivision, actor, mover, thief, []playerPose{thief, transport}, live, 1000) {
+	if ops.redirectToVehicle(monsterTestDivision, &actor, mover, thief, []playerPose{thief, transport}, live, 1000) {
 		t.Fatal("a flag-4 row redirected from a thief")
 	}
-	if !ops.redirectToVehicle(monsterTestDivision, actor, mover, trader, []playerPose{trader, transport}, live, 1000) {
+	if !ops.redirectToVehicle(monsterTestDivision, &actor, mover, trader, []playerPose{trader, transport}, live, 1000) {
 		t.Fatal("a vehicle 15 closer was not taken")
 	}
 	mover, _ = ops.Monsters.Mover(monsterTestDivision, actor.Gid)
@@ -194,13 +273,45 @@ func TestFlagRowsRedirectBetweenTraderAndVehicle(t *testing.T) {
 	near := at(owner, 5)
 	far := at(vehicle, 30)
 	far.OwnerGid, far.Band = owner, 2
-	if !ops.redirectToVehicle(monsterTestDivision, actor, mover, far, []playerPose{near, far}, live, 1000) {
+	if !ops.redirectToVehicle(monsterTestDivision, &actor, mover, far, []playerPose{near, far}, live, 1000) {
 		t.Fatal("a companion target did not give way to its nearer owner")
 	}
 	hunterRow := actor
 	hunterRow.Nest.Controls.Flags = 0x29A &^ 0x4
 	mover, _ = ops.Monsters.Mover(monsterTestDivision, actor.Gid)
-	if !ops.redirectToVehicle(monsterTestDivision, hunterRow, mover, thief, []playerPose{thief, transport}, live, 1000) {
+	if !ops.redirectToVehicle(monsterTestDivision, &hunterRow, mover, thief, []playerPose{thief, transport}, live, 1000) {
 		t.Fatal("a flag-0x80 row kept aiming at a thief beside its vehicle")
+	}
+}
+
+/*
+================
+TestDeadSquadMemberFreesItsSlotAtDeath
+
+The reference server's DEAD state entry clears the combat target, so a
+killed member leaves the squad at once. The port keeps the corpse
+registered (and its mover's target) for the death presentation; that corpse
+must not hold the slot a waiting monster would take.
+================
+*/
+func TestDeadSquadMemberFreesItsSlotAtDeath(t *testing.T) {
+	ops, actors, target := squadFixture(t)
+	for _, actor := range actors[:monster.SquadMemberLimit] {
+		squadEngage(t, ops, actor.Gid, target.Gid)
+	}
+	last := actors[monster.SquadMemberLimit]
+	from := monster.Pose{RegionID: last.Spawn.RegionID, X: last.Spawn.X, Y: last.Spawn.Y, Z: last.Spawn.Z}
+	if _, ok := ops.acquireSightTarget(monsterTestDivision, &last, from, []playerPose{target}, aggressiveTactics()); ok {
+		t.Fatal("an unforced seventh joined a full squad")
+	}
+	killed := actors[0]
+	if hit, _ := ops.Monsters.ApplyDamage(monsterTestDivision, killed.Gid, killed.CurrentHP); !hit.Fatal {
+		t.Fatal("fixture kill was not fatal")
+	}
+	if mover, ok := ops.Monsters.Mover(monsterTestDivision, killed.Gid); !ok || mover.TargetGID() != target.Gid {
+		t.Fatal("fixture no longer keeps the corpse's target; this test no longer covers the retention window")
+	}
+	if got, ok := ops.acquireSightTarget(monsterTestDivision, &last, from, []playerPose{target}, aggressiveTactics()); !ok || got.Gid != target.Gid {
+		t.Fatal("a corpse kept its squad slot")
 	}
 }

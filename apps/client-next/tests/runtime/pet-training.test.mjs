@@ -36,6 +36,7 @@ const {
 	"../../src/engine/foundation/ui/pet-training.ts"
 );
 const { PET_DESIGN } = await import( "../../src/engine/foundation/ui/pet-design-data.ts" );
+const { cosHpText, cosStatusRatios } = await import( "../../src/engine/foundation/ui/cos-command.ts" );
 const { quickSlotDrag, quickSlotDrop, quickSlotCommand, PET_SKILL_SHORTCUT_BASE } = await import(
 	"../../src/engine/foundation/gameplay/quickslots.ts"
 );
@@ -86,6 +87,37 @@ const affix = PET_DESIGN.affixes.find( a => a.status === "Implemented" );
 if ( !wolf || !affix ) throw new Error( "Missing implemented pet fixtures" );
 const blue = (7n << 32n) | BigInt( PET_AFFIX_PARAM_BASE + affix.code );
 const collar = PET_DESIGN.gear[0].items[0].id;
+
+test("a stored pet profile from an older arena server preserves the summoned pet’s skills", () => {
+	const training = createPetTraining( () => null );
+	const active = statePayload( [
+		{ id: wolf.id, level: 1, effective: 1, next: 21, flags: 3, value: 114, nextValue: 118 }
+	], [] );
+	training.receive( { opcode: OP_PET_TRAINING_STATE, payload: active }, 0 );
+	const learned = defined( training.state() );
+	const stored = statePayload( [], [] );
+	stored.fill( 0, 0, 4 );
+	assert.equal( training.receive( { opcode: OP_PET_TRAINING_STATE, payload: stored }, 1000 ), true );
+	assert.equal( training.state(), learned );
+});
+
+test("Guardian revival cooldown decodes, counts down and expires on its passive row", () => {
+	const owner = createPetTraining( () => null ), base = statePayload( [], [] );
+	const tail = new Uint8Array( 60 ), v = new DataView( tail.buffer );
+	tail[0] = 3;
+	v.setUint32( 1, 13226, true );
+	v.setUint32( 44, 300000, true );
+	v.setUint32( 48, 600000, true );
+	const frame = { opcode: OP_PET_TRAINING_STATE, payload: Uint8Array.from( [ ...base, ...tail ] ) };
+	owner.receive( frame, 100 );
+	const state = defined( owner.state() );
+	assert.equal( petRowCooldown( state, 3, 1100 ), "299s" );
+	assert.ok( petCooldownQuads( state, 3, 1100, [ 0, 0, 32, 32 ], [ 0, 0, 100, 100 ] ).length > 0 );
+	assert.equal( petRowCooldown( state, 3, 300100 ), "" );
+	v.setUint32( 44, 600001, true );
+	assert.throws( () => owner.receive( { ...frame, payload: Uint8Array.from( [ ...base, ...tail ] ) }, 200 ) );
+	assert.equal( owner.state(), state );
+});
 
 test("the state decodes rows, skills and worn gear with its blues", () => {
 	const asked = [];
@@ -152,8 +184,8 @@ test("pet timers reuse character sweep and expire; event counters do not expire 
 	/** @type {import('../../src/engine/contracts/ui.ts').UiRect} */
 	const rect = [ 0, 0, 32, 32 ];
 	const timer = petCooldownQuads( state, 0, 2000, rect, rect );
-	assert.ok( timer[0].texture.endsWith( "skill_delay.png" ) );
-	assert.ok( timer[1].texture.endsWith( "cool_time_3.png" ) );
+	assert.ok( timer[0].texture.endsWith( "skill_delay.texture" ) );
+	assert.ok( timer[1].texture.endsWith( "cool_time_3.texture" ) );
 	assert.equal( petRowCooldown( state, 0, 2000 ), "3s" );
 	assert.equal( petRowCooldown( state, 0, 5000 ), "" );
 	assert.deepEqual( petCooldownQuads( state, 0, 5500, rect, rect ), [] );
@@ -161,7 +193,7 @@ test("pet timers reuse character sweep and expire; event counters do not expire 
 	assert.equal( petRowCooldown( state, 1, 100000 ), "3 attacks" );
 	const design = petSkillDesign( 1 );
 	assert.ok( design );
-	assert.match( petEffect( design, 3.5 ), /Attack speed \+3.5%/ );
+	assert.match( petEffect( design, 3.5 ), /Basic attack rate \+3.5%/ );
 	const guardian = defined(
 		PET_DESIGN.treeSkills.find( entry => entry.family === "Guardian's Bond" && entry.option === 1 )
 	);
@@ -169,7 +201,7 @@ test("pet timers reuse character sweep and expire; event counters do not expire 
 	assert.match( petEffect( guardian, 0, 10 ), /100% HP/ );
 	assert.match( petEffect( guardian, 0, 1 ), /600 s/ );
 	assert.match( petEffect( guardian, 0, 10 ), /300 s/ );
-	for ( const [option, low, high] of [ [ 2, 10, 20 ], [ 3, 20, 30 ] ] ) {
+	for ( const [option, low, high] of [ [ 2, 10, 20 ], [ 3, 30, 30 ] ] ) {
 		const book = defined(
 			PET_DESIGN.treeSkills.find( entry => entry.family === "Guardian's Bond" && entry.option === option )
 		);
@@ -271,6 +303,21 @@ test("learned pet actives bind to normal numbered slots and resolve the current 
 		target: 123
 	} );
 	assert.equal( quickSlotCommand( binding, { ...state, petTraining: undefined } ), null );
+	training.receive( {
+		opcode: OP_PET_TRAINING_STATE,
+		payload: statePayload( [ {
+			id: wolf.id,
+			level: 1,
+			effective: 0,
+			next: 15,
+			flags: 9,
+			value: 50,
+			nextValue: 60
+		} ], [] )
+	}, 1 );
+	const suspended = { ...state, petTraining: training.state() };
+	assert.equal( quickSlotCommand( binding, suspended ), null );
+	assert.equal( quickSlotDrag( `pet-skill:${wolf.id}`, 5, suspended ), null );
 	assert.equal( quickSlotCommand( binding, { ...state, cosRecords: [] } ), null );
 	assert.equal( quickSlotDrag( "pet-skill:255", 5, state ), null );
 });
@@ -348,15 +395,69 @@ test("server combat profile updates HP, defenses and magical attack while legacy
 
 /*
 ================
+unasked state push drives the HP display
+
+#1896: under the expansion the server lowers a pet's max (a level-40
+wolf: 6858 catalog, 350 server) and pushes the state unasked at
+summon, restore, potion and growth. A default client - which never
+asks, the Experimental row only gates the ask - must then read a pet
+healed to its server max as full, not as 350/6858 (5%).
+================
+*/
+test("a pet at its pushed server max reads 350/350 (100%), not 5% of the catalog max", () => {
+	const training = createPetTraining( () => null );
+	const tail = new Uint8Array( 10 ), view = new DataView( tail.buffer );
+	tail[0] = 1;
+	view.setUint32( 1, 350, true );
+	view.setUint16( 5, 100, true );
+	view.setUint16( 7, 100, true );
+	tail[9] = 1;
+	training.receive(
+		{ opcode: OP_PET_TRAINING_STATE, payload: Uint8Array.from( [ ...statePayload( [], [] ), ...tail ] ) },
+		0
+	);
+	const catalog = {
+		maxHp: 6858,
+		physicalDefence: 100,
+		magicalDefence: 100,
+		icon: "",
+		rideable: false,
+		skills: [],
+		hit: 100,
+		parry: 100
+	};
+	const reference = petReference( catalog, training.state() );
+	assert.equal( reference?.maxHp, 350 );
+	const pet = {
+		gid: 9,
+		refObjId: 100,
+		band: 3,
+		hp: 350,
+		mp: 0,
+		status: 0,
+		dead: false,
+		satiety: 10000,
+		commandMode: 1
+	};
+	assert.equal( cosHpText( pet, reference ), "350/350 (100%)" );
+	assert.equal( cosStatusRatios( pet, reference ).hp, 1 );
+	assert.equal( cosHpText( pet, catalog ), "350/6858 (5%)" );
+});
+
+/*
+================
 advanced book descriptions
 ================
 */
 test("advanced tooltips include inherited proficiency in the current effect", () => {
 	const mend = petSkillDesign( 47 ), mark = petSkillDesign( 50 ), howl = petSkillDesign( 2 );
 	assert.ok( mend && mark && howl );
-	assert.match( petEffect( mend, 20, 1 ), /20% maximum HP: half immediately, half over 5 seconds/ );
-	assert.match( petEffect( mark, 20, 1 ), /hatches after 30 s.*Stores 3 casts/ );
-	assert.match( petEffect( howl, 20, 1 ), /Attack speed \+20%.*Wolf and owner/ );
+	assert.match(
+		petEffect( mend, 20, 1 ),
+		/20% maximum HP.*Half immediately; half over 5 s.*Cleanses all negative effects/
+	);
+	assert.match( petEffect( mark, 20, 1 ), /hatches after 30 s.*3 stored casts/ );
+	assert.match( petEffect( howl, 20, 1 ), /Basic attack rate \+20%.*Wolf and owner/ );
 	const paw = petSkillDesign( 30 ), feathers = petSkillDesign( 42 ), murder = petSkillDesign( 60 );
 	assert.ok( paw && feathers && murder );
 	assert.match( petEffect( paw, 2, 1 ), /Every 10 landed physical or spell hits taken/ );
@@ -387,8 +488,8 @@ test("advanced tooltips include inherited proficiency in the current effect", ()
 		/Proficiency/
 	);
 	assert.match( petEffect( feathers, 10, 1 ), /Maximum stacks 5/ );
-	assert.match( petEffect( murder, 200, 1 ), /Crow hits grant/ );
-	assert.match( petEffect( murder, 200, 1 ), /Party members within 20 m/ );
+	assert.match( petEffect( murder, 40, 1 ), /Below 40% HP/ );
+	assert.match( petEffect( murder, 40, 1 ), /party members within 20 m/ );
 });
 
 /*
@@ -400,11 +501,10 @@ test("Roar I/III gain one metre per effective level and explain cast restriction
 	assert.equal( petRoarRadius( 1, 1 ), 10 );
 	assert.equal( petRoarRadius( 1, 10 ), 19 );
 	assert.equal( petRoarRadius( 2, 1 ), 12 );
-	assert.equal( petRoarRadius( 3, 1 ), 30 );
-	assert.equal( petRoarRadius( 3, 3 ), 32 );
-	assert.equal( petRoarRadius( 3, 10 ), 39 );
+	assert.equal( petRoarRadius( 3, 1 ), 39 );
+	assert.equal( petRoarRadius( 3, 3 ), 41 );
 	const help = petEffect( defined( petSkillDesign( 18 ) ), 0, 1 );
-	assert.match( help, /30 m/ );
+	assert.match( help, /39 m/ );
 	assert.match( help, /1 s cast/ );
 	assert.match( help, /without targets/ );
 	assert.match( help, /Cannot cast in town/ );
@@ -412,14 +512,18 @@ test("Roar I/III gain one metre per effective level and explain cast restriction
 
 test("Iron Hide tooltips and shieldGauge scale health + shield like League of Legends", async () => {
 	const { shieldGauge } = await import( "../../src/engine/foundation/ui/shield-gauge.ts" );
-	const t1 = petEffect( defined( petSkillDesign( 19 ) ), 30, 1 );
-	const t2 = petEffect( defined( petSkillDesign( 20 ) ), 55, 1 );
-	const t3 = petEffect( defined( petSkillDesign( 21 ) ), 80, 1 );
-	assert.match( t1, /Shields the bear and its owner for 30% of maximum HP for 5 s\./ );
+	const t1 = petEffect( defined( petSkillDesign( 19 ) ), 20, 1 );
+	const t2 = petEffect( defined( petSkillDesign( 20 ) ), 35, 1 );
+	const t3 = petEffect( defined( petSkillDesign( 21 ) ), 63.5, 1 );
+	assert.match( t1, /Shields the bear and its owner for 20% of maximum HP for 5 s\./ );
 	assert.doesNotMatch( t1, /party members/ );
 	assert.match( t2, /Also shields party members within 20 m\./ );
 	assert.doesNotMatch( t2, /explodes/ );
-	assert.match( t3, /explodes within 8 m for 50% of its remaining value/ );
+	assert.match( t3, /explodes within 8 m for 8% of its remaining value/ );
+	assert.match( t3, /Up to 5 monsters per cast\./ );
+	assert.equal( defined( petSkillDesign( 19 ) ).value, 20 );
+	assert.equal( defined( petSkillDesign( 20 ) ).value, 35 );
+	assert.equal( defined( petSkillDesign( 21 ) ).value, 63.5 ); // book III's single rank = former rank 10
 	for ( const id of [ 19, 20, 21 ] ) {
 		const design = petSkillDesign( id );
 		assert.ok( design );
@@ -532,7 +636,7 @@ test("each skill family uses its atlas cell and stack badges reuse native level 
 		assert.ok( uv[0] >= 0 && uv[1] >= 0 && uv[0] + uv[2] <= 1 && uv[1] + uv[3] <= 1 );
 		if ( d.family === "Crushing Paw" ) assert.equal( petSkillStack( state, d, skill ), 9 );
 		if ( d.family === "Unbroken Spirit" ) assert.equal( petSkillStack( state, d, skill ), 10 );
-		if ( d.family === "Guiding Feathers" ) assert.equal( petSkillStack( state, d, skill ), 0 );
+		if ( d.family === "Raven's Refuge" ) assert.equal( petSkillStack( state, d, skill ), null );
 		assert.equal( petSkillStack( state, d, { ...skill, level: 0 } ), null );
 	}
 	assert.equal( cells.size, 20 );
@@ -615,12 +719,13 @@ test("petReference scales maxHp from active Resolve stacks and reverts on expiry
 		hit: 30,
 		skills: []
 	};
-	// Third-party targeted bear without local PetTraining: Bear hpPercent = 220 -> 2200 base, Tier 3 (3%/stack) * 10 = +30% -> 2860.
+	// Third-party targeted bear without local PetTraining: the native row
+	// (1000) is the base now, Tier 3 (4%/stack) * 10 = +40% -> 1400.
 	const thirdParty = petReference( baseRef, undefined, { stacks: 10, tier: 3, untilMs: 5000 }, 1000 );
-	assert.equal( thirdParty?.maxHp, 2860 );
+	assert.equal( thirdParty?.maxHp, 1400 );
 	assert.equal( petReference( baseRef, undefined, { stacks: 10, tier: 3, untilMs: 5000 }, 5000 )?.maxHp, 1000 );
 
-	// Owned bear with Unbroken Spirit III (value = 4%/stack) and unbuffed training.stats.maxHp = 2200: 10 stacks -> 3080.
+	// Owned bear with Unbroken Spirit III (value = 4%/stack) and unbuffed training.stats.maxHp = 1000: 10 stacks -> 1400.
 	const training = {
 		gid: 77,
 		points: 0,
@@ -645,7 +750,7 @@ test("petReference scales maxHp from active Resolve stacks and reverts on expiry
 		receivedAtMs: 0,
 		counters: { attacks: 0, bearHits: 0, ownerHits: 0, resolve: 10 },
 		stats: {
-			maxHp: 2200,
+			maxHp: 1000,
 			magicPercent: 80,
 			magicDefensePercent: 110,
 			magicPrimary: false,
@@ -653,14 +758,17 @@ test("petReference scales maxHp from active Resolve stacks and reverts on expiry
 			cooldownPercent: 0
 		}
 	};
-	assert.equal( petReference( baseRef, training, { stacks: 10, tier: 3, untilMs: 5000 }, 1000 )?.maxHp, 3080 );
-	// When 0x3FB1 already carries the Resolve-buffed maxHp (3080), do not double-scale, and revert to 2200 after expiry.
-	const preScaled = { ...training, stats: { ...training.stats, maxHp: 3080 } };
-	assert.equal( petReference( baseRef, preScaled, { stacks: 10, tier: 3, untilMs: 5000 }, 1000 )?.maxHp, 3080 );
-	assert.equal( petReference( baseRef, preScaled, { stacks: 10, tier: 3, untilMs: 5000 }, 6000 )?.maxHp, 2200 );
-	const balanced = { ...training, stats: { ...training.stats, maxHp: 15400 } };
-	assert.equal( petReference( baseRef, balanced, { stacks: 10, tier: 3, untilMs: 5000 }, 1000, 90 )?.maxHp, 15400 );
-	assert.equal( petReference( baseRef, balanced, { stacks: 10, tier: 3, untilMs: 5000 }, 6000, 90 )?.maxHp, 11000 );
+	assert.equal( petReference( baseRef, training, { stacks: 10, tier: 3, untilMs: 5000 }, 1000 )?.maxHp, 1400 );
+	// When 0x3FB1 already carries the Resolve-buffed maxHp (1400), do not double-scale, and revert to 1000 after expiry.
+	const preScaled = { ...training, stats: { ...training.stats, maxHp: 1400 } };
+	assert.equal( petReference( baseRef, preScaled, { stacks: 10, tier: 3, untilMs: 5000 }, 1000 )?.maxHp, 1400 );
+	assert.equal( petReference( baseRef, preScaled, { stacks: 10, tier: 3, untilMs: 5000 }, 6000 )?.maxHp, 1000 );
+	// The level-90 native row (39,434, the #2567 penguin) is the base at any
+	// level argument: no species percent and no level curve bend it.
+	const native90 = { ...baseRef, maxHp: 39434 };
+	const at90 = { ...training, stats: { ...training.stats, maxHp: 39434 } };
+	assert.equal( petReference( native90, at90, { stacks: 10, tier: 3, untilMs: 5000 }, 1000, 90 )?.maxHp, 55207 );
+	assert.equal( petReference( native90, at90, { stacks: 10, tier: 3, untilMs: 5000 }, 6000, 90 )?.maxHp, 39434 );
 });
 
 /*
@@ -700,7 +808,7 @@ test("wolf and owner seven-action progress decodes independently, with bounded e
 	const state = defined( t.state() );
 	assert.equal( petSkillStack( state, d, skill ), 6 );
 	assert.match( petRowHelp( { ...state, skills: [ skill ] }, 2, 200 ), /Wolf attacks: 6 \/ 7/ );
-	assert.match( petRowHelp( { ...state, skills: [ skill ] }, 2, 200 ), /Highest learned book is always active/ );
+	assert.match( petRowHelp( { ...state, skills: [ skill ] }, 2, 200 ), /Highest available book is active/ );
 	assert.doesNotMatch( petRowHelp( { ...state, skills: [ skill ] }, 2, 200 ), /Click to select/ );
 	assert.match( petSkillHelp( d, skill, 90, 0 ), /Sweep range 10 m/ );
 });
@@ -710,13 +818,16 @@ test("wolf and owner seven-action progress decodes independently, with bounded e
 Wolf kit progress and descriptions
 ================
 */
-test("wolf kit stacks decode independently and descriptions match each book", async () => {
+test("wolf Bloodscent counter and Howl rate display match the skill effects", async () => {
 	const t = createPetTraining( () => null );
 	t.receive( { opcode: OP_PET_TRAINING_STATE, payload: statePayload( [], [] ) }, 100 );
-	const payload = Uint8Array.from( [ 1, 0, 0, 2, 0, 0, 0, 0, 6, 5, 10, 8 ] );
+	const payload = Uint8Array.from( [ 1, 0, 0, 2, 0, 0, 0, 0, 6, 5, 5, 0 ] );
 	t.receive( { opcode: OP_PET_SKILL_COUNTERS, payload }, 200 );
-	assert.equal( t.state()?.counters?.wolfBlood, 10 );
-	assert.equal( t.state()?.counters?.ownerBlood, 8 );
+	assert.equal( t.state()?.counters?.wolfBlood, 5 );
+	assert.equal( t.state()?.counters?.ownerBlood, 0 );
+	const ready = Uint8Array.from( [ ...payload, 1, 0, 0, 0, 0 ] );
+	t.receive( { opcode: OP_PET_SKILL_COUNTERS, payload: ready }, 201 );
+	assert.equal( t.state()?.counters?.hunt, 1 );
 	for ( const index of [ 10, 11 ] ) {
 		const bad = payload.slice();
 		bad[index] = 11;
@@ -732,8 +843,12 @@ test("wolf kit stacks decode independently and descriptions match each book", as
 		assert.match( petEffect( howl, 10 * tier ), /Duration 8 s/ );
 		assert.match( petEffect( rend, 100 + 60 * tier ), /Bleeding duration 6 s/ );
 		assert.doesNotMatch( petEffect( rend, 200 ), /30% HP|execut/ );
-		assert.match( petEffect( blood, 1 ), new RegExp( `Maximum stacks ${[ 5, 8, 10 ][tier - 1]}` ) );
-		assert.match( petEffect( hunt, 100 ), /Savage Rend bonus damage \+100%/ );
+		assert.match( petEffect( blood, 5 ), /Damage \+5% per stack/ );
+		assert.match( petEffect( blood, 5 ), /Switching enemies/ );
+		if ( tier > 1 ) assert.match( petEffect( howl, 500 ), /Player skill cast rate \+20%/ );
+		assert.match( petEffect( hunt, 8 ), /Automatically pounces/ );
+		if ( tier >= 2 ) assert.match( petEffect( hunt, 8 ), /Your monster kills immediately refresh/ );
+		if ( tier === 3 ) assert.match( petEffect( hunt, 12 ), /refreshes its 10 s duration/ );
 	}
 	const { petSkillStack } = await import( "../../src/engine/foundation/ui/pet-skill-icons.ts" );
 	assert.equal(
@@ -750,7 +865,7 @@ test("wolf kit stacks decode independently and descriptions match each book", as
 			value: 1,
 			nextValue: 1.1
 		} ),
-		10
+		5
 	);
 });
 
@@ -799,9 +914,7 @@ test("owner passive HUD tracks independent charges, readiness and active books",
 	const board = buffBoard( game, 0, new Set(), state );
 	assert.equal( board.length, 2 );
 	assert.ok( board.every( i => i.ready && i.uv && i.stack !== undefined ) );
-	assert.equal( defined( board[1] ).x, 23 );
-	const promoted = buffBoard( game, 0, new Set(), { ...state, skills: [ learned( 11 ) ] } );
-	assert.equal( defined( promoted[0] ).fraction, 1, "a book change cannot overflow the charge bar" );
+	assert.equal( buffBoard( game, 0, new Set(), { ...state, skills: [ learned( 11 ) ] } ).length, 1 );
 	assert.equal(
 		buffBoard( { ...game, petTraining: state }, 0 ).length,
 		0,
@@ -816,60 +929,6 @@ test("owner passive HUD tracks independent charges, readiness and active books",
 	assert.equal( petOwnerStacks( { ...state, counters: undefined } ).length, 0 );
 	const bear = { ...state, skills: [ learned( 30 ) ], counters: { ...state.counters, ownerHits: 9 } };
 	assert.match( defined( petOwnerStacks( bear )[0] ).helpText, /Next qualifying hit/ );
-});
-/*
-================
-Blood Hunt shared prey snapshot
-================
-*/
-test("Blood Hunt decodes target-bound charges and shows Rend readiness", async () => {
-	const { petOwnerStacks, petSkillStack } = await import( "../../src/engine/foundation/ui/pet-skill-icons.ts" );
-	const t = createPetTraining( () => null );
-	t.receive( { opcode: OP_PET_TRAINING_STATE, payload: statePayload( [], [] ) }, 100 );
-	const payload = Uint8Array.from( [ 1, 0, 0, 2, 0, 0, 0, 0, 6, 5, 10, 8, 4, 99, 0, 0, 0 ] );
-	t.receive( { opcode: OP_PET_SKILL_COUNTERS, payload }, 200 );
-	const state = defined( t.state() );
-	assert.equal( state.counters?.hunt, 4 );
-	assert.equal( state.counters?.huntTarget, 99 );
-	const skill = {
-		id: 15,
-		level: 1,
-		effectiveLevel: 1,
-		nextPetLevel: 94,
-		live: true,
-		action: false,
-		queued: false,
-		learnable: false,
-		slotted: true,
-		value: 100,
-		nextValue: 105.6
-	};
-	const design = defined( petSkillDesign( 15 ) );
-	const marked = { ...state, skills: [ skill ] };
-	assert.equal( petSkillStack( marked, design, skill ), 4 );
-	const hud = defined( petOwnerStacks( marked )[0] );
-	assert.equal( hud.ready, true );
-	assert.match( hud.helpText, /Rend the marked enemy/ );
-	assert.match( petEffect( design, 100 ), /5 other bleeding enemies within 6 m/ );
-	assert.equal(
-		petOwnerStacks( { ...marked, skills: [ { ...skill, id: 13 } ] } ).length,
-		0,
-		"first book is wolf only"
-	);
-	for (
-		const bad of [
-			payload.subarray( 0, 16 ),
-			Uint8Array.from( [ ...payload.slice( 0, 12 ), 5, 99, 0, 0, 0 ] ),
-			Uint8Array.from( [ ...payload.slice( 0, 12 ), 4, 0, 0, 0, 0 ] ),
-			Uint8Array.from( [ ...payload.slice( 0, 12 ), 0, 99, 0, 0, 0 ] )
-		]
-	) {
-		assert.throws( () => t.receive( { opcode: OP_PET_SKILL_COUNTERS, payload: bad }, 300 ) );
-		assert.equal( t.state()?.counters?.huntTarget, 99, "invalid snapshots cannot partly overwrite state" );
-	}
-	payload.fill( 0, 12 );
-	t.receive( { opcode: OP_PET_SKILL_COUNTERS, payload }, 400 );
-	assert.equal( petOwnerStacks( { ...defined( t.state() ), skills: [ skill ] } )[0]?.ready, false );
 });
 
 test("the quickslot bar asks again for a pet state lost to an early ask or a world re-entry", () => {

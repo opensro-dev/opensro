@@ -12,6 +12,7 @@ import (
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -66,6 +67,12 @@ func TestPetShieldTiersAndExpiry(t *testing.T) {
 			if rt.petShields.rows[self].amount == 0 || rt.petShields.rows[petShieldKey{testDivision, c.ActiveCOS.GID}].amount == 0 {
 				t.Fatal("missing owner/bear shield")
 			}
+			percent := []float64{20, 35, 63.5}[tier-1]
+			for _, shield := range rt.petShields.rows {
+				if shield.amount != uint32(float64(shield.maxHP)*percent/100) {
+					t.Fatalf("tier %d shield is not %v percent of recipient HP", tier, percent)
+				}
+			}
 			_, gotNear := rt.petShields.rows[petShieldKey{testDivision, enterworld.ObjectIDForCharacter(near)}]
 			if gotNear != (tier >= 2) {
 				t.Fatal("party tier gate")
@@ -73,11 +80,11 @@ func TestPetShieldTiersAndExpiry(t *testing.T) {
 			if _, ok := rt.petShields.rows[petShieldKey{testDivision, enterworld.ObjectIDForCharacter(far)}]; ok {
 				t.Fatal("party radius")
 			}
-			if rt.petShields.rows[self].burst != (tier == 3) {
+			if (rt.petShields.rows[self].burst != nil) != (tier == 3) {
 				t.Fatal("burst tier gate")
 			}
 			before := rt.petShields.rows[self]
-			// Leave 20 absorption on the owner and 40 on the bear: both bursts must deal 30 total.
+			// Leave 20 absorption on the owner and 40 on the bear: 40% bursts deal 24 total.
 			if tier == 3 {
 				rt.absorbPetShield(testDivision, self.gid, before.amount-20, clock.NowMs())
 				nearKey := petShieldKey{testDivision, enterworld.ObjectIDForCharacter(near)}
@@ -113,12 +120,53 @@ func TestPetShieldTiersAndExpiry(t *testing.T) {
 			left, _ := rt.Monsters.Get(testDivision, mob.Gid)
 			want := mob.CurrentHP
 			if tier == 3 {
-				want -= 30
+				want -= 4
 			}
 			if left.CurrentHP != want {
 				t.Fatalf("burst HP %d, want %d", left.CurrentHP, want)
 			}
 		})
+	}
+}
+
+/*
+================
+TestPetShieldBurstCapsDistinctMonstersAcrossRecipients
+================
+*/
+func TestPetShieldBurstCapsDistinctMonstersAcrossRecipients(t *testing.T) {
+	rt, clock, c, _ := newPetCombatRuntime(t, 100000, attackPetBand)
+	makeTrainedPet(rt, c, "COS_P_BEAR_090", 90)
+	first := roarField(t, rt, c, clock)
+	c.MissionInventory = nil
+	rt.AttackPetExpansion = true
+	near := nearbyCharacter(rt, c, 21, "shield-near", 100)
+	rt.RewardParties = func(string) []RewardParty {
+		return []RewardParty{{Members: []uint32{enterworld.ObjectIDForCharacter(c), enterworld.ObjectIDForCharacter(near)}}}
+	}
+	skill := learnPetBook(t, c, 21)
+	now := clock.NowMs()
+	result := rt.castPetShield(testDivision, c, c, c.ActiveCOS, skill, now)
+	if len(result.Broadcast) != 4 {
+		t.Fatalf("bear, owner and party member must all receive shields: %+v", result.Broadcast)
+	}
+	mobs := []monster.Instance{first}
+	at := simulation.Spawn{RegionID: first.Spawn.RegionID, X: first.Spawn.X, Y: first.Spawn.Y, Z: first.Spawn.Z}
+	for _, dx := range []float64{5, 10, 15, 20, 100, 120, 135} {
+		next := at
+		next.X += dx
+		mobs = append(mobs, wolfSpawnAt(t, rt, c, next, now))
+	}
+	rt.advancePetShields(now + petShieldDuration)
+	damaged := 0
+	for _, before := range mobs {
+		after, _ := rt.Monsters.Get(testDivision, before.Gid)
+		if after.CurrentHP < before.CurrentHP {
+			damaged++
+		}
+	}
+	if damaged != petShieldBurstTargets {
+		t.Fatalf("cast damaged %d distinct monsters, want %d", damaged, petShieldBurstTargets)
 	}
 }
 
@@ -295,6 +343,53 @@ func TestPetShieldPartyDepartureCancels(t *testing.T) {
 
 /*
 ================
+TestPetShieldWorksInSoloSurvival
+================
+*/
+func TestPetShieldWorksInSoloSurvival(t *testing.T) {
+	rt, clock, c, _ := newPetCombatRuntime(t, 100000, attackPetBand)
+	makeTrainedPet(rt, c, "COS_P_BEAR_090", 90)
+	mob := roarField(t, rt, c, clock)
+	c.MissionInventory = nil
+	rt.AttackPetExpansion = true
+	skill := learnPetBook(t, c, 19)
+	lease, ok := rt.Monsters.OpenInstanceLayer(testDivision, 30)
+	if !ok {
+		t.Fatal("could not open the arena population")
+	}
+	setCharacterWorld(c, lease.ID)
+	rt.sookArena = &sookArenaRuntime{}
+	rt.sookArena.runs.Store(simulation.WorldKey(testDivision, c.Name), &sookArenaRun{lease: lease})
+
+	now := clock.NowMs()
+	command := append(trainingCommand(c.ActiveCOS.GID, petTrainingUse, skill.ID), 0, 0, 0, 0)
+	if result := rt.HandleCosCommand(testDivision, c, command); len(result.Broadcast) < 3 {
+		t.Fatalf("arena Iron Hide cast failed: %+v", result)
+	}
+	rt.advancePetShields(now + 500)
+	key := petShieldKey{testDivision, enterworld.ObjectIDForCharacter(c)}
+	before := rt.petShields.rows[key].amount
+	petKey := petShieldKey{testDivision, c.ActiveCOS.GID}
+	if before == 0 || rt.petShields.rows[petKey].amount == 0 {
+		t.Fatal("Iron Hide did not protect both the arena owner and bear")
+	}
+	hp := *c.CurrentHP
+	rt.strikePlayerInDoor(playerStrike{
+		division: testDivision, victim: c, killer: deathKiller{monster: &mob}, now: now + 500,
+		owner:    rt.newPlayerAbnormalOwner(testDivision, c, now+500),
+		formulas: []combat.Result{{Damage: 1, ResultFlags: 1}},
+	})
+	if *c.CurrentHP != hp || rt.petShields.rows[key].amount != before-1 {
+		t.Fatal("arena monster damage bypassed Iron Hide")
+	}
+	rt.sookArena.runs.Delete(simulation.WorldKey(testDivision, c.Name))
+	if rt.petShieldRecipientAllowed(testDivision, c) {
+		t.Fatal("shield allowed an unrelated instance")
+	}
+}
+
+/*
+================
 TestPetShieldPlayerSourceBypassesAbsorption
 ================
 */
@@ -367,12 +462,12 @@ func TestPetShieldDisconnectCancelsRecipientAndCaster(t *testing.T) {
 		{key: petShieldKey{"one", 2}, name: "other", source: petOwnerKey{name: "member"}},
 		{key: petShieldKey{"two", 1}, name: "member", source: petOwnerKey{name: "caster"}},
 	} {
-		shield.amount, shield.until, shield.burst = 100, 5000, true
+		shield.amount, shield.until, shield.burst = 100, 5000, new([petShieldBurstTargets]uint32)
 		rt.petShields.rows[shield.key] = shield
 	}
 	rt.retirePetShields("one", "MEMBER")
 	for key, shield := range rt.petShields.rows {
-		if key.division == "one" && (shield.amount != 0 || shield.burst) {
+		if key.division == "one" && (shield.amount != 0 || shield.burst != nil) {
 			t.Fatal("disconnected shield retained")
 		}
 		if key.division == "two" && shield.amount != 100 {
@@ -415,5 +510,64 @@ func TestPetShieldBurstKillCreditsNoQuest(t *testing.T) {
 	}
 	if quested != 0 {
 		t.Fatalf("the shield burst kill credited %d quest kills, want 0", quested)
+	}
+}
+
+/*
+================
+TestPetShieldFrameNeverOutlivesItsLifetime
+
+The r202 shape: the pet tick read its clock before an Iron Hide cast handled
+during the tick stamped the row, a hit zeroed publishAt, and the tick
+republished the row with its older clock. The frame said 5020 ms left and
+the client refused it ("Invalid shield state", 151 live reports).
+================
+*/
+func TestPetShieldFrameNeverOutlivesItsLifetime(t *testing.T) {
+	rt, clock, c, _ := newPetCombatRuntime(t, 100000, attackPetBand)
+	makeTrainedPet(rt, c, "COS_P_BEAR_090", 90)
+	roarField(t, rt, c, clock)
+	c.MissionInventory = nil
+	rt.AttackPetExpansion = true
+	skill := learnPetBook(t, c, 19)
+	tick := clock.NowMs()
+	const castLag = 20
+	rt.castPetShield(testDivision, c, c, c.ActiveCOS, skill, tick+castLag)
+	self := petShieldKey{testDivision, enterworld.ObjectIDForCharacter(c)}
+	rt.absorbPetShield(testDivision, self.gid, 1, tick+castLag)
+	published := false
+	for _, batch := range rt.advancePetShields(tick) {
+		for _, f := range batch.Frames {
+			if f.Opcode != petShieldOpcode || binary.LittleEndian.Uint32(f.Payload) != self.gid {
+				continue
+			}
+			published = true
+			if left := binary.LittleEndian.Uint32(f.Payload[12:]); left > uint32(petShieldDuration) {
+				t.Fatalf("frame says %d ms left, lifetime is %d", left, petShieldDuration)
+			}
+		}
+	}
+	if !published {
+		t.Fatal("the absorbed shield was not republished")
+	}
+}
+
+/*
+================
+TestFrameRemainingMs
+================
+*/
+func TestFrameRemainingMs(t *testing.T) {
+	for _, c := range []struct {
+		until, now, lifetime int64
+		want                 uint32
+	}{
+		{5020, 0, 5000, 5000},
+		{4000, 1000, 5000, 3000},
+		{1000, 2000, 5000, 0},
+	} {
+		if got := frameRemainingMs(c.until, c.now, c.lifetime); got != c.want {
+			t.Fatalf("frameRemainingMs(%d, %d, %d) = %d, want %d", c.until, c.now, c.lifetime, got, c.want)
+		}
 	}
 }

@@ -5,19 +5,21 @@ operations_permission.go - the guild master grants member rights
 
 CIFGuildGrantPower's apply (5EE410) sends 0x744E [u8 count] and a [u32
 member jid][u32 rights] pair per changed member
-(NetClient_SendGuildPermissionUpdate744E 5EE1C0); the v1.188 handler is
-CGObjPC_HandleGuildUpdatePermission7104 (5173E0). Only the master grants
-(GuildManager_RequestPermissionUpdate 5C69F0: 0x4C1E), and no more than
+(NetClient_SendGuildPermissionUpdate744E 5EE1C0); the v1.188 server
+handles it as follows. Only the master grants
+(0x4C1E), and no more than
 twelve members may hold the union chat right afterwards
-(CGuild_UnionChatWithinLimit 5C49A0: 0x4C4B). A refusal answers 0xB44E
+(0x4C4B). A refusal answers 0xB44E
 [2][code] (CPSMission_OnGuildPermissionResult0xB44E 75CB80); success
 sends no answer, only the 0x3B29 0x16 batch of the new rights (mask 0x10)
 to every online member.
 
-INFERENCE: 5C69F0 also refuses removing the storage right from the
-member using the guild storage (0x4C4C); no guild storage is ported, so
-that test always admits. The master's own rights are not edited: the
-leader holds them all.
+The reference server also refuses the whole update when one of its
+grants would clear the storage right (mask 0x8) of the member who
+HOLDS the guild warehouse at that moment (0x4C4C, named by the client
+UIIT_MSG_GUILD_WAREHOUSE_USE_ING): while the room is held, its holder
+keeps the right that opened it. The master's own rights are not
+edited: the leader holds them all.
 
 ===========================================================================
 */
@@ -34,11 +36,14 @@ const (
 
 	guildUpdateMemberBatch uint8 = 0x16
 	memberDeltaPermissions uint8 = 0x10
+	// memberDeltaFortressRole is the member delta's role leg (member+0x5c).
+	memberDeltaFortressRole uint8 = 0x40
 
-	// unionChatMemberLimit is 5C49A0's `count <= 0xC`.
+	// unionChatMemberLimit is the native `count <= 0xC`.
 	unionChatMemberLimit = 12
 
 	permErrUnionChatFull uint8 = 0x4B
+	permErrStorageHeld   uint8 = GuildErrStorageRightHeld
 )
 
 /*
@@ -108,7 +113,7 @@ type permissionOutcome struct {
 HandlePermissionUpdate
 ================
 */
-func HandlePermissionUpdate(deps Dependencies, divisionID string, actor *enterworld.Character, payload []byte) permissionOutcome {
+func HandlePermissionUpdate(deps Dependencies, divisionID string, actor *enterworld.Character, payload []byte, storageHolder string) permissionOutcome {
 	grants, err := DecodePermissionRequest(payload)
 	if err != nil {
 		return permissionOutcome{Refusal: err.Error()}
@@ -147,10 +152,29 @@ func HandlePermissionUpdate(deps Dependencies, divisionID string, actor *enterwo
 				code = permErrUnionChatFull
 				return guild, members, false
 			}
+			// The warehouse holder keeps the storage right while he
+			// holds the room: a grant clearing it (or dropping him to
+			// a mask without it) refuses the whole update, tested
+			// after the union-chat cap as the reference server does.
+			if storageHolder != "" {
+				for _, member := range members {
+					if member.Name != storageHolder {
+						continue
+					}
+					for _, grant := range grants {
+						if grant.JID == member.JID && grant.PermMask&PermMaskStorage == 0 {
+							code = permErrStorageHeld
+							return guild, members, false
+						}
+					}
+				}
+			}
 			return guild, members, len(applied) != 0
 		},
 	)
 	switch {
+	case code == permErrStorageHeld:
+		return permissionOutcome{Refusal: "member holds the guild storage", ErrorPayload: EncodeGuildErrorResult(code)}
 	case code != 0:
 		return permissionOutcome{Refusal: "union chat rights full", ErrorPayload: EncodeGuildErrorResult(code)}
 	case refusal == enterworld.GuildRefusalLeaderRequired:

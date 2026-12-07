@@ -10,6 +10,7 @@ package combat
 
 import (
 	"opensro.online/server/internal/game/abnormal"
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/paramkeeper"
 	"opensro.online/server/internal/game/world/monster"
 )
@@ -19,10 +20,12 @@ import (
 MonsterInstanceStats
 
 MonsterInstanceStats projects the live actor's combat parameters: the
-RefObjChar base (4CEFE0, flat source zero), monster self effects (594AC0:
-flat 5/6 for defp, flat/percent 12 for cr, flat 80..83 for dru, each an
-independent source) and the abnormal block's writes (source 5, or source 0
-for frostbite's 8C). Curse factors B2..B5 come from the block alone.
+RefObjChar base (flat source zero), monster self effects (the skill
+parameter installer: flat 5/6 for defp, flat/percent 12 for cr, flat 80..83
+for dru, steps * value from mom: flat 80..83, percent 5/6, both 9/0xB; each
+an independent source) and the abnormal block's writes (source
+5, or source 0 for frostbite's 8C). Curse factors B2..B5 come from the block
+alone.
 ==================
 */
 func MonsterInstanceStats(instance monster.Instance) (Stats, error) {
@@ -30,14 +33,19 @@ func MonsterInstanceStats(instance monster.Instance) (Stats, error) {
 	if err != nil {
 		return s, err
 	}
-	// +0xD34 is the published abnormal mask (4A8575). atca at 58F52F tests it
-	// on the target (esi), which this projection is when the instance is the defender.
+	// The instance's effective ceiling is what the ratio arm measures on.
+	s.MaxHP = int64(instance.EffectiveMaxHP())
+	// +0xD34 is the published abnormal mask. The hit-outcome routine's atca
+	// step tests it on the target (esi), which this projection is when the
+	// instance is the defender.
 	s.AbnormalMask = instance.AbnormalMask()
+	s.Unique = monster.RarityIsUnique(instance.Rarity())
+	s.Rarity = instance.Rarity()
 	if err = applyMonsterSelfEffects(&s, instance.SelfEffects, instance.TargetEffects, instance.Abnormal); err != nil {
 		return Stats{}, err
 	}
 	if instance.Abnormal == nil {
-		return s, nil
+		return scaleJobMonsterDamage(s, instance), nil
 	}
 	for _, entry := range []struct {
 		id    uint16
@@ -60,7 +68,40 @@ func MonsterInstanceStats(instance monster.Instance) (Stats, error) {
 		}
 		*entry.value = value
 	}
-	return s, nil
+	return scaleJobMonsterDamage(s, instance), nil
+}
+
+/*
+================
+scaleJobMonsterDamage
+
+Port-only, not native (#2474): under SRO_JOB_MONSTER_AGGRESSION a job
+monster's outgoing factors carry the doubled damage, over whatever the
+abnormal block wrote (a curse's 0.65 becomes 1.3). A zero factor is the
+formula's "no factor", so it becomes the factor itself. Incoming
+factors - the monster as defender - never scale.
+================
+*/
+func scaleJobMonsterDamage(s Stats, instance monster.Instance) Stats {
+	factor := instance.JobMonsterDamageFactor()
+	if factor == 1 {
+		return s
+	}
+	s.PhysicalOutgoing = jobMonsterOutgoing(s.PhysicalOutgoing, factor)
+	s.MagicalOutgoing = jobMonsterOutgoing(s.MagicalOutgoing, factor)
+	return s
+}
+
+/*
+================
+jobMonsterOutgoing
+================
+*/
+func jobMonsterOutgoing(value, factor float32) float32 {
+	if value == 0 {
+		return factor
+	}
+	return value * factor
 }
 
 // The terd and thrd program tags a target effect carries.
@@ -120,6 +161,19 @@ func applyMonsterSelfEffects(s *Stats, effects monster.SelfEffects, targets mons
 				if entry.id == 130 || entry.id == 131 {
 					value, applies = e.Second, true
 				}
+			case enterworld.TagMonsterStacking:
+				// mom: steps * value per step. The flat channel takes the
+				// four damage rates, the percent channel both defences,
+				// and evasion and hit rate take both.
+				growth := e.Steps * e.Second
+				if entry.id >= 128 && entry.id <= 131 || entry.id == 9 || entry.id == 11 {
+					value, applies = growth, true
+				}
+				if entry.id == 5 || entry.id == 6 || entry.id == 9 || entry.id == 11 {
+					if _, err = p.Apply(paramkeeper.PercentSum, e.Token, float32(growth)); err != nil {
+						return err
+					}
+				}
 			}
 			if applies {
 				if _, err = p.Apply(paramkeeper.Flat, e.Token, float32(value)); err != nil {
@@ -127,8 +181,8 @@ func applyMonsterSelfEffects(s *Stats, effects monster.SelfEffects, targets mons
 				}
 			}
 		}
-		// 594AC0 writes another actor's terd / thrd negated on the flat
-		// channel: 9 evasion (59591A), 0xB hit rate (595954).
+		// The skill-parameter installer writes another actor's terd / thrd
+		// negated on the flat channel: 9 evasion (terd), 0xB hit rate (thrd).
 		for _, e := range targets {
 			if e.Token == 0 {
 				continue

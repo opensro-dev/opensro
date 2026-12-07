@@ -8,6 +8,7 @@ package transport
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -62,16 +63,24 @@ func (h *Hub) retireSession(s *Session, cause error) (bool, error) {
 	h.mu.Lock()
 	delete(h.sessions, s.ID)
 	delete(h.byToken, s.resumeToken)
+	if s.evicted.Load() {
+		h.rememberEndedLocked(s, time.Now())
+	}
 	if key, ok := h.bindingKeys[s.ID]; ok {
 		delete(h.bindingKeys, s.ID)
 		if h.bindings[key] == s {
 			delete(h.bindings, key)
 		}
 	}
+	if charKey, ok := h.sessionChar[s.ID]; ok {
+		delete(h.sessionChar, s.ID)
+		h.dropFromCharSessionsLocked(charKey, s.ID)
+	}
 	if div, ok := h.sessionDiv[s.ID]; ok {
 		delete(h.sessionDiv, s.ID)
 		h.dropFromDivisionLocked(div, s.ID)
 	}
+	h.dropObservedSession(s.ID)
 	if account, ok := h.sessionAccount[s.ID]; ok {
 		delete(h.sessionAccount, s.ID)
 		delete(h.accountSessions[account], s.ID)
@@ -79,6 +88,7 @@ func (h *Hub) retireSession(s *Session, cause error) (bool, error) {
 			delete(h.accountSessions, account)
 		}
 	}
+	h.releaseAccountWorldOfLocked(s)
 	h.mu.Unlock()
 
 	h.metrics.sessClosed.Add(1)

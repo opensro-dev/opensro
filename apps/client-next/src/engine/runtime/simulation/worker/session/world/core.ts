@@ -16,24 +16,53 @@ import {
 	equipmentHoldType,
 	type NameColorContext
 } from "@/engine/foundation/gameplay/name-color";
-import { fortressActive } from "@/engine/foundation/gameplay/fortress";
+import { fortressActive, fortressStructureState } from "@/engine/foundation/gameplay/fortress";
+import { OP_STAFF_ROSTER } from "@/engine/foundation/gameplay/staff-roster";
 import type { EntityState, WorldEvent } from "@/engine/contracts/world";
+import type { ItemFieldValues } from "@/engine/contracts/item-wire-fields";
 import { travelMode, resetTravelRegion, gateRequest, isReturnScroll } from "@/engine/foundation/gameplay/travel";
 import { commerceReferences } from "@/engine/foundation/gameplay/commerce";
+import { SKILL_RECALL_CONTROL } from "@/engine/foundation/gameplay/commerce-controls";
+import { skillRecallFrame } from "@/engine/foundation/gameplay/skill-recall";
 import {
+	capturedMonsterCos,
 	cosInteraction,
 	hoverAttack,
 	petCosAttack,
 	petPlayerAttack,
 	playerInteraction,
+	siegeTargetAttack,
 	skillTargetAdmission
 } from "@/engine/foundation/gameplay/player-attack";
 import { resolveNativeNotice } from "@/engine/foundation/gameplay/native-notice";
 import { partyInviteTarget, partyProposalPendingNotice } from "@/engine/foundation/gameplay/party-invite";
+import { gameplayDelta, samePlainData } from "@/engine/foundation/gameplay/gameplay-snapshot";
 import { createEntities } from "./entities/entities";
 import { createGameplay } from "./gameplay/gameplay";
+import { decodeMovementSpeeds } from "@/engine/foundation/gameplay/native-movement";
+import { speedFrameRoute } from "@/engine/foundation/gameplay/speed-journal";
 import type { WireFrame } from "@/engine/contracts/network";
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
+import {
+	CHAT_BROADCAST_OPCODE,
+	GUILD_UPDATE_PUSH_OPCODE,
+	GUILD_WAR_SEED_OPCODE,
+	ITEM_USE_RESPONSE_OPCODE,
+	MOVEMENT_SPEED_OPCODE,
+	OBJECT_SELECT_RESULT_OPCODE,
+	OBJECT_SOURCE_CORRECTION_OPCODE,
+	OBJECT_SOURCE_MOVE_OPCODE,
+	OBJECT_STATE_REFRESH_OPCODE,
+	PARTY_INFO_OPCODE,
+	PARTY_UPDATE_OPCODE,
+	PEER_FORTRESS_ROLE_OPCODE,
+	PET_BOND_OPCODE,
+	PICKUP_ANIM_OPCODE,
+	SERVER_CLOCK_GID_LATCH_OPCODE,
+	STALL_EDIT_RESULT_OPCODE,
+	TARGET_ACTION_STATE_OPCODE
+} from "@/engine/contracts/opcodes";
+import { viewOf } from "@/engine/foundation/binary/byte-view";
 
 // PLAYER_ATTACK_LEVEL_NOTICE is 693F1A's ShowSystemNotification(4, 0x16).
 const PLAYER_ATTACK_LEVEL_NOTICE = 0x16;
@@ -58,18 +87,27 @@ export function createWorldCore( send: ( frame: WireFrame ) => void ) {
 			( handle, at ) => entities.publish( { kind: "ui-sound", handle, at } ),
 			event => entities.publish( event ),
 			gid => entities.read( gid ),
-			( cue, at ) => entities.publish( { kind: "item-sound", cue, at } )
+			( cue, at ) => entities.publish( { kind: "item-sound", cue, at } ),
+			() => entities.monsters(),
+			() => entities.groundItems()
 		);
 	gameplay.bindReferences( {
 		country: refObjId => entities.characterCountry( refObjId ),
 		playerModels: country => entities.playerModels( country ),
 		item: refObjId => entities.itemReference( refObjId ),
+		structure: refObjId => entities.structureReference( refObjId ),
 		monster: codename => entities.monsterReference( codename ),
-		npcs: () => entities.npcs()
+		monsterCodename: refObjId => entities.monsterCodename( refObjId ),
+		npcs: () => entities.npcs(),
+		placePreview: ( gid, refObjId, at ) => entities.placePreview( gid, refObjId, at ),
+		removePreview: gid => entities.removePreview( gid )
 	} );
 
 	const capeTeams = new Map<number, number>();
 	let nameTimer: number | undefined, nameClock = 0;
+	// Port-only, not native: the Experimental portal-arrival cue's switch
+	// (experimental-options.ts); off is the native silent arrival.
+	let warpArrivalSound = false;
 	/*
 ================
 nameContext
@@ -112,6 +150,18 @@ when the local player is mounted, as a monster attack is), or nothing.
 		const target = entities.read( gid ), context = nameContext(), local = entities.read( gameplay.localIdentity() );
 		if ( !target || !context || !local ) return undefined;
 		if ( !cosInteraction( target, context, alt, { entity: entities.read, rider: entities.rider } ) ) {
+			// 693E50: of this function's silent refusals, a band-6 capture
+			// monster is the one native answers - with a chat system line
+			// (ChatSystemMessage channel 0), not a centre notice. The local
+			// player's own COS never reaches the print: 6935F0 leaves it
+			// alone first, which is cosInteraction's first refusal above.
+			if ( capturedMonsterCos( target ) && target.ownerGid !== local.gid ) {
+				gameplay.notice( {
+					key: "UIIT_MSG_QUEST_ERR_CAPTUREMONSTER_ATTACK",
+					value: 0,
+					nativeType: 0
+				} );
+			}
 			return undefined;
 		}
 		return { kind: local.mountedOn ? "cos-attack" : "attack", gid };
@@ -174,6 +224,18 @@ publishes its category-4 notice (player-attack.ts).
 	}
 	/*
 ================
+knownMount
+
+The mount gid rides when the client knows that mount, as the speed and
+movement routing resolves it (CCharactor_GetActiveMoverEntity 0x85E000).
+================
+	*/
+	function knownMount( gid: number ): number | undefined {
+		const mount = entities.read( gid )?.mountedOn;
+		return mount && entities.read( mount ) ? mount : undefined;
+	}
+	/*
+================
 admitCape
 ItemParam2 is family-dependent (it may be fractional or negative for other
 items). Only PvP capes own a team value; keep strict validation for them.
@@ -203,6 +265,12 @@ items). Only PvP capes own a team value; keep strict validation for them.
 		retainedGmCatalog: import("@/engine/contracts/gameplay").GameplayState["gmCatalog"],
 		seenGmCatalog: import("@/engine/contracts/gameplay").GameplayState["gmCatalog"],
 		publishedSocial: import("@/engine/contracts/gameplay").GameplayState["social"];
+	// The dynamic gameplay fields as last published (gameplay-snapshot.ts
+	// gameplayDelta), and the world epoch they were published into. Null, or
+	// an epoch behind the journal's, makes the next publication whole: a
+	// reset emptied the reader's gameplay state, so a delta would leave it
+	// with only the fields that happened to change.
+	let publishedDynamic: Map<string, unknown> | null = null, publishedEpoch = -1;
 	/*
 ================
 invalidateProjection
@@ -215,6 +283,7 @@ fields (shop, skill catalog, GM catalog, social).
 		publishedCatalog = undefined;
 		publishedGmCatalog = undefined;
 		publishedSocial = undefined;
+		publishedDynamic = null;
 	}
 	/*
 	================
@@ -233,7 +302,7 @@ fields (shop, skill catalog, GM catalog, social).
 		const { skillCatalog, gmCatalog, social, shop, ...dynamic } = state;
 		const catalog = skillCatalog === seenCatalog ?
 			retainedCatalog ?? skillCatalog :
-			retainedCatalog && sameSkillCatalog( skillCatalog, retainedCatalog ) ?
+			retainedCatalog && samePlainData( skillCatalog, retainedCatalog ) ?
 			retainedCatalog :
 			skillCatalog;
 		seenCatalog = skillCatalog;
@@ -243,22 +312,35 @@ fields (shop, skill catalog, GM catalog, social).
 			undefined :
 			gmCatalog === seenGmCatalog ?
 			retainedGmCatalog ?? gmCatalog :
-			retainedGmCatalog && sameSkillCatalog( gmCatalog, retainedGmCatalog ) ?
+			retainedGmCatalog && samePlainData( gmCatalog, retainedGmCatalog ) ?
 			retainedGmCatalog :
 			gmCatalog;
 		if ( gmCatalog ) seenGmCatalog = gmCatalog;
 		if ( gm ) retainedGmCatalog = gm;
 		const gmChanged = Boolean( gm ) && gm !== publishedGmCatalog;
-		const event: Extract<WorldEvent, { kind: "gameplay"; }> = {
-			kind: "gameplay",
-			state: {
-				...dynamic,
-				...(shop !== publishedShop ? { shop } : {}),
-				...(catalogChanged ? { skillCatalog: catalog } : {}),
-				...(gmChanged && gm ? { gmCatalog: gm } : {}),
-				...(social !== publishedSocial ? { social } : {})
-			}
-		};
+		// The dynamic fields ride whole behind a reset or an invalidation, and
+		// as a delta otherwise: only what changed since the last publication.
+		// The own pose changes on every tick of a walk; the bag, the chat log
+		// and the storage beside it do not, and must not be cloned with it.
+		const whole = !publishedDynamic || publishedEpoch !== entities.epoch();
+		let fields: Record<string, unknown>;
+		if ( whole ) {
+			publishedDynamic = new Map( Object.entries( dynamic ) );
+			publishedEpoch = entities.epoch();
+			fields = dynamic;
+		} else fields = gameplayDelta( publishedDynamic!, dynamic );
+		// A delta is a GameplayState by contract only through the merge
+		// (contracts/world.ts): the fields it omits are the reader's.
+		const publication = {
+			...fields,
+			...(shop !== publishedShop ? { shop } : {}),
+			...(catalogChanged ? { skillCatalog: catalog } : {}),
+			...(gmChanged && gm ? { gmCatalog: gm } : {}),
+			...(social !== publishedSocial ? { social } : {})
+		} as import("@/engine/contracts/gameplay").GameplayState;
+		const event: Extract<WorldEvent, { kind: "gameplay"; }> = whole ?
+			{ kind: "gameplay", state: publication } :
+			{ kind: "gameplay", state: publication, delta: true };
 		publishedShop = shop;
 		if ( catalogChanged ) publishedCatalog = catalog;
 		if ( gmChanged ) publishedGmCatalog = gm;
@@ -267,29 +349,19 @@ fields (shop, skill catalog, GM catalog, social).
 	}
 	/*
 ================
-sameSkillCatalog
+localRideEnd
 
-A bootstrap rebuilds the skill catalogue from the same reference
-snapshot: new objects, the same rows. Content equality is what
-"unchanged" means for the projection, so a portal entry does not
-resend the catalogue beside the destination's spawn burst (F11-DC1).
-The catalogue is plain data; the walk short-circuits on the first
-row that differs.
+The mount the local player leaves with this frame: a 0xB4B5 ride result
+(777F60: [1][u32 rider][u8 state][u32 mount]) whose state 0 names the local
+player while it rides. Read before the frame applies, which clears the
+rider's mount (entities.placeMount puts the vehicle where the ride ended).
 ================
 	*/
-	function sameSkillCatalog( a: unknown, b: unknown ): boolean {
-		if ( a === b ) return true;
-		if ( Array.isArray( a ) && Array.isArray( b ) ) {
-			return a.length === b.length && a.every( ( row, i ) => sameSkillCatalog( row, b[i] ) );
-		}
-		if ( a && b && typeof a === "object" && typeof b === "object" ) {
-			const aKeys = Object.keys( a ), bKeys = Object.keys( b );
-			return aKeys.length === bKeys.length &&
-				aKeys.every( key =>
-					sameSkillCatalog( (a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key] )
-				);
-		}
-		return false;
+	function localRideEnd( frame: WireFrame, localGid: number ): number | undefined {
+		const p = frame.payload;
+		if ( frame.opcode !== 0xb4b5 || p.length !== 10 || p[0] !== 1 || p[5] !== 0 || !localGid ) return undefined;
+		if ( viewOf( p ).getUint32( 1, true ) !== localGid ) return undefined;
+		return entities.read( localGid )?.mountedOn || undefined;
 	}
 	/*
 ================
@@ -301,10 +373,15 @@ cross-owner follow-ups (name colours, displacements, cancellations).
 	function receive( frame: WireFrame, now: number ) {
 		nameClock = now;
 		if ( frame.opcode === 14 ) {
+			gameplay.referenceProgress( now );
 			const refs = commerceReferences( frame.payload );
 			gameplay.references( refs );
 			entities.references( refs );
 			for ( const row of refs ) admitCape( row.refObjId, row.typeFlags, row.tooltip?.fields.itemParam2_2a0 );
+			return;
+		}
+		if ( frame.opcode === SKILL_RECALL_CONTROL ) {
+			gameplay.skillRecall( skillRecallFrame( frame.payload ) );
 			return;
 		}
 		const region = resetTravelRegion( frame );
@@ -318,27 +395,45 @@ cross-owner follow-ups (name colours, displacements, cancellations).
 			return;
 		}
 		const localGid = gameplay.localIdentity(),
-			itemCooldown = frame.opcode === 0xb5bd ? gameplay.itemUseCooldown( frame.payload[1]! ) : undefined;
-		const chatSender =
-			frame.opcode === 0x3667 && frame.payload.length >= 5 && (frame.payload[0] === 1 || frame.payload[0] === 3) ?
-				entities.read(
-					new DataView( frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength ).getUint32(
-						1,
-						true
-					)
-				) :
+			itemCooldown = frame.opcode === ITEM_USE_RESPONSE_OPCODE ?
+				gameplay.itemUseCooldown( frame.payload[1]! ) :
 				undefined;
+		const chatSender = frame.opcode === CHAT_BROADCAST_OPCODE && frame.payload.length >= 5 &&
+				(frame.payload[0] === 1 || frame.payload[0] === 3) ?
+			entities.read(
+				viewOf( frame.payload ).getUint32(
+					1,
+					true
+				)
+			) :
+			undefined;
 		const oldNameContext = nameContext(), oldSocial = gameplay.nameInputs().social;
-		const stallReceipt: { title?: string; } | undefined = frame.opcode === 0xb1a8 ? {} : undefined;
-		if ( !gameplay.receive( frame, now, chatSender, stallReceipt ) ) {
+		const stallReceipt: { title?: string; } | undefined = frame.opcode === STALL_EDIT_RESULT_OPCODE ?
+			{} :
+			undefined;
+		const leftMount = localRideEnd( frame, localGid );
+		// Port-only Bond carries both paid damage feedback and an entity animation cue;
+		// 0x37D4 updates the own guild list row and the named in-view player;
+		// a 0x3887 0xB row folds into the fortress zones and sets the in-view
+		// structure's state word (76C870 case 0xB -> 4F7BF0), the gate's motion.
+		if (
+			!gameplay.receive( frame, now, chatSender, stallReceipt ) || frame.opcode === PET_BOND_OPCODE ||
+			frame.opcode === PEER_FORTRESS_ROLE_OPCODE || fortressStructureState( frame ) !== null
+		) {
 			entities.receive( frame, now );
 		}
+		if ( leftMount ) entities.placeMount( leftMount, gameplay.localPose() );
+		// A granted selection is the target window's new subject: a COS
+		// becomes the anti-bot monster's look (automob.ts, 0x581851).
+		if ( frame.opcode === OBJECT_SELECT_RESULT_OPCODE ) entities.noteTarget( gameplay.selectedTarget() );
 		// The owner's edit receipt carries no title; gameplay resolves the
 		// accepted request before the entity journal publishes it.
 		if ( stallReceipt?.title !== undefined ) entities.renameStall( localGid, stallReceipt.title );
 		const social = gameplay.nameInputs().social;
-		if ( frame.opcode === 0x35d6 ) entities.recolor( e => social.members.some( m => m.name === e.name ) );
-		if ( frame.opcode === 0x3e58 ) {
+		if ( frame.opcode === PARTY_INFO_OPCODE ) {
+			entities.recolor( e => social.members.some( m => m.name === e.name ) );
+		}
+		if ( frame.opcode === PARTY_UPDATE_OPCODE ) {
 			const type = frame.payload[0];
 			if ( type === 1 || type === 3 && social.leader === 0 ) {
 				entities.recolor( e => oldSocial.members.some( m => m.name === e.name ), true, oldNameContext );
@@ -353,23 +448,46 @@ cross-owner follow-ups (name colours, displacements, cancellations).
 			}
 		}
 		if (
-			frame.opcode === 0x32bb ||
-			frame.opcode === 0x3b29 && (frame.payload[0] === 0x19 || frame.payload[0] === 0x1c)
+			frame.opcode === GUILD_WAR_SEED_OPCODE ||
+			frame.opcode === GUILD_UPDATE_PUSH_OPCODE && (frame.payload[0] === 0x19 || frame.payload[0] === 0x1c)
 		) entities.recolor( e => e.kind === "player" || e.kind === "local-player" );
-		if ( frame.opcode === 0x376f ) {
+		// Port-only (staff-roster.ts): a grant or revoke recolours every player.
+		if ( frame.opcode === OP_STAFF_ROSTER ) {
+			entities.recolor( e => e.kind === "player" || e.kind === "local-player" );
+		}
+		if ( frame.opcode === MOVEMENT_SPEED_OPCODE ) {
 			const local = entities.read( localGid ),
 				effective = local?.mountedOn ? entities.read( local.mountedOn ) : local;
 			if ( effective ) gameplay.speeds( effective, now );
+			// Port-only diagnostics (#3508): which entity the frame's speeds
+			// landed on and which the local mover then read (speed-journal.ts).
+			const channels = decodeMovementSpeeds( frame.payload ),
+				route = speedFrameRoute( channels.gid, localGid, knownMount );
+			if ( route.local ) {
+				gameplay.noteSpeedFrame( {
+					atMs: now,
+					gid: channels.gid,
+					appliedGid: route.appliedGid,
+					moverGid: effective?.gid ?? 0,
+					walkSpeed: channels.walkSpeed,
+					runSpeed: channels.runSpeed
+				} );
+			}
 		}
+		// The local identity as this frame left it: the frame that seeds the
+		// local player journals its mount state at once.
+		const journaled = gameplay.localIdentity();
+		if ( journaled ) gameplay.noteMount( entities.read( journaled )?.mountedOn ?? 0, now );
 		if (
-			frame.opcode === 0x3122 && frame.payload.length === 6 && frame.payload[4] === 0 && frame.payload[5] === 2
+			frame.opcode === OBJECT_STATE_REFRESH_OPCODE && frame.payload.length === 6 && frame.payload[4] === 0 &&
+			frame.payload[5] === 2
 		) {
 			gameplay.die(
 				new DataView( frame.payload.buffer, frame.payload.byteOffset, 6 ).getUint32( 0, true ),
 				now
 			);
 		}
-		if ( frame.opcode === 0x314d ) {
+		if ( frame.opcode === TARGET_ACTION_STATE_OPCODE ) {
 			// CPSMission_OnTargetActionState0x314D (7786E0): quest id, then the
 			// capture result (1 caught, 2 failed; v1.188 sends it as 0x30DC).
 			if ( frame.payload.length !== 5 ) throw Error( "Invalid capture result" );
@@ -378,18 +496,21 @@ cross-owner follow-ups (name colours, displacements, cancellations).
 		for ( const displacement of gameplay.takeDisplacements() ) {
 			const entity = entities.read( displacement.gid );
 			if ( !entity ) continue;
-			const resolved = gameplay.constrainDisplacement( displacement, {
-				regionId: entity.regionId,
-				x: entity.x,
-				y: entity.y,
-				z: entity.z,
-				angle: entity.heading
-			}, now );
-			entities.displace( resolved, now );
-			const localArrival = gameplay.displace( resolved, now );
-			if ( resolved.kind === 8 ) {
-				const arrival = localArrival ?? entities.castArrival( resolved.token );
-				if ( arrival !== undefined ) gameplay.guidedArrival( resolved.token, arrival );
+			// The published destination is authoritative: the server resolved
+			// it against its own navigation and already seats the actor
+			// there. Re-clipping it on the client navigation substituted a
+			// different endpoint (stopped or slid at the first edge the two
+			// navigations disagree on) and nothing reconciled the presented
+			// rest pose with the server's position afterwards, so the next
+			// ground move snapped and a follow-up cast presented from the
+			// wrong origin (#4154). The native client's guided trajectory
+			// likewise steps toward the packet point itself. Kind 2 already
+			// landed on the published point; every kind does now.
+			entities.displace( displacement, now );
+			const localArrival = gameplay.displace( displacement, now );
+			if ( displacement.kind === 8 ) {
+				const arrival = localArrival ?? entities.castArrival( displacement.token );
+				if ( arrival !== undefined ) gameplay.guidedArrival( displacement.token, arrival );
 			}
 		}
 		for ( const token of gameplay.takeCancellations() ) {
@@ -398,9 +519,10 @@ cross-owner follow-ups (name colours, displacements, cancellations).
 		}
 		const selectedMode = travelMode( frame, localGid, itemCooldown );
 		if ( selectedMode !== null ) loadingMode = selectedMode;
-		if ( frame.opcode === 0x30e3 || frame.opcode === 0xb2f5 ) {
-			const v = new DataView( frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength );
-			const gid = v.getUint32( frame.opcode === 0x30e3 ? 16 : 0, true ), e = entities.read( gid );
+		if ( frame.opcode === OBJECT_SOURCE_MOVE_OPCODE || frame.opcode === OBJECT_SOURCE_CORRECTION_OPCODE ) {
+			const v = viewOf( frame.payload );
+			const gid = v.getUint32( frame.opcode === OBJECT_SOURCE_CORRECTION_OPCODE ? 0 : 16, true ),
+				e = entities.read( gid );
 			// 775B50 halts the named object's active mover, so a correction
 			// naming the mount the local player rides (a stunned transport,
 			// cosabnormal StopMove) stops the rider as surely as one naming
@@ -429,14 +551,14 @@ cross-owner follow-ups (name colours, displacements, cancellations).
 				);
 			}
 		}
-		if ( frame.opcode === 0x35c7 ) {
+		if ( frame.opcode === PICKUP_ANIM_OPCODE ) {
 			const entity = entities.read(
 				new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true )
 			);
 			if ( entity?.kind === "local-player" && !entity.mountedOn ) gameplay.heading( entity.heading );
 		}
-		if ( frame.opcode === 0x32a6 ) {
-			const gid = new DataView( frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength )
+		if ( frame.opcode === SERVER_CLOCK_GID_LATCH_OPCODE ) {
+			const gid = viewOf( frame.payload )
 				.getUint32( 0, true );
 			const entity = entities.read( gid );
 			if ( entity ) {
@@ -462,7 +584,7 @@ the entry continues it like the one after a world transfer.
 					refItemSnapshot?: {
 						refObjId: number;
 						typeFlags: number;
-						nativeFields?: Record<string, number>;
+						nativeFields?: ItemFieldValues;
 					}[];
 				}).refItemSnapshot ?? []
 			) admitCape( row.refObjId, row.typeFlags, row.nativeFields?.itemParam2_2a0 );
@@ -489,13 +611,16 @@ the entry continues it like the one after a world transfer.
 		},
 		receive,
 		outstandingSince: gameplay.outstandingSince,
+		outstandingLane: gameplay.outstandingLane,
 		noteInput: gameplay.noteInput,
 		notice: gameplay.notice,
 		chatBlocks: gameplay.chatBlocks,
+		chatHistory: gameplay.chatHistory,
 		options: gameplay.options,
 		experimental( value: import("@/engine/foundation/ui/experimental-options").ExperimentalGameplay ) {
 			gameplay.experimental( value );
 			entities.sunDropMarker( value.sunDropMarker === true );
+			warpArrivalSound = value.warpArrivalSound === true;
 		},
 		/*
 ================
@@ -510,6 +635,11 @@ UI and quickslot commands. A skill aims at the newest selection intent
 				if ( !entities.read( command.gid ) ) throw Error( "Travel source is not admitted" );
 				loadingMode = 2;
 				send( frame );
+				// Port-only, not native (#4136, #3541): note the clicked
+				// link's level band for the refusal that may answer it.
+				if ( command.kind === "travel-gate" && command.type === 2 ) {
+					gameplay.noteGateTravel( command.minLevel ?? 0, command.maxLevel ?? 0 );
+				}
 				return;
 			}
 			// The worker chooses the shortcut's item: its table already holds every
@@ -519,10 +649,28 @@ UI and quickslot commands. A skill aims at the newest selection intent
 				if ( !gid ) return;
 				command = { kind: "pickup", gid };
 			}
+			if ( command.kind === "select-nearest-monster" ) {
+				const gid = gameplay.selectNearestMonster( entities.monsters() );
+				if ( !gid ) return;
+				command = { kind: "select", gid };
+			}
 			if ( command.kind === "player-interact" ) {
 				const attack = playerAttack( command.gid, command.alt );
 				if ( !attack ) return;
 				command = attack;
+			}
+			if ( command.kind === "siege-interact" ) {
+				const target = entities.read( command.gid ),
+					context = nameContext(),
+					local = entities.read( gameplay.localIdentity() );
+				if (
+					!target || !context || !local ||
+					!siegeTargetAttack( target, context, {
+						selected: gameplay.skillTarget() === command.gid,
+						ctrl: command.ctrl
+					} )
+				) return;
+				command = { kind: local.mountedOn ? "cos-attack" : "attack", gid: command.gid };
 			}
 			if ( command.kind === "cos-interact" ) {
 				const attack = cosAttack( command.gid, command.alt );
@@ -616,7 +764,7 @@ Advances entities and gameplay, then publishes the changed gameplay state.
 			if ( event ) entities.publish( event );
 		},
 		// The owners' skipped cosmetic steps, for the world's degraded reports.
-		takeDegradations: () => entities.takeDegradations(),
+		takeDegradations: () => [ ...entities.takeDegradations(), ...gameplay.takeDegradations() ],
 		readyRevision: () => pendingTravel?.revision ?? 0,
 		/*
 ================
@@ -628,15 +776,29 @@ Retail 0x72902a restores destination mode after the loading UI retires.
 			awaitingTravelBootstrap = false;
 			pendingTravel = null;
 			loadingMode = 2;
+			// Port-only, not native: SND_WARP is the table's portal-out row
+			// (포탈 나올 때 - the sound of coming out of the portal), but no
+			// traced native caller reaches it: the gate at 0x68eafd in
+			// 0x68e530 never takes the traced path to the row, so the native
+			// arrival is silent. The Experimental warp-arrival row opts
+			// into the cue here; off (the default) keeps that silence. The
+			// cue rides the same ui-sound channel the packet handlers use;
+			// the bootstrap's own packets refresh nameClock right before
+			// this fires, so the cue reads fresh.
+			if ( warpArrivalSound ) {
+				entities.publish( { kind: "ui-sound", handle: "SND_WARP", at: nameClock } );
+			}
 			gameplay.enterMusic();
 			gameplay.worldReady();
 		},
 		/*
 ================
 clear
+
+keepChat: a re-entry keeps the conversation (gameplay clearState).
 ================
 		*/
-		clear() {
+		clear( keepChat = false ) {
 			awaitingTravelBootstrap = false;
 			nameTimer = undefined;
 			capeTeams.clear();
@@ -648,7 +810,7 @@ clear
 			retainedGmCatalog = undefined;
 			seenGmCatalog = undefined;
 			invalidateProjection();
-			gameplay.reset();
+			gameplay.reset( keepChat );
 			entities.clear();
 		},
 		/*

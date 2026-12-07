@@ -3,14 +3,16 @@
 
 monsterPortraitAssets.test.mjs - reference aliases and ordinary native materials
 
+Which authored monsters the family draws: every monster reference, its
+ordinary material slot's model, aliases kept as their own references
+(they group by description at draw time, #5204 item 3 PR B). The still
+key's own tests live in monsterPortraitDescriptions.test.mjs.
+
 ===========================================================================
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-	monsterPortraitReferences,
-	monsterPortraitRendererFingerprint
-} from "../../build/char/buildMonsterPortraitAssets.mjs";
+import { monsterPortraitReferences } from "../../build/char/buildMonsterPortraitAssets.mjs";
 
 test("native reference joins preserve aliases, material variants and missing models", () => {
 	const manifest = {
@@ -35,37 +37,4 @@ test("native reference joins preserve aliases, material variants and missing mod
 		{ refObjId: 6, glb: "/assets/npc/wolf.glb" },
 		{ refObjId: 7, glb: "/assets/npc/wolf.glb" }
 	] );
-});
-
-test("effect-only program and texture changes invalidate a monster still's cache fingerprint", async () => {
-	const manifest = {
-		models: { yeoha: { kind: "monster", refObjId: 1943, bsr: "yeoha" } },
-		resources: { yeoha: { glb: "/assets/npc/yeoha.glb" } }
-	};
-	const texture = "/assets/images/Particles_extracted/textures/luster.png";
-	const programs = {
-		effects: { "monster/luster_green.efp": { scale: 1 } },
-		textures: { "textures/luster.png": texture }
-	};
-	let textureBytes = Buffer.from( "original texture" );
-	/*
-	================
-	readAsset
-
-	All model and presentation bytes stay fixed while only effect inputs change.
-	================
-	*/
-	const readAsset = async file => {
-		if ( file === "/assets/effects/programs.json" ) return Buffer.from( JSON.stringify( programs ) );
-		if ( file === texture ) return textureBytes;
-		return Buffer.from( "unchanged model and presentation" );
-	};
-	const original = await monsterPortraitRendererFingerprint( manifest, readAsset );
-	programs.effects["monster/luster_green.efp"].scale = 2;
-	assert.notEqual( await monsterPortraitRendererFingerprint( manifest, readAsset ), original );
-	programs.effects["monster/luster_green.efp"].scale = 1;
-	textureBytes = Buffer.from( "changed texture" );
-	assert.notEqual( await monsterPortraitRendererFingerprint( manifest, readAsset ), original );
-	textureBytes = Buffer.from( "original texture" );
-	assert.equal( await monsterPortraitRendererFingerprint( manifest, readAsset ), original );
 });

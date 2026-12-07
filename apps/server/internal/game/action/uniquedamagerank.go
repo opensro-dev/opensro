@@ -31,11 +31,6 @@ import (
 // EnvUniqueDamageRank turns the ranking on ("on", "1", "true").
 const EnvUniqueDamageRank = "SRO_UNIQUE_DAMAGE_RANK"
 
-// uniqueRarityGrade is the rarity nibble of a unique, the grade the native
-// kill notice announces (RecordUniqueKiller). Grade 8 rolls unique drops but
-// is not announced, so it is not ranked either.
-const uniqueRarityGrade = 3
-
 /*
 ================
 UniqueDamageRankFromEnv
@@ -127,13 +122,15 @@ func uniqueDamageRanking(rows []simulation.MonsterContribution, actors map[uint3
 ================
 uniqueDamageRankFrames
 
-One 0x3FBC per ranked player, each carrying that player's own place. The
+One 0x3FBC per ranked player, each carrying that player's own place.
+Only an announced (grade-3) unique ranks: the ranking rides its kill
+notice, which a grade-8 boss never gets (#4921). The
 fatal actor's frame returns separately because the actor's frames travel
 on the request's reply.
 ================
 */
 func (rt *Runtime) uniqueDamageRankFrames(actor *enterworld.Character, roster rewardRoster, impact simulation.MonsterDamageResult) ([]wire.Frame, []RecipientFrames) {
-	if !rt.UniqueDamageRank || !impact.Fatal || impact.Instance.Rarity()&15 != uniqueRarityGrade {
+	if !rt.UniqueDamageRank || !impact.Fatal || !impact.Instance.Announces() {
 		return nil, nil
 	}
 	places, total := uniqueDamageRanking(impact.Contributions, roster.actors)

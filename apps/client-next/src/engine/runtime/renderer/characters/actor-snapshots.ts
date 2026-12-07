@@ -9,12 +9,27 @@ updated in place, holding the model references that drive residency. Every
 optional field is copied explicitly, so a field a producer drops is dropped
 here too instead of surviving from an older frame.
 
+A producer that freezes its actor promises more: neither it nor anything it
+references changes after publication (the character presentation's actors,
+actor-advance.ts). A producer that republishes the row's last source object
+hands its clocks in an ActorClocks entry (actor-clock.ts): that actor's
+clocks are copied from the entry, and nothing else is compared or copied.
+An entry whose base is the row's last source is the same promise for an
+actor moved since (a steady walker): its clocks and its pose are copied.
+Every other actor is copied in full: which fields changed is the
+producer's to know, never this owner's to infer (#4751).
+
 ===========================================================================
 */
-import type { CharacterActor, CharacterLayer } from "@/engine/contracts/character";
-import { CHARACTER_ACTORS } from "@/engine/foundation/animation/character-budget";
+import type { ActorClock, ActorClocks, CharacterActor, CharacterLayer } from "@/engine/contracts/character";
+import type { Degradation } from "@/engine/contracts/network";
+import { RENDERED_ACTORS } from "@/engine/foundation/animation/character-budget";
 type Mutable<T> = { -readonly [K in keyof T]: T[K]; };
 type Actor = Mutable<CharacterActor>;
+// The held-clock report queue's bound, the world owner's degradation
+// bound (entities.ts MAX_PENDING_DEGRADATIONS): an undrained owner
+// cannot grow it, and the session reporter caps codes per session.
+const MAX_HELD_TIME_REPORTS = 64;
 /*
 ================
 copyVector
@@ -42,11 +57,25 @@ Renderer-owned snapshots. Producers may reuse/mutate their records after admissi
 ================
 */
 export function createActorSnapshots() {
-	const index = new Map<number, Actor>(), seen = new Set<number>(), rows: Actor[] = [];
+	const index = new Map<number, Actor>(), rows: Actor[] = [];
+	// The gids of the publication being read. A new set for each pass, never
+	// one cleared and refilled: V8 keeps a long-lived set's next table in
+	// the old generation, so every frame's table became garbage only a full
+	// collection frees (the largest single source of it in a crowded town).
+	let seen = new Set<number>();
+	// The source each row was last brought up to, by gid: the same object
+	// again, with a clock entry, is a republication (see the banner).
+	const sources = new Map<number, CharacterActor>();
+	let copies = 0, clockCopies = 0;
 	// Snapshot admission owns model references. Pose/order updates cannot change
 	// residency; only first/last references advance its invalidation revision.
 	const modelReferences = new Map<string, number>();
 	let created = 0, modelRevision = 0;
+	// Clocks a publication asked this owner to hold (#2407): the pending
+	// first-substitution reports (takeDegradations), the fields already
+	// reported per gid, and the substitution count stats() exposes.
+	let degradations: Degradation[] = [], heldSubstitutions = 0;
+	const reportedHolds = new Map<number, Set<string>>();
 	/*
 	================
 	reference
@@ -67,32 +96,178 @@ export function createActorSnapshots() {
 	}
 	/*
 	================
-	copy
+	validClock
 
-	Bring one owned snapshot up to its source actor, reusing nested storage.
+	Whether a published clock may reach pose evaluation: finite and not
+	negative. Pose evaluation and the particle graph reject both fatally,
+	and a session must not end on one stale publication (#2407).
 	================
 	*/
-	function copy( target: Actor, source: CharacterActor ) {
-		target.modelAnimation = source.modelAnimation ?
+	function validClock( value: number ) {
+		return Number.isFinite( value ) && value >= 0;
+	}
+	/*
+	================
+	validWeight
+
+	Whether a published layer weight may reach pose evaluation: the
+	0..1 range pose evaluation enforces.
+	================
+	*/
+	function validWeight( value: number ) {
+		return Number.isFinite( value ) && value >= 0 && value <= 1;
+	}
+	/*
+	================
+	noteHeldTime
+
+	Record one held clock. The count always advances (stats), the report
+	only on a gid's first substitution for that field, so one stale
+	producer cannot report per frame. The message names the actor and
+	the bad value, so the producer is findable from the report alone.
+	================
+	*/
+	function noteHeldTime( source: CharacterActor, key: string, field: string, bad: number, held: number ) {
+		heldSubstitutions++;
+		let reported = reportedHolds.get( source.gid );
+		if ( !reported ) {
+			reported = new Set();
+			reportedHolds.set( source.gid, reported );
+		}
+		if ( reported.has( key ) ) return;
+		reported.add( key );
+		if ( degradations.length >= MAX_HELD_TIME_REPORTS ) return;
+		degradations.push( {
+			code: "character-time-held",
+			message: `gid=${source.gid} model=${source.model} clip=${source.clip} ${field}=${
+				String( bad )
+			} held=${held}`
+		} );
+	}
+	/*
+	================
+	copyModelAnimation
+
+	The row's own copy of the clock's model animation frame.
+	================
+	*/
+	function copyModelAnimation( target: Actor, clock: ActorClock ) {
+		target.modelAnimation = clock.modelAnimation ?
 			{
-				...source.modelAnimation,
-				restarted: source.modelAnimation.restarted.map( s => ({ ...s }) ),
-				selected: source.modelAnimation.selected ? { ...source.modelAnimation.selected } : null,
-				dispatch: source.modelAnimation.dispatch.map( row => ({
+				...clock.modelAnimation,
+				restarted: clock.modelAnimation.restarted.map( s => ({ ...s }) ),
+				selected: clock.modelAnimation.selected ? { ...clock.modelAnimation.selected } : null,
+				dispatch: clock.modelAnimation.dispatch.map( row => ({
 					selector: { ...row.selector },
 					ranges: row.ranges.map( range => [ range[0], range[1] ] as const )
 				}) )
 			} :
 			undefined;
+	}
+	/*
+	================
+	copyTime
+
+	An invalid clock holds the row's last valid value (#2407): the row is
+	the only clock poses, picking and particles ever read.
+	================
+	*/
+	function copyTime( target: Actor, source: CharacterActor, clock: ActorClock ) {
+		if ( validClock( clock.time ) ) target.time = clock.time;
+		else noteHeldTime( source, "time", "time", clock.time, target.time );
+		target.clock = clock.clock;
+	}
+	/*
+	================
+	copyLayers
+
+	The row's own layers, each slot updated in place; an invalid clock or
+	weight holds as copyTime does.
+	================
+	*/
+	function copyLayers( target: Actor, source: CharacterActor, clock: ActorClock ) {
+		if ( clock.layers ) {
+			const layers = (target.layers ?? []) as Mutable<CharacterLayer>[];
+			for ( let i = 0; i < clock.layers.length; i++ ) {
+				const layer = clock.layers[i]!;
+				const owned = layers[i];
+				if ( owned ) {
+					owned.clip = layer.clip;
+					if ( validClock( layer.time ) ) owned.time = layer.time;
+					else noteHeldTime( source, `layer${i}time`, `layers[${i}].time`, layer.time, owned.time );
+					owned.loop = layer.loop;
+					if ( validWeight( layer.weight ) ) owned.weight = layer.weight;
+					else noteHeldTime( source, `layer${i}weight`, `layers[${i}].weight`, layer.weight, owned.weight );
+					owned.lane = layer.lane;
+					owned.activation = layer.activation;
+					owned.rate = layer.rate;
+					owned.clock = layer.clock;
+				} else {
+					// A slot first admitted with an invalid clock holds at
+					// rest (full weight), the values a layer starts from.
+					const fresh = { ...layer };
+					if ( !validClock( fresh.time ) ) {
+						noteHeldTime( source, `layer${i}time`, `layers[${i}].time`, fresh.time, 0 );
+						fresh.time = 0;
+					}
+					if ( !validWeight( fresh.weight ) ) {
+						noteHeldTime( source, `layer${i}weight`, `layers[${i}].weight`, fresh.weight, 1 );
+						fresh.weight = 1;
+					}
+					layers[i] = fresh;
+				}
+			}
+			layers.length = clock.layers.length;
+			target.layers = layers;
+		} else target.layers = undefined;
+	}
+	/*
+	================
+	copyPose
+	================
+	*/
+	function copyPose( target: Actor, source: CharacterActor ) {
+		const pose = target.pose as Mutable<CharacterActor["pose"]>;
+		pose.regionId = source.pose.regionId;
+		pose.x = source.pose.x;
+		pose.y = source.pose.y;
+		pose.z = source.pose.z;
+		pose.yaw = source.pose.yaw;
+	}
+	/*
+	================
+	republication
+
+	Whether an actor is its row's last source again, or a copy of it that
+	moved (the entry's base): its fields were validated with that source,
+	and only its clocks and pose are read.
+	================
+	*/
+	function republication( actor: CharacterActor, entries: ActorClocks | undefined ) {
+		const entry = entries?.get( actor ), last = sources.get( actor.gid );
+		if ( !entry || last === undefined ) return false;
+		return last === actor || last === entry.base;
+	}
+	/*
+	================
+	copy
+
+	Bring one owned snapshot up to its source actor, reusing nested storage.
+	================
+	*/
+	function copy( target: Actor, source: CharacterActor, clock: ActorClock ) {
+		copyModelAnimation( target, clock );
 		target.animationLod = source.animationLod ? { ...source.animationLod } : undefined;
 		target.deferredParticle = source.deferredParticle ? { ...source.deferredParticle } : undefined;
+		target.holderVisible = source.holderVisible;
 		target.modifierId = source.modifierId;
 		target.groundItem = source.groundItem;
+		target.dungeonBlock = source.dungeonBlock;
 		target.previewClip = source.previewClip;
 		target.gid = source.gid;
 		target.model = source.model;
 		target.clip = source.clip;
-		target.time = source.time;
+		copyTime( target, source, clock );
 		target.loop = source.loop;
 		target.scale = source.scale;
 		target.shadowSize = source.shadowSize;
@@ -104,35 +279,14 @@ export function createActorSnapshots() {
 		target.pickable = source.pickable;
 		target.pickWhenFiltered = source.pickWhenFiltered;
 		target.pickOwner = source.pickOwner;
+		target.pickByMesh = source.pickByMesh;
 		target.bodyVolume = source.bodyVolume ? { ...source.bodyVolume } : undefined;
 		target.opacity = source.opacity;
 		target.effectEntity = source.effectEntity;
 		target.mountedOn = source.mountedOn;
 		target.emissionEnd = source.emissionEnd;
-		const pose = target.pose as Mutable<CharacterActor["pose"]>;
-		pose.regionId = source.pose.regionId;
-		pose.x = source.pose.x;
-		pose.y = source.pose.y;
-		pose.z = source.pose.z;
-		pose.yaw = source.pose.yaw;
-		if ( source.layers ) {
-			const layers = (target.layers ?? []) as Mutable<CharacterLayer>[];
-			for ( let i = 0; i < source.layers.length; i++ ) {
-				const layer = source.layers[i]!;
-				const owned = layers[i];
-				if ( owned ) {
-					owned.clip = layer.clip;
-					owned.time = layer.time;
-					owned.loop = layer.loop;
-					owned.weight = layer.weight;
-					owned.lane = layer.lane;
-					owned.activation = layer.activation;
-					owned.rate = layer.rate;
-				} else layers[i] = { ...layer };
-			}
-			layers.length = source.layers.length;
-			target.layers = layers;
-		} else target.layers = undefined;
+		copyPose( target, source );
+		copyLayers( target, source, clock );
 		if ( source.attachment ) {
 			const old = target.attachment,
 				rotation = source.attachment.rotation ? (old?.rotation ?? new Float32Array( 16 )) : undefined,
@@ -171,6 +325,8 @@ export function createActorSnapshots() {
 				copyVector( old.ambient, value.ambient );
 				copyVector( old.diffuse, value.diffuse );
 				old.attenuation = value.attenuation;
+				old.attenuationConstant = value.attenuationConstant;
+				old.attenuationQuadratic = value.attenuationQuadratic;
 				old.range = value.range;
 			} else {
 				target.pointLight = {
@@ -199,6 +355,22 @@ export function createActorSnapshots() {
 				copyVector( old.offset, source.effectAnchor.offset );
 			} else target.effectAnchor = { ...source.effectAnchor, offset: [ ...source.effectAnchor.offset ] };
 		} else target.effectAnchor = undefined;
+		// A spine aim (spine-aims.ts) arms, turns and releases long after the
+		// row's first publication; poseFor reads only this copy.
+		if ( source.boneRotation ) {
+			const value = source.boneRotation.rotation,
+				old = target.boneRotation as Mutable<NonNullable<CharacterActor["boneRotation"]>> | undefined;
+			if ( old ) {
+				const rotation = old.rotation as [number, number, number, number];
+				old.bone = source.boneRotation.bone;
+				for ( let i = 0; i < 4; i++ ) rotation[i] = value[i]!;
+			} else {
+				target.boneRotation = {
+					bone: source.boneRotation.bone,
+					rotation: [ value[0], value[1], value[2], value[3] ]
+				};
+			}
+		} else target.boneRotation = undefined;
 	}
 	/*
 	================
@@ -210,6 +382,12 @@ export function createActorSnapshots() {
 	*/
 	function finitePointLight( light: NonNullable<CharacterActor["pointLight"]> ) {
 		if ( !Number.isFinite( light.attenuation ) || !Number.isFinite( light.range ) ) return false;
+		if ( light.attenuationConstant !== undefined && !Number.isFinite( light.attenuationConstant ) ) {
+			return false;
+		}
+		if ( light.attenuationQuadratic !== undefined && !Number.isFinite( light.attenuationQuadratic ) ) {
+			return false;
+		}
 		for ( const value of light.ambient ) if ( !Number.isFinite( value ) ) return false;
 		for ( const value of light.diffuse ) if ( !Number.isFinite( value ) ) return false;
 		// Own properties only, as Object.values read them.
@@ -228,10 +406,18 @@ export function createActorSnapshots() {
 		Validate a whole publication, then admit it in order up to the budget.
 		================
 		*/
-		update( value: readonly CharacterActor[] ) {
-			seen.clear();
+		update( value: readonly CharacterActor[], entries?: ActorClocks ) {
+			seen = new Set();
 			// Validate the entire publication before changing any admitted snapshot.
-			for ( const actor of value ) {
+			// A clock copy is the row's last source object republished with
+			// a clock entry, or that source moved (republication): its
+			// fields were validated with it, and only its clocks and pose
+			// are read. Every other actor is validated in full.
+			const clocks: boolean[] = [];
+			for ( const actor of value ) clocks.push( republication( actor, entries ) );
+			for ( let i = 0; i < value.length; i++ ) {
+				const actor = value[i]!;
+				if ( clocks[i] ) continue;
 				if (
 					actor.deferredParticle &&
 					(!Number.isInteger( actor.deferredParticle.offset ) || actor.deferredParticle.offset < 0 ||
@@ -242,7 +428,13 @@ export function createActorSnapshots() {
 							typeof actor.deferredParticle.lodHidden !== "boolean")
 				) throw Error( "Invalid deferred particle descriptor" );
 			}
-			for ( const actor of value ) {
+			for ( let i = 0; i < value.length; i++ ) {
+				const actor = value[i]!;
+				if ( clocks[i] ) {
+					if ( seen.has( actor.gid ) ) throw Error( "Character identity violation" );
+					seen.add( actor.gid );
+					continue;
+				}
 				if (
 					actor.animationLod &&
 					(!Number.isFinite( actor.animationLod.fraction ) || actor.animationLod.fraction < 0 ||
@@ -280,8 +472,7 @@ export function createActorSnapshots() {
 				if ( seen.has( actor.gid ) ) throw Error( "Character identity violation" );
 				seen.add( actor.gid );
 			}
-			const count = Math.min( value.length, CHARACTER_ACTORS );
-			seen.clear();
+			const count = Math.min( value.length, RENDERED_ACTORS );
 			for ( let i = 0; i < count; i++ ) {
 				const source = value[i]!;
 				let row = index.get( source.gid );
@@ -296,8 +487,12 @@ export function createActorSnapshots() {
 						pointLight: undefined,
 						bloodEffects: undefined,
 						materialTint: undefined,
-						effectAnchor: undefined
+						effectAnchor: undefined,
+						boneRotation: undefined
 					};
+					// A first clock that is already invalid holds at rest:
+					// copy keeps the row's value, so it must start valid.
+					if ( !validClock( row.time ) ) row.time = 0;
 					index.set( source.gid, row );
 					created++;
 					reference( source.model, 1 );
@@ -305,21 +500,56 @@ export function createActorSnapshots() {
 					reference( row.model, -1 );
 					reference( source.model, 1 );
 				}
-				copy( row, source );
+				const clock = entries?.get( source ) ?? source;
+				if ( clocks[i] ) {
+					copyModelAnimation( row, clock );
+					copyTime( row, source, clock );
+					copyLayers( row, source, clock );
+					copyPose( row, source );
+					clockCopies++;
+				} else {
+					copy( row, source, clock );
+					copies++;
+				}
+				// A moved copy's base stays the row's source: the next copy
+				// names the same base.
+				sources.set( source.gid, entries?.get( source )?.base ?? source );
 				rows[i] = row;
-				seen.add( source.gid );
 			}
 			rows.length = count;
+			// Every admitted gid has a row and the gids are distinct, so an
+			// index no larger than the admission holds no leaver: the common
+			// frame sweeps nothing. The validation above saw every gid; only a
+			// publication past the cap needs the admitted ones apart.
+			if ( index.size === count ) return rows;
+			const kept = count === value.length ? seen : new Set( rows.map( row => row.gid ) );
 			for ( const gid of index.keys() ) {
-				if ( !seen.has( gid ) ) {
+				if ( !kept.has( gid ) ) {
 					reference( index.get( gid )!.model, -1 );
 					index.delete( gid );
+					sources.delete( gid );
+					reportedHolds.delete( gid );
 				}
 			}
 			return rows;
 		},
 		modelRevision: () => modelRevision,
-		stats: () => ({ created }),
+		// copies: actors copied in full; clockCopies: only their clocks.
+		stats: () => ({ created, heldTimes: heldSubstitutions, copies, clockCopies }),
+		/*
+		================
+		takeDegradations
+
+		The held-clock reports since the last take (contracts/network
+		Degradation), drained by the renderer owner's reporter in the
+		shape the world and asset owners hand theirs over.
+		================
+		*/
+		takeDegradations(): Degradation[] {
+			const taken = degradations;
+			degradations = [];
+			return taken;
+		},
 		/*
 		================
 		reset
@@ -329,7 +559,9 @@ export function createActorSnapshots() {
 			modelReferences.clear();
 			modelRevision++;
 			index.clear();
+			sources.clear();
 			seen.clear();
+			reportedHolds.clear();
 			rows.length = 0;
 		}
 	};

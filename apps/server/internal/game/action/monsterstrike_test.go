@@ -84,7 +84,7 @@ func TestMonsterAreaStrikesEveryVictimAtItsShare(t *testing.T) {
 	if enterworld.CurrentHP(far) != before {
 		t.Fatal("a player outside the area was struck")
 	}
-	// The area result names both victims (target-major records, 8E0190).
+	// The area result names both victims (target-major records, client 8E0190).
 	payload := result.Frames[0].Payload
 	for _, gid := range []uint32{enterworld.ObjectIDForCharacter(c), enterworld.ObjectIDForCharacter(near)} {
 		if !bytes.Contains(payload, binary.LittleEndian.AppendUint32(nil, gid)) {
@@ -166,7 +166,7 @@ func TestMonsterAreaStrikesACompanionInside(t *testing.T) {
 ================
 TestGradedMonsterStrikeTakesTheNativeDamageScale
 
-SkillCombat_GetMonsterDamageScale (5874D0) at 58FD05: a giant's (grade 4)
+The reference server's monster damage scale: a giant's (grade 4)
 landed strike deals 1.5 times the damage the same strike from a normal
 monster deals, truncated after the multiply.
 ================
@@ -194,5 +194,107 @@ func TestGradedMonsterStrikeTakesTheNativeDamageScale(t *testing.T) {
 	}
 	if want := normal * 3 / 2; giant != want {
 		t.Fatalf("giant loss %d, want %d (1.5 x the normal %d)", giant, want, normal)
+	}
+}
+
+/*
+================
+TestMonsterStrikeDuringTeleportPublishesPrivateHPAndAdmitsPotion
+
+While a player channels a return scroll (mode 1) or Bandit Den scroll
+(mode 2), a non-fatal monster hit sends its combat-sourced 0x33A6 HP
+refresh to the victim alone (never on the public cast burst), so the
+client's wire HP drops with the hit and auto-potion's 0x75BD heals
+without ending the pending return.
+================
+*/
+func TestMonsterStrikeDuringTeleportPublishesPrivateHPAndAdmitsPotion(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode uint8
+	}{
+		{"return scroll mode 1", teleportModeBlocking},
+		{"Bandit Den scroll mode 2", teleportModeFree},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt, clock, c, m := newCombatTestRuntime(t, 100)
+			rt.CombatRoll = func() (uint32, error) { return 0, nil }
+			skills := rt.deps.SkillData().(staticSkillSource)
+			skill := skills[2]
+			skill.Attack.Min, skill.Attack.Max, skill.Attack.Percent, skill.Attack.ImpactCount = 20, 20, 100, 1
+			skills[2] = skill
+			m.Ref.DefaultSkillIDs[0] = 2
+
+			deps := rt.deps.(*enterworld.Deps)
+			items := deps.Items.(staticItemSource)
+			for code, ref := range testItems() {
+				items[code] = ref
+			}
+			c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{
+				Slot: 21, RefObjID: 3630, Codename: "ITEM_ETC_HP_POTION_01",
+				TypeFlags: wire.PackTypeFlags(3, 3, 1, 1), VarianceBits: "0", StackCount: 3,
+			})
+			c.NativeTeleportMode = tc.mode
+			gid := enterworld.ObjectIDForCharacter(c)
+			before := enterworld.CurrentHP(c)
+
+			hit := rt.MonsterBasicAttack(testDivision, m, gid, 2, clock.NowMs())
+			if !hit.Accepted || !hit.TargetAlive {
+				t.Fatalf("strike refused or fatal: %+v", hit)
+			}
+			afterHit := enterworld.CurrentHP(c)
+			if afterHit >= before || afterHit <= 0 {
+				t.Fatalf("HP after hit = %d (before %d), want non-fatal loss", afterHit, before)
+			}
+			for _, f := range hit.Frames {
+				if f.Opcode == simulation.OpVitalsUpdate && len(f.Payload) > 6 && f.Payload[6]&1 != 0 {
+					t.Fatalf("public monster strike leaked player HP: %+v", f)
+				}
+			}
+			wantHP := simulation.HPRefreshPayload(gid, simulation.VitalsSourceCombatDamage, uint32(afterHit))
+			if len(hit.Private) != 1 || hit.Private[0].CharacterID != c.ID || len(hit.Private[0].Frames) != 1 ||
+				hit.Private[0].Frames[0].Opcode != simulation.OpVitalsUpdate ||
+				!bytes.Equal(hit.Private[0].Frames[0].Payload, wantHP) {
+				t.Fatalf("victim private frames = %+v, want one combat HP refresh %X", hit.Private, wantHP)
+			}
+
+			healed := rt.HandleItemUse(testDivision, c, []byte{21, 0xEC, 0x08})
+			if itemUseRefused(healed) {
+				t.Fatalf("potion refused during %s: %+v", tc.name, healed)
+			}
+			if enterworld.CurrentHP(c) <= afterHit {
+				t.Fatalf("HP did not heal during %s: %d -> %d", tc.name, afterHit, enterworld.CurrentHP(c))
+			}
+			if c.NativeTeleportMode != tc.mode {
+				t.Fatalf("potion cleared teleport mode %d -> %d", tc.mode, c.NativeTeleportMode)
+			}
+		})
+	}
+}
+
+/*
+================
+TestMonsterKnockdownDownsThePlayer
+
+A monster skill that authors ko knocks its player target down when the
+roll passes: the player's model carries the knockdown bit, and the server's
+impact stage rolls ko the same way for every caster (#5530).
+================
+*/
+func TestMonsterKnockdownDownsThePlayer(t *testing.T) {
+	rt, clock, c, m := newCombatTestRuntime(t, 100)
+	rt.CombatRoll = func() (uint32, error) { return 0, nil }
+	skills := rt.deps.SkillData().(staticSkillSource)
+	skill := skills[2]
+	skill.Attack.Min, skill.Attack.Max, skill.Attack.Percent, skill.Attack.ImpactCount = 1, 1, 100, 1
+	skill.Knockdown = enterworld.SkillKnockdown{Present: true, Rank: 40, Chance: 10}
+	skills[2] = skill
+	m.Ref.DefaultSkillIDs[0] = 2
+	now := clock.NowMs()
+	if result := rt.MonsterBasicAttack(testDivision, m, enterworld.ObjectIDForCharacter(c), 2, now); !result.Accepted {
+		t.Fatalf("attack refused: %+v", result)
+	}
+	if !rt.PlayerKnockedDown(testDivision, c.Name, now) {
+		t.Fatal("the monster's ko did not knock the player down")
 	}
 }

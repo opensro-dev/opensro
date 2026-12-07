@@ -415,8 +415,8 @@ func TestBuildSuccessEnvelopeShape(t *testing.T) {
 	if string(fields["bootstrapMode"]) != `"`+BootstrapMode+`"` {
 		t.Errorf("bootstrapMode = %s", fields["bootstrapMode"])
 	}
-	if string(fields["protocolVersion"]) != "2" {
-		t.Errorf("protocolVersion = %s, want 2", fields["protocolVersion"])
+	if string(fields["protocolVersion"]) != "3" {
+		t.Errorf("protocolVersion = %s, want 3", fields["protocolVersion"])
 	}
 	if string(fields["refObjSnapshot"]) != "[]" {
 		t.Errorf("refObjSnapshot = %s, want []", fields["refObjSnapshot"])
@@ -649,6 +649,100 @@ func TestBootstrapJSONPublishesStorageAutoStack(t *testing.T) {
 
 /*
 ================
+TestBootstrapJSONPublishesRaisedGoldCaps
+
+The port-only wider gold caps reach the client only when they are on; off
+leaves the blob as the native one.
+================
+*/
+func TestBootstrapJSONPublishesRaisedGoldCaps(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		blob, err := json.Marshal(&BootstrapResult{
+			NativeResult: nativeResultSuccess, Character: &Character{Name: "keeper", AccountID: "a"},
+			LocalPlayerEntry: &LocalPlayerEntry{RaceKey: RaceKeyChina},
+			ChatMessages:     []string{}, SystemMessages: []string{}, Packets: []Packet{},
+			RaisedGoldCaps: on,
+		})
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if got := strings.Contains(string(blob), `"raisedGoldCaps":true`); got != on {
+			t.Fatalf("RaisedGoldCaps=%v: blob carries the rule %v", on, got)
+		}
+		if !on && strings.Contains(string(blob), "raisedGoldCaps") {
+			t.Fatal("the native blob names the port-only rule")
+		}
+	}
+}
+
+/*
+================
+TestBootstrapJSONPublishesStorageGoldDepositLimit
+
+The configured warehouse deposit cap rides beside the switch: set, the
+blob names the number; zero omits it and the client keeps the native cap.
+================
+*/
+func TestBootstrapJSONPublishesStorageGoldDepositLimit(t *testing.T) {
+	for _, tc := range []struct {
+		limit uint64
+		want  string
+	}{
+		{0, ""},
+		{100_000_000, `"storageGoldDepositLimit":100000000`},
+		{4_294_967_295, `"storageGoldDepositLimit":4294967295`},
+		{10_000_000_000, `"storageGoldDepositLimit":10000000000`},
+	} {
+		blob, err := json.Marshal(&BootstrapResult{
+			NativeResult: nativeResultSuccess, Character: &Character{Name: "keeper", AccountID: "a"},
+			LocalPlayerEntry: &LocalPlayerEntry{RaceKey: RaceKeyChina},
+			ChatMessages:     []string{}, SystemMessages: []string{}, Packets: []Packet{},
+			StorageGoldDepositLimit: tc.limit,
+		})
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if tc.want == "" {
+			if strings.Contains(string(blob), "storageGoldDepositLimit") {
+				t.Fatalf("limit 0: blob names the cap: %s", blob)
+			}
+		} else if !strings.Contains(string(blob), tc.want) {
+			t.Fatalf("limit %d: blob lacks %s", tc.limit, tc.want)
+		}
+	}
+}
+
+/*
+================
+TestBootstrapPublishesAlexandria
+
+SRO_ALEXANDRIA reaches the client through the world-entry blob, so the M
+window can show the wider map only on a shard that runs Alexandria; off
+leaves the blob as the native one.
+================
+*/
+func TestBootstrapPublishesAlexandria(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		blob, err := json.Marshal(&BootstrapResult{
+			NativeResult: nativeResultSuccess, Character: &Character{Name: "keeper", AccountID: "a"},
+			LocalPlayerEntry: &LocalPlayerEntry{RaceKey: RaceKeyChina},
+			ChatMessages:     []string{}, SystemMessages: []string{}, Packets: []Packet{},
+			Alexandria: on,
+		})
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if got := strings.Contains(string(blob), `"alexandria":true`); got != on {
+			t.Fatalf("Alexandria=%v: blob carries the switch %v", on, got)
+		}
+		if !on && strings.Contains(string(blob), `"alexandria"`) {
+			t.Fatal("the native blob names the port-only switch")
+		}
+	}
+}
+
+/*
+================
 TestBootstrapJSONPublishesLevelCap
 
 The configured cap reaches the client only when it differs from the
@@ -671,6 +765,125 @@ func TestBootstrapJSONPublishesLevelCap(t *testing.T) {
 		}
 		if cap == 0 && strings.Contains(string(blob), "levelCap") {
 			t.Fatal("the native blob names the configured cap")
+		}
+	}
+}
+
+/*
+================
+TestBootstrapJSONPublishesChatItemLinks
+
+Port-only, not native (SRO_CHAT_ITEM_LINKS): the per-line link limit
+reaches the client only while the switch is on; off (0) leaves the blob
+as the native one.
+================
+*/
+func TestBootstrapJSONPublishesChatItemLinks(t *testing.T) {
+	for _, limit := range []int64{0, 1} {
+		blob, err := json.Marshal(&BootstrapResult{
+			NativeResult: nativeResultSuccess, Character: &Character{Name: "keeper", AccountID: "a"},
+			LocalPlayerEntry: &LocalPlayerEntry{RaceKey: RaceKeyChina},
+			ChatMessages:     []string{}, SystemMessages: []string{}, Packets: []Packet{},
+			ChatItemLinks: limit,
+		})
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if limit == 0 && strings.Contains(string(blob), "chatItemLinks") {
+			t.Fatal("the native blob names the port-only rule")
+		}
+		if limit == 1 && !strings.Contains(string(blob), `"chatItemLinks":1`) {
+			t.Fatal("the blob does not carry the link limit")
+		}
+	}
+}
+
+/*
+================
+TestBootstrapPublishesBattleArena
+
+SRO_BATTLE_ARENA reaches the client through the world-entry blob: the
+client shows the arena only on a shard that runs it, with no client
+option of its own; off leaves the blob as the native one.
+================
+*/
+func TestBootstrapPublishesBattleArena(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		result := BootstrapResult{
+			NativeResult: nativeResultSuccess, Character: &Character{Name: "keeper", AccountID: "a"},
+			LocalPlayerEntry: &LocalPlayerEntry{RaceKey: RaceKeyChina},
+			ChatMessages:     []string{}, SystemMessages: []string{}, Packets: []Packet{},
+			BattleArena: on,
+		}
+		blob, err := json.Marshal(&result)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if got := strings.Contains(string(blob), `"battleArena":true`); got != on {
+			t.Fatalf("BattleArena=%v: blob carries the switch %v", on, got)
+		}
+		if !on && strings.Contains(string(blob), `"battleArena"`) {
+			t.Fatal("the native blob names the port-only switch")
+		}
+	}
+}
+
+/*
+================
+TestBootstrapPublishesMainMenu
+
+SRO_MAIN_MENU reaches the client through the world-entry blob: the
+client offers the Main Menu entries only on a shard that runs them,
+beside its own Experimental row; off leaves the blob as the native one.
+================
+*/
+func TestBootstrapPublishesMainMenu(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		result := BootstrapResult{
+			NativeResult: nativeResultSuccess, Character: &Character{Name: "keeper", AccountID: "a"},
+			LocalPlayerEntry: &LocalPlayerEntry{RaceKey: RaceKeyChina},
+			ChatMessages:     []string{}, SystemMessages: []string{}, Packets: []Packet{},
+			MainMenu: on,
+		}
+		blob, err := json.Marshal(&result)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if got := strings.Contains(string(blob), `"mainMenu":true`); got != on {
+			t.Fatalf("MainMenu=%v: blob carries the switch %v", on, got)
+		}
+		if !on && strings.Contains(string(blob), `"mainMenu"`) {
+			t.Fatal("the native blob names the port-only switch")
+		}
+	}
+}
+
+/*
+================
+TestBootstrapPublishesGrantName
+
+SRO_GRANT_NAME reaches the client through the world-entry blob: the
+client lists the Grant Name entry only on a shard that runs it,
+beside its own Experimental row; off leaves the blob as the native one.
+================
+*/
+func TestBootstrapPublishesGrantName(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		result := BootstrapResult{
+			NativeResult: nativeResultSuccess, Character: &Character{Name: "keeper", AccountID: "a"},
+			LocalPlayerEntry: &LocalPlayerEntry{RaceKey: RaceKeyChina},
+			ChatMessages:     []string{}, SystemMessages: []string{}, Packets: []Packet{},
+			GrantName: on,
+		}
+		blob, err := json.Marshal(&result)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if got := strings.Contains(string(blob), `"grantName":true`); got != on {
+			t.Fatalf("GrantName=%v: blob carries the switch %v", on, got)
+		}
+		if !on && strings.Contains(string(blob), `"grantName"`) {
+			t.Fatal("the native blob names the port-only switch")
 		}
 	}
 }

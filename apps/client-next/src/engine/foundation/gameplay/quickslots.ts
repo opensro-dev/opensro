@@ -9,12 +9,19 @@ current state; dragging references never moves items or grants skills.
 ===========================================================================
 */
 import { itemActivation } from "./item-activation";
+import { QUICK_SLOT_BINDING_OPCODE } from "@/engine/contracts/opcodes";
 
 export const TRACE_ACTION_ID = 1003;
 // actionwnddata 1011 "Helper status" (UIIT_STT_HELPER, icon_cha_helper).
 export const HELPER_ACTION_ID = 1011;
 // Port-only pet actions reuse persisted action bindings, outside native action IDs.
 export const PET_SKILL_SHORTCUT_BASE = 0xf00000;
+// The highest COS command id a command-bar drag can bind (COS_COMMAND_INFO..
+// COS_COMMAND_STANCE in foundation/ui/cos-command.ts). Kind 0x25 stores the
+// id untransformed: 572770's case 0 (57291C) reads it back through
+// CIFControl_GetLinkedParam5C0 and hands it to CGInterface_DispatchCosAction
+// (6F2520), which runs CICCos_ExecuteActionCommand (6A2350).
+const COS_COMMAND_LAST = 6;
 const HOTBAR_PAGE_COUNT = 4;
 const HOTBAR_PAGE_SLOTS = 10;
 const EQUIPMENT_SLOT_COUNT = 13;
@@ -110,12 +117,25 @@ export function quickSlotCommand(
 	mountedOn = 0
 ): import("@/engine/contracts/gameplay").GameplayCommand | null {
 	if ( row.kind === 0x46 ) {
-		return itemActivation(
+		const command = itemActivation(
 			row.payload + EQUIPMENT_SLOT_COUNT,
 			state.inventory,
 			state.inventorySlotCount,
 			state.inventoryPending
 		);
+		if ( command?.kind === "inventory-move" ) {
+			// The activation mark names the inventory double-click
+			// dispatch (567290) the itemActivation caller in ui.ts
+			// ports; the hotbar entry is untraced, so it keeps the
+			// unmarked move it has always sent.
+			return {
+				kind: "inventory-move",
+				source: command.source,
+				destination: command.destination,
+				quantity: command.quantity
+			};
+		}
+		return command;
 	}
 	if ( row.kind === 0x49 && state.skills?.includes( row.payload ) ) {
 		return { kind: "skill", skillId: row.payload, ...(state.target ? { gid: state.target } : {}) };
@@ -125,7 +145,7 @@ export function quickSlotCommand(
 		if ( id > PET_SKILL_SHORTCUT_BASE && id <= PET_SKILL_SHORTCUT_BASE + 255 ) {
 			const skillId = id - PET_SKILL_SHORTCUT_BASE, pet = state.petTraining;
 			const skill = pet?.skills.find( entry =>
-				entry.id === skillId && entry.action && entry.live && entry.level > 0
+				entry.id === skillId && entry.action && entry.live && entry.effectiveLevel > 0
 			);
 			return pet && skill &&
 					state.cosRecords?.some( record => record.gid === pet.gid && record.band === 3 && record.hp > 0 ) ?
@@ -154,10 +174,11 @@ quickSlot
 572080/572E00 bind client configuration; binding is not action execution.
 ================
 */
-export function quickSlot( value: QuickSlot ): QuickSlot {
+export function quickSlot( value: QuickSlot, slotCount = QUICK_SLOT_COUNT ): QuickSlot {
 	const { slot, kind, payload } = value;
+	// Port-only, not native (v1.696 interface, #5118): opt in to browser-only slots.
 	if (
-		!Number.isInteger( slot ) || slot < 0 || slot >= QUICK_SLOT_COUNT ||
+		!Number.isInteger( slot ) || slot < 0 || slot >= slotCount ||
 		![ 0, 0x25, 0x46, 0x47, 0x49, 0x4a, 0x4e ].includes( kind ) || !Number.isInteger( payload ) || payload < 0 ||
 		payload > 0xffffffff
 	) throw new Error( "Invalid quickslot binding" );
@@ -171,13 +192,23 @@ export function quickSlot( value: QuickSlot ): QuickSlot {
 }
 /*
 ================
+serverQuickSlot
+
+Keep Array.map's index from becoming the optional slot count.
+================
+*/
+function serverQuickSlot( value: QuickSlot ): QuickSlot {
+	return quickSlot( value );
+}
+/*
+================
 quickSlotPacket
 ================
 */
 export function quickSlotPacket( value: QuickSlot ) {
 	const row = quickSlot( value ), payload = Uint8Array.of( 1, row.slot, row.kind, 0, 0, 0, 0 );
 	new DataView( payload.buffer ).setUint32( 3, row.payload, true );
-	return { opcode: 0x7541, payload };
+	return { opcode: QUICK_SLOT_BINDING_OPCODE, payload };
 }
 /*
 ================
@@ -194,7 +225,7 @@ export function skillBindings( value: unknown ) {
 		skills.some( id => !Number.isInteger( id ) || id <= 0 || id > 0xffffffff ) ||
 		new Set( skills ).size !== skills.length || !Array.isArray( rows ) || rows.length > QUICK_SLOT_COUNT
 	) throw new Error( "Invalid skill/bootstrap bindings" );
-	const bindings = rows.map( quickSlot );
+	const bindings = rows.map( serverQuickSlot );
 	if ( new Set( bindings.map( row => row.slot ) ).size !== bindings.length ) throw new Error( "Duplicate quickslot" );
 	return {
 		skills: [ ...skills ],
@@ -218,38 +249,53 @@ export function extendedSlot( index: number ): number {
 /*
 ================
 quickSlotDrag
+
+The drag sources that mint a binding. A pet command dragged from the COS
+command bar binds kind 0x25 with the bare command id; pressing the slot
+runs it through the command bar's owner (executeCosCommand in the UI), so
+quickSlotCommand stays null for 0x25, as the native dispatch runs through
+the COS control's own dispatcher (6F2520).
 ================
 */
 export function quickSlotDrag(
 	source: string,
 	slot: number,
-	state: import("@/engine/contracts/gameplay").GameplayState
+	state: import("@/engine/contracts/gameplay").GameplayState,
+	slotCount = QUICK_SLOT_COUNT
 ): QuickSlot | null {
 	if ( source.startsWith( "hotbar:" ) ) {
 		const row = state.quickSlots?.find( r => r.slot === Number( source.slice( 7 ) ) );
-		return row ? quickSlot( { ...row, slot } ) : null;
+		return row ? quickSlot( { ...row, slot }, slotCount ) : null;
 	}
 	if ( source.startsWith( "skill:" ) ) {
 		const id = Number( source.slice( 6 ) );
-		return state.skills?.includes( id ) ? quickSlot( { slot, kind: 0x49, payload: id } ) : null;
+		// A worn Spirit's lent skill binds as a learned one (#4384).
+		const castable = state.skills?.includes( id ) || state.spiritSkills?.includes( id );
+		return castable ? quickSlot( { slot, kind: 0x49, payload: id }, slotCount ) : null;
 	}
 	if ( source.startsWith( "pet-skill:" ) ) {
 		const id = Number( source.slice( 10 ) );
 		return state.petTraining?.skills.some( skill =>
-				skill.id === id && skill.action && skill.live && skill.level > 0
+				skill.id === id && skill.action && skill.live && skill.effectiveLevel > 0
 			) ?
-			quickSlot( { slot, kind: 0x4a, payload: PET_SKILL_SHORTCUT_BASE + id } ) :
+			quickSlot( { slot, kind: 0x4a, payload: PET_SKILL_SHORTCUT_BASE + id }, slotCount ) :
+			null;
+	}
+	if ( source.startsWith( "cos-command:" ) ) {
+		const id = Number( source.slice( 12 ) );
+		return source.length > 12 && Number.isInteger( id ) && id >= 0 && id <= COS_COMMAND_LAST ?
+			quickSlot( { slot, kind: 0x25, payload: id }, slotCount ) :
 			null;
 	}
 	if ( source.startsWith( "action:" ) ) {
 		const id = Number( source.slice( 7 ) );
-		return quickSlot( { slot, kind: id === 2 ? 0x25 : 0x4a, payload: id } );
+		return quickSlot( { slot, kind: id === 2 ? 0x25 : 0x4a, payload: id }, slotCount );
 	}
 	if ( source.startsWith( "slot:" ) ) {
 		const id = Number( source.slice( 5 ) );
 		return Number.isInteger( id ) && id >= 0 && id < (state.inventorySlotCount ?? MAX_INVENTORY_SLOT_COUNT) &&
 				state.inventory.some( r => r.slot === id ) ?
-			quickSlot( { slot, kind: id < 13 ? 0x47 : 0x46, payload: id < 13 ? id : id - 13 } ) :
+			quickSlot( { slot, kind: id < 13 ? 0x47 : 0x46, payload: id < 13 ? id : id - 13 }, slotCount ) :
 			null;
 	}
 	return null;
@@ -265,13 +311,18 @@ quickSlotDrop
 export function quickSlotDrop(
 	source: string,
 	slot: number,
-	state: import("@/engine/contracts/gameplay").GameplayState
+	state: import("@/engine/contracts/gameplay").GameplayState,
+	slotCount = QUICK_SLOT_COUNT
 ): QuickSlot[] {
-	const binding = quickSlotDrag( source, slot, state );
+	// Port-only, not native (v1.696 interface, #5118): opt in to browser-only slots.
+	const binding = quickSlotDrag( source, slot, state, slotCount );
 	if ( !binding ) return [];
 	if ( !source.startsWith( "hotbar:" ) ) return [ binding ];
 	const from = Number( source.slice( 7 ) );
 	if ( from === slot ) return [];
 	const displaced = state.quickSlots?.find( row => row.slot === slot );
-	return [ quickSlot( displaced ? { ...displaced, slot: from } : { slot: from, kind: 0, payload: 0 } ), binding ];
+	return [
+		quickSlot( displaced ? { ...displaced, slot: from } : { slot: from, kind: 0, payload: 0 }, slotCount ),
+		binding
+	];
 }

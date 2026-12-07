@@ -3,7 +3,7 @@
 
 fortress_staff.go - fortress employment replies and holder synchronization
 
-632020 queries flags; 632100 hires. 620090 sends holder flags only to the
+The reference server queries flags and hires, and sends holder flags only to the
 holder guild, not its allies. The holder may be temporary during a war.
 
 ===========================================================================
@@ -12,12 +12,10 @@ package action
 
 import (
 	log "github.com/sirupsen/logrus"
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/siege"
 	"opensro.online/server/internal/game/social/guild"
-	"opensro.online/server/internal/game/world/instance"
 )
 
 /*
@@ -31,31 +29,25 @@ func fortressHolderFlags(id uint32, flags uint8) wire.Frame {
 
 /*
 ================
-FortressHolderFrames
+fortressHolderFramesFor
 
-4DF9E0 sends the holder flags on siege-world entry even outside war.
+The holder flags the reference server sends on siege-world entry, even
+outside the war, with the division lock held.
 ================
 */
-func (rt *Runtime) FortressHolderFrames(division string, c *enterworld.Character) []wire.Frame {
-	unlock := rt.lockDivision(division)
-	defer unlock()
-	c = rt.characterSnapshot(division, c)
-	if c == nil || rt.Fortresses == nil || rt.Guilds == nil || c.GuildID == nil || *c.GuildID == 0 {
+func (rt *Runtime) fortressHolderFramesFor(division string, entrant fortressEntrant) []wire.Frame {
+	if rt.Fortresses == nil || rt.Guilds == nil || entrant.guild == 0 {
 		return nil
 	}
-	world, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
-	if !ok {
-		return nil
-	}
-	id, ok := rt.Fortresses.ForWorld(world)
+	id, ok := rt.Fortresses.ForWorld(entrant.world)
 	if !ok {
 		return nil
 	}
 	record, ok := rt.Fortresses.Get(division, id)
-	if !ok || record.Holder() != *c.GuildID {
+	if !ok || record.Holder() != entrant.guild {
 		return nil
 	}
-	if _, _, ok := rt.Guilds.Guild(division, record.Holder()); !ok {
+	if _, ok := rt.Guilds.GuildRecord(division, record.Holder()); !ok {
 		return nil
 	}
 	return []wire.Frame{fortressHolderFlags(id, record.StaffFlags)}
@@ -65,8 +57,10 @@ func (rt *Runtime) FortressHolderFrames(division string, c *enterworld.Character
 ================
 fortressStaffService
 
-NPC admission precedes both operations. Queries have no guild restriction.
-The durable hire door rechecks master, overlap, gold and GP under its lock.
+NPC admission precedes both operations, and the staff panel read is
+one of the manager reads the visible-service filter judges
+(fortress_services.go). The durable hire door rechecks master,
+overlap, gold and GP under its lock.
 ================
 */
 func (rt *Runtime) fortressStaffService(division string, c *enterworld.Character, request siege.Interaction) OpResult {

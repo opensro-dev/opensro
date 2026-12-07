@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"opensro.online/server/internal/domain"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"testing"
 
 	"opensro.online/server/internal/game/action"
@@ -28,7 +28,7 @@ func verifyStagedQuestLifecycle(t *testing.T, defs *Definitions, items enterworl
 		c.CompletedQuestIds = append([]uint32(nil), root.RequiredQuestIDs...)
 		*c.Level = max(*c.Level, int64(root.Level))
 		deps := &enterworld.Deps{Items: items}
-		rt, err := NewRuntime(deps, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true })
+		rt, err := NewRuntime(deps, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,7 +157,7 @@ func verifyStagedQuestLifecycle(t *testing.T, defs *Definitions, items enterworl
 }
 
 func TestStageRewardInventoryFailureIsAtomic(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := testRuntime(t)
 	c := questCharacter()
 	if _, err := rt.StartQuest(c, "QTUTORIAL_CH"); err != nil {

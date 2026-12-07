@@ -41,13 +41,16 @@ type periodicCast struct {
 	attacker            combat.Stats
 	now                 int64
 	release             *pendingProjectileCast
+	// doors is the lane's commit pair (handlerDoors on a press,
+	// tickDoors on a tick strike or release).
+	doors characterDoors
 }
 
 /*
 ================
 installPeriodicCast
 
-58371C creates independent linked pairs for the selected recipients. Resolve
+The native persistent cast creates independent linked pairs for the selected recipients. Resolve
 all packet layouts and admissions before the cost commit; never pay per pulse.
 The division operation lock serializes installation with retirement.
 ================
@@ -99,7 +102,7 @@ func (rt *Runtime) installPeriodicCast(p periodicCast) (OpResult, skillCastDecis
 		return OpResult{}, skillCastRefused
 	}
 	var refusal uint16
-	if !rt.deps.Update(p.character, "periodic-skill-release", func() bool {
+	if !p.doors.update(p.character, "periodic-skill-release", func() bool {
 		cost, code := rt.offensivePhaseCost(p.division, p.character, p.skill, p.now, p.release)
 		if refusal = code; code != 0 || !enterworld.CharacterAlive(p.character) {
 			return false
@@ -147,7 +150,7 @@ func (rt *Runtime) installPeriodicCast(p periodicCast) (OpResult, skillCastDecis
 			InstanceToken: token, OwnerOrTargetGid: p.target.gid})
 		rt.queueSkillFinalize(p.division, p.snapshot.Name, caster, p.now, wire.SkillCastReleaseFrame(token, p.target.gid))
 	}
-	rt.queueSkillCastClose(p.division, p.snapshot.Name, caster, token, p.skill, 0, p.now+int64(p.skill.ActionDurationMs))
+	rt.queueSkillCastClose(p.division, p.snapshot.Name, caster, token, p.skill, 0, p.release.castCloseAtMs(p.now, p.skill.ActionCastingTimeMs, int64(p.skill.ActionDurationMs)))
 	public = append([]wire.Frame{start}, public...)
 	private = append(private, wire.Frame{Opcode: simulation.OpVitalsUpdate,
 		Payload: simulation.VitalsRefreshPayload(caster, rt.publishedVitals(p.division, p.character))})
@@ -191,7 +194,7 @@ advancePeriodicEffects
 
 Registry snapshots release their mutex before any division or character lock.
 Retirement and a pulse share the same action transaction; expiry follows the
-last permitted pulse, as 5830B0 does.
+last permitted pulse, as the native persistent cast does.
 ================
 */
 func (rt *Runtime) advancePeriodicEffects(now int64) []simulation.DivisionFrames {
@@ -212,12 +215,23 @@ func (rt *Runtime) advancePeriodicEffectInDivision(step linkedpulse.Step, now in
 	unlock := rt.lockDivision(effect.Division)
 	defer unlock()
 	c := rt.findCharacter(effect.Division, effect.SourceName)
-	var snapshot *enterworld.Character
-	if c != nil {
-		snapshot = rt.characterSnapshot(effect.Division, c)
-	}
-	live := snapshot != nil && enterworld.CharacterAlive(snapshot) && !snapshot.DeletePending &&
-		rt.periodicEffects.Active(effect.Division, effect.SourceToken)
+	// Copy the source only when it can still act: a dead or
+	// deletion-pending caster's record was detached on every pulse of
+	// every persistent effect only to be refused here (#1943). A refused
+	// source resolves no target below - its life verdict already retires
+	// the effect, exactly as the copy's did. The copy is the combat
+	// copy: every reader below weighs combat inputs only - the stat
+	// projection reads equipment rows and the avatar inventory, target
+	// resolution weighs the attacker's name, ID and world instance, and
+	// the hit commits read the name and pose. No reader resolves the
+	// caster's companions or bag rows; the one companion resolution
+	// (resolveCOSTarget) walks the target owner's own full copy;
+	// the pulse's own resolution (resolvePulseTarget) judges a COS
+	// recipient on the live record instead and takes no copy of it.
+	snapshot := rt.characterSnapshotCombatAdmitted(effect.Division, c, func(live *enterworld.Character) bool {
+		return enterworld.CharacterAlive(live) && !live.DeletePending
+	})
+	live := snapshot != nil && rt.periodicEffects.Active(effect.Division, effect.SourceToken)
 	if effect.StructureRepair {
 		live = live && rt.structureRepairSourceActive(effect)
 	}
@@ -225,7 +239,7 @@ func (rt *Runtime) advancePeriodicEffectInDivision(step linkedpulse.Step, now in
 		owner, ok := rt.characterAdmissions.Load(simulation.WorldKey(effect.Division, effect.SourceName))
 		live = live && ok && owner.(populationAdmission).session == effect.SourceSession
 	}
-	target, exists := rt.resolveCombatTarget(effect.Division, snapshot, effect.TargetGID, now)
+	target, exists := rt.resolvePulseTarget(effect.Division, snapshot, effect.TargetGID, now)
 	live = live && exists
 	var result OpResult
 	if live && step.Pulse {
@@ -236,7 +250,7 @@ func (rt *Runtime) advancePeriodicEffectInDivision(step linkedpulse.Step, now in
 		} else {
 			result = rt.applyPeriodicPlayerPulse(effect, c, snapshot, target, now)
 		}
-		if _, ok := rt.resolveCombatTarget(effect.Division, snapshot, effect.TargetGID, now); !ok {
+		if !rt.combatTargetExists(effect.Division, snapshot, effect.TargetGID) {
 			live = false
 		}
 	}
@@ -271,7 +285,7 @@ func periodicDivisionFrames(effect linkedpulse.Effect, c *enterworld.Character, 
 			batch.SourceGID = effect.SourceGID
 		}
 		for _, frame := range route.frames {
-			batch.Frames = append(batch.Frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope})
+			batch.Frames = append(batch.Frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: frame.Scope})
 		}
 		out = append(out, batch)
 	}
@@ -316,7 +330,6 @@ func (rt *Runtime) applyPeriodicPulse(effect linkedpulse.Effect, c, snapshot *en
 	public := []wire.Frame{wire.SkillPulseFrame(effect.SourceGID, skill.ID, []wire.SkillAreaTarget{
 		{GID: target.Gid, Impacts: []wire.SkillCastTargetImpact{committedSkillImpact(formula, hit.impacts[0])}},
 	})}
-	public = append(public, rt.monsterImpactAbnormalFrames(effect.Division, target.Gid, hit.impacts)...)
 	return rt.creditedHitResult(effect.Division, target, hit, public, now)
 }
 
@@ -339,7 +352,7 @@ func (rt *Runtime) applyPeriodicPlayerPulse(effect linkedpulse.Effect, c, snapsh
 		return OpResult{}
 	}
 	hit, result, landed := rt.creditPlayerHit(playerHitInput{division: effect.Division, caster: c, snapshot: snapshot,
-		attacker: attacker, skill: skill, target: target, impacts: 1, now: now})
+		attacker: attacker, skill: skill, target: target, impacts: 1, now: now}, rt.tickDoors())
 	if !landed {
 		return OpResult{}
 	}
@@ -373,7 +386,7 @@ func (rt *Runtime) applyPeriodicCOSPulse(effect linkedpulse.Effect, c, snapshot 
 		return OpResult{}
 	}
 	owner := target.player
-	st := offensiveStage{division: effect.Division, character: c, snapshot: snapshot, skill: skill, attacker: attacker, now: now}
+	st := offensiveStage{division: effect.Division, character: c, snapshot: snapshot, skill: skill, attacker: attacker, now: now, doors: rt.tickDoors()}
 	casterAt := rt.liveSpawn(simulation.WorldKey(effect.Division, snapshot.Name), snapshot, now)
 	hit, planned := rt.planPlayerCOSHitAt(st, target, casterAt, 0, 0)
 	if !planned {
@@ -384,7 +397,7 @@ func (rt *Runtime) applyPeriodicCOSPulse(effect linkedpulse.Effect, c, snapshot 
 	var after jobKillPayout
 	var war domain.GuildWarCombat
 	landed := false
-	rt.deps.UpdateMany([]*enterworld.Character{c, owner}, "periodic-cos-pulse", func() bool {
+	rt.deps.UpdateManyDeferred([]*enterworld.Character{c, owner}, "periodic-cos-pulse", func() bool {
 		if !rt.applyCOSHitInDoor(effect.Division, &hit, now) {
 			return false
 		}

@@ -190,3 +190,93 @@ test("missing degree definitions suppress positive rows while class zero resolve
 	assert.equal( itemTooltipMagic( presented, s => s )[0].value, EXPECTED.MATTR_STR );
 	inventory.clear();
 });
+
+test("a Magic Pop result voucher shows no magic option lines for its reward pair (#4151)", () => {
+	// The worker presents a win/loss voucher (TID 3.3.14.2, type word 5996)
+	// with magic holding the indexed pair [reward RefObjID, quantity]; the
+	// quantity word resolves to magicoption id 1 in the definition lookup,
+	// which the tooltip must not read as an option. The pair itself stays
+	// on the item for the exchange reader.
+	const voucher = {
+		slot: 13,
+		refObjId: 9239,
+		typeFlags: 5996,
+		quantity: 1,
+		plus: 0,
+		durability: 0,
+		variance: "0",
+		magic: [ "4140", "1" ],
+		tooltip: { fields: { itemClass: 1 } },
+		magicReferences: [ {
+			paramId: 1,
+			optionName: "MATTR_DEC_MAXDUR",
+			degree: 1,
+			paramName: "-",
+			rangeWords: /** @type {[number,number,number]} */ ([ 65545, 0, 0 ])
+		} ]
+	};
+	assert.deepEqual( itemTooltipMagic( voucher, s => s ), [] );
+	// The same words on an ordinary item still format: only the voucher
+	// type is exempt, not the option.
+	assert.equal( itemTooltipMagic( { ...voucher, typeFlags: 13100 }, s => s ).length, 1 );
+});
+
+test("a v1.696 Magic Pop result voucher names its prize (B8A00C UIIT_STT_GACHA_WIN_ITEM)", () => {
+	// v1.696 InsertItemGhaChaInfo formats key 0's item name and key 1's
+	// quantity into "Can be changed to [%s][%d]."; the worker resolves the
+	// pair to gachaPrize only while the v1.696 pool is published.
+	const voucher = {
+		slot: 13,
+		refObjId: 9239,
+		typeFlags: 5996,
+		quantity: 1,
+		plus: 0,
+		durability: 0,
+		variance: "0",
+		magic: [ "4140", "3" ],
+		gachaPrize: { name: "Blade of the Dawn", quantity: 3 }
+	};
+	const text = s => s === "UIIT_STT_GACHA_WIN_ITEM" ? "Can be changed to [%s][%d]." : s;
+	assert.deepEqual( itemTooltipMagic( voucher, text ), [
+		{ value: "Can be changed to [Blade of the Dawn][3].", color: 0xffffffff }
+	] );
+	// Without the resolved prize (the v1.150 machine) the line stays out.
+	const { gachaPrize: _, ...legacy } = voucher;
+	assert.deepEqual( itemTooltipMagic( legacy, text ), [] );
+});
+
+test("v1.188 avatar Lucky and 4x stacking dress options format via avatarMagicOptionText", () => {
+	for ( const suffix of [ "", "_2", "_3", "_4" ] ) {
+		const lucky = optionItem( `MATTR_AVATAR_LUCK${suffix}`, 1 );
+		assert.deepEqual( itemTooltipMagic( lucky, s => s ), [
+			{ value: "PARAM_LUCK 1% PARAM_INCREASE", color: 0xff00eaff, strong: true }
+		] );
+	}
+	for ( const suffix of [ "_2", "_3", "_4" ] ) {
+		const mdia = optionItem( `MATTR_AVATAR_MDIA${suffix}`, 1 );
+		assert.deepEqual( itemTooltipMagic( mdia, s => s ), [
+			{ value: "PARAM_AVATAR_MDIA 1% UIIT_STT_PROBABILITY", color: 0xff00eaff, strong: true }
+		] );
+	}
+});
+
+test("the Devil's Spirit stone's option shows on a Spirit whatever its class (port-only)", () => {
+	const spirit = {
+		...optionItem( "MATTR_NASRUN_UMDU", 10 ),
+		typeFlags: 0x072c,
+		magic: [ String( 10n << 32n | 377n ) ],
+		tooltip: { fields: { itemClass: 14 } },
+		magicReferences: [ {
+			paramId: 377,
+			optionName: "MATTR_NASRUN_UMDU",
+			degree: 1,
+			paramName: "+",
+			rangeWords: /** @type {[number,number,number]} */ ([ 10, 10, 10 ])
+		} ]
+	};
+	assert.deepEqual( itemTooltipMagic( spirit, s => s ), [ {
+		value: "Damage on unique monsters 10% PARAM_INCREASE",
+		color: 0xff00eaff,
+		strong: true
+	} ] );
+});

@@ -16,12 +16,14 @@ clip.
 
 ===========================================================================
 */
-import path from "node:path";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { parseSkillAniSet } from "./parseSkillEffect.mjs";
 import { SKILL_EFFECT_ANIMATION_ID_BY_NAME } from "./native/skillEffectAnimationRegistry.ts";
-import { qinshiTombEnabled } from "../shared/qinshiTomb.mjs";
-import { retailTextdataRoot } from "../world/paths.mjs";
+import { qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
 import { findAnimationSet, pickAnimationSetSoundEvents, pickAnimationStateTableMetadata } from "./animationUtils.mjs";
+
+// Game path of the native skilleffect source, read in place (#5294).
+const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
 
 const requiredByTomb = new Map();
 
@@ -45,24 +47,37 @@ export function attachedMotionRequests( rows ) {
 
 /*
 ================
+defaultAttachedMotionRequests
+
+The requests every model build asks for: skilleffect.txt's ActionWait
+motions under the shard's tomb posture, read once per posture. A cached
+build step takes this list as a parameter (buildRoster.mjs) instead of
+reading the table inside the step, so a table or posture change moves
+its key.
+================
+*/
+export function defaultAttachedMotionRequests() {
+	const tombKey = qinshiTombCombatEnabled();
+	let requests = requiredByTomb.get( tombKey );
+	if ( !requests ) {
+		requests = attachedMotionRequests(
+			parseSkillAniSet( SKILL_EFFECT_GAME_PATH ).values()
+		);
+		requiredByTomb.set( tombKey, requests );
+	}
+	return requests;
+}
+
+/*
+================
 pickAttachedMotionClips
 
 The clip for each request: the request's own set's state, else the
-default set's.
+default set's. Without requests, defaultAttachedMotionRequests.
 ================
 */
 export function pickAttachedMotionClips( bsr, requests ) {
-	let effectiveRequests = requests;
-	if ( !effectiveRequests ) {
-		const tombKey = qinshiTombEnabled();
-		effectiveRequests = requiredByTomb.get( tombKey );
-		if ( !effectiveRequests ) {
-			effectiveRequests = attachedMotionRequests(
-				parseSkillAniSet( path.join( retailTextdataRoot, "skilleffect.txt" ) ).values()
-			);
-			requiredByTomb.set( tombKey, effectiveRequests );
-		}
-	}
+	const effectiveRequests = requests ?? defaultAttachedMotionRequests();
 	return effectiveRequests.flatMap( ( request ) => {
 		const find = ( set ) =>
 			findAnimationSet( bsr, set )?.states.find( ( s ) => s.stateId === request.id && s.animationPath );

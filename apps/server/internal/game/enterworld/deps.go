@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	log "github.com/sirupsen/logrus"
+
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
@@ -58,14 +60,32 @@ as fixtures always have.
 ================
 */
 type refObjSnapshotCache struct {
-	mu     sync.Mutex
-	refs   *BrowserReferences
-	rows   []RefObjRow
+	mu   sync.Mutex
+	refs *BrowserReferences
+	rows []RefObjRow
+	// digest is the session-constants digest of rows (sessionConstantsDigest
+	// in bootstrap.go), computed once beside them.
+	digest string
 	cached bool
 }
 
 type Deps struct {
 	BrowserReferences *BrowserReferences
+	// SeedDigest folds the commerce seed (SceneReferenceFrames) into the
+	// session-constants digest (bootstrap.go sessionConstantsDigest). The
+	// composition root sets it once the commerce catalogue is built
+	// (sha256 hex over the seed frames' bytes); empty in fixtures, where
+	// the digest then covers the two bootstrap snapshots alone.
+	SeedDigest string
+	// SiegeStructUpgrades is the resolved siege structure upgrade
+	// table the bootstrap publishes (fortress_upgrades.go); the
+	// composition root resolves it once from the boot textdata, and
+	// fixtures leave it empty.
+	SiegeStructUpgrades []SiegeStructUpgradeRow
+	// SiegeItemForgeGroups is every fortress's forge group the bootstrap
+	// publishes (siegeforge.go), read once from the boot textdata;
+	// fixtures leave it empty.
+	SiegeItemForgeGroups []SiegeItemForgeGroupRow
 	// refObjCache memoizes the filtered RefObj snapshot; installed by
 	// NewDevDepsWithRoster, nil in fixtures (see refObjSnapshotCache).
 	refObjCache *refObjSnapshotCache
@@ -84,10 +104,39 @@ type Deps struct {
 	StarterKit []WireItem
 	// MasteryTotalOverride is shared with progression; zero means native.
 	MasteryTotalOverride int64
+	// BetaMasteryEarly keeps the beta budget for characters created before
+	// the native totals went live (port-only, betamastery_early.go).
+	BetaMasteryEarly bool
 	// LevelCap publishes the shard's configured character level cap
 	// (SRO_LEVEL_CAP, progression's vocabulary) so the client's level
 	// windows follow it; zero is the native cap and publishes nothing.
 	LevelCap int64
+	// SlowEnterThreshold is the enter-handler duration that earns the
+	// "bootstrap: slow enter world" phase log (register.go): an entry
+	// past it names the gate wait against the total. Zero means the
+	// production default; tests set it so a held gate trips the line
+	// without waiting out that bound.
+	SlowEnterThreshold time.Duration
+	// GateWaitBound caps how long the enter handler waits for the
+	// publication gate before abandoning the entry unanswered
+	// (register.go): the gate is taken before scene admission, so a
+	// parked wait is invisible to both the bootstrap watchdog and the
+	// slow-entry log. Zero means the production default; tests set it
+	// so a held gate trips the abandonment without waiting it out.
+	GateWaitBound time.Duration
+	// EncodeEntryPayload renders the browser entry payload for one
+	// built bootstrap result (browserEntryPayload); nil uses it with
+	// BrowserReferences. A test seam: the entry handler now encodes
+	// after releasing the publication gate, and a test proves the
+	// gate is free while the encoder runs.
+	EncodeEntryPayload func(result *BootstrapResult) ([]byte, error)
+	// InventoryPages publishes the port-only SRO_INVENTORY_PAGES rule
+	// (inventory_pages.go): world entry presents and adopts the 2.5-page
+	// base; false is native.
+	InventoryPages bool
+	// ChatItemLinks publishes the port-only SRO_CHAT_ITEM_LINKS rule as its
+	// per-line link limit (game/social/chat itemlinks.go); 0 is native.
+	ChatItemLinks int64
 	// StorageAutoStack publishes the port-only SRO_STORAGE_AUTO_STACK rule
 	// (action/storageautostack.go); false is native.
 	StorageAutoStack bool
@@ -97,12 +146,62 @@ type Deps struct {
 	// TradeTiers publishes the port-only SRO_TRADE_TIERS rule
 	// (action/tradetiers.go); false is native.
 	TradeTiers bool
+	// Consignment publishes the port-only SRO_CONSIGNMENT market (game/market):
+	// the storage keeper offers it only when the shard runs it; false is native.
+	Consignment bool
 	// JobSuitHidesArmor publishes the port-only SRO_JOB_SUIT_HIDES_ARMOR
 	// rule (action/jobsuitarmor.go); false is native.
 	JobSuitHidesArmor bool
+	// FellowRiding publishes the later-native (v1.696) SRO_FELLOW_RIDING
+	// rule (action/fellowriding.go, #4796) so the client admits a Fellow
+	// ride; false is the v1.150 baseline.
+	FellowRiding bool
+	// AlchemyBox publishes the later-native (v1.696) SRO_ALCHEMY_BOX
+	// rule (item/alchemy/box.go, #3915) so the client draws the tabbed
+	// Alchemy box; false is the v1.150 baseline.
+	AlchemyBox bool
+	// QuickFuse publishes the port-only SRO_QUICK_FUSE rule
+	// (action/quickfuse.go); false is native.
+	QuickFuse bool
 	// MoonlitThiefSuit publishes the port-only SRO_MOONLIT_THIEF_SUIT rule
 	// (action/moonlitthiefsuit.go); false is native.
 	MoonlitThiefSuit bool
+	InventorySort    bool // port-only SRO_INVENTORY_SORT (action/inventorysort.go); false is native
+	// ShipwreckFrom90 publishes the port-only SRO_SHIPWRECK_FROM_90 rule
+	// (world/temple/shipwreck90.go); false is native.
+	ShipwreckFrom90 bool
+	// ActivityHonor publishes the port-only SRO_ACTIVITY_HONOR switch (game/honor):
+	// the buy confirm then lists one price row per currency; false is native.
+	ActivityHonor bool
+
+	// JobWar publishes the port-only SRO_JOB_WAR switch (game/jobwar): the
+	// H guide then lists the Job War articles; false is native.
+	JobWar bool
+	// Alexandria publishes the port-only SRO_ALEXANDRIA switch
+	// (world/alexandria); false is native.
+	Alexandria bool
+	// BattleArena publishes the port-only SRO_BATTLE_ARENA switch
+	// (world/battlearena); false is native.
+	BattleArena bool
+	// MainMenu publishes the port-only SRO_MAIN_MENU switch (mainmenu.go):
+	// the client then offers its Main Menu entries; false is native.
+	MainMenu bool
+	// GrantName publishes the port-only SRO_GRANT_NAME switch
+	// (mainmenu.go): the client then lists the Main Menu's Grant Name
+	// entry, opening the Title window; false is native.
+	GrantName bool
+	// RaisedGoldCaps publishes the port-only SRO_RAISED_GOLD_CAPS rule
+	// (action/goldcaps.go): the client's stall price editor and warehouse
+	// deposit dialog raise their native caps; false is native.
+	RaisedGoldCaps bool
+	// StorageGoldDepositLimit publishes the rule's effective warehouse
+	// deposit cap beside RaisedGoldCaps (action/goldcaps.go); zero
+	// (unset) omits it and the client keeps the native cap.
+	StorageGoldDepositLimit uint64
+	// WideTradeGold publishes the port-only SRO_WIDE_TRADE_GOLD rule
+	// (action/goldcaps.go, #4264): the exchange window's gold may pass
+	// 4,294,967,295 in the wide gold move; false is native.
+	WideTradeGold bool
 	// StarterRefills are the beta's HP/MP potion refills (starterrefill.go);
 	// empty when the kit is disabled.
 	StarterRefills []StarterRefill
@@ -119,8 +218,27 @@ type Deps struct {
 	NormalizeEntryQuests func(character *Character) error
 	// EntryBetaSilk grants the beta's starter silk once per account
 	// (SRO_BETA_SILK, port-only, action/betasilk.go); nil in native mode.
-	EntryBetaSilk                func(character *Character)
-	AdmitCharacterSession        func(divisionID, characterName string, session uint64) error
+	EntryBetaSilk func(character *Character)
+	// RemoveExpiredEventBoxes retires a finished event's boxes from every
+	// container (port-only, action/halloween.go); false leaves every row
+	// untouched, so the entry door writes only for a character that
+	// actually held a box past the window's end.
+	RemoveExpiredEventBoxes func(character *Character) bool
+	// RemoveExpiredRentItems deletes out-of-period mall rentals from
+	// every container (native _DelExpiredRentItemInStorage at storage
+	// load, action/rental_items.go); false leaves every row untouched,
+	// so the entry door writes only for a renter past the period's end.
+	RemoveExpiredRentItems func(character *Character) bool
+	AdmitCharacterSession  func(divisionID, characterName string, session uint64) error
+	// SpiritSkills names the skills the character's worn, awake Devil's
+	// Spirit lends at entry (port-only, SRO_NASRUN, #4384); nil lends none.
+	SpiritSkills func(divisionID string, character *Character) []uint32
+	// SpiritSocket tells the bootstrap the shard runs the Devil's Spirit
+	// feature (SRO_NASRUN, #4384): the spirit skills field is then named
+	// even when no Spirit lends any, so the client lays out the fifth
+	// avatar socket (#5933). False leaves the field absent, the native
+	// four-socket entry.
+	SpiritSocket                 bool
 	RetireCharacterSession       func(divisionID, characterName string, session uint64)
 	EntryActionSpeed             func(divisionID, characterName string) float32
 	EntryCompanionActionSpeed    func(division string, character *Character, pet *CharacterCOS) float32
@@ -140,12 +258,22 @@ type Deps struct {
 	// runtime's clock so both agree on every pet-skill deadline; nil falls
 	// back to the wall clock.
 	Now func() time.Time
+	// PublicationHold receives a slow re-entry's parts as reentry.<part>
+	// (transport.Hub.RecordPublicationHold, publication_holds); nil drops
+	// them.
+	PublicationHold func(label string, elapsed time.Duration)
 	// TrackTimedWindows hands a character with pet-skill windows to the action
 	// runtime's tick sweep, which alone retires spent rows with the native
 	// zero pair. Without it a window re-raised at world entry would sit at
 	// zero on the client: CIFMagicStateBoard_OnUpdate (6E6AA0) does not retire
 	// a kind-3 pet-skill window solely because its timer reached zero.
 	TrackTimedWindows func(divisionID, characterName string)
+	// TrackMostWanted hands a character holding a Most Wanted streak to
+	// the action runtime's tick sweep (port-only, #1849), which sends
+	// the entry wanted state and enforces the level's seven-day lapse.
+	// Without it a relogged holder's buff-board row would never appear
+	// and a lapsed level would outlive its seven days.
+	TrackMostWanted func(divisionID, characterName string)
 	// ExtraMagicOptionIDs names options live item producers can create after
 	// bootstrap. Their definitions must precede the first result body.
 	ExtraMagicOptionIDs func() []uint32
@@ -186,12 +314,58 @@ type Deps struct {
 	// ranking snapshot (store jobweek.go).
 	CloseJobWeek func(divisionID string, week int64, label string) bool
 	JobRankings  func(divisionID string) domain.JobRankings
+	// QueueRename queues a name-change scroll's rename on the authority
+	// store (port-only, #1689, SRO_NAME_CHANGE_SCROLL). It runs OUTSIDE
+	// every character commit door - it takes the store's own lock - and
+	// answers why a queue was refused. Nil refuses every queue.
+	QueueRename func(divisionID string, character *Character, name string, nowMs int64) (RenameQueueOutcome, error)
 	// fixtureJobRankings is CloseWeek's snapshot when no authority is wired.
 	fixtureJobRankings map[string]domain.JobRankings
-	ReadCharacter      func(divisionID string, read func())
+	// HalloweenAccountRecord is the account's daily Halloween box count
+	// (store halloweenboxes.go, port-only #2547): the live record, read
+	// or mutated only inside a write door. Nil keeps the records in
+	// fixtureHalloweenBoxes below.
+	HalloweenAccountRecord func(accountID string) *domain.HalloweenBoxAccount
+	// fixtureHalloweenBoxes is HalloweenAccount's store when no authority
+	// is wired.
+	fixtureHalloweenBoxes map[string]*domain.HalloweenBoxAccount
+	// SookArenaAccountRecord is the account's survival arena daily
+	// entry count (store sookarenaaccounts.go, port-only #3322): the
+	// live record, read or mutated only inside a write door. Nil keeps
+	// the records in fixtureSookArenaAccounts below.
+	SookArenaAccountRecord func(accountID string) *domain.SookArenaAccount
+	// fixtureSookArenaAccounts is SookArenaAccount's store when no
+	// authority is wired.
+	fixtureSookArenaAccounts map[string]*domain.SookArenaAccount
+	ReadCharacter            func(divisionID string, read func())
+	// CharacterWriteEpoch is the authority's per-record write count
+	// (store CharacterWriteEpoch): a reader that copied a record at
+	// one epoch may reuse the copy while the epoch stands. Nil leaves
+	// every copy unshared (WriteEpoch reports unwired).
+	CharacterWriteEpoch func(character *Character) uint64
+	// ReadLock and ReadUnlock are the two halves of the read door the
+	// callback above runs between, exposed so a per-tick reader can
+	// hold the door as a value (AcquireRead) instead of boxing a
+	// closure per call (#2030). Both nil reads unguarded, as the
+	// callback does when ReadCharacter is unset.
+	ReadLock   func(divisionID string)
+	ReadUnlock func(divisionID string)
 
 	SystemMessages    func(character *Character) interface{}
 	ResolveDivisionID func(requestDivisionID string) string
+	// ItemSaleNote takes one ordinary merchant sale's item evidence
+	// into the economy's per-item hourly buckets (store
+	// NoteItemSale, #3307): the sold item's codename, how many, and
+	// the gold the seller was credited. Installed by the server
+	// wiring with the authority store; nil keeps no item evidence,
+	// as a detached composition has no ledger to keep it in.
+	ItemSaleNote func(charID int64, item string, count int, gold int64) error
+	// TradeNote takes the two records of one committed exchange or stall
+	// sale (store NoteTrade, trade_history.go, port-only): both parties'
+	// rows, noted from inside the trade's commit door so they join its
+	// transaction. Installed by the server wiring with the authority store;
+	// nil keeps no trade history.
+	TradeNote func(records []domain.TradeRecord) error
 	// LockPublication orders bootstrap snapshots with action/tick inventory
 	// receipts. The returned release runs only after the full batch is queued.
 	// The label names this holder class for the gate-hold report.
@@ -215,9 +389,15 @@ type Deps struct {
 		character *Character,
 		send func() error,
 	) error
-	// Immutable references consumed by scene-local client owners must be
-	// republished after every bootstrap, including same-session travel.
+	// Immutable references consumed by scene-local client owners are
+	// republished after a bootstrap until the session proves it holds
+	// the current session-constants digest (#4421: the first entry sends
+	// them; a digest-holding re-entry keeps its tables).
 	SceneReferenceFrames func() []wire.Frame
+	// SceneWeatherFrames is the weather a finished loading scene starts
+	// with (action/weather.go): the client drops it at every world reset.
+	// Nil or empty sends nothing.
+	SceneWeatherFrames func(divisionID string, character *Character) []wire.Frame
 	// ReconcileSceneObjects runs once a loading scene goes live. Removals
 	// committed while it loaded reached no viewer (scope routing skips a
 	// loading scene), so the owner retires bootstrap objects that are gone,
@@ -228,6 +408,16 @@ type Deps struct {
 		divisionID string,
 		character *Character,
 	) []Packet
+	// EntryEventFrames are a login's (not a re-entry's) port-only seeds:
+	// a running event's notices (action/halloween_waves.go) and the saved
+	// Survival Arena chest (action/sookarena_chest.go, #3376). It runs
+	// after the publication gate opens and takes the division lock
+	// itself; nil or empty sends nothing.
+	EntryEventFrames func(divisionID string, character *Character) []Packet
+	// EntryEventGroups are the running events' groups every entry lists
+	// beside the character's own (the entered tail and the JSON entry):
+	// port-only, action/event_groups.go; nil adds none.
+	EntryEventGroups func() []uint32
 
 	Letters       LetterStore
 	Guilds        GuildStore
@@ -269,6 +459,43 @@ func (d *Deps) Mutate(character *Character, label string, mutate func()) {
 	mutate()
 }
 
+/*
+================
+NoteItemSale
+
+Notes one committed merchant sale's item evidence (ItemSaleNote);
+unwired keeps nothing. A failed note is the ledger's loss alone -
+the sale already landed - so it is logged, never returned.
+================
+*/
+func (d *Deps) NoteItemSale(charID int64, item string, count int, gold int64) {
+	if d.ItemSaleNote == nil {
+		return
+	}
+	if err := d.ItemSaleNote(charID, item, count, gold); err != nil {
+		log.Warnf("economy item sale note: %v", err)
+	}
+}
+
+/*
+================
+NoteTrade
+
+Notes one committed trade's two records (TradeNote, port-only). Called from
+inside the trade's commit door, so the rows join that transaction. A refused
+note is logged, never returned: the trade has already happened, and a history
+write must never undo it. Unwired keeps nothing.
+================
+*/
+func (d *Deps) NoteTrade(records []domain.TradeRecord) {
+	if d.TradeNote == nil {
+		return
+	}
+	if err := d.TradeNote(records); err != nil {
+		log.Warnf("trade history note: %v", err)
+	}
+}
+
 // Update routes a validate-and-change operation through the conditional
 // character commit door. A false callback result is a refusal: no dirty state
 // and no database transaction are produced.
@@ -300,6 +527,37 @@ func (d *Deps) Update(character *Character, label string, update func() bool) bo
 	return d.runCharacterUpdate(characters, label, update, func(fn func() bool) bool {
 		return fn()
 	})
+}
+
+// RenameQueueOutcome says how a name-change scroll's queue request ended
+// (port-only, #1689). The scroll's handler maps each refusal to its own
+// failure byte; the store's error vocabulary stays behind the composition
+// that wires Deps.QueueRename.
+type RenameQueueOutcome uint8
+
+const (
+	RenameQueued RenameQueueOutcome = iota
+	RenameRefusedInvalidName
+	RenameRefusedNameTaken
+	RenameRefusedNameReserved
+	RenameRefusedAlreadyQueued
+	RenameRefusedCooldown
+)
+
+/*
+================
+QueueCharacterRename
+
+Queues a paid rename for the next login through the wired authority door.
+An unwired composition refuses: the scroll keeps its native unsupported
+answer because the caller checks the feature flag first.
+================
+*/
+func (d *Deps) QueueCharacterRename(divisionID string, character *Character, name string, nowMs int64) (RenameQueueOutcome, error) {
+	if d == nil || d.QueueRename == nil {
+		return RenameRefusedInvalidName, fmt.Errorf("enterworld: rename queue door is not wired")
+	}
+	return d.QueueRename(divisionID, character, name, nowMs)
 }
 
 // MutateMany routes a multi-character invariant through one atomic door.
@@ -543,108 +801,80 @@ func (d *Deps) Read(divisionID string, read func()) {
 	read()
 }
 
-// ReentryPackets rebuilds the native reset/character/object-list
-// sequence for an already-bound mission session. Teleport-style operations
-// use this after their authoritative world mutation so the client enters the
-// same loading transition as a retail region reset instead of receiving only
-// an in-world position correction.
 /*
 ================
-ReentryPackets
-================
-*/
-func (d *Deps) ReentryPackets(divisionID, characterName string) ([]Packet, bool) {
-	projection := *d
-	projection.RestoreEntryEffects = nil // Caller already owns the live actor transaction.
-	projection.PrepareEntry = nil
-	projection.AdoptEntrySpawn = nil
-	// The bootstrap's own writes (the seed, the starter kit, the encoded
-	// inventory adoption below) ride the deferred door (#1820): a
-	// re-entry built on the tick joins the tick's one batched commit
-	// instead of committing per door under the division lock. A deferred
-	// door called with no batch open commits at once (store
-	// tickbatch.go), so a re-entry built by a handler behaves exactly as
-	// before. Login never passes through here and keeps its doors.
-	if d.MutateCharacterDeferred != nil {
-		projection.MutateCharacter = d.MutateCharacterDeferred
-	}
-	result := Build(&projection, BootstrapRequest{
-		DivisionID:    divisionID,
-		CharacterName: characterName,
-	})
-	return projection.encodeReentry(result)
-}
+WriteEpoch
 
-// PreparedReentry couples the packets to the resolved placement they encode.
-// The action owner commits this placement only after preparation succeeds.
-/*
-================
-PreparedReentry
+The record's write epoch and whether an authority reports one. A
+composition without the epoch wired (detached fixtures) reports
+unwired, and its readers never share a copy across calls.
 ================
 */
-type PreparedReentry struct {
-	Packets []Packet
-	Spawn   simulation.Spawn
-	// InventorySize is the capacity the packets present; the committing
-	// owner adopts it on the live record (domain.AdoptInventorySize).
-	InventorySize uint8
+func (d *Deps) WriteEpoch(character *Character) (uint64, bool) {
+	if d == nil || d.CharacterWriteEpoch == nil || character == nil {
+		return 0, false
+	}
+	return d.CharacterWriteEpoch(character), true
 }
 
 /*
 ================
-PrepareReentry
+ReadGuard
+
+The read door held as a value instead of a callback: a caller that
+reads a handful of scalars every tick (the pet judges, #2030) takes
+the door on the stack and releases it in line, instead of boxing a
+closure and its captures on every call. The guard holds the same
+store read lock the callback door runs between; a Deps without the
+lock pair reads unguarded, exactly as the callback does when
+ReadCharacter is unset.
 ================
 */
-func (d *Deps) PrepareReentry(divisionID string, character *Character) (PreparedReentry, bool) {
-	if character == nil || character.DeletePending || character.MissionInventory == nil {
-		return PreparedReentry{}, false
-	}
-	snapshot := character.Snapshot()
-	if d.NormalizeEntryQuests != nil {
-		if err := d.NormalizeEntryQuests(snapshot); err != nil {
-			return PreparedReentry{}, false
-		}
-	}
-	projection := *d
-	// The caller holds the division lock and commits the returned stand only
-	// after preparation succeeds. Login adoption would re-enter that lock.
-	projection.AdoptEntrySpawn = nil
-	snapshot.PresentInventoryExpansion()
-	result := buildCharacterProjection(&projection, divisionID, snapshot)
-	packets, ok := d.encodeReentry(result)
-	if !ok {
-		return PreparedReentry{}, false
-	}
-	spawn := result.LocalPlayerEntry.StartProfile
-	return PreparedReentry{Packets: packets, Spawn: simulation.Spawn{
-		RegionID: uint16(spawn.RegionID), X: spawn.X, Y: spawn.Y, Z: spawn.Z, Angle: uint16(spawn.Angle),
-	}, InventorySize: snapshot.InventoryCapacity()}, true
+type ReadGuard struct {
+	deps     *Deps
+	division string
 }
 
 /*
 ================
-encodeReentry
+AcquireRead
 ================
 */
-func (d *Deps) encodeReentry(result *BootstrapResult) ([]Packet, bool) {
-	if result == nil || result.NativeResult != nativeResultSuccess {
-		return nil, false
+func (d *Deps) AcquireRead(divisionID string) ReadGuard {
+	if d.ReadLock != nil {
+		d.ReadLock(divisionID)
 	}
-	if len(result.Packets) == 0 || result.Packets[0].NativeOpcode != OpcodeResetClient {
-		return nil, false
+	return ReadGuard{deps: d, division: divisionID}
+}
+
+/*
+================
+Release
+
+Releasing twice is a no-op, so a guard released early and again on
+the way out cannot unlock a door it no longer holds.
+================
+*/
+func (g *ReadGuard) Release() {
+	if g.deps != nil && g.deps.ReadUnlock != nil {
+		g.deps.ReadUnlock(g.division)
 	}
-	payload, err := browserEntryPayload(result, d.BrowserReferences)
-	if err != nil {
-		return nil, false
+	g.deps = nil
+}
+
+/*
+================
+entryPayload
+
+The one browser-entry-payload encode, shared by the enter handler and
+the re-entry prepares; EncodeEntryPayload replaces it in tests.
+================
+*/
+func (d *Deps) entryPayload(result *BootstrapResult) ([]byte, error) {
+	if d != nil && d.EncodeEntryPayload != nil {
+		return d.EncodeEntryPayload(result)
 	}
-	// Reset opens the existing session's re-entry admission. Replace the browser
-	// projection before its GID latch: retaining the login DTO here resurrects
-	// stale HP and coordinates even though the native stream is already fresh.
-	packets := make([]Packet, 0, len(result.Packets)+1)
-	packets = append(packets, result.Packets[0], NewPacket(transport.OpEnterWorldResult, payload))
-	packets = append(packets, result.Packets[1:]...)
-	d.adoptEncodedInventory(result)
-	return packets, true
+	return browserEntryPayload(result, d.BrowserReferences)
 }
 
 /*
@@ -664,6 +894,9 @@ func (d *Deps) adoptEncodedInventory(result *BootstrapResult) {
 	presented := result.Character.InventoryCapacity()
 	d.Mutate(owner, "inventory-expansion", func() {
 		owner.AdoptInventorySize(presented)
+		if d.InventoryPages {
+			owner.RaiseInventoryFloor(domain.InventoryPagesBase)
+		}
 	})
 	result.inventoryOwner = nil
 }
@@ -701,6 +934,7 @@ func (d *Deps) Validate() error {
 	require("ExtraRefItemCodenames", d.ExtraRefItemCodenames == nil)
 	require("StaticRefItemCodenames", d.StaticRefItemCodenames == nil)
 	require("TrackTimedWindows", d.TrackTimedWindows == nil)
+	require("TrackMostWanted", d.TrackMostWanted == nil)
 	require("SpawnTerrainHeight", d.SpawnTerrainHeight == nil)
 	require("SpawnSurfaceHeight", d.SpawnSurfaceHeight == nil)
 	require("RelocateStrandedSpawn", d.RelocateStrandedSpawn == nil)

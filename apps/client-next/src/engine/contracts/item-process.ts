@@ -40,11 +40,21 @@ export interface AlchemyState {
 	// The last finished reinforcement, for the window's effect and chat
 	// lines (alchemy-result.ts); sequence tells a new one from a republish.
 	readonly outcome?: AlchemyOutcome;
+	// The attribute the staged stone designates (625980 names its change
+	// apart from an assimilated one): "NATTR_*" for an attribute stone,
+	// "MATTR_*" for a magic stone, absent for anything else.
+	readonly designated?: string;
 	readonly locked?: boolean;
 	readonly remaining?: number;
 	readonly total?: number;
 	readonly lockUntil?: number;
 	readonly cancelled?: boolean;
+	// When the held reinforcement's prepare effect started (62AFA0); absent
+	// once the request is sent.
+	readonly preparing?: number;
+	// The server's port-only SRO_QUICK_FUSE rule (alchemy.ts quickFuse):
+	// Fuse sends at once and the window never waits out its effects.
+	readonly quick?: boolean;
 	readonly visible: boolean;
 	readonly pending: boolean;
 	readonly mode: AlchemyMode;
@@ -70,7 +80,13 @@ export interface AlchemyOutcome {
 	readonly previousPlus: number;
 	readonly durability: number;
 	readonly previousDurability: number;
-	readonly stone?: { readonly before: InventoryItem; readonly after: InventoryItem; };
+	readonly stone?: {
+		readonly before: InventoryItem;
+		readonly after: InventoryItem;
+		// The used stone's designated attribute ("NATTR_*"/"MATTR_*"), so
+		// the presenter can tell its change from an assimilated one.
+		readonly designated?: string;
+	};
 }
 
 /*
@@ -94,6 +110,25 @@ export interface GachaPrizeRow {
 	// The plain presented instance the prize slot's hover help shows, once
 	// the item reference has arrived (BUG-084).
 	readonly item?: InventoryItem;
+	// v1.696 Magic POP only (gacha-pool.ts): what the select window's
+	// filter reads, once the item reference has arrived.
+	readonly typeFlags?: number;
+	readonly itemClass?: number;
+	readonly minLevelCap?: number;
+}
+
+/*
+================
+GachaPoolView
+
+The published v1.696 Magic POP pool's level cap and category tree. Present
+only while the server publishes gachaPool; the window then opens on the
+select window and pages its prizes.
+================
+*/
+export interface GachaPoolView {
+	readonly levelCap: number;
+	readonly tree: readonly import("@/engine/foundation/gameplay/gacha-pool").GachaTreeRow[];
 }
 
 export interface GachaState {
@@ -107,6 +142,7 @@ export interface GachaState {
 	readonly reward?: { readonly refObjId: number; readonly quantity: number; };
 	readonly error: number | null;
 	readonly prizes?: readonly GachaPrizeRow[];
+	readonly pool?: GachaPoolView;
 }
 
 /*

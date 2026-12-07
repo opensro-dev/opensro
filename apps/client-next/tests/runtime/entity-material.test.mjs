@@ -10,14 +10,15 @@ modules the client ships, not a per-test bundle.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readPublishedAssetJsonSync, readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import { publicRoot } from "../../../../scripts/build/world/paths.mjs";
-import { loadDataAsset } from "../../../../scripts/build/shared/jmxAssetIO.mjs";
 import { parseCharacterBsr } from "../../../../scripts/build/char/formats.mjs";
 import { entityMaterialMetadata } from "../../../../scripts/build/char/entityMaterialMetadata.mjs";
+import { entitySource } from "../../../../scripts/build/char/publishEntityBsrModifiers.mjs";
 import { CROW_EGG_BSR } from "../../../../scripts/build/char/crowEgg.mjs";
 import { PORT_PET_DROP_MODEL } from "../../../../scripts/build/shared/portItemRows.mjs";
 import { npcManifestModels } from "../../../../scripts/build/shared/npcManifest.mjs";
@@ -43,8 +44,11 @@ test("every original entity material modifier binds through GLB publication and 
 			) continue; // Owned procedural asset has no native BSR.
 			if ( seen.has( row.glb ) ) continue;
 			seen.add( row.glb );
-			const source = row.bsr ?? "res/" + key,
-				bytes = await loadDataAsset( source ),
+			// A compound entity (.cpd) reads through its body branch, as the
+			// modifier refresh does (#2088).
+			const entity = await entitySource( row.bsr ?? "res/" + key ),
+				source = entity.path,
+				bytes = entity.buffer,
 				bsr = parseCharacterBsr( bytes, source );
 			if ( !bsr.materialModifiers.length && !bsr.textureModifiers.length ) continue;
 			for (
@@ -131,20 +135,17 @@ test("production renderer owns independent modifier clocks across clip changes, 
 		loop: true,
 		...extra
 	});
-	const gpu = {
+	const gpu = geometryFake( {
 		upload() {
 			return {};
 		},
-		release() {},
-		updateInstances: d => d,
-		updateBones() {},
 		updateMaterialColors( draw, rgb ) {
 			draw.rgb = [ ...rgb ];
 		},
 		updateTextureTransform( draw, matrix ) {
 			draw.uv = [ ...matrix ];
 		}
-	};
+	} );
 	owner.actors( [ actor( 1 ) ] );
 	owner.prepare( gpu, {}, 257, undefined, false, 10 );
 	owner.actors( [ actor( 1, { clip: "run", time: 0 } ), actor( 2 ) ] );
@@ -196,6 +197,85 @@ test("production modifier clocks consume capped native frame milliseconds withou
 	assert.ok( Math.abs( clock.color.rgb[1] - .45 ) < 1e-7 );
 	owner.reset();
 	assert.equal( owner.bytes(), 0 );
+});
+
+test("two animated-material models on one owner id step one row without throwing, and strict owners keep the assertion", async () => {
+	const { createModelMaterialClocks } = await load( "src/engine/foundation/animation/model-material-clock.ts" );
+	const material = {
+		color: [ 1, 1, 1, 1 ],
+		colorTimeline: {
+			duration: 10000,
+			mode: 2,
+			flags: 2,
+			colors: [ { time: 0, value: [ 1, 0, 0, 1 ] }, { time: 10000, value: [ 0, 1, 0, 1 ] } ]
+		},
+		uvVelocity: [ 0, 0, 0, 0, 1, 0 ]
+	};
+	const model = { primitives: [ { geometry: { material } } ] },
+		body = { gid: 41, modifierId: -7, model: "body" },
+		copy = { gid: -8, modifierId: -7, model: "body" };
+	// #2438: a fading despawn copy and the same gid's respawned body once
+	// shared one owner id and the throw ended the session. The renderer
+	// steps the owner's row once and carries on; both actors read it.
+	const owner = createModelMaterialClocks();
+	owner.step( [ body, copy ], 0, () => model );
+	owner.step( [ body, copy ], .5, () => model );
+	assert.ok( owner.get( body )?.[0] );
+	assert.equal( owner.get( body ), owner.get( copy ) );
+	// A duplicate owner stays a producer bug a test can pin: strict owners
+	// keep the assertion the renderer no longer throws.
+	const strict = createModelMaterialClocks( true );
+	assert.throws( () => strict.step( [ body, copy ], 0, () => model ), /Duplicate material instance owner/ );
+});
+
+test("material clocks charge each model's own clock bytes, and a model replaced under its path never reads the old one's", async () => {
+	const { createModelMaterialClocks } = await load( "src/engine/foundation/animation/model-material-clock.ts" );
+	const { characterMaterialClockBytes } = await load( "src/engine/foundation/animation/character-budget.ts" );
+	const colors = count => Array.from( { length: count }, ( _, i ) => ({ time: i * 100, value: [ 1, 0, 0, 1 ] }) );
+	// A colour timeline and texture motion: clocked, 128 + 2 x 40 + 128 bytes.
+	const clocked = {
+		primitives: [ {
+			geometry: {
+				material: {
+					color: [ 1, 1, 1, 1 ],
+					colorTimeline: { duration: 1000, mode: 2, flags: 2, colors: colors( 2 ) },
+					uvVelocity: [ 0, 0, 0, 0, 1, 0 ]
+				}
+			}
+		} ]
+	};
+	// Charged modifier rows of kind 2 only: bytes reserved, no clock runs.
+	const unclocked = count => ({
+		primitives: [ {
+			modifierSource: {
+				modifiers: { materialModifiers: [ { kind: 2, colors: colors( count ) } ], textureModifiers: [] }
+			},
+			geometry: {}
+		} ]
+	});
+	const plain = unclocked( 3 ), replacement = unclocked( 5 );
+	const body = { gid: 1, model: "body" }, prop = { gid: 2, model: "prop" };
+	const owner = createModelMaterialClocks( true );
+	let paths = { body: clocked, prop: plain };
+	const lookup = path => paths[path];
+	owner.step( [ body, prop ], 0, lookup );
+	owner.step( [ body, prop ], .5, lookup );
+	assert.equal( owner.bytes(), characterMaterialClockBytes( clocked ) + characterMaterialClockBytes( plain ) );
+	assert.equal( owner.bytes(), 336 + 248 );
+	assert.ok( owner.get( body )?.[0]?.color, "the clocked model runs its timeline" );
+	assert.equal( owner.get( prop ), undefined, "a model without clocked primitives owns no row" );
+	// The same path now resolves to another model: its charge and its
+	// (absent) clocks are its own, not the first model's.
+	paths = { body: replacement, prop: plain };
+	owner.step( [ body, prop ], 1, lookup );
+	assert.equal( owner.bytes(), characterMaterialClockBytes( replacement ) + characterMaterialClockBytes( plain ) );
+	assert.equal( owner.bytes(), 328 + 248 );
+	assert.equal( owner.get( body ), undefined );
+	// And back: the clocked model is charged and stepped again.
+	paths = { body: clocked, prop: plain };
+	owner.step( [ body, prop ], 1.5, lookup );
+	assert.equal( owner.bytes(), 336 + 248 );
+	assert.ok( owner.get( body )?.[0]?.color );
 });
 
 test("production animation material queue retains clocks through blends, applies LOD, and restores the base pipeline", () => {
@@ -260,18 +340,14 @@ test("production animation material queue retains clocks through blends, applies
 			dispatch: []
 		}
 	});
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( data ) {
 			return { rgb: data.material.color.slice( 0, 3 ) };
 		},
-		release() {},
-		updateInstances: d => d,
-		updateBones() {},
 		updateMaterialColors( draw, rgb ) {
 			draw.rgb = [ ...rgb ];
-		},
-		updateTextureTransform() {}
-	};
+		}
+	} );
 	const step = ( time, state, lod ) => {
 		owner.actors( [ actor( state, lod ) ] );
 		return owner.prepare( gpu, {}, 257, undefined, false, time )[0].rgb;

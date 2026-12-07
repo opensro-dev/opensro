@@ -116,7 +116,7 @@ func TestDismountedTransportFollowsItsTrader(t *testing.T) {
 ================
 TestDismountedTransportFollowsAThief
 
-The rule keys on the transport (CGObj_IsVehicleCOS, TID4 2), never on the
+The rule keys on the transport (a vehicle COS, TID4 2), never on the
 owner's job: a thief's dismounted transport follows the thief exactly as a
 trader's follows the trader, and holds no tether.
 ================
@@ -240,5 +240,144 @@ func TestTransportFollowTetherFromEnv(t *testing.T) {
 		if got := TransportFollowTetherFromEnv(); got != want {
 			t.Fatalf("%q: %v, want %v", value, got, want)
 		}
+	}
+}
+
+/*
+================
+TestFollowingTransportStaysWhereItWalkedWhenItsTraderDies
+
+A following transport's live pose is its follower; the parked anchor
+still holds the dismount spot. The trader's death stops the follower,
+and the transport must keep the pose it walked to - for thieves that
+find it, its cargo and the follow that resumes on revival - instead of
+jumping back to where the trader stepped off.
+================
+*/
+func TestFollowingTransportStaysWhereItWalkedWhenItsTraderDies(t *testing.T) {
+	rt, clock, c := caravanFixture(t)
+	rt.TransportFollow = true
+	parked, _ := dismountedTransportApart(rt, c)
+	advanceTransportTicks(rt, clock, 20)
+	walked := rt.cosLiveSpawn(testDivision, c, clock.NowMs())
+	if simulation.WorldDistance2D(walked, parked) < 100 {
+		t.Fatalf("the transport only walked to %+v from %+v", walked, parked)
+	}
+	*c.CurrentHP = 0
+	advanceTransportTicks(rt, clock, 1)
+	if at := rt.cosLiveSpawn(testDivision, c, clock.NowMs()); simulation.WorldDistance2D(at, walked) > 1 {
+		t.Fatalf("the dead trader's transport reads %+v, want where it walked (%+v); parked was %+v", at, walked, parked)
+	}
+	*c.CurrentHP = 100
+	advanceTransportTicks(rt, clock, 1)
+	if at := rt.cosLiveSpawn(testDivision, c, clock.NowMs()); simulation.WorldDistance2D(at, parked) < simulation.WorldDistance2D(walked, parked)/2 {
+		t.Fatalf("the revived trader's transport set out from %+v, back near the dismount %+v", at, parked)
+	}
+}
+
+// The wall of the trail test: along x = trailWallX from z = 900 to z =
+// 1020; the gap is above it.
+const (
+	trailWallX    = 1000.0
+	trailWallLowZ = 900.0
+	trailWallTopZ = 1020.0
+)
+
+/*
+================
+trailWall
+
+A step that crosses the wall stops one unit short of it.
+================
+*/
+func trailWall(_ string, from, to simulation.Spawn) (simulation.Spawn, *simulation.MoveError) {
+	if (from.X-trailWallX)*(to.X-trailWallX) >= 0 {
+		return to, nil
+	}
+	z := from.Z + (to.Z-from.Z)*(trailWallX-from.X)/(to.X-from.X)
+	if z < trailWallLowZ || z > trailWallTopZ {
+		return to, nil
+	}
+	stop := trailWallX - 1
+	if to.X < from.X {
+		stop = trailWallX + 1
+	}
+	return simulation.Spawn{RegionID: from.RegionID, X: stop, Y: to.Y, Z: from.Z + (to.Z-from.Z)*(stop-from.X)/(to.X-from.X)}, nil
+}
+
+/*
+================
+TestFollowingTransportTakesItsTradersWayPastAWall
+
+The trader steps off and walks round a wall through its gap (a town wall
+at a region seam); the following transport takes the trader's way
+instead of standing at the wall.
+================
+*/
+func TestFollowingTransportTakesItsTradersWayPastAWall(t *testing.T) {
+	rt, clock, c := caravanFixture(t)
+	rt.TransportFollow = true
+	rt.ConstrainMovement = trailWall
+	parked := simulation.Spawn{RegionID: caravanBattlefield, X: 960, Y: 20, Z: 960}
+	c.ActiveCOS.Mounted = false
+	rt.rememberTransportCOS(testDivision, c, parked)
+	walk := []simulation.Spawn{{X: 970, Z: 960}, {X: 970, Z: 1060}, {X: 1040, Z: 1060}, {X: 1040, Z: 960}, {X: 1200, Z: 960}}
+	for i := 1; i < len(walk); i++ {
+		// The trader outruns its transport (it went ahead and the
+		// transport met the wall alone): one follow tick a leg.
+		rideCaravanTo(rt, c, simulation.Spawn{RegionID: caravanBattlefield, X: walk[i].X, Y: 20, Z: walk[i].Z})
+		advanceTransportTicks(rt, clock, 1)
+	}
+	advanceTransportTicks(rt, clock, 40)
+	at := rt.cosLiveSpawn(testDivision, c, clock.NowMs())
+	trader := simulation.Spawn{RegionID: caravanBattlefield, X: 1200, Y: 20, Z: 960}
+	if at.X < trailWallX || simulation.WorldDistance2D(at, trader) > simulation.PetFollowDistance+1 {
+		t.Fatalf("the transport stands at %+v, %.0f from its trader", at, simulation.WorldDistance2D(at, trader))
+	}
+}
+
+// transportInFlightStep bounds the one tick of walking a transport may finish
+// after its trader jumps: a run of under 300 units per second for 500 ms.
+const transportInFlightStep = 150.0
+
+/*
+================
+TestFollowingTransportParksWhenItsTraderJumpsAway
+
+A trader that lands far from its following transport (a town revive that
+leaves the transport behind, #4543) did not walk there: the transport parks
+where it stands and tethers the trader, so it neither walks the trail
+across the map nor warps to town. Once the trader walks back within reach,
+it follows again.
+================
+*/
+func TestFollowingTransportParksWhenItsTraderJumpsAway(t *testing.T) {
+	rt, clock, c := caravanFixture(t)
+	rt.TransportFollow, rt.TransportFollowTether = true, true
+	_, trader := dismountedTransportApart(rt, c)
+	advanceTransportTicks(rt, clock, 4)
+	stood := rt.cosLiveSpawn(testDivision, c, clock.NowMs())
+	far := simulation.Spawn{RegionID: trader.RegionID, X: stood.X + 3*transportFollowReach/2, Y: trader.Y, Z: stood.Z}
+	rideCaravanTo(rt, c, far)
+	// The first tick ends the step already under way; nothing after it
+	// moves the transport.
+	advanceTransportTicks(rt, clock, 1)
+	parked := rt.cosLiveSpawn(testDivision, c, clock.NowMs())
+	if moved := simulation.WorldDistance2D(stood, parked); moved > transportInFlightStep {
+		t.Fatalf("the transport walked %.0f units after its trader jumped %.0f away, want it parked", moved, simulation.WorldDistance2D(stood, far))
+	}
+	tether, held := rt.Worlds.TetherOf(simulation.WorldKey(testDivision, c.Name))
+	if !held || simulation.WorldDistance2D(tether.Anchor, parked) > 1 {
+		t.Fatalf("tether = %+v held %v, want the trade tether at the parked transport %+v", tether, held, parked)
+	}
+	advanceTransportTicks(rt, clock, 6)
+	if still := rt.cosLiveSpawn(testDivision, c, clock.NowMs()); simulation.WorldDistance2D(parked, still) > 0.01 {
+		t.Fatalf("the parked transport moved from %+v to %+v", parked, still)
+	}
+	near := simulation.Spawn{RegionID: trader.RegionID, X: parked.X + 400, Y: trader.Y, Z: parked.Z}
+	rideCaravanTo(rt, c, near)
+	advanceTransportTicks(rt, clock, 6)
+	if after := rt.cosLiveSpawn(testDivision, c, clock.NowMs()); simulation.WorldDistance2D(after, near) >= simulation.WorldDistance2D(parked, near) {
+		t.Fatalf("with its trader back in reach the transport stayed at %+v, want it following toward %+v", after, near)
 	}
 }

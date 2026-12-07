@@ -11,8 +11,8 @@ package action
 import (
 	"encoding/binary"
 	"encoding/json"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
-	"opensro.online/server/internal/testsupport/licensed"
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
@@ -80,7 +80,7 @@ func TestDesignatedRebirthRestoresWorldVitalsAndLife(t *testing.T) {
 	rt, _ := newTestRuntime(character, testItems())
 
 	result := rt.HandleLocalRebirth(testDivision, character, []byte{1})
-	// Peers see the position, LIFE and the 4DF2E0 untouchable body mode.
+	// Peers see the position, LIFE and the native untouchable body mode.
 	if len(result.Frames) < 8 || len(result.Broadcast) != 3 {
 		t.Fatalf("rebirth burst = %d private/%d broadcast, want reset corpus + LIFE / 3", len(result.Frames), len(result.Broadcast))
 	}
@@ -157,7 +157,7 @@ func TestDesignatedRebirthRestoresWorldVitalsAndLife(t *testing.T) {
 ================
 TestTownRebirthLeavesADeadCompanionBehind
 
-4FA430 admits only alive and summoned records into a rebuilt world: a horse
+Natively only alive and summoned records enter a rebuilt world: a horse
 that died with its owner does not return to town with it.
 ================
 */
@@ -253,7 +253,10 @@ TestPresentPositionRebirthIsLevelGated
 ================
 */
 func TestPresentPositionRebirthIsLevelGated(t *testing.T) {
+	// The native gate reads the record's level watermark, which a
+	// level-11 character has already raised to 11.
 	high := rebirthTestCharacter(11, 0)
+	high.MaxLevel = testInt64(11)
 	highRuntime, _ := newTestRuntime(high, testItems())
 	if result := highRuntime.HandleLocalRebirth(testDivision, high, []byte{2}); len(result.Frames) != 0 {
 		t.Fatalf("level 11 present-position rebirth was accepted: %+v", result)
@@ -262,7 +265,7 @@ func TestPresentPositionRebirthIsLevelGated(t *testing.T) {
 	low := rebirthTestCharacter(10, 0)
 	lowRuntime, _ := newTestRuntime(low, testItems())
 	result := lowRuntime.HandleLocalRebirth(testDivision, low, []byte{2})
-	// Correction, vitals, LIFE, then the 4DF2E0 untouchable body mode.
+	// Correction, vitals, LIFE, then the native untouchable body mode.
 	wantPrivate := []uint16{
 		wire.OpObjectSourceCorrection,
 		enterworld.OpcodeVitalsUpdate,
@@ -315,7 +318,7 @@ TestRecallAppointmentGateCatalogAndPersistence
 ================
 */
 func TestRecallAppointmentGateCatalogAndPersistence(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	c := rebirthTestCharacter(20, 100)
 	rt, _ := newTestRuntime(c, testItems())
 	rt.NpcSpawn.Enabled = true
@@ -417,7 +420,7 @@ TestRecallAppointmentSurvivesAuthorityReopen
 ================
 */
 func TestRecallAppointmentSurvivesAuthorityReopen(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	d := openDoorRuntime(t, t.TempDir(), rebirthTestCharacter(20, 100))
 	deps := d.rt.deps.(*enterworld.Deps)
 	deps.UpdateCharacter = d.authority.UpdateCharacter
@@ -445,5 +448,121 @@ func TestRecallAppointmentSurvivesAuthorityReopen(t *testing.T) {
 	}
 	if d.rt.appointedRebirthPoint(d.character) != want {
 		t.Fatal("reboot changed appointed destination")
+	}
+}
+
+/*
+================
+TestFreshCharacterAppointedRebirthUsesRaceTownGate
+
+A character that has never appointed a town returns to its race main-town
+gate: the Jangan gate for a Chinese character and the Constantinople gate
+for a European one, not the starter position it entered the world at.
+================
+*/
+func TestFreshCharacterAppointedRebirthUsesRaceTownGate(t *testing.T) {
+	clientdata.RequireGameData(t)
+	cases := []struct {
+		name  string
+		model string
+		ref   uint32
+	}{
+		{"chinese", "CHAR_CH_MAN_ADVENTURER", janganTownGateRef},
+		{"european", "CHAR_EU_MAN_ADVENTURER", constantinopleTownGateRef},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := rebirthTestCharacter(20, 100)
+			c.ModelCodename = tc.model
+			rt, _ := newTestRuntime(c, testItems())
+			if err := rt.ConfigurePortals(gamedatatest.TextdataDir(t)); err != nil {
+				t.Fatal(err)
+			}
+			id, ok := rt.portals.sources[tc.ref]
+			if !ok {
+				t.Fatalf("catalogue lacks gate ref %d", tc.ref)
+			}
+			destination := rt.portals.destinations[id]
+			point := rt.appointedRebirth(testDivision, c)
+			if point.spawn != destination.spawn || point.world != portalWorld(destination) {
+				t.Fatalf("fresh %s return point = %+v, want gate %d recall %+v", tc.name, point, tc.ref, destination.spawn)
+			}
+			if point.spawn == defaultRebirthPoint(c) {
+				t.Fatalf("fresh %s return point is still the starter position", tc.name)
+			}
+		})
+	}
+}
+
+/*
+================
+TestFreshCharacterTownReviveLandsAtJanganGate
+
+Death's town revival reads the same appointed point: a fresh Chinese
+character revives at the Jangan gate recall spawn.
+================
+*/
+func TestFreshCharacterTownReviveLandsAtJanganGate(t *testing.T) {
+	clientdata.RequireGameData(t)
+	c := rebirthTestCharacter(20, 0)
+	rt, _ := newTestRuntime(c, testItems())
+	if err := rt.ConfigurePortals(gamedatatest.TextdataDir(t)); err != nil {
+		t.Fatal(err)
+	}
+	id, ok := rt.portals.sources[janganTownGateRef]
+	if !ok {
+		t.Fatalf("catalogue lacks gate ref %d", janganTownGateRef)
+	}
+	want := rt.portals.destinations[id].spawn
+	result := rt.HandleLocalRebirth(testDivision, c, []byte{1})
+	if len(result.Frames) == 0 || result.Frames[0].Opcode != enterworld.OpcodeResetClient {
+		t.Fatalf("town rebirth did not re-enter: %+v", result)
+	}
+	if got := missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{}); got != want {
+		t.Fatalf("town rebirth landed at %+v, want the Jangan gate recall spawn %+v", got, want)
+	}
+}
+
+/*
+================
+TestAppointedRebirthKeepsTheAppointedTown
+
+The race gate is only the default: a Chinese character appointed at the
+Constantinople gate still returns there.
+================
+*/
+func TestAppointedRebirthKeepsTheAppointedTown(t *testing.T) {
+	clientdata.RequireGameData(t)
+	c := rebirthTestCharacter(20, 100)
+	rt, _ := newTestRuntime(c, testItems())
+	if err := rt.ConfigurePortals(gamedatatest.TextdataDir(t)); err != nil {
+		t.Fatal(err)
+	}
+	id, ok := rt.portals.sources[constantinopleTownGateRef]
+	if !ok {
+		t.Fatalf("catalogue lacks gate ref %d", constantinopleTownGateRef)
+	}
+	destination := rt.portals.destinations[id]
+	c.World.RebirthGateRefID = constantinopleTownGateRef
+	c.World.RebirthPoint = worldSpawnFromMission(destination.spawn)
+	point := rt.appointedRebirth(testDivision, c)
+	if point.spawn != destination.spawn || point.world != portalWorld(destination) {
+		t.Fatalf("appointed return point = %+v, want Constantinople %+v", point, destination.spawn)
+	}
+}
+
+/*
+================
+TestFreshCharacterRebirthFallsBackToStartProfileWithoutGate
+
+Only a catalogue without the race gate falls back to the starter position.
+================
+*/
+func TestFreshCharacterRebirthFallsBackToStartProfileWithoutGate(t *testing.T) {
+	c := rebirthTestCharacter(20, 100)
+	rt, _ := newTestRuntime(c, testItems())
+	rt.portals = &portalCatalog{sources: map[uint32]uint32{}, destinations: map[uint32]portalDestination{}}
+	if point := rt.appointedRebirth(testDivision, c); point.spawn != simulation.ChinaStartProfile() {
+		t.Fatalf("catalogue without the Jangan gate resolved %+v, want the starter position", point)
 	}
 }

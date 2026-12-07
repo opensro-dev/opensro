@@ -5,7 +5,7 @@ gear.go - pet equipment: blue options, drop rolls and the modifier sum
 
 Port-only, not native (petdesign.json: Gear, Degrees,
 Affixes). One gear family is worn by every pet in three slots (collar,
-harness, charm), degrees 1-9, dropped by monsters only. Rolls follow
+harness, charm), degrees 1-10, dropped by monsters only. Rolls follow
 Diablo 2: normal (no blue), magic (1-2) or rare (3-6), capped by degree.
 Each degree owns its odds; one affix per group; an affix tier may roll when its
 minimum degree is at most the item's, picked by weight. A blue option is
@@ -151,50 +151,6 @@ func hasSlot(a AffixDef, slot string) bool {
 	return false
 }
 
-/*
-================
-DropChance
-
-A kill's chance of one pet gear drop: the degree's base chance times the
-monster rank's multiplier (native rarity: low nibble 1 champion, 4-7 giant
-kinds, 3 and 8 unique).
-================
-*/
-func DropChance(d GearDegree, rarity uint8) float64 {
-	m := D.Rules.RankMultipliers
-	switch rarity & 0x0f {
-	case 1:
-		return d.DropChance * m.Champion
-	case 3, 8:
-		return d.DropChance * m.Unique
-	case 4, 5, 6, 7:
-		return d.DropChance * m.Giant
-	}
-	return d.DropChance * m.General
-}
-
-/*
-================
-DegreeForLevel
-
-The degree a monster of this level drops (its band's minimum pet level is
-the first monster level of the band); uniques drop one degree higher.
-================
-*/
-func DegreeForLevel(level uint8, unique bool) (GearDegree, bool) {
-	var found GearDegree
-	ok := false
-	for i, d := range D.Gear {
-		if level >= d.MinPetLevel {
-			found, ok = d, true
-			if unique && i+1 < len(D.Gear) {
-				found = D.Gear[i+1]
-			}
-		}
-	}
-	return found, ok
-}
-
 //============================================================================
 
 /*
@@ -229,13 +185,12 @@ type Modifiers struct {
 
 /*
 ================
-ModifiersFor
+gearModifiersFor
 
-The always-on modifiers: worn gear and the stat passives. Conditional
-passives (Execute, Shatter, Bloodlust, ...) are read at the strike.
+Worn gear is evaluated before passives since it can satisfy book prerequisites.
 ================
 */
-func ModifiersFor(p *domain.CharacterCOS) Modifiers {
+func gearModifiersFor(p *domain.CharacterCOS) Modifiers {
 	var m Modifiers
 	pet := PetKind(p.Codename)
 	for slot, g := range p.Training.Gear {
@@ -249,14 +204,26 @@ func ModifiersFor(p *domain.CharacterCOS) Modifiers {
 		m.GearStats.add(d.Items[slot].BaseStats)
 		for _, o := range g.Options {
 			if a, v, ok := DecodeAffix(o); ok && a.Status == "Implemented" {
-				if !m.addProc(a.Group, float64(v), d.ProcDamage) {
+				if !m.addProc(a.Group, float64(v), d) {
 					m.addAffix(a, float64(v), pet)
 				}
 			}
 		}
 	}
+	return m
+}
+
+/*
+================
+ModifiersFor
+
+The always-on modifiers from worn gear and active stat passives.
+================
+*/
+func ModifiersFor(p *domain.CharacterCOS) Modifiers {
+	m := gearModifiersFor(p)
 	for row := ActiveRowCount; row < RowCount; row++ {
-		s, ok := SlottedPassive(p, row)
+		s, ok := slottedPassive(p, row, m)
 		if !ok {
 			continue
 		}
@@ -282,8 +249,7 @@ func ModifiersFor(p *domain.CharacterCOS) Modifiers {
 		m.MagicPct += p.ArcaneMagicPercent
 	}
 	if p.BroodStage != 0 {
-		return Modifiers{GearStats: m.GearStats, AttackPct: m.AttackPct, PhysicalPct: m.PhysicalPct, MagicPct: m.MagicPct,
-			DefensePct: m.DefensePct, CritPct: m.CritPct, AttackSpeedPct: m.AttackSpeedPct}
+		m.LeechPct = 0 // Clones inherit gear blues but remain unhealable.
 	}
 	m.CooldownPct = min(m.CooldownPct, 80)
 	return m

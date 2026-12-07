@@ -104,6 +104,10 @@ func (rt *Runtime) handlePetTraining(division string, c *enterworld.Character, p
 		return OpResult{}
 	}
 	if !rt.AttackPetExpansion {
+		// Clients probe on summon; off is silent and publishes no expansion state.
+		if payload[5] == petTrainingState {
+			return OpResult{}
+		}
 		return petTrainingReceipt("Attack-pet training is disabled on this server.")
 	}
 	r := wire.NewReader(payload)
@@ -116,6 +120,9 @@ func (rt *Runtime) handlePetTraining(division string, c *enterworld.Character, p
 		return OpResult{}
 	}
 	operation, arg := payload[5], payload[6]
+	if run := rt.sookRun(division, c); operation == petTrainingUse && run != nil && run.program.PausedAt != 0 {
+		return petTrainingReceipt("Choose whether to continue the arena first.")
+	}
 	if operation == petTrainingState && arg == 2 && snapshot.CompanionByGID(gid).Training.TreeVersion < 2 {
 		if !rt.deps.Update(c, "pet-tree-upgrade", func() bool {
 			live := c.CompanionByGID(gid)
@@ -150,11 +157,11 @@ func (rt *Runtime) handlePetTraining(division string, c *enterworld.Character, p
 	if operation == petTrainingUse && len(payload) == petTrainingLength+4 {
 		return rt.manualPetSkill(division, c, snapshot, gid, arg, binary.LittleEndian.Uint32(payload[7:]), nowMs)
 	}
-	if operation != petTrainingUse && operation != petTrainingSlot &&
-		(snapshot.BattleUntilMs > nowMs || state != nil && state.combat != nil) {
-		return petTrainingReceipt("Recall the pet and leave combat before changing its skills or gear.")
-	}
 	gear := operation == petTrainingEquip || operation == petTrainingUnequip
+	if operation == petTrainingRefund &&
+		(snapshot.BattleUntilMs > nowMs || state != nil && state.combat != nil) {
+		return petTrainingReceipt("Leave combat before resetting pet skills.")
+	}
 	if gear && (rt.Stalls.Keeping(division, c.Name) || rt.Exchanges.Trading(division, c.Name)) {
 		return petTrainingReceipt("Close the stall or exchange before moving pet gear.")
 	}
@@ -187,6 +194,12 @@ func (rt *Runtime) handlePetTraining(division string, c *enterworld.Character, p
 			companion.Refund(pet)
 			refusal = ""
 		}
+		if refusal == "" && gear && pet.Training.Queued != 0 {
+			skill, ok := companion.PetSkill(pet, pet.Training.Queued)
+			if !ok || companion.EffectiveLevel(pet, skill, companion.ModifiersFor(pet)) == 0 {
+				pet.Training.Queued = 0
+			}
+		}
 		if refusal == "" && pet.ResolveStacks > 0 && state != nil {
 			skill, _, learned := companion.Spirit(pet)
 			if !learned || skill.ID != state.trained.resolveBook {
@@ -207,6 +220,46 @@ func (rt *Runtime) handlePetTraining(division string, c *enterworld.Character, p
 
 /*
 ================
+petEffectiveMaxHP
+
+The maximum a pet-HP writer must respect: the effective reference
+(gear included under the expansion), never the bare catalog row.
+Zero when the pet does not resolve, so callers keep their own base.
+================
+*/
+func (rt *Runtime) petEffectiveMaxHP(pet *domain.CharacterCOS) uint32 {
+	if ref, ok := rt.cosReference(pet); ok && ref != nil {
+		return ref.MaxHP
+	}
+	return 0
+}
+
+/*
+================
+petEffectiveMaxFrames
+
+The client draws a pet's HP bar and text against the max this state
+frame carries; until one arrives it divides by the native catalog max,
+which the attack-pet profiles deliberately lower, so under the
+expansion a fully healed pet reads as nearly empty on a default
+client (#1896). Push the state unasked wherever an attack pet's
+vitals first stand or its max can move: summon, entry restore,
+potion and level growth. With the expansion off nothing is pushed -
+the frame stays training-window traffic, as natively.
+================
+*/
+func (rt *Runtime) petEffectiveMaxFrames(pet *domain.CharacterCOS, nowMs int64) []wire.Frame {
+	if !rt.AttackPetExpansion || pet == nil {
+		return nil
+	}
+	if ref, ok := rt.cosReference(pet); !ok || ref == nil || ref.TidWord>>11 != attackPetBand {
+		return nil
+	}
+	return rt.petTrainingStateFrames(pet, nowMs)
+}
+
+/*
+================
 petTrainingStateFrames
 
 The worn gear's item references, then the 0x3FB1 state push.
@@ -214,6 +267,14 @@ The worn gear's item references, then the 0x3FB1 state push.
 */
 func (rt *Runtime) petTrainingStateFrames(pet *domain.CharacterCOS, nowMs int64) []wire.Frame {
 	if pet == nil {
+		return nil
+	}
+	// A companion with no design kind (companion.PetKind == "") has no
+	// training state: the frame is the client's Skills-tab entitlement,
+	// and building one would hand the window a point it can never spend
+	// over an empty grid (#5175). handlePetTraining refuses those kinds
+	// outright; the unasked pushes must not fabricate one either.
+	if companion.PetKind(pet.Codename) == "" {
 		return nil
 	}
 	t := &pet.Training
@@ -233,9 +294,16 @@ func (rt *Runtime) petTrainingStateFrames(pet *domain.CharacterCOS, nowMs int64)
 		CooldownPercent:     uint16(m.CooldownPct),
 	}
 	for row := companion.ActiveRowCount; row < companion.RowCount; row++ {
+		index := row - companion.ActiveRowCount
+		remaining := uint32(max(int64(0), t.PassiveReadyAtMs[index]-nowMs))
+		state.PassiveCooldownMs[index], state.PassiveDurationMs[index] = remaining, remaining
 		state.Slotted[row-companion.ActiveRowCount] = 0
 		if active, ok := companion.SlottedPassive(pet, row); ok {
 			state.Slotted[row-companion.ActiveRowCount] = uint8(active.Option)
+			if active.EffectName() == "Guardian's Bond" && remaining > 0 {
+				_, duration := companion.GuardianRevival(pet)
+				state.PassiveDurationMs[index] = uint32(max(int64(remaining), duration))
+			}
 		}
 	}
 	if ref, ok := rt.cosReference(pet); ok {
@@ -245,7 +313,7 @@ func (rt *Runtime) petTrainingStateFrames(pet *domain.CharacterCOS, nowMs int64)
 		r := companion.AdvanceCharges(t.Rows[row], nowMs)
 		if r.Capacity == 0 {
 			for _, def := range companion.SkillsForPet(pet) {
-				if def.Row == row && def.EffectName() == companion.BroodSkill && companion.Level(pet, def) > 0 {
+				if def.Row == row && def.EffectName() == companion.BroodSkill && companion.EffectiveLevel(pet, def, m) > 0 {
 					r = companion.BroodRow(r, def, companion.EffectiveLevel(pet, def, m), nowMs, m)
 				}
 			}
@@ -259,14 +327,13 @@ func (rt *Runtime) petTrainingStateFrames(pet *domain.CharacterCOS, nowMs int64)
 	for _, s := range companion.SkillsForPet(pet) {
 		lvl := companion.Level(pet, s)
 		eff := companion.EffectiveLevel(pet, s, m)
-		bonus := m.SkillBonus
-		if pet.Training.TreeVersion >= 2 {
-			bonus += m.RowSkillBonus[s.Row]
-		}
 		row := wire.PetSkillRow{ID: s.ID, Level: lvl, EffectiveLevel: eff,
 			NextPetLevel: companion.NextLevelRequirement(s, lvl),
 			Value:        uint16(max(0, s.ValueAt(max(eff, 1))*10)),
-			NextValue:    uint16(max(0, s.ValueAt(uint8(min(255, int(min(lvl+1, s.MaxLevel))+bonus)))*10))}
+			NextValue:    uint16(max(0, s.ValueAt(max(companion.NextEffectiveLevel(pet, s, m), 1))*10))}
+		if eff >= s.MaxLevel {
+			row.NextPetLevel = 0
+		}
 		if s.Active {
 			row.Flags |= wire.PetSkillAction
 			if t.Queued == s.ID {
@@ -371,6 +438,12 @@ func (rt *Runtime) wearPetGear(c *enterworld.Character, gid uint32, bagSlot uint
 	worn := domain.PetGear{RefObjID: taken.RefObjID}
 	copy(worn.Options[:], taken.MagicOptions)
 	pet.Training.Gear[slot] = worn
+	// A swap can lower the effective max (the returned piece carried
+	// the HP bonus): clamp like removePetGear does (#1896).
+	if ref, ok := rt.cosReference(pet); ok && ref != nil && pet.CurrentHP > ref.MaxHP {
+		pet.CurrentHP = ref.MaxHP
+		frames = append(frames, wire.Frame{Opcode: simulation.OpVitalsUpdate, Payload: simulation.HPRefreshPayload(gid, 0, pet.CurrentHP)})
+	}
 	return "", frames
 }
 

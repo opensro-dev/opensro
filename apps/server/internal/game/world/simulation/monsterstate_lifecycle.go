@@ -8,7 +8,6 @@ monsterstate_lifecycle.go - native hive and nest population lifecycle
 package simulation
 
 import (
-	"math"
 	"os"
 	"strings"
 	"time"
@@ -28,6 +27,19 @@ const (
 	betaUniqueRespawnMaxSec = 90 * 60
 )
 
+// EnvJanganCaveRespawn turns the fast Ch'in Tomb respawn window on ("on", "1", "true").
+// Port-only, not native (owner decision 2026-11-07, #2719): the cave's authored
+// 6-8 second respawn delays keep it feeling empty against Wing Tribe's 1-3
+// seconds; when on, a respawning non-unique cave nest draws over 1-3 seconds
+// instead. Unique nests keep their own rule (the beta unique window, else
+// their authored row). Nests and drops are unchanged. Off or unset keeps the
+// authored row.
+const (
+	EnvJanganCaveRespawn    = "SRO_JANGAN_CAVE_RESPAWN"
+	janganCaveRespawnMinSec = 1
+	janganCaveRespawnMaxSec = 3
+)
+
 /*
 ================
 BetaUniqueRespawnEnabled
@@ -36,6 +48,52 @@ BetaUniqueRespawnEnabled
 func BetaUniqueRespawnEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvBetaUniqueRespawn))) {
 	case "on", "1", "true":
+		return true
+	}
+	return false
+}
+
+/*
+================
+JanganCaveRespawnEnabled
+================
+*/
+func JanganCaveRespawnEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvJanganCaveRespawn))) {
+	case "on", "1", "true":
+		return true
+	}
+	return false
+}
+
+/*
+================
+CaveRespawnWindow
+
+The fast cave respawn window as the operator surfaces read it: the
+delay range a respawning non-unique Ch'in Tomb nest draws while the
+window is on, and whether it is on. #5162 shipped blind because this
+state was on no surface - the boot log announced the tomb door but
+never the respawn rule the camp's refill depends on - so the first
+investigation could only guess at the deployed state.
+================
+*/
+func CaveRespawnWindow() (minSec, maxSec int, on bool) {
+	return janganCaveRespawnMinSec, janganCaveRespawnMaxSec, JanganCaveRespawnEnabled()
+}
+
+/*
+================
+janganCaveRegion
+
+The Ch'in Tomb cave regions: the six tomb floors, 0x8002..0x8007
+(32770..32775). Donwhang Stone Cave (0x8001) is a different cave and is not
+in the owner's plan.
+================
+*/
+func janganCaveRegion(regionID uint16) bool {
+	switch regionID {
+	case 32770, 32771, 32772, 32773, 32774, 32775:
 		return true
 	}
 	return false
@@ -83,6 +141,9 @@ type nestRuntime struct {
 	// tickMs is the hive callback phase of a nest outside an overwrite hive.
 	tickMs    int64
 	scheduled int64
+	// parked: no callback is armed because none could place anything
+	// (scheduleNest); tickMs is caught up when one is armed again.
+	parked bool
 	// vacant and occupant are a fortress structure zone's stored occupant
 	// (SetStructureOccupant): a vacant zone spawns nothing, and a nonzero
 	// occupant replaces the nest's authored reference.
@@ -123,6 +184,9 @@ type hiveRuntime struct {
 	live      int
 	selected  int
 	scheduled int64
+	// parked: an ordinary hive with no eligible member arms no callback
+	// (scheduleHive); tickMs is caught up when one is armed again.
+	parked bool
 }
 
 // spawnGroup is one hive callback: an overwrite hive, or a single nest.
@@ -286,17 +350,48 @@ MonsterState.nestDelay
 Port-only, not native (owner decision 2026-10-18): with
 SRO_BETA_UNIQUE_RESPAWN on, a respawning unique nest draws its respawn
 delay over 45-90 minutes instead of the operator backup's 20-36 minute
-rows. Off or unset keeps the authored row.
+rows. Port-only, not native (owner decision 2026-11-07, #2719): with
+SRO_JANGAN_CAVE_RESPAWN on, a respawning non-unique nest in the Ch'in
+Tomb cave regions draws over 1-3 seconds instead of its authored row
+(ISRO-R's live table: 1-2 seconds on Floors 1-2, 1-160 seconds on
+Floors 3-4); a unique nest keeps the beta window above or its authored row.
+Off or unset keeps the authored row.
 ================
 */
 func (s *MonsterState) nestDelay(nest monster.NestRow, ratePct float32) (uint32, uint32) {
 	minSec, maxSec := nest.RespawnDelayMinSec, nest.RespawnDelayMaxSec
-	if BetaUniqueRespawnEnabled() && nest.Respawn {
-		if ref, ok := s.template.Refs[nest.RefObjID]; ok && nestIsUnique(nest, ref) {
-			minSec, maxSec = betaUniqueRespawnMinSec, betaUniqueRespawnMaxSec
-		}
+	if BetaUniqueRespawnEnabled() && nest.Respawn && s.nestUnique(nest) {
+		minSec, maxSec = betaUniqueRespawnMinSec, betaUniqueRespawnMaxSec
+	}
+	if s.janganCaveWindow(nest) {
+		minSec, maxSec = janganCaveRespawnMinSec, janganCaveRespawnMaxSec
 	}
 	return monster.NestDelay(minSec, maxSec, ratePct, s.randomWord)
+}
+
+/*
+================
+MonsterState.nestUnique
+================
+*/
+func (s *MonsterState) nestUnique(nest monster.NestRow) bool {
+	ref, ok := s.template.Refs[nest.RefObjID]
+	return ok && monster.NestIsUnique(nest, ref)
+}
+
+/*
+================
+MonsterState.janganCaveWindow
+
+Port-only, not native (#2719): the nest draws SRO_JANGAN_CAVE_RESPAWN's
+1-3 second window. The cave window never outranks the unique rule: a
+unique's authored 1800-3600 seconds (the tomb guardians, Flame Master and
+White Snake rows) must not collapse to 1-3 seconds when both flags are on,
+as the deployment enables them.
+================
+*/
+func (s *MonsterState) janganCaveWindow(nest monster.NestRow) bool {
+	return nest.Respawn && janganCaveRegion(nest.RegionID) && JanganCaveRespawnEnabled() && !s.nestUnique(nest)
 }
 
 /*
@@ -306,7 +401,14 @@ newNestRuntime
 */
 func (s *MonsterState) newNestRuntime(index int) *nestRuntime {
 	nest := s.template.Nests[index]
-	n := &nestRuntime{enabled: true, respawn: nest.Respawn, remaining: nest.InstanceLimit(), vacant: nest.StartVacant}
+	// A population-evidence nest of authored spawn kind 1 starts armed:
+	// the hatch reads its live spawn-kind byte, which the nest row's kind
+	// fills at creation, and a hatched party monster clears it. The
+	// cap-110 families carry their own kind on the same field without
+	// population evidence; that kind's spawn-time meaning stays with
+	// its own slices, so it never arms here.
+	n := &nestRuntime{enabled: !s.templeDormantNest(nest), respawn: nest.Respawn, remaining: nest.InstanceLimit(), vacant: nest.StartVacant,
+		partyArmed: nest.RetailEvidence && nest.SpawnType == 1}
 	n.intervalMs, n.reduceMs = s.nestDelay(nest, n.ratePct)
 	return n
 }
@@ -322,7 +424,7 @@ func (s *MonsterState) materializeNest(state *divisionMonsterState, index int, n
 	}
 	n := s.newNestRuntime(index)
 	state.nests[index] = n
-	s.scheduleNest(state, index)
+	s.scheduleNest(state, index, nowMs)
 	// A hive member is visited as its hive, which materializeHive awaits; a
 	// vacant structure site has nothing to fill.
 	if s.template.Nests[index].HiveKey == "" && !n.vacant {
@@ -345,7 +447,7 @@ func (s *MonsterState) materializeHive(state *divisionMonsterState, key string, 
 	for _, index := range members {
 		state.nests[index] = s.newNestRuntime(index)
 	}
-	s.scheduleHive(state, key)
+	s.scheduleHive(state, key, nowMs)
 	state.awaitFill(populationFillKey{hive: key}, h.scheduled, nowMs)
 }
 
@@ -398,89 +500,45 @@ func (state *divisionMonsterState) visitedFill(key populationFillKey, spawnsBefo
 
 /*
 ================
-scheduleNest
+MonsterState.visitedFillUnit
+
+visitedFill, except that a unit with a member in the cave window settles
+at its first visit that places a monster. Port-only, not native: the boot
+fill is the first placement, not the steady respawn. A 1-3 second timer
+elapses again by the next once-a-second visit whenever the tick runs
+late, so an ordinary tomb hive placed something at nearly every visit
+until every member was full, and admission waited for the whole tomb
+(about 40 s against 2 s with the flag off). The boot visit already placed
+every member whose timer elapsed (the hive's spawn states start at
+last hatch 0); later visits are respawn pacing. Every other unit keeps
+the native rule.
 ================
 */
-func (s *MonsterState) scheduleNest(state *divisionMonsterState, index int) {
-	if key := s.template.Nests[index].HiveKey; key != "" {
-		s.scheduleHive(state, key)
+func (s *MonsterState) visitedFillUnit(state *divisionMonsterState, key populationFillKey, spawnsBefore uint64, rescheduled bool) {
+	if _, pending := state.fillPending[key]; pending && state.spawns != spawnsBefore && s.caveWindowUnit(key) {
+		delete(state.fillPending, key)
 		return
 	}
-	n := state.nests[index]
-	state.schedule(spawnGroup{nest: index}, &n.scheduled, n.tickMs+monster.NestHiveTickMs)
+	state.visitedFill(key, spawnsBefore, rescheduled)
 }
 
 /*
 ================
-scheduleHive
-================
-*/
-func (s *MonsterState) scheduleHive(state *divisionMonsterState, key string) {
-	h := state.hives[key]
-	limit := s.template.Nests[s.template.HiveNestIndexAt(key, 0)].HiveMaxCount
-	if limit == 0 {
-		// Ordinary callbacks advance their phase even when every nest is full.
-		// Skipping idle callbacks changes the first eligible tick after a death.
-		state.schedule(spawnGroup{hive: key}, &h.scheduled, h.tickMs+monster.NestHiveTickMs)
-		return
-	}
-	if limit > 0 && h.live >= limit {
-		return
-	}
-	members := s.template.HiveNestIndexes(key)
-	if h.selected >= 0 {
-		members = []int{h.selected}
-	}
-	due, found := int64(math.MaxInt64), false
-	for _, index := range members {
-		n := state.nests[index]
-		if limit == 0 && !n.ordinaryEligible(s.template.Nests[index].InstanceLimit()) {
-			continue
-		}
-		if n.live >= s.template.Nests[index].InstanceLimit() {
-			continue
-		}
-		if next := n.lastMs + int64(n.intervalMs); next < due {
-			due, found = next, true
-		}
-	}
-	if found {
-		state.schedule(spawnGroup{hive: key}, &h.scheduled, nextHiveTick(h.tickMs, due))
-	}
-}
+MonsterState.caveWindowUnit
 
-/*
-================
-runDueHiveTicks
+A nest, or a hive with a member, that draws the cave window.
 ================
 */
-func (s *MonsterState) runDueHiveTicks(state *divisionMonsterState, nowMs int64) {
-	for state.due.Len() > 0 && state.due[0].dueMs <= nowMs {
-		tick := state.due.popTick()
-		if tick.group.hive != "" {
-			h := state.hives[tick.group.hive]
-			if h == nil || h.scheduled != tick.dueMs {
-				continue
-			}
-			h.scheduled = 0
-			spawns := state.spawns
-			if s.template.Nests[s.template.HiveNestIndexAt(tick.group.hive, 0)].HiveMaxCount == 0 {
-				s.tickOrdinaryHive(state, tick.group.hive, nowMs)
-			} else {
-				s.tickOverwriteHive(state, tick.group.hive, nowMs)
-			}
-			state.visitedFill(populationFillKey{hive: tick.group.hive}, spawns, h.scheduled != 0)
-			continue
-		}
-		n := state.nests[tick.group.nest]
-		if n == nil || n.scheduled != tick.dueMs {
-			continue
-		}
-		n.scheduled = 0
-		spawns := state.spawns
-		s.tickNest(state, tick.group.nest, nowMs)
-		state.visitedFill(populationFillKey{nest: tick.group.nest}, spawns, n.scheduled != 0)
+func (s *MonsterState) caveWindowUnit(key populationFillKey) bool {
+	if key.hive == "" {
+		return s.janganCaveWindow(s.template.Nests[key.nest])
 	}
+	for _, index := range s.template.HiveNestIndexes(key.hive) {
+		if s.janganCaveWindow(s.template.Nests[index]) {
+			return true
+		}
+	}
+	return false
 }
 
 // The native ordinary hive visits members in the same authored order
@@ -502,7 +560,7 @@ func (s *MonsterState) tickOrdinaryHive(state *divisionMonsterState, key string,
 			}
 		}
 	}
-	s.scheduleHive(state, key)
+	s.scheduleHive(state, key, nowMs)
 }
 
 // tickNest is the ordinary-hive tick for one nest.
@@ -519,7 +577,7 @@ func (s *MonsterState) tickNest(state *divisionMonsterState, index int, nowMs in
 			s.attemptNestSpawn(state, index, nowMs)
 		}
 	}
-	s.scheduleNest(state, index)
+	s.scheduleNest(state, index, nowMs)
 }
 
 // tickOverwriteHive ticks an overwrite hive.
@@ -535,9 +593,7 @@ func (s *MonsterState) tickOverwriteHive(state *divisionMonsterState, key string
 	// Native: a full hive neither ticks nor advances its callback phase.
 	if h.live < limit && nowMs-h.tickMs >= monster.NestHiveTickMs {
 		h.tickMs = nowMs
-		if h.selected >= 0 {
-			members = []int{h.selected}
-		}
+		members = s.hiveMembers(state, members, h.selected, nowMs)
 		for _, index := range members {
 			n := state.nests[index]
 			if n.elapsed(nowMs) && n.live < s.template.Nests[index].InstanceLimit() &&
@@ -549,7 +605,7 @@ func (s *MonsterState) tickOverwriteHive(state *divisionMonsterState, key string
 			}
 		}
 	}
-	s.scheduleHive(state, key)
+	s.scheduleHive(state, key, nowMs)
 }
 
 type spawnPlacement uint8
@@ -577,8 +633,21 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	if n.occupant != 0 {
 		nest.RefObjID = n.occupant
 	}
+	// Port-only (SRO_STR_INT_UNIQUES): a copy never spawns on a point another
+	// living copy of the species already holds.
+	if s.anchorHeld(state, nest) {
+		return false
+	}
 	ref := s.template.Refs[nest.RefObjID]
 	roll := monster.RollNativeSpawn(ref, nest, n.partyArmed, s.randomWord)
+	// The replace table applies in a normal world only (the v1.188 nest
+	// spawn tests the world first): the open world's nests, never an
+	// instance's.
+	if s.replacements != nil && (nest.WorldCode == "" || nest.WorldCode == fieldDefaultWorld) {
+		if replaced, next, ok := monster.ApplySpawnReplacement(roll, s.replacements(nowMs)); ok {
+			ref, roll = replaced, next
+		}
+	}
 	spawn, placement := s.placeNativeSpawn(nest, ref, roll.Grade())
 	switch placement {
 	case spawnPlacementClipped:
@@ -599,6 +668,7 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 		Nest:         roll.Nest,
 		Spawn:        spawn,
 		SpawnHeading: HeadingWordFromRadians(float64(roll.HeadingRadians)),
+		Owner:        state.structureOwners[index],
 	}
 	// INFERENCE: native parameter init draws the variant for every mob,
 	// reads it, and this server's draws do not replay the CRT rand stream;
@@ -609,11 +679,12 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	}
 	instance.CurrentHP = instance.EffectiveMaxHP()
 	state.instances.set(gid, instance)
+	state.indexStructureZone(instance.Ref, nest.EventStructID, gid)
 	state.spawns++
 	armLifetimeLocked(state, instance, nowMs)
-	if instance.Rarity()&15 == 3 {
+	if instance.Announces() {
 		state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(5, ref.RefObjID, ""))
-		state.markUniqueSpawn(ref.RefObjID, spawn.RegionID, nowMs)
+		state.markUniqueSpawn(ref.RefObjID, gid, spawn.RegionID, nowMs)
 	}
 	if state.movers == nil {
 		state.movers = newMoverStorage(nil)
@@ -622,8 +693,9 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	mover.Activity = monster.NewActivityCadence(uint32(nowMs), s.randomWord())
 	state.movers.set(gid, mover)
 	state.behavior.set(gid, 0)
-	state.byRegion[spawn.RegionID] = append(state.byRegion[spawn.RegionID], gid)
+	state.listRegionGid(spawn.RegionID, gid)
 	state.gidNests[gid] = index
+	s.holdAnchor(state, nest, gid)
 	// Native bookkeeping: count the spawn before re-rolling the delay.
 	n.live++
 	n.lastMs = nowMs
@@ -721,82 +793,38 @@ func (s *MonsterState) Defeat(divisionID string, gid uint32, at time.Time) bool 
 	if !exists || !attached && !instance.NestDetached && instance.SummonerGID == 0 {
 		return false
 	}
-	if instance.Rarity()&15 == 3 && !state.uniqueDeaths[gid] {
+	if !instance.Arena && instance.Announces() && !state.uniqueDeaths[gid] {
 		state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(6, instance.Ref.RefObjID, "???"))
 	}
-	if instance.Rarity()&15 == 3 {
-		state.markUniqueDeath(instance.Ref.RefObjID)
+	if instance.Announces() {
+		state.markUniqueDeath(instance.Ref.RefObjID, gid)
 	}
 	delete(state.uniqueDeaths, gid)
+	delete(state.uniqueKillers, gid)
 	delete(state.lifetimes, gid)
+	if instance.SiegeGuildID != 0 {
+		// A summoned siege object left the world: its stored row's
+		// owner releases the row (TakeSiegeObjectExits).
+		s.siegeExits = append(s.siegeExits, SiegeObjectExit{Division: divisionID, GID: gid})
+	}
 	state.instances.remove(gid)
+	s.releaseAnchorHeldBy(state, gid)
 	state.forgetDormant(gid)
 	delete(state.contributions, gid)
 	state.releaseApproachActor(gid)
 	state.movers.remove(gid)
 	state.behavior.remove(gid)
 	delete(state.aiTimers, gid)
+	delete(state.sightQuiet, gid)
 	delete(state.gidNests, gid)
-	removeRegionGid(state.byRegion, instance.Spawn.RegionID, gid)
+	state.removeRegionGid(instance.Spawn.RegionID, gid)
 	if attached {
 		s.nestDeath(state, index, at.UnixMilli())
 	}
+	if s.tombChain != nil {
+		s.tombChain.onInstanceDefeated(s, state, gid, at.UnixMilli())
+	}
 	return true
-}
-
-// nestDeath is the native nest death path.
-/*
-================
-nestDeath
-================
-*/
-func (s *MonsterState) nestDeath(state *divisionMonsterState, index int, nowMs int64) {
-	n := state.nests[index]
-	nest := s.template.Nests[index]
-	if n.live == nest.InstanceLimit() {
-		n.lastMs = nowMs
-	}
-	if nest.HiveMaxCount > 0 {
-		s.overwriteHiveDeath(state, nest.HiveKey, nowMs)
-	}
-	if n.live > 0 {
-		n.live--
-	}
-	if nest.HiveMaxCount > 0 {
-		s.scheduleHive(state, nest.HiveKey)
-	} else {
-		s.scheduleNest(state, index)
-	}
-}
-
-// overwriteHiveDeath: a hive losing a member while full draws the
-// next location (single-occupant hives only) and restarts every member.
-/*
-================
-overwriteHiveDeath
-================
-*/
-func (s *MonsterState) overwriteHiveDeath(state *divisionMonsterState, key string, nowMs int64) {
-	h := state.hives[key]
-	members := s.template.HiveNestIndexes(key)
-	limit := s.template.Nests[members[0]].HiveMaxCount
-	if h.live == limit {
-		selected := monster.HiveRespawnSelection(len(members), s.randomWord)
-		for i, index := range members {
-			n := state.nests[index]
-			nest := s.template.Nests[index]
-			if i == selected && limit == 1 {
-				h.selected = index
-				// Rolled into the selected nest, then re-rolled afresh.
-				n.intervalMs, n.reduceMs = s.nestDelay(nest, n.ratePct)
-			}
-			n.lastMs = nowMs
-			n.intervalMs, n.reduceMs = s.nestDelay(nest, n.ratePct)
-		}
-	}
-	if h.live > 0 {
-		h.live--
-	}
 }
 
 // pendingRefills counts materialized groups waiting for a hive callback.
@@ -825,19 +853,35 @@ func (state *divisionMonsterState) pendingRefills() int {
 removeRegionGid
 ================
 */
-func removeRegionGid(byRegion map[uint16][]uint32, regionID uint16, gid uint32) {
-	gids := byRegion[regionID]
+func (state *divisionMonsterState) removeRegionGid(regionID uint16, gid uint32) {
+	gids := state.byRegion[regionID]
 	for index, candidate := range gids {
 		if candidate != gid {
 			continue
 		}
+		state.dropRegionStatics(regionID)
 		gids[index] = gids[len(gids)-1]
 		gids = gids[:len(gids)-1]
 		if len(gids) == 0 {
-			delete(byRegion, regionID)
+			delete(state.byRegion, regionID)
 		} else {
-			byRegion[regionID] = gids
+			state.byRegion[regionID] = gids
 		}
+		state.forgetListing(regionID, gid)
 		return
 	}
+}
+
+/*
+================
+listRegionGid
+
+The one way into byRegion: the interest scan's static rows are dropped
+per region on its listing changes (monster_statics.go).
+================
+*/
+func (state *divisionMonsterState) listRegionGid(regionID uint16, gid uint32) {
+	state.dropRegionStatics(regionID)
+	state.noteListing(regionID, gid)
+	state.byRegion[regionID] = append(state.byRegion[regionID], gid)
 }

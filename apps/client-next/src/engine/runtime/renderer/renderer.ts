@@ -6,8 +6,15 @@ renderer.ts - GPU resource lifetime and ordered scene, character and UI passes
 ===========================================================================
 */
 import { pickVolumeDepth } from "@/engine/foundation/rendering/pick-volume";
-import { defaultVideoOptions, videoOptions, backgroundDrawDistance } from "@/engine/foundation/rendering/video-options";
+import { shownWeather } from "@/engine/foundation/rendering/shown-weather";
 import {
+	backgroundDrawDistance,
+	brightnessGamma,
+	defaultVideoOptions,
+	videoOptions
+} from "@/engine/foundation/rendering/video-options";
+import {
+	browserDisplayClass,
 	experimentalOptions,
 	experimentalVideo,
 	phoneDisplay,
@@ -16,12 +23,12 @@ import {
 import { uiTextureResidency } from "@/engine/foundation/rendering/ui-texture-residency";
 import { cameraBasis } from "@/engine/foundation/rendering/world-math";
 import { createPortrait } from "./characters/portrait";
-import { projectCharacterLabels } from "@/engine/foundation/ui/character-labels";
+import { clearLabelPoints, createLabelPoints, createWorldLabelProjection } from "@/engine/foundation/ui/world-labels";
 import { damageTextAssets, damageTextQuads } from "@/engine/foundation/ui/damage-text";
 import { pickDestination } from "@/engine/foundation/rendering/pick-destination";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
 import { readPickAlpha } from "./readback/readback";
-import { pickRay, pickRayProjector } from "@/engine/foundation/rendering/picking";
+import { pickRay, pickRayProjector, type PickRay } from "@/engine/foundation/rendering/picking";
 import { viewProjection } from "@/engine/foundation/rendering/world-math";
 import { prepareUi, createUiPreparation, DOLL2_TEXTURE } from "@/engine/foundation/ui/ui";
 import { dollBounds, DOLL_FRONT, viewerCamera } from "@/engine/foundation/rendering/viewer-camera";
@@ -29,12 +36,14 @@ import { createCharacters } from "./characters/characters";
 import { createWorldRenderer } from "./world/world";
 import { copyGeometry } from "@/engine/foundation/rendering/geometry";
 import type { Geometry } from "@/engine/contracts/geometry";
+import { createDeviceRecovery, newDeviceCures } from "@/engine/foundation/rendering/device-recovery";
+import { createStartWatch, startStallError } from "@/engine/foundation/rendering/device-start";
 import { createDevice } from "./device/device";
 import { createSurface } from "./surface/surface";
 import { createFrame } from "./frame/frame";
 import { createStaleDrawGuard } from "./frame/stale-draws";
 import type { Renderer } from "@/engine/contracts/runtime";
-import type { SurfaceOwner, FrameOwner, ImageDraw, GeometryDraw } from "./internal/gpu-contract";
+import type { SurfaceOwner, FrameOwner, ImageDraw, GeometryDraw, WorldPersistent } from "./internal/gpu-contract";
 import { hypot3 } from "@/engine/foundation/math/hypot";
 import type { UiTexture } from "@/engine/contracts/texture";
 import { regionRelativeXZ, worldAudioPosition } from "@/engine/foundation/world/world-space";
@@ -44,8 +53,205 @@ import { regionRelativeXZ, worldAudioPosition } from "@/engine/foundation/world/
 const ENVIRONMENT_DIFFUSE = 8;
 const ENVIRONMENT_AMBIENT = 12;
 const ENVIRONMENT_SUN_DIRECTION = 84;
+// A portrait or doll's character owner: it prepares on the world's
+// geometry at time 0, so it leaves the GPU render clock to the world's
+// owner, as it leaves the actor table (createCharacters world).
+const PORTRAIT_OWNER = { world: false };
 const INVENTORY_DOLL_WIDTH = 176;
 const INVENTORY_DOLL_HEIGHT = 318;
+// A pick casts a 3x3 grid of rays; the centre ray (row 1, column 1 of
+// the grid) is index 4, and the neighbour rays sit this fraction of the
+// pick surface away from it.
+const PICK_GRID_SIZE = 3;
+const PICK_CENTRE_RAY = 4;
+const PICK_RAY_NEIGHBOUR_OFFSET = .016;
+
+/*
+================
+liveRunPlaces
+
+The static runs' places (WorldPersistent.at, indices into the scene's
+draws) in the guarded world list, which lacks the stale draws the guard
+dropped: each place moves back by the dropped draws before it, so a run
+keeps its native place among the walked draws.
+================
+*/
+function liveRunPlaces( at: readonly number[], draws: readonly GeometryDraw[], live: readonly GeometryDraw[] ) {
+	if ( live.length === draws.length ) return at;
+	const kept = new Set( live );
+	return at.map( place => {
+		let dropped = 0;
+		for ( let i = 0; i < place; i++ ) if ( !kept.has( draws[i]! ) ) dropped++;
+		return place - dropped;
+	} );
+}
+
+/*
+================
+withStaticRuns
+
+The world's draws with the static object runs back at their places
+(WorldPersistent.at), in native draw order: for a pass that draws its own
+list (the water mirror), not for the frame, which records the runs apart.
+================
+*/
+function withStaticRuns( draws: readonly GeometryDraw[], persistent: WorldPersistent | undefined ): GeometryDraw[] {
+	if ( !persistent ) return [ ...draws ];
+	const merged: GeometryDraw[] = [];
+	let next = 0;
+	for ( let k = 0; k < persistent.blocks.length; k++ ) {
+		const at = persistent.at[k]!;
+		for ( ; next < at; next++ ) merged.push( draws[next]! );
+		for ( const draw of persistent.blocks[k]! ) merged.push( draw );
+	}
+	for ( ; next < draws.length; next++ ) merged.push( draws[next]! );
+	return merged;
+}
+
+/*
+================
+PickGrid
+
+A pick's projection: the projector for the stored pick view, the
+picked point, and the pick surface's size.
+================
+*/
+interface PickGrid {
+	readonly project: ( x: number, y: number ) => PickRay | null;
+	readonly x: number;
+	readonly y: number;
+	readonly width: number;
+	readonly height: number;
+}
+
+/*
+================
+pickRayRow
+
+One row of the pick's ray grid, or null when the projection fails for
+any of its rays: a pick with a missing ray does not count.
+================
+*/
+function pickRayRow( grid: PickGrid, row: number ): PickRay[] | null {
+	const rays: PickRay[] = [];
+	for ( let col = 0; col < PICK_GRID_SIZE; col++ ) {
+		const ray = grid.project(
+			Math.trunc( grid.x * grid.width + (col - 1) * grid.width * PICK_RAY_NEIGHBOUR_OFFSET ) / grid.width,
+			Math.trunc( grid.y * grid.height + (row - 1) * grid.height * PICK_RAY_NEIGHBOUR_OFFSET ) / grid.height
+		);
+		if ( !ray ) return null;
+		rays.push( ray );
+	}
+	return rays;
+}
+
+/*
+================
+pickRays
+
+The pick's whole ray grid, or null when any ray fails to project.
+================
+*/
+function pickRays( grid: PickGrid ): PickRay[] | null {
+	const rays: PickRay[] = [];
+	for ( let row = 0; row < PICK_GRID_SIZE; row++ ) {
+		const rowRays = pickRayRow( grid, row );
+		if ( !rowRays ) return null;
+		rays.push( ...rowRays );
+	}
+	return rays;
+}
+
+/*
+================
+GatePick
+
+One teleport gate's pick scan: the gate, the pick rays and their
+origin region, the scenery veto, and the running winner (its ray and
+distance) the gate's rays must beat.
+================
+*/
+interface GatePick {
+	readonly gate: import("@/engine/contracts/world").EntityState;
+	readonly rays: readonly PickRay[];
+	readonly origin: number;
+	readonly visible: ( ray: number, depth: number ) => boolean;
+	readonly hitRay: number;
+	readonly best: number;
+}
+
+/*
+================
+gatePick
+
+The gate's winning ray, or null when no ray reaches it past the
+running winner: the centre ray takes the gate from a non-centre
+winner even at a longer distance, the rule pickEntity applies.
+CITeleportGate 8764C0: translation-only box, independent of map meshes.
+================
+*/
+function gatePick( pick: GatePick ): { depth: number; ray: number; distance: number; } | null {
+	const b = pick.gate.teleport;
+	if ( !b ) throw Error( "Missing gate pick bounds" );
+	const [gx, gz] = regionRelativeXZ( pick.origin, pick.gate );
+	const matrix = new Float32Array( [
+		1,
+		0,
+		0,
+		0,
+		0,
+		1,
+		0,
+		0,
+		0,
+		0,
+		1,
+		0,
+		gx,
+		pick.gate.y,
+		gz,
+		1
+	] );
+	let winner: { depth: number; ray: number; distance: number; } | null = null,
+		hitRay = pick.hitRay,
+		best = pick.best;
+	for ( let r = 0; r < pick.rays.length; r++ ) {
+		const depth = pickVolumeDepth( pick.rays[r]!, [
+			-b.radius,
+			-b.height,
+			-b.radius,
+			b.radius,
+			b.height,
+			b.radius
+		], matrix );
+		if ( depth === null ) continue;
+		// #4125: the same scenery veto as the character pick.
+		if ( !pick.visible( r, depth ) ) continue;
+		const ray = pick.rays[r]!,
+			distance = depth * hypot3( ray.delta[0]!, ray.delta[1]!, ray.delta[2]! );
+		if ( distance < best || (hitRay !== PICK_CENTRE_RAY && r === PICK_CENTRE_RAY) ) {
+			winner = { depth, ray: r, distance };
+			hitRay = r;
+			best = distance;
+		}
+	}
+	return winner;
+}
+
+/*
+================
+DeferredQuery
+
+One frame's deferred particle visibility query: the eligible effects'
+points, the scene matrix, and the colour and depth it tests against.
+================
+*/
+interface DeferredQuery {
+	readonly points: Float32Array;
+	readonly matrix: Float32Array;
+	readonly color: GPUTextureView;
+	readonly depth: GPUTextureView;
+}
 
 /*
 ================
@@ -61,13 +267,11 @@ export function createRenderer(
 	let video = defaultVideoOptions();
 	// Experimental > Video, all off (native) until the saved preference arrives.
 	let experimental = experimentalVideo( experimentalOptions() );
-	// #1806: a phone gets the Phone resolution cap. Read once: the display
-	// class does not change while the page lives.
-	const phone = phoneDisplay( {
-		coarsePointer: globalThis.matchMedia?.( "(pointer: coarse)" ).matches ?? false,
-		shortSide: Math.min( globalThis.screen?.width ?? 0, globalThis.screen?.height ?? 0 )
-	} );
-	const portrait = createPortrait( createCharacters() );
+	// #1806: a phone gets the Phone resolution cap. Read once, through the
+	// one display-class reader the UI runtime also uses: the display class
+	// does not change while the page lives.
+	const phone = phoneDisplay( browserDisplayClass() );
+	const portrait = createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) );
 	// A released draw never reaches a submit; the report names who kept it.
 	const staleDraws = createStaleDrawGuard(
 		draw => device.geometry()?.releasedDraw?.( draw ),
@@ -81,13 +285,13 @@ export function createRenderer(
 	let portraitDepth: import("./internal/gpu-contract").DepthTarget | null = null;
 	const partyPortraits = Array.from(
 		{ length: 7 },
-		() => createPortrait( createCharacters() )
+		() => createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) )
 	);
-	const doll = createPortrait( createCharacters() );
+	const doll = createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) );
 	let dollWidth = 0, dollHeight = 0;
 	let dollDepth: import("./internal/gpu-contract").DepthTarget | null = null;
 	// The second doll (the pet window's wolf beside the bag's player).
-	const doll2 = createPortrait( createCharacters() );
+	const doll2 = createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) );
 	let doll2Width = 0, doll2Height = 0;
 	let doll2Depth: import("./internal/gpu-contract").DepthTarget | null = null;
 	/*
@@ -103,7 +307,50 @@ export function createRenderer(
 		const bounds = characters.bindBounds( input.gid );
 		return bounds ? viewerCamera( dollBounds( bounds ), DOLL_FRONT, aspect ) : undefined;
 	}
+	/*
+	================
+	prepareDoll2
+
+	The pet window's doll pass for this frame: prepare the wolf, size
+	its depth target to the doll's rect, and hand back the pass the
+	device draws with every other portrait.
+	================
+	*/
+	function prepareDoll2(
+		doll2Input: NonNullable<import("@/engine/contracts/ui").UiQuad["doll"]>,
+		timeSeconds: number
+	) {
+		const r = uiProduct!.scene.quads.find( quad => quad.texture === DOLL2_TEXTURE )!.rect,
+			w2 = Math.max( 1, Math.ceil( r[2] ) ),
+			h2 = Math.max( 1, Math.ceil( r[3] ) ),
+			draws = doll2.prepare(
+				characters.portraitSource( doll2Input.gid ),
+				device.geometry()!,
+				device.images()!,
+				{
+					yaw: doll2Input.yaw,
+					seconds: timeSeconds,
+					aspect: w2 / h2,
+					camera: dollCamera( doll2Input, w2 / h2 )
+				}
+			);
+		if ( !doll2Depth || doll2Width !== w2 || doll2Height !== h2 ) {
+			doll2Depth?.dispose();
+			doll2Depth = device.surfaceCommands()!.createDepth( w2, h2 );
+			doll2Width = w2;
+			doll2Height = h2;
+		}
+		// The device draws every portrait pass alike; the wolf rides that list.
+		return {
+			target: device.portraitTarget( DOLL2_TEXTURE, w2, h2 ),
+			depth: doll2Depth.view,
+			draws: device.geometry()!.singleSampled( staleDraws.live( "doll2", draws ) )
+		};
+	}
 	const uiPreparation = createUiPreparation();
+	// World labels the UI vertex stage projects (world-labels.ts): a still
+	// label keeps its packed GPU records through a camera move.
+	const labelProjection = createWorldLabelProjection(), labelPoints = createLabelPoints();
 	let uiProduct: ReturnType<typeof prepareUi> | null = null;
 	const uiTextures = new Map<string, UiTexture>(), dirtyUi = new Set<string>();
 	let residentUi = new Set<string>(), residentUiProduct: ReturnType<typeof prepareUi> | null = null;
@@ -113,7 +360,11 @@ export function createRenderer(
 	const damageTextures = damageTextAssets();
 	const world = createWorldRenderer( undefined, readPickAlpha, random, sound ),
 		characters = createCharacters( random );
-	let device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false ), recoveries = 0;
+	let device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false );
+	const deviceRecovery = createDeviceRecovery();
+	// The clock of this renderer's device starts: a start that outlives
+	// its leg's bound is replaced like a loss (#5174, device-start.ts).
+	const startWatch = createStartWatch( performance.now() );
 	// The texture features of the first device that learns them; the variant
 	// is chosen once per page. A device lost before it learned them hands over
 	// to its replacement (followFeatures); once no device will, they are empty,
@@ -134,8 +385,130 @@ export function createRenderer(
 	let pickView: Float32Array | null = null, pickOrigin = 0, pickWidth = 1, pickHeight = 1;
 	let preview: import("@/engine/contracts/scene").WorldCamera | null = null;
 	let gates: readonly import("@/engine/contracts/world").EntityState[] = [];
-	let disposed = false, failure: string | null = null;
-	let readbackWait = 0;
+	let disposed = false, failure: string | null = null, failureStack: string | null = null;
+	// The static block revision whose draws were last checked live.
+	// A memory refusal the frame met (a readback the GPU could not stage,
+	// a target it could not allocate) or a readback rejected by a lost
+	// device is the device's to cure: hand it down so the paced
+	// replacement runs instead of ending here (#2866; the lost-device
+	// readback, owner 2026-12-06).
+	const frameFailed = ( error: unknown ) => {
+		if ( newDeviceCures( error ) ) {
+			device.fail( error );
+			return;
+		}
+		failure = String( error );
+		// The text alone left live "Invalid animation layer" and "Buffer
+		// unmapped" failures with nothing to find their throw by (#4504).
+		failureStack = error instanceof Error && typeof error.stack === "string" ? error.stack : null;
+	};
+	/*
+	================
+	failUnlessDisposed
+
+	A frame failure after the renderer was disposed is not a failure:
+	the disposed renderer has already settled its own state.
+	================
+	*/
+	function failUnlessDisposed( error: unknown ): void {
+		if ( !disposed ) frameFailed( error );
+	}
+	/*
+	================
+	launchDeferredQuery
+
+	Send one frame's deferred particle visibility query: the answer
+	lands between frames (deliverDeferred), so the frame never waits
+	for the queue to drain (#2573).
+	================
+	*/
+	function launchDeferredQuery( query: DeferredQuery ): void {
+		device.particleQuery( query.points, query.matrix, query.color, query.depth ).then( results => {
+			if ( !disposed ) characters.deliverDeferred( results );
+		} ).catch( failUnlessDisposed );
+	}
+	/*
+	================
+	applyUiDemand
+
+	Move the UI textures to the residency the prepared scene demands:
+	release first, so window replacement cannot transiently exceed the
+	device budget. CPU bitmaps stay warm for reopen.
+	================
+	*/
+	function applyUiDemand() {
+		const demand = uiTextureResidency(
+			uiProduct?.scene ?? null,
+			uiTextures,
+			residentUi,
+			dirtyUi,
+			uiProduct?.scene.damageText ? damageTextures : []
+		);
+		for ( const id of demand.release ) device.uiTexture( id, null );
+		for ( const id of demand.upload ) device.uiTexture( id, uiTextures.get( id )! );
+		residentUi = demand.needed;
+		residentUiProduct = uiProduct;
+		dirtyUi.clear();
+	}
+	/*
+	================
+	restartDevice
+
+	Replace the device with a fresh one and restart the start clock.
+	Only renderer state restarts: the runtime's simulation and assets
+	remain owned and live. The recovery paths (a due replacement, a
+	stalled start) share this; the caller counts the attempt
+	(deviceRecovery.began).
+	================
+	*/
+	const restartDevice = () => {
+		portraitDepth?.dispose();
+		portraitDepth = null;
+		portrait.invalidate();
+		for ( const child of partyPortraits ) child.invalidate();
+		dollDepth?.dispose();
+		dollDepth = null;
+		doll.invalidate();
+		doll2Depth?.dispose();
+		doll2Depth = null;
+		doll2.invalidate();
+		surface?.dispose();
+		surface = null;
+		frame = null;
+		draw = null;
+		meshDraw = null;
+		characters.invalidate();
+		world.invalidate();
+		device.dispose();
+		// Read which attempt this is before began() counts it: the
+		// software attempt asks the browser for its fallback adapter.
+		const fallbackAdapter = deviceRecovery.fallback();
+		deviceRecovery.began();
+		residentUi.clear();
+		residentUiProduct = null;
+		device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false, true, fallbackAdapter );
+		startWatch.replaced( performance.now() );
+		followFeatures( device );
+		device.textureOptions( video.records[video.active][8] === 1, video.records[video.active][9]! );
+		device.experimentalVideo( experimental );
+		for ( const id of uiTextures.keys() ) dirtyUi.add( id );
+	};
+	/*
+	================
+	endStalledStart
+
+	A start that outlived its leg's bound: replaced like a lost device
+	while the watch and the recovery budget allow, then failed for good,
+	so the runtime surfaces the failure instead of playing blind.
+	================
+	*/
+	const endStalledStart = () => {
+		if ( startWatch.replaceStalled() && deviceRecovery.pending() ) {
+			restartDevice();
+			return;
+		}
+		device.fail( startStallError( device.startStage() ) );
+	};
 	// Port-only (the 3D viewer): the studio light written over the frame
 	// environment, or null for the environment's own.
 	let viewerLight: import("@/engine/contracts/runtime").ViewerLight | null = null;
@@ -163,17 +536,6 @@ export function createRenderer(
 		},
 		/*
 		================
-		readbackWaitMs
-
-		Only the pending visibility query is wait time. Deferred preparation
-		and the second submission remain CPU work in the runtime's budget.
-		================
-		*/
-		readbackWaitMs() {
-			return readbackWait;
-		},
-		/*
-		================
 		setTeleportGates
 		================
 		*/
@@ -182,6 +544,23 @@ export function createRenderer(
 				...e,
 				teleport: e.teleport ? { ...e.teleport } : undefined
 			}) );
+		},
+		/*
+		================
+		maintenance
+
+		The release half of a frame for a tab that cannot display one: a
+		hidden page still adopts scenes and retires actors, and without this
+		drain their scenes, draws and texture sources wait for the next
+		visible frame (BUG-070). Outside a frame the device destroys at once.
+		================
+		*/
+		maintenance() {
+			if ( disposed || failure || device.phase() !== "running" ) return;
+			const geometry = device.geometry(), images = device.images();
+			if ( !geometry || !images ) return;
+			world.releaseRetired( geometry, images );
+			characters.releaseRetired( geometry );
 		},
 		scenery: world.scenery,
 		/*
@@ -209,16 +588,6 @@ export function createRenderer(
 		},
 		/*
 		================
-		sharedActorRoom
-
-		Read by the character presenter each frame.
-		================
-		*/
-		sharedActorRoom() {
-			return experimental.sharedActorRoom;
-		},
-		/*
-		================
 		vHidesCompanions
 
 		Read by the character presenter when V is held.
@@ -229,25 +598,17 @@ export function createRenderer(
 		},
 		/*
 		================
-		dungeonCharacterPvs
-		================
-		*/
-		dungeonCharacterPvs() {
-			return experimental.dungeonCharacterPvs;
-		},
-		/*
-		================
 		dungeonBlockHides
 
-		Port-only, not native (Experimental "Dungeon character PVS", on by
-		default): a character whose navmesh room the local player's room does
+		Port-only, not native (owner 2026-11-21: the default, no row): a
+		character whose navmesh room the local player's room does
 		not draw is neither drawn nor picked, as that room's scenery is not
 		drawn. `activeBlock` is the same frame's navigation block, so a
 		character and its room switch on the frame the viewer crosses.
 		================
 		*/
 		dungeonBlockHides( block, activeBlock ) {
-			return experimental.dungeonCharacterPvs && world.blockHides( block, activeBlock );
+			return world.blockHides( block, activeBlock );
 		},
 		/*
 		================
@@ -255,13 +616,14 @@ export function createRenderer(
 		================
 		*/
 		experimentalVideo( value ) {
-			const hdrChanged = value.hdrToneMap !== experimental.hdrToneMap;
+			const sceneTargetChanged = value.hdrToneMap !== experimental.hdrToneMap ||
+				value.msaa !== experimental.msaa;
 			experimental = value;
 			device.experimentalVideo( value );
 			world.smoothCamera( value.smoothCamera );
-			if ( hdrChanged && draw ) {
+			if ( sceneTargetChanged && draw ) {
 				// The fullscreen image draw carries its pipeline; re-upload
-				// it in the new scene format.
+				// it for the new scene format and sample count.
 				device.images()?.release( draw );
 				draw = null;
 			}
@@ -369,63 +731,40 @@ export function createRenderer(
 			if ( disposed || failure || !pickView || device.phase() !== "running" ) return null;
 			const project = pickRayProjector( pickView );
 			if ( !project ) return null;
-			const rays = [];
-			for ( let row = 0; row < 3; row++ ) {
-				for ( let col = 0; col < 3; col++ ) {
-					const ray = project(
-						Math.trunc( x * pickWidth + (col - 1) * pickWidth * .016 ) / pickWidth,
-						Math.trunc( y * pickHeight + (row - 1) * pickHeight * .016 ) / pickHeight
-					);
-					if ( !ray ) return null;
-					rays.push( ray );
-				}
-			}
-			let hit = characters.pick( rays, excluded, blindHeld, filtered ),
+			const rays = pickRays( { project, x, y, width: pickWidth, height: pickHeight } );
+			if ( !rays ) return null;
+			// #4125 (owner ruling 2026-11-23: a native bug is not copied):
+			// a pick counts only where scenery does not reach the target
+			// first. The occlusion-only scene pick answers that for one
+			// ray at the hit's depth; water and blend-add surfaces never
+			// veto (world.pick's occlusion material rules).
+			// One occlusion scope for the whole pick: a skinned prop is posed
+			// once for all nine rays and every candidate (world.occlusionScope).
+			const occludes = world.occlusionScope(),
+				visible = ( ray: number, depth: number ) => !occludes( rays[ray]!, depth );
+			let hit = characters.pick( rays, excluded, blindHeld, filtered, visible ),
 				best = hit ?
 					hit.depth * hypot3( rays[hit.ray]!.delta[0]!, rays[hit.ray]!.delta[1]!, rays[hit.ray]!.delta[2]! ) :
 					Infinity;
-			// CITeleportGate 8764C0: translation-only box, independent of map meshes.
 			for ( const gate of gates ) {
-				const b = gate.teleport;
-				if ( !b ) throw Error( "Missing gate pick bounds" );
-				const [gx, gz] = regionRelativeXZ( pickOrigin, gate );
-				const matrix = new Float32Array( [
-					1,
-					0,
-					0,
-					0,
-					0,
-					1,
-					0,
-					0,
-					0,
-					0,
-					1,
-					0,
-					gx,
-					gate.y,
-					gz,
-					1
-				] );
-				for ( let r = 0; r < rays.length; r++ ) {
-					const depth = pickVolumeDepth( rays[r]!, [
-						-b.radius,
-						-b.height,
-						-b.radius,
-						b.radius,
-						b.height,
-						b.radius
-					], matrix );
-					if ( depth === null ) continue;
-					const distance = depth * hypot3( rays[r]!.delta[0]!, rays[r]!.delta[1]!, rays[r]!.delta[2]! );
-					if ( distance < best || (hit?.ray !== 4 && r === 4) ) {
-						hit = { gid: gate.gid, depth, ray: r };
-						best = distance;
-					}
+				const picked = gatePick( {
+					gate,
+					rays,
+					origin: pickOrigin,
+					visible,
+					hitRay: hit ? hit.ray : -1,
+					best
+				} );
+				if ( picked ) {
+					hit = { gid: gate.gid, depth: picked.depth, ray: picked.ray };
+					best = picked.distance;
 				}
 			}
-			// 692680 returns the winning entity virtual pick directly. Map scenery
-			// is not a second veto (698740 consumes that same winner).
+			// Native 692680 returns the winning entity virtual pick directly -
+			// map scenery is not a second veto there (698740 consumes that
+			// same winner), which is the through-wall pick #4125 fixes. The
+			// veto above is the deliberate deviation the issue's ruling
+			// orders; the winner rule itself is unchanged.
 			return hit?.gid ?? null;
 		},
 		setUi: scene => {
@@ -461,9 +800,28 @@ export function createRenderer(
 		retainCharacterModels: characters.retain,
 		setCharacterAssembly: characters.assembly,
 		characterStats: characters.stats,
+		/*
+		================
+		takeDegradations
+
+		Every character snapshot owner's held-clock reports since the last
+		take: the world's rows and each portrait preview's.
+		================
+		*/
+		takeDegradations() {
+			return [
+				...characters.takeDegradations(),
+				...portrait.takeDegradations(),
+				...partyPortraits.flatMap( child => child.takeDegradations() ),
+				...doll.takeDegradations(),
+				...doll2.takeDegradations()
+			];
+		},
 		presentationCamera: () => presentationCamera,
 		audioListener: () => soundListener,
-		setWeather: value => world.weather( value ),
+		// Experimental > Hide weather draws the world clear (shown-weather.ts).
+		setWeather: value => world.weather( shownWeather( value, experimental.hideWeather ) ),
+		setWorldLayers: value => world.worldLayers( value ),
 		setWorldClock: value => world.clock( value ),
 		setCharacterModel: characters.model,
 		setCharacterAnimation: characters.animation,
@@ -482,7 +840,7 @@ export function createRenderer(
 		setWorldCameraCollision: enabled => world.setCameraCollision( enabled ),
 		setWorldTexture: ( path, image, alpha ) => world.texture( path, image, alpha ),
 		neededWorldTextures: () => world.neededTextures(),
-		worldStats: () => world.stats(),
+		worldStats: () => ({ ...world.stats(), bundleRecords: frame?.stats?.() }),
 		/*
 		================
 		setGeometryInstances
@@ -550,20 +908,37 @@ export function createRenderer(
 			source = image;
 		},
 		adapterFacts: () => device.adapterFacts(),
+		gpuAllocations: () => device.gpuAllocations(),
+		startState: () => ({
+			devicePhase: device.phase(),
+			startStage: device.startStage(),
+			devicesStarted: startWatch.devicesStarted(),
+			deviceAgeMs: startWatch.ageMs( performance.now() )
+		}),
 		gpuTiming: () => ({
 			enabled: diagnostics.gpuTiming === true,
 			...(device.gpuTiming() ??
 				{ supported: false, skipped: 0, failed: 0, attempted: 0, completed: 0, omittedPasses: 0, samples: [] })
 		}),
-		phase: () => disposed ? "disposed" : failure ? "failed" : device.phase(),
+		gpuWork: () => device.gpuWork(),
+		// A failure with attempts left is a device still starting: the runtime
+		// ends the session on "failed", and the simulation is fine (#2337).
+		phase: () =>
+			disposed ?
+				"disposed" :
+				failure ?
+				"failed" :
+				device.phase() === "failed" && device.recoverable() && deviceRecovery.pending() ?
+				"starting" :
+				device.phase(),
 		error: () => failure ?? device.error(),
+		errorStack: () => failure ? failureStack : null,
 		/*
 		================
 		frame
 		================
 		*/
 		frame( viewport, timeSeconds = 0, frameId, probe ) {
-			readbackWait = 0;
 			probe?.renderBegin();
 			characters.profile( probe );
 			world.profile( probe );
@@ -575,39 +950,24 @@ export function createRenderer(
 			// outlives the command buffers that name it (device/retirement.ts).
 			let open: ReturnType<typeof createDevice> | null = null;
 			try {
-				if ( device.phase() === "failed" && device.recoverable() && recoveries < 3 ) {
-					// Only renderer state restarts. The runtime's simulation and assets remain owned and live.
-					portraitDepth?.dispose();
-					portraitDepth = null;
-					portrait.invalidate();
-					for ( const child of partyPortraits ) child.invalidate();
-					dollDepth?.dispose();
-					dollDepth = null;
-					doll.invalidate();
-					doll2Depth?.dispose();
-					doll2Depth = null;
-					doll2.invalidate();
-					surface?.dispose();
-					surface = null;
-					frame = null;
-					draw = null;
-					meshDraw = null;
-					characters.invalidate();
-					world.invalidate();
-					device.dispose();
-					recoveries++;
-					residentUi.clear();
-					residentUiProduct = null;
-					device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false );
-					followFeatures( device );
-					device.textureOptions( video.records[video.active][8] === 1, video.records[video.active][9]! );
-					device.experimentalVideo( experimental );
-					for ( const id of uiTextures.keys() ) dirtyUi.add( id );
+				const nowMs = performance.now();
+				if ( device.phase() === "failed" && device.recoverable() && deviceRecovery.due( nowMs ) ) {
+					restartDevice();
 				}
-				if ( device.phase() === "failed" ) settleFeatures( [] );
+				// A start that never finishes is a loss that never reports:
+				// a request the browser never answers leaves the session in
+				// the world with nothing drawn and no error (#5174).
+				if ( device.phase() === "starting" && startWatch.stalled( device.startStage(), nowMs ) ) {
+					endStalledStart();
+				}
+				if ( device.phase() === "failed" && !(device.recoverable() && deviceRecovery.pending()) ) {
+					settleFeatures( [] );
+				}
 				if ( device.phase() !== "running" ) {
 					return;
 				}
+				deviceRecovery.running( nowMs );
+				startWatch.running();
 				open = device;
 				open.beginFrame();
 				if ( !surface ) {
@@ -615,22 +975,7 @@ export function createRenderer(
 					frame = createFrame( device.commands()! );
 				}
 				if ( !frame ) frame = createFrame( device.commands()! );
-				if ( residentUiProduct !== uiProduct || dirtyUi.size ) {
-					const demand = uiTextureResidency(
-						uiProduct?.scene ?? null,
-						uiTextures,
-						residentUi,
-						dirtyUi,
-						uiProduct?.scene.damageText ? damageTextures : []
-					);
-					// Release first so window replacement cannot transiently
-					// exceed the device budget. CPU bitmaps stay warm for reopen.
-					for ( const id of demand.release ) device.uiTexture( id, null );
-					for ( const id of demand.upload ) device.uiTexture( id, uiTextures.get( id )! );
-					residentUi = demand.needed;
-					residentUiProduct = uiProduct;
-					dirtyUi.clear();
-				}
+				if ( residentUiProduct !== uiProduct || dirtyUi.size ) applyUiDemand();
 				if ( source && !draw ) draw = device.images()!.upload( source );
 				if ( mesh && !meshDraw ) {
 					meshDraw = device.geometry()!.upload( mesh );
@@ -663,6 +1008,7 @@ export function createRenderer(
 					scene.environment.set( viewerLight.direction, ENVIRONMENT_SUN_DIRECTION );
 				}
 				const shadowOn = experimental.sunShadow && !preview;
+				characters.dungeonLights( preview ? undefined : world.dungeonLights() );
 				device.worldView( scene.matrix, scene.environment, shadowOn, viewerLight !== null );
 				presentationCamera = {
 					regionId: scene.originRegion,
@@ -686,19 +1032,22 @@ export function createRenderer(
 					forward: basis.forward,
 					up: basis.up
 				};
-				const characterDraws = characters.prepare(
+				const characterFrame = characters.prepare(
 					device.geometry()!,
 					device.images()!,
 					preview ? 0 : scene.originRegion,
 					preview ? viewProjection( preview, viewport.width / Math.max( 1, viewport.height ) ) : scene.matrix,
 					!!preview,
 					timeSeconds,
-					false,
 					video.records[video.active][7] === 1,
 					world.night(),
 					video.records[video.active][12] === 1,
 					scene.reflectionMatrix
 				);
+				// The light effects behind a query draw after the world, in the
+				// deferred pass; the rest with the characters.
+				const characterDraws = characterFrame.filter( draw => !draw.deferredParticle ),
+					deferredCharacterDraws = characterFrame.filter( draw => draw.deferredParticle );
 				const shadowDraws = world.characterShadows(
 					preview ?
 						[] :
@@ -721,17 +1070,11 @@ export function createRenderer(
 				// annotations beside them. Runtime supplies logical UI extents;
 				// using that same extent keeps actor and label projections together.
 				const projectedUi = uiScene && (anchored?.size || uiProduct?.worldAnchors || damage.length) ?
-					projectCharacterLabels(
+					labelProjection.project(
 						uiScene,
 						preview || !anchored?.size ?
-							new Map() :
-							characters.labelAnchors(
-								scene.originRegion,
-								scene.matrix,
-								uiScene.width,
-								uiScene.height,
-								anchored!
-							),
+							clearLabelPoints( labelPoints ) :
+							characters.labelPoints( scene.originRegion, anchored!, labelPoints ),
 						preview ? undefined : { origin: scene.originRegion, matrix: scene.matrix },
 						damage
 					) :
@@ -759,7 +1102,9 @@ export function createRenderer(
 						{
 							target: device.portraitTarget( "__portrait" + (i + 1) ),
 							depth: portraitDepth!.view,
-							draws: staleDraws.live( "party-portrait-" + (i + 1), draws )
+							draws: device.geometry()!.singleSampled(
+								staleDraws.live( "party-portrait-" + (i + 1), draws )
+							)
 						};
 				} ).filter( ( r ): r is NonNullable<typeof r> => r !== null );
 				const dollInput = uiProduct?.doll;
@@ -788,34 +1133,11 @@ export function createRenderer(
 					[];
 				const dollTarget = dollInput ? device.portraitTarget( "__doll", width, height ) : undefined;
 				const doll2Input = uiProduct?.doll2;
-				if ( doll2Input ) {
-					const r = uiProduct!.scene.quads.find( quad => quad.texture === DOLL2_TEXTURE )!.rect,
-						w2 = Math.max( 1, Math.ceil( r[2] ) ),
-						h2 = Math.max( 1, Math.ceil( r[3] ) );
-					const draws = doll2.prepare(
-						characters.portraitSource( doll2Input.gid ),
-						device.geometry()!,
-						device.images()!,
-						{
-							yaw: doll2Input.yaw,
-							seconds: timeSeconds,
-							aspect: w2 / h2,
-							camera: dollCamera( doll2Input, w2 / h2 )
-						}
-					);
-					if ( !doll2Depth || doll2Width !== w2 || doll2Height !== h2 ) {
-						doll2Depth?.dispose();
-						doll2Depth = device.surfaceCommands()!.createDepth( w2, h2 );
-						doll2Width = w2;
-						doll2Height = h2;
-					}
-					// The device draws every portrait pass alike; the wolf rides that list.
-					partyDraws.push( {
-						target: device.portraitTarget( DOLL2_TEXTURE, w2, h2 ),
-						depth: doll2Depth.view,
-						draws: staleDraws.live( "doll2", draws )
-					} );
-				}
+				// The pet window's doll pauses as the inventory's does: without it,
+				// reopening the window advanced its glows through the whole closed
+				// interval in one frame.
+				if ( !doll2Input ) doll2.pause();
+				if ( doll2Input ) partyDraws.push( prepareDoll2( doll2Input, timeSeconds ) );
 				if ( dollTarget && (!dollDepth || dollWidth !== width || dollHeight !== height) ) {
 					dollDepth?.dispose();
 					dollDepth = device.surfaceCommands()!.createDepth( width, height );
@@ -825,57 +1147,43 @@ export function createRenderer(
 				probe?.renderMark( "labels-portraits" );
 				const deferredPlan = preview ?
 						null :
-						characters.deferredPlan(
-							scene.originRegion,
-							scene.camera.eye,
-							video.records[video.active][7] === 1,
-							world.night()
-						),
+						characters.deferredPlan( scene.camera.eye ),
 					targetSurface = surface;
 				// Port-only, not native. Experimental owns the opt-in; 100 keeps
 				// the native surface and pass order. UI keeps its full resolution.
 				const renderScale = sceneRenderScale( experimental, viewport, phone ),
 					scaled = renderScale < 100,
+					// Port-only, not native: Experimental > FXAA renders the scene
+					// apart and resolves it through the edge walk before the UI.
+					separate = scaled || experimental.sceneFxaa,
 					sceneWidth = Math.max( 1, Math.round( viewport.width * renderScale / 100 ) ),
 					sceneHeight = Math.max( 1, Math.round( viewport.height * renderScale / 100 ) ),
 					color = surface.acquire(
 						viewport,
 						experimental.postProcessing || !!deferredPlan?.query,
-						renderScale
+						renderScale,
+						experimental.sceneFxaa
 					);
-				const finishDeferred = ( results?: readonly boolean[] ) => {
+				const finishDeferred = () => {
 					if ( disposed ) throw Error( "Renderer disposed during particle query" );
-					characters.completeDeferred( results );
-					// The continuation's draws reach the second submit: same rule.
-					return staleDraws.live(
-						"deferred-particles",
-						characters.prepare(
-							device.geometry()!,
-							device.images()!,
-							scene.originRegion,
-							scene.matrix,
-							false,
-							timeSeconds,
-							true
-						).filter( draw => draw.deferredParticle )
+					// The deferred pass's draws reach the second submit: same rule.
+					return device.geometry()!.singleSampled(
+						staleDraws.live( "deferred-particles", deferredCharacterDraws )
 					);
 				};
 				const deferredPass = deferredPlan ?
 					{
 						asynchronous: deferredPlan.query,
 						prepare: () => {
-							if ( !deferredPlan.query ) return finishDeferred();
-							const query = device.particleQuery(
-								deferredPlan.points,
-								scene.matrix,
-								color,
-								targetSurface.depth()
-							);
-							const started = performance.now();
-							return query.then( results => {
-								readbackWait += performance.now() - started;
-								return finishDeferred( results );
-							} );
+							if ( deferredPlan.query ) {
+								launchDeferredQuery( {
+									points: deferredPlan.points,
+									matrix: scene.matrix,
+									color,
+									depth: targetSurface.depth()
+								} );
+							}
+							return finishDeferred();
 						}
 					} :
 					undefined;
@@ -903,24 +1211,44 @@ export function createRenderer(
 						[ scene.environment[84]!, scene.environment[85]!, scene.environment[86]! ] :
 						[ 0.70710678, 0.70710678, 0 ];
 				sunShadow.prepare( shadowOn, scene.camera.eye, shadowLight );
-				const pending = frame!.draw(
-					scaled ? targetSurface.frameView() : color,
-					draw ?? (scene.sky ? device.sky() ?? undefined : undefined),
-					staleDraws.single( "mesh", meshDraw ?? undefined ),
-					surface.depth(),
-					[
+				// The static object runs (world.ts) are recorded apart among the
+				// opaque objects (PersistentWorld): their draws are checked once a
+				// revision, never listed or compared per frame.
+				const persistent = scene.persistent,
+					ground = [
 						...terrainDraws,
 						...staleDraws.live( "ground-decals", scene.groundDecalDraws ?? [] ),
 						...staleDraws.live( "sun-markers", scene.sunMarkerDraws ?? [] ),
-						...liveShadows,
+						...liveShadows
+					];
+				const drawRevision = device.geometry()!.drawRevision();
+				// Every list the frame draws passes the guard (stale-draws.ts): the
+				// runs it returns are the ones the frame, the sun cascade and the
+				// mirror draw.
+				const liveWorld = [ ...terrainDraws, ...opaqueDraws, ...transparentDraws ];
+				const livePersistent: WorldPersistent | undefined = persistent && {
+					...persistent,
+					blocks: staleDraws.runs( "world-static", persistent.blocks, drawRevision ),
+					at: liveRunPlaces( persistent.at, scene.draws, liveWorld )
+				};
+				const opaqueWorld = [
+						...ground,
 						...opaqueDraws,
-						...(preview ? [] : liveCharacters.filter( draw => !draw.blended )),
+						...(preview ? [] : liveCharacters.filter( draw => !draw.blended ))
+					],
+					transparentWorld = [
 						...transparentDraws,
 						...staleDraws.live( "decals", scene.decalDraws ?? [] ),
 						...(preview ? [] : liveCharacters.filter( draw => draw.blended )),
 						...(preview ? [] : staleDraws.live( "weather", scene.weatherDraws ?? [] ))
-					],
-					device.ui( projectedUi, viewport.width ),
+					];
+				const pending = frame!.draw(
+					separate ? targetSurface.frameView() : color,
+					draw ?? (scene.sky ? device.sky() ?? undefined : undefined),
+					staleDraws.single( "mesh", meshDraw ?? undefined ),
+					surface.depth(),
+					[ ...opaqueWorld, ...transparentWorld ],
+					device.ui( projectedUi, viewport.width, labelProjection.anchors() ),
 					preview ? device.geometry()!.hdrPreview( liveCharacters ) : [],
 					scene.flares && video.records[video.active][10] === 1 ?
 						device.flares( scene.flares, surface.depth() ) :
@@ -930,57 +1258,105 @@ export function createRenderer(
 						{
 							target: portraitTarget,
 							depth: portraitDepth!.view,
-							draws: staleDraws.live( "portrait", portraitDraws )
+							draws: device.geometry()!.singleSampled( staleDraws.live( "portrait", portraitDraws ) )
 						} :
 						undefined,
 					dollTarget ?
-						{ target: dollTarget, depth: dollDepth!.view, draws: staleDraws.live( "doll", dollDraws ) } :
+						{
+							target: dollTarget,
+							depth: dollDepth!.view,
+							draws: device.geometry()!.singleSampled( staleDraws.live( "doll", dollDraws ) )
+						} :
 						undefined,
 					partyDraws,
 					frameId,
 					deferredPass,
 					device.bloom( sceneWidth, sceneHeight, !preview && video.records[video.active][11] === 1 ),
-					device.geometry()!.waterReflection( {
-						matrix: scene.reflectionMatrix,
-						height: scene.waterHeight ?? 0,
-						above: scene.camera.eye[1] >= (scene.waterHeight ?? 0),
-						seconds: timeSeconds
-					}, [ ...scene.draws, ...(preview ? [] : liveCharacters) ] ),
+					device.geometry()!.waterReflection(
+						{
+							matrix: scene.reflectionMatrix,
+							height: scene.waterHeight ?? 0,
+							above: scene.camera.eye[1] >= (scene.waterHeight ?? 0),
+							seconds: timeSeconds
+						},
+						scene.reflectionMatrix ?
+							[ ...withStaticRuns( liveWorld, livePersistent ), ...(preview ? [] : liveCharacters) ] :
+							[]
+					),
 					{
 						hdr: device.hdr( sceneWidth, sceneHeight, experimental.hdrToneMap ),
-						sceneScale: scaled ?
+						msaa: device.msaa( sceneWidth, sceneHeight, experimental.msaa ),
+						sceneScale: separate ?
 							{
 								view: color,
 								frameDepth: targetSurface.frameDepth(),
 								resolve: ( encoder, target ) =>
-									device.upscale().encodeUpscale( encoder, color, target ),
-								resolveDepth: encoder =>
+									device.upscale().encodeUpscale( encoder, color, target, experimental.sceneFxaa ),
+								// At full size the scene's depth is the frame's: nothing to upscale.
+								resolveDepth: encoder => {
+									if ( !scaled ) return;
 									device.upscale().encodeDepthUpscale(
 										encoder,
 										targetSurface.depth(),
 										targetSurface.frameDepth()
-									)
+									);
+								}
 							} :
 							undefined,
 						sunShadow,
 						casters: shadowOn ?
-							[ ...opaqueDraws, ...(preview ? [] : liveCharacters.filter( draw => !draw.blended )) ] :
-							[]
+							[
+								...(livePersistent?.blocks.flat() ?? []),
+								...opaqueDraws,
+								...(preview ? [] : liveCharacters.filter( draw => !draw.blended ))
+							] :
+							[],
+						// Ambient occlusion (experimental, port-only; #2094):
+						// prepared against the scene and camera like the
+						// bloom stage; preview frames never arm it.
+						ao: device.ambientOcclusion(
+							sceneWidth,
+							sceneHeight,
+							!preview && experimental.ambientOcclusion,
+							scene.camera
+						),
+						// The video page's brightness step (#3908): prepared
+						// against the presented size, since its intermediate
+						// receives the inner stages' full-size resolves.
+						brightness: device.brightness(
+							viewport.width,
+							viewport.height,
+							brightnessGamma( video.brightness )
+						)
 					},
-					targetSurface
+					targetSurface,
+					livePersistent ?
+						{
+							blocks: livePersistent.blocks,
+							// The runs sit among the opaque objects, which begin at
+							// guarded index terrainDraws.length and world index
+							// ground.length.
+							at: livePersistent.at.map( index => ground.length + index - terrainDraws.length ),
+							revision: livePersistent.revision,
+							drawRevision
+						} :
+						undefined
 				);
+				// Phase 7: a camera move alone should write anchor rows and the
+				// view, not label records (world-labels.ts).
+				const uiUploads = device.uiUploads?.();
+				probe?.characterCount( "ui-record-bytes", uiUploads?.recordBytes ?? 0 );
+				probe?.characterCount( "ui-anchor-bytes", uiUploads?.anchorBytes ?? 0 );
 				probe?.renderMark( "submit" );
 				if ( pending ) {
 					// The deferred pass records its second command buffer after the
 					// visibility query: the frame stays open until that one is submitted.
 					const frameDevice = open;
 					open = null;
-					return pending.catch( error => {
-						if ( !disposed ) failure = String( error );
-					} ).finally( () => frameDevice.endFrame() );
+					return pending.catch( failUnlessDisposed ).finally( () => frameDevice.endFrame() );
 				}
 			} catch ( error ) {
-				failure = String( error );
+				frameFailed( error );
 			} finally {
 				open?.endFrame();
 			}

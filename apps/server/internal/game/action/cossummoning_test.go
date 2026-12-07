@@ -11,8 +11,10 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
@@ -49,7 +51,7 @@ func useSummonerFixture(t *testing.T, rt *Runtime, c *enterworld.Character, slot
 	if len(result.Frames) == 0 || result.Frames[0].Opcode != wire.OpItemUseResponse || result.Frames[0].Payload[0] != 1 {
 		t.Fatalf("summon refused: %+v", result)
 	}
-	// 854CD0: the owner's summon row ends with sub-state 1 (a fresh summon).
+	// Client 854CD0: the owner's summon row ends with sub-state 1 (a fresh summon).
 	for _, frame := range result.Frames {
 		if frame.Opcode == wire.OpSingleObjectSpawn && frame.Payload[len(frame.Payload)-1] != cosSpawnFresh {
 			t.Fatalf("summon spawn sub-state = %d, want %d", frame.Payload[len(frame.Payload)-1], cosSpawnFresh)
@@ -366,7 +368,7 @@ func TestLiveCompanionRevivalPublishesAliveAfterVitals(t *testing.T) {
 	if pet.CurrentHP != 100 || len(result.Broadcast) != 4 || result.Broadcast[0].Opcode != simulation.OpVitalsUpdate || result.Broadcast[1].Opcode != wire.OpObjectStateRefresh || result.Broadcast[3].Opcode != wire.OpItemUseVisual {
 		t.Fatal("revival omitted world life/vitals", result)
 	}
-	// 49D240 case 6 names no object, so the revival's sparkle stays on the owner.
+	// Native case 6 names no object, so the revival's sparkle stays on the owner.
 	if gid := binary.LittleEndian.Uint32(result.Broadcast[3].Payload); gid != enterworld.ObjectIDForCharacter(c) {
 		t.Fatalf("revival sparkle on %d, want the owner", gid)
 	}
@@ -383,6 +385,7 @@ TestItemOwnedCompanionBagTransferCommitsBothCanonicalContainers
 */
 func TestItemOwnedCompanionBagTransferCommitsBothCanonicalContainers(t *testing.T) {
 	c, refs := persistentSummonFixture()
+	refs.staticItemSource["ITEM_CH_SWORD_01_A_RARE"].NativeFields = enterworld.NewNativeFields(map[string]float64{"canTrade": 1})
 	rt, _ := newTestRuntime(c, refs)
 	useSummonerFixture(t, rt, c, 24, refs.staticItemSource["SUMMON_PICKUP"])
 	gid := c.Companions()[0].GID
@@ -488,7 +491,7 @@ func TestGrowthPetsCannotBeSummonedInFreeBattle(t *testing.T) {
 ================
 TestPetsRefuseSummonInBattle
 
-493100 refuses every persistent summon in battle with 0x78 before its
+The reference server refuses every persistent summon in battle with 0x78 before its
 family branch, attack and pickup pets alike, and admits it once battle
 ends.
 ================
@@ -511,11 +514,52 @@ func TestPetsRefuseSummonInBattle(t *testing.T) {
 
 /*
 ================
+TestExpansionAttackPetSummonAndDismissDelay
+================
+*/
+func TestExpansionAttackPetSummonAndDismissDelay(t *testing.T) {
+	c, refs := persistentSummonFixture()
+	rt, clock := newTestRuntime(c, refs)
+	rt.AttackPetExpansion = true
+	rt.BindPetSession(testDivision, c, 101)
+	ref := refs.staticItemSource["SUMMON_ATTACK"]
+	body := wire.NewWriter(3).U8(23).U16(ref.TypeFlags()).Payload()
+	c.BattleUntilMs = clock.NowMs() + battleStateMs
+	assertItemUseRefusedUnchanged(t, rt, c, body, cosSummonInBattle)
+	clock.Advance(time.Duration(battleStateMs) * time.Millisecond)
+	useSummonerFixture(t, rt, c, 23, ref)
+	pet := c.MissionInventory[len(c.MissionInventory)-2].Summon
+	cancel := wire.NewWriter(4).U32(pet.GID).Payload()
+	c.BattleUntilMs = clock.NowMs() + battleStateMs
+	assertItemUseRefusedUnchanged(t, rt, c, body, cosSummonInBattle)
+	result := rt.HandleCosCancel(testDivision, c, cancel)
+	if !pet.Summoned || len(result.Frames) != 1 || result.Frames[0].Payload[0] != 2 || result.Frames[0].Payload[1] != cosSummonInBattle {
+		t.Fatal("toolbar bypassed the attack delay", result)
+	}
+	clock.Advance(time.Duration(battleStateMs-1) * time.Millisecond)
+	assertItemUseRefusedUnchanged(t, rt, c, body, cosSummonInBattle)
+	clock.Advance(time.Millisecond)
+	useSummonerFixture(t, rt, c, 23, ref)
+	if c.MissionInventory[len(c.MissionInventory)-2].Summon.Summoned {
+		t.Fatal("scroll did not dismiss after the delay")
+	}
+	useSummonerFixture(t, rt, c, 23, ref)
+	result = rt.HandleCosCancel(testDivision, c, cancel)
+	if result.Frames[0].Payload[0] != 1 {
+		t.Fatal("toolbar did not dismiss after the delay", result)
+	}
+	c.BattleUntilMs = clock.NowMs() + battleStateMs
+	ref = refs.staticItemSource["SUMMON_PICKUP"]
+	assertItemUseRefusedUnchanged(t, rt, c, wire.NewWriter(3).U8(24).U16(ref.TypeFlags()).Payload(), cosSummonInBattle)
+}
+
+/*
+================
 TestSummonedPetScrollMovesWithinBagAndUpdatesStateSlot
 
-CGObjPC_DispatchInventorySlotMove (523860 -> 4B2450) allows a summoned pet
+The native inventory slot move allows a summoned pet
 scroll to move or swap within the owner's bag, and subsequent state updates
-(493960 / 493440) resolve its current bag slot.
+(the native summoner state notices) resolve its current bag slot.
 ================
 */
 func TestSummonedPetScrollMovesWithinBagAndUpdatesStateSlot(t *testing.T) {
@@ -619,16 +663,16 @@ func TestPetSummonInBattleAnswersBattleBeforeBusy(t *testing.T) {
 
 /*
 ================
-TestTransportSummonInBattleAnswersBattleBeforeBusy
+TestTransportSummonCastingInBattleAnswersBusyBeforeBattle
 
-The transport summoner carries the same refusal order as the
-persistent lane: the battle state is tested before the casting and
-motion-change locks, so a player casting in a fight hears the battle
-notice for a horse scroll too; the open cast answers busy once the
-fight is over.
+The reference server's riding and transport summoner tests the
+motion-change lock before the battle state, its last check
+(vehicleSummonAdmission): a player casting in a fight hears busy, not
+the battle notice, for a horse scroll; the open cast answers busy once
+the fight is over as well.
 ================
 */
-func TestTransportSummonInBattleAnswersBattleBeforeBusy(t *testing.T) {
+func TestTransportSummonCastingInBattleAnswersBusyBeforeBattle(t *testing.T) {
 	rt, _, c, target := newCombatTestRuntime(t, 100000)
 	items := cosTestItemSource{staticItemSource: rt.deps.ItemReferences().(staticItemSource),
 		characters: map[string]*enterworld.CharacterRef{}}
@@ -651,7 +695,101 @@ func TestTransportSummonInBattleAnswersBattleBeforeBusy(t *testing.T) {
 		t.Fatal("fixture did not open a casting instance in battle", started)
 	}
 	use := wire.NewWriter(3).U8(horseSlot).U16(horse.TypeFlags()).Payload()
-	assertItemUseRefusedUnchanged(t, rt, c, use, cosSummonInBattle)
+	assertItemUseRefusedUnchanged(t, rt, c, use, cosSummonBusy)
 	c.BattleUntilMs = 0
 	assertItemUseRefusedUnchanged(t, rt, c, use, cosSummonBusy)
+}
+
+/*
+================
+TestPickupPetBagSizeFollowsPetInventoryPages
+================
+*/
+func TestPickupPetBagSizeFollowsPetInventoryPages(t *testing.T) {
+	for _, check := range []struct {
+		name  string
+		pages companion.PetInventoryPages
+		want  uint8
+	}{
+		{"rule off is native", companion.PetInventoryPages{}, initialPickupCompanionSlots},
+		{"grab rule on is five pages", companion.PetInventoryPages{Grab: 5}, companion.PetInventorySlots},
+		{"grab pages are a count", companion.PetInventoryPages{Grab: 3}, 3 * 28},
+		{"the transport rule leaves a grab pet native", companion.PetInventoryPages{Transport: 9}, initialPickupCompanionSlots},
+	} {
+		t.Run(check.name, func(t *testing.T) {
+			c, refs := persistentSummonFixture()
+			rt, _ := newTestRuntime(c, refs)
+			rt.PetInventoryPages = check.pages
+			useSummonerFixture(t, rt, c, 24, refs.staticItemSource["SUMMON_PICKUP"])
+			pet := c.Companions()[0]
+			if pet == nil || pet.Container == nil || pet.Container.Capacity != check.want {
+				t.Fatalf("pickup bag = %+v, want capacity %d", pet, check.want)
+			}
+		})
+	}
+}
+
+/*
+================
+TestRetainedPetBagRaisedOnSummonNeverLowered
+================
+*/
+func TestRetainedPetBagRaisedOnSummonNeverLowered(t *testing.T) {
+	dismissAndResummon := func(t *testing.T, rt *Runtime, c *enterworld.Character, ref *enterworld.ItemRef) {
+		t.Helper()
+		c.BattleUntilMs = 0
+		pet := c.Companions()[0]
+		payload := wire.NewWriter(4).U32(pet.GID).Payload()
+		if result := rt.HandleCosCancel(testDivision, c, payload); len(result.Frames) == 0 || result.Frames[0].Payload[0] != 1 {
+			t.Fatalf("cancel refused: %+v", result)
+		}
+		if c.Companions()[0].Summoned {
+			t.Fatal("cancel did not dismiss the pet")
+		}
+		useSummonerFixture(t, rt, c, 24, ref)
+	}
+
+	c, refs := persistentSummonFixture()
+	rt, clock := newTestRuntime(c, refs)
+	rt.CompanionRoll = func() (uint32, error) { return 0, nil }
+	rt.BindPetSession(testDivision, c, 101)
+	ref := refs.staticItemSource["SUMMON_PICKUP"]
+	useSummonerFixture(t, rt, c, 24, ref)
+	rt.advancePets(clock.NowMs())
+	potion := testItems()["ITEM_ETC_HP_POTION_01"]
+	row := domain.InventoryRow{Slot: 30, RefObjID: potion.RefObjID, Codename: potion.Codename, TypeFlags: potion.TypeFlags(), StackCount: 4}
+	pet := c.Companions()[0]
+	pet.Container.Rows = []domain.InventoryRow{row}
+
+	rt.PetInventoryPages = companion.PetInventoryPages{Grab: 5}
+	dismissAndResummon(t, rt, c, ref)
+	pet = c.Companions()[0]
+	if pet.Container.Capacity != companion.PetInventorySlots || len(pet.Container.Rows) != 1 ||
+		pet.Container.Rows[0].Slot != row.Slot || pet.Container.Rows[0].RefObjID != row.RefObjID || pet.Container.Rows[0].StackCount != row.StackCount {
+		t.Fatalf("summon did not raise the retained bag or lost its rows: %+v", pet.Container)
+	}
+
+	// Off again: nothing already raised shrinks and no row is lost.
+	rt.PetInventoryPages = companion.PetInventoryPages{}
+	dismissAndResummon(t, rt, c, ref)
+	pet = c.Companions()[0]
+	if pet.Container.Capacity != companion.PetInventorySlots || len(pet.Container.Rows) != 1 ||
+		pet.Container.Rows[0].Slot != row.Slot || pet.Container.Rows[0].RefObjID != row.RefObjID || pet.Container.Rows[0].StackCount != row.StackCount {
+		t.Fatalf("turning the rule off shrank the bag or lost its rows: %+v", pet.Container)
+	}
+
+	// A bag already larger than the five-page size is never lowered either.
+	c2, refs2 := persistentSummonFixture()
+	rt2, clock2 := newTestRuntime(c2, refs2)
+	rt2.CompanionRoll = func() (uint32, error) { return 0, nil }
+	rt2.BindPetSession(testDivision, c2, 101)
+	ref2 := refs2.staticItemSource["SUMMON_PICKUP"]
+	useSummonerFixture(t, rt2, c2, 24, ref2)
+	rt2.advancePets(clock2.NowMs())
+	c2.Companions()[0].Container.Capacity = 200
+	rt2.PetInventoryPages = companion.PetInventoryPages{Grab: 5}
+	dismissAndResummon(t, rt2, c2, ref2)
+	if got := c2.Companions()[0].Container.Capacity; got != 200 {
+		t.Fatalf("larger bag lowered to %d", got)
+	}
 }

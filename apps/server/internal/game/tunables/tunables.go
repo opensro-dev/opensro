@@ -33,6 +33,10 @@ import (
 	"sync/atomic"
 )
 
+// StablePurifyChanceNative is the stable purify timer's 0x32 (rand % 101 at
+// most it yields a Stable Filth), StablePurifyChance's native default.
+const StablePurifyChanceNative = 50
+
 // Kind is how a tunable's environment value is read.
 type Kind uint8
 
@@ -67,9 +71,17 @@ const (
 	MostWantedNoticesPerMinute = "most_wanted_notices_per_minute"
 	JobKillRepeatMinutes       = "job_kill_repeat_minutes"
 	SoxNoticeMinDegree         = "sox_notice_min_degree"
+	StablePurifyChance         = "stable_purify_chance"
 	ShortNoticeShowMs          = "short_notice_show_ms"
 	ShortNoticeFadeMs          = "short_notice_fade_ms"
 	ChatAckTimeoutMs           = "chat_ack_timeout_ms"
+	// The Sook survival arena (SRO_SOOK_SURVIVAL_ARENA; game/action
+	// sookarena.go): the checkpoint interval and a chest's row capacity.
+	SookCheckpointSeconds = "sook_checkpoint_seconds"
+	SookChestCapacity     = "sook_chest_capacity"
+	// ChatItemLinksPerMessage bounds the port-only item links of one chat
+	// line (SRO_CHAT_ITEM_LINKS; game/social/chat itemlinks.go).
+	ChatItemLinksPerMessage = "chat_item_links_per_message"
 	// The trade group (SRO_TRADE_JOB_BONUS, SRO_THIEF_PARTY_BONUS and
 	// SRO_TRADE_TIERS' Jangan routes; game/action).
 	TradeJobTraderPercentPerHunter  = "trade_job_trader_percent_per_hunter"
@@ -78,10 +90,21 @@ const (
 	TradeJobHunterPercentCap        = "trade_job_hunter_percent_cap"
 	ThiefPartyPercentEach           = "thief_party_percent_each"
 	ThiefPartyPercentCap            = "thief_party_percent_cap"
+	TradeFiveStarThiefPercent       = "trade_five_star_thief_percent"
+	TradeFiveStarHunterPercent      = "trade_five_star_hunter_percent"
+	TradeFiveStarBountyPercent      = "trade_five_star_bounty_percent"
+	TradeFiveStarBountyFloorPercent = "trade_five_star_bounty_floor_percent"
 	TradeRouteDonwhangPercent       = "trade_route_donwhang_percent"
 	TradeRouteHotanPercent          = "trade_route_hotan_percent"
 	TradeRouteSamarkandPercent      = "trade_route_samarkand_percent"
 	TradeRouteConstantinoplePercent = "trade_route_constantinople_percent"
+	// BetaSilkStarter is the silk a new account's wallet starts with
+	// (SRO_BETA_SILK; game/action betasilk.go).
+	BetaSilkStarter = "mall_starter_silk"
+	// The job-suit scroll bans, each 1 (on) or 0 (native)
+	// (game/action jobscrolls.go).
+	JobBlockResurrectionScroll  = "job_block_resurrection_scroll"
+	JobBlockReverseReturnScroll = "job_block_reverse_return_scroll"
 )
 
 /*
@@ -116,10 +139,10 @@ var Registry = []Setting{
 		Class: Restart, Group: "Movement", Label: "Mall vehicle and pet speed", Unit: "factor",
 		Native: "off: mall vehicles and pets move at their listed speed",
 		Help:   "Item Mall vehicle and pet move speed factor; copied into the reference rows at boot."},
-	{Key: MostWantedTestKills, Env: "SRO_MOST_WANTED_TEST_KILLS", Kind: Int, Default: 5, Min: 1, Max: 10,
-		Allowed: []float64{1, 2, 5, 10}, Step: 1, Class: Restart, Group: "Most Wanted",
+	{Key: MostWantedTestKills, Env: "SRO_MOST_WANTED_TEST_KILLS", Kind: Int, Default: 5, Min: 1, Max: 5,
+		Allowed: []float64{1, 5}, Step: 1, Class: Restart, Group: "Most Wanted",
 		Label: "Test pacing: kills per level", Unit: "count",
-		Help: "Counted job kills per wanted level under SRO_MOST_WANTED_TEST; divides 10, the ordinary rule's kills per level, because a saved streak keeps its count."},
+		Help: "Counted job kills per wanted level under SRO_MOST_WANTED_TEST; divides 5, the ordinary rule's kills per level, because a saved streak keeps its count."},
 	{Key: MostWantedTestBounty, Env: "SRO_MOST_WANTED_TEST_BOUNTY", Kind: Int, Default: 1_000_000, Min: 0,
 		Max: 100_000_000, Step: 1, Class: Live, Group: "Most Wanted", Label: "Test pacing: bounty per level",
 		Unit: "gold", Help: "Gold a wanted level is worth under SRO_MOST_WANTED_TEST; read at each payout."},
@@ -135,6 +158,18 @@ var Registry = []Setting{
 	{Key: SoxNoticeMinDegree, Env: "SRO_SOX_NOTICE_MIN_DEGREE", Kind: Int, Default: 6, Min: 1, Max: 12,
 		Step: 1, Class: Live, Group: "Notices", Label: "Seal-drop notice minimum degree", Unit: "degree",
 		Help: "Lowest equipment degree a seal drop announces (1 announces every degree)."},
+	// Default is the native 0x32 of the stable's purify timer (rand % 101
+	// at most the chance yields a Stable Filth); quest/gather.go reads it.
+	{Key: StablePurifyChance, Env: "SRO_STABLE_PURIFY_CHANCE", Kind: Int, Default: StablePurifyChanceNative, Min: 0, Max: 100,
+		Step: 1, Class: Live, Group: "Quests", Label: "Stable purify chance", Unit: "of 101",
+		Help: "A holy water purification at the Sunset Witch's stable (QNO_EU_EASTEU_1) yields a Stable Filth when rand % 101 is at most this; 50 is native, 100 always succeeds."},
+	{Key: SookCheckpointSeconds, Env: "SRO_SOOK_CHECKPOINT_SECONDS", Kind: Int, Default: 300, Min: 30, Max: 300,
+		Step: 1, Class: Live, Group: "Survival Arena", Label: "Checkpoint interval", Unit: "seconds",
+		Help: "Seconds of spawning between checkpoint chests, read when a run starts; also sets each wave's budget. 30 is for accelerated testing."},
+	// Max is action.arenaChestLimit, the rows a stored chest holds.
+	{Key: SookChestCapacity, Env: "SRO_SOOK_CHEST_CAPACITY", Kind: Int, Default: 200, Min: 1, Max: 200,
+		Step: 1, Class: Live, Group: "Survival Arena", Label: "Checkpoint chest capacity", Unit: "rows",
+		Help: "Reward item rows a checkpoint chest holds, read at each roll; keep at least 70 for the full stage-5 reward."},
 	// The client tuning the world-entry bootstrap carries (enterworld
 	// UiTuning; the client's ui-tuning.ts holds the same bounds). A fade is
 	// at most 2000 and a banner at least 3000, so a fade never outlasts it.
@@ -147,6 +182,12 @@ var Registry = []Setting{
 	{Key: ChatAckTimeoutMs, Env: "SRO_CHAT_ACK_TIMEOUT_MS", Kind: Int, Default: 10000, Min: 5000, Max: 30000,
 		Step: 1000, Class: Entry, Group: "Client", Label: "Chat confirmation wait", Unit: "ms",
 		Help: "How long the client waits for the server to confirm a chat line before saying it may not have arrived (the original has no such wait)."},
+	// Restart class: the client learns the limit at world entry, so the
+	// server's own check must never see another value (chat.MaxLinksOnWire
+	// is the maximum).
+	{Key: ChatItemLinksPerMessage, Env: "SRO_CHAT_ITEM_LINKS_PER_MESSAGE", Kind: Int, Default: 1, Min: 1, Max: 8,
+		Step: 1, Class: Restart, Group: "Client", Label: "Item links per chat line", Unit: "count",
+		Help: "How many item links one chat line may carry under SRO_CHAT_ITEM_LINKS."},
 	// The trade group: the port-only party bonuses and route profit, read
 	// once per sale or per reward (game/action). Each default is the value
 	// the rule shipped with, so a shard that sets nothing pays as before.
@@ -168,6 +209,21 @@ var Registry = []Setting{
 	{Key: ThiefPartyPercentCap, Env: "SRO_THIEF_PARTY_PERCENT_CAP", Kind: Int, Default: 50, Min: 0, Max: 200,
 		Step: 5, Class: Live, Group: "Trade", Label: "Thief party bonus cap", Unit: "percent",
 		Help: "The most a party's monster EXP and gold rise under SRO_THIEF_PARTY_BONUS."},
+	// The 5-star caravan stakes (#2958): half again is the shipped value -
+	// the same order as the shortest Jangan route bonus, large enough to
+	// move one run's payout by eye, small enough not to mint a new economy.
+	{Key: TradeFiveStarThiefPercent, Env: "SRO_TRADE_FIVE_STAR_THIEF_PERCENT", Kind: Int, Default: 50, Min: 0,
+		Max: 500, Step: 5, Class: Live, Group: "Trade", Label: "5-star thief cut bonus", Unit: "percent",
+		Help: "Extra gold share a thief's party splits for selling a 5-star caravan's worth of goods under SRO_TRADE_TIERS."},
+	{Key: TradeFiveStarHunterPercent, Env: "SRO_TRADE_FIVE_STAR_HUNTER_PERCENT", Kind: Int, Default: 50, Min: 0,
+		Max: 500, Step: 5, Class: Live, Group: "Trade", Label: "5-star hunter escort bonus", Unit: "percent",
+		Help: "Extra gold share each hunter earns on a trader's 5-star sale under SRO_TRADE_TIERS."},
+	{Key: TradeFiveStarBountyPercent, Env: "SRO_TRADE_FIVE_STAR_BOUNTY_PERCENT", Kind: Int, Default: 50, Min: 0,
+		Max: 500, Step: 5, Class: Live, Group: "Trade", Label: "5-star caravan bounty bonus", Unit: "percent",
+		Help: "Extra job EXP a hunter earns for killing a thief who attacked a 5-star caravan under SRO_TRADE_TIERS, scaled by the caravan's cargo against the largest ordinary full load (#3162)."},
+	{Key: TradeFiveStarBountyFloorPercent, Env: "SRO_TRADE_FIVE_STAR_BOUNTY_FLOOR_PERCENT", Kind: Int, Default: 10,
+		Min: 0, Max: 500, Step: 5, Class: Live, Group: "Trade", Label: "5-star caravan bounty floor", Unit: "percent",
+		Help: "The least bounty bonus a 5-star caravan mark pays under SRO_TRADE_TIERS, however small the caravan: the scaled bonus (cargo over the largest ordinary full load) never drops below this percent, and never pays at all when the bounty percent itself is 0."},
 	{Key: TradeRouteDonwhangPercent, Env: "SRO_TRADE_ROUTE_DONWHANG_PERCENT", Kind: Int, Default: 50, Min: 0,
 		Max: 500, Step: 10, Class: Live, Group: "Trade", Label: "Jangan-Donwhang profit bonus", Unit: "percent",
 		Help: "Extra profit on goods sold between Jangan and Donwhang, both ways, under SRO_TRADE_TIERS."},
@@ -181,6 +237,22 @@ var Registry = []Setting{
 		Min: 0, Max: 500, Step: 10, Class: Live, Group: "Trade", Label: "Jangan-Constantinople profit bonus",
 		Unit: "percent",
 		Help: "Extra profit on goods sold between Jangan and Constantinople, both ways, under SRO_TRADE_TIERS."},
+	// The beta's starter silk, read when a wallet is first created. 700 is
+	// the shipped value; 1500 is the beta's bank cap (action betaSilkBankCap),
+	// so a starter can never begin a wallet above the cap.
+	{Key: BetaSilkStarter, Env: "SRO_MALL_STARTER_SILK", Kind: Int, Default: 700, Min: 0, Max: 1500, Step: 50,
+		Class: Live, Group: "Mall", Label: "Beta starter silk", Unit: "silk",
+		Help: "The Item Mall silk a new account's wallet starts with under SRO_BETA_SILK, granted once, only when the account has no wallet yet; existing wallets are never topped up."},
+	// The job-suit scroll bans: switches, read at each scroll use, so the
+	// staff console turns one on or off without a restart. 0 is native.
+	{Key: JobBlockResurrectionScroll, Env: "SRO_JOB_BLOCK_RESURRECTION_SCROLL", Kind: Int, Default: 0, Min: 0, Max: 1,
+		Allowed: []float64{0, 1}, Step: 1, Class: Live, Group: "Job", Label: "No resurrection scroll in a job suit",
+		Unit: "switch",
+		Help: "1 refuses resurrection scrolls (bag or premium limited use) while a job suit is worn; 0 is native."},
+	{Key: JobBlockReverseReturnScroll, Env: "SRO_JOB_BLOCK_REVERSE_RETURN_SCROLL", Kind: Int, Default: 0, Min: 0,
+		Max: 1, Allowed: []float64{0, 1}, Step: 1, Class: Live, Group: "Job",
+		Label: "No reverse return scroll in a job suit", Unit: "switch",
+		Help: "1 refuses reverse return scrolls (bag, teleport gate or premium limited use) while a job suit is worn; 0 is native."},
 }
 
 /*

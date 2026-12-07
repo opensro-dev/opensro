@@ -10,10 +10,11 @@ package simulation
 
 import (
 	"opensro.online/server/internal/domain"
-	"sort"
+	"slices"
 
 	"opensro.online/server/internal/game/item/wire"
 	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 )
 
@@ -26,6 +27,121 @@ import (
 type monsterObjectListKey struct {
 	divisionID string
 	playerGid  uint32
+}
+
+/*
+================
+scopeViewerMemo
+
+One viewer's last full scope pass (#2134): the population, block and
+interest stamp its shown set synced under. A later leg that matches
+division, lease, block and stamp provably faces the in-scope set the
+viewer already holds, so runScopeVisibility skips the delta read,
+the list clone and both set scans for it. The stamp is sampled
+before the pass it describes: a write landing between the sample
+and the pass can only make the memo stale, never wrong-side.
+================
+*/
+type scopeViewerMemo struct {
+	division string
+	lease    instance.Lease
+	block    worldgeom.InterestBlock
+	stamp    interestMemoStamp
+}
+
+/*
+================
+scopeViewerState
+
+One session's scope record: the monster gids it has been sent
+spawns for, and the memo of the pass its shown set last synced
+under. The record is born at the seeding store, with the shown
+set, so memoOK implies a shown set exists - the purge and the
+unchanged-leg skip both rely on that pairing.
+================
+*/
+type scopeViewerState struct {
+	shown  map[uint32]bool
+	memo   scopeViewerMemo
+	memoOK bool
+}
+
+/*
+================
+scopeViewerSlot
+
+One viewer's dense leg slot (#2994, the per-leg snapshot shape of
+#2984): everything the leg reads for the viewer, gathered by index
+once per leg - the stamp sampled at leg start, the block and pose
+it keys on, and the viewer's scope record. The leg used to re-key
+every session in every phase instead. The resolve phase's delta
+answer rides at the end for the publish phase. shown aliases the
+record's set; state is nil until the session seeds, which is also
+what seeded means.
+================
+*/
+type scopeViewerSlot struct {
+	stamp   interestMemoStamp
+	block   worldgeom.InterestBlock
+	viewer  worldgeom.RegionXZ
+	shown   map[uint32]bool
+	state   *scopeViewerState
+	stampOK bool
+
+	sameScope bool
+	entered   []uint32
+	snapshots map[uint32]monster.Instance
+	left      []uint32
+	total     int
+	bridged   bool
+}
+
+/*
+================
+MonsterMoverOps.scopeShown
+
+The monster gids session has been sent spawns for, nil when the
+session holds no scope record.
+================
+*/
+func (ops *MonsterMoverOps) scopeShown(sessionID string) map[uint32]bool {
+	if state := ops.scopeViewers[sessionID]; state != nil {
+		return state.shown
+	}
+	return nil
+}
+
+/*
+================
+MonsterMoverOps.addScopeWatcher
+================
+*/
+func (ops *MonsterMoverOps) addScopeWatcher(gid uint32, sessionID string) {
+	if ops.scopeWatchers == nil {
+		ops.scopeWatchers = make(map[uint32]map[string]struct{})
+	}
+	watchers := ops.scopeWatchers[gid]
+	if watchers == nil {
+		watchers = make(map[string]struct{})
+		ops.scopeWatchers[gid] = watchers
+	}
+	watchers[sessionID] = struct{}{}
+}
+
+/*
+================
+MonsterMoverOps.removeScopeWatcher
+================
+*/
+func (ops *MonsterMoverOps) removeScopeWatcher(gid uint32, sessionID string) {
+	if ops.scopeWatchers == nil {
+		return
+	}
+	watchers := ops.scopeWatchers[gid]
+	delete(watchers, sessionID)
+	if len(watchers) == 0 {
+		delete(ops.scopeWatchers, gid)
+	}
 }
 
 // InterestInstances returns the instances whose live position lies inside the
@@ -94,23 +210,159 @@ triangulated REV/DUMP/RZ), so every scope-exit MUST emit an explicit
 despawn. A stationary viewer's interest blocks are constant, so after the
 initial seed only monsters crossing a block boundary produce deltas
 (coordinator seq401 condition 3 - flicker without movement is a bug).
+The stamp keys on the viewer's own blocks, so churn in a far
+neighbourhood neither re-reads its shown set nor re-scans its answer
+(#2134); a leg the per-block memo cannot bridge with a recorded
+difference runs the full pass below.
 ==================
 */
 func (ops *MonsterMoverOps) runScopeVisibility(nowMs int64, sessions []SessionSnapshot, viewers map[string]worldgeom.RegionXZ, live map[string]bool, push Pusher) {
-	if ops.shownMonsters == nil {
-		ops.shownMonsters = make(map[string]map[uint32]bool)
+	if ops.scopeViewers == nil {
+		ops.scopeViewers = make(map[string]*scopeViewerState)
 	}
+	if cap(ops.scopeSlots) < len(sessions) {
+		ops.scopeSlots = make([]scopeViewerSlot, len(sessions))
+	}
+	slots := ops.scopeSlots[:len(sessions)]
 
-	inScopeGids := make(map[uint32]bool)
-	for _, session := range sessions {
-		inScope, snapshots := ops.Monsters.populationInterestDelta(session.DivisionID, session.Population, viewers[session.SessionID], nowMs, ops.shownMonsters[session.SessionID])
+	// Gather each viewer's leg inputs into its dense slot by index
+	// (#2994): the leg used to re-key every session in every phase
+	// - stamp sampling, the skip read, the shown read, the purge -
+	// and range a by-value copy of every snapshot to do it.
+	for i := range sessions {
+		slot := &slots[i]
+		*slot = scopeViewerSlot{}
+		slot.viewer = viewers[sessions[i].SessionID]
+		slot.block = worldgeom.InterestBlockAt(slot.viewer)
+		if state := ops.scopeViewers[sessions[i].SessionID]; state != nil {
+			slot.state = state
+			slot.shown = state.shown
+		}
+	}
+	ops.Monsters.fillScopeStamps(slots, sessions, nowMs)
+	for i := range sessions {
+		slot := &slots[i]
+		if slot.state == nil || !slot.state.memoOK {
+			continue
+		}
+		memo := slot.state.memo
+		slot.sameScope = memo.division == sessions[i].DivisionID && memo.lease == sessions[i].Population &&
+			slot.block == memo.block
+	}
+	ops.Monsters.resolveScopeDeltas(sessions, slots, nowMs)
+
+	var inScopeGids map[uint32]bool
+	for i := range sessions {
+		session := &sessions[i]
+		slot := &slots[i]
+		stamp, stampOK := slot.stamp, slot.stampOK
+
+		// The unchanged-leg skip (#2134): a seeded viewer whose block
+		// and interest stamp match its last pass faces the in-scope
+		// set its shown set already equals, so the delta below would
+		// publish nothing. The budget-breach size is the one already
+		// logged for this division occupancy, so it is not re-read
+		// either. sameScope is only set for a memo-holding viewer,
+		// and a memo exists only beside a seeded shown set, so the
+		// skip needs no shown read (#2988).
+		if stampOK && slot.sameScope && stamp == slot.state.memo.stamp {
+			continue
+		}
+		shown := slot.shown
+
+		// enterOne publishes one scope-enter: one 0x30D7 single at the
+		// monster's LIVE pose (a wanderer spawns where it is, not at
+		// its anchor). If a segment is IN FLIGHT, follow with the
+		// channel push (the spawn row ships the walk channel) and the
+		// CURRENT goal, so the new viewer's client integrates the same
+		// walk the rest of the division sees (without this the monster
+		// would stand frozen until its next leg). A gid whose mover
+		// row is gone is not marked shown; the actor is gone too,
+		// which moves the stamp, so a later leg re-reads in full.
+		enterOne := func(instance monster.Instance) {
+			mover, ok := ops.Monsters.Mover(session.DivisionID, instance.Gid)
+			if !ok {
+				return
+			}
+			// Mid-flight scope-enter: resolve the interpolated XZ onto the
+			// terrain (BUG-8 second injection path, board seq735/seq779) so
+			// the spawn single never ships a chord height.
+			pose := mover.LivePoseAt(nowMs, ops.GroundHeight)
+			at := Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z, Angle: pose.Heading}
+			payload := BuildMonsterSpawnSingle(monsterWireDefFromInstance(instance, nowMs), instance.Gid, at)
+			if instance.Ref.EventActor {
+				// Job war (jobwar_actor.go): the Behemoth is first seen as a transport.
+				payload = jobWarSpawnPayload(instance, at)
+			}
+			frames := []Frame{{
+				ScopeGID: instance.Gid, ScopeVisible: true,
+				Opcode: wire.OpSingleObjectSpawn, Payload: payload,
+			}}
+			if instance.AbnormalMask() != 0 {
+				frames = append(frames, Frame{Opcode: OpVitalsUpdate, Payload: MonsterAbnormalPayload(instance)})
+			}
+			if instance.CurrentHP != 0 && mover.InFlight(nowMs) {
+				frames = append(frames, monsterInFlightSnapshotFrames(instance, mover, nil)...)
+			}
+			push.PushToSession(session.SessionID, frames)
+			shown[instance.Gid] = true
+			ops.addScopeWatcher(instance.Gid, session.SessionID)
+		}
+
+		// emitExits publishes scope-exit despawns: one 0x36AB for a
+		// single exit, the byListSub=2 bracket for a bulk exit (a
+		// block shift evicts whole blocks at once; both shapes are
+		// native and both are client-safe post WIP seq373). Callers
+		// remove the gids from shown first.
+		emitExits := func(exits []uint32) {
+			if len(exits) == 1 {
+				despawn := wire.ObjectDespawn{Gid: exits[0]}
+				push.PushToSession(session.SessionID, []Frame{{
+					ScopeGID: exits[0],
+					Opcode:   wire.OpObjectDespawn,
+					Payload:  despawn.Encode(),
+				}})
+			} else if len(exits) > 1 {
+				slices.Sort(exits)
+				push.PushToSession(session.SessionID, MonsterDespawnBracketFrames(exits))
+			}
+		}
+
+		// The block-delta fast path (#2134): the stamp moved, but only
+		// in blocks some other neighbourhood reads - or this block's
+		// answer changed by a difference the per-block memo recorded.
+		// A viewer whose shown set still equals the replaced answer
+		// applies just that difference, resolved into the slot under
+		// one lock hold before this loop (#2994). Anything the memo
+		// cannot bridge falls through to the full pass, which is
+		// always correct.
+		if slot.state != nil && stampOK && slot.sameScope && slot.bridged {
+			// Detection only: never truncate the server-owned existence set.
+			if slot.total > monsterScopeSoftLimit {
+				ops.logScopeBudgetBreach(session.DivisionID, slot.total)
+			}
+			for _, gid := range slot.entered {
+				enterOne(slot.snapshots[gid])
+			}
+			for _, gid := range slot.left {
+				delete(shown, gid)
+				ops.removeScopeWatcher(gid, session.SessionID)
+			}
+			emitExits(slot.left)
+			slot.state.memo = scopeViewerMemo{
+				division: session.DivisionID, lease: session.Population,
+				block: slot.block, stamp: stamp,
+			}
+			continue
+		}
+
+		inScope, snapshots := ops.Monsters.populationInterestDeltaSampled(session.DivisionID, session.Population, slot.viewer, slot.block, slot.stamp, shown)
 		// Detection only: never truncate the server-owned existence set.
 		if len(inScope) > monsterScopeSoftLimit {
 			ops.logScopeBudgetBreach(session.DivisionID, len(inScope))
 		}
 
-		shown, seeded := ops.shownMonsters[session.SessionID]
-		if !seeded {
+		if slot.state == nil {
 			// First sight of this session: the client already holds the
 			// bootstrap object list, recorded when it was built. The session
 			// reaches the tick only after 0x3012 game-ready, so that list may
@@ -132,6 +384,7 @@ func (ops *MonsterMoverOps) runScopeVisibility(nowMs int64, sessions []SessionSn
 			if recorded {
 				for _, gid := range created {
 					shown[gid] = true
+					ops.addScopeWatcher(gid, session.SessionID)
 				}
 			}
 			// Reconcile the other half of that snapshot here: an in-flight
@@ -164,76 +417,61 @@ func (ops *MonsterMoverOps) runScopeVisibility(nowMs int64, sessions []SessionSn
 					monsterInFlightSnapshotFrames(instance, mover, source),
 				)
 			}
-			ops.shownMonsters[session.SessionID] = shown
+			state := &scopeViewerState{shown: shown}
+			ops.scopeViewers[session.SessionID] = state
+			slot.state, slot.shown = state, shown
 		}
 
+		if inScopeGids == nil {
+			inScopeGids = make(map[uint32]bool, len(inScope))
+		}
 		clear(inScopeGids)
 		for _, gid := range inScope {
 			inScopeGids[gid] = true
 			if shown[gid] {
 				continue
 			}
-			instance := snapshots[gid]
-			// Scope-enter: one 0x30D7 single at the monster's LIVE pose
-			// (a wanderer spawns where it is, not at its anchor). If a
-			// segment is IN FLIGHT, follow with the channel push (the
-			// spawn row ships the walk channel) and the CURRENT goal, so
-			// the new viewer's client integrates the same walk the rest
-			// of the division sees (without this the monster would stand
-			// frozen until its next leg).
-			mover, ok := ops.Monsters.Mover(session.DivisionID, instance.Gid)
-			if !ok {
-				continue
-			}
-			// Mid-flight scope-enter: resolve the interpolated XZ onto the
-			// terrain (BUG-8 second injection path, board seq735/seq779) so
-			// the spawn single never ships a chord height.
-			pose := mover.LivePoseAt(nowMs, ops.GroundHeight)
-			frames := []Frame{{
-				ScopeGID: instance.Gid, ScopeVisible: true,
-				Opcode: wire.OpSingleObjectSpawn,
-				Payload: BuildMonsterSpawnSingle(monsterWireDefFromInstance(instance, nowMs), instance.Gid, Spawn{
-					RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z, Angle: pose.Heading,
-				}),
-			}}
-			if instance.AbnormalMask() != 0 {
-				frames = append(frames, Frame{Opcode: OpVitalsUpdate, Payload: MonsterAbnormalPayload(instance)})
-			}
-			if instance.CurrentHP != 0 && mover.InFlight(nowMs) {
-				frames = append(frames, monsterInFlightSnapshotFrames(instance, mover, nil)...)
-			}
-			push.PushToSession(session.SessionID, frames)
-			shown[instance.Gid] = true
+			enterOne(snapshots[gid])
 		}
 
-		// Scope-exit: explicit despawns - one 0x36AB for a single exit,
-		// the byListSub=2 bracket for a bulk exit (a block shift evicts
-		// whole blocks at once; both shapes are native and both are
-		// client-safe post WIP seq373).
+		// Scope-exit: every shown gid the answer no longer holds.
 		var exits []uint32
 		for gid := range shown {
 			if !inScopeGids[gid] {
 				exits = append(exits, gid)
 				delete(shown, gid)
+				ops.removeScopeWatcher(gid, session.SessionID)
 			}
 		}
-		if len(exits) == 1 {
-			despawn := wire.ObjectDespawn{Gid: exits[0]}
-			push.PushToSession(session.SessionID, []Frame{{
-				ScopeGID: exits[0],
-				Opcode:   wire.OpObjectDespawn,
-				Payload:  despawn.Encode(),
-			}})
-		} else if len(exits) > 1 {
-			sort.Slice(exits, func(i, j int) bool { return exits[i] < exits[j] })
-			push.PushToSession(session.SessionID, MonsterDespawnBracketFrames(exits))
+		emitExits(exits)
+
+		// Remember the pass for the unchanged-leg skip: the stamp
+		// sampled before it ran and the block it read.
+		if stampOK {
+			slot.state.memo = scopeViewerMemo{
+				division: session.DivisionID, lease: session.Population,
+				block: slot.block, stamp: stamp,
+			}
+			slot.state.memoOK = true
+		} else {
+			slot.state.memoOK = false
 		}
 	}
 
 	// Departed viewers must not leak show bookkeeping (the settled-map rule).
-	for sessionID := range ops.shownMonsters {
-		if !live[sessionID] {
-			delete(ops.shownMonsters, sessionID)
+	// The loop above leaves a record for every session it served,
+	// so when the counts agree every record belongs to a served
+	// session and none can be departed; only a surplus sweeps.
+	if len(ops.scopeViewers) > len(sessions) {
+		for sessionID, viewerState := range ops.scopeViewers {
+			if !live[sessionID] {
+				if viewerState != nil {
+					for gid := range viewerState.shown {
+						ops.removeScopeWatcher(gid, sessionID)
+					}
+				}
+				delete(ops.scopeViewers, sessionID)
+			}
 		}
 	}
 
@@ -244,8 +482,8 @@ func (ops *MonsterMoverOps) runScopeVisibility(nowMs int64, sessions []SessionSn
 	// A19-b detection intent. Tick-goroutine-only state, like shownMonsters.
 	if len(ops.breachLogged) > 0 {
 		liveDivisions := make(map[string]bool, len(sessions))
-		for _, session := range sessions {
-			liveDivisions[session.DivisionID] = true
+		for i := range sessions {
+			liveDivisions[sessions[i].DivisionID] = true
 		}
 		for divisionID := range ops.breachLogged {
 			if !liveDivisions[divisionID] {

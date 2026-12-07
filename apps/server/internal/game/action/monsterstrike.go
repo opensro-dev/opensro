@@ -67,7 +67,7 @@ type monsterStrikeOutcome struct {
 monsterStrikeInput
 
 The attack every victim of one action shares. percent is this victim's
-share of the full damage (58E5F0 lowers it by the area's reduction after
+share of the full damage (the native hit outcome lowers it by the area's reduction after
 each victim).
 ================
 */
@@ -79,6 +79,10 @@ type monsterStrikeInput struct {
 	from     monster.Pose
 	percent  uint64
 	now      int64
+	// dealerCape is the free-battle group of the player a companion
+	// dealer answers for (0 for a population monster): the victim's
+	// death settlement gates a transport's cargo drop on it.
+	dealerCape uint8
 }
 
 /*
@@ -97,7 +101,7 @@ func (in monsterStrikeInput) origin() simulation.Spawn {
 finishMonsterImpact
 
 The shared impact tail (combat.FinishImpact) for a monster's strike: this
-victim's area share, then the monster attacker's damage scale (5874D0, by
+victim's area share, then the monster attacker's damage scale (by
 its rarity byte), then the att floor. A defender its wall fully covers
 (covered) keeps its zero record.
 ================
@@ -114,12 +118,17 @@ monsterStrikePlayer
 One player victim through the shared player strike (playervictim.go):
 every authored impact behind its wall at this victim's share, the status
 rolls and the displacement roll, then the victim's door, its publication
-and the damage it returns to the monster (5A0C2D, a fatal hit included).
+and the damage it returns to the monster (a fatal hit included).
 ================
 */
 func (rt *Runtime) monsterStrikePlayer(in monsterStrikeInput, character, snapshot *enterworld.Character, defender combat.Stats, pose simulation.Spawn) monsterStrikeOutcome {
 	divisionID, instance, skill, nowMs := in.division, in.instance, in.skill, in.now
 	out := monsterStrikeOutcome{alive: true}
+	// The arena check runs again at the hit, an area victim's included.
+	if rt.battleArenaMonsterAttackRefused(divisionID, instance, snapshot, snapshot.NativeBodyStatus, nowMs) {
+		out.refusal = simulation.MonsterAttackCommandRejected
+		return out
+	}
 	strike := playerStrike{division: divisionID, victim: character, killer: deathKiller{monster: &instance}, skill: skill, now: nowMs}
 	actor := criticalActor{division: divisionID, monster: instance.Gid}
 	if !rt.planPlayerStrike(&strike,
@@ -165,12 +174,12 @@ func (rt *Runtime) monsterStrikePlayer(in monsterStrikeInput, character, snapsho
 	public = append(public, rt.petCounterStun(petCounterHit{division: divisionID, owner: character,
 		victim: enterworld.ObjectIDForCharacter(snapshot), attacker: instance.Gid,
 		formulas: strike.formulas[:len(struck.impacts)], now: nowMs})...)
-	// 5A0C2D ran inside the hit outcome, before the hit landed, so a fatal
+	// The damage effects ran inside the hit outcome, before the hit landed, so a fatal
 	// hit still returns its share; the attacker takes it afterwards.
 	returned := rt.returnDamageToMonster(divisionID, character, instance, in.from, skill.ID, defender, strike.formulas[:len(struck.impacts)], nowMs)
 	// The shares fence and Pain Quota links took off the hits land on their
 	// takers as this monster's hits (linkeddamage.go).
-	returned = mergeOpResults(returned, rt.strikeLinkedShares(divisionID, instance.Gid, strike.killer, skill, struck.linkMoves, nowMs))
+	returned = mergeOpResults(returned, rt.strikeLinkedShares(divisionID, instance.Gid, strike.killer, skill, struck.linkMoves, nowMs, rt.tickDoors()))
 	// A Scream Mask on the victim rolls its statuses on this monster (screammask.go).
 	returned = mergeOpResults(returned, rt.screamMaskMonster(divisionID, character, instance, in.from, nowMs))
 	rt.queueMonsterLegRecipients(divisionID, returned.Recipients)
@@ -190,8 +199,11 @@ owner's equipment can neither shield nor weaken a pet.
 ================
 */
 func (rt *Runtime) monsterStrikeCOS(in monsterStrikeInput, owner *enterworld.Character, pet *enterworld.CharacterCOS, ref *enterworld.CharacterRef, pose simulation.Spawn) monsterStrikeOutcome {
+	if run := rt.sookRun(in.division, owner); run != nil && run.program.PausedAt != 0 {
+		return monsterStrikeOutcome{alive: true, refusal: simulation.MonsterAttackCommandRejected}
+	}
 	// Recheck at impact: a stale cast or area victim cannot harm a grab pet,
-	// which 5299E0 never treats as hostile (CGObj_IsPickPetCOS, 483930).
+	// which the native hostility test never treats as hostile (a pick pet COS).
 	if ref.TidWord>>11 == domain.PickupPetBand {
 		return monsterStrikeOutcome{alive: true, refusal: simulation.MonsterAttackCommandRejected}
 	}
@@ -204,11 +216,17 @@ func (rt *Runtime) monsterStrikeCOS(in monsterStrikeInput, owner *enterworld.Cha
 	if rt.Monsters != nil {
 		_, populationMonster = rt.Monsters.Get(divisionID, instance.Gid)
 	}
+	// The arena check runs again at a population monster's hit (a
+	// companion attacker was judged by its own lane).
+	if populationMonster && rt.battleArenaMonsterAttackRefused(divisionID, instance, owner, pet.NativeBodyStatus, nowMs) {
+		out.refusal = simulation.MonsterAttackCommandRejected
+		return out
+	}
 	if populationMonster && rt.spiritBraced(owner, pet) {
 		skill.Knockback.Present = false
 	}
 	ownerBlock := rt.newCosAbnormalOwnerForPet(divisionID, owner, pet, nowMs)
-	defender, err := cosCombatStats(ref, pet, ownerBlock.block, rt.cosDebuffWords(divisionID, owner.Name, pet.GID, nowMs))
+	defender, err := cosCombatStats(ref, pet, ownerBlock.block, rt.cosWordsHeld(divisionID, owner.Name, pet.GID, nowMs))
 	if err != nil {
 		return out
 	}
@@ -230,7 +248,7 @@ func (rt *Runtime) monsterStrikeCOS(in monsterStrikeInput, owner *enterworld.Cha
 		}
 		formulas = append(formulas, formula)
 		if formula.Blocked {
-			continue // 5905FB: no damage and no status roll
+			continue // natively no damage and no status roll
 		}
 		remainingHP -= min(remainingHP, formula.Damage)
 		if remainingHP > 0 && displacement == nil {
@@ -252,9 +270,9 @@ func (rt *Runtime) monsterStrikeCOS(in monsterStrikeInput, owner *enterworld.Cha
 		records = append(records, rolled...)
 	}
 	hit := cosHit{monsterSource: populationMonster, resolveHits: populationMonster, owner: owner, pet: pet, ref: ref, pose: pose, block: ownerBlock, formulas: formulas, records: records,
-		displacement: displacement, displaceAt: displaceAt,
+		displacement: displacement, displaceAt: displaceAt, winnerCape: in.dealerCape,
 		context: abnormal.HitContext{Attack: skill.ReplacementPinned && skill.Replacement.MatchesExecutionSelector}}
-	hit.block.sources = rt.captureAbnormalSources(divisionID, hit.block.block, records)
+	hit.block.sources = rt.captureAbnormalSourcesLife(divisionID, hit.block.block, records)
 	if !rt.deps.UpdateDeferred(owner, "monster-cos-hit", func() bool {
 		if !rt.applyCOSHitInDoor(divisionID, &hit, nowMs) {
 			return false
@@ -311,6 +329,20 @@ type cosHit struct {
 	displacement  *playerDisplacement
 	displaceAt    int
 	context       abnormal.HitContext
+	// winnerName names the player who dealt this hit ("" when the dealer
+	// is a monster or a companion): a fatal hit's dealer is named on the
+	// death settlement for the cargo scatter's log line only - trade
+	// goods are never reserved to it (cosdeath.go).
+	winnerName string
+	// winnerAccount is that player's account ("" with winnerName): the
+	// cargo it scatters is stamped lost to it, for job honor (jobhonor.go).
+	winnerAccount string
+	// winnerCape is the fatal dealer's free-battle group (0 when the
+	// dealer is a monster, judged at plan time outside the doors): the
+	// death settlement reads it for the kill credit's relation gate on
+	// a transport's cargo (cosdeath.go). A companion dealer answers
+	// with its owner's group, as the native relation does.
+	winnerCape uint8
 	// Filled by applyCOSHitInDoor.
 	strike    monsterStrike
 	remaining uint32
@@ -322,8 +354,8 @@ type cosHit struct {
 applyCOSHitInDoor
 
 Inside a door holding the owner: the hit lands on the live companion, the
-owner enters battle (CGObjCOS_ProcessNormalHit 52A1E0 calls
-CGObjPC_EnterBattleOnAttacked 4E1DF0 on COS+0x1CD8 before the pet takes the
+owner enters battle (the reference server's COS hit path enters the
+owner into battle on COS+0x1CD8 before the pet takes the
 hit, fatal or not), then the displacement and the status records. False
 leaves everything unchanged: the companion left or died first.
 ================
@@ -345,7 +377,7 @@ func (rt *Runtime) applyCOSHitInDoor(divisionID string, hit *cosHit, nowMs int64
 	var spiritFrames, spiritPrivate []wire.Frame
 	for _, formula := range hit.formulas {
 		hit.context.Magical = hit.context.Magical || formula.MagicalDamage != 0
-		if hit.monsterSource && rt.petShieldRecipientAllowed(owner) {
+		if hit.monsterSource && rt.petShieldRecipientAllowed(divisionID, owner) {
 			formula.Damage = rt.absorbPetShield(divisionID, pet.GID, formula.Damage, nowMs)
 			formula.Damage = rt.petTrainedDamageTaken(divisionID, owner, live, formula.Damage, nowMs)
 		}
@@ -386,6 +418,9 @@ func (rt *Runtime) applyCOSHitInDoor(divisionID string, hit *cosHit, nowMs int64
 	if strike.fatal {
 		block.changed = block.block.ClearAll(block)
 		block.fatal = true
+		block.winnerName = hit.winnerName
+		block.winnerAccount = hit.winnerAccount
+		block.winnerCape = hit.winnerCape
 	} else {
 		if block.block.Mask != 0 {
 			block.changed = block.block.BreakOnHit(block, hit.context) || block.changed
@@ -527,6 +562,9 @@ func (rt *Runtime) publishMonsterStrikes(p monsterPublication, primary monsterSt
 		}
 		result.Private = append(result.Private, private)
 	}
+	// The swing has landed: a caster that queued a deferred vital
+	// instruction at engage takes it now (monsterdeferred.go).
+	result.Frames = append(result.Frames, simFrames(rt.applyMonsterDeferredSelfHit(in.division, in.instance, skill, in.now))...)
 	return result
 }
 
@@ -536,8 +574,8 @@ monsterAreaTargets
 
 Client 8E0190 reads target-major records with one impact count: a victim
 whose hit was fatal before its last impact carries bare type-8 records
-(58EE1B), and a walled player's absorb group follows it under its gid
-(58EC9F appends it to the result's target list).
+(as the native hit outcome writes them), and a walled player's absorb group follows it under its gid
+(the hit outcome appends it to the result's target list).
 ================
 */
 func monsterAreaTargets(strikes []monsterStrike, impacts int) []wire.SkillAreaTarget {
@@ -564,5 +602,5 @@ simulationFrame
 ================
 */
 func simulationFrame(f wire.Frame) simulation.Frame {
-	return simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, Scope: f.Scope}
+	return simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope}
 }

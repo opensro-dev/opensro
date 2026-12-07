@@ -26,6 +26,14 @@ const bow = { typeFlags: tid( 3, 1, WEAPON, BOW ), durability: 30, quantity: 1 }
 const arrows = { typeFlags: tid( 3, 3, 4, 1 ), durability: 0, quantity: 50 };
 const bolts = { typeFlags: tid( 3, 3, 4, 2 ), durability: 0, quantity: 50 };
 const shield = { typeFlags: tid( 3, 1, 4, SHIELD_KIND ), durability: 30, quantity: 1 };
+// A fortress hammer (TID4 16) with the shipped role mask 0x23 (Param5):
+// commander 1 | deputy 2 | engineer 0x20.
+const hammer = {
+	typeFlags: tid( 3, 1, WEAPON, 16 ),
+	durability: 30,
+	quantity: 1,
+	tooltip: { fields: { itemParam5_2ac: 0x23 } }
+};
 // Armour family 1 (TID3 1), head piece (index 1, socket 0).
 const helm = { typeFlags: tid( 3, 1, 1, 1 ), durability: 30, quantity: 1 };
 
@@ -81,10 +89,24 @@ const GATES = [
 	],
 	[ "bare hand", press( { weaponKinds: [ SWORD, SWORD ] } ), caster(), caster( {}, { 6: sword } ), 0x300d ],
 	[
-		"fortress weapon",
+		"fortress weapon, battle manager",
 		press( { weaponKinds: [ 16, SWORD ] } ),
-		caster( {}, { 6: { ...sword, typeFlags: tid( 3, 1, WEAPON, 16 ) } } ),
-		caster( {}, { 6: sword } ),
+		caster( { fortressRole: 0x04 }, { 6: hammer } ),
+		caster( { fortressRole: 0x01 }, { 6: hammer } ),
+		0x3047
+	],
+	[
+		"fortress weapon, no guild",
+		press( { weaponKinds: [ 16, SWORD ] } ),
+		caster( {}, { 6: hammer } ),
+		caster( { fortressRole: 0x20 }, { 6: hammer } ),
+		0x3047
+	],
+	[
+		"fortress weapon, unknown mask",
+		press( { weaponKinds: [ 16, SWORD ] } ),
+		caster( { fortressRole: 0x02 }, { 6: { ...hammer, tooltip: undefined } } ),
+		caster( { fortressRole: 0x02 }, { 6: hammer } ),
 		0x3047
 	],
 	[

@@ -3,8 +3,10 @@
 
 mercenary_target.go - guild soldiers acquire enemies through their owner
 
-Selector 6 (546CA0) chooses the nearest eligible object inside the authored
-sight range. Players must also pass their owner's world-context predicate.
+Selector 6 chooses the nearest eligible object inside the authored
+sight range. Players must also pass their owner's world-context predicate:
+the open-world relation, or in a Battle Arena world that world's side test
+(a soldier there takes opponents, never teammates).
 
 ===========================================================================
 */
@@ -36,11 +38,17 @@ func (rt *Runtime) acquireMercenaryTarget(step petCombatStep) {
 	if step.ref.TidWord>>11 != domain.MercenaryBand || step.state.combat != nil {
 		return
 	}
-	at := step.state.follower.Position(step.nowMs)
+	at := step.state.mover.AnyFollower().Position(step.nowMs)
 	best, gid := uint32(mercenarySightRange), uint32(0)
 	admit := func(target uint32, pose simulation.Spawn) {
-		// 546D76 stores float32 before the inclusive sight test at 546D90.
-		// Only an existing selection uses the strict integer-best test (546E02).
+		// A target a fight just yielded on sits out its cooldown
+		// (petrecovery.go): re-acquiring it on the next tick would send
+		// the soldier straight back to the wall it could not pass.
+		if target == step.state.stallTarget && step.nowMs < step.state.stallUntilMs {
+			return
+		}
+		// Natively the distance is stored as float32 before the inclusive sight test.
+		// Only an existing selection uses the strict integer-best test.
 		distance := float64(float32(areaDistance(at, pose)))
 		if distance > mercenarySightRange || gid != 0 && distance >= float64(best) {
 			return
@@ -53,14 +61,20 @@ func (rt *Runtime) acquireMercenaryTarget(step petCombatStep) {
 		}
 	}
 	world := domain.CharacterWorldInstance(step.snapshot)
+	// An arena world's context controller answers the owner's relation with
+	// the side test alone: no begin, aggression or level test.
+	arena := rt.battleArena != nil && battleArenaWorld(step.snapshot)
 	for _, present := range rt.PopulationPlayers(step.key.division, step.nowMs) {
 		if present.World != world || !samePlaneAdjacent(at, present.Spawn) {
 			continue
 		}
 		target := rt.findCharacterByGid(step.key.division, present.GID)
 		snapshot := rt.characterSnapshot(step.key.division, target)
-		if snapshot == nil || snapshot.DeletePending ||
-			!rt.worldPlayerEnemy(step.key.division, step.snapshot, snapshot) {
+		if snapshot == nil || snapshot.DeletePending {
+			continue
+		}
+		if arena && !rt.battleArenaHostile(step.key.division, step.snapshot, snapshot) ||
+			!arena && !rt.worldPlayerEnemy(step.key.division, step.snapshot, snapshot) {
 			continue
 		}
 		if enterworld.CharacterAlive(snapshot) && mercenaryBodyVisible(snapshot.NativeBodyStatus) {
@@ -75,7 +89,7 @@ func (rt *Runtime) acquireMercenaryTarget(step petCombatStep) {
 	}
 	if gid != 0 {
 		step.state.combat = &petCombatIntent{target: gid, nextAttackMs: step.nowMs}
-		// Entering BATTLE is a state change (53FF30).
+		// Entering BATTLE is a state change.
 		resetPetStuck(step.state)
 	}
 }
@@ -84,7 +98,7 @@ func (rt *Runtime) acquireMercenaryTarget(step petCombatStep) {
 ================
 mercenaryBodyVisible
 
-5299E0: guild soldiers have no monster-only hidden-target tactics override.
+Natively guild soldiers have no monster-only hidden-target tactics override.
 ================
 */
 func mercenaryBodyVisible(body uint8) bool {

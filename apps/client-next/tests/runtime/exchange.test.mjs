@@ -15,6 +15,9 @@ import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
 
 const exchange = await import( "../../src/engine/foundation/gameplay/exchange.ts" );
+const { createInventory } = await import(
+	"../../src/engine/runtime/simulation/worker/session/world/gameplay/inventory/inventory.ts"
+);
 
 // ITEM_ETC_HP_POTION_01 (etc band, one u16 count).
 const POTION = 3630;
@@ -33,11 +36,13 @@ test("the window opens, fills both sides and swaps in slot order", () => {
 	assert.equal( state.open, true );
 	assert.equal( state.partner, 0x30d41 );
 	// Own list: [owner][count][bag slot][exchange slot][CSOItem: ref, u16 count].
+	// The reader is the local player 0x30d40 (75B690 reads a list by its
+	// owner against the local gid, not against the remembered partner).
 	const own = frame( 0x3569, [ ...u32( 0x30d40 ), 1, 20, 0, ...u32( POTION ), 5, 0 ] );
-	state = defined( exchange.exchangeFrame( state, own, refs ) ).state;
+	state = defined( exchange.exchangeFrame( state, own, refs, new Map(), 0x30d40 ) ).state;
 	assert.deepEqual( state.own.map( r => [ r.slot, r.bagSlot, r.item.quantity ] ), [ [ 0, 20, 5 ] ] );
 	const theirs = frame( 0x3569, [ ...u32( 0x30d41 ), 2, 3, ...u32( POTION ), 2, 0, 1, ...u32( POTION ), 7, 0 ] );
-	state = defined( exchange.exchangeFrame( state, theirs, refs ) ).state;
+	state = defined( exchange.exchangeFrame( state, theirs, refs, new Map(), 0x30d40 ) ).state;
 	assert.deepEqual( state.theirs.map( r => r.slot ), [ 3, 1 ] );
 	state = defined( exchange.exchangeFrame( state, frame( 0x30bb, [ 2, ...u32( 1000 ) ] ), refs ) ).state;
 	assert.equal( state.theirGold, 1000 );
@@ -51,12 +56,94 @@ test("the window opens, fills both sides and swaps in slot order", () => {
 
 	const swapped = defined( exchange.exchangeFrame( state, frame( 0x3272, [] ), refs ) );
 	assert.equal( swapped.state.open, false );
+	assert.deepEqual( swapped.message, {
+		key: "UIIT_MSG_STGRERR_ITEM_EXCHANGE_SUCCEED",
+		value: 0,
+		notificationBanner: true,
+		bannerOnly: true
+	} );
 	const bag = new Map( [ [ 13, { slot: 13 } ], [ 20, { slot: 20 } ] ] );
 	const next = exchange.applyExchangeSwap( /** @type {any} */ (bag), defined( swapped.swap ), 13, 45 );
 	// Slot 1's item lands first (slot 14), slot 3's next (15), then 20 empties.
 	assert.deepEqual( [ ...next.keys() ].sort( ( a, b ) => a - b ), [ 13, 14, 15 ] );
 	assert.equal( next.get( 14 )?.quantity, 7 );
 	assert.equal( next.get( 15 )?.quantity, 2 );
+});
+
+test("both captured 0x3569 payloads decode against the local gid (#4113)", () => {
+	// The two live captures of #4113: character 897 (gid 100897) offers
+	// one item. Keyed on the remembered partner, the old reader ate the
+	// slot byte (0) as a bag slot and refused the item's RefObjID low
+	// byte (0x0f, then 0x10) as an exchange slot, ending the session.
+	// Keyed on the local gid as native (75B690), both carry slot 0.
+	// 6927 is an attribute stone (3.3.11.2); 4112 a spear (3.1.6.4).
+	const captured = new Map( [ ...refs, [ 6927, 0x15ec ], [ 4112, 0x232c ] ] );
+	const viewer = 0x30d99;
+	const first = frame( 0x3569, [
+		0xe1,
+		0x8a,
+		0x01,
+		0x00,
+		0x01,
+		0x00,
+		0x0f,
+		0x1b,
+		0x00,
+		0x00,
+		0xc7,
+		0x00,
+		0x00
+	] );
+	const folded = defined( exchange.exchangeFrame( exchange.emptyExchange(), first, captured, new Map(), viewer ) );
+	assert.deepEqual(
+		folded.state.theirs.map( r => [ r.slot, r.item.refObjId, r.item.quantity ] ),
+		[ [ 0, 6927, 199 ] ]
+	);
+	// The second capture is elided in the issue after the spear's
+	// durability: the fold passes the slot byte and reaches the item
+	// body, failing only on the bytes the issue does not carry.
+	const second = frame( 0x3569, [
+		0xe1,
+		0x8a,
+		0x01,
+		0x00,
+		0x01,
+		0x00,
+		0x10,
+		0x10,
+		0x00,
+		0x00,
+		0x0c,
+		0x17,
+		0x9e,
+		0x94,
+		0x66,
+		0x02,
+		0x00,
+		0x00,
+		0x00,
+		0xe8,
+		0x00,
+		0x00,
+		0x00
+	] );
+	assert.throws(
+		() => exchange.exchangeFrame( exchange.emptyExchange(), second, captured, new Map(), viewer ),
+		/Truncated inventory item/
+	);
+});
+
+test("a successful exchange raises its line once, through the inventory owner (765260)", () => {
+	const inventory = createInventory( () => {} );
+	inventory.bootstrap( {} );
+	assert.equal( inventory.exchangeReceive( frame( 0x3272, [] ) ), 0 );
+	assert.deepEqual( inventory.takeExchangeNotice(), {
+		key: "UIIT_MSG_STGRERR_ITEM_EXCHANGE_SUCCEED",
+		value: 0,
+		notificationBanner: true,
+		bannerOnly: true
+	} );
+	assert.equal( inventory.takeExchangeNotice(), null );
 });
 
 test("refusals and failures carry their category-1 codes", () => {
@@ -71,6 +158,31 @@ test("refusals and failures carry their category-1 codes", () => {
 	assert.deepEqual( [ request.opcode, ...request.payload ], [ 0x7237, ...u32( 0x30d41 ) ] );
 	const gold = exchange.exchangeRequest( open, { kind: "exchange-gold", amount: 1000 } );
 	assert.deepEqual( [ ...gold.payload ], [ 0x0d, ...u32( 1000 ) ] );
+});
+
+test("trade gold past the u32 range travels wide only on a SRO_WIDE_TRADE_GOLD shard (#4264)", () => {
+	const open = { ...exchange.emptyExchange(), open: true, partner: 9 };
+	const u64 = ( /** @type {number} */ v ) => {
+		const bytes = new Uint8Array( 8 );
+		new DataView( bytes.buffer ).setBigUint64( 0, BigInt( v ), true );
+		return [ ...bytes ];
+	};
+	// Off (the native default): the bound fits, and anything past it is refused.
+	const bound = exchange.exchangeRequest( open, { kind: "exchange-gold", amount: 0xffffffff } );
+	assert.deepEqual( [ ...bound.payload ], [ 0x0d, ...u32( 0xffffffff ) ] );
+	assert.throws( () => exchange.exchangeRequest( open, { kind: "exchange-gold", amount: 5000000000 } ) );
+	// On: a wide amount is nine bytes, a narrow one stays five.
+	const wide = exchange.exchangeRequest( open, { kind: "exchange-gold", amount: 5000000000 }, true );
+	assert.deepEqual( [ ...wide.payload ], [ 0x0d, ...u64( 5000000000 ) ] );
+	const narrow = exchange.exchangeRequest( open, { kind: "exchange-gold", amount: 1000 }, true );
+	assert.deepEqual( [ ...narrow.payload ], [ 0x0d, ...u32( 1000 ) ] );
+	// The partner's 0x30BB and our own 0x0D echo read either width.
+	const theirs = defined( exchange.exchangeFrame( open, frame( 0x30bb, [ 2, ...u64( 5000000000 ) ] ), refs ) );
+	assert.equal( theirs.state.theirGold, 5000000000 );
+	const ours = defined( exchange.exchangeFrame( open, frame( 0xb06d, [ 1, 0x0d, ...u64( 5000000000 ) ] ), refs ) );
+	assert.equal( ours.state.ownGold, 5000000000 );
+	assert.equal( exchange.exchangeFrame( open, frame( 0x30bb, [ 2, 1, 2, 3 ] ), refs ), null );
+	assert.throws( () => exchange.exchangeFrame( open, frame( 0xb06d, [ 1, 0x0d, 1, 2, 3 ] ), refs ) );
 });
 
 test("the exchange window's opening is reported once, to open the inventory tab (69FBB0)", async () => {
@@ -89,4 +201,50 @@ test("the exchange window's opening is reported once, to open the inventory tab 
 		false,
 		true
 	] );
+});
+
+test("an opening warns only for a partner outside the friend, guild and union lists (v1.696 afb980)", () => {
+	const circle = {
+		partnerName: "Stranger",
+		partnerGuild: "Wolves",
+		friends: [ "Ally" ],
+		guildMembers: [ "Mate" ],
+		unionGuilds: [ "Bears" ]
+	};
+	assert.deepEqual( exchange.exchangeOpenWarning( circle ), {
+		key: "UIIT_MSG_EXCHANGE_DECEPTION_COMPARE",
+		value: 0
+	} );
+	assert.equal( exchange.exchangeOpenWarning( { ...circle, partnerName: "Ally" } ), null, "a friend" );
+	assert.equal( exchange.exchangeOpenWarning( { ...circle, partnerName: "Mate" } ), null, "a guild member" );
+	assert.equal( exchange.exchangeOpenWarning( { ...circle, partnerGuild: "Bears" } ), null, "a union guild" );
+	// A guildless partner never matches the union by an empty name.
+	assert.notEqual(
+		exchange.exchangeOpenWarning( { ...circle, partnerGuild: "", unionGuilds: [ "" ] } ),
+		null
+	);
+});
+
+test("the first Confirm reaffirms once, before the partner locks (v1.696 afbb00)", () => {
+	const inventory = createInventory( () => {} );
+	inventory.bootstrap( {} );
+	const reaffirm = { key: "UIIT_MSG_EXCHANGE_DECEPTION_REAFFIRM", value: 0 };
+	const open = () => inventory.exchangeReceive( frame( 0x3219, u32( 0x30d41 ) ) );
+	open();
+	inventory.exchangeCommand( { kind: "exchange-confirm" } );
+	assert.deepEqual( inventory.takeExchangeNotice(), reaffirm );
+	// A second press before the lock answer prints nothing more.
+	inventory.exchangeCommand( { kind: "exchange-confirm" } );
+	assert.equal( inventory.takeExchangeNotice(), null );
+	// A new window clears the flag; the partner locked first: no line.
+	inventory.exchangeReceive( frame( 0x3457, [ 1 ] ) );
+	open();
+	inventory.exchangeReceive( frame( 0x37cf, [] ) );
+	inventory.exchangeCommand( { kind: "exchange-confirm" } );
+	assert.equal( inventory.takeExchangeNotice(), null );
+	// The next window warns again.
+	inventory.exchangeReceive( frame( 0x3457, [ 1 ] ) );
+	open();
+	inventory.exchangeCommand( { kind: "exchange-confirm" } );
+	assert.deepEqual( inventory.takeExchangeNotice(), reaffirm );
 });

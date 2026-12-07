@@ -3,7 +3,7 @@
 
 cosformation.go - native owner FOLLOW state on the existing COS mover
 
-Owner sessions own CPositioner slots. Child sessions own the AI cadence and
+Owner sessions own the reference server's formation slots. Child sessions own the AI cadence and
 remembered slot; the canonical companion owns its movement parameter source.
 
 ===========================================================================
@@ -25,7 +25,7 @@ const cosFollowIntervalMs = 100
 releasePetFormation
 
 Leaving FOLLOW, dying, dismissal and session retirement share the reservation
-owner. The remembered index survives a release, as at 5554B0.
+owner. The remembered index survives a release, as in the reference server.
 ================
 */
 func (rt *Runtime) releasePetFormation(key petOwnerKey, state *petSession) {
@@ -45,8 +45,8 @@ func (rt *Runtime) releasePetFormation(key petOwnerKey, state *petSession) {
 ================
 advanceOwnerFormation
 
-55A930 arms timer 0 on FOLLOW entry. 55A960 gates the callback at 100 ms;
-549F80 checks timer 3 separately. Keep the existing native timer arithmetic.
+The reference server arms timer 0 on FOLLOW entry and gates the callback at 100 ms;
+its formation follow checks timer 3 separately. Keep the existing native timer arithmetic.
 ================
 */
 func (rt *Runtime) advanceOwnerFormation(step petCombatStep) []simulation.Frame {
@@ -75,10 +75,13 @@ func (rt *Runtime) advanceOwnerFormation(step petCombatStep) []simulation.Frame 
 	if owner == nil {
 		return nil
 	}
-	world := rt.Worlds.Snapshot(simulation.WorldKey(step.key.division, step.snapshot.Name), func() simulation.WorldState {
-		return simulation.SeedWorldState(step.snapshot)
-	})
-	from, target := state.follower.Position(step.nowMs), world.LiveSpawnAt(step.nowMs)
+	var world simulation.WorldState
+	if step.ownerWorld != nil {
+		world = *step.ownerWorld
+	} else {
+		world = rt.liveWorld(simulation.WorldKey(step.key.division, step.snapshot.Name), step.snapshot, step.nowMs)
+	}
+	from, target := state.mover.AnyFollower().Position(step.nowMs), world.LiveSpawnAt(step.nowMs)
 	distance := monster.NativeOwnerFollowDistance(monster.Pose{RegionID: from.RegionID, X: from.X, Z: from.Z}, monster.Pose{RegionID: target.RegionID, X: target.X, Z: target.Z})
 	var frames []simulation.Frame
 	if distance > monster.OwnerFollowDistance && monster.FollowLocationCompatible(from.RegionID, target.RegionID) {
@@ -94,7 +97,7 @@ func (rt *Runtime) advanceOwnerFormation(step petCombatStep) []simulation.Frame 
 		}
 	}
 	relocated := false
-	frames = append(frames, state.follower.FollowFormation(simulation.PetFormationStep{
+	frames = append(frames, state.mover.AnyFollower().FollowFormation(simulation.PetFormationStep{
 		Relocated: &relocated, Owner: world, Slots: &owner.formationSlots, Slot: &state.formationSlot,
 		BodyRadius: float32(uint16(step.ref.Parameters.BodyRadius)), Speed: rt.cosPacedRun(step.ref, step.run), Now: step.nowMs,
 		Surface: rt.CompanionSurfaceHeight, Constrain: step.constraint,
@@ -109,7 +112,7 @@ func (rt *Runtime) advanceOwnerFormation(step petCombatStep) []simulation.Frame 
 ================
 setCompanionFollowSpeed
 
-548A30 compares projected authored speed before installing source zero. The
+The reference server compares projected authored speed before installing source zero. The
 existing parameter owner retains status factors and feeds late peer spawns.
 ================
 */
@@ -127,7 +130,7 @@ func (rt *Runtime) setCompanionFollowSpeed(step petCombatStep, factor float32) [
 		step.pet.FollowRunFactor, step.pet.FollowRunSet = factor, true
 		block := rt.cosAbnormal(step.key.division, step.snapshot.Name, pet.GID)
 		walk, run := rt.cosMovementSpeeds(step.ref, pet, block)
-		step.state.follower.SetMovementSpeeds(walk, run, step.nowMs)
+		step.state.mover.AnyFollower().SetMovementSpeeds(walk, run, step.nowMs)
 		frames = []simulation.Frame{{Opcode: movementSpeedOpcode, Payload: wire.NewWriter(movementSpeedBytes).U32(pet.GID).F32(walk).F32(run).Payload()}}
 		step.state.public = append(step.state.public, wire.Frame{Opcode: frames[0].Opcode, Payload: frames[0].Payload})
 	})
@@ -138,7 +141,7 @@ func (rt *Runtime) setCompanionFollowSpeed(step petCombatStep, factor float32) [
 ================
 advanceCompanionBattleFollowTimer
 
-559FB0 arms the movement callback timer on BATTLE entry. Retain that slot
+The reference server arms the movement callback timer on BATTLE entry. Retain that slot
 across FOLLOW re-entry instead of replacing the native timer bank.
 ================
 */

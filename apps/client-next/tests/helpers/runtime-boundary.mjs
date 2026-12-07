@@ -30,6 +30,24 @@ export const factories = {
 	"bug-report": "createBugReport",
 	"build-info": "createBuildInfo"
 };
+/*
+================
+plainExports
+
+Plain functions the composition imports beside an owner's factory
+(bug-report's diagnosticActors shapes a report's actor rows from the
+presented entities). The boundary stands each one in returning its
+empty-world value: the fakes present no entities, so a report composed
+here carries no actor rows. A suite that needs real rows drives the
+real function instead (bug-report-actors.test.mjs).
+================
+*/
+const plainExports = {
+	"bug-report": [ "diagnosticActors", "diagnosticCompanions" ],
+	// releaseNotice's empty-world value is its "none": no newer page is
+	// served and the server does not refuse this one.
+	release: [ [ "releaseNotice", '"none"' ] ]
+};
 const compiled = await build( {
 	entryPoints: [ "src/engine/runtime/runtime.ts" ],
 	bundle: true,
@@ -63,7 +81,13 @@ setup
 				args => ({
 					contents: `export function ${factories[args.path]}( ...args ) {
 ( globalThis.__runtimeCalls ??= [] ).push( { owner: ${JSON.stringify( args.path )}, args } );
-return globalThis.__runtimeOwners[${JSON.stringify( args.path )}];}`
+return globalThis.__runtimeOwners[${JSON.stringify( args.path )}];}` +
+						(plainExports[args.path] ?? []).map(
+							entry => {
+								const [name, value] = Array.isArray( entry ) ? entry : [ entry, "[]" ];
+								return `\nexport function ${name}() { return ${value}; }`;
+							}
+						).join( "" )
 				})
 			);
 		}
@@ -120,7 +144,11 @@ dispose
 	} );
 	owners.renderer.setCharacterPreview = () => {};
 	owners.renderer.setSelectionDecal = () => {};
-	Object.assign( owners.characters, { frameWork() {} } );
+	// The frame hands the free-fly arm its keys before each world step.
+	owners.world.setFreeCameraKeys = () => {};
+	// Each polled session state hands the fortress banners their crest source;
+	// each frame's audio asks for the effect catalogue (none loaded here).
+	Object.assign( owners.characters, { frameWork() {}, crestSource() {}, effectCatalog: () => null } );
 	Object.assign( owners.platform, {
 		report: value => reports.push( value ),
 		runningEntry: () => null,
@@ -131,6 +159,10 @@ setMovementDump
 		*/
 		setMovementDump() {},
 		setAssetDump() {},
+		// No entered-character mark in the harness (#5496): a restore
+		// here is offered character select, never a resume.
+		tabCharacter: () => undefined,
+		saveTabCharacter() {},
 		setKeepAwake() {},
 		visibilityReturned: () => false,
 		connectionReturned: () => false,
@@ -148,6 +180,8 @@ presentUpdate
 		camera: () => ({ yaw: 0, pitch: 0, distance: 80 })
 	} );
 	Object.assign( owners.simulation, {
+		// Session commands land nowhere: the harness drives no title flow.
+		session() {},
 		// Never settles: these frames are driven by the fake RAF alone.
 		delivery: () => new Promise( () => {} ),
 		pollSession: () => null,
@@ -169,14 +203,31 @@ presentUpdate
 			at: 900
 		} ]
 	} );
-	owners.world.step = () => {};
+	Object.assign( owners.world, {
+		error: () => null,
+		reconnecting: () => false,
+		terminalFailure: () => undefined,
+		step: () => {},
+		pumpCameraScripts: () => {}
+	} );
 	owners.renderer.setWorldClock = () => {};
 	owners.renderer.setWeather = () => {};
-	owners.world.pumpCameraScripts = () => {};
+	// The frame hands the server's seasonal event groups on (#3288).
+	owners.renderer.setWorldLayers = () => {};
 	owners.frontend.step = () => ({ phase: "loading-title" });
-	owners.navigation.step = () => {};
+	Object.assign( owners.navigation, {
+		// No navigation published yet (navigation.ts view): the own-walk
+		// mover reads it every frame.
+		view: () => null,
+		error: () => null,
+		reconnecting: () => false,
+		terminalFailure: () => undefined,
+		step: () => {}
+	} );
 	owners.characters.previewReady = () => false;
 	owners.characters.dockReady = () => false;
+	// The diagnostics' shown-character count (characters.ts shownCharacters).
+	owners.characters.shownCharacters = () => 0;
 	owners.characters.entryReady = () => false;
 	owners.ui.entryReady = () => false;
 	owners.characters.profile = () => {};

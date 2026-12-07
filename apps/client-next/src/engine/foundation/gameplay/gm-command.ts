@@ -15,6 +15,8 @@ resolve.
 ===========================================================================
 */
 import type { WireFrame } from "@/engine/contracts/network";
+import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { JOB_WAR_REF } from "@/engine/foundation/gameplay/jobwar";
 
 const OP_GM_COMMAND = 0x75b6;
 const MAX_REFERENCE_ROWS = 65536;
@@ -28,6 +30,72 @@ const MAX_SILK_GRANT = 1_000_000;
 // speed. A bare /SETSPEED asks for normal speed. The server enforces the
 // same range (action/gmspeed.go).
 const GM_SET_SPEED = 0xf1;
+// The port's /SETBERSERK <character> <level> (GM test tooling, not native; action/hwan.go):
+// subcommand 0xF3, a u16-sized ANSI name and a u8 Blue Berserk level 0 to 6 (one digit). The
+// server sets the level for the life of the shard process and tells that character.
+const GM_SET_BERSERK = 0xf3;
+// The port's /SETGAUGE <character> <balls 0-5> (GM test tooling, not native; action/hwan.go):
+// subcommand 0xF4, a u16-sized ANSI name and a u8 count of Berserk gauge balls.
+const GM_SET_GAUGE = 0xf4;
+// The port's moderation commands (not native; the server's
+// gmcommand/moderation.go). Each frame is the subcommand and a u16-sized
+// ANSI name. /MUTE <character> <minutes> <clause> <reason...> adds a u16
+// minutes, a u16-sized clause id and a u16-sized UTF-8 reason;
+// /SHADOWMUTE <character> [note...] adds a u16-sized UTF-8 note. The
+// original client knows /BLOCKLOGOUT and /ALLOWLOGOUT but sends nothing
+// for them (no arm in 509CF0), so the port picks 0xF9 and 0xFA.
+// /TRADEBLOCK is /MUTE's twin for the trade sanction (#5746), behind
+// the same server switch; 0xF5..0xFE is full, so the pair takes
+// 0xEE/0xEF: the port's private band extends down from 0xF0, and no
+// client composes a native frame at either byte.
+const GM_CHAT_MUTE = 0xf5;
+const GM_CHAT_UNMUTE = 0xf6;
+const GM_SHADOW_MUTE = 0xf7;
+const GM_SHADOW_UNMUTE = 0xf8;
+const GM_BLOCK_LOGOUT = 0xf9;
+const GM_ALLOW_LOGOUT = 0xfa;
+const GM_TRADE_BLOCK = 0xee;
+const GM_TRADE_UNBLOCK = 0xef;
+const MAX_MUTE_MINUTES = 0xffff;
+const MAX_MODERATION_TEXT_BYTES = 1024;
+// The port's /NOTICE <text...> (GM tooling, not native; always on, for a
+// GM whose staff grant carries the notice box): subcommand 0xFB and a
+// u16-sized UTF-8 text the server shows in every player's notice banner.
+// The original client has no notice word. The byte bound is the server
+// decoder's; the banner's 100-character limit is the server's to answer,
+// so the GM reads why a long notice was refused.
+const GM_NOTICE = 0xfb;
+const MAX_NOTICE_TEXT_BYTES = 400;
+// The port's /WEATHER clear|rain|snow [amount] [minutes] (GM tooling, not
+// native; behind the server's SRO_GM_WEATHER, for a GM whose staff grant
+// carries world control):
+// subcommand 0xFC, u8 kind (the 0x3BDE kinds), u8 amount and u16 minutes,
+// zero for either meaning the server's default. The bounds are the
+// server's (action/weather.go); the reply is the moderation text reply.
+const GM_WEATHER = 0xfc;
+// The port's /NAMEPLATE ON|OFF (GM tooling, not native; owner 2026-11-28):
+// subcommand 0xFD and a u8 switch, 1 on and 0 off, the glow every player
+// sees around the GM's own name (staff-nameplate.ts). The reply is the
+// moderation text reply.
+const GM_NAMEPLATE = 0xfd;
+const GM_NAMEPLATE_SWITCH = { ON: 1, OFF: 0 } as const;
+// The port's /HONOR eval | <name> [points] (GM tooling for the port-only
+// Activity Honor, SRO_ACTIVITY_HONOR): subcommand 0xFE and the u16-sized
+// rejoined tail, printable ASCII within the server decoder's bound. The
+// server parses the words; the reply is the moderation text reply.
+const GM_HONOR = 0xfe;
+const MAX_HONOR_TEXT_BYTES = 160;
+const GM_WEATHER_KINDS = { CLEAR: 1, RAIN: 2, SNOW: 3 } as const;
+const GM_WEATHER_MAX_AMOUNT = 255;
+const GM_WEATHER_MAX_MINUTES = 120;
+// The port's /FORGE <CODENAME> [key=value ...] and /FORGE help <CODENAME>
+// (GM tooling, not native; the server's SRO_GM_ITEM_FORGE, off unless a
+// shard enables it): subcommand 0xF2 and a u16-sized ANSI string carrying
+// the rejoined typed tail. The server derives the legal keys per item
+// and validates every one; the composer only bounds the text the way
+// the server's decoder does (printable ASCII, at most 1024 bytes).
+const GM_FORGE = 0xf2;
+const MAX_FORGE_TEXT_BYTES = 1024;
 const GM_SPEED_NORMAL_PERCENT = 100;
 const GM_SPEED_MIN_PERCENT = 10;
 const GM_SPEED_MAX_PERCENT = 1000;
@@ -92,6 +160,9 @@ export interface GmReply {
 	readonly text?: string;
 	readonly key?: string;
 	readonly console: boolean;
+	// The server accepted a port /WEATHER (event-environment.ts
+	// releaseDebugWeather).
+	readonly weatherSet?: true;
 }
 
 /*
@@ -321,7 +392,7 @@ export function gmReply( p: Uint8Array ): GmReply | null {
 	const code = p[1]!;
 	const string = ( failure = false ) => {
 		if ( p.length < 4 ) throw Error( "Truncated GM reply string" );
-		const size = new DataView( p.buffer, p.byteOffset, p.byteLength ).getUint16( 2, true );
+		const size = viewOf( p ).getUint16( 2, true );
 		if ( p.length !== 4 + size + Number( failure ) ) throw Error( "Invalid GM reply string length" );
 		return new TextDecoder( "utf-8", { fatal: true } ).decode( p.subarray( 4, 4 + size ) );
 	};
@@ -338,8 +409,26 @@ export function gmReply( p: Uint8Array ): GmReply | null {
 			return { console: true, text: "Failed. -> silk grant refused" };
 		}
 		if ( p.length !== 6 ) throw Error( "Invalid GM silk reply" );
-		const balance = new DataView( p.buffer, p.byteOffset, p.byteLength ).getUint32( 2, true );
+		const balance = viewOf( p ).getUint32( 2, true );
 		return { console: true, text: "-> silk granted, balance " + balance };
+	}
+	if ( code === GM_SET_GAUGE ) {
+		// The port's /SETGAUGE answer: the balls now in the gauge, or a refusal.
+		if ( result === 2 ) {
+			if ( p.length !== 2 ) throw Error( "Trailing GM gauge refusal bytes" );
+			return { console: true, text: "Failed. -> gauge change refused" };
+		}
+		if ( p.length !== 3 ) throw Error( "Invalid GM gauge reply" );
+		return { console: true, text: "-> berserk gauge set to " + p[2] };
+	}
+	if ( code === GM_SET_BERSERK ) {
+		// The port's /SETBERSERK answer: the level now in force, or a refusal.
+		if ( result === 2 ) {
+			if ( p.length !== 2 ) throw Error( "Trailing GM berserk refusal bytes" );
+			return { console: true, text: "Failed. -> berserk level change refused" };
+		}
+		if ( p.length !== 3 ) throw Error( "Invalid GM berserk reply" );
+		return { console: true, text: "-> berserk level set to " + p[2] };
 	}
 	if ( code === GM_SET_SPEED ) {
 		// The port's /SETSPEED answer: the percent now in force, or a refusal.
@@ -348,12 +437,33 @@ export function gmReply( p: Uint8Array ): GmReply | null {
 			return { console: true, text: "Failed. -> speed change refused" };
 		}
 		if ( p.length !== 4 ) throw Error( "Invalid GM speed reply" );
-		const percent = new DataView( p.buffer, p.byteOffset, p.byteLength ).getUint16( 2, true );
+		const percent = viewOf( p ).getUint16( 2, true );
 		return { console: true, text: "-> speed set to " + percent + "%" };
+	}
+	if (
+		(code >= GM_CHAT_MUTE && code <= GM_ALLOW_LOGOUT) || code === GM_NOTICE || code === GM_WEATHER ||
+		code === GM_NAMEPLATE || code === GM_HONOR || code === GM_TRADE_BLOCK || code === GM_TRADE_UNBLOCK
+	) {
+		// The port's moderation, notice, weather, nameplate and honor answers
+		// carry the server's text on both results (gmcommand/moderation.go,
+		// notice.go, admin.go, nameplate.go, honor.go), so the GM always reads why.
+		const text = (result === 1 ? "-> " : "Failed. -> ") + string();
+		return code === GM_WEATHER && result === 1 ?
+			{ console: true, text, weatherSet: true } :
+			{ console: true, text };
+	}
+	if ( code === GM_FORGE ) {
+		// The port's /FORGE answer: one guide line per ack (the forged
+		// item's line, or one line per key for /forge help), or a refusal.
+		if ( result === 2 ) {
+			if ( p.length !== 2 ) throw Error( "Trailing GM forge refusal bytes" );
+			return { console: true, text: "Failed. -> forge refused" };
+		}
+		return { console: true, text: "-> " + string() };
 	}
 	if ( result === 1 && code === 4 ) {
 		if ( p.length !== 14 ) throw Error( "Invalid GM world status" );
-		const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
+		const v = viewOf( p );
 		return {
 			console: false,
 			text: `Player:${v.getInt32( 2, true )}, NPC_Mob:${v.getInt32( 6, true )}, DroppedItem:${
@@ -399,6 +509,173 @@ function sizedNameFrame( subcommand: number, text: string ): WireFrame {
 
 /*
 ================
+sizedText
+
+The u16 length and UTF-8 bytes of a moderation clause, reason or note.
+================
+*/
+function sizedText( text: string ): Uint8Array {
+	const bytes = new TextEncoder().encode( text );
+	const out = new Uint8Array( 2 + bytes.length );
+	new DataView( out.buffer ).setUint16( 0, bytes.length, true );
+	out.set( bytes, 2 );
+	return out;
+}
+
+/*
+================
+moderationFrame
+
+The port's moderation commands, typed in any case. undefined when the
+line is not one of them; null when it is but its arguments are wrong, so
+nothing is sent. The server applies the mute book's own rules (duration,
+clause, reason length) and answers with the reason it refused.
+================
+*/
+function moderationFrame( tokens: string[] ): WireFrame | null | undefined {
+	const word = tokens[0]?.toUpperCase() ?? "";
+	const subcommand = ({
+		"/MUTE": GM_CHAT_MUTE,
+		"/UNMUTE": GM_CHAT_UNMUTE,
+		"/SHADOWMUTE": GM_SHADOW_MUTE,
+		"/UNSHADOWMUTE": GM_SHADOW_UNMUTE,
+		"/BLOCKLOGOUT": GM_BLOCK_LOGOUT,
+		"/ALLOWLOGOUT": GM_ALLOW_LOGOUT,
+		"/TRADEBLOCK": GM_TRADE_BLOCK,
+		"/UNTRADEBLOCK": GM_TRADE_UNBLOCK
+	} as Record<string, number>)[word];
+	if ( subcommand === undefined ) return undefined;
+	const target = tokens[1] ?? "";
+	if ( !target ) return null;
+	if ( subcommand === GM_CHAT_MUTE || subcommand === GM_TRADE_BLOCK ) {
+		if ( tokens.length < 5 || !/^[0-9]+$/.test( tokens[2]! ) ) return null;
+		const minutes = Number( tokens[2] );
+		if ( minutes < 1 || minutes > MAX_MUTE_MINUTES ) return null;
+		const clause = sizedText( tokens[3]! ), reason = sizedText( tokens.slice( 4 ).join( " " ) );
+		if ( reason.length - 2 > MAX_MODERATION_TEXT_BYTES || clause.length - 2 >= MAX_GM_NAME_BYTES ) return null;
+		const name = sizedNameFrame( subcommand, target ).payload;
+		const payload = new Uint8Array( name.length + 2 + clause.length + reason.length );
+		payload.set( name );
+		new DataView( payload.buffer ).setUint16( name.length, minutes, true );
+		payload.set( clause, name.length + 2 );
+		payload.set( reason, name.length + 2 + clause.length );
+		return { opcode: OP_GM_COMMAND, payload };
+	}
+	if ( subcommand === GM_SHADOW_MUTE ) {
+		const note = sizedText( tokens.slice( 2 ).join( " " ) );
+		if ( note.length - 2 > MAX_MODERATION_TEXT_BYTES ) return null;
+		const name = sizedNameFrame( subcommand, target ).payload;
+		const payload = new Uint8Array( name.length + note.length );
+		payload.set( name );
+		payload.set( note, name.length );
+		return { opcode: OP_GM_COMMAND, payload };
+	}
+	return tokens.length === 2 ? sizedNameFrame( subcommand, target ) : null;
+}
+
+// The port's /HWANARENA <ch|eu> (GM test tooling, not native): the same warp /warp sends (GM
+// subcommand 16) to where the Army / Military Test trial's player lands, so a GM can check that the new
+// arena is reachable and walkable. The points mirror the server's arena table (quest/hwan_arena.go, the
+// trials' entry); the server still validates the destination against the terrain and the GM privilege.
+const HWAN_ARENA_WARPS = {
+	ch: [ 22966, 1043, 52, 1087 ],
+	eu: [ 22454, 1195, 91, 653 ]
+} as const;
+
+/*
+================
+warpFrame
+
+The coordinate warp /warp sends: u8 16, u16 region, float32 XYZ, u16 heading; null for a
+value the wire cannot carry.
+================
+*/
+function warpFrame( region: number, x: number, y: number, z: number, heading: number ): WireFrame | null {
+	if (
+		!Number.isInteger( region ) || region <= 0 || region > 65535 ||
+		![ x, y, z ].every( v => Number.isFinite( v ) && Number.isFinite( Math.fround( v ) ) ) ||
+		!Number.isInteger( heading ) || heading < 0 || heading > 65535
+	) return null;
+	const payload = new Uint8Array( 17 ), v = new DataView( payload.buffer );
+	payload[0] = 16;
+	v.setUint16( 1, region, true );
+	v.setFloat32( 3, x, true );
+	v.setFloat32( 7, y, true );
+	v.setFloat32( 11, z, true );
+	v.setUint16( 15, heading, true );
+	return { opcode: OP_GM_COMMAND, payload };
+}
+
+// Job war (port-only, not native): the GM console rides /LOADMONSTER of the
+// Behemoth's reference, the operation in the type byte and its value in the
+// count byte (the server's jobwar_gm.go owns the table).
+const JOB_WAR_MAX_VALUE = 255;
+const JOB_WAR_OPS = {
+	start: 1,
+	here: 2,
+	stop: 3,
+	heal: 4,
+	"aoe on": 5,
+	"aoe off": 6,
+	status: 7,
+	mark: 8,
+	reload: 9,
+	"record on": 10,
+	"record off": 11,
+	ferry: 12,
+	"immune on": 13,
+	"immune off": 14,
+	who: 15,
+	settle: 16,
+	animal: 17
+} as const;
+// The tuning operations carry their value in the count byte.
+const JOB_WAR_TUNING = {
+	damage: 20,
+	heaps: 21,
+	qty: 22,
+	cooldown: 23,
+	radius: 24,
+	contribution: 25
+} as const;
+
+/*
+================
+jobWarFrame
+
+/JOBWAR start [route], here, stop, heal, aoe on|off, status, mark, reload,
+record on|off, ferry, immune on|off, who, settle, animal <0-4> (the next
+caravans' animal: 1 Behemoth, 2 Dark Lizard, 3 White Elephant,
+4 Rhinoceros, 0 drawn), or
+/JOBWAR tune damage|heaps|qty|cooldown|radius|contribution <0-255>.
+Anything else, or a value past a byte, is refused (null).
+================
+*/
+function jobWarFrame( tokens: readonly string[] ): WireFrame | null {
+	const rest = tokens.slice( 1 ).join( " " ).toLowerCase();
+	let op: number | undefined, value = 0;
+	const tuning = /^tune ([a-z]+) ([0-9]{1,3})$/.exec( rest ), start = /^start(?: ([0-9]{1,3}))?$/.exec( rest );
+	const animal = /^animal ([0-9]{1,3})$/.exec( rest );
+	if ( animal ) {
+		op = JOB_WAR_OPS.animal;
+		value = Number( animal[1] );
+	} else if ( tuning ) {
+		op = (JOB_WAR_TUNING as Readonly<Record<string, number>>)[tuning[1]!];
+		value = Number( tuning[2] );
+	} else if ( start ) {
+		op = JOB_WAR_OPS.start;
+		value = Number( start[1] ?? 0 );
+	} else {
+		op = (JOB_WAR_OPS as Readonly<Record<string, number>>)[rest];
+	}
+	if ( op === undefined || value > JOB_WAR_MAX_VALUE ) return null;
+	const payload = Uint8Array.of( 6, 0, 0, 0, 0, value, op );
+	new DataView( payload.buffer ).setUint32( 1, JOB_WAR_REF, true );
+	return { opcode: OP_GM_COMMAND, payload };
+}
+
+/*
+================
 gmRequest
 
 The verified name and scalar arms of 509CF0. monster resolves a typed
@@ -418,20 +695,19 @@ export function gmRequest(
 	if ( name === "/warp" ) {
 		if ( tokens.length !== 5 ) return null;
 		const [region, x, y, z] = tokens.slice( 1 ).map( Number );
-		if (
-			!Number.isInteger( region ) || region! <= 0 || region! > 65535 ||
-			![ x, y, z ].every( v => Number.isFinite( v ) && Number.isFinite( Math.fround( v! ) ) ) ||
-			!Number.isInteger( heading ) || heading < 0 || heading > 65535
-		) return null;
-		const payload = new Uint8Array( 17 ), v = new DataView( payload.buffer );
-		payload[0] = 16;
-		v.setUint16( 1, region!, true );
-		v.setFloat32( 3, x!, true );
-		v.setFloat32( 7, y!, true );
-		v.setFloat32( 11, z!, true );
-		v.setUint16( 15, heading, true );
-		return { opcode: OP_GM_COMMAND, payload };
+		return warpFrame( region!, x!, y!, z!, heading );
 	}
+	// Any case: the command is port-only. /HWANARENA ch (Army Test) or eu (Military Test).
+	if ( name?.toUpperCase() === "/HWANARENA" ) {
+		const point = tokens.length === 2 ?
+			(HWAN_ARENA_WARPS as Readonly<Record<string, readonly [number, number, number, number]>>)[
+				tokens[1]!.toLowerCase()
+			] :
+			undefined;
+		return point ? warpFrame( point[0], point[1], point[2], point[3], heading ) : null;
+	}
+	// Job war: rides /LOADMONSTER of the Behemoth's reference.
+	if ( name?.toUpperCase() === "/JOBWAR" ) return jobWarFrame( tokens );
 	// Port-only: dedicated dummy references exist only with SRO_GM_TRAINING_DUMMY on.
 	if ( name?.toUpperCase() === "/TRAININGDUMMY" && tokens.length <= 2 ) {
 		const level = tokens.length === 1 ? 1 : /^\d+$/.test( arg ?? "" ) ? Number( arg ) : 0;
@@ -504,6 +780,91 @@ export function gmRequest(
 		if ( percent < GM_SPEED_MIN_PERCENT || percent > GM_SPEED_MAX_PERCENT ) return null;
 		const payload = Uint8Array.of( GM_SET_SPEED, 0, 0 );
 		new DataView( payload.buffer ).setUint16( 1, percent, true );
+		return { opcode: OP_GM_COMMAND, payload };
+	}
+	// Any case: the command is port-only. /SETGAUGE <character> <balls 0-5>.
+	if ( name?.toUpperCase() === "/SETGAUGE" ) {
+		if ( tokens.length !== 3 || !/^[0-5]$/.test( tokens[2]! ) ) return null;
+		const bytes = new TextEncoder().encode( tokens[1]! );
+		if ( !bytes.length || bytes.length >= MAX_GM_NAME_BYTES ) throw Error( "Invalid GM name" );
+		const payload = new Uint8Array( 3 + bytes.length + 1 );
+		payload[0] = GM_SET_GAUGE;
+		new DataView( payload.buffer ).setUint16( 1, bytes.length, true );
+		payload.set( bytes, 3 );
+		payload[3 + bytes.length] = Number( tokens[2] );
+		return { opcode: OP_GM_COMMAND, payload };
+	}
+	// Any case: the command is port-only. /SETBERSERK <character> <level 0-6>.
+	if ( name?.toUpperCase() === "/SETBERSERK" ) {
+		if ( tokens.length !== 3 || !/^[0-6]$/.test( tokens[2]! ) ) return null;
+		const bytes = new TextEncoder().encode( tokens[1]! );
+		if ( !bytes.length || bytes.length >= MAX_GM_NAME_BYTES ) throw Error( "Invalid GM name" );
+		const payload = new Uint8Array( 3 + bytes.length + 1 );
+		payload[0] = GM_SET_BERSERK;
+		new DataView( payload.buffer ).setUint16( 1, bytes.length, true );
+		payload.set( bytes, 3 );
+		payload[3 + bytes.length] = Number( tokens[2] );
+		return { opcode: OP_GM_COMMAND, payload };
+	}
+	// Any case: the moderation commands are port-only.
+	const moderation = moderationFrame( tokens );
+	if ( moderation !== undefined ) return moderation;
+	// Any case: the command is port-only. The words are rejoined with one
+	// space, as the moderation reasons are. A bare /NOTICE still sends its
+	// empty text, so the GM reads the server's "type the notice text".
+	// Any case: the command is port-only. Only ON or OFF leaves.
+	if ( name?.toUpperCase() === "/NAMEPLATE" ) {
+		const on = (GM_NAMEPLATE_SWITCH as Readonly<Record<string, number>>)[arg.toUpperCase()];
+		if ( on === undefined || tokens.length !== 2 ) return null;
+		return { opcode: OP_GM_COMMAND, payload: Uint8Array.of( GM_NAMEPLATE, on ) };
+	}
+	// Any case: the command is port-only. The words are rejoined with one
+	// space; a tail outside the decoder's bounds never leaves.
+	if ( name?.toUpperCase() === "/HONOR" ) {
+		const tail = tokens.slice( 1 ).join( " " );
+		if ( !tail || !/^[ -~]+$/.test( tail ) ) return null;
+		const text = sizedText( tail );
+		if ( text.length - 2 > MAX_HONOR_TEXT_BYTES ) return null;
+		const payload = new Uint8Array( 1 + text.length );
+		payload[0] = GM_HONOR;
+		payload.set( text, 1 );
+		return { opcode: OP_GM_COMMAND, payload };
+	}
+	if ( name?.toUpperCase() === "/NOTICE" ) {
+		const text = sizedText( tokens.slice( 1 ).join( " " ) );
+		if ( text.length - 2 > MAX_NOTICE_TEXT_BYTES ) return null;
+		const payload = new Uint8Array( 1 + text.length );
+		payload[0] = GM_NOTICE;
+		payload.set( text, 1 );
+		return { opcode: OP_GM_COMMAND, payload };
+	}
+	// Any case: the command is port-only. A missing amount or minutes is
+	// zero, the server's default; a number outside the bounds never leaves.
+	if ( name?.toUpperCase() === "/WEATHER" ) {
+		const kind = (GM_WEATHER_KINDS as Readonly<Record<string, number>>)[arg.toUpperCase()];
+		if ( kind === undefined || tokens.length > 4 ) return null;
+		const numbers = tokens.slice( 2 ).map( token => /^[0-9]+$/.test( token ) ? Number( token ) : -1 );
+		const amount = numbers[0] ?? 0, minutes = numbers[1] ?? 0;
+		if ( amount < 0 || amount > GM_WEATHER_MAX_AMOUNT || minutes < 0 || minutes > GM_WEATHER_MAX_MINUTES ) {
+			return null;
+		}
+		const payload = Uint8Array.of( GM_WEATHER, kind, amount, 0, 0 );
+		new DataView( payload.buffer ).setUint16( 3, minutes, true );
+		return { opcode: OP_GM_COMMAND, payload };
+	}
+	// Any case: the command is port-only, and players type it as /forge.
+	// The tail is rejoined exactly as typed; the server re-derives and
+	// validates every key, so a malformed tail is its refusal, while a
+	// text outside the decoder's bounds never leaves the client.
+	if ( name?.toUpperCase() === "/FORGE" ) {
+		if ( tokens.length < 2 ) return null;
+		const text = tokens.slice( 1 ).join( " " );
+		const bytes = new TextEncoder().encode( text );
+		if ( !bytes.length || bytes.length > MAX_FORGE_TEXT_BYTES || !/^[\x20-\x7e]+$/.test( text ) ) return null;
+		const payload = new Uint8Array( 3 + bytes.length );
+		payload[0] = GM_FORGE;
+		new DataView( payload.buffer ).setUint16( 1, bytes.length, true );
+		payload.set( bytes, 3 );
 		return { opcode: OP_GM_COMMAND, payload };
 	}
 	if ( name === "/SILK" ) {

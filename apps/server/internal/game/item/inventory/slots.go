@@ -41,7 +41,7 @@ func BagEnd(character *domain.Character) uint8 {
 }
 
 // Equipment sockets, as the native CIFEquipment TID->socket map assigns them
-// (sub_550490 / sub_5932c0 family).
+// (client ItemTid_IsEquipTid3_6 / ItemTID_IsShield family).
 const (
 	SocketHead     uint8 = 0
 	SocketBody     uint8 = 1
@@ -52,7 +52,8 @@ const (
 	SocketWeapon   uint8 = 6
 	SocketShield   uint8 = 7
 	// SocketSpecialDress is the job/trade-suit socket (CICPlayer+0x850),
-	// routed by the TID 3.1.7 arm of sub_594980.
+	// routed by the TID 3.1.7 arm of the client's
+	// CIFEquipment_DispatchItemDropAction.
 	SocketSpecialDress uint8 = 8
 	SocketEarring      uint8 = 9
 	SocketNecklace     uint8 = 10
@@ -76,22 +77,38 @@ func isEquipmentClassWord(typeFlags uint16) bool {
 }
 
 // isBodyArmorTid3 is the six-value body-armor TID3 set: CH garment(1),
-// protector(2), armor(3) + the EU triple (9, 10, 11). Native sub_593270.
+// protector(2), armor(3) + the EU triple (9, 10, 11): the client's
+// ItemTid_IsBodyArmorTid3.
 func isBodyArmorTid3(tid3 uint8) bool {
 	return tid3 == 1 || tid3 == 2 || tid3 == 3 || tid3 == 9 || tid3 == 10 || tid3 == 11
 }
 
+// IsShieldTypeFlags reports whether the word names a shield of the
+// equipment lane: TypeIDs (3, 1, 4, 1 or 2). Arrow and bolt ammo
+// (3, 3, 4) lands in the same shield socket, but it is not a shield
+// for the tests that ask about the piece itself - the mid-cast hand
+// lock among them (#4490 U6-12).
+func IsShieldTypeFlags(typeFlags uint16) bool {
+	if typeFlags&0x02 != 0 || typeFlags&0x1C != 0x0C {
+		return false
+	}
+	return typeFlags&0x60 == 0x20 &&
+		typeFlagsTid3(typeFlags) == 4 &&
+		(typeFlagsTid4(typeFlags) == 1 || typeFlagsTid4(typeFlags) == 2)
+}
+
 // EquipSocketForTypeFlags resolves the equipment socket from the RefItemData
-// TypeID word exactly as native sub_594980 /
-// CIFEquipment_ComposeEquipMoveForDroppedItem routes it (cross-checked against
-// the independent visual-side mapper sub_868a80). The second result is false
-// for "no socket class", which is the native SILENT reject: sub_594980 falls
-// off its end with no packet and no message.
+// TypeID word exactly as the client's CIFEquipment_DispatchItemDropAction
+// routes it (cross-checked against the independent visual-side mapper
+// ItemRecord_GetEquipSlotIndex). The second result is false for "no socket
+// class", which is the native SILENT reject: the dispatcher falls off its
+// end with no packet and no message.
 //
 // This is the AUTHORITATIVE resolver - the word is on every inventory row -
-// and it deliberately carries no gender/race gate: the only requirement check
-// sub_594980 performs is the required-sex test inside the job/trade-suit
-// branch, so a blanket gate here would be stricter than retail.
+// and it deliberately carries no gender/race gate: the only requirement
+// check the client's CIFEquipment_DispatchItemDropAction performs is the
+// required-sex test inside the job/trade-suit branch, so a blanket gate
+// here would be stricter than retail.
 func EquipSocketForTypeFlags(typeFlags uint16) (uint8, bool) {
 	if typeFlags&0x02 != 0 || typeFlags&0x1C != 0x0C {
 		return 0, false
@@ -109,7 +126,7 @@ func EquipSocketForTypeFlags(typeFlags uint16) (uint8, bool) {
 	case equipment && tid3 == 6:
 		return SocketWeapon, true
 	// TID 3.1.4.{1,2} shields (CH/EU).
-	case equipment && tid3 == 4 && (tid4 == 1 || tid4 == 2):
+	case IsShieldTypeFlags(typeFlags):
 		return SocketShield, true
 	// TID 3.3.4 arrow/bolt ammo -> the SAME secondary socket. Slot 7 holds a
 	// shield for melee and a quiver/bolt case for bow/crossbow.

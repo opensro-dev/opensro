@@ -12,7 +12,7 @@ the modules under engine/.
 */
 
 import { requestPersistentStorage } from "./engine/foundation/assets/persistent-storage";
-import { startRuntime, startViewerRuntime } from "./engine/runtime/runtime";
+import { startRuntime } from "./engine/runtime/runtime";
 
 /*
 ================
@@ -53,22 +53,9 @@ function startGame() {
 	return started;
 }
 
-/*
-================
-startViewer
+export const runtime = startGame();
 
-viewer.html (docs/VIEWER.md) marks its root data-page="viewer": the same
-entry starts the 3D viewer instead of the game. Port-only, not native.
-================
-*/
-function startViewer() {
-	const canvas = document.querySelector( "canvas[data-viewer=render]" ),
-		picture = document.querySelector( "canvas[data-viewer=picture]" );
-	if ( !(canvas instanceof HTMLCanvasElement) || !(picture instanceof HTMLCanvasElement) ) {
-		throw new Error( "Missing viewer canvas" );
-	}
-	startViewerRuntime( canvas, picture, location.search );
-	return null;
-}
-
-export const runtime = document.documentElement.dataset.page === "viewer" ? startViewer() : startGame();
+// The build's stamped revision (vite.config.mjs clientBuildDefinitions). The
+// bench entry exports it so a measurement names the commit it measured
+// (tools/perf/core/build-identity.mjs), not the harness checkout's.
+export const revision: string = String( import.meta.env.SRO_CLIENT_REVISION ?? "" );

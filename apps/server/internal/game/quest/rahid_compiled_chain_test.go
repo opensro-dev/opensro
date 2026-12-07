@@ -20,7 +20,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/progression"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 const (
@@ -41,7 +41,7 @@ an injected necklace for either programme's actual completion path.
 ================
 */
 func TestRahidCompiledQuestChain(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	t.Setenv(progression.EnvBetaGrowth, "0")
 	w := newRahid6World(t)
 	rt := w.rt
@@ -179,6 +179,8 @@ func TestRahidCompiledQuestChain(t *testing.T) {
 		t.Fatal("Rahid 6 did not reach its battle phase")
 	}
 	rt.KillUpdater()(c, rahid6TahometCodename, 0)
+	w.update()
+	*w.nowMs += rahid6KillGraceMs
 	w.update()
 	if captureItemCount(c, rahid6BundleCodename) != 0 || captureItemCount(c, rahid6NecklaceCodename) != 1 ||
 		len(w.returned) != 1 || w.returned[0] != c.Name || len(w.closed) != 1 || w.closed[0] != w.lease ||

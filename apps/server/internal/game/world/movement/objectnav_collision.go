@@ -39,7 +39,7 @@ const (
 )
 
 // objectDeckStandAt resolves the nearest object plane against the incoming Y.
-// 403D20 has no above-terrain clearance condition: stair decks can lie below
+// client 403D20 has no above-terrain clearance condition: stair decks can lie below
 // the heightmap. Terrain wins ties and keeps walkers underneath overhead decks.
 /*
 ================
@@ -78,18 +78,35 @@ func (v *WaterValidator) worldPointOnObjectDeck(worldX, worldZ, y float64) bool 
 	if surface == nil {
 		return false
 	}
-	localX := worldX - float64(sectorX)*simulation.NativeRegionSize
-	localZ := worldZ - float64(sectorY)*simulation.NativeRegionSize
-	baseX := localX + float64(sectorX-simulation.SectorX(surface.seedRegionID))*surface.regionSize
-	baseZ := localZ + float64(sectorY-simulation.SectorY(surface.seedRegionID))*surface.regionSize
+	baseX, baseZ := surfaceBaseAt(surface, worldX, worldZ)
 	return v.objectDeckStandAt(surface, baseX, baseZ, y) != nil
+}
+
+/*
+================
+surfaceBaseAt
+
+Maps a world point (sector * NativeRegionSize + local) into a surface's
+seed frame, whose regions are surface.regionSize wide. The two sizes
+differ when a surface's navmesh names its own size (water_assets.go), so
+the sector offset is rescaled rather than subtracted in world units.
+================
+*/
+func surfaceBaseAt(surface *groundSurface, worldX, worldZ float64) (float64, float64) {
+	sectorX := math.Floor(worldX / simulation.NativeRegionSize)
+	sectorZ := math.Floor(worldZ / simulation.NativeRegionSize)
+	localX := worldX - sectorX*simulation.NativeRegionSize
+	localZ := worldZ - sectorZ*simulation.NativeRegionSize
+	baseX := localX + (sectorX-float64(simulation.SectorX(surface.seedRegionID)))*surface.regionSize
+	baseZ := localZ + (sectorZ-float64(simulation.SectorY(surface.seedRegionID)))*surface.regionSize
+	return baseX, baseZ
 }
 
 // ---- segment-vs-object-edge first contact (the clip's object class) ----
 //
 // NATIVE EVIDENCE for the walk semantics replicated here:
 //
-//   - sub_428930 NavMesh_AdvanceWithinMesh: the per-cell edge walk clips
+//   - client CRTNavMeshObj_WalkOwnedCells NavMesh_AdvanceWithinMesh: the per-cell edge walk clips
 //     the move segment against each cell edge. On a crossing of an edge
 //     carrying bit 0x4, the side-block bits gate the stop: 0x2 clips when
 //     the walker leaves the edge's side-0 cell (srcCell), 0x1 when it
@@ -98,14 +115,14 @@ func (v *WaterValidator) worldPointOnObjectDeck(worldX, worldZ, y float64) bool 
 //     NAV_CLIPPED; the recursion ends, the endpoint is the contact) - it
 //     never continues across terrain past the contact. An un-clipped
 //     bit-0x4 crossing recurses into the adjacent cell.
-//   - sub_428930's non-0x4 branch REFLECTS (NAV_REFLECTED, returns null
-//     cell): the walk also ends at the edge. sub_403fb0
+//   - client CRTNavMeshObj_WalkOwnedCells's non-0x4 branch REFLECTS (NAV_REFLECTED, returns null
+//     cell): the walk also ends at the edge. client CRTNavMeshTerrain_StepPlacedObject
 //     ObjNavMesh_StepThroughObject's exit tail then decides open-vs-block:
 //     a null-cell end after an OPEN outline edge retags to terrain
 //     (exitObjectToTerrain) and the move continues; every failing leg
 //     returns 0x10000000 - the client's hard-stop signal.
-//   - sub_428f40 CRTNavMeshObj_StepMove clamps an outside start into the
-//     cell then dispatches the walk; sub_403fb0 owns the world<->object
+//   - client CRTNavMeshObj_Move CRTNavMeshObj_StepMove clamps an outside start into the
+//     cell then dispatches the walk; client CRTNavMeshTerrain_StepPlacedObject owns the world<->object
 //     matrix bridge (the placement yaw+translate this file inverts).
 //
 // SHIPPED-DATA GROUND TRUTH (all 1191 offset-7 payloads, decoded
@@ -122,8 +139,22 @@ func (v *WaterValidator) worldPointOnObjectDeck(worldX, worldZ, y float64) bool 
 // objectEdgeContactWindowUnits is the legacy UNOWNED contact approximation.
 // Owned cells bypass this window: a stair's endpoint-Y chord is not its
 // surface. This constant is not evidence of a native Y cutoff. Replacing the
-// outside-object path requires the complete 403FB0/428300 probe semantics.
+// outside-object path requires the complete client 403FB0/428300 probe semantics.
 const objectEdgeContactWindowUnits = 2.0
+
+// sealedDeckBelowGradeUnits is how far the plane of the cell containing
+// a walker must lie below the walker's own height before the lane reads
+// as a sunken nav artifact (the 0x61A8 tree skirt: cells at -1.25 under
+// flat terrain at 0) rather than the floor under the walker's feet (a
+// building floor at the walker's height, a stall counter at grade).
+// Only a sunken sealed lane loses its seat and its exit walls against a
+// terrain walker standing on the ground above it (#4148).
+const sealedDeckBelowGradeUnits = 0.5
+
+// deckWallBackoffUnits is how far short of a closed object's wall a walker
+// crossing another object's deck is taken to stand (closedWallAtStand): one
+// unit, well outside the outline's 0.01u nudge margin.
+const deckWallBackoffUnits = 1.0
 
 // objectNavEdgeBlocks decides whether crossing one edge, approached from
 // the given side, stops the native walk (semantics + data ground truth in
@@ -189,10 +220,86 @@ type objectContactOptions struct {
 	// puts the walker on another surface, this mesh's edges are not in the
 	// walker's way (it is on a different deck, or on this one's terrain).
 	walk *navWalk
+	// placementY is the world height of the placement this mesh belongs
+	// to: the walk's surface heights are world heights, the mesh's local.
+	placementY float64
+	// placementLinked says the placement has link edges into a neighbour:
+	// its meshes are not closed objects (InsideClosedObject skips them too).
+	placementLinked bool
 	// walkerAt is the chord fraction the terrain walker stood at when it
 	// stepped this object (native visit or its last exit back onto terrain).
 	// 428300's blocked branch nudges that position, not the chord start.
 	walkerAt func(t float64) float64
+	// sealedExit reports whether the given cell's lane is sealed (no
+	// reachable terrain exit, objectLinkedLaneSealed). Combined with
+	// the sunken-residence test at the block decision, it lets a
+	// terrain-owned walker walk back out of a sealed sunken lane (the
+	// 0x61A8 tree skirt, #4148) whose resident seat is refused for the
+	// same reason (navowner.go). Entry crossings are unaffected, and a
+	// sealed lane at the walker's feet keeps its walls. Nil: no permit.
+	sealedExit func(cell int) bool
+	// terrainYAt is the ground height in this placement's local frame
+	// (outdoor terrain or the interior floor grid), for the
+	// buried-lane test at the block decision. Nil: every unowned edge
+	// keeps its wall.
+	terrainYAt func(x, z float64) (float64, bool)
+}
+
+/*
+================
+eventBoundaryKnown
+
+Whether an internal edge separates two different event indices of a gate
+mesh (one bound to a structure zone, or naming its own zones) AND the
+installed rule knows the event side's zone. Such
+an edge carries no wall (flags&3 == 0); only a rule that will answer may
+admit it past the visit filter, so a walk-in name, a zone the rule does
+not decide, or a missing lease keeps the pre-change behaviour (the edge
+is skipped). Direction does not change whether the rule knows a zone, so
+the probe asks "entering".
+================
+*/
+func eventBoundaryKnown(mesh *objectNavMesh, edges *objectNavEdges, edge int, gate simulation.GateRule, gateZone string) bool {
+	if !gate.Enabled() || !meshMayNameGate(mesh, gateZone) || mesh.cellEvents == nil {
+		return false
+	}
+	src := int(edges.srcCell[edge])
+	dst := int(edges.dstCell[edge])
+	if dst < 0 || dst >= mesh.cellCount() || src < 0 || src >= mesh.cellCount() {
+		return false
+	}
+	if mesh.cellEvents[src] == mesh.cellEvents[dst] {
+		return false
+	}
+	zone := meshEventZone(mesh, mesh.cellEvents[src], gateZone)
+	if zone == "" {
+		zone = meshEventZone(mesh, mesh.cellEvents[dst], gateZone)
+	}
+	if zone == "" {
+		return false
+	}
+	return gate.CouldDecide(zone)
+}
+
+/*
+================
+objectMeshCellPlaneAt
+
+The plane height of the cell containing the object-local point, if any:
+the residence half of the sealed-sunken exit permit (#4148). A chord
+that merely crosses the srcCell side of an edge line starts outside the
+lane and keeps the wall (the merchant-stall sight chord), and a walker
+whose containing cell is the floor at their feet keeps it too (the
+Jangan potion building).
+================
+*/
+func objectMeshCellPlaneAt(mesh *objectNavMesh, x, z float64) (float64, bool) {
+	for cell := 0; cell < mesh.cellCount(); cell++ {
+		if y, inside := objectCellPlaneYAt(mesh, cell, x, z); inside {
+			return y, true
+		}
+	}
+	return 0, false
 }
 
 /*
@@ -239,13 +346,55 @@ any contact was found; response, when set, receives the contact point.
 */
 /*
 ================
+closedWallAtStand
+
+Whether a walker standing on another object's surface at chord fraction
+t still meets this edge: an outline edge of a closed mesh (every outline
+edge blocking, no way in or out) whose height range holds the surface it
+stands on, within closedObjectYSlack. That is the rule InsideClosedObject
+encloses a pose by (placementguard.go), so a walk never crosses into a
+pose the closed-object rescue would call trapped.
+
+A walker on another object's deck passes this mesh's edges when the
+deck runs over or under them (a bridge over a fence). A closed object
+sitting on that deck is not under it. Without this test a walk across a
+raised walkable object (asset 1609, Constantinople 0x694F, its surface
+4.5 units above the planter's floor) went straight through the wall of
+a planter beside it (asset 1639). Once inside, the walker was on
+terrain, where every wall applies, so it could never walk out (#3668).
+
+INFERENCE: neither binary is cited for object-on-object contact. The
+height band is InsideClosedObject's (a deck over a closed footprint is
+tens of units higher), and the rule is limited to closed meshes of an
+unlinked placement (InsideClosedObject's rule), which no walk can enter
+legitimately, so no authored passage changes.
+================
+*/
+func closedWallAtStand(mesh *objectNavMesh, outline bool, walk *navWalk, t, placementY float64) bool {
+	if !outline {
+		return false
+	}
+	height, ok := walk.heightAt(t)
+	if !ok {
+		return false
+	}
+	local := height - placementY
+	if local < mesh.minY-closedObjectYSlack || local > mesh.maxY+closedObjectYSlack {
+		return false
+	}
+	return closedMesh(mesh)
+}
+
+/*
+================
 objectEdgeGroupChordContactDetail
 ================
 */
 func objectEdgeGroupChordContactDetail(
 	mesh *objectNavMesh, edges *objectNavEdges, outline bool,
 	x0, z0, y0, x1, z1, y1, bestT float64,
-	linked func(int, bool, float64) bool, response *objectContactPoint, options ...objectContactOptions,
+	linked func(int, bool, float64) bool, response *objectContactPoint,
+	gate simulation.GateRule, gateZone string, options ...objectContactOptions,
 ) (float64, bool) {
 	var opts objectContactOptions
 	if len(options) > 0 {
@@ -254,16 +403,35 @@ func objectEdgeGroupChordContactDetail(
 	const parallelEps = 1e-12
 	rX, rZ := x1-x0, z1-z0
 	found := false
+	// sunkenStart caches the sealed-sunken residence test (#4148):
+	// -1 unknown, 0 the chord start is not resident over a sunken cell
+	// of this mesh, 1 it is.
+	sunkenStart := -1
 	for i := range edges.flags {
 		flags := edges.flags[i]
-		if opts.terrainEntry != nil && !opts.ownedMesh && (!outline || flags&0x10 != 0) {
+		// The original filters that skip an edge before it is stepped: the
+		// placement visit gate, and the passable internal fast path. An
+		// internal event boundary the rule could decide is admitted past
+		// both; eventAdmitted remembers that so an unknown answer can fall
+		// back to main's skip rather than the wall test.
+		visitSkip := opts.terrainEntry != nil && !opts.ownedMesh && (!outline || flags&0x10 != 0)
+		passableSkip := !outline && flags&0x03 == 0
+		eventAdmitted := !outline && (visitSkip || passableSkip) &&
+			eventBoundaryKnown(mesh, edges, i, gate, gateZone)
+		if visitSkip && !eventAdmitted {
+			// A chord not yet visiting this placement is not stepped
+			// against it, except that an internal event boundary the rule
+			// could decide still reaches it: the later terrainEntry/Y-band
+			// checks confirm the mover reaches that surface first.
 			continue
 		}
 		if outline {
 			if flags == 0 && !opts.exits {
 				continue
 			}
-		} else if flags&0x03 == 0 {
+		} else if passableSkip && !eventAdmitted {
+			// A passable internal edge is no wall, but it can still be an
+			// event-zone boundary the gate rule answers for.
 			continue
 		}
 		a := edges.vertA[i]
@@ -283,22 +451,57 @@ func objectEdgeGroupChordContactDetail(
 		edgeY := ay + (by-ay)*u
 		chordY := y0 + (y1-y0)*t
 		owner, owned := opts.path.cellAt(t)
+		deckWall := false
 		if owned && (!opts.ownedMesh || (int(edges.srcCell[i]) != owner && int(edges.dstCell[i]) != owner)) {
 			continue
 		}
 		if !owned {
 			if other, _, elsewhere := opts.walk.objectAt(t); elsewhere && other != opts.path {
-				continue
+				if opts.placementLinked || !closedWallAtStand(mesh, outline, opts.walk, t, opts.placementY) {
+					continue
+				}
+				deckWall = true
 			}
 		}
 		if !owned && opts.terrainEntry != nil && !opts.terrainEntry(t) {
 			continue
 		}
+		// An unowned edge walls only a walker its surface can meet: a
+		// chord crossing onto a cell whose plane lies far below the
+		// ground at that point never feels the edge - the ground itself
+		// stands over the lane. Asset 435's sealed strip lies 129 under
+		// the road it shadows (#3667), so its walls are inert, while every
+		// surface at or above its ground keeps them: building floors and
+		// wall tops, the rock's deck at the ground it sits on (0x5C6D),
+		// the tree skirt at its ground (#4148). The chord's own height is
+		// not the measure: a high approach over a ground-standing solid
+		// (a building entered from 40 up) stays refused. The band is
+		// closedObjectYSlack (placementguard.go), the closed mesh's.
+		if !owned && opts.terrainYAt != nil {
+			arriveCell := int(edges.srcCell[i])
+			if !outline {
+				arriveCell = int(edges.dstCell[i])
+			}
+			if arriveCell >= 0 && arriveCell < mesh.cellCount() {
+				crossX, crossZ := x0+rX*t, z0+rZ*t
+				if entryY, onCell := objectCellPlaneYAt(mesh, arriveCell, crossX, crossZ); onCell {
+					if groundY, onGround := opts.terrainYAt(crossX, crossZ); onGround && groundY-entryY > closedObjectYSlack {
+						continue
+					}
+				}
+			}
+		}
 		if !owned && opts.terrainEntry == nil && math.Abs(chordY-edgeY) > objectEdgeContactWindowUnits {
 			continue
 		}
 		ox, oz := x0, z0
-		if !owned && opts.walkerAt != nil {
+		if deckWall {
+			// The walker crossed the deck up to the wall: it stands just
+			// short of the crossing, not where the terrain walker last
+			// visited this placement's cells.
+			at := math.Max(0, t-deckWallBackoffUnits/math.Hypot(x1-x0, z1-z0))
+			ox, oz = x0+(x1-x0)*at, z0+(z1-z0)*at
+		} else if !owned && opts.walkerAt != nil {
 			at := opts.walkerAt(t)
 			ox, oz = x0+(x1-x0)*at, z0+(z1-z0)*at
 		}
@@ -319,11 +522,11 @@ func objectEdgeGroupChordContactDetail(
 		fromSrcSide := originSide*srcSide > 0
 		inNudgeMargin := false
 		if !owned && opts.walk != nil && outline && fromSrcSide {
-			// Native CRTNavMeshObj_Move (428F40) dispatches an unowned
+			// Native CRTNavMeshObj_Move (client 428F40) dispatches an unowned
 			// terrain walker to CRTNavMeshObj_EnterFromOutside (428300),
 			// never to the owned-cell stepper. When a prior blocked outline hit
 			// nudged the terrain walker 0.01u inward via an inward-authored
-			// vertexDirection (outsideEdgeStart, 4287A8..4288A6), its next step
+			// vertexDirection (outsideEdgeStart, client 4287A8..4288A6), its next step
 			// starts on the srcCell side within vertexStep of that outline while
 			// still owned by terrain: an outward chord escaping that nudge sliver
 			// must not re-block, and an inward chord hitting a far outline edge
@@ -334,8 +537,67 @@ func objectEdgeGroupChordContactDetail(
 			}
 			inNudgeMargin = withinOutlineNudgeMargin(mesh, ox, oz)
 		}
+		// The event-zone doorway answer replaces the wall answer on an edge
+		// the mover's own surface reaches: natively the cell walker reports
+		// the boundary to the event callback and stops on its answer
+		// (the server's character event callback decides). It runs after the same
+		// ownership, terrain-entry and Y-band gates the walls use, and only
+		// while the walk owns nothing else there. deckWall means the walk
+		// stands on another, unlinked object's deck and closedWallAtStand
+		// classes this gate's outline as that deck's closed wall; natively
+		// the walker reaches an object's cells only through linked edges,
+		// so from another deck an unlinked object is a wall and the doorway
+		// callback never runs - the static wall is the native answer.
+		decided := false
+		if !deckWall && gate.Enabled() && meshMayNameGate(mesh, gateZone) && mesh.cellEvents != nil {
+			if blocked, known := eventEdgeDecision(mesh, edges, i, outline, fromSrcSide, gateZone, gate); known {
+				decided = true
+				if !blocked {
+					continue
+				}
+				bestT = t
+				found = true
+				if response != nil {
+					*response = nativeObjectContact(mesh, edges, i, fromSrcSide, x0, z0, y0, x1, z1)
+					response.outline = outline
+					response.edgeFlags = flags
+				}
+				continue
+			}
+		}
+		if eventAdmitted && !decided {
+			// The edge was let past a filter only for the doorway rule; an
+			// unknown answer (no lease, a type this port does not decide)
+			// must keep main's skip, never the wall test.
+			continue
+		}
 		if outline && flags&8 != 0 && linked != nil && linked(i, fromSrcSide, t) {
 			continue
+		}
+		if outline && fromSrcSide && !opts.ownedMesh && opts.walk != nil && opts.sealedExit != nil &&
+			!withinOutlineNudgeMargin(mesh, x0, z0) {
+			// Leaving a sealed sunken lane on the terrain plane: the
+			// outline walls entry, never this departure (#4148). The
+			// conditions keep the neighbouring pins: the cell under the
+			// walker's feet must lie below their own height (a floor at
+			// their feet keeps its walls - the Jangan potion building),
+			// the chord must start resident in the mesh's cells, not in
+			// the 0.01u outline nudge sliver (whose escapes the nudge
+			// rule above governs - the 0x5C6D rock), and a walker the
+			// walk puts on another surface keeps the deck-wall rules
+			// (objectAt elsewhere), so this fires only for a walker
+			// standing on no object's surface at the crossing.
+			if sunkenStart < 0 {
+				sunkenStart = 0
+				if planeY, inside := objectMeshCellPlaneAt(mesh, x0, z0); inside && y0-planeY > sealedDeckBelowGradeUnits {
+					sunkenStart = 1
+				}
+			}
+			if sunkenStart == 1 {
+				if _, _, elsewhere := opts.walk.objectAt(t); !elsewhere && opts.sealedExit(int(edges.srcCell[i])) {
+					continue
+				}
+			}
 		}
 		reflection := (owned || opts.walk == nil) && opts.exits && outline && fromSrcSide && flags&0x1a == 0
 		if !reflection && !objectNavEdgeBlocks(flags, outline, fromSrcSide) {
@@ -362,7 +624,7 @@ func objectEdgeGroupChordContactDetail(
 objectMeshChordContactDetail
 ================
 */
-func objectMeshChordContactDetail(mesh *objectNavMesh, x0, z0, y0, x1, z1, y1, bestT float64, linked func(int, bool, float64) bool, response *objectContactPoint, options ...objectContactOptions) (float64, bool) {
+func objectMeshChordContactDetail(mesh *objectNavMesh, x0, z0, y0, x1, z1, y1, bestT float64, linked func(int, bool, float64) bool, response *objectContactPoint, gate simulation.GateRule, gateZone string, options ...objectContactOptions) (float64, bool) {
 	var opts objectContactOptions
 	if len(options) > 0 {
 		opts = options[0]
@@ -375,8 +637,8 @@ func objectMeshChordContactDetail(mesh *objectNavMesh, x0, z0, y0, x1, z1, y1, b
 		math.Min(y0, y1) > mesh.maxY+objectEdgeContactWindowUnits) {
 		return bestT, false
 	}
-	t, foundOutline := objectEdgeGroupChordContactDetail(mesh, &mesh.outline, true, x0, z0, y0, x1, z1, y1, bestT, linked, response, opts)
-	t, foundInternal := objectEdgeGroupChordContactDetail(mesh, &mesh.internal, false, x0, z0, y0, x1, z1, y1, t, nil, response, opts)
+	t, foundOutline := objectEdgeGroupChordContactDetail(mesh, &mesh.outline, true, x0, z0, y0, x1, z1, y1, bestT, linked, response, gate, gateZone, opts)
+	t, foundInternal := objectEdgeGroupChordContactDetail(mesh, &mesh.internal, false, x0, z0, y0, x1, z1, y1, t, nil, response, gate, gateZone, opts)
 	return t, foundOutline || foundInternal
 }
 
@@ -390,7 +652,7 @@ func objectMeshChordContact(mesh *objectNavMesh, x0, z0, y0, x1, z1, y1, bestT f
 	if len(linked) > 0 {
 		permit = linked[0]
 	}
-	return objectMeshChordContactDetail(mesh, x0, z0, y0, x1, z1, y1, bestT, permit, nil)
+	return objectMeshChordContactDetail(mesh, x0, z0, y0, x1, z1, y1, bestT, permit, nil, simulation.GateRule{}, "")
 }
 
 // objectAnchorSearchRadiusSectors is the placement indexing contract: object
@@ -437,7 +699,7 @@ func (v *WaterValidator) chordSectors(buf []globalTile, ax, az, bx, bz float64) 
 objectChordFirstContact
 ================
 */
-func (v *WaterValidator) objectChordFirstContact(fromWX, fromWZ, fromY, toWX, toWZ, toY float64, walk *navWalk) (float64, float64, bool, objectContactPoint) {
+func (v *WaterValidator) objectChordFirstContact(fromWX, fromWZ, fromY, toWX, toWZ, toY float64, walk *navWalk, gate simulation.GateRule) (float64, float64, bool, objectContactPoint) {
 	var sectorBuf [8]globalTile
 	chordSectors := v.chordSectors(sectorBuf[:], fromWX, fromWZ, toWX, toWZ)
 	multiSector := len(chordSectors) > 1
@@ -507,7 +769,30 @@ func (v *WaterValidator) objectChordFirstContact(fromWX, fromWZ, fromY, toWX, to
 						continue
 					}
 					walkerAt := func(t float64) float64 { return math.Max(visit, walk.lastExitBefore(t)) }
-					if t, ok := objectMeshChordContactDetail(mesh, ox0, oz0, oy0, ox1, oz1, oy1, math.Inf(1), func(edge int, _ bool, _ float64) bool { return passages.permits(i, edge) }, &local, objectContactOptions{exits: true, path: path, ownedMesh: path != nil, terrainEntry: terrainEntry, walk: walk, walkerAt: walkerAt}); ok {
+					terrainYAt := func(x, z float64) (float64, bool) {
+						groundY, ok := surface.terrainHeightAt(surfaceBaseAt(surface,
+							cosYaw*x-sinYaw*z+placement.x+anchorWX,
+							sinYaw*x+cosYaw*z+placement.z+anchorWZ))
+						if !ok {
+							return 0, false
+						}
+						return groundY - placement.y, true
+					}
+					// Sealed-lane exit permit (#4148): computed lazily per
+					// cell - most chords never evaluate an exit crossing.
+					var sealedCells map[int]bool
+					sealedExit := func(cell int) bool {
+						if sealedCells == nil {
+							sealedCells = map[int]bool{}
+						}
+						verdict, ok := sealedCells[cell]
+						if !ok {
+							verdict = objectLinkedLaneSealed(set, i, mesh, cell)
+							sealedCells[cell] = verdict
+						}
+						return verdict
+					}
+					if t, ok := objectMeshChordContactDetail(mesh, ox0, oz0, oy0, ox1, oz1, oy1, math.Inf(1), func(edge int, _ bool, _ float64) bool { return passages.permits(i, edge) }, &local, gate, set[i].gateZone, objectContactOptions{exits: true, path: path, ownedMesh: path != nil, terrainEntry: terrainEntry, walk: walk, placementY: placement.y, placementLinked: placement.linkEdgeCount != 0, walkerAt: walkerAt, sealedExit: sealedExit, terrainYAt: terrainYAt}); ok {
 						key := visit
 						if path != nil {
 							key = t // an owned mesh is walked cell by cell: its own contact order

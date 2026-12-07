@@ -20,11 +20,11 @@ import re
 import subprocess
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import import_vsro_alexandria as archive  # noqa: E402
-import sro_pk2  # noqa: E402
-from prepare_client_resources import write_atomically  # noqa: E402
-from sro_paths import GAME_ROOT, REPO_ROOT  # noqa: E402
+from vsro import import_vsro_alexandria as archive
+from content import later_tables
+from core import sro_pk2
+from core.atomic_write import write_atomically
+from core.sro_paths import GAME_ROOT, REPO_ROOT, checkout_state_path
 
 TABLE_KEYS = {"itemdata": 2, "characterdata": 2, "skilldata": 3}
 SERVICE_COLUMN = 0
@@ -40,16 +40,14 @@ FORMAT = "opensro-cap110-comparison-v1"
 #
 # Manifest entries are archive names, never filesystem paths or commands.
 # ================
-def read_tables(data, index, family):
-	names = [row[0].strip() for row in archive.table_rows(archive.table_text(data, index, family + ".txt"))]
+def read_tables(source, family):
+	names = source.files(family + ".txt")
 	pattern = re.compile(re.escape(family) + r"_\d+\.txt", re.IGNORECASE)
-	if not names or any(not pattern.fullmatch(name) for name in names):
+	if any(not pattern.fullmatch(name) for name in names):
 		raise ValueError(f"invalid {family} shard manifest")
-	if len({sro_pk2.fold_ascii(name) for name in names}) != len(names):
-		raise ValueError(f"duplicate {family} shard manifest entry")
 	rows, sources = [], []
 	for name in names:
-		raw = archive.table_text(data, index, sro_pk2.fold_ascii(name))
+		raw = source.file(name)
 		parsed = archive.table_rows(raw)
 		if any(len(row) <= TABLE_KEYS[family] or "\ufffd" in "".join(row) for row in parsed):
 			raise ValueError(f"malformed or undecodable {name}")
@@ -167,10 +165,11 @@ def compare_archives(native_root, later_root, executable):
 		try:
 			index = {sro_pk2.fold_ascii(entry.path): entry for entry in sro_pk2.read_directory(data)}
 			identity = {"archive": path.name, "bytes": len(data), "sha256": archive.sha256_of(data), "tables": {}}
+			source = later_tables.Archive.media(data, index)
 			tables = {}
 			for family in TABLE_KEYS:
-				tables[family], identity["tables"][family] = read_tables(data, index, family)
-			raw = archive.table_text(data, index, "leveldata.txt")
+				tables[family], identity["tables"][family] = read_tables(source, family)
+			raw = source.file("leveldata.txt")
 			identity["tables"]["leveldata"] = {"sha256": sro_pk2.digest(raw)}
 			levels.append(archive.table_rows(raw))
 			loaded.append(tables)
@@ -214,16 +213,17 @@ def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--native-root", type=Path, default=GAME_ROOT)
 	parser.add_argument("--vsro-root", type=Path, required=True)
-	parser.add_argument("--output", type=Path, default=REPO_ROOT / ".state" / "cap110-comparison.json")
+	parser.add_argument("--output", type=Path, default=checkout_state_path(REPO_ROOT, "cap110-comparison.json"))
 	args = parser.parse_args()
 	# The report used to leave the later archive's identity merely observed;
 	# the pin authenticates it before anything is read (#1745).
 	archive.verify_vsro_archive(args.vsro_root, "Media")
-	build = REPO_ROOT / ".state" / "cap110-audit"
+	build = checkout_state_path(REPO_ROOT, "cap110-audit")
 	build.mkdir(parents=True, exist_ok=True)
 	executable = build / ("skill-program-audit.exe" if sys.platform == "win32" else "skill-program-audit")
+	# -trimpath: one build cache for every checkout (scripts/lib/goEnvironment.mjs).
 	subprocess.run(
-		["go", "build", "-o", str(executable), "./cmd/tools/skill-program-audit"],
+		["go", "build", "-trimpath", "-o", str(executable), "./cmd/tools/skill-program-audit"],
 		cwd=REPO_ROOT / "apps" / "server", check=True
 	)
 	report = compare_archives(args.native_root, args.vsro_root, executable)
@@ -234,7 +234,3 @@ def main():
 	print(f"Changed EXP rows: {len(report['levels']['differences'])}")
 	print(f"Introduced/changed skill framing failures: {len(report['skills']['introducedOrChangedFailures'])}")
 	print(f"Report: {args.output}")
-
-
-if __name__ == "__main__":
-	main()

@@ -56,6 +56,9 @@ bundle degrades to ACCEPT (.catch(() => null)), never to a refusal or a fault.
 ================
 */
 type WaterValidator struct {
+	// rescueExempt: regions whose spawns the stranded-spawn rescue leaves alone
+	// (ExemptStrandedRescue): an arena's floor is a sealed deck by design.
+	rescueExempt map[uint16]bool
 	// closedObjectRescue: RelocateStrandedSpawn also frees a spawn inside a
 	// closed object (placementguard.go, SRO_CLOSED_OBJECT_RESCUE).
 	closedObjectRescue bool
@@ -84,6 +87,9 @@ type WaterValidator struct {
 	// validation and terrain lookup server-wide behind a disk read. Losers
 	// of a load race discard their copy and adopt the published one.
 	mu sync.Mutex
+	// homing holds the open homing searches between their slices
+	// (monster_route_homing.go); it has its own lock.
+	homing homingSearches
 	// scanEveryPlacement builds every placement with an unknown reach, so
 	// no scan skips it (objectnav_reach.go): tests compare the skipping
 	// scans against this brute-force reference. Set before first use;
@@ -140,6 +146,17 @@ type WaterValidator struct {
 	// walkInSets holds, per cached set, the indices of the placements
 	// whose meshes carry event-zone cells (walkin_zone.go).
 	walkInSets map[objectNavSetKey][]int
+	// structureZonesFile is the bundle's world-authority/structure-zones.json
+	// (NewAuthorityValidator): the objectstring placements that name a nav
+	// placement's zone (event_zone_gate.go). Empty over a fixture root.
+	structureZonesFile string
+	// structureZonesRead is the bounded reader over the authority root that
+	// file sits in (the movement root's parent); nil reads through os.
+	structureZonesRead func(string) ([]byte, error)
+	// structureZonesOnce and structureZones hold the one-shot binding load;
+	// nil is the cached negative (no structure-zone projection).
+	structureZonesOnce sync.Once
+	structureZones     *structureZones
 	// dungeonSpawnOnce owns the separately packaged DOF resident-nav
 	// plane. Dungeon coordinates are not outdoor sector-local frames and
 	// must never enter surfaceByRegion/grid tile math.
@@ -178,6 +195,8 @@ func NewAuthorityValidator(worldAuthorityDir string) *WaterValidator {
 		filepath.Join("dungeon", "dungeon-resources.json"),
 	)
 	v.aiNavDataPath = filepath.Join("dungeon", "ainav-data.json")
+	v.structureZonesFile = filepath.Join(worldAuthorityDir, "structure-zones.json")
+	v.structureZonesRead = boundedMovementAssetReader(worldAuthorityDir)
 	return v
 }
 
@@ -192,6 +211,28 @@ as regions that do not exist. Called once at boot, before first use.
 */
 func (v *WaterValidator) HideAlexandria(hidden *alexandria.Overlay) {
 	v.hidden = hidden
+}
+
+/*
+================
+ExemptStrandedRescue
+
+Port-only, not native: regions whose spawns RelocateStrandedSpawn never strands.
+The Blue Berserk trial arenas (quest/hwan_arena.go) are walled rooms whose floor
+is a sealed object-nav deck with no open exit by design; the rescue would drop
+every arrival off it, or refuse the entry when the isolated region has no mainland
+to drop onto. The Battle Arena worlds' fortresses are the same shape (#3910).
+Each call adds its regions to those already exempt: every arena owner registers
+its own. Called at boot, before the first entry.
+================
+*/
+func (v *WaterValidator) ExemptStrandedRescue(regions []uint16) {
+	if v.rescueExempt == nil {
+		v.rescueExempt = map[uint16]bool{}
+	}
+	for _, region := range regions {
+		v.rescueExempt[region] = true
+	}
 }
 
 /*
@@ -400,7 +441,7 @@ WalkableSpawnHeightAt
 WalkableSpawnHeightAt resolves a radius-generated monster position against the
 native surface nearest the nest's authored Y. Terrain is only eligible when its
 nav tile is walkable; a containing object-nav cell may win the same nearest-Y
-arbitration used by sub_403d20 even when the terrain below it is blocked
+arbitration used by client CRTNavMeshTerrain_ResolvePosition even when the terrain below it is blocked
 (bridges, platforms, and elevated quest arenas).
 
 The plane that owns the region answers (plane_lookups.go): the outdoor

@@ -3,8 +3,8 @@
 
 persist.go - the fortress rows the authority store keeps
 
-Occupation, a war's temporary holder, the war's requests and the staff's
-production orders survive a restart, as the shard's _SiegeFortress and _SiegeFortressRequest rows do.
+Occupation, a war's temporary holder, the war's requests, the staff's
+production orders and the cave's daily creation counter survive a restart, as the shard's _SiegeFortress and _SiegeFortressRequest rows do.
 Restore loads a division once at startup and attaches the store; every
 change that touches those rows saves before its caller goes on. A
 request whose save fails is undone and refused, so the official never
@@ -28,9 +28,10 @@ import (
 Restore
 
 Loads a division's stored fortresses and requests over the fresh state
-New builds, and keeps the store for later saves. Rows naming a fortress
-this shard does not serve are an error: the catalog is the authority on
-which fortresses exist.
+New builds, and keeps the store for later saves. A switched-off
+fortress's rows are parked: left in the store, unread, so switching it
+on again restores them (#5322). So are the rows of a fortress the
+catalogue does not list at all (parkUnservedLocked, #5940).
 ================
 */
 func (a *Authority) Restore(divisionID string, store domain.FortressStore) error {
@@ -45,9 +46,13 @@ func (a *Authority) Restore(divisionID string, store domain.FortressStore) error
 	defer a.mu.Unlock()
 	state := a.divisionLocked(divisionID)
 	for _, row := range records {
+		if a.parked[row.FortressID] {
+			continue
+		}
 		record, ok := state.records[row.FortressID]
 		if !ok {
-			return fmt.Errorf("fortress: stored fortress %d is not served", row.FortressID)
+			a.parkUnservedLocked(row.FortressID)
+			continue
 		}
 		record.GuildID, record.TempGuildID = row.GuildID, row.TempGuildID
 		record.StaffFlags = row.StaffFlags
@@ -66,12 +71,21 @@ func (a *Authority) Restore(divisionID string, store domain.FortressStore) error
 		if row.TaxRate < -20 || row.TaxRate > 20 || row.TaxGold < 0 {
 			return fmt.Errorf("fortress: invalid tax state for fortress %d", row.FortressID)
 		}
+		if row.CreatedDungeonCount < 0 || row.CreatedDungeonStampMs < 0 {
+			return fmt.Errorf("fortress: invalid dungeon state for fortress %d", row.FortressID)
+		}
 		record.TaxRate, record.TaxGold, record.savedTax = row.TaxRate, row.TaxGold, row.TaxGold
+		record.CreatedDungeonCount, record.CreatedDungeonStampMs = row.CreatedDungeonCount, row.CreatedDungeonStampMs
+		record.Introduction = row.Introduction
 	}
 	for _, row := range requests {
+		if a.parked[row.FortressID] {
+			continue
+		}
 		record, ok := state.records[row.FortressID]
 		if !ok {
-			return fmt.Errorf("fortress: stored request for fortress %d is not served", row.FortressID)
+			a.parkUnservedLocked(row.FortressID)
+			continue
 		}
 		if record.Applicants == nil {
 			record.Applicants = map[int64]RequestKind{}
@@ -103,6 +117,8 @@ func (a *Authority) saveRecordLocked(divisionID string, record *Record) error {
 		FortressID: record.ID, GuildID: record.GuildID, TempGuildID: record.TempGuildID,
 		BattleRecords: battleRows(record), StaffFlags: record.StaffFlags,
 		TaxRate: record.TaxRate, TaxGold: record.TaxGold,
+		CreatedDungeonCount: record.CreatedDungeonCount, CreatedDungeonStampMs: record.CreatedDungeonStampMs,
+		Introduction: record.Introduction,
 	})
 	if err == nil {
 		record.savedTax = record.TaxGold

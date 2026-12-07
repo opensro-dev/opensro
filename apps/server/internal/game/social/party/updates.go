@@ -48,18 +48,28 @@ type memberUpdateState struct {
 ================
 encodeMemberUpdate
 
-Retail 0x75DB30 reads the masked row. 0x761870 type 6 applies position
-through 0x822110, including the packed world even outside entity interest.
+Retail CPartyMemberInfo_ReadMasked reads the masked row.
+CPSMission_OnPartyJobMemberJoinLogout0x3E58 type 6 applies position
+through CCharacterDependentData_SetPartyMemberPosition, including
+the packed world even outside entity interest, and the guild name
+(bit 0x40) through client 0x822090, so a member who joins or leaves a
+guild mid-party renames in the window on the next sweep.
 ================
 */
 func encodeMemberUpdate(row MemberRow) []byte {
 	mask := MemberMaskLevel | MemberMaskStatus | MemberMaskPosition
+	if row.Guilded {
+		mask |= MemberMaskGuild
+	}
 	if row.Masteries {
 		mask |= MemberMaskMastery
 	}
 	writer := wire.NewWriter(28).U8(partyUpdateMember).U32(row.MemberID).U8(mask).
 		U8(row.Level).U8(row.StatusNibbles).U16(row.Region).
 		U16(uint16(row.PosX)).U16(uint16(row.PosY)).U16(uint16(row.PosZ)).U32(row.War)
+	if row.Guilded {
+		writer.U16(uint16(len(row.Guild))).Bytes([]byte(row.Guild))
+	}
 	if row.Masteries {
 		writer.U32(row.PrimaryMastery).U32(row.SecondaryMastery)
 	}
@@ -94,16 +104,15 @@ func (r *Runtime) MemberUpdates(sessions []simulation.SessionView, nowMs int64) 
 			var frames []simulation.Frame
 			for _, member := range party.Members {
 				session, present := online[member.MemberID]
-				if !present {
-					continue
-				}
 				character := findCharacterByName(r.deps, division, member.Name)
-				if character == nil {
+				if character == nil || (!present && !character.RuntimeOnly) {
 					continue
 				}
 				row := r.memberRowFor(division, character)
-				pose := session.World.LiveSpawnAt(nowMs)
-				row.Region, row.PosX, row.PosY, row.PosZ, row.War = pose.RegionID, int16(pose.X), int16(pose.Y), int16(pose.Z), session.WorldInstance
+				if present {
+					pose := session.World.LiveSpawnAt(nowMs)
+					row.Region, row.PosX, row.PosY, row.PosZ, row.War = pose.RegionID, int16(pose.X), int16(pose.Y), int16(pose.Z), session.WorldInstance
+				}
 				key := memberUpdateKey{division, party.ObjectOrder, member.MemberID}
 				next[key] = row
 				if previous, found := state.rows[key]; found && previous == row {

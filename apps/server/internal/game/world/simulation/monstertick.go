@@ -10,13 +10,13 @@ package simulation
 
 import (
 	"math"
-	"time"
 
 	"opensro.online/server/internal/domain"
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/game/item/wire"
 	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 )
 
@@ -51,7 +51,9 @@ whenever the monster population is enabled - which is the DEFAULT
 ==================
 */
 type MonsterMoverOps struct {
-	divisionID string // set by the owning ticker shard; empty only in direct fixtures
+	// Port-only server-owned actors participate in acquisition, never publication.
+	ServerCombatants func() []SessionSnapshot
+	divisionID       string // set by the owning ticker shard; empty only in direct fixtures
 	// watch is the owning ticker's stall watch; the leg steps it every
 	// monsterLegStepActors actors. Nil in direct fixtures.
 	watch *tickWatch
@@ -68,6 +70,76 @@ type MonsterMoverOps struct {
 	// shownMonsters; nil until the first wake on this ops clone (ticker
 	// clones are made before any leg runs, so each owns its map).
 	resumePending map[populationKey]map[uint32]struct{}
+	// activityBlocks memoizes the activity gate's per-actor block
+	// resolution (monsteractivity.go); shard-owned like resumePending.
+	activityBlocks map[uint32]*activityBlockMemo
+	// legSessions groups the running leg's sessions by division, built
+	// at the top of RunMonsterLeg and cleared when it returns, so the
+	// per-actor publish path iterates one division's viewers instead of
+	// rescanning every session. Nil outside a leg.
+	legSessions map[string][]SessionSnapshot
+	// legSessionIndex maps sessionID -> index inside its division's
+	// legSessions slice while RunMonsterLeg runs, for O(watchers) push.
+	legSessionIndex map[string]int
+	// legViewers, legLive, legSessionBacking and legDivisionSet back
+	// the leg's viewer bookkeeping: one leg's worth of entries each,
+	// kept between legs and cleared at each leg's start (#3027).
+	// Shard-owned like resumePending: the ticker clones its ops
+	// before any leg runs, so each clone owns its maps. The
+	// legSessions index above points into legSessionBacking's
+	// buckets while a leg runs.
+	legViewers             map[string]worldgeom.RegionXZ
+	legLive                map[string]bool
+	legSessionBacking      map[string][]SessionSnapshot
+	legSessionIndexBacking map[string]int
+	legDivisionSet         map[string]bool
+	// stepBaseGen is the commit generation the running step's actor
+	// was read at, armed by advanceAndPublish for the step's duration
+	// (#2137 slice 1): the generation-guarded commit helpers
+	// (monsterpublish.go) re-base it on each accepted commit, so a
+	// step's own commits chain while a slower lane's set in between
+	// drops the next one. Unarmed outside advanceAndPublish, where
+	// the helpers fall back to the plain commits of before.
+	stepBaseGen  uint64
+	stepGenArmed bool
+	// stepSlot and stepMonsterSlot are the running step actor's
+	// dense storage slots, armed and cleared with stepGenArmed
+	// (#2133): the step's door funnels (monsterpublish.go) read and
+	// commit through these gid-verified hints while armed.
+	stepSlot        uint32
+	stepMonsterSlot uint32
+	// stepQueueSlot is the running step actor's behaviour queue
+	// slot, armed with the storage slots above: the activity
+	// commit's re-arm lands on the queue row through it
+	// (setAtSlot) instead of resolving the gid through byGID
+	// again (#3027). Read only while stepGenArmed, like the
+	// storage slots.
+	stepQueueSlot uint32
+	// stepDrainedEvents is the running step's tactics-event drain
+	// count (monsterbehavior.go's applyTacticsEvents), reset at the
+	// step's head and read at its rest verdict: a settled candidate
+	// whose step drained events is the settled lane's
+	// drain-and-carry population (#3027 stage 1).
+	stepDrainedEvents int
+	// recheckScratch backs the pending re-check lane's candidate
+	// list (monsterpending_recheck.go), kept between batches so a
+	// leg allocates none. Shard-owned like resumePending.
+	recheckScratch []pendingRecheck
+	// stepPendingRechecks routes every due actor through the full
+	// step, the lane's reference: the equivalence tests run one
+	// world each way and compare them. Never set in production.
+	stepPendingRechecks bool
+	// LegWorkers is the monster leg's worker count (monsterlegpool.go,
+	// #2205): the zero value (everywhere but production wiring) runs
+	// the serial leg; >= 1 plans each batch on a pool - one worker
+	// included - and commits it in the serial order. Port-only
+	// concurrency, not native.
+	LegWorkers int
+	// plan is the running plan's sink while one batch actor is being
+	// planned on a pool worker (#2205): the commit funnels record
+	// into it instead of applying. Nil outside a pooled plan, where
+	// every funnel behaves exactly as before.
+	plan *legPlan
 	// Navigation counts route plans and path clips (navigation_metrics.go);
 	// nil counts nothing.
 	Navigation     *NavigationMetrics
@@ -90,8 +162,22 @@ type MonsterMoverOps struct {
 	// (native source pNavCell). Production wires it; when set, every leg that
 	// departs from the monster's own live pose uses it (planPath below).
 	PlanPathFrom func(from monster.Pose, fromOwner NavOwner, goal monster.Pose) *monster.NavigationPath
+	// PlanPathFromWorld is PlanPathFrom with the actor's instance world, for
+	// a clip that needs the mover (the event-zone doorway rule): the leg
+	// fills actorWorld from the population batch before each actor's step.
+	// Production wires it; tests may leave it nil.
+	PlanPathFromWorld func(world instance.ID, from monster.Pose, fromOwner NavOwner, goal monster.Pose) *monster.NavigationPath
+	// actorWorld is the world of the actor being stepped: the leg sets it
+	// from the batch's population lease (planPath reads it for the doorway
+	// rule). Zero means no world, and PlanPathFrom answers.
+	actorWorld instance.ID
 	// AI route policy, separate from raw clipping used by sight/help probes.
 	PlanRoute func(from monster.Pose, fromOwner NavOwner, goal monster.Pose) *monster.NavigationRoute
+	// PlanGlobalRoute is PlanRoute with the homing budget: the global
+	// search a returning mover consults when the bounded detour and the
+	// march have both failed (#4124). Nil (unit fixtures) means no
+	// global search: the wait stands exactly as before.
+	PlanGlobalRoute func(from monster.Pose, fromOwner NavOwner, goal monster.Pose) *monster.NavigationRoute
 	// RouteMemo gates the failed-route memo (#1820 part B): may a failed
 	// search between these poses be answered from the mover's record
 	// instead of recomputed? Production wires it from the planes (same
@@ -124,17 +210,41 @@ type MonsterMoverOps struct {
 	// FirstAttackGuard reads a player's live first-attack protection (the
 	// Bard's Noise) from the effect owner. nil protects nobody.
 	FirstAttackGuard func(divisionID string, playerGID uint32, nowMs int64) monster.FirstAttackGuard
+	// PlayerStoneCursed reports a standing stone curse (abnormal slot 12,
+	// native char+0xC44). nil curses nobody.
+	PlayerStoneCursed func(divisionID string, playerGID uint32) bool
+	// SiegeObjectHostile is the siege-object hostility rule toward a
+	// player (the fortress war, guild and union, murderer and guild-war
+	// tests) for a guard or tablet monster of ownerGuildID; bodyAdmits is
+	// the body-status test the war branch reads. nil makes every siege
+	// object hostile to nobody.
+	SiegeObjectHostile func(divisionID string, ownerGuildID, playerGID uint32, bodyAdmits bool) bool
+	// SiegeObjectHostileMonster is the same owner's rule toward another
+	// guild's siege object, by owner guilds: at fortress war a candidate
+	// of an enemy guild is hostile, its own and its union's are not.
+	// nil makes every siege object hostile to no monster.
+	SiegeObjectHostileMonster func(divisionID string, ownerGuildID, candidateGuildID uint32, bodyAdmits bool) bool
 	// Companions lists a player's summoned, living, unmounted companions in
 	// its owner's container order.
 	// nil means no companion is ever a target.
 	Companions func(divisionID string, ownerGID uint32, nowMs int64) []CompanionTarget
 
-	// shownMonsters tracks which monster gids each viewer session has
-	// been sent a spawn for (the peervis shownPeers pattern). On first sight,
-	// the bootstrap object list already owns the create set and live pose;
-	// this plane publishes only any in-flight mover continuation. Only the
-	// owning division shard touches it.
-	shownMonsters map[string]map[uint32]bool
+	// scopeViewers is each viewer session's scope record: which
+	// monster gids it has been sent a spawn for (the peervis
+	// shownPeers pattern) and the memo of the pass its shown set
+	// last synced under. On first sight, the bootstrap object list
+	// already owns the create set and live pose; this plane
+	// publishes only any in-flight mover continuation. One record
+	// per session behind one map, so a leg reads a viewer's whole
+	// state with a single lookup (#2994). Only the owning division
+	// shard touches it.
+	scopeViewers map[string]*scopeViewerState
+	// scopeWatchers is scopeViewers inverted (monster GID -> viewer session
+	// IDs), maintained alongside shown changes in monsterinterest.go.
+	scopeWatchers map[uint32]map[string]struct{}
+	// scopeSlots is the leg's retained dense per-viewer slot row,
+	// regrown to the session count and rewritten every leg (#2994).
+	scopeSlots []scopeViewerSlot
 	// breachLogged keeps the A19-b budget-breach log to once per
 	// division (a per-tick log line would be its own flood).
 	breachLogged map[string]bool
@@ -220,7 +330,7 @@ MonsterDespawnBracketFrames
 
 MonsterDespawnBracketFrames encodes a byListSub=2 object-list group:
 0x30CB {0x02, u16 count} begin, one 0x3417 chunk of 4-byte gids (the
-sub_777310 despawn bodies the finalize loop consumes), empty 0x330A
+client CPSMission_OnEntityDespawn36AB despawn bodies the finalize loop consumes), empty 0x330A
 finalize. The native bulk-eviction shape (byListSub=2 pinned by
 RZ seq134/DUMP seq91; client-side handling sabotage-proven by WIP's
 ensureDespawn4cBinding chain, board seq359/373).
@@ -241,248 +351,23 @@ func MonsterDespawnBracketFrames(gids []uint32) []Frame {
 }
 
 /*
-==================
-playerMovementIntent
-
-playerMovementIntent is one immutable target-command snapshot. It is kept
-separate from playerPose.Pose because the command destination is an
-invalidation input, while the live pose owns combat and approach geometry.
-==================
-*/
-type playerMovementIntent struct {
-	destination Spawn
-	inFlight    bool
-	present     bool
-}
-
-/*
 ================
-capturePlayerMovementIntent
+retainedLegMap
+
+One of the leg's viewer indexes, kept across legs: made on first
+use, cleared with its buckets kept at the next leg's start, so a
+leg pays no map growth for bookkeeping that lives exactly one leg
+(#3027). Legs on one ops are serial and the leg's readers are done
+before it returns, so the clear at the next start happens after
+the last read.
 ================
 */
-func capturePlayerMovementIntent(world WorldState, nowMs int64) playerMovementIntent {
-	return playerMovementIntent{
-		destination: world.Spawn,
-		inFlight:    world.MovingAt(nowMs),
-		present:     true,
+func retainedLegMap[K comparable, V any](held map[K]V, hint int) map[K]V {
+	if held == nil {
+		return make(map[K]V, hint)
 	}
-}
-
-// playerPose is one live player position inside a division at tick time.
-/*
-================
-playerPose
-================
-*/
-type playerPose struct {
-	NativeBodyStatus uint8
-	Gid              uint32
-	Pose             Spawn
-	MovementIntent   playerMovementIntent
-	BodyRadius       BodyRadius
-	// Guard is the player's first-attack protection (the Bard's Noise),
-	// read from the action owner when the leg samples its players.
-	Guard monster.FirstAttackGuard
-	// OwnerGid names the player a companion entry belongs to; zero for a
-	// player. Companions are targets, never acquisition candidates.
-	OwnerGid uint32
-	// Band is a companion's COS band (TypeID 4).
-	Band uint8
-	// JobState is a player's job state: the dressed job, 4 outside
-	// job mode.
-	JobState uint8
-	// Mounted: whether the player is mounted on a COS when
-	// acquisition chooses a companion.
-	Mounted bool
-}
-
-/*
-================
-CompanionTarget
-
-One summoned, living companion a monster may strike: the action owner's
-projection of its world pose, body and status.
-================
-*/
-type CompanionTarget struct {
-	Gid              uint32
-	Pose             Spawn
-	BodyRadius       BodyRadius
-	NativeBodyStatus uint8
-	Band             uint8
-}
-
-/*
-==================
-chaseGuidance
-
-chaseGuidance returns the movement state the pursuit owner last observed.
-Direct test fixtures and stationary actors may omit MovementIntent; their
-live pose then acts as a settled command destination.
-==================
-*/
-func (player playerPose) chaseGuidance() monster.ChaseGuidance {
-	intent := player.MovementIntent
-	destination := player.Pose
-	if intent.present {
-		destination = intent.destination
-	}
-	return monster.NewChaseGuidance(monster.Pose{
-		RegionID: destination.RegionID,
-		X:        destination.X,
-		Y:        destination.Y,
-		Z:        destination.Z,
-		Heading:  destination.Angle,
-	}, intent.present && intent.inFlight)
-}
-
-// RunMonsterLeg advances actors independently of observer interest.
-/*
-================
-RunMonsterLeg
-================
-*/
-func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapshot, push Pusher) {
-	if ops == nil || ops.Monsters == nil {
-		return
-	}
-
-	// Slow-leg attribution (#1820 part C): one record per leg, filled
-	// below and by the planners through ops.leg; nothing reads it to
-	// decide behaviour.
-	legStarted := time.Now()
-	stats := &legStats{gcStart: readGCSample()}
-	if ops.NavCacheMisses != nil {
-		stats.navStart = ops.NavCacheMisses()
-	}
-	ops.leg = stats
-	defer func() { ops.leg = nil }()
-
-	viewers := make(map[string]worldgeom.RegionXZ, len(sessions))
-	live := make(map[string]bool, len(sessions))
-	for _, session := range sessions {
-		live[session.SessionID] = true
-		pose := session.World.LiveSpawnAt(nowMs)
-		viewers[session.SessionID] = worldgeom.RegionXZ{RegionID: pose.RegionID, X: pose.X, Z: pose.Z}
-
-	}
-
-	// Scope visibility FIRST, mover frames SECOND: a viewer must have
-	// received a monster's spawn before any 0xB738/0xB2F5 for its gid
-	// (the movement handlers ResolveGidObjectOrAssert - an unknown gid
-	// ASSERTS in the native client, REV seq116 / WIP seq140 #3; only
-	// 0x30E3 is find-or-skip safe). Delivering mover frames per-session
-	// against the just-updated shown sets makes spawn-before-goal and
-	// never-goal-after-despawn true by construction.
-	phaseStarted := time.Now()
-	wokenSets := ops.Monsters.prepareDormancy(nowMs, ops.divisionID, sessions)
-	stats.dormancy = time.Since(phaseStarted)
-	ops.noteWoken(stats, wokenSets)
-	phaseStarted = time.Now()
-	ops.runScopeVisibility(nowMs, sessions, viewers, live, push)
-	stats.visibility = time.Since(phaseStarted)
-
-	ops.activity = ops.captureActivity(sessions, nowMs)
-	defer func() { ops.activity = nil }()
-	divisionSet := make(map[string]bool)
-	// One dispatch for the whole leg. A variable captured by the closure
-	// handed to RunAction escapes through that indirect call: captured per
-	// actor, every monster's Instance snapshot and the closure itself were a
-	// heap allocation per behaviour tick (1 GB a minute with one player
-	// online, which kept the collector busy on three cores). RunAction runs
-	// its closure before returning, so the slots are reused safely.
-	var dispatch struct {
-		division string
-		instance monster.Instance
-		players  []playerPose
-	}
-	act := func(attack MonsterAttackOperation) {
-		// Bind the capability to a value copy, not the shard's dependency
-		// set. Mutable actor state remains in MonsterState.
-		owned := *ops
-		owned.BasicAttack = attack
-		owned.advanceAndPublish(dispatch.division, dispatch.instance, dispatch.players, nowMs, sessions, push)
-	}
-	stepped := 0
-	phaseStarted = time.Now()
-	for _, batch := range ops.Monsters.behaviorBatchesForDivision(nowMs, ops.divisionID) {
-		divisionID := batch.key.division
-		divisionSet[divisionID] = true
-		ops.activity.world = activityWorld{divisionID, uint32(batch.key.lease.ID), batch.key.lease.Generation}
-		var players []playerPose
-		for _, session := range sessions {
-			if session.DivisionID != divisionID || session.Population != batch.key.lease || !session.CombatEligible {
-				continue
-			}
-			player := sessionPlayerPose(session, nowMs)
-			if ops.FirstAttackGuard != nil {
-				player.Guard = ops.FirstAttackGuard(divisionID, player.Gid, nowMs)
-			}
-			players = append(players, player)
-			players = appendCompanionTargets(players, ops.companionTargets(divisionID, player, nowMs))
-		}
-		for _, gid := range batch.actors {
-			// The scheduler carries identities, not a second copy of the world.
-			// Read a value snapshot at dispatch so despawn/retaliation between
-			// scheduling and dispatch cannot revive an obsolete actor snapshot.
-			instance, exists := ops.Monsters.behaviorActor(batch.key, gid)
-			if !exists {
-				continue
-			}
-			if ops.noteResumed(batch.key, gid) {
-				stats.resumed++
-			}
-			if stepped++; stepped%monsterLegStepActors == 0 {
-				ops.watch.step()
-			}
-			if ops.RunAction != nil {
-				dispatch.division, dispatch.instance, dispatch.players = divisionID, instance, players
-				ops.RunAction(divisionID, act)
-				continue
-			}
-			ops.advanceAndPublish(divisionID, instance, players, nowMs, sessions, push)
-		}
-	}
-	stats.batch = time.Since(phaseStarted)
-	stats.actors = stepped
-	for divisionID := range divisionSet {
-		if frames := ops.Monsters.DrainUniqueNotices(divisionID); len(frames) > 0 {
-			push.PushToDivision(divisionID, frames, "")
-		}
-	}
-	stats.total = time.Since(legStarted)
-	var navMissesEnd uint64
-	if ops.NavCacheMisses != nil {
-		navMissesEnd = ops.NavCacheMisses()
-	}
-	stats.finish(navMissesEnd, readGCSample())
-	ops.lastLeg = stats
-	if stats.total >= SlowHookThreshold {
-		stats.logSlow(ops.divisionID)
-	}
-}
-
-/*
-================
-advanceAndPublish
-================
-*/
-func (ops *MonsterMoverOps) advanceAndPublish(divisionID string, instance monster.Instance, players []playerPose, nowMs int64, sessions []SessionSnapshot, push Pusher) {
-	// Part C times the advance itself, so the direct dispatch below and
-	// the RunAction closure path accumulate into the same figure.
-	if ops.leg != nil {
-		started := time.Now()
-		defer func() { ops.leg.noteAdvance(time.Since(started)) }()
-	}
-	frames, targeted := ops.advanceInstance(divisionID, instance, players, nowMs)
-	for _, session := range sessions {
-		if len(frames) > 0 && session.DivisionID == divisionID && ops.shownMonsters[session.SessionID][instance.Gid] {
-			push.PushToSession(session.SessionID, frames)
-		}
-	}
-	// Private consequences follow the public result in the same operation.
-	deliverMonsterTargetFrames(divisionID, targeted, sessions, push)
-	ops.vanishInSafeZone(divisionID, instance.Gid, nowMs)
+	clear(held)
+	return held
 }
 
 /*
@@ -535,7 +420,7 @@ func monsterWireDefFromInstance(instance monster.Instance, nowMs int64) MonsterD
 resolveTactics
 ================
 */
-func (ops *MonsterMoverOps) resolveTactics(instance monster.Instance) monster.Tactics {
+func (ops *MonsterMoverOps) resolveTactics(instance *monster.Instance) monster.Tactics {
 	if ops.TacticsFor != nil {
 		return ops.TacticsFor(instance)
 	}
@@ -549,14 +434,15 @@ func (ops *MonsterMoverOps) resolveTactics(instance monster.Instance) monster.Ta
 startWanderLeg
 ================
 */
-func (ops *MonsterMoverOps) startWanderLeg(divisionID string, instance monster.Instance, tactics monster.Tactics, mover monster.MoverState, nowMs int64) []Frame {
-	before := ops.Monsters.prepareNavigation(divisionID, instance.Gid)
+func (ops *MonsterMoverOps) startWanderLeg(divisionID string, instance *monster.Instance, tactics monster.Tactics, mover monster.MoverState, nowMs int64) []Frame {
+	before := ops.stepNavigationAdmission(divisionID, instance.Gid)
 	if !monster.CanEnterWander(instance.Ref.TidWord, instance.Ref.RunSpeed) || instance.Ref.WalkSpeed <= 0 || tactics.WanderProbeDistance <= 0 {
 		// Zero-speed types never wander.
 		mustMoverTransition(&mover, monster.MoverEventEntryRefused, 0)
 		mover.BehaviorDeadlineMs = nowMs + ops.idleDelayMs()
 		mover, frames := ops.planIdleEntry(instance, mover, nowMs)
-		return ops.Monsters.commitNavigation(divisionID, before, mover, frames)
+		committed, _ := ops.commitSteppedNavigation(divisionID, before, mover, frames)
+		return committed
 	}
 	// Nest containment, probe origin and movement goal are separate inputs.
 	live := mover.LivePoseAt(nowMs, ops.GroundHeight)
@@ -573,7 +459,8 @@ func (ops *MonsterMoverOps) startWanderLeg(divisionID string, instance monster.I
 			// Missing geometry cannot be interpreted as a successful probe.
 			mustMoverTransition(&mover, monster.MoverEventStartWander, 0)
 			mover, frames := ops.holdNavigation(instance.Gid, mover, live, nowMs)
-			return ops.Monsters.commitNavigation(divisionID, before, mover, frames)
+			committed, _ := ops.commitSteppedNavigation(divisionID, before, mover, frames)
+			return committed
 		}
 		motion = motion.AfterProbe(path.Result())
 	}
@@ -581,7 +468,8 @@ func (ops *MonsterMoverOps) startWanderLeg(divisionID string, instance monster.I
 	mustMoverTransition(&mover, monster.MoverEventStartWander, 0)
 	mover.BehaviorDeadlineMs = nowMs + monster.NativeWanderDelayMs(func() uint32 { return monster.SummonRandomWord(ops.rand()) })
 	mover, frames := ops.planSegment(instance, mover, dest, instance.WalkSpeed(), wire.MoveStateWalk, nowMs)
-	return ops.Monsters.commitNavigation(divisionID, before, mover, frames)
+	committed, _ := ops.commitSteppedNavigation(divisionID, before, mover, frames)
+	return committed
 }
 
 /*
@@ -591,16 +479,71 @@ commitSegment
 commitSegment is THE single emit seam: computes the timed segment from
 the live departure pose, commits the mover, and builds the frames -
 an optional 0x3122 MOVE channel push (only when the run/walk channel
-changes; sub_777b60 case 1 -> SetRunWalkMode, the pinned wire that
+changes; client CPSMission_OnEntityStateUpdate0x3122 case 1 -> SetRunWalkMode, the pinned wire that
 keeps the client integrator at the server's segment speed - BUG-7
 speed-half fix) followed by the 0xB738 goal. The optional source follows
 the retail autonomous-entity turn gate, not the player ack's first-move
 lifecycle.
 ==================
 */
-func (ops *MonsterMoverOps) commitSegment(divisionID string, instance monster.Instance, mover monster.MoverState, dest monster.Pose, speed float64, channel uint8, nowMs int64) []Frame {
-	before := ops.Monsters.prepareNavigation(divisionID, instance.Gid)
+func (ops *MonsterMoverOps) commitSegment(divisionID string, instance *monster.Instance, mover monster.MoverState, dest monster.Pose, speed float64, channel uint8, nowMs int64) []Frame {
+	before := ops.stepNavigationAdmission(divisionID, instance.Gid)
 	return ops.commitPreparedSegment(divisionID, before, instance, mover, dest, speed, channel, nowMs)
+}
+
+/*
+================
+stepNavigationAdmission
+
+The admission the step's navigation commits (commitSegment,
+startReturnLeg, startWanderLeg, commitIdleEntry) prepare against
+the stored row. A planning step (#2205) prepares none: its commit
+funnel records the navigation and the serial replay re-prepares
+against the row at commit (commitSteppedNavigation), so a
+plan-time admission is never read - and the read is not free:
+every worker would take the population lock and copy the instance
+and mover rows to build a value it throws away. The serial step
+prepares exactly as before.
+================
+*/
+func (ops *MonsterMoverOps) stepNavigationAdmission(divisionID string, gid uint32) navigationAdmission {
+	if ops.plan != nil {
+		return navigationAdmission{}
+	}
+	return ops.Monsters.prepareNavigation(divisionID, gid)
+}
+
+/*
+================
+commitSteppedNavigation
+
+The step's navigation-transaction commits (commitSegment,
+startReturnLeg, startWanderLeg, commitIdleEntry) funnel here: the
+transaction itself value-guards its commit exactly as before, and
+an accepted one re-bases the running step's commit generation on
+the row's new generation, so the step's later generation-guarded
+commits chain off it instead of dropping against their own leg
+(#2137 slice 1). The rebase spends no read: the transaction hands
+back the generation it just wrote. The second answer is the
+landing itself - a landed commit with no frames is otherwise
+indistinguishable from a dropped one - for the pooled replay.
+Unarmed callers pay nothing.
+================
+*/
+func (ops *MonsterMoverOps) commitSteppedNavigation(divisionID string, before navigationAdmission, next monster.MoverState, frames []Frame) ([]Frame, bool) {
+	if ops.plan != nil {
+		// Planning (#2205): record the transaction's result; the
+		// commit re-prepares the admission against the row then, the
+		// moment the serial call reads it, so the plan-time admission
+		// is deliberately not carried over.
+		ops.plan.recordNavigation(next, frames)
+		return frames, true
+	}
+	committed, gen, landed := ops.Monsters.commitNavigation(divisionID, before, next, frames)
+	if landed && ops.stepGenArmed {
+		ops.stepBaseGen = gen
+	}
+	return committed, landed
 }
 
 // Approach allocation and geometry must publish in the same navigation transaction.
@@ -609,9 +552,10 @@ func (ops *MonsterMoverOps) commitSegment(divisionID string, instance monster.In
 commitPreparedSegment
 ================
 */
-func (ops *MonsterMoverOps) commitPreparedSegment(divisionID string, before navigationAdmission, instance monster.Instance, mover monster.MoverState, dest monster.Pose, speed float64, channel uint8, nowMs int64) []Frame {
+func (ops *MonsterMoverOps) commitPreparedSegment(divisionID string, before navigationAdmission, instance *monster.Instance, mover monster.MoverState, dest monster.Pose, speed float64, channel uint8, nowMs int64) []Frame {
 	mover, frames := ops.planSegment(instance, mover, dest, speed, channel, nowMs)
-	return ops.Monsters.commitNavigation(divisionID, before, mover, frames)
+	committed, _ := ops.commitSteppedNavigation(divisionID, before, mover, frames)
+	return committed
 }
 
 // Plan only: terrain sampling may run concurrently with damage/lifecycle work.
@@ -621,7 +565,7 @@ func (ops *MonsterMoverOps) commitPreparedSegment(divisionID string, before navi
 planDirectSegment
 ================
 */
-func (ops *MonsterMoverOps) planDirectSegment(instance monster.Instance, mover monster.MoverState, dest monster.Pose, speed float64, channel uint8, nowMs int64) (monster.MoverState, []Frame) {
+func (ops *MonsterMoverOps) planDirectSegment(instance *monster.Instance, mover monster.MoverState, dest monster.Pose, speed float64, channel uint8, nowMs int64) (monster.MoverState, []Frame) {
 	// Quantise the destination to the grid the WIRE can express, before
 	// anything derives from it. The 0xB738 goal is the only destination the
 	// client ever learns and it carries x/y/z as ROUNDED i16 words
@@ -656,7 +600,7 @@ func (ops *MonsterMoverOps) planDirectSegment(instance monster.Instance, mover m
 	// discontinuity.
 	// Shallow chase re-aims therefore preserve the client's PATH source cursor;
 	// reversals and hard cuts re-anchor that logical cursor at this live pose.
-	// This says nothing about animation playback: v1.150 sub_776200 re-enters
+	// This says nothing about animation playback: v1.150 CPSMission_OnSkillNavResponse0xB738 re-enters
 	// state 9 for every B738 destination, and the cyclic mixer reset clears its
 	// authored cursor. The browser presentation adapter separately retains the
 	// visible walk/run phase while that locomotion lane remains continuously live.
@@ -801,7 +745,7 @@ func monsterMovementSourceRequired(mover monster.MoverState, from, dest monster.
 }
 
 // poseOneUnitAlongHeading reconstructs Math_YawToDirVec's planar convention
-// after 8535A0 converts the wire bearing: heading 0 faces +X.
+// after client 8535A0 converts the wire bearing: heading 0 faces +X.
 /*
 ================
 poseOneUnitAlongHeading
@@ -836,7 +780,7 @@ hasPlanner
 ================
 */
 func (ops *MonsterMoverOps) hasPlanner() bool {
-	return ops.PlanPathFrom != nil || ops.PlanPath != nil
+	return ops.PlanPathFromWorld != nil || ops.PlanPathFrom != nil || ops.PlanPath != nil
 }
 
 /*
@@ -852,6 +796,9 @@ destination selection clips from HOME).
 func (ops *MonsterMoverOps) planPath(caller navCaller, from monster.Pose, fromOwner NavOwner, goal monster.Pose) *monster.NavigationPath {
 	ops.Navigation.clip(caller)
 	ops.leg.noteClip(caller)
+	if ops.PlanPathFromWorld != nil && ops.actorWorld != 0 {
+		return ops.PlanPathFromWorld(ops.actorWorld, from, fromOwner, goal)
+	}
 	if ops.PlanPathFrom != nil {
 		return ops.PlanPathFrom(from, fromOwner, goal)
 	}
@@ -877,7 +824,7 @@ func (ops *MonsterMoverOps) rand() float64 {
 anchorPose
 ================
 */
-func anchorPose(instance monster.Instance) monster.Pose {
+func anchorPose(instance *monster.Instance) monster.Pose {
 	if instance.Nest.HasControls {
 		// The native home tests use the nest anchor, not the randomized
 		// spawn candidate.
@@ -929,7 +876,7 @@ func planarDistanceSpawn(a Spawn, b Spawn) float64 {
 }
 
 // All movement producers encode wire bearings through the shared inverse of
-// native 8535A0. Native model yaw and wire heading differ by pi/2.
+// the client's 8535A0. Native model yaw and wire heading differ by pi/2.
 /*
 ================
 headingWordToward

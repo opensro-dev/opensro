@@ -17,6 +17,8 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/nasrun"
 	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -41,74 +43,140 @@ type shopSaleQuote struct {
 
 /*
 ================
+saleQuoteContext
+
+What every quote of one merchant visit shares: the seller, the
+merchant, the party roster, one snapshot of the live tunables
+(tradesale.go) and the held storage additions that sell for 0
+(#5291, expansion.go).
+================
+*/
+type saleQuoteContext struct {
+	division       string
+	character      *enterworld.Character
+	npc            simulation.NpcDef
+	roster         tradeRoster
+	settings       *tunables.Settings
+	spentAdditions map[uint32]bool
+}
+
+/*
+================
 shopSaleQuotes
 ================
 */
 func (rt *Runtime) shopSaleQuotes(division string, c *enterworld.Character, npc simulation.NpcDef) []shopSaleQuote {
 	quotes := []shopSaleQuote{}
-	roster := rt.commerceRoster(division, c)
-	// One snapshot of the live tunables quotes every row (tradesale.go).
-	settings := tunables.Current()
+	ctx := saleQuoteContext{division: division, character: c, npc: npc, roster: rt.commerceRoster(division, c),
+		settings: tunables.Current(), spentAdditions: rt.unusableStorageAdditions(c)}
 	rt.deps.Read(division, func() {
-		for i := 1; i < len(roster.members); i++ {
-			roster.members[i] = roster.members[i].Snapshot()
+		for i := 1; i < len(ctx.roster.members); i++ {
+			ctx.roster.members[i] = ctx.roster.members[i].Snapshot()
 		}
 	})
-	type source struct {
-		gid   uint32
-		items []inventory.Item
+	for _, item := range invItemsFromBag(c) {
+		if item.Slot < inventory.EquipmentSlotEnd {
+			continue
+		}
+		if quote, ok := rt.saleQuote(&ctx, 0, item); ok {
+			quotes = append(quotes, quote)
+		}
 	}
-	sources := []source{{items: invItemsFromBag(c)}}
-	if c.ActiveCOS != nil && c.ActiveCOS.Summoned && c.ActiveCOS.Container != nil {
-		sources = append(sources, source{c.ActiveCOS.GID, invItemsFromRowsWithin(c.ActiveCOS.Container.Rows, int64(c.ActiveCOS.Container.Capacity))})
+	if c.ActiveCOS == nil || !c.ActiveCOS.Summoned || c.ActiveCOS.Container == nil {
+		return quotes
 	}
-	for _, source := range sources {
-		for _, item := range source.items {
-			if source.gid == 0 && item.Slot < inventory.EquipmentSlotEnd {
-				continue
-			}
-			ref, found := rt.deps.ItemReferences().ItemRefByCodename(item.Codename)
-			if !found || ref == nil || ref.RefObjID != item.RefObjID || ref.TypeFlags() != item.TypeFlags || !commerceSaleAdmitted(ref) {
-				continue
-			}
-			if rt.tradeAdmission(division, c, npc, item) != 0 {
-				continue
-			}
-			price, _, valid := commerce.SalePrices(ref, item.MagicOptions, rt.Commerce.Magic, rt.commerceTax(division, npc, c))
-			quote := shopSaleQuote{CosGID: source.gid, NoBuyback: commerceNoBuyback(item.TypeFlags, item.Codename), Slot: item.Slot, Ref: item.RefObjID, Quantity: item.Quantity, Price: strconv.FormatUint(price, 10)}
-			if inventory.IsTradeGoods(item.TypeFlags) {
-				if item.Quantity == 0 || item.Quantity > maxTradeGoodsStack {
-					continue
-				}
-				for amount := uint16(1); amount <= item.Quantity; amount++ {
-					part := item
-					part.Quantity = amount
-					credit, profit, _, ok := rt.tradeSaleValue(division, c, npc, part, settings)
-					if !ok {
-						valid = false
-						break
-					}
-					shares := rt.tradeRewards(division, c, roster,
-						commerce.TradeRewardInput{Credit: int64(credit), Profit: profit}, settings)
-					if shares[0].Gold < 0 {
-						valid = false
-						break
-					}
-					quote.Totals = append(quote.Totals, strconv.FormatInt(shares[0].Gold, 10))
-				}
-				if valid {
-					quote.Price = quote.Totals[0]
-				}
-			}
-			if valid {
-				quotes = append(quotes, quote)
-			}
+	cos := c.ActiveCOS
+	for _, item := range invItemsFromRowsWithin(cos.Container.Rows, int64(cos.Container.Capacity)) {
+		if quote, ok := rt.saleQuote(&ctx, cos.GID, item); ok {
+			quotes = append(quotes, quote)
 		}
 	}
 	return quotes
 }
 
-// Retail 5B6D22 tests RefObjData+A5, populated from itemdata column 17.
+/*
+================
+saleQuote
+
+One carried item's quote, or false when the merchant would refuse it.
+cosGID is 0 for the character's own bag.
+================
+*/
+func (rt *Runtime) saleQuote(ctx *saleQuoteContext, cosGID uint32, item inventory.Item) (shopSaleQuote, bool) {
+	ref, found := rt.deps.ItemReferences().ItemRefByCodename(item.Codename)
+	if !found || ref == nil || ref.RefObjID != item.RefObjID || ref.TypeFlags() != item.TypeFlags {
+		return shopSaleQuote{}, false
+	}
+	// The spent set is read from the seller's own bag: applyCommerce
+	// settles a COS sale without it, so a COS-carried item keeps the
+	// plain admission rule instead of a 0 quote the sale would refuse.
+	spent := cosGID == 0 && ctx.spentAdditions[item.RefObjID]
+	if !commerceItemSaleAdmitted(ref, item) && !spent {
+		return shopSaleQuote{}, false
+	}
+	// Port-only (#3906): a non-empty Magic Cube cannot be sold; omit
+	// its quote so the client does not arm a confirm the server
+	// would refuse with 01:8E.
+	if rt.MagicCube && wire.IsMagicCube(item.TypeFlags) && item.Data > 0 {
+		return shopSaleQuote{}, false
+	}
+	if rt.tradeAdmission(ctx.division, ctx.character, ctx.npc, item) != 0 {
+		return shopSaleQuote{}, false
+	}
+	price, _, valid := commerce.SalePrices(ref, item.MagicOptions, rt.Commerce.Magic, rt.commerceTax(ctx.division, ctx.npc, ctx.character))
+	if commerceFreeSale(item, spent) {
+		// The quote shows the 0 the sale will pay (#3308, #5291).
+		price = 0
+	}
+	quote := shopSaleQuote{CosGID: cosGID, NoBuyback: commerceNoBuyback(item.TypeFlags, item.Codename), Slot: item.Slot,
+		Ref: item.RefObjID, Quantity: item.Quantity, Price: strconv.FormatUint(price, 10)}
+	if !valid {
+		return shopSaleQuote{}, false
+	}
+	if !inventory.IsTradeGoods(item.TypeFlags) {
+		return quote, true
+	}
+	totals, ok := rt.tradeGoodsTotals(ctx, item)
+	if !ok {
+		return shopSaleQuote{}, false
+	}
+	quote.Totals = totals
+	quote.Price = totals[0]
+	return quote, true
+}
+
+/*
+================
+tradeGoodsTotals
+
+The seller's gold for every amount 1..Quantity of a trade-goods stack,
+through the same pricing and party split as the sale; false when any
+amount cannot be priced or pays the seller below zero.
+================
+*/
+func (rt *Runtime) tradeGoodsTotals(ctx *saleQuoteContext, item inventory.Item) ([]string, bool) {
+	if item.Quantity == 0 || item.Quantity > maxTradeGoodsStack {
+		return nil, false
+	}
+	totals := make([]string, 0, item.Quantity)
+	for amount := uint16(1); amount <= item.Quantity; amount++ {
+		part := item
+		part.Quantity = amount
+		credit, profit, _, ok := rt.tradeSaleValue(ctx.division, ctx.character, ctx.npc, part, ctx.settings)
+		if !ok {
+			return nil, false
+		}
+		shares := rt.tradeRewards(ctx.division, ctx.character, ctx.roster,
+			commerce.TradeRewardInput{Credit: int64(credit), Profit: profit}, ctx.settings)
+		if shares[0].Gold < 0 {
+			return nil, false
+		}
+		totals = append(totals, strconv.FormatInt(shares[0].Gold, 10))
+	}
+	return totals, true
+}
+
+// The client (5B6D22) tests RefObjData+A5, populated from itemdata column 17.
 // Quote and commit share this O(1) policy: a monster drop need not occur in
 // any shop catalogue. Missing/malformed authority never grants permission.
 /*
@@ -122,6 +190,39 @@ func commerceSaleAdmitted(ref *enterworld.ItemRef) bool {
 	}
 	value, present := ref.NativeFields.Lookup("canSell")
 	return present && value >= 1 && value <= 255 && value == float64(uint8(value))
+}
+
+/*
+================
+commerceItemSaleAdmitted
+
+The sale permission for one carried item, shared by the quote and the
+commit. Port-only, not native (SRO_NASRUN, #3456 3b): a Devil's Spirit
+ignores its imported row (CanSell 0). Every copy - token, drop, sealed
+or earned mall - is bought, and always for 0 (commerceFreeSale), so a
+player can rid a bag of a second Spirit without the sale ever turning
+tokens or Silk into gold (owner, 2026-12-06; before, only an earned-Silk
+mall copy sold, #4459). v1.150 has no Spirit, so no native sale changes.
+================
+*/
+func commerceItemSaleAdmitted(ref *enterworld.ItemRef, item inventory.Item) bool {
+	if nasrun.IsSpirit(item.TypeFlags) {
+		return true
+	}
+	return commerceSaleAdmitted(ref)
+}
+
+/*
+================
+commerceFreeSale
+
+Whether a sale pays 0 gold: a starter-kit grant (#3308), a spent
+addition (#5291), or a Devil's Spirit of any copy (commerceItemSaleAdmitted).
+The quote and the commit read the same answer.
+================
+*/
+func commerceFreeSale(item inventory.Item, spent bool) bool {
+	return enterworld.FreeGrantItem(item.Codename) || spent || nasrun.IsSpirit(item.TypeFlags)
 }
 
 // v1.150 80B500 fills the reference registry checked by 563F40 on sales.

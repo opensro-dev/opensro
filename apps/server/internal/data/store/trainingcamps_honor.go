@@ -27,11 +27,11 @@ import (
 ================
 Graduate
 
-CGObjPC_HandleAcademyGraduate7475 (0x00519600) ->
-TrainingCamp_ApplyMemberCommand (0x005DEF20) ->
-TrainingCampManager_SubmitPersistentOperation (0x005DF5C0, case 4):
-Voluntary apprentice graduation at level >= 40 with satisfaction 0..4
-(0x0051972E: cmp dl, 0x5; jae 0x519667).
+The v1.188 server's graduation request applies a member command that the
+camp manager submits as persistent operation case 4. The level test reads
+the highest level reached, not the current level: an apprentice graduates
+at 40 with a satisfaction of 0..4 (a satisfaction of 5 or more is refused,
+after the level test), and an assistant graduates at 60 and gives nothing.
 ================
 */
 func (door storeCampDoor) Graduate(divisionID string, memberCharID int64, satisfaction uint8, nowMs int64) domain.TrainingCampGraduateResult {
@@ -39,9 +39,6 @@ func (door storeCampDoor) Graduate(divisionID string, memberCharID int64, satisf
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if satisfaction > 4 {
-		return domain.TrainingCampGraduateResult{Refusal: domain.TrainingCampGraduateUnavailable}
-	}
 	student := s.characterByIDLocked(divisionID, memberCharID)
 	if student == nil || student.DeletePending {
 		return domain.TrainingCampGraduateResult{Refusal: domain.TrainingCampGraduateUnavailable}
@@ -66,11 +63,23 @@ func (door storeCampDoor) Graduate(divisionID string, memberCharID int64, satisf
 	if memberIdx < 0 {
 		return domain.TrainingCampGraduateResult{Refusal: domain.TrainingCampGraduateNotInCamp}
 	}
-	if members[memberIdx].Kind != 2 {
+	// The master and any other kind stay refused here (the native handler
+	// answers the master with a bare 5, which has no v1.150 client text;
+	// the port keeps its own refusal).
+	switch members[memberIdx].Kind {
+	case 2:
+		if resolvedCharacterHighestLevel(student) < campGraduationLevel {
+			return domain.TrainingCampGraduateResult{Refusal: domain.TrainingCampGraduateLevelLow}
+		}
+		if satisfaction > 4 {
+			return domain.TrainingCampGraduateResult{Refusal: domain.TrainingCampGraduateUnavailable}
+		}
+	case 1:
+		if resolvedCharacterHighestLevel(student) < campAssistantGraduationLevel {
+			return domain.TrainingCampGraduateResult{Refusal: domain.TrainingCampGraduateLevelLow}
+		}
+	default:
 		return domain.TrainingCampGraduateResult{Refusal: domain.TrainingCampGraduateNotApprentice}
-	}
-	if resolvedCharacterLevel(student) < campGraduationLevel {
-		return domain.TrainingCampGraduateResult{Refusal: domain.TrainingCampGraduateLevelLow}
 	}
 
 	return door.completeGraduationLocked(divisionID, campID, memberIdx, satisfaction, true, nowMs)
@@ -80,12 +89,12 @@ func (door storeCampDoor) Graduate(divisionID string, memberCharID int64, satisf
 ================
 CompulsoryGraduate
 
-CGObjPC_HandleAcademyCompulsoryGraduate7476 (0x00519770) ->
-TrainingCamp_ApplyMemberCommand (0x005DEF20 @ 0x005198AB):
+The v1.188 server's compulsory graduation request applies the same member
+command:
 Master-initiated compulsory graduation of a level-41+ apprentice
-(TrainingCampMember_IsState2 0x005E36E0 @ 0x0051987A; 0x00519883: cmp dl, 0x28;
-jbe 0x519898 -> push 0x6822), passing arg3 = +1 (@Evaluation delta +1, matching
-0x00ADE9A4[2] = satisfaction 2) and arg2 = 0 (compulsory) at 0x005198A4..0x005198AB.
+(the member must be in state 2; a level at or below 0x28 is refused with
+0x6822), passing arg3 = +1 (@Evaluation delta +1, matching the
+evaluation table's entry for satisfaction 2) and arg2 = 0 (compulsory).
 ================
 */
 func (door storeCampDoor) CompulsoryGraduate(divisionID string, masterCharID int64, targetName string, nowMs int64) domain.TrainingCampGraduateResult {
@@ -127,7 +136,7 @@ func (door storeCampDoor) CompulsoryGraduate(divisionID string, masterCharID int
 	if targetMember.Kind != 2 {
 		return domain.TrainingCampGraduateResult{Refusal: domain.TrainingCampGraduateNotApprentice}
 	}
-	if resolvedCharacterLevel(targetChar) < campCompulsoryGraduationLevel {
+	if resolvedCharacterHighestLevel(targetChar) < campCompulsoryGraduationLevel {
 		return domain.TrainingCampGraduateResult{Refusal: domain.TrainingCampGraduateCompulsoryLevelLow}
 	}
 
@@ -138,22 +147,22 @@ func (door storeCampDoor) CompulsoryGraduate(divisionID string, masterCharID int
 ================
 completeGraduationLocked
 
-CTrainingCamp_OnMemberGraduatedUpdatePoints (0x005DDD50),
-CTrainingCamp_AwardGraduationHonorAndEvalPoints (0x005E3730),
-TrainingCampMember_AddHonorPointsClamped (0x005E3760), and retail stored
+The v1.188 server's graduation point update, its honor and evaluation
+award, its clamped honor add, and retail stored
 procedure _TRAINING_CAMP_MEMBER_GRADUATE (SRO_VT_SHARD.bak @ 0x53E8B30):
-  - Always increments camp.GraduateCount by 1 (0x005DDE56; SQL 0x53E9376/0x53E94B0).
-  - When joinLevel <= 30 (0x1E at 0x005DDE8E / 0x005E3741; SQL IF @JoinLvl <= 30 at 0x53E9104):
-  - mentorPoint = 40 - joinLevel (0x005E3748: mov eax, 0x28; sub eax, ecx)
-  - subMentorPoint = (40 - joinLevel) / 10 (0x005DDEB0..0x005DDED0: x87 trunc(* 0.1); SQL @MentorPoint / 10)
+  - An apprentice's graduation increments camp.GraduateCount by 1
+    (SQL 0x53E9376/0x53E94B0); an assistant's gives nothing.
+  - When joinLevel <= 30 (0x1E in both server tests; SQL IF @JoinLvl <= 30 at 0x53E9104):
+  - mentorPoint = 40 - joinLevel (0x28 minus the join level)
+  - subMentorPoint = (40 - joinLevel) / 10 (x87 trunc(* 0.1); SQL @MentorPoint / 10)
   - Master (Kind 0) gains mentorPoint; Sub-Mentors (Kind 1) gain subMentorPoint
-    (clamped against signed int32 overflow 0x7FFFFFFF per 0x005E3760, and
-    emitting HonorDeltas only when reward > 0 per 0x005DDF96: test edx, edx; je 0x5de022).
-  - Evaluation delta from 0x00ADE9A4 indexed at 0x0051973A: [-3, -1, +1, +3, +5]
-    for satisfaction 0..4 (compulsory graduation passes satisfaction 2 = +1 per 0x005198A4).
+    (clamped against signed int32 overflow 0x7FFFFFFF by the clamped add, and
+    emitting HonorDeltas only when reward > 0, as the point update skips a zero).
+  - Evaluation delta from the server's evaluation table: [-3, -1, +1, +3, +5]
+    for satisfaction 0..4 (compulsory graduation passes satisfaction 2 = +1).
   - When joinLevel > 30, neither Honor points nor Evaluation points change.
-  - Voluntary apprentice graduation sets AwardedExp = true (CTrainingCampMgr_OnGraduateDBSuccess
-    0x005DFC30 @ 0x005DFC4F..0x005DFC72).
+  - Voluntary apprentice graduation sets AwardedExp = true (the camp
+    manager's graduation database-success step).
 
 ================
 */
@@ -172,16 +181,23 @@ func (door storeCampDoor) completeGraduationLocked(
 
 	camp := s.camps[divisionID][campID]
 	members := s.campMembers[divisionID][campID]
-	membersBefore := append([]domain.TrainingCampMemberRecord(nil), members...)
-	graduate := members[memberIdx]
+	membersBefore := cloneCampMembers(members)
+	graduate := cloneCampMember(members[memberIdx])
 
 	joinLevel := int(graduate.JoinLevel)
 	if joinLevel < 1 {
 		joinLevel = 1
 	}
 
+	// Only an apprentice's graduation awards anything (and raises the
+	// camp's graduate count): an assistant's gives nothing.
+	awards := graduate.Kind == 2
+	// Port-only (SRO_ACTIVITY_HONOR): with Activity Honor on, a graduation no
+	// longer accrues Academy honor or evaluation points (FreezeCampHonor);
+	// the graduate count and the EXP reward stay native.
+	pointsAward := awards && joinLevel <= campHonorAwardMaxJoinLevel && !s.campHonorFrozen
 	var mentorReward, subMentorReward uint32
-	if joinLevel <= campHonorAwardMaxJoinLevel {
+	if pointsAward {
 		mentorReward = uint32(campGraduationLevel - joinLevel)
 		subMentorReward = mentorReward / 10
 	}
@@ -213,12 +229,14 @@ func (door storeCampDoor) completeGraduationLocked(
 		next = append(next, member)
 	}
 
-	if joinLevel <= campHonorAwardMaxJoinLevel {
+	if pointsAward {
 		evalDeltas := [5]int32{-3, -1, 1, 3, 5}
 		camp.EvaluationPoints += evalDeltas[satisfaction]
 		camp.LatestEvaluationAtMs = nowMs
 	}
-	camp.GraduateCount++
+	if awards {
+		camp.GraduateCount++
+	}
 
 	s.camps[divisionID][campID] = camp
 	s.campMembers[divisionID][campID] = next
@@ -233,11 +251,27 @@ func (door storeCampDoor) completeGraduationLocked(
 		Camp:          camp,
 		Graduate:      graduate,
 		MembersBefore: membersBefore,
-		MembersAfter:  append([]domain.TrainingCampMemberRecord(nil), next...),
+		MembersAfter:  cloneCampMembers(next),
 		HonorDeltas:   honorDeltas,
 		RankChanges:   rankChanges,
 		AwardedExp:    voluntary && graduate.Kind == 2,
 	}
+}
+
+/*
+================
+FreezeCampHonor
+
+Port-only, not native (SRO_ACTIVITY_HONOR): from now on graduations accrue no
+Academy honor or evaluation points. Called once at boot, before any
+door, by the wiring that turns Activity Honor on; the stored points stay
+as they are (the native mode reads them again when the switch is off).
+================
+*/
+func (s *Store) FreezeCampHonor() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.campHonorFrozen = true
 }
 
 /*
@@ -284,27 +318,12 @@ func (door storeCampDoor) qualifiedHonorCampsLocked(divisionID string) []domain.
 ================
 honorTierRankForIndex
 
-Retail stored procedure _TRAINING_CAMP_UPDATEHONORRANK (SRO_VT_SHARD.bak
-@ 0x53FB099) and CTrainingCamp_EngageHonorBuffSkills (0x005DD9B0):
-  - Rankings 1..5   (index 0..4)   = Rank 1 (King: Crown + Gold + Silver + Copper buffs)
-  - Rankings 6..15  (index 5..14)  = Rank 2 (Gold: Gold + Silver + Copper buffs)
-  - Rankings 16..30 (index 15..29) = Rank 3 (Silver: Silver + Copper buffs)
-  - Rankings 31..50 (index 30..49) = Rank 4 (Bronze: Copper buff)
-
+The native tier cuts (domain.HonorTierForIndex), shared with the
+port-only Activity Honor so both modes rank alike.
 ================
 */
 func honorTierRankForIndex(index int) uint8 {
-	ranking := index + 1
-	switch {
-	case ranking <= 5:
-		return 1
-	case ranking <= 15:
-		return 2
-	case ranking <= 30:
-		return 3
-	default:
-		return 4
-	}
+	return domain.HonorTierForIndex(index)
 }
 
 /*
@@ -312,9 +331,9 @@ func honorTierRankForIndex(index int) uint8 {
 recomputeEvaluationRanksLocked
 
 Recomputes EvaluationRank (0 unranked, 1..4 ranked; native DB sentinel 5 in
-CTrainingCampMgr_ApplyReloadedHonorRanks 0x005E1410 ->
-CTrainingCamp_SetHonorRankAndBroadcast 0x005DD830) across all camps in the
-division and returns every camp whose EvaluationRank changed.
+the reference server's honor-rank reload, which sets each camp's rank and
+broadcasts it) across all camps in the division and returns every camp
+whose EvaluationRank changed.
 ================
 */
 func (door storeCampDoor) recomputeEvaluationRanksLocked(divisionID string) []domain.TrainingCampRankChange {
@@ -345,7 +364,7 @@ func (door storeCampDoor) recomputeEvaluationRanksLocked(divisionID string) []do
 			CampID:       campID,
 			MasterCharID: camp.MasterCharID,
 			Evaluation:   nextRank,
-			Members:      append([]domain.TrainingCampMemberRecord(nil), s.campMembers[divisionID][campID]...),
+			Members:      cloneCampMembers(s.campMembers[divisionID][campID]),
 		})
 	}
 	return changes
@@ -355,10 +374,8 @@ func (door storeCampDoor) recomputeEvaluationRanksLocked(divisionID string) []do
 ================
 HonorRankings
 
-CGObjPC_HandleAcademyHonorRank7478 (0x00519AD0) ->
-CTrainingCampMgr_SendHonorRankList_B478 (0x005DF010),
-CTrainingCampMgr_RebuildHonorRankPacketBuffer (0x005E16A0), and
-CTrainingCamp_WriteHonorRankEntry_5DD1C0 (0x005DD1C0):
+The v1.188 server's honor-rank request: the camp manager sends its 0xB478
+honor rank list from a rebuilt packet buffer, one written entry per camp:
 Returns the division's Top-50 honor-ranked camps in ranking order.
 ================
 */
@@ -451,6 +468,39 @@ func (door storeCampDoor) SpendHonorPoints(divisionID string, charID int64, cost
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	remaining, members, ok := door.spendHonorPointsLocked(divisionID, charID, cost)
+	if ok && cost > 0 {
+		campID, _ := door.campOfCharacterLocked(divisionID, charID)
+		s.commitLocked(fmt.Sprintf("training-camp-spend-honor %s/%d char=%d cost=%d", divisionID, campID, charID, cost))
+	}
+	return remaining, members, ok
+}
+
+/*
+================
+SpendHonorPointsInDoor
+
+SpendHonorPoints for a caller already inside a store door: the debit
+lands under the caller's lock and the caller's commit persists it, so
+a shop's honor payment and its goods commit together or not at all.
+================
+*/
+func (door storeCampDoor) SpendHonorPointsInDoor(divisionID string, charID int64, cost uint32) (uint32, []domain.TrainingCampMemberRecord, bool) {
+	return door.spendHonorPointsLocked(divisionID, charID, cost)
+}
+
+/*
+================
+spendHonorPointsLocked
+
+The debit itself, under the store lock the caller holds: false (and
+nothing changed) when the character is in no camp or the camp row
+cannot cover the cost.
+================
+*/
+func (door storeCampDoor) spendHonorPointsLocked(divisionID string, charID int64, cost uint32) (uint32, []domain.TrainingCampMemberRecord, bool) {
+	s := door.s
+
 	campID, joined := door.campOfCharacterLocked(divisionID, charID)
 	if !joined {
 		return 0, nil, false
@@ -467,7 +517,7 @@ func (door storeCampDoor) SpendHonorPoints(divisionID string, charID int64, cost
 		return 0, nil, false
 	}
 	if cost == 0 {
-		return members[memberIdx].HonorPoints, append([]domain.TrainingCampMemberRecord(nil), members...), true
+		return members[memberIdx].HonorPoints, cloneCampMembers(members), true
 	}
 
 	next := make([]domain.TrainingCampMemberRecord, len(members))
@@ -475,7 +525,6 @@ func (door storeCampDoor) SpendHonorPoints(divisionID string, charID int64, cost
 	next[memberIdx].HonorPoints -= cost
 	s.campMembers[divisionID][campID] = next
 	s.changes.camps[campKey{division: divisionID, campID: campID}] = true
-	s.commitLocked(fmt.Sprintf("training-camp-spend-honor %s/%d char=%d cost=%d", divisionID, campID, charID, cost))
 
-	return next[memberIdx].HonorPoints, append([]domain.TrainingCampMemberRecord(nil), next...), true
+	return next[memberIdx].HonorPoints, cloneCampMembers(next), true
 }

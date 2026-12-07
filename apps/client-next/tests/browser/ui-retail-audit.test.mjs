@@ -9,7 +9,7 @@ test('retail main-popup navigation, tooltips and independent academy entry',{tim
  try{
   await page.route('**/src/engine/runtime/ui/ui.ts',async route=>{
    const response=await route.fetch(),source=await response.text();
-   const body=source.replace('export function createUi(','function createObservedUi(')+`\nexport function createUi(...args){const publish=args[2];args[2]=scene=>{globalThis.__uiRetailScene=scene;publish(scene)};const owner=createObservedUi(...args);globalThis.__uiRetail=owner;return {...owner,step(...input){const result=owner.step(...input);if(result)globalThis.__uiRetailSemantics=result;return result;}};}`;
+   const body=source.replace('export function createUi(','function createObservedUi(')+`\nexport function createUi(ports){const publish=ports.publish;ports.publish=scene=>{globalThis.__uiRetailScene=scene;publish(scene)};const owner=createObservedUi(ports);globalThis.__uiRetail=owner;return {...owner,step(...input){const result=owner.step(...input);if(result)globalThis.__uiRetailSemantics=result;return result;}};}`;
    await route.fulfill({response,body,contentType:'application/javascript'});
   });
   await bootPlayableSession(page,'asd2');
@@ -25,10 +25,10 @@ test('retail main-popup navigation, tooltips and independent academy entry',{tim
    stages.push({panel,ids});
    if(panel==='Inventory'){
     await page.locator('[data-ui-id="select-window:Character"]').hover();
-    await page.waitForFunction(()=>__uiRetailScene.quads.some(q=>q.texture.endsWith('com_tooltip_corner.png')));
+    await page.waitForFunction(()=>__uiRetailScene.quads.some(q=>q.texture.endsWith('com_tooltip_corner.texture')));
     await page.screenshot({path:directory+'/sidebar-tooltip.png'});
     await page.locator('[data-ui-id="inventory-gold"]').click();await page.locator('[data-ui-id="gold-amount"]').waitFor();
-    await page.waitForFunction(()=>__uiRetailScene.quads.some(q=>q.texture.endsWith('mini_gold_icon.png')));
+    await page.waitForFunction(()=>__uiRetailScene.quads.some(q=>q.texture.endsWith('mini_gold_icon.texture')));
     assert.deepEqual(await page.locator('[data-ui-id="gold-amount"]').evaluate(e=>[e.selectionStart,e.selectionEnd]),[0,1]);
     await page.screenshot({path:directory+'/gold-drop.png'});await page.keyboard.press('Escape');
    }

@@ -75,18 +75,23 @@ func invItemsFromRowsWithin(rows []enterworld.InventoryRow, slotEnd int64) []inv
 		}
 
 		out = append(out, inventory.Item{
-			RecordID:          row.RecordID,
-			TradeOwner:        row.TradeOwner,
-			Slot:              uint8(row.Slot),
-			RefObjID:          row.RefObjID,
-			Codename:          row.Codename,
-			TypeFlags:         row.TypeFlags,
-			Plus:              uint8(clampInt64(row.Plus, 0, 0xFF)),
-			VarianceBits:      variance,
-			Durability:        uint32(clampInt64(row.Durability, 0, 0xFFFFFFFF)),
-			Quantity:          uint16(quantity),
-			MagicOptions:      append([]uint64(nil), row.MagicOptions...),
-			TransformRefObjID: row.TransformRefObjID, Summon: domain.CloneCOS(row.Summon),
+			RecordID:        row.RecordID,
+			TradeOwner:      row.TradeOwner,
+			Slot:            uint8(row.Slot),
+			RefObjID:        row.RefObjID,
+			Codename:        row.Codename,
+			TypeFlags:       row.TypeFlags,
+			Plus:            uint8(min(max(row.Plus, 0), 0xFF)),
+			VarianceBits:    variance,
+			Durability:      uint32(min(max(row.Durability, 0), 0xFFFFFFFF)),
+			Quantity:        uint16(quantity),
+			MagicOptions:    append([]uint64(nil), row.MagicOptions...),
+			Data:            row.Data,
+			Summon:          domain.CloneCOS(row.Summon),
+			LinkedStorage:   domain.CloneCOSContainer(row.LinkedStorage),
+			ForgeBound:      row.ForgeBound,
+			EarnedBought:    row.EarnedBought,
+			RentExpiresUnix: row.RentExpiresUnix,
 		})
 	}
 
@@ -110,39 +115,27 @@ func rowsFromInvItems(items []inventory.Item) []enterworld.InventoryRow {
 			summon.InventorySlot = item.Slot
 		}
 		out = append(out, enterworld.InventoryRow{
-			RecordID:          item.RecordID,
-			TradeOwner:        item.TradeOwner,
-			Slot:              int64(item.Slot),
-			RefObjID:          item.RefObjID,
-			Codename:          item.Codename,
-			TypeFlags:         item.TypeFlags,
-			Plus:              int64(item.Plus),
-			VarianceBits:      strconv.FormatUint(item.VarianceBits, 10),
-			Durability:        int64(item.Durability),
-			StackCount:        int64(item.Quantity),
-			MagicOptions:      append([]uint64(nil), item.MagicOptions...),
-			TransformRefObjID: item.TransformRefObjID, Summon: summon,
+			RecordID:        item.RecordID,
+			TradeOwner:      item.TradeOwner,
+			Slot:            int64(item.Slot),
+			RefObjID:        item.RefObjID,
+			Codename:        item.Codename,
+			TypeFlags:       item.TypeFlags,
+			Plus:            int64(item.Plus),
+			VarianceBits:    strconv.FormatUint(item.VarianceBits, 10),
+			Durability:      int64(item.Durability),
+			StackCount:      int64(item.Quantity),
+			MagicOptions:    append([]uint64(nil), item.MagicOptions...),
+			Data:            item.Data,
+			Summon:          summon,
+			LinkedStorage:   domain.CloneCOSContainer(item.LinkedStorage),
+			ForgeBound:      item.ForgeBound,
+			EarnedBought:    item.EarnedBought,
+			RentExpiresUnix: item.RentExpiresUnix,
 		})
 	}
 
 	return out
-}
-
-/*
-==================
-clampInt64
-==================
-*/
-func clampInt64(value, min, max int64) int64 {
-	if value < min {
-		return min
-	}
-
-	if value > max {
-		return max
-	}
-
-	return value
 }
 
 /*
@@ -153,6 +146,13 @@ maxStackFor ports missionItemMaxStack: the itemdata MaxStack column, gated
 on the stackable-ETC class. A nil item source behaves like a missing row -
 cap 1, the swap leg - which is the documented dev-mode degradation until
 the itemdata loader lands.
+
+Type (3, 3, 13, 15) rows with the whole-item bit in the sixth authored
+parameter (the grab-pet clock rows) never stack: the merge check treats
+them as one row however large the stack column reads, because two clocks
+poured into one row would lose their minutes. Cap 1 here makes every lane
+that asks - bag, warehouse, COS bag, stall, exchange, sale - move such a
+row whole, sell it whole, and never split it (#4490, U6-14).
 ==================
 */
 func (rt *Runtime) maxStackFor(typeFlags uint16, codename string) uint16 {
@@ -169,12 +169,18 @@ func (rt *Runtime) maxStackFor(typeFlags uint16, codename string) uint16 {
 		return 1
 	}
 
+	if ref.TypeIDs == [4]int64{3, 3, 13, 15} {
+		if param6, ok := ref.NativeFields.Lookup("itemParam6_2b0"); ok && int64(param6)&2 != 0 {
+			return 1
+		}
+	}
+
 	maxStack, ok := ref.NativeFields.Lookup("maxStack")
 	if !ok || math.IsNaN(maxStack) || math.IsInf(maxStack, 0) {
 		return 1
 	}
 
-	return uint16(clampInt64(int64(maxStack), 1, 0xFFFF))
+	return uint16(min(max(int64(maxStack), 1), 0xFFFF))
 }
 
 /*

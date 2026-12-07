@@ -38,3 +38,35 @@ func TestWarDatesFollowConfiguredSchedule(t *testing.T) {
 		t.Fatalf("first war: %v / %v", previous, next)
 	}
 }
+
+/*
+================
+TestDungeonAllowedFollowsTheWarWindow
+
+The dungeon flag stands until thirty minutes before the war
+(Wednesday 20:00 in the fixture schedule), falls through the war and
+stands again at its end (22:00).
+================
+*/
+func TestDungeonAllowedFollowsTheWarWindow(t *testing.T) {
+	lane, _, loc := laneFixture(t)
+	start := time.Date(2026, 10, 7, 20, 0, 0, 0, loc)
+	for _, tc := range []struct {
+		at      time.Time
+		allowed bool
+	}{
+		{start.Add(-time.Hour), true},
+		{start.Add(-31 * time.Minute), true},
+		{start.Add(-30 * time.Minute), false},
+		{start.Add(-time.Minute), false},
+		{start, false},
+		{start.Add(time.Hour), false},
+		{start.Add(2*time.Hour - time.Second), false},
+		{start.Add(2 * time.Hour), true},
+		{start.AddDate(0, 0, 3), true},
+	} {
+		if got := lane.DungeonAllowed(tc.at.UnixMilli()); got != tc.allowed {
+			t.Fatalf("at %v: DungeonAllowed = %v, want %v", tc.at, got, tc.allowed)
+		}
+	}
+}

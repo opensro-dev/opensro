@@ -10,13 +10,13 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { npcChoiceColor, npcTalkLayout, npcBranchLabel } = await import( "../../src/engine/foundation/ui/npc-talk.ts" );
+const { decodeNpcDialogue } = await import( "../../src/engine/foundation/gameplay/npc-dialogue.ts" );
 const { createNpcPanel } = await import( "../../src/engine/runtime/ui/hud/npc-panel.ts" );
 const { createNpcConversation } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/npc/npc.ts"
@@ -24,11 +24,9 @@ const { createNpcConversation } = await import(
 const { decodeAuthoredLayout } = await import( "../../src/engine/foundation/ui/authored-layout.ts" );
 const { textBoxParagraphs } = await import( "../../src/engine/foundation/ui/text-lines.ts" );
 const layout = decodeAuthoredLayout(
-	JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/if_npctalk.json", "utf8" ) )
+	readPublishedAssetJsonSync( "/assets/cif/layouts/if_npctalk.json" )
 );
-const atlas = JSON.parse(
-	readFileSync( CLIENT_PUBLIC_ROOT + "/assets/fonts/native-ui-font-atlas.json", "utf8" )
-);
+const atlas = readPublishedAssetJsonSync( "/assets/fonts/native-ui-font-atlas.json" );
 const measure = text =>
 	Array.from( text, c => (atlas.fonts[0].glyphs[c.codePointAt( 0 )] ?? atlas.fonts[0].glyphs[63]).advanceX ).reduce(
 		( a, b ) => a + b,
@@ -129,6 +127,54 @@ test("NPC long choice keeps one action across bitmap-wrapped lines and authored 
 	assert.equal( last.controls.filter( c => c.id === "npc-choice:5" ).length, 1 );
 });
 
+test("kind 5 dialogue paints the item name and count into the talk pane prompt", () => {
+	// Real kind-5 wire bytes (763C10 read order): kind, narrow prompt,
+	// row count, narrow rows, wide item codename, u32 count.
+	const narrow = s => {
+		const p = Buffer.from( s ), n = Buffer.alloc( 2 );
+		n.writeUInt16LE( p.length );
+		return Buffer.concat( [ n, p ] );
+	};
+	const wide = s => {
+		const n = Buffer.alloc( 2 );
+		n.writeUInt16LE( s.length );
+		return Buffer.concat( [ n, Buffer.from( s, "utf16le" ) ] );
+	};
+	const count = Buffer.alloc( 4 );
+	count.writeUInt32LE( 60 );
+	const payload = Buffer.concat( [
+		Buffer.from( [ 5 ] ),
+		narrow( "SN_TEST_KIND5" ),
+		Buffer.from( [ 1 ] ),
+		narrow( "SN_TALK_COMMON_EXIT" ),
+		wide( "ITEM_ETC_BOX" ),
+		count
+	] );
+	const texts = {
+		SN_TEST_KIND5: "Trade %s for %d boxes",
+		SN_ITEM_ETC_BOX: "Jewel Box",
+		SN_TALK_COMMON_EXIT: "Exit"
+	};
+	const rows = [];
+	const rendered = npcTalkLayout( {
+		state: { phase: "ready", gid: 7, dialogueRevision: 1, dialogue: decodeNpcDialogue( payload ) },
+		layout,
+		origin: [ 100, 200 ],
+		copy: key => texts[key] ?? key,
+		measure,
+		draw: ( text, rect, clip, color ) => {
+			rows.push( { text, rect, clip, color } );
+			return [];
+		},
+		size: () => [ 16, 16 ],
+		hover: null,
+		pressed: null,
+		top: 0
+	} );
+	assert.ok( rows.some( row => row.text === "Trade Jewel Box for 60 boxes" ), JSON.stringify( rows ) );
+	assert.equal( rendered.controls.filter( c => c.id === "npc-choice:5" ).length, 1 );
+});
+
 test("npcBranchLabel disambiguates duplicate shop group labels for multi-cultural merchants", () => {
 	const branches = [
 		{ id: 868, labelSymbol: "SN_STORE_SMITH_GROUP1", tabs: [ 0, 1, 2 ] },
@@ -146,7 +192,129 @@ test("npcBranchLabel disambiguates duplicate shop group labels for multi-cultura
 	assert.equal( npcBranchLabel( branches[1], branches, patchedCopy ), "Purchase/sell/repair European weapon" );
 });
 
-test("a teleport gate lists the reverse return's two destinations only with its capability", () => {
+test("the Christmas exchange row rides capability 0x40000 ahead of the withdrawal row", () => {
+	const state = { phase: "menu", gid: 7 };
+	const render = extra =>
+		npcTalkLayout( {
+			state,
+			layout,
+			origin: [ 100, 200 ],
+			copy: key => key,
+			measure,
+			draw: () => [],
+			size: () => [ 16, 16 ],
+			hover: null,
+			pressed: null,
+			top: 0,
+			...extra
+		} ).controls;
+	assert.ok( !render( {} ).some( c => c.id === "npc-event-exchange" ) );
+	const both = render( { canEventExchange: true, canWithdrawSkill: true } ),
+		ids = both.map( c => c.id );
+	// 5D96BD appends row 0x15 immediately before the 0x16 test (5D96D6).
+	assert.ok( ids.indexOf( "npc-event-exchange" ) < ids.indexOf( "npc-withdraw" ) );
+	assert.ok(
+		defined( both.find( c => c.id === "npc-event-exchange" ) ).label.includes( "UIIT_MSG_XMAS_EVENT_CHANGE" )
+	);
+});
+
+test("the gate pulley row offers the opposite of the latched state, red and dead without a role", () => {
+	// 5D7AD0 case 0x35: latch 0 offers the open row (sending 2), latch 2
+	// the close row (sending 0); any other word offers nothing. Without
+	// fortress role 1, 2 or 4 the row is 0xFFFF4A4A and sends nothing.
+	const state = { phase: "menu", gid: 7 };
+	const copy = key =>
+		({
+			SN_FORTRESS_STRUCTURE_OPERATE_OPEN: "Opens the gate.",
+			SN_FORTRESS_STRUCTURE_OPERATE_CLOSE: "Closed the gate."
+		})[key] ?? key;
+	const render = gatePulley => {
+		const drawn = [];
+		const view = npcTalkLayout( {
+			state,
+			layout,
+			origin: [ 100, 200 ],
+			copy,
+			measure,
+			draw: ( text, rect, clip, color ) => {
+				drawn.push( { text, color } );
+				return [];
+			},
+			size: () => [ 16, 16 ],
+			hover: null,
+			pressed: null,
+			top: 0,
+			canTalk: false,
+			gatePulley
+		} );
+		return { view, drawn };
+	};
+	const open = render( { state: 0, allowed: true } );
+	const openRow = defined( open.view.controls.find( c => c.id === "npc-gate-pulley:2" ) );
+	assert.ok( openRow.label.includes( "Opens the gate." ) );
+	assert.equal( openRow.disabled, false );
+	assert.deepEqual(
+		open.drawn.find( row => row.text.includes( "Opens the gate." ) )?.color,
+		[ 239 / 255, 218 / 255, 164 / 255, 1 ]
+	);
+	const shut = render( { state: 2, allowed: true } );
+	assert.ok(
+		defined( shut.view.controls.find( c => c.id === "npc-gate-pulley:0" ) ).label.includes( "Closed the gate." )
+	);
+	const denied = render( { state: 0, allowed: false } );
+	const deniedRow = defined( denied.view.controls.find( c => c.id === "npc-gate-pulley:2" ) );
+	assert.equal( deniedRow.disabled, true );
+	assert.deepEqual(
+		denied.drawn.find( row => row.text.includes( "Opens the gate." ) )?.color,
+		[ 1, 74 / 255, 74 / 255, 1 ]
+	);
+	for ( const word of [ 1, 3 ] ) {
+		assert.equal(
+			render( { state: word, allowed: true } ).view.controls.some( c => c.id.startsWith( "npc-gate-pulley" ) ),
+			false,
+			`state ${word} offers no row`
+		);
+	}
+});
+
+test("fortress staff rows list only the services the holder hired (#5316)", () => {
+	const state = { phase: "menu", gid: 7 };
+	const staffIds = [
+		"npc-fortress-structure",
+		"npc-fortress-production:smith",
+		"npc-fortress-production:trainer"
+	];
+	const render = staff =>
+		npcTalkLayout( {
+			state,
+			layout,
+			origin: [ 100, 200 ],
+			copy: key => key,
+			measure,
+			draw: () => [],
+			size: () => [ 16, 16 ],
+			hover: null,
+			pressed: null,
+			top: 0,
+			...staff
+		} ).controls.map( control => control.id ).filter( id => staffIds.includes( id ) );
+	// A non-holder, and a holder who hired nobody, see no staff row.
+	assert.deepEqual( render( {} ), [] );
+	assert.deepEqual(
+		render( { canFortressAide: false, canFortressSmith: false, canFortressTrainer: false } ),
+		[]
+	);
+	// Each hired service lists its own row, in the native order.
+	assert.deepEqual( render( { canFortressAide: true } ), [ "npc-fortress-structure" ] );
+	assert.deepEqual( render( { canFortressSmith: true } ), [ "npc-fortress-production:smith" ] );
+	assert.deepEqual( render( { canFortressTrainer: true } ), [ "npc-fortress-production:trainer" ] );
+	assert.deepEqual(
+		render( { canFortressAide: true, canFortressSmith: true, canFortressTrainer: true } ),
+		staffIds
+	);
+});
+
+test("an NPC talk menu lists the reverse return's two destinations only with its capability", () => {
 	const state = { phase: "menu", gid: 7 };
 	const render = canReverseReturn =>
 		npcTalkLayout( {

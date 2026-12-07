@@ -8,7 +8,9 @@ resourceRevision so no retained bind group can refer to a retired texture.
 
 ===========================================================================
 */
-import type { UiScene, UiQuad } from "@/engine/contracts/ui";
+import type { UiAnchors, UiScene, UiQuad, UiUploads } from "@/engine/contracts/ui";
+import { ANCHOR_CHARACTER, ANCHOR_HIDDEN } from "@/engine/foundation/ui/world-labels";
+import { createUiAnchors } from "./ui-anchors";
 import type { UiDraw } from "@/engine/runtime/renderer/internal/gpu-contract";
 import { uiRecordCount, UI_RECORD_LIMIT } from "@/engine/foundation/rendering/text-run";
 import { destroyNow, type Retire } from "./retirement";
@@ -26,12 +28,38 @@ import {
 const BLOCK_SIDE = 4;
 // Added to a quad's uv turn (0-3) when it samples nearest; ui-quads decodes it.
 const NEAREST_FLAG = 4;
+// Added to the same slot when the quad's texture repeats (UiQuad.tiled).
+const TILED_FLAG = 8;
+// The staff nameplate layer (UiQuad.fx, staff-nameplate.ts) rides the same
+// slot as its code times this unit; the shader animates it from viewport.w.
+const STAFF_FX_UNIT = 16;
+const STAFF_FX_CODE: Readonly<Record<NonNullable<UiQuad["fx"]>, number>> = {
+	"staff-aura": 1,
+	"staff-spark": 2
+};
+// The clock the shader reads wraps here, so an f32 keeps its fraction.
+const FX_CLOCK_WRAP_SECONDS = 3600;
 // Resident UI texture bytes the slots may hold together.
 const UI_TEXTURE_BUDGET_BYTES = 64 << 20;
+// One instance record: 28 floats (the shader's Quad).
+const UI_RECORD_BYTES = 112;
+// The instance buffer a session starts with; a crowd grows it (prepare).
+const UI_INITIAL_RECORDS = 8192;
+// A record's floats, and its depth word (effects.w). An anchored quad
+// (UiQuad.anchorSlot) stores its anchor row plus one, negated, there: a
+// depth is never negative, and the vertex stage reads the row's instead.
+const UI_RECORD_FLOATS = 28;
+const RECORD_DEPTH = 23;
+const FLOAT_BYTES = 4;
 // Device-owned UI resources. Stable instance storage and draw bundles survive data edits.
 /*
 ================
 createUiResources
+
+bitmapPixels, when given, converts a bitmap to pixels the upload
+writes directly (the readback in foundation/rendering/pick-alpha, on
+the adapters adapterRoutesBitmapsViaPixels names); without it, and
+when it returns null, bitmaps upload by external-image copy as before.
 ================
 */
 export function createUiResources(
@@ -41,7 +69,8 @@ export function createUiResources(
 	// stage's scene format; the UI quads always render into the presented
 	// 8-bit frame.
 	sceneFormat: () => GPUTextureFormat,
-	retire: Retire = destroyNow
+	retire: Retire = destroyNow,
+	bitmapPixels?: ( image: ImageBitmap ) => ImageData | null
 ) {
 	const shader = device.createShaderModule( {
 		label: "ui-quads",
@@ -65,6 +94,12 @@ struct Quad {
 @group(0) @binding(2) var tex: texture_2d<f32>;
 @group(0) @binding(3) var samp: sampler;
 @group(0) @binding(4) var maskTex: texture_2d<f32>;
+// The world anchors placed labels name and the view they are projected
+// through (ui-anchors.ts, world-labels.ts).
+@group(0) @binding(5) var<storage, read> anchors: array<vec4f>;
+@group(0) @binding(6) var<uniform> view: mat4x4f;
+const ANCHOR_HIDDEN = ${ANCHOR_HIDDEN}u;
+const ANCHOR_CHARACTER = ${ANCHOR_CHARACTER}u;
 
 /*
 ================
@@ -82,8 +117,25 @@ struct Out {
 	@location(6) @interpolate(flat) uvRect: vec4f,
 	@location(7) @interpolate(flat) nearest: f32,
 	@location(8) @interpolate(flat) rotated: f32,
-	@location(9) @interpolate(flat) rect: vec4f
+	@location(9) @interpolate(flat) rect: vec4f,
+	@location(10) @interpolate(flat) tiled: f32,
+	@location(11) @interpolate(flat) padded: f32,
+	// The staff nameplate layer (0 none, 1 aura, 2 spark) and the
+	// device clock in seconds; the fragment stage has no viewport binding.
+	@location(12) @interpolate(flat) fx: vec2f
 };
+
+/*
+================
+staffHue
+
+Port-only (staff-nameplate.ts): a spark's saturated colour on the hue wheel,
+h in [0, 1).
+================
+*/
+fn staffHue( h: f32 ) -> vec3f {
+	return clamp( abs( fract( h + vec3f( 0, 2.0 / 3.0, 1.0 / 3.0 ) ) * 6 - 3 ) - 1, vec3f( 0 ), vec3f( 1 ) );
+}
 
 /*
 ================
@@ -107,11 +159,16 @@ const DISPLAY_GAMMA = 2.2;
 const EDGE_PAD = 2.0;
 const SCALE_EPSILON = 0.002;
 const TEXEL_EPSILON = 0.01;
-fn areaSample( t: vec2f, d: vec2f, rect: vec4f ) -> vec4f {
+fn areaSample( t: vec2f, d: vec2f, rect: vec4f, tiled: bool, art: bool ) -> vec4f {
 	let size = vec2f( textureDimensions( tex ) );
 	// The quad's own texels: an atlas glyph never averages its neighbour.
-	let lowEdge = rect.xy * size;
-	let highEdge = ( rect.xy + rect.zw ) * size;
+	// A mirrored quad (the tooltip's right edge, uv 1,1,-1,-1) runs its uv
+	// backwards; order the ends, or clamp() collapses to one edge and the
+	// quad samples nothing (#1973).
+	let start = rect.xy * size;
+	let end = ( rect.xy + rect.zw ) * size;
+	let lowEdge = min( start, end );
+	let highEdge = max( start, end );
 	let lo = clamp( t - d * 0.5, lowEdge, highEdge );
 	let hi = clamp( t + d * 0.5, lowEdge, highEdge );
 	let first = floor( lo );
@@ -123,7 +180,9 @@ fn areaSample( t: vec2f, d: vec2f, rect: vec4f ) -> vec4f {
 			let overlap = max( min( hi, cell + 1 ) - max( lo, cell ), vec2f( 0 ) );
 			let w = overlap.x * overlap.y;
 			if ( w > 0 ) {
-				let texel = textureLoad( tex, vec2i( clamp( cell, vec2f( 0 ), size - 1 ) ), 0 );
+				// A tiled quad's cells run past the texture: they wrap, as it repeats.
+				let wrapped = cell - floor( cell / size ) * size;
+				let texel = textureLoad( tex, vec2i( select( clamp( cell, vec2f( 0 ), size - 1 ), wrapped, tiled ) ), 0 );
 				// Premultiplied, so a transparent texel adds no colour.
 				sum += vec4f( pow( texel.rgb, vec3f( DISPLAY_GAMMA ) ) * texel.a, texel.a ) * w;
 				weight += w;
@@ -133,9 +192,13 @@ fn areaSample( t: vec2f, d: vec2f, rect: vec4f ) -> vec4f {
 	if ( weight <= 0 ) {
 		return vec4f( 0 );
 	}
-	// Over the pixel's whole footprint: the part outside the quad is
+	// Text: over the pixel's whole footprint, the part outside the quad
 	// transparent, so an edge pixel holds only the ink that reaches it.
-	let alpha = sum.a / ( d.x * d.y );
+	// Artwork: over the part the quad covers. Window art abuts other art (a
+	// frame's border against its background tile); two partial coverages
+	// of one pixel would let the world through as a thin line, where the
+	// retail client, drawing at whole pixels, leaves none.
+	let alpha = sum.a / select( d.x * d.y, weight, art );
 	// Colours average in linear light, so a mixed edge keeps its brightness.
 	let rgb = select( vec3f( 0 ), pow( sum.rgb / sum.a, vec3f( 1 / DISPLAY_GAMMA ) ), sum.a > 0 );
 	return vec4f( rgb, alpha );
@@ -162,6 +225,36 @@ fn perceivedCoverage( coverage: f32, color: vec3f ) -> f32 {
 
 /*
 ================
+anchorOrigin
+
+world-labels.ts: an anchored quad's screen origin and depth from its row
+(x, y, z, mode), with w 1; w 0 when the row hides it: a released row, an
+anchor behind the eye, a character's outside the view volume or a world
+anchor's outside the depth range, as the CPU placement culled them. A
+character's origin snaps to its whole pixel (projectCharacterAnchor), so
+text stays translation-invariant.
+================
+*/
+fn anchorOrigin( slot: u32 ) -> vec4f {
+	let row = anchors[slot];
+	let clip = view * vec4f( row.xyz, 1 );
+	let mode = u32( row.w );
+	if ( mode == ANCHOR_HIDDEN || clip.w <= 0 ) {
+		return vec4f( 0 );
+	}
+	let ndc = clip.xyz / clip.w;
+	let character = mode == ANCHOR_CHARACTER;
+	let outsideDepth = ndc.z < 0 || ndc.z > 1;
+	let outsideView = any( abs( ndc.xy ) > vec2f( 1 ) );
+	if ( outsideDepth || ( character && outsideView ) ) {
+		return vec4f( 0 );
+	}
+	let screen = vec2f( ( 1 + ndc.x ) * viewport.x / 2, ( 1 - ndc.y ) * viewport.y / 2 );
+	return vec4f( select( screen, trunc( screen ), character ), ndc.z, 1 );
+}
+
+/*
+================
 vs
 ================
 */
@@ -172,33 +265,66 @@ vs
 	);
 	let q = quads[i];
 	let angle = q.effects.z;
+	// effects.w: the quad's depth, or its anchor row plus one, negated.
+	var base = q.rect;
+	var depth = q.effects.w;
+	if ( depth < 0 ) {
+		let anchor = anchorOrigin( u32( -depth ) - 1 );
+		if ( anchor.w == 0 ) {
+			var hidden: Out;
+			hidden.position = vec4f( 0, 0, 2, 1 );
+			return hidden;
+		}
+		base = vec4f( q.rect.xy + anchor.xy, q.rect.zw );
+		depth = anchor.z;
+	}
+	// effects.x packs the uv turn (0-3), NEAREST_FLAG (4), TILED_FLAG (8)
+	// and the staff nameplate layer times STAFF_FX_UNIT (16): 1 aura,
+	// 2 spark. viewport.w is the device clock in seconds.
+	let flags = u32( q.effects.x );
+	let fx = ( flags / 16 ) % 4;
+	let clock = viewport.w;
+	// A spark moves its whole quad (rect), so the edge pad and its discard
+	// below follow it instead of clipping it.
+	var rect = base;
+	var sparkLife = 1.0;
+	if ( fx == 2 ) {
+		// A spark rises 16 units over its life and swells then shrinks,
+		// swaying as it goes; its phase comes from where it stands.
+		let phase = fract( base.x * 0.137 + base.y * 0.071 );
+		let rise = fract( clock * 0.7 + phase );
+		sparkLife = sin( rise * 3.14159265 );
+		let size = base.zw * ( 0.5 + sparkLife );
+		let centre = base.xy + base.zw * 0.5 + vec2f( sin( clock * 3 + phase * 6.2831853 ) * 3, -rise * 16 );
+		rect = vec4f( centre - size * 0.5, size );
+	}
 	// An unrotated quad grows by EDGE_PAD UI units on each side, its uv with
 	// it: a fractional scale's edge texels cover pixels whose centres lie
 	// outside the rect. fs discards the pad unless it takes the area average.
 	// Pad only a quad whose texels miss whole pixels: at 100% and at whole
 	// enlargements nothing is padded and the default path shades no extra
 	// fragments. viewport.z is pixels per UI unit (0 = unknown: pad).
-	var texels = q.uv.zw * vec2f( textureDimensions( tex ) );
-	if ( q.effects.x % 2 == 1 ) {
+	// A mirrored quad's uv extent is negative; its texel count is not.
+	var texels = abs( q.uv.zw ) * vec2f( textureDimensions( tex ) );
+	if ( flags % 2 == 1 ) {
 		texels = texels.yx;
 	}
-	let pixelsPerTexel = viewport.z * q.rect.zw / max( texels, vec2f( 1e-6 ) );
+	let pixelsPerTexel = viewport.z * rect.zw / max( texels, vec2f( 1e-6 ) );
 	let onGrid = viewport.z > 0 &&
 		all( abs( pixelsPerTexel - round( pixelsPerTexel ) ) < vec2f( SCALE_EPSILON ) ) &&
 		all( pixelsPerTexel > vec2f( 0.5 ) );
-	let padded = angle == 0 && all( q.rect.zw > vec2f( 0 ) ) && !onGrid;
-	let pad = select( vec2f( 0 ), vec2f( EDGE_PAD ) / q.rect.zw, padded );
+	let padded = angle == 0 && all( rect.zw > vec2f( 0 ) ) && !onGrid;
+	let pad = select( vec2f( 0 ), vec2f( EDGE_PAD ) / rect.zw, padded );
 	let c = corners[v] * ( 1 + 2 * pad ) - pad;
-	let local = ( c - 0.5 ) * q.rect.zw;
-	let p = q.rect.xy + q.rect.zw * 0.5 + vec2f(
+	let local = ( c - 0.5 ) * rect.zw;
+	let p = rect.xy + rect.zw * 0.5 + vec2f(
 		local.x * cos( angle ) - local.y * sin( angle ),
 		local.x * sin( angle ) + local.y * cos( angle )
 	);
 	var o: Out;
-	o.position = vec4f( p.x / viewport.x * 2 - 1, 1 - p.y / viewport.y * 2, q.effects.w, 1 );
+	o.position = vec4f( p.x / viewport.x * 2 - 1, 1 - p.y / viewport.y * 2, depth, 1 );
 	var uv = c;
-	// effects.x is the uv turn, plus NEAREST_FLAG for a nearest quad.
-	let turn = q.effects.x % 4;
+	let turn = flags % 4;
 	if ( turn == 1 ) {
 		uv = vec2f( c.y, 1 - c.x );
 	} else if ( turn == 2 ) {
@@ -209,13 +335,19 @@ vs
 	o.uv = q.uv.xy + uv * q.uv.zw;
 	o.cutoff = q.effects.y;
 	o.color = mix( q.color, q.rightColor, clamp( c.x, 0.0, 1.0 ) );
+	if ( fx == 2 ) {
+		o.color = vec4f( mix( staffHue( fract( base.x * 0.05 + clock * 0.5 ) ), vec3f( 1 ), 0.4 ), o.color.a * sparkLife );
+	}
+	o.fx = vec2f( f32( fx ), clock );
 	o.point = p;
 	o.clip = q.clip;
 	o.maskUv = ( p - q.maskRect.xy ) / q.maskRect.zw;
 	o.uvRect = q.uv;
-	o.nearest = select( 0.0, 1.0, q.effects.x >= 4 );
+	o.nearest = select( 0.0, 1.0, ( flags / 4 ) % 2 == 1 );
+	o.tiled = select( 0.0, 1.0, ( flags / 8 ) % 2 == 1 );
+	o.padded = select( 0.0, 1.0, padded );
 	o.rotated = select( 0.0, 1.0, angle != 0 );
-	o.rect = q.rect;
+	o.rect = rect;
 	return o;
 }
 
@@ -230,7 +362,9 @@ fs
 	let d = fwidth( t );
 	// Output pixels per UI unit: 1 at 100%, 2 on a 2x display, 1.5 at 150%.
 	let scale = 1 / max( fwidth( i.point ).x, 1e-6 );
-	let sampled = textureSample( tex, samp, i.uv );
+	// A tiled quad repeats its texture: sample within one copy (fract), while
+	// t and its derivatives above keep the unwrapped, continuous uv.
+	let sampled = textureSample( tex, samp, select( i.uv, fract( i.uv ), i.tiled == 1 ) );
 	if ( any( i.point < i.clip.xy ) || any( i.point >= i.clip.xy + i.clip.zw ) ) {
 		discard;
 	}
@@ -251,19 +385,32 @@ fs
 	let area = i.rotated == 0 && all( d <= vec2f( f32( AREA_TAPS - 1 ) ) ) && ( text || art );
 	var texel = sampled;
 	if ( area ) {
-		texel = areaSample( t, d, i.uvRect );
+		texel = areaSample( t, d, i.uvRect, i.tiled == 1, art );
 		if ( i.nearest == 1 ) {
 			texel.a = perceivedCoverage( texel.a, i.color.rgb );
 		}
-	} else if ( i.rotated == 0 && ( any( i.point < i.rect.xy ) || any( i.point >= i.rect.xy + i.rect.zw ) ) ) {
+	} else if ( i.padded == 1 && ( any( i.point < i.rect.xy ) || any( i.point >= i.rect.xy + i.rect.zw ) ) ) {
 		// The vertex pad, outside the quad: the unpadded quad's pixels only.
+		// An unpadded quad already covers exactly its own pixels; testing its
+		// interpolated point again dropped the pixel whose centre lay on an
+		// edge shared with the next quad (a window on a half pixel), and the
+		// world showed through as a line.
 		discard;
 	}
 	let color = texel * i.color;
 	if ( color.a < i.cutoff ) {
 		discard;
 	}
-	return vec4f( color.rgb, color.a * textureSample( maskTex, samp, i.maskUv ).a );
+	var shaded = vec4f( color.rgb, color.a * textureSample( maskTex, samp, i.maskUv ).a );
+	if ( i.fx.x > 0 ) {
+		// The halo and the sparks are soft round glows, not squares; the
+		// halo, a steady gold, breathes.
+		let r = length( ( i.uv - 0.5 ) * 2 );
+		let inner = select( 0.2, 0.35, i.fx.x == 1 );
+		let pulse = select( 1.0, 0.6 + 0.4 * sin( i.fx.y * 3 ), i.fx.x == 1 );
+		shaded = vec4f( shaded.rgb, shaded.a * ( 1 - smoothstep( inner, 1.0, r ) ) * pulse );
+	}
+	return shaded;
 }
 `
 	} );
@@ -274,7 +421,9 @@ fs
 			// The vertex stage reads the texture's size to decide the edge pad.
 			{ binding: 2, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: {} },
 			{ binding: 3, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
-			{ binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: {} }
+			{ binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: {} },
+			{ binding: 5, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+			{ binding: 6, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } }
 		]
 	} );
 	let pipeline: GPURenderPipeline | null = null,
@@ -320,11 +469,23 @@ fs
 			additivePipeline = additive;
 		}
 	} );
-	const storage = device.createBuffer( {
-		label: "ui-instances",
-		size: 8192 * 112,
-		usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
-	} );
+	/*
+	================
+	createStorage
+	================
+	*/
+	function createStorage( records: number ) {
+		return device.createBuffer( {
+			label: "ui-instances",
+			size: records * UI_RECORD_BYTES,
+			usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+		} );
+	}
+	// Records the instance buffer holds; it grows to the scene (prepare).
+	let storageRecords = UI_INITIAL_RECORDS, recordWrites = 0, recordBytes = 0;
+	let storage = createStorage( storageRecords );
+	// The anchor rows and view placed labels name (world-labels.ts).
+	const anchorRows = createUiAnchors( device, retire );
 	const viewport = device.createBuffer( {
 		label: "ui-viewport",
 		size: 16,
@@ -354,6 +515,29 @@ fs
 	const packedGlyph: number[] = [];
 	let values = new Float32Array( 0 ), uploaded = new Float32Array( 0 );
 	const viewportValues = new Float32Array( 4 ), noMask = [ 0, 0, 1, 1 ] as const;
+	// Whether the packed scene holds a staff nameplate layer: only then does
+	// the clock move, so a scene without one writes no uniform per frame.
+	let animated = false;
+	/*
+	================
+	writeViewport
+
+	The scene's size, the output pixels per UI unit and, while a staff
+	layer is packed, the clock; written only when one of them changed.
+	================
+	*/
+	function writeViewport( scene: UiScene, pixelScale: number ) {
+		const clock = animated ? (performance.now() / 1000) % FX_CLOCK_WRAP_SECONDS : 0;
+		if (
+			viewportValues[0] === scene.width && viewportValues[1] === scene.height &&
+			viewportValues[2] === pixelScale && viewportValues[3] === Math.fround( clock )
+		) return;
+		viewportValues[0] = scene.width;
+		viewportValues[1] = scene.height;
+		viewportValues[2] = pixelScale;
+		viewportValues[3] = clock;
+		device.queue.writeBuffer( viewport, 0, viewportValues );
+	}
 	let last: UiScene | null = null, draws: readonly UiDraw[] = [], resourceRevision = 0, recordedResources = -1;
 	/*
 	================
@@ -429,10 +613,20 @@ fs
 				image.height
 			] );
 		} else {
-			device.queue.copyExternalImageToTexture( { source: image, flipY: false }, { texture: slot.texture }, [
-				image.width,
-				image.height
-			] );
+			const pixels = bitmapPixels?.( image );
+			if ( pixels ) {
+				device.queue.writeTexture(
+					{ texture: slot.texture },
+					pixels.data,
+					{ bytesPerRow: pixels.width * 4 },
+					[ pixels.width, pixels.height ]
+				);
+			} else {
+				device.queue.copyExternalImageToTexture( { source: image, flipY: false }, { texture: slot.texture }, [
+					image.width,
+					image.height
+				] );
+			}
 		}
 	}
 	texture( "", { data: new Uint8ClampedArray( [ 255, 255, 255, 255 ] ), width: 1, height: 1, colorSpace: "srgb" } );
@@ -515,29 +709,41 @@ fs
 		prepare
 		================
 		*/
-		prepare( scene: UiScene | null, targetWidth = 0 ): readonly UiDraw[] {
+		prepare( scene: UiScene | null, targetWidth = 0, anchors?: UiAnchors ): readonly UiDraw[] {
+			recordWrites = recordBytes = 0;
 			if ( !pipeline || !scene ) return [];
-			// Before the cache return: a density change can keep the same scene.
-			// Output pixels per UI unit; 0 when the caller does not say (the
+			// A camera move alone lands here: the anchor rows and view change,
+			// the scene (and every record) stays. A replaced table needs new
+			// bind groups, like a replaced texture.
+			if ( anchorRows.write( anchors ) ) resourceRevision++;
+			// The cache return writes the viewport too: a density change, and the
+			// staff layers' clock, keep the same scene. Output pixels per UI unit; 0 when the caller does not say (the
 			// shader then pads every quad, which is correct, only slower).
 			const pixelScale = targetWidth > 0 ? targetWidth / scene.width : 0;
-			if (
-				viewportValues[0] !== scene.width || viewportValues[1] !== scene.height ||
-				viewportValues[2] !== pixelScale
-			) {
-				viewportValues[0] = scene.width;
-				viewportValues[1] = scene.height;
-				viewportValues[2] = pixelScale;
-				device.queue.writeBuffer( viewport, 0, viewportValues );
+			if ( last === scene && recordedResources === resourceRevision ) {
+				writeViewport( scene, pixelScale );
+				return draws;
 			}
-			if ( last === scene && recordedResources === resourceRevision ) return draws;
 			// One GPU record per plain quad and per glyph of a text run.
 			const records = uiRecordCount( scene.quads );
-			if ( scene.quads.length > 8192 || records > UI_RECORD_LIMIT ) throw new Error( "UI quad budget exceeded" );
-			if ( recordedResources !== resourceRevision ) bindings.clear();
-			const needed = records * 28;
+			if ( scene.quads.length > UI_RECORD_LIMIT || records > UI_RECORD_LIMIT ) {
+				throw new Error( "UI quad budget exceeded" );
+			}
+			if ( records > storageRecords ) {
+				// A crowd's name tags outgrew the buffer: a larger one in powers of
+				// two, every record packed again, and bind groups that name it.
+				// The frame that may still name the old buffer destroys it.
+				while ( storageRecords < records ) storageRecords *= 2;
+				retire( storage );
+				storage = createStorage( storageRecords );
+				packed.length = 0;
+				packedGlyph.length = 0;
+				uploaded.fill( NaN );
+				bindings.clear();
+			} else if ( recordedResources !== resourceRevision ) bindings.clear();
+			const needed = records * UI_RECORD_FLOATS;
 			if ( values.length < needed ) {
-				const capacity = 2 ** Math.ceil( Math.log2( Math.max( 1, records ) ) ) * 28,
+				const capacity = 2 ** Math.ceil( Math.log2( Math.max( 1, records ) ) ) * UI_RECORD_FLOATS,
 					next = new Float32Array( capacity );
 				next.set( uploaded );
 				uploaded = next;
@@ -548,13 +754,16 @@ fs
 			let first = needed, lastChanged = -1;
 			let previous: GPUBindGroup | null = null;
 			let record = 0;
+			animated = false;
 			for ( const quad of scene.quads ) {
+				if ( quad.fx ) animated = true;
 				const run = quad.run, count = run ? run.glyphs.length : 1;
 				if ( count === 0 ) continue;
 				// An absent image is not a solid-color primitive. Keep its draw absent until
 				// the texture arrives; resourceRevision rebuilds the command list then.
-				const maskKey = quad.mask?.texture ?? "",
-					slot = textures.get( quad.texture ),
+				const textureId = quad.texture,
+					maskKey = quad.mask?.texture ?? "",
+					slot = textures.get( textureId ),
 					mask = textures.get( maskKey );
 				if ( !slot || !mask ) {
 					for ( let i = 0; i < count; i++ ) packed[record + i] = undefined;
@@ -562,10 +771,10 @@ fs
 					previous = null;
 					continue;
 				}
-				let textureBindings = bindings.get( quad.texture );
+				let textureBindings = bindings.get( textureId );
 				if ( !textureBindings ) {
 					textureBindings = new Map();
-					bindings.set( quad.texture, textureBindings );
+					bindings.set( textureId, textureBindings );
 				}
 				let maskBindings = textureBindings.get( maskKey );
 				if ( !maskBindings ) {
@@ -582,7 +791,9 @@ fs
 							{ binding: 1, resource: { buffer: viewport } },
 							{ binding: 2, resource: slot.texture.createView() },
 							{ binding: 3, resource: quad.sampling === "nearest" ? nearestSampler : sampler },
-							{ binding: 4, resource: mask.texture.createView() }
+							{ binding: 4, resource: mask.texture.createView() },
+							{ binding: 5, resource: { buffer: anchorRows.table() } },
+							{ binding: 6, resource: { buffer: anchorRows.view() } }
 						]
 					} );
 					maskBindings[sampling] = binding;
@@ -594,7 +805,7 @@ fs
 				for ( let i = 0; i < count; i++ ) {
 					const index = record + i;
 					if ( packed[index] === quad && packedGlyph[index] === i ) continue;
-					const at = index * 28;
+					const at = index * UI_RECORD_FLOATS;
 					if ( run ) {
 						const glyph = run.glyphs[i]!;
 						values[at] = quad.rect[0] + glyph.x;
@@ -611,12 +822,15 @@ fs
 					values.set( quad.mask?.rect ?? noMask, at + 16 );
 					// Nearest quads carry NEAREST_FLAG in the turn slot (the shader's
 					// area sampling at fractional UI sizes reads it).
-					values[at + 20] = (quad.uvTurn ?? 0) + (quad.sampling === "nearest" ? NEAREST_FLAG : 0);
+					values[at + 20] = (quad.uvTurn ?? 0) + (quad.sampling === "nearest" ? NEAREST_FLAG : 0) +
+						(quad.tiled ? TILED_FLAG : 0) + (quad.fx ? STAFF_FX_CODE[quad.fx] * STAFF_FX_UNIT : 0);
 					values[at + 21] = quad.alphaCutoff ?? 0;
 					values[at + 22] = quad.rotation ?? 0;
-					values[at + 23] = quad.depth ?? 0;
+					values[at + RECORD_DEPTH] = quad.anchorSlot !== undefined ?
+						-(quad.anchorSlot + 1) :
+						quad.depth ?? 0;
 					values.set( quad.rightColor ?? quad.color, at + 24 );
-					for ( let k = at; k < at + 28; k++ ) {
+					for ( let k = at; k < at + UI_RECORD_FLOATS; k++ ) {
 						if ( values[k] !== uploaded[k] ) {
 							first = Math.min( first, k );
 							lastChanged = k;
@@ -625,10 +839,11 @@ fs
 					packed[index] = quad;
 					packedGlyph[index] = i;
 				}
-				const layer = quad.depth !== undefined ? "world" : quad.layer,
-					selectedPipeline = quad.depth !== undefined && quad.occlusion !== "none" ?
+				const inWorld = quad.depth !== undefined || quad.anchorSlot !== undefined;
+				const layer = inWorld ? "world" : quad.layer,
+					selectedPipeline = inWorld && quad.occlusion !== "none" ?
 						worldPipeline! :
-						quad.additive && quad.depth === undefined ?
+						quad.additive && !inWorld ?
 						additivePipeline! :
 						pipeline!;
 				if (
@@ -643,7 +858,9 @@ fs
 			packedGlyph.length = records;
 			if ( lastChanged >= first ) {
 				const changed = values.subarray( first, lastChanged + 1 );
-				device.queue.writeBuffer( storage, first * 4, changed );
+				device.queue.writeBuffer( storage, first * FLOAT_BYTES, changed );
+				recordWrites++;
+				recordBytes += changed.byteLength;
 				uploaded.set( changed, first );
 			}
 			// Equal command topology keeps the existing bundle even when positions/text change.
@@ -656,7 +873,21 @@ fs
 			) draws = next;
 			last = scene;
 			recordedResources = resourceRevision;
+			// After packing, so a scene that first shows a staff layer
+			// already reads the clock.
+			writeViewport( scene, pixelScale );
 			return draws;
+		},
+		/*
+		================
+		uploads
+
+		What the last prepare wrote: quad records and anchor rows.
+		================
+		*/
+		uploads(): UiUploads {
+			const anchorUploads = anchorRows.uploads();
+			return { recordWrites, recordBytes, anchorWrites: anchorUploads.writes, anchorBytes: anchorUploads.bytes };
 		},
 		/*
 		================
@@ -670,6 +901,7 @@ fs
 			bindings.clear();
 			storage.destroy();
 			viewport.destroy();
+			anchorRows.dispose();
 			draws = [];
 			packed.length = 0;
 			packedGlyph.length = 0;

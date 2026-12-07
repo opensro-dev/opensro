@@ -16,11 +16,10 @@ package domain
 // in the authority store's training_camps / training_camp_members tables
 // (the guilds/guild_members pattern), reached through the TrainingCampStore
 // door below. EVIDENCE(v1.188, logic): the retail GameServer persists camps
-// in the _TRAININGCAMP / _TRAININGCAMPMEMBER DB tables (SR_GameServer dump
-// @0x00848bd1 / @0x008495f1 CDBRecord table binds) with honor-rank and
-// buff-status satellites (@0x0084a201 / @0x0084a761) - the satellites are
-// deliberately NOT modeled here (honor/buff mechanics are outside the
-// invite lane).
+// in the _TRAININGCAMP / _TRAININGCAMPMEMBER DB tables (the server's DB
+// record table binds) with honor-rank and buff-status satellites - the
+// satellites are deliberately NOT modeled here (honor/buff mechanics are
+// outside the invite lane).
 //
 // Deliberately NO Character FK (unlike GuildID): the camp seed resolves
 // through CampOfCharacter at enter-world, so a second character-schema key
@@ -51,31 +50,67 @@ type TrainingCampRecord struct {
 type TrainingCampMemberRecord struct {
 	CharID int64 `json:"charId"`
 	// Kind is the client record's +0x44 byte: 0 master, 1 sub-mentor
-	// (assistant guardian), 2 student/apprentice - the
-	// TrainingCampMember_ClassifyGrade (0x0081E9F0) grade classifier's
-	// input (@0x0081ea08..0x0081ea71).
+	// (assistant guardian), 2 student/apprentice - the input the client's
+	// TrainingCampMember_ClassifyGrade classifier switches on.
 	Kind        uint8  `json:"kind"`
 	JoinedAtMs  int64  `json:"joinedAtMs,omitempty"`
 	JoinLevel   uint8  `json:"joinLevel,omitempty"`
 	HonorPoints uint32 `json:"honorPoints,omitempty"`
+	// The cumulated buff (schema 38): the member's saved buff rides the
+	// member row the way the reference server's buff-status satellite
+	// rides its member (value, window start, live flag), and the buffs
+	// this member RECEIVED from students sit in ReservedBuffs. Zero
+	// value = no buff; rows written before schema 38 read exactly that.
+	BuffValue         uint32                     `json:"buffValue,omitempty"`
+	BuffWindowStartMs int64                      `json:"buffWindowStartMs,omitempty"`
+	BuffLive          bool                       `json:"buffLive,omitempty"`
+	ReservedBuffs     []TrainingCampReservedBuff `json:"reservedBuffs,omitempty"`
+}
+
+// TrainingCampReservedBuff is one buff a student passed to this member:
+// the donor, the points still on it, and the start of its own 24 h
+// window. Received rows drain first-in-first-out as their holder earns.
+type TrainingCampReservedBuff struct {
+	DonorCharID   int64  `json:"donorCharId"`
+	Points        uint32 `json:"points"`
+	WindowStartMs int64  `json:"windowStartMs,omitempty"`
+}
+
+// TrainingCampMemberBuffState is one member's complete cumulated-buff
+// state (the saved row plus the received rows) - the unit the store
+// door replaces wholesale, because the camp is the dirty unit and the
+// mentor runtime's hot path holds the live copy between flushes.
+type TrainingCampMemberBuffState struct {
+	Value         uint32
+	WindowStartMs int64
+	Live          bool
+	Reserved      []TrainingCampReservedBuff
 }
 
 // TrainingCampAdmission is the complete policy input for admitting one
-// student. ExpectedCampID names the camp the master opened at the NPC
+// member. ExpectedCampID names the camp the master opened at the NPC
 // (OpenCamp); the master must still own that exact camp. An admission never
 // creates a camp: v1.150 opens one only through the NPC's 0x72EC.
 //
-// The level and capacity values are supplied by the gameplay package because
-// they are protocol/version policy. The authority store applies them while it
+// The member's class (MemberKind), its current-level band and its class
+// place limit are supplied by the gameplay package because they are
+// protocol/version policy. The authority store applies them while it
 // owns the character and camp records, eliminating a check-then-commit race.
 type TrainingCampAdmission struct {
-	MasterCharID    int64
-	StudentCharID   int64
-	ExpectedCampID  int64
-	MasterMinLevel  int64
-	StudentMaxLevel int64
-	StudentLimit    int
-	NowMs           int64
+	MasterCharID   int64
+	StudentCharID  int64
+	ExpectedCampID int64
+	MasterMinLevel int64
+	// MemberKind is the member class the admission installs (the mentor
+	// lane's kind byte: assistant or student).
+	MemberKind uint8
+	// MemberMinLevel and MemberMaxLevel bound the member's CURRENT level
+	// for the class, both inclusive.
+	MemberMinLevel int64
+	MemberMaxLevel int64
+	// MemberLimit caps the camp's members OF THIS CLASS.
+	MemberLimit int
+	NowMs       int64
 }
 
 // TrainingCampAdmissionResult is the committed aggregate snapshot returned
@@ -86,14 +121,19 @@ type TrainingCampAdmissionResult struct {
 }
 
 // TrainingCampOpening is the policy input for opening a camp at the NPC
-// (v1.188 4E4680 -> 5DFCC0): the master's level floor and the gold fee the
-// opening burns. The gameplay package supplies both; the store applies them
-// with the debit and the new rows under one lock.
+// (the v1.188 camp opening check and its manager): the master's level floor
+// and the gold fee the opening burns. The gameplay package supplies them;
+// the store applies them with the debit and the new rows under one lock.
+// KeeperInReach is the gameplay lane's answer to the opening's last test:
+// the master stands in a talk with a storage keeper (the NPC check the
+// reference server runs after its opening validation). The store cannot
+// see NPCs, so the lane measures reach and the door enforces the answer.
 type TrainingCampOpening struct {
-	MasterCharID int64
-	MinLevel     int64
-	Fee          int64
-	NowMs        int64
+	MasterCharID  int64
+	MinLevel      int64
+	Fee           int64
+	KeeperInReach bool
+	NowMs         int64
 }
 
 // TrainingCampOpenRefusal is why OpenCamp refused. The gameplay package maps
@@ -105,7 +145,7 @@ const (
 	// TrainingCampOpenUnavailable: no such live character, or one pending
 	// deletion. No answer names it.
 	TrainingCampOpenUnavailable
-	// TrainingCampOpenDead: 4E4680's IsAlive test (0x6807).
+	// TrainingCampOpenDead: the opening check's IsAlive test (0x6807).
 	TrainingCampOpenDead
 	// TrainingCampOpenLevel: below the level floor (0x6809).
 	TrainingCampOpenLevel
@@ -115,6 +155,10 @@ const (
 	TrainingCampOpenInCamp
 	// TrainingCampOpenReopenWait: within the 7-day disband cooldown (0x681C).
 	TrainingCampOpenReopenWait
+	// TrainingCampOpenNoKeeper: no storage keeper within reach. The
+	// reference server runs this NPC test after its opening validation
+	// and before the creation burns the fee.
+	TrainingCampOpenNoKeeper
 )
 
 // TrainingCampOpenResult is the committed opening: the new camp, its one
@@ -136,12 +180,9 @@ type TrainingCampRankChange struct {
 }
 
 // TrainingCampDisbandRefusal is why DisbandCamp refused
-// (v1.188 CGObjPC_HandleAcademyDisband7471 0x00519120 ->
-// TrainingCamp_ValidateDisband 0x004E4780 ->
-// TrainingCamp_SubmitDisband 0x005DF140 @ 0x005191F3 ->
-// CTrainingCampManager_SetCampDeletedAndDisband 0x005DE920 ->
-// CTrainingCamp_OnDisbandCancelBuffs 0x005DDAF0 ->
-// CGObjPC_SetTrainingCampLeaveTimestamp 0x004E4950 @ 0x005DDBAC).
+// (the v1.188 0x7471 disband handler validates the request, submits it to
+// the camp manager, which marks the camp deleted, cancels the camp buffs
+// and stamps each member's leave time).
 type TrainingCampDisbandRefusal uint8
 
 const (
@@ -163,14 +204,13 @@ type TrainingCampDisbandResult struct {
 }
 
 // TrainingCampLeaveRefusal is why LeaveCamp refused
-// (v1.188 CGObjPC_HandleAcademyLeave7474 0x00519510 ->
-// TrainingCamp_SubmitLeaveOrBanCommand_5DEEB0 0x005DEEB0).
+// (the v1.188 0x7474 leave handler, through the camp's shared leave-or-ban
+// command).
 type TrainingCampLeaveRefusal uint8
 
 const (
 	TrainingCampLeaveAccepted TrainingCampLeaveRefusal = iota
 	TrainingCampLeaveUnavailable
-	TrainingCampLeaveDead
 	TrainingCampLeaveNotInCamp
 	TrainingCampLeaveIsMaster
 	TrainingCampLeaveWait24h
@@ -185,14 +225,13 @@ type TrainingCampLeaveResult struct {
 }
 
 // TrainingCampKickRefusal is why KickMember refused
-// (v1.188 CGObjPC_HandleAcademyKick7473 0x005193A0 ->
-// TrainingCamp_SubmitLeaveOrBanCommand_5DEEB0 0x005DEEB0).
+// (the v1.188 0x7473 kick handler, through the camp's shared leave-or-ban
+// command).
 type TrainingCampKickRefusal uint8
 
 const (
 	TrainingCampKickAccepted TrainingCampKickRefusal = iota
 	TrainingCampKickUnavailable
-	TrainingCampKickDead
 	TrainingCampKickNotInCamp
 	TrainingCampKickNotMaster
 	TrainingCampKickTargetNotFound
@@ -208,8 +247,7 @@ type TrainingCampKickResult struct {
 }
 
 // TrainingCampGraduateRefusal is why Graduate or CompulsoryGraduate refused
-// (v1.188 CGObjPC_HandleAcademyGraduate7475 0x00519600 /
-// CGObjPC_HandleAcademyCompulsoryGraduate7476 0x00519770).
+// (the v1.188 0x7475 graduate and 0x7476 compulsory graduate handlers).
 type TrainingCampGraduateRefusal uint8
 
 const (
@@ -244,8 +282,8 @@ type TrainingCampGraduateResult struct {
 }
 
 // TrainingCampHonorRanking is one row of the Top-50 division Honor Ranking
-// table (0xB2D0, v1.188 CTrainingCamp_WriteHonorRankEntry_5DD1C0 0x005DD1C0 /
-// CTrainingCampMgr_SendHonorRankList_B478 0x005DF010).
+// table (0xB2D0, as the v1.188 camp manager's honor rank list writes each
+// entry).
 type TrainingCampHonorRanking struct {
 	Ranking       uint32
 	Rank          uint8
@@ -304,4 +342,13 @@ type TrainingCampStore interface {
 	// SpendHonorPoints deducts cost from the character's camp HonorPoints in one
 	// transaction and returns the new balance and the camp's member list.
 	SpendHonorPoints(divisionID string, charID int64, cost uint32) (uint32, []TrainingCampMemberRecord, bool)
+	// SpendHonorPointsInDoor is SpendHonorPoints for a caller already inside a
+	// store door: the debit lands under the caller's lock and the caller's
+	// commit persists it, so a shop's honor payment and its goods land together.
+	SpendHonorPointsInDoor(divisionID string, charID int64, cost uint32) (uint32, []TrainingCampMemberRecord, bool)
+	// WriteMemberBuffs replaces the cumulated-buff state of the listed
+	// members of one camp under one lock (flush, pass and clear all land
+	// here). Members not in the camp are skipped; false means the camp
+	// itself is gone.
+	WriteMemberBuffs(divisionID string, campID int64, states map[int64]TrainingCampMemberBuffState) bool
 }

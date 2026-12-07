@@ -10,8 +10,10 @@ The format rules also serve CPU residency accounting and input validation.
 
 ===========================================================================
 */
-import type { NativeTexture } from "@/engine/contracts/texture";
+import type { NativeTexture } from "../../contracts/texture";
 import type { TextureFeature } from "./texture-variants";
+// Value imports here stay relative: the asset pipeline and script tests load
+// this file in Node, which does not resolve the "@/" alias (so no viewOf).
 
 const NTX_MAGIC = 0x3158544e;
 const HEADER_BYTES = 20;
@@ -30,6 +32,7 @@ const D3DFMT_DXT5 = 0x35545844;
 const NTX_ETC2_RGB8A1 = 0x31413245; // "E2A1"
 const NTX_ETC2_RGBA8 = 0x38413245; // "E2A8"
 const NTX_ASTC_4X4 = 0x34345341; // "AS44"
+const NTX_BC7 = 0x55374342; // "BC7U", the HD variant's code (#2061)
 // A variant's optional trailing picking mask: this tag, then width x height
 // alpha bytes of level 0 (NativeTexture.pickAlpha).
 const NTX_PICK_ALPHA = 0x38414b50; // "PKA8"
@@ -48,8 +51,8 @@ export function nativeTextureBlockBytes( format: NativeTexture["format"] ): numb
 	if ( format === "bgra8unorm" ) return 0;
 	if ( format === "bc1-rgba-unorm" || format === "etc2-rgb8a1unorm" ) return COLOR_BLOCK_BYTES;
 	if (
-		format === "bc2-rgba-unorm" || format === "bc3-rgba-unorm" || format === "etc2-rgba8unorm" ||
-		format === "astc-4x4-unorm"
+		format === "bc2-rgba-unorm" || format === "bc3-rgba-unorm" || format === "bc7-rgba-unorm" ||
+		format === "etc2-rgba8unorm" || format === "astc-4x4-unorm"
 	) return ALPHA_BLOCK_BYTES;
 	throw Error( "Unsupported native texture format" );
 }
@@ -86,6 +89,27 @@ export function nativeTextureLevelBytes( format: NativeTexture["format"], width:
 
 /*
 ================
+admissibleExtent
+
+The sizes a container may hold. BGRA takes any rectangle: the client's
+own DDJ images are authored at sizes like 300x200, and WebGPU samples
+those as they are. A block format needs whole blocks (WebGPU's rule) or
+a power of two, which keeps the small 1x1 and 2x2 chains the character
+lane already ships; the UI upload decodes on the CPU any that are not
+whole blocks. A single level takes any rectangle as well: both uploads
+(device/ui.ts, device/images.ts) decode an extent that is not whole
+blocks to RGBA, and retail ships such icons (the Attuma and Seth avatar
+icons are 32x30 DXT5, #5856).
+================
+*/
+function admissibleExtent( format: NativeTexture["format"], width: number, height: number, levels: number ): boolean {
+	if ( !nativeTextureBlockBytes( format ) || levels === 1 ) return true;
+	const wholeBlocks = width % BLOCK_SIDE === 0 && height % BLOCK_SIDE === 0;
+	return wholeBlocks || ((width & (width - 1)) === 0 && (height & (height - 1)) === 0);
+}
+
+/*
+================
 validateNativeTexture
 
 Validate retained resources again at GPU admission: callers can construct
@@ -101,7 +125,8 @@ export function validateNativeTexture( texture: NativeTexture ): number {
 	// object lane still publishes full chains; its build validates that.
 	if (
 		!Number.isInteger( width ) || !Number.isInteger( height ) || width < 1 || height < 1 ||
-		width > MAX_DIMENSION || height > MAX_DIMENSION || (width & (width - 1)) || (height & (height - 1)) ||
+		width > MAX_DIMENSION || height > MAX_DIMENSION ||
+		!admissibleExtent( texture.format, width, height, levels.length ) ||
 		levels.length < 1 || levels.length > 1 + Math.floor( Math.log2( Math.max( width, height ) ) )
 	) throw Error( "Invalid native texture dimensions or mip count" );
 	let bytes = 0;
@@ -137,7 +162,11 @@ samples it, and picking reads the variant's own mask).
 ================
 */
 export function nativeTextureDecodable( format: NativeTexture["format"] ): boolean {
-	return format === "bgra8unorm" || nativeTextureFeature( format ) === "texture-compression-bc";
+	// Only the retail formats have a CPU decoder. BC7 shares their WebGPU
+	// feature but not their block layout: calling it decodable would run
+	// its blocks through the BC3 reader and invent texels.
+	return format === "bgra8unorm" || format === "bc1-rgba-unorm" || format === "bc2-rgba-unorm" ||
+		format === "bc3-rgba-unorm";
 }
 
 /*
@@ -170,13 +199,15 @@ export function decodeNativeTexture( bytes: Uint8Array ): NativeTexture {
 		"etc2-rgba8unorm" :
 		code === NTX_ASTC_4X4 ?
 		"astc-4x4-unorm" :
+		code === NTX_BC7 ?
+		"bc7-rgba-unorm" :
 		(() => {
 			throw Error( "Unsupported native texture format" );
 		})();
 	const full = 1 + Math.floor( Math.log2( Math.max( width, height ) ) );
 	if (
 		width < 1 || height < 1 || width > MAX_DIMENSION || height > MAX_DIMENSION ||
-		(width & (width - 1)) || (height & (height - 1)) || count < 1 || count > full
+		!admissibleExtent( format, width, height, count ) || count < 1 || count > full
 	) {
 		throw Error( "Invalid native texture dimensions or mip count" );
 	}

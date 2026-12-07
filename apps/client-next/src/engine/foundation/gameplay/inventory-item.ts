@@ -11,6 +11,8 @@ the summoner item's subtype, the way the writer laid the record out.
 ===========================================================================
 */
 import type { InventoryItem } from "@/engine/contracts/gameplay";
+// Value imports here stay relative: the asset pipeline and script tests load
+// this file in Node, which does not resolve the "@/" alias (so no viewOf).
 
 // The port-only pet gear rows (scripts/build/shared/portItemRows.mjs); the
 // server's item/wire PetGearRefFirst..PetGearRefLast.
@@ -41,6 +43,9 @@ export function etcCarriesPlusByte( typeFlags: number ): boolean {
 
 // CSOItem::Deserialize 78c830; magic list 78b1b0. Returns the next byte so
 // container owners can compose rows without guessing a reference-dependent size.
+// A rented row's equipment body ends with its deletion deadline (u64 unix ms,
+// the port's wire leg for native _RentItemInfo, #4240); rentRefs names the
+// rental kinds, learned with the reference rows, so only such a row reads it.
 /*
 ================
 decodeInventoryItem
@@ -50,7 +55,8 @@ export function decodeInventoryItem(
 	p: Uint8Array,
 	offset: number,
 	refs: ReadonlyMap<number, number>,
-	objRefs: ReadonlyMap<number, number> = new Map()
+	objRefs: ReadonlyMap<number, number> = new Map(),
+	rentRefs: ReadonlySet<number> = new Set()
 ): { item: InventoryItem | null; next: number; } {
 	const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
 	let o = offset;
@@ -80,7 +86,8 @@ take
 		variance = "0",
 		label: string | undefined,
 		summon: InventoryItem["summon"],
-		transformRefObjId: number | undefined;
+		transformRefObjId: number | undefined,
+		rentExpiresUnixMs: number | undefined;
 	const magic: string[] = [];
 	/*
 ================
@@ -98,6 +105,12 @@ options
 		variance = u64();
 		durability = u32();
 		options();
+		if ( rentRefs.has( refObjId ) ) {
+			// Every row of a rental kind carries the leg; 0 is a
+			// permanent row (server wire rentrefs.go), not an expired one.
+			const deadline = Number( v.getBigUint64( take( 8 ), true ) );
+			if ( deadline > 0 ) rentExpiresUnixMs = deadline;
+		}
 	} else if ( band === 0x60 ) {
 		if ( group === 0x280 ) quantity = u32();
 		else {
@@ -113,7 +126,11 @@ options
 		}
 	} else if ( band === 0x40 ) {
 		if ( group === 0x100 ) transformRefObjId = u32();
-		else if ( group === 0x80 ) {
+		else if ( group === 0x180 ) {
+			// Magic Cube (TID 3.2.3): u32 StoredItemCount, not a stack
+			// (DaxterSoul CHARACTER_DATA MAGIC_CUBE Quantity; issue #3906).
+			quantity = u32();
+		} else if ( group === 0x80 ) {
 			const state = u8();
 			if ( state < 1 || state > 4 ) throw Error( "Invalid summon state" );
 			const rentals: { kind: 0 | 5; id: number; seconds: number; tag?: number; flag?: number; }[] = [];
@@ -164,6 +181,7 @@ options
 			magic,
 			...(summon ? { summon } : {}),
 			...(transformRefObjId === undefined ? {} : { transformRefObjId }),
+			...(rentExpiresUnixMs === undefined ? {} : { rentExpiresUnixMs }),
 			...(label === undefined ? {} : { label })
 		},
 		next: o

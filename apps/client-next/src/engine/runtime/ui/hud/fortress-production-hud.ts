@@ -45,7 +45,7 @@ ending the conversation closes it, as the talk window hides it.
 */
 export function createFortressProductionHud() {
 	let npc: number | null = null, staff: FortressStaff = "smith", fortress = 0, queryId = 0;
-	let pending = false, open = false, top = 0;
+	let pending = false, open = false, top = 0, dragRest = 0;
 	let order: FortressProductionOrder | null = null, question: FortressProductionQuestion | null = null;
 	return {
 		/*
@@ -155,6 +155,31 @@ export function createFortressProductionHud() {
 		},
 		/*
 		================
+		drag
+
+		The scroll thumb moved dy pixels along a travel of the given height:
+		whole rows move the list, the remainder waits for the next move.
+		================
+		*/
+		drag( dy: number, travel: number, rows: number ) {
+			const range = Math.max( 0, rows - FORTRESS_PRODUCTION_ROWS );
+			if ( range === 0 || travel <= 0 ) return;
+			dragRest += dy * range / travel;
+			const moved = Math.trunc( dragRest );
+			if ( moved === 0 ) return;
+			dragRest -= moved;
+			this.scroll( moved, rows );
+		},
+		/*
+		================
+		endDrag
+		================
+		*/
+		endDrag() {
+			dragRest = 0;
+		},
+		/*
+		================
 		askMake
 
 		The row's make button (65C6D0 opens kind 0xC; 52C870 mode 0xA starts
@@ -212,6 +237,7 @@ export function createFortressProductionHud() {
 			order = null;
 			question = null;
 			top = 0;
+			dragRest = 0;
 		}
 	};
 }

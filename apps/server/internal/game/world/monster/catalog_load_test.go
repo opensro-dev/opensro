@@ -20,7 +20,8 @@ import (
 
 	. "opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
 /*
@@ -256,38 +257,43 @@ func itoa(v int) string {
 TestShippedTemplateCanary
 ================
 */
-// Canary against the REAL shipped v1.150 textdata (the leveldata canary
-// posture): the counts under the ARBITER-CONFIRMED classification (RZ
-// seq234) are pinned exactly, so a media re-extraction or a packing
-// regression fails HERE, loudly, instead of silently reshaping the
-// population.
+// Canary over the shipped v1.150 tables as the verified projection
+// carries them (gamedatatest, the root the shipped suites honour): the
+// counts under the ARBITER-CONFIRMED classification (RZ seq234) are
+// pinned exactly, so a media re-extraction or a packing regression
+// fails HERE, loudly, instead of silently reshaping the population.
+// Each admission band is counted under its own name: the loader has
+// admitted a new band beside the monsters before (the fortress guards)
+// and a total-minus-structures count silently absorbed it (#5910).
 func TestShippedTemplateCanary(t *testing.T) {
-	dir := ""
-	for _, candidate := range []string{
-		licensed.RetailTextdataDir(t),
-	} {
-		if _, err := os.Stat(filepath.Join(candidate, "npcpos.txt")); err == nil {
-			dir = candidate
-			break
-		}
-	}
-	if dir == "" {
-		t.Skip("shipped textdata not present in this checkout")
-	}
+	clientdata.RequireNativeGameData(t)
+	dir := gamedatatest.TextdataDir(t)
 
 	template := LoadTemplate(dir)
-	structures := 0
+	monsters, structures, siegeGuards := 0, 0, 0
 	for _, ref := range template.Refs {
-		if ref.Structure {
+		switch {
+		case ref.Structure:
 			structures++
+		case SiegeGuardTidGate(ref.TidWord):
+			siegeGuards++
+		default:
+			monsters++
 		}
 	}
-	if got := len(template.Refs) - structures; got != 5986 {
-		t.Fatalf("monster refs = %d, want 5986 (RZ seq234 admit set over shipped characterdata)", got)
+	if monsters != 5986 {
+		t.Fatalf("monster refs = %d, want 5986 (RZ seq234 admit set over shipped characterdata)", monsters)
 	}
-	// The fortress structures (TID 1/2/5) with hit points or a placeholder.
-	if structures != 52 {
-		t.Fatalf("structure refs = %d, want 52", structures)
+	// The fortress structures (TID 1/2/5), the unbuilt _00 sites included:
+	// they stand registered with no hit points.
+	if structures != 55 {
+		t.Fatalf("structure refs = %d, want 55", structures)
+	}
+	// The fortress guards' band (TID 1/2/4), admitted beside the monsters
+	// for the siege objects; counted apart so it can never again inflate
+	// the monster count unnoticed.
+	if siegeGuards != 3083 {
+		t.Fatalf("siege guard refs = %d, want 3083", siegeGuards)
 	}
 	if got := len(template.Nests); got != 8753 {
 		t.Fatalf("monster nest rows = %d, want 8753 (shipped npcpos)", got)
@@ -354,9 +360,10 @@ func TestShippedTemplateCanary(t *testing.T) {
 	}
 	monsterTypes := map[uint8]int{}
 	for _, ref := range template.Refs {
-		if !ref.Structure {
-			monsterTypes[ref.MonsterType]++
+		if ref.Structure || SiegeGuardTidGate(ref.TidWord) {
+			continue
 		}
+		monsterTypes[ref.MonsterType]++
 	}
 	if monsterTypes[0] != 5967 || monsterTypes[3] != 19 || len(monsterTypes) != 2 {
 		t.Fatalf("monster type distribution = %v, want 5967 ordinary / 19 unique", monsterTypes)
@@ -387,5 +394,61 @@ func TestShippedTemplateCanary(t *testing.T) {
 	}
 	if dungeonRows != 172 {
 		t.Fatalf("dungeon-region nest rows = %d, want 172", dungeonRows)
+	}
+}
+
+/*
+================
+TestShippedTemplateCarriesAISkillBindings
+
+Slice 2 of #5697 over the same shipped population: no nest carries a
+timer binding in its slots, every carried binding keys to its own
+nest's tactics in the table's authored order, and Ivy's nest carries
+her resolved 50-percent attack.
+================
+*/
+func TestShippedTemplateCarriesAISkillBindings(t *testing.T) {
+	dir := ""
+	for _, candidate := range []string{
+		clientdata.RetailTextdataDir(t),
+	} {
+		if _, err := os.Stat(filepath.Join(candidate, "npcpos.txt")); err == nil {
+			dir = candidate
+			break
+		}
+	}
+	if dir == "" {
+		t.Skip("shipped textdata not present in this checkout")
+	}
+
+	template := LoadTemplate(dir)
+	ivyNests := 0
+	for _, nest := range template.Nests {
+		lastOffset := uint64(0)
+		for _, binding := range nest.ConditionalSkills {
+			if binding == (ConditionalSkill{}) {
+				continue
+			}
+			if binding.ConditionType != 0 {
+				t.Fatalf("nest %s carries a timer binding into the health-band slots: %+v", template.Refs[nest.RefObjID].Codename, binding)
+			}
+			if binding.SourceOffset <= lastOffset {
+				t.Fatalf("nest %s bindings lost the authored order: %+v", template.Refs[nest.RefObjID].Codename, binding)
+			}
+			lastOffset = binding.SourceOffset
+			if binding.TacticsID != nest.Controls.ID {
+				t.Fatalf("nest bindings keyed by tactics %d ride tactics %d", binding.TacticsID, nest.Controls.ID)
+			}
+		}
+		if nest.RetailEvidence && nest.Controls.ID == 26600 {
+			ivyNests++
+			first := nest.ConditionalSkills[0]
+			if first.Codename != "MSKILL_AM_IVY_ATTACK05" || first.SkillID != 10522 || first.Data != 50 {
+				t.Fatalf("Ivy nest binding = %+v, want her resolved 50-percent attack", first)
+			}
+		}
+	}
+	if ivyNests == 0 {
+		t.Fatal("no evidence nest carries Ivy's tactics 26600")
 	}
 }

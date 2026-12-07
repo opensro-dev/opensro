@@ -9,6 +9,9 @@ mip generation, and the samplers they bind.
 ===========================================================================
 */
 import { NATIVE_CHARACTER_LIGHTING } from "@/engine/foundation/rendering/video-options";
+import { MSAA_SAMPLE_COUNT } from "./msaa";
+import { PARTICLE_WORDS as WEATHER_PARTICLE_WORDS } from "@/engine/foundation/rendering/gpu-record-layouts";
+import { WEATHER_CAPACITY_WORD, WEATHER_COUNT_WORD, WEATHER_HEADER_WORDS } from "./weather-particles";
 import {
 	D3DBLEND_BLENDFACTOR,
 	D3DBLEND_BOTHINVSRCALPHA,
@@ -29,6 +32,35 @@ import {
 	validBlend
 } from "@/engine/foundation/rendering/blend-state";
 
+/*
+================
+SceneSurface
+
+The scene target a scene-drawing pipeline renders into: the HDR stage's
+float intermediate (sceneFloat) and the MSAA stage's sample count
+(msaa). Both absent is the native canvas-format, single-sampled target.
+fullscreenPreview selects the geometry family's coverage-alpha sibling
+for the HDR preview pass.
+================
+*/
+export interface SceneSurface {
+	readonly sceneFloat?: boolean;
+	readonly msaa?: boolean;
+	readonly fullscreenPreview?: boolean;
+}
+
+/*
+================
+sceneStageKey
+
+The one cache key for a surface's stage pair: the sky and image pipeline
+families here and the device's sky draws (device.ts) key by it.
+================
+*/
+export function sceneStageKey( { sceneFloat = false, msaa = false }: SceneSurface ) {
+	return (sceneFloat ? "hdr" : "ldr") + (msaa ? "|msaa" : "");
+}
+
 // The pair a material that blends without naming one draws with.
 export const DEFAULT_BLEND: BlendPair = Object.freeze( {
 	source: D3DBLEND_SRCALPHA,
@@ -42,7 +74,7 @@ export const DEFAULT_BLEND: BlendPair = Object.freeze( {
 // and 6), not experimental stages.
 //
 // Height fog - a deliberate deviation from the retail D3DFOG_LINEAR the
-// native client authored (sub_4dc920 start/end): the same start/end
+// native client authored (EnvironmentVectorTrack_SampleAtTime start/end): the same start/end
 // uniforms drive an exp2 falloff with a height term and a horizon tint,
 // which keeps the mid-range clear, softens the horizon and lets peaks
 // rise out of the haze. Off, the retail linear ramp and colours stand.
@@ -62,9 +94,10 @@ const FOG_SKY_TINT = 0.3; // global fog colour blended toward the horizon colour
 // native flat fog return stands.
 
 // Port-only, not native: the second experimental stages vec4 (byte 368 of
-// the environment block; env.stages2 in WGSL) switches the three lighting
+// the environment block; env.stages2 in WGSL) switches the lighting
 // stages of the 2026-10-08 wave: x the HDR intermediate with its tone map,
-// y the sun shadow cascade, z per-pixel character and object lighting.
+// y the sun shadow cascade, z per-pixel character and object lighting,
+// w the ambient occlusion of the previous frame's depth (#2094).
 //
 // HDR - the scene renders into an rgba16float intermediate and the
 // presentation applies a filmic tone map. The 2005 frame is authored
@@ -169,6 +202,17 @@ export interface GeometryPipelineState {
 
 /*
 ================
+GeometryVariant
+
+The shader variants: "rows" reads a draw's row states (Geometry.rowStates,
+binding 16), "weather" its region of the drop pool (Geometry.weather,
+binding 17, weather-particles.ts). Absent: the plain shader.
+================
+*/
+export type GeometryVariant = "rows" | "weather";
+
+/*
+================
 geometryPipelineKey
 ================
 */
@@ -258,7 +302,33 @@ struct SkyOut {@builtin(position) position:vec4f,@location(0) ray:vec3f}
  let p=array<vec2f,6>(vec2f(-1,1),vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1))[i];
  var o:SkyOut;o.position=vec4f(p,1,1);o.ray=env.forward.xyz+p.x*env.right.xyz+p.y*env.up.xyz;return o;
 }
-@fragment fn fs(o:SkyOut)->@location(0) vec4f {return vec4f(mix(env.horizon.rgb,env.zenith.rgb,clamp(normalize(o.ray).y*env.zenith.w,0,1)),1);}`
+fn skyHash(p:vec2f)->f32{
+ let q=fract(p*vec2f(123.34,456.21));
+ return fract(q.x*q.y*(q.x+q.y)*7857.13);
+}
+fn skyNoise(p:vec2f)->f32{
+ let i=floor(p);
+ let f=fract(p);
+ let u=f*f*(3.0-2.0*f);
+ return mix(mix(skyHash(i),skyHash(i+vec2f(1,0)),u.x),mix(skyHash(i+vec2f(0,1)),skyHash(i+vec2f(1,1)),u.x),u.y);
+}
+@fragment fn fs(o:SkyOut)->@location(0) vec4f{
+ let ray=normalize(o.ray);
+ var colour=mix(env.horizon.rgb,env.zenith.rgb,clamp(ray.y*env.zenith.w,0,1));
+ // Port-only sky detail (stages.w): drifting procedural clouds and the
+ // sun's atmospheric glow, off the native gradient and the authored disc.
+ if(env.stages.w>0.5){
+  if(ray.y>0.01){
+   let at=ray.xz/ray.y*3.0+vec2f(env.skyTime.y*0.02,0.0);
+   let cloud=skyNoise(at)*0.5+skyNoise(at*2.3)*0.3+skyNoise(at*5.1)*0.2;
+   let cover=smoothstep(0.55,0.75,cloud)*smoothstep(0.42,0.12,ray.y);
+   colour=mix(colour,mix(colour*0.9+vec3f(0.1),clamp(env.sun.rgb,vec3f(0),vec3f(1))*0.4+vec3f(0.6),0.5),cover*0.75);
+  }
+  let sunAmount=pow(max(0.0,dot(ray,normalize(env.sunDirection.xyz))),64.0);
+  colour+=clamp(env.sun.rgb,vec3f(0),vec3f(1))*sunAmount*0.35;
+ }
+ return vec4f(colour,1);
+}`
 	} );
 	const preparedSky = created.createRenderPipelineAsync( {
 		layout: "auto",
@@ -268,18 +338,73 @@ struct SkyOut {@builtin(position) position:vec4f,@location(0) ray:vec3f}
 		depthStencil: { format: "depth24plus", depthWriteEnabled: false, depthCompare: "always" }
 	} );
 	let skyPipeline: GPURenderPipeline | null = null;
-	// Lazy HDR siblings: like the float bloom chain, they compile only on
-	// first enabled use, so a native-only device never pays for them.
-	let skyFloatPipeline: GPURenderPipeline | null = null, imageFloatPipeline: GPURenderPipeline | null = null;
-	const geometryShader = created.createShaderModule( {
-		code: environmentStruct + `
+	// Lazy HDR/MSAA siblings: like the float bloom chain, they compile only
+	// on first enabled use, so a native-only device never pays for them.
+	// The stage formats and sample counts pair up, so each family keeps one
+	// lazily-filled map keyed by the pair.
+	const skyStagePipelines = new Map<string, GPURenderPipeline>(),
+		imageStagePipelines = new Map<string, GPURenderPipeline>();
+	/*
+	================
+	stageSibling
+
+	The sky or fullscreen image pipeline for a non-native scene surface,
+	compiled on first use into its family's map. Both families share one
+	shape: a fullscreen draw that never tests or writes depth.
+	================
+	*/
+	function stageSibling(
+		family: Map<string, GPURenderPipeline>,
+		module: GPUShaderModule,
+		{ sceneFloat = false, msaa = false }: SceneSurface
+	) {
+		const key = sceneStageKey( { sceneFloat, msaa } );
+		let selected = family.get( key );
+		if ( !selected ) {
+			selected = created.createRenderPipeline( {
+				layout: "auto",
+				vertex: { module, entryPoint: "vs" },
+				fragment: {
+					module,
+					entryPoint: "fs",
+					targets: [ { format: sceneFloat ? SCENE_FLOAT_FORMAT : format } ]
+				},
+				primitive: { topology: "triangle-list" },
+				depthStencil: { format: "depth24plus", depthWriteEnabled: false, depthCompare: "always" },
+				multisample: { count: msaa ? MSAA_SAMPLE_COUNT : 1 }
+			} );
+			family.set( key, selected );
+		}
+		return selected;
+	}
+	/*
+	================
+	geometrySource
+
+	The geometry shader. With rowStates, the variant a draw with row states
+	(geometry.ts Geometry.rowStates) draws with: binding 16 holds each
+	instance row's glow colour (r, g, b, 0) and UV (u, v, 0, 0), which
+	replace the material's, the colour reaching the fragment stage as a flat
+	varying. Without, the text every other draw has always compiled: no
+	binding 16, so no other bind group carries one.
+	================
+	*/
+	const geometrySource = ( variant?: GeometryVariant ) => {
+		const rowStates = variant === "rows", weather = variant === "weather";
+		return environmentStruct + `
 const nativeCharacterLighting:bool=${NATIVE_CHARACTER_LIGHTING};
 @group(0) @binding(0) var<uniform> transform:mat4x4f;
 struct Instance {matrix:mat4x4f,opacity:vec4f,color:vec4f,window:vec4f,pointPosition:vec4f,pointAmbient:vec4f,pointDiffuse:vec4f}
 @group(0) @binding(1) var<storage,read> instances:array<Instance>;
-struct Material {color:vec4f,options:vec4f,skin:vec4f,window:vec4f,lighting:vec4f,policy:vec4f,localFog:vec4f,localFogSettings:vec4f,ambient:vec4f,uvU:vec4f,uvV:vec4f,reflection:vec4f,equipmentColor:vec4f,equipmentUV:vec4f,stage:vec4f,stagePolicy:vec4f,textureFactor:vec4f}
+struct Material {color:vec4f,options:vec4f,skin:vec4f,window:vec4f,lighting:vec4f,policy:vec4f,localFog:vec4f,localFogSettings:vec4f,ambient:vec4f,uvU:vec4f,uvV:vec4f,reflection:vec4f,equipmentColor:vec4f,equipmentUV:vec4f,stage:vec4f,stagePolicy:vec4f,textureFactor:vec4f,multiTex:vec4f}
 @group(0) @binding(2) var<uniform> material:Material;
-// texture-stage.ts: D3D9 stage 0, every op it defines. CURRENT is the
+${
+			rowStates ?
+				"@group(0) @binding(16) var<storage,read> rowStates:array<vec4f>;\n" :
+				weather ?
+				"@group(0) @binding(17) var<storage,read> weatherWords:array<u32>;\n" :
+				""
+		}// texture-stage.ts: D3D9 stage 0, every op it defines. CURRENT is the
 // diffuse colour at stage 0; TEMP starts at zero; SPECULAR is the vertex
 // specular, which the port's lighting does not produce (zero).
 struct StageInputs {texture:vec4f,diffuse:vec4f,specular:vec4f,factor:vec4f}
@@ -322,6 +447,17 @@ fn stageColor(stage:vec4f,i:StageInputs)->vec4f {
 // below never runs and the native frame is untouched.
 @group(0) @binding(13) var sunShadowMap:texture_depth_2d;
 @group(0) @binding(14) var sunShadowSampler:sampler_comparison;
+// The ambient occlusion factor (experimental, #2094): the blurred
+// half-resolution total of the previous frame's depth, written by
+// ambient-occlusion.ts after the scene. While the stage is off every
+// draw binds a 1x1 white view and the gated read below never samples
+// it, so the native frame is untouched.
+@group(0) @binding(15) var ambientOcclusionMap:texture_2d<f32>;
+fn ambientOcclusionFactor(fragCoord:vec2f)->f32{
+ let size=vec2i(textureDimensions(ambientOcclusionMap));
+ let px=clamp(vec2i(fragCoord*0.5),vec2i(0),size-vec2i(1));
+ return textureLoad(ambientOcclusionMap,px,0).r;
+}
 // The retail light is the pinned 45-degree diagonal; the sun-direction
 // stage replaces it with the arc direction env carries (see the stage
 // comment above the constants).
@@ -362,29 +498,51 @@ struct WaterPass {matrix:mat4x4f,plane:vec4f,bump:vec4f,projection:vec4f}
 // 8BA130: stage 0 bump clamps; stage 1 reflection wraps. Both filter linearly.
 @group(0) @binding(11) var waterBumpSampler:sampler;
 @group(0) @binding(12) var waterMirrorSampler:sampler;
-struct Out {@location(11) worldY:f32,@location(12) mirrorPosition:vec4f,@builtin(position) position:vec4f,@location(0) uv:vec2f,@location(1) normal:vec3f,@location(2) color:vec4f,@location(3) maskUV:vec2f,@location(4) viewZ:f32,@location(5) objectLighting:vec3f,@location(6) @interpolate(flat) opacity:f32,@location(7) worldXZ:vec2f,@location(8) @interpolate(flat) materialTint:vec3f,@location(9) sphereUV:vec2f,@location(10) equipmentUV:vec2f}
-@vertex fn vs(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,@location(3) color:vec4f,@location(4) maskUV:vec2f,@builtin(instance_index) i:u32,@builtin(vertex_index) vertex:u32)->Out {
+// The water's bump offset: the dudv pair of stage 0's bump map, turned by
+// the pass's bump matrix. 8BA130 cell corners use bump UV (0,1)..(1,0);
+// ordinary water tiles four times. Water without a bump map is flat.
+fn waterBumpOffset(uv:vec2f)->vec2f{
+ if(material.reflection.w<0.5){return vec2f(0);}
+ let dudv=(textureSampleLevel(sphereMap,waterBumpSampler,uv*vec2f(.25,-.25)+vec2f(0,1),0,0).rg*255.0-128.0)/127.0;
+ return vec2f(dot(waterPass.bump.xy,dudv),dot(waterPass.bump.zw,dudv));
+}
+struct Out {@location(11) worldY:f32,@location(12) mirrorPosition:vec4f,@builtin(position) position:vec4f,@location(0) uv:vec2f,@location(1) normal:vec3f,@location(2) color:vec4f,@location(3) maskUV:vec2f,@location(4) viewZ:f32,@location(5) objectLighting:vec3f,@location(6) @interpolate(flat) opacity:f32,@location(7) worldXZ:vec2f,@location(8) @interpolate(flat) materialTint:vec3f,@location(9) sphereUV:vec2f,@location(10) equipmentUV:vec2f,@location(14) multiUV:vec2f${
+			rowStates ? ",@location(13) @interpolate(flat) equipmentColor:vec3f" : ""
+		}}
+fn vertexBody(position:vec3f,normal:vec3f,uv:vec2f,color:vec4f,maskUV:vec2f,i:u32,vertex:u32)->Out {
  var o:Out;let instance=instances[i].matrix;o.opacity=instances[i].opacity.x;var p=vec4f(position,1);var n=vec4f(normal,0);
- if(material.skin.x!=0){let v=skinVertices[vertex];let base=select(select(i*u32(abs(material.skin.x)),0u,material.skin.x<0),u32(instances[i].opacity.y),instances[i].opacity.z>0);let skin=bones[base+v.joints.x]*v.weights.x+bones[base+v.joints.y]*v.weights.y+bones[base+v.joints.z]*v.weights.z+bones[base+v.joints.w]*v.weights.w;p=skin*p;n=skin*n;}
+ // A cloth draw marks its instances with its vertex count V (opacity.w,
+ // geometry.ts markCloth): a vertex's slot map entry (V + vertex) names its
+ // stream slot, whose entry (2V + slot, cloth-stream.ts) says whether the
+ // solver owns its position or normal; every other vertex is skinned. Cloth
+ // keeps vss0's unnormalized normal, as when the CPU skinned it.
+ let cloth=u32(instances[i].opacity.w);
+ if(material.skin.x!=0){let v=skinVertices[vertex];let base=select(select(i*u32(abs(material.skin.x)),0u,material.skin.x<0),u32(instances[i].opacity.y),instances[i].opacity.z>0);let skin=bones[base+v.joints.x]*v.weights.x+bones[base+v.joints.y]*v.weights.y+bones[base+v.joints.z]*v.weights.z+bones[base+v.joints.w]*v.weights.w;p=skin*p;n=skin*n;
+  if(cloth>0u){let slot=skinVertices[cloth+vertex].joints.x;if(slot!=0xffffffffu){let c=skinVertices[2u*cloth+slot];if((c.joints.w&1u)!=0u){p=vec4f(bitcast<vec3f>(c.joints.xyz),1);}if((c.joints.w&2u)!=0u){n=vec4f(c.weights.xyz,0);}}}}
  o.worldY=(instance*p).y;
- o.worldXZ=(instance*p).xz;o.position=transform*instance*p;o.normal=(instance*n).xyz;let movingUV=vec2f(dot(vec3f(uv,1),material.uvU.xyz),dot(vec3f(uv,1),material.uvV.xyz));o.uv=(movingUV*material.window.xy+material.window.zw)*instances[i].window.xy+instances[i].window.zw;o.materialTint=select(vec3f(1),instances[i].color.rgb,material.policy.w>0.5);o.color=color*select(instances[i].color,vec4f(1,1,1,instances[i].color.a),material.policy.w>0.5);o.maskUV=maskUV;o.viewZ=o.position.w;
+ o.worldXZ=(instance*p).xz;o.position=transform*instance*p;o.normal=(instance*n).xyz;let movingUV=vec2f(dot(vec3f(uv,1),material.uvU.xyz),dot(vec3f(uv,1),material.uvV.xyz));let movedUV=(movingUV*material.window.xy+material.window.zw)*instances[i].window.xy+instances[i].window.zw;let uvRoute=u32(material.multiTex.w);o.uv=select((uv*material.window.xy+material.window.zw)*instances[i].window.xy+instances[i].window.zw,movedUV,(uvRoute&4u)!=0u);o.multiUV=select(vec2f(0),movedUV,(uvRoute&3u)==1u);o.materialTint=select(vec3f(1),instances[i].color.rgb,material.policy.w>0.5);o.color=color*select(instances[i].color,vec4f(1,1,1,instances[i].color.a),material.policy.w>0.5);o.maskUV=maskUV;o.viewZ=o.position.w;
  // Undo only projection scaling to recover the native camera-space position.
  let projectionScale=vec2f(length(vec3f(transform[0].x,transform[1].x,transform[2].x)),length(vec3f(transform[0].y,transform[1].y,transform[2].y)));
  o.mirrorPosition=vec4f(o.position.xy/projectionScale,0,o.position.w);
  // Native vs_1_1 oD0: light and saturate each vertex before interpolation.
  var lightingNormal=n.xyz;
  // Data.pk2 vss2.c normalizes the blended normal; vss0.c does not.
- if(material.skin.x!=0){lightingNormal=normalize(lightingNormal);}
+ if(material.skin.x!=0&&cloth==0u){lightingNormal=normalize(lightingNormal);}
  // A61887 + A5F103: transpose(world*view*diag(.8,.8,1));
  // native shader SPEC adds .5 after transforming, without renormalizing.
- o.equipmentUV=uv+material.equipmentUV.xy;
- o.sphereUV=vec2f(0);
- if(material.reflection.x>0.5&&env.reflection.w>0.5){
+${
+			rowStates ?
+				" o.equipmentUV=uv+rowStates[2u*i+1u].xy;o.equipmentColor=rowStates[2u*i].rgb;\n" :
+				" o.equipmentUV=uv+material.equipmentUV.xy;\n"
+		} o.sphereUV=vec2f(0);
+ // multi-texture.ts: a Rev stage's SPEC variant samples stage 0 at this uv.
+ if((material.reflection.x>0.5&&env.reflection.w>0.5)||(uvRoute&3u)==2u){
   let reflectionNormal=(instance*vec4f(lightingNormal,0)).xyz;
   let cameraRight=normalize(vec3f(transform[0].x,transform[1].x,transform[2].x));
   let cameraUp=normalize(vec3f(transform[0].y,transform[1].y,transform[2].y));
   o.sphereUV=vec2f(dot(reflectionNormal,cameraRight),dot(reflectionNormal,cameraUp))*0.8+vec2f(0.5);
  }
+ if((uvRoute&3u)==2u){o.multiUV=o.sphereUV;}
  // A5D450 uploads inverse(world)*light to c9. Its dual here is
  // inverse-transpose(world)*normal; do not normalize again after scale.
  let a=instance[0].xyz;let b=instance[1].xyz;let c=instance[2].xyz;
@@ -399,10 +557,17 @@ struct Out {@location(11) worldY:f32,@location(12) mirrorPosition:vec4f,@builtin
  let ambientFactor=select(material.ambient.rgb,o.materialTint,material.policy.w>0.5);
 	var illumination=diffuseFactor*env.diffuse.rgb*max(0.0,dot(lightingNormal,lightDirection()))+env.ambient.rgb*ambientFactor*material.lighting.x;
  let light=instances[i];
- if(nativeCharacterLighting&&(any(light.pointAmbient.rgb!=vec3f(0))||any(light.pointDiffuse.rgb!=vec3f(0)))){
+ // The row's point light is a native per-actor input, not a mode: a
+ // bound descriptor lights (RenderLight_ApplyLight1 0xA5A7F0), a zero
+ // row disables, exactly as the dungeon pass binds each block's nearest
+ // authored light per entity. The falloff is the descriptor's quadratic
+ // 1/(c + l*d + q*d*d) over the three packed w terms; effect lights pack
+ // c = q = 0 and keep their authored 1/(k*d).
+ if(any(light.pointAmbient.rgb!=vec3f(0))||any(light.pointDiffuse.rgb!=vec3f(0))){
   let localLight=transpose(cofactors)*(light.pointPosition.xyz-instance[3].xyz)/select(1.0,determinant,determinant!=0.0);
-  let delta=localLight-p.xyz;let distance=length(delta);let normalObject=select(n.xyz,normalize(n.xyz),material.skin.x!=0);
-  let lambert=select(0.0,max(0.0,dot(normalObject,delta/max(distance,0.000001)))/max(light.pointPosition.w*distance,0.000001),distance>0.0);
+  let delta=localLight-p.xyz;let distance=length(delta);let normalObject=select(n.xyz,normalize(n.xyz),material.skin.x!=0&&cloth==0u);
+  let falloff=1.0/max(light.pointPosition.w+light.pointAmbient.w*distance+light.pointDiffuse.w*distance*distance,0.000001);
+  let lambert=select(0.0,max(0.0,dot(normalObject,delta/max(distance,0.000001)))*falloff,distance>0.0);
   illumination+=light.pointAmbient.rgb+diffuseFactor*light.pointDiffuse.rgb*lambert;
  }
  o.objectLighting=clamp(illumination,vec3f(0),vec3f(1));
@@ -421,7 +586,7 @@ struct Out {@location(11) worldY:f32,@location(12) mirrorPosition:vec4f,@builtin
  }
  return o;
 }
-fn shadeGeometry(input:Out)->vec4f {
+fn shadeGeometry(input:Out,frontFacing:bool)->vec4f {
  if(waterPass.plane.w>0.5&&material.skin.w==0&&(input.worldY-waterPass.plane.x)*waterPass.plane.y<0){discard;}
  var reflected=vec3f(0);var equipment=vec3f(0);
  if(material.equipmentColor.w>0.0){equipment=textureSample(sphereMap,textureSampler,input.equipmentUV,0).rgb;}
@@ -431,11 +596,14 @@ fn shadeGeometry(input:Out)->vec4f {
  var objectLightmap=vec3f(1);
  if(material.stagePolicy.z>0.5){objectLightmap=textureSample(sphereMap,waterBumpSampler,input.maskUV,0).rgb;}
  var waterColor=vec3f(0);
- if(material.skin.z>0.5&&waterPass.plane.z>0.5&&waterPass.plane.w<0.5){let projected=input.mirrorPosition.xy/input.mirrorPosition.w;var offset=vec2f(0);
- // 8BA130 cell corners use bump UV (0,1)..(1,0); ordinary water tiles four times.
- if(material.reflection.w>0.5){let dudv=(textureSampleLevel(sphereMap,waterBumpSampler,input.uv*vec2f(.25,-.25)+vec2f(0,1),0,0).rg*255.0-128.0)/127.0;offset=vec2f(dot(waterPass.bump.xy,dudv),dot(waterPass.bump.zw,dudv));}
+ if(material.skin.z>0.5&&waterPass.plane.z>0.5&&waterPass.plane.w<0.5){let projected=input.mirrorPosition.xy/input.mirrorPosition.w;let offset=waterBumpOffset(input.uv);
  waterColor=textureSampleLevel(waterMirror,waterMirrorSampler,projected*waterPass.projection.xy+waterPass.projection.zw+offset,0).rgb;}
- let layer=select(u32(env.settings.z),u32(env.lunar.x),material.skin.w==4.0);let tex=textureSample(albedo,textureSampler,input.uv,i32(layer%textureNumLayers(albedo)));
+ let layer=select(u32(env.settings.z),u32(env.lunar.x),material.skin.w==4.0);let baseTex=textureSample(albedo,textureSampler,input.uv,i32(layer%textureNumLayers(albedo)));
+ // multi-texture.ts: the ModDataMultiTex texture is the draw's second image;
+ // Rev draws it at stage 0 in the material's place.
+ var extraTex=vec4f(0);
+ if(material.multiTex.x>0.5){extraTex=textureSample(sphereMap,textureSampler,input.multiUV,0);}
+ let tex=select(baseTex,extraTex,material.multiTex.x>1.5);
  if(material.skin.w>0){let k=material.skin.w;
   if(k==1||k==2){return input.color;}
   if(k==3){
@@ -457,12 +625,19 @@ var light=vec4f(1);if(material.skin.y>0.5){light=textureSampleBias(albedo,textur
 let mask=mix(mix(input.color.x,input.color.y,input.maskUV.x),mix(input.color.z,input.color.w,input.maskUV.x),input.maskUV.y);var color=vec4f(tex.rgb,select(tex.a,1.0,material.policy.z>0.5))*material.color*select(input.color,vec4f(1,1,1,mask),material.options.z>0.5);
 		let illumination=clamp(select(material.color.rgb,input.materialTint,material.policy.w>0.5)*env.diffuse.rgb*max(0.0,dot(normalize(input.normal),lightDirection()))+env.ambient.rgb*select(material.ambient.rgb,input.materialTint,material.policy.w>0.5)*material.lighting.x,vec3f(0),vec3f(1));
  var surfaceLight=select(illumination,input.objectLighting,material.lighting.y>0.5);
+ // Port-only sky detail (stages.w): a rim light against the sky; additive
+ // on the lit surface, never on the unlit path (options.y) where it would
+ // double the diffuse.
+ if(env.stages.w>0.5&&material.options.y<0.5){
+  let rim=pow(1.0-abs(dot(normalize(input.normal),env.forward.xyz)),3.0);
+  surfaceLight+=clamp(env.sun.rgb,vec3f(0),vec3f(1))*rim*0.25;
+ }
  // Per-pixel character lighting (experimental): the retail vs_1_1 path
  // saturates each vertex's lighting before interpolation (o.objectLighting,
  // A5D450's diagonal in object space); the stage re-evaluates the same
  // terms per pixel from the interpolated, skinned world normal. The vertex
- // point-light path (NATIVE_CHARACTER_LIGHTING) stays per-vertex: it is a
- // compatibility mode of its own and is off.
+ // point-light term above stays per-vertex: the row carries the bound
+ // descriptor and per-vertex is how the native pass consumes it.
  if(env.stages2.z>0.5&&material.lighting.y>0.5){
   surfaceLight=illumination;
  }
@@ -475,6 +650,18 @@ let mask=mix(mix(input.color.x,input.color.y,input.maskUV.x),mix(input.color.z,i
   sunShade=mix(1.0,sunShadowFactor(vec3f(input.worldXZ.x,input.worldY,input.worldXZ.y)),${SUN_SHADOW_STRENGTH});
   let ambientTerm=env.ambient.rgb*select(material.ambient.rgb,input.materialTint,material.policy.w>0.5)*material.lighting.x;
   surfaceLight=ambientTerm+(surfaceLight-ambientTerm)*sunShade;
+ }
+// Ambient occlusion (experimental, #2094): the previous frame's depth
+// scales the ambient term only, under the cascade's admissions
+// (reflection.z world-space receivers, never water or sky) and never
+// in the mirror capture, whose positions are the reflection's, not
+// the scene's. The vertex-lit path's illumination was saturated at
+// the vertex; the same decomposition the cascade applies stands.
+var occlusion=1.0;
+if(env.stages2.w>0.5&&material.reflection.z>0.5&&material.skin.z==0.0&&material.skin.w==0.0&&waterPass.plane.w<0.5){
+  occlusion=ambientOcclusionFactor(input.position.xy);
+  let ambientTerm=env.ambient.rgb*select(material.ambient.rgb,input.materialTint,material.policy.w>0.5)*material.lighting.x;
+  surfaceLight=surfaceLight-ambientTerm+ambientTerm*occlusion;
  }
  // B153A0 (effects) and sub_aed240 (BSR material modifiers) set stage 0 from
  // the resource. Its DIFFUSE is the vertex colour as lit, or unlit the
@@ -503,7 +690,12 @@ let mask=mix(mix(input.color.x,input.color.y,input.maskUV.x),mix(input.color.z,i
   case 8u:{} default:{accepted=alphaByte>=reference;}
  }
  if(material.equipmentColor.w>0.0){accepted=material.equipmentUV.z<0.5||ceil(floor(clamp(tex.a,0.0,1.0)*4096.0)*(255.0/4096.0)-0.5)>=1.0;}
- if(!accepted){discard;}
+ // An ADD-table draw sets 0x10000000 past AEE6D0's quality and opacity
+ // gates, and A5E0E0 then skips RenderState_ApplyMaterialFlags: the
+ // material's cull-none never reaches the device. Its pipeline keeps the
+ // material's own culling for the ungated draw, so drop back faces here.
+ let environmentAdd=material.reflection.x>1.5&&env.reflection.w>0.5&&input.opacity==1.0;
+ if(!accepted||(environmentAdd&&!frontFacing)){discard;}
  // Native NOLIGHT writes oD0=1, bypassing the material diffuse tint too.
  let unlitColor=select(color.rgb,tex.rgb*input.color.rgb,material.lighting.y>0.5);
  // A native stage is the whole colour: its op already carries any 2X/4X.
@@ -512,9 +704,21 @@ let mask=mix(mix(input.color.x,input.color.y,input.maskUV.x),mix(input.color.z,i
  // (oD0 = 1, no material tint), stage 0 MODULATE texture by that diffuse,
  // stage 1 MODULATE2X by the lightmap (CCompoundObj +0x260 = 5).
  if(material.stagePolicy.z>0.5){lit=clamp(select(clamp(tex.rgb,vec3f(0),vec3f(1)),color.rgb,material.stage.x>0.0)*objectLightmap*2.0,vec3f(0),vec3f(1));}
+ // The MultiTex stage after stage 0 (0xAEDEB0 BLENDFACTORALPHA, 0xAEDB00
+ // BLENDTEXTUREALPHA; ARG1 TEXTURE, ARG2 CURRENT): the stage's texture
+ // blends over the lit result unlit, and its ALPHAOP keeps stage 0's alpha.
+ if(material.multiTex.x>0.5){
+  let second=select(extraTex,baseTex,material.multiTex.x>1.5);
+  let weight=select(second.a,material.multiTex.z,u32(material.multiTex.y)==14u);
+  lit=second.rgb*weight+lit*(1.0-weight);
+ }
+ // AEE6D0 bit 0 clear, table entry AEE430 with D3DTOP_ADD: stage0 the
+ // sphere, stage1 base+current, alpha base; the restore (AEE950) leaves
+ // stage2 DISABLE, so neither vertex light nor 2X applies.
+ if(environmentAdd){lit=clamp(tex.rgb+reflected,vec3f(0),vec3f(1));}
  // AEE6D0: stage0 sphere*TFACTOR; stage1 base+base.a*current;
  // stage2 MODULATE2X with saturated vertex diffuse. Opacity gates RGB only.
- if(material.reflection.x>0.5&&env.reflection.w>0.5&&input.opacity==1.0){
+ else if(material.reflection.x>0.5&&env.reflection.w>0.5&&input.opacity==1.0){
   // 85A9E0 sets temporary renderer light1 (C39094+64 -> A5A7F0).
   // It does not set the model's +1E4 reflection override (A89560).
   // Neither ordinary hit lights nor SCT_MAT replace this factor.
@@ -524,7 +728,9 @@ let mask=mix(mix(input.color.x,input.color.y,input.maskUV.x),mix(input.color.z,i
   lit=clamp(stage1*select(surfaceLight,vec3f(1),material.options.y>0.5)*input.color.rgb*2.0,vec3f(0),vec3f(1));
  }
  // AEF8E0: option texture * packed TFACTOR (MODULATE/2X), then ADD base.
- if(material.equipmentColor.w>0.0){lit=clamp(tex.rgb+clamp(equipment*material.equipmentColor.rgb*material.equipmentColor.w,vec3f(0),vec3f(1)),vec3f(0),vec3f(1));}
+ if(material.equipmentColor.w>0.0){lit=clamp(tex.rgb+clamp(equipment*${
+			rowStates ? "input.equipmentColor" : "material.equipmentColor.rgb"
+		}*material.equipmentColor.w,vec3f(0),vec3f(1)),vec3f(0),vec3f(1));}
  let animated=material.skin.z>0.5;
  let waterShading=clamp(env.water.rgb,vec3f(0),vec3f(1));
  let fogSource=select(env.fog,material.localFog,material.policy.y>0.5);
@@ -533,7 +739,15 @@ let mask=mix(mix(input.color.x,input.color.y,input.maskUV.x),mix(input.color.z,i
  let fogApplies=(env.settings.y>0.5||material.policy.y>0.5)&&material.policy.x<0.5;
  var fog=select(0.0,clamp((input.viewZ-fogSource.w)/max(0.001,fogEnd-fogSource.w),0,1),fogApplies);
  var fogColor=fogSource.rgb;var terrainFogColor=env.terrainFog.rgb;
- if(env.stages.x>0.5){
+ // A dungeon block's fog is the retail vertex shader's, not the ramp above:
+ // the smaller of an exp2 distance term and a height term (dungeon-fog.ts).
+ let shaderFog=material.policy.y>1.5;
+ if(shaderFog){
+  let depth=input.viewZ*material.localFogSettings.y;
+  let height=1.0-(abs(input.worldY-material.localFogSettings.z)-material.localFogSettings.w)*material.stagePolicy.w;
+  fog=select(0.0,1.0-clamp(min(exp2(-depth*depth),height),0,1),fogApplies);
+ }
+ if(env.stages.x>0.5&&!shaderFog){
   // Height fog (experimental): exp2 with no fog before the authored start,
   // 1-1/255 at the end, the density e-folding above the eye so peaks clear
   // the haze. The global fog takes the horizon tint; local fog volumes keep
@@ -549,9 +763,13 @@ let mask=mix(mix(input.color.x,input.color.y,input.maskUV.x),mix(input.color.z,i
  if(material.skin.y>0.5){
   // Lightmap terrain receives the same cascade: the baked light sum is the
   // diffuse term here, so the shade multiplies it ahead of the fog blend.
-  let litTerrain=clamp(light.rgb+env.shadow.rgb,vec3f(0),vec3f(1))*sunShade;
+  // The occlusion factor multiplies it whole for the same reason: the
+  // baked sum carries no separable ambient term (#2094).
+  let litTerrain=clamp(light.rgb+env.shadow.rgb,vec3f(0),vec3f(1))*sunShade*occlusion;
   return vec4f(mix(litTerrain,terrainFogColor,fog),1);
  }
+ // 8AE2D0 / 8BA130: the planar reflection where a mirror exists, the
+ // water's lit texture untouched where one does not.
  if(animated&&waterPass.plane.z>0.5&&waterPass.plane.w<0.5){lit=waterColor;}
  // An unblended draw's surviving pixel is opaque: the retail back buffer
  // (X8R8G8B8) keeps no alpha. Its texture alpha (an alpha test's, or a gloss
@@ -560,13 +778,36 @@ let mask=mix(mix(input.color.x,input.color.y,input.maskUV.x),mix(input.color.z,i
  let surfaceAlpha=select(select(color.a,clamp(input.color.a,0,1),animated),select(select(1.0,color.a,material.ambient.w>0.5),fadeAlpha,fading),material.lighting.z>0.5);
  return vec4f(mix(lit*select(vec3f(1),waterShading,animated),select(fogColor,terrainFogColor,material.options.z>0.5),fog),select(surfaceAlpha,1.0,material.stagePolicy.y>0.5));
 }
-@fragment fn fs(input:Out)->@location(0) vec4f {return shadeGeometry(input);}
+${
+			weather ?
+				`// weather-particles.ts: a visible drop's slot from the region's list,
+// its position from the pool, one billboard corner a vertex.
+@vertex fn vsWeather(@builtin(instance_index) i:u32,@builtin(vertex_index) vertex:u32)->Out {
+ let capacity=weatherWords[${WEATHER_CAPACITY_WORD}u];let k=vertex-weatherWords[${
+					WEATHER_CAPACITY_WORD + 1
+				}u];let corner=k%3u;
+ let slot=weatherWords[${WEATHER_HEADER_WORDS}u+capacity*${WEATHER_PARTICLE_WORDS}u+k/3u];let at=${WEATHER_HEADER_WORDS}u+slot*${WEATHER_PARTICLE_WORDS}u;
+ let drop=vec3f(bitcast<f32>(weatherWords[at]),bitcast<f32>(weatherWords[at+1u]),bitcast<f32>(weatherWords[at+2u]));
+ let offset=vec3f(bitcast<f32>(weatherWords[corner*4u]),bitcast<f32>(weatherWords[corner*4u+1u]),bitcast<f32>(weatherWords[corner*4u+2u]));
+ let uv=vec2f(bitcast<f32>(weatherWords[12u+corner*2u]),bitcast<f32>(weatherWords[13u+corner*2u]));
+ var body=vertexBody(drop+offset,vec3f(0,1,0),uv,vec4f(1),vec2f(0),i,vertex);
+ // A direct draw (gen-12lp) submits the whole region: drop vertices past the compact's count.
+ if (k>=weatherWords[${WEATHER_COUNT_WORD}u]) {body.position=vec4f(2,2,2,1);}
+ return body;
+}
+` :
+				`@vertex fn vs(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,@location(3) color:vec4f,@location(4) maskUV:vec2f,@builtin(instance_index) i:u32,@builtin(vertex_index) vertex:u32)->Out {return vertexBody(position,normal,uv,color,maskUV,i,vertex);}
+`
+		}@fragment fn fs(input:Out,@builtin(front_facing) frontFacing:bool)->@location(0) vec4f {return shadeGeometry(input,frontFacing);}
 // Port-only, not native: an accepted unblended/cutout fragment covers the
 // scratch target fully. Alpha tests still discard inside shadeGeometry.
-@fragment fn fsPreviewOpaque(input:Out)->@location(0) vec4f {
- let color=shadeGeometry(input);return vec4f(color.rgb,1.0);
-}`
-	} );
+@fragment fn fsPreviewOpaque(input:Out,@builtin(front_facing) frontFacing:bool)->@location(0) vec4f {
+ let color=shadeGeometry(input,frontFacing);return vec4f(color.rgb,1.0);
+}`;
+	};
+	const geometryShader = created.createShaderModule( { code: geometrySource() } );
+	// The variants' modules, compiled when the first draw of each asks.
+	const variantShaders = new Map<GeometryVariant, GPUShaderModule>();
 	/*
 	================
 	geometryDescriptor
@@ -578,7 +819,9 @@ let mask=mix(mix(input.color.x,input.color.y,input.maskUV.x),mix(input.color.z,i
 	const geometryDescriptor = (
 		state: GeometryPipelineState,
 		target: GPUTextureFormat = format,
-		previewCoverage = false
+		previewCoverage = false,
+		module = geometryShader,
+		variant?: GeometryVariant
 	): GPURenderPipelineDescriptor => {
 		const blend = state.blend ? blendState( state.blend ) : undefined;
 		const overwrite = blend?.color.srcFactor === "one" && blend.color.dstFactor === "zero";
@@ -597,9 +840,10 @@ let mask=mix(mix(input.color.x,input.color.y,input.maskUV.x),mix(input.color.z,i
 		return {
 			layout: "auto",
 			vertex: {
-				module: geometryShader,
-				entryPoint: "vs",
-				buffers: [ {
+				module,
+				entryPoint: variant === "weather" ? "vsWeather" : "vs",
+				// A weather draw reads its drops from binding 17, no vertex stream.
+				buffers: variant === "weather" ? [] : [ {
 					arrayStride: 56,
 					attributes: [
 						{ shaderLocation: 0, offset: 0, format: "float32x3" },
@@ -611,7 +855,7 @@ let mask=mix(mix(input.color.x,input.color.y,input.maskUV.x),mix(input.color.z,i
 				} ]
 			},
 			fragment: {
-				module: geometryShader,
+				module,
 				entryPoint: previewCoverage && (!blend || overwrite) ? "fsPreviewOpaque" : "fs",
 				targets: [ { format: target, ...(blend ? { blend } : {}) } ]
 			},
@@ -696,46 +940,49 @@ let mask=mix(mix(input.color.x,input.color.y,input.maskUV.x),mix(input.color.z,i
 		lightmapSampling( anisotropic: boolean ) {
 			return anisotropic ? anisotropicLightmapSampler : lightmapSampler;
 		},
-		sky( sceneFloat = false ) {
-			if ( !sceneFloat ) return skyPipeline!;
-			skyFloatPipeline ??= created.createRenderPipeline( {
-				layout: "auto",
-				vertex: { module: skyShader, entryPoint: "vs" },
-				fragment: { module: skyShader, entryPoint: "fs", targets: [ { format: SCENE_FLOAT_FORMAT } ] },
-				primitive: { topology: "triangle-list" },
-				depthStencil: { format: "depth24plus", depthWriteEnabled: false, depthCompare: "always" }
-			} );
-			return skyFloatPipeline;
+		sky( surface: SceneSurface = {} ) {
+			if ( !surface.sceneFloat && !surface.msaa ) return skyPipeline!;
+			return stageSibling( skyStagePipelines, skyShader, surface );
 		},
 		mips: () => mipPipeline!,
-		image( sceneFloat = false ) {
-			if ( !sceneFloat ) return pipeline!;
-			imageFloatPipeline ??= created.createRenderPipeline( {
-				layout: "auto",
-				vertex: { module: shader, entryPoint: "vs" },
-				fragment: { module: shader, entryPoint: "fs", targets: [ { format: SCENE_FLOAT_FORMAT } ] },
-				primitive: { topology: "triangle-list" },
-				depthStencil: { format: "depth24plus", depthWriteEnabled: false, depthCompare: "always" }
-			} );
-			return imageFloatPipeline;
+		image( surface: SceneSurface = {} ) {
+			if ( !surface.sceneFloat && !surface.msaa ) return pipeline!;
+			return stageSibling( imageStagePipelines, shader, surface );
 		},
 		/*
 ================
 geometry
 
 The geometry pipeline for state, compiled on first use. The HDR stage's
-rgba16float sibling compiles lazily under the same rule.
+rgba16float sibling and the MSAA stage's 4x sibling compile lazily under
+the same rule, and so does each one's shader variant (GeometryVariant).
 ================
 		*/
-		geometry( state: GeometryPipelineState, sceneFloat = false, fullscreenPreview = false ) {
+		geometry(
+			state: GeometryPipelineState,
+			{ sceneFloat = false, fullscreenPreview = false, msaa = false }: SceneSurface = {},
+			variant?: GeometryVariant
+		) {
 			const previewCoverage = sceneFloat && fullscreenPreview;
 			const key = geometryPipelineKey( state ) + (sceneFloat ? "|hdr" : "") +
-				(previewCoverage ? "|preview" : "");
+				(previewCoverage ? "|preview" : "") + (msaa ? "|msaa" : "") + (variant ? "|" + variant : "");
 			let selected = geometryPipelines.get( key );
 			if ( !selected ) {
-				selected = created.createRenderPipeline(
-					geometryDescriptor( state, sceneFloat ? SCENE_FLOAT_FORMAT : format, previewCoverage )
+				let module = geometryShader;
+				if ( variant ) {
+					module = variantShaders.get( variant ) ??
+						created.createShaderModule( { code: geometrySource( variant ) } );
+					variantShaders.set( variant, module );
+				}
+				const descriptor = geometryDescriptor(
+					state,
+					sceneFloat ? SCENE_FLOAT_FORMAT : format,
+					previewCoverage,
+					module,
+					variant
 				);
+				if ( msaa ) descriptor.multisample = { count: MSAA_SAMPLE_COUNT };
+				selected = created.createRenderPipeline( descriptor );
 				geometryPipelines.set( key, selected );
 			}
 			return selected;

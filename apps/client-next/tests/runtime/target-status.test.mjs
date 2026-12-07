@@ -9,12 +9,11 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
 const { targetStatus, targetDifficulty, monsterMaximumHp, fortressTargetKind } = await import(
 		"../../src/engine/foundation/ui/target-status.ts"
 	),
@@ -32,16 +31,28 @@ const layouts = Object.fromEntries(
 			async name => [
 				name,
 				decodeAuthoredLayout(
-					JSON.parse(
-						await readFile( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/" + name + ".json", "utf8" )
-					)
+					await readPublishedAssetJson( "/assets/cif/layouts/" + name + ".json" )
 				)
 			]
 		)
 	)
 );
 const entity = { gid: 1, kind: "monster", name: "Mangyang", level: 10, maxHp: 100, rarity: 0 };
-const render = e => targetStatus( layouts, e, 10, 50, k => k, s => s.length * 6, "remembered.png" );
+const render = e => targetStatus( layouts, e, 10, 50, k => k, s => s.length * 6, "remembered.texture" );
+test("target width follows the selected authored frame", () => {
+	const root = layouts.iftargetwindow;
+	const wide = {
+		...layouts,
+		iftargetwindow: {
+			...root,
+			GDR_TW_SPECIALMOBWND: { ...root.GDR_TW_SPECIALMOBWND, rect: [ 0, 0, 236, 78 ] }
+		}
+	};
+	const output = defined( targetStatus( wide, entity, 10, 50, k => k, s => s.length * 6, "" ) );
+	assert.equal( output.width, 236 );
+	assert.equal( output.images[0].node.rect[2], 236 );
+	assert.equal( defined( render( entity ) ).width, 196 );
+});
 test("retail difficulty thresholds and monster HP grade/party multipliers", () => {
 	assert.deepEqual( [ -8, -7, -6, -4, -3, 0, 1, 5, 6 ].map( d => targetDifficulty( 10 + d, 10 ) ), [
 		0,
@@ -54,7 +65,7 @@ test("retail difficulty thresholds and monster HP grade/party multipliers", () =
 		3,
 		4
 	] );
-	for ( const [rarity, multiple] of [ [ 0, 1 ], [ 1, 2 ], [ 3, 1 ], [ 4, 20 ], [ 5, 100 ], [ 6, 4 ] ] ) {
+	for ( const [rarity, multiple] of [ [ 0, 1 ], [ 1, 2 ], [ 3, 1 ], [ 4, 20 ], [ 5, 100 ], [ 6, 4 ], [ 7, 30 ] ] ) {
 		for ( const party of [ 0, 1 ] ) {
 			assert.equal(
 				monsterMaximumHp( { ...entity, rarity, rarityAuxIcon: party } ),
@@ -71,9 +82,18 @@ test("grade 8 (imported uniques) gets the unique title and a gauge; unlisted gra
 		const output = defined( targetStatus( layouts, apis, 110, hp, k => k, s => s.length * 6, "" ) );
 		const gauge = defined( output.images.find( image => image.node.name.includes( "HPGAUGE" ) ) );
 		assert.equal( gauge.fraction, expected );
-		assert.ok( output.gradeIcon.endsWith( "tw_icon_unique.png" ) );
+		assert.ok( output.gradeIcon.endsWith( "tw_icon_unique.texture" ) );
 	}
 	assert.equal( monsterMaximumHp( { ...entity, rarity: 2 } ), undefined );
+});
+test("grade 7 (the summon scroll's and Pandora's waves) gets its title, the elite icon and a full gauge", () => {
+	const strong = { ...entity, name: "Yeti", level: 59, maxHp: 7059, rarity: 7 };
+	assert.equal( monsterMaximumHp( strong ), 7059 * 30 );
+	const output = defined( targetStatus( layouts, strong, 60, 7059 * 30, k => k, s => s.length * 6, "" ) );
+	const gauge = defined( output.images.find( image => image.node.name.includes( "HPGAUGE" ) ) );
+	assert.equal( gauge.fraction, 1 );
+	assert.ok( output.gradeIcon.endsWith( "tw_icon_elite.texture" ) );
+	assert.ok( output.texts.some( text => JSON.stringify( text ).includes( "UIIT_STT_MOB_STRONG" ) ) );
 });
 test("all supported target families use exclusive authored layouts and native width changes", () => {
 	const monster = render( entity );
@@ -104,7 +124,7 @@ test("all supported target families use exclusive authored layouts and native wi
 });
 test("unhandled grade retains the native dynamic icon while clearing its title", () => {
 	const result = render( { ...entity, rarity: 2 } );
-	assert.equal( defined( result ).gradeIcon, "remembered.png" );
+	assert.equal( defined( result ).gradeIcon, "remembered.texture" );
 	assert.equal( defined( defined( result ).texts.find( row => row.node.name === "GDR_TWSM_TEXT_LEV" ) ).value, "" );
 });
 test("fortress structures and guards take the native fortress or wide NPC window", () => {
@@ -128,10 +148,10 @@ test("fortress structures and guards take the native fortress or wide NPC window
 	assert.equal( gauge( fortress ).node.rect[2], 195 );
 	assert.equal( gauge( fortress ).fraction, .5 );
 	assert.equal( defined( fortress.texts.find( t => t.node.name === "GDR_TWFS_TEXT_ID" ) ).node.rect[2], 177 );
-	assert.ok( gem( fortress ).endsWith( "tw_gem_normal.png" ) );
+	assert.ok( gem( fortress ).endsWith( "tw_gem_normal.texture" ) );
 	assert.ok(
 		gem( defined( render( { ...entity, kind: "npc", tidWord: 0x244 | (4 << 11) } ) ) ).endsWith(
-			"tw_gem_player.png"
+			"tw_gem_player.texture"
 		)
 	);
 	// Any other structure is a CICNonuser, not a CICNPC: 5823B0's standard
@@ -140,6 +160,34 @@ test("fortress structures and guards take the native fortress or wide NPC window
 	assert.deepEqual( [ standard.width, standard.height ], [ 196, 51 ] );
 	assert.equal( gauge( standard ).node.rect[2], 168 );
 	assert.equal( defined( standard.texts.find( t => t.node.name === "GDR_TWCE_TEXT_ID" ) ).node.rect[2], 137 );
-	assert.ok( gem( standard ).endsWith( "tw_gem_normal.png" ) );
+	assert.ok( gem( standard ).endsWith( "tw_gem_normal.texture" ) );
 	assert.equal( layouts.iftw_fortressstructure.GDR_TWFS_GAUGE_HPGAUGE.rect[2], 50, "authored data is never mutated" );
+});
+
+test("later short companion targets use the player frame and authored name width", () => {
+	const roots = layouts.iftargetwindow;
+	const playerFrame = { ...roots.GDR_TW_PLAYERWND, rect: [ 0, 0, 236, 35 ], uv: [ .1, .2, .3, .4 ] };
+	const later = {
+		...layouts,
+		iftargetwindow: {
+			...roots,
+			GDR_TW_PLAYERWND: playerFrame,
+			GDR_TW_COMMONENEMY: { ...roots.GDR_TW_COMMONENEMY, rect: [ 0, 0, 236, 51 ] }
+		},
+		iftw_commonenemy: {
+			...layouts.iftw_commonenemy,
+			GDR_TWCE_TEXT_ID: { ...layouts.iftw_commonenemy.GDR_TWCE_TEXT_ID, rect: [ 34, 10, 170, 12 ] }
+		}
+	};
+	const cos = { ...entity, kind: "cos", tidWord: 0x1c6 | (3 << 11) };
+	const output = defined( targetStatus( later, cos, 10, 50, k => k, s => s.length * 6, "", true ) );
+	assert.equal( output.width, 236 );
+	assert.equal( output.height, 35 );
+	assert.deepEqual( output.images[0].node.uv, playerFrame.uv );
+	assert.equal( output.texts[0].node.rect[2], 170 );
+	assert.ok( !output.images.some( item => item.fraction !== undefined ) );
+	const native = defined( render( cos ) );
+	assert.equal( native.width, 196 );
+	assert.equal( native.height, 36 );
+	assert.equal( native.texts[0].node.rect[2], 122 );
 });

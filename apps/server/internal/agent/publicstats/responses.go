@@ -16,8 +16,10 @@ Port-only, not native: the original has no public read API.
 package publicstats
 
 // SchemaVersion moves when a response shape changes incompatibly. 2: a
-// unique no longer carries its respawn delay or return window.
-const SchemaVersion = 2
+// unique no longer carries its respawn delay or return window. 3: a
+// character row's notice fields (breakNotice, plusFailNotice) are sent
+// only while their shard announcement flag is on (#4305).
+const SchemaVersion = 3
 
 // LastKill is a unique's most recent recorded kill.
 type LastKill struct {
@@ -37,6 +39,16 @@ type Unique struct {
 	Alive     bool      `json:"alive"`
 	SpawnedAt *string   `json:"spawnedAt"`
 	LastKill  *LastKill `json:"lastKill"`
+	// Copies lists every living copy, oldest first: a Ch'in Tomb Sarin
+	// general stands on its Floor 3 nest and in the Floor 6 South stage
+	// at once. SpawnedAt and RegionID are the oldest copy's.
+	Copies []UniqueCopy `json:"copies"`
+}
+
+// UniqueCopy is one living copy of a unique in a P1 row.
+type UniqueCopy struct {
+	RegionID  uint16 `json:"regionId"`
+	SpawnedAt string `json:"spawnedAt"`
 }
 
 // UniquesResponse is P1 GET /public/v1/uniques.
@@ -99,6 +111,32 @@ type SealBoardResponse struct {
 	Rows          []SealBoardRow `json:"rows"`
 }
 
+// JobHonorRow is one job honor board row (#3530): the job alias, never
+// the character name; its job; its points over the window; the tier it
+// holds now and the tier the next change gives it ("tonight").
+type JobHonorRow struct {
+	Rank    int    `json:"rank"`
+	Alias   string `json:"alias"`
+	Job     string `json:"job"`
+	Points  int64  `json:"points"`
+	Tier    string `json:"tier"`
+	Tonight string `json:"tonight"`
+}
+
+// JobHonorResponse is GET /public/v1/leaderboards/job-honor. NextChange
+// is the next tier change (05:00 UTC); PeriodEnd, for the previous
+// period, is the change that snapshot was ranked at.
+type JobHonorResponse struct {
+	Job         string        `json:"job"`
+	Period      string        `json:"period"`
+	GeneratedAt string        `json:"generatedAt"`
+	NextChange  string        `json:"nextChange"`
+	PeriodEnd   string        `json:"periodEnd,omitempty"`
+	DailyCap    int           `json:"dailyCap"`
+	WindowDays  int           `json:"windowDays"`
+	Rows        []JobHonorRow `json:"rows"`
+}
+
 // LevelFirst is one P4 level milestone.
 type LevelFirst struct {
 	Level uint8  `json:"level"`
@@ -132,12 +170,22 @@ type CharacterSummary struct {
 // OwnCharacter is one of an account's characters with its privacy flag
 // and its item-break notice opt-in (#1738).
 type OwnCharacter struct {
-	Name        string `json:"name"`
-	Level       int64  `json:"level"`
-	Race        string `json:"race"`
-	Hidden      bool   `json:"hidden"`
-	GearHidden  bool   `json:"gearHidden"`
-	BreakNotice bool   `json:"breakNotice"`
+	Name       string `json:"name"`
+	Level      int64  `json:"level"`
+	Race       string `json:"race"`
+	Hidden     bool   `json:"hidden"`
+	GearHidden bool   `json:"gearHidden"`
+	// The two notice choices are sent only while their shard flag is
+	// on (#4305): a nil pointer leaves the field out of the row, and
+	// the account page hides a switch whose field is absent. Wiring
+	// keeps each setter nil while its flag is off, and ownCharacters
+	// sends the field on exactly that condition.
+	BreakNotice *bool `json:"breakNotice,omitempty"`
+	// PlusFailNotice is the failed-reinforcement announcement choice in
+	// its positive sense (#3682): true means the character's failed
+	// high-plus attempts are announced (the stored field is the
+	// opt-out, so the account page shows the plain state).
+	PlusFailNotice *bool `json:"plusFailNotice,omitempty"`
 }
 
 // OwnCharactersResponse is the website's authenticated
@@ -145,6 +193,46 @@ type OwnCharacter struct {
 // the account, hidden ones included, so /account can show each switch.
 type OwnCharactersResponse struct {
 	Characters []OwnCharacter `json:"characters"`
+}
+
+// ContributorTitleResponse is the website's authenticated
+// GET /v1/accounts/{id}/contributor-title (privacy.go): whether the
+// signed-in account carries its Contributor title and whether it hides
+// it. The member's other accounts are never listed. Port-only, not
+// native (#135).
+type ContributorTitleResponse struct {
+	Carries bool `json:"carries"`
+	Hidden  bool `json:"hidden"`
+}
+
+// OwnTradeItem is one item stack a trade moved: its reference and count.
+type OwnTradeItem struct {
+	RefObjID uint32 `json:"refObjId"`
+	Quantity uint16 `json:"quantity"`
+}
+
+// OwnTrade is one trade of the account as the named character saw it
+// (trades.go): the gold it paid and received, the network commission it
+// paid, and the stacks it gave and received. A hidden counterparty reads as
+// "a hunter" in otherName.
+type OwnTrade struct {
+	AtMs          int64          `json:"atMs"`
+	Character     string         `json:"character"`
+	Kind          string         `json:"kind"`
+	OtherName     string         `json:"otherName"`
+	GoldPaid      uint64         `json:"goldPaid"`
+	GoldReceived  uint64         `json:"goldReceived"`
+	Commission    uint64         `json:"commission"`
+	ItemsGiven    []OwnTradeItem `json:"itemsGiven"`
+	ItemsReceived []OwnTradeItem `json:"itemsReceived"`
+}
+
+// OwnTradesResponse is the website's authenticated
+// GET /v1/accounts/{id}/trades (trades.go): one page, newest first. next is
+// the cursor that asks for the page after it, or null on the last page.
+type OwnTradesResponse struct {
+	Trades []OwnTrade `json:"trades"`
+	Next   *string    `json:"next"`
 }
 
 // CharactersResponse is P5 GET /public/v1/characters.
@@ -269,11 +357,42 @@ type StatusResponse struct {
 	// beta setting replaces the native rule (CH 300, EU min(2 x level,
 	// 240)); omitted when native. It is the value the client receives.
 	MasteryTotalOverride int `json:"masteryTotalOverride,omitempty"`
+	// People and UniquePlayers7d are the player census's counts:
+	// people online now and unique people over the last 7 days, the
+	// same clustering the operator census reads (console#9 part 4,
+	// opensro-web#78). Null while the connection journal is off
+	// (SRO_CONNECTION_JOURNAL), so a counted zero still prints;
+	// callers show people while they are numbers and sessions
+	// otherwise - the two never mix in one figure.
+	People          *int `json:"people"`
+	UniquePlayers7d *int `json:"uniquePlayers7d"`
 }
 
-// ScheduleEvent is one event the server runs. Kind is "fortress" (the
-// war), "fortress-registration" or "maintenance"; EndsAt is null for an
-// open-ended maintenance.
+// The schedule's event kinds (sro-gameworld's public_schedule.go publishes
+// them; opensro-web labels each one).
+const (
+	ScheduleKindMaintenance = "maintenance"
+	ScheduleKindFlagWar     = "capture-the-flag"
+	// ScheduleKindFlagWarSignup is the ten-minute sign-up before a match.
+	ScheduleKindFlagWarSignup = "capture-the-flag-registration"
+	ScheduleKindHalloween     = "halloween"
+	// ScheduleKindEventBot is one scheduled EventBot chat event
+	// (sro-gameworld's event host publishes its data file's rows,
+	// port-only #3533).
+	ScheduleKindEventBot = "event-bot"
+	// ScheduleKindChristmas is the Christmas event's window (any
+	// SRO_CHRISTMAS_EVENT_MODE that runs the winter event).
+	ScheduleKindChristmas = "christmas"
+	// ScheduleKindStyriaClash is a Styria Clash match, or the open
+	// queue (no end) while SRO_STYRIA_CLASH_SCHEDULE=queue;
+	// ScheduleKindStyriaClashSignup the daily sign-up before a match.
+	ScheduleKindStyriaClash       = "styria-clash"
+	ScheduleKindStyriaClashSignup = "styria-clash-registration"
+)
+
+// ScheduleEvent is one event the server runs. Kind is one of the
+// ScheduleKind constants, or "fortress" (the war) or
+// "fortress-registration"; EndsAt is null for an open-ended maintenance.
 type ScheduleEvent struct {
 	Kind     string  `json:"kind"`
 	Title    string  `json:"title"`
@@ -288,9 +407,34 @@ type ScheduleResponse struct {
 	Events     []ScheduleEvent `json:"events"`
 }
 
+// FortressRow is one fortress on P11 GET /public/v1/fortresses.
+type FortressRow struct {
+	Fortress string  `json:"fortress" doc:"The fortress by town in lower case (\"jangan\"), as GuildRow.fortress."`
+	Owner    *string `json:"owner" doc:"The occupying guild's name; null while unclaimed."`
+	TaxRate  int     `json:"taxRate" doc:"The tax rate the owner set, in percent (-20 to 20)."`
+}
+
+// FortressWindow is one fortress period: the one running now, else the next.
+type FortressWindow struct {
+	StartsAt string  `json:"startsAt"`
+	EndsAt   *string `json:"endsAt"`
+	Running  bool    `json:"running"`
+}
+
+// FortressesResponse is P11 GET /public/v1/fortresses. The war state is
+// shard-wide: every fortress registers and fights in the same windows.
+type FortressesResponse struct {
+	ServerTime   string          `json:"serverTime"`
+	State        string          `json:"state" doc:"\"war\", \"registration\" or \"peace\"."`
+	Registration *FortressWindow `json:"registration" doc:"Guild registration for the war: running now, else the next; null when none is scheduled."`
+	War          *FortressWindow `json:"war" doc:"The fortress war: running now, else the next; null when none is scheduled."`
+	Fortresses   []FortressRow   `json:"fortresses"`
+}
+
 // ChatLine is one public chat line. Kind is "chat" (ordinary beta chat,
 // shard-wide), "global" (the Global Chatting item) or "notice" (an
-// operator announcement, Character null). Profile is false when the
+// operator announcement, Character null). Gameplay announcements are
+// not chat: they come from /public/v1/events. Profile is false when the
 // character hid their profile: the site shows the name without a link.
 type ChatLine struct {
 	At        string  `json:"at"`
@@ -307,6 +451,21 @@ type ChatResponse struct {
 	Lines []ChatLine `json:"lines"`
 }
 
+// EventLine is one automated gameplay announcement, as the game's notice
+// bar showed it: a seal drop, an enhancement advance, a job kill or a
+// break.
+type EventLine struct {
+	At   string `json:"at"`
+	Text string `json:"text"`
+}
+
+// EventsResponse is GET /public/v1/events: the latest announcements,
+// oldest first, at most chatfeed.MaxEvents. A separate stream from chat,
+// so a busy drop table never scrolls people's lines off the site.
+type EventsResponse struct {
+	Lines []EventLine `json:"lines"`
+}
+
 // Gear is a ranked player's worn equipment: the plus sum and highest, and
 // the gear points the ranking orders by (rankings.go gearPoints).
 type Gear struct {
@@ -321,17 +480,28 @@ type Gear struct {
 // player reached its level, recorded only at the milestone levels (20, 30
 // ... 90) and only since tracking began; otherwise null.
 type RankingRow struct {
-	Rank        int     `json:"rank"`
-	Name        string  `json:"name"`
-	Race        string  `json:"race"`
-	Gender      string  `json:"gender"`
-	Level       int64   `json:"level"`
-	ExpPercent  float64 `json:"expPercent"`
-	ReachedAt   *string `json:"reachedAt"`
-	Guild       string  `json:"guild,omitempty"`
-	Job         string  `json:"job,omitempty"`
-	UniqueKills int     `json:"uniqueKills"`
-	Gear        Gear    `json:"gear"`
+	Rank       int     `json:"rank"`
+	Name       string  `json:"name"`
+	Race       string  `json:"race"`
+	Gender     string  `json:"gender"`
+	Level      int64   `json:"level"`
+	ExpPercent float64 `json:"expPercent"`
+	ReachedAt  *string `json:"reachedAt"`
+	Guild      string  `json:"guild,omitempty"`
+	Job        string  `json:"job,omitempty"`
+	JobLevel   uint8   `json:"jobLevel,omitempty"`
+	JobExp     uint32  `json:"jobExp,omitempty"`
+	// PKKills is the PK board's value: the native PK state's total
+	// murder count (PKRecord.TotalCount), not the penalty level the
+	// count feeds (#2675). Zero - and absent - for a character who
+	// has never murdered.
+	PKKills     int  `json:"pkKills,omitempty"`
+	UniqueKills int  `json:"uniqueKills"`
+	Gear        Gear `json:"gear"`
+	// OnlineSeconds is the character's credited time in the world, all
+	// time and for the rolling UTC week (the by=online board's keys).
+	OnlineSeconds     int64 `json:"onlineSeconds,omitempty"`
+	OnlineWeekSeconds int64 `json:"onlineWeekSeconds,omitempty"`
 }
 
 // RankingsResponse is GET /public/v1/rankings: one page of 50.
@@ -353,6 +523,7 @@ type RulesResponse struct {
 
 // GuildsResponse is GET /public/v1/guilds: one page of 50 (guilds.go).
 type GuildsResponse struct {
+	Sort        string     `json:"sort" doc:"The ordering: level (default), or power - total gear points of members who are not hidden (#2675)."`
 	Page        int        `json:"page" doc:"1-based page number."`
 	Pages       int        `json:"pages" doc:"Pages in the full list (at least 1)."`
 	Total       int        `json:"total" doc:"Guilds matching the query."`
@@ -363,12 +534,16 @@ type GuildsResponse struct {
 
 // GuildRow is one guild on the list.
 type GuildRow struct {
-	Rank     int      `json:"rank" doc:"Place on the full list: level, then members, then name."`
-	Name     string   `json:"name"`
-	Level    int      `json:"level" doc:"Guild level, 1 to 5."`
-	Members  int      `json:"members"`
-	Master   string   `json:"master" doc:"The master's name, \"a hunter\" for a master who hides, \"\" if unknown."`
-	Union    []string `json:"union" doc:"The other guilds of its union, by name; empty when it has none."`
-	Fortress *string  `json:"fortress,omitempty" doc:"The fortress it holds, by town in lower case (\"jangan\")."`
-	Founded  *string  `json:"founded,omitempty" doc:"When the guild was founded (RFC 3339, UTC); absent when it predates the record."`
+	Rank    int    `json:"rank" doc:"Place on the full list: level, then members, then name."`
+	Name    string `json:"name"`
+	Level   int    `json:"level" doc:"Guild level, 1 to 5."`
+	Members int    `json:"members"`
+	// GearPoints is the guild-power board's value: the gear points
+	// (rankings.go's site-only score) of every member who is not
+	// hidden, summed. A hidden member's gear never reaches it (#2675).
+	GearPoints int      `json:"gearPoints"`
+	Master     string   `json:"master" doc:"The master's name, \"a hunter\" for a master who hides, \"\" if unknown."`
+	Union      []string `json:"union" doc:"The other guilds of its union, by name; empty when it has none."`
+	Fortress   *string  `json:"fortress,omitempty" doc:"The fortress it holds, by town in lower case (\"jangan\")."`
+	Founded    *string  `json:"founded,omitempty" doc:"When the guild was founded (RFC 3339, UTC); absent when it predates the record."`
 }

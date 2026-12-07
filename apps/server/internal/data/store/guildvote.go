@@ -23,7 +23,7 @@ import (
 ================
 OpenMasterReleaseVoteAs
 
-5C6AC0: any member but the master, while no vote runs (0x37) and the
+The server's release-vote open: any member but the master, while no vote runs (0x37) and the
 master has been gone GuildMasterAbsenceMs (0x33). A master never seen
 leaving counts as present.
 ================
@@ -60,7 +60,7 @@ func (door storeGuildDoor) OpenMasterReleaseVoteAs(divisionID string, actorID in
 	}
 	guild.Vote = vote
 	s.guilds[divisionID][guildID] = guild
-	s.changes.guilds[guildKey{division: divisionID, guildID: guildID}] = true
+	s.markGuildLocked(guildKey{division: divisionID, guildID: guildID})
 	s.commitLocked(fmt.Sprintf("guild-vote-open %s/%d", divisionID, guildID))
 	return domain.GuildSnapshot{Guild: guild, Members: members}, domain.GuildRefusalNone
 }
@@ -69,7 +69,7 @@ func (door storeGuildDoor) OpenMasterReleaseVoteAs(divisionID string, actorID in
 ================
 CastGuildBallotAs
 
-VoteMgr_CastBallot (5E7EA0) and Vote_MoveBallot (5E7A70): the vote must be
+The server's vote manager casts and moves ballots: the vote must be
 open (0x5006) and the option a candidate (0x5008); a second ballot moves.
 ================
 */
@@ -98,7 +98,7 @@ func (door storeGuildDoor) CastGuildBallotAs(divisionID string, actorID int64, v
 	vote.Ballots[voter] = option
 	guild.Vote = vote
 	s.guilds[divisionID][guildID] = guild
-	s.changes.guilds[guildKey{division: divisionID, guildID: guildID}] = true
+	s.markGuildLocked(guildKey{division: divisionID, guildID: guildID})
 	s.commitLocked(fmt.Sprintf("guild-vote-ballot %s/%d", divisionID, guildID))
 	return domain.GuildVoteBallot{Snapshot: domain.GuildSnapshot{Guild: guild, Members: members},
 		VoteID: voteID, Previous: previous, Option: option, Count: vote.Count(option)}, domain.GuildRefusalNone
@@ -110,7 +110,7 @@ CloseDueGuildVotes
 
 Every vote past its end closes; a winner takes grade 0 with the master's
 permissions and the commander role, and the master falls to formerGrade /
-formerPerm without a role (5C46E0 clears the old master's role and sets
+formerPerm without a role (the server's master delegation clears the old master's role and sets
 the new one's to 1), in the same commit as the close.
 ================
 */
@@ -131,7 +131,7 @@ func (door storeGuildDoor) CloseDueGuildVotes(divisionID string, nowMs int64, fo
 		guild := s.guilds[divisionID][guildID]
 		vote := guild.Vote
 		guild.Vote = nil
-		members, coherent := door.guildMemberViewsLocked(divisionID, s.guildMembers[divisionID][guildID])
+		members, coherent := door.guildMemberViewsLocked(divisionID, guildID, s.guildMembers[divisionID][guildID])
 		if !coherent {
 			continue
 		}
@@ -158,7 +158,7 @@ func (door storeGuildDoor) CloseDueGuildVotes(divisionID string, nowMs int64, fo
 			}
 		}
 		s.guilds[divisionID][guildID] = guild
-		s.changes.guilds[guildKey{division: divisionID, guildID: guildID}] = true
+		s.markGuildLocked(guildKey{division: divisionID, guildID: guildID})
 		outcome.Snapshot = domain.GuildSnapshot{Guild: guild, Members: members}
 		outcomes = append(outcomes, outcome)
 	}
@@ -174,7 +174,7 @@ TransactGuildStorageAs
 
 The guild warehouse transfer (v1.188 guild storage jobs): the acting
 member and their guild's warehouse change together in one commit. The
-capacity is the guild level's (GuildStorageCapacity); rows the level no
+capacity is the guild level's (StoragePages.GuildCapacity); rows the level no
 longer covers stay stored but out of reach.
 ================
 */
@@ -191,12 +191,13 @@ func (door storeGuildDoor) TransactGuildStorageAs(divisionID string, actorID int
 	if guild.Storage != nil {
 		current = *guild.Storage
 	}
-	current.Capacity = domain.GuildStorageCapacity(guild.Level)
+	current.Capacity = s.storagePages.GuildCapacity(guild.Level)
 	storage := current
 	storage.Rows = append([]domain.InventoryRow(nil), current.Rows...)
 	for i := range storage.Rows {
 		storage.Rows[i].Summon = domain.CloneCOS(current.Rows[i].Summon)
 		storage.Rows[i].MagicOptions = append([]uint64(nil), current.Rows[i].MagicOptions...)
+		storage.Rows[i].LinkedStorage = domain.CloneCOSContainer(current.Rows[i].LinkedStorage)
 	}
 	if mutate == nil {
 		return current, domain.GuildRefusalNone, nil
@@ -208,13 +209,13 @@ func (door storeGuildDoor) TransactGuildStorageAs(divisionID string, actorID int
 	if err := validateAccountStorage(storage); err != nil {
 		return current, domain.GuildRefusalNone, err
 	}
+	s.beginDoorLocked(actor)
 	actor.MissionInventory = next.MissionInventory
 	actor.Gold = next.Gold
 	stored := storage
 	guild.Storage = &stored
 	s.guilds[divisionID][guildID] = guild
-	s.changes.guilds[guildKey{division: divisionID, guildID: guildID}] = true
-	s.changes.characters[actor] = true
-	s.commitLocked(fmt.Sprintf("guild-storage %s/%d", divisionID, guildID))
+	s.markGuildLocked(guildKey{division: divisionID, guildID: guildID})
+	s.finishDoorLocked(fmt.Sprintf("guild-storage %s/%d", divisionID, guildID), false, []*domain.Character{actor})
 	return storage, domain.GuildRefusalNone, nil
 }

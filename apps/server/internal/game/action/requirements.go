@@ -8,19 +8,23 @@ import (
 
 // equipRequirements builds the per-operation character-vs-itemdata equip
 // gate (inventory.EquipRequirements): the server-authority mirror of the
-// native client's full-mask requirement bits (sub_789c60). Data sources:
+// native client's full-mask requirement bits (native requirement check). Data sources:
 //
 //   - the character's level/gender/race off the bound enterworld.Character
 //     (the authority store rows);
 //   - the item's requirement columns off the typed ItemRef fields
 //     (itemdata media columns 14/33/58/59/60).
 //
-// A nil item source or a missing itemdata row passes - the documented
-// degraded no-textdata boot, same as the socket resolver's behavior.
+// nowUnix is the operation's clock for the one instance-state leg (an
+// expired rental, rental_items.go): it needs no itemdata row, so it
+// runs before the reference lookup. A nil item source or a missing
+// itemdata row passes - the documented degraded no-textdata boot, same
+// as the socket resolver's behavior.
 func equipRequirements(
 	items enterworld.ItemRefSource,
 	character *enterworld.Character,
-	fortressRole FortressGuildRoleResolver,
+	fortressRole uint8,
+	nowUnix int64,
 ) inventory.EquipRequirements {
 	if items == nil || character == nil {
 		return nil
@@ -29,19 +33,24 @@ func equipRequirements(
 		items:        items,
 		character:    character,
 		fortressRole: fortressRole,
+		nowUnix:      nowUnix,
 	}
 }
 
 type characterEquipRequirements struct {
-	items        enterworld.ItemRefSource
-	character    *enterworld.Character
-	fortressRole FortressGuildRoleResolver
+	items     enterworld.ItemRefSource
+	character *enterworld.Character
+	// fortressRole is the character's guild-member fortress role byte
+	// (1 commander, 2 deputy, 4 battle, 8 production, 0x10 training,
+	// 0x20 engineer); 0 without a guild, a member record or a role.
+	fortressRole uint8
+	nowUnix      int64
 }
 
 // characterLevel coerces the pointer stat with the same fallback the
 // bootstrap snapshot uses: an absent persisted level reads as 1. The
 // result is clamped to the native storage width: the client keeps the
-// player level in ONE byte (sub_789c60 reads it as a u8 off player
+// player level in ONE byte (client 789C60 reads it as a u8 off player
 // +0x820), so a hypothetical persisted level > 255 must compare as the
 // u8 ceiling here, never as a wider value no native client could hold.
 func (r *characterEquipRequirements) characterLevel() int64 {
@@ -70,7 +79,7 @@ func clampToU8(v int64) int64 {
 // can never drift from what the character visually IS.
 
 // quadWalk mirrors the native ANY-of typed-quad walk shared by the level
-// (bit 0x020) and mastery (bit 0x100) legs of sub_789c60: the flag starts
+// (bit 0x020) and mastery (bit 0x100) legs of client 789C60: the flag starts
 // set; a participating slot whose compared level >= the slot's value
 // passes the WHOLE bit immediately (the native early exit), a
 // participating slot below its value clears the flag and the walk
@@ -95,16 +104,22 @@ func quadWalk(ref *enterworld.ItemRef, levelFor func(quadType int64) (int64, boo
 
 // PreExclusivity runs the native pre-0x080 requirement bits in evaluation
 // order: razed (0x004), STR (0x008), INT (0x010), level (0x020),
-// mastery (0x100), gender (0x040).
+// mastery (0x100), gender (0x040). The expired rental runs first: the
+// native equip write validates the rental's period itself and refuses
+// "not in use or time period is over"; an instance check needs no
+// itemdata row to refuse.
 func (r *characterEquipRequirements) PreExclusivity(item inventory.Item) *inventory.Fault {
+	if item.RentExpiresUnix > 0 && item.RentExpiresUnix <= r.nowUnix {
+		return inventory.NewFault(wire.ErrCodeCantEquip, "rentExpired")
+	}
 	ref, ok := r.items.ItemRefByCodename(item.Codename)
 	if !ok || ref == nil {
 		return nil
 	}
 
-	// Bit 0x004 @0x00789cc7: the razed/broken gate. Native refuses when the
+	// Bit 0x004 (client @0x00789cc7): the razed/broken gate. Native refuses when the
 	// item instance CARRIES a durability attribute (blob (+0xc0)[5] set)
-	// AND its current durability (CSOItem field +0x78) reads 0. The
+	// AND its current durability (the item's +0x78 durability word) reads 0. The
 	// class-level attribute marker is the itemdata Dur_U column (weapons/
 	// armor > 0, accessories 0), so a durability-less accessory at
 	// Durability 0 passes exactly like native.
@@ -125,7 +140,7 @@ func (r *characterEquipRequirements) PreExclusivity(item inventory.Item) *invent
 	}
 
 	// Bit 0x020: the typed-quad LEVEL walk, native semantics (ida
-	// @0x00789d26..0x00789d6c): flag starts 1; for each quad slot whose
+	// client @0x00789d26..0x00789d6c): flag starts 1; for each quad slot whose
 	// ReqLevelTypeN dword == 1 exactly, player level >= ReqLevelN passes
 	// the WHOLE bit immediately (ANY-of early exit), a miss clears the
 	// flag and the walk continues.
@@ -147,7 +162,7 @@ func (r *characterEquipRequirements) PreExclusivity(item inventory.Item) *invent
 		return inventory.NewFault(wire.ErrCodeLevelRequired, "levelRequirement")
 	}
 
-	// Bit 0x100: the typed-quad MASTERY walk (ida @0x00789d7c..0x00789e14),
+	// Bit 0x100: the typed-quad MASTERY walk (client @0x00789d7c..0x00789e14),
 	// same ANY-of shape over slots whose type dword > 0x0a - those dwords
 	// ARE masterydata ids (EU 513..518). Native detail mirrored exactly:
 	// a MISSING mastery record is a continue (no flag write), not a
@@ -179,13 +194,6 @@ func (r *characterEquipRequirements) PreExclusivity(item inventory.Item) *invent
 	return nil
 }
 
-// FortressGuildRoleResolver answers the character's fortress-guild role byte
-// (native FortressMgr member record +0x5c: 1 commander, 2 sub-commander,
-// 4 battle, 8 production, 0x10 training, 0x20 engineer) and whether a
-// member record exists at all. A nil resolver means no member record, which
-// is the native pass posture.
-type FortressGuildRoleResolver func(character *enterworld.Character) (uint8, bool)
-
 // PostExclusivity runs the native post-0x080 bits in evaluation order:
 // country (0x200), fortress-guild role (0x400).
 func (r *characterEquipRequirements) PostExclusivity(item inventory.Item) *inventory.Fault {
@@ -200,24 +208,33 @@ func (r *characterEquipRequirements) PostExclusivity(item inventory.Item) *inven
 		return inventory.NewFault(wire.ErrCodeCountryMismatch, "countryMismatch")
 	}
 
-	// Bit 0x400 (native @0x00789fd7): only fortress siege weapons (TID
-	// 3.1.6.16, sub_5504c0) enter the leg, and the gate is SOFT - a
-	// missing fortress-guild member record passes; the refusal fires only
-	// when a member record EXISTS and its role byte shares no bit with
-	// the item's role mask low byte (ref +0x2ac; the 14 shipped rows all
-	// carry -1 = any role). No dedicated notice pair exists; like the
-	// mastery bit, refusals answer the generic equip guide.
-	if inventory.IsFortressWeaponTypeFlags(item.TypeFlags) {
-		role, member := uint8(0), false
-		if r.fortressRole != nil {
-			role, member = r.fortressRole(r.character)
-		}
-		if member {
-			if role&uint8(ref.FortressRoleMask) == 0 {
-				return inventory.NewFault(wire.ErrCodeCantEquip, "fortressRoleMismatch")
-			}
-		}
+	// Fortress siege weapons (TID 3.1.6.16): the v1.188 server's equip
+	// refuses 0x18E0 when the character has no guild, no member record,
+	// or a role sharing no bit with the item's role mask (Param5, 0x23 in
+	// every shipped row). The client's own pre-check (client 789C60 bit
+	// 0x400) is advisory; the server's answer is the authority.
+	if inventory.IsFortressWeaponTypeFlags(item.TypeFlags) && r.fortressRole&uint8(ref.FortressRoleMask) == 0 {
+		return inventory.NewFault(wire.ErrCodeFortressPosition, "fortressRoleMismatch")
 	}
 
 	return nil
+}
+
+/*
+================
+EquipRefusal
+
+The native equip gate for one item on a character outside a live session
+(the benchmark fixture's loadout weapon): every requirement bit before and
+after the exclusivity pair, the same checks an equip move runs. The
+character holds no guild role (a fortress weapon refuses) and the item is
+no rental. nil when the character may wear the item.
+================
+*/
+func EquipRefusal(items enterworld.ItemRefSource, character *enterworld.Character, item inventory.Item) *inventory.Fault {
+	gate := &characterEquipRequirements{items: items, character: character}
+	if fault := gate.PreExclusivity(item); fault != nil {
+		return fault
+	}
+	return gate.PostExclusivity(item)
 }

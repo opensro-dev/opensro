@@ -13,70 +13,35 @@ them locally.
 install() is the background half: it makes a file local without delivering
 it, silently, so the installer never shows on a loading screen.
 
+This file owns the reader's modules (the persistent store, the index
+parser, the block reader and the cross-window block lock), builds the
+reader's state from them (reader/state.ts) and is the reader's face for
+the loader. Each concern has its owner under reader/:
+
+- manifests.ts: the admitted pack index, its live compare and the world
+  animation manifests it names;
+- hd-set.ts and hd-install.ts: the HD texture set's index, served
+  entries, download and live decision;
+- whole-packs.ts: small packs read, checked and kept whole;
+- pack-headers.ts, members.ts and member-bytes.ts: a large pack's header,
+  its members read through their blocks, and a member's decoding;
+- reads.ts: one verified read, and the silent install of one file.
+
 ===========================================================================
 */
 
-import { createPersistentAssets } from "./persistent";
-import { createPackIndex, PACK_MAGIC } from "./index/index";
-import type { PackDescriptor, PackEntry, PackDownload } from "./internal/pack-contract";
-import { gunzipBytes } from "@/engine/foundation/assets/read-bytes";
 import { createPackBlocks } from "./blocks";
-import { textureVariantPath, type TextureVariant } from "@/engine/foundation/assets/texture-variants";
+import { createPackIndex, PACK_MAGIC } from "./index/index";
+import type { PackDownload } from "./internal/pack-contract";
+import { createPersistentAssets } from "./persistent";
+import { kickHdInstall, setHdDecision } from "./reader/hd-install";
+import { liveManifestChanged, worldAnimationManifests } from "./reader/manifests";
+import { install, readVerified } from "./reader/reads";
+import { createPacksState, type PacksState } from "./reader/state";
+import { createSharedBlocks, sharedLocks } from "./shared-blocks";
+import type { HdTextureVariant, TextureVariant } from "@/engine/foundation/assets/texture-variants";
 export type { PackRange } from "./internal/pack-contract";
-
-/*
-================
-AssetAbsentError
-
-The published manifest has no entry for the path: no retry can find it in
-this release. Consumers whose native counterpart falls back on a failed
-load (the slot icons' icon_default) read this apart from transient faults.
-================
-*/
-export class AssetAbsentError extends Error {
-	constructor( pathname: string ) {
-		super( `Asset absent from published manifest: ${pathname}` );
-		this.name = "AssetAbsentError";
-	}
-}
-
-/*
-================
-untilCancelled
-
-A shared wait (the manifest, a whole small pack, a large pack's header or
-range block, the device's texture variant) seen from one request: it
-rejects as soon as the request is cancelled, while the shared work goes on
-for its other callers. A cancelled request's execution slot frees only
-when the request settles (loader.ts), so a request parked on a slow
-shared download held its slot - and the demand queued behind it - for the
-whole download: "did not acknowledge cancelling /assets/effects/programs.json within 30 s".
-================
-*/
-function untilCancelled<T>( work: Promise<T>, signal: AbortSignal ): Promise<T> {
-	if ( signal.aborted ) return Promise.reject( new Error( "Asset request cancelled" ) );
-	return new Promise<T>( ( resolve, reject ) => {
-		const cancel = () => reject( new Error( "Asset request cancelled" ) );
-		signal.addEventListener( "abort", cancel, { once: true } );
-		work.then(
-			value => {
-				signal.removeEventListener( "abort", cancel );
-				resolve( value );
-			},
-			error => {
-				signal.removeEventListener( "abort", cancel );
-				reject( error );
-			}
-		);
-	} );
-}
-
-// Packs up to this size are fetched and persisted whole; larger ones by member.
-const SMALL_PACK_BYTES = 4 << 20;
-// Whole small packs kept in memory after their read: eight of them. A
-// small pack is persisted whole when it is fetched (pack below), so one
-// pushed out is reread from the persistent store, not downloaded again.
-const RESIDENT_PACK_BYTES = 32 << 20;
+export { AssetAbsentError } from "./reader/reads";
 
 /*
 ================
@@ -89,336 +54,29 @@ pack member or a loose file.
 */
 export function createPacks(
 	download: PackDownload,
-	activity: ( path: string, event: "start" | "ready" | "end" ) => void = () => {}
+	activity: ( path: string, event: "start" | "ready" | "end" ) => void = () => {},
+	hdAvailability: ( available: boolean ) => void = () => {},
+	packGone: ( packPath: string ) => void = () => {},
+	liveManifestValidator: ( url: string ) => Promise<string | null> = () => Promise.resolve( null )
 ) {
-	const persistent = createPersistentAssets(), parser = createPackIndex(), lifetime = new AbortController();
+	const persistent = createPersistentAssets(), lifetime = new AbortController();
 	const blocks = createPackBlocks( download, lifetime.signal );
-	type Index = ReturnType<typeof parser.manifest>;
-	type Loaded = { bytes: Uint8Array<ArrayBuffer>; start: number; };
-	let origin: string | null = null, index: Promise<Index> | null = null, disposed = false, residentBytes = 0;
-	const unpacked = new Set<string>();
-	const loading = new Map<string, Promise<Loaded>>(), cache = new Map<string, Loaded>();
-	let storedBytes = 0, decodedBytes = 0, hashCalls = 0, hashBytes = 0;
-	// The texture variant this device is served, decided once (textureVariant).
-	let variant: Promise<TextureVariant | null> = Promise.resolve( null );
-	const headers = new Map<string, Promise<number>>();
-	/*
-	================
-	member
-	================
-	*/
-	async function member( base: string, descriptor: PackDescriptor, entry: PackEntry, signal: AbortSignal ) {
-		let header = headers.get( descriptor.path );
-		if ( !header ) {
-			header = (async () => {
-				const prefix = await download( base + descriptor.path, 12, lifetime.signal, {
-					start: 0,
-					end: 11,
-					total: descriptor.bytes
-				} );
-				if ( prefix.length !== 12 || new TextDecoder().decode( prefix.subarray( 0, 8 ) ) !== PACK_MAGIC ) {
-					throw Error( "Invalid pack identity" );
-				}
-				const length = new DataView( prefix.buffer, prefix.byteOffset, 12 ).getUint32( 8, true );
-				if ( length > (16 << 20) || length + 12 > descriptor.bytes ) {
-					throw Error( "Invalid pack header length" );
-				}
-				const bytes = await download( base + descriptor.path, length + 12, lifetime.signal, {
-					start: 0,
-					end: length + 11,
-					total: descriptor.bytes
-				} );
-				return parser.header( bytes, descriptor, true );
-			})();
-			headers.set( descriptor.path, header );
-			void header.catch( () => {
-				headers.delete( descriptor.path );
-			} );
-		}
-		const start = await untilCancelled( header, signal );
-		if ( disposed || signal.aborted ) throw Error( "Asset request cancelled" );
-		const stored = await untilCancelled( blocks.read( base, descriptor, start, entry ), signal );
-		if ( disposed || signal.aborted ) throw Error( "Asset request cancelled" );
-		return decoded( entry, stored );
-	}
-	/*
-	================
-	decoded
-
-	A member's bytes as the manifest names them: the stored bytes of a raw
-	member, or the gzip decoding of a compressed one. The caller still checks
-	length and SHA-256.
-	================
-	*/
-	async function decoded( entry: PackEntry, stored: Uint8Array<ArrayBuffer> ): Promise<Uint8Array<ArrayBuffer>> {
-		if ( !entry.stored ) return stored;
-		storedBytes += stored.length;
-		decodedBytes += entry.length;
-		const bytes = await gunzipBytes( stored, entry.length );
-		if ( bytes.length !== entry.length ) throw Error( "Stored member decodes to the wrong length" );
-		return bytes;
-	}
-	/*
-	================
-	sha
-	================
-	*/
-	async function sha( bytes: Uint8Array<ArrayBuffer> ) {
-		hashCalls++;
-		hashBytes += bytes.length;
-		return Array.from(
-			new Uint8Array( await crypto.subtle.digest( "SHA-256", bytes ) ),
-			b => b.toString( 16 ).padStart( 2, "0" )
-		).join( "" );
-	}
-	/*
-	================
-	manifest
-	================
-	*/
-	function manifest( base: string ): Promise<Index> {
-		if ( origin !== null && origin !== base ) throw new Error( "Asset origin changed during session" );
-		origin = base;
-		if ( !index ) {
-			const operation = download( base + "/assets/packs/manifest.json", 16 << 20, lifetime.signal ).then(
-				bytes => {
-					const admitted = parser.manifest(
-						JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( bytes ) )
-					);
-					// The startup packs and their members are what eviction keeps.
-					persistent.setStartup(
-						base,
-						[ ...admitted.packs.values() ].filter( pack => pack.load === "startup" ).flatMap( pack => [
-							pack.sha256,
-							...pack.entries.map( entry => entry.sha256 )
-						] )
-					);
-					return admitted;
-				}
-			);
-			index = operation;
-			// Share in-flight work and successful admission, never cache a failure.
-			void operation.catch( () => {
-				if ( index === operation ) index = null;
-			} );
-		}
-		return index;
-	}
-	/*
-	================
-	pack
-	================
-	*/
-	async function pack( base: string, descriptor: PackDescriptor ): Promise<Loaded> {
-		const hit = cache.get( descriptor.path );
-		if ( hit ) {
-			cache.delete( descriptor.path );
-			cache.set( descriptor.path, hit );
-			return hit;
-		}
-		const inflight = loading.get( descriptor.path );
-		if ( inflight ) return inflight;
-		// Cancelling a member does not cancel a shared pack fetch. A replacement
-		// request waits for that capacity instead of permanently failing world entry.
-		while ( loading.size >= 4 ) {
-			await Promise.race( [ ...loading.values() ].map( work => work.catch( () => undefined ) ) );
-			if ( disposed ) throw new Error( "Pack owner disposed" );
-			const ready = cache.get( descriptor.path );
-			if ( ready ) return ready;
-			const shared = loading.get( descriptor.path );
-			if ( shared ) return shared;
-		}
-		const operation = (async () => {
-			let bytes = await persistent.read( base, descriptor.sha256, descriptor.bytes, lifetime.signal );
-			if ( bytes && await sha( bytes ) !== descriptor.sha256 ) {
-				void persistent.remove( base, descriptor.sha256 );
-				bytes = null;
-			}
-			const missing = !bytes;
-			bytes ??= await download( base + descriptor.path, descriptor.bytes, lifetime.signal );
-			if ( missing && await sha( bytes ) !== descriptor.sha256 ) throw new Error( "Pack SHA-256 mismatch" );
-			const loaded = { bytes, start: parser.header( bytes, descriptor ) };
-			if ( disposed ) throw new Error( "Pack owner disposed" );
-			if ( missing ) persistent.enqueue( base, descriptor.sha256, bytes );
-			while ( residentBytes + bytes.length > RESIDENT_PACK_BYTES && cache.size ) {
-				const key = cache.keys().next().value!;
-				residentBytes -= cache.get( key )!.bytes.length;
-				cache.delete( key );
-			}
-			cache.set( descriptor.path, loaded );
-			residentBytes += bytes.length;
-			return loaded;
-		})();
-		loading.set( descriptor.path, operation );
-		try {
-			return await operation;
-		} finally {
-			loading.delete( descriptor.path );
-		}
-	}
-	/*
-	================
-	loose
-	================
-	*/
-	async function loose( base: string, entry: PackEntry, signal: AbortSignal ) {
-		const bytes = await download( base + entry.publicPath, entry.length, signal );
-		return bytes;
-	}
-	/*
-	================
-	readVerified
-
-	One verified asset read: persistent store, resident pack, pack
-	member or loose file, in that order, checked against the manifest's
-	length and SHA-256. `report` publishes loading activity; the background
-	installer reads silently so it never shows on a loading screen.
-	================
-	*/
-	async function readVerified(
-		url: URL,
-		limit: number,
-		signal: AbortSignal,
-		report: boolean
-	): Promise<Uint8Array<ArrayBuffer>> {
-		if ( disposed || signal.aborted ) throw new Error( "Asset request cancelled" );
-		if ( report ) activity( url.pathname, "start" );
-		try {
-			const registry = await untilCancelled( manifest( url.origin ), signal );
-			// Manifest paths are filenames; URL pathname preserves percent escapes.
-			const pathname = decodeURIComponent( url.pathname ).toLowerCase();
-			let entry = await untilCancelled( servedEntry( registry, pathname ), signal ), gzip = false;
-			if ( !entry && pathname.endsWith( ".json" ) ) {
-				entry = registry.assets.get( pathname + ".gz" );
-				gzip = Boolean( entry );
-			}
-			if ( !entry ) throw new AssetAbsentError( url.pathname );
-			if ( entry.length > limit ) throw new Error( "Asset exceeds byte budget" );
-			if ( signal.aborted ) throw new Error( "Asset request cancelled" );
-			let bytes: Uint8Array<ArrayBuffer>;
-			// Loose deployments have no containers. A verified member surviving refresh
-			// can satisfy demand directly without probing a known-absent pack again.
-			let saved = cache.has( entry.packPath ) ?
-				null :
-				await persistent.read( url.origin, entry.sha256, entry.length, signal );
-			if ( saved && await sha( saved ) !== entry.sha256 ) {
-				void persistent.remove( url.origin, entry.sha256 );
-				saved = null;
-			}
-			if ( saved ) bytes = saved;
-			else if ( cache.has( entry.packPath ) ) {
-				const loaded = await untilCancelled(
-					pack( url.origin, registry.packs.get( entry.packPath )! ),
-					signal
-				);
-				bytes = await decoded(
-					entry,
-					loaded.bytes.slice( loaded.start + entry.offset, loaded.start + entry.offset + entry.span )
-				);
-			} else if ( unpacked.has( entry.packPath ) ) bytes = await loose( url.origin, entry, signal );
-			else {
-				try {
-					const descriptor = registry.packs.get( entry.packPath )!;
-					if ( descriptor.bytes > SMALL_PACK_BYTES ) {
-						bytes = await member( url.origin, descriptor, entry, signal );
-					} else {
-						const loaded = await untilCancelled( pack( url.origin, descriptor ), signal );
-						bytes = await decoded(
-							entry,
-							loaded.bytes.slice(
-								loaded.start + entry.offset,
-								loaded.start + entry.offset + entry.span
-							)
-						);
-					}
-				} catch ( error ) {
-					// The installed authority supports loose and compact delivery. A missing
-					// container does not remove the manifest's per-file integrity contract.
-					// Never recover from corruption, cancellation or a different HTTP error.
-					if ( !(error instanceof Error) || !("status" in error) || error.status !== 404 ) throw error;
-					unpacked.add( entry.packPath );
-					bytes = await loose( url.origin, entry, signal );
-				}
-			}
-			if ( disposed || signal.aborted ) throw new Error( "Asset request cancelled" );
-			if ( bytes.length !== entry.length ) throw new Error( "Asset length disagrees with manifest" );
-			if ( !saved && await sha( bytes ) !== entry.sha256 ) throw new Error( "Asset SHA-256 mismatch" );
-			if ( disposed || signal.aborted ) throw Error( "Asset request cancelled" );
-			if ( !saved && !cache.has( entry.packPath ) ) {
-				persistent.enqueue( url.origin, entry.sha256, bytes );
-			}
-			const result = gzip ?
-				await gunzipBytes( bytes, limit ) :
-				bytes;
-			if ( disposed || signal.aborted ) throw Error( "Asset request cancelled" );
-			if ( report ) activity( url.pathname, "ready" );
-			return result;
-		} finally {
-			if ( report ) activity( url.pathname, "end" );
-		}
-	}
-
-	/*
-	================
-	installed
-
-	True when a read of this entry would be served from the persistent store:
-	its own verified bytes, or, for a small pack read whole, the pack's. null
-	when the store cannot answer.
-	================
-	*/
-	async function installed(
-		origin: string,
-		registry: Awaited<Index>,
-		entry: PackEntry,
-		signal: AbortSignal
-	): Promise<boolean | null> {
-		const own = await persistent.has( origin, entry.sha256, signal );
-		if ( own !== false ) return own;
-		const descriptor = registry.packs.get( entry.packPath );
-		if ( !descriptor || descriptor.bytes > SMALL_PACK_BYTES ) return false;
-		return persistent.has( origin, descriptor.sha256, signal );
-	}
-
-	/*
-	================
-	servedEntry
-
-	The manifest entry a path is served from: a native texture's published
-	variant when this device is served one and the build made it
-	(texture-variants.ts), else the path's own entry.
-	================
-	*/
-	async function servedEntry( registry: Index, pathname: string ) {
-		const served = pathname.endsWith( ".texture" ) ? await variant : null;
-		const variantPath = served ? textureVariantPath( pathname, served ) : null;
-		return (variantPath && registry.assets.get( variantPath )) || registry.assets.get( pathname );
-	}
-	/*
-	================
-	install
-
-	Makes one published file local without delivering it: skipped when it is
-	already persisted, otherwise read silently and written through before
-	returning, so the persistence queue never drops it. Returns whether bytes
-	were fetched.
-	================
-	*/
-	async function install( url: URL, signal: AbortSignal ): Promise<boolean> {
-		if ( disposed || signal.aborted ) return false;
-		const registry = await untilCancelled( manifest( url.origin ), signal );
-		const entry = await untilCancelled(
-			servedEntry( registry, decodeURIComponent( url.pathname ).toLowerCase() ),
-			signal
-		);
-		// An unanswerable store (suspended, saturated) skips the file: a fetch
-		// could not be stored, and its first play fetches it on demand anyway.
-		if ( !entry || await installed( url.origin, registry, entry, signal ) !== false ) return false;
-		await readVerified( url, entry.length, signal, false );
-		await persistent.flush();
-		return true;
-	}
-
+	const state = createPacksState( {
+		download,
+		activity,
+		hdAvailability,
+		packGone,
+		liveManifestValidator,
+		persistent,
+		parser: createPackIndex(),
+		blocks,
+		// The cross-window block sharing (shared-blocks.ts), one per window.
+		shared: createSharedBlocks( lifetime.signal ),
+		locks: sharedLocks,
+		lifetime,
+		packMagic: PACK_MAGIC
+	} );
+	state.originKnown = () => kickHdInstall( state );
 	return {
 		/*
 		================
@@ -429,55 +87,90 @@ export function createPacks(
 		================
 		*/
 		textureVariant( decision: Promise<TextureVariant | null> ) {
-			variant = decision;
+			state.variant = decision;
 		},
-		stats: () => ({
-			...persistent.stats(),
-			...blocks.stats(),
-			storedBytes,
-			decodedBytes,
-			hashCalls,
-			hashBytes
-		}),
+		/*
+		================
+		hdTextures
+
+		The HD row's live decision (#2061): the format this device is
+		served, or null for the native textures. May change while the
+		worker runs; nothing is fetched while it stays null.
+		================
+		*/
+		hdTextures( format: HdTextureVariant | null ) {
+			setHdDecision( state, format );
+		},
+		/*
+		================
+		stats
+		================
+		*/
+		stats: () => ({ ...persistent.stats(), ...blocks.stats(), ...state.counters }),
+		/*
+		================
+		flush
+		================
+		*/
 		flush: () => persistent.flush(),
+		/*
+		================
+		read
+		================
+		*/
 		read: ( url: URL, limit: number, signal: AbortSignal, report = true ) =>
-			readVerified( url, limit, signal, report ),
-		install,
+			readVerified( state, url, limit, signal, report ),
+		/*
+		================
+		install
+		================
+		*/
+		install: ( url: URL, signal: AbortSignal, report = false ) => install( state, url, signal, report ),
+		/*
+		================
+		liveManifestChanged
+		================
+		*/
+		liveManifestChanged: ( base: string ) => liveManifestChanged( state, base ),
 		/*
 		================
 		worldAnimationManifests
 		================
 		*/
-		async worldAnimationManifests( base: string, sources: ReadonlySet<string | undefined> ) {
-			const registry = await manifest( base );
-			const paths = registry.animations ?
-				[
-					...new Set(
-						[ ...sources ].flatMap( source =>
-							source ? registry.animations!.get( source.toLowerCase() ) ?? [] : []
-						)
-					)
-				] :
-				registry.animationManifests;
-			paths.sort( ( a, b ) => registry.animationOrder.get( a )! - registry.animationOrder.get( b )! );
-			return paths.map( path => path.replace( /\.gz$/, "" ) );
-		},
+		worldAnimationManifests: ( base: string, sources: ReadonlySet<string | undefined> ) =>
+			worldAnimationManifests( state, base, sources ),
 		/*
 		================
 		dispose
 		================
 		*/
 		dispose() {
-			if ( disposed ) return;
-			disposed = true;
-			lifetime.abort();
+			if ( state.disposed ) return;
+			disposePacks( state );
 			blocks.dispose();
-			index = null;
-			cache.clear();
-			headers.clear();
-			loading.clear();
-			unpacked.clear();
-			residentBytes = 0;
 		}
 	};
+}
+
+/*
+================
+disposePacks
+
+Ends the reader: the HD download stops, every in-flight read is
+cancelled and every memory the reader holds is cleared.
+================
+*/
+function disposePacks( state: PacksState ) {
+	state.disposed = true;
+	state.hd.install?.abort();
+	state.hd.install = null;
+	state.hd.decision = null;
+	state.hd.index = null;
+	state.lifetime.abort();
+	state.index = null;
+	state.resident.clear();
+	state.headers.clear();
+	state.loading.clear();
+	state.unpacked.clear();
+	state.residentBytes = 0;
 }

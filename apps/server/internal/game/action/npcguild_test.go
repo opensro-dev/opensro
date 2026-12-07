@@ -96,6 +96,14 @@ func TestGuildMasterHandsTheGuildToAMember(t *testing.T) {
 		CharID: heir.ID, JID: 2, Name: heir.Name, Grade: guild.JoinerGrade, FortressRole: guild.FortressRoleGuard}); refusal.Refused() {
 		t.Fatalf("fixture join %v", refusal)
 	}
+	// The seat the delegation hands back to the old master.
+	_, seated, _ := guilds.Guild(testDivision, guildID)
+	var heirSeat enterworld.GuildMemberRecord
+	for _, member := range seated {
+		if member.JID == 2 {
+			heirSeat = member
+		}
+	}
 	leave := func(target uint32) OpResult {
 		return d.rt.HandleGuildMasterLeave(testDivision, c, wire.NewWriter(8).U32(guildManagerGid).U32(target).Payload())
 	}
@@ -119,9 +127,9 @@ func TestGuildMasterHandsTheGuildToAMember(t *testing.T) {
 	out := leave(2)
 	assertOpcodes(t, out.Frames, opGuildMasterLeaveDone, guild.OpGuildUpdatePush, guild.OpGuildUpdatePush, guild.OpGuildUpdatePush, guild.OpGuildUpdatePush)
 	want := [][]byte{
-		guild.EncodeMemberGrade3B29(1, guild.JoinerGrade, guild.JoinerPermMask),
+		guild.EncodeMemberGrade3B29(1, heirSeat.Grade, guild.JoinerPermMask),
 		guild.EncodeMemberGrade3B29(2, guild.LeaderGrade, guild.LeaderPermMask),
-		guild.EncodeMemberFortressRole3B29(1, 0),
+		guild.EncodeMemberFortressRole3B29(1, heirSeat.FortressRole),
 		guild.EncodeMemberFortressRole3B29(2, guild.FortressRoleCommander),
 	}
 	if len(peerFrames) != len(want) {
@@ -134,15 +142,57 @@ func TestGuildMasterHandsTheGuildToAMember(t *testing.T) {
 	}
 	_, members, _ := guilds.Guild(testDivision, guildID)
 	for _, member := range members {
-		if member.JID == 2 && member.Grade != 0 || member.JID == 1 && member.Grade != guild.JoinerGrade {
-			t.Fatalf("members after the hand-over %+v", members)
+		if member.JID == 2 && (member.Grade != 0 || member.FortressRole != guild.FortressRoleCommander) {
+			t.Fatalf("the successor's seat after the hand-over %+v", members)
 		}
-		if member.JID == 2 && member.FortressRole != guild.FortressRoleCommander || member.JID == 1 && member.FortressRole != 0 {
-			t.Fatalf("roles after the hand-over %+v", members)
+		if member.JID == 1 && (member.Grade != heirSeat.Grade || member.FortressRole != heirSeat.FortressRole || member.PermMask != guild.JoinerPermMask) {
+			t.Fatalf("the old master's seat after the hand-over %+v", members)
 		}
 	}
 	if out := leave(1); !bytes.Equal(out.Frames[0].Payload, []byte{2, guildNpcRefused}) {
 		t.Fatalf("a former master answered %x", out.Frames[0].Payload)
+	}
+}
+
+/*
+================
+TestGuildMasterLeaveRefusedWhileAVoteRuns
+
+0x77D4 while a master-release vote is open: the reference server refuses
+the hand-over (category 0x10 code 0x1E, the same word as a caller who is
+not the master), and no seat moves.
+================
+*/
+func TestGuildMasterLeaveRefusedWhileAVoteRuns(t *testing.T) {
+	d := guildManagerFixture(t)
+	c := d.character
+	heir := testCharacter()
+	heir.Name = "Heir"
+	if err := d.authority.CreateCharacter(testDivision, "heir-account", heir); err != nil {
+		t.Fatal(err)
+	}
+	guilds := d.authority.Guilds()
+	guildID, _ := guilds.GuildOfCharacter(testDivision, c.ID)
+	if _, refusal := guilds.AddGuildMemberAs(testDivision, guildID, c.ID, 0, enterworld.GuildMemberRecord{
+		CharID: heir.ID, JID: 2, Name: heir.Name, Grade: guild.JoinerGrade}); refusal.Refused() {
+		t.Fatalf("fixture join %v", refusal)
+	}
+	if _, refusal := guilds.UpdateGuildAs(testDivision, c.ID, "fixture-vote", enterworld.GuildAuthorization{},
+		func(g enterworld.GuildRecord, m []enterworld.GuildMemberRecord) (enterworld.GuildRecord, []enterworld.GuildMemberRecord, bool) {
+			g.Vote = &enterworld.GuildVote{ID: 1}
+			return g, m, true
+		}); refusal.Refused() {
+		t.Fatalf("fixture vote %v", refusal)
+	}
+	out := d.rt.HandleGuildMasterLeave(testDivision, c, wire.NewWriter(8).U32(guildManagerGid).U32(2).Payload())
+	if !bytes.Equal(out.Frames[0].Payload, []byte{2, guild.GuildErrPermissionDenied}) {
+		t.Fatalf("a hand-over during a vote answered %x", out.Frames[0].Payload)
+	}
+	_, members, _ := guilds.Guild(testDivision, guildID)
+	for _, member := range members {
+		if member.JID == 1 && member.Grade != 0 || member.JID == 2 && member.Grade != guild.JoinerGrade {
+			t.Fatalf("seats moved during a vote: %+v", members)
+		}
 	}
 }
 
@@ -210,9 +260,9 @@ func TestMemberCallsAReleaseVoteOnALongGoneMaster(t *testing.T) {
 ================
 TestTheVoteRowLearnsTheCandidates
 
-0x7332 from the vote row (5DA1B0 case 0x1A): with no open vote it is
+0x7332 from the vote row (client 5DA1B0 case 0x1A): with no open vote it is
 refused [2][0x06] (v1.188 0x5006); with one, 0xB332 carries the vote's
-id, time left and every candidate with its ballots, as 5E79C0 writes them,
+id, time left and every candidate with its ballots, as the native vote writer writes them,
 and a ballot is counted in the next answer.
 ================
 */
@@ -293,7 +343,7 @@ func longGoneMasterFixture(t *testing.T, d *doorRuntime) (enterworld.GuildStore,
 ================
 TestGuildWarehouseOpensAtLevelTwoForOneMember
 
-5C7440: level 1 refuses with 0x4A; at level 2 the master holds the room,
+Natively level 1 refuses with 0x4A; at level 2 the master holds the room,
 lists 30 slots and deposits gold into it, whatever is selected meanwhile.
 ================
 */
@@ -339,6 +389,120 @@ func TestGuildWarehouseOpensAtLevelTwoForOneMember(t *testing.T) {
 	d.rt.HandleGuildStorageClose(testDivision, c, request)
 	if out := d.rt.applyGuildStorageMove(testDivision, c, wire.ItemMoveRequest{MovementType: wire.MoveTypeGuildStorageGoldWithdraw, GoldAmount: 1}); out.Frames[0].Payload[0] == 1 {
 		t.Fatal("a closed room paid out")
+	}
+}
+
+/*
+================
+TestGuildWarehouseRefusedWhileTheGuildFights
+
+#5330: a guild fighting a running fortress war does not open its
+warehouse - an admissible master hears the worded refusal (0x72);
+with the war over, the same open runs as before.
+================
+*/
+func TestGuildWarehouseRefusedWhileTheGuildFights(t *testing.T) {
+	d := guildManagerFixture(t)
+	c := d.character
+	guilds := d.authority.Guilds()
+	guildID, _ := guilds.GuildOfCharacter(testDivision, c.ID)
+	if _, refusal := guilds.UpdateGuildAs(testDivision, c.ID, "fixture-level", enterworld.GuildAuthorization{},
+		func(g enterworld.GuildRecord, m []enterworld.GuildMemberRecord) (enterworld.GuildRecord, []enterworld.GuildMemberRecord, bool) {
+			g.Level = 2
+			return g, m, true
+		}); refusal.Refused() {
+		t.Fatalf("fixture level %v", refusal)
+	}
+	d.rt.characterAdmissions.Store(simulation.WorldKey(testDivision, c.Name), populationAdmission{division: testDivision, name: c.Name})
+	d.rt.Fortresses = fortress.New([]fortress.Catalog{{ID: 1}})
+	d.rt.Fortresses.Occupy(testDivision, 1, guildID)
+	d.rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, true)
+	request := wire.NewWriter(4).U32(guildManagerGid).Payload()
+	if out := d.rt.HandleGuildStorageOpen(testDivision, c, request); !bytes.Equal(out.Frames[0].Payload, []byte{2, 0x72}) {
+		t.Fatalf("a guild at war opened its warehouse: %x", out.Frames[0].Payload)
+	}
+	d.rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, false)
+	if out := d.rt.HandleGuildStorageOpen(testDivision, c, request); !bytes.Equal(out.Frames[0].Payload, []byte{1}) {
+		t.Fatalf("peacetime open answered %x", out.Frames[0].Payload)
+	}
+}
+
+/*
+================
+openGuildWarehouse
+
+The fixture guild at level 2 with its room open and 5000 gold in hand.
+================
+*/
+func openGuildWarehouse(t *testing.T, d *doorRuntime) {
+	t.Helper()
+	c := d.character
+	guilds := d.authority.Guilds()
+	if _, refusal := guilds.UpdateGuildAs(testDivision, c.ID, "fixture-level", enterworld.GuildAuthorization{},
+		func(g enterworld.GuildRecord, m []enterworld.GuildMemberRecord) (enterworld.GuildRecord, []enterworld.GuildMemberRecord, bool) {
+			g.Level = 2
+			return g, m, true
+		}); refusal.Refused() {
+		t.Fatalf("fixture level %v", refusal)
+	}
+	d.rt.characterAdmissions.Store(simulation.WorldKey(testDivision, c.Name), populationAdmission{division: testDivision, name: c.Name})
+	request := wire.NewWriter(4).U32(guildManagerGid).Payload()
+	if out := d.rt.HandleGuildStorageOpen(testDivision, c, request); !bytes.Equal(out.Frames[0].Payload, []byte{1}) {
+		t.Fatalf("open answered %x", out.Frames[0].Payload)
+	}
+	gold := int64(5000)
+	if !d.authority.UpdateCharacters([]*enterworld.Character{c}, "fixture-gold", func() bool { c.Gold = &gold; return true }) {
+		t.Fatal("fixture gold refused")
+	}
+}
+
+/*
+================
+TestGuildWarehouseGoldDepositTakesNoRangeTest
+
+#3568: at the personal warehouse gold takes no range test
+(TestStorageItemMovesNeedTheKeeperInRange), but the guild room applied
+one, so stepping back from the manager made every deposit fail with
+the silent generic code. The deposit now lands at range.
+================
+*/
+func TestGuildWarehouseGoldDepositTakesNoRangeTest(t *testing.T) {
+	d := guildManagerFixture(t)
+	c := d.character
+	openGuildWarehouse(t, d)
+	moveMerchantAway(d.rt, npcHitRange+10)
+	out := d.rt.applyGuildStorageMove(testDivision, c, wire.ItemMoveRequest{MovementType: wire.MoveTypeGuildStorageGoldDeposit, GoldAmount: 1200})
+	if out.Frames[0].Payload[0] != 1 || goldOf(c) != 3800 {
+		t.Fatalf("far deposit %+v gold %d", out.Frames, goldOf(c))
+	}
+	guilds := d.authority.Guilds()
+	guildID, _ := guilds.GuildOfCharacter(testDivision, c.ID)
+	if record, _, _ := guilds.Guild(testDivision, guildID); record.Storage == nil || record.Storage.Gold != 1200 {
+		t.Fatalf("guild room %+v", record.Storage)
+	}
+}
+
+/*
+================
+TestGuildWarehouseMoveAnswersBlockedWithoutTheHold
+
+#3568: a room move after the hold is lost answered the generic code,
+whose notice text does not exist, so the player saw silence. It now
+answers the blocked code the client names - "You cannot move items or
+trade at the moment." - and no gold moves.
+================
+*/
+func TestGuildWarehouseMoveAnswersBlockedWithoutTheHold(t *testing.T) {
+	d := guildManagerFixture(t)
+	c := d.character
+	openGuildWarehouse(t, d)
+	d.rt.HandleGuildStorageClose(testDivision, c, wire.NewWriter(4).U32(guildManagerGid).Payload())
+	out := d.rt.applyGuildStorageMove(testDivision, c, wire.ItemMoveRequest{MovementType: wire.MoveTypeGuildStorageGoldDeposit, GoldAmount: 1})
+	if !bytes.Equal(out.Frames[0].Payload, []byte{2, wire.ErrCodeStorageOperationBlocked}) {
+		t.Fatalf("a closed room answered %x", out.Frames[0].Payload)
+	}
+	if goldOf(c) != 5000 {
+		t.Fatalf("gold moved on a refused deposit: %d", goldOf(c))
 	}
 }
 

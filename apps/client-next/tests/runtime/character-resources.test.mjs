@@ -9,12 +9,13 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { readPublishedAssetBytesSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 /*
 ================
 load
@@ -26,7 +27,7 @@ async function load( entry ) {
 	return import( sourceFileUrl( entry ).href );
 }
 const { createLoader } = await load( "src/engine/runtime/assets/worker/loader.ts" );
-const { createCharacters } = await load( "src/engine/runtime/renderer/characters/characters.ts" );
+const { createCharacters, BATCH_IDLE_PREPARES } = await load( "src/engine/runtime/renderer/characters/characters.ts" );
 const { createCharacterDecoder } = await load( "src/engine/runtime/assets/worker/model/character/character.ts" );
 const { decodeNativeClip, bindNativeClip } = await load( "src/engine/foundation/animation/native-clip.ts" );
 const { skillMotionRole, skillMotionStateName } = await load( "src/engine/foundation/animation/skill-motion.ts" );
@@ -64,8 +65,42 @@ test("skill motion mapping preserves every native action state and authored set 
 	assert.throws( () => skillMotionRole( 0xCCCCC0, "ANI_UNKNOWN" ), /animation state/ );
 });
 
+test("a BAN whose clip name is in the retail codepage still decodes", () => {
+	// nasrun1_man_run.ban names its clip in CP949; the name is never used.
+	const u32 = n => {
+		const b = Buffer.alloc( 4 );
+		b.writeUInt32LE( n );
+		return b;
+	};
+	const name = Buffer.from( "b3b2c0dab3aabdbab7e9", "hex" ),
+		bone = Buffer.from( "root" ),
+		key = Buffer.alloc( 28 );
+	key.writeFloatLE( 1, 12 );
+	const bytes = Buffer.concat( [
+		Buffer.from( "JMXVBAN 0102" ),
+		u32( 0 ),
+		u32( 0 ),
+		u32( name.length ),
+		name,
+		u32( 1000 ),
+		u32( 0 ),
+		u32( 0 ),
+		u32( 2 ),
+		u32( 0 ),
+		u32( 1000 ),
+		u32( 1 ),
+		u32( bone.length ),
+		bone,
+		u32( 2 ),
+		key,
+		key
+	] );
+	const clip = decodeNativeClip( bytes );
+	assert.equal( clip.duration, 1 );
+	assert.equal( clip.channels[0].bone, "root" );
+});
 test("published player skill BANs decode with native set/state identity and valid named tracks", () => {
-	const manifest = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/anim/manifest.json", "utf8" ) ),
+	const manifest = readPublishedAssetJsonSync( "/assets/anim/manifest.json" ),
 		paths = new Set();
 	assert.equal( skillMotionRole( 0xccccdc, "ANI_SKILL_1" ), "native:sword:26" );
 	assert.equal( skillMotionRole( 0xcccd84, "ANI_SKILL_1" ), "native:twohand_sword:26" );
@@ -83,7 +118,7 @@ test("published player skill BANs decode with native set/state identity and vali
 			for ( const row of Object.values( states ) ) {
 				if ( paths.has( row.url ) ) continue;
 				paths.add( row.url );
-				const bytes = readFileSync( CLIENT_PUBLIC_ROOT + row.url ),
+				const bytes = readPublishedAssetBytesSync( row.url ),
 					clip = decodeNativeClip( bytes );
 				assert.equal( clip.duration, row.durationMs / 1000, row.url );
 				assert.ok( clip.channels.length, row.url );
@@ -222,7 +257,11 @@ test("standalone and embedded PNGs reject oversized dimensions before bitmap all
 		bytes = decode === "png" ? png( 8192, 1 ) : glb( [ png( 8192, 1 ) ] );
 		const results = [],
 			loader = createLoader( result => {
-				if ( ![ "progress", "job-progress", "job-decoding", "job-fetching" ].includes( result.kind ) ) {
+				if (
+					![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes(
+						result.kind
+					)
+				) {
 					results.push( result );
 				}
 			} );
@@ -238,7 +277,11 @@ test("embedded image budgets apply to the entire model before its first bitmap",
 	t.mock.method( globalThis, "fetch", async () => new Response( glb( [ png( 4096, 4096 ), png( 4096, 4096 ) ] ) ) );
 	const results = [],
 		loader = createLoader( result => {
-			if ( ![ "progress", "job-progress", "job-decoding", "job-fetching" ].includes( result.kind ) ) {
+			if (
+				![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes(
+					result.kind
+				)
+			) {
 				results.push( result );
 			}
 		} );
@@ -262,7 +305,11 @@ test("a delivered character carries image sizes, never its encoded PNG bytes", a
 	t.mock.method( globalThis, "fetch", async () => new Response( glb( [ png( 32, 16 ), png( 32, 16 ) ] ) ) );
 	const results = [],
 		loader = createLoader( ( result, transfer ) => {
-			if ( ![ "progress", "job-progress", "job-decoding", "job-fetching" ].includes( result.kind ) ) {
+			if (
+				![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes(
+					result.kind
+				)
+			) {
 				results.push( { result, transfer } );
 			}
 		} );
@@ -305,7 +352,11 @@ test("failed bitmap transactions close already decoded images", async t => {
 	t.mock.method( globalThis, "fetch", async () => new Response( glb( [ png( 32, 32 ), png( 32, 32 ) ] ) ) );
 	const results = [],
 		loader = createLoader( result => {
-			if ( ![ "progress", "job-progress", "job-decoding", "job-fetching" ].includes( result.kind ) ) {
+			if (
+				![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes(
+					result.kind
+				)
+			) {
 				results.push( result );
 			}
 		} );
@@ -389,7 +440,7 @@ test("equipment reflection images preserve item ownership through assembly, fade
 	renderer.model( "weapon", weapon, [ base, sphere ] );
 	renderer.assembly( "outfit", "body", [ { model: "weapon", parts: [ "WA" ], covers: [] } ] );
 	const uploads = [],
-		geometry = {
+		geometry = geometryFake( {
 			/*
 			================
 			upload
@@ -400,25 +451,8 @@ test("equipment reflection images preserve item ownership through assembly, fade
 			upload( data, image, offsets, environment ) {
 				uploads.push( { image, environment } );
 				return {};
-			},
-			/*
-			================
-			updateBones
-
-			Accept palette updates through the geometry capability under test.
-			================
-			*/
-			updateBones() {},
-			updateInstances: d => d,
-			/*
-			================
-			release
-
-			Represent GPU retirement without granting the fixture device ownership.
-			================
-			*/
-			release() {}
-		},
+			}
+		} ),
 		images = {
 			upload: image => image,
 			/*
@@ -460,7 +494,7 @@ test("native clip admission updates existing equipment assemblies without replac
 	renderer.model( "body", source, [] );
 	renderer.assembly( "equipped", "body", [] );
 	let releases = 0;
-	const geometry = {
+	const geometry = geometryFake( {
 			/*
 			================
 			upload
@@ -483,16 +517,6 @@ test("native clip admission updates existing equipment assemblies without replac
 			},
 			/*
 			================
-			updateInstances
-
-			Accept instance updates through the geometry capability under test.
-			================
-			*/
-			updateInstances( draw ) {
-				return draw;
-			},
-			/*
-			================
 			release
 
 			Represent GPU retirement without granting the fixture device ownership.
@@ -501,7 +525,7 @@ test("native clip admission updates existing equipment assemblies without replac
 			release() {
 				releases++;
 			}
-		},
+		} ),
 		images = {
 			/*
 			================
@@ -593,7 +617,7 @@ test("shared frame poses remain exact when actors diverge, seek sockets and rejo
 	} ];
 	const renderer = createCharacters();
 	renderer.model( "shared", source, [] );
-	const geometry = {
+	const geometry = geometryFake( {
 			/*
 			================
 			upload
@@ -613,26 +637,8 @@ test("shared frame poses remain exact when actors diverge, seek sockets and rejo
 			*/
 			updateBones( draw, bones ) {
 				draw.bones = bones.slice();
-			},
-			/*
-			================
-			updateInstances
-
-			Accept instance updates through the geometry capability under test.
-			================
-			*/
-			updateInstances( draw ) {
-				return draw;
-			},
-			/*
-			================
-			release
-
-			Represent GPU retirement without granting the fixture device ownership.
-			================
-			*/
-			release() {}
-		},
+			}
+		} ),
 		images = {
 			/*
 			================
@@ -705,7 +711,7 @@ test("stationary animation retains instance buffers while motion and recovery pu
 	const renderer = createCharacters();
 	renderer.model( "animated", source, [] );
 	let instanceWrites = 0, boneWrites = 0;
-	const geometry = {
+	const geometry = geometryFake( {
 		/*
 		================
 		upload
@@ -738,16 +744,8 @@ test("stationary animation retains instance buffers while motion and recovery pu
 			instanceWrites++;
 			draw.instances = instances.slice();
 			return draw;
-		},
-		/*
-		================
-		release
-
-		Represent GPU retirement without granting the fixture device ownership.
-		================
-		*/
-		release() {}
-	};
+		}
+	} );
 	const images = {
 		/*
 		================
@@ -919,7 +917,7 @@ test("equipment churn retires assemblies while preserving their base images", ()
 });
 test("residency follows model membership across warm frames, late admission and reused actor publications", () => {
 	const renderer = createCharacters(), closed = [], released = [];
-	const geometry = {
+	const geometry = geometryFake( {
 			/*
 			================
 			upload
@@ -929,25 +927,8 @@ test("residency follows model membership across warm frames, late admission and 
 			*/
 			upload() {
 				return {};
-			},
-			updateInstances: d => d,
-			/*
-			================
-			updateBones
-
-			Accept palette updates through the geometry capability under test.
-			================
-			*/
-			updateBones() {},
-			/*
-			================
-			release
-
-			Represent GPU retirement without granting the fixture device ownership.
-			================
-			*/
-			release() {}
-		},
+			}
+		} ),
 		images = {
 			/*
 			================
@@ -1027,16 +1008,7 @@ test("residency follows model membership across warm frames, late admission and 
 test("residency accounting is released when models leave and rejected images close once", () => {
 	const characters = createCharacters();
 	let closed = 0;
-	const geometry = {
-			/*
-			================
-			release
-
-			Represent GPU retirement without granting the fixture device ownership.
-			================
-			*/
-			release() {}
-		},
+	const geometry = geometryFake(),
 		images = {
 			/*
 			================
@@ -1124,7 +1096,7 @@ test("renderer budgets expanded instances across models and frees old batches be
 	characters.model( "light", light, [] );
 	const live = new Set();
 	let held = 0, peak = 0;
-	const gpu = {
+	const gpu = geometryFake( {
 		/*
 		================
 		upload
@@ -1149,26 +1121,8 @@ test("renderer budgets expanded instances across models and frees old batches be
 		release( draw ) {
 			assert.ok( live.delete( draw ) );
 			held -= draw.bytes;
-		},
-		/*
-		================
-		updateInstances
-
-		Accept instance updates through the geometry capability under test.
-		================
-		*/
-		updateInstances( draw ) {
-			return draw;
-		},
-		/*
-		================
-		updateBones
-
-		Accept palette updates through the geometry capability under test.
-		================
-		*/
-		updateBones() {}
-	};
+		}
+	} );
 	const images = {
 		/*
 		================
@@ -1208,17 +1162,21 @@ test("renderer budgets expanded instances across models and frees old batches be
 	characters.actors( [ { ...actor( "light" ), gid: 2 } ] );
 	characters.prepare( gpu, images, 1 );
 	assert.equal( characters.stats().deferredActors, 0 );
+	assert.ok( characters.stats().renderBytes <= 64 << 20, "idle batches stay within the budget" );
+	// The heavy batches idle out (this fixture's clock stands still).
+	for ( let i = 0; i < BATCH_IDLE_PREPARES; i++ ) characters.prepare( gpu, images, 1 );
 	assert.equal( held, 128 );
 	characters.dispose( gpu, images );
 	assert.equal( held, 0 );
 });
 
-test("cold effects reserve only the active load slot and cannot displace resident actors", async () => {
+test("cold effects take only free load slots and cannot displace resident actors", async () => {
 	const { createCharacterResources } = await load( "src/engine/runtime/characters/resources/resources.ts" );
 	const pending = new Map(), requests = [], retentions = [];
 	let serial = 0;
+	// Four request slots shared with the world, as the asset owner has.
 	const assets = {
-		available: () => 4,
+		available: () => 4 - pending.size,
 		/*
 		================
 		request
@@ -1279,8 +1237,9 @@ test("cold effects reserve only the active load slot and cannot displace residen
 	assert.equal( owner.ready( "/assets/body.glb" ), true );
 	owner.retainWanted( [] );
 	// The incident frame: presentation pre-plans the local player before transient
-	// effects compete, the attack asks for two cold effect programs, and neither
-	// holds a load slot. None of that may unadmit the decoded body.
+	// effects compete and the attack asks for two cold effect programs. The
+	// player's reservation keeps its slot; the effects take the others. None of
+	// that may unadmit the decoded body.
 	owner.begin( 1 );
 	assert.equal( owner.plan( [ "/assets/cold-player.glb" ] ), true );
 	assert.equal( owner.ready( "/assets/effects/programs.json#hit-a" ), false );
@@ -1289,12 +1248,15 @@ test("cold effects reserve only the active load slot and cannot displace residen
 	assert.equal( owner.ready( "/assets/cold-player.glb" ), false );
 	owner.retainWanted( [] );
 	assert.ok( retentions.at( -1 ).includes( "/assets/body.glb" ) );
-	assert.equal( requests.length, 2, "the pre-planned player owns the only load slot" );
+	assert.ok( requests.at( -1 ).endsWith( "/assets/cold-player.glb" ), "the pre-planned player holds a load slot" );
+	assert.equal( requests.length, 4 );
+	assert.equal( assets.available(), 1, "a slot stays free for the world, the interface and audio" );
+	// The three loads land together and are admitted together.
 	owner.begin( 2 );
 	owner.poll();
 	assert.equal( owner.ready( "/assets/cold-player.glb" ), true );
 	assert.equal( owner.ready( "/assets/body.glb" ), true );
-	assert.equal( owner.ready( "/assets/effects/programs.json#hit-a" ), false );
+	assert.equal( owner.ready( "/assets/effects/programs.json#hit-a" ), true );
 	owner.retainWanted( [] );
 	owner.begin( 3 );
 	owner.poll();
@@ -1310,7 +1272,7 @@ test("cold effects reserve only the active load slot and cannot displace residen
 		true,
 		"a repeated attack reuses decoded resources"
 	);
-	assert.equal( requests.length, 3 );
+	assert.equal( requests.length, 4 );
 	owner.retainWanted( [] );
 	owner.reset();
 	assert.deepEqual( retentions.at( -1 ), [] );
@@ -1625,7 +1587,7 @@ test("inactive character resource cache remains bounded and evicts least recentl
 
 test("actor reordering and duplicate-model count changes do not invalidate model residency", () => {
 	const renderer = createCharacters(), closed = [];
-	const geometry = {
+	const geometry = geometryFake( {
 			/*
 			================
 			upload
@@ -1635,25 +1597,8 @@ test("actor reordering and duplicate-model count changes do not invalidate model
 			*/
 			upload() {
 				return {};
-			},
-			updateInstances: d => d,
-			/*
-			================
-			updateBones
-
-			Accept palette updates through the geometry capability under test.
-			================
-			*/
-			updateBones() {},
-			/*
-			================
-			release
-
-			Represent GPU retirement without granting the fixture device ownership.
-			================
-			*/
-			release() {}
-		},
+			}
+		} ),
 		images = {
 			/*
 			================
@@ -1722,7 +1667,7 @@ test("the injected frame probe observes character stages and pose lifetime witho
 	const source = model();
 	source.images = [];
 	source.primitives[0].image = -1;
-	const geometry = {
+	const geometry = geometryFake( {
 		/*
 		================
 		upload
@@ -1734,7 +1679,6 @@ test("the injected frame probe observes character stages and pose lifetime witho
 			palettes.push( [ ...data.bones ] );
 			return {};
 		},
-		updateInstances: draw => draw,
 		/*
 		================
 		updateBones
@@ -1744,16 +1688,8 @@ test("the injected frame probe observes character stages and pose lifetime witho
 		*/
 		updateBones( draw, bones ) {
 			palettes.push( [ ...bones ] );
-		},
-		/*
-		================
-		release
-
-		Represent GPU retirement without granting the fixture device ownership.
-		================
-		*/
-		release() {}
-	};
+		}
+	} );
 	const images = {
 		/*
 		================
@@ -1884,4 +1820,124 @@ test("native mips transfer once and retain compressed residency across renderer 
 	characters.invalidate();
 	characters.dispose( null, null );
 	assert.equal( result.images[0].levels[0].byteLength, 8 );
+});
+
+/*
+================
+adaptedModel
+
+A decoded character model as the loader leaves it: its glTF roots under
+the __gltf_left_handed__ adapter, one primitive skinned to joint.
+================
+*/
+function adaptedModel( names, joint, part ) {
+	const base = model(), adapter = names.length;
+	base.nodes = [
+		...names.map( name => ({
+			name,
+			parent: adapter,
+			translation: [ 0, 0, 0 ],
+			rotation: [ 0, 0, 0, 1 ],
+			scale: [ 1, 1, 1 ]
+		}) ),
+		{
+			name: "__gltf_left_handed__",
+			parent: -1,
+			translation: [ 0, 0, 0 ],
+			rotation: [ 0, 0, 0, 1 ],
+			scale: [ -1, 1, 1 ]
+		}
+	];
+	base.primitives[0].name = part;
+	base.primitives[0].joints = [ names.indexOf( joint ) ];
+	return base;
+}
+
+test("an avatar skinned to the unbound palette root assembles onto a body without one", () => {
+	const renderer = createCharacters(), pixel = () => ({ width: 1, height: 1, close() {} });
+	renderer.model( "body", adaptedModel( [ "Bip01" ], "Bip01", "mesh" ), [ pixel() ] );
+	// The v1.696 female Plague Doctor: exportGlb groups Bip01 and its
+	// NativeUnbound joint under an identity NativeModelSpace node.
+	const dress = adaptedModel( [ "Bip01", "NativeUnbound", "NativeModelSpace" ], "NativeUnbound", "part:EQ0" );
+	dress.nodes[0].parent = dress.nodes[1].parent = 2;
+	renderer.model( "dress", dress, [ pixel() ] );
+	renderer.assembly( "outfit", "body", [ { model: "dress", parts: [ "EQ0" ], covers: [] } ] );
+	assert.ok( renderer.hasModel( "outfit" ) );
+	// Any other joint the body lacks still refuses.
+	renderer.model( "cape", adaptedModel( [ "Bip01", "Cape01" ], "Cape01", "part:EQ0" ), [ pixel() ] );
+	assert.throws(
+		() => renderer.assembly( "caped", "body", [ { model: "cape", parts: [ "EQ0" ], covers: [] } ] ),
+		/Attachment joint Cape01 is absent from body/
+	);
+});
+
+test("under budget pressure, retained storage admits exactly the actors a fresh renderer admits", () => {
+	// Heavy models exhaust the render budget; light actors fill what is left.
+	const heavy = model();
+	heavy.images = [];
+	heavy.nodes = Array.from( { length: 512 }, ( _, i ) => ({ ...heavy.nodes[0], name: String( i ) }) );
+	const primitive = {
+		...heavy.primitives[0],
+		image: -1,
+		joints: Array.from( { length: 512 }, ( _, i ) => i ),
+		inverseBind: new Float32Array( 512 * 16 )
+	};
+	for ( let i = 0; i < 512; i++ ) primitive.inverseBind.set( identity(), i * 16 );
+	heavy.primitives = Array.from( { length: 128 }, () => primitive );
+	const light = model();
+	light.images = [];
+	light.primitives[0].image = -1;
+	const owner = () => {
+		const characters = createCharacters();
+		characters.model( "a", heavy, [] );
+		characters.model( "b", heavy, [] );
+		characters.model( "light", light, [] );
+		return characters;
+	};
+	const gpu = geometryFake( {
+		upload: data => ({ count: data.instances.length / 16, instances: data.instances.slice() }),
+		updateInstances( draw, instances ) {
+			draw.count = instances.length / 16;
+			draw.instances = instances.slice();
+			return draw;
+		}
+	} );
+	const images = { upload: () => ({}), release() {} };
+	// Each actor stands at x = its gid: the drawn rows name the admitted actors.
+	const drawnIds = draws => {
+		const ids = new Set();
+		for ( const d of draws ) for ( let i = 0; i < d.count; i++ ) ids.add( d.instances[i * 16 + 12] );
+		return [ ...ids ].sort( ( x, y ) => x - y );
+	};
+	// Shrinking, regrowing and swapping populations: retained batches hold
+	// a band or idle while a fresh renderer holds nothing.
+	const frames = [ [ 64, 8 ], [ 40, 8 ], [ 64, 2 ], [ 20, 16 ], [ 70, 4 ], [ 33, 8 ], [ 64, 8 ] ];
+	const retained = owner();
+	try {
+		frames.forEach( ( [heavies, lights], frame ) => {
+			const population = [
+				...Array.from( { length: heavies }, ( _, i ) => ({ ...actor( i % 2 ? "a" : "b" ), gid: 1 + i }) ),
+				...Array.from( { length: lights }, ( _, i ) => ({ ...actor( "light" ), gid: 500 + frame * 50 + i }) )
+			].map( a => ({ ...a, pose: { ...a.pose, x: a.gid } }) );
+			retained.actors( population );
+			const drawn = retained.prepare( gpu, images, 1, undefined, false, frame );
+			const fresh = owner();
+			try {
+				fresh.actors( population );
+				const expected = fresh.prepare( gpu, images, 1, undefined, false, frame );
+				const admitted = c => {
+					const s = c.stats();
+					return [ s.deferredActors, s.deferredBodies, s.visibleActors ];
+				};
+				assert.ok( fresh.stats().deferredActors > 0, `frame ${frame} is under pressure` );
+				assert.deepEqual( admitted( retained ), admitted( fresh ), `frame ${frame}` );
+				assert.deepEqual( drawnIds( drawn ), drawnIds( expected ), `frame ${frame} admitted actors` );
+				assert.ok( retained.stats().renderBytes <= 64 << 20 );
+			} finally {
+				fresh.dispose( gpu, images );
+			}
+		} );
+	} finally {
+		retained.dispose( gpu, images );
+	}
 });

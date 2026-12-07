@@ -13,9 +13,18 @@ The original asks for the mailbox (0x73CD) only when the panel opens
 before any seed arrived (605BB0); the port's server seeds it at every
 world entry, so the request is never needed.
 
+An arrival also lights the LetterAlarmGuide, the main frame's letter
+indicator, until the mailbox is viewed (69D400; case 8 of 760FB0). The
+owner keeps the light; the UI draws it and reports the view.
+
 Notices are returned to the composer, which owns the notice list: the
 send confirmation and an unknown letter in the notice window (67D030),
 error codes as notice 0x14/code.
+
+The group send (0x7600, the write window's guild and union modes) is
+sent from here too; its answer (0xB600) banners like the single send,
+SENDERR when every letter failed, and names each full box in chat.
+The count sent is kept for that answer's verdict.
 
 ===========================================================================
 */
@@ -23,11 +32,14 @@ import type { WireFrame } from "@/engine/contracts/network";
 import { constantNativeNotice } from "@/engine/foundation/gameplay/native-notice";
 import type { SystemNotice } from "@/engine/foundation/gameplay/system-notices";
 import {
+	decodeGroupLetterSendResult,
 	decodeLetterDeleteResult,
 	decodeLetterEvent,
 	decodeLetterList,
 	decodeLetterReadResult,
 	decodeLetterSendResult,
+	GROUP_LETTER_SEND_RESULT_OPCODE,
+	groupLetterSend,
 	LETTER_DELETE_RESULT_OPCODE,
 	LETTER_EVENT_OPCODE,
 	LETTER_LIST_OPCODE,
@@ -40,6 +52,10 @@ import {
 	type LetterRow,
 	type LettersState
 } from "@/engine/foundation/gameplay/letters";
+
+// The chat channel the failed-delivery lines land on (the system chat
+// the friend lane's lines also use).
+const SYSTEM_CHAT_CHANNEL = 0;
 
 /*
 ================
@@ -82,7 +98,10 @@ createLetters
 ================
 */
 export function createLetters( send: ( frame: WireFrame ) => void ) {
-	let rows: readonly LetterRow[] = [], reading = -1;
+	let rows: readonly LetterRow[] = [], reading = -1, alarm = false;
+	// How many recipients the standing group send carried: 76C200 compares
+	// the failed count against it to choose SENDOK from SENDERR.
+	let groupSent = 0;
 
 	return {
 		/*
@@ -96,6 +115,8 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 		reset() {
 			rows = [];
 			reading = -1;
+			alarm = false;
+			groupSent = 0;
 		},
 		/*
 		================
@@ -103,21 +124,55 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 		================
 		*/
 		state(): LettersState {
-			return { rows, reading };
+			return { rows, reading, alarm };
+		},
+		/*
+		================
+		view
+
+		The mailbox window came on screen: the LetterAlarmGuide goes out
+		(69D400 with 0, from the show paths at 605BEB and 60C08D). Reading
+		or deleting a letter does not put it out; only the view does.
+		================
+		*/
+		view() {
+			alarm = false;
 		},
 		/*
 		================
 		send
 
 		Sends a letter, or answers the write window's own refusal (60D270):
-		an empty receiver first, then an empty body.
+		an empty receiver first, then an empty body, then a job alias
+		(704730).
 		================
 		*/
 		send( receiver: string, body: string ): readonly SystemNotice[] {
 			if ( !receiver.trim() ) return [ windowNotice( "UIIT_MSG_LETTERERR_IDWRITE" ) ];
 			if ( !body ) return [ windowNotice( "UIIT_MSG_LETTERERR_MESSAGEWRITE" ) ];
+			// 704730: a job alias (its leading '*') is refused, unsent,
+			// with a guide line (67A600), not the window's banner.
+			if ( receiver.startsWith( "*" ) ) return [ { key: "UIIT_MSG_MEMO_NOTUSE_JOB", value: 0 } ];
 			const frame = letterSend( receiver, body );
 			if ( frame ) send( frame );
+			return [];
+		},
+		/*
+		================
+		sendGroup
+
+		Sends a group letter (the write window's guild and union modes,
+		607B80 into 704EB0), or answers the window's own refusal: an empty
+		body is refused unsent (60D270), as for a single letter. The count
+		sent is kept for the answer's verdict (76C200).
+		================
+		*/
+		sendGroup( kind: number, names: readonly string[], body: string ): readonly SystemNotice[] {
+			if ( !body ) return [ windowNotice( "UIIT_MSG_LETTERERR_MESSAGEWRITE" ) ];
+			const frame = groupLetterSend( kind, names, body );
+			if ( !frame ) return [];
+			groupSent = names.length;
+			send( frame );
 			return [];
 		},
 		/*
@@ -177,13 +232,35 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 				if ( event.kind === "unknown" ) {
 					return { handled: true, notices: [ windowNotice( "UIIT_MSG_LETTERERR_UNKNOWNLETTER" ) ] };
 				}
+				// 0x7612CD: the row joins the mailbox and, while the
+				// mailbox window is not on screen, the LetterAlarmGuide
+				// lights (69D400 with 1). The port keeps the light as
+				// state; the UI draws it only while the mailbox is not
+				// being viewed and reports the view back (view()).
 				rows = [ ...rows, event.row ];
+				alarm = true;
 				return { handled: true, notices: [] };
 			}
 			if ( frame.opcode === LETTER_SEND_RESULT_OPCODE ) {
 				const result = decodeLetterSendResult( p );
 				if ( result.kind === "code" ) return { handled: true, notices: codeNotices( result.code ) };
 				return { handled: true, notices: [ windowNotice( "UIIT_MSG_LETTER_SENDOK" ) ] };
+			}
+			if ( frame.opcode === GROUP_LETTER_SEND_RESULT_OPCODE ) {
+				const result = decodeGroupLetterSendResult( p );
+				if ( result.kind === "code" ) return { handled: true, notices: codeNotices( result.code ) };
+				// 76C200: every failed name gets its system chat line; the
+				// banner is SENDERR only when every sent letter failed.
+				const notices: SystemNotice[] = result.failed.map( ( name ) => ({
+					key: "UIIT_MSG_LETTERERR_GUILD_FULLLETTERBOX",
+					value: 0,
+					arguments: [ name ],
+					formatKinds: [ "s" ],
+					nativeType: SYSTEM_CHAT_CHANNEL
+				}) );
+				const allFailed = result.failed.length > 0 && result.failed.length === groupSent;
+				notices.push( windowNotice( allFailed ? "UIIT_MSG_LETTERERR_SENDERR" : "UIIT_MSG_LETTER_SENDOK" ) );
+				return { handled: true, notices };
 			}
 			if ( frame.opcode === LETTER_READ_RESULT_OPCODE ) {
 				const result = decodeLetterReadResult( p );

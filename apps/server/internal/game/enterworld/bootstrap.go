@@ -10,7 +10,7 @@ package enterworld
 
 import (
 	"fmt"
-	"opensro.online/server/internal/releaseprotocol"
+	"slices"
 	"strings"
 
 	log "github.com/sirupsen/logrus"
@@ -18,6 +18,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/releaseprotocol"
 )
 
 // Stable bootstrap and wire-policy values live with the assembly they govern.
@@ -35,6 +36,9 @@ const (
 	nativeResultSuccess       = 0x01
 	nativeErrorInvalidRequest = 0x02
 	nativeErrorCharacter      = 0x10
+	// UIO_MSG_ERROR_OVERLAP: the account already has a character in the
+	// world (the gateway's already-connected refusal).
+	nativeErrorOverlap = 0x11
 
 	// Earlier _AddNewChar body in the research backup @0x53f22d0 seeds
 	// 45 inventory slots, zero gold/SP and level 1. The newer customized
@@ -61,6 +65,40 @@ path).
 ================
 */
 func Build(deps *Deps, request BootstrapRequest) *BootstrapResult {
+	result := buildBootstrap(deps, request)
+	if result.NativeResult != nativeResultSuccess {
+		logRefusedEntry(request, result)
+	}
+	return result
+}
+
+/*
+================
+logRefusedEntry
+
+Every refused entry, login and re-entry alike, as one log line: the
+player sees only a native code (S2 is 0x02, which eleven refusals share),
+so without this line a refusal is found only by reading the store
+(#4019).
+================
+*/
+func logRefusedEntry(request BootstrapRequest, result *BootstrapResult) {
+	fields := log.Fields{"division": request.DivisionID, "character": request.CharacterName,
+		"code": fmt.Sprintf("0x%02X", result.NativeErrorCode), "reason": result.Reason}
+	if result.cause != "" {
+		fields["cause"] = result.cause
+	}
+	log.WithFields(fields).Warn("enterworld: entry refused")
+}
+
+/*
+================
+buildBootstrap
+
+Build's body; every return is the result Build logs when it refuses.
+================
+*/
+func buildBootstrap(deps *Deps, request BootstrapRequest) *BootstrapResult {
 	divisionID := resolveBootstrapDivision(deps, request.DivisionID)
 	if divisionID == "" {
 		return Failure(nativeErrorInvalidRequest, "unknownDivision")
@@ -82,11 +120,13 @@ func Build(deps *Deps, request BootstrapRequest) *BootstrapResult {
 	if liveCharacter == nil {
 		return Failure(nativeErrorCharacter, "characterNotFound")
 	}
+	request.hold.Mark("lookup")
 
 	character := readCharacterSnapshot(deps, divisionID, liveCharacter)
 	if character == nil {
 		return Failure(nativeErrorCharacter, "characterNotFound")
 	}
+	request.hold.Mark("snapshot")
 	if character.DeletePending {
 		return Failure(nativeErrorInvalidRequest, "deletePending")
 	}
@@ -102,7 +142,7 @@ func Build(deps *Deps, request BootstrapRequest) *BootstrapResult {
 		deps.Mutate(liveCharacter, "bootstrap-seed", func() {
 			// A concurrent enter-world can seed between the snapshot and
 			// this door; the grant rechecks under the authority write lock.
-			GrantStarterInventory(liveCharacter, starter)
+			GrantStarterInventory(liveCharacter, starter, CreationExternItems(deps.Items))
 		})
 
 		character = readCharacterSnapshot(
@@ -120,15 +160,18 @@ func Build(deps *Deps, request BootstrapRequest) *BootstrapResult {
 
 	// The beta starter kit backfills every character on entry (starterkit.go),
 	// and its HP/MP potions are topped up to a full stack (starterrefill.go).
-	kitMissing := len(deps.StarterKit) > 0 && StarterKitMissing(character, deps.StarterKit)
-	refillShort := len(deps.StarterRefills) > 0 && StarterRefillShort(character, deps.StarterRefills)
-	if kitMissing || refillShort {
-		deps.Mutate(liveCharacter, "starter-kit", func() {
-			GrantStarterKit(liveCharacter, deps.StarterKit)
-			RefillStarterPotions(liveCharacter, deps.StarterRefills)
-		})
-		character = readCharacterSnapshot(deps, divisionID, liveCharacter)
-		if character == nil {
+	// Each is its own door, so the item ledger and the free-grant days
+	// (#3307) tell a kit from a refill; the refill reads the snapshot the
+	// kit left, as it did when both shared one door.
+	if len(deps.StarterKit) > 0 && StarterKitMissing(character, deps.StarterKit) {
+		deps.Mutate(liveCharacter, domain.GrantStarterKit, func() { GrantStarterKit(liveCharacter, deps.StarterKit) })
+		if character = readCharacterSnapshot(deps, divisionID, liveCharacter); character == nil {
+			return Failure(nativeErrorCharacter, "characterNotFound")
+		}
+	}
+	if len(deps.StarterRefills) > 0 && StarterRefillShort(character, deps.StarterRefills) {
+		deps.Mutate(liveCharacter, domain.GrantStarterRefill, func() { RefillStarterPotions(liveCharacter, deps.StarterRefills) })
+		if character = readCharacterSnapshot(deps, divisionID, liveCharacter); character == nil {
 			return Failure(nativeErrorCharacter, "characterNotFound")
 		}
 	}
@@ -146,6 +189,7 @@ func Build(deps *Deps, request BootstrapRequest) *BootstrapResult {
 		// inventory and companion state, not the snapshot taken before restoration.
 		character = readCharacterSnapshot(deps, divisionID, liveCharacter)
 	}
+	request.hold.Mark("prepare")
 	if deps.NormalizeEntryQuests != nil {
 		if err := deps.NormalizeEntryQuests(character); err != nil {
 			return Failure(nativeErrorInvalidRequest, "invalidQuestState: "+err.Error())
@@ -154,10 +198,50 @@ func Build(deps *Deps, request BootstrapRequest) *BootstrapResult {
 	if deps.EntryBetaSilk != nil {
 		deps.EntryBetaSilk(character)
 	}
+	// A configured event window that has ended takes its remaining
+	// boxes at this first entry after the end (halloween.go); the
+	// conditional door writes only when a box row actually leaves, so
+	// offline characters are covered at their next entry and nobody
+	// else's record changes.
+	if deps.RemoveExpiredEventBoxes != nil {
+		removed := false
+		deps.Update(liveCharacter, "expired-event-boxes", func() bool {
+			removed = deps.RemoveExpiredEventBoxes(liveCharacter)
+			return removed
+		})
+		if removed {
+			character = readCharacterSnapshot(deps, divisionID, liveCharacter)
+			if character == nil {
+				return Failure(nativeErrorCharacter, "characterNotFound")
+			}
+		}
+	}
+	// Native deletes an out-of-period rental when its storage loads
+	// (_DelExpiredRentItemInStorage), so the expiry takes the row at
+	// the first entry past it; the conditional door writes only then.
+	if deps.RemoveExpiredRentItems != nil {
+		removed := false
+		deps.Update(liveCharacter, "expired-rent-items", func() bool {
+			removed = deps.RemoveExpiredRentItems(liveCharacter)
+			return removed
+		})
+		if removed {
+			character = readCharacterSnapshot(deps, divisionID, liveCharacter)
+			if character == nil {
+				return Failure(nativeErrorCharacter, "characterNotFound")
+			}
+		}
+	}
 	// World entry is where the v1.150 client learns its capacity, so slots
 	// an expansion quest paid become usable here (inventory_capacity.go).
+	// The port-only inventory-pages base rides the same presentation: the
+	// encoded entry shows it, and the live record adopts it on encode.
+	request.hold.Mark("normalize")
 	presented := character.PresentInventoryExpansion()
-	result := buildCharacterProjection(deps, divisionID, character)
+	if deps.InventoryPages {
+		presented = character.RaiseInventoryFloor(domain.InventoryPagesBase) || presented
+	}
+	result := buildCharacterProjection(deps, divisionID, character, request.hold, request.SessionConstants)
 	if result.NativeResult == nativeResultSuccess {
 		result.liveOwner = liveCharacter
 		if presented {
@@ -178,7 +262,13 @@ never seeds or mutates the live character, so re-entry can be prepared before
 an authoritative relocation/revival commits.
 ================
 */
-func buildCharacterProjection(deps *Deps, divisionID string, character *Character) *BootstrapResult {
+func buildCharacterProjection(deps *Deps, divisionID string, character *Character, hold *simulation.HoldBreakdown, statedConstants string) *BootstrapResult {
+	// Both callers pass a snapshot, so the running events' groups join the
+	// entry without touching the stored record; a fresh slice keeps the
+	// snapshot from sharing the record's backing array.
+	if deps.EntryEventGroups != nil {
+		character.EnterEventGroupIds = withEventGroups(character.EnterEventGroupIds, deps.EntryEventGroups())
+	}
 	entry := ResolveLocalPlayerEntry(character, deps.Roster)
 	if deps.EntryPopulationLease != nil {
 		lease, valid := deps.EntryPopulationLease(divisionID, character.Name)
@@ -211,41 +301,35 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		adoptEntryPlacement(deps, divisionID, character.Name, saved, &entry, rescued)
 	}
 	eventGuideStateMask := ResolveEventGuideStateMask(character)
+	bubbleGuideStateMask := ResolveBubbleGuideStateMask(character)
 
 	// Inventory, appearance, and wire rows derive from one detached snapshot.
 	inventoryRows := InventoryWireItems(character.MissionInventory)
 	for _, row := range inventoryRows {
 		if len(BuildItemBody(row)) == 0 {
-			return Failure(nativeErrorInvalidRequest, "invalidPersistentItem")
+			return FailureCause(nativeErrorInvalidRequest, "invalidPersistentItem",
+				fmt.Errorf("slot %d item %d has no item body", row.Slot, row.RefObjID))
 		}
 	}
 
 	localPlayerPayload := BuildLocalPlayerEntryPayload(character, &entry, eventGuideStateMask, inventoryRows)
+	hold.Mark("entry")
 	objectID := ObjectIDForCharacter(character)
 
-	encodeItems := func(rows []WireItem) []EquipItemRow {
-		equipItems := make([]EquipItemRow, 0, len(rows))
-		for _, item := range rows {
-			body := BuildItemBody(item)
-			bodyInts := make([]int, len(body))
-			for index, value := range body {
-				bodyInts[index] = int(value)
-			}
-			equipItems = append(equipItems, EquipItemRow{
-				RefObjID: item.RefObjID,
-				Slot:     item.Slot,
-				Body:     bodyInts,
-			})
-		}
-		return equipItems
-	}
-	equipItems := encodeItems(inventoryRows)
+	equipItems := encodeEquipItems(inventoryRows)
+	hold.Mark("items")
 	var avatarItems []EquipItemRow
 	if character.AvatarInventory != nil {
-		avatarItems = encodeItems(InventoryWireItems(character.AvatarInventory.Rows))
+		avatarItems = encodeEquipItems(InventoryWireItems(character.AvatarInventory.Rows))
 	}
 
 	refObjSnapshot := filteredRefObjSnapshot(deps)
+	magicOptionSnapshot := buildMagicOptionSnapshot(deps, character)
+	// The session constants go once per session (#4421): a re-entry
+	// stating the digest it holds omits both snapshots here and the
+	// commerce seed at game-ready; the answer always names the digest.
+	constantsDigest := sessionConstantsDigest(deps, refObjSnapshot, magicOptionSnapshot)
+	omitConstants := constantsDigest != "" && statedConstants == constantsDigest
 
 	var systemMessages interface{} = []string{}
 	if deps.SystemMessages != nil {
@@ -254,8 +338,9 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 
 	packets, packetErr := buildBootstrapPackets(deps, divisionID, character, &entry, localPlayerPayload, objectID)
 	if packetErr != nil {
-		return Failure(nativeErrorInvalidRequest, "invalidCOSRestoration")
+		return FailureCause(nativeErrorInvalidRequest, "invalidCOSRestoration", packetErr)
 	}
+	hold.Mark("packets")
 	academyMember := false
 	var skillSnapshot []SpawnSkillRow
 	if deps.BrowserReferences == nil {
@@ -264,37 +349,67 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 	if deps.TrainingCamps != nil {
 		_, academyMember = deps.TrainingCamps.CampOfCharacter(divisionID, character.ID)
 	}
+	spiritSkills := entrySpiritSkills(deps, divisionID, character)
+	// The switch itself is the entry's word (SpiritSocket): with it on,
+	// the field is named even when nothing is lent, so the client can
+	// follow the switch rather than the bag (#5933).
+	if spiritSkills == nil && deps.SpiritSocket {
+		spiritSkills = []uint32{}
+	}
 	return &BootstrapResult{
-		NativeResult:         nativeResultSuccess,
-		DivisionID:           divisionID,
-		Character:            character,
-		AcademyMember:        academyMember,
-		EventGuideStateMask:  eventGuideStateMask,
-		RefObjSnapshot:       refObjSnapshot,
-		RefSkillSnapshot:     skillSnapshot,
-		SkillCooldowns:       entrySkillCooldowns(deps, character),
-		RefItemSnapshot:      buildRefItemSnapshot(deps, divisionID, character),
-		MagicOptionSnapshot:  buildMagicOptionSnapshot(deps, character),
-		AvatarMagicOptions:   buildAvatarMagicOptions(deps),
-		SiegeItemForgeGroups: DefaultSiegeItemForgeGroups(),
-		SiegeFortressData:    siegeFortressRows(deps),
-		GameWorldData:        DefaultGameWorldDataRows(),
-		AvatarItems:          avatarItems,
-		EquipItems:           equipItems,
-		LocalPlayerEntry:     &entry,
-		ChatPermissions:      ChatPermissions{},
-		ChatMessages:         []string{},
-		SystemMessages:       systemMessages,
-		Packets:              packets,
-		UnlimitedItems:       StarterKitRefObjIDs(deps.StarterKit),
-		MasteryTotalOverride: deps.MasteryTotalOverride,
-		LevelCap:             deps.LevelCap,
-		StorageAutoStack:     deps.StorageAutoStack,
-		FastDenReturn:        deps.FastDenReturn,
-		TradeTiers:           deps.TradeTiers,
-		JobSuitHidesArmor:    deps.JobSuitHidesArmor,
-		MoonlitThiefSuit:     deps.MoonlitThiefSuit,
-		UiTuning:             UiTuningFrom(tunables.Current()),
+		NativeResult:            nativeResultSuccess,
+		DivisionID:              divisionID,
+		Character:               character,
+		AcademyMember:           academyMember,
+		EventGuideStateMask:     eventGuideStateMask,
+		BubbleGuideStateMask:    bubbleGuideStateMask,
+		RefObjSnapshot:          refObjSnapshot,
+		RefSkillSnapshot:        skillSnapshot,
+		SpiritSkills:            spiritSkills,
+		SkillCooldowns:          entrySkillCooldowns(deps, character, spiritSkills),
+		ItemCooldowns:           entryItemCooldowns(deps, character),
+		RefItemSnapshot:         buildRefItemSnapshot(deps, divisionID, character),
+		MagicOptionSnapshot:     magicOptionSnapshot,
+		SessionConstants:        constantsDigest,
+		OmitSessionConstants:    omitConstants,
+		AvatarMagicOptions:      buildAvatarMagicOptions(deps),
+		SiegeItemForgeGroups:    deps.SiegeItemForgeGroups,
+		SiegeFortressData:       siegeFortressRows(deps),
+		SiegeStructUpgrades:     deps.SiegeStructUpgrades,
+		GameWorldData:           DefaultGameWorldDataRows(),
+		AvatarItems:             avatarItems,
+		EquipItems:              equipItems,
+		LocalPlayerEntry:        &entry,
+		ChatPermissions:         ChatPermissions{},
+		ChatMessages:            []string{},
+		SystemMessages:          systemMessages,
+		Packets:                 packets,
+		UnlimitedItems:          StarterKitRefObjIDs(deps.StarterKit),
+		MasteryTotalOverride:    MasteryAllowanceOverride(deps.MasteryTotalOverride, deps.BetaMasteryEarly, character),
+		LevelCap:                deps.LevelCap,
+		EquipmentSets:           deps.PublishedSets(),
+		StorageAutoStack:        deps.StorageAutoStack,
+		ChatItemLinks:           deps.ChatItemLinks,
+		FastDenReturn:           deps.FastDenReturn,
+		TradeTiers:              deps.TradeTiers,
+		Consignment:             deps.Consignment,
+		JobSuitHidesArmor:       deps.JobSuitHidesArmor,
+		FellowRiding:            deps.FellowRiding,
+		AlchemyBox:              deps.AlchemyBox,
+		QuickFuse:               deps.QuickFuse,
+		MoonlitThiefSuit:        deps.MoonlitThiefSuit,
+		InventorySort:           deps.InventorySort,
+		ShipwreckFrom90:         deps.ShipwreckFrom90,
+		ActivityHonor:           deps.ActivityHonor,
+		JobWarGuide:             deps.JobWar,
+		Alexandria:              deps.Alexandria,
+		BattleArena:             deps.BattleArena,
+		MainMenu:                deps.MainMenu,
+		GrantName:               deps.GrantName,
+		RaisedGoldCaps:          deps.RaisedGoldCaps,
+		StorageGoldDepositLimit: deps.StorageGoldDepositLimit,
+		WideTradeGold:           deps.WideTradeGold,
+		UiTuning:                UiTuningFrom(tunables.Current()),
 	}
 }
 
@@ -326,6 +441,7 @@ func filteredRefObjSnapshot(deps *Deps) []RefObjRow {
 	rows := computeFilteredRefObjSnapshot(deps)
 	cache.refs = deps.BrowserReferences
 	cache.rows = append([]RefObjRow{}, rows...)
+	cache.digest = snapshotRowsDigest(rows)
 	cache.cached = true
 	return append([]RefObjRow{}, cache.rows...)
 }
@@ -367,16 +483,37 @@ is held. Wire assembly then neither retains mutable store-owned fields nor
 holds the store lock during catalog and packet work.
 ================
 */
-func readCharacterSnapshot(
-	deps *Deps,
-	divisionID string,
-	character *Character,
-) *Character {
+func readCharacterSnapshot(deps *Deps, divisionID string, character *Character) *Character {
 	var snapshot *Character
 	deps.Read(divisionID, func() {
 		snapshot = character.Snapshot()
 	})
 	return snapshot
+}
+
+/*
+================
+companionRefusal
+
+Which of the restore's identity checks a summoned companion failed, for
+the refusal's log line: an unknown codename, a stored id the catalogue
+moved (#4019), a band no restore admits, or a GID that is not its own.
+================
+*/
+func companionRefusal(cos *CharacterCOS, ref *CharacterRef, expectedGID uint32, gidOK, unique bool) error {
+	switch {
+	case ref == nil:
+		return fmt.Errorf("companion %s (stored id %d): codename not in the catalogue", cos.Codename, cos.RefObjID)
+	case ref.RefObjID != cos.RefObjID:
+		return fmt.Errorf("companion %s: stored id %d, catalogue id %d", cos.Codename, cos.RefObjID, ref.RefObjID)
+	case ref.TidWord>>11 < 1 || ref.TidWord>>11 > 5:
+		return fmt.Errorf("companion %s (id %d): band %d is not a companion band", cos.Codename, ref.RefObjID, ref.TidWord>>11)
+	case !gidOK || cos.GID != expectedGID:
+		return fmt.Errorf("companion %s (id %d): gid %d, expected %d (derivable %v)", cos.Codename, ref.RefObjID, cos.GID, expectedGID, gidOK)
+	case !unique:
+		return fmt.Errorf("companion %s (id %d): gid %d is held by another companion record", cos.Codename, ref.RefObjID, cos.GID)
+	}
+	return fmt.Errorf("companion %s (id %d) failed validation", cos.Codename, ref.RefObjID)
 }
 
 /*
@@ -402,7 +539,7 @@ func buildBootstrapPackets(deps *Deps, divisionID string, character *Character, 
 	}
 	mercenaryGuildName := ""
 	if character.GuildID != nil && deps.Guilds != nil {
-		if guild, _, found := deps.Guilds.Guild(divisionID, *character.GuildID); found {
+		if guild, found := deps.Guilds.GuildRecord(divisionID, *character.GuildID); found {
 			mercenaryGuildName = guild.Name
 		}
 	}
@@ -412,8 +549,12 @@ func buildBootstrapPackets(deps *Deps, divisionID string, character *Character, 
 		// The server's loaded-actor restore admits a record into a built
 		// world only when its alive and summoned bits are both set. A corpse stays
 		// on its summoner item; login and every re-entry (rebirth, return scroll,
-		// portal, GM warp) serialize the same rule.
-		if !cos.Summoned || cos.CurrentHP == 0 {
+		// portal, GM warp) serialize the same rule. A brood actor
+		// (port-only Stormbrood egg or clone, action/petbrood.go) is the
+		// brood lane's transient: it never survives a logout and its GID is
+		// no companion's, so a re-entry while one lives left it to fail the
+		// identity check below and refused the whole entry (live 12-06).
+		if !restoresAtEntry(cos) {
 			continue
 		}
 		characters, ok := deps.Items.(CharacterRefSource)
@@ -430,7 +571,7 @@ func buildBootstrapPackets(deps *Deps, divisionID string, character *Character, 
 		}
 		if !found || ref == nil || ref.RefObjID != cos.RefObjID || (ref.TidWord>>11 < 1 || ref.TidWord>>11 > 5) ||
 			!gidOK || cos.GID != expectedGID || character.CompanionByGID(cos.GID) != cos {
-			return nil, fmt.Errorf("active COS failed authoritative media/identity validation")
+			return nil, companionRefusal(cos, ref, expectedGID, gidOK, character.CompanionByGID(cos.GID) == cos)
 		} else {
 			record, recordErr := BuildCOSRecord(cos, ref, deps.Items)
 			if recordErr != nil {
@@ -454,7 +595,7 @@ func buildBootstrapPackets(deps *Deps, divisionID string, character *Character, 
 			if deps.EntryCompanionActionSpeed != nil {
 				actionSpeed = deps.EntryCompanionActionSpeed(divisionID, character, cos)
 			}
-			ownerName, holdType, pvpState := character.Name, uint8(0), uint8(0)
+			ownerName, holdType, pvpState := PartyMemberName(character), uint8(0), uint8(0)
 			if ref.TidWord>>11 == domain.MercenaryBand {
 				ownerName, holdType, pvpState = mercenaryGuildName, DressedJob(character), character.PVPState()
 			}
@@ -519,6 +660,11 @@ func buildBootstrapPackets(deps *Deps, divisionID string, character *Character, 
 	if (len(character.PetSkillWindows) > 0 || len(character.ParamJobs) > 0) && deps.TrackTimedWindows != nil {
 		deps.TrackTimedWindows(divisionID, character.Name)
 	}
+	// Port-only (#1849): a streak holder joins the Most Wanted sweep,
+	// which sends its entry state and watches the level's lapse.
+	if character.MostWanted != nil && deps.TrackMostWanted != nil {
+		deps.TrackMostWanted(divisionID, character.Name)
+	}
 	return packets, nil
 }
 
@@ -572,10 +718,28 @@ func buildRefItemSnapshot(deps *Deps, divisionID string, character *Character) [
 		for _, job := range character.ParamJobs {
 			collector.add(job.Codename, nil)
 		}
+		// A premium package's board slot and its limited rows resolve from
+		// the package and the target items. Neither needs a bag row - the
+		// package is spent on use and a limited item runs without one - so
+		// the references ride this snapshot, or the board loses them at the
+		// world-entry reference reset. Other composite works own no board
+		// row and seed nothing. The collector keeps one row per item, so a
+		// target the bag also carries is not repeated.
+		for _, job := range character.CompositeJobs {
+			if job.Kind != domain.CompositeUsedItemLimit {
+				continue
+			}
+			if deps.Items != nil {
+				if pkg, ok := deps.Items.ItemRefByID(job.PackageRefObjID); ok && pkg != nil {
+					collector.add(pkg.Codename, nil)
+				}
+			}
+			collector.add(job.TargetCodename, nil)
+		}
 		if character.AvatarInventory != nil {
 			// Avatar rows ride the SAME snapshot: the client's entered
 			// avatar loop parses each row through the full CSOItem reader,
-			// and an unseeded refObjId desyncs the stream (sub_78c830
+			// and an unseeded refObjId desyncs the stream (client 78C830
 			// L182-183) - the row's family word must be the real itemdata
 			// avatar-band word ((typeFlags & 0x780) == 0x680).
 			for _, row := range character.AvatarInventory.Rows {
@@ -708,7 +872,8 @@ func (c *refItemCollector) add(codename string, typeFlags *uint16) {
 		Codename:     row.Codename,
 		Kind:         "equipment",
 		Name:         row.Name,
-		NativeFields: row.NativeFields,
+		NativeFields: ItemWireFields(row.NativeFields),
+		Rent:         row.Rent,
 	})
 }
 
@@ -753,7 +918,7 @@ func (c *refItemCollector) finish() []RefItemRow {
 			continue
 		}
 		c.rows[i].DescriptionSymbol = item.DescriptionSymbol
-		c.rows[i].NativeFields = ItemStoneNativeFields(ItemUseNativeFields(item, c.deps.Skills), item, c.deps.MagicOptions)
+		c.rows[i].NativeFields = ItemWireFields(ItemStoneNativeFields(ItemUseNativeFields(item, c.deps.Skills), item, c.deps.MagicOptions))
 		if characters == nil || item.AssociatedCharacterCodename == "" {
 			continue
 		}
@@ -791,4 +956,42 @@ func adoptEntryPlacement(deps *Deps, divisionID, name string, saved StartProfile
 	}
 	deps.AdoptEntrySpawn(divisionID, name, simulation.Spawn{RegionID: uint16(placed.RegionID), X: placed.X, Y: placed.Y,
 		Z: placed.Z, Angle: uint16(placed.Angle)})
+}
+
+/*
+================
+withEventGroups
+
+The character's event groups followed by each running one it lacks, in a
+new slice; none running returns the character's own list unchanged.
+================
+*/
+func withEventGroups(own, running []uint32) []uint32 {
+	if len(running) == 0 {
+		return own
+	}
+	out := append(make([]uint32, 0, len(own)+len(running)), own...)
+	for _, group := range running {
+		if !slices.Contains(out, group) {
+			out = append(out, group)
+		}
+	}
+	return out
+}
+
+/*
+================
+entrySpiritSkills
+
+The skills the worn, awake Devil's Spirit lends at entry, derived from
+the stored avatar rows by the runtime that owns the rule (Deps.SpiritSkills;
+action/spiritability.go): the runtime-only Spirit record is not part of
+the character this projection reads.
+================
+*/
+func entrySpiritSkills(deps *Deps, divisionID string, character *Character) []uint32 {
+	if deps.SpiritSkills == nil || character == nil {
+		return nil
+	}
+	return deps.SpiritSkills(divisionID, character)
 }

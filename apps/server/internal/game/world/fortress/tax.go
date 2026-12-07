@@ -49,7 +49,9 @@ func (a *Authority) CollectTax(divisionID string, fortressID uint32, actorID int
 	}
 	next := domain.FortressRecord{FortressID: record.ID, GuildID: record.GuildID,
 		TempGuildID: record.TempGuildID, TaxRate: record.TaxRate, TaxGold: record.TaxGold,
-		BattleRecords: battleRows(record), StaffFlags: record.StaffFlags}
+		BattleRecords: battleRows(record), StaffFlags: record.StaffFlags,
+		CreatedDungeonCount: record.CreatedDungeonCount, CreatedDungeonStampMs: record.CreatedDungeonStampMs,
+		Introduction: record.Introduction}
 	collected, code, err := store.CollectFortressTax(divisionID, next, actorID, max(requested, 0))
 	if code == 0 && err == nil {
 		record.TaxGold -= collected

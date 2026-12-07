@@ -1,13 +1,17 @@
 package enterworld
 
 import (
+	"encoding/json"
+	"math"
+	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/temple"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
-	"opensro.online/server/internal/testsupport/licensed"
 )
 
 /*
@@ -15,12 +19,13 @@ import (
 TestJanganFortressStartsWithItsStructures
 
 The shipped event zones place Jangan's fort stone (zone 84), its three
-guard towers and its three gates in INS_FORT_JA; the barricades (kind 2)
-and the unplaced defensive sites hold nothing.
+guard towers and its three gates in INS_FORT_JA, and every placed
+defensive and headquarters site its level-0 structure; the barricade
+sites (kind 2) hold nothing.
 ================
 */
 func TestJanganFortressStartsWithItsStructures(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	textdata := gamedatatest.TextdataDir(t)
 	template, err := appendFortressStructures(monster.LoadTemplate(textdata), textdata,
 		filepath.Join(gamedatatest.WorldAuthorityDir(t), "structure-zones.json"))
@@ -45,10 +50,17 @@ func TestJanganFortressStartsWithItsStructures(t *testing.T) {
 			t.Errorf("zone %d holds no structure", zone)
 		}
 	}
-	// An unbuilt defensive site has no nest; a barricade site's nest starts
-	// vacant until construction places its barricade.
-	if _, ok := byZone[91]; ok {
-		t.Error("zone 91 should hold no nest")
+	// A defensive site and a headquarters site hold their level-0
+	// structure, which has no hit points but stands: the v1.188 shard
+	// registers each with HP 0 (_SiegeFortressStruct) and its spawn runs no
+	// HP test. A barricade site's nest starts vacant until construction
+	// places its barricade.
+	for zone, code := range map[uint32]string{97: "STRUCTURE_BIG_DEFENSIVE_POSITION_00", 127: "STRUCTURE_HEADQUARTERS_00"} {
+		site, ok := byZone[zone]
+		ref := template.Refs[site.RefObjID]
+		if !ok || site.StartVacant || !ref.Structure || ref.Codename != code || ref.MaxHP != 0 {
+			t.Errorf("zone %d should stand its level-0 %s: ref %q vacant %v hp %d", zone, code, ref.Codename, site.StartVacant, ref.MaxHP)
+		}
 	}
 	if barricade, ok := byZone[109]; !ok || !barricade.StartVacant || template.Refs[barricade.RefObjID].TypeID4 != 6 {
 		t.Errorf("zone 109 should be a vacant barricade site: %+v", barricade)
@@ -57,15 +69,80 @@ func TestJanganFortressStartsWithItsStructures(t *testing.T) {
 
 /*
 ================
+TestSwitchedOffFortressWorlds
+
+#5322: each fortress switch closes exactly its own siege world (the
+gameworld row naming its fortress codename); the defaults close every
+fortress world but Jangan's.
+================
+*/
+func TestSwitchedOffFortressWorlds(t *testing.T) {
+	defaultFortressSwitches(t)
+	off := switchedOffFortressWorlds()
+	if off["INS_FORT_JA"] || !off["INS_FORT_BJ"] || !off["INS_FORT_HT"] || !off["INS_FORT_CT"] {
+		t.Fatalf("defaults: closed worlds %v", off)
+	}
+	t.Setenv(monster.EnvJanganFortress, "off")
+	t.Setenv(monster.EnvBanditFortress, "on")
+	t.Setenv(monster.EnvHotanFortress, "on")
+	t.Setenv(monster.EnvConstantinople, "on")
+	off = switchedOffFortressWorlds()
+	if !off["INS_FORT_JA"] || off["INS_FORT_BJ"] || off["INS_FORT_HT"] || off["INS_FORT_CT"] {
+		t.Fatalf("switched: closed worlds %v", off)
+	}
+}
+
+/*
+================
+TestASwitchedOffFortressStandsNoStructures
+
+#5322: with Jangan's switch off its siege world stands no structure
+from the built tables; on again, every zone stands as before.
+================
+*/
+func TestASwitchedOffFortressStandsNoStructures(t *testing.T) {
+	clientdata.RequireGameData(t)
+	textdata := gamedatatest.TextdataDir(t)
+	zones := filepath.Join(gamedatatest.WorldAuthorityDir(t), "structure-zones.json")
+	janganStructures := func() int {
+		template, err := appendFortressStructures(monster.LoadTemplate(textdata), textdata, zones)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, nest := range template.Nests {
+			if nest.EventStructID != 0 && nest.WorldCode == "INS_FORT_JA" {
+				count++
+			}
+		}
+		return count
+	}
+	defaultFortressSwitches(t)
+	on := janganStructures()
+	if on == 0 {
+		t.Fatal("jangan on: no structures")
+	}
+	t.Setenv(monster.EnvJanganFortress, "off")
+	if got := janganStructures(); got != 0 {
+		t.Fatalf("jangan off: %d structures", got)
+	}
+	t.Setenv(monster.EnvJanganFortress, "on")
+	if got := janganStructures(); got != on {
+		t.Fatalf("jangan on again: %d structures, want %d", got, on)
+	}
+}
+
+/*
+================
 TestDefaultSiegeFortressRowsMatchShippedTextdata
 
 The bootstrap's fortress rows are a hand projection of siegefortress.txt
-(sub_7f22d0 case 0x36); every enabled row must agree with the shipped file,
+(client 7F22D0 case 0x36); every enabled row must agree with the shipped file,
 including the column 10 tax target mask the tax management window ticks.
 ================
 */
 func TestDefaultSiegeFortressRowsMatchShippedTextdata(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireNativeGameData(t)
 	rows := ReadTextdataFile(filepath.Join(gamedatatest.TextdataDir(t), "siegefortress.txt"))
 	defaults := DefaultSiegeFortressDataRows()
 	enabled := 0
@@ -86,5 +163,190 @@ func TestDefaultSiegeFortressRowsMatchShippedTextdata(t *testing.T) {
 	}
 	if enabled != len(defaults) {
 		t.Fatalf("%d shipped rows, %d bootstrap rows", enabled, len(defaults))
+	}
+}
+
+/*
+================
+forgottenWorldGateFixture
+
+The real-shaped eventzonedata and placement file: a god zone whose world
+column is "xxx", and a fortress zone with its own world.
+================
+*/
+func forgottenWorldGateFixture(t *testing.T) (monster.Template, string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	writeSetTable(t, dir, "eventzonedata.txt", [][]string{
+		{"1", "236", "POS_STRUCTURE_GOD_BIG_GATE_TOGUI_1", "OBJECT", "4", "2", "0", "0", "0",
+			"STRUCTURE_GOD_BIG_GATE_TOGUI_1", "xxx"},
+		{"1", "84", "STRUCTURE_POS_JA_FORT_STONE_01", "FORT_STONE", "1", "0", "0", "0", "0",
+			"STRUCTURE_FORT_STONE_JA_01", "INS_FORT_JA"},
+	})
+	zones := map[string]any{
+		"format": "sro-server-structure-zones", "version": 1,
+		"zones": []any{
+			map[string]any{"name": "POS_STRUCTURE_GOD_BIG_GATE_TOGUI_1", "regionId": 32484, "x": 1, "y": 2, "z": 3},
+			map[string]any{"name": "STRUCTURE_POS_JA_FORT_STONE_01", "regionId": 17991, "x": 4, "y": 5, "z": 6},
+		},
+	}
+	zonesPath := filepath.Join(dir, "structure-zones.json")
+	data, _ := json.Marshal(zones)
+	if err := os.WriteFile(zonesPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return monster.TemplateFromParts(map[uint32]monster.MonsterRef{
+		1: {RefObjID: 1, Codename: "STRUCTURE_GOD_BIG_GATE_TOGUI_1", MaxHP: 100, Structure: true, TypeID4: 4},
+		2: {RefObjID: 2, Codename: "STRUCTURE_FORT_STONE_JA_01", MaxHP: 100, Structure: true, TypeID4: 1},
+	}, nil), dir, zonesPath
+}
+
+/*
+================
+triggerWorldsFixture
+
+Worlds 63-84, each with a notice; worlds 63 and 64 also switch the gate.
+================
+*/
+func triggerWorldsFixture(t *testing.T, dir string) *temple.Definitions {
+	t.Helper()
+	worlds := map[string]any{}
+	for world := 63; world <= 84; world++ {
+		actions := []any{map[string]any{"kind": "MESSAGE_SYSTEM_WINDOW", "delayMs": 0,
+			"text": "UIIT_MGS_GOD_TRIGGER_NOTICE_COMMON_OPEN_DOOR", "target": "ALL"}}
+		if world == 63 || world == 64 {
+			actions = append(actions, map[string]any{"kind": "SWITCH_EVENTZONE", "delayMs": 0,
+				"zone": "POS_STRUCTURE_GOD_BIG_GATE_TOGUI_1", "open": true})
+		}
+		worlds[strconv.Itoa(world)] = []any{map[string]any{"id": world, "codeName": "TRI_GATE",
+			"repeat": false, "event": "MONSTER_KILL", "actions": actions}}
+	}
+	defsDocument := map[string]any{
+		"format": "opensro-temple-trigger-source-v1", "sourceSHA256": "test", "worlds": worlds,
+		"hives": map[string]any{}, "zones": map[string]any{"POS_STRUCTURE_GOD_BIG_GATE_TOGUI_1": map[string]any{
+			"id": 236, "structure": "STRUCTURE_GOD_BIG_GATE_TOGUI_1", "param1": 4, "param2": 2}},
+		"activeNests": []any{}, "notices": []any{"UIIT_MGS_GOD_TRIGGER_NOTICE_COMMON_OPEN_DOOR"},
+	}
+	raw, _ := json.Marshal(defsDocument)
+	defsPath := filepath.Join(dir, "temple-triggers.json")
+	if err := os.WriteFile(defsPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defs, err := temple.LoadDefinitions(defsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return defs
+}
+
+/*
+================
+TestForgottenWorldGatesUseTriggerWorlds
+
+The pinned VSRO rows put "xxx" in the world column: a god zone's worlds come
+from the triggers that switch it, so one zone lands in both tier worlds, and
+the fortress rows keep their own world column.
+================
+*/
+func TestForgottenWorldGatesUseTriggerWorlds(t *testing.T) {
+	template, dir, zonesPath := forgottenWorldGateFixture(t)
+	template.TempleTriggers = triggerWorldsFixture(t, dir)
+	got, err := appendFortressStructures(template, dir, zonesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gates, fort := []string{}, ""
+	for _, nest := range got.Nests {
+		switch nest.EventStructID {
+		case 236:
+			gates = append(gates, nest.WorldCode)
+		case 84:
+			fort = nest.WorldCode
+		}
+	}
+	if len(gates) != 2 || gates[0] != "INS_GOD_TOGUI_35_50_LEVEL_1" || gates[1] != "INS_GOD_TOGUI_35_50_LEVEL_2" {
+		t.Fatalf("god gate worlds = %v", gates)
+	}
+	if fort != "INS_FORT_JA" {
+		t.Fatalf("fortress world = %q", fort)
+	}
+}
+
+/*
+================
+TestForgottenWorldGatesStayOffWithTheSwitch
+
+With SRO_FORGOTTEN_WORLD_ENTRY off there is no trigger data, so no god gate
+zone is placed; the fortress zones still land.
+================
+*/
+func TestForgottenWorldGatesStayOffWithTheSwitch(t *testing.T) {
+	t.Setenv(monster.EnvForgottenWorldEntry, "off")
+	template, dir, zonesPath := forgottenWorldGateFixture(t)
+	got, err := appendFortressStructures(template, dir, zonesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fort := ""
+	for _, nest := range got.Nests {
+		if nest.EventStructID == 236 {
+			t.Fatalf("god gate placed with the switch off: %+v", nest)
+		}
+		if nest.EventStructID == 84 {
+			fort = nest.WorldCode
+		}
+	}
+	if fort != "INS_FORT_JA" {
+		t.Fatalf("fortress world = %q", fort)
+	}
+}
+
+/*
+================
+TestFortressGatesFaceTheirZoneYaw
+
+Jangan's three gate zones carry yaws 0, -pi/2 and +pi/2. The client draws a
+spawn at its heading plus a quarter turn (client 853012 -> 8535A0), so each
+gate's nest heading must bring the model back to its zone's yaw, the yaw the
+map editor placed big_gate_ja.bsr at.
+================
+*/
+func TestFortressGatesFaceTheirZoneYaw(t *testing.T) {
+	dir := t.TempDir()
+	yaws := map[string]float64{
+		"STRUCTURE_POS_JA_GATE_01": 0,
+		"STRUCTURE_POS_JA_GATE_02": -math.Pi / 2,
+		"STRUCTURE_POS_JA_GATE_03": math.Pi / 2,
+	}
+	var rows [][]string
+	var zones []any
+	id := 87
+	for _, name := range []string{"STRUCTURE_POS_JA_GATE_01", "STRUCTURE_POS_JA_GATE_02", "STRUCTURE_POS_JA_GATE_03"} {
+		rows = append(rows, []string{"1", strconv.Itoa(id), name, "GATE", "3", "0", "0", "0", "0",
+			"STRUCTURE_BIG_GATE_JA_01", "INS_FORT_JA"})
+		zones = append(zones, map[string]any{"name": name, "regionId": 17479, "x": 1, "y": 2, "z": 3, "yaw": yaws[name]})
+		id++
+	}
+	writeSetTable(t, dir, "eventzonedata.txt", rows)
+	zonesPath := filepath.Join(dir, "structure-zones.json")
+	data, _ := json.Marshal(map[string]any{"format": "sro-server-structure-zones", "version": 1, "zones": zones})
+	if err := os.WriteFile(zonesPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	template, err := appendFortressStructures(monster.TemplateFromParts(map[uint32]monster.MonsterRef{
+		1: {RefObjID: 1, Codename: "STRUCTURE_BIG_GATE_JA_01", MaxHP: 100, Structure: true, TypeID4: 3},
+	}, nil), dir, zonesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(template.Nests) != len(yaws) {
+		t.Fatalf("gates stood %d nests, want %d", len(template.Nests), len(yaws))
+	}
+	for i, nest := range template.Nests {
+		want := yaws[rows[i][2]]
+		drawn := float64(monster.InitialDirRadians(nest.InitialDir)) + math.Pi/2
+		if d := math.Remainder(drawn-want, 2*math.Pi); math.Abs(d) > 1e-3 {
+			t.Errorf("%s: heading word %d draws yaw %.4f, want %.4f", rows[i][2], nest.InitialDir, drawn, want)
+		}
 	}
 }

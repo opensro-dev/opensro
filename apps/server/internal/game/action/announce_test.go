@@ -22,10 +22,11 @@ import (
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/pk"
+	"opensro.online/server/internal/game/social/chatfeed"
 	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
-	"opensro.online/server/internal/testsupport/licensed"
 )
 
 /*
@@ -101,8 +102,18 @@ func TestAnnouncementsFromEnv(t *testing.T) {
 	t.Setenv(EnvAnnouncePlus, "")
 	t.Setenv(EnvAnnounceJobKill, "TRUE")
 	t.Setenv(EnvAlchemyBreakNotice, "on")
-	if got := AnnouncementsFromEnv(); got != (Announcements{SoxDrop: true, JobKill: true, Break: true}) {
+	if got := AnnouncementsFromEnv(); got != (Announcements{SoxDrop: true, JobKill: true, Break: true, PlusFailMin: announcePlusFailMinDefault}) {
 		t.Fatalf("flags %+v", got)
+	}
+	t.Setenv(EnvAnnounceGachaWin, "on")
+	t.Setenv(EnvAnnouncePlusFail, "on")
+	t.Setenv(EnvAnnouncePlusFailMin, "12")
+	if got := AnnouncementsFromEnv(); !got.GachaWin || !got.PlusFail || got.PlusFailMin != 12 {
+		t.Fatalf("event-feed flags %+v, want gacha win and plus fail on from +12", got)
+	}
+	t.Setenv(EnvAnnouncePlusFailMin, "junk")
+	if got := AnnouncementsFromEnv(); got.PlusFailMin != announcePlusFailMinDefault {
+		t.Fatalf("an unreadable fail minimum reads as %+v, want the default %d", got, announcePlusFailMinDefault)
 	}
 }
 
@@ -128,6 +139,30 @@ func TestAnnouncementsAreCappedAndClamped(t *testing.T) {
 	rt.announce(testDivision, announcePlus, "line", wire.NoticeLink{}, 0, 1000+announceWindowMs)
 	if got := drainedNotices(t, rt); len(got) != 1 {
 		t.Fatalf("the window did not reopen: %v", got)
+	}
+}
+
+/*
+================
+TestAnnouncementsFeedTheEventsNotTheChat
+
+The website's chat once filled with drop and enhancement notices until no
+person's line was left (2026-10-28): a drained notice goes to the events
+stream and leaves the transcript alone.
+================
+*/
+func TestAnnouncementsFeedTheEventsNotTheChat(t *testing.T) {
+	rt, _ := newTestRuntime(testCharacter(), testItems())
+	rt.PublicChat = chatfeed.New()
+	rt.PublicChat.Record(testDivision, chatfeed.KindChat, "Kekw", "Kekw", "hi")
+	rt.announce(testDivision, announcePlus, "Looter advanced Blade to +8", wire.NoticeLink{}, 0, 1000)
+	rt.drainAnnouncements(0)
+	if lines := rt.PublicChat.Lines(testDivision, nil); len(lines) != 1 || lines[0].Text != "hi" {
+		t.Fatalf("chat %+v", lines)
+	}
+	if events := rt.PublicChat.Events(testDivision); len(events) != 1 || events[0].Kind != chatfeed.KindEvent ||
+		events[0].Text != "Looter advanced Blade to +8" {
+		t.Fatalf("events %+v", events)
 	}
 }
 
@@ -227,7 +262,7 @@ capitals and drops the parenthesis.
 ================
 */
 func TestSealDropNoticeNamesTheSeal(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	items := enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))
 	for codename, seal := range map[string]string{
 		"ITEM_CH_BLADE_08_A_RARE": "Seal Of Star",
@@ -317,7 +352,7 @@ line too long for the notice keeps its plus and gives up the seal.
 ================
 */
 func TestPlusNoticeNamesTheSeal(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	items := enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))
 	plus := func(codename string) alchemy.Outcome {
 		return alchemy.Outcome{Success: true, Target: 13,
@@ -336,16 +371,18 @@ func TestPlusNoticeNamesTheSeal(t *testing.T) {
 		rt, _ := newTestRuntime(testCharacter(), items)
 		rt.Announce.Plus = true
 		rt.announcePlus(testDivision, "Smith", plus(codename), 0)
-		want := "Smith advanced " + ref.Name + seal + " to +9"
+		want := "[Smith] has succeded in augmenting <<" + ref.Name + seal + ">> to [+9]."
 		if got := drainedNotices(t, rt); len(got) != 1 || got[0] != want {
 			t.Fatalf("%s: %q, want %q", codename, got, want)
 		}
 	}
 	rt, _ := newTestRuntime(testCharacter(), items)
 	rt.Announce.Plus = true
-	long := strings.Repeat("W", noticeMaxUnits-30)
+	// Sized for the #3260 sentence: the sealed line overflows, the
+	// seal-less line fits, so the plus survives and the seal goes.
+	long := strings.Repeat("W", noticeMaxUnits-60)
 	rt.announcePlus(testDivision, long, plus("ITEM_CH_BLADE_08_A_RARE"), 0)
-	if got := drainedNotices(t, rt); len(got) != 1 || !strings.HasSuffix(got[0], " to +9") || strings.Contains(got[0], "Seal") {
+	if got := drainedNotices(t, rt); len(got) != 1 || !strings.HasSuffix(got[0], "to [+9].") || strings.Contains(got[0], "Seal") {
 		t.Fatalf("an over-long line %q, want the plus kept and the seal dropped", got)
 	}
 }
@@ -354,7 +391,7 @@ func TestPlusNoticeNamesTheSeal(t *testing.T) {
 ================
 TestPlusNoticeFollowsTheFlag
 
-Only a success into +7 or above is announced, and only with the flag.
+Only a success into +8 or above is announced, and only with the flag.
 ================
 */
 func TestPlusNoticeFollowsTheFlag(t *testing.T) {
@@ -372,7 +409,7 @@ func TestPlusNoticeFollowsTheFlag(t *testing.T) {
 		{false, item(9), ""},
 		{true, item(6), ""},
 		{true, failed, ""},
-		{true, item(7), "+7"},
+		{true, item(7), ""},
 		{true, item(8), "+8"},
 		{true, item(11), "+11"},
 		{true, item(12), "+12"},
@@ -381,8 +418,8 @@ func TestPlusNoticeFollowsTheFlag(t *testing.T) {
 		rt.Announce.Plus = tc.on
 		rt.announcePlus(testDivision, "Smith", tc.outcome, 0)
 		got := drainedNotices(t, rt)
-		if tc.want == "" && len(got) != 0 || tc.want != "" && (len(got) != 1 || !strings.HasPrefix(got[0], "Smith advanced ") ||
-			!strings.HasSuffix(got[0], " to "+tc.want)) {
+		if tc.want == "" && len(got) != 0 || tc.want != "" && (len(got) != 1 || !strings.HasPrefix(got[0], "[Smith] has succeded in augmenting <<") ||
+			!strings.HasSuffix(got[0], "to ["+tc.want+"].")) {
 			t.Fatalf("on=%v plus=%d: %q", tc.on, tc.outcome.Items[0].Plus, got)
 		}
 	}
@@ -416,19 +453,19 @@ func TestPlusNoticeTiersFollowTheSwitch(t *testing.T) {
 		return alchemy.Outcome{Success: true, Target: 13,
 			Items: []inventory.Item{{Slot: 13, Codename: "ITEM_CH_BLADE_08_C_RARE", Plus: plus}}}
 	}
-	plain := "Smith advanced " + ref.Name + " (Seal Of Sun) to +"
+	plain := "[Smith] has succeded in augmenting <<" + ref.Name + " (Seal Of Sun)>> to [+"
 	for _, tc := range []struct {
 		tiers bool
 		plus  uint8
 		want  string
 	}{
-		{false, 10, plain + "10"},
-		{false, 11, plain + "11"},
-		{false, 12, plain + "12"},
-		{true, 9, plain + "9"},
-		{true, 10, "Great success! " + plain + "10"},
-		{true, 11, "LEGENDARY! " + plain + "11"},
-		{true, 12, "LEGENDARY! " + plain + "12"},
+		{false, 10, plain + "10]."},
+		{false, 11, plain + "11]."},
+		{false, 12, plain + "12]."},
+		{true, 9, plain + "9]."},
+		{true, 10, "Great success! " + plain + "10]."},
+		{true, 11, "LEGENDARY! " + plain + "11]."},
+		{true, 12, "LEGENDARY! " + plain + "12]."},
 	} {
 		rt, _ := newTestRuntime(testCharacter(), items)
 		rt.Announce.Plus = true
@@ -440,13 +477,14 @@ func TestPlusNoticeTiersFollowTheSwitch(t *testing.T) {
 	}
 	// An over-long line keeps the lead and gives the seal up first: the
 	// player name is sized so the sealed line overflows and the lead
-	// line fits.
-	long := strings.Repeat("W", 65-len([]rune(ref.Name)))
+	// line fits (the #3260 sentence is longer than the line it replaced,
+	// so the name is shorter than the old calibration's).
+	long := strings.Repeat("W", 30)
 	rt, _ := newTestRuntime(testCharacter(), items)
 	rt.Announce.Plus = true
 	rt.Announce.PlusTiers = true
 	rt.announcePlus(testDivision, long, outcome(11), 0)
-	want := "LEGENDARY! " + long + " advanced " + ref.Name + " to +11"
+	want := "LEGENDARY! [" + long + "] has succeded in augmenting <<" + ref.Name + ">> to [+11]."
 	if got := drainedNotices(t, rt); len(got) != 1 || got[0] != want {
 		t.Fatalf("over-long tiered line: %q, want %q", got, want)
 	}
@@ -523,6 +561,71 @@ func TestJobKillNoticeFollowsTheFlag(t *testing.T) {
 
 /*
 ================
+TestMurderNoticeFollowsTheJobKillControls
+
+#3151: an open-field murder (no suits, no legal enemy) posts
+"[<murderer>] murdered [<victim>] (Murderer Lv N)" - character names,
+the murderer's new PK level - on the job-kill channel, only once the
+kill's door has committed and only under the kill notices' flag; the
+pair stays quiet for the pair window and a repeat after it names the
+next level; the level reads MAX at its cap, and a kill of a legal enemy
+(a murderer) books no murder and posts nothing.
+================
+*/
+func TestMurderNoticeFollowsTheJobKillControls(t *testing.T) {
+	rt, _, killer, victim := newPvpPair(t)
+	kill := func(k, v *enterworld.Character, nowMs int64) jobKillPayout {
+		kill := playerKill{kind: rt.playerKillKind(testDivision, v, k)}.withVictim(k, v)
+		_, _, after := rt.payPlayerKillInDoor(testDivision, k, v, kill, nowMs)
+		return after
+	}
+	murdered := func(level string) string {
+		return "[" + killer.Name + "] murdered [" + victim.Name + "] (Murderer Lv " + level + ")"
+	}
+	// The flag gates the line, not the booking: the first murder is
+	// booked (level 1) and stays silent.
+	rt.payJobKillShares(kill(killer, victim, 0))
+	if got := drainedNotices(t, rt); len(got) != 0 {
+		t.Fatalf("flag off announced %q", got)
+	}
+	if killer.PK == nil || killer.PK.TotalCount != 1 {
+		t.Fatalf("the murder was not booked: %+v", killer.PK)
+	}
+	rt.Announce.JobKill = true
+	rt.payJobKillShares(kill(killer, victim, 0))
+	rt.payJobKillShares(kill(killer, victim, jobKillRepeatMs(tunables.Current())-1))
+	if got := drainedNoticeLines(t, rt); len(got) != 1 || got[0].text != murdered("2") ||
+		got[0].channel != wire.JobKillNoticeChannel {
+		t.Fatalf("notices %+v, want one murder line on the job-kill channel", got)
+	}
+	// The pair reopens after the window, at the level the bookings made.
+	rt.payJobKillShares(kill(killer, victim, jobKillRepeatMs(tunables.Current())))
+	if got := drainedNotices(t, rt); len(got) != 1 || got[0] != murdered("4") {
+		t.Fatalf("reopened pair %q, want %q", got, murdered("4"))
+	}
+	// At the cap the level reads MAX.
+	rt, _, killer, victim = newPvpPair(t)
+	rt.Announce.JobKill = true
+	killer.PK = &domain.PKRecord{TotalCount: pk.MaxTotal - 1}
+	rt.payJobKillShares(kill(killer, victim, 0))
+	if got := drainedNotices(t, rt); len(got) != 1 || got[0] != murdered("MAX") {
+		t.Fatalf("capped murder %q, want %q", got, murdered("MAX"))
+	}
+	// Killing a murderer is legal: no murder is booked, no line posts.
+	rt, _, killer, victim = newPvpPair(t)
+	rt.Announce.JobKill = true
+	victim.PK = &domain.PKRecord{Penalty: 500}
+	rt.payJobKillShares(kill(killer, victim, 0))
+	if got := drainedNotices(t, rt); len(got) != 0 {
+		t.Fatalf("a legal kill announced %q", got)
+	}
+	if killer.PK != nil && killer.PK.TotalCount != 0 {
+		t.Fatalf("a legal kill booked a murder: %+v", killer.PK)
+	}
+}
+
+/*
+================
 TestReinforceIntoPlusEightAnnounces
 
 Through HandleAlchemyReinforce: a success from +7 into +8 posts one notice
@@ -539,7 +642,7 @@ func TestReinforceIntoPlusEightAnnounces(t *testing.T) {
 			t.Fatalf("on=%v: the reinforcement did not succeed: %+v", on, frames)
 		}
 		got := drainedNotices(t, rt)
-		if !on && len(got) != 0 || on && (len(got) != 1 || !strings.HasSuffix(got[0], " to +8")) {
+		if !on && len(got) != 0 || on && (len(got) != 1 || !strings.HasSuffix(got[0], "to [+8].")) {
 			t.Fatalf("on=%v: %q", on, got)
 		}
 	}
@@ -743,15 +846,15 @@ func TestMostWantedNoticesFollowTheFlag(t *testing.T) {
 	}
 	for _, on := range []bool{false, true} {
 		for _, tc := range []kill{
-			{true, 9, []string{"[leChiffre] claimed bounty of [ES_Tip] MOST WANTED LV 2", "[leChiffre] is MOST WANTED LV 1"}},
-			{true, 10, []string{"[leChiffre] claimed bounty of [ES_Tip] MOST WANTED LV 2"}},
-			{false, 0, []string{"Bounty of [ES_Tip] MOST WANTED LV 2 was claimed"}},
+			{true, 4, []string{"[leChiffre] claimed bounty of [ES_Tip] MOST WANTED Lv 2", "[leChiffre] is MOST WANTED Lv 1"}},
+			{true, 5, []string{"[leChiffre] claimed bounty of [ES_Tip] MOST WANTED Lv 2"}},
+			{false, 0, []string{"Bounty of [ES_Tip] MOST WANTED Lv 2 was claimed"}},
 		} {
 			rt, _, killer, victim := newPvpPair(t)
 			rt.MostWanted, rt.Announce.MostWanted = true, on
 			dressForJob(rt, victim, 9303, "ITEM_CH_M_TRADE_TRADER_04", 1)
 			victim.Job.Alias = "ES_Tip"
-			victim.MostWanted = &domain.MostWanted{Streak: 25}
+			victim.MostWanted = &domain.MostWanted{Streak: 10}
 			kind := pk.DeathPlayer
 			if tc.dressed {
 				dressForJob(rt, killer, 9302, "ITEM_CH_M_TRADE_THIEF_04", 2)

@@ -5,7 +5,7 @@ fortress_roster.go - the fortress world's structure roster (0x3887 0x0F)
 
 Every player in a fortress world hears which structure stands on each event
 zone, with its hit points and state; the v1.150 client keeps one record per
-zone from it for the battle aide's fortress map (76C870 case 0xF). The
+zone from it for the battle aide's fortress map (client 76C870 case 0xF). The
 reference server's roster writer sends it three ways: to a player entering
 a siege world, with the rest of its world-entry state; to the whole world
 on the thirty-second siege tick; and to the whole world after a database
@@ -19,8 +19,6 @@ package action
 import (
 	"sort"
 
-	"opensro.online/server/internal/domain"
-	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/siege"
 	"opensro.online/server/internal/game/world/instance"
@@ -114,26 +112,18 @@ func (rt *Runtime) advanceFortressRosters(nowMs int64) {
 
 /*
 ================
-FortressRosterFrames
+fortressRosterFramesFor
 
 The roster a player entering a fortress world starts from, sent with the
-rest of the world-entry state; nothing outside one.
+rest of the world-entry state, with the division lock held; nothing
+outside one.
 ================
 */
-func (rt *Runtime) FortressRosterFrames(division string, c *enterworld.Character) []wire.Frame {
+func (rt *Runtime) fortressRosterFramesFor(division string, entrant fortressEntrant) []wire.Frame {
 	if rt.Fortresses == nil || rt.Monsters == nil {
 		return nil
 	}
-	unlock := rt.lockDivision(division)
-	defer unlock()
-	snapshot := rt.characterSnapshot(division, c)
-	if snapshot == nil {
-		return nil
-	}
-	definition, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(snapshot)).Definition())
-	if !ok {
-		return nil
-	}
+	definition := entrant.world
 	fortressID, ok := rt.Fortresses.ForWorld(definition)
 	if !ok {
 		return nil

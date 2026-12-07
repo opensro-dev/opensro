@@ -29,23 +29,34 @@ type PlaneFeatures struct {
 	// QuestMonsterSpawns: a quest's summoned guardian or lure. Inference:
 	// the three quest guardians appear at field positions, and the port
 	// places them with the outdoor nest placement (radius sample, then
-	// the sector-grid region clamp), which has no cave-floor form.
+	// the sector-grid region clamp), which has no cave-floor form. A
+	// spawn at a named point samples nothing and is taken on either
+	// plane (QuestMonsterSpawn.atNamedPoint).
 	QuestMonsterSpawns bool
 	// CaravanBandits: the ambush around a trade vehicle. Inference: the
 	// trade routes run over open terrain and a caravan never enters a cave,
 	// and the bandits are placed around the vehicle by the same outdoor
 	// nest placement.
 	CaravanBandits bool
+	// CaravanAgents: the port-only AI caravans (SRO_AI_CARAVANS) travel
+	// this plane, so a player standing on it can see one. Inference as for
+	// CaravanBandits: the trade routes run over open terrain and never
+	// enter a cave, so a player in one observes no caravan.
+	CaravanAgents bool
 	// UniqueReturnAnchors: a unique's field nest as a reverse return
 	// scroll destination (port-only, action/reversemap.go). Field nests
 	// only: a return point must be one the scroll can land on in the open
 	// world.
 	UniqueReturnAnchors bool
-	// Dormancy: an empty region's settled population sleeps (port-only,
-	// monster_dormancy.go). Inference: a cave floor is one region id for
-	// the whole floor, so region emptiness says nothing about the part of
-	// the floor a player stands in; caves stay awake.
+	// Dormancy: a settled population no player is near sleeps (port-only,
+	// monster_dormancy.go). Outdoors the unit is the region; a cave floor
+	// is one region id for the whole dungeon, so there it is the native
+	// message block, and a cave without an installed grid stays awake.
 	Dormancy bool
+	// DormancyByBlock: the plane sleeps and wakes by message block
+	// (worldgeom.InterestBlockAt) instead of by region, because one region
+	// id spans the whole cave floor (monster_dormancy.go).
+	DormancyByBlock bool
 	// SpawnTerrainLift: the enter-world repair that raises a spawn onto
 	// the terrain heightfield (enterworld.LiftSpawnAboveTerrain). The
 	// heightfield describes outdoor terrain only; a cave spawn stands
@@ -69,22 +80,35 @@ type PlaneFeatures struct {
 	// port gap kept as it is here; turning it on is a behaviour change for
 	// its own PR (#1764).
 	HelpCallSight bool
+	// MonsterSummonScrolls: a scroll that calls one monster beside its
+	// user (action/monstersummonscroll.go). Native: the reference
+	// server's expendable handler refuses every such scroll in a dungeon
+	// region except the anti-bot stone, with the client's
+	// UIIT_MSG_COS_CREATE_DUNGEON; the stone row opts out of this field.
+	MonsterSummonScrolls bool
+	// SummonFlowerFields: a Magic POP summon flower's standing field
+	// (action/summonflower.go). Inference from the v1.696 tooltip, which
+	// refuses the flower in the Secret Tomb and the Temple of
+	// Destruction: the field is an outdoor feature. Port-only, not
+	// native (v1.150 has neither the item nor the field).
+	SummonFlowerFields bool
 }
 
 /*
 ================
 featuresFor
 
-The features of a plane of this kind: every one outdoors, none of these
+The features of a plane of this kind: every one outdoors, only dormancy
 in a cave.
 ================
 */
 func featuresFor(kind PlaneKind) PlaneFeatures {
 	if kind == PlaneCave {
-		return PlaneFeatures{}
+		return PlaneFeatures{Dormancy: true, DormancyByBlock: true}
 	}
-	return PlaneFeatures{QuestMonsterSpawns: true, CaravanBandits: true, UniqueReturnAnchors: true, Dormancy: true,
-		SpawnTerrainLift: true, SpawnStrandedRescue: true, QuestGatherAreas: true, HelpCallSight: true}
+	return PlaneFeatures{QuestMonsterSpawns: true, CaravanBandits: true, CaravanAgents: true, UniqueReturnAnchors: true, Dormancy: true,
+		SpawnTerrainLift: true, SpawnStrandedRescue: true, QuestGatherAreas: true, HelpCallSight: true,
+		MonsterSummonScrolls: true, SummonFlowerFields: true}
 }
 
 /*

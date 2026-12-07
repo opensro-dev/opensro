@@ -6,15 +6,20 @@ copyWaterImages.mjs - native asset compilation
 ===========================================================================
 */
 import { claimPublicFile } from "../../shared/publicationLedger.mjs";
-import { copyIntoPublicTree } from "../../shared/publicWrite.mjs";
-import { runPython } from "../../shared/pythonRun.mjs";
+import { publishClientImage } from "../../shared/clientImages.mjs";
+import { gameImagePng } from "../../textures/gameImages.mjs";
+import { runDeclaredPython } from "../../shared/declaredPython.mjs";
 import { rebuildRoot } from "../paths.mjs";
-import { copyFile, mkdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { toPublicImagePath } from "../../shared/assetPaths.mjs";
 import { WATER_NORMAL_FRAME_COUNT } from "../constants.mjs";
-import { exists } from "../io.mjs";
-import { imagePublicRoot, imageSourceRoot } from "../paths.mjs";
+import { imagePublicRoot } from "../paths.mjs";
+
+// The bump map retail derives the reflection DuDv from (0x87E020).
+const WATER_BUMP_SOURCE = "Map/skybox/waterbump3.ddj";
+// The reflection bump the build draws from it: a PNG (drawn, not archive art).
+const WATER_BUMP_PUBLIC_PATH = "/assets/images/Map_extracted/water/reflection-bump.png";
 
 /*
 ================
@@ -23,7 +28,7 @@ resolveWaterTextures
 */
 export function resolveWaterTextures() {
 	return {
-		reflectionBumpPublicPath: waterImagePublicPath( "reflection-bump.ddj" ),
+		reflectionBumpPublicPath: WATER_BUMP_PUBLIC_PATH,
 		normalFramePublicPaths: Array.from(
 			{ length: WATER_NORMAL_FRAME_COUNT },
 			( _, index ) => waterImagePublicPath( `water1${String( index + 1 ).padStart( 2, "0" )}.ddj` )
@@ -39,13 +44,14 @@ copyReferencedWaterImages
 ================
 */
 export async function copyReferencedWaterImages( waterTextures ) {
-	const bumpTarget = path.join( imagePublicRoot, "Map_extracted", "water", "reflection-bump.png" );
+	const bumpTarget = path.join( imagePublicRoot, WATER_BUMP_PUBLIC_PATH.slice( "/assets/images/".length ) );
 	await mkdir( path.dirname( bumpTarget ), { recursive: true } );
-	await runPython( [
-		path.join( rebuildRoot, "scripts/build/world/assets/water_bump.py" ),
-		path.join( imageSourceRoot, "Map_extracted", "skybox", "waterbump3.png" ),
-		bumpTarget
-	], { task: "native water bump conversion" } );
+	// The script reads the bump source's PNG on stdin; the game tree noted the read.
+	await runDeclaredPython(
+		[ path.join( rebuildRoot, "scripts/build/world/assets/water_bump.py" ), "-", bumpTarget ],
+		{ task: "native water bump conversion", input: await gameImagePng( WATER_BUMP_SOURCE ) },
+		{ reads: [] }
+	);
 	// The Python step writes the bump map; this step owns it.
 	claimPublicFile( bumpTarget );
 	const publicPaths = [
@@ -55,15 +61,7 @@ export async function copyReferencedWaterImages( waterTextures ) {
 	];
 
 	for ( const publicPath of publicPaths ) {
-		const pngFileName = publicPath.split( "/" ).at( -1 );
-		const source = path.join( imageSourceRoot, "Map_extracted", "water", pngFileName );
-		const target = path.join( imagePublicRoot, "Map_extracted", "water", pngFileName );
-
-		if ( !(await exists( source )) ) {
-			throw new Error( `Missing converted water texture ${source}; run the DDJ image conversion first.` );
-		}
-
-		await copyIntoPublicTree( source, target );
+		await publishClientImage( publicPath );
 	}
 }
 

@@ -30,8 +30,9 @@ const maxQuestWireRecords = 255
 Runtime
 
 Owns definition lookups and quest mutations. Completion pays rewards and
-appends history; abandonment removes only the active record. Client 75C1D0
-shares their presentation branch, but persistence preserves the distinction.
+appends history; abandonment removes only the active record.
+CPSMission_OnNetProcessInLog0x31ED shares their presentation branch, but
+persistence preserves the distinction.
 ================
 */
 type Runtime struct {
@@ -43,20 +44,29 @@ type Runtime struct {
 	SpawnQuestMonster func(c *enterworld.Character, request simulation.QuestMonsterSpawn) bool
 	CaptureRoll       func() (uint32, error)
 	CalendarNow       func() calendar.Value
-	calendarMu        sync.Mutex
-	periodStarts      map[uint32]uint32
-	calendarHour      uint8
-	calendarNextMs    int64
-	PlanInventory     func(*enterworld.Character, []inventory.ItemAmount, []inventory.ItemAmount) ([]enterworld.InventoryRow, []wire.Frame, error)
-	deps              Dependencies
-	Defs              *Definitions
+	// DailyNow is the real calendar day (packed YYYYMMDD) the daily
+	// quest reset reads; nil reads the server's day (daily.go).
+	DailyNow       func() uint32
+	calendarMu     sync.Mutex
+	periodStarts   map[uint32]uint32
+	calendarHour   uint8
+	calendarNextMs int64
+	PlanInventory  func(*enterworld.Character, []inventory.ItemAmount, []inventory.ItemAmount) ([]enterworld.InventoryRow, []wire.Frame, error)
+	// RewardRoom reports whether a completion's grants fit once its
+	// removals leave the bag (empty places only): the finisher
+	// talk's room test beside PlanInventory's transaction. Nil
+	// never tests, so the talk always offers completion.
+	RewardRoom func(*enterworld.Character, []inventory.ItemAmount, []inventory.ItemAmount) bool
+	deps       Dependencies
+	Defs       *Definitions
 	// ApplyExperience is the progression updater used inside the
 	// quest-reward authority transaction. It opens no door itself, allowing
 	// quest completion, gold, and experience to commit atomically.
 	ApplyExperience func(character *enterworld.Character, expDelta, skillExpDelta int64, sourceGid uint32) ([]wire.Frame, bool)
-	// InstantInventoryExpansion presents quest bag slots at the turn-in
-	// (port-only, not native; instant_expansion.go).
-	InstantInventoryExpansion bool
+	// ApplySkillPoints is the progression updater that pays a
+	// definition's direct skill-point reward inside the same
+	// transaction (the Forgotten World RS quests).
+	ApplySkillPoints func(character *enterworld.Character, skillPoints int64) ([]wire.Frame, bool)
 	// instanceHandlers is the instanced-world handler registry
 	// (instance_handlers.go), keyed by instance definition.
 	instanceHandlers instanceHandlerTable
@@ -70,20 +80,65 @@ type Runtime struct {
 	// InstanceReturn returns one character to its transfer anchor and
 	// InstanceClose ends a layer; PushCharacterFrames delivers frames
 	// to one character by name; NowMs is the runtime clock.
-	InstanceInvite      func(leader *enterworld.Character, call InstanceInviteCall) InstanceInviteOutcome
-	InstancePartyFacts  func(c *enterworld.Character) InstancePartyFacts
-	InstanceReturn      func(c *enterworld.Character) bool
-	InstanceClose       func(lease instance.Lease)
+	InstanceInvite     func(leader *enterworld.Character, call InstanceInviteCall) InstanceInviteOutcome
+	InstancePartyFacts func(c *enterworld.Character) InstancePartyFacts
+	InstanceReturn     func(c *enterworld.Character) bool
+	InstanceClose      func(lease instance.Lease)
+	// InSharingParty answers whether the character stands in a party
+	// sharing both experience and items - the auto-share pair a party
+	// quest (DivideType 1) requires to be offered, to start and to
+	// count. The action lane owns parties; the composition root wires
+	// it to the kill fan-out's own share test, which reads the party
+	// registry without the division lock, so the kill and drop credit
+	// doors (running inside character doors) may ask it too. Nil in
+	// detached tests - and a party quest then starts for nobody and
+	// counts for nobody.
+	InSharingParty func(c *enterworld.Character) bool
+	// InNpcConversation answers whether the character has an NPC
+	// conversation open: an NPC selected for talk, or a live dialog
+	// choice within one. The action lane owns selection and dialog
+	// state; the composition root wires it there. Its stores lock
+	// themselves, so the give-up door (running inside the character
+	// door) may ask it without the division lock. Nil in detached
+	// tests - and no conversation then blocks a give-up.
+	InNpcConversation func(c *enterworld.Character) bool
+	// SpawnExitGate raises a quest instance's exit gate beside the point
+	// its boss fell, and RemoveExitGates takes a world's gates down when
+	// its layer closes (action/questgate.go). Nil raises nothing.
+	SpawnExitGate       func(world instance.ID, fell simulation.Spawn) bool
+	RemoveExitGates     func(world instance.ID)
 	PushCharacterFrames func(name string, frames []wire.Frame)
 	NowMs               func() int64
 	// rahid6 is the Rahid 6 programme's state (rahid6.go).
 	rahid6 rahid6Programme
+	// generalorder4 is the Removing the Danger programme's state
+	// (generalorder4_layer.go).
+	generalorder4 generalOrder4Programme
+	// baekryoung10 is the White Snake programme's state
+	// (baekryoung10_layer.go).
+	baekryoung10 baekryoung10Programme
 	// easteu21 is the EASTEU 21 programme's state (easteu21.go).
 	easteu21 easteu21Programme
 	// ivy3 is the IVY 3 programme's state (ivy3.go).
 	ivy3 ivy3Programme
 	// goria7 is the GORIA 7 programme's state (goria7.go).
 	goria7 goria7Programme
+	// hwan is the Blue Berserk arenas' state (hwan_arena.go).
+	hwan hwanProgramme
+	// HwanLevelFrames builds the frames that announce a raised Blue Berserk
+	// level (port-only, not native); the composition root wires it to the
+	// action lane, which knows the character's world identity. Nil in
+	// detached tests: the level still rises, nothing is announced.
+	HwanLevelFrames func(c *enterworld.Character) []wire.Frame
+	// SelectedMonster answers the codename and position of the monster the
+	// character has selected (the Mountain Essence acts on it); the composition
+	// root wires it to the action lane. Nil refuses the tool.
+	SelectedMonster func(c *enterworld.Character) (string, simulation.Spawn, bool)
+	// hwanGM holds the levels /SETBERSERK set (hwan_level.go).
+	hwanGM hwanOverrides
+	// Hwan holds the operator knobs of the Blue Berserk quests (hwanknobs.go).
+	// The zero value is the original behaviour.
+	Hwan HwanKnobs
 }
 
 /*
@@ -110,6 +165,7 @@ func NewRuntime(
 	deps Dependencies,
 	defs *Definitions,
 	applyExperience func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool),
+	applySkillPoints func(*enterworld.Character, int64) ([]wire.Frame, bool),
 ) (*Runtime, error) {
 	if defs == nil {
 		return nil, fmt.Errorf("quest runtime: nil definitions")
@@ -126,7 +182,19 @@ func NewRuntime(
 			}
 		}
 	}
-	rt := &Runtime{deps: deps, Defs: defs, ApplyExperience: applyExperience, CalendarNow: calendar.Current, periodStarts: make(map[uint32]uint32)}
+	if applySkillPoints == nil {
+		for _, def := range defs.All() {
+			for _, stage := range def.Stages {
+				if stage.RewardSkillPoints > 0 {
+					return nil, fmt.Errorf("quest %s stage requires skill-point granter", def.Codename)
+				}
+			}
+			if def.RewardSkillPoints > 0 {
+				return nil, fmt.Errorf("quest runtime: definition %s pays %d skill points but no skill-point granter is wired (progression SkillPointsUpdater)", def.Codename, def.RewardSkillPoints)
+			}
+		}
+	}
+	rt := &Runtime{deps: deps, Defs: defs, ApplyExperience: applyExperience, ApplySkillPoints: applySkillPoints, CalendarNow: calendar.Current, DailyNow: realToday, periodStarts: make(map[uint32]uint32)}
 	for _, def := range defs.All() {
 		rt.periodStarts[def.RefID] = def.PeriodStartLimit
 	}
@@ -147,7 +215,7 @@ func BuildActiveQuestRecord(def *Definition, progress uint32) enterworld.ActiveQ
 		def, _ = definitionAtStage(def, 0)
 	}
 	if def.Objective == ObjectiveParallel {
-		record := enterworld.ActiveQuestRecord{RefID: def.RefID, Stage: def.stageIndex, U08: repeatTitleByte(def, 0), Flags: 0x08 | 0x10, U10: def.KindByte}
+		record := enterworld.ActiveQuestRecord{RefID: def.RefID, Stage: def.stageIndex, U08: repeatTitleByte(def, 0), Flags: 0x08 | 0x10, U10: def.windowKindByte()}
 		for i := 0; i < missionCount(def); i++ {
 			record.Contents = append(record.Contents, BuildActiveQuestRecord(missionDefinition(def, i), 0).Contents...)
 		}
@@ -159,13 +227,21 @@ func BuildActiveQuestRecord(def *Definition, progress uint32) enterworld.ActiveQ
 		Description: def.ContentsSymbol,
 	}
 	switch def.Objective {
-	case ObjectiveCollect, ObjectiveKill:
-		if progress > objectiveRequired(def) {
+	case ObjectiveCollect, ObjectiveKill, ObjectiveCollectionTheme:
+		// A kill counter and a Collection Book theme's registered count
+		// stop at the objective; a collect count is the raw balance
+		// (heldCollectCount).
+		if def.Objective != ObjectiveCollect && progress > objectiveRequired(def) {
 			progress = objectiveRequired(def)
 		}
 		if progress >= objectiveRequired(def) {
-			node.Kind = 0
 			node.CompletionReached = true
+			// The heart counter stays in progress at any count: the
+			// reference server's resuscitation quest always reports its
+			// hearts as in progress, so every pickup shows its notice.
+			if def.Codename != resuscitationQuest {
+				node.Kind = 0
+			}
 		}
 		node.ObjectiveValues = []uint32{progress}
 	default:
@@ -176,7 +252,7 @@ func BuildActiveQuestRecord(def *Definition, progress uint32) enterworld.ActiveQ
 		Stage:    def.stageIndex,
 		U08:      repeatTitleByte(def, 0),
 		Flags:    0x08 | 0x10,
-		U10:      def.KindByte,
+		U10:      def.windowKindByte(),
 		Contents: []enterworld.ActiveQuestContentsNode{node},
 	}
 }
@@ -228,7 +304,7 @@ func objectiveMet(c *enterworld.Character, def *Definition, record enterworld.Ac
 	if _, capture := captureRuleForQuest(def.Codename); capture && record.RemainingMinutes == 0 {
 		return false
 	}
-	if def.TimeLimitMinutes > 0 && record.RemainingMinutes == 0 {
+	if def.TimeLimitSeconds > 0 && timedSecondsLeft(record) == 0 {
 		return false
 	}
 	switch def.Objective {
@@ -254,6 +330,10 @@ func objectiveMet(c *enterworld.Character, def *Definition, record enterworld.Ac
 		return heldCollectCount(c, def) >= def.CollectCount
 	case ObjectiveKill:
 		return recordProgress(record) >= def.KillCount
+	case ObjectiveCollectionTheme:
+		// The native talisman mission's check: registered count ==
+		// CompleteNum (CMissionTalismanCollection::Check).
+		return collectionThemeAccomplished(c, def)
 	default:
 		return false
 	}
@@ -263,7 +343,9 @@ func objectiveMet(c *enterworld.Character, def *Definition, record enterworld.Ac
 ================
 heldCollectCount
 
-Return progress saturated at the objective count, not the raw item balance.
+Return the raw item balance, as the reference server's gather mission
+reports it: it sends the held count to the journal unclamped, so 28 held
+items show "(28)". Completion compares it against the objective count.
 Callers hold the character door while reading mutable inventory rows.
 ================
 */
@@ -283,8 +365,8 @@ func heldCollectCount(character *enterworld.Character, def *Definition) uint32 {
 	if held < 0 {
 		return 0
 	}
-	if held > int64(def.CollectCount) {
-		return def.CollectCount
+	if held > math.MaxUint32 {
+		return math.MaxUint32
 	}
 	return uint32(held)
 }
@@ -301,6 +383,32 @@ func recordProgress(record enterworld.ActiveQuestRecord) uint32 {
 		return 0
 	}
 	return record.Contents[0].ObjectiveValues[0]
+}
+
+/*
+================
+inSharingParty
+
+Whether the character stands in a party sharing experience and
+items, through the wired probe; an unwired runtime answers no, so a
+party quest's offer and counting stay shut rather than open.
+================
+*/
+func (rt *Runtime) inSharingParty(character *enterworld.Character) bool {
+	return rt.InSharingParty != nil && rt.InSharingParty(character)
+}
+
+/*
+================
+inNpcConversation
+
+Whether the character has an NPC conversation open, through the
+wired probe; an unwired runtime answers no, so a detached give-up
+keeps its standing behaviour.
+================
+*/
+func (rt *Runtime) inNpcConversation(character *enterworld.Character) bool {
+	return rt.InNpcConversation != nil && rt.InNpcConversation(character)
 }
 
 /*
@@ -343,18 +451,32 @@ func (rt *Runtime) StartQuest(character *enterworld.Character, codename string) 
 			refusal = fmt.Errorf("quest start: %s (id %d) is already active", codename, def.RefID)
 			return false
 		}
+		// Natively an offer's Accept row becomes SN_TALK_COMMON_MAXQUEST
+		// at 33 quests under way, so no 34th can start; the door refuses
+		// a forged acceptance the talk never offered.
+		if len(character.ActiveQuests) >= enterworld.MaxActiveQuests {
+			refusal = fmt.Errorf("quest start: active quest limit reached")
+			return false
+		}
 		// The native login sections carry u8 counts. Never accept a record
 		// which would disappear behind the login composer's 255-row boundary.
 		if len(character.ActiveQuests) >= maxQuestWireRecords {
 			refusal = fmt.Errorf("quest start: active quest wire capacity reached")
 			return false
 		}
-		if !canAcceptAgain(character, def) {
+		if !rt.canAcceptAgain(character, def) {
 			refusal = fmt.Errorf("quest start: %s (id %d) is already completed", codename, def.RefID)
 			return false
 		}
 		if !prerequisitesMet(character, def) {
 			refusal = fmt.Errorf("quest start: %s prerequisites are incomplete", codename)
+			return false
+		}
+		// A party quest (DivideType 1) starts only in a party sharing
+		// experience and items, the native divide type's party test at
+		// the offer; the giver holds the same gate in OptionsForNpc.
+		if def.StartParty() && !rt.inSharingParty(character) {
+			refusal = fmt.Errorf("quest start: %s requires a party sharing experience and items", codename)
 			return false
 		}
 		level := int64(1)
@@ -370,12 +492,15 @@ func (rt *Runtime) StartQuest(character *enterworld.Character, codename string) 
 		acceptanceItems = append(acceptanceItems, rahid6AcceptanceItems(def)...)
 		acceptanceItems = append(acceptanceItems, easteu21AcceptanceItems(def)...)
 		acceptanceItems = append(acceptanceItems, ivy3AcceptanceItems(def)...)
+		acceptanceItems = append(acceptanceItems, specAcceptanceGrants(def)...)
+		acceptanceItems = append(acceptanceItems, baekryoung12AcceptanceItems(def)...)
 		supply, suppliesTraps := captureSupplyForQuest(def.Codename)
 		suppliesTraps = suppliesTraps && !supply.afterCompletion
 		if suppliesTraps {
 			acceptanceItems = append(acceptanceItems, inventory.ItemAmount{Codename: supply.item, Count: uint32(supply.count)})
 		}
-		// 897680 takes what it consumes before it grants the delivery, in the
+		// The server's POTION_4 start talk takes what it consumes before it
+		// grants the delivery, in the
 		// same inventory transaction here.
 		acceptanceTaken := acceptanceConsumption(character, def)
 		if len(acceptanceItems) > 0 || len(acceptanceTaken) > 0 {
@@ -391,17 +516,24 @@ func (rt *Runtime) StartQuest(character *enterworld.Character, codename string) 
 			character.MissionInventory = rows
 			inventoryFrames = frames
 		}
-		// 8B2420 grants Cerberus's first scissors without stamping the day:
+		// The server's Cerberus talk grants the first scissors without stamping
+		// the day:
 		// only a refill spends it.
 		if suppliesTraps && !supply.spendAtGrant {
-			setCaptureSupply(character, def.RefID, rt.CalendarNow().Day, false)
+			rt.stampSupplyDay(character, def.RefID)
 		}
 		progress := uint32(0)
-		if def.Objective == ObjectiveCollect {
+		switch def.Objective {
+		case ObjectiveCollect:
 			// A collect quest accepted while the character already
 			// holds objective items starts at the held count (the
 			// recompute-from-inventory rule the action hook keeps).
 			progress = heldCollectCount(character, def)
+		case ObjectiveCollectionTheme:
+			// The native setup and enter-world paths re-check every mission,
+			// so a theme finished before the acceptance stands complete at
+			// once (the theme-reward quest finding, claim 3.4).
+			progress = collectionThemeRegistered(character, def)
 		}
 		record = BuildActiveQuestRecord(def, progress)
 		if def.Codename == easteu21QuestCodename {
@@ -418,9 +550,9 @@ func (rt *Runtime) StartQuest(character *enterworld.Character, codename string) 
 				record.Flags |= 4
 			}
 		}
-		if def.TimeLimitMinutes > 0 {
-			record.RemainingMinutes = def.TimeLimitMinutes
-			record.Progress = packQuestMinutes(uint16(record.RemainingMinutes))
+		if def.TimeLimitSeconds > 0 {
+			record.RemainingSeconds = def.TimeLimitSeconds
+			record.Progress = packQuestMinutes(record.RemainingSeconds / secondsPerMinute)
 			record.Flags |= 4
 		}
 		record, _ = refreshMissions(character, def, record, "", 0)
@@ -465,12 +597,56 @@ type NpcOption struct {
 	Branches                                 []NpcBranch
 	Informational                            bool
 	// SideTalk rows speak PromptSymbol and record it as heard through
-	// AdvanceNpcQuest (89FDA0's pending bit).
+	// AdvanceNpcQuest (the server Rahid 4 dialogue talk's pending bit).
 	SideTalk bool
 	Complete bool
 	// AcceptRowSymbol, on an offer, is its one reply row, which accepts
 	// (QuestSpec.OfferAcceptRowSymbol).
 	AcceptRowSymbol string
+}
+
+/*
+================
+completionOption
+
+The finisher-talk row for a quest whose goals are met: the
+completion row as built, or the quest's own inventory-full line in
+its place when the reward has no room once the hand-in's removals
+are out - the native talk tests the reward's room before it may
+say 'done', so a full bag is told at the talk's start, not refused
+at the hand-in. A quest carrying no inventory-full line keeps its
+completion row whatever the room.
+================
+*/
+func (rt *Runtime) completionOption(character *enterworld.Character, done NpcOption, def *Definition, record enterworld.ActiveQuestRecord) NpcOption {
+	full := rewardFullDefinition(def)
+	if full.InventoryFullSymbol == "" || rt.rewardFitsAfterHandIn(character, def, record) {
+		return done
+	}
+	return NpcOption{Codename: done.Codename, TitleSymbol: done.TitleSymbol, PromptSymbol: full.InventoryFullSymbol, Informational: true}
+}
+
+/*
+================
+rewardFitsAfterHandIn
+
+Whether a completion's reward fits once its removals leave the
+bag, tested for the finisher's talk: the same movement the reward
+transaction runs (rewardInventoryChange), judged by the room test
+(RewardRoom). A completion moving no items, an untestable one and
+one with no room tester wired all fit - only a proven full bag
+holds the talk back.
+================
+*/
+func (rt *Runtime) rewardFitsAfterHandIn(character *enterworld.Character, def *Definition, record enterworld.ActiveQuestRecord) bool {
+	if rt.RewardRoom == nil || (len(def.RewardItems) == 0 && !collectsItems(def) && len(def.ClearOnEnd) == 0) {
+		return true
+	}
+	consume, grants, err := rewardInventoryChange(character, def, record, nil, false)
+	if err != nil {
+		return true
+	}
+	return rt.RewardRoom(character, consume, grants)
 }
 
 /*
@@ -489,6 +665,9 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 	if character.Level != nil {
 		level = *character.Level
 	}
+	// A party quest (DivideType 1) is offered only in a party sharing
+	// experience and items; without one the giver offers nothing.
+	sharingParty := rt.inSharingParty(character)
 	var completes, offers []NpcOption
 	for _, def := range rt.Defs.All() {
 		if def.StartNpcCodename == "" || (def.CountryByte != 3 && int(def.CountryByte) != country) {
@@ -511,7 +690,8 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				continue
 			}
 			if stageObjectiveMet(character, current, record) {
-				completes = append(completes, NpcOption{Codename: stageToken(def.Codename, record.Stage), TitleSymbol: def.TitleSymbol, PromptSymbol: current.CompletePromptSymbol, Pages: current.TalkPages, Complete: true})
+				done := NpcOption{Codename: stageToken(def.Codename, record.Stage), TitleSymbol: def.TitleSymbol, PromptSymbol: current.CompletePromptSymbol, Pages: current.TalkPages, Complete: true}
+				completes = append(completes, rt.completionOption(character, done, current, record))
 			} else if current.NotAchievedSymbol != "" {
 				// The stage's own BASIC_MENUSTRING_NOT_ACHIEVED line, as an
 				// unstaged quest shows its own below.
@@ -532,15 +712,17 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				continue
 			}
 		}
-		if active && rewardNpcMatches(def, npcCodename) && (def.Objective == ObjectiveTalk || objectiveMet(character, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)])) {
+		if active && rewardNpcMatches(def, npcCodename) && (def.Objective == ObjectiveTalk || objectiveMet(character, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)])) && rt.baekryoung10TalkReady(character, def) {
 			if len(def.RewardChoices) > 0 {
-				completes = append(completes, rewardChoiceOptions(def, country)...)
+				// A selection quest claims in the reward window, never
+				// at the NPC (the later client's CIFQuestReward).
 				continue
 			}
-			completes = append(completes, NpcOption{
+			done := NpcOption{
 				Codename: def.Codename, TitleSymbol: def.TitleSymbol,
 				PromptSymbol: def.CompletePromptSymbol, Pages: def.TalkPages, Complete: true,
-			})
+			}
+			completes = append(completes, rt.completionOption(character, done, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)]))
 			continue
 		}
 		if !active {
@@ -553,11 +735,19 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				continue
 			}
 		}
+		// A daily quest spent for today answers with its count-limit line
+		// in the offer's place (daily.go owns the reset behind it).
+		if !active && rt.dailySpentToday(character, def) && def.CountLimitSymbol != "" && questNpcMatches(def, def.StartNpcCodename, npcCodename) {
+			completes = append(completes, NpcOption{
+				Codename: def.Codename, TitleSymbol: def.TitleSymbol,
+				PromptSymbol: def.CountLimitSymbol, Informational: true,
+			})
+		}
 		// The level gates taking a quest, never reporting one already taken:
 		// a character that lost a level keeps its turn-in (as MarkerStates).
-		if !active && admissionLevel(def) <= level && canAcceptAgain(character, def) && prerequisitesMet(character, def) && rt.calendarAvailable(def, false) && questNpcMatches(def, def.StartNpcCodename, npcCodename) {
+		if !active && admissionLevel(def) <= level && rt.canAcceptAgain(character, def) && prerequisitesMet(character, def) && rt.calendarAvailable(def, false) && (!def.StartParty() || sharingParty) && questNpcMatches(def, def.StartNpcCodename, npcCodename) {
 			prompt, accept, row := def.OfferPromptSymbol, def.AcceptResponseSymbol, def.OfferAcceptRowSymbol
-			// Native 9206ec..92073f: DifferentString only selects the
+			// The server's configured-event dispatch: DifferentString only selects the
 			// after-one-clear offer when the persisted completion count > 0.
 			if def.RepeatOfferPromptSymbol != "" && completionCount(character, def.RefID) > 0 {
 				prompt = def.RepeatOfferPromptSymbol
@@ -580,6 +770,14 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				completes = append(completes, travel)
 				continue
 			}
+			if travel, offered := rt.generalOrder4TravelOption(character, def, npcCodename); offered {
+				completes = append(completes, travel)
+				continue
+			}
+			if travel, offered := rt.baekryoung10TravelOption(character, def, npcCodename); offered {
+				completes = append(completes, travel)
+				continue
+			}
 			if grant, offered := rt.easteu21GrantOption(character, def, npcCodename); offered {
 				completes = append(completes, grant)
 				continue
@@ -589,6 +787,10 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				continue
 			}
 			if entry, offered := rt.goria7EntryOption(character, def, npcCodename); offered {
+				completes = append(completes, entry)
+				continue
+			}
+			if entry, offered := rt.hwanEntryOption(character, def, npcCodename); offered {
 				completes = append(completes, entry)
 				continue
 			}
@@ -644,32 +846,60 @@ func (rt *Runtime) CompleteTalkQuest(character *enterworld.Character, codename s
 
 /*
 ================
+rewardRefusal
+
+The reward answer a refused selection carries: [2, reason] in the
+native acknowledgement grammar (decodeQuestAcknowledgement), with the
+v1.188 server's reasons (rewardRefusalUnknown / rewardRefusalCount).
+Unmapped failures stay handler errors; the hub answers those [2, 0].
+================
+*/
+func rewardRefusal(reason uint8) OpResult {
+	return OpResult{Frames: []wire.Frame{{Opcode: 0xb29a, Payload: []byte{2, reason}}}}
+}
+
+/*
+================
 HandleRewardSelect
 
-Only kind-2 quests admit the native reward-window request. Acknowledge after
-the reward transaction so failed or replayed requests cannot signal success.
+The reward-window request: kind-2 quests, and selection quests with
+their pick (wire.go). A selection quest without a pick, or a pick the
+row refuses, answers the native refusal and settles nothing.
+Acknowledge after the reward transaction so failed or replayed
+requests cannot signal success.
 ================
 */
 func (rt *Runtime) HandleRewardSelect(character *enterworld.Character, payload []byte) (OpResult, error) {
-	refID, err := DecodeQuestRefRequest(payload)
+	refID, picks, err := DecodeQuestRewardRequest(payload)
 	if err != nil {
 		return OpResult{}, err
 	}
 	def, ok := rt.Defs.ByRefID(refID)
 	if !ok {
-		return OpResult{}, fmt.Errorf("quest reward: id %d has no loaded definition", refID)
+		return rewardRefusal(rewardRefusalUnknown), nil
 	}
-	if def.KindByte != 2 {
-		return OpResult{}, fmt.Errorf("quest reward: %s (id %d) is kind %d - only kind 2 opens the reward window (sub_5c26e0)", def.Codename, refID, def.KindByte)
+	if def.KindByte != 2 && len(def.RewardChoices) == 0 {
+		return OpResult{}, fmt.Errorf("quest reward: %s (id %d) is kind %d - only kind 2 and selection quests open the reward window", def.Codename, refID, def.KindByte)
+	}
+	var choices []int
+	if len(def.RewardChoices) > 0 {
+		resolved, reason, ok := resolveRewardPicks(def, enterworld.NativeCountryByte9C(character), picks)
+		if !ok {
+			return rewardRefusal(reason), nil
+		}
+		choices = resolved
+	} else if len(picks) > 0 {
+		return rewardRefusal(rewardRefusalCount), nil
 	}
 
-	result, err := rt.completeReward(character, def)
+	result, err := rt.completeRewardPicks(character, def, choices)
 	if err != nil {
 		return result, err
 	}
-	// 75C370 consumes successful B29A and triggers SND_QUEST. The
+	// CPSMission_OnQuestAcceptResponse0xB29A consumes successful B29A and
+	// triggers SND_QUEST. The
 	// journal delta alone cannot acknowledge the native reward operation.
-	ack := append([]byte{1}, payload...)
+	ack := wire.NewWriter(5).U8(1).U32(refID).Payload()
 	result.Frames = append(result.Frames, wire.Frame{Opcode: 0xb29a, Payload: ack})
 	return result, nil
 }
@@ -694,19 +924,67 @@ and exchange quantities are rechecked inside the same character door.
 ================
 */
 func (rt *Runtime) completeRewardAt(character *enterworld.Character, def *Definition, expectedStage *uint16, npc string) (OpResult, error) {
-	return rt.completeRewardChoice(character, def, expectedStage, npc, noRewardChoice)
+	return rt.settleReward(character, def, expectedStage, npc, nil, false)
 }
 
 /*
 ================
-completeRewardChoice
+completeRewardPicks
 
-completeRewardAt with the picked reward choice (noRewardChoice for a quest
-without choices). A selection quest refuses any completion without one.
+completeReward with the reward window's picked choices (nil for a quest
+without choices). A selection quest refuses any completion without its
+SelectionCnt picks.
 ================
 */
-func (rt *Runtime) completeRewardChoice(character *enterworld.Character, def *Definition, expectedStage *uint16, npc string, choice int) (OpResult, error) {
-	return rt.settleReward(character, def, expectedStage, npc, choice, false)
+func (rt *Runtime) completeRewardPicks(character *enterworld.Character, def *Definition, picks []int) (OpResult, error) {
+	return rt.settleReward(character, def, nil, "", picks, false)
+}
+
+/*
+================
+rewardInventoryChange
+
+The item movement a completion runs: what the hand-in takes (the
+pay's own amounts - completionConsumption, so a gathering's surplus
+leaves and a received item hands in at its authored count - plus
+the cleanup of the quest's own tools) and what it pays, at the
+exchange count the character's holdings set. The reward
+transaction and the finisher talk's room test read this one
+computation, so the talk never promises room the hand-in will
+not find.
+================
+*/
+func rewardInventoryChange(character *enterworld.Character, def *Definition, record enterworld.ActiveQuestRecord, picks []int, force bool) (consume, grants []inventory.ItemAmount, err error) {
+	count, err := resuscitationExchangeCount(character, def)
+	if err != nil {
+		return nil, nil, err
+	}
+	consume = completionConsumption(character, def, count)
+	if waitingBranch(def, record) {
+		// The server Rahid 2 talk's waiting branch never needed the objective
+		// items:
+		// whatever was gathered leaves with the quest instead.
+		consume = consume[:0]
+		for _, item := range collectionConsumption(def) {
+			if held := captureItemCount(character, item.Codename); held > 0 {
+				consume = append(consume, inventory.ItemAmount{Codename: item.Codename, Count: held})
+			}
+		}
+	}
+	consume = append(consume, captureSupplyCleanup(character, def)...)
+	consume = append(consume, exchangeReturns(character, def)...)
+	consume = append(consume, questToolCleanup(character, def)...)
+	consume = append(consume, ivy3CompletionCleanup(character, def)...)
+	consume = append(consume, optionalMissionCleanup(character, def)...)
+	consume = append(consume, questItemCleanup(character, def, consume)...)
+	consume = append(consume, clearOnEndAmounts(character, def)...)
+	if force {
+		consume = clampToHeld(character, consume)
+	}
+	for _, r := range rewardItemsWithChoices(def, picks) {
+		grants = append(grants, inventory.ItemAmount{Codename: rewardItemForCharacter(character, r.ItemCodename), Count: r.Count * count})
+	}
+	return consume, grants, nil
 }
 
 /*
@@ -719,24 +997,35 @@ character holds, so every other rule (inventory room, experience, history,
 stage advance) still runs through the one owner.
 ================
 */
-func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition, expectedStage *uint16, npc string, choice int, force bool) (OpResult, error) {
+func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition, expectedStage *uint16, npc string, picks []int, force bool) (OpResult, error) {
 	refID := def.RefID
-	if force && choice == noRewardChoice {
-		choice = firstOfferedChoice(def, enterworld.NativeCountryByte9C(character))
+	if force && len(picks) == 0 {
+		picks = firstOfferedChoices(def, enterworld.NativeCountryByte9C(character))
 	}
-	if len(def.RewardChoices) > 0 && !rewardChoiceOffered(def, enterworld.NativeCountryByte9C(character), choice) {
-		return OpResult{}, fmt.Errorf("quest reward: %s needs one of its %d reward choices", def.Codename, len(def.RewardChoices))
+	if len(def.RewardChoices) > 0 {
+		if len(picks) != def.RewardSelectionCount {
+			return OpResult{}, fmt.Errorf("quest reward: %s needs %d of its %d reward choices, got %d picks", def.Codename, def.RewardSelectionCount, len(def.RewardChoices), len(picks))
+		}
+		seen := make(map[int]bool, len(picks))
+		for _, pick := range picks {
+			if seen[pick] || !rewardChoiceOffered(def, enterworld.NativeCountryByte9C(character), pick) {
+				return OpResult{}, fmt.Errorf("quest reward: %s needs %d of its %d reward choices", def.Codename, def.RewardSelectionCount, len(def.RewardChoices))
+			}
+			seen[pick] = true
+		}
 	}
-	if len(def.RewardChoices) == 0 && choice != noRewardChoice {
+	if len(def.RewardChoices) == 0 && len(picks) > 0 {
 		return OpResult{}, fmt.Errorf("quest reward: %s offers no reward choice", def.Codename)
 	}
-	if (len(def.RewardItems) != 0 || len(def.RewardChoices) != 0 || collectsItems(def)) && rt.PlanInventory == nil {
+	if (len(def.RewardItems) != 0 || len(def.RewardChoices) != 0 || collectsItems(def) || len(def.ClearOnEnd) != 0) && rt.PlanInventory == nil {
 		return OpResult{}, fmt.Errorf("quest reward: %s requires an item reward owner", def.Codename)
 	}
 	var refusal error
 	var goldFrame *wire.Frame
 	var capacityFrame *wire.Frame
+	var hwanFrames []wire.Frame
 	var experienceFrames []wire.Frame
+	var skillPointFrames []wire.Frame
 	var inventoryFrames []wire.Frame
 	var objectiveFrames []wire.Frame
 	var advanced *enterworld.ActiveQuestRecord
@@ -780,7 +1069,8 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 		if force {
 			turnInGold = 0
 		}
-		// 8CF8F0 asks for the fee once the objective is met, before any
+		// The server's EXINVENTORY_3 talk asks for the fee once the objective is
+		// met, before any
 		// reward is paid: a character short of it keeps the quest.
 		if turnInGold > 0 && creditGold(character.Gold, 0) < turnInGold {
 			refusal = &dialogueRefusal{
@@ -793,42 +1083,20 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 			refusal = fmt.Errorf("quest reward: completed quest wire capacity reached")
 			return false
 		}
+		hwanBefore := rt.HwanLevel(character)
 		var inventoryRows []enterworld.InventoryRow
-		if len(def.RewardItems) > 0 || len(def.RewardChoices) > 0 || collectsItems(def) {
-			count, err := resuscitationExchangeCount(character, def)
-			if err != nil {
-				refusal = err
+		// The gold the quest pays for held items is read before they are taken.
+		rewardGold := def.RewardGold + heldItemGold(character, def)
+		if len(def.RewardItems) > 0 || len(def.RewardChoices) > 0 || collectsItems(def) || len(def.ClearOnEnd) > 0 {
+			consume, grants, changeErr := rewardInventoryChange(character, def, character.ActiveQuests[at], picks, force)
+			if changeErr != nil {
+				refusal = changeErr
 				return false
 			}
-			consume := collectionConsumption(def)
-			for index := range consume {
-				consume[index].Count *= count
-			}
-			if waitingBranch(def, character.ActiveQuests[at]) {
-				// 89E670's waiting branch never needed the objective items:
-				// whatever was gathered leaves with the quest instead.
-				consume = consume[:0]
-				for _, item := range collectionConsumption(def) {
-					if held := captureItemCount(character, item.Codename); held > 0 {
-						consume = append(consume, inventory.ItemAmount{Codename: item.Codename, Count: held})
-					}
-				}
-			}
-			consume = append(consume, captureSupplyCleanup(character, def)...)
-			consume = append(consume, exchangeReturns(character, def)...)
-			consume = append(consume, questToolCleanup(character, def)...)
-			consume = append(consume, ivy3CompletionCleanup(character, def)...)
-			consume = append(consume, optionalMissionCleanup(character, def)...)
-			if force {
-				consume = clampToHeld(character, consume)
-			}
-			var grants []inventory.ItemAmount
-			for _, r := range rewardItemsWithChoice(def, choice) {
-				grants = append(grants, inventory.ItemAmount{Codename: rewardItemForCharacter(character, r.ItemCodename), Count: r.Count * count})
-			}
-			inventoryRows, inventoryFrames, err = rt.PlanInventory(character, consume, grants)
-			if err != nil {
-				refusal = inventoryRefusal(rewardFullDefinition(def), err)
+			var planErr error
+			inventoryRows, inventoryFrames, planErr = rt.PlanInventory(character, consume, grants)
+			if planErr != nil {
+				refusal = inventoryRefusal(rewardFullDefinition(def), planErr)
 				return false
 			}
 		}
@@ -844,6 +1112,22 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 			}
 			if !applied {
 				experienceFrames = nil
+			}
+		}
+		if def.RewardSkillPoints > 0 {
+			var applied bool
+			if rt.ApplySkillPoints != nil {
+				skillPointFrames, applied = rt.ApplySkillPoints(character, def.RewardSkillPoints)
+			}
+			// A balance already at the SP cap absorbs the whole payment.
+			// An ordinary turn-in refuses rather than lose the reward;
+			// /COMPQ is a GM test tool and completes for what it can pay.
+			if !applied && !force {
+				refusal = fmt.Errorf("quest reward: %s (id %d) skill points could not be applied", def.Codename, refID)
+				return false
+			}
+			if !applied {
+				skillPointFrames = nil
 			}
 		}
 		if inventoryRows != nil {
@@ -863,9 +1147,13 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 			next = append(next, character.ActiveQuests[:at]...)
 			next = append(next, character.ActiveQuests[at+1:]...)
 			character.ActiveQuests = next
-			recordCompletion(character, refID)
+			if def.DailyReset {
+				rt.recordDailyCompletion(character, def)
+			} else {
+				recordCompletion(character, refID)
+			}
 			if supply, exists := captureSupplyForQuest(def.Codename); exists && supply.afterCompletion && !supply.grantOnlyStamps {
-				setCaptureSupply(character, refID, rt.CalendarNow().Day, false)
+				rt.stampSupplyDay(character, refID)
 			}
 			completed := make([]uint32, 0, len(character.CompletedQuestIds)+1)
 			completed = append(completed, character.CompletedQuestIds...)
@@ -875,23 +1163,31 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 			character.CompletedQuestIds = completed
 			// Finishing a superseded chain completes the quest that replaced it.
 			creditPredecessorCompletions(character, rt.Defs)
+			forgetQuests(character, def.completeForgetsIDs)
+			// The Blue Berserk level is paid with the completion (the reward row's
+			// Hwan column); the character store door is held here.
+			if rt.HwanLevelFrames != nil && rt.HwanLevel(character) > hwanBefore {
+				hwanFrames = rt.HwanLevelFrames(character)
+			}
 		}
 		objectiveFrames, _ = rt.applyInventoryChange(character)
-		if def.RewardGold > 0 || turnInGold > 0 {
-			// The fee leaves after the reward is paid (8CF8F0), checked above.
-			balance := creditGold(character.Gold, def.RewardGold) - turnInGold
+		if rewardGold > 0 || turnInGold > 0 {
+			// The fee leaves after the reward is paid (as the server's
+			// EXINVENTORY_3 talk does), checked above.
+			balance := creditGold(character.Gold, rewardGold) - turnInGold
 			character.Gold = &balance
 			goldFrame = &wire.Frame{
 				Opcode:  wire.OpPointsUpdate,
 				Payload: wire.GoldRefresh{Balance: uint64(balance), Notify: true}.Encode(),
 			}
 		}
-		// Slots follow the items and gold, as 924CF0 pays them. A grant past
-		// the capacity limit is refused and the quest still completes: 4E19D0's
-		// refusal is ignored by its caller.
-		if character.GrantInventoryExpansion(def.RewardInventorySlots) && rt.InstantInventoryExpansion {
-			// Port-only: the slots are usable now, not at the next entry.
-			character.PresentInventoryExpansion()
+		// Slots follow the items and gold, as the server's reward-row payout
+		// pays them. The grant grows the bag in force at the turn-in and
+		// the new size is announced, as native applies the expansion on
+		// its completion. A grant past the capacity limit is refused and
+		// the quest still completes: the grant's refusal is ignored by
+		// its caller.
+		if character.GrantInventoryExpansion(def.RewardInventorySlots) {
 			capacity := storageCapacityFrame(character.InventoryCapacity())
 			capacityFrame = &capacity
 		}
@@ -924,7 +1220,10 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 	frames = append(inventoryFrames, frames...)
 	frames = append(frames, objectiveFrames...)
 	frames = append(frames, experienceFrames...)
-	// 896360 sends its notice before it completes and pays the quest.
+	frames = append(frames, skillPointFrames...)
+	frames = append(frames, hwanFrames...)
+	// The server's POTION_3 end talk sends its notice before it completes
+	// and pays the quest.
 	if advanced == nil && def.CompleteNoticeSymbol != "" {
 		frames = append([]wire.Frame{questNotification(def.CompleteNoticeSymbol)}, frames...)
 	}
@@ -1006,7 +1305,7 @@ func (rt *Runtime) applyInventoryChange(character *enterworld.Character) ([]wire
 		if ok {
 			def, ok = definitionAtStage(def, record.Stage)
 		}
-		if !ok || !collectsItems(def) || def.TimeLimitMinutes > 0 && record.RemainingMinutes == 0 {
+		if !ok || !refreshesOnItemChange(def) || def.TimeLimitSeconds > 0 && timedSecondsLeft(record) == 0 {
 			continue
 		}
 		updated, changed := refreshMissions(character, def, record, "", 0)

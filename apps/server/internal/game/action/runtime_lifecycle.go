@@ -35,10 +35,22 @@ func (rt *Runtime) MonsterActionTickHook() simulation.TickHook {
 	return func(nowMs int64) []simulation.DivisionFrames {
 		// Monster casts and skill finalizes commit deaths and EXP; their
 		// private tails are captured under the gate (sealTickPrivate).
-		unlock := rt.lockTickPublication()
-		defer unlock()
+		// The wait is the tick gate's bounded wait (#2294): a cut hook
+		// settles nothing this tick — summons release on an absolute
+		// ReleaseAtMs, self-effects retire on expiry, casts release on
+		// releaseAtMs and finalizes on dueAtMs, so the next served pass
+		// settles the same work before that tick's division AI. Only
+		// completion shifts by a tick while the gate is held.
+		if !rt.acquireTickGate() {
+			return nil
+		}
+		defer rt.releaseTickGate()
+		rt.beginTickSnapshots()
+		defer rt.endTickSnapshots()
 		if rt.Monsters != nil {
 			rt.Monsters.AdvanceSummons(nowMs)
+			rt.Monsters.AdvanceMonsterStackingEffects(nowMs)
+			rt.Monsters.AdvanceMonsterVitals(nowMs)
 		}
 		out := rt.retireMonsterSelfEffects(nowMs)
 		out = append(out, rt.advanceMonsterCasts(nowMs)...)
@@ -59,9 +71,16 @@ held it rather than only this hook.
 */
 func (rt *Runtime) TickHook() simulation.TickHook {
 	return func(nowMs int64) []simulation.DivisionFrames {
-		timed := rt.Steps.Time
 		var out []simulation.DivisionFrames
 		sealed := 0
+		// One copy per character serves every step of this hook
+		// (tick_snapshots.go); the bracket closes even when a step
+		// panics and the ticker recovers it.
+		rt.beginTickSnapshots()
+		defer rt.endTickSnapshots()
+		// Once a tick: drop EntryActionSpeed copies no session read
+		// over the last full tick (keptCastCopy).
+		defer rt.rotateKeptCasts()
 		// Every step commits inside character doors and routes its private
 		// tail later. Each step holds the publication gate over its commit
 		// and the capture of its recipients (sealTickPrivate), ordering
@@ -77,23 +96,48 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		// behind an entry bootstrap or a request op used to read as slow
 		// itself, naming the waiter instead of the holder (#1820 E). The
 		// holder's side of the same stall is the publication_holds report.
+		//
+		// The wait is bounded (acquireTickGate). A step that loses it cuts
+		// the rest of this hook, so the steps after it run next tick in
+		// their usual order instead of out of order now. Each is due-based
+		// and already survives a tick the ticker dropped under an overrun.
+		cut := false
 		step := func(name string, run func()) {
-			var unlock func()
-			timed("tickPublicationGate", func() {
-				unlock = rt.lockTickPublication()
-			})
-			defer unlock()
-			timed(name, func() {
-				run()
-				out = append(out[:sealed], rt.sealTickPrivate(out[sealed:])...)
-				sealed = len(out)
-			})
+			if cut {
+				return
+			}
+			// The gate wait and the step are timed as spans, not as
+			// timed(name, func() {...}) closures: a timing closure
+			// boxes its captures on every step of every tick (#2030).
+			// The gate span ends explicitly so a lost wait is recorded
+			// before the cut and the wait never swallows the step's
+			// own span; its End is also deferred as a backstop so a
+			// panicking gate wait still records (and closes its
+			// zone), exactly as StepTimer.Time's defer did - End
+			// records at most once, so the calm path is unchanged.
+			// The step span's End is deferred for the same reason,
+			// still ahead of the gate release below.
+			gate := rt.Steps.Begin("tickPublicationGate")
+			defer gate.End()
+			acquired := rt.acquireTickGate()
+			gate.End()
+			if !acquired {
+				cut = true
+				return
+			}
+			defer rt.releaseTickGate()
+			span := rt.Steps.Begin(name)
+			defer span.End()
+			run()
+			out = append(out[:sealed], rt.sealTickPrivate(out[sealed:])...)
+			sealed = len(out)
 		}
 		frames := func(name string, advance func(int64) []simulation.DivisionFrames) {
 			step(name, func() { out = append(out, advance(nowMs)...) })
 		}
 		step("retireGroundApproaches", rt.retireGroundApproaches)
 		step("advanceResidentRegions", func() { rt.advanceResidentRegions(nowMs) })
+		step("advanceSookArena", func() { rt.advanceSookArena(nowMs) })
 		step("tickInstanceWorlds", func() { rt.tickInstanceWorlds(nowMs) })
 		step("advanceWalkIns", func() { rt.advanceWalkIns(nowMs) })
 		if rt.AdvanceQuestCalendar != nil {
@@ -106,9 +150,21 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		frames("advanceSiegeCorpses", rt.advanceSiegeCorpses)
 		frames("drainStructureDeaths", rt.drainStructureDeaths)
 		step("advanceFortressStructures", func() { rt.advanceFortressStructures(nowMs) })
+		frames("advanceFortressStructurePulses", rt.advanceFortressStructurePulses)
+		step("advanceFortressStructureAppearances", func() { rt.advanceFortressStructureAppearances() })
+		frames("advanceFortressStructureAuras", rt.advanceFortressStructureAuras)
 		step("advanceFortressRosters", func() { rt.advanceFortressRosters(nowMs) })
 		step("advanceFortressForges", func() { rt.Fortresses.AdvanceItemForges(nowMs) })
 		step("advanceGuildVotes", func() { rt.advanceGuildVotes(nowMs) })
+		step("advanceHalloweenWaves", rt.advanceHalloweenWaves)
+		step("advanceWinterMissions", rt.advanceWinterMissions)
+		frames("drainWinterGauge", rt.drainWinterGauge)
+		frames("advancePandoraBoxes", rt.advancePandoraBoxes)
+		frames("advanceEventGroups", rt.advanceEventGroups)
+		frames("advanceWeather", rt.advanceWeather)
+		frames("advanceRoc", rt.advanceRoc)
+		step("advanceTempleSanctums", func() { rt.advanceTempleSanctums(nowMs) })
+		frames("advanceTombGate", rt.advanceTombGate)
 		// Retirement is presentation-only. Reward state was already committed
 		// by the fatal hit, while the zero-HP source remains resolvable through
 		// the authored death-animation completion.
@@ -116,6 +172,7 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		if rt.Monsters != nil {
 			step("ExpireMonsterLifetimes", func() { rt.Monsters.ExpireMonsterLifetimes(nowMs) })
 		}
+		step("advanceSiegeObjects", func() { rt.advanceSiegeObjects(nowMs) })
 		step("retireMonsterCriticals", rt.retireMonsterCriticals)
 		if rt.Monsters != nil {
 			step("AdvancePopulation", func() { rt.Monsters.AdvancePopulation(nowMs) })
@@ -130,14 +187,16 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		var openActionOwners map[string]bool
 		step("openSkillCastOwnerSnapshot", func() { openActionOwners = rt.openSkillCastOwnerSnapshot() })
 		frames("advanceBerserk", rt.advanceBerserk)
+		frames("advanceSpirits", rt.advanceSpirits)
+		frames("advanceBalloons", rt.advanceBalloons)
 		frames("advancePlayerAggressions", rt.advancePlayerAggressions)
 		frames("advanceBattleStates", rt.advanceBattleStates)
 		frames("drainSkillFinalizes", rt.drainSkillFinalizes)
 		frames("advanceProjectileCasts", rt.advanceProjectileCasts)
 		// A cancel-active-effect request only clears the server effect's live
 		// flag. Character-effect retirement and its counted instance teardown
-		// broadcast are a distinct update phase in retail (v1.188 sub_5a0100 ->
-		// sub_59ecd0 / B072; v1.150 client opcode B6A0).
+		// broadcast are a distinct update phase in retail (the reference server's
+		// effect retirement / B072; v1.150 client opcode B6A0).
 		step("checkpointOnlineSkillJobs", func() { rt.checkpointOnlineSkillJobs(nowMs) })
 		step("advanceLinkedEffects", func() { rt.advanceLinkedEffects(nowMs) })
 		frames("advancePartyAuras", rt.advancePartyAuras)
@@ -150,7 +209,7 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		frames("advanceHealsOverTime", rt.advanceHealsOverTime)
 		step("effects.Expire", func() { rt.effects.Expire(nowMs) })
 		step("drainStoppedCharacterEffects", func() { out = append(out, rt.drainStoppedCharacterEffects()...) })
-		// 4A4390 per actor: expiry, damage over time, detonation, mask.
+		// The native abnormal update per actor: expiry, damage over time, detonation, mask.
 		frames("advanceMonsterAbnormals", rt.advanceMonsterAbnormals)
 		step("drainMonsterLegRecipients", func() { out = append(out, rt.drainMonsterLegRecipients()...) })
 		frames("advancePlayerAbnormals", rt.advancePlayerAbnormals)
@@ -161,10 +220,21 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		})
 		frames("advanceNaturalRecovery", rt.advanceNaturalRecovery)
 		frames("advancePets", rt.advancePets)
-		// 60C684 after the pets: a fired caravan reads the transport's
+		// The steps since the first drain queue frames on the monster leg
+		// too: above all a pet's result-less hits (a bonus hit, gear poison,
+		// the brood's burst), whose HP frame carries the HP the hit left.
+		// The second drain sends them in the tick that committed them. Held
+		// for the next tick's first drain, they went out behind the hits
+		// that tick commits first (a prepared cast's release), with an HP
+		// those hits had already lowered.
+		step("drainMonsterLegRecipientsAfterPets", func() { out = append(out, rt.drainMonsterLegRecipients()...) })
+		// The caravan tick after the pets: a fired caravan reads the transport's
 		// cargo and live position as this tick left them.
 		step("advanceCaravans", func() { rt.advanceCaravans(nowMs) })
 		step("advancePetSkillWindows", func() { rt.advancePetSkillWindows(nowMs) })
+		// Port-only (#1849): entry wanted states and the seven-day lapse
+		// for tracked holders; a no-op while SRO_MOST_WANTED is off.
+		step("advanceMostWanted", func() { rt.advanceMostWanted(nowMs) })
 		step("advanceParamJobs", func() { rt.advanceParamJobs(nowMs) })
 		// Port-only (killstats.go): online-time accrual and the rollup
 		// flush; a no-op while SRO_KILL_STATS is off.
@@ -175,11 +245,9 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		step("advancePKRecords", rt.advancePKRecords)
 		step("advanceMercenaryCooldowns", func() { rt.advanceMercenaryCooldowns(nowMs) })
 		// Pending pickups take the gate themselves (publishPendingPickup).
-		timed("advancePendingPickups", func() {
-			out = append(out, rt.advancePendingPickups(nowMs)...)
-			out = append(out[:sealed], coalesceDivisionFrames(out[sealed:])...)
-			sealed = len(out)
-		})
+		if !cut {
+			out, sealed = rt.runPendingPickups(nowMs, out, sealed)
+		}
 		step("advanceBodyRestores", func() { rt.advanceBodyRestores(nowMs) })
 		step("advanceCompoundJobs", func() { rt.advanceCompoundJobs(nowMs) })
 		frames("ReleaseExpiredOwnership", rt.ReleaseExpiredOwnership)
@@ -187,10 +255,71 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		step("retireActionSessions", func() { out = append(out, rt.retireActionSessions()...) })
 		frames("advanceFlagWar", rt.advanceFlagWar)
 		frames("advanceFlagWarMatches", rt.advanceFlagWarMatches)
+		// Port-only (#3648): the Styria Clash schedule and matches;
+		// a nil step while SRO_STYRIA_CLASH is off.
+		frames("advanceStyriaClash", rt.advanceStyriaClash)
+		// Port-only (#3910): the Battle Arena windows' notices; a nil
+		// step while SRO_BATTLE_ARENA is off.
+		frames("advanceBattleArena", rt.advanceBattleArena)
+		// After every step that can change a monster's HP or status, so
+		// the vitals a holder receives carry this tick's changes
+		// (monstervitals.go).
+		// A holder that a moving monster left beyond its range holds it no
+		// more, before this tick's vitals pick their holders.
+		step("retireDistantHolders", func() { rt.retireDistantHolders(nowMs) })
+		frames("publishMonsterVitals", rt.publishMonsterVitals)
 		// Last, so a notice any step above queued leaves this same tick.
 		frames("drainAnnouncements", rt.drainAnnouncements)
 		return out
 	}
+}
+
+/*
+================
+runPendingPickups
+
+TickHook's pending-pickup span, scoped in a method so its End can be
+deferred: an explicit end alone would lose the record (and leave the
+zone open) when advancePendingPickups panics, where StepTimer.Time's
+own defer kept both. The helper is a plain method, not a closure, so
+the span conversion's zero-allocation property holds (#2030).
+================
+*/
+func (rt *Runtime) runPendingPickups(nowMs int64, out []simulation.DivisionFrames, sealed int) ([]simulation.DivisionFrames, int) {
+	span := rt.Steps.Begin("advancePendingPickups")
+	defer span.End()
+	out = append(out, rt.advancePendingPickups(nowMs)...)
+	out = append(out[:sealed], coalesceDivisionFrames(out[sealed:])...)
+	return out, len(out)
+}
+
+/*
+================
+acquireTickGate
+
+Takes the publication gate for one TickHook step into rt.tickGate, or
+returns false when the bound ran out and the hook should cut. A cut hook's last wait counts once per tick, and
+past maxTickGateCuts cut ticks the wait is unbounded again. Only the tick
+goroutine touches tickGateCuts.
+================
+*/
+func (rt *Runtime) acquireTickGate() bool {
+	if rt.tickGateCuts >= maxTickGateCuts {
+		rt.tickGateCuts = 0
+		rt.waitTickPublication()
+		return true
+	}
+	if !rt.tryLockTickPublication(tickGateBound) {
+		rt.tickGateCuts++
+		// The wait is under the slow threshold, so name each cut here or
+		// the live re-measure could not see this path run.
+		if rt.Steps.Slow != nil {
+			rt.Steps.Slow("tickGateCut", tickGateBound)
+		}
+		return false
+	}
+	rt.tickGateCuts = 0
+	return true
 }
 
 /*
@@ -354,7 +483,12 @@ func (rt *Runtime) completePendingPickup(pending grounditem.Pending, now time.Ti
 		groundItem.OwnerJID != enterworld.ObjectIDForCharacter(snapshot) &&
 		(rt.CanPickupOwnedDrop == nil ||
 			!rt.CanPickupOwnedDrop(pending.DivisionID, snapshot.Name, groundItem.OwnerJID)) {
-		// 4A9050's owner gate (0x1812): the drop is another's for now.
+		// The native pickup owner gate (0x1812): the drop is another's for now.
+		return pickupRefusal(wire.ErrCodeLockedByOther), character
+	}
+	// Port-only (forge.go, issue #1980): a bound forged drop is its
+	// forger's for good, not just for the reservation window.
+	if groundItem.ForgeBound && !strings.EqualFold(groundItem.DroppedBy, snapshot.Name) {
 		return pickupRefusal(wire.ErrCodeLockedByOther), character
 	}
 
@@ -363,7 +497,7 @@ func (rt *Runtime) completePendingPickup(pending grounditem.Pending, now time.Ti
 	from := grounditem.Point{RegionID: live.RegionID, X: float32(live.X), Z: float32(live.Z)}
 	if !grounditem.SameWorld(from, groundItem.Position) {
 		// Another plane: the presser's world holds no such object, the
-		// same answer 4A9050 seeds (3) before its lookup resolves nothing.
+		// same answer the native pickup check seeds (3) before its lookup resolves nothing.
 		return pickupRefusal(wire.ErrCodeTargetGone), character
 	}
 	worldSnapshot := rt.Worlds.Snapshot(worldKey, func() simulation.WorldState {
@@ -379,9 +513,10 @@ func (rt *Runtime) completePendingPickup(pending grounditem.Pending, now time.Ti
 			groundItem,
 			approach,
 			now,
+			rt.tickDoors(),
 		), character
 	}
-	return rt.grantPickup(pending.DivisionID, worldKey, character, snapshot, groundItem), character
+	return rt.grantPickup(pending.DivisionID, worldKey, character, snapshot, groundItem, rt.tickDoors()), character
 }
 
 /*
@@ -449,7 +584,7 @@ func (rt *Runtime) sealTickPrivate(in []simulation.DivisionFrames) []simulation.
 		publish := rt.CaptureObjectFrames(routed.DivisionID, simulation.PlayerObjectID(routed.OnlyCharacterID))
 		frames := make([]wire.Frame, len(routed.Frames))
 		for j, frame := range routed.Frames {
-			frames[j] = wire.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope}
+			frames[j] = wire.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: frame.Scope}
 		}
 		out[i] = simulation.DivisionFrames{DivisionID: routed.DivisionID, Deliver: func() {
 			if publish != nil {
@@ -507,15 +642,24 @@ func (rt *Runtime) ForgetCharacter(divisionID, characterName string) {
 ================
 ForgetCharacterSession
 
-Reject teardown from an owner displaced by a newer logical session. Socket
-resume keeps the same session and never calls this.
+Reject teardown from an owner displaced by a newer logical session, and hand
+the character back to a displaced session that is still open when its
+replacement retires first (#4780). Socket resume keeps the same session and
+never calls this.
 ================
 */
 func (rt *Runtime) ForgetCharacterSession(divisionID, characterName string, session uint64) {
 	unlock := rt.lockDivision(divisionID)
 	defer unlock()
-	if owner, exists := rt.characterAdmissions.Load(simulation.WorldKey(divisionID, characterName)); exists {
-		if owner.(populationAdmission).session != session {
+	key := simulation.WorldKey(divisionID, characterName)
+	if value, exists := rt.characterAdmissions.Load(key); exists {
+		owner := value.(populationAdmission)
+		if owner.session != session {
+			rt.settleDisplacedClose(key, owner, session)
+			return
+		}
+		if len(owner.displaced) > 0 {
+			rt.handBackAdmission(divisionID, characterName, owner)
 			return
 		}
 		rt.forgetCharacterLocked(divisionID, characterName)
@@ -546,6 +690,8 @@ func (rt *Runtime) forgetCharacterLocked(divisionID, characterName string) {
 	rt.jobDresses.Delete(simulation.WorldKey(divisionID, characterName))
 	rt.jobActivations.Delete(simulation.WorldKey(divisionID, characterName))
 	rt.berserkActors.Delete(simulation.WorldKey(divisionID, characterName))
+	rt.spiritActors.Delete(simulation.WorldKey(divisionID, characterName))
+	rt.balloonActors.Delete(simulation.WorldKey(divisionID, characterName))
 	rt.battleActors.Delete(simulation.WorldKey(divisionID, characterName))
 	rt.aggressionActors.Delete(simulation.WorldKey(divisionID, characterName))
 	rt.gmSpeeds.Delete(simulation.WorldKey(divisionID, characterName))
@@ -581,7 +727,7 @@ func (rt *Runtime) forgetCharacterLocked(divisionID, characterName string) {
 			}
 			c.NativeTeleportMode = 0
 			c.BerserkUntilMs = 0
-			// CGObjPC_ResetRuntimeState (4DE9ED, 4DEA23) zeroes the death
+			// Natively the runtime state reset zeroes the death
 			// kind (+0x1CB4) and the last EXP loss (+0x1CE0) with the actor: a
 			// relogged corpse takes the town rule and no earlier loss's refund.
 			changed = c.DeathKind != 0 || c.LastExpLoss != 0 || c.SiegeDeathAtMs != 0 || changed
@@ -606,6 +752,8 @@ func (rt *Runtime) forgetCharacterLocked(divisionID, characterName string) {
 	rt.forgetPetSession(divisionID, characterName)
 	rt.retirePetShields(divisionID, characterName)
 	rt.forgetRecoverySession(divisionID, characterName)
+	rt.forgetSookArena(divisionID, characterName)
+	rt.battleArenaLogoutLeave(divisionID, characterName)
 	rt.Worlds.Forget(simulation.WorldKey(divisionID, characterName))
 	rt.groundApproachStops.Delete(simulation.WorldKey(divisionID, characterName))
 	rt.Pending.Clear(grounditem.PendingKey(divisionID, characterName))
@@ -628,16 +776,9 @@ from other characters' rosters must resolve records on a fresh client too.
 ==================
 */
 func (rt *Runtime) GroundRefItemCodenames(divisionID string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, item := range rt.Ground.All(divisionID) {
-		if item.Codename == "" || seen[item.Codename] {
-			continue
-		}
-		seen[item.Codename] = true
-		out = append(out, item.Codename)
-	}
-	return out
+	// The seam names codenames only; the registry reads them under its
+	// lock without the deep copy of every drop All would pay (#2030).
+	return rt.Ground.Codenames(divisionID)
 }
 
 /*
@@ -646,7 +787,8 @@ StaticRefItemCodenames
 
 StaticRefItemCodenames names the item references every viewer needs whatever
 the division holds: the small starter drop seed, the alchemy outputs, the
-Magic Pop rewards and all three v1.150 Magic Pop ticket states. They are
+Magic Pop rewards, all three v1.150 Magic Pop ticket states and, with
+SRO_ATTENDANCE on, the attendance tiers' rewards. They are
 published once in the content-addressed browser references
 (Deps.StaticRefItemCodenames), not repeated in every login. Higher-level
 loot is introduced by immutable reference deltas before live spawn, not by
@@ -655,8 +797,12 @@ preloading its catalog.
 */
 func (rt *Runtime) StaticRefItemCodenames() []string {
 	candidates := loot.MonsterDropRefItemCodenames()
+	if rt.sookArena != nil {
+		candidates = append(candidates, sookDamageScroll, sookShockBomb, sookBox)
+	}
 	candidates = append(candidates, rt.alchemyOutputCodenames()...)
 	candidates = append(candidates, rt.GachaCatalog.RewardCodenames()...)
+	candidates = append(candidates, attendanceRewardCodenames()...)
 	if catalog := rt.GachaCatalog; catalog != nil {
 		candidates = append(candidates, catalog.Card.Codename, catalog.WinCard.Codename, catalog.LoseCard.Codename)
 	}

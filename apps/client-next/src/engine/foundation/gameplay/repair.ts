@@ -31,20 +31,23 @@ export const REPAIR_REFUSED_BY_OPTIONS = 0x11;
 // CSOItem_CalculateRepairCost clamps the per-point price here.
 // The float32 9.99999968e+37f at C461B0.
 const MAX_REPAIR_POINT_PRICE = 9.999999680285692e37;
+// The accessory families 789630 and 59D940 never price (TypeID3 5 and 12).
+const ACCESSORY_FAMILY = 5;
+const AVATAR_ACCESSORY_FAMILY = 12;
 
 /*
 ================
-repairableItem
+repairPriced
 
-CGItemEquip_CanRepair's item half: equipment that is not an accessory
-(family 5 or 12) or a job suit (7), with itemdata CanRepair.
+The items CSOItem_CalculateRepairCost (789630) prices: equipment that is
+not an accessory. It reads neither itemdata CanRepair nor the job suit
+family; those gate only the one-item click (repairClick) and the server.
 ================
 */
-export function repairableItem( item: InventoryItem ): boolean {
+function repairPriced( item: InventoryItem ): boolean {
 	const word = item.typeFlags, family = word >>> 7 & 15;
 	if ( (word & 2) !== 0 || (word & 0x1c) !== 0x0c || (word & 0x60) !== 0x20 ) return false;
-	if ( family === 5 || family === 12 || family === 7 ) return false;
-	return (item.tooltip?.fields.canRepair ?? 0) !== 0;
+	return family !== ACCESSORY_FAMILY && family !== AVATAR_ACCESSORY_FAMILY;
 }
 
 /*
@@ -96,7 +99,7 @@ missing.
 ================
 */
 export function itemRepairCost( item: InventoryItem ): number {
-	if ( !repairableItem( item ) ) return 0;
+	if ( !repairPriced( item ) ) return 0;
 	const fields = item.tooltip?.fields ?? {}, maximum = itemMaxDurability( item );
 	let current = item.durability ?? 0, revive = 0;
 	if ( current === 0 ) {
@@ -115,12 +118,16 @@ export function itemRepairCost( item: InventoryItem ): number {
 ================
 repairAllCost
 
-What Repair All charges: the cost of every equipped and carried item.
+What Repair All asks for: the cost of every equipped and carried item
+whose magic options allow repair (59D940 for the bag, 593500 for the
+equipment, both through 78B4A0).
 ================
 */
 export function repairAllCost( items: readonly InventoryItem[] ): number {
 	let total = 0;
-	for ( const item of items ) total += itemRepairCost( item );
+	for ( const item of items ) {
+		if ( repairOptionsAllow( item ) ) total += itemRepairCost( item );
+	}
 	return total;
 }
 

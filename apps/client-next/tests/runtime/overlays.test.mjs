@@ -25,12 +25,20 @@ load
 async function load( path, name ) {
 	return import( sourceFileUrl( "src/engine/" + path ).href );
 }
-const { overheadLayout } = await load( "foundation/ui/overhead-layout.ts", "overhead" );
-const { partyDistanceShade, partyLocalPose, partyOverlay, partyRosterPose, partyShadeImage, partyShadeImages } =
-	await load(
-		"foundation/ui/party-overlay.ts",
-		"party"
-	);
+const { overheadLayout, withoutBoardPass } = await load( "foundation/ui/overhead-layout.ts", "overhead" );
+const { STALL_TITLE_MODE } = await load( "foundation/gameplay/interaction-approach.ts", "interaction" );
+const {
+	partyColumns,
+	partyDistanceShade,
+	partyLocalPose,
+	partyOverlay,
+	partyRosterPose,
+	partyShadeImage,
+	partyShadeImages
+} = await load(
+	"foundation/ui/party-overlay.ts",
+	"party"
+);
 const { buffViewerIcons, collectActiveBuffs, partyBuffViewer, rebuildBuffViewer, skillLookup } = await load(
 	"foundation/ui/buff-viewer.ts",
 	"buff-viewer"
@@ -72,15 +80,37 @@ test("guild/status/speech share native stack independently of hidden base names"
 	assert.equal( row.statusY, -45 );
 	assert.equal( row.speechY, -45 );
 	assert.equal( overheadLayout( peer, local, game, { ...options, guildNames: false } ).statusY, -25 );
-	assert.equal(
-		overheadLayout( { ...peer, equipment: [ { slot: 8, typeFlags: 0x1000 } ] }, local, game, options ).guildText,
-		""
-	);
+	// 86B974: a job suit (active job class 1..3, here a thief) hides the
+	// guild row, the wearer's own board included. The local entity carries
+	// no equipment rows, so the class is the only word it can give (#4127).
+	assert.equal( overheadLayout( { ...peer, activeJob: 2 }, local, game, options ).guildText, "" );
+	assert.equal( overheadLayout( { ...local, activeJob: 2 }, local, game, options ).guildText, "" );
 	assert.equal( overheadLayout( local, local, game, options ).guildText, "[Guild * Master]" );
 	assert.equal(
 		overheadLayout( peer, local, { ...game, social: { ...game.social, members: [] } }, options ).speechY,
 		-20
 	);
+});
+test("stall title rides bracketed above the stack (869750 wraps the stored name)", () => {
+	const options = { ...defaultGameOptions(), playerNames: false, ownName: false, partyStatus: true };
+	const appearanceState = [ 0, 0, 0, 0, 0, 0, STALL_TITLE_MODE, 0, 0 ];
+	const stalling = { ...peer, appearanceState, titleText: "Cheap blades" };
+	const row = overheadLayout( stalling, local, game, options );
+	// SetStallName stores "[" + title + "]"; the board draws that form, raw in the window.
+	assert.equal( row.stallText, "[Cheap blades]" );
+	assert.equal( row.stallY, row.statusY - 20 );
+	assert.equal( row.speechY, row.stallY );
+	// No title, or the state byte is not the stall mode: no stall row, no lift.
+	assert.equal( overheadLayout( { ...stalling, titleText: undefined }, local, game, options ).stallText, "" );
+	assert.equal(
+		overheadLayout( { ...stalling, appearanceState: [ 0, 0, 0, 0, 0, 0, 0, 0, 0 ] }, local, game, options )
+			.stallText,
+		""
+	);
+	// The /id-clear pass keeps only the bracketed stall title, at its own rise.
+	const bare = withoutBoardPass( row );
+	assert.equal( bare.stallText, "[Cheap blades]" );
+	assert.equal( bare.stallY, -20 );
 });
 test("party slot viewer: bbuf and phase-1 effects, one row per list, abnormal bits appended", () => {
 	const skillCatalog = [ { id: 1, icon: "skill/china/sword_smash_a.ddj", buffSecondary: true }, {
@@ -140,6 +170,63 @@ test("party wraps with the native bottom reserve and option-specific row pitch",
 		[ 283, 137 ]
 	] );
 	assert.deepEqual( partyOverlay( state, [], 600, 4, 137, false )[1].position, [ 17, 193 ] );
+});
+test("the native wrap moves even the first row when the reserve does not fit", () => {
+	const state = {
+		...game,
+		social: {
+			...game.social,
+			members: [
+				game.social.members[0],
+				...Array.from( { length: 7 }, ( _, i ) => ({ id: i + 20, name: "P" + i, status: 0xaa }) )
+			]
+		}
+	};
+	// 5BCBB0 wraps before placing a row: with 190px under the board's top
+	// (400 - 137 - 73 < 230) every row, the first included, starts a new
+	// 133px column. The bounded band exists because this native rule
+	// marches across a small screen; the native branch must not be
+	// "fixed" into keeping the first row at column 0.
+	assert.deepEqual( partyOverlay( state, [], 400, 4, 137, false ).map( r => r.position ), [
+		[ 150, 137 ],
+		[ 283, 137 ],
+		[ 416, 137 ],
+		[ 549, 137 ],
+		[ 682, 137 ],
+		[ 815, 137 ],
+		[ 948, 137 ]
+	] );
+});
+test("a small viewport fills a bounded column grid instead of marching one member per column", () => {
+	const state = {
+		...game,
+		social: {
+			...game.social,
+			members: [
+				game.social.members[0],
+				...Array.from( { length: 7 }, ( _, i ) => ({ id: i + 20, name: "P" + i, status: 0xaa }) )
+			]
+		}
+	};
+	// The phone-landscape band (476 wide, 120 tall under the compact chat line):
+	// three columns of three rows give every member its full row.
+	assert.equal( partyColumns( 8, 476, 120 ), 3 );
+	const rows = partyOverlay( state, [], 393, 4, 140, false, 3 );
+	assert.deepEqual( rows.map( r => r.position ), [
+		[ 17, 140 ],
+		[ 17, 196 ],
+		[ 17, 252 ],
+		[ 150, 140 ],
+		[ 150, 196 ],
+		[ 150, 252 ],
+		[ 283, 140 ]
+	] );
+	assert.ok( rows.every( r => r.position[0] + 122 <= 480 ), "the board stays inside its left band" );
+	// A band narrower than two columns stays one column; a lone member too.
+	assert.equal( partyColumns( 8, 139, 500 ), 1 );
+	assert.equal( partyColumns( 1, 400, 200 ), 1 );
+	// A tall narrow band prefers rows over columns.
+	assert.equal( partyColumns( 8, 476, 900 ), 1 );
 });
 test("party rows list the member's trained masteries left of the buff row", () => {
 	const member = ( id, primaryMastery, secondaryMastery ) => ({
@@ -220,6 +307,9 @@ test("fortress marks cover every status/team and native XOR end arm", () => {
 	assert.equal( fortressStatus( base, 10, 10, [] ), 0xc9 );
 	assert.equal( fortressStatus( base, 10, 20, [] ), 0xcc );
 	assert.equal( fortressStatus( base, 20, 10, [] ), 0xca );
+	// The registered set names the defenders only (10): two attacking
+	// guilds, both outside it, rate each other attackable.
+	assert.equal( fortressStatus( base, 20, 30, [] ), 0xcc );
 	assert.equal( fortressStatus( { ...base, registered: [] }, 20, 20, [] ), 0xcb );
 	assert.equal( fortressStatus( { ...base, registered: [] }, 20, 30, [ 30 ] ), 0xcb );
 	assert.equal( fortressStatus( base, 0, 10, [] ), 0xc8 );

@@ -1,0 +1,191 @@
+/*
+===========================================================================
+
+ai_skills.go - the v1.188 AI skill table, published for the catalog
+
+Tab_RefAISkill gives a tactics its extra skills and when to use them:
+condition kind 0 at a share of health (129 rows), kind 1 on a timer
+(69 rows). The publication (scripts/build/import_ai_skill_bindings.py)
+carries every row, its skill codename resolved to the v1.150 skill ID
+or 0 where the v1.150 table has no such skill - the later uniques'
+skills arrive with their own steps, and a 0 binding can never fire
+(the selector only matches skills the monster itself carries).
+
+This loader is the catalog's only reader: strict, fail-closed, and
+pinned to the source table's SHA256, so a re-export changes the
+artifact only with a code change beside it. Which bindings a nest
+carries is the catalog adapter's join (by tactics ID); when a kind
+fires is the selection lane's, kind by kind.
+===========================================================================
+*/
+
+package monster
+
+import (
+	_ "embed"
+	"fmt"
+	"strings"
+)
+
+// The source table's SHA256 (the v1.188 Tab_RefAISkill export the
+// publication read), pinned so the artifact and this loader move together.
+const aiSkillSourceSHA256 = "1c89af1a4333344a43bc6682a056567c8421b1122a9e012a54a08790899024e7"
+
+// The published table's shape: every row, by condition kind.
+const (
+	aiSkillRows       = 198
+	aiSkillHealthRows = 129
+	aiSkillTimerRows  = 69
+)
+
+//go:embed data/v1188_ai_skills.tsv
+var aiSkillsTSV string
+
+var aiSkillBindings = loadAISkillBindings(aiSkillsTSV)
+
+/*
+================
+aiSkillBindingsFor
+
+The bindings one tactics carries, in the table's authored order;
+none for a tactics the table does not name.
+================
+*/
+func aiSkillBindingsFor(tacticsID uint32) []ConditionalSkill {
+	return aiSkillBindings[tacticsID]
+}
+
+/*
+================
+nestConditionalSkills
+
+The bindings a nest with these tactics carries: the table's kind-0
+(health-band) rows in authored order, in the nest's eight slots.
+Kind-1 (timer) rows stay unpublished here - their lane arrives with
+its own per-monster state (slice 3 of #5697), and a timer row in a
+slot would squat the self-effect slot that index owns
+(simulation/monsterstate_self_effect.go) without ever firing. A
+binding whose skill never resolved against the v1.150 table
+(SkillID 0) rides along and can never fire, exactly as the loader
+promises. More health-band rows than slots is a table this build
+cannot carry: panic, like every other shape refusal here.
+================
+*/
+func nestConditionalSkills(tacticsID uint32) [8]ConditionalSkill {
+	var skills [8]ConditionalSkill
+	slot := 0
+	for _, binding := range aiSkillBindingsFor(tacticsID) {
+		if binding.ConditionType != 0 {
+			continue
+		}
+		if slot >= len(skills) {
+			panic(fmt.Sprintf("ai skill table: tactics %d has more than %d health-band rows", tacticsID, len(skills)))
+		}
+		skills[slot] = binding
+		slot++
+	}
+	return skills
+}
+
+/*
+================
+loadAISkillBindings
+
+Parses the published table by tactics ID. Anything but the exact
+generated shape panics: the header and its source pin, seven columns,
+a known condition kind with data that kind can mean (a health share
+of 1..100, a positive timer), the authored option 0, ascending source
+offsets, no row twice, and the pinned row counts.
+================
+*/
+func loadAISkillBindings(text string) map[uint32][]ConditionalSkill {
+	bindings := map[uint32][]ConditionalSkill{}
+	seen := map[ConditionalSkill]bool{}
+	kinds := [2]int{}
+	lastOffset := uint64(0)
+	for lineNumber, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "#") {
+			checkAISkillHeader(line)
+			continue
+		}
+		binding := parseAISkillRow(line, lineNumber)
+		if binding.SourceOffset <= lastOffset {
+			panic(fmt.Sprintf("ai skill line %d: source offsets must ascend", lineNumber+1))
+		}
+		lastOffset = binding.SourceOffset
+		key := ConditionalSkill{TacticsID: binding.TacticsID, Codename: binding.Codename,
+			ConditionType: binding.ConditionType, Data: binding.Data}
+		if seen[key] {
+			panic(fmt.Sprintf("ai skill line %d: duplicate row for tactics %d", lineNumber+1, binding.TacticsID))
+		}
+		seen[key] = true
+		kinds[binding.ConditionType]++
+		bindings[binding.TacticsID] = append(bindings[binding.TacticsID], binding)
+	}
+	if kinds[0] != aiSkillHealthRows || kinds[1] != aiSkillTimerRows || kinds[0]+kinds[1] != aiSkillRows {
+		panic(fmt.Sprintf("ai skill table: got %d/%d rows, want %d (%d health, %d timer)",
+			kinds[0], kinds[1], aiSkillRows, aiSkillHealthRows, aiSkillTimerRows))
+	}
+	return bindings
+}
+
+/*
+================
+checkAISkillHeader
+
+The generated header: only its own lines, and the source pin must be
+the one this loader was built against.
+================
+*/
+func checkAISkillHeader(line string) {
+	if line == "# Generated by scripts/build/import_ai_skill_bindings.py; DO NOT EDIT." ||
+		line == "# tactics\tskill\tcodename\ttype\tdata\toption\tsource-offset" ||
+		strings.HasPrefix(line, "# Rows: ") {
+		return
+	}
+	if line == "# SourceSHA256: "+aiSkillSourceSHA256 {
+		return
+	}
+	panic("ai skill table: unexpected header line: " + line)
+}
+
+/*
+================
+parseAISkillRow
+
+One published row. A skill ID of 0 is the unresolved join, never an
+error; every other field must be the authored shape.
+================
+*/
+func parseAISkillRow(line string, lineNumber int) ConditionalSkill {
+	columns := strings.Split(line, "\t")
+	if len(columns) != 7 {
+		panic(fmt.Sprintf("ai skill line %d: got %d columns, want 7", lineNumber+1, len(columns)))
+	}
+	binding := ConditionalSkill{
+		TacticsID:     uint32(mustEvidenceUint(columns[0], 32, lineNumber)),
+		SkillID:       uint32(mustEvidenceUint(columns[1], 32, lineNumber)),
+		Codename:      columns[2],
+		ConditionType: uint8(mustEvidenceUint(columns[3], 8, lineNumber)),
+		Data:          uint32(mustEvidenceUint(columns[4], 32, lineNumber)),
+		Option:        uint32(mustEvidenceUint(columns[5], 32, lineNumber)),
+		SourceOffset:  mustEvidenceUint(columns[6], 64, lineNumber),
+	}
+	if binding.TacticsID == 0 || binding.Codename == "" || binding.SourceOffset == 0 {
+		panic(fmt.Sprintf("ai skill line %d: incomplete row", lineNumber+1))
+	}
+	if binding.ConditionType > 1 || binding.Option != 0 {
+		panic(fmt.Sprintf("ai skill line %d: unsupported condition or option", lineNumber+1))
+	}
+	if binding.ConditionType == 0 && (binding.Data < 1 || binding.Data > 100) {
+		panic(fmt.Sprintf("ai skill line %d: health share out of range", lineNumber+1))
+	}
+	if binding.ConditionType == 1 && binding.Data < 1 {
+		panic(fmt.Sprintf("ai skill line %d: timer out of range", lineNumber+1))
+	}
+	return binding
+}

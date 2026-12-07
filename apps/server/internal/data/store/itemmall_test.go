@@ -21,6 +21,8 @@ TestMallPurchaseAtomicity
 ================
 */
 func TestMallPurchaseAtomicity(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	clock := newTestClock()
 	s := openTest(t, dir, clock)
@@ -32,11 +34,11 @@ func TestMallPurchaseAtomicity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.db.Exec("INSERT INTO mall_accounts VALUES (?, ?, ?, ?)", "mall-account", 100, 20, 10); err != nil {
+	if _, err := s.syncDBLocked().Exec("INSERT INTO mall_accounts VALUES (?, ?, ?, ?)", "mall-account", 100, 20, 10); err != nil {
 		t.Fatal(err)
 	}
 	cost := domain.MallBalance{Silk: 30, GiftSilk: 2, Points: 3}
-	grant := func(rows []domain.InventoryRow) ([]domain.InventoryRow, error) {
+	grant := func(rows []domain.InventoryRow, _ bool) ([]domain.InventoryRow, error) {
 		rows[0].StackCount = 2
 		return rows, nil
 	}
@@ -47,7 +49,7 @@ func TestMallPurchaseAtomicity(t *testing.T) {
 			t.Fatalf("failed purchase changed authority: %+v, %v, %+v", balance, err, first.MissionInventory)
 		}
 	}
-	if _, err := s.PurchaseMall(first, cost, func(rows []domain.InventoryRow) ([]domain.InventoryRow, error) {
+	if _, err := s.PurchaseMall(first, cost, func(rows []domain.InventoryRow, _ bool) ([]domain.InventoryRow, error) {
 		rows[0].StackCount = 99
 		return nil, errors.New("inventory full")
 	}); err == nil {
@@ -95,6 +97,8 @@ cannot cross the store's pointer ownership boundary to spend another wallet.
 ================
 */
 func TestMallPurchaseUntrustedAccountIdentity(t *testing.T) {
+	t.Parallel()
+
 	s := openTest(t, t.TempDir(), newTestClock())
 	account := "mall'; UPDATE mall_accounts SET silk = 0; --"
 	character := seededCharacter()
@@ -102,12 +106,15 @@ func TestMallPurchaseUntrustedAccountIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{account, "untouched"} {
-		if _, err := s.db.Exec("INSERT INTO mall_accounts VALUES (?, ?, ?, ?)", id, 100, 0, 0); err != nil {
+		if _, err := s.syncDBLocked().Exec("INSERT INTO mall_accounts VALUES (?, ?, ?, ?)", id, 100, 0, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var granted atomic.Int32
-	grant := func(rows []domain.InventoryRow) ([]domain.InventoryRow, error) { granted.Add(1); return rows, nil }
+	grant := func(rows []domain.InventoryRow, _ bool) ([]domain.InventoryRow, error) {
+		granted.Add(1)
+		return rows, nil
+	}
 	impostor := *character
 	if _, err := s.PurchaseMall(&impostor, domain.MallBalance{Silk: 1}, grant); err == nil {
 		t.Fatal("accepted a character outside store ownership")
@@ -116,7 +123,7 @@ func TestMallPurchaseUntrustedAccountIdentity(t *testing.T) {
 	if err != nil || balance.Silk != 70 || granted.Load() != 1 {
 		t.Fatalf("bound identity purchase: %+v, %v, grants=%d", balance, err, granted.Load())
 	}
-	other, err := readMallBalance(s.db, "untouched")
+	other, err := readMallBalance(s.syncDBLocked(), "untouched")
 	if err != nil || other.Silk != 100 {
 		t.Fatalf("changed another account: %+v %v", other, err)
 	}
@@ -131,6 +138,8 @@ one delivery can consume a balance that only covers one purchase.
 ================
 */
 func TestMallRacePurchasesCannotDoubleSpend(t *testing.T) {
+	t.Parallel()
+
 	s := openTest(t, t.TempDir(), newTestClock())
 	characters := []*domain.Character{seededCharacter(), seededCharacter()}
 	characters[1].Name = "MallRace"
@@ -139,7 +148,7 @@ func TestMallRacePurchasesCannotDoubleSpend(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.db.Exec("INSERT INTO mall_accounts VALUES (?, ?, ?, ?)", "shared", 100, 0, 0); err != nil {
+	if _, err := s.syncDBLocked().Exec("INSERT INTO mall_accounts VALUES (?, ?, ?, ?)", "shared", 100, 0, 0); err != nil {
 		t.Fatal(err)
 	}
 	start := make(chan struct{})
@@ -148,7 +157,7 @@ func TestMallRacePurchasesCannotDoubleSpend(t *testing.T) {
 	for _, character := range characters {
 		go func(character *domain.Character) {
 			<-start
-			_, err := s.PurchaseMall(character, domain.MallBalance{Silk: 60}, func(rows []domain.InventoryRow) ([]domain.InventoryRow, error) {
+			_, err := s.PurchaseMall(character, domain.MallBalance{Silk: 60}, func(rows []domain.InventoryRow, _ bool) ([]domain.InventoryRow, error) {
 				granted.Add(1)
 				rows[0].StackCount = 2
 				return rows, nil
@@ -184,6 +193,8 @@ TestMallBalancesRejectOutOfRangeStorage
 ================
 */
 func TestMallBalancesRejectOutOfRangeStorage(t *testing.T) {
+	t.Parallel()
+
 	s := openTest(t, t.TempDir(), newTestClock())
 	for _, amount := range []int64{-1, 4294967296} {
 		for _, statement := range []string{
@@ -191,7 +202,7 @@ func TestMallBalancesRejectOutOfRangeStorage(t *testing.T) {
 			"INSERT INTO mall_accounts VALUES ('bad', 0, ?, 0)",
 			"INSERT INTO mall_accounts VALUES ('bad', 0, 0, ?)",
 		} {
-			if _, err := s.db.Exec(statement, amount); err == nil {
+			if _, err := s.syncDBLocked().Exec(statement, amount); err == nil {
 				t.Fatalf("accepted currency outside uint32: %d", amount)
 			}
 		}

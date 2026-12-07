@@ -77,7 +77,7 @@ test("empty relation rows are skinned and notices replace selected detail labels
 		activate( "guild-tab:1" );
 		for ( const relation of [ 0, 1 ] ) {
 			activate( "war-relation:" + relation );
-			const bars = f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/com_bar01_left.png" ) );
+			const bars = f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/com_bar01_left.texture" ) );
 			assert.equal( bars.length, 9, "nine authored row skins remain with no guilds" );
 			assert.equal( f.hasText( "Guildmaster" ), false, "empty details do not paint populated labels" );
 		}
@@ -88,13 +88,13 @@ test("empty relation rows are skinned and notices replace selected detail labels
 		assert.equal( f.hasText( "Not in the alliance" ), false );
 		assert.equal( f.hasText( "No guild is selected" ), false );
 		assert.equal(
-			f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/com_bar01select_left.png" ) ).length,
+			f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/com_bar01select_left.texture" ) ).length,
 			1
 		);
 		social.alliances = [];
 		draw();
 		assert.equal(
-			f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/com_bar01select_left.png" ) ).length,
+			f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/com_bar01select_left.texture" ) ).length,
 			0
 		);
 		social.wars = [ {
@@ -111,7 +111,7 @@ test("empty relation rows are skinned and notices replace selected detail labels
 		activate( "war-select:77" );
 		assert.equal( f.hasText( "No guild is selected" ), false );
 		assert.equal(
-			f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/com_bar01select_left.png" ) ).length,
+			f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/com_bar01select_left.texture" ) ).length,
 			1
 		);
 		activate( "guild-tab:2" );
@@ -134,11 +134,11 @@ test("desktop member hits win over the list and authority marks survive cancel/r
 		assert.ok( hit );
 		assert.equal( hit?.id, row.id );
 		activate( hit.id );
-		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "/gil_bar02_select.png" ) ) );
+		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "/gil_bar02_select.texture" ) ) );
 		output = activate( "guild-dialog:authority" );
 		assert.deepEqual( f.ui.stats().windowMissing, [] );
 		assert.equal(
-			f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/com_checkbutton_on.png" ) ).length,
+			f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/com_checkbutton_on.texture" ) ).length,
 			25
 		);
 		const box = output.controls.find( c => c.id === "guild-grant:2:1" );

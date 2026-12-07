@@ -4,7 +4,7 @@
 gacha_test.go - Magic Pop roll and Gori voucher exchange behavior tests
 
 Covers machine opening (0x7338), ticket rolls (0x7053), voucher exchange
-(0x71BE), and the 725720 equipment property roll (+1..+5 OptLevel, 5-bit
+(0x71BE), and the native equipment property roll (+1..+5 OptLevel, 5-bit
 white-stat variance + durability, and blue magic options).
 
 ===========================================================================
@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -69,6 +70,25 @@ func gachaFixture(t *testing.T) (*Runtime, *enterworld.Character, []byte) {
 
 /*
 ================
+assertGachaRefusal
+
+A refused roll or exchange answers exactly one [2][u8 code] frame on its
+reply opcode; the byte on the wire is the stage code's low byte. Before
+#1897 it answered nothing and stranded the client.
+================
+*/
+func assertGachaRefusal(t *testing.T, frames []wire.Frame, opcode uint16, code uint16) {
+	t.Helper()
+	if len(frames) != 1 || frames[0].Opcode != opcode {
+		t.Fatalf("frames %+v, want one 0x%04X refusal", frames, opcode)
+	}
+	if want := []byte{2, byte(code)}; !reflect.DeepEqual(frames[0].Payload, want) {
+		t.Fatalf("refusal payload %v, want %v", frames[0].Payload, want)
+	}
+}
+
+/*
+================
 TestGachaCommitResultOrderAndReplay
 ================
 */
@@ -82,8 +102,12 @@ func TestGachaCommitResultOrderAndReplay(t *testing.T) {
 			if reason != "" {
 				t.Fatal(reason)
 			}
-			assertOpcodes(t, frames, 0x3645, 0xb053)
 			win := roll < 5000
+			if win {
+				assertOpcodes(t, frames, 0x3645, 0xb053, 0x30c0)
+			} else {
+				assertOpcodes(t, frames, 0x3645, 0xb053)
+			}
 			want := uint32(902)
 			code := byte(0)
 			if win {
@@ -107,24 +131,103 @@ func TestGachaCommitResultOrderAndReplay(t *testing.T) {
 			}
 			before := c.Snapshot()
 			again, reason := rt.HandleGachaRoll(testDivision, c, p)
-			if reason == "" || len(again) != 0 || draws != wantDraws || !reflect.DeepEqual(c.Snapshot(), before) {
+			if reason == "" || draws != wantDraws || !reflect.DeepEqual(c.Snapshot(), before) {
 				t.Fatal("replayed ticket mutated state")
 			}
+			// The spent row is a result card now, not a ticket: 0x1806.
+			assertGachaRefusal(t, again, gacha.OpResult, 0x1806)
 		})
 	}
 }
 
 /*
 ================
+TestGachaWinAnnouncesToTheShard
+
+A committed win is announced to the whole shard as
+0x30C0 [prizeRef:u32][qty:u16] (#2425): the winner reads it at the tail
+of their own burst and every other session through the shard push,
+carrying the same frame. A loss, and a refused replay of the spent
+ticket, announce nothing. The payload is a literal on purpose: the test
+pins the wire values, not the server's names for them.
+================
+*/
+func TestGachaWinAnnouncesToTheShard(t *testing.T) {
+	rt, c, p := gachaFixture(t)
+	except, pushes := "", 0
+	var shard []wire.Frame
+	rt.PushShardPeerFrames = func(_ string, name string, frames []wire.Frame) {
+		pushes++
+		except, shard = name, frames
+	}
+	rt.GachaRoll = func() (uint32, error) { return 0, nil }
+	frames, reason := rt.HandleGachaRoll(testDivision, c, p)
+	if reason != "" {
+		t.Fatal(reason)
+	}
+	assertOpcodes(t, frames, 0x3645, 0xb053, 0x30c0)
+	announce := frames[2]
+	if want := []byte{0xC3, 0x2C, 0x00, 0x00, 0x01, 0x00}; !reflect.DeepEqual(announce.Payload, want) {
+		t.Fatalf("announce payload %v, want %v", announce.Payload, want)
+	}
+	if pushes != 1 || except != c.Name || len(shard) != 1 || !reflect.DeepEqual(shard[0], announce) {
+		t.Fatalf("shard pushes=%d except=%q frames=%+v, want the one announce", pushes, except, shard)
+	}
+	// The spent ticket refuses its replay: nothing more is announced.
+	if _, reason := rt.HandleGachaRoll(testDivision, c, p); reason == "" || pushes != 1 {
+		t.Fatalf("replay announced: reason=%q pushes=%d", reason, pushes)
+	}
+
+	rt, c, p = gachaFixture(t)
+	pushes = 0
+	rt.PushShardPeerFrames = func(string, string, []wire.Frame) { pushes++ }
+	rt.GachaRoll = func() (uint32, error) { return 9999, nil }
+	frames, reason = rt.HandleGachaRoll(testDivision, c, p)
+	if reason != "" {
+		t.Fatal(reason)
+	}
+	assertOpcodes(t, frames, 0x3645, 0xb053)
+	if pushes != 0 {
+		t.Fatalf("a loss announced %d times", pushes)
+	}
+}
+
+/*
+================
 TestGachaAdmissionFailuresPreserveTicket
+
+Every refusal answers the one native [2][u8 code] frame on 0xB053 and
+leaves the character untouched. The codes follow the native order:
+dispatcher (object, scope, range), then service, bag limit, empty slot,
+ticket identity, entry. They are literals on purpose: the test pins the
+wire values, not the server's names for them.
 ================
 */
 func TestGachaAdmissionFailuresPreserveTicket(t *testing.T) {
-	for _, kind := range []string{"catalog", "random missing", "random failure", "random range", "selection", "outside scope", "disabled NPC", "entry", "slot", "ticket", "delete pending", "truncated", "trailing"} {
-		t.Run(kind, func(t *testing.T) {
+	for _, tc := range []struct {
+		kind string
+		code uint16
+	}{
+		{"catalog", 5},
+		{"random missing", 5},
+		{"random failure", 5},
+		{"random range", 5},
+		{"no such gid", 0},
+		{"outside scope", 3},
+		{"disabled NPC", 0},
+		{"too far", 4},
+		{"entry", 2},
+		{"slot", 0x1806},
+		{"empty slot", 0x1809},
+		{"ticket", 0x1806},
+		{"delete pending", 5},
+		{"truncated", 0x1806},
+		{"trailing", 0x1806},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
 			rt, c, p := gachaFixture(t)
 			rt.GachaRoll = func() (uint32, error) { return 0, nil }
-			switch kind {
+			switch tc.kind {
 			case "catalog":
 				rt.GachaCatalog = nil
 			case "random missing":
@@ -133,23 +236,23 @@ func TestGachaAdmissionFailuresPreserveTicket(t *testing.T) {
 				rt.GachaRoll = func() (uint32, error) { return 0, errors.New("entropy unavailable") }
 			case "random range":
 				rt.GachaRoll = func() (uint32, error) { return 10000, nil }
-			case "selection":
-				rt.Selected.Set(testDivision, c.Name, 18)
+			case "no such gid":
+				p[0] = 99
 			case "outside scope":
 				rt.NpcRoster[0].Spawn.RegionID = 0
 			case "disabled NPC":
 				rt.NpcSpawn.Enabled = false
+			case "too far":
+				// Height only: sector visibility reads X/Z, the hit range is 3D.
+				rt.NpcRoster[0].Spawn.Y += 400
 			case "entry":
 				p[4] = 99
 			case "slot":
 				p[8] = 1
+			case "empty slot":
+				c.MissionInventory = nil
 			case "ticket":
 				c.MissionInventory[0].RefObjID = 999
-			case "unlisted pair":
-				// Resolvable and in range, but no prize row names it: a pair no roll writes.
-				c.MissionInventory[0].MagicOptions = []uint64{uint64(rt.GachaCatalog.Card.RefObjID), 1}
-			case "stacked":
-				c.MissionInventory[0].StackCount = 2
 			case "delete pending":
 				c.DeletePending = true
 			case "truncated":
@@ -159,8 +262,42 @@ func TestGachaAdmissionFailuresPreserveTicket(t *testing.T) {
 			}
 			before := c.Snapshot()
 			frames, reason := rt.HandleGachaRoll(testDivision, c, p)
-			if reason == "" || len(frames) != 0 || !reflect.DeepEqual(c.Snapshot(), before) {
+			if reason == "" || !reflect.DeepEqual(c.Snapshot(), before) {
 				t.Fatalf("refusal changed state: %s %+v", reason, frames)
+			}
+			assertGachaRefusal(t, frames, gacha.OpResult, tc.code)
+		})
+	}
+}
+
+/*
+================
+TestGachaRollIgnoresTheSelection
+
+The #1897 sequence: the player opens the machine, closes the NPC talk
+window (0x74B3 releases the selection) and then rolls. The reference server
+never consults the selection on the roll, so the roll still lands; before
+the fix the port refused it and sent nothing, stranding the window.
+================
+*/
+func TestGachaRollIgnoresTheSelection(t *testing.T) {
+	for _, kind := range []string{"released", "moved"} {
+		t.Run(kind, func(t *testing.T) {
+			rt, c, p := gachaFixture(t)
+			rt.GachaRoll = func() (uint32, error) { return 0, nil }
+			switch kind {
+			case "released":
+				rt.Selected.Clear(testDivision, c.Name)
+			case "moved":
+				rt.Selected.Set(testDivision, c.Name, 18)
+			}
+			frames, reason := rt.HandleGachaRoll(testDivision, c, p)
+			if reason != "" {
+				t.Fatal(reason)
+			}
+			assertOpcodes(t, frames, 0x3645, 0xb053, 0x30c0)
+			if c.MissionInventory[0].RefObjID != rt.GachaCatalog.WinCard.RefObjID {
+				t.Fatalf("roll did not land: %+v", c.MissionInventory)
 			}
 		})
 	}
@@ -169,6 +306,10 @@ func TestGachaAdmissionFailuresPreserveTicket(t *testing.T) {
 /*
 ================
 TestGachaOpeningUsesWorldAdmission
+
+An out-of-scope machine answers the no-object refusal (code 3) on
+0xB338; before the refusal lane it answered silence and stranded the
+client's pending function request.
 ================
 */
 func TestGachaOpeningUsesWorldAdmission(t *testing.T) {
@@ -180,9 +321,8 @@ func TestGachaOpeningUsesWorldAdmission(t *testing.T) {
 	}
 	assertOpcodes(t, frames, 0xb338)
 	rt.NpcRoster[0].Spawn.RegionID = 0
-	if frames, reason = rt.HandleGachaNpcAction(testDivision, c, p); reason == "" || len(frames) != 0 {
-		t.Fatal("out-of-scope machine admitted")
-	}
+	frames, reason = rt.HandleGachaNpcAction(testDivision, c, p)
+	assertNpcFunctionRefusal(t, frames, reason, selectObjectNotFound)
 }
 
 /*
@@ -245,9 +385,10 @@ func TestGachaFailedWasteDrawPreservesTicket(t *testing.T) {
 		}
 		before := c.Snapshot()
 		frames, reason := rt.HandleGachaRoll(testDivision, c, p)
-		if reason == "" || len(frames) != 0 || calls != 2 || !reflect.DeepEqual(before, c.Snapshot()) {
+		if reason == "" || calls != 2 || !reflect.DeepEqual(before, c.Snapshot()) {
 			t.Fatalf("failed waste draw committed: %v %s", frames, reason)
 		}
+		assertGachaRefusal(t, frames, gacha.OpResult, 5)
 	}
 }
 
@@ -311,7 +452,7 @@ func TestGachaExchangeSwapsTheVoucherForItsRecordedReward(t *testing.T) {
 					}
 				}
 				if frame.Opcode == wire.OpItemMoveResponse && reflect.DeepEqual(frame.Payload, []byte{1, 15, 13, 0}) {
-					t.Fatal("voucher left by a row delete, which 7654B0 does not turn into the exchange notice")
+					t.Fatal("voucher left by a row delete, which client 7654B0 does not turn into the exchange notice")
 				}
 				// A frame writing slot 13 before the 0x3645 would let the client zero the reward.
 				if frame.Opcode == wire.OpItemMoveResponse && len(frame.Payload) > 2 && frame.Payload[2] == 13 && quantity < 0 {
@@ -490,25 +631,95 @@ func TestGachaExchangeNonEquipmentSkipsSpecialPropertyRolls(t *testing.T) {
 
 /*
 ================
-TestGachaExchangeTakesTheLowestSlotVoucherFirst
+TestGachaExchangeRedeemsEveryVoucherInOneTalk
+
+The native exchange walks the whole bag from slot 13: a win in slot 13 and a
+loss in slot 20 are both paid by one request, slot 13 first, and no result
+card is left.
 ================
 */
-func TestGachaExchangeTakesTheLowestSlotVoucherFirst(t *testing.T) {
+func TestGachaExchangeRedeemsEveryVoucherInOneTalk(t *testing.T) {
 	rt, c, p := operatorFixture(t, 0)
 	extra := c.MissionInventory[0]
 	extra.Slot = 20
 	extra.MagicOptions = []uint64{11460, 1}
 	extra.RefObjID, extra.Codename = rt.GachaCatalog.LoseCard.RefObjID, rt.GachaCatalog.LoseCard.Codename
 	c.MissionInventory = append(c.MissionInventory, extra)
+	frames, reason := rt.HandleGachaExchange(testDivision, c, p)
+	if reason != "" {
+		t.Fatal(reason)
+	}
+	paid := map[uint32]bool{}
+	for _, row := range c.MissionInventory {
+		if rt.GachaCatalog.IsResultCard(row.RefObjID) {
+			t.Fatalf("voucher survived the exchange: %+v", row)
+		}
+		paid[row.RefObjID] = true
+	}
+	if !paid[11459] || !paid[11460] {
+		t.Fatalf("both rewards should be paid: %+v", c.MissionInventory)
+	}
+	var removed []uint8
+	for _, frame := range frames {
+		if frame.Opcode == gacha.OpItemStateDelta && len(frame.Payload) == 4 && frame.Payload[1] == 8 {
+			removed = append(removed, frame.Payload[0])
+		}
+	}
+	if !slices.Equal(removed, []uint8{13, 20}) {
+		t.Fatalf("voucher updates %v, want slot 13 then slot 20", removed)
+	}
+}
+
+/*
+================
+TestGachaExchangePassesByAVoucherItCannotPay
+
+A card whose pair is no enabled prize row stays in the bag, and the
+exchange still pays the next voucher.
+================
+*/
+func TestGachaExchangePassesByAVoucherItCannotPay(t *testing.T) {
+	rt, c, p := operatorFixture(t, 0)
+	extra := c.MissionInventory[0]
+	extra.Slot = 20
+	c.MissionInventory[0].MagicOptions = []uint64{999, 1}
+	c.MissionInventory = append(c.MissionInventory, extra)
 	if _, reason := rt.HandleGachaExchange(testDivision, c, p); reason != "" {
 		t.Fatal(reason)
 	}
+	kept, paid := false, false
 	for _, row := range c.MissionInventory {
-		if row.RefObjID == 11459 {
-			return
-		}
+		kept = kept || row.Slot == 13 && rt.GachaCatalog.IsResultCard(row.RefObjID)
+		paid = paid || row.RefObjID == 11459
 	}
-	t.Fatalf("slot 13's win reward was not granted first: %+v", c.MissionInventory)
+	if !kept || !paid {
+		t.Fatalf("kept=%v paid=%v: %+v", kept, paid, c.MissionInventory)
+	}
+}
+
+/*
+================
+TestGachaExchangeNeverAliasesAHighSlot
+
+A stored slot of 256 or more is out of the bag. Narrowed to a byte it would
+name slot 13, whose row (here an ordinary item with no pair) the exchange
+would then read as the voucher's pair: it must neither panic nor pay.
+================
+*/
+func TestGachaExchangeNeverAliasesAHighSlot(t *testing.T) {
+	rt, c, p := operatorFixture(t, 0)
+	c.MissionInventory[0].Slot = 13 + 256
+	plain := c.MissionInventory[0]
+	plain.Slot = 13
+	plain.RefObjID, plain.Codename = 11459, "ITEM_PLAIN"
+	plain.MagicOptions = nil
+	c.MissionInventory = append(c.MissionInventory, plain)
+	before := c.Snapshot()
+	frames, reason := rt.HandleGachaExchange(testDivision, c, p)
+	if reason == "" || !reflect.DeepEqual(c.Snapshot(), before) {
+		t.Fatalf("an out-of-bag voucher was exchanged: %+v", c.MissionInventory)
+	}
+	assertGachaRefusal(t, frames, gacha.OpExchangeResult, 5)
 }
 
 /*
@@ -544,29 +755,55 @@ func TestGachaExchangeConsumesTheVoucherItRead(t *testing.T) {
 		t.Fatalf("rewards=%d blank kept=%v voucher kept=%v: %+v", rewards, blankKept, voucherKept, c.MissionInventory)
 	}
 	before := c.Snapshot()
-	if frames, reason := rt.HandleGachaExchange(testDivision, c, p); reason == "" || len(frames) != 0 ||
-		!reflect.DeepEqual(c.Snapshot(), before) {
+	frames, reason := rt.HandleGachaExchange(testDivision, c, p)
+	if reason == "" || !reflect.DeepEqual(c.Snapshot(), before) {
 		t.Fatal("the blank card paid out the voucher's reward a second time")
 	}
+	// No exchangeable voucher is left: the native refusal 5 on 0xB1BE.
+	assertGachaRefusal(t, frames, gacha.OpExchangeResult, 5)
 }
 
 /*
 ================
 TestGachaExchangeRefusalsPreserveTheVoucher
+
+Every refusal answers the one native [2][u8 code] frame on 0xB1BE and
+leaves the character untouched. The codes are literals on purpose: the
+test pins the wire values, not the server's names for them.
 ================
 */
 func TestGachaExchangeRefusalsPreserveTheVoucher(t *testing.T) {
-	for _, kind := range []string{"selection", "machine", "outside scope", "no voucher", "bad pair", "unlisted pair", "stacked", "delete pending", "truncated", "trailing", "catalog", "drop random missing", "drop random failure"} {
-		t.Run(kind, func(t *testing.T) {
+	for _, tc := range []struct {
+		kind string
+		code uint16
+	}{
+		{"machine", 0x1C0F},
+		{"no such gid", 0},
+		{"outside scope", 3},
+		{"too far", 4},
+		{"no voucher", 5},
+		{"bad pair", 5},
+		{"unlisted pair", 5},
+		{"stacked", 5},
+		{"delete pending", 5},
+		{"truncated", 0x1806},
+		{"trailing", 0x1806},
+		{"catalog", 5},
+		{"drop random missing", 5},
+		{"drop random failure", 5},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
 			rt, c, p := operatorFixture(t, 0)
-			switch kind {
-			case "selection":
-				rt.Selected.Set(testDivision, c.Name, 17)
+			switch tc.kind {
 			case "machine":
-				rt.Selected.Set(testDivision, c.Name, 17)
 				p = wire.NewWriter(4).U32(17).Payload()
+			case "no such gid":
+				p = wire.NewWriter(4).U32(99).Payload()
 			case "outside scope":
 				rt.NpcRoster[1].Spawn.RegionID = 0
+			case "too far":
+				// Height only: sector visibility reads X/Z, the hit range is 3D.
+				rt.NpcRoster[1].Spawn.Y += 400
 			case "no voucher":
 				c.MissionInventory = nil
 			case "bad pair":
@@ -594,7 +831,33 @@ func TestGachaExchangeRefusalsPreserveTheVoucher(t *testing.T) {
 			if reason == "" || !reflect.DeepEqual(c.Snapshot(), before) {
 				t.Fatalf("refusal changed state: %q %+v", reason, frames)
 			}
+			assertGachaRefusal(t, frames, gacha.OpExchangeResult, tc.code)
 		})
+	}
+}
+
+/*
+================
+TestGachaExchangeIgnoresTheSelection
+
+The exchange names its operator by gid and checks range and service only;
+a selection left on the machine (or released) does not refuse it.
+================
+*/
+func TestGachaExchangeIgnoresTheSelection(t *testing.T) {
+	rt, c, p := operatorFixture(t, 0)
+	rt.Selected.Set(testDivision, c.Name, 17)
+	frames, reason := rt.HandleGachaExchange(testDivision, c, p)
+	if reason != "" {
+		t.Fatal(reason)
+	}
+	if len(frames) == 0 {
+		t.Fatal("exchange answered nothing")
+	}
+	for _, row := range c.MissionInventory {
+		if rt.GachaCatalog.IsResultCard(row.RefObjID) {
+			t.Fatalf("voucher survived the exchange: %+v", row)
+		}
 	}
 }
 
@@ -609,10 +872,11 @@ func TestGachaExchangeReplayFindsNoVoucher(t *testing.T) {
 		t.Fatal(reason)
 	}
 	before := c.Snapshot()
-	if frames, reason := rt.HandleGachaExchange(testDivision, c, p); reason == "" || len(frames) != 0 ||
-		!reflect.DeepEqual(c.Snapshot(), before) {
+	frames, reason := rt.HandleGachaExchange(testDivision, c, p)
+	if reason == "" || !reflect.DeepEqual(c.Snapshot(), before) {
 		t.Fatal("replay granted a second reward")
 	}
+	assertGachaRefusal(t, frames, gacha.OpExchangeResult, 5)
 }
 
 /*

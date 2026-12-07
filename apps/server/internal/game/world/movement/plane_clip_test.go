@@ -34,9 +34,9 @@ func legacyClipSegment(v *WaterValidator, from simulation.Spawn, fromOwner simul
 	if simulation.IsDungeonRegion(from.RegionID) || simulation.IsDungeonRegion(to.RegionID) {
 		// #1728: the cave arm is one leg of the dungeon walk from the
 		// retained cell (it reports the rest's owner itself).
-		return v.walkDungeon(from, fromOwner, to), nil
+		return v.walkDungeon(from, fromOwner, to, simulation.GateRule{}), nil
 	}
-	return v.clipOutdoorSegment(from, fromOwner, to)
+	return v.clipOutdoorSegment(from, fromOwner, to, simulation.GateRule{})
 }
 
 /*

@@ -4,28 +4,28 @@
 union.go - the guild union lane
 
 A guild master proposes a union to the master of another guild
-(CGObjPC_HandleUnionInvite70FB 5170B0 -> GuildManager_RequestUnionInvite
-5C6550), who answers the 0x3393 kind-6 prompt on the shared consent
+(the reference server's union invite handler and guild manager request),
+who answers the 0x3393 kind-6 prompt on the shared consent
 multiplex (confirm box 0x1D: {01 01} accepts, {02 00} refuses). A master
-leaves a union (5C6710) or, as master of the leading guild, expels a
-guild from it (5C67A0). None of the three may run while either guild
-fights a fortress war (SiegeManager_IsGuildOutOfWar 635470: 0x4C75,
+leaves a union or, as master of the leading guild, expels a
+guild from it. None of the three may run while either guild
+fights a fortress war (0x4C75,
 0x4C76, 0x4C77).
 
 The union state belongs to package union; this lane checks the guilds,
 commits through it and tells every guild's online members:
 
   - a joined guild's members receive the whole list (0x341E), and so do
-    the leading guild's when the union is founded (5CA5A0 sends both);
+    the leading guild's when the union is founded (natively both are sent);
   - every other guild's members receive the new row (0x3B29 0x0D);
   - a guild that leaves, is expelled or breaks up sends 0x3B29 0x12 to
     every guild that stood in the union, itself included, or 0x12 3
-    when the union dissolves (CAlliance_RemoveGuild 5B8CF0,
-    CAlliance_Clear 5B8DD0);
+    when the union dissolves (the native alliance removal and
+    clear);
   - a union guild whose member count changes patches its row in the
-    other guilds (0x3B29 0x0E mask 8, CAlliance_ForEachOtherGuild 5B9000).
+    other guilds (0x3B29 0x0E mask 8, natively to every other guild).
 
-The proposal's own success sends nothing (5C6550 returns 1 and 70FB
+The proposal's own success sends nothing (natively it returns 1 and 70FB
 answers only a failure). INFERENCE: the shard's refusal of a full union
 at the answer reaches the inviter as 0xB379 0x29.
 
@@ -51,11 +51,17 @@ import (
 ================
 WarStatus
 
-Which guilds fight a running fortress war (fortress.Authority).
+Which guilds fight a running fortress war, the grant's narrower war
+lock (holding or requesting while the war runs), and the disband
+test's wider any-time sets (fortress.Authority): in the war (a request
+or a fortress owned) and holding (the temporary holder, else the owner).
 ================
 */
 type WarStatus interface {
 	GuildInWar(divisionID string, guildID int64) bool
+	GuildHoldsOrRequestsInWar(divisionID string, guildID int64) bool
+	GuildInFortressWar(divisionID string, guildID int64) bool
+	GuildHoldsFortress(divisionID string, guildID int64) bool
 }
 
 /*
@@ -88,8 +94,12 @@ type UnionRuntime struct {
 	mu      sync.Mutex
 	pending map[string]pendingUnion
 
+	// refreshGuildFaces re-sends a guild's nameplates to their watchers
+	// after a union commit (peerface.go); nil until Register wires it.
+	refreshGuildFaces func(divisionID string, guildID int64)
+
 	// PeerPending reports another lane's unanswered proposal for a player
-	// (one at a time, TransactionMgr_InsertUnique 46F420).
+	// (one at a time, as the native transaction manager keys them).
 	PeerPending func(divisionID, name string) bool
 	Now         func() time.Time
 }
@@ -180,9 +190,60 @@ func (r *UnionRuntime) inWar(divisionID string, guildIDs ...int64) bool {
 
 /*
 ================
+GuildInWar
+
+The runtime as the membership lanes' WarStatus: a nil runtime or an
+unwired provider fights nothing.
+================
+*/
+func (r *UnionRuntime) GuildInWar(divisionID string, guildID int64) bool {
+	if r == nil {
+		return false
+	}
+	return r.inWar(divisionID, guildID)
+}
+
+/*
+================
+GuildHoldsOrRequestsInWar
+================
+*/
+func (r *UnionRuntime) GuildHoldsOrRequestsInWar(divisionID string, guildID int64) bool {
+	if r == nil || r.wars == nil {
+		return false
+	}
+	return r.wars.GuildHoldsOrRequestsInWar(divisionID, guildID)
+}
+
+/*
+================
+GuildInFortressWar
+================
+*/
+func (r *UnionRuntime) GuildInFortressWar(divisionID string, guildID int64) bool {
+	if r == nil || r.wars == nil {
+		return false
+	}
+	return r.wars.GuildInFortressWar(divisionID, guildID)
+}
+
+/*
+================
+GuildHoldsFortress
+================
+*/
+func (r *UnionRuntime) GuildHoldsFortress(divisionID string, guildID int64) bool {
+	if r == nil || r.wars == nil {
+		return false
+	}
+	return r.wars.GuildHoldsFortress(divisionID, guildID)
+}
+
+/*
+================
 inviteRefusal
 
-GuildManager_RequestUnionInvite 5C6550 in its order. The hostile-guild
+The reference server's union invite request in its order. The hostile-guild
 refusal (0x4C42) reads the same enemy owner as combat.
 ================
 */
@@ -223,7 +284,7 @@ func (r *UnionRuntime) inviteRefusal(divisionID string, actor *enterworld.Charac
 	if _, hostile := r.GuildWars.Find(divisionID, guild.ID, targetGuild.ID); hostile {
 		return pendingUnion{}, nil, 0x42
 	}
-	// 4EA0D0: a proposal the transaction manager cannot queue answers 3.
+	// Natively a proposal the transaction manager cannot queue answers 3.
 	if r.HasPendingInvite(divisionID, target.Name) || r.PeerPending != nil && r.PeerPending(divisionID, target.Name) {
 		return pendingUnion{}, nil, unionErrTargetInvalid
 	}
@@ -373,6 +434,12 @@ func (r *UnionRuntime) ApplyConsent(_ *transport.Session, divisionID string, act
 		return
 	}
 	r.publishJoined(divisionID, record, joiner.ID, founded)
+	// The joiner's alliance fields changed; a new union changes the
+	// leader's too.
+	r.refreshFaces(divisionID, joiner.ID)
+	if founded {
+		r.refreshFaces(divisionID, leader.ID)
+	}
 	log.Debugf("guild: guild %d joined union %d led by %d", joiner.ID, record.AllianceID, leader.ID)
 }
 
@@ -382,7 +449,7 @@ func (r *UnionRuntime) ApplyConsent(_ *transport.Session, divisionID string, act
 ================
 handleLeave
 
-GuildManager_RequestUnionLeave 5C6710.
+The reference server's union leave request.
 ================
 */
 func (r *UnionRuntime) handleLeave(s *transport.Session, _ uint16, payload []byte) {
@@ -412,7 +479,7 @@ func (r *UnionRuntime) handleLeave(s *transport.Session, _ uint16, payload []byt
 ================
 handleKick
 
-GuildManager_RequestUnionKick 5C67A0: only the leading guild's master
+The reference server's union kick request: only the leading guild's master
 expels, and only a guild of the union. INFERENCE: the leading guild
 cannot expel itself (its master leaves instead), answered as an own-guild
 proposal is.
@@ -475,6 +542,25 @@ func (r *UnionRuntime) removeGuild(divisionID string, guildID int64, mode uint8)
 		if member != 0 {
 			r.sendToGuild(divisionID, member, OpGuildUpdatePush, payload)
 		}
+	}
+	// The removed guild lost its alliance; a dissolved union took it from
+	// every guild. A broken guild has no roster left, so it refreshes
+	// nothing.
+	for _, member := range before.Guilds {
+		if member != 0 && (dissolved || member == guildID) {
+			r.refreshFaces(divisionID, member)
+		}
+	}
+}
+
+/*
+================
+refreshFaces
+================
+*/
+func (r *UnionRuntime) refreshFaces(divisionID string, guildID int64) {
+	if r.refreshGuildFaces != nil {
+		r.refreshGuildFaces(divisionID, guildID)
 	}
 }
 
@@ -636,9 +722,9 @@ UnionChatAudience
 
 The online members a union line reaches: in every guild of the sender's
 union, the master and every member holding the union chat right
-(permMask 4, CGuild_UnionChatWithinLimit 5C49A0). code is the chat
+(permMask 4, as the native union chat limit reads it). code is the chat
 refusal: 0x0C outside a union, 0x0E without the right
-(CGObjPC_OnChatRequest 4B1750 case 0xA). INFERENCE: the shard's
+(the native chat request, case 0xA). INFERENCE: the shard's
 delivery is not in the GameServer; a line reaches the members who may
 also speak in it.
 ================
@@ -678,7 +764,7 @@ func (r *UnionRuntime) UnionChatAudience(divisionID string, sender *enterworld.C
 
 const (
 	// PermMaskUnionChat is the member right to speak in union chat
-	// (5C49A0 counts mask & 4).
+	// (the native chat limit counts mask & 4).
 	PermMaskUnionChat uint32 = 0x4
 	unionChatNoUnion  uint8  = 0x0C
 	unionChatNoRight  uint8  = 0x0E
@@ -688,7 +774,7 @@ const (
 ================
 unionChatRight
 
-The master always speaks (4B1750 compares the guild's master id first).
+The master always speaks (the native chat request compares the guild's master id first).
 ================
 */
 func unionChatRight(member domain.GuildMemberRecord) bool {

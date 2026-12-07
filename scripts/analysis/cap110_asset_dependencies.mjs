@@ -3,7 +3,8 @@
 
 cap110_asset_dependencies.mjs - equipment closure through shared parsers
 
-Reads JSON resources from stdin and returns their direct dependencies. Binary
+Reads JSON resources from stdin and returns, in order, each one's direct
+dependencies or the error its parse raised (outcome). Binary
 payloads are base64 data, never code. The importer resolves each dependency
 against native assets first and then the owner's later archives. This checks
 resource framing and existence, not browser rendering or combat behavior.
@@ -12,9 +13,10 @@ resource framing and existence, not browser rendering or combat behavior.
 */
 import { readFileSync } from "node:fs";
 import { parseCharacterBsr } from "../build/char/formats.mjs";
-import { equipmentSources } from "../build/char/equipmentParticles.mjs";
-import { collectMeshPaths } from "../build/effects/buildEffectPrograms.mjs";
+import { ANIMATION_MODIFIER_KIND, equipmentSources, isAnimatedHandle } from "../build/char/equipmentSources.mjs";
+import { collectMeshPaths } from "../build/effects/effectMeshPaths.mjs";
 import { collectJmxEffectTexturePaths, parseJmxVisualEffect } from "../build/effects/parseJmxVisualEffect.mjs";
+import { parseCompound } from "../build/world/objects/compound.mjs";
 import { parseJmxBmtMaterialSet, parseJmxResourceBsr, resolveBmtTexturePath } from "../build/world/objects/formats.mjs";
 
 /*
@@ -48,16 +50,46 @@ function dependencies( resource ) {
 			if ( name ) paths.add( name );
 		}
 		// Native drop resources keep their unchanged particle/audio owners.
-		// A new later resource cannot silently acquire that exemption.
+		// A new later resource cannot silently acquire that exemption: its
+		// importer declares a posture instead. "data" walks the sound
+		// tracks' files as Data resources (the Sky Temple import, whose
+		// monsters keep their authored sounds); "all" walks every particle
+		// set's effects, not only the equipment selector kind.
 		if ( !resource.native && character.soundModifiers.length ) {
-			throw Error( `${resource.path}: sound closure requires an explicit importer` );
+			if ( resource.sounds !== "data" ) {
+				throw Error( `${resource.path}: sound closure requires an explicit importer` );
+			}
+			for ( const set of character.soundModifiers ) {
+				for ( const entry of set.entries ) {
+					for ( const track of entry.tracks ) {
+						if ( track.sourcePath ) paths.add( track.sourcePath );
+					}
+				}
+			}
+		}
+		// A multi-texture modifier (ModDataMultiTex / MultiTexRev) names an
+		// extra texture straight from the BSR, outside every material set:
+		// the flame spirits' (res/mob/arabia/firespirit*.bsr) prim/mtrl/etc/
+		// flame_spirit_t.ddj. A native resource's texture is native too.
+		if ( !resource.native ) {
+			for ( const modifier of character.multiTextureModifiers ) {
+				if ( modifier.texturePath ) paths.add( modifier.texturePath );
+			}
 		}
 		if ( !resource.native ) {
 			for ( const modifier of character.particleModifiers ) {
-				if ( modifier.kind !== 2 ) throw Error( `${resource.path}: unsupported equipment particle selector` );
+				// An animated handle fires its kind-1 sets on its own states
+				// (presentation-auxiliary.ts); a merged dress part has none.
+				const handled = modifier.kind === ANIMATION_MODIFIER_KIND && isAnimatedHandle( character );
+				if ( modifier.kind !== 2 && !handled && resource.particles !== "all" ) {
+					throw Error( `${resource.path}: unsupported equipment particle selector` );
+				}
 				for ( const entry of modifier.entries ) particles.add( entry.effectPath );
 			}
 		}
+	} else if ( resource.path.endsWith( ".cpd" ) ) {
+		const compound = parseCompound( bytes, resource.path );
+		for ( const name of compound.branches ) paths.add( name );
 	} else if ( resource.path.endsWith( ".bmt" ) ) {
 		const materialSet = parseJmxBmtMaterialSet( bytes, resource.path );
 		for ( const material of materialSet.materials ) {
@@ -73,5 +105,25 @@ function dependencies( resource ) {
 	return [ ...paths ].sort().concat( [ ...particles ].sort().map( path => ({ archive: "Particles", path }) ) );
 }
 
+/*
+================
+outcome
+
+One resource's answer: { dependencies } or { error }, the message of
+the parse that refused it. One refused file no longer fails its batch.
+The importer then needs one run per batch, where it split a failing batch
+in halves (about 170 s of the v1.696 Arabia closure). The message holds
+no stack: stacks name this checkout's paths, and outcomes are kept by
+content (cap110_item_import.audit_outcomes).
+================
+*/
+function outcome( resource ) {
+	try {
+		return { dependencies: dependencies( resource ) };
+	} catch ( error ) {
+		return { error: error instanceof Error ? error.message : String( error ) };
+	}
+}
+
 const resources = JSON.parse( readFileSync( 0, "utf8" ) );
-process.stdout.write( JSON.stringify( resources.map( dependencies ) ) );
+process.stdout.write( JSON.stringify( resources.map( outcome ) ) );

@@ -3,7 +3,7 @@
 
 fortress_repair.go - item-owned linked healing of fortress structures
 
-49CC80 admits the target, then 59B840 enters the persistent skill handler.
+The reference server admits the target, then enters the persistent skill handler.
 The shared effect registry owns cancellation, linkedpulse owns pulse clocks,
 and the existing fortress population owns HP, destruction and persistence.
 
@@ -39,7 +39,7 @@ const (
 ================
 structureRepairTarget
 
-Keep 49CC80's refusal order. Guild membership failure is an authority refusal
+Keep the native refusal order. Guild membership failure is an authority refusal
 instead of reproducing the native missing-member assertion.
 ================
 */
@@ -74,10 +74,13 @@ func (rt *Runtime) structureRepairTarget(c *enterworld.Character, use skillItemU
 	if c.GuildID != nil {
 		guildID = *c.GuildID
 	}
-	if holder := record.Holder(); holder != 0 && holder != guildID {
+	// The holder test compares guilds outright: a fortress with no
+	// holder refuses every guild (the native 0x18E5), it does not
+	// wave the check through.
+	if record.Holder() != guildID {
 		return none, repairWrongGuild
 	}
-	if rt.guildFortressRole(use.division, c)&uint8(use.ref.NativeFields.Get("itemParam5_2ac")) == 0 {
+	if use.fortressRole&uint8(use.ref.NativeFields.Get("itemParam5_2ac")) == 0 {
 		return none, repairWrongRole
 	}
 	if _, sameWorld := rt.characterMonster(use.division, c, gid); !sameWorld {
@@ -99,7 +102,7 @@ func (rt *Runtime) structureRepairTarget(c *enterworld.Character, use skillItemU
 ================
 useStructureRepair
 
-49CC80 consumes after 59B840 accepts the invocation. 59B480 returns one
+The native item use consumes after the skill handler accepts the invocation. The cast returns one
 even when the persistent handler refuses its prerequisites, so a skill
 refusal still consumes the kit and publishes an item success afterward.
 ================
@@ -113,20 +116,16 @@ func (rt *Runtime) useStructureRepair(c *enterworld.Character, use skillItemUse,
 		*result = itemUseFailure(code)
 		return false
 	}
-	source, ok := rt.deps.SkillData().(interface {
-		SkillByCodename(string) (enterworld.SkillRow, bool)
-	})
-	if !ok {
-		return false
-	}
-	skill, ok := source.SkillByCodename(use.ref.AssociatedSkillCodename)
+	skill, ok := rt.skillByCodename(use.ref.AssociatedSkillCodename)
 	if !ok || !skill.StructureRepair.Pinned {
 		return false
 	}
 	if rt.playerMotionState(use.division, c, use.nowMs) == simulation.MotionPostureNow || rt.repairPreparingAction(use.division, c.Name) {
 		return false
 	}
-	if code := rt.skillAdmission(use.division, c, skill, use.nowMs, &admitTarget{at: rt.monsterSpawn(use.division, target.Gid, use.nowMs)}, nil, 0x1f); code != 0 {
+	// Inside the item-use door: the role read before it (admitContext.FortressRole).
+	at := &admitTarget{at: rt.monsterSpawn(use.division, target.Gid, use.nowMs)}
+	if code := rt.contextSkillAdmission(use.division, c, skill, use.nowMs, at, nil, 0x1f, admitContext{FortressRole: use.fortressRole, RoleRead: true}); code != 0 {
 		return rt.consumeRefusedRepair(c, use, code, result)
 	}
 	cost, code16 := rt.offensivePhaseCost(use.division, c, skill, use.nowMs, nil)
@@ -203,7 +202,7 @@ func (rt *Runtime) structureRepairSourceActive(effect linkedpulse.Effect) bool {
 ================
 pulseStructureRepair
 
-5A09F0 forms a percentage of recipient maximum HP. Native structures in
+The native heal forms a percentage of recipient maximum HP. Native structures in
 this feature set have no heal amplification or recovery-reduction modifiers.
 ================
 */
@@ -226,7 +225,7 @@ func (rt *Runtime) pulseStructureRepair(effect linkedpulse.Effect, skill enterwo
 ================
 consumeRefusedRepair
 
-59B7A8 returns success after the handler's skill refusal. Preserve both
+The native cast returns success after the handler's skill refusal. Preserve both
 responses and the item debit; this is distinct from target admission.
 ================
 */
@@ -242,7 +241,7 @@ func (rt *Runtime) consumeRefusedRepair(c *enterworld.Character, use skillItemUs
 ================
 repairPreparingAction
 
-59B840 refuses an item-started targeted skill while the prepared command
+The native skill handler refuses an item-started targeted skill while the prepared command
 owns an ao action. Read the common preparation owner under its mutex.
 ================
 */

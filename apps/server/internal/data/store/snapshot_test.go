@@ -21,6 +21,8 @@ the live store but not the copy, and a new snapshot replaces the old one.
 ================
 */
 func TestSnapshotCopiesTheCommittedGeneration(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	s := openTest(t, dir, newTestClock())
 	c := newLedgerCharacter(t, s, "SnapOne", 250)
@@ -29,7 +31,7 @@ func TestSnapshotCopiesTheCommittedGeneration(t *testing.T) {
 	if err := s.SnapshotTo(path); err != nil {
 		t.Fatal(err)
 	}
-	setGoldIn(s, c, "pickup-gold", 300)
+	setGoldIn(s, c, "npc-repair", 300)
 	copyDB, err := connectDB(path)
 	if err != nil {
 		t.Fatal(err)
@@ -73,8 +75,13 @@ still commits, because WAL readers never block the writer.
 ================
 */
 func TestDoorCommitsWhileASnapshotReads(t *testing.T) {
+	t.Parallel()
+
 	s := openTest(t, t.TempDir(), newTestClock())
 	c := newLedgerCharacter(t, s, "SnapReader", 10)
+	// The reader's snapshot starts after the setup rows are on disk (a
+	// no-op on the synchronous door, a drain on the asynchronous one).
+	s.syncDBLocked()
 	reader, err := connectDB(s.dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +96,7 @@ func TestDoorCommitsWhileASnapshotReads(t *testing.T) {
 	if err := tx.QueryRow("SELECT count(*) FROM economy_ledger").Scan(&held); err != nil {
 		t.Fatal(err)
 	}
-	setGoldIn(s, c, "pickup-gold", 25)
+	setGoldIn(s, c, "npc-repair", 25)
 	if health := s.Health(); health.FailedWrites != 0 {
 		t.Fatalf("the door failed to commit beside an open reader: %+v", health)
 	}

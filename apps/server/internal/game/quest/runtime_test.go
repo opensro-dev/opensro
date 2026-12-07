@@ -3,7 +3,7 @@ package quest
 import (
 	"bytes"
 	"math"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"strings"
 	"testing"
 
@@ -28,7 +28,7 @@ func testRuntime(t *testing.T) *Runtime {
 	rt, err := NewRuntime(&enterworld.Deps{}, loadTestDefinitions(t),
 		func(character *enterworld.Character, expDelta, skillExpDelta int64, sourceGid uint32) ([]wire.Frame, bool) {
 			return []wire.Frame{{Opcode: wire.OpExpUpdate, Payload: []byte{byte(expDelta)}}}, true
-		})
+		}, nil)
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
 	}
@@ -47,16 +47,16 @@ func potionInventory(count int64) []enterworld.InventoryRow {
 }
 
 func TestNewRuntimeRefusesExpRewardWithoutGranter(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	t.Parallel()
-	_, err := NewRuntime(&enterworld.Deps{}, loadTestDefinitions(t), nil)
+	_, err := NewRuntime(&enterworld.Deps{}, loadTestDefinitions(t), nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "QNO_EU_TUTORIAL_1") {
 		t.Fatalf("the chef definition pays exp; a nil granter must refuse naming it, got %v", err)
 	}
 }
 
 func TestStartQuestEmitsInsertAndPersists(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	t.Parallel()
 	rt := testRuntime(t)
 	character := questCharacter()
@@ -96,7 +96,7 @@ func TestStartQuestEmitsInsertAndPersists(t *testing.T) {
 }
 
 func TestStartCollectQuestCountsHeldItems(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	t.Parallel()
 	rt := testRuntime(t)
 	character := questCharacter()
@@ -115,7 +115,7 @@ func TestStartCollectQuestCountsHeldItems(t *testing.T) {
 }
 
 func TestHandleGiveUpAbandons(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	t.Parallel()
 	rt := testRuntime(t)
 	character := questCharacter()
@@ -138,8 +138,44 @@ func TestHandleGiveUpAbandons(t *testing.T) {
 	}
 }
 
+/*
+================
+TestHandleGiveUpRefusesDuringNpcConversation
+
+An open NPC conversation holds the quest: the give-up refuses and
+the active record stands. Once the conversation ends, the same
+give-up abandons as usual.
+================
+*/
+func TestHandleGiveUpRefusesDuringNpcConversation(t *testing.T) {
+	clientdata.RequireGameData(t)
+	t.Parallel()
+	rt := testRuntime(t)
+	character := questCharacter()
+	if _, err := rt.StartQuest(character, "QTUTORIAL_CH"); err != nil {
+		t.Fatal(err)
+	}
+	inConversation := true
+	rt.InNpcConversation = func(*enterworld.Character) bool { return inConversation }
+
+	if _, err := rt.HandleGiveUp(character, u32le(2)); err == nil || !strings.Contains(err.Error(), "NPC conversation") {
+		t.Fatalf("give-up during an NPC conversation = %v, want a conversation refusal", err)
+	}
+	if len(character.ActiveQuests) != 1 {
+		t.Fatalf("active list = %+v, want the quest kept", character.ActiveQuests)
+	}
+
+	inConversation = false
+	if _, err := rt.HandleGiveUp(character, u32le(2)); err != nil {
+		t.Fatalf("give-up after the conversation ended: %v", err)
+	}
+	if len(character.ActiveQuests) != 0 {
+		t.Fatal("give-up after the conversation ended must remove the active record")
+	}
+}
+
 func TestHandleGiveUpRefusals(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	t.Parallel()
 	rt := testRuntime(t)
 	character := questCharacter()
@@ -164,7 +200,7 @@ func TestHandleGiveUpRefusals(t *testing.T) {
 }
 
 func TestHandleRewardSelectTurnsIn(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	t.Parallel()
 	rt := testRuntime(t)
 	character := questCharacter()
@@ -189,8 +225,39 @@ func TestHandleRewardSelectTurnsIn(t *testing.T) {
 	}
 }
 
+/*
+================
+TestHandleRewardSelectResuscitationKeepsThePartialGroup
+
+The resuscitation exchange pays per complete group of hearts: with
+25 held, two groups are exchanged and the partial group of five
+stays in the bag - the take-all pay of a counting gathering does
+not reach it.
+================
+*/
+func TestHandleRewardSelectResuscitationKeepsThePartialGroup(t *testing.T) {
+	clientdata.RequireGameData(t)
+	t.Parallel()
+	rt := testRuntime(t)
+	character := questCharacter()
+	character.MissionInventory = potionInventory(25)
+	if _, err := rt.StartQuest(character, "QSP_ALL_POTION_1"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := rt.HandleRewardSelect(character, u32le(29)); err != nil {
+		t.Fatalf("HandleRewardSelect: %v", err)
+	}
+	if len(character.ActiveQuests) != 0 {
+		t.Fatal("turn-in must remove the active record")
+	}
+	if held := captureItemCount(character, "ITEM_QSP_ALL_POTION_1_02"); held != 5 {
+		t.Fatalf("hearts left = %d, want the partial group (5)", held)
+	}
+}
+
 func TestHandleRewardSelectPaysEvidencedRewards(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	t.Parallel()
 	// The chef quest pays 475 exp / 375 gold (the shard join). Its
 	// objective is TALK, which this server cannot complete yet - the
@@ -238,7 +305,7 @@ func TestHandleRewardSelectPaysEvidencedRewards(t *testing.T) {
 }
 
 func TestRewardProgressionBroadcastExposesOnlyLevelPresentation(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	t.Parallel()
 	rt := testRuntime(t)
 	character := questCharacter()
@@ -266,16 +333,21 @@ func TestRewardProgressionBroadcastExposesOnlyLevelPresentation(t *testing.T) {
 }
 
 func TestHandleRewardSelectRefusals(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	t.Parallel()
 	rt := testRuntime(t)
 	character := questCharacter()
 
-	if _, err := rt.HandleRewardSelect(character, u32le(0x7fffffff)); err == nil {
-		t.Fatal("an unknown id must refuse")
+	if result, err := rt.HandleRewardSelect(character, u32le(0x7fffffff)); err != nil || len(result.Frames) != 1 || !bytes.Equal(result.Frames[0].Payload, []byte{2, rewardRefusalUnknown}) {
+		t.Fatalf("an unknown id must answer the unknown refusal: %v %+v", err, result.Frames)
 	}
 	if _, err := rt.HandleRewardSelect(character, u32le(2)); err == nil {
 		t.Fatal("a kind-1 quest cannot compose 0x729A - refuse")
+	}
+	if def, ok := rt.Defs.ByCodename("QNO_CH_SHAMAN_1"); ok {
+		if result, err := rt.HandleRewardSelect(character, u32le(def.RefID)); err != nil || len(result.Frames) != 1 || !bytes.Equal(result.Frames[0].Payload, []byte{2, rewardRefusalCount}) {
+			t.Fatalf("a selection quest without its pick must answer the count refusal: %v %+v", err, result.Frames)
+		}
 	}
 	character.MissionInventory = potionInventory(3)
 	if _, err := rt.StartQuest(character, "QSP_ALL_POTION_1"); err != nil {
@@ -290,7 +362,7 @@ func TestHandleRewardSelectRefusals(t *testing.T) {
 }
 
 func TestNotifyInventoryChangedEmitsProgress(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	t.Parallel()
 	rt := testRuntime(t)
 	character := questCharacter()
@@ -317,15 +389,19 @@ func TestNotifyInventoryChangedEmitsProgress(t *testing.T) {
 		t.Fatalf("an unchanged count must emit nothing, got %+v", frames)
 	}
 
-	// Reaching the required count clamps and flips the node to END.
-	character.MissionInventory = potionInventory(25)
-	frames = rt.NotifyInventoryChanged(character)
-	if len(frames) != 1 {
-		t.Fatalf("frames = %+v, want the completion op-2", frames)
-	}
-	record = character.ActiveQuests[0]
-	if record.Contents[0].ObjectiveValues[0] != 10 || record.Contents[0].Kind != 0 {
-		t.Fatalf("record = %+v, want progress clamped at 10 and the END kind 0", record.Contents[0])
+	// Hearts past the price keep the counter in progress (kind 1) with the
+	// raw count, as the reference server reports them, so each pickup shows
+	// its notice.
+	for _, held := range []int64{10, 25, 26} {
+		character.MissionInventory = potionInventory(held)
+		frames = rt.NotifyInventoryChanged(character)
+		node := character.ActiveQuests[0].Contents[0]
+		if len(frames) != 1 || node.ObjectiveValues[0] != uint32(held) || node.Kind != 1 {
+			t.Fatalf("%d hearts: frames %d node %+v, want one update, raw count, kind 1", held, len(frames), node)
+		}
+		if want := EncodeQuestUpdateUpdate(withoutTimerFlag(character.ActiveQuests[0])); !bytes.Equal(frames[0].Payload, want) {
+			t.Fatalf("%d hearts: payload = % X, want % X", held, frames[0].Payload, want)
+		}
 	}
 
 	// Dropping items moves progress back DOWN (recompute-from-inventory).
@@ -345,7 +421,7 @@ func TestNotifyInventoryChangedEmitsProgress(t *testing.T) {
 }
 
 func TestDefaultQuestSeeder(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	t.Parallel()
 	defs := loadTestDefinitions(t)
 	seeder := DefaultQuestSeeder(defs)
@@ -371,4 +447,10 @@ func TestDefaultQuestSeeder(t *testing.T) {
 	if _, err := DefaultQuestSeeder(empty)(enterworld.RaceKeyChina); err == nil {
 		t.Fatal("an unresolvable seed codename must refuse, never seed short")
 	}
+}
+
+// withoutTimerFlag is the record as encodeMissionProgress publishes it.
+func withoutTimerFlag(record enterworld.ActiveQuestRecord) enterworld.ActiveQuestRecord {
+	record.Flags &^= 4
+	return record
 }

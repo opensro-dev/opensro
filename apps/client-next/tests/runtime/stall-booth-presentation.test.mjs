@@ -17,13 +17,14 @@ const { createAuxiliaryPresentation } = await import( "../../src/engine/runtime/
 const { CHARACTER_ACTORS } = await import( "../../src/engine/foundation/animation/character-budget.ts" );
 const { radians } = await import( "../../src/engine/foundation/math/angles.ts" );
 const { createCharacters } = await import( "../../src/engine/runtime/renderer/characters/characters.ts" );
+const { effectProgramModel } = await import( "../../src/engine/foundation/assets/effect-programs.ts" );
 
 const CHINA = "res/item/china/item/cj_store.bsr";
 const EUROPE = "res/item/europe/item/euro_streetstall01.bsr";
 const DECORATION = "res/item/etc/booth.bsr";
 const MANIFEST = "/assets/npc/manifest.json";
 const PARTICLE = "system/booth.efp";
-const PROGRAM = "/assets/effects/programs.json#" + encodeURIComponent( PARTICLE );
+const PROGRAM = effectProgramModel( PARTICLE );
 
 /*
 ================
@@ -175,6 +176,40 @@ function fixture() {
 	}
 	return { published, auxiliary, bindings, entity, owner, step, admit, cold, plans, assemblies, accepted, rejected };
 }
+
+test("a held booth republishes its actor through the clock table; a moved owner rebuilds it", () => {
+	const f = fixture();
+	/**
+	 * @param {number} seconds
+	 * @param {Map<import('../../src/engine/contracts/character.ts').CharacterActor, import('../../src/engine/contracts/character.ts').ActorClock>} clocks
+	 * @param {import('../../src/engine/contracts/character.ts').CharacterActor} [ownerActor]
+	 */
+	function present( seconds, clocks, ownerActor = f.owner ) {
+		/** @type {Parameters<typeof f.auxiliary.presentBooths>[0]} */
+		const frame = {
+			entities: [ f.entity ],
+			seconds,
+			next: new Map( [ [ ownerActor.gid, ownerActor ] ] ),
+			animationHolders: [],
+			particleHolders: [],
+			clocks
+		};
+		f.auxiliary.presentBooths( frame, f.bindings );
+		return [ ...frame.next.values() ].find( actor => actor.gid < 0 );
+	}
+	const firstClocks = new Map();
+	const booth = defined( present( 3, firstClocks ) );
+	assert.equal( firstClocks.get( booth )?.time, 0, "a booth's first clock is at its start" );
+	const secondClocks = new Map();
+	assert.equal( present( 5, secondClocks ), booth, "the same booth actor while its owner holds" );
+	assert.equal( secondClocks.get( booth )?.time, 2, "its clock advances in the frame's table" );
+	const moved = { ...f.owner, pose: { ...f.owner.pose, x: 40 } };
+	const thirdClocks = new Map();
+	const rebuilt = defined( present( 6, thirdClocks, moved ) );
+	assert.notEqual( rebuilt, booth, "a moved owner rebuilds the booth" );
+	assert.equal( rebuilt.pose.x, 40 );
+	assert.equal( thirdClocks.get( rebuilt )?.time, 3, "the rebuilt booth keeps the booth's start" );
+});
 
 test("race defaults and item decoration load separate assemblies without changing the owner", () => {
 	for (

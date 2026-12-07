@@ -6,13 +6,14 @@ import (
 	"math"
 	"testing"
 
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/monster"
 )
 
 // The monster create row is the shared bionic spawn tail (byte-identical
 // in SHAPE to the NPC row: pos block, standing movement block, speeds,
 // per-monster f32 scale denom, mastery 0, name mask 1 + name) plus exactly one
-// trailing rarity byte (sub_861b00 @0x861b74) - and NOTHING else: no HP,
+// trailing rarity byte (client CICMonster_DeserializeSpawnPacket @0x861b74) - and NOTHING else: no HP,
 // no level (those are post-spawn 0x33A6). Field offsets follow the
 // prior-board SCOUT-M2 byte map; the layout re-pin is tracked on the
 // monster-live board.
@@ -143,7 +144,7 @@ func TestBuildMonsterCreateRowUsesPerMonsterScale(t *testing.T) {
 ================
 TestStructureRowFollowsCICATStructOrder
 
-4FA0B0: RefObjID, HP, RefEventStructID, state, then the shared object
+client 4FA0B0: RefObjID, HP, RefEventStructID, state, then the shared object
 block, the name, and a headquarters' guild.
 ================
 */
@@ -158,8 +159,49 @@ func TestStructureRowFollowsCICATStructOrder(t *testing.T) {
 		t.Fatalf("row tail %x", row[len(row)-10:])
 	}
 	def.TypeID4 = 5
-	if headquarters := BuildStructureCreateRow(def, 7, Spawn{RegionID: 17991}); !bytes.HasSuffix(headquarters, []byte{0, 0, 0, 0}) {
-		t.Fatal("headquarters row lacks its guild")
+	if headquarters := BuildStructureCreateRow(def, 7, Spawn{RegionID: 17991}); !bytes.HasSuffix(headquarters, append([]byte("Stone"), 0, 0, 0, 0)) {
+		t.Fatalf("an unowned headquarters row ends %x, want guild 0 and no name", headquarters[len(headquarters)-9:])
+	}
+	// client 4FA266: a nonzero guild id is followed by the guild's name.
+	def.OwnerGuildID, def.OwnerGuildName = 0x0102, "Ramparts"
+	owned := BuildStructureCreateRow(def, 7, Spawn{RegionID: 17991})
+	tail := append(append([]byte("Stone"), 0x02, 0x01, 0, 0, 8, 0), "Ramparts"...)
+	if !bytes.HasSuffix(owned, tail) {
+		t.Fatalf("a camp's row ends %x, want %x", owned[len(owned)-len(tail):], tail)
+	}
+}
+
+/*
+================
+TestStructureRowKeepsDungeonDoorwayPosition
+
+A dungeon structure's row carries the signed dungeon-frame position the
+client reads verbatim (852F80; 853B20 adds no dungeon offset), so the
+Flame Mountain big gates decode at their doorways: the objectstring
+placements of POS_STRUCTURE_GOD_BIG_GATE_FLAME_1..2 (v1.696
+navmesh/objectstring.ifo; the room meshes name their doorway cells
+pos_structure_god_big_gate_flame_N_r<yaw>). Both placements hold
+negative coordinates the outdoor unsigned clamp used to zero, drawing
+the gates at the region origin instead (#5257). Gate 1's placement
+stands under nine units from the point #5254's headless check stopped
+a walker at the shut gate (1508.8, -3926.1).
+================
+*/
+func TestStructureRowKeepsDungeonDoorwayPosition(t *testing.T) {
+	def := MonsterDef{RefObjID: 19560, Structure: true, CurrentHP: 2000, EventStructID: 1, TypeID4: 4, Name: "Gate", ScaleDenom: 100}
+	for _, gate := range []Spawn{
+		{RegionID: 0x8012, X: 1504.269, Y: 176.974, Z: -3918.575},
+		{RegionID: 0x8012, X: -4315.664, Y: 176.976, Z: -7939.396},
+	} {
+		row := BuildStructureCreateRow(def, 7, gate)
+		region := binary.LittleEndian.Uint16(row[18:20])
+		x := math.Float32frombits(binary.LittleEndian.Uint32(row[20:24]))
+		y := math.Float32frombits(binary.LittleEndian.Uint32(row[24:28]))
+		z := math.Float32frombits(binary.LittleEndian.Uint32(row[28:32]))
+		if region != gate.RegionID || x != float32(gate.X) || y != float32(gate.Y) || z != float32(gate.Z) {
+			t.Fatalf("decoded pose region %#x (%v, %v, %v), want the authored (%v, %v, %v) in %#x",
+				region, x, y, z, gate.X, gate.Y, gate.Z, gate.RegionID)
+		}
 	}
 }
 
@@ -169,7 +211,7 @@ TestTradeNpcRowEndsWithItsVariant
 
 The retail server's spawn writer appends the equipment variant after the
 spawn grade for a thief (TID4 2) or hunter (TID4 3) only; the client's
-861B00 reads it by the same word.
+client 861B00 reads it by the same word.
 ================
 */
 func TestTradeNpcRowEndsWithItsVariant(t *testing.T) {
@@ -186,5 +228,107 @@ func TestTradeNpcRowEndsWithItsVariant(t *testing.T) {
 		if !bytes.HasSuffix(row, tc.tail) {
 			t.Errorf("TID4 %d row tail %x, want %x", tc.tid4, row[len(row)-3:], tc.tail)
 		}
+	}
+}
+
+/*
+================
+TestMonsterBodyStatusRidesTheSpawnRow
+
+A monster's body mode is the byte after its life and motion states (the
+client reads it into +0x460 and applies it at spawn, client 0x4F3B8B),
+from the instance through the wire def; zero for an ordinary monster.
+================
+*/
+func TestMonsterBodyStatusRidesTheSpawnRow(t *testing.T) {
+	const bodyByte = 31
+	box := monster.Instance{Ref: monster.MonsterRef{RefObjID: 2, MaxHP: 1000}, CurrentHP: 1000, BodyStatus: 2}
+	spawn := Spawn{RegionID: 25258, X: 812, Y: 75, Z: 392}
+	if row := BuildMonsterCreateRow(MonsterWireDefFromInstance(box, 0), 400001, spawn); row[bodyByte] != 2 {
+		t.Fatalf("the untouchable box spawns with body byte %d", row[bodyByte])
+	}
+	box.BodyStatus = 0
+	if row := BuildMonsterCreateRow(MonsterWireDefFromInstance(box, 0), 400001, spawn); row[bodyByte] != 0 {
+		t.Fatalf("an ordinary monster spawns with body byte %d", row[bodyByte])
+	}
+}
+
+/*
+================
+TestMonsterCreateRowPublishesNoAttackForSceneryOnly
+
+Inert scenery (the Magic POP summon flowers) publishes the client's
+attack-flags word as zero, so no attack cursor or engage is offered for
+it. A protected body mode (2 through 4, the Pandora box) keeps the word it
+always had: its refusal is the direct attack's 0x3020, not a spawn flag,
+so no existing monster changes.
+================
+*/
+func TestMonsterCreateRowPublishesNoAttackForSceneryOnly(t *testing.T) {
+	scenery := monster.Instance{
+		Gid: 400002, CurrentHP: 100, BodyStatus: 2, InertScenery: true,
+		Ref: monster.MonsterRef{RefObjID: 42, Codename: "STRUCTURE_SUMMON_FLOWER_02", Name: "Flower", MaxHP: 100},
+	}
+	def := MonsterWireDefFromInstance(scenery, 0)
+	if !def.NoAttack {
+		t.Fatal("inert scenery did not publish the no-attack word")
+	}
+	row := BuildMonsterCreateRow(def, 400002, Spawn{RegionID: 0x655e, X: 10, Y: 20, Z: 30})
+	if row[45] != 3 {
+		t.Fatalf("name mask = %#x, want 3 (name + attack flags)", row[45])
+	}
+	name := []byte(def.Name)
+	flagsAt := 48 + len(name)
+	if got := binary.LittleEndian.Uint32(row[flagsAt : flagsAt+4]); got != 0 {
+		t.Fatalf("attack flags = %#x, want 0", got)
+	}
+	if row[flagsAt+4] != def.Rarity || len(row) != flagsAt+5 {
+		t.Fatalf("row after the attack flags = % X, want the rarity byte alone", row[flagsAt:])
+	}
+
+	// A protected body mode that is not scenery keeps the native shape.
+	box := monster.Instance{
+		Ref:       monster.MonsterRef{RefObjID: 2, MaxHP: 1000, Codename: "MOB_EVENT_PANDORA"},
+		CurrentHP: 1000, BodyStatus: 2,
+	}
+	boxRow := BuildMonsterCreateRow(MonsterWireDefFromInstance(box, 0), 400003, Spawn{RegionID: 0x655e})
+	if boxRow[45] != 1 {
+		t.Fatalf("the box's name mask = %#x, want the native 1", boxRow[45])
+	}
+	// An ordinary monster keeps it too.
+	plain := monster.Instance{
+		Gid: 400004, CurrentHP: 100,
+		Ref: monster.MonsterRef{RefObjID: 43, Codename: "MOB_CH_MANGNYANG", Name: "Mangyang", MaxHP: 100},
+	}
+	if MonsterWireDefFromInstance(plain, 0).NoAttack {
+		t.Fatal("an ordinary monster published the no-attack word")
+	}
+}
+
+/*
+================
+TestLevelZeroStructureSpawnsAlive
+
+A level-0 fortress base (STRUCTURE_BIG_DEFENSIVE_POSITION_00, characterdata
+MaxHP 0) stands with no hit points by design. The v1.188 server enters the
+dead life state only through its normal or siege death processing, which a
+registered base never passes, so its spawn row stays alive. A corpse (hit
+points gone from a positive maximum) still publishes dead.
+================
+*/
+func TestLevelZeroStructureSpawnsAlive(t *testing.T) {
+	base := monster.Instance{
+		Gid: 400010,
+		Ref: monster.MonsterRef{RefObjID: 22528, Codename: "STRUCTURE_BIG_DEFENSIVE_POSITION_00", Structure: true},
+	}
+	if def := MonsterWireDefFromInstance(base, 0); def.LifeState == wire.LifeStateDead {
+		t.Fatal("a level-0 base with no hit points spawned dead")
+	}
+	corpse := monster.Instance{
+		Gid: 400011,
+		Ref: monster.MonsterRef{RefObjID: 43, Codename: "MOB_CH_MANGNYANG", Name: "Mangyang", MaxHP: 100},
+	}
+	if def := MonsterWireDefFromInstance(corpse, 0); def.LifeState != wire.LifeStateDead {
+		t.Fatalf("a corpse spawned with life state %d, want dead", def.LifeState)
 	}
 }

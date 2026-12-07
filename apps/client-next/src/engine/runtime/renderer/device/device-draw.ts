@@ -34,11 +34,20 @@ export class DeviceDraw implements GeometryDraw {
 	#instanceCapacity: number;
 	#indexCount: number;
 	#instanceCount: number;
+	#indirect: GPUBuffer | null = null;
+	#indirectOffset = 0;
 
 	constructor(
 		fixed: Pick<
 			GeometryDraw,
-			"deferredParticle" | "blended" | "pipeline" | "vertices" | "indices" | "firstIndex" | "baseVertex" | "count"
+			| "deferredParticle"
+			| "blended"
+			| "pipeline"
+			| "vertices"
+			| "indices"
+			| "firstIndex"
+			| "baseVertex"
+			| "count"
 		>,
 		binding: GPUBindGroup,
 		instanceCapacity: number,
@@ -79,6 +88,58 @@ export class DeviceDraw implements GeometryDraw {
 		return this.#instanceCount;
 	}
 
+	get indirect() {
+		return this.#indirect;
+	}
+
+	get indirectOffset() {
+		return this.#indirectOffset;
+	}
+
+	// The watched draws (the static world runs, object-cull.ts) and a count
+	// bumped by each change of a watched draw's binding, pipeline or
+	// arguments buffer (not its counts): a recording of watched indirect
+	// draws stays valid while it holds (frame.ts recordPersistent). A
+	// character, particle or UI draw changing never touches it.
+	static #watched = new WeakSet<DeviceDraw>();
+	static #revision = 0;
+
+	static get revision() {
+		return DeviceDraw.#revision;
+	}
+
+	/*
+	================
+	watch / unwatch
+	================
+	*/
+	static watch( draw: DeviceDraw ) {
+		DeviceDraw.#watched.add( draw );
+		DeviceDraw.#changed( draw );
+	}
+
+	static unwatch( draw: DeviceDraw ) {
+		if ( DeviceDraw.#watched.delete( draw ) ) DeviceDraw.#revision++;
+	}
+
+	static #changed( draw: DeviceDraw ) {
+		if ( DeviceDraw.#watched.has( draw ) ) DeviceDraw.#revision++;
+	}
+
+	/*
+	================
+	indirect
+
+	The arguments a GPU-culled draw submits (index-cull.ts), or null to
+	submit its counts again. Only the geometry owner calls it.
+	================
+	*/
+	static drawIndirect( draw: DeviceDraw, buffer: GPUBuffer | null, offset = 0 ) {
+		draw.#indirect = buffer;
+		draw.#indirectOffset = offset;
+		DeviceDraw.#changed( draw );
+	}
+
 	/*
 	================
 	select
@@ -93,6 +154,23 @@ export class DeviceDraw implements GeometryDraw {
 
 	/*
 	================
+	countsSelected
+
+	The draw's submitted counts were chosen outside its arguments
+	buffer (the CPU culls of object-cull.ts and index-cull.ts on
+	adapters without indirect draws): a persistent recording baked the
+	counts it drew with (frame.ts recordPersistent, which trusts the
+	owning cull to announce every count it chooses), so a changed pair
+	records again. GPU-culled draws never call this; their recordings read
+	the counts from the arguments buffer.
+	================
+	*/
+	static countsSelected( draw: DeviceDraw ) {
+		DeviceDraw.#changed( draw );
+	}
+
+	/*
+	================
 	rebind
 
 	A new binding, and with grown instance storage its capacity.
@@ -101,6 +179,7 @@ export class DeviceDraw implements GeometryDraw {
 	static rebind( draw: DeviceDraw, binding: GPUBindGroup, instanceCapacity = draw.#instanceCapacity ) {
 		draw.#binding = binding;
 		draw.#instanceCapacity = instanceCapacity;
+		DeviceDraw.#changed( draw );
 	}
 
 	/*
@@ -115,5 +194,6 @@ export class DeviceDraw implements GeometryDraw {
 	static repipeline( draw: DeviceDraw, pipeline: GPURenderPipeline, binding: GPUBindGroup ) {
 		draw.#pipeline = pipeline;
 		draw.#binding = binding;
+		DeviceDraw.#changed( draw );
 	}
 }

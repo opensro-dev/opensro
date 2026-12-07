@@ -6,37 +6,59 @@
 // those pointers, then map converted PNGs under rebuild/assets/images/.
 
 import path from "node:path";
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { extractedRoot, imageSourceRoot, normalizeAssetPath } from "../world/paths.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
+import { normalizeAssetPath } from "../world/paths.mjs";
 import { parseJmxBmtMaterialSet, resolveBmtTexturePath } from "../world/objects/formats.mjs";
 
-/** Root of extracted game data (prim/, res/, …). */
-export const dataRoot = path.join( extractedRoot, "Data_extracted" );
+// The archive a model's data path ("res/cos/t_horse1.bsr") lies in.
+export const DATA_ARCHIVE = "Data";
 
-/** Absolute path for a game-relative asset (e.g. res/cos/t_horse1.bsr). */
-export function dataAssetPath( gamePath ) {
-	return path.join( dataRoot, ...normalizeAssetPath( gamePath ).split( "/" ) );
+/*
+================
+dataGamePath
+
+The game path of a data-relative asset reference (res/..., prim/...):
+Data/<path>, the one name its read is noted and keyed by.
+================
+*/
+export function dataGamePath( assetPath ) {
+	return `${DATA_ARCHIVE}/${normalizeAssetPath( assetPath )}`;
 }
 
-/** Read a game-relative asset from Data_extracted. */
-export async function loadDataAsset( gamePath ) {
-	return readFile( dataAssetPath( gamePath ) );
+/*
+================
+loadDataAsset
+
+A data asset's bytes, read through the build's game tree (lib/gameTree.mjs):
+the step is keyed by the entry, and the archive's directory folds the
+reference's ASCII case as the client does.
+================
+*/
+export async function loadDataAsset( assetPath ) {
+	return buildGameTree().read( dataGamePath( assetPath ) );
 }
 
-/** Map a game-relative .ddj (or other texture ref) to its converted PNG on disk. */
-export function convertedTexturePath( textureGamePath ) {
-	const source = normalizeAssetPath( textureGamePath );
-	// The converter preserves the source extension for DDJ/TGA stem collisions.
-	const qualified = path.join( imageSourceRoot, "Data_extracted", ...`${source}.png`.split( "/" ) );
-	if ( existsSync( qualified ) ) return qualified;
-	const normalized = source.replace( /\.ddj$/i, ".png" );
-	return path.join( imageSourceRoot, "Data_extracted", ...normalized.split( "/" ) );
+/*
+================
+readDataAssetSync
+================
+*/
+export function readDataAssetSync( assetPath ) {
+	return buildGameTree().read( dataGamePath( assetPath ) );
+}
+
+/*
+================
+dataAssetExists
+================
+*/
+export function dataAssetExists( assetPath ) {
+	return buildGameTree().exists( dataGamePath( assetPath ) );
 }
 
 /**
  * Resolve materials for one or more .bmt paths referenced by a resource (.bsr).
- * Returns Map<materialName, { textureName, texturePath, pngPath, colors }>.
+ * Returns Map<materialName, { textureName, texturePath, colors }>.
  * Later entries do not overwrite earlier ones (first wins).
  */
 export async function loadMaterialTextures( materialPaths, options = {} ) {
@@ -50,14 +72,13 @@ export async function loadMaterialTextures( materialPaths, options = {} ) {
 			for ( const mat of bmt.materials ) {
 				if ( materials.has( mat.name ) ) continue;
 				// Some sets (tree/bldg .bmt) carry texture-less materials; keep the
-				// colour constants and emit no pngPath instead of aborting the set.
+				// colour constants and emit no texturePath instead of aborting the set.
 				const texturePath = resolveBmtTexturePath( materialSetPath, mat.textureName );
 				materials.set( mat.name, {
 					materialIndex: mat.materialIndex,
 					materialSetPath,
 					textureName: mat.textureName,
 					texturePath,
-					pngPath: texturePath ? convertedTexturePath( texturePath ) : null,
 					// CPrimMtrl flags; bit 0x200 = texture alpha channel is transparency (hair
 					// cutouts) - exporters map it to glTF alphaMode MASK. Bit 0x1 is unrelated;
 					// many garment textures store specular data in alpha and must stay opaque.
@@ -65,7 +86,7 @@ export async function loadMaterialTextures( materialPaths, options = {} ) {
 					// Native D3D ALPHAREF (BMT float, 0..255 scale; 0 = discard nothing).
 					alphaRef: mat.alphaRef ?? 0,
 					// Native CPrimMtrl colours. Character-create CRT materials feed ambient/diffuse
-					// directly into sub_a91970 (c10/c11), so exporters must preserve them instead of
+					// directly into RenderState_ApplyTintedMaterialColor (c10/c11), so exporters must preserve them instead of
 					// treating every textured glTF material as white.
 					colors: mat.colors
 				} );

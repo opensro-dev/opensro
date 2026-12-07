@@ -9,14 +9,15 @@ urgent tint under a minute is behind the timer's mode byte
 (0x5184DD: the block runs only when +0x37D == 2), and the flag war
 arms mode 1, so these tests pin plain digits at every remainder:
 the full match, the last minute, the expiry instant and a remainder
-past the plate's two minute digits.
+past the plate's two minute digits; and where the viewport layout
+(6A0BC0) places the plate.
 
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { flagWarTimerReading, flagWarTimerDigitTexture } = await import(
+const { flagWarTimerReading, flagWarTimerDigitTexture, timerPlateOrigin } = await import(
 	"../../src/engine/foundation/ui/flagwar-timer-plate.ts"
 );
 
@@ -65,6 +66,17 @@ test("minutes clamp at the plate's two digits", () => {
 test("each digit names its own texture", () => {
 	assert.equal(
 		flagWarTimerDigitTexture( 7 ),
-		"/assets/images/Media_extracted/interface/timer/timer_7.png"
+		"/assets/images/Media_extracted/interface/timer/timer_7.texture"
 	);
+});
+
+test("the plate sits beside the minimap, not at its ginterface point", () => {
+	// CGInterface_LayoutWindowsForViewport 6A0BC0: screen width - 0x81 -
+	// the plate's width (120, ginterface GDR_TIMER_WND), 0x44 down. On an
+	// 800-wide screen the original shows the clock's left edge near x 551.
+	assert.deepEqual( timerPlateOrigin( 800, 120 ), [ 551, 68 ] );
+	assert.deepEqual( timerPlateOrigin( 1366, 120 ), [ 1117, 68 ] );
+	// A wider plate keeps its right edge against the minimap.
+	const [x] = timerPlateOrigin( 1024, 160 );
+	assert.equal( x + 160, 1024 - 0x81 );
 });

@@ -9,6 +9,7 @@ the renderer owns, handling every Geometry field explicitly.
 ===========================================================================
 */
 import { clothData, clothBytes } from "@/engine/foundation/animation/cloth";
+import { validClothStreamSlots } from "@/engine/foundation/animation/cloth-stream";
 import { validTextureStage } from "./texture-stage";
 import { validBlend } from "./blend-state";
 import { validateMaterialTimeline } from "./material-timeline";
@@ -16,6 +17,7 @@ import { validateTextureAtlas } from "./texture-atlas";
 import type { Geometry } from "@/engine/contracts/geometry";
 import type { WorldMaterial } from "@/engine/contracts/scene";
 import { finiteGeometryValues, geometryIndicesInRange } from "./geometry-validation";
+import { validMultiTexture } from "./multi-texture";
 
 /*
 ================
@@ -35,7 +37,10 @@ export function copyMaterial( material: WorldMaterial ): WorldMaterial {
 	if (
 		material.surfaceAlpha !== undefined && typeof material.surfaceAlpha !== "boolean" ||
 		material.depthWrite !== undefined && typeof material.depthWrite !== "boolean" ||
-		material.uvVelocity && (material.uvVelocity.length !== 6 || !material.uvVelocity.every( Number.isFinite ))
+		material.uvVelocity && (material.uvVelocity.length !== 6 || !material.uvVelocity.every( Number.isFinite )) ||
+		material.textureAnimationStage !== undefined && material.textureAnimationStage !== 0 &&
+			material.textureAnimationStage !== 1 ||
+		material.multiTexture !== undefined && !validMultiTexture( material.multiTexture )
 	) throw new Error( "Invalid material modifier" );
 	if (
 		material.color.length !== 4 || !material.color.every( Number.isFinite ) ||
@@ -80,7 +85,13 @@ export function copyMaterial( material: WorldMaterial ): WorldMaterial {
 		material.fog &&
 		(!Number.isInteger( material.fog.color ) || material.fog.color < 0 || material.fog.color > 0xffffffff ||
 			![ material.fog.nearPlane, material.fog.farPlane, material.fog.intensity ].every( Number.isFinite ) ||
-			material.fog.nearPlane >= material.fog.farPlane || material.fog.intensity < 0)
+			material.fog.nearPlane >= material.fog.farPlane || material.fog.intensity < 0 ||
+			material.fog.heightFog && ![
+					material.fog.heightFog.unk3,
+					material.fog.heightFog.unk4,
+					material.fog.heightFog.unk5,
+					material.fog.heightFog.unk6
+				].every( Number.isFinite ))
 	) throw Error( "Invalid material fog" );
 	if (
 		material.frames !== undefined &&
@@ -101,6 +112,7 @@ export function copyMaterial( material: WorldMaterial ): WorldMaterial {
 		...(material.blendPair ? { blendPair: { ...material.blendPair } } : {}),
 		...(material.textureFactorPulse ? { textureFactorPulse: { ...material.textureFactorPulse } } : {}),
 		...(material.textureStage ? { textureStage: { ...material.textureStage } } : {}),
+		...(material.multiTexture ? { multiTexture: { ...material.multiTexture } } : {}),
 		...(material.textureFactor ?
 			{ textureFactor: [ ...material.textureFactor ] as [number, number, number, number] } :
 			{}),
@@ -108,6 +120,16 @@ export function copyMaterial( material: WorldMaterial ): WorldMaterial {
 		...(material.fog ? { fog: { ...material.fog } } : {}),
 		frames: material.frames?.slice()
 	};
+}
+
+/*
+================
+validWeatherDraw
+================
+*/
+function validWeatherDraw( weather: NonNullable<Geometry["weather"]> ) {
+	return Number.isInteger( weather.region ) && weather.region >= 0 && weather.region < 3 &&
+		weather.uvs.length === 6 && weather.uvs.every( Number.isFinite );
 }
 
 /*
@@ -126,9 +148,17 @@ export function validateGeometry(
 	if (
 		!(data.positions instanceof Float32Array) || !vertices || !Number.isInteger( vertices ) ||
 		!(data.indices instanceof Uint32Array) || !data.indices.length || data.indices.length % 3 ||
-		!geometryIndicesInRange( data.indices, vertices ) ||
+		// A weather draw's vertex stage reads the drop pool, not its stream:
+		// its indices number the region's corners (weather-particles.ts).
+		(data.weather ?
+			!validWeatherDraw( data.weather ) || data.dynamicVertices || data.joints !== undefined :
+			!geometryIndicesInRange( data.indices, vertices )) ||
 		!(data.transform instanceof Float32Array) || data.transform.length !== 16 ||
 		data.world !== undefined && typeof data.world !== "boolean" ||
+		// A cloth stream rides a skinned mesh's own skin table, never a dynamic one.
+		data.clothStream !== undefined &&
+			(!validClothStreamSlots( data.clothStream, vertices ) || !data.joints || !data.weights ||
+				data.dynamicVertices) ||
 		// A worker-packed stream belongs to a dynamic mesh and covers every vertex.
 		data.vertices !== undefined &&
 			(!(data.vertices instanceof Float32Array) || data.vertices.length !== vertices * 14 ||
@@ -210,6 +240,10 @@ export function copyGeometry( data: Geometry, byteLimit = 64 << 20, instanceLimi
 		weights: data.weights?.slice(),
 		bones: data.bones?.slice(),
 		dynamicVertices: data.dynamicVertices,
+		dynamicMaterial: data.dynamicMaterial,
+		rowStates: data.rowStates,
+		weather: data.weather && { region: data.weather.region, uvs: data.weather.uvs.slice() },
+		clothStream: data.clothStream?.slice(),
 		vertices: data.vertices?.slice()
 	} satisfies Record<keyof Geometry, unknown>;
 	return owned;

@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"opensro.online/server/internal/domain"
 )
@@ -33,6 +34,57 @@ func (s *Store) Guilds() domain.GuildStore {
 
 type storeGuildDoor struct{ s *Store }
 
+/*
+================
+markGuildLocked
+
+Record one committed write to a guild: the dirty mark the commit
+carries, plus the revision bump the tick's kept guild appearance keys
+on. Every guild door that writes the row or its member set goes
+through here. s.mu held.
+================
+*/
+func (s *Store) markGuildLocked(key guildKey) {
+	s.bumpGuildRevisionLocked(key)
+	s.changes.guilds[key] = true
+}
+
+/*
+================
+bumpGuildRevisionLocked
+
+Move only the guild's commit count, without the dirty mark, for a
+door that persisted the guild rows itself (the applied rename's own
+transaction); see bumpCharacterRevisionLocked. s.mu held.
+================
+*/
+func (s *Store) bumpGuildRevisionLocked(key guildKey) {
+	if s.guildRevisions == nil {
+		s.guildRevisions = map[guildKey]uint64{}
+	}
+	s.guildRevisions[key]++
+}
+
+/*
+================
+GuildRevision
+
+The guild's committed-write count, for presentation caches that keep
+a resolved guild half between ticks: the count moves exactly when a
+guild door commits a write to the row or its member set, so a kept
+half is re-resolved on the first snapshot after any guild change.
+ok=false when no such guild is stored (never created, or dissolved).
+================
+*/
+func (door storeGuildDoor) GuildRevision(divisionID string, guildID int64) (uint64, bool) {
+	door.s.mu.RLock()
+	defer door.s.mu.RUnlock()
+	if _, ok := door.s.guilds[divisionID][guildID]; !ok {
+		return 0, false
+	}
+	return door.s.guildRevisions[guildKey{division: divisionID, guildID: guildID}], true
+}
+
 // Guild returns copies of the guild row and its member list in wire order;
 // ok=false when no such guild is stored.
 /*
@@ -49,12 +101,67 @@ func (door storeGuildDoor) Guild(divisionID string, guildID int64) (domain.Guild
 	}
 	members, coherent := door.guildMemberViewsLocked(
 		divisionID,
+		guildID,
 		door.s.guildMembers[divisionID][guildID],
 	)
 	if !coherent {
 		return domain.GuildRecord{}, nil, false
 	}
 	return guild, members, true
+}
+
+/*
+================
+GuildRecord
+
+The guild row alone (#3126): the full door's member view is the cost
+of a lookup, and record-only callers (the guild name a fortress or a
+mercenary presentation resolves, an admission existence check) paid
+it per call for a slice they discard.
+================
+*/
+func (door storeGuildDoor) GuildRecord(divisionID string, guildID int64) (domain.GuildRecord, bool) {
+	door.s.mu.RLock()
+	defer door.s.mu.RUnlock()
+	guild, ok := door.s.guilds[divisionID][guildID]
+	if !ok {
+		return domain.GuildRecord{}, false
+	}
+	return guild, true
+}
+
+/*
+================
+GuildMember
+
+One member's view (#3126): the same row Guild's list carries for that
+member, live level included, without building the other members'
+views. The appearance path resolves one peer per lookup and scanned
+the fresh slice for it. A member whose character record is gone
+answers not-ok, the coherence the full view demands; the store's own
+doors never leave one behind (the deletion reaper refuses a character
+that still belongs to a guild), so per-member coherence answers the
+same as the whole set on every reachable state.
+================
+*/
+func (door storeGuildDoor) GuildMember(divisionID string, guildID int64, characterID int64) (domain.GuildMemberRecord, bool) {
+	door.s.mu.RLock()
+	defer door.s.mu.RUnlock()
+	if _, ok := door.s.guilds[divisionID][guildID]; !ok {
+		return domain.GuildMemberRecord{}, false
+	}
+	for _, member := range door.s.guildMembers[divisionID][guildID] {
+		if member.CharID != characterID {
+			continue
+		}
+		character := door.s.characterByIDLocked(divisionID, member.CharID)
+		if character == nil {
+			return domain.GuildMemberRecord{}, false
+		}
+		member.Level = guildMemberLevel(character)
+		return member, true
+	}
+	return domain.GuildMemberRecord{}, false
 }
 
 // GuildOfCharacter answers the guild a character is a MEMBER of, resolved
@@ -126,10 +233,10 @@ func (door storeGuildDoor) UpdateGuildAs(
 	storedMembers := guildMembersForStorage(nextMembers)
 	s.guilds[divisionID][guildID] = nextGuild
 	s.guildMembers[divisionID][guildID] = storedMembers
-	s.changes.guilds[guildKey{division: divisionID, guildID: guildID}] = true
+	s.markGuildLocked(guildKey{division: divisionID, guildID: guildID})
 	s.commitLocked(label)
 
-	committedMembers, coherent := door.guildMemberViewsLocked(divisionID, storedMembers)
+	committedMembers, coherent := door.guildMemberViewsLocked(divisionID, guildID, storedMembers)
 	if !coherent {
 		return refused, domain.GuildRefusalInconsistentMembership
 	}
@@ -173,7 +280,8 @@ func (door storeGuildDoor) CreateGuild(divisionID string, guild domain.GuildReco
 	}
 	if len(guild.Name) > domain.GuildNameMaxBytes ||
 		len(guild.NoticeSubject) > domain.GuildNoticeSubjectBytes ||
-		len(guild.NoticeContents) > domain.GuildNoticeBodyBytes {
+		len(guild.NoticeContents) > domain.GuildNoticeBodyBytes ||
+		len(guild.Introduce) > domain.GuildIntroduceMaxBytes {
 		return 0, fmt.Errorf("guild record exceeds native string bounds")
 	}
 	s.mu.Lock()
@@ -231,12 +339,12 @@ func (door storeGuildDoor) CreateGuild(divisionID string, guild domain.GuildReco
 	s.guildMembers[divisionID][id] = guildMembersForStorage(
 		[]domain.GuildMemberRecord{leader},
 	)
+	s.beginDoorLocked(leaderCharacter)
 	leaderCharacter.GuildID = &id
 	s.meta.NextGuildID[divisionID] = id + 1
-	s.changes.guilds[guildKey{division: divisionID, guildID: id}] = true
+	s.markGuildLocked(guildKey{division: divisionID, guildID: id})
 	s.changes.nextGuildID[divisionID] = true
-	s.changes.characters[leaderCharacter] = true
-	s.commitLocked("guild-create " + guild.Name)
+	s.finishDoorLocked("guild-create "+guild.Name, false, []*domain.Character{leaderCharacter})
 	return id, nil
 }
 
@@ -393,12 +501,12 @@ func (door storeGuildDoor) AddGuildMemberAs(
 	storedMembers := guildMembersForStorage(next)
 	s.guildMembers[divisionID][guildID] = storedMembers
 	id := guildID
+	s.beginDoorLocked(joiner)
 	joiner.GuildID = &id
-	s.changes.guilds[guildKey{division: divisionID, guildID: guildID}] = true
-	s.changes.characters[joiner] = true
-	s.commitLocked(fmt.Sprintf("guild-add-member %s/%d", divisionID, guildID))
+	s.markGuildLocked(guildKey{division: divisionID, guildID: guildID})
+	s.finishDoorLocked(fmt.Sprintf("guild-add-member %s/%d", divisionID, guildID), false, []*domain.Character{joiner})
 
-	committedMembers, coherent := door.guildMemberViewsLocked(divisionID, storedMembers)
+	committedMembers, coherent := door.guildMemberViewsLocked(divisionID, guildID, storedMembers)
 	if !coherent {
 		return refused, domain.GuildRefusalInconsistentMembership
 	}
@@ -418,6 +526,7 @@ DissolveGuildAs
 func (door storeGuildDoor) DissolveGuildAs(
 	divisionID string,
 	actorID int64,
+	storageHeld bool,
 ) (domain.GuildSnapshot, domain.GuildRefusal) {
 	var refused domain.GuildSnapshot
 	s := door.s
@@ -433,14 +542,20 @@ func (door storeGuildDoor) DissolveGuildAs(
 	if refusal.Refused() {
 		return refused, refusal
 	}
-	// 5C6870 refuses disbanding while the guild has any war enemy.
+	// The server's disband check refuses disbanding while the guild has any war enemy.
 	var warCount int
-	if err := s.db.QueryRow("SELECT count(*) FROM guild_wars WHERE division = ? AND (guild_a = ? OR guild_b = ?)", divisionID, guildID, guildID).Scan(&warCount); err != nil {
+	if err := s.syncDBLocked().QueryRow("SELECT count(*) FROM guild_wars WHERE division = ? AND (guild_a = ? OR guild_b = ?)", divisionID, guildID, guildID).Scan(&warCount); err != nil {
 		s.recordWriteFailureLocked("guild-dissolve-war-check", err)
 		return refused, domain.GuildRefusalUpdateRejected
 	}
 	if warCount != 0 {
 		return refused, domain.GuildRefusalWarActive
+	}
+	// Then the storage-user test: the disband job checks the warehouse
+	// holder after the master and war arms, so a guild at war with its
+	// room held hears the war answer (#4710).
+	if storageHeld {
+		return refused, domain.GuildRefusalStorageHeld
 	}
 	memberCharacters := make([]*domain.Character, 0, len(members))
 	for _, member := range members {
@@ -460,12 +575,21 @@ func (door storeGuildDoor) DissolveGuildAs(
 	// subsumes it (deleting the rows persists strictly more than
 	// re-writing their last pre-dissolve state would have).
 	delete(s.changes.guilds, key)
+	delete(s.guildRevisions, key)
+	// The spend history is the guild's own record (#3917): it goes with
+	// the guild, and a pending history mark must not rewrite its row
+	// after the delete.
+	delete(s.guildGPHistory, key)
+	delete(s.changes.guildGPHistory, key)
+	s.guildViewMu.Lock()
+	delete(s.guildViews, key)
+	s.guildViewMu.Unlock()
 	s.changes.dissolvedGuild[key] = true
+	s.beginDoorLocked(memberCharacters...)
 	for _, character := range memberCharacters {
 		character.GuildID = nil
-		s.changes.characters[character] = true
 	}
-	s.commitLocked(fmt.Sprintf("guild-dissolve %s/%d", divisionID, guildID))
+	s.finishDoorLocked(fmt.Sprintf("guild-dissolve %s/%d", divisionID, guildID), false, memberCharacters)
 
 	resultMembers := make([]domain.GuildMemberRecord, len(members))
 	copy(resultMembers, members)
@@ -475,88 +599,10 @@ func (door storeGuildDoor) DissolveGuildAs(
 	}, domain.GuildRefusalNone
 }
 
-// DonateGuildPoints is the ATOMIC guild-point donation door (the 0x740F
-// GP-donate job): debit the donating character's SP, credit the guild
-// row's GP and the donor's member-row DonatedGP - all under ONE lock
-// hold and ONE commit (the CreateGuild rationale: two sequential doors
-// would tear SP-vs-GP state on a crash between commits, minting or
-// destroying points). The character resolves by id INSIDE the door and
-// every precondition re-validates under the lock (the AddGuildMemberAs
-// posture - the caller's pre-checks ran without it): guild stored,
-// donor's member row present, character record known, amount >= 1,
-// amount <= the character's SP (nil or negative SP reads as 0), and
-// neither the guild GP nor the member DonatedGP u32 may wrap. Returns
-// the new guild GP and the donor's new DonatedGP; a non-zero refusal
-// means no mutation and no commit.
-/*
-================
-DonateGuildPoints
-================
-*/
-func (door storeGuildDoor) DonateGuildPoints(
-	divisionID string,
-	characterID int64,
-	amount uint32,
-) (domain.GuildDonationResult, domain.GuildRefusal) {
-	var refused domain.GuildDonationResult
-	s := door.s
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	guildID, guild, members, memberIndex, donor, refusal :=
-		door.authorizedGuildActorLocked(
-			divisionID,
-			characterID,
-			domain.GuildAuthorization{},
-		)
-	if refusal.Refused() {
-		return refused, refusal
-	}
-	sp := int64(0)
-	if donor.SkillPoints != nil && *donor.SkillPoints > 0 {
-		sp = *donor.SkillPoints
-	}
-	if amount < 1 {
-		return refused, domain.GuildRefusalInvalidAmount
-	}
-	if int64(amount) > sp {
-		return refused, domain.GuildRefusalInsufficientPoints
-	}
-	if guild.GP > 0xffffffff-amount || members[memberIndex].DonatedGP > 0xffffffff-amount {
-		return refused, domain.GuildRefusalNumericOverflow
-	}
-	// Copy-then-swap on the member slice (the RemoveGuildMember rule:
-	// a list a concurrent Guild() call copied keeps its view).
-	next := make([]domain.GuildMemberRecord, len(members))
-	copy(next, members)
-	next[memberIndex].DonatedGP += amount
-	guild.GP += amount
-	remaining := sp - int64(amount)
-	donor.SkillPoints = &remaining
-	s.guilds[divisionID][guildID] = guild
-	storedMembers := guildMembersForStorage(next)
-	s.guildMembers[divisionID][guildID] = storedMembers
-	s.changes.guilds[guildKey{division: divisionID, guildID: guildID}] = true
-	s.changes.characters[donor] = true
-	s.commitLocked(fmt.Sprintf("guild-gp-donate %s/%d", divisionID, guildID))
-
-	committedMembers, coherent := door.guildMemberViewsLocked(divisionID, storedMembers)
-	if !coherent {
-		return refused, domain.GuildRefusalInconsistentMembership
-	}
-	return domain.GuildDonationResult{
-		Snapshot: domain.GuildSnapshot{
-			Guild:   guild,
-			Members: committedMembers,
-		},
-		Donor: committedMembers[memberIndex],
-	}, domain.GuildRefusalNone
-}
-
 // LevelUpGuildAs is the ATOMIC level-up door (the guild manager's 0x73F0,
-// v1.188 0x70FA -> 5C63D0, guild job 9): the acting
+// v1.188 0x70FA -> guild job 9): the acting
 // leader's guild pays the next level's GP, the leader pays its gold, and
-// the level rises by one, under ONE lock hold and ONE commit. 5C6240 tests
+// the level rises by one, under ONE lock hold and ONE commit. The server's check tests
 // the gold (0x4C31) before the GP (0x4C32).
 /*
 ================
@@ -584,19 +630,22 @@ func (door storeGuildDoor) LevelUpGuildAs(divisionID string, actorID int64) (dom
 	if guild.GP < cost.GP {
 		return refused, domain.GuildRefusalGPDeficit
 	}
+	s.beginDoorLocked(leader)
 	gold := *leader.Gold - cost.Gold
 	leader.Gold = &gold
 	guild.GP -= cost.GP
 	guild.Level++
+	s.noteGuildGPHistoryLocked(divisionID, guildID, domain.GuildGPHistoryEntry{
+		CharacterID: actorID, Name: leader.Name, Amount: cost.GP,
+		Category: domain.GuildGPHistoryGrowth, AtMs: time.Now().UnixMilli()})
 	s.guilds[divisionID][guildID] = guild
-	s.changes.guilds[guildKey{division: divisionID, guildID: guildID}] = true
-	s.changes.characters[leader] = true
-	s.commitLocked(fmt.Sprintf("guild-level-up %s/%d", divisionID, guildID))
+	s.markGuildLocked(guildKey{division: divisionID, guildID: guildID})
+	s.finishDoorLocked(fmt.Sprintf("guild-level-up %s/%d", divisionID, guildID), false, []*domain.Character{leader})
 	return domain.GuildSnapshot{Guild: guild, Members: members}, domain.GuildRefusalNone
 }
 
 // ClaimWarCompensationAs is the ATOMIC compensation door (the guild
-// manager's 0x73F7, v1.188 0x7113 -> 5C7330, guild job 0x1E): the acting
+// manager's 0x73F7, v1.188 0x7113 -> guild job 0x1E): the acting
 // leader is paid what guild wars owe the guild and the debt clears, under
 // ONE lock hold and ONE commit. Nothing owed refuses (0x4C45).
 /*
@@ -626,12 +675,12 @@ func (door storeGuildDoor) ClaimWarCompensationAs(divisionID string, actorID int
 		return 0, domain.GuildRefusalNumericOverflow
 	}
 	gold += amount
+	s.beginDoorLocked(leader)
 	leader.Gold = &gold
 	guild.WarCompensation = 0
 	s.guilds[divisionID][guildID] = guild
-	s.changes.guilds[guildKey{division: divisionID, guildID: guildID}] = true
-	s.changes.characters[leader] = true
-	s.commitLocked(fmt.Sprintf("guild-war-compensation %s/%d", divisionID, guildID))
+	s.markGuildLocked(guildKey{division: divisionID, guildID: guildID})
+	s.finishDoorLocked(fmt.Sprintf("guild-war-compensation %s/%d", divisionID, guildID), false, []*domain.Character{leader})
 	return amount, domain.GuildRefusalNone
 }
 
@@ -691,6 +740,7 @@ func (door storeGuildDoor) authorizedGuildActorLocked(
 	}
 	members, coherent := door.guildMemberViewsLocked(
 		divisionID,
+		guildID,
 		door.s.guildMembers[divisionID][guildID],
 	)
 	if !coherent {
@@ -799,69 +849,15 @@ func (door storeGuildDoor) removeGuildMemberLocked(
 	kept = append(kept, members[:targetIndex]...)
 	kept = append(kept, members[targetIndex+1:]...)
 	door.s.guildMembers[divisionID][guildID] = guildMembersForStorage(kept)
+	door.s.beginDoorLocked(character)
 	character.GuildID = nil
-	door.s.changes.guilds[guildKey{division: divisionID, guildID: guildID}] = true
-	door.s.changes.characters[character] = true
-	door.s.commitLocked(fmt.Sprintf("%s %s/%d", label, divisionID, guildID))
+	door.s.markGuildLocked(guildKey{division: divisionID, guildID: guildID})
+	door.s.finishDoorLocked(fmt.Sprintf("%s %s/%d", label, divisionID, guildID), false, []*domain.Character{character})
 	return domain.GuildRemovalResult{
 		Guild:         guild,
 		RemovedMember: target,
 		MembersBefore: membersBefore,
 	}, domain.GuildRefusalNone
-}
-
-// guildMemberViewsLocked projects character-owned roster fields while the
-// store lock keeps membership and character state coherent. Stored guild rows
-// deliberately carry no mutable character level.
-/*
-================
-guildMemberViewsLocked
-================
-*/
-func (door storeGuildDoor) guildMemberViewsLocked(
-	divisionID string,
-	members []domain.GuildMemberRecord,
-) ([]domain.GuildMemberRecord, bool) {
-	views := make([]domain.GuildMemberRecord, len(members))
-	for index, member := range members {
-		character := door.s.characterByIDLocked(divisionID, member.CharID)
-		if character == nil {
-			return nil, false
-		}
-		member.Level = guildMemberLevel(character)
-		views[index] = member
-	}
-	return views, true
-}
-
-// guildMembersForStorage strips character-owned projections before a member
-// set becomes live or durable. This makes accidental stale-level retention
-// impossible even in the in-memory aggregate.
-/*
-================
-guildMembersForStorage
-================
-*/
-func guildMembersForStorage(members []domain.GuildMemberRecord) []domain.GuildMemberRecord {
-	stored := make([]domain.GuildMemberRecord, len(members))
-	for index, member := range members {
-		member.Level = 0
-		stored[index] = member
-	}
-	return stored
-}
-
-/*
-================
-guildMemberLevel
-================
-*/
-func guildMemberLevel(character *domain.Character) uint8 {
-	level := resolvedCharacterLevel(character)
-	if level > 0xff {
-		level = 0xff
-	}
-	return uint8(level)
 }
 
 // maxGuildIDLocked is the watermark safety net for an unseeded division

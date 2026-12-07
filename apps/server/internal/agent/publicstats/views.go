@@ -185,6 +185,10 @@ func (s *Service) uniques(*http.Request) (any, error) {
 		u := Unique{
 			RefObjID: state.RefObjID, Name: s.uniqueName(state.RefObjID, state.Codename), Level: state.Level,
 			RegionID: state.RegionID, Alive: state.Alive, SpawnedAt: optionalTime(state.SpawnedAtMs),
+			Copies: make([]UniqueCopy, 0, len(state.Copies)),
+		}
+		for _, c := range state.Copies {
+			u.Copies = append(u.Copies, UniqueCopy{RegionID: c.RegionID, SpawnedAt: rfc3339(c.SpawnedAtMs)})
 		}
 		if kill, ok := last[state.RefObjID]; ok {
 			name, guild := s.killerOf(r, kill)
@@ -533,7 +537,7 @@ One worn row as the profile shows it: the socket, the reference, and what
 the item tooltip prints from the item itself. Durability goes out only for
 an item whose reference has some: native counts an item as razed only when
 its reference carries durability and the instance reads 0 (the equip gate
-at 0x00789cc7, action/requirements.go), so a quiver of arrows at 0 is not
+at client 0x00789cc7, action/requirements.go), so a quiver of arrows at 0 is not
 broken.
 ================
 */

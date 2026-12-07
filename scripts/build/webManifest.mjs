@@ -1,18 +1,18 @@
 import { CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
 import { refreshAssetDelivery } from "./assetDelivery.mjs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { isPrecompressedAssetPath } from "./jsonAssetCompression.mjs";
+import { isGzipPrimaryFile } from "./precompressedSidecars.mjs";
 import { toPublicPath } from "./shared/assetPaths.mjs";
 import { mapWithConcurrency } from "./shared/asyncUtils.mjs";
 import { fileHashCacheDisabled, openFileHashCache } from "./shared/fileHashCache.mjs";
-import { listFiles } from "./shared/fsUtils.mjs";
+import { listFiles } from "../lib/fsUtils.mjs";
 import { sha256Hex } from "./shared/hash.mjs";
 import { readJsonOrUndefined } from "./shared/jsonOut.mjs";
+import { compareText } from "./shared/textOrder.mjs";
+import { publishBytesAtomically } from "./shared/atomicPublish.mjs";
 
-const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
-const rebuildRoot = path.resolve( scriptDir, "..", ".." );
 const publicRoot = CLIENT_PUBLIC_ROOT;
 const assetsRoot = path.join( publicRoot, "assets" );
 const launcherManifestPath = path.join( assetsRoot, "launcher", "manifest.json" );
@@ -39,14 +39,17 @@ export const publicAssetRoot = publicRoot;
 // The one definition of "the web asset manifest registers this file". Two files in the
 // tree are deliberately not entries: the manifest itself (it cannot carry its own hash)
 // and precompressed sidecars (derived bytes: the .json.gz the packs hold, and older
-// .br/.zst copies the full build retires). Exported so the membership
+// .br/.zst copies the full build retires). A .json.gz whose builder publishes no raw
+// .json (isGzipPrimaryFile) is no sidecar: it is the asset, and is registered under the
+// name it has on disk, or no gzip-only file had a size or sha256 on record (#5038, #5065).
+// Exported so the membership
 // guard in scripts/test/assets/generatedAssetMembership.test.mjs tests the tree against this
 // rule rather than a second copy of it that can drift.
 export function isRegisterableAssetFile( filePath ) {
 	if ( path.resolve( filePath ) === path.resolve( webManifestPath ) ) {
 		return false;
 	}
-	return !isPrecompressedAssetPath( filePath );
+	return !isPrecompressedAssetPath( filePath ) || isGzipPrimaryFile( publicRoot, filePath );
 }
 
 export async function listRegisterableAssetFiles() {
@@ -76,7 +79,7 @@ export async function buildWebAssetManifest() {
 	}) );
 	await hashCache.save();
 
-	manifestFiles.sort( ( left, right ) => left.path.localeCompare( right.path ) );
+	manifestFiles.sort( ( left, right ) => compareText( left.path, right.path ) );
 
 	const version = launcherManifest.version?.value ?? launcherManifest.version?.displayText ?? "unknown";
 	const manifestHash = computeWebManifestHash( version, manifestFiles );
@@ -96,8 +99,10 @@ export async function buildWebAssetManifest() {
 		files: manifestFiles
 	};
 
-	await mkdir( path.dirname( webManifestPath ), { recursive: true } );
-	await writeFile( webManifestPath, JSON.stringify( manifest ), "utf8" );
+	await publishBytesAtomically( webManifestPath, Buffer.from( JSON.stringify( manifest ), "utf8" ), {
+		skipIfUnchanged: false,
+		claim: false
+	} );
 	return manifest;
 }
 

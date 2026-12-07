@@ -16,6 +16,10 @@ SRO_BETA_STARTER_KIT=on enables it (the Nomad job's beta_starter_kit
 variable); anything else leaves characters exactly as the native rules make
 them.
 
+While the switch is on, what the kit grants also carries no merchant
+value: merchants pay 0 for the kit rows and every refill grade
+(FreeGrantItem, #3308), so the free grant cannot be turned into gold.
+
 ===========================================================================
 */
 
@@ -43,7 +47,7 @@ any v1.150 speed item carries). Its skilleffectset row
 SKILL_ETC_SPEED_UP_BASIC_01 names lightning_gyeonggong_keep_b.efp, so the
 buff shows the green keep loop. The mall +100% scroll has the same speed
 but its effect row is keyed by the group name SKILL_MALL_MOVE_SPEED_UP_100;
-91E720 resolves that through FindOrRegisterSkillIdByName to a new named
+Client 91E720 resolves that through FindOrRegisterSkillIdByName to a new named
 record, never skill 5411, so the original client shows no buff VFX for it.
 ================
 */
@@ -80,6 +84,51 @@ func BetaStarterKitEnabled() bool {
 
 /*
 ================
+FreeGrantItem
+
+Port-only, not native (#3308): whether a codename is one the starter
+kit hands out free while its switch is on - the kit rows and every
+grade of the refill families. This is the one place that answers;
+merchants and their quotes ask here, and the set is derived from the
+two grant lists above and in starterrefill.go, never a second list.
+
+What the shard gives away on entry carries no merchant value: a
+merchant pays 0 for these while the switch is on, though the sale
+itself still succeeds and clears the bag. Off - the native state -
+answers false for everything.
+================
+*/
+func FreeGrantItem(codename string) bool {
+	if !BetaStarterKitEnabled() {
+		return false
+	}
+	return freeGrantCodenames[codename]
+}
+
+// freeGrantCodenames is the kit rows plus every refill grade, built
+// from the grant lists themselves so the two can never drift apart.
+var freeGrantCodenames = buildFreeGrantCodenames()
+
+/*
+================
+buildFreeGrantCodenames
+================
+*/
+func buildFreeGrantCodenames() map[string]bool {
+	out := make(map[string]bool, len(betaStarterKitCodenames))
+	for _, codename := range betaStarterKitCodenames {
+		out[codename] = true
+	}
+	for _, family := range betaRefillFamilies {
+		for _, codename := range family {
+			out[codename] = true
+		}
+	}
+	return out
+}
+
+/*
+================
 ResolveStarterKit
 
 The kit as item rows, one of each. A codename missing from itemdata is a
@@ -99,7 +148,7 @@ func ResolveStarterKit(items ItemRefSource) []WireItem {
 			TypeFlags:    row.TypeFlags(),
 			Codename:     row.Codename,
 			Name:         row.Name,
-			NativeFields: row.NativeFields,
+			NativeFields: ItemWireFields(row.NativeFields),
 			Icon:         row.Icon,
 			Kind:         "item",
 			StackCount:   1,

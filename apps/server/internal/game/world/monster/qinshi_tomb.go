@@ -11,13 +11,18 @@ default), WithQinShiTomb appends the embedded characterdata rows (remapped into
 the v1.150 ID gaps 14791..14851 and 22638..22655) and Floor 1-6 nest/hive/tactics
 rows onto the monster Template.
 
-On Floors 5-6 (regions 0x8003 and 0x8002), the v1.188 Tab_RefNest_Back rows
-23716..23721, 23723 and 23724 zeroed dwMaxTotalCount when CGameWorld_Chins_Floor5::InitTriggers
-(0x005ef090) and CGameWorld_Chins_Floor6::InitTriggers (0x005ef9b0) took over
-spawning 1 live instance ("Count" = "1") of each guardian/boss via MobShower.
-In the persistent INS_DEFAULT world, those 8 unique nests restore maxCount=1
-and the Floor 1-3 Tomb unique respawn window (1800..3600s from nests 23055..23061,
-23077).
+On Floors 5-6 (regions 0x8003 and 0x8002), the later server's nest rows
+23716..23721, 23723 and 23724 zeroed their max-count column when the
+floors' trigger setup took over spawning its stages (1 live instance
+("Count" = "1") per guardian/boss on Floor 5; the four compass stages
+on Floor 6, the Medusa pair east and north among them). The TombChain
+(simulation/tomb_chain.go, #2362) owns those spawns; the chain nests
+keep max count 0 below (#2372 Floor 5, #2373 Floor 6).
+
+Floors 5 and 6 are timed instance worlds natively (INS_QINSHI_FLOOR_5
+and INS_QINSHI_FLOOR_6, #5720): their nest rows join those worlds
+below, so a layer population materializes them and the permanent
+world no longer does. Floors 1-4 stay in the ordinary world.
 
 ===========================================================================
 */
@@ -47,6 +52,79 @@ var qinshiTombHivesTSV string
 
 //go:embed data/qinshi_tomb_tactics.json
 var qinshiTombTacticsJSON []byte
+
+// The instance worlds Floors 5 and 6 live in, and their regions: the
+// shipped INS_QINSHI_FLOOR_5 / INS_QINSHI_FLOOR_6 definitions' layers
+// own these regions now (#5720).
+const (
+	qinshiFloor5WorldCode = "INS_QINSHI_FLOOR_5"
+	qinshiFloor6WorldCode = "INS_QINSHI_FLOOR_6"
+	qinshiFloor5Region    = 0x8003
+	qinshiFloor6Region    = 0x8002
+)
+
+// qinshiTombChainFloor5 names the Floor 5 chain-owned codenames: the
+// four guardians and the Flame Master. The later server's trigger
+// setup spawns them natively (evidence: post-cut/2362-tomb-asm.md);
+// the TombChain spawns them here (#2372).
+var qinshiTombChainFloor5 = map[string]bool{
+	"MOB_TQ_EASTGUARDIAN":  true,
+	"MOB_TQ_SOUTHGUARDIAN": true,
+	"MOB_TQ_WESTGUARDIAN":  true,
+	"MOB_TQ_NORTHGUARDIAN": true,
+	"MOB_TQ_FLAMEMASTER":   true,
+}
+
+// qinshiTombChainFloor6 names the Floor 6 chain-owned codenames: the
+// four stage anchors that carry a nest row in region 0x8002 (the East
+// and North anchors are the Medusa pair). The rest of the Floor 6 wave
+// carries refs only and spawns from the chain's stage points (#2373).
+var qinshiTombChainFloor6 = map[string]bool{
+	"MOB_TQ_BLACKSNAKE":         true,
+	"MOB_TQ_SNAKEGENERAL":       true,
+	"MOB_TQ_TOMBBUGGHOST_CLON2": true,
+	"MOB_TQ_WHITESNAKE":         true,
+}
+
+/*
+================
+QinShiTombChainOwned
+
+Whether the TombChain owns this nest's species on this floor: a
+codename zeroed in one floor's region stays restored in another
+(Snake General nests normally on Floor 3). Exported for the
+catalogue, whose spawn sources must count a chain-owned nest as
+the shard putting the species into the world (#2856).
+================
+*/
+func QinShiTombChainOwned(region uint16, codename string) bool {
+	switch region {
+	case 0x8003:
+		return qinshiTombChainFloor5[codename]
+	case 0x8002:
+		return qinshiTombChainFloor6[codename]
+	}
+	return false
+}
+
+/*
+================
+QinShiTombCodenames
+
+Every monster codename the embedded tomb character table holds (the MOB_TQ_
+family and its quest copies). Exported for the quest tests, which check each
+authored quest actor against the primary media and the embedded tomb table.
+================
+*/
+func QinShiTombCodenames() []string {
+	var names []string
+	for _, row := range SplitTabbedText(qinshiTombCharacterDataTSV) {
+		if len(row) > 2 && row[0] == "1" {
+			names = append(names, strings.TrimSpace(row[2]))
+		}
+	}
+	return names
+}
 
 /*
 ================
@@ -97,6 +175,22 @@ textdataDir when available.
 */
 func loadQinShiTombRefs(textdataDir string) map[uint32]MonsterRef {
 	return parseMonsterRefTables(textdataDir, [][][]string{SplitTabbedText(qinshiTombCharacterDataTSV)})
+}
+
+/*
+================
+WithQinShiArenaRefs - port-only combat references without opening the cave.
+================
+*/
+func (t Template) WithQinShiArenaRefs(textdataDir string) (Template, error) {
+	withTomb, err := t.WithQinShiTomb(textdataDir)
+	if err != nil {
+		return Template{}, err
+	}
+	out := TemplateFromParts(withTomb.Refs, t.Nests).withTempleEntry(t)
+	out.SummonRefs = slices.Clone(t.SummonRefs)
+	out.EvidenceMatches = t.EvidenceMatches
+	return out, nil
 }
 
 /*
@@ -197,6 +291,12 @@ func (t Template) WithQinShiTomb(textdataDir string) (Template, error) {
 			nest.ChampionTactics.Controls = controls.Champion
 			nest.ChampionTactics.HasControls = true
 		}
+		// The chain nests (Floor 5's guardians and Flame Master, Floor
+		// 6's stage anchors) are spawned by the TombChain, never by the
+		// nest lifecycle: keep the native max count 0 (#2372, #2373).
+		if QinShiTombChainOwned(regionID, ref.Codename) {
+			nest.MaxCount = 0
+		}
 		if capRow, ok := hiveCaps[key]; ok {
 			nest.HiveKey = capRow.Key
 			nest.HiveMaxCount = capRow.Limit
@@ -204,11 +304,20 @@ func (t Template) WithQinShiTomb(textdataDir string) (Template, error) {
 			nest.HiveDensity = capRow.Density
 			nest.WorldCode = capRow.WorldCode
 		}
+		// Floors 5 and 6 are instance worlds (#5720): their rows join
+		// the floor's world whatever the hive cap row says, so only a
+		// layer of that world materializes them.
+		switch regionID {
+		case qinshiFloor5Region:
+			nest.WorldCode = qinshiFloor5WorldCode
+		case qinshiFloor6Region:
+			nest.WorldCode = qinshiFloor6WorldCode
+		}
 		nests = append(nests, nest)
 		evidenceMatches++
 	}
 
-	out := TemplateFromParts(refs, nests)
+	out := TemplateFromParts(refs, nests).withTempleEntry(t)
 	out.SummonRefs = slices.Clone(t.SummonRefs)
 	out.EvidenceMatches = evidenceMatches
 	return out, nil

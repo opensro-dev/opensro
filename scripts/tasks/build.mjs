@@ -16,7 +16,7 @@ export const BUILD_TASKS = [
 		description: "Build resources, then every workspace package",
 		kind: "build",
 		ci: true,
-		requires: [ "licensed-client-extraction" ],
+		requires: [ "client-extraction" ],
 		timeoutClass: "long",
 		tasks: [ "assets:build", "workspace:build" ]
 	} ),
@@ -32,12 +32,12 @@ export const BUILD_TASKS = [
 	} ),
 	seriesTask( {
 		name: "build:server-game-data",
-		description: "Build the server game-data bundle, then the dashboard item catalog read from it",
+		description: "Build the server game-data projection and bundle",
 		kind: "build",
 		ci: false,
 		requires: [ "server-data" ],
 		timeoutClass: "long",
-		tasks: [ "build:server-game-data:bundle", "build:observatory-items" ]
+		tasks: [ "build:server-game-data:bundle" ]
 	} ),
 	commandTask( {
 		name: "build:server-game-data:bundle",
@@ -47,17 +47,31 @@ export const BUILD_TASKS = [
 		requires: [ "server-data" ],
 		timeoutClass: "long",
 		command: "node",
+		// The release stages this task's server.srogz (opensro-ops
+		// release.py data_commands), so it always builds the archive.
+		// Local consumers use build:server-game-data:local instead.
 		args: [ "scripts/build/server/buildServerGameDataBundle.mjs" ]
 	} ),
+	seriesTask( {
+		name: "build:server-game-data:local",
+		description: "Build the server game-data projection for local use (no release archive)",
+		kind: "build",
+		ci: false,
+		requires: [ "server-data" ],
+		timeoutClass: "long",
+		tasks: [ "build:server-game-data:bundle:local" ]
+	} ),
 	commandTask( {
-		name: "build:observatory-items",
-		description: "Export the server item references for the operations dashboard",
+		name: "build:server-game-data:bundle:local",
+		description: "Build the server game-data projection and bundle, without the release archive",
 		kind: "internal",
 		ci: false,
 		requires: [ "server-data" ],
-		timeoutClass: "medium",
+		timeoutClass: "long",
 		command: "node",
-		args: [ "apps/server-observatory/tools/item-catalog.mjs" ]
+		// Local builds read the projection directory, never its archive:
+		// --archive off skips the 80 MB re-zip (and removes a stale one).
+		args: [ "scripts/build/server/buildServerGameDataBundle.mjs", "--archive", "off" ]
 	} ),
 	commandTask( {
 		name: "build:catalogue",
@@ -77,6 +91,6 @@ export const BUILD_TASKS = [
 		requires: [ "release-workspace" ],
 		timeoutClass: "long",
 		command: "node",
-		args: [ "scripts/clean_release_workspace.mjs" ]
+		args: [ "scripts/build/clean_release_workspace.mjs" ]
 	} )
 ];

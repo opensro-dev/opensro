@@ -32,16 +32,17 @@
 		"apps/client-next/src/**/*.{ts,mts,cts,js,mjs,cjs}",
 		"apps/client-next/tests/**/*.{ts,mts,cts,js,mjs,cjs}",
 		"apps/client-next/tools/**/*.{ts,mts,cts,js,mjs,cjs}",
-		"apps/server-console-auth/**/*.{ts,mts,cts,js,mjs,cjs}",
-		"apps/server-observatory/**/*.{ts,mts,cts,js,mjs,cjs}",
 		"scripts/**/*.{ts,mts,cts,js,mjs,cjs}",
 		"*.{mjs,cjs}"
 	],
 	"excludes": [
+		"scripts/archive/**",
 		"apps/server/internal/game/item/commerce/.generated/**",
 		"apps/server/internal/game/item/commerce/testdata/native-trade-rewards.json",
 		"apps/server/internal/game/action/portaltransport_generated.go",
 		"apps/server/internal/game/world/regioncombat_generated.go",
+		"apps/client-next/src/engine/foundation/gameplay/region-combat-ranges.ts",
+		"apps/server/internal/game/world/climate/climate_generated.go",
 		"apps/server/internal/game/item/loot/.generated/**",
 		"apps/server/internal/game/quest/.generated/**",
 		"**/node_modules",
@@ -52,9 +53,11 @@
 		"apps/client-next/src/engine/foundation/gameplay/native-notice-data.ts",
 		"apps/client-next/src/engine/foundation/gameplay/windows1252.ts",
 		"apps/client-next/src/engine/foundation/ui/pet-design-data.ts",
-		"apps/server/internal/game/companion/petdesign.json"
+		"apps/client-next/src/engine/foundation/assets/penguin-blizzard-atlas.ts",
+		"apps/server/internal/game/companion/petdesign.json",
+		"apps/client-next/tests/runtime/asset-backed-tests.json"
 	],
 	"plugins": [
-		"./node_modules/@dprint/typescript/plugin.wasm"
+		"https://plugins.dprint.dev/typescript-0.96.1.wasm@9c52244de2c25a33addc7ddacff4443234a2dc4b5d3f34131262d1e0df35007c"
 	]
 }

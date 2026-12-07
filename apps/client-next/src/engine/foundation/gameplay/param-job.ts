@@ -17,6 +17,8 @@ item's duration, one bar.
 ===========================================================================
 */
 import type { WireFrame } from "@/engine/contracts/network";
+import { remainedPeriodLine } from "./count-job";
+import { viewOf } from "@/engine/foundation/binary/byte-view";
 
 export const OP_PARAM_JOB_START = 0x3602;
 export const OP_PARAM_JOB_RESUME = 0x32af;
@@ -52,7 +54,86 @@ export interface ParamJobReference {
 	readonly durationSec: number;
 	readonly icon?: string;
 	readonly name?: string;
+	readonly description?: string;
+	readonly arenaLifetime?: boolean;
 }
+
+// Port-only virtual rows emitted exclusively by the flagged survival arena.
+// They reuse the native timed board protocol without creating inventory items.
+const SURVIVAL_POWERS: Readonly<Record<number, ParamJobReference>> = {
+	0x7f530011: {
+		durationSec: 0xffffffff,
+		arenaLifetime: true,
+		icon: "port/survival/arena-ward.ddj",
+		name: "Solo Survival Handicap",
+		description:
+			"European characters take 20% less damage in Solo Survival. Includes damage over time. Ends when you leave the arena."
+	},
+	0x7f530012: {
+		durationSec: 0xffffffff,
+		arenaLifetime: true,
+		icon: "port/survival/arena-ward.ddj",
+		name: "Solo Survival Handicap",
+		description:
+			"Your base INT exceeds your base STR. You take 20% less damage in Solo Survival. Includes damage over time. Ends when you leave the arena."
+	},
+	0x7f530013: {
+		durationSec: 0xffffffff,
+		arenaLifetime: true,
+		icon: "port/survival/arena-ward.ddj",
+		name: "Solo Survival Handicap",
+		description:
+			"European race and base INT above base STR each reduce incoming damage by 20%. Together you take 36% less damage. Includes damage over time. Ends when you leave the arena."
+	},
+	0x7f530001: {
+		durationSec: 30,
+		icon: "port/survival/damage-surge.ddj",
+		name: "Damage Surge",
+		description: "Random 2x–10x outgoing damage, rolled on pickup."
+	},
+	0x7f530003: {
+		durationSec: 60,
+		icon: "port/survival/unstoppable.ddj",
+		name: "Unstoppable",
+		description: "Immune to abnormal states and knockback."
+	},
+	0x7f530005: {
+		durationSec: 30,
+		icon: "port/survival/unkillable.ddj",
+		name: "Unkillable",
+		description: "Combat damage cannot take your last HP."
+	},
+	0x7f530006: {
+		durationSec: 60,
+		icon: "port/survival/arcane-spring.ddj",
+		name: "Arcane Spring",
+		description: "Skills consume no MP. Cooldowns still apply."
+	},
+	0x7f530007: {
+		durationSec: 60,
+		icon: "port/survival/fire-pit.ddj",
+		name: "Fire Pit",
+		description: "30m burning ground: non-uniques lose 3% maximum HP each second."
+	},
+	0x7f53000b: {
+		durationSec: 30,
+		icon: "port/survival/chain-reaction.ddj",
+		name: "Chain Reaction",
+		description: "Attacks and skills copy damage to up to 10 other enemies within 10m of the target."
+	},
+	0x7f53000c: {
+		durationSec: 30,
+		icon: "port/survival/fleetfoot.ddj",
+		name: "Fleetfoot",
+		description: "+200% movement speed."
+	},
+	0x7f530008: {
+		durationSec: 30,
+		icon: "port/survival/mirror-shell.ddj",
+		name: "Mirror Shell",
+		description: "Return 500% of HP damage taken to the attacker. You still take the hit."
+	}
+} as const;
 
 export type ParamJobUpdate =
 	| { readonly kind: "set"; readonly row: ParamJobRow; }
@@ -89,7 +170,7 @@ paramJobPacket
 export function paramJobPacket( frame: WireFrame, nowMs: number ): ParamJobUpdate | null {
 	const op = frame.opcode, p = frame.payload;
 	if ( op !== OP_PARAM_JOB_START && op !== OP_PARAM_JOB_RESUME && op !== OP_PARAM_JOB_END ) return null;
-	const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
+	const v = viewOf( p );
 	if ( op === OP_PARAM_JOB_END ) {
 		if ( p.length !== 8 ) throw Error( "Invalid param job end" );
 		const itemRefObjId = v.getUint32( 4, true );
@@ -104,14 +185,74 @@ export function paramJobPacket( frame: WireFrame, nowMs: number ): ParamJobUpdat
 
 /*
 ================
+isSurvivalParamJob
+
+One of the survival arena's virtual rows: they ride the timed board but
+are no bought item, so the board capacity and the macro's VIP clock skip
+them.
+================
+*/
+export function isSurvivalParamJob( itemRefObjId: number ): boolean {
+	return SURVIVAL_POWERS[itemRefObjId] !== undefined;
+}
+
+const MS_PER_SECOND = 1000;
+const MS_PER_MINUTE = 60000;
+const MS_PER_HOUR = 3600000;
+// Above this many remaining seconds the kind-4 duration line counts whole
+// hours; at or below it, whole minutes (0x6E398E-0x6E399D).
+const DURATION_HOURS_ABOVE_SEC = 60000;
+
+/*
+================
+paramJobRemainingMs
+
+The milliseconds a param job has left: its remaining seconds counted
+down from the receipt, the same left the kind-4 bar drains.
+================
+*/
+export function paramJobRemainingMs( row: ParamJobRow, nowMs: number ): number {
+	return row.remainingSec * MS_PER_SECOND - Math.max( 0, nowMs - row.receivedAtMs );
+}
+
+/*
+================
 paramJobFraction
 
 The bar left: remaining against the item's duration, clamped to [0, 1].
 ================
 */
 export function paramJobFraction( row: ParamJobRow, reference: ParamJobReference, nowMs: number ): number {
-	const left = row.remainingSec * 1000 - Math.max( 0, nowMs - row.receivedAtMs );
+	const left = paramJobRemainingMs( row, nowMs );
 	return Math.min( 1, Math.max( 0, left / (reference.durationSec * 1000) ) );
+}
+
+/*
+================
+paramJobHelpText
+
+The kind-4 arm of the board help builder (6E2C90, kind byte 4 at
+0x6E386E): the item's name, a blank line, the duration line, a blank
+line and the remained period. The duration line ("%s: %d%s" at
+0x6E39FB) reads PARAM_DURA with the slot's total duration in whole
+hours (PARAM_HOUR) while more than 60000 s remain, else whole minutes
+(PARAM_MINUTE at 0x6E3A88); the remained period is the line the timed
+arms share. This is the premium service row: a Gold/Premium Time item
+(3/3/13/4) rides this lane, so its hover help is these lines, not the
+name alone. copy is the client text lookup.
+================
+*/
+export function paramJobHelpText(
+	name: string,
+	durationSec: number,
+	remainingMs: number,
+	copy: ( key: string ) => string
+): string {
+	const durationMs = durationSec * MS_PER_SECOND;
+	const duration = remainingMs > DURATION_HOURS_ABOVE_SEC * MS_PER_SECOND ?
+		`${copy( "PARAM_DURA" )}: ${Math.trunc( durationMs / MS_PER_HOUR )}${copy( "PARAM_HOUR" )}` :
+		`${copy( "PARAM_DURA" )}: ${Math.trunc( durationMs / MS_PER_MINUTE )}${copy( "PARAM_MINUTE" )}`;
+	return [ name, " ", duration, " ", remainedPeriodLine( remainingMs, copy ) ].join( "\n" );
 }
 
 // 6E6150 keys rows by kind and id; the server bounds live jobs the same way.
@@ -156,7 +297,10 @@ True when the frame was a param job row.
 				rows = kept;
 				return true;
 			}
-			if ( kept.length >= PARAM_JOB_CAPACITY ) throw Error( "Param job capacity" );
+			if (
+				!isSurvivalParamJob( id ) &&
+				kept.filter( row => !isSurvivalParamJob( row.itemRefObjId ) ).length >= PARAM_JOB_CAPACITY
+			) throw Error( "Param job capacity" );
 			rows = [ ...kept, update.row ];
 			return true;
 		},
@@ -188,7 +332,7 @@ Rows whose item reference is known, ready for the board.
 		*/
 		state() {
 			return rows.flatMap( row => {
-				const reference = references.get( row.itemRefObjId );
+				const reference = references.get( row.itemRefObjId ) ?? SURVIVAL_POWERS[row.itemRefObjId];
 				return reference ? [ { ...row, reference } ] : [];
 			} );
 		}

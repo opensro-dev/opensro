@@ -97,6 +97,23 @@ export interface Bundle {
 		visibleBlocks: number[];
 		ambientColor?: number;
 		fog: NonNullable<import("@/engine/contracts/scene").WorldMaterial["fog"]>;
+		// The block's authored Light1 point lights (DunBlockLightEntry,
+		// CRTDunBlock_ReadFromArchive 0x00AD8090): dungeon-space position,
+		// the diffuse/ambient/specular triplets, the range the port's
+		// character channel does not consume (the builder 0xAD19F0 stores
+		// the constant 99999.0), the (constant, linear) attenuation pair
+		// and the separate quadratic term. See buildDungeonResources.mjs
+		// and research/findings/dungeon-block-light-attenuation.md.
+		lights?: {
+			name: string;
+			position: readonly [number, number, number];
+			diffuse: readonly [number, number, number];
+			ambient: readonly [number, number, number];
+			specular: readonly [number, number, number];
+			range: number;
+			attenuation: readonly [number, number];
+			attenuationQuadratic?: number;
+		}[];
 	}[];
 	dungeonWater?: import("@/engine/foundation/rendering/dungeon-water").DungeonWaterSurface[];
 	animated?: AnimatedResource[];
@@ -123,6 +140,11 @@ export interface Bundle {
 		placements: {
 			dungeonBlock?: number;
 			lodGroupIndex?: number;
+			// The seasonal world layer the placement belongs to (worldLayers.mjs).
+			layer?: number;
+			// The .o2 record's structure byte (+0x1B): a fortress structure's
+			// placeholder (gate, tower, barricade), which the client never draws.
+			isStruct?: boolean;
 			blockX?: number;
 			blockZ?: number;
 			sourceSector?: { sectorId: string; };

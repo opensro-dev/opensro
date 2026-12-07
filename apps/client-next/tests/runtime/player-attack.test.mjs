@@ -13,13 +13,16 @@ import assert from "node:assert/strict";
 const {
 	canAttackCos,
 	canAttackPlayer,
+	capturedMonsterCos,
 	cosInteraction,
 	hoverAttack,
 	petCosAttack,
 	petPlayerAttack,
 	playerInteraction,
+	siegeTargetAttack,
 	skillTargetAdmission
 } = await import( "../../src/engine/foundation/gameplay/player-attack.ts" );
+const { worldCursor } = await import( "../../src/engine/foundation/ui/world-cursor.ts" );
 
 /** @param {object} [fields] */
 const player = ( fields = {} ) => ({
@@ -49,7 +52,7 @@ const context = ( fields = {} ) => ({
 		level: 30
 	},
 	social: { leader: 0, members: [] },
-	fortress: { registered: [] },
+	fortress: { worldId: 0, worlds: [], fortresses: [], wars: [], registered: [], listId: 0 },
 	capeTeam: () => undefined,
 	...fields
 });
@@ -205,6 +208,29 @@ test("6875F0: the hover verdict judges both Alt states; party members and own pe
 	assert.equal( hoverAttack( { ...player(), kind: "monster" }, context(), none ), 0 );
 });
 
+test("693E50: band 6 names the captured monster the click refusal answers for", () => {
+	const captured = pet( { tidWord: cosWord( 6 ) } );
+	assert.equal( capturedMonsterCos( captured ), true );
+	assert.equal( capturedMonsterCos( pet() ), false, "an attack pet is not a captured monster" );
+	assert.equal( capturedMonsterCos( pet( { tidWord: cosWord( 4 ) } ) ), false, "a pickup pet is not one either" );
+	assert.equal( capturedMonsterCos( player() ), false, "not a pet" );
+	assert.equal(
+		capturedMonsterCos( { ...captured, tidWord: 0x1c4 | 6 << 11 } ),
+		false,
+		"not a COS type word"
+	);
+	// The refusal the print hangs on: band 6 is refused at every gate, with
+	// or without Alt, the owner's or a stranger's.
+	assert.equal( canAttackCos( captured, context(), true, lookup( [ player() ] ) ), false );
+	assert.equal( cosInteraction( captured, context(), true, lookup( [ player() ] ) ), false );
+	const social = { leader: 1, members: [ { name: "other" } ] };
+	assert.equal(
+		cosInteraction( captured, context( { social } ), true, lookup( [ player() ] ) ),
+		false,
+		"a party member's captured monster is refused the same way"
+	);
+});
+
 test("6935F0: a double click attacks another player's transport unless it is ours, a party member's, refused or too low", () => {
 	const transport = pet( { tidWord: cosWord( 2 ), ownerGid: 9 } ), owner = lookup( [ player() ] );
 	assert.equal( cosInteraction( transport, context(), false, owner ), false, "a neutral transport needs Alt" );
@@ -220,4 +246,117 @@ test("6935F0: a double click attacks another player's transport unless it is our
 	low.local = { ...low.local, level: 10 };
 	assert.equal( cosInteraction( transport, low, true, owner ), false, "below level 20 without a PvP cape" );
 	assert.equal( cosInteraction( player( { pvpState: 2 } ), context(), true, none ), false, "not a pet" );
+});
+
+/*
+================
+fortress war relation
+
+868F91: during the local fortress war a guilded target is judged by its
+guild's fortress relation (828150, jump table 86904C): another guild and a
+registered war guild are attackable, the own guild and union are not (#5109).
+================
+*/
+test("during the local fortress war the target guild's relation decides", () => {
+	const war = {
+		worldId: 1,
+		worlds: [ { id: 1, code: "FORT" } ],
+		fortresses: [ { id: 9, code: "FORT" } ],
+		wars: [ { id: 9, flags: 1 } ],
+		registered: [],
+		listId: 0
+	};
+	const inWar = context( {
+		social: { leader: 0, members: [], guild: { id: 10 }, alliances: [ { id: 30 } ] },
+		fortress: war
+	} );
+	assert.equal( canAttackPlayer( player( { guildId: 20 } ), inWar, false ), true, "another guild" );
+	assert.equal( canAttackPlayer( player( { guildId: 10 } ), inWar, false ), false, "own guild" );
+	assert.equal( canAttackPlayer( player( { guildId: 30 } ), inWar, false ), false, "union guild" );
+	assert.equal( canAttackPlayer( player(), inWar, false ), false, "guildless target" );
+	const registered = context( { ...inWar, fortress: { ...war, registered: [ 20 ] } } );
+	assert.equal( canAttackPlayer( player( { guildId: 20 } ), registered, false ), true, "registered war guild" );
+	const peace = context( { ...inWar, fortress: { ...war, wars: [] } } );
+	assert.equal( canAttackPlayer( player( { guildId: 20 } ), peace, false ), false, "no war" );
+});
+
+/*
+================
+fortress structures and guards
+
+693E50 (6941D8, 694391): a selected structure or guard is attacked only
+during the local fortress war. A defender (a registered guild) strikes only
+a headquarters; an attacker strikes every gate and tower, and a
+headquarters only of another guild. A guard follows its guild's relation.
+================
+*/
+test("a selected fortress structure or guard is attacked by its war side", () => {
+	const war = {
+		worldId: 1,
+		worlds: [ { id: 1, code: "FORT" } ],
+		fortresses: [ { id: 9, code: "FORT" } ],
+		wars: [ { id: 9, flags: 1 } ],
+		registered: [ 20 ],
+		listId: 0
+	};
+	const click = { selected: true, ctrl: false };
+	const attacker = context( { social: { leader: 0, members: [], guild: { id: 10 } }, fortress: war } );
+	const defender = context( { social: { leader: 0, members: [], guild: { id: 20 } }, fortress: war } );
+	const gate = player( { kind: "structure", tidWord: 3 << 11 | 0x2c4 } );
+	const tower = player( { kind: "structure", tidWord: 2 << 11 | 0x2c4 } );
+	const ownCamp = player( { kind: "structure", tidWord: 5 << 11 | 0x2c4, guildId: 10 } );
+	const otherCamp = player( { kind: "structure", tidWord: 5 << 11 | 0x2c4, guildId: 11 } );
+	const defenderGuard = player( { kind: "npc", tidWord: 4 << 11 | 0x244, guildId: 20 } );
+	assert.equal( siegeTargetAttack( gate, attacker, click ), true, "an attacker strikes the gate" );
+	assert.equal( siegeTargetAttack( tower, attacker, click ), true, "an attacker strikes a tower" );
+	assert.equal(
+		siegeTargetAttack( gate, attacker, { selected: false, ctrl: false } ),
+		false,
+		"the first click only selects"
+	);
+	assert.equal( siegeTargetAttack( ownCamp, attacker, click ), false, "never the own camp" );
+	assert.equal( siegeTargetAttack( otherCamp, attacker, click ), true, "another guild's camp" );
+	assert.equal( siegeTargetAttack( gate, defender, click ), false, "a defender never strikes its gate" );
+	assert.equal( siegeTargetAttack( otherCamp, defender, click ), true, "a defender strikes a camp" );
+	assert.equal( siegeTargetAttack( defenderGuard, attacker, click ), true, "an attacker strikes a guard" );
+	assert.equal( siegeTargetAttack( defenderGuard, defender, click ), false, "never the own guard" );
+	const peace = context( { social: { leader: 0, members: [], guild: { id: 10 } }, fortress: { ...war, wars: [] } } );
+	assert.equal( siegeTargetAttack( gate, peace, click ), false, "no war" );
+	const ctrl = { selected: false, ctrl: true };
+	assert.equal( siegeTargetAttack( tower, attacker, ctrl ), true, "Ctrl strikes an unselected tower" );
+	assert.equal( siegeTargetAttack( gate, defender, ctrl ), false, "Ctrl keeps the side rule" );
+});
+
+/*
+================
+fortress war hover cursor
+
+6875F0 (6879C7, 687ACC): the hover shows the attack cursor 0x97 over a
+structure or guard the click would attack, else 0x95; a guard is no NPC
+(0x98) even outside a war.
+================
+*/
+test("the war hover cursor marks the structures and guards a click attacks", () => {
+	const war = {
+		worldId: 1,
+		worlds: [ { id: 1, code: "FORT" } ],
+		fortresses: [ { id: 9, code: "FORT" } ],
+		wars: [ { id: 9, flags: 1 } ],
+		registered: [ 20 ],
+		listId: 0
+	};
+	const attacker = context( { social: { leader: 0, members: [], guild: { id: 10 } }, fortress: war } );
+	const defender = context( { social: { leader: 0, members: [], guild: { id: 20 } }, fortress: war } );
+	const peace = context( { social: { leader: 0, members: [], guild: { id: 10 } }, fortress: { ...war, wars: [] } } );
+	const local = /** @type {any} */ ({ kind: "local-player", gid: 1 });
+	const cos = /** @type {any} */ ({ entity: () => undefined });
+	const cursor = ( target, c ) => worldCursor( { ...target, hoverAttack: hoverAttack( target, c, cos ) }, local );
+	const gate = player( { kind: "structure", tidWord: 3 << 11 | 0x2c4 } );
+	const guard = player( { kind: "npc", tidWord: 4 << 11 | 0x244, guildId: 20 } );
+	assert.equal( cursor( gate, attacker ), 0x97, "an attacker's gate" );
+	assert.equal( cursor( gate, defender ), 0x95, "a defender's own gate" );
+	assert.equal( cursor( gate, peace ), 0x95, "no war" );
+	assert.equal( cursor( guard, attacker ), 0x97, "an enemy guard" );
+	assert.equal( cursor( guard, defender ), 0x95, "an own guard" );
+	assert.equal( cursor( guard, peace ), 0x95, "a guard outside the war" );
 });

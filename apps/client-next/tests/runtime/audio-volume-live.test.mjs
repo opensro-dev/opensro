@@ -226,6 +226,8 @@ function fixture( t ) {
 			health: () => ({ phase: "running" }),
 			install: () => {},
 			textureFeatures() {},
+			hdTextures() {},
+			wholeGameInstall() {},
 			dispose: () => {},
 			available: () => 8,
 			request( path ) {

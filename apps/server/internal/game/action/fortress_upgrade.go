@@ -38,7 +38,7 @@ const (
 	fortressErrUpgradeFortress    uint8 = 0x23 // the zone belongs to another fortress
 	fortressErrUpgradeIndex       uint8 = 0x24 // a type index past 3
 	fortressErrUpgradeRole        uint8 = 0x33 // not a commander or battle commander
-	fortressErrUpgradeLevel       uint8 = 0x34 // below the target's level
+	fortressErrUpgradeLevel       uint8 = 0x34 // below the target's required level
 	fortressErrUpgradeGold        uint8 = 0x35 // not enough gold
 	fortressErrUpgradeGuildPoints uint8 = 0x36 // not enough guild points
 	fortressErrUpgradeTooSoon     uint8 = 0x37 // still within its build minutes
@@ -116,6 +116,36 @@ func (rt *Runtime) structureUpgradeTarget(current monster.MonsterRef, index uint
 
 /*
 ================
+FortressUpgradeReferences
+
+The static client lookup used by its upgrade notice and map: 7E14E0 with
+type -1 prefers the second target, then the first, then the structure
+itself if there is no row. A named target without a reference resolves to
+zero. This projects the loaded table; it does not change server admission.
+================
+*/
+func (rt *Runtime) FortressUpgradeReferences() map[uint32]uint32 {
+	refs := make(map[uint32]uint32)
+	if rt.Monsters == nil {
+		return refs
+	}
+	for code, targets := range rt.structureUpgrades {
+		current, ok := rt.Monsters.ReferenceByCodename(code)
+		if !ok || !current.Structure || targets[0] == "" {
+			continue
+		}
+		target := targets[0]
+		if targets[1] != "" {
+			target = targets[1]
+		}
+		next, _ := rt.Monsters.ReferenceByCodename(target)
+		refs[current.RefObjID] = next.RefObjID
+	}
+	return refs
+}
+
+/*
+================
 fortressStructureUpgrade
 
 The original's checks in order: an unknown zone (3), a zone structure with
@@ -128,8 +158,8 @@ structure still within its build minutes. Then the guild pays the points,
 the member the gold, the target replaces the structure at full hit points
 and is made now, and the reply names the fortress, the zone and the type.
 
-INFERENCE: the level check compares the target's level column with the
-member's level, the only level the target row carries.
+The level check compares the member's level with the target's ReqLevel1
+(characterdata column 33: 40, 60 and 90 for tiers 2 to 4), not its tier.
 ================
 */
 func (rt *Runtime) fortressStructureUpgrade(division string, c *enterworld.Character, request siege.Interaction) OpResult {
@@ -158,7 +188,9 @@ func (rt *Runtime) fortressStructureUpgrade(division string, c *enterworld.Chara
 			return refuse(fortressErrInvalid)
 		}
 		row, ok := rt.structureOnZone(division, world, zone)
-		if !ok || row.Gid == 0 || row.CurrentHP == 0 || row.StructureState&structureDestroyedMask != 0 {
+		// A level-0 position has no hit points (its characterdata row), so
+		// only a structure that had some counts as fallen.
+		if !ok || row.Gid == 0 || row.CurrentHP == 0 && row.Ref.MaxHP != 0 || row.StructureState&structureDestroyedMask != 0 {
 			return refuse(fortressErrInvalid)
 		}
 		if row.CurrentHP != row.Ref.MaxHP {
@@ -171,7 +203,7 @@ func (rt *Runtime) fortressStructureUpgrade(division string, c *enterworld.Chara
 		if role := rt.guildFortressRole(division, c); role != fortressRoleCommander && role != fortressRoleBattleCommander {
 			return refuse(fortressErrUpgradeRole)
 		}
-		if int64(target.Level) > rewardLevel(c) {
+		if int64(target.ReqLevel) > rewardLevel(c) {
 			return refuse(fortressErrUpgradeLevel)
 		}
 		if c.Gold == nil || *c.Gold < int64(row.Ref.UpgradeGold) {
@@ -195,11 +227,20 @@ func (rt *Runtime) fortressStructureUpgrade(division string, c *enterworld.Chara
 		record, _ := rt.Fortresses.Get(division, fortressID)
 		rt.storeStructureRow(division, domain.FortressStructureRecord{FortressID: fortressID, EventStructID: zone,
 			RefObjID: target.RefObjID, OwnerGuildID: record.Holder(), HP: built.CurrentHP, MadeAtMs: now})
-		// The fortress world hears the new structure, as after the reference
-		// server's upgrade result (fortress_roster.go).
-		rt.pushStructureRoster(division, fortressID, world)
 		reply := wire.NewWriter(11).U8(siege.ActionUpgrade).U8(1).U32(fortressID).U32(zone).U8(index)
-		return prependOpResult(paid, OpResult{Frames: []wire.Frame{{Opcode: opFortressInteractionResult, Payload: reply.Payload()}}})
+		result := OpResult{Frames: []wire.Frame{{Opcode: opFortressInteractionResult, Payload: reply.Payload()}}}
+		roster := wire.Frame{Opcode: opFortressWarState, Payload: rt.structureRoster(division, fortressID, world)}
+		for _, resident := range rt.worldResidents(division, world) {
+			if resident.ID == c.ID {
+				// Client 75529A reads the old zone reference and level to choose
+				// construction versus upgrade wording. Publish its replacement
+				// after that reply in the same actor burst, including GM requests.
+				result.Frames = append(result.Frames, roster)
+			} else if rt.PushCharacterFrames != nil {
+				rt.PushCharacterFrames(division, resident.Name, []wire.Frame{roster})
+			}
+		}
+		return prependOpResult(paid, result)
 	}
 	return refuse(fortressErrInvalid)
 }
@@ -251,6 +292,15 @@ func (rt *Runtime) payStructureUpgrade(division string, c *enterworld.Character,
 		}
 		return OpResult{}, fortressErrUpgradeGold
 	}
+	if current.UpgradeGuildPoints > 0 {
+		// Final now (the gold side committed): the spend joins the
+		// guild's GP history (#3917); the refund path above never does.
+		if store := rt.guildStore(); store != nil && c.GuildID != nil {
+			store.RecordGuildGPSpend(division, *c.GuildID, domain.GuildGPHistoryEntry{
+				CharacterID: c.ID, Name: c.Name, Amount: current.UpgradeGuildPoints,
+				Category: domain.GuildGPHistoryStructures, AtMs: rt.Now().UnixMilli()})
+		}
+	}
 	paid.Frames = append([]wire.Frame{goldFrame(rt.characterSnapshot(division, c))}, paid.Frames...)
 	return paid, 0
 }
@@ -267,7 +317,7 @@ func (rt *Runtime) guildPointsOf(division string, c *enterworld.Character) uint6
 	if store == nil || c.GuildID == nil || *c.GuildID == 0 {
 		return 0
 	}
-	record, _, ok := store.Guild(division, *c.GuildID)
+	record, ok := store.GuildRecord(division, *c.GuildID)
 	if !ok {
 		return 0
 	}

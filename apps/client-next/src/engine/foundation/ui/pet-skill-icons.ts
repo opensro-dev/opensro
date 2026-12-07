@@ -8,9 +8,12 @@ lead into the unchanged third-book art, also used for the row information icon.
 */
 import type { PetTraining, PetTrainingSkill } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { PET_DESIGN } from "./pet-design-data";
 import { petRowCooldown, type PetSkillDesign } from "./pet-training";
 
+// Build-drawn atlas (#5302 scope note): stays a published .png, it is not
+// an archive image, so the native-image owner does not spell it.
 export const PET_SKILL_ATLAS = "/assets/images/Media_extracted/icon/port/pet-skills.png";
 
 /*
@@ -28,7 +31,8 @@ petSkillIconUV
 ================
 */
 export function petSkillIconUV( design: PetSkillDesign ): UiRect {
-	const row = [ "Wolf", "Bear", "Penguin", "Crow" ].indexOf( design.pet );
+	// Fox books reuse the Wolf families; the painted atlas has four pet rows.
+	const row = [ "Wolf", "Bear", "Penguin", "Crow" ].indexOf( design.pet === "Fox" ? "Wolf" : design.pet );
 	return [ design.row / 5, row / 4, 1 / 5, 1 / 4 ];
 }
 
@@ -40,7 +44,9 @@ Counters are observed server state, never inferred from animation or elapsed tim
 ================
 */
 export function petSkillStack( state: PetTraining, design: PetSkillDesign, skill: PetTrainingSkill ): number | null {
-	if ( !skill.live || skill.level === 0 || !skill.action && !skill.slotted ) return null;
+	if ( !skill.live || skill.level === 0 || skill.effectiveLevel === 0 || !skill.action && !skill.slotted ) {
+		return null;
+	}
 	if ( design.family === "Stormbrood" ) return state.rows[design.row]?.left ?? 0;
 	if ( design.family === "Tailwind" ) return state.tailwind?.stacks ?? 0;
 	const c = state.counters;
@@ -49,10 +55,9 @@ export function petSkillStack( state: PetTraining, design: PetSkillDesign, skill
 	if ( design.family === "Arcane Resonance" ) return c.penguinResonance ?? null;
 	if ( design.family === "Frozen Hourglass" ) return c.hourglass ?? null;
 	if ( design.family === "Bloodscent" ) return c.wolfBlood ?? null;
-	if ( design.family === "Blood Hunt" ) return c.hunt ?? null;
+	if ( design.family === "Blood Hunt" ) return c.hunt === 1 ? 1 : null;
 	if ( design.family === "Execute" && design.option === 3 ) return c.wolfExecute ?? null;
 	if ( design.family === "Crushing Paw" ) return c.bearHits;
-	if ( design.family === "Guiding Feathers" ) return state.guidance?.stacks ?? 0;
 	return null;
 }
 
@@ -65,19 +70,18 @@ Same authored tab and numerals as skill levels, placed at the top right.
 */
 export function petStackQuads( count: number | null, r: UiRect, clip: UiRect ): UiQuad[] {
 	if ( count === null ) return [];
-	const root = "/assets/images/Media_extracted/interface/skill/";
 	const base = { uv: [ 0, 0, 1, 1 ] as UiRect, color: [ 1, 1, 1, 1 ] as const, clip };
 	const scale = r[2] / 32;
 	return [
 		{
 			...base,
 			rect: [ r[0] + 18 * scale, r[1] - 2 * scale, 16 * scale, 16 * scale ],
-			texture: root + "skl_level_tab.png"
+			texture: nativeImage( "Media/interface/skill/skl_level_tab.ddj" )
 		},
 		...String( count ).split( "" ).map( ( digit, i ): UiQuad => ({
 			...base,
 			rect: [ r[0] + (count < 10 ? 26 : 23 + i * 5) * scale, r[1] + 2 * scale, 8 * scale, 8 * scale ],
-			texture: root + "skl_lv_number_" + digit + ".png"
+			texture: nativeImage( "Media/interface/skill/skl_lv_number_" + digit + ".ddj" )
 		}) )
 	];
 }
@@ -108,10 +112,6 @@ export function petOwnerStacks( state: PetTraining | undefined ) {
 			count = counters.ownerBlood;
 			maximum = design.option === 3 ? 10 : 8;
 			readyText = "Maximum damage stacks";
-		} else if ( design.family === "Blood Hunt" ) {
-			count = counters.hunt;
-			maximum = 4;
-			readyText = "Savage Rend on marked prey is ready";
 		} else if ( design.family === "Execute" && design.option === 3 ) {
 			count = counters.ownerExecute;
 			maximum = 7;
@@ -124,7 +124,7 @@ export function petOwnerStacks( state: PetTraining | undefined ) {
 		if ( count === undefined ) return [];
 		const ready = count >=
 			maximum -
-				([ "Bloodscent", "Blood Hunt", "Arcane Resonance", "Frozen Hourglass" ].includes( design.family ) ?
+				([ "Bloodscent", "Arcane Resonance", "Frozen Hourglass" ].includes( design.family ) ?
 					0 :
 					1);
 		const status = ready ? readyText : "Building stacks";
@@ -135,10 +135,8 @@ export function petOwnerStacks( state: PetTraining | undefined ) {
 			ready,
 			label: `Owner ${design.name}: ${count}/${maximum} â€” ${status}`,
 			helpText: `Owner Â· ${design.name}\n${count} / ${maximum}\n${status}\n` +
-				(design.family === "Blood Hunt" ?
-					"Shared prey mark. Rend the marked enemy; expires after 8 s. Switching prey resets charges." :
-					design.family === "Bloodscent" ?
-					"Attacks refresh stacks for 6 s." :
+				(design.family === "Bloodscent" ?
+					"Damage applies to your current enemy. Switching enemies or 6 s without a hit clears your stacks." :
 					"Triggers automatically; no button press required.")
 		} ];
 	} );
@@ -163,12 +161,12 @@ export function petRowHelp( state: PetTraining, row: number, now: number ): stri
 				"Recharge: " + (petRowCooldown( state, row, now ) || "Ready")
 			] :
 			[
-				"Highest learned book is always active.",
-				"Earlier books are replaced automatically.",
+				"Highest available book is active.",
+				"Earlier books resume if a higher book becomes inactive.",
 				chosen ? "Active: " + d?.name : "No passive active"
 			]),
 		"Unlocks at pet 10 / 40 / 90.",
-		"Master each book to advance."
+		"Reach rank 10 in the previous book to advance. Gear ranks count."
 	];
 	if ( d?.family === "Crushing Paw" ) {
 		lines.push( `Bear hits: ${state.counters?.bearHits ?? 0} / 10` );
@@ -189,26 +187,19 @@ export function petRowHelp( state: PetTraining, row: number, now: number ): stri
 		);
 	}
 	if ( d?.family === "Bloodscent" ) {
-		lines.push(
-			`Wolf stacks: ${state.counters?.wolfBlood ?? 0}`,
-			`Owner stacks: ${state.counters?.ownerBlood ?? 0}`,
-			"Top right: wolf stacks.",
-			"One stack per damaging action.",
-			"Blocks, DoTs and procs add none.",
-			"Both pools expire after 6 s."
-		);
+		const cap = d.option === 1 ? 5 : d.option === 2 ? 8 : 10;
+		lines.push( `Wolf stacks: ${state.counters?.wolfBlood ?? 0} / ${cap}` );
+		if ( d.option >= 2 ) lines.push( `Owner stacks: ${state.counters?.ownerBlood ?? 0} / ${cap}` );
+		lines.push( "Switching enemies or going 6 s without a hit clears stacks." );
 	}
 	if ( d?.family === "Hunting Howl" ) {
 		lines.push( "Manual buff; no enemy required.", "Strongest howl wins; no stacking." );
 	}
 	if ( d?.family === "Blood Hunt" ) {
 		lines.push(
-			`Prey mark: ${state.counters?.hunt ?? 0} / 4`,
-			"Top right: shared prey charges.",
-			"Switching prey resets charges.",
-			"Rend consumes a ready mark.",
-			"Mark expires after 8 s.",
-			"Blocks, DoTs and procs add none."
+			state.counters?.hunt === 1 ? "Lunge ready" : "Lunge recharging",
+			"The wolf pounces automatically while fighting.",
+			"Requires a clear path in PvE."
 		);
 	}
 	if ( d?.family === "Execute" ) {
@@ -224,9 +215,10 @@ export function petRowHelp( state: PetTraining, row: number, now: number ): stri
 			);
 		}
 	}
-	if ( d?.family === "Guiding Feathers" ) {
-		lines.push( "Top right: Precision stacks.", "Five stacks: next damaging skill empowered." );
+	if ( d?.family === "Raven's Refuge" ) {
+		lines.push( "Protection applies only below the HP threshold.", "Nearby crows do not stack damage reduction." );
 	}
+
 	if ( d?.pet === "Bear" ) lines.push( "PvE only; unavailable in town.", "No jobs, PvP or instances." );
 	if ( d?.family === "Challenging Roar" ) {
 		lines.push( "No target required; no damage.", "Unique monsters resist taunt." );

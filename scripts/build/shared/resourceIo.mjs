@@ -1,18 +1,28 @@
-// Split verbatim from resourcePipeline.mjs (2026-07-28): shared filesystem
-// paths and generic infra helpers used by the per-domain resource modules.
+/*
+===========================================================================
+
+resourceIo.mjs - shared game folders, text decoding and helpers for the
+resource modules
+
+The game folders are game paths read through the build's game tree
+(lib/gameTree.mjs); readGameText decodes one game file the way the client
+does. readText decodes a file on disk that is not a game file (an
+import's staged layout).
+
+===========================================================================
+*/
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { publishFileFromTemp } from "./atomicPublish.mjs";
 import { uniqueStrings } from "./collections.mjs";
-import { listFiles, pathExists } from "./fsUtils.mjs";
+import { buildGameTree, RESINFO_FOLDER, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { listFiles, pathExists } from "../../lib/fsUtils.mjs";
 import { writeJsonIfChanged } from "./jsonOut.mjs";
 import { stripFullLineComment } from "./textDataIo.mjs";
 import {
-	extractedRoot,
 	gameRoot,
 	imagePublicRoot,
-	imageSourceRoot,
 	normalizeAssetPath,
 	publicRoot,
 	rebuildRoot,
@@ -20,31 +30,62 @@ import {
 	toHex16
 } from "../world/paths.mjs";
 
-const mediaRoot = path.join( extractedRoot, "Media_extracted" );
-const dataRoot = path.join( extractedRoot, "Data_extracted" );
-const fontSourceRoot = path.join( extractedRoot, "Media_extracted", "fonts" );
+// Game folders (game paths, read through the game tree).
+const MEDIA_FOLDER = "Media";
+const DATA_FOLDER = "Data";
+const FONT_FOLDER = "Media/fonts";
+const EVENT_DATA_FOLDER = "Media/server_dep/silkroad/event";
+// The client's text encodings: a UTF-16LE or UTF-8 byte-order mark, else CP949.
+const UTF16LE_MARK = [ 0xff, 0xfe ];
+const UTF16BE_MARK = [ 0xfe, 0xff ];
+const UTF8_MARK = [ 0xef, 0xbb, 0xbf ];
+const LEGACY_TEXT_ENCODING = "euc-kr";
+
 const fontPublicRoot = path.join( publicRoot, "assets", "fonts" );
-const musicSourceRoot = path.join( extractedRoot, "Music_mp3" );
 const audioPublicRoot = path.join( publicRoot, "assets", "audio" );
-const resinfoDir = path.join( extractedRoot, "Media_extracted", "resinfo" );
-const textDataDir = path.join( extractedRoot, "Media_extracted", "server_dep", "silkroad", "textdata" );
-const eventDataDir = path.join( extractedRoot, "Media_extracted", "server_dep", "silkroad", "event" );
+/*
+================
+startsWith
+================
+*/
+function startsWith( bytes, mark ) {
+	return bytes.length >= mark.length && mark.every( ( byte, index ) => bytes[index] === byte );
+}
+
+/*
+================
+decodeText
+
+A client text file's bytes as text; name labels the refusal.
+================
+*/
+function decodeText( bytes, name ) {
+	if ( startsWith( bytes, UTF16LE_MARK ) ) return bytes.subarray( UTF16LE_MARK.length ).toString( "utf16le" );
+	if ( startsWith( bytes, UTF16BE_MARK ) ) throw new Error( `Unsupported UTF-16BE text file: ${name}` );
+	if ( startsWith( bytes, UTF8_MARK ) ) return bytes.subarray( UTF8_MARK.length ).toString( "utf8" );
+	return new TextDecoder( LEGACY_TEXT_ENCODING ).decode( bytes );
+}
+
+/*
+================
+readText
+
+A text file on disk that is not a game file.
+================
+*/
 async function readText( sourcePath ) {
-	const bytes = await readFile( sourcePath );
+	return decodeText( await readFile( sourcePath ), sourcePath );
+}
 
-	if ( bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe ) {
-		return bytes.subarray( 2 ).toString( "utf16le" );
-	}
+/*
+================
+readGameText
 
-	if ( bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff ) {
-		throw new Error( `Unsupported UTF-16BE text file: ${sourcePath}` );
-	}
-
-	if ( bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ) {
-		return bytes.subarray( 3 ).toString( "utf8" );
-	}
-
-	return new TextDecoder( "euc-kr" ).decode( bytes );
+A game file's text (gamePath as "Media/...").
+================
+*/
+async function readGameText( gamePath ) {
+	return decodeText( buildGameTree().read( gamePath ), gamePath );
 }
 function cleanNumber( raw ) {
 	return Number( String( raw ).replace( /f$/i, "" ) ) || 0;
@@ -87,6 +128,17 @@ const formatHexRegionId = toHex16;
 const writeJson = writeJsonIfChanged;
 const exists = pathExists;
 
+/*
+================
+assertGameFileExists
+================
+*/
+function assertGameFileExists( gamePath ) {
+	if ( !buildGameTree().exists( gamePath ) ) {
+		throw new Error( `Expected game file does not exist: ${gamePath}` );
+	}
+}
+
 async function assertExists( targetPath ) {
 	if ( !(await exists( targetPath )) ) {
 		throw new Error( `Expected asset does not exist: ${targetPath}` );
@@ -95,20 +147,18 @@ async function assertExists( targetPath ) {
 export {
 	rebuildRoot,
 	gameRoot,
-	extractedRoot,
 	publicRoot,
-	imageSourceRoot,
 	imagePublicRoot,
-	mediaRoot,
-	dataRoot,
-	fontSourceRoot,
+	MEDIA_FOLDER,
+	DATA_FOLDER,
+	FONT_FOLDER,
+	EVENT_DATA_FOLDER,
+	RESINFO_FOLDER,
+	TEXTDATA_FOLDER,
 	fontPublicRoot,
-	musicSourceRoot,
 	audioPublicRoot,
-	resinfoDir,
-	textDataDir,
-	eventDataDir,
 	readText,
+	readGameText,
 	cleanNumber,
 	splitHierarchyTokens,
 	splitIndexedRowCells,
@@ -122,5 +172,6 @@ export {
 	writeJson,
 	publishFileFromTemp,
 	exists,
-	assertExists
+	assertExists,
+	assertGameFileExists
 };

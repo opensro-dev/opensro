@@ -11,13 +11,11 @@ all three by level so the browser quote and server transaction use the same tabl
 
 ===========================================================================
 */
-import fs from "node:fs";
 import path from "node:path";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
-import { readTextDataLinesSync, splitTextDataRow } from "../shared/textDataIo.mjs";
-import { retailTextdataRoot, publicRoot } from "../world/paths.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { gameTextDataExists, readGameTextDataLines, splitTextDataRow } from "../shared/textDataIo.mjs";
+import { publicRoot } from "../world/paths.mjs";
 
 const LEVEL_COLUMNS = 9;
 const GOLD_COLUMNS = 3;
@@ -31,8 +29,8 @@ Reject malformed prices at publication rather than offering a free operation.
 ================
 */
 function readNumericTable( filename, columns ) {
-	const source = path.join( retailTextdataRoot, filename );
-	return readTextDataLinesSync( source ).map( ( line, index ) => {
+	const source = `${TEXTDATA_FOLDER}/${filename}`;
+	return readGameTextDataLines( source ).map( ( line, index ) => {
 		const cells = splitTextDataRow( line.trim() );
 		if ( cells.length !== columns || cells.some( cell => cell.trim() === "" ) ) {
 			throw Error( `[level-data] ${source}:${index + 1}: expected exactly ${columns} native columns` );
@@ -56,8 +54,8 @@ Their different layouts must not be confused by the similarly named records.
 ================
 */
 export async function buildLevelDataAsset() {
-	const source = path.join( retailTextdataRoot, "leveldata.txt" );
-	if ( !fs.existsSync( source ) ) {
+	const source = `${TEXTDATA_FOLDER}/leveldata.txt`;
+	if ( !gameTextDataExists( source ) ) {
 		console.warn( `[level-data] source missing (${source}) - skipping` );
 		return { written: false, records: 0 };
 	}
@@ -92,11 +90,6 @@ export async function buildLevelDataAsset() {
 	}
 	const { outPath } = exportDataAsset( { publicRoot, outputFileName: "levelData.json", value: table } );
 	// The packs carry the compressed sidecar; a stale one would ship the old rows.
-	await refreshPrecompressedSidecars( [ outPath ], { onlyWhenStale: true } );
 	console.log( `[level-data] wrote ${rows} level rows -> ${path.relative( publicRoot, outPath )}` );
 	return { written: true, records: rows, outPath };
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	await buildLevelDataAsset();
 }

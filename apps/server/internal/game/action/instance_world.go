@@ -30,13 +30,22 @@ overwritten.
 package action
 
 import (
+	"crypto/rand"
+	"encoding/binary"
 	"sort"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
 )
+
+// instanceCloseWarningMinuteMs is one minute on the layer clock: the
+// close alert carries whole minutes, as the native rows are minute
+// multiples (#5284).
+const instanceCloseWarningMinuteMs int64 = 60 * 1000
 
 /*
 ================
@@ -48,9 +57,16 @@ layer ends only when its owner closes it.
 ================
 */
 type InstanceOpenRequest struct {
-	Division   string
-	Definition instance.DefinitionID
-	DeadlineMs int64
+	Division      string
+	Definition    instance.DefinitionID
+	DeadlineMs    int64
+	EmptyRemainMs int64
+	// CloseWarningsMs are the remaining-time marks (descending) at which
+	// the layer's residents are warned that it will close: the native
+	// disappearance rows of the layer's group, handed over at open as
+	// native layer creation hands them to the layer (#5284). Empty means
+	// the layer closes without warning.
+	CloseWarningsMs []int64
 }
 
 /*
@@ -79,8 +95,16 @@ it. Tracking is process-local, like the leases themselves.
 ================
 */
 type trackedInstanceWorld struct {
-	lease      instance.Lease
-	deadlineMs int64
+	lease         instance.Lease
+	deadlineMs    int64
+	allocation    uint64
+	emptyRemainMs int64
+	emptySinceMs  int64
+	// closeWarningsMs is the normalized (descending, distinct) form of
+	// the open request's marks; closeWarningsSent counts how many the
+	// tick has already fired or skipped past (#5284).
+	closeWarningsMs   []int64
+	closeWarningsSent int
 }
 
 /*
@@ -115,12 +139,24 @@ func (rt *Runtime) OpenInstanceWorld(req InstanceOpenRequest) (instance.Lease, i
 	if definition.NativeType == 0 {
 		return instance.Lease{}, instance.InvalidLayer
 	}
+	// Port choice: native records the layer; the port adds an allocation
+	// nonce because packed IDs are reused (research/findings/forgotten-world-entry-v1188.md claim 6).
+	// This identity is stored on the tracked allocation, never derived
+	// from the process-local Lease.Generation.
+	var nonce [8]byte
+	for binary.LittleEndian.Uint64(nonce[:]) == 0 {
+		if _, err := rand.Read(nonce[:]); err != nil {
+			return instance.Lease{}, instance.MissingWorld
+		}
+	}
 	lease, opened := rt.Monsters.OpenInstanceLayer(req.Division, req.Definition)
 	if !opened {
 		return instance.Lease{}, instance.AllocationFull
 	}
 	rt.instanceWorlds.Store(instanceWorldKey{division: req.Division, id: lease.ID},
-		trackedInstanceWorld{lease: lease, deadlineMs: req.DeadlineMs})
+		&trackedInstanceWorld{lease: lease, deadlineMs: req.DeadlineMs, allocation: binary.LittleEndian.Uint64(nonce[:]),
+			emptyRemainMs: req.EmptyRemainMs, emptySinceMs: rt.Now().UnixMilli(),
+			closeWarningsMs: normalizeCloseWarnings(req.CloseWarningsMs)})
 	rt.instanceEvent(InstanceEventSetup, req.Division, req.Definition, lease.ID, nil, false)
 	return lease, instance.Success
 }
@@ -152,6 +188,15 @@ The caller holds the division lock.
 ================
 */
 func (rt *Runtime) transferCharacterToInstance(division string, c *enterworld.Character, lease instance.Lease, entry simulation.Spawn) instance.Status {
+	return rt.transferCharacterToInstanceAdmitted(division, c, lease, entry, nil)
+}
+
+/*
+================
+transferCharacterToInstanceAdmitted - admission writes share the relocation commit.
+================
+*/
+func (rt *Runtime) transferCharacterToInstanceAdmitted(division string, c *enterworld.Character, lease instance.Lease, entry simulation.Spawn, admit func() bool) instance.Status {
 	if rt.Monsters == nil || c == nil {
 		return instance.NotMember
 	}
@@ -195,6 +240,9 @@ func (rt *Runtime) transferCharacterToInstance(division string, c *enterworld.Ch
 		return instance.NotMember
 	}
 	if !rt.relocateCharacter(division, c, "instance-transfer", func() (travelPoint, bool) {
+		if admit != nil && !admit() {
+			return travelPoint{}, false
+		}
 		return travelPoint{spawn: entry, world: lease.ID}, true
 	}) {
 		// The relocation rolled its own writes back; the anchor was an
@@ -207,6 +255,7 @@ func (rt *Runtime) transferCharacterToInstance(division string, c *enterworld.Ch
 		})
 		return instance.NotMember
 	}
+	rt.noteInstanceOccupancy(division, lease)
 	rt.instanceEvent(InstanceEventEnter, division, lease.ID.Definition(), lease.ID, c, false)
 	// The entered character is now fully in - equipment, companions
 	// and quest state loaded - so the post-entry checkpoint follows
@@ -214,6 +263,45 @@ func (rt *Runtime) transferCharacterToInstance(division string, c *enterworld.Ch
 	// there, before any update tick reaches it.
 	rt.instanceEvent(InstanceEventActivated, division, lease.ID.Definition(), lease.ID, c, false)
 	return instance.Success
+}
+
+/*
+================
+clearStrandedInstanceReturn
+
+A fresh entry's repair of a return anchor a crash stranded. The anchor
+means "inside a programme", but its writes are separate commits: the
+transfer commits it before the relocation, and a return (an instance
+close, the Battle Arena's reconciliation) commits the move first and
+clears the anchor afterwards, on the tick's batch. A process killed
+between the two leaves a record standing in the open world with an
+anchor, and every programme then refuses the character as already
+inside one (TransferCharacterToInstance answers AlreadyMember, the
+arenas never field them), with nothing ever clearing it. No transfer
+can be in flight for a character not yet admitted, and no programme
+keeps a character in the open world, so the anchor there is a leftover
+and goes. A resumed socket keeps its live state untouched. Runs after
+the programmes' own recoveries (world_admission.go), which bring a
+record still inside a layer home through its anchor first. The caller
+holds the division door.
+================
+*/
+func (rt *Runtime) clearStrandedInstanceReturn(division string, c *enterworld.Character) {
+	if c == nil || c.World == nil || c.World.InstanceReturn == nil {
+		return
+	}
+	if domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance {
+		return
+	}
+	if _, admitted := rt.characterAdmissions.Load(simulation.WorldKey(division, c.Name)); admitted {
+		return
+	}
+	rt.deps.Update(c, "instance-return-anchor-stranded", func() bool {
+		if c.World != nil {
+			c.World.InstanceReturn = nil
+		}
+		return true
+	})
 }
 
 /*
@@ -230,7 +318,7 @@ return never queues behind a layer's player limit.
 func (rt *Runtime) ReturnCharacterFromInstance(division string, c *enterworld.Character) instance.Status {
 	unlock := rt.lockDivision(division)
 	defer unlock()
-	return rt.returnCharacterFromInstance(division, c)
+	return rt.returnCharacterFromInstance(division, c, rt.handlerDoors())
 }
 
 /*
@@ -240,11 +328,10 @@ returnCharacterFromInstance
 The caller holds the division lock.
 ================
 */
-func (rt *Runtime) returnCharacterFromInstance(division string, c *enterworld.Character) instance.Status {
+func (rt *Runtime) returnCharacterFromInstance(division string, c *enterworld.Character, doors characterDoors) instance.Status {
 	if c == nil || c.World == nil || c.World.InstanceReturn == nil {
 		return instance.NotMember
 	}
-	leaving := instance.ID(domain.CharacterWorldInstance(c))
 	anchor := *c.World.InstanceReturn
 	world := instance.ID(anchor.PackedInstance)
 	if world == 0 {
@@ -257,17 +344,50 @@ func (rt *Runtime) returnCharacterFromInstance(division string, c *enterworld.Ch
 		Z:        float64(anchor.Z),
 		Angle:    anchor.Angle,
 	}
-	if !rt.relocateCharacter(division, c, "instance-return", func() (travelPoint, bool) {
-		return travelPoint{spawn: entry, world: world}, true
+	return rt.returnCharacterFromInstanceTo(division, c, travelPoint{spawn: entry, world: world}, "instance-return", doors)
+}
+
+/*
+================
+returnCharacterFromInstanceTo
+
+Brings one transferred character out of its instance to a chosen point
+(its anchor, or a quest exit gate's destination), clears the anchor and
+reports the leave. The caller holds the division lock.
+================
+*/
+func (rt *Runtime) returnCharacterFromInstanceTo(division string, c *enterworld.Character, point travelPoint, label string, doors characterDoors) instance.Status {
+	if c == nil || c.World == nil || c.World.InstanceReturn == nil {
+		return instance.NotMember
+	}
+	leaving := instance.ID(domain.CharacterWorldInstance(c))
+	if !rt.relocateCharacter(division, c, label, func() (travelPoint, bool) {
+		return point, true
 	}) {
 		return instance.NotMember
 	}
-	rt.deps.Update(c, "instance-return-anchor-clear", func() bool {
+	// The relocation's own commit already carried the move; clearing
+	// the anchor is bookkeeping nothing after this reads, so the lane
+	// chooses its timing: a request answers through the immediate
+	// door, an instance close on the tick defers it into the batch
+	// (#3099).
+	doors.update(c, "instance-return-anchor-clear", func() bool {
 		if c.World != nil {
 			c.World.InstanceReturn = nil
 		}
 		return true
 	})
+	if lease, open := rt.Monsters.PopulationLease(division, leaving); open {
+		rt.noteInstanceOccupancy(division, lease)
+	}
+	// The Cave of Discipline counts its residents in the fortress
+	// authority (#5726 slice 3): a return out of the cave layer takes
+	// the entrant back off that count, whichever door sent them home.
+	if leaving.Definition() == instance.DefinitionID(siegedungeon.WorldID) {
+		if lease, open := rt.Monsters.PopulationLease(division, leaving); open {
+			rt.Fortresses.DungeonLeaveByLease(division, lease)
+		}
+	}
 	rt.instanceEvent(InstanceEventLeave, division, leaving.Definition(), leaving, c, false)
 	return instance.Success
 }
@@ -290,6 +410,18 @@ func (rt *Runtime) TransferPartyToInstance(division string, leader *enterworld.C
 	}
 	unlock := rt.lockDivision(division)
 	defer unlock()
+	return rt.transferPartyToInstance(division, leader, lease, entry)
+}
+
+/*
+================
+transferPartyToInstance
+
+TransferPartyToInstance with the division lock already held (a gate
+request handler runs inside it).
+================
+*/
+func (rt *Runtime) transferPartyToInstance(division string, leader *enterworld.Character, lease instance.Lease, entry simulation.Spawn) []InstanceTransferResult {
 	leaderGid := enterworld.ObjectIDForCharacter(leader)
 	leaderWorld := instance.ID(domain.CharacterWorldInstance(leader))
 	results := []InstanceTransferResult{{
@@ -349,12 +481,14 @@ func (rt *Runtime) closeInstanceWorld(division string, lease instance.Lease) {
 		return
 	}
 	if _, ok := rt.Monsters.BeginPopulationRetirement(division, lease); !ok {
-		rt.untrackInstanceWorld(division, lease.ID)
+		rt.untrackInstanceWorld(division, lease)
 		return
 	}
+	rt.removeTempleEntryGates(division, lease)
+	rt.releaseTempleTriggers(division, lease)
 	for _, name := range rt.instanceResidentNames(division, lease) {
 		if c := rt.findCharacter(division, name); c != nil {
-			rt.returnCharacterFromInstance(division, c)
+			rt.returnCharacterFromInstance(division, c, rt.tickDoors())
 		}
 	}
 	rt.releaseInstanceWorldIfEmpty(division, lease)
@@ -378,11 +512,11 @@ func (rt *Runtime) tickInstanceWorlds(nowMs int64) {
 	rt.expireInstanceInvites(nowMs)
 	type trackedRef struct {
 		key     instanceWorldKey
-		tracked trackedInstanceWorld
+		tracked *trackedInstanceWorld
 	}
 	var tracked []trackedRef
 	rt.instanceWorlds.Range(func(key, value any) bool {
-		tracked = append(tracked, trackedRef{key: key.(instanceWorldKey), tracked: value.(trackedInstanceWorld)})
+		tracked = append(tracked, trackedRef{key: key.(instanceWorldKey), tracked: value.(*trackedInstanceWorld)})
 		return true
 	})
 	sort.Slice(tracked, func(i, j int) bool {
@@ -393,19 +527,48 @@ func (rt *Runtime) tickInstanceWorlds(nowMs int64) {
 	})
 	for _, ref := range tracked {
 		unlock := rt.lockDivision(ref.key.division)
+		// The snapshot was taken before the division lock: reload the
+		// record, so a layer reallocated in between (same packed id, new
+		// lease) or an occupancy change is judged on its current state.
+		current, exists := rt.instanceWorlds.Load(ref.key)
+		if !exists || current.(*trackedInstanceWorld).lease != ref.tracked.lease {
+			unlock()
+			continue
+		}
+		ref.tracked = current.(*trackedInstanceWorld)
 		live, open := rt.Monsters.PopulationLease(ref.key.division, ref.key.id)
 		if !open || live != ref.tracked.lease {
-			rt.untrackInstanceWorld(ref.key.division, ref.key.id)
+			rt.untrackInstanceWorld(ref.key.division, ref.tracked.lease)
 			unlock()
 			continue
 		}
 		rt.instanceEvent(InstanceEventUpdate, ref.key.division, ref.key.id.Definition(), ref.key.id, nil, false)
+		// Port choice (claim 7.1): an empty layer keeps its gate during
+		// the authored empty-remain interval; its absolute deadline still
+		// evacuates residents through the existing close path.
+		emptyExpired := false
+		if ref.tracked.emptyRemainMs > 0 {
+			if len(rt.instanceResidentNames(ref.key.division, ref.tracked.lease)) > 0 {
+				ref.tracked.emptySinceMs = 0
+			} else if ref.tracked.emptySinceMs == 0 {
+				ref.tracked.emptySinceMs = nowMs
+			}
+			emptyExpired = ref.tracked.emptySinceMs != 0 && nowMs-ref.tracked.emptySinceMs >= ref.tracked.emptyRemainMs
+			rt.instanceWorlds.Store(ref.key, ref.tracked)
+		}
 		deadlinePassed := ref.tracked.deadlineMs != 0 && nowMs >= ref.tracked.deadlineMs
-		if deadlinePassed || rt.instanceWorldRetiring(ref.key.division, ref.tracked.lease) {
+		if deadlinePassed || emptyExpired || rt.instanceWorldRetiring(ref.key.division, ref.tracked.lease) {
 			rt.closeInstanceWorld(ref.key.division, ref.tracked.lease)
+		} else if ref.tracked.closeWarningsSent < len(ref.tracked.closeWarningsMs) {
+			// A layer that closes this tick evacuates instead of
+			// warning; a surviving one warns at its marks (#5284).
+			rt.instanceCloseWarning(ref.key.division, ref.tracked, nowMs)
 		}
 		unlock()
 	}
+	// Delayed trigger actions run after the expiry pass, so a layer closed
+	// this tick drops its state before any action can land.
+	rt.advanceTempleTriggers(nowMs)
 }
 
 /*
@@ -470,15 +633,132 @@ func (rt *Runtime) releaseInstanceWorldIfEmpty(division string, lease instance.L
 	if !rt.Monsters.ReleasePopulation(division, lease) {
 		return false
 	}
-	rt.untrackInstanceWorld(division, lease.ID)
+	rt.untrackInstanceWorld(division, lease)
 	return true
 }
 
 /*
 ================
 untrackInstanceWorld
+
+Drops the tracked record and its entry gates only while the record still
+belongs to this lease: a packed id is reused, and a stale caller must not
+untrack the layer that now holds the slot.
 ================
 */
-func (rt *Runtime) untrackInstanceWorld(division string, id instance.ID) {
-	rt.instanceWorlds.Delete(instanceWorldKey{division: division, id: id})
+func (rt *Runtime) untrackInstanceWorld(division string, lease instance.Lease) {
+	rt.removeTempleEntryGates(division, lease)
+	rt.releaseTempleTriggers(division, lease)
+	key := instanceWorldKey{division: division, id: lease.ID}
+	if value, exists := rt.instanceWorlds.Load(key); exists && value.(*trackedInstanceWorld).lease == lease {
+		rt.instanceWorlds.CompareAndDelete(key, value)
+	}
+}
+
+/*
+================
+instanceAllocation
+
+Only a live tracked lifetime can match a persisted keeper. After restart
+no tracked layer remains, even if the same packed slot is allocated again.
+================
+*/
+func (rt *Runtime) instanceAllocation(division string, lease instance.Lease) uint64 {
+	value, exists := rt.instanceWorlds.Load(instanceWorldKey{division: division, id: lease.ID})
+	if !exists {
+		return 0
+	}
+	tracked := value.(*trackedInstanceWorld)
+	if tracked.lease != lease {
+		return 0
+	}
+	return tracked.allocation
+}
+
+/*
+================
+noteInstanceOccupancy
+
+Record the actual last leave time, rather than delaying the authored empty
+clock until the next tick. The caller holds the division lock.
+================
+*/
+func (rt *Runtime) noteInstanceOccupancy(division string, lease instance.Lease) {
+	key := instanceWorldKey{division: division, id: lease.ID}
+	value, exists := rt.instanceWorlds.Load(key)
+	if !exists {
+		return
+	}
+	tracked := value.(*trackedInstanceWorld)
+	if tracked.lease != lease || tracked.emptyRemainMs == 0 {
+		return
+	}
+	if len(rt.instanceResidentNames(division, lease)) == 0 {
+		if tracked.emptySinceMs == 0 {
+			tracked.emptySinceMs = rt.Now().UnixMilli()
+		}
+	} else {
+		tracked.emptySinceMs = 0
+	}
+	rt.instanceWorlds.Store(key, tracked)
+}
+
+/*
+================
+normalizeCloseWarnings
+
+The tracked form of a request's close warnings: descending, positive,
+distinct. Native rows arrive sorted; normalizing here keeps a caller
+from arming a warning after a nearer one has already fired (#5284).
+================
+*/
+func normalizeCloseWarnings(marks []int64) []int64 {
+	out := make([]int64, 0, len(marks))
+	for _, mark := range marks {
+		if mark > 0 {
+			out = append(out, mark)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] > out[j] })
+	kept := out[:0]
+	for _, mark := range out {
+		if len(kept) == 0 || kept[len(kept)-1] != mark {
+			kept = append(kept, mark)
+		}
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	return kept
+}
+
+/*
+================
+instanceCloseWarning
+
+Sends the close warning due for one tracked layer: the freshest unsent
+mark the remaining time has reached, once. A tick that jumps past
+several marks (a stalled shard) warns only the nearest one, so
+residents never stack stale alerts; the counter still advances past
+the skipped marks. The caller holds the division lock and stores the
+advanced counter (#5284).
+================
+*/
+func (rt *Runtime) instanceCloseWarning(division string, tracked *trackedInstanceWorld, nowMs int64) {
+	remainingMs := tracked.deadlineMs - nowMs
+	if remainingMs <= 0 {
+		return
+	}
+	due := int64(0)
+	for tracked.closeWarningsSent < len(tracked.closeWarningsMs) && tracked.closeWarningsMs[tracked.closeWarningsSent] >= remainingMs {
+		due = tracked.closeWarningsMs[tracked.closeWarningsSent]
+		tracked.closeWarningsSent++
+	}
+	if due == 0 || rt.PushCharacterFrames == nil {
+		return
+	}
+	frame := wire.Frame{Opcode: wire.OpEventNotice, Payload: wire.EncodeInstanceCloseNotice(uint8(due / instanceCloseWarningMinuteMs))}
+	for _, name := range rt.instanceResidentNames(division, tracked.lease) {
+		rt.PushCharacterFrames(division, name, []wire.Frame{frame})
+	}
 }

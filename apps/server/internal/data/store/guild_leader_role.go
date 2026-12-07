@@ -5,9 +5,9 @@ guild_leader_role.go - the offline repair that gives each master the
 commander role exclusively to the master
 
 The retail _Guild_FnAddMember gives MemberClass 0 SiegeAuthority 1, and a
-master handover moves it (v1.188 5C46E0, _Guild_Delegate_Master). Guilds
+master handover moves it (the v1.188 server's master delegation, _Guild_Delegate_Master). Guilds
 founded before the port did the same carry a master with role 0, whom the
-client's fortress windows (827DB0) refuse while the server's grade checks
+client's fortress windows (GuildMember_IsFortressRole1) refuse while the server's grade checks
 admit. The authority upgrade rewrites those rows once; server startup
 never does. The old grant handler also allowed role 1 on nonmasters;
 clear those stale commanders while preserving legitimate staff roles.
@@ -18,7 +18,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"fmt"
 
 	"opensro.online/server/internal/domain"
@@ -61,7 +60,8 @@ func leaderRoleRepairs(db *sql.DB) ([]leaderRoleRepair, error) {
 			return nil, err
 		}
 		member := domain.GuildMemberRecord{}
-		if err := decodeJSONStrict([]byte(record), &member); err != nil {
+		unknown, err := decodeRecordFields([]byte(record), &member)
+		if err != nil {
 			return nil, fmt.Errorf("division %s guild %d member record: %w", repair.division, repair.guildID, err)
 		}
 		role := member.FortressRole
@@ -74,7 +74,7 @@ func leaderRoleRepairs(db *sql.DB) ([]leaderRoleRepair, error) {
 			continue
 		}
 		member.FortressRole = role
-		encoded, err := json.Marshal(member)
+		encoded, err := encodeRecordFields(member, unknown)
 		if err != nil {
 			return nil, err
 		}

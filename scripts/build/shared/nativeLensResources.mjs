@@ -5,24 +5,23 @@ nativeLensResources.mjs - own lens mip generation and atomic publication
 
 Full and standalone world builds share this prerequisite. A process generates
 the eight resources once, in a private staging directory, before any sky copy.
-The build entry point owns the generated-asset lock. On Windows the 32-bit D3DX runtime
-reproduces the original native-lens-resources.cpp output byte for byte;
-elsewhere native_texture_mips.py generates equivalent mips.
+The build entry point owns the generated-asset lock. nativeMipGenerator.mjs
+picks the generator: the 32-bit D3DX runtime reproduces the original
+native-lens-resources.cpp output byte for byte where it can create its
+device; elsewhere native_texture_mips.py generates equivalent mips.
 
 ===========================================================================
 */
-import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
-import { extractedRoot, imageSourceRoot, rebuildRoot } from "../world/paths.mjs";
-import { publishFileFromTemp } from "./atomicPublish.mjs";
-import { isMainScript } from "./fsUtils.mjs";
-import { withGeneratedAssetsLock } from "../../rebuildLock.mjs";
-import { runPython } from "./pythonRun.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
+import { untracked } from "../graph/reads.mjs";
+import { runMipGenerator, selectMipGenerator } from "./nativeMipGenerator.mjs";
 
-const executeFile = promisify( execFile );
 const LENS_COUNT = 8;
+// The lenses' archive folder; the generator reads lens1..8.ddj from a copy of it.
+const LENS_GAME_FOLDER = "Map/sun";
 const NTX_MAGIC = 0x3158544e;
 const NTX_HEADER_BYTES = 20;
 const D3DFMT_A8R8G8B8 = 21;
@@ -32,38 +31,13 @@ let buildPromise;
 /*
 ================
 compileLensResources
+
+The host's mip generator (nativeMipGenerator.mjs) over the eight lenses.
 ================
 */
 async function compileLensResources( sourceRoot, outputRoot ) {
-	if ( process.platform !== "win32" ) {
-		// No D3DX off Windows: the portable generator writes the same container.
-		await runPython( [
-			path.join( rebuildRoot, "scripts", "build", "native_texture_mips.py" ),
-			"-SourceRoot",
-			sourceRoot,
-			"-OutputRoot",
-			outputRoot
-		], { task: "native lens mip generation" } );
-		return;
-	}
-	const windowsRoot = process.env.SystemRoot ?? "C:\\Windows";
-	const powershell = path.join( windowsRoot, "SysWOW64", "WindowsPowerShell", "v1.0", "powershell.exe" );
-	try {
-		await executeFile( powershell, [
-			"-NoProfile",
-			"-NonInteractive",
-			"-ExecutionPolicy",
-			"Bypass",
-			"-File",
-			path.join( rebuildRoot, "scripts", "build", "native_lens_resources.ps1" ),
-			"-SourceRoot",
-			sourceRoot,
-			"-OutputRoot",
-			outputRoot
-		], { windowsHide: true } );
-	} catch ( error ) {
-		throw new Error( `Native lens generation failed: ${error.stderr || error.message}`, { cause: error } );
-	}
+	const kind = await selectMipGenerator();
+	await runMipGenerator( kind, { sourceRoot, outputRoot }, "native lens mip generation" );
 }
 
 /*
@@ -104,27 +78,54 @@ export function validateLensResource( data ) {
 ================
 generateNativeLensResources
 
-Explicit paths and an injected compiler permit isolated tests.
+The eight validated containers by name (lens1..lens8), held in memory:
+the sky publisher writes the ones it ships. An explicit source folder and
+an injected compiler permit isolated tests. The staging folder is this
+run's own scratch: reading its output back (and removing it) runs
+untracked, because the generator and the archive lenses it read already
+decide those bytes - a recorded scratch path keyed the outdoor stores by
+where this run happened to stage them (#5569, #5958).
 ================
 */
 export async function generateNativeLensResources( options = {} ) {
-	const sourceRoot = options.sourceRoot ?? path.join( extractedRoot, "Map_extracted", "sun" );
-	const outputRoot = options.outputRoot ?? path.join( imageSourceRoot, "Map_extracted", "sun" );
 	const compile = options.compile ?? compileLensResources;
-	await mkdir( outputRoot, { recursive: true } );
-	const stagingRoot = await mkdtemp( path.join( outputRoot, ".lens-build-" ) );
+	const stagingRoot = await mkdtemp( path.join( os.tmpdir(), "sro-lens-out-" ) );
+	const sourceRoot = options.sourceRoot ?? await layLensSources();
 	try {
 		await compile( sourceRoot, stagingRoot );
-		const names = Array.from( { length: LENS_COUNT }, ( _, index ) => `lens${index + 1}.texture` );
-		for ( const name of names ) {
-			validateLensResource( await readFile( path.join( stagingRoot, name ) ) );
-		}
-		for ( const name of names ) {
-			await publishFileFromTemp( path.join( stagingRoot, name ), path.join( outputRoot, name ) );
-		}
+		return await untracked( async () => {
+			const lenses = new Map();
+			for ( let index = 1; index <= LENS_COUNT; index++ ) {
+				const data = await readFile( path.join( stagingRoot, `lens${index}.texture` ) );
+				validateLensResource( data );
+				lenses.set( `lens${index}`, data );
+			}
+			return lenses;
+		} );
 	} finally {
-		await rm( stagingRoot, { recursive: true, force: true } );
+		await untracked( () => rm( stagingRoot, { recursive: true, force: true } ) );
+		if ( !options.sourceRoot ) await untracked( () => rm( sourceRoot, { recursive: true, force: true } ) );
 	}
+}
+
+/*
+================
+layLensSources
+
+The lens folder's archive files in a temporary folder for the generator,
+which reads a folder; the caller removes it.
+================
+*/
+async function layLensSources() {
+	const tree = buildGameTree();
+	const folder = await mkdtemp( path.join( os.tmpdir(), "sro-lens-" ) );
+	for ( const gamePath of await tree.files( LENS_GAME_FOLDER ) ) {
+		await writeFile(
+			path.join( folder, gamePath.slice( gamePath.lastIndexOf( "/" ) + 1 ) ),
+			await tree.read( gamePath )
+		);
+	}
+	return folder;
 }
 
 /*
@@ -140,8 +141,4 @@ export function buildNativeLensResources() {
 		throw error;
 	} );
 	return buildPromise;
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	await withGeneratedAssetsLock( "native lens resources", buildNativeLensResources );
 }

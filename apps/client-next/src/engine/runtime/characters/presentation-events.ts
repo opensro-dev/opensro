@@ -10,6 +10,7 @@ environmental damage sequence; the parent retains the original reset order.
 ===========================================================================
 */
 import { appendDamageText, damageText } from "@/engine/foundation/ui/damage-text";
+import type { OtherPlayerEffects } from "@/engine/foundation/animation/effect-owner";
 import { characterHeadingYaw } from "@/engine/foundation/math/angles";
 import { hawkResult } from "@/engine/foundation/gameplay/attached-effects";
 import { damageAnchor } from "@/engine/foundation/animation/damage-anchor";
@@ -25,7 +26,11 @@ import type { CharacterActor } from "@/engine/contracts/character";
 import type { DamageText } from "@/engine/contracts/damage-text";
 import type { EffectTrigger, EffectImpactEvent, HawkImpact, ImpactFeedback } from "@/engine/contracts/effects";
 import type { Renderer } from "@/engine/contracts/runtime";
+import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
+import type { FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import type { Resource, PresentationOutput } from "./internal/presentation-contract";
+import { isKnockback, KNOCKBACK_IMPACT } from "@/engine/foundation/gameplay/cast-knockback";
+import { SYSTEM_KNOCKBACK } from "@/engine/contracts/orb";
 
 /*
 ================
@@ -48,6 +53,7 @@ interface PresentationEventEffects {
 				| "inventory"
 				| "attachedEffects"
 				| "homingProjectiles"
+				| "social"
 			>
 			| null,
 		now: number,
@@ -64,7 +70,10 @@ interface PresentationEventEffects {
 		effectDetail: number,
 		bloodEnabled: boolean,
 		banditTable: ReadonlyMap<number, { readonly imbue: number; }>,
-		drawnPoses: ReadonlyMap<number, Pose>
+		drawnPoses: ReadonlyMap<number, Pose>,
+		clocks?: FrameClocks,
+		// Port-only, not native (#3921): the crowd step; absent draws all.
+		otherPlayerEffects?: OtherPlayerEffects
 	): CharacterActor[];
 	attachedInstances(): readonly { key: string; gid: number; skill: number; stopped: boolean; }[];
 	takeActivations(): readonly { gid: number; skill: number; at: number; }[];
@@ -72,6 +81,7 @@ interface PresentationEventEffects {
 	takeImpacts(): readonly EffectImpactEvent[];
 	impactIndex( skill: number, phase: string, event: number ): number;
 	hitFlash( localCaster: boolean, hwan: boolean, flags: number, atMs: number ): void;
+	system( gid: number, effect: number ): void;
 	impactSource(
 		caster: number | undefined,
 		target: number,
@@ -91,7 +101,8 @@ interface PresentationEventEffects {
 		blood: readonly [string | null, string | null] | undefined,
 		bloodEnabled: boolean,
 		now: number,
-		ready: ( path: string ) => boolean
+		ready: ( path: string ) => boolean,
+		clocks?: FrameClocks
 	): CharacterActor[];
 }
 
@@ -119,6 +130,9 @@ interface PresentationEventFrame {
 	readonly entities: readonly EntityState[];
 	readonly selectedGids?: ReadonlySet<number>;
 	readonly gameplay: GameplayState | null;
+	// The frame's clock table (actor-clock.ts), created before this step:
+	// effect actors publish their clocks into it as bodies do.
+	readonly clocks: FrameClocks;
 	readonly seconds: number;
 	readonly simulationMs: number | undefined;
 	readonly entitiesByGid: ReadonlyMap<number, EntityState>;
@@ -129,6 +143,13 @@ interface PresentationEventFrame {
 	// The pose actor-motion holds (or is about to hold on a cast-burst
 	// frame) for each character, so effects anchor to the drawn body.
 	readonly heldPoses: ReadonlyMap<number, Pose>;
+	// The body yaw (heading words) a cast turned the character to
+	// (8DC440 writes it through CICharactor_SetYaw, and it outlives the
+	// cast), or undefined while the body shows its logical heading. A
+	// mover takes the source object's yaw (+0x88) when it spawns, so a
+	// stage that fires after the cast stops animating still faces the
+	// target (#4599).
+	readonly castYaw?: ( gid: number ) => number | undefined;
 	readonly localMover: ( gid: number ) => boolean;
 	readonly logicalPose: ( entity: EntityState ) => Pose;
 	readonly appearanceRef: ( entity: EntityState ) => number;
@@ -139,6 +160,9 @@ interface PresentationEventFrame {
 	readonly effects: PresentationEventEffects;
 	readonly effectDetail: number;
 	readonly bloodEnabled: boolean;
+	// Port-only, not native (#3921): the crowd step for other players'
+	// skill effects; absent in direct test drives, which draw all.
+	readonly otherPlayerEffects?: OtherPlayerEffects;
 	// The /id byte (0xCCB5D8): 8D5856 spawns a hit's number only while set.
 	readonly damageNumbers: boolean;
 	readonly resources: {
@@ -185,6 +209,8 @@ interface PresentationEventFrame {
 		): void;
 		flush( now: number, position: ( gid: number ) => readonly [number, number, number] | undefined ): void;
 	};
+	// Starts a struck character's recoil at its hit (knockback-presentation.ts).
+	readonly knockbacks: { land( gid: number, at: number ): void; };
 }
 
 /*
@@ -192,6 +218,18 @@ interface PresentationEventFrame {
 createPresentationEvents
 ================
 */
+/*
+================
+noCastYaw
+
+A frame without actor-motion state (tests, tools): every body shows its
+logical heading.
+================
+*/
+function noCastYaw( _gid: number ): number | undefined {
+	return undefined;
+}
+
 export function createPresentationEvents() {
 	const state = { damageTexts: [] as DamageText[], environmentalSequence: 0 };
 	return {
@@ -203,7 +241,7 @@ export function createPresentationEvents() {
 		*/
 		step(
 			frame: PresentationEventFrame,
-			output: Pick<PresentationOutput, "displayed">,
+			output: Pick<PresentationOutput, "displayed" | "displayedClocks">,
 			published: PresentationEventCatalog
 		) {
 			const {
@@ -218,6 +256,7 @@ export function createPresentationEvents() {
 				triggers,
 				samples,
 				heldPoses,
+				castYaw = noCastYaw,
 				localMover,
 				logicalPose,
 				appearanceRef,
@@ -227,12 +266,15 @@ export function createPresentationEvents() {
 				effects,
 				effectDetail,
 				bloodEnabled,
+				otherPlayerEffects,
 				damageNumbers,
+				clocks,
 				resources,
 				renderer,
 				feedback,
 				health,
-				sounds
+				sounds,
+				knockbacks
 			} = frame;
 			if ( state.damageTexts.length ) {
 				state.damageTexts = state.damageTexts.filter( row => seconds - row.started <= 3 );
@@ -254,7 +296,8 @@ export function createPresentationEvents() {
 						{ ...target, ...anchor },
 						{ type: 0, flags: 1, damage: event.damage, fatal: false, secondaryAmount: 0 },
 						at,
-						true
+						true,
+						event.linked
 					),
 					seconds
 				);
@@ -291,11 +334,12 @@ export function createPresentationEvents() {
 						heading: held.angle
 					};
 				}
+				const turned = castYaw( entity.gid );
 				if (
 					(selectedGids && !selectedGids.has( entity.gid )) ||
 					!samples.has( entity.gid ) ||
 					!localMover( entity.gid ) && !entity.moving
-				) return entity;
+				) return turned === undefined ? entity : { ...entity, heading: turned };
 				const drawn = drawnPoses.get( entity.gid ) ?? logicalPose( entity );
 				if ( local ) {
 					drawnLocal = { ...gameplay!.pose!, regionId: drawn.regionId, x: drawn.x, y: drawn.y, z: drawn.z };
@@ -318,6 +362,13 @@ export function createPresentationEvents() {
 					inventory: gameplay.inventory,
 					petTraining: gameplay.petTraining,
 					attachedEffects: gameplay.attachedEffects,
+					movementRevision: gameplay.movementRevision,
+					movementPath: gameplay.movementPath,
+					movementTransition: gameplay.movementTransition,
+					// Port-only (#3921): the party roster names the casters
+					// the crowd step keeps; copied so a predicted cast's
+					// frame classifies like the adopted one.
+					social: gameplay.social,
 					...(gameplay.homingProjectiles ? { homingProjectiles: gameplay.homingProjectiles } : {})
 				} :
 				gameplay;
@@ -334,7 +385,14 @@ export function createPresentationEvents() {
 					const cursor = trigger.event === 0 ?
 						0 :
 						phase?.definition.trackEvents.filter( row => row.eventCode === 1 )[trigger.event - 1]?.cursorMs;
-					const rows = [ ...output.displayed.values() ].map( actor => {
+					// The resolver reads only the queried actor and its mount
+					// chain; shifting every displayed actor per query was the
+					// quadratic this pass did not need.
+					const rows = actorQueryRows(
+						output.displayed,
+						[ output.displayed.get( gid ) ],
+						output.displayedClocks
+					).map( actor => {
 						const entity = entitiesByGid.get( actor.gid ),
 							native = entity ? logicalPose( entity ) : undefined;
 						// A held body launches bone projectiles from its held
@@ -357,7 +415,7 @@ export function createPresentationEvents() {
 								x: sampled.x,
 								y: sampled.y,
 								z: sampled.z,
-								yaw: characterHeadingYaw( sampled.angle )
+								yaw: characterHeadingYaw( castYaw( actor.gid ) ?? sampled.angle )
 							} :
 							actor.pose;
 						const shifted = {
@@ -389,7 +447,9 @@ export function createPresentationEvents() {
 				effectDetail,
 				bloodEnabled,
 				published.tradeBandits,
-				effectPoses
+				effectPoses,
+				clocks,
+				otherPlayerEffects
 			);
 			// 008DD6F0 calls snd_activate once after constructing the effect,
 			// including restored instances and immediate-stop instances.
@@ -466,6 +526,12 @@ export function createPresentationEvents() {
 						)
 					);
 				}
+				// 8D5440: the hit itself starts a knockback's travel (8D56F6 ->
+				// 8DDBD0) and, for type 5, its SYSTEM_KNOCKBACK decoration.
+				if ( isKnockback( impact ) ) {
+					knockbacks.land( target.gid, at );
+					if ( impact.type === KNOCKBACK_IMPACT ) effects.system( target.gid, SYSTEM_KNOCKBACK );
+				}
 				effects.hitFlash(
 					hit.source !== "hawk" && caster !== undefined && caster.gid === gameplay?.localGid,
 					caster?.appearanceState?.[2] === 1,
@@ -525,7 +591,8 @@ export function createPresentationEvents() {
 						undefined,
 						bloodEnabled,
 						seconds,
-						resources.ready
+						resources.ready,
+						clocks
 					) );
 					continue;
 				}
@@ -533,7 +600,15 @@ export function createPresentationEvents() {
 					effects.impactSource( caster?.gid, target.gid, gameplay?.attachedEffects ?? [], cast ) :
 					{ gid: cast.caster, skill: hit.soundSkill ?? 0, defensive: false };
 				if ( effectDetail && caster && hit.source !== "hawk" ) {
-					const shown = [ ...output.displayed.values() ].map( actor => {
+					// The matrix resolves the caster through its mount chain and
+					// each local matrix reads one actor; re-posing the whole
+					// displayed set per hit was the same quadratic the socket
+					// callback dropped.
+					const shown = actorQueryRows( output.displayed, [
+							output.displayed.get( caster.gid ),
+							output.displayed.get( target.gid ),
+							target.mountedOn !== undefined ? output.displayed.get( target.mountedOn ) : undefined
+						], output.displayedClocks ).map( actor => {
 							const entity = entitiesByGid.get( actor.gid );
 							if ( !entity ) return actor;
 							const pose = drawnPoses.get( actor.gid ) ?? logicalPose( entity );
@@ -590,7 +665,8 @@ export function createPresentationEvents() {
 								targetResource ? published.bloodEffects.get( targetResource.codename ) : undefined,
 								bloodEnabled,
 								seconds,
-								resources.ready
+								resources.ready,
+								clocks
 							)
 						);
 					}

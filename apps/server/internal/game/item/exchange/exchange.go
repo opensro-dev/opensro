@@ -4,7 +4,8 @@
 exchange.go - the player-to-player exchanges of every division
 
 Package exchange owns who is trading with whom and what each side has
-put on the table (ExchangeMgr in the GameServer). A request waits for the
+put on the table (the reference server's exchange manager). A request
+waits for the
 target's answer (the 0x3393 kind-1 prompt, 30 s like every proposal); an
 accepted request opens a session of two sides. Each side offers up to
 twelve bag slots (CIFExchange holds 12 per side, 6B2DA0) and an amount of
@@ -152,6 +153,30 @@ func (r *Registry) Pending(divisionID, target string, nowMs int64) bool {
 		return false
 	}
 	return ok
+}
+
+/*
+================
+DropOutgoingRequest
+
+Drops the requester's own outstanding request, wherever it was
+addressed; reports whether one was still inside its answer window.
+An asker who asks again cancels the earlier ask first (the earlier
+target's prompt lapses with its own window, the way an expired ask
+already lapses here).
+================
+*/
+func (r *Registry) DropOutgoingRequest(divisionID, requester string, nowMs int64) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	prefix := divisionID + "\x00"
+	for k, request := range r.requests {
+		if strings.HasPrefix(k, prefix) && strings.EqualFold(request.From, requester) {
+			delete(r.requests, k)
+			return nowMs <= request.expiresAtMs
+		}
+	}
+	return false
 }
 
 /*

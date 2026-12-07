@@ -3,10 +3,12 @@
 
 interaction.go - v1.150 fortress staff request decoding
 
-703130 emits 0x71E1; 754A40 consumes 0xB1E1. The v1.188 server dispatcher
-519E60 uses 0x705E and a wider error code, so its packet layout must not be
-copied onto the v1.150 wire. Admission and durable changes belong to the
-fortress authority; this file only decodes complete requests.
+CGInterface_SendFortressInteraction71E1 emits 0x71E1, and
+CPSMission_OnFortressManagerResponse0xB1E1 consumes 0xB1E1. The v1.188
+server's dispatcher uses 0x705E and a wider error code, so its packet
+layout must not be copied
+onto the v1.150 wire. Admission and durable changes belong to the fortress
+authority; this file only decodes complete requests.
 
 ===========================================================================
 */
@@ -20,6 +22,28 @@ import (
 const (
 	OpInteractionRequest  uint16 = 0x71e1
 	OpInteractionResponse uint16 = 0xb1e1
+)
+
+// The Cave of Discipline doors (#5726 slices 2-4). The stock client's
+// sender composes no dungeon action, so these continue the wire in the
+// later dispatcher's own numbering - the numbering this package already
+// mirrors for every action above - reserving 0x20 (leave) to its own
+// slice.
+const (
+	ActionDungeonQuery  uint8 = 0x1d
+	ActionDungeonCreate uint8 = 0x1e
+	ActionDungeonEnter  uint8 = 0x1f
+)
+
+// The fortress introduction doors (#5341): the later dispatcher's
+// read (0x19) and set (0x1A) of the holder guild's introduction text.
+// The stock client composes neither; the port's client speaks them
+// only behind its Experimental row, and the server answers only
+// behind SRO_FORT_INTRODUCTION. 0x1B and 0x1C (the GP history, the
+// blessing) stay unspoken.
+const (
+	ActionIntroQuery uint8 = 0x19
+	ActionIntroSet   uint8 = 0x1a
 )
 
 const (
@@ -67,6 +91,9 @@ type Interaction struct {
 	Value16   uint16
 	Value8    uint8
 	Gold      int64
+	// Text is the introduction set's payload (action 0x1A), the raw
+	// bytes as a string; the handler owns its length check.
+	Text string
 }
 
 /*
@@ -90,7 +117,15 @@ func DecodeInteraction(payload []byte) (Interaction, error) {
 	case ActionRegistrationQuery, ActionAide:
 		want = 5
 	case ActionTaxQuery, ActionStaffQuery, ActionSchedule, ActionSmithQuery,
-		ActionTrainerQuery, ActionDismiss, ActionDemolish, ActionStructureQuery:
+		ActionTrainerQuery, ActionDismiss, ActionDemolish, ActionStructureQuery,
+		ActionDungeonQuery, ActionDungeonCreate, ActionDungeonEnter, ActionIntroQuery:
+	case ActionIntroSet:
+		// The set carries its text behind a u16 byte count; the
+		// exact frame is header plus count plus that many bytes.
+		if len(payload) < 11 {
+			return Interaction{}, fmt.Errorf("fortress action 0x%02X: got %d bytes, want at least 11", request.Action, len(payload))
+		}
+		want = 11 + int(binary.LittleEndian.Uint16(payload[9:11]))
 	case ActionTaxRate, ActionGate:
 		want = 11
 	case ActionTaxCollect:
@@ -114,6 +149,8 @@ func DecodeInteraction(payload []byte) (Interaction, error) {
 	}
 	request.Fortress = binary.LittleEndian.Uint32(payload[5:9])
 	switch request.Action {
+	case ActionIntroSet:
+		request.Text = string(payload[11:])
 	case ActionTaxRate, ActionGate:
 		request.Value16 = binary.LittleEndian.Uint16(payload[9:11])
 	case ActionTaxCollect:
@@ -136,7 +173,8 @@ func DecodeInteraction(payload []byte) (Interaction, error) {
 ================
 DecodeConstruction
 
-The action-0xA completion branch at 703160 has no target GID.
+The action-0xA completion branch of CGInterface_SendFortressInteraction71E1
+has no target GID.
 ================
 */
 func DecodeConstruction(payload []byte) (Interaction, error) {
@@ -154,8 +192,9 @@ func DecodeConstruction(payload []byte) (Interaction, error) {
 ================
 InteractionService
 
-519E60's service admission table, restricted to the v1.150 action domain.
-Zero identifies object actions with their own admission, never an NPC grant.
+The v1.188 dispatcher's service admission table, restricted to the v1.150
+action domain. Zero identifies object actions with their own admission,
+never an NPC grant.
 ================
 */
 func InteractionService(action uint8) uint8 {
@@ -172,6 +211,12 @@ func InteractionService(action uint8) uint8 {
 		return 0x1b
 	case action == ActionGate:
 		return 0x1f
+	case action == ActionDungeonQuery || action == ActionDungeonCreate || action == ActionDungeonEnter:
+		return 0x17
+	case action == ActionIntroQuery || action == ActionIntroSet:
+		// The introduction is the fortress manager's business, as
+		// the tax and the cave are (0x17).
+		return 0x17
 	default:
 		return 0
 	}

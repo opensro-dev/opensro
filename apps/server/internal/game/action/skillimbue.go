@@ -23,16 +23,17 @@ import (
 instantActivitySkill
 
 A skill the press runs at once through acceptInstantSelfEffect, before the
-command queue (4AD870 dispatches non-attack activity skills first): an
-instant self effect or a weapon imbue.
+command queue (natively non-attack activity skills dispatch first): an
+instant self effect, a weapon imbue, or an instant ignore-defense buff.
 ================
 */
 func instantActivitySkill(skill enterworld.SkillRow) bool {
-	return skill.InstantSelfEffectPinned || skill.Imbue.Pinned
+	return skill.InstantSelfEffectPinned || skill.Imbue.Pinned ||
+		skill.TimedEffect.Pinned && skill.TimedEffect.IgnoreDefense != 0 && !skill.QueuedActivity()
 }
 
 // A zero-action-duration skill still owns admission, MP, cooldown, an accepted
-// action and an independently timed effect. Native 5830B0 dispatches category 3.
+// action and an independently timed effect. Natively the persistent cast dispatches category 3.
 /*
 ================
 acceptInstantSelfEffect
@@ -41,12 +42,20 @@ acceptInstantSelfEffect
 func (rt *Runtime) acceptInstantSelfEffect(division string, character, snapshot *enterworld.Character, cast wire.SkillAction, skill enterworld.SkillRow) OpResult {
 	instantShape := instantActivitySkill(skill) && !skill.ChainSub
 	selfOnly := !cast.HasTarget && !cast.HasGroundTarget
-	casterReady := enterworld.CharacterAlive(snapshot) && enterworld.SkillLearned(snapshot, skill.ID)
+	casterReady := enterworld.CharacterAlive(snapshot) && enterworld.SkillUsable(snapshot, skill)
 	if !instantShape || !selfOnly || !casterReady {
 		return OpResult{DiagnosticRefusal: "instant-effect-admission-refused"}
 	}
+	// The arena decision gate contextSkillAdmission applies (skilladmit.go).
+	if rt.sookDecisionHolds(division, snapshot) {
+		return offensiveRefusal(0x3005)
+	}
+	// And its stall and exchange gate (#3433).
+	if rt.stallBusy(division, snapshot.Name) {
+		return offensiveRefusal(0x3009)
+	}
 	now := rt.Now().UnixMilli()
-	// 4AD870 executes activity != 2 through events 0 and 2 immediately,
+	// Natively activity != 2 executes through events 0 and 2 immediately,
 	// before inspecting the ordinary command queue. An open attack is allowed.
 	if rt.skillCastPostureBlocked(division, snapshot, now) {
 		return OpResult{DiagnosticRefusal: "instant-effect-action-busy"}
@@ -54,7 +63,10 @@ func (rt *Runtime) acceptInstantSelfEffect(division string, character, snapshot 
 	if _, _, err := combat.PlayerStats(snapshot, rt.statCatalogs()); err != nil {
 		return OpResult{DiagnosticRefusal: "instant-effect-loadout-invalid"}
 	}
-	if _, code := rt.instantSelfEffectCost(division, snapshot, skill, now); code != 0 {
+	// Read before the door: the guild read inside it would deadlock
+	// (admitContext.FortressRole).
+	role := rt.guildFortressRole(division, snapshot)
+	if _, code := rt.instantSelfEffectCost(division, snapshot, skill, now, role); code != 0 {
 		return offensiveRefusal(code)
 	}
 	rider, ok := rt.skillDurationRider(division, snapshot, skill)
@@ -70,10 +82,10 @@ func (rt *Runtime) acceptInstantSelfEffect(division string, character, snapshot 
 		label = "skill-weapon-imbue"
 	}
 	if !rt.deps.Update(character, label, func() bool {
-		if !enterworld.CharacterAlive(character) || !enterworld.SkillLearned(character, skill.ID) {
+		if !enterworld.CharacterAlive(character) || !enterworld.SkillUsable(character, skill) {
 			return false
 		}
-		cost, code := rt.instantSelfEffectCost(division, character, skill, now)
+		cost, code := rt.instantSelfEffectCost(division, character, skill, now, role)
 		refusal = code
 		if code != 0 {
 			return false
@@ -84,7 +96,7 @@ func (rt *Runtime) acceptInstantSelfEffect(division string, character, snapshot 
 			return false
 		}
 		var ok bool
-		effects, ok = rt.commitCharacterEffect(division, character, skill, effectToken, statuseffect.StateActive, false, EffectPresentation{Phase: 2, Rider: rider}, now)
+		effects, ok = rt.commitCharacterEffect(division, character, skill, effectToken, statuseffect.StateActive, false, EffectPresentation{Phase: 1, Rider: rider}, now)
 		if !ok {
 			return false
 		}
@@ -96,7 +108,7 @@ func (rt *Runtime) acceptInstantSelfEffect(division string, character, snapshot 
 		}
 		return OpResult{DiagnosticRefusal: "instant-effect-category-occupied"}
 	}
-	// 583567 open -> 58405E MP -> 58408A action release -> 584297 attach.
+	// Natively: open -> MP -> action release -> attach.
 	// The lasting effect has its own token; no animation-duration timer is invented.
 	gid := enterworld.ObjectIDForCharacter(snapshot)
 	open := wire.SkillCastSelfFrame(wire.SkillCastSuccess{SkillId: skill.ID, CasterGid: gid, InstanceToken: token})
@@ -112,32 +124,32 @@ func (rt *Runtime) acceptInstantSelfEffect(division string, character, snapshot 
 ================
 instantSelfEffectCost
 
-The 58D8F0 phases an instant self effect answers itself, in native bit
-order: cooldown (0x01 -> 0x3005), the weapon (0x04 -> 58D480, e.g. 0x300D
+The phases an instant self effect answers itself, in native bit
+order: cooldown (0x01 -> 0x3005), the weapon (0x04 -> the equipment check, e.g. 0x300D
 for Scud's dagger-only 13/255 without a dagger) and then MP (0x10). The
 dispatch in targetinteract.go reaches this owner before the command
 admission, so without this phase a weapon-restricted row would never be
 checked. Only the equipment phase is added, not the whole execution mask:
-its action-recovery phase (0x80) would refuse the open attack 4AD870 lets
+its action-recovery phase (0x80) would refuse the open attack the native dispatch lets
 an instant effect run beside.
 
-The phase is Skill_ValidateEquipmentRequirements (58D480) whole: a row
+The phase is the native equipment-requirement check whole: a row
 with reqi pairs walks them (+0x3A0), any other row its weapon bytes. Native
 runs it at the press for every skill command but an onff pulse
-(CGCharAutoCommandActor_ProcessCommand 0x4ACED4, mask 0x37), so the Rogue's
+(the reference server's command processing, mask 0x37), so the Rogue's
 poison coatings (reqi 6 12 / 6 13) are refused 0x300D without a crossbow or
 a dagger, and Scud (13/255) without a dagger. The Chinese imbue and
 movement rows and the SKILL_MALL_PET_SKILL rows are 0xFF/0xFF without reqi
 and pass it unchanged.
 ================
 */
-func (rt *Runtime) instantSelfEffectCost(division string, c *enterworld.Character, skill enterworld.SkillRow, now int64) (int64, uint16) {
+func (rt *Runtime) instantSelfEffectCost(division string, c *enterworld.Character, skill enterworld.SkillRow, now int64, role uint8) (int64, uint16) {
 	cost, code := rt.offensiveCost(division, c, skill, now)
 	if code == 0x3003 || code == 0x3005 {
 		// An unparsed row or a cooling skill answers before the weapon.
 		return cost, code
 	}
-	if refusal := skillEquipmentRefusal(c, rt.statCatalogs().Items, skill); refusal != 0 {
+	if refusal := skillEquipmentRefusal(c, rt.statCatalogs().Items, skill, role); refusal != 0 {
 		return 0, refusal
 	}
 	return cost, code
@@ -172,7 +184,7 @@ projectiles) share the current effect snapshot. att value 5 scales the
 separately evaluated imbue damage, not the primary physical attack.
 
 A chained victim (target entry flag 1, pushed by an imbue's efr) loses the
-physical lane of both (58F1C4, 58F2E4): it takes the magical lane and the
+physical lane of both: it takes the magical lane and the
 imbue damage only.
 ==================
 */
@@ -186,11 +198,16 @@ func (rt *Runtime) resolvePlayerImpact(division, name string, skill enterworld.S
 resolvePlayerImpactBehindWall
 
 resolvePlayerImpact against a defender that may stand behind a wall
-(58EC6C splits the attack's own lanes). The imbue share joins the
-defender's part afterwards: 58F435 adds it after the split.
+(natively the attack's own lanes are split). The imbue share joins the
+defender's part afterwards, added after the split.
 ==================
 */
-func (rt *Runtime) resolvePlayerImpactBehindWall(division, name string, skill enterworld.SkillRow, attacker, defender combat.Stats, nowMs int64, chained bool, wall *enterworld.SkillWall) (combat.WallOutcome, error) {
+func (rt *Runtime) resolvePlayerImpactBehindWall(division, name string, skill enterworld.SkillRow, attacker, defender combat.Stats, nowMs int64, chained bool, wall *enterworld.SkillWall) (outcome combat.WallOutcome, failure error) {
+	defer func() {
+		if failure == nil {
+			outcome.Defender = rt.sookDamageBoost(division, name, outcome.Defender, nowMs)
+		}
+	}()
 	// A status cast has no att block: its record is a successful zero-damage
 	// result with no critical, block or imbue roll (skillstatuscast.go).
 	if skill.StatusCast {
@@ -215,8 +232,23 @@ func (rt *Runtime) resolvePlayerImpactBehindWall(division, name string, skill en
 		})
 	}
 	result := split.Defender
-	// A blocked impact takes no imbue share (5905FB skips it).
+	// A blocked impact takes no imbue share.
 	if err != nil || skill.Attack.Value5 == 0 || result.Blocked {
+		return split, err
+	}
+	// A monster-shaped attacker's hit is its level-scaled amount alone;
+	// no imbue share joins it.
+	if shaped := rt.findCharacter(division, name); shaped != nil && shaped.TransformMode == 1 {
+		return split, err
+	}
+	// A fortress weapon's hit is its hit group's amount alone; no
+	// imbue share joins it.
+	if rt.fortressArmed(division, name) {
+		return split, err
+	}
+	// A hit on a fortress structure is the target-side hit group's
+	// amount alone; no imbue share joins it.
+	if defender.Structure {
 		return split, err
 	}
 	imbue, imbueAbnormal := rt.activeWeaponImbue(division, name, nowMs)
@@ -229,19 +261,21 @@ func (rt *Runtime) resolvePlayerImpactBehindWall(division, name string, skill en
 	}
 	var extra combat.Result
 	if imbueLanes != 0 {
+		// The weapon-imbue lanes get the same 0x20 ignore-defense flag byte.
 		extra, err = combat.ResolveCalculation(attacker, defender, combat.AttackCalculation{
 			Attack: imbue.Attack, OriginalFlags: skill.Attack.Flags, Lanes: imbueLanes, Player: true,
+			IgnoreDefense: result.ResultFlags&combat.IgnoreDefenseResultFlag != 0,
 		}, rt.CombatRoll)
 	}
 	if err != nil {
 		return combat.WallOutcome{}, err
 	}
 	result.Damage = uint32(min(uint64(wire.MaxSkillActionDamage), uint64(result.Damage)+uint64(uint16(extra.Damage))*uint64(skill.Attack.Value5)/100))
-	// 58F435 / 58F43C add the imbue's physical and magical words before
+	// Natively the imbue's physical and magical words are added before
 	// scaling its damage share.
 	result.PhysicalDamage += uint32(uint16(extra.PhysicalDamage))
 	result.MagicalDamage += uint32(uint16(extra.MagicalDamage))
-	// The imbue's bu block is rolled with the hit's statuses in 590680.
+	// The imbue's bu block is rolled with the hit's statuses in the native status roll.
 	result.Imbue = imbueAbnormal
 	split.Defender = result
 	return split, nil

@@ -3,7 +3,7 @@
 
 exchange.go - player-to-player exchange: request, offers and the swap
 
-CGObjPC_HandleExchangeRequest7081 (5154E0) admits a request to a PC within
+The reference server's exchange request admits a request to a PC within
 320 units on an adjacent sector (3: no such PC or oneself, 4: too far);
 the target answers the 0x3393 kind-1 prompt. The session (package
 item/exchange) then takes bag slots and gold from each side through the
@@ -15,7 +15,7 @@ fill its first empty bag slots in exchange-slot order, as the client's
 items fail the exchange (0x22 for the side that is full, 0x36 for its
 partner).
 
-INFERENCE: the GameServer's ExchangeMgr is not decompiled past the
+INFERENCE: the GameServer's exchange manager is not decompiled past the
 handlers, so three rules follow the client and the v1.188 texts:
 
   - an item whose RefObjCommon CanTrade (token 16) is 0, a summoned
@@ -32,8 +32,10 @@ package action
 import (
 	"bytes"
 	"errors"
+	"math"
 
 	log "github.com/sirupsen/logrus"
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/exchange"
 	"opensro.online/server/internal/game/item/inventory"
@@ -42,11 +44,11 @@ import (
 )
 
 const (
-	// exchangeReach is 5154E0's `Vec3_Length < 320`.
+	// exchangeReach is the native `length < 320` reach.
 	exchangeReach = 320
 
 	// exchangePromptKind is the 0x3393 kind of an exchange request
-	// (7644E0 case 0 opens confirm box 7).
+	// (client 7644E0 case 0 opens confirm box 7).
 	exchangePromptKind uint8 = 1
 )
 
@@ -73,22 +75,62 @@ func (rt *Runtime) HandleExchangeRequest(division string, c *enterworld.Characte
 		return refuse(wire.ExchangeErrInvalidTarget)
 	}
 	nowMs := rt.Now().UnixMilli()
-	if rt.Exchanges.Trading(division, c.Name) || rt.Exchanges.Trading(division, target.Name) ||
-		rt.Exchanges.Pending(division, target.Name, nowMs) ||
-		rt.ProposalPending != nil && rt.ProposalPending(division, target.Name) {
-		return refuse(wire.ExchangeErrBusy)
+	// The asker's own interaction state, ahead of the reach (the
+	// native door's order): a dead asker, and one keeping a stall of
+	// their own or holding an NPC's function window, is busy; a stall
+	// visitor gets the stall refusal; an asker already inside an
+	// exchange hears nothing at all; and an asker with an ask still
+	// out cancels it and asks again. The Open Market's window would
+	// refuse here too, but the client opens that window without a
+	// frame, so the server keeps no such state to judge (#5748).
+	if !enterworld.CharacterAlive(c) || rt.Stalls.Keeping(division, c.Name) || rt.npcWindowOpen(division, c.Name) {
+		return refuse(wire.ExchangeErrAskerBusy)
 	}
+	if _, visiting := rt.Stalls.Visiting(division, c.Name); visiting {
+		return refuse(wire.ExchangeErrStallVisit)
+	}
+	if rt.Exchanges.Trading(division, c.Name) {
+		return OpResult{}
+	}
+	rt.Exchanges.DropOutgoingRequest(division, c.Name, nowMs)
 	if !rt.exchangeInReach(division, c, target) {
 		return refuse(wire.ExchangeErrTooFar)
 	}
+	// The asked side the same, answered with the busy code: trading,
+	// already asked, holding a party proposal, or sitting in a stall
+	// of their own or another's.
+	if rt.Exchanges.Trading(division, target.Name) ||
+		rt.Exchanges.Pending(division, target.Name, nowMs) ||
+		rt.ProposalPending != nil && rt.ProposalPending(division, target.Name) ||
+		rt.npcWindowOpen(division, target.Name) ||
+		rt.Stalls.Keeping(division, target.Name) {
+		return refuse(wire.ExchangeErrBusy)
+	}
+	if _, visiting := rt.Stalls.Visiting(division, target.Name); visiting {
+		return refuse(wire.ExchangeErrBusy)
+	}
 	rt.Exchanges.Propose(division, c.Name, target.Name, nowMs)
 	prompt := wire.NewWriter(5).U8(exchangePromptKind).U32(enterworld.ObjectIDForCharacter(c)).Payload()
-	rt.PushCharacterFrames(division, target.Name, []wire.Frame{{Opcode: opInvitationPrompt, Payload: prompt}})
+	rt.PushCharacterFrames(division, target.Name, []wire.Frame{{Opcode: opInvitationProposal, Payload: prompt}})
 	return OpResult{}
 }
 
-// opInvitationPrompt is the shared 0x3393 proposal opcode.
-const opInvitationPrompt uint16 = 0x3393
+/*
+================
+npcWindowOpen
+
+Whether the character holds an NPC's function window: natively the
+interaction byte's NPC states gate the exchange on both sides
+(#5748), and the port's window fact is the selection store's - the
+same fact the movement lane weighs. The Open Market's window state
+has no server fact to read (the client opens that window without a
+frame and the stall network answers stateless searches), so it
+stays unjudged at this door.
+================
+*/
+func (rt *Runtime) npcWindowOpen(division, name string) bool {
+	return rt.Selected != nil && rt.Selected.AnyFunctionOpen(division, name)
+}
 
 /*
 ================
@@ -183,8 +225,8 @@ func (c *ExchangeConsent) ApplyConsent(_ *transport.Session, division string, ac
 		return
 	}
 	rt.Exchanges.Open(division, requester.Name, actor.Name)
-	// An exchange takes the interaction state (ExchangeMgr_CloseSession
-	// 48078C writes it back to 0): neither side's warehouse survives it.
+	// An exchange takes the interaction state (closing the session
+	// writes it back to 0): neither side's warehouse survives it.
 	rt.endStorageInteraction(division, requester.Name)
 	rt.endStorageInteraction(division, actor.Name)
 	answer(0, wire.EncodeExchangeGid(enterworld.ObjectIDForCharacter(actor))...)
@@ -227,10 +269,15 @@ func (rt *Runtime) applyExchangeMove(division string, c *enterworld.Character, r
 		}
 		frame = wire.EncodeExchangeTakeResult(request.SourceSlot)
 	case wire.MoveTypeExchangeGold:
-		if uint64(request.GoldAmount) > goldOf(snapshot) {
+		// The native table holds a u32; only the port's wide form, on a
+		// SRO_WIDE_TRADE_GOLD shard, carries more (#4264).
+		if request.GoldAmount > math.MaxUint32 && !rt.WideTradeGold {
+			return failureResult(wire.ErrCodeInvalidRequest)
+		}
+		if request.GoldAmount > goldOf(snapshot) {
 			return failureResult(wire.ErrCodeNotEnoughGold)
 		}
-		if err := rt.Exchanges.SetGold(division, c.Name, uint64(request.GoldAmount)); err != nil {
+		if err := rt.Exchanges.SetGold(division, c.Name, request.GoldAmount); err != nil {
 			return failureResult(exchangeMoveCode(err))
 		}
 		_, partner, _ := rt.Exchanges.Snapshot(division, c.Name)
@@ -261,17 +308,93 @@ func (rt *Runtime) exchangeOfferable(c *enterworld.Character, slot uint8) (inven
 	if !ok {
 		return inventory.Item{}, wire.ErrCodeInvalidRequest
 	}
+	// Tradeable below still owns the judgment; the door only names
+	// the refusal, and a summoned pet's item carries its own native
+	// refusal rather than the generic cannot-trade byte (#4490
+	// U18-01).
 	if item.Summon != nil && item.Summon.Summoned {
-		return inventory.Item{}, wire.ExchangeErrCannotTrade
+		return inventory.Item{}, wire.ExchangeErrSummonedPet
 	}
-	ref, ok := rt.deps.ItemReferences().ItemRefByCodename(item.Codename)
-	if !ok || ref == nil {
-		return inventory.Item{}, wire.ExchangeErrCannotTrade
-	}
-	if value, present := ref.NativeFields.Lookup("canTrade"); !present || value < 1 {
+	if !rt.Tradeable(item.Codename, item.ForgeBound, item.EarnedBought, item.Summon) {
 		return inventory.Item{}, wire.ExchangeErrCannotTrade
 	}
 	return item, 0
+}
+
+/*
+================
+Tradeable
+
+Whether an item may pass to another player: the exchange's rule, which
+the stall offers through and the market (game/market) applies to a
+listing too - the one owner of the decision. RefObjCommon CanTrade
+(token 16) must be set, a summoned pet stays with its owner, a pet
+carrying a bound row stays too, and two port-only seals refuse
+whatever the reference says.
+
+Port-only (#4133): an Item Mall item paid for wholly with earned Silk
+carries its tradability on the instance (earnedBought), because every
+shipped mall row is record-bound - the row alone can never admit it.
+The seal is read first, so a bound instance (a granted-Silk buy, the
+rule off at delivery) refuses whatever the mark says.
+================
+*/
+func (rt *Runtime) Tradeable(codename string, forgeBound bool, earnedBought bool, summon *domain.CharacterCOS) bool {
+	// Port-only (forge.go, issue #1980): a bound forged item never
+	// reaches the table, however tradeable its row is.
+	if forgeBound {
+		return false
+	}
+	if summon != nil && summon.Summoned {
+		return false
+	}
+	// Port-only (#4491; the guild warehouse's rule in #4479): a pet
+	// changes hands with everything it carries, so it passes only when
+	// every carried row would pass on its own - a forged-bound row, a
+	// record-bound mall row (#4217) and a sealed helmet alike. The
+	// summoned refusal above leaves only the dormant record to judge,
+	// and it is the record every door holds: the table and the stall
+	// read the bag row, the market reads the stored row.
+	if summon != nil && !rt.carriedRowsTradeable(summon.Container) {
+		return false
+	}
+	items := rt.deps.ItemReferences()
+	if items == nil {
+		return false
+	}
+	ref, ok := items.ItemRefByCodename(codename)
+	if !ok || ref == nil {
+		return false
+	}
+	if !earnedBought {
+		if value, present := ref.NativeFields.Lookup("canTrade"); !present || value < 1 {
+			return false
+		}
+	}
+	// Port-only, not native (halloween.go): a sealed event helmet never
+	// reaches the table either, however tradeable its row is.
+	return !rt.HalloweenHelmetSeal.Sealed(codename)
+}
+
+/*
+================
+carriedRowsTradeable
+
+Whether every row a pet carries would pass Tradeable on its own. The
+one trade judgment applies to the load too, so no door keeps a second
+list of what may not change hands.
+================
+*/
+func (rt *Runtime) carriedRowsTradeable(container *domain.COSContainer) bool {
+	if container == nil {
+		return true
+	}
+	for _, held := range container.Rows {
+		if !rt.Tradeable(held.Codename, held.ForgeBound, held.EarnedBought, held.Summon) {
+			return false
+		}
+	}
+	return true
 }
 
 /*
@@ -475,6 +598,9 @@ func (rt *Runtime) commitExchange(division string, c *enterworld.Character) {
 		partner.MissionInventory = rowsFromInvItems(theirs.Items())
 		setGold(c, goldOf(c)-own.Gold+partnerSide.Gold)
 		setGold(partner, goldOf(partner)-partnerSide.Gold+own.Gold)
+		// The committed branch only: the trade's two records join this
+		// door's transaction (tradehistory.go).
+		rt.noteTrades(exchangeTradeRecords(division, c, partner, own, partnerSide))
 		return true
 	})
 	if !committed {

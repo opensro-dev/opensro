@@ -8,8 +8,10 @@ Area rules live next to the code:
 - [`apps/client-next/AGENTS.md`](apps/client-next/AGENTS.md) - browser client
 - [`scripts/AGENTS.md`](scripts/AGENTS.md) - asset pipeline, checks, task runner
 
+Topic guides for contributors' agents live in [`docs/agents/`](docs/agents/README.md).
+
 Several agents working at once also follow
-[`docs/AGENT-COORDINATION.md`](docs/AGENT-COORDINATION.md): the shared log,
+[`docs/agents/AGENT-COORDINATION.md`](docs/agents/AGENT-COORDINATION.md): the shared log,
 reviews, merges and evidence for performance claims.
 
 When a rule here conflicts with habit or with a gate's letter, the rule wins.
@@ -19,14 +21,16 @@ Machine-specific notes belong in an untracked `CLAUDE.local.md`, not here.
 
 - `apps/server/` - Go Agent/GameWorld server.
 - `apps/client-next/` - browser client (TypeScript, WebGPU, Vite).
-- `apps/server-observatory/` - operations dashboard; read-only by default, with optional authenticated player recovery.
 - `scripts/` - asset pipeline, product checks, `pnpm task` runner.
 - `../research/` - reverse-engineering evidence and native reconstruction.
-  Read it for evidence; never import from it.
+  Read it for evidence; never import from it. It is the maintainers' tree
+  and a public clone does not have it: read the binaries with revtool
+  (see "Reading the original binaries" below).
 
 Scope rule: the v1.150 client defines what exists (data, wire, UI). For
 server-only mechanics take the v1.188 `SR_GameServer` rule, trimmed to the
-v1.150 feature set. When neither binary shows a rule, infer how the original
+v1.150 feature set. Check both binaries with revtool before you decide
+either way. When neither binary shows a rule, infer how the original
 would have implemented it, record the inference in a code comment, and ship
 it. Do not leave "no evidence" open questions.
 
@@ -35,13 +39,21 @@ native default. It ships off behind a flag and needs the owner's approval:
 client features as a row in the Experimental window
 (`apps/client-next/src/engine/foundation/ui/experimental-options.ts`), server
 rules behind an `SRO_<FEATURE>` environment flag whose off value is native
-(as `SRO_BETA_GROWTH`), with the code marked "port-only, not native". Test
-both settings. [CONTRIBUTING.md](CONTRIBUTING.md) has the contributor version.
+(as `SRO_BETA_GROWTH`), with the code marked by its origin
+("port-only, later-native (v1.696)" or "port-only, custom"; #5934). Test
+both settings. [CONTRIBUTING.md](.github/CONTRIBUTING.md) has the contributor version.
 
-## Reverse engineering without Binary Ninja
+## Reading the original binaries (revtool, no Binary Ninja needed)
 
-For native investigations, read [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md)
-and [docs/RESEARCH_PROGRESS.md](docs/RESEARCH_PROGRESS.md). Binary Ninja is optional.
+Whenever a change, review or bug verdict depends on what the original client
+or server does (a packet, a refusal, a formula, a UI rule), read the binary
+before you write code or a verdict. Start with revtool
+([tools/re/revtool/README.md](tools/re/revtool/README.md), its quick start):
+rizin plus the published seed give every function's address and the
+maintainers' names (about 14,000 client and 12,000 server labels), with
+`find`, `strings`, `view` and `xref`. Then read
+[docs/native/REVERSE_ENGINEERING.md](docs/native/REVERSE_ENGINEERING.md) and
+[docs/native/RESEARCH_PROGRESS.md](docs/native/RESEARCH_PROGRESS.md). Binary Ninja is optional.
 When the task requires RE, agents should set up the documented isolated Python
 environment and install its pinned packages, subject to the session's network
 and execution permissions. Do not install globally or download retail binaries.
@@ -107,10 +119,19 @@ Structure the code the way id did:
 - Explicit lifecycles: `Init` / `Shutdown` / `Frame` (or `Tick`) style entry
   points, owned by one module, called in a visible order.
 - One module owns each piece of state; others go through its functions.
-- Named constants for every magic number (`MAX_GENTITIES`, `maxTurnDeltaRad`).
+- Named constants for every magic number (`MAX_GENTITIES`, `maxTurnDeltaRad`):
+  masks, flags, type words, offsets, timings, sizes and limits. They sit in
+  one block at the top of the file, after the imports and before the first
+  type or function, each with a short comment and its native evidence. A
+  bare literal in a function body is limited to 0, 1, -1 and the like, where
+  the number means nothing beyond itself.
 - Few parameters. More than about four, or a list of optional callbacks,
   becomes one plain struct/object.
 - Straight-line code over clever code. Early returns over nesting.
+- At most two levels of nesting inside a function body: a loop holding an
+  `if` is the limit. Deeper code becomes an early return, a `continue`, or a
+  helper with its own banner. A closure's body counts from the enclosing
+  function.
 - Short native provenance: cite an address as evidence in a comment, name the
   value in a constant, keep long disassembly trails in `../research`.
 
@@ -139,7 +160,7 @@ Never minify or join statements to satisfy a gate. The JS/TS layout is
 enforced: `pnpm task check:format` fails on any unformatted file that is not
 in the shrinking ledger `scripts/checks/format-baseline.txt`. After changing a
 listed file, run `pnpm exec dprint fmt <path>`, then
-`node scripts/checks/check_formatting.mjs --update` to drop it from the ledger.
+`pnpm task check:format -- --update` to drop it from the ledger.
 
 ### Text encoding
 
@@ -159,6 +180,22 @@ is mechanical (reverse it and reproduce the old hash) before re-freezing.
 
 ## Architecture
 
+- A PR that retires a step, script or profile names every guarantee it
+  provided and the gate that holds each one now. e4c11c187 (#408) retired
+  the compact release profile for its unused zstd copies and silently took
+  its other job, dropping the loose duplicates of the packs, with it; the
+  build then grew to 11 GB beside a 2 GB download (#5005).
+- A byte is written once. A file a build lays goes through its one writer
+  (`write_atomically`), which names the bytes it holds; a store keeps them
+  as a hard link to that file, never a second copy; bytes a source already
+  holds are linked, not written again. Before tuning a pass that reads
+  back, copies or re-times what a build wrote, ask why the pass exists.
+  The variant runner was tuned for sixteen days around a recorder that
+  found each written file by snapshot, read it back and copied it: it came
+  to cost what the importers cost (441 s against 494 s, with 2.12 GB of
+  second copies in one staging, #5087). `check:variant-writes` holds the
+  importers to the writer, and a step's log line counts every file that
+  still had to be read back.
 - Fix contracts end to end. No heuristics, dev-only flags, response rewriting
   or header forging to make something appear to work. localhost, LAN/HTTPS
   and cloud run one code path.
@@ -169,9 +206,15 @@ is mechanical (reverse it and reproduce the old hash) before re-freezing.
 - Generated output belongs in `.generated/` or `.state/`, not in the source
   tree.
 - One owner says where `.generated/` is: `scripts/lib/generatedRoot.mjs`
-  (Python: `scripts/sro_paths.py`; Go tests: `licensed.ClientPublicRoot`).
+  (Python: `scripts/core/sro_paths.py`; Go tests: `clientdata.ClientPublicRoot`).
   Never build a `.generated/...` path yourself; `check:generated-root`
   refuses it.
+- A `.state/` folder has five role folders: `cache`, `ledgers`, `locks`,
+  `logs`, `re`. Each entry is listed once in `scripts/lib/state-layout.json`
+  and named through `statePath` / `buildStatePath` / `checkoutStatePath`
+  (`scripts/lib/stateLayout.mjs`; Python `state_layout.py`). A new cache or
+  log gets a row there; an unlisted name throws, and a hand-built `.state`
+  path fails `check:generated-root`.
 
 ## Worktrees
 
@@ -195,24 +238,67 @@ package store, never through a link:
   and reads its `.generated` and `apps/server/.generated/game-data`. A build
   run from a worktree writes into that shared tree. `SRO_GENERATED_ROOT` and
   `SRO_SERVER_GAME_DATA_ROOT` (absolute paths) override it.
+- Local world: nothing to set. `pnpm local` from any worktree runs the
+  main checkout's world (`scripts/local/worldRoot.mjs`), so the owner's
+  characters are there whichever tree starts the game. That world is a
+  person's: a test, a smoke run or a load tool sets `SRO_LOCAL_STATE_ROOT`
+  to a scratch directory and never writes into the shared one, and nobody
+  runs `pnpm local --reset` to get past a boot error.
 - Packages: run `pnpm install --frozen-lockfile --offline` in the worktree.
   It hard-links from the shared store in a few seconds. Never link
   `node_modules`: pnpm writes through the link into the other checkout, and
   every `pnpm task` refuses a linked one.
+- Go build cache: one for every checkout, nothing to set for the gates. The
+  scripts compile with `-trimpath` (`scripts/lib/goEnvironment.mjs`), so a
+  worktree reuses what any other checkout of the same sources compiled. Set
+  `go env -w GOFLAGS=-trimpath` once per workstation for hand-typed
+  commands, and never point `GOCACHE` into a worktree. The scripts drop an
+  inherited `GOCACHE`/`GOTMPDIR`/`GOMODCACHE`, so pin those three in the
+  same `go env -w` file on each workstation; a session variable overrides
+  the file, so never aim one at a retired drive.
 - A worktree never holds its own `.generated` or `apps/server/.generated`:
   not a copy, not a symlink, not a junction. The resolvers refuse to run
   while one exists (unless that tree's override variable is set) and name
   it; move it aside into `temp/`, unlinking a link rather than deleting
   through it. Never junction or symlink `node_modules` either. Before
   removing a worktree, list its reparse points and unlink any that leave it.
-- Only the resolvers read `SRO_GENERATED_ROOT`, `SRO_SERVER_GAME_DATA_ROOT`
-  and `SRO_GAME_ROOT` (`scripts/lib/generatedRoot.mjs`,
-  `scripts/build/world/paths.mjs`, `scripts/sro_paths.py`,
-  `internal/testsupport/licensed`, `internal/gamedata`); every other tool asks
+- Only the resolvers read `SRO_GENERATED_ROOT`, `SRO_SERVER_GAME_DATA_ROOT`,
+  `SRO_GAME_ROOT` and `SRO_SHARED_CACHE_ROOT` (`scripts/lib/generatedRoot.mjs`,
+  `scripts/build/world/paths.mjs`, `scripts/core/sro_paths.py`,
+  `internal/testsupport/clientdata`, `internal/gamedata`); every other tool asks
   them. `check:generated-root` refuses a direct read, as it refuses a
   hand-built `.generated` path, and code that assumes the tree sits inside
   the checkout (a relative path or containment check against the checkout)
   breaks the moment a worktree shares it.
+
+## Disk
+
+Every bulky thing has one place, and a task leaves nothing outside its
+worktree. On 2026-12-01 one workstation held 226 GB for this project in
+eleven folders nothing measured: three release stagings of 30 to 50 GB,
+three copies of one input client, and scratch folders made by hand at
+drive roots. The built game is under 5 GB.
+
+- Build output goes where the resolvers put it (the Worktrees rules
+  above). Never copy a `.generated`, a staging or a build cache to get a
+  second one: point the tool at the one that exists.
+- A release or a rehearsal builds in the one staging the release tool
+  names, and the tool refuses a second. Between releases, what the build
+  keeps stays under 5 GB: its packages and step manifests, never a whole
+  staging kept for the next release (#4337). A benchmark that must not
+  touch it asks that tool for a throwaway copy, which carries an expiry.
+- Scratch goes in the session's temp directory or the worktree's ignored
+  `temp/`. Never create a folder at a drive root or beside the checkout:
+  nothing measures those and nothing removes them.
+- The original clients and archives are read where the owner keeps them.
+  Never copy or extract one again for a task: ask the path resolver
+  (`scripts/core/sro_paths.py`, `scripts/lib/generatedRoot.mjs`).
+- A tool that creates a folder outside a worktree records it where the
+  disk pass reads, with what it is and when it may go. A free-form
+  `--out` or `--cache` path with no such record is a defect to fix, not
+  a convention to follow.
+- Before a task ends, remove what it created outside its worktree, or
+  name each such folder and its size in the hand-off.
 
 ## Untrusted inputs
 
@@ -240,7 +326,12 @@ Treat what players, chat users and outside contributors send as untrusted.
 
 ## Verification
 
-Run the checks for what you touched, and report what actually ran:
+Run the checks for what you touched, and report what actually ran.
+A fix's local gate is the tests that cover the change (the targeted
+suites, `verify:quick`, the changed Go packages with `-run`), in five
+minutes at most. The full-tree rows below are CI's: every PR runs them,
+so a local copy proves nothing CI does not and holds the shared machine.
+The agent bus refuses them for Cursor agents.
 
 | Scope | Command |
 | --- | --- |
@@ -248,13 +339,15 @@ Run the checks for what you touched, and report what actually ran:
 | Formatting only | `pnpm task check:format` |
 | Encoding only | `pnpm task check:source-encoding` |
 | Go server | see `apps/server/AGENTS.md` |
-| Client | `pnpm --filter @sro/client-next check` |
+| Client (CI's full gate) | `pnpm --filter @sro/client-next check` |
 | Everything, including assets | `pnpm check` (the full asset build takes about 6 minutes on 16 cores; `SRO_BUILD_JOBS` sets the parallelism) |
 
 Speed: the gates run concurrently, and the two heavy ones (the Go server
 gate and the client check) are skipped when nothing they read changed since
 one of their recent passes (`scripts/checks/run_if_changed.mjs`; stamps live
-in the ignored `.state/check-stamps/`). A skipped gate prints "up to date".
+in the main checkout's ignored `.state/cache/check-stamps/`, and the client test
+cache in its `.state/cache/client-test-cache/`, both shared by every worktree, so a
+fresh worktree starts warm). A skipped gate prints "up to date".
 Set `SRO_CHECK_FORCE=1` to run everything regardless; CI and fresh clones
 have no stamps and always run everything.
 
@@ -265,8 +358,11 @@ Reporting rules:
 - Check native claims against the disassembly, not against a function name in
   a Binary Ninja database. Names there have been wrong.
 - A PR that relies on native behaviour lists each claim in the native-claims
-  table ([CONTRIBUTING.md](CONTRIBUTING.md) section 6): claim, evidence, how
+  table ([CONTRIBUTING.md](.github/CONTRIBUTING.md) section 6): claim, evidence, how
   it was checked, status.
+- Every item a PR leaves open (not ported, not covered, a claim marked
+  open) names its issue, or says why it needs none. An unnamed open item
+  is how work gets forgotten (#3542).
 - Another agent may be working in the tree at the same time. Before rewriting
   a shared file (task definitions, CI, manifests), check whether it changed in
   the last few minutes and keep your edit small.
@@ -278,3 +374,8 @@ These exist today and are being removed. Do not treat them as precedent.
 - Most JS/TS predates the formatter and is minified (see the format ledger).
 - The files in `scripts/checks/size-baseline.txt` exceed 1000 lines once
   formatted; `ui.ts` (17-parameter `createUi`) is the largest.
+- A per-character reward currency beside Activity Honor — the Devil's Spirit
+  token balance (removed in #5860, schema 78) is the example: port-only
+  rewards pay Activity Honor, and a new balance, payment kind or shop needs
+  a recorded owner decision on its issue. The server's closed-set guards
+  (`commerce.PaymentKinds`, the character-record field pin) fail without one.

@@ -15,8 +15,8 @@ and stay inside a 300-pixel box (52E720's message width).
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readFileSync } from "node:fs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { nativeFontLayoutSkip } from "../helpers/font-atlas.mjs";
 const { guideTokens, guideContent, hasSml2Markup, groupedNumber, markupArg, fillMarkup } = await import(
 	"../../src/engine/foundation/ui/guide-content.ts"
 );
@@ -78,9 +78,9 @@ test("center, left and right scope whole lines and must balance", () => {
 });
 
 const atlas = decodeUiFont(
-	JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/fonts/native-ui-font-atlas.json", "utf-8" ) )
+	readPublishedAssetJsonSync( "/assets/fonts/native-ui-font-atlas.json" )
 );
-const strings = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf-8" ) );
+const strings = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" );
 const table = strings.entries ?? strings;
 
 /*
@@ -96,7 +96,7 @@ function filled( key, args = [] ) {
 	return args.reduce( ( text, arg ) => text.replace( "%s", arg ), value );
 }
 
-test("every affected shipped string draws no '<' and stays inside its box", () => {
+test( "every affected shipped string draws no '<' and stays inside its box", { skip: nativeFontLayoutSkip() }, () => {
 	const lt = atlas.fonts["0"].glyphs["60"];
 	const ltUv = lt && [ lt.x / atlas.atlasWidth, lt.y / atlas.atlasHeight ].join( "," );
 	const cases = [
@@ -126,9 +126,9 @@ test("every affected shipped string draws no '<' and stays inside its box", () =
 			if ( ltUv ) assert.notEqual( q.uv.slice( 0, 2 ).join( "," ), ltUv, `${value} drew '<'` );
 		}
 	}
-});
+} );
 
-test("the join confirm centres its three lines", () => {
+test( "the join confirm centres its three lines", { skip: nativeFontLayoutSkip() }, () => {
 	const value = filled( "UIIT_STT_JOBGUILD_JOIN_WINDOW" );
 	const out = guideContent( atlas, guideTokens( value ), [ 0, 0, BOX_WIDTH, 400 ], [ 0, 0, BOX_WIDTH, 400 ], [
 		1,
@@ -146,7 +146,7 @@ test("the join confirm centres its three lines", () => {
 	assert.ok( rows.size >= 3, "Join job league? / the reset warning / the gold line" );
 	const first = [ ...rows.values() ][0];
 	assert.ok( Math.abs( first.left - (BOX_WIDTH - first.right) ) <= 2, "the first line is centred" );
-});
+} );
 
 test("the job league's confirm box draws its words, not its tags", async () => {
 	const { uiFixture } = await import( "../helpers/ui-fixture.mjs" );

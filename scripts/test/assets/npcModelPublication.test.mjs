@@ -1,20 +1,46 @@
-import { CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs";
+/*
+===========================================================================
+
+npcModelPublication.test.mjs - the NPC catalogue names only published files
+
+Every model and material variant the NPC catalogue names, and the few
+files the client requests by literal path, must be served by exactly one
+row of the pack index: a member, or an alias of a member (two soldiers
+with one model share its bytes, assetPackAliases.mjs).
+
+===========================================================================
+*/
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { readPublishedAssetJson } from "../../lib/publishedAsset.mjs";
+import { resolveIndexRows } from "../../build/assetPackAliases.mjs";
+import { readPackManifestSync, readPublishedAssetJson } from "../../lib/publishedAsset.mjs";
 import { npcManifestModels } from "../../build/shared/npcManifest.mjs";
+
+/*
+================
+servingRows
+
+The member rows that serve each path of an index, by lower-case path:
+one per asset row at the path and one per alias row at it, so a path
+served twice (two owners) shows as two.
+================
+*/
+function servingRows( index ) {
+	const members = resolveIndexRows( index );
+	const rows = new Map();
+	const serve = ( publicPath, member ) => {
+		const key = publicPath.toLowerCase();
+		rows.set( key, [ ...(rows.get( key ) ?? []), member ] );
+	};
+	for ( const asset of index.assets ) serve( asset.path, asset );
+	for ( const alias of index.aliases ?? [] ) serve( alias.path, members.get( alias.of.toLowerCase() ) );
+	return rows;
+}
 
 test("every NPC model and authored material variant has exactly one published pack owner", async () => {
 	const catalog = await readPublishedAssetJson( "/assets/npc/manifest.json" );
-	const index = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/packs/manifest.json", "utf8" ) );
-	const owners = new Map();
-	for ( const entry of index.assets ) {
-		const key = entry.path.toLowerCase();
-		const rows = owners.get( key ) ?? [];
-		rows.push( entry );
-		owners.set( key, rows );
-	}
+	const index = readPackManifestSync();
+	const owners = servingRows( index );
 	const packs = new Set( index.groups.flatMap( group => group.packs.map( pack => pack.path ) ) );
 	const failures = [];
 	for ( const [model, row] of Object.entries( npcManifestModels( catalog ) ) ) {
@@ -30,7 +56,7 @@ test("every NPC model and authored material variant has exactly one published pa
 });
 
 test("quick status fills and the directly requested alarm sound are published", async () => {
-	const index = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/packs/manifest.json", "utf8" ) );
+	const served = servingRows( readPackManifestSync() );
 	for (
 		const file of [
 			"/assets/images/Media_extracted/interface/ifcommon/quick_hp.png",
@@ -38,6 +64,6 @@ test("quick status fills and the directly requested alarm sound are published", 
 			"/assets/audio/sfx/prim/snd/ui/alarm_sound.wav"
 		]
 	) {
-		assert.equal( index.assets.filter( row => row.path === file ).length, 1, file );
+		assert.equal( (served.get( file.toLowerCase() ) ?? []).length, 1, file );
 	}
 });

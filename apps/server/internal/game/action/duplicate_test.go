@@ -16,6 +16,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/staff"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -40,7 +41,7 @@ func castDuplicate(rt *Runtime, c, target *enterworld.Character) OpResult {
 ==================
 TestDuplicateCopiesTheAllysLook
 
-4F0040 / 4F0320: the Rogue takes the ally's model, record byte and worn
+Natively the Rogue takes the ally's model, record byte and worn
 sword; observers get a player skin in 0x323A; the speeds stay the
 Rogue's own; the next skill cast (skc 2) ends it.
 ==================
@@ -53,12 +54,12 @@ func TestDuplicateCopiesTheAllysLook(t *testing.T) {
 		t.Fatalf("duplicate refused: %+v", result)
 	}
 	model := rt.deps.(*enterworld.Deps).CharacterModelRef(ally)
-	if c.TransformRefObjID != model || c.TransformShape != 3 || c.TransformEquipment[6] != ally.MissionInventory[0].RefObjID {
+	if c.TransformRefObjID != model || c.TransformShape != 3 || c.TransformEquipment == nil || c.TransformEquipment[6] != ally.MissionInventory[0].RefObjID {
 		t.Fatalf("block ref %d shape %d equipment %v", c.TransformRefObjID, c.TransformShape, c.TransformEquipment)
 	}
 	skin, ok := findFrame(result.Broadcast, wire.OpSkinChange)
 	want := wire.SkinChange{GID: enterworld.ObjectIDForCharacter(c), Skin: wire.TransformSkin{
-		RefObjID: model, Player: true, Shape: 3, Equipment: c.TransformEquipment}}.Encode()
+		RefObjID: model, Player: true, Shape: 3, Equipment: *c.TransformEquipment}}.Encode()
 	if !ok || !bytes.Equal(skin.Payload, want) {
 		t.Fatalf("skin frame %x, want %x", skin.Payload, want)
 	}
@@ -110,9 +111,56 @@ func TestSableDuplicateCopiesAnEnemyPlayer(t *testing.T) {
 
 /*
 ==================
+TestDuplicateLookIgnoresTheTargetsBagAndAvatar
+
+The target's copy is the equipment-band one (#1943): with the ally's bag
+stuffed and avatar rows present, the cast still takes exactly the worn
+slots 0..8 of the full record, and the band copy itself is measurably
+cheaper than the full one on the same stuffed holder.
+==================
+*/
+func TestDuplicateLookIgnoresTheTargetsBagAndAvatar(t *testing.T) {
+	rt, _, c, ally := duplicateFixture(t)
+	wantEquipment := [9]uint32{}
+	for _, row := range ally.MissionInventory {
+		if row.Slot < int64(len(wantEquipment)) {
+			wantEquipment[row.Slot] = row.RefObjID
+		}
+	}
+	for slot := int64(domain.EquipmentSlotEnd); slot <= 44; slot++ {
+		ally.MissionInventory = append(ally.MissionInventory, domain.InventoryRow{
+			Slot: slot, Codename: "ITEM_ETC:modeleffect" + string(rune('a'+slot-domain.EquipmentSlotEnd)),
+			RefObjID: uint32(9000 + slot),
+		})
+	}
+	ally.AvatarInventory = &domain.AvatarInventory{Rows: []domain.InventoryRow{
+		{Slot: 0, Codename: "ITEM_MALL_AVATAR_TEST", RefObjID: 9101, Plus: 4},
+	}}
+
+	view := rt.characterSnapshotEquipment(testDivision, ally)
+	if view == nil {
+		t.Fatal("no equipment-band copy of the ally")
+	}
+	assertNarrowCopy(t, "ally", view)
+	if got := testing.AllocsPerRun(20, func() { rt.characterSnapshotEquipment(testDivision, ally) }); got >=
+		testing.AllocsPerRun(20, func() { rt.characterSnapshot(testDivision, ally) }) {
+		t.Fatal("the equipment-band copy is not cheaper than the full copy on a stuffed holder")
+	}
+
+	result := castDuplicate(rt, c, ally)
+	if result.DiagnosticRefusal != "" || c.TransformMode != 2 {
+		t.Fatalf("duplicate refused on a stuffed target: %+v", result)
+	}
+	if c.TransformEquipment == nil || *c.TransformEquipment != wantEquipment {
+		t.Fatalf("look %v, want the worn slots of the full record %v", c.TransformEquipment, wantEquipment)
+	}
+}
+
+/*
+==================
 TestDuplicateRefusesSomePlayers
 
-58D1D3: above the level word, a GM, a murderer and a rider are refused.
+Natively a player above the level word, a GM, a murderer and a rider are refused.
 ==================
 */
 func TestDuplicateRefusesSomePlayers(t *testing.T) {
@@ -122,7 +170,7 @@ func TestDuplicateRefusesSomePlayers(t *testing.T) {
 		code  uint16
 	}{
 		{"above level 60", func(a *enterworld.Character) { level := int64(61); a.Level = &level }, 0x3035},
-		{"a GM", func(a *enterworld.Character) { a.GMPrivilege = true }, 0x3039},
+		{"a GM", func(a *enterworld.Character) { a.GMPrivilege, a.GMCapabilities = true, uint32(staff.All) }, 0x3039},
 		{"a murderer", func(a *enterworld.Character) { a.PK = &domain.PKRecord{Penalty: 1} }, 0x3039},
 		{"a rider", func(a *enterworld.Character) { a.ActiveCOS = &enterworld.CharacterCOS{Summoned: true, Mounted: true} }, 0x3039},
 	} {

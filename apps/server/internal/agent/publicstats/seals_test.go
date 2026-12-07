@@ -193,9 +193,9 @@ func TestSealBoardReadsTheRealCounter(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = counter.Close() }()
-	counter.NoteSealDrop(1, sealboard.TierSun, sealNow)
-	counter.NoteSealDrop(1, sealboard.TierSun, sealNow)
-	counter.NoteSealDrop(1, sealboard.TierStar, sealNow)
+	counter.NoteSealDrop(1, 9, sealboard.TierSun, false, sealNow)
+	counter.NoteSealDrop(1, 9, sealboard.TierSun, false, sealNow)
+	counter.NoteSealDrop(1, 9, sealboard.TierStar, false, sealNow)
 	chars, _ := sealFixture()
 	service := New(Sources{
 		Characters:        func() []*domain.Character { return chars },

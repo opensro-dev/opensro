@@ -105,6 +105,24 @@ func (m *memoryFortressStore) SaveFortressStructure(string, domain.FortressStruc
 
 /*
 ================
+FortressSiegeObjects
+================
+*/
+func (m *memoryFortressStore) FortressSiegeObjects(string) ([]domain.FortressSiegeObjectRecord, error) {
+	return nil, nil
+}
+
+/*
+================
+SaveFortressSiegeObject
+================
+*/
+func (m *memoryFortressStore) SaveFortressSiegeObject(string, domain.FortressSiegeObjectRecord, bool) error {
+	return nil
+}
+
+/*
+================
 TestFortressRowsSurviveARestart
 
 Restore brings back an occupation and the war's requests; requests and
@@ -144,8 +162,27 @@ func TestFortressRowsSurviveARestart(t *testing.T) {
 	if !reflect.DeepEqual(store.records[1], domain.FortressRecord{FortressID: 1, GuildID: 9}) || len(store.requests) != 0 {
 		t.Fatalf("war end saved %+v with requests %+v", store.records[1], store.requests)
 	}
-	stranger := &memoryFortressStore{records: map[uint32]domain.FortressRecord{4: {FortressID: 4}}}
-	if err := New([]Catalog{{ID: 1}}).Restore("a", stranger); err == nil {
-		t.Fatal("a stored fortress the shard does not serve was accepted")
+	// A stored fortress the catalogue does not list (its import was
+	// switched off at build time, #5940) is parked, not refused: its rows
+	// stay in the store untouched and the boot log can name it.
+	held := domain.FortressRecord{FortressID: 4, GuildID: 31, TaxRate: 5, TaxGold: 700}
+	stranger := &memoryFortressStore{
+		records:  map[uint32]domain.FortressRecord{1: {FortressID: 1}, 4: held},
+		requests: map[int64]domain.FortressRequestRecord{32: {FortressID: 4, GuildID: 32, Kind: uint8(RequestAttack)}},
+	}
+	served := New([]Catalog{{ID: 1}})
+	if err := served.Restore("a", stranger); err != nil {
+		t.Fatalf("a stored fortress missing from the catalogue stopped the restore: %v", err)
+	}
+	if got := served.Unserved(); !reflect.DeepEqual(got, []uint32{4}) {
+		t.Fatalf("unserved fortresses = %v, want [4]", got)
+	}
+	if _, ok := served.Get("a", 4); ok {
+		t.Fatal("an unlisted fortress was served")
+	}
+	served.Capture("a", 1, 9, 0)
+	served.FinishWar("a", 1)
+	if !reflect.DeepEqual(stranger.records[4], held) {
+		t.Fatalf("a save touched the parked fortress: %+v", stranger.records[4])
 	}
 }

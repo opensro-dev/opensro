@@ -14,7 +14,7 @@ column (the LAST .bsr field of the row; equipment rows carry the
 world/equip .bsr right before it). Gold heaps are the drop_ch_money_*
 tiers, equipment shares drop_ch_equip, etc items drop_ch_bag - so the
 whole itemdata resolves to a few dozen distinct models. All are baked;
-files missing from Data_extracted are skipped loudly.
+files missing from the game tree's Data archive are skipped loudly.
 
 The idle clip (stateId-0, the model's single .ban - coin shimmer etc.) is
 exported as the "stand" glTF animation, matching the native
@@ -25,20 +25,17 @@ Output:
 .generated/client-public/assets/itemdrop/manifest.json
 (models keyed by "item/etc/drop_ch_bag.bsr"-style normalized paths)
 
-Textures: .ddj under res/item are converted by scripts/convert_images.py;
-reuse --skip-textures when they're in.
+Textures: each .ddj under res/item is read from its archive as the GLB
+is written (shared/nativeCharacterTextures.mjs).
 
 ===========================================================================
 */
 
 import { writeIntoPublicTreeSync } from "../shared/publicWrite.mjs";
-import fs from "node:fs";
 import path from "node:path";
 import { compileBsrVisualToGlb } from "./compileBsrVisual.mjs";
-import { dataAssetPath } from "../shared/jmxAssetIO.mjs";
-import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
-import { listTextDataShardNamesSync, readTextDataLinesSync, splitTextDataRow } from "../shared/textDataIo.mjs";
+import { dataAssetExists } from "../shared/jmxAssetIO.mjs";
+import { listGameTextDataShards, readGameTextDataLines, splitTextDataRow } from "../shared/textDataIo.mjs";
 
 export { assembleStaticBsrModel, compileBsrVisualToGlb } from "./compileBsrVisual.mjs";
 import {
@@ -47,11 +44,11 @@ import {
 	readPreviousResourceGlbPaths,
 	resourceGlbOutput
 } from "./resourceGlbOutput.mjs";
-import { gameRoot, publicAssetsRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { publicAssetsRoot } from "../world/paths.mjs";
 import { PORT_PET_DROP_MODEL } from "../shared/portItemRows.mjs";
 import { createPetLootCollar, petLootDropModifiers } from "./petLootCollar.mjs";
 
-const textdataDir = retailTextdataRoot;
 const publicAssets = publicAssetsRoot;
 /*
 ================
@@ -63,10 +60,10 @@ Key = normalized game path ("item/etc/drop_ch_bag.bsr").
 ================
 */
 function collectDropModels() {
-	const files = listTextDataShardNamesSync( textdataDir, /^itemdata.*\.txt$/i );
+	const files = listGameTextDataShards( TEXTDATA_FOLDER, /^itemdata.*\.txt$/i );
 	const models = new Set();
 	for ( const file of files ) {
-		for ( const line of readTextDataLinesSync( path.join( textdataDir, file ) ) ) {
+		for ( const line of readGameTextDataLines( `${TEXTDATA_FOLDER}/${file}` ) ) {
 			const cols = splitTextDataRow( line );
 			let drop = "";
 			for ( const col of cols ) {
@@ -88,10 +85,9 @@ function collectDropModels() {
 buildDropModelAssets
 ================
 */
-export async function buildDropModelAssets( { skipTextures = false } = {} ) {
+export async function buildDropModelAssets() {
 	// The .bmt sets and .ddj textures live under prim/mtrl/item (the res/item
 	// .bsr files are descriptors only).
-	if ( !skipTextures ) await convertTextureTrees( "itemdrop", [ "prim/mtrl/item" ] );
 
 	const dropModels = collectDropModels();
 	const manifestPath = path.join( publicAssets, "itemdrop", "manifest.json" );
@@ -122,9 +118,9 @@ export async function buildDropModelAssets( { skipTextures = false } = {} ) {
 			built += 1;
 			continue;
 		}
-		if ( !fs.existsSync( dataAssetPath( bsrPath ) ) ) {
+		if ( !dataAssetExists( bsrPath ) ) {
 			absent += 1;
-			console.warn( `[itemdrop] SKIP ${gamePath} (not in Data_extracted)` );
+			console.warn( `[itemdrop] SKIP ${gamePath} (not in the game tree)` );
 			continue;
 		}
 		const { publicPath, diskPath } = output;
@@ -196,8 +192,4 @@ export async function buildDropModelAssets( { skipTextures = false } = {} ) {
 		removed: removed.length,
 		manifestPath
 	};
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	await buildDropModelAssets( { skipTextures: process.argv.includes( "--skip-textures" ) } );
 }

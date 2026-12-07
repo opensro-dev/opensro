@@ -14,7 +14,10 @@ beta rate, and with beta growth off nothing here applies.
 Families, in the planner's terms (action.planMonsterKillLoot):
 
   - equipment: the ordinary equipment roll of each pass
-  - assigned:  the monster's own assigned rewards (one round per rate)
+  - assigned:  the monster's own assigned rewards (one round per rate),
+    except the Forgotten World's Collection Book talismans, which keep
+    their one roll at BetaTalismanFactor times its chance
+    (loot.AssignedRound)
   - potion, cure, scroll, elixir, ammo, stone, tablet: the seven
     consumable categories (loot.ConsumableFamilies), where ammo is arrows
     or bolts and stone is magic or attribute stones

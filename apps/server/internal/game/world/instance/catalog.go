@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"opensro.online/server/internal/game/world/battlearena"
 )
 
 type DefinitionID uint16
@@ -48,6 +50,14 @@ var siegeWorldCodes = map[string]bool{
 	"INS_FORT_SK": true, "INS_FORT_BJ": true, "INS_FORT_HM": true, "INS_FORT_ER": true,
 }
 
+// battleArenaWorldCodes are the RefGameWorld codenames the world manager
+// builds as battle arena worlds beside the Battle Arena's own Score and
+// Flag worlds (battlearena.Worlds, Definition.BattleArena): the later
+// server's Styria Clash row, which the port-only Styria Clash registers.
+var battleArenaWorldCodes = map[string]bool{
+	"INS_ARENA_JOB_WAR": true,
+}
+
 /*
 ================
 Definition.Siege
@@ -57,6 +67,24 @@ which sends a teleport through the fortress entry rules.
 ================
 */
 func (d Definition) Siege() bool { return siegeWorldCodes[d.CodeName] }
+
+/*
+================
+Definition.BattleArena
+
+A battle arena world: the class whose world-manager slot 30 (+0x78)
+answers 1, which keeps return scrolls out of a running match. The
+Battle Arena's Score and Flag worlds (#3910) are the same class, so a
+row battlearena.Worlds names under its own id answers too.
+================
+*/
+func (d Definition) BattleArena() bool {
+	if battleArenaWorldCodes[d.CodeName] {
+		return true
+	}
+	world, ok := battlearena.WorldByID(uint16(d.ID))
+	return ok && world.CodeName == d.CodeName
+}
 
 /*
 ================

@@ -17,6 +17,7 @@ const experimentalModule = await import(
 	"../../src/engine/foundation/ui/experimental-options.ts"
 );
 const {
+	browserDisplayClass,
 	experimentalGameplay,
 	experimentalOptions,
 	experimentalVideo,
@@ -26,103 +27,14 @@ const {
 	sceneRenderScale,
 	uiScaleFactor
 } = experimentalModule;
-const { createExperimentalHud, EXPERIMENTAL_TABS } = await import(
+const { createExperimentalHud, experimentalTabs } = await import(
 	"../../src/engine/runtime/ui/hud/experimental-hud.ts"
 );
+const { experimentalRows, EXPERIMENTAL_TABS } = await import(
+	"../../src/engine/foundation/ui/experimental-tabs.ts"
+);
 
-const OFF = Object.freeze( {
-	renderScale: 100,
-	// On by default (owner 2026-10-27, #1806): a phone caps the scene's pixels;
-	// every other display draws at full resolution.
-	phoneRenderCap: true,
-	// Native 1:1 interface size.
-	uiScale: 100,
-	chatTimestamps: false,
-	safeLoadingScreen: false,
-	monsterGuide: false,
-	developerDiagnostics: false,
-	postProcessing: false,
-	anisotropicFiltering: false,
-	heightFog: false,
-	dynamicSun: false,
-	floatBloom: false,
-	hdrToneMap: false,
-	sunShadow: false,
-	perPixelLighting: false,
-	// On by default (owner 2026-10-25): a press walks at once and stops
-	// where the server casts.
-	predictedRunUp: true,
-	// On by default (owner 2026-10-15): the camera eases its height and release.
-	smoothCamera: true,
-	// On by default (owner 2026-10-17): +8 and higher weapons and shields wear enchant sparks.
-	enchantSparks: true,
-	// On by default (owner 2026-10-14); it changes only devices without BC.
-	compressedTextures: true,
-	// On by default (owner 2026-10-14): near effects outrank far characters.
-	sharedActorRoom: true,
-	// On by default (owner 2026-10-25): the own walk is stepped on the main thread.
-	mainThreadOwnWalk: true,
-	// On by default (owner 2026-10-15): a disabled tab is dimmed.
-	greyDisabledTabs: true,
-	// On by default (owner 2026-10-15): the shard's job-kill notices show.
-	jobKillNotices: true,
-	// On by default (owner 2026-10-15): the shard's drop and plus notices show.
-	dropPlusNotices: true,
-	// On by default (owner 2026-10-19): the shard's +7 notices show.
-	plusSevenNotices: true,
-	// On by default: the shard's item break notices show (#1738).
-	breakNotices: true,
-	// Off by default: each player opts in to the unique damage ranking.
-	uniqueDamageRank: false,
-	// Off by default: V hides only monsters and players, as the original does.
-	vHidesCompanions: false,
-	// On by default (port-only, not native): hides characters in dungeon blocks the active block does not draw.
-	dungeonCharacterPvs: true,
-	// On by default (owner 2026-10-15): labels and lists stay inside their window.
-	fitWindowLabels: true,
-	// On by default (owner 2026-10-15): a drop on a bag tab moves the item there.
-	dropOnBagTab: true,
-	// On by default (owner 2026-10-24): click shortcuts stage into an exchange.
-	exchangeClickShortcuts: true,
-	// On by default (owner 2026-10-15): a notice's player and item are links.
-	noticeLinks: true,
-	// On by default (owner 2026-10-15): the notice banner shows for 5 s.
-	shortNotices: true,
-	attackPetTraining: false,
-	// On by default (owner 2026-10-15): Withdraw asks before a guild ban.
-	confirmGuildBan: true,
-	// Off by default: straight projectiles keep their launch-captured endpoint (8D8580).
-	homingProjectiles: false,
-	// Off by default: the automatic potion watches only the player (70C550).
-	transportAutoPotion: false,
-	// On by default (owner 2026-10-18, BUG-086): clicking CIFPetMiniInfo opens CIFCos;
-	// off restores the native no-op click (6B3760).
-	petClickOpensWindow: true,
-	// On by default (owner 2026-10-20): keep bit 0x80 enabled on 0xB4/0xB5 so the
-	// pet keeps picking up gold when full; off restores the native 0x0077DD61 disable.
-	smartPetPickup: true,
-	// Off by default (#841): the pickup pet proposes the native categories
-	// until the item filter is turned on.
-	petPickupFilter: false,
-	// The filter's kinds include everything unless one is explicitly off;
-	// they are read only while the filter itself is on.
-	petFilterGold: true,
-	petFilterEquipment: true,
-	petFilterAlchemy: true,
-	petFilterPotions: true,
-	petFilterOther: true,
-	// On by default (owner 2026-10-22, #1243): a touch tap keeps an item or skill tooltip up.
-	touchInspect: true,
-	// On by default (#1451 step 3): WebTransport is the
-	// default connect and the WebSocket the fallback; off is one setting.
-	webTransport: true,
-	// Off by default: the M window shows only the five native towns and 28 x 8 overview.
-	expandedWorldMap: false,
-	// Off by default (#840): the maps mark the tracked quest's targets only.
-	questTrackerMarkers: false,
-	// Off by default (#1640): only the native plate and no ground ring.
-	sunDropMarker: false
-} );
+import { OFF } from "../helpers/experimental-off.mjs";
 
 test("touch inspection defaults on and only an explicit false turns it off", () => {
 	for (
@@ -133,6 +45,20 @@ test("touch inspection defaults on and only an explicit false turns it off", () 
 	assert.equal( experimentalOptions( { touchInspect: false } ).touchInspect, false );
 });
 
+test("companion auto-potion defaults on; a saved record without the key keeps its other choices", () => {
+	for (
+		const value of [ undefined, null, {}, { transportAutoPotion: true }, { transportAutoPotion: "false" } ]
+	) {
+		assert.equal( experimentalOptions( value ).transportAutoPotion, true, JSON.stringify( value ) );
+	}
+	assert.equal( experimentalOptions( { transportAutoPotion: false } ).transportAutoPotion, false );
+	const saved = experimentalOptions( { chatTimestamps: true, skyDetail: true, shortNotices: false } );
+	assert.equal( saved.transportAutoPotion, true );
+	assert.equal( saved.chatTimestamps, true );
+	assert.equal( saved.skyDetail, true );
+	assert.equal( saved.shortNotices, false );
+});
+
 test("only an explicit boolean enables chat timestamps", () => {
 	for ( const value of [ undefined, null, [], {}, true, { chatTimestamps: "true" }, { chatTimestamps: 1 } ] ) {
 		assert.equal( experimentalOptions( value ).chatTimestamps, false );
@@ -140,76 +66,14 @@ test("only an explicit boolean enables chat timestamps", () => {
 	assert.equal( experimentalOptions( { chatTimestamps: true, developerDiagnostics: false } ).chatTimestamps, true );
 });
 
-test("safe loading defaults off and persists only after Confirm", () => {
-	for ( const value of [ undefined, null, {}, { safeLoadingScreen: "true" }, { safeLoadingScreen: 1 } ] ) {
-		assert.equal( experimentalOptions( value ).safeLoadingScreen, false );
+test("the player menu on click is off unless explicitly turned on (#3924)", () => {
+	for (
+		const value of [ undefined, null, {}, { playerMenuOnClick: "true" }, { playerMenuOnClick: 1 } ]
+	) {
+		assert.equal( experimentalOptions( value ).playerMenuOnClick, false, JSON.stringify( value ) );
 	}
-	assert.equal( experimentalOptions( { safeLoadingScreen: true } ).safeLoadingScreen, true );
-	const hud = createExperimentalHud();
-	hud.open();
-	hud.toggle( "safeLoadingScreen" );
-	assert.equal( hud.state().saved.safeLoadingScreen, false );
-	hud.open();
-	assert.equal( hud.state().draft.safeLoadingScreen, false, "closing discards the unconfirmed toggle" );
-	hud.toggle( "safeLoadingScreen" );
-	const saved = hud.confirm();
-	const restored = createExperimentalHud();
-	restored.restore( experimentalOptions( JSON.parse( JSON.stringify( saved ) ) ) );
-	assert.equal( restored.state().saved.safeLoadingScreen, true );
-	restored.reset();
-	assert.equal( restored.state().saved.safeLoadingScreen, true, "Default only changes the draft" );
-	assert.equal( restored.confirm().safeLoadingScreen, false );
-});
-
-test("experimental drafts require Confirm and Default only changes the draft", () => {
-	const hud = createExperimentalHud();
-	assert.equal( hud.state().saved.chatTimestamps, false );
-	hud.open();
-	hud.toggle( "chatTimestamps" );
-	assert.equal( hud.state().draft.chatTimestamps, true );
-	assert.equal( hud.state().saved.chatTimestamps, false );
-	hud.open();
-	assert.equal( hud.state().draft.chatTimestamps, false );
-	hud.toggle( "chatTimestamps" );
-	assert.deepEqual( hud.confirm(), { ...OFF, chatTimestamps: true } );
-	hud.reset();
-	assert.equal( hud.state().draft.chatTimestamps, false );
-	assert.equal( hud.state().saved.chatTimestamps, true );
-	hud.open();
-	assert.equal( hud.state().draft.chatTimestamps, true );
-	hud.reset();
-	assert.deepEqual( hud.confirm(), OFF );
-	hud.restore( { ...OFF, chatTimestamps: true } );
-	assert.deepEqual( hud.state(), {
-		saved: { ...OFF, chatTimestamps: true },
-		draft: { ...OFF, chatTimestamps: true },
-		tab: 0
-	} );
-});
-
-/*
-================
-Developer diagnostics opt-in
-================
-*/
-test("diagnostics default off and follow the same draft lifecycle", () => {
-	for ( const value of [ undefined, null, [], {}, { developerDiagnostics: "true" }, { developerDiagnostics: 1 } ] ) {
-		assert.equal( experimentalOptions( value ).developerDiagnostics, false );
-	}
-	const hud = createExperimentalHud();
-	hud.toggle( "developerDiagnostics" );
-	assert.equal( hud.state().draft.developerDiagnostics, true );
-	assert.equal( hud.state().saved.developerDiagnostics, false );
-	hud.open();
-	assert.equal( hud.state().draft.developerDiagnostics, false );
-	hud.toggle( "developerDiagnostics" );
-	assert.equal( hud.confirm().developerDiagnostics, true );
-	hud.reset();
-	assert.equal( hud.state().saved.developerDiagnostics, true );
-	hud.open();
-	assert.equal( hud.state().draft.developerDiagnostics, true );
-	hud.reset();
-	assert.equal( hud.confirm().developerDiagnostics, false );
+	assert.equal( experimentalOptions( { playerMenuOnClick: true } ).playerMenuOnClick, true );
+	assert.equal( experimentalOptions( { playerMenuOnClick: false } ).playerMenuOnClick, false );
 });
 
 /*
@@ -230,14 +94,16 @@ test("every video stage defaults off and only an explicit true enables it", () =
 		hdrToneMap: false,
 		sunShadow: false,
 		perPixelLighting: false,
+		msaa: false,
+		sceneFxaa: false,
+		ambientOcclusion: false,
+		skyDetail: false,
+		hideWeather: false,
 		// Smooth camera is on by default (owner 2026-10-15).
 		smoothCamera: true,
 		// Enchant sparks are on by default (owner 2026-10-17).
 		enchantSparks: true,
-		// The shared actor room is on by default (owner 2026-10-14).
-		sharedActorRoom: true,
-		vHidesCompanions: false,
-		dungeonCharacterPvs: true
+		vHidesCompanions: false
 	} );
 	for (
 		const key of [
@@ -248,7 +114,11 @@ test("every video stage defaults off and only an explicit true enables it", () =
 			"floatBloom",
 			"hdrToneMap",
 			"sunShadow",
-			"perPixelLighting"
+			"perPixelLighting",
+			"ambientOcclusion",
+			"msaa",
+			"sceneFxaa",
+			"hideWeather"
 		]
 	) {
 		assert.equal( experimentalOptions( { [key]: 1 } )[key], false );
@@ -256,82 +126,6 @@ test("every video stage defaults off and only an explicit true enables it", () =
 		assert.equal( experimentalOptions( { [key]: true } )[key], true );
 		assert.equal( experimentalVideo( experimentalOptions( { [key]: true } ) )[key], true );
 	}
-});
-
-test("a saved preference holding the retired relief and horizon rows loads cleanly and ignores them", () => {
-	// Both rows were removed at the owner's request (2026-10-11): a browser
-	// that saved them on still loads, the keys are dropped, and the other
-	// stages keep their saved values.
-	const saved = { terrainRelief: true, texturedHorizon: true, heightFog: true, renderScale: 75 };
-	const options = experimentalOptions( saved );
-	assert.deepEqual( options, { ...OFF, heightFog: true, renderScale: 75 } );
-	assert.equal( "terrainRelief" in options, false );
-	assert.equal( "texturedHorizon" in experimentalVideo( options ), false );
-	const ids = /** @type {string[]} */ (EXPERIMENTAL_TABS.flatMap( tab => tab.rows ).map( row => row.key ));
-	assert.ok( !ids.includes( "terrainRelief" ) && !ids.includes( "texturedHorizon" ) );
-});
-
-test("new environment preferences persist only on Confirm and Default remains a draft", () => {
-	for (
-		const key of /** @type {const} */ ([
-			"dynamicSun",
-			"floatBloom",
-			"hdrToneMap",
-			"sunShadow",
-			"perPixelLighting"
-		])
-	) {
-		const hud = createExperimentalHud();
-		hud.open();
-		hud.toggle( key );
-		assert.deepEqual( hud.state().saved, OFF );
-		const saved = hud.confirm();
-		assert.deepEqual( saved, { ...OFF, [key]: true } );
-		const restored = createExperimentalHud();
-		restored.restore( experimentalOptions( JSON.parse( JSON.stringify( saved ) ) ) );
-		restored.open();
-		assert.equal( restored.state().draft[key], true );
-		restored.reset();
-		assert.deepEqual( restored.state().draft, OFF );
-		assert.equal( restored.state().saved[key], true );
-		restored.open();
-		assert.equal( restored.state().draft[key], true, "Unconfirmed Default must be discarded" );
-		restored.reset();
-		assert.deepEqual( restored.confirm(), OFF );
-		restored.open();
-		assert.deepEqual( restored.state().draft, OFF );
-	}
-});
-
-/*
-================
-Tabs
-================
-*/
-test("the window's tabs cover every preference once and Open returns to Image", () => {
-	assert.deepEqual(
-		EXPERIMENTAL_TABS.map( tab => tab.title ),
-		[ "Image", "World", "Lighting", "Game", "Notices", "Other", "Pets", "Pickup" ]
-	);
-	// Lighting keeps the direct-light stages; render scale joins Image without
-	// changing the indices used to reopen the existing tabs.
-	assert.deepEqual(
-		EXPERIMENTAL_TABS[2].rows.map( row => row.key ),
-		[ "sunShadow", "perPixelLighting", "enchantSparks", "dungeonCharacterPvs" ]
-	);
-	for ( const tab of EXPERIMENTAL_TABS ) assert.ok( tab.rows.length <= 7, "At most seven rows a tab" );
-	const keys = EXPERIMENTAL_TABS.flatMap( tab => tab.rows.map( row => row.key ) ).sort();
-	// Every option has a row; the own-walk presenter has none (owner 2026-10-25).
-	assert.deepEqual( keys, Object.keys( OFF ).sort() );
-	const ids = EXPERIMENTAL_TABS.flatMap( tab => tab.rows.map( row => row.id ) );
-	assert.equal( new Set( ids ).size, ids.length );
-	const hud = createExperimentalHud();
-	hud.selectTab( 4 );
-	assert.equal( hud.state().tab, 4 );
-	hud.open();
-	assert.equal( hud.state().tab, 0 );
-	assert.throws( () => hud.selectTab( EXPERIMENTAL_TABS.length ) );
-	assert.throws( () => hud.selectTab( -1 ) );
 });
 
 /*
@@ -368,6 +162,31 @@ test("a phone is a coarse pointer on a short screen; touch laptops and tablets a
 	assert.equal( phoneDisplay( { coarsePointer: true, shortSide: 768 } ), false, "tablet" );
 	assert.equal( phoneDisplay( { coarsePointer: false, shortSide: 402 } ), false, "fine pointer" );
 	assert.equal( phoneDisplay( { coarsePointer: true, shortSide: 0 } ), false, "no screen reported" );
+});
+
+test("the browser display class reports the pointer, and a host without matchMedia reads as fine", () => {
+	// Node has no matchMedia: the missing query reads as a fine pointer, the
+	// same default the renderer used before the shared reader existed, so a
+	// test that wants touch stubs a coarse matchMedia (below).
+	// The stubs answer the one question the source asks (`.matches`).
+	assert.equal( browserDisplayClass().coarsePointer, false );
+	const media = globalThis.matchMedia, screen = globalThis.screen;
+	const stub = /** @param {boolean} matches */ ( matches ) => /** @type {typeof globalThis.matchMedia} */ (
+		/** @type {unknown} */ (() => ({ matches, media: "(pointer: coarse)" }))
+	);
+	try {
+		globalThis.matchMedia = stub( false );
+		globalThis.screen = /** @type {typeof globalThis.screen} */ ({ width: 1920, height: 1080 });
+		const fine = browserDisplayClass();
+		assert.deepEqual( fine, { coarsePointer: false, shortSide: 1080 } );
+		globalThis.matchMedia = stub( true );
+		globalThis.screen = /** @type {typeof globalThis.screen} */ ({ width: 854, height: 393 });
+		assert.deepEqual( browserDisplayClass(), { coarsePointer: true, shortSide: 393 } );
+	} finally {
+		globalThis.matchMedia = media;
+		globalThis.screen = screen;
+	}
+	assert.equal( browserDisplayClass().coarsePointer, false, "the stub is gone again" );
 });
 
 test("phone resolution defaults on and only an explicit false turns it off", () => {
@@ -535,11 +354,15 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		webTransport: true,
 		jobKillNotices: true,
 		dropPlusNotices: true,
-		plusSevenNotices: true,
 		breakNotices: true,
+		highlightEventNotices: true,
 		homingProjectiles: false,
-		smartPetPickup: true,
+		smallestAmmoStack: false,
+		predictedQueuedCast: false,
 		sunDropMarker: false,
+		warpArrivalSound: false,
+		christmasCarols: true,
+		sroMacro: true,
 		petPickupKinds: undefined
 	} );
 	for ( const value of [ 1, "true", null, {} ] ) {
@@ -552,14 +375,26 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		webTransport: true,
 		jobKillNotices: true,
 		dropPlusNotices: true,
-		plusSevenNotices: true,
 		breakNotices: true,
+		highlightEventNotices: true,
 		homingProjectiles: false,
-		smartPetPickup: true,
+		smallestAmmoStack: false,
+		predictedQueuedCast: false,
 		sunDropMarker: false,
+		warpArrivalSound: false,
+		christmasCarols: true,
+		sroMacro: true,
 		petPickupKinds: undefined
 	} );
 	assert.equal( "predictedRunUp" in experimentalVideo( on ), false );
+});
+
+test("dungeon floor footsteps stay off unless explicitly turned on", () => {
+	// #5802: port-only, so only an explicit true samples the dungeon grid.
+	for ( const value of [ undefined, 1, "true", null, {} ] ) {
+		assert.equal( experimentalOptions( { dungeonFootsteps: value } ).dungeonFootsteps, false );
+	}
+	assert.equal( experimentalOptions( { dungeonFootsteps: true } ).dungeonFootsteps, true );
 });
 
 test("the WebTransport connection defaults on and one setting turns it off", () => {
@@ -634,53 +469,160 @@ test("compressed textures are on unless explicitly false, and the stored reader 
 	assert.throws( () => storedExperimentalOptions( { getItem: () => "{" } ) );
 });
 
-test("a profile saved before the flip loads with WebTransport on; a choice under the current key is kept", () => {
-	const { storedExperimentalOptions, EXPERIMENTAL_STORAGE_KEY, PREVIOUS_EXPERIMENTAL_STORAGE_KEY } =
-		experimentalModule;
+test("HD textures are off unless explicitly true, so an old profile never downloads the set", () => {
+	for ( const value of [ undefined, null, {}, { hdTextures: 1 }, { hdTextures: "true" }, { hdTextures: false } ] ) {
+		assert.equal( experimentalOptions( value ).hdTextures, false, JSON.stringify( value ) );
+	}
+	assert.equal( experimentalOptions( { hdTextures: true } ).hdTextures, true );
+});
+
+test("the whole-game download is off unless explicitly true, so an old profile installs the essentials only", () => {
+	for (
+		const value of [ undefined, null, {}, { wholeGameInstall: 1 }, { wholeGameInstall: "true" }, {
+			wholeGameInstall: false
+		} ]
+	) {
+		assert.equal( experimentalOptions( value ).wholeGameInstall, false, JSON.stringify( value ) );
+	}
+	assert.equal( experimentalOptions( { wholeGameInstall: true } ).wholeGameInstall, true );
+});
+
+test("BC7 textures are off unless explicitly true, so an old profile never asks for the set", () => {
+	for (
+		const value of [ undefined, null, {}, { bc7Textures: 1 }, { bc7Textures: "true" }, { bc7Textures: false } ]
+	) {
+		assert.equal( experimentalOptions( value ).bc7Textures, false, JSON.stringify( value ) );
+	}
+	assert.equal( experimentalOptions( { bc7Textures: true } ).bc7Textures, true );
+});
+
+test("profiles saved before the flips load with WebTransport, the SRO Macro and the Attendance Calendar on; a choice under the current key is kept", () => {
+	const {
+		storedExperimentalOptions,
+		EXPERIMENTAL_STORAGE_KEY,
+		PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
+		SECOND_EXPERIMENTAL_STORAGE_KEY,
+		FIRST_EXPERIMENTAL_STORAGE_KEY
+	} = experimentalModule;
 	const storageOf = entries => {
 		const saved = new Map( entries );
 		return { getItem: key => saved.get( key ) ?? null };
 	};
-	// Saved before the flip (platform.ts wrote the whole options object,
-	// so a Confirm under the old default stored webTransport: false):
-	// the flip reaches it, and its other choices carry over.
+	// Saved before the macro flip under the previous key (platform.ts
+	// wrote the whole options object, so a save under the old default
+	// stored sroMacro: false): the flip reaches it, its other choices
+	// carry over, and a webTransport choice stored under that key (made
+	// under the already-flipped rule) is kept as written.
 	const before = storedExperimentalOptions( storageOf( [
-		[ PREVIOUS_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { webTransport: false, chatTimestamps: true } ) ]
+		[
+			SECOND_EXPERIMENTAL_STORAGE_KEY,
+			JSON.stringify( { sroMacro: false, webTransport: false, chatTimestamps: true } )
+		]
 	] ) );
-	assert.equal( before.options.webTransport, true );
+	assert.equal( before.options.sroMacro, true );
+	assert.equal( before.options.webTransport, false );
 	assert.equal( before.options.chatTimestamps, true );
-	assert.ok( before.raw && typeof before.raw === "object" && !("webTransport" in before.raw) );
-	// Stored under the current key after the flip: an explicit off stays off.
+	assert.ok( before.raw && typeof before.raw === "object" && !("sroMacro" in before.raw) );
+	// Saved before both flips under the oldest key: both rows take the
+	// new defaults, and the other choices carry over.
+	const oldest = storedExperimentalOptions( storageOf( [
+		[
+			FIRST_EXPERIMENTAL_STORAGE_KEY,
+			JSON.stringify( { webTransport: false, sroMacro: false, chatTimestamps: true } )
+		]
+	] ) );
+	assert.equal( oldest.options.webTransport, true );
+	assert.equal( oldest.options.sroMacro, true );
+	assert.equal( oldest.options.chatTimestamps, true );
+	assert.ok(
+		oldest.raw && typeof oldest.raw === "object" && !("webTransport" in oldest.raw) &&
+			!("sroMacro" in oldest.raw)
+	);
+	// Stored under the current key after the flips: explicit offs stay off.
 	const after = storedExperimentalOptions( storageOf( [
-		[ PREVIOUS_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { chatTimestamps: true } ) ],
-		[ EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { webTransport: false } ) ]
+		[ SECOND_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { chatTimestamps: true } ) ],
+		[ EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { webTransport: false, sroMacro: false } ) ]
 	] ) );
 	assert.equal( after.options.webTransport, false );
-	// The current key wins even when the previous one is also present.
+	assert.equal( after.options.sroMacro, false );
+	// The current key wins even when both older keys are also present.
 	const both = storedExperimentalOptions( storageOf( [
-		[ PREVIOUS_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { webTransport: false, chatTimestamps: false } ) ],
-		[ EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { webTransport: false, chatTimestamps: true } ) ]
+		[
+			FIRST_EXPERIMENTAL_STORAGE_KEY,
+			JSON.stringify( { webTransport: false, sroMacro: false, chatTimestamps: false } )
+		],
+		[ SECOND_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { sroMacro: false, chatTimestamps: false } ) ],
+		[
+			EXPERIMENTAL_STORAGE_KEY,
+			JSON.stringify( { webTransport: false, sroMacro: false, chatTimestamps: true } )
+		]
 	] ) );
 	assert.equal( both.options.webTransport, false );
+	assert.equal( both.options.sroMacro, false );
 	assert.equal( both.options.chatTimestamps, true );
+	// The previous key wins over the oldest one.
+	const chained = storedExperimentalOptions( storageOf( [
+		[ FIRST_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { chatTimestamps: false } ) ],
+		[ SECOND_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { chatTimestamps: true } ) ]
+	] ) );
+	assert.equal( chained.options.chatTimestamps, true );
+	// The Attendance Calendar flip (owner, 2026-12-05): every older key
+	// drops its stored attendanceCalendar, so a profile saved off under
+	// the old default turns on; under the current key an off stays off.
+	for (
+		const key of [
+			PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
+			SECOND_EXPERIMENTAL_STORAGE_KEY,
+			FIRST_EXPERIMENTAL_STORAGE_KEY
+		]
+	) {
+		const old = storedExperimentalOptions( storageOf( [
+			[ key, JSON.stringify( { attendanceCalendar: false, chatTimestamps: true } ) ]
+		] ) );
+		assert.equal( old.options.attendanceCalendar, true, key );
+		assert.equal( old.options.chatTimestamps, true, key );
+	}
+	const kept = storedExperimentalOptions( storageOf( [
+		[ EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { attendanceCalendar: false } ) ]
+	] ) );
+	assert.equal( kept.options.attendanceCalendar, false );
+	// The previous key wins over the two older ones.
+	const latest = storedExperimentalOptions( storageOf( [
+		[ SECOND_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { chatTimestamps: false } ) ],
+		[ PREVIOUS_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { chatTimestamps: true } ) ]
+	] ) );
+	assert.equal( latest.options.chatTimestamps, true );
 });
 
-test("the shared actor room is on unless explicitly false, and reaches the renderer's video options", () => {
-	for ( const value of [ undefined, null, {}, { sharedActorRoom: 1 }, { sharedActorRoom: "false" } ] ) {
-		assert.equal( experimentalOptions( value ).sharedActorRoom, true );
+test("profiles saved before the Features menu load its six rows on; a choice under the current key is kept (#5856)", () => {
+	const {
+		storedExperimentalOptions,
+		EXPERIMENTAL_STORAGE_KEY,
+		FOURTH_EXPERIMENTAL_STORAGE_KEY,
+		PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
+		SECOND_EXPERIMENTAL_STORAGE_KEY,
+		FIRST_EXPERIMENTAL_STORAGE_KEY
+	} = experimentalModule;
+	const storageOf = entries => {
+		const saved = new Map( entries );
+		return { getItem: key => saved.get( key ) ?? null };
+	};
+	const rows = [ "eventCalendar", "uniqueStatus", "uniqueHistory", "dynamicRanking", "jobHonor", "mainMenu" ];
+	const off = Object.fromEntries( [ ...rows.map( row => [ row, false ] ), [ "chatTimestamps", true ] ] );
+	for (
+		const key of [
+			FOURTH_EXPERIMENTAL_STORAGE_KEY,
+			PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
+			SECOND_EXPERIMENTAL_STORAGE_KEY,
+			FIRST_EXPERIMENTAL_STORAGE_KEY
+		]
+	) {
+		const old = storedExperimentalOptions( storageOf( [ [ key, JSON.stringify( off ) ] ] ) );
+		for ( const row of rows ) assert.equal( old.options[row], true, `${key} ${row}` );
+		assert.equal( old.options.chatTimestamps, true, key );
 	}
-	const off = experimentalOptions( { sharedActorRoom: false } );
-	assert.equal( off.sharedActorRoom, false );
-	assert.equal( experimentalVideo( off ).sharedActorRoom, false );
-	assert.equal( experimentalVideo( experimentalOptions( {} ) ).sharedActorRoom, true );
-});
-
-test("grey disabled tabs is on unless explicitly false and stays out of the renderer's video options", () => {
-	for ( const value of [ undefined, null, {}, { greyDisabledTabs: 1 }, { greyDisabledTabs: "false" } ] ) {
-		assert.equal( experimentalOptions( value ).greyDisabledTabs, true );
-	}
-	assert.equal( experimentalOptions( { greyDisabledTabs: false } ).greyDisabledTabs, false );
-	assert.equal( "greyDisabledTabs" in experimentalVideo( experimentalOptions( {} ) ), false );
+	const kept = storedExperimentalOptions( storageOf( [ [ EXPERIMENTAL_STORAGE_KEY, JSON.stringify( off ) ] ] ) );
+	for ( const row of rows ) assert.equal( kept.options[row], false, row );
 });
 
 test("job kill notices are on unless explicitly false and reach the worker's gameplay slice", () => {
@@ -704,16 +646,13 @@ test("drop and plus notices are on unless explicitly false and reach the worker'
 	assert.equal( "dropPlusNotices" in experimentalVideo( experimentalOptions( {} ) ), false );
 });
 
-test("plus seven notices are on unless explicitly false, stay out of the video slice, and never widen the drop/plus row", () => {
-	for ( const value of [ undefined, null, {}, { plusSevenNotices: 1 }, { plusSevenNotices: "false" } ] ) {
-		assert.equal( experimentalOptions( value ).plusSevenNotices, true );
-	}
-	const off = experimentalOptions( { plusSevenNotices: false } );
-	assert.equal( off.plusSevenNotices, false );
-	assert.equal( off.dropPlusNotices, true );
-	assert.equal( experimentalGameplay( off ).plusSevenNotices, false );
-	assert.equal( experimentalGameplay( experimentalOptions( { dropPlusNotices: false } ) ).plusSevenNotices, true );
-	assert.equal( "plusSevenNotices" in experimentalVideo( experimentalOptions( {} ) ), false );
+test("the retired plus seven row is never read, and a profile that saved it keeps every other row (#3681)", () => {
+	const saved = experimentalOptions( { plusSevenNotices: false, dropPlusNotices: false, breakNotices: false } );
+	assert.equal( "plusSevenNotices" in saved, false );
+	assert.equal( "plusSevenNotices" in experimentalGameplay( saved ), false );
+	assert.equal( saved.dropPlusNotices, false );
+	assert.equal( saved.breakNotices, false );
+	assert.equal( saved.jobKillNotices, true );
 });
 
 test("item break notices are on unless explicitly false, stay out of the video slice, and never widen another notice row", () => {
@@ -724,7 +663,6 @@ test("item break notices are on unless explicitly false, stay out of the video s
 	assert.equal( off.breakNotices, false );
 	assert.equal( off.jobKillNotices, true );
 	assert.equal( off.dropPlusNotices, true );
-	assert.equal( off.plusSevenNotices, true );
 	assert.equal( experimentalGameplay( off ).breakNotices, false );
 	assert.equal( experimentalGameplay( experimentalOptions( { dropPlusNotices: false } ) ).breakNotices, true );
 	assert.equal( "breakNotices" in experimentalVideo( experimentalOptions( {} ) ), false );
@@ -737,25 +675,7 @@ test("V hides pets and transports only when explicitly on, and reaches the rende
 	const on = experimentalOptions( { vHidesCompanions: true } );
 	assert.equal( on.vHidesCompanions, true );
 	assert.equal( experimentalVideo( on ).vHidesCompanions, true );
-	assert.ok( EXPERIMENTAL_TABS.some( tab => tab.rows.some( row => row.key === "vHidesCompanions" ) ) );
-});
-
-test("fit window labels is on unless explicitly false and stays out of the worker's slices", () => {
-	for ( const value of [ undefined, null, {}, { fitWindowLabels: 1 }, { fitWindowLabels: "false" } ] ) {
-		assert.equal( experimentalOptions( value ).fitWindowLabels, true );
-	}
-	assert.equal( experimentalOptions( { fitWindowLabels: false } ).fitWindowLabels, false );
-	assert.equal( "fitWindowLabels" in experimentalVideo( experimentalOptions( {} ) ), false );
-	assert.equal( "fitWindowLabels" in experimentalGameplay( experimentalOptions( {} ) ), false );
-});
-
-test("drop on bag tabs is on unless explicitly false and stays out of the worker's slices", () => {
-	for ( const value of [ undefined, null, {}, { dropOnBagTab: 1 }, { dropOnBagTab: "false" } ] ) {
-		assert.equal( experimentalOptions( value ).dropOnBagTab, true );
-	}
-	assert.equal( experimentalOptions( { dropOnBagTab: false } ).dropOnBagTab, false );
-	assert.equal( "dropOnBagTab" in experimentalVideo( experimentalOptions( {} ) ), false );
-	assert.equal( "dropOnBagTab" in experimentalGameplay( experimentalOptions( {} ) ), false );
+	assert.ok( EXPERIMENTAL_TABS.some( tab => experimentalRows( tab ).some( row => row.key === "vHidesCompanions" ) ) );
 });
 
 test("exchange click shortcuts are on unless explicitly false and stay out of the worker's slices", () => {
@@ -799,7 +719,9 @@ test("homing projectiles default off (native captured endpoint) and reach the wo
 	const on = experimentalOptions( { homingProjectiles: true } );
 	assert.equal( on.homingProjectiles, true );
 	assert.equal( experimentalGameplay( on ).homingProjectiles, true );
-	assert.ok( EXPERIMENTAL_TABS.some( tab => tab.rows.some( row => row.key === "homingProjectiles" ) ) );
+	assert.ok(
+		EXPERIMENTAL_TABS.some( tab => experimentalRows( tab ).some( row => row.key === "homingProjectiles" ) )
+	);
 });
 
 test("pet panel click-to-open defaults on (BUG-086) and stays out of the worker's slices", () => {
@@ -811,32 +733,20 @@ test("pet panel click-to-open defaults on (BUG-086) and stays out of the worker'
 	}
 	const off = experimentalOptions( { petClickOpensWindow: false } );
 	assert.equal( off.petClickOpensWindow, false );
-	assert.ok( EXPERIMENTAL_TABS.some( tab => tab.rows.some( row => row.key === "petClickOpensWindow" ) ) );
+	assert.ok(
+		EXPERIMENTAL_TABS.some( tab => experimentalRows( tab ).some( row => row.key === "petClickOpensWindow" ) )
+	);
 });
 
-test("smart pet pickup defaults on unless explicitly false and reaches the worker's gameplay slice", () => {
-	for ( const value of [ undefined, null, {}, { smartPetPickup: 1 }, { smartPetPickup: "false" } ] ) {
-		const options = experimentalOptions( value );
-		assert.equal( options.smartPetPickup, true );
-		assert.equal( experimentalGameplay( options ).smartPetPickup, true );
-		assert.equal( "smartPetPickup" in experimentalVideo( options ), false );
+test("the expanded world map has no option and no row; the server's switch owns it", () => {
+	for ( const value of [ undefined, {}, { expandedWorldMap: true } ] ) {
+		assert.equal( "expandedWorldMap" in experimentalOptions( value ), false );
 	}
-	const off = experimentalOptions( { smartPetPickup: false } );
-	assert.equal( off.smartPetPickup, false );
-	assert.equal( experimentalGameplay( off ).smartPetPickup, false );
-	assert.ok( EXPERIMENTAL_TABS.some( tab => tab.rows.some( row => row.key === "smartPetPickup" ) ) );
-});
-
-test("expanded world map defaults off (native five towns and 28 x 8 overview) and stays out of the worker's slices", () => {
-	for ( const value of [ undefined, null, {}, { expandedWorldMap: 1 }, { expandedWorldMap: "true" } ] ) {
-		const options = experimentalOptions( value );
-		assert.equal( options.expandedWorldMap, false );
-		assert.equal( "expandedWorldMap" in experimentalGameplay( options ), false );
-		assert.equal( "expandedWorldMap" in experimentalVideo( options ), false );
-	}
-	const on = experimentalOptions( { expandedWorldMap: true } );
-	assert.equal( on.expandedWorldMap, true );
-	assert.ok( EXPERIMENTAL_TABS.some( tab => tab.rows.some( row => row.key === "expandedWorldMap" ) ) );
+	assert.ok(
+		!EXPERIMENTAL_TABS.some( tab =>
+			experimentalRows( tab ).some( row => String( row.key ) === "expandedWorldMap" )
+		)
+	);
 });
 
 test("interpolated own movement has no option, no row, and no video slice (#1564)", () => {
@@ -845,18 +755,11 @@ test("interpolated own movement has no option, no row, and no video slice (#1564
 		assert.equal( "interpolatedOwnWalk" in options, false );
 		assert.equal( "interpolatedOwnWalk" in experimentalVideo( options ), false );
 	}
-	assert.ok( !EXPERIMENTAL_TABS.some( tab => tab.rows.some( row => String( row.key ) === "interpolatedOwnWalk" ) ) );
-});
-
-test("main-thread own movement defaults on, turns off only on an explicit false, and stays out of the worker's and renderer's slices", () => {
-	for ( const value of [ undefined, null, {}, { mainThreadOwnWalk: 1 }, { mainThreadOwnWalk: "false" } ] ) {
-		const options = experimentalOptions( value );
-		assert.equal( options.mainThreadOwnWalk, true );
-		assert.equal( "mainThreadOwnWalk" in experimentalGameplay( options ), false );
-		assert.equal( "mainThreadOwnWalk" in experimentalVideo( options ), false );
-	}
-	assert.equal( experimentalOptions( { mainThreadOwnWalk: false } ).mainThreadOwnWalk, false );
-	assert.ok( EXPERIMENTAL_TABS.some( tab => tab.rows.some( row => row.key === "mainThreadOwnWalk" ) ) );
+	assert.ok(
+		!EXPERIMENTAL_TABS.some( tab =>
+			experimentalRows( tab ).some( row => String( row.key ) === "interpolatedOwnWalk" )
+		)
+	);
 });
 
 test("quest target markers default off (tracked quest only) and stay out of the worker's slices", () => {
@@ -868,5 +771,81 @@ test("quest target markers default off (tracked quest only) and stay out of the 
 	}
 	const on = experimentalOptions( { questTrackerMarkers: true } );
 	assert.equal( on.questTrackerMarkers, true );
-	assert.ok( EXPERIMENTAL_TABS.some( tab => tab.rows.some( row => row.key === "questTrackerMarkers" ) ) );
+	assert.ok(
+		EXPERIMENTAL_TABS.some( tab => experimentalRows( tab ).some( row => row.key === "questTrackerMarkers" ) )
+	);
+});
+
+test("the guide waypoint default is off and stays out of the worker's slices (#3394)", () => {
+	for ( const value of [ undefined, null, {}, { guideWaypoint: 1 }, { guideWaypoint: "true" } ] ) {
+		const options = experimentalOptions( value );
+		assert.equal( options.guideWaypoint, false );
+		assert.equal( "guideWaypoint" in experimentalGameplay( options ), false );
+		assert.equal( "guideWaypoint" in experimentalVideo( options ), false );
+	}
+	const on = experimentalOptions( { guideWaypoint: true } );
+	assert.equal( on.guideWaypoint, true );
+	assert.ok(
+		EXPERIMENTAL_TABS.some( tab => experimentalRows( tab ).some( row => row.key === "guideWaypoint" ) )
+	);
+});
+
+test("unique spawn points default on, only an explicit false turns them off, and stay out of the worker", () => {
+	for ( const value of [ undefined, null, {}, { uniqueSpawnPoints: 0 }, { uniqueSpawnPoints: "false" } ] ) {
+		const options = experimentalOptions( value );
+		assert.equal( options.uniqueSpawnPoints, true );
+		assert.equal( "uniqueSpawnPoints" in experimentalGameplay( options ), false );
+		assert.equal( "uniqueSpawnPoints" in experimentalVideo( options ), false );
+	}
+	assert.equal( experimentalOptions( { uniqueSpawnPoints: false } ).uniqueSpawnPoints, false );
+	assert.ok(
+		EXPERIMENTAL_TABS.some( tab => experimentalRows( tab ).some( row => row.key === "uniqueSpawnPoints" ) )
+	);
+});
+
+test("attack-pet training has no experimental toggle or saved opt-out", () => {
+	for ( const enabled of [ false, true ] ) {
+		assert.equal(
+			Object.hasOwn( experimentalOptions( { attackPetTraining: enabled } ), "attackPetTraining" ),
+			false
+		);
+	}
+	assert.equal(
+		EXPERIMENTAL_TABS.some( tab =>
+			experimentalRows( tab ).some( row => String( row.key ) === "attackPetTraining" )
+		),
+		false
+	);
+});
+
+test("unlimited zoom out is off unless explicitly true, with its row", () => {
+	assert.equal( experimentalOptions( {} ).unlimitedZoom, false );
+	assert.equal( experimentalOptions( { unlimitedZoom: 1 } ).unlimitedZoom, false );
+	assert.equal( experimentalOptions( { unlimitedZoom: "true" } ).unlimitedZoom, false );
+	assert.equal( experimentalOptions( { unlimitedZoom: true } ).unlimitedZoom, true );
+	assert.ok( EXPERIMENTAL_TABS.some( tab => experimentalRows( tab ).some( row => row.key === "unlimitedZoom" ) ) );
+});
+
+test("item links in chat are on unless explicitly false", () => {
+	assert.equal( experimentalOptions( {} ).chatItemLinks, true );
+	assert.equal( experimentalOptions( { chatItemLinks: false } ).chatItemLinks, false );
+	assert.equal( experimentalOptions( { chatItemLinks: "no" } ).chatItemLinks, true );
+	assert.ok( EXPERIMENTAL_TABS.some( tab => experimentalRows( tab ).some( row => row.key === "chatItemLinks" ) ) );
+});
+
+test("other players' effects default to all; only an explicit step saves", () => {
+	// Port-only (#3921): "all" is the native frame.
+	for (
+		const value of [ undefined, null, {}, { otherPlayerEffects: "ALL" }, { otherPlayerEffects: 1 }, {
+			otherPlayerEffects: true
+		} ]
+	) {
+		assert.equal( experimentalOptions( value ).otherPlayerEffects, "all", JSON.stringify( value ) );
+	}
+	assert.equal( experimentalOptions( { otherPlayerEffects: "simplified" } ).otherPlayerEffects, "simplified" );
+	assert.equal( experimentalOptions( { otherPlayerEffects: "none" } ).otherPlayerEffects, "none" );
+	assert.equal( experimentalOptions( { otherPlayerEffects: "all" } ).otherPlayerEffects, "all" );
+	assert.ok(
+		EXPERIMENTAL_TABS.some( tab => experimentalRows( tab ).some( row => row.key === "otherPlayerEffects" ) )
+	);
 });

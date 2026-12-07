@@ -12,10 +12,17 @@ commands and cannot bypass actor eligibility.
 // CGInterface_ExecuteActionCommand 695420: 1000 + 6 asks the selected
 // player to trade.
 const ACTION_EXCHANGE = 1006;
+// The guild level the guild warehouse opens at: the server's rule
+// (domain.GuildStorageMinLevel) and the menu row's "(level 2 or above)".
+const GUILD_STORAGE_MIN_LEVEL = 2;
 import { defaultUiTuning, type UiTuning, uiTuningFrom } from "@/engine/foundation/ui/ui-tuning";
+import { EVENT_EXCHANGE_FUNCTION } from "@/engine/foundation/ui/npc-talk";
 import { guildBanRefused, guildSoldierRefusal } from "@/engine/foundation/gameplay/guild-manager";
 import { advanceGuildWarClock } from "@/engine/foundation/gameplay/guild-war";
+import { isNameColorGuard } from "@/engine/foundation/gameplay/name-color";
+import { exchangeOpenWarning } from "@/engine/foundation/gameplay/exchange";
 import { planarDistance, sameCoordinateSpace } from "@/engine/foundation/world/world-space";
+import { createSpeedJournal, type SpeedFrameRow } from "@/engine/foundation/gameplay/speed-journal";
 import {
 	ACTION_FORTRESS_RETURN,
 	FORTRESS_PORTAL_NOTICE_CATEGORY,
@@ -26,11 +33,34 @@ import {
 import {
 	autoPotionTarget,
 	autoPotionTargetNotice,
-	createCosSelection
+	createCosSelection,
+	isRideStateRefusedItem,
+	isSummonFlower,
+	type CosItemUseContext
 } from "@/engine/foundation/gameplay/cos-item-use";
+import {
+	createSiegePlacement,
+	SIEGE_REFUSAL_OUT_OF_RANGE,
+	siegePreviewGid,
+	type SiegeManualPlan,
+	type SiegeSite
+} from "@/engine/foundation/gameplay/siege-manual";
+import {
+	createSiegeGroundPlacement,
+	siegeGroundClickRefusal,
+	siegeGroundKind,
+	SIEGE_GROUND_REFUSAL_NO_GROUND,
+	type SiegeGroundPlan
+} from "@/engine/foundation/gameplay/siege-tablet";
+import { ARENA_CHEST_OPCODE, ARENA_DECISION_OPCODE } from "@/engine/foundation/gameplay/arena-chest";
 import { createParamJobs } from "@/engine/foundation/gameplay/param-job";
 import { createCountJobs, countJobUseRequest } from "@/engine/foundation/gameplay/count-job";
-import { createStorageRoom, isWarehouseTicket } from "@/engine/foundation/gameplay/storage-room";
+import {
+	createStorageRoom,
+	isWarehouseTicket,
+	publishedStorageGoldDepositLimit as acceptedStorageGoldDepositLimit,
+	STORAGE_MOVE_ROOM
+} from "@/engine/foundation/gameplay/storage-room";
 import type { PlayerModel } from "@/engine/foundation/gameplay/skin-change";
 import {
 	jobAliasRequest,
@@ -55,6 +85,8 @@ import { recallAppointmentRequest, recallAppointmentNotice } from "@/engine/foun
 import { createPickup } from "./pickup";
 import { createActionSession } from "./action-session";
 import { createCosPickup } from "./cos-pickup";
+import { createInventorySortRun } from "./inventory-sort-run";
+import type { InventorySortBag } from "@/engine/foundation/gameplay/inventory-sort";
 import {
 	withdrawalRequest,
 	withdrawalSkillBindings,
@@ -63,6 +95,7 @@ import {
 } from "@/engine/foundation/gameplay/withdrawal";
 import { positionSkillRequest } from "@/engine/foundation/gameplay/position-skill";
 import {
+	REPAIR_ALL_SLOTS,
 	REPAIR_ONE_SLOT,
 	REPAIR_REFUSED_BY_OPTIONS,
 	REPAIR_RESPONSE_OPCODE,
@@ -82,6 +115,8 @@ import { constantNativeNotice, resolveNativeNotice } from "@/engine/foundation/g
 import {
 	STALL_ALCHEMY_CATEGORY,
 	STALL_ALCHEMY_CODE,
+	STALL_VISIT_ALCHEMY_CODE,
+	TRADE_ALCHEMY_CODE,
 	STALL_JOB_SUIT_CODE,
 	STALL_NOTICE_CATEGORY,
 	type StallCommand
@@ -93,20 +128,50 @@ import {
 } from "@/engine/foundation/gameplay/avatar-magic-option";
 import { skillNotice } from "@/engine/foundation/gameplay/skill-notices";
 import { returnScrollCast, type ReturnScrollCast } from "@/engine/foundation/gameplay/return-scroll";
+import { isReturnScroll, isStallChangeItem } from "@/engine/foundation/gameplay/travel";
 import { fortressActive } from "@/engine/foundation/gameplay/fortress";
 import { itemCooldown } from "@/engine/foundation/gameplay/item-cooldowns";
 import { skillCooldown } from "@/engine/foundation/gameplay/skill-cooldowns";
-import { uniqueNotice, uniqueReferences } from "@/engine/foundation/gameplay/unique-notices";
+import { isSpecialtySellEnd, uniqueNotice, uniqueReferences } from "@/engine/foundation/gameplay/unique-notices";
+import { godTriggerNotice } from "@/engine/foundation/gameplay/god-trigger-notices";
 import { inventoryNotice } from "@/engine/foundation/gameplay/inventory-notices";
+import { nameChangeFailureText } from "@/engine/foundation/gameplay/name-change";
+import { crestDeleteKeys, crestDeleteKind } from "@/engine/foundation/gameplay/crest-delete";
+import {
+	crestRegisterKeys,
+	crestRegisterKind,
+	crestRegisterRefusalLine,
+	crestRegisterResult,
+	crestRegisterUploadPayload
+} from "@/engine/foundation/gameplay/crest-register";
+import { AMMO_RELOAD_CONTROL, CREST_UPLOAD_CONTROL } from "@/engine/foundation/gameplay/commerce-controls";
+import { weaponSwitchFailureText } from "@/engine/foundation/gameplay/weapon-switch";
+import { raceSwitchFailureText, raceSwitchKindOf, type RaceSwitchKind } from "@/engine/foundation/gameplay/race-switch";
+import {
+	COLLECTION_BOOK_ALREADY_REGISTERED_CODE,
+	isCollectionBookTalisman
+} from "@/engine/foundation/gameplay/collection-book";
 import { alchemyNotice } from "@/engine/foundation/gameplay/alchemy-notices";
 import {
 	emptyPartyMatching,
+	partyMatchAckNotice,
+	partyMatchAutoNotice,
+	partyMatchAutoStartNotice,
+	partyMatchCardPacket,
+	partyMatchCardRequest,
+	partyMatchCompletionNotice,
+	partyMatchDeleteNotice,
+	partyMatchNoResultNotice,
 	partyMatchPacket,
+	partyMatchRegisterNotice,
 	partyMatchRequest,
+	partyMatchRows,
 	partyActiveJob,
+	partyIsFull,
 	partyPurposeAllowed
 } from "@/engine/foundation/gameplay/party-matching";
 import { NATIVE_LEVEL_CAP, publishedLevelCap } from "@/engine/foundation/gameplay/level-cap";
+import { type EquipmentSet, publishedEquipmentSets } from "@/engine/foundation/gameplay/equipment-sets";
 import {
 	gmCatalog as decodeGmCatalog,
 	gmRequest,
@@ -129,25 +194,37 @@ import {
 	advanceFortressCountdowns,
 	fortressCountdownNotices,
 	fortressPacket,
+	localFortress,
 	fortressMusicActive,
 	fortressMusicMode,
 	fortressInteraction,
 	fortressManagerReply,
 	fortressRegistrationNotice,
+	fortressTaxRateRefresh,
 	fortressBattleRankNotice,
 	fortressCaptureNotice,
 	fortressStructureState,
 	FORTRESS_NOTICE_CATEGORY,
 	FORTRESS_DEMOLISH,
 	FORTRESS_DISMISS,
+	FORTRESS_GATE_PULLEY_CAPABILITY,
 	FORTRESS_WAR_APPLY,
 	FORTRESS_WAR_STATUS,
 	FORTRESS_WAR_WITHDRAW,
 	fortressTaxNotice,
 	fortressDismissNotice,
-	type FortressApplication
+	fortressStructureNotice,
+	type FortressApplication,
+	type FortressStructureNoticeReference
 } from "@/engine/foundation/gameplay/fortress";
-import { fortressServiceRequest } from "@/engine/foundation/gameplay/fortress-services";
+import {
+	FORTRESS_DUNGEON_CREATE,
+	FORTRESS_DUNGEON_ENTER,
+	FORTRESS_DUNGEON_QUERY,
+	FORTRESS_INTRO_QUERY,
+	FORTRESS_INTRO_SET,
+	fortressServiceRequest
+} from "@/engine/foundation/gameplay/fortress-services";
 import {
 	FORTRESS_AIDE_CAPABILITY,
 	FORTRESS_STRUCTURE_LIST,
@@ -184,6 +261,7 @@ import {
 import { playerStats } from "@/engine/foundation/gameplay/player-stats";
 import { petNameRefusal, petNameRequest, petNameUpdate } from "@/engine/foundation/gameplay/pet-name";
 import {
+	EVENT_NOTICE_COLOR_ARGB,
 	fortressNotice,
 	isServerNoticeChannel,
 	serverNotification,
@@ -203,18 +281,26 @@ import {
 	academyDisbandRequest,
 	academyGraduateRequest,
 	academyHonorRankRequest,
+	academyInviteRequest,
 	academyKickRequest,
 	academyLeaveRequest,
 	academyRequest,
 	academyPacket,
 	academyNoticeRequest,
-	academyOpenRequest
+	academyOpenRequest,
+	academyPassBuffRequest
 } from "@/engine/foundation/gameplay/academy";
-import { academyAcknowledgment, academyStatusNotice } from "@/engine/foundation/gameplay/academy-notices";
+import {
+	academyAcknowledgment,
+	academyBuffNotices,
+	academyStatusNotice
+} from "@/engine/foundation/gameplay/academy-notices";
 import { pkStatusBootstrap, pkStatusPacket } from "@/engine/foundation/gameplay/pk-status";
 import {
 	guideBootstrap,
 	revealGuide,
+	bubbleGuideBootstrap,
+	dismissBubbleGuide,
 	queueGuide,
 	guideLevelEvents,
 	guideInventoryEvents,
@@ -225,12 +311,21 @@ import {
 	abnormalSnapshotNotices,
 	type AbnormalRecord
 } from "@/engine/foundation/gameplay/abnormal-snapshot";
-import { debugWeather, entryEnvironment, environmentPacket } from "@/engine/foundation/gameplay/event-environment";
+import {
+	debugWeather,
+	releaseDebugWeather,
+	entryEnvironment,
+	environmentPacket,
+	eventMusicMode,
+	transferEnvironment
+} from "@/engine/foundation/gameplay/event-environment";
 import {
 	cosContainerRequest,
 	cosContainerResult,
+	cosGrantResult,
 	cosGroundRequest,
-	cosGroundResult
+	cosGroundResult,
+	cosRemovalResult
 } from "@/engine/foundation/gameplay/cos-container";
 import {
 	advancedPetAssistCountdowns,
@@ -242,7 +337,13 @@ import {
 } from "@/engine/foundation/gameplay/pet-assist";
 import { cosBehaviorResult, applyCosBehavior, cosBehaviorRequest } from "@/engine/foundation/gameplay/cos-behavior";
 import { createFeedback } from "./feedback/feedback";
-import { saleResult, soldInventory, commerceJson, commerceInteger } from "@/engine/foundation/gameplay/commerce";
+import {
+	saleResult,
+	soldInventory,
+	commerceJson,
+	commerceInteger,
+	liveShopTransport
+} from "@/engine/foundation/gameplay/commerce";
 import { actionEmote, quickSlotItemSlot, quickSlot, TRACE_ACTION_ID } from "@/engine/foundation/gameplay/quickslots";
 import { reconcileQuickslotInventory } from "@/engine/foundation/gameplay/quickslot-inventory";
 import { createTraining } from "./training/training";
@@ -250,9 +351,21 @@ import {
 	emptySocial,
 	socialPacket,
 	socialRequest,
+	withoutInstance,
+	withoutPartyRecallPrompt,
 	withoutResurrection,
+	withoutSummonPrompt,
 	type SocialCommand
 } from "@/engine/foundation/gameplay/social";
+import { guildSelf } from "@/engine/foundation/gameplay/social-roster";
+import { partySummonRefusalKey } from "@/engine/foundation/gameplay/party-summon";
+import {
+	attendantExitRequest,
+	godRecallRefusalKey,
+	recallAnswerRequest,
+	recallPickRequest,
+	recallRosterRequest
+} from "@/engine/foundation/gameplay/party-recall";
 import { partyLootNotice } from "@/engine/foundation/gameplay/party-loot";
 import { COS_DISTANCE_ERROR, cosDistanceNotice } from "@/engine/foundation/gameplay/cos-distance-notice";
 import { pickupNotice } from "@/engine/foundation/gameplay/pickup-notice";
@@ -277,11 +390,25 @@ import {
 } from "@/engine/foundation/gameplay/progression";
 import { skillBindings, quickSlotPacket } from "@/engine/foundation/gameplay/quickslots";
 import { decodeCosRecord } from "@/engine/foundation/gameplay/cos-record";
+import { decodeSpiritSkills, SPIRIT_SKILLS_OPCODE, spiritSkillList } from "@/engine/foundation/gameplay/spirit-skills";
+import { spiritLapsed } from "@/engine/foundation/gameplay/spirit-effects";
 import { decodeWorldClock } from "@/engine/foundation/gameplay/world-clock";
 import { vitalsUpdate } from "@/engine/foundation/gameplay/vitals";
+import {
+	cosCapeGenderPasses,
+	cosCapeWarnsGrowthPet,
+	cosSatietyDroppedLow,
+	cosShopTradeRefused,
+	cosSpecialtyMoveRefused
+} from "@/engine/foundation/ui/cos-command";
+import { cosSaleRequest, cosSaleResult } from "@/engine/foundation/ui/cos-sale";
+import { isPvpCapeItem } from "@/engine/foundation/gameplay/player-attack";
+import { isTradeGoods } from "@/engine/foundation/gameplay/specialty-deal";
+import { dissolveNeededSlots, isAlchemyEquipment } from "@/engine/foundation/ui/alchemy-selection";
 import { createQuests } from "./quests/quests";
 import { createNpcConversation } from "./npc/npc";
 import { createChat } from "./chat/chat";
+import { CHAT_LINK_SOURCE, type ChatLinkRef, resolveChatLinks } from "@/engine/foundation/gameplay/chat-item-links";
 import { createFriends } from "./friends/friends";
 import { createLetters } from "./letters/letters";
 import { createMovement } from "./movement/movement";
@@ -295,11 +422,119 @@ import { createInventory } from "./inventory/inventory";
 import { createCombat } from "./combat/combat";
 import { createTargeting } from "./targeting/targeting";
 import { createMoveReservation, type GroundCommand } from "./reservation/reservation";
-import { createBetaPlayerMap } from "./beta-map/beta-map";
+import { createBetaPlayerMap, OP_JOB_WAR_MAP, OP_JOB_WAR_TELEPORT } from "./beta-map/beta-map";
+import { createCaravanStars } from "./caravan-stars/caravan-stars";
+import { createContributorTitles } from "./contributor-titles/contributor-titles";
+import { createSroMacro } from "./sro-macro/sro-macro";
+import {
+	BAG_FIRST_SLOT,
+	emptyMacroPotionQueue,
+	MACRO_ROW_BUFF_ITEM,
+	MACRO_ROW_PET_CURE,
+	MACRO_ROW_PET_HP,
+	MACRO_ROW_PET_HUNGER,
+	MACRO_ROW_PET_RESURRECT,
+	MACRO_ROW_PET_SUMMON,
+	macroPetFacts,
+	macroPetLiving,
+	macroPotionBagSlot,
+	macroPotionBuffSkillId,
+	macroPotionFired,
+	macroPotionWants,
+	rearmMacroPotion
+} from "@/engine/foundation/gameplay/sro-macro-potion";
+import {
+	emptyMacroSkillLoop,
+	MACRO_SKILL_QUEUE_HOLD_MS,
+	MACRO_SKILL_SWAP_MS,
+	macroBuffAlreadyOn,
+	macroInventoryAfterSwap,
+	macroSkillCast,
+	macroSkillSwapCandidates,
+	macroSkillSwapHelps,
+	pickMacroSkill
+} from "@/engine/foundation/gameplay/sro-macro-skill";
+import {
+	HUNT_BYTE_PILLAR,
+	huntItemKind,
+	huntRangeReach,
+	isDimensionPillarTarget,
+	isMacroHuntNeverTarget,
+	macroUsageTimeEnded,
+	pickMacroHuntAction,
+	wornEquipmentBroken
+} from "@/engine/foundation/gameplay/sro-macro-hunt";
+import {
+	MACRO_NOTICE_TELEPORT_OFF,
+	MACRO_NOTICE_TOWN_OFF,
+	macroHuntNoticeText,
+	macroPotionHasRegisteredItem,
+	macroSwitchRefuseNotice,
+	macroTownDisableKinds
+} from "@/engine/foundation/gameplay/sro-macro-notices";
+import { macroRegionIsTown } from "@/engine/foundation/gameplay/region-combat";
+import {
+	currentMacroSkills,
+	MACRO_HUNT,
+	MACRO_ROW_HP,
+	MACRO_ROW_MP,
+	MACRO_SKILL,
+	OP_MACRO_CONFIG,
+	potionSlot
+} from "@/engine/foundation/gameplay/sro-macro";
+import { createTradeProgress } from "./trade-progress/trade-progress";
+import {
+	encodeAttendanceCheckIn,
+	encodeAttendanceClaimAccumulation,
+	encodeAttendanceClaimContinuity,
+	OP_ATTENDANCE_REQUEST
+} from "@/engine/foundation/gameplay/attendance";
+import { createCaravanHire } from "@/engine/foundation/gameplay/caravan-hire";
+import { createServerEvent } from "./server-event/server-event";
 import { createUniqueDamageRank } from "./unique-rank/unique-rank";
+import { createAttendance } from "./attendance/attendance";
+// The v1.188 Collection Book's snapshot lane (#4898).
+import { createCollectionBook } from "./collection-book/collection-book";
+import { createJobHonor } from "./job-honor/job-honor";
+import { createJobHonorTiers } from "./job-honor/job-honor-tiers";
+import { createStyria } from "./styria/styria";
+import { createBattleArena } from "./battle-arena/battle-arena";
+import { arenaApplyRequest, arenaCancelRequest } from "@/engine/foundation/gameplay/battle-arena";
+import { createUniqueStatus } from "./unique-status/unique-status";
+import { createUniqueHistory, OP_UNIQUE_HISTORY_REQUEST } from "./unique-history/unique-history";
+import {
+	createDynamicRanking,
+	dynamicRankingBoardByte,
+	OP_DYNAMIC_RANKING_REQUEST
+} from "./dynamic-ranking/dynamic-ranking";
+import { createTitleWindow, OP_TITLE_CHOOSE, OP_TITLE_WINDOW_REQUEST } from "./title-window/title-window";
+import { createHwanLevel } from "./hwan-level/hwan-level";
+import { createReverseUserPoint } from "./reverse-user-point/reverse-user-point";
+import {
+	REVERSE_RETURN_ENROLL,
+	REVERSE_RETURN_PARTY,
+	reverseReturnFailureKey
+} from "@/engine/foundation/gameplay/reverse-user-point";
+import {
+	decodeStaffNameplates,
+	decodeStaffRoster,
+	decodeStaffState,
+	OP_STAFF_NAMEPLATES,
+	OP_STAFF_ROSTER,
+	OP_STAFF_STATE,
+	type StaffRosterEntry,
+	withNameplates
+} from "@/engine/foundation/gameplay/staff-roster";
+import { createMostWanted } from "./most-wanted/most-wanted";
 import { createPetTraining } from "./pet-training/pet-training";
-import type { GameplayCommand, GameplayState } from "@/engine/contracts/gameplay";
+import type {
+	GameplayCommand,
+	GameplayState,
+	InventoryItem,
+	InventorySortContainer
+} from "@/engine/contracts/gameplay";
 import type { EntityState } from "@/engine/contracts/world";
+import { nearestMonster } from "@/engine/foundation/gameplay/select-nearest";
 import { nearestPickable } from "@/engine/foundation/gameplay/pickup-nearest";
 import { npcRefusesWalk } from "@/engine/foundation/gameplay/npc-click-refusal";
 import {
@@ -310,7 +545,78 @@ import {
 	inventorySignatures,
 	journalInventoryFrame
 } from "@/engine/foundation/gameplay/inventory-journal";
-import type { WireFrame } from "@/engine/contracts/network";
+import type { Degradation, WireFrame } from "@/engine/contracts/network";
+import {
+	ABNORMAL_SNAPSHOT_OPCODE,
+	ACTION_EMOTE_OPCODE,
+	ACTION_STATE_OPCODE,
+	BASE_STATS_OPCODE,
+	BERSERK_REQUEST_OPCODE,
+	BERSERK_RESPONSE_OPCODE,
+	CHAT_BROADCAST_OPCODE,
+	COS_BEHAVIOR_RESULT_OPCODE,
+	COS_CANCEL_REQUEST_OPCODE,
+	COS_CANCEL_RESPONSE_OPCODE,
+	COS_COMMAND_REQUEST_OPCODE,
+	COS_COMMAND_RESULT_OPCODE,
+	COS_INFO_UPDATE_OPCODE,
+	COS_RECORD_CREATE_OPCODE,
+	COS_RIDE_REQUEST_OPCODE,
+	COS_RIDE_STATE_OPCODE,
+	COS_SELL_REQUEST_OPCODE,
+	COS_SELL_RESPONSE_OPCODE,
+	COS_TERMINATE_REQUEST_OPCODE,
+	COS_TERMINATE_RESPONSE_OPCODE,
+	ENDED_EFFECT_INSTANCES_OPCODE,
+	FLAG_WAR_EVENT_OPCODE,
+	FLAG_WAR_REGISTER_REQUEST_OPCODE,
+	FORTRESS_WAR_STATE_OPCODE,
+	GACHA_WIN_ANNOUNCE_OPCODE,
+	GAME_TIME_OPCODE,
+	GM_COMMAND_ACK_OPCODE,
+	INTERACTION_RESPONSE_OPCODE,
+	ITEM_MOVE_RESPONSE_OPCODE,
+	ITEM_USE_RESPONSE_OPCODE,
+	LEVEL_UP_EFFECT_OPCODE,
+	LOCAL_REBIRTH_REQUEST_OPCODE,
+	MASTERY_LEVEL_UP_RESPONSE_OPCODE,
+	MENTOR_JOIN_ACK_OPCODE,
+	MENTOR_LISTING_PAGE_OPCODE,
+	MERCENARY_DISMISS_OPCODE,
+	MOTION_STATE_REQUEST_OPCODE,
+	MOVEMENT_ACK_OPCODE,
+	NPC_INTERACTION_ACK_OPCODE,
+	OBJECT_DESPAWN_OPCODE,
+	OBJECT_SELECT_RESULT_OPCODE,
+	OBJECT_SOURCE_CORRECTION_OPCODE,
+	OBJECT_SOURCE_MOVE_OPCODE,
+	OBJECT_STATE_REFRESH_OPCODE,
+	PARTY_DELETE_ACK_OPCODE,
+	PARTY_JOIN_ACK_OPCODE,
+	PARTY_LOOT_NOTICE_OPCODE,
+	PICKUP_ANIM_OPCODE,
+	POINTS_UPDATE_OPCODE,
+	PORTAL_RESULT_OPCODE,
+	QUEST_ABORT_RESPONSE_OPCODE,
+	QUEST_ACCEPT_RESPONSE_OPCODE,
+	QUEST_GATHER_CANCEL_REPLY_OPCODE,
+	QUEST_NOTIFICATION_OPCODE,
+	REBIRTH_POINT_APPOINT_RESULT_OPCODE,
+	RETURN_CANCEL_REQUEST_OPCODE,
+	RETURN_CANCEL_RESULT_OPCODE,
+	SERVER_CLOCK_GID_LATCH_OPCODE,
+	SKILL_CAST_RESULT_OPCODE,
+	SKILL_LEARN_RESPONSE_OPCODE,
+	SKIN_CHANGE_OPCODE,
+	STALL_CLOSED_OPCODE,
+	STALL_EDIT_RESULT_OPCODE,
+	TARGET_INTERACT_OPCODE,
+	TC_HONOR_RANK_ANSWER_OPCODE,
+	TC_OPEN_ANSWER_OPCODE,
+	VISUAL_FLAGS_REQUEST_OPCODE,
+	VITALS_UPDATE_OPCODE
+} from "@/engine/contracts/opcodes";
+import { viewOf } from "@/engine/foundation/binary/byte-view";
 /*
 ================
 unlimitedItemIds
@@ -341,18 +647,35 @@ interface WorldReferences {
 	readonly country: ( refObjId: number ) => number | undefined;
 	readonly playerModels: ( country: number ) => readonly PlayerModel[];
 	readonly item: ( refObjId: number ) => { readonly typeFlags: number; readonly name: string; } | undefined;
+	readonly structure?: ( refObjId: number ) => FortressStructureNoticeReference | undefined;
 	readonly monster: (
 		codename: string
 	) => import("@/engine/foundation/gameplay/gm-command").GmMonsterReference | undefined;
+	// Catalog CodeName for a living monster's RefObjID (68c3d0 pillar skip).
+	readonly monsterCodename?: ( refObjId: number ) => string | undefined;
 	readonly npcs: () => readonly EntityState[];
+	// A siege manual's preview structures (siege-manual.ts), client objects
+	// the entity owner stands and removes.
+	readonly placePreview?: ( gid: number, refObjId: number, at: SiegeSite ) => boolean;
+	readonly removePreview?: ( gid: number ) => void;
 }
 
 // A dress answer may trail its bar by a server tick and the round trip.
 const JOB_DRESS_ANSWER_GRACE_MS = 5000;
+// How long one reference frame vouches for answers queued behind it: the
+// flat answer deadline, so the wait restarts at each frame (#2148).
+const REFERENCE_ANSWER_HOLD_MS = 10000;
+// How far references can carry one answer in all, from the first frame that
+// held it: the movement receipt's backstop, so an endless stream cannot keep
+// a lost answer open forever.
+const REFERENCE_ANSWER_LIMIT_MS = 90000;
 
 // PICKUP_EXECUTE_RANGE lives in approach-goal.ts, its one owner.
 // The payload of a journal row no frame carried (a world entry, the tick).
 const NO_PAYLOAD = new Uint8Array( 0 );
+// The social lane's pending degraded steps; the world reports each code
+// once per session, so a longer queue adds nothing.
+const MAX_SOCIAL_DEGRADATIONS = 16;
 // How long past two round trips a sent skill press's cooldown stand-in waits
 // for its answer.
 const SKILL_ANSWER_SLACK_MS = 500;
@@ -366,15 +689,25 @@ const SKILL_RUN_UP_MARGIN = 20;
 // native field for action range carries the same reach the server fights
 // with (the item tooltip renders it as metres; the fight reads it raw).
 const WEAPON_SOCKET = 6;
+// The equipment socket a shield or an ammunition stack sits in.
+const SHIELD_SOCKET = 7;
+// The equipment socket a free-battle cape sits in (594980's drop target).
+const CAPE_SOCKET = 8;
 // Bare-handed, the server's reach is 6.
 const UNARMED_REACH = 6;
 // Movement mode 4 is seated (motion 4, which 58E0BF refuses ao/pw from).
 const MOVEMENT_SEATED = 4;
+// The abnormal bits whose move the server drops while navigation stays open:
+// sleep 0x40, root 0x80, petrify 0x1000 and stun 0x4000 (movementDropped).
+const MOVEMENT_DROPPED_ABNORMAL = 0x40 | 0x80 | 0x1000 | 0x4000;
 // B2CD kind 1 admits a command (75BAA0); count 2 queues it behind an open one.
 const ACTION_STATE_ARM = 1;
 const QUEUED_COMMANDS = 2;
 const ITEM_NOTICE_CATEGORY = 1;
 const ITEM_INTERACTION_REFUSAL = 0x35;
+// 6CB5C0 prints {1, 0x34} (UIIT_MSG_STRGERR_STORAGE_OPERATION_BLOCKED)
+// when an Item Mall purchase is confirmed while the interface is busy.
+const MALL_PURCHASE_BLOCKED = 0x34;
 // 6FCD50's skill-use notices: category 4, code 0x11 refuses a targetless press
 // of a target-required skill, code 0x21 refuses a rider.
 const SKILL_NOTICE_CATEGORY = 4;
@@ -391,6 +724,32 @@ const OP_TRADE_STAR_COUNT = 0x352d;
 // after sending a ground-targeted 0x72CD; 878410 ticks it down and 8782D0 /
 // 877D80 / 877540 / 8777B0 refuse to send any movement packet until it expires.
 const GROUND_SKILL_MOVE_SUPPRESS_MS = 500;
+// Port-only, not native: after a Magic POP summon flower consumes a ground
+// click and sends 0x75BD, drop any follow-up ground-move within this window so
+// a rapid double-click does not walk onto the flower before the player sees it.
+const SUMMON_FLOWER_DOUBLE_CLICK_MS = 500;
+// Port-only, not native: the player's own inventory, warehouse and
+// companion bag commands, each of which ends a sort in progress
+// (inventory-sort-run.ts).
+const INVENTORY_SORT_CANCELLERS: readonly GameplayCommand["kind"][] = [
+	"inventory-move",
+	"avatar-move",
+	"magic-cube-push",
+	"magic-cube-pop",
+	"item-use",
+	"item-drop",
+	"gold-drop",
+	"shop-open",
+	"shop-buy",
+	"shop-sell",
+	"shop-buyback",
+	"storage-move",
+	"cos-inventory-move",
+	"cos-transfer",
+	"cos-drop",
+	"cos-shop-buy",
+	"cos-shop-sell"
+];
 
 /*
 ================
@@ -406,15 +765,23 @@ by them made it short.
 */
 function skillPressAnswer( frame: WireFrame, localGid: number ): "answered" | "queued" | null {
 	const p = frame.payload;
-	if ( frame.opcode === 0xb2cd ) {
+	if ( frame.opcode === ACTION_STATE_OPCODE ) {
 		if ( p[0] !== ACTION_STATE_ARM ) return null;
 		return p[1] === QUEUED_COMMANDS ? "queued" : "answered";
 	}
-	if ( frame.opcode !== 0xb245 || !localGid ) return null;
+	if ( frame.opcode !== SKILL_CAST_RESULT_OPCODE || !localGid ) return null;
 	if ( p[0] !== 1 ) return "answered";
 	if ( p.length < 10 ) return null;
 	return ((p[6]! | p[7]! << 8 | p[8]! << 16 | p[9]! << 24) >>> 0) === localGid ? "answered" : null;
 }
+
+// Port-only (#3907): the Auto-Hunt tick resends an unanswered request at
+// most once a second.
+const MACRO_HUNT_RETRY_MS = 1000;
+
+// 006de280 (v1.696): the hunt combat step re-arms its basic-attack
+// fallback 0xbb8 ms after firing, not on the port's 1 s retry.
+const MACRO_HUNT_BASIC_ATTACK_REARM_MS = 0xbb8;
 
 /*
 ================
@@ -434,15 +801,32 @@ export function createGameplay(
 			| import("@/engine/contracts/movement-diagnostic").MovementDiagnostic
 	) => void = () => {},
 	readEntity: ( gid: number ) => import("@/engine/contracts/world").EntityState | undefined = () => undefined,
-	playItem: ( cue: import("@/engine/contracts/audio").ItemSoundRequest, at: number ) => void = () => {}
+	playItem: ( cue: import("@/engine/contracts/audio").ItemSoundRequest, at: number ) => void = () => {},
+	// Port-only (#3907): Auto-Hunt's nearest-monster / pickup scanners.
+	listMonsters: () => readonly import("@/engine/contracts/world").EntityState[] = () => [],
+	listGroundItems: () => readonly import("@/engine/contracts/world").EntityState[] = () => []
 ) {
 	let entryVitals: Partial<
 		Pick<import("@/engine/contracts/gameplay").VitalState, "hp" | "mp" | "maxHp" | "maxMp" | "abnormal">
 	> = {};
 	let partyMatching = emptyPartyMatching();
+	// The native window's two facts the foundation state does not
+	// carry. The auto-match chain still living is a session fact
+	// (75EBD0's caller decides its prints by it). The filled-party
+	// latch is not: the native byte (data_cea6e0) is a process global
+	// the roster watcher sets (634DC9) and only the delete answer
+	// clears, so it survives world entry and exit until that answer
+	// spends it.
+	let partyMatchAutoSession = false;
+	let partyMatchFullLatch = false;
+	// Whether the listing stood over a full party at the watcher's
+	// last look: the delete fires on the fill, once (634D30); while
+	// the fill stands no second delete is composed.
+	let partyMatchFullStanding = false;
 	// The shard's configured level cap, published at world entry (#1749);
 	// the native cap until a bootstrap says otherwise.
 	let levelCap = NATIVE_LEVEL_CAP;
+	let equipmentSets: readonly EquipmentSet[] = [];
 	let gmItems = gmItemReferences( {} );
 	// Port-only: the compact catalogues a GM's console helper filters. Built
 	// only for a GM entry; ordinary characters never pay for the list. The
@@ -450,24 +834,58 @@ export function createGameplay(
 	let gmCatalog: GmCatalog | null = null, gmCatalogPending = false;
 	// The server's port-only storage auto-stack rule (storageAutoStack).
 	let storageAutoStack = false;
+	// The server's port-only item-link limit (SRO_CHAT_ITEM_LINKS); 0 is off.
+	let chatItemLinks = 0;
 	// The shard's client tuning from the world-entry bootstrap (ui-tuning.ts).
 	let uiTuning: UiTuning = defaultUiTuning();
 	// The server's port-only Bandit Den countdown rule (fastDenReturn).
 	let fastDenReturn = false;
 	// The server's port-only trade-scale rule (tradeTiers).
 	let tradeTiers = false;
+	// The server's port-only consignment market (consignment).
+	let consignment = false;
+	// The server's port-only Main Menu entries (SRO_MAIN_MENU, #4962).
+	let mainMenu = false;
 	// The server's port-only job-suit armour rule (jobSuitHidesArmor).
 	let jobSuitHidesArmor = false;
 	// The server's port-only Moonlit Ash thief suit rule (moonlitThiefSuit).
 	let moonlitThiefSuit = false;
+	// The server's later-native (v1.696) Fellow riding rule
+	// (SRO_FELLOW_RIDING, #4796): a band-3 Fellow may be ridden.
+	let fellowRiding = false;
+	// The server's later-native (v1.696) Alchemy box rule
+	// (SRO_ALCHEMY_BOX, #3915): the tabbed window and its catalyst slot.
+	let alchemyBox = false;
+	// The shard runs the port-only Alexandria area (SRO_ALEXANDRIA): the M
+	// window may use the published wider overview and town pages.
+	let alexandria = false;
+	let raisedGoldCaps = false; // Port-only SRO_RAISED_GOLD_CAPS: the raised stall and warehouse caps.
+	let wideTradeGold = false; // Port-only SRO_WIDE_TRADE_GOLD: trade gold past the u32 range (#4264).
+	// Port-only SRO_RAISED_GOLD_CAPS: the shard's chosen warehouse deposit cap, when published.
+	let publishedStorageGoldDepositLimit: number | undefined;
+	let inventorySortRule = false; // Port-only SRO_INVENTORY_SORT: the containers' sort button.
+	let shipwreckFrom90Rule = false; // Port-only SRO_SHIPWRECK_FROM_90: the 91-100 Shipwreck Hole band prints from 90.
+	let activityHonorRule = false; // Port-only SRO_ACTIVITY_HONOR: the buy confirm lists each currency.
+	let jobWarGuideRule = false; // Port-only SRO_JOB_WAR: the H guide lists the Job War articles.
+	let v1696SocialRule = false; // Port-only SRO_V1696_SOCIAL: the v1.696 social actions answer.
 	// The port-only reverse return map table (reverse-return-map.ts).
 	let reverseMapPoints: readonly ReverseMapPoint[] = [];
 	let warnings = [ false, false ];
 	let options = initialGameOptions();
 	let eligibility = { gm: false, pcRoomEvent: false };
+	// Port-only (staff-roster.ts): the staff roster, and this character's
+	// capability bits; 0x3FCC flips eligibility.gm live.
+	let staffRoster: readonly StaffRosterEntry[] = [], staffCapabilities = 0;
+	// The 0x3FCD roster as sent and the 0x3FD3 names with the glow off;
+	// staffRoster is the two merged (staff-roster.ts withNameplates).
+	let staffRosterSent: readonly StaffRosterEntry[] = [], staffNameplatesOff: readonly string[] = [];
 	let autoPotionInputBlocked = false, autoPotionItemMallOpen = false;
 	let autoPotion = autoPotionBootstrap( {} );
 	let potionFacts: AutoPotionFacts = { alive: false, hp: 0, mp: 0, maxHp: 0, maxMp: 0, abnormal: 0 };
+	// When a vital last carried the server's MP figure to this client: a
+	// cast received after it has spent MP that figure predates (#4745 —
+	// predictQueuedCast charges such a spend as still in flight).
+	let mpObservedAtMs = -Infinity;
 	const potionTimers: [AutoPotionTimer, AutoPotionTimer, AutoPotionTimer] = [
 		emptyAutoPotionTimer(),
 		emptyAutoPotionTimer(),
@@ -475,6 +893,7 @@ export function createGameplay(
 	];
 	const guideSummons = new Map<number, number>();
 	let guide: GameplayState["guide"];
+	let bubbleGuide: GameplayState["bubbleGuide"];
 	let academy: GameplayState["academy"];
 	let pkStatus: GameplayState["pkStatus"];
 	let selectionDecal: GameplayState["selectionDecal"] = null;
@@ -500,20 +919,52 @@ export function createGameplay(
 	// pickupPredictableNow() held at the last step (published, #1567).
 	let pickupPredictable = false;
 	const feedback = createFeedback();
+	// Port-only diagnostics (#3508): the speed frames, effects and mount the
+	// client applied, for a bug report (speed-journal.ts).
+	const speedJournal = createSpeedJournal();
 	const pickup = createPickup();
 	const actionSession = createActionSession();
 	const cosPickup = createCosPickup();
+	// Port-only, not native (SRO_INVENTORY_SORT): the container sort a
+	// window's sort button starts.
+	const inventorySort = createInventorySortRun();
 	const training = createTraining( send );
 	// The held skill press, the newest denial and the round-trip estimate
 	// (skill-queue.ts).
 	const skillPress = createSkillPressQueue<GameplayCommand & { kind: "skill"; }>();
 	const movement = createMovement( send, publishFeedback ),
 		inventory = createInventory( send, handle => play( handle, soundClock ), cue => playItem( cue, soundClock ) ),
-		combat = createCombat( readEntity, publishFeedback, () => skillPress.oneWayMs() ),
-		targeting = createTargeting( send ),
+		combat = createCombat(
+			readEntity,
+			publishFeedback,
+			() => skillPress.oneWayMs(),
+			row => speedJournal.effect( row )
+		),
+		targeting = createTargeting( send, readEntity ),
 		moveReservation = createMoveReservation(),
 		betaMap = createBetaPlayerMap(),
+		// Job war (port-only, not native): the Behemoth's map marker.
+		jobWarMap = createBetaPlayerMap( OP_JOB_WAR_MAP ),
+		caravanStars = createCaravanStars(),
+		contributorTitles = createContributorTitles(),
+		sroMacro = createSroMacro(),
+		tradeProgress = createTradeProgress(),
+		caravanHire = createCaravanHire(),
+		serverEvent = createServerEvent(),
 		uniqueRank = createUniqueDamageRank(),
+		jobHonor = createJobHonor(),
+		attendance = createAttendance(),
+		jobHonorTiers = createJobHonorTiers(),
+		styria = createStyria(),
+		battleArena = createBattleArena(),
+		collectionBook = createCollectionBook(),
+		uniqueStatus = createUniqueStatus(),
+		uniqueHistory = createUniqueHistory(),
+		dynamicRanking = createDynamicRanking(),
+		titleWindow = createTitleWindow( () => localGid || undefined ),
+		mostWanted = createMostWanted(),
+		hwanLevel = createHwanLevel(),
+		reverseUserPoint = createReverseUserPoint(),
 		// The wolf tree's worn gear resolves through the bag's references.
 		petTraining = createPetTraining( ( ref, slot, magic ) => inventory.petGearItem( ref, slot, magic ) );
 	/*
@@ -522,6 +973,13 @@ sendFrame
 ================
 	*/
 	// The arrow keys' walk and turn (#1574).
+	// Port-only (#3255): the attendance rewards' names and icons come from
+	// the bag's reference tables (the server publishes every reward's
+	// reference while SRO_ATTENDANCE is on).
+	const attendanceReferences = {
+		byCodename: ( codename: string ) => inventory.referenceByCodename( codename ),
+		version: () => inventory.referenceVersion()
+	};
 	const arrowKeys = createArrowKeys( frame => sendFrame( frame ) );
 	/*
 	================
@@ -570,7 +1028,7 @@ sendFrame
 	function sendFrame( frame: WireFrame ): WireFrame {
 		send( frame );
 		pickup.sent( frame );
-		if ( frame.opcode === 0x72cd && frame.payload[0] === 1 ) {
+		if ( frame.opcode === TARGET_INTERACT_OPCODE && frame.payload[0] === 1 ) {
 			moveReservation.clear();
 			// sendSkillPress names the skill right after.
 			skillPress.commandSent();
@@ -601,6 +1059,24 @@ tracked routes it through sendFrame's pickup and press bookkeeping.
 	}
 	/*
 ================
+sendAmmoReloadPreference
+
+Declares the Experimental smallest-stack reload row (#4527, port-only)
+to the server: one byte on the control lane, 1 for the smallest
+matching bag stack, 0 for the native lowest bag slot. The server
+answers nothing and reads the choice per shot, so a toggle under a
+live world takes effect on the next reload. Held until the world is
+ready like every request of its kind.
+================
+	*/
+	function sendAmmoReloadPreference() {
+		sendWhenLive( {
+			opcode: AMMO_RELOAD_CONTROL,
+			payload: Uint8Array.of( ammoReloadSmallest ? 1 : 0 )
+		} );
+	}
+	/*
+================
 sendSkillPress
 
 A skill press leaves: its answer times the round trip. When the server will
@@ -621,7 +1097,7 @@ when the cast finally started.
 	): WireFrame {
 		const oneWay = skillPress.oneWayMs();
 		sendFrame( frame );
-		skillPress.sent( now, skillId );
+		skillPress.sent( now, skillId, target || undefined );
 		if ( prediction === "cast" ) {
 			combat.pressed( skillId, now + oneWay, now + 4 * oneWay + SKILL_ANSWER_SLACK_MS, now );
 		} // The HUD shows it as next while the server runs the caster there.
@@ -639,7 +1115,11 @@ would play and snap back (BUG-066 stun, a wrong weapon). The press is still
 sent. A cost whose vital inputs are unknown waits for the server's answer.
 ================
 	*/
-	function pressAdmitted( metadata: SkillMetadata | undefined, local: EntityState | undefined ): boolean {
+	function pressAdmitted(
+		metadata: SkillMetadata | undefined,
+		local: EntityState | undefined,
+		mpInFlight = 0
+	): boolean {
 		if ( !metadata || !local ) return false;
 		// TargetActionSkill refuses every mounted press and consumes a seated
 		// press by standing up. Neither starts a skill or a run toward a target.
@@ -653,12 +1133,15 @@ sent. A cost whose vital inputs are unknown waits for the server's answer.
 			abnormal: combat.state().vitals.find( v => v.gid === localGid )?.abnormal ?? 0,
 			hp: potionFacts.hp,
 			maxHp: potionFacts.maxHp,
-			mp: potionFacts.mp,
+			// MP the server has spent but no vital has shown yet counts as
+			// spent (#4745): the queued cast starts after the blocking one.
+			mp: potionFacts.mp - mpInFlight,
 			maxMp: potionFacts.maxMp,
 			body: local.appearanceState?.[2] ?? 0,
 			mounted: !!local.mountedOn,
 			seated: local.movementMode === MOVEMENT_SEATED,
 			equipped: inventory.state().inventory,
+			fortressRole: guildSelf( social )?.role,
 			// 59D870 reads the effects on the caster and its running cast.
 			effects: combat.state().attachedEffects.filter( effect => effect.gid === localGid ).map( effect =>
 				catalog.find( row => row.id === effect.skill )?.admit?.replace
@@ -909,6 +1392,69 @@ would turn it.
 	}
 	/*
 ================
+predictQueuedCast
+
+When a press is confirmed queued on the server (B2CD arm count 2) behind
+a timed local cast, begin its windup one one-way latency before the
+server's B245 arrives so adoption hands off seamlessly at steady high ping.
+Admission charges a blocking cast's MP cost the client has not yet seen
+spent (#4745): the server deducts it at the blocking cast's start, and
+the queued cast's own check runs against what remains.
+================
+	*/
+	function predictQueuedCast( now: number, local: EntityState | undefined ) {
+		if ( !predictedQueuedCast ) return;
+		const oneWay = skillPress.oneWayMs();
+		if ( oneWay <= 0 ) return;
+		const queued = skillPress.serverQueued();
+		if ( !queued || queued.predicted ) return;
+		if ( combat.predicting() || skillPress.queued() || combat.guidedActive( localGid, now ) ) return;
+		const walking = movement.state(), pose = walking.pose;
+		if (
+			!pose || walking.moving || !local || local.mountedOn ||
+			local.movementMode === MOVEMENT_SEATED || local.appearanceState?.[0] === 2
+		) return;
+		const rate = local.animationRate && local.animationRate < 1 ? local.animationRate : 1;
+		let blockingEnd = -Infinity, hasBlocking = false, unseenMp = 0;
+		for ( const c of combat.state().casts ) {
+			if ( c.caster !== localGid || c.cancelledAtMs !== undefined ) continue;
+			const row = catalog.find( entry => entry.id === c.skill );
+			if (
+				!row?.actionMs || c.receivedAtMs === undefined || row.holdsCaster ||
+				(row.chain && c.cancellationRequestedAtMs === undefined)
+			) return;
+			const effectiveActionMs = row.actionMs / rate;
+			if ( c.receivedAtMs + effectiveActionMs <= queued.sinceMs ) continue;
+			const serverEnd = c.receivedAtMs - oneWay + effectiveActionMs;
+			if ( serverEnd > blockingEnd ) blockingEnd = serverEnd;
+			hasBlocking = true;
+			// The blocking cast's MP left the server's pool at its start; a
+			// vital carrying MP since then already shows the spend (#4745).
+			if ( c.receivedAtMs > mpObservedAtMs ) unseenMp += skillMpCost( row, potionFacts.maxMp );
+		}
+		if ( !hasBlocking || now < blockingEnd ) return;
+		const metadata = catalog.find( row => row.id === queued.skill );
+		if ( !metadata?.actionMs || metadata.groundTarget ) return;
+		if ( !pressAdmitted( metadata, local, unseenMp ) ) return;
+		if ( skillCooldown( combat.state().skillCooldowns, queued.skill, metadata.cooldownGroup ?? 0, now ) ) return;
+		if ( metadata.targetRequired && queued.target === undefined ) return;
+		const target = queued.target !== undefined ? readEntity( queued.target ) : undefined;
+		if ( queued.target !== undefined ) {
+			if ( !target || !skillAdmitsPredictedTarget( metadata, target, localGid ) ) return;
+			if (
+				target.gid !== localGid &&
+				((target.kind === "monster" && target.appearanceState?.[0] === 2) || !withinReach( metadata, target ))
+			) return;
+		}
+		skillPress.markServerQueuedPredicted();
+		if ( target && target.gid !== localGid ) {
+			movement.heading( movementHeading( pose, { ...target, angle: target.heading } ) );
+		}
+		combat.predict( metadata.id, target?.gid ?? 0, now, now + 4 * oneWay + SKILL_ANSWER_SLACK_MS );
+		dirty = true;
+	}
+	/*
+================
 interactionBlocked
 
 CGInterface_IsInteractionBlocked (67D090). Its last test is CIFDelayInfo
@@ -931,6 +1477,26 @@ scroll's kind-0 row does not.
 	*/
 	function frozen(): boolean {
 		return ((combat.state().vitals.find( v => v.gid === localGid )?.abnormal ?? 0) & 1) !== 0;
+	}
+	/*
+	================
+	movementDropped
+
+	Port-only, not native: sleep, root, petrify and stun leave navigation
+	open on the native client (only freeze's action state 9 closes it), so
+	it sends the click, and the server's move handler drops it (action
+	PlayerMovementBlocked). The native client walks only on the server's
+	answer and shows nothing. This client predicts walks and its server
+	answers every command, refusals included: a predicted walk snapped
+	back, and a refused one still started the walking gait. A ground or
+	arrow walk is therefore not sent at all, as while frozen (the outcome
+	is the server's), and any other walk (an NPC approach, a run-up) is
+	sent unpredicted (movement.holdPrediction).
+	================
+	*/
+	function movementDropped(): boolean {
+		return ((combat.state().vitals.find( v => v.gid === localGid )?.abnormal ?? 0) & MOVEMENT_DROPPED_ABNORMAL) !==
+			0;
 	}
 	/*
 	================
@@ -967,11 +1533,171 @@ scroll's kind-0 row does not.
 		if ( local.movementMode === MOVEMENT_SEATED ) return "seated";
 		if ( now < groundSkillMoveSuppressUntil ) return "suppressed";
 		if ( teleportMode === 1 ) return "teleport";
-		if ( interactionBlocked() ) return "blocked";
+		if ( interactionBlocked() || inventory.tradePinned() ) return "blocked";
 		if ( frozen() ) return "frozen";
+		if ( movementDropped() ) return "dropped";
 		if ( castLocked( now ) ) return "cast";
 		if ( local.mountedOn && (!activeCos || activeCos.gid !== local.mountedOn || activeCos.dead) ) return "mounted";
 		return null;
+	}
+	/*
+	================
+	removeSiegePreviews
+
+	Disarms the siege manual and takes its previews down.
+	================
+	*/
+	function removeSiegePreviews(): void {
+		for ( const gid of siegePlacement.disarm() ) worldReferences.removePreview?.( gid );
+	}
+	/*
+	================
+	armSiegeManual
+
+5608B0 for a siege manual: the local judgement's refusal is shown as its
+self-dispatched 0xB5BD answer would be (item notice category 1); otherwise
+the previews stand and the bag row arms. Nothing is sent until a preview
+is clicked (siegePick).
+	================
+	*/
+	function armSiegeManual( slot: number, plan: SiegeManualPlan ): null {
+		removeSiegePreviews();
+		dirty = true;
+		const row = inventory.state().inventory.find( item => item.slot === slot );
+		const placed = "refusal" in plan || !row ?
+			[] :
+			plan.sites.filter( site =>
+				worldReferences.placePreview?.( siegePreviewGid( site.zone ), site.refObjId, site )
+			);
+		if ( "refusal" in plan || !placed.length ) {
+			// INFERENCE: a site whose structure this session does not know
+			// stands no preview, as if out of range.
+			const code = "refusal" in plan ? plan.refusal : SIEGE_REFUSAL_OUT_OF_RANGE;
+			const notice = constantNativeNotice( ITEM_NOTICE_CATEGORY, code );
+			if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+			return null;
+		}
+		siegePlacement.arm( slot, row!.refObjId, plan.fortress, placed );
+		return null;
+	}
+	/*
+	================
+	siegePick
+
+A click on a standing preview: 696F8A sends the armed manual's use with
+its {fortress, zone} and the previews go. Undefined when gid is no preview.
+	================
+	*/
+	function siegePick( gid: number, now: number ): WireFrame | null | undefined {
+		const pick = siegePlacement.pick( gid ), armed = siegePlacement.armed();
+		if ( !pick || !armed ) return undefined;
+		// An inventory transaction in flight is not an error: the previews
+		// wait and the next click sends.
+		if ( inventory.state().inventoryPending ) return null;
+		removeSiegePreviews();
+		dirty = true;
+		const row = inventory.state().inventory.find( item => item.slot === armed.slot );
+		if ( row?.refObjId !== armed.refObjId ) return null;
+		return inventory.use( pick.slot, now, { records: [ ...cosRecords.values() ], siegeTarget: pick } );
+	}
+	/*
+================
+showSiegeGroundRefusal
+
+A fortress ground item's local refusal, shown as its self-dispatched
+0xB5BD answer would be (item notice category 1).
+================
+	*/
+	function showSiegeGroundRefusal( code: number ): void {
+		const notice = constantNativeNotice( ITEM_NOTICE_CATEGORY, code );
+		if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+	}
+	/*
+================
+armSiegeGround
+
+560C66 / 560A72 for a fortress tablet or guard scroll: the local
+judgement's refusal is shown as its self-dispatched 0xB5BD answer would
+be (item notice category 1); otherwise the bag row arms and the next
+ground click places it. Nothing is sent. Arming takes the previews and
+any other ground placement down, as any other item use does.
+================
+	*/
+	function armSiegeGround( slot: number, plan: SiegeGroundPlan ): null {
+		removeSiegePreviews();
+		siegeGroundPlacement.disarm();
+		summonFlowerPlacement = null;
+		dirty = true;
+		if ( "refusal" in plan ) {
+			showSiegeGroundRefusal( plan.refusal );
+			return null;
+		}
+		const row = inventory.state().inventory.find( item => item.slot === slot );
+		if ( !row ) return null;
+		siegeGroundPlacement.arm( { slot, refObjId: row.refObjId, fortress: plan.fortress, range: plan.range } );
+		return null;
+	}
+	/*
+================
+siegeGroundArmPublished
+
+The armed ground item's bag row, as the main thread needs it to route
+the next world click to the placement.
+================
+	*/
+	function siegeGroundArmPublished(): GameplayState["siegeGroundPlacement"] {
+		const arm = siegeGroundPlacement.armed();
+		return arm ? { slot: arm.slot, refObjId: arm.refObjId } : null;
+	}
+	/*
+================
+reconcileSiegeGround
+
+The worker's arm is valid only while its exact row (slot, reference and
+ground-item type word) still stands in the bag and the player lives.
+Reports whether the arm was dropped, so the caller can mark the
+published state dirty.
+================
+	*/
+	function reconcileSiegeGround(): boolean {
+		const arm = siegeGroundPlacement.armed();
+		if ( !arm ) return false;
+		// Death drops the arm: a dead player's next click is the corpse
+		// dialog, never a placement.
+		const local = localGid ? readEntity( localGid ) : undefined;
+		if ( local && local.appearanceState?.[0] === 2 ) {
+			siegeGroundPlacement.disarm();
+			return true;
+		}
+		const row = inventory.state().inventory.find( item => item.slot === arm.slot );
+		if ( row && row.refObjId === arm.refObjId && siegeGroundKind( row.typeFlags ) ) return false;
+		siegeGroundPlacement.disarm();
+		return true;
+	}
+	/*
+	================
+	reconcileSummonFlower
+
+	The worker's arm is valid only while its exact row (slot, reference and
+	flower type word) still stands in the bag. Reports whether the arm was
+	dropped, so the caller can mark the published state dirty.
+	================
+	*/
+	function reconcileSummonFlower(): boolean {
+		if ( !summonFlowerPlacement ) return false;
+		// Death drops the arm: a dead player's next click is the corpse
+		// dialog, never a placement.
+		const local = localGid ? readEntity( localGid ) : undefined;
+		if ( local && local.appearanceState?.[0] === 2 ) {
+			summonFlowerPlacement = null;
+			return true;
+		}
+		const row = inventory.state().inventory.find( item => item.slot === summonFlowerPlacement!.slot );
+		if (
+			row && row.refObjId === summonFlowerPlacement.refObjId && isSummonFlower( row.typeFlags )
+		) return false;
+		summonFlowerPlacement = null;
+		return true;
 	}
 	/*
 	================
@@ -1004,6 +1730,35 @@ re-resolved at release from wherever the player then stands.
 		moveReservation.hold( held );
 		selectionDecal = decalPose ? { kind: "ground", pose: decalPose } : null;
 		dirty = true;
+	}
+	/*
+================
+linkedChatItem
+
+Port-only (SRO_CHAT_ITEM_LINKS): the item a chat link names, read where the
+server reads it (action chatitemlinks.go) - the bag and worn gear, the
+costume slots, the open warehouse, the pet bag. Undefined when it is not
+there, so the line goes out without that link.
+================
+	*/
+	function linkedChatItem( ref: ChatLinkRef ) {
+		const state = inventory.state();
+		switch ( ref.source ) {
+			case CHAT_LINK_SOURCE.inventory:
+				return state.inventory.find( item => item.slot === ref.slot );
+			case CHAT_LINK_SOURCE.avatar:
+				return state.avatarInventory?.find( item => item.slot === ref.slot );
+			case CHAT_LINK_SOURCE.storage:
+				return presentedStorage()?.items.find( item => item.slot === ref.slot );
+			case CHAT_LINK_SOURCE.pet:
+				// The link names its pet (ref.pet): read that COS
+				// record's bag, the server's CompanionByGID read. A
+				// pet ref naming no pet reads nothing, as there.
+				return ref.pet === undefined ?
+					undefined :
+					cosRecords.get( ref.pet )?.inventory?.find( item => item.slot === ref.slot );
+		}
+		return undefined;
 	}
 	/*
 ================
@@ -1081,6 +1836,56 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	// timer's end on the world clock, the flag carrier, and whether the
 	// last 0x7753 toggle was a sign-up (the join answer's text reads it).
 	let flagWarTimerEndsAt = 0, flagWarCarrierGid = 0, flagWarJoinExpected = false;
+	// Port-only (#1689): a name-change scroll use stays in flight until
+	// its 0xB5BD answer arrives; that answer's refusal bytes then read as
+	// the scroll's own lines. The native error mapper keeps no text at
+	// those codes and must stay exact for every other use, so the
+	// translation lives here, keyed on the flight, not in the mapper.
+	let renameUseInFlight = false;
+	// Later-native (#3903): a reverse return party/user/enroll use in
+	// flight, by its choice (reverse-user-point.ts). Its 0xB5BD answer's
+	// refusal bytes read as the later client's own lines, and an enroll's
+	// success as "Location has been set."; keyed on the flight like the
+	// rename's, for the same reason.
+	let reverseFlight = 0;
+	// Port-only, not native (#4136, #3541): the level band of the gate
+	// link whose 0x7495 request is still unanswered, noted by the world
+	// core as the request goes out (noteGateTravel). The 0xB495 answer
+	// reads it (the level refusal names it) and retires it, whatever it
+	// says, so a later walk-in refusal never inherits a stale band.
+	let gateTravelMinLevel = 0, gateTravelMaxLevel = 0;
+	// A crest register upload (#2282) stays in flight until the upload
+	// lane answers; a second confirmed register is held while one is
+	// outstanding. The success box is the 0xB5BD answer's business, not
+	// this flight's, exactly as a delete's box is.
+	let crestUploadInFlight = false;
+	// Port-only: a weapon switch scroll's use is in flight (weapon-switch.ts).
+	let weaponSwitchUseInFlight = false;
+	// Port-only: a race switch scroll's use is in flight, by kind (race-switch.ts).
+	let raceSwitchUseInFlight: RaceSwitchKind | null = null;
+	// The v1.188 Collection Book (#4898): the slot of a confirmed talisman
+	// use, until its 0xB5BD answer arrives. The answer's success prints the
+	// book's RECORD_FINISH line and the already-registered refusal (the low
+	// byte of the native 0x1818, finding section 2) prints RECORD_ERR; the
+	// v1.150 notice table is silent at both, so the text lives here keyed on
+	// the flight, as the rename scroll's does.
+	let collectionBookUseInFlight: number | null = null;
+	// Port-only, not native: the bag row of a Magic POP summon flower
+	// waiting for its ground click (summon-flower placement mode). This is
+	// the one owner of the arm; it is published in the gameplay state so
+	// the main thread can draw the cursor and route the click. A background
+	// command (navigation, a tick) never cancels it; only the placement, the
+	// explicit cancel, another item use, or the row leaving or changing does.
+	let summonFlowerPlacement: GameplayState["summonFlowerPlacement"] = null;
+	// Port-only, not native: timestamp of the last summon-flower 0x75BD send so
+	// rapid follow-up ground-moves within SUMMON_FLOWER_DOUBLE_CLICK_MS drop
+	// instead of walking.
+	let summonFlowerSentAtMs: number | null = null;
+	// A siege manual's armed bag row and its standing previews (siege-manual.ts).
+	const siegePlacement = createSiegePlacement();
+	// A fortress tablet's or guard scroll's armed bag row, waiting for its
+	// ground click (siege-tablet.ts).
+	const siegeGroundPlacement = createSiegeGroundPlacement();
 	let flagWarTeam: number | null = null;
 	let progression: Progression = { masteries: [] };
 	const skillGroups = new Map<number, { group: number; level: number; }>();
@@ -1094,6 +1899,9 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	// CIFActionTabPanel +0x390: when the fortress portal may be used again.
 	let fortressPortalUntilMs = 0;
 	let social = emptySocial();
+	// The social lane's skipped cosmetic steps until the world drains them
+	// (takeDegradations); bounded so an undrained owner cannot grow it.
+	const socialDegradations: Degradation[] = [];
 	// The world catalog's lookups, bound by the composition root (core).
 	let worldReferences: WorldReferences = {
 		country: () => undefined,
@@ -1126,7 +1934,29 @@ attack can arrive in the same batch as the previous close and starve the walk.
 		}
 		return playerModels.models;
 	}
+	/*
+	================
+	localPlayerSex
+
+	The local player's sex selector (+0x1AC of its model reference): the
+	wearer value 789C60's gender leg compares an item's ReqGender
+	against. Unknown until the local actor and its model are known.
+	================
+	*/
+	function localPlayerSex(): number | undefined {
+		const local = readEntity( localGid );
+		if ( !local ) return undefined;
+		return localPlayerModels().find( model => model.refObjId === local.refObjId )?.sex;
+	}
 	let bindings = skillBindings( {} );
+	// Port-only (SRO_NASRUN, #4384): the worn Spirit's lent skills, cast
+	// as if learned (spirit-skills.ts).
+	let spiritSkills: number[] = [];
+	// Port-only (SRO_NASRUN, #5933): the shard runs the Spirit feature
+	// (the bootstrap named spiritSkills, even empty), so the avatar tab
+	// lays out the fifth socket whether or not a Spirit is worn.
+	let spiritSocket = false;
+	const castableSkill = ( id: number ) => bindings.skills.includes( id ) || spiritSkills.includes( id );
 	let catalog: readonly SkillMetadata[] = [];
 	// The local cast's action-state-2 window (CIDecoSkill 8E0A23 / 877240).
 	const castMotion = createCastMotionLock();
@@ -1149,6 +1979,27 @@ fails; retry persistence without restoring stale slot occupancy.
 			bindingRepairs.delete( slot );
 		}
 	}
+	/*
+================
+refreshMacroSkills
+
+Port-only (#3907): moves the Auto-Skills lists off a rank the character
+no longer knows onto its learned successor (currentMacroSkills) and
+saves the change, as the hotbar's upgrade swap saves its slots. Runs
+after an upgrade and when the server sends the settings, so a list
+saved before an upgrade repairs itself. A skill save already in flight
+(the player's own edit) is left alone: the repair would replace its
+pending copy, and the next settings replay repairs what it commits.
+================
+	*/
+	function refreshMacroSkills() {
+		const live = sroMacro.view();
+		if ( !live || sroMacro.saving( MACRO_SKILL ) ) return;
+		const next = currentMacroSkills( live, bindings.skills, skillGroups );
+		if ( next === live ) return;
+		const frame = sroMacro.saveFrame( MACRO_SKILL, next );
+		if ( frame ) sendWhenLive( frame );
+	}
 	let worldClock: GameplayState["worldClock"];
 	// CGInterface+0x640: the death kind the 0x37CE notice carries (74FE50 ->
 	// 67B2E0). The death box labels its first button from it; every death
@@ -1169,24 +2020,89 @@ fails; retry persistence without restoring stale slot occupancy.
 	let jobKillNotices = true;
 	// The Experimental "Drop & plus notices" row, on the same terms.
 	let dropPlusNotices = true;
-	// The Experimental "Plus +7 notices" row, on the same terms.
-	let plusSevenNotices = true;
 	// The Experimental "Item break notices" row, on the same terms.
 	let breakNotices = true;
+	// Port-only (Experimental "Christmas carols"): carols while the
+	// Christmas event group is on (eventMusicMode).
+	let christmasCarols = false;
+	// The Experimental "Highlight event notices" row (#2727): while on, a
+	// shard event notice queues with the event colour; off is the native
+	// beige line.
+	let highlightEventNotices = true;
 	// The Experimental "Homing projectiles" row: off by default so projectiles
 	// fly to their launch-captured endpoint as natively.
 	let homingProjectiles = false;
-	// The Experimental "Keep pet gold pickup when full" row: on unless turned
-	// off (experimentalGameplay); off is the native 0x0077DD61 disable.
-	let smartPetPickup = true;
 	// The Experimental pickup-pet item filter's kind mask (#841,
 	// experimentalGameplay); undefined while the row is off, which leaves
 	// the native pickup loop untouched.
 	let petPickupKinds: number | undefined;
+	// The Experimental smallest-stack reload row (#4527, port-only): off
+	// is the native lowest-bag-slot reload; the server holds the choice
+	// (sendAmmoReloadPreference), declared at every worldReady while on
+	// and whenever the row changes under a live world.
+	let ammoReloadSmallest = false;
+	// The Experimental "Start queued skills early" row (#4740, port-only):
+	// off is the native start of a queued skill on its 0xB245.
+	let predictedQueuedCast = false;
+	// Port-only (#3907): the Experimental "SRO Macro" row, and the macro
+	// auto-potion's row order (checkMacroPotion), auto-skill cursors
+	// (checkMacroSkill), and auto-hunt start clock (checkMacroHunt).
+	let sroMacroEnabled = false;
+	let macroPotionQueue = emptyMacroPotionQueue();
+	let macroSkillLoop = emptyMacroSkillLoop();
+	// Port-only: the attack press queued behind a running cast (the server
+	// keeps one and a newer press replaces it). It holds the attack step until
+	// that skill starts, so the list keeps its order (checkMacroSkill).
+	let macroQueuedAttack: { skill: number; atMs: number; } | undefined;
+	// Port-only (#4697): per skill, the worn loadout (the refObjIds on the
+	// weapon and shield sockets) at the moment the Auto-Skills swap went
+	// out for it. A swap the server refuses never changes the bag, and the
+	// pick's rewind would send it again every 2000 ms forever: the buff
+	// pass never finishes, the attack step never runs, and the hunt stands
+	// idle at its monster. While the loadout still reads the same, that
+	// same swap (the same bag slot) is not sent again; a landed swap, a
+	// manual re-equip, or the entry's own cast clears the wait. A rebound
+	// Weapon/Shield bind names another bag slot, so its swap still goes out.
+	let macroSwapWaits = new Map<
+		number,
+		{
+			readonly weapon: number | undefined;
+			readonly shield: number | undefined;
+			readonly source: number;
+		}
+	>();
+	let macroHuntStartedAtMs = 0;
+	let macroHuntWasOn = false;
+	// The last Auto-Hunt request and when it went out: one request per
+	// MACRO_HUNT_RETRY_MS, so a step the server has not answered yet
+	// (rebirth, berserk, pickup, select, hunt OFF) is not resent each tick.
+	let macroHuntLastAction = "";
+	let macroHuntLastActionAtMs = 0;
 	let approach: InteractionApproachState = { phase: "idle" };
 	let returnScroll: ReturnScrollCast | undefined, teleportMode = 0;
 	const cosSelection = createCosSelection();
 	let activeCos: GameplayState["activeCos"], cosResult: GameplayState["cosResult"];
+	// The last presented shop with its live transport (liveShopTransport),
+	// kept so an unchanged shop keeps its identity between frames.
+	type PresentedShop = NonNullable<ReturnType<typeof inventory.state>["shop"]>;
+	let liveShopCache: { source: PresentedShop; gid: number | undefined; shop: PresentedShop; } | undefined;
+	/*
+	================
+	liveShop
+
+	The shop as the view shows it: a specialty page follows the transport
+	that is out now (band 2, COS_CLASS_TRANSPORT), not the one the shop
+	answer named.
+	================
+	*/
+	function liveShop( source: PresentedShop ): PresentedShop {
+		const record = activeCos ? cosRecords.get( activeCos.gid ) : undefined;
+		const gid = record && record.band === 2 && !activeCos!.dead ? record.gid : undefined;
+		if ( liveShopCache?.source !== source || liveShopCache.gid !== gid ) {
+			liveShopCache = { source, gid, shop: liveShopTransport( source, gid ) };
+		}
+		return liveShopCache.shop;
+	}
 	// 6E6150 keys a kind-3 row by its item id, so distinct items stack.
 	let cosWindows: readonly CosItemWindow[] = [];
 	const cosItemRefs2 = new Map<number, CosItemWindowReference>();
@@ -1195,7 +2111,7 @@ fails; retry persistence without restoring stale slot occupancy.
 	const countJobs = createCountJobs();
 	let abnormalRecords: readonly AbnormalRecord[] = [];
 	let abnormalMask = 0;
-	const chat = createChat( send, body => inventory.noticeItem( body ) ),
+	const chat = createChat( send, body => inventory.noticeItem( body ), ref => linkedChatItem( ref ) ),
 		quests = createQuests( send ),
 		friends = createFriends( send ),
 		letters = createLetters( send );
@@ -1228,9 +2144,36 @@ reuse gate as manual activation. Recovery completion is server-owned.
 		const entry = autoPotionEntry( [ autoPotion.hp, autoPotion.mp, autoPotion.cure ][kind]! );
 		const binding = bindings.quickSlots.find( row => row.slot === entry.slot );
 		const slot = binding ? autoPotionItemSlot( binding, inventory.state().inventory ) : null;
-		// 561D50 checks the NPC interaction latch (69F870 includes storage)
-		// and the return-delay control. The retry timer itself stays armed.
+		// 561D50 checks the NPC interaction latch (69F870 includes storage),
+		// visible stall/exchange windows and the open Item Mall; 6961B0 skips
+		// CIFDelayInfo +0x36C for consumable bands 1 and 2 (696282..69628C).
+		// The retry timer itself stays armed.
 		if ( slot === null ) return;
+		useAutomaticItem( slot, now );
+	}
+	/*
+================
+useAutomaticItem
+
+The use gates every automatic item attempt shares (the v1.150 auto-potion
+and the port-only SRO Macro): interaction refusals, the category cooldown,
+the use target and one open inventory transaction. True when the use
+request went out. Neither native loop latches on a return-scroll or Bandit
+Den scroll cast: in v1.150 (70C300 -> 572770 -> 561D50 -> 6961B0),
+561E44..561FE7 refuses [2, 0x35] only for stall, exchange, active NPC
+interaction and Item Mall (561DF0/561E26 only cancels +0x7D4 delay actions
+3/4 before continuing), 696282..69628C skips CIFDelayInfo +0x36C for
+consumable bands 1 and 2, and kind-0 return delays never raise +0x36C
+(75632B -> 6B14E0); in v1.696 (6910D0 -> 6931B0 -> 692E00 -> 803DC0), the
+macro executor likewise tests no cast state (#5176).
+================
+	*/
+	function useAutomaticItem(
+		slot: number,
+		now: number,
+		quiet = false,
+		override?: CosItemUseContext
+	): boolean {
 		// 561E57..561E6B tests the visible stall control, including the owner
 		// editing a closed stall and a visitor. Naming and network are separate windows.
 		const stallVisible = inventory.stallPhase() === "owner" || inventory.stallPhase() === "visitor";
@@ -1239,14 +2182,14 @@ reuse gate as manual activation. Recovery completion is server-owned.
 		const conversation = npcConversation.state();
 		const shopActive = conversation.phase !== "closed" &&
 			conversation.gid === targeting.state().target && inventory.state().shop?.npc === conversation.gid;
-		if ( stallVisible || autoPotionItemMallOpen || returnScroll || shopActive || storage.state() ) {
+		if ( stallVisible || autoPotionItemMallOpen || shopActive || storage.state() ) {
 			const notice = constantNativeNotice( ITEM_NOTICE_CATEGORY, ITEM_INTERACTION_REFUSAL );
-			if ( notice ) api.notice( notice );
-			return;
+			if ( notice && !quiet ) api.notice( notice );
+			return false;
 		}
 		const item = inventory.state().inventory.find( row => row.slot === slot )!;
-		if ( itemCooldown( inventory.state().itemCooldowns, item.typeFlags, now ) ) return;
-		const context = autoPotionTarget(
+		if ( itemCooldown( inventory.state().itemCooldowns, item.typeFlags, now ) ) return false;
+		const context = override ?? autoPotionTarget(
 			item.typeFlags,
 			[ ...cosRecords.values() ],
 			cosSelection.selected(),
@@ -1258,17 +2201,179 @@ reuse gate as manual activation. Recovery completion is server-owned.
 				[ ...cosRecords.values() ],
 				cosSelection.selected()
 			);
-			if ( notice ) api.notice( notice );
-			return;
+			if ( notice && !quiet ) api.notice( notice );
+			return false;
 		}
-		if ( inventory.state().inventoryPending ) return;
+		if ( inventory.state().inventoryPending ) return false;
 		const refusal = inventory.useNotice( slot, context );
 		if ( refusal ) {
-			api.notice( refusal );
-			return;
+			if ( !quiet ) api.notice( refusal );
+			return false;
 		}
 		inventory.use( slot, now, context );
 		dirty = true;
+		return true;
+	}
+	/*
+================
+stepInventorySort
+
+Port-only, not native (SRO_INVENTORY_SORT): one tick of a
+container sort. Returns true when the sort ended, so the view republishes.
+================
+	*/
+	function stepInventorySort( now: number ): boolean {
+		const container = inventorySort.container();
+		if ( !container ) return false;
+		const state = inventory.state(), target = inventorySortTarget( container, state );
+		const { move, ended } = inventorySort.step( {
+			items: target?.items ?? [],
+			bag: target?.bag ?? { first: 0, end: 0 },
+			pending: state.inventoryPending,
+			error: state.error,
+			locked: !target || !live || inventory.interactionWindowOpen() || inventory.tradePinned()
+		} );
+		if ( !move ) return ended;
+		try {
+			if ( container === "bag" ) inventory.move( move.source, move.destination, move.quantity, now );
+			else if ( container === "storage" ) {
+				inventory.storageMove(
+					storage.state()!,
+					{ type: STORAGE_MOVE_ROOM, ...move, gold: 0 },
+					now,
+					cosItemCaps
+				);
+			} else {
+				const record = cosRecords.get( inventorySort.gid() )!;
+				const item = record.inventory?.find( row => row.slot === move.source );
+				// A specialty good stays where it is inside a non-transport
+				// companion (the cos-inventory-move command's own refusal);
+				// the sort cannot place it.
+				if ( item && cosSpecialtyMoveRefused( item.typeFlags, record.band ) ) throw Error( "Specialty good" );
+				inventory.cosMove( cosContainerRequest( record, move.source, move.destination, move.quantity ), now );
+			}
+		} catch {
+			// The container refused to compose the request (a slot it no
+			// longer holds): nothing was sent, so the sort ends here.
+			inventorySort.cancel();
+			return true;
+		}
+		return false;
+	}
+	/*
+================
+inventorySortTarget
+
+The rows and slot range a sort of this container reads, or null when the
+container is gone: the warehouse closed, or the companion dead, dismissed
+or no longer the player's (the cos-inventory-move authority).
+================
+	*/
+	function inventorySortTarget(
+		container: InventorySortContainer,
+		state: ReturnType<typeof inventory.state>
+	): { readonly items: readonly InventoryItem[]; readonly bag: InventorySortBag; } | null {
+		if ( container === "bag" ) {
+			return {
+				items: state.inventory,
+				bag: { first: state.equipmentSlotCount ?? 13, end: state.inventorySlotCount ?? 0 }
+			};
+		}
+		if ( container === "storage" ) {
+			const room = presentedStorage();
+			return room?.phase === "open" ? { items: room.items, bag: { first: 0, end: room.capacity } } : null;
+		}
+		const record = cosRecords.get( inventorySort.gid() ), entity = record && readEntity( record.gid );
+		if (
+			!record?.inventory || record.dead || record.hp === 0 || entity?.kind !== "cos" ||
+			entity.ownerGid !== localGid || entity.refObjId !== record.refObjId
+		) return null;
+		return { items: record.inventory.map( inventory.present ), bag: { first: 0, end: record.status } };
+	}
+	/*
+================
+checkMacroPotion
+
+Port-only, not native (#3907): one tick of the SRO Macro's character and
+pet auto-potion (sro-macro-potion.ts), while the Experimental row is on and
+the server has accepted Auto-Potion ON. A row's item is the first bag
+stack of its RefItem ID. Pet revive (row 7) uses Grass with the summoner
+slot (006921a0 / 0x803dc0); summon (row 8) uses the summoner alone.
+The attempts are quiet: the loop retries every tick, so a standing
+refusal would otherwise repeat its notice.
+================
+	*/
+	function checkMacroPotion( now: number ) {
+		const settings = sroMacro.view();
+		if ( !live || !sroMacroEnabled || !settings?.potionOn || autoPotionInputBlocked ) {
+			macroPotionQueue = emptyMacroPotionQueue();
+			return;
+		}
+		const bag = inventory.state().inventory;
+		// 006930a0 asks 00809330 → 00abd630 whether the item's buff is live.
+		const activeBuffSkills = combat.state().attachedEffects
+			.filter( effect => {
+				if ( effect.gid !== localGid ) return false;
+				if ( effect.remainingMs === undefined ) return true;
+				const elapsed = Math.max( 0, now - (effect.receivedAtMs ?? now) );
+				return effect.remainingMs - elapsed > 0;
+			} )
+			.map( effect => effect.skill );
+		const facts = { ...potionFacts, activeBuffSkills };
+		const buffSkillId = macroPotionBuffSkillId( settings.potion, bag );
+		// COS vitals never carry max HP (0x33A6); the spawn catalog and the
+		// pet-training combat profile do (native pet object +0x2c / vtable).
+		const training = petTraining.state();
+		const pet = macroPetFacts( {
+			records: [ ...cosRecords.values() ].map( record => {
+				const trained = training?.gid === record.gid ? training.stats?.maxHp : undefined;
+				const spawned = readEntity( record.gid )?.maxHp;
+				return {
+					...record,
+					maxHp: trained || spawned || 0
+				};
+			} ),
+			selectedGid: cosSelection.selected(),
+			vitals: combat.state().vitals,
+			bag,
+			summonRef: potionSlot( settings.potion, MACRO_ROW_PET_SUMMON ).item
+		} );
+		const petGid = pet.present ? macroPetLiving( [ ...cosRecords.values() ], cosSelection.selected() ) : 0;
+		macroPotionQueue = rearmMacroPotion( macroPotionQueue, now );
+		for ( const row of macroPotionQueue.ready ) {
+			const skillId = row === MACRO_ROW_BUFF_ITEM ? buffSkillId : 0;
+			if ( !macroPotionWants( settings.potion, row, facts, skillId, pet ) ) continue;
+			const slot = macroPotionBagSlot( settings.potion, row, bag );
+			if ( slot === undefined ) continue;
+			let used = false;
+			if ( row === MACRO_ROW_PET_RESURRECT ) {
+				const summonSlot = macroPotionBagSlot( settings.potion, MACRO_ROW_PET_SUMMON, bag );
+				if ( summonSlot === undefined ) continue;
+				used = useAutomaticItem( slot, now, true, {
+					records: [ ...cosRecords.values() ],
+					selectedGid: cosSelection.selected(),
+					revivalSlot: summonSlot
+				} );
+			} else if (
+				row === MACRO_ROW_PET_HP || row === MACRO_ROW_PET_HUNGER || row === MACRO_ROW_PET_CURE
+			) {
+				if ( !petGid ) continue;
+				// Aim the pet item at the living pet through its use context,
+				// as resurrect does: the pet window's selection is the
+				// player's choice, and the macro never moves it.
+				const flags = inventory.state().inventory.find( item => item.slot === slot )?.typeFlags;
+				const aimed = flags === undefined ?
+					null :
+					autoPotionTarget( flags, [ ...cosRecords.values() ], petGid );
+				if ( !aimed ) continue;
+				used = useAutomaticItem( slot, now, true, aimed );
+			} else {
+				used = useAutomaticItem( slot, now, true );
+			}
+			if ( !used ) continue;
+			macroPotionQueue = macroPotionFired( macroPotionQueue, row, now );
+			return;
+		}
 	}
 
 	let localGid = 0, revision = 0, dirty = false, protocol = 0, localCountry: number | undefined;
@@ -1438,27 +2543,68 @@ bag keeps one marker row, not the whole bag.
 clearState
 
 Retire session facts together so a later character cannot inherit bindings,
-selected entities, cooldowns or world-entry state.
+selected entities, cooldowns or world-entry state. keepChat keeps the
+conversation for a re-entry (#3435); the chat owner's bootstrap still
+clears it when another character enters.
 ================
 	*/
-	function clearState() {
+	function clearState( keepChat = false ) {
 		actionSession.clear();
+		inventorySort.cancel();
 		// The next character's report must not carry this one's bag rows.
 		inventoryJournal = [];
 		journalRows = null;
 		journalBag = new Map();
 		groundSkillMoveSuppressUntil = 0;
+		summonFlowerPlacement = null;
+		summonFlowerSentAtMs = null;
 		walkPredictable = false;
 		walkHeld = false;
 		moveReservation.clear();
 		betaMap.clear();
+		jobWarMap.clear();
+		caravanStars.clear();
+		contributorTitles.clear();
+		sroMacro.clear();
+		macroPotionQueue = emptyMacroPotionQueue();
+		macroSkillLoop = emptyMacroSkillLoop();
+		macroSwapWaits.clear();
+		macroQueuedAttack = undefined;
+		macroHuntStartedAtMs = 0;
+		macroHuntWasOn = false;
+		macroHuntLastAction = "";
+		macroHuntLastActionAtMs = 0;
 		uniqueRank.clear();
+		jobHonor.clear();
+		attendance.clear();
+		jobHonorTiers.clear();
+		styria.clear();
+		battleArena.clear();
+		// The book is the character's: another character never inherits it,
+		// and a use still in flight belongs to the character who left - its
+		// answer must never print the book's line against the next one.
+		collectionBook.clear();
+		collectionBookUseInFlight = null;
+		uniqueStatus.clear();
+		uniqueHistory.clear();
+		dynamicRanking.clear();
+		titleWindow.clear();
+		mostWanted.clear();
+		hwanLevel.clear();
+		reverseUserPoint.clear();
+		reverseFlight = 0;
 		petTraining.clear();
 		partyMatching = emptyPartyMatching();
+		partyMatchAutoSession = false;
 		levelCap = NATIVE_LEVEL_CAP;
+		equipmentSets = [];
 		entryVitals = {};
 		warnings = [ false, false ];
 		eligibility = { gm: false, pcRoomEvent: false };
+		staffRoster = [];
+		staffRosterSent = [];
+		staffNameplatesOff = [];
+		staffCapabilities = 0;
 		autoPotion = autoPotionBootstrap( {} );
 		potionFacts = { alive: false, hp: 0, mp: 0, maxHp: 0, maxMp: 0, abnormal: 0 };
 		potionTimers.fill( emptyAutoPotionTimer() );
@@ -1471,8 +2617,13 @@ selected entities, cooldowns or world-entry state.
 		gmCatalogPending = false;
 		gmReplies = [];
 		tradeStars = 0;
+		tradeProgress.clear();
+		caravanHire.reset();
+		serverEvent.clear();
 		notices = [];
+		crestUploadInFlight = false;
 		guide = undefined;
+		bubbleGuide = undefined;
 		guideSummons.clear();
 		academy = undefined;
 		pkStatus = undefined;
@@ -1487,12 +2638,15 @@ selected entities, cooldowns or world-entry state.
 		fortressPortalUntilMs = 0;
 		musicMode = 0;
 		bindings = skillBindings( {} );
+		spiritSkills = [];
+		spiritSocket = false;
 		catalog = [];
 		castMotion.clear();
 		progression = { masteries: [] };
 		skillGroups.clear();
 		movement.clear();
-		chat.clear();
+		if ( keepChat ) chat.suspend();
+		else chat.clear();
 		pickup.clear();
 		cosPickup.clear();
 		quests.clear();
@@ -1532,6 +2686,29 @@ selected entities, cooldowns or world-entry state.
 		activeCos = undefined;
 		cosResult = undefined;
 		cosError = null;
+	}
+	/*
+================
+oldestOutstanding
+
+The oldest request still waiting for its answer, and the lane it
+belongs to. Every lane whose lost answer resumes the session (world.ts
+lostAnswer): moves, the inventory transaction (mall purchases
+included, inventory busy()), and a pending target select or release
+(#1472).
+================
+	*/
+	function oldestOutstanding(): { at: number; lane: string; } | undefined {
+		const lanes: [number | undefined, string][] = [
+			[ movement.oldestPendingSentAt(), "movement" ],
+			[ inventorySince, "inventory" ],
+			[ targeting.waitingSince(), "targeting" ]
+		];
+		let oldest: { at: number; lane: string; } | undefined;
+		for ( const [at, lane] of lanes ) {
+			if ( at !== undefined && (!oldest || at < oldest.at) ) oldest = { at, lane };
+		}
+		return oldest;
 	}
 	const api = {
 		/*
@@ -1574,6 +2751,21 @@ chatBlocks
 		},
 		/*
 ================
+chatHistory
+
+The lines the browser kept for the character about to enter
+(chat-history.ts; port-only, not native - default by owner decision
+2026-11-26). The chat owner spends them at its bootstrap.
+================
+		*/
+		chatHistory(
+			name: string,
+			lines: readonly import("@/engine/foundation/gameplay/chat-history").StoredChatLine[]
+		) {
+			chat.restore( name, lines );
+		},
+		/*
+================
 options
 ================
 		*/
@@ -1593,12 +2785,18 @@ The Experimental window's gameplay rows (experimentalGameplay).
 			predictedRunUp = value.predictedRunUp === true;
 			jobKillNotices = value.jobKillNotices !== false;
 			dropPlusNotices = value.dropPlusNotices !== false;
-			plusSevenNotices = value.plusSevenNotices !== false;
 			breakNotices = value.breakNotices !== false;
+			christmasCarols = value.christmasCarols === true;
+			highlightEventNotices = value.highlightEventNotices !== false;
 			homingProjectiles = value.homingProjectiles === true;
-			smartPetPickup = value.smartPetPickup !== false;
-			if ( !smartPetPickup ) cosPickup.spaceChanged();
 			petPickupKinds = value.petPickupKinds;
+			const smallestAmmoStack = value.smallestAmmoStack === true;
+			if ( smallestAmmoStack !== ammoReloadSmallest ) {
+				ammoReloadSmallest = smallestAmmoStack;
+				if ( live ) sendAmmoReloadPreference();
+			}
+			sroMacroEnabled = value.sroMacro === true;
+			predictedQueuedCast = value.predictedQueuedCast === true;
 		},
 		/*
 ================
@@ -1609,12 +2807,13 @@ packets own subsequent mutations; bootstrap owns only initial state.
 
 continued marks an entry that continues the same character's session: the
 one after a 0x3369 world transfer, or a resumed transport's repeated
-EnterWorld. Party and guild state survive it. Native keeps them in
+EnterWorld. Party, guild and academy state survive it. Native keeps them in
 g_CharacterDependentData and its teleport reset retains the roster (the
 clear, 828960, runs from the party handlers, mission creation 829EE0 and
 teardown), and the server keeps the membership across both entries and
 resends nothing. Wiping them here made the next 0x3E58 type-6 row throw
-"Unknown party delta member" after every teleport or reconnect.
+"Unknown party delta member" after every teleport or reconnect, and the
+next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 ================
 		*/
 		bootstrap( value: unknown, continued = false, receivedAtMs = 0 ) {
@@ -1627,17 +2826,47 @@ resends nothing. Wiping them here made the next 0x3E58 type-6 row throw
 			approach = interactionApproachTransition( approach, { kind: "cancel" } );
 			returnScroll = undefined;
 			teleportMode = 0;
+			// Leaving the arena session closes its result window.
+			battleArena.leave();
 			partyMatching = emptyPartyMatching();
+			partyMatchAutoSession = false;
 			levelCap = publishedLevelCap( (value as { levelCap?: unknown; } | null)?.levelCap );
+			equipmentSets = publishedEquipmentSets( (value as { equipmentSets?: unknown; } | null)?.equipmentSets );
 			bindingRepairs.clear();
 			inventory.takeBindingMoves();
 			gmItems = gmItemReferences( value );
 			storageAutoStack = (value as { storageAutoStack?: unknown; } | null)?.storageAutoStack === true;
+			const linkLimit = (value as { chatItemLinks?: unknown; } | null)?.chatItemLinks;
+			chatItemLinks = typeof linkLimit === "number" && Number.isInteger( linkLimit ) && linkLimit > 0 ?
+				linkLimit :
+				0;
 			uiTuning = uiTuningFrom( value );
 			fastDenReturn = (value as { fastDenReturn?: unknown; } | null)?.fastDenReturn === true;
 			tradeTiers = (value as { tradeTiers?: unknown; } | null)?.tradeTiers === true;
+			consignment = (value as { consignment?: unknown; } | null)?.consignment === true;
+			mainMenu = (value as { mainMenu?: unknown; } | null)?.mainMenu === true;
 			jobSuitHidesArmor = (value as { jobSuitHidesArmor?: unknown; } | null)?.jobSuitHidesArmor === true;
 			moonlitThiefSuit = (value as { moonlitThiefSuit?: unknown; } | null)?.moonlitThiefSuit === true;
+			fellowRiding = (value as { fellowRiding?: unknown; } | null)?.fellowRiding === true;
+			alchemyBox = (value as { alchemyBox?: unknown; } | null)?.alchemyBox === true;
+			alexandria = (value as { alexandria?: unknown; } | null)?.alexandria === true;
+			// Port-only (#3910): the shard's SRO_BATTLE_ARENA switch alone
+			// decides the arena. The lane reads 0x34D2, and the coin store's
+			// offers and emptied coin stacks ride the shop frames, only on
+			// a shard that runs it.
+			const arenaOn = (value as { battleArena?: unknown; } | null)?.battleArena === true;
+			battleArena.setEnabled( arenaOn );
+			inventory.setArenaStore( arenaOn );
+			raisedGoldCaps = (value as { raisedGoldCaps?: unknown; } | null)?.raisedGoldCaps === true;
+			wideTradeGold = (value as { wideTradeGold?: unknown; } | null)?.wideTradeGold === true;
+			publishedStorageGoldDepositLimit = acceptedStorageGoldDepositLimit(
+				(value as { storageGoldDepositLimit?: unknown; } | null)?.storageGoldDepositLimit
+			);
+			inventorySortRule = (value as { inventorySort?: unknown; } | null)?.inventorySort === true;
+			shipwreckFrom90Rule = (value as { shipwreckFrom90?: unknown; } | null)?.shipwreckFrom90 === true;
+			activityHonorRule = (value as { activityHonor?: unknown; } | null)?.activityHonor === true;
+			jobWarGuideRule = (value as { jobWarGuide?: unknown; } | null)?.jobWarGuide === true;
+			v1696SocialRule = (value as { v1696Social?: unknown; } | null)?.v1696Social === true;
 			reverseMapPoints = decodeReverseMapPoints(
 				(value as { reverseMapPoints?: unknown; } | null)?.reverseMapPoints
 			);
@@ -1673,6 +2902,11 @@ resends nothing. Wiping them here made the next 0x3E58 type-6 row throw
 			};
 			gmReplies = [];
 			tradeStars = 0;
+			tradeProgress.clear();
+			caravanHire.reset();
+			// The server sends the gauge's rows at login only; a teleport's
+			// continued bootstrap keeps them, as the native window stays up.
+			if ( !continued ) serverEvent.clear();
 			notices = entryEvents.notices.map( key => ({ key, value: 0, sequence: ++noticeSequence }) );
 			feedback.bootstrap( value );
 			const b = value as {
@@ -1695,6 +2929,7 @@ resends nothing. Wiping them here made the next 0x3E58 type-6 row throw
 				nextCatalog = skillCatalog( value ),
 				nextGuide = guideBootstrap( value );
 			guide = nextGuide;
+			bubbleGuide = bubbleGuideBootstrap( value );
 			guideSummons.clear();
 			for (
 				const row
@@ -1709,7 +2944,18 @@ resends nothing. Wiping them here made the next 0x3E58 type-6 row throw
 					guideSummons.set( row.refObjId, row.summonedCharacterTypeFlags );
 				}
 			}
-			academy = academyBootstrap( value );
+			const nextAcademy = academyBootstrap( value );
+			// A continued entry keeps the camp roster, as social keeps its
+			// roster below: the entry snapshot carries only the membership
+			// flag and the server seeds the roster once (OnWorldBound), so
+			// it resends nothing on a transfer or a resumed transport.
+			// Wiping it here made the next 0x3AC5 status-5 member update
+			// throw "Unknown academy member status" (#2876). The snapshot's
+			// flag stays authoritative, and the old scene's in-flight
+			// request and result die with it.
+			academy = continued && academy && nextAcademy?.member ?
+				{ ...academy, member: true, request: null, result: null } :
+				nextAcademy;
 			pkStatus = pkStatusBootstrap( value );
 			const nextGroups = new Map<number, { group: number; level: number; }>();
 			for ( const row of b.refSkillSnapshot ?? [] ) {
@@ -1734,6 +2980,8 @@ resends nothing. Wiping them here made the next 0x3E58 type-6 row throw
 				withoutResurrection( { ...social, invitation: null } ) :
 				emptySocial( entryName );
 			bindings = skillBindings( value );
+			spiritSkills = spiritSkillList( (value as { spiritSkills?: unknown; }).spiritSkills );
+			spiritSocket = Array.isArray( (value as { spiritSkills?: unknown; }).spiritSkills );
 			catalog = nextCatalog;
 			castMotion.catalog( nextCatalog );
 			worldClock = undefined;
@@ -1749,8 +2997,6 @@ resends nothing. Wiping them here made the next 0x3E58 type-6 row throw
 			petAssists = new Map();
 			petAssistCountdowns = new Map();
 			cosSelection.reset();
-			cosRefs.clear();
-			bodyRadii.clear();
 			cosItemRefs.clear();
 			cosItemCaps.clear();
 			for (
@@ -1758,14 +3004,23 @@ resends nothing. Wiping them here made the next 0x3E58 type-6 row throw
 					of (value as { refItemSnapshot?: { refObjId: number; typeFlags: number; }[]; }).refItemSnapshot ??
 						[]
 			) cosItemRefs.set( row.refObjId, row.typeFlags );
-			for (
-				const row of (value as { refObjSnapshot?: { refObjId: number; kind: string; tidWord: number; }[]; })
-					.refObjSnapshot ?? []
-			) if ( row.kind === "cos" ) cosRefs.set( row.refObjId, row.tidWord );
-			for (
-				const row of (value as { refObjSnapshot?: { refObjId: number; bodyRadius?: number; }[]; })
-					.refObjSnapshot ?? []
-			) if ( row.bodyRadius !== undefined ) bodyRadii.set( row.refObjId, row.bodyRadius );
+			// A digest-held answer (#4421) carries no refObjSnapshot: the
+			// installed object table stands, so the maps derived from it
+			// keep their rows. Rebuilding them from the absent snapshot
+			// emptied cosRefs, decodeCosRecord then dropped every re-sent
+			// COS record, and the pet lost its controls and its pickup
+			// until a full reload (#5173).
+			const refObjRows = (value as {
+				refObjSnapshot?: { refObjId: number; kind: string; tidWord: number; bodyRadius?: number; }[] | null;
+			}).refObjSnapshot;
+			if ( Array.isArray( refObjRows ) ) {
+				cosRefs.clear();
+				bodyRadii.clear();
+				for ( const row of refObjRows ) if ( row.kind === "cos" ) cosRefs.set( row.refObjId, row.tidWord );
+				for ( const row of refObjRows ) {
+					if ( row.bodyRadius !== undefined ) bodyRadii.set( row.refObjId, row.bodyRadius );
+				}
+			}
 			for (
 				const row
 					of (value as { refItemSnapshot?: { refObjId: number; nativeFields?: { maxStack?: number; }; }[]; })
@@ -1807,7 +3062,7 @@ resends nothing. Wiping them here made the next 0x3E58 type-6 row throw
 			combat.clear();
 			combat.restoreCooldowns( value, nextCatalog, receivedAtMs );
 			combat.references( b.refSkillSnapshot ?? [] );
-			inventory.bootstrap( value );
+			inventory.bootstrap( value, receivedAtMs, continued );
 			journalBagChange( receivedAtMs, INVENTORY_JOURNAL_ENTRY, NO_PAYLOAD );
 			guide = queueGuide( guide, [
 				...guideInventoryEvents(
@@ -1831,6 +3086,29 @@ speeds
 				movement.speeds( entity.walkSpeed, entity.runSpeed, now );
 				dirty = true;
 			}
+		},
+		/*
+================
+noteSpeedFrame
+
+Port-only diagnostics (#3508): one 0x376F about the local player or its
+mount, as the world routed it (speed-journal.ts).
+================
+		*/
+		noteSpeedFrame( row: SpeedFrameRow ) {
+			speedJournal.speed( row );
+			dirty = true;
+		},
+		/*
+================
+noteMount
+
+Port-only diagnostics (#3508): the local player's mountedOn (0 on foot),
+journaled when it changes.
+================
+		*/
+		noteMount( mountedOn: number, now: number ) {
+			if ( speedJournal.mount( now, mountedOn ) ) dirty = true;
 		},
 		/*
 ================
@@ -1882,7 +3160,8 @@ nameInputs
 				fortress,
 				attackedName: combat.nameAttack( now ),
 				localItem: inventory.nameItem(),
-				localLevel: progression.level
+				localLevel: progression.level,
+				staffRoster
 			};
 		},
 		/*
@@ -1892,6 +3171,16 @@ localIdentity
 		*/
 		localIdentity() {
 			return localGid;
+		},
+		/*
+================
+localPose
+
+The local player's live pose (its own mover's), or null before entry.
+================
+		*/
+		localPose() {
+			return movement.state().pose ?? null;
 		},
 		/*
 ================
@@ -1911,6 +3200,19 @@ live pose, and the party whose drops the server may share.
 				party
 			)
 				?.gid;
+		},
+		/*
+================
+selectNearestMonster
+
+Auto Select's monster (select-nearest.ts). 695420 case 1005 waits out a
+selection already in flight (CGInterface_GetCombatInteractionMode).
+================
+		*/
+		selectNearestMonster( candidates: readonly EntityState[] ): number | undefined {
+			const pose = movement.state().pose;
+			if ( !pose || !localGid || targeting.state().targetPending ) return undefined;
+			return nearestMonster( candidates, pose )?.gid;
 		},
 		/*
 ================
@@ -2008,8 +3310,231 @@ state here before a command can claim a native wire conversation.
 				gmCatalogPending = false;
 				return null;
 			}
+			// A siege manual (siege-manual.ts): its use stands previews or
+			// refuses; a click on a preview sends it; a ground click or
+			// another item use takes the previews down.
+			if ( command.kind === "item-use" && command.siegePlan ) {
+				return armSiegeManual( command.slot, command.siegePlan );
+			}
+			// A fortress tablet or guard scroll (siege-tablet.ts): its use
+			// arms a ground pick or shows the local refusal; the ground
+			// click below sends it.
+			if ( command.kind === "item-use" && command.siegeArm ) {
+				return armSiegeGround( command.slot, command.siegeArm );
+			}
+			if ( command.kind === "select" || command.kind === "attack" ) {
+				const picked = siegePick( command.gid, now );
+				if ( picked !== undefined ) return picked;
+			}
+			// 698A05: a world click on any entity but a preview clears the
+			// previews and the targeting mode before its own select; a select
+			// from a window or a macro leaves them standing.
+			const worldPick = (command.kind === "select" || command.kind === "pickup") && command.world === true;
+			if (
+				siegePlacement.armed() && (command.kind === "item-use" || command.kind === "ground-move" || worldPick)
+			) {
+				removeSiegePreviews();
+				dirty = true;
+			}
+			// The port holds one target request in flight (targeting.ts); 698740
+			// has no such wait, so the main thread forwards a world select during
+			// one for the disarm above alone, and the select itself waits.
+			if ( command.kind === "select" && command.world === true && targeting.state().targetPending ) return null;
+			if ( siegeGroundPlacement.armed() && command.kind === "item-use" ) {
+				siegeGroundPlacement.disarm();
+				dirty = true;
+			}
+			// Port-only, not native (summon-flower placement): the flower's
+			// right click only arms its bag row. The next ground click places
+			// it; the explicit cancel, another item use, or the row leaving
+			// or changing drops the arm. Every command reconciles against the
+			// bag first, so a moved, emptied or replaced row never places.
+			if ( reconcileSummonFlower() ) dirty = true;
+			if ( reconcileSiegeGround() ) dirty = true;
+			if ( command.kind === "summon-flower-cancel" ) {
+				if ( summonFlowerPlacement ) {
+					summonFlowerPlacement = null;
+					dirty = true;
+				}
+				if ( siegeGroundPlacement.armed() ) {
+					siegeGroundPlacement.disarm();
+					dirty = true;
+				}
+				summonFlowerSentAtMs = null;
+				return null;
+			}
+			if ( command.kind === "item-use" ) {
+				const usedSlot = command.slot;
+				const used = inventory.state().inventory.find( row => row.slot === usedSlot );
+				const flower = Boolean( used && isSummonFlower( used.typeFlags ) );
+				const local = localGid ? readEntity( localGid ) : undefined;
+				const alive = local?.appearanceState?.[0] !== 2;
+				const next = flower && alive ?
+					{ slot: used!.slot, refObjId: used!.refObjId } :
+					null;
+				if (
+					next?.slot !== summonFlowerPlacement?.slot ||
+					next?.refObjId !== summonFlowerPlacement?.refObjId
+				) dirty = true;
+				summonFlowerPlacement = next;
+				if ( flower ) return null;
+			}
+			if ( command.kind === "ground-move" && siegeGroundPlacement.armed() ) {
+				const arm = siegeGroundPlacement.armed()!;
+				const state = movement.state();
+				const pose = state.pose;
+				const picked = pose ? movement.pick( command.query ) : null;
+				if ( !pose || !picked ) {
+					// No ground under the cursor (51A150 / 51A5DA): the
+					// click refuses and the arm stands for another.
+					showSiegeGroundRefusal( SIEGE_GROUND_REFUSAL_NO_GROUND );
+					dirty = true;
+					return null;
+				}
+				// An inventory transaction in flight is not an error: the
+				// arm waits (without recording a send) and the next click
+				// places it, as the summon flower's does.
+				if ( inventory.state().inventoryPending ) {
+					dirty = true;
+					return null;
+				}
+				const refusal = siegeGroundClickRefusal( pose, picked, arm.range );
+				if ( refusal ) {
+					showSiegeGroundRefusal( refusal );
+					dirty = true;
+					return null;
+				}
+				// The arm was made under a fortress record; leaving that
+				// fortress ends it without a word.
+				if ( localFortress( fortress )?.id !== arm.fortress ) {
+					siegeGroundPlacement.disarm();
+					dirty = true;
+					return null;
+				}
+				siegeGroundPlacement.disarm();
+				dirty = true;
+				return inventory.use( arm.slot, now, {
+					records: [ ...cosRecords.values() ],
+					siegePoint: {
+						fortress: arm.fortress,
+						region: picked.regionId,
+						x: picked.x,
+						y: picked.y,
+						z: picked.z
+					}
+				} );
+			}
+			if ( command.kind === "ground-move" && summonFlowerPlacement ) {
+				const state = movement.state();
+				const picked = state.pose ? movement.pick( command.query ) : null;
+				if ( !picked ) {
+					summonFlowerPlacement = null;
+					dirty = true;
+					return null;
+				}
+				// An inventory transaction in flight is not an error: the
+				// arm waits (without recording a send) and the next click places it.
+				if ( inventory.state().inventoryPending ) {
+					dirty = true;
+					return null;
+				}
+				const armed = summonFlowerPlacement;
+				summonFlowerPlacement = null;
+				dirty = true;
+				const frame = inventory.use( armed.slot, now, {
+					records: [ ...cosRecords.values() ],
+					summonFlowerPoint: { region: picked.regionId, x: picked.x, y: picked.y, z: picked.z }
+				} );
+				if ( frame ) summonFlowerSentAtMs = now;
+				return frame;
+			}
+			if (
+				command.kind === "ground-move" &&
+				summonFlowerSentAtMs !== null &&
+				now >= summonFlowerSentAtMs &&
+				now - summonFlowerSentAtMs < SUMMON_FLOWER_DOUBLE_CLICK_MS
+			) return null;
 			dirty = true;
 			soundClock = now;
+			movement.holdPrediction( movementDropped() );
+			if ( command.kind === "arena-decision" ) {
+				if ( command.operation === 0 && !inventory.requestArenaState() ) return null;
+				if ( !localGid || ![ 0, 1, 2, 4, 5 ].includes( command.operation ) || command.id.length > 128 ) {
+					throw Error( "Invalid arena decision" );
+				}
+				const id = new TextEncoder().encode( command.id );
+				if ( id.length > 128 ) throw Error( "Invalid arena identity" );
+				const slots = command.operation === 4 ? [ command.source, command.destination ] : [];
+				if ( slots.some( slot => !Number.isInteger( slot ) || slot < 0 || slot > 255 ) ) {
+					throw Error( "Invalid arena reward slot" );
+				}
+				return sendFrame( {
+					opcode: ARENA_DECISION_OPCODE,
+					payload: Uint8Array.of( command.operation, ...slots, ...id )
+				} );
+			}
+			if ( command.kind === "arena-dismiss" ) {
+				inventory.dismissArena();
+				return null;
+			}
+			if ( command.kind === "caravan-hire" ) {
+				if (
+					!localGid ||
+					(command.operation !== 0 && command.operation !== 1 && command.operation !== 2 &&
+						command.operation !== 3)
+				) {
+					throw Error( "Invalid caravan hire" );
+				}
+				return sendFrame( caravanHire.request( command.operation, command.stars, command.name ) );
+			}
+			if ( command.kind === "attendance" ) {
+				// Port-only (#3255): 0x7FD2, the calendar's check-in and claims.
+				if ( !localGid ) throw Error( "Invalid attendance request" );
+				return sendFrame( {
+					opcode: OP_ATTENDANCE_REQUEST,
+					payload: command.operation === 0 ?
+						encodeAttendanceCheckIn() :
+						command.operation === 1 ?
+						encodeAttendanceClaimContinuity( command.tier ) :
+						encodeAttendanceClaimAccumulation( command.tier )
+				} );
+			}
+			if ( command.kind === "unique-history" ) {
+				// Port-only (#4961): 0x7FDA, the history window's ask.
+				// Not entered yet sends nothing.
+				if ( !localGid ) return null;
+				return sendFrame( { opcode: OP_UNIQUE_HISTORY_REQUEST, payload: new Uint8Array( 0 ) } );
+			}
+			if ( command.kind === "dynamic-ranking" ) {
+				// Port-only (#4960): 0x7FDC, the ranking window's ask
+				// for one board. Not entered yet sends nothing.
+				if ( !localGid ) return null;
+				dynamicRanking.noteAsked( command.board );
+				return sendFrame( {
+					opcode: OP_DYNAMIC_RANKING_REQUEST,
+					payload: new Uint8Array( [ dynamicRankingBoardByte( command.board ) ] )
+				} );
+			}
+			if ( command.kind === "title-window" ) {
+				// The Title window's ask (#3502): 0x7FDB, empty body.
+				// Not entered yet sends nothing.
+				if ( !localGid ) return null;
+				return sendFrame( { opcode: OP_TITLE_WINDOW_REQUEST, payload: new Uint8Array( 0 ) } );
+			}
+			if ( command.kind === "title-choose" ) {
+				// The Title window's choice (#3502): 0x7FDD, one u32 id
+				// (0 untitles). The wearer's own 0x3FC3 echo answers;
+				// the watch in title-window.ts confirms it from there.
+				if ( !localGid ) return null;
+				const payload = new Uint8Array( 4 );
+				new DataView( payload.buffer ).setUint32( 0, command.id, true );
+				titleWindow.noteChoose( command.id );
+				return sendFrame( { opcode: OP_TITLE_CHOOSE, payload } );
+			}
+			if ( command.kind === "caravan-hire-close" ) {
+				caravanHire.clear();
+				return null;
+			}
 			if ( command.kind === "local-notice" ) {
 				// A refusal the UI found before sending (guild-names.ts) joins the
 				// notices the server's refusals use, so both show alike.
@@ -2018,7 +3543,7 @@ state here before a command can claim a native wire conversation.
 			}
 			if ( command.kind === "berserk" ) {
 				return localGid && feedback.gauge() === 5 ?
-					sendFrame( { opcode: 0x7341, payload: Uint8Array.of( 1 ) } ) :
+					sendFrame( { opcode: BERSERK_REQUEST_OPCODE, payload: Uint8Array.of( 1 ) } ) :
 					null;
 			}
 			if ( command.kind === "effect-cancel" ) {
@@ -2039,7 +3564,7 @@ state here before a command can claim a native wire conversation.
 				payload[1] = 5;
 				v.setUint32( 2, skillId, true );
 				if ( token ) v.setUint32( 6, token, true );
-				return sendFrame( { opcode: 0x72cd, payload } );
+				return sendFrame( { opcode: TARGET_INTERACT_OPCODE, payload } );
 			}
 			if ( command.kind === "minimap-floors" ) {
 				movement.minimapFloors( command.poses );
@@ -2054,10 +3579,10 @@ state here before a command can claim a native wire conversation.
 					payload[1] = 5;
 					const view = new DataView( payload.buffer );
 					view.setUint32( 2, returnScroll.skillId, true );
-					return sendFrame( { opcode: 0x72cd, payload } );
+					return sendFrame( { opcode: TARGET_INTERACT_OPCODE, payload } );
 				}
 				return localGid && returnScroll ?
-					sendFrame( { opcode: 0x72dd, payload: new Uint8Array( 0 ) } ) :
+					sendFrame( { opcode: RETURN_CANCEL_REQUEST_OPCODE, payload: new Uint8Array( 0 ) } ) :
 					null;
 			}
 			if ( command.kind === "gathering-cancel" ) {
@@ -2101,6 +3626,23 @@ state here before a command can claim a native wire conversation.
 				npcConversation.clear();
 				storage.close();
 				return frame;
+			}
+			// The Forgotten World attendants (party-recall.ts). The exit and
+			// roster rows carry the conversation's NPC gid; the pick a roster
+			// gid; the answer the prompt's serial and the local player's gid.
+			if ( command.kind === "temple-exit" ) return sendFrame( attendantExitRequest( command.gid ) );
+			if ( command.kind === "party-recall-roster" ) return sendFrame( recallRosterRequest( command.gid ) );
+			if ( command.kind === "party-recall-pick" ) return sendFrame( recallPickRequest( command.gid ) );
+			if ( command.kind === "party-recall-answer" ) {
+				if ( !social.partyRecallPrompt || !localGid ) return null;
+				const request = recallAnswerRequest(
+					social.partyRecallPrompt.serial,
+					localGid,
+					command.accept
+				);
+				social = withoutPartyRecallPrompt( social );
+				dirty = true;
+				return sendFrame( request );
 			}
 			if ( command.kind === "job-join" || command.kind === "job-withdraw" || command.kind === "job-alias" ) {
 				// The job menu exists only on the selected guild NPC (5D79E0).
@@ -2167,6 +3709,45 @@ state here before a command can claim a native wire conversation.
 						fortress: command.fortress,
 						word: command.kind === "fortress-tax-rate" ? command.rate : undefined,
 						gold: command.kind === "fortress-tax-collect" ? command.gold : undefined
+					} )
+				);
+			}
+			if ( command.kind === "fortress-intro-query" || command.kind === "fortress-intro-set" ) {
+				// The manager's introduction doors (#5341): the same
+				// manager grant as the tax window, the family's own
+				// actions; the server refuses everyone but the holder.
+				const target = targeting.state();
+				if ( !localGid || target.target !== command.gid || !((target.targetCapabilities ?? 0) & 0x400000) ) {
+					throw Error( "Select a fortress manager" );
+				}
+				return sendFrame(
+					fortressServiceRequest( {
+						target: command.gid,
+						action: command.kind === "fortress-intro-query" ? FORTRESS_INTRO_QUERY : FORTRESS_INTRO_SET,
+						fortress: command.fortress,
+						text: command.kind === "fortress-intro-set" ? command.text : undefined
+					} )
+				);
+			}
+			if (
+				command.kind === "fortress-dungeon-query" || command.kind === "fortress-dungeon-create" ||
+				command.kind === "fortress-dungeon-enter"
+			) {
+				// The manager's cave doors (#5880): the same manager
+				// grant as the tax window, the family's own actions.
+				const target = targeting.state();
+				if ( !localGid || target.target !== command.gid || !((target.targetCapabilities ?? 0) & 0x400000) ) {
+					throw Error( "Select a fortress manager" );
+				}
+				return sendFrame(
+					fortressServiceRequest( {
+						target: command.gid,
+						action: command.kind === "fortress-dungeon-query" ?
+							FORTRESS_DUNGEON_QUERY :
+							command.kind === "fortress-dungeon-create" ?
+							FORTRESS_DUNGEON_CREATE :
+							FORTRESS_DUNGEON_ENTER,
+						fortress: command.fortress
 					} )
 				);
 			}
@@ -2249,6 +3830,26 @@ state here before a command can claim a native wire conversation.
 						)
 				);
 			}
+			if ( command.kind === "fortress-gate" ) {
+				// 5D8E45: the pulley row exists only on the selected gate
+				// pulley (capability 0x40000000); the window's role test
+				// stays in the HUD. The click latches the requested state.
+				const target = targeting.state();
+				if (
+					!localGid || target.target !== command.gid ||
+					!((target.targetCapabilities ?? 0) & FORTRESS_GATE_PULLEY_CAPABILITY)
+				) throw Error( "Select a fortress gate pulley" );
+				const frame = sendFrame(
+					fortressServiceRequest( {
+						target: command.gid,
+						action: 0x15,
+						fortress: command.fortress,
+						word: command.state
+					} )
+				);
+				targeting.noteGateRequest( command.state );
+				return frame;
+			}
 			if ( command.kind === "storage-open" ) {
 				const target = targeting.state();
 				// The storage row exists only on a selected warehouse NPC (0x4).
@@ -2272,6 +3873,30 @@ state here before a command can claim a native wire conversation.
 					npcConversation.showWindow();
 					throw Error( "Select a guild manager" );
 				}
+				// 5DA1B0 @5da261: with the 0x4000 capability proven by the
+				// row above, a guild under the level prints the limit on the
+				// guide and the centre banner (67a600 @5db134, 67d030
+				// @5da2ae) and sends nothing. Native bug, fixed: the v1.150
+				// client compares with 3 ("must be 3 or higher") while its own
+				// menu row says level 2 (UIIT_CTL_GUILD_WAREHOUSE) and the
+				// server admits level 2 (domain.GuildStorageMinLevel, a 30-slot
+				// warehouse), so a level 2 guild was offered storage and then
+				// refused. The gate follows the server, with the client's own
+				// level 2 line (BR-261127-1322-3980).
+				if ( social.guild && social.guild.level < GUILD_STORAGE_MIN_LEVEL ) {
+					npcConversation.showWindow();
+					notices = [
+						...notices.slice( -99 ),
+						{
+							key: "UIIT_MSG_GUILD_WAREHOUSE_LIMIT",
+							value: 0,
+							nativeType: 0,
+							notificationBanner: true,
+							sequence: ++noticeSequence
+						}
+					];
+					return null;
+				}
 				npcConversation.hideWindow();
 				dirty = true;
 				storage.openGuild( command.gid );
@@ -2292,15 +3917,59 @@ state here before a command can claim a native wire conversation.
 				if ( !room ) throw Error( "Storage room is not open" );
 				return inventory.storageMove( room, command.move, now, cosItemCaps );
 			}
-			if ( command.kind === "npc-talk" || command.kind === "npc-choice" ) {
+			if ( command.kind === "npc-talk" || command.kind === "npc-withdraw" || command.kind === "npc-choice" ) {
 				const target = targeting.state(), conversation = npcConversation.state();
-				if (
-					!localGid || target.targetPending || conversation.phase === "closed" ||
-					conversation.gid !== target.target || !((target.targetCapabilities ?? 0) & 2)
-				) throw Error( "Select an available talking NPC" );
-				if ( command.kind === "npc-talk" ) npcConversation.talk( now );
-				else npcConversation.choose( command.choice, now );
+				try {
+					// The withdrawal row asks for its own capability (0x200,
+					// row 0x16); talk and choice ride the talk bit (2).
+					const capability = command.kind === "npc-withdraw" ? 0x200 : 2;
+					if (
+						!localGid || target.targetPending || conversation.phase === "closed" ||
+						conversation.gid !== target.target || !((target.targetCapabilities ?? 0) & capability)
+					) throw Error( "Select an available talking NPC" );
+					if ( command.kind === "npc-talk" ) npcConversation.talk( now );
+					else if ( command.kind === "npc-withdraw" ) npcConversation.withdraw( now );
+					else npcConversation.choose( command.choice, now );
+				} catch ( error ) {
+					// A click that fails before sending leaves no frame
+					// behind: name it in the log (the session's error
+					// publish still runs on the rethrow) rather than
+					// letting it vanish (#2293).
+					console.warn( `[SRO npc] ${command.kind} refused before sending: ${String( error )}` );
+					throw error;
+				}
 				return null;
+			}
+
+			if ( command.kind === "npc-event-exchange" ) {
+				const target = targeting.state(), conversation = npcConversation.state();
+				// Row 0x15's click: 7026B0 sends whether or not the
+				// bag holds the red socks - its scan (702728) is never
+				// tested, the empty bag, a match and the exhausted
+				// scan all reach the send block gated only by the
+				// opcode's sendability; whether socks are held is the
+				// server's business, answered 2/3 (ERROR_SOCKS). So
+				// the port's only terms are the row's own existence:
+				// the capability, the conversation standing on the
+				// target, and the phase test - while an exchange is
+				// waiting (or its answer window lapsed into uncertain)
+				// the row click stays silent, since the native send
+				// has no waiting state to re-enter and exchange()
+				// would throw. Every failed term just does nothing.
+				if (
+					!localGid || target.targetPending ||
+					(conversation.phase !== "menu" && conversation.phase !== "ready") ||
+					conversation.gid !== target.target ||
+					!((target.targetCapabilities ?? 0) & EVENT_EXCHANGE_FUNCTION)
+				) return null;
+				npcConversation.exchange( now );
+				return null;
+			}
+
+			if ( command.kind === "jobwar-teleport" ) {
+				return localGid ?
+					sendFrame( { opcode: OP_JOB_WAR_TELEPORT, payload: new Uint8Array( 0 ) } ) :
+					null;
 			}
 
 			if ( command.kind === "gm-command" ) {
@@ -2401,8 +4070,22 @@ state here before a command can claim a native wire conversation.
 				// Native 697215 sends 32DC without an opcode-group lock: CC9054 only
 				// registers 7338/B338. Silent refusals must leave later clicks usable.
 				// The server serializes revival and rejects already-living actors.
-				const frame = { opcode: 0x32dc, payload: Uint8Array.of( command.choice ) };
+				const frame = { opcode: LOCAL_REBIRTH_REQUEST_OPCODE, payload: Uint8Array.of( command.choice ) };
 				send( frame );
+				// 5260DE: accepting the kind-3 box while the local
+				// flag-war team byte is set (a live match, in port
+				// terms) also opens the CIFTimedNotice line
+				// UIIT_MSG_FLAGWAR_GO_TO_ZONE (window 0x7530, kind
+				// 0x11): the warp to camp is server-driven, so the
+				// line is the whole client side of the accept. The
+				// port presents it on the notice lane.
+				if ( flagWarTeam !== null && flagWarTimerEndsAt > now ) {
+					notices = [
+						...notices.slice( -99 ),
+						{ key: "UIIT_MSG_FLAGWAR_GO_TO_ZONE", value: 0, sequence: ++noticeSequence }
+					];
+					dirty = true;
+				}
 				return frame;
 			}
 			if (
@@ -2417,13 +4100,21 @@ state here before a command can claim a native wire conversation.
 				interactionBlocked() &&
 				[ "move", "ground-move", "attack", "pickup", "cos-attack" ].includes( command.kind )
 			) return null;
+			// INFERENCE (#3433): a stall or an open exchange pins the player as
+			// the server does (action PlayerInteractionLocked): no walk, attack
+			// or skill, so a teleport cannot carry it out. Nothing is sent, so
+			// nothing is predicted and snapped back.
+			if (
+				inventory.tradePinned() &&
+				[ "move", "ground-move", "attack", "skill", "pickup", "cos-attack" ].includes( command.kind )
+			) return null;
 			// 6932D7..69338D: a ground click cancels a running action and a
 			// logout countdown before the seated and navigation checks.
 			if ( command.kind === "ground-move" || command.kind === "move" ) {
 				cancelActionForMovement();
 				if ( command.kind === "ground-move" && command.departing ) sendFrame( logoutCancelRequest() );
 			}
-			if ( frozen() && [ "move", "ground-move" ].includes( command.kind ) ) return null;
+			if ( (frozen() || movementDropped()) && [ "move", "ground-move" ].includes( command.kind ) ) return null;
 			// 693392..6933bd ground click / 692d07..692d1e entity click:
 			// seated interaction requests stand and RETURNS before any
 			// goal is stored, so the click is dropped, not walked later;
@@ -2432,9 +4123,35 @@ state here before a command can claim a native wire conversation.
 				local?.movementMode === MOVEMENT_SEATED &&
 				[ "move", "ground-move", "select", "attack", "pickup" ].includes( command.kind )
 			) {
-				return sendFrame( { opcode: 0x7017, payload: Uint8Array.of( 4 ) } );
+				return sendFrame( { opcode: MOTION_STATE_REQUEST_OPCODE, payload: Uint8Array.of( 4 ) } );
 			}
 
+			// A committed search (637CF0 @637FC3) answers once: the
+			// same filter the render path runs, asked over the rows;
+			// an empty collection prints PSEARCH_NORESULT. Nothing is
+			// stored - the active search is already the window's.
+			if ( command.kind === "party-match-search" ) {
+				const leaderName = social.leader ?
+					social.members.find( member => member.id === social.leader )?.name ?? "" :
+					"";
+				if ( !partyMatchRows( partyMatching.rows, command.filter, "id", false, leaderName ).length ) {
+					const notice = partyMatchNoResultNotice();
+					notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+					dirty = true;
+				}
+				return null;
+			}
+
+			// Port-only (SRO_V1696_SOCIAL): the v1.696 member card. Only a shard
+			// that publishes the switch answers, so nothing is sent without it.
+			if ( command.kind === "party-match-card" || command.kind === "party-match-card-close" ) {
+				if ( command.kind === "party-match-card" && !v1696SocialRule ) return null;
+				const next = partyMatchCardRequest( partyMatching, command );
+				if ( next.frame ) send( next.frame );
+				partyMatching = next.state;
+				dirty = true;
+				return next.frame;
+			}
 			if (
 				command.kind === "party-match-page" || command.kind === "party-match-join" ||
 				command.kind === "party-match-register" || command.kind === "party-match-modify" ||
@@ -2451,7 +4168,42 @@ state here before a command can claim a native wire conversation.
 					(!partyMatching.request || partyMatching.request.a !== command.a ||
 						partyMatching.request.b !== command.b)
 				) return null;
+				// The register validator (6356A0): first match prints
+				// a type-4 line and nothing is sent. Modify skips it -
+				// a listing exists by construction there.
+				if ( command.kind === "party-match-register" ) {
+					const refusal = partyMatchRegisterNotice( {
+						listed: !!partyMatching.own,
+						inParty: social.members.length > 0,
+						master: !!social.leader && social.leader === social.self,
+						partyFull: partyIsFull( social.members.length, social.options ),
+						level: progression.level ?? 1
+					} );
+					if ( refusal ) {
+						notices = [ ...notices.slice( -99 ), { ...refusal, sequence: ++noticeSequence } ];
+						dirty = true;
+						return null;
+					}
+				}
 				const next = partyMatchRequest( partyMatching, command, now, levelCap );
+				if ( command.kind === "party-match-auto" ) {
+					if ( next.frame ) {
+						// A sent round announces itself at once
+						// (63B383); the answer path reports the
+						// chain from the first answer on.
+						const notice = partyMatchAutoStartNotice();
+						notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+						dirty = true;
+						partyMatchAutoSession = true;
+					} else if ( next.state.result === 2 ) {
+						// An auto round with nobody to ask (63B130
+						// @63B327) prints once and sends nothing.
+						const notice = partyMatchNoResultNotice();
+						notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+						dirty = true;
+					}
+				}
+				if ( command.kind === "party-match-auto-stop" ) partyMatchAutoSession = false;
 				if ( next.frame ) send( next.frame );
 				partyMatching = next.state;
 				return next.frame;
@@ -2480,7 +4232,11 @@ state here before a command can claim a native wire conversation.
 				}
 				return sendFrame( academyOpenRequest() );
 			}
-			if ( command.kind === "academy-page" || command.kind === "academy-join" ) {
+			if (
+				command.kind === "academy-page" || command.kind === "academy-join" ||
+				command.kind === "academy-register" || command.kind === "academy-modify" ||
+				command.kind === "academy-delete"
+			) {
 				if ( !academy || !localGid ) throw Error( "Academy session is not initialized" );
 				const next = academyRequest( academy, command, progression.level );
 				send( next.frame );
@@ -2493,6 +4249,12 @@ state here before a command can claim a native wire conversation.
 					throw Error( "Select a storage NPC" );
 				}
 				return sendFrame( academyHonorRankRequest( command.gid ) );
+			}
+			if ( command.kind === "academy-invite" ) {
+				// 5C4FD0 -> 702C90: another player, never the sender.
+				if ( !academy || !localGid ) throw Error( "Academy session is not initialized" );
+				if ( !command.gid || command.gid === localGid ) return null;
+				return sendFrame( academyInviteRequest( command.gid ) );
 			}
 			if ( command.kind === "academy-disband" ) {
 				if ( !academy || !localGid ) throw Error( "Academy session is not initialized" );
@@ -2514,6 +4276,10 @@ state here before a command can claim a native wire conversation.
 				if ( !academy || !localGid ) throw Error( "Academy session is not initialized" );
 				return sendFrame( academyCompulsoryGraduateRequest( command.name ) );
 			}
+			if ( command.kind === "academy-pass-buff" ) {
+				if ( !academy || !localGid ) throw Error( "Academy session is not initialized" );
+				return sendFrame( academyPassBuffRequest() );
+			}
 			// 6A5570: an unnamed pet's one name (pet-name.ts); the client's own
 			// checks ran in the name box.
 			if ( command.kind === "cos-name" ) {
@@ -2532,7 +4298,7 @@ state here before a command can claim a native wire conversation.
 				}
 				if ( (progression.maxLevel ?? progression.level ?? 255) > 19 && command.enabled ) return null;
 				return sendFrame( {
-					opcode: 0x7683,
+					opcode: VISUAL_FLAGS_REQUEST_OPCODE,
 					payload: Uint8Array.of( ((local.visualFlags ?? 0) & 2) | (command.enabled ? 1 : 0) )
 				} );
 			}
@@ -2540,7 +4306,10 @@ state here before a command can claim a native wire conversation.
 				// CGInterface_ExecuteActionCommand (695420) action 1011: toggle the
 				// helper bit of the local +0x779 flags and send the whole byte.
 				if ( !local || !localGid ) throw Error( "Missing helper mark authority" );
-				return sendFrame( { opcode: 0x7683, payload: Uint8Array.of( ((local.visualFlags ?? 0) & 3) ^ 2 ) } );
+				return sendFrame( {
+					opcode: VISUAL_FLAGS_REQUEST_OPCODE,
+					payload: Uint8Array.of( ((local.visualFlags ?? 0) & 3) ^ 2 )
+				} );
 			}
 			if ( command.kind === "auto-potion-save" ) {
 				const next = autoPotionSettings( command.settings );
@@ -2556,12 +4325,45 @@ state here before a command can claim a native wire conversation.
 				}
 				return frame;
 			}
+			if ( command.kind === "macro-switch" ) {
+				const macroLive = sroMacro.view();
+				// 00dade90: town / empty-potion ON refuses before 0x7554.
+				const inTown = macroRegionIsTown( movement.state().pose?.regionId ?? -1 );
+				const refuse = macroLive ?
+					macroSwitchRefuseNotice( command.macro, command.on, {
+						inTown,
+						potionHasItem: macroPotionHasRegisteredItem( macroLive.potion )
+					} ) :
+					undefined;
+				if ( refuse ) {
+					api.notice( { key: refuse, value: 0, nativeType: 5 } );
+					return null;
+				}
+				const frame = sroMacro.switchFrame( command.macro, command.on );
+				if ( frame ) send( frame );
+				return frame;
+			}
+			if ( command.kind === "macro-save" ) {
+				const frame = sroMacro.saveFrame( command.macro, command.settings );
+				if ( frame ) send( frame );
+				return frame;
+			}
 			if ( command.kind === "guide-event" ) {
 				if ( !guide || !localGid ) throw Error( "Guide session is not initialized" );
 				const next = revealGuide( guide, command.event );
 				if ( !next ) return null;
 				send( next.frame );
 				guide = next.state;
+				return next.frame;
+			}
+			// Port-only beginner bubble (#5735): the dismissal acks the
+			// bubble mask only; the popup lane's bits never move here.
+			if ( command.kind === "bubble-guide-dismiss" ) {
+				if ( !bubbleGuide || !localGid ) throw Error( "Bubble guide session is not initialized" );
+				const next = dismissBubbleGuide( bubbleGuide, command.event );
+				if ( !next ) return null;
+				send( next.frame );
+				bubbleGuide = next.state;
 				return next.frame;
 			}
 			if (
@@ -2593,11 +4395,97 @@ state here before a command can claim a native wire conversation.
 					}
 					return null;
 				}
-				return inventory.process(
-					command as import("@/engine/contracts/item-process").ItemProcessCommand,
-					now
-				);
+				const processCommand = command as import("@/engine/contracts/item-process").ItemProcessCommand;
+				if ( processCommand.kind === "alchemy-start" ) {
+					// 6220A0: a Material processing staging holding only
+					// its slot-0 rondo or tablet, whichever page it is
+					// (6220BB..6220EE), prints the no-dissolvable line and sends
+					// nothing; 621D00 refuses a dissolve whose products
+					// would not fit the bag. Both judge the staged window
+					// before anything is sent, so they stand here, beside
+					// the other client-side refusals.
+					const state = inventory.state(), alchemyState = state.alchemy;
+					if ( alchemyState.visible && !alchemyState.pending && !alchemyState.locked ) {
+						if (
+							[ "compound", "advanced", "dissolve" ].includes( processCommand.mode ) &&
+							processCommand.slots.length === 1
+						) {
+							notices = [ ...notices.slice( -99 ), {
+								key: "UIIT_MSG_ENCHANTERR_HAVE_NO_DISSOLVABLE_ITEM",
+								value: 0,
+								sequence: ++noticeSequence
+							} ];
+							dirty = true;
+							return null;
+						}
+						if ( processCommand.mode === "dissolve" && processCommand.slots.length === 2 ) {
+							const equipment = processCommand.slots
+									.map( slot => state.inventory.find( row => row.slot === slot ) )
+									.find( row => row !== undefined && isAlchemyEquipment( row.typeFlags ) ),
+								needed = equipment ?
+									dissolveNeededSlots(
+										equipment.tooltip?.fields.price,
+										equipment.tooltip?.fields.itemClass,
+										equipment.magic.length
+									) :
+									null;
+							if (
+								needed !== null && state.inventorySlotCount !== undefined &&
+								state.equipmentSlotCount !== undefined
+							) {
+								const bagRows = state.inventory.filter( row =>
+									row.slot >= state.equipmentSlotCount! && row.slot < state.inventorySlotCount!
+								).length;
+								if ( state.inventorySlotCount - state.equipmentSlotCount - bagRows < needed ) {
+									notices = [ ...notices.slice( -99 ), {
+										key: "UIIT_MSG_ALCHEMY_NOT_ENOUGH_SLOT",
+										value: needed,
+										sequence: ++noticeSequence
+									} ];
+									dirty = true;
+									return null;
+								}
+							}
+						}
+					}
+				}
+				if ( processCommand.kind === "alchemy-close" || processCommand.kind === "alchemy-cancel" ) {
+					// 624060 prints the cancelled line when the compound
+					// tab (mode 1) is cancelled busy, and 625550 when the
+					// window closes on a reinforce operation in flight;
+					// the other modes cancel silently.
+					const before = inventory.state().alchemy,
+						frame = inventory.process( processCommand, now );
+					if (
+						before.pending &&
+						(before.mode === "compound" ||
+							(processCommand.kind === "alchemy-close" &&
+								(before.mode === "reinforce" || before.mode === "attribute" ||
+									before.mode === "magic")))
+					) {
+						notices = [ ...notices.slice( -99 ), {
+							key: "UIIT_MSG_ALCHEMY_CANCELED_COMPOUND",
+							value: 0,
+							sequence: ++noticeSequence
+						} ];
+						dirty = true;
+					}
+					return frame;
+				}
+				return inventory.process( processCommand, now );
 			}
+			if ( command.kind === "inventory-sort" ) {
+				if (
+					!inventorySortRule ||
+					![ "bag", "storage", "cos" ].includes( command.container ) ||
+					command.container === "cos" && !cosRecords.has( command.gid ?? 0 )
+				) throw Error( "Invalid inventory sort" );
+				inventorySort.start( command.container, command.gid );
+				return null;
+			}
+			// A player's own inventory command ends a sort: the container is
+			// theirs again, and the sort never plans around a drag in flight.
+			if ( INVENTORY_SORT_CANCELLERS.includes( command.kind ) ) inventorySort.cancel();
 			if (
 				[
 					"inventory-move",
@@ -2635,7 +4523,15 @@ state here before a command can claim a native wire conversation.
 				// The clicked row's mode says whether this toggle signs up
 				// (mode 1) or cancels (mode 2); the join answer reads it.
 				flagWarJoinExpected = targeting.state().targetFlagWarMode !== 2;
-				return sendFrame( { opcode: 0x7753, payload: new Uint8Array( 0 ) } );
+				return sendFrame( { opcode: FLAG_WAR_REGISTER_REQUEST_OPCODE, payload: new Uint8Array( 0 ) } );
+			}
+			if ( command.kind === "battle-arena-apply" || command.kind === "battle-arena-cancel" ) {
+				// Port-only (#3910): 0x74D3, only while the Experimental row
+				// is on; the server answers on 0x34D2 (its 669350).
+				if ( !battleArena.enabled() ) throw new Error( "Battle Arena is off" );
+				return sendFrame(
+					command.kind === "battle-arena-apply" ? arenaApplyRequest( command.apply ) : arenaCancelRequest()
+				);
 			}
 			if ( command.kind === "cos-shop-buy" || command.kind === "cos-shop-sell" ) {
 				const record = cosRecords.get( command.gid );
@@ -2645,6 +4541,40 @@ state here before a command can claim a native wire conversation.
 				) throw Error( "No owned COS shop authority" );
 				if ( inventory.state().shop?.npc !== targeting.state().target ) {
 					throw Error( "Merchant selection changed" );
+				}
+				// 570120: a specialty good bought into a non-transport COS
+				// prints the line and sends nothing; the package slot is
+				// judged by its first item, as there.
+				if ( command.kind === "cos-shop-buy" ) {
+					const tab = command.tab, slot = command.slot;
+					const offer = inventory.state().shop?.offers.find(
+						row => row.tab === tab && row.slot === slot
+					);
+					const bought = offer?.items?.[0] ?? offer?.previews?.[0];
+					if ( bought && cosSpecialtyMoveRefused( bought.typeFlags, record.band ) ) {
+						notices = [ ...notices.slice( -99 ), {
+							key: "UIIT_MSG_COS_CANNOT_BUY_SPECIALTY_TO_INVENTORY",
+							value: 0,
+							sequence: ++noticeSequence,
+							nativeType: 0
+						} ];
+						dirty = true;
+						return null;
+					}
+				}
+				// 5B2630/5B6CA0: a COS bag that is not the transport's cannot
+				// trade at a shop at all and sends nothing; a trade good
+				// bought into one keeps the specialty line above.
+				if ( cosShopTradeRefused( record.band ) ) {
+					notices = [ ...notices.slice( -99 ), {
+						key: "UIIT_MSG_COSPETERR_CANT_TRADE_SHOP",
+						value: 0,
+						sequence: ++noticeSequence,
+						nativeType: 0,
+						notificationBanner: true
+					} ];
+					dirty = true;
+					return null;
 				}
 				return inventory.cosTrade(
 					record,
@@ -2661,6 +4591,22 @@ state here before a command can claim a native wire conversation.
 					!record || entity?.gid !== record.gid || entity.kind !== "cos" || entity.ownerGid !== localGid ||
 					entity.refObjId !== record.refObjId
 				) throw Error( "No owned COS container authority" );
+				// 567290/59B1D0: a specialty good moved into a non-transport
+				// COS prints the line and sends nothing.
+				if ( command.toCos ) {
+					const source = command.source;
+					const item = inventory.state().inventory.find( row => row.slot === source );
+					if ( item && cosSpecialtyMoveRefused( item.typeFlags, record.band ) ) {
+						notices = [ ...notices.slice( -99 ), {
+							key: "UIIT_MSG_COS_CANNOT_BUY_SPECIALTY_TO_INVENTORY",
+							value: 0,
+							sequence: ++noticeSequence,
+							nativeType: 0
+						} ];
+						dirty = true;
+						return null;
+					}
+				}
 				return inventory.transferCos(
 					record,
 					command.toCos,
@@ -2691,13 +4637,33 @@ state here before a command can claim a native wire conversation.
 					!record || entity?.gid !== record.gid || entity.kind !== "cos" || entity.ownerGid !== localGid ||
 					entity.refObjId !== record.refObjId
 				) throw Error( "No owned COS container authority" );
+				// 6A8740: rearranging a specialty good inside a non-transport
+				// COS prints the line and sends nothing.
+				const source = command.source;
+				const item = record.inventory?.find( row => row.slot === source );
+				if ( item && cosSpecialtyMoveRefused( item.typeFlags, record.band ) ) {
+					notices = [ ...notices.slice( -99 ), {
+						key: "UIIT_MSG_COS_CANNOT_BUY_SPECIALTY_TO_INVENTORY",
+						value: 0,
+						sequence: ++noticeSequence,
+						nativeType: 0
+					} ];
+					dirty = true;
+					return null;
+				}
 				const frame = cosContainerRequest( record, command.source, command.destination, command.quantity );
 				return inventory.cosMove( frame, now );
 			}
 			if ( command.kind === "cos-ride" ) {
 				const record = cosRecords.get( command.gid );
+				// Bands 1 and 2 ride natively; a band-3 COS rides only as a
+				// Fellow while the shard runs SRO_FELLOW_RIDING (#4796) —
+				// the server refuses every other band-3 kind, so the band
+				// alone is the client's whole test here.
+				const rideableBand = record !== undefined &&
+					([ 1, 2 ].includes( record.band ) || (fellowRiding && record.band === 3));
 				if (
-					!record || record.dead || record.hp === 0 || ![ 1, 2 ].includes( record.band ) ||
+					!record || record.dead || record.hp === 0 || !rideableBand ||
 					entity?.gid !== record.gid || entity.kind !== "cos" ||
 					(record.band !== 1 && entity.ownerGid !== localGid) ||
 					entity.refObjId !== record.refObjId || command.mounted === (local?.mountedOn === record.gid)
@@ -2705,7 +4671,7 @@ state here before a command can claim a native wire conversation.
 				const payload = new Uint8Array( 5 );
 				payload[0] = Number( command.mounted );
 				new DataView( payload.buffer ).setUint32( 1, record.gid, true );
-				return sendFrame( { opcode: 0x74b5, payload } );
+				return sendFrame( { opcode: COS_RIDE_REQUEST_OPCODE, payload } );
 			}
 			if ( command.kind === "cos-training" ) {
 				// Port-only, not native: the seven-byte F0 command (op, arg). The
@@ -2724,7 +4690,7 @@ state here before a command can claim a native wire conversation.
 				payload[5] = command.operation;
 				payload[6] = command.arg;
 				if ( command.operation === 2 ) new DataView( payload.buffer ).setUint32( 7, command.target ?? 0, true );
-				return sendFrame( { opcode: 0x769e, payload } );
+				return sendFrame( { opcode: COS_COMMAND_REQUEST_OPCODE, payload } );
 			}
 			if ( command.kind === "cos-follow" || command.kind === "cos-cancel" ) {
 				const record = cosRecords.get( command.gid );
@@ -2739,7 +4705,7 @@ state here before a command can claim a native wire conversation.
 					// remove the actor: the ordinary despawn owns that transition.
 					const payload = new Uint8Array( 4 );
 					new DataView( payload.buffer ).setUint32( 0, record.gid, true );
-					return sendFrame( { opcode: 0x756c, payload } );
+					return sendFrame( { opcode: COS_CANCEL_REQUEST_OPCODE, payload } );
 				}
 				// CosEntryPanel_SyncActiveState 6A2777 sends no target after tag 9.
 				const payload = new Uint8Array( 5 );
@@ -2751,7 +4717,7 @@ state here before a command can claim a native wire conversation.
 					next.delete( record.gid );
 					petAssists = next;
 				}
-				return sendFrame( { opcode: 0x769e, payload } );
+				return sendFrame( { opcode: COS_COMMAND_REQUEST_OPCODE, payload } );
 			}
 			if ( command.kind === "cos-pet-attack" ) {
 				// 6A2350 case 2: an attack pet (class 3) attacks the player's target
@@ -2772,7 +4738,12 @@ state here before a command can claim a native wire conversation.
 				payload[4] = 2;
 				v.setUint32( 5, entity.gid, true );
 				petAssists = new Map( petAssists ).set( record.gid, entity.gid );
-				return sendFrame( { opcode: 0x769e, payload } );
+				return sendFrame( { opcode: COS_COMMAND_REQUEST_OPCODE, payload } );
+			}
+			if ( command.kind === "cos-sell" ) {
+				// 6A9E30 -> 6FF980: the interaction target's gid and kind 3. The
+				// UI ran 5B6CA0's refusals before it opened the box.
+				return sendFrame( { opcode: COS_SELL_REQUEST_OPCODE, payload: cosSaleRequest( command.npc ) } );
 			}
 			if ( command.kind === "cos-clean" ) {
 				// CICCos_ExecuteActionCommand (6A2350) case 5: a riding mount or a
@@ -2785,7 +4756,7 @@ state here before a command can claim a native wire conversation.
 				if (
 					cosSelection.statusRecords( cosRecords ).some( row => row.gid === cleanedGid && row.band === 5 )
 				) {
-					return sendFrame( { opcode: 0x7458, payload: new Uint8Array( 0 ) } );
+					return sendFrame( { opcode: MERCENARY_DISMISS_OPCODE, payload: new Uint8Array( 0 ) } );
 				}
 				// A riding mount spawns without an owner GID (as cos-ride allows);
 				// the owner's own record set proves it is ours.
@@ -2796,7 +4767,7 @@ state here before a command can claim a native wire conversation.
 				) throw Error( "No owned COS to clean" );
 				const payload = new Uint8Array( 4 );
 				new DataView( payload.buffer ).setUint32( 0, record.gid, true );
-				return sendFrame( { opcode: 0x7618, payload } );
+				return sendFrame( { opcode: COS_TERMINATE_REQUEST_OPCODE, payload } );
 			}
 			if ( command.kind === "cos-behavior" ) {
 				// 6A9910 / 6A1B10 / 6A2350 case 6 look up only CCosDataManager_FindCharData
@@ -2807,7 +4778,8 @@ state here before a command can claim a native wire conversation.
 			}
 			if (
 				command.kind.startsWith( "party-" ) || command.kind.startsWith( "guild-" ) ||
-				command.kind === "social-consent" || command.kind === "resurrection-consent"
+				command.kind === "social-consent" || command.kind === "resurrection-consent" ||
+				command.kind === "instance-consent"
 			) {
 				// CIFCommunityNotice_SubmitText 5F46F0 checks subject first,
 				// then contents, before composing the guild notice request.
@@ -2828,6 +4800,32 @@ state here before a command can claim a native wire conversation.
 				// The worker may retire a prompt before its queued UI click arrives.
 				if ( command.kind === "social-consent" && !social.invitation ) return null;
 				if ( command.kind === "resurrection-consent" && !social.resurrection ) return null;
+				if ( command.kind === "instance-consent" && !social.instance ) return null;
+				if ( command.kind === "party-summon-answer" && !social.summonPrompt ) return null;
+				if (
+					(command.kind === "party-summon-roster" || command.kind === "party-summon") &&
+					(!social.leader || social.self !== social.leader)
+				) return null;
+				// 0x52EDD0: confirming the instance box (simple_msgbox_type 4)
+				// while dead prints UIIT_MSG_QUEST_INS_DEATH on the centre
+				// banner only and swallows the submit - the box stays open
+				// and nothing is sent. ASM (capstone on the pinned client):
+				// the body 52EDD0-52EF01 calls 67D030 once at 52EE9A and
+				// 67A600 never, so there is no guide-line leg.
+				if (
+					command.kind === "instance-consent" && command.accept &&
+					local?.appearanceState?.[0] === 2
+				) {
+					notices = [ ...notices.slice( -99 ), {
+						key: "UIIT_MSG_QUEST_INS_DEATH",
+						value: 0,
+						banner: true,
+						bannerOnly: true,
+						sequence: ++noticeSequence
+					} ];
+					dirty = true;
+					return null;
+				}
 				if ( command.kind === "guild-soldier-attribute" ) {
 					const key = guildSoldierRefusal( social.guild?.flags ?? 0, command.attribute );
 					if ( key ) {
@@ -2847,6 +4845,8 @@ state here before a command can claim a native wire conversation.
 				if ( command.kind === "guild-war-declare" ) social = { ...social, warPending: 1 };
 				if ( command.kind === "social-consent" ) social = { ...social, invitation: null };
 				if ( command.kind === "resurrection-consent" ) social = withoutResurrection( social );
+				if ( command.kind === "instance-consent" ) social = withoutInstance( social );
+				if ( command.kind === "party-summon-answer" ) social = withoutSummonPrompt( social );
 				return request;
 			}
 			if ( command.kind === "skill-withdraw" || command.kind === "mastery-withdraw" ) {
@@ -2877,7 +4877,7 @@ state here before a command can claim a native wire conversation.
 					quickSlot( command.binding ) :
 					{ slot: command.slot, kind: command.skillId === 0 ? 0 : 0x49, payload: command.skillId };
 				const frame = quickSlotPacket( row );
-				if ( row.kind === 0x49 && !bindings.skills.includes( row.payload ) ) {
+				if ( row.kind === 0x49 && !castableSkill( row.payload ) ) {
 					throw Error( "Skill is not learned" );
 				}
 				const itemSlot = quickSlotItemSlot( row );
@@ -2897,7 +4897,11 @@ state here before a command can claim a native wire conversation.
 				return frame;
 			}
 			if ( command.kind === "quest-abandon" || command.kind === "quest-reward" ) {
-				quests.request( command.refId, command.kind === "quest-reward" );
+				quests.request(
+					command.refId,
+					command.kind === "quest-reward",
+					command.kind === "quest-reward" ? command.picks : undefined
+				);
 				return null;
 			}
 			if ( command.kind === "whisper-block" ) {
@@ -2918,8 +4922,20 @@ state here before a command can claim a native wire conversation.
 				friends.remove( command.jid );
 				return null;
 			}
+			if ( command.kind === "friend-conclusion-close" ) {
+				friends.closeConclusion();
+				dirty = true;
+				return null;
+			}
 			if ( command.kind === "letter-send" ) {
 				for ( const notice of letters.send( command.receiver, command.body ) ) {
+					notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+					dirty = true;
+				}
+				return null;
+			}
+			if ( command.kind === "letter-send-group" ) {
+				for ( const notice of letters.sendGroup( command.mode, command.names, command.body ) ) {
 					notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 					dirty = true;
 				}
@@ -2939,12 +4955,18 @@ state here before a command can claim a native wire conversation.
 				letters.remove( command.index );
 				return null;
 			}
+			if ( command.kind === "letter-view" ) {
+				letters.view();
+				dirty = true;
+				return null;
+			}
 			if ( command.kind === "chat" ) {
 				chat.request(
 					command.channel === 1 && eligibility.gm ? 3 : command.channel,
 					command.text,
 					command.target ?? "",
-					now
+					now,
+					command.links
 				);
 				return null;
 			}
@@ -2978,15 +5000,26 @@ state here before a command can claim a native wire conversation.
 			}
 			if ( command.kind.startsWith( "exchange-" ) ) {
 				if ( !localGid ) throw Error( "Local player is not initialized" );
-				return inventory.exchangeCommand(
+				const frame = inventory.exchangeCommand(
 					command as import("@/engine/foundation/gameplay/exchange").ExchangeCommand
 				);
+				// The first Confirm's reaffirm line (exchangeConfirmWarning).
+				const warning = inventory.takeExchangeNotice();
+				if ( warning ) api.notice( warning );
+				return frame;
 			}
 			if ( command.kind === "action-command" ) {
 				// 695420 case 1006: the selected player is asked to trade (0x7237).
 				if ( command.id === ACTION_EXCHANGE ) {
 					const target = readEntity( targeting.state().target ?? 0 );
 					if ( !localGid || !target || target.kind !== "player" || target.gid === localGid ) return null;
+					// 6FE914: the request is refused before it is built while
+					// the alchemy box shows.
+					if ( inventory.alchemyVisible() ) {
+						const notice = constantNativeNotice( STALL_ALCHEMY_CATEGORY, TRADE_ALCHEMY_CODE );
+						if ( notice ) api.notice( notice );
+						return null;
+					}
 					return inventory.exchangeCommand( { kind: "exchange-request", gid: target.gid } );
 				}
 				if ( command.id === ACTION_FORTRESS_RETURN ) {
@@ -3012,12 +5045,15 @@ state here before a command can claim a native wire conversation.
 					// 695420 action 1003 is Trace, never the basic-attack family.
 					const payload = Uint8Array.of( 1, 3, 1, 0, 0, 0, 0 );
 					new DataView( payload.buffer ).setUint32( 3, target.gid, true );
-					const frame = sendFrame( { opcode: 0x72cd, payload } );
+					const frame = sendFrame( { opcode: TARGET_INTERACT_OPCODE, payload } );
 					approach = interactionApproachTransition( approach, { kind: "cancel" } );
 					return frame;
 				}
 				if ( command.id === 1001 ) {
-					return sendFrame( { opcode: 0x7017, payload: Uint8Array.of( local?.movementMode === 2 ? 3 : 2 ) } );
+					return sendFrame( {
+						opcode: MOTION_STATE_REQUEST_OPCODE,
+						payload: Uint8Array.of( local?.movementMode === 2 ? 3 : 2 )
+					} );
 				}
 				if ( command.id === 5000 ) {
 					const pet = [ ...cosRecords.values() ].find( c => c.band === 4 && !c.dead && c.hp > 0 );
@@ -3025,18 +5061,18 @@ state here before a command can claim a native wire conversation.
 					const payload = new Uint8Array( 5 );
 					new DataView( payload.buffer ).setUint32( 0, pet.gid, true );
 					payload[4] = 11;
-					return sendFrame( { opcode: 0x769e, payload } );
+					return sendFrame( { opcode: COS_COMMAND_REQUEST_OPCODE, payload } );
 				}
 				if ( command.id === 1000 ) {
 					if (
 						local?.mountedOn || local?.appearanceState?.[0] === 2 ||
 						combat.state().casts.some( c => c.caster === localGid && c.cancelledAtMs === undefined )
 					) return null;
-					return sendFrame( { opcode: 0x7017, payload: Uint8Array.of( 4 ) } );
+					return sendFrame( { opcode: MOTION_STATE_REQUEST_OPCODE, payload: Uint8Array.of( 4 ) } );
 				}
 				const emote = actionEmote( command.id );
 				if ( emote === null ) throw Error( "Action is unavailable" );
-				return sendFrame( { opcode: 0x324b, payload: Uint8Array.of( emote ) } );
+				return sendFrame( { opcode: ACTION_EMOTE_OPCODE, payload: Uint8Array.of( emote ) } );
 			}
 			if ( command.kind === "arrow-key" ) {
 				// 0x680A30: a press walks only where a click would (the same
@@ -3102,11 +5138,72 @@ state here before a command can claim a native wire conversation.
 			if ( command.kind === "avatar-move" ) {
 				return inventory.avatarMove( command.equip, command.source, command.destination, now );
 			}
+			if ( command.kind === "magic-cube-push" ) {
+				return inventory.magicCubePush( command.source, command.cubeSlot, command.quantity, now );
+			}
+			if ( command.kind === "magic-cube-pop" ) {
+				return inventory.magicCubePop(
+					command.cubeSlot,
+					command.destination,
+					command.refObjId,
+					command.quantity,
+					now
+				);
+			}
 			if ( command.kind === "inventory-move" ) {
+				// 594980 is the equipment drop action: the key is pushed
+				// nowhere else in the client (594AA9) and the handler is
+				// reached only through the equipment window's vtable, so
+				// the warning belongs to the drop. A double-click
+				// activation (567290) composes the same equip move with
+				// destination kind 0x46 at 5678B0 without passing the
+				// gate and prints nothing. When the gate passes, wearing
+				// the cape prints on the guide lane (67A600 type 5 at
+				// 594AE5) and the centre banner (67D030 at 594B00); the
+				// equip itself proceeds and the summoned growth pet's
+				// unsummon is the server's part of the committed equip
+				// (the inference recorded in itemmove.go). 594980 also
+				// requires the target socket's record empty (+0x28
+				// clear), so a swap onto a worn cape stays silent, and
+				// its 789C60 gender leg (mask 0x40) stays silent for a
+				// cape cut for the other sex.
+				const source = command.source;
+				const item = inventory.state().inventory.find( row => row.slot === source );
+				if (
+					!command.activation &&
+					item && command.destination === CAPE_SOCKET && isPvpCapeItem( item.typeFlags ) &&
+					cosCapeGenderPasses( item.tooltip?.fields.reqGender, localPlayerSex() ) &&
+					!inventory.state().inventory.some( row => row.slot === CAPE_SOCKET ) &&
+					cosCapeWarnsGrowthPet( [ ...cosRecords.values() ] )
+				) {
+					notices = [ ...notices.slice( -99 ), {
+						key: "UIIT_MSG_COSPETERR_UNSUMMON_FREEBATTLE",
+						value: 0,
+						sequence: ++noticeSequence,
+						nativeType: 5,
+						notificationBanner: true
+					} ];
+					dirty = true;
+				}
 				return inventory.move( command.source, command.destination, command.quantity, now );
 			}
 			if ( command.kind === "mall-open" ) return inventory.openMall( now );
-			if ( command.kind === "mall-buy" ) return inventory.purchaseMall( command.request, now );
+			if ( command.kind === "mall-buy" ) {
+				// CIFItemMall_OnPurchaseDialogResult (6CB5C0): the purchase
+				// box's OK (context 15) tests CGInterface_IsInteractionBlocked
+				// (67D090) first; while it holds, 6CB60F prints {1, 0x34},
+				// rebuilds the box and never reaches SubmitCartPurchase.
+				if ( interactionBlocked() ) {
+					const notice = constantNativeNotice( ITEM_NOTICE_CATEGORY, MALL_PURCHASE_BLOCKED );
+					if ( notice ) api.notice( notice );
+					return null;
+				}
+				return inventory.purchaseMall( command.request, now );
+			}
+			if ( command.kind === "mall-silk-inquire" ) {
+				return inventory.inquireMallSilkHistory( command.period, command.list, now );
+			}
+			if ( command.kind === "market" ) return inventory.requestMarket( command.request, now );
 			if ( command.kind === "shop-open" ) {
 				if (
 					entity?.kind !== "npc" || targeting.state().target !== command.gid ||
@@ -3115,7 +5212,11 @@ state here before a command can claim a native wire conversation.
 				return inventory.openShop( command.gid, now, targeting.state().targetCapabilities ?? 0 );
 			}
 			if ( command.kind === "shop-repair" ) {
-				if ( inventory.state().shop?.npc !== targeting.state().target ) {
+				// 5D8C6F: the fortress smith's talk row repairs everything with
+				// no shop open, at the NPC it talks to.
+				const shopNpc = inventory.state().shop?.npc,
+					talkRepair = !shopNpc && command.mode === REPAIR_ALL_SLOTS;
+				if ( !talkRepair && shopNpc !== targeting.state().target ) {
 					throw Error( "Merchant selection changed" );
 				}
 				if ( !((targeting.state().targetCapabilities ?? 0) & 8) ) return null;
@@ -3133,7 +5234,12 @@ state here before a command can claim a native wire conversation.
 					}
 					if ( verdict !== "send" ) return null;
 				}
-				return inventory.repair( command.mode, command.slot, now );
+				return inventory.repair(
+					command.mode,
+					command.slot,
+					now,
+					talkRepair ? targeting.state().target : shopNpc
+				);
 			}
 			if ( command.kind === "shop-buyback" ) {
 				if ( inventory.state().shop?.npc !== targeting.state().target ) {
@@ -3144,6 +5250,26 @@ state here before a command can claim a native wire conversation.
 			if ( command.kind === "shop-buy" || command.kind === "shop-sell" ) {
 				if ( inventory.state().shop?.npc !== targeting.state().target ) {
 					throw Error( "Merchant selection changed" );
+				}
+				// 567824/567830: a trade good bought with no transport out
+				// prints the line and sends nothing; with one out the buy is
+				// the COS buy (liveShopTransport), never one into the bag.
+				if ( command.kind === "shop-buy" ) {
+					const tab = command.tab, slot = command.slot;
+					const offer = inventory.state().shop?.offers.find(
+						row => row.tab === tab && row.slot === slot
+					);
+					const bought = offer?.items?.[0] ?? offer?.previews?.[0];
+					if ( bought && isTradeGoods( bought.typeFlags ) ) {
+						notices = [ ...notices.slice( -99 ), {
+							key: "UIIT_MSG_COS_CANNOT_BUY_SPECIALTY_TO_INVENTORY",
+							value: 0,
+							sequence: ++noticeSequence,
+							nativeType: 0
+						} ];
+						dirty = true;
+						return null;
+					}
 				}
 				return inventory.trade(
 					command.kind === "shop-buy",
@@ -3181,14 +5307,84 @@ state here before a command can claim a native wire conversation.
 					skin: command.skin,
 					targetSlot: command.targetSlot,
 					reverseChoice: command.reverseChoice,
-					reverseMapPoint: command.reverseMapPoint
+					reverseMapPoint: command.reverseMapPoint,
+					reversePartyGid: command.reversePartyGid,
+					renameName: command.renameName,
+					weaponKind: command.weaponKind
 				};
+				const usedSlot = command.slot;
+				const usedItem = inventory.state().inventory.find( row => row.slot === usedSlot );
+				// 567290 (kind-0xF arm): activating a trade good never
+				// uses it. 550300 tests the item and 830410 compares
+				// the active record's class byte against 1: with a
+				// transport active the activation composes the COS-bag
+				// move (kind 0x7A, move type 0xF), otherwise the line
+				// prints (67A600 type 0 at 56762F) and nothing is sent.
+				// The selection is this port's active record: it follows
+				// the last summoned or window-selected companion.
+				if ( usedItem && isTradeGoods( usedItem.typeFlags ) ) {
+					const record = context.selectedGid ? cosRecords.get( context.selectedGid ) : undefined;
+					if ( record && !cosSpecialtyMoveRefused( usedItem.typeFlags, record.band ) ) {
+						return inventory.transferCos( record, true, usedSlot, undefined, now, cosItemCaps );
+					}
+					api.notice( {
+						key: "UIIT_MSG_COS_CANNOT_BUY_SPECIALTY_TO_INVENTORY",
+						value: 0,
+						nativeType: 0
+					} );
+					return null;
+				}
+				// 5608B0: the ride-state refusal prints instead of using.
+				if ( local?.mountedOn && usedItem && isRideStateRefusedItem( usedItem.typeFlags ) ) {
+					api.notice( { key: "UIIT_MSG_SKILL_USE_FAIL_CANT_USEITEM_IN_RIDESTATE", value: 0 } );
+					return null;
+				}
 				const refusal = inventory.useNotice( command.slot, context );
 				if ( refusal ) {
 					api.notice( refusal );
 					return null;
 				}
-				return inventory.use( command.slot, now, context, command.message );
+				// Port-only (SRO_CHAT_ITEM_LINKS): the Global Chatting line links
+				// only what this client can read, as the chat line does.
+				const line = command.message === undefined ?
+					undefined :
+					resolveChatLinks( command.message, command.links ?? [], chatItemLinks, linkedChatItem );
+				const sent = inventory.use( command.slot, now, context, line?.text, line?.refs );
+				// Port-only (#1689): the scroll's use went out; its answer
+				// is the one 0xB5BD the refusal chain reads as its lines.
+				if ( sent && command.renameName !== undefined ) renameUseInFlight = true;
+				// Later-native (#3903): the party/user/enroll use's answer
+				// reads the same way (reverse-user-point.ts).
+				if (
+					sent && command.reverseChoice !== undefined &&
+					command.reverseChoice >= REVERSE_RETURN_PARTY
+				) reverseFlight = command.reverseChoice;
+				// Port-only: the weapon switch scroll's refusal bytes likewise.
+				if ( sent && command.weaponKind !== undefined ) weaponSwitchUseInFlight = true;
+				// Port-only: the race switch scrolls' refusal bytes likewise.
+				if ( sent && usedItem ) raceSwitchUseInFlight = raceSwitchKindOf( usedItem.codename );
+				// The v1.188 Collection Book (#4898): the confirm box already
+				// asked; this use registers the talisman, so its answer prints
+				// the book's own line.
+				if ( sent && command.collectionBook && usedItem && isCollectionBookTalisman( usedItem.typeFlags ) ) {
+					collectionBookUseInFlight = usedSlot;
+				}
+				return sent;
+			}
+			if ( command.kind === "crest-register" ) {
+				// #2282 (register half): the confirm box already asked and
+				// the picker already chose; the upload rides the crest
+				// lane to the server, which re-judges the row server-side
+				// anyway. One upload outstanding at a time.
+				if ( crestUploadInFlight ) return null;
+				const uploadSlot = command.slot;
+				const row = inventory.state().inventory.find( r => r.slot === uploadSlot );
+				if ( !row || crestRegisterKind( row.refObjId ) !== command.crestKind ) return null;
+				crestUploadInFlight = true;
+				return sendFrame( {
+					opcode: CREST_UPLOAD_CONTROL,
+					payload: crestRegisterUploadPayload( command.crestKind, command.slot, command.image )
+				} );
 			}
 			if ( command.kind === "premium-command" || command.kind === "count-job-use" ) {
 				// The chat command (6AD990) finds its row by item type; the
@@ -3201,7 +5397,7 @@ state here before a command can claim a native wire conversation.
 					command.choice !== undefined && chosen
 				) {
 					countJobs.choose( null );
-					return countJobUseRequest( chosen, command.choice );
+					return sendFrame( countJobUseRequest( chosen, command.choice ) );
 				}
 				const facts = {
 					alive: potionFacts.alive,
@@ -3221,7 +5417,7 @@ state here before a command can claim a native wire conversation.
 					countJobs.choose( admission.row );
 					return null;
 				}
-				return countJobUseRequest( admission.row );
+				return sendFrame( countJobUseRequest( admission.row ) );
 			}
 			if ( command.kind === "premium-command-cancel" ) {
 				countJobs.choose( null );
@@ -3239,7 +5435,7 @@ state here before a command can claim a native wire conversation.
 			}
 			if ( command.kind === "skill" ) {
 				const skillId = command.skillId;
-				if ( !bindings.skills.includes( command.skillId ) ) throw Error( "Skill is not learned" );
+				if ( !castableSkill( command.skillId ) ) throw Error( "Skill is not learned" );
 				const metadata = catalog.find( row => row.id === skillId );
 				// skill-queue.ts: never send a press the server would refuse for
 				// its cooldown; hold one that is nearly ready, deny the rest.
@@ -3300,7 +5496,13 @@ state here before a command can claim a native wire conversation.
 					const frame = combat.skill( skillId, localGid );
 					if ( pressAdmitted( metadata, local ) ) movement.holdForCast( now );
 					predictCast( metadata, undefined, local, now );
-					return sendSkillPress( frame, skillId, now, pressAdmitted( metadata, local ) ? "cast" : null );
+					return sendSkillPress(
+						frame,
+						skillId,
+						now,
+						pressAdmitted( metadata, local ) ? "cast" : null,
+						localGid
+					);
 				}
 			}
 			if ( command.kind === "skill" && command.gid === undefined ) {
@@ -3328,7 +5530,7 @@ state here before a command can claim a native wire conversation.
 				const payload = new Uint8Array( 5 );
 				new DataView( payload.buffer ).setUint32( 0, entity.gid, true );
 				payload[4] = 0x0b;
-				return sendFrame( { opcode: 0x769e, payload } );
+				return sendFrame( { opcode: COS_COMMAND_REQUEST_OPCODE, payload } );
 			}
 			if ( command.kind === "cos-attack" ) {
 				// 692CB0: a ride attacks a monster or another player's pet alike.
@@ -3342,7 +5544,7 @@ state here before a command can claim a native wire conversation.
 				v.setUint32( 0, activeCos.gid, true );
 				payload[4] = 2;
 				v.setUint32( 5, entity.gid, true );
-				return sendFrame( { opcode: 0x769e, payload } );
+				return sendFrame( { opcode: COS_COMMAND_REQUEST_OPCODE, payload } );
 			}
 			if ( command.kind === "pickup" ) {
 				if ( entity.kind !== "ground-item" ) throw new Error( "Target is not a ground item" );
@@ -3357,6 +5559,13 @@ state here before a command can claim a native wire conversation.
 				// visited in reach or after the walk (693AD0 type 2).
 				if ( keepsStall( entity ) && entity.gid !== localGid ) {
 					const frame = selectEntity( entity, now );
+					// 698C2E: with the alchemy box showing, the click stops
+					// after the select: {0x12, 0x17}, no walk and no visit.
+					if ( inventory.alchemyVisible() ) {
+						const notice = constantNativeNotice( STALL_ALCHEMY_CATEGORY, STALL_VISIT_ALCHEMY_CODE );
+						if ( notice ) api.notice( notice );
+						return frame;
+					}
 					const destination = pose ? interactionApproach( pose, entity ) : null;
 					if ( destination ) {
 						movement.request( destination, now, local?.mountedOn || undefined );
@@ -3384,11 +5593,13 @@ state here before a command can claim a native wire conversation.
 				}
 				return selectEntity( entity, now );
 			}
-			// A player arrives here only through player-attack.ts's admission.
-			// 692CB0 sends the same 0x72CD attack at a monster, a player or a pet.
+			// A player arrives here only through player-attack.ts's admission,
+			// a fortress structure or guard only through siegeTargetAttack's.
+			// 692CB0 sends the same 0x72CD attack at a monster, a player, a pet,
+			// a structure (693E50 6941D8) or a guard (694391).
 			if (
 				command.kind === "attack" && entity.kind !== "monster" && entity.kind !== "player" &&
-				entity.kind !== "cos"
+				entity.kind !== "cos" && entity.kind !== "structure" && !isNameColorGuard( entity )
 			) {
 				throw new Error( "Target is not attackable" );
 			}
@@ -3427,7 +5638,7 @@ state here before a command can claim a native wire conversation.
 			// server's to refuse, and its stand-in showed a cooldown that vanished.
 			if ( !admitted ) {
 				sendFrame( frame );
-				skillPress.sent( now, command.skillId );
+				skillPress.sent( now, command.skillId, entity.gid );
 				return frame;
 			}
 			return sendSkillPress(
@@ -3439,6 +5650,22 @@ state here before a command can claim a native wire conversation.
 					null,
 				entity.gid
 			);
+		},
+		/*
+================
+referenceProgress
+
+The scene's reference frames (opcode 14) fill the ordered stream after
+game-ready: over 2 MB, more than 10 s on a slow link. Every answer sent
+after them waits behind them. Core handles these frames apart from the
+gameplay receive path, so they must say here that the link is delivering,
+or a slow link reads as a lost answer and resumes, and the resume sends
+the references again (#2148).
+================
+		*/
+		referenceProgress( now: number ) {
+			movement.noteInboundProgress( now );
+			inventory.holdForReferences( now, now + REFERENCE_ANSWER_HOLD_MS, now + REFERENCE_ANSWER_LIMIT_MS );
 		},
 		/*
 ================
@@ -3458,6 +5685,24 @@ references
 					row as typeof row & { readonly nativeFields?: { readonly itemParam1_29c?: number; }; }
 				);
 			}
+		},
+		/*
+================
+skillRecall
+
+Port-only: a skill reset scroll's result (control 21). The server
+already cleared and saved the forgotten skills' quick slots; the
+bindings mirror it, and the masteries take the reset levels.
+================
+		*/
+		skillRecall( recall: import("@/engine/foundation/gameplay/skill-recall").SkillRecall ) {
+			const kept = new Set( recall.skills );
+			bindings = {
+				skills: [ ...recall.skills ],
+				quickSlots: bindings.quickSlots.filter( row => row.kind !== 0x49 || kept.has( row.payload ) )
+			};
+			progression = { ...progression, masteries: recall.masteries.map( row => ({ ...row }) ) };
+			dirty = true;
 		},
 		surface: movement.surface,
 		entityBlock: movement.entityBlock,
@@ -3485,8 +5730,8 @@ Packet handling must not depend on which HUD panel is currently open.
 			const answer = skillPressAnswer( frame, localGid );
 			if ( answer ) skillPress.answered( now );
 			// A local cast opened or a press was refused: no run-up waits.
-			if ( answer && frame.opcode === 0xb245 && skillPress.approachEnded() ) dirty = true;
-			if ( frame.opcode === 0xb2cd && frame.payload.length >= 2 ) {
+			if ( answer && frame.opcode === SKILL_CAST_RESULT_OPCODE && skillPress.approachEnded() ) dirty = true;
+			if ( frame.opcode === ACTION_STATE_OPCODE && frame.payload.length >= 2 ) {
 				if ( skillPress.commandCount( frame.payload[0]!, frame.payload[1]!, now ) ) dirty = true;
 			}
 			if ( answer === "queued" ) {
@@ -3502,12 +5747,44 @@ Packet handling must not depend on which HUD panel is currently open.
 			try {
 				// The pet's scoop ends a manual pet pickup the party handed to
 				// another member (cosPickupShown); entities still animate it.
-				if ( frame.opcode === 0x35c7 && frame.payload.length >= 4 ) {
+				if ( frame.opcode === PICKUP_ANIM_OPCODE && frame.payload.length >= 4 ) {
 					inventory.cosPickupShown(
 						new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true )
 					);
 				}
-				if ( betaMap.receive( frame ) ) {
+				if ( betaMap.receive( frame ) || jobWarMap.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				if ( caravanStars.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				if ( sroMacro.receive( frame ) ) {
+					const failure = sroMacro.takeNotice();
+					if ( failure ) notices = [ ...notices.slice( -99 ), { ...failure, sequence: ++noticeSequence } ];
+					// Only the settings push, never a save answer: a refused
+					// repair must not resend itself on its own answer.
+					if ( frame.opcode === OP_MACRO_CONFIG ) refreshMacroSkills();
+					dirty = true;
+					return true;
+				}
+				if ( contributorTitles.receive( frame ) ) {
+					// The login prompt raises its notice dialog (port-only 0x3FC2).
+					const prompt = contributorTitles.takePrompt();
+					if ( prompt ) notices = [ ...notices.slice( -99 ), { ...prompt, sequence: ++noticeSequence } ];
+					dirty = true;
+					return true;
+				}
+				if ( tradeProgress.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				if ( caravanHire.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				if ( serverEvent.receive( frame ) ) {
 					dirty = true;
 					return true;
 				}
@@ -3515,7 +5792,127 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( petTraining.receive( frame, now ) ) {
+				if ( uniqueStatus.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// Port-only (#4961): the Unique History answer
+				// (unique-history.ts), under SRO_UNIQUE_HISTORY.
+				if ( uniqueHistory.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// Port-only (#4960): the Dynamic Ranking answer
+				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
+				if ( dynamicRanking.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// The Title window's answer (title-window.ts, #3502).
+				// The same call watches the local player's peer-title
+				// echo without consuming it; a confirmed choice posts
+				// its label to this client's own chat.
+				if ( titleWindow.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				const titleNotice = titleWindow.takeNotice();
+				if ( titleNotice ) {
+					chat.localLine( titleNotice );
+					dirty = true;
+				}
+				if ( jobHonor.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// Port-only (#3255): the attendance month (attendance.ts),
+				// under SRO_ATTENDANCE.
+				if ( attendance.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				if ( frame.opcode === SPIRIT_SKILLS_OPCODE ) {
+					const lent = spiritSkills;
+					spiritSkills = decodeSpiritSkills( frame.payload );
+					// Port-only (SRO_NASRUN): the strip emptying under a worn
+					// Spirit is its clock running out (spirit-effects.ts).
+					const worn = inventory.wornSpirit();
+					if ( worn && localGid !== 0 && spiritLapsed( lent, spiritSkills, true ) ) {
+						publishFeedback( {
+							kind: "spirit-effect",
+							gid: localGid,
+							item: worn.refObjId,
+							typeFlags: worn.typeFlags,
+							transition: "expire"
+						} );
+					}
+					dirty = true;
+					return true;
+				}
+				// Port-only (#3648): the Styria Clash standing
+				// (styria.ts), under SRO_STYRIA_CLASH.
+				if ( styria.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// Port-only (#3910): the Battle Arena's native notices
+				// (battle-arena.ts), under SRO_BATTLE_ARENA; off, the
+				// frame stays unknown as in the v1.150 client.
+				const arenaNotices = battleArena.receive( frame, now );
+				if ( arenaNotices ) {
+					for ( const notice of arenaNotices ) {
+						notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+					}
+					dirty = true;
+					return true;
+				}
+				// The v1.188 Collection Book (#4898, port-only 0x3FD4): the
+				// character's registered slots, sent at enter-world and after
+				// every registration; nothing arrives when SRO_CAP110_TEMPLE
+				// is off. Its presence is how the client knows the shard runs
+				// the book.
+				if ( collectionBook.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// Port-only (#3530): the tier titles' roster. Contained:
+				// a malformed roster costs the roster, never the session.
+				if ( jobHonorTiers.receiveContained( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				if ( petTraining.receive( frame, now, localGid ) ) {
+					dirty = true;
+					return true;
+				}
+				if ( mostWanted.receive( frame, now ) ) {
+					dirty = true;
+					return true;
+				}
+				if ( hwanLevel.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				if ( reverseUserPoint.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				if ( frame.opcode === OP_STAFF_STATE ) {
+					const state = decodeStaffState( frame.payload );
+					eligibility = { ...eligibility, gm: state.gm };
+					staffCapabilities = state.capabilities;
+					dirty = true;
+					return true;
+				}
+				if ( frame.opcode === OP_STAFF_ROSTER ) {
+					staffRosterSent = decodeStaffRoster( frame.payload );
+					staffRoster = withNameplates( staffRosterSent, staffNameplatesOff );
+					dirty = true;
+					return true;
+				}
+				if ( frame.opcode === OP_STAFF_NAMEPLATES ) {
+					staffNameplatesOff = decodeStaffNameplates( frame.payload );
+					staffRoster = withNameplates( staffRosterSent, staffNameplatesOff );
 					dirty = true;
 					return true;
 				}
@@ -3562,7 +5959,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( frame.opcode === 0x317d ) {
+				if ( frame.opcode === PARTY_LOOT_NOTICE_OPCODE ) {
 					const notice = partyLootNotice( frame.payload, {
 						item: worldReferences.item,
 						memberName: gid => social.members.find( member => member.id === gid )?.name,
@@ -3572,11 +5969,14 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( storage.receive( frame, cosItemRefs, inventory.objectRefs() ) && frame.opcode !== 0xb338 ) {
+				if (
+					storage.receive( frame, cosItemRefs, inventory.objectRefs(), inventory.rentRefs() ) &&
+					frame.opcode !== NPC_INTERACTION_ACK_OPCODE
+				) {
 					dirty = true;
 					return true;
 				}
-				if ( frame.opcode === 0xb338 ) {
+				if ( frame.opcode === NPC_INTERACTION_ACK_OPCODE ) {
 					npcConversation.interaction( frame.payload, targeting.state().targetCapabilities ?? 0 );
 					// 75AE50 kind 2 -> 689420 category 13: a refused NPC function shows
 					// its reason (code 4, UIIT_MSG_INTERACTION_FAIL_TOO_FAR).
@@ -3599,26 +5999,39 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( frame.opcode === 0xb5b6 ) {
+				if ( frame.opcode === GM_COMMAND_ACK_OPCODE ) {
 					const reply = gmReply( frame.payload );
 					if ( reply ) {
 						gmReplies = [ ...gmReplies.slice( -99 ), { ...reply, sequence: ++gmSequence } ];
+						// An accepted /WEATHER replaces a console hold (event-environment.ts).
+						if ( reply.weatherSet ) environment = releaseDebugWeather( environment );
 						dirty = true;
 					}
 					return true;
 				}
 				soundClock = now;
-				if ( frame.opcode === 0x343c ) {
+				if ( frame.opcode === BASE_STATS_OPCODE ) {
 					const stats = playerStats( frame.payload );
 					potionFacts = { ...potionFacts, maxHp: stats.maxHp, maxMp: stats.maxMp };
 					if ( localGid ) combat.seed( localGid, { maxHp: stats.maxHp, maxMp: stats.maxMp } );
 				}
 				if (
-					frame.opcode === 0x3122 && frame.payload.length === 6 && frame.payload[4] === 0 &&
+					frame.opcode === OBJECT_STATE_REFRESH_OPCODE && frame.payload.length === 6 &&
+					frame.payload[4] === 0 &&
 					frame.payload[5] === 1 &&
 					new DataView( frame.payload.buffer, frame.payload.byteOffset, 6 ).getUint32( 0, true ) === localGid
 				) {
 					dirty = true;
+				}
+				const card = partyMatchCardPacket( partyMatching, frame );
+				if ( card ) {
+					// The card's race marks read the members' model countries, as the roster's do.
+					const shown = card.card?.members;
+					partyMatching = shown ?
+						{ ...card, card: withMemberCountries( { listing: card.card!.listing, members: shown } ) } :
+						card;
+					dirty = true;
+					return true;
 				}
 				const matched = partyMatchPacket( partyMatching, frame, social.localName, now, {
 					race: localCountry ?? 0,
@@ -3626,23 +6039,46 @@ Packet handling must not depend on which HUD panel is currently open.
 				} );
 				if ( matched ) {
 					const flag = frame.payload[0],
-						detail = frame.payload[1],
-						key = flag === 2 ?
-							null :
-							frame.opcode === 0xb5bf ?
-							detail === 1 ?
-								"UIIT_MSG_PARTYMATCH_JOIN_COMPLETE_MASTER" :
-								detail === 0 ?
-								"UIIT_MSG_PARTYERR_CREATE_PARTY_REFUSED" :
-								"UIIT_MSG_PARTYMATCH_JOIN_NOREPLY" :
-							null;
+						detail = frame.payload[1];
 					if ( flag === 2 ) {
 						const notice = constantNativeNotice( 2, detail! );
 						if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
-					} else if ( key ) {
-						notices = [ ...notices.slice( -99 ), { sequence: ++noticeSequence, key, value: 0 } ];
+					} else {
+						const answer = partyMatchAckNotice( frame.opcode, detail );
+						if ( answer ) notices = [ ...notices.slice( -99 ), { ...answer, sequence: ++noticeSequence } ];
+						// Success closes the window step: register and
+						// modify raise a centre banner alone (75E46B,
+						// 75E57C); the delete banner's wording reads
+						// the latch the roster watcher set (75B32B).
+						if ( flag === 1 ) {
+							const completion = partyMatchCompletionNotice( frame.opcode );
+							if ( completion ) {
+								notices = [ ...notices.slice( -99 ), { ...completion, sequence: ++noticeSequence } ];
+							}
+							if ( frame.opcode === PARTY_DELETE_ACK_OPCODE ) {
+								const closed = partyMatchDeleteNotice( partyMatchFullLatch );
+								partyMatchFullLatch = false;
+								notices = [ ...notices.slice( -99 ), { ...closed, sequence: ++noticeSequence } ];
+							}
+						}
 					}
-					if ( frame.opcode === 0xb5bf && !matched.pending && matched.auto.length ) {
+					// While its session lives, the auto chain reports
+					// every non-acceptance join answer after the mapped
+					// line (75ED27 then the AUTO line); the exhausted
+					// chain closes the session (634E00).
+					if ( frame.opcode === PARTY_JOIN_ACK_OPCODE ) {
+						const accepted = flag === 1 && detail === 1;
+						const autoLine = partyMatchAutoNotice( {
+							sessionOpen: partyMatchAutoSession,
+							accepted,
+							candidatesRemain: matched.auto.length > 0
+						} );
+						if ( autoLine ) {
+							notices = [ ...notices.slice( -99 ), { ...autoLine, sequence: ++noticeSequence } ];
+							if ( !matched.auto.length ) partyMatchAutoSession = false;
+						} else if ( accepted ) partyMatchAutoSession = false;
+					}
+					if ( frame.opcode === PARTY_JOIN_ACK_OPCODE && !matched.pending && matched.auto.length ) {
 						const [id, ...auto] = matched.auto;
 						const continuation = partyMatchRequest(
 							{ ...matched, auto },
@@ -3668,15 +6104,19 @@ Packet handling must not depend on which HUD panel is currently open.
 					}
 				}
 				if ( academy ) {
-					const next = academyPacket( academy, frame );
+					const next = academyPacket( academy, frame, now, social.localName );
 					if ( next ) {
 						const statusNotice = academyStatusNotice( academy, next, frame );
 						if ( statusNotice ) {
 							notices = [ ...notices.slice( -99 ), { ...statusNotice, sequence: ++noticeSequence } ];
 						}
+						for ( const buffNotice of academyBuffNotices( academy, frame ) ) {
+							notices = [ ...notices.slice( -99 ), { ...buffNotice, sequence: ++noticeSequence } ];
+						}
 						// 769C6B / 769DA3 / 771750: matching and honor-ranking failures use academy category 1D.
 						if (
-							(frame.opcode === 0xb701 || frame.opcode === 0xb592 || frame.opcode === 0xb2d0) &&
+							(frame.opcode === MENTOR_LISTING_PAGE_OPCODE || frame.opcode === MENTOR_JOIN_ACK_OPCODE ||
+								frame.opcode === TC_HONOR_RANK_ANSWER_OPCODE) &&
 							frame.payload[0] === 2
 						) {
 							const notice = constantNativeNotice( 0x1d, frame.payload[1]! );
@@ -3686,7 +6126,7 @@ Packet handling must not depend on which HUD panel is currently open.
 						}
 						// 76FBA0: an opening prints OPEN_SUCCESS to chat; a refusal
 						// goes through the category-0x1D dispatcher.
-						if ( frame.opcode === 0xb2ec ) {
+						if ( frame.opcode === TC_OPEN_ANSWER_OPCODE ) {
 							const notice = frame.payload[0] === 1 ?
 								{ key: "UIIT_MSG_TC_OPEN_SUCCESS", value: 0 } :
 								constantNativeNotice( 0x1d, frame.payload[1]! );
@@ -3699,7 +6139,7 @@ Packet handling must not depend on which HUD panel is currently open.
 						return true;
 					}
 				}
-				if ( frame.opcode === 0x36c7 ) {
+				if ( frame.opcode === ABNORMAL_SNAPSHOT_OPCODE ) {
 					const nextRecords = parseAbnormalSnapshot( frame.payload, now );
 					for ( const notice of abnormalSnapshotNotices( abnormalMask, nextRecords ) ) {
 						notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
@@ -3721,6 +6161,10 @@ Packet handling must not depend on which HUD panel is currently open.
 				if ( countUpdate ) {
 					// 770820: a refused limited use is a category-1 notice.
 					const notice = countUpdate.kind === "refused" ? constantNativeNotice( 1, countUpdate.code ) : null;
+					// A spent use starts its item's authored cooldown (the Energy of Life charge's 20 minutes).
+					if ( countUpdate.kind === "spent" ) {
+						inventory.startAuthoredCooldown( countUpdate.itemRefObjId, now );
+					}
 					if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 					dirty = true;
 					return true;
@@ -3768,31 +6212,67 @@ Packet handling must not depend on which HUD panel is currently open.
 				}
 				const fortressNext = fortressPacket( fortress, frame, now );
 				if ( fortressNext ) {
-					if ( fortressNext.service?.result === 2 && frame.opcode === 0xb1e1 ) {
+					if ( fortressNext.service?.result === 2 && frame.opcode === INTERACTION_RESPONSE_OPCODE ) {
 						const notice = constantNativeNotice(
 							FORTRESS_NOTICE_CATEGORY,
 							fortressNext.service.error ?? 0
 						);
 						if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
-					} else if ( frame.opcode === 0xb1e1 ) {
+					} else if ( frame.opcode === INTERACTION_RESPONSE_OPCODE ) {
 						const taxed = fortressTaxNotice( fortressNext, taxFortress );
 						taxFortress = taxed.fortress;
-						const done = taxed.notice ?? fortressDismissNotice( fortressNext );
+						const structure = fortressNext.zones?.find( row =>
+							row.zone === fortressNext.service?.reference
+						);
+						const done = taxed.notice ?? fortressDismissNotice( fortressNext ) ??
+							fortressStructureNotice(
+								fortressNext,
+								structure?.ref ? worldReferences.structure?.( structure.ref ) : undefined
+							);
 						if ( done ) notices = [ ...notices.slice( -99 ), { ...done, sequence: ++noticeSequence } ];
 					}
-					if ( frame.opcode === 0x3887 ) {
+					if ( frame.opcode === FORTRESS_WAR_STATE_OPCODE ) {
 						musicMode = fortressMusicMode( musicMode, fortress, fortressNext, frame.payload[0]! );
+						const taxRefresh = fortressTaxRateRefresh( frame );
+						if ( taxRefresh ) targeting.refreshTax( taxRefresh.fortress, taxRefresh.rate );
 					}
 					fortress = fortressNext;
-					if ( social.guild && frame.opcode === 0x3887 && frame.payload[0] === 0 ) {
+					if ( social.guild && frame.opcode === FORTRESS_WAR_STATE_OPCODE && frame.payload[0] === 0 ) {
 						for ( const notice of fortressCountdownNotices( fortress ) ) {
 							notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 						}
 					}
 					dirty = true;
 				}
+				if ( frame.opcode === GACHA_WIN_ANNOUNCE_OPCODE ) {
+					// 768530: the Magic Pang win banner. It reads {u32 prize
+					// reference, u16 quantity}, names the prize through the
+					// catalogue and banners UIIT_MSG_GACHA_ANNOUNCE (67D030)
+					// for every client that receives the frame - the %s is the
+					// prize's name, never a player's.
+					if ( frame.payload.length !== 6 ) throw Error( "Invalid gacha announcement" );
+					const reader = new DataView( frame.payload.buffer, frame.payload.byteOffset, 6 );
+					notices = [ ...notices.slice( -99 ), {
+						key: "UIIT_MSG_GACHA_ANNOUNCE",
+						value: reader.getUint16( 4, true ),
+						arguments: [ inventory.reference( reader.getUint32( 0, true ) ).name ?? "" ],
+						formatKinds: [ "s", "d" ],
+						notificationBanner: true,
+						bannerOnly: true,
+						sequence: ++noticeSequence
+					} ];
+					dirty = true;
+					return false;
+				}
+				// 751114..751150: the specialty sell-end closes an open
+				// specialty-goods shop before its banner (751155) prints
+				// below; any other shop page stays open.
+				if ( isSpecialtySellEnd( frame.opcode, frame.payload ) && inventory.closeSpecialtyShop() ) {
+					dirty = true;
+				}
 				const notice = restrictionNotice( frame.opcode, frame.payload ) ??
 					uniqueNotice( frame.opcode, frame.payload, uniqueRefs ) ??
+					godTriggerNotice( frame.opcode, frame.payload ) ??
 					fortressNotice( frame.opcode, frame.payload ) ?? fortressRegistrationNotice( fortress, frame ) ??
 					fortressBattleRankNotice( frame, social.localName ) ??
 					fortressCaptureNotice(
@@ -3803,24 +6283,33 @@ Packet handling must not depend on which HUD panel is currently open.
 					serverNotification( frame.opcode, frame.payload );
 				if ( notice?.jobKill && !jobKillNotices ) return false;
 				if ( notice?.dropPlus && !dropPlusNotices ) return false;
-				if ( notice?.plusSeven && !plusSevenNotices ) return false;
 				if ( notice?.itemBreak && !breakNotices ) return false;
 				if ( notice ) {
-					notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
-					if ( frame.opcode === 0x3667 && isServerNoticeChannel( frame.payload[0] ) ) {
+					// Port-only, not native (#2727): while the "Highlight
+					// event notices" row is on, a shard event notice carries
+					// the event colour into the message log; the banner and
+					// the chat line keep their own presentation.
+					notices = [ ...notices.slice( -99 ), {
+						...notice,
+						sequence: ++noticeSequence,
+						...(notice.shardEvent && highlightEventNotices ?
+							{ colorArgb: EVENT_NOTICE_COLOR_ARGB } :
+							{})
+					} ];
+					if ( frame.opcode === CHAT_BROADCAST_OPCODE && isServerNoticeChannel( frame.payload[0] ) ) {
 						chat.receive( frame, localGid );
 					}
 					dirty = true;
 					return false;
 				}
 				if ( fortressNext ) return true;
-				if ( frame.opcode === 0x3508 && frame.payload[4] === 7 ) {
+				if ( frame.opcode === COS_INFO_UPDATE_OPCODE && frame.payload[4] === 7 ) {
 					// 77A570 case 7: a growing pet becomes its next form (server
 					// 4EFD10). The owner's record takes the reference and the full
 					// satiety; the entity lane then swaps every viewer's model.
 					const p = frame.payload;
 					if ( p.length !== 9 ) throw Error( "Invalid COS reference change" );
-					const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
+					const v = viewOf( p );
 					const gid = v.getUint32( 0, true ), refObjId = v.getUint32( 5, true );
 					if ( !gid || !refObjId ) throw Error( "Invalid COS reference" );
 					const record = cosRecords.get( gid );
@@ -3859,14 +6348,24 @@ Packet handling must not depend on which HUD panel is currently open.
 					}
 					return false;
 				}
-				if ( frame.opcode === 0x3508 && frame.payload[4] === 4 ) {
+				if ( frame.opcode === COS_INFO_UPDATE_OPCODE && frame.payload[4] === 4 ) {
 					const p = frame.payload;
 					if ( p.length !== 7 ) throw Error( "Invalid COS satiety update" );
-					const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
+					const v = viewOf( p );
 					const gid = v.getUint32( 0, true ), satiety = v.getUint16( 5, true );
 					if ( !gid || satiety > 10000 ) throw Error( "Invalid COS satiety value" );
 					const record = cosRecords.get( gid );
 					if ( record?.band === 3 ) {
+						// The fall below 30% prints the HGP line once per
+						// crossing (8304F0's drain in the original; here
+						// the value lands by packet, so it is watched here).
+						if ( cosSatietyDroppedLow( record.satiety, satiety ) ) {
+							notices = [ ...notices.slice( -99 ), {
+								key: "UIIT_MSG_COSPETERR_HGP_30LOW",
+								value: 0,
+								sequence: ++noticeSequence
+							} ];
+						}
 						cosRecords.set( gid, { ...record, satiety } );
 						dirty = true;
 					}
@@ -3876,9 +6375,9 @@ Packet handling must not depend on which HUD panel is currently open.
 					frame.opcode,
 					frame.payload,
 					localGid,
-					frame.opcode === 0x3508 && frame.payload.length >= 4 ?
+					frame.opcode === COS_INFO_UPDATE_OPCODE && frame.payload.length >= 4 ?
 						cosRecords.get(
-							new DataView( frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength )
+							viewOf( frame.payload )
 								.getUint32( 0, true )
 						) :
 						undefined
@@ -3911,9 +6410,9 @@ Packet handling must not depend on which HUD panel is currently open.
 					}
 					for ( const event of feedbackResult.events ) publishFeedback( event );
 					dirty = true;
-					return frame.opcode === 0x30b3;
+					return frame.opcode === POINTS_UPDATE_OPCODE;
 				}
-				if ( frame.opcode === 0xb75d ) {
+				if ( frame.opcode === QUEST_GATHER_CANCEL_REPLY_OPCODE ) {
 					const gathering = quests.state().questGathering;
 					quests.receive( frame, now );
 					// 766950 reports failure only when the cancelled identity owns the row.
@@ -3928,12 +6427,12 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( frame.opcode === 0xb29a || frame.opcode === 0xb1eb ) {
+				if ( frame.opcode === QUEST_ACCEPT_RESPONSE_OPCODE || frame.opcode === QUEST_ABORT_RESPONSE_OPCODE ) {
 					quests.receive( frame ); // Decode and settle the transaction before presentation.
 					const p = frame.payload;
-					if ( frame.opcode === 0xb29a && p[0] === 1 ) play( "SND_QUEST", now );
+					if ( frame.opcode === QUEST_ACCEPT_RESPONSE_OPCODE && p[0] === 1 ) play( "SND_QUEST", now );
 					// Native 75c3d0 displays only refusal 4; all other refusal codes are silent.
-					if ( frame.opcode === 0xb1eb && p[0] === 2 && p[1] === 4 ) {
+					if ( frame.opcode === QUEST_ABORT_RESPONSE_OPCODE && p[0] === 2 && p[1] === 4 ) {
 						notices = [ ...notices.slice( -99 ), {
 							key: "UIIT_MSG_SR_ABORT_QUEST_ERROR_NOT_ALLOWED",
 							value: 0,
@@ -3944,10 +6443,10 @@ Packet handling must not depend on which HUD panel is currently open.
 					return true;
 				}
 				// Audio is consumed here; retain the packet for notice/VFX consumers.
-				if ( frame.opcode === 0x36bf ) {
+				if ( frame.opcode === QUEST_NOTIFICATION_OPCODE ) {
 					const p = frame.payload;
 					if ( p.length < 2 ) throw Error( "Invalid talk notice" );
-					const length = new DataView( p.buffer, p.byteOffset, p.byteLength ).getUint16( 0, true );
+					const length = viewOf( p ).getUint16( 0, true );
 					if ( p.length !== length + 2 ) throw Error( "Invalid talk notice length" );
 					const key = new TextDecoder( "utf-8", { fatal: true } ).decode( p.subarray( 2 ) );
 					if ( npcConversation.interactionLocked() ) {
@@ -3965,7 +6464,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( frame.opcode === 0x36b0 ) {
+				if ( frame.opcode === LEVEL_UP_EFFECT_OPCODE ) {
 					const p = frame.payload;
 					if ( p.length !== 4 ) throw Error( "Invalid level-up effect" );
 					const gid = new DataView( p.buffer, p.byteOffset, 4 ).getUint32( 0, true );
@@ -3983,7 +6482,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					// the request. Only its successful owner receipt updates the actor.
 					const titleEdit = 7;
 					if (
-						stallReceipt && frame.opcode === 0xb1a8 && frame.payload[0] === 1 &&
+						stallReceipt && frame.opcode === STALL_EDIT_RESULT_OPCODE && frame.payload[0] === 1 &&
 						frame.payload[1] === titleEdit && stallOutcome.state.phase === "owner"
 					) stallReceipt.title = stallOutcome.state.title;
 					dirty = true;
@@ -3991,26 +6490,40 @@ Packet handling must not depend on which HUD panel is currently open.
 						const notice = constantNativeNotice( stallOutcome.notice.category, stallOutcome.notice.code );
 						if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 					}
-					// 755960: the owner's sale line, [buyer] bought item [name].
-					if ( stallOutcome.message ) {
-						notices = [ ...notices.slice( -99 ), {
-							key: stallOutcome.message.key,
-							value: 0,
-							arguments: stallOutcome.message.args,
-							nativeType: 0,
-							sequence: ++noticeSequence
-						} ];
-					}
-					if ( frame.opcode !== 0x33d1 ) return true;
+					// The stall's state, sale, registration and commission lines
+					// (751A60, 755960) ride in the stall state's log and print in
+					// the stall window's chat module, not the HUD system messages.
+					if ( frame.opcode !== STALL_CLOSED_OPCODE ) return true;
 				}
 				// The exchange window (inventory owner) folds its frames first; its
 				// confirm, approve and cancel refusals stay the social lane's notices.
-				const exchangeNotice = inventory.exchangeReceive( frame );
+				const exchangeWasOpen = inventory.exchangeState().open;
+				const exchangeNotice = inventory.exchangeReceive( frame, localGid ?? 0 );
 				if ( exchangeNotice !== null ) {
 					dirty = true;
+					const opened = inventory.exchangeState();
+					if ( !exchangeWasOpen && opened.open ) {
+						const partner = readEntity( opened.partner );
+						const warning = exchangeOpenWarning( {
+							partnerName: partner?.name ?? "",
+							partnerGuild: partner?.guildName ?? "",
+							friends: friends.state().rows.map( row => row.name ),
+							guildMembers: social.guild?.members.map( member => member.name ) ?? [],
+							unionGuilds: social.alliances?.map( guild => guild.name ) ?? []
+						} );
+						if ( warning ) {
+							notices = [ ...notices.slice( -99 ), { ...warning, sequence: ++noticeSequence } ];
+						}
+					}
 					if ( exchangeNotice ) {
 						const notice = inventoryNotice( 0xb06d, Uint8Array.of( 2, exchangeNotice ), localCountry );
 						if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+					}
+					// A 0x3272 success raises its own text line (765260); the
+					// frame returns below, so drain the pending line here.
+					const exchangedLine = inventory.takeExchangeNotice();
+					if ( exchangedLine ) {
+						notices = [ ...notices.slice( -99 ), { ...exchangedLine, sequence: ++noticeSequence } ];
 					}
 					if ( ![ 0xb095, 0xb34a, 0xb2db ].includes( frame.opcode ) ) return true;
 				}
@@ -4024,9 +6537,74 @@ Packet handling must not depend on which HUD panel is currently open.
 					if ( nextSocial.notice ) {
 						notices = [ ...notices.slice( -99 ), { ...nextSocial.notice, sequence: ++noticeSequence } ];
 					}
+					for ( const flip of nextSocial.notices ?? [] ) {
+						notices = [ ...notices.slice( -99 ), { ...flip, sequence: ++noticeSequence } ];
+					}
+					// A party summon refusal (0xB4C6 kind 0) prints through
+					// the item-use error router's line for its code; a
+					// leader-side notice (kind 3) carries its UIIT key.
+					if ( nextSocial.summonNotice ) {
+						const key = nextSocial.summonNotice.key ??
+							partySummonRefusalKey( nextSocial.summonNotice.code ?? -1 );
+						if ( key ) {
+							notices = [ ...notices.slice( -99 ), {
+								key,
+								value: 0,
+								sequence: ++noticeSequence
+							} ];
+						}
+					}
+					// The attendants' refusals print through the GOD router
+					// (party-recall.ts): the 0x1Cxx lines the later client maps.
+					if ( nextSocial.partyRecallNotice ) {
+						const key = godRecallRefusalKey( nextSocial.partyRecallNotice.code );
+						if ( key ) {
+							notices = [ ...notices.slice( -99 ), {
+								key,
+								value: 0,
+								sequence: ++noticeSequence
+							} ];
+						}
+					}
+					if ( nextSocial.degradation && socialDegradations.length < MAX_SOCIAL_DEGRADATIONS ) {
+						socialDegradations.push( { ...nextSocial.degradation, frame } );
+					}
 					social = withMemberCountries(
-						nextSocial.notice ? { ...nextSocial, notice: undefined } : nextSocial
+						nextSocial.notice || nextSocial.notices || nextSocial.degradation ||
+							nextSocial.summonNotice || nextSocial.partyRecallNotice ?
+							{
+								...nextSocial,
+								notice: undefined,
+								notices: undefined,
+								degradation: undefined,
+								summonNotice: undefined,
+								partyRecallNotice: undefined
+							} :
+							nextSocial
 					);
+					// 634D30: a party that fills while the player's
+					// listing stands arms the delete banner's
+					// COMPLETE2 form (the delete answer consumes it),
+					// and the watcher itself withdraws the listing:
+					// NetClient_Send7535 (6FE130) carries the own
+					// record's id, once per fill.
+					const fullStanding = !!(
+						partyMatching.own && partyIsFull( social.members.length, social.options )
+					);
+					if ( fullStanding ) {
+						partyMatchFullLatch = true;
+						if ( !partyMatchFullStanding && !partyMatching.pending ) {
+							const deletion = partyMatchRequest(
+								partyMatching,
+								{ kind: "party-match-delete" },
+								now,
+								levelCap
+							);
+							if ( deletion.frame ) sendWhenLive( deletion.frame );
+							partyMatching = deletion.state;
+						}
+					}
+					partyMatchFullStanding = fullStanding;
 					if (
 						social.invitation &&
 						((social.invitation.type === 1 && !options.exchangeRequests) ||
@@ -4052,7 +6630,7 @@ Packet handling must not depend on which HUD panel is currently open.
 						if ( payload[0] !== 1 || payload.length !== (mastery ? 6 : 5) ) {
 							throw Error( "Invalid restoration receipt" );
 						}
-						const id = new DataView( payload.buffer, payload.byteOffset, payload.byteLength ).getUint32(
+						const id = viewOf( payload ).getUint32(
 							1,
 							true
 						);
@@ -4086,7 +6664,8 @@ Packet handling must not depend on which HUD panel is currently open.
 				// 30B3 type 1 with its notify byte set prints the gain before it
 				// stores the balance (CPSMission_OnPointUpdate30B3 case 0).
 				if (
-					nextProgression && frame.opcode === 0x30b3 && frame.payload[0] === 1 && frame.payload[9] !== 0 &&
+					nextProgression && frame.opcode === POINTS_UPDATE_OPCODE && frame.payload[0] === 1 &&
+					frame.payload[9] !== 0 &&
 					progression.gold !== undefined && nextProgression.gold !== undefined
 				) {
 					const gain = BigInt( nextProgression.gold ) - BigInt( progression.gold );
@@ -4099,20 +6678,20 @@ Packet handling must not depend on which HUD panel is currently open.
 						} ];
 					}
 				}
-				if ( nextProgression && frame.opcode === 0x30b3 ) {
+				if ( nextProgression && frame.opcode === POINTS_UPDATE_OPCODE ) {
 					const lost = skillPointNotice( progression.skillPoints, frame.payload );
 					if ( lost ) notices = [ ...notices.slice( -99 ), { ...lost, sequence: ++noticeSequence } ];
 				}
 				if ( nextProgression ) {
-					if ( frame.opcode === 0xb165 && frame.payload[0] === 2 ) {
+					if ( frame.opcode === MASTERY_LEVEL_UP_RESPONSE_OPCODE && frame.payload[0] === 2 ) {
 						const notice = constantNativeNotice( 7, frame.payload[1]! );
 						if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 					}
-					if ( frame.opcode === 0xb165 ) {
+					if ( frame.opcode === MASTERY_LEVEL_UP_RESPONSE_OPCODE ) {
 						training.receipt(
 							frame.opcode,
 							frame.payload[0] === 1 ?
-								new DataView( frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength )
+								viewOf( frame.payload )
 									.getUint32( 1, true ) :
 								undefined
 						);
@@ -4121,7 +6700,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( frame.opcode === 0xb2cb ) {
+				if ( frame.opcode === SKILL_LEARN_RESPONSE_OPCODE ) {
 					const p = frame.payload;
 					if ( p[0] === 2 && p.length === 2 ) {
 						training.receipt( frame.opcode );
@@ -4132,7 +6711,7 @@ Packet handling must not depend on which HUD panel is currently open.
 						return true;
 					}
 					if ( p[0] !== 1 || p.length !== 5 ) throw new Error( "Invalid skill learn response" );
-					const id = new DataView( p.buffer, p.byteOffset, p.byteLength ).getUint32( 1, true ),
+					const id = viewOf( p ).getUint32( 1, true ),
 						group = skillGroups.get( id );
 					if ( group === undefined ) throw new Error( "Missing learned skill reference authority" );
 					const replaced = new Set( bindings.skills.filter( old => {
@@ -4152,6 +6731,7 @@ Packet handling must not depend on which HUD panel is currently open.
 							row.kind === 0x49 && replaced.has( row.payload ) ? { ...row, payload: id } : row
 						)
 					};
+					refreshMacroSkills();
 					training.receipt( frame.opcode, id );
 					progression = { ...progression, error: undefined };
 					dirty = true;
@@ -4170,10 +6750,14 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( frame.opcode === 0x31ad || frame.opcode === 0x32a6 ) {
-					worldClock = decodeWorldClock( frame.payload, frame.opcode === 0x32a6 ? 4 : 0, now );
+				if ( frame.opcode === GAME_TIME_OPCODE || frame.opcode === SERVER_CLOCK_GID_LATCH_OPCODE ) {
+					worldClock = decodeWorldClock(
+						frame.payload,
+						frame.opcode === SERVER_CLOCK_GID_LATCH_OPCODE ? 4 : 0,
+						now
+					);
 					dirty = true;
-					if ( frame.opcode === 0x31ad ) return true;
+					if ( frame.opcode === GAME_TIME_OPCODE ) return true;
 				}
 				if (
 					npcConversation.receive( frame ) || quests.receive( frame, now ) ||
@@ -4182,8 +6766,8 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( frame.opcode === 0x3158 ) {
-					const record = decodeCosRecord( frame.payload, cosRefs, cosItemRefs );
+				if ( frame.opcode === COS_RECORD_CREATE_OPCODE ) {
+					const record = decodeCosRecord( frame.payload, cosRefs, cosItemRefs, inventory.rentRefs() );
 					if ( !record ) return false;
 					if ( !cosRecords.has( record.gid ) && cosRecords.size >= 64 ) {
 						throw new Error( "COS record capacity exceeded" );
@@ -4195,7 +6779,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( frame.opcode === 0xb4b5 ) {
+				if ( frame.opcode === COS_RIDE_STATE_OPCODE ) {
 					const payload = frame.payload;
 					if ( payload[0] === 1 ) {
 						if ( payload.length !== 10 || payload[5]! > 1 ) throw Error( "Invalid COS ride result" );
@@ -4207,7 +6791,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( frame.opcode === 0xb56c ) {
+				if ( frame.opcode === COS_CANCEL_RESPONSE_OPCODE ) {
 					const payload = frame.payload;
 					if (
 						(payload[0] !== 1 && payload[0] !== 2) ||
@@ -4220,7 +6804,18 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( frame.opcode === 0xb618 ) {
+				if ( frame.opcode === COS_SELL_RESPONSE_OPCODE ) {
+					// 7782E0: a sale needs nothing here (the despawn and the gold
+					// update follow); a refusal is one category-12 notice.
+					const result = cosSaleResult( frame.payload );
+					if ( !result.sold ) {
+						const notice = constantNativeNotice( 12, result.code );
+						if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+					}
+					dirty = true;
+					return true;
+				}
+				if ( frame.opcode === COS_TERMINATE_RESPONSE_OPCODE ) {
 					// CPSMission_OnCosCleanupResponseB618 (7782A0): 1 is success, and
 					// the despawn retires the actor; otherwise one notice byte in
 					// category 12.
@@ -4236,7 +6831,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( frame.opcode === 0xb05b ) {
+				if ( frame.opcode === COS_BEHAVIOR_RESULT_OPCODE ) {
 					const result = cosBehaviorResult( frame.payload );
 					if ( result.kind === "rejected" ) {
 						const notice = constantNativeNotice( 12, result.code );
@@ -4255,7 +6850,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					}
 					return true;
 				}
-				if ( frame.opcode === 0xb69e ) {
+				if ( frame.opcode === COS_COMMAND_RESULT_OPCODE ) {
 					const p = frame.payload;
 					if ( p.length < 2 ) throw new Error( "Truncated COS result" );
 					const at = p[0] === 2 ? 3 : 2;
@@ -4264,7 +6859,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					// packet before selector-specific reads (including pickup GID).
 					if ( p[0] === 2 && p[2] === 0 ) return true;
 					if ( p.length !== at + 4 + (p[1] === 8 ? 4 : 0) ) throw new Error( "Invalid COS result" );
-					const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
+					const v = viewOf( p );
 					cosResult = {
 						subtype: p[0]!,
 						selector: p[1]!,
@@ -4272,12 +6867,10 @@ Packet handling must not depend on which HUD panel is currently open.
 						gid: v.getUint32( at, true ),
 						itemGid: p[1] === 8 ? v.getUint32( at + 4, true ) : undefined
 					};
-					if ( cosPickup.result( cosResult, now, smartPetPickup ) ) {
-						const record = cosRecords.get( cosResult.gid );
-						if ( record && !record.dead && record.hp && record.commandMode !== undefined ) {
-							sendWhenLive( cosBehaviorRequest( record, record.commandMode & ~0x80 ), true );
-						}
-					}
+					// Port-only, not native (owner 2026-11-21: the default, no row):
+					// a full bag pauses the refused pickup instead of the native
+					// 0x77DE3D disable request (cos-pickup.ts result).
+					cosPickup.result( cosResult, now );
 					// 74FD56..74FE15: selector 2 failures dispatch category 4
 					// (74FDEB) and clear the assist target (+0xAB2C, 74FE0B);
 					// pickup (74FDCC) and every other selector (74FD6C) dispatch
@@ -4303,23 +6896,26 @@ Packet handling must not depend on which HUD panel is currently open.
 					return true;
 				}
 				if (
-					frame.opcode === 0x3122 && frame.payload.length === 6 && frame.payload[4] === 0 &&
+					frame.opcode === OBJECT_STATE_REFRESH_OPCODE && frame.payload.length === 6 &&
+					frame.payload[4] === 0 &&
 					(frame.payload[5] === 1 || frame.payload[5] === 2) &&
 					new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true ) === localGid
 				) {
 					movement.life( frame.payload[5] as 1 | 2, now );
 					potionFacts = { ...potionFacts, alive: (frame.payload[5]! & 1) !== 0 };
+					if ( frame.payload[5] === 2 ) summonFlowerPlacement = null;
 					dirty = true;
 				}
 				if (
-					frame.opcode === 0x3122 && frame.payload.length === 6 && frame.payload[4] === 1 &&
+					frame.opcode === OBJECT_STATE_REFRESH_OPCODE && frame.payload.length === 6 &&
+					frame.payload[4] === 1 &&
 					new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true ) === localGid
 				) {
 					movement.mode( frame.payload[5]!, now );
 					dirty = true;
 				}
 				if (
-					frame.opcode === 0xb738 && frame.payload.length >= 4 &&
+					frame.opcode === MOVEMENT_ACK_OPCODE && frame.payload.length >= 4 &&
 					new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true ) === localGid
 				) {
 					movement.native( frame.payload, now, localGid );
@@ -4337,7 +6933,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				// and COS death) is the only thing that drops an owned companion:
 				// CIFCOSManager_RemoveCompanion (6F2900) takes its status icon, its
 				// command panel and its record, and its open bag window closes.
-				if ( frame.opcode === 0x3508 && frame.payload[4] === 1 ) {
+				if ( frame.opcode === COS_INFO_UPDATE_OPCODE && frame.payload[4] === 1 ) {
 					if ( frame.payload.length !== 5 ) throw Error( "Invalid COS removal" );
 					const gid = new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true );
 					if ( cosRecords.has( gid ) ) {
@@ -4359,7 +6955,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				// record and status icon, as native: only the 0x3508 removal above
 				// drops it. Kind-3 windows likewise stay: retail erases one only on
 				// the 0x3691 zero pair or the 0x3369/0x366A reset sweep (6E6270).
-				if ( frame.opcode === 0x36ab && frame.payload.length === 4 ) {
+				if ( frame.opcode === OBJECT_DESPAWN_OPCODE && frame.payload.length === 4 ) {
 					const gid = new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true );
 					if ( selectionDecal?.kind === "target" && selectionDecal.gid === gid ) selectionDecal = null;
 					targeting.remove( gid );
@@ -4370,13 +6966,17 @@ Packet handling must not depend on which HUD panel is currently open.
 					return false;
 				}
 				if (
-					frame.opcode === 0xb06d && frame.payload[0] === 1 &&
+					frame.opcode === ITEM_MOVE_RESPONSE_OPCODE && frame.payload[0] === 1 &&
 					(frame.payload[1] === 0x1a || frame.payload[1] === 0x1b)
 				) {
 					if ( frame.payload.length !== 8 ) throw Error( "Invalid COS transfer result" );
 					const gid = new DataView( frame.payload.buffer, frame.payload.byteOffset, 8 ).getUint32( 2, true ),
 						record = cosRecords.get( gid );
-					if ( !record ) throw Error( "Absent COS transfer owner" );
+					// Native 756CF0 guards both transfer arms with
+					// CCosDataManager_FindCharData(...) != 0: a result for a
+					// COS with no record (a replay ahead of the re-entry
+					// bootstrap that rebuilds it) is silently dropped.
+					if ( !record ) return true;
 					const next = inventory.cosTransferred( record, frame.payload, cosItemCaps );
 					cosRecords.set( gid, next );
 					cosPickup.spaceChanged();
@@ -4384,15 +6984,15 @@ Packet handling must not depend on which HUD panel is currently open.
 					return true;
 				}
 				if (
-					frame.opcode === 0xb06d && frame.payload[0] === 1 &&
+					frame.opcode === ITEM_MOVE_RESPONSE_OPCODE && frame.payload[0] === 1 &&
 					(frame.payload[1] === 0x11 || frame.payload[1] === 0x12)
 				) {
 					if ( frame.payload.length < 7 ) throw Error( "Invalid COS ground result" );
-					const gid = new DataView( frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength )
+					const gid = viewOf( frame.payload )
 							.getUint32( 2, true ),
 						record = cosRecords.get( gid );
 					if ( !record ) throw Error( "Absent COS ground owner" );
-					const next = cosGroundResult( record, frame.payload, cosItemRefs );
+					const next = cosGroundResult( record, frame.payload, cosItemRefs, inventory.rentRefs() );
 					if ( frame.payload[1] !== 0x11 || !cosPickup.receipt( gid ) ) {
 						inventory.cosGrounded( frame.payload );
 					}
@@ -4413,7 +7013,52 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( frame.opcode === 0xb06d && frame.payload[0] === 1 && frame.payload[1] === 0x10 ) {
+				if (
+					frame.opcode === ITEM_MOVE_RESPONSE_OPCODE && frame.payload[0] === 1 && frame.payload[1] === 0x15
+				) {
+					if ( frame.payload.length < 7 ) throw Error( "Invalid COS grant result" );
+					const gid = viewOf( frame.payload )
+							.getUint32( 2, true ),
+						record = cosRecords.get( gid );
+					if ( !record ) throw Error( "Absent COS grant owner" );
+					const next = cosGrantResult( record, frame.payload, cosItemRefs, inventory.rentRefs() );
+					// 756CF0's print case (756EEC) is shared by ground (0) and
+					// quest (3) sources and dispatches on the destination: a
+					// grant into the pet bag (0x7A) prints with grant rules -
+					// a new row names itself (75741B), a merge stays silent
+					// (7570DD) - and the gold slot has no line (#2258).
+					if ( frame.payload[6] !== 254 ) {
+						const slot = frame.payload[6]!,
+							after = next.inventory?.find( row => row.slot === slot ),
+							notice = pickupNotice(
+								record.inventory?.find( row => row.slot === slot ),
+								after && { ...after, name: after.name ?? inventory.reference( after.refObjId ).name },
+								true
+							);
+						if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+					}
+					cosRecords.set( gid, next );
+					cosPickup.spaceChanged( gid );
+					dirty = true;
+					return true;
+				}
+				if (
+					frame.opcode === ITEM_MOVE_RESPONSE_OPCODE && frame.payload[0] === 1 && frame.payload[1] === 0x16
+				) {
+					if ( frame.payload.length !== 7 ) throw Error( "Invalid COS removal result" );
+					const gid = viewOf( frame.payload )
+							.getUint32( 2, true ),
+						record = cosRecords.get( gid );
+					if ( !record ) throw Error( "Absent COS removal owner" );
+					// The quest sink (758C13) prints nothing for a removal.
+					cosRecords.set( gid, cosRemovalResult( record, frame.payload ) );
+					cosPickup.spaceChanged( gid );
+					dirty = true;
+					return true;
+				}
+				if (
+					frame.opcode === ITEM_MOVE_RESPONSE_OPCODE && frame.payload[0] === 1 && frame.payload[1] === 0x10
+				) {
 					if ( frame.payload.length !== 10 ) throw Error( "Invalid COS container result" );
 					const gid = new DataView( frame.payload.buffer, frame.payload.byteOffset, 10 ).getUint32( 2, true ),
 						record = cosRecords.get( gid );
@@ -4436,7 +7081,26 @@ Packet handling must not depend on which HUD panel is currently open.
 						return true;
 					}
 				}
-				if ( frame.opcode === 0xb06d && frame.payload[0] === 1 && frame.payload[1] === 19 ) {
+				if ( frame.opcode === CREST_UPLOAD_CONTROL ) {
+					// #2282 (register half): the upload lane's one answer. A
+					// success raises nothing here - the 0xB5BD behind it opens
+					// the completion box, as a delete's does. A refusal prints
+					// its native line: the gate's notice byte when one rides
+					// along, else the reason's own line.
+					const result = crestRegisterResult( frame.payload );
+					crestUploadInFlight = false;
+					if ( !result.ok ) {
+						const notice = result.code !== undefined ?
+							constantNativeNotice( 1, result.code ) :
+							crestRegisterRefusalLine( "guild", result.reason );
+						if ( notice ) {
+							notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+						}
+					}
+					dirty = true;
+					return true;
+				}
+				if ( frame.opcode === ITEM_MOVE_RESPONSE_OPCODE && frame.payload[0] === 1 && frame.payload[1] === 19 ) {
 					inventory.cosPurchase( frame.payload );
 					dirty = true;
 					return true;
@@ -4455,7 +7119,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				// 7641D0 tells the local player its skin changed (chat kind 5); the
 				// entity owner applies the skin itself.
 				if (
-					frame.opcode === 0x323a && frame.payload.length >= 8 &&
+					frame.opcode === SKIN_CHANGE_OPCODE && frame.payload.length >= 8 &&
 					new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true ) === localGid
 				) {
 					notices = [ ...notices.slice( -99 ), {
@@ -4465,7 +7129,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					} ];
 					dirty = true;
 				}
-				if ( frame.opcode === 0xb2dd ) {
+				if ( frame.opcode === RETURN_CANCEL_RESULT_OPCODE ) {
 					const p = frame.payload;
 					if ( p[0] === 1 && p.length === 1 ) {
 						notices = [ ...notices.slice( -99 ), {
@@ -4482,24 +7146,81 @@ Packet handling must not depend on which HUD panel is currently open.
 				const previousTarget = targeting.state();
 				// The used item is the slot's only while it is the answer's type
 				// (inventory.ts applies nothing otherwise).
-				const used = frame.opcode === 0xb5bd && frame.payload[0] === 1 && frame.payload.length === 6 ?
-					inventory.state().inventory.find( i =>
-						i.slot === frame.payload[1] && i.typeFlags === (frame.payload[4]! | frame.payload[5]! << 8)
-					) :
+				const used =
+					frame.opcode === ITEM_USE_RESPONSE_OPCODE && frame.payload[0] === 1 && frame.payload.length === 6 ?
+						inventory.state().inventory.find( i =>
+							i.slot === frame.payload[1] && i.typeFlags === (frame.payload[4]! | frame.payload[5]! << 8)
+						) :
+						undefined;
+				// Later-native (#3903): an enroll's success starts no cast
+				// (nothing is spent, nobody travels), so it predicts none.
+				const cast = used && reverseFlight !== REVERSE_RETURN_ENROLL ?
+					returnScrollCast( used, now, fastDenReturn ) :
 					undefined;
-				const cast = used ? returnScrollCast( used, now, fastDenReturn ) : undefined;
-				// 756CF0 compares the bag slot before and after a 0xB06D pickup.
-				const pickupSlot = frame.opcode === 0xb06d && frame.payload[0] === 1 && frame.payload[1] === 6 &&
+				// 755E40's codename chain: a crest delete's success raises
+				// the completion box (confirm variant, UIIT_STT_CONFIRM_BOX
+				// title, the DELETE_COMPLETE body); a crest register's
+				// success raises its 0x1A/0x1B box (the REGISTER_COMPLETE
+				// body and the four information lines).
+				const crestKind = used ? crestDeleteKind( used.refObjId ) : undefined;
+				if ( used && crestKind ) {
+					notices = [ ...notices.slice( -99 ), {
+						key: "",
+						value: 0,
+						bannerOnly: true,
+						dialog: {
+							title: "UIIT_STT_CONFIRM_BOX",
+							lines: [ crestDeleteKeys( crestKind ).complete ]
+						},
+						sequence: ++noticeSequence
+					} ];
+					dirty = true;
+				}
+				const registerKind = used ? crestRegisterKind( used.refObjId ) : undefined;
+				if ( used && registerKind ) {
+					const keys = crestRegisterKeys( registerKind );
+					notices = [ ...notices.slice( -99 ), {
+						key: "",
+						value: 0,
+						bannerOnly: true,
+						dialog: {
+							title: "UIIT_STT_CONFIRM_BOX",
+							lines: [ keys.complete, ...keys.information ]
+						},
+						sequence: ++noticeSequence
+					} ];
+					dirty = true;
+				}
+				// 755E40: a subtype-4 item's success names the change it made,
+				// on the notice window (67D030), not in chat.
+				if ( used && isStallChangeItem( used.typeFlags ) ) {
+					notices = [ ...notices.slice( -99 ), {
+						key: "UIIT_MSG_ITEMB_STSTALL_CHAINGE",
+						value: 0,
+						arguments: [ used.name ?? "" ],
+						notificationBanner: true,
+						bannerOnly: true,
+						sequence: ++noticeSequence
+					} ];
+					dirty = true;
+				}
+				// 756CF0 compares the bag slot before and after a 0xB06D pickup
+				// (types 6 and 0x1C) or server grant (type 0xE).
+				const pickupGrant = frame.opcode === ITEM_MOVE_RESPONSE_OPCODE && frame.payload[0] === 1 &&
+					frame.payload[1] === 14;
+				const pickupSlot =
+					(pickupGrant || frame.opcode === ITEM_MOVE_RESPONSE_OPCODE && frame.payload[0] === 1 &&
+								(frame.payload[1] === 6 || frame.payload[1] === 0x1c)) &&
 						frame.payload.length > 3 && frame.payload[2] !== 254 ?
-					frame.payload[2] :
-					undefined;
+						frame.payload[2] :
+						undefined;
 				const pickupBefore = pickupSlot === undefined ?
 					undefined :
 					inventory.state().inventory.find( i => i.slot === pickupSlot );
 				const mallRequest = inventory.state().itemMall?.pending === true;
 				// A warehouse move answered after its window closed still settles.
 				const room = storage.settling();
-				if ( frame.opcode === 0xb06d && room ) {
+				if ( frame.opcode === ITEM_MOVE_RESPONSE_OPCODE && room ) {
 					const next = inventory.storageSettle( room, frame.payload, cosItemCaps );
 					if ( next ) {
 						storage.apply( next );
@@ -4508,8 +7229,17 @@ Packet handling must not depend on which HUD panel is currently open.
 						return true;
 					}
 				}
-				if ( frame.opcode === 0x33a6 ) {
-					const { gid } = vitalsUpdate( frame.payload );
+				// A growth pet's satiety fall across 30% on this packet, if
+				// any, judged against the pet record's stored satiety: the
+				// record is the one satiety store both satiety packets
+				// write (the original's single +0x10 word), so a fall one
+				// lane already printed cannot print again on the other
+				// (see cosSatietyDroppedLow).
+				let satietyDrop:
+					| { readonly gid: number; readonly before: number | undefined; readonly next: number; }
+					| undefined;
+				if ( frame.opcode === VITALS_UPDATE_OPCODE ) {
+					const update = vitalsUpdate( frame.payload ), gid = update.gid;
 					// CPSMission_OnVitalsUpdate0x33A6 (0x0077a080): resolves gid via
 					// GidObjectRegistry_FindEntityByGid (0x0077a0d7) or the local
 					// player's CCosDataManager_FindCharData (0x0077a0f7); if neither
@@ -4520,6 +7250,10 @@ Packet handling must not depend on which HUD panel is currently open.
 					) {
 						return false;
 					}
+					const watched = cosRecords.get( gid );
+					if ( update.satiety !== undefined && watched?.band === 3 ) {
+						satietyDrop = { gid, before: watched.satiety, next: update.satiety };
+					}
 				}
 				const item = inventory.receive( frame.opcode, frame.payload, now, {
 						country: localCountry,
@@ -4528,24 +7262,61 @@ Packet handling must not depend on which HUD panel is currently open.
 					} ),
 					target = targeting.receive( frame.opcode, frame.payload ),
 					fight = combat.receive( frame.opcode, frame.payload, now );
+				// Port-only (#3529): a consignment market event is the centre
+				// notice, a message-list line and a (Notice) line in every chat tab.
+				for ( const notice of inventory.takeMarketNotices() ) {
+					notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+					if ( notice.text ) chat.notice( notice.text );
+					dirty = true;
+				}
+				// Port-only (SRO_NASRUN): a Spirit woken in the bag plays its
+				// dark force on its owner (spirit-effects.ts).
+				for ( const spirit of inventory.takeSpiritWakes() ) {
+					if ( localGid === 0 ) continue;
+					publishFeedback( {
+						kind: "spirit-effect",
+						gid: localGid,
+						item: spirit.refObjId,
+						typeFlags: spirit.typeFlags,
+						transition: "awake"
+					} );
+				}
+				if ( frame.opcode === ARENA_CHEST_OPCODE ) {
+					const chest = inventory.state().arenaChest;
+					if ( chest?.skillCooldowns ) combat.restoreCooldowns( chest, catalog, now );
+				}
 				if ( item ) {
 					cosPickup.spaceChanged();
 					// A settled move can change the suit the server stamps
 					// own chat lines with; the dedupe name follows it.
 					chat.equipment( inventory.state().inventory );
 				}
-				if ( frame.opcode === 0xb2f5 && frame.payload.length >= 4 ) {
+				if ( satietyDrop ) {
+					if ( cosSatietyDroppedLow( satietyDrop.before, satietyDrop.next ) ) {
+						notices = [ ...notices.slice( -99 ), {
+							key: "UIIT_MSG_COSPETERR_HGP_30LOW",
+							value: 0,
+							sequence: ++noticeSequence
+						} ];
+					}
+					const record = cosRecords.get( satietyDrop.gid );
+					if ( record ) {
+						cosRecords.set( satietyDrop.gid, { ...record, satiety: satietyDrop.next } );
+						dirty = true;
+					}
+				}
+				if ( frame.opcode === OBJECT_SOURCE_CORRECTION_OPCODE && frame.payload.length >= 4 ) {
 					// 775B50 (0x775BDE): a halt naming an owned pet that holds
 					// an assist target starts its countdown (+0xAB30).
 					petAssistCountdowns = haltedPetAssistCountdowns(
 						petAssistCountdowns,
-						new DataView( frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength )
+						viewOf( frame.payload )
 							.getUint32( 0, true ),
 						petAssists,
 						now
 					);
 				}
-				if ( fight && frame.opcode === 0xb245 ) {
+				if ( fight && frame.opcode === SKILL_CAST_RESULT_OPCODE ) {
 					// 776830: the local player's own cast of a skill that assists,
 					// at a target in the world, sends its attack pets in.
 					const cast = ownCastTarget( frame.payload, localGid );
@@ -4560,8 +7331,8 @@ Packet handling must not depend on which HUD panel is currently open.
 					}
 				}
 				if (
-					fight && frame.opcode === 0x33a6 &&
-					new DataView( frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength ).getUint32(
+					fight && frame.opcode === VITALS_UPDATE_OPCODE &&
+					viewOf( frame.payload ).getUint32(
 							0,
 							true
 						) === localGid
@@ -4576,6 +7347,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					}
 					if ( frame.payload[6]! & 2 ) {
 						potionFacts = { ...potionFacts, mp: vital.mp ?? potionFacts.mp };
+						mpObservedAtMs = now;
 						checkAutomaticPotion( 1, now, "vitals" );
 					}
 					if ( frame.payload[6]! & 4 ) {
@@ -4586,11 +7358,11 @@ Packet handling must not depend on which HUD panel is currently open.
 
 				// B245 [2, code]: the server refused the targeted command at the
 				// press, before touching movement (an empty MP pool is 0x3004).
-				if ( frame.opcode === 0xb245 && frame.payload[0] === 2 ) {
+				if ( frame.opcode === SKILL_CAST_RESULT_OPCODE && frame.payload[0] === 2 ) {
 					groundSkillMoveSuppressUntil = 0;
 					movement.castRefused( now );
 				}
-				if ( frame.opcode === 0xb245 ) {
+				if ( frame.opcode === SKILL_CAST_RESULT_OPCODE ) {
 					// 776830 (0x7769D8): an opened cast by an owned pet cancels
 					// its halt countdown (+0xAB30 = -1); the pet keeps its
 					// target. The entry gates live in castPetAssistCountdowns.
@@ -4602,7 +7374,9 @@ Packet handling must not depend on which HUD panel is currently open.
 						row.gid === localGid && row.skill === returnScroll?.skillId && row.subject
 					);
 					if ( effect ) returnScroll = { ...returnScroll, token: effect.token };
-					if ( frame.opcode === 0xb6a0 && returnScroll.token && !effect ) returnScroll = undefined;
+					if ( frame.opcode === ENDED_EFFECT_INSTANCES_OPCODE && returnScroll.token && !effect ) {
+						returnScroll = undefined;
+					}
 				}
 				// A spent warehouse ticket opens the room on the player's own gid.
 				if ( item && used && localGid && isWarehouseTicket( used.typeFlags ) ) {
@@ -4610,19 +7384,26 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 				}
 				if ( item && pickupSlot !== undefined ) {
+					// Source-window line rules: a pickup (types 6/0x1C, source
+					// 0) names the gain even on a merge; a grant (type 0x0E,
+					// source 3) stays silent on a merge (#2256, #2257).
 					const notice = pickupNotice(
 						pickupBefore,
-						inventory.state().inventory.find( i => i.slot === pickupSlot )
+						inventory.state().inventory.find( i => i.slot === pickupSlot ),
+						pickupGrant
 					);
 					if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 				}
-				// A pickup into the gold slot (0xFE) prints the whole heap: pickup types
-				// 6/0x1C resolve to window 0x46 with slot 0xFE (7653D0), and that branch
-				// of CPSMission_ApplyInventoryOperation reads the u32 and prints
+				// A gain into the gold slot (0xFE) prints the whole heap: pickup
+				// types 6/0x1C and the grant type 0x0E resolve to window 0x46 with
+				// slot 0xFE (7653D0), and that branch of
+				// CPSMission_ApplyInventoryOperation reads the u32 and prints
 				// UIIT_MSG_STATE_GAIN_GOLD (7571E1). The balance itself rides 0x30B3.
 				if (
-					item && frame.opcode === 0xb06d && frame.payload.length === 7 && frame.payload[0] === 1 &&
-					frame.payload[1] === 6 && frame.payload[2] === 254
+					item && frame.opcode === ITEM_MOVE_RESPONSE_OPCODE && frame.payload.length === 7 &&
+					frame.payload[0] === 1 &&
+					(frame.payload[1] === 6 || frame.payload[1] === 0x1c || frame.payload[1] === 14) &&
+					frame.payload[2] === 254
 				) {
 					notices = [ ...notices.slice( -99 ), {
 						key: "UIIT_MSG_STATE_GAIN_GOLD",
@@ -4632,7 +7413,8 @@ Packet handling must not depend on which HUD panel is currently open.
 					} ];
 				}
 				if (
-					frame.opcode === 0x3122 && frame.payload.length === 6 && frame.payload[4] === 11 &&
+					frame.opcode === OBJECT_STATE_REFRESH_OPCODE && frame.payload.length === 6 &&
+					frame.payload[4] === 11 &&
 					new DataView( frame.payload.buffer, frame.payload.byteOffset, 6 ).getUint32( 0, true ) === localGid
 				) {
 					teleportMode = frame.payload[5]!;
@@ -4699,7 +7481,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				// The suit move's answer waits for the dress bar (jobdress.go).
 				const dress = jobDressSeconds( frame, localGid );
 				if ( dress !== null ) inventory.holdForDress( now + dress * 1000 + JOB_DRESS_ANSWER_GRACE_MS );
-				if ( frame.opcode === 0xb341 ) {
+				if ( frame.opcode === BERSERK_RESPONSE_OPCODE ) {
 					const p = frame.payload;
 					if ( !p.length || p.length !== (p[0] === 1 ? 1 : 2) ) throw Error( "Invalid Berserk response" );
 					const notice = p[0] === 1 ? null : constantNativeNotice( 26, p[1]! );
@@ -4711,7 +7493,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				// timer and carrier the snapshot publishes. The own team
 				// arrives with the match work; null keeps scored-mission
 				// notices silent until then.
-				if ( frame.opcode === 0x30a9 ) {
+				if ( frame.opcode === FLAG_WAR_EVENT_OPCODE ) {
 					const event = decodeFlagWarEvent( frame.payload );
 					if ( event ) {
 						if ( event.type === "missionStart" ) {
@@ -4735,10 +7517,68 @@ Packet handling must not depend on which HUD panel is currently open.
 					}
 					return true;
 				}
-				const refusal = recallAppointmentNotice( frame.opcode, frame.payload ) ??
-					targetNotice( frame.opcode, frame.payload ) ?? portalNotice( frame.opcode, frame.payload ) ??
+				// Port-only (#1689, and the weapon switch scroll): while a
+				// port scroll's use is in flight its refusal bytes read as
+				// that scroll's own lines; any 0xB5BD answer retires the
+				// flight. All other refusals stay on the native mapper,
+				// byte-exact.
+				const portRefusal = frame.opcode === ITEM_USE_RESPONSE_OPCODE && frame.payload[0] === 2 &&
+					frame.payload[1] !== undefined;
+				const portLine = renameUseInFlight && portRefusal ?
+					nameChangeFailureText( frame.payload[1]! ) :
+					weaponSwitchUseInFlight && portRefusal ?
+					weaponSwitchFailureText( frame.payload[1]! ) :
+					raceSwitchUseInFlight && portRefusal ?
+					raceSwitchFailureText( raceSwitchUseInFlight, frame.payload[1]! ) :
+					undefined;
+				// Later-native (#3903): a party/user/enroll flight's refusal
+				// byte names its text row; an enroll's success is the set
+				// line. Any 0xB5BD answer retires the flight.
+				const reverseKey = reverseFlight !== 0 && portRefusal ?
+					reverseReturnFailureKey( frame.payload[1]! ) :
+					undefined;
+				const reverseSet = frame.opcode === ITEM_USE_RESPONSE_OPCODE && frame.payload[0] === 1 &&
+					reverseFlight === REVERSE_RETURN_ENROLL;
+				// The v1.188 Collection Book (#4898): a confirmed talisman
+				// use's answer. The success prints RECORD_FINISH; the
+				// already-registered refusal (0x1818's low byte) prints
+				// RECORD_ERR and keeps the item. Any ask retires the flight.
+				const bookFlight = collectionBookUseInFlight;
+				const bookLine = frame.opcode !== ITEM_USE_RESPONSE_OPCODE || bookFlight === null ?
+					undefined :
+					frame.payload[0] === 1 && frame.payload[1] === bookFlight ?
+					"UIIT_MSG_COLLECTION_WINDOW_RECORD_FINISH" :
+					frame.payload[0] === 2 && frame.payload[1] === COLLECTION_BOOK_ALREADY_REGISTERED_CODE ?
+					"UIIT_MSG_COLLECTION_WINDOW_RECORD_ERR" :
+					undefined;
+				if ( frame.opcode === ITEM_USE_RESPONSE_OPCODE ) {
+					renameUseInFlight = false;
+					weaponSwitchUseInFlight = false;
+					raceSwitchUseInFlight = null;
+					reverseFlight = 0;
+					collectionBookUseInFlight = null;
+				}
+				// Port-only (#4136): a 0xB495 answer retires the noted
+				// gate band; the level refusal below reads the note.
+				const notedMinLevel = gateTravelMinLevel, notedMaxLevel = gateTravelMaxLevel;
+				if ( frame.opcode === PORTAL_RESULT_OPCODE ) gateTravelMinLevel = gateTravelMaxLevel = 0;
+				const refusal = (portLine ?
+					{ key: "", value: 0, text: portLine, nativeType: 5 as const } :
+					undefined) ??
+					(bookLine ? { key: bookLine, value: 0, nativeType: 5 as const } : undefined) ??
+					(reverseKey ? { key: reverseKey, value: 0, nativeType: 5 as const } : undefined) ??
+					(reverseSet ?
+						{
+							key: "UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION_END",
+							value: 0,
+							nativeType: 5 as const
+						} :
+						undefined) ??
+					recallAppointmentNotice( frame.opcode, frame.payload ) ??
+					targetNotice( frame.opcode, frame.payload ) ??
+					portalNotice( frame.opcode, frame.payload, notedMinLevel, notedMaxLevel ) ??
 					repairNotice( frame.opcode, frame.payload ) ??
-					inventoryNotice( frame.opcode, frame.payload, localCountry, mallRequest ) ??
+					inventoryNotice( frame.opcode, frame.payload, localCountry, mallRequest, battleArena.enabled() ) ??
 					alchemyNotice( frame.opcode, frame.payload ) ??
 					skillNotice( frame.opcode, frame.payload, localCountry, fortressActive( fortress ) );
 				if ( refusal ) notices = [ ...notices.slice( -99 ), { ...refusal, sequence: ++noticeSequence } ];
@@ -4747,10 +7587,15 @@ Packet handling must not depend on which HUD panel is currently open.
 				if ( target ) {
 					const selection = targeting.state();
 					if (
-						frame.opcode === 0xb45a && frame.payload[0] === 1 && previousTarget.targetPending &&
-						!selection.targetPending && ((selection.targetCapabilities ?? 0) & 0xc3)
+						frame.opcode === OBJECT_SELECT_RESULT_OPCODE && frame.payload[0] === 1 &&
+						previousTarget.targetPending &&
+						!selection.targetPending && targeting.opensTalkPane()
 					) npcConversation.select( selection.target );
 					else if ( !selection.target ) npcConversation.clear();
+				}
+				if ( frame.opcode === ARENA_CHEST_OPCODE ) {
+					const chest = inventory.state().arenaChest;
+					if ( chest?.skillCooldowns ) combat.restoreCooldowns( chest, catalog, now );
 				}
 				if ( item ) {
 					guide = queueGuide(
@@ -4762,8 +7607,11 @@ Packet handling must not depend on which HUD panel is currently open.
 						)
 					);
 				}
-				if ( frame.opcode === 0x30e3 ) dirty = true;
-				if ( item || target || fight || frame.opcode === 0xb495 || frame.opcode === 0xb20d ) {
+				if ( frame.opcode === OBJECT_SOURCE_MOVE_OPCODE ) dirty = true;
+				if (
+					item || target || fight || frame.opcode === PORTAL_RESULT_OPCODE ||
+					frame.opcode === REBIRTH_POINT_APPOINT_RESULT_OPCODE
+				) {
 					dirty = true;
 					return true;
 				}
@@ -4783,7 +7631,7 @@ Packet handling must not depend on which HUD panel is currently open.
 							maxHp: potionFacts.maxHp,
 							maxMp: potionFacts.maxMp
 						},
-						frame.opcode === 0xb5bd && frame.payload[0] === 1
+						frame.opcode === ITEM_USE_RESPONSE_OPCODE && frame.payload[0] === 1
 					);
 					for ( let i = 0; i < next.length; i++ ) {
 						if ( next[i] !== bindings.quickSlots[i] ) {
@@ -4798,6 +7646,20 @@ Packet handling must not depend on which HUD panel is currently open.
 		},
 		/*
 ================
+noteGateTravel
+
+Port-only, not native (#4136, #3541): the world core notes the
+clicked gate link's level band as its 0x7495 request goes out; the
+0xB495 answer reads the note (a level refusal names the band) and
+retires it. A band of 0/0 notes nothing.
+================
+		*/
+		noteGateTravel( minLevel: number, maxLevel = 0 ) {
+			gateTravelMinLevel = minLevel;
+			gateTravelMaxLevel = maxLevel;
+		},
+		/*
+================
 outstandingSince
 
 When the oldest request still waiting for its answer left (a movement
@@ -4808,13 +7670,19 @@ session reads it to tell a stalled connection from a lost answer.
 		*/
 		noteInput: movement.noteInput,
 		outstandingSince(): number | undefined {
-			// Every lane whose lost answer resumes the session (world.ts
-			// lostAnswer): moves, the inventory transaction (mall purchases
-			// included, inventory busy()), and a pending target select or
-			// release (#1472).
-			const since = [ movement.oldestPendingSentAt(), inventorySince, targeting.waitingSince() ]
-				.filter( ( at ): at is number => at !== undefined );
-			return since.length ? Math.min( ...since ) : undefined;
+			return oldestOutstanding()?.at;
+		},
+		/*
+================
+outstandingLane
+
+Which lane the oldest outstanding request belongs to, or undefined.
+The stall incident names it: one lane stuck while the world streams
+is not a silent link (#2148).
+================
+		*/
+		outstandingLane(): string | undefined {
+			return oldestOutstanding()?.lane;
 		},
 		/*
 ================
@@ -4826,6 +7694,7 @@ before take assembles the presentation snapshot.
 		*/
 		step( now: number, local?: EntityState ) {
 			inventorySince = inventory.state().inventoryPending ? inventorySince ?? now : undefined;
+			movement.holdPrediction( movementDropped() );
 			if ( arrowKeys.step( now, arrowMover( local ), arrowGate( now, local ) === "open" ) ) {
 				pickup.clear();
 				selectionDecal = null;
@@ -4896,7 +7765,6 @@ before take assembles the presentation snapshot.
 					records: cosRecords.values(),
 					sharedOwners,
 					read: readEntity,
-					smartPetPickup,
 					pickupKinds: petPickupKinds
 				} )
 			) {
@@ -4965,6 +7833,12 @@ before take assembles the presentation snapshot.
 				}
 			}
 			if ( npcConversation.step( now ) ) dirty = true;
+			// The member's recall box lives 20 seconds: at the deadline it
+			// closes and nothing is sent (finding claim 3.4).
+			if ( social.partyRecallPrompt && now >= social.partyRecallPrompt.expiresAt ) {
+				social = withoutPartyRecallPrompt( social );
+				dirty = true;
+			}
 			const conversation = npcConversation.state();
 			if ( conversation.phase !== "closed" && targeting.state().target !== conversation.gid ) {
 				npcConversation.clear();
@@ -4993,6 +7867,7 @@ before take assembles the presentation snapshot.
 				mp: vital?.mp ?? potionFacts.mp,
 				abnormal: vital?.abnormal ?? potionFacts.abnormal
 			};
+			predictQueuedCast( now, local );
 			const low = [
 				vitalWarning( potionFacts.hp, potionFacts.maxHp ),
 				vitalWarning( potionFacts.mp, potionFacts.maxMp )
@@ -5012,6 +7887,11 @@ before take assembles the presentation snapshot.
 				dirty = true;
 			}
 			for ( const kind of [ 0, 1, 2 ] as const ) checkAutomaticPotion( kind, now, "timer" );
+			checkMacroPotion( now );
+			// Hunt selects (and survives) before the skill tick so a new
+			// target is visible to Auto-Skills on the same frame.
+			checkMacroHunt( now, local );
+			checkMacroSkill( now, local );
 
 			// A predicted attack chase follows its target: while the target
 			// moves, the leg re-aims at its new boundary, as the server's
@@ -5059,10 +7939,12 @@ before take assembles the presentation snapshot.
 				) || now - runUpSince > 4 * skillPress.oneWayMs() + SKILL_ANSWER_SLACK_MS)
 			) movement.endPrediction( now );
 			const combatChanged = combat.step( now ), inventoryStepped = inventory.step( now );
+			const sortEnded = stepInventorySort( now );
 			journalClock = now;
 			journalBagChange( now, INVENTORY_JOURNAL_LOCAL, NO_PAYLOAD );
 			const trained = training.step( now ), moved = movement.step( now ), targeted = targeting.step( now );
-			dirty = combatChanged || inventoryStepped || trained || chat.step( now ) || moved || targeted || dirty;
+			dirty = combatChanged || inventoryStepped || sortEnded || trained || chat.step( now ) || moved ||
+				targeted || dirty;
 		},
 		/*
 ================
@@ -5073,14 +7955,26 @@ die
 			combat.cancelGuided( gid, now );
 			if ( gid === localGid ) {
 				groundSkillMoveSuppressUntil = 0;
+				summonFlowerPlacement = null;
+				summonFlowerSentAtMs = null;
 				movement.life( 2, now );
 				potionFacts = { ...potionFacts, alive: false };
 				selectionDecal = null;
+				summonFlowerPlacement = null;
+				summonFlowerSentAtMs = null;
 				dirty = true;
 			}
 		},
 		takeDisplacements: combat.takeDisplacements,
 		takeCancellations: combat.takeCancellations,
+		// The inventory, social and tier-roster lanes' skipped cosmetic
+		// steps, for the world's degraded reports (core takeDegradations
+		// drains every owner).
+		takeDegradations: () => [
+			...inventory.takeDegradations(),
+			...jobHonorTiers.takeDegradations(),
+			...socialDegradations.splice( 0 )
+		],
 		/*
 ================
 cancelCast
@@ -5089,22 +7983,6 @@ cancelCast
 		cancelCast( token: number, now: number ) {
 			movement.cancelCast( token, now );
 			dirty = true;
-		},
-		// The local player's live pose is owned by movement, not by its entity
-		// row (which only follows displacements). Clipping a local dash from
-		// the entity row sent Ghost Walk back toward a stale position.
-		/*
-================
-constrainDisplacement
-================
-		*/
-		constrainDisplacement(
-			command: import("@/engine/contracts/gameplay").CastDisplacement,
-			entityPose: import("@/engine/contracts/gameplay").Pose,
-			now: number
-		) {
-			const from = command.gid === localGid ? movement.current( now ) ?? entityPose : entityPose;
-			return movement.constrainDisplacement( command, from, command.gid === localGid, now );
 		},
 		guidedArrival: combat.guidedArrival,
 		/*
@@ -5148,15 +8026,20 @@ The published plane when something changed since the last take, else null.
 		take(): GameplayState | null {
 			// A bag change no frame or tick made (a local command) is still a change.
 			journalBagChange( journalClock, INVENTORY_JOURNAL_LOCAL, NO_PAYLOAD );
+			if ( reconcileSummonFlower() ) dirty = true;
 			if ( !dirty ) {
 				return null;
 			}
 			dirty = false;
 			const m = movement.state(), i = inventory.state(), c = combat.state();
+			for ( const row of petTraining.recipients() ) {
+				if ( row.gid !== localGid && !readEntity( row.gid ) ) petTraining.removeRecipient( row.gid );
+			}
 			const npcState = {
 				npcConversation: npcConversation.state(),
 				npcWindow: npcConversation.window(),
-				restorationRevision: npcConversation.restorationRevision()
+				restorationRevision: npcConversation.restorationRevision(),
+				npcEventGreeting: npcConversation.eventGreeting()
 			};
 			const cosVital = activeCos ? c.vitals.find( v => v.gid === activeCos!.gid ) : undefined;
 			const cos = activeCos ?
@@ -5171,31 +8054,68 @@ The published plane when something changed since the last take, else null.
 				...npcState,
 				abnormalRecords,
 				returnScroll,
-				musicMode,
+				musicMode: eventMusicMode( musicMode, environment.groups, christmasCarols ),
 				gmReplies,
 				tradeStars,
+				// Port-only (#3163): the cargo's distance to the next star,
+				// published under SRO_TRADE_TIERS (trade-progress.ts).
+				...(tradeProgress.state() ? { tradeProgress: tradeProgress.state()! } : {}),
+				// Port-only caravan hire window (caravan-hire.ts).
+				...(caravanHire.state() ? { caravanHire: caravanHire.state()! } : {}),
+				...(caravanHire.lead() ? { caravanLead: caravanHire.lead()! } : {}),
+				...(caravanHire.hireNpc() ? { caravanHireNpc: caravanHire.hireNpc()! } : {}),
+				// The v1.696 Server Mission gauge 0x34F2 sets (server-event.ts).
+				...(serverEvent.state() ? { serverEventGauge: serverEvent.state()! } : {}),
 				eligibility,
 				...(gmCatalogPending && gmCatalog ? { gmCatalog } : {}),
 				autoPotion,
 				selectionDecal,
+				summonFlowerPlacement,
+				siegeGroundPlacement: siegeGroundArmPublished(),
 				notices,
 				partyMatching,
 				levelCap,
+				...(equipmentSets.length ? { equipmentSets } : {}),
 				academy,
 				pkStatus,
 				guide,
+				bubbleGuide,
 				paramJobs: paramJobs.state(),
 				countJobs: countJobs.state(),
 				reverseReturnChoice: countJobs.choosing() !== null,
 				...(storageAutoStack ? { storageAutoStack } : {}),
+				...(chatItemLinks ? { chatItemLinks } : {}),
 				uiTuning,
 				...(tradeTiers ? { tradeTiers } : {}),
+				...(consignment ? { consignment } : {}),
+				...(mainMenu ? { mainMenu } : {}),
 				...(jobSuitHidesArmor ? { jobSuitHidesArmor } : {}),
 				...(moonlitThiefSuit ? { moonlitThiefSuit } : {}),
+				...(fellowRiding ? { fellowRiding } : {}),
+				...(alchemyBox ? { alchemyBox } : {}),
+				...(alexandria ? { alexandria } : {}),
+				...(battleArena.enabled() ? { battleArenaOn: true } : {}),
+				// The v1.188 Collection Book (#4898): the snapshot says in one
+				// frame both that the shard runs the book and what it holds,
+				// so its presence is the shard's word (finding section 3,
+				// port choice 3).
+				...(collectionBook.view() ? { collectionBook: collectionBook.view()! } : {}),
+				...(raisedGoldCaps ? { raisedGoldCaps } : {}),
+				...(wideTradeGold ? { wideTradeGold } : {}),
+				...(publishedStorageGoldDepositLimit !== undefined ?
+					{ storageGoldDepositLimit: publishedStorageGoldDepositLimit } :
+					{}),
+				...(inventorySortRule ? { inventorySort: true } : {}),
+				...(shipwreckFrom90Rule ? { shipwreckFrom90: true } : {}),
+				...(activityHonorRule ? { activityHonor: true } : {}),
+				...(jobWarGuideRule ? { jobWarGuide: true } : {}),
+				...(v1696SocialRule ? { v1696Social: true } : {}),
 				...(homingProjectiles ? { homingProjectiles } : {}),
 				...(reverseMapPoints.length ? { reverseMapPoints } : {}),
+				...(reverseUserPoint.point() ? { reverseUserPoint: reverseUserPoint.point()! } : {}),
 				storage: presentedStorage(),
 				playerModels: localPlayerModels(),
+				localSex: localPlayerSex(),
 				job,
 				jobRanks,
 				jobOutcome,
@@ -5205,6 +8125,8 @@ The published plane when something changed since the last take, else null.
 					reference: cosItemRefs2.get( row.itemRefObjId )!
 				}) ),
 				...bindings,
+				spiritSkills,
+				...(spiritSocket ? { spiritSocket: true } : {}),
 				...training.state(),
 				social,
 				fortress,
@@ -5217,12 +8139,14 @@ The published plane when something changed since the last take, else null.
 				cosStatusRecords: cosSelection.statusRecords( cosRecords ),
 				cosRecords: [ ...cosRecords.values() ].map( record => {
 					const v = c.vitals.find( row => row.gid === record.gid );
+					const assistTarget = petAssists.get( record.gid );
 					return {
 						...record,
 						inventory: record.inventory?.map( inventory.present ),
 						hp: v?.hp ?? record.hp,
 						mp: v?.mp ?? record.mp,
-						satiety: v?.satiety ?? record.satiety
+						satiety: v?.satiety ?? record.satiety,
+						...(assistTarget ? { assistTarget } : {})
 					};
 				} ),
 				worldClock,
@@ -5244,16 +8168,62 @@ The published plane when something changed since the last take, else null.
 				moveHeld: moveReservation.holding(),
 				pickupPredictable,
 				...i,
+				inventorySorting: inventorySort.container(),
+				...(i.shop ? { shop: liveShop( i.shop ) } : {}),
 				inventoryJournal,
 				...c,
+				...speedJournal.state( c.buffSlots ),
 				...targeting.state(),
 				flagWar: { timerEndsAt: flagWarTimerEndsAt, carrierGid: flagWarCarrierGid },
 				...skillPress.state(),
 				betaPlayers: betaMap.players(),
+				jobWar: jobWarMap.players(),
+				caravanStars: caravanStars.gids(),
+				// Port-only (#3358): the shown Contributor roster
+				// (contributor-titles.ts), under SRO_CONTRIBUTOR_TITLES.
+				contributorTitles: contributorTitles.names(),
+				// Port-only (staff-roster.ts): every staff member's tag and colours,
+				// and this character's own capability bits.
+				staffRoster,
+				staffCapabilities,
+				// Port-only (#3907): the SRO Macro settings (sro-macro.ts),
+				// under SRO_AUTO_MACRO.
+				...(sroMacro.view() ? { sroMacro: sroMacro.view() } : {}),
 				uniqueDamageRank: uniqueRank.current(),
+				jobHonor: jobHonor.current(),
+				// Port-only (#3255): the attendance month and tiers
+				// (attendance.ts), under SRO_ATTENDANCE.
+				attendance: attendance.present( attendanceReferences ),
+				// Port-only (#3648): the Styria Clash standing and its
+				// latched result (styria.ts), under SRO_STYRIA_CLASH.
+				styria: styria.current(),
+				styriaResult: styria.result(),
+				// Port-only (#3910): the Battle Arena feed (battle-arena.ts),
+				// null while the Experimental row is off.
+				battleArena: battleArena.current(),
+				// Port-only (#3530): the tier titles' roster
+				// (job-honor-tiers.ts), under SRO_JOB_HONOR.
+				jobHonorTiers: jobHonorTiers.tiers(),
+				// Port-only (#3531): the Unique Status feed
+				// (unique-status.ts), under SRO_UNIQUE_STATUS.
+				uniqueStatus: uniqueStatus.current(),
+				// Port-only (#4961): the Unique History answer
+				// (unique-history.ts), under SRO_UNIQUE_HISTORY.
+				uniqueHistory: uniqueHistory.current(),
+				// Port-only (#4960): the Dynamic Ranking answer
+				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
+				dynamicRanking: dynamicRanking.current(),
+				// The owned titles and the one worn (title-window.ts,
+				// #3502), answered on the Title window's ask.
+				titleWindow: titleWindow.current(),
+				mostWanted: mostWanted.current(),
+				hwanLevel: localGid === undefined ? undefined : hwanLevel.levelOf( localGid ) || undefined,
+				hwanLevels: hwanLevel.all(),
 				petTraining: petTraining.state(),
 				petTailwind: petTraining.tailwind(),
 				petGuidance: petTraining.guidance(),
+				petHowl: petTraining.howl(),
+				petRecipientBuffs: petTraining.recipients(),
 				unlimitedItems,
 				error: m.error ?? i.error ?? c.error ?? targeting.error() ?? progression.error ??
 					training.state().trainingError ?? social.error ?? cosError ?? moveReservation.error() ?? null
@@ -5277,6 +8247,9 @@ World transfer retires spatial work while retaining character/session data.
 			pickup.clear();
 			cosPickup.clear();
 			groundSkillMoveSuppressUntil = 0;
+			summonFlowerPlacement = null;
+			summonFlowerSentAtMs = null;
+			removeSiegePreviews();
 			walkPredictable = false;
 			walkHeld = false;
 			moveReservation.clear();
@@ -5317,7 +8290,7 @@ World transfer retires spatial work while retaining character/session data.
 			skillPress.clear();
 			localGid = 0;
 			worldClock = undefined;
-			environment = entryEnvironment( {} ).state;
+			environment = transferEnvironment( environment );
 			activeCos = undefined;
 			cosResult = undefined;
 			cosError = null;
@@ -5332,10 +8305,10 @@ World transfer retires spatial work while retaining character/session data.
 reset
 ================
 		*/
-		reset() {
+		reset( keepChat = false ) {
 			live = false;
 			deferredSends = [];
-			clearState();
+			clearState( keepChat );
 			dirty = true;
 		},
 		/*
@@ -5351,6 +8324,13 @@ leave in the order their packets raised them.
 			const held = deferredSends;
 			deferredSends = [];
 			for ( const row of held ) sendWhenLive( row.frame, row.tracked );
+			// An entry with the reload row on redeclares it (#4527): the
+			// server holds the choice per character for the session and
+			// forgets it at restart, so this session keeps the word. A
+			// row that is off declares nothing - the server's default is
+			// the native reload, and a tab that never opted in sends
+			// exactly what it sent before the row existed.
+			if ( ammoReloadSmallest ) sendAmmoReloadPreference();
 		},
 		/*
 ================
@@ -5369,10 +8349,498 @@ dispose
 	// the journal: the receive path has many exits, so the check follows it.
 	const receiveFrame = api.receive;
 	api.receive = ( frame, now, chatSender, stallReceipt ) => {
+		// Any frame at all proves the inbound stream is delivering: a
+		// movement receipt still missing is behind it, not lost (#1978).
+		movement.noteInboundProgress( now );
+		// The item and target lanes hold their open answers the same way:
+		// ordered behind this stream, an answer is lost only when the
+		// stream itself falls silent (#2148).
+		inventory.noteInboundProgress( now );
+		targeting.noteInboundProgress( now );
 		const handled = receiveFrame( frame, now, chatSender, stallReceipt );
 		journalClock = now;
 		journalBagChange( now, frame.opcode, frame.payload );
 		return handled;
 	};
+	/*
+================
+checkMacroSkill
+
+Port-only, not native (#3907): one tick of the SRO Macro's auto-skill
+loop (sro-macro-skill.ts), while the Experimental row is on and the
+ server has accepted Auto-Skills ON. The picker advances in list order:
+ finish the buff pass, then try the attack pass. Unusable entries are
+ skipped in the same tick. A sent cast or gear swap re-arms the loop.
+ A usable attack may be queued behind the current cast; hold the attack
+ cursor until that queued skill starts so a later attack cannot replace it.
+================
+	*/
+	function checkMacroSkill( now: number, local: EntityState | undefined ) {
+		const settings = sroMacro.view();
+		if ( !live || !sroMacroEnabled || !settings?.skillOn || !potionFacts.alive || !local ) {
+			macroSkillLoop = emptyMacroSkillLoop();
+			macroSwapWaits.clear();
+			return;
+		}
+		// selectionIntent: the clicked monster even before its B45A grant, as
+		// a hotbar press does (targeting.ts). state().target alone lagged the
+		// grant and left the attack step idle after a fresh click.
+		const targetGid = targeting.selectionIntent();
+		const target = targetGid ? readEntity( targetGid ) : undefined;
+		const monsterTargeted = !!target && target.kind === "monster" &&
+			target.appearanceState?.[0] !== 2;
+		// An attack press queued behind a running cast holds the attack step
+		// until that skill starts (its own cast opens), the cast ends, or the
+		// hold times out: a second press would replace the queued one and
+		// break the list order.
+		const ownCasts = combat.state().casts.filter(
+			cast => cast.caster === localGid && cast.cancelledAtMs === undefined
+		);
+		const queued = macroQueuedAttack;
+		if (
+			queued && (!ownCasts.length || now - queued.atMs >= MACRO_SKILL_QUEUE_HOLD_MS ||
+				ownCasts.some( cast => cast.skill === queued.skill ))
+		) macroQueuedAttack = undefined;
+		const attackOpen = monsterTargeted && !macroQueuedAttack;
+		// One entry is judged per look; an entry that cannot be pressed (not
+		// learned, on cooldown, refused, already on) is passed over at once so
+		// the next usable entry of the list goes out in the same tick.
+		const looks = settings.buff.length + settings.attack.length + 1;
+		for ( let look = 0; look < looks; look++ ) {
+			const pick = pickMacroSkill(
+				macroSkillLoop,
+				{ buff: settings.buff, attack: settings.attack },
+				now,
+				attackOpen
+			);
+			macroSkillLoop = pick.loop;
+			if ( !("entry" in pick) ) return;
+			if ( macroSkillEntry( pick, now, local, settings, targetGid, target, ownCasts.length > 0 ) ) return;
+		}
+	}
+	/*
+================
+macroSkillEntry
+
+Judges one list entry for checkMacroSkill. Returns true when a press or
+equip was attempted, false when the next entry may be tried immediately.
+================
+	*/
+	function macroSkillEntry(
+		pick: Extract<ReturnType<typeof pickMacroSkill>, { readonly entry: unknown; }>,
+		now: number,
+		local: EntityState,
+		settings: NonNullable<ReturnType<typeof sroMacro.view>>,
+		targetGid: number | undefined,
+		target: EntityState | undefined,
+		casting: boolean
+	): boolean {
+		const skillId = pick.entry.skill;
+		if ( !castableSkill( skillId ) ) return false;
+		const metadata = catalog.find( row => row.id === skillId );
+		if ( !metadata || metadata.groundTarget || metadata.basicAttack ) return false;
+		if ( skillCooldown( combat.state().skillCooldowns, skillId, metadata.cooldownGroup ?? 0, now ) ) {
+			return false;
+		}
+		// A rider is refused at the press with a notice; skip quietly here.
+		if ( local.mountedOn || local.movementMode === MOVEMENT_SEATED ) return false;
+		// Buff list: skip when the caster already holds this buff
+		// (00686bc0 → 00abd630). Exact id, skilldata group, or replace
+		// group — a live shield must not be re-pressed every pass. An
+		// exhausted UI timer no longer counts (Grass Walk rebuff).
+		if ( pick.list === "buff" ) {
+			const mine = combat.state().attachedEffects.filter( effect => effect.gid === localGid );
+			if (
+				macroBuffAlreadyOn(
+					{
+						id: skillId,
+						group: metadata.group,
+						...(metadata.admit?.replace ? { replace: metadata.admit.replace } : {})
+					},
+					mine,
+					catalog.map( row => ({
+						id: row.id,
+						group: row.group,
+						...(row.admit?.replace ? { replace: row.admit.replace } : {})
+					}) ),
+					now
+				)
+			) {
+				return false;
+			}
+		}
+		const bag = inventory.state().inventory;
+		// Only rows with a published replace descriptor feed DecideReplacement.
+		// Mapping missing ones to undefined made every attack with replace
+		// return "undecided effect" while a non-replace buff was attached.
+		const replaceEffects = combat.state().attachedEffects.filter( effect => effect.gid === localGid ).map(
+			effect => catalog.find( row => row.id === effect.skill )?.admit?.replace
+		).filter( ( row ): row is NonNullable<typeof row> => !!row );
+		const admissionFor = ( equipped: typeof bag, castRunning: boolean ) =>
+			pressAdmission( {
+				admit: metadata.admit,
+				needsFooting: metadata.needsFooting,
+				mpCost: skillMpCost( metadata, potionFacts.maxMp )
+			}, {
+				abnormal: combat.state().vitals.find( v => v.gid === localGid )?.abnormal ?? 0,
+				hp: potionFacts.hp,
+				maxHp: potionFacts.maxHp,
+				mp: potionFacts.mp,
+				maxMp: potionFacts.maxMp,
+				body: local.appearanceState?.[2] ?? 0,
+				mounted: !!local.mountedOn,
+				seated: local.movementMode === MOVEMENT_SEATED,
+				equipped,
+				fortressRole: guildSelf( social )?.role,
+				effects: replaceEffects,
+				casting: castRunning
+			} );
+		const admission = admissionFor( bag, casting );
+		// Wrong weapon: try both bag binds (0068ede0). Native equips
+		// whichever weapon/shield sits in those slots — after a shield
+		// buff the primary often rests in the Shield bind and must come
+		// back from there. Each candidate is judged with an after-press
+		// check so a useless shield equip cannot clear a weaponKinds
+		// refuse and oscillate.
+		if ( admission.kind === "refuse" && macroSkillSwapHelps( admission.code ) ) {
+			// A swap already went out for this entry and the worn loadout
+			// reads exactly as it did then, so the swap never landed (the
+			// server refused it, #4697). Re-issuing that swap cannot clear
+			// this refusal, and the rewind below would wedge the whole step
+			// table on this entry forever, so its bag slot is skipped for as
+			// long as the loadout stays as it is. A candidate from another
+			// slot (the player rebound the Weapon/Shield bind) is judged
+			// as usual.
+			const wornWeapon = bag.find( row => row.slot === WEAPON_SOCKET )?.refObjId;
+			const wornShield = bag.find( row => row.slot === SHIELD_SOCKET )?.refObjId;
+			const wait = macroSwapWaits.get( skillId );
+			const refusedSource = wait && wait.weapon === wornWeapon && wait.shield === wornShield ?
+				wait.source :
+				undefined;
+			for ( const swap of macroSkillSwapCandidates( settings.skillFlags, bag ) ) {
+				if ( swap.source === refusedSource ) continue;
+				const after = admissionFor( macroInventoryAfterSwap( bag, swap.source, swap.destination ), casting );
+				// Only equip when this candidate clears the wrong-weapon gate.
+				if ( after.kind === "refuse" && macroSkillSwapHelps( after.code ) ) continue;
+				try {
+					if ( !api.command( swap, now, undefined, local ) ) return true;
+				} catch {
+					return true;
+				}
+				// Native does not advance the list cursor on a swap
+				// (00687af5); rewind the picker's already-advanced entry.
+				macroSwapWaits.set( skillId, { weapon: wornWeapon, shield: wornShield, source: swap.source } );
+				const cursor = pick.list === "attack" ?
+					{ attack: Math.max( 0, macroSkillLoop.attack - 1 ) } :
+					{ buff: Math.max( 0, macroSkillLoop.buff - 1 ) };
+				macroSkillLoop = macroSkillCast( { ...macroSkillLoop, ...cursor }, now, MACRO_SKILL_SWAP_MS );
+				dirty = true;
+				return true;
+			}
+			return false;
+		}
+		// Refuse never casts. While our own cast runs (replace gate "own cast
+		// running") an attack is pressed only when it would be admitted with
+		// the caster idle: the server queues that press behind the cast and
+		// starts it with no basic swing in between, as it does for a hotbar
+		// press. Skip entries the idle check cannot admit, such as a skill
+		// whose weapon requirement is no longer met by the current loadout.
+		// Other unknowns still send — the hotbar does. Buffs always send on
+		// unknown so Grass Walk rebuffs during an attack cast.
+		if ( admission.kind === "refuse" ) return false;
+		const behindCast = pick.list === "attack" && admission.kind === "unknown" &&
+			admission.gate === "own cast running";
+		if ( behindCast && admissionFor( bag, false ).kind !== "admit" ) return false;
+		if ( pick.list === "attack" && (!targetGid || !target) ) return false;
+		const command = pick.list === "attack" && targetGid ?
+			{ kind: "skill" as const, skillId, gid: targetGid } :
+			{ kind: "skill" as const, skillId };
+		try {
+			if ( !api.command( command, now, pick.list === "attack" ? target : undefined, local ) ) return true;
+		} catch {
+			return true;
+		}
+		macroSkillLoop = macroSkillCast( macroSkillLoop, now, metadata.actionMs ?? 0 );
+		macroSwapWaits.delete( skillId );
+		if ( behindCast ) macroQueuedAttack = { skill: skillId, atMs: now };
+		dirty = true;
+		return true;
+	}
+	/*
+================
+requestMacroOff
+
+Send 0x7554 OFF for a kind that is currently on (006865e0 / 006861c0).
+================
+	*/
+	function requestMacroOff( kind: typeof MACRO_SKILL | typeof MACRO_HUNT ) {
+		const frame = sroMacro.switchFrame( kind, false );
+		if ( frame ) send( frame );
+	}
+
+	/*
+================
+macroHuntRepeats
+
+True while the same Auto-Hunt request went out less than windowMs ago
+(port-only pacing: the native loop waits on its own request state, which
+the worker has no mirror of). Otherwise records this request and
+returns false.
+================
+	*/
+	function macroHuntRepeats( key: string, now: number, windowMs: number ): boolean {
+		if ( key === macroHuntLastAction && now - macroHuntLastActionAtMs < windowMs ) return true;
+		macroHuntLastAction = key;
+		macroHuntLastActionAtMs = now;
+		return false;
+	}
+
+	/*
+================
+checkMacroHunt
+
+Port-only, not native (#3907): one tick of the SRO Macro's Auto-Hunt
+(sro-macro-hunt.ts), while the Experimental row is on and the server has
+accepted Auto-Hunt ON. Survival steps (resurrect, return, repair, Energy
+of Life, berserk) run first; then pickup / nearest-monster select inside
+the configured range. Notices mirror 00dade90 / return-reason UIIT rows
+(sro-macro-notices.ts). Attack after select is the Auto-Skill tick
+(006882e0 needs skill-on); with no castable attack entry the hunt
+basic-attacks its target through the attack command instead — the
+native combat step's own fallback (006de280, #5170).
+================
+	*/
+	function checkMacroHunt( now: number, local: EntityState | undefined ) {
+		const settings = sroMacro.view();
+		const pose = movement.state().pose;
+		const inTown = macroRegionIsTown( pose?.regionId ?? -1 );
+		// 006861c0: skill/hunt OFF in town (known non-battlefield region).
+		if ( settings && live && sroMacroEnabled ) {
+			for ( const kind of macroTownDisableKinds( settings.skillOn, settings.huntOn, inTown ) ) {
+				requestMacroOff( kind );
+				api.notice( { key: MACRO_NOTICE_TOWN_OFF, value: 0, nativeType: 5 } );
+			}
+		}
+		const huntOn = !!(live && sroMacroEnabled && settings?.huntOn);
+		if ( huntOn && !macroHuntWasOn ) macroHuntStartedAtMs = now;
+		if ( !huntOn ) {
+			macroHuntWasOn = false;
+			macroHuntStartedAtMs = 0;
+			macroHuntLastAction = "";
+			return;
+		}
+		macroHuntWasOn = true;
+		if ( !local || !settings ) return;
+
+		// 68b330: a teleport ends Auto-Hunt with TELEPORT_OFF. teleportMode is
+		// the 0x3057 state-11 latch, 1 while a teleport is under way. A region
+		// id change alone is a walk across a 192 m cell, not a teleport.
+		if ( teleportMode === 1 ) {
+			if ( !macroHuntRepeats( "teleport-off", now, MACRO_HUNT_RETRY_MS ) ) {
+				api.notice( { key: MACRO_NOTICE_TELEPORT_OFF, value: 0, nativeType: 5 } );
+				requestMacroOff( MACRO_HUNT );
+				dirty = true;
+			}
+			return;
+		}
+
+		const bag = inventory.state().inventory;
+		const countRef = ( ref: number ) => {
+			if ( !ref ) return 0;
+			let total = 0;
+			for ( const entry of bag ) {
+				if ( entry.slot >= BAG_FIRST_SLOT && entry.refObjId === ref ) total += entry.quantity;
+			}
+			return total;
+		};
+		const findKindSlot = ( kind: ReturnType<typeof huntItemKind> ) => {
+			for ( const entry of bag ) {
+				if ( entry.slot < BAG_FIRST_SLOT || entry.quantity <= 0 ) continue;
+				if ( huntItemKind( entry.typeFlags ) === kind ) return entry.slot;
+			}
+			return undefined;
+		};
+		// 006872d0: the worn Spirit's first granted skill that may be cast
+		// now — the step needs skill-on (+0x181), the buff not already on
+		// (00abd630, macroBuffAlreadyOn) and the cooldown ready
+		// (SkillCoolTimeManager). spiritSkills is the server-sent lent list,
+		// present only while a Spirit is worn and awake.
+		const findSpiritSkill = () => {
+			if ( !settings.skillOn || spiritSkills.length === 0 ) return undefined;
+			const mine = combat.state().attachedEffects.filter( effect => effect.gid === localGid );
+			const buffCatalog = catalog.map( row => ({
+				id: row.id,
+				group: row.group,
+				...(row.admit?.replace ? { replace: row.admit.replace } : {})
+			}) );
+			for ( const id of spiritSkills ) {
+				const metadata = catalog.find( row => row.id === id );
+				if ( !metadata || metadata.groundTarget || metadata.basicAttack ) continue;
+				if ( skillCooldown( combat.state().skillCooldowns, id, metadata.cooldownGroup ?? 0, now ) ) {
+					continue;
+				}
+				const alreadyOn = macroBuffAlreadyOn(
+					{
+						id,
+						group: metadata.group,
+						...(metadata.admit?.replace ? { replace: metadata.admit.replace } : {})
+					},
+					mine,
+					buffCatalog,
+					now
+				);
+				if ( !alreadyOn ) return id;
+			}
+			return undefined;
+		};
+		const hpRef = potionSlot( settings.potion, MACRO_ROW_HP ).item;
+		const mpRef = potionSlot( settings.potion, MACRO_ROW_MP ).item;
+		const targetGid = targeting.selectionIntent();
+		const target = targetGid ? readEntity( targetGid ) : undefined;
+		const targetLivingMonster = !!target && target.kind === "monster" &&
+			target.appearanceState?.[0] !== 2;
+		const reach = huntRangeReach( settings.hunt[0] ?? 0 );
+		const skipPillar = (settings.hunt[HUNT_BYTE_PILLAR] ?? 0) !== 0;
+		// 68c310 always drops summon flowers; 68c3d0 drops pillars when byte 10 is on.
+		const monsters = listMonsters().filter( monster => {
+			const code = worldReferences.monsterCodename?.( monster.refObjId ) ?? "";
+			if ( isMacroHuntNeverTarget( monster.name, code ) ) return false;
+			if ( skipPillar && isDimensionPillarTarget( monster.name, code ) ) return false;
+			return true;
+		} );
+		const nearest = pose ? nearestMonster( monsters, pose, reach ) : undefined;
+		const party = new Set( social.members.map( member => member.id ) );
+		const pickup = pose && localGid ?
+			nearestPickable(
+				listGroundItems(),
+				{ gid: localGid, regionId: pose.regionId, x: pose.x, z: pose.z },
+				party
+			) :
+			undefined;
+		const wornBroken = wornEquipmentBroken( bag );
+		const spiritSkill = findSpiritSkill();
+		// Port-only byte 9: the usage-time return also requires skill-on.
+		const usageTimeEnded = !!settings.skillOn &&
+			macroUsageTimeEnded( paramJobs.state(), countJobs.state(), now );
+		const action = pickMacroHuntAction( settings.hunt, {
+			alive: potionFacts.alive,
+			startedAtMs: macroHuntStartedAtMs,
+			nowMs: now,
+			berserkGauge: feedback.gauge(),
+			potionOn: settings.potionOn,
+			skillOn: settings.skillOn,
+			hpPotionCount: countRef( hpRef ),
+			mpPotionCount: countRef( mpRef ),
+			hasReturnScroll: bag.some( e => e.slot >= BAG_FIRST_SLOT && isReturnScroll( e.typeFlags ) ),
+			hasResurrectScroll: findKindSlot( "resurrect" ) !== undefined,
+			hasRepairHammer: findKindSlot( "repair-hammer" ) !== undefined,
+			hasEnergyOfLife: findKindSlot( "energy" ) !== undefined,
+			equipmentBroken: wornBroken,
+			usageTimeEnded,
+			spiritSkill,
+			// 006de280's scan, in the lane's vocabulary: an entry counts
+			// only when the skill lane could cast it at all.
+			hasAttackSkill: settings.attack.some( entry => {
+				const metadata = catalog.find( row => row.id === entry.skill );
+				return !!metadata && !metadata.groundTarget && !metadata.basicAttack &&
+					castableSkill( entry.skill );
+			} ),
+			targetGid,
+			targetLivingMonster,
+			nearestMonsterGid: nearest?.gid,
+			nearestPickupGid: pickup?.gid
+		} );
+
+		const announce = () => {
+			const key = macroHuntNoticeText( action );
+			if ( key ) api.notice( { key, value: 0, nativeType: 5 } );
+		};
+
+		if ( action.kind !== "none" && action.kind !== "wait-resurrect" ) {
+			const key = "gid" in action ? `${action.kind}:${action.gid}` : action.kind;
+			const windowMs = action.kind === "basic-attack" ?
+				MACRO_HUNT_BASIC_ATTACK_REARM_MS :
+				MACRO_HUNT_RETRY_MS;
+			if ( macroHuntRepeats( key, now, windowMs ) ) return;
+		}
+
+		try {
+			switch ( action.kind ) {
+				case "none":
+				case "wait-resurrect":
+					return;
+				case "resurrect-town":
+					if ( !api.command( { kind: "rebirth", choice: 1 }, now, undefined, local ) ) return;
+					announce();
+					dirty = true;
+					return;
+				case "resurrect-scroll": {
+					const slot = findKindSlot( "resurrect" );
+					if ( slot === undefined || !useAutomaticItem( slot, now, true ) ) return;
+					dirty = true;
+					return;
+				}
+				case "return-scroll": {
+					const slot = bag.find( e => e.slot >= BAG_FIRST_SLOT && isReturnScroll( e.typeFlags ) )?.slot;
+					if ( slot === undefined || !useAutomaticItem( slot, now, true ) ) return;
+					announce();
+					// 006865e0: queue hunt OFF after a return that ends the session.
+					if ( action.endHunt ) requestMacroOff( MACRO_HUNT );
+					dirty = true;
+					return;
+				}
+				case "repair-hammer": {
+					const slot = findKindSlot( "repair-hammer" );
+					if ( slot === undefined || !useAutomaticItem( slot, now, true ) ) return;
+					announce();
+					dirty = true;
+					return;
+				}
+				case "energy-of-life": {
+					const slot = findKindSlot( "energy" );
+					if ( slot === undefined || !useAutomaticItem( slot, now, true ) ) return;
+					announce();
+					dirty = true;
+					return;
+				}
+				case "spirit-skill": {
+					// 006872d0 casts through the same command a buff press uses.
+					if ( !api.command( { kind: "skill", skillId: action.skill }, now, undefined, local ) ) return;
+					dirty = true;
+					return;
+				}
+				case "berserk":
+					if ( !api.command( { kind: "berserk" }, now, undefined, local ) ) return;
+					dirty = true;
+					return;
+				case "select": {
+					const monster = readEntity( action.gid );
+					if ( !monster || !api.command( { kind: "select", gid: action.gid }, now, monster, local ) ) {
+						return;
+					}
+					dirty = true;
+					return;
+				}
+				case "basic-attack": {
+					const monster = readEntity( action.gid );
+					if ( !monster || !api.command( { kind: "attack", gid: action.gid }, now, monster, local ) ) {
+						return;
+					}
+					dirty = true;
+					return;
+				}
+				case "pickup": {
+					const drop = readEntity( action.gid );
+					if ( !drop || !api.command( { kind: "pickup", gid: action.gid }, now, drop, local ) ) {
+						return;
+					}
+					dirty = true;
+					return;
+				}
+			}
+		} catch {
+			return;
+		}
+	}
 	return api;
 }

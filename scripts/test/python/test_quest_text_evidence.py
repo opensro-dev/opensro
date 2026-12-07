@@ -8,15 +8,15 @@ The older popup owns advertised counts; newer SQL supplies unspecified values
 and item rewards. No licensed input or generated output is read or written.
 ===========================================================================
 """
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 
 import pathlib
 import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "build"))
-from import_quest_text_evidence import advertised_rewards, plain, read_table
-from generate_compiled_quests import Unsupported, delivery_items, handover_pages, project, rewards
+from build.import_quest_text_evidence import advertised_rewards, plain, read_table
+from build.generate_compiled_quests import Unsupported, delivery_items, handover_pages, project, rewards
 
 
 # ================
@@ -40,8 +40,9 @@ class QuestTextEvidenceTests(unittest.TestCase):
 	# ================
 	def test_multiline_records_preserve_boundaries_and_reward_paragraph(self):
 		text = (
-			"1\tSN_PAYCON_FIXTURE\t<font>Quest title\r\n"
-			"\r\n보상\r\n인벤토리 2칸</font>\tEND\r\n"
+			# A body's own breaks are bare LFs; a record ends at CRLF (#4608).
+			"1\tSN_PAYCON_FIXTURE\t<font>Quest title\n"
+			"\n보상\n인벤토리 2칸</font>\tEND\r\n"
 			"1\tSN_CON_NEXT\tCollect 20개\r\n"
 			"0\tSN_DISABLED\tDisabled body"
 		)
@@ -98,12 +99,24 @@ class QuestTextEvidenceTests(unittest.TestCase):
 	# test_unimplemented_reward_kinds_are_not_silently_dropped
 	# ================
 	def test_unimplemented_reward_kinds_are_not_silently_dropped(self):
-		for field in ("skillPoints", "ap", "hwan"):
+		for field in ("ap", "hwan"):
 			with self.subTest(field=field):
 				row = sql_reward()
 				row[field] = 1
 				with self.assertRaisesRegex(Unsupported, "reward " + field):
 					rewards("QUEST", {"reward": advertised_rewards("보상 인벤토리 2칸")}, {"QUEST": row})
+
+	# ================
+	# test_a_direct_skill_point_payment_projects
+	#
+	# The Forgotten World RS quests' payment: the row's skillPoints is a
+	# spec scalar of its own, not dropped and not refused.
+	# ================
+	def test_a_direct_skill_point_payment_projects(self):
+		row = sql_reward()
+		row["skillPoints"] = 100
+		projected = rewards("QUEST", {"reward": advertised_rewards("보상 인벤토리 2칸")}, {"QUEST": row})
+		self.assertEqual(projected["RewardSkillPoints"], 100)
 
 	# ================
 	# test_delivery_items_pair_each_codename_with_its_quantity

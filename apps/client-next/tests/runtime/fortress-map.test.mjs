@@ -13,11 +13,15 @@ rules (65CF40), the repair price (65D340) and the upgrade target lookup
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { uiFixture } from "../helpers/ui-fixture.mjs";
+import { fontAtlas, uiFixture } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
 const fortress = await import( "../../src/engine/foundation/gameplay/fortress.ts" );
 const map = await import( "../../src/engine/foundation/gameplay/fortress-map.ts" );
 const { emptySocial } = await import( "../../src/engine/foundation/gameplay/social.ts" );
+
+// The holder hired its aide, smith and trainer (staffFlags bits 1, 2, 4;
+// #5355: staff serve only once hired).
+const STAFF_HIRED = 7;
 
 const AIDE = 31;
 const SELF = 5;
@@ -42,6 +46,7 @@ function rawCatalog() {
 		skill: 0,
 		costRepair: 0,
 		costRevive: 0,
+		requiredLevel: 20 * level,
 		upgradeGold: 1000 * (level + 1),
 		upgradeGuildPoints: 100 * (level + 1),
 		upgrades: null,
@@ -258,13 +263,13 @@ test("markers use the structure icon by hit points and the gate for a barricade"
 	const c = catalog(), [position, , barricade] = c.zones;
 	const marker = hp =>
 		defined( map.fortressMarker( c, position, { zone: 91, ref: 11, hp, state: 0, guild: "", minutes: 0 } ) );
-	assert.equal( marker( 1000 ).image, "/assets/images/Media_extracted/icon/etc/strut_d_01.png" );
-	assert.equal( marker( 600 ).image, "/assets/images/Media_extracted/icon/etc/strut_d_01_r.png" );
-	assert.equal( marker( 0 ).image, "/assets/images/Media_extracted/icon/etc/strut_d_01_d.png" );
+	assert.equal( marker( 1000 ).image, "/assets/images/Media_extracted/icon/etc/strut_d_01.texture" );
+	assert.equal( marker( 600 ).image, "/assets/images/Media_extracted/icon/etc/strut_d_01_r.texture" );
+	assert.equal( marker( 0 ).image, "/assets/images/Media_extracted/icon/etc/strut_d_01_d.texture" );
 	assert.equal( marker( 1000 ).size, 24 );
 	assert.equal( map.fortressMarker( c, position, undefined ), null );
 	assert.deepEqual( map.fortressMarker( c, barricade, undefined ), {
-		image: "/assets/images/Media_extracted/interface/worldmap/map/gate.png",
+		image: "/assets/images/Media_extracted/interface/worldmap/map/gate.texture",
 		size: 16
 	} );
 });
@@ -298,7 +303,7 @@ function aideFixture( t, holder ) {
 		target: AIDE,
 		targetCapabilities: 0x1000000,
 		npcConversation: { phase: "menu", gid: AIDE },
-		fortress: { ...baseState(), wars: [ { id: JANGAN, name: holder, flags: 0 } ] },
+		fortress: { ...baseState(), staffFlags: STAFF_HIRED, wars: [ { id: JANGAN, name: holder, flags: 0 } ] },
 		social: {
 			...emptySocial( "Player" ),
 			self: SELF,
@@ -348,17 +353,14 @@ openMap
 
 Opens the map for the holder's commander over a roster with an empty
 defensive position (zone 91) and a rank-1 guard tower (zone 85), the
-player standing in the fortress.
+player standing in the fortress. `rows` replaces that roster.
 ================
 */
-function openMap( t ) {
+function openMap( t, rows = [ [ 91, 10, 0, 0 ], [ 85, 20, 500, 0 ] ] ) {
 	const fixture = aideFixture( t, "Holders" );
 	const { f, step } = fixture;
 	f.state.gameplay.pose = { ...f.state.gameplay.pose, regionId: 0x4648, x: 150, y: 0, z: 150, angle: 0 };
-	f.state.gameplay.fortress = fortress.fortressPacket(
-		f.state.gameplay.fortress,
-		roster( [ [ 91, 10, 0, 0 ], [ 85, 20, 500, 0 ] ] )
-	);
+	f.state.gameplay.fortress = fortress.fortressPacket( f.state.gameplay.fortress, roster( rows ) );
 	step();
 	f.ui.event( { kind: "activate", id: "npc-fortress-structure" } );
 	const state = f.state.gameplay.fortress;
@@ -418,4 +420,28 @@ test("a rank-1 guard tower asks its type first and sends the chosen one", t => {
 		zone: 85,
 		type: 2
 	} );
+});
+
+test("the feature text wraps at its static's width and line gap, as 65D970 sets them", t => {
+	// GDR_FORTRESS_MAP_SPECIAL_STA_STR (60) is authored at 646,187,132,148;
+	// 65DC50 hands CGFontTexture_SetWrapWidth that bounds width.
+	const FEATURE = [ 646, 187, 132, 148 ];
+	const { f, step } = openMap( t, [ [ 91, 11, 1000, 0 ], [ 85, 20, 500, 0 ] ] );
+	step();
+	f.ui.event( { kind: "activate", id: "fortress-map-zone:91" } );
+	const pan = defined( step().controls.find( c => c.id === "fortress-map-pan" ) );
+	// The pan region is the map frame (15,45) inset by 65E660's (3,2).
+	const px = pan.rect[0] - 18, py = pan.rect[1] - 47;
+	const glyphs = f.scenes.at( -1 ).quads.filter( q =>
+		q.texture.includes( "font-atlas" ) && q.rect[0] >= px + FEATURE[0] && q.rect[1] >= py + FEATURE[1] &&
+		q.rect[1] < py + FEATURE[1] + FEATURE[3]
+	);
+	assert.ok( glyphs.length > 0, "the feature text is drawn" );
+	// 65DC6A sets CGFontTexture +0x30 to 8, which 7824F0 adds to the font
+	// height between lines; a glyph's top keeps its offset in its line.
+	const font = fontAtlas.fonts["0"], pitch = font.ascent + font.descent + 8;
+	const tops = new Set( glyphs.map( q => q.rect[1] ) );
+	assert.ok( [ ...tops ].some( top => tops.has( top + pitch ) ), "a second line one pitch under the first" );
+	assert.ok( ![ ...tops ].some( top => tops.has( top + pitch - 8 ) ), "never a font height alone" );
+	for ( const q of glyphs ) assert.ok( q.rect[0] + q.rect[2] <= px + FEATURE[0] + FEATURE[2], "inside the static" );
 });

@@ -12,11 +12,15 @@ border (6791C0), placed beside its anchor inside the viewport.
 import type { TooltipRow } from "./tooltip-rows";
 import { textLines } from "./text-lines";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
 // The border's outset around the text, and the gap the bubble keeps from
 // the viewport's sides when it must be pushed back inside.
 const BUBBLE_BORDER = 8;
-const BUBBLE_ROOT = "/assets/images/Media_extracted/interface/ifcommon/";
+// The side box starts this far below the main box's top, as in the later client;
+// with the border drawn inside tooltipBubble (BUBBLE_BORDER) its text sits 12 pixels down.
+const SIDE_BUBBLE_DROP = 4;
+const BUBBLE_ROOT = "Media/interface/ifcommon/";
 
 /*
 ================
@@ -82,18 +86,17 @@ tooltipBubble
 
 6791C0 places the bubble 8 pixels right of its anchor when it fits,
 otherwise 8 pixels left of it, and keeps it 15 pixels above the bottom.
-Port-only, not native (Experimental "Fit window labels", fit): on a screen
-narrower than the original's, the left side can run off the screen too, so
-x is clamped inside the viewport, border included. Where either native side
-fits, the clamp changes nothing; without fit the placement is 6791C0's.
+Port-only, not native (the former Experimental "Fit window labels";
+owner 2026-11-21: the default, no row): on a screen narrower than the original's, the left
+side can run off the screen too, so x is clamped inside the viewport,
+border included. Where either native side fits, the clamp changes nothing.
 ================
 */
 export function tooltipBubble(
 	rows: readonly TooltipRow[],
 	anchor: UiRect,
 	viewport: UiRect,
-	measure: ( s: string, strong?: boolean ) => number,
-	fit = false
+	measure: ( s: string, strong?: boolean ) => number
 ) {
 	const gutter = Math.ceil( 12 / Math.max( 1, measure( " " ) ) ) + 1;
 	const expanded = rows.flatMap( row =>
@@ -107,11 +110,13 @@ export function tooltipBubble(
 	const side = anchor[0] + anchor[2] + width + 20 <= viewport[2] ?
 		anchor[0] + anchor[2] + BUBBLE_BORDER :
 		anchor[0] - width - BUBBLE_BORDER;
-	const x = fit ?
-		Math.max( viewport[0] + BUBBLE_BORDER, Math.min( side, viewport[0] + viewport[2] - width - BUBBLE_BORDER ) ) :
-		side;
+	const x = Math.max(
+		viewport[0] + BUBBLE_BORDER,
+		Math.min( side, viewport[0] + viewport[2] - width - BUBBLE_BORDER )
+	);
 	const y = Math.min( anchor[1] + 8, viewport[3] - height - 15 ), r: UiRect = [ x, y, width, height ];
-	const corner = BUBBLE_ROOT + "com_tooltip_corner.png", edge = BUBBLE_ROOT + "com_tooltip_edge.png";
+	const corner = nativeImage( BUBBLE_ROOT + "com_tooltip_corner.ddj" ),
+		edge = nativeImage( BUBBLE_ROOT + "com_tooltip_edge.ddj" );
 	const quads: UiQuad[] = [ {
 		rect: r,
 		clip: viewport,
@@ -149,7 +154,7 @@ export function tooltipBubble(
 	const paths = [ corner, edge ];
 	for ( const [index, row] of expanded.entries() ) {
 		if ( !row.ornament ) continue;
-		const texture = BUBBLE_ROOT + (row.ornament === "item" ? "com_itemsign.png" : "com_diamond.png");
+		const texture = nativeImage( BUBBLE_ROOT + (row.ornament === "item" ? "com_itemsign.ddj" : "com_diamond.ddj") );
 		paths.push( texture );
 		add( texture, [ x, y + index * pitch, 12, 12 ], [ 0, 0, 1, 1 ], 0, 1, "linear" );
 	}
@@ -162,4 +167,30 @@ export function tooltipBubble(
 			rect: [ x, y + i * pitch, width, pitch ] as UiRect
 		}) )
 	};
+}
+
+/*
+================
+sideBubble
+
+Port-only, not native (the Experimental set tooltip): a second box standing
+beside an item's own, as the later client draws a set's pieces and tiers. It
+sits to the right of the main box with their borders touching, a few pixels
+lower than its top, and goes to the left when the right side has no room.
+The main box is the first quad tooltipBubble returned (its fill).
+================
+*/
+export function sideBubble(
+	rows: readonly TooltipRow[],
+	main: UiRect,
+	viewport: UiRect,
+	measure: ( s: string, strong?: boolean ) => number
+) {
+	const y = main[1] + SIDE_BUBBLE_DROP;
+	// The anchor is wider by one border so the two boxes' borders meet, not overlap.
+	const right = tooltipBubble( rows, [ main[0], y, main[2] + BUBBLE_BORDER, main[3] ], viewport, measure );
+	if ( right.quads[0]!.rect[0] > main[0] ) return right;
+	// No room on the right: an anchor spanning the viewport makes tooltipBubble place it to the left of
+	// the anchor's x, which sits one border left of the main box.
+	return tooltipBubble( rows, [ main[0] - BUBBLE_BORDER, y, viewport[2], main[3] ], viewport, measure );
 }

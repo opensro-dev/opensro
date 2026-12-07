@@ -4,8 +4,8 @@
 monstersquad.go - target squads and the fixed-query uniques' target switch
 
 Every tactics owner that takes a target joins that target's squad.
-An unforced join is refused once the squad holds SquadMemberLimit
-actors, and the refusal fails the target set: sight acquisition
+An unforced join is refused once the squad holds its population's
+squad limit, and the refusal fails the target set: sight acquisition
 then takes no
 target. The squad is the set of actors whose +0xBC names the target, which is
 what a mover's TargetGID records here.
@@ -57,22 +57,28 @@ func (s *MonsterState) TargetSquad(division string, target uint32) []uint32 {
 ==================
 squadAdmits
 
-Whether gid may take target without forcing it: fewer than SquadMemberLimit
-other actors of its population hold that target. A forced join (retaliation,
+Whether gid may take target without forcing it: fewer than its
+population's squad limit other actors of its population hold that
+target - the default limit, or the Forgotten World limit inside a
+Forgotten World. A forced join (retaliation,
 help, assist, the fixed-query uniques, flag 4/0x80 rows) is never refused.
+A dead actor is no member: the reference server's DEAD state entry clears
+the combat target, which leaves the squad at death, while the port keeps
+the corpse registered for the action layer's death presentation.
 ==================
 */
 func (s *MonsterState) squadAdmits(division string, gid, target uint32) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := s.populationForObject(division, gid)
+	limit := monster.SquadLimitForWorld(state.worldCode)
 	members := 0
 	for other, record := range state.movers.records() {
-		if other == gid || record.live == nil || record.live.TargetGID() != target {
+		if other == gid || record.live == nil || record.live.TargetGID() != target || state.instances.isDead(other) {
 			continue
 		}
 		members++
-		if members >= monster.SquadMemberLimit {
+		if members >= limit {
 			return false
 		}
 	}
@@ -90,12 +96,18 @@ to a farther candidate. The fixed query always uses selectors 1/2, so a
 fixed-query row's 0x100 bit does not select the 0x11/5 query.
 ==================
 */
-func (ops *MonsterMoverOps) acquireSightTarget(division string, instance monster.Instance, from monster.Pose, players []playerPose, tactics monster.Tactics) (playerPose, bool) {
+func (ops *MonsterMoverOps) acquireSightTarget(division string, instance *monster.Instance, from monster.Pose, players []playerPose, tactics monster.Tactics) (playerPose, bool) {
 	query := instance
 	if instance.Nest.HasControls && instance.Nest.Controls.FixedQuery() {
-		query.Nest.NativeTacticsFlags &^= 0x100
+		// The clear is the query's own: the caller reads the actor
+		// by pointer into the leg view (#2982) under a read-only
+		// contract, so it lands in a copy that dies with the call.
+		cleared := *instance
+		cleared.Nest.NativeTacticsFlags &^= 0x100
+		query = &cleared
 	}
-	target, found := nearestEligiblePlayer(query, from, players, tactics.SightRange)
+	target, found := nearestEligiblePlayer(query, from, players, tactics.SightRange, ops.siegeJudge(division, query))
+	ops.leg.noteScan(scanBucketFor(found, from, players, tactics.SightRange))
 	if !found {
 		return playerPose{}, false
 	}
@@ -121,7 +133,7 @@ against the new target. A forced registration cannot fail here, so the abandon
 return is unreachable.
 ==================
 */
-func (ops *MonsterMoverOps) switchToSecondaryOpponent(division string, instance monster.Instance, mover monster.MoverState, target playerPose, players []playerPose, live monster.Pose, now int64) bool {
+func (ops *MonsterMoverOps) switchToSecondaryOpponent(division string, instance *monster.Instance, mover monster.MoverState, target playerPose, players []playerPose, live monster.Pose, now int64) bool {
 	if !instance.Nest.HasControls || !instance.Nest.Controls.FixedQuery() {
 		return false
 	}
@@ -193,7 +205,7 @@ valid and at least vehicleRedirectMargin closer, and the target set takes
 it (forced by the flag). BATTLE then ends its tick (return 2).
 ==================
 */
-func (ops *MonsterMoverOps) redirectToVehicle(division string, instance monster.Instance, mover monster.MoverState, target playerPose, players []playerPose, live monster.Pose, now int64) bool {
+func (ops *MonsterMoverOps) redirectToVehicle(division string, instance *monster.Instance, mover monster.MoverState, target playerPose, players []playerPose, live monster.Pose, now int64) bool {
 	if !instance.Nest.HasControls {
 		return false
 	}

@@ -4,9 +4,9 @@
 fortress-production.ts - the fortress smith's and trainer's production
 
 CIFFortressMakeItemWnd serves both staff members (+0x7DF: 1 smith, 2
-trainer). Its item list is the forge group's vectors (sub_64b440 +0x00
-smith, sub_64b450 +0x10 trainer); a row's price and time come from the
-client's own siegefortressitemforge row (sub_64d3e0: +0xC gold, +0x10
+trainer). Its item list is the forge group's vectors (FortressServiceEntry_GetList0 +0x00
+smith, FortressServiceEntry_GetList10 +0x10 trainer); a row's price and time come from the
+client's own siegefortressitemforge row (SiegeFortressItemForge_GetRowCost: +0xC gold, +0x10
 guild points, +0x14 minutes), which the bootstrap carries here. The
 0xB1E1 answers (754A40 cases 0x0D..0x14) fill one order per staff member.
 
@@ -34,6 +34,11 @@ const ROLE_SMITH = 0x08;
 const ROLE_TRAINER = 0x10;
 // float32( 0.85 ), the x87 constant 65A280 loads.
 const DISCOUNT = 0.8500000238418579;
+// The grant window's per-title limits in radio order (deputy, battle
+// manager, smith, trainer, engineer; client 5F4FB0) and the roles only a
+// fortress owner may grant (battle manager 4, smith, trainer).
+const FORTRESS_GRANT_LIMITS = [ 4, 1, 1, 1, 10 ] as const;
+const ROLE_BATTLE_MANAGER = 0x04;
 
 export type FortressStaff = "smith" | "trainer";
 
@@ -41,11 +46,15 @@ export type FortressStaff = "smith" | "trainer";
 ================
 FortressForgeItem
 
-One producible item and its per-item price and minutes. The worker adds
-the reference's name, icon and stack limit once the references arrive.
+One producible item of one fortress's forge group and its per-item
+price and minutes. The worker adds the reference's name, icon and stack
+limit once the references arrive.
 ================
 */
 export interface FortressForgeItem {
+	// The group's fortress id (siegefortressitemforge.txt column 2, the
+	// key client 7F22D0 files the group under).
+	readonly fortress: number;
 	readonly refObjId: number;
 	readonly gold: number;
 	readonly gp: number;
@@ -169,15 +178,41 @@ export function fortressGrantRole( index: number ): number {
 
 /*
 ================
+fortressGrantChoices
+
+The grant window's five titles as client CIFGuildFortressGrant_OnCreate
+(client 5F4FB0) draws them: each "%s (%d)" with the role's limit less
+the members holding it, and the battle, production and training manager
+radios disabled while the guild owns no fortress (its name finds no
+fortress owner, client 5F50DB).
+================
+*/
+export function fortressGrantChoices(
+	memberRoles: readonly number[],
+	ownsFortress: boolean
+): { readonly remaining: number; readonly enabled: boolean; }[] {
+	return FORTRESS_GRANT_LIMITS.map( ( limit, index ) => {
+		const role = fortressGrantRole( index );
+		return {
+			remaining: limit - memberRoles.filter( held => held === role ).length,
+			enabled: ownsFortress || (role !== ROLE_BATTLE_MANAGER && role !== ROLE_SMITH && role !== ROLE_TRAINER)
+		};
+	} );
+}
+
+/*
+================
 fortressForgeCatalog
 
 The bootstrap's siegeItemForgeGroups in file order, each item tagged with
-its staff member. Rows outside both vectors are not producible.
+its group's fortress and its staff member. Rows outside both vectors are
+not producible.
 ================
 */
 export function fortressForgeCatalog( value: unknown ): FortressForgeItem[] {
 	const groups = (value as {
 		siegeItemForgeGroups?: {
+			groupId?: number;
 			smithItemRefs?: number[];
 			trainerItemRefs?: number[];
 			items?: { refObjId: number; gold: number; gp: number; minutes: number; }[];
@@ -185,6 +220,8 @@ export function fortressForgeCatalog( value: unknown ): FortressForgeItem[] {
 	}).siegeItemForgeGroups ?? [];
 	const out: FortressForgeItem[] = [];
 	for ( const group of groups ) {
+		const fortress = group.groupId ?? -1;
+		if ( !Number.isInteger( fortress ) || fortress < 0 ) throw Error( "Invalid fortress forge group" );
 		const smith = new Set( group.smithItemRefs ?? [] ), trainer = new Set( group.trainerItemRefs ?? [] );
 		for ( const item of group.items ?? [] ) {
 			if (
@@ -193,10 +230,50 @@ export function fortressForgeCatalog( value: unknown ): FortressForgeItem[] {
 				)
 			) throw Error( "Invalid fortress forge row" );
 			const staff = smith.has( item.refObjId ) ? "smith" : trainer.has( item.refObjId ) ? "trainer" : null;
-			if ( staff ) out.push( { ...item, staff } );
+			if ( staff ) out.push( { ...item, fortress, staff } );
 		}
 	}
 	return out;
+}
+
+/*
+================
+fortressForgeItems
+
+One fortress's group, or one staff member's rows of it: 5D7AD0 and the
+production window look the group up by the player's current fortress
+(GlobalDataManager_LookupMap4DC_Value 7E1480, client 5D7DF9), so another
+fortress's items never show. A fortress the table does not name has none.
+================
+*/
+export function fortressForgeItems(
+	forge: readonly FortressForgeItem[],
+	fortress: number | undefined,
+	staff?: FortressStaff
+): FortressForgeItem[] {
+	return forge.filter( item => item.fortress === fortress && (staff === undefined || item.staff === staff) );
+}
+
+/*
+================
+fortressHireRows
+
+The manager's hire rows (staff flag, text symbol suffix), as 5D7AD0
+builds them: the battle aide always; the smith and the trainer only while
+the current fortress's forge group has rows in their vector (+0x00 at
+client 5D7E1F, +0x10 after 5D7F67). A fortress the table does not name
+offers neither (5D7E05).
+================
+*/
+export function fortressHireRows(
+	forge: readonly FortressForgeItem[],
+	fortress: number | undefined
+): [number, string][] {
+	const group = fortressForgeItems( forge, fortress );
+	const rows: [number, string][] = [ [ 1, "BATTLEAIDE" ] ];
+	if ( group.some( item => item.staff === "smith" ) ) rows.push( [ 2, "SMITH" ] );
+	if ( group.some( item => item.staff === "trainer" ) ) rows.push( [ 4, "TRAINER" ] );
+	return rows;
 }
 
 /*

@@ -9,11 +9,12 @@ db.go - the SQLite authority store: open, layout version, quarantine
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -31,7 +32,8 @@ import (
 // Durability posture: synchronous=NORMAL under WAL makes every commit
 // durable against process death (process killers, crashes, supervisor
 // restarts); power-loss durability is bounded
-// by WAL checkpoints (boot, clean shutdown, SQLite's auto-checkpoint).
+// by WAL checkpoints (the background checkpoint in wal_checkpoint.go,
+// boot, clean shutdown).
 // SRO_AUTHORITY_SYNC_FULL=1 opts into synchronous=FULL for full
 // power-loss durability at ~1 fsync per commit.
 //
@@ -51,7 +53,7 @@ import (
 const (
 	// DBFileName is the authority database.
 	DBFileName = "state.db"
-	// DBBakFileName is the previous-generation copy (VACUUM INTO at boot,
+	// DBBakFileName is the previous-generation copy (VACUUM INTO after boot,
 	// once per successful main-file load, following one-generation retention).
 	DBBakFileName = DBFileName + ".bak"
 
@@ -60,8 +62,10 @@ const (
 	EnvSyncFull = "SRO_AUTHORITY_SYNC_FULL"
 )
 
-// dbSchema creates a fresh current-layout database. Existing databases must
-// already match CurrentLayoutVersion exactly and are never altered at boot.
+// dbSchema creates a fresh current-layout database. An existing database must
+// already hold a layout inside the read window (CurrentLayoutVersion through
+// StoreReadHeadroom more); the only change boot makes is adding the empty
+// tables of additive layout steps inside that window (layout_steps.go).
 const mallAccountsSchema = `
 CREATE TABLE IF NOT EXISTS mall_accounts (
   account_id TEXT PRIMARY KEY,
@@ -71,7 +75,41 @@ CREATE TABLE IF NOT EXISTS mall_accounts (
 ) WITHOUT ROWID;
 `
 
-const dbSchema = mallAccountsSchema + accountStorageSchema + fortressSchema + allianceSchema + guildWarSchema + fortressItemForgeSchema + uniqueKillsSchema + economyLedgerSchema + `
+// mallEarnedSilkSchema is layout 15's wallet half (port-only, #4133):
+// the earned balance beside mall_accounts, whose silk column is granted
+// silk from this layout on. A wallet without a row here holds no earned
+// silk, so every balance that predates the split reads as granted, as
+// the migration rule requires - no existing row is rewritten.
+const mallEarnedSilkSchema = `
+CREATE TABLE IF NOT EXISTS mall_earned_silk (
+  account_id TEXT PRIMARY KEY,
+  earned_silk INTEGER NOT NULL CHECK (earned_silk BETWEEN 0 AND 4294967295)
+) WITHOUT ROWID;
+`
+
+// silkHistoryEarnedSchema is layout 15's history half: the earned part
+// of one silk_history row's silk charge, keyed by that row's seq. A use
+// or credit without a row here spent or granted no earned silk, so rows
+// recorded before the split read as all granted.
+const silkHistoryEarnedSchema = `
+CREATE TABLE IF NOT EXISTS silk_history_earned (
+  seq INTEGER PRIMARY KEY,
+  earned_silk INTEGER NOT NULL CHECK (earned_silk BETWEEN 0 AND 4294967295)
+);
+`
+
+// betaSilkProgressSchema is layout 16 (port-only, #4429): the hourly
+// beta silk clock's uncredited in-world time per account, so a GameWorld
+// restart resumes an unfinished hour instead of dropping it. An account
+// without a row has earned nothing toward its next credit.
+const betaSilkProgressSchema = `
+CREATE TABLE IF NOT EXISTS beta_silk_progress (
+  account_id TEXT PRIMARY KEY,
+  earned_ms INTEGER NOT NULL CHECK (earned_ms >= 0)
+) WITHOUT ROWID;
+`
+
+const dbSchema = mallAccountsSchema + mallEarnedSilkSchema + silkHistoryEarnedSchema + betaSilkProgressSchema + marketSchema + accountStorageSchema + fortressSchema + fortressSiegeObjectSchema + allianceSchema + guildWarSchema + fortressItemForgeSchema + uniqueKillsSchema + economyLedgerSchema + economyBucketSchema + itemLedgerSchema + grantDaySchema + referralSchema + nameReservationsSchema + silkHistorySchema + tradeHistorySchema + caravanAgentSchema + caravanEscortDaySchema + activityHonorSchema + guildGPHistorySchema + `
 CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -150,16 +188,28 @@ const (
 	metaKeyUpdatedAtMs   = "updatedAtMs"
 )
 
-// CurrentLayoutVersion identifies the only physical table layout accepted by
-// this binary. It is independent from CurrentVersion, which identifies the
-// JSON character-record schema. Adding a table bumps this value and requires an
-// reviewed offline upgrade before deployment. sro-authority-upgrade preserves
+// CurrentLayoutVersion identifies the physical table layout this binary
+// writes; it opens that layout and the StoreReadHeadroom newer ones, whose
+// extra tables it never reads or writes. It is independent from
+// CurrentVersion, which identifies the JSON character-record schema. Adding
+// a table bumps this value and adds a classified step to layoutSteps
+// (layout_steps.go): an additive one is created at boot inside the read
+// window, anything else needs the reviewed offline upgrade before
+// deployment. sro-authority-upgrade preserves
 // layout-4 records while adding the empty mall currency and warehouse tables
 // for layout 5, the empty fortress and union tables for layout 6, the
 // guild-war tables for layout 7 and the fortress production table for
-// layout 8, the unique-kill record for layout 9 and the economy ledger for
-// layout 10 (authority_upgrade.go). The release receiver runs it.
-const CurrentLayoutVersion = 10
+// layout 8, the unique-kill record for layout 9, the economy ledger for
+// layout 10, the name-reservation table for layout 11, the silk-history
+// table for layout 12, the trade-history table for layout 13, the AI
+// caravan memory and route-heat tables for layout 14, the earned-silk
+// wallet and silk-history split tables for layout 15, the beta silk
+// hour-progress table for layout 16, the AI caravan escort-day
+// ledger for layout 17, the Activity Honor tables for layout 18 and
+// the fortress siege-object table for layout 19 and the guild GP
+// history table for layout 20 (authority_upgrade.go).
+// The release receiver runs it.
+const CurrentLayoutVersion = 20
 
 /*
 ==================
@@ -191,7 +241,14 @@ configureDB
 ================
 */
 func configureDB(db *sql.DB) error {
-	pragmas := []string{"PRAGMA journal_mode=WAL", "PRAGMA synchronous=" + sqliteSynchronous()}
+	pragmas := []string{"PRAGMA journal_mode=WAL", "PRAGMA synchronous=" + sqliteSynchronous(),
+		// #2142 slice 0: the checkpoint leaves the commit. The writer
+		// never auto-checkpoints inside a transaction; wal_checkpoint.go
+		// copies the frames on its own handle between commits, and the
+		// size limit bounds the WAL a finished checkpoint leaves behind
+		// for reuse.
+		"PRAGMA wal_autocheckpoint=0",
+		fmt.Sprintf("PRAGMA journal_size_limit=%d", walJournalSizeLimitBytes)}
 	if !flushToMedia() {
 		// Without media flushes the journal switch must not run under the
 		// connection's default FULL level, which syncs the rollback journal.
@@ -236,15 +293,17 @@ func ensureSchema(db *sql.DB) error {
 }
 
 // quickCheck runs SQLite's integrity probe; any answer but "ok" is
-// corruption.
+// corruption. The context bounds it (#3186): this is the one boot step
+// that scales with the database's history, and an interrupt must end
+// it, not wait for it.
 /*
 ================
 quickCheck
 ================
 */
-func quickCheck(db *sql.DB) error {
+func quickCheck(ctx context.Context, db *sql.DB) error {
 	var verdict string
-	if err := db.QueryRow("PRAGMA quick_check(1)").Scan(&verdict); err != nil {
+	if err := db.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&verdict); err != nil {
 		return err
 	}
 	if verdict != "ok" {
@@ -263,13 +322,23 @@ file would replay old frames into the wrong generation.
 ==================
 */
 func dbSidecars(path string) []string {
-	return []string{path + "-wal", path + "-shm"}
+	return []string{path + dbSidecarWAL, path + dbSidecarSHM}
 }
 
-// quarantineDB renames the database AND its sidecars aside.
+// dbSidecarWAL and dbSidecarSHM are SQLite's companion suffixes: it pairs
+// <main>-wal and <main>-shm with <main> and nothing else.
+const (
+	dbSidecarWAL = "-wal"
+	dbSidecarSHM = "-shm"
+)
+
 /*
 ================
 quarantineDB
+
+Renames the database AND its sidecars aside. Each sidecar keeps SQLite's
+own suffix on the quarantined name (<dest>-wal), so opening the
+quarantined copy for triage replays its WAL frames like the original.
 ================
 */
 func quarantineDB(path string, now time.Time) (string, error) {
@@ -279,7 +348,7 @@ func quarantineDB(path string, now time.Time) (string, error) {
 	}
 	for _, sidecar := range dbSidecars(path) {
 		if _, statErr := os.Stat(sidecar); statErr == nil {
-			if err := os.Rename(sidecar, dest+filepath.Ext(sidecar)); err != nil {
+			if err := os.Rename(sidecar, dest+strings.TrimPrefix(sidecar, path)); err != nil {
 				return "", fmt.Errorf("quarantining database sidecar %s: %w", sidecar, err)
 			}
 		}
@@ -300,23 +369,6 @@ func removeDBSidecars(path string) {
 	}
 }
 
-/*
-==================
-refreshDBBak
-
-refreshDBBak writes the one-generation previous copy with VACUUM INTO
-(a transactionally consistent, checkpointed, compact image). Once per
-boot, only after the MAIN file proved good - never while running.
-==================
-*/
-func refreshDBBak(db *sql.DB, bakPath string) error {
-	if err := os.Remove(bakPath); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	_, err := db.Exec("VACUUM INTO ?", bakPath)
-	return err
-}
-
 // loadedDB is the in-memory result of a validated current-schema read.
 /*
 ================
@@ -332,11 +384,28 @@ type loadedDB struct {
 	mailboxes    map[string]map[int64][]domain.LetterRecord
 	guilds       map[string]map[int64]domain.GuildRecord
 	guildMembers map[string]map[int64][]domain.GuildMemberRecord
-	camps        map[string]map[int64]domain.TrainingCampRecord
-	campMembers  map[string]map[int64][]domain.TrainingCampMemberRecord
-	meta         Meta
-	version      int
+	// guildGPHistory is layout 20's plane (#3917): a store loaded
+	// below it keeps the map empty.
+	guildGPHistory map[guildKey][]domain.GuildGPHistoryEntry
+	camps          map[string]map[int64]domain.TrainingCampRecord
+	campMembers    map[string]map[int64][]domain.TrainingCampMemberRecord
+	// nameReservations is layout 11's plane (name_reservation.go):
+	// division -> lower-cased name -> the reservation row.
+	nameReservations map[string]map[string]NameReservation
+	meta             Meta
+	// version and layout are the meta stamps as stored: at least the
+	// binary's, newer inside the read window (StoreReadHeadroom).
+	version int
+	layout  int
+	// halloweenSeeded reports the meta plane was derived at this load
+	// (no halloweenBoxes row: seedHalloweenBoxes over the legacy
+	// counts), so its bytes are not the disk's until a commit writes
+	// the row; adoptDB flags the plane for the first commit.
+	halloweenSeeded bool
+	// sookArenaSeeded is the same report for the survival arena's
+	// account plane (seedSookArenaAccounts, #3322).
+	sookArenaSeeded bool
+	// residues are the unknown fields of the rows the commit rewrites
+	// from the store's own state (json.go, #3090).
+	residues recordResidues
 }
-
-// loadDB accepts only the exact current character and layout versions. It
-// validates without rewriting the database.

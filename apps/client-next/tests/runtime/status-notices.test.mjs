@@ -10,12 +10,11 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { inventoryNotice } = await import( "../../src/engine/foundation/gameplay/inventory-notices.ts" );
 const { partyNotice } = await import( "../../src/engine/foundation/gameplay/party-notices.ts" );
 const { targetNotice } = await import( "../../src/engine/foundation/gameplay/target-notices.ts" );
@@ -29,7 +28,8 @@ const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
 );
 const { createHudMessages } = await import( "../../src/engine/runtime/ui/hud/messages.ts" );
-const copy = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" ) ).entries;
+const { MAGIC_CUBE_COPY } = await import( "../../src/engine/foundation/gameplay/magic-cube.ts" );
+const copy = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" ).entries;
 
 test("invitee acknowledgement reports refusals and timeout retires only a party prompt", () => {
 	const g = createGameplay( () => {} );
@@ -197,6 +197,7 @@ test("Magic Pang routes every non-success result through category 1 without muta
 	g.bootstrap( {} );
 	g.seed( { gid: 1, regionId: 25000, x: 0, y: 0, z: 0, heading: 0, countryByte9c: 0 } );
 	g.take();
+	// The refusal body is [flag][u8 code]; the notice reads that byte.
 	for ( const flag of [ 0, 2, 255 ] ) {
 		for ( let code = 0; code < 256; code++ ) {
 			const expected = inventoryNotice( 0xb06d, Uint8Array.of( 2, code ), 0 );
@@ -212,11 +213,43 @@ test("Magic Pang routes every non-success result through category 1 without muta
 			}
 		}
 	}
-	for ( const p of [ [], [ 2 ], [ 2, 7, 0 ] ] ) {
+	for ( const p of [ [], [ 2 ], [ 1 ], [ 1, 1, 1 ], [ 2, 7, 0 ] ] ) {
 		assert.throws( () => g.receive( { opcode: 0xb053, payload: Uint8Array.from( p ) }, 0 ) );
 	}
 	assert.equal( g.take(), null );
 	assert.equal( inventoryNotice( 0xb053, Uint8Array.of( 1, 1 ), 0 ), null );
+});
+
+test("a refused Gori exchange surfaces the fixed category-1 notice 2 and ignores its code byte", () => {
+	const g = createGameplay( () => {} );
+	g.bootstrap( {} );
+	g.seed( { gid: 1, regionId: 25000, x: 0, y: 0, z: 0, heading: 0, countryByte9c: 0 } );
+	g.take();
+	// 766A90: flag 2 raises the category-1 notice 2 whatever the second
+	// byte holds; any other flag is silent here (a successful exchange
+	// answers through the inventory packets instead). The expectation is
+	// the category-1 code-2 route itself, exactly as the roll sweep
+	// compares against the 0xB06D route.
+	const expected = inventoryNotice( 0xb06d, Uint8Array.of( 2, 2 ), 0 );
+	for ( const code of [ 0, 2, 7, 255 ] ) {
+		assert.deepEqual( inventoryNotice( 0xb1be, Uint8Array.of( 2, code ), 0 ), expected );
+		g.receive( { opcode: 0xb1be, payload: Uint8Array.of( 2, code ) }, 0 );
+		const state = g.take();
+		assert.deepEqual( state?.inventory ?? [], [] );
+		if ( expected ) {
+			assert.deepEqual( { ...defined( defined( state ).notices ).at( -1 ), sequence: undefined }, {
+				...expected,
+				sequence: undefined
+			} );
+		}
+	}
+	for ( const flag of [ 0, 1, 255 ] ) {
+		assert.equal( inventoryNotice( 0xb1be, Uint8Array.of( flag, 2 ), 0 ), null );
+	}
+	for ( const p of [ [], [ 2 ], [ 2, 7, 0 ] ] ) {
+		assert.throws( () => g.receive( { opcode: 0xb1be, payload: Uint8Array.from( p ) }, 0 ) );
+	}
+	assert.equal( g.take(), null );
 });
 
 test("empty native guides cannot evict history or reappear after localization changes", () => {
@@ -415,11 +448,20 @@ test("inventory refusal family routes native text, country split and conditional
 			count++;
 			assert.equal( n.nativeType, code === 0x71 ? 0 : 5 );
 			assert.equal( n.bannerOnly, code === 0x71 ? true : undefined );
-			assert.ok( n.key in copy, n.key );
-			assert.ok( !/%[sd]/.test( copy[n.key] ), "unexpected formatting arguments: " + n.key );
+			// hudCopy (ui.ts) falls back to the Magic Cube rows v1.150's tables lack.
+			const text = copy[n.key] || MAGIC_CUBE_COPY[n.key];
+			assert.ok( text, n.key );
+			assert.ok( !/%[sd]/.test( text ), "unexpected formatting arguments: " + n.key );
 		}
 	}
-	assert.equal( count, 159 );
+	// 159 v1.150 rows plus the four later-client rows (native-notice.ts
+	// LATER_CLIENT_CATEGORY1): Magic Cube 0x8A / 0x8E, storage limit 0xFE,
+	// and the VSRO 1.188 Dimension Hole level row 0x51.
+	assert.equal( count, 159 + 4 );
+	assert.equal( defined( notice( 0x8a ) ).key, "UIIT_STT_MAGIC_CUBE_INVENTORY_FULL" );
+	assert.equal( defined( notice( 0x8e ) ).key, "UIIT_STT_MAGIC_CUBE_STORE_SELL_ERROR" );
+	assert.equal( defined( notice( 0xfe ) ).key, "UIIT_STT_STORAGE_EXPANSION_USE_ERORR" );
+	assert.equal( defined( notice( 0x51 ) ).key, "UIIT_MGS_ERR_GOD_LEVEL" );
 	assert.equal( notice( 0xff ), null );
 	assert.equal( inventoryNotice( 0xb06d, Uint8Array.of( 1, 0 ) ), null );
 	assert.throws( () => inventoryNotice( 0xb06d, Uint8Array.of( 2 ) ) );
@@ -431,6 +473,19 @@ test("inventory refusal family routes native text, country split and conditional
 			"item-use and inventory call the same native error mapper"
 		);
 	}
+});
+
+test("a mall purchase refused with the generic code stays silent", () => {
+	// 75AA1D prints a result-2 refusal through the category-1 printer
+	// with no mall branch and no code-2 case, and category 1 code 2
+	// has no row: nothing prints, purchase outstanding or not.
+	// TRADE_FAILURE belongs to 75D330 (answer 0x37E5, the silk billing
+	// channel), never to this opcode; do not re-add it here.
+	assert.equal( inventoryNotice( 0xb06d, Uint8Array.of( 2, 2 ), 0, true ), null );
+	assert.equal( inventoryNotice( 0xb06d, Uint8Array.of( 2, 2 ), 0 ), null );
+	assert.equal( inventoryNotice( 0xb5bd, Uint8Array.of( 2, 2 ), 0, true ), null );
+	// A specific refusal keeps its own line with a purchase outstanding.
+	assert.equal( defined( inventoryNotice( 0xb06d, Uint8Array.of( 2, 7 ), 0, true ) ).banner, true );
 });
 
 test("item-use rejection publishes through production gameplay", () => {
@@ -479,7 +534,7 @@ test("native textbox keeps spaces, escape grammar and post-wrap continuation ind
 
 test("short status histories align to bottom and resizing preserves last row", () => {
 	const layout = decodeAuthoredLayout(
-		JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/ifsystemmessage.json", "utf8" ) )
+		readPublishedAssetJsonSync( "/assets/cif/layouts/ifsystemmessage.json" )
 	);
 	const draw = ( groups, lines, offset = 0 ) => {
 		const painted = [];

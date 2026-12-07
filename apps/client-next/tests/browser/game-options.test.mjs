@@ -28,6 +28,8 @@ test(
 				localStorage.removeItem( "sro:v1150:game-options:1" );
 				localStorage.removeItem( "sro:v1150:experimental-options:1" );
 				localStorage.removeItem( "sro:v1150:experimental-options:2" );
+				localStorage.removeItem( "sro:v1150:experimental-options:3" );
+				localStorage.removeItem( "sro:v1150:experimental-options:4" );
 				const entry = Array.from( document.scripts ).find( s =>
 					s.src && new URL( s.src ).pathname === "/src/bootstrap.ts"
 				);
@@ -71,29 +73,23 @@ test(
 					}
 				};
 				let platform;
-				const ui = createUi(
+				const ui = createUi( {
 					assets,
-					c => commands.push( c ),
-					s => {
+					commands: c => commands.push( c ),
+					publish: s => {
 						scene = s;
 						renderer.setUi( s );
 					},
-					( id, image ) => renderer.setUiTexture( id, image ),
-					location.origin,
-					"http://fixture.invalid",
-					() => {},
-					() => {},
-					() => 1,
-					() => 0,
-					value => platform.saveGameOptions( value ),
-					undefined,
-					undefined,
-					undefined,
-					undefined,
-					undefined,
-					undefined,
-					{ saveExperimental: value => platform.saveExperimentalOptions( value ) }
-				);
+					texture: ( id, image ) => renderer.setUiTexture( id, image ),
+					base: location.origin,
+					apiBase: "http://fixture.invalid",
+					clickSound: () => {},
+					sound: () => {},
+					loadingVariant: () => 1,
+					chooseTip: () => 0,
+					saveOptions: value => platform.saveGameOptions( value ),
+					extensions: { saveExperimental: value => platform.saveExperimentalOptions( value ) }
+				} );
 				platform = createPlatform(
 					document.querySelector( "canvas" ),
 					document.querySelector( "output" ),
@@ -190,7 +186,7 @@ test(
 				);
 			}
 			await page.screenshot( { path: "temp/artifacts/experimental-options/experimental-image.png" } );
-			await click( "experimental-tab:1" );
+			await click( "experimental-tab:0" );
 			for (
 				const id of [
 					"experimental-height-fog",
@@ -214,7 +210,7 @@ test(
 			await page.screenshot( { path: "temp/artifacts/experimental-options/experimental-world.png" } );
 			await click( "experimental-tab:0" );
 			await click( "experimental-float-bloom" );
-			await click( "experimental-tab:3" );
+			await click( "experimental-tab:1" );
 			await draw( "experimental-chat-timestamps" );
 			assert.equal(
 				await page.locator( '[data-ui-id="experimental-chat-timestamps"]' ).getAttribute( "aria-pressed" ),
@@ -222,7 +218,7 @@ test(
 			);
 			await page.screenshot( { path: "temp/artifacts/experimental-options/experimental.png" } );
 			assert.equal( await page.locator( "#developer-toggle" ).isVisible(), false );
-			await click( "experimental-tab:4" );
+			await click( "experimental-tab:1" );
 			await page.screenshot( { path: "temp/artifacts/experimental-options/experimental-developer.png" } );
 			await click( "experimental-developer-diagnostics" );
 			assert.equal(
@@ -230,11 +226,11 @@ test(
 				false,
 				"draft must not enable diagnostics"
 			);
-			await click( "experimental-tab:3" );
+			await click( "experimental-tab:1" );
 			await click( "experimental-chat-timestamps" );
 			await click( "experimental-cancel" );
 			assert.equal(
-				await page.evaluate( () => localStorage.getItem( "sro:v1150:experimental-options:2" ) ),
+				await page.evaluate( () => localStorage.getItem( "sro:v1150:experimental-options:4" ) ),
 				null
 			);
 			await page.keyboard.press( "Escape" );
@@ -276,7 +272,7 @@ test(
 			assert.equal( await page.locator( "#developer-toggle" ).getAttribute( "aria-expanded" ), "true" );
 
 			assert.deepEqual(
-				await page.evaluate( () => JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:2" ) ) ),
+				await page.evaluate( () => JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:4" ) ) ),
 				{
 					chatTimestamps: true,
 					developerDiagnostics: true,
@@ -288,6 +284,9 @@ test(
 					hdrToneMap: false,
 					sunShadow: false,
 					perPixelLighting: false,
+					skyDetail: false,
+					msaa: false,
+					sceneFxaa: false,
 					renderScale: 100
 				}
 			);
@@ -316,7 +315,7 @@ test(
 			await click( "experimental-default" );
 			await click( "experimental-confirm" );
 			assert.deepEqual(
-				await page.evaluate( () => JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:2" ) ) ),
+				await page.evaluate( () => JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:4" ) ) ),
 				{
 					chatTimestamps: false,
 					monsterGuide: false,
@@ -329,6 +328,9 @@ test(
 					hdrToneMap: false,
 					sunShadow: false,
 					perPixelLighting: false,
+					skyDetail: false,
+					msaa: false,
+					sceneFxaa: false,
 					renderScale: 100
 				}
 			);
@@ -338,7 +340,7 @@ test(
 			await click( "open-window:Experimental" );
 			const environmentControls = [
 				{ key: "floatBloom", id: "experimental-float-bloom", tab: 0 },
-				{ key: "dynamicSun", id: "experimental-dynamic-sun", tab: 1 },
+				{ key: "dynamicSun", id: "experimental-dynamic-sun", tab: 2 },
 				{ key: "hdrToneMap", id: "experimental-hdr-tone-map", tab: 0 },
 				{ key: "sunShadow", id: "experimental-sun-shadow", tab: 2 },
 				{ key: "perPixelLighting", id: "experimental-per-pixel-lighting", tab: 2 }
@@ -349,7 +351,7 @@ test(
 			}
 			await click( "experimental-confirm" );
 			const savedEnvironment = await page.evaluate( () =>
-				JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:2" ) )
+				JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:4" ) )
 			);
 			for ( const control of environmentControls ) assert.equal( savedEnvironment[control.key], true );
 			await page.keyboard.press( "Escape" );
@@ -365,7 +367,7 @@ test(
 			await click( "experimental-default" );
 			await click( "experimental-confirm" );
 			const resetEnvironment = await page.evaluate( () =>
-				JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:2" ) )
+				JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:4" ) )
 			);
 			for ( const control of environmentControls ) assert.equal( resetEnvironment[control.key], false );
 			await page.evaluate( () => {

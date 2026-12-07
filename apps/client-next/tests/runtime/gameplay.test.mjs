@@ -186,7 +186,7 @@ test("376F updates local entity channels and live movement through the productio
 		return b?.events ?? [];
 	};
 	core.bootstrap( {
-		protocolVersion: 2,
+		protocolVersion: 3,
 		nativeResult: 1,
 		refObjSnapshot: [],
 		character: { name: "fixture" },
@@ -205,7 +205,9 @@ test("376F updates local entity channels and live movement through the productio
 	core.command( { kind: "navigation", regionId: pose.regionId, bundle: bundle() }, 0 );
 	core.receive( { opcode: 0xb738, payload: move }, 0 );
 	core.step( 500 );
-	drain();
+	// The bug report's mount journal (#3508): on foot from the frame that
+	// seeded the local player. Gameplay events carry changed fields only.
+	assert.deepEqual( drain().findLast( e => e.kind === "gameplay" )?.state.mountJournal, [ 0, 0 ] );
 	const speed = Buffer.from( "07000000000020420000c842", "hex" ); // GID 7, walk 40, run 100
 	core.receive( { opcode: 0x376f, payload: speed }, 1000 );
 	core.step( 2000 );
@@ -215,6 +217,14 @@ test("376F updates local entity channels and live movement through the productio
 	assert.equal( state.entity.walkSpeed, 40 );
 	assert.equal( state.entity.runSpeed, 100 );
 	assert.equal( game.state.pose.x, 210 );
+	// The bug report's speed journal (#3508): the frame, routed to the local
+	// player on foot.
+	assert.deepEqual( game.state.speedJournal, [ 1000, 7, 7, 7, 40, 100 ] );
+	// A peer's speed frame is not the local player's business: the journal
+	// does not change, so no event carries it.
+	core.receive( { opcode: 0x376f, payload: Buffer.from( "08000000000020420000c842", "hex" ) }, 1500 );
+	core.step( 2100 );
+	assert.deepEqual( drain().findLast( e => e.kind === "gameplay" )?.state.speedJournal, undefined );
 	for ( const bad of [ speed.subarray( 0, 11 ), Buffer.concat( [ speed, Buffer.of( 0 ) ] ) ] ) {
 		assert.throws( () => core.receive( { opcode: 0x376f, payload: bad }, 2001 ), /speed channels/ );
 	}
@@ -250,6 +260,20 @@ test("rebirth remains retryable after silence and still gates local life and lev
 	assert.equal( game.command( { kind: "rebirth", choice: 2 }, 10002, undefined, local ), null );
 	game.command( { kind: "rebirth", choice: 1 }, 10003, undefined, local );
 	assert.equal( sent.length, 5 );
+	game.dispose();
+});
+test("flag-war rebirth accept prints the go-to-zone line only in a live match", async () => {
+	const { createGameplay } = await load( "gameplay" ), sent = [], game = createGameplay( f => sent.push( f ) );
+	const local = { ...pose, gid: 7, heading: 0, appearanceState: [ 2, 0, 0 ] };
+	const goToZone = () => (game.take()?.notices ?? []).filter( n => n.key === "UIIT_MSG_FLAGWAR_GO_TO_ZONE" ).length;
+	game.bootstrap( { character: { level: 20 } } );
+	game.seed( local );
+	game.command( { kind: "rebirth", choice: 1 }, 1000, undefined, local );
+	assert.equal( goToZone(), 0 );
+	game.receive( { opcode: 0x30a9, payload: Uint8Array.of( 0x08, 1, 0 ) }, 2000 );
+	game.command( { kind: "rebirth", choice: 1 }, 3000, undefined, local );
+	assert.deepEqual( sent.map( f => [ f.opcode, ...f.payload ] ), [ [ 0x32dc, 1 ], [ 0x32dc, 1 ] ] );
+	assert.equal( goToZone(), 1 );
 	game.dispose();
 });
 test("inventory icons survive baseline, reference replacement, item movement and reset", () => {
@@ -541,6 +565,97 @@ test("gold pickup grants are decoded without touching bag slots or acknowledging
 		assert.throws( () => inv.receive( 0xb06d, grant.subarray( 0, n ) ), /gold pickup/ );
 	}
 });
+test("quest grants apply to the bag and print only for a new row (#2256)", async () => {
+	// A quest grant (0xB06D type 14, source 3) prints the bag's item line
+	// for a new row; a merge into an existing stack stays silent. The gold
+	// heap at slot 254 is an amount, never a row, and prints its gain line.
+	const { createGameplay } = await load( "gameplay" ),
+		game = createGameplay( () => {} );
+	game.bootstrap( {
+		inventorySlotCount: 45,
+		equipmentSlotCount: 13,
+		refObjSnapshot: [],
+		refItemSnapshot: [ { refObjId: 5, typeFlags: 0x86c, nativeFields: { maxStack: 50 } } ],
+		equipItems: [ { refObjId: 5, slot: 20, body: item( 5, 10 ) } ]
+	} );
+	game.seed( { ...pose, gid: 7, heading: 0 } );
+	game.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 14, 21, 0, ...item( 5, 7 ) ) }, 100 );
+	let s = game.take(),
+		qty = slot => s.inventory.find( row => row.slot === slot )?.quantity;
+	assert.equal( qty( 21 ), 7 );
+	assert.deepEqual( [ s.notices?.at( -1 )?.key, s.notices?.at( -1 )?.value ], [
+		"UIIT_MSG_STATE_GET_ITEM_EXPENDABLE",
+		7
+	] );
+	const granted = s.notices?.at( -1 )?.sequence;
+	game.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 14, 20, 0, ...item( 5, 25 ) ) }, 101 );
+	s = game.take();
+	assert.equal( qty( 20 ), 25 );
+	assert.equal( s.notices?.at( -1 )?.sequence ?? granted, granted );
+	// The gold heap applies as an amount and prints the gain line.
+	game.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 14, 254, 200, 3, 0, 0 ) }, 102 );
+	s = game.take();
+	assert.deepEqual( [ s.notices?.at( -1 )?.key, s.notices?.at( -1 )?.value ], [ "UIIT_MSG_STATE_GAIN_GOLD", 968 ] );
+	assert.equal( qty( 20 ), 25 );
+	// Type 15 takes a granted row back out again ([1, 15, slot, 0] on the wire).
+	game.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 15, 21, 0 ) }, 103 );
+	s = game.take();
+	assert.equal( qty( 21 ), undefined );
+	// A grant whose item ref is zero grants nothing, a grant short of its
+	// header stops at the door, and a gold grant short of its amount refuses.
+	assert.throws(
+		() => game.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 14, 22, 0, 0, 0, 0, 0 ) }, 104 ),
+		/Empty quest item grant/
+	);
+	assert.throws(
+		() => game.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 14, 22 ) }, 105 ),
+		/Truncated quest inventory result/
+	);
+	assert.throws(
+		() => game.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 14, 254, 200, 3 ) }, 106 ),
+		/Invalid quest gold grant result/
+	);
+	game.dispose();
+});
+test("a pet's pickup lands in the player bag and prints its gain (#2257)", async () => {
+	// The pet-bag pickup into the player bag (0xB06D type 0x1C, source 0)
+	// prints like a ground pickup: a new stack names its whole count, a
+	// merge names the gain. A merged pet grant instead stays silent,
+	// and gold at slot 254 prints the gain line on both result types.
+	const { createGameplay } = await load( "gameplay" ),
+		game = createGameplay( () => {} );
+	game.bootstrap( {
+		inventorySlotCount: 45,
+		equipmentSlotCount: 13,
+		refObjSnapshot: [],
+		refItemSnapshot: [ { refObjId: 5, typeFlags: 0x86c, nativeFields: { maxStack: 50 } } ],
+		equipItems: [ { refObjId: 5, slot: 20, body: item( 5, 10 ) } ]
+	} );
+	game.seed( { ...pose, gid: 7, heading: 0 } );
+	game.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0x1c, 22, ...item( 5, 4 ) ) }, 100 );
+	let s = game.take(),
+		qty = slot => s.inventory.find( row => row.slot === slot )?.quantity;
+	assert.equal( qty( 22 ), 4 );
+	assert.deepEqual( [ s.notices?.at( -1 )?.key, s.notices?.at( -1 )?.value ], [
+		"UIIT_MSG_STATE_GET_ITEM_EXPENDABLE",
+		4
+	] );
+	const added = s.notices?.at( -1 )?.sequence;
+	game.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0x1c, 20, ...item( 5, 30 ) ) }, 101 );
+	s = game.take();
+	assert.equal( qty( 20 ), 30 );
+	assert.deepEqual( [ s.notices?.at( -1 )?.key, s.notices?.at( -1 )?.value ], [
+		"UIIT_MSG_STATE_GET_ITEM_EXPENDABLE",
+		20
+	] );
+	assert.notEqual( s.notices?.at( -1 )?.sequence, added );
+	// Gold from the pet prints the gain line, on 0x1C as on 6 and 14.
+	game.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0x1c, 254, 200, 1, 0, 0 ) }, 102 );
+	s = game.take();
+	assert.deepEqual( [ s.notices?.at( -1 )?.key, s.notices?.at( -1 )?.value ], [ "UIIT_MSG_STATE_GAIN_GOLD", 456 ] );
+	assert.equal( qty( 20 ), 30 );
+	game.dispose();
+});
 test("unrelated pickup cannot acknowledge a move and timed-out transactions cannot be retried", () => {
 	const inv = createInventory( () => {} );
 	inv.bootstrap( {
@@ -561,7 +676,7 @@ test("unrelated pickup cannot acknowledge a move and timed-out transactions cann
 	assert.equal( inv.state().inventoryPending, false );
 	inv.use( 14, 12000 );
 	// The report names the request that went unanswered (an item use, 0xB5BD).
-	assert.throws( () => inv.step( 22000 ), /timed out \(0xB5BD\); reconnect/ );
+	assert.throws( () => inv.step( 22000 ), /timed out \(0xB5BD\); held=0; reconnect/ );
 	assert.equal( inv.state().inventoryPending, true );
 	// A late answer is set aside, never applied: it could settle the wrong request.
 	assert.equal( inv.receive( 0xb5bd, Uint8Array.of( 1, 14, 8, 0, 0x6c, 0 ) ), false );
@@ -580,7 +695,7 @@ test("a timed-out inventory recovers on the resumed transport's EnterWorld boots
 	};
 	inv.bootstrap( snapshot );
 	inv.move( 13, 14, 10, 100 );
-	assert.throws( () => inv.step( 10101 ), /timed out \(0xB06D move 0\)/ );
+	assert.throws( () => inv.step( 10101 ), /timed out \(0xB06D move 0\); held=0; reconnect/ );
 	// Queued frames before EnterWorld are set aside, not thrown.
 	assert.doesNotThrow( () => inv.receive( 0xb06d, Uint8Array.of( 1, 0, 13, 14, 10, 0, 0 ) ) );
 	// The resume's bootstrap resynchronizes: requests and steps work again.
@@ -591,6 +706,136 @@ test("a timed-out inventory recovers on the resumed transport's EnterWorld boots
 	assert.equal( inv.state().inventoryPending, true );
 	inv.receive( 0xb06d, Uint8Array.of( 1, 0, 13, 14, 10, 0, 0 ) );
 	assert.equal( inv.state().inventoryPending, false );
+});
+test("an in-flight move crosses the reconnect resync exactly once, applied or not (#2148)", () => {
+	// The link goes quiet with a move unanswered. On reconnect the bag
+	// is rebuilt from what the server holds: if the server applied the
+	// move before the silence it shows exactly once; if it never saw
+	// the request the item is simply still in its slot. The transaction
+	// is neither lost nor doubled either way.
+	const before = {
+		refItemSnapshot: [ { refObjId: 1, typeFlags: 0x6c, nativeFields: { maxStack: 50 } } ],
+		equipItems: [ { refObjId: 1, slot: 13, body: item( 1, 10 ) } ]
+	};
+	for ( const applied of [ true, false ] ) {
+		const inv = createInventory( () => {} );
+		inv.bootstrap( before );
+		inv.move( 13, 14, 10, 100 );
+		assert.throws( () => inv.step( 10101 ), /timed out \(0xB06D move 0\); held=0; reconnect/ );
+		// The answer lost in the silence still arrives on the resumed
+		// transport, ahead of EnterWorld: set aside, never applied.
+		assert.equal( inv.receive( 0xb06d, Uint8Array.of( 1, 0, 13, 14, 10, 0, 0 ) ), false );
+		// Resync from what the server actually holds.
+		inv.bootstrap(
+			applied ?
+				{
+					refItemSnapshot: before.refItemSnapshot,
+					equipItems: [ { refObjId: 1, slot: 14, body: item( 1, 10 ) } ]
+				} :
+				before
+		);
+		const rows = inv.state().inventory;
+		assert.equal( rows.reduce( ( total, row ) => total + row.quantity, 0 ), 10 );
+		assert.equal( rows.find( row => row.slot === 13 )?.quantity, applied ? undefined : 10 );
+		assert.equal( rows.find( row => row.slot === 14 )?.quantity, applied ? 10 : undefined );
+		assert.equal( inv.state().inventoryPending, false );
+		// The bag answers new requests again, and nothing replays the
+		// old one on top of the resynced state.
+		inv.move( applied ? 14 : 13, 15, 10, 20000 );
+		assert.equal( inv.state().inventoryPending, true );
+		inv.receive( 0xb06d, Uint8Array.of( 1, 0, applied ? 14 : 13, 15, 10, 0, 0 ) );
+		assert.equal( inv.state().inventoryPending, false );
+		assert.equal( inv.state().inventory.find( row => row.slot === 15 )?.quantity, 10 );
+	}
+});
+
+/*
+================
+an inventory answer behind a flowing stream is not lost
+
+Answers are ordered behind the inbound stream: while frames still
+arrive, an answer past its first deadline is in transit behind what has
+not been consumed yet, not lost (#2148; the movement rule of #1978).
+================
+*/
+test("an inventory answer in transit behind a flowing stream does not time out", () => {
+	const inv = createInventory( () => {} );
+	inv.bootstrap( {
+		refItemSnapshot: [ { refObjId: 1, typeFlags: 0x6c, nativeFields: { maxStack: 50 } } ],
+		equipItems: [ { refObjId: 1, slot: 13, body: item( 1, 10 ) } ]
+	} );
+	inv.move( 13, 14, 10, 100 );
+	for ( let now = 1000; now <= 30000; now += 1000 ) {
+		inv.noteInboundProgress( now );
+		inv.step( now );
+	}
+	assert.equal( inv.state().inventoryPending, true );
+	inv.receive( 0xb06d, Uint8Array.of( 1, 0, 13, 14, 10, 0, 0 ) );
+	assert.equal( inv.state().inventoryPending, false );
+});
+
+/*
+================
+an inventory answer is lost once the stream falls silent
+
+The hold reaches one window past the last frame; silence beyond it is
+the lost answer the hard deadline used to name at once.
+================
+*/
+test("an inventory answer is lost once the stream falls silent", () => {
+	const inv = createInventory( () => {} );
+	inv.bootstrap( {
+		refItemSnapshot: [ { refObjId: 1, typeFlags: 0x6c, nativeFields: { maxStack: 50 } } ],
+		equipItems: [ { refObjId: 1, slot: 13, body: item( 1, 10 ) } ]
+	} );
+	inv.move( 13, 14, 10, 100 );
+	for ( let now = 1000; now <= 5000; now += 1000 ) {
+		inv.noteInboundProgress( now );
+		inv.step( now );
+	}
+	assert.throws( () => inv.step( 15001 ), /timed out \(0xB06D move 0\); held=1 firstHoldAgeMs=14001; reconnect/ );
+});
+
+/*
+================
+the inventory backstop ends the wait under a flowing stream
+
+Progress never stops, but the hard limit from the first frame seen is
+past: the answer can only be missing (#2148).
+================
+*/
+test("the inventory backstop ends the wait even while the stream keeps flowing", () => {
+	const inv = createInventory( () => {} );
+	inv.bootstrap( {
+		refItemSnapshot: [ { refObjId: 1, typeFlags: 0x6c, nativeFields: { maxStack: 50 } } ],
+		equipItems: [ { refObjId: 1, slot: 13, body: item( 1, 10 ) } ]
+	} );
+	inv.move( 13, 14, 10, 100 );
+	for ( let now = 1000; now <= 90000; now += 1000 ) {
+		inv.noteInboundProgress( now );
+		inv.step( now );
+	}
+	assert.equal( inv.state().inventoryPending, true );
+	assert.throws( () => inv.step( 91001 ), /timed out \(0xB06D move 0\); held=1 firstHoldAgeMs=90001; reconnect/ );
+});
+
+/*
+================
+inbound progress holds an open mall request
+
+The mall's request rides the same ordered stream, so the bag's holds
+carry it: a catalog answer behind a burst is not a lost request.
+================
+*/
+test("inbound progress holds an open mall request with the bag's answers", () => {
+	const inv = createInventory( () => {} );
+	inv.openMall( 0 );
+	for ( let now = 1000; now <= 30000; now += 1000 ) {
+		inv.noteInboundProgress( now );
+		inv.step( now );
+	}
+	// The last frame (30000) holds the catalog request to 40000.
+	assert.throws( () => inv.step( 40001 ), /Mall request timed out; held=1 firstHoldAgeMs=39001; reconnect/ );
 });
 test("an item use answer sets the stack the server reports, as 755E40, even after another change", () => {
 	// Production incident: 0xB5BD 01 19 1f00 ec10 (slot 25, 31 left, an HP
@@ -762,6 +1007,78 @@ test("an unanswered target release is a lost answer the bootstrap retires", () =
 	);
 	t.clear();
 	assert.equal( t.step( 30000 ), false, "the bootstrap's clear retires the release" );
+});
+
+/*
+================
+a target release behind a flowing stream is not lost
+
+The untagged release answer is ordered behind the inbound stream like
+the item lane's: while frames arrive it is in transit, not lost (#2148).
+================
+*/
+test("a target release in transit behind a flowing stream is not lost", () => {
+	const t = createTargeting( () => {} );
+	t.select( 9 );
+	const p = Buffer.alloc( 11 );
+	p[0] = 1;
+	p.writeUInt32LE( 9, 1 );
+	t.receive( 0xb45a, p );
+	t.release( 1000 );
+	for ( let now = 2000; now <= 31000; now += 1000 ) {
+		t.noteInboundProgress( now );
+		assert.equal( t.step( now ), false );
+	}
+	assert.equal( t.receive( 0xb4b3, Uint8Array.of( 1 ) ), true );
+	assert.equal( t.step( 31001 ), false );
+});
+
+/*
+================
+a target release is lost once the stream falls silent
+
+The last frame holds the release one reply window past it; silence
+beyond that is the lost answer.
+================
+*/
+test("a target release is lost once the stream falls silent", () => {
+	const t = createTargeting( () => {} );
+	t.select( 9 );
+	const p = Buffer.alloc( 11 );
+	p[0] = 1;
+	p.writeUInt32LE( 9, 1 );
+	t.receive( 0xb45a, p );
+	t.release( 1000 );
+	t.noteInboundProgress( 5000 );
+	assert.equal( t.step( 14999 ), false );
+	assert.throws(
+		() => t.step( 15000 ),
+		/** @param {Error} error */ error =>
+			error.cause === "target_release_timeout" && /Target release timed out/.test( error.message )
+	);
+});
+
+/*
+================
+the target release backstop under a flowing stream
+
+Progress never stops, but the hard limit from the first frame seen is
+past: the answer can only be missing (#2148).
+================
+*/
+test("the target release backstop ends the wait even while the stream keeps flowing", () => {
+	const t = createTargeting( () => {} );
+	t.select( 9 );
+	const p = Buffer.alloc( 11 );
+	p[0] = 1;
+	p.writeUInt32LE( 9, 1 );
+	t.receive( 0xb45a, p );
+	t.release( 1000 );
+	for ( let now = 2000; now <= 91000; now += 1000 ) {
+		t.noteInboundProgress( now );
+		assert.equal( t.step( now ), false );
+	}
+	assert.throws( () => t.step( 92001 ), /Target release timed out/ );
 });
 
 test("motion output contains only owned pose fields and gait retiming crosses regions continuously", () => {
@@ -1256,7 +1573,7 @@ test("a ground click during a logout countdown cancels it before walking the ray
 	assert.deepEqual( sent.map( f => f.opcode ), [ 9 ] );
 	game.dispose();
 });
-test("freeze blocks navigation and a cleared 0x36C7 snapshot releases it; sleep does not", async () => {
+test("freeze blocks navigation and a cleared 0x36C7 snapshot releases it; sleep drops the click too", async () => {
 	const { createGameplay } = await load( "gameplay" ),
 		sent = [],
 		game = createGameplay( f => sent.push( f ) ),
@@ -1277,8 +1594,43 @@ test("freeze blocks navigation and a cleared 0x36C7 snapshot releases it; sleep 
 	sent.length = 0;
 	game.receive( snap( 0x40 ), 14 );
 	game.command( { kind: "move", destination: { ...pose, x: 90 } }, 15, undefined, local );
-	assert.equal( sent.length, 1 );
+	assert.equal( sent.length, 0 );
 	game.dispose();
+});
+test("a stunned, asleep, rooted or petrified click is not sent and walks nothing", async () => {
+	const { createGameplay } = await load( "gameplay" );
+	const snap = mask => {
+		const payload = new Uint8Array( mask ? 9 : 4 );
+		new DataView( payload.buffer ).setUint32( 0, mask, true );
+		return { opcode: 0x36c7, payload };
+	};
+	// Sleep, root, petrify and stun: the server's move handler drops the
+	// command (action PlayerMovementBlocked). A predicted walk snapped back,
+	// and a sent one came back refused after starting the walking gait.
+	for ( const mask of [ 0x40, 0x80, 0x1000, 0x4000 ] ) {
+		const sent = [],
+			game = createGameplay( f => sent.push( f ) ),
+			local = { ...pose, gid: 7, heading: 0, appearanceState: [ 1, 0, 0 ] };
+		game.bootstrap( { simulationProtocolVersion: 1 } );
+		game.seed( local );
+		game.command( { kind: "navigation", regionId: pose.regionId, bundle: bundle() }, 1 );
+		game.receive( snap( mask ), 10 );
+		game.command( { kind: "move", destination: { ...pose, x: 140 } }, 11, undefined, local );
+		assert.deepEqual( sent.map( f => f.opcode ), [], `mask ${mask}: the dropped click was sent` );
+		game.step( 500, local );
+		const held = game.take();
+		assert.equal( held?.moving, false, `mask ${mask}: the worker predicted a walk` );
+		assert.equal( held?.pose?.x, pose.x, `mask ${mask}: the player left its spot` );
+		assert.equal( held?.walkPredictable, false, `mask ${mask}: the main-thread mover may predict` );
+		// The status ends: the next click predicts again.
+		game.receive( snap( 0 ), 600 );
+		game.command( { kind: "move", destination: { ...pose, x: 140 } }, 601, undefined, local );
+		game.step( 700, local );
+		const free = game.take();
+		assert.equal( free?.moving, true, `mask ${mask}: a free click did not walk at once` );
+		assert.equal( free?.walkPredictable, true );
+		game.dispose();
+	}
 });
 test("one decal is published with native target categories, ground replacement and world reset", async () => {
 	const { createGameplay } = await load( "gameplay" ), game = createGameplay( () => {} );
@@ -1832,6 +2184,32 @@ test("a ground click during a self skill waits for its action window, not the se
 	assert.equal( sent.length, 0, "no walk while the action runs" );
 	for ( let now = 2000; now < 2200 && sent.length < 1; now += 50 ) game.step( now, local );
 	assert.equal( sent.length, 1, "the stored click walks when the action window ends" );
+	game.dispose();
+});
+/*
+================
+fortress war attacks
+
+692CB0 sends the 0x72CD attack at whatever 693E50 admitted: a fortress
+structure (6941D8) or a guard (694391) as well as a monster or a player.
+================
+*/
+test("an admitted attack on a fortress structure or guard sends the attack", async () => {
+	const { createGameplay } = await load( "gameplay" ),
+		sent = [],
+		game = createGameplay( f => sent.push( f ) ),
+		local = { ...pose, gid: 7, heading: 0 };
+	game.bootstrap( { simulationProtocolVersion: 1 } );
+	game.seed( local );
+	game.command( { kind: "navigation", regionId: pose.regionId, bundle: bundle() }, 0 );
+	const tower = { ...pose, x: 120, gid: 8, kind: "structure", tidWord: 2 << 11 | 0x2c4, heading: 0 };
+	const guard = { ...pose, x: 120, gid: 9, kind: "npc", tidWord: 4 << 11 | 0x244, heading: 0 };
+	const gate = { ...pose, x: 120, gid: 10, kind: "structure", tidWord: 3 << 11 | 0x2c4, heading: 0 };
+	for ( const target of [ tower, guard, gate ] ) {
+		sent.length = 0;
+		game.command( { kind: "attack", gid: target.gid }, 1000, target, local );
+		assert.equal( sent.at( -1 )?.opcode, 0x72cd, target.kind );
+	}
 	game.dispose();
 });
 test("a targeted command refused during a server walk never disturbs the walk", async () => {

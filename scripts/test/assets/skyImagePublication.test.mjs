@@ -3,17 +3,19 @@
 
 skyImagePublication.test.mjs - the sky publisher ships only consumed formats
 
-The flares bind their native containers (flareTexturePublicPaths) and the
-sun disc its PNG, so the flare-only lens PNGs have no consumer: publishing
-them packed them into the game-images startup group for nothing (issue
-#273, delivery duplicates). Synthetic sources inside the test's own
-generated root prove the split; the lens build is injected as a no-op.
+Every sky texture binds its native container now: the flares their lens
+containers, the sun disc and the weather/skybox surfaces their converted
+textures. No PNG ships, so no duplicate is packed for nothing (issue
+#273, delivery duplicates). Synthetic sources inside the test's own game
+tree prove the rule (one TGA per sky source: a plain image name prefers
+the TGA that shares its stem, textures/gameImages.mjs); the lens build
+is injected.
 
 ===========================================================================
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -21,8 +23,9 @@ const generatedRoot = await mkdtemp( path.join( os.tmpdir(), "sro-sky-published-
 process.env.SRO_GENERATED_ROOT = generatedRoot;
 
 const { copyReferencedSkyImages, resolveSkyTextures } = await import( "../../build/world/assets/copySkyImages.mjs" );
-const { imageSourceRoot, imagePublicRoot } = await import( "../../build/world/paths.mjs" );
+const { imagePublicRoot } = await import( "../../build/world/paths.mjs" );
 const { exists } = await import( "../../build/world/io.mjs" );
+const { withGameFiles } = await import( "../pipeline/gameFilesFixture.mjs" );
 
 test.after( () => rm( generatedRoot, { recursive: true, force: true } ) );
 
@@ -38,16 +41,57 @@ const FLARE_ONLY = [ "lens1", "lens3", "lens4", "lens5", "lens6", "lens7", "lens
 		{ role: "moon", sourcePath: "sun/moon01.ddj" }
 	];
 
+// One blue pixel as a true-colour TGA (18-byte header, 24-bit BGR).
+const TGA_PIXEL = Buffer.from( [
+	0,
+	0,
+	2,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	1,
+	0,
+	1,
+	0,
+	24,
+	0x20,
+	0xff,
+	0,
+	0
+] );
+
 /*
 ================
-seed
+skyGameFiles
+
+Every sky source as the TGA its converted PNG name prefers, laid in the
+Map archive's tree.
 ================
 */
-async function seed( relative, bytes = "fixture" ) {
-	const source = path.join( imageSourceRoot, "Map_extracted", ...relative.split( "/" ) );
-	await mkdir( path.dirname( source ), { recursive: true } );
-	await writeFile( source, bytes );
-	return source;
+function skyGameFiles() {
+	const files = {};
+	for ( const texture of SKY ) {
+		files[`Map/${texture.sourcePath.replace( /\.ddj$/, ".tga" )}`] = TGA_PIXEL;
+	}
+	return files;
+}
+
+/*
+================
+lensContainers
+
+The lens build the copy is injected with: one container per lens name,
+or none when empty.
+================
+*/
+function lensContainers( names ) {
+	return async () => new Map( names.map( name => [ name, Buffer.from( "ntx-fixture" ) ] ) );
 }
 
 /*
@@ -60,57 +104,45 @@ function published( relative ) {
 }
 
 test("a missing native lens container still fails the publication", async () => {
-	// The PNG conversions exist, but this run seeds no containers at all:
+	// Every image exists, but the lens build makes no containers at all:
 	// the copy must refuse to publish flares without their native resource.
-	for ( const texture of SKY ) {
-		await seed( texture.sourcePath.replace( /\.ddj$/, ".png" ) );
-	}
-	await assert.rejects(
-		() => copyReferencedSkyImages( { textures: SKY }, async () => {} ),
-		/Native lens generation did not publish/
-	);
+	await withGameFiles( skyGameFiles(), async () => {
+		await assert.rejects(
+			() => copyReferencedSkyImages( { textures: SKY }, lensContainers( [] ) ),
+			/Native lens generation made no container/
+		);
+	} );
 });
 
-test("the sky publisher ships every consumed format and no flare-only PNG", async () => {
-	// Every source the copy loop may reach: the PNG conversions of all sky
-	// textures and the native containers of the eight lenses.
-	for ( const texture of SKY ) {
-		await seed( texture.sourcePath.replace( /\.ddj$/, ".png" ) );
-	}
-	for ( const name of [ SUN, ...FLARE_ONLY ] ) {
-		await seed( `sun/${name}.texture`, "ntx-fixture" );
-	}
-	await copyReferencedSkyImages( { textures: SKY }, async () => {} );
+test("the sky publisher ships every consumed format and no PNG", async () => {
+	await withGameFiles( skyGameFiles(), async () => {
+		await copyReferencedSkyImages( { textures: SKY }, lensContainers( [ SUN, ...FLARE_ONLY ] ) );
 
-	// The flares bind their containers: those always ship.
-	for ( const name of [ SUN, ...FLARE_ONLY ] ) {
-		assert.ok( await published( `sun/${name}.texture` ), `${name}.texture must publish` );
-	}
-	// The sun disc (lens2) keeps its PNG: the renderer binds it directly.
-	assert.ok( await published( "sun/lens2.png" ), "the sun disc's PNG must publish" );
-	// The flare-only lenses have no PNG consumer: the duplicate never ships.
-	for ( const name of FLARE_ONLY ) {
-		assert.equal( await published( `sun/${name}.png` ), false, `${name}.png must not publish` );
-	}
-	// Every other sky texture keeps its authored PNG delivery.
-	for (
-		const relative of [
-			"weather/rain1.png",
-			"skybox/glow.png",
-			"skybox/cloud1.png",
-			"skybox/shadowsphere.png",
-			"sun/moon01.png"
-		]
-	) {
-		assert.ok( await published( relative ), `${relative} must publish` );
-	}
+		// The flares bind their containers: those always ship. The sun
+		// disc (lens2) is one of them; its old direct PNG binding is gone.
+		for ( const name of [ SUN, ...FLARE_ONLY ] ) {
+			assert.ok( await published( `sun/${name}.texture` ), `${name}.texture must publish` );
+			assert.equal( await published( `sun/${name}.png` ), false, `${name}.png must not publish` );
+		}
+		// Every other sky texture ships its authored surface as a texture.
+		for (
+			const relative of [
+				"weather/rain1.texture",
+				"skybox/glow.texture",
+				"skybox/cloud1.texture",
+				"skybox/shadowsphere.texture",
+				"sun/moon01.texture"
+			]
+		) {
+			assert.ok( await published( relative ), `${relative} must publish` );
+		}
+	} );
 });
 
 test("every published sky texture row names a file the publisher ships", () => {
-	// A row is data the client and audits read: it must never name the PNG a
-	// flare no longer publishes.
+	// A row is data the client and audits read: it must never name a PNG
+	// the publisher no longer ships.
 	for ( const row of resolveSkyTextures().textures ) {
-		if ( row.role === "flare" ) assert.match( row.publicPath, /\/sun\/lens\d\.texture$/, row.sourcePath );
-		else assert.match( row.publicPath, /\.png$/, row.sourcePath );
+		assert.match( row.publicPath, /\.texture$/, row.sourcePath );
 	}
 });

@@ -27,12 +27,12 @@ refuses a chord across regions - so a chord between the open world and
 a cave is refused, as the boundary is crossed only by teleport.
 ================
 */
-func clipSegmentOnPlane(v *WaterValidator, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (ClipReport, *navWalk) {
+func clipSegmentOnPlane(v *WaterValidator, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) (ClipReport, *navWalk) {
 	services := planeServices{water: v}
 	if pairIsOutdoor(from.RegionID, to.RegionID) {
-		return outdoorPlane{services}.clipSegment(from, fromOwner, to)
+		return outdoorPlane{services}.clipSegment(from, fromOwner, to, gate)
 	}
-	return cavePlane{services}.clipSegment(from, fromOwner, to)
+	return cavePlane{services}.clipSegment(from, fromOwner, to, gate)
 }
 
 /*
@@ -72,8 +72,8 @@ outdoorPlane.clipSegment
 The world tile grid walk and the owned object surfaces (clip.go).
 ================
 */
-func (o outdoorPlane) clipSegment(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (ClipReport, *navWalk) {
-	return o.water.clipOutdoorSegment(from, fromOwner, to)
+func (o outdoorPlane) clipSegment(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) (ClipReport, *navWalk) {
+	return o.water.clipOutdoorSegment(from, fromOwner, to, gate)
 }
 
 /*
@@ -93,14 +93,14 @@ cavePlane.clipSegment
 
 The original's dungeon walk (dungeon_walk.go) from the start's retained
 cell (fromOwner, #1727), or the cell under the start where the owner
-does not hold it. It refuses a chord whose endpoints sit in different
-regions.
+does not hold it, with the event-zone doorway rule. It refuses a chord
+whose endpoints sit in different regions.
 ================
 */
-func (c cavePlane) clipSegment(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (ClipReport, *navWalk) {
+func (c cavePlane) clipSegment(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) (ClipReport, *navWalk) {
 	// The original's dungeon walk from the mover's retained cell (#1728):
 	// it reports the rest's owner itself.
-	return c.water.walkDungeon(from, fromOwner, to), nil
+	return c.water.walkDungeon(from, fromOwner, to, gate), nil
 }
 
 /*

@@ -60,15 +60,44 @@ func testSkillSeeder(raceKey string, learned []uint32) ([]uint32, error) {
 	return missing, nil
 }
 
-func openTest(t *testing.T, dir string, clock *testClock) *Store {
+func openTest(t testing.TB, dir string, clock *testClock) *Store {
 	t.Helper()
-	s, err := Open(dir, Options{Now: clock.Now, DefaultSkills: testSkillSeeder})
+	// The suite runs under either commit setting: SRO_STORE_ASYNC_COMMIT=1
+	// runs it on the asynchronous writer (#2802).
+	return openTestCommit(t, dir, clock, asyncCommitEnabled())
+}
+
+/*
+================
+openTestSync
+
+openTest pinned to the synchronous door, for a test of a property only
+that door has (a rolled-back commit retains nothing).
+================
+*/
+func openTestSync(t testing.TB, dir string, clock *testClock) *Store {
+	t.Helper()
+	return openTestCommit(t, dir, clock, false)
+}
+
+/*
+================
+openTestCommit
+================
+*/
+func openTestCommit(t testing.TB, dir string, clock *testClock, async bool) *Store {
+	t.Helper()
+	s, err := Open(dir, Options{Now: clock.Now, DefaultSkills: testSkillSeeder, AsyncCommit: async})
 	if err != nil {
 		t.Fatalf("Open(%s): %v", dir, err)
 	}
 	// Windows cannot delete an open database file; TempDir cleanup needs
 	// every handle released.
 	t.Cleanup(s.Close)
+	// The spare copy is written after boot (boot_verify.go); the suite
+	// reads it right after an open, so the helper waits for it. A server
+	// never does.
+	s.waitBootVerified()
 	return s
 }
 
@@ -81,7 +110,7 @@ func readCharacterRecordRaw(t *testing.T, s *Store, divisionID, nameLower string
 		t.Fatal("store has no open database")
 	}
 	var record string
-	if err := s.db.QueryRow("SELECT record FROM characters WHERE division = ? AND name_lower = ?", divisionID, nameLower).Scan(&record); err != nil {
+	if err := s.syncDBLocked().QueryRow("SELECT record FROM characters WHERE division = ? AND name_lower = ?", divisionID, nameLower).Scan(&record); err != nil {
 		t.Fatalf("reading record %s/%s: %v", divisionID, nameLower, err)
 	}
 	return record
@@ -338,7 +367,8 @@ func TestBothGenerationsCorruptRefuses(t *testing.T) {
 
 }
 
-// TestFutureVersionRefusesInPlace: a store from a NEWER binary refuses
+// TestFutureVersionRefusesInPlace: a store from a newer binary past
+// this binary's read window (StoreReadHeadroom, 2 since #3093) refuses
 // WITHOUT quarantining the file and WITHOUT falling back to the older
 // bak generation (that would be a silent rollback).
 func TestFutureVersionRefusesInPlace(t *testing.T) {
@@ -353,14 +383,14 @@ func TestFutureVersionRefusesInPlace(t *testing.T) {
 	s1.Close()
 	openTest(t, dir, clock).Close() // bak now holds a perfectly loadable OLD generation
 
-	// Stamp the database as a FUTURE schema version (a newer binary's
+	// Stamp the database past the read window (a much newer binary's
 	// store).
 	dbPath := filepath.Join(dir, DBFileName)
 	db, err := openDB(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", metaKeySchemaVersion, fmt.Sprintf("%d", CurrentVersion+1)); err != nil {
+	if _, err := db.Exec("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", metaKeySchemaVersion, fmt.Sprintf("%d", CurrentVersion+StoreReadHeadroom+1)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {

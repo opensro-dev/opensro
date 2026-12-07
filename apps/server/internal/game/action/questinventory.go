@@ -32,6 +32,113 @@ mutates the character: all removals and grants must fit before rewards commit.
 ================
 */
 func (rt *Runtime) PlanQuestInventory(c *enterworld.Character, consume, grant []inventory.ItemAmount) ([]enterworld.InventoryRow, []wire.Frame, error) {
+	before, inv, err := planQuestConsumption(c, consume)
+	if err != nil {
+		return nil, nil, err
+	}
+	return rt.planInventoryGrant(c, before, inv, grant, nil)
+}
+
+/*
+================
+QuestRewardRoom
+
+Whether grant fits once consume leaves the bag, as a finisher's
+talk tests it before saying 'done': the removals are planned on a
+detached copy, then every granted item needs its own empty places
+(its count over the item's stack size, rounded up) - never a merge
+into a partial stack. A removal the bag cannot cover, or a grant
+this build cannot size, answers true: the room is not provably
+what is missing, and the hand-in itself answers for those.
+================
+*/
+func (rt *Runtime) QuestRewardRoom(c *enterworld.Character, consume, grant []inventory.ItemAmount) bool {
+	_, inv, err := planQuestConsumption(c, consume)
+	if err != nil {
+		return true
+	}
+	free := freeBagPlaces(inv)
+	for _, request := range grant {
+		stacks, sized := rt.grantStacks(request)
+		if !sized {
+			return true
+		}
+		free -= stacks
+		if free < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+/*
+================
+grantStacks
+
+How many fresh stacks one granted amount takes: its count over
+the item's stack size, rounded up. False when the amount is empty
+or the item cannot be resolved or sized here.
+================
+*/
+func (rt *Runtime) grantStacks(request inventory.ItemAmount) (int, bool) {
+	if request.Count == 0 || rt.deps.ItemReferences() == nil {
+		return 0, false
+	}
+	ref, ok := rt.deps.ItemReferences().ItemRefByCodename(request.Codename)
+	if !ok || ref == nil {
+		return 0, false
+	}
+	stack := rt.maxStackFor(ref.TypeFlags(), request.Codename)
+	if stack == 0 {
+		stack = 1
+	}
+	return int((request.Count + uint32(stack) - 1) / uint32(stack)), true
+}
+
+/*
+================
+freeBagPlaces
+
+How many places in the bag hold nothing.
+================
+*/
+func freeBagPlaces(inv *inventory.Inventory) int {
+	free := 0
+	for slot := inventory.EquipmentSlotEnd; slot < inv.BagEnd(); slot++ {
+		if _, ok := inv.At(slot); !ok {
+			free++
+		}
+	}
+	return free
+}
+
+/*
+================
+planQuestInventoryItems
+
+PlanQuestInventory for grants already prepared as items (a rolled
+equipment piece with its plus and options): the same removals, then the
+items placed as they are.
+================
+*/
+func (rt *Runtime) planQuestInventoryItems(c *enterworld.Character, consume []inventory.ItemAmount, grant []inventory.Item) ([]enterworld.InventoryRow, []wire.Frame, error) {
+	before, inv, err := planQuestConsumption(c, consume)
+	if err != nil {
+		return nil, nil, err
+	}
+	return rt.planInventoryItemsGrant(c, before, inv, grant, nil)
+}
+
+/*
+================
+planQuestConsumption
+
+The removals of a quest-style change against a detached bag copy: the
+bag as it stood and the copy with every request taken, lowest slot first.
+Any request the bag cannot cover refuses the whole change.
+================
+*/
+func planQuestConsumption(c *enterworld.Character, consume []inventory.ItemAmount) ([]inventory.Item, *inventory.Inventory, error) {
 	if c == nil || c.DeletePending {
 		return nil, nil, fmt.Errorf("quest inventory: unavailable character")
 	}
@@ -67,7 +174,7 @@ func (rt *Runtime) PlanQuestInventory(c *enterworld.Character, consume, grant []
 			return nil, nil, fmt.Errorf("missing quest item %s", request.Codename)
 		}
 	}
-	return rt.planInventoryGrant(c, before, inv, grant, nil)
+	return before, inv, nil
 }
 
 /*
@@ -87,29 +194,46 @@ func (rt *Runtime) planInventoryGrant(
 ) ([]enterworld.InventoryRow, []wire.Frame, error) {
 	items := make([]inventory.Item, 0, len(grant))
 	for _, request := range grant {
-		if request.Count == 0 || request.Count > 65535 || rt.deps.ItemReferences() == nil {
-			return nil, nil, fmt.Errorf("invalid quest grant %s", request.Codename)
-		}
-		ref, ok := rt.deps.ItemReferences().ItemRefByCodename(request.Codename)
-		if !ok || ref == nil {
-			return nil, nil, fmt.Errorf("unresolved quest reward %s", request.Codename)
-		}
-		// A gold heap (ITEM_ETC_GOLD_*) only lies on the ground: pickup
-		// credits the balance and never writes a row (#367). The shop tokens
-		// that share its group are ordinary stackable items (wire.IsGoldHeap).
-		if wire.IsGoldHeap(ref.TypeFlags()) {
-			return nil, nil, fmt.Errorf("ground-only item %s cannot enter an inventory", request.Codename)
-		}
-		item := inventory.Item{RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags(), Quantity: uint16(request.Count)}
-		if ref.TypeIDs[1] == 1 {
-			item.Durability = 100
-			if ref.VarianceIntMin1c0 != nil {
-				item.Durability = uint32(clampInt64(*ref.VarianceIntMin1c0, 1, 0xffffffff))
-			}
+		item, err := rt.defaultGrantItem(request)
+		if err != nil {
+			return nil, nil, err
 		}
 		items = append(items, item)
 	}
 	return rt.planInventoryItemsGrant(c, before, inv, items, silent)
+}
+
+/*
+================
+defaultGrantItem
+
+One codename/count pair as the default inventory item a reward hands
+out: equipment at full durability (its reference's VarianceIntMin when
+authored), nothing else set.
+================
+*/
+func (rt *Runtime) defaultGrantItem(request inventory.ItemAmount) (inventory.Item, error) {
+	if request.Count == 0 || request.Count > 65535 || rt.deps.ItemReferences() == nil {
+		return inventory.Item{}, fmt.Errorf("invalid quest grant %s", request.Codename)
+	}
+	ref, ok := rt.deps.ItemReferences().ItemRefByCodename(request.Codename)
+	if !ok || ref == nil {
+		return inventory.Item{}, fmt.Errorf("unresolved quest reward %s", request.Codename)
+	}
+	// A gold heap (ITEM_ETC_GOLD_*) only lies on the ground: pickup
+	// credits the balance and never writes a row (#367). The shop tokens
+	// that share its group are ordinary stackable items (wire.IsGoldHeap).
+	if wire.IsGoldHeap(ref.TypeFlags()) {
+		return inventory.Item{}, fmt.Errorf("ground-only item %s cannot enter an inventory", request.Codename)
+	}
+	item := inventory.Item{RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags(), Quantity: uint16(request.Count)}
+	if ref.TypeIDs[1] == 1 {
+		item.Durability = 100
+		if ref.VarianceIntMin1c0 != nil {
+			item.Durability = uint32(min(max(*ref.VarianceIntMin1c0, 1), 0xffffffff))
+		}
+	}
+	return item, nil
 }
 
 /*
@@ -143,10 +267,12 @@ func (rt *Runtime) planInventoryItemsGrant(
 					// B-11: log the bag state behind a full-bag grant
 					// refusal so a repeat separates "genuinely full"
 					// from a client that lost earlier grant answers.
+					// Info, not a warning (#2441): the player's own
+					// full bag is a normal outcome, not a fault.
 					log.WithField("character", c.Name).
 						WithField("occupied", inv.Len()).
 						WithField("capacity", inventory.BagEnd(c)).
-						Warn("quest inventory: grant refused, bag full")
+						Info("quest inventory: grant refused, bag full")
 				}
 				return nil, nil, fmt.Errorf("quest reward inventory: %w", fault)
 			}

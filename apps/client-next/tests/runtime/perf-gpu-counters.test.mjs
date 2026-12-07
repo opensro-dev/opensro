@@ -3,7 +3,8 @@
 
 perf-gpu-counters.test.mjs - count retained bundle playback and upload bytes
 
-Runs the serialized browser installer against fake WebGPU entry points, so
+Runs the serialized browser installers (the frame probe, then the
+counters) against fake WebGPU entry points, so
 counting cannot silently depend on a Node-side closure or consume iterables.
 
 ===========================================================================
@@ -12,7 +13,8 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createContext, runInContext } from "node:vm";
-import { instrument } from "../../tools/perf/core/client.mjs";
+import { instrument } from "../../tools/perf/core/frame-probe.mjs";
+import { countGpuCommands } from "../../tools/perf/core/gpu-counters.mjs";
 
 /*
 ================
@@ -77,7 +79,9 @@ function fixture() {
 		GPUCommandEncoder: CommandEncoder,
 		GPUQueue: Queue
 	});
-	runInContext( `(${instrument.toString()})({ counts: true, spans: false })`, createContext( target ) );
+	const context = createContext( target );
+	runInContext( `(${instrument.toString()})({ spans: false })`, context );
+	runInContext( `(${countGpuCommands.toString()})()`, context );
 	return {
 		target,
 		submitted,
@@ -120,7 +124,7 @@ test("shadow census counts actual silhouette draw commands, not filter or ordina
 
 test("ordinary frame timing does not install the batch census", () => {
 	const target = /** @type {any} */ ({ performance: { now: () => 0, timeOrigin: 0 } });
-	runInContext( `(${instrument.toString()})({ counts: false, spans: false })`, createContext( target ) );
+	runInContext( `(${instrument.toString()})({ spans: false })`, createContext( target ) );
 	assert.equal( target.__worldProbeFrameProfiler.characterBatch, undefined );
 });
 

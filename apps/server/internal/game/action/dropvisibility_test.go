@@ -96,9 +96,9 @@ func TestGroundDropStoreLifecycleImmediatelyVisible(t *testing.T) {
 	pick := rt.HandleTargetInteract(testDivision, character,
 		wire.TargetInteract{Gid: row.Gid}.Encode())
 	assertOpcodes(t, pick.Frames,
-		wire.OpPickupAnim, wire.OpItemMoveResponse,
+		opCommerceItemReferences, wire.OpPickupAnim, wire.OpItemMoveResponse,
 		wire.OpObjectDespawn, wire.OpActionState)
-	despawn, err := wire.DecodeObjectDespawn(pick.Frames[2].Payload)
+	despawn, err := wire.DecodeObjectDespawn(pick.Frames[3].Payload)
 	if err != nil || despawn.Gid != row.Gid {
 		t.Fatalf("grant despawn = %+v (%v), want gid %d", despawn, err, row.Gid)
 	}
@@ -113,6 +113,43 @@ func TestGroundDropStoreLifecycleImmediatelyVisible(t *testing.T) {
 	}
 	if !regained {
 		t.Fatal("the picked-up sword never returned to the inventory")
+	}
+}
+
+/*
+================
+TestTradeGoodsLieOnTheGroundThirtyMinutes
+
+A drop lasts its itemdata DecayTime: trade goods carry 1800000 ms, so
+the sweep that reaps an ordinary 3-minute drop leaves them, and they go
+on the first sweep at or after 30 minutes. A kind with no DecayTime
+keeps the 3-minute fallback.
+================
+*/
+func TestTradeGoodsLieOnTheGroundThirtyMinutes(t *testing.T) {
+	const goodsLifetime = 30 * time.Minute
+	items := testItems()
+	items["ITEM_ETC_TRADE_CH_05"] = &enterworld.ItemRef{
+		RefObjID: 7570, Codename: "ITEM_ETC_TRADE_CH_05", TypeIDs: [4]int64{3, 3, 8, 2},
+		DecayTimeMs: goodsLifetime.Milliseconds(),
+	}
+	rt, clock := newTestRuntime(testCharacter(), items)
+	goods := rt.Ground.Add(testDivision, grounditem.Item{RefObjID: 7570, Codename: "ITEM_ETC_TRADE_CH_05", DroppedAt: clock.At(0)})
+	sword := rt.Ground.Add(testDivision, grounditem.Item{RefObjID: 11459, Codename: "ITEM_CH_SWORD_01_A_RARE", DroppedAt: clock.At(0)})
+
+	swept := rt.TickHook()(clock.At(grounditem.FixtureLifetime).UnixMilli())
+	if len(swept) != 1 || swept[0].SourceGID != sword.Gid {
+		t.Fatalf("the 3-minute sweep = %+v, want only the sword (gid %d) reaped", swept, sword.Gid)
+	}
+	if frames := rt.TickHook()(clock.At(goodsLifetime - time.Millisecond).UnixMilli()); len(frames) != 0 {
+		t.Fatalf("goods reaped 1ms before 30 minutes: %+v", frames)
+	}
+	swept = rt.TickHook()(clock.At(goodsLifetime + grounditem.SweepInterval).UnixMilli())
+	if len(swept) != 1 || swept[0].SourceGID != goods.Gid {
+		t.Fatalf("the sweep past 30 minutes = %+v, want the goods (gid %d) reaped", swept, goods.Gid)
+	}
+	if rt.Ground.Count(testDivision) != 0 {
+		t.Fatal("the reaped goods survived in the store")
 	}
 }
 

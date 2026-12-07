@@ -13,11 +13,10 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const window = await import( "../../src/engine/foundation/ui/gacha-window.ts" );
 const { createGachaHud } = await import( "../../src/engine/runtime/ui/hud/gacha-hud.ts" );
 const { npcTalkLayout } = await import( "../../src/engine/foundation/ui/npc-talk.ts" );
@@ -277,7 +276,7 @@ test("a stalled frame catches the timers up without replaying unbounded ticks", 
 
 test("the talk menu lists the Magic Pang row only for the machine's capability", async () => {
 	const layout = decodeAuthoredLayout(
-		JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/if_npctalk.json", "utf8" ) )
+		readPublishedAssetJsonSync( "/assets/cif/layouts/if_npctalk.json" )
 	);
 	const state = /** @type {any} */ ({ phase: "menu", gid: 7 });
 	const render = canGacha =>
@@ -311,7 +310,7 @@ test("a result voucher is the 3.3.14.2 type word, and nothing else is", () => {
 
 test("Gori's talk row appears only with his capability, and the machine's does not carry it", () => {
 	const layout = decodeAuthoredLayout(
-		JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/if_npctalk.json", "utf8" ) )
+		readPublishedAssetJsonSync( "/assets/cif/layouts/if_npctalk.json" )
 	);
 	const state = /** @type {any} */ ({ phase: "menu", gid: 7 });
 	const rows =
@@ -333,6 +332,29 @@ test("Gori's talk row appears only with his capability, and the machine's does n
 	assert.equal( rows( { canGachaOperator: true } ).includes( "gacha-open" ), false );
 	assert.equal( rows( { canGacha: true } ).includes( "gacha-exchange" ), false );
 	assert.equal( window.GACHA_OPERATOR_FUNCTION, 0x20000 );
+});
+
+test("the withdrawal row appears only with the herbalist's capability", () => {
+	const layout = decodeAuthoredLayout(
+		readPublishedAssetJsonSync( "/assets/cif/layouts/if_npctalk.json" )
+	);
+	const state = /** @type {any} */ ({ phase: "menu", gid: 7 });
+	const rows = input =>
+		npcTalkLayout( {
+			state,
+			layout,
+			origin: [ 100, 200 ],
+			copy: key => key,
+			measure: () => 8,
+			draw: () => [],
+			size: () => [ 16, 16 ],
+			hover: null,
+			pressed: null,
+			top: 0,
+			...input
+		} ).controls.map( control => control.id );
+	assert.equal( rows( { canWithdrawSkill: true } ).includes( "npc-withdraw" ), true );
+	assert.equal( rows( {} ).includes( "npc-withdraw" ), false );
 });
 
 test("the no-voucher answer belongs to one operator and clears", () => {

@@ -16,6 +16,9 @@ import { defined } from "../helpers/defined.mjs";
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
 );
+const { talkPaneOpens } = await import(
+	"../../src/engine/runtime/simulation/worker/session/world/gameplay/targeting/targeting.ts"
+);
 
 const SELECT = 0x745a;
 const SELECT_RESULT = 0xb45a;
@@ -34,14 +37,14 @@ const TILES_PER_AXIS = REGION_SIZE / TILE_SIZE;
 fixture
 ================
 */
-function fixture( kind = "npc", fortress = false ) {
+/**
+ * @param {string} [codename] the clicked entity's codename, when the
+ * fixture resolves the clicked entity (the attendants)
+ */
+function fixture( kind = "npc", fortress = false, codename = undefined ) {
 	/** @type {import("../../src/engine/contracts/network.ts").WireFrame[]} */
 	const sent = [];
 	const transport = { fail: false };
-	const game = createGameplay( frame => {
-		if ( transport.fail ) throw Error( "transport unavailable" );
-		sent.push( frame );
-	} );
 	const entity = {
 		refObjId: 1,
 		gid: NPC_GID,
@@ -52,8 +55,18 @@ function fixture( kind = "npc", fortress = false ) {
 		y: 0,
 		z: 0,
 		heading: 0,
+		...(codename === undefined ? {} : { codename }),
 		...(kind === "teleport" ? { teleport: { radius: 10, height: 25, fortressId: fortress ? 1 : 0 } } : {})
 	};
+	const sendFrame = frame => {
+		if ( transport.fail ) throw Error( "transport unavailable" );
+		sent.push( frame );
+	};
+	// Only the attendant fixtures resolve the clicked entity; every other
+	// fixture keeps the unspawned-target grant-shape path.
+	const game = codename === undefined ?
+		createGameplay( sendFrame ) :
+		createGameplay( sendFrame, () => {}, () => {}, gid => gid === NPC_GID ? entity : undefined );
 	game.bootstrap( { simulationProtocolVersion: 1 } );
 	game.seed( { ...entity, gid: 1, kind: "player" } );
 	/*
@@ -67,6 +80,22 @@ function fixture( kind = "npc", fortress = false ) {
 		payload.writeUInt32LE( gid, 1 );
 		payload.writeUInt32LE( capabilities, kind === "teleport" ? 5 : 6 );
 		if ( fortress ) payload.writeInt16LE( 17, 9 );
+		game.receive( { opcode: SELECT_RESULT, payload }, 1 );
+	}
+	/*
+	================
+	vitalsGrant
+
+	A monster's or COS's grant: [u8 vitals=1][u32 hp][u32 word].
+	================
+	*/
+	function vitalsGrant( gid = NPC_GID, word = 0 ) {
+		const payload = Buffer.alloc( 14 );
+		payload[0] = 1;
+		payload.writeUInt32LE( gid, 1 );
+		payload[5] = 1;
+		payload.writeUInt32LE( 100, 6 );
+		payload.writeUInt32LE( word, 10 );
 		game.receive( { opcode: SELECT_RESULT, payload }, 1 );
 	}
 	/*
@@ -88,17 +117,136 @@ function fixture( kind = "npc", fortress = false ) {
 		const state = defined( game.take(), "gameplay snapshot" );
 		return { ...state, npcConversation: defined( state.npcConversation, "NPC conversation" ) };
 	}
-	return { game, sent, transport, entity, grant, select, snapshot };
+	return { game, sent, transport, entity, grant, vitalsGrant, select, snapshot };
 }
 
-test("a zero-capability NPC has no visible menu and permits another selection request", () => {
+test("a zero-capability NPC is selected without a talk window, as native", () => {
+	// CPSMission_OnNpcSelectResponse0xB45A hides the NPC window (764F73) and
+	// CIFNPCTalk_CommitMenuRows shows it again only for a nonzero word
+	// (5D8FC3): a fortress guard or flag answered with word 0 stays a
+	// plain selection.
 	const f = fixture();
 	try {
 		f.select();
 		f.grant( NPC_GID, 0 );
-		assert.equal( f.snapshot().npcConversation.phase, "closed" );
-		assert.equal( f.select( 2 )?.opcode, SELECT );
-		assert.equal( f.select( 3 ), null, "A fresh pending grant still coalesces" );
+		const state = f.snapshot();
+		assert.equal( state.npcConversation.phase, "closed", "No talk window" );
+		assert.equal( state.target, NPC_GID, "The target stays selected" );
+		assert.equal( state.targetCapabilities, undefined, "No service rows" );
+	} finally {
+		f.game.dispose();
+	}
+});
+
+test("the Forgotten World attendants open their talk window on a zero-word grant", () => {
+	// The attendants are later-client NPCs: their services (recall, exit)
+	// have no v1.150 capability-word bit, so their grant word is 0 and the
+	// native zero-word rule above would keep the window shut. The later
+	// client opens the window from the select answer's option set and its
+	// rows send the roster and exit requests, so the port opens the pane
+	// for the two attendant codenames (party-recall.ts).
+	for ( const codename of [ "NPC_FWORLD_RECALL_PARTY", "NPC_INS_EXIT_TELEPORT" ] ) {
+		const f = fixture( "npc", false, codename );
+		try {
+			f.select();
+			f.grant( NPC_GID, 0 );
+			const state = f.snapshot();
+			assert.equal( state.npcConversation.phase, "menu", codename );
+			assert.equal( state.target, NPC_GID, codename );
+		} finally {
+			f.game.dispose();
+		}
+	}
+	// Any other codename answered with word 0 still selects silently.
+	const plain = fixture( "npc", false, "NPC_CH_SMITH" );
+	try {
+		plain.select();
+		plain.grant( NPC_GID, 0 );
+		assert.equal( plain.snapshot().npcConversation.phase, "closed" );
+	} finally {
+		plain.game.dispose();
+	}
+});
+
+test("a teleport gate opens its talk window only for a nonzero grant word", () => {
+	// The CITeleportGate branch (0x7650b8) commits through the same
+	// CIFNPCTalk_CommitMenuRows (765198), which shows the window again
+	// only for a nonzero word (5D8FC3).
+	for ( const { word, phase } of [ { word: 0, phase: "closed" }, { word: 0xc0, phase: "menu" } ] ) {
+		const f = fixture( "teleport" );
+		try {
+			f.select();
+			f.grant( NPC_GID, word );
+			assert.equal( f.snapshot().npcConversation.phase, phase, `word ${word}` );
+		} finally {
+			f.game.dispose();
+		}
+	}
+});
+
+test("a monster opens the talk pane only for the talk bit without 0x10", () => {
+	// CICMonster and CICCos are the only gated kinds:
+	// (bits & 0x10) == 0 && (bits & 2) != 0.
+	for (
+		const { word, phase } of [
+			{ word: 0, phase: "closed" },
+			{ word: 2, phase: "menu" },
+			{ word: 0x12, phase: "closed" },
+			{ word: 0x10, phase: "closed" }
+		]
+	) {
+		const f = fixture( "monster" );
+		try {
+			f.select();
+			f.vitalsGrant( NPC_GID, word );
+			assert.equal( f.snapshot().npcConversation.phase, phase, `word ${word}` );
+		} finally {
+			f.game.dispose();
+		}
+	}
+});
+
+test("an unspawned target's talk pane follows the grant's shape", () => {
+	const npc = Buffer.alloc( 11 );
+	npc[0] = 1;
+	const vitals = Buffer.alloc( 14 );
+	vitals[0] = 1;
+	vitals[5] = 1;
+	assert.equal( talkPaneOpens( undefined, false, npc ), false, "The NPC arm with no capability shows no window" );
+	npc.writeUInt32LE( 1, 6 );
+	assert.equal( talkPaneOpens( undefined, false, npc ), true, "The NPC arm with a capability opens" );
+	assert.equal( talkPaneOpens( undefined, false, vitals ), false, "The vitals arm takes the monster rule" );
+	vitals.writeUInt32LE( 2, 10 );
+	assert.equal( talkPaneOpens( undefined, false, vitals ), true );
+	assert.equal( talkPaneOpens( "cos", false, vitals ), true, "A COS shares the monster rule" );
+	assert.equal( talkPaneOpens( "player", false, npc ), false, "A player never opens the pane" );
+});
+
+test("a fortress guard or flag granted no capability is selected without a talk window", () => {
+	// 5D8FC3: CommitMenuRows shows the NPC window again only for a nonzero
+	// capability word, so a CICGuard answered with word 0 opens nothing.
+	const npcArm = Buffer.alloc( 11 );
+	npcArm[0] = 1;
+	const vitalsArm = Buffer.alloc( 14 );
+	vitalsArm[0] = 1;
+	vitalsArm[5] = 1;
+	vitalsArm.writeUInt32LE( 5000, 6 );
+	assert.equal( talkPaneOpens( "npc", false, npcArm ), false, "NPC arm, word 0" );
+	assert.equal( talkPaneOpens( "npc", false, vitalsArm ), false, "vitals arm, word 0 after the HP" );
+	npcArm.writeUInt32LE( 0x1, 6 );
+	assert.equal( talkPaneOpens( "npc", false, npcArm ), true, "an NPC with a capability still talks" );
+	vitalsArm.writeUInt32LE( 0x1, 10 );
+	assert.equal( talkPaneOpens( "npc", false, vitalsArm ), true );
+});
+
+test("the Bandit Den gate's return-point grant alone opens the talk menu", () => {
+	// The den gate has no link out, so its word carries 0x100 (row 0x10,
+	// "Teleport to return point") and no teleport bit.
+	const f = fixture( "teleport" );
+	try {
+		f.select();
+		f.grant( NPC_GID, 0x100 );
+		assert.equal( f.snapshot().npcConversation.phase, "menu" );
 	} finally {
 		f.game.dispose();
 	}
@@ -312,6 +460,49 @@ test("an open alchemy window blocks world-click movement until it closes", () =>
 	}
 });
 
+test("a stall or an open exchange pins the player: no walk and no skill until it closes", () => {
+	// #3433: the server refuses both (action PlayerInteractionLocked), so the
+	// client sends neither and predicts no walk or teleport.
+	const STALL_CREATE_RESULT = 0xb049, STALL_CLOSE_RESULT = 0xb42c;
+	const EXCHANGE_OPENED = 0x3219, EXCHANGE_CANCEL_RESULT = 0xb2db;
+	const cases = [
+		{
+			name: "stall",
+			open: { opcode: STALL_CREATE_RESULT, payload: Uint8Array.of( 1 ) },
+			close: { opcode: STALL_CLOSE_RESULT, payload: Uint8Array.of( 1 ) }
+		},
+		{
+			name: "exchange",
+			open: { opcode: EXCHANGE_OPENED, payload: Uint8Array.of( 9, 0, 0, 0 ) },
+			close: { opcode: EXCHANGE_CANCEL_RESULT, payload: Uint8Array.of( 1 ) }
+		}
+	];
+	for ( const { name, open, close } of cases ) {
+		const f = fixture();
+		const move = now =>
+			f.game.command(
+				{ kind: "move", destination: { regionId: 1, x: 600, y: 0, z: 0, angle: 0 } },
+				now,
+				undefined
+			);
+		const press = now => f.game.command( { kind: "skill", skillId: 1 }, now, undefined );
+		try {
+			f.game.command( { kind: "navigation", regionId: 1, bundle: navigation() }, 0, undefined );
+			f.game.receive( open, 1 );
+			const before = f.sent.length;
+			assert.equal( move( 2 ), null, `${name}: a click is ignored` );
+			assert.equal( press( 3 ), null, `${name}: a skill press is ignored` );
+			assert.equal( f.sent.length, before, `${name}: nothing is sent` );
+			f.game.receive( close, 4 );
+			assert.equal( move( 5 )?.opcode, MOVEMENT_REQUEST, `${name}: the closed window lets the player walk` );
+			// The press now reaches the skill path, which refuses the unlearned row.
+			assert.throws( () => press( 6 ), /not learned/, `${name}: the closed window lets the press through` );
+		} finally {
+			f.game.dispose();
+		}
+	}
+});
+
 test("close and release barrier retire a conversation before the same NPC opens again", () => {
 	// The NPC window's close sends the release (693790). The target window's
 	// X sends nothing (582020): it retires the conversation and no barrier.
@@ -345,6 +536,56 @@ test("close and release barrier retire a conversation before the same NPC opens 
 		} finally {
 			f.game.dispose();
 		}
+	}
+});
+
+test("a gate pulley grant seeds the operate latch and the operate command flips it", () => {
+	// 764E82: the pulley bit's word is followed by the gate's state word
+	// (764E8C), seeded into the talk latch, and only then the event byte
+	// (764EAC, #5504); a pulley command latches the state it sends
+	// (5D8E45), so the next row offers the opposite action.
+	const f = fixture();
+	try {
+		f.select();
+		const grant = Buffer.alloc( 13 );
+		grant[0] = 1;
+		grant.writeUInt32LE( NPC_GID, 1 );
+		grant.writeUInt32LE( 0x40000000, 6 );
+		grant.writeUInt16LE( 0x0300, 10 );
+		grant[12] = 1;
+		f.game.receive( { opcode: SELECT_RESULT, payload: grant }, 1 );
+		let state = f.snapshot();
+		assert.equal( state.npcConversation.phase, "menu" );
+		assert.equal( state.targetGateState, 0x0300, "the state word at offsets 10..11" );
+		assert.equal( state.targetFlagWarMode, 1, "the event byte at offset 12" );
+		f.game.command( { kind: "fortress-gate", gid: NPC_GID, fortress: 1, state: 2 }, 2, undefined );
+		const frame = f.sent.find( row => row.opcode === 0x71e1 );
+		assert.deepEqual(
+			[ ...defined( frame, "the 0x71E1 frame" ).payload ],
+			[ 7, 0, 0, 0, 0x15, 1, 0, 0, 0, 2, 0 ],
+			"target, action 0x15, fortress, requested state 2"
+		);
+		assert.equal( f.snapshot().targetGateState, 2 );
+	} finally {
+		f.game.dispose();
+	}
+});
+
+test("a gate pulley request names the granted pulley and nothing else", () => {
+	// The operate command exists only on the selected pulley: another
+	// NPC's word (no pulley bit) refuses it before any frame is sent.
+	const f = fixture();
+	try {
+		f.select();
+		f.grant( NPC_GID, 3 );
+		assert.equal( f.snapshot().targetGateState, undefined );
+		assert.throws(
+			() => f.game.command( { kind: "fortress-gate", gid: NPC_GID, fortress: 1, state: 2 }, 2, undefined ),
+			/Select a fortress gate pulley/
+		);
+		assert.equal( f.sent.some( row => row.opcode === 0x71e1 ), false );
+	} finally {
+		f.game.dispose();
 	}
 });
 

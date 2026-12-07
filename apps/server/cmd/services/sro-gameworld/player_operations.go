@@ -115,7 +115,16 @@ func installPlayerOperations(api *agentapi.API, game *gameplayPlane, hub *transp
 			"towns": game.items.OperatorTowns(), "storage": authority.Health()}, nil
 	}
 	control := playerOperationControl{hub: hub, authority: authority, shard: shard}
+	var muteChat, unmuteChat, kick func(agentapi.PlayerOperation) (any, error)
+	if game.mutes != nil {
+		muteChat, unmuteChat, kick = conductOperations(game, game.mutes, shard, read)
+	}
+	var staffHooks *agentapi.StaffOperations
+	if game.staff != nil {
+		staffHooks = staffOperations(game, *game.staff, shard)
+	}
 	return api.InstallPlayerOperations(agentapi.PlayerOperations{
+		MuteChat: muteChat, UnmuteChat: unmuteChat, Kick: kick, Staff: staffHooks,
 		Token: strings.TrimSpace(string(bytes)), AuditPath: filepath.Join(state, "operator-audit.jsonl"), Read: read,
 		ClearPK: func(request agentapi.PlayerOperation) (any, error) {
 			if err := control.run(request.Character, "PK clear", func() error {
@@ -149,6 +158,27 @@ func installPlayerOperations(api *agentapi.API, game *gameplayPlane, hub *transp
 			}
 			return read(request.Character)
 		},
+		RemoveItem: func(request agentapi.PlayerOperation) (any, error) {
+			if authority.Health().LastError != "" {
+				return nil, fmt.Errorf("storage is unhealthy; item removal refused")
+			}
+			removed, err := game.items.OperatorRemoveItem(shard, request.Character, uint8(request.Slot))
+			if err != nil {
+				return nil, err
+			}
+			if authority.Health().LastError != "" {
+				return nil, fmt.Errorf("item removal persistence failed; inspect storage before retrying")
+			}
+			result, err := read(request.Character)
+			if err != nil {
+				return nil, err
+			}
+			// The audit's completion line names what left the bag: the
+			// slot it sat in, its codename and its stack count.
+			result.(map[string]any)["removedItem"] = map[string]any{
+				"slot": removed.Slot, "codename": removed.Codename, "count": removed.Quantity}
+			return result, nil
+		},
 		GrantSilk: func(request agentapi.PlayerOperation) (any, error) {
 			if authority.Health().LastError != "" {
 				return nil, fmt.Errorf("storage is unhealthy; silk grant refused")
@@ -165,6 +195,29 @@ func installPlayerOperations(api *agentapi.API, game *gameplayPlane, hub *transp
 			result.(map[string]any)["silkBalance"] = balance.Silk
 			return result, nil
 		},
+		AdjustGold: func(request agentapi.PlayerOperation) (any, error) {
+			if authority.Health().LastError != "" {
+				return nil, fmt.Errorf("storage is unhealthy; gold adjustment refused")
+			}
+			adjustment, err := game.items.OperatorAdjustGold(shard, request.Character, request.Gold)
+			if err != nil {
+				return nil, err
+			}
+			if authority.Health().LastError != "" {
+				return nil, fmt.Errorf("gold adjustment persistence failed; inspect storage before retrying")
+			}
+			result, err := read(request.Character)
+			if err != nil {
+				return nil, err
+			}
+			// The audit's completion line names the correction: the
+			// operator, the amount, the balances it moved between and
+			// the reason ride the result beside the character read.
+			result.(map[string]any)["goldAdjustment"] = map[string]any{
+				"operator": request.Operator, "requested": adjustment.Requested, "applied": adjustment.Applied,
+				"balanceBefore": adjustment.Before, "balanceAfter": adjustment.After, "reason": request.Reason}
+			return result, nil
+		},
 		Rescue: func(request agentapi.PlayerOperation) (any, error) {
 			valid := false
 			for _, town := range game.items.OperatorTowns() {
@@ -178,6 +231,14 @@ func installPlayerOperations(api *agentapi.API, game *gameplayPlane, hub *transp
 			}
 			if err := control.run(request.Character, "rescue", func() error {
 				return game.items.OperatorRescue(shard, request.Character, request.Town)
+			}); err != nil {
+				return nil, err
+			}
+			return read(request.Character)
+		},
+		RemoveCrest: func(request agentapi.PlayerOperation) (any, error) {
+			if err := control.run(request.Character, "crest removal", func() error {
+				return game.items.OperatorRemoveCrest(shard, request.Operator, request.Character, request.Crest)
 			}); err != nil {
 				return nil, err
 			}

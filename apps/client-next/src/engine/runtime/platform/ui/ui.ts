@@ -15,6 +15,7 @@ focus from a disabled element and never returns it.
 ===========================================================================
 */
 import type { UiBridge, UiControl, UiEvent, UiSemantics } from "@/engine/contracts/ui";
+import { controlHitRect, rangePressOnThumb } from "@/engine/foundation/ui/hit-test";
 import { createLayoutKeys } from "@/engine/foundation/ui/layout-keys";
 import { configureCredentialHints } from "./credential-hints";
 import { createDragShield } from "./drag-shield";
@@ -118,6 +119,19 @@ export function createUiBridge(
 		touchHold.timer = null;
 		touchHold.press = null;
 	}
+	/*
+	================
+	syncDragShield
+
+	The shield follows the drag's lifetime: every change of the drag or of
+	the touch pointers calls this. Semantics are presented only when they
+	change, so a drag that ended between presentations must not leave the
+	shield up until the next one.
+	================
+	*/
+	function syncDragShield() {
+		dragShield.set( drag !== null && touchHold.pointers.has( drag.pointer ) );
+	}
 	window.addEventListener( "pointerdown", event => {
 		if ( event.pointerType !== "touch" ) return;
 		touchHold.clicks.delete( event.pointerId );
@@ -143,12 +157,14 @@ export function createUiBridge(
 	for ( const name of [ "pointerup", "pointercancel" ] as const ) {
 		window.addEventListener( name, event => {
 			touchHold.pointers.delete( event.pointerId );
+			syncDragShield();
 			if ( name === "pointercancel" && touchHold.press?.event.pointerId === event.pointerId ) cancelTouchHold();
 		}, { capture: true, signal: lifetime.signal } );
 	}
 	window.addEventListener( "blur", () => {
 		cancelTouchHold();
 		touchHold.pointers.clear();
+		syncDragShield();
 	}, { signal: lifetime.signal } );
 	window.addEventListener( "pointermove", event => {
 		if ( !drag || event.pointerId !== drag.pointer ) return;
@@ -159,6 +175,7 @@ export function createUiBridge(
 		if ( !current?.draggable || current.disabled ) {
 			emit( { kind: "drag-cancel", id: drag.id } );
 			drag = null;
+			syncDragShield();
 			emit( { kind: "press", id: null } );
 			return;
 		}
@@ -181,12 +198,14 @@ export function createUiBridge(
 	window.addEventListener( "pointercancel", () => {
 		if ( drag ) emit( { kind: "drag-cancel", id: drag.id } );
 		drag = null;
+		syncDragShield();
 		suppressClick = null;
 		emit( { kind: "press", id: null } );
 	}, { signal: lifetime.signal } );
 	window.addEventListener( "blur", () => {
 		if ( drag ) emit( { kind: "drag-cancel", id: drag.id } );
 		drag = null;
+		syncDragShield();
 		cancelCarry();
 	}, { signal: lifetime.signal } );
 	/*
@@ -212,8 +231,17 @@ export function createUiBridge(
 		const el = event.target as HTMLElement;
 		emit( { kind: "focus", id: el.dataset.uiId ?? null } );
 	}, { signal: lifetime.signal } );
-	root.addEventListener( "focusout", () => {
+	root.addEventListener( "focusout", event => {
+		// present leaves an editor's value alone while composing. A composition
+		// that ends with the focus (its compositionend lost) takes the published
+		// value here: semantics are presented again only when they change.
+		const slot = composing ? current( event.target ) : undefined;
 		composing = false;
+		if (
+			slot && slot.value.kind !== "button" &&
+			(slot.element instanceof HTMLInputElement || slot.element instanceof HTMLTextAreaElement) &&
+			slot.element.value !== slot.value.value
+		) slot.element.value = slot.value.value ?? "";
 		emit( { kind: "focus", id: null } );
 	}, { signal: lifetime.signal } );
 	const layoutKeys = createLayoutKeys();
@@ -277,7 +305,7 @@ export function createUiBridge(
 		if (
 			code !== "Escape" && code !== "Space" && event.key !== "Enter" &&
 			!editing && !event.repeat
-		) emit( { kind: "key", code, shift: event.shiftKey, ctrl: event.ctrlKey } );
+		) emit( { kind: "key", code, shift: event.shiftKey, ctrl: event.ctrlKey, space: layoutKeys.held( "Space" ) } );
 		if ( code === "Escape" && !event.repeat ) {
 			emit( { kind: "key", code, shift: event.shiftKey, ctrl: event.ctrlKey } );
 			// The GM prompt owns Escape: it dismisses the catalogue and keeps
@@ -337,6 +365,44 @@ export function createUiBridge(
 			edit( event.target, event.target.dataset.uiId! );
 		}
 	}, { signal: lifetime.signal } );
+	// A range element's value belongs to its own slider gestures (the drawn
+	// prev/next buttons and the thumb drag): a focused range input also steps
+	// on the mouse wheel, a browser behaviour no window here authors - the
+	// native creation and option sliders take no wheel input. Left through,
+	// scrolling while a creation slider holds focus silently re-picks its
+	// choice (one wheel gesture moved a new character's weapon from the
+	// daggers its player picked to the darkstaff, robe included, #4121).
+	root.addEventListener( "wheel", event => {
+		if ( event.target instanceof HTMLInputElement && event.target.type === "range" ) event.preventDefault();
+	}, { passive: false, signal: lifetime.signal } );
+	// A thumbDragOnly range (creation sliders) takes its value from the
+	// drawn prev/next buttons and the thumb drag alone. A browser answers
+	// a press anywhere else on the invisible groove by jumping the value
+	// to the press point, silently re-picking the choice: a press beside
+	// the thumb moved a new character's weapon off the daggers its player
+	// picked (#4121). Refuse the press before the browser acts on it; it
+	// also leaves the slider unfocused, so no key or wheel gesture can
+	// follow it up.
+	root.addEventListener( "pointerdown", event => {
+		const el = event.target;
+		if ( !(el instanceof HTMLInputElement) || el.type !== "range" || el.disabled ) return;
+		const control = current( el )?.value;
+		if ( !control?.thumbDragOnly ) return;
+		// The thumb is drawn in UI units and the element is that hit width
+		// times the UI scale, so the press is judged in UI units: the grab
+		// covers the drawn thumb at every scale.
+		const box = el.getBoundingClientRect(), units = controlHitRect( control )[2];
+		if ( box.width <= 0 ) return;
+		if (
+			!rangePressOnThumb(
+				Number( el.min || 0 ),
+				Number( el.max || 0 ),
+				Number( el.value || 0 ),
+				units,
+				(event.clientX - box.left) * units / box.width
+			)
+		) event.preventDefault();
+	}, { capture: true, signal: lifetime.signal } );
 	document.addEventListener( "selectionchange", () => {
 		const el = document.activeElement;
 		if ( (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && root.contains( el ) ) {
@@ -366,9 +432,29 @@ export function createUiBridge(
 		if ( !(active instanceof HTMLElement) || !root.contains( active ) ) return;
 		const target = current( event.target );
 		if ( target?.element === active ) return;
+		if ( keepsFocus( event, active ) ) return;
 		active.blur();
 		if ( event.target === canvas || target?.value.kind === "region" ) canvas.focus( { preventScroll: true } );
 	}, { capture: true, signal: lifetime.signal } );
+	// Port-only (SRO_CHAT_ITEM_LINKS): the browser moves focus to the pressed
+	// control on mousedown; an editor that keeps its focus on Alt presses
+	// refuses that move, and the click still activates the control.
+	window.addEventListener( "mousedown", event => {
+		const active = document.activeElement;
+		if ( event.button !== 0 || !(active instanceof HTMLElement) || !root.contains( active ) ) return;
+		if ( current( event.target )?.element !== active && keepsFocus( event, active ) ) event.preventDefault();
+	}, { capture: true, signal: lifetime.signal } );
+	/*
+	================
+	keepsFocus
+
+	An Alt press while the focused control is an editor that keeps its
+	focus on Alt presses (keepFocusOnAltPress).
+	================
+	*/
+	function keepsFocus( event: MouseEvent, active: HTMLElement ) {
+		return event.altKey && current( active )?.value.keepFocusOnAltPress === true;
+	}
 	root.addEventListener( "pointerdown", event => {
 		if ( event.button !== 2 ) return;
 		const slot = current( event.target );
@@ -424,6 +510,7 @@ export function createUiBridge(
 				suppressClick = drag.id;
 				emit( { kind: "drag-cancel", id: drag.id } );
 				drag = null;
+				syncDragShield();
 				emit( { kind: "press", id: null } );
 			}
 		}
@@ -715,7 +802,7 @@ export function createUiBridge(
 			slot.element.setPointerCapture( event.pointerId );
 			const [x, y] = uiPoint( event );
 			drag = { id: slot.value.id, pointer: event.pointerId, x, y };
-			dragShield.set( drag !== null && touchHold.pointers.has( drag.pointer ) );
+			syncDragShield();
 		}
 		if ( event.pointerType === "touch" && touchHold.pointers.size === 1 && slot.value.kind === "button" ) {
 			cancelTouchHold();
@@ -728,7 +815,7 @@ export function createUiBridge(
 				// A committed secondary action consumes the gesture, including later
 				// movement before release. It cannot also become an inventory drag.
 				if ( drag?.pointer === press.event.pointerId ) drag = null;
-				dragShield.set( drag !== null && touchHold.pointers.has( drag.pointer ) );
+				syncDragShield();
 				// Consume the eventual primary click even on a non-draggable icon.
 				suppressClick = slot.value.id;
 				activateSecondary( press.element, press.event );
@@ -753,6 +840,7 @@ export function createUiBridge(
 			if ( slot.element.hasPointerCapture( drag.pointer ) ) slot.element.releasePointerCapture( drag.pointer );
 			emit( { kind: "drag-cancel", id } );
 			drag = null;
+			syncDragShield();
 			emit( { kind: "press", id: null } );
 		}
 		if ( document.activeElement === slot.element ) slot.element.blur();
@@ -770,7 +858,6 @@ export function createUiBridge(
 		*/
 		present( state: UiSemantics ) {
 			if ( lifetime.signal.aborted ) return;
-			dragShield.set( drag !== null && touchHold.pointers.has( drag.pointer ) );
 			// Identity belongs to the control instance, not its action. Two native
 			// controls may invoke the same close handler but must keep separate hits.
 			// Validate the whole publication before touching the previous semantic tree.
@@ -863,7 +950,16 @@ export function createUiBridge(
 				}
 				// Match authored edit hit bounds while retaining its text client insets.
 				if ( el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ) {
-					const align = control.textAlign ?? "center", insets = control.textInsets ?? [ 0, 0, 0, 0 ];
+					// The editor is transparent: the canvas draws its value, and the
+					// browser places the caret by the editor's own text layout. The
+					// layout must therefore start where the drawing starts, or a
+					// click on the drawn glyphs lands at the wrong caret (a click
+					// left of centred text puts the caret at 0, where Backspace
+					// has nothing to delete and only Delete eats forward, #4153).
+					// Native edits draw from the left, so left is the default; a
+					// control whose drawing is centred or right-aligned declares
+					// textAlign, and textInsets carries its drawn offset.
+					const align = control.textAlign ?? "left", insets = control.textInsets ?? [ 0, 0, 0, 0 ];
 					if ( el.style.textAlign !== align ) el.style.textAlign = align;
 					for (
 						const [key, n] of [ [ "paddingLeft", insets[0] ], [ "paddingTop", insets[1] ], [
@@ -921,7 +1017,10 @@ export function createUiBridge(
 				const fontSize = INPUT_FONT_PIXELS * scale + "px";
 				if ( el.style.fontSize !== fontSize ) el.style.fontSize = fontSize;
 				if ( el instanceof HTMLTextAreaElement ) el.style.lineHeight = 16 * scale + "px";
-				const [x, y, w, h] = control.rect,
+				// The element covers the control's hit area, which can be larger
+				// than what it draws (controlHitRect), so the browser's hit test
+				// and topmostControlAt agree.
+				const [x, y, w, h] = controlHitRect( control ),
 					left = box.left + x * scale,
 					top = box.top + y * scale,
 					width = w * scale,
@@ -994,6 +1093,51 @@ export function createUiBridge(
 			link.download = "cw.txt";
 			link.click();
 			setTimeout( () => URL.revokeObjectURL( url ), 0 );
+		},
+		/*
+		================
+		pickCrestImage
+
+		The crest register's image source (owner's 2026-11-07 contract,
+		#2282): a hidden file input offers the native formats; the chosen
+		file's bytes resolve, a cancel resolves null. Nothing is read
+		server-side from these bytes - the server re-judges and
+		re-encodes them - so no client-side format check lives here.
+		================
+		*/
+		pickCrestImage(): Promise<Uint8Array | null> {
+			if ( lifetime.signal.aborted ) return Promise.resolve( null );
+			return new Promise( resolve => {
+				const input = document.createElement( "input" );
+				input.type = "file";
+				input.accept = ".bmp,.png,.jpg,.jpeg,image/bmp,image/png,image/jpeg";
+				// A detached input's click is ignored by some engines;
+				// attach it hidden so the picker actually opens, and drop
+				// it again the moment the pick settles either way.
+				input.style.display = "none";
+				document.body.appendChild( input );
+				let settled = false;
+				const settle = ( value: Uint8Array | null ) => {
+					if ( settled ) return;
+					settled = true;
+					input.remove();
+					resolve( value );
+				};
+				input.addEventListener( "change", () => {
+					const file = input.files?.[0];
+					if ( !file ) {
+						settle( null );
+						return;
+					}
+					void file.arrayBuffer().then(
+						buffer => settle( new Uint8Array( buffer ) ),
+						() => settle( null )
+					);
+				} );
+				input.addEventListener( "cancel", () => settle( null ) );
+				lifetime.signal.addEventListener( "abort", () => settle( null ), { once: true } );
+				input.click();
+			} );
 		},
 		/*
 		================

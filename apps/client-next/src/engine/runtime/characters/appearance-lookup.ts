@@ -6,17 +6,18 @@ appearance-lookup.ts - which model, skin and equipment an entity presents
 Resolves an entity to what it is drawn as: a transform skin (a mask's own
 model, msch 1) or a reference disguise (msch 3, the body redressed) before
 its own refObjId, the equipment the active skin wears, and the catalogue
-resource with any structure stage or monster material variant applied. A
+resource with any structure stage or authored material variant applied. A
 thief or hunter monster wears its trade appearance (trade-appearance.ts,
 861720): a player body dressed once per spawn.
 
-It keeps no state of its own; it reads the reference appearances, the
+It keeps only memos (the trade skins, and each resource's derived bodies so
+a derived body keeps its identity); it reads the reference appearances, the
 published catalogue and the structure visuals, which characters.ts owns.
 
 ===========================================================================
 */
 import type { createReferenceAppearances } from "@/engine/foundation/animation/reference-appearance";
-import { monsterMaterialSlot } from "@/engine/foundation/rendering/monster-scale";
+import { cosMaterialSlot, monsterMaterialSlot } from "@/engine/foundation/rendering/monster-scale";
 import type { ModelParticle } from "@/engine/foundation/animation/model-particles";
 import type { EntityState, TransformSkin } from "@/engine/contracts/world";
 import type { GameplayState } from "@/engine/contracts/gameplay";
@@ -70,6 +71,19 @@ export interface AppearanceSources {
 
 /*
 ================
+deathBody
+
+A body shown with its characterInfo death model (8E64F0): the record and
+its sounds stay the body's, its mesh is the death model's.
+================
+*/
+function deathBody( resource: Resource, death: DeathModel ): Resource {
+	const { materialVariants: _variants, previewGlb: _previewGlb, previewClips: _previewClips, ...body } = resource;
+	return { ...body, ...death };
+}
+
+/*
+================
 createAppearanceLookup
 ================
 */
@@ -78,6 +92,34 @@ export function createAppearanceLookup( sources: AppearanceSources ) {
 	// 8703F0's part codes are one array for the whole session.
 	const parts: CrowdArmorParts = { first: "CA" };
 	const tradeSkins = new Map<number, { readonly key: string; readonly skin: TransformSkin | undefined; }>();
+	// Each catalogue resource's derived bodies (a death model, a structure
+	// stage, a material variant) by what they were made from (derived).
+	const derivations = new WeakMap<Resource, Map<unknown, Resource>>();
+	/*
+	================
+	derived
+
+	The body resourceFor answers over base for one derivation, made once per
+	(base, from) pair. A body spread afresh on every call broke identity:
+	the appearance stamp compares resource by identity, so a staged fortress
+	structure, a dead body or a variant monster was resolved, decided and
+	copied in full every frame (#4751: guard towers were rebuilt on 1,541
+	of 1,543 frames in the settle scenario).
+	================
+	*/
+	function derived( base: Resource, from: unknown, make: () => Resource ): Resource {
+		let bodies = derivations.get( base );
+		if ( !bodies ) {
+			bodies = new Map();
+			derivations.set( base, bodies );
+		}
+		let body = bodies.get( from );
+		if ( !body ) {
+			body = make();
+			bodies.set( from, body );
+		}
+		return body;
+	}
 	/*
 	================
 	tradeSkin
@@ -182,6 +224,10 @@ export function createAppearanceLookup( sources: AppearanceSources ) {
 	================
 	*/
 	function resourceFor( entity: EntityState ): Resource | undefined {
+		// 0x351E kind 0x10 flag 1: the Forgotten World zone object is open.
+		// The native zone enables its model only while closed; the port hides
+		// the standing gate instead of guessing an open animation.
+		if ( entity.zoneEnabled ) return undefined;
 		// Port-only reserved summon namespace; a native pet name cannot change its model.
 		const egg = entity.kind === "cos" && entity.gid >= 0x08000000 && entity.gid < 0x0a800000 &&
 			entity.name === "Stormbrood Egg";
@@ -191,19 +237,26 @@ export function createAppearanceLookup( sources: AppearanceSources ) {
 		// 8E64F0 reloads the mesh from characterInfo +0x28 (LoadVisualMeshFromBSR,
 		// keeping scale and transform); the record and its sounds stay the body's.
 		const death = resource && deathShown( entity.gid ) ? published.deathModels.get( resource.codename ) : undefined;
-		if ( resource && death ) {
-			const { materialVariants: _variants, previewGlb: _previewGlb, previewClips: _previewClips, ...body } =
-				resource;
-			return { ...body, ...death };
-		}
+		if ( resource && death ) return derived( resource, death, () => deathBody( resource, death ) );
 		const staged = resource?.structureVisuals &&
 			structureVisuals.appearance( entity.gid, resource.glb, resource.ambientParticles ?? [] );
-		if ( resource && staged ) return { ...resource, glb: staged.glb, ambientParticles: staged.particles };
+		if ( resource && staged ) {
+			return derived(
+				resource,
+				staged,
+				() => ({ ...resource, glb: staged.glb, ambientParticles: staged.particles })
+			);
+		}
+		// A record's authored material kind binds its BMT slot at spawn for
+		// companions as for monsters (8554E0 and 861B00 share 853E70): the
+		// Spotted Rabbit's kind 1 is its clone material set (#4695).
 		const variant = resource && entity.kind === "monster" ?
 			resource.materialVariants
 				?.[String( monsterMaterialSlot( entity.rarity ?? 0, entity.tidWord ?? 0, resource.materialKind ) )] :
+			resource && entity.kind === "cos" ?
+			resource.materialVariants?.[String( cosMaterialSlot( resource.materialKind ) )] :
 			undefined;
-		return resource && variant ? { ...resource, glb: variant } : resource;
+		return resource && variant ? derived( resource, variant, () => ({ ...resource, glb: variant }) ) : resource;
 	}
 	return { appearanceRef, activeSkin, wornEquipment, resourceFor };
 }

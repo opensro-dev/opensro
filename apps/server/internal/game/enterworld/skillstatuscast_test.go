@@ -138,3 +138,41 @@ func TestStatusCastAdmissionBoundaries(t *testing.T) {
 		})
 	}
 }
+
+/*
+================
+TestShippedShockBombStatusCast
+
+The fortress shock bomb's skill is a targeted status cast with a stun
+and a knockback (kb 50 30) around its target, and its zero action time
+still compiles to an offensive sequence: the release ends the action at
+once, as an untargeted status cast's does. The bomb item names it.
+================
+*/
+func TestShippedShockBombStatusCast(t *testing.T) {
+	source := sharedShippedSkills(t)
+	if err := source.Load(); err != nil {
+		t.Fatal(err)
+	}
+	row, ok := source.SkillByCodename("SKILL_FORT_SHOCK_BOMB")
+	if !ok || !row.StatusCast || !row.TargetRequired || row.Attack.Present || !row.Abnormal.Stun() {
+		t.Fatalf("not a targeted status cast: %q", row.OffenseRefusal)
+	}
+	if row.Knockback != (SkillKnockback{Present: true, Chance: 50, Distance: 30}) {
+		t.Fatalf("knockback %+v", row.Knockback)
+	}
+	if a := row.OffensiveArea; a.Shape != 2 || a.Radius != 20 || a.MaxTargets != 8 || a.Select != statusCastSelect {
+		t.Fatalf("area %+v", a)
+	}
+	if lifetime, pinned := row.ActionLifecycleMs(); !pinned || lifetime != 0 {
+		t.Fatalf("action time %d %v", lifetime, pinned)
+	}
+	if sequence, ok := OffensiveSequence(source, row.ID); !ok || len(sequence) != 1 || sequence[0].ID != row.ID {
+		t.Fatalf("no offensive sequence: %v", ok)
+	}
+	// The bomb casts the skill its own item row names (action/shock_bomb.go).
+	bomb, ok := sharedShippedItems(t).ItemRefByCodename("ITEM_FORT_SHOCK_BOMB")
+	if !ok || bomb.TypeIDs != [4]int64{3, 3, 6, 2} || bomb.AssociatedSkillCodename != row.Codename {
+		t.Fatalf("bomb item %v names skill %q", bomb.TypeIDs, bomb.AssociatedSkillCodename)
+	}
+}

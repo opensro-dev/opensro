@@ -1,0 +1,160 @@
+/*
+===========================================================================
+
+fortress_siege_objects_test.go - a summoned siege object's stored row
+
+A tablet summon stores its object's row; the object's death releases
+it (the tick drains the exit), its guild's dismissal releases it in
+place, and after a restart the stored guards stand back up while the
+stored tablet monsters stay stored (#5094).
+
+===========================================================================
+*/
+package action
+
+import (
+	"bytes"
+	"testing"
+
+	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/siege"
+	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/monster"
+)
+
+/*
+================
+storedSiegeRows
+
+The fake store's siege-object rows for the test division.
+================
+*/
+func storedSiegeRows(t *testing.T, rt *Runtime) []domain.FortressSiegeObjectRecord {
+	t.Helper()
+	rows, err := rt.FortressStore.FortressSiegeObjects(testDivision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+/*
+================
+TestSiegeTabletSummonStoresItsRow
+
+The summon writes the object's row (its fortress, gid, monster and
+guild); the monster's death releases it once the tick drains the exit.
+================
+*/
+func TestSiegeTabletSummonStoresItsRow(t *testing.T) {
+	rt, c, jangan := siegeTabletFixture(t)
+	if out := useTablet(rt, c, jangan, testTabletAt); itemUseRefused(out) {
+		t.Fatalf("the tablet was refused: %+v", out.Frames)
+	}
+	summoned := tabletMonsters(rt, c)
+	if len(summoned) != 1 {
+		t.Fatalf("%d tablet monsters stand, want 1", len(summoned))
+	}
+	rows := storedSiegeRows(t, rt)
+	if len(rows) != 1 {
+		t.Fatalf("%d stored rows, want 1", len(rows))
+	}
+	row := rows[0]
+	if row.FortressID != jangan || row.GID != summoned[0].Gid || row.GuildID != 77 || row.Codename != testTabletGroup {
+		t.Fatalf("stored row %+v for monster gid %d in fortress %d", row, summoned[0].Gid, jangan)
+	}
+	if !rt.Monsters.Defeat(testDivision, summoned[0].Gid, rt.Now()) {
+		t.Fatal("the monster's death was refused")
+	}
+	rt.advanceSiegeObjects(rt.Now().UnixMilli())
+	if rows := storedSiegeRows(t, rt); len(rows) != 0 {
+		t.Fatalf("the death left stored rows %+v", rows)
+	}
+}
+
+/*
+================
+TestSiegeDismissalReleasesTheSummonedObject
+
+The native dismissal (0x16) against a standing tablet monster, in its
+refusal order: an unknown fortress answers 3, another guild's object
+0x282C, a sub-commander 0x282E; the commander of the object's guild
+releases it, and the monster and its stored row are gone.
+================
+*/
+func TestSiegeDismissalReleasesTheSummonedObject(t *testing.T) {
+	rt, c, jangan := siegeTabletFixture(t)
+	if out := useTablet(rt, c, jangan, testTabletAt); itemUseRefused(out) {
+		t.Fatalf("the tablet was refused: %+v", out.Frames)
+	}
+	actor := tabletMonsters(rt, c)[0]
+	refused := func(code uint8) []byte { return []byte{siege.ActionDismiss, 2, code} }
+	if got := dismantle(rt, c, siege.ActionDismiss, actor.Gid, jangan+100); !bytes.Equal(got, refused(fortressErrInvalid)) {
+		t.Fatalf("unknown fortress: % x", got)
+	}
+	joinSiegeGuild(rt, c, 78, fortressRoleCommander)
+	if got := dismantle(rt, c, siege.ActionDismiss, actor.Gid, jangan); !bytes.Equal(got, refused(fortressErrNotOwnGuild)) {
+		t.Fatalf("another guild's object: % x", got)
+	}
+	joinSiegeGuild(rt, c, 77, fortressRoleSubCommander)
+	if got := dismantle(rt, c, siege.ActionDismiss, actor.Gid, jangan); !bytes.Equal(got, refused(fortressErrDismissRole)) {
+		t.Fatalf("a sub-commander: % x", got)
+	}
+	if _, stands := rt.Monsters.Get(testDivision, actor.Gid); !stands {
+		t.Fatal("a refused dismissal removed the monster")
+	}
+	joinSiegeGuild(rt, c, 77, fortressRoleCommander)
+	if got := dismantle(rt, c, siege.ActionDismiss, actor.Gid, jangan); !bytes.Equal(got, []byte{siege.ActionDismiss, 1}) {
+		t.Fatalf("the commander's dismissal answered % x", got)
+	}
+	if _, stands := rt.Monsters.Get(testDivision, actor.Gid); stands {
+		t.Fatal("the dismissed monster still stands")
+	}
+	if rows := storedSiegeRows(t, rt); len(rows) != 0 {
+		t.Fatalf("the dismissal left stored rows %+v", rows)
+	}
+}
+
+/*
+================
+TestStoredSiegeObjectsStayDownAfterARestart
+
+The store holds a guard's row and a tablet monster's row across the
+restart: neither stands back up, whatever its kind - a siege object
+lives only while it stands, so a restart raises nothing from the
+stored rows. Both rows stay stored for the war's settle, neither
+re-keyed nor released.
+================
+*/
+func TestStoredSiegeObjectsStayDownAfterARestart(t *testing.T) {
+	guard := monster.MonsterRef{RefObjID: 19554, Codename: "COS_GUARD_JA_TEST", MaxHP: 5000, ScaleDenom: 100, TypeID4: 1}
+	refs := map[uint32]monster.MonsterRef{
+		guard.RefObjID:    guard,
+		testTabletMonster: {RefObjID: testTabletMonster, Codename: testTabletGroup, OriginalCodename: testTabletGroup, Level: 1, MaxHP: 5000, ScaleDenom: 100, TypeID4: 3},
+	}
+	rt, _, store, jangan, clock := constructionFixtureWith(t, refs, nil)
+	store.objects = map[siegeObjectKey]domain.FortressSiegeObjectRecord{
+		{testDivision, 4242}: {FortressID: jangan, GID: 4242, Codename: guard.Codename, GuildID: 99, RegionID: 0x62aa, X: 130, Y: 20, Z: 100},
+		{testDivision, 4243}: {FortressID: jangan, GID: 4243, Codename: testTabletGroup, GuildID: 99, RegionID: 0x62aa, X: 130, Y: 20, Z: 100},
+	}
+	rt.advanceFortressStructures(clock.NowMs())
+
+	lease, admitted := rt.Monsters.PopulationLease(testDivision, instance.Pack(2, 1))
+	if !admitted {
+		t.Fatal("the fortress world has no population")
+	}
+	for _, actor := range rt.Monsters.PopulationInstances(testDivision, lease, []uint16{0x62aa}) {
+		if actor.Ref.Codename == guard.Codename || actor.Ref.Codename == testTabletGroup {
+			t.Fatalf("a stored %s stands after the restart", actor.Ref.Codename)
+		}
+	}
+	rows := storedSiegeRows(t, rt)
+	if len(rows) != 2 {
+		t.Fatalf("%d stored rows after the restart, want the guard's and the tablet's", len(rows))
+	}
+	for _, row := range rows {
+		if row.GID != 4242 && row.GID != 4243 {
+			t.Fatalf("a stored row was re-keyed across the restart: %+v", row)
+		}
+	}
+}

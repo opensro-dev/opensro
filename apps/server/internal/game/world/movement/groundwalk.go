@@ -27,8 +27,10 @@ EnableGroundWalk
 func (rt *Runtime) EnableGroundWalk() {
 	rt.groundEnabled = true
 	rt.Worlds.ConfigureGroundWalk(simulation.GroundWalkConfig{
-		Now:  func() int64 { return rt.Now().UnixMilli() },
-		Step: rt.groundStep,
+		Now: func() int64 { return rt.Now().UnixMilli() },
+		StepFor: func(key string, from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavOwner, bool) {
+			return rt.groundStep(key, from, owner, to)
+		},
 	})
 }
 
@@ -60,16 +62,16 @@ No character or world-store callbacks may be introduced here: the shared
 world store already owns its lock and may be called inside a read door.
 ================
 */
-func (rt *Runtime) groundStep(from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavOwner, bool) {
+func (rt *Runtime) groundStep(key string, from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavOwner, bool) {
 	requested := to
 	blocked := false
 	var acceptedOwner simulation.NavOwner
 	if rt.ClientClip != nil {
-		to, acceptedOwner, blocked = rt.ClientClip.processOwnedStep("ground-step", from, owner, to)
+		to, acceptedOwner, blocked = rt.ClientClip.processOwnedStepGate(key, from, owner, to, rt.gateFor(key))
 	}
 	if rt.PathGuard != nil {
 		// A step the clip already constrained rests at the native
-		// contact (CRTNavMeshTerrain_Move 404970..40499C); an endpoint
+		// contact (CRTNavMeshTerrain_Move (client range 404970..40499C)); an endpoint
 		// verdict on that rest classifies the obstacle's own edge tile
 		// and must not discard the step (Case B2). Coverage refusals
 		// still refuse, constrained or not.
@@ -92,7 +94,8 @@ GroundTickHook
 
 Snapshot publication already advances connected actors. This drain commits
 only accepted poses and publishes native B2F5 stops, after the 0x342F
-notice of a tether refusal. Revision fencing drops a stop superseded by a
+notice of a tether refusal (a destination walk's arrival only with the
+port-only position stream). Revision fencing drops a stop superseded by a
 later input, teleport or life transition.
 ================
 */
@@ -149,7 +152,12 @@ func (rt *Runtime) advanceGroundUpdateForCharacter(division string, character *e
 		frames = append(frames, simulation.DivisionFrames{DivisionID: division, OnlyCharacterID: character.ID,
 			Frames: []simulation.Frame{{Opcode: wire.OpCosDistanceError, Payload: []byte{update.Tether}}}})
 	}
-	if committed && (update.Stopped || update.Arrived && !continuing) {
+	// A destination walk that arrives sends nothing natively (StopMove
+	// with broadcast 0, simulation/position_stream.go); its arrival
+	// correction is the port-only position stream. A direction walk's
+	// end keeps its correction: that rule was not read.
+	arrivalCorrection := update.Arrived && !continuing && (directional || rt.PositionStream)
+	if committed && (update.Stopped || arrivalCorrection) {
 		if update.Stopped {
 			rt.directions.clear(update.Key)
 		}

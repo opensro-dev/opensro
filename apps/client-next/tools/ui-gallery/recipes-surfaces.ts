@@ -76,6 +76,49 @@ surfaceRecipes
 */
 export const surfaceRecipes: readonly ExtendedRecipe[] = [
 	{
+		id: "inspect:collection-book",
+		title: "Collection Book - themes, grid and description",
+		family: "Panels",
+		source: "runtime/ui/hud/collection-book-view.ts; tests/runtime/collection-book-ui.test.mjs",
+		controls: [ "collection-book-theme:1", "collection-book-theme:4" ],
+		async open( context ) {
+			// The shard's four themes (apps/server collectionbook.go): the
+			// first with slots 1 and 3 registered, so the grid shows a lit
+			// card beside the native "?" card; the rest empty.
+			context.state.gameplay.collectionBook = {
+				themes: [ { themeId: 1, mask: 0b101 }, { themeId: 2, mask: 0 }, { themeId: 3, mask: 0 }, {
+					themeId: 4,
+					mask: 0
+				} ],
+				revision: 1
+			};
+			await openPanel( context, "Collection Book" );
+		}
+	},
+	{
+		id: "inspect:title-window",
+		title: "Title - categories, slots, description",
+		family: "Panels",
+		source: "runtime/ui/hud/title-window-view.ts; tests/runtime/title-window.test.mjs",
+		controls: [ "title-window-category:6", "title-window-row:0" ],
+		async open( context ) {
+			// Nine owned titles over the five categories, the second worn,
+			// so the list scrolls and every mini icon shows.
+			const names = [ "Big Spender", "Tiger Hunter", "Uruchi Slayer", "Arena Champion", "Festival Friend" ];
+			context.state.gameplay.titleWindow = {
+				wornId: 2,
+				rows: Array.from( { length: 9 }, ( _, i ) => ({
+					id: i + 1,
+					category: i % 5,
+					grantedAtMs: 1_765_000_000_000 + i * 86_400_000,
+					format: `<${names[i % 5]}> %s`
+				}) ),
+				revision: 1
+			};
+			await openPanel( context, "Title" );
+		}
+	},
+	{
 		id: "inspect:inventory-gold",
 		title: "Inventory - gold amount dialog",
 		family: "Dialogs",
@@ -168,8 +211,9 @@ export const surfaceRecipes: readonly ExtendedRecipe[] = [
 		async open( context ) {
 			await OPENERS["Academy Matching"]!( context, context.step );
 			context.state.gameplay.academy = {
+				own: null,
 				member: false,
-				page: 0,
+				page: 1,
 				pages: 1,
 				request: null,
 				result: null,
@@ -308,6 +352,34 @@ export const surfaceRecipes: readonly ExtendedRecipe[] = [
 			if ( mode === "points" ) await press( context, "item-mall-points" );
 		}
 	}) ),
+	{
+		id: "inspect:quest-info",
+		title: "Quest notice - level-up QuestInfo window",
+		family: "Dialogs",
+		source: "runtime/ui/hud/quest-info.ts; runtime/ui/ui.ts quest-info window (#3968)",
+		controls: [ "quest-info-close", "quest-info-drag" ],
+		async open( context ) {
+			// A real level gain: the first view sets the baseline, the next
+			// level runs the walk over the served quest table, and the icon
+			// shows once the catalog has loaded.
+			const level = ( value: number ) => {
+				context.state.gameplay.progression = { ...context.state.gameplay.progression, level: value };
+			};
+			// The walk waits for the player's country byte (0: China).
+			const localGid = context.state.gameplay.localGid;
+			context.state.entities = context.state.entities.map( entity =>
+				entity.gid === localGid ? { ...entity, countryByte9c: 0 } : entity
+			);
+			level( 10 );
+			for ( let i = 0; i < 5; i++ ) await context.step();
+			level( 11 );
+			for ( let i = 0; i < 80 && !context.controls().some( row => row.id === "quest-info-icon" ); i++ ) {
+				context.advance( 100 );
+				await context.step();
+			}
+			await press( context, "quest-info-icon" );
+		}
+	},
 	{
 		id: "dom:recording",
 		title: "Report tools - recording progress",

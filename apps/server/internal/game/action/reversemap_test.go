@@ -24,8 +24,8 @@ import (
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/optionalteleport"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
-	"opensro.online/server/internal/testsupport/licensed"
 )
 
 const (
@@ -108,6 +108,7 @@ func TestReverseMapOnTravelsToAPublishedPoint(t *testing.T) {
 	rt.PushCharacterFrames = func(_, _ string, f []wire.Frame) { sent = append(sent, f...) }
 	clock.Advance(time.Second)
 	rt.TickHook()(clock.NowMs())
+	rt.processReturnArrivals()
 	if len(sent) == 0 || sent[0].Opcode != enterworld.OpcodeResetClient {
 		t.Fatalf("missing native reentry: %+v", sent)
 	}
@@ -155,7 +156,7 @@ nests, every point named and inside its field region.
 ================
 */
 func TestReverseMapTableFromShippedData(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	rt, _ := newTestRuntime(rebirthTestCharacter(20, 100), testItems())
 	if err := rt.ConfigurePortals(dir); err != nil {
@@ -225,6 +226,7 @@ func TestReverseMapImportedTableIsPublishedDense(t *testing.T) {
 	rt.PushCharacterFrames = func(string, string, []wire.Frame) {}
 	clock.Advance(time.Second)
 	rt.TickHook()(clock.NowMs())
+	rt.processReturnArrivals()
 	if got := missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{}); got.X != 100 || got.Z != 200 {
 		t.Fatalf("arrived at %+v, not the imported point", got)
 	}
@@ -269,5 +271,82 @@ func TestReverseMapOffIgnoresAnImport(t *testing.T) {
 	useReverseScroll(rt, c, reverseMapTail(1)...)
 	if c.MissionInventory[len(c.MissionInventory)-1].StackCount != 2 || c.NativeTeleportMode != 0 {
 		t.Fatal("choice 7 was accepted with the option off")
+	}
+}
+
+/*
+================
+TestReverseMapExtraPointsJoinTheTableDenseAndOnlyWhileOn
+================
+*/
+func TestReverseMapExtraPointsJoinTheTableDenseAndOnlyWhileOn(t *testing.T) {
+	extra := []enterworld.ReverseMapPoint{
+		{Name: "Extra One", RegionID: reverseMapTestRegion, X: 100, Y: 5, Z: 200},
+		{Name: "Inside A Dungeon", RegionID: reverseMapTestDungeon, X: 10, Y: 5, Z: 10},
+		{Name: "Extra One Again", RegionID: reverseMapTestRegion, X: 100, Y: 9, Z: 200},
+	}
+	off, _, _ := reverseMapFixture(t, false)
+	t.Setenv(EnvReverseReturnMap, "off")
+	off.AddReverseReturnMapPoints(extra)
+	if len(off.ReverseReturnMapPoints()) != 0 {
+		t.Fatal("extra points were published with the option off")
+	}
+	rt, c, clock := reverseMapFixture(t, true)
+	rt.AddReverseReturnMapPoints(extra)
+	points := rt.ReverseReturnMapPoints()
+	if len(points) != 2 || points[1].ID != 2 || points[1].Name != "Extra One" {
+		t.Fatalf("published points %+v, want the town then one valid extra as id 2", points)
+	}
+	useReverseScroll(rt, c, reverseMapTail(2)...)
+	if c.MissionInventory[len(c.MissionInventory)-1].StackCount != 1 || c.NativeTeleportMode != 1 {
+		t.Fatal("the extra point did not start the cast")
+	}
+	rt.PushCharacterFrames = func(string, string, []wire.Frame) {}
+	clock.Advance(time.Second)
+	rt.TickHook()(clock.NowMs())
+	rt.processReturnArrivals()
+	if got := missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{}); got.X != 100 || got.Z != 200 {
+		t.Fatalf("arrived at %+v, not the extra point", got)
+	}
+}
+
+/*
+================
+TestReverseMapImportedDungeonGroupServesItsFloorsNotItsFlag
+
+The imported Ch'in Tomb group: its flag and floor are published with the
+group, the floor keeps its dungeon coordinates, a use naming the flag
+spends nothing, and a use naming the floor lands on it.
+================
+*/
+func TestReverseMapImportedDungeonGroupServesItsFloorsNotItsFlag(t *testing.T) {
+	rt, c, clock := reverseReturnFixture(t)
+	level := int64(70)
+	c.Level = &level
+	rt.ConfigureReverseReturnMap(true, []optionalteleport.Point{
+		{ID: 7, Name: "Test Field", RegionID: reverseMapTestRegion, X: 100, Y: 5, Z: 200},
+		{ID: 31, Name: "Jangan", RegionID: reverseMapTestRegion, X: 960, Y: 111, Z: 1662, Group: 2},
+		{ID: 32, Name: "Tomb of Qin-Shi Emperor lv.2", RegionID: 0x8006, X: -11719, Y: -47, Z: 5742,
+			LevelMin: 70, LevelMax: 999, Group: 2, Floor: true},
+	})
+	points := rt.ReverseReturnMapPoints()
+	if len(points) != 3 || points[1].Group != 2 || points[1].Floor || points[2].Group != 2 || !points[2].Floor ||
+		points[2].ID != 3 || points[2].RegionID != 0x8006 || points[2].X != -11719 {
+		t.Fatalf("published points %+v, want the field point, the flag and the floor", points)
+	}
+	useReverseScroll(rt, c, reverseMapTail(points[1].ID)...)
+	if c.MissionInventory[len(c.MissionInventory)-1].StackCount != 2 || c.NativeTeleportMode != 0 {
+		t.Fatal("the group's flag was accepted as a destination")
+	}
+	useReverseScroll(rt, c, reverseMapTail(points[2].ID)...)
+	if c.MissionInventory[len(c.MissionInventory)-1].StackCount != 1 || c.NativeTeleportMode != 1 {
+		t.Fatal("the floor did not start the cast")
+	}
+	rt.PushCharacterFrames = func(string, string, []wire.Frame) {}
+	clock.Advance(time.Second)
+	rt.TickHook()(clock.NowMs())
+	rt.processReturnArrivals()
+	if got := missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{}); got.RegionID != 0x8006 || got.X != -11719 || got.Z != 5742 {
+		t.Fatalf("arrived at %+v, not the tomb floor", got)
 	}
 }

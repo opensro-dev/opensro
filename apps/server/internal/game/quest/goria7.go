@@ -21,15 +21,16 @@ layer opens, 20 to 100 from the entry point; it speaks its threat
 clock warns with ten and five minutes left, at twenty minutes the
 lancer is gone, and ten seconds later the layer returns everyone.
 Its death is party business: every resident doing the quest is
-credited with the proof item, the room hears the death line, and
-the party is returned - the native handler returns them on the
-spot, with a sixty-second backstop timer for anyone it missed.
+credited with the proof item, the room hears the death line, the
+exit gate rises beside the lancer, and sixty seconds later the
+party is returned - the native handler moves nobody itself; its
+event timer does.
 A member whose party standing breaks, or who does not belong to
 the hunt, is sent out with the instance-condition line.
 
 The proof item's native source is the hunt itself: the native
-death handler teleports the party out the moment the lancer
-falls, the delivery mission waits on the item, and no other
+death handler grants nothing when the lancer falls, the
+delivery mission waits on the item, and no other
 handler grants it - so the kill credit hands it to each credited
 resident who lacks it, the way IVY 3's sign credit works. The
 entry point (region 26991, the native item-use destination) is
@@ -84,6 +85,10 @@ const (
 	goria7WarnSecondMs = 900_000
 	goria7BossLeavesMs = 1_200_000
 	goria7LayerEndMs   = 1_210_000
+
+	// The kill leaves the room a 60,000 ms grace (the death
+	// handler's event timer, 0xEA60) before the party is returned.
+	goria7KillGraceMs = 60_000
 
 	// The native entry hands the layer a 1,260,000 ms lifetime
 	// and a 60,000 ms entry window. The invitation deadline
@@ -181,15 +186,14 @@ func (rt *Runtime) goria7Now() int64 {
 goria7EnteredToday
 
 Whether the entry already opened on the current calendar day: the
-persisted quest-supply day under this quest's reference id (the
-native talk stamps the day when the entry row is offered, when
-the entry opens, and at acceptance; the port stamps it when the
-entry opens).
+daily owner's quest-supply day under this quest's reference id
+(daily.go; the native talk stamps the day when the entry row is
+offered, when the entry opens, and at acceptance; the port stamps
+it when the entry opens).
 ================
 */
 func (rt *Runtime) goria7EnteredToday(c *enterworld.Character, def *Definition) bool {
-	state, exists := c.QuestSupplies[def.RefID]
-	return exists && state.Day == rt.CalendarNow().Day
+	return rt.supplyDaySpent(c, def.RefID)
 }
 
 /*
@@ -267,7 +271,7 @@ func (rt *Runtime) advanceGoria7Entry(c *enterworld.Character, npc string) (OpRe
 		return OpResult{}, fmt.Errorf("quest %s instance would not open", goria7QuestCodename)
 	}
 	rt.goria7.rememberLease(outcome.Lease, c.Name)
-	setCaptureSupply(c, def.RefID, rt.CalendarNow().Day, false)
+	rt.stampSupplyDay(c, def.RefID)
 	return OpResult{}, nil
 }
 

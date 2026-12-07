@@ -26,7 +26,8 @@ MissionSpec
 
 Describes simultaneous counters within one acceptance/reward
 transaction. Native collection data has a separate item, count and target
-array per mission (86bf20 -> 929f1b); these are not tutorial stages.
+array per mission (the server's collection-mission loader fills them from
+the quest configuration); these are not tutorial stages.
 ================
 */
 type MissionSpec struct {
@@ -42,7 +43,7 @@ type MissionSpec struct {
 	// A delivery mission is a two-leg hand-over at its own NPC (QuestSpec's
 	// fields of the same names). Its items are granted at acceptance with
 	// every other mission's, and its node latches when it is handed over
-	// (91CEB0 keeps quest-user +3 as a bit per mission).
+	// (the server's delivery latch keeps quest-user +3 as a bit per mission).
 	DeliveryItems       []RewardItemLead
 	DeliveryKeepsItems  bool
 	HandOverNpcCodename string
@@ -54,16 +55,16 @@ type MissionSpec struct {
 	// PendingNoticeSymbol (mission +0x108) is sent when another mission is
 	// handed over while this one still waits ("Doji's medicine has been
 	// delivered. Deliver Bori's book to Chau."). Inference: its only writer is
-	// QuestLua_LoadQuestConfiguration (92A7E8), and neither the deliver handler
-	// nor 91CEB0 reads it; every line reads as that reminder.
+	// the server's quest-configuration loader, and neither the deliver handler
+	// nor the delivery latch reads it; every line reads as that reminder.
 	PendingNoticeSymbol string
 	// SolePendingSymbol is the start NPC's not-achieved line while this
-	// mission is the only one left (the TRADE_*_SPECIAL talks, 8CB8A0,
+	// mission is the only one left (the server's TRADE_*_SPECIAL start talks
 	// read record byte 3's mission bits to pick it).
 	SolePendingSymbol string
-	// Optional is a mission past the class's required count (vf17C's N,
-	// CBasicQuest_vfE4 91F7D0): it runs, drops and shows, but never gates
-	// the pay. QNO_EU_ADVENTURER_1's Shiny Moss gather is one.
+	// Optional is a mission past the class's required count (the N the
+	// server reads as its required-mission count): it runs, drops and shows,
+	// but never gates the pay. QNO_EU_ADVENTURER_1's Shiny Moss gather is one.
 	Optional       bool
 	deliveryRefs   []uint32
 	handOverNpcRef uint32
@@ -74,7 +75,7 @@ type MissionSpec struct {
 loadMissions
 ================
 */
-func loadMissions(def *Definition, symbols []string, items enterworld.ItemRefSource) error {
+func loadMissions(def *Definition, symbols []string, shipped func(string) bool, items enterworld.ItemRefSource) error {
 	if def.Objective != ObjectiveParallel {
 		if len(def.Objectives) != 0 {
 			return fmt.Errorf("quest %s missions on a scalar objective", def.Codename)
@@ -92,7 +93,9 @@ func loadMissions(def *Definition, symbols []string, items enterworld.ItemRefSou
 	collected := map[string]bool{}
 	for i := range def.Objectives {
 		m := &def.Objectives[i]
-		if !slices.Contains(symbols, m.ContentsSymbol) {
+		// The quest's contents row, or a caption the client ships as text
+		// (Catalog.ContentsTextShipped): never a symbol the client lacks.
+		if !slices.Contains(symbols, m.ContentsSymbol) && (shipped == nil || !shipped(m.ContentsSymbol)) {
 			return fmt.Errorf("quest %s mission %d missing contents", def.Codename, i)
 		}
 		switch m.Objective {
@@ -211,7 +214,8 @@ func notAchievedSymbol(c *enterworld.Character, def *Definition, record enterwor
 ================
 missionNodeIndex
 
-Native 91BF04 publishes mission-data +8 plus one as the wire tag.
+The client publishes mission-data +8 plus one as the wire tag
+(CharacterInfo_ParseAndRegisterRow).
 Captions are not identities: compiled EU_GENERAL_2 uses the same caption
 for two independent missions. Old port records used tag 1 for every node;
 migrate those only when the caption identifies exactly one persisted node.
@@ -280,12 +284,15 @@ func (rt *Runtime) NormalizeEntryRecords(c *enterworld.Character) error {
 				return err
 			}
 		}
-		// Native gather and change-item counts are never stored: 91C7F0
-		// and 91D5E0 count the held items each time they judge or publish.
+		// Native gather and change-item counts are never stored: the server's
+		// gather and change-item missions count the held items each time they
+		// judge or publish. The Collection Book theme count is derived the
+		// same way, so a theme finished before the quest was taken (or before
+		// the character logged out) stands complete here (claim 3.4).
 		// A saved count that lags the saved bag (a restart between the two
 		// writes, a catalog change) is re-derived here, as an inventory
 		// change would; once the drop cap is held nothing else would.
-		if collectsItems(def) && !(def.TimeLimitMinutes > 0 && c.ActiveQuests[i].RemainingMinutes == 0) {
+		if refreshesOnItemChange(def) && !(def.TimeLimitSeconds > 0 && timedSecondsLeft(c.ActiveQuests[i]) == 0) {
 			c.ActiveQuests[i], _ = refreshMissions(c, def, c.ActiveQuests[i], "", 0)
 		}
 	}
@@ -340,6 +347,19 @@ func collectsItems(def *Definition) bool {
 
 /*
 ================
+refreshesOnItemChange
+
+Whether an item transaction can move this quest's objective: a collect or
+delivery (the held items) or a Collection Book theme (the talismans
+registered, which a talisman use changes and no bag change does).
+================
+*/
+func refreshesOnItemChange(def *Definition) bool {
+	return def.Objective == ObjectiveCollectionTheme || collectsItems(def)
+}
+
+/*
+================
 collectionConsumption
 
 What the turn-in takes: each collect mission's count, or the delivery
@@ -366,6 +386,63 @@ func collectionConsumption(def *Definition) []inventory.ItemAmount {
 
 /*
 ================
+completionConsumption
+
+What one completion takes of the paid items. The pay removes a
+counting gathering's item stack after stack until none is held, and
+a delivery's handed-back items likewise, so a surplus over the
+goal's count leaves with the quest instead of counting toward a
+repeatable quest's next run. A collect mission with no drop rule
+hands in a received item at its authored count only - the Roc
+prize quests take 7, 10 and 15 tokens apiece of the many held, and
+the surplus funds the next run. The resuscitation exchange also
+keeps its multiplied count: it pays per complete group, so a
+partial group - and any group past its potion cap - stays held.
+Parallel missions gathering one item merge into its one held total.
+================
+*/
+func completionConsumption(c *enterworld.Character, def *Definition, count uint32) []inventory.ItemAmount {
+	consume := collectionConsumption(def)
+	for index := range consume {
+		consume[index].Count *= count
+	}
+	if def.Codename == resuscitationQuest {
+		return consume
+	}
+	takesAll := make(map[string]bool, len(consume))
+	if def.Objective == ObjectiveDelivery {
+		for _, item := range consume {
+			takesAll[item.Codename] = true
+		}
+	}
+	for i := 0; i < missionCount(def); i++ {
+		m := missionDefinition(def, i)
+		if m.Objective == ObjectiveCollect && !missionOptional(def, i) && m.MonsterDrop != nil {
+			takesAll[m.CollectItemCodename] = true
+		}
+	}
+	merged := make([]inventory.ItemAmount, 0, len(consume))
+	slots := make(map[string]int, len(consume))
+	for _, item := range consume {
+		if takesAll[item.Codename] {
+			item.Count = max(item.Count, captureItemCount(c, item.Codename))
+		}
+		if at, ok := slots[item.Codename]; ok {
+			if takesAll[item.Codename] {
+				merged[at].Count = max(merged[at].Count, item.Count)
+				continue
+			}
+			merged[at].Count += item.Count
+			continue
+		}
+		slots[item.Codename] = len(merged)
+		merged = append(merged, item)
+	}
+	return merged
+}
+
+/*
+================
 missionOptional
 ================
 */
@@ -379,8 +456,8 @@ optionalMissionCleanup
 
 What an optional collect mission gathered leaves with the paid quest, as
 much as is held. INFERENCE: the base pay takes the quest's own mission
-items (the class talks call QuestInventory_DeleteAllMatchingItems 915530
-after +0x104); an optional mission's count was never owed, so the held
+items (the server's class talks delete every matching item stack after
++0x104); an optional mission's count was never owed, so the held
 stacks go rather than the count.
 ================
 */
@@ -407,7 +484,8 @@ stage). Inventory changes must never erase a simultaneous kill counter.
 ================
 */
 func refreshMissions(c *enterworld.Character, def *Definition, record enterworld.ActiveQuestRecord, killed string, rarity uint8) (enterworld.ActiveQuestRecord, bool) {
-	// A waiting branch's progress is its timer (89E050), never item counts.
+	// A waiting branch's progress is its timer (the server's per-minute
+	// wait tick), never item counts.
 	if waitingBranch(def, record) {
 		return record, false
 	}
@@ -421,6 +499,9 @@ func refreshMissions(c *enterworld.Character, def *Definition, record enterworld
 		if m.Objective == ObjectiveCollect {
 			progress = heldCollectCount(c, m)
 		}
+		if m.Objective == ObjectiveCollectionTheme {
+			progress = collectionThemeRegistered(c, m)
+		}
 		if m.Objective == ObjectiveKill && killed != "" && killTargetMatches(m, killed, rarity) && progress < m.KillCount {
 			progress++
 		}
@@ -429,7 +510,7 @@ func refreshMissions(c *enterworld.Character, def *Definition, record enterworld
 			next.CompletionReached = next.CompletionReached || missionCompletionReached(old.Contents[0])
 		}
 		// A handed-over delivery stays complete in the journal: no later
-		// inventory change undoes 91CA00's latch.
+		// inventory change undoes the server hand-over's latch.
 		if m.Objective == ObjectiveDelivery && next.CompletionReached {
 			next.Kind = 0
 		}
@@ -520,8 +601,8 @@ func allMissionsReached(def *Definition, record enterworld.ActiveQuestRecord) bo
 ================
 killTargetMatches
 
-Native 91bc82..91bc9b indexes the rank by the matching species, and
-CGObjMob::GetMonsterClass (4c1c60) returns only the low rarity nibble.
+The server's kill-monster mission indexes the rank by the matching species, and
+the server's monster class read returns only the low rarity nibble.
 ================
 */
 func killTargetMatches(def *Definition, code string, rarity uint8) bool {

@@ -51,6 +51,18 @@ CombatCandidatesInPopulation
 ================
 */
 func (s *MonsterState) CombatCandidatesInPopulation(divisionID string, lease instance.Lease, center Spawn, reach float64, nowMs int64, nearest bool) []monster.Instance {
+	return s.combatCandidatesInPopulation(divisionID, lease, center, reach, nowMs, nearest, false)
+}
+
+/*
+================
+combatCandidatesInPopulation
+
+jobWar admits the job war's Behemoth (jobwar_actor.go), which every other
+selection skips.
+================
+*/
+func (s *MonsterState) combatCandidatesInPopulation(divisionID string, lease instance.Lease, center Spawn, reach float64, nowMs int64, nearest, jobWar bool) []monster.Instance {
 	if reach < 0 || math.IsNaN(reach) || math.IsInf(reach, 0) {
 		return nil
 	}
@@ -67,7 +79,7 @@ func (s *MonsterState) CombatCandidatesInPopulation(divisionID string, lease ins
 		maxLimit += state.instances.maxRadiusBound() * float64(monster.GradeScale(4))
 	}
 	// Query only the outdoor sector window that can intersect maxLimit;
-	// dungeons and unbounded queries fall back to the full mover table.
+	// dungeons walk the dungeon buckets, unbounded queries the full table.
 	for gid, pose := range state.movers.livePosesWithinOutdoorReach(center, maxLimit, nowMs, nil) {
 		// Region arithmetic masks the dungeon bit. Do not let matching low
 		// bits alias indoor and outdoor coordinates into a valid area target.
@@ -97,8 +109,12 @@ func (s *MonsterState) CombatCandidatesInPopulation(divisionID string, lease ins
 			instance, exists := state.instances.lookup(gid)
 			// A fortress structure takes only a weapon's basic attack aimed
 			// at it (the retail server's can-attack check), so it is never an
-			// area, chain or secondary victim.
-			if !exists || instance.CurrentHP == 0 || instance.Ref.Structure {
+			// area, chain or secondary victim. Inert scenery (the Magic POP
+			// summon flowers) is no victim to any scan; a protected body mode
+			// stays the direct-attack refusal and is still a candidate here,
+			// as it always was.
+			// Job war (jobwar_actor.go): the Behemoth is no victim unless the caller admits it.
+			if !exists || instance.CurrentHP == 0 || instance.Ref.Structure || instance.InertScenery || (instance.Ref.EventActor && !jobWar) {
 				continue
 			}
 			if !nearest && distance > reach+instance.BodyRadius() {
@@ -167,7 +183,8 @@ func (s *MonsterState) ApplyDamageBatch(divisionID string, plans []MonsterDamage
 			return nil, false
 		}
 		asPlanned := instance.CurrentHP != 0 && instance.CurrentHP == plan.ExpectedHP
-		if !asPlanned || !validImpactDisplacement(plan.Knockdown, plan.Knockback) || !validAbnormalSources(plan) {
+		if !asPlanned || instance.InertScenery ||
+			!validImpactDisplacement(plan.Knockdown, plan.Knockback) || !validAbnormalSources(plan) {
 			return nil, false
 		}
 		seen[plan.GID] = true
@@ -202,7 +219,8 @@ func (s *MonsterState) ApplyDamageSequences(divisionID string, sequences [][]Mon
 		}
 		gid := plans[0].GID
 		instance, ok := state.instances.lookup(gid)
-		if !ok || seen[gid] || instance.CurrentHP == 0 || instance.CurrentHP != plans[0].ExpectedHP {
+		if !ok || seen[gid] || instance.InertScenery || instance.CurrentHP == 0 ||
+			instance.CurrentHP != plans[0].ExpectedHP {
 			return nil, false
 		}
 		for _, plan := range plans {
@@ -252,6 +270,11 @@ type MonsterDamageResult struct {
 	// positive HP to zero. Population removal remains an explicit Defeat
 	// lifecycle step so the combat lane can publish the death result first.
 	Fatal bool
+	// LinkedFatal is the fatal outcome of the linked partner this hit
+	// struck dead alongside its victim (a Pharaoh god's loot body,
+	// killed in the same killer's name for the reward lane to settle).
+	// Nil for every ordinary hit.
+	LinkedFatal *MonsterDamageResult
 	// Abnormal reports the break/application consequences of this impact.
 	Abnormal  MonsterAbnormalEffects
 	Knockdown *MonsterKnockdownPlan
@@ -281,8 +304,8 @@ func (s *MonsterState) ApplyDamage(
 	defer s.mu.Unlock()
 
 	state := s.populationForObject(divisionID, gid)
-	_, ok := state.instances.lookup(gid)
-	if !ok {
+	instance, ok := state.instances.lookup(gid)
+	if !ok || instance.InertScenery {
 		return MonsterDamageResult{}, false
 	}
 	return s.applyDamageLocked(divisionID, state, MonsterDamagePlan{GID: gid, Damage: damage}), true

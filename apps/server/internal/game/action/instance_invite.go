@@ -17,8 +17,9 @@ deciding on closes again instead of idling to its deadline.
 Eligibility is the port's reading of the native shape: the initiator
 leads the party, the party runs the shared modes (experience and item
 share - the only parties the instance quests admit), the member stands
-in the leader's world, is not already inside a programme, holds no
-other lane's unanswered prompt (the one-transaction rule), has no
+in the leader's world, is not in free battle (the battle state the
+attendant recall refuses), is not already inside a programme, holds
+no other lane's unanswered prompt (the one-transaction rule), has no
 trade transport out, and passes the programme's own predicate. The
 option-bit and transport gates are INFERENCE: no native admission
 table for the invitation itself was read; the quest programme's own
@@ -42,7 +43,7 @@ import (
 )
 
 // instanceInvitePromptType is the 0x3393 prompt type the client reads
-// as the quest instance invitation (0x7644E0's type-7 arm).
+// as the quest instance invitation (client 0x7644E0's type-7 arm).
 const instanceInvitePromptType uint8 = 7
 
 // instanceInviteAnswerWindowMs is the answer window: the shared
@@ -226,6 +227,9 @@ type InstanceInviteRequest struct {
 	Entry      simulation.Spawn
 	DeadlineMs int64
 	Eligible   func(*enterworld.Character) bool
+	// Solo opens a private layer for the leader alone: no party is read and no
+	// member is prompted (the Blue Berserk arenas are one player's task).
+	Solo bool
 }
 
 /*
@@ -263,6 +267,9 @@ type InstancePartyFacts struct {
 	Leader      bool
 	Shared      bool
 	Transported bool
+	// JobSuit is whether the character wears a trade job suit (the Blue
+	// Berserk arenas refuse one).
+	JobSuit bool
 }
 
 /*
@@ -279,7 +286,8 @@ func (rt *Runtime) InstancePartyFacts(division, name string) InstancePartyFacts 
 	if character == nil {
 		return InstancePartyFacts{}
 	}
-	facts := InstancePartyFacts{Found: true, Transported: rt.transportSummoned(character)}
+	facts := InstancePartyFacts{Found: true, Transported: rt.transportSummoned(character),
+		JobSuit: wearsJobSuit(character, rt.deps.ItemReferences())}
 	if party := rt.rewardPartyOf(division, enterworld.ObjectIDForCharacter(character)); party != nil {
 		facts.InParty = true
 		facts.Leader = party.LeaderID == enterworld.ObjectIDForCharacter(character)
@@ -293,7 +301,7 @@ func (rt *Runtime) InstancePartyFacts(division, name string) InstancePartyFacts 
 instanceInvitePrompt
 
 The S->C 0x3393 type-7 prompt: the inviter's gid, then the struct
-QuestInstanceInvite_Read (0x764380) parses - u32, u8, u32, u8, u8,
+The client's QuestInstanceInvite_Read (0x764380) parses - u32, u8, u32, u8, u8,
 u32, u32, u16 member count, that many member gids. The client acts on
 none of the struct fields, so they compose as zeros except the member
 gid list it reads past; the port depends on no field semantics
@@ -333,7 +341,7 @@ func (rt *Runtime) InvitePartyToInstance(req InstanceInviteRequest) InstanceInvi
 	}
 	leaderGid := enterworld.ObjectIDForCharacter(leader)
 	var memberGids []uint32
-	if party := rt.rewardPartyOf(req.Division, leaderGid); party != nil {
+	if party := rt.rewardPartyOf(req.Division, leaderGid); party != nil && !req.Solo {
 		if party.LeaderID != leaderGid || party.Options&instanceInviteShareOptions != instanceInviteShareOptions {
 			return result
 		}
@@ -405,7 +413,11 @@ func (rt *Runtime) instanceInviteEligible(req InstanceInviteRequest, member *ent
 	if rt.transportSummoned(member) {
 		return false
 	}
-	if rt.instanceInvites.pending(req.Division, member.Name, nowMs) {
+	if rt.inFreeBattle(member) {
+		return false
+	}
+	if rt.instanceInvites.pending(req.Division, member.Name, nowMs) ||
+		rt.templeRecalls.pending(req.Division, member.Name, nowMs) {
 		return false
 	}
 	if rt.ProposalPending != nil && rt.ProposalPending(req.Division, member.Name) {
@@ -586,16 +598,16 @@ func (c *InstanceInviteConsent) ApplyConsent(_ *transport.Session, divisionID st
 ================
 instanceAcceptEligible
 
-The party and world parts of the invitation-time gates, re-run at
-consent (the prompt has been up for as long as 30 s): the member
-still stands in the world the party was invited from, has not
-entered another programme meanwhile, and still belongs to the
-inviting leader's party. The caller holds the division lock. The
-remaining invitation-time gates (delete-pending, trade transport,
-competing proposals, the programme predicate) are not re-run - the
-issue's scope is the two parts the answer window can silently
-invalidate - and the transfer's own gates still run inside
-transferCharacterToInstance.
+The party, world and battle-state parts of the invitation-time
+gates, re-run at consent (the prompt has been up for as long as
+30 s): the member still stands in the world the party was invited
+from, has not entered another programme meanwhile, has not entered
+free battle, and still belongs to the inviting leader's party. The
+caller holds the division lock. The remaining invitation-time
+gates (delete-pending, trade transport, competing proposals, the
+programme predicate) are not re-run - they are not parts the
+answer window can silently invalidate - and the transfer's own
+gates still run inside transferCharacterToInstance.
 ================
 */
 func (rt *Runtime) instanceAcceptEligible(divisionID string, member *enterworld.Character, invite instanceInvite) bool {
@@ -604,6 +616,9 @@ func (rt *Runtime) instanceAcceptEligible(divisionID string, member *enterworld.
 	}
 	if instance.ID(domain.CharacterWorldInstance(member)) != invite.originWorld {
 		return false // no longer standing in the inviting world
+	}
+	if rt.inFreeBattle(member) {
+		return false // entered free battle while the prompt was up
 	}
 	party := rt.rewardPartyOf(divisionID, enterworld.ObjectIDForCharacter(member))
 	return party != nil && party.LeaderID == invite.leaderGid

@@ -1,16 +1,16 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../../scripts/lib/generatedRoot.mjs";
 import assert from "node:assert/strict";
-import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../../scripts/lib/probeBrowser.mjs";
 import { resetMissionMovementFixture } from "../../../../../scripts/lib/missionMovementFixture.mjs";
 import { bootPlayableSession } from "./playable-session.mjs";
+import { readPublishedAssetJsonSync } from "../../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 
 // Scratch provisioning uses normal merchant, equipment and learning commands.
 // Only relocation uses the existing gated offline development fixture route.
 export async function prepareCriticalArrow( name = "asd3" ) {
 	const out = "temp/artifacts/critical-arrow";
 	await mkdir( out, { recursive: true } );
-	const position = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/data/npcpos.json", "utf8" ) ).rows.map(
+	const position = readPublishedAssetJsonSync( "/assets/data/npcpos.json" ).rows.map(
 		r => r.split( "\t" ).map( Number )
 	).find( r => r[0] === 2003 );
 	assert.ok( position, "authored Jangan smith position" );
@@ -34,7 +34,7 @@ export async function prepareCriticalArrow( name = "asd3" ) {
 			await route.fulfill( {
 				response,
 				body: source.replace( "export function createRenderer(", "function observedRenderer(" ) +
-					`\nexport function createRenderer(...args){const r=observedRenderer(...args);return {...r,setCharacterActors(a){globalThis.__arrowActors=a;r.setCharacterActors(a)}}}`,
+					`\nexport function createRenderer(...args){const r=observedRenderer(...args);return {...r,setCharacterActors(a,p,c){globalThis.__arrowActors=a;r.setCharacterActors(a,p,c)}}}`,
 				contentType: "application/javascript"
 			} );
 		} );
@@ -139,7 +139,6 @@ export async function prepareCriticalArrow( name = "asd3" ) {
 			gameplay: __playableRuntime.gameplay(),
 			session: __playableRuntime.sessionState()
 		}) ).catch( () => null );
-		await page.screenshot( { path: out + "/prepare-failure.png" } ).catch( () => {} );
 		throw e;
 	} finally {
 		await page.context().tracing.stop( { path: out + "/prepare-trace.zip" } ).catch( () => {} );

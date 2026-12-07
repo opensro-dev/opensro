@@ -43,9 +43,10 @@ The v1.150 client appends every linked stage to the ROOT deco (85CB60),
 whose one ANI_SKILL_25 clip carries all six SHOT events. The root bracket
 therefore has to stay open until the last stage's action ends; closing it
 at the root's own duration left the caster idle while stages 2..6 kept
-landing as result-only temporaries. Step waits are native ref+78 minus the
-500 ms command latency budget (4AEC2D..4AEC62), gated only by the casting
-instance (4AECB6).
+landing as result-only temporaries. Step waits are the previous stage's
+full authored action time (casting + duration), the pace the native
+client sends stage commands at; the casting instance gates a stage
+only while a positive-time step has not released.
 ==================
 */
 func TestLightningChainRootBracketSpansEveryStage(t *testing.T) {
@@ -102,14 +103,19 @@ func TestLightningChainRootBracketSpansEveryStage(t *testing.T) {
 	if len(closes) != 1 {
 		t.Fatalf("stages must not open or close brackets of their own: %v", closes)
 	}
-	// Root: 340 of the 500 budget -> no wait, held only by its 256 ms casting
-	// instance. Stage 2: 1188-160. Stages 3..5 wait their full duration.
-	waits := []int64{int64(root.ActionCastingTimeMs), int64(stages[1].ActionDurationMs) - 160,
+	// Each stage follows the previous stage's full action time
+	// (casting + duration): the root's 256+340, then 1188, 464, 396, 788.
+	// The marks add up from the press, as the root clip's SHOT events
+	// do: a stage the tick ran late does not push the later ones
+	// (chainStageMark).
+	waits := []int64{int64(root.ActionCastingTimeMs + root.ActionDurationMs), int64(stages[1].ActionDurationMs),
 		int64(stages[2].ActionDurationMs), int64(stages[3].ActionDurationMs), int64(stages[4].ActionDurationMs)}
+	mark := started
 	for i := 1; i < 6; i++ {
-		gap := stageAt[stages[i].ID] - stageAt[stages[i-1].ID]
-		if gap <= waits[i-1] || gap > waits[i-1]+30 {
-			t.Fatalf("stage %d after %d ms, want just over %d", i+1, gap, waits[i-1])
+		mark += waits[i-1]
+		at := stageAt[stages[i].ID]
+		if at < mark || at > mark+30 {
+			t.Fatalf("stage %d at %d ms, want just over its %d ms mark", i+1, at-started, mark-started)
 		}
 	}
 	last := stageAt[stages[5].ID]
@@ -198,6 +204,9 @@ func TestLightningChainShippedRanksAndSixStageExecution(t *testing.T) {
 	c.Intellect = testInt64(2000)
 	c.CurrentMP = testInt64(10000)
 	rt.CombatRoll = func() (uint32, error) { return 0, nil }
+	// The client selects what it strikes; the combined mask reaches the
+	// caster through that hold.
+	rt.Selected.Set(testDivision, c.Name, target.Gid)
 	started := clock.NowMs()
 	start := rt.HandleTargetInteract(testDivision, c, wire.SkillAction{ActionId: root.ID, HasTarget: true, TargetGid: target.Gid}.Encode())
 	if len(start.Frames) == 0 || start.Frames[0].Opcode != wire.OpSkillCastResult || start.Frames[0].Payload[0] != 1 {

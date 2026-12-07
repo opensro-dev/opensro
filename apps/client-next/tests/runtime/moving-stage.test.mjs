@@ -10,13 +10,13 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
 import { NATIVE_ONLY } from "../helpers/expanded-build.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { movingTargets, radialDestination, stepMoving } = await import(
 	"../../src/engine/foundation/animation/moving-stage.ts"
 );
@@ -287,7 +287,7 @@ test("zero fade sentinel stops emission; negative sentinel removes the entire re
 	}
 });
 test( "published 88 plain splash and 96 radial stages admit; arrow scripts admit", NATIVE_ONLY, () => {
-	const raw = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json", "utf8" ) ),
+	const raw = readPublishedAssetJsonSync( "/assets/skill/effectRecords.json" ),
 		catalog = createEffectDecoder().decode( new TextEncoder().encode( JSON.stringify( raw ) ) );
 	let splash = 0, option = 0;
 	// Aliases share their original's record: count each record once.

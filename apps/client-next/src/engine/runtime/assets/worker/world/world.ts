@@ -35,6 +35,10 @@ const WATER_ALPHA = 0xb4 / 255;
 // and ruins under the ice show through. Its texture (water201) is opaque, so
 // the vertex alpha alone carries it.
 const SPECIAL_WATER_ALPHA = 0xc8 / 255;
+// Decode work units between onProgress reports: small enough that a
+// decode reports several times a second even on a slow device, large
+// enough that the report itself never shows in a profile.
+const WORK_REPORT_INTERVAL = 512;
 for ( let i = 1; i < FLAT_BLOCK_NORMALS.length; i += 3 ) FLAT_BLOCK_NORMALS[i] = 1;
 import { dungeonWaterGroup } from "@/engine/foundation/rendering/dungeon-water";
 import { DEFAULT_DUNGEON_AMBIENT_COLOR } from "@/engine/foundation/rendering/world-environment";
@@ -56,9 +60,10 @@ import {
 import type { WorldScene, WorldGroup, WorldMaterial, TerrainRange } from "@/engine/contracts/scene";
 import { dungeonObjectMatrix, identity, mapPlacement } from "@/engine/foundation/rendering/world-math";
 import type { Bundle, Material, Mesh, ObjectBranch } from "./internal/resource-contract";
-import { sceneryMaterial } from "@/engine/foundation/rendering/scenery-modifiers";
-import { sceneryParticles } from "@/engine/foundation/rendering/scenery-particles";
-import { worldObjectMaterial } from "@/engine/foundation/rendering/world-material";
+import { validDungeonBlocks } from "./internal/dungeon-block-publication";
+import { unboundSceneryMaterial } from "@/engine/foundation/rendering/scenery-modifiers";
+import { holderSphere, placeSceneryEmitters, sceneryParticles } from "@/engine/foundation/rendering/scenery-particles";
+import { dungeonLightmapStates, worldObjectMaterial } from "@/engine/foundation/rendering/world-material";
 import { finiteNumbers } from "@/engine/foundation/rendering/geometry-validation";
 
 /*
@@ -81,6 +86,18 @@ export type WorldDecodePart = "all" | "objects" | "terrain";
 export interface WorldDecodeOptions {
 	readonly origin?: number;
 	readonly part?: WorldDecodePart;
+	// The decoder's work notes: called with the cumulative count of work
+	// units (placements and terrain blocks processed) as the decode
+	// advances. A city decode is minutes of pure CPU on a slow device
+	// and moves no bytes; the caller forwards these to the asset
+	// watchdog as the decode's only proof of life (#2862).
+	readonly onProgress?: ( units: number ) => void;
+	// The owning job's cancellation: checked at every decode yield
+	// (decodeSteps), and the decode is abandoned with the signal's
+	// reason. A decode that never yields cannot be cancelled at all:
+	// the cancel waits in the message queue for the decode's whole
+	// length, past the caller's acknowledgement window (#3998).
+	readonly signal?: AbortSignal;
 }
 
 /*
@@ -90,7 +107,7 @@ createWorldDecoder
 */
 export function createWorldDecoder( budget = WORLD_DECODE_BYTES ) {
 	const resources = createWorldResources();
-	return {
+	const decoder = {
 		resolve: resources.resolve,
 		resolveTerrain: resources.resolveTerrain,
 		/*
@@ -98,10 +115,34 @@ export function createWorldDecoder( budget = WORLD_DECODE_BYTES ) {
 		decode
 
 		One resolved bundle into a scene: the part options asks for, in the
-		coordinates of options.origin (WorldDecodeOptions).
+		coordinates of options.origin (WorldDecodeOptions), decoded in one
+		synchronous run of decodeSteps.
 		================
 		*/
 		decode( bytes: Uint8Array | Bundle, frontend = false, options: WorldDecodeOptions = {} ): WorldScene {
+			const steps = decoder.decodeSteps( bytes, frontend, options );
+			let step = steps.next();
+			while ( !step.done ) step = steps.next();
+			return step.value;
+		},
+		/*
+		================
+		decodeSteps
+
+		The decode as spans of synchronous work with a yield at every work
+		report: the scene it builds is the one the old straight-line decode
+		built, only the scheduling changed. decode drives the spans back
+		to back; the asset worker (loader.ts decodeWorld) gives the
+		worker's message loop a turn at each yield, so a cancel posted
+		during a minutes-long city decode is read - and the decode
+		abandoned - while it is still running (#3998).
+		================
+		*/
+		*decodeSteps(
+			bytes: Uint8Array | Bundle,
+			frontend = false,
+			options: WorldDecodeOptions = {}
+		): Generator<void, WorldScene> {
 			let reserved = 0;
 			/*
 ================
@@ -125,6 +166,29 @@ reserve
 				!b.source || !Number.isInteger( b.source.sectorX ) || !Number.isInteger( b.source.sectorY ) ||
 				!b.terrain || !b.objects?.resources
 			) throw new Error( "Unsupported world bundle" );
+			let workUnits = 0;
+			/*
+================
+noteWork
+
+Count one unit of decode work and, every WORK_REPORT_INTERVAL units,
+report the cumulative count and yield the decode: the decode's pulse.
+The report is the asset watchdog's only proof of life (#2862); the
+yield is the seam where the driver gives the worker's message loop a
+turn, so a cancel can be read - and acted on - while the decode is
+still running (#3998). The check is one increment and one modulo per
+unit, so a hot loop pays nothing measurable for staying provably alive
+and cancellable.
+================
+			*/
+			const noteWork = function*() {
+				workUnits++;
+				if ( workUnits % WORK_REPORT_INTERVAL === 0 ) {
+					options.onProgress?.( workUnits );
+					options.signal?.throwIfAborted();
+					yield;
+				}
+			};
 			const region = b.source.sectorX | (b.source.sectorY << 8),
 				origin = options.origin ?? region,
 				part = options.part ?? "all",
@@ -141,13 +205,7 @@ reserve
 			const objectPart = part !== "terrain", terrainPart = part !== "objects";
 			if (
 				b.dungeonBlocks &&
-				(!featuresAt( region ).rooms || !Array.isArray( b.dungeonBlocks ) || b.dungeonBlocks.length > 4096 ||
-					b.dungeonBlocks.some( ( block, index ) =>
-						block.index !== index || !Array.isArray( block.visibleBlocks ) ||
-						(block.ambientColor !== undefined &&
-							(!Number.isInteger( block.ambientColor ) || block.ambientColor < 0 ||
-								block.ambientColor > 0xffffffff))
-					))
+				(!featuresAt( region ).rooms || !validDungeonBlocks( b.dungeonBlocks ))
 			) throw Error( "Invalid dungeon block publication" );
 			const refs = new Map( b.objects.resources.bsr.map( row => [ row.objectId, row ] ) ),
 				meshes = new Map( b.objects.resources.meshes.map( row => [ row.sourcePath.toLowerCase(), row ] ) ),
@@ -267,13 +325,15 @@ refMaterial
 materialFor
 ================
 			*/
-			const materialFor = ( ref: ObjectBranch, material: Material, index: number ): WorldMaterial =>
-				sceneryMaterial(
+			const materialFor = ( ref: ObjectBranch, material: Material, index: number ): WorldMaterial => {
+				// The world publisher embeds no MultiTex texture (unboundSceneryMaterial).
+				return unboundSceneryMaterial(
 					worldObjectMaterial( material ),
 					ref.modifiers,
 					index,
 					message => warnings.push( `${ref.sourcePath}: ${message}` )
 				);
+			};
 			// Every instance used to build its material only to drop it when the group
 			// existed. A group still builds its own (no shared nested arrays); other
 			// instances only need its warnings, once per reference and material.
@@ -294,7 +354,14 @@ noteMaterial
 				materialFor( ref, material, index );
 			};
 			const compoundReady = new Map<ObjectBranch, boolean>(), fadeRadii = new Map<ObjectBranch, number>();
-			const placements = objectPart ? b.objects.placements : [];
+			// Each compound's own sphere: its scenery emitters are in view while
+			// it is (A9EFB0 ticks attached objects on the visible path).
+			const holderSpheres = new Map<ObjectBranch, readonly number[] | null>();
+			// SWorldCell_LoadObjectsAndLinkDynamic (8C27C3) skips an .o2 record
+			// whose structure byte is set: a fortress gate, tower or barricade
+			// is drawn only as its structure entity, so an unbuilt barricade
+			// slot shows nothing.
+			const placements = objectPart ? b.objects.placements.filter( p => !p.isStruct ) : [];
 			for ( const p of placements ) {
 				const key = [ Number( p.regionId ), p.objectId, p.uid, p.position.x, p.position.y, p.position.z ].join(
 						":"
@@ -314,6 +381,7 @@ noteMaterial
 			const models: Record<string, import("@/engine/contracts/character").CharacterModel> = {},
 				scenery: import("@/engine/contracts/scenery").SceneryEmitter[] = [];
 			for ( const p of placements ) {
+				yield* noteWork();
 				const home = Number( p.regionId ),
 					key = `${home}:${p.objectId}:${p.uid}:${p.position.x}:${p.position.y}:${p.position.z}`;
 				if ( seen.has( key ) ) continue;
@@ -359,7 +427,8 @@ noteMaterial
 					range: p.lodGroupIndex === 2 ? 2020 : 480,
 					sceneryRange: p.lodGroupIndex === 2,
 					cellRadius: p.lodGroupIndex === 2 ? 15 : 7,
-					cells: placementCells.get( key )!
+					cells: placementCells.get( key )!,
+					...(p.layer === undefined ? {} : { layer: p.layer })
 				};
 				for ( const [branchIndex, ref] of branches.entries() ) {
 					const refEntry = refMaterial( ref ),
@@ -374,7 +443,10 @@ noteMaterial
 								radians( p.yaw )
 							);
 					const animation = animatedByPath.get( ref.sourcePath === undefined ? "" : lower( ref.sourcePath ) );
-					const emitters = sceneryParticles(
+					// A seasonal layer member's emitters are left out: emitters have
+					// no per-layer switch yet, and a lantern flame must not burn
+					// in a town whose decoration is hidden.
+					const emitters = p.layer !== undefined ? [] : sceneryParticles(
 						ref.modifiers?.particleModifiers,
 						key,
 						branchIndex,
@@ -383,11 +455,10 @@ noteMaterial
 						message => warnings.push( `${ref.sourcePath}: ${message}` )
 					);
 					reserve( emitters.length * 512 );
-					for ( const emitter of emitters ) {
-						scenery.push(
-							p.dungeonBlock === undefined ? emitter : { ...emitter, dungeonBlock: p.dungeonBlock }
-						);
+					if ( emitters.length && !holderSpheres.has( rootRef ) ) {
+						holderSpheres.set( rootRef, holderSphere( branches, meshes ) );
 					}
+					placeSceneryEmitters( scenery, emitters, p.dungeonBlock, holderSpheres.get( rootRef ), matrix );
 					if ( animation?.model ) {
 						reserve( 256 );
 						let placements = animatedPlacements.get( animation.glbPublicPath );
@@ -445,7 +516,7 @@ noteMaterial
 									// lightmaps doubled town buildings' light; until the object-batch
 									// path (A5C930) is ported, outdoor objects keep their lit look.
 									...(mesh.lightmap && p.dungeonBlock !== undefined ?
-										{ objectLightmap: mesh.lightmap.texturePublicPath } :
+										dungeonLightmapStates( mesh.lightmap.texturePublicPath ) :
 										{}),
 									fog: p.dungeonBlock === undefined ?
 										undefined :
@@ -475,7 +546,9 @@ noteMaterial
 						// BSR's per-mesh dword (A7CAB0) only when the BSR carries one. Keep
 						// opted-out parts drawn, but never admit them as camera obstacles.
 						reserve( 256 );
-						if ( ref.renderMeshSection?.cameraCollision?.[meshIndex] !== false ) {
+						// Seasonal decoration is never a camera obstacle: it can be
+						// hidden, and the camera must not stop on a prop it cannot see.
+						if ( p.layer === undefined && ref.renderMeshSection?.cameraCollision?.[meshIndex] !== false ) {
 							group.collision.push( {
 								instance: group.matrices.length / 16,
 								object: key,
@@ -490,6 +563,7 @@ noteMaterial
 				}
 			}
 			for ( const [id, g] of instances ) {
+				yield* noteWork();
 				groups.push( {
 					id: `object:${id}`,
 					dungeonBlock: g.block,
@@ -515,6 +589,7 @@ noteMaterial
 				} );
 			}
 			for ( const entry of objectPart ? b.animated ?? [] : [] ) {
+				yield* noteWork();
 				const animatedPlacement = animatedPlacements.get( entry.glbPublicPath );
 				if ( !entry.model || !animatedPlacement ) continue;
 				const { matrices, visibility } = animatedPlacement;
@@ -526,6 +601,7 @@ noteMaterial
 				if ( !ref ) throw Error( "Animated world material provenance is absent" );
 				const materials = ref.materialPaths.flatMap( path => sets.get( path.toLowerCase() ) ?? [] );
 				for ( let i = 0; i < model.primitives.length; i++ ) {
+					yield* noteWork();
 					const p = model.primitives[i]!, mat = materials.find( row => row.name === p.name );
 					if ( !mat ) throw Error( "Animated world material is absent: " + p.name );
 					reserve(
@@ -535,7 +611,7 @@ noteMaterial
 					const bones = new Float32Array( p.joints.length * 16 );
 					pose.palette( p, bones );
 					const material = {
-						...sceneryMaterial(
+						...unboundSceneryMaterial(
 							worldObjectMaterial( mat ),
 							ref.modifiers,
 							materials.indexOf( mat ),
@@ -616,6 +692,7 @@ noteMaterial
 			);
 			for ( const sector of terrainPart ? sectors : [] ) {
 				for ( const block of sector.blocks ) {
+					yield* noteWork();
 					if (
 						block.heights.length !== 289 || block.textureData.length !== 289 ||
 						!finiteNumbers( block.heights ) || !block.textureData.every( v =>
@@ -895,6 +972,7 @@ noteMaterial
 					ranges: TerrainRange[] = [];
 				let v = 0, i = 0;
 				for ( const group of list ) {
+					yield* noteWork();
 					const g = group.geometry;
 					positions.set( g.positions, v * 3 );
 					normals.set( g.normals!, v * 3 );
@@ -943,6 +1021,7 @@ noteMaterial
 				dungeonAmbient: b.dungeonBlocks?.map(
 					block => block.ambientColor ?? DEFAULT_DUNGEON_AMBIENT_COLOR
 				),
+				dungeonLights: b.dungeonBlocks?.map( block => block.lights ?? [] ),
 				waterBump: b.water?.reflectionBumpPublicPath,
 				flareTextures: !featuresAt( region ).sky || !objectPart ? undefined : b.sky?.flareTexturePublicPaths,
 				starRandomState: objectPart ? b.sky?.starPrimitive?.nativeRand?.stateAfterConstruction : undefined,
@@ -964,4 +1043,5 @@ noteMaterial
 			return scene;
 		}
 	};
+	return decoder;
 }

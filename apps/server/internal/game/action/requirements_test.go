@@ -3,11 +3,13 @@ package action
 import (
 	"testing"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 )
 
-// The character-vs-itemdata equip gates (native sub_789c60 full-mask bits
+// The character-vs-itemdata equip gates (client 789C60 full-mask bits
 // mirrored server-side), in native evaluation order: razed 0x004 -> STR
 // 0x008 -> INT 0x010 -> level 0x020 (the type-1 quad walk) -> mastery
 // 0x100 (the type>0x0a quad walk) -> gender 0x040 -> exclusivity 0x080 ->
@@ -95,13 +97,13 @@ func requirementTestItems() staticItemSource {
 			RefObjID: 13200, Codename: "ITEM_EU_M_CLOTHES_07_BA_A", TypeIDs: [4]int64{3, 1, 9, 3},
 			Country: 1, ReqQuadTypes: [4]int64{514, 516, 517, 518}, ReqQuadValues: [4]int64{60, 60, 60, 60}, RequiredSex: 1,
 		},
-		// The fortress siege hammer shape (TID 3.1.6.16, the sub_5504c0
-		// family): role mask -1 = any fortress-guild role, like all 14
-		// shipped rows.
+		// The fortress siege hammer shape (TID 3.1.6.16, the client's 5504C0
+		// family): role mask 0x23 (commander, deputy, engineer), like all
+		// 14 shipped rows.
 		"ITEM_FORT_FORTRESS_HAMMER_06": {
 			RefObjID: 19227, Codename: "ITEM_FORT_FORTRESS_HAMMER_06", TypeIDs: [4]int64{3, 1, 6, 16},
 			Country: 3, ReqQuadTypes: trivialTypes, ReqQuadValues: trivialValues, RequiredSex: 2,
-			FortressRoleMask: -1,
+			FortressRoleMask: 0x23,
 		},
 	}
 	for _, ref := range items {
@@ -290,7 +292,7 @@ func TestEquipRefusesGenderMismatch(t *testing.T) {
 	}
 }
 
-// The razed/broken gate (native sub_789c60 bit 0x004 @0x00789cc7): an item
+// The razed/broken gate (client 789C60 bit 0x004 @0x00789cc7): an item
 // whose CLASS carries a durability attribute (Dur_U > 0) refuses to equip
 // while its instance durability reads 0; durability-less accessories at 0
 // pass; and razed evaluates BEFORE the STR bit (0x008).
@@ -427,11 +429,13 @@ func TestEquipRequirementOrderMatchesNativeMask(t *testing.T) {
 	})
 }
 
-func TestEquipSwapBackRunsRequirementGates(t *testing.T) {
+// TestUnequipOntoAnOccupiedSlotDetachesToTheFirstFreePlace: the
+// original's kind-0 worn-to-bag path is a detach -
+// the worn piece lands in the bag's first free place whatever place
+// was asked, never a swap, so the occupant of the asked place stays
+// in the bag and runs no requirement gate at all (#4490 U6-09).
+func TestUnequipOntoAnOccupiedSlotDetachesToTheFirstFreePlace(t *testing.T) {
 	items := requirementTestItems()
-	// Unequipping the worn sword onto a bag slot holding an under-leveled
-	// sword seats that occupant in the socket - the swap-back leg runs the
-	// same gates against it.
 	character := requirementTestCharacter(5, []enterworld.InventoryRow{
 		{Slot: 6, RefObjID: items["ITEM_CH_SWORD_01_A"].RefObjID, Codename: "ITEM_CH_SWORD_01_A",
 			TypeFlags: items["ITEM_CH_SWORD_01_A"].TypeFlags(), VarianceBits: "0", StackCount: 1},
@@ -439,10 +443,56 @@ func TestEquipSwapBackRunsRequirementGates(t *testing.T) {
 	})
 	rt, _ := newTestRuntime(character, items)
 
-	code, refused := moveRefusalCode(t, rt, character, 6, 20)
-	if !refused || code != wire.ErrCodeLevelRequired {
-		t.Fatalf("swap-back seating a level-16 sword at level 5 = refused=%v code=0x%02X, want [02 10]", refused, code)
+	result := rt.HandleItemMove(testDivision, character, encodeMove(t, wire.ItemMoveRequest{
+		MovementType: wire.MoveTypeInventory, SourceSlot: 6, DestSlot: 20, Quantity: 1,
+	}))
+	decoded, problem := wire.DecodeItemMoveResult(result.Frames[0].Payload, 0)
+	if problem != nil {
+		t.Fatalf("decode the unequip answer: %v", problem)
 	}
+	if decoded.Result != 1 || decoded.SourceSlot != 6 || decoded.DestSlot != 13 {
+		t.Fatalf("taking the sword off answered %+v, want success naming 6 -> 13, the first free bag place", decoded)
+	}
+	slotOf := map[int64]string{}
+	for _, row := range character.MissionInventory {
+		if row.Codename != "" {
+			slotOf[row.Slot] = row.Codename
+		}
+	}
+	if slotOf[13] != "ITEM_CH_SWORD_01_A" {
+		t.Fatalf("the sword sits in %v, want slot 13", slotOf)
+	}
+	if slotOf[20] != "ITEM_CH_SWORD_03_A" {
+		t.Fatalf("the bag sword moved: %v", slotOf)
+	}
+	if _, worn := slotOf[6]; worn {
+		t.Fatal("the socket still holds a row after the detach")
+	}
+}
+
+// TestUnequipIntoAFullBagRefusesStorageFull: with no free bag place the
+// detach scan comes up empty and the original answers the
+// storage-full code; the worn piece stays on (#4490 U6-09).
+func TestUnequipIntoAFullBagRefusesStorageFull(t *testing.T) {
+	items := requirementTestItems()
+	character := requirementTestCharacter(5, []enterworld.InventoryRow{
+		bagRow(6, items, "ITEM_CH_SWORD_01_A"),
+	})
+	for slot := int64(inventory.EquipmentSlotEnd); slot < int64(inventory.BagEnd(character)); slot++ {
+		character.MissionInventory = append(character.MissionInventory, bagRow(slot, items, "ITEM_CH_SWORD_01_A"))
+	}
+	rt, _ := newTestRuntime(character, items)
+
+	code, refused := moveRefusalCode(t, rt, character, 6, 20)
+	if !refused || code != wire.ErrCodeStorageFull {
+		t.Fatalf("taking the sword off into a full bag = refused=%v code=0x%02X, want [02 07]", refused, code)
+	}
+	for _, row := range character.MissionInventory {
+		if row.Slot == 6 && row.Codename == "ITEM_CH_SWORD_01_A" {
+			return
+		}
+	}
+	t.Fatal("the refused detach moved the worn sword")
 }
 
 func TestEquipRefusesStrengthBelowRequirement(t *testing.T) {
@@ -564,54 +614,47 @@ func TestEquipRingSecondHandRunsRequirementGates(t *testing.T) {
 	})
 }
 
-// The fortress-guild gate (native sub_789c60 bit 0x400 @0x00789fd7) is
-// SOFT: a character with NO fortress-guild member record passes
-// (@0x0078a02e) - the retail posture for everyone outside a fortress
-// guild, and this server's permanent posture until a fortress membership
-// model exists. The refusal fires only when a member record exists and
-// its role byte shares no bit with the item's mask.
-func TestEquipFortressWeaponSoftGate(t *testing.T) {
+/*
+================
+TestEquipFortressWeaponRoleGate
+
+The v1.188 server's siege-weapon equip (#5325): no guild, no member
+record, or a role outside the item's mask (0x23 on every shipped row)
+answers 0x18E0, whose low byte the client shows as
+UIIT_STT_FORT_ITEMUSE_ERROR_POSITION.
+================
+*/
+func TestEquipFortressWeaponRoleGate(t *testing.T) {
+	const guildID = 77
 	items := requirementTestItems()
-	hammerRow := func() enterworld.InventoryRow { return bagRow(20, items, "ITEM_FORT_FORTRESS_HAMMER_06") }
-
-	t.Run("no member record passes (the native miss)", func(t *testing.T) {
-		character := requirementTestCharacter(1, []enterworld.InventoryRow{hammerRow()})
-		rt, _ := newTestRuntime(character, items)
-		if code, refused := moveRefusalCode(t, rt, character, 20, 6); refused {
-			t.Fatalf("member-less fortress hammer equip refused with 0x%02X, want the native record-less pass", code)
-		}
-	})
-
-	t.Run("member with a matching role bit passes", func(t *testing.T) {
-		character := requirementTestCharacter(1, []enterworld.InventoryRow{hammerRow()})
-		rt, _ := newTestRuntime(character, items)
-		rt.FortressGuildRole = func(*enterworld.Character) (uint8, bool) {
-			return 0x20, true
-		}
-		if code, refused := moveRefusalCode(t, rt, character, 20, 6); refused {
-			t.Fatalf("engineer equip of an any-role (-1) hammer refused with 0x%02X", code)
-		}
-	})
-
-	t.Run("member with no matching role bit refuses", func(t *testing.T) {
-		// A commander-only mask (bit 0x01) against an engineer (0x20).
-		commanderOnly := *items["ITEM_FORT_FORTRESS_HAMMER_06"]
-		commanderOnly.Codename = "ITEM_FORT_COMMANDER_HAMMER"
-		commanderOnly.FortressRoleMask = 0x01
-		items[commanderOnly.Codename] = &commanderOnly
-
+	equip := func(t *testing.T, member bool, role uint8) (uint8, bool) {
+		t.Helper()
 		character := requirementTestCharacter(1, []enterworld.InventoryRow{
-			bagRow(20, items, commanderOnly.Codename),
+			bagRow(20, items, "ITEM_FORT_FORTRESS_HAMMER_06"),
 		})
 		rt, _ := newTestRuntime(character, items)
-		rt.FortressGuildRole = func(*enterworld.Character) (uint8, bool) {
-			return 0x20, true
+		if member {
+			id := int64(guildID)
+			character.GuildID = &id
+			rt.Guilds = fortressGuilds{guild: domain.GuildRecord{ID: guildID},
+				members: []domain.GuildMemberRecord{{CharID: character.ID, FortressRole: role}}}
 		}
-		code, refused := moveRefusalCode(t, rt, character, 20, 6)
-		if !refused || code != wire.ErrCodeCantEquip {
-			t.Fatalf("engineer equip of a commander-only hammer = refused=%v code=0x%02X, want [02 0E]", refused, code)
+		return moveRefusalCode(t, rt, character, 20, 6)
+	}
+
+	if code, refused := equip(t, false, 0); !refused || code != wire.ErrCodeFortressPosition {
+		t.Fatalf("guildless hammer equip = refused=%v code=0x%02X, want [02 E0]", refused, code)
+	}
+	for _, role := range []uint8{0x01, 0x02, 0x20} {
+		if code, refused := equip(t, true, role); refused {
+			t.Fatalf("role %#x hammer equip refused with 0x%02X", role, code)
 		}
-	})
+	}
+	for _, role := range []uint8{0, 0x04, 0x08, 0x10} {
+		if code, refused := equip(t, true, role); !refused || code != wire.ErrCodeFortressPosition {
+			t.Fatalf("role %#x hammer equip = refused=%v code=0x%02X, want [02 E0]", role, refused, code)
+		}
+	}
 }
 
 func TestEquipRefusesWithoutCombatItemdataRow(t *testing.T) {
@@ -631,5 +674,23 @@ func TestEquipRefusesWithoutCombatItemdataRow(t *testing.T) {
 	}
 	if character.MissionInventory[0].Slot != 20 {
 		t.Fatalf("refused unseeded equip moved inventory: %+v", character.MissionInventory)
+	}
+}
+
+// EquipRefusal is the same gate outside a live session (the benchmark
+// fixture's loadout weapon): the level and country bits refuse with the
+// rule's reason, and a qualified character passes.
+func TestEquipRefusalJudgesAnItemOutsideASession(t *testing.T) {
+	items := requirementTestItems()
+	sword := inventory.Item{Codename: "ITEM_CH_SWORD_03_A", TypeFlags: items["ITEM_CH_SWORD_03_A"].TypeFlags(), Durability: 1}
+	if fault := EquipRefusal(items, requirementTestCharacter(16, nil), sword); fault != nil {
+		t.Fatalf("level-16 CH character, level-16 CH sword: refused %#v", fault)
+	}
+	if fault := EquipRefusal(items, requirementTestCharacter(15, nil), sword); fault == nil || fault.Reason != "levelRequirement" {
+		t.Fatalf("level-15 character: %#v, want levelRequirement", fault)
+	}
+	garment := inventory.Item{Codename: "ITEM_EU_M_CLOTHES_01_BA_A", TypeFlags: items["ITEM_EU_M_CLOTHES_01_BA_A"].TypeFlags(), Durability: 1}
+	if fault := EquipRefusal(items, requirementTestCharacter(20, nil), garment); fault == nil || fault.Reason != "countryMismatch" {
+		t.Fatalf("CH character, EU garment: %#v, want countryMismatch", fault)
 	}
 }

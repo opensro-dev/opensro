@@ -53,6 +53,14 @@ func (rt *Runtime) HandleItemMove(
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
 
+	// A dead player's item moves refuse, as the original's dispatch
+	// refuses them (#4490 U6-12): the life-state byte answers every
+	// movement kind but the mall purchase (routed above) and the
+	// server-internal death drop, which no client packet carries.
+	if !enterworld.CharacterAlive(snapshot) {
+		return failureResult(wire.ErrCodeInvalidRequest)
+	}
+
 	worldKey := simulation.WorldKey(divisionID, character.Name)
 
 	// Any item operation supersedes a pickup approach in flight (the native
@@ -105,7 +113,7 @@ func (rt *Runtime) HandleItemMove(
 		return rt.applyGroundDrop(divisionID, worldKey, character, request.SourceSlot)
 
 	case wire.MoveTypeGoldDrop:
-		return rt.applyGoldDrop(divisionID, worldKey, character, request.GoldAmount)
+		return rt.applyGoldDrop(divisionID, worldKey, character, uint32(request.GoldAmount))
 
 	case wire.MoveTypeStorage, wire.MoveTypeStorageDeposit, wire.MoveTypeStorageWithdraw,
 		wire.MoveTypeStorageGoldWithdraw, wire.MoveTypeStorageGoldDeposit:
@@ -115,9 +123,42 @@ func (rt *Runtime) HandleItemMove(
 		wire.MoveTypeGuildStorageGoldDeposit, wire.MoveTypeGuildStorageGoldWithdraw:
 		return rt.applyGuildStorageMove(divisionID, character, request)
 
+	case wire.MoveTypePushIntoMagicCube, wire.MoveTypePopFromMagicCube:
+		return rt.applyMagicCubeMove(character, request)
+
 	default:
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
+}
+
+/*
+================
+castLockedMove
+
+Whether an in-flight cast locks this kind-0 move: the destination is
+the weapon socket, a shield is moving onto the shield socket, or one
+worn piece is being shuffled onto another socket. The shield socket
+is locked only when the incoming piece itself is a shield - arrows
+share the socket but are not shields for this test, and anything else
+dragged onto it meets the ordinary socket refusal instead.
+================
+*/
+func castLockedMove(character *enterworld.Character, request wire.ItemMoveRequest) bool {
+	if inventory.IsEquipmentSlot(request.SourceSlot) &&
+		inventory.IsEquipmentSlot(request.DestSlot) {
+		return true
+	}
+	switch request.DestSlot {
+	case inventory.SocketWeapon:
+		return true
+	case inventory.SocketShield:
+		for _, row := range character.MissionInventory {
+			if row.Slot == int64(request.SourceSlot) {
+				return inventory.IsShieldTypeFlags(row.TypeFlags)
+			}
+		}
+	}
+	return false
 }
 
 /*
@@ -130,12 +171,27 @@ func (rt *Runtime) applyInventoryMove(
 	character *enterworld.Character,
 	request wire.ItemMoveRequest,
 ) OpResult {
+	// While a skill cast is in flight the original locks the hands
+	// (#4490 U6-12, refusal 0x1834): a kind-0 move cannot change the
+	// weapon or shield, nor shuffle one worn piece onto another
+	// socket. Taking a piece off into the bag and dressing from the
+	// bag stay allowed, so the lock reads the destination first.
+	if rt.hasOpenSkillCast(divisionID, character.Name) &&
+		castLockedMove(character, request) {
+		return failureResult(wire.ErrCodeStorageOperationBlocked)
+	}
+
 	result := failureResult(wire.ErrCodeInvalidRequest)
 	// Ended-effect frames are pushed after Update returns: peer delivery
 	// reads session characters through the store, whose door is not
 	// reentrant, so publishing inside the callback deadlocks the shard.
 	var endedPublic, endedActor []wire.Frame
+	// Companions a committed cape equip retired; published with the
+	// ended effects, after the same door.
+	var dismissed []*enterworld.CharacterCOS
 
+	// Read before the commit door: the guild store has its own lock.
+	fortressRole := rt.guildFortressRole(divisionID, character)
 	rt.deps.Update(character, "inv-move", func() bool {
 		if character.DeletePending {
 			return false
@@ -148,7 +204,8 @@ func (rt *Runtime) applyInventoryMove(
 		inv.Requirements = equipRequirements(
 			rt.deps.ItemReferences(),
 			character,
-			rt.FortressGuildRole,
+			fortressRole,
+			rt.Now().Unix(),
 		)
 
 		stackCap := uint16(1)
@@ -156,9 +213,24 @@ func (rt *Runtime) applyInventoryMove(
 			stackCap = rt.maxStackFor(sourceRow.TypeFlags, sourceRow.Codename)
 		}
 
+		// Taking a worn item off is the native detach, not a swap
+		// (#4490 U6-09): the item lands in the bag's first free place
+		// whatever place was asked, and a full bag refuses (0x07). The
+		// move and its answer name the place it actually took.
+		destSlot := request.DestSlot
+		if inventory.IsEquipmentSlot(request.SourceSlot) &&
+			inventory.IsBagSlot(request.DestSlot, inventory.BagEnd(character)) {
+			free, ok := inv.FirstFreeBagSlot()
+			if !ok {
+				result = failureResult(wire.ErrCodeStorageFull)
+				return false
+			}
+			destSlot = free
+		}
+
 		if _, fault := inv.Transfer(
 			request.SourceSlot,
-			request.DestSlot,
+			destSlot,
 			request.Quantity,
 			stackCap,
 		); fault != nil {
@@ -174,7 +246,7 @@ func (rt *Runtime) applyInventoryMove(
 			return false
 		}
 
-		subMoves, fault := rt.completeEquipmentPair(inv, request.SourceSlot, request.DestSlot)
+		subMoves, fault := rt.completeEquipmentPair(inv, request.SourceSlot, destSlot)
 		if fault != nil {
 			result = failureResult(fault.Code)
 			return false
@@ -212,7 +284,7 @@ func (rt *Runtime) applyInventoryMove(
 		// exact committed occupancy snapshot.
 		character.MissionInventory = nextRows
 
-		// 50F1F0 -> 59F0E0: self buffs whose reqi the new equipment fails end,
+		// After a move, natively self buffs whose reqi the new equipment fails end,
 		// and the stats the move publishes are the ones without them.
 		if equipmentChanged {
 			if ended := rt.retireUnmetEquipmentEffects(divisionID, character); len(ended) != 0 {
@@ -220,6 +292,32 @@ func (rt *Runtime) applyInventoryMove(
 				if display, err := rt.PlayerBaseStats(divisionID, character); err == nil {
 					frame := wire.Frame{Opcode: wire.OpBaseStats, Payload: enterworld.BuildLoginStatBlock(character, display)}
 					statFrame = &frame
+				}
+			}
+		}
+
+		// INFERENCE: the v1.150 client warns that free-battle equipment
+		// unsummons growth pets automatically (its drop handler prints
+		// UIIT_MSG_COSPETERR_UNSUMMON_FREEBATTLE ahead of the equip) and
+		// composes nothing but this ordinary move, and the v1.188 equip
+		// path traced for #2290 shows no client-composed dismissal, so
+		// the unsummon is the server's part of a committed cape equip:
+		// every summoned growth (attack-band) companion retires, the
+		// mirror of the summon gate that refuses one to a caped owner.
+		// The record only loses its summoned bit, like a cancellation;
+		// a dead record retires too, as the warning counts it as out.
+		if request.DestSlot == jobSuitSlot {
+			if _, cape := rt.playerRelationEquipment(character); cape != 0 {
+				for _, pet := range character.Companions() {
+					if !pet.Summoned {
+						continue
+					}
+					if ref, valid := rt.cosReference(pet); !valid || ref.TidWord>>11 != attackPetBand {
+						continue
+					}
+					pet.Summoned = false
+					pet.StateFlags &^= cosStateSummoned
+					dismissed = append(dismissed, pet)
 				}
 			}
 		}
@@ -244,7 +342,7 @@ func (rt *Runtime) applyInventoryMove(
 					Opcode: wire.OpItemMoveResponse,
 					Payload: wire.EncodeInventoryMoveResult(
 						request.SourceSlot,
-						request.DestSlot,
+						destSlot,
 						request.Quantity,
 						subMoves,
 					),
@@ -269,7 +367,41 @@ func (rt *Runtime) applyInventoryMove(
 	if len(endedActor) != 0 && rt.PushCharacterFrames != nil {
 		rt.PushCharacterFrames(divisionID, character.Name, endedActor)
 	}
+	// The cape dismissal publishes after the move's own commit, like the
+	// ended effects above: the owner hears the retirement behind the
+	// move answer, the neighbourhood only the despawn.
+	for _, pet := range dismissed {
+		despawn := wire.Frame{Opcode: wire.OpObjectDespawn, Payload: wire.ObjectDespawn{Gid: pet.GID}.Encode()}
+		result.Frames = append(result.Frames, rt.retireCosRuntime(divisionID, character, pet.GID)...)
+		result.Frames = append(result.Frames, cosRemovalNotice(pet.GID), despawn)
+		result.Frames = append(result.Frames, companionItemStateFrames(character, pet)...)
+		result.Broadcast = append(result.Broadcast, despawn)
+	}
 	return result
+}
+
+/*
+================
+groundDropBarred
+
+The two native ground-drop bars, read off the item's reference row:
+the COS-summoner family (TID 3/2) may never leave for the ground -
+monster capsules (TID3 2) are the one exemption, a capsule exists to
+be set down - and a row whose authored CanDrop bit is clear is kept;
+the quest items are the visible mass of the second bar. Either bar
+answers the indisposable refusal (01:38); the native routine checks
+the family first, then the bit. Trade goods (TID 3/3/8, CanDrop
+clear) are barred like the rest: they live in a transport's cargo
+and never enter the personal bag (costransfer.go, #3144), so no
+bag-held row needs a disposal exemption here.
+================
+*/
+func groundDropBarred(ref *enterworld.ItemRef) bool {
+	t := ref.TypeIDs
+	if t[0] == 3 && t[1] == 2 && t[2] != 2 {
+		return true
+	}
+	return !ref.CanDrop
 }
 
 /*
@@ -293,6 +425,34 @@ func (rt *Runtime) applyGroundDrop(
 		}
 
 		inv := bagOf(character)
+
+		// Port-only, not native (halloween.go): a sealed event helmet
+		// never leaves for the ground.
+		if row, present := inv.At(sourceSlot); present && rt.HalloweenHelmetSeal.Sealed(row.Codename) {
+			result = failureResult(wire.ErrCodeCannotBeDropped)
+			return false
+		}
+
+		// Port-only (forge.go, issue #1980): a bound forged item never
+		// leaves for the ground by a player's hand - the forge's own
+		// creation drop is the only bound drop there is.
+		if row, present := inv.At(sourceSlot); present && row.ForgeBound {
+			result = failureResult(wire.ErrCodeCannotBeDropped)
+			return false
+		}
+
+		// The native drop routine bars barred bag rows before anything
+		// moves, with the indisposable refusal (01:38). A worn row
+		// never reaches these gates: Drop answers it 01:6D below, in
+		// the native order (the equipment fault precedes the drop).
+		if refs := rt.deps.ItemReferences(); refs != nil && !inventory.IsEquipmentSlot(sourceSlot) {
+			if row, present := inv.At(sourceSlot); present {
+				if ref, ok := refs.ItemRefByCodename(row.Codename); ok && ref != nil && groundDropBarred(ref) {
+					result = failureResult(wire.ErrCodeCannotBeDropped)
+					return false
+				}
+			}
+		}
 
 		// The native type-7 wire has no quantity field: the whole row goes.
 		dropped, fault := inv.Drop(sourceSlot)

@@ -3,7 +3,7 @@
 
 bardaura_cut_test.go - a hit on the Bard ends its aura unless skc's keep holds
 
-CSkillManager_ProcessDamageEffects (5A160A..5A1691): skc word 2 is the keep
+In the reference server's damage-effect pass, skc word 2 is the keep
 chance; the caster's getv MUCR (+0x548) and getv DSER (+0x54C) modifiers
 add to it, and a masked hit ends the effect with 100 - keep. DSCR (+0x550)
 has no reader. The rolls come from the injected CombatRoll: the first roll
@@ -88,8 +88,8 @@ TestBardDanceKeepChance
 A dance reads getv DSER, never MUCR or DSCR. Screen Dance (setv DSCR) and
 Prism (setv MUCR) leave Dancing of Valor at keep 80, so a roll of 20 ends
 it. The Dancing Range passive's DSER 50 is the dance's area addend and, as
-5A162E reads the same key, a keep addend too: keep 130 is held at 100 and
-no hit ends the dance.
+the native damage pass reads the same key, a keep addend too: keep 130 is
+held at 100 and no hit ends the dance.
 ================
 */
 func TestBardDanceKeepChance(t *testing.T) {
@@ -137,5 +137,36 @@ func TestBardAuraIgnoresHitsOnMembers(t *testing.T) {
 	hitBard(rt, clock, mate, 0)
 	if !hasSkillEffect(rt, mate.Name, guardTambourID) {
 		t.Fatal("a hit on a member cut its copy of the aura")
+	}
+}
+
+/*
+================
+TestBardDanceIgnoresLinkedShares
+
+A Pain Quota (or fence) share lands on the dancing Bard as a deferred
+damage tick, not as a hit: with a masked attack and a roll that always
+cuts, the Bard takes the HP yet keeps dancing.
+================
+*/
+func TestBardDanceIgnoresLinkedShares(t *testing.T) {
+	rt, clock, c, _ := marchFixture(t, guardTambourID)
+	b := rivalBard(t, rt, c, danceOfValorID)
+	mustCast(t, rt, clock, c, guardTambourID)
+	bardTick(rt, clock, time.Millisecond)
+	mustCast(t, rt, clock, b, danceOfValorID)
+	hp := *b.CurrentHP
+
+	rt.CombatRoll = func() (uint32, error) { return 0, nil }
+	skill := enterworld.SkillRow{ID: 1, Attack: enterworld.SkillAttack{Flags: bardHitFlags}}
+	moves := []linkedMove{{gid: enterworld.ObjectIDForCharacter(b), amount: 5}}
+	rt.strikeLinkedShares(testDivision, 9001, deathKiller{}, skill, moves, clock.NowMs(), rt.tickDoors())
+	bardTick(rt, clock, time.Millisecond)
+	bardTick(rt, clock, time.Millisecond)
+	if *b.CurrentHP != hp-5 {
+		t.Fatalf("bard HP %d, want %d", *b.CurrentHP, hp-5)
+	}
+	if !hasSkillEffect(rt, b.Name, danceOfValorID) {
+		t.Fatal("a linked share cut the Bard's dance")
 	}
 }

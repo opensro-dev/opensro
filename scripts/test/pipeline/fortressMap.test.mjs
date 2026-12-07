@@ -94,7 +94,7 @@ test("structures carry their fields and upgrade targets until the first xxx", ()
 				110: 10000,
 				111: 1000
 			} ),
-			characterRow( 11, "STRUCTURE_T_02", { 57: 2, 89: 20527 } ),
+			characterRow( 11, "STRUCTURE_T_02", { 33: 40, 57: 2, 89: 20527 } ),
 			characterRow( 12, "MOB_NOT_A_STRUCTURE", {} )
 		],
 		[
@@ -111,6 +111,7 @@ test("structures carry their fields and upgrade targets until the first xxx", ()
 	assert.deepEqual( structures[10].upgrades, [ 11, 0 ] );
 	assert.equal( structures[11].upgrades, null, "a disabled row adds no targets" );
 	assert.equal( structures[11].skill, 20527 );
+	assert.deepEqual( [ structures[10].requiredLevel, structures[11].requiredLevel ], [ 0, 40 ] );
 	assert.deepEqual( fortressMapImageReferences( structures ), [
 		"icon/etc/strut_guard_tower.ddj",
 		"icon/etc/strut_guard_tower_d.ddj",

@@ -17,6 +17,7 @@ import type { Geometry } from "@/engine/contracts/geometry";
 import { finiteGeometryValues, finiteNumbers, geometryIndicesInRange, numbersWithin } from "./geometry-validation";
 import { PICK_BLOCK_INDICES } from "./picking";
 import { packGeometryVertices } from "./geometry-vertices";
+import { EFFECT_PROGRAM_PREFIX } from "@/engine/foundation/assets/effect-programs";
 // Frontend stage manifests intentionally retain the complete scripted route.
 // Constantinople reference measurement: 406 MiB scene, 731 MiB decode scratch.
 export const FRONTEND_SCENE_BYTES = 536870912;
@@ -26,7 +27,9 @@ export const WORLD_SCENE_BYTES = 201326592;
 // Reserve both maximum-size scene products plus their shared decoded texture
 // working set. The former 512 MiB total left only 128 MiB for textures at peak;
 // a measured native region crossing needs over 155 MiB without reducing quality.
-// Admission still enforces this aggregate bound, including retired products.
+// Admission treats the aggregate as a target, not a limit: past it, the
+// renderer sheds the displaced scenes farthest from the incoming one and
+// admits anyway, rather than failing the load.
 export const WORLD_RESIDENCY_BYTES = 671088640; // 2 * WORLD_SCENE_BYTES + 256 MiB
 export const WORLD_DECODE_BYTES = 536870912;
 /*
@@ -35,6 +38,9 @@ worldSceneBytes
 
 Validate before copying. Count owned arrays, selection scratch and retained
 interleaved vertices; caller-owned metadata is never retained by admission.
+A dungeon block light's optional quadratic attenuation term, when present,
+must be finite (absent reads as 0: a fallback for region JSON built before
+the field existed, not a native default).
 ================
 */
 export function worldSceneBytes( scene: WorldScene | null ): number {
@@ -68,6 +74,24 @@ export function worldSceneBytes( scene: WorldScene | null ): number {
 		(!scene.dungeonVisibility || scene.dungeonAmbient.length !== scene.dungeonVisibility.length ||
 			scene.dungeonAmbient.some( c => !Number.isInteger( c ) || c < 0 || c > 0xffffffff ))
 	) throw Error( "Invalid dungeon ambient" );
+	if (
+		scene.dungeonLights &&
+		(!scene.dungeonVisibility || scene.dungeonLights.length !== scene.dungeonVisibility.length ||
+			scene.dungeonLights.some( row =>
+				!Array.isArray( row ) || row.length > 1024 ||
+				row.some( light =>
+					typeof light?.name !== "string" ||
+					![ light.position, light.diffuse, light.ambient, light.specular ].every(
+						v => Array.isArray( v ) && v.length === 3 && v.every( Number.isFinite )
+					) ||
+					!Number.isFinite( light.range ) ||
+					!Array.isArray( light.attenuation ) || light.attenuation.length !== 2 ||
+					!Number.isFinite( light.attenuation[0] ) || !Number.isFinite( light.attenuation[1] ) ||
+					(light.attenuationQuadratic !== undefined &&
+						!Number.isFinite( light.attenuationQuadratic ))
+				)
+			))
+	) throw Error( "Invalid dungeon lights" );
 	if ( scene.scenery ) {
 		if ( !Array.isArray( scene.scenery ) || scene.scenery.length > 8192 ) {
 			throw Error( "Scenery emitter budget exceeded" );
@@ -76,11 +100,13 @@ export function worldSceneBytes( scene: WorldScene | null ): number {
 		const scenery: NonNullable<WorldScene["scenery"]> = scene.scenery;
 		for ( const e of scenery ) {
 			if (
-				!e.id || keys.has( e.id ) || !e.placement || !e.model.startsWith( "/assets/effects/programs.json#" ) ||
+				!e.id || keys.has( e.id ) || !e.placement || !e.model.startsWith( EFFECT_PROGRAM_PREFIX ) ||
 				e.basis.length !== 9 || !e.basis.every( Number.isFinite ) ||
 				!Object.values( e.pose ).every( Number.isFinite ) || typeof e.nightOnly !== "boolean" ||
 				!Number.isInteger( e.renderPriority ) || e.renderPriority < 0 || e.renderPriority > 255 ||
-				e.dungeonBlock !== undefined && (!Number.isInteger( e.dungeonBlock ) || e.dungeonBlock < 0)
+				e.dungeonBlock !== undefined && (!Number.isInteger( e.dungeonBlock ) || e.dungeonBlock < 0) ||
+				e.holder !== undefined &&
+					(e.holder.length !== 4 || !e.holder.every( Number.isFinite ) || e.holder[3]! < 0)
 			) throw Error( "Invalid scenery emitter" );
 			keys.add( e.id );
 		}
@@ -94,6 +120,7 @@ export function worldSceneBytes( scene: WorldScene | null ): number {
 	) + (scene.flareTextures ?? []).reduce( ( sum, p ) => sum + p.length * 2, 0 );
 	bytes += (scene.dungeonVisibility ?? []).reduce( ( n, row ) => n + row.length * 8 + 32, 0 );
 	bytes += (scene.dungeonAmbient?.length ?? 0) * 8;
+	bytes += (scene.dungeonLights ?? []).reduce( ( n, row ) => n + row.length * 128 + 32, 0 );
 	if ( Object.keys( scene.models ?? {} ).length > 64 ) throw new Error( "World animated model budget exceeded" );
 	for ( const model of Object.values( scene.models ?? {} ) ) {
 		bytes += characterBytes( model, [] ) + characterPoseBytes( model );
@@ -102,7 +129,10 @@ export function worldSceneBytes( scene: WorldScene | null ): number {
 	for ( const row of scene.soundTerrain ?? [] ) {
 		if (
 			!Number.isInteger( row.regionId ) || row.regionId < 0 || row.regionId > 65535 ||
-			!(row.types instanceof Uint8Array) || row.types.length !== 9216 || row.types.some( n => n > 13 )
+			!(row.types instanceof Uint8Array) ||
+			![ row.originX, row.originZ ].every( Number.isFinite ) ||
+			![ row.tilesX, row.tilesZ ].every( n => Number.isInteger( n ) && n >= 1 ) ||
+			row.types.length !== row.tilesX * row.tilesZ || row.types.some( n => n > 13 )
 		) throw Error( "Invalid sound terrain" );
 		bytes += row.types.byteLength + 32;
 	}
@@ -347,6 +377,7 @@ export function copyWorldScene( scene: WorldScene ): WorldScene {
 		scenery: scene.scenery ? structuredClone( scene.scenery ) : undefined,
 		soundTerrain: scene.soundTerrain?.map( row => ({ ...row, types: row.types.slice() }) ),
 		dungeonVisibility: scene.dungeonVisibility?.map( row => row.slice() ),
+		dungeonLights: scene.dungeonLights?.map( row => row.slice() ),
 		flareTextures: scene.flareTextures?.slice(),
 		models: scene.models ? structuredClone( scene.models ) : undefined,
 		environment: scene.environment ? structuredClone( scene.environment ) : undefined,
@@ -457,6 +488,15 @@ export function prepareWorldScene( scene: WorldScene ): PreparedWorldScene {
 			bones: g.bones ? mutable( g.bones ) : undefined,
 			// Terrain stitches its seams by rewriting positions (world.ts).
 			dynamicVertices: group.ranges !== undefined,
+			// World materials stay static: world.ts's material updates (its
+			// timelines, pulses and texture motions) go straight to the queue.
+			dynamicMaterial: undefined,
+			// World draws carry no equipment glow: one material a draw.
+			rowStates: undefined,
+			// Only the weather owner draws from the drop pool.
+			weather: undefined,
+			// World cloth keeps its CPU vertex stream (renderer/world/world.ts).
+			clothStream: undefined,
 			vertices: undefined as Float32Array | undefined
 		} satisfies Record<keyof Geometry, unknown>;
 		// Terrain is most of a scene's upload; packing it here keeps the
@@ -492,6 +532,7 @@ export function prepareWorldScene( scene: WorldScene ): PreparedWorldScene {
 			...scene,
 			dungeonVisibility: scene.dungeonVisibility?.map( row => row.slice() ),
 			dungeonAmbient: scene.dungeonAmbient?.slice(),
+			dungeonLights: scene.dungeonLights?.map( row => row.slice() ),
 			groups: packGroupStreams( groups )
 		},
 		bytes: bytes - dropped,

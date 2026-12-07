@@ -10,6 +10,11 @@ becomes the localized rows the original prints, in the original's order.
 ===========================================================================
 */
 import type { SkillTooltipRowView } from "./skill-tooltip-data";
+
+// odar's lane bits (see absorptionRows).
+const ODAR_PHYSICAL = 4;
+const ODAR_MAGICAL = 8;
+
 /*
 ================
 skillParameterFormatters
@@ -258,6 +263,7 @@ nativeParamBlock
 		0x024,
 		0x028,
 		0x02c,
+		0x030,
 		0x034,
 		0x038,
 		0x03c,
@@ -327,6 +333,7 @@ nativeParamBlock
 		0x1d0,
 		0x1d8,
 		0x1dc,
+		0x1e0,
 		0x1e4,
 		0x1e8,
 		0x1ec,
@@ -401,6 +408,33 @@ damagePairRows
 		if ( (values[1] ?? 0) > 0 ) {
 			rows.push( `${text( "UIIT_STT_MAG_DAMAGE" )} ${values[1]}${percent ? "%" : ""} ${suffix}` );
 		}
+		return rows;
+	}
+
+	/*
+================
+absorptionRows
+
+odar {kind, percent} is a lane mask and one percent, not a physical /
+magical pair: Guard Tambour is odar 4 n, Mana Tambour odar 8 n. Read as a
+pair it printed Guard Tambour Lv 2 as "Physical 4% / Magical 23%".
+
+Kind bits are physical 4 and magical 8, crossed with basic 1 and skill 2
+(the server's 0xAE..0xB1 writes, combat.IncomingReductionWrites). A kind
+naming only basic/skill (1..3) covers both lanes, as the server's odar
+parser fixes it up. Inferred like saps (0x7ff48f), the sibling bit-masked
+block: one line per lane bit, the percent at values[1].
+================
+	*/
+	function absorptionRows( values: number[] ): string[] {
+		let kind = values[0] ?? 0;
+		const value = values[1] ?? 0;
+		if ( value <= 0 ) return [];
+		if ( (kind & (ODAR_PHYSICAL | ODAR_MAGICAL)) === 0 ) kind |= ODAR_PHYSICAL | ODAR_MAGICAL;
+		const suffix = text( "PARAM_ABSORB" );
+		const rows: string[] = [];
+		if ( kind & ODAR_PHYSICAL ) rows.push( `${text( "UIIT_STT_PHY_DAMAGE" )} ${value}% ${suffix}` );
+		if ( kind & ODAR_MAGICAL ) rows.push( `${text( "UIIT_STT_MAG_DAMAGE" )} ${value}% ${suffix}` );
 		return rows;
 	}
 
@@ -545,8 +579,16 @@ projectedNativeRowsForBlock
 				return [ `${text( "UIIT_STT_DAMAGE" )} ${text( "UIIT_STT_EU_ABSOLUTE" )} ${v[0] ?? 0}` ];
 			case 0x010:
 				return [ `${text( "PARAM_KO" )} ${v[1] ?? 0}%(lv ${v[0] ?? 0})` ];
-			case 0x014:
-				return (v[0] ?? 100) !== 100 ? [ `${text( "PARAM_DA" )} ${(v[0] ?? 100) - 100}% ${increase}` ] : [];
+			case 0x014: {
+				if ( (v[0] ?? 100) === 100 ) return [];
+				let line = `${text( "PARAM_DA" )} ${(v[0] ?? 100) - 100}% ${increase}`;
+				// CSkillParameters_AppendLocalizedTooltip @0x7f9ffe..0x7fa034: a reqc
+				// block (+0x170) with a nonzero first value glues its note onto this
+				// row with no separator; it is unreachable when the row never prints.
+				const nst = nativeParamBlock( row, 0x170 );
+				if ( nst && (nst.values[0] ?? 0) !== 0 ) line += text( "PARAM_SKILL_ABILITY_NST" );
+				return [ line ];
+			}
 			case 0x018: {
 				const rows: string[] = [];
 				if ( (v[0] ?? 0) > 0 ) rows.push( amount( "PARAM_CRITICAL", v[0]! ) );
@@ -581,7 +623,7 @@ projectedNativeRowsForBlock
 			case 0x040:
 				return damagePairRows( v, "PARAM_DECREASE_RATIO", false );
 			case 0x044:
-				return damagePairRows( v, "PARAM_ABSORB", true );
+				return absorptionRows( v );
 			case 0x1a4:
 				return damagePairRows( v, "PARAM_INCREASE", true );
 			case 0x04c:
@@ -803,6 +845,23 @@ projectedNativeRowsForBlock
 				return (v[0] ?? 0) !== 0 ?
 					[ `${text( "PARAM_MP" )} ${v[0]}% ${text( "UIIT_STT_DAMAGE" )} ${text( "PARAM_ABSORB" )}` ] :
 					[];
+			// CSkillParameters_AppendLocalizedTooltip @0x7faa83..0x7fab03: hwir prints
+			// the berserk-gauge chance at values[0]. The native gate is
+			// cmp dword [ebx],0 / jbe skip (unsigned), so any nonzero
+			// value prints - a negative chance prints too, where a
+			// signed > 0 would drop the line (#2628).
+			case 0x1e0:
+				return (v[0] ?? 0) !== 0 ?
+					[ `${text( "UIIT_CTL_TC_ACQUISITION_WHAN" )} ${v[0]}% ${increase}` ] :
+					[];
+			// CSkillParameters_AppendLocalizedTooltip @0x7ff48f..0x7ff546: saps prints
+			// a resonance line per flag bit (4 physical, 8 magical) at values[1].
+			case 0x030: {
+				const rows: string[] = [];
+				if ( (v[0] ?? 0) & 4 ) rows.push( `${text( "PARAM_PSKILL_SYMPATHY" )} ${v[1] ?? 0}%` );
+				if ( (v[0] ?? 0) & 8 ) rows.push( `${text( "PARAM_MSKILL_SYMPATHY" )} ${v[1] ?? 0}%` );
+				return rows;
+			}
 			case 0x13c:
 				return [
 					`${text( "PARAM_HP" )} ${text( "UIIT_STT_EU_END_BUFF" )} ${text( "PARAM_TO_DECREASE_RATIO" )}`
@@ -899,17 +958,40 @@ projectedNativeRowsForBlock
 				if ( (v[1] ?? 0) > 0 ) rows.push( `${text( "PARAM_AGGRO" )} ${v[1]}% ${decrease}` );
 				return rows;
 			}
-			case 0x1a0:
-				return damagePairRows( v, "PARAM_ABSORB", true );
-			case 0x070:
-				return [ text( "UIIT_TOOLTIP_CURSING_STONE_01" ) ];
+			// CSkillParameters_AppendLocalizedTooltip @0x7ffe70..0x7fff2d: dmgt prints
+			// one absorb-rate line per nonzero value. The native tests are unsigned
+			// (jbe at 0x7ffe86, 0x7ffedb): any nonzero value prints.
+			case 0x1a0: {
+				const rows: string[] = [];
+				if ( (v[0] ?? 0) !== 0 ) rows.push( `${text( "UIIT_STT_EU_ABSORB_RATIO" )} ${v[0]}%` );
+				if ( (v[1] ?? 0) !== 0 ) rows.push( `${text( "UIIT_STT_EU_ABSORB_RATIO" )} ${v[1]}%` );
+				return rows;
+			}
+			// CSkillParameters_AppendLocalizedTooltip @0x803b5e..0x803c1d: stns prints
+			// _01 (the damage starts values[0]/1000 seconds after petrification) when a
+			// start delay is set, and then, independently, _02 every values[2]/1000
+			// seconds for values[1]%: the _01 path falls through (0x803bb5 -> 0x803bba)
+			// into the _02 test, so both print when all three values are set. The
+			// tests are unsigned (jbe): any nonzero value counts.
+			case 0x070: {
+				const rows: string[] = [];
+				if ( (v[0] ?? 0) !== 0 ) {
+					rows.push( format( text( "UIIT_TOOLTIP_CURSING_STONE_01" ), Math.floor( (v[0] ?? 0) / 1000 ) ) );
+				}
+				if ( (v[2] ?? 0) !== 0 && (v[1] ?? 0) !== 0 ) {
+					rows.push(
+						format( text( "UIIT_TOOLTIP_CURSING_STONE_02" ), Math.floor( (v[2] ?? 0) / 1000 ), v[1] ?? 0 )
+					);
+				}
+				return rows;
+			}
 			case 0x268:
 				return (v[1] ?? 0) !== 0 ? [ `${text( "UIIT_STT_MONSTER" )} ${text( "PARAM_MAX" )} ${v[1]}` ] : [];
 			case 0x26c:
 				return (v[0] ?? 0) !== 0 ?
 					[ `${text( "UIIT_STT_MONSTER" )} ${text( "PARAM_LV" )} ${text( "PARAM_MAX" )} ${v[0]}` ] :
 					[];
-			// sub_7f9bd0 @0x7ff386..0x7ff48b: both one-dword boosts use
+			// CSkillParameters_AppendLocalizedTooltip @0x7ff386..0x7ff48b: both one-dword boosts use
 			// "%s %d%% %s" with PARAM_INCREASE.
 			case 0x278:
 				return (v[0] ?? 0) !== 0 ? [ `${text( "PARAM_ALCU" )} ${v[0]}% ${increase}` ] : [];
@@ -933,7 +1015,7 @@ projectedNativeRowsForBlock
 	}
 
 	/**
-	 * The projection-backed portion of sub_7f9bd0's direct parameter formatter.
+	 * The projection-backed portion of CSkillParameters_AppendLocalizedTooltip's direct parameter formatter.
 	 * Values are decoded upstream from the complete Param2..Param50 stream; this
 	 * helper owns only the native row text/order. It is exported so CH/EU fixture
 	 * rows can pin exact output without constructing the helper-bubble chrome.
@@ -952,7 +1034,7 @@ CSkillData_BuildProjectedDirectParamRows
 		const includeAttack = options.includeAttack !== false;
 		const direct = row.directTooltipParams;
 
-		// sub_7f9bd0 is not numeric-offset ordered.  This list follows its exact
+		// CSkillParameters_AppendLocalizedTooltip is not numeric-offset ordered.  This list follows its exact
 		// control-flow order and the map implements native last-writer ownership
 		// when the source stream assigns the same CSkillData slot more than once.
 		const blocksByOffset = new Map<number, NativeParamBlock>();
@@ -975,6 +1057,7 @@ CSkillData_BuildProjectedDirectParamRows
 			0x1a4,
 			0x04c,
 			0x024,
+			0x1e0,
 			0x050,
 			0x058,
 			0x05c,
@@ -1027,6 +1110,7 @@ CSkillData_BuildProjectedDirectParamRows
 			0x244,
 			0x278,
 			0x27c,
+			0x030,
 			0x280,
 			0x284,
 			0x288,
@@ -1086,7 +1170,7 @@ CSkillData_BuildProjectedDirectParamRows
 	}
 
 	/**
-	 * Browser twin of sub_7f8720 + sub_803c40. The accumulator retains the last
+	 * Browser twin of CSkillData_AccumulateTooltipParams + CSkillData_FormatTooltipParams. The accumulator retains the last
 	 * block (and therefore the last chance/power/grade) while its byte-sized
 	 * application count adds each participating record's raw mc count, or one
 	 * when that record has no mc block.

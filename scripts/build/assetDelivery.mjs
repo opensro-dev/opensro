@@ -18,6 +18,8 @@ import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { decodeStoredMember, readPackPrefix, storedMemberBytes } from "./shared/packFormat.mjs";
 import { publishAssetPackManifest, validatePackedFontAtlases } from "./assetPackPublication.mjs";
+import { compareText } from "./shared/textOrder.mjs";
+import { packedJsonSource } from "./assetPacks.mjs";
 
 export const DELIVERY_VERSION = 2;
 const ANIMATION_CATALOG = /^\/assets\/world\/[^/]+\/animated-objects\.json(?:\.gz)?$/i;
@@ -54,10 +56,16 @@ export async function prepareAssetDelivery( index, root ) {
 	/*
 	================
 	memberBytes
+
+	A derived member (a .json.gz packed from its raw .json) is read from
+	the pack just built: a loose file at its path is a leftover of the
+	retired sidecar pass, swept only after the packs, and its bytes are
+	the old ones.
 	================
 	*/
 	async function memberBytes( entry ) {
-		const loose = await readFile( target( entry.path ) ).catch( error => {
+		const derived = packedJsonSource( entry.path ) !== entry.path;
+		const loose = derived ? null : await readFile( target( entry.path ) ).catch( error => {
 			if ( error.code !== "ENOENT" ) throw error;
 			return null;
 		} );
@@ -74,7 +82,7 @@ export async function prepareAssetDelivery( index, root ) {
 	}
 
 	const catalogs = index.assets.filter( entry => isAnimationCatalog( entry.path ) )
-		.sort( ( a, b ) => a.packPath.localeCompare( b.packPath ) || a.offset - b.offset );
+		.sort( ( a, b ) => compareText( a.packPath, b.packPath ) || a.offset - b.offset );
 	for ( const entry of catalogs ) {
 		const raw = await memberBytes( entry );
 		const document = JSON.parse( (entry.path.endsWith( ".gz" ) ? gunzipSync( raw ) : raw).toString( "utf8" ) );

@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"testing"
 
+	"opensro.online/server/internal/domain/charactervitals"
 	"opensro.online/server/internal/game/item/wire"
 )
 
@@ -32,10 +33,10 @@ func TestBuildLoginStatBlockPlacesStatsOnTheAppliedWords(t *testing.T) {
 		t.Fatalf("block = %d bytes, want 0x%02X", len(payload), wire.BaseStatsSize)
 	}
 	if got := binary.LittleEndian.Uint16(payload[0x20:]); got != 77 {
-		t.Fatalf("STR at +0x20 = %d, want 77 (the word sub_8629f0 applies)", got)
+		t.Fatalf("STR at +0x20 = %d, want 77 (the word client 8629F0 applies)", got)
 	}
 	if got := binary.LittleEndian.Uint16(payload[0x22:]); got != 88 {
-		t.Fatalf("INT at +0x22 = %d, want 88 (the word sub_862a00 applies)", got)
+		t.Fatalf("INT at +0x22 = %d, want 88 (the word client 862A00 applies)", got)
 	}
 	if got := binary.LittleEndian.Uint32(payload[0x00:]); got != 10 {
 		t.Fatalf("physical attack minimum at +0x00 = %d, want the derived display field", got)
@@ -76,12 +77,12 @@ func TestBuildLoginStatBlockFallbacks(t *testing.T) {
 func TestBuildLoginStatBlockClampsToTheWord(t *testing.T) {
 	payload := BuildLoginStatBlock(&Character{
 		Name:      "overflow",
-		Strength:  i64(StatWordMax + 500),
+		Strength:  i64(charactervitals.StatWordMax + 500),
 		Intellect: i64(-5),
 	}, wire.BaseStats{})
 
-	if got := binary.LittleEndian.Uint16(payload[0x20:]); got != uint16(StatWordMax) {
-		t.Fatalf("STR = %d, want it clamped at %d", got, StatWordMax)
+	if got := binary.LittleEndian.Uint16(payload[0x20:]); got != uint16(charactervitals.StatWordMax) {
+		t.Fatalf("STR = %d, want it clamped at %d", got, charactervitals.StatWordMax)
 	}
 	// A negative persisted stat reads as the creation base via the shared
 	// reader, so it never encodes as a wrapped word.

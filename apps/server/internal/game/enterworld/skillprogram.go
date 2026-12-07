@@ -2,6 +2,11 @@ package enterworld
 
 import "fmt"
 
+// tagProgramIgnoredOneWord is the later client's tmc (0x746D63). No v1.150
+// row authors it; the Magic POP summon flowers do, and nothing in the port
+// gives its one word a meaning. Port-only, not native.
+const tagProgramIgnoredOneWord = 0x746d63
+
 // SkillInstruction is one completely decoded native parameter block. Arguments
 // preserve the original 32-bit words, including signed values' bit patterns.
 type SkillInstruction struct {
@@ -35,7 +40,7 @@ func CompileSkillProgram(fields []string) (SkillProgram, error) {
 			col++
 			continue
 		}
-		arity, known := spawnParamSpec(uint32(n))
+		arity, known := programParamSpec(uint32(n))
 		if !known {
 			return SkillProgram{}, fmt.Errorf("skill program: unknown instruction %x at %d", n, col)
 		}
@@ -57,4 +62,32 @@ func CompileSkillProgram(fields []string) (SkillProgram, error) {
 		col += 1 + arity
 	}
 	return p, nil
+}
+
+/*
+================
+programParamSpec
+
+The server's parameter strides: the v1.150 client's table
+(spawnParamSpec, pinned against the client) plus the later tags a
+staged row carries. msid (one word) has no v1.150 row; the Devil's
+Spirit's Monster Defence Ignore rows author it (SRO_NASRUN), and the
+v1.188 server's parameter index keeps its one word at +0x4C4. mom (four
+words) is the Roc's hour-mark enrage (MSKILL_RM_ROC_ATTACK10, staged by
+the Roc import); the v1.188 index keeps a pointer to its four words.
+================
+*/
+func programParamSpec(tag uint32) (int, bool) {
+	switch tag {
+	case tagTimedIgnoreDefense:
+		return 1, true
+	case TagMonsterStacking:
+		return 4, true
+	case tagProgramIgnoredOneWord:
+		// tmc (0x746D63) is a later-client tag (the Magic POP summon
+		// flowers). Its meaning is unknown; the staged rows accept its one
+		// word and the compiler ignores it. Port-only, not native.
+		return 1, true
+	}
+	return spawnParamSpec(tag)
 }

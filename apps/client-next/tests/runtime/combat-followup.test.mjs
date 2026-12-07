@@ -9,17 +9,20 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
+import { createShownGameplay } from "../helpers/shown-gameplay.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
 import { characterMaterialVariants } from "../../../../scripts/build/char/materialVariants.mjs";
-import { convertedTexturePath } from "../../../../scripts/build/shared/jmxAssetIO.mjs";
-import { dataExtractedRoot } from "../../../../scripts/build/world/paths.mjs";
-import path from "node:path";
+import { dataAssetExists } from "../../../../scripts/build/shared/jmxAssetIO.mjs";
+import { buildGameTree } from "../../../../scripts/lib/gameTree.mjs";
 import { joinedNpcManifest } from "../../../../scripts/build/shared/npcManifest.mjs";
+import {
+	publishedAssetExistsSync,
+	readPublishedAssetBytesSync,
+	readPublishedAssetJsonSync
+} from "../../../../scripts/lib/publishedAsset.mjs";
 async function load( path ) {
 	return import( sourceFileUrl( "src/engine/" + path ).href );
 }
@@ -78,27 +81,26 @@ test("native grade chooses material slots independently of motion and enlargemen
 	}
 	assert.equal( monsterMaterialSlot( 1, 0x10c6, 4 ), 0 );
 	const p = "res/mob/china/chakji.bsr",
-		sets = characterMaterialVariants( readFileSync( path.join( dataExtractedRoot, p ) ), p );
+		sets = characterMaterialVariants( buildGameTree().read( `Data/${p}` ), p );
 	assert.deepEqual( [ ...sets.keys() ], [ 0, 1, 2 ] );
 	assert.match( sets.get( 2 ), /chakji_champ\.bmt$/ );
-	assert.match( convertedTexturePath( "prim/mtrl/mob/oasis/redeyeghost_champ.ddj" ), /redeyeghost_champ\.ddj\.png$/ );
-	assert.ok( existsSync( convertedTexturePath( "prim/mtrl/mob/oasis/redeyeghost_champ.ddj" ) ) );
+	assert.ok( dataAssetExists( "prim/mtrl/mob/oasis/redeyeghost_champ.ddj" ) );
 });
 test("published champion GLB changes material images while retaining identical animations and geometry", () => {
 	const m = joinedNpcManifest(
-		JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/npc/manifest.json", "utf8" ) )
+		readPublishedAssetJsonSync( "/assets/npc/manifest.json" )
 	);
 	const row = m.models.MOB_CH_CHAKJI;
 	assert.equal( row.materialKind, 0 );
 	const json = p => {
-		const b = readFileSync( CLIENT_PUBLIC_ROOT + p );
+		const b = readPublishedAssetBytesSync( p );
 		return JSON.parse( b.subarray( 20, 20 + b.readUInt32LE( 12 ) ) );
 	};
 	const normal = json( row.glb ), champion = json( row.materialVariants[2] );
 	assert.deepEqual( normal.animations, champion.animations );
 	assert.deepEqual( normal.meshes, champion.meshes );
 	const imageBytes = ( p, j ) => {
-		const b = readFileSync( CLIENT_PUBLIC_ROOT + p ), start = 28 + b.readUInt32LE( 12 );
+		const b = readPublishedAssetBytesSync( p ), start = 28 + b.readUInt32LE( 12 );
 		return j.images.map( i => {
 			const v = j.bufferViews[i.bufferView];
 			return b.subarray( start + (v.byteOffset ?? 0), start + (v.byteOffset ?? 0) + v.byteLength );
@@ -107,7 +109,7 @@ test("published champion GLB changes material images while retaining identical a
 	assert.notDeepEqual( imageBytes( row.glb, normal ), imageBytes( row.materialVariants[2], champion ) );
 	for ( const r of Object.values( m.models ) ) {
 		for ( const file of Object.values( r.materialVariants ?? {} ) ) {
-			assert.ok( existsSync( CLIENT_PUBLIC_ROOT + file ), file );
+			assert.ok( publishedAssetExistsSync( file ), file );
 		}
 	}
 });
@@ -312,7 +314,7 @@ test("local entry effects cross the entity lifecycle once and preserve remaining
 	const { effectRemainingMs } = await load( "foundation/gameplay/attached-effects.ts" );
 	const core = createWorldCore( () => {} ),
 		base = {
-			protocolVersion: 2,
+			protocolVersion: 3,
 			nativeResult: 1,
 			refObjSnapshot: [],
 			character: { name: "fixture", skills: [] },
@@ -331,11 +333,14 @@ test("local entry effects cross the entity lifecycle once and preserve remaining
 				spawnSkills: [ { id: 7, token: 99, remaining: 4000, status: 1 } ]
 			}
 		};
+	const { mergeGameplaySnapshots } = await load( "foundation/gameplay/gameplay-snapshot.ts" );
+	// The state shown after each batch: a publication names only what changed.
+	const shown = createShownGameplay( mergeGameplaySnapshots );
 	const drain = () => {
 		core.step( 0, false );
 		const b = core.take();
 		if ( b ) core.ack( b.sequence );
-		return b?.events.findLast( e => e.kind === "gameplay" )?.state;
+		return shown( b?.events );
 	};
 	core.bootstrap( base );
 	drain();

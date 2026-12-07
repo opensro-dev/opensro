@@ -3,17 +3,16 @@
 
 characterInfo.mjs - #section characterInfo parsing and RefObj inheritance
 
-Native sub_920020 #section characterInfo. This is one record, not separate
-sound and mount catalogs: sub_856480 binds it at CICharactor+0x710;
+Native CSkillEffectManager_LoadSkillEffectTextData #section characterInfo. This is one record, not separate
+sound and mount catalogs: CICharactor_AttachVisualModel binds it at CICharactor+0x710;
 ResourceTypeName feeds the sound callbacks, Ride Type lands at +0x18,
-the optional second BSR lands at +0x24 for sub_861b00's CICRide branch,
-and column 5 lands at +0x28 for sub_8e64f0's death model swap.
+the optional second BSR lands at +0x24 for CICMonster_DeserializeSpawnPacket's CICRide branch,
+and column 5 lands at +0x28 for CICharactor_Action_KnockdownDie's death model swap.
 
 ===========================================================================
 */
 
-import fs from "node:fs";
-import path from "node:path";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { normalizeAssetPath } from "./assetPaths.mjs";
 import { splitTextDataRow } from "./textDataIo.mjs";
 
@@ -21,7 +20,7 @@ import { splitTextDataRow } from "./textDataIo.mjs";
 ================
 expandCharacterInfoCodenames
 
-Mirror SkillEffectCharacterInfo_ParseRow (sub_91b830): a characterInfo key
+Mirror SkillEffectCharacterInfo_ParseRow (CharacterInfo_ParseAndRegisterRow): a characterInfo key
 whose final seven characters are NNN~NNN denotes an inclusive family. The
 native loader registers one action-effect context for every expanded RefObj
 name. Keep this expansion at the data boundary; consumers must never need to
@@ -105,11 +104,12 @@ Parse #section characterInfo from skilleffect.txt into a Map<codename, record>,
 expanding NNN~NNN families and rejecting duplicate codenames.
 ================
 */
-export function loadCharacterInfo( textdataDir ) {
+export function loadCharacterInfo( folder = TEXTDATA_FOLDER ) {
 	const records = new Map();
 	const sourceLines = new Map();
-	const text = fs
-		.readFileSync( path.join( textdataDir, "skilleffect.txt" ), "utf16le" )
+	const text = buildGameTree()
+		.read( `${folder}/skilleffect.txt` )
+		.toString( "utf16le" )
 		.replace( /^\uFEFF/, "" );
 	let inCharacterInfo = false;
 	for ( const [lineIndex, line] of text.split( /\r?\n/ ).entries() ) {

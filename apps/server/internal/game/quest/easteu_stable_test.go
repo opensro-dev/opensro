@@ -5,8 +5,9 @@ easteu_stable_test.go - the Sunset Witch's stable and Uvetino's holy water
 
 Exercise the compiled QNO_EU_EASTEU_1 -> _2 -> _3 chain: holy water used by
 the stable purifies it for ten seconds and yields a Stable Filth on a roll
-(8AA700 / 8AA630), the Witch asks for holy water while none is held
-(8AA0C0), and Uvetino gives ten a day once his own order is done (8AB070).
+(the server's holy-water use and purify timer), the Witch asks for holy
+water while none is held (her talk handler), and Uvetino gives ten a day
+once his own order is done (QNO_EU_EASTEU_3's talk handler).
 
 ===========================================================================
 */
@@ -17,9 +18,10 @@ import (
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/calendar"
 	"opensro.online/server/internal/game/world/simulation"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -62,7 +64,7 @@ way refuses another, and five Filths refuse the water (_11).
 ================
 */
 func TestHolyWaterPurifiesTheStable(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt, c, _, _ := stableFixture(t)
 	away := stablePoint()
 	away.X += stableRadius + 1
@@ -98,6 +100,75 @@ func TestHolyWaterPurifiesTheStable(t *testing.T) {
 
 /*
 ================
+purifyOnce
+
+One full purification at the stable on a roll of draw; the Filths held
+after it.
+================
+*/
+func purifyOnce(t *testing.T, rt *Runtime, c *enterworld.Character, draw uint32, startMs int64) int {
+	t.Helper()
+	rt.CaptureRoll = func() (uint32, error) { return draw, nil }
+	if _, admitted := rt.BeginItemUse(c, holyWater, stablePoint(), startMs); !admitted {
+		t.Fatal("holy water refused by the stable")
+	}
+	for second := int64(1); second <= stablePurifySeconds; second++ {
+		rt.AdvanceItemUse(c, startMs+second*questSecondMs)
+	}
+	return int(captureItemCount(c, stableFilth))
+}
+
+/*
+================
+TestStablePurifyChanceIsTunable
+
+SRO_STABLE_PURIFY_CHANCE (port-only, #3714) moves the roll the timer
+grants on: unset is the native 50, so 51 fails; at 80 a roll of 80 pays
+and 81 does not. The value is read when a purification starts.
+================
+*/
+func TestStablePurifyChanceIsTunable(t *testing.T) {
+	clientdata.RequireGameData(t)
+	for _, tc := range []struct {
+		env        string
+		draw       uint32
+		wantFilths int
+	}{
+		{"", 50, 1},
+		{"", 51, 0},
+		{"80", 80, 1},
+		{"80", 81, 0},
+		{"100", 100, 1},
+	} {
+		settings, err := tunables.Parse(func(name string) string {
+			if name == "SRO_STABLE_PURIFY_CHANCE" {
+				return tc.env
+			}
+			return ""
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		restore := tunables.Swap(settings)
+		rt, c, _, _ := stableFixture(t)
+		got := purifyOnce(t, rt, c, tc.draw, 0)
+		restore()
+		if got != tc.wantFilths {
+			t.Fatalf("chance %q, roll %d: %d Filths, want %d", tc.env, tc.draw, got, tc.wantFilths)
+		}
+	}
+	if _, err := tunables.Parse(func(name string) string {
+		if name == "SRO_STABLE_PURIFY_CHANCE" {
+			return "101"
+		}
+		return ""
+	}); err == nil {
+		t.Fatal("a chance above 100 was accepted")
+	}
+}
+
+/*
+================
 TestUvetinoGivesHolyWaterOnceADay
 
 The Witch asks for holy water (_04) until some is held (_05). Uvetino's
@@ -107,7 +178,7 @@ once it is done he answers _11 while water is held, then grants ten more
 ================
 */
 func TestUvetinoGivesHolyWaterOnceADay(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt, c, def, day := stableFixture(t)
 	if row, _ := npcRow(rt, c, def.Codename, def.EndNpcCodename); row.PromptSymbol != "SN_TALK_QNO_EU_EASTEU_1_04" {
 		t.Fatalf("the Witch without holy water answered %s", row.PromptSymbol)

@@ -8,6 +8,7 @@ survive frame publication, and retirement can borrow their current actors.
 
 ===========================================================================
 */
+import { actorClock, createRepublisher, type FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import type { CharacterActor } from "@/engine/contracts/character";
 import type { EntityState, WorldEvent } from "@/engine/contracts/world";
 import type { GameplayState } from "@/engine/contracts/gameplay";
@@ -21,15 +22,19 @@ import {
 	type LocomotionBlend
 } from "@/engine/foundation/animation/locomotion-blend";
 import { movementGait } from "@/engine/foundation/gameplay/native-movement";
+import { auxiliaryLocomotion, castAnimating } from "@/engine/foundation/animation/auxiliary-motion";
 import { animationActivation, type AnimationActivation } from "@/engine/foundation/animation/animation-activation";
+import { NO_CLOCK_END } from "@/engine/foundation/animation/gpu-pose-layers";
 import { createModifierDelta } from "@/engine/foundation/rendering/modifier-delta";
 import { createAnimationDispatch } from "@/engine/foundation/animation/animation-dispatch";
 import {
 	createModelAnimation,
+	modelAnimationBindings,
+	modelModifierSets,
 	type ModelAnimationBinding,
 	type ModifierSelector
 } from "@/engine/foundation/animation/model-animation";
-import type { AnimationParticleSet } from "@/engine/foundation/animation/animation-emission";
+import { modelAnimationParticles, type AnimationParticleSet } from "@/engine/foundation/animation/animation-emission";
 import type { ModelParticle } from "@/engine/foundation/animation/model-particles";
 import { modelAmbientParticles } from "@/engine/foundation/animation/model-emission";
 import type {
@@ -39,7 +44,9 @@ import type {
 	SecondaryModel,
 	ItemPresentation
 } from "./internal/presentation-contract";
+import { compoundPart } from "@/engine/foundation/rendering/compound-part";
 import { STALL_TITLE_MODE } from "@/engine/foundation/gameplay/interaction-approach";
+import { effectProgramModel } from "@/engine/foundation/assets/effect-programs";
 
 // The ride transform modes 8602C0 reads from ride+0x29D (EffectSyntax_RotationType
 // table CCDB10: none = 0, RT_FIXED = 1, RT_DUMMY = 2).
@@ -47,6 +54,103 @@ const RIDER_ON_SADDLE = 0;
 const RIDE_COPIES_RIDER = 2;
 const CHINESE_BOOTH = "res/item/china/item/cj_store.bsr";
 const EUROPEAN_BOOTH = "res/item/europe/item/euro_streetstall01.bsr";
+
+/*
+================
+AuxiliaryChild
+
+One auxiliary handle's actor id, locomotion and its own animation clocks.
+================
+*/
+interface AuxiliaryChild {
+	gid: number;
+	model: string;
+	motion: LocomotionBlend;
+	readonly delta: ReturnType<typeof createModifierDelta>;
+	readonly dispatch: ReturnType<typeof createAnimationDispatch>;
+	readonly selection: ReturnType<typeof createModelAnimation>;
+	// The published actor, kept while what it was built from holds; only
+	// its clocks move (publishChild).
+	kept?: { actor: CharacterActor; pose: CharacterActor["pose"]; tint: unknown; bone: string; clip: string; };
+}
+
+/*
+================
+publishChild
+
+The auxiliary child's actor this frame. Its fields come from the owner's
+pose and tint, the entry's bone and model, and the child's clip
+(compoundPart); while those hold, the actor published last frame is
+published again, and its time, layers and model animation travel in the
+frame's clock table (actor-clock.ts), so the renderer copies only its
+clocks. An owner that stands still is republished as the same object, so
+its pose and tint keep their identity.
+================
+*/
+function publishChild(
+	child: AuxiliaryChild,
+	part: { owner: CharacterActor; ownerGid: number; bone: string; seconds: number; },
+	clock: { layers: CharacterActor["layers"]; modelAnimation: CharacterActor["modelAnimation"]; },
+	clocks: FrameClocks
+): CharacterActor {
+	const { owner, ownerGid, bone, seconds } = part, clip = child.motion.clip, held = child.kept;
+	const time = seconds - child.motion.started;
+	const reusable = held !== undefined && held.pose === owner.pose && held.tint === owner.materialTint &&
+		held.bone === bone && held.clip === clip && held.actor.model === child.model;
+	if ( !reusable ) {
+		const actor = Object.freeze( {
+			...compoundPart( owner, ownerGid, bone ),
+			shadowAttachment: true,
+			gid: child.gid,
+			model: child.model,
+			clip,
+			time,
+			layers: clock.layers
+		} );
+		child.kept = { actor, pose: owner.pose, tint: owner.materialTint, bone, clip };
+	}
+	const actor = child.kept!.actor;
+	// A child without its own animation has no model animation field at all.
+	const { modelAnimation } = clock;
+	clocks.set(
+		actor,
+		modelAnimation ? { time, layers: clock.layers, modelAnimation } : { time, layers: clock.layers }
+	);
+	return actor;
+}
+
+/*
+================
+AuxiliaryAnimation
+================
+*/
+interface AuxiliaryAnimation {
+	readonly sets: readonly AnimationParticleSet[];
+	readonly paths: readonly string[];
+	readonly bindings: readonly ModelAnimationBinding[];
+	readonly selectors: readonly ModifierSelector[];
+}
+
+/*
+================
+auxiliaryAnimation
+
+An auxiliary resource's animation-keyed particle sets, the clips its
+states bind and the programs they need, as admitSecondaryModel reads
+them for booths.
+================
+*/
+function auxiliaryAnimation(
+	entry: { particleModifiers?: unknown; animationBindings?: unknown; modifierSets?: unknown; }
+): AuxiliaryAnimation {
+	const sets = modelAnimationParticles( entry.particleModifiers );
+	return {
+		sets,
+		paths: [ ...new Set( sets.flatMap( set => set.particles.map( p => effectProgramModel( p.effectPath ) ) ) ) ],
+		bindings: modelAnimationBindings( entry.animationBindings ),
+		selectors: modelModifierSets( entry.modifierSets )
+	};
+}
 
 /*
 ================
@@ -59,6 +163,10 @@ interface BoothFrame {
 	readonly next: Map<number, CharacterActor>;
 	readonly animationHolders: { actor: CharacterActor; sets: readonly AnimationParticleSet[]; }[];
 	readonly particleHolders: { actor: CharacterActor; particles: readonly ModelParticle[]; }[];
+	// The frame's clock table (actor-clock.ts): a held booth is republished
+	// through it. Absent in direct test drives, which read the copies'
+	// own fields as before.
+	readonly clocks?: FrameClocks;
 }
 
 /*
@@ -106,10 +214,16 @@ interface AuxiliaryFrame {
 	readonly entities: readonly EntityState[];
 	readonly seconds: number;
 	readonly next: Map<number, CharacterActor>;
+	readonly clocks: FrameClocks;
 	readonly gameplay: GameplayState | null;
 	readonly localMover: ( gid: number ) => boolean;
-	readonly castByActor: ReadonlyMap<number, unknown>;
+	// The owner's cast and its playing action layers: the wing stands only
+	// while castAnimating holds, not for mere membership in gameplay.casts,
+	// which outlives the animation.
+	readonly castByActor: ReadonlyMap<number, { readonly cancelledAtMs?: number; }>;
+	readonly actionLayersByActor: ReadonlyMap<number, readonly unknown[]>;
 	readonly particleHolders: { actor: CharacterActor; particles: readonly ModelParticle[]; }[];
+	readonly animationHolders: { actor: CharacterActor; sets: readonly AnimationParticleSet[]; }[];
 }
 
 /*
@@ -120,7 +234,7 @@ AuxiliaryBindings
 interface AuxiliaryBindings {
 	readonly resourceFor: ( entity: EntityState ) => Resource | undefined;
 	readonly dress: DressCatalog;
-	readonly resources: { ready( path: string ): boolean; };
+	readonly resources: { ready( path: string ): boolean; duration( path: string, clip: string ): number; };
 	readonly ridesByRider: ReadonlyMap<string, LinkedRide>;
 	readonly riderModes: ReadonlyMap<string, number>;
 	readonly committedAuxiliary: Map<number, readonly Auxiliary[]>;
@@ -132,6 +246,8 @@ StageFrame
 ================
 */
 interface StageFrame {
+	readonly arenaLoot?: readonly EntityState[];
+	readonly particleHolders?: { actor: CharacterActor; particles: readonly ModelParticle[]; }[];
 	readonly orbActors: readonly CharacterActor[];
 	readonly effectActors: readonly CharacterActor[];
 	readonly next: Map<number, CharacterActor>;
@@ -139,6 +255,8 @@ interface StageFrame {
 	readonly animationHolders: { actor: CharacterActor; sets: readonly AnimationParticleSet[]; }[];
 	// The local player's pose: past the actor room the nearest effects draw.
 	readonly player: { readonly regionId: number; readonly x: number; readonly z: number; } | undefined;
+	// The frame's clock table (actor-clock.ts), as in BoothFrame.
+	readonly clocks?: FrameClocks;
 }
 
 /*
@@ -147,7 +265,7 @@ StageBindings
 ================
 */
 interface StageBindings {
-	readonly renderer: Pick<Renderer, "setCharacterAssembly" | "sharedActorRoom">;
+	readonly renderer: Pick<Renderer, "setCharacterAssembly">;
 	readonly resources: { duration( path: string, clip: string ): number; };
 	readonly effects: {
 		animationModel( path: string ): {
@@ -169,7 +287,8 @@ createAuxiliaryPresentation
 */
 export function createAuxiliaryPresentation( allocateActor: () => number ) {
 	// The previous frame's effect actors' squared distances to the player,
-	// ascending, while the shared actor room is on (presentStages).
+	// ascending, for the shared actor room (presentStages); undefined with
+	// no local player.
 	let effectDistances: number[] | undefined;
 	const booths = new Map<number, {
 		gid: number;
@@ -179,6 +298,18 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 		delta: ReturnType<typeof createModifierDelta>;
 		dispatch: ReturnType<typeof createAnimationDispatch>;
 		selection: ReturnType<typeof createModelAnimation>;
+		// The published booth actor kept while the owner pose's values,
+		// the start and the clip hold; only its clocks move (actor-clock.ts).
+		kept?: {
+			actor: CharacterActor;
+			regionId: number;
+			x: number;
+			y: number;
+			z: number;
+			yaw: number;
+			started: number;
+			clip: string;
+		};
 	}>();
 	const stageAnimations = new Map<
 		number,
@@ -193,12 +324,17 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 	>();
 	const hwanHairActors = new Map<number, { gid: number; started: number; }>();
 	const linkedRides = new Map<number, number>();
+	// This presenter's held copies (a rider on its saddle): the same copy
+	// again while the mount holds (actor-clock.ts createRepublisher).
+	const republish = createRepublisher();
 	const auxiliaryActors = new Map<
 		number,
-		Map<number, { gid: number; model: string; motion: LocomotionBlend; }>
+		Map<number, AuxiliaryChild>
 	>();
 	// Each published auxiliary entry's ambient set, read once per entry.
 	const auxiliaryParticles = new WeakMap<object, readonly ModelParticle[]>();
+	// Each published auxiliary entry's animation-keyed sets, read once per entry.
+	const auxiliaryAnimations = new WeakMap<object, AuxiliaryAnimation>();
 	return {
 		linkedRides,
 		auxiliaryActors,
@@ -231,7 +367,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 		================
 		*/
 		presentBooths( frame: BoothFrame, bindings: BoothBindings ) {
-			const { entities, seconds, next, animationHolders, particleHolders } = frame;
+			const { entities, seconds, next, animationHolders, particleHolders, clocks } = frame;
 			const { boothModels, items, resources, renderer } = bindings;
 			const alive = new Set<number>();
 			for ( const entity of entities ) {
@@ -260,9 +396,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 				const paths = [
 					resource.glb,
 					...(resource.animationParticlePaths ?? []),
-					...(resource.ambientParticles ?? []).map( particle =>
-						"/assets/effects/programs.json#" + encodeURIComponent( particle.effectPath )
-					)
+					...(resource.ambientParticles ?? []).map( particle => effectProgramModel( particle.effectPath ) )
 				];
 				// Start only after the model and particle programs are resident, so
 				// admission cannot consume a time-zero animation modifier key.
@@ -280,7 +414,16 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 						loop: true,
 						weight: 1,
 						lane: "timed",
-						activation: state.activation
+						activation: state.activation,
+						// The stand loop runs on the render clock (LayerClock).
+						clock: {
+							at: seconds,
+							time: seconds - state.started,
+							rate: 1,
+							weight: 1,
+							weightRate: 0,
+							end: NO_CLOCK_END
+						}
 					} ] :
 					[];
 				const dispatch = state.dispatch.step(
@@ -292,25 +435,65 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 				);
 				const model = `booth:${state.gid}:${resource.glb}`;
 				renderer.setCharacterAssembly( model, resource.glb, [] );
+				const modelAnimation = state.selection.step(
+					dispatch,
+					resource.modifierBindings ?? [],
+					resource.modifierSelectors ?? []
+				);
 				// 86AB90 copies the body's complete geometry matrix. Root attachment
 				// retains its scale; the renderer also inherits current body alpha.
-				const actor: CharacterActor = {
-					gid: state.gid,
-					model,
-					pose: owner.pose,
-					clip,
-					time: seconds - state.started,
-					loop: true,
-					layers,
-					scale: 1,
-					pickable: false,
-					attachment: { gid: entity.gid, bone: "", root: true, offset: [ 0, 0, 0 ] },
-					modelAnimation: state.selection.step(
-						dispatch,
-						resource.modifierBindings ?? [],
-						resource.modifierSelectors ?? []
-					)
-				};
+				let actor: CharacterActor;
+				if ( !clocks ) {
+					actor = {
+						gid: state.gid,
+						model,
+						pose: owner.pose,
+						clip,
+						time: seconds - state.started,
+						loop: true,
+						layers,
+						scale: 1,
+						pickable: false,
+						attachment: { gid: entity.gid, bone: "", root: true, offset: [ 0, 0, 0 ] },
+						modelAnimation
+					};
+				} else {
+					// While the owner pose's values, the start and the clip
+					// hold, only the booth's clocks move: the kept actor is
+					// published again, its clock in the frame's table.
+					const pose = owner.pose,
+						held = state.kept,
+						reusable = held !== undefined &&
+							held.regionId === pose.regionId && held.x === pose.x &&
+							held.y === pose.y && held.z === pose.z && held.yaw === pose.yaw &&
+							held.started === state.started && held.clip === clip;
+					const built: CharacterActor = {
+						gid: state.gid,
+						model,
+						pose,
+						clip,
+						time: 0,
+						loop: true,
+						layers,
+						scale: 1,
+						pickable: false,
+						attachment: { gid: entity.gid, bone: "", root: true, offset: [ 0, 0, 0 ] },
+						modelAnimation
+					};
+					const kept = reusable && held ? held : {
+						regionId: pose.regionId,
+						x: pose.x,
+						y: pose.y,
+						z: pose.z,
+						yaw: pose.yaw,
+						started: state.started,
+						clip,
+						actor: Object.freeze( built )
+					};
+					if ( !reusable ) state.kept = kept;
+					clocks.set( kept.actor, { time: seconds - state.started, layers, modelAnimation } );
+					actor = kept.actor;
+				}
 				next.set( actor.gid, actor );
 				if ( resource.ambientParticles?.length ) {
 					particleHolders.push( { actor, particles: resource.ambientParticles } );
@@ -330,15 +513,29 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 		================
 		*/
 		presentStages( frame: StageFrame, bindings: StageBindings ) {
-			const { orbActors, effectActors, next, seconds, animationHolders, player } = frame;
+			const { orbActors, effectActors, next, seconds, animationHolders, player, clocks } = frame;
 			const { renderer, resources, effects, probe } = bindings;
-			// The Experimental shared actor room: next frame's selection ranks
-			// these effects with the characters (character-selection.ts).
-			effectDistances = renderer.sharedActorRoom?.() === true && player ?
+			// Port-only, not native (owner 2026-11-21: the default, no row): the
+			// shared actor room; next frame's selection ranks these effects with
+			// the characters (character-selection.ts).
+			effectDistances = player ?
 				effectActors.map( actor => effectDistanceSq( actor.pose, player ) ).filter( Number.isFinite )
 					.sort( ( a, b ) => a - b ) :
 				undefined;
 			const stageAlive = new Set<number>();
+			// Port-only arena: accumulated loot must not consume every combat-effect slot.
+			const needed = next.size + orbActors.length + effectActors.length - CHARACTER_ACTORS;
+			if ( needed > 0 && player && frame.arenaLoot?.length ) {
+				const loot = frame.arenaLoot.filter( entity => next.has( entity.gid ) ).sort( ( a, b ) =>
+					effectDistanceSq( b, player ) - effectDistanceSq( a, player ) || b.gid - a.gid
+				);
+				for ( let i = 0; i < Math.min( needed, loot.length ); i++ ) next.delete( loot[i]!.gid );
+				for ( const holders of [ animationHolders, frame.particleHolders ?? [] ] ) {
+					for ( let i = holders.length - 1; i >= 0; i-- ) {
+						if ( !next.has( holders[i]!.actor.gid ) ) holders.splice( i, 1 );
+					}
+				}
+			}
 			// The original draws every decoration (85C020 appends to an
 			// unbounded list); the port's renderer holds CHARACTER_ACTORS in
 			// all. When the effects outnumber the room left, the nearest draw
@@ -355,6 +552,9 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 				const model = `effect:${actor.gid}:${actor.model}`;
 				renderer.setCharacterAssembly( model, actor.model, [] );
 				const metadata = effects.animationModel( actor.model );
+				// A kept source's clocks ride in the frame's table; the
+				// stage is built and dispatched from them (actor-clock.ts).
+				const resolved = clocks ? actorClock( actor, clocks ) : actor;
 				let modelAnimation: CharacterActor["modelAnimation"];
 				if ( metadata?.bindings.length ) {
 					stageAlive.add( actor.gid );
@@ -374,10 +574,10 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 						holder.clip = actor.clip;
 						holder.activation = animationActivation( seconds );
 					}
-					const layers = actor.layers ??
+					const layers = resolved.layers ??
 						[ {
 							clip: actor.clip,
-							time: actor.time,
+							time: resolved.time,
 							weight: 1,
 							loop: actor.loop,
 							lane: actor.loop ? "timed" as const : "event" as const,
@@ -390,7 +590,20 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 					);
 					modelAnimation = holder.selection.step( dispatch, metadata.bindings, metadata.selectors );
 				}
-				next.set( actor.gid, { ...actor, model, modelAnimation, effectEntity: true } );
+				if ( !clocks ) {
+					next.set( actor.gid, { ...actor, model, modelAnimation, effectEntity: true } );
+				} else {
+					// The stage copy is kept while its source holds: the
+					// same copy is published again, carrying this frame's
+					// source clocks and model animation in the table.
+					const stageActor = republish( actor, { model, effectEntity: true }, clocks );
+					clocks.set( stageActor, {
+						time: resolved.time,
+						layers: resolved.layers,
+						modelAnimation
+					} );
+					next.set( actor.gid, stageActor );
+				}
 				if ( metadata?.particles.length ) {
 					animationHolders.push( { actor: next.get( actor.gid )!, sets: metadata.particles } );
 				}
@@ -416,7 +629,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 		================
 		effectDistances
 
-		The shared actor room's effect distances, or undefined when it is off.
+		The shared actor room's effect distances, or undefined with no player.
 		================
 		*/
 		effectDistances: () => effectDistances,
@@ -426,7 +639,18 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 		================
 		*/
 		step( frame: AuxiliaryFrame, bindings: AuxiliaryBindings ) {
-			const { entities, seconds, next, gameplay, localMover, castByActor, particleHolders } = frame;
+			const {
+				entities,
+				seconds,
+				next,
+				clocks,
+				gameplay,
+				localMover,
+				castByActor,
+				actionLayersByActor,
+				particleHolders,
+				animationHolders
+			} = frame;
 			const { resourceFor, dress, resources, ridesByRider, riderModes, committedAuxiliary } = bindings;
 			const hairOwners = new Set<number>();
 			for ( const entity of entities ) {
@@ -444,16 +668,12 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 				// AB5870 cancels the parent bind rotation and keeps its sampled position.
 				// A missing hair marker retains the renderer's existing parent fallback.
 				next.set( state.gid, {
+					...compoundPart( owner, entity.gid, hair.bone ),
 					shadowAttachment: true,
 					gid: state.gid,
 					model: hair.glb,
-					pose: owner.pose,
 					clip: hair.clip,
-					time: seconds - state.started,
-					loop: true,
-					scale: 1,
-					pickable: false,
-					attachment: { gid: entity.gid, bone: hair.bone, offset: [ 0, 0, 0 ], basis: "compound" }
+					time: seconds - state.started
 				} );
 			}
 			for ( const gid of hwanHairActors.keys() ) if ( !hairOwners.has( gid ) ) hwanHairActors.delete( gid );
@@ -478,15 +698,16 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 					gid = allocateActor();
 					linkedRides.set( entity.gid, gid );
 				}
-				const mode = riderModes.get( resource!.codename ) ?? 0;
+				const mode = riderModes.get( resource!.codename ) ?? 0, clock = actorClock( owner, clocks );
 				const motion = ( clip: string ) => ride.clips.includes( clip ) ? clip : "stand";
 				next.set( gid, {
 					gid,
 					model: ride.glb,
 					pose: owner.pose,
 					clip: motion( owner.clip ),
-					layers: owner.layers?.map( layer => ({ ...layer, clip: motion( layer.clip ) }) ),
-					time: owner.time,
+					layers: clock.layers?.map( layer => ({ ...layer, clip: motion( layer.clip ) }) ),
+					time: clock.time,
+					clock: clock.clock,
 					loop: owner.loop,
 					scale: 1,
 					opacity: owner.opacity,
@@ -498,7 +719,9 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 						{ attachment: { gid: entity.gid, bone: "", root: true, offset: [ 0, 0, 0 ] as const } } :
 						{})
 				} );
-				if ( mode === RIDER_ON_SADDLE ) next.set( entity.gid, { ...owner, mountedOn: gid } );
+				if ( mode === RIDER_ON_SADDLE ) {
+					next.set( entity.gid, republish( owner, { mountedOn: gid }, clocks ) );
+				}
 			}
 			for ( const gid of linkedRides.keys() ) if ( !rideOwners.has( gid ) ) linkedRides.delete( gid );
 			// 8E9DD0 / 8EA7A0: auxiliary resource is the item's second animated
@@ -519,12 +742,16 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 				}
 				const alive = new Set<number>();
 				let moving = (localMover( entity.gid ) ? gameplay!.moving : entity.moving) ?? false;
-				const requested = entity.mountedOn !== undefined || entity.appearanceState?.[0] === 2 ||
-						castByActor.has( entity.gid ) ?
-					"stand" :
-					moving ?
-					movementGait( entity.movementMode ) :
-					"stand";
+				const requested = auxiliaryLocomotion( {
+					mounted: entity.mountedOn !== undefined,
+					dead: entity.appearanceState?.[0] === 2,
+					casting: castAnimating(
+						castByActor.get( entity.gid ),
+						actionLayersByActor.get( entity.gid )?.length ?? 0
+					),
+					moving,
+					gait: movementGait( entity.movementMode )
+				} );
 				for ( const { id, entry } of entries ) {
 					alive.add( id );
 					let child = children.get( id );
@@ -532,7 +759,10 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 						child = {
 							gid: allocateActor(),
 							model: entry.glb,
-							motion: { ...changeLocomotion( undefined, "stand", true, seconds, "stand" ), enter: 0 }
+							motion: { ...changeLocomotion( undefined, "stand", true, seconds, "stand" ), enter: 0 },
+							delta: createModifierDelta(),
+							dispatch: createAnimationDispatch(),
+							selection: createModelAnimation()
 						};
 						children.set( id, child );
 					}
@@ -546,20 +776,36 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 					}
 					const layers = locomotionLayers( child.motion, seconds );
 					if ( next.size >= CHARACTER_ACTORS ) continue;
+					let animation = auxiliaryAnimations.get( entry );
+					if ( !animation ) {
+						animation = auxiliaryAnimation( entry );
+						auxiliaryAnimations.set( entry, animation );
+					}
+					// The resource's kind-1 sets fire on its own animation states
+					// (the fairy wings' state 0 and 7 programs). Like a booth, its
+					// dispatch starts only once the programs are resident, so
+					// admission cannot consume a time-zero key.
+					const animated = animation.sets.length > 0 &&
+						animation.paths.every( path => resources.ready( path ) );
+					const modelAnimation = animated ?
+						child.selection.step(
+							child.dispatch.step(
+								layers,
+								child.delta( seconds ),
+								name => Math.trunc( resources.duration( entry.glb, name ) * 1000 )
+							),
+							animation.bindings,
+							animation.selectors
+						) :
+						undefined;
 					// Auxiliary BSR skeletons use the same AB5870 attach-root frame as Hwan hair.
-					next.set( child.gid, {
-						shadowAttachment: true,
-						gid: child.gid,
-						model: entry.glb,
-						pose: owner.pose,
-						clip: child.motion.clip,
-						time: seconds - child.motion.started,
-						loop: true,
-						layers,
-						scale: 1,
-						pickable: false,
-						attachment: { gid: entity.gid, bone: entry.bone, offset: [ 0, 0, 0 ], basis: "compound" }
-					} );
+					const actor = publishChild(
+						child,
+						{ owner, ownerGid: entity.gid, bone: entry.bone, seconds },
+						{ layers, modelAnimation },
+						clocks
+					);
+					next.set( child.gid, actor );
 					// The resource's own ambient set rides its animated bones
 					// (the EU shoulder crystals' glow).
 					let particles = auxiliaryParticles.get( entry );
@@ -567,7 +813,8 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 						particles = modelAmbientParticles( entry.particleModifiers );
 						auxiliaryParticles.set( entry, particles );
 					}
-					if ( particles.length ) particleHolders.push( { actor: next.get( child.gid )!, particles } );
+					if ( particles.length ) particleHolders.push( { actor, particles } );
+					if ( animated ) animationHolders.push( { actor, sets: animation.sets } );
 				}
 				for ( const id of children.keys() ) if ( !alive.has( id ) ) children.delete( id );
 			}

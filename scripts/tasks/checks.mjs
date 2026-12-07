@@ -11,11 +11,24 @@ and every suite that reads them.
 ===========================================================================
 */
 
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { checkoutStatePath } from "../lib/generatedRoot.mjs";
 import { commandTask, pipelineTask, seriesTask } from "./define.mjs";
 
-// The operator console and its sign-in service: no game data, so their tests
-// are source gates (check:console), not left to the full workspace check.
-const CONSOLE_PACKAGES = [ "@sro/server-observatory", "@sro/server-console-auth" ];
+const repositoryRoot = fileURLToPath( new URL( "../../", import.meta.url ) );
+
+/*
+================
+tscBuildInfo
+
+Where an incremental tsc check keeps its build info: the checkout's own
+cache, relative to the repository the task runs in.
+================
+*/
+function tscBuildInfo( name ) {
+	return path.relative( repositoryRoot, checkoutStatePath( repositoryRoot, "tsc", name ) );
+}
 
 export const CHECK_TASKS = [
 	commandTask( {
@@ -37,6 +50,16 @@ export const CHECK_TASKS = [
 		timeoutClass: "short",
 		command: "python",
 		args: [ "-B", "scripts/build/generate_compiled_quests.py", "--check" ]
+	} ),
+	commandTask( {
+		name: "check:forgotten-world-quests",
+		description: "Verify the Forgotten World quest catalog against its committed evidence",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "python",
+		args: [ "-B", "scripts/build/generate_forgotten_world_quests.py", "--check" ]
 	} ),
 	commandTask( {
 		name: "check:pet-design",
@@ -66,24 +89,26 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "--test", "scripts/test/pipeline/*.test.mjs" ]
+		// A hung test fails by name in two minutes instead of stalling the
+		// job silently until CI kills it (the slowest passes in ~10 s).
+		args: [ "--test", "--test-timeout=120000", "scripts/test/pipeline/*.test.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:release",
-		description: "Test release admission, publication recovery and monitoring",
+		description: "Hold the client build to the release declaration (compatibility.json)",
 		kind: "check",
 		ci: true,
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_release.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_release.mjs" ]
 	} ),
 	pipelineTask( {
 		name: "check",
 		description: "Run the complete concurrent repository check pipeline",
 		kind: "check",
 		ci: true,
-		requires: [ "licensed-client-extraction" ],
+		requires: [ "client-extraction" ],
 		timeoutClass: "long",
 		pipeline: "full"
 	} ),
@@ -113,7 +138,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_source_file_size.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_source_file_size.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:generated-root",
@@ -123,7 +148,71 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_generated_root.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_generated_root.mjs" ]
+	} ),
+	commandTask( {
+		name: "check:python-imports",
+		description: "Refuse sys.path edits in the scripts tree's Python: it imports from scripts/",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_python_imports.mjs" ]
+	} ),
+	commandTask( {
+		name: "check:later-table-reads",
+		description:
+			"Refuse later-client textdata reads outside scripts/content/later_tables.py (an index read as rows drops them)",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_later_table_reads.mjs" ]
+	} ),
+	commandTask( {
+		name: "check:variant-writes",
+		description:
+			"Refuse importer file writes outside write_atomically (a raw write is read back and copied by the variant runner)",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_variant_writes.mjs" ]
+	} ),
+	commandTask( {
+		name: "check:build-settings",
+		description:
+			"Refuse a build setting read around build_env.py / buildSettings.mjs (a raw read is heard by no step, so a flip reruns nothing)",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_build_settings.mjs" ]
+	} ),
+	commandTask( {
+		name: "check:build-writes",
+		description:
+			"Refuse build file writes in place outside the rename writers (a write in place goes through every hard link)",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_build_writes.mjs" ]
+	} ),
+	commandTask( {
+		name: "check:native-images",
+		description: "Refuse an archive image published as PNG (it ships as its NTX .texture container)",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_native_images.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:world-space",
@@ -133,7 +222,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_world_space.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_world_space.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:plane-branches",
@@ -143,7 +232,57 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_plane_branches.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_plane_branches.mjs" ]
+	} ),
+	commandTask( {
+		name: "check:server-citations",
+		description: "Refuse new reference-server class and function names in the server's Go (#1701)",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_server_citations.mjs" ]
+	} ),
+	commandTask( {
+		name: "check:doc-links",
+		description: "Every relative Markdown link lands; home-page community files link absolutely",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_doc_links.mjs" ]
+	} ),
+	commandTask( {
+		name: "check:doc-commands",
+		description: "Every pnpm command a tracked Markdown file names exists",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_doc_commands.mjs" ]
+	} ),
+	commandTask( {
+		name: "check:published-reads",
+		description: "Code outside the asset build reads the published tree through scripts/lib/publishedAsset.mjs",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_published_reads.mjs" ]
+	} ),
+	commandTask( {
+		name: "check:game-reads",
+		description: "Code reads game files through the game tree, not by joining a game root",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_game_reads.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:source-encoding",
@@ -153,7 +292,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_source_encoding.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_source_encoding.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:shared-fixtures",
@@ -163,7 +302,18 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_shared_fixtures.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_shared_fixtures.mjs" ]
+	} ),
+	commandTask( {
+		name: "check:data-build-go",
+		description:
+			"Name every script that runs Go and what keys it: the release's data key reads Go through its exports",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_data_build_go.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:format",
@@ -173,17 +323,17 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_formatting.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_formatting.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:precompressed",
-		description: "Validate freshness of precompressed assets",
+		description: "Validate the precompressed sidecar retirement (no loose sidecar beside its asset)",
 		kind: "check",
 		ci: false,
 		requires: [ "generated-assets" ],
 		timeoutClass: "medium",
 		command: "node",
-		args: [ "scripts/checks/check_precompressed_freshness.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_precompressed_freshness.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:scripts",
@@ -198,12 +348,12 @@ export const CHECK_TASKS = [
 			"tsc",
 			"--noEmit",
 			"-p",
-			"tsconfig.scripts.json",
+			"scripts/config/tsconfig.scripts.json",
 			"--pretty",
 			"false",
 			"--incremental",
 			"--tsBuildInfoFile",
-			".state/tsc/scripts.tsbuildinfo"
+			tscBuildInfo( "scripts.tsbuildinfo" )
 		]
 	} ),
 	commandTask( {
@@ -219,12 +369,12 @@ export const CHECK_TASKS = [
 			"tsc",
 			"--noEmit",
 			"-p",
-			"tsconfig.scripts.tests.json",
+			"scripts/config/tsconfig.scripts.tests.json",
 			"--pretty",
 			"false",
 			"--incremental",
 			"--tsBuildInfoFile",
-			".state/tsc/scripts-tests.tsbuildinfo"
+			tscBuildInfo( "scripts-tests.tsbuildinfo" )
 		]
 	} ),
 	commandTask( {
@@ -237,13 +387,10 @@ export const CHECK_TASKS = [
 		command: "node",
 		// Skipped when nothing it reads changed since its last pass (run_if_changed.mjs).
 		args: [
+			"scripts/lib/runMain.mjs",
 			"scripts/checks/run_if_changed.mjs",
+			// Its inputs are the "server" set (scripts/data/input-sets.json).
 			"server",
-			"apps/server",
-			"scripts/checks/check_go_server.mjs",
-			"@go,version",
-			"!apps/server/.generated/game-data/1.150/server/manifest.json",
-			"!.generated/client-public/assets/packs/manifest.json",
 			"--",
 			"node",
 			"scripts/checks/check_go_server.mjs"
@@ -282,16 +429,6 @@ export const CHECK_TASKS = [
 		args: [ "-r", "--filter=!sro-browser-rebuild", "typecheck" ]
 	} ),
 	commandTask( {
-		name: "check:console",
-		description: "Run the operator console and console sign-in tests",
-		kind: "check",
-		ci: true,
-		requires: [],
-		timeoutClass: "medium",
-		command: "pnpm",
-		args: [ "--filter", CONSOLE_PACKAGES[0], "--filter", CONSOLE_PACKAGES[1], "check" ]
-	} ),
-	commandTask( {
 		name: "workspace:check",
 		description: "Run each non-root workspace package check script",
 		kind: "internal",
@@ -299,30 +436,36 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "long",
 		command: "pnpm",
-		// check:console already runs the console packages in the source gates.
-		args: [
-			"-r",
-			"--filter=!sro-browser-rebuild",
-			...CONSOLE_PACKAGES.map( ( name ) => "--filter=!" + name ),
-			"check"
-		]
+		args: [ "-r", "--filter=!sro-browser-rebuild", "check" ]
 	} )
 ];
 
 const sourceTasks = [
 	"check:release",
-	"check:console",
 	"check:loot-catalog",
 	"check:compiled-quests",
+	"check:forgotten-world-quests",
 	"check:pet-design",
 	"check:client-preparation",
 	"check:pipeline-contracts",
 	"check:source-size",
 	"check:source-encoding",
+	"check:doc-links",
+	"check:doc-commands",
+	"check:published-reads",
+	"check:game-reads",
 	"check:generated-root",
+	"check:python-imports",
+	"check:later-table-reads",
+	"check:variant-writes",
+	"check:build-settings",
+	"check:build-writes",
+	"check:native-images",
 	"check:world-space",
 	"check:plane-branches",
+	"check:server-citations",
 	"check:shared-fixtures",
+	"check:data-build-go",
 	"check:format",
 	"check:scripts",
 	"check:scripts-tests",
@@ -349,7 +492,7 @@ export const CHECK_PIPELINES = Object.freeze( {
 		{ id: "build-resources", task: "assets:build:full", after: [] },
 		// The full build publishes every family too (families/looseFamilies.mjs),
 		// so every reader of the published tree waits for it, never a half-built one.
-		{ id: "server-game-data", task: "build:server-game-data", after: [ "build-resources" ] },
+		{ id: "server-game-data", task: "build:server-game-data:local", after: [ "build-resources" ] },
 		{ id: "test-assets", task: "test:assets", after: [ "build-resources" ] },
 		{ id: "test-cif", task: "test:cif", after: [ "build-resources" ] },
 		{ id: "test-world", task: "test:world", after: [ "build-resources" ] },
@@ -359,29 +502,47 @@ export const CHECK_PIPELINES = Object.freeze( {
 		{ id: "release", task: "check:release", after: [] },
 		{ id: "loot-catalog", task: "check:loot-catalog", after: [] },
 		{ id: "compiled-quests", task: "check:compiled-quests", after: [] },
+		{ id: "forgotten-world-quests", task: "check:forgotten-world-quests", after: [] },
 		{ id: "pet-design", task: "check:pet-design", after: [] },
 		{ id: "client-preparation", task: "check:client-preparation", after: [] },
 		{ id: "pipeline-contracts", task: "check:pipeline-contracts", after: [] },
 		{ id: "source-size", task: "check:source-size", after: [] },
 		{ id: "source-encoding", task: "check:source-encoding", after: [] },
+		{ id: "doc-links", task: "check:doc-links", after: [] },
+		{ id: "doc-commands", task: "check:doc-commands", after: [] },
+		{ id: "published-reads", task: "check:published-reads", after: [] },
+		{ id: "game-reads", task: "check:game-reads", after: [] },
 		{ id: "generated-root", task: "check:generated-root", after: [] },
+		{ id: "python-imports", task: "check:python-imports", after: [] },
+		{ id: "later-table-reads", task: "check:later-table-reads", after: [] },
+		{ id: "variant-writes", task: "check:variant-writes", after: [] },
+		{ id: "build-settings", task: "check:build-settings", after: [] },
+		{ id: "build-writes", task: "check:build-writes", after: [] },
+		{ id: "native-images", task: "check:native-images", after: [] },
 		{ id: "world-space", task: "check:world-space", after: [] },
 		{ id: "plane-branches", task: "check:plane-branches", after: [] },
+		{ id: "server-citations", task: "check:server-citations", after: [] },
 		{ id: "shared-fixtures", task: "check:shared-fixtures", after: [] },
+		{ id: "data-build-go", task: "check:data-build-go", after: [] },
 		{ id: "format", task: "check:format", after: [] },
 		{ id: "typecheck-scripts", task: "check:scripts", after: [] },
 		{ id: "typecheck-scripts-tests", task: "check:scripts-tests", after: [] },
 		{ id: "build-resources", task: "assets:build:full", after: [] },
 		// The full build publishes every family too (families/looseFamilies.mjs),
 		// so every reader of the published tree waits for it, never a half-built one.
-		{ id: "server-game-data", task: "build:server-game-data", after: [ "build-resources" ] },
+		{ id: "server-game-data", task: "build:server-game-data:local", after: [ "build-resources" ] },
 		// The Go tests and the package checks read the server projection.
 		{ id: "server", task: "check:server", after: [ "server-game-data" ] },
 		{ id: "typecheck-packages", task: "workspace:check", after: [ "server-game-data" ] },
-		// The console's item test reads the observatory catalog that build writes.
-		{ id: "console", task: "check:console", after: [ "server-game-data" ] },
 		{ id: "test-assets", task: "test:assets", after: [ "build-resources" ] },
 		{ id: "asset-pack-integrity", task: "assets:check:integrity", after: [ "build-resources" ] },
+		// Measured once everything that writes the generated tree and its
+		// build state has run, so a new copy or cache is seen (#5005).
+		{
+			id: "build-footprint",
+			task: "assets:check:footprint",
+			after: [ "build-resources", "server-game-data", "test-assets" ]
+		},
 		{ id: "test-cif", task: "test:cif", after: [ "build-resources" ] },
 		{ id: "test-world", task: "test:world", after: [ "build-resources" ] },
 		{ id: "test-region", task: "test:region", after: [ "build-resources" ] }

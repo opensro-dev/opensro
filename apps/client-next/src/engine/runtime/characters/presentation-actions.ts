@@ -10,6 +10,7 @@ gameplay snapshot before effect and hit feedback consume its events.
 ===========================================================================
 */
 import { requestCastCancellation } from "@/engine/foundation/gameplay/cast-results";
+import { releaseHeldEvents } from "@/engine/foundation/gameplay/cast-prediction";
 import {
 	advanceAction,
 	actionLayers,
@@ -28,6 +29,9 @@ import type { GameplayState, Pose, CastState } from "@/engine/contracts/gameplay
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
 import { worldAudioPosition } from "@/engine/foundation/world/world-space";
 import type { Resource, PresentationOutput } from "./internal/presentation-contract";
+import { recordDegradation } from "@/engine/foundation/session/degradation-record";
+
+const MS_PER_SECOND = 1000;
 
 /*
 ================
@@ -57,6 +61,9 @@ interface PresentationActionFrame {
 	readonly local: EntityState | undefined;
 	readonly entitiesByGid: ReadonlyMap<number, EntityState>;
 	readonly castTokens: ReadonlySet<number>;
+	// The parent's per-batch sets (state-index.ts).
+	readonly structures: readonly EntityState[];
+	readonly adoptingTokens: ReadonlySet<number | undefined>;
 	readonly vitalsByGid: ReadonlyMap<number, GameplayState["vitals"][number]>;
 	readonly groundClocks: Map<number, GroundVisualClock & { duration: number; modifierId: number; }>;
 	readonly combatStanceEnds: Map<number, number>;
@@ -145,7 +152,7 @@ export function createPresentationActions() {
 		*/
 		step(
 			frame: PresentationActionFrame,
-			output: Pick<PresentationOutput, "failure">,
+			output: Pick<PresentationOutput, "degradations" | "degradedKeys">,
 			published: PresentationActionCatalog
 		) {
 			const {
@@ -155,6 +162,8 @@ export function createPresentationActions() {
 				local,
 				entitiesByGid,
 				castTokens,
+				structures,
+				adoptingTokens,
 				vitalsByGid,
 				groundClocks,
 				combatStanceEnds,
@@ -221,7 +230,7 @@ export function createPresentationActions() {
 			// A prediction's clock lives while it is published and until the
 			// server's cast that adopts it takes it over below.
 			const predictionToken = gameplay?.castPrediction?.token;
-			const adopting = new Set( (gameplay?.casts ?? []).map( cast => cast.predictedToken ) );
+			const adopting = adoptingTokens;
 			for ( const [token, clock] of actionClocks ) {
 				const entity = clock.caster === undefined ? undefined : entitiesByGid.get( clock.caster ),
 					body = entity ? resourceFor( entity ) : undefined;
@@ -285,17 +294,14 @@ export function createPresentationActions() {
 			}
 			// 4F7CC0: every staged structure re-evaluates on its own one-second
 			// timer; a stage reached by rising damage plays its sound (4F78A0).
-			for (
-				const event of structureVisuals.step(
-					entities.flatMap( entity => {
-						const staged = entity.kind === "structure" ?
-							published.catalog.get( appearanceRef( entity ) )?.structureVisuals :
-							undefined;
-						return staged ? [ { entity, visuals: staged, hp: vitalsByGid.get( entity.gid )?.hp } ] : [];
-					} ),
-					simulationMs ?? seconds * 1000
-				)
-			) {
+			// The structures with staged visuals and their current hp. The catalog
+			// lookup runs each frame: appearanceRef reads disguises, not only the row.
+			const staged = [];
+			for ( const entity of structures ) {
+				const visuals = published.catalog.get( appearanceRef( entity ) )?.structureVisuals;
+				if ( visuals ) staged.push( { entity, visuals, hp: vitalsByGid.get( entity.gid )?.hp } );
+			}
+			for ( const event of structureVisuals.step( staged, simulationMs ?? seconds * MS_PER_SECOND ) ) {
 				// Camera scripts run on the presentation clock, like the skill shakes.
 				if ( event.shake ) effects.structureShake( seconds * 1000 );
 				const entity = entitiesByGid.get( event.gid ),
@@ -359,7 +365,11 @@ export function createPresentationActions() {
 									resolved.banUrl &&
 									!resources.animation( resource.glb, resolved.clip, resolved.banUrl )
 								) loading = true;
-								return { clip: resolved.clip, definition: resolved.definition };
+								return {
+									clip: resolved.clip,
+									definition: resolved.definition,
+									banUrl: resolved.banUrl
+								};
 							}
 							const disguise = referenceAppearances.get( entity.gid ),
 								set = disguise ?
@@ -379,26 +389,51 @@ export function createPresentationActions() {
 							return definition ? { clip, definition } : undefined;
 						} )
 					);
-					if ( alternatives.some( table => table.some( phase => phase === undefined ) ) ) {
-						output.failure = `Missing action phase timeline ${resource.codename}`;
-						continue;
-					}
 					if ( loading ) continue;
+					// 8DF480 runs the stage's commands whatever 8E7150 returned:
+					// a state the body lacks (the Western Guardian has no ATTACK5)
+					// plays no motion, but the cast's stage effects still fire.
+					// The phase becomes motionless, as an empty table does.
+					if ( alternatives.some( table => table.some( phase => phase === undefined ) ) ) {
+						// The native motion catalogue (anim/manifest.json) can land
+						// after the first casts: until it does, ask again next frame.
+						if ( !published.animationStates.size ) continue;
+						// A body with motions that lacks the state is the native
+						// case above (#4507: the Western Guardian's model has
+						// attack1-4 and no attack5), not a defect; only a body
+						// with no motions at all is missing data.
+						if ( !resource.clips.length ) {
+							recordDegradation(
+								output,
+								"presentation-action-timeline",
+								`Missing action phase timeline ${resource.codename} (skill ${cast.skill})`
+							);
+						}
+					}
 					// 8E0440 stores the low byte of rand(); 8E06E0 shares it
 					// across READY/WAIT/SHOT, reducing by each authored count.
 					const choice = random.range( 0, 32768 ) & 255;
-					const phases = alternatives.map( table => table.length ? table[choice % table.length]! : null );
-					// Port-only Wolf Savage Rend: its emote (skill IDs 4..6) arrives with
+					const phases = alternatives.map( table =>
+						table.length ? table[choice % table.length] ?? null : null
+					);
+					// Port-only Wolf Savage Rend and Blood Hunt: the book emote arrives with
 					// this cast, so the bite plays the authored pet-rend clip on attack1's
 					// timing (foundation/animation/bear-roar.ts withWolfRend).
 					const emote = entity.emote;
+					const penguin = entity.kind === "cos" && /^COS_P_PENGUIN/.test( resource.codename ) && emote &&
+						emote.action >= 34 && emote.action <= 36;
 					if (
-						entity.kind === "cos" && emote && emote.action >= 4 && emote.action <= 6 &&
-						/^COS_P_WOLF/.test( resource.codename ) &&
+						emote &&
+						(penguin ||
+							entity.kind === "cos" &&
+								(emote.action >= 4 && emote.action <= 6 || emote.action >= 13 && emote.action <= 15) &&
+								/^COS_P_WOLF/.test( resource.codename )) &&
 						Math.abs( emote.atMs - (cast.receivedAtMs ?? emote.atMs) ) <= 250
 					) {
 						for ( const [index, phase] of phases.entries() ) {
-							if ( phase?.clip === "attack1" ) phases[index] = { ...phase, clip: "pet-rend" };
+							if ( phase?.clip === "attack1" ) {
+								phases[index] = { ...phase, clip: penguin ? "pet-blizzard" : "pet-rend" };
+							}
 						}
 					}
 					const age = simulationMs !== undefined && cast.receivedAtMs !== undefined ?
@@ -439,9 +474,16 @@ export function createPresentationActions() {
 				const cancelledAt = stopAt !== undefined ?
 					seconds + (stopAt - (simulationMs ?? seconds * 1000)) / 1000 :
 					undefined;
-				clock.animationRate = entity.animationRate ?? 1;
+				const skill = gameplay?.skillIndex?.get( cast.skill );
+				const howl = skill && !skill.basicAttack ?
+					gameplay?.petRecipientBuffs?.find( row => row.gid === entity.gid )?.howl :
+					undefined;
+				const howlSkillScale = howl && simulationMs !== undefined && howl.expiresAtMs > simulationMs ?
+					(1 + howl.speedPercent / 2500) / (1 + howl.speedPercent / 100) :
+					1;
+				clock.animationRate = (entity.animationRate ?? 1) * howlSkillScale;
 				const events = [
-					...adopted.map( event => ({ ...event, adopted: true }) ),
+					...releaseHeldEvents( adopted, seconds ),
 					...advanceAction( clock, seconds, shotAt, cancelledAt ).events
 				];
 				const attackKind = clock.phases[2]?.clip.startsWith( "native:" ) ?
@@ -465,6 +507,34 @@ export function createPresentationActions() {
 			reconcileActionInstallations( actionClocks.values() );
 			for ( const clock of actionClocks.values() ) {
 				if ( clock.caster === undefined ) continue;
+				// 8E7150 resolves (set, state) on the caster's current model at
+				// install and installs nothing when the branch is absent. The
+				// clock froze its phases at creation, when every BAN phase was
+				// admitted; the body's admitted catalogue can turn over under
+				// it (residency retirement and a fresh decode reset both the
+				// renderer's clips and the duration table), and only the local
+				// player's learned motions are ever re-warmed. Re-check each
+				// BAN phase against the current body before publishing, as the
+				// combat stance and stall motions do on every frame: while one
+				// is not admitted the clock publishes no layers (its timeline
+				// still advances), and the check itself re-arms the load.
+				const casterEntity = entitiesByGid.get( clock.caster ),
+					casterBody = casterEntity ? resourceFor( casterEntity ) : undefined;
+				let admitted = casterBody !== undefined;
+				if ( casterBody ) {
+					const pending = [ ...clock.phases, clock.wait?.phase ];
+					for ( const install of clock.outgoing ?? [] ) pending.push( install.phase );
+					for ( const phase of pending ) {
+						if (
+							phase?.banUrl !== undefined &&
+							!resources.animation( casterBody.glb, phase.clip, phase.banUrl )
+						) {
+							admitted = false;
+							break;
+						}
+					}
+				}
+				if ( !admitted ) continue;
 				// 8E60C0 leaves action state 2 at the last motion callback and
 				// rejects callbacks from a replaced installation. A retained skill
 				// decoration does not own that state after its motion ends. Check

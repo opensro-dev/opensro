@@ -110,7 +110,7 @@ TestFortressTaxCollectWireBalancesAndPersistence
 func TestFortressTaxCollectWireBalancesAndPersistence(t *testing.T) {
 	d := fortressTaxFixture(t)
 	gold, treasury := fortressTaxTestGold, fortressTaxTestTreasury
-	// docs/fortress-tax-native.md: the recovered SQL refuses a withdrawal
+	// ../research/docs/port-native/fortress-tax-native.md: the recovered SQL refuses a withdrawal
 	// above the treasury instead of partially paying the requested amount.
 	steps := []struct {
 		name                 string
@@ -270,6 +270,9 @@ func TestFortressTaxCollectNpcAdmissionPrecedesAuthority(t *testing.T) {
 				d.rt.Fortresses.SetPeriod(testDivision, fortress.PeriodTax, !closed)
 				out := d.rt.HandleFortressInteraction(testDivision, d.character, fortressTaxCollectPayload(fortressTaxTestID, 100))
 				want := []byte{siege.ActionTaxCollect, 2, fortressErrInvalid}
+				if admission == "out of range" {
+					want[2] = hitRangeTooFar
+				}
 				if len(out.Frames) != 1 || out.Frames[0].Opcode != opFortressInteractionResult || !bytes.Equal(out.Frames[0].Payload, want) {
 					t.Fatalf("closed=%v NPC admission = %+v, want %x", closed, out.Frames, want)
 				}

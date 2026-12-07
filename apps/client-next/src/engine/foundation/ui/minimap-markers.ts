@@ -10,9 +10,17 @@ DOF floor.
 ===========================================================================
 */
 import { minimapSameFloor } from "./minimap-floor";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { huntingPose } from "@/engine/foundation/gameplay/hunting";
 import { REGION_SIZE, worldDelta } from "@/engine/foundation/world/world-space";
 import type { EntityState } from "@/engine/contracts/world";
 import type { GameplayState, Pose, QuestRecord } from "@/engine/contracts/gameplay";
+
+// Monster rarity bytes drawn with the unique dot. v1.150 0x54CF1D tests 3 only; the v1.188
+// client (0x663790) tests 3 or 8, so the grade-8 uniques of later content get it too. No
+// v1.150 monster has rarity 8, so v1.150 content draws as before.
+const RARITY_UNIQUE = 3;
+const RARITY_UNIQUE_LATER = 8;
 
 /*
 ================
@@ -27,19 +35,20 @@ export interface MinimapMarker {
 	readonly path: string;
 }
 
-const root = "/assets/images/Media_extracted/interface/minimap/mm_sign_";
+const root = "Media/interface/minimap/mm_sign_";
 
 /*
 ================
 minimapEntityIcon
 
-54CF1D: equality with rarity 3, not the target-window rarity family.
+54CF1D (v1.150) / 663790 (v1.188): equality with rarity 3 or 8, not the
+target-window rarity family.
 ================
 */
 export function minimapEntityIcon( entity: EntityState ): string | null {
 	if ( entity.appearanceState?.[2] === 4 ) return null;
 	const kind = entity.kind === "monster" ?
-		(entity.rarity === 3 ? "unique" : "monster") :
+		(entity.rarity === RARITY_UNIQUE || entity.rarity === RARITY_UNIQUE_LATER ? "unique" : "monster") :
 		entity.kind === "cos" ?
 		"animal" :
 		entity.kind === "npc" ?
@@ -47,7 +56,7 @@ export function minimapEntityIcon( entity: EntityState ): string | null {
 		entity.kind === "player" ?
 		"otherplayer" :
 		null;
-	return kind ? root + kind + ".png" : null;
+	return kind ? nativeImage( root + kind + ".ddj" ) : null;
 }
 
 /*
@@ -83,7 +92,7 @@ export function minimapEdge(
 		y: outside ? y * 47 / distance : y,
 		size: outside ? (kind === "party" ? 16 : 32) : kind === "quest" ? 16 : 8,
 		rotation: outside ? -(angle + Math.PI) : 0,
-		path: root + kind + (outside ? "arrow" : kind === "quest" ? "npc" : "") + ".png"
+		path: nativeImage( root + kind + (outside ? "arrow" : kind === "quest" ? "npc" : "") + ".ddj" )
 	};
 }
 
@@ -150,7 +159,10 @@ export function rosterPositions(
 	*/
 	const live = ( name: string, fallback: RosterPosition ): RosterPosition => {
 		const row = entities.find( e => e.name === name && (e.kind === "player" || e.kind === "local-player") );
-		return row ? { ...fallback, regionId: row.regionId, x: row.x, y: row.y, z: row.z } : fallback;
+		// A rider stands where it mounted while its transport carries it on:
+		// the transport's pose is where it is (as core.ts reads its own).
+		const at = row?.mountedOn ? entities.find( e => e.gid === row.mountedOn ) ?? row : row;
+		return at ? { ...fallback, regionId: at.regionId, x: at.x, y: at.y, z: at.z } : fallback;
 	};
 	if ( game?.academy?.member ) {
 		for ( const row of [ ...(game.academy.members ?? []) ].sort( ( a, b ) => a.id - b.id ) ) {
@@ -246,16 +258,72 @@ export function minimapHunting(
 ): readonly MinimapMarker[] {
 	const result: MinimapMarker[] = [];
 	for ( const point of game?.huntingPoints ?? [] ) {
-		const live = entities.find( e => e.gid === point.gid ), offset = minimapOffset( local, live ?? point, zoom );
+		const live = huntingPose( point, entities ), offset = minimapOffset( local, live, zoom );
 		if ( !offset ) continue;
 		const distance = Math.hypot( ...offset ), scale = distance >= 47 ? 47 / distance : 1;
 		result.push( {
 			x: offset[0] * scale,
 			y: offset[1] * scale,
 			size: 16,
-			rotation: -point.angle * Math.PI * 2 / 65536,
-			path: "/assets/images/Media_extracted/interface/worldmap/wmap_sign_huntingpoint.png"
+			rotation: -live.angle * Math.PI * 2 / 65536,
+			path: nativeImage( "Media/interface/worldmap/wmap_sign_huntingpoint.ddj" )
 		} );
 	}
 	return result;
+}
+
+/*
+================
+minimapJobWar
+
+Job war (port-only, not native): the caravan Behemoth's marker, held on
+the radar's ring in its direction while it is off the radar, as a
+hunting point is.
+================
+*/
+export function minimapJobWar( local: Pose, game: GameplayState | null, zoom: number ): readonly MinimapMarker[] {
+	const result: MinimapMarker[] = [];
+	for ( const row of game?.jobWar ?? [] ) {
+		const offset = minimapOffset( local, row, zoom );
+		if ( !offset ) continue;
+		const distance = Math.hypot( ...offset ), scale = distance >= 47 ? 47 / distance : 1;
+		result.push( {
+			x: offset[0] * scale,
+			y: offset[1] * scale,
+			size: 18,
+			rotation: 0,
+			path: nativeImage( "Media/interface/worldmap/dungeon/map_world_iconwf.ddj" )
+		} );
+	}
+	return result;
+}
+
+/*
+================
+minimapWaypoint
+
+Port-only, not native (#3394): the M map guide's picked hunting ground
+as one minimap marker - the hunting point's ring while the point is on
+the radar, the quest edge arrow clamped to the ring while it is off
+it. Callers gate the Experimental row and the floor; this only
+projects the point.
+================
+*/
+export function minimapWaypoint(
+	local: Pose,
+	waypoint: Pick<Pose, "regionId" | "x" | "z">,
+	zoom: number
+): MinimapMarker | null {
+	const offset = minimapOffset( local, waypoint, zoom );
+	if ( !offset ) return null;
+	if ( Math.hypot( ...offset ) < 47 ) {
+		return {
+			x: offset[0],
+			y: offset[1],
+			size: 16,
+			rotation: 0,
+			path: nativeImage( "Media/interface/worldmap/wmap_sign_huntingpoint.ddj" )
+		};
+	}
+	return minimapEdge( offset, "quest" );
 }

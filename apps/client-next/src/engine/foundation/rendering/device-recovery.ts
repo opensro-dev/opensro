@@ -1,0 +1,168 @@
+/*
+===========================================================================
+
+device-recovery.ts - when the renderer may try for a new GPU device
+
+A device the browser takes away is replaced, not the session ended. Right
+after a GPU-process or driver reset, requestDevice itself can reject for a
+while (#2337: "ID3D12Device::Create..."), so one immediate attempt is not
+enough. Behind the paced hardware attempts sits one software-adapter
+attempt (#4882): it touches no hardware device, so it is the last resort
+before the failure is final. This module owns the pacing and the judgement
+of which refusals a new device can cure; renderer.ts owns the device. Frame
+time drives it, with no timer of its own.
+
+===========================================================================
+*/
+
+// The wait before each attempt, counted from the failure that led to it. The
+// whole budget is under two minutes: a reset outlives the first attempts, and
+// a machine that never recovers still reaches the visible failure.
+const DEVICE_RECOVERY_DELAYS_MS = [ 0, 1000, 2000, 5000, 10000, 30000, 30000, 30000 ] as const;
+// The device-loss wordings (isDeviceLostRejection): the plain sentence,
+// Dawn's bracketed object label, and the instance gone with its GPU
+// process. A pattern source, not a RegExp: shared module state must be a
+// scalar, and a RegExp carries lastIndex.
+const DEVICE_LOST_SOURCE =
+	"device (was|is|has been) lost|\\[device[^\\]]*\\] is lost|valid external instance reference no longer exists";
+// A device that stays up this long has recovered: a loss hours later in the
+// same session starts a fresh budget instead of spending the old one.
+const DEVICE_STABLE_MS = 60000;
+
+/*
+================
+isOutOfMemoryRefusal
+
+Whether an error is the browser refusing a GPU allocation. Dawn reports
+that refusal in more than one shape: an uncaptured out-of-memory error,
+or a rejected promise carrying a DOMException ("OperationError: Not
+enough memory left.", #2866) whose class says nothing about memory. The
+stringified value is therefore what is matched (the class name survives
+stringification), the same rule the worker's heap refusal follows
+(network.ts isOutOfMemoryFailure); the one instanceof check stays with
+the device owner, which may name GPU types. A new device starts empty,
+so every shape takes the recovery path; a validation or compile error
+would only repeat on the new device and stays permanent.
+================
+*/
+export function isOutOfMemoryRefusal( error: unknown ): boolean {
+	return /not enough memory|out ?of ?memory/i.test( String( error ) );
+}
+
+/*
+================
+isDeviceLostRejection
+
+Whether an error is a GPU call rejected because its device was lost: a
+readback's mapAsync whose device went away under it ("AbortError: Failed
+to execute 'mapAsync' on 'GPUBuffer': Device was lost before MapAsync
+completed.", owner 2026-12-06 after a long hidden tab). The device's own
+lost promise reports the same loss, but a readback in flight can reject
+first, and the first failure is the one kept: matched here, the loss
+takes the recovery path whichever report arrives first. Stringified like
+isOutOfMemoryRefusal. Dawn words the same loss two more ways (#5894): a
+call on the lost device names it in brackets ("[Device \"label\"] is
+lost."), and a mapAsync whose GPU process went away rejects with "A
+valid external Instance reference no longer exists."; both are the loss.
+================
+*/
+export function isDeviceLostRejection( error: unknown ): boolean {
+	return new RegExp( DEVICE_LOST_SOURCE, "i" ).test( String( error ) );
+}
+
+/*
+================
+newDeviceCures
+
+Whether a failure is one a new device can cure: an allocation refusal or
+a loss of the device itself. Every other failure would repeat.
+================
+*/
+export function newDeviceCures( error: unknown ): boolean {
+	return isOutOfMemoryRefusal( error ) || isDeviceLostRejection( error );
+}
+
+/*
+================
+isDeviceCreationRefusal
+
+Whether an error is the browser refusing to create a device at all (the
+requestDevice rejection family). The browser's GPU process keeps one
+device per adapter; once it is removed, device creation keeps failing
+until the browser fully restarts, and a tab reload keeps that GPU
+process (#4882). So this family is the one the failure text answers
+with "fully close and reopen the browser". Stringified like
+isOutOfMemoryRefusal: the class name survives stringification.
+================
+*/
+export function isDeviceCreationRefusal( error: unknown ): boolean {
+	return /requestDevice|ID3D12Device|CreateDevice/i.test( String( error ) );
+}
+
+/*
+================
+createDeviceRecovery
+================
+*/
+export function createDeviceRecovery() {
+	let attempts = 0, fallbackUsed = false, failedAt: number | null = null, runningSince: number | null = null;
+	return {
+		/*
+		================
+		pending
+
+		Another attempt remains, so a failed device isn't the end yet:
+		the hardware ladder first, then the one software attempt.
+		================
+		*/
+		pending: () => attempts < DEVICE_RECOVERY_DELAYS_MS.length || !fallbackUsed,
+		/*
+		================
+		fallback
+
+		The next attempt is the software-adapter one: the hardware
+		ladder is spent and it has not run yet (#4882).
+		================
+		*/
+		fallback: () => attempts >= DEVICE_RECOVERY_DELAYS_MS.length && !fallbackUsed,
+		/*
+		================
+		due
+
+		Called on frames where the device has failed recoverably.
+		================
+		*/
+		due( nowMs: number ) {
+			runningSince = null;
+			// The software attempt touches no hardware device, so it is
+			// due the moment the ladder is spent.
+			if ( attempts >= DEVICE_RECOVERY_DELAYS_MS.length ) return !fallbackUsed;
+			failedAt ??= nowMs;
+			return nowMs - failedAt >= DEVICE_RECOVERY_DELAYS_MS[attempts]!;
+		},
+		/*
+		================
+		began
+		================
+		*/
+		began() {
+			if ( attempts < DEVICE_RECOVERY_DELAYS_MS.length ) attempts++;
+			else fallbackUsed = true;
+			failedAt = null;
+		},
+		/*
+		================
+		running
+
+		Called on frames where the device is running.
+		================
+		*/
+		running( nowMs: number ) {
+			runningSince ??= nowMs;
+			if ( attempts > 0 && nowMs - runningSince >= DEVICE_STABLE_MS ) {
+				attempts = 0;
+				fallbackUsed = false;
+			}
+		}
+	};
+}

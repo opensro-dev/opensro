@@ -27,8 +27,24 @@ const (
 	PathWS       = "/transport/ws"
 	PathCertHash = "/transport/cert-hash"
 	PathHealth   = "/transport/healthz"
+	PathStandby  = "/transport/standbyz"
 	PathReady    = "/transport/readyz"
 	PathMetrics  = "/transport/metrics"
+
+	// Boot phases answered on PathHealth while the process starts
+	// (#3186): the liveness check must measure liveness, not boot time,
+	// so healthz serves from the first listener (StartHealth) and names
+	// the phase the boot is in. The wording is the issue's.
+	BootPhaseLoadingData  = "loading data"
+	BootPhaseOpeningStore = "opening store"
+	BootPhaseWiring       = "wiring"
+	BootPhaseFilling      = "filling"
+	BootPhaseReady        = "ready"
+	// BootPhaseStandby is the canary handover's waiting phase
+	// (opensro-ops#281): the save-free load is done and the process
+	// waits for the shard guard before it opens the store. It sits
+	// between loading data and opening store in a standby boot.
+	BootPhaseStandby = "standby"
 
 	httpReadHeaderTimeout = 5 * time.Second
 	httpReadTimeout       = 15 * time.Second
@@ -49,22 +65,41 @@ const (
 // channel and the WebSocket alternate plus bootstrap endpoints over TCP, all
 // in this one process. Both feed the same Hub.
 type Server struct {
-	Hub  *Hub
+	Hub *Hub
+	// Cert is the served TLS pair; nil when public WebTransport is disabled
+	// for this run because its pair failed at boot (wtDisabled says why).
 	Cert *Certificate
 
-	cfg        Config
+	cfg Config
+	// wtClosing counts the WebTransport goodbyes still finishing
+	// (wtConn.Close); Shutdown waits on it before closing the listener.
+	wtClosing  closeGroup
+	wtDisabled string
 	wtServer   *webtransport.Server
+	// wtCompress compresses large WebTransport records for the clients
+	// that ask; nil when the switch is off (conn_wt_compress.go).
+	wtCompress *streamCompressor
 	httpServer *http.Server
 	// pprofServer is the loopback profiling listener (pprof.go), nil when
 	// profiling is off.
 	pprofServer *http.Server
 	pprofAddr   string
 
-	mu      sync.Mutex
-	udpConn *net.UDPConn
-	tcpLn   net.Listener
-	started bool
-	closed  bool
+	mu        sync.Mutex
+	udpConn   *net.UDPConn
+	tcpLn     net.Listener
+	httpBound bool
+	started   bool
+	closed    bool
+
+	// The boot phase healthz answers with (SetBootPhase) and the
+	// finished phases' durations, served on PathMetrics as the last
+	// boot's timings (#3186). bootStart opens the first phase.
+	bootMu    sync.Mutex
+	bootStart time.Time
+	bootPhase string
+	bootSince time.Time
+	bootDone  []BootPhaseTiming
 
 	// wtServeDone closes when the WebTransport Serve goroutine has fully
 	// returned. Shutdown MUST wait on it before calling wtServer.Close():
@@ -75,6 +110,14 @@ type Server struct {
 	// httpServeDone joins the TCP serve goroutine during shutdown.
 	httpServeDone chan struct{}
 
+	// The standby-health listener (opensro-ops#281): healthz and
+	// standbyz on the deployment-assigned health port, bound by
+	// StartStandbyHealth before any public port exists and closed by
+	// Shutdown with the rest. standbyDone joins its serve goroutine.
+	standbyLn     net.Listener
+	standbyServer *http.Server
+	standbyDone   chan struct{}
+
 	// readyCheck is the injectable half of /transport/readyz: the
 	// authority store lives in a package the transport does not import,
 	// so main injects its health there via SetReadyCheck. nil (unwired)
@@ -84,6 +127,88 @@ type Server struct {
 	publicReferences http.Handler
 
 	errCh chan error
+}
+
+/*
+================
+BootPhaseTiming
+
+One finished boot phase and how long it took.
+================
+*/
+type BootPhaseTiming struct {
+	Name string `json:"name"`
+	Ms   int64  `json:"ms"`
+}
+
+/*
+================
+BootStatus
+
+The boot as healthz and metrics report it: the phase in progress, the
+finished phases with their durations, and the running phase's age.
+================
+*/
+type BootStatus struct {
+	Phase     string            `json:"phase"`
+	Phases    []BootPhaseTiming `json:"phases"`
+	ElapsedMs int64             `json:"elapsed_ms"`
+}
+
+/*
+================
+SetBootPhase
+
+Close the running boot phase (one log line with its duration, kept for
+the metrics' last-boot timings) and open the next. Called by the wiring
+as construction crosses each boundary; the transport itself only ever
+reports. Repeating the running phase is a no-op.
+================
+*/
+func (s *Server) SetBootPhase(name string) {
+	s.bootMu.Lock()
+	defer s.bootMu.Unlock()
+	if name == s.bootPhase {
+		return
+	}
+	now := time.Now()
+	s.bootDone = append(s.bootDone, BootPhaseTiming{Name: s.bootPhase, Ms: now.Sub(s.bootSince).Milliseconds()})
+	log.Infof("boot: %s in %s", s.bootPhase, now.Sub(s.bootSince).Round(time.Millisecond))
+	s.bootPhase = name
+	s.bootSince = now
+	if name == BootPhaseReady {
+		log.Infof("boot: ready in %s", now.Sub(s.bootStart).Round(time.Millisecond))
+	}
+}
+
+/*
+================
+BootPhase
+
+The phase the boot is in.
+================
+*/
+func (s *Server) BootPhase() string {
+	s.bootMu.Lock()
+	defer s.bootMu.Unlock()
+	return s.bootPhase
+}
+
+/*
+================
+BootStatus
+
+The boot's report for the metrics document.
+================
+*/
+func (s *Server) BootStatus() BootStatus {
+	s.bootMu.Lock()
+	defer s.bootMu.Unlock()
+	return BootStatus{
+		Phase:     s.bootPhase,
+		Phases:    append([]BootPhaseTiming(nil), s.bootDone...),
+		ElapsedMs: time.Since(s.bootSince).Milliseconds(),
+	}
 }
 
 // SetReadyCheck injects the external readiness source consulted by
@@ -136,6 +261,24 @@ func (s *Server) readinessError() error {
 	return nil
 }
 
+/*
+================
+Server.handleHealthz
+
+Liveness only, but it names the boot phase so an operator (or the
+orchestrator's logs) can tell a slow boot from a hang. Served by every
+listener the process binds: the public TCP one and the standby-health
+one.
+================
+*/
+func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
+	if !allowReadMethod(w, r) {
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = w.Write([]byte("ok " + s.BootPhase()))
+}
+
 func (s *Server) requireReadyConnection(
 	w http.ResponseWriter,
 ) bool {
@@ -167,8 +310,9 @@ func NewServerFromViper() (*Server, error) {
 func NewServer(cfg Config) (*Server, error) {
 	cfg.applyDefaults()
 	if cfg.HelloTimeout <= 0 || cfg.GracePeriod <= 0 ||
-		cfg.KeepaliveInterval <= 0 || cfg.IdleTimeout <= 0 {
-		return nil, fmt.Errorf("transport: handshake, grace, keepalive and idle durations must be positive")
+		cfg.KeepaliveInterval <= 0 || cfg.WireProofInterval <= 0 || cfg.IdleTimeout <= 0 || cfg.EntryBootstrapBound <= 0 ||
+		cfg.RingParkBound <= 0 {
+		return nil, fmt.Errorf("transport: handshake, grace, keepalive, wire proof, idle, entry bootstrap and ring park durations must be positive")
 	}
 	if cfg.OutboundQueue <= 0 || cfg.OutboundQueueBytes <= 0 {
 		return nil, fmt.Errorf("transport: outbound queue frame and byte limits must be positive")
@@ -181,6 +325,9 @@ func NewServer(cfg Config) (*Server, error) {
 	}
 	if cfg.MaxSessionsPerAccount <= 0 {
 		return nil, fmt.Errorf("transport: max_sessions_per_account must be positive")
+	}
+	if cfg.MaxSessionsPerClient < 0 {
+		return nil, fmt.Errorf("transport: max_sessions_per_client cannot be negative")
 	}
 	if cfg.MaxPendingHandshakes <= 0 {
 		return nil, fmt.Errorf("transport: max_pending_handshakes must be positive")
@@ -214,11 +361,25 @@ func NewServer(cfg Config) (*Server, error) {
 		}
 	}
 
+	// A public pair that fails at boot (missing, unreadable by this user, or
+	// outside its validity) disables only the WebTransport listener:
+	// WebSocket keeps serving and clients fall back (owner 2026-10-27,
+	// #1447). Deploy-time checks stay fail-closed; this is the boot a crash
+	// restart or a renewal that never synced reaches, which must not take
+	// WebSocket down with it.
 	cert, err := LoadCertificate(cfg.CertFile, cfg.KeyFile, cfg.CertDir)
+	wtDisabled := ""
 	if err != nil {
-		return nil, err
+		if !cfg.WebTransportPublic {
+			return nil, err
+		}
+		wtDisabled = err.Error()
+		log.WithError(err).Error("transport: public WebTransport disabled for this run; WebSocket keeps serving")
+		cert = nil
 	}
-	if cert.Regenerated {
+	if cert == nil {
+		// Disabled above: nothing to report.
+	} else if cert.Regenerated {
 		log.WithFields(log.Fields{"notAfter": cert.Leaf.NotAfter, "sha256": cert.SHA256Hex()}).
 			Info("transport: generated new dev certificate")
 	} else if cfg.CertFile != "" {
@@ -229,20 +390,29 @@ func NewServer(cfg Config) (*Server, error) {
 	}
 
 	s := &Server{
-		Hub:   newHub(cfg),
-		Cert:  cert,
-		cfg:   cfg,
-		errCh: make(chan error, 2),
+		Hub:        newHub(cfg),
+		Cert:       cert,
+		cfg:        cfg,
+		errCh:      make(chan error, 2),
+		wtDisabled: wtDisabled,
+		bootStart:  time.Now(),
+		bootPhase:  BootPhaseLoadingData,
 	}
+	s.bootSince = s.bootStart
 
 	checkOrigin := s.originChecker()
 
 	// The TCP side: WebSocket alternate plus the cert-hash and health
 	// endpoints. Plain HTTP in dev; production puts real TLS in front.
+	// EnableCompression only negotiates permessage-deflate when the
+	// peer offers it; which messages actually deflate is decided per
+	// message in wsConn.WriteFrame (wsCompressMinBytes, #2311). A
+	// peer that never offers it is served exactly as before.
 	upgrader := websocket.Upgrader{
-		ReadBufferSize:  4096,
-		WriteBufferSize: 4096,
-		CheckOrigin:     checkOrigin,
+		ReadBufferSize:    4096,
+		WriteBufferSize:   wsWriteBufferSize,
+		CheckOrigin:       checkOrigin,
+		EnableCompression: true,
 	}
 	tcpMux := http.NewServeMux()
 	tcpMux.HandleFunc("/transport/references/", func(w http.ResponseWriter, r *http.Request) {
@@ -263,35 +433,43 @@ func NewServer(cfg Config) (*Server, error) {
 		if err != nil {
 			return // Upgrade already replied with an error status
 		}
-		go s.Hub.AcceptConn(newWSConn(c))
+		// The edge recorded who really connected (clientaddr.go); the
+		// socket's own peer is the edge, so the fact is taken here,
+		// before the request is gone.
+		conn := newWSConn(c)
+		conn.clientAddr = clientAddr(r.RemoteAddr, r.Header)
+		conn.userAgent = r.Header.Get("User-Agent")
+		go s.Hub.AcceptConn(conn)
 	})
 	tcpMux.HandleFunc(PathCertHash, s.handleCertHash)
-	tcpMux.HandleFunc(PathHealth, func(w http.ResponseWriter, r *http.Request) {
-		if !allowReadMethod(w, r) {
-			return
-		}
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = w.Write([]byte("ok"))
-	})
+	tcpMux.HandleFunc(PathHealth, s.handleHealthz)
+	tcpMux.HandleFunc(PathStandby, s.handleStandbyz)
 	tcpMux.HandleFunc(PathReady, s.handleReadyz)
+	tcpMux.HandleFunc(PathMetricsTick, s.handleMetricsTick)
 	tcpMux.HandleFunc(PathMetrics, func(w http.ResponseWriter, r *http.Request) {
 		if !allowReadMethod(w, r) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		remaining := time.Until(s.Cert.Leaf.NotAfter)
-		if remaining < 0 {
-			remaining = 0
-		}
 		document := struct {
 			Metrics
 			CertificateNotAfter         string `json:"certificate_not_after"`
 			CertificateSecondsRemaining int64  `json:"certificate_seconds_remaining"`
+			// WebTransportDisabled is why this run serves no WebTransport
+			// (the pair failed at boot); empty while it serves.
+			WebTransportDisabled string `json:"webtransport_disabled,omitempty"`
+			// Boot is the last boot's phase timings (#3186).
+			Boot BootStatus `json:"boot"`
 		}{
-			Metrics:                     s.Hub.Metrics(),
-			CertificateNotAfter:         s.Cert.Leaf.NotAfter.UTC().Format(time.RFC3339),
-			CertificateSecondsRemaining: int64(remaining / time.Second),
+			Metrics:              s.Hub.Metrics(),
+			WebTransportDisabled: s.wtDisabled,
+			Boot:                 s.BootStatus(),
+		}
+		if s.Cert != nil {
+			remaining := max(time.Until(s.Cert.Leaf.NotAfter), 0)
+			document.CertificateNotAfter = s.Cert.Leaf.NotAfter.UTC().Format(time.RFC3339)
+			document.CertificateSecondsRemaining = int64(remaining / time.Second)
 		}
 		_ = json.NewEncoder(w).Encode(document)
 	})
@@ -302,6 +480,10 @@ func NewServer(cfg Config) (*Server, error) {
 		WriteTimeout:      httpWriteTimeout,
 		IdleTimeout:       httpIdleTimeout,
 		MaxHeaderBytes:    httpMaxHeaderBytes,
+	}
+
+	if cert == nil {
+		return s, nil // WebTransport disabled: no UDP side (see the load above)
 	}
 
 	// The UDP side: HTTP/3 + WebTransport. The h3 ALPN must be set here
@@ -328,6 +510,9 @@ func NewServer(cfg Config) (*Server, error) {
 	}
 	wtMux := http.NewServeMux()
 	h3.Handler = wtMux
+	if cfg.WebTransportCompression {
+		s.wtCompress = &streamCompressor{}
+	}
 	s.wtServer = &webtransport.Server{H3: h3, CheckOrigin: checkOrigin}
 	// Installs the ConnContext hook Upgrade needs, datagram support, and the
 	// SETTINGS Safari requires.
@@ -342,7 +527,15 @@ func NewServer(cfg Config) (*Server, error) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		go s.Hub.AcceptConn(newWTConn(sess))
+		// The session keeps neither the request nor its headers once
+		// Upgrade returns: take the client facts here (clientaddr.go).
+		conn := newWTConn(sess, &s.wtClosing)
+		conn.clientAddr = clientAddr(sess.RemoteAddr().String(), r.Header)
+		conn.userAgent = r.Header.Get("User-Agent")
+		if wantsCompressedRecords(r) {
+			conn.compress = s.wtCompress
+		}
+		go s.Hub.AcceptConn(conn)
 	})
 	wtMux.HandleFunc(PathCertHash, s.handleCertHash)
 
@@ -424,6 +617,14 @@ func (s *Server) handleCertHash(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Cache-Control", "no-store")
+	if s.Cert == nil {
+		// WebTransport is disabled this run: no hash to pin. The client
+		// reads a non-OK answer as "no pins" and still dials; with no UDP
+		// listener that dial fails (or hits its 3 s connect deadline) and
+		// its one WebSocket fallback runs.
+		http.Error(w, "webtransport unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	doc := struct {
 		certHashDoc
@@ -445,6 +646,57 @@ func (s *Server) handleCertHash(w http.ResponseWriter, r *http.Request) {
 		WSAddr: s.WSAddr(),
 	}
 	_ = json.NewEncoder(w).Encode(doc)
+}
+
+/*
+================
+StartHealth
+
+Bind the TCP listener and serve its HTTP endpoints before the game
+exists (#3186): healthz answers with the boot phase from here on, so
+the orchestrator's liveness check measures liveness, not boot time,
+and an operator can watch the phases. Game connections still refuse
+(readiness reports not-up until Start), readyz stays refused, and the
+WebTransport listener stays closed; Start binds the rest.
+================
+*/
+func (s *Server) StartHealth() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return fmt.Errorf("transport: server is shut down")
+	}
+	if s.httpBound {
+		return fmt.Errorf("transport: health listener already started")
+	}
+	tcpLn, err := net.Listen("tcp", s.cfg.WSAddr)
+	if err != nil {
+		return fmt.Errorf("transport: binding TCP %s: %w", s.cfg.WSAddr, err)
+	}
+	s.serveHTTP(tcpLn)
+	log.Infof("transport: health listener up at http://%s%s (boot phase %q)", s.tcpLn.Addr(), PathHealth, s.BootPhase())
+	return nil
+}
+
+/*
+================
+serveHTTP
+
+Own the bound TCP listener and its serve goroutine. The caller holds
+s.mu; Start and StartHealth share the launch so the goroutine and its
+done channel exist exactly once.
+================
+*/
+func (s *Server) serveHTTP(tcpLn net.Listener) {
+	s.tcpLn = tcpLn
+	s.httpBound = true
+	s.httpServeDone = make(chan struct{})
+	go func() {
+		defer close(s.httpServeDone)
+		if err := s.httpServer.Serve(tcpLn); err != nil && err != http.ErrServerClosed {
+			s.errCh <- fmt.Errorf("transport: websocket listener: %w", err)
+		}
+	}()
 }
 
 // Start binds the UDP and TCP listeners and begins serving. It returns
@@ -487,24 +739,37 @@ func (s *Server) Start() error {
 		bound = append(bound, pprofLn)
 		s.pprofServer = server
 	}
-	tcpLn, err := net.Listen("tcp", s.cfg.WSAddr)
-	if err != nil {
-		return fail(fmt.Errorf("transport: binding TCP %s: %w", s.cfg.WSAddr, err))
+	// StartHealth may already own the TCP listener (#3186); bind it here
+	// only when it does not.
+	tcpLn := s.tcpLn
+	if !s.httpBound {
+		var err error
+		tcpLn, err = net.Listen("tcp", s.cfg.WSAddr)
+		if err != nil {
+			return fail(fmt.Errorf("transport: binding TCP %s: %w", s.cfg.WSAddr, err))
+		}
+		bound = append(bound, tcpLn)
 	}
-	bound = append(bound, tcpLn)
-	udpAddr, err := net.ResolveUDPAddr("udp", s.cfg.WTAddr)
-	if err != nil {
-		return fail(fmt.Errorf("transport: resolving UDP %s: %w", s.cfg.WTAddr, err))
+	// With WebTransport disabled at boot (NewServer), no UDP socket is bound:
+	// udpConn stays nil, which Shutdown and WTAddr already read as "no WT".
+	var udpConn *net.UDPConn
+	if s.Cert != nil {
+		udpAddr, err := net.ResolveUDPAddr("udp", s.cfg.WTAddr)
+		if err != nil {
+			return fail(fmt.Errorf("transport: resolving UDP %s: %w", s.cfg.WTAddr, err))
+		}
+		if udpConn, err = net.ListenUDP("udp", udpAddr); err != nil {
+			return fail(fmt.Errorf("transport: binding UDP %s: %w", s.cfg.WTAddr, err))
+		}
 	}
-	udpConn, err := net.ListenUDP("udp", udpAddr)
-	if err != nil {
-		return fail(fmt.Errorf("transport: binding UDP %s: %w", s.cfg.WTAddr, err))
-	}
-	s.tcpLn = tcpLn
 	s.udpConn = udpConn
 	s.started = true
-	s.wtServeDone = make(chan struct{})
-	s.httpServeDone = make(chan struct{})
+	if !s.httpBound {
+		s.serveHTTP(tcpLn)
+	}
+	if udpConn != nil {
+		s.wtServeDone = make(chan struct{})
+	}
 
 	if pprofLn != nil {
 		go func() {
@@ -515,23 +780,20 @@ func (s *Server) Start() error {
 		s.pprofAddr = pprofLn.Addr().String()
 		log.WithField("addr", s.pprofAddr).Info("transport: pprof enabled on its loopback listener (/debug/pprof/)")
 	}
-	go func() {
-		defer close(s.httpServeDone)
-		if err := s.httpServer.Serve(tcpLn); err != nil && err != http.ErrServerClosed {
-			s.errCh <- fmt.Errorf("transport: websocket listener: %w", err)
-		}
-	}()
-	go func() {
-		defer close(s.wtServeDone)
-		if err := s.wtServer.Serve(udpConn); err != nil && !s.isClosed() {
-			s.errCh <- fmt.Errorf("transport: webtransport listener: %w", err)
-		}
-	}()
+	webtransportField := "disabled: " + s.wtDisabled
+	if udpConn != nil {
+		go func() {
+			defer close(s.wtServeDone)
+			if err := s.wtServer.Serve(udpConn); err != nil && !s.isClosed() {
+				s.errCh <- fmt.Errorf("transport: webtransport listener: %w", err)
+			}
+		}()
+		webtransportField = "https://" + udpConn.LocalAddr().String() + PathWT + " (UDP)"
+	}
 
-	wtAddr := udpConn.LocalAddr().String()
 	wsAddr := tcpLn.Addr().String()
 	log.WithFields(log.Fields{
-		"webtransport": "https://" + wtAddr + PathWT + " (UDP)",
+		"webtransport": webtransportField,
 		"websocket":    "ws://" + wsAddr + PathWS + " (TCP)",
 		"certHash":     "http://" + wsAddr + PathCertHash,
 	}).Info("transport: listening")
@@ -552,6 +814,16 @@ func (s *Server) isClosed() bool {
 	defer s.mu.Unlock()
 	return s.closed
 }
+
+/*
+================
+WebTransportDisabled
+
+Why this run serves no WebTransport: the public pair's load error at boot.
+Empty while WebTransport serves (or was never public).
+================
+*/
+func (s *Server) WebTransportDisabled() string { return s.wtDisabled }
 
 // WTAddr is the bound UDP address (host:port) once started.
 func (s *Server) WTAddr() string {
@@ -589,9 +861,16 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	udpConn := s.udpConn
 	wtServeDone := s.wtServeDone
 	httpServeDone := s.httpServeDone
+	standbyServer := s.standbyServer
+	standbyDone := s.standbyDone
 	s.mu.Unlock()
 
 	s.Hub.shutdown(ctx)
+	// Each drained session's BYE is still finishing on its control
+	// stream (wtConn.Close): closing the QUIC listener now would reset
+	// it and the restart would reach every player as a lost connection
+	// (#4115).
+	s.wtClosing.wait(ctx)
 
 	// Stop the WT accept loop by closing OUR socket and wait for Serve to
 	// return before wtServer.Close(): calling Close concurrently with
@@ -623,6 +902,16 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if httpServeDone != nil {
 		select {
 		case <-httpServeDone:
+		case <-ctx.Done():
+			if err == nil {
+				err = ctx.Err()
+			}
+		}
+	}
+	if standbyServer != nil {
+		_ = standbyServer.Close()
+		select {
+		case <-standbyDone:
 		case <-ctx.Done():
 			if err == nil {
 				err = ctx.Err()

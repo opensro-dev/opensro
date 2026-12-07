@@ -9,6 +9,7 @@ missed action transition is observable in the actual renderer socket matrix.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 const { createCharacters } = await import( "../../src/engine/runtime/renderer/characters/characters.ts" );
@@ -63,7 +64,7 @@ test("exhausted cosmetic budget still samples cold rigs, new clips, event layers
 		animationLod: { fraction: .8, crowded: true, optional: true }
 	};
 	/** @type {any} */
-	const gpu = { upload: () => ({}), updateInstances: draw => draw, updateBones() {}, release() {} };
+	const gpu = geometryFake( { upload: () => ({}) } );
 	const sample = time => {
 		c.actors( [ actor ] );
 		c.prepare( gpu, gpu, 257, undefined, false, time );
@@ -102,7 +103,7 @@ test("optional sampling shares one budget and resumes the oldest resident pose f
 		}
 	} );
 	/** @type {any} */
-	const gpu = { upload: () => ({}), updateInstances: draw => draw, updateBones() {}, release() {} };
+	const gpu = geometryFake( { upload: () => ({}) } );
 	const sample = time => {
 		remaining = 1;
 		const actors = [ 1, 2 ].map( gid => ({
@@ -129,5 +130,50 @@ test("optional sampling shares one budget and resumes the oldest resident pose f
 	assert.equal( first[1], initial[1], "the second optional unit waits when the shared budget is spent" );
 	assert.equal( second[0], first[0] );
 	assert.ok( second[1] > first[1], "the deferred actor gets the next budget instead of starving" );
+	c.dispose( gpu, null );
+});
+
+/*
+================
+a blend under way samples past an exhausted budget
+
+A clip change's first frame holds only the outgoing layer (the incoming one
+has no weight yet). Held by the cadence gate past that layer's exit, the
+GPU's clock line fades it to zero and draws the bind pose: a T-pose for
+seconds. A layer still entering or leaving forces the sample.
+================
+*/
+test("a layer still blending samples past an exhausted cosmetic budget", () => {
+	const c = createCharacters();
+	c.model( "body", rig(), [] );
+	c.frameWork( { level: () => 2, remaining: () => 0, spend() {} } );
+	/** @type {import("../../src/engine/contracts/character.ts").CharacterActor} */
+	let actor = {
+		gid: 1,
+		model: "body",
+		pose: { regionId: 257, x: 0, y: 0, z: 0, yaw: radians( 0 ) },
+		scale: 1,
+		clip: "stand",
+		time: 0,
+		loop: true,
+		animationLod: { fraction: .8, crowded: true, optional: true }
+	};
+	/** @type {any} */
+	const gpu = geometryFake( { upload: () => ({}) } );
+	const sample = time => {
+		c.actors( [ actor ] );
+		c.prepare( gpu, gpu, 257, undefined, false, time );
+		const matrix = c.localMatrix( [ actor ], 1, "root" );
+		assert.ok( matrix );
+		return matrix[12];
+	};
+	assert.equal( sample( 0 ), 1, "the cold rig samples stand" );
+	const clock = { at: 0, time: 0, rate: 1, weight: 0, weightRate: 2, end: Infinity };
+	actor = {
+		...actor,
+		time: .25,
+		layers: [ { clip: "run", time: .25, loop: true, weight: .5, lane: "timed", clock } ]
+	};
+	assert.notEqual( sample( .25 ), 1, "an entering layer is sampled, not held behind the budget" );
 	c.dispose( gpu, null );
 });

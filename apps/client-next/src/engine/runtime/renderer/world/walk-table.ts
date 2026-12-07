@@ -56,6 +56,9 @@ export interface WalkTable {
 	readonly count: Int32Array;
 	// Terrain: the eye cell (x, z) the group last chose for.
 	readonly cell: Float64Array;
+	// Terrain: the view stamp the group last chose for (world.ts's
+	// frustum culling of the chosen ranges, native A2D1B0).
+	readonly terrainView: Float64Array;
 	// The group's index in draw order, and its triangles per placement.
 	readonly order: Int32Array;
 	readonly instanceTriangles: Float64Array;
@@ -82,6 +85,23 @@ export interface WalkTable {
 	// Per resident slot (at the group's slot base), the published alpha of its
 	// object in the group's placement list, or -1 when it is out.
 	readonly alpha: Int16Array;
+	// The seasonal world layers drawn (world-layers.ts); a slot of another
+	// layer is never resident. setWalkLayers changes it.
+	layers: ReadonlySet<number>;
+}
+
+/*
+================
+setWalkLayers
+
+Draws the given seasonal layers from now on: every group's resident list
+is found again on its next pass.
+================
+*/
+export function setWalkLayers( table: WalkTable, layers: ReadonlySet<number> ) {
+	if ( table.layers === layers ) return;
+	table.layers = layers;
+	table.residentCell.fill( NaN );
 }
 
 /*
@@ -94,7 +114,8 @@ meshes without bounds are tested as spheres.
 */
 export function compileWalkTable(
 	groups: readonly WorldGroup[],
-	pickBounds: WeakMap<Float32Array, readonly number[]>
+	pickBounds: WeakMap<Float32Array, readonly number[]>,
+	layers: ReadonlySet<number> = new Set()
 ): WalkTable {
 	const count = groups.length, slotBase = new Int32Array( count + 1 );
 	for ( let i = 0; i < count; i++ ) {
@@ -111,6 +132,7 @@ export function compileWalkTable(
 		reach: new Float64Array( count * 4 ),
 		count: new Int32Array( count ).fill( -1 ),
 		cell: new Float64Array( count * 2 ).fill( NaN ),
+		terrainView: new Float64Array( count ).fill( -1 ),
 		order: new Int32Array( count ),
 		instanceTriangles: new Float64Array( count ),
 		seen: new Float64Array( count ).fill( -1 ),
@@ -125,7 +147,8 @@ export function compileWalkTable(
 		resident: new Uint32Array( slots ),
 		residentCount: new Int32Array( count ),
 		residentCell: new Float64Array( count * 2 ).fill( NaN ),
-		alpha: new Int16Array( slots )
+		alpha: new Int16Array( slots ),
+		layers
 	};
 	for ( let i = 0; i < count; i++ ) {
 		const group = groups[i]!;
@@ -199,6 +222,7 @@ export function residentSlots( table: WalkTable, i: number, cellX: number, cellZ
 	let count = 0;
 	for ( let slot = 0; slot < slots; slot++ ) {
 		const descriptor = group.visibility?.[slot];
+		if ( descriptor?.layer !== undefined && !table.layers.has( descriptor.layer ) ) continue;
 		const resident = !descriptor ||
 			descriptor.cells.some( cell =>
 				Math.abs( cell[0] - cellX ) <= descriptor.cellRadius &&

@@ -3,8 +3,9 @@
 
 pet-training.ts - how the pet window presents the attack-pet tree and gear
 
-Port-only, not native (the server's SRO_ATTACK_PET_EXPANSION and the
-Experimental window's attack-pet training row). The server decides every
+Port-only, not native: the server's SRO_ATTACK_PET_EXPANSION owns admission.
+The client requests state on summon and shows training only after 0x3FB1.
+The server decides every
 rule and sends each skill's level, requirement and effect values (0x3FB1);
 names, effect text, ranks, icons and affix text come from the design
 workbook's export (pet-design-data.ts). Pure.
@@ -24,6 +25,9 @@ import type { CosReference, cosAbilities } from "./cos-command";
 petReference
 
 Port-only stats use the server's catalog and worn/passive modifiers.
+Maximum HP is the pet's native character row (reference.maxHp): the
+server design no longer scales pet HP by species or level, so the only
+adjustments left are the worn gear percent and Resolve.
 ================
 */
 export function petReference(
@@ -45,24 +49,18 @@ export function petReference(
 			s => s.family === "Unbroken Spirit" && s.option === resolve.tier
 		);
 		const perStack = tierBook?.value ?? 0;
-		const bearPct = PET_DESIGN.pets.find( p => p.name === "Bear" )?.hpPercent ?? 100;
-		const baseMaxHp = profileHealth( "Bear", level, reference.maxHp * bearPct / 100 );
 		return perStack > 0 ?
-			{ ...reference, maxHp: Math.trunc( baseMaxHp * (1 + activeResolve * perStack / 100) ) } :
+			{ ...reference, maxHp: Math.trunc( reference.maxHp * (1 + activeResolve * perStack / 100) ) } :
 			reference;
 	}
 	const spirit = training.skills.find(
 		s => s.slotted && s.level > 0 && petSkillDesign( s.id )?.family === "Unbroken Spirit"
 	);
-	const species = petPetName( training );
-	const speciesPct = PET_DESIGN.pets.find( p => p.name === species )?.hpPercent ?? 100;
 	const gearHP = training.gear.reduce( ( sum, item ) => {
 		const gear = petGear( item?.refObjId );
 		return sum + (gear && (!level || gear.degree.minPetLevel <= level) ? gear.item.baseStats.maxHPPercent : 0);
 	}, 0 );
-	const unbuffedMaxHp = Math.trunc(
-		profileHealth( species, level, reference.maxHp * speciesPct / 100 ) * (1 + Math.min( 2250, gearHP ) / 100)
-	);
+	const unbuffedMaxHp = Math.trunc( reference.maxHp * (1 + Math.min( 2250, gearHP ) / 100) );
 	let maxHp = training.stats.maxHp;
 	if ( spirit && activeResolve > 0 && (maxHp === unbuffedMaxHp || maxHp === reference.maxHp) ) {
 		maxHp = Math.trunc( maxHp * (1 + activeResolve * spirit.value / 100) );
@@ -81,27 +79,6 @@ export function petReference(
 		hit: reference.hit + (training.stats.gearStats?.[4] ?? 0),
 		parry: reference.parry + (training.stats.gearStats?.[5] ?? 0)
 	};
-}
-
-/*
-================
-profileHealth
-
-The server's authored curve; keep native references unchanged when no level is known.
-================
-*/
-function profileHealth( species: string, level: number, fallback: number ): number {
-	const curve = PET_DESIGN.pets.find( p => p.name === species )?.healthByLevel;
-	if ( !level || !curve?.length ) return Math.trunc( fallback );
-	let previous: { readonly level: number; readonly hp: number; } = curve[0]!;
-	for ( const point of curve.slice( 1 ) ) {
-		if ( level <= point.level ) {
-			return previous.hp +
-				Math.trunc( (point.hp - previous.hp) * (level - previous.level) / (point.level - previous.level) );
-		}
-		previous = point;
-	}
-	return previous.hp;
 }
 
 /*
@@ -169,7 +146,7 @@ Matches companion.SkillDef.RoarRadiusMeters; includes effective skill bonuses.
 */
 export function petRoarRadius( tier: number, level: number ): number {
 	const steps = Math.max( 1, level ) - 1;
-	return tier === 1 ? 10 + steps : tier === 3 ? 30 + steps : 12 + steps * 0.4;
+	return tier === 1 ? 10 + steps : tier === 3 ? 39 + steps : 12 + steps * 0.4;
 }
 
 /*
@@ -188,17 +165,6 @@ export function petRows( state: PetTraining ): { design: PetSkillDesign; skill: 
 	}
 	for ( const row of rows ) row.sort( ( a, b ) => a.design.option - b.design.option );
 	return rows;
-}
-
-/*
-================
-petPetName
-
-The pet kind of a state ("Wolf", ...), from its first skill.
-================
-*/
-export function petPetName( state: PetTraining ): string {
-	return petSkillDesign( state.skills[0]?.id ?? 0 )?.pet ?? "";
 }
 
 /*
@@ -222,7 +188,8 @@ function wolfSkillEffectLines( d: PetSkillDesign, value: number ): string[] | nu
 	switch ( d.family ) {
 		case "Hunting Howl":
 			return [
-				`Attack speed +${v}%`,
+				`Basic attack rate +${v}%`,
+				...(d.option >= 2 ? [ `Player skill cast rate +${formatValue( value / 25 )}%` ] : []),
 				"Duration 8 s",
 				d.option === 1 ? "Wolf only" : d.option === 2 ? "Wolf and owner" : "Wolf, owner and party within 20 m",
 				"No target required; unavailable in town"
@@ -239,20 +206,25 @@ function wolfSkillEffectLines( d: PetSkillDesign, value: number ): string[] | nu
 			];
 		case "Bloodscent":
 			return [
-				`Damage +${v}% per attack stack`,
+				`Damage +${v}% per stack against the current enemy`,
 				`Maximum stacks ${d.option === 1 ? 5 : d.option === 2 ? 8 : 10}`,
-				"Duration 6 s; attacks refresh",
+				"Switching enemies or going 6 s without a hit clears stacks",
 				...(d.option >= 2 ? [ "Separate wolf and owner stacks" ] : [ "Wolf only" ]),
 				...(d.option === 3 ? [ "Critical chance +0.5% per stack" ] : [])
 			];
 		case "Blood Hunt":
 			return [
-				"Four hits mark one enemy",
-				`Savage Rend bonus damage +${v}%`,
-				"Mark duration 8 s; hits refresh",
-				d.option === 1 ? "Wolf hits only" : "Wolf and owner share charges",
-				"Switching prey resets charges",
-				...(d.option === 3 ? [ "Burst: 50% of bonus damage", "Up to 5 other bleeding enemies within 6 m" ] : [])
+				`Automatically pounces on the wolf's target within ${v} m`,
+				"Pounce cooldown 8 s",
+				...(d.option >= 2 ? [ "Your monster kills immediately refresh Pounce" ] : []),
+				...(d.option >= 2 ? [ "Opening bite slows movement 30% for 3 s" ] : []),
+				...(d.option === 3 ?
+					[
+						"Interrupts casts on non-boss monsters",
+						"Pounce and Savage Rend kills grant shield equal to each target's remaining HP, including cleave and bleed kills",
+						"Stacks with the remaining shield and refreshes its 10 s duration"
+					] :
+					[])
 			];
 		case "Ice Lance":
 			return [
@@ -317,16 +289,11 @@ export function petEffect( design: PetSkillDesign, value: number, effectiveLevel
 	if ( wolf ) return wolf.join( ". " ) + ".";
 	const rank2 = effectiveLevel >= PET_DESIGN.rules.rank2Level || design.option > 1;
 	const rank3 = effectiveLevel >= PET_DESIGN.rules.rank3Level || design.option > 1;
-	if ( design.family === "Rejuvenating Plume" ) {
-		return `Restore ${formatValue( value )}% maximum HP: half immediately, half over 5 seconds.` +
-			(design.option >= 2 ? " Also heals the crow and removes one poison or burn from the owner." : "") +
-			(design.option === 3 ? " Party range 20 m; each additional recipient receives 20% less healing." : "");
-	}
-
-	if ( design.family === "Stormbrood" ) {
-		return "Destructible egg hatches after 30 s into an unhealable crow. Clone lasts 10 min; stats and normal attacks only. Maximum 10 eggs/clones." +
-			(design.option >= 2 ? " Stores 3 casts." : "") +
-			(design.option === 3 ? " Clone death: 8 m wind burst, 500% normal attack damage; up to 8 monsters." : "");
+	if (
+		design.family === "Rejuvenating Plume" || design.family === "Stormbrood" ||
+		design.family === "Mana Spring" || design.family === "Tailwind"
+	) {
+		return petSkillEffectLines( design, value, effectiveLevel ).join( ". " ) + ".";
 	}
 
 	if ( design.family === "Unbroken Spirit" ) {
@@ -351,14 +318,8 @@ export function petEffect( design: PetSkillDesign, value: number, effectiveLevel
 			" Blocked hits and periodic damage do not count. Shielded hits count. Unique monsters are immune.";
 	}
 
-	if ( design.family === "Guiding Feathers" ) {
-		return `Crow hits grant +${formatValue( value )}% hit ratio per Precision stack for 10 s, up to 5.` +
-			(design.option >= 2 ?
-				` At 5 stacks, your next damaging skill deals ${
-					20 + (effectiveLevel - 1) * 2
-				}% more damage and consumes Precision.` :
-				"") +
-			(design.option === 3 ? " Party members within 20 m gain independent stacks." : "");
+	if ( design.family === "Raven's Refuge" ) {
+		return petSkillEffectLines( design, value, effectiveLevel ).join( ". " );
 	}
 
 	if ( design.family === "Challenging Roar" ) {
@@ -372,20 +333,24 @@ export function petEffect( design: PetSkillDesign, value: number, effectiveLevel
 		return `Shields the bear and its owner for ${formatValue( Math.min( 100, value ) )}% of maximum HP for 5 s.` +
 			(design.option >= 2 ? " Also shields party members within 20 m." : "") +
 			(design.option === 3 ?
-				" After 5 s, each recipient's remaining shield (including the bear) explodes within 8 m for 50% of its remaining value as damage to monsters." :
+				" After 5 s, each recipient's remaining shield (including the bear) explodes within 8 m for 8% of its remaining value as damage to monsters. Up to 5 monsters per cast." :
 				"") +
 			" Cannot cast in town.";
 	}
 	if ( design.family === "Guardian's Bond" ) {
 		const rank = Math.min( 10, effectiveLevel );
 		if ( design.option === 1 ) {
-			return `Revives the owner with ${rank * 10}% HP and ${rank * 10}% lost EXP. ` +
+			return `Revives the owner after 5 s from any distance, restoring ${rank * 10}% HP and ${
+				rank * 10
+			}% lost EXP. ` +
 				`Shared revival cooldown: ${formatValue( 600 - (rank - 1) * 300 / 9 )} s.`;
 		}
-		const transfer = (design.option === 2 ? 10 : 20) + (rank - 1) * 10 / 9;
+		const transfer = Math.min( design.option * 10, design.value + design.valuePerLevel * (rank - 1) );
 		return `Transfers ${formatValue( transfer )}% of ${
 			design.option === 3 ? "owner/party" : "owner"
-		} HP damage to the bear.`;
+		} HP damage to the bear. Revives ${
+			design.option === 3 ? "the owner or a party member" : "the owner"
+		} after 5 s from any distance.`;
 	}
 	return design.effect.replaceAll( "{v}", formatValue( value ) );
 }
@@ -411,8 +376,8 @@ export function petCooldownQuads(
 		[ {
 			skill: row + 1,
 			group: 0,
-			startedAtMs: state.receivedAtMs,
-			durationMs: cooldown.timerMs
+			startedAtMs: state.receivedAtMs - ((cooldown.durationMs ?? cooldown.timerMs) - cooldown.timerMs),
+			durationMs: cooldown.durationMs ?? cooldown.timerMs
 		} ],
 		row + 1,
 		0,
@@ -511,17 +476,18 @@ export function petSkillTooltip(
 		add( value, white );
 	}
 	if ( skill.effectiveLevel > skill.level ) add( `Skills +${skill.effectiveLevel - skill.level}`, white );
-	if ( design.cooldown !== null ) {
+	if ( design.cooldown !== null && (design.family !== "Raven's Refuge" || design.option >= 2) ) {
 		const recharge = Math.max(
-			0,
+			design.family === "Rejuvenating Plume" ?
+				15 :
+				design.family === "Stormbrood" ?
+				900 :
+				design.family === "Raven's Refuge" ?
+				120 :
+				0,
 			design.cooldown +
 				(design.cooldownPerLevel ?? 0) *
-					(Math.max(
-						1,
-						design.family === "Stormbrood" ?
-							Math.min( 10, skill.effectiveLevel ) :
-							skill.effectiveLevel
-					) - 1)
+					(Math.max( 1, skill.effectiveLevel ) - 1)
 		);
 		add(
 			`Base recharge: ${
@@ -532,7 +498,11 @@ export function petSkillTooltip(
 	}
 	if ( skill.nextPetLevel > 0 ) {
 		const current = petSkillEffectLines( design, skill.value, Math.max( 1, skill.effectiveLevel ) );
-		const next = petSkillEffectLines( design, skill.nextValue, skill.level ? skill.effectiveLevel + 1 : 1 );
+		const next = petSkillEffectLines(
+			design,
+			skill.nextValue,
+			skill.level ? Math.min( design.maxLevel, skill.effectiveLevel + 1 ) : 1
+		);
 		const changes = skill.level ? next.filter( value => !current.includes( value ) ) : [];
 		if ( changes.length ) {
 			add( "Next", gold, true );
@@ -543,9 +513,13 @@ export function petSkillTooltip(
 		add( "Skill points 1", points < 1 ? red : white );
 		if ( design.option > 1 ) {
 			const previous = petSkillDesign( design.id - 1 );
-			add( `${previous?.name ?? "Previous book"} ${design.maxLevel}`, prerequisiteMet ? white : red );
+			add(
+				`${previous?.name ?? "Previous book"} ${previous?.maxLevel ?? design.maxLevel}`,
+				prerequisiteMet ? white : red
+			);
 		}
 	}
+	if ( skill.level > 0 && skill.effectiveLevel === 0 ) add( "Inactive until the previous book is mastered", red );
 	if ( !skill.live ) add( "Unavailable", red );
 	return rows;
 }
@@ -569,7 +543,7 @@ function petSkillEffectLines( d: PetSkillDesign, value: number, rank: number ): 
 				d.option > 1 ? "Wolf and owner" : "Wolf only",
 				...(d.option === 3 ? [ "Every 7 attacks: execution sweep", "Sweep range 10 m around attacker" ] : []),
 				`Execute enemies below ${v}% HP`,
-				...(advanced ? [ "Bleeding targets: threshold +5%" ] : []),
+				...(advanced && d.option !== 3 ? [ "Bleeding targets: threshold +5%" ] : []),
 				"Requires a damaging hit; uniques immune"
 			];
 
@@ -577,14 +551,17 @@ function petSkillEffectLines( d: PetSkillDesign, value: number, rank: number ): 
 			return [
 				`Restore ${v}% maximum HP`,
 				"Half immediately; half over 5 s",
-				...(d.option >= 2 ? [ "Also heals the crow", "Removes one poison or burn from owner" ] : []),
+				...(d.option >= 2 ?
+					[ "Also heals the crow", "Cleanses all negative effects from healed recipients" ] :
+					[]),
 				...(d.option === 3 ? [ "Party range 20 m", "Each additional recipient: 20% less healing" ] : [])
 			];
 		case "Stormbrood":
 			return [
 				"Egg hatches after 30 s",
 				"Clone lasts 10 min and cannot be healed",
-				"Copies stats and normal attacks only",
+				"Copies stats, gear blues and normal attacks",
+				"Does not copy learned skills",
 				...(d.option >= 2 ? [ "3 stored casts" ] : []),
 				"Maximum 10 eggs/clones",
 				...(d.option === 3 ? [ "On death: 500% attack wind burst", "Radius 8 m; up to 8 monsters" ] : [])
@@ -594,35 +571,44 @@ function petSkillEffectLines( d: PetSkillDesign, value: number, rank: number ): 
 			return [
 				`Restore MP equal to ${v}% of bird damage`,
 				d.option >= 2 ? "Owner and party members within 20 m" : "Owner only",
-				...(d.option === 3 ? [ "Each damaging attack: character/pet reuse -0.5 s" ] : []),
+				...(d.option === 3 ?
+					[
+						"Every 10,000 MP restored: 5,000 true damage",
+						"Burst radius 5 m around crow; excess MP progress carries over"
+					] :
+					[]),
 				"Uses actual damage; blocked hits grant nothing"
 			];
 		case "Tailwind":
 			return [
 				`Movement speed +${v}% per stack`,
 				"Gain 1 stack every 5 s; maximum 10",
-				"Dealing or taking damage removes all stacks",
+				"Only taking damage removes stacks",
 				...(d.option >= 2 ?
 					[
-						"At 10 stacks: next hit dealt or taken stuns that enemy for 2 s",
+						"At 10 stacks: stun attacker for 2 s before damage",
+						"Prevents the hit and keeps stacks; stun reuse 30 s",
 						"Native resistance and unique immunity apply"
 					] :
 					[]),
 				...(d.option === 3 ? [ "Party members within 20 m gain independent stacks" ] : [])
 			];
-		case "Guiding Feathers":
+		case "Raven's Refuge":
 			return [
-				`Hit ratio +${v}% per Precision stack`,
-				"Crow hits grant 1 stack; maximum 5",
-				"Duration 10 s; crow hits refresh duration",
+				`Below ${formatValue( Math.min( 40, value ) )}% HP: damage taken -15%`,
 				...(d.option >= 2 ?
 					[
-						`At 5 stacks: next damaging skill +${20 + (rank - 1) * 2}% damage`,
-						"Successful skill consumes your Precision",
-						"Normal attacks do not consume stacks"
+						"Crossing below the threshold: recover 10% maximum HP",
+						"Must survive the hit; does not resurrect",
+						"Recovery cooldown persists through relogging and changing crows"
 					] :
 					[]),
-				...(d.option === 3 ? [ "Party range 20 m; independent counters" ] : [])
+				...(d.option === 3 ?
+					[
+						"Also protects party members within 20 m",
+						"Each recipient has an independent recovery cooldown"
+					] :
+					[])
 			];
 
 		case "Challenging Roar":
@@ -638,7 +624,7 @@ function petSkillEffectLines( d: PetSkillDesign, value: number, rank: number ): 
 				"Duration 5 s",
 				d.option > 1 ? "Bear, owner and party within 20 m" : "Bear and owner",
 				...(d.option === 3 ?
-					[ "Expiry: remaining shield bursts", "Damage 50% remaining shield", "Burst range 8 m" ] :
+					[ "Expiry: remaining shield bursts", "Damage 40% remaining shield", "Burst range 8 m" ] :
 					[])
 			];
 		case "Unbroken Spirit":
@@ -672,7 +658,9 @@ function petSkillEffectLines( d: PetSkillDesign, value: number, rank: number ): 
 				"Revival limit: pet level +10",
 				...(d.option > 1 ?
 					[
-						`Damage shared with bear ${formatValue( (d.option === 2 ? 10 : 20) + (r - 1) * 10 / 9 )}%`,
+						`Damage shared with bear ${
+							formatValue( Math.min( d.option * 10, d.value + d.valuePerLevel * (r - 1) ) )
+						}%`,
 						"Transfer cap 20% bear HP/s; leaves 1 HP"
 					] :
 					[])

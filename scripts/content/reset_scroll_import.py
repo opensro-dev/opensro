@@ -1,0 +1,188 @@
+"""
+===========================================================================
+
+reset_scroll_import.py - the Item Mall reset scrolls' v1.696 items
+
+Port-only, not native (owner, 2026-11-21). Each reset scroll the server
+sells behind its own switch (SRO_STAT_RESET_SCROLL, SRO_SKILL_RESET_SCROLL;
+the server's commerce/resetscrolls.go) is the later client's own item:
+v1.150 has neither. Every switch off leaves the tree byte-identical.
+
+  ITEM_MALL_STATS_POINT_RECALL_ALL  3/3/13/13, Param1 2: the native stat
+                                    recall family, at every level.
+  ITEM_MALL_SKILL_POINT_RECALL_A    3/3/13/13, Param1 5: the skill reset.
+
+A scroll's row is its pinned v1.696 row (SRO_V1696_ROOT,
+v1696_archive_pins.json) byte for byte but its identity and, for the
+skill scroll, its requirement cells: v1.696 holds it to levels 1-100,
+which this import lifts to the stat scroll's level-free cells. Each
+takes its identity from published_ids: above every object row of the
+tree, and the published one once a release ships it
+(data/published-identities.json), so the items players hold keep it; its icon is
+copied from the later client (cap110 copy_asset_closure, as the Nasrun
+import does) and its English name and description are authored here,
+joining textdataname.txt in the v1.150 layout (English in column 8): the
+later stat name carries a typo and the skill item has no description.
+
+A switch off removes exactly what that scroll added: its row (the shard
+and its manifest line go with the last one), its text rows, the icon
+files copied from the later client and, with the last scroll, the marker.
+
+===========================================================================
+"""
+import json
+from contextlib import ExitStack
+from pathlib import Path
+
+from content import alexandria_npcs as characters
+from cap110 import cap110_item_import as shared
+from cap110 import cap110_items as items
+from cap110 import cap110_monsters as cap110
+from content import later_world_import
+from avatars import mall_avatar_import as avatars
+from core import published_ids
+from content import later_tables
+from core import game_tree
+from core.atomic_write import write_atomically
+from core.sro_paths import trees_overlap
+from core import build_env
+from core import pin_file
+from content import variant_tables
+
+MARKER = ".opensro-reset-scrolls.json"
+# The 300000 shard band: no other importer writes this file (one importer
+# owns one shard: a layer's off path unlinks its shard).
+ITEM_SHARD = "itemdata_300000.txt"
+NAME_TABLE = "textdataname.txt"
+ITEM_MANIFEST = "itemdata.txt"
+# The four typed requirement pairs, types at cells 32/34/36/38 and values
+# at 33/35/37/39 (server enterworld/itemrefs.go), and Param1
+# (itemParam1_29c). LEVEL_FREE is the stat scroll's own cells: no type.
+REQUIREMENTS = slice(32, 40)
+LEVEL_FREE = ["-1", "0"] * 4
+PARAM1 = 118
+
+# Each scroll: (switch, codename, name, description), in the server
+# table's order (commerce.ResetScrolls).
+SCROLLS = (
+	("SRO_STAT_RESET_SCROLL", "ITEM_MALL_STATS_POINT_RECALL_ALL", "Stat Recall (All Levels)",
+		"Returns every stat point you have spent: STR and INT go back to their values for your level."),
+	("SRO_SKILL_RESET_SCROLL", "ITEM_MALL_SKILL_POINT_RECALL_A", "Scroll of Skill Restore",
+		"Returns every skill and mastery point you have spent: your skills are forgotten and every "
+		"mastery goes back to 0."),
+)
+
+
+# ================
+# enabled_scrolls
+#
+# The scrolls whose switch names an on value; unset is native.
+# ================
+def enabled_scrolls(env=None):
+	return [scroll for scroll in SCROLLS if build_env.switch(scroll[0], env)]
+
+
+# ================
+# text_row
+#
+# One v1.150 name-table row: service, key, then the language cells with
+# the English text in each (English is column 8).
+# ================
+def text_row(key, text):
+	return ["1", key, text, "", "", text, text, text, text, text, ""]
+
+
+# ================
+# remove_import
+#
+# The off path: the shard, its manifest line, the later icon files the
+# marker records and the marker.
+# ================
+def remove_import(variant, prior, marker):
+	variant_tables.remove_shard(variant, ITEM_MANIFEST, ITEM_SHARD)
+	variant_tables.remove_later_assets(variant, prior.get("assets", []))
+	marker.unlink(missing_ok=True)
+
+
+# ================
+# add_reset_scrolls
+#
+# Stage the enabled scrolls in their shard under marker-kept identities,
+# with their icons and texts, or (every switch off) reap a previous
+# import. The variant-side entry the Alexandria builder calls through
+# variant_later_layers.
+# ================
+def add_reset_scrolls(native, output, v1696_root=None):
+	native, output = Path(native).resolve(), Path(output).resolve()
+	if trees_overlap(native, output):
+		raise ValueError("reset scroll overlay must be separate from native extraction")
+	marker = output / MARKER
+	prior = cap110.read_json(marker) if marker.exists() else {}
+	with game_tree.variant_tree(native, output) as variant:
+		# A rebuild, and the off path, start from the table without this
+		# import's own text rows.
+		variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+		scrolls = enabled_scrolls()
+		if not scrolls:
+			remove_import(variant, prior, marker)
+			return {"enabled": False}
+		return stage_scrolls(variant, scrolls, marker, prior, v1696_root)
+
+
+# ================
+# stage_scrolls
+#
+# The on path: the enabled scrolls' rows from the v1.696 client, level
+# free, under marker-kept identities, with their icons, texts and
+# manifest line.
+# ================
+def stage_scrolls(variant, scrolls, marker, prior, v1696_root):
+	root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
+	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
+	codes = [code for _, code, _, _ in scrolls]
+	shared.refuse_standing_items(variant, ITEM_SHARD, codes, "reset scroll")
+	with ExitStack() as stack:
+		archives, identities = avatars.open_archives(stack, root, avatars.V1696_SOURCE)
+		media, index = archives["Media"]
+		read_later = later_tables.Archive.media(media, index)
+		later = {row[items.CODENAME]: row for row in shared.read_item_tables(read_later)
+			if len(row) == items.ITEM_COLUMNS and row[items.SERVICE] == "1"}
+		occupied = published_ids.occupied_objects(variant, (ITEM_SHARD,))
+		allocated = published_ids.allocate(published_ids.OBJECTS, occupied, codes, prior.get("items", {}))
+		rows = [scroll_row(later, code, allocated[code]) for code in codes]
+		assets = shared.copy_asset_closure(rows, variant, archives, worn=False)
+	# A switch turned off since the last build leaves its later icons.
+	variant_tables.remove_dropped_assets(variant, prior.get("assets", []), assets)
+	rows.sort(key=lambda row: int(row[items.IDENTITY]))
+	texts = []
+	for _, code, name, description in scrolls:
+		texts += [text_row("SN_" + code, name), text_row("SN_" + code + "_TT_DESC", description)]
+	variant.write(variant_tables.text_path(ITEM_SHARD), variant_tables.encode_rows(rows))
+	names = variant.read(variant_tables.text_path(NAME_TABLE))
+	variant.write(variant_tables.text_path(NAME_TABLE), characters.append_rows(names, texts))
+	variant_tables.list_shard_last(variant, ITEM_MANIFEST, ITEM_SHARD)
+	summary = {"enabled": True, "format": "opensro-reset-scrolls-v1", "portOnly": True, "source": "v1696",
+		"laterArchiveHashes": identities,
+		"items": {row[items.CODENAME]: int(row[items.IDENTITY]) for row in rows},
+		"texts": [row[1] for row in texts], "assets": assets,
+		"limits": [
+			"Sold in the Item Mall only while the scroll's own switch is on (commerce authors the listing).",
+			"No drop or event reward is added; the rows arrive by mall purchase or GM grant alone.",
+		]}
+	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
+	return summary
+
+
+# ================
+# scroll_row
+#
+# One scroll's later row under its identity, its level requirements
+# cleared.
+# ================
+def scroll_row(later, code, identity):
+	if code not in later:
+		raise ValueError(f"the v1.696 client has no row {code}")
+	row = list(later[code])
+	row[items.IDENTITY] = str(identity)
+	row[REQUIREMENTS] = LEVEL_FREE
+	return row

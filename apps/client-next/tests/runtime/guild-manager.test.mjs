@@ -90,7 +90,7 @@ const packet = ( state, opcode, payload ) => {
 rows
 ================
 */
-const rows = ( g, name ) => guildManagerRows( 0x4000, g, name ).map( r => r.row );
+const rows = ( g, name, gpHistory = false ) => guildManagerRows( 0x4000, g, name, gpHistory ).map( r => r.row );
 
 test("the guild set follows 5D9100's order for each standing", () => {
 	assert.deepEqual( rows( null, "Stranger" ), [ "create" ] );
@@ -105,7 +105,25 @@ test("the guild set follows 5D9100's order for each standing", () => {
 	assert.deepEqual( rows( guild, "Member" ), [ "secede", "release", "warehouse" ] );
 	const voting = { ...guild, votes: [ { id: 7, kind: 0, remainingMs: 60000 } ] };
 	assert.deepEqual( rows( voting, "Member" ), [ "secede", "vote", "warehouse" ] );
-	assert.deepEqual( guildManagerRows( 0x1, guild, "Master" ), [] );
+	assert.deepEqual( guildManagerRows( 0x1, guild, "Master", false ), [] );
+});
+
+test("the GP history row stands in the menu only with its Experimental row on (#3917)", () => {
+	assert.deepEqual( rows( guild, "Master", true ), [
+		"level-up",
+		"dissolve",
+		"master-leave",
+		"compensation",
+		"release",
+		"gp-history",
+		"warehouse"
+	] );
+	assert.deepEqual( rows( guild, "Member", true ), [ "secede", "release", "gp-history", "warehouse" ] );
+	// The history row names the later client's own caption (#3917).
+	assert.equal(
+		guildManagerRows( 0x4000, guild, "Member", true ).find( r => r.row === "gp-history" )?.symbol,
+		"UIIT_STT_GUILD_GP_HISTORY"
+	);
 });
 
 test("the level-up window prices the next level and stops at five", () => {
@@ -184,6 +202,20 @@ test("the compensation quote waits for the claim box", () => {
 	assert.equal( state.compensation, 70000 );
 	state = packet( state, 0xb3f7, Uint8Array.of( 1 ) );
 	assert.equal( state.compensation, undefined );
+});
+
+test("a compensation refusal shows the event guide's no-compensation line", () => {
+	// 760A55: {2, 0x45} on 0xB140 raises the EVENTGUIDE dialog, not a
+	// category-table row; the same byte on another carrier stays silent.
+	const state = packet( { ...emptySocial( "Master" ), guild }, 0xb140, Uint8Array.of( 2, 0x45 ) );
+	assert.deepEqual( state.notice, {
+		key: "",
+		value: 0,
+		bannerOnly: true,
+		dialog: { title: "UIIT_STT_EVENTGUIDE", lines: [ "UIIT_CTL_GUILDWAR_NOTCOMPENSATION" ] }
+	} );
+	const other = packet( { ...emptySocial( "Master" ), guild }, 0xb3f0, Uint8Array.of( 2, 0x45 ) );
+	assert.equal( other.notice, undefined );
 });
 
 test("the guild warehouse claims, lists and releases its room", () => {

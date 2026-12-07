@@ -13,7 +13,6 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -38,11 +37,31 @@ Hub
 type Hub struct {
 	// History is installed before admission opens; its queue never calls gameplay.
 	History HistoryObserver
-	cfg     Config
+	// Census, when installed, receives the same lifecycle events as
+	// History (history.go): the connection journal behind the
+	// SRO_CONNECTION_JOURNAL flag (#2716, port-only, not native). Nil
+	// is the native posture: nothing is recorded.
+	Census CensusObserver
+	cfg    Config
+
+	// now and newTicker are the hub's one clock. Production reads the
+	// wall clock (newHub's defaults); a test installs a manual clock so
+	// the keepalive watchdogs prove their bounds as ordering, never as
+	// scheduler speed (#2445). Only the stamps the keepalive loop
+	// compares (lastRecv, lastSent, lastStreamAck, sceneLoadingSince)
+	// read this clock.
+	now       func() time.Time
+	newTicker func(time.Duration) ticker
 
 	// activity is the one subscriber told about every dispatched game frame
 	// (OnSessionActivity); an atomic pointer, so the hot path takes no lock.
 	activity atomic.Pointer[func(account string)]
+
+	// requestGate sees every handled game request first (requestgate.go).
+	requestGate atomic.Pointer[RequestGateFunc]
+
+	// addressGate refuses listed client addresses at HELLO (client_limit.go).
+	addressGate atomic.Pointer[AddressGateFunc]
 
 	// emptyFrames throttles the opcode-0 refusal warning (emptyframe.go).
 	emptyFrames emptyFrameLog
@@ -50,7 +69,10 @@ type Hub struct {
 	mu       sync.RWMutex
 	sessions map[uint64]*Session
 	byToken  map[[ResumeTokenLen]byte]*Session
-	closed   bool
+	// ended remembers the tokens of evicted sessions after teardown, for
+	// endedTokenGraces grace periods (endedResume).
+	ended  map[[ResumeTokenLen]byte]endedToken
+	closed bool
 
 	// Single-session bind: one live session per bind key
 	// (division:character). bindingKeys is the reverse index for cleanup.
@@ -64,6 +86,11 @@ type Hub struct {
 	accountSessions map[string]map[uint64]*Session
 	sessionAccount  map[uint64]string
 
+	// Account world seat: the account whose character stands in the
+	// world, and the claim that holds it (ClaimAccountWorld). One
+	// character of an account is in the world at a time.
+	accountWorld map[string]*AccountWorldClaim
+
 	// Division index: EFFECTIVE division -> live member sessions, so a
 	// division push touches only its members instead of scanning every
 	// session (O(sessions) per push was the scaling ceiling). sessionDiv
@@ -72,8 +99,17 @@ type Hub struct {
 	// and final teardown (closeSession). Eviction deliberately does NOT
 	// remove the lame duck here — delivery to it is already refused at
 	// the Session level, matching the pre-index behaviour.
-	divisions  map[string]map[uint64]*Session
-	sessionDiv map[uint64]string
+	divisions    map[string]map[uint64]*Session
+	sessionDiv   map[uint64]string
+	charSessions map[charSessionKey]map[uint64]*Session
+	sessionChar  map[uint64]charSessionKey
+
+	// Observed-object watcher index (hub_observed.go): leaf RWMutex guarding
+	// division -> object GID -> watching sessions for O(watchers) BroadcastObserved.
+	observedMu         sync.RWMutex
+	observedByDiv      map[string]map[uint32]map[uint64]*Session
+	observedBySession  map[uint64]map[uint32]struct{}
+	observedSessionDiv map[uint64]string
 
 	// Character command restrictions by character (the bind-key spelling,
 	// division:lower(name)), recorded from the session restriction choke
@@ -102,21 +138,9 @@ type Hub struct {
 	// Transport observability, including simulation-tick duration, has its own
 	// synchronization and lifecycle.
 	metrics hubMetrics
-	// navigationMetrics reads the world's monster navigation counters
-	// (SetNavigationMetrics); nil publishes no block.
-	navigationMetrics atomic.Pointer[func() map[string]uint64]
-	// economyMetrics reads the store's committed gold per reason
-	// (SetEconomyMetrics); nil publishes no block.
-	economyMetrics atomic.Pointer[func() map[string]uint64]
-	// petCombatMetrics reads the attack pets' ended-target counters
-	// (SetPetCombatMetrics); nil publishes no block.
-	petCombatMetrics atomic.Pointer[func() map[string]uint64]
-	// placementMetrics reads the placement guard's counters
-	// (SetPlacementMetrics); nil publishes no block.
-	placementMetrics atomic.Pointer[func() map[string]uint64]
-	// storeLockMetrics reads the authority lock's waits, holds and commit
-	// phases (SetStoreLockMetrics); nil publishes no block.
-	storeLockMetrics atomic.Pointer[func() any]
+	// metricsProviders holds who supplies each published metrics block
+	// (metrics.go); embedded so the setters keep naming the provider.
+	metricsProviders
 }
 
 /*
@@ -126,19 +150,28 @@ newHub
 */
 func newHub(cfg Config) *Hub {
 	return &Hub{
-		cfg:             cfg,
-		sessions:        make(map[uint64]*Session),
-		byToken:         make(map[[ResumeTokenLen]byte]*Session),
-		bindings:        make(map[string]*Session),
-		bindingKeys:     make(map[uint64]string),
-		controls:        make(map[string]uint64),
-		accountSessions: make(map[string]map[uint64]*Session),
-		sessionAccount:  make(map[uint64]string),
-		divisions:       make(map[string]map[uint64]*Session),
-		sessionDiv:      make(map[uint64]string),
-		restrictions:    make(map[string]*characterRestrictions),
-		handlers:        newHandlerRegistry(),
-		handshakeSlots:  make(chan struct{}, cfg.MaxPendingHandshakes),
+		cfg:                cfg,
+		now:                time.Now,
+		newTicker:          newRealTicker,
+		sessions:           make(map[uint64]*Session),
+		byToken:            make(map[[ResumeTokenLen]byte]*Session),
+		ended:              make(map[[ResumeTokenLen]byte]endedToken),
+		bindings:           make(map[string]*Session),
+		bindingKeys:        make(map[uint64]string),
+		controls:           make(map[string]uint64),
+		accountSessions:    make(map[string]map[uint64]*Session),
+		sessionAccount:     make(map[uint64]string),
+		accountWorld:       make(map[string]*AccountWorldClaim),
+		divisions:          make(map[string]map[uint64]*Session),
+		sessionDiv:         make(map[uint64]string),
+		charSessions:       make(map[charSessionKey]map[uint64]*Session),
+		sessionChar:        make(map[uint64]charSessionKey),
+		observedByDiv:      make(map[string]map[uint32]map[uint64]*Session),
+		observedBySession:  make(map[uint64]map[uint32]struct{}),
+		observedSessionDiv: make(map[uint64]string),
+		restrictions:       make(map[string]*characterRestrictions),
+		handlers:           newHandlerRegistry(),
+		handshakeSlots:     make(chan struct{}, cfg.MaxPendingHandshakes),
 	}
 }
 
@@ -170,7 +203,7 @@ func (h *Hub) BindExclusive(key string, s *Session) (*Session, bool) {
 		return nil, false
 	}
 	if _, controlled := h.controls[key]; controlled {
-		s.markEvicted()
+		s.markEvicted(ByeReasonReplaced)
 		h.mu.Unlock()
 		log.WithFields(log.Fields{"key": key, "session": s.ID}).
 			Warn("transport: bind refused during character control transaction")
@@ -194,7 +227,7 @@ func (h *Hub) BindExclusive(key string, s *Session) (*Session, bool) {
 		// binding with a live victim or the new binding with a lame duck,
 		// never a bound-out victim that can still drive the character.
 		// Atomic store only — h.mu never nests session.mu here.
-		evict.markEvicted()
+		evict.markEvicted(ByeReasonReplaced)
 	}
 	h.mu.Unlock()
 
@@ -238,7 +271,7 @@ func (h *Hub) AcquireBindingControl(key string) (*BindingControlLease, bool) {
 		return nil, false
 	}
 	if bound := h.bindings[key]; bound != nil {
-		bound.markEvicted()
+		bound.markEvicted(ByeReasonReplaced)
 		h.mu.Unlock()
 		bound.CloseWhenDrained(ByeReasonReplaced)
 		return nil, false
@@ -507,6 +540,14 @@ func (h *Hub) AcceptConn(conn Conn) {
 		return
 	}
 	verifiedAt := time.Now()
+	if h.addressRefused(conn.RemoteAddr()) {
+		h.metrics.addressRefusals.Add(1)
+		log.WithFields(log.Fields{"kind": conn.Kind(), "remote": conn.RemoteAddr()}).
+			Warn("transport: client address refused by the address gate")
+		_ = conn.WriteFrame(Frame{Opcode: OpBye, Payload: []byte{ByeReasonAddressRefused}})
+		_ = conn.Close("client address refused")
+		return
+	}
 
 	resumePresented := len(hello.ResumeToken) == ResumeTokenLen
 	if resumePresented {
@@ -545,6 +586,16 @@ func (h *Hub) AcceptConn(conn Conn) {
 			if errors.Is(attachErr, errResumeGap) {
 				if hello.HasPosition {
 					h.metrics.resumeGap.Add(1)
+					// The refusal line (#2146): what the client reported
+					// against the ring that refused it. Without it the
+					// resume_gap metric counts a cause nobody can name.
+					d := sess.ResumeRefusal(hello.LastApplied)
+					log.WithFields(log.Fields{
+						"session": sess.ID, "kind": conn.Kind(), "remote": conn.RemoteAddr(),
+						"reason": d.Reason, "reported": d.Reported, "floor": d.Floor,
+						"oldest": d.Oldest, "head": d.Head, "ringFrames": d.RingFrames,
+						"queuedFrames": d.QueuedFrames, "queuedBytes": d.QueuedBytes,
+					}).Info("transport: resume refused; reported position not covered")
 				} else {
 					h.metrics.resumeNoPosition.Add(1)
 				}
@@ -553,6 +604,16 @@ func (h *Hub) AcceptConn(conn Conn) {
 			// The session closed between lookup and attach, or its stream
 			// could not be resumed; fall through to a fresh session so the
 			// client still gets in.
+		} else if reason, ok := h.endedResume(token, time.Now()); ok {
+			// The session was evicted (see endedResume): tell the client
+			// why instead of handing it a fresh session that would evict
+			// the login that replaced it.
+			h.metrics.resumeEnded.Add(1)
+			log.WithFields(log.Fields{"kind": conn.Kind(), "remote": conn.RemoteAddr(), "reason": reason}).
+				Info("transport: resume refused; the session was evicted")
+			_ = conn.WriteFrame(Frame{Opcode: OpBye, Payload: []byte{reason}})
+			_ = conn.Close("resume of an evicted session")
+			return
 		} else {
 			// Detection only: without this line a failed resume and a fresh
 			// token-less connect are indistinguishable in the log. The token
@@ -567,6 +628,15 @@ func (h *Hub) AcceptConn(conn Conn) {
 	}
 	if resumePresented {
 		h.metrics.resumeFresh.Add(1)
+	}
+
+	if !h.clientSlotOpen(conn.RemoteAddr()) {
+		h.metrics.clientSessionRefusals.Add(1)
+		log.WithFields(log.Fields{"kind": conn.Kind(), "remote": conn.RemoteAddr(), "limit": h.cfg.MaxSessionsPerClient}).
+			Warn("transport: client session limit reached, refusing the new session")
+		_ = conn.WriteFrame(Frame{Opcode: OpBye, Payload: []byte{ByeReasonServerBusy}})
+		_ = conn.Close("client session limit reached")
+		return
 	}
 
 	sess, err := h.createSession()
@@ -695,112 +765,6 @@ func (h *Hub) createSession() (*Session, error) {
 	return sess, nil
 }
 
-// SessionsInDivision snapshots the live sessions whose effective division
-// (Session.Set under "mission.divisionId", falling back to "divisionId")
-// equals division. Division pushes iterate this instead of every session.
-/*
-================
-SessionsInDivision
-================
-*/
-func (h *Hub) SessionsInDivision(division string) []*Session {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	set := h.divisions[division]
-	out := make([]*Session, 0, len(set))
-	for _, s := range set {
-		out = append(out, s)
-	}
-	return out
-}
-
-// CharacterSessions returns the sessions in division bound to characterName
-// (ASCII case-insensitive, as character names compare). It reads only the hub
-// index and each session's binding, never game state, so a producer may call
-// it while holding any game lock.
-/*
-================
-CharacterSessions
-================
-*/
-func (h *Hub) CharacterSessions(division, characterName string) []*Session {
-	var out []*Session
-	for _, s := range h.SessionsInDivision(division) {
-		if _, bound, ok := s.CharacterBinding(); ok && strings.EqualFold(bound, characterName) {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-// Population returns the number of live sessions indexed into one shard.
-// It does not allocate a session snapshot, so heartbeat reporting stays
-// constant-work apart from the map lookup.
-/*
-================
-Population
-================
-*/
-func (h *Hub) Population(division string) int {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return len(h.divisions[division])
-}
-
-// reindexDivision recomputes one session's effective division and moves it
-// between division sets. Called by Session.Set whenever a division key
-// changes; a session no longer in the registry (racing its own close) is
-// left out so the index can never resurrect a closed session.
-/*
-================
-reindexDivision
-================
-*/
-func (h *Hub) reindexDivision(s *Session) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if _, live := h.sessions[s.ID]; !live {
-		return
-	}
-	div := s.effectiveDivision()
-	old, had := h.sessionDiv[s.ID]
-	if had && old == div {
-		return
-	}
-	if had {
-		h.dropFromDivisionLocked(old, s.ID)
-	}
-	if div == "" {
-		delete(h.sessionDiv, s.ID)
-		return
-	}
-	h.sessionDiv[s.ID] = div
-	set := h.divisions[div]
-	if set == nil {
-		set = make(map[uint64]*Session)
-		h.divisions[div] = set
-	}
-	set[s.ID] = s
-}
-
-// dropFromDivisionLocked removes one member from a division set. Caller
-// holds h.mu.
-/*
-================
-dropFromDivisionLocked
-================
-*/
-func (h *Hub) dropFromDivisionLocked(division string, id uint64) {
-	set := h.divisions[division]
-	if set == nil {
-		return
-	}
-	delete(set, id)
-	if len(set) == 0 {
-		delete(h.divisions, division)
-	}
-}
-
 /*
 ================
 admitAccountSession
@@ -843,7 +807,7 @@ func (h *Hub) admitAccountSession(account string, s *Session) {
 		if oldest == nil {
 			break
 		}
-		oldest.markEvicted()
+		oldest.markEvicted(ByeReasonReplaced)
 		evict = append(evict, oldest)
 	}
 	h.mu.Unlock()
@@ -876,7 +840,7 @@ func (h *Hub) EvictAccount(account string) int {
 		if candidate.evicted.Load() {
 			continue
 		}
-		candidate.markEvicted()
+		candidate.markEvicted(ByeReasonUnauthorized)
 		evict = append(evict, candidate)
 	}
 	h.mu.Unlock()

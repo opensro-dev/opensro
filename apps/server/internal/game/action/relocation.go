@@ -3,7 +3,7 @@
 
 relocation.go - moving a character elsewhere, possibly into another world
 
-The server-driven teleport (the PC world teleport, CGObjPC vtable +0x378)
+The server-driven teleport (the reference server's player world teleport)
 that a GM warp and the fortress war's expulsions share: settle the pose at
 the destination, move the world membership, carry the returning pet, then
 rebuild the scene with an ordered re-entry. Anything that fails before the
@@ -14,6 +14,8 @@ re-entry is published is rolled back; a client never sees half a move.
 package action
 
 import (
+	log "github.com/sirupsen/logrus"
+
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/grounditem"
@@ -65,6 +67,7 @@ func (rt *Runtime) relocateCharacter(division string, c *enterworld.Character, l
 		setCharacterWorld(c, arrival.world)
 		return true
 	}) {
+		log.WithFields(log.Fields{"character": name, "label": label}).Info("relocation: not admitted (the destination was refused or the character is being deleted)")
 		return false
 	}
 	rollback := func() {
@@ -76,15 +79,18 @@ func (rt *Runtime) relocateCharacter(division string, c *enterworld.Character, l
 	}
 	membership, moved := rt.moveWorldMembership(division, c, currentWorld, arrival.world)
 	if !moved {
+		log.WithFields(log.Fields{"character": name, "label": label, "from": uint32(currentWorld), "to": uint32(arrival.world)}).Warn("relocation: the world membership move was refused")
 		rollback()
 		return false
 	}
 	destination := arrival.spawn
 	rt.endTransformForLoading(division, c)
 	rt.endPartyAurasForLoading(division, c)
+	rt.endBerserkForLoading(division, c)
 	previousPets := rt.relocateReturningPet(division, c, destination)
 	packets, ok := rt.deps.ReentryPackets(division, name)
 	if !ok || len(packets) == 0 || packets[0].NativeOpcode != enterworld.OpcodeResetClient {
+		log.WithFields(log.Fields{"character": name, "label": label, "region": destination.RegionID, "ok": ok, "packets": len(packets)}).Warn("relocation: the re-entry could not be built")
 		if currentWorld != arrival.world {
 			rt.restorePopulationSession(membership)
 		}
@@ -94,13 +100,18 @@ func (rt *Runtime) relocateCharacter(division string, c *enterworld.Character, l
 		rollback()
 		return false
 	}
+	if currentWorld != arrival.world {
+		rt.retirePetShields(division, name)
+	}
 	rt.noteTeleportArrival(division, c)
 	rt.bindResidentRegion(key, rt.Now().UnixMilli())
 	rt.retireReturnForReentry(division, c)
 	corpses, _ := rt.retireCompanionCorpses(division, c)
 	frames := append(missionReentryFrames(packets), corpses...)
-	if snapshot := rt.characterSnapshot(division, c); snapshot != nil && snapshot.NativeBodyStatus != 0 {
-		frames = append(frames, bodyStatusFrame(enterworld.ObjectIDForCharacter(c), snapshot.NativeBodyStatus))
+	frames = append(frames, rt.petArrivalFrames(division, c)...)
+	frames = append(frames, rt.fortressEntryFrames(division, c)...)
+	if _, _, bodyStatus := rt.characterLifeState(division, c); bodyStatus != 0 {
+		frames = append(frames, bodyStatusFrame(enterworld.ObjectIDForCharacter(c), bodyStatus))
 	}
 	rt.PushCharacterFrames(division, name, frames)
 	rt.Pending.Clear(grounditem.PendingKey(division, name))

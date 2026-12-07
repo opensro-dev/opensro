@@ -16,23 +16,38 @@ import { createWorldSession } from "./world/world";
 import { createSessionDecoder } from "./decode/decode";
 import { createSessionHttp } from "./http/http";
 import type { SessionCommand, SessionOwner, SessionState } from "@/engine/contracts/session";
-import { type ClientIncident, INCIDENT_MESSAGE_LENGTH } from "@/engine/contracts/network";
+import {
+	type ClientIncident,
+	FOREIGN_UNCAUGHT_ERROR_CODE,
+	INCIDENT_MESSAGE_LENGTH,
+	UNCAUGHT_ERROR_CODE
+} from "@/engine/contracts/network";
+import { buildTag } from "@/engine/foundation/release/build-tag";
 import {
 	MAX_STARTING_WAIT_MS,
 	rosterStarting,
 	STARTING_CODE,
 	serverStarting
 } from "@/engine/foundation/session/server-starting";
+import { dockRetryDelayMs } from "@/engine/foundation/session/dock-retry";
 
 // How long a failure report may take; it never holds up the session ending.
 const INCIDENT_TIMEOUT_MS = 5000;
+// A bug report carries a clip on a player's uplink: generous, but a hung
+// connection must still settle the send the window is waiting on (#4109).
+const BUG_REPORT_TIMEOUT_MS = 300000;
 const INCIDENT_QUEUE_LIMIT = 8;
 // One client report per code per session owner, and at most this many codes:
 // a repeating fault cannot flood the Agent (as DEGRADED_CODES_PER_SESSION).
 const CLIENT_REPORT_CODES = 16;
 const INCIDENT_MAX_ATTEMPTS = 4;
 const INCIDENT_RETRY_MS = 6000;
-const RELEASE_OUTDATED_MESSAGE = "A newer version of the game is available. Refresh the page to continue.";
+// The build every incident from this worker carries (build-tag.ts), read once.
+const INCIDENT_BUILD = buildTag( import.meta.url );
+// The page reloads itself once the newer release is served (release-watch.ts
+// releaseNotice), so the line names no click: during a publish the server
+// switches first and a manual reload would only be refused again.
+const RELEASE_OUTDATED_MESSAGE = "Silkroad Online is being updated. The game continues on its own in a moment.";
 /*
 ================
 createSession
@@ -44,11 +59,24 @@ export function createSession(): SessionOwner {
 	let crestPrefix: number | undefined;
 	let restoreAttempted = false, browserBase: string | undefined, logoutPending = false;
 	let resumeCharacter: string | undefined, restoringWorld = false;
+	// The character this tab last entered (the page's sessionStorage
+	// mark, offered as a command): a restore resumes only it, so a
+	// second tab sharing the browser's remembered character is
+	// offered character select instead (#5496).
+	let tabCharacter: string | undefined;
+	// The character an entry attempt named, kept past the bounce back to
+	// character select that clears the name from the published state: the
+	// incident filed for that bounce (world_entry_rejected) must still say
+	// who was entering (#1855). Cleared when an entry succeeds, and on reset.
+	let entryCharacter: string | undefined;
 	// A title request answered PROCESS_STARTING is repeated (server-starting.ts):
 	// the command to repeat, when, and since when the server has been starting.
 	let lastTitleCommand: Parameters<SessionOwner["command"]>[0] | undefined;
 	let startingRetry: { dueMs: number; command: Parameters<SessionOwner["command"]>[0]; } | null = null;
 	let startingSince: number | undefined, repeatingStart = false;
+	// A failed leave-for-character-select is repeated (dock-retry.ts): when,
+	// against which Agent, and how many repeats have run (ops #329).
+	let dockRetry: { dueMs: number; base: string; } | null = null, dockAttempt = 0;
 	let generation = 0, disposed = false, controller: AbortController | null = null;
 	let state: SessionState = Object.freeze( { phase: "signed-out", revision: 0 } ), dirty = false;
 	let identity: {
@@ -56,6 +84,10 @@ export function createSession(): SessionOwner {
 		token: string;
 		divisionId: string;
 		transportUrl: string;
+		// The Agent advertised a route ("/shards/<id>", catalog.go
+		// PublicTransportURL) rather than a transport host: the web edge
+		// proxies it over HTTP, so the world session dials no WebTransport.
+		edgeRoute: boolean;
 		nativeServerName?: string;
 	} | null = null;
 	let completion: {
@@ -87,11 +119,23 @@ mintWorldToken
 		return http.mint( identity.apiBase, identity.token, kind, character, identity.divisionId, signal ).then(
 			result => {
 				if ( result.status === 401 ) throw new Error( "Authentication required" );
-				const value = result.body as { ok?: boolean; token?: string; };
+				const value = result.body as { ok?: boolean; token?: string; code?: string; };
 				if (
 					!result.httpOk || value?.ok !== true || typeof value.token !== "string" || !value.token ||
 					value.token.length > 512
-				) throw new Error( "Admission rejected" );
+				) {
+					// Port-only, not native (the original has no self-explaining
+					// maintenance refusal): a structured refusal - the Agent
+					// answered with a code - rides out as the error message, so
+					// the world hop can tell an answered refusal from a failure
+					// that never got an answer. It shows the maintenance text
+					// for MAINTENANCE, and the retry rule ends on the codes in
+					// DEFINITIVE_REFUSALS (world.ts); a refusal with no code
+					// keeps the generic error and its old path.
+					throw new Error(
+						typeof value?.code === "string" && value.code ? value.code : "Admission rejected"
+					);
+				}
 				return value.token;
 			}
 		);
@@ -115,9 +159,8 @@ report (client_incident.go) instead of it being lost.
 		const apiBase = identity?.apiBase ?? browserBase;
 		if ( !apiBase ) return;
 		if ( incidentQueue.length >= INCIDENT_QUEUE_LIMIT ) return;
-		const build = new URL( import.meta.url ).pathname.split( "/" ).at( -1 )?.slice( 0, 64 ) ?? "development";
 		incidentQueue.push( {
-			body: { ...incident, build },
+			body: { ...incident, build: INCIDENT_BUILD },
 			apiBase,
 			token: identity?.token,
 			attempts: 0,
@@ -133,20 +176,43 @@ reportClient
 
 A main-thread fault (client-report) as an incident: degraded reports file
 apart from failures; a refused entry files as a software failure with the
-stage it happened in. Each code reports once.
+stage it happened in. Each code reports once - except asset failures,
+which file once per terminal episode: the stream owners hand each out
+exactly once (#2337), so a code dedupe would eat a later episode whole.
+The uncaught codes (ours and foreign) are the journal's fault port instead: it hands
+over the first throw of each distinct failure (journal.ts recordError,
+bounded there), so those dedupe by the failure itself - message and top
+frame - or a storm's second signature never files (#3684).
 ================
 	*/
 	function reportClient( command: Extract<SessionCommand, { kind: "client-report"; }> ) {
-		if ( clientReports.has( command.code ) || clientReports.size >= CLIENT_REPORT_CODES ) return;
-		clientReports.add( command.code );
+		if ( command.incidentKind !== "asset" ) {
+			const uncaught = command.code === UNCAUGHT_ERROR_CODE || command.code === FOREIGN_UNCAUGHT_ERROR_CODE;
+			const key = uncaught ?
+				command.code + "\n" + command.message + "\n" + (command.stack?.split( "\n" )[0] ?? "") :
+				command.code;
+			if ( clientReports.has( key ) || clientReports.size >= CLIENT_REPORT_CODES ) return;
+			clientReports.add( key );
+		}
 		reportIncident( {
 			id: crypto.randomUUID().replaceAll( "-", "" ),
 			category: command.incidentKind === "degraded" ? "degraded" : "software",
 			code: command.code,
 			kind: command.incidentKind,
 			message: command.message.slice( 0, INCIDENT_MESSAGE_LENGTH ),
+			...(command.stack ? { stack: command.stack.slice( 0, 8192 ) } : {}),
 			phase: state.phase,
-			...(state.character ? { character: state.character } : {})
+			...(state.character ? { character: state.character } : entryCharacter ? { character: entryCharacter } : {}),
+			// A refused entry joins itself to the transport's session
+			// lines by id, says why the transport ended and whether the
+			// tab was hidden during the attempt (#2558).
+			...(command.code === "world_entry_rejected" ?
+				{
+					...(state.transportSessionId ? { transportSession: state.transportSessionId } : {}),
+					...(state.entryFailure?.closeReason ? { closeReason: state.entryFailure.closeReason } : {}),
+					...(command.tabHiddenMs !== undefined ? { tabHiddenMs: command.tabHiddenMs } : {})
+				} :
+				{})
 		} );
 	}
 	/*
@@ -177,6 +243,66 @@ flushIncidents
 			else if ( state.incidentID === report.body.id ) {
 				publish( { ...state, incidentDelivery: incidentDelivery.get( report.body.id! ) } );
 			}
+		} );
+	}
+	// One bug report in flight (#4109) and its last answer, which
+	// publishWorld carries like the incidents' delivery marks.
+	let bugReportSending = false;
+	let bugReportResult: import("@/engine/contracts/session").BugReportResult | undefined;
+	/*
+================
+fileBugReport
+
+The in-game reporter files through this owner (#4109): the parts ride
+the bug-report command, and this posts them with the session token the
+game session was admitted with - the login cookie is only the browser's
+copy of that session, erasable by another tab and expired with it, so a
+player still in the world was told to log in. The answer (the Agent's
+own ok or refusal code) is published by operation for the reporter.
+Without an identity the reporter hears NO_SESSION and falls back to its
+cookie fetch, which is also the title screens' lane. One report at a
+time; the report window locks its own send meanwhile.
+================
+	*/
+	function fileBugReport( command: Extract<SessionCommand, { kind: "bug-report"; }> ) {
+		const answer = ( result: import("@/engine/contracts/session").BugReportResult ) => {
+			bugReportResult = result;
+			if ( scope === "world" ) publishWorld();
+			else publish( { ...state, bugReportResult: result } );
+		};
+		if ( !identity ) {
+			answer( { operationId: command.operationId, ok: false, code: "NO_SESSION" } );
+			return;
+		}
+		if ( bugReportSending ) {
+			answer( { operationId: command.operationId, ok: false, code: "BUSY" } );
+			return;
+		}
+		bugReportSending = true;
+		const form = new FormData();
+		form.append( "description", command.description );
+		form.append( "meta", command.meta );
+		if ( command.diagnostics ) form.append( "diagnostics", command.diagnostics, "diagnostics.zip" );
+		if ( command.media && command.mediaField ) {
+			form.append(
+				command.mediaField,
+				command.media,
+				command.mediaField === "clip" ? "replay.mp4" : "screenshot.jpg"
+			);
+		}
+		http.report( identity.apiBase, identity.token, form, AbortSignal.timeout( BUG_REPORT_TIMEOUT_MS ) ).then(
+			result => {
+				const body = result.body as { ok?: boolean; code?: string; retryAfter?: number; } | null;
+				answer( {
+					operationId: command.operationId,
+					ok: result.httpOk && body?.ok === true,
+					...(typeof body?.code === "string" ? { code: body.code } : {}),
+					...(typeof body?.retryAfter === "number" ? { retryAfter: body.retryAfter } : {})
+				} );
+			},
+			() => answer( { operationId: command.operationId, ok: false, code: "DELIVERY_FAILED" } )
+		).finally( () => {
+			bugReportSending = false;
 		} );
 	}
 	const world = createWorldSession( mintWorldToken, http.references, reportIncident );
@@ -213,6 +339,7 @@ cancelTitleRequest
 		controller = null;
 		completion = null;
 		logoutPending = false;
+		dockRetry = null;
 		forgetStartingRetry();
 	}
 	/*
@@ -228,6 +355,36 @@ The wait's start survives the repeat itself, so the cap still applies.
 		lastTitleCommand = undefined;
 		startingRetry = null;
 		if ( !repeatingStart ) startingSince = undefined;
+	}
+	/*
+================
+settleNavigation
+
+A departure's request (logout, or leaving for character select) lands
+as the next tick's completion, unless a newer title request superseded it.
+================
+	*/
+	function settleNavigation(
+		request: Promise<{ httpOk: boolean; status: number; body: unknown; }>,
+		kind: "logout" | "return-to-dock",
+		base: string,
+		current: number
+	) {
+		request.then( value => {
+			if ( !disposed && generation === current ) {
+				completion = { generation: current, value, kind, expectedShard: "", apiBase: base };
+			}
+		}, () => {
+			if ( !disposed && generation === current ) {
+				completion = {
+					generation: current,
+					error: "Session navigation failed",
+					kind,
+					expectedShard: "",
+					apiBase: base
+				};
+			}
+		} );
 	}
 	/*
 ================
@@ -247,12 +404,15 @@ publishWorld
 				restoringWorld: false,
 				character: undefined,
 				error: value.error,
+				entryFailure: value.entryFailure,
+				transportSessionId: value.transportSessionId,
 				disconnectMessage: value.disconnectMessage,
 				incidentID: value.incidentID,
 				incidentDelivery: incidentDelivery.get( value.incidentID )
 			} );
 			return;
 		}
+		if ( value.phase === "world" ) entryCharacter = undefined;
 		publish( {
 			restoringWorld,
 			crestPrefix,
@@ -263,9 +423,12 @@ publishWorld
 			entityCount: value.entities,
 			pingMs: value.pingMs,
 			error: value.error,
+			entryFailure: value.entryFailure,
+			transportSessionId: value.transportSessionId,
 			disconnectMessage: value.disconnectMessage,
 			incidentID: value.incidentID,
 			incidentDelivery: incidentDelivery.get( value.incidentID ),
+			bugReportResult,
 			divisionId: identity?.divisionId,
 			characters: state.characters
 		} );
@@ -278,6 +441,7 @@ reset
 	function reset() {
 		cancelTitleRequest();
 		resumeCharacter = undefined;
+		entryCharacter = undefined;
 		restoringWorld = false;
 		scope = "title";
 		world.disconnect( true );
@@ -311,6 +475,17 @@ baseUrl
 			}
 			if ( command.kind === "chat-blocks" ) {
 				world.chatBlocks( command.value );
+				return;
+			}
+			if ( command.kind === "chat-history" ) {
+				world.chatHistory( command.name, command.lines );
+				return;
+			}
+			if ( command.kind === "tab-character" ) {
+				tabCharacter = typeof command.name === "string" && command.name.length > 0 &&
+						command.name.length <= 64 ?
+					command.name :
+					undefined;
 				return;
 			}
 			if ( command.kind === "game-options" ) {
@@ -403,17 +578,33 @@ baseUrl
 				try {
 					if ( command.kind === "enter-world" ) {
 						if ( !identity ) throw new Error( "Authentication required" );
-						world.enter( command.character, identity.divisionId, identity.transportUrl );
+						entryCharacter = command.character;
+						tabCharacter = command.character;
+						world.enter(
+							command.character,
+							identity.divisionId,
+							identity.transportUrl,
+							identity.edgeRoute
+						);
 						cancelTitleRequest();
 						scope = "world";
-					} else {
-						if ( scope !== "world" ) throw new Error( "No active world session" );
-						if ( command.kind === "disconnect" ) world.disconnect();
-						else if ( command.kind === "restart" || command.kind === "exit" ) {
+					} else if ( command.kind === "disconnect" ) {
+						// Legal at any scope: it also cancels a half-open
+						// entry attempt, and it cannot fail.
+						world.disconnect();
+					} else if ( scope === "world" ) {
+						if ( command.kind === "restart" || command.kind === "exit" ) {
 							world.depart( command.kind === "restart" ? 2 : 1 );
 						} else if ( command.kind === "reconnect" ) world.reconnect();
 						else world.ready( command.travelRevision );
 					}
+					// A restart, exit, reconnect or world-ready that finds no
+					// world session (queued ahead of enter-world, or right
+					// after a failed entry) is dropped, not answered: the
+					// "No active world session" it used to publish replaced
+					// the real entry error (7 entry incidents). A successful
+					// entry is followed by a fresh world-ready on the next
+					// travel revision, so nothing waits on the dropped one.
 					publishWorld();
 				} catch ( error ) {
 					publish( { ...state, error: String( error ) } );
@@ -422,6 +613,10 @@ baseUrl
 			}
 			if ( command.kind === "client-report" ) {
 				reportClient( command );
+				return;
+			}
+			if ( command.kind === "bug-report" ) {
+				fileBugReport( command );
 				return;
 			}
 			if ( command.kind === "gameplay" ) {
@@ -647,24 +842,18 @@ baseUrl
 						entityCount: 0,
 						error: undefined
 					} );}
-				const kind = departure === 1 ? "logout" : "return-to-dock";
-				(departure === 1 ?
-					http.logout( base, controller.signal ) :
-					http.returnToDock( base, controller.signal )).then( value => {
-						if ( !disposed && generation === current ) {
-							completion = { generation: current, value, kind, expectedShard: "", apiBase: base };
-						}
-					}, () => {
-						if ( !disposed && generation === current ) {
-							completion = {
-								generation: current,
-								error: "Session navigation failed",
-								kind,
-								expectedShard: "",
-								apiBase: base
-							};
-						}
-					} );
+				if ( departure === 1 ) {
+					settleNavigation( http.logout( base, controller.signal ), "logout", base, current );
+				} else {
+					dockAttempt = 0;
+					settleNavigation( http.returnToDock( base, controller.signal ), "return-to-dock", base, current );
+				}
+			}
+			if ( dockRetry && now >= dockRetry.dueMs && scope === "title" && identity ) {
+				const base = dockRetry.base, current = generation;
+				dockRetry = null;
+				controller = new AbortController();
+				settleNavigation( http.returnToDock( base, controller.signal ), "return-to-dock", base, current );
 			}
 			const worldState = world.status();
 			if ( scope === "world" && worldState.revision !== worldRevision ) publishWorld();
@@ -698,7 +887,13 @@ baseUrl
 						}
 						forgetStartingRetry();
 						if ( result.kind === "return-to-dock" ) {
-							if (
+							const delay = result.error || !result.value?.httpOk ?
+								dockRetryDelayMs( result.value ? { status: result.value.status } : {}, dockAttempt ) :
+								null;
+							if ( delay !== null ) {
+								dockAttempt++;
+								dockRetry = { dueMs: now + delay, base: result.apiBase };
+							} else if (
 								result.error || !result.value?.httpOk ||
 								(result.value.body as { ok?: boolean; })?.ok !== true
 							) publish( { ...state, error: "Could not save character-select navigation" } );
@@ -773,7 +968,7 @@ baseUrl
 										nativeResult: 1,
 										characterRosterContractVersion: body.characterRosterContractVersion,
 										characters: [ body.character ]
-									} );
+									} ).characters;
 									const index = (characters ?? []).findIndex( c => c.id === character!.id );
 									if ( character!.name !== result.expectedCharacter ) {
 										throw Error( "Character operation returned a different character" );
@@ -808,7 +1003,8 @@ baseUrl
 							if ( result.kind === "servers" ) {
 								publish( { phase: "signed-out", servers: decoder.servers( result.value.body ) } );
 							} else {
-								const characters = decoder.roster( result.value.body ),
+								const roster = decoder.roster( result.value.body ),
+									characters = roster.characters,
 									resume = characters.find( row =>
 										row.name === resumeCharacter && !row.deletePending
 									);
@@ -817,10 +1013,21 @@ baseUrl
 									phase: "character-select",
 									crestPrefix,
 									divisionId: identity!.divisionId,
-									characters
+									characters,
+									jobSuitHidesArmor: roster.jobSuitHidesArmor,
+									moonlitThiefSuit: roster.moonlitThiefSuit
 								} );
-								if ( resume ) {
-									world.enter( resume.name, identity!.divisionId, identity!.transportUrl );
+								// Only this tab's own entry resumes: the
+								// remembered character may name another
+								// tab's entry in the same browser (#5496).
+								if ( resume && resume.name === tabCharacter ) {
+									entryCharacter = resume.name;
+									world.enter(
+										resume.name,
+										identity!.divisionId,
+										identity!.transportUrl,
+										identity!.edgeRoute
+									);
 									cancelTitleRequest();
 									scope = "world";
 									restoringWorld = true;
@@ -843,6 +1050,10 @@ baseUrl
 									!Number.isInteger( value.nativeTitleArgument ) || value.nativeTitleArgument < 0 ||
 									value.nativeTitleArgument > 0xffffffff)
 							) throw Error( "Invalid native title argument" );
+							if (
+								(value.blockReason !== undefined && typeof value.blockReason !== "string") ||
+								(value.blockEnd !== undefined && typeof value.blockEnd !== "string")
+							) throw Error( "Invalid block detail" );
 							publish( {
 								phase: "failed",
 								code: value.code,
@@ -853,7 +1064,11 @@ baseUrl
 										nativeTitleStatus: value.nativeTitleStatus,
 										nativeTitleArgument: value.nativeTitleArgument as number | undefined
 									} :
-									{})
+									{}),
+								...(typeof value.blockReason === "string" ?
+									{ nativeTitleBlockReason: value.blockReason } :
+									{}),
+								...(typeof value.blockEnd === "string" ? { nativeTitleBlockEnd: value.blockEnd } : {})
 							} );
 							if ( !dirty ) {
 								return null;
@@ -868,6 +1083,7 @@ baseUrl
 							typeof value.sessionToken !== "string" || !value.sessionToken.trim() ||
 							value.sessionToken.length > 4096 || !result.expectedShard ||
 							value.divisionId !== result.expectedShard || typeof value.transportUrl !== "string" ||
+							(value.transportRoute !== undefined && typeof value.transportRoute !== "boolean") ||
 							value.nextScene !== "character-select"
 						) {
 							throw new Error( "Invalid authentication route" );
@@ -890,7 +1106,10 @@ baseUrl
 							apiBase: result.apiBase,
 							token: value.sessionToken,
 							divisionId: result.expectedShard,
-							transportUrl: baseUrl( value.transportUrl, result.apiBase )
+							transportUrl: baseUrl( value.transportUrl, result.apiBase ),
+							// The Agent states the form (catalog.go TransportEdgeRoute);
+							// an Agent that does not is a host, as before.
+							edgeRoute: value.transportRoute === true
 						};
 						if (
 							result.kind === "restore" && typeof value.resumeCharacter === "string" &&

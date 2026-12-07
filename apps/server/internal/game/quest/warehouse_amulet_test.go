@@ -4,9 +4,9 @@
 warehouse_amulet_test.go - Irina's amulet orders (QNO_WC_WAREHOUSE_W_2/_3)
 
 Exercise the compiled definitions: a hunted amulet becomes authentic or
-flawed on a right-click (895BC0 / 8970F0) until the order's count is held,
-the hunt itself never gates the pay (vf17C's one required mission), the
-second run is offered with _07 and one OK row (895740), and the second
+flawed on a right-click (one server handler per order) until the order's count is held,
+the hunt itself never gates the pay (the quest's one required mission), the
+second run is offered with _07 and one OK row (the order's talk handler), and the second
 order waits for the first completed twice.
 
 ===========================================================================
@@ -17,7 +17,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -49,7 +49,7 @@ kept. Outside an order the amulet cannot be used.
 ================
 */
 func TestAmuletTurnsAuthenticOrFlawedUntilTheOrderIsHeld(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt, c, def := amuletFixture(t)
 	if _, admitted := rt.BeginItemUse(c, amuletHunted, adventurerHorse(), 0); admitted {
 		t.Fatal("amulet used without an order")
@@ -84,7 +84,7 @@ its OK row, answered _08; two completions open QNO_WC_WAREHOUSE_W_3.
 ================
 */
 func TestAmuletOrderRepeatsThenOpensTheSecond(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt, c, def := amuletFixture(t)
 	second := mustQuest(t, rt, amuletSecondQuest)
 	for run := 0; run < 2; run++ {

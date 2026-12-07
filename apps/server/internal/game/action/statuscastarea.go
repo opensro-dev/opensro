@@ -28,7 +28,7 @@ Admission and preparation are shared with the planted trap. The release
 debits the prepared cost even when no monster stands in range.
 ================
 */
-func (rt *Runtime) acceptUntargetedStatusCast(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, skill enterworld.SkillRow, now int64, pending *pendingProjectileCast) (OpResult, skillCastDecision) {
+func (rt *Runtime) acceptUntargetedStatusCast(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, skill enterworld.SkillRow, now int64, pending *pendingProjectileCast, doors characterDoors) (OpResult, skillCastDecision) {
 	if !skill.StatusCast || skill.TargetRequired || rt.Monsters == nil {
 		return OpResult{DiagnosticRefusal: "status-area-admission-refused"}, skillCastRefused
 	}
@@ -50,8 +50,8 @@ func (rt *Runtime) acceptUntargetedStatusCast(division string, c, snapshot *ente
 	var battleFrames []wire.Frame
 	var refusal uint16
 	roster := rt.monsterRewardRoster(division, c, now)
-	if !rt.deps.UpdateMany(roster.characters, "release-status-area", func() bool {
-		if !enterworld.CharacterAlive(c) || !enterworld.SkillLearned(c, skill.ID) {
+	if !doors.updateMany(roster.characters, "release-status-area", func() bool {
+		if !enterworld.CharacterAlive(c) || !enterworld.SkillUsable(c, skill) {
 			return false
 		}
 		cost, code := rt.offensivePhaseCost(division, c, skill, now, pending)
@@ -75,13 +75,13 @@ func (rt *Runtime) acceptUntargetedStatusCast(division string, c, snapshot *ente
 		return OpResult{DiagnosticRefusal: "status-area-release-commit-refused"}, skillCastRefused
 	}
 	gid := enterworld.ObjectIDForCharacter(c)
-	published := rt.publishArea(division, snapshot, skill, 1, plan, commit, now)
+	published := rt.publishArea(division, snapshot, skill, 1, plan, commit, now, doors)
 	success := wire.SkillCastSuccess{SkillId: skill.ID, CasterGid: gid, InstanceToken: pending.token}
 	released := wire.SkillCastReleaseFrame(pending.token, 0)
 	if len(published.targets) > 0 {
 		released = wire.SkillCastUntargetedAreaReleaseFrame(success, published.targets)
 	}
-	rt.queueSkillCastClose(division, c.Name, gid, pending.token, skill, 0, now+int64(skill.ActionDurationMs))
+	rt.queueSkillCastClose(division, c.Name, gid, pending.token, skill, 0, pending.castCloseAtMs(now, skill.ActionCastingTimeMs, int64(skill.ActionDurationMs)))
 	vitals := wire.Frame{Opcode: simulation.OpVitalsUpdate, Payload: simulation.VitalsRefreshWithSourcePayload(gid, simulation.VitalsSourceSkillRecovery, rt.publishedVitals(division, c))}
 	public := append([]wire.Frame{released}, published.after...)
 	public = append(public, battleFrames...)

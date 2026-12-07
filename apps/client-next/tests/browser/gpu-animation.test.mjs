@@ -9,28 +9,30 @@ body clips and has a node past every animated one.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { writeFile, mkdir } from "node:fs/promises";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
+
+// The largest rig built: cursefire.glb's 221 nodes, past the 128 the
+// skeleton pass once held.
+const DEEP_RIG_NODES = 221;
 
 test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, release and recreation", {
 	timeout: 90000
 }, async () => {
 	const bytes = readPublishedAssetBytesSync(
-		"/assets/npc/mob/china/mangnyang.glb",
-		CLIENT_PUBLIC_ROOT
+		"/assets/npc/mob/china/mangnyang.glb"
 	);
 	const { browser, page } = await launchProbeBrowser();
 	try {
 		await holdProbeRuntime( page );
 		await page.goto( CLIENT_NEXT_BASE_URL );
-		const result = await page.evaluate( async bytes => {
+		const result = await page.evaluate( async ( [bytes, deepNodes] ) => {
 			const { createModelDecoder } = await import( "/src/engine/runtime/assets/worker/model/model.ts" );
 			const { createCharacterPose } = await import( "/src/engine/foundation/animation/animation-pose.ts" );
 			const { createGpuAnimationResources } = await import( "/src/engine/runtime/renderer/device/animation.ts" );
@@ -58,6 +60,24 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 					} ],
 					primitives: m.primitives.map( p => ({ ...p, joints: [ ...p.joints.slice( 0, -1 ), extra ] }) )
 				};
+			// A rig past 128 nodes, as large as the largest built (cursefire.glb,
+			// 221): a chain of rest nodes hangs under the root, and the deepest
+			// is a joint. Invocations past 128 evaluate their nodes, and each
+			// link reads its parent's world across them.
+			const deep = {
+				...m,
+				nodes: [
+					...m.nodes,
+					...Array.from( { length: deepNodes - m.nodes.length }, ( _, i ) => ({
+						name: `chain-${i}`,
+						parent: i ? m.nodes.length + i - 1 : 0,
+						translation: [ .1, .05, 0 ],
+						rotation: [ 0, 0, .0499792, .9987503 ],
+						scale: [ 1, 1, 1 ]
+					}) )
+				],
+				primitives: m.primitives.map( p => ({ ...p, joints: [ ...p.joints.slice( 0, -1 ), deepNodes - 1 ] }) )
+			};
 			for ( let recovery = 0; recovery < 2; recovery++ ) {
 				const device = await (await navigator.gpu.requestAdapter()).requestDevice();
 				device.addEventListener( "uncapturederror", e => errors.push( e.error.message ) );
@@ -76,11 +96,79 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 							).slice( 0, 1 )
 						].flatMap( time => [ false, true ].map( loop => ({ clip, time, loop }) ) )
 					);
-					let maxError = 0, compared = 0;
+					// Crossfades: two layers in one lane, an event layer under a
+					// timed one (in either order, with and without headroom), a
+					// part-weight single layer, and clips that animate different
+					// nodes (the step oracle against the body clip).
+					const other = m.clips[1] ?? step;
+					for (
+						const layers of [
+							[ [ m.clips[0], .3, .6, "timed" ], [ other, .7, .4, "timed" ] ],
+							[ [ m.clips[0], .2, .4, "event" ], [ other, .9, 1, "timed" ] ],
+							[ [ other, .5, 1, "timed" ], [ m.clips[0], .1, .3, "event" ] ],
+							[ [ m.clips[0], .4, 1, "event" ], [ other, .2, .5, "timed" ] ],
+							// Weights under one: the timed share is its weight over the sum.
+							[ [ m.clips[0], .15, .3, "event" ], [ other, .35, .4, "timed" ] ],
+							[ [ m.clips[0], .45, .5, "timed" ] ],
+							[ [ step, .25, .5, "timed" ], [ m.clips[0], .6, .5, "timed" ] ],
+							// Past a crossfade (MAX_GPU_LAYERS): an action over a
+							// crossfade, two event layers, and four layers whose
+							// lanes exhaust the headroom part way.
+							[ [ m.clips[0], .3, .6, "timed" ], [ other, .7, .4, "timed" ], [ step, .5, .8, "event" ] ],
+							[ [ m.clips[0], .2, .5, "event" ], [ other, .6, .3, "event" ], [ step, .4, .7, "timed" ] ],
+							[
+								[ m.clips[0], .1, .4, "event" ],
+								[ other, .3, .3, "timed" ],
+								[ step, .5, .9, "event" ],
+								[ m.clips[0], .8, .2, "timed" ]
+							],
+							// Past four: a skill chain's outgoing actions under a
+							// hit, over a base crossfade (gpu-pose-layers.ts).
+							[
+								[ m.clips[0], .3, .6, "timed" ],
+								[ other, .7, .4, "timed" ],
+								[ step, .2, .9, "event" ],
+								[ m.clips[0], .5, .6, "event" ],
+								[ other, .1, .3, "event" ],
+								[ step, .8, .2, "event" ]
+							]
+						]
+					) {
+						cases.push( {
+							layers: layers.map( ( [clip, time, weight, lane] ) => ({
+								clip: clip.name,
+								time,
+								weight,
+								lane,
+								loop: true
+							}) )
+						} );
+					}
+					// Body volume (thin, thick, a blend between, either sex) and a
+					// bone rotator, on the first clip: the GPU applies both.
+					const spine = m.nodes.find( node => node.name === "Bip01 Spine" )?.name ?? m.nodes[1].name;
+					for ( const [volume, female] of [ [ 0, false ], [ 4, false ], [ 1.25, true ], [ 3.5, true ] ] ) {
+						cases.push( { clip: m.clips[0], time: .4, loop: true, body: { volume, female } } );
+					}
+					cases.push( {
+						clip: m.clips[0],
+						time: .6,
+						loop: true,
+						rotator: { bone: spine, rotation: [ 0, .3826834, 0, .9238795 ] }
+					} );
+					cases.push( {
+						clip: m.clips[0],
+						time: .2,
+						loop: true,
+						body: { volume: 3, female: false },
+						rotator: { bone: spine, rotation: [ .2588190, 0, 0, .9659258 ] }
+					} );
+					let maxError = 0, compared = 0, worst = null;
 					for (
 						const [model, primitive] of [
 							...m.primitives.map( p => [ m, p ] ),
-							...assembled.primitives.map( p => [ assembled, p ] )
+							...assembled.primitives.map( p => [ assembled, p ] ),
+							...deep.primitives.map( p => [ deep, p ] )
 						]
 					) {
 						const size = cases.length * primitive.joints.length * 64,
@@ -96,7 +184,16 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 						const cpu = new Float32Array( source.length ),
 							samples = cases.map( ( c, i ) => {
 								const pose = createCharacterPose( model );
-								pose.evaluate( c.clip.name, c.time, c.loop );
+								if ( c.body ) pose.bodyVolume( c.body.volume, c.body.female );
+								if ( c.rotator ) pose.setBoneRotation( c.rotator.bone, c.rotator.rotation );
+								if ( c.layers ) pose.evaluate( "", 0, false, c.layers );
+								else pose.evaluate( c.clip.name, c.time, c.loop );
+								if ( (c.body || c.rotator) && !pose.gpuSample() ) {
+									throw Error( "A shaped or rotated pose was refused the GPU: " + pose.gpuRefusal() );
+								}
+								if ( c.layers && !pose.gpuSample() ) {
+									throw Error( "A layered pose was refused the GPU: " + pose.gpuRefusal() );
+								}
 								pose.palette( primitive, cpu, i * primitive.joints.length * 16 );
 								return pose.gpuSample();
 							} );
@@ -115,6 +212,14 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 						for ( let i = 0; i < cpu.length; i++ ) {
 							const error = Math.abs( cpu[i] - actual[i] );
 							if ( !Number.isFinite( error ) ) throw Error( "Nonfinite GPU pose" );
+							if ( error > maxError ) {
+								const c = cases[Math.floor( i / (primitive.joints.length * 16) )];
+								worst = {
+									case: c.layers ?? { clip: c.clip.name, time: c.time },
+									cpu: cpu[i],
+									gpu: actual[i]
+								};
+							}
 							maxError = Math.max( maxError, error );
 							compared++;
 						}
@@ -129,14 +234,14 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 						read.destroy();
 					}
 					await device.queue.onSubmittedWorkDone();
-					runs.push( { maxError, compared, stats: owner.stats() } );
+					runs.push( { maxError, worst, compared, stats: owner.stats() } );
 				} finally {
 					owner.dispose();
 					device.destroy();
 				}
 			}
 			return { runs, errors };
-		}, [ ...bytes ] );
+		}, [ [ ...bytes ], DEEP_RIG_NODES ] );
 		await mkdir( "temp/artifacts/gpu-animation", { recursive: true } );
 		await writeFile( "temp/artifacts/gpu-animation/owner-parity.json", JSON.stringify( result, null, 2 ) );
 		assert.deepEqual( result.errors, [] );
@@ -153,12 +258,11 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 } );
 
 test(
-	"published Manyang CPU and GPU rendering agrees through seeks and layer fallback",
+	"published Manyang CPU and GPU rendering agrees through seeks and crossfades",
 	{ timeout: 90000 },
 	async () => {
 		const bytes = readPublishedAssetBytesSync(
-			"/assets/npc/mob/china/mangnyang.glb",
-			CLIENT_PUBLIC_ROOT
+			"/assets/npc/mob/china/mangnyang.glb"
 		);
 		const { browser, page } = await launchProbeBrowser();
 		try {

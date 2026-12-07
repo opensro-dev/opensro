@@ -16,8 +16,13 @@ import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { resolveProbeCredentials, resolveProbeDivisionId } from "../../../../scripts/lib/probeSession.mjs";
 import { resolveProbeCharacter } from "../../../../scripts/lib/probeCharacter.mjs";
-import { decodeProbeAlphaFrame } from "../../../../scripts/lib/probeTransportProtocol.mjs";
 import { bindPlayableRuntime, waitPlayableWorld } from "./helpers/playable-session.mjs";
+import "../helpers/native-source-loader.mjs";
+
+// The client's own wire codec decodes what the socket carried: a probe copy
+// of the frame layout could drift from what the client sends.
+const { createCodec } = await import( "../../src/engine/runtime/simulation/worker/network/codec/codec.ts" );
+const WIRE_CODEC = createCodec();
 
 const RESPONSE_TIMEOUT_MS = 10000;
 const REGION_SIZE = 1920;
@@ -45,7 +50,7 @@ test(
 			*/
 			function record( direction, event ) {
 				if ( !Buffer.isBuffer( event.payload ) || event.payload.length < 2 ) return;
-				const frame = decodeProbeAlphaFrame( event.payload );
+				const frame = WIRE_CODEC.decode( event.payload );
 				if ( NPC_OPCODES.has( frame.opcode ) ) {
 					wire.push( {
 						direction,
@@ -208,7 +213,6 @@ test(
 		} catch ( error ) {
 			evidence.failure = String( error );
 			await capture( "failure" ).catch( () => {} );
-			await page.screenshot( { path: directory + "/failure.png" } ).catch( () => {} );
 			throw error;
 		} finally {
 			if ( tracing ) await page.context().tracing.stop( { path: directory + "/trace.zip" } );

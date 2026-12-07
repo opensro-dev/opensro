@@ -6,25 +6,37 @@ device.ts - WebGPU generation and resource lifecycle
 ===========================================================================
 */
 import {
+	adapterHangsOnIndirectDraws,
+	adapterRoutesBitmapsViaPixels,
 	type GpuFacts,
 	isGpuToken,
 	reportedDegradedPipelines,
 	reportedGpuFeatures
 } from "@/engine/foundation/rendering/gpu-facts";
 import { createBloom } from "./bloom";
+import { createBrightness } from "./brightness";
+import { createSingleUseBundleEncoder } from "./bundle-encoder";
 import { createFinish } from "./finish";
 import { createHdr } from "./hdr";
+import { createAmbientOcclusion } from "./ambient-occlusion";
+import { createMsaa, MSAA_SAMPLE_COUNT } from "./msaa";
 import { createParticleQuery } from "./particle-query";
 import { createGpuAnimationResources } from "./animation";
 import { createParticlePresentation } from "./particles";
 import { createGpuTiming } from "./timing";
+import { createGpuWork } from "@/engine/foundation/rendering/gpu-work";
+import { createGpuAllocations } from "@/engine/foundation/rendering/gpu-allocations";
+import { instrumentGpuAllocations } from "./gpu-allocation-meter";
 import { createThunder } from "./thunder";
 import { createFlares } from "./flares";
 import { createUiResources } from "./ui";
-import { createPipelines } from "./pipelines";
+import { bitmapPixels } from "@/engine/foundation/rendering/pick-alpha";
+import { createPipelines, sceneStageKey, type SceneSurface } from "./pipelines";
 import { createImages } from "./images";
 import { createGeometryResources } from "./geometry";
-import { ENVIRONMENT_STAGES2_OFFSET, ENVIRONMENT_STAGES_OFFSET, ENVIRONMENT_UNIFORM_BYTES } from "./environment-block";
+import { ENVIRONMENT_STAGES_OFFSET, ENVIRONMENT_UNIFORM_BYTES, frameStages, packStages } from "./environment-block";
+import { isOutOfMemoryRefusal, newDeviceCures } from "@/engine/foundation/rendering/device-recovery";
+import { DEVICE_START_STAGES, type DeviceStartStage } from "@/engine/foundation/rendering/device-start";
 import type { DeviceOwner, FrameCommands, SurfaceCommands } from "@/engine/runtime/renderer/internal/gpu-contract";
 import { createRetirement } from "./retirement";
 import type { RuntimePhase } from "@/engine/contracts/runtime";
@@ -36,6 +48,13 @@ const DEFAULT_TEXTURE_DETAIL = 2;
 const FULLSCREEN_VERTEX_COUNT = 6;
 const OPTIONAL_PIPELINE_ERROR =
 	/\[(ComputePipeline|ShaderModule|RenderPipeline) (particle-presentation|skeletal-animation|flare-visibility|flare-over|flare-add|flare-chain)\]/;
+// The compression formats a device may serve (texture-variants.ts): BC is
+// the native path; the variant formats let a device without BC be served.
+const COMPRESSION_FEATURES = [
+	"texture-compression-bc",
+	"texture-compression-etc2",
+	"texture-compression-astc"
+] as const;
 
 /*
 ================
@@ -68,25 +87,151 @@ function gpuFacts( adapter: GPUAdapter, device?: GPUDevice | null ): GpuFacts {
 
 /*
 ================
+deviceRequiredFeatures
+
+The features one device start asks for: every compression format the
+adapter offers (COMPRESSION_FEATURES, in that order), then timestamp
+queries while timing is on.
+================
+*/
+function deviceRequiredFeatures( adapter: GPUAdapter, timingEnabled: boolean ): GPUFeatureName[] {
+	const features: GPUFeatureName[] = [];
+	for ( const name of COMPRESSION_FEATURES ) {
+		if ( adapter.features.has( name ) ) features.push( name );
+	}
+	if ( timingEnabled && adapter.features.has( "timestamp-query" ) ) features.push( "timestamp-query" );
+	return features;
+}
+
+/*
+================
+MipChain
+
+One bitmap upload's mip generation: the owning device's accessor and
+pipelines, the texture and its level/layer counts, and the queue-work
+counter the submit is noted on.
+================
+*/
+interface MipChain {
+	readonly current: () => GPUDevice;
+	readonly pipelines: ReturnType<typeof createPipelines>;
+	readonly texture: GPUTexture;
+	readonly levels: number;
+	readonly layers: number;
+	readonly work: ReturnType<typeof createGpuWork>;
+}
+
+/*
+================
+generateMipChain
+
+Generate every level of one bitmap upload, layer by layer; native
+resources already carry their complete mip chain.
+================
+*/
+function generateMipChain( chain: MipChain ): void {
+	const encoder = chain.current().createCommandEncoder( { label: "upload-texture-mips" } );
+	for ( let layer = 0; layer < chain.layers; layer++ ) {
+		for ( let level = 1; level < chain.levels; level++ ) {
+			generateMipLevel( chain, encoder, layer, level );
+		}
+	}
+	chain.current().queue.submit( [ encoder.finish() ] );
+	chain.work.noteSubmit();
+}
+
+/*
+================
+generateMipLevel
+
+One level of one layer: downsample the previous level into it.
+================
+*/
+function generateMipLevel( chain: MipChain, encoder: GPUCommandEncoder, layer: number, level: number ): void {
+	const binding = chain.current().createBindGroup( {
+		layout: chain.pipelines.mips().getBindGroupLayout( 0 ),
+		entries: [ { binding: 0, resource: chain.pipelines.worldSampler }, {
+			binding: 1,
+			resource: chain.texture.createView( {
+				dimension: "2d",
+				baseArrayLayer: layer,
+				arrayLayerCount: 1,
+				baseMipLevel: level - 1,
+				mipLevelCount: 1
+			} )
+		} ]
+	} );
+	const pass = encoder.beginRenderPass( {
+		colorAttachments: [ {
+			view: chain.texture.createView( {
+				dimension: "2d",
+				baseArrayLayer: layer,
+				arrayLayerCount: 1,
+				baseMipLevel: level,
+				mipLevelCount: 1
+			} ),
+			loadOp: "clear",
+			storeOp: "store"
+		} ]
+	} );
+	pass.setPipeline( chain.pipelines.mips() );
+	pass.setBindGroup( 0, binding );
+	pass.draw( FULLSCREEN_VERTEX_COUNT );
+	pass.end();
+}
+
+/*
+================
 createDevice
 
 Initialize one device generation and grant checked capabilities after its pipelines are ready.
+`recovering` marks a replacement for a lost device: the adapter can be
+missing for a moment during a GPU reset, where on a first start it means
+this machine has no WebGPU. `fallbackAdapter` asks for the browser's
+software adapter instead of a hardware one: the last resort when device
+creation itself keeps refusing (#4882).
 ================
 */
-export function createDevice( timingEnabled = false, gpuAnimationEnabled = true ): DeviceOwner {
+export function createDevice(
+	timingEnabled = false,
+	gpuAnimationEnabled = true,
+	recovering = false,
+	fallbackAdapter = false
+): DeviceOwner {
 	let textureFiltered = true, textureDetail = DEFAULT_TEXTURE_DETAIL;
 	// Experimental > Image / World / Lighting. All off is the native frame:
 	// the plain copy to the swapchain, retail samplers, env.stages zero and
 	// env.stages2 zero.
-	let finishEnabled = false, anisotropic = false, bloomFloat = false, hdrOn = false, sunShadowOn = false;
-	const stages = new Float32Array( 8 );
+	let finishEnabled = false,
+		anisotropic = false,
+		bloomFloat = false,
+		hdrOn = false,
+		sunShadowOn = false,
+		msaaOn = false;
+	const stages = new Float32Array( 8 ), frameStageWords = new Float32Array( 8 );
+	/*
+	================
+	sceneFormat
+
+	The format every scene target renders in: the canvas format, or the
+	HDR stage's float intermediate while that stage is on.
+	================
+	*/
+	const sceneFormat = (): GPUTextureFormat => hdrOn ? "rgba16float" : navigator.gpu.getPreferredCanvasFormat();
 	let timing: ReturnType<typeof createGpuTiming> | null = null;
+	// The queue-work counters (#4392) outlive one device generation: a
+	// recreated device keeps counting into the same totals.
+	const work = createGpuWork();
+	// The GPU allocation totals (#4545) outlive one device generation
+	// for the same reason: a bug report reads the page's standing
+	// total, whichever device generation the page is on.
+	const allocations = createGpuAllocations();
 	let phase: RuntimePhase = "starting", failure: string | null = null, device: GPUDevice | null = null;
 	let environmentBuffer: GPUBuffer | null = null,
 		sky: import("@/engine/runtime/renderer/internal/gpu-contract").ImageDraw | null = null,
-		skyFloat: import("@/engine/runtime/renderer/internal/gpu-contract").ImageDraw | null = null,
+		skyStages = new Map<string, import("@/engine/runtime/renderer/internal/gpu-contract").ImageDraw>(),
 		skyFactory:
-			| (( sceneFloat: boolean ) => import("@/engine/runtime/renderer/internal/gpu-contract").ImageDraw)
+			| (( surface: SceneSurface ) => import("@/engine/runtime/renderer/internal/gpu-contract").ImageDraw)
 			| null = null;
 	let geometry: ReturnType<typeof createGeometryResources> | null = null,
 		animation: ReturnType<typeof createGpuAnimationResources> | undefined,
@@ -97,6 +242,9 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 	let flares: ReturnType<typeof createFlares> | null = null;
 	let bloom: ReturnType<typeof createBloom> | null = null;
 	let hdr: ReturnType<typeof createHdr> | null = null;
+	let brightness: ReturnType<typeof createBrightness> | null = null;
+	let occlusion: ReturnType<typeof createAmbientOcclusion> | null = null;
+	let msaaStage: ReturnType<typeof createMsaa> | null = null;
 	let finish: ReturnType<typeof createFinish> | null = null;
 	let particleQuery: ReturnType<typeof createParticleQuery> | null = null;
 	const degradedPipelines = new Set<string>();
@@ -123,7 +271,11 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 		texturesKnown = resolve;
 	} );
 	const fail = ( error: unknown, canRecover = false ) => {
-		if ( !canRecover ) texturesKnown( [] );
+		// A memory refusal takes the recovery path however it arrived:
+		// the builders' promise catches below see it as a rejected
+		// DOMException long after `retryable` cleared (#2866).
+		const recover = canRecover || newDeviceCures( error );
+		if ( !recover ) texturesKnown( [] );
 		if ( generation !== epoch ) {
 			return;
 		}
@@ -131,35 +283,40 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 		// rejecting a format or usage) and then every consequence ("createView:
 		// texture is not valid"); the report must name the cause (BUG-022).
 		if ( phase === "failed" ) return;
-		recoverable = canRecover;
+		recoverable = recover;
 		failure = String( error );
 		phase = "failed";
 	};
 	// The adapter's features and limits for bug reports (gpuFacts above).
 	let facts: GpuFacts | null = null;
+	// The leg this start has reached (device-start.ts), for a stalled
+	// start's error and for bug reports.
+	let startStage: DeviceStartStage = DEVICE_START_STAGES[0];
+	// A rejected request for the device says the GPU is unavailable now, not
+	// that it never will be (#2337: requestDevice rejects after a GPU reset).
+	// Failures past that point are the device's own and stay permanent.
+	let retryable = true;
 	if ( !navigator.gpu ) {
 		fail( "WebGPU is unavailable" );
 	} else {
-		navigator.gpu.requestAdapter().then( adapter => {
+		// The software adapter only when this start is the last resort:
+		// a plain request must keep meeting the hardware adapter.
+		const adapterRequest: GPURequestAdapterOptions | undefined = fallbackAdapter ?
+			{ forceFallbackAdapter: true } :
+			undefined;
+		navigator.gpu.requestAdapter( adapterRequest ).then( adapter => {
 			if ( generation !== epoch ) {
 				return null;
 			}
 			if ( !adapter ) {
+				retryable = recovering;
 				throw new Error( "No WebGPU adapter" );
 			}
 			facts = gpuFacts( adapter );
-			const requiredFeatures: GPUFeatureName[] = [];
-			if ( adapter.features.has( "texture-compression-bc" ) ) requiredFeatures.push( "texture-compression-bc" );
-			// The port-only variant formats (texture-variants.ts) a device without
-			// BC may be served: asked for whenever offered, used only when served.
-			for ( const name of [ "texture-compression-etc2", "texture-compression-astc" ] as const ) {
-				if ( adapter.features.has( name ) ) requiredFeatures.push( name );
-			}
-			if ( timingEnabled && adapter.features.has( "timestamp-query" ) ) {
-				requiredFeatures.push( "timestamp-query" );
-			}
-			return adapter.requestDevice( { requiredFeatures } );
+			startStage = "device";
+			return adapter.requestDevice( { requiredFeatures: deviceRequiredFeatures( adapter, timingEnabled ) } );
 		} ).then( created => {
+			retryable = false;
 			if ( !created ) {
 				return;
 			}
@@ -168,10 +325,12 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 				return;
 			}
 			device = created;
+			startStage = "pipelines";
+			// Every allocation this device hands out joins the page's
+			// standing GPU totals (#4545).
+			instrumentGpuAllocations( created, allocations );
 			texturesKnown(
-				[ "texture-compression-bc", "texture-compression-etc2", "texture-compression-astc" ].filter( name =>
-					created.features?.has( name ) === true
-				)
+				COMPRESSION_FEATURES.filter( name => created.features?.has( name ) === true )
 			);
 			if ( timingEnabled && created.features.has( "timestamp-query" ) ) timing = createGpuTiming( created );
 			created.lost.then( info => {
@@ -179,7 +338,9 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 				// running first: a loss seen while running was the browser's, even
 				// with reason "destroyed" (Chrome destroys a page's device after a
 				// GPU-process or driver reset). The renderer recreates the device
-				// (renderer.ts, at most three times) instead of ending the session.
+				// (device-recovery.ts paces eight attempts and one software
+				// attempt, renewed after a stable minute) instead of ending
+				// the session.
 				if ( phase === "running" || phase === "starting" ) {
 					fail( `Device lost (${info.reason}): ${info.message}`, true );
 				}
@@ -192,7 +353,13 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 					degradedPipelines.add( label.startsWith( "flare-" ) ? "flare-visibility" : label );
 					return;
 				}
-				fail( message );
+				// Out of GPU memory is the one uncaptured error a new device can
+				// cure: it starts empty. Validation errors would only repeat.
+				fail(
+					message,
+					isOutOfMemoryRefusal( event.error ) ||
+						(typeof GPUOutOfMemoryError !== "undefined" && event.error instanceof GPUOutOfMemoryError)
+				);
 			} );
 
 			/*
@@ -234,13 +401,20 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 				================
 				*/
 				createBundleEncoder: ( depth = true, scene = false ) =>
-					current().createRenderBundleEncoder( {
-						label: "retained-scene",
-						// Scene bundles execute into the frame's scene target: the
-						// canvas format, or the HDR stage's float intermediate.
-						colorFormats: [ scene && hdrOn ? "rgba16float" : navigator.gpu.getPreferredCanvasFormat() ],
-						...(depth ? { depthStencilFormat: "depth24plus" as const } : {})
-					} ),
+					// Single use by construction (bundle-encoder.ts): a recorder
+					// that kept a finished encoder fails here, in the frame's
+					// own terms, not as a backend validation error (#2560).
+					createSingleUseBundleEncoder(
+						current().createRenderBundleEncoder( {
+							label: "retained-scene",
+							// Scene bundles execute into the frame's scene target: the
+							// canvas format, or the HDR stage's float intermediate, at
+							// the MSAA stage's sample count when that row is on.
+							colorFormats: [ scene ? sceneFormat() : navigator.gpu.getPreferredCanvasFormat() ],
+							...(depth ? { depthStencilFormat: "depth24plus" as const } : {}),
+							...(scene && msaaOn ? { sampleCount: MSAA_SAMPLE_COUNT } : {})
+						} )
+					),
 				/*
 				================
 				createEncoder
@@ -253,11 +427,13 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 				================
 				submit
 
-				Submit the completed command buffer through the current device generation.
+				Submit the completed command buffer through the current device
+				generation, after the dynamic materials' writes (geometry.ts).
 				================
 				*/
 				submit( buffer: GPUCommandBuffer ) {
 					current();
+					geometry!.flushMaterials();
 					geometry!.uploads.submit( buffer );
 				}
 			} );
@@ -364,7 +540,7 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 				fail,
 				// The fullscreen image draws in the main pass, so its pipeline
 				// follows the scene format the HDR stage selects.
-				pipeline: () => pipelines.image( hdrOn ),
+				pipeline: () => pipelines.image( { sceneFloat: hdrOn, msaa: msaaOn } ),
 				sampler: pipelines.sampler,
 
 				/*
@@ -378,42 +554,7 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 					if ( levels <= 1 ) {
 						return;
 					}
-					const encoder = current().createCommandEncoder( { label: "upload-texture-mips" } );
-					for ( let layer = 0; layer < layers; layer++ ) {
-						for ( let level = 1; level < levels; level++ ) {
-							const binding = current().createBindGroup( {
-								layout: pipelines.mips().getBindGroupLayout( 0 ),
-								entries: [ { binding: 0, resource: pipelines.worldSampler }, {
-									binding: 1,
-									resource: texture.createView( {
-										dimension: "2d",
-										baseArrayLayer: layer,
-										arrayLayerCount: 1,
-										baseMipLevel: level - 1,
-										mipLevelCount: 1
-									} )
-								} ]
-							} );
-							const pass = encoder.beginRenderPass( {
-								colorAttachments: [ {
-									view: texture.createView( {
-										dimension: "2d",
-										baseArrayLayer: layer,
-										arrayLayerCount: 1,
-										baseMipLevel: level,
-										mipLevelCount: 1
-									} ),
-									loadOp: "clear",
-									storeOp: "store"
-								} ]
-							} );
-							pass.setPipeline( pipelines.mips() );
-							pass.setBindGroup( 0, binding );
-							pass.draw( FULLSCREEN_VERTEX_COUNT );
-							pass.end();
-						}
-					}
-					current().queue.submit( [ encoder.finish() ] );
+					generateMipChain( { current, pipelines, texture, levels, layers, work } );
 				}
 			} );
 			environmentBuffer = created.createBuffer( {
@@ -422,7 +563,7 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 				usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
 			} );
 			animation = gpuAnimationEnabled ? createGpuAnimationResources( created, retirement.retire ) : undefined;
-			particles = createParticlePresentation( created, retirement.retire );
+			particles = createParticlePresentation( created, retirement.retire, work );
 			geometry = createGeometryResources(
 				created,
 				current,
@@ -437,11 +578,22 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 				navigator.gpu.getPreferredCanvasFormat(),
 				particles,
 				retirement.retire,
-				pipelines.lightmapSampling
+				pipelines.lightmapSampling,
+				work,
+				// Intel gen-12lp hangs on indirect draws (gpu-facts.ts), so
+				// there the geometry culls choose on the CPU instead.
+				!facts || !adapterHangsOnIndirectDraws( facts )
 			);
-			ui = createUiResources( created, navigator.gpu.getPreferredCanvasFormat(), () => (
-				hdrOn ? "rgba16float" : navigator.gpu.getPreferredCanvasFormat()
-			), retirement.retire );
+			ui = createUiResources(
+				created,
+				navigator.gpu.getPreferredCanvasFormat(),
+				sceneFormat,
+				retirement.retire,
+				// #3147: on Kepler-class adapters the external-image copy
+				// corrupts the font atlas and window plates; read bitmaps
+				// back to pixels and write those instead.
+				facts && adapterRoutesBitmapsViaPixels( facts ) ? bitmapPixels : undefined
+			);
 
 			thunder = createThunder( created, navigator.gpu.getPreferredCanvasFormat() );
 
@@ -451,9 +603,14 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 
 			hdr = createHdr( created, navigator.gpu.getPreferredCanvasFormat(), retirement.retire );
 
+			brightness = createBrightness( created, navigator.gpu.getPreferredCanvasFormat(), retirement.retire );
+
+			occlusion = createAmbientOcclusion( created, retirement.retire );
+			msaaStage = createMsaa( created, retirement.retire );
+
 			finish = createFinish( created, navigator.gpu.getPreferredCanvasFormat() );
 
-			particleQuery = createParticleQuery( created, navigator.gpu.getPreferredCanvasFormat() );
+			particleQuery = createParticleQuery( created, navigator.gpu.getPreferredCanvasFormat(), work );
 			/*
 			================
 			skyDraw
@@ -462,8 +619,8 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 			HDR stage's float sibling lazily on first use.
 			================
 			*/
-			const skyDraw = ( sceneFloat: boolean ) => {
-				const pipeline = pipelines.sky( sceneFloat );
+			const skyDraw = ( surface: SceneSurface ) => {
+				const pipeline = pipelines.sky( surface );
 				return {
 					pipeline,
 					binding: created.createBindGroup( {
@@ -483,15 +640,16 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 				finish.ready
 			] ).then( () => {
 				if ( generation === epoch && phase === "starting" ) {
-					sky = skyDraw( false );
+					skyStages.clear();
+					sky = skyDraw( {} );
 					skyFactory = skyDraw;
 					phase = "running";
 					geometry!.textureOptions( textureFiltered, textureDetail, anisotropic );
-					geometry!.sceneBindings( hdrOn );
+					geometry!.sceneBindings( hdrOn, msaaOn );
 					geometry!.refreshShadowBindings( sunShadowOn );
 				}
 			} ).catch( fail );
-		} ).catch( fail );
+		} ).catch( error => fail( error, retryable ) );
 	}
 	return {
 		/*
@@ -542,6 +700,61 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 		hdr( width, height, enabled ) {
 			if ( phase !== "running" || !hdr ) throw Error( "HDR device is not ready" );
 			return hdr.prepare( width, height, enabled && hdrOn );
+		},
+		/*
+		================
+		brightness
+
+		The video page's gamma resolve (the later client's brightness
+		setting, #3908): the scene intermediate for the presented size,
+		or undefined while the Normal step is chosen.
+		================
+		*/
+		brightness( width, height, gamma ) {
+			if ( phase !== "running" || !brightness ) throw Error( "Brightness device is not ready" );
+			return brightness.prepare( width, height, gamma );
+		},
+		/*
+		================
+		ambientOcclusion
+
+		The experimental occlusion owner (port-only, not native; #2094):
+		prepared per frame against the scene size and camera, and its
+		blurred view installed as geometry binding 15 whenever the
+		answer changes (enable, disable, resize) through the geometry
+		owner's refresh seam. While off it owns nothing.
+		================
+		*/
+		ambientOcclusion(
+			width: number,
+			height: number,
+			enabled: boolean,
+			camera: import("@/engine/contracts/scene").WorldCamera
+		) {
+			if ( phase !== "running" || !occlusion ) throw Error( "Ambient occlusion device is not ready" );
+			const draw = occlusion.prepare( width, height, enabled, camera );
+			geometry?.refreshAmbientOcclusion( draw?.view ?? null );
+			return draw;
+		},
+		/*
+		================
+		msaa
+
+		Prepare the 4x scene buffers only after device initialization
+		succeeds. The format follows the stage chain's own scene target: the
+		HDR intermediate's float format when that stage is on, the canvas
+		format otherwise (the bloom capture and the render-scale frame keep
+		the canvas format; the float chain lives past the scene view).
+		================
+		*/
+		msaa( width, height, enabled ) {
+			if ( phase !== "running" || !msaaStage ) throw Error( "MSAA device is not ready" );
+			return msaaStage.prepare(
+				width,
+				height,
+				sceneFormat(),
+				enabled && msaaOn
+			);
 		},
 		/*
 		================
@@ -605,26 +818,19 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 		experimentalVideo( value ) {
 			finishEnabled = value.postProcessing;
 			bloomFloat = value.floatBloom;
-			stages.set( [
-				value.heightFog ? 1 : 0,
-				value.dynamicSun ? 1 : 0,
-				// z and w were terrain relief and textured horizon, removed at the
-				// owner's request (2026-10-11); the shaders no longer read them.
-				0,
-				0,
-				value.hdrToneMap ? 1 : 0,
-				value.sunShadow ? 1 : 0,
-				value.perPixelLighting ? 1 : 0,
-				0
-			] );
-			// The HDR stage flips every scene target's format: geometry
-			// re-pipelines, the mirror reformats, the portraits retire.
-			if ( hdrOn !== value.hdrToneMap && phase === "running" ) {
-				hdrOn = value.hdrToneMap;
-				skyFloat = null;
-				geometry?.sceneBindings( hdrOn );
-				ui?.releasePortraits();
-			} else hdrOn = value.hdrToneMap;
+			packStages( stages, value );
+			// The HDR stage flips every scene target's format and the MSAA
+			// stage its sample count: geometry re-pipelines and the mirror
+			// reformats once for both, so flipping the two rows together
+			// walks the live draws once. Only the format retires portraits.
+			const hdrChanged = hdrOn !== value.hdrToneMap, msaaChanged = msaaOn !== value.msaa;
+			hdrOn = value.hdrToneMap;
+			msaaOn = value.msaa;
+			if ( (hdrChanged || msaaChanged) && phase === "running" ) {
+				skyStages.clear();
+				geometry?.sceneBindings( hdrOn, msaaOn );
+				if ( hdrChanged ) ui?.releasePortraits();
+			}
 			// The cascade toggling only changes bindings 13/14's view.
 			const shadowWasOn = sunShadowOn;
 			sunShadowOn = value.sunShadow;
@@ -672,18 +878,26 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 		Prepare UI draws only when the device's UI owner exists.
 		================
 		*/
-		ui: ( scene, targetWidth ) => ui?.prepare( scene, targetWidth ) ?? [],
+		ui: ( scene, targetWidth, anchors ) => ui?.prepare( scene, targetWidth, anchors ) ?? [],
+		uiUploads: () => ui?.uploads() ?? { recordWrites: 0, recordBytes: 0, anchorWrites: 0, anchorBytes: 0 },
 		/*
 		================
 		sky
 
-		Expose the current sky draw without transferring its resource ownership.
+		Expose the current sky draw without transferring its resource
+		ownership: the native pipeline at startup, the HDR float and MSAA
+		siblings lazily per enabled stage.
 		================
 		*/
 		sky: () => {
-			if ( !hdrOn || !skyFactory ) return sky;
-			skyFloat ??= skyFactory( true );
-			return skyFloat;
+			if ( !skyFactory || (!hdrOn && !msaaOn) ) return sky;
+			const surface = { sceneFloat: hdrOn, msaa: msaaOn }, key = sceneStageKey( surface );
+			let draw = skyStages.get( key );
+			if ( !draw ) {
+				draw = skyFactory( surface );
+				skyStages.set( key, draw );
+			}
+			return draw;
 		},
 		/*
 		================
@@ -717,8 +931,6 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 		*/
 		worldView( transform, environment, shadowEnabled = true, directional = false ) {
 			if ( phase === "running" ) {
-				// Preview scenes have no cascade; keep the saved preference for world re-entry.
-				stages[5] = sunShadowOn && shadowEnabled ? 1 : 0;
 				geometry?.worldView( transform );
 				device!.queue.writeBuffer(
 					environmentBuffer!,
@@ -727,12 +939,8 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 					environment.byteOffset,
 					environment.byteLength
 				);
-				// The viewer's studio light uses the sun-direction stage's switch for
-				// its own frames only; the saved Experimental choice is kept.
-				const dynamicSun = stages[1]!;
-				if ( directional ) stages[1] = 1;
-				device!.queue.writeBuffer( environmentBuffer!, ENVIRONMENT_STAGES_OFFSET, stages );
-				stages[1] = dynamicSun;
+				frameStages( stages, frameStageWords, shadowEnabled, directional );
+				device!.queue.writeBuffer( environmentBuffer!, ENVIRONMENT_STAGES_OFFSET, frameStageWords );
 			}
 		},
 		/*
@@ -759,6 +967,7 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 		================
 		*/
 		recoverable: () => phase === "failed" && recoverable,
+		startStage: () => startStage,
 		/*
 		================
 		phase
@@ -777,12 +986,36 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 		error: () => failure,
 		/*
 		================
+		fail
+
+		Record a failure the renderer met while driving this device.
+		================
+		*/
+		fail: ( error: unknown ) => fail( error ),
+		/*
+		================
 		gpuTiming
 
 		Read completed GPU measurements without taking ownership of pending queries.
 		================
 		*/
 		gpuTiming: () => timing?.stats() ?? null,
+		/*
+		================
+		gpuWork
+
+		The queue-work totals counted so far (#4392).
+		================
+		*/
+		gpuWork: () => work.read(),
+		/*
+		================
+		gpuAllocations
+
+		The live GPU allocation totals counted so far (#4545).
+		================
+		*/
+		gpuAllocations: () => allocations.read(),
 		textureFeatures: () => textureFeatures,
 		/*
 		================
@@ -855,6 +1088,12 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true 
 			bloom = null;
 			hdr?.dispose();
 			hdr = null;
+			brightness?.dispose();
+			brightness = null;
+			occlusion?.dispose();
+			occlusion = null;
+			msaaStage?.dispose();
+			msaaStage = null;
 			finish?.dispose();
 			finish = null;
 			particleQuery?.dispose();

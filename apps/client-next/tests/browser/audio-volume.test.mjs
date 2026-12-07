@@ -302,29 +302,21 @@ async function initializeUi( page ) {
 			}
 		};
 		let platform;
-		const ui = createUi(
+		const ui = createUi( {
 			assets,
-			() => {},
-			scene => scenes.push( scene ),
-			( _id, image ) => image?.close(),
-			location.origin,
-			"http://fixture.invalid",
-			() => {},
-			() => {},
-			undefined,
-			undefined,
-			undefined,
-			( value, commit ) => {
+			commands: () => {},
+			publish: scene => scenes.push( scene ),
+			texture: ( _id, image ) => image?.close(),
+			base: location.origin,
+			apiBase: "http://fixture.invalid",
+			clickSound: () => {},
+			sound: () => {},
+			audioPreference: ( value, commit ) => {
 				changes.push( { value, commit } );
 				if ( commit ) platform.saveAudioOptions( value );
 			},
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			{ saveExperimental: value => platform.saveExperimentalOptions( value ) }
-		);
+			extensions: { saveExperimental: value => platform.saveExperimentalOptions( value ) }
+		} );
 		platform = createPlatform(
 			document.querySelector( "canvas" ),
 			document.querySelector( "output" ),
@@ -431,7 +423,7 @@ test(
 					fixture.draw();
 					const control = fixture.semantic.controls.find( control => control.id === `option-audio:${key}` );
 					return fixture.scenes.at( -1 ).quads.some( quad =>
-						quad.texture?.endsWith( "/com_scroll_button.png" ) &&
+						quad.texture?.endsWith( "/com_scroll_button.texture" ) &&
 						quad.rect[1] === control.rect[1] &&
 						quad.rect[0] === control.rect[0] + Math.trunc( 49 * 186 / 149 )
 					);

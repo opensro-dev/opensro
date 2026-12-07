@@ -22,9 +22,9 @@ have their own owners and run beside this one.
 ===========================================================================
 */
 
-// CASTER_DISABLED_ABNORMAL is freeze, sleep and stun (g_adwAbnormalStatusBit
-// 0x1, 0x40, 0x4000), the set 58DAEF refuses; ROOT_ABNORMAL is the root bit
-// 58E010 reads (+0xD34 0x80).
+// CASTER_DISABLED_ABNORMAL is freeze, sleep and stun (abnormal bits
+// 0x1, 0x40, 0x4000), the set the native press check refuses;
+// ROOT_ABNORMAL is the root bit 58E010 reads (+0xD34 0x80).
 export const CASTER_DISABLED_ABNORMAL = 0x4041;
 const ROOT_ABNORMAL = 0x80;
 // Body states (state channel 4): berserk and stealth.
@@ -34,12 +34,14 @@ const LOW_HP_RATIO = 0.30000001192092896;
 // Equipment sockets: the primary weapon, and the shield socket ammunition
 // shares; armourSocket maps armour index 1..6.
 const PRIMARY_SOCKET = 6, SHIELD_SOCKET = 7;
-// 0xFF/0xFF weapon kinds admit any weapon (58D480); a bare hand counts as 1;
-// TID4 16 is a fortress weapon, which needs a siege context (0x3047).
+// 0xFF/0xFF weapon kinds admit any weapon (the server's equipment check);
+// a bare hand counts as 1; TID4 16 is a fortress weapon, whose role mask
+// (itemdata Param5) must share a bit with the caster's fortress role (0x3047).
 const ANY_WEAPON = 0xff, BARE_HAND = 1, FORTRESS_WEAPON = 16;
 // Refusal codes the gates below return.
 const DISABLED = 0x3009, BERSERK_HIDE = 0x3031, NOT_LOW_HP = 0x3036, NOT_STEALTHED = 0x3034;
-const WRONG_WEAPON = 0x300d, FORTRESS_ONLY = 0x3047, BROKEN = 0x300f;
+export const WRONG_WEAPON = 0x300d;
+const FORTRESS_ONLY = 0x3047, BROKEN = 0x300f;
 const NO_HP = 0x3013, NO_MP = 0x3004, NO_AMMUNITION = 0x300e;
 // 58E2BC -> 59D870: the buff-replacement check's refusal.
 const REPLACE_REFUSED = 0x300c;
@@ -102,6 +104,8 @@ export interface EquippedItem {
 	readonly typeFlags: number;
 	readonly durability: number;
 	readonly quantity: number;
+	// The item's reference fields; a fortress weapon's role mask is Param5.
+	readonly tooltip?: { readonly fields: { readonly itemParam5_2ac?: number; }; };
 }
 
 /*
@@ -136,6 +140,9 @@ export interface PressCaster {
 	readonly mounted: boolean;
 	readonly seated: boolean;
 	readonly equipped: readonly EquippedItem[];
+	// The local guild member's fortress role byte (1 commander, 2 deputy,
+	// 0x20 engineer, ...); 0 or absent without a guild or a role.
+	readonly fortressRole?: number;
 	// The descriptors of the effects on the caster, in list order; undefined
 	// for an effect whose row publishes none. Absent: not known.
 	readonly effects?: readonly (PressReplace | undefined)[];
@@ -306,7 +313,7 @@ same thing to the caller: do not predict.
 export function pressAdmission( skill: PressSkill, caster: PressCaster ): PressAdmission {
 	const admit = skill.admit;
 	if ( !admit ) return { kind: "unknown", gate: "no admission inputs" };
-	// 58DA3A / 58DAEF: frozen, asleep or stunned, unless nmf.
+	// Frozen, asleep or stunned refuses the press, unless nmf.
 	if ( !admit.nmf && (caster.abnormal & CASTER_DISABLED_ABNORMAL) !== 0 ) return { kind: "refuse", code: DISABLED };
 	if ( admit.serverOnly ) return { kind: "unknown", gate: "server-only state" };
 	// 58DF20: a hide gate without a trap refuses a berserk caster.
@@ -322,7 +329,7 @@ export function pressAdmission( skill: PressSkill, caster: PressCaster ): PressA
 	// server's (motion 0x11): a wall is the caster's own Force cast, which
 	// already holds the caster in its action state.
 	if ( skill.needsFooting && (caster.mounted || caster.seated) ) return { kind: "refuse", code: DISABLED };
-	const equipment = equipmentRefusal( admit, caster.equipped );
+	const equipment = equipmentRefusal( admit, caster.equipped, caster.fortressRole ?? 0 );
 	if ( equipment ) return { kind: "refuse", code: equipment };
 	// 58E1AC: HP first, then MP. The MP rate (parameter 0x8D) starts at 100
 	// and only a dcmp buff lowers it, so a cost the full rate affords is
@@ -379,21 +386,37 @@ export function equipmentBroken( typeFlags: number, durability: number ): boolea
 ================
 equipmentRefusal
 
-Skill_ValidateEquipmentRequirements (58D480): reqi pairs alone decide when
-present, else the primary weapon's TID4 against the row's two kinds; a
-broken primary weapon is 0x300F whatever the kind said.
+The server's Skill_ValidateEquipmentRequirements: reqi pairs alone decide
+when present, else the primary weapon's TID4 against the row's two kinds; a
+fortress weapon refuses 0x3047 unless its role mask shares a bit with the
+caster's fortress role (an unknown mask reads 0, so no prediction); a
+broken primary weapon is 0x300F whatever the kind said. The v1.150 client
+never refuses a fortress weapon press itself: this only decides whether
+the cast is predicted before the server answers.
 ================
 */
-function equipmentRefusal( admit: PressAdmit, equipped: Equipped ): number {
+function equipmentRefusal( admit: PressAdmit, equipped: Equipped, fortressRole: number ): number {
 	if ( admit.reqi ) return reqiRefusal( admit.reqi, equipped );
 	const [first, second] = admit.weaponKinds;
 	if ( first === ANY_WEAPON && second === ANY_WEAPON ) return 0;
 	const tid4 = equippedWeaponKind( equipped );
 	let code = 0;
 	if ( tid4 !== first && tid4 !== second ) code = WRONG_WEAPON;
-	else if ( tid4 === FORTRESS_WEAPON ) code = FORTRESS_ONLY;
+	else if ( tid4 === FORTRESS_WEAPON && (fortressRole & fortressRoleMask( equipped )) === 0 ) code = FORTRESS_ONLY;
 	if ( !socketUsable( equipped, PRIMARY_SOCKET ) ) return BROKEN;
 	return code;
+}
+
+/*
+================
+fortressRoleMask
+
+The primary weapon's fortress role mask (Param5, 0x23 on every shipped
+hammer and axe); 0 when it is unknown.
+================
+*/
+function fortressRoleMask( equipped: Equipped ): number {
+	return itemIn( equipped, PRIMARY_SOCKET )?.tooltip?.fields.itemParam5_2ac ?? 0;
 }
 
 /*

@@ -4,8 +4,9 @@
 adventurer_test.go - Demetri's Yellow Eggs (QNO_EU_ADVENTURER_1)
 
 Exercise the shipped compiled definition: the archers' Shiny Moss lures a
-Red Spotted Crab by the Troy wooden horse (8B6840), the crabs' Yellow Eggs
-alone gate the pay (vf17C's one required mission), and the leftover moss
+Red Spotted Crab by the Troy wooden horse (the
+server's Shiny Moss use), the crabs' Yellow Eggs
+alone gate the pay (the quest's one required mission), and the leftover moss
 leaves with the quest.
 
 ===========================================================================
@@ -17,7 +18,7 @@ import (
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/simulation"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -49,7 +50,7 @@ the Yellow Eggs gathered, the moss answers _09.
 ================
 */
 func TestShinyMossLuresACrabAtTheHorse(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt, c, def := adventurerFixture(t)
 	var lured []simulation.QuestMonsterSpawn
 	spawned := true
@@ -95,7 +96,7 @@ banner; Demetri pays and takes the eggs and every leftover moss.
 ================
 */
 func TestYellowEggsAlonePayDemetri(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt, c, def := adventurerFixture(t)
 	if _, err := rt.AdvanceNpcQuest(c, def.Codename, def.EndNpcCodename); err == nil {
 		t.Fatal("Demetri paid without the eggs")
@@ -115,5 +116,31 @@ func TestYellowEggsAlonePayDemetri(t *testing.T) {
 	}
 	if captureItemCount(c, adventurerMoss) != 0 || captureItemCount(c, "ITEM_QNO_EU_ADVENTURER_1_02") != 0 {
 		t.Fatal("completion kept the eggs or the moss", c.MissionInventory)
+	}
+}
+
+/*
+================
+TestQuestStartRefusesAtTheNativeCap
+
+At 33 quests under way a new quest cannot start (its talk Accept row is
+the max-quest row instead); at 32 it still can.
+================
+*/
+func TestQuestStartRefusesAtTheNativeCap(t *testing.T) {
+	clientdata.RequireGameData(t)
+	rt := expansionRuntime(t)
+	def := mustQuest(t, rt, adventurerQuest)
+	level, gold := int64(20), int64(0)
+	c := &enterworld.Character{ID: 9, Name: "egg", ModelCodename: "CHAR_EU_MAN_NOBLE", Level: &level, Gold: &gold}
+	for i := 0; i < enterworld.MaxActiveQuests; i++ {
+		c.ActiveQuests = append(c.ActiveQuests, enterworld.ActiveQuestRecord{RefID: 900000 + uint32(i)})
+	}
+	if _, err := rt.StartQuest(c, def.Codename); err == nil {
+		t.Fatal("a 34th quest started")
+	}
+	c.ActiveQuests = c.ActiveQuests[:enterworld.MaxActiveQuests-1]
+	if _, err := rt.StartQuest(c, def.Codename); err != nil {
+		t.Fatalf("the 33rd quest refused: %v", err)
 	}
 }

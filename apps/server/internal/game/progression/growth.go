@@ -41,6 +41,10 @@ random subset of DropCap survives, so no item family is favoured. Gold heaps
 (native count, value-scaled) and a unique's own prepass (one native round)
 are never cut. 0 leaves every planned item.
 
+Talismans: the beta rate's extra rounds never reroll a Forgotten World
+talisman rule; instead the kill's one roll is BetaTalismanFactor times as
+likely, capped at a sure drop.
+
 Drop mix: SRO_BETA_DROP_MIX gives named item families their own rate in
 place of DropRate (dropmix.go).
 
@@ -106,6 +110,11 @@ const betaRareRateDefault = 5
 
 // maxBetaRareRate bounds an operator override to the native roll's domain.
 const maxBetaRareRate = 1000
+
+// BetaTalismanFactor multiplies the chance of a Forgotten World treasure
+// box's or boss's one talisman roll while the beta drop rate is on, capped
+// at a sure drop (action.planMonsterKillLoot, loot.AssignedRound).
+const BetaTalismanFactor = 3
 
 /*
 ================
@@ -256,4 +265,21 @@ func (g GrowthRates) scale(levels enterworld.LevelDataSource, level, expDelta, s
 		skillExpDelta = int64(min(float64(skillExpDelta)*pace*rate, float64(1<<62)))
 	}
 	return expDelta, skillExpDelta
+}
+
+/*
+================
+PaidRewards
+
+What the beta growth pays for a native EXP / skill-EXP reward at this
+level: the same scale applyExperience grants with, priced by the
+catalogue export so the website shows the paid amounts beside the
+native ones (issue #2539). The export passes the quest's own level; a
+grant passes the player's. Beta off, the native rewards come back
+unchanged. The site never recomputes this: it renders what the export
+says, so the page cannot drift from the grant.
+================
+*/
+func (g GrowthRates) PaidRewards(levels enterworld.LevelDataSource, level, expReward, skillExpReward int64) (int64, int64) {
+	return g.scale(levels, level, expReward, skillExpReward)
 }

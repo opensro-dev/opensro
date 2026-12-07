@@ -11,42 +11,42 @@ Split verbatim from resourcePipeline.mjs (2026-07-28).
 */
 // Split verbatim from resourcePipeline.mjs (2026-07-28): CIF/UI cluster -
 // resinfo layout bundles, runtime image allowlists and the image copy pass.
-import { mkdir, readFile } from "node:fs/promises";
-import { copyIntoPublicTree } from "./publicWrite.mjs";
+import { mkdir, open } from "node:fs/promises";
+import { copyIntoPublicTree, writeIntoPublicTree } from "./publicWrite.mjs";
+import { gameImageExtent, gameImageSource, publishedImageTexture } from "../textures/gameImages.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { toPublicImagePath } from "./assetPaths.mjs";
+import { NATIVE_IMAGE_SUFFIX, toPublicImagePath } from "./assetPaths.mjs";
 
 import {
 	exists,
 	imagePublicRoot,
-	imageSourceRoot,
 	normalizeAssetPath,
 	publicRoot,
-	readText,
-	resinfoDir,
-	textDataDir,
-	toGameRelative,
+	readGameText,
+	RESINFO_FOLDER,
+	TEXTDATA_FOLDER,
 	writeJson
 } from "./resourceIo.mjs";
 import { discoverCifLayouts } from "./cifLayoutCatalog.mjs";
 import { applyCifPreprocessor, loadCifDefines } from "./cifPreprocessor.mjs";
+import { attachCifSpriteResources, copyCifSectionSprites } from "./cifSpriteResources.mjs";
 import { runtimeCifButtonImageReferences, runtimeCifImageReferences } from "./cifRuntimeImageCatalog.mjs";
-import { listTextDataShardNames } from "./textDataIo.mjs";
-import {
-	collectSkillGroupIconDdjReferencesFromRows,
-	collectSkillMasteryIconDdjReferencesFromRows
-} from "./skillPaneImageReferences.mjs";
 import { collectWorldMapImageReferences } from "./worldMapImageReferences.mjs";
-import { loadQinShiTombSkillRows, qinshiTombEnabled } from "./qinshiTomb.mjs";
 import { collectGuideImageReferences } from "./guideImageReferences.mjs";
 import { mapWithConcurrency } from "./asyncUtils.mjs";
 import { buildPetItemIcons } from "./petItemIcons.mjs";
+import { buildSurvivalBuffIcons } from "./survivalBuffIcons.mjs";
 import {
-	fortressMapImageReferences,
-	fortressStructures,
-	readFortressMapSources
-} from "../data/buildFortressMapAsset.mjs";
+	collectActionWndDataIconDdjReferences,
+	collectCosCharacterIconDdjReferences,
+	collectFortressMapImageDdjReferences,
+	collectItemDataIconDdjReferences,
+	collectPackageItemIconDdjReferences,
+	collectSkillDataIconDdjReferences,
+	collectSkillGroupIconDdjReferences,
+	collectSkillMasteryIconDdjReferences
+} from "./textDataIconReferences.mjs";
 
 // Icon copies in flight at once; each is a stat, a compare and rarely a copy.
 const ICON_COPY_CONCURRENCY = 32;
@@ -55,21 +55,33 @@ const ICON_COPY_CONCURRENCY = 32;
 // line, guide-catalog.ts). Sources live in ./art/guide.
 const PORT_GUIDE_IMAGES = [ "gd_control.png" ];
 
+// The PNG signature (8) plus the IHDR length, type, width and height (16).
+const PNG_HEADER_BYTES = 24;
+// The PNG header fields a sprite's size is read from (signature, IHDR).
+const PNG_FIRST_BYTE = 0x89;
+const PNG_WIDTH_OFFSET = 16;
+const PNG_HEIGHT_OFFSET = 20;
+// The NTX container's header (native-texture.ts): magic, then u32 width and height.
+const NTX_MAGIC = "NTX1";
+const NTX_WIDTH_OFFSET = 4;
+const NTX_HEIGHT_OFFSET = 8;
+const NTX_EXTENT_BYTES = 12;
+
 /*
 ================
 buildCifResources
 ================
 */
 export async function buildCifResources() {
-	const copiedImages = new Set( await buildPetItemIcons() );
+	const copiedImages = new Set( [ ...await buildPetItemIcons(), ...await buildSurvivalBuffIcons() ] );
 	const spriteCatalog = { resourcesByDdjPath: {} };
 	const layoutOutputDir = path.join( publicRoot, "assets", "cif", "layouts" );
-	const layoutsToBuild = await discoverCifLayouts( resinfoDir );
+	const layoutsToBuild = await discoverCifLayouts();
 	const cifDefines = await loadCifDefines();
 	await mkdir( layoutOutputDir, { recursive: true } );
 
 	for ( const fileName of layoutsToBuild ) {
-		const layout = await buildLayoutBundle( path.join( resinfoDir, fileName ), copiedImages, cifDefines );
+		const layout = await buildLayoutBundle( `${RESINFO_FOLDER}/${fileName}`, copiedImages, cifDefines );
 		await writeJson( path.join( layoutOutputDir, `${path.basename( fileName, ".txt" )}.json` ), layout );
 		Object.assign( spriteCatalog.resourcesByDdjPath, layout.resourcesByDdjPath );
 	}
@@ -107,6 +119,7 @@ export async function buildCifResources() {
 	for (
 		const collect of [
 			collectItemDataIconDdjReferences,
+			collectPackageItemIconDdjReferences,
 			collectActionWndDataIconDdjReferences,
 			collectSkillDataIconDdjReferences,
 			collectCosCharacterIconDdjReferences,
@@ -167,7 +180,7 @@ export async function buildGuideImageResources( { copiedImages = new Set(), spri
 	];
 	const references = [
 		...new Set( [
-			...collectGuideImageReferences( await readText( path.join( textDataDir, "texthelp.txt" ) ) ),
+			...collectGuideImageReferences( await readGameText( `${TEXTDATA_FOLDER}/texthelp.txt` ) ),
 			...runtimeReferences
 		] )
 	].sort();
@@ -216,116 +229,6 @@ function buttonStateDdjPaths( ddjPath ) {
 
 /*
 ================
-collectItemDataIconDdjReferences
-
-Wire-item icons, data-driven: every icon the extracted itemdata rows can
-reference - the FIRST .ddj column per row (referenceData.mjs reads the
-same field), rooted under the native `icon\` base exactly like the wire
-snapshot emitters (`icon\${row.icon}`). The native client resolves any of
-these through the PK2 at draw time, so the browser build publishes them
-all instead of the hand-carried starter subset in
-runtimeCifImageReferences; referenced icons whose DDJ never shipped in
-this Media.pk2 stay absent and ride the native icon_default fallback
-(CIFSlotWithHelp_SetSpritePathWithFallback sub_55b450), same as retail.
-================
-*/
-async function collectItemDataIconDdjReferences() {
-	const iconPaths = new Set();
-	for ( const fileName of await listTextDataShardNames( textDataDir, /^itemdata.*\.txt$/i ) ) {
-		const raw = await readText( path.join( textDataDir, fileName ) );
-		for ( const line of raw.split( /\r?\n/ ) ) {
-			if ( !line || line.startsWith( "//" ) ) {
-				continue;
-			}
-			const icon = line.split( "\t" ).find( ( field ) => /\.ddj$/i.test( field.trim() ) );
-			if ( icon ) {
-				iconPaths.add( `icon/${normalizeAssetPath( icon.trim() )}` );
-			}
-		}
-	}
-	return [ ...iconPaths ].sort();
-}
-
-/*
-================
-collectActionWndDataIconDdjReferences
-
-CIFAction record icons, data-driven: the icon .ddj column of every
-actionwnddata.txt record (the 0xcec870 action-data table the REAL
-CIFAction_OnCreate sub_58b720 folds over). Natively these are runtime
-references the record loader resolves through the PK2 at
-SetupActionButton time, so the resinfo copy pass never sees them
-(ifaction.txt authors every slot with DDJ="") - publish them from the
-same shipped table the bridge record seed consumes. The commented-out
-record rows (// prefix, e.g. 1005 autotarget) are skipped exactly like
-the native parser skips them.
-================
-*/
-async function collectActionWndDataIconDdjReferences() {
-	const iconPaths = new Set();
-	const raw = await readText( path.join( textDataDir, "actionwnddata.txt" ) );
-	for ( const line of raw.split( /\r?\n/ ) ) {
-		if ( !line.trim() || line.trimStart().startsWith( "//" ) ) {
-			continue;
-		}
-		const icon = line.split( "\t" ).find( ( field ) => /\.ddj$/i.test( field.trim() ) );
-		if ( icon ) {
-			// Unlike itemdata rows, the actionwnddata icon column already carries
-			// the native icon\ root (icon\action\...).
-			iconPaths.add( normalizeAssetPath( icon.trim() ) );
-		}
-	}
-	return [ ...iconPaths ].sort();
-}
-
-/*
-================
-collectSkillDataIconDdjReferences
-
-CIFSkillSlot icons, data-driven: the UI icon-path column (source column
-61 -> CSkillData GetData()+0x108, the exact column buildSkillDataAsset.mjs
-ships) of every skilldata_*.txt record. Natively the slot bind sub_589050
-(@0x005891ca) assigns that path onto the slot's icon child and the sprite
-loader resolves it through the PK2 under the icon\ root, lowercased by the
-parse (sub_811890 flag 1 @0x007f97e2) - publish every icon the shipped
-rows can reference instead of a hand-carried subset. Icons whose DDJ never
-shipped in this Media.pk2 (four europe *_base.ddj) stay absent and ride
-the native icon_default fallback, same as retail.
-
-(Plain block comment, not JSDoc: the checkJs parser reads the @0x...
-native offsets above as malformed JSDoc tags - TS1003.)
-================
-*/
-async function collectSkillDataIconDdjReferences() {
-	const iconPaths = new Set();
-	for ( const fileName of await listTextDataShardNames( textDataDir, /^skilldata_.*\.txt$/i ) ) {
-		const raw = await readText( path.join( textDataDir, fileName ) );
-		for ( const line of raw.split( /\r?\n/ ) ) {
-			if ( !line || line.startsWith( "//" ) ) {
-				continue;
-			}
-			const icon = line.split( "\t" )[61]?.trim().toLowerCase();
-			if ( icon && icon.endsWith( ".ddj" ) ) {
-				iconPaths.add( `icon/${normalizeAssetPath( icon )}` );
-			}
-		}
-	}
-	// Port-only, not native: with SRO_QINSHI_TOMB on, the server skill
-	// overlay's icons ship too (the trap buff/debuff DDJs exist in this
-	// Media.pk2; only the table rows were missing).
-	if ( qinshiTombEnabled() ) {
-		for ( const cols of loadQinShiTombSkillRows().rows ) {
-			const icon = cols[61]?.trim().toLowerCase();
-			if ( icon && icon.endsWith( ".ddj" ) ) {
-				iconPaths.add( `icon/${normalizeAssetPath( icon )}` );
-			}
-		}
-	}
-	return [ ...iconPaths ].sort();
-}
-
-/*
-================
 buildSkillDataIconResources
 
 Focused skill publication must carry its newly referenced icons, just as
@@ -355,72 +258,21 @@ export async function buildFortressMapIconResources() {
 
 /*
 ================
-collectFortressMapImageDdjReferences
+ITEM_ICON_SUBSTITUTES
 
-The fortress map's structure markers (CIFWorldMap_RefreshFortressOverlays
-57E250): every structure icon with its "_d" and "_r" variants, resolved
-under icon\ at refresh time, and the barricade zones' gate.ddj.
+Itemdata icon references whose DDJ shipped in no client the port can read,
+keyed by the normalized referenced path and naming the closest art that does
+ship (owner decision 2026-11-08, #2790: a named substitute instead of the
+NO IMAGE plate). The four A-grade reinforce elixirs all reference
+archemy_reinforce_recipe_a.ddj; the v1.150 archive, the pinned later client
+and the v1.188 / iSRO-R server data each carry that same dangling reference
+and no _a art, so the family's shared B-grade recipe art stands in under the
+referenced name. A substitute names art that ships; it is never itself a key.
 ================
 */
-async function collectFortressMapImageDdjReferences() {
-	const sources = readFortressMapSources();
-	return fortressMapImageReferences( fortressStructures( sources.characterRows, sources.upgradeRows ) );
-}
-
-/*
-================
-collectCosCharacterIconDdjReferences
-
-COS character icons, data-driven: the RefObjCommon icon column (source
-column 54 -> +0x154) of every COS reference (TypeID 1/2/3, TID4 band 1..6).
-CIFCOSStatus_BindCompanion (6AA290) puts it on the status icon slot (id 11)
-and CIFPetMiniInfo (6B3AD0) on its picture (id 0x14); the sprite loader
-resolves it under the icon\ root at bind time, so the resinfo pass never
-sees it.
-================
-*/
-async function collectCosCharacterIconDdjReferences() {
-	const COLUMN_ICON = 54;
-	const iconPaths = new Set();
-	for ( const fileName of await listTextDataShardNames( textDataDir, /^characterdata.*\.txt$/i ) ) {
-		const raw = await readText( path.join( textDataDir, fileName ) );
-		for ( const line of raw.split( /\r?\n/ ) ) {
-			if ( !line || line.startsWith( "//" ) ) {
-				continue;
-			}
-			const cols = line.split( "\t" );
-			const band = Number( cols[12] );
-			if ( cols[0] !== "1" || cols[9] !== "1" || cols[10] !== "2" || cols[11] !== "3" || band < 1 || band > 6 ) {
-				continue;
-			}
-			const icon = cols[COLUMN_ICON]?.trim().toLowerCase();
-			if ( icon && icon.endsWith( ".ddj" ) ) {
-				iconPaths.add( `icon/${normalizeAssetPath( icon )}` );
-			}
-		}
-	}
-	return [ ...iconPaths ].sort();
-}
-
-/*
-================
-collectSkillMasteryIconDdjReferences
-================
-*/
-async function collectSkillMasteryIconDdjReferences() {
-	const raw = await readText( path.join( textDataDir, "skillmasterydata.txt" ) );
-	return collectSkillMasteryIconDdjReferencesFromRows( raw.split( /\r?\n/ ) );
-}
-
-/*
-================
-collectSkillGroupIconDdjReferences
-================
-*/
-async function collectSkillGroupIconDdjReferences() {
-	const raw = await readText( path.join( textDataDir, "skillgroup.txt" ) );
-	return collectSkillGroupIconDdjReferencesFromRows( raw.split( /\r?\n/ ) );
-}
+const ITEM_ICON_SUBSTITUTES = new Map( [
+	[ "icon/item/etc/archemy_reinforce_recipe_a.ddj", "icon/item/etc/archemy_reinforce_recipe_b.ddj" ]
+] );
 
 /*
 ================
@@ -433,17 +285,35 @@ async function copyItemDataIconImage( ddjPath, copiedImages ) {
 	if ( copiedImages.has( publicPath ) ) {
 		return;
 	}
-	// convert_images.py output-name collision (a sibling .tga shares the PNG
-	// stem, e.g. icon/item/etc/qsp_all_potion_1_01.{ddj,tga}): the DDJ's PNG
-	// is written as <stem>.ddj.png; publish it under the plain .png name the
-	// icon-column public-path contract expects.
+	// Output-name collision (a sibling .tga shares the stem, e.g.
+	// icon/item/etc/qsp_all_potion_1_01.{ddj,tga}): the DDJ is named
+	// <stem>.ddj.texture; publish it under the plain name the icon-column
+	// public-path contract expects.
 	const relativePublic = publicPath.replace( /^\/assets\/images\//, "" );
-	const collisionSource = path.join( imageSourceRoot, relativePublic.replace( /\.png$/i, ".ddj.png" ) );
-	if ( !(await exists( collisionSource )) ) {
+	const collision = await publishedImageTexture( collisionName( relativePublic ) );
+	if ( collision ) {
+		await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), collision );
+		copiedImages.add( publicPath );
 		return;
 	}
-	await copyIntoPublicTree( collisionSource, path.join( imagePublicRoot, relativePublic ) );
-	copiedImages.add( publicPath );
+	// The referenced DDJ shipped in no client: publish its named substitute
+	// (ITEM_ICON_SUBSTITUTES) under the referenced name, or stay absent and
+	// ride the native icon_default fallback, same as retail. The substitute's
+	// converted image is copied source to target, never through its own
+	// publication: the icons copy concurrently, and two writers on one public
+	// file race.
+	const substitute = ITEM_ICON_SUBSTITUTES.get( normalizeAssetPath( ddjPath ) );
+	if ( !substitute ) {
+		return;
+	}
+	const substituteRelative = imagePublicPath( substitute ).replace( /^\/assets\/images\//, "" );
+	for ( const name of [ substituteRelative, collisionName( substituteRelative ) ] ) {
+		const texture = await publishedImageTexture( name );
+		if ( !texture ) continue;
+		await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), texture );
+		copiedImages.add( publicPath );
+		return;
+	}
 }
 
 /*
@@ -476,44 +346,26 @@ async function copyItemDataIconImages( ddjPaths, copiedImages ) {
 /*
 ================
 buildLayoutBundle
+
+Preprocess and parse an authored layout, then copy and describe its sprites.
 ================
 */
 async function buildLayoutBundle( sourcePath, copiedImages, cifDefines ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const text = applyCifPreprocessor( raw, cifDefines );
 	const layout = parseCifLayout( text, sourcePath );
 	const spritePaths = new Set();
 
 	for ( const section of layout.sections ) {
-		for ( const node of section.nodes ) {
-			if ( !node.ddj ) {
-				continue;
-			}
-
-			for ( const ddjPath of expandAuthoredDdjPaths( node ) ) {
-				spritePaths.add( ddjPath );
-				await copyImageReference( ddjPath, copiedImages );
-			}
-		}
+		await copyCifSectionSprites( section, {
+			spritePaths,
+			copiedImages,
+			expand: expandAuthoredDdjPaths,
+			copy: copyImageReference
+		} );
 	}
 
-	layout.resourcesByDdjPath = {};
-	for ( const ddjPath of spritePaths ) {
-		const resource = await describeSpriteResource( ddjPath );
-		if ( resource ) {
-			layout.resourcesByDdjPath[normalizeAssetPath( ddjPath )] = resource;
-		}
-	}
-	for ( const section of layout.sections ) {
-		for ( const node of section.nodes ) {
-			const resource = node.ddj ?
-				layout.resourcesByDdjPath[normalizeAssetPath( node.ddj.sourcePath )] :
-				undefined;
-			if ( resource ) {
-				node.ddj = { ...resource };
-			}
-		}
-	}
+	await attachCifSpriteResources( layout, spritePaths, describeSpriteResource );
 
 	return layout;
 }
@@ -530,7 +382,7 @@ The polymorphic vt+0x34 DDJ/content landing:
   gate instead of manufacturing a resource.
 ================
 */
-function expandAuthoredDdjPaths( node ) {
+export function expandAuthoredDdjPaths( node ) {
 	const sourcePath = normalizeAssetPath( node.ddj.sourcePath );
 	if ( /\.ddj$/i.test( sourcePath ) ) {
 		if ( node.type !== "CIFButton" ) {
@@ -559,31 +411,72 @@ function expandAuthoredDdjPaths( node ) {
 
 /*
 ================
+readPngHeader
+
+The first PNG_HEADER_BYTES of a file: the signature and the IHDR width and
+height, all describeSpriteResource reads. A sprite catalog names thousands
+of images, so it reads their headers, not their pixels.
+================
+*/
+async function readPngHeader( file ) {
+	const handle = await open( file, "r" );
+	try {
+		const header = Buffer.alloc( PNG_HEADER_BYTES );
+		const { bytesRead } = await handle.read( header, 0, PNG_HEADER_BYTES, 0 );
+		return header.subarray( 0, bytesRead );
+	} finally {
+		await handle.close();
+	}
+}
+
+/*
+================
 describeSpriteResource
+
+Resolve a v1.150 image path and describe the corresponding PNG.
 ================
 */
 async function describeSpriteResource( ddjPath ) {
 	const publicPath = imagePublicPath( ddjPath );
-	const relativePublic = publicPath.replace( /^\/assets\/images\//, "" );
-	const source = path.join( imageSourceRoot, relativePublic );
+	const gamePath = await gameImageSource( publicPath.replace( /^\/assets\/images\//, "" ) );
+	if ( !gamePath ) return null;
+	return { sourcePath: normalizeAssetPath( ddjPath ), publicPath, ...gameImageExtent( gamePath ) };
+}
 
+/*
+================
+spriteExtent
+
+A published sprite's size from its header: an archive image's NTX
+container (asset schema 6) or a build-drawn PNG.
+================
+*/
+function spriteExtent( bytes, source ) {
+	if ( bytes.length >= NTX_EXTENT_BYTES && bytes.subarray( 0, NTX_MAGIC.length ).toString( "ascii" ) === NTX_MAGIC ) {
+		return { width: bytes.readUInt32LE( NTX_WIDTH_OFFSET ), height: bytes.readUInt32LE( NTX_HEIGHT_OFFSET ) };
+	}
+	if (
+		bytes.length < PNG_HEADER_BYTES || bytes[0] !== PNG_FIRST_BYTE ||
+		bytes.subarray( 1, 4 ).toString( "ascii" ) !== "PNG"
+	) {
+		throw new Error( `CIF sprite is neither an NTX container nor a PNG: ${source}` );
+	}
+	return { width: bytes.readUInt32BE( PNG_WIDTH_OFFSET ), height: bytes.readUInt32BE( PNG_HEIGHT_OFFSET ) };
+}
+
+/*
+================
+describeSpriteFile
+
+Describe a published PNG by its header, or return null when it is absent.
+================
+*/
+export async function describeSpriteFile( ddjPath, publicPath, source ) {
 	if ( !(await exists( source )) ) {
 		return null;
 	}
-	const bytes = await readFile( source );
-	if (
-		bytes.length < 24 ||
-		bytes[0] !== 0x89 ||
-		bytes.subarray( 1, 4 ).toString( "ascii" ) !== "PNG"
-	) {
-		throw new Error( `CIF sprite is not a PNG: ${source}` );
-	}
-	return {
-		sourcePath: normalizeAssetPath( ddjPath ),
-		publicPath,
-		width: bytes.readUInt32BE( 16 ),
-		height: bytes.readUInt32BE( 20 )
-	};
+	const bytes = await readPngHeader( source );
+	return { sourcePath: normalizeAssetPath( ddjPath ), publicPath, ...spriteExtent( bytes, source ) };
 }
 
 // Directive lines and inactive branches become EMPTY lines instead of being
@@ -675,8 +568,8 @@ function parseCifLayout( text, sourcePath ) {
 		let propertyMatch = /^([A-Za-z0-9_]+)=([A-Z_]+),"([^"]*)"/.exec( line );
 		if ( !propertyMatch ) {
 			// Native tolerance for an UNTERMINATED quote: the property walk
-			// (sub_9bb6a0 @ 0x9bb6a0) allocates the property from the `Key=TYPE,`
-			// prefix FIRST, then the shared quote scanner (sub_9b64b0 @ 0x9b64b0)
+			// (CTDocument_ParseElementList_9BB6A0 @ 0x9bb6a0) allocates the property from the `Key=TYPE,`
+			// prefix FIRST, then the shared quote scanner (CTDocument_ScanQuotedString @ 0x9b64b0)
 			// fills the value - on a missing closing quote it collects characters
 			// to end-of-line/NUL and STILL assigns the collected buffer. Shipped
 			// data holds exactly one such line (ifoption_audio.txt:246,
@@ -693,7 +586,7 @@ function parseCifLayout( text, sourcePath ) {
 			// lineIndex + 1 is the line number in the original file.
 			if ( !propertyMatch && /^[A-Za-z0-9_]+=/.test( line ) ) {
 				console.warn(
-					`[cif-layout] ${toGameRelative( sourcePath )}:${
+					`[cif-layout] ${sourcePath}:${
 						lineIndex + 1
 					} dropped property-shaped line even the tolerant parser rejects: ${line}`
 				);
@@ -719,7 +612,7 @@ function parseCifLayout( text, sourcePath ) {
 	}
 
 	return {
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		variant: "global",
 		virtualSize: { x: 0, y: 0, width: 1600, height: 1200 },
 		sections,
@@ -830,20 +723,28 @@ function parseNumberList( raw ) {
 
 /*
 ================
+collisionName
+
+The name a DDJ publishes under when a TGA/BMP shares its stem:
+<stem>.ddj.texture (textures/gameImages.mjs gameImageSource).
+================
+*/
+function collisionName( relative ) {
+	return `${relative.slice( 0, -NATIVE_IMAGE_SUFFIX.length )}.ddj${NATIVE_IMAGE_SUFFIX}`;
+}
+
+/*
+================
 copyImageReference
 ================
 */
 async function copyImageReference( ddjPath, copiedImages ) {
 	const publicPath = imagePublicPath( ddjPath );
 	const relativePublic = publicPath.replace( /^\/assets\/images\//, "" );
-	const source = path.join( imageSourceRoot, relativePublic );
-	const target = path.join( imagePublicRoot, relativePublic );
-
-	if ( copiedImages.has( publicPath ) || !(await exists( source )) ) {
-		return;
-	}
-
-	await copyIntoPublicTree( source, target );
+	if ( copiedImages.has( publicPath ) ) return;
+	const texture = await publishedImageTexture( relativePublic );
+	if ( !texture ) return;
+	await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), texture );
 	copiedImages.add( publicPath );
 }
 
@@ -855,14 +756,10 @@ copyRequiredImageReference
 async function copyRequiredImageReference( ddjPath, copiedImages ) {
 	const publicPath = imagePublicPath( ddjPath );
 	const relativePublic = publicPath.replace( /^\/assets\/images\//, "" );
-	const source = path.join( imageSourceRoot, relativePublic );
-	if ( !(await exists( source )) ) {
-		throw new Error( `Required UI image was not converted: ${ddjPath} (expected ${source}).` );
-	}
 	if ( copiedImages.has( publicPath ) ) return;
-
-	const target = path.join( imagePublicRoot, relativePublic );
-	await copyIntoPublicTree( source, target );
+	const texture = await publishedImageTexture( relativePublic );
+	if ( !texture ) throw new Error( `Required UI image is in no archive: ${ddjPath} (${publicPath}).` );
+	await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), texture );
 	copiedImages.add( publicPath );
 }
 
@@ -887,4 +784,4 @@ function imagePublicPath( ddjPath ) {
 }
 const applyPreprocessor = applyCifPreprocessor;
 
-export { applyPreprocessor, imagePublicPath, parseCifLayout };
+export { applyPreprocessor, attachCifSpriteResources, copyItemDataIconImages, imagePublicPath, parseCifLayout };

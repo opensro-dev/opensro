@@ -1,14 +1,15 @@
 package enterworld
 
 import (
+	"fmt"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
-	"opensro.online/server/internal/testsupport/licensed"
 	"strings"
 	"testing"
 )
 
 func TestProjectedConsumableNames(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	items := NewTextdataItems(dir)
 	for _, tc := range []struct {
@@ -35,6 +36,68 @@ func TestProjectedConsumableNames(t *testing.T) {
 	}
 }
 
+// TestRegularElixirIconsArePerType pins the four regular (A-grade)
+// reinforcement elixirs to their own icons (#3216). itemdata_5000.txt:1519-1522
+// references the one shared archemy_reinforce_recipe_a.ddj for all four, and
+// no media ships that base-name art, so each regular elixir draws its type's
+// shipped B-grade art (the rows at 1523-1526). Before the per-item rewrite
+// every row resolved to the one shared ddj and the four drew the same icon.
+/*
+================
+TestRegularElixirIconsArePerType
+================
+*/
+func TestRegularElixirIconsArePerType(t *testing.T) {
+	clientdata.RequireGameData(t)
+	items := NewTextdataItems(gamedatatest.TextdataDir(t))
+	regular := []struct {
+		codename string
+		id       uint32
+		icon     string
+	}{
+		{"ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_WEAPON_A", 3675, `item\etc\archemy_reinforce_recipe_weapon_b.ddj`},
+		{"ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_SHIELD_A", 3676, `item\etc\archemy_reinforce_recipe_shield_b.ddj`},
+		{"ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_ARMOR_A", 3677, `item\etc\archemy_reinforce_recipe_armor_b.ddj`},
+		{"ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_ACCESSARY_A", 3678, `item\etc\archemy_reinforce_recipe_accessary_b.ddj`},
+	}
+	drawn := map[string]string{}
+	for _, row := range regular {
+		ref, ok := items.ItemRefByCodename(row.codename)
+		if !ok {
+			t.Fatalf("regular elixir missing: %s", row.codename)
+		}
+		if ref.RefObjID != row.id {
+			t.Fatalf("%s: refObjId = %d, want %d", row.codename, ref.RefObjID, row.id)
+		}
+		if ref.Icon != row.icon {
+			t.Fatalf("%s: icon = %q, want its own %q", row.codename, ref.Icon, row.icon)
+		}
+		if other, dup := drawn[ref.Icon]; dup {
+			t.Fatalf("%s and %s draw the same icon %q", other, row.codename, ref.Icon)
+		}
+		drawn[ref.Icon] = row.codename
+	}
+	// The B-grade rows keep the per-type icons they already had; the rewrite
+	// touches only the four dangling A-grade references.
+	for _, row := range []struct {
+		codename string
+		icon     string
+	}{
+		{"ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_WEAPON_B", `item\etc\archemy_reinforce_recipe_weapon_b.ddj`},
+		{"ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_SHIELD_B", `item\etc\archemy_reinforce_recipe_shield_b.ddj`},
+		{"ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_ARMOR_B", `item\etc\archemy_reinforce_recipe_armor_b.ddj`},
+		{"ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_ACCESSARY_B", `item\etc\archemy_reinforce_recipe_accessary_b.ddj`},
+	} {
+		ref, ok := items.ItemRefByCodename(row.codename)
+		if !ok {
+			t.Fatalf("B-grade elixir missing: %s", row.codename)
+		}
+		if ref.Icon != row.icon {
+			t.Fatalf("%s: icon = %q, want its authored %q", row.codename, ref.Icon, row.icon)
+		}
+	}
+}
+
 // TestItemCommandReferencesCarryDisplayNames pins the GM console helper's
 // catalogue: every /MAKEITEM row names the item's English title beside its
 // codename, and the blade row the helper tests use keeps both.
@@ -44,7 +107,7 @@ TestItemCommandReferencesCarryDisplayNames
 ================
 */
 func TestItemCommandReferencesCarryDisplayNames(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	items := NewTextdataItems(gamedatatest.TextdataDir(t))
 	rows := items.ItemCommandReferences()
 	if len(rows) == 0 {
@@ -67,13 +130,22 @@ func TestItemCommandReferencesCarryDisplayNames(t *testing.T) {
 	}
 }
 
+// projectedItemRows is the native projection's item corpus: the 8439
+// retail rows plus the 120 pet gear rows (collar, harness and charm, each
+// plain, star, moon and sun, degrees 1-10: ids 30100-30339).
+const projectedItemRows = 8439 + 120
+
+/*
+================
+TestEveryProjectedItemHasDisplayName
+================
+*/
 func TestEveryProjectedItemHasDisplayName(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireNativeGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	items := NewTextdataItems(dir)
-	// 8439 retail rows plus 108 ordinary/sealed pet rows (portItemRows.mjs).
-	if items.Len() != 8547 {
-		t.Fatalf("item corpus changed: %d", items.Len())
+	if items.Len() != projectedItemRows {
+		t.Fatalf("item corpus changed: %d, want %d", items.Len(), projectedItemRows)
 	}
 	for _, ref := range items.byCodename {
 		name := strings.TrimSpace(ref.Name)
@@ -98,6 +170,23 @@ func TestTooltipAvatarTrailingFields(t *testing.T) {
 	}
 	if _, present := buildItemNativeFields(fields[:158]).Lookup("maxMagicOptions51c"); present {
 		t.Fatal("missing native metadata manufactured")
+	}
+}
+
+func TestNativeFieldsCanPickProjection(t *testing.T) {
+	fields := make([]string, 60)
+	for i := range fields {
+		fields[i] = "0"
+	}
+	if v, present := buildItemNativeFields(fields).Lookup("canPick"); !present || v != 0 {
+		t.Fatalf("canPick zero: %v/%v", v, present)
+	}
+	fields[21] = "1"
+	if v, present := buildItemNativeFields(fields).Lookup("canPick"); !present || v != 1 {
+		t.Fatalf("canPick one: %v/%v", v, present)
+	}
+	if _, present := buildItemNativeFields(fields[:18]).Lookup("canPick"); present {
+		t.Fatal("absent canPick column manufactured")
 	}
 }
 
@@ -201,8 +290,14 @@ func TestBuildItemRefMasteryQuad(t *testing.T) {
 	}
 }
 
-// The fortress role mask rides media column 124 (native +0x2ac); the 14
-// shipped siege rows all carry -1 (any role).
+/*
+================
+TestBuildItemRefFortressRoleMask
+
+The fortress role mask is Param5, column 126 (#5325), not column 124:
+the shipped hammer rows carry -1 in 124 and 35 (0x23) in 126.
+================
+*/
 func TestBuildItemRefFortressRoleMask(t *testing.T) {
 	fields := make([]string, 160)
 	for i := range fields {
@@ -213,13 +308,82 @@ func TestBuildItemRefFortressRoleMask(t *testing.T) {
 	fields[5] = "SN_ITEM_FORT_FORTRESS_HAMMER_06"
 	fields[9], fields[10], fields[11], fields[12] = "3", "1", "6", "16"
 	fields[124] = "-1"
+	fields[126] = "35"
 
 	ref := buildItemRef(fields, map[string]string{})
 	if ref == nil {
 		t.Fatal("buildItemRef returned nil")
 	}
-	if ref.FortressRoleMask != -1 {
-		t.Fatalf("FortressRoleMask = %d, want -1 (column 124)", ref.FortressRoleMask)
+	if ref.FortressRoleMask != 0x23 {
+		t.Fatalf("FortressRoleMask = %d, want 35 (column 126)", ref.FortressRoleMask)
+	}
+}
+
+/*
+================
+TestShippedFortressWeaponsCarryRoleMask
+
+Every shipped hammer and axe (TID 3.1.6.16) names commander, deputy and
+engineer: mask 0x23 read from the real itemdata.
+================
+*/
+func TestShippedFortressWeaponsCarryRoleMask(t *testing.T) {
+	clientdata.RequireGameData(t)
+	items := NewTextdataItems(gamedatatest.TextdataDir(t))
+	const shippedMask = 0x23
+	count := 0
+	for _, family := range []string{"ITEM_FORT_FORTRESS_HAMMER_", "ITEM_FORT_FORTRESS_AXE_"} {
+		for tier := 6; tier <= 12; tier++ {
+			codename := fmt.Sprintf("%s%02d", family, tier)
+			ref, ok := items.ItemRefByCodename(codename)
+			if !ok || ref == nil {
+				t.Fatalf("%s missing from the shipped itemdata", codename)
+			}
+			if ref.FortressRoleMask != shippedMask {
+				t.Errorf("%s: FortressRoleMask = %#x, want %#x", codename, ref.FortressRoleMask, shippedMask)
+			}
+			count++
+		}
+	}
+	if count != 14 {
+		t.Fatalf("checked %d fortress weapons, want 14", count)
+	}
+}
+
+/*
+================
+TestBuildItemRefDecayTime
+
+RefObjCommon DecayTime rides column 13, in milliseconds (the v1.150
+trade goods row ITEM_ETC_TRADE_CH_05 carries 1800000); an empty or
+negative cell leaves DecayTimeMs 0 so the ground sweep falls back.
+================
+*/
+func TestBuildItemRefDecayTime(t *testing.T) {
+	for _, tc := range []struct {
+		cell string
+		want int64
+	}{{"1800000", 1800000}, {"180000", 180000}, {"", 0}, {"-1", 0}} {
+		fields := make([]string, 160)
+		for i := range fields {
+			fields[i] = "0"
+		}
+		fields[1] = "7570"
+		fields[2] = "ITEM_ETC_TRADE_CH_05"
+		fields[9], fields[10], fields[11], fields[12] = "3", "3", "8", "2"
+		fields[13] = tc.cell
+		fields[14] = "3"
+
+		ref := buildItemRef(fields, map[string]string{})
+		if ref == nil {
+			t.Fatal("buildItemRef returned nil")
+		}
+		if ref.DecayTimeMs != tc.want {
+			t.Fatalf("DecayTime cell %q: DecayTimeMs = %d, want %d", tc.cell, ref.DecayTimeMs, tc.want)
+		}
+		if ref.Country != 3 {
+			t.Fatalf("Country = %d, want 3 (column 14 beside DecayTime)", ref.Country)
+		}
 	}
 }
 
@@ -392,5 +556,44 @@ func TestReturnScrollDestinationIsTextAuthority(t *testing.T) {
 	ref := buildItemRef(fields, nil)
 	if ref.ReturnDestination != "RESURRECT" || ref.NativeFields.Get("itemParam1_29c") != 30000 || ref.NativeFields.Get("itemParam3_2a4") != -1 {
 		t.Fatal("return destination inferred from numeric or name fields")
+	}
+}
+
+// The two drop gates read bits 0 and 1 of the one clamped CanDrop byte
+// (column 20): the native loader clears the byte when CanTrade
+// (column 16) is 0 and CanDrop is exactly 1. Every other combination
+// passes through untouched.
+func TestBuildItemRefCanDropColumns(t *testing.T) {
+	for _, row := range []struct {
+		trade, drop         string
+		canDrop, deathDrops bool
+	}{
+		{"1", "0", false, false},
+		{"1", "1", true, false},
+		{"1", "2", false, true},
+		{"1", "3", true, true},
+		{"0", "0", false, false},
+		{"0", "1", false, false}, // the clamp: authored droppable-only, barred
+		{"0", "2", false, true},
+		{"0", "3", true, true}, // the clamp fires on exactly 1, never on 3
+	} {
+		fields := make([]string, 160)
+		for i := range fields {
+			fields[i] = "0"
+		}
+		fields[1] = "3630"
+		fields[2] = "ITEM_ETC_HP_POTION_01"
+		fields[9], fields[10], fields[11], fields[12] = "3", "3", "1", "1"
+		fields[16] = row.trade
+		fields[20] = row.drop
+
+		ref := buildItemRef(fields, nil)
+		if ref == nil {
+			t.Fatalf("trade %s drop %s: buildItemRef returned nil", row.trade, row.drop)
+		}
+		if ref.CanDrop != row.canDrop || ref.CanDropOnDeath != row.deathDrops {
+			t.Fatalf("trade %s drop %s: CanDrop %v CanDropOnDeath %v, want %v/%v",
+				row.trade, row.drop, ref.CanDrop, ref.CanDropOnDeath, row.canDrop, row.deathDrops)
+		}
 	}
 }

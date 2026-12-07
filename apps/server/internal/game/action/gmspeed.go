@@ -9,9 +9,10 @@ movement speed as a percentage of the effective speed (100 = normal) with
 /SETSPEED <percent>; a bare /SETSPEED resets it. The factor multiplies the
 committed walk and run speeds last (refreshMovementEffects), so buffs,
 transforms and body states keep stacking underneath. It lives in memory for
-the session only: leaving the world forgets it. SRO_GM_SETSPEED off, the
-default here, refuses the command as an unimplemented one; the GameWorld's
-Nomad job turns it on.
+the session only: leaving the world forgets it. SRO_GM_SETSPEED off refuses
+the command as an unimplemented one. Unset, it follows the shard settings'
+default (on, shardsettings.go): a local server, which sets no Nomad
+variables, refused a GM's /SETSPEED while every deployed shard took it.
 
 ===========================================================================
 */
@@ -25,7 +26,8 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-// EnvGMSetSpeed turns /SETSPEED on ("on", "1", "true").
+// EnvGMSetSpeed turns /SETSPEED off ("off", "0", "false"); unset or any
+// other value leaves it on, the shard settings' default.
 const EnvGMSetSpeed = "SRO_GM_SETSPEED"
 
 // The accepted /SETSPEED range, in percent of the effective speed.
@@ -42,10 +44,10 @@ GMSetSpeedFromEnv
 */
 func GMSetSpeedFromEnv() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvGMSetSpeed))) {
-	case "on", "1", "true":
-		return true
+	case "off", "0", "false":
+		return false
 	}
-	return false
+	return true
 }
 
 /*

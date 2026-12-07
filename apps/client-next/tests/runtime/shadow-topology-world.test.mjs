@@ -9,6 +9,8 @@ one cell, terrain replacement, empty demand and device recovery.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { OBJECT_CULL_COMMANDS } from "../helpers/cull-commands.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
@@ -69,19 +71,14 @@ test("receivers follow movement, terrain replacement, stitched seams and device 
 	let requests = [];
 	// This projection test records receiver requests, so GPU handles are opaque
 	// and only the commands reached by terrain admission are implemented.
-	const geometry =
-		/** @type {import("../../src/engine/runtime/renderer/internal/gpu-contract.ts").GeometryCommands} */ (
-			/** @type {unknown} */ ({
-				upload: data => ({ data }),
-				release() {},
-				updateIndices() {},
-				updatePositions() {},
-				characterShadows( rows ) {
-					requests = rows;
-					return [];
-				}
-			})
-		);
+	const geometry = geometryFake( {
+		...OBJECT_CULL_COMMANDS,
+		upload: data => ({ data }),
+		characterShadows( rows ) {
+			requests = rows;
+			return [];
+		}
+	} );
 	const textures = /** @type {import("../../src/engine/runtime/renderer/internal/gpu-contract.ts").ImageCommands} */ (
 		/** @type {unknown} */ ({ upload: () => ({}), release() {} })
 	);

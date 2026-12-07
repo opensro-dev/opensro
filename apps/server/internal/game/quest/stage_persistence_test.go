@@ -5,12 +5,12 @@ import (
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"testing"
 )
 
 func TestPaidTutorialStageSurvivesAuthorityReopen(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	dir := t.TempDir()
 	open := func() *store.Store {
 		s, err := store.Open(dir, store.Options{DefaultSkills: rewardTestSkillSeeder})
@@ -24,7 +24,7 @@ func TestPaidTutorialStageSurvivesAuthorityReopen(t *testing.T) {
 	defs := loadTestDefinitions(t)
 	bind := func() *Runtime {
 		deps := &enterworld.Deps{Items: fakeItems{}, Characters: authority.Characters(), UpdateCharacter: authority.UpdateCharacter, MutateCharacter: authority.MutateCharacter}
-		rt, err := NewRuntime(deps, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true })
+		rt, err := NewRuntime(deps, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

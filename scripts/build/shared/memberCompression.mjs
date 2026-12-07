@@ -11,23 +11,25 @@ and 1.547 for Brotli on 2026-10-09) did not justify a bundled decoder. The membe
 stay the decoded identity, so every reader verifies what it decodes.
 
 Compression is the slow step of a pack build, so each verdict is cached
-under .state/pack-member-gzip by the member's SHA-256: a hit is
+under the build state's pack-member-gzip (generatedRoot.mjs buildStatePath) by the member's SHA-256: a hit is
 decoded and re-hashed before it is reused, and a "raw" verdict is cached
 too, so incompressible media is never tried twice.
 
 ===========================================================================
 */
 
-import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } from "node:fs/promises";
+import { readdir, readFile, utimes } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
 import { MEMBER_ENCODING_GZIP } from "./packFormat.mjs";
+import { buildStatePath, sharedCachePath } from "../../lib/generatedRoot.mjs";
+import { writeStateFile } from "./stateFile.mjs";
+import { sha256Hex } from "./hash.mjs";
+import { removeIdleEntries } from "./cacheRetention.mjs";
 
-const rebuildRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", "..", ".." );
-const DEFAULT_CACHE_ROOT = path.join( rebuildRoot, ".state", "pack-member-gzip" );
+// Named by the member's SHA-256, so trees may share it (sharedCachePath).
+const DEFAULT_CACHE_ROOT = sharedCachePath( "pack-member-gzip", buildStatePath( "pack-member-gzip" ) );
 
 export const MEMBER_GZIP_LEVEL = 9;
 // Keep compression only when the stored bytes are at most 90 % of the raw.
@@ -41,7 +43,6 @@ const GZIP_OPTIONS = { level: MEMBER_GZIP_LEVEL };
 // URLs) per build machine. 255 ("unknown") is valid and ignored by decoders.
 const GZIP_OS_BYTE = 9, GZIP_OS_UNKNOWN = 255;
 // Cache entries untouched this long are pruned by a full build.
-const CACHE_RETENTION_MS = 30 * 24 * 3600 * 1000;
 
 /*
 ================
@@ -75,17 +76,6 @@ export function encodeStoredMemberSync( bytes ) {
 
 /*
 ================
-sha256
-
-Hex digest of bytes.
-================
-*/
-function sha256( bytes ) {
-	return createHash( "sha256" ).update( bytes ).digest( "hex" );
-}
-
-/*
-================
 cachePaths
 ================
 */
@@ -96,20 +86,6 @@ function cachePaths( root, digest ) {
 		encoded: path.join( folder, digest + ".gz" ),
 		raw: path.join( folder, digest + "." + RAW_VERDICT )
 	};
-}
-
-/*
-================
-writeOnce
-
-Write-then-rename, so a reader never sees a partial cache entry.
-================
-*/
-async function writeOnce( filename, bytes ) {
-	await mkdir( path.dirname( filename ), { recursive: true } );
-	const temporary = `${filename}.${process.pid}.${Math.random().toString( 16 ).slice( 2 )}.tmp`;
-	await writeFile( temporary, bytes );
-	await rename( temporary, filename );
 }
 
 /*
@@ -152,7 +128,7 @@ export function openMemberCompression( { cacheRoot = DEFAULT_CACHE_ROOT } = {} )
 			// A damaged or foreign entry is ignored and rebuilt, never served.
 			const decoded = await decompress( encoded, { maxOutputLength: bytes.length } ).catch( () => null );
 			if (
-				decoded && decoded.length === bytes.length && sha256( decoded ) === digest &&
+				decoded && decoded.length === bytes.length && sha256Hex( decoded ) === digest &&
 				encoded[GZIP_OS_BYTE] === GZIP_OS_UNKNOWN
 			) {
 				await touch( paths.encoded );
@@ -199,10 +175,10 @@ export function openMemberCompression( { cacheRoot = DEFAULT_CACHE_ROOT } = {} )
 		const encoded = portableGzip( await compress( bytes, GZIP_OPTIONS ) );
 		const paths = cachePaths( cacheRoot, digest );
 		if ( encoded.length <= bytes.length * MEMBER_MAX_RATIO ) {
-			await writeOnce( paths.encoded, encoded );
+			await writeStateFile( paths.encoded, encoded );
 			return { stored: encoded, encoding: MEMBER_ENCODING_GZIP };
 		}
-		await writeOnce( paths.raw, Buffer.from( digest, "utf8" ) );
+		await writeStateFile( paths.raw, Buffer.from( digest, "utf8" ) );
 		return { stored: bytes, encoding: null };
 	}
 
@@ -210,7 +186,7 @@ export function openMemberCompression( { cacheRoot = DEFAULT_CACHE_ROOT } = {} )
 	================
 	prune
 
-	Removes cache entries no build has used for CACHE_RETENTION_MS. A full
+	Removes cache entries no build has used lately (cacheRetention.mjs). A full
 	build calls it; partial refreshes do not, since they touch only their own
 	members.
 	================
@@ -219,14 +195,7 @@ export function openMemberCompression( { cacheRoot = DEFAULT_CACHE_ROOT } = {} )
 		let removed = 0;
 		const root = path.join( cacheRoot, CACHE_VERSION );
 		for ( const shard of await readdir( root ).catch( () => [] ) ) {
-			for ( const name of await readdir( path.join( root, shard ) ).catch( () => [] ) ) {
-				const file = path.join( root, shard, name );
-				const info = await stat( file ).catch( () => null );
-				if ( info && now - info.mtimeMs > CACHE_RETENTION_MS ) {
-					await unlink( file ).catch( () => {} );
-					removed++;
-				}
-			}
+			removed += (await removeIdleEntries( path.join( root, shard ), { now } )).length;
 		}
 		return removed;
 	}

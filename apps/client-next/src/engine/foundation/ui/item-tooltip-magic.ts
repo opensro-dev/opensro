@@ -11,10 +11,18 @@ go through MagicOption_FormatAvatarParam (553980).
 ===========================================================================
 */
 import type { InventoryItem } from "@/engine/contracts/gameplay";
-import type { TooltipRow } from "./tooltip-rows";
+import { type TooltipRow, tooltipFormat } from "./tooltip-rows";
 import { avatarMagicOptionText } from "@/engine/foundation/gameplay/avatar-magic-option";
+import { isGachaVoucher } from "./gacha-window";
 import type { ItemMagicReference } from "@/engine/foundation/gameplay/item-tooltip-reference";
 import { petAffixLine } from "./pet-training";
+
+// Port-only, not native: the Devil's Spirit magic stone's option
+// (server enterworld/nasrunoption.go). It has one degree whatever the
+// Spirit's class, and no text symbol in any client, so its line is
+// written out here.
+const NASRUN_UNIQUE_DAMAGE = "MATTR_NASRUN_UMDU";
+const NASRUN_UNIQUE_DAMAGE_TEXT = "Damage on unique monsters";
 
 /*
 ================
@@ -52,6 +60,31 @@ itemTooltipMagic
 ================
 */
 export function itemTooltipMagic( item: InventoryItem, text: ( symbol: string ) => string ): TooltipRow[] {
+	// Port-only, not native: a Magic Pop result voucher (TID 3.3.14.2)
+	// carries its reward pair [RefObjID, quantity] in the two indexed
+	// params, not magic options. The native deserialize stores them keyed
+	// by index 0 and 1 under the gacha-card branch (0x78B266 calls
+	// 0x550870, then inserts at item+0xA4 with the index as key), and the
+	// tooltip walk (563700) looks every key up with 0x7E10C0 and formats
+	// it through 0x55B540 without a null check, so key 1 reads as
+	// MATTR_DEC_MAXDUR and the retail voucher prints a bogus stat line.
+	// That is a pure display defect with no gameplay or wire effect, so it
+	// is fixed as the default, with no row (owner, 2026-11-21: input-miss
+	// and defect fixes ship plain). The name keeps its blue: the native
+	// name colour reads the raw param count (0x564230), which the pair
+	// still raises.
+	// v1.696 (B8A00C InsertItemGhaChaInfo) prints the pair instead, as
+	// UIIT_STT_GACHA_WIN_ITEM "Can be changed to [%s][%d]."; the worker
+	// resolves it only while the v1.696 pool is published.
+	if ( isGachaVoucher( item.typeFlags ) ) {
+		const prize = item.gachaPrize;
+		return prize ?
+			[ {
+				value: tooltipFormat( text( "UIIT_STT_GACHA_WIN_ITEM" ), prize.name, prize.quantity ),
+				color: 0xffffffff
+			} ] :
+			[];
+	}
 	const rows: TooltipRow[] = [],
 		references = item.magicReferences ?? [],
 		// 55B608 uses signed division toward zero: class zero still selects degree one.
@@ -69,7 +102,7 @@ export function itemTooltipMagic( item: InventoryItem, text: ( symbol: string ) 
 		}
 		const bits = BigInt( encoded ), ref = references.find( r => r.paramId === Number( bits & 65535n ) );
 		if ( !ref ) continue;
-		const source = ref.degree === degree ?
+		const source = ref.degree === degree || ref.optionName === NASRUN_UNIQUE_DAMAGE ?
 			ref :
 			references.find( r => r.optionName === ref.optionName && r.degree === degree );
 		// 55B632 returns without a positive row when the matching degree is absent.
@@ -138,6 +171,8 @@ export function itemTooltipMagic( item: InventoryItem, text: ( symbol: string ) 
 					}` :
 					`${Math.trunc( amount / 1000 )}${text( "PARAM_SECOND" )}`;
 				value = `+${ref.rangeWords[1]} ${text( "PARAM_REINFORCE" )}(${duration})`;
+			} else if ( n === NASRUN_UNIQUE_DAMAGE ) {
+				value = `${NASRUN_UNIQUE_DAMAGE_TEXT} ${amount}% ${increase}`;
 			} else if ( n.startsWith( "MATTR_AVATAR_" ) ) value = avatarMagicOptionText( n, amount, text );
 		}
 		if ( ref.paramName.includes( "-" ) ) {
@@ -164,7 +199,7 @@ resistSymbol
 The resistance options' parameter names.
 ================
 */
-function resistSymbol( kind: string ): string | undefined {
+export function resistSymbol( kind: string ): string | undefined {
 	switch ( kind ) {
 		case "FROSTBITE":
 			return "PARAM_FZ";

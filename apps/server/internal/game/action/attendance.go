@@ -1,0 +1,141 @@
+/*
+===========================================================================
+
+attendance.go - the attendance calendar's switch and request (#3255)
+
+Port-only, not native: neither original has an attendance calendar. The
+ledger is platform/attendance and the snapshot feed game/attendancefeed.
+This file names the switch and answers the request (0x7FD2): with the
+flag off the request is ignored; with it on, wiring installs
+AttendanceRequest, which checks in or claims a tier and answers with
+the month snapshot (0x3FD2). A claimed tier's items are paid here, by
+GrantAttendanceReward, through the attendance-reward free-grant door.
+A client that predates 0x7FD2 never sends it, so no release-protocol
+bump carries it.
+
+===========================================================================
+*/
+package action
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/platform/attendance"
+)
+
+// EnvAttendance turns the port-only attendance calendar on ("on", "1",
+// "true"). Off, the native default, opens no ledger and sends nothing.
+const EnvAttendance = "SRO_ATTENDANCE"
+
+/*
+================
+AttendanceFromEnv
+================
+*/
+func AttendanceFromEnv() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvAttendance))) {
+	case "on", "1", "true":
+		return true
+	}
+	return false
+}
+
+/*
+================
+HandleAttendanceCheckIn
+
+Answers 0x7FD2. Off (AttendanceRequest nil) is native: silent. On, the
+installed sink checks in or claims and returns the month snapshot; a
+refused request stays silent.
+================
+*/
+func (rt *Runtime) HandleAttendanceCheckIn(division string, c *enterworld.Character, payload []byte) OpResult {
+	if rt.AttendanceRequest == nil || c == nil {
+		return OpResult{}
+	}
+	frames := rt.AttendanceRequest(division, c, payload)
+	if frames == nil {
+		return OpResult{DiagnosticRefusal: "attendance request refused"}
+	}
+	return OpResult{Frames: frames}
+}
+
+// AttendanceRequestFunc answers one 0x7FD2: check-in or claim. Nil
+// frames refuse the request silently.
+type AttendanceRequestFunc func(division string, c *enterworld.Character, payload []byte) []wire.Frame
+
+// ErrAttendanceInventoryLocked refuses a reward while a stall or an
+// exchange holds the bag.
+var ErrAttendanceInventoryLocked = errors.New("attendance reward: inventory locked by a stall or exchange")
+
+/*
+================
+GrantAttendanceReward
+
+Pays one claimed tier: every item of it, planned as one change through
+the attendance-reward free-grant door (domain.GrantAttendanceReward).
+The planner merges and splits stacks at each item's stack size; if any
+item does not fit, the whole plan refuses and the bag is untouched, so
+a tier is never half paid. The caller rolls its claim back on error.
+Returns the inventory receipts.
+================
+*/
+func (rt *Runtime) GrantAttendanceReward(division string, c *enterworld.Character, items []inventory.ItemAmount) ([]wire.Frame, error) {
+	if c == nil || len(items) == 0 {
+		return nil, fmt.Errorf("attendance reward: nothing to grant")
+	}
+	if rt.Stalls != nil && rt.Stalls.Keeping(division, c.Name) ||
+		rt.Exchanges != nil && rt.Exchanges.Trading(division, c.Name) {
+		return nil, ErrAttendanceInventoryLocked
+	}
+	var frames []wire.Frame
+	var planErr error
+	if !rt.deps.Update(c, domain.GrantAttendanceReward, func() bool {
+		rows, receipts, err := rt.PlanQuestInventory(c, nil, items)
+		if err != nil {
+			planErr = err
+			return false
+		}
+		c.MissionInventory = rows
+		frames = receipts
+		return true
+	}) {
+		if planErr != nil {
+			return nil, planErr
+		}
+		return nil, fmt.Errorf("attendance reward: grant refused")
+	}
+	return frames, nil
+}
+
+/*
+================
+attendanceRewardCodenames
+
+Every item the attendance tiers pay, while SRO_ATTENDANCE is on, for
+the static reference set (StaticRefItemCodenames): the Rewards tab
+draws each item's icon and name before the player owns one, which needs
+the item's reference in the browser. Off (native), nothing is added.
+================
+*/
+func attendanceRewardCodenames() []string {
+	if !AttendanceFromEnv() {
+		return nil
+	}
+	var out []string
+	for _, tiers := range [][]attendance.Tier{attendance.ContinuityTiers[:], attendance.AccumulationTiers[:]} {
+		for _, tier := range tiers {
+			for _, reward := range tier.Rewards {
+				out = append(out, reward.Codename)
+			}
+		}
+	}
+	return out
+}

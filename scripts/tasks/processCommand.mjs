@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { pythonExecutable } from "../build/shared/pythonRun.mjs";
+import { pythonExecutable, pythonScriptArgs } from "../build/shared/pythonRun.mjs";
 
 let cachedPnpmCli;
 
@@ -9,7 +9,8 @@ export function resolveProcessCommand(command, args) {
     return { executable: process.execPath, args };
   }
   if (command === "python") {
-    return { executable: pythonExecutable(), args };
+    const python = pythonExecutable();
+    return { executable: python.command, args: [...python.args, ...pythonScriptArgs(args)] };
   }
   if (command === "pnpm" && process.platform === "win32") {
     return { executable: process.execPath, args: [resolvePnpmCli(), ...args] };

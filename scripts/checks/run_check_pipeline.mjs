@@ -16,6 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { checkoutStatePath } from "../lib/generatedRoot.mjs";
 import { getPipeline, getTask } from "../tasks/registry.mjs";
 
 // The `pnpm check` gate, as a dependency graph instead of a && chain.
@@ -33,8 +34,8 @@ import { getPipeline, getTask } from "../tasks/registry.mjs";
 
 const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
 const rebuildRoot = path.resolve( scriptDir, "..", ".." );
-const progressLogPath = path.join( rebuildRoot, ".state", "check-pipeline.log" );
-const taskCliPath = path.join( rebuildRoot, "scripts", "task.mjs" );
+const progressLogPath = checkoutStatePath( rebuildRoot, "check-pipeline.log" );
+const taskCliPath = path.join( rebuildRoot, "scripts", "tasks", "task.mjs" );
 
 /*
 Every task the gate runs. `task` names a first-party registry task and `after`
@@ -108,12 +109,12 @@ const NEVER_KILL = new Set( [ "build-resources" ] );
 main
 ================
 */
-function main( pipelineName = "full" ) {
+export function main( [pipelineName = "full"] = [] ) {
 	const startedAt = performance.now();
 	const jobs = resolveJobLimit();
 	// The full pipeline builds and checks against the licensed game data, so
 	// a test that needs it must fail - not skip - when it is missing
-	// (apps/server/internal/testsupport/licensed).
+	// (apps/server/internal/testsupport/clientdata).
 	if ( pipelineName === "full" ) process.env.SRO_REQUIRE_GAME_DATA = "1";
 	const definitions = getPipeline( pipelineName );
 	if ( !definitions ) {
@@ -130,7 +131,7 @@ function main( pipelineName = "full" ) {
 			definition.id,
 			/** @type {PipelineTask} */ ({
 				...definition,
-				commandLine: `node scripts/task.mjs run ${definition.task}`,
+				commandLine: `node scripts/tasks/task.mjs run ${definition.task}`,
 				state: "pending",
 				output: "",
 				elapsedMs: 0,
@@ -478,8 +479,4 @@ function indent( output ) {
 		return "";
 	}
 	return `${trimmed.split( "\n" ).map( ( line ) => `    ${line}` ).join( "\n" )}\n`;
-}
-
-if ( process.argv[1] && path.resolve( process.argv[1] ) === fileURLToPath( import.meta.url ) ) {
-	main( process.argv[2] ?? "full" );
 }

@@ -40,7 +40,9 @@ func (a *Authority) HireStaff(divisionID string, fortressID uint32, actorID int6
 	}
 	next := domain.FortressRecord{FortressID: record.ID, GuildID: record.GuildID,
 		TempGuildID: record.TempGuildID, TaxRate: record.TaxRate, TaxGold: record.TaxGold,
-		BattleRecords: battleRows(record), StaffFlags: record.StaffFlags}
+		BattleRecords: battleRows(record), StaffFlags: record.StaffFlags,
+		CreatedDungeonCount: record.CreatedDungeonCount, CreatedDungeonStampMs: record.CreatedDungeonStampMs,
+		Introduction: record.Introduction}
 	code, err := store.HireFortressStaff(divisionID, next, actorID, flags)
 	if code == 0 && err == nil {
 		record.StaffFlags |= flags

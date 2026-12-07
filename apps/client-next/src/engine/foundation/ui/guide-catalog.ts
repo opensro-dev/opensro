@@ -9,6 +9,7 @@ closing line to the controls article (CLOSING_ARTICLE).
 
 ===========================================================================
 */
+import { pngImage } from "@/engine/foundation/assets/native-image-path";
 import { guideTokens, type GuideToken } from "./guide-content";
 
 /*
@@ -28,9 +29,10 @@ export interface GuideArticle {
 const FIRST_EVENT_ROW = 50000;
 // "Mouse controlling", the first article under Controls.
 export const CLOSING_ARTICLE = 3001;
-// The port's closing line, published with the native guide art
-// (scripts/build/shared/cifResources.mjs PORT_GUIDE_IMAGES).
-const CLOSING_IMAGE = "/assets/images/Media_extracted/interface/guide/gd_control.png";
+// The port's closing line, published as PNG beside the native guide art
+// (scripts/build/shared/cifResources.mjs PORT_GUIDE_IMAGES): it has no
+// archive source.
+const CLOSING_IMAGE = "Media/interface/guide/gd_control.ddj";
 
 /*
 ================
@@ -44,7 +46,7 @@ function articleTokens( id: number, content: string ): readonly GuideToken[] {
 		...tokens,
 		{ kind: "break" },
 		{ kind: "break" },
-		{ kind: "image", path: CLOSING_IMAGE }
+		{ kind: "image", path: pngImage( CLOSING_IMAGE ) }
 	];
 }
 

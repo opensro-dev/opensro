@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"os"
 	"strings"
 	"testing"
@@ -44,6 +45,7 @@ func TestAICommandDurationNativeVectors(t *testing.T) {
 }
 
 func TestAuthoredMonsterCommandTimerCoversPendingCast(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	skills := sharedShippedSkills(t)
 	if err := skills.Load(); err != nil {
 		t.Fatal(err)

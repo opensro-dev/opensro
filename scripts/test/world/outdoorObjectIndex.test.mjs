@@ -24,13 +24,18 @@ test("new sectors cannot reuse an index without their navigation objects", () =>
 	assert.equal( outdoorObjectIndexMatchesDefinitions( index, [ tree ] ), false );
 });
 
-test("catalog changes and new placements invalidate the shared object index", () => {
+test("catalog changes invalidate the shared object index; a placement count does not", () => {
 	const definition = { objectId: 2076, sourcePath: "res/tree.bsr", flags: 0, placementCount: 8 };
-	const resource = { ...definition, objectFlags: definition.flags };
+	const resource = { objectId: 2076, sourcePath: "res/tree.bsr", objectFlags: definition.flags };
 	const index = { bsr: [ resource ] };
-	for ( const change of [ { sourcePath: "res/other.bsr" }, { flags: 1 }, { placementCount: 9 } ] ) {
+	for ( const change of [ { sourcePath: "res/other.bsr" }, { flags: 1 } ] ) {
 		assert.equal( outdoorObjectIndexMatchesDefinitions( index, [ { ...definition, ...change } ] ), false );
 	}
+	assert.equal(
+		outdoorObjectIndexMatchesDefinitions( index, [ { ...definition, placementCount: 9 } ] ),
+		true,
+		"one more copy of an object changes no shared resource"
+	);
 	assert.equal(
 		outdoorObjectIndexMatchesDefinitions( index, [ { ...definition, sourcePath: "RES\\TREE.BSR" } ] ),
 		true

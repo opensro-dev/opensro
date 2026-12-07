@@ -6,14 +6,50 @@ fortress-services.ts - the v1.150 fortress staff wire contract
 Client 703130 writes requests; 754A40 reads replies. Monetary values remain
 decimal strings across the gameplay snapshot to preserve signed 64-bit values.
 This module owns wire validation, not guild permissions or durable state.
+The Cave of Discipline doors (0x1D..0x1F, #5880) are the port's continuation
+of the family in the later dispatcher's numbering: the stock client composes
+none of them, and the server answers them in the same [action][1|2] shape.
+So are the introduction doors (0x19/0x1A, #5341): the stock client
+composes neither, the Experimental fortress introduction row composes
+both, and the server answers them behind SRO_FORT_INTRODUCTION.
 
 ===========================================================================
 */
 import type { WireFrame } from "@/engine/contracts/network";
+// Value imports here stay relative: Node tools reach this file through
+// relative imports, and Node does not resolve the "@/" alias (so no viewOf).
 
 export const FORTRESS_SERVICE_REQUEST = 0x71e1;
 export const FORTRESS_SERVICE_REPLY = 0xb1e1;
-const MAX_SERVICE_ACTION = 0x18;
+// The stock family ends at 0x18; the Cave of Discipline doors continue
+// it at 0x1D..0x1F in the later dispatcher's numbering (#5880), which
+// the server already decodes and answers on this wire.
+const MAX_SERVICE_ACTION = 0x1f;
+// Between the stock family and the cave doors sit the later doors:
+// the introduction pair (0x19/0x1A) the port speaks (#5341), then the
+// two it does not (0x1B..0x1C, the GP history and the blessing).
+const FIRST_UNSUPPORTED_ACTION = 0x1b;
+const LAST_UNSUPPORTED_ACTION = 0x1c;
+// The introduction's size cap in bytes: the stored column's width,
+// which the set refuses past (#5341).
+export const FORTRESS_INTRO_MAX_BYTES = 120;
+
+// The fortress introduction doors at the fortress manager (#5341):
+// the later dispatcher's 0x19 reads the holding guild's introduction
+// and 0x1A writes it. The stock client composes neither; the manager
+// window's introduction row sends both, and only behind the
+// Experimental Fortress introduction row with SRO_FORT_INTRODUCTION
+// on at the server.
+export const FORTRESS_INTRO_QUERY = 0x19;
+export const FORTRESS_INTRO_SET = 0x1a;
+
+// The Cave of Discipline doors at the fortress manager (#5880): the
+// later dispatcher's family continued on this wire - 0x1D asks after
+// the cave, 0x1E creates it, 0x1F enters it. The stock client composes
+// none of them; the manager window's cave row sends all three.
+export const FORTRESS_DUNGEON_QUERY = 0x1d;
+export const FORTRESS_DUNGEON_CREATE = 0x1e;
+export const FORTRESS_DUNGEON_ENTER = 0x1f;
 const MIN_INT64 = "-9223372036854775808";
 const MAX_INT64 = "9223372036854775807";
 
@@ -35,6 +71,9 @@ export interface FortressServiceRequest {
 	readonly gold?: string;
 	// Item common +1A8 at 703321: collection clamps to the reference stack cap.
 	readonly stackLimit?: number;
+	// The introduction set's text (0x1A), sent as UTF-8 bytes behind a
+	// u16 byte count; at most FORTRESS_INTRO_MAX_BYTES of them.
+	readonly text?: string;
 }
 
 /*
@@ -67,6 +106,17 @@ export interface FortressServiceReply {
 	readonly gate?: number;
 	// 61E000 subtracts elapsed minutes (975470 divides by 60) from the duration, clamped at zero.
 	readonly structures?: readonly { readonly reference: number; readonly remainingMinutes: number; }[];
+	// The introduction read's text (0x19); the set (0x1A) answers the
+	// fortress alone (#5341).
+	readonly introduction?: string;
+	// The cave doors (#5880): the query's creations today, whether the
+	// cave stands, how many are inside and the caller's free re-entry;
+	// a creation answers created, an entry nothing past the result.
+	readonly creations?: number;
+	readonly dungeonOpen?: boolean;
+	readonly inside?: number;
+	readonly freeAdmission?: boolean;
+	readonly created?: boolean;
 }
 
 /*
@@ -90,6 +140,11 @@ export function fortressServiceRequest( request: FortressServiceRequest ): WireF
 	const action = request.action;
 	if ( !Number.isInteger( action ) || action < 0 || action > MAX_SERVICE_ACTION ) {
 		throw Error( "Invalid fortress request action" );
+	}
+	// 0x1B..0x1C are the later dispatcher's own doors (the GP history,
+	// the blessing): the port speaks neither, so it composes neither.
+	if ( action >= FIRST_UNSUPPORTED_ACTION && action <= LAST_UNSUPPORTED_ACTION ) {
+		throw Error( "Unsupported fortress request action" );
 	}
 	if ( action !== 0x0a ) uint( request.target, 4 );
 	uint( action, 1 );
@@ -145,6 +200,16 @@ export function fortressServiceRequest( request: FortressServiceRequest ): WireF
 		case 0x15:
 			uint( request.word, 2 );
 			break;
+		case 0x1a: {
+			// The introduction set: a u16 byte count and the text's
+			// UTF-8 bytes, capped at the column's width (#5341).
+			if ( request.text === undefined ) throw Error( "Invalid fortress introduction" );
+			const encoded = new TextEncoder().encode( request.text );
+			if ( encoded.length > FORTRESS_INTRO_MAX_BYTES ) throw Error( "Invalid fortress introduction" );
+			uint( encoded.length, 2 );
+			for ( const byte of encoded ) bytes.push( byte );
+			break;
+		}
 	}
 	return { opcode: FORTRESS_SERVICE_REQUEST, payload: Uint8Array.from( bytes ) };
 }
@@ -202,6 +267,12 @@ export function fortressServiceReply( frame: WireFrame ): FortressServiceReply |
 	if ( result === 2 ) {
 		reply = { ...reply, error: u8() };
 	} else {
+		// A spoken action may answer with an empty body (0x16 dismisses);
+		// the doors the port does not speak (0x1B..0x1C) may not, so they
+		// are not empty successes.
+		if ( action >= FIRST_UNSUPPORTED_ACTION && action <= LAST_UNSUPPORTED_ACTION ) {
+			throw Error( "Unsupported fortress reply action" );
+		}
 		switch ( action ) {
 			case 0:
 				reply = { ...reply, fortress: u32(), taxRate: view.getInt16( take( 2 ), true ), gold: i64() };
@@ -283,6 +354,31 @@ export function fortressServiceReply( frame: WireFrame ): FortressServiceReply |
 				reply = { ...reply, fortress, structures };
 				break;
 			}
+			case 0x19:
+				// The introduction read: the fortress, then its text
+				// as a sized string (#5341).
+				reply = { ...reply, fortress: u32(), introduction: text() };
+				break;
+			case 0x1a:
+				// The introduction set answers the fortress alone.
+				reply = { ...reply, fortress: u32() };
+				break;
+			case 0x1d: {
+				// The cave query: creations today, the standing byte,
+				// the inside count only while it stands, then the
+				// caller's free re-entry (#5880).
+				const creations = u8(), open = u8() !== 0;
+				reply = open ?
+					{ ...reply, creations, dungeonOpen: open, inside: u8(), freeAdmission: u8() !== 0 } :
+					{ ...reply, creations, dungeonOpen: open, freeAdmission: u8() !== 0 };
+				break;
+			}
+			case 0x1e:
+				reply = { ...reply, created: u8() !== 0 };
+				break;
+			case 0x1f:
+				// An entry answers nothing past the result.
+				break;
 		}
 	}
 	if ( offset !== payload.length ) throw Error( "Trailing fortress service reply bytes" );

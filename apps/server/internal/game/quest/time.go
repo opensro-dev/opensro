@@ -1,10 +1,13 @@
 /*
 ===========================================================================
 
-time.go - admitted quest-minute pulses and mission-item cleanup
+time.go - admitted quest pulses and mission-item cleanup
 
-Ordinary timed quests abort at zero. Captured-monster timers instead release
-their item and retain the quest. Both transitions commit under one character
+Ordinary timed quests count in-world seconds (#5740): the holder's
+tick takes one second off per second, the record is saved, and the
+countdown resumes at the next entry, so offline time is never spent.
+Captured-monster timers instead run on the minute pulse, release their
+item and retain the quest. Both transitions commit under one character
 door and publish only the resulting inventory and journal state.
 
 ===========================================================================
@@ -22,7 +25,7 @@ import (
 ================
 packQuestMinutes
 
-570650 packs hours/minutes, not milliseconds: the hours split into days
+The server's journal timer packs hours/minutes, not milliseconds: the hours split into days
 (hours / 24) and the hour of the day. v1.150 5C2A30 consumes days at bit
 10, hours at bit 15 and minutes at bit 20.
 ================
@@ -32,13 +35,39 @@ func packQuestMinutes(minutes uint16) uint32 {
 	return (hours/24)&0x1f<<10 | (hours%24)<<15 | uint32(minutes%60)&0x3f<<20
 }
 
+// timedGaugeEverySeconds is how often the timed quest's gauge is sent
+// while it runs down (the server's ten-second gauge, #5740).
+const timedGaugeEverySeconds = 10
+
+// secondsPerMinute converts the record's seconds for the journal's
+// minute-packed timer (packQuestMinutes).
+const secondsPerMinute = 60
+
+/*
+================
+timedSecondsLeft
+
+The seconds left on an ordinary timed quest. A record saved before
+seconds were kept carries whole minutes instead; those resume as
+seconds (minutes x 60) rather than reading expired.
+================
+*/
+func timedSecondsLeft(record enterworld.ActiveQuestRecord) uint16 {
+	if record.RemainingSeconds > 0 {
+		return record.RemainingSeconds
+	}
+	return uint16(record.RemainingMinutes) * secondsPerMinute
+}
+
 /*
 ================
 AdvanceMinute
 
-Runs from the admitted character's action pulse. 922DE0 initializes +4;
-922800 resumes it; 9219A0 advances ordinary quest time. Disconnect removes
-the actor and preserves remaining minutes instead of spending offline time.
+Runs from the admitted character's action pulse: capture timers and
+waiting branches (Rahid) count whole online minutes here. Ordinary
+timed quests count seconds instead (AdvanceSecond, #5740). Disconnect
+removes the actor and preserves both counters instead of spending
+offline time.
 ================
 */
 func (rt *Runtime) AdvanceMinute(c *enterworld.Character) []wire.Frame {
@@ -73,55 +102,6 @@ func (rt *Runtime) AdvanceMinute(c *enterworld.Character) []wire.Frame {
 				at++
 				continue
 			}
-			if !ok || def.TimeLimitMinutes == 0 {
-				at++
-				continue
-			}
-			if record.RemainingMinutes > 0 {
-				record.RemainingMinutes--
-			}
-			if record.RemainingMinutes == 0 {
-				// Native automatic abort uses the same mission-item cleanup as
-				// cancellation. Plan the complete removal before committing it.
-				rows, frames, err := rt.planQuestCleanup(c, def)
-				if err != nil {
-					// Retain an expired, non-rewardable record if the inventory
-					// transaction cannot commit. A later pulse retries cleanup.
-					if c.ActiveQuests[at].RemainingMinutes != 0 {
-						record.Progress = 0
-						record.Flags |= 4
-						c.ActiveQuests[at] = record
-						delta := record
-						delta.Flags = 4
-						out = append(out, wire.Frame{Opcode: OpQuestUpdate, Payload: EncodeQuestUpdateUpdate(delta)})
-						changed = true
-					}
-					at++
-					continue
-				}
-				c.MissionInventory = rows
-				out = append(out, frames...)
-				c.ActiveQuests = append(append([]enterworld.ActiveQuestRecord(nil), c.ActiveQuests[:at]...), c.ActiveQuests[at+1:]...)
-				if len(frames) > 0 {
-					updates, _ := rt.applyInventoryChange(c)
-					out = append(out, updates...)
-				}
-				out = append(out, wire.Frame{Opcode: OpQuestUpdate, Payload: EncodeQuestUpdateAbandon(record.RefID)})
-				if def.TimeoutSymbol != "" {
-					out = append(out, wire.Frame{Opcode: 0x36bf, Payload: wire.NewWriter(64).U16(uint16(len(def.TimeoutSymbol))).Bytes([]byte(def.TimeoutSymbol)).Payload()})
-				}
-				changed = true
-				continue
-			}
-			record.Progress = packQuestMinutes(uint16(record.RemainingMinutes))
-			record.Flags |= 4
-			c.ActiveQuests[at] = record
-			if record.RemainingMinutes%10 == 0 {
-				delta := record
-				delta.Flags = 4
-				out = append(out, wire.Frame{Opcode: OpQuestUpdate, Payload: EncodeQuestUpdateUpdate(delta)})
-			}
-			changed = true
 			at++
 		}
 		return changed
@@ -134,17 +114,133 @@ func (rt *Runtime) AdvanceMinute(c *enterworld.Character) []wire.Frame {
 
 /*
 ================
+AdvanceSecond
+
+Runs from the admitted character's per-second pulse. An ordinary
+timed quest's record keeps the seconds left; each in-world second
+takes one off and saves the record (#5740). Nothing runs while the
+holder is offline, so the countdown resumes from the saved seconds at
+the next entry instead of spending the time away. Every ten seconds
+the gauge is sent (the journal packs whole minutes; the browser
+counts the intervening seconds locally, as for captures). At zero the
+quest aborts and says its time-out words.
+================
+*/
+func (rt *Runtime) AdvanceSecond(c *enterworld.Character) []wire.Frame {
+	var out []wire.Frame
+	committed := rt.deps.UpdateDeferred(c, "quest-second", func() bool {
+		if c == nil || c.DeletePending {
+			return false
+		}
+		changed := false
+		for at := 0; at < len(c.ActiveQuests); {
+			frames, next, advanced := rt.advanceTimedSecond(c, at)
+			out = append(out, frames...)
+			changed = changed || advanced
+			at = next
+		}
+		return changed
+	})
+	if !committed {
+		return nil
+	}
+	return out
+}
+
+/*
+================
+advanceTimedSecond
+
+One ordinary timed quest's second. Capture quests and waiting
+branches keep their minute counters and are skipped. A record saved
+in whole minutes converts on its first in-world second; afterwards
+the seconds own the timer.
+================
+*/
+func (rt *Runtime) advanceTimedSecond(c *enterworld.Character, at int) ([]wire.Frame, int, bool) {
+	record := c.ActiveQuests[at]
+	def, ok := rt.Defs.ByRefID(record.RefID)
+	if !ok || def.TimeLimitSeconds == 0 || waitingBranch(def, record) {
+		return nil, at + 1, false
+	}
+	if _, capture := captureRuleForQuest(def.Codename); capture {
+		return nil, at + 1, false
+	}
+	seconds := timedSecondsLeft(record)
+	if seconds > 0 {
+		seconds--
+	}
+	record.RemainingSeconds = seconds
+	record.RemainingMinutes = 0
+	if seconds == 0 {
+		frames, removed := rt.expireTimedQuest(c, def, at, record)
+		if removed {
+			return frames, at, true
+		}
+		return frames, at + 1, true
+	}
+	record.Progress = packQuestMinutes(seconds / secondsPerMinute)
+	record.Flags |= 4
+	c.ActiveQuests[at] = record
+	if seconds%timedGaugeEverySeconds != 0 {
+		return nil, at + 1, true
+	}
+	delta := record
+	delta.Flags = 4
+	return []wire.Frame{{Opcode: OpQuestUpdate, Payload: EncodeQuestUpdateUpdate(delta)}}, at + 1, true
+}
+
+/*
+================
+expireTimedQuest
+
+The native automatic abort uses the same mission-item cleanup as
+cancellation: the complete removal is planned before it is committed.
+A cleanup the inventory transaction refuses retains an expired,
+non-rewardable record; the next pulse retries. On success the caller
+keeps iterating at the same index, because the record leaves the list.
+================
+*/
+func (rt *Runtime) expireTimedQuest(c *enterworld.Character, def *Definition, at int, record enterworld.ActiveQuestRecord) ([]wire.Frame, bool) {
+	rows, frames, err := rt.planQuestCleanup(c, def)
+	if err != nil {
+		record.Progress = 0
+		record.Flags |= 4
+		c.ActiveQuests[at] = record
+		delta := record
+		delta.Flags = 4
+		return []wire.Frame{{Opcode: OpQuestUpdate, Payload: EncodeQuestUpdateUpdate(delta)}}, false
+	}
+	var out []wire.Frame
+	c.MissionInventory = rows
+	out = append(out, frames...)
+	c.ActiveQuests = append(append([]enterworld.ActiveQuestRecord(nil), c.ActiveQuests[:at]...), c.ActiveQuests[at+1:]...)
+	if len(frames) > 0 {
+		updates, _ := rt.applyInventoryChange(c)
+		out = append(out, updates...)
+	}
+	out = append(out, wire.Frame{Opcode: OpQuestUpdate, Payload: EncodeQuestUpdateAbandon(record.RefID)})
+	if def.TimeoutSymbol != "" {
+		out = append(out, wire.Frame{Opcode: 0x36bf, Payload: wire.NewWriter(64).U16(uint16(len(def.TimeoutSymbol))).Bytes([]byte(def.TimeoutSymbol)).Payload()})
+	}
+	return out, true
+}
+
+/*
+================
 planQuestCleanup
 
-923930 removes all stacks of each mission item. Display progress is capped
-at the objective count; cleanup uses inventory truth, including surplus.
+The server's abort-and-cleanup removes all stacks of each mission item. Display progress is capped
+at the objective count; cleanup uses inventory truth, including surplus. A class abort that keeps
+the gathered items (QuestSpec.GiveUpKeepsCollected) skips them; the quest's cleanup items
+(QuestSpec.QuestItemCleanup) always go.
 ================
 */
 func (rt *Runtime) planQuestCleanup(c *enterworld.Character, def *Definition) ([]enterworld.InventoryRow, []wire.Frame, error) {
 	codes := make(map[uint32]string)
 	for i := 0; i < missionCount(def); i++ {
 		m := missionDefinition(def, i)
-		if m.Objective == ObjectiveCollect {
+		if m.Objective == ObjectiveCollect && !def.GiveUpKeepsCollected {
 			codes[m.CollectItemRefID] = m.CollectItemCodename
 		}
 	}
@@ -167,6 +263,8 @@ func (rt *Runtime) planQuestCleanup(c *enterworld.Character, def *Definition) ([
 	consume = append(consume, deliveryCleanup(c, def)...)
 	consume = append(consume, captureSupplyCleanup(c, def)...)
 	consume = append(consume, questToolCleanup(c, def)...)
+	consume = append(consume, questItemCleanup(c, def, consume)...)
+	consume = append(consume, clearOnEndAmounts(c, def)...)
 	if len(consume) == 0 {
 		return c.MissionInventory, nil, nil
 	}
@@ -180,9 +278,9 @@ func (rt *Runtime) planQuestCleanup(c *enterworld.Character, def *Definition) ([
 ================
 advanceWaitMinute
 
-89E050, once per online minute while the branch is not yet achieved
+The server's Rahid 2 wait tick, once per online minute while the branch is not yet achieved
 (+0xA): a positive count (+0xC) drops by one, and the journal timer is
-sent (570650, 0x30D5) unless the new count is a multiple of ten. A count
+sent (0x30D5) unless the new count is a multiple of ten. A count
 already at zero sets the achieved word, announces the branch's achieved-now
 line and republishes the record (slot 0x114), so the branch stands
 achieved on the minute after the last one is spent.

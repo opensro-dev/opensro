@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"os"
 	"reflect"
 	"testing"
@@ -13,7 +13,7 @@ import (
 )
 
 func TestQuestMonsterDropsRequireAcceptedQuestTargetAndPickup(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := testRuntime(t)
 	c := questCharacter()
 	calls := 0
@@ -67,7 +67,7 @@ func TestQuestMonsterDropsRequireAcceptedQuestTargetAndPickup(t *testing.T) {
 }
 
 func TestCursedHeartDropsContinuePastExchangeCountButStopAtNativeCap(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := testRuntime(t)
 	c := questCharacter()
 	if _, err := rt.StartQuest(c, "QSP_ALL_POTION_1"); err != nil {
@@ -176,7 +176,7 @@ func TestQuestDropMatchesExecutedNativeMachineCases(t *testing.T) {
 }
 
 func TestQuestDropSpeciesRatesAndSecondRngFailure(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	rt := testRuntime(t)
 	c := questCharacter()
 	if _, err := rt.StartQuest(c, "QNO_CH_CHEF_1"); err != nil {
@@ -190,7 +190,7 @@ func TestQuestDropSpeciesRatesAndSecondRngFailure(t *testing.T) {
 		want    int
 	}{{"MOB_A", 0}, {"MOB_B", 1}} {
 		calls := 0
-		got := missionMonsterDrops(c, &def, tc.monster, 0, func() (uint32, error) {
+		got := missionMonsterDrops(c, &def, tc.monster, 0, 1, func() (uint32, error) {
 			calls++
 			if calls == 1 {
 				return 10000, nil
@@ -202,7 +202,7 @@ func TestQuestDropSpeciesRatesAndSecondRngFailure(t *testing.T) {
 		}
 	}
 	calls := 0
-	got := missionMonsterDrops(c, &def, "MOB_B", 0, func() (uint32, error) {
+	got := missionMonsterDrops(c, &def, "MOB_B", 0, 1, func() (uint32, error) {
 		calls++
 		if calls == 1 {
 			return 1, nil
@@ -211,5 +211,74 @@ func TestQuestDropSpeciesRatesAndSecondRngFailure(t *testing.T) {
 	})
 	if len(got) != 0 || calls != 2 {
 		t.Fatal("second RNG failure was ignored")
+	}
+}
+
+/*
+================
+TestMonsterDropsOneGatherMissionPerQuestPerKill
+
+U17-15: within one quest only one gathering mission drops per kill.
+The missions are tried in slot order and the first that drops
+consumes the kill; a mission that matches but drops nothing (its
+chance missed, or it already holds its count) leaves the kill to
+the next mission, and another quest's gathering is tried on the
+same kill all the same. Each mission's try is two draws.
+================
+*/
+func TestMonsterDropsOneGatherMissionPerQuestPerKill(t *testing.T) {
+	gather := func(item string) MissionSpec {
+		return MissionSpec{Objective: ObjectiveCollect, CollectItemCodename: item, CollectCount: 5,
+			MonsterDrop: &MonsterDropRule{ItemCodename: item, MonsterCodenames: []string{"MOB_TEST"}, ChancePercent: 100}}
+	}
+	parallel := &Definition{QuestSpec: QuestSpec{Codename: "QPAR", Objective: ObjectiveParallel, KindByte: 1,
+		Objectives: []MissionSpec{gather("ITEM_A"), gather("ITEM_B")}}, RefID: 910, CountryByte: 3}
+	single := &Definition{QuestSpec: QuestSpec{Codename: "QSINGLE", Objective: ObjectiveCollect, KindByte: 1,
+		CollectItemCodename: "ITEM_C", CollectCount: 5,
+		MonsterDrop: &MonsterDropRule{ItemCodename: "ITEM_C", MonsterCodenames: []string{"MOB_TEST"}, ChancePercent: 100}}, RefID: 911, CountryByte: 3}
+	defs := &Definitions{byRefID: map[uint32]*Definition{910: parallel, 911: single},
+		byCodename: map[string]*Definition{"QPAR": parallel, "QSINGLE": single},
+		ordered:    []*Definition{parallel, single}}
+	// Hand-built definitions: the drop roll reads no catalog, so the
+	// test runs where no game data is built.
+	rt, err := NewRuntime(&enterworld.Deps{}, defs, nil, nil)
+	if err != nil {
+		t.Fatalf("NewRuntime: %v", err)
+	}
+	// scriptRoll plays the given draws back; a (19000, 0) pair drops
+	// at 100 percent, a (0, 0) pair misses.
+	scriptRoll := func(draws ...uint32) (func() (uint32, error), *int) {
+		calls := new(int)
+		return func() (uint32, error) {
+			draw := draws[*calls]
+			*calls++
+			return draw, nil
+		}, calls
+	}
+	hitRoll, hitCalls := scriptRoll(19000, 0, 19000, 0)
+
+	c := questCharacter()
+	c.ActiveQuests = []enterworld.ActiveQuestRecord{BuildActiveQuestRecord(parallel, 0)}
+	if got := rt.MonsterDrops(c, "MOB_TEST", 0, hitRoll); len(got) != 1 || got[0].Codename != "ITEM_A" || *hitCalls != 2 {
+		t.Fatalf("first mission's drop did not consume the kill: drops=%+v draws=%d", got, *hitCalls)
+	}
+
+	missRoll, missCalls := scriptRoll(0, 0, 19000, 0)
+	if got := rt.MonsterDrops(c, "MOB_TEST", 0, missRoll); len(got) != 1 || got[0].Codename != "ITEM_B" || *missCalls != 4 {
+		t.Fatalf("a missed first mission blocked the second: drops=%+v draws=%d", got, *missCalls)
+	}
+
+	fullRoll, fullCalls := scriptRoll(19000, 0)
+	c.MissionInventory = []enterworld.InventoryRow{{Slot: 20, Codename: "ITEM_A", StackCount: 5}}
+	if got := rt.MonsterDrops(c, "MOB_TEST", 0, fullRoll); len(got) != 1 || got[0].Codename != "ITEM_B" || *fullCalls != 2 {
+		t.Fatalf("a full first mission blocked the second: drops=%+v draws=%d", got, *fullCalls)
+	}
+
+	c.MissionInventory = nil
+	c.ActiveQuests = append(c.ActiveQuests, BuildActiveQuestRecord(single, 0))
+	twoRoll, twoCalls := scriptRoll(19000, 0, 19000, 0)
+	got := rt.MonsterDrops(c, "MOB_TEST", 0, twoRoll)
+	if len(got) != 2 || got[0].Codename != "ITEM_A" || got[1].Codename != "ITEM_C" || *twoCalls != 4 {
+		t.Fatalf("the second quest's gathering was not tried: drops=%+v draws=%d", got, *twoCalls)
 	}
 }

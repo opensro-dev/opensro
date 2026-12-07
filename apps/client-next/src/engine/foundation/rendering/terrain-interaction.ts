@@ -14,13 +14,14 @@ import type { TerrainRange, WorldScene } from "@/engine/contracts/scene";
 import type { Geometry } from "@/engine/contracts/geometry";
 import { identity } from "./world-math";
 import { pickGeometry, type PickRay } from "./picking";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 /*
 ================
 selectionTextures
 ================
 */
 export function selectionTextures() {
-	return [ 1, 2, 3, 4 ].map( i => `/assets/images/Media_extracted/effect/select_0${i}.png` );
+	return [ 1, 2, 3, 4 ].map( i => nativeImage( `Media/effect/select_0${i}.ddj` ) );
 }
 // Terrain cells by terrainCellKey: one 320-unit block of heights each.
 export type TerrainCells = ReadonlyMap<number, TerrainRange>;

@@ -9,11 +9,11 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
 const load = async path => {
 	return import( sourceFileUrl( path ).href );
 };
@@ -71,7 +71,7 @@ test("native detail coordinates and font indices survive viewport resizing", () 
 });
 
 test("native region decoration shares text opacity, precedes glyphs and centers after resize", () => {
-	const art = { texture: "/assets/images/Media_extracted/interface/game/area_deco.png", uv: [ 0, 0, 1, 1 ] };
+	const art = { texture: "/assets/images/Media_extracted/interface/game/area_deco.texture", uv: [ 0, 0, 1, 1 ] };
 	for ( const width of [ 800, 1200, 1920 ] ) {
 		const quads = regionBannerQuads( regionBannerText( 3, codes, zones ), .5, width, 900, () => [], 23, art );
 		assert.deepEqual( quads, [ {
@@ -93,7 +93,7 @@ test("the 1.5x title scales its text runs: painted glyphs equal scaled glyph qua
 	const { decodeUiFont, titleText } = await load( "src/engine/foundation/rendering/ui-glyphs.ts" );
 	const { expandTextRuns } = await load( "src/engine/foundation/rendering/text-run.ts" );
 	const atlas = decodeUiFont(
-		JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/fonts/native-ui-font-atlas.json", "utf8" ) )
+		await readPublishedAssetJson( "/assets/fonts/native-ui-font-atlas.json" )
 	);
 	const runs = ( ...args ) => titleText( atlas, ...args ), glyphs = ( ...args ) => expandTextRuns( runs( ...args ) );
 	for ( const width of [ 800, 1366, 1920 ] ) {

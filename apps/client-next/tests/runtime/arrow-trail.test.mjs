@@ -10,21 +10,24 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
 import { NATIVE_ONLY } from "../helpers/expanded-build.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createCharacterEffects } = await import( "../../src/engine/runtime/characters/effects/effects.ts" );
 const { createPresentationRandom } = await import( "../../src/engine/runtime/random/random.ts" );
 const { createEffectDecoder } = await import( "../../src/engine/runtime/assets/worker/effects/effects.ts" );
 const { projectileBasis } = await import( "../../src/engine/foundation/animation/moving-stage.ts" );
 const reference = JSON.parse( readFileSync( "tests/fixtures/native/arrow-reference.json", "utf8" ) );
-const manifest = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skillfx/manifest.json", "utf8" ) );
-const raw = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json", "utf8" ) );
+const manifest = readPublishedAssetJsonSync( "/assets/skillfx/manifest.json" );
+const raw = readPublishedAssetJsonSync( "/assets/skill/effectRecords.json" );
 const catalog = createEffectDecoder().decode( new TextEncoder().encode( JSON.stringify( raw ) ) );
+// Published SCT_ARROW stages: 666 retail ones plus the 10 the Qin-Shi tomb
+// monsters bring (MSKILL_TQ_TOMBARCHER_* and MSKILL_TQ_TOMBBUGGHOST_*, #2024).
+const PUBLISHED_ARROW_STAGES = 676;
 const stage = {
 	resource: "arrow.bsr",
 	phase: "SHOT",
@@ -139,7 +142,7 @@ test(
 				if ( s.resource === "weapon" ) weapons++;
 			}
 		}
-		assert.equal( arrows, 666 );
+		assert.equal( arrows, PUBLISHED_ARROW_STAGES );
 		assert.equal( weapons, 26 );
 		const decoded = createEffectDecoder().decode(
 			new TextEncoder().encode(
@@ -163,7 +166,7 @@ test(
 	}
 );
 test(
-	"all 666 published arrow stages admit, including held arrows, splash and equipped weapon copies",
+	"every published arrow stage admits, including held arrows, splash and equipped weapon copies",
 	NATIVE_ONLY,
 	() => {
 		let count = 0;
@@ -181,7 +184,7 @@ test(
 				}
 			}
 		}
-		assert.equal( count, 666 );
+		assert.equal( count, PUBLISHED_ARROW_STAGES );
 	}
 );
 test("auxiliary creation order, detail gate and held-arrow fade match original helper execution", () => {

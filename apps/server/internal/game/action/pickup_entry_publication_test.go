@@ -17,6 +17,7 @@ import (
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/staff"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/testsupport/wait"
 	"opensro.online/server/internal/transport"
@@ -116,7 +117,13 @@ func TestPickupEntryPublicationOrder(t *testing.T) {
 						if shared {
 							go pickup()
 							wait.Eventually(t, publicationTimeout, "pickup entered tick", func() bool { return lenSignal(pickupStarted) })
-							wait.Consistently(t, pickupPublicationWindow, "pickup waits for entry publication", func() bool { return !lenSignal(pickupDone) })
+							// The entry releases its gate before encoding
+							// (#2294), so the pickup commits during the
+							// encode now; any receipt for the resuming
+							// session parks behind the bootstrap in the
+							// transport until the bootstrap queues.
+							wait.Eventually(t, publicationTimeout, "pickup commits during entry encode", func() bool { return lenSignal(pickupDone) })
+							wait.Consistently(t, pickupPublicationWindow, "nothing reaches the resuming client before its bootstrap", func() bool { return len(current.out) == 0 })
 						}
 					}
 					unblock()
@@ -243,7 +250,7 @@ func TestPickupEntryLoadingSceneReceivesCommittedGrant(t *testing.T) {
 				}
 				var frames []transport.Frame
 				if gm {
-					h.character.GMPrivilege = true
+					h.character.GMPrivilege, h.character.GMCapabilities = true, uint32(staff.All)
 					h.deps.CanEnterWorldRegion = func(*enterworld.Character, uint16) bool { return true }
 					h.deps.SpawnTerrainHeight = func(uint16, float64, float64) (float64, bool) { return 20, true }
 					pose := simulation.SeedWorldState(h.character).Spawn

@@ -27,12 +27,12 @@ import (
 //  1. decode the region bundle's nav object placements (assetId + position
 //     + yaw) and the BMS offset-7 object-nav payloads the placements
 //     resolve to through the object-resource index - the same shipped
-//     assets the client decodes (nativeObjectNavPayload.ts, sub_4265b0);
-//  2. mirror the native nearest-Y owner arbitration (sub_403d20): the
+//     assets the client decodes (nativeObjectNavPayload.ts, CRTNavMeshObj_Load);
+//  2. mirror the native nearest-Y owner arbitration (client CRTNavMeshTerrain_ResolvePosition): the
 //     spawn stands on the deck only when a containing object cell's plane
 //     Y is closer to the persisted Y than the terrain height is;
 //  3. run the sealed-lane BFS over the payload's own edge flags
-//     (sub_428930 side-block bits: crossing an internal edge from srcCell
+//     (client CRTNavMeshObj_WalkOwnedCells side-block bits: crossing an internal edge from srcCell
 //     is blocked by 0x2, from dstCell by 0x1): the lane is SEALED when no
 //     open outline edge (flags 0x0) is reachable. Sealed => trapped =>
 //     stranded; a lane with a reachable open exit (bridge decks) is a
@@ -65,7 +65,12 @@ type objectNavPlacement struct {
 	yaw           float64
 	linkEdgeCount int
 	ordinal       int
-	links         []objectNavLink
+	// regionID and localUID are the bundle's placement identity: the
+	// objectstring row's object id packs regionID over localUID, which is
+	// how a structure zone finds its nav placement (event_zone_gate.go).
+	regionID uint16
+	localUID uint32
+	links    []objectNavLink
 }
 
 // objectNavEdges is one decoded edge group (columnar, like the wire):
@@ -110,7 +115,7 @@ objectNavMesh
 type objectNavMesh struct {
 	cellNeighbors    [][]int   // immutable internal-edge order, shared by every chord walk
 	vertices         []float32 // xyz triplets, object-local native units
-	vertexDirections []byte    // 43EC80 boundary-normal table indices
+	vertexDirections []byte    // client 43EC80 boundary-normal table indices
 	cellA            []uint16
 	cellB            []uint16
 	cellC            []uint16
@@ -118,8 +123,25 @@ type objectNavMesh struct {
 	internal         objectNavEdges
 	// eventNames is the payload's event-name list; cellEvents gives each
 	// cell's index into it, or noCellEvent (nil when the mesh has none).
-	eventNames []string
-	cellEvents []int8
+	// cellEventBytes keeps the raw extra byte, whose direction bits decide
+	// which event the crossing may fire (event_zone_gate.go). eventZones is
+	// the zone each name itself carries: a "_r<digits>" yaw suffix stripped
+	// and upper cased, "" for a generic name or any other name;
+	// genericEvents marks the generic "event"/"EVENT" entries, and
+	// namedEventZones says any eventZones entry is set (resolveEventZones).
+	eventNames      []string
+	eventZones      []string
+	genericEvents   []bool
+	namedEventZones bool
+	cellEvents      []int8
+	cellEventBytes  []byte
+	// regionFlag retains the header flags word's bit 3
+	// (objectNavFlagRegion), which gates no payload byte: the native
+	// move test reads the entered mesh's flag byte at a 0x80-flagged
+	// entry and lets it clear the line of sight outright (#5345). No
+	// shipped mesh sets it (census: 0 of 1191 payloads), so the sight
+	// arm stays latent until such a mesh ships.
+	regionFlag bool
 
 	minX, minY, minZ float64
 	maxX, maxY, maxZ float64
@@ -211,6 +233,7 @@ const (
 	objectNavFlagEdgeExtraByte = 1 // flags&1 -> +1 byte per edge
 	objectNavFlagCellExtraByte = 2 // flags&2 -> +1 byte per cell
 	objectNavFlagEventNames    = 4 // flags&4 -> event-name section
+	objectNavFlagRegion        = 8 // flags&8 -> gates no bytes; the move test reads it on the entered mesh (sight rule)
 	objectNavKnownFlags        = objectNavFlagEdgeExtraByte | objectNavFlagCellExtraByte | objectNavFlagEventNames
 )
 
@@ -324,20 +347,30 @@ func decodeObjectNavEdgeGroup(c *objectNavCursor, label string, stride, vertexCo
 }
 
 // decodeObjectNavPayload decodes a preserved BMS offset-7 object-nav slice
-// (sub_4265b0 CRTNavMeshObj_ReadFromArchive grammar; byte-exact port of
+// (client CRTNavMeshObj_Load CRTNavMeshObj_ReadFromArchive grammar; byte-exact port of
 // the client's decodeNativeObjectNavPayloadBytes). navFlags is the BMS
 // headerOffsets[11] word gating the optional record bytes. The payload
 // must consume exactly to EOF or the decode fails.
 /*
 ================
 decodeObjectNavPayload
+
+Only the three known bits gate bytes. The v1.150 client's CRTNavMeshObj_Load
+(client 4265B0) tests flags 2, 1 and 4 (client 0x426709, 0x4269CB, 0x426DFB)
+and no other bit, so a mesh with more set loads natively: the later
+client's Arabia meshes carry 8 (bagh_masin_center01.bms,
+arabianf_tree03_01.bms). Refusing them left those buildings and trees
+without collision here. Bit 3 also gates no byte; it is retained on
+the mesh (regionFlag) for the line-of-sight rule (#5345).
 ================
 */
 func decodeObjectNavPayload(raw []byte, navFlags int) (*objectNavMesh, error) {
 	c := &objectNavCursor{raw: raw}
-	if navFlags < 0 || navFlags&^objectNavKnownFlags != 0 {
-		return nil, fmt.Errorf("object nav flags 0x%x contain unsupported bits", navFlags)
+	if navFlags < 0 {
+		return nil, fmt.Errorf("object nav flags 0x%x are negative", navFlags)
 	}
+	regionFlag := navFlags&objectNavFlagRegion != 0
+	navFlags &= objectNavKnownFlags
 
 	// 1. Vertices: { f32 x,y,z; u8 boundaryDirection }.
 	vertexCount, err := c.u32("vertex count")
@@ -384,6 +417,7 @@ func decodeObjectNavPayload(raw []byte, navFlags int) (*objectNavMesh, error) {
 		cellA:            make([]uint16, cellCountInt),
 		cellB:            make([]uint16, cellCountInt),
 		cellC:            make([]uint16, cellCountInt),
+		regionFlag:       regionFlag,
 	}
 	for i := 0; i < cellCountInt; i++ {
 		base := c.off + i*cellStride
@@ -400,8 +434,10 @@ func decodeObjectNavPayload(raw []byte, navFlags int) (*objectNavMesh, error) {
 			if event, ok := cellEventIndex(c.raw[base+8]); ok {
 				if mesh.cellEvents == nil {
 					mesh.cellEvents = newCellEvents(cellCountInt)
+					mesh.cellEventBytes = make([]byte, cellCountInt)
 				}
 				mesh.cellEvents[i] = event
+				mesh.cellEventBytes[i] = c.raw[base+8]
 			}
 		}
 	}
@@ -442,9 +478,13 @@ func decodeObjectNavPayload(raw []byte, navFlags int) (*objectNavMesh, error) {
 			mesh.eventNames = append(mesh.eventNames, string(c.raw[c.off:c.off+int(length)]))
 			c.off += int(length)
 		}
+		// 4b. Event-name classes: the generic "event"/"EVENT" and a named
+		// doorway's own codename (the v1.188 server's name loader; the Wreck and Flame room
+		// meshes). Classify once here, never on the per-chord path.
+		resolveEventZones(mesh)
 	}
 
-	// 5. Outline-edge grid tail (sub_426160): 20-byte header then per tile
+	// 5. Outline-edge grid tail (client CRTNavMeshObj_ReadEdges): 20-byte header then per tile
 	//    { u32 refCount, refCount x u16 }. Parsed only to prove the exact
 	//    consume; the rescue never queries the grid.
 	if err := c.ensure(20, "grid header"); err != nil {
@@ -516,6 +556,8 @@ type navObjectRecordJSON struct {
 	Yaw           json.Number `json:"yaw"`
 	LinkEdgeCount json.Number `json:"linkEdgeCount"`
 	LinkEdges     string      `json:"linkEdges"`
+	RegionID      json.Number `json:"regionId"`
+	LocalUID      json.Number `json:"localUid"`
 }
 
 /*
@@ -524,7 +566,7 @@ decodeObjectPlacements
 
 Parses a navmesh region entry's raw objects array; nil or malformed
 degrades to no placements. assetId indexes the object table, and 0 is a
-valid object: CMapLoader_CreateNavMeshObjectInstance (4413B0) checks only
+valid object: CMapLoader_CreateNavMeshObjectInstance (client 4413B0) checks only
 obj.dwID < m_sObjectInfo.size() (the Jangan ferry deck, cj_ferry_floor02,
 is object 0). A row dropped here keeps the others' original ordinals;
 entries is the length of the raw list, the bound of those ordinals.
@@ -571,6 +613,8 @@ func decodeObjectPlacements(raw json.RawMessage) (placements []objectNavPlacemen
 			z:             z,
 			yaw:           yaw,
 			linkEdgeCount: linkEdgeCount,
+			regionID:      jsonU16(row.RegionID),
+			localUID:      jsonU32(row.LocalUID),
 		})
 	}
 	return placements, len(rows)
@@ -817,6 +861,11 @@ type resolvedObjectNav struct {
 	placement      objectNavPlacement
 	meshes         []*objectNavMesh
 	cosYaw, sinYaw float64 // immutable outdoor placement rotation, computed at cache construction
+	// gateZone is the structure-zone codename this placement's objectstring
+	// row names, or "" when it is no gate (event_zone_gate.go). A mesh cell
+	// named "event"/"EVENT" then carries this zone; a cell named
+	// "<codename>_r<yaw>" carries its own.
+	gateZone string
 	// reach bounds everything the chord scans consult for this placement
 	// (objectnav_reach.go): a chord that misses it can find nothing here.
 	reach objectReach
@@ -899,6 +948,7 @@ func (v *WaterValidator) buildObjectNavSet(surface *groundSurface, offset int64)
 	if index == nil {
 		return nil
 	}
+	zones := v.loadStructureZones()
 	set := make([]resolvedObjectNav, 0, len(placements))
 	for _, placement := range placements {
 		var meshes []*objectNavMesh
@@ -907,6 +957,7 @@ func (v *WaterValidator) buildObjectNavSet(surface *groundSurface, offset int64)
 		}
 		if len(meshes) > 0 {
 			entry := resolvedObjectNav{placement: placement, meshes: meshes, cosYaw: math.Cos(placement.yaw), sinYaw: math.Sin(placement.yaw)}
+			entry.gateZone = zones.zoneForPlacement(placement, surface.seedRegionID)
 			if !v.scanEveryPlacement {
 				entry.reach = newObjectReach(&entry)
 			}
@@ -914,74 +965,4 @@ func (v *WaterValidator) buildObjectNavSet(surface *groundSurface, offset int64)
 		}
 	}
 	return set
-}
-
-// ---- the sealed-deck verdict ----
-
-// objectDeckStand is the winning nearest-Y candidate: the object cell the
-// spawn stands on, when one beats the terrain plane.
-/*
-================
-objectDeckStand
-================
-*/
-type objectDeckStand struct {
-	set              []resolvedObjectNav
-	objectIndex      int
-	mesh             *objectNavMesh
-	cellIndex        int
-	planeY           float64
-	placement        objectNavPlacement
-	anchorX, anchorZ float64 // world-grid origin of the placement's region
-	// surface/setDX/setDZ/meshIndex address the stand as a value
-	// simulation.NavObjectCell (navowner.go): the cached set is
-	// objectNavSetForOffset(surface, setDX, setDZ).
-	surface      *groundSurface
-	setDX, setDZ int
-	meshIndex    int
-}
-
-// objectCellPlaneYAt reports whether the object-LOCAL point (lx, lz) lies
-// inside cell's XZ triangle and, when it does, the cell plane's
-// barycentric Y there. The small negative tolerance absorbs edge-exact
-// spawns (the native containment is inclusive at cell borders).
-/*
-================
-objectCellPlaneYAt
-================
-*/
-func objectCellPlaneYAt(mesh *objectNavMesh, cell int, lx, lz float64) (float64, bool) {
-	const eps = -1e-4
-	a := mesh.cellA[cell]
-	b := mesh.cellB[cell]
-	cc := mesh.cellC[cell]
-	ax, ay, az := float64(mesh.vertices[a*3]), float64(mesh.vertices[a*3+1]), float64(mesh.vertices[a*3+2])
-	bx, by, bz := float64(mesh.vertices[b*3]), float64(mesh.vertices[b*3+1]), float64(mesh.vertices[b*3+2])
-	cx, cy, cz := float64(mesh.vertices[cc*3]), float64(mesh.vertices[cc*3+1]), float64(mesh.vertices[cc*3+2])
-	den := (bz-cz)*(ax-cx) + (cx-bx)*(az-cz)
-	if math.Abs(den) < 1e-9 {
-		return 0, false
-	}
-	l0 := ((bz-cz)*(lx-cx) + (cx-bx)*(lz-cz)) / den
-	l1 := ((cz-az)*(lx-cx) + (ax-cx)*(lz-cz)) / den
-	l2 := 1 - l0 - l1
-	if l0 < eps || l1 < eps || l2 < eps {
-		return 0, false
-	}
-	return l0*ay + l1*by + l2*cy, true
-}
-
-// objectLaneSealed runs the sealed-lane BFS from startCell: crossing an
-// internal edge from its srcCell is blocked by flag 0x2, from its dstCell
-// by 0x1 (sub_428930's side-block bits). The lane is sealed when no OPEN
-// outline edge (flags 0x0) belongs to a reachable cell - the only edge
-// kind whose reflect path lets the native walk exit the object
-// (sub_403fb0's exitObjectToTerrain tail).
-/*
-================
-objectLaneSealed
-================
-*/
-func objectLaneSealed(mesh *objectNavMesh, startCell int) bool {
-	return objectLinkedLaneSealed([]resolvedObjectNav{{meshes: []*objectNavMesh{mesh}}}, 0, mesh, startCell)
 }

@@ -105,6 +105,12 @@ func (rt *Runtime) AdvanceNpcQuest(c *enterworld.Character, code, npc string) (O
 	if strings.HasPrefix(code, rahid6TravelPrefix) {
 		return rt.advanceRahid6Travel(c, npc)
 	}
+	if strings.HasPrefix(code, generalOrder4TravelPrefix) {
+		return rt.advanceGeneralOrder4Travel(c, npc)
+	}
+	if strings.HasPrefix(code, baekryoung10TravelPrefix) {
+		return rt.advanceBaekryoung10Travel(c, npc)
+	}
 	if strings.HasPrefix(code, easteu21GrantPrefix) {
 		return rt.advanceEasteu21Grant(c, npc)
 	}
@@ -114,18 +120,14 @@ func (rt *Runtime) AdvanceNpcQuest(c *enterworld.Character, code, npc string) (O
 	if strings.HasPrefix(code, goria7EntryPrefix) {
 		return rt.advanceGoria7Entry(c, npc)
 	}
+	if strings.HasPrefix(code, hwanEntryPrefix) {
+		return rt.advanceHwanEntry(c, code, npc)
+	}
 	if strings.HasPrefix(code, sideTalkPrefix) {
 		return rt.hearSideTalk(c, code, npc)
 	}
 	if strings.HasPrefix(code, handOverPrefix) {
 		return rt.handOverDelivery(c, strings.TrimPrefix(code, handOverPrefix), npc)
-	}
-	if base, choice, picked := parseRewardChoiceToken(code); picked {
-		def, ok := rt.Defs.ByCodename(base)
-		if !ok || !questNpcMatches(def, def.EndNpcCodename, npc) {
-			return OpResult{}, fmt.Errorf("quest %s wrong reward choice NPC", code)
-		}
-		return rt.completeRewardChoice(c, def, nil, npc, choice)
 	}
 	base, stage, staged := parseStageToken(code)
 	def, ok := rt.Defs.ByCodename(base)
@@ -209,7 +211,7 @@ func handOverToken(code string) string {
 rewardNpcMatches
 
 Where a quest pays: its end NPC, or a two-leg delivery's hand-over NPC
-(CBasicQuest_vf154 admits every NPC of the quest's table, and the base
+(the server's quest-NPC check admits every NPC of the quest's table, and the base
 talk pays an achieved quest at either). This only names the NPC: payment
 still needs objectiveMet, which for a two-leg delivery is the hand-over
 latch, so the hand-over NPC cannot pay before the hand-over.
@@ -254,7 +256,7 @@ func pendingHandOver(record enterworld.ActiveQuestRecord, def *Definition, npc s
 ================
 handOverRow
 
-91CA00 at a delivery mission's own NPC: the hand-over row while its items
+The server hand-over at a delivery mission's own NPC: the hand-over row while its items
 are held, its not-delivered line while they are missing. handled reports
 that the NPC belongs to a pending hand-over, so no other row of the quest
 is offered there.
@@ -283,7 +285,7 @@ func handOverRow(c *enterworld.Character, def *Definition, npc string) (*NpcOpti
 ================
 handOverDelivery
 
-91CA00's hand-over at the mission's NPC: check the bag has room for the
+The server's hand-over at the mission's NPC: check the bag has room for the
 exchange, take the delivered items unless the mission keeps them, give the
 exchange back and latch the mission. One inventory transaction; the
 journal update and the achieved-now banner follow the latch.
@@ -304,7 +306,7 @@ func (rt *Runtime) handOverDelivery(c *enterworld.Character, code, npc string) (
 		if c != nil && !c.DeletePending {
 			at = activeQuestIndex(c, def.RefID)
 		}
-		// The latch lives in the mission's own node (91CEB0: one bit of
+		// The latch lives in the mission's own node (the server keeps one bit of
 		// quest-user +3 per mission); a record without that node is refused,
 		// never indexed.
 		var m *Definition

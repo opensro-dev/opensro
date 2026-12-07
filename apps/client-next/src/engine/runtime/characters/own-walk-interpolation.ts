@@ -35,7 +35,7 @@ ramp over 0.1 s.
 import type { Pose } from "@/engine/contracts/gameplay";
 import type { SampleInput } from "@/engine/contracts/pose-presentation";
 import { SIMULATION_STEP_MS } from "@/engine/contracts/simulation";
-import { interpolateMovement } from "@/engine/foundation/gameplay/native-movement";
+import { interpolateMovement, movementHeading } from "@/engine/foundation/gameplay/native-movement";
 import { hypot2, hypot3 } from "@/engine/foundation/math/hypot";
 import {
 	boundDrawnStep,
@@ -66,6 +66,9 @@ const MAX_HISTORY = 48;
 const CONSISTENT_DISTANCE = .25;
 // Unreal's default NetworkSimulatedSmoothLocationTime; halved when stopped.
 const CORRECTION_SMOOTH_SECONDS = .1;
+// A drawn step smaller than this has no facing of its own: the frame the
+// correction lands on stands where the body stood, by continuity.
+const MIN_FACING_STEP = 1e-3;
 
 /*
 ================
@@ -161,6 +164,11 @@ createOwnWalkInterpolation
 export function createOwnWalkInterpolation() {
 	let history: TickState[] = [];
 	let leg: Leg | undefined;
+	// The worker time the buffered walk ends at: the admitted leg's arrival,
+	// or the newest path window's tick. Standing samples (a turn in place
+	// turns the heading through the history) never extend it, so the gait
+	// ends with the walking, not with the sample stream (#4155).
+	let walkEndMs: number | undefined;
 	let delayMs = MIN_DELAY_MS;
 	// Recent publication latencies (arrival minus tick, worker milliseconds).
 	let latencies: number[] = [];
@@ -294,6 +302,17 @@ export function createOwnWalkInterpolation() {
 			const last = newest();
 			if ( last && sample.atMs < last.atMs ) return;
 			const nextLeg = legOf( sample );
+			// A walking sample extends the buffered walk to its own end: the
+			// leg's arrival, or the sample's tick for a path window or a
+			// pathless moving tick. A standing sample never extends it, but it
+			// does end a walk stopped short of its leg's arrival: the walk
+			// cannot outlast the tick that published the stand.
+			if ( nextLeg ) walkEndMs = nextLeg.startMs + nextLeg.length / nextLeg.speed;
+			else if ( sample.moving || (sample.from && sample.to && (sample.durationMs ?? 0) > 0) ) {
+				walkEndMs = sample.atMs;
+			} else if ( walkEndMs !== undefined && walkEndMs > sample.atMs ) {
+				walkEndMs = sample.atMs;
+			}
 			// Only walking ticks measure latency: a standing pose may be
 			// republished long after its tick (a spawn, a stop), which says
 			// nothing about how late the next walk's ticks will arrive.
@@ -424,13 +443,16 @@ export function createOwnWalkInterpolation() {
 		moving
 
 		Whether the drawn body is still walking: its render time has not
-		reached the end of the buffered walk.
+		reached the end of the buffered walk. The end is the walking's own
+		(a leg's arrival, a path window's tick), never the newest sample:
+		a turn in place keeps fresh standing samples coming, and keyed to
+		those, the gait outlasted the whole turn (#4155).
 		================
 		*/
 		moving( nowMs: number ): boolean {
 			const last = newest();
 			if ( !last ) return false;
-			return !!leg || nowMs - delayMs < last.atMs;
+			return !!leg || (walkEndMs !== undefined && nowMs - delayMs < walkEndMs);
 		},
 		/*
 		================
@@ -452,6 +474,17 @@ export function createOwnWalkInterpolation() {
 		},
 		/*
 		================
+		correcting
+
+		Whether a correction's visual offset is still being given back:
+		the drawn body is off the buffered walk and closing on it.
+		================
+		*/
+		correcting() {
+			return offset[0] !== 0 || offset[1] !== 0 || offset[2] !== 0;
+		},
+		/*
+		================
 		delay
 
 		The current render delay in milliseconds (diagnostics and tests).
@@ -468,6 +501,7 @@ export function createOwnWalkInterpolation() {
 		reset() {
 			history = [];
 			leg = undefined;
+			walkEndMs = undefined;
 			delayMs = MIN_DELAY_MS;
 			latencies = [];
 			offset = [ 0, 0, 0 ];
@@ -578,10 +612,24 @@ export function createOwnWalkPresenter( turn: ( from: number, to: number, second
 				own.pose = { ...target };
 			}
 			if ( frame.handoff ) own.walk.carry( frame.handoff, nowMs );
-			own.angle = turn( own.angle, target.angle, now - own.last );
+			const drawn = own.walk.pose( nowMs, now * 1000 ) ?? target;
+			// While a correction's offset is still being given back on a
+			// moving walk, the body is drawn running at the corrected line
+			// from where it stood: face the run it is actually making, so
+			// it turns onto the line instead of sliding sideways under a
+			// fixed nose (#3148). The first frame after the correction
+			// stands where it stood (continuity), so it keeps the worker's
+			// heading; at rest the worker's heading rules throughout.
+			let heading = target.angle;
+			if ( input.moving && own.displayed && own.walk.correcting() ) {
+				const step = delta( own.displayed, drawn );
+				if ( step && hypot2( step[0], step[2] ) > MIN_FACING_STEP ) {
+					heading = movementHeading( own.displayed, drawn );
+				}
+			}
+			own.angle = turn( own.angle, heading, now - own.last );
 			own.last = now;
 			own.nowMs = nowMs;
-			const drawn = own.walk.pose( nowMs, now * 1000 ) ?? target;
 			own.displayed = { ...drawn, angle: Math.round( own.angle ) % 65536 };
 			return { ...own.displayed };
 		},

@@ -120,10 +120,10 @@ test("native item atlas animates with countdown, no skill flash at expiry", () =
 		clip = [ 0, 0, 100, 100 ];
 	const start = quickslotItemCooldownQuads( rows, 0x10ec, 100, r, clip );
 	assert.deepEqual( start[0].uv, [ 0, 0, 1 / 16, 1 / 16 ] );
-	assert.ok( start[1].texture.endsWith( "cool_time_1.png" ) );
+	assert.ok( start[1].texture.endsWith( "cool_time_1.texture" ) );
 	const half = quickslotItemCooldownQuads( rows, 0x10ec, 600, r, clip );
 	assert.deepEqual( half[0].uv, [ 7 / 16, 7 / 16, 1 / 16, 1 / 16 ] );
-	assert.ok( half[1].texture.endsWith( "cool_time_0.png" ) );
+	assert.ok( half[1].texture.endsWith( "cool_time_0.texture" ) );
 	assert.deepEqual( quickslotItemCooldownQuads( rows, 0x8ec, 600, r, clip ), [] );
 	assert.deepEqual( quickslotItemCooldownQuads( rows, 0x10ec, 1100, r, clip ), [] );
 	assert.deepEqual( quickslotItemCooldownQuads( rows, 0x10ec, 1200, r, clip ), [] );
@@ -280,4 +280,62 @@ test("mercenary cooldown restores remaining time and replaces its category", () 
 	owner.receive( 0x3792, state( -1 ), 202, context );
 	assert.deepEqual( owner.state().itemCooldowns, rows );
 	assert.throws( () => owner.receive( 0x3792, state( 30 ).slice( 0, 5 ), 203, context ), /guild soldier cooldown/ );
+});
+
+test("a spent count-job charge starts the authored cooldown group on the shared lane", () => {
+	const owner = createInventory( () => {} ), fields = { useCooldownGroup524: 201, useCooldownDuration528: 1200000 };
+	owner.bootstrap( fixture() );
+	owner.references( [ { refObjId: 77, typeFlags: 0x40ec, name: "Energy", tooltip: { fields } } ] );
+	owner.startAuthoredCooldown( 77, 500 );
+	assert.deepEqual( owner.state().itemCooldowns, [
+		{ category: 18, group: 201, refObjId: 77, startedAtMs: 500, durationMs: 1200000 }
+	] );
+	owner.startAuthoredCooldown( 77, 900 );
+	assert.equal( owner.state().itemCooldowns.length, 1, "a repeat restarts the group, never stacks" );
+	owner.startAuthoredCooldown( 1, 900 );
+	assert.equal( owner.state().itemCooldowns.length, 1, "a reference without an authored cooldown starts nothing" );
+});
+
+test("a world entry restores the item groups still cooling down, with the authored sweep", () => {
+	const owner = createInventory( () => {} );
+	const snapshot = fixture();
+	snapshot.refItemSnapshot.push( {
+		refObjId: 77,
+		typeFlags: 0x40ec,
+		nativeFields: { useCooldownGroup524: 201, useCooldownDuration528: 1200000 }
+	} );
+	owner.bootstrap( {
+		...snapshot,
+		itemCooldowns: [ { group: 201, remainingMs: 300000 }, { group: 5, remainingMs: 0 } ]
+	}, 1000 );
+	assert.deepEqual( owner.state().itemCooldowns, [
+		{ category: 18, group: 201, startedAtMs: 1000 - 900000, durationMs: 1200000 }
+	] );
+	// A group whose duration no reference names sweeps over the time left.
+	owner.bootstrap( { ...fixture(), itemCooldowns: [ { group: 9, remainingMs: 4000 } ] }, 50 );
+	assert.deepEqual( owner.state().itemCooldowns, [ { category: 18, group: 9, startedAtMs: 50, durationMs: 4000 } ] );
+	// An entry without the field starts clean, as before.
+	owner.bootstrap( fixture(), 60 );
+	assert.deepEqual( owner.state().itemCooldowns, [] );
+});
+
+test("a world entry restores a group-0 cooldown on its own reference only (#5326)", () => {
+	const owner = createInventory( () => {} );
+	const snapshot = fixture( 1 );
+	snapshot.refItemSnapshot = snapshot.refItemSnapshot.map( ref => ({
+		...ref,
+		typeFlags: word( 10 ),
+		nativeFields: { useCooldownGroup524: 0, useCooldownDuration528: 1800000 }
+	}) );
+	owner.bootstrap( {
+		...snapshot,
+		itemCooldowns: [ { group: 0, refObjId: 1, remainingMs: 600000 }, { group: 0, remainingMs: 5000 } ]
+	}, 2000000 );
+	const rows = owner.state().itemCooldowns, [first, other] = owner.state().inventory;
+	assert.deepEqual( rows, [
+		{ category: 18, group: 0, refObjId: 1, startedAtMs: 2000000 - 1200000, durationMs: 1800000 }
+	], "a group-0 row without a reference holds no item and is skipped" );
+	assert.equal( p.itemCooldown( rows, first, 2000000 )?.durationMs, 1800000 );
+	assert.equal( p.itemCooldown( rows, other, 2000000 ), undefined );
+	assert.equal( p.itemCooldown( rows, first, 2600000 ), undefined );
 });

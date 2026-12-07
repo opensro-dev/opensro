@@ -7,6 +7,7 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/title"
 	"opensro.online/server/internal/testsupport/entryauth"
 	"opensro.online/server/internal/transport"
 )
@@ -54,8 +55,8 @@ func TestHandleEnterWorldSuccess(t *testing.T) {
 	if string(blob.Bootstrap["nativeResult"]) != "1" {
 		t.Errorf("blob nativeResult = %s", blob.Bootstrap["nativeResult"])
 	}
-	if string(blob.Bootstrap["protocolVersion"]) != "2" {
-		t.Errorf("blob protocolVersion = %s, want 2", blob.Bootstrap["protocolVersion"])
+	if string(blob.Bootstrap["protocolVersion"]) != "3" {
+		t.Errorf("blob protocolVersion = %s, want 3", blob.Bootstrap["protocolVersion"])
 	}
 	if _, ok := blob.Bootstrap["localPlayerEntry"]; !ok {
 		t.Error("blob lacks localPlayerEntry")
@@ -153,6 +154,25 @@ func TestHandleGameReady(t *testing.T) {
 	}.Encode())
 	if death.NativeOpcode != wantDeath.NativeOpcode || !reflect.DeepEqual(death.Payload, wantDeath.Payload) {
 		t.Fatalf("death frame = %+v, want %+v", death, wantDeath)
+	}
+}
+
+func TestHandleGameReadyCarriesTitle(t *testing.T) {
+	stats := wire.BaseStats{PhysicalAttackMin: 7, PhysicalAttackMax: 9}
+	character := chinaSpearman()
+	character.ID = 1
+	character.TitleID = 5
+	frames := HandleGameReady(character, stats)
+	if len(frames) != 4 {
+		t.Fatalf("frame count = %d, want clock + base stats + vitals + title", len(frames))
+	}
+	last := frames[3]
+	if last.NativeOpcode != title.OpPeerTitle {
+		t.Fatalf("title frame opcode = %#x, want %#x", last.NativeOpcode, title.OpPeerTitle)
+	}
+	want := title.EncodePeerTitle(ObjectIDForCharacter(character), 5)
+	if !reflect.DeepEqual(last.Payload, want) {
+		t.Fatalf("title payload = %v, want %v", last.Payload, want)
 	}
 }
 
@@ -404,4 +424,68 @@ func BenchmarkEnterWorldBlob(b *testing.B) {
 			}
 		}
 	})
+}
+
+/*
+================
+TestEnterWorldSessionConstantsDigestGate
+
+The session-constant sections (refObjSnapshot, magicOptionSnapshot)
+ship once per session (#4421): a re-entry stating the digest the first
+answer named omits both, and a wrong digest gets the full answer again.
+================
+*/
+func TestEnterWorldSessionConstantsDigestGate(t *testing.T) {
+	answer := func(stated string) map[string]json.RawMessage {
+		character := chinaSpearman()
+		character.ID = 7
+		deps := testDeps(character)
+		deps.ResolveDivisionID = DevResolveDivisionIDFromCatalog(deps.Characters)
+		// The fixture configures no references file; a seed digest stands
+		// in so the constants digest exists at all.
+		deps.SeedDigest = "fixture-seed"
+		entry := entryauth.NewAuthenticatedEntryFixture(t, "0", "asd2")
+		entry.SessionConstants = stated
+		outcome := HandleEnterWorld(deps, transport.EncodeEnterWorld(entry))
+		if !outcome.OK {
+			t.Fatalf("HandleEnterWorld failed: %+v", outcome.Result)
+		}
+		decoded, err := transport.DecodeEnterWorldResult(outcome.ResultPayload)
+		if err != nil {
+			t.Fatalf("result payload does not decode: %v", err)
+		}
+		var blob struct {
+			Bootstrap map[string]json.RawMessage `json:"bootstrap"`
+		}
+		if err := json.Unmarshal(decoded.Blob, &blob); err != nil {
+			t.Fatalf("blob does not parse: %v", err)
+		}
+		t.Logf("answer blob bytes: %d (stated digest %.8q)", len(decoded.Blob), stated)
+		return blob.Bootstrap
+	}
+
+	first := answer("")
+	var digest string
+	if err := json.Unmarshal(first["sessionConstants"], &digest); err != nil || digest == "" {
+		t.Fatalf("first answer sessionConstants = %s (err %v), want a digest", first["sessionConstants"], err)
+	}
+	if string(first["refObjSnapshot"]) == "null" {
+		t.Fatal("first answer omitted refObjSnapshot")
+	}
+
+	second := answer(digest)
+	if string(second["refObjSnapshot"]) != "null" {
+		t.Errorf("digest-held answer refObjSnapshot = %s, want null", second["refObjSnapshot"])
+	}
+	if raw, ok := second["magicOptionSnapshot"]; ok && string(raw) != "null" {
+		t.Errorf("digest-held answer magicOptionSnapshot = %s, want omitted", raw)
+	}
+	if string(second["sessionConstants"]) != string(first["sessionConstants"]) {
+		t.Errorf("digest-held answer renamed the digest: %s", second["sessionConstants"])
+	}
+
+	third := answer("0000000000000000000000000000000000000000000000000000000000000000")
+	if string(third["refObjSnapshot"]) == "null" {
+		t.Error("wrong-digest answer omitted refObjSnapshot")
+	}
 }

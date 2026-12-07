@@ -1,13 +1,17 @@
 import { decodeInventoryItem } from "./inventory-item";
 import type { CosRecord } from "@/engine/contracts/gameplay";
+import { viewOf } from "@/engine/foundation/binary/byte-view";
 // 830ec0: reference-selected record, with helper gates 5500f0/5500b0/582160
 // and trailing-field gates 82d310/82d350/82d370.
 export function decodeCosRecord(
 	p: Uint8Array,
 	refs: ReadonlyMap<number, number>,
-	itemRefs: ReadonlyMap<number, number> = new Map()
+	itemRefs: ReadonlyMap<number, number> = new Map(),
+	// The rental kinds (inventory-item.ts): their rows carry the rent leg
+	// in the pet bag too (server wire rentrefs.go).
+	rentRefs: ReadonlySet<number> = new Set()
 ): CosRecord | null {
-	const v = new DataView( p.buffer, p.byteOffset, p.byteLength );
+	const v = viewOf( p );
 	let o = 0;
 	function take( n: number ) {
 		if ( o + n > p.length ) throw new Error( "Truncated COS record" );
@@ -52,7 +56,7 @@ export function decodeCosRecord(
 			if ( slot >= status ) throw Error( "Invalid COS inventory slot" );
 			if ( slots.has( slot ) ) throw new Error( "Duplicate COS inventory slot" );
 			slots.add( slot );
-			const decoded = decodeInventoryItem( p, o, itemRefs, refs );
+			const decoded = decodeInventoryItem( p, o, itemRefs, refs, rentRefs );
 			o = decoded.next;
 			if ( decoded.item ) inventory.push( { ...decoded.item, slot } );
 		}

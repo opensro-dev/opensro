@@ -119,7 +119,7 @@ func installObservatory(api *agentapi.API, state *simulation.MonsterState, hub *
 			population = state.Observatory(shard, focus)
 		}
 		health := authority.Health()
-		return map[string]any{"version": 1, "shard": shard, "capturedAt": now.UTC().Format(time.RFC3339Nano), "uptimeSeconds": time.Since(started).Seconds(), "players": players, "registeredCharacters": registered, "population": population, "transport": hub.Metrics(), "runtime": map[string]any{"goVersion": runtime.Version(), "goroutines": runtime.NumGoroutine(), "parallelism": runtime.GOMAXPROCS(0), "metrics": values}, "storage": health, "captureMs": time.Since(now).Seconds() * 1000}
+		return map[string]any{"version": 1, "shard": shard, "capturedAt": now.UTC().Format(time.RFC3339Nano), "uptimeSeconds": time.Since(started).Seconds(), "players": players, "registeredCharacters": registered, "population": population, "transport": hub.Metrics(), "tickets": api.TicketTotals(), "runtime": map[string]any{"goVersion": runtime.Version(), "goroutines": runtime.NumGoroutine(), "parallelism": runtime.GOMAXPROCS(0), "metrics": values}, "storage": health, "captureMs": time.Since(now).Seconds() * 1000}
 	})
 	api.InstallObservatorySummary(func() any {
 		var m runtime.MemStats
@@ -130,7 +130,15 @@ func installObservatory(api *agentapi.API, state *simulation.MonsterState, hub *
 		if state != nil {
 			population = state.DormancyStats(shard)
 		}
-		return map[string]any{"population": population, "memory": map[string]uint64{
+		// The effective respawn windows ride the census: a "camp does
+		// not refill" report is answered from this one snapshot instead
+		// of a guess at the deployed state (#5162).
+		_, _, caveRespawn := simulation.CaveRespawnWindow()
+		respawnWindows := map[string]bool{
+			"caveFast":   caveRespawn,
+			"betaUnique": simulation.BetaUniqueRespawnEnabled(),
+		}
+		return map[string]any{"population": population, "respawnWindows": respawnWindows, "memory": map[string]uint64{
 			"heapLive": samples[0].Value.Uint64(), "memoryLimit": samples[1].Value.Uint64(),
 			"heapAlloc": m.HeapAlloc, "heapSys": m.HeapSys, "heapIdle": m.HeapIdle,
 			"heapReleased": m.HeapReleased, "stackSys": m.StackSys, "sys": m.Sys,

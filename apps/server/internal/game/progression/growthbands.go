@@ -76,7 +76,10 @@ ParseGrowthBands
 
 Strict: bands must be ascending, non-overlapping, within level 1..
 ExpansionLevelCap, and each rule "pace" or a whole multiplier 1..
-maxBandMultiplier. An empty text is the all-pace default.
+maxBandMultiplier. An empty text is the all-pace default. Bands stop
+at the expansion level even though the max level can name more
+(#5013): a level no band covers earns the native gain, so a max past
+110 needs no band.
 ================
 */
 func ParseGrowthBands(text string) (GrowthBands, error) {

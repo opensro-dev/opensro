@@ -1,7 +1,7 @@
 package gamedata
 
 import (
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -9,7 +9,11 @@ import (
 )
 
 func TestResolveRefusesInvalidExplicitProjection(t *testing.T) {
-	t.Setenv(EnvRoot, t.TempDir())
+	// The refusal must come from the missing manifest, so the root has to
+	// resolve (realTempDir, bundle_test.go): under a junctioned test temp
+	// root Resolve refuses at EvalSymlinks instead, with a message that
+	// never names the manifest (#5117).
+	t.Setenv(EnvRoot, realTempDir(t))
 	t.Setenv(EnvManifestDigest, "")
 
 	_, err := Resolve()
@@ -40,7 +44,7 @@ func TestResolveUsesShippedProjection(t *testing.T) {
 }
 
 func TestResolveSharesOneVerifiedImmutableIdentity(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	root, manifestDigest := writeTestBundle(t, nil)
 	t.Setenv(EnvRoot, root)
 	t.Setenv(EnvManifestDigest, manifestDigest)

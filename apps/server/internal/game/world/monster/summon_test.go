@@ -87,3 +87,85 @@ func TestSummonDefaultTacticsNormalChampionAndOriginalFallback(t *testing.T) {
 		t.Fatal("invented missing native tactics")
 	}
 }
+
+func TestUniqueSummonPolicyCoversTheRigidKinds(t *testing.T) {
+	for _, codename := range []string{"MOB_EU_KERBEROS_L2", "MOB_AM_IVY_L2", "MOB_TQ_BLACKSNAKE_L2", "MOB_TQ_BLACKSNAKE_L3"} {
+		if UniqueSummonPolicy(codename) != SummonByHealthBand {
+			t.Fatalf("%s policy = %d, want health band", codename, UniqueSummonPolicy(codename))
+		}
+	}
+}
+
+/*
+================
+TestPharaohGodsSummonByHealthBand
+
+The Pharaoh gods dispatch their authored summon skills on the same
+health-band admission as the other uniques: at ten percent batched
+damage the wave is due, below it nothing fires, and a temple
+look-alike without the gods' policy never fires.
+================
+*/
+func TestPharaohGodsSummonByHealthBand(t *testing.T) {
+	for _, codename := range []string{"MOB_SD_HAROERIS", "MOB_SD_SETH"} {
+		i := Instance{Ref: MonsterRef{Codename: codename, MaxHP: 1000}, CurrentHP: 900, DamageSinceSummon: 99}
+		if SummonDue(i) {
+			t.Fatalf("%s summoned before 10%% damage", codename)
+		}
+		i.DamageSinceSummon = 100
+		if !SummonDue(i) {
+			t.Fatalf("%s did not summon at 10%% damage", codename)
+		}
+	}
+	other := Instance{Ref: MonsterRef{Codename: "MOB_CH_MANGNYANG", MaxHP: 1000}, CurrentHP: 900, DamageSinceSummon: 100}
+	if SummonDue(other) {
+		t.Fatal("an ordinary monster summoned on the gods' admission")
+	}
+}
+
+/*
+================
+TestTempleSummonPlacesAndLinkedBodies
+
+The named landing places of the two gods (the _RefGameWorldNPC
+INS_DEFAULT rows): the _DROP entry always takes the DROP point,
+Haroeris's ATTACK08 takes SUMMON2 against his default SUMMON1, and
+Seth's ATTACK16 takes SUMMON1 against his by-entry SUMMON1/2/3. Only
+a god's own _DROP child is its linked body, standing in mode 2.
+================
+*/
+func TestTempleSummonPlacesAndLinkedBodies(t *testing.T) {
+	cases := []struct {
+		parent, skill, child string
+		index                int
+		want                 SummonPlace
+	}{
+		{"MOB_SD_HAROERIS", "", "MOB_SD_HAROERIS_DROP", 0, SummonPlace{-313, 5, 0}},
+		{"MOB_SD_HAROERIS", "MSKILL_SD_HAROERIS_ATTACK08", "MOB_CH_MANGNYANG", 0, SummonPlace{-300, 5, -300}},
+		{"MOB_SD_HAROERIS", "MSKILL_SD_HAROERIS_ATTACK10", "MOB_CH_MANGNYANG", 1, SummonPlace{-180, 5, 20}},
+		{"MOB_SD_SETH", "", "MOB_SD_SETH_DROP", 2, SummonPlace{0, 25, -460}},
+		{"MOB_SD_SETH", "", "MOB_CH_MANGNYANG", 0, SummonPlace{0, 25, -350}},
+		{"MOB_SD_SETH", "", "MOB_CH_MANGNYANG", 1, SummonPlace{-200, 25, -400}},
+		{"MOB_SD_SETH", "", "MOB_CH_MANGNYANG", 2, SummonPlace{200, 25, -400}},
+		{"MOB_SD_SETH", "", "MOB_CH_MANGNYANG", 5, SummonPlace{200, 25, -400}},
+		{"MOB_SD_SETH", "MSKILL_SD_SETH_ATTACK16", "MOB_CH_MANGNYANG", 1, SummonPlace{0, 25, -350}},
+	}
+	for _, c := range cases {
+		place, named := TempleSummonPlace(c.parent, c.skill, c.index, c.child)
+		if !named || place != c.want {
+			t.Fatalf("%s skill %q entry %d child %s = %+v/%v, want %+v", c.parent, c.skill, c.index, c.child, place, named, c.want)
+		}
+	}
+	if _, named := TempleSummonPlace("MOB_CH_TIGERWOMAN", "", 0, "MOB_CH_MANGNYANG"); named {
+		t.Fatal("an ordinary summoner named temple places")
+	}
+	if !LinkedSummonBody("MOB_SD_HAROERIS", "MOB_SD_HAROERIS_DROP") || !LinkedSummonBody("MOB_SD_SETH", "MOB_SD_SETH_DROP") {
+		t.Fatal("the gods' own bodies are not linked")
+	}
+	if LinkedSummonBody("MOB_SD_HAROERIS", "MOB_SD_SETH_DROP") || LinkedSummonBody("MOB_SD_HAROERIS", "MOB_CH_MANGNYANG") {
+		t.Fatal("a foreign child linked as a body")
+	}
+	if LinkedBodyStatus() != 2 {
+		t.Fatal("the linked body does not stand in mode 2")
+	}
+}

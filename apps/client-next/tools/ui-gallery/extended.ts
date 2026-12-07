@@ -7,6 +7,7 @@ replace production rendering, modal ownership, validation or request reducers.
 ===========================================================================
 */
 import type { EntryFixture } from "./entry-recipes.mjs";
+import type { MallGender, MallOffer } from "../../src/engine/contracts/item-mall";
 import type { Platform } from "../../src/engine/contracts/runtime";
 import type { createBugReportDialog } from "../../src/engine/runtime/bug-report/dialog";
 import type { Journey } from "./scenarios";
@@ -17,6 +18,7 @@ import { reachabilityRecipes } from "./recipes-reachability";
 import { surfaceRecipes } from "./recipes-surfaces";
 import { completionRecipes } from "./recipes-completion";
 import { fixtureGuild, guildMember } from "./recipe-input";
+import { experimentalOptions } from "../../src/engine/foundation/ui/experimental-options";
 import { npcGid } from "../../src/engine/foundation/gameplay/npc-dialogue";
 import type { FixtureState } from "./fixture-state";
 
@@ -56,6 +58,103 @@ activate
 */
 function activate( context: RecipeContext, id: string ) {
 	context.ui.event( { kind: "activate", id } );
+}
+
+/*
+================
+avatarMallState
+
+The shipped v1.150 avatar shelves as a mall state: the wedding dress
+and hat pairs (their items' own ReqGender, 1 male and 0 female,
+published as each package's gender) and an ungendered monster booth
+(ReqGender 2, no gender). Names, icons and prices are the shipped
+rows; nothing is sent.
+================
+*/
+function avatarMallState() {
+	const offer = (
+		tab: number,
+		slot: number,
+		row: {
+			packageId: number;
+			name: string;
+			description: string;
+			icon: string;
+			silk: number;
+			itemIds: readonly number[];
+			gender?: MallGender;
+		}
+	): MallOffer => ({
+		group: 852,
+		shop: 5,
+		tab,
+		slot,
+		giftSilk: 0,
+		currencyMask: 22,
+		allowsPoints: true,
+		purchaseLimit: 5,
+		...row
+	});
+	return {
+		tabs: [
+			{ shop: 5, tab: 0, category: "MALL_AVATAR", label: "UIIT_STT_SILKMALL_BOOTH" },
+			{ shop: 5, tab: 1, category: "MALL_AVATAR", label: "UIIT_STT_SILKMALL_DRESS" },
+			{ shop: 5, tab: 2, category: "MALL_AVATAR", label: "UIIT_STT_SILKMALL_HAT" }
+		],
+		offers: [
+			offer( 0, 0, {
+				packageId: 20005,
+				name: "SN_ITEM_MALL_BOOTH_MOB_BIGEYEGHOST",
+				description: "SN_ITEM_MALL_BOOTH_MOB_BIGEYEGHOST_TT_DESC",
+				icon: "item/Avatar/mall_booth_mob_bigeyeghost.ddj",
+				silk: 50,
+				itemIds: [ 3848 ]
+			} ),
+			offer( 1, 0, {
+				packageId: 38548,
+				name: "SN_ITEM_MALL_AVATAR_M_EU_WEDDING",
+				description: "SN_ITEM_MALL_AVATAR_M_EU_WEDDING_TT_DESC",
+				icon: "item/Avatar/mall_avatar_m_eu_wedding.ddj",
+				silk: 130,
+				itemIds: [ 23295 ],
+				gender: "male" as const
+			} ),
+			offer( 1, 1, {
+				packageId: 38550,
+				name: "SN_ITEM_MALL_AVATAR_W_EU_WEDDING",
+				description: "SN_ITEM_MALL_AVATAR_W_EU_WEDDING_TT_DESC",
+				icon: "item/Avatar/mall_avatar_w_eu_wedding.ddj",
+				silk: 130,
+				itemIds: [ 23296 ],
+				gender: "female" as const
+			} ),
+			offer( 2, 0, {
+				packageId: 38549,
+				name: "SN_ITEM_MALL_AVATAR_M_EU_WEDDING_HAT",
+				description: "SN_ITEM_MALL_AVATAR_M_EU_WEDDING_HAT_TT_DESC",
+				icon: "item/Avatar/mall_avatar_m_eu_wedding_hat.ddj",
+				silk: 30,
+				itemIds: [ 23291 ],
+				gender: "male" as const
+			} ),
+			offer( 2, 1, {
+				packageId: 38551,
+				name: "SN_ITEM_MALL_AVATAR_W_EU_WEDDING_HAT",
+				description: "SN_ITEM_MALL_AVATAR_W_EU_WEDDING_HAT_TT_DESC",
+				icon: "item/Avatar/mall_avatar_w_eu_wedding_hat.ddj",
+				silk: 30,
+				itemIds: [ 23292 ],
+				gender: "female" as const
+			} )
+		],
+		silk: 700,
+		earnedSilk: 60,
+		earnedTradable: true,
+		giftSilk: 20,
+		points: 5,
+		pending: false,
+		revision: 1
+	};
 }
 
 /*
@@ -198,15 +297,18 @@ export const extendedRecipes: readonly ExtendedRecipe[] = [
 		],
 		control: "item-mall-close",
 		async open( context ) {
+			// The server sends text keys (refshoptab column 5, refpackageitem
+			// column 6; mallcatalog.go), which the UI resolves: literal captions
+			// would draw blank name bars and an empty tab.
 			context.state.gameplay.itemMall = {
-				tabs: [ { shop: 2, tab: 0, category: "MALL_CONSUME", label: "Consumables" } ],
+				tabs: [ { shop: 2, tab: 0, category: "MALL_CONSUME", label: "UIIT_STT_SILKMALL_ETC" } ],
 				offers: Array.from( { length: 8 }, ( _, slot ) => ({
 					group: 852,
 					shop: 2,
 					tab: 0,
 					slot,
 					packageId: 20000 + slot,
-					name: "Review package " + (slot + 1),
+					name: "SN_PACKAGE_ITEM_TEST_POTION",
 					description: "Synthetic offer; purchases are not sent.",
 					icon: "item/etc/hp_potion_01.ddj",
 					silk: 20,
@@ -217,6 +319,8 @@ export const extendedRecipes: readonly ExtendedRecipe[] = [
 					itemIds: [ 3630 ]
 				}) ),
 				silk: 100,
+				earnedSilk: 60,
+				earnedTradable: true,
 				giftSilk: 0,
 				points: 15,
 				pending: false,
@@ -224,6 +328,56 @@ export const extendedRecipes: readonly ExtendedRecipe[] = [
 			};
 			await context.step();
 			activate( context, "item-mall" );
+		}
+	},
+	{
+		id: "dialog:item-mall-gender",
+		title: "Item Mall renewal gender filter (#4480)",
+		family: "Dialogs",
+		source: "runtime/ui/hud/item-mall.ts gender filter / renewal-mall-view.ts segments",
+		resources: [
+			"ifitemmall",
+			"ifitemmallshop",
+			"ifitemmallshopslot",
+			"ifitemmallconfirmbuy",
+			"ifitemmallconfirmslot",
+			"ifitemmallusepoint"
+		],
+		control: "item-mall-gender:female",
+		async open( context ) {
+			context.state.gameplay.itemMall = avatarMallState();
+			await context.step();
+			activate( context, "item-mall" );
+			await context.step();
+			activate( context, "item-mall-category:1" );
+			await context.step();
+			activate( context, "item-mall-tab:1" );
+		}
+	},
+	{
+		id: "dialog:item-mall-gender-female",
+		title: "Item Mall renewal gender filter, Female chosen (#4480)",
+		family: "Dialogs",
+		source: "runtime/ui/hud/item-mall.ts gender filter / renewal-mall-view.ts segments",
+		resources: [
+			"ifitemmall",
+			"ifitemmallshop",
+			"ifitemmallshopslot",
+			"ifitemmallconfirmbuy",
+			"ifitemmallconfirmslot",
+			"ifitemmallusepoint"
+		],
+		control: "item-mall-gender:female",
+		async open( context ) {
+			context.state.gameplay.itemMall = avatarMallState();
+			await context.step();
+			activate( context, "item-mall" );
+			await context.step();
+			activate( context, "item-mall-category:1" );
+			await context.step();
+			activate( context, "item-mall-tab:1" );
+			await context.step();
+			activate( context, "item-mall-gender:female" );
 		}
 	},
 	{
@@ -335,7 +489,7 @@ export const extendedRecipes: readonly ExtendedRecipe[] = [
 		source: "index.html / runtime/platform/platform.ts presentUpdate",
 		selector: "#update-notice:not([hidden])",
 		open( context ) {
-			context.platform.presentUpdate( true );
+			context.platform.presentUpdate( "newer" );
 		}
 	},
 	{
@@ -385,8 +539,74 @@ export const extendedRecipes: readonly ExtendedRecipe[] = [
 				banner: true
 			} ];
 		}
+	},
+	{
+		id: "transient:seal-star",
+		title: "Seal of Star drop: Event tab and notice",
+		family: "Transients",
+		source: "#1976 / runtime/ui/hud/unique-banner.ts + foundation/ui/chat-layout.ts",
+		open( context ) {
+			sealDropFixture( context, "Looter has dropped D6 Star Blade (Seal Of Star) from Tiger Girl", false );
+		}
+	},
+	{
+		id: "transient:seal-moon",
+		title: "Seal of Moon drop: Event tab and notice",
+		family: "Transients",
+		source: "#1976 / runtime/ui/hud/unique-banner.ts + foundation/ui/chat-layout.ts",
+		open( context ) {
+			sealDropFixture( context, "Looter has dropped D6 Moon Blade (Seal Of Moon) from Tiger Girl", false );
+		}
+	},
+	{
+		id: "transient:seal-sun",
+		title: "Seal of Sun drop: Event tab and notice",
+		family: "Transients",
+		source: "#1976 / runtime/ui/hud/unique-banner.ts + foundation/ui/chat-layout.ts",
+		open( context ) {
+			sealDropFixture( context, "SEAL OF SUN: Looter has dropped D6 Sun Blade from Tiger Girl", true );
+		}
 	}
 ];
+
+/*
+================
+sealDropFixture
+
+One seal drop on both of its surfaces (#1976): the tier-coloured
+top-centre notice, and its channel-7 chat line beside an ordinary All
+line and a Party line, so the Event tab (Experimental row on) and the
+All tab can be compared. The wording is the server's own
+(action/announce.go).
+================
+*/
+function sealDropFixture( context: RecipeContext, text: string, sunDrop: boolean ) {
+	// The fixture document retires saved preferences, so the Event tab's
+	// Experimental row is restored through the production event instead.
+	context.ui.event( {
+		kind: "experimental-preferences",
+		value: experimentalOptions( { eventChatTab: true } )
+	} );
+	context.state.gameplay.notices = [ {
+		sequence: 1,
+		key: "",
+		text,
+		value: 0,
+		notificationBanner: true,
+		bannerOnly: true,
+		dropPlus: true,
+		...(sunDrop ? { sunDrop: true as const } : {})
+	} ];
+	context.state.gameplay.chat = {
+		pending: false,
+		error: null,
+		lines: [
+			{ channel: 1, name: "Reviewer", text: "An ordinary line in All.", outgoing: false, sequence: 1 },
+			{ channel: 7, name: "", text, outgoing: false, sequence: 2 },
+			{ channel: 4, name: "Reviewer", text: "A party line.", outgoing: false, sequence: 3 }
+		]
+	};
+}
 
 export const extendedJourneys: readonly Journey[] = extendedRecipes.map( recipe => ({
 	id: recipe.id,

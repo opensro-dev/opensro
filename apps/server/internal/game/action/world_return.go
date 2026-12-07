@@ -28,7 +28,7 @@ advanceResidentRegions
 advanceResidentRegions is the population owner's live-region update, not
 an AOI query. Sample the interpolated position under the character store
 door. Neither a future goal nor a presentation snapshot can save a
-return location. Native 4858E0 -> 4E6FE0 runs after assigning the live pose.
+return location. Natively the movement step makes that call after assigning the live pose.
 ================
 */
 func (rt *Runtime) advanceResidentRegions(nowMs int64) {
@@ -129,7 +129,10 @@ func (rt *Runtime) bindResidentRegionVia(key string, nowMs int64, door func(*ent
 	rt.deps.Read(owner.division, func() {
 		inWorld = instance.ID(domain.CharacterWorldInstance(c)) == lease.ID
 		if inWorld {
-			pose = rt.liveSpawn(key, c, nowMs)
+			// The tick's own time: prepare already stepped the walk.
+			pose = rt.Worlds.SnapshotAt(key, func() simulation.WorldState {
+				return simulation.SeedWorldState(c)
+			}, nowMs).LiveSpawnAt(nowMs)
 		}
 	})
 	if !inWorld {
@@ -158,6 +161,13 @@ func (rt *Runtime) bindResidentRegionVia(key string, nowMs int64, door func(*ent
 			return
 		}
 	}
+	// A crossing (not the first bind of an entry or a world transfer,
+	// whose game-ready answer carries the weather) tells the player its
+	// new region's weather (weather.go).
+	crossed := owner.regionBound
 	owner.region, owner.regionBound = pose.RegionID, true
 	rt.characterAdmissions.Store(key, owner)
+	if crossed {
+		rt.noteWeatherCrossing(owner.division, owner.name, pose.RegionID)
+	}
 }

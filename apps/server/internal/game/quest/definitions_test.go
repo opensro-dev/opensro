@@ -19,8 +19,8 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
-	"opensro.online/server/internal/testsupport/licensed"
 	"opensro.online/server/internal/testsupport/tier"
 )
 
@@ -167,7 +167,7 @@ that need a quest the small fixture catalog does not carry.
 */
 func loadShippedDefinitions(t *testing.T) (*Definitions, *enterworld.TextdataItems) {
 	t.Helper()
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	textdata := gamedatatest.TextdataDir(t)
 	items := enterworld.NewTextdataItems(textdata)
 	defs, err := LoadDefinitions(NewCatalog(textdata), items)
@@ -183,7 +183,7 @@ TestLoadDefinitionsResolvesTheCuratedTable
 ================
 */
 func TestLoadDefinitionsResolvesTheCuratedTable(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	t.Parallel()
 	defs := loadTestDefinitions(t)
 	if defs.Len() != len(curatedQuestSpecs) {
@@ -261,7 +261,7 @@ TestLoadDefinitionsAgainstShippedMedia
 func TestLoadDefinitionsAgainstShippedMedia(t *testing.T) {
 	tier.Long(t, "the quest definitions load against the shipped media")
 	t.Parallel()
-	devDefault := licensed.RetailTextdataDir(t)
+	devDefault := clientdata.RetailTextdataDir(t)
 	dir := ""
 	for _, candidate := range []string{devDefault, filepath.Join("..", devDefault), filepath.Join("..", "..", devDefault)} {
 		if _, err := os.Stat(filepath.Join(candidate, "questdata.txt")); err == nil {
@@ -273,8 +273,22 @@ func TestLoadDefinitionsAgainstShippedMedia(t *testing.T) {
 		t.Skip("shipped questdata.txt not present in this checkout")
 	}
 	catalog := NewCatalog(dir)
-	if catalog.Len() != 224 {
-		t.Fatalf("shipped questdata rows = %d, want 224", catalog.Len())
+	// 224 shipped rows; the cap-110 build (SRO_CAP110_QUESTS) adds the 52 Blue
+	// Berserk quests (scripts/cap110/cap110_quest_tables.py), and the temple build
+	// (SRO_CAP110_TEMPLE) the Collection Book quests its own skips leave in
+	// (scripts/content/temple_quest_tables.py): GS1 and RS1 need SRO_CAP110_ITEMS and
+	// RS1 also SRO_ALEXANDRIA, so a valid build carries two, three or four.
+	rows := 224
+	if _, expansion := catalog.QuestByCodename("QNO_SD_HW_018"); expansion {
+		rows += 52
+	}
+	for _, code := range []string{"QNO_FW_RB1_001", "QNO_FW_BA1_001", "QNO_FW_GS1_001", "QNO_FW_RS1_001"} {
+		if _, present := catalog.QuestByCodename(code); present {
+			rows++
+		}
+	}
+	if catalog.Len() != rows {
+		t.Fatalf("shipped questdata rows = %d, want %d", catalog.Len(), rows)
 	}
 	defs, err := LoadDefinitions(catalog, enterworld.NewTextdataItems(dir))
 	if err != nil {

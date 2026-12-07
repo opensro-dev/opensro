@@ -13,11 +13,19 @@ hands it to the lane that owns it.
 package action
 
 import (
+	"strings"
+
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
 )
+
+// flagActionBusyActionError is the busy refusal's error, v1.188's 0x4004
+// as the mounted refusal sends it (mountedCommandError): v1.150 reads
+// its low byte under notice category 0x19, which shows no text. The
+// count is zero: the take's start emptied the command queue.
+const flagActionBusyActionError = mountedCommandError
 
 /*
 ==================
@@ -35,14 +43,33 @@ func (rt *Runtime) HandleTargetInteract(
 ) OpResult {
 	unlock := rt.lockDivision(divisionID)
 	defer unlock()
+	// A Battle Arena fighter busy with a flag take or placement
+	// (battleArenaFlagBusy): the reference server's busy dispatcher
+	// answers every action command, a cancel included, with result 3
+	// and error 0x4004 before it reads the command.
+	if rt.battleArenaFlagBusy(divisionID, character) {
+		notice := wire.NoticeActionState(0, flagActionBusyActionError)
+		return OpResult{Frames: []wire.Frame{{Opcode: wire.OpActionState, Payload: notice.Encode()}}}
+	}
 	if queued, accepted := rt.queueObjectAction(divisionID, character, payload); accepted {
+		// A skill command the queue answered (queued or refused) was
+		// handled all the same: it gives up a pending suit change.
+		if wire.ClassifyTargetActionLane(payload) == wire.TargetActionSkill {
+			rt.cancelJobDress(divisionID, character)
+		}
 		return queued
 	}
 	previous := rt.captureActionSession(divisionID, character)
-	result := rt.handleTargetInteractLocked(divisionID, character, payload)
-	switch wire.ClassifyTargetActionLane(payload) {
+	lane := wire.ClassifyTargetActionLane(payload)
+	result := rt.handleTargetInteractLocked(divisionID, character, payload, rt.Now().UnixMilli(), rt.handlerDoors(), true)
+	switch lane {
 	case wire.TargetActionBasicAttack, wire.TargetActionFollow, wire.TargetActionSkill:
-		return rt.publishActionSession(divisionID, character, result, previous)
+		result = rt.publishActionSession(divisionID, character, result, previous)
+	}
+	if lane == wire.TargetActionSkill {
+		// The native skill command clears a pending suit change once the
+		// command has been handled, refused or not.
+		rt.cancelJobDress(divisionID, character)
 	}
 	return result
 }
@@ -53,41 +80,53 @@ handleTargetInteractLocked
 
 Keep admission, continuation replacement and the private action-state reply
 inside the same division transaction.
+
+nowMs is the command's world instant. A press from the network takes the
+wall clock; a press the action queue replays at the close of the previous
+action takes that tick's time. The reference server times a command from
+the tick count it starts on (#4739). Starting the replayed press on the
+wall clock instead put its start some milliseconds past the tick, so its
+start + casting + duration close always fell just after a tick and every
+queued skill lasted one tick more (plus any tick lag, rounded up).
+
+networkPress separates the two callers: only a press the client just sent
+may be answered with the invalid-target error when its named target is
+already dead (#5687). The queue's replay is a continuation, and the
+reference server answers nothing for it (#5679).
 ================
 */
-func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *enterworld.Character, payload []byte) OpResult {
+func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *enterworld.Character, payload []byte, nowMs int64, doors characterDoors, networkPress bool) OpResult {
 	switch wire.ClassifyTargetActionLane(payload) {
 	case wire.TargetActionFollow:
 		request, err := wire.DecodeFollowTarget(payload)
 		if err != nil {
 			return OpResult{DiagnosticRefusal: "follow-malformed"}
 		}
-		return rt.beginFollow(divisionID, character, request, rt.Now().UnixMilli())
+		return rt.beginFollow(divisionID, character, request, nowMs)
 
 	case wire.TargetActionBasicAttack:
-		// 692CB0 emits family 1 for an attack; family 3 belongs to Trace.
+		// Client 692CB0 emits family 1 for an attack; family 3 belongs to Trace.
 		// A malformed attack must not answer or release the pickup latch.
 		engage, err := wire.DecodeBasicAttackEngage(payload)
 		if err != nil {
 			return OpResult{DiagnosticRefusal: "basic-attack-malformed"}
 		}
 
-		snapshot := rt.characterSnapshot(divisionID, character)
+		snapshot := rt.characterSnapshotCast(divisionID, character)
 		if snapshot == nil || snapshot.DeletePending || snapshot.NativeTeleportMode == 1 {
 			return OpResult{DiagnosticRefusal: "character-unavailable"}
 		}
 		if mountedOnCOS(snapshot) {
 			return mountedCommandRefusal()
 		}
-		nowMs := rt.Now().UnixMilli()
 		if stand, seated := rt.standForSeatedCommand(divisionID, character, nowMs); seated {
 			return stand
 		}
 
-		return rt.beginBasicAttack(divisionID, character, engage, nowMs)
+		return rt.beginBasicAttack(divisionID, character, engage, nowMs, doors)
 
 	case wire.TargetActionSkill:
-		// 6FCD50 flags 00/01 and 878100 flag 02 share this
+		// Client 6FCD50 flags 00/01 and 878100 flag 02 share this
 		// discriminator. Malformed 0x04-family bytes remain skill-owned and
 		// fail closed without emitting pickup frames.
 		cast, err := wire.DecodeSkillAction(payload)
@@ -95,19 +134,19 @@ func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *ente
 			return OpResult{}
 		}
 
-		snapshot := rt.characterSnapshot(divisionID, character)
+		snapshot := rt.characterSnapshotCast(divisionID, character)
 		if snapshot == nil || snapshot.DeletePending || snapshot.NativeTeleportMode == 1 {
 			return OpResult{}
 		}
 		if mountedOnCOS(snapshot) {
 			return mountedCommandRefusal()
 		}
-		if stand, seated := rt.standForSeatedCommand(divisionID, character, rt.Now().UnixMilli()); seated {
+		if stand, seated := rt.standForSeatedCommand(divisionID, character, nowMs); seated {
 			return stand
 		}
 
-		// 4AE601: a masked player (msch 1) has only its basic attack; every
-		// skill command, instant ones included (4AD870 runs state 0 too),
+		// Natively a masked player (msch 1) has only its basic attack; every
+		// skill command, instant ones included (the dispatch runs state 0 too),
 		// answers 0x3030 once the skill itself resolves (0x3003).
 		if snapshot.TransformMode == 1 {
 			if source := rt.deps.SkillData(); source != nil {
@@ -118,7 +157,7 @@ func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *ente
 			return offensiveRefusal(0x3030)
 		}
 
-		// 4AD870 dispatches non-attack activity skills before touching the
+		// The native dispatch serves non-attack activity skills before touching the
 		// command queue. Instant imbues preserve the current attack/approach.
 		if source := rt.deps.SkillData(); source != nil {
 			if skill, ok := source.SkillByID(cast.ActionId); ok && instantActivitySkill(skill) {
@@ -126,7 +165,7 @@ func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *ente
 			}
 		}
 
-		// CGCharAutoCommandActor_ProcessCommand (4ACC40, call at 4ACED4) admits
+		// The native command step admits
 		// a skill command with mask 0x37 (cooldown, replacement, equipment,
 		// resources, ammunition) before it touches the queue, busy or not: a
 		// refused press answers its error and the running attack, its swing and
@@ -140,7 +179,7 @@ func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *ente
 					divisionID,
 					snapshot,
 					skill,
-					rt.Now().UnixMilli(),
+					nowMs,
 					nil,
 					nil,
 					admitCommand,
@@ -150,7 +189,7 @@ func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *ente
 			}
 		}
 
-		return rt.dispatchRetainingAttack(divisionID, character, snapshot, cast)
+		return rt.dispatchRetainingAttack(divisionID, character, snapshot, cast, nowMs, doors, networkPress)
 
 	case wire.TargetActionFortressStructure:
 		// 692CB0's CICATStruct [02][01][01][gid] form is retail-valid,
@@ -165,8 +204,8 @@ func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *ente
 
 	case wire.TargetActionCancelActiveEffect:
 		// CIFMagicStateBoard and CIFDelayInfo both enter this generic effect
-		// session. 4AE566 passes reference+4 (skill ID), not reference+8
-		// (group), to 59EF90's active-command+8 comparison. The optional token
+		// session. The native cancel passes reference+4 (skill ID), not reference+8
+		// (group), to the active-buff lookup's active-command+8 comparison. The optional token
 		// narrows that exact skill match; zero is a token wildcard only.
 		request, err := wire.DecodeCancelActiveEffectRequest(payload)
 		if err != nil || character == nil {
@@ -188,7 +227,7 @@ func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *ente
 		}
 
 		// This command completes independently of the retained combat queue.
-		// 4AD270 reports that queue's actual count; effect teardown later emits
+		// The native action response reports that queue's actual count; effect teardown later emits
 		// B6A0. Zero here would make an unrelated buff cancel hide auto-attack.
 		state := wire.ReleaseActionState()
 		state.State = rt.actionQueueCount(divisionID, snapshot.Name)
@@ -241,7 +280,14 @@ func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *ente
 		groundItem.OwnerJID != enterworld.ObjectIDForCharacter(snapshot) &&
 		(rt.CanPickupOwnedDrop == nil || !rt.CanPickupOwnedDrop(divisionID, snapshot.Name, groundItem.OwnerJID)) {
 		rt.Pending.Clear(pendingKey)
-		// 4A9050's owner gate (0x1812): the drop is another's for now.
+		// The native pickup owner gate (0x1812): the drop is another's for now.
+		return pickupRefusal(wire.ErrCodeLockedByOther)
+	}
+
+	// Port-only (forge.go, issue #1980): a bound forged drop is its
+	// forger's for good, not just for the reservation window.
+	if groundItem.ForgeBound && !strings.EqualFold(groundItem.DroppedBy, snapshot.Name) {
+		rt.Pending.Clear(pendingKey)
 		return pickupRefusal(wire.ErrCodeLockedByOther)
 	}
 
@@ -275,7 +321,7 @@ func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *ente
 	if !grounditem.SameWorld(from, groundItem.Position) {
 		rt.Pending.Clear(pendingKey)
 		// Another plane: the presser's world holds no such object, the
-		// same answer 4A9050 seeds (3) before its lookup resolves nothing.
+		// same answer the native pickup check seeds (3) before its lookup resolves nothing.
 		return pickupRefusal(wire.ErrCodeTargetGone)
 	}
 
@@ -292,13 +338,13 @@ func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *ente
 	})
 	approach := grounditem.PlanApproach(from, groundItem.Position, worldSnapshot.MovementMode)
 	if !approach.InRange {
-		return prependOpResult(stopped, rt.armApproach(divisionID, worldKey, pendingKey, character, groundItem, approach, now))
+		return prependOpResult(stopped, rt.armApproach(divisionID, worldKey, pendingKey, character, groundItem, approach, now, rt.handlerDoors()))
 	}
 
 	// In range: a stale pending for another gid is superseded.
 	rt.Pending.Clear(pendingKey)
 
-	return prependOpResult(stopped, rt.grantPickup(divisionID, worldKey, character, snapshot, groundItem))
+	return prependOpResult(stopped, rt.grantPickup(divisionID, worldKey, character, snapshot, groundItem, rt.handlerDoors()))
 }
 
 // skillRoute names the owner a pressed skill goes to, in dispatch order.
@@ -346,7 +392,7 @@ func routeSkillCommand(skill enterworld.SkillRow) skillRoute {
 	case skill.Threat.Only && !skill.TargetRequired:
 		return skillRouteTaunt
 	// Untargeted party-area heals, heals over time and resurrections: their
-	// action vector is the party selection (58BEF0).
+	// action vector is the native party selection.
 	case skill.Recovery.PartyResurrectPinned || skill.Recovery.PartyHealPinned || skill.Recovery.LowestHealPinned ||
 		skill.Recovery.HealOverTimePinned:
 		return skillRouteSupport
@@ -416,58 +462,57 @@ caster, posture, target): dispatchRetainingAttack restores the replaced
 attack when it does.
 ================
 */
-func (rt *Runtime) dispatchSkillCommand(divisionID string, character, snapshot *enterworld.Character, cast wire.SkillAction) OpResult {
+func (rt *Runtime) dispatchSkillCommand(divisionID string, character, snapshot *enterworld.Character, cast wire.SkillAction, now int64, doors characterDoors, networkPress bool) OpResult {
 	source := rt.deps.SkillData()
 	if source == nil {
-		return rt.acceptSkillCast(divisionID, character, snapshot, cast)
+		return rt.acceptSkillCast(divisionID, character, snapshot, cast, now)
 	}
 	skill, ok := source.SkillByID(cast.ActionId)
 	if !ok || isPinnedBaseAttack(snapshot, skill.Codename) {
-		return rt.acceptSkillCast(divisionID, character, snapshot, cast)
+		return rt.acceptSkillCast(divisionID, character, snapshot, cast, now)
 	}
-	now := rt.Now().UnixMilli()
 	switch routeSkillCommand(skill) {
 	case skillRouteDuplicate:
 		return rt.acceptDuplicate(divisionID, character, snapshot, cast, skill, now)
 	case skillRouteCapture:
-		return rt.acceptMonsterCapture(divisionID, character, snapshot, cast, skill)
+		return rt.acceptMonsterCapture(divisionID, character, snapshot, cast, skill, now)
 	case skillRoutePosition:
-		return rt.acceptPositionSkill(divisionID, character, snapshot, cast, skill)
+		return rt.acceptPositionSkill(divisionID, character, snapshot, cast, skill, now)
 	case skillRouteMirage:
-		result, _ := rt.acceptMirage(divisionID, character, snapshot, cast, skill, now, nil)
+		result, _ := rt.acceptMirage(divisionID, character, snapshot, cast, skill, now, nil, doors)
 		return result
 	case skillRouteDiscordWave:
 		return rt.acceptDiscordWave(divisionID, character, snapshot, cast, skill, now)
 	case skillRouteTaunt:
-		return rt.acceptUntargetedTaunt(tauntCast{division: divisionID, character: character, snapshot: snapshot, skill: skill}, cast)
+		return rt.acceptUntargetedTaunt(tauntCast{division: divisionID, character: character, snapshot: snapshot, skill: skill, now: now, doors: doors}, cast)
 	case skillRouteSupport:
-		return rt.acceptSupportSkill(divisionID, character, snapshot, cast, skill)
+		return rt.acceptSupportSkill(divisionID, character, snapshot, cast, skill, now)
 	case skillRouteTimedTarget:
 		return rt.acceptTimedTargetEffect(divisionID, character, snapshot, cast, skill, now)
 	case skillRouteTimedSelf:
-		result, _ := rt.acceptTimedSelfEffect(divisionID, character, snapshot, cast, skill, now, nil)
+		result, _ := rt.acceptTimedSelfEffect(divisionID, character, snapshot, cast, skill, now, nil, doors)
 		return result
 	case skillRoutePartyBuff:
-		return rt.acceptPartyBuff(divisionID, character, snapshot, cast, skill)
+		return rt.acceptPartyBuff(divisionID, character, snapshot, cast, skill, now)
 	case skillRouteWall:
-		return rt.acceptWall(divisionID, character, snapshot, cast, skill)
+		return rt.acceptWall(divisionID, character, snapshot, cast, skill, now)
 	case skillRouteStatusCast:
-		result, _ := rt.acceptUntargetedStatusCast(divisionID, character, snapshot, cast, skill, now, nil)
+		result, _ := rt.acceptUntargetedStatusCast(divisionID, character, snapshot, cast, skill, now, nil, doors)
 		return result
 	case skillRouteAreaBurst:
 		return rt.acceptAreaBurst(divisionID, character, snapshot, cast, skill, now)
 	case skillRouteTrap:
-		result, _ := rt.acceptCombatTrap(divisionID, character, snapshot, cast, skill, now, nil)
+		result, _ := rt.acceptCombatTrap(divisionID, character, snapshot, cast, skill, now, nil, doors)
 		return result
 	}
-	return rt.beginOffensiveSkill(divisionID, character, snapshot, cast)
+	return rt.beginOffensiveSkill(divisionID, character, snapshot, cast, now, doors, networkPress)
 }
 
 /*
 ================
 dispatchRetainingAttack
 
-4ACC40 never lets a refused command touch the queue: the attack it would
+The native command step never lets a refused command touch the queue: the attack it would
 have replaced keeps swinging, its continuation keeps its place. Owners here
 refuse after the intent is cleared (an open action, a seated or masked
 caster, a vanished target), so a refused or empty answer that installed no
@@ -475,12 +520,12 @@ command of its own puts the running attack and its queued continuation back.
 Only movement and an accepted command end auto-attack.
 ================
 */
-func (rt *Runtime) dispatchRetainingAttack(divisionID string, character, snapshot *enterworld.Character, cast wire.SkillAction) OpResult {
+func (rt *Runtime) dispatchRetainingAttack(divisionID string, character, snapshot *enterworld.Character, cast wire.SkillAction, nowMs int64, doors characterDoors, networkPress bool) OpResult {
 	key := simulation.WorldKey(divisionID, snapshot.Name)
 	prior, attacking := rt.combatIntentFor(divisionID, snapshot.Name)
 	session, published := rt.actionSessions.Load(key)
 	rt.ClearCombatIntent(divisionID, snapshot.Name)
-	result := rt.dispatchSkillCommand(divisionID, character, snapshot, cast)
+	result := rt.dispatchSkillCommand(divisionID, character, snapshot, cast, nowMs, doors, networkPress)
 	if !attacking || !commandRefused(result) {
 		return result
 	}

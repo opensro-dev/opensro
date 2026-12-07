@@ -99,9 +99,7 @@ func startFriendServer(t *testing.T, dir string, createCharacters bool) e2eServe
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.Hub.SetHelloAuth(func([]byte) (transport.AdmissionIdentity, error) {
-		return transport.AdmissionIdentity{AccountID: "test-account", ShardID: "global-official"}, nil
-	})
+	srv.Hub.SetHelloAuth(entryauth.UniqueAccountHelloAuth())
 	entryauth.NewAuthenticatedSessionFixture(t, srv.Hub)
 
 	// The presence facade and both friend hooks, wired like server.go:
@@ -519,7 +517,7 @@ func TestFriendLaneEndToEndOverWire(t *testing.T) {
 		t.Fatalf("B's stored edges after delete = %+v, want empty", got)
 	}
 
-	// A stray delete of the now-unlisted jid: 5D77D0's code 3.
+	// A stray delete of the now-unlisted jid: the native friend delete's code 3.
 	sendFrame(t, connA2, community.OpFriendDeleteRequest, friendDeleteFrame(2))
 	expectFrameBody(t, connA2, community.OpFriendDeleteAnswer, community.EncodeFriendDeleteErrorB5DB(3), "A's stray delete answer")
 

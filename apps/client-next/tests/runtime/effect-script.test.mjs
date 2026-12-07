@@ -9,13 +9,12 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { NATIVE_ONLY } from "../helpers/expanded-build.mjs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 async function load( source ) {
 	return import( sourceFileUrl( source ).href );
 }
@@ -43,7 +42,7 @@ test("retail signed rotation selects weapon fallback; positive and axis-band val
 	assert.deepEqual( effectScript( [ "SCT_ARROW" ] ), { kind: "arrow" } );
 });
 test( "published stage decoding retains lifecycle controls and negative fade sentinels", NATIVE_ONLY, () => {
-	const bytes = readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json" ),
+	const bytes = readPublishedAssetBytesSync( "/assets/skill/effectRecords.json" ),
 		raw = JSON.parse( bytes ),
 		decoded = createEffectDecoder().decode( bytes );
 	let negative = 0, kills = 0;
@@ -64,12 +63,13 @@ test( "published stage decoding retains lifecycle controls and negative fade sen
 		} );
 	}
 	assert.ok( negative > 0 );
-	assert.equal( kills, 1024 );
+	// 1024 retail kill stages plus the Qin-Shi tomb monsters' skills (#2024).
+	assert.equal( kills, 1180 );
 } );
 
 test("real sword stage waits for native anchor metadata, renders at the target anchor, and reports other script branches explicitly", () => {
 	const catalog = createEffectDecoder().decode(
-		readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json" )
+		readPublishedAssetBytesSync( "/assets/skill/effectRecords.json" )
 	);
 	let id = 0;
 	const jobs = new Map();
@@ -222,14 +222,22 @@ test("unsupported attachment scripts reject their own stage without hiding suppo
 	const entities = [ { gid: 7 } ],
 		body = { gid: 7, pose: { regionId: 257, x: 0, y: 0, z: 0, yaw: 0 } },
 		game = { casts: [], attachedEffects: [ { gid: 7, skill: 1, token: 1, phase: 0 } ] };
-	owner.system( 7, 2 );
+	const warnings = [], warn = console.warn;
+	console.warn = ( ...args ) => warnings.push( args.join( " " ) );
 	let rows = [];
-	for ( let i = 0; i < 4; i++ ) {
-		rows = owner.step( entities, game, i / 10, () => true, () => 1, [], undefined, [ body ] );
+	try {
+		owner.system( 7, 2 );
+		for ( let i = 0; i < 4; i++ ) {
+			rows = owner.step( entities, game, i / 10, () => true, () => 1, [], undefined, [ body ] );
+		}
+	} finally {
+		console.warn = warn;
 	}
 	assert.equal( rows.length, 1 );
 	assert.match( rows[0].model, /system_levelup/ );
-	assert.match( owner.error(), /attached:1.*SCT_UNKNOWN/ );
+	// The unsupported stage is rejected and logged; it is never an error (#2440).
+	assert.equal( owner.error(), null );
+	assert.ok( warnings.some( warning => /attached:1.*SCT_UNKNOWN/.test( warning ) ) );
 	owner.dispose();
 });
 

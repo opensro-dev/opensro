@@ -14,7 +14,16 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
-import { inspect, safeName, sha, verifyDirectory, publicIndex, releaseIdentity } from "../../tools/beta/policy.mjs";
+import {
+	inspect,
+	inspectSourceMap,
+	safeName,
+	sha,
+	verifyDirectory,
+	publicIndex,
+	releaseIdentity
+} from "../../tools/beta/policy.mjs";
+import { SOURCE_MAP_ROOT, licenseBanner } from "../../tools/build-metadata.mjs";
 import { projectMember } from "../../tools/beta/public-data.mjs";
 import { archiveRelease, verifyArchive } from "../../tools/beta/archive.mjs";
 import { serveBeta } from "../../tools/beta/serve.mjs";
@@ -48,6 +57,98 @@ test("beta gates reject exposed source and opaque compressed leaks", () => {
 	}
 	assert.doesNotThrow( () =>
 		inspect( "assets/a.js", Buffer.from( "const q=x?a:/^\\d+$/.test(r);" ), { application: true } )
+	);
+});
+/*
+================
+TestPublishedSourceMaps
+
+A release publishes its chunks' source maps with the readable source
+(NOTICE.md), and only that: every source a client module under the
+published root, never a build machine path, a climb out of the client, a
+secret, or text that differs from the frozen source. A chunk may name its
+own map, never another file's or a data URI.
+================
+*/
+test("a published source map shows only the client's frozen source", () => {
+	const text = "export const a = 1;\n";
+	const map = ( sources, contents = sources.map( () => text ) ) =>
+		Buffer.from( JSON.stringify( { version: 3, sources, sourcesContent: contents, mappings: "AAAA", names: [] } ) );
+	const good = map( [ SOURCE_MAP_ROOT + "src/main.ts" ] );
+	assert.doesNotThrow( () => inspect( "assets/main-1.js.map", good, { application: true } ) );
+	assert.doesNotThrow( () => inspect( "application/assets/main-1.js.map", good, { application: true } ) );
+	assert.doesNotThrow( () => inspectSourceMap( "assets/main-1.js.map", good, { "src/main.ts": text } ) );
+	assert.throws( () => inspectSourceMap( "assets/main-1.js.map", good, { "src/main.ts": "other" } ), /differs/ );
+	assert.throws( () => inspectSourceMap( "assets/main-1.js.map", good, {} ), /differs/ );
+	// A map is an application file: as data it is still a forbidden artifact.
+	assert.throws( () => inspect( "assets/main-1.js.map", good ), /Forbidden release artifact/ );
+	for (
+		const sources of [
+			[ "../../src/main.ts" ],
+			[ "H:/work/src/main.ts" ],
+			[ SOURCE_MAP_ROOT + "src/../tools/beta/build.mjs" ],
+			[ SOURCE_MAP_ROOT + "tools/beta/build.mjs" ],
+			[ SOURCE_MAP_ROOT + "src/a b.ts" ]
+		]
+	) {
+		assert.throws(
+			() => inspect( "assets/main-1.js.map", map( sources ), { application: true } ),
+			/unpublished source/
+		);
+	}
+	assert.throws(
+		() =>
+			inspect(
+				"assets/main-1.js.map",
+				map( [ SOURCE_MAP_ROOT + "src/key.ts" ], [ "-----BEGIN PRIVATE KEY-----" ] ),
+				{
+					application: true
+				}
+			),
+		/Secret exposure/
+	);
+	assert.throws( () =>
+		inspect( "assets/main-1.js.map", map( [ SOURCE_MAP_ROOT + "src/a.ts" ], [] ), { application: true } )
+	);
+	const chunk = licenseBanner( "abc" ) + "\nconsole.log(1);\n//# sourceMappingURL=";
+	assert.doesNotThrow( () =>
+		inspect( "assets/main-1.js", Buffer.from( chunk + "main-1.js.map\n" ), { application: true } )
+	);
+	assert.doesNotThrow( () =>
+		inspect( "application/assets/main-1.js", Buffer.from( chunk + "main-1.js.map" ), { application: true } )
+	);
+	// A compressed variant has a digest name, so the reference is a bare
+	// sibling name, not this file's own.
+	assert.doesNotThrow( () =>
+		inspect( "encoded/" + "a".repeat( 64 ) + ".js", Buffer.from( chunk + "main-1.js.map\n" ), {
+			application: true
+		} )
+	);
+	for (
+		const reference of [
+			"data:application/json;base64,AAA",
+			"../main-1.js.map",
+			"https://example.invalid/main-1.js.map",
+			"main-1.json"
+		]
+	) {
+		assert.throws(
+			() => inspect( "assets/main-1.js", Buffer.from( chunk + reference ), { application: true } ),
+			reference
+		);
+	}
+	assert.throws( () =>
+		inspect( "assets/main-1.js", Buffer.from( chunk + "a.js.map\n//# sourceMappingURL=b.js.map" ), {
+			application: true
+		} )
+	);
+	// The compressed map is inspected as a map, and only as an application file.
+	const encodedMap = gzipSync( good ), encodedName = "encoded/" + "b".repeat( 64 ) + ".map.gz";
+	assert.doesNotThrow( () => inspect( encodedName, encodedMap, { application: true } ) );
+	assert.throws( () => inspect( encodedName, encodedMap ), /Forbidden release artifact/ );
+	assert.throws(
+		() => inspect( encodedName, gzipSync( map( [ "../../src/main.ts" ] ) ), { application: true } ),
+		/unpublished source/
 	);
 });
 test("group policy rejects unclassified additions and removes developer artifacts", () => {
@@ -170,6 +271,30 @@ test("a complete index cannot hide an unavailable required pack route", async t 
 	await writeFile( path.join( f.packageRoot, "release.json" ), JSON.stringify( f.m ) );
 	await assert.rejects( verifyDirectory( f.packageRoot ), /Missing runtime pack route/ );
 });
+/*
+================
+TestBuilderInspectionIsReused
+
+verifyDirectory skips re-inspecting a file only when the builder inspected
+those exact bytes (#4337); a changed file or no record gets the full check.
+================
+*/
+test("verifyDirectory reuses the builder's inspection only for the same bytes", async t => {
+	const f = await fixture( t ), name = "application/assets/main-12345678.js";
+	const exposed = Buffer.from( "//# sourceMappingURL=main.js.map\n" );
+	await writeFile( path.join( f.packageRoot, name ), exposed );
+	const entry = defined( f.m.files.find( row => row.path === name ) );
+	entry.length = exposed.length;
+	entry.sha256 = sha( exposed );
+	f.m.releaseId = releaseIdentity( f.m );
+	await writeFile( path.join( f.packageRoot, "release.json" ), JSON.stringify( f.m ) );
+	await assert.rejects( verifyDirectory( f.packageRoot ), /Source\/development\/secret exposure/ );
+	await assert.rejects(
+		verifyDirectory( f.packageRoot, { inspected: new Map( [ [ name, sha( Buffer.from( "other" ) ) ] ] ) } ),
+		/Source\/development\/secret exposure/
+	);
+	await verifyDirectory( f.packageRoot, { inspected: new Map( [ [ name, entry.sha256 ] ] ) } );
+});
 test("manifest and archive detect extra files, replacement payloads and corruption", async t => {
 	const f = await fixture( t ), archive = path.join( f.root, "release.tar" );
 	await archiveRelease( f.packageRoot, archive );
@@ -210,7 +335,75 @@ test("serving adapter exposes only exact routes, retains caching and refuses sou
 	) assert.equal( (await fetch( server.url + name )).status, 404 );
 });
 
-test("compiler keeps main and worker maps private, drops beta branches and excludes environment secrets", async t => {
+/*
+================
+TestPackManifestValidators
+
+The pack manifest is the one large route on a stable name (#2821): it
+must carry a validator so a repeat visit revalidates instead of
+re-downloading, it must never ride the immutable year, and each
+representation (identity, gzip) revalidates on the ETag that
+representation issued. The content-hashed pack beside it keeps the
+immutable year and its ranges.
+================
+*/
+test("pack manifest revalidates on its issued ETag and packs stay immutable", async t => {
+	const { compressRoutes } = await import( "../../tools/beta/compression.mjs" );
+	const f = await fixture( t );
+	await compressRoutes( f.packageRoot, f.m );
+	const packEntry = defined( f.m.files.find( e => e.path === "runtime-text.bin" ) );
+	f.m.routes.push( {
+		url: "/assets/packs/runtime-text-1f20cbd1ac41.bin",
+		file: packEntry.path,
+		offset: 0,
+		length: packEntry.length,
+		mime: "application/octet-stream"
+	} );
+	f.m.releaseId = releaseIdentity( f.m );
+	await writeFile( path.join( f.packageRoot, "release.json" ), JSON.stringify( f.m ) );
+	const server = await serveBeta( { root: f.packageRoot } );
+	t.after( () => server.close() );
+	const url = server.url + "/assets/packs/manifest.json";
+	const first = await fetch( url, { headers: { "accept-encoding": "identity" } } );
+	assert.equal( first.status, 200 );
+	assert.equal( first.headers.get( "content-encoding" ), null );
+	assert.equal( first.headers.get( "cache-control" ), "no-cache" );
+	const etag = defined( first.headers.get( "etag" ) );
+	await first.arrayBuffer();
+	const cached = await fetch( url, {
+		headers: { "accept-encoding": "identity", "if-none-match": etag }
+	} );
+	assert.equal( cached.status, 304 );
+	assert.equal( (await cached.arrayBuffer()).byteLength, 0 );
+	const gz = await fetch( url, { headers: { "accept-encoding": "gzip" } } );
+	assert.equal( gz.headers.get( "content-encoding" ), "gzip" );
+	assert.match( gz.headers.get( "vary" ) ?? "", /Accept-Encoding/ );
+	assert.equal( gz.headers.get( "cache-control" ), "no-cache" );
+	const gzEtag = defined( gz.headers.get( "etag" ) );
+	assert.notEqual( gzEtag, etag );
+	await gz.arrayBuffer();
+	const gzCached = await fetch( url, {
+		headers: { "accept-encoding": "gzip", "if-none-match": gzEtag }
+	} );
+	assert.equal( gzCached.status, 304 );
+	assert.equal( (await gzCached.arrayBuffer()).byteLength, 0 );
+	const pack = await fetch( server.url + "/assets/packs/runtime-text-1f20cbd1ac41.bin" );
+	assert.equal( pack.status, 200 );
+	assert.equal( pack.headers.get( "cache-control" ), "public, max-age=31536000, immutable" );
+	const packEtag = defined( pack.headers.get( "etag" ) );
+	await pack.arrayBuffer();
+	const packCached = await fetch( server.url + "/assets/packs/runtime-text-1f20cbd1ac41.bin", {
+		headers: { "if-none-match": packEtag }
+	} );
+	assert.equal( packCached.status, 304 );
+	const partial = await fetch( server.url + "/assets/packs/runtime-text-1f20cbd1ac41.bin", {
+		headers: { range: "bytes=0-7" }
+	} );
+	assert.equal( partial.status, 206 );
+	await partial.arrayBuffer();
+});
+
+test("compiler publishes main and worker maps with their source, keeps private copies, drops beta branches and excludes environment secrets", async t => {
 	const { buildApplication } = await import( "../../tools/beta/build.mjs" );
 	const { symbolicate } = await import( "../../tools/beta/symbolicate.mjs" );
 	const base = await mkdtemp( path.join( os.tmpdir(), "sro-beta-compile-" ) );
@@ -242,8 +435,22 @@ test("compiler keeps main and worker maps private, drops beta branches and exclu
 	assert.ok( maps.size >= 2 );
 	for ( const n of names ) {
 		const s = await readFile( path.join( directory, n ), "utf8" );
-		assert.ok( !n.endsWith( ".map" ) );
-		assert.doesNotMatch( s, /DEV_ONLY_MARKER|NEVER_SHIP_THIS_SECRET|sourceMappingURL/ );
+		assert.doesNotMatch( s, /NEVER_SHIP_THIS_SECRET/ );
+		if ( !n.endsWith( ".js" ) ) continue;
+		// Each chunk carries the notice and names its own published map,
+		// which is the private copy byte for byte and shows the frozen source.
+		assert.doesNotMatch( s, /DEV_ONLY_MARKER/ );
+		assert.ok(
+			s.includes( "OpenSRO client" ) && s.includes( "Source: https://github.com/opensro-dev/opensro" ),
+			n
+		);
+		assert.ok( s.trimEnd().endsWith( "//# sourceMappingURL=" + path.posix.basename( n ) + ".map" ), n );
+		const published = await readFile( path.join( directory, n + ".map" ) );
+		assert.equal( published.toString(), Buffer.from( maps.get( n + ".map" ) ).toString() );
+		const map = JSON.parse( published.toString() );
+		for ( const [index, name] of map.sources.entries() ) {
+			assert.equal( map.sourcesContent[index], source[name.slice( SOURCE_MAP_ROOT.length )], name );
+		}
 	}
 	const privateRoot = path.join( base, "release/private" );
 	await mkdir( path.join( privateRoot, "maps/assets" ), { recursive: true } );

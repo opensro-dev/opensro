@@ -4,8 +4,8 @@
 coscancel.go - persistent companion cancellation and transient retirement
 
 The authenticated owner retires the live actor, while its durable statistics
-and inventory remain available to the summoner. Native 511A60 admits the
-request; 4FAAB0 clears the summoned bit without deleting the pet database row.
+and inventory remain available to the summoner. The reference server admits the
+request, then clears the summoned bit without deleting the pet database row.
 
 ===========================================================================
 */
@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	// 511A60 uses a strict planar distance below 100, unlike mounting's
+	// The reference server uses a strict planar distance below 100, unlike mounting's
 	// inclusive 30-unit sphere. Keep the two admission rules independent.
 	cosCancelRange             = 100
 	cosStateSummoned    uint32 = 2
@@ -49,6 +49,32 @@ func cosCancelResult(code uint8) OpResult {
 
 /*
 ================
+attackPetSummonBlocked
+
+The owner/pet battle test: the owner's battle state, attack lock or
+combat intent, or any summoned pet in combat. Scrolls and toolbar
+dismissal share it for the port-only attack-pet delay.
+================
+*/
+func (rt *Runtime) attackPetSummonBlocked(division string, c *enterworld.Character, now int64) bool {
+	if inBattleState(c, now) || rt.PlayerAttackLocked(division, c.Name) || rt.objectActionCommitted(division, c.Name) {
+		return true
+	}
+	if _, attacking := rt.combatIntentFor(division, c.Name); attacking {
+		return true
+	}
+	for _, pet := range c.Companions() {
+		if pet.Summoned {
+			if state := rt.petSessionFor(division, c.Name, pet.GID); state != nil && state.combat != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+/*
+================
 HandleCosCancel
 
 Never resolve a supplied GID globally: it must name this session's companion.
@@ -62,20 +88,36 @@ func (rt *Runtime) HandleCosCancel(division string, c *enterworld.Character, pay
 	unlock := rt.lockDivision(division)
 	defer unlock()
 	gid := binary.LittleEndian.Uint32(payload)
+	// The native admission opens with the manager state and the owner's
+	// life (#4490 U11-03), ahead of the roster: a teleporting or mounted
+	// owner hears 0x440D, a dead owner 0x4411, whatever GID was named.
+	// The pet's own HP is not tested - a retained corpse stays
+	// cancellable.
+	if c.NativeTeleportMode != 0 || c.CompanionByGID(gid) != nil && c.CompanionByGID(gid).Mounted {
+		return cosCancelResult(0x0D)
+	}
+	if !enterworld.CharacterAlive(c) {
+		return cosCancelResult(0x11)
+	}
 	snapshot, ref := rt.ownedCOSSnapshot(division, c, gid)
 	if snapshot == nil || (ref.TidWord>>11 != 3 && ref.TidWord>>11 != 4) {
 		return cosCancelResult(3)
 	}
-	if snapshot.NativeTeleportMode != 0 || snapshot.CompanionByGID(gid).Mounted {
-		return cosCancelResult(0x0D)
-	}
 	now := rt.Now().UnixMilli()
+	if rt.AttackPetExpansion && ref.TidWord>>11 == attackPetBand && rt.attackPetSummonBlocked(division, snapshot, now) {
+		return cosCancelResult(cosSummonInBattle)
+	}
 	owner := rt.liveSpawn(simulation.WorldKey(division, c.Name), snapshot, now)
 	pet := rt.companionLiveSpawn(division, snapshot, snapshot.CompanionByGID(gid), now)
 	if !worldgeom.SamePlane(owner.RegionID, pet.RegionID) ||
 		!(simulation.WorldDistance2D(owner, pet) < cosCancelRange) {
 		return cosCancelResult(4)
 	}
+	// The native handler's last refusal is the preset code 2 when the
+	// COS has no live world actor (a registry find by its gid, erased
+	// at actor retirement), never a battle test: a fighting pickup pet
+	// is put away natively. The port's retained-corpse dismissal stays
+	// as pinned (#4490 U11-03, the actor-absence code 2 left open).
 	var cancelled *enterworld.CharacterCOS
 	if !rt.deps.Update(c, "cos-cancel", func() bool {
 		cos := c.CompanionByGID(gid)
@@ -103,10 +145,10 @@ func (rt *Runtime) HandleCosCancel(division string, c *enterworld.Character, pay
 ================
 releaseRiddenVehicleInDoor
 
-CGObjPC_ProcessNormalDeath (529B10) releases the vehicle the player rides
-(the COS manager's +0x30, bound by TryBindRideActor and cleared on dismount)
-through ReleaseCOSOrExit: a rider who dies loses the horse or transport it
-sat on. Its kind-1 release (CCOSManager_RetireOwnedActorAndPersist 4FA8B0,
+The native player death releases the vehicle the player rides
+(the COS manager's +0x30, bound when the ride binds and cleared on dismount)
+through the COS release: a rider who dies loses the horse or transport it
+sat on. Its kind-1 release (the native retire-and-persist,
 database operation 1, _DeleteCharCOS) deletes the vehicle's record; the
 cargo goes with it, since only the vehicle's own death reaches
 DropTransportCargo (cosdeath.go); the port-only SRO_TRADER_CARGO_DROP
@@ -115,15 +157,15 @@ carries the dismount, the speed refresh and the despawn; private the
 owner's item state.
 ================
 */
-func (rt *Runtime) releaseRiddenVehicleInDoor(division string, c *enterworld.Character, now int64) (public, private []wire.Frame) {
+func (rt *Runtime) releaseRiddenVehicleInDoor(division string, c *enterworld.Character, now int64, lostTo string) (public, private []wire.Frame) {
 	ride := c.ActiveCOS
 	if ride == nil || !ride.Summoned || !ride.Mounted {
 		return nil, nil
 	}
 	// Port-only, not native: a loaded transport's goods stay in the world.
-	public = rt.dropRiddenCargoInDoor(division, c, now)
+	public = rt.dropRiddenCargoInDoor(division, c, now, lostTo)
 	gid := ride.GID
-	ride.Mounted = false
+	rt.unmountCompanion(division, c, ride, now)
 	ride.Summoned = false
 	ride.StateFlags &^= cosStateSummoned
 	public = append(public, wire.Frame{Opcode: wire.OpCosRideState,
@@ -141,11 +183,11 @@ func (rt *Runtime) releaseRiddenVehicleInDoor(division string, c *enterworld.Cha
 retireCompanionCorpses
 
 A successful re-entry (rebirth, return scroll, portal, GM warp) rebuilds the
-owner's world. CCOSManager_RestoreLoadedActors (4FA430) admits only records
+owner's world. The native restore of loaded actors admits only records
 whose alive and summoned bits are both set: a dead COS stays on its summoner
 item for revival and never follows its owner into the new world. Native gives
 the teleport no separate branch for corpses, so the re-entry applies the same
-admission rule here (inference from 4FA430; restoreCharacterCOS applies it at
+admission rule here (inference from the native restore; restoreCharacterCOS applies it at
 login). The caller holds the division operation lock. Returns the owner's
 item-state frames and the despawn the old neighbourhood must receive.
 ================
@@ -187,7 +229,7 @@ func (rt *Runtime) retireCompanionCorpsesVia(division string, c *enterworld.Char
 			}
 			pet.Summoned = false
 			pet.StateFlags &^= cosStateSummoned
-			pet.Mounted = false
+			rt.unmountCompanion(division, c, pet, rt.Now().UnixMilli())
 			corpses = append(corpses, pet)
 		}
 		return len(corpses) > 0
@@ -205,9 +247,9 @@ func (rt *Runtime) retireCompanionCorpsesVia(division string, c *enterworld.Char
 ================
 cosRemovalNotice
 
-CGObjCOS_SendOwnerDetachNotice30C9 (v1.188 4D2140): [u32 cos][u8 1] to the
-owner alone, ahead of the despawn, on every release (4D20C0) and every COS
-death (52A000 and its Summoned, Pet and siege variants). The v1.150
+The native owner-detach notice 0x30C9: [u32 cos][u8 1] to the
+owner alone, ahead of the despawn, on every release and every COS
+death (the plain, Summoned, Pet and siege variants). The v1.150
 client's 0x3508 case 1 (77A570 -> CIFCOSManager_RemoveCompanion 6F2900)
 is the only thing that drops its record and status icon; a despawn only
 takes the companion out of view, as when it relocates to its owner.
@@ -227,6 +269,10 @@ The caller holds the division operation lock.
 ================
 */
 func (rt *Runtime) retireCosRuntime(division string, c *enterworld.Character, gid uint32) []wire.Frame {
+	// The pet leaves the world here on every release path: the gid
+	// index forgets it before any later pet can reuse the gid
+	// (cosownerindex.go).
+	rt.cosOwners.forget(division, gid)
 	var frames []wire.Frame
 	rt.petMu.Lock()
 	state := rt.petSessions[petOwnerKey{division: division, name: strings.ToLower(c.Name), gid: gid}]
@@ -238,8 +284,8 @@ func (rt *Runtime) retireCosRuntime(division string, c *enterworld.Character, gi
 			frames = append(frames, pending.Frames...)
 		}
 		state.satiety = companion.SatietyClock{}
-		state.follower = nil
-		state.transportCOS = nil
+		state.mover.Release()
+		state.boundCOS = nil
 		state.public = nil
 		state.generation++
 	}

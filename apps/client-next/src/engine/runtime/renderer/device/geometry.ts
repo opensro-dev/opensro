@@ -3,616 +3,427 @@
 
 geometry.ts - GPU geometry resources
 
-Uploads meshes to GPU buffers and bind groups and owns their updates
-(instances, bones, indices, positions) and release. Only meshes uploaded
-with dynamicVertices keep a CPU mirror for position updates. A terrain
-layer keeps none: its members own their packed streams, and streamVertices
-writes a member's stream (or a patched range of it) straight to its slot.
+The device's geometry owner: GeometryCommands for the renderer modules,
+and the frame lifecycle the device drives (beginFrame, flushMaterials,
+prepare, endFrame, dispose). It composes the owners that do the work,
+each with one job:
+
+	geometry-types.ts		 the draw record and stream layout
+	geometry-stores.ts		 slabs, owned buffers and the stream writer
+	geometry-meshes.ts		 shared skinned meshes and skin tables
+	geometry-palettes.ts	 shared palettes and the skeletal pass's entry
+	geometry-material.ts	 pipeline state, material uniform and writers
+	geometry-shadows.ts		 the shadow passes that borrow draws
+	geometry-bindings.ts	 bind groups, the scene surface, pass siblings
+	geometry-instance-tables.ts	 instance tables, row states, transforms
+	geometry-streams.ts		 vertex, index and cloth stream writes
+	geometry-lifetime.ts	 upload and release
+
+Every command is a wrapper here, so the renderer's calls resolve to this
+owner; the compute passes (culls, weather, skeletal, sockets, particles)
+encode from prepare in a fixed order.
 
 ===========================================================================
 */
-import { createInstancePacking, instanceCapacity } from "@/engine/foundation/rendering/geometry-instances";
-import { createWaterReflection } from "./water-reflection";
-import { packTextureStage } from "@/engine/foundation/rendering/texture-stage";
-import { createCharacterShadows } from "./character-shadows";
-import { createSunShadow } from "./sun-shadow";
-import { ENVIRONMENT_SHADOW_MATRIX_OFFSET } from "./environment-block";
-import { destroyNow, type Retire } from "./retirement";
-import { createBufferSlabs, type BufferSlice } from "./buffer-slabs";
-import { DeviceDraw } from "./device-draw";
-import { createGeometryUploads } from "./geometry-uploads";
-import type { createParticlePresentation } from "./particles";
-import type { createGpuAnimationResources } from "./animation";
-import { DEFAULT_BLEND, type GeometryPipelineState } from "./pipelines";
-import { D3DBLEND_SRCCOLOR, D3DBLEND_ZERO, type BlendPair } from "@/engine/foundation/rendering/blend-state";
 import type { Geometry } from "@/engine/contracts/geometry";
-import { packGeometryVertices } from "@/engine/foundation/rendering/geometry-vertices";
-import type { GeometryCommands, GeometryDraw, ImageDraw } from "@/engine/runtime/renderer/internal/gpu-contract";
+import type { GpuWork } from "@/engine/foundation/rendering/gpu-work";
+import { INSTANCE_ROW_BYTES } from "@/engine/foundation/rendering/geometry-instances";
+import type {
+	CharacterShadowRequest,
+	GeometryCommands,
+	GeometryDraw,
+	GpuBonesRequest,
+	GpuTimingFrame,
+	GraphRibbonRequest,
+	ImageDraw,
+	InstanceRows,
+	ParticlePresentation,
+	SocketChannel,
+	WeatherStep
+} from "@/engine/runtime/renderer/internal/gpu-contract";
+import type { createGpuAnimationResources } from "./animation";
+import { DeviceDraw } from "./device-draw";
 import type { ImageLeases } from "./images";
+import { createIndexCull } from "./index-cull";
+import { createObjectCull } from "./object-cull";
+import type { createParticlePresentation } from "./particles";
+import { destroyNow, type Retire } from "./retirement";
+import { createSocketPass, createSocketPipeline, type SocketPass } from "./socket-pass";
+import { createClothPass } from "./cloth-pass";
+import { createActorTable } from "./actor-table";
+import type { ActorSceneUpdate } from "@/engine/foundation/rendering/actor-scene-layout";
+import { createInstanceCull } from "./instance-cull";
+import { createPlacementPass } from "./placement-pass";
+import type { ClothGpuPlan } from "@/engine/foundation/animation/cloth-gpu-plan";
+import type { ClothCommand } from "@/engine/foundation/animation/cloth-schedule";
+import { createWeatherParticles } from "./weather-particles";
+import { createGeometryBindings, type Pipelines } from "./geometry-bindings";
+import { createGeometryInstanceTables, type InstanceUpdate } from "./geometry-instance-tables";
+import { createGeometryLifetime } from "./geometry-lifetime";
+import { createMaterialWriter } from "./geometry-material";
+import { createSharedMeshes } from "./geometry-meshes";
+import { createSharedPalettes } from "./geometry-palettes";
+import { createGeometryShadows, type SceneState } from "./geometry-shadows";
+import { createGeometryStores } from "./geometry-stores";
+import { createGeometryStreams, type PositionUpdate } from "./geometry-streams";
+import { MATRIX_BYTES, type DrawRegistry, VERTEX_BYTES, VERTEX_FLOATS } from "./geometry-types";
 
-// A bound slab range: buffer, offset and size are all set.
-type Binding = BufferSlice["binding"];
-// The packed vertex (14 floats) and a uint32 index, in bytes.
-const VERTEX_BYTES = 56;
-const INDEX_BYTES = 4;
-/*
-================
-geometryPipelineState
+export { geometryPipelineState } from "./geometry-material";
 
-The pipeline state a material draws with. Blending follows the material's
-D3D pair (SRCALPHA/INVSRCALPHA when it names none); a lightmap multiplies
-(ZERO/SRCCOLOR). Depth writes follow the material, else a blended draw
-writes depth only as a fading object or a decal, as the old pipeline
-classes did. Sky, deferred particles and ground decals draw without the
-depth test (the second sky, culled, keeps it).
-================
-*/
-export function geometryPipelineState( mat: Geometry["material"] ): GeometryPipelineState {
-	const cull = !!mat && !mat.doubleSided;
-	if ( mat?.groundDecal ) return { blend: DEFAULT_BLEND, cull, depthWrite: false, depthCompare: "always" };
-	const fade = !!(mat?.objectFade || mat?.instanceFade);
-	const blend: BlendPair | null = mat?.lightmap ?
-		{ source: D3DBLEND_ZERO, destination: D3DBLEND_SRCCOLOR } :
-		mat?.blend || fade || mat?.decal || mat?.sky ?
-		mat.blendPair ?? DEFAULT_BLEND :
-		null;
-	const writes = mat?.depthWrite ?? ((!blend || fade || !!mat?.decal) && !mat?.sky && !mat?.lightmap);
-	if ( mat?.deferredParticle ) return { blend, cull, depthWrite: false, depthCompare: "always" };
-	const untested = !!mat?.sky && !(mat.sky === 2 && cull);
-	return { blend, cull, depthWrite: writes, depthCompare: untested ? "always" : "less-equal" };
-}
+type Animation = ReturnType<typeof createGpuAnimationResources>;
+type Sampling = ( filtered: boolean, detail: number, anisotropic: boolean ) => GPUSampler;
+// An empty matrix stream: the scratch updates' value between calls.
+const NO_FLOATS = new Float32Array( 0 );
+// A ribbon point's vertices: the strip's two sides.
+const RIBBON_POINT_VERTICES = 2;
 
 /*
 ================
 createGeometryResources
+
+pipelines gives the geometry pipeline for a state on a scene surface
+(the HDR stage's rgba16float intermediate, the MSAA stage's 4x sibling,
+or the preview pass's coverage sibling) and variant (the shader a draw
+with row states or a weather draw needs). Each draw holds a lease on its
+images for as long as it binds them. A frame may still name a released
+buffer: retire lets the device decide when it dies. lightmapSampling is
+the clamped sampler of the anisotropy stage; without it the lightmap
+sampler stays the one given. work counts the upload arena's submits and
+writes (#4392). indirectDraws is false where draws may not submit GPU
+indirect arguments at all: Intel gen-12lp hangs on indirect draws
+(gpu-facts.ts), so there the culls choose on the CPU and every draw
+submits its own counts.
 ================
 */
 export function createGeometryResources(
 	created: GPUDevice,
 	current: () => GPUDevice,
 	fail: ( error: unknown ) => void,
-	// The geometry pipeline for state; the rgba16float sibling (the HDR
-	// stage's scene intermediate) resolves through the second argument.
-	pipelines: ( state: GeometryPipelineState, sceneFloat?: boolean, previewCoverage?: boolean ) => GPURenderPipeline,
-	// Each draw holds a lease on its images for as long as it binds them.
+	pipelines: Pipelines,
 	images: ImageLeases,
 	worldSampler: GPUSampler,
 	lightmapSampler: GPUSampler,
 	environment: GPUBuffer,
-	sampling?: ( filtered: boolean, detail: number, anisotropic: boolean ) => GPUSampler,
-	animation?: ReturnType<typeof createGpuAnimationResources>,
+	sampling?: Sampling,
+	animation?: Animation,
 	format: GPUTextureFormat = "rgba8unorm",
 	particles?: ReturnType<typeof createParticlePresentation>,
-	// A frame may still name a released buffer: the device decides when it dies.
 	retire: Retire = destroyNow,
-	// The clamped sampler for the anisotropy stage; without it the lightmap
-	// sampler stays the one given.
-	lightmapSampling?: ( anisotropic: boolean ) => GPUSampler
+	lightmapSampling?: ( anisotropic: boolean ) => GPUSampler,
+	work?: GpuWork,
+	indirectDraws = true
 ) {
-	let filtered = true, detail = 2, anisotropic = false, mixedCpuUploadBytes = 0;
-	// The HDR stage's scene intermediate flips the colour format every
-	// geometry pipeline renders into; sceneBindings swaps every draw over.
-	let floatScene = false, shadowEnabled = false;
-	const waterReflection = createWaterReflection( created, format, retire );
-	// 8BA130 fixes water MIN/MAG to linear independently of the video filter.
-	const waterSampler = worldSampler;
-	const reflectedBindings = new WeakMap<GeometryDraw, { source: GPUBindGroup; draw: GeometryDraw; }>();
-	const previewBindings = new WeakMap<GeometryDraw, { source: GPUBindGroup; draw: GeometryDraw; }>();
-	const geometryBuffers = new Map<GeometryDraw, GPUBuffer[]>();
-	// Released draws and their release records (releasedDraw).
-	const releasedDraws = new WeakMap<GeometryDraw, { atMs: number; error: Error; }>();
-	// Every buffer is labelled: a validation error names the resource it rejects.
-	const worldUniform = created.createBuffer( {
-		label: "geometry-world",
-		size: 64,
-		usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+	const registry: DrawRegistry = { metadata: new Map(), buffers: new Map() };
+	// The scene surface and the sun cascade switch (geometry-bindings.ts).
+	const scene: SceneState = { floatScene: false, msaaScene: false, shadowEnabled: false };
+	// GPU-culled terrain layer draws, the resident rain and snow drops, and
+	// GPU-culled world object draws.
+	const indexCull = createIndexCull( created, retire, indirectDraws );
+	const weatherParticles = createWeatherParticles( created, retire, indirectDraws );
+	const objectCull = createObjectCull( created, retire, indirectDraws );
+	const stores = createGeometryStores( { created, current, retire, work } );
+	const meshes = createSharedMeshes( retire );
+	const palettes = createSharedPalettes( { current, retire, animation, stores } );
+	// Particle rows read this frame's GPU transforms: a socket job's world
+	// for an attached emitter's follow, a skin palette for its emitter bone.
+	particles?.connect( {
+		world: ( channel, job, target ) =>
+			channel.copyWorld?.( target.encoder, job, target.buffer, target.offset ) ?? false,
+		palette: ( source, matrix, target ) => palettes.copyMatrix( source, matrix, target )
 	} );
-	const white = created.createTexture( {
-		size: [ 1, 1 ],
-		format: "rgba8unorm",
-		usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+	const materials = createMaterialWriter( registry, current, stores.dynamicMaterialSlabs );
+	const shadows = createGeometryShadows( {
+		current,
+		registry,
+		images,
+		worldUniform: stores.worldUniform,
+		environment,
+		format,
+		scene,
+		retire
 	} );
-	created.queue.writeTexture( { texture: white }, Uint8Array.of( 255, 255, 255, 255 ), { bytesPerRow: 4 }, [ 1, 1 ] );
-	// Bindings 13/14, the sun cascade every world draw samples: while the
-	// stage is off the draws bind a 1x1 depth view and the gated shader
-	// branch never samples it, so its contents are irrelevant and the
-	// native frame is untouched; while it is on, the draws bind the real
-	// cascade view. No encoder is spent clearing a view nothing reads.
-	const shadowCompare = created.createSampler( {
-		compare: "less",
-		minFilter: "linear",
-		magFilter: "linear",
-		addressModeU: "clamp-to-edge",
-		addressModeV: "clamp-to-edge"
+	const bindings = createGeometryBindings( {
+		created,
+		current,
+		registry,
+		pipelines,
+		images,
+		environment,
+		worldSampler,
+		lightmapSampler,
+		sampling,
+		lightmapSampling,
+		format,
+		scene,
+		shadows,
+		defaultSkin: stores.defaultSkin,
+		retire
 	} );
-	const shadowDummy = created.createTexture( {
-		label: "sun-shadow-dummy",
-		size: [ 1, 1 ],
-		format: "depth24plus",
-		usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
+	// GPU-culled character draws: every row kept, the survivors compacted
+	// and counted on the GPU (instance-cull.ts).
+	const instanceCull = createInstanceCull( { device: created, retire, registry, bindings, indirectDraws } );
+	// The culls a draw's count changes and release reach: the object cull's
+	// and the instance cull's, one port.
+	const drawCulls: typeof objectCull = {
+		...objectCull,
+		refresh( draw: DeviceDraw ) {
+			objectCull.refresh( draw );
+			instanceCull.refresh( draw );
+		},
+		forget( draw: DeviceDraw ) {
+			objectCull.forget( draw );
+			instanceCull.forget( draw );
+		}
+	};
+	const tables = createGeometryInstanceTables( {
+		current,
+		fail,
+		registry,
+		stores,
+		bindings,
+		shadows,
+		objectCull: drawCulls,
+		retire
 	} );
-	const shadowDummyView = shadowDummy.createView();
-	const uploads = createGeometryUploads( created, retire );
-	const packInstances = createInstancePacking();
-	// Per-draw uniforms and instance tables are slab ranges (buffer-slabs.ts):
-	// thousands of small buffers each cost the GPU process an allocation.
-	const instanceUsage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
-		uniformUsage = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
-	const transformSlabs = createBufferSlabs( created, "geometry-transform", uniformUsage, retire ),
-		materialSlabs = createBufferSlabs( created, "geometry-material", uniformUsage, retire ),
-		instanceSlabs = createBufferSlabs( created, "geometry-instances", instanceUsage, retire );
-	// Vertex and index ranges align to their element: a draw addresses them
-	// by baseVertex and firstIndex (VERTEX_BYTES is the packed 14-float vertex).
-	const vertexSlabs = createBufferSlabs(
-			created,
-			"geometry-vertices",
-			GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+	const streams = createGeometryStreams( { current, registry, meshes, stores, objectCull: drawCulls } );
+	const lifetime = createGeometryLifetime( {
+		current,
+		fail,
+		registry,
+		pipelines,
+		images,
+		stores,
+		meshes,
+		palettes,
+		bindings,
+		tables,
+		shadows,
+		scene,
+		indexCull,
+		objectCull: drawCulls,
+		weatherParticles,
+		particles,
+		retire
+	} );
+	// GPU sockets: one pipeline, one channel a character renderer.
+	const socketPipeline = animation ? createSocketPipeline( created ) : undefined;
+	const socketChannels = new Set<SocketPass>();
+	// GPU cloth: every skinned cloth draw's solver (cloth-pass.ts).
+	const cloth = createClothPass( created, registry, retire );
+	// Character instance matrices from a batch table (placement-pass.ts).
+	const placement = createPlacementPass( created, registry, retire );
+	// The persistent actor records' GPU mirror (actor-table.ts): one for the
+	// device, its skeleton words resolved through the skeletal pass.
+	const actorTable = animation ?
+		createActorTable( {
+			device: created,
 			retire,
-			VERTEX_BYTES
-		),
-		indexSlabs = createBufferSlabs(
-			created,
-			"geometry-indices",
-			GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
-			retire,
-			INDEX_BYTES
-		);
-	// World draws bind the shared world uniform, not a transform of their own.
-	const worldBinding: Binding = Object.freeze( { buffer: worldUniform, offset: 0, size: 64 } );
-	// A particle presentation copies whole instance tables (particles.ts), so
-	// a draw that may present one keeps a buffer of its own.
-	const ownedInstances = new Set<GPUBuffer>();
+			view: owner => animation.skeleton( owner ),
+			moved: () => animation.skeletonMoves()
+		} ) :
+		null;
+	// The scratch calls of the two positional commands with most streams,
+	// refilled on every call: a ribbon or a batch updates every frame.
+	const positionUpdate: PositionUpdate = { positions: NO_FLOATS };
+	const instanceUpdate: InstanceUpdate = { instances: NO_FLOATS };
+
 	/*
 	================
-	instanceStore
+	socketRow
+
+	The instance buffer and byte offset of draw's row, which a socket job
+	writes; null for a released draw or a row past its capacity.
 	================
 	*/
-	function instanceStore( bytes: number, owned: boolean ): BufferSlice {
-		if ( !owned ) return instanceSlabs.allocate( bytes );
-		const buffer = created.createBuffer( { label: "geometry-instances", size: bytes, usage: instanceUsage } );
-		ownedInstances.add( buffer );
+	function socketRow( draw: unknown, row: number ) {
+		const handle = draw as GeometryDraw, meta = registry.metadata.get( handle );
+		if ( !meta || row < 0 || row >= handle.instanceCapacity ) return null;
+		return { buffer: meta.instances.buffer, offset: (meta.instances.offset ?? 0) + row * INSTANCE_ROW_BYTES };
+	}
+
+	/*
+	================
+	socketChannel
+
+	A new character renderer's socket channel; its dispose forgets it.
+	================
+	*/
+	function socketChannel( skeletal: Animation ): SocketChannel {
+		const pass = createSocketPass( created, skeletal, socketPipeline!, retire );
+		socketChannels.add( pass );
 		return {
-			binding: Object.freeze( { buffer, offset: 0, size: bytes } ),
-			destroy() {
-				ownedInstances.delete( buffer );
-				buffer.destroy();
+			available: pass.available,
+			queue: jobs => pass.queue( jobs, socketRow ),
+			copyWorld: pass.copyWorld,
+			readback: pass.readback,
+			dispose() {
+				socketChannels.delete( pass );
+				pass.dispose();
 			}
 		};
 	}
-	const defaultSkin = created.createBuffer( {
-			label: "geometry-default-skin",
-			size: 32,
-			usage: GPUBufferUsage.STORAGE
-		} ),
-		defaultBones = created.createBuffer( {
-			label: "geometry-default-bones",
-			size: 64,
-			usage: GPUBufferUsage.STORAGE
-		} );
-	/*
-	================
-	SharedPalette
-	================
-	*/
-	type SharedPalette = { source: Float32Array; buffer: GPUBuffer; refs: number; revision: number; };
-	const sharedPalettes = new Map<Float32Array, SharedPalette>();
-	/*
-	================
-	releasePalette
-	================
-	*/
-	function releasePalette( palette: SharedPalette | undefined ) {
-		if ( palette && !--palette.refs ) {
-			animation?.release( palette.source );
-			retire( palette.buffer );
-			sharedPalettes.delete( palette.source );
-		}
-	}
-	/*
-	================
-	validatePaletteOffsets
-	================
-	*/
-	function validatePaletteOffsets( offsets: Uint32Array | undefined, boneBytes: number, jointMaximum: number ) {
-		if ( !offsets ) throw Error( "Palette offset outside bone storage" );
-		const joints = boneBytes / 64;
-		for ( let i = 0; i < offsets.length; i++ ) {
-			if ( offsets[i]! + jointMaximum >= joints ) throw Error( "Palette offset outside bone storage" );
-		}
-	}
-	/*
-	================
-	writeStream
 
-	GPU-written palettes and particle streams retain their immediate path.
-	================
-	*/
-	function writeStream( buffer: GPUBuffer, offset: number, data: Float32Array, cpu = true ) {
-		const gpu = current();
-		if ( cpu ) uploads.write( buffer, offset, data );
-		else gpu.queue.writeBuffer( buffer, offset, data.buffer as ArrayBuffer, data.byteOffset, data.byteLength );
-	}
 	/*
 	================
-	geometryBinding
+	liveDeviceDraw
+
+	draw as this owner's handle, refused once released or foreign.
 	================
 	*/
-	const geometryBinding = (
-		uniform: Binding,
-		storage: Binding,
-		material: Binding,
-		pipeline: GPURenderPipeline,
-		clampedSampling: boolean,
-		image?: ImageDraw,
-		skin = defaultSkin,
-		bones = defaultBones,
-		environmentImage?: ImageDraw,
-		capture = false
-	) => {
-		const cascade = shadowEnabled ? ensureSunShadow().cascadeView() : shadowDummyView;
-		return current().createBindGroup( {
-			layout: pipeline.getBindGroupLayout( 0 ),
-			entries: [
-				{ binding: 9, resource: capture ? white.createView() : waterReflection.view() ?? white.createView() },
-				{ binding: 10, resource: { buffer: capture ? waterReflection.capture : waterReflection.main } },
-				{ binding: 11, resource: lightmapSampler },
-				{ binding: 12, resource: waterSampler },
-				{ binding: 13, resource: cascade },
-				{ binding: 14, resource: shadowCompare },
-				{ binding: 0, resource: uniform },
-				{ binding: 1, resource: storage },
-				{ binding: 2, resource: material },
-				{
-					binding: 3,
-					resource: clampedSampling ? lightmapSampler : worldSampler
-				},
-				{
-					binding: 4,
-					resource: (image ? images.texture( image ) : white).createView( { dimension: "2d-array" } )
-				},
-				{ binding: 5, resource: { buffer: environment } },
-				{ binding: 6, resource: { buffer: skin } },
-				{ binding: 7, resource: { buffer: bones } },
-				{
-					binding: 8,
-					resource: (environmentImage ? images.texture( environmentImage ) : white).createView( {
-						dimension: "2d-array"
-					} )
-				}
-			]
-		} );
-	};
-	const metadata = new Map<GeometryDraw, {
-		water: boolean;
-		state: GeometryPipelineState;
-		uniform: Binding;
-		material: Binding;
-		instances: Binding;
-		// The slab ranges behind the three bindings (no transform for a world
-		// draw); owned marks an instance table with a buffer of its own.
-		stores: {
-			transform?: BufferSlice;
-			material: BufferSlice;
-			instances: BufferSlice;
-			owned: boolean;
-			// Absent for a skinned draw, whose streams are buffers of its own.
-			vertices?: BufferSlice;
-			indices?: BufferSlice;
+	function liveDeviceDraw( draw: GeometryDraw ): DeviceDraw {
+		if ( !(draw instanceof DeviceDraw) ) throw new Error( "Unknown geometry draw" );
+		if ( !registry.metadata.has( draw ) ) throw new Error( "Unknown geometry draw" );
+		return draw;
+	}
+
+	/*
+	================
+	gpuAnimationCommands
+
+	The skeletal pass's commands, present only with GPU animation.
+	================
+	*/
+	function gpuAnimationCommands( skeletal: Animation ) {
+		return {
+			gpuAnimationStats: () => ({
+				...skeletal.stats(),
+				cpuUploadBytes: palettes.cpuUploadBytes(),
+				culledDraws: instanceCull.stats().draws,
+				cullDispatches: instanceCull.stats().dispatches,
+				actorSlots: actorTable?.capacity() ?? 0
+			}),
+			socketChannel: () => socketChannel( skeletal ),
+			prepareGpuBones: ( request: GpuBonesRequest ) => palettes.prepareGpuBones( request ),
+			clockGpuBones: ( seconds: number ) => skeletal.clock( seconds ),
+			publishActors: ( update: ActorSceneUpdate ) => actorTable?.update( update ),
+			actorTable: () => actorTable?.buffer() ?? null
 		};
-		image?: ImageDraw;
-		environmentImage?: ImageDraw;
-		vertices?: Float32Array;
-		// The vertex buffer's length in floats (14 a vertex), the bound of a
-		// streamVertices write.
-		vertexFloats: number;
-		skin: GPUBuffer;
-		bones: GPUBuffer;
-		// The bone and index buffers' sizes, read once: a GPUBuffer's size
-		// crosses into the browser on every read, and updates run every frame.
-		boneBytes: number;
-		// Particle-capable owned palettes and instances may be written by compute.
-		cpuUploads: boolean;
-		indexBytes: number;
-		palette?: SharedPalette;
-		jointMaximum: number;
-		// Lightmaps and decals sample with clamped addressing.
-		clampedSampling: boolean;
-		// The material uniform's TEXTUREFACTOR offset in bytes (its last vec4).
-		textureFactorOffset: number;
-		// The draw handle itself, which this owner updates in place.
-		selection: DeviceDraw;
-	}>();
-	let shadows: ReturnType<typeof createCharacterShadows> | undefined;
-	// The experimental sun cascade: created on first use (the renderer
-	// prepares it once the stage is on), borrowing each caster's buffers
-	// through the metadata resolver, as the silhouette shadows do.
-	let sunShadows: ReturnType<typeof createSunShadow> | undefined;
-	const ensureSunShadow = () =>
-		sunShadows ??= createSunShadow(
-			current(),
-			environment,
-			ENVIRONMENT_SHADOW_MATRIX_OFFSET,
-			draw => {
-				const meta = metadata.get( draw ), buffers = geometryBuffers.get( draw );
-				return meta && buffers ?
-					{
-						instances: meta.instances,
-						material: meta.material,
-						skin: meta.skin,
-						bones: meta.bones,
-						image: meta.image ? images.texture( meta.image ) : undefined
-					} :
-					undefined;
-			},
-			retire
-		);
+	}
+
 	const commands: GeometryCommands = Object.freeze( {
-		/*
-		================
-		hdrPreview
-
-		Port-only, not native: only the fullscreen preview resolve consumes
-		coverage alpha. Portrait and doll UI textures retain authored alpha.
-		Borrow buffers without changing source handles; bindings follow their
-		source revision and counts are refreshed for each prepared frame.
-		================
-		*/
-		hdrPreview( draws: readonly GeometryDraw[] ): readonly GeometryDraw[] {
-			if ( !floatScene ) return draws;
-			return draws.map( draw => {
-				const meta = metadata.get( draw ), buffers = geometryBuffers.get( draw );
-				if ( !meta || !buffers ) throw Error( "Unknown or released HDR preview draw" );
-				let cached = previewBindings.get( draw );
-				if ( !cached || cached.source !== draw.binding ) {
-					const pipeline = pipelines( meta.state, true, true );
-					cached = {
-						source: draw.binding,
-						draw: {
-							...draw,
-							pipeline,
-							binding: geometryBinding(
-								meta.uniform,
-								meta.instances,
-								meta.material,
-								pipeline,
-								meta.clampedSampling,
-								meta.image,
-								meta.skin,
-								meta.bones,
-								meta.environmentImage
-							),
-							vertices: draw.vertices,
-							indices: draw.indices,
-							count: draw.count,
-							indexCount: draw.indexCount,
-							instanceCount: draw.instanceCount,
-							instanceCapacity: draw.instanceCapacity
-						}
-					};
-					previewBindings.set( draw, cached );
-				}
-				return {
-					...cached.draw,
-					indexCount: draw.indexCount,
-					instanceCount: draw.instanceCount,
-					instanceCapacity: draw.instanceCapacity
-				};
-			} );
+		hdrPreview( draws: readonly GeometryDraw[] ) {
+			return bindings.hdrPreview( draws );
 		},
-		/*
-        ================
-        waterReflection
-
-        Capture variants share geometry and palettes, but use an independent
-        bind group. The native orbit camera preserves handedness; 8BA130 selects
-        D3DCULL_CCW (clockwise fronts). Water never appears in its own image.
-        ================
-        */
+		singleSampled( draws: readonly GeometryDraw[] ) {
+			return bindings.singleSampled( draws );
+		},
 		waterReflection(
 			input: { matrix?: Float32Array; height: number; above: boolean; seconds: number; },
 			draws: readonly GeometryDraw[]
 		) {
-			const { matrix, height, above, seconds } = input;
-			if ( waterReflection.update( matrix, height, above, seconds ) ) {
-				for ( const [draw, meta] of metadata ) {
-					DeviceDraw.rebind(
-						meta.selection,
-						geometryBinding(
-							meta.uniform,
-							meta.instances,
-							meta.material,
-							draw.pipeline,
-							meta.clampedSampling,
-							meta.image,
-							meta.skin,
-							meta.bones,
-							meta.environmentImage
-						)
-					);
-				}
-			}
-			if ( !matrix ) return undefined;
-			const reflected: GeometryDraw[] = [];
-			for ( const draw of draws ) {
-				const meta = metadata.get( draw );
-				if ( !meta || meta.water || draw.deferredParticle ) continue;
-				let cached = reflectedBindings.get( draw );
-				if ( !cached || cached.source !== draw.binding ) {
-					const pipeline = pipelines( meta.state, floatScene );
-					const binding = geometryBinding(
-						meta.uniform,
-						meta.instances,
-						meta.material,
-						pipeline,
-						meta.clampedSampling,
-						meta.image,
-						meta.skin,
-						meta.bones,
-						meta.environmentImage,
-						true
-					);
-					cached = {
-						source: draw.binding,
-						draw: {
-							...draw,
-							pipeline,
-							binding,
-							vertices: draw.vertices,
-							indices: draw.indices,
-							count: draw.count,
-							indexCount: draw.indexCount,
-							instanceCount: draw.instanceCount,
-							instanceCapacity: draw.instanceCapacity
-						}
-					};
-					reflectedBindings.set( draw, cached );
-				}
-				reflected.push( { ...cached.draw, indexCount: draw.indexCount, instanceCount: draw.instanceCount } );
-			}
-			return {
-				encode( encoder: GPUCommandEncoder ) {
-					waterReflection.encode( encoder, reflected );
-				}
-			};
+			return bindings.waterReflection( input, draws );
 		},
-		/*
-		================
-		characterShadows
-		================
-		*/
-		characterShadows(
-			requests: readonly import("../internal/gpu-contract").CharacterShadowRequest[],
-			blob?: ImageDraw
-		) {
-			if ( !shadows && !requests.length ) return [];
-			shadows ??= createCharacterShadows(
-				current(),
-				worldUniform,
-				images.texture,
-				draw => {
-					const meta = metadata.get( draw ), buffers = geometryBuffers.get( draw );
-					return meta && buffers ?
-						{ instances: meta.instances, material: meta.material, skin: meta.skin, bones: meta.bones } :
-						undefined;
-				},
-				// The receiver draws land in the scene target: the getter
-				// follows the HDR stage's scene format.
-				() => (floatScene ? "rgba16float" : format),
-				retire
-			);
-			return shadows.prepare( requests, blob );
+		characterShadows( requests: readonly CharacterShadowRequest[], blob?: ImageDraw ) {
+			return shadows.characterShadows( requests, blob );
 		},
-		...(animation ?
-			{
-				gpuAnimationStats: () => ({ ...animation.stats(), cpuUploadBytes: mixedCpuUploadBytes }),
-				prepareGpuBones: (
-					source: Float32Array,
-					model: import("@/engine/contracts/character").CharacterModel,
-					primitive: import("@/engine/contracts/character").CharacterPrimitive,
-					samples: readonly ({
-						readonly clip: import("@/engine/contracts/character").CharacterClip;
-						readonly time: number;
-					} | null)[],
-					revision: number
-				) => {
-					current();
-					const palette = sharedPalettes.get( source );
-					if ( !palette ) return false;
-					if (
-						!Number.isSafeInteger( revision ) || revision < 0 || revision < palette.revision
-					) throw Error( "Invalid GPU palette revision" );
-					if ( palette.revision === revision ) return true;
-					if ( !animation.prepare( source, palette.buffer, model, primitive, samples ) ) return false;
-					// CPU writes and GPU jobs own disjoint canonical pose slots.
-					const stride = primitive.joints.length * 64;
-					for ( let i = 0; i < samples.length; ) {
-						if ( samples[i] !== null ) {
-							i++;
-							continue;
-						}
-						const first = i;
-						while ( i < samples.length && samples[i] === null ) i++;
-						const bytes = (i - first) * stride;
-						current().queue.writeBuffer(
-							palette.buffer,
-							first * stride,
-							source.buffer as ArrayBuffer,
-							source.byteOffset + first * stride,
-							bytes
-						);
-						mixedCpuUploadBytes += bytes;
-					}
-					palette.revision = revision;
-					return true;
-				}
-			} :
-			{}),
+		...(animation ? gpuAnimationCommands( animation ) : {}),
 		/*
 		================
 		presentParticles
+
+		Hands an owned skinned draw's instances and palette to the particle
+		presentation, which draws one instance a slot from its own output;
+		the draw rebinds to what it now draws.
 		================
 		*/
-		presentParticles( draw: GeometryDraw, presentation: import("../internal/gpu-contract").ParticlePresentation ) {
-			const meta = metadata.get( draw ), buffers = geometryBuffers.get( draw );
+		presentParticles( draw: GeometryDraw, presentation: ParticlePresentation ) {
+			const meta = registry.metadata.get( draw );
 			if ( !particles ) throw Error( "Particle presentation unavailable" );
-			if ( !meta || !buffers || meta.bones === defaultBones || meta.palette ) {
+			if ( !meta || !registry.buffers.has( draw ) || meta.bones === stores.defaultBones || meta.palette ) {
 				throw Error( "Particle presentation requires an owned skinned draw" );
 			}
 			if ( meta.selection.instanceCount !== presentation.rows * presentation.slots ) {
 				throw Error( "Particle presentation must draw one instance a slot" );
 			}
 			if ( !meta.stores.owned ) throw Error( "Particle presentation requires owned instances" );
-			particles.present( draw, meta.instances.buffer, meta.bones, presentation );
+			particles.present( draw, meta.instances.buffer, meta.bones, presentation, drawn => {
+				meta.drawn = drawn;
+				DeviceDraw.rebind( meta.selection, bindings.drawBinding( meta, draw.pipeline ) );
+				shadows.forget( draw );
+			} );
 		},
-		/*
-		================
-		updateBones
-		================
-		*/
 		updateBones( draw: GeometryDraw, bones: Float32Array, revision?: number ) {
-			const meta = metadata.get( draw );
-			if ( !meta || meta.bones === defaultBones || bones.byteLength > meta.boneBytes ) {
-				throw new Error( "Invalid bone palette" );
-			}
-			if ( meta.palette ) {
-				if (
-					typeof revision !== "number" || !Number.isSafeInteger( revision ) || revision < 0 ||
-					revision < meta.palette.revision || bones.buffer !== meta.palette.source.buffer ||
-					bones.byteOffset !== meta.palette.source.byteOffset
-				) throw Error( "Invalid shared palette revision" );
-				if ( meta.palette.revision === revision ) return 0;
-			}
-			if ( meta.palette ) animation?.cancel( meta.palette.source );
-			writeStream( meta.bones, 0, bones, meta.cpuUploads && (!animation || !meta.palette) );
-			if ( meta.palette ) meta.palette.revision = revision!;
-			return bones.byteLength;
+			return palettes.updateBones( registry.metadata.get( draw ), bones, revision );
 		},
 		/*
 		================
-		updateIndices
+		cullDraw
+
+		The GPU-culled draws (index-cull.ts): cullDraw adopts a live draw with
+		room for capacity source indices, cullSource and cullRanges fill it,
+		cullView sets the frame's frusta. A culled draw's indices are the
+		pass's, never updateIndices'.
 		================
 		*/
+		cullDraw( draw: GeometryDraw, capacity: number ) {
+			indexCull.adopt( liveDeviceDraw( draw ), capacity );
+		},
+		cullSource( draw: GeometryDraw, at: number, indices: Uint32Array ) {
+			indexCull.source( liveDeviceDraw( draw ), at, indices );
+		},
+		cullRanges( draw: GeometryDraw, table: Uint32Array, count: number ) {
+			indexCull.ranges( liveDeviceDraw( draw ), table, count );
+		},
+		cullView( main: Float64Array, mirror: Float64Array | null ) {
+			indexCull.view( main, mirror );
+			objectCull.view( main, mirror );
+			instanceCull.view( main, mirror );
+		},
+		/*
+		================
+		cullObject
+
+		Makes an opaque world object draw GPU-culled against sphere (centre
+		xyz, radius; object-cull.ts): it stays in the frame's list while
+		resident.
+		================
+		*/
+		cullObject( draw: GeometryDraw, sphere: readonly number[] ) {
+			objectCull.adopt( liveDeviceDraw( draw ), sphere );
+		},
+		/*
+		================
+		cullInstances
+
+		Makes an opaque character draw's rows GPU-culled and compacted
+		(instance-cull.ts) against its model's radius; false when the draw
+		keeps the CPU's instance count.
+		================
+		*/
+		cullInstances: ( draw: GeometryDraw, radius: number ) => instanceCull.adopt( liveDeviceDraw( draw ), radius ),
+		/*
+		================
+		mapActors
+
+		A culled draw's rows' actor slots, so the cull pass places them from
+		the actor table (instance-cull.ts actors).
+		================
+		*/
+		mapActors: ( draw: GeometryDraw, slots: Int32Array, revision: number ) =>
+			instanceCull.actors( liveDeviceDraw( draw ), slots, revision ),
+		instanceCullAvailable: () => instanceCull.available(),
+		drawRevision: () => DeviceDraw.revision,
+		/*
+		================
+		weatherSpawn / weatherCorners / weatherStep
+
+		The resident weather drops (weather-particles.ts): new drops' records
+		into a region's slots, a region's billboard corners, and the frame's
+		one step, which the next prepare encodes.
+		================
+		*/
+		weatherSpawn( region: number, slot: number, records: Uint32Array ) {
+			weatherParticles.spawn( region, slot, records );
+		},
+		weatherCorners( region: number, corners: Float32Array ) {
+			weatherParticles.corners( region, corners );
+		},
+		weatherStep( step: WeatherStep ) {
+			return weatherParticles.step( step );
+		},
 		updateIndices( draw: GeometryDraw, indices: Uint32Array ) {
-			const gpu = current(), buffers = geometryBuffers.get( draw ), meta = metadata.get( draw );
-			if ( !buffers || !meta || indices.byteLength > meta.indexBytes ) {
-				throw new Error( "Invalid index selection" );
-			}
-			if ( indices.byteLength ) {
-				gpu.queue.writeBuffer(
-					draw.indices,
-					(draw.firstIndex ?? 0) * INDEX_BYTES,
-					indices.buffer as ArrayBuffer,
-					indices.byteOffset,
-					indices.byteLength
-				);
-			}
-			DeviceDraw.select( meta.selection, indices.length, 1 );
+			streams.updateIndices( draw, indices );
 		},
-		/*
-		================
-		updatePositions
-		================
-		*/
 		updatePositions(
 			draw: GeometryDraw,
 			positions: Float32Array,
@@ -621,226 +432,62 @@ export function createGeometryResources(
 			ranges?: readonly (readonly [number, number])[],
 			slot?: number
 		) {
-			const meta = metadata.get( draw ), count = positions.length / 3;
-			current();
-			if ( !meta ) throw Error( "Invalid position update" );
-			const mirror = meta.vertices;
-			if ( !mirror ) throw Error( "Geometry was uploaded without dynamicVertices" );
-			// A whole mesh (no slot) covers its draw exactly; a layer member at
-			// any slot, the first one included, fits inside it.
-			const base = slot ?? 0;
-			if (
-				!Number.isInteger( base ) || base < 0 ||
-				(slot === undefined ? count !== mirror.length / 14 : base + count > mirror.length / 14) ||
-				colors && colors.length !== count * 4 || uvs && uvs.length !== count * 2
-			) throw Error( "Invalid position update" );
-			const vertices = mirror.subarray( base * 14, (base + count) * 14 );
-			// Ranges are vertex start/count pairs. Validate the complete transaction
-			// before changing the retained CPU mirror or submitting any GPU writes.
-			const spans: [number, number][] = [];
-			for ( const [start, length] of ranges ?? [ [ 0, count ] ] ) {
-				if (
-					!Number.isInteger( start ) || !Number.isInteger( length ) || start < 0 || length < 0 ||
-					start + length > count
-				) throw Error( "Invalid position range" );
-				if ( length ) spans.push( [ start, start + length ] );
-			}
-			spans.sort( ( a, b ) => a[0] - b[0] );
-			let merged = 0;
-			for ( const span of spans ) {
-				const previous = spans[merged - 1];
-				if ( previous && span[0] <= previous[1] ) previous[1] = Math.max( previous[1], span[1] );
-				else spans[merged++] = span;
-			}
-			spans.length = merged;
-			for ( const [start, end] of spans ) {
-				for ( let i = start; i < end; i++ ) {
-					for ( let c = 0; c < 3; c++ ) {
-						if ( !Number.isFinite( positions[i * 3 + c] ) ) throw Error( "Invalid position update" );
-					}
-					if ( colors ) {
-						for ( let c = 0; c < 4; c++ ) {
-							if ( !Number.isFinite( colors[i * 4 + c] ) ) throw Error( "Invalid position update" );
-						}
-					}
-					if ( uvs ) {
-						for ( let c = 0; c < 2; c++ ) {
-							if ( !Number.isFinite( uvs[i * 2 + c] ) ) throw Error( "Invalid position update" );
-						}
-					}
-				}
-			}
-			for ( const [start, end] of spans ) {
-				for ( let i = start; i < end; i++ ) {
-					for ( let c = 0; c < 3; c++ ) vertices[i * 14 + c] = positions[i * 3 + c]!;
-					if ( colors ) { for ( let c = 0; c < 4; c++ ) vertices[i * 14 + 8 + c] = colors[i * 4 + c]!; }
-					if ( uvs ) { for ( let c = 0; c < 2; c++ ) vertices[i * 14 + 6 + c] = uvs[i * 2 + c]!; }
-				}
-				const offset = start * 56;
-				writeStream(
-					draw.vertices,
-					((draw.baseVertex ?? 0) + base) * VERTEX_BYTES + offset,
-					vertices.subarray( start * 14, end * 14 )
-				);
+			positionUpdate.positions = positions;
+			positionUpdate.colors = colors;
+			positionUpdate.uvs = uvs;
+			positionUpdate.ranges = ranges;
+			positionUpdate.slot = slot;
+			try {
+				streams.updatePositions( draw, positionUpdate );
+			} finally {
+				positionUpdate.positions = NO_FLOATS;
+				positionUpdate.colors = positionUpdate.uvs = positionUpdate.ranges = undefined;
 			}
 		},
-		/*
-		================
-		writeVertices
-		================
-		*/
+		writeClothStream( draw: GeometryDraw, first: number, entries: Uint32Array ) {
+			streams.writeClothStream( draw, first, entries );
+		},
 		writeVertices( draw: GeometryDraw, base: number, vertices: Float32Array ) {
-			const meta = metadata.get( draw ), mirror = meta?.vertices;
-			if ( !mirror ) throw Error( "Geometry was uploaded without dynamicVertices" );
-			if (
-				!Number.isInteger( base ) || base < 0 || vertices.length % 14 ||
-				base * 14 + vertices.length > mirror.length
-			) throw Error( "Invalid vertex write" );
-			mirror.set( vertices, base * 14 );
-			writeStream(
-				draw.vertices,
-				((draw.baseVertex ?? 0) + base) * VERTEX_BYTES,
-				mirror.subarray( base * 14, base * 14 + vertices.length )
-			);
+			streams.writeVertices( draw, base, vertices );
 		},
-		/*
-		================
-		dropMirror
-
-		The mirror is the stream the draw was uploaded from: a settled scene's
-		terrain gives it up so the scene's packed arena can be collected.
-		================
-		*/
 		dropMirror( draw: GeometryDraw ) {
-			const meta = metadata.get( draw );
-			if ( !meta ) throw Error( "Stale geometry handle" );
-			meta.vertices = undefined;
+			streams.dropMirror( draw );
 		},
-		/*
-		================
-		streamVertices
-
-		Writes a packed stream at vertex base with no CPU mirror: the caller
-		keeps the stream (a terrain layer member's Geometry.vertices). Bounds
-		and stride are checked as writeVertices checks them; the upload arena
-		copies the bytes at admission, so the caller may change them after.
-		================
-		*/
 		streamVertices( draw: GeometryDraw, base: number, vertices: Float32Array ) {
-			const meta = metadata.get( draw );
-			if ( !meta ) throw Error( "Stale geometry handle" );
-			if (
-				!Number.isInteger( base ) || base < 0 || vertices.length % 14 ||
-				base * 14 + vertices.length > meta.vertexFloats
-			) throw Error( "Invalid vertex write" );
-			writeStream( draw.vertices, ((draw.baseVertex ?? 0) + base) * VERTEX_BYTES, vertices );
+			streams.streamVertices( draw, base, vertices );
 		},
-		/*
-		================
-		updateInstances
-		================
-		*/
 		updateInstances(
 			draw: GeometryDraw,
 			instances: Float32Array,
 			opacity?: Float32Array,
 			appearance?: Float32Array,
 			pointLights?: Float32Array,
-			paletteOffsets?: Uint32Array
+			paletteOffsets?: Uint32Array,
+			rows?: InstanceRows
 		): GeometryDraw {
-			const gpu = current(), buffers = geometryBuffers.get( draw );
-			if ( !buffers ) {
-				throw new Error( "Stale geometry handle" );
-			}
-			const meta = metadata.get( draw )!;
-			if ( meta.palette ) validatePaletteOffsets( paletteOffsets, meta.boneBytes, meta.jointMaximum );
-			else if ( paletteOffsets ) throw Error( "Palette offsets require shared bone storage" );
-			const count = instances.length / 16,
-				packed = packInstances( instances, opacity, appearance, pointLights, paletteOffsets );
-			if ( count <= draw.instanceCapacity ) {
-				// As with position/index/bone writes, the device's uncaptured
-				// error listener owns write failures. Scopes are for allocation.
-				if ( packed.byteLength ) {
-					writeStream( meta.instances.buffer, meta.instances.offset, packed, meta.cpuUploads );
-				}
-				DeviceDraw.select( meta.selection, draw.count, count );
-				return draw;
-			}
-			gpu.pushErrorScope( "validation" );
+			instanceUpdate.instances = instances;
+			instanceUpdate.opacity = opacity;
+			instanceUpdate.appearance = appearance;
+			instanceUpdate.pointLights = pointLights;
+			instanceUpdate.paletteOffsets = paletteOffsets;
+			instanceUpdate.rows = rows;
 			try {
-				if ( count > draw.instanceCapacity ) {
-					const capacity = instanceCapacity( count ),
-						storage = instanceStore( capacity * 160, meta.stores.owned );
-					try {
-						writeStream( storage.binding.buffer, storage.binding.offset, packed, meta.cpuUploads );
-						DeviceDraw.rebind(
-							meta.selection,
-							geometryBinding(
-								meta.uniform,
-								storage.binding,
-								meta.material,
-								draw.pipeline,
-								meta.clampedSampling,
-								meta.image,
-								meta.skin,
-								meta.bones,
-								meta.environmentImage
-							),
-							capacity
-						);
-						shadows?.forget( draw );
-						sunShadows?.forget( draw );
-						// The frame's recorded passes may still read the old storage.
-						retire( meta.stores.instances );
-						meta.stores.instances = storage;
-						meta.instances = storage.binding;
-					} catch ( error ) {
-						retire( storage );
-						throw error;
-					}
-				}
-				DeviceDraw.select( meta.selection, draw.count, count );
-				return draw;
+				return tables.updateInstances( draw, instanceUpdate );
 			} finally {
-				gpu.popErrorScope().then( error => {
-					if ( error ) {
-						fail( error.message );
-					}
-				} ).catch( fail );
+				instanceUpdate.instances = NO_FLOATS;
+				instanceUpdate.opacity = instanceUpdate.appearance = instanceUpdate.pointLights = undefined;
+				instanceUpdate.paletteOffsets = undefined;
+				instanceUpdate.rows = undefined;
 			}
 		},
-		/*
-		================
-		updateTextureFactor
-
-		The draw's D3DRS_TEXTUREFACTOR (rgba in [0, 1]), as a material
-		modifier's pulse sets it each tick.
-		================
-		*/
 		updateTextureFactor( draw: GeometryDraw, rgba: Float32Array ) {
-			const meta = metadata.get( draw );
-			if ( !meta ) throw Error( "Unknown geometry draw" );
-			if ( rgba.length !== 4 || !rgba.every( v => Number.isFinite( v ) && v >= 0 && v <= 1 ) ) {
-				throw Error( "Invalid texture factor" );
-			}
-			current().queue.writeBuffer(
-				meta.material.buffer,
-				meta.material.offset + meta.textureFactorOffset,
-				rgba as Float32Array<ArrayBuffer>
-			);
+			materials.updateTextureFactor( draw, rgba );
 		},
-		/*
-		================
-		updateMaterialColors
-		================
-		*/
 		updateMaterialColors( draw: GeometryDraw, rgb: Float32Array, flags: number ) {
-			const meta = metadata.get( draw );
-			if ( !meta ) throw Error( "Unknown geometry draw" );
-			if ( rgb.length !== 3 || !rgb.every( Number.isFinite ) ) throw Error( "Invalid material colors" );
-			const { buffer, offset } = meta.material;
-			if ( flags & 2 ) current().queue.writeBuffer( buffer, offset, rgb as Float32Array<ArrayBuffer> );
-			if ( flags & 1 ) current().queue.writeBuffer( buffer, offset + 128, rgb as Float32Array<ArrayBuffer> );
+			materials.updateMaterialColors( draw, rgb, flags );
+		},
+		updateRowStates( draw: GeometryDraw, states: Float32Array ) {
+			tables.updateRowStates( draw, states );
 		},
 		updateEquipmentGlow(
 			draw: GeometryDraw,
@@ -850,385 +497,58 @@ export function createGeometryResources(
 			alphaTest: boolean,
 			enabled: boolean
 		) {
-			const meta = metadata.get( draw );
-			if ( !meta ) throw Error( "Unknown geometry draw" );
-			if (
-				color.length !== 3 || uv.length !== 2 || ![ ...color, ...uv ].every( Number.isFinite ) ||
-				![ 1, 2 ].includes( gain )
-			) throw Error( "Invalid equipment glow uniforms" );
-			current().queue.writeBuffer(
-				meta.material.buffer,
-				meta.material.offset + 192,
-				Float32Array.of( ...color, enabled ? gain : 0, ...uv, alphaTest ? 1 : 0, 0 )
-			);
+			materials.updateEquipmentGlow( draw, color, uv, gain, alphaTest, enabled );
 		},
-		/*
-		================
-		updateTextureTransform
-		================
-		*/
 		updateTextureTransform( draw: GeometryDraw, matrix: Float32Array ) {
-			const meta = metadata.get( draw );
-			if ( !meta ) throw Error( "Unknown geometry draw" );
-			if ( matrix.length !== 8 || !matrix.every( Number.isFinite ) ) throw Error( "Invalid texture transform" );
-			current().queue.writeBuffer(
-				meta.material.buffer,
-				meta.material.offset + 144,
-				matrix as Float32Array<ArrayBuffer>
-			);
+			materials.updateTextureTransform( draw, matrix );
 		},
-		/*
-		================
-		updateTransform
-		================
-		*/
 		updateTransform( draw: GeometryDraw, transform: Float32Array ) {
-			const gpu = current(), meta = metadata.get( draw );
-			if ( !meta ) {
-				throw new Error( "Stale geometry handle" );
-			}
-			// A world draw binds the shared world uniform: it has no transform
-			// of its own, and a write to one was never read.
-			if ( !meta.stores.transform ) return;
-			gpu.queue.writeBuffer(
-				meta.uniform.buffer,
-				meta.uniform.offset,
-				transform.buffer as ArrayBuffer,
-				transform.byteOffset,
-				transform.byteLength
-			);
+			tables.updateTransform( draw, transform );
 		},
-		/*
-		================
-		upload
-		================
-		*/
 		upload( data: Geometry, image?: ImageDraw, paletteOffsets?: Uint32Array, environmentImage?: ImageDraw ) {
-			const gpu = current(), buffers: GPUBuffer[] = [], slices: BufferSlice[] = [];
-			let palette: SharedPalette | undefined;
-			gpu.pushErrorScope( "validation" );
-			/*
-			================
-			slice
-
-			A slab range holding data, written in place.
-			================
-			*/
-			const slice = ( store: BufferSlice, data: Float32Array | Uint32Array ) => {
-				slices.push( store );
-				gpu.queue.writeBuffer(
-					store.binding.buffer,
-					store.binding.offset,
-					data.buffer as ArrayBuffer,
-					data.byteOffset,
-					data.byteLength
-				);
-				return store;
-			};
-			/*
-			================
-			buffer
-			================
-			*/
-			const buffer = ( label: string, data: Float32Array | Uint32Array, usage: number ) => {
-				const result = gpu.createBuffer( {
-					label,
-					size: data.byteLength,
-					usage: usage | GPUBufferUsage.COPY_DST
-				} );
-				buffers.push( result );
-				gpu.queue.writeBuffer( result, 0, data.buffer as ArrayBuffer, data.byteOffset, data.byteLength );
-				return result;
-			};
-			try {
-				// The asset worker packs terrain (Geometry.vertices); pack anything else here.
-				const interleaved = data.vertices?.length === data.positions.length / 3 * 14 ?
-					data.vertices :
-					packGeometryVertices( data );
-				// A skinned shader reads its per-vertex skin table by vertex_index,
-				// which a baseVertex would shift: skinned streams keep own buffers.
-				const skinned = !!(data.joints && data.weights && data.bones),
-					vertexStore = skinned ?
-						undefined :
-						slice( vertexSlabs.allocate( interleaved.byteLength ), interleaved ),
-					indexStore = skinned ?
-						undefined :
-						slice( indexSlabs.allocate( data.indices.byteLength ), data.indices ),
-					vertices = vertexStore?.binding.buffer ??
-						buffer( "geometry-vertices", interleaved, GPUBufferUsage.VERTEX ),
-					indices = indexStore?.binding.buffer ??
-						buffer( "geometry-indices", data.indices, GPUBufferUsage.INDEX ),
-					transform = data.world ? undefined : slice( transformSlabs.allocate( 64 ), data.transform ),
-					uniform = transform?.binding ?? worldBinding;
-				const instances = data.instances ??
-						new Float32Array( [ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 ] ),
-					count = instances.length / 16,
-					capacity = instanceCapacity( count ),
-					packed = packInstances( instances, undefined, undefined, undefined, paletteOffsets ),
-					// Only owned (unshared) bone palettes can present particles.
-					owned = !!(data.joints && data.weights && data.bones && !paletteOffsets);
-				const storage = instanceStore( capacity * 160, owned );
-				slices.push( storage );
-				if ( instances.byteLength ) {
-					gpu.queue.writeBuffer(
-						storage.binding.buffer,
-						storage.binding.offset,
-						packed.buffer as ArrayBuffer,
-						packed.byteOffset,
-						packed.byteLength
-					);
-				}
-				let skinBuffer = defaultSkin, boneBuffer = defaultBones;
-				let jointMaximum = 0;
-				if ( data.joints ) {
-					for ( const joint of data.joints ) jointMaximum = Math.max( jointMaximum, joint );
-				}
-				if ( data.joints && data.weights && data.bones ) {
-					const packed = new ArrayBuffer( data.joints.length * 8 ),
-						joints = new Uint32Array( packed ),
-						weights = new Float32Array( packed );
-					for ( let v = 0; v < data.joints.length / 4; v++ ) {
-						for ( let c = 0; c < 4; c++ ) {
-							joints[v * 8 + c] = data.joints[v * 4 + c]!;
-							weights[v * 8 + 4 + c] = data.weights[v * 4 + c]!;
-						}
-					}
-					skinBuffer = buffer( "geometry-skin", joints, GPUBufferUsage.STORAGE );
-					if ( paletteOffsets ) {
-						palette = sharedPalettes.get( data.bones );
-						if ( !palette ) {
-							const storage = gpu.createBuffer( {
-								label: "geometry-palette",
-								size: data.bones.byteLength,
-								usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
-							} );
-							palette = { source: data.bones, buffer: storage, refs: 0, revision: -1 };
-							sharedPalettes.set( data.bones, palette );
-						}
-						palette.refs++;
-						boneBuffer = palette.buffer;
-					} else {boneBuffer = buffer(
-							"geometry-bones",
-							data.bones,
-							GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
-						);}
-				}
-				if ( paletteOffsets ) {
-					if ( !palette ) throw Error( "Palette offsets require skinned geometry" );
-					validatePaletteOffsets( paletteOffsets, boneBuffer.size, jointMaximum );
-				}
-				const mat = data.material;
-				if ( mat?.environmentReflection && !environmentImage ) {
-					throw Error( "Reflective material requires its owned environment texture" );
-				}
-				if ( mat?.objectLightmap && (!environmentImage || !data.maskUVs && !data.vertices) ) {
-					throw Error( "Lightmapped material requires its lightmap texture and UVs" );
-				}
-				const materialData = new Float32Array( [
-						...(mat?.color ?? [ 0.75, 0.78, 0.82, 1 ]),
-						mat?.alphaCutoff ?? 0,
-						mat?.unlit === false ? 0 : 1,
-						mat?.terrain ? 1 : 0,
-						mat?.stageFactor ?? 1,
-						data.bones ?
-							(mat?.sharedPose ?
-								-data.bones.length / 16 :
-								data.bones.length / 16 / Math.max( 1, count )) :
-							0,
-						mat?.lightmap ? 1 : 0,
-						mat?.water ? 1 : 0,
-						mat?.sky ?? 0,
-						1,
-						1,
-						0,
-						0,
-						mat?.objectLight ?? 1,
-						mat?.objectLight !== undefined ? 1 : 0,
-						mat?.instanceFade ? 2 : mat?.objectFade ? 1 : 0,
-						mat?.fadeAlphaOnly ? 1 : 0,
-						mat?.fogDisabled ? 1 : 0,
-						mat?.fog ? 1 : 0,
-						mat?.textureAlpha === false ? 1 : 0,
-						mat?.instanceMaterialTint ? 1 : 0,
-						...(mat?.fog ?
-							[
-								((mat.fog.color >>> 16) & 255) / 255,
-								((mat.fog.color >>> 8) & 255) / 255,
-								(mat.fog.color & 255) / 255,
-								mat.fog.nearPlane,
-								mat.fog.farPlane,
-								mat.fog.intensity,
-								0,
-								0
-							] :
-							[ 0, 0, 0, 0, 0, 0, 0, 0 ]),
-						...(mat?.ambient ?? [ 1, 1, 1 ]),
-						mat?.surfaceAlpha ? 1 : 0,
-						1,
-						0,
-						0,
-						0,
-						0,
-						1,
-						0,
-						0,
-						mat?.environmentReflection ? 1 : 0,
-						mat?.alphaCompare ?? 7,
-						// Port-only, not native: reflection.z admits world-space
-						// receivers; portrait/doll coordinates belong to another scene.
-						data.world === true ? 1 : 0,
-						mat?.water && environmentImage ? 1 : 0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						...packTextureStage( mat?.textureStage ),
-						// The stage policy: x, DIFFUSE is the BSR shader's oD0; y, the
-						// draw blends nothing, so its surviving pixels are opaque; z, stage 1
-						// is the object's lightmap (binding 8 at the second UV set).
-						mat?.shaderDiffuse ? 1 : 0,
-						geometryPipelineState( mat ).blend ? 0 : 1,
-						mat?.objectLightmap ? 1 : 0,
-						0,
-						// D3DRS_TEXTUREFACTOR, read by a stage's TFACTOR argument.
-						...(mat?.textureFactor ?? [ 1, 1, 1, 1 ])
-					] ),
-					material = slice( materialSlabs.allocate( materialData.byteLength ), materialData );
-				const selected = pipelines( geometryPipelineState( mat ), floatScene ),
-					clampedSampling = !!(mat?.lightmap || mat?.decal) && !mat?.groundDecal;
-				const binding = geometryBinding(
-					uniform,
-					storage.binding,
-					material.binding,
-					selected,
-					clampedSampling,
-					image,
-					skinBuffer,
-					boneBuffer,
-					environmentImage
-				);
-				const draw = new DeviceDraw(
-					{
-						deferredParticle: mat?.deferredParticle,
-						blended: data.material?.sky ? false : data.material?.blend ?? false,
-						pipeline: selected,
-						vertices,
-						indices,
-						baseVertex: (vertexStore?.binding.offset ?? 0) / VERTEX_BYTES,
-						firstIndex: (indexStore?.binding.offset ?? 0) / INDEX_BYTES,
-						count: data.indices.length
-					},
-					binding,
-					capacity,
-					count
-				);
-				// The draw binds its images until release; a released image is
-				// refused here, before the draw is recorded.
-				if ( image ) images.acquire( image );
-				if ( environmentImage ) {
-					try {
-						images.acquire( environmentImage );
-					} catch ( error ) {
-						if ( image ) images.drop( image );
-						throw error;
-					}
-				}
-				geometryBuffers.set( draw, buffers );
-				metadata.set( draw, {
-					water: !!mat?.water,
-					state: geometryPipelineState( mat ),
-					uniform,
-					material: material.binding,
-					instances: storage.binding,
-					stores: {
-						transform,
-						material,
-						instances: storage,
-						owned,
-						vertices: vertexStore,
-						indices: indexStore
-					},
-					image,
-					environmentImage,
-					...(data.dynamicVertices ? { vertices: interleaved } : {}),
-					vertexFloats: interleaved.length,
-					skin: skinBuffer,
-					bones: boneBuffer,
-					boneBytes: boneBuffer.size,
-					cpuUploads: !particles || boneBuffer === defaultBones || !!palette,
-					indexBytes: data.indices.byteLength,
-					palette,
-					jointMaximum,
-					clampedSampling,
-					textureFactorOffset: materialData.byteLength - 16,
-					selection: draw
-				} );
-				return draw;
-			} catch ( error ) {
-				releasePalette( palette );
-				for ( const item of buffers ) {
-					item.destroy();
-				}
-				for ( const item of slices ) retire( item );
-				throw error;
-			} finally {
-				gpu.popErrorScope().then( error => {
-					if ( error ) {
-						fail( error.message );
-					}
-				} ).catch( fail );
-			}
+			return lifetime.upload( { data, image, paletteOffsets, environmentImage } );
 		},
-		/*
-		================
-		releasedDraw
-		================
-		*/
 		releasedDraw( draw: GeometryDraw ) {
-			const released = releasedDraws.get( draw );
-			return released ? { atMs: released.atMs, stack: released.error.stack ?? "" } : undefined;
+			return lifetime.releasedDraw( draw );
+		},
+		release( draw: GeometryDraw ) {
+			lifetime.release( draw );
+			cloth.forget( draw );
+			placement.forget( draw );
+		},
+		placeInstances( draw: GeometryDraw, matrices: Float32Array, first: number, end: number ) {
+			return placement.place( draw, matrices, first, end );
+		},
+		clothAvailable() {
+			return cloth.available();
+		},
+		particleTicks() {
+			return !!particles?.available();
+		},
+		particleGraphs() {
+			return particles?.graphs();
 		},
 		/*
 		================
-		release
+		graphRibbon
+
+		A graph ribbon draw's strips this frame, written by the GPU into its
+		vertices (particle-graphs.ts ribbon).
 		================
 		*/
-		release( draw: GeometryDraw ) {
-			// The releasing stack names the owner if another one still lists it.
-			// Keep the first record: a repeated release must not hide the original.
-			if ( !releasedDraws.has( draw ) ) {
-				releasedDraws.set( draw, {
-					atMs: performance.now(),
-					// Preserve the releasing call site, but format its stack only if a
-					// stale draw is actually reported. Region retirement releases many.
-					error: new Error( "geometry release" )
-				} );
+		graphRibbon( draw: GeometryDraw, request: GraphRibbonRequest ) {
+			const meta = registry.metadata.get( draw ), graphs = particles?.graphs();
+			if ( !meta || !graphs ) return;
+			if ( request.rows * request.points * RIBBON_POINT_VERTICES > meta.vertexFloats / VERTEX_FLOATS ) {
+				throw Error( "Graph ribbon outside its draw" );
 			}
-			shadows?.forget( draw );
-			sunShadows?.forget( draw );
-			for ( const buffer of geometryBuffers.get( draw ) ?? [] ) {
-				retire( buffer );
-			}
-			const meta = metadata.get( draw );
-			if ( meta ) {
-				if ( meta.stores.transform ) retire( meta.stores.transform );
-				if ( meta.stores.vertices ) retire( meta.stores.vertices );
-				if ( meta.stores.indices ) retire( meta.stores.indices );
-				retire( meta.stores.material );
-				retire( meta.stores.instances );
-			}
-			releasePalette( meta?.palette );
-			if ( meta?.image ) images.drop( meta.image );
-			if ( meta?.environmentImage ) images.drop( meta.environmentImage );
-			particles?.release( draw );
-			geometryBuffers.delete( draw );
-			metadata.delete( draw );
+			graphs.ribbon( request, draw.vertices, (draw.baseVertex ?? 0) * VERTEX_BYTES );
+		},
+		clothStep( draw: GeometryDraw, plan: ClothGpuPlan, command: ClothCommand ) {
+			return cloth.queue( draw, plan, command );
 		}
 	} );
+
 	return {
 		/*
 		================
@@ -1236,7 +556,7 @@ export function createGeometryResources(
 		================
 		*/
 		beginFrame() {
-			uploads.beginFrame();
+			stores.uploads.beginFrame();
 			particles?.beginFrame();
 		},
 		/*
@@ -1247,57 +567,70 @@ export function createGeometryResources(
 		streams upload before the completed frame's compute and render work.
 		================
 		*/
-		uploads,
+		uploads: stores.uploads,
 		/*
 		================
-		endFrame
+		flushMaterials
+
+		The dynamic materials' and the row states' updates in one write a
+		slab. The device calls it before every frame submit, the deferred
+		frame's included, so the writes precede the commands that read them;
+		endFrame calls it too.
 		================
 		*/
-		endFrame: uploads.endFrame,
-		commands,
-		ready: Promise.all( [ animation?.ready, particles?.ready ] ),
-		/*
-		================
-		prepare
-		================
-		*/
-		prepare( encoder: GPUCommandEncoder, timing?: import("../internal/gpu-contract").GpuTimingFrame ) {
-			animation?.encode( encoder, timing );
-			particles?.encode( encoder, timing );
-			shadows?.encode( encoder, timing );
+		flushMaterials() {
+			stores.flush();
 		},
 		/*
 		================
-		textureOptions
+		endFrame
+
+		An abandoned frame still commits its material updates, as the direct
+		writes did, while retirement still holds the ranges released this
+		frame.
 		================
 		*/
-		textureOptions( nextFiltered: boolean, nextDetail: number, nextAnisotropic = anisotropic ) {
-			if ( filtered === nextFiltered && detail === nextDetail && anisotropic === nextAnisotropic ) return;
-			if ( !Number.isInteger( nextDetail ) || nextDetail < 0 || nextDetail > 2 ) {
-				throw Error( "Invalid texture detail" );
+		endFrame() {
+			try {
+				stores.flush();
+			} finally {
+				stores.uploads.endFrame();
 			}
-			filtered = nextFiltered;
-			detail = nextDetail;
-			anisotropic = nextAnisotropic;
-			if ( !sampling ) throw Error( "Texture settings capability unavailable" );
-			worldSampler = sampling( filtered, detail, anisotropic );
-			if ( lightmapSampling ) lightmapSampler = lightmapSampling( anisotropic );
-			for ( const [draw, meta] of metadata ) {
-				DeviceDraw.rebind(
-					meta.selection,
-					geometryBinding(
-						meta.uniform,
-						meta.instances,
-						meta.material,
-						draw.pipeline,
-						meta.clampedSampling,
-						meta.image,
-						meta.skin,
-						meta.bones,
-						meta.environmentImage
-					)
-				);
-			}
+		},
+		commands,
+		ready: Promise.all( [
+			animation?.ready,
+			particles?.ready,
+			indexCull.ready,
+			weatherParticles.ready,
+			objectCull.ready,
+			instanceCull.ready
+		] ),
+		/*
+		================
+		prepare
+
+		The frame's compute passes, in order: the culls and weather, the
+		character placements (instance matrices the later passes read), the
+		skeletal pass, each socket channel (which reads the skeletal pass's
+		bones), the cloth solvers (which read this frame's palettes), the
+		particles and the character shadows.
+		================
+		*/
+		prepare( encoder: GPUCommandEncoder, timing?: GpuTimingFrame ) {
+			indexCull.encode( encoder, timing );
+			weatherParticles.encode( encoder, timing );
+			objectCull.encode( encoder, timing );
+			placement.encode( encoder, timing );
+			animation?.encode( encoder, timing );
+			for ( const channel of socketChannels ) channel.encode( encoder, timing );
+			cloth.encode( encoder, timing );
+			particles?.encode( encoder, timing );
+			instanceCull.encode( encoder, timing, actorTable?.buffer() ?? null );
+			shadows.encode( encoder, timing );
+		},
+		textureOptions( nextFiltered: boolean, nextDetail: number, nextAnisotropic?: boolean ) {
+			bindings.textureOptions( nextFiltered, nextDetail, nextAnisotropic );
 		},
 		/*
 		================
@@ -1305,7 +638,8 @@ export function createGeometryResources(
 		================
 		*/
 		worldView( transform: Float32Array ) {
-			current().queue.writeBuffer( worldUniform, 0, transform.buffer as ArrayBuffer, transform.byteOffset, 64 );
+			const view = transform.buffer as ArrayBuffer;
+			current().queue.writeBuffer( stores.worldUniform, 0, view, transform.byteOffset, MATRIX_BYTES );
 		},
 		/*
 		================
@@ -1316,69 +650,16 @@ export function createGeometryResources(
 		================
 		*/
 		sunShadow() {
-			return ensureSunShadow();
+			return shadows.sun();
 		},
-		/*
-		================
-		sceneBindings
-
-		The HDR stage's scene-format flip: every live draw moves to its
-		rgba16float pipeline sibling (a new implicit layout, so a new
-		 binding), and the water mirror reformats to match the reflected
-		pass. Nothing renders between the flip and the walk's completion.
-		================
-		*/
-		sceneBindings( sceneFloat: boolean ) {
-			if ( floatScene === sceneFloat ) return;
-			floatScene = sceneFloat;
-			waterReflection.reformat( sceneFloat ? "rgba16float" : format );
-			for ( const [draw, meta] of metadata ) {
-				const pipeline = pipelines( meta.state, sceneFloat );
-				DeviceDraw.repipeline(
-					meta.selection,
-					pipeline,
-					geometryBinding(
-						meta.uniform,
-						meta.instances,
-						meta.material,
-						pipeline,
-						meta.clampedSampling,
-						meta.image,
-						meta.skin,
-						meta.bones,
-						meta.environmentImage
-					)
-				);
-			}
+		sceneBindings( sceneFloat: boolean, sceneMsaa = false ) {
+			bindings.sceneBindings( sceneFloat, sceneMsaa );
 		},
-		/*
-		================
-		refreshShadowBindings
-
-		The sun cascade toggled: bindings 13/14 now name another view, so
-		every draw rebinds against its current pipeline.
-		================
-		*/
 		refreshShadowBindings( enabled: boolean ) {
-			if ( shadowEnabled === enabled ) return;
-			// Bind the selected target before prepare() activates the first frame.
-			shadowEnabled = enabled;
-			for ( const [draw, meta] of metadata ) {
-				DeviceDraw.rebind(
-					meta.selection,
-					geometryBinding(
-						meta.uniform,
-						meta.instances,
-						meta.material,
-						draw.pipeline,
-						meta.clampedSampling,
-						meta.image,
-						meta.skin,
-						meta.bones,
-						meta.environmentImage
-					)
-				);
-			}
+			bindings.refreshShadowBindings( enabled );
+		},
+		refreshAmbientOcclusion( view: GPUTextureView | null ) {
+			bindings.refreshAmbientOcclusion( view );
 		},
 		/*
 		================
@@ -1386,33 +667,27 @@ export function createGeometryResources(
 		================
 		*/
 		dispose() {
-			uploads.dispose();
-			waterReflection.dispose();
-			shadows?.dispose();
-			sunShadows?.dispose();
+			bindings.dispose();
+			shadows.dispose();
+			for ( const channel of socketChannels ) channel.dispose();
+			socketChannels.clear();
+			cloth.dispose();
+			placement.dispose();
+			actorTable?.dispose();
 			animation?.dispose();
 			particles?.dispose();
-			for ( const buffers of geometryBuffers.values() ) {
-				for ( const buffer of buffers ) {
-					buffer.destroy();
-				}
+			for ( const buffers of registry.buffers.values() ) {
+				for ( const buffer of buffers ) buffer.destroy();
 			}
-			for ( const palette of sharedPalettes.values() ) palette.buffer.destroy();
-			sharedPalettes.clear();
-			transformSlabs.dispose();
-			materialSlabs.dispose();
-			instanceSlabs.dispose();
-			vertexSlabs.dispose();
-			indexSlabs.dispose();
-			for ( const buffer of ownedInstances ) buffer.destroy();
-			ownedInstances.clear();
-			geometryBuffers.clear();
-			metadata.clear();
-			worldUniform.destroy();
-			white.destroy();
-			shadowDummy.destroy();
-			defaultSkin.destroy();
-			defaultBones.destroy();
+			palettes.dispose();
+			meshes.dispose();
+			indexCull.dispose();
+			weatherParticles.dispose();
+			objectCull.dispose();
+			instanceCull.dispose();
+			stores.dispose();
+			registry.buffers.clear();
+			registry.metadata.clear();
 		}
 	};
 }

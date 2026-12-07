@@ -24,7 +24,24 @@ const (
 	structureStateDestroyed     uint16 = 1
 	structureStateGateDestroyed uint16 = 3
 	structureKindGate           uint8  = 3
+	// structureKindGodGate is the Forgotten World gate kind: its rows pack
+	// as zone objects, not the fortress CICATStruct band
+	// (forgotten-world-triggers-v1188.md claim 5). The switch uses the same
+	// gate state word.
+	structureKindGodGate uint8 = 4
 )
+
+/*
+================
+gateStructure
+
+Whether a structure reference is a gate the switch may open and close: a
+fortress gate or a Forgotten World event-zone gate.
+================
+*/
+func gateStructure(ref monster.MonsterRef) bool {
+	return ref.Structure && (ref.TypeID4 == structureKindGate || ref.TypeID4 == structureKindGodGate)
+}
 
 /*
 ================
@@ -80,6 +97,37 @@ func (s *MonsterState) StandingStructures(divisionID string, world instance.ID, 
 
 /*
 ================
+StandingSiegeGuards
+
+How many fortress guards (monster.SiegeGuardTidGate) still live in a
+world's population: the fortress's guard count the guard cap compares.
+INFERENCE: a fortress flag shares the guard band but is not a guard (a
+flag item is used at war, when no guard scroll may be), so it is not
+counted.
+================
+*/
+func (s *MonsterState) StandingSiegeGuards(divisionID string, world instance.ID) int {
+	lease, ok := s.PopulationLease(divisionID, world)
+	if !ok {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForLease(divisionID, lease)
+	if state == nil {
+		return 0
+	}
+	standing := 0
+	for _, row := range state.instances.values() {
+		if monster.SiegeGuardTidGate(row.Ref.TidWord) && !monster.SiegeFlag(row.Ref) && row.CurrentHP > 0 {
+			standing++
+		}
+	}
+	return standing
+}
+
+/*
+================
 Contributions
 
 The damage each credited actor dealt gid, in object order.
@@ -96,9 +144,12 @@ func (s *MonsterState) Contributions(divisionID string, gid uint32) []MonsterCon
 ReinstallStructures
 
 Removes every structure of a world's population and spawns each one's
-nest afresh, at full hit points under a new object: the reinstall that
-follows a capture and a war's end (the 0x1D/0x1E results of the retail
-server's fortress database-result handler). Returns how many stand again.
+nest afresh, at full hit points under a new object. A capture and a war
+end used to settle this way (the 0x1D/0x1E results of the retail
+server's fortress database-result handler); they now settle each
+structure by the native level rules (action/fortress_settle.go), and
+this wholesale reinstall remains for population tests and repairs.
+Returns how many stand again.
 ================
 */
 func (s *MonsterState) ReinstallStructures(divisionID string, world instance.ID, nowMs int64) int {
@@ -112,11 +163,18 @@ func (s *MonsterState) ReinstallStructures(divisionID string, world instance.ID,
 	if state == nil {
 		return 0
 	}
-	var nests []int
-	for gid, row := range state.instances.values() {
-		if !row.Ref.Structure {
-			continue
+	// Collect first: removeInstanceLocked removes from the storage
+	// values walks, and a hot removal swaps the last row into the
+	// hole (see monsterHotSlot), so the walk must not remove.
+	var structures []monster.Instance
+	for _, row := range state.instances.values() {
+		if row.Ref.Structure {
+			structures = append(structures, row)
 		}
+	}
+	var nests []int
+	for _, row := range structures {
+		gid := row.Gid
 		index, attached := state.gidNests[gid]
 		s.removeInstanceLocked(state, gid, row)
 		if attached {
@@ -131,6 +189,9 @@ func (s *MonsterState) ReinstallStructures(divisionID string, world instance.ID,
 		if s.attemptNestSpawn(state, index, nowMs) {
 			installed++
 		}
+		// A zone the spawn refused stays eligible: re-arm its callback
+		// (scheduleNest parks the ones that stand again).
+		s.scheduleNest(state, index, nowMs)
 	}
 	return installed
 }
@@ -186,13 +247,64 @@ func (s *MonsterState) SetStructureOccupant(divisionID string, world instance.ID
 		}
 	}
 	n.vacant, n.occupant = refObjID == 0, 0
+	if n.vacant {
+		delete(state.structureOwners, index)
+	}
 	if refObjID != 0 && refObjID != s.template.Nests[index].RefObjID {
 		n.occupant = refObjID
 	}
 	if n.vacant {
+		s.scheduleNest(state, index, nowMs)
 		return true
 	}
-	return s.attemptNestSpawn(state, index, nowMs)
+	placed := s.attemptNestSpawn(state, index, nowMs)
+	s.scheduleNest(state, index, nowMs)
+	return placed
+}
+
+/*
+================
+SetStructureOwner
+
+Names the guild a fortress zone's structure belongs to: the structure
+standing there now and every later spawn on the zone carry it, until the
+zone is vacated. Only a headquarters' spawn row writes it. Reports false
+when the world has no structure nest on zone.
+================
+*/
+func (s *MonsterState) SetStructureOwner(divisionID string, world instance.ID, zone uint32, guildID uint32, guildName string) bool {
+	lease, ok := s.PopulationLease(divisionID, world)
+	if !ok {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForLease(divisionID, lease)
+	if state == nil {
+		return false
+	}
+	owner := &monster.StructureOwner{GuildID: guildID, GuildName: guildName}
+	found := false
+	for index := range state.nests {
+		nest := s.template.Nests[index]
+		if nest.EventStructID != zone || !s.template.Refs[nest.RefObjID].Structure {
+			continue
+		}
+		if state.structureOwners == nil {
+			state.structureOwners = make(map[int]*monster.StructureOwner)
+		}
+		state.structureOwners[index], found = owner, true
+		for gid, attached := range state.gidNests {
+			if attached != index {
+				continue
+			}
+			if row, live := state.instances.lookup(gid); live {
+				row.Owner = owner
+				state.instances.set(gid, row)
+			}
+		}
+	}
+	return found
 }
 
 /*
@@ -240,6 +352,52 @@ func (s *MonsterState) StructureZone(divisionID string, world instance.ID, zone 
 
 /*
 ================
+StructureSite
+
+Where a fortress world's structure zone stands: its nest's authored
+point, whether or not a structure stands there now (the native zone
+record's position, which the siege manuals measure from). False when the
+world has no structure nest on zone.
+================
+*/
+func (s *MonsterState) StructureSite(divisionID string, world instance.ID, zone uint32) (monster.SpawnPoint, bool) {
+	lease, ok := s.PopulationLease(divisionID, world)
+	if !ok {
+		return monster.SpawnPoint{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForLease(divisionID, lease)
+	if state == nil {
+		return monster.SpawnPoint{}, false
+	}
+	for index := range state.nests {
+		nest := s.template.Nests[index]
+		// The zone's point, also when its structure names no reference.
+		if nest.EventStructID == zone {
+			return nest.SpawnPoint, true
+		}
+	}
+	return monster.SpawnPoint{}, false
+}
+
+/*
+================
+divisionMonsterState.indexStructureZone
+
+Records a freshly spawned structure under its event zone, so the gate
+rule finds the standing gate in O(1) (StructureByZone). removeInstanceLocked
+drops the entry when that copy goes.
+================
+*/
+func (state *divisionMonsterState) indexStructureZone(ref monster.MonsterRef, zone, gid uint32) {
+	if state.structureZones != nil && ref.Structure && zone != 0 {
+		state.structureZones[zone] = gid
+	}
+}
+
+/*
+================
 removeInstanceLocked
 
 Drops one instance and everything keyed by it, as Defeat does, without
@@ -247,7 +405,15 @@ the nest's death bookkeeping.
 ================
 */
 func (s *MonsterState) removeInstanceLocked(state *divisionMonsterState, gid uint32, row monster.Instance) {
+	// A removed copy no longer stands: the unique tracker forgets it,
+	// or the reference would read alive forever.
+	if state.structureZones != nil && row.Ref.Structure && row.Nest.EventStructID != 0 &&
+		state.structureZones[row.Nest.EventStructID] == gid {
+		delete(state.structureZones, row.Nest.EventStructID)
+	}
+	state.markUniqueDeath(row.Ref.RefObjID, gid)
 	state.instances.remove(gid)
+	s.releaseAnchorHeldBy(state, gid)
 	state.forgetDormant(gid)
 	delete(state.contributions, gid)
 	state.releaseApproachActor(gid)
@@ -255,7 +421,7 @@ func (s *MonsterState) removeInstanceLocked(state *divisionMonsterState, gid uin
 	state.behavior.remove(gid)
 	delete(state.aiTimers, gid)
 	delete(state.gidNests, gid)
-	removeRegionGid(state.byRegion, row.Spawn.RegionID, gid)
+	state.removeRegionGid(row.Spawn.RegionID, gid)
 }
 
 /*
@@ -276,9 +442,54 @@ func (s *MonsterState) WorldStructures(divisionID string, world instance.ID) []m
 	if state == nil {
 		return nil
 	}
+	return state.instances.structuralRows(func(ref monster.MonsterRef) bool { return ref.Structure })
+}
+
+/*
+================
+WorldSiegeFlags
+
+Every fortress flag (monster.SiegeFlag) of a world's population,
+standing or fallen.
+================
+*/
+func (s *MonsterState) WorldSiegeFlags(divisionID string, world instance.ID) []monster.Instance {
+	lease, ok := s.PopulationLease(divisionID, world)
+	if !ok {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForLease(divisionID, lease)
+	if state == nil {
+		return nil
+	}
+	return state.instances.structuralRows(monster.SiegeFlag)
+}
+
+/*
+================
+WorldSiegeObjects
+
+Every siege object standing in a world's population (SiegeGuildID
+set, standing or fallen): the guards, flags and tablet monsters of
+its fortresses, by kind through their references.
+================
+*/
+func (s *MonsterState) WorldSiegeObjects(divisionID string, world instance.ID) []monster.Instance {
+	lease, ok := s.PopulationLease(divisionID, world)
+	if !ok {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForLease(divisionID, lease)
+	if state == nil {
+		return nil
+	}
 	var out []monster.Instance
 	for _, row := range state.instances.values() {
-		if row.Ref.Structure {
+		if row.SiegeGuildID != 0 {
 			out = append(out, row)
 		}
 	}
@@ -327,8 +538,7 @@ func (s *MonsterState) SetGateState(division string, gid uint32, state uint16) (
 	defer s.mu.Unlock()
 	population := s.populationForObject(division, gid)
 	row, ok := population.instances.lookup(gid)
-	if !ok || !row.Ref.Structure || row.Ref.TypeID4 != structureKindGate ||
-		row.CurrentHP == 0 || row.StructureState&structureStateDestroyed != 0 {
+	if !ok || !gateStructure(row.Ref) || row.CurrentHP == 0 || row.StructureState&structureStateDestroyed != 0 {
 		return monster.Instance{}, false
 	}
 	if state == 0 {

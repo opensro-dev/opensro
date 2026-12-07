@@ -12,6 +12,43 @@ const { createPetTraining } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/pet-training/pet-training.ts"
 );
 const { petSkillDesign, petEffect, petRowCooldown } = await import( "../../src/engine/foundation/ui/pet-training.ts" );
+test("Hunting Howl accepts only local recipient state, expires and clears", async () => {
+	const { buffBoard } = await import( "../../src/engine/foundation/ui/buff-board.ts" );
+	const owner = createPetTraining( () => null ), bytes = new Uint8Array( 11 ), v = new DataView( bytes.buffer );
+	v.setUint32( 0, 100002, true );
+	bytes[4] = 3;
+	v.setUint16( 5, 5000, true );
+	v.setUint32( 7, 8000, true );
+	// Exercise dispatch too: unique rankings own 0x3FBC and parse before pets.
+	const { createGameplay } = await import(
+		"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
+	);
+	const gameplay = createGameplay( () => {} );
+	assert.equal( gameplay.receive( { opcode: 0x3fbd, payload: bytes }, 100 ), true );
+	owner.receive( { opcode: 0x3fbd, payload: bytes }, 100, 100002 );
+	const game = { localGid: 100002, vitals: [], petHowl: owner.howl() };
+	const row = buffBoard( game, 4100 ).find( row => row.id === "pet-howl" );
+	assert.equal( row?.fraction, 0.5 );
+	assert.match( row?.helpText ?? "", /Basic attack rate \+500%\nSkill cast rate \+20%/ );
+	assert.equal( buffBoard( game, 8100 ).some( row => row.id === "pet-howl" ), false );
+	const first = owner.howl();
+	v.setUint32( 0, 99999, true );
+	owner.receive( { opcode: 0x3fbd, payload: bytes }, 200, 100002 );
+	assert.equal( owner.howl(), first );
+	bytes[4] = 1;
+	assert.throws( () => owner.receive( { opcode: 0x3fbd, payload: bytes }, 200, 100002 ) );
+	assert.equal( owner.howl(), first );
+	v.setUint32( 0, 100002, true );
+	bytes.fill( 0, 4 );
+	owner.receive( { opcode: 0x3fbd, payload: bytes }, 300, 100002 );
+	assert.equal( owner.howl(), undefined );
+	bytes[4] = 2;
+	v.setUint16( 5, 1000, true );
+	v.setUint32( 7, 8000, true );
+	owner.receive( { opcode: 0x3fbd, payload: bytes }, 300, 100002 );
+	owner.clear();
+	assert.equal( owner.howl(), undefined );
+});
 
 test("Tailwind private state validates atomically and clears on session reset", () => {
 	const owner = createPetTraining( () => null );
@@ -113,4 +150,57 @@ test("Stormbrood shows charges while a sequential recharge is running", async ()
 	);
 	state.rows[1].left = 0;
 	assert.equal( petRowCooldown( state, 1, 1000 ), "300s" );
+});
+
+/*
+================
+Raven's Refuge inherits protection and healing without Precision stacks.
+================
+*/
+test("Raven's Refuge books retain earlier behavior", () => {
+	for ( const id of [ 58, 59, 60 ] ) {
+		const d = petSkillDesign( id );
+		assert.ok( d );
+		const text = petEffect( d, 40, 10 );
+		assert.match( text, /Below 40% HP.*15%/ );
+		assert.equal( /recover 10%/.test( text ), id >= 59 );
+		assert.equal( /party members within 20 m/.test( text ), id === 60 );
+		assert.doesNotMatch( text, /Precision|Hit ratio|next damaging skill/ );
+	}
+});
+
+/*
+================
+Refuge uses the existing recipient-buff frame without a Precision counter.
+================
+*/
+test("Raven's Refuge HUD shows protection rather than Precision", async () => {
+	const { buffBoard } = await import( "../../src/engine/foundation/ui/buff-board.ts" );
+	const row = buffBoard( {
+		localGid: 100002,
+		vitals: [],
+		petGuidance: { gid: 100002, book: 60, stacks: 1, hitPercent: 15 }
+	}, 0 ).find( r => r.id === "pet-guidance" );
+	assert.equal( row?.label, "Raven's Refuge" );
+	assert.match( row?.helpText ?? "", /Damage taken -15%/ );
+	assert.equal( row?.stack, undefined );
+});
+
+/*
+================
+Cumulative crow books
+================
+*/
+test("third crow books keep earlier effects and explain the new mechanics", () => {
+	const text = id => {
+		const d = petSkillDesign( id );
+		assert.ok( d );
+		return petEffect( d, 30, 10 );
+	};
+	assert.match( text( 48 ), /Half immediately.*heals the crow.*all negative effects.*Party range/ );
+	assert.match( text( 51 ), /gear blues.*3 stored casts.*500%/ );
+	assert.match( text( 54 ), /Restore MP.*Owner and party.*10,000 MP.*5,000 true damage.*5 m/ );
+	assert.doesNotMatch( text( 54 ), /reuse -0.5|cooldown recovery/ );
+	assert.match( text( 57 ), /Only taking damage.*before damage.*keeps stacks.*30 s.*Party members/ );
+	assert.doesNotMatch( text( 46 ), /Cleanses|Party range/ );
 });

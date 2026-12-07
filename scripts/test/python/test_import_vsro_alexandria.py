@@ -11,15 +11,18 @@ the native-versus-VSRO catalog comparison.
 
 ===========================================================================
 """
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import hashlib
+import os
 import struct
-import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-import import_vsro_alexandria as alex  # noqa: E402
+from vsro import import_vsro_alexandria as alex
+from core import pin_file
+from core import atomic_write
 
 
 def utf16_table(rows):
@@ -42,10 +45,110 @@ def terrain(texture_ids):
 	return bytes(data)
 
 
+# ================
+# RecordTests
+#
+# A textdata record ends at CRLF; a bare LF or a U+2028 inside it is cell
+# text, as the clients ship it (#4608).
+# ================
+class RecordTests(unittest.TestCase):
+	# ================
+	# test_an_in_cell_break_stays_in_its_cell
+	#
+	# The v1.696 SN_PAYCON_QNO_AR_071 shape: the English cell breaks over
+	# LFs, and the record ends at the CRLF after its last cell.
+	# ================
+	def test_an_in_cell_break_stays_in_its_cell(self):
+		text = "1\t4617\tSN_A\tKor\tLong time no see\nadventurer.\tlast\r\n1\t4618\tSN_B\tKor\tx\ty\r\n"
+		rows = alex.table_rows(b"\xff\xfe" + text.encode("utf-16-le"))
+		self.assertEqual([row[2] for row in rows], ["SN_A", "SN_B"])
+		self.assertEqual(rows[0][4], "Long time no see\nadventurer.")
+		self.assertEqual(rows[0][5], "last")
+
+	# ================
+	# test_other_line_separators_are_cell_text
+	#
+	# str.splitlines() also splits at U+2028, \x85, \x0b, \x0c and
+	# \x1c-\x1e; a record holds them.
+	# ================
+	def test_other_line_separators_are_cell_text(self):
+		for separator in ("\u2028", "\u2029", "\x85", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e"):
+			text = f"1\tSN_A\tGerman{separator} Tausert\tEnglish\r\n"
+			rows = alex.table_rows(b"\xff\xfe" + text.encode("utf-16-le"))
+			self.assertEqual(rows, [["1", "SN_A", f"German{separator} Tausert", "English"]], ascii(separator))
+
+	# ================
+	# test_comments_blanks_and_a_lone_cr
+	#
+	# A lone CR ends a record as CRLF does (the asset build's /\r\n?/);
+	# comment and blank records are dropped; a file with no CR at all
+	# keeps LF as its record end.
+	# ================
+	def test_comments_blanks_and_a_lone_cr(self):
+		text = "// head\r\n\r\n1\tSN_A\rx\tSN_B\r\n   \r\n"
+		self.assertEqual(alex.table_rows(text.encode("cp949")), [["1", "SN_A"], ["x", "SN_B"]])
+		self.assertEqual(alex.table_rows(b"1\tSN_A\n2\tSN_B\n"), [["1", "SN_A"], ["2", "SN_B"]])
+
+	# ================
+	# test_appended_rows_start_a_record_of_their_own
+	#
+	# end_last_record, the appenders' one rule: a CRLF table whose last
+	# record ends in an in-cell LF gets its CRLF, so a row appended after
+	# it is a record, not more of that cell.
+	# ================
+	def test_appended_rows_start_a_record_of_their_own(self):
+		cases = {
+			"": "",
+			"1\tA\r\n": "1\tA\r\n",
+			"1\tA\r": "1\tA\r",
+			"1\tA": "1\tA\r\n",
+			"1\tA\r\n1\tline\n": "1\tA\r\n1\tline\n\r\n",
+			"1\tA\n": "1\tA\n",
+		}
+		for text, want in cases.items():
+			self.assertEqual(alex.end_last_record(text), want, ascii(text))
+		table = alex.end_last_record("1\tA\r\n1\tB\tline\n") + "1\tC\r\n"
+		self.assertEqual([row[1] for row in alex.table_rows(table.encode("cp949"))], ["A", "B", "C"])
+
+	# ================
+	# test_records_keep_cell_breaks_and_rejoin_to_the_same_table
+	#
+	# records, the split every line-oriented reader shares: a cell's LF and
+	# U+2028 stay in their record, the empty piece after the last CRLF is
+	# dropped (as splitlines drops it), so a CRLF rejoin rewrites the table
+	# byte for byte.
+	# ================
+	def test_records_keep_cell_breaks_and_rejoin_to_the_same_table(self):
+		table = "1\tA\tone\ntwo\r\n1\tB\tsep x\r\n1\tC\r\n"
+		self.assertEqual(alex.records(table), ["1\tA\tone\ntwo", "1\tB\tsep x", "1\tC"])
+		self.assertEqual("\r\n".join(alex.records(table)) + "\r\n", table)
+		self.assertEqual(alex.records(""), [])
+		self.assertEqual(alex.records("1\tA\n2\tB"), ["1\tA", "2\tB"])
+
+
+class OutputRootTests(unittest.TestCase):
+	"""--output-root, the one output argument every VSRO importer shares (#5038)."""
+
+	def parser(self):
+		import argparse
+		parser = argparse.ArgumentParser()
+		alex.add_output_root_argument(parser, "Some_extracted")
+		return parser
+
+	def test_the_default_is_the_folder_in_the_generated_trees_variant_imports(self):
+		self.assertEqual(self.parser().parse_args([]).output_root, alex.default_output_root("Some_extracted"))
+
+	def test_a_named_folder_wins_so_a_caller_isolates_an_import_without_a_game_root(self):
+		named = Path(tempfile.gettempdir()) / "stage1-output"
+		self.assertEqual(self.parser().parse_args(["--output-root", str(named)]).output_root, named)
+
+
 class FlagTests(unittest.TestCase):
 	def test_unset_and_off_values_are_native(self):
-		for env in ({}, {alex.FLAG_ENV: ""}, {alex.FLAG_ENV: "0"}, {alex.FLAG_ENV: "off"}, {alex.FLAG_ENV: "no"}):
+		for env in ({}, {alex.FLAG_ENV: ""}, {alex.FLAG_ENV: "0"}, {alex.FLAG_ENV: "off"}):
 			self.assertFalse(alex.flag_enabled(env), env)
+		with self.assertRaisesRegex(ValueError, alex.FLAG_ENV):
+			alex.flag_enabled({alex.FLAG_ENV: "no"})
 
 	def test_on_values_enable(self):
 		for value in ("1", "on", "ON", "true", " True "):
@@ -116,6 +219,55 @@ class AvailabilityTests(unittest.TestCase):
 	def test_the_seeds_stay_even_with_no_candidates(self):
 		self.assertEqual(alex.connected_regions([(5, 6), (4, 6)], set()), [(4, 6), (5, 6)])
 
+	# ================
+	# test_crossing_gates_seed_the_terrain_at_their_far_end
+	#
+	# Delta West's link lands in Kings Valley: that region and the terrain
+	# touching it are imported, so the teleport has somewhere to land.
+	# ================
+	def test_crossing_gates_seed_the_terrain_at_their_far_end(self):
+		def gate(code, region):
+			return ["1", "181", code, "27758", "SN_ZONE", str(region), "910", "221", "1793", "50", "0", "0", "1"]
+		raw = utf16_table([
+			gate("GATE_KINGSVALLEY_GATE", (74 << 8) | 57),
+			gate("GATE_STORMDESERT_GATE", (84 << 8) | 65),
+			gate("GATE_TOMB_GATE_OUT_1", 0x8000 | 12),
+			gate("GATE_SD1", (90 << 8) | 48)
+		])
+		crossings = alex.gate_seed_regions(raw)
+		self.assertEqual(crossings, {(57, 74), (65, 84)})
+		self.assertEqual(alex.gate_seed_regions(raw, ("GATE_TOMB_GATE_OUT_1",)), set())
+		candidates = {(57, 74), (58, 74), (65, 84), (90, 90)}
+		self.assertEqual(alex.connected_regions([(48, 90)], candidates, crossings),
+			[(57, 74), (58, 74), (65, 84), (48, 90)])
+
+	def test_a_missing_crossing_gate_stops_the_import(self):
+		raw = utf16_table([["1", "180", "GATE_STORMDESERT_GATE", "0", "SN", str((84 << 8) | 65)]])
+		with self.assertRaises(SystemExit):
+			alex.gate_seed_regions(raw)
+
+	# ================
+	# test_a_gate_on_a_region_without_terrain_is_reported
+	#
+	# A gate whose outdoor region is outside the terrain (the variant's plus
+	# the native, read from the native mapinfo.mfo) would end the session on
+	# arrival; dungeon gates and gates outside codes are not this check's.
+	# ================
+	def test_a_gate_on_a_region_without_terrain_is_reported(self):
+		def at(code, region):
+			return ["1", "1", code, "0", "SN", str(region), "0", "0", "0", "50", "0", "0", "1"]
+		raw = utf16_table([
+			at("GATE_SD1", (90 << 8) | 48),
+			at("GATE_NATIVE", (100 << 8) | 100),
+			at("GATE_KINGSVALLEY_GATE", (74 << 8) | 57),
+			at("GATE_TOMB_GATE_OUT_1", 0x8000 | 12),
+			at("GATE_ELSEWHERE", (10 << 8) | 10)
+		])
+		codes = ("GATE_SD1", "GATE_NATIVE", "GATE_KINGSVALLEY_GATE", "GATE_TOMB_GATE_OUT_1")
+		terrain = {(48, 90)} | alex.mfo_regions(availability({(100, 100)}))
+		self.assertEqual(alex.gates_without_terrain(raw, codes, terrain), ["GATE_KINGSVALLEY_GATE"])
+		self.assertEqual(alex.gates_without_terrain(raw, codes, terrain | {(57, 74)}), [])
+
 
 class TerrainTests(unittest.TestCase):
 	def test_tile_ids_drop_the_scale_bits(self):
@@ -155,7 +307,7 @@ class CatalogTests(unittest.TestCase):
 
 class PinTests(unittest.TestCase):
 	def setUp(self):
-		alex._verified_archives.clear()
+		pin_file.forget_verified_archives()
 		self.root = tempfile.TemporaryDirectory()
 		self.addCleanup(self.root.cleanup)
 		self.vsro = Path(self.root.name)
@@ -187,9 +339,44 @@ class PinTests(unittest.TestCase):
 		pins = self.pin("Map", b"map") | self.pin("Media", b"media")
 		alex.require_vsro_pin(self.vsro, ("Map", "Media"), pins)
 		(self.vsro / "Media.pk2").write_bytes(b"other media")
-		alex._verified_archives.clear()
+		pin_file.forget_verified_archives()
 		with self.assertRaises(SystemExit):
 			alex.require_vsro_pin(self.vsro, ("Map", "Media"), pins)
+
+	# ================
+	# test_a_later_step_admits_an_unchanged_verified_archive
+	#
+	# #3590: the variant step trusts stage 1's hash only while the file keeps
+	# the size and mtime it was hashed at and the digest is today's pin. The
+	# swapped bytes below keep both, so admission (not a second hash) is what
+	# lets them through; a moved mtime or a stale pin hashes again and fails.
+	# ================
+	def test_a_later_step_admits_an_unchanged_verified_archive(self):
+		pins = self.pin("Media", b"the pinned client")
+		pin_file.forget_verified_archives()
+		alex.verify_vsro_archive(self.vsro, "Media", pins)
+		alex.write_verified_archives(self.vsro)
+		archive = self.vsro / "Media.pk2"
+		stat = archive.stat()
+		archive.write_bytes(b"the pinned cliEnt")
+		os.utime(archive, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+		pin_file.forget_verified_archives()
+		self.assertEqual(alex.admit_verified_archives(self.vsro, pins), 1)
+		alex.verify_vsro_archive(self.vsro, "Media", pins)
+		pin_file.forget_verified_archives()
+		os.utime(archive, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+		self.assertEqual(alex.admit_verified_archives(self.vsro, pins), 0)
+		with self.assertRaises(SystemExit):
+			alex.verify_vsro_archive(self.vsro, "Media", pins)
+
+	def test_a_record_of_another_pin_is_not_admitted(self):
+		pins = self.pin("Media", b"the pinned client")
+		pin_file.forget_verified_archives()
+		alex.verify_vsro_archive(self.vsro, "Media", pins)
+		alex.write_verified_archives(self.vsro)
+		pin_file.forget_verified_archives()
+		self.assertEqual(alex.admit_verified_archives(self.vsro, {"Media": "0" * 64}), 0)
+		self.assertEqual(alex.admit_verified_archives(self.vsro / "absent", pins), 0)
 
 	def test_the_checked_in_pin_names_every_archive_the_chain_reads(self):
 		pins = alex.archive_pins()
@@ -197,6 +384,72 @@ class PinTests(unittest.TestCase):
 		for digest in pins.values():
 			self.assertEqual(len(digest), 64)
 			self.assertTrue(all(c in "0123456789abcdef" for c in digest), digest)
+
+
+class CachedPinTests(unittest.TestCase):
+	"""require_pins_with_cache hashes an unchanged pinned archive once across runs."""
+
+	def setUp(self):
+		pin_file.forget_verified_archives()
+		self.addCleanup(pin_file.forget_verified_archives)
+		self.vsro = Path(self.enterContext(tempfile.TemporaryDirectory()))
+		self.cache = self.vsro / "cache"
+		payload = b"the pinned client"
+		(self.vsro / "Media.pk2").write_bytes(payload)
+		self.pins = {"Media": hashlib.sha256(payload).hexdigest()}
+		self.hashes = 0
+		original = atomic_write.file_digest
+
+		def counting(path):
+			self.hashes += 1
+			return original(path)
+
+		self.enterContext(mock.patch.object(atomic_write, "file_digest", counting))
+
+	def run_once(self):
+		# A new process: only the cache's record carries over.
+		pin_file.forget_verified_archives()
+		alex.require_pins_with_cache(self.vsro, ("Media",), self.cache, self.pins)
+
+	def test_an_unchanged_archive_is_hashed_once(self):
+		self.run_once()
+		self.run_once()
+		self.assertEqual(self.hashes, 1)
+
+	def test_a_changed_archive_is_hashed_again_and_refused(self):
+		self.run_once()
+		archive = self.vsro / "Media.pk2"
+		archive.write_bytes(b"the pinned client, patched")
+		with self.assertRaises(SystemExit):
+			self.run_once()
+		self.assertEqual(self.hashes, 2)
+
+
+class OutputPoolTests(unittest.TestCase):
+	def setUp(self):
+		self.root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "out"
+
+	def test_every_entry_lands_under_its_folder(self):
+		pool = alex.OutputPool()
+		names = [f"{x}/{y}.m" for x in range(40) for y in range(5)] + ["tile2d.ifo"]
+		for name in names:
+			pool.put(self.root, name, name.encode())
+		pool.close()
+		for name in names:
+			self.assertEqual((self.root / name).read_bytes(), name.encode())
+
+	def test_a_path_that_leaves_the_folder_is_refused(self):
+		pool = alex.OutputPool()
+		with self.assertRaises(ValueError):
+			pool.put(self.root, "../outside.m", b"x")
+		pool.close()
+		self.assertFalse((self.root.parent / "outside.m").exists())
+
+	def test_a_failed_write_fails_close(self):
+		pool = alex.OutputPool()
+		pool.put(self.root, "72/bad:name.m", b"x")
+		with self.assertRaises(ValueError):
+			pool.close()
 
 
 if __name__ == "__main__":

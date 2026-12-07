@@ -22,7 +22,9 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 
+	"opensro.online/server/internal/platform/jsonscratch"
 	"opensro.online/server/internal/releaseprotocol"
 )
 
@@ -39,7 +41,11 @@ type BrowserReferences struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
 	Bytes  int    `json:"bytes"`
-	// Port-only, not native: a separately loaded, static beginner atlas.
+	// The static spawn atlas the M window's lists read (hunting_guide.go),
+	// always published when the population has rows.
+	SpawnAtlas *BrowserReferences `json:"spawnAtlas,omitempty"`
+	// Port-only, not native: the same atlas, published only while
+	// SRO_HUNTING_GUIDE is on; its presence offers the portrait overlay.
 	HuntingGuide *BrowserReferences `json:"huntingGuide,omitempty"`
 	gzipData     []byte
 	// itemIDs and objectIDs are the published item and object rows; a
@@ -72,11 +78,19 @@ type BrowserReferenceSources struct {
 	// Monsters are the monster rows every viewer needs
 	// (PublicMonsterRefObjRows).
 	Monsters []RefObjRow
+	// FortressUpgradeRefs projects the siege upgrade table's default variant.
+	FortressUpgradeRefs map[uint32]uint32
 	// Port-only, not native. Read only when SRO_HUNTING_GUIDE is enabled.
 	HuntingGuide HuntingGuideSource
 	// ReverseMapPoints is the reverse return scroll's map table: empty
 	// unless the port-only SRO_REVERSE_RETURN_MAP option is on.
 	ReverseMapPoints []ReverseMapPoint
+	// GachaPool is the v1.696 Magic POP pool (gacha_pool_reference.go);
+	// nil unless that catalog is active.
+	GachaPool *GachaPoolReference
+	// V1696Social publishes v1696Social: true while the port-only
+	// SRO_V1696_SOCIAL switch is on (social/v1696.go); absent is native.
+	V1696Social bool
 }
 
 // maxReverseMapNameBytes bounds a published point name.
@@ -88,7 +102,10 @@ ReverseMapPoint
 
 A reverse return map destination (port-only, not native). The browser paints
 it from these coordinates; a use names only its ID, which the server
-resolves (action/reversemap.go).
+resolves (action/reversemap.go). Group names a dungeon group of the
+imported table (0, omitted, for a field point): the group's map point is
+its flag, which opens a menu of the group's Floor points and is never a
+destination itself.
 ================
 */
 type ReverseMapPoint struct {
@@ -98,6 +115,8 @@ type ReverseMapPoint struct {
 	X        float64 `json:"x"`
 	Y        float64 `json:"y"`
 	Z        float64 `json:"z"`
+	Group    uint32  `json:"group,omitempty"`
+	Floor    bool    `json:"floor,omitempty"`
 }
 
 /*
@@ -135,6 +154,14 @@ func NewBrowserReferences(sources BrowserReferenceSources) (*BrowserReferences, 
 		return nil, fmt.Errorf("invalid public monster catalogue size: %d", len(sources.Monsters))
 	}
 	objectRows := sources.Monsters
+	if len(sources.FortressUpgradeRefs) > 0 {
+		objectRows = append([]RefObjRow(nil), objectRows...)
+		for i := range objectRows {
+			if target, ok := sources.FortressUpgradeRefs[objectRows[i].RefObjID]; ok && objectRows[i].Kind == "structure" {
+				objectRows[i].FortressUpgradeRef = &target
+			}
+		}
+	}
 	if objectRows == nil {
 		objectRows = []RefObjRow{}
 	}
@@ -150,6 +177,9 @@ func NewBrowserReferences(sources BrowserReferenceSources) (*BrowserReferences, 
 			return nil, fmt.Errorf("invalid reverse map point %d", point.ID)
 		}
 	}
+	if err := validateGachaPool(sources.GachaPool, itemIDs); err != nil {
+		return nil, err
+	}
 	data, err := json.Marshal(struct {
 		ReferencesVersion     int                    `json:"referencesVersion"`
 		SkillLifecycleVersion int                    `json:"skillLifecycleVersion"`
@@ -158,7 +188,9 @@ func NewBrowserReferences(sources BrowserReferenceSources) (*BrowserReferences, 
 		RefObjSnapshot        []RefObjRow            `json:"refObjSnapshot"`
 		ItemCommandReferences []ItemCommandReference `json:"itemCommandReferences,omitempty"`
 		ReverseMapPoints      []ReverseMapPoint      `json:"reverseMapPoints,omitempty"`
-	}{releaseprotocol.ReferencesContract, 1, rows, itemRows, objectRows, commandRows, sources.ReverseMapPoints})
+		GachaPool             *GachaPoolReference    `json:"gachaPool,omitempty"`
+		V1696Social           bool                   `json:"v1696Social,omitempty"`
+	}{releaseprotocol.ReferencesContract, 1, rows, itemRows, objectRows, commandRows, sources.ReverseMapPoints, sources.GachaPool, sources.V1696Social})
 	if err != nil {
 		return nil, err
 	}
@@ -170,9 +202,12 @@ func NewBrowserReferences(sources BrowserReferenceSources) (*BrowserReferences, 
 		return nil, err
 	}
 	result.itemIDs, result.objectIDs = itemIDs, objectIDs
-	result.HuntingGuide, err = newHuntingGuideReference(sources.HuntingGuide)
+	result.SpawnAtlas, err = newSpawnAtlasReference(sources.HuntingGuide)
 	if err != nil {
 		return nil, err
+	}
+	if HuntingGuideFromEnv() {
+		result.HuntingGuide = result.SpawnAtlas
 	}
 	return result, nil
 }
@@ -206,8 +241,8 @@ ServeHTTP
 */
 
 func (r *BrowserReferences) ServeHTTP(w http.ResponseWriter, q *http.Request) {
-	if r.HuntingGuide != nil && q.URL.Path == r.HuntingGuide.Path {
-		r.HuntingGuide.ServeHTTP(w, q)
+	if r.SpawnAtlas != nil && q.URL.Path == r.SpawnAtlas.Path {
+		r.SpawnAtlas.ServeHTTP(w, q)
 		return
 	}
 	if q.URL.Path != r.Path {
@@ -256,6 +291,57 @@ func (r *BrowserReferences) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 
 /*
 ================
+blobScratchPool, marshalBlob
+
+Enter-world renders its blob per entry (355 MB of Marshal output in a
+60-second production heap profile). Entry is concurrent across
+sessions and no single owner spans it, so the encode buffer's owner
+is a pool checkout; a scratch that grew past maxBlobScratch is dropped
+rather than held. marshalBlob is the owned-bytes form for callers
+that keep the blob (fixtures, the failure outcome): pooled encode,
+then one clone at final size. The per-entry hot path
+(browserEntryPayload) borrows the pooled bytes instead and lets the
+envelope's copy be the only one.
+
+The blob bytes are identical to json.Marshal's (jsonscratch pins the
+equivalence).
+================
+*/
+var blobScratchPool = sync.Pool{New: func() any { return new(jsonscratch.Scratch) }}
+
+const maxBlobScratch = 1 << 20
+
+func marshalBlob(v any) ([]byte, error) {
+	scratch := blobScratchPool.Get().(*jsonscratch.Scratch)
+	raw, err := scratch.Marshal(v)
+	if err != nil {
+		releaseBlobScratch(scratch)
+		return nil, err
+	}
+	// raw aliases the scratch: clone it before the scratch goes back,
+	// or a concurrent entry can encode over it mid-clone and hand this
+	// caller another player's blob.
+	owned := bytes.Clone(raw)
+	releaseBlobScratch(scratch)
+	return owned, nil
+}
+
+/*
+================
+releaseBlobScratch
+
+Returns a scratch to the pool once nothing reads its bytes any more,
+dropping one that grew past maxBlobScratch.
+================
+*/
+func releaseBlobScratch(scratch *jsonscratch.Scratch) {
+	if scratch.Cap() <= maxBlobScratch {
+		blobScratchPool.Put(scratch)
+	}
+}
+
+/*
+================
 referenceEnterWorldBlob
 
 The wire envelope carries only the immutable identity. The full
@@ -263,9 +349,22 @@ BootstrapResult remains available for detached fixtures/legacy consumers.
 ================
 */
 func referenceEnterWorldBlob(result *BootstrapResult, refs *BrowserReferences) ([]byte, error) {
-	return json.Marshal(struct {
+	return marshalBlob(referenceBlobValue(result, refs))
+}
+
+/*
+================
+referenceBlobValue
+
+The reference blob's one shape, shared by the owned encoder above and
+the borrowed per-entry path (browserEntryPayload), so the two can never
+drift apart.
+================
+*/
+func referenceBlobValue(result *BootstrapResult, refs *BrowserReferences) any {
+	return struct {
 		V          int                `json:"v"`
 		Bootstrap  any                `json:"bootstrap"`
 		References *BrowserReferences `json:"references"`
-	}{2, result.referenceBlobView(), refs})
+	}{2, result.referenceBlobView(), refs}
 }

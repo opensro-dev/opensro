@@ -19,6 +19,7 @@ const { fortressBootstrap, fortressPacket } = await import( "../../src/engine/fo
 const { createFortressStaffHud, createFortressScheduleHud } = await import(
 	"../../src/engine/runtime/ui/hud/fortress-war-hud.ts"
 );
+const { createFortressIntroHud } = await import( "../../src/engine/runtime/ui/hud/fortress-intro-hud.ts" );
 
 test("schedule window admits only fresh successful replies for its selected manager", () => {
 	const hud = createFortressScheduleHud(), state = fortressBootstrap( {} );
@@ -31,10 +32,10 @@ test("schedule window admits only fresh successful replies for its selected mana
 	assert.ok( next );
 	hud.observe( next, 7 );
 	assert.equal( hud.isOpen(), true );
-	hud.page( 1, 20 );
-	assert.equal( hud.offset(), 7 );
-	hud.page( 1, 20 );
-	assert.equal( hud.offset(), 13 );
+	hud.scroll( 1, 20 );
+	assert.equal( hud.offset(), 1 );
+	hud.scroll( 20, 20 );
+	assert.equal( hud.offset(), 12, "eight rows show (651450), so twenty end at twelve" );
 	hud.observe( next, 8 );
 	assert.equal( hud.isOpen(), false );
 	hud.request( 7, next.serviceSequence ?? 0 );
@@ -184,6 +185,53 @@ test("all native response bodies decode without borrowing previous fields", () =
 	}
 });
 
+test("introduction doors compose with UTF-8 byte counts (#5341)", () => {
+	const query = fortressServiceRequest( { action: 0x19, target: 0x11223344, fortress: 0x05060708 } );
+	assert.equal( Buffer.from( query.payload ).toString( "hex" ), "443322111908070605" );
+	const set = fortressServiceRequest( {
+		action: 0x1a,
+		target: 0x11223344,
+		fortress: 0x05060708,
+		text: "Hold the gate"
+	} );
+	assert.equal(
+		Buffer.from( set.payload ).toString( "hex" ),
+		"443322111a08070605" + "0d00" + Buffer.from( "Hold the gate", "utf8" ).toString( "hex" )
+	);
+	// The cap counts bytes, not characters: 60 two-byte letters fit, 61 do not.
+	const wide = fortressServiceRequest( { action: 0x1a, target: 1, fortress: 2, text: "é".repeat( 60 ) } );
+	assert.equal( new DataView( wide.payload.buffer ).getUint16( 9, true ), 120 );
+	assert.throws( () => fortressServiceRequest( { action: 0x1a, target: 1, fortress: 2, text: "é".repeat( 61 ) } ) );
+	assert.throws( () => fortressServiceRequest( { action: 0x1a, target: 1, fortress: 2 } ) );
+	// The doors the port does not speak (0x1B, 0x1C) still refuse both ways.
+	for ( const action of [ 0x1b, 0x1c ] ) {
+		assert.throws( () => fortressServiceRequest( { action, target: 1, fortress: 2 } ) );
+		assert.throws( () => fortressServiceReply( reply( action.toString( 16 ) + "01" ) ) );
+	}
+});
+
+test("introduction replies decode the sized text and refuse truncation (#5341)", () => {
+	assert.deepEqual( fortressServiceReply( reply( "190108070605050048656c6c6f" ) ), {
+		action: 0x19,
+		result: 1,
+		fortress: 0x05060708,
+		introduction: "Hello"
+	} );
+	assert.deepEqual( fortressServiceReply( reply( "1a0108070605" ) ), {
+		action: 0x1a,
+		result: 1,
+		fortress: 0x05060708
+	} );
+	const full = reply( "190108070605050048656c6c6f" );
+	for ( let end = 0; end < full.payload.length; end++ ) {
+		assert.throws( () => fortressServiceReply( { ...full, payload: full.payload.slice( 0, end ) } ) );
+	}
+	assert.throws( () => fortressServiceReply( reply( "190108070605050048656c6c6f00" ) ) );
+	// A refusal keeps the shared single-byte shape.
+	assert.deepEqual( fortressServiceReply( reply( "190206" ) ), { action: 0x19, result: 2, error: 6 } );
+	assert.deepEqual( fortressServiceReply( reply( "1a0207" ) ), { action: 0x1a, result: 2, error: 7 } );
+});
+
 test("smith and trainer collection clamp at the native item stack capacity", () => {
 	for ( const action of [ 0x10, 0x14 ] ) {
 		for ( const [word, stackLimit, expected] of [ [ 2, 3, 2 ], [ 3, 3, 3 ], [ 4, 3, 3 ], [ 65535, 1, 1 ] ] ) {
@@ -208,6 +256,39 @@ test("every refusal uses one byte and malformed replies leave the state unchange
 	assert.throws( () => fortressServiceReply( reply( "0000" ) ) );
 	assert.throws( () => fortressServiceReply( reply( "1901" ) ) );
 	assert.equal( fortressServiceReply( { opcode: 1, payload: new Uint8Array() } ), null );
+});
+
+test("the introduction window folds answers and clamps its draft by bytes (#5341)", () => {
+	const hud = createFortressIntroHud();
+	let state = fortressBootstrap( {} );
+	hud.request( 7, 9, 0 );
+	assert.equal( hud.npc(), 7 );
+	assert.equal( hud.text(), null );
+	const asked = fortressPacket( state, reply( "1901" + "08070605" + "0500" + "48656c6c6f" ) );
+	assert.ok( asked );
+	state = asked;
+	hud.observe( state, 7, true );
+	assert.equal( hud.text(), "Hello" );
+	// The draft starts as the text and clamps by UTF-8 bytes, not characters.
+	hud.beginEdit();
+	assert.equal( hud.draft(), "Hello" );
+	hud.edit( "é".repeat( 61 ) );
+	assert.equal( new TextEncoder().encode( hud.draft() ?? "" ).length, 120 );
+	assert.equal( hud.takeEdit(), "é".repeat( 60 ) );
+	// The set's answer stands the sent text; a refusal changes nothing.
+	const done = fortressPacket( state, reply( "1a0108070605" ) );
+	assert.ok( done );
+	state = done;
+	hud.observe( state, 7, true );
+	assert.equal( hud.text(), "é".repeat( 60 ) );
+	const refused = fortressPacket( state, reply( "1a0207" ) );
+	assert.ok( refused );
+	state = refused;
+	hud.observe( state, 7, true );
+	assert.equal( hud.text(), "é".repeat( 60 ) );
+	// Ending the talk closes the window.
+	hud.observe( state, 7, false );
+	assert.equal( hud.npc(), null );
 });
 
 test("holder flags and successful queries refresh employment without changing it on refusal", () => {

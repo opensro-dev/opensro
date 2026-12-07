@@ -14,6 +14,13 @@ import assert from "node:assert/strict";
 import { uiFixture, fontAtlas } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
 const { emptySocial } = await import( "../../src/engine/foundation/gameplay/social.ts" );
+// This file exercises the touch layout at small sizes. Node has no
+// matchMedia and the production reader defaults to a fine pointer, so the
+// test chooses touch by stubbing a coarse pointer before any UI is created
+// (it reads the display class once, at creation).
+globalThis.matchMedia = /** @type {typeof globalThis.matchMedia} */ (
+	/** @type {unknown} */ (() => ({ matches: true, media: "(pointer: coarse)" }))
+);
 const { topmostControlAt } = await import( "../../src/engine/foundation/ui/hit-test.ts" );
 const { panelCloseId } = await import( "../../src/engine/foundation/ui/panels.ts" );
 
@@ -187,7 +194,7 @@ for ( const [width, height] of [ [ 375, 667 ], [ 667, 375 ] ] ) {
 			// The Letter page reflowed: its rows and commands, then the write and
 			// read windows narrowed into the viewport.
 			const row = { sender: "Berk", modelRefId: 1907, received: 0, read: false, body: "Hello" };
-			Object.assign( fixture.state.gameplay, { letters: { rows: [ row ], reading: -1 } } );
+			Object.assign( fixture.state.gameplay, { letters: { rows: [ row ], reading: -1, alarm: false } } );
 			fixture.ui.event( { kind: "activate", id: "guild-tab:5" } );
 			output = draw();
 			assert.ok( output.controls.some( control => control.id === "letter-row:0" ) );
@@ -198,10 +205,10 @@ for ( const [width, height] of [ [ 375, 667 ], [ 667, 375 ] ] ) {
 			assert.ok( output.controls.some( control => control.id === "letter-body" ) );
 			fixture.ui.event( { kind: "activate", id: "letter-write-cancel" } );
 			draw();
-			Object.assign( fixture.state.gameplay, { letters: { rows: [ row ], reading: 0 } } );
+			Object.assign( fixture.state.gameplay, { letters: { rows: [ row ], reading: 0, alarm: false } } );
 			output = draw();
 			assert.ok( output.controls.some( control => control.id === "letter-read-close" ) );
-			Object.assign( fixture.state.gameplay, { letters: { rows: [ row ], reading: -1 } } );
+			Object.assign( fixture.state.gameplay, { letters: { rows: [ row ], reading: -1, alarm: false } } );
 			draw();
 			fixture.ui.event( { kind: "activate", id: "guild-tab:4" } );
 			output = draw();
@@ -236,7 +243,7 @@ for ( const [width, height] of [ [ 375, 667 ], [ 667, 375 ] ] ) {
 			);
 			nativeGlyphs( fixture );
 			const checkedInk = defined( fixture.scenes.at( -1 ) ).quads.filter( quad =>
-				quad.texture.endsWith( "/com_checkbutton_on.png" )
+				quad.texture.endsWith( "/com_checkbutton_on.texture" )
 			).length;
 			fixture.ui.event( { kind: "activate", id: "guild-grant:2:1" } );
 			output = draw();
@@ -248,7 +255,7 @@ for ( const [width, height] of [ [ 375, 667 ], [ 667, 375 ] ] ) {
 			);
 			assert.equal(
 				defined( fixture.scenes.at( -1 ) ).quads.filter( quad =>
-					quad.texture.endsWith( "/com_checkbutton_on.png" )
+					quad.texture.endsWith( "/com_checkbutton_on.texture" )
 				).length,
 				checkedInk - 1,
 				"toggling a right removes its painted check mark"
@@ -338,6 +345,55 @@ test("a guild master outside any party can donate and open the authority panel w
 		fixture.ui.event( { kind: "activate", id: "guild-dialog:authority" } );
 		draw();
 		draw();
+	} finally {
+		fixture.dispose();
+	}
+});
+
+test("one donate confirm sends one donation and closes the window, as 5F49F0 does (#4413)", () => {
+	const sent = [];
+	const fixture = uiFixture( message => {
+		if ( message.kind === "gameplay" ) sent.push( message.command );
+	} );
+	let time = 0, published;
+	/*
+	================
+	draw
+	================
+	*/
+	function draw() {
+		published = fixture.ui.step( fixture.state, ++time * 100 ) ?? published;
+		assert.equal( fixture.ui.stats().error, null, "Guild draw must not fail" );
+		return defined( published );
+	}
+	const donateOpen = () => draw().controls.some( control => control.id === "guild-donate" );
+	try {
+		Object.assign( fixture.state.gameplay, { social: { ...guildState(), self: 0 } } );
+		fixture.state.width = 1600;
+		fixture.state.height = 900;
+		draw();
+		fixture.ui.event( { kind: "activate", id: "mall-notice-close" } );
+		draw();
+		fixture.ui.event( { kind: "activate", id: "open-window:Guild" } );
+		draw();
+		fixture.ui.event( { kind: "activate", id: "guild-tab:0" } );
+		draw();
+		fixture.ui.event( { kind: "activate", id: "guild-dialog:donate" } );
+		assert.ok( donateOpen(), "the donate window opens" );
+		fixture.ui.event( { kind: "edit", id: "social-amount", value: "250", start: 3, end: 3, composing: false } );
+		assert.equal( draw().controls.find( control => control.id === "guild-donate" )?.disabled, false );
+		fixture.ui.event( { kind: "activate", id: "guild-donate" } );
+		assert.deepEqual( sent.filter( command => command.kind === "guild-donate" ), [ {
+			kind: "guild-donate",
+			amount: 250
+		} ] );
+		assert.equal( donateOpen(), false, "the confirm closes the window" );
+		// The amount is over the fixture's 0 SP: OK still sends it, and the
+		// server's refusal is the feedback. A blank box keeps OK greyed.
+		fixture.ui.event( { kind: "activate", id: "guild-dialog:donate" } );
+		const reopened = draw().controls.find( control => control.id === "guild-donate" );
+		assert.equal( reopened?.disabled, true, "a blank box cannot confirm" );
+		assert.equal( sent.filter( command => command.kind === "guild-donate" ).length, 1 );
 	} finally {
 		fixture.dispose();
 	}
@@ -482,7 +538,7 @@ test("compact HUD draws EXP/SP progression and keeps quickslots 0..10 uncovered 
 			let output = draw( 24 );
 			const scene = defined( fixture.scenes.at( -1 ) );
 			const expSegments = scene.quads.filter(
-				quad => typeof quad.texture === "string" && quad.texture.endsWith( "/ub_exp_bar.png" )
+				quad => typeof quad.texture === "string" && quad.texture.endsWith( "/ub_exp_bar.texture" )
 			);
 			assert.ok( expSegments.length > 0, `${width}x${height}: compact HUD draws ub_exp_bar segments` );
 			nativeGlyphs( fixture );
@@ -545,6 +601,45 @@ test("compact HUD draws EXP/SP progression and keeps quickslots 0..10 uncovered 
 				draw();
 			}
 		}
+	} finally {
+		fixture.dispose();
+	}
+});
+
+test("the LetterAlarmGuide reports the mailbox view once per lighting", () => {
+	const sent = [], fixture = uiFixture( command => sent.push( command ) );
+	let time = 0;
+	const draw = () => {
+		fixture.ui.step( fixture.state, ++time * 100 );
+		assert.equal( fixture.ui.stats().error, null );
+	};
+	const views = () => sent.filter( c => c.kind === "gameplay" && c.command.kind === "letter-view" ).length;
+	const alarmed = () =>
+		(fixture.scenes.at( -1 )?.quads ?? []).some( q => q.texture.endsWith( "letteralarm_1.texture" ) );
+	const row = { sender: "Berk", modelRefId: 1907, received: 0, read: false, body: "Hello" };
+	try {
+		Object.assign(
+			fixture.state.gameplay,
+			{ social: guildState(), letters: { rows: [ row ], reading: -1, alarm: true } }
+		);
+		draw();
+		draw();
+		assert.equal( views(), 0, "lit, mailbox not on screen: no view" );
+		assert.equal( alarmed(), true, "lit and unviewed: the guide icon is drawn" );
+		fixture.ui.event( { kind: "activate", id: "open-window:Guild" } );
+		draw();
+		assert.equal( views(), 0, "another Guild tab is no view" );
+		fixture.ui.event( { kind: "activate", id: "guild-tab:5" } );
+		draw();
+		draw();
+		draw();
+		assert.equal( views(), 1, "the Message tab reports the view once while the light stands" );
+		assert.equal( alarmed(), false, "viewed: the guide icon is not drawn" );
+		Object.assign( fixture.state.gameplay, { letters: { rows: [ row ], reading: -1, alarm: false } } );
+		draw();
+		Object.assign( fixture.state.gameplay, { letters: { rows: [ row, row ], reading: -1, alarm: true } } );
+		draw();
+		assert.equal( views(), 2, "a new lighting while viewed is reported again" );
 	} finally {
 		fixture.dispose();
 	}

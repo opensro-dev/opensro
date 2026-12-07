@@ -8,11 +8,12 @@ The Windows integration test uses synthetic DDS pixels and the real D3DX API.
 */
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { generateNativeLensResources, validateLensResource } from "../../build/shared/nativeLensResources.mjs";
+import { trackReads } from "../../build/graph/reads.mjs";
 
 const LENS_COUNT = 8;
 const NTX_MAGIC = 0x3158544e;
@@ -63,20 +64,17 @@ async function writeCompilerOutput( sourceRoot, outputRoot ) {
 	}
 }
 
-test("fresh lens build creates all outputs and preserves unchanged file timestamps", async ( context ) => {
+test("fresh lens build creates all eight containers", async ( context ) => {
 	const options = { ...await workspace( context ), compile: writeCompilerOutput };
-	await generateNativeLensResources( options );
-	const target = path.join( options.outputRoot, "lens2.texture" );
-	const before = await stat( target );
-	await generateNativeLensResources( options );
-	assert.equal( (await stat( target )).mtimeMs, before.mtimeMs );
-	assert.deepEqual( await readFile( target ), solidTexture() );
-	assert.equal( (await readdir( options.outputRoot )).length, LENS_COUNT );
+	const lenses = await generateNativeLensResources( options );
+	assert.equal( lenses.size, LENS_COUNT );
+	for ( let index = 1; index <= LENS_COUNT; index++ ) {
+		assert.deepEqual( lenses.get( `lens${index}` ), solidTexture() );
+	}
 });
 
-test("missing or truncated compiler output cannot replace existing resources", async ( context ) => {
+test("missing or truncated compiler output yields no lenses", async ( context ) => {
 	const options = { ...await workspace( context ), compile: writeCompilerOutput };
-	await generateNativeLensResources( options );
 	for ( const failure of [ "missing", "truncated", "compiler" ] ) {
 		await assert.rejects( generateNativeLensResources( {
 			...options,
@@ -92,9 +90,22 @@ test("missing or truncated compiler output cannot replace existing resources", a
 				if ( failure === "compiler" ) throw new Error( "compiler failed" );
 			}
 		} ) );
-		assert.deepEqual( await readFile( path.join( options.outputRoot, "lens1.texture" ) ), solidTexture() );
-		assert.equal( (await readdir( options.outputRoot )).length, LENS_COUNT );
 	}
+});
+
+test("lens generation inside a read scope records no read of its staging output (#5569)", async ( context ) => {
+	const { sourceRoot } = await workspace( context );
+	await mkdir( sourceRoot, { recursive: true } );
+	const { result, reads } = await trackReads(
+		() => generateNativeLensResources( { sourceRoot, compile: writeCompilerOutput } ),
+		{ complete: true }
+	);
+	assert.equal( result.size, LENS_COUNT );
+	assert.deepEqual(
+		[ ...reads ].filter( read => read.includes( "sro-lens-out-" ) ),
+		[],
+		"the read-back of this run's own staging output is not an input"
+	);
 });
 
 test("lens validation rejects absent mip levels and truncated payloads", () => {
@@ -183,9 +194,9 @@ test( "real compiler generates every mip from fresh synthetic DDJ inputs", { ski
 			index > 4 ? compressedDdj() : solidDdj()
 		);
 	}
-	await generateNativeLensResources( options );
+	const lenses = await generateNativeLensResources( options );
 	for ( let index = 1; index <= LENS_COUNT; index++ ) {
-		const bytes = await readFile( path.join( options.outputRoot, `lens${index}.texture` ) );
+		const bytes = lenses.get( `lens${index}` );
 		if ( index > 4 ) {
 			assert.deepEqual( bytes, COMPRESSED_REFERENCE );
 			continue;

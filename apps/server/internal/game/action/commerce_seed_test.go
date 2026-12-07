@@ -16,6 +16,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/inventory"
+	"sort"
 	"testing"
 )
 
@@ -45,16 +46,22 @@ func TestCompressedCommerceSeedPreservesWireAndDetachedReads(t *testing.T) {
 ================
 TestCommerceSeedNamesTheForgeItems
 
-The production window draws forge items no shop sells; the seed carries a
-resolvable forge row's reference, and leaves out one the data lacks.
+The production window draws forge items no shop sells; the seed carries
+every fortress's resolvable forge rows, and leaves out one the data lacks.
 ================
 */
 func TestCommerceSeedNamesTheForgeItems(t *testing.T) {
 	rt, _ := merchantFixture(t)
-	forge := enterworld.DefaultSiegeItemForgeGroups()[0].Items[0].RefObjID
+	const janganItem, janganMissing, banditItem = uint32(19227), uint32(19228), uint32(19231)
+	rt.fortressForges = fortressForgeTable{
+		1: {janganItem: {}, janganMissing: {}},
+		6: {banditItem: {}},
+	}
 	deps := rt.deps.(*enterworld.Deps)
-	deps.Items.(staticItemSource)["ITEM_TEST_FORGE"] = &enterworld.ItemRef{RefObjID: forge, Codename: "ITEM_TEST_FORGE", Name: "Forge Test"}
+	deps.Items.(staticItemSource)["ITEM_TEST_FORGE_JANGAN"] = &enterworld.ItemRef{RefObjID: janganItem, Codename: "ITEM_TEST_FORGE_JANGAN", Name: "Jangan Forge"}
+	deps.Items.(staticItemSource)["ITEM_TEST_FORGE_BANDIT"] = &enterworld.ItemRef{RefObjID: banditItem, Codename: "ITEM_TEST_FORGE_BANDIT", Name: "Bandit Forge"}
 	rt.prepareCommerceReferences()
+	forged := rt.fortressForges.refs()
 	var names []string
 	for _, frame := range rt.CommerceReferenceSeed() {
 		var body struct {
@@ -67,13 +74,14 @@ func TestCommerceSeedNamesTheForgeItems(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, item := range body.Items {
-			if _, ok := fortressForgeRows()[item.ID]; ok {
+			if forged[item.ID] {
 				names = append(names, item.Name)
 			}
 		}
 	}
-	if len(names) != 1 || names[0] != "Forge Test" {
-		t.Fatalf("seeded forge references = %v, want the one resolvable row", names)
+	sort.Strings(names)
+	if len(names) != 2 || names[0] != "Bandit Forge" || names[1] != "Jangan Forge" {
+		t.Fatalf("seeded forge references = %v, want both fortresses' resolvable rows", names)
 	}
 }
 
@@ -105,6 +113,7 @@ func TestCommerceReferencesResolvesByRefObjIDBeforeCodename(t *testing.T) {
 	var body struct {
 		Items []struct {
 			ID                uint32                  `json:"refObjId"`
+			Codename          string                  `json:"codename"`
 			Name              string                  `json:"name"`
 			MaxStack          uint16                  `json:"maxStack"`
 			Icon              string                  `json:"icon"`
@@ -121,5 +130,10 @@ func TestCommerceReferencesResolvesByRefObjIDBeforeCodename(t *testing.T) {
 	got := body.Items[0]
 	if got.ID != potion.RefObjID || got.Name != potion.Name || got.Icon != potion.Icon || got.DescriptionSymbol != potion.DescriptionSymbol || got.MaxStack != 50 {
 		t.Fatalf("resolved reference = %+v, want id=%d name=%q icon=%q desc=%q maxStack=50", got, potion.RefObjID, potion.Name, potion.Icon, potion.DescriptionSymbol)
+	}
+	// The codename travels too: the client knows an item bought mid-session
+	// (a switch scroll) by it, as it knows a bootstrap row by its own.
+	if got.Codename != potion.Codename {
+		t.Fatalf("codename = %q, want %q", got.Codename, potion.Codename)
 	}
 }

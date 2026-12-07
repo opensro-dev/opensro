@@ -72,7 +72,7 @@ func (w *betaWiringWallet) MallBalance(*domain.Character) (domain.MallBalance, e
 CreditBetaSilk
 ================
 */
-func (w *betaWiringWallet) CreditBetaSilk(_ string, amount, cap uint32) (domain.MallBalance, bool, error) {
+func (w *betaWiringWallet) CreditBetaSilk(_ string, amount, cap uint32, _ int64) (domain.MallBalance, bool, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.silk >= cap {
@@ -85,22 +85,58 @@ func (w *betaWiringWallet) CreditBetaSilk(_ string, amount, cap uint32) (domain.
 
 /*
 ================
+BetaSilkProgress
+================
+*/
+func (w *betaWiringWallet) BetaSilkProgress(string) (int64, error) {
+	return 0, nil
+}
+
+/*
+================
+SaveBetaSilkProgress
+================
+*/
+func (w *betaWiringWallet) SaveBetaSilkProgress(string, int64) error {
+	return nil
+}
+
+/*
+================
 PurchaseMall
 ================
 */
-func (w *betaWiringWallet) PurchaseMall(c *domain.Character, cost domain.MallBalance, grant func([]domain.InventoryRow) ([]domain.InventoryRow, error)) (domain.MallBalance, error) {
+func (w *betaWiringWallet) PurchaseMall(c *domain.Character, cost domain.MallBalance, grant func(rows []domain.InventoryRow, earnedOnly bool) ([]domain.InventoryRow, error)) (domain.MallBalance, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if cost.Silk > w.silk {
 		return domain.MallBalance{}, domain.MallInsufficientCurrency{}
 	}
-	rows, err := grant(c.MissionInventory)
+	rows, err := grant(c.MissionInventory, false)
 	if err != nil {
 		return domain.MallBalance{}, err
 	}
 	c.MissionInventory = rows
 	w.silk -= cost.Silk
 	return domain.MallBalance{Silk: w.silk}, nil
+}
+
+/*
+================
+SilkHistory
+================
+*/
+func (w *betaWiringWallet) SilkHistory(*domain.Character, int, int) ([]domain.SilkHistoryRow, uint32, error) {
+	return nil, 0, nil
+}
+
+/*
+================
+SilkReceived
+================
+*/
+func (w *betaWiringWallet) SilkReceived(*domain.Character, int, int) ([]domain.SilkHistoryRow, uint32, error) {
+	return nil, 0, nil
 }
 
 /*
@@ -233,7 +269,7 @@ func TestBetaSilkWiringPublicationBarrier(t *testing.T) {
 			// The transport timing hook remains last; exercise the installed hook.
 			hook := ticker.Hooks[len(ticker.Hooks)-2]
 			for minute := int64(0); minute < 60; minute++ {
-				if out := hook(minute * betaWiringMinute); out != nil {
+				if out := hook.Hook(minute * betaWiringMinute); out != nil {
 					t.Fatal("beta hook leaked generic routing")
 				}
 			}
@@ -251,7 +287,7 @@ func TestBetaSilkWiringPublicationBarrier(t *testing.T) {
 			}
 			started, done := make(chan struct{}), make(chan []simulation.DivisionFrames, 1)
 			beforeSnapshots := source.calls.Load()
-			go func() { close(started); done <- hook(60 * betaWiringMinute) }()
+			go func() { close(started); done <- hook.Hook(60 * betaWiringMinute) }()
 			<-started
 			wait.Consistently(t, betaWiringBlockedWindow, "publication gate blocks the beta snapshot", func() bool {
 				return source.calls.Load() == beforeSnapshots
@@ -276,7 +312,7 @@ func TestBetaSilkWiringPublicationBarrier(t *testing.T) {
 				var balance domain.MallBalance
 				var err error
 				if purchase {
-					balance, err = game.betaSilk.PurchaseMall(character, domain.MallBalance{Silk: 30}, func(rows []domain.InventoryRow) ([]domain.InventoryRow, error) { return rows, nil })
+					balance, err = game.betaSilk.PurchaseMall(character, domain.MallBalance{Silk: 30}, func(rows []domain.InventoryRow, _ bool) ([]domain.InventoryRow, error) { return rows, nil })
 				} else {
 					balance, err = game.betaSilk.MallBalance(character)
 				}

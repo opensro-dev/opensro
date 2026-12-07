@@ -1,0 +1,425 @@
+/*
+===========================================================================
+
+v1696-macro-pages.ts - the SRO Macro skill and hunt pages, later skin
+
+Port-only, not native (v1.696 interface, #5118): macro_2.2dt
+(CNIFMacroAutoSkillWnd) and macro_3.2dt (CNIFMacroAutoHunting) draw over
+the same draft the v1.150 Auto-Skills / Auto-Hunt tabs edit, and emit the
+same click ids. v1.696 0xdb1470 loads both under the options window and
+moves each onto the potion page control's position (0xfd5460 reads x and
+y, the vtable's +0x9c moves it, +0x5c hides it until chosen), so the
+caller places each page's top-left on the shell's control 95.
+
+===========================================================================
+*/
+import type { ResLayout } from "@/engine/foundation/ui/res-layout";
+import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
+import { comboBoxChrome } from "@/engine/foundation/ui/combo-box";
+import { macroGearBagSlot, type MacroGearKind, type MacroSettings } from "@/engine/foundation/gameplay/sro-macro";
+import {
+	MACRO_HUNT_CHECKS,
+	MACRO_HUNT_GROUPS,
+	MACRO_ID,
+	MACRO_SKILL_GRID,
+	macroSkillBound,
+	macroSkillFitsPage,
+	type MacroHuntGroup
+} from "./sro-macro-hud";
+import { caption, childKey, placedRect, type MacroView } from "./v1696-macro-window";
+
+// macro_2.2dt: the Attack / Buff sub-tabs, then the two grids.
+const SKILL_TABS = [ [ "243", "attack" ], [ "244", "buff" ] ] as const;
+// The acquired grid has 40 CIFSlotWithHelpEx cells in five rows.
+const ACQUIRED_FIRST = 116, ACQUIRED_CELLS = 40;
+// The skills-to-use grid has 24 cells in three rows.
+const USE_FIRST = 160, USE_CELLS = 24;
+const SKILL_COLUMNS = 8;
+// Each grid's CIFLattice frame doubles as the wheel zone (v1.150's
+// wheel:acquired / wheel:use ids, which the scroll route reads).
+const ACQUIRED_ZONE = "42", USE_ZONE = "49";
+// The grids' scroll bars: 21 acquired, 37 skills-to-use.
+const ACQUIRED_SCROLL = "21", USE_SCROLL = "37";
+// Weapon / Shield: the 32x32 slots 17 / 18 inside the 48x48 frames
+// 51 / 54; the captions 50 / 56 are keyed and the layout draws them.
+const GEAR_SLOTS = [
+	[ "17", "weapon" ],
+	[ "18", "shield" ]
+] as const;
+// macro_3.2dt: five rows, each an option group and a check. The group
+// bytes follow MACRO_HUNT_GROUPS (0, 2, 4, 5, 7); the checks match by
+// their captions' meaning (byte 3 Energy of Life, byte 6 the potion
+// return, byte 8 Auto-Pickup).
+const HUNT_ROWS = [
+	{ row: "713/97/57", combo: 51, check: -1 },
+	{ row: "713/97/58", combo: 52, check: 3 },
+	{ row: "713/97/59", combo: 53, check: 6 },
+	{ row: "713/97/60", combo: 54, check: 8 },
+	{ row: "713/97/61", combo: 55, check: -1 }
+] as const;
+// Leftover hunt state the layout cannot host: rows 57 and 61's right
+// halves (the Korean manner-mode caption and row 61's blank one) have no
+// MACRO_HUNT_CHECKS byte, and bytes 9 (the usage-time return), 10 (the
+// Dimension pillar) and 11 (Devil's Spirit) have no row, so
+// neither side draws anywhere.
+const HUNT_GROUP = "20", HUNT_RIGHT = "40", HUNT_CHECK = 44;
+// The page's own label tab 46 and its hidden scroll bar (five rows fit).
+const HUNT_TAB = "46", HUNT_SCROLL = "713/100";
+// chatScrollbar draws its arrows a 16 pixel track end above and below.
+const SCROLL_ARROW = 16;
+
+// Each decoded layout owns one ordering, retained only while it remains live.
+const gridOrders = new WeakMap<ResLayout, { acquired: readonly string[]; use: readonly string[]; }>();
+
+/*
+================
+gridCells
+
+Sort by y into eight-cell rows before sorting each row by x. Grouping the
+row first tolerates the one- and two-pixel offsets in the authored cells.
+================
+*/
+function gridCells( layout: ResLayout, first: number, count: number ): string[] {
+	const cells = Array.from( { length: count }, ( _, i ) => layout.controls[String( first + i )]! );
+	cells.sort( ( a, b ) => a.rect[1] - b.rect[1] );
+	const keys: string[] = [];
+	for ( let i = 0; i < cells.length; i += SKILL_COLUMNS ) {
+		const row = cells.slice( i, i + SKILL_COLUMNS );
+		row.sort( ( a, b ) => a.rect[0] - b.rect[0] );
+		for ( const cell of row ) keys.push( cell.key );
+	}
+	return keys;
+}
+
+/*
+================
+gridOrder
+================
+*/
+function gridOrder( layout: ResLayout ) {
+	const cached = gridOrders.get( layout );
+	if ( cached ) return cached;
+	const order = {
+		acquired: gridCells( layout, ACQUIRED_FIRST, ACQUIRED_CELLS ),
+		use: gridCells( layout, USE_FIRST, USE_CELLS )
+	};
+	gridOrders.set( layout, order );
+	return order;
+}
+
+/*
+================
+drawV1696SkillPage
+
+macro_2.2dt: the Attack / Buff sub-tabs, the acquired grid with its
+scroll bar and wheel zone, the Weapon / Shield slots, and the
+skills-to-use grid — everything the v1.150 skillTab shows, at the
+authored positions.
+================
+*/
+export function drawV1696SkillPage( view: MacroView, draft: MacroSettings ) {
+	const win = view.window;
+	for ( const [key, page] of SKILL_TABS ) {
+		win.setChecked( key, view.input.hud.skillPage === page );
+		win.setId( key, MACRO_ID + "skill-page:" + page );
+		caption( view, key, view.input.copy( win.control( key )!.textKey ) );
+	}
+	acquiredGrid( view, draft );
+	useGrid( view, draft );
+	for ( const [key, kind] of GEAR_SLOTS ) gearSlot( view, draft, key, kind );
+}
+
+/*
+================
+acquiredGrid
+
+The learned skills the tab offers, 8 columns by 5 rows. A bound or
+mis-paged skill draws its icon with no click control, as the v1.150
+grid does.
+================
+*/
+function acquiredGrid( view: MacroView, draft: MacroSettings ) {
+	const acquired = view.input.acquired;
+	const rows = ACQUIRED_CELLS / SKILL_COLUMNS;
+	const totalRows = Math.max( 1, Math.ceil( acquired.length / SKILL_COLUMNS ) );
+	const max = Math.max( 0, totalRows - rows );
+	const scroll = Math.min( view.input.hud.acquiredScroll, max );
+	const origin = scroll * SKILL_COLUMNS;
+	const cells = gridOrder( view.window.layout ).acquired;
+	wheelZone( view, ACQUIRED_ZONE, "acquired" );
+	for ( let i = 0; i < ACQUIRED_CELLS; i++ ) {
+		const skill = acquired[origin + i];
+		if ( !skill ) continue;
+		const blocked = macroSkillBound( draft, skill, view.input.skillIndex ) ||
+			!macroSkillFitsPage( skill, view.input.hud.skillPage );
+		skillCell( view, cells[i]!, skill.id, skill.name, skill.icon, !blocked );
+	}
+	scrollBar( view, ACQUIRED_SCROLL, "acquired-scroll", totalRows, rows, scroll, max );
+}
+
+/*
+================
+useGrid
+
+The active page's bound skills, 8 columns by 3 rows; the ids carry the
+list index so the v1.150 removal route is unchanged.
+================
+*/
+function useGrid( view: MacroView, draft: MacroSettings ) {
+	const page = view.input.hud.skillPage;
+	const list = page === "attack" ? draft.attack : draft.buff;
+	const rows = USE_CELLS / SKILL_COLUMNS;
+	const totalRows = Math.max( 1, Math.ceil( MACRO_SKILL_GRID / SKILL_COLUMNS ) );
+	const max = Math.max( 0, totalRows - rows );
+	const scroll = Math.min( view.input.hud.skillScroll, max );
+	const origin = scroll * SKILL_COLUMNS;
+	const cells = gridOrder( view.window.layout ).use;
+	wheelZone( view, USE_ZONE, "use" );
+	for ( let i = 0; i < USE_CELLS; i++ ) {
+		const index = origin + i;
+		if ( index >= MACRO_SKILL_GRID ) break;
+		const entry = list[index];
+		if ( !entry ) continue;
+		const skill = view.input.skillIndex?.get( entry.skill );
+		useCell( view, cells[i]!, page, index, skill?.name ?? "#" + entry.skill, skill?.icon );
+	}
+	scrollBar( view, USE_SCROLL, "skill-scroll", totalRows, rows, scroll, max );
+}
+
+/*
+================
+resolveIcon
+
+Use the UI owner's cached resolver for both skill and gear icons.
+================
+*/
+function resolveIcon( view: MacroView, icon: string | undefined ): string | null {
+	return view.input.iconPath( icon );
+}
+
+/*
+================
+skillCell
+
+One acquired cell: the icon over the authored slot, a click control when
+the skill is offered.
+================
+*/
+function skillCell(
+	view: MacroView,
+	key: string,
+	id: number,
+	name: string,
+	icon: string | undefined,
+	offered: boolean
+) {
+	const r = placedRect( view, key );
+	const path = resolveIcon( view, icon );
+	if ( path ) {
+		view.frame.paths.push( path );
+		if ( view.frame.resources.has( path ) ) {
+			view.frame.quads.push( {
+				rect: r,
+				texture: path,
+				uv: [ 0, 0, 1, 1 ],
+				color: view.frame.white,
+				clip: view.frame.full
+			} );
+		}
+	}
+	if ( !offered ) return;
+	view.frame.controls.push( { id: MACRO_ID + "skill-add:" + id, label: name, kind: "button", rect: r } );
+}
+
+/*
+================
+useCell
+
+One bound slot: the icon and the v1.150 removal id.
+================
+*/
+function useCell(
+	view: MacroView,
+	key: string,
+	page: "attack" | "buff",
+	index: number,
+	name: string,
+	icon: string | undefined
+) {
+	const r = placedRect( view, key );
+	const path = resolveIcon( view, icon );
+	if ( path ) {
+		view.frame.paths.push( path );
+		if ( view.frame.resources.has( path ) ) {
+			view.frame.quads.push( {
+				rect: r,
+				texture: path,
+				uv: [ 0, 0, 1, 1 ],
+				color: view.frame.white,
+				clip: view.frame.full
+			} );
+		}
+	}
+	view.frame.controls.push( {
+		id: MACRO_ID + "skill-remove:" + page + ":" + index,
+		label: name,
+		kind: "button",
+		rect: r
+	} );
+}
+
+/*
+================
+gearSlot
+
+Weapon / Shield: the draft's absolute bag slot (skillFlags tags 3 / 4),
+its icon, and the v1.150 drag-and-drop id.
+================
+*/
+function gearSlot( view: MacroView, draft: MacroSettings, key: string, kind: MacroGearKind ) {
+	const bagSlot = macroGearBagSlot( draft.skillFlags, kind );
+	const held = bagSlot ? view.input.inventory.find( row => row.slot === bagSlot ) : undefined;
+	const word = kind === "weapon" ? "Weapon" : "Shield";
+	const r = placedRect( view, key );
+	const path = held ? resolveIcon( view, held.icon ) : null;
+	if ( path ) {
+		view.frame.paths.push( path );
+		if ( view.frame.resources.has( path ) ) {
+			view.frame.quads.push( {
+				rect: r,
+				texture: path,
+				uv: [ 0, 0, 1, 1 ],
+				color: view.frame.white,
+				clip: view.frame.full
+			} );
+		}
+	}
+	view.frame.controls.push( {
+		id: MACRO_ID + "gear:" + kind,
+		label: held?.name ?? `Drop a ${word.toLowerCase()} from the inventory`,
+		kind: "button",
+		rect: r,
+		draggable: !!held
+	} );
+}
+
+/*
+================
+wheelZone
+
+The invisible hit target the scroll route reads (the v1.150 wheel ids).
+================
+*/
+function wheelZone( view: MacroView, key: string, zone: "acquired" | "use" ) {
+	view.frame.controls.push( {
+		id: MACRO_ID + "wheel:" + zone,
+		label: "",
+		kind: "button",
+		rect: placedRect( view, key )
+	} );
+}
+
+/*
+================
+scrollBar
+
+The authored bar's art (chatScrollbar), its up / down arrows mapped onto
+the v1.150 stepper ids. The thumb has no v1.150 drag route, so it is
+dropped; an arrow that cannot scroll farther is omitted, as v1.150 did.
+================
+*/
+function scrollBar(
+	view: MacroView,
+	key: string,
+	name: "acquired-scroll" | "skill-scroll",
+	totalRows: number,
+	rows: number,
+	scroll: number,
+	max: number
+) {
+	if ( max <= 0 ) return;
+	const r = placedRect( view, key );
+	const bar = chatScrollbar(
+		name,
+		[ r[0], r[1] + SCROLL_ARROW, r[2], Math.max( 0, r[3] - 2 * SCROLL_ARROW ) ],
+		totalRows,
+		rows,
+		totalRows - rows - scroll,
+		view.frame.resources.size,
+		view.frame.full,
+		view.frame.hover,
+		view.frame.pressed
+	);
+	view.frame.paths.push( ...bar.paths );
+	view.frame.quads.push( ...bar.quads );
+	for ( const control of bar.controls ) {
+		const delta = control.id === name + "-up" ? -1 : control.id === name + "-down" ? 1 : 0;
+		if ( !delta || (delta < 0 ? scroll <= 0 : scroll >= max) ) continue;
+		view.frame.controls.push( { ...control, id: MACRO_ID + name + ":" + delta } );
+	}
+}
+
+/*
+================
+drawV1696HuntPage
+
+macro_3.2dt: five rows, each an option group's combo box and, where the
+port has a byte for it, a check. The page's own label tab reads as the
+chosen page (inference: the lone authored tab shows lit), and the scroll
+bar stays hidden — the five rows fit.
+================
+*/
+export function drawV1696HuntPage( view: MacroView, draft: MacroSettings ) {
+	const win = view.window;
+	win.setChecked( HUNT_TAB, true );
+	caption( view, HUNT_TAB, view.input.copy( win.control( HUNT_TAB )!.textKey ) );
+	win.hide( HUNT_SCROLL );
+	for ( const [i, row] of HUNT_ROWS.entries() ) {
+		huntRow( view, draft, row, MACRO_HUNT_GROUPS[i]! );
+	}
+}
+
+/*
+================
+huntRow
+
+One row: the group's combo box shows the current choice and clicks the
+v1.150 cycle id; the right half hosts the row's check when the port has
+a byte for it, else it stays hidden.
+================
+*/
+function huntRow(
+	view: MacroView,
+	draft: MacroSettings,
+	row: (typeof HUNT_ROWS)[number],
+	group: MacroHuntGroup
+) {
+	const win = view.window;
+	const groupKey = row.row + "/" + HUNT_GROUP;
+	const rightKey = row.row + "/" + HUNT_RIGHT;
+	if ( row.check < 0 ) {
+		win.hide( rightKey );
+	} else {
+		const check = childKey( win, rightKey, HUNT_CHECK );
+		win.show( rightKey );
+		win.setId( check, MACRO_ID + "hunt-check:" + row.check );
+		win.setChecked( check, (draft.hunt[row.check] ?? 0) !== 0 );
+		win.setLabel( check, MACRO_HUNT_CHECKS.find( entry => entry.byte === row.check )?.caption ?? "" );
+	}
+	const id = MACRO_ID + "hunt-group:" + group.byte;
+	const r = placedRect( view, childKey( win, groupKey, row.combo ) );
+	const chrome = comboBoxChrome(
+		r,
+		view.frame.resources.size,
+		view.frame.full,
+		view.frame.pressed === id ? 2 : view.frame.hover === id ? 1 : 0
+	);
+	view.frame.paths.push( ...chrome.paths );
+	view.frame.quads.push( ...chrome.quads );
+	const held = draft.hunt[group.byte] ?? 0;
+	const choice = group.choices.find( entry => entry.value === held ) ?? group.choices[0]!;
+	view.frame.quads.push(
+		...view.frame.text.quads( choice.label, chrome.textRect, r, view.frame.white, { hAlign: 1, vAlign: 1 } )
+	);
+	view.frame.controls.push( { id, label: group.caption, kind: "button", rect: r } );
+}

@@ -205,6 +205,65 @@ func TestTransferCharacterToInstanceAndBack(t *testing.T) {
 
 /*
 ================
+TestSetCharacterWorldAnchorEndsAtReturnWorld
+
+The anchor survives the move into its layer and ends on the move back
+to the world it points at; any other write leaves it alone (#5678).
+================
+*/
+func TestSetCharacterWorldAnchorEndsAtReturnWorld(t *testing.T) {
+	c := instanceWorldTestCharacter(11, "AnchorRule")
+	anchor := domain.InstanceReturnAnchor{PackedInstance: domain.DefaultWorldInstance, RegionID: instanceWorldTestStart.RegionID}
+	c.World.InstanceReturn = &anchor
+	layer := instance.Pack(instanceWorldTestPartyDefinition, 1)
+	setCharacterWorld(c, layer)
+	if c.World.InstanceReturn == nil {
+		t.Fatal("entering the layer ended the anchor")
+	}
+	setCharacterWorld(c, instance.ID(domain.DefaultWorldInstance))
+	if c.World.InstanceReturn != nil {
+		t.Fatal("arriving at the anchor's world kept the anchor")
+	}
+}
+
+/*
+================
+TestInstanceExitOutsideTheLaneEndsMembership
+
+A layer left through a plain relocation (a return scroll's or warp's
+write, not the lane's return) ends the membership in the same commit:
+no programme may then refuse the character as already inside one
+(#5678, the Forgotten World / Survival Arena report).
+================
+*/
+func TestInstanceExitOutsideTheLaneEndsMembership(t *testing.T) {
+	c := instanceWorldTestCharacter(11, "ScrollExit")
+	rt, _ := newInstanceWorldRuntime(t, c)
+	admitInstanceWorldCharacter(t, rt, c, 1, instanceWorldTestStart)
+
+	lease := openInstanceWorldOrFail(t, rt, instanceWorldTestPartyDefinition, 0)
+	if status := rt.TransferCharacterToInstance(testDivision, c, lease, instanceWorldTestEntry); status != instance.Success {
+		t.Fatalf("transfer: status %d", status)
+	}
+	if !rt.relocateCharacter(testDivision, c, "test-scroll-exit", func() (travelPoint, bool) {
+		return travelPoint{spawn: instanceWorldTestStart, world: instance.ID(domain.DefaultWorldInstance)}, true
+	}) {
+		t.Fatal("relocation out of the layer failed")
+	}
+	if got := domain.CharacterWorldInstance(c); got != domain.DefaultWorldInstance {
+		t.Fatalf("world after scroll exit = %d, want the default world", got)
+	}
+	if c.World.InstanceReturn != nil {
+		t.Fatal("scroll exit stranded the return anchor")
+	}
+	next := openInstanceWorldOrFail(t, rt, instanceWorldTestSingleDefinition, 0)
+	if status := rt.TransferCharacterToInstance(testDivision, c, next, instanceWorldTestEntry); status != instance.Success {
+		t.Fatalf("transfer after scroll exit: status %d, want Success", status)
+	}
+}
+
+/*
+================
 TestInstanceTransferRefusals
 ================
 */
@@ -361,5 +420,141 @@ func TestInstanceWorldDeadlineClosesTheLayer(t *testing.T) {
 	}
 	if _, open := rt.Monsters.PopulationLease(testDivision, lease.ID); open {
 		t.Fatal("the deadline left the population open")
+	}
+}
+
+/*
+================
+closeAlertMinutes
+
+The minutes bytes of every layer-close alert in a frame batch, in
+order (#5284).
+================
+*/
+func closeAlertMinutes(frames []wire.Frame) []byte {
+	var minutes []byte
+	for _, frame := range frames {
+		if frame.Opcode == wire.OpEventNotice && len(frame.Payload) == 3 && frame.Payload[0] == 0x1A && frame.Payload[1] == 0x0C {
+			minutes = append(minutes, frame.Payload[2])
+		}
+	}
+	return minutes
+}
+
+/*
+================
+TestInstanceWorldCloseWarnings
+
+Pins the three close warnings against the layer deadline (#5284): at
+60, 10 and 5 minutes left the resident is sent the 0x300C 0x0C1A alert
+with the minutes byte, exactly once each, and never at or after the
+close. A layer opened without warning marks stays silent throughout.
+================
+*/
+func TestInstanceWorldCloseWarnings(t *testing.T) {
+	warned := instanceWorldTestCharacter(11, "Warned")
+	silent := instanceWorldTestCharacter(12, "Silent")
+	rt, clock := newInstanceWorldRuntime(t, warned, silent)
+	admitInstanceWorldCharacter(t, rt, warned, 1, instanceWorldTestStart)
+	admitInstanceWorldCharacter(t, rt, silent, 2, instanceWorldTestStart)
+	frames := map[string][]wire.Frame{}
+	rt.PushCharacterFrames = func(_, name string, f []wire.Frame) { frames[name] = append(frames[name], f...) }
+
+	start := clock.NowMs()
+	deadline := start + 2*60*60*1000
+	warnedLease, status := rt.OpenInstanceWorld(InstanceOpenRequest{Division: testDivision, Definition: instanceWorldTestPartyDefinition, DeadlineMs: deadline, CloseWarningsMs: []int64{3600000, 600000, 300000}})
+	if status != instance.Success {
+		t.Fatalf("warned open: status %d", status)
+	}
+	silentLease := openInstanceWorldOrFail(t, rt, instanceWorldTestPartyDefinition, deadline)
+	if status := rt.TransferCharacterToInstance(testDivision, warned, warnedLease, instanceWorldTestEntry); status != instance.Success {
+		t.Fatalf("warned transfer: status %d", status)
+	}
+	if status := rt.TransferCharacterToInstance(testDivision, silent, silentLease, instanceWorldTestEntry); status != instance.Success {
+		t.Fatalf("silent transfer: status %d", status)
+	}
+	// Only the tick's own frames count from here.
+	frames = map[string][]wire.Frame{}
+
+	rt.tickInstanceWorlds(deadline - 3600001)
+	if got := closeAlertMinutes(frames["Warned"]); len(got) != 0 {
+		t.Fatalf("warning before its mark: %v", got)
+	}
+	want := []struct {
+		at      int64
+		minutes byte
+	}{
+		{deadline - 3600000, 60},
+		{deadline - 600000, 10},
+		{deadline - 300000, 5},
+	}
+	for i, mark := range want {
+		rt.tickInstanceWorlds(mark.at)
+		rt.tickInstanceWorlds(mark.at)
+		got := closeAlertMinutes(frames["Warned"])
+		if len(got) != i+1 || got[i] != mark.minutes {
+			t.Fatalf("alerts at the %d-minute mark: %v, want %d alerts ending in %d", mark.minutes, got, i+1, mark.minutes)
+		}
+	}
+	rt.tickInstanceWorlds(deadline)
+	if got := closeAlertMinutes(frames["Warned"]); len(got) != 3 {
+		t.Fatalf("alerts after the close: %v, want the three marks only", got)
+	}
+	if got := closeAlertMinutes(frames["Silent"]); len(got) != 0 {
+		t.Fatalf("layer without warning marks alerted: %v", got)
+	}
+}
+
+/*
+================
+TestInstanceReturnAnchorClearFollowsTheLane
+
+The anchor clear after a return is bookkeeping nothing reads (#3099):
+a layer close, the tick's evacuation, defers it into the tick batch,
+while a character's own return request keeps the immediate door. The
+relocation's commit carries the move on both lanes.
+================
+*/
+func TestInstanceReturnAnchorClearFollowsTheLane(t *testing.T) {
+	c := instanceWorldTestCharacter(11, "First")
+	rt, _ := newInstanceWorldRuntime(t, c)
+	deps := rt.deps.(*enterworld.Deps)
+	var immediate, deferred int
+	count := func(dst *int) func(*enterworld.Character, string, func() bool) bool {
+		return func(_ *enterworld.Character, label string, update func() bool) bool {
+			if label == "instance-return-anchor-clear" {
+				*dst++
+			}
+			return update()
+		}
+	}
+	deps.UpdateCharacter, deps.UpdateCharacterDeferred = count(&immediate), count(&deferred)
+	admitInstanceWorldCharacter(t, rt, c, 1, instanceWorldTestStart)
+
+	lease := openInstanceWorldOrFail(t, rt, instanceWorldTestSingleDefinition, 0)
+	if status := rt.TransferCharacterToInstance(testDivision, c, lease, instanceWorldTestEntry); status != instance.Success {
+		t.Fatalf("transfer: status %d", status)
+	}
+	rt.CloseInstanceWorld(testDivision, lease)
+	if deferred != 1 || immediate != 0 {
+		t.Fatalf("close doors: deferred %d, immediate %d, want 1 and 0", deferred, immediate)
+	}
+	if c.World.InstanceReturn != nil {
+		t.Fatal("the close kept the anchor")
+	}
+
+	immediate, deferred = 0, 0
+	lease = openInstanceWorldOrFail(t, rt, instanceWorldTestSingleDefinition, 0)
+	if status := rt.TransferCharacterToInstance(testDivision, c, lease, instanceWorldTestEntry); status != instance.Success {
+		t.Fatalf("second transfer: status %d", status)
+	}
+	if status := rt.ReturnCharacterFromInstance(testDivision, c); status != instance.Success {
+		t.Fatalf("return: status %d", status)
+	}
+	if immediate != 1 || deferred != 0 {
+		t.Fatalf("return doors: deferred %d, immediate %d, want 0 and 1", deferred, immediate)
+	}
+	if c.World.InstanceReturn != nil {
+		t.Fatal("the return kept the anchor")
 	}
 }

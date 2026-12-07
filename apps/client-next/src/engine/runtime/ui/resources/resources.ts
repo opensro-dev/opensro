@@ -17,16 +17,62 @@ static with no texture does.
 ===========================================================================
 */
 
-import type { AssetOwner } from "@/engine/contracts/assets";
+import type { AssetOwner, AssetResult } from "@/engine/contracts/assets";
 import type { UiTexture } from "@/engine/contracts/texture";
 import { decodeNativeTexture } from "@/engine/foundation/assets/native-texture";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { GUILD_CREST_BYTES, isGuildCrestPath } from "@/engine/foundation/ui/guild-crest";
 
-const ICON_ROOT = "/assets/images/Media_extracted/icon/";
-const DEFAULT_ICON = ICON_ROOT + "icon_default.png";
+const DEFAULT_ICON = nativeImage( "Media/icon/icon_default.ddj" );
+// The icon lane is the directory the default icon lives in.
+const ICON_ROOT = DEFAULT_ICON.slice( 0, DEFAULT_ICON.lastIndexOf( "/" ) + 1 );
 // Remembered absent paths beyond current demand are dropped past this count.
 const MAX_REMEMBERED_ABSENT = 480;
 const MAX_RESIDENT_BYTES = 48 * 1024 * 1024;
 const MAX_RESIDENT_IMAGES = 480;
+// A published native texture's file ending (the asset build's NTX container).
+const NATIVE_TEXTURE_SUFFIX = ".texture";
+
+/*
+================
+isNativeTexture
+================
+*/
+function isNativeTexture( path: string ): boolean {
+	return path.endsWith( NATIVE_TEXTURE_SUFFIX );
+}
+
+/*
+================
+decodedImage
+
+One finished load as a UI image. A native texture the decoder refuses
+comes back as corrupt, with its reason: it is handled like an absent
+file (an icon falls back to icon_default), never thrown out of the
+frame, so one bad file cannot stop the runtime (#5856).
+================
+*/
+function decodedImage(
+	path: string,
+	result: AssetResult
+): { readonly image: UiTexture | null; readonly corrupt: string; } {
+	if ( result.kind === "image" ) return { image: result.image, corrupt: "" };
+	if ( result.kind !== "bytes" || !isNativeTexture( path ) ) return { image: null, corrupt: "" };
+	try {
+		return { image: decodeNativeTexture( new Uint8Array( result.buffer ) ), corrupt: "" };
+	} catch ( error ) {
+		return { image: null, corrupt: error instanceof Error ? error.message : String( error ) };
+	}
+}
+
+/*
+================
+absentError
+================
+*/
+function absentError( result: AssetResult ): string {
+	return result.kind === "error" ? result.error : "";
+}
 
 /*
 ================
@@ -46,6 +92,7 @@ export function createUiAssets(
 		else console.info( "[ui-assets]", event );
 	}
 ) {
+	// Interface lane: a window's art is what a player waits on (#3977).
 	const pending = new Map<string, number>();
 	const loaded = new Map<string, readonly [number, number]>();
 	// What each loaded image holds in memory: RGBA for a bitmap, the block
@@ -55,8 +102,7 @@ export function createUiAssets(
 	// Paths no load will deliver (absent images, unreadable crests) and absent
 	// icons that ride icon_default. Both outlive demand up to a bound.
 	const missing = new Set<string>(), fallback = new Set<string>();
-	const isNativeTexture = ( path: string ) => path.endsWith( ".texture" );
-	const crest = ( path: string ) => /\/marks\/[GA][0-9]{1,10}_[0-9]{1,10}_[0-9]{1,10}\.crb$/.test( path );
+	const crest = isGuildCrestPath;
 	let disposed = false;
 	let wanted = new Set<string>();
 	let previousPaths: readonly string[] = [], settled = false;
@@ -125,6 +171,40 @@ export function createUiAssets(
 		return true;
 	}
 
+	/*
+	================
+	load
+
+	Requests one demanded image on the interface lane unless it is resident,
+	known absent, in flight or waiting out a retry. "full" when the lane has
+	no slot left, so the caller stops walking its list.
+	================
+	*/
+	function load( path: string, now: number ): "full" | "failed" | "skipped" | "requested" {
+		if (
+			missing.has( path ) || loaded.has( path ) || pending.has( path ) ||
+			(failures.get( path )?.retryAt ?? -Infinity) > now
+		) return "skipped";
+		if ( assets.available( "interface" ) === 0 ) return "full";
+		const request = fallback.has( path ) ? DEFAULT_ICON : path;
+		try {
+			pending.set(
+				path,
+				assets.request(
+					new URL( request, base ).href,
+					crest( request ) ? GUILD_CREST_BYTES : 4 * 1024 * 1024,
+					// A native texture arrives as its container bytes.
+					crest( request ) ? "crest" : isNativeTexture( request ) ? undefined : "png",
+					{ lane: "interface" }
+				)
+			);
+			return "requested";
+		} catch ( error ) {
+			fail( path, String( error ), now );
+			return "failed";
+		}
+	}
+
 	return {
 		/*
 		================
@@ -134,9 +214,14 @@ export function createUiAssets(
 		between steps; that is noticed. A caller that publishes a frozen array
 		(the UI does, at the end of each layout) lets an unchanged frame skip
 		the walk, because a frozen array cannot have changed.
+
+		drawn names the demanded images an open window is waiting on. They are
+		requested before the rest of the demand: native shows a window on the
+		frame its answer arrives (client 75518D -> 69EA10), so the world-entry
+		warm-up must not queue an open window's art behind it (#5595).
 		================
 		*/
-		step( paths: readonly string[], now: number ) {
+		step( paths: readonly string[], now: number, drawn: readonly string[] = [] ) {
 			if ( disposed ) return false;
 			let demandChanged = paths.length !== previousPaths.length;
 			// The same array, frozen since it was adopted, cannot have changed; any
@@ -177,7 +262,9 @@ export function createUiAssets(
 			trim();
 			for ( const remembered of [ missing, fallback ] ) {
 				for ( const path of remembered ) {
-					if ( !wanted.has( path ) && remembered.size > MAX_REMEMBERED_ABSENT ) remembered.delete( path );
+					if ( !wanted.has( path ) && remembered.size > MAX_REMEMBERED_ABSENT ) {
+						remembered.delete( path );
+					}
 				}
 			}
 			for ( const path of failures.keys() ) {
@@ -190,11 +277,7 @@ export function createUiAssets(
 				const result = assets.take( id );
 				if ( !result ) continue;
 				pending.delete( path );
-				const image = result.kind === "image" ?
-					result.image :
-					result.kind === "bytes" && isNativeTexture( path ) ?
-					decodeNativeTexture( new Uint8Array( result.buffer ) ) :
-					null;
+				const { image, corrupt } = decodedImage( path, result );
 				if ( image ) {
 					// Read the size before publish: the renderer owns the image after it.
 					const size = [ image.width, image.height ] as const;
@@ -211,14 +294,14 @@ export function createUiAssets(
 				} else if ( crest( path ) ) {
 					missing.add( path );
 					changed = true;
-				} else if ( result.kind === "error" && result.absent ) {
+				} else if ( corrupt || (result.kind === "error" && result.absent) ) {
 					// The next pass requests icon_default under this path; a default
 					// that is itself absent, or any other image, stays blank.
 					if ( path.startsWith( ICON_ROOT ) && path !== DEFAULT_ICON && !fallback.has( path ) ) {
 						fallback.add( path );
 					} else {
 						missing.add( path );
-						report( { kind: "failed", path, attempts: 1, message: result.error } );
+						report( { kind: "failed", path, attempts: 1, message: corrupt || absentError( result ) } );
 					}
 					clearFailure( path, "released" );
 					changed = true;
@@ -227,26 +310,16 @@ export function createUiAssets(
 					changed = true;
 				}
 			}
+			for ( const path of drawn ) {
+				if ( !wanted.has( path ) ) continue;
+				const outcome = load( path, now );
+				if ( outcome === "full" ) break;
+				if ( outcome === "failed" ) changed = true;
+			}
 			for ( const path of wanted ) {
-				if (
-					missing.has( path ) || loaded.has( path ) || pending.has( path ) ||
-					(failures.get( path )?.retryAt ?? -Infinity) > now
-				) continue;
-				if ( assets.available() === 0 ) break;
-				try {
-					pending.set(
-						path,
-						assets.request(
-							new URL( fallback.has( path ) ? DEFAULT_ICON : path, base ).href,
-							crest( path ) ? 256 : 4 * 1024 * 1024,
-							// A native texture arrives as its container bytes.
-							crest( path ) ? "crest" : isNativeTexture( path ) ? undefined : "png"
-						)
-					);
-				} catch ( error ) {
-					fail( path, String( error ), now );
-					changed = true;
-				}
+				const outcome = load( path, now );
+				if ( outcome === "full" ) break;
+				if ( outcome === "failed" ) changed = true;
 			}
 			settled = pending.size === 0 && failures.size === 0;
 			if ( settled ) {
@@ -275,6 +348,7 @@ export function createUiAssets(
 			return { pending, failed: [ ...failures.keys() ] };
 		},
 		has: ( path: string ) => loaded.has( path ),
+		absent: ( path: string ) => missing.has( path ),
 		/*
 		================
 		residentAll
@@ -292,10 +366,45 @@ export function createUiAssets(
 			residentLists.set( paths, evictions );
 			return true;
 		},
+		/*
+		================
+		demandResident
+
+		True when every image of the current demand is resident or known
+		absent: what a frontend loading screen waits on before it lifts, so
+		the screen behind it shows with all of its art (#5597's drawn-first
+		order still decides which loads go first).
+		================
+		*/
+		demandResident(): boolean {
+			for ( const path of wanted ) if ( !loaded.has( path ) && !missing.has( path ) ) return false;
+			return true;
+		},
 		size: ( path: string ) => loaded.get( path ),
 		error: () => {
 			const failure = failures.entries().next().value;
 			return failure ? `UI image unavailable; retrying: ${failure[0]}: ${failure[1].message}` : null;
+		},
+		/*
+		================
+		failure
+
+		The first standing failure as facts for the incident report
+		(#2559): the path that failed, how many attempts it has used
+		and that the retry clock is still running - error() keeps the
+		one-line text for the HUD and the loading screen.
+		================
+		*/
+		failure: () => {
+			const failure = failures.entries().next().value;
+			return failure ?
+				{
+					path: failure[0],
+					attempts: failure[1].attempts,
+					transient: true,
+					message: `UI image unavailable; retrying: ${failure[0]}: ${failure[1].message}`
+				} :
+				null;
 		},
 		/*
 		================

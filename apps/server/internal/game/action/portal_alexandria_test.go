@@ -20,7 +20,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/alexandria"
 	"opensro.online/server/internal/testsupport/alexandriatest"
-	"opensro.online/server/internal/testsupport/licensed"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -43,9 +43,9 @@ TestAlexandriaPortalCatalogFollowsTheFlag
 ================
 */
 func TestAlexandriaPortalCatalogFollowsTheFlag(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	t.Setenv(alexandria.EnvAlexandria, "")
-	native := mustPortalCatalog(t, licensed.RetailTextdataDir(t))
+	native := mustPortalCatalog(t, clientdata.RetailTextdataDir(t))
 	// The placement row does not matter here; any native npcpos ref will do.
 	variant := alexandriatest.Variant(t, firstNpcPosRef(t))
 
@@ -86,7 +86,7 @@ catalogue, as they did before any evaluator existed.
 ================
 */
 func TestAlexandriaPortalCatalogKind7(t *testing.T) {
-	licensed.RequireGameData(t)
+	clientdata.RequireGameData(t)
 	variant := alexandriatest.Variant(t, firstNpcPosRef(t))
 	t.Setenv(alexandria.EnvAlexandria, "on")
 	gate := uint32(alexandriatest.TeleportID)
@@ -116,10 +116,20 @@ func TestAlexandriaPortalCatalogKind7(t *testing.T) {
 	if got := portalAdmission(c, source, link, portalTraveller{}); got != 0 {
 		t.Fatalf("thief on foot refused: %#x", got)
 	}
-	for _, kind := range []uint32{3, 4, 5, 6} {
-		alexandriatest.SetLinkCondition(t, variant.Dir, variant.LinkedTeleport, target, kind, 1, 0)
+	// Kinds 4, 5 and 6 load with the operands the native check reads
+	// (portal_conditions.go); kind 3 and malformed operands still refuse
+	// the whole catalogue.
+	for _, condition := range []portalCondition{{kind: 4, minimum: 1}, {kind: 5, minimum: 1}, {kind: 6}} {
+		alexandriatest.SetLinkCondition(t, variant.Dir, variant.LinkedTeleport, target, condition.kind, condition.minimum, condition.maximum)
+		loaded := mustPortalCatalog(t, variant.Dir).links[arrival]
+		if len(loaded.conditions) == 0 || loaded.conditions[0] != condition {
+			t.Fatalf("kind %d arrival link: %+v", condition.kind, loaded)
+		}
+	}
+	for _, refused := range []portalCondition{{kind: 3, minimum: 1}, {kind: 4}, {kind: 5, minimum: 1, maximum: 1}, {kind: 6, minimum: 1}} {
+		alexandriatest.SetLinkCondition(t, variant.Dir, variant.LinkedTeleport, target, refused.kind, refused.minimum, refused.maximum)
 		if _, err := loadPortalCatalog(variant.Dir); err == nil {
-			t.Fatalf("kind %d loaded", kind)
+			t.Fatalf("condition %+v loaded", refused)
 		}
 	}
 }
@@ -131,7 +141,7 @@ firstNpcPosRef
 */
 func firstNpcPosRef(t *testing.T) string {
 	t.Helper()
-	for _, row := range enterworld.ReadTextdataFile(filepath.Join(licensed.RetailTextdataDir(t), "npcpos.txt")) {
+	for _, row := range enterworld.ReadTextdataFile(filepath.Join(clientdata.RetailTextdataDir(t), "npcpos.txt")) {
 		if len(row) >= 5 {
 			return row[0]
 		}

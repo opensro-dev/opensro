@@ -79,9 +79,15 @@ func (h *Hub) dispatch(s *Session, f Frame) {
 	fn := h.handlers.lookup(f.Opcode)
 	if fn == nil {
 		h.metrics.unhandledFrames.Add(1)
+		h.metrics.timing.recordUnhandled(f.Opcode)
 		log.WithFields(log.Fields{"session": s.ID, "opcode": fmt.Sprintf("0x%04X", f.Opcode)}).
 			Debug("transport: unhandled opcode")
 		return
+	}
+	// Noted before the handler runs: the entry frame belongs to the span
+	// its handler closes (session_activity.go).
+	if h.Census != nil {
+		s.activity.noteHandled(f.Opcode, s.now().UnixMilli())
 	}
 	if hook := h.activity.Load(); hook != nil {
 		if account := s.account.Load(); account != nil {
@@ -102,6 +108,11 @@ func (h *Hub) dispatch(s *Session, f Frame) {
 	// unwinds: a slow handler that panics is still counted.
 	started := time.Now()
 	defer func() { h.metrics.timing.recordHandler(f.Opcode, time.Since(started)) }()
+	// The request gate (requestgate.go) runs under the same recover: a
+	// request it consumed never reaches its handler.
+	if h.gateConsumed(s, f.Opcode, f.Payload) {
+		return
+	}
 	fn(s, f.Opcode, f.Payload)
 }
 

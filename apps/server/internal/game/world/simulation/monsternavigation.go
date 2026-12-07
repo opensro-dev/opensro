@@ -7,6 +7,11 @@ import (
 
 const monsterNavigationRetryMs int64 = 1000
 
+// monsterHomingPendingRetryMs is how soon a mover whose homing search is
+// still open checks back: one tick, so the search advances one slice per
+// tick (movement monsterGlobalRouteSliceProbes) instead of once a second.
+const monsterHomingPendingRetryMs int64 = 100
+
 func routedBehavior(m monster.MoverState) bool {
 	return m.Mode() == monster.MoverChasing || m.Mode() == monster.MoverFollowing || m.Mode() == monster.MoverReturning
 }
@@ -14,7 +19,7 @@ func routedBehavior(m monster.MoverState) bool {
 // The shared owner for chase/follow/home intent. Geometry is cached only on
 // the admitted mover. Every corner is a normal B738 leg with the same surface
 // sampler used by combat, scope and death. No player path semantics change.
-func (ops *MonsterMoverOps) planSegment(instance monster.Instance, mover monster.MoverState, goal monster.Pose, speed float64, channel uint8, now int64) (monster.MoverState, []Frame) {
+func (ops *MonsterMoverOps) planSegment(instance *monster.Instance, mover monster.MoverState, goal monster.Pose, speed float64, channel uint8, now int64) (monster.MoverState, []Frame) {
 	if ops.PlanRoute == nil || !routedBehavior(mover) {
 		return ops.planDirectSegment(instance, mover, goal, speed, channel, now)
 	}
@@ -80,16 +85,40 @@ func (ops *MonsterMoverOps) planSegment(instance monster.Instance, mover monster
 		route := ops.planRouteTimed(caller, live, owner, goal)
 		ops.Navigation.plan(caller, route)
 		if route == nil || route.Status() != monster.NavigationRouteReady || route.Len() == 0 {
-			next, frames := ops.waitForNavigation(instance.Gid, mover, live, goal, speed, settledFrames, now)
-			// Only a real search failure is noted, and only where the
-			// memo may later answer for it: unavailable geometry, the
-			// cross-plane refusal (RouteMemo false) and a nil planner
-			// prove nothing about a recompute.
-			if route != nil && ops.RouteMemo != nil && ops.RouteMemo(live, goal) &&
-				(route.Status() == monster.NavigationRouteBlocked || route.Status() == monster.NavigationSearchExhausted) {
-				next.NoteRouteFailure(live, owner, route.Status())
+			// The detour search is a bounded local search: at a distant
+			// or maze-bound goal its probe budget exhausts and there is
+			// no route. The native HOMING mover instead re-aims at its
+			// stored home goal every tick and walks the ground toward
+			// it, so a returning mover marches the local path: one leg
+			// to the furthest pose the path can walk toward the goal,
+			// then re-plan from there (#4124). A march that makes no
+			// progress (the gorge rim: the straight line gains nothing
+			// against the wall) gets one global search at the homing
+			// budget instead, and only a failed global search keeps
+			// the wait below, with the stuck policy's answer intact.
+			// Chase and follow keep the wait throughout (their detour
+			// economics are pinned separately).
+			if marched := ops.marchRoute(caller, mover.Mode(), live, owner, goal); marched != nil {
+				route = marched
+			} else if global, pending := ops.globalRoute(caller, mover.Mode(), live, owner, goal); global != nil {
+				route = global
+			} else if pending {
+				// The sliced homing search is still open: no route and no
+				// failure yet, so nothing is memoised and the mover
+				// checks back next tick to advance it.
+				return ops.waitForHomingSearch(instance.Gid, mover, live, goal, settledFrames, now)
+			} else {
+				next, frames := ops.waitForNavigation(instance.Gid, mover, live, goal, speed, settledFrames, now)
+				// Only a real search failure is noted, and only where the
+				// memo may later answer for it: unavailable geometry, the
+				// cross-plane refusal (RouteMemo false) and a nil planner
+				// prove nothing about a recompute.
+				if route != nil && ops.RouteMemo != nil && ops.RouteMemo(live, goal) &&
+					(route.Status() == monster.NavigationRouteBlocked || route.Status() == monster.NavigationSearchExhausted) {
+					next.NoteRouteFailure(live, owner, route.Status())
+				}
+				return next, frames
 			}
-			return next, frames
 		}
 		mover.BeginNavigation(route)
 		point, _ = mover.NavigationWaypoint()
@@ -102,6 +131,83 @@ func (ops *MonsterMoverOps) planSegment(instance monster.Instance, mover monster
 		return ops.waitForNavigation(instance.Gid, mover, live, goal, speed, settledFrames, now)
 	}
 	return next, frames
+}
+
+/*
+================
+MonsterMoverOps.marchRoute
+
+The homing fallback when the bounded detour search fails: march the
+local path toward the stored home goal, the way the native HOMING
+mover walks its destination. Returns a one-point route at the
+furthest pose the path can walk, or nil for any other mode, when
+there is no path planner, or when the path gains nothing toward the
+goal (walled in, or no geometry): the caller's wait then stands.
+================
+*/
+func (ops *MonsterMoverOps) marchRoute(caller navCaller, mode monster.MoverMode, live monster.Pose, owner NavOwner, goal monster.Pose) *monster.NavigationRoute {
+	if mode != monster.MoverReturning || !ops.hasPlanner() {
+		return nil
+	}
+	path := ops.planPath(caller, live, owner, goal)
+	if path == nil {
+		return nil
+	}
+	rest := path.Rest()
+	if planarDistance(live, rest) <= .01 || planarDistance(rest, goal) >= planarDistance(live, goal) {
+		return nil
+	}
+	return monster.NewNavigationRoute(goal, []monster.Pose{rest})
+}
+
+/*
+================
+MonsterMoverOps.globalRoute
+
+The homing fallback when the march stalls: one global search at the
+homing budget (PlanGlobalRoute), whose waypoints the mover then walks
+like any detour route. Returns a ready route, or nil for any other
+mode, when no global planner is wired, or when the search fails: the
+caller's wait then stands. pending reports a sliced search that has not
+settled yet (NavigationSearchPending).
+================
+*/
+func (ops *MonsterMoverOps) globalRoute(caller navCaller, mode monster.MoverMode, live monster.Pose, owner NavOwner, goal monster.Pose) (route *monster.NavigationRoute, pending bool) {
+	if mode != monster.MoverReturning || ops.PlanGlobalRoute == nil {
+		return nil, false
+	}
+	route = ops.planGlobalRouteTimed(caller, live, owner, goal)
+	ops.Navigation.plan(caller, route)
+	if route != nil && route.Status() == monster.NavigationSearchPending {
+		return nil, true
+	}
+	if route == nil || route.Status() != monster.NavigationRouteReady || route.Len() == 0 {
+		return nil, false
+	}
+	return route, false
+}
+
+/*
+================
+MonsterMoverOps.waitForHomingSearch
+
+The wait while the mover's sliced homing search is still open. Unlike
+waitForNavigation it records no move stop: a search in progress is not
+a failed step, and ten stops would latch the native stuck event before
+an unreachable home's search (64 slices) could settle.
+================
+*/
+func (ops *MonsterMoverOps) waitForHomingSearch(gid uint32, mover monster.MoverState, live, goal monster.Pose, settledFrames []Frame, now int64) (monster.MoverState, []Frame) {
+	hadSegment := mover.ArriveMs > mover.DepartMs
+	mover.Pose = live
+	mover.From, mover.To = monster.Pose{}, monster.Pose{}
+	mover.DepartMs, mover.ArriveMs = 0, 0
+	mover.AdoptNavigation(nil)
+	mover.WaitNavigation(goal, now+monsterHomingPendingRetryMs)
+	if hadSegment {
+		return mover, []Frame{correctionFrame(gid, live)}
+	}
+	return mover, settledFrames
 }
 
 func (ops *MonsterMoverOps) waitForNavigation(gid uint32, mover monster.MoverState, live, goal monster.Pose, speed float64, settledFrames []Frame, now int64) (monster.MoverState, []Frame) {

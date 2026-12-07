@@ -9,15 +9,16 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
+import { EXPANDED_BUILD } from "../helpers/expanded-build.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { readLocalizedTextDataRowsSync } from "../../../../scripts/build/shared/textDataIo.mjs";
-import { retailTextdataRoot, serverGameDataRoot } from "../../../../scripts/build/world/paths.mjs";
+import { readGameLocalizedTextDataRows } from "../../../../scripts/build/shared/textDataIo.mjs";
+import { serverGameDataRoot } from "../../../../scripts/build/world/paths.mjs";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../../../scripts/lib/gameTree.mjs";
 import { PORT_ITEMS } from "../../../../scripts/build/shared/portItemRows.mjs";
 import {
 	ITEM_TEXT_COMPLETIONS,
@@ -26,10 +27,14 @@ import {
 	completeItemReferenceProjection
 } from "../../../../scripts/build/shared/itemTextCompletions.mjs";
 import { completeEnglishTextProjection } from "../../../../scripts/build/shared/englishCompletions.mjs";
-import { assertItemNameCoverage } from "../../../../scripts/build/shared/itemNameCoverage.mjs";
+import { assertItemNameCoverage, gameItemDataRows } from "../../../../scripts/build/shared/itemNameCoverage.mjs";
 import { PORT_ITEM_TEXT } from "../../../../scripts/build/shared/portItemRows.mjs";
 import nameCompletions from "../../../../scripts/build/shared/itemNameCompletions.json" with { type: "json" };
-import { readPublishedAssetJsonSync, readPackedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import {
+	readPackedAssetBytesSync,
+	readPublishedAssetJsonSync,
+	readPublishedAssetTextSync
+} from "../../../../scripts/lib/publishedAsset.mjs";
 import { defined } from "../helpers/defined.mjs";
 import { NATIVE_ONLY } from "../helpers/expanded-build.mjs";
 /*
@@ -41,18 +46,21 @@ async function load( file ) {
 	return import( sourceFileUrl( file ).href );
 }
 const { decodeTooltipSkills } = await load( "src/engine/foundation/ui/skill-tooltip-catalog.ts" );
+const { skillParameterFormatters } = await load( "src/engine/foundation/ui/skill-tooltip-params.ts" );
 const { skillTooltip } = await load( "src/engine/foundation/ui/skill-tooltip.ts" );
 const { itemTooltipStats } = await load( "src/engine/foundation/ui/item-tooltip-stats.ts" );
 const { tooltipBubble } = await load( "src/engine/foundation/ui/helper-bubble.ts" );
-const source = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/data/skillData.json", "utf8" ) );
+const source = readPublishedAssetJsonSync( "/assets/data/skillData.json" );
 const catalog = decodeTooltipSkills( source );
 const strings = {
-	...JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" ) ).entries,
-	...JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/text/textdataname.en.json", "utf8" ) ).entries
+	...JSON.parse( readPublishedAssetTextSync( "/assets/text/textuisystem.en.json" ) ).entries,
+	...JSON.parse( readPublishedAssetTextSync( "/assets/text/textdataname.en.json" ) ).entries
 };
 const text = s => strings[s] ?? "";
 test( "published native catalogue admits every skill and rejects shifted columns", NATIVE_ONLY, () => {
-	assert.equal( catalog.size, 27835 );
+	// 27835 retail skills plus the 238 Qin-Shi tomb monster skills (#2024;
+	// the eight generals' fourth skills joined in #2948).
+	assert.equal( catalog.size, 28073 );
 	assert.throws( () => decodeTooltipSkills( { ...source, columns: source.columns.slice( 1 ) } ), /catalogue/ );
 } );
 test("all published skill tooltips compose without unresolved prerequisite or parameter crashes", () => {
@@ -290,7 +298,7 @@ test("native tooltip border opacity is independent of fill, text and child ornam
 		[ 26 / 255, 35 / 255, 69 / 255, 181 / 255 ],
 		"679190 fill uses 0xB51A2345"
 	);
-	const border = result.quads.filter( q => /com_tooltip_(corner|edge)\.png$/.test( q.texture ) );
+	const border = result.quads.filter( q => /com_tooltip_(corner|edge)\.texture$/.test( q.texture ) );
 	assert.equal( border.length, 8 );
 	assert.ok( border.every( q => q.sampling === "nearest" ), "native stretch border uses point filtering" );
 	for ( const q of border ) {
@@ -301,7 +309,7 @@ test("native tooltip border opacity is independent of fill, text and child ornam
 		);
 	}
 	assert.equal(
-		result.quads.find( q => q.texture.endsWith( "com_diamond.png" ) ).color[3],
+		result.quads.find( q => q.texture.endsWith( "com_diamond.texture" ) ).color[3],
 		1,
 		"child ornament does not inherit parent border alpha"
 	);
@@ -334,7 +342,7 @@ test("native reference names survive admission; malformed numeric fields and bou
 });
 // 175 retail English descriptions plus 71 from the English completion layer
 // (englishCompletions/textdataname.json).
-test("all 246 English published rich item descriptions preserve native color and emphasis without leaking markup", () => {
+test("every English published rich item description (246 native) keeps native color and emphasis without leaking markup", () => {
 	let count = 0;
 	for ( const [key, value] of Object.entries( strings ) ) {
 		if ( !key.includes( "ITEM" ) || !value.startsWith( "<sml2>" ) ) continue;
@@ -343,7 +351,10 @@ test("all 246 English published rich item descriptions preserve native color and
 		assert.ok( rows.length );
 		assert.ok( rows.every( row => !/<[^>]+>/.test( row.value ) ) );
 	}
-	assert.equal( count, 246 );
+	// Every build checks each description; only a native build holds the
+	// native count (an expanded build adds its own items: expanded-build.mjs).
+	assert.ok( count > 0 );
+	if ( !EXPANDED_BUILD ) assert.equal( count, 246 );
 	const rows = tooltipDescription(
 		'<sml2><strong><font color="255,236,219,156">Heading</font></strong><br>Body</sml2>'
 	);
@@ -392,7 +403,7 @@ test("consumable tooltip keeps flat and ratio recovery separate; equipment enhan
 test("retail empty item text preserves quantity without invented names or foreign fallback", async () => {
 	const { itemTooltip } = await load( "src/engine/foundation/ui/item-tooltip.ts" );
 	const raw = Object.fromEntries(
-		readLocalizedTextDataRowsSync( path.join( retailTextdataRoot, "textdataname.txt" ) ).map(
+		readGameLocalizedTextDataRows( `${TEXTDATA_FOLDER}/textdataname.txt` ).map(
 			row => [ row[1], row[8] ]
 		)
 	);
@@ -459,6 +470,65 @@ test("reported beginner speed scroll uses native effect level and measured toolt
 	assert.equal( bubble.lines[0].rect[0], x );
 });
 
+test("a scroll buff's marked-up description paints as text in both tooltips", () => {
+	// The published description carries raw PML (<sml2>, <br>, <font>).
+	// Natively the composer keeps it raw and the tooltip painter routes
+	// it through the markup interpreter (Text_HasSml2Markup), so no tag
+	// may reach the screen from either the buff or the skill tooltip.
+	const row = [ ...catalog.values() ].find( r =>
+		r.tooltipDescriptionSymbol === "SN_ITEM_ETC_E051123_EVATION_SCROLL_TT_DESC"
+	);
+	assert.ok( row );
+	const raw = text( row.tooltipDescriptionSymbol );
+	assert.ok( raw.includes( "<sml2>" ) && raw.includes( "<font" ), "published text carries the raw markup" );
+	const game = {
+		localGid: 1,
+		attachedEffects: [ { gid: 1, skill: row.id, token: 7, phase: 2, remainingMs: 2516000, receivedAtMs: 1000 } ]
+	};
+	const buffValues = buffTooltip( { kind: "buff", gid: 1, skill: row.id, token: 7 }, game, 1000, catalog, text )
+		.map( r => r.value );
+	const skillValues = skillTooltip(
+		{ id: row.id, catalog, learned: [], progression: { level: 1, skillPoints: 0, masteries: [] } },
+		text,
+		id => String( id )
+	).map( r => r.value );
+	for ( const values of [ buffValues, skillValues ] ) {
+		const joined = values.join( "\n" );
+		assert.ok( !/<\/?(sml2|br|font|strong)>/.test( joined ), joined );
+		assert.ok( joined.includes( "Dodging ability will increase" ), joined );
+		assert.ok( joined.includes( "Dodging ratio 30% increase" ), joined );
+	}
+});
+
+test("every published scroll description renders without raw markup (#2571)", () => {
+	// The done-when of BUG-090 over the built text data: every scroll
+	// description the item, skill and buff tooltips can publish - the
+	// item-side SN_ITEM_*SCROLL*_TT_DESC entries and the scroll rows of
+	// the skill catalogue, whose descriptions all funnel through
+	// tooltipDescription - renders as text, never as raw PML tags, and
+	// none of them makes the interpreter throw.
+	const descriptions = new Map();
+	for ( const [symbol, value] of Object.entries( strings ) ) {
+		if ( symbol.includes( "SCROLL" ) && symbol.endsWith( "_TT_DESC" ) && value ) descriptions.set( symbol, value );
+	}
+	for ( const row of catalog.values() ) {
+		const value = text( row.tooltipDescriptionSymbol );
+		if ( (row.nameSymbol.includes( "SCROLL" ) || row.tooltipDescriptionSymbol.includes( "SCROLL" )) && value ) {
+			descriptions.set( row.tooltipDescriptionSymbol, value );
+		}
+	}
+	// The sweep must not go quietly empty, and the published scroll
+	// text does carry markup it has to survive.
+	assert.ok( descriptions.size >= 50, `scroll descriptions swept: ${descriptions.size}` );
+	assert.ok( [ ...descriptions.values() ].some( value => value.includes( "<sml2>" ) ) );
+	const rawTag = /<\/?(sml2|br|font|strong|p|left|center|right|img)\b[^>]*>/i;
+	for ( const [symbol, value] of descriptions ) {
+		const rows = tooltipDescription( value );
+		assert.ok( rows.length > 0, `${symbol}: description rendered no rows` );
+		for ( const row of rows ) assert.ok( !rawTag.test( row.value ), `${symbol}: raw tag in ${row.value}` );
+	}
+});
+
 /*
 ================
 assertSameBytes
@@ -479,7 +549,7 @@ const { createInventory } = await load(
 	"src/engine/runtime/simulation/worker/session/world/gameplay/inventory/inventory.ts"
 );
 test( "item localization is shared by published descriptions and server inventory references", NATIVE_ONLY, () => {
-	const source = readFileSync( path.join( retailTextdataRoot, "textdataname.txt" ) );
+	const source = buildGameTree().read( `${TEXTDATA_FOLDER}/textdataname.txt` );
 	const projected = completeItemTextProjection( source ), again = completeItemTextProjection( projected );
 	// The server bundle applies the item names first, then the authored English
 	// completions for every other untranslated row (buildServerGameDataBundle).
@@ -491,10 +561,12 @@ test( "item localization is shared by published descriptions and server inventor
 	assertSameBytes( again, projected, "rebuilding must be idempotent" );
 	const before = source.toString( "utf16le" ).split( /\r\n?/ ),
 		after = projected.toString( "utf16le" ).split( /\r\n?/ );
-	// 17 retail-absent names plus every pet gear name and tooltip.
+	// 21 retail-absent names plus every pet gear name and tooltip: the 17
+	// native completions and the four Hwan time items of the Blue Berserk
+	// system (SN_ITEM_ETC_INCREASE_HWAN_TIME_01..04, #3869).
 	assert.equal(
 		after.length - before.length,
-		17 + PORT_ITEMS.length * 2,
+		21 + PORT_ITEMS.length * 2,
 		"only the absent name records are appended"
 	);
 	let changed = 0;
@@ -516,13 +588,11 @@ test( "item localization is shared by published descriptions and server inventor
 	assert.equal( official.unrelated, "" );
 	const rawName = Object.fromEntries( after.map( r => r.split( "\t" ) ).map( r => [ r[1], r[8] ] ) );
 	const published = readPublishedAssetJsonSync(
-		"/assets/text/textdataname.en.json",
-		CLIENT_PUBLIC_ROOT
+		"/assets/text/textdataname.en.json"
 	).entries;
 	const packed = JSON.parse(
 		readPackedAssetBytesSync(
-			"/assets/text/textdataname.en.json",
-			CLIENT_PUBLIC_ROOT
+			"/assets/text/textdataname.en.json"
 		).toString( "utf8" )
 	).entries;
 	for ( const [key, value] of Object.entries( ITEM_TEXT_COMPLETIONS ) ) {
@@ -530,13 +600,14 @@ test( "item localization is shared by published descriptions and server inventor
 		assert.equal( published[key], value );
 		assert.equal( packed[key], value );
 	}
-	assert.deepEqual( assertItemNameCoverage( retailTextdataRoot, published ), {
+	assert.deepEqual( assertItemNameCoverage( gameItemDataRows(), published ), {
 		activeItems: 8439,
-		// Retail titles plus every ordinary/sealed pet gear name.
-		itemTitles: 7394 + PORT_ITEMS.length
+		// Retail titles, the four Hwan time items (#3869), and every
+		// ordinary/sealed pet gear name.
+		itemTitles: 7394 + 4 + PORT_ITEMS.length
 	} );
 	const broken = { ...published, SN_ITEM_ETC_DETECT_01: "-" };
-	assert.throws( () => assertItemNameCoverage( retailTextdataRoot, broken ), /SN_ITEM_ETC_DETECT_01/ );
+	assert.throws( () => assertItemNameCoverage( gameItemDataRows(), broken ), /SN_ITEM_ETC_DETECT_01/ );
 	const inventory = createInventory( () => {} );
 	for (
 		const [refObjId, symbol] of [ [ 9263, "SN_ITEM_MALL_MOVE_SPEED_UP_50" ], [
@@ -648,7 +719,7 @@ test("X-large potions and all purification pills retain their title, ornament an
 		assert.ok( rows.some( r => r.value === text( "UIIT_STT_AMOUNT" ) + " 3" ) );
 		const bubble = tooltipBubble( rows, [ 300, 100, 32, 32 ], [ 0, 0, 1200, 900 ], s => s.length * 7 );
 		assert.equal( bubble.lines.filter( r => r.heading ).map( r => r.value.trim() ).join( " " ), expected );
-		assert.ok( bubble.quads.some( q => q.texture.endsWith( "com_itemsign.png" ) ) );
+		assert.ok( bubble.quads.some( q => q.texture.endsWith( "com_itemsign.texture" ) ) );
 	}
 });
 
@@ -672,6 +743,115 @@ test("native tooltip parameter cursor consumes complete setv saps and stns block
 				values
 			);
 		} else assert.deepEqual( row.directTooltipParams.setValues, [ { code: 0x45325341, value: 20 } ] );
+	}
+});
+/*
+================
+paramRow
+
+A synthetic tooltip row carrying exactly the native parameter blocks a
+test names, in the row view's shape.
+================
+*/
+function paramRow( blocks ) {
+	return {
+		nameSymbol: "SN_SKILL_TEST",
+		directTooltipParams: {
+			nativeParamBlocks: blocks.map( ( [offset, values] ) => ({ offset, tag: 0, values }) ),
+			durationMs: null,
+			multiCount: null,
+			downAttackRatio: null,
+			criticalFlat: 0,
+			criticalRatio: 0,
+			tauntFlat: 0,
+			tauntRatio: 0,
+			knockout: null,
+			rangeIncreaseDeci: null,
+			knockback: null,
+			defense: null,
+			recovery: null,
+			setValues: [],
+			area: null,
+			areas: []
+		}
+	};
+}
+
+// #2273 ASM 0x803b5e..0x803c03 (stns), 0x7faa83..0x7fab03 (hwir),
+// 0x7ff48f..0x7ff546 (saps), 0x7ffe70..0x7fff2d (dmgt), 0x7f9f7d..0x7fa039 (da+reqc).
+test("native tooltip lines the port dropped render from their parameters (#2273)", () => {
+	const direct = skillParameterFormatters( text ).direct;
+	// stns: a start delay prints _01; the periodic shape prints _02 with the
+	// interval in seconds and the damage percent. The two are independent
+	// (0x803bb5 falls through to 0x803bba): with both set, both print.
+	assert.deepEqual( direct( paramRow( [ [ 0x70, [ 5000, 25, 3000 ] ] ] ) ), [
+		"Damage starts [5] second(s) after petrification",
+		"Every [3] second(s): [25]% damage"
+	] );
+	assert.deepEqual( direct( paramRow( [ [ 0x70, [ 5000, 0, 3000 ] ] ] ) ), [
+		"Damage starts [5] second(s) after petrification"
+	] );
+	assert.deepEqual( direct( paramRow( [ [ 0x70, [ 0, 25, 3000 ] ] ] ) ), [
+		"Every [3] second(s): [25]% damage"
+	] );
+	assert.deepEqual( direct( paramRow( [ [ 0x70, [ 0, 0, 3000 ] ] ] ) ), [] );
+	// hwir: the berserk-gauge chance at values[0]. The native gate
+	// is cmp/jbe (unsigned), so a negative chance prints too (#2628).
+	assert.deepEqual( direct( paramRow( [ [ 0x1e0, [ 30 ] ] ] ) ), [
+		"Chance of Obtaining Berserk Gage 30% Increase"
+	] );
+	assert.deepEqual( direct( paramRow( [ [ 0x1e0, [ -5 ] ] ] ) ), [
+		"Chance of Obtaining Berserk Gage -5% Increase"
+	] );
+	assert.deepEqual( direct( paramRow( [ [ 0x1e0, [ 0 ] ] ] ) ), [] );
+	// saps: flag bits 4 and 8 print the physical and magical resonance lines.
+	assert.deepEqual( direct( paramRow( [ [ 0x30, [ 12, 25 ] ] ] ) ), [
+		"Phy. skill resonance 25%",
+		"Mag. skill resonance 25%"
+	] );
+	assert.deepEqual( direct( paramRow( [ [ 0x30, [ 4, 25 ] ] ] ) ), [ "Phy. skill resonance 25%" ] );
+	// dmgt: two absorb-rate lines, not the damage-pair text.
+	assert.deepEqual( direct( paramRow( [ [ 0x1a0, [ 30, 40 ] ] ] ) ), [
+		"Absorb Rate 30%",
+		"Absorb Rate 40%"
+	] );
+	// odar {kind, percent}: Guard Tambour (4) absorbs physical damage only,
+	// Mana Tambour (8) magical only; 12 and the basic/skill-only kinds both.
+	assert.deepEqual( direct( paramRow( [ [ 0x44, [ 4, 23 ] ] ] ) ), [ "Physical damage 23% Absorption" ] );
+	assert.deepEqual( direct( paramRow( [ [ 0x44, [ 8, 41 ] ] ] ) ), [ "Magical damage 41% Absorption" ] );
+	assert.deepEqual( direct( paramRow( [ [ 0x44, [ 6, 10 ] ] ] ) ), [ "Physical damage 10% Absorption" ] );
+	assert.deepEqual( direct( paramRow( [ [ 0x44, [ 15, 20 ] ] ] ) ), [
+		"Physical damage 20% Absorption",
+		"Magical damage 20% Absorption"
+	] );
+	assert.deepEqual( direct( paramRow( [ [ 0x44, [ 3, 5 ] ] ] ) ), [
+		"Physical damage 5% Absorption",
+		"Magical damage 5% Absorption"
+	] );
+	assert.deepEqual( direct( paramRow( [ [ 0x44, [ 4, 0 ] ] ] ) ), [] );
+	// reqc glues its note onto the down-attack row with no separator, and
+	// only when that row prints.
+	assert.deepEqual( direct( paramRow( [ [ 0x14, [ 130 ] ], [ 0x170, [ 1 ] ] ] ) ), [
+		"Down-attack damage 30% Increase(Exclusively use)"
+	] );
+	assert.deepEqual( direct( paramRow( [ [ 0x14, [ 100 ] ], [ 0x170, [ 1 ] ] ] ) ), [] );
+	assert.deepEqual( direct( paramRow( [ [ 0x170, [ 1 ] ] ] ) ), [] );
+});
+test("Guard Tambour absorbs physical damage only and Mana Tambour magical only", () => {
+	// SKILL_EU_BARD_BATTLAA_GUARD_A_02 is odar 4 23, GUARD_B_07 odar 8 41.
+	for (
+		const [id, line] of [ [ 9747, "Physical damage 23% Absorption" ], [ 9763, "Magical damage 41% Absorption" ] ]
+	) {
+		const rows = skillTooltip(
+			{ id, catalog, learned: [ id ], progression: { level: 90, skillPoints: 0, masteries: [] } },
+			text,
+			String
+		);
+		const absorb = rows.filter( row =>
+			typeof row.value === "string" && row.value.endsWith( text( "PARAM_ABSORB" ) )
+		)
+			.map( row => row.value );
+		assert.deepEqual( absorb, [ line ], `skill ${id}` );
 	}
 });
 test("Ghost Walk shows its travel distance, the second tele argument, like the original", () => {

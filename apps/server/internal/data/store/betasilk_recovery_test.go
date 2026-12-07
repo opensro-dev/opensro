@@ -18,11 +18,22 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
 const betaSilkRecoveryAccount = "beta-recovery"
 const betaSilkRecoveryFailure = "starter temporarily unavailable"
+
+// hourlySilk is the rate these tests run the beta owner at; purchaseSilk is
+// the price of the one mall purchase they make.
+const (
+	hourlySilk   = 50
+	purchaseSilk = 25
+)
+
+// starterSilk is the starter the beta grants at the tunable's default.
+var starterSilk = uint32(tunables.Current().Int(tunables.BetaSilkStarter))
 
 /*
 ================
@@ -34,7 +45,7 @@ error. Remove this trigger to recover without replacing the action owner.
 */
 func blockBetaSilkStarter(t *testing.T, s *Store) {
 	t.Helper()
-	if _, err := s.db.Exec(`CREATE TRIGGER reject_beta_starter BEFORE INSERT ON mall_accounts
+	if _, err := s.syncDBLocked().Exec(`CREATE TRIGGER reject_beta_starter BEFORE INSERT ON mall_accounts
 BEGIN SELECT RAISE(ABORT, 'starter temporarily unavailable'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +58,7 @@ unblockBetaSilkStarter
 */
 func unblockBetaSilkStarter(t *testing.T, s *Store) {
 	t.Helper()
-	if _, err := s.db.Exec("DROP TRIGGER reject_beta_starter"); err != nil {
+	if _, err := s.syncDBLocked().Exec("DROP TRIGGER reject_beta_starter"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -60,18 +71,18 @@ Check existence separately: a missing row and a zero wallet both read as
 zero through the mall API, but only the latter suppresses another starter.
 ================
 */
-func assertBetaSilkWallet(t *testing.T, s *Store, want uint32, exists bool) {
+func assertBetaSilkWallet(t *testing.T, s *Store, want domain.MallBalance, exists bool) {
 	t.Helper()
 	var count int
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM mall_accounts WHERE account_id = ?", betaSilkRecoveryAccount).Scan(&count); err != nil {
+	if err := s.syncDBLocked().QueryRow("SELECT COUNT(*) FROM mall_accounts WHERE account_id = ?", betaSilkRecoveryAccount).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if (count == 1) != exists {
 		t.Fatalf("wallet rows=%d, want exists=%v", count, exists)
 	}
-	balance, err := readMallBalance(s.db, betaSilkRecoveryAccount)
-	if err != nil || balance != (domain.MallBalance{Silk: want}) {
-		t.Fatalf("persisted balance=%+v err=%v, want silk=%d with no gift silk or points", balance, err, want)
+	balance, err := readMallBalance(s.syncDBLocked(), betaSilkRecoveryAccount)
+	if err != nil || balance != want {
+		t.Fatalf("persisted balance=%+v err=%v, want %+v", balance, err, want)
 	}
 }
 
@@ -81,13 +92,15 @@ TestBetaSilkStarterFailureRecoversBeforeHourlyCredit
 ================
 */
 func TestBetaSilkStarterFailureRecoversBeforeHourlyCredit(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	s := openTest(t, dir, newTestClock())
 	character := seededCharacter()
 	if err := s.CreateCharacter(testDivision, betaSilkRecoveryAccount, character); err != nil {
 		t.Fatal(err)
 	}
-	beta := action.NewBetaSilk(s, 50)
+	beta := action.NewBetaSilk(s, hourlySilk)
 	if beta == nil {
 		t.Fatal("enabled beta owner missing")
 	}
@@ -106,26 +119,28 @@ func TestBetaSilkStarterFailureRecoversBeforeHourlyCredit(t *testing.T) {
 		if frames := beta.Tick(now, online, lookup); len(frames) != 0 {
 			t.Fatalf("failed starter pushed frames: %+v", frames)
 		}
-		assertBetaSilkWallet(t, s, 0, false)
+		assertBetaSilkWallet(t, s, domain.MallBalance{}, false)
 	}
 	unblockBetaSilkStarter(t, s)
 	const recoveredMs = startedMs + 2*minuteMs
 	beta.Tick(recoveredMs, online, lookup)
-	assertBetaSilkWallet(t, s, 300, true)
+	assertBetaSilkWallet(t, s, domain.MallBalance{Silk: starterSilk}, true)
 	for minute := int64(1); minute < 60; minute++ {
 		if frames := beta.Tick(recoveredMs+minute*minuteMs, online, lookup); len(frames) != 0 {
 			t.Fatalf("credited before a full recovered hour at minute %d: %+v", minute, frames)
 		}
 	}
-	assertBetaSilkWallet(t, s, 300, true)
+	assertBetaSilkWallet(t, s, domain.MallBalance{Silk: starterSilk}, true)
 	frames := beta.Tick(recoveredMs+60*minuteMs, online, lookup)
-	assertBetaSilkWallet(t, s, 350, true)
+	assertBetaSilkWallet(t, s, domain.MallBalance{Silk: starterSilk, EarnedSilk: hourlySilk}, true)
 	if len(frames) != 1 || frames[0].DivisionID != testDivision || frames[0].OnlyCharacterID != character.ID || len(frames[0].Frames) != 1 {
 		t.Fatalf("hourly balance push=%+v", frames)
 	}
 	var pushed domain.MallBalance
 	frame := frames[0].Frames[0]
-	if err := json.Unmarshal(frame.Payload, &pushed); err != nil || frame.Opcode != 17 || pushed != (domain.MallBalance{Silk: 350}) {
+	// The push carries the earned half the wallet assertion above holds:
+	// without it the open mall showed the credit nowhere (#4429).
+	if err := json.Unmarshal(frame.Payload, &pushed); err != nil || frame.Opcode != 17 || pushed != (domain.MallBalance{Silk: starterSilk, EarnedSilk: hourlySilk}) {
 		t.Fatalf("hourly frame=%+v balance=%+v err=%v", frame, pushed, err)
 	}
 	s.Close()
@@ -134,10 +149,10 @@ func TestBetaSilkStarterFailureRecoversBeforeHourlyCredit(t *testing.T) {
 	if len(characters) != 1 {
 		t.Fatalf("reopened characters=%d, want 1", len(characters))
 	}
-	resumed := action.NewBetaSilk(reopened, 50)
+	resumed := action.NewBetaSilk(reopened, hourlySilk)
 	resumed.Starter(characters[0])
 	resumed.Starter(characters[0])
-	assertBetaSilkWallet(t, reopened, 350, true)
+	assertBetaSilkWallet(t, reopened, domain.MallBalance{Silk: starterSilk, EarnedSilk: hourlySilk}, true)
 }
 
 /*
@@ -150,6 +165,8 @@ commits its inventory through the real store transaction.
 ================
 */
 func TestBetaSilkStarterRecoveryBeforeMallUse(t *testing.T) {
+	t.Parallel()
+
 	for _, firstUse := range []string{"balance", "purchase"} {
 		t.Run(firstUse, func(t *testing.T) {
 			dir := t.TempDir()
@@ -158,17 +175,17 @@ func TestBetaSilkStarterRecoveryBeforeMallUse(t *testing.T) {
 			if err := s.CreateCharacter(testDivision, betaSilkRecoveryAccount, character); err != nil {
 				t.Fatal(err)
 			}
-			beta := action.NewBetaSilk(s, 50)
+			beta := action.NewBetaSilk(s, hourlySilk)
 			if beta == nil {
 				t.Fatal("enabled beta owner missing")
 			}
 			grants := 0
-			grant := func(rows []domain.InventoryRow) ([]domain.InventoryRow, error) {
+			grant := func(rows []domain.InventoryRow, _ bool) ([]domain.InventoryRow, error) {
 				grants++
 				rows[0].StackCount++
 				return rows, nil
 			}
-			cost := domain.MallBalance{Silk: 25}
+			cost := domain.MallBalance{Silk: purchaseSilk}
 			blockBetaSilkStarter(t, s)
 			beta.Starter(character)
 			var err error
@@ -183,31 +200,31 @@ func TestBetaSilkStarterRecoveryBeforeMallUse(t *testing.T) {
 			if grants != 0 || character.MissionInventory[0].StackCount != 1 {
 				t.Fatal("failed starter reached delivery or changed inventory")
 			}
-			assertBetaSilkWallet(t, s, 0, false)
+			assertBetaSilkWallet(t, s, domain.MallBalance{}, false)
 			unblockBetaSilkStarter(t, s)
 			if firstUse == "balance" {
 				balance, err := beta.MallBalance(character)
-				if err != nil || balance != (domain.MallBalance{Silk: 300}) {
+				if err != nil || balance != (domain.MallBalance{Silk: starterSilk}) {
 					t.Fatalf("recovered mall balance=%+v err=%v", balance, err)
 				}
 			}
 			balance, err := beta.PurchaseMall(character, cost, grant)
-			if err != nil || balance != (domain.MallBalance{Silk: 275}) || grants != 1 || character.MissionInventory[0].StackCount != 2 {
+			if err != nil || balance != (domain.MallBalance{Silk: starterSilk - purchaseSilk}) || grants != 1 || character.MissionInventory[0].StackCount != 2 {
 				t.Fatalf("recovered purchase balance=%+v err=%v grants=%d inventory=%+v", balance, err, grants, character.MissionInventory)
 			}
 			balance, err = beta.MallBalance(character)
-			if err != nil || balance != (domain.MallBalance{Silk: 275}) {
+			if err != nil || balance != (domain.MallBalance{Silk: starterSilk - purchaseSilk}) {
 				t.Fatalf("repeat mall read regranted starter: balance=%+v err=%v", balance, err)
 			}
-			assertBetaSilkWallet(t, s, 275, true)
+			assertBetaSilkWallet(t, s, domain.MallBalance{Silk: starterSilk - purchaseSilk}, true)
 			s.Close()
 			reopened := openTest(t, dir, newTestClock())
 			characters := reopened.Characters().CharactersForDivision(testDivision)
 			if len(characters) != 1 || characters[0].MissionInventory[0].StackCount != 2 {
 				t.Fatalf("purchase inventory not durable: %+v", characters)
 			}
-			action.NewBetaSilk(reopened, 50).Starter(characters[0])
-			assertBetaSilkWallet(t, reopened, 275, true)
+			action.NewBetaSilk(reopened, hourlySilk).Starter(characters[0])
+			assertBetaSilkWallet(t, reopened, domain.MallBalance{Silk: starterSilk - purchaseSilk}, true)
 		})
 	}
 }
