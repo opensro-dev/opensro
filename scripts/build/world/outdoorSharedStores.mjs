@@ -15,7 +15,7 @@ inputs.
 ===========================================================================
 */
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { compareText } from "../shared/textOrder.mjs";
@@ -293,7 +293,9 @@ checkout. The writing checkout is usually gone by the time its
 record is read back, so the tail is the only evidence there is; a
 mis-keyed read then digests this checkout's same-named file, which
 is exactly what a dependency on a repository file means. A bare
-filename is no evidence at all and keys nothing (#5569).
+filename is no evidence at all and keys nothing; a one-segment tail
+keys only when it names a directory of this checkout (a listing of
+its "scripts" tree), never a file (#5569).
 ================
 */
 function repoReadKey( file ) {
@@ -302,9 +304,12 @@ function repoReadKey( file ) {
 		return REPO_READ + relative.split( path.sep ).join( "/" );
 	}
 	const segments = file.split( /[\\/]/ );
-	for ( let at = 1; at < segments.length - 1; at++ ) {
+	for ( let at = 1; at < segments.length; at++ ) {
 		const tail = segments.slice( at );
-		if ( existsSync( path.join( rebuildRoot, ...tail ) ) ) return REPO_READ + tail.join( "/" );
+		const standing = path.join( rebuildRoot, ...tail );
+		if ( !existsSync( standing ) ) continue;
+		if ( tail.length === 1 && !statSync( standing ).isDirectory() ) continue;
+		return REPO_READ + tail.join( "/" );
 	}
 	return undefined;
 }

@@ -114,6 +114,13 @@ test("a tool script read from another checkout keys by its repository path", asy
 		await contentDigestOfFileSet( [ `list:${path.join( root, "opensro", tools )}` ] ),
 		"the same repository directory lists the same from any checkout"
 	);
+	// A listing of a top-level repository directory keys by that one
+	// segment; a same-named file never does.
+	assert.equal(
+		await contentDigestOfFileSet( [ `list:${path.join( root, "rel-aaaa", "scripts" )}` ] ),
+		await contentDigestOfFileSet( [ `list:${path.join( root, "opensro", "scripts" )}` ] ),
+		"a repository directory lists the same from any checkout"
+	);
 	// A tail that stands in no checkout of this repository keys
 	// nothing: the entry keeps its absolute path and is refused.
 	const unknown = path.join( root, "plain", "scripts", "build", "no_such_tool.py" );
