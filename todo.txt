@@ -64,7 +64,7 @@ P1 - supporting resource and pose work
     where safe. 9 large backing stores (59.5 MB) are DrawMeta.vertices
     Float32Arrays for dynamicVertices draws. Audit which draws actually
     read previous CPU contents; use dropMirror() for the rest.
-[ ] device/animation.ts clipPlans/skeletonPlans: reduce retained bulk
+[x] device/animation.ts clipPlans/skeletonPlans: reduce retained bulk
     CPU animation-plan storage (39 large backing stores, 46.75 MB, while
     the same bytes also live in the GPU "animation-clips" buffer and in
     the source assets). Keep incremental clip admission working: split
