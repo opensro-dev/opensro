@@ -49,9 +49,6 @@ specs) and worldmapguidedata.txt (not read by the port).
 import argparse
 from dataclasses import dataclass
 import json
-import mmap
-import os
-from pathlib import Path
 import re
 
 from content import alexandria_npcs as characters
@@ -60,7 +57,7 @@ from cap110 import cap110_blue_berserk as blue
 from vsro import import_vsro_alexandria as tables
 from content import later_tables
 from content import variant_tables
-from core import build_env
+from core import build_env, game_tree
 from core.atomic_write import write_atomically
 from core.shard_switch import QINSHI_TOMB_FLAG
 
@@ -74,6 +71,8 @@ TEXT_SOURCES = ("textquest_queststring.txt", "textquest_speech&name.txt", "textq
 CONTENTS_COLUMNS = 13
 # Table, the column naming a row, and whether a row belongs to the quests by its
 # key or by any of its fields (the game guide names the quest in a symbol column).
+# The later client's archive holding its textdata, by its game-tree name.
+LATER_MEDIA_ARCHIVE = "Media"
 QUEST_TABLE, CONTENTS_TABLE, GUIDE_TABLE = "questdata.txt", "questcontentsdata.txt", "gameguidedata.txt"
 KEYS = {QUEST_TABLE: 2, CONTENTS_TABLE: 0, GUIDE_TABLE: 1}
 # The game guide's depth (0 a region header, 1 an article) and title
@@ -112,18 +111,13 @@ QUESTS = (
 # ================
 # enabled
 #
-# The tomb switch (SRO_QINSHI_TOMB): an explicit word in the build
-# environment decides (the builder writes one, and test fixtures
-# neutralize every layer's switch by name); with none, the deployed
-# shard's value answers, whose registry default is on. The rows stand
-# exactly when the tomb's own monster table does.
+# The tomb switch (SRO_QINSHI_TOMB), read the one way build_env hears:
+# the deployed shard's word, else the registry default (on). It is the
+# same read shard_switch makes for the tomb's own monster table, so
+# the rows stand exactly when the tomb does. A fixture that needs the
+# layer off names the switch off; a blank word is no word.
 # ================
 def enabled(env=None):
-	if env is None:
-		env = os.environ
-	word = env.get(QINSHI_TOMB_FLAG)
-	if word is not None:
-		return build_env.switch_word(QINSHI_TOMB_FLAG, word) if word.strip() else False
 	return build_env.deployed_switch(QINSHI_TOMB_FLAG, env)
 
 
@@ -288,7 +282,11 @@ def add_tomb_quest_tables(vsro_root, native, output):
 # ================
 def stage_tomb_quest_tables(vsro_root, variant):
 	codes = tuple(quest.code for quest in QUESTS)
-	with open(Path(vsro_root) / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
+	# The archive opens through the game tree (#5299): one owner opens
+	# every game archive, where a path join on the root in a new file is
+	# what check-game-reads refuses.
+	with game_tree.GameTree(vsro_root) as tree:
+		media = tree.archive(LATER_MEDIA_ARCHIVE).data
 		read = later_tables.Archive.media(media, tables.archive_index(media))
 		later = {name: read.rows(name) for name in KEYS}
 		current = {name: tables.table_rows(variant.read(variant_tables.text_path(name))) for name in KEYS}

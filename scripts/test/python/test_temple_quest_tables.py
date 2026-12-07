@@ -42,6 +42,10 @@ ON = {"SRO_CAP110_TEMPLE": "on", "SRO_ALEXANDRIA": "on", "SRO_CAP110_ITEMS": "on
 ENTRY_ON = dict(ON, SRO_FORGOTTEN_WORLD_ENTRY="on")
 # The Blue Berserk table layer's own switches.
 QUESTS_ON = {"SRO_CAP110_QUESTS": "on", "SRO_LEVEL_CAP": "110"}
+# Every layer off: each switch blanked (no word), and the tomb layer
+# named off — its switch defaults on, so a blank word would stage the
+# tomb quests into these miniature archives.
+OFF = {**dict.fromkeys(ALL, ""), "SRO_QINSHI_TOMB": "off"}
 # The opener both layers import, and the English the later client gives it.
 SHARED_OPENER = "SN_NPC_SD_M_AREA_SENMUTE_QS"
 OPENER_ENGLISH = "The governor of the Egyptian province greets you."
@@ -365,7 +369,7 @@ class QuestTablesTest(unittest.TestCase):
 	# test_the_layer_is_added_to_the_quest_layers
 	# ================
 	def test_the_layer_is_added_to_the_quest_layers(self):
-		with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, dict.fromkeys(ALL, "")):
+		with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, OFF):
 			base = Path(root)
 			native, output = base / "native", base / "output"
 			pk2_fixture.native_client(native, {})
@@ -441,7 +445,7 @@ class QuestTablesTest(unittest.TestCase):
 		def off(*args):
 			return {"enabled": False}
 
-		with mock.patch.dict(os.environ, {**dict.fromkeys(ALL, ""), **env}), \
+		with mock.patch.dict(os.environ, {**OFF, **env}), \
 				mock.patch.object(cap110_quest_items, "add_quest_items", off), \
 				mock.patch.object(cap110_blue_berserk, "add_blue_berserk", off), \
 				mock.patch.object(cap110_quest_monsters, "add_quest_monsters", off):
