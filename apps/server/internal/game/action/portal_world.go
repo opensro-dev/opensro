@@ -177,6 +177,15 @@ func (rt *Runtime) portalWorldAdmission(division string, c *enterworld.Character
 	if refusal := rt.rocEntry(division, c, arrival.world); refusal != 0 {
 		return 0, refusal
 	}
+	// A Qin-Shi floor teleport used from inside that floor's own layer
+	// stays in the layer (#5720): the Floor 6 arena gates move a
+	// resident around its own instance, never into layer 1, which is
+	// not a layer that exists for a type-1 world.
+	if arrival.world == tombFloor5Definition || arrival.world == tombFloor6Definition {
+		if current := instance.ID(domain.CharacterWorldInstance(c)); current.Definition() == arrival.world {
+			return current, 0
+		}
+	}
 	destination := portalWorld(arrival)
 	if rt.Monsters == nil {
 		if uint32(destination) != domain.DefaultWorldInstance {

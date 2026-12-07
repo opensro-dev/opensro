@@ -410,6 +410,18 @@ func (rt *Runtime) TransferPartyToInstance(division string, leader *enterworld.C
 	}
 	unlock := rt.lockDivision(division)
 	defer unlock()
+	return rt.transferPartyToInstance(division, leader, lease, entry)
+}
+
+/*
+================
+transferPartyToInstance
+
+TransferPartyToInstance with the division lock already held (a gate
+request handler runs inside it).
+================
+*/
+func (rt *Runtime) transferPartyToInstance(division string, leader *enterworld.Character, lease instance.Lease, entry simulation.Spawn) []InstanceTransferResult {
 	leaderGid := enterworld.ObjectIDForCharacter(leader)
 	leaderWorld := instance.ID(domain.CharacterWorldInstance(leader))
 	results := []InstanceTransferResult{{

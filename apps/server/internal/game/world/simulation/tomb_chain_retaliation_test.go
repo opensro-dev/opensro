@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 )
 
@@ -50,6 +49,11 @@ func tombChainTestWorld(t *testing.T) (*MonsterState, time.Time) {
 		t.Fatalf("InstallTombChain: %v", err)
 	}
 	s.StartDivision("division")
+	lease, opened := s.OpenInstanceLayer("division", tombTestDefinition6)
+	if !opened {
+		t.Fatal("Floor 6 layer did not open")
+	}
+	tombTestFloor6Lease = lease
 	for step := 1; step <= 5; step++ {
 		s.AdvancePopulation(base0.Add(time.Duration(step) * time.Second).UnixMilli())
 	}
@@ -65,7 +69,7 @@ The chain's live instance of one codename on Floor 6.
 */
 func tombChainFindUnique(t *testing.T, s *MonsterState, codename string) monster.Instance {
 	t.Helper()
-	for _, in := range s.InstancesInRegions("division", []uint16{0x8002}) {
+	for _, in := range s.PopulationInstances("division", tombTestFloor6Lease, []uint16{0x8002}) {
 		if in.Ref.Codename == codename {
 			return in
 		}
@@ -134,8 +138,8 @@ func TestTombChainFloor6UniquesRetaliate(t *testing.T) {
 				SessionID:      "viewer",
 				DivisionID:     "division",
 				CharacterID:    1,
-				WorldInstance:  0x10001,
-				Population:     instance.Lease{ID: instance.Pack(1, 1), Generation: 1},
+				WorldInstance:  uint32(tombTestFloor6Lease.ID),
+				Population:     tombTestFloor6Lease,
 				CombatEligible: true,
 				World: WorldState{Spawn: Spawn{
 					RegionID: pose.RegionID, X: pose.X + tc.offset, Y: pose.Y, Z: pose.Z,

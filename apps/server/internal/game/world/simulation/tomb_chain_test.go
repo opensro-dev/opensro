@@ -17,7 +17,24 @@ import (
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
+)
+
+// The layers the harness worlds open (#5720): since the floors are
+// instance worlds, the chain arms per layer, and the harness reads the
+// layer it opened. Constructors set these; a world-less custom
+// definition still runs in the default population (tombAdvanceDefault).
+var (
+	tombTestFloor5Lease instance.Lease
+	tombTestFloor6Lease instance.Lease
+)
+
+// tombTestDefinition5 / tombTestDefinition6 are the shipped floor
+// definitions (instance catalogue rows 14 and 15).
+const (
+	tombTestDefinition5 = instance.DefinitionID(14)
+	tombTestDefinition6 = instance.DefinitionID(15)
 )
 
 const tombChainRegion = uint16(0x8003)
@@ -106,6 +123,14 @@ func newTombChainWorld(t *testing.T, install bool) *MonsterState {
 		}
 	}
 	s.StartDivision("division")
+	tombTestFloor5Lease = instance.Lease{}
+	if install {
+		lease, opened := s.OpenInstanceLayer("division", tombTestDefinition5)
+		if !opened {
+			t.Fatal("Floor 5 layer did not open")
+		}
+		tombTestFloor5Lease = lease
+	}
 	return s
 }
 
@@ -117,11 +142,35 @@ Advances the population in one-second steps to the offset.
 ================
 */
 func tombAdvance(s *MonsterState, offsetMs int64) []monster.Instance {
+	tombAdvanceTo(s, offsetMs)
+	return s.PopulationInstances("division", tombTestFloor5Lease, []uint16{tombChainRegion})
+}
+
+/*
+================
+tombAdvanceTo
+
+Advances every population in one-second steps to the offset.
+================
+*/
+func tombAdvanceTo(s *MonsterState, offsetMs int64) {
 	target := tombChainBase.Add(time.Duration(offsetMs) * time.Millisecond)
 	for step := tombChainBase.Add(time.Second); !step.After(target); step = step.Add(time.Second) {
 		s.AdvancePopulation(step.UnixMilli())
 	}
-	return s.InstancesInRegions("division", []uint16{tombChainRegion})
+}
+
+/*
+================
+tombAdvanceDefault
+
+tombAdvance over the default population, for the world-less custom
+definitions that still run there.
+================
+*/
+func tombAdvanceDefault(s *MonsterState, region uint16, offsetMs int64) []monster.Instance {
+	tombAdvanceTo(s, offsetMs)
+	return s.InstancesInRegions("division", []uint16{region})
 }
 
 /*
@@ -176,7 +225,7 @@ func TestTombChainArmsGuardiansOnceAndFlameMasterWaits(t *testing.T) {
 	if len(live) != 4 {
 		t.Fatalf("live after 1h = %d, want the same 4 guardians", len(live))
 	}
-	if s.TombGateOpen("division", TombGateFloor6Entry) {
+	if s.TombGateOpenIn("division", tombTestFloor5Lease, TombGateFloor6Entry) {
 		t.Fatal("Floor 6 entry gate open before the Flame Master died")
 	}
 }
@@ -215,10 +264,14 @@ func TestTombChainFlameMasterAfterFourthGuardian(t *testing.T) {
 
 /*
 ================
-TestTombChainGateOpensAndChainRearms
+TestTombChainGateOpensAndStandsDownInLayer
+
+Since #5720 the floor is an instance layer: once the Flame Master
+dies the gate opens and stays open, and the chain never re-arms -
+the layer's lifetime ends the floor instead of a reset.
 ================
 */
-func TestTombChainGateOpensAndChainRearms(t *testing.T) {
+func TestTombChainGateOpensAndStandsDownInLayer(t *testing.T) {
 	s := newTombChainWorld(t, true)
 	live := tombAdvance(s, 5000)
 	for _, ref := range []uint32{tombRefEast, tombRefSouth, tombRefWest, tombRefNorth} {
@@ -229,27 +282,24 @@ func TestTombChainGateOpensAndChainRearms(t *testing.T) {
 	}
 	live = tombAdvance(s, 10000)
 	flame := liveGid(t, live, tombRefFlame)
-	if s.TombGateOpen("division", TombGateFloor6Entry) {
+	if s.TombGateOpenIn("division", tombTestFloor5Lease, TombGateFloor6Entry) {
 		t.Fatal("gate open while the Flame Master lives")
 	}
 	if !s.Defeat("division", flame, tombChainBase.Add(30*time.Second)) {
 		t.Fatal("defeat Flame Master rejected")
 	}
-	if !s.TombGateOpen("division", TombGateFloor6Entry) {
+	if !s.TombGateOpenIn("division", tombTestFloor5Lease, TombGateFloor6Entry) {
 		t.Fatal("gate still closed after the Flame Master died")
 	}
-	// The rearm window is the floor's unique respawn window (1800..3600s).
+	// Past the old rearm window (1800..3600s) nothing comes back and
+	// the gate stays open: the instance lifecycle, not a reset, ends
+	// the floor now (#5720).
 	live = tombAdvance(s, 30_000+3601_000)
-	if s.TombGateOpen("division", TombGateFloor6Entry) {
-		t.Fatal("gate still open after the rearm")
+	if !s.TombGateOpenIn("division", tombTestFloor5Lease, TombGateFloor6Entry) {
+		t.Fatal("gate closed again in the layer; the chain must stand down, not re-arm")
 	}
-	for _, ref := range []uint32{tombRefEast, tombRefSouth, tombRefWest, tombRefNorth} {
-		if got := countRef(live, ref); got != 1 {
-			t.Fatalf("guardian ref %d live = %d after rearm, want 1", ref, got)
-		}
-	}
-	if got := countRef(live, tombRefFlame); got != 0 {
-		t.Fatalf("Flame Master live = %d after rearm, want 0 (chain waits again)", got)
+	if len(live) != 0 {
+		t.Fatalf("live after the old rearm window = %d, want 0 (no rearm in a layer)", len(live))
 	}
 }
 
@@ -281,7 +331,7 @@ func TestTombChainWaveFiresOnlyWhenFullyDead(t *testing.T) {
 		t.Fatalf("InstallTombChainDef: %v", err)
 	}
 	s.StartDivision("division")
-	live := tombAdvance(s, 5000)
+	live := tombAdvanceDefault(s, tombChainRegion, 5000)
 	if got := countRef(live, tombRefWaveA); got != 2 {
 		t.Fatalf("wave stage live = %d, want 2", got)
 	}
@@ -289,7 +339,7 @@ func TestTombChainWaveFiresOnlyWhenFullyDead(t *testing.T) {
 	if !s.Defeat("division", first, tombChainBase.Add(6*time.Second)) {
 		t.Fatal("first wave defeat rejected")
 	}
-	live = tombAdvance(s, 10000)
+	live = tombAdvanceDefault(s, tombChainRegion, 10000)
 	if got := countRef(live, tombRefWaveBoss); got != 0 {
 		t.Fatalf("boss live = %d with one wave member left, want 0", got)
 	}
@@ -297,7 +347,7 @@ func TestTombChainWaveFiresOnlyWhenFullyDead(t *testing.T) {
 	if !s.Defeat("division", second, tombChainBase.Add(11*time.Second)) {
 		t.Fatal("second wave defeat rejected")
 	}
-	live = tombAdvance(s, 15000)
+	live = tombAdvanceDefault(s, tombChainRegion, 15000)
 	if got := countRef(live, tombRefWaveBoss); got != 1 {
 		t.Fatalf("boss live = %d after the wave died, want 1", got)
 	}
@@ -319,7 +369,7 @@ func TestTombChainNotInstalledSpawnsNothing(t *testing.T) {
 	if len(live) != 0 {
 		t.Fatalf("live = %d without the chain, want 0", len(live))
 	}
-	if s.TombGateOpen("division", TombGateFloor6Entry) {
+	if s.TombGateOpenIn("division", tombTestFloor5Lease, TombGateFloor6Entry) {
 		t.Fatal("gate open without a chain")
 	}
 }
@@ -412,6 +462,11 @@ func newTombFloor6World(t *testing.T) *MonsterState {
 		t.Fatalf("InstallTombChain: %v", err)
 	}
 	s.StartDivision("division")
+	lease, opened := s.OpenInstanceLayer("division", tombTestDefinition6)
+	if !opened {
+		t.Fatal("Floor 6 layer did not open")
+	}
+	tombTestFloor6Lease = lease
 	return s
 }
 
@@ -424,11 +479,8 @@ the live Floor 6 instances.
 ================
 */
 func tombAdvanceFloor6(s *MonsterState, offsetMs int64) []monster.Instance {
-	target := tombChainBase.Add(time.Duration(offsetMs) * time.Millisecond)
-	for step := tombChainBase.Add(time.Second); !step.After(target); step = step.Add(time.Second) {
-		s.AdvancePopulation(step.UnixMilli())
-	}
-	return s.InstancesInRegions("division", []uint16{tombFloor6Region})
+	tombAdvanceTo(s, offsetMs)
+	return s.PopulationInstances("division", tombTestFloor6Lease, []uint16{tombFloor6Region})
 }
 
 /*
@@ -497,7 +549,7 @@ func TestTombChainGateWaitsForTheWholeStage(t *testing.T) {
 		t.Fatalf("InstallTombChainDef: %v", err)
 	}
 	s.StartDivision("division")
-	live := tombAdvanceFloor6(s, 5000)
+	live := tombAdvanceDefault(s, tombFloor6Region, 5000)
 	if len(live) != 4 {
 		t.Fatalf("south stage live = %d, want 4", len(live))
 	}
@@ -521,16 +573,16 @@ func TestTombChainGateWaitsForTheWholeStage(t *testing.T) {
 
 /*
 ================
-TestTombChainFloor6StagesArmFireAndRearm
+TestTombChainFloor6StagesArmFireAndStandDown
 
 The default chain's Floor 6 (#2373): the four stages arm together -
 East and North one snake each (the Medusa pair), South four, West
 fifteen codenames five each. Every stage's portal stays shut until its
-whole wave is dead; the arena exit follows the first entry portal; the
-whole floor comes back on the rearm window.
+whole wave is dead; the arena exit follows the first entry portal; and
+in the instance layer nothing re-arms afterwards (#5720).
 ================
 */
-func TestTombChainFloor6StagesArmFireAndRearm(t *testing.T) {
+func TestTombChainFloor6StagesArmFireAndStandDown(t *testing.T) {
 	s := newTombFloor6World(t)
 	live := tombAdvanceFloor6(s, 5000)
 	for codename, want := range map[string]int{
@@ -555,7 +607,7 @@ func TestTombChainFloor6StagesArmFireAndRearm(t *testing.T) {
 		t.Fatalf("Floor 6 live = %d at arm, want 81 (1+1+4+75)", len(live))
 	}
 	for _, gate := range []string{"Chins_Floor6_Portal1", "Chins_Floor6_Portal2", "Chins_Floor6_Portal3", "Chins_Floor6_Portal5", "Chins_Floor6_Portal4"} {
-		if s.TombGateOpen("division", gate) {
+		if s.TombGateOpenIn("division", tombTestFloor6Lease, gate) {
 			t.Fatalf("%s open before any stage died", gate)
 		}
 	}
@@ -571,14 +623,14 @@ func TestTombChainFloor6StagesArmFireAndRearm(t *testing.T) {
 
 	// East (the black snake): its portal and, through it, the exit open.
 	kill(live, "MOB_TQ_BLACKSNAKE", 6)
-	if !s.TombGateOpen("division", "Chins_Floor6_Portal1") {
+	if !s.TombGateOpenIn("division", tombTestFloor6Lease, "Chins_Floor6_Portal1") {
 		t.Fatal("Portal1 shut after the East stage died")
 	}
-	if !s.TombGateOpen("division", "Chins_Floor6_Portal4") {
+	if !s.TombGateOpenIn("division", tombTestFloor6Lease, "Chins_Floor6_Portal4") {
 		t.Fatal("arena exit (Portal4) shut after an entry portal opened")
 	}
 	for _, gate := range []string{"Chins_Floor6_Portal2", "Chins_Floor6_Portal3", "Chins_Floor6_Portal5"} {
-		if s.TombGateOpen("division", gate) {
+		if s.TombGateOpenIn("division", tombTestFloor6Lease, gate) {
 			t.Fatalf("%s open before its stage died", gate)
 		}
 	}
@@ -597,13 +649,13 @@ func TestTombChainFloor6StagesArmFireAndRearm(t *testing.T) {
 			t.Fatalf("defeat west gid %d rejected", gid)
 		}
 	}
-	if s.TombGateOpen("division", "Chins_Floor6_Portal3") {
+	if s.TombGateOpenIn("division", tombTestFloor6Lease, "Chins_Floor6_Portal3") {
 		t.Fatal("Portal3 open with one west instance left")
 	}
 	if !s.Defeat("division", westGids[74], tombChainBase.Add(12*time.Second)) {
 		t.Fatal("defeat last west instance rejected")
 	}
-	if !s.TombGateOpen("division", "Chins_Floor6_Portal3") {
+	if !s.TombGateOpenIn("division", tombTestFloor6Lease, "Chins_Floor6_Portal3") {
 		t.Fatal("Portal3 shut after the west wave died")
 	}
 
@@ -614,20 +666,20 @@ func TestTombChainFloor6StagesArmFireAndRearm(t *testing.T) {
 	}
 	kill(live, "MOB_TQ_WHITESNAKE", 16)
 	for _, gate := range []string{"Chins_Floor6_Portal2", "Chins_Floor6_Portal5"} {
-		if !s.TombGateOpen("division", gate) {
+		if !s.TombGateOpenIn("division", tombTestFloor6Lease, gate) {
 			t.Fatalf("%s shut after its stage died", gate)
 		}
 	}
 
-	// Rearm: past the last death plus the outer window, every stage is
-	// back and every portal shut again.
+	// No rearm in a layer (#5720): past the old window the floor stays
+	// cleared and its portals stay open until the layer itself ends.
 	live = tombAdvanceFloor6(s, 16_000+3601_000)
-	if len(live) != 81 {
-		t.Fatalf("Floor 6 live after rearm = %d, want 81 (1+1+4+75)", len(live))
+	if len(live) != 0 {
+		t.Fatalf("Floor 6 live after the old rearm window = %d, want 0 (no rearm in a layer)", len(live))
 	}
 	for _, gate := range []string{"Chins_Floor6_Portal1", "Chins_Floor6_Portal2", "Chins_Floor6_Portal3", "Chins_Floor6_Portal5", "Chins_Floor6_Portal4"} {
-		if s.TombGateOpen("division", gate) {
-			t.Fatalf("%s still open after the rearm", gate)
+		if !s.TombGateOpenIn("division", tombTestFloor6Lease, gate) {
+			t.Fatalf("%s closed again in the layer; the chain must stand down, not re-arm", gate)
 		}
 	}
 }
@@ -669,9 +721,13 @@ func TestTombWaveSpawnTakesItsCodenamesTactics(t *testing.T) {
 		t.Fatalf("InstallTombChain: %v", err)
 	}
 	s.StartDivision("division")
-	tombAdvance(s, 1000)
+	floor6, opened := s.OpenInstanceLayer("division", tombTestDefinition6)
+	if !opened {
+		t.Fatal("Floor 6 layer did not open")
+	}
+	tombAdvanceTo(s, 1000)
 	var found, bare bool
-	for _, in := range s.InstancesInRegions("division", []uint16{0x8002}) {
+	for _, in := range s.PopulationInstances("division", floor6, []uint16{0x8002}) {
 		switch in.Ref.Codename {
 		case general:
 			found = true
@@ -704,17 +760,17 @@ func TestTombFloor5PortalsStandInTheDrawnOrder(t *testing.T) {
 	want := [6][TombFloor5Places]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {2, 0, 1}, {1, 2, 0}, {2, 1, 0}}
 	for word := range want {
 		s := newTombChainWorld(t, true)
-		if _, ok := s.TombFloor5Destination("division", 0); ok {
+		if _, ok := s.TombFloor5DestinationIn("division", tombTestFloor5Lease, 0); ok {
 			t.Fatal("an order before the chain armed")
 		}
 		s.SetRandomSource(constantWord(uint32(word)))
 		tombAdvance(s, 1000)
 		for place, arrival := range want[word] {
-			if got, ok := s.TombFloor5Destination("division", place); !ok || got != arrival {
+			if got, ok := s.TombFloor5DestinationIn("division", tombTestFloor5Lease, place); !ok || got != arrival {
 				t.Fatalf("draw %d place %d leads to %d (%v), want %d", word, place, got, ok, arrival)
 			}
 		}
-		if _, ok := s.TombFloor5Destination("division", TombFloor5Places); ok {
+		if _, ok := s.TombFloor5DestinationIn("division", tombTestFloor5Lease, TombFloor5Places); ok {
 			t.Fatal("a fourth place answered")
 		}
 	}
