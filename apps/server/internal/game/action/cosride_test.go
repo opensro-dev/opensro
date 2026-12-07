@@ -295,3 +295,64 @@ func TestCosDismountRefusedWhileTheMountRuns(t *testing.T) {
 		t.Fatal("caravan dismount did not stop and park the trade transport")
 	}
 }
+
+/*
+================
+TestFellowRideNeedsTheSwitch
+
+A Fellow kind (band 3, its rows carrying CanRide like slice 1 stages
+them) rides only while SRO_FELLOW_RIDING runs: off, the mount is
+refused as an unknown actor and nothing changes; on, the fellow mounts
+and dismounts through the shared transition and stays summoned (only a
+band-1 horse retires). A wolf on the same band is never a Fellow, so
+the switch does not open riding to growth pets at large.
+================
+*/
+func TestFellowRideNeedsTheSwitch(t *testing.T) {
+	c := testCharacter()
+	source := testCosSource(testItems())
+	source.characters["COS_PET2_ASS_BIRD_A_001"] = &enterworld.CharacterRef{
+		RefObjID: 950, TidWord: petWolfTid, Codename: "COS_PET2_ASS_BIRD_A_001",
+		Name: "Bird Fellow", WalkSpeed: 20, RunSpeed: 55, Scale: 100, CanRide: true,
+		Level: 40, MaxHP: 5000,
+	}
+	source.characters["COS_P_WOLF_001"] = &enterworld.CharacterRef{
+		RefObjID: 951, TidWord: petWolfTid, Codename: "COS_P_WOLF_001",
+		Name: "Wolf", WalkSpeed: 20, RunSpeed: 40, Scale: 100, CanRide: false,
+		Level: 40, MaxHP: 5000,
+	}
+	rt, _ := newTestRuntime(c, source)
+	gid, _ := enterworld.CosObjectIDForCharacter(c)
+	c.ActiveCOS = &enterworld.CharacterCOS{GID: gid, RefObjID: 950, Codename: "COS_PET2_ASS_BIRD_A_001",
+		CurrentHP: 100, Summoned: true}
+	rt.BindPetSession(testDivision, c, 1)
+	key := simulation.WorldKey(testDivision, c.Name)
+	vehicle := rt.PetPresentation(testDivision, c.Name).World.Spawn
+	rt.Worlds.Update(key, func() simulation.WorldState { return simulation.SeedWorldState(c) },
+		func(w *simulation.WorldState) { w.Spawn = vehicle })
+	mount := wire.NewWriter(5).U8(1).U32(gid).Payload()
+	if result := rt.HandleCosRide(testDivision, c, mount); !reflect.DeepEqual(result.Frames, cosRideFailure(cosRideUnknownActor).Frames) || c.ActiveCOS.Mounted {
+		t.Fatal("fellow mounted with the switch off", result)
+	}
+	rt.FellowRiding = true
+	assertOpcodes(t, rt.HandleCosRide(testDivision, c, mount).Frames,
+		wire.OpObjectSourceCorrection, wire.OpCosRideState, movementSpeedOpcode)
+	if !c.ActiveCOS.Mounted {
+		t.Fatal("fellow did not mount with the switch on")
+	}
+	dismount := wire.NewWriter(5).U8(0).U32(gid).Payload()
+	result := rt.HandleCosRide(testDivision, c, dismount)
+	if c.ActiveCOS == nil || c.ActiveCOS.Mounted {
+		t.Fatal("fellow dismount retired or kept the ride", result)
+	}
+	for _, frame := range result.Frames {
+		if frame.Opcode == wire.OpObjectDespawn {
+			t.Fatal("fellow dismount despawned the pet", result)
+		}
+	}
+	c.ActiveCOS = &enterworld.CharacterCOS{GID: gid, RefObjID: 951, Codename: "COS_P_WOLF_001",
+		CurrentHP: 100, Summoned: true}
+	if result := rt.HandleCosRide(testDivision, c, mount); !reflect.DeepEqual(result.Frames, cosRideFailure(cosRideUnknownActor).Frames) || c.ActiveCOS.Mounted {
+		t.Fatal("the switch opened riding to a wolf", result)
+	}
+}

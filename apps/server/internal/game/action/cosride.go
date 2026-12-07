@@ -50,6 +50,26 @@ func cosRideFailure(code uint8) OpResult {
 
 /*
 ================
+cosRideAdmitted
+
+The COS kinds the ride transition serves: bands 1 and 2 (the riding
+mounts and the trade transports) natively, and a Fellow kind only
+while SRO_FELLOW_RIDING runs (fellowriding.go, #4796) — a Fellow is a
+band-3 growth pet on this client's wire, so the switch is the only
+door. Riding, restoring a ride and refusing one all ask here, so the
+three can never disagree about a kind.
+================
+*/
+func (rt *Runtime) cosRideAdmitted(ref *enterworld.CharacterRef) bool {
+	switch ref.TidWord >> 11 {
+	case 1, 2:
+		return true
+	}
+	return rt.FellowRiding && isFellowCodename(ref.Codename)
+}
+
+/*
+================
 HandleCosRide
 
 The client's CNetProcess_SendCosRideToggle74B5 (6FFB40) writes a state byte then one GID.
@@ -84,7 +104,7 @@ func (rt *Runtime) HandleCosRide(division string, c *enterworld.Character, paylo
 		}
 	}
 	snapshot, ref := rt.commandCOSSnapshot(division, c, binary.LittleEndian.Uint32(payload[1:]))
-	if snapshot == nil || (ref.TidWord>>11 != 1 && ref.TidWord>>11 != 2) {
+	if snapshot == nil || !rt.cosRideAdmitted(ref) {
 		return cosRideFailure(cosRideUnknownActor)
 	}
 	if payload[0] == 0 && (!rt.CaravanTransportStepDown || ref.TidWord>>11 == 1) && rt.riderMoving(division, c) {

@@ -218,6 +218,12 @@ func newGameplayPlane(
 	}
 	items.PetPolicies = companion.PoliciesFromEnv()
 	items.AttackPetExpansion = companion.AttackPetExpansionEnabled()
+	// SRO_FELLOW_RIDING (later-native v1.696, #4796): Fellow kinds join
+	// the shared ride transition; unset is the v1.150 baseline.
+	items.FellowRiding = action.FellowRidingFromEnv()
+	if items.FellowRiding {
+		log.Infof("pets: Fellow riding ON (%s): a summoned Fellow carries its rider on the saddle model", action.EnvFellowRiding)
+	}
 	items.NasrunSocket = nasrun.Enabled(os.Getenv(nasrun.Env))
 	items.NasrunTokens = nasrun.UniqueDropsEnabled(os.Getenv)
 	items.MagicCube = magiccube.Enabled(os.Getenv(magiccube.Env))
