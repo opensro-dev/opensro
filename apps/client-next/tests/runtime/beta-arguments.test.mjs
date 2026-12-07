@@ -26,3 +26,13 @@ test("the release's --no-archive skips the archive; the default keeps it", () =>
 	);
 	assert.throws( () => betaArguments( [ "out", "--archive-please" ] ), /unknown argument --archive-please/ );
 });
+
+test("--previous names the package whose payloads link into this one", () => {
+	const destination = path.resolve( "out" ), previous = path.resolve( "prev" );
+	assert.deepEqual( betaArguments( [ "out", "--previous", "prev" ] ), { destination, previous } );
+	assert.deepEqual(
+		betaArguments( [ "out", "--previous", "prev", "--no-archive" ] ),
+		{ destination, previous, makeArchive: false }
+	);
+	assert.throws( () => betaArguments( [ "out", "--previous" ] ), /unknown argument --previous/ );
+});
