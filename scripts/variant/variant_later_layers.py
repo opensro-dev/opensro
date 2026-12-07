@@ -17,6 +17,7 @@ catalogue merges come first, and every later layer merges after them.
 
 ===========================================================================
 """
+from content import alchemy_box_items_import
 from content import arabia_import
 from content import battle_arena_import
 from content import battle_arena_items_import
@@ -96,6 +97,10 @@ LATER_LAYERS = (
 	# stone rows alone, ahead of the server socket rules and the client
 	# window that give them their use.
 	("socketStones", socket_stone_items_import.add_socket_stone_items),
+	# The Alchemy box's Advanced Destroyer Rondo and captions (#3915):
+	# SRO_ALCHEMY_BOX stages the one v1.696 rondo row beside the socket
+	# stones' item layers.
+	("alchemyBoxItems", alchemy_box_items_import.add_alchemy_box_items),
 	# The Constantinople fortress: its own switch and source (the v1.696
 	# client), on the merge machinery the Sky Temple shares.
 	("constantinople", constantinople_import.add_constantinople),

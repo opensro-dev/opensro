@@ -115,6 +115,13 @@ var Settings = []Setting{
 	// kinds' staged rows carry the saddle and the gate byte, so this
 	// switch is the only door. Off is the v1.150 baseline.
 	{Env: "SRO_FELLOW_RIDING", NomadVar: "fellow_riding", Default: "off", Origin: LaterNativeOrigin("v1.696")},
+	// Later-native (v1.696, #3915): the tabbed Alchemy box. The build
+	// stages the Advanced Destroyer Rondo and the box's captions under
+	// the same switch (scripts/content/alchemy_box_items_import.py);
+	// at runtime the server charges that rondo for a degree-12
+	// dismantle and the client draws the four tabs. The v1.150
+	// baseline has neither the rondo nor the tabs, so off is native.
+	{Env: "SRO_ALCHEMY_BOX", NomadVar: "alchemy_box", Default: "off", Origin: LaterNativeOrigin("v1.696")},
 	{Env: "SRO_BETA_STARTER_KIT", NomadVar: "beta_starter_kit", Default: "off", Validation: ValueSwitch},
 	{Env: "SRO_BETA_PLAYER_MAP", NomadVar: "beta_player_map", Default: "off", Validation: ValueSwitch},
 	// Port-only, not native: several characters of one account in the
