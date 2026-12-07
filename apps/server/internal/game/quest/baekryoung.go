@@ -19,12 +19,13 @@ chain's specs as their slices land:
 The chain's plain steps land here too (#5983): the deliveries and
 talks 1, 2, 3, 5, 7, the tear collection 8, and the two hand-over
 deliveries 9 and 11, each following its class record or, for the
-script steps, its story and dialogue. Steps 4 (the Sarin Yeom
-capture) and 12 (the ash-gem tear conversion) need mechanics the
-framework does not have yet, step 6 needs a visit-mission kind, and
-steps 13..18 close the chain with the instance steps (#5985..#5987);
-their prerequisites stay external (definitions.go) until those
-slices land, so the chain registers now and unlocks in order.
+script steps, its story and dialogue. Step 6's courtesan rounds
+run on the framework's visit missions (#5999). Steps 4 (the Sarin
+Yeom capture) and 12 (the ash-gem tear conversion) need mechanics
+the framework does not have yet, and steps 13..18 close the chain
+with the instance steps (#5985..#5987); their prerequisites stay
+external (definitions.go) until those slices land, so the chain
+registers now and unlocks in order.
 
 Reward scalars follow the v1.150 advertised reward strings (the
 popup's own numbers, the precedence generate_compiled_quests.py
@@ -181,6 +182,25 @@ const (
 	baekryoung11SymComplete     = "SN_TALK_QNO_TQ_BAEKRYEONG_11_09" // Baekryong reads Mamoje's answer
 	baekryoung11SymAcceptNotice = "SN_TALK_QNO_TQ_BAEKRYEONG_11_10" // "You received a letter from Lee Baekryong"
 	baekryoung11SymAchievedNow  = "SN_TALK_QNO_TQ_BAEKRYEONG_11_11" // "You received the Ash Gems and Mamoje's letter"
+
+	baekryoung6SymOffer       = "SN_TALK_QNO_TQ_BAEKRYEONG_6_01" // Sochil asks after the white snake
+	baekryoung6SymAccept      = "SN_TALK_QNO_TQ_BAEKRYEONG_6_02"
+	baekryoung6SymDeny        = "SN_TALK_QNO_TQ_BAEKRYEONG_6_03"
+	baekryoung6SymNotAchieved = "SN_TALK_QNO_TQ_BAEKRYEONG_6_04"
+	baekryoung6SymComplete    = "SN_TALK_QNO_TQ_BAEKRYEONG_6_21" // "Welcome. You worked hard gathering information."
+	baekryoung6SymAchievedNow = "SN_TALK_QNO_TQ_BAEKRYEONG_6_22" // "You have finished gathering information"
+
+	// Each courtesan's visit pair: her answer while the visit stands
+	// (the dialogue mission's prompt) and her line once it is heard
+	// (its repeat). Five of the six repeats are the one dismissal.
+	baekryoung6SymSoOkPrompt     = "SN_TALK_QNO_TQ_BAEKRYEONG_6_05"
+	baekryoung6SymNokjuPrompt    = "SN_TALK_QNO_TQ_BAEKRYEONG_6_09"
+	baekryoung6SymNokjuRepeat    = "SN_TALK_QNO_TQ_BAEKRYEONG_6_11" // "Ask the other courtesans about the white snake."
+	baekryoung6SymAhjinPrompt    = "SN_TALK_QNO_TQ_BAEKRYEONG_6_13"
+	baekryoung6SymHyangokPrompt  = "SN_TALK_QNO_TQ_BAEKRYEONG_6_15"
+	baekryoung6SymJuryeongPrompt = "SN_TALK_QNO_TQ_BAEKRYEONG_6_17"
+	baekryoung6SymYumiPrompt     = "SN_TALK_QNO_TQ_BAEKRYEONG_6_19"
+	baekryoung6SymAskAgain       = "SN_TALK_QNO_TQ_BAEKRYEONG_6_07" // "Ask the other courtesans about the white snake."
 )
 
 var baekryoungSpecs = []QuestSpec{
@@ -243,9 +263,44 @@ var baekryoungSpecs = []QuestSpec{
 		RewardExp: baekryoungStepRewardExp,
 	},
 	{
+		// CQNO_TQ_BAEKRYOUNG_6 (its initializer): Sochil sends the
+		// player round Jangan's six courtesans. Six dialogue
+		// missions (the native visit kind), one per courtesan, each
+		// with its own contents line, her answer as the talk's
+		// prompt and her dismissal as its repeat; the talks latch
+		// in any order and Sochil hears the report. Its NPC table
+		// names Sochil and all six sisters.
+		Codename: baekryoung6QuestCodename, RequiredQuests: []string{baekryoung5QuestCodename},
+		KindByte: 1, Objective: ObjectiveParallel, MaxCompletions: 1,
+		Objectives: []MissionSpec{
+			{ContentsSymbol: "SN_CON_QNO_TQ_BAEKRYOUNG_6_01", Objective: ObjectiveTalk,
+				HandOverNpcCodename: "NPC_CH_KISAENG1", HandOverSymbol: baekryoung6SymSoOkPrompt,
+				RepeatSymbol: baekryoung6SymAskAgain},
+			{ContentsSymbol: "SN_CON_QNO_TQ_BAEKRYOUNG_6_02", Objective: ObjectiveTalk,
+				HandOverNpcCodename: "NPC_CH_KISAENG2", HandOverSymbol: baekryoung6SymNokjuPrompt,
+				RepeatSymbol: baekryoung6SymNokjuRepeat},
+			{ContentsSymbol: "SN_CON_QNO_TQ_BAEKRYOUNG_6_03", Objective: ObjectiveTalk,
+				HandOverNpcCodename: "NPC_CH_KISAENG3", HandOverSymbol: baekryoung6SymAhjinPrompt,
+				RepeatSymbol: baekryoung6SymAskAgain},
+			{ContentsSymbol: "SN_CON_QNO_TQ_BAEKRYOUNG_6_04", Objective: ObjectiveTalk,
+				HandOverNpcCodename: "NPC_CH_KISAENG4", HandOverSymbol: baekryoung6SymHyangokPrompt,
+				RepeatSymbol: baekryoung6SymAskAgain},
+			{ContentsSymbol: "SN_CON_QNO_TQ_BAEKRYOUNG_6_05", Objective: ObjectiveTalk,
+				HandOverNpcCodename: "NPC_CH_KISAENG5", HandOverSymbol: baekryoung6SymJuryeongPrompt,
+				RepeatSymbol: baekryoung6SymAskAgain},
+			{ContentsSymbol: "SN_CON_QNO_TQ_BAEKRYOUNG_6_06", Objective: ObjectiveTalk,
+				HandOverNpcCodename: "NPC_CH_KISAENG6", HandOverSymbol: baekryoung6SymYumiPrompt,
+				RepeatSymbol: baekryoung6SymAskAgain},
+		},
+		StartNpcCodename: baekryoungNpcSochil, EndNpcCodename: baekryoungNpcSochil,
+		OfferPromptSymbol: baekryoung6SymOffer, AcceptResponseSymbol: baekryoung6SymAccept,
+		DenyResponseSymbol: baekryoung6SymDeny, NotAchievedSymbol: baekryoung6SymNotAchieved,
+		CompletePromptSymbol: baekryoung6SymComplete, AchievedNowSymbol: baekryoung6SymAchievedNow,
+		RewardExp: baekryoungStepRewardExp,
+	},
+	{
 		// Talk to Lee Baekryong: Sochil's script pointer once the
-		// courtesan rounds (step 6) are done; the step waits on
-		// that slice's visit-mission kind.
+		// courtesan rounds (step 6) are done.
 		Codename: baekryoung7QuestCodename, RequiredQuests: []string{baekryoung6QuestCodename},
 		KindByte: 1, Objective: ObjectiveTalk, MaxCompletions: 1,
 		StartNpcCodename: baekryoungNpcSochil, EndNpcCodename: baekryoung10NpcCodename,

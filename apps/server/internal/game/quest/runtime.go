@@ -313,8 +313,17 @@ func objectiveMet(c *enterworld.Character, def *Definition, record enterworld.Ac
 			return false
 		}
 		for i := range def.Objectives {
+			if def.Objectives[i].Optional {
+				continue
+			}
 			m := missionDefinition(def, i)
-			if !def.Objectives[i].Optional && !objectiveMet(c, m, missionRecord(record, m)) {
+			met := objectiveMet(c, m, missionRecord(record, m))
+			if def.Objectives[i].Objective == ObjectiveTalk {
+				// A visit stands on its talk's latch, not on the talk
+				// objective's standing truth.
+				met = handedOver(missionRecord(record, m))
+			}
+			if !met {
 				return false
 			}
 		}

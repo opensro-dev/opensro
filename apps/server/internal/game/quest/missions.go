@@ -52,6 +52,12 @@ type MissionSpec struct {
 	ExchangeItems       []RewardItemLead
 	ExchangeFullSymbol  string
 	NotAchievedSymbol   string
+	// RepeatSymbol is a dialogue (visit) mission's line after its talk
+	// stands heard: the native dialogue mission's second word (+0x22),
+	// where HandOverSymbol carries its prompt (+0x1E). A visit mission
+	// (ObjectiveTalk at HandOverNpcCodename) latches on that talk, as a
+	// hand-over latches on its delivery, and answers RepeatSymbol after.
+	RepeatSymbol string
 	// PendingNoticeSymbol (mission +0x108) is sent when another mission is
 	// handed over while this one still waits ("Doji's medicine has been
 	// delivered. Deliver Bori's book to Chau."). Inference: its only writer is
@@ -113,6 +119,15 @@ func loadMissions(def *Definition, symbols []string, shipped func(string) bool, 
 			if m.KillCount == 0 || len(m.KillMonsterCodenames) == 0 || m.CollectCount != 0 || m.CollectItemCodename != "" {
 				return fmt.Errorf("quest %s mission %d invalid kill targets", def.Codename, i)
 			}
+		case ObjectiveTalk:
+			// A visit: the talk at its own NPC latches the mission, as a
+			// hand-over latches on its delivery, so it names that NPC and
+			// its prompt; nothing is carried, hunted or exchanged.
+			if m.HandOverNpcCodename == "" || m.HandOverSymbol == "" ||
+				len(m.DeliveryItems) != 0 || len(m.ExchangeItems) != 0 || m.MonsterDrop != nil ||
+				m.CollectCount != 0 || m.CollectItemCodename != "" || m.KillCount != 0 || len(m.KillMonsterCodenames) != 0 {
+				return fmt.Errorf("quest %s mission %d invalid visit", def.Codename, i)
+			}
 		case ObjectiveDelivery:
 			// A parallel delivery completes only through the report, so each
 			// one is a two-leg hand-over at its own NPC.
@@ -171,6 +186,7 @@ func missionDefinition(def *Definition, index int) *Definition {
 	d.KillMonsterCodenames, d.KillCount, d.MonsterDrop = m.KillMonsterCodenames, m.KillCount, m.MonsterDrop
 	d.DeliveryItems, d.DeliveryKeepsItems, d.deliveryRefs = m.DeliveryItems, m.DeliveryKeepsItems, m.deliveryRefs
 	d.HandOverNpcCodename, d.HandOverSymbol, d.HandOverPages = m.HandOverNpcCodename, m.HandOverSymbol, m.HandOverPages
+	d.repeatSymbol = m.RepeatSymbol
 	d.ExchangeItems, d.ExchangeFullSymbol, d.handOverNpcRef = m.ExchangeItems, m.ExchangeFullSymbol, m.handOverNpcRef
 	if m.NotAchievedSymbol != "" {
 		d.NotAchievedSymbol = m.NotAchievedSymbol
