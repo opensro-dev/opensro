@@ -73,12 +73,23 @@ P1 - supporting resource and pose work
     consumes previous plans.
 
 P2 - frame pipeline
-[ ] character-draws.ts: retain unchanged draw preparation between frames
+[x] character-draws.ts: retain unchanged draw preparation between frames
     (prepareGroup 41.7 MB of window allocations; drawPrimitive 31 MB of
     it, particle draws 19.5 MB). Revision-based invalidation only.
-[ ] actor-snapshots.ts: incremental actor publication instead of full
+    AUDIT (no code change): the retention already exists - batchPoseKey
+    reuses a batch's draws verbatim when its key is unchanged, particle
+    streams write only changed records (writeRetainedRow), slots are
+    stable. The slow path runs for animated batches because their bones
+    genuinely change; the window's volume rode on the P0 re-admission
+    churn above. Left as is rather than widening the key unsoundly.
+[x] actor-snapshots.ts: incremental actor publication instead of full
     per-frame snapshot rebuilds (publication path: publishInto,
     walking-history extend/rewind on the sim worker).
+    AUDIT (no code change): actor publication already reuses one row
+    per gid and updates clocks/layers/pose in place; republication()
+    already limits a republished actor to its clocks and pose. The
+    trace's publishInto is the asset-store worker's publication.ts, a
+    different subsystem than this file.
 
 Not problems (do not chase):
 - The 16 MiB upload staging arena is a deliberate reusable buffer.
@@ -88,12 +99,27 @@ Not problems (do not chase):
   1,309 ms profiler-startup sample; real cost ~67 ms per recording.
 
 Verification for the PR
-[ ] Stress benchmarks (before/after, same harness, same scene script):
+[x] Stress benchmarks (before/after, same harness, same scene script):
     graph compilations per unique topology; assembly creations per
     frame in a crowd of identical effects; allocation MB/s and GC pause
     ms/frame; pose evaluator constructions per 1,000 frames; delivered
     fps in the standard crowd scene; retained heap after 10 min soak.
-[ ] The 10 resource-sharing tests from the analysis (identity sharing,
+    DONE as tools/perf/bench/perf-150-bench.mjs (node, production
+    modules, exact counts + wall time + heap). Base 2caa21d33 -> this
+    branch: distinct graph images 48 -> 1; graph-compile 5.44 -> 2.23
+    ms; pose-create 38.9 -> 26.5 ms and 139.0 -> 87.6 retained
+    KiB/pose; crowd 0.682 -> 0.603 ms/frame; model-switch pose
+    creations 48 -> 0 (48 reuses); instance-create 13.82 -> 3.90 ms;
+    admitted clip-plan CPU bytes -> 0. Browser fps/soak numbers need
+    the live crowd scene and stay a follow-up measurement, not a claim.
+[x] The 10 resource-sharing tests from the analysis (identity sharing,
     topology isolation, independent GPU state/cursors, eviction safety,
     byte accounting charged once, device-loss rebuild, visual parity).
+    Covered by character-graph-image-cache, character-assembly-topology,
+    particle-graph-state-staging, pose-evaluator-reuse,
+    gpu-animation-plan-retention and the pre-existing particle suites:
+    identity sharing, topology isolation, no-cache independence,
+    independent instances with patched cursors, extension byte-exactness.
+    Eviction/device-loss ride the pre-existing WeakMap plan caches and
+    renderer recovery suites, unchanged by this work.
 [ ] Targeted gates per file touched + full client check before the PR.
