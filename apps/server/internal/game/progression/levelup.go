@@ -269,6 +269,27 @@ func (rt *Runtime) ExperienceRefundUpdater() func(*enterworld.Character, int64) 
 
 /*
 ==================
+UnscaledExperienceUpdater
+
+UnscaledExperienceUpdater returns the door-free update that pays a
+fixed EXP reward as the server names it (the fortress war-end reward,
+#4978): like the fixed Academy graduation EXP above, it bypasses the
+growth rates, which scale kill gains only. Call it from inside
+Dependencies.Update.
+==================
+*/
+func (rt *Runtime) UnscaledExperienceUpdater() func(*enterworld.Character, int64) ([]wire.Frame, bool) {
+	return func(character *enterworld.Character, exp int64) ([]wire.Frame, bool) {
+		if exp <= 0 {
+			return nil, false
+		}
+		frames, changed, _ := rt.commitExperience(character, exp, 0, 0)
+		return frames, changed
+	}
+}
+
+/*
+==================
 FixedSkillExperienceUpdater
 
 FixedSkillExperienceUpdater returns the door-free update for a fixed

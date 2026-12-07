@@ -38,6 +38,7 @@ var unlistedSettings = map[string]string{
 	progression.EnvChristmasWeeklyGifts:   "a tuning of the Christmas event rule, not a rule of its own",
 	progression.EnvLevelCap:               "the kept alias of SRO_MAX_LEVEL; the max-level rule names the canonical setting",
 	action.EnvGMSetSpeed:                  "a GM command, not a rule players meet",
+	action.EnvFortressWarReward:           "the fortress war-end reward table; the shard ships no rewards, so no rule players meet",
 	caravanai.EnvHireFee:                  "the hire fee the AI caravans rule quotes, not a rule of its own",
 	action.EnvGMItemForge:                 "a GM command, not a rule players meet",
 	action.EnvGMWeather:                   "a GM command, not a rule players meet",
