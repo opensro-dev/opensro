@@ -818,6 +818,10 @@ type Runtime struct {
 	TradeTiers bool
 	// CaravanTransportStepDown stops a moving trade transport on dismount (port-only, not native).
 	CaravanTransportStepDown bool
+	// FellowRiding admits Fellow kinds (COS_PET2_*) to the shared ride
+	// transition (fellowriding.go; later-native v1.696, #4796). False is
+	// the v1.150 baseline: a Fellow is a growth pet nobody rides.
+	FellowRiding bool
 	// AlexandriaHideD11Goods keeps degree-11 goods out of Alexandria's
 	// own shops (commerce/alexandriashops.go; port-only, not native).
 	// False is native: the original game sold them there (#2842).

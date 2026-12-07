@@ -4751,7 +4751,8 @@ export function createUi( ports: UiPorts ) {
 			record,
 			reference: record && hud.data()?.cosReferences.get( record.refObjId ),
 			ownerDead: !!game?.vitals.find( v => v.gid === game.localGid )?.deathState,
-			mounted: !!local?.mountedOn
+			mounted: !!local?.mountedOn,
+			fellowRiding: game?.fellowRiding === true
 		};
 	}
 	/*

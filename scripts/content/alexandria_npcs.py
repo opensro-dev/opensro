@@ -67,6 +67,17 @@ BODY_RADIUS_COLUMN = 50
 BODY_COLUMNS = (WALK_SPEED_COLUMN, RUN_SPEED_COLUMN, SCALE_COLUMN, BODY_RADIUS_COLUMN)
 MODEL_COLUMN = 52
 ICON_COLUMN = 54
+# A Fellow's saddle model (the v1.696 CICPet2 attach BSR, #4796): the
+# later clients name it here; v1.150's own rows hold filler there, and
+# the column sits before RESISTANCE_AT, so it keeps its place in both
+# layouts.
+SADDLE_MODEL_COLUMN = 55
+# The later layout's CanRide byte: convert_character's resistance
+# insertion moves it to the v1.150 column 72 the server reads. The
+# later clients ride the Fellow band without it; staged on the v1.150
+# growth lane, the byte is the native command gate (the client's ride
+# command reads the converted column, RefObjChar +0x1D4).
+CAN_RIDE_COLUMN = 66
 LEVEL_COLUMN = 57
 MAX_HP_COLUMN = 59
 UNUSED_NAME = "xxx"

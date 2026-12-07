@@ -19,13 +19,20 @@ kind keeps its own identity, name, body, model and icon. Its skills are
 its six innate chains, each link unlocked at the level its code names
 (P2SKILL_INNATE_ASS_DEF_A_008: level 8), at the highest link reached.
 
-Left for the later slices, each its own issue: riding on the saddle
-model (#4796), the seven-slot equipment and its 3.5.x items (#4797),
-the role trees, sockets and specials (#4798) and evolution through the
-*_EVOLUTION_ summons (#4799). Their columns (55 saddle, 58 role, the
-scroll's equipment defaults) mean something else in the v1.150 layout
-and are not carried onto these rows; the evolution kinds stay single
-rows, which pet_import defers.
+Left for the later slices, each its own issue: the seven-slot
+equipment and its 3.5.x items (#4797), the role trees, sockets and
+specials (#4798) and evolution through the *_EVOLUTION_ summons
+(#4799). Their columns (58 role, the scroll's equipment defaults)
+mean something else in the v1.150 layout and are not carried onto
+these rows; the evolution kinds stay single rows, which pet_import
+defers.
+
+Riding (#4796) is carried: every level row names the kind's saddle
+model (column 55, the v1.696 CICPet2 attach BSR) and sets the CanRide
+byte, the native command gate on the v1.150 lane. pet_import joins
+the kind's characterinfo row with the saddle as its ride model, so
+the asset closure bakes it and the roster names it; the server's
+SRO_FELLOW_RIDING switch is the only door that admits the ride.
 
 The rows this module returns are in the later clients' 104-column
 layout, like pet_inference's: pet_import converts them.
@@ -48,9 +55,16 @@ GROWTH_SCROLL_KIND = "1"
 # its body and look. Everything else (band, level, HP, attack, defence,
 # EXP) is the template level's.
 OWN_COLUMNS = (characters.NAME_STRING_COLUMN, characters.NAME_KEY_COLUMN) + characters.BODY_COLUMNS + (
-	characters.MODEL_COLUMN, characters.ICON_COLUMN)
+	characters.MODEL_COLUMN, characters.ICON_COLUMN, characters.SADDLE_MODEL_COLUMN)
+# The CanRide byte a staged Fellow row carries: on the v1.150 growth
+# lane the byte is the ride command's gate, where the later clients
+# ride the Fellow band itself (#4796).
+CAN_RIDE = "1"
 # An innate skill's code ends in the level its link unlocks at.
 SKILL_LINK = re.compile(r"^(?P<chain>P2SKILL_\w+)_(?P<level>\d{3})$")
+# A characterinfo row's ride-model cell (the second BSR a ride
+# presents; characterInfo column 4, cap110_skill_effects joins rows).
+RIDE_MODEL_COLUMN = 4
 SKILL_ID_COLUMN = 1
 SKILL_CODE_COLUMN = 3
 EMPTY_SKILL = "0"
@@ -121,6 +135,7 @@ def level_rows(row, templates, chains, chain_of):
 		for column in OWN_COLUMNS:
 			out[column] = row[column]
 		out[characters.CODENAME_COLUMN] = level_code(family, level)
+		out[characters.CAN_RIDE_COLUMN] = CAN_RIDE
 		out[characters.FIRST_FORM_COLUMN] = level_code(family, 1)
 		out[characters.NEXT_FORM_COLUMN] = level_code(family, level + 1) if level < MAX_LEVEL else characters.UNUSED_NAME
 		out[characters.LATER_DEFAULT_SKILL_AT:characters.LATER_DEFAULT_SKILL_END] = skills_at(row, level, chains, chain_of)
@@ -143,6 +158,35 @@ def growth_scroll(scroll, template, family):
 	out[items.SUMMONED_CHARACTER] = level_code(family, 1)
 	out[items.SUMMONED_CHARACTER + 1:] = template[items.SUMMONED_CHARACTER + 1:]
 	return out
+
+
+# ================
+# fellow_ride_rows
+#
+# The characterinfo rows the staged kinds ride with: the later
+# client's own row for the kind (its profile and size), its ride cell
+# naming the saddle BSR the kind's rows carry (characterdata column
+# 55), one row per level codename so every per-codename record the
+# server and the client keep resolves. A kind the later client holds
+# no characterinfo row for, or whose rows name no saddle, keeps the
+# fallback profile and no ride. Returns {codename: row} for
+# cap110_skill_effects.join_characterinfo (pet_import stages them).
+# ================
+def fellow_ride_rows(char_rows, later_info):
+	rides = {}
+	for row in char_rows:
+		code = row[characters.CODENAME_COLUMN]
+		if not pet_rows.is_fellow(code) or pet_rows.is_evolution(code):
+			continue
+		base = later_info.get(pet_rows.family_of(code)) or later_info.get(row[characters.FIRST_FORM_COLUMN])
+		saddle = row[characters.SADDLE_MODEL_COLUMN].strip() if len(row) > characters.SADDLE_MODEL_COLUMN else ""
+		if base is None or not saddle:
+			continue
+		ride = list(base)
+		ride[0] = code
+		ride[RIDE_MODEL_COLUMN] = "res\\" + saddle.replace("/", "\\")
+		rides[code] = ride
+	return rides
 
 
 # ================
