@@ -274,6 +274,20 @@ export function createMallPreview( childBase = MALL_PREVIEW_GID ) {
 		================
 		*/
 		state: () => state,
+		/*
+		================
+		plannedPaths
+
+		The sources the standing try-on is dressed from, planned or
+		committed: the frame declares them beside the wearer's own worn
+		sources, so an outfit the player just asked for takes the next
+		free load slot ahead of the crowd's actors instead of waiting
+		behind them frame after frame (#5919).
+		================
+		*/
+		plannedPaths() {
+			return planned?.paths ?? committed?.paths ?? [];
+		},
 		reset
 	};
 }
