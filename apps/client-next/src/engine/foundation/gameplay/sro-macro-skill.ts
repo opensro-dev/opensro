@@ -45,6 +45,11 @@ import {
 export const MACRO_SKILL_REARM_MS = 500;
 // 00687520 arms rule 0x12 for 0x7d0 ms after a Weapon / Shield swap.
 export const MACRO_SKILL_SWAP_MS = 2000;
+// Port-only: the longest an attack press queued behind a running cast holds
+// the attack step. The server keeps one queued press and a newer one
+// replaces it, so the step waits for the queued skill to start; the longest
+// authored chain (Heaven Chain, about 4.6 s plus the tail) fits well inside.
+export const MACRO_SKILL_QUEUE_HOLD_MS = 8000;
 
 const WEAPON_SOCKET = 6;
 const SHIELD_SOCKET = 7;

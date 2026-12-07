@@ -441,6 +441,7 @@ import {
 } from "@/engine/foundation/gameplay/sro-macro-potion";
 import {
 	emptyMacroSkillLoop,
+	MACRO_SKILL_QUEUE_HOLD_MS,
 	MACRO_SKILL_SWAP_MS,
 	macroBuffAlreadyOn,
 	macroInventoryAfterSwap,
@@ -2039,6 +2040,10 @@ pending copy, and the next settings replay repairs what it commits.
 	let sroMacroEnabled = false;
 	let macroPotionQueue = emptyMacroPotionQueue();
 	let macroSkillLoop = emptyMacroSkillLoop();
+	// Port-only: the attack press queued behind a running cast (the server
+	// keeps one and a newer press replaces it). It holds the attack step until
+	// that skill starts, so the list keeps its order (checkMacroSkill).
+	let macroQueuedAttack: { skill: number; atMs: number; } | undefined;
 	// Port-only (#4697): per skill, the worn loadout (the refObjIds on the
 	// weapon and shield sockets) at the moment the Auto-Skills swap went
 	// out for it. A swap the server refuses never changes the bag, and the
@@ -2554,6 +2559,7 @@ clears it when another character enters.
 		macroPotionQueue = emptyMacroPotionQueue();
 		macroSkillLoop = emptyMacroSkillLoop();
 		macroSwapWaits.clear();
+		macroQueuedAttack = undefined;
 		macroHuntStartedAtMs = 0;
 		macroHuntWasOn = false;
 		macroHuntLastAction = "";
@@ -8323,18 +8329,11 @@ checkMacroSkill
 
 Port-only, not native (#3907): one tick of the SRO Macro's auto-skill
 loop (sro-macro-skill.ts), while the Experimental row is on and the
-server has accepted Auto-Skills ON. The pure picker advances past each
-entry; a cast goes out only when the skill is learned, off cooldown,
-not press-refused, and (for a buff) not already on the caster. Attack
-rows skip only while our own cast is running (replace gate) so a
-shield-loadout press cannot print wrong-weapon; buff rows still send
-on unknown so Grass Walk rebuffs during an attack cast. Ground-target
-and basic-attack entries are skipped. On wrong-weapon, a bound Weapon
-/ Shield bag item is equipped first (0068ede0) and the loop waits
-2000 ms instead of casting that tick. A cast arms the loop for the
-skill's action time; a skip leaves the re-arm alone so the next tick
-can look at the next entry. After one buff-list pass the attack step
-runs (native 00687520).
+ server has accepted Auto-Skills ON. The picker advances in list order:
+ finish the buff pass, then try the attack pass. Unusable entries are
+ skipped in the same tick. A sent cast or gear swap re-arms the loop.
+ A usable attack may be queued behind the current cast; hold the attack
+ cursor until that queued skill starts so a later attack cannot replace it.
 ================
 	*/
 	function checkMacroSkill( now: number, local: EntityState | undefined ) {
@@ -8351,23 +8350,61 @@ runs (native 00687520).
 		const target = targetGid ? readEntity( targetGid ) : undefined;
 		const monsterTargeted = !!target && target.kind === "monster" &&
 			target.appearanceState?.[0] !== 2;
-		const pick = pickMacroSkill(
-			macroSkillLoop,
-			{ buff: settings.buff, attack: settings.attack },
-			now,
-			monsterTargeted
+		// An attack press queued behind a running cast holds the attack step
+		// until that skill starts (its own cast opens), the cast ends, or the
+		// hold times out: a second press would replace the queued one and
+		// break the list order.
+		const ownCasts = combat.state().casts.filter(
+			cast => cast.caster === localGid && cast.cancelledAtMs === undefined
 		);
-		macroSkillLoop = pick.loop;
-		if ( !("entry" in pick) ) return;
+		const queued = macroQueuedAttack;
+		if (
+			queued && (!ownCasts.length || now - queued.atMs >= MACRO_SKILL_QUEUE_HOLD_MS ||
+				ownCasts.some( cast => cast.skill === queued.skill ))
+		) macroQueuedAttack = undefined;
+		const attackOpen = monsterTargeted && !macroQueuedAttack;
+		// One entry is judged per look; an entry that cannot be pressed (not
+		// learned, on cooldown, refused, already on) is passed over at once so
+		// the next usable entry of the list goes out in the same tick.
+		const looks = settings.buff.length + settings.attack.length + 1;
+		for ( let look = 0; look < looks; look++ ) {
+			const pick = pickMacroSkill(
+				macroSkillLoop,
+				{ buff: settings.buff, attack: settings.attack },
+				now,
+				attackOpen
+			);
+			macroSkillLoop = pick.loop;
+			if ( !("entry" in pick) ) return;
+			if ( macroSkillEntry( pick, now, local, settings, targetGid, target, ownCasts.length > 0 ) ) return;
+		}
+	}
+	/*
+================
+macroSkillEntry
+
+Judges one list entry for checkMacroSkill. Returns true when a press or
+equip was attempted, false when the next entry may be tried immediately.
+================
+	*/
+	function macroSkillEntry(
+		pick: Extract<ReturnType<typeof pickMacroSkill>, { readonly entry: unknown; }>,
+		now: number,
+		local: EntityState,
+		settings: NonNullable<ReturnType<typeof sroMacro.view>>,
+		targetGid: number | undefined,
+		target: EntityState | undefined,
+		casting: boolean
+	): boolean {
 		const skillId = pick.entry.skill;
-		if ( !castableSkill( skillId ) ) return;
+		if ( !castableSkill( skillId ) ) return false;
 		const metadata = catalog.find( row => row.id === skillId );
-		if ( !metadata || metadata.groundTarget || metadata.basicAttack ) return;
+		if ( !metadata || metadata.groundTarget || metadata.basicAttack ) return false;
 		if ( skillCooldown( combat.state().skillCooldowns, skillId, metadata.cooldownGroup ?? 0, now ) ) {
-			return;
+			return false;
 		}
 		// A rider is refused at the press with a notice; skip quietly here.
-		if ( local.mountedOn || local.movementMode === MOVEMENT_SEATED ) return;
+		if ( local.mountedOn || local.movementMode === MOVEMENT_SEATED ) return false;
 		// Buff list: skip when the caster already holds this buff
 		// (00686bc0 → 00abd630). Exact id, skilldata group, or replace
 		// group — a live shield must not be re-pressed every pass. An
@@ -8390,45 +8427,36 @@ runs (native 00687520).
 					now
 				)
 			) {
-				return;
+				return false;
 			}
 		}
 		const bag = inventory.state().inventory;
 		// Only rows with a published replace descriptor feed DecideReplacement.
 		// Mapping missing ones to undefined made every attack with replace
-		// return "undecided effect" and, with the mid-cast skip below, never
-		// fire while any non-replace buff (or Grass Walk gap) was attached.
+		// return "undecided effect" while a non-replace buff was attached.
 		const replaceEffects = combat.state().attachedEffects.filter( effect => effect.gid === localGid ).map(
 			effect => catalog.find( row => row.id === effect.skill )?.admit?.replace
 		).filter( ( row ): row is NonNullable<typeof row> => !!row );
-		const ownCasts = combat.state().casts.filter(
-			cast => cast.caster === localGid && cast.cancelledAtMs === undefined
-		);
-		const casting = ownCasts.length > 0;
-		// The server resumes the weapon's basic attack after a combo stage
-		// (ContinueBasicAttack) and queues a skill pressed during that swing
-		// for its close. A normal swing is therefore not a claim on the
-		// caster; only a real skill cast still is (the mid-swap guard below).
-		const normalSwing = casting &&
-			ownCasts.every( cast => catalog.find( row => row.id === cast.skill )?.basicAttack === true );
-		const admission = pressAdmission( {
-			admit: metadata.admit,
-			needsFooting: metadata.needsFooting,
-			mpCost: skillMpCost( metadata, potionFacts.maxMp )
-		}, {
-			abnormal: combat.state().vitals.find( v => v.gid === localGid )?.abnormal ?? 0,
-			hp: potionFacts.hp,
-			maxHp: potionFacts.maxHp,
-			mp: potionFacts.mp,
-			maxMp: potionFacts.maxMp,
-			body: local.appearanceState?.[2] ?? 0,
-			mounted: !!local.mountedOn,
-			seated: local.movementMode === MOVEMENT_SEATED,
-			equipped: bag,
-			fortressRole: guildSelf( social )?.role,
-			effects: replaceEffects,
-			casting
-		} );
+		const admissionFor = ( equipped: typeof bag, castRunning: boolean ) =>
+			pressAdmission( {
+				admit: metadata.admit,
+				needsFooting: metadata.needsFooting,
+				mpCost: skillMpCost( metadata, potionFacts.maxMp )
+			}, {
+				abnormal: combat.state().vitals.find( v => v.gid === localGid )?.abnormal ?? 0,
+				hp: potionFacts.hp,
+				maxHp: potionFacts.maxHp,
+				mp: potionFacts.mp,
+				maxMp: potionFacts.maxMp,
+				body: local.appearanceState?.[2] ?? 0,
+				mounted: !!local.mountedOn,
+				seated: local.movementMode === MOVEMENT_SEATED,
+				equipped,
+				fortressRole: guildSelf( social )?.role,
+				effects: replaceEffects,
+				casting: castRunning
+			} );
+		const admission = admissionFor( bag, casting );
 		// Wrong weapon: try both bag binds (0068ede0). Native equips
 		// whichever weapon/shield sits in those slots — after a shield
 		// buff the primary often rests in the Shield bind and must come
@@ -8452,30 +8480,13 @@ runs (native 00687520).
 				undefined;
 			for ( const swap of macroSkillSwapCandidates( settings.skillFlags, bag ) ) {
 				if ( swap.source === refusedSource ) continue;
-				const after = pressAdmission( {
-					admit: metadata.admit,
-					needsFooting: metadata.needsFooting,
-					mpCost: skillMpCost( metadata, potionFacts.maxMp )
-				}, {
-					abnormal: combat.state().vitals.find( v => v.gid === localGid )?.abnormal ?? 0,
-					hp: potionFacts.hp,
-					maxHp: potionFacts.maxHp,
-					mp: potionFacts.mp,
-					maxMp: potionFacts.maxMp,
-					body: local.appearanceState?.[2] ?? 0,
-					mounted: !!local.mountedOn,
-					seated: local.movementMode === MOVEMENT_SEATED,
-					equipped: macroInventoryAfterSwap( bag, swap.source, swap.destination ),
-					fortressRole: guildSelf( social )?.role,
-					effects: replaceEffects,
-					casting
-				} );
+				const after = admissionFor( macroInventoryAfterSwap( bag, swap.source, swap.destination ), casting );
 				// Only equip when this candidate clears the wrong-weapon gate.
 				if ( after.kind === "refuse" && macroSkillSwapHelps( after.code ) ) continue;
 				try {
-					if ( !api.command( swap, now, undefined, local ) ) return;
+					if ( !api.command( swap, now, undefined, local ) ) return true;
 				} catch {
-					return;
+					return true;
 				}
 				// Native does not advance the list cursor on a swap
 				// (00687af5); rewind the picker's already-advanced entry.
@@ -8485,35 +8496,36 @@ runs (native 00687520).
 					{ buff: Math.max( 0, macroSkillLoop.buff - 1 ) };
 				macroSkillLoop = macroSkillCast( { ...macroSkillLoop, ...cursor }, now, MACRO_SKILL_SWAP_MS );
 				dirty = true;
-				return;
+				return true;
 			}
-			return;
+			return false;
 		}
-		// Refuse never casts. Attack skips only while our own skill cast is
-		// running (replace gate "own cast running") so a press cannot land
-		// on the shield loadout mid-swap and print wrong-weapon. A resumed
-		// normal swing is exempt (normalSwing): the server queues a skill
-		// pressed during it for the swing's close, so holding there starves
-		// every ready attack. Other unknowns still send — the hotbar does.
-		// Buffs always send on unknown so Grass Walk rebuffs during an
-		// attack cast.
-		if ( admission.kind === "refuse" ) return;
-		if (
-			pick.list === "attack" && admission.kind === "unknown" &&
-			admission.gate === "own cast running" && !normalSwing
-		) return;
-		if ( pick.list === "attack" && (!targetGid || !target) ) return;
+		// Refuse never casts. While our own cast runs (replace gate "own cast
+		// running") an attack is pressed only when it would be admitted with
+		// the caster idle: the server queues that press behind the cast and
+		// starts it with no basic swing in between, as it does for a hotbar
+		// press. Skip entries the idle check cannot admit, such as a skill
+		// whose weapon requirement is no longer met by the current loadout.
+		// Other unknowns still send — the hotbar does. Buffs always send on
+		// unknown so Grass Walk rebuffs during an attack cast.
+		if ( admission.kind === "refuse" ) return false;
+		const behindCast = pick.list === "attack" && admission.kind === "unknown" &&
+			admission.gate === "own cast running";
+		if ( behindCast && admissionFor( bag, false ).kind !== "admit" ) return false;
+		if ( pick.list === "attack" && (!targetGid || !target) ) return false;
 		const command = pick.list === "attack" && targetGid ?
 			{ kind: "skill" as const, skillId, gid: targetGid } :
 			{ kind: "skill" as const, skillId };
 		try {
-			if ( !api.command( command, now, pick.list === "attack" ? target : undefined, local ) ) return;
+			if ( !api.command( command, now, pick.list === "attack" ? target : undefined, local ) ) return true;
 		} catch {
-			return;
+			return true;
 		}
 		macroSkillLoop = macroSkillCast( macroSkillLoop, now, metadata.actionMs ?? 0 );
 		macroSwapWaits.delete( skillId );
+		if ( behindCast ) macroQueuedAttack = { skill: skillId, atMs: now };
 		dirty = true;
+		return true;
 	}
 	/*
 ================
