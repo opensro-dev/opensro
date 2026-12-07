@@ -579,6 +579,7 @@ func clonePopulatedCharacter() *Character {
 		Aggressions:      map[uint32]uint32{1: 1},
 		Mission:          &MissionRuntime{EventGuideStateMask: &mask, EventGuideStateMaskUpdatedAt: "t"},
 		MostWanted:       &MostWanted{Streak: 1},
+		SealPity:         []SealPityDebt{{ItemClass: 24, Debt: 1}},
 		ReverseUserPoint: &WorldPoint{WorldSpawn: *spawn()},
 		World: &CharacterWorld{
 			SavedReturn:        &SavedReturnLocation{Definition: 1},
