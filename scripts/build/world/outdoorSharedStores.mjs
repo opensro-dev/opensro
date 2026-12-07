@@ -25,6 +25,7 @@ import { GAME_READ, isNamedRead, trackReads } from "../graph/reads.mjs";
 import { readDigest } from "../graph/readDigests.mjs";
 import { decodeJmxText } from "../shared/jmxBinaryReader.mjs";
 import { buildGameTree, EXTRACTED_LAYOUT, GAME_ARCHIVES, gameReadDigest } from "../../lib/gameTree.mjs";
+import { isHearingSink } from "../../lib/heardSettings.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 import { outdoorFileDigest } from "./outdoorFileDigests.mjs";
 import { rebuildRoot } from "./paths.mjs";
@@ -339,7 +340,9 @@ function foreignReads( reads, outputPublicRoot ) {
 recordedReads
 
 A shared record's dependency entries ({read}) resolved back to the
-reads they name under this call's tree.
+reads they name under this call's tree. A hearing sink a record kept
+from before sinkReads read untracked (#5958) is dropped: it was never
+an input, and its absolute path is refused as a key part.
 ================
 */
 function recordedReads( record ) {
@@ -347,7 +350,8 @@ function recordedReads( record ) {
 		.filter( ( reference ) =>
 			typeof reference === "object" && reference !== null && typeof reference.read === "string"
 		)
-		.map( ( reference ) => resolveReadKey( reference.read ) );
+		.map( ( reference ) => resolveReadKey( reference.read ) )
+		.filter( ( read ) => !isHearingSink( read ) );
 }
 
 /*
