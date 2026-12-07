@@ -87,10 +87,6 @@ const LISTING_PREFIX = "list:";
 // The prefix a read of one of this repository's own files carries:
 // keyed by repository-relative path, never by the checkout it ran from.
 const REPO_READ = "repo:";
-// The file that marks a checkout of this repository (repoReadKey): the
-// build table every build checkout carries (buildSettings.mjs reads it),
-// so a path standing in some checkout is told from a lookalike path.
-const CHECKOUT_MARKER = "scripts/data/build-settings.json";
 const MISSING_DIGEST = "missing";
 // A recorded read that names a folder now (the file it names has become
 // a directory): its digest is this marker, so the record is stale and rebuilds.
@@ -293,9 +289,11 @@ checkout keys by its relative path directly. A path under another
 checkout of the same repository (a release tree's record, read back
 by a later build in a different tree) keys by the longest tail of
 its path, at least two segments deep, that also stands in this
-checkout - and only when the root it stands under is itself a
-checkout (CHECKOUT_MARKER stands in it): a lookalike tail under an
-unrelated folder keys nothing (#5569).
+checkout. The writing checkout is usually gone by the time its
+record is read back, so the tail is the only evidence there is; a
+mis-keyed read then digests this checkout's same-named file, which
+is exactly what a dependency on a repository file means. A bare
+filename is no evidence at all and keys nothing (#5569).
 ================
 */
 function repoReadKey( file ) {
@@ -306,11 +304,7 @@ function repoReadKey( file ) {
 	const segments = file.split( /[\\/]/ );
 	for ( let at = 1; at < segments.length - 1; at++ ) {
 		const tail = segments.slice( at );
-		if ( !existsSync( path.join( rebuildRoot, ...tail ) ) ) continue;
-		const root = segments.slice( 0, at ).join( path.sep );
-		if ( existsSync( path.join( root, ...CHECKOUT_MARKER.split( "/" ) ) ) ) {
-			return REPO_READ + tail.join( "/" );
-		}
+		if ( existsSync( path.join( rebuildRoot, ...tail ) ) ) return REPO_READ + tail.join( "/" );
 	}
 	return undefined;
 }

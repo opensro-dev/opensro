@@ -88,18 +88,13 @@ test("a shared store's unmoved game read is not read again; a moved one is", asy
 test("a tool script read from another checkout keys by its repository path", async t => {
 	const root = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-checkouts-" ) );
 	t.after( () => rm( root, { recursive: true, force: true } ) );
-	// A tail every checkout of this repository really holds, and the
-	// build table that marks each root as a checkout at all: the bridge
+	// A tail every checkout of this repository really holds: the bridge
 	// keys another checkout's absolute path only for such a file.
 	const script = path.join( "scripts", "build", "native_texture_mips.py" );
-	const marker = path.join( "scripts", "data", "build-settings.json" );
 	const fromRelease = path.join( root, "rel-aaaa", script );
 	const fromDev = path.join( root, "opensro", script );
-	for ( const checkout of [ "rel-aaaa", "opensro" ] ) {
-		await mkdir( path.dirname( path.join( root, checkout, script ) ), { recursive: true } );
-		await mkdir( path.dirname( path.join( root, checkout, marker ) ), { recursive: true } );
-		await writeFile( path.join( root, checkout, marker ), "{}" );
-	}
+	await mkdir( path.dirname( fromRelease ), { recursive: true } );
+	await mkdir( path.dirname( fromDev ), { recursive: true } );
 	// The bytes at each checkout differ on purpose: the digest reads
 	// this checkout's file under the shared key, never the path the
 	// record was written against.
@@ -119,13 +114,13 @@ test("a tool script read from another checkout keys by its repository path", asy
 		await contentDigestOfFileSet( [ `list:${path.join( root, "opensro", tools )}` ] ),
 		"the same repository directory lists the same from any checkout"
 	);
-	// A lookalike tail under a root no checkout marker stands in keys
+	// A tail that stands in no checkout of this repository keys
 	// nothing: the entry keeps its absolute path and is refused.
-	const lookalike = path.join( root, "plain", tools, "loose.txt" );
-	await mkdir( path.dirname( lookalike ), { recursive: true } );
-	await writeFile( lookalike, "loose bytes" );
+	const unknown = path.join( root, "plain", "scripts", "build", "no_such_tool.py" );
+	await mkdir( path.dirname( unknown ), { recursive: true } );
+	await writeFile( unknown, "loose bytes" );
 	await assert.rejects(
-		contentDigestOfFileSet( [ lookalike ] ),
+		contentDigestOfFileSet( [ unknown ] ),
 		/outdoor file-set digest: key part refused - an absolute path/
 	);
 });
