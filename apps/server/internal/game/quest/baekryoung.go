@@ -23,8 +23,9 @@ script steps, its story and dialogue. Step 6's courtesan rounds
 run on the framework's visit missions (#5999), and step 12's
 ash-gem tear conversion burns on the kill lane
 (baekryoung12_conversion.go, #6000). Step 4 (the Sarin Yeom
-capture) needs an item-use capture door, and steps 13..18 close
-the chain with the instance steps (#5985..#5987); their
+capture) needs an item-use capture door, steps 13..17 close the
+chain with the instance steps (#5985..#5987) and step 18 ends it
+with the blood delivery (#6008); their
 prerequisites stay external (definitions.go) until those slices
 land, so the chain registers now and unlocks in order.
 
@@ -51,6 +52,8 @@ const (
 	baekryoung10QuestCodename = "QNO_TQ_BAEKRYOUNG_10"
 	baekryoung11QuestCodename = "QNO_TQ_BAEKRYOUNG_11"
 	baekryoung12QuestCodename = "QNO_TQ_BAEKRYOUNG_12"
+	baekryoung17QuestCodename = "QNO_TQ_BAEKRYOUNG_17"
+	baekryoung18QuestCodename = "QNO_TQ_BAEKRYOUNG_18"
 
 	// The chain's people: beggar Sochil, herbal doctor Yangyun,
 	// Moonshadow of the Rich Village, Lee Baekryong of Jangan, and
@@ -99,6 +102,15 @@ const (
 	baekryoung12CollectCount    = 100
 	baekryoung12GemStock        = 100
 	baekryoung12RewardExp       = 2300000
+
+	// The chain's last delivery: the white snake's blood in its
+	// bottle (the _17_02 item; _17_01 is the empty bottle). The
+	// scenario text advertises Exp 865000 / Skill Exp 10000, where
+	// the later reward row (4,865,100 EXP, 10,000 SP) loses on EXP
+	// and agrees on SP.
+	baekryoungItemWhiteSnakeBlood = "ITEM_QNO_TQ_BAEKRYEONG_17_02"
+	baekryoung18RewardExp         = 865000
+	baekryoung18RewardSkillExp    = 10000
 )
 
 // In Search of the White Snake dialogue and notice symbols
@@ -221,6 +233,14 @@ const (
 	baekryoung12SymBagFull     = "SN_TALK_QNO_TQ_BAEKRYEONG_12_05" // no room for the Ash Gems
 	baekryoung12SymComplete    = "SN_TALK_QNO_TQ_BAEKRYEONG_12_06" // "You really have worked hard"
 	baekryoung12SymAchievedNow = "SN_TALK_QNO_TQ_BAEKRYEONG_12_07" // "You have finished collecting 100 Tears"
+
+	baekryoung18SymOffer        = "SN_TALK_QNO_TQ_BAEKRYEONG_18_01" // "a precious life can be saved"
+	baekryoung18SymAccept       = "SN_TALK_QNO_TQ_BAEKRYEONG_18_02" // "Here, take the white snake's blood"
+	baekryoung18SymDeny         = "SN_TALK_QNO_TQ_BAEKRYEONG_18_03"
+	baekryoung18SymNotAchieved  = "SN_TALK_QNO_TQ_BAEKRYEONG_18_04" // "You haven't given the blood to Sochil"
+	baekryoung18SymBagFull      = "SN_TALK_QNO_TQ_BAEKRYEONG_18_05" // no room for the blood bottle
+	baekryoung18SymComplete     = "SN_TALK_QNO_TQ_BAEKRYEONG_18_06" // "Now my friend can live, right?"
+	baekryoung18SymAcceptNotice = "SN_TALK_QNO_TQ_BAEKRYEONG_18_07" // "You received the white snake's blood"
 )
 
 var baekryoungSpecs = []QuestSpec{
@@ -438,5 +458,22 @@ var baekryoungSpecs = []QuestSpec{
 			{PromptSymbol: baekryoung10SymReport3, ReplySymbol: baekryoung10SymReport4},
 		},
 		RewardExp: baekryoung10RewardExp,
+	},
+	{
+		// The chain's close (no class; its scenario and dialogue
+		// name both ends): Moonshadow hands over the bottle of
+		// white snake's blood - its accept line is the grant - and
+		// Sochil's poisoned friend waits on the delivery. Steps
+		// 13..17 land with their instance slices, so the step's
+		// prerequisite stays external until #5987.
+		Codename: baekryoung18QuestCodename, RequiredQuests: []string{baekryoung17QuestCodename},
+		KindByte: 1, Objective: ObjectiveDelivery, MaxCompletions: 1,
+		StartNpcCodename: baekryoungNpcMoonshadow, EndNpcCodename: baekryoungNpcSochil,
+		DeliveryItems:     []RewardItemLead{{ItemCodename: baekryoungItemWhiteSnakeBlood, Count: 1}},
+		OfferPromptSymbol: baekryoung18SymOffer, AcceptResponseSymbol: baekryoung18SymAccept,
+		DenyResponseSymbol: baekryoung18SymDeny, NotAchievedSymbol: baekryoung18SymNotAchieved,
+		InventoryFullSymbol: baekryoung18SymBagFull, CompletePromptSymbol: baekryoung18SymComplete,
+		AcceptNoticeSymbol: baekryoung18SymAcceptNotice,
+		RewardExp:          baekryoung18RewardExp, RewardSkillExp: baekryoung18RewardSkillExp,
 	},
 }
