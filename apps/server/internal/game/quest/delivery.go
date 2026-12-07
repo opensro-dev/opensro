@@ -111,6 +111,9 @@ func (rt *Runtime) AdvanceNpcQuest(c *enterworld.Character, code, npc string) (O
 	if strings.HasPrefix(code, baekryoung10TravelPrefix) {
 		return rt.advanceBaekryoung10Travel(c, npc)
 	}
+	if strings.HasPrefix(code, baekryoung17TravelPrefix) {
+		return rt.advanceBaekryoung17Travel(c, npc)
+	}
 	if strings.HasPrefix(code, easteu21GrantPrefix) {
 		return rt.advanceEasteu21Grant(c, npc)
 	}

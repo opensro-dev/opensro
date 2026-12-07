@@ -23,9 +23,10 @@ script steps, its story and dialogue. Step 6's courtesan rounds
 run on the framework's visit missions (#5999), and step 12's
 ash-gem tear conversion burns on the kill lane
 (baekryoung12_conversion.go, #6000). Step 4 (the Sarin Yeom
-capture) needs an item-use capture door, steps 13..17 close the
-chain with the instance steps (#5985..#5987) and step 18 ends it
-with the blood delivery (#6008); their
+capture) needs an item-use capture door, steps 13..16 close the
+chain with the instance steps (#5985/#5986), step 17 runs its
+three-stage hunt (baekryoung17_layer.go, #5987), and step 18 ends
+it with the blood delivery (#6008); their
 prerequisites stay external (definitions.go) until those slices
 land, so the chain registers now and unlocks in order.
 
@@ -52,6 +53,7 @@ const (
 	baekryoung10QuestCodename = "QNO_TQ_BAEKRYOUNG_10"
 	baekryoung11QuestCodename = "QNO_TQ_BAEKRYOUNG_11"
 	baekryoung12QuestCodename = "QNO_TQ_BAEKRYOUNG_12"
+	baekryoung16QuestCodename = "QNO_TQ_BAEKRYOUNG_16"
 	baekryoung17QuestCodename = "QNO_TQ_BAEKRYOUNG_17"
 	baekryoung18QuestCodename = "QNO_TQ_BAEKRYOUNG_18"
 
@@ -111,6 +113,19 @@ const (
 	baekryoungItemWhiteSnakeBlood = "ITEM_QNO_TQ_BAEKRYEONG_17_02"
 	baekryoung18RewardExp         = 865000
 	baekryoung18RewardSkillExp    = 10000
+
+	// Step 17's quarry and its bottles: the kill fills the empty
+	// bottle (_17_01) the stage passages hand out, and the filled
+	// bottle (_17_02, baekryoungItemWhiteSnakeBlood above) is what
+	// the report - and step 18's delivery - hold. The scenario
+	// text advertises Exp 2740000 and one 10th Degree Class C
+	// Ring, where the later reward row's own 6,740,100 EXP loses;
+	// the rings are later items the v1.150 itemdata does not
+	// carry, so the ring choice waits on their staging (#6011)
+	// and the step pays its EXP alone until then.
+	baekryoung17MonsterCodename = "MOB_QT_TQ_WHITESNAKE"
+	baekryoungItemEmptyBottle   = "ITEM_QNO_TQ_BAEKRYEONG_17_01"
+	baekryoung17RewardExp       = 2740000
 )
 
 // In Search of the White Snake dialogue and notice symbols
@@ -241,6 +256,14 @@ const (
 	baekryoung18SymBagFull      = "SN_TALK_QNO_TQ_BAEKRYEONG_18_05" // no room for the blood bottle
 	baekryoung18SymComplete     = "SN_TALK_QNO_TQ_BAEKRYEONG_18_06" // "Now my friend can live, right?"
 	baekryoung18SymAcceptNotice = "SN_TALK_QNO_TQ_BAEKRYEONG_18_07" // "You received the white snake's blood"
+
+	baekryoung17SymOffer       = "SN_TALK_QNO_TQ_BAEKRYEONG_17_01" // "all that remains is to get the white snake's blood"
+	baekryoung17SymAccept      = "SN_TALK_QNO_TQ_BAEKRYEONG_17_02" // "Use the secret passage to meet Sinmu"
+	baekryoung17SymDeny        = "SN_TALK_QNO_TQ_BAEKRYEONG_17_03"
+	baekryoung17SymNotAchieved = "SN_TALK_QNO_TQ_BAEKRYEONG_17_04" // "You have not gotten the white snake's blood yet"
+	baekryoung17SymBagFull     = "SN_TALK_QNO_TQ_BAEKRYEONG_17_05" // no room (the ring's refusal)
+	baekryoung17SymComplete    = "SN_TALK_QNO_TQ_BAEKRYEONG_17_06" // "You came back safely. Well done."
+	baekryoung17SymAchievedNow = "SN_TALK_QNO_TQ_BAEKRYEONG_17_16" // "You obtained the white snake's blood"
 )
 
 var baekryoungSpecs = []QuestSpec{
@@ -475,5 +498,25 @@ var baekryoungSpecs = []QuestSpec{
 		InventoryFullSymbol: baekryoung18SymBagFull, CompletePromptSymbol: baekryoung18SymComplete,
 		AcceptNoticeSymbol: baekryoung18SymAcceptNotice,
 		RewardExp:          baekryoung18RewardExp, RewardSkillExp: baekryoung18RewardSkillExp,
+	},
+	{
+		// CQNO_TQ_BAEKRYOUNG_17 (its initializer): Moonshadow's
+		// secret passage runs the three-stage hunt - Sinmu, the
+		// Black Snake, the White Snake - in the party instances
+		// it names (definitions 25..27); its one mission is the
+		// White Snake kill. The programme (baekryoung17_layer.go)
+		// runs the stages, hands out the empty bottle on each
+		// passage and fills it at the kill; the report at
+		// Moonshadow pays with the blood held. Its prerequisite
+		// (step 16) stays external until #5986.
+		Codename: baekryoung17QuestCodename, RequiredQuests: []string{baekryoung16QuestCodename},
+		KindByte: 1, Objective: ObjectiveKill, MaxCompletions: 1,
+		KillMonsterCodenames: []string{baekryoung17MonsterCodename}, KillCount: 1,
+		StartNpcCodename: baekryoungNpcMoonshadow, EndNpcCodename: baekryoungNpcMoonshadow,
+		OfferPromptSymbol: baekryoung17SymOffer, AcceptResponseSymbol: baekryoung17SymAccept,
+		DenyResponseSymbol: baekryoung17SymDeny, NotAchievedSymbol: baekryoung17SymNotAchieved,
+		InventoryFullSymbol: baekryoung17SymBagFull, CompletePromptSymbol: baekryoung17SymComplete,
+		AchievedNowSymbol: baekryoung17SymAchievedNow,
+		RewardExp:         baekryoung17RewardExp,
 	},
 }
