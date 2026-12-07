@@ -72,12 +72,10 @@ export const FORTRESS_GATE_PULLEY_CAPABILITY = 0x40000000;
 
 // 0x3887 case 7 (76D28E): a fortress's new tax ratio, [7][u32][i16].
 const FORTRESS_TAX_RATE_SUBTYPE = 0x07;
-
-// Port-only (#3917): the holder guilds' About texts by fortress,
-// [0x13][u8 count]([u32 fortress][str text])*. The v1.150 frame has no
-// such case; a client that predates it returns null and ignores it.
-const FORTRESS_INTRODUCE_SUBTYPE = 0x13;
 const FORTRESS_TAX_RATE_BYTES = 7;
+
+// Port-only 0x13 (#3917): holder About texts; a pre-port client ignores the case.
+const FORTRESS_INTRODUCE_SUBTYPE = 0x13;
 
 /*
 ================
@@ -161,8 +159,7 @@ export interface FortressState {
 		crests?: FortressCrests;
 		captureWait?: number;
 		stoneWait?: number;
-		// The holder guild's About text (v1.696, #3917): carried by the
-		// port-only 0x13 rows, never by the list itself.
+		// The holder guild's About text (v1.696, #3917): the 0x13 rows carry it.
 		introduce?: string;
 	}[];
 	readonly countdownAtMs?: number;
@@ -347,9 +344,7 @@ export function fortressPacket( state: FortressState, frame: WireFrame, now = 0 
 			const id = u32(), name = str(), holder = crests();
 			const captureWait = u8() === 1 ? u32() : 0, stoneWait = u8() === 1 ? u32() : 0;
 			const at = wars.findIndex( r => r.id === id ),
-				// The list carries no About text: a refresh keeps the
-				// 0x13 rows' text for the fortress (client 76C870's list
-				// names holders only; the texts ride their own case).
+				// A refresh keeps the 0x13 rows' text (the list names holders only).
 				held = state.wars.find( r => r.id === id )?.introduce,
 				row = { id, name, flags: 0, crests: holder, captureWait, stoneWait, introduce: held };
 			if ( at < 0 ) wars.push( row );
@@ -364,19 +359,14 @@ export function fortressPacket( state: FortressState, frame: WireFrame, now = 0 
 		};
 	} else if ( subtype === 8 ) {
 		const id = u32(), name = str(), holder = crests();
-		// The old holder's About text ends with it; the conquest's own
-		// 0x13 row names the new holder's.
-		next = {
-			...state,
-			wars: state.wars.map( r => r.id === id ? { ...r, name, crests: holder, introduce: undefined } : r )
-		};
+		// A conquest ends the old holder's About text; its 0x13 row names the new holder's.
+		const wars = state.wars.map( r => r.id === id ? { ...r, name, crests: holder, introduce: undefined } : r );
+		next = { ...state, wars };
 	} else if ( subtype === FORTRESS_INTRODUCE_SUBTYPE ) {
 		const count = u8(), texts = new Map<number, string>();
 		for ( let i = 0; i < count; i++ ) texts.set( u32(), str() );
-		next = {
-			...state,
-			wars: state.wars.map( r => texts.has( r.id ) ? { ...r, introduce: texts.get( r.id ) } : r )
-		};
+		const wars = state.wars.map( r => texts.has( r.id ) ? { ...r, introduce: texts.get( r.id ) } : r );
+		next = { ...state, wars };
 	} else if ( subtype === 0x0a ) {
 		const id = u32();
 		next = {
