@@ -54,6 +54,7 @@ var baekryoungChainContentsRows = []string{
 	"QNO_TQ_BAEKRYOUNG_2\tname\t3\tQNO_TQ_BAEKRYOUNG_3\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_2_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_3\tname\t3\tQNO_TQ_BAEKRYOUNG_4\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_3_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_5\tname\t3\tQNO_TQ_BAEKRYOUNG_6\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_5_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_6\tname\t3\tQNO_TQ_BAEKRYOUNG_7\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_6_01\tSN_CON_QNO_TQ_BAEKRYOUNG_6_02\tSN_CON_QNO_TQ_BAEKRYOUNG_6_03\tSN_CON_QNO_TQ_BAEKRYOUNG_6_04\tSN_CON_QNO_TQ_BAEKRYOUNG_6_05\tSN_CON_QNO_TQ_BAEKRYOUNG_6_06\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_7\tname\t3\tQNO_TQ_BAEKRYOUNG_8\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_7_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_8\tname\t3\tQNO_TQ_BAEKRYOUNG_9\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_8_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_9\tname\t3\tQNO_TQ_BAEKRYOUNG_10\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_9_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
@@ -180,6 +181,7 @@ func TestBaekryoungFillersLoad(t *testing.T) {
 		{baekryoung2QuestCodename, 296, 295},
 		{baekryoung3QuestCodename, 297, 296},
 		{baekryoung5QuestCodename, 299, 298},
+		{baekryoung6QuestCodename, 300, 299},
 		{baekryoung7QuestCodename, 301, 300},
 		{baekryoung8QuestCodename, 302, 301},
 		{baekryoung9QuestCodename, 303, 302},
@@ -220,6 +222,67 @@ func TestBaekryoungFillersLoad(t *testing.T) {
 		eleven.ExchangeItems[1].ItemCodename != baekryoungItemAshGems ||
 		eleven.ExchangeItems[1].Count != baekryoung11AshGemCount {
 		t.Fatal("step 11 is not Mamoje's hand-over")
+	}
+	six, _ := defs.ByCodename(baekryoung6QuestCodename)
+	if six.Objective != ObjectiveParallel || len(six.Objectives) != 6 {
+		t.Fatal("step 6 is not the six courtesan rounds")
+	}
+	for i, mission := range six.Objectives {
+		if mission.Objective != ObjectiveTalk || mission.HandOverNpcCodename == "" ||
+			mission.HandOverSymbol == "" || mission.RepeatSymbol == "" {
+			t.Fatalf("step 6 visit %d %+v", i, mission)
+		}
+	}
+}
+
+/*
+================
+TestBaekryoung6CourtesanRounds
+
+Accept at Sochil behind step 5: the report refuses while visits
+stand; the six courtesans latch in any order on their talks, a
+heard sister answers her repeat line, and the last visit arms
+Sochil's report, which pays the advertised EXP.
+================
+*/
+func TestBaekryoung6CourtesanRounds(t *testing.T) {
+	clientdata.RequireGameData(t)
+	rt, _ := newBaekryoungChainRuntime(t)
+	c := baekryoungChainCharacter(295, 296, 297, 298, 299)
+	if _, err := rt.StartQuest(c, baekryoung6QuestCodename); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rt.AdvanceNpcQuest(c, baekryoung6QuestCodename, baekryoungNpcSochil); err == nil {
+		t.Fatal("the report paid before any visit")
+	}
+	visit := func(npc string) {
+		t.Helper()
+		if _, err := rt.AdvanceNpcQuest(c, handOverToken(baekryoung6QuestCodename), npc); err != nil {
+			t.Fatalf("visit %s: %v", npc, err)
+		}
+	}
+	visit("NPC_CH_KISAENG3")
+	visit("NPC_CH_KISAENG1")
+	for i := range rt.OptionsForNpc(c, "NPC_CH_KISAENG3") {
+		option := rt.OptionsForNpc(c, "NPC_CH_KISAENG3")[i]
+		if option.PromptSymbol == baekryoung6SymAskAgain && option.Informational {
+			goto heard
+		}
+	}
+	t.Fatal("a heard courtesan does not answer her repeat line")
+heard:
+	if _, err := rt.AdvanceNpcQuest(c, baekryoung6QuestCodename, baekryoungNpcSochil); err == nil {
+		t.Fatal("the report paid with four visits standing")
+	}
+	visit("NPC_CH_KISAENG2")
+	visit("NPC_CH_KISAENG4")
+	visit("NPC_CH_KISAENG5")
+	visit("NPC_CH_KISAENG6")
+	if _, err := rt.AdvanceNpcQuest(c, baekryoung6QuestCodename, baekryoungNpcSochil); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.CompletedQuestIds) != 6 || c.CompletedQuestIds[5] != 300 || *c.Experience != baekryoungStepRewardExp {
+		t.Fatalf("completion: quests %v exp %d", c.CompletedQuestIds, *c.Experience)
 	}
 }
 

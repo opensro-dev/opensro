@@ -362,6 +362,15 @@ func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
 						t.Fatal("completed before all parallel objectives")
 					}
 					m := missionDefinition(def, i)
+					if m.Objective == ObjectiveTalk {
+						// A visit latches on its talk at its own NPC (the
+						// hand-over door, without items).
+						if _, err := rt.handOverDelivery(character, def.Codename, m.HandOverNpcCodename); err != nil {
+							t.Fatal(err)
+						}
+						restart()
+						continue
+					}
 					if m.Objective == ObjectiveDelivery {
 						// Acceptance granted every mission's items; each is
 						// handed over at its own NPC (the server's hand-over), through the

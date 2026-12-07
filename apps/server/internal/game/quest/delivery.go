@@ -231,6 +231,24 @@ func rewardNpcMatches(def *Definition, npc string) bool {
 
 /*
 ================
+handOverMissions
+
+The missions an NPC talk latches: each delivery mission of a parallel
+quest, and each visit (a dialogue mission whose talk is the objective).
+================
+*/
+func handOverMissions(def *Definition) []*Definition {
+	var out []*Definition
+	for i := 0; i < missionCount(def); i++ {
+		if m := missionDefinition(def, i); m.Objective == ObjectiveDelivery || m.Objective == ObjectiveTalk {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+/*
+================
 pendingHandOver
 
 The delivery mission npc still has to take, and its node in record: the
@@ -239,7 +257,7 @@ NPC, so at most one matches).
 ================
 */
 func pendingHandOver(record enterworld.ActiveQuestRecord, def *Definition, npc string) (*Definition, int) {
-	for _, m := range deliveryMissions(def) {
+	for _, m := range handOverMissions(def) {
 		if m.HandOverNpcCodename == "" || m.HandOverNpcCodename != npc {
 			continue
 		}
@@ -269,7 +287,22 @@ func handOverRow(c *enterworld.Character, def *Definition, npc string) (*NpcOpti
 	}
 	m, _ := pendingHandOver(c.ActiveQuests[at], def, npc)
 	if m == nil {
+		// A heard visit answers its repeat line at its own NPC.
+		for _, visit := range handOverMissions(def) {
+			if visit.Objective != ObjectiveTalk || visit.HandOverNpcCodename != npc || visit.repeatSymbol == "" {
+				continue
+			}
+			node := missionNodeIndex(c.ActiveQuests[at].Contents, visit.missionIndex+1, visit.ContentsSymbol)
+			if node >= 0 && missionCompletionReached(c.ActiveQuests[at].Contents[node]) {
+				return &NpcOption{Codename: def.Codename, TitleSymbol: def.TitleSymbol,
+					PromptSymbol: visit.repeatSymbol, Informational: true}, true
+			}
+		}
 		return nil, false
+	}
+	if m.Objective == ObjectiveTalk {
+		return &NpcOption{Codename: handOverToken(def.Codename), TitleSymbol: def.TitleSymbol, PromptSymbol: m.HandOverSymbol,
+			Pages: m.HandOverPages, Complete: true}, true
 	}
 	if deliveryMet(c, m) {
 		return &NpcOption{Codename: handOverToken(def.Codename), TitleSymbol: def.TitleSymbol, PromptSymbol: m.HandOverSymbol,
@@ -293,7 +326,7 @@ journal update and the achieved-now banner follow the latch.
 */
 func (rt *Runtime) handOverDelivery(c *enterworld.Character, code, npc string) (OpResult, error) {
 	def, ok := rt.Defs.ByCodename(code)
-	if !ok || !slices.ContainsFunc(deliveryMissions(def), func(m *Definition) bool { return m.HandOverNpcCodename != "" && m.HandOverNpcCodename == npc }) {
+	if !ok || !slices.ContainsFunc(handOverMissions(def), func(m *Definition) bool { return m.HandOverNpcCodename != "" && m.HandOverNpcCodename == npc }) {
 		return OpResult{}, fmt.Errorf("quest %s has no hand-over at %s", code, npc)
 	}
 	if rt.PlanInventory == nil {
@@ -314,7 +347,7 @@ func (rt *Runtime) handOverDelivery(c *enterworld.Character, code, npc string) (
 		if at >= 0 {
 			m, node = pendingHandOver(c.ActiveQuests[at], def, npc)
 		}
-		if m == nil || !deliveryMet(c, m) {
+		if m == nil || m.Objective != ObjectiveTalk && !deliveryMet(c, m) {
 			refusal = fmt.Errorf("quest %s hand-over is not due", code)
 			return false
 		}
