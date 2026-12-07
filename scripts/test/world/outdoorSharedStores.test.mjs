@@ -40,6 +40,7 @@ import {
 	OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH
 } from "../../build/world/outdoorSharedStores.mjs";
 import { OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH } from "../../build/world/constants.mjs";
+import { generatedRoot } from "../../build/world/paths.mjs";
 import { buildGameTree } from "../../lib/gameTree.mjs";
 import { installGameTree, layGameFile } from "./gameFiles.mjs";
 
@@ -580,10 +581,17 @@ test("a record whose reads carry the legacy extracted spelling still reuses", as
 
 test("a rebuild that rewrites a published file the last build read does not count as a foreign change", async () => {
 	const fixture = await makeFixture();
+	// This test's public tree stands under the generated root, as
+	// production's does (CLIENT_PUBLIC_ROOT under GENERATED_ROOT): a
+	// read of a published file keys "generated:", never an absolute
+	// scratch path the key refusal refuses (#5569).
+	await mkdir( generatedRoot, { recursive: true } );
+	const publicRoot = await mkdtemp( path.join( generatedRoot, "sro-outdoor-public-" ) );
 	try {
+		fixture.options.publicRoot = publicRoot;
 		// The builder reads one of its own published files and rewrites
 		// it, as the resource builder reads the textures it publishes.
-		const ownOutput = path.join( fixture.publicRoot, "assets", "world", "outdoor", "own-output.txt" );
+		const ownOutput = path.join( publicRoot, "assets", "world", "outdoor", "own-output.txt" );
 		const build = fixture.options.buildObjectResources;
 		fixture.options.buildObjectResources = async ( options ) => {
 			await mkdir( path.dirname( ownOutput ), { recursive: true } );
@@ -596,6 +604,7 @@ test("a rebuild that rewrites a published file the last build read does not coun
 		await buildOutdoorSharedObjectResources( fixture.options );
 		assert.equal( fixture.calls.count, 2 );
 	} finally {
+		await rm( publicRoot, { recursive: true, force: true } );
 		await cleanup( fixture );
 	}
 });
