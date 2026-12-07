@@ -300,6 +300,7 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 	clone.GuildID = stagedChild(source.GuildID, previousChild.GuildID, clonePointer)
 	clone.ExperiencePercent = stagedChild(source.ExperiencePercent, previousChild.ExperiencePercent, clonePointer)
 	clone.FigureIndex = stagedChild(source.FigureIndex, previousChild.FigureIndex, clonePointer)
+	clone.MacroGearRefs = stagedChild(source.MacroGearRefs, previousChild.MacroGearRefs, clonePointer)
 
 	switch rows {
 	case rowsAll:

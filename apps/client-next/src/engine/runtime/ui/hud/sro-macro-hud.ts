@@ -24,6 +24,7 @@ still layout-derived hypotheses (research note sro-macro.md): 0, 2, 4, 5,
 */
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
+import { equipmentSocket } from "@/engine/foundation/gameplay/item-activation";
 import {
 	MACRO_HUNT,
 	MACRO_POTION,
@@ -31,23 +32,26 @@ import {
 	macroAvailable,
 	type MacroGearKind,
 	type MacroKind,
-	macroGearBagSlot,
+	macroGearRef,
 	macroOn,
 	type MacroSettings,
 	MACRO_POTION_SLOTS,
 	MACRO_SKILLS_PER_LIST,
 	type MacroSkill,
+	type MacroSkillPage,
+	MACRO_GEAR_SLOT_MAX,
+	MACRO_GEAR_SLOT_MIN,
 	potionRowOn,
 	potionSlot,
 	withHuntByte,
-	withMacroGearSlot,
+	withMacroGearRef,
 	withPotionRowItem,
 	withPotionRowOn,
 	withPotionRowPercent
 } from "@/engine/foundation/gameplay/sro-macro";
 import { macroPotionAdmits, scrubMacroPotion } from "@/engine/foundation/gameplay/sro-macro-potion";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
-import { macroGearAdmits, scrubMacroGear } from "@/engine/foundation/gameplay/sro-macro-skill";
+import { macroGearAdmits, macroGearItem, migrateMacroGear } from "@/engine/foundation/gameplay/sro-macro-skill";
 import type { UiRect } from "@/engine/contracts/ui";
 
 export const MACRO_ID = "sro-macro:";
@@ -84,7 +88,6 @@ export type MacroWindow = "none" | "menu" | "options";
 export type MacroPotionPage = "character" | "pet";
 // Attack / Buff sub-tabs of CNIFMacroAutoSkillWnd (Party Buffs is not
 // on the v1.150 / our wire skill section).
-export type MacroSkillPage = "attack" | "buff";
 
 /*
 ================
@@ -522,7 +525,7 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 				if ( kind !== MACRO_POTION && kind !== MACRO_SKILL && kind !== MACRO_HUNT ) return [];
 				if ( window !== "options" ) {
 					draft = scrubMacroSkillLists(
-						scrubMacroGear( scrubMacroPotion( live, inventory ), inventory ),
+						migrateMacroGear( scrubMacroPotion( live, inventory ), inventory ),
 						skillIndex
 					);
 				}
@@ -533,7 +536,7 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 			if ( verb === "save" ) {
 				const saved = draft ?
 					scrubMacroSkillLists(
-						scrubMacroGear( scrubMacroPotion( draft, inventory ), inventory ),
+						scrubMacroPotion( draft, inventory ),
 						skillIndex
 					) :
 					null;
@@ -576,10 +579,7 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 			} else if ( verb === "item" ) {
 				editDraft( settings => ({ ...settings, potion: withPotionRowItem( settings.potion, slot, 0 ) }) );
 			} else if ( verb === "gear" && (first === "weapon" || first === "shield") ) {
-				editDraft( settings => ({
-					...settings,
-					skillFlags: withMacroGearSlot( settings.skillFlags, first, 0 )
-				}) );
+				this.clearGear( id );
 			} else if ( verb === "hunt-group" ) {
 				const group = MACRO_HUNT_GROUPS.find( g => g.byte === slot );
 				if ( group ) {
@@ -674,23 +674,20 @@ macroPotionAdmits.
 ================
 bindGear
 
-A bag item dropped on Weapon or Shield (sro-macro:gear:<kind>) stores the
-absolute bag slot (0x17b37de / 0x17b37df). Only bag slots in 0x0d..0x6f
-with the matching CIFEquipment socket bind; other classes return false.
+ An item dropped on Weapon or Shield (sro-macro:gear:<kind>) binds its
+ RefItem to the current skill page. The matching worn socket also binds.
 ================
 		*/
 		bindGear(
 			id: string,
-			item: { readonly slot: number; readonly typeFlags: number; }
+			item: { readonly slot: number; readonly typeFlags: number; readonly refObjId: number; }
 		): boolean {
 			const kind = gearKindOf( id );
 			if ( window !== "options" || tab !== MACRO_SKILL || !kind ) return false;
-			if ( item.slot < 0x0d || item.slot >= 0x70 ) return false;
 			if ( !macroGearAdmits( kind, item.typeFlags ) ) return false;
-			editDraft( settings => ({
-				...settings,
-				skillFlags: withMacroGearSlot( settings.skillFlags, kind, item.slot )
-			}) );
+			if ( !item.refObjId || item.slot >= MACRO_GEAR_SLOT_MAX ) return false;
+			if ( item.slot < MACRO_GEAR_SLOT_MIN && item.slot !== equipmentSocket( item.typeFlags ) ) return false;
+			editDraft( settings => withMacroGearRef( settings, skillPage, kind, item.refObjId ) );
 			return true;
 		},
 		/*
@@ -729,15 +726,18 @@ The draft's RefItem ID on a potion row's item control, or 0.
 		},
 		/*
 ================
-gearBagSlot
+gearItem
 
-The draft's absolute bag slot on Weapon or Shield, or 0.
+The inventory item shown for this page's Weapon or Shield binding.
 ================
 		*/
-		gearBagSlot( id: string ): number {
+		gearItem<T extends { readonly slot: number; readonly refObjId: number; readonly typeFlags: number; }>(
+			id: string,
+			inventory: readonly T[]
+		): T | undefined {
 			const kind = gearKindOf( id );
-			if ( !kind || !draft ) return 0;
-			return macroGearBagSlot( draft.skillFlags, kind );
+			if ( !kind || !draft ) return undefined;
+			return macroGearItem( draft, skillPage, kind, inventory );
 		},
 		/*
 ================
@@ -763,12 +763,9 @@ Drag-out of a bound Weapon / Shield slot. True when the bind cleared.
 		*/
 		clearGear( id: string ): boolean {
 			const kind = gearKindOf( id );
-			if ( !kind || !draft ) return false;
-			if ( !macroGearBagSlot( draft.skillFlags, kind ) ) return false;
-			editDraft( settings => ({
-				...settings,
-				skillFlags: withMacroGearSlot( settings.skillFlags, kind, 0 )
-			}) );
+			if ( !kind || !draft || !this.isGearItemSlot( id ) ) return false;
+			if ( !macroGearRef( draft, skillPage, kind ) ) return false;
+			editDraft( settings => withMacroGearRef( settings, skillPage, kind, 0 ) );
 			return true;
 		},
 		/*

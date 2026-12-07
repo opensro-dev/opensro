@@ -25,12 +25,13 @@ import {
 	macroAvailable,
 	type MacroGearKind,
 	type MacroKind,
-	macroGearBagSlot,
 	macroOn,
 	type MacroSettings,
+	type MacroSkillPage,
 	potionRowOn,
 	potionSlot
 } from "@/engine/foundation/gameplay/sro-macro";
+import { macroGearItem } from "@/engine/foundation/gameplay/sro-macro-skill";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import {
 	MACRO_HUNT_CHECKS,
@@ -42,8 +43,7 @@ import {
 	macroSkillBound,
 	macroSkillFitsPage,
 	type MacroHudState,
-	type MacroPotionRow,
-	type MacroSkillPage
+	type MacroPotionRow
 } from "./sro-macro-hud";
 
 const IFCOMMON = "Media/interface/ifcommon/";
@@ -199,6 +199,8 @@ export interface MacroWindowView {
 	// Bag (and worn) items for the Weapon / Shield slot icons.
 	readonly inventory: readonly {
 		readonly slot: number;
+		readonly refObjId: number;
+		readonly typeFlags: number;
 		readonly icon?: string;
 		readonly name?: string;
 	}[];
@@ -362,11 +364,9 @@ function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 		gearSlot(
 			kind: MacroGearKind,
 			r: UiRect,
-			bagSlot: number,
-			inventory: MacroWindowView["inventory"],
+			held: MacroWindowView["inventory"][number] | undefined,
 			iconPath: MacroWindowView["iconPath"]
 		) {
-			const held = bagSlot ? inventory.find( row => row.slot === bagSlot ) : undefined;
 			const icon = held ? iconPath( held.icon ) ?? undefined : undefined;
 			const [x, y, w, h] = r;
 			paint.rect( frame, { r, color: SLOT_WELL } );
@@ -521,7 +521,8 @@ function drawOptions( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWind
 	const [px, py] = paint.windowOrigin( frame, {
 		name: "SroMacroOptions",
 		initial: [
-			Math.max( 0, (frame.w - width) / 2 ),
+			// Leave the inventory and worn equipment reachable on the right.
+			0,
 			Math.max( 0, (frame.h - height) / 3 ),
 			width,
 			height
@@ -757,8 +758,7 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 		pen.gearSlot(
 			kind,
 			[ gx, gridTop, GEAR_SLOT, GEAR_SLOT ],
-			macroGearBagSlot( draft.skillFlags, kind ),
-			view.inventory,
+			macroGearItem( draft, page, kind, view.inventory ),
 			view.iconPath
 		);
 		pen.text(

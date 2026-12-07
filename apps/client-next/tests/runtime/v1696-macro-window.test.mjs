@@ -56,6 +56,7 @@ function control( out, id ) {
 }
 
 const { defaultMacroSettings, potionSlot } = await import( "../../src/engine/foundation/gameplay/sro-macro.ts" );
+const { topmostControlAt } = await import( "../../src/engine/foundation/ui/hit-test.ts" );
 
 /*
 ================
@@ -72,6 +73,62 @@ test("off: the original menu draws without requesting later layouts", t => {
 	const out = step( o => o.controls.some( c => c.id === "sro-macro:options:0" ) );
 	control( out, "sro-macro:switch:0" );
 	assert.ok( !f.requested.some( p => /res-ui-v1696\/macro_.*\.json/.test( p ) ) );
+});
+
+test("dragging worn and bag gear into Auto-Skills keeps the two pages independent", t => {
+	const crossbow = {
+		slot: 6,
+		refObjId: 11233,
+		typeFlags: 0x632c,
+		name: "Crossbow",
+		quantity: 1,
+		plus: 0,
+		durability: 100,
+		variance: "0",
+		magic: []
+	};
+	const harp = { ...crossbow, slot: 22, refObjId: 10991, typeFlags: 0x732c, name: "Harp" };
+	const bolts = { ...crossbow, slot: 7, refObjId: 22587, typeFlags: 0x126c, name: "Bolts", quantity: 100 };
+	const { f, step, sent } = open( t, false, f => {
+		macro( f );
+		Object.assign( f.state.gameplay, {
+			inventory: [ crossbow, harp, bolts ],
+			equipmentSlotCount: 13,
+			inventorySlotCount: 45
+		} );
+	} );
+	const activate = id => f.ui.event( { kind: "activate", id } );
+	const weapon = "sro-macro:gear:weapon", shield = "sro-macro:gear:shield";
+	f.ui.event( { kind: "key", code: "KeyI" } );
+	activate( "sro-macro-icon" );
+	step();
+	activate( "sro-macro:options:1" );
+	step();
+
+	const drop = ( item, id, accepted = true ) => {
+		const out = step(), source = control( out, "slot:" + item.slot );
+		const destination = control( out, id ).rect;
+		const [x, y, width, height] = source.rect;
+		assert.equal( source.draggable, true );
+		assert.equal( topmostControlAt( out.controls, x + width / 2, y + height / 2 )?.id, source.id );
+		f.ui.event( { kind: "drag", id: source.id, dx: 16, dy: 16 } );
+		f.ui.event( { kind: "drag-end", id: source.id, x: destination[0] + 8, y: destination[1] + 8 } );
+		assert.equal( control( step(), id ).label === item.name, accepted );
+	};
+
+	activate( "sro-macro:skill-page:buff" );
+	drop( harp, weapon );
+	activate( "sro-macro:skill-page:attack" );
+	assert.notEqual( control( step(), weapon ).label, harp.name );
+	drop( crossbow, weapon );
+	drop( bolts, shield, false );
+	activate( "sro-macro:skill-page:buff" );
+	assert.equal( control( step(), weapon ).label, harp.name );
+	assert.notEqual( control( step(), shield ).label, bolts.name );
+	activate( "sro-macro:save" );
+	const saved = sent.find( message => message.command?.kind === "macro-save" && message.command.macro === 1 );
+	assert.deepEqual( saved?.command.settings.gearRefs, [ crossbow.refObjId, 0, harp.refObjId, 0 ] );
+	assert.ok( !sent.some( message => message.command?.kind === "inventory-move" ) );
 });
 
 test("on: menu offsets, option pages and draft actions", t => {

@@ -16,7 +16,8 @@ caller places each page's top-left on the shell's control 95.
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import { comboBoxChrome } from "@/engine/foundation/ui/combo-box";
-import { macroGearBagSlot, type MacroGearKind, type MacroSettings } from "@/engine/foundation/gameplay/sro-macro";
+import type { MacroGearKind, MacroSettings } from "@/engine/foundation/gameplay/sro-macro";
+import { macroGearItem } from "@/engine/foundation/gameplay/sro-macro-skill";
 import {
 	MACRO_HUNT_CHECKS,
 	MACRO_HUNT_GROUPS,
@@ -272,13 +273,11 @@ function useCell(
 ================
 gearSlot
 
-Weapon / Shield: the draft's absolute bag slot (skillFlags tags 3 / 4),
-its icon, and the v1.150 drag-and-drop id.
+Weapon / Shield: the current page's bound item and drag-and-drop id.
 ================
 */
 function gearSlot( view: MacroView, draft: MacroSettings, key: string, kind: MacroGearKind ) {
-	const bagSlot = macroGearBagSlot( draft.skillFlags, kind );
-	const held = bagSlot ? view.input.inventory.find( row => row.slot === bagSlot ) : undefined;
+	const held = macroGearItem( draft, view.input.hud.skillPage, kind, view.input.inventory );
 	const word = kind === "weapon" ? "Weapon" : "Shield";
 	const r = placedRect( view, key );
 	const path = held ? resolveIcon( view, held.icon ) : null;

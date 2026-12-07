@@ -72,9 +72,15 @@ export const MACRO_GEAR_SLOT_MAX = 0x70;
 export const MACRO_SKILLS_PER_LIST = 32;
 
 export type MacroGearKind = "weapon" | "shield";
+export type MacroSkillPage = "attack" | "buff";
+export type MacroGearRefs = readonly [number, number, number, number];
 
 const POTION_VERSION = 3;
 const SKILL_VERSION = 2;
+// Port-only, custom: the save version that accepts independent gear records.
+const SKILL_GEAR_VERSION = 3;
+const SKILL_GEAR_TAGS = [ 6, 7, 8, 9 ] as const;
+const EMPTY_GEAR_REFS = [ 0, 0, 0, 0 ] as const;
 const HUNT_VERSION = 2;
 const SKILL_RECORD_BYTES = 5;
 const EMPTY_LIST_BYTES = 1;
@@ -96,6 +102,7 @@ export interface MacroSettings {
 	readonly potion: readonly number[];
 	readonly hunt: readonly number[];
 	readonly skillFlags: readonly number[];
+	readonly gearRefs: MacroGearRefs;
 	readonly attack: readonly MacroSkill[];
 	readonly buff: readonly MacroSkill[];
 }
@@ -148,9 +155,45 @@ export function defaultMacroSettings(): MacroSettings {
 		potion: new Array<number>( MACRO_POTION_BYTES ).fill( 0 ),
 		hunt: defaultHuntBlock(),
 		skillFlags: new Array<number>( MACRO_SKILL_FLAGS ).fill( 0 ),
+		gearRefs: EMPTY_GEAR_REFS,
 		attack: [],
 		buff: []
 	};
+}
+
+/*
+================
+macroGearRefIndex
+================
+*/
+function macroGearRefIndex( page: MacroSkillPage, kind: MacroGearKind ): number {
+	const first = page === "attack" ? 0 : 2;
+	return first + (kind === "weapon" ? 0 : 1);
+}
+
+/*
+================
+macroGearRef
+================
+*/
+export function macroGearRef( settings: MacroSettings, page: MacroSkillPage, kind: MacroGearKind ): number {
+	return settings.gearRefs[macroGearRefIndex( page, kind )]!;
+}
+
+/*
+================
+withMacroGearRef
+================
+*/
+export function withMacroGearRef(
+	settings: MacroSettings,
+	page: MacroSkillPage,
+	kind: MacroGearKind,
+	ref: number
+): MacroSettings {
+	const gearRefs: [number, number, number, number] = [ ...settings.gearRefs ];
+	gearRefs[macroGearRefIndex( page, kind )] = ref;
+	return { ...settings, gearRefs };
 }
 
 /*
@@ -430,7 +473,7 @@ export function decodeMacroConfig( payload: Uint8Array, current: MacroSettings )
 	}
 	if ( mode !== CONFIG_FULL ) throw new Error( "Invalid SRO Macro config mode" );
 	const defaults = defaultMacroSettings();
-	let next: MacroSettings = { ...defaults, available: reader.u8() };
+	let next: MacroSettings = { ...defaults, available: reader.u8(), gearRefs: current.gearRefs };
 	const sections = reader.u8();
 	for ( let i = 0; i < sections; i++ ) {
 		const kind = reader.u8();
@@ -441,7 +484,8 @@ export function decodeMacroConfig( payload: Uint8Array, current: MacroSettings )
 			const skillFlags = [ reader.u8(), reader.u8() ];
 			const attack = readSkillList( reader );
 			skillFlags.push( reader.u8(), reader.u8() );
-			next = { ...next, skillOn: on, skillFlags, attack, buff: readSkillList( reader ) };
+			const buff = readSkillList( reader );
+			next = { ...next, skillOn: on, skillFlags, attack, buff };
 			continue;
 		}
 		const length = reader.u16();
@@ -458,6 +502,21 @@ export function decodeMacroConfig( payload: Uint8Array, current: MacroSettings )
 	}
 	if ( !reader.done() ) throw new Error( "Invalid SRO Macro config" );
 	return next;
+}
+
+/*
+================
+decodeMacroGearConfig
+
+The port-only gear replay precedes the legacy settings frame at entry,
+so any automatic skill-rank repair already sees the full saved loadout.
+================
+*/
+export function decodeMacroGearConfig( payload: Uint8Array ): MacroGearRefs {
+	const reader = createReader( payload );
+	const refs: MacroGearRefs = [ reader.u32(), reader.u32(), reader.u32(), reader.u32() ];
+	if ( !reader.done() ) throw new Error( "Invalid SRO Macro gear config" );
+	return refs;
 }
 
 /*
@@ -556,8 +615,15 @@ export function encodeMacroSave( kind: MacroKind, next: MacroSettings, current: 
 		if ( wanted.length > MACRO_SKILLS_PER_LIST ) throw new Error( "Invalid SRO Macro skill list" );
 		if ( !sameSkills( wanted, held ) ) body.push( tag, ...skillListBytes( wanted ) );
 	} );
+	let version = SKILL_VERSION;
+	SKILL_GEAR_TAGS.forEach( ( tag, i ) => {
+		const ref = next.gearRefs[i]!;
+		if ( ref === current.gearRefs[i] ) return;
+		version = SKILL_GEAR_VERSION;
+		body.push( tag, ref & 0xff, ref >>> 8 & 0xff, ref >>> 16 & 0xff, ref >>> 24 );
+	} );
 	if ( body.length === 0 ) return null;
-	return Uint8Array.from( [ ...head, SKILL_VERSION, 0, ...body ] );
+	return Uint8Array.from( [ ...head, version, 0, ...body ] );
 }
 
 /*
@@ -572,7 +638,8 @@ a save.
 export function commitMacroSave( live: MacroSettings, kind: MacroKind, pending: MacroSettings ): MacroSettings {
 	if ( kind === MACRO_POTION ) return { ...live, potion: pending.potion };
 	if ( kind === MACRO_HUNT ) return { ...live, hunt: pending.hunt };
-	return { ...live, skillFlags: pending.skillFlags, attack: pending.attack, buff: pending.buff };
+	const { skillFlags, gearRefs, attack, buff } = pending;
+	return { ...live, skillFlags, gearRefs, attack, buff };
 }
 
 // A learned skill's place in its skilldata group: the rank chain one

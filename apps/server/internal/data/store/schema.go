@@ -298,7 +298,8 @@ func isVersionMismatch(err error) bool {
 // .Character SealPity, port-only, SRO_SEAL_PITY, #1690); every saved
 // record survives unchanged. The field sits at the top of its own
 // record, so the step is additive.
-const CurrentVersion = 80
+// Version 81 adds the optional top-level independent macro gear bindings.
+const CurrentVersion = 81
 
 /*
 ================
@@ -402,7 +403,8 @@ var storeSteps = map[int]storeStep{
 	75: {true, "optional fortress createdDungeonCount and createdDungeonStampMs (Cave of Discipline, #5726)", 20, 20},
 	78: {false, "removes the per-character Nasrun token balance and daily count (#5860 fold into Activity Honor); older binaries must not reopen a store whose balances were dropped, so 76 and 77 are skipped", 20, 20},
 	79: {true, "optional fortress introduction (port-only, SRO_FORT_INTRODUCTION, #5341)", 20, 20},
-	80: {true, "optional seal pity luck-debt counters (port-only, SRO_SEAL_PITY, #1690)", 5, 20},
+	80: {true, "optional seal pity luck-debt counters (port-only, SRO_SEAL_PITY, #1690)", 20, 20},
+	81: {true, "optional macroGearRefs for independent Auto-Skills loadouts", 5, 20},
 }
 
 /*

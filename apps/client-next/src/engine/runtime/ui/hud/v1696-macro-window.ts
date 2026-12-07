@@ -300,7 +300,8 @@ function drawOptions(
 	const page = pageName ? input.windows.window( pageName ) : null;
 	if ( pageName && !page ) return false;
 	const admission = paint.beginWindow( frame );
-	const rect = input.windows.place( frame, "v1696-macro-options", shell.layout );
+	// Keep the gear source slots in the inventory visible while editing the options.
+	const rect = input.windows.place( frame, "v1696-macro-options", shell.layout, "left" );
 	const view: MacroView = { frame, input, window: shell, rect };
 	configureShell( view );
 	const pageRect: UiRect = [

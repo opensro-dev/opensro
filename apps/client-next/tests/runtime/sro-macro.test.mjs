@@ -172,6 +172,29 @@ test("the lane is silent until the server replays its settings", () => {
 	assert.equal( lane.receive( { opcode: 0x3fc1, payload: new Uint8Array( 0 ) } ), false );
 });
 
+test("the gear replay survives the native settings frame and saves only the changed binding", () => {
+	const lane = createSroMacro();
+	const gear = {
+		opcode: 0x3fdf,
+		payload: Uint8Array.of( 0xe1, 0x2b, 0, 0, 0x3b, 0x58, 0, 0, 0xef, 0x2a, 0, 0, 0, 0, 0, 0 )
+	};
+	assert.equal( lane.receive( gear ), true );
+	assert.equal( lane.view(), undefined );
+	lane.receive( replay() );
+	const base = viewOf( lane );
+	assert.deepEqual( base.gearRefs, [ 11233, 22587, 10991, 0 ] );
+	const draft = codec.withMacroGearRef( base, "buff", "weapon", 0 );
+	assert.deepEqual(
+		lane.saveFrame( MACRO_SKILL, draft ),
+		{ opcode: OP_MACRO_REQUEST, payload: Uint8Array.of( 1, MACRO_SKILL, 3, 0, 8, 0, 0, 0, 0 ) }
+	);
+	lane.receive( answer( 1, MACRO_SKILL, 1, 0 ) );
+	assert.deepEqual( viewOf( lane ).gearRefs, [ 11233, 22587, 0, 0 ] );
+	lane.clear();
+	lane.receive( replay() );
+	assert.deepEqual( viewOf( lane ).gearRefs, [ 0, 0, 0, 0 ] );
+});
+
 test("a switch is live only once the server answers it", () => {
 	const lane = createSroMacro();
 	assert.equal( lane.receive( replay() ), true );

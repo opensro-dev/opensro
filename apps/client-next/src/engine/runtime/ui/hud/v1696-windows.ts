@@ -27,7 +27,7 @@ export interface V1696Windows {
 	enabled(): boolean;
 	layout( name: string ): ResLayout | null;
 	window( name: string ): ResLayoutWindow | null;
-	place( frame: UiFrame, id: string, layout: ResLayout ): UiRect;
+	place( frame: UiFrame, id: string, layout: ResLayout, align?: "center" | "left" ): UiRect;
 	skinChanged(): boolean;
 }
 
@@ -80,10 +80,10 @@ export function createV1696Windows( deps: {
 	place
 	================
 	*/
-	function place( frame: UiFrame, id: string, source: ResLayout ): UiRect {
+	function place( frame: UiFrame, id: string, source: ResLayout, align: "center" | "left" = "center" ): UiRect {
 		const width = source.root.rect[2], height = source.root.rect[3];
 		const initial: UiRect = [
-			Math.max( 0, Math.floor( (frame.w - width) / 2 ) ),
+			align === "left" ? 0 : Math.max( 0, Math.floor( (frame.w - width) / 2 ) ),
 			Math.max( 0, Math.floor( (frame.h - height) / 2 ) ),
 			width,
 			height

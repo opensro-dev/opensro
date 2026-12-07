@@ -48,7 +48,7 @@ TestSwitchStoresStateAndEchoesIt
 ================
 */
 func TestSwitchStoresStateAndEchoesIt(t *testing.T) {
-	got := Apply(domain.MacroSettings{}, []byte{actionSwitch, KindHunt, 1})
+	got := Apply(Settings{}, []byte{actionSwitch, KindHunt, 1})
 	if !got.Changed || !got.Settings.HuntOn || got.Settings.PotionOn || got.Settings.SkillOn {
 		t.Fatalf("switch hunt on: %+v", got)
 	}
@@ -79,12 +79,12 @@ func TestRefusedRequestsAnswerTheFailureWord(t *testing.T) {
 		{"wrong hunt version", savePayload(KindHunt, 9, make([]byte, domain.MacroHuntBytes)), []byte{actionSave, KindHunt, 2, 0}},
 	}
 	for _, c := range cases {
-		got := Apply(current, c.payload)
-		if got.Changed || got.Settings != current || !bytes.Equal(got.Payload, c.want) {
+		got := Apply(Settings{MacroSettings: current}, c.payload)
+		if got.Changed || got.Settings.MacroSettings != current || !bytes.Equal(got.Payload, c.want) {
 			t.Errorf("%s: %+v, want answer % x and no change", c.name, got, c.want)
 		}
 	}
-	if got := Apply(current, []byte{actionSave}); got.Payload != nil || got.Changed {
+	if got := Apply(Settings{MacroSettings: current}, []byte{actionSave}); got.Payload != nil || got.Changed {
 		t.Errorf("a request without a kind has no conversation: %+v", got)
 	}
 }
@@ -97,7 +97,7 @@ TestPotionAndHuntSavesReplayAtEntry
 func TestPotionAndHuntSavesReplayAtEntry(t *testing.T) {
 	potion := bytes.Repeat([]byte{0x11}, domain.MacroPotionBytes)
 	hunt := []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
-	s := Apply(domain.MacroSettings{}, savePayload(KindPotion, potionVersion, potion)).Settings
+	s := Apply(Settings{}, savePayload(KindPotion, potionVersion, potion)).Settings
 	s = Apply(s, savePayload(KindHunt, huntVersion, hunt)).Settings
 	s = Apply(s, []byte{actionSwitch, KindPotion, 1}).Settings
 
@@ -106,7 +106,7 @@ func TestPotionAndHuntSavesReplayAtEntry(t *testing.T) {
 	want = append(want, KindSkill, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0)
 	want = append(want, KindHunt, 0, 2, 0, domain.MacroHuntBytes, 0)
 	want = append(want, hunt...)
-	if got := ConfigPayload(s); !bytes.Equal(got, want) {
+	if got := ConfigPayload(s.MacroSettings); !bytes.Equal(got, want) {
 		t.Fatalf("config\n got % x\nwant % x", got, want)
 	}
 }
@@ -139,7 +139,7 @@ func TestSkillSaveMergesOnlyTheSentRecords(t *testing.T) {
 		0, 1, // tag 0
 		2, 10, 0, 0, 0x21, 0x00, 0x00, 0x00, 1, 0x22, 0x00, 0x00, 0x00, // tag 2: two attack skills
 		4, 1} // tag 4
-	s := Apply(domain.MacroSettings{}, first)
+	s := Apply(Settings{}, first)
 	if !s.Changed || s.Settings.SkillFlags != [4]byte{1, 0, 0, 1} || s.Settings.SkillLists[0].Count != 2 {
 		t.Fatalf("first save: %+v", s.Settings)
 	}
@@ -157,7 +157,7 @@ func TestSkillSaveMergesOnlyTheSentRecords(t *testing.T) {
 	want := []byte{configFull, availableAll, kindCount, KindPotion, 0, 0, 0, 0, 0,
 		KindSkill, 0, 2, 0, 1, 0, 1, 0, 0, 0, 1, 5, 0, 1, 0x40, 0, 0, 0,
 		KindHunt, 0, 0, 0, 0, 0}
-	if config := ConfigPayload(got); !bytes.Equal(config, want) {
+	if config := ConfigPayload(got.MacroSettings); !bytes.Equal(config, want) {
 		t.Fatalf("config\n got % x\nwant % x", config, want)
 	}
 }
@@ -179,7 +179,7 @@ func TestSkillSaveRefusesBrokenRecords(t *testing.T) {
 		"empty marker set":  {actionSave, KindSkill, 2, 0, 2, 1, 0, 7},
 		"list over the cap": over,
 	} {
-		got := Apply(domain.MacroSettings{SkillOn: true}, payload)
+		got := Apply(Settings{MacroSettings: domain.MacroSettings{SkillOn: true}}, payload)
 		if got.Changed || !bytes.Equal(got.Payload, []byte{actionSave, KindSkill, 2, 0}) {
 			t.Errorf("%s: %+v", name, got)
 		}

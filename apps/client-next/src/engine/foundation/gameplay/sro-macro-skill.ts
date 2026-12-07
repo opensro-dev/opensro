@@ -37,8 +37,14 @@ import {
 	MACRO_GEAR_SLOT_MIN,
 	MACRO_SKILL_FLAG_SHIELD,
 	MACRO_SKILL_FLAG_WEAPON,
+	macroGearBagSlot,
+	macroGearRef,
 	type MacroGearKind,
-	type MacroSkill
+	type MacroSettings,
+	type MacroSkill,
+	type MacroSkillPage,
+	withMacroGearRef,
+	withMacroGearSlot
 } from "./sro-macro";
 
 // 00686bc0 / 00687520 arm rule 2 for at least 0x1f4 ms after a cast.
@@ -53,6 +59,22 @@ export const MACRO_SKILL_QUEUE_HOLD_MS = 8000;
 
 const WEAPON_SOCKET = 6;
 const SHIELD_SOCKET = 7;
+const GEAR_KINDS = [ "weapon", "shield" ] as const;
+
+type GearItem = { readonly slot: number; readonly typeFlags: number; readonly refObjId: number; };
+type GearMove = Extract<GameplayCommand, { kind: "inventory-move"; }>;
+
+/*
+================
+macroTwoHanded
+
+Weapon families that cannot coexist with an equipment shield.
+================
+*/
+function macroTwoHanded( item: GearItem ): boolean {
+	// The v1.150 itemdata twoHanded column is constant within each of these TID4 families.
+	return [ 4, 5, 6, 8, 9, 11, 12, 13, 14, 16 ].includes( item.typeFlags >>> 11 & 0x1f );
+}
 
 /*
 ================
@@ -144,7 +166,135 @@ drop uses.
 export function macroGearAdmits( kind: MacroGearKind, typeFlags: number ): boolean {
 	const socket = equipmentSocket( typeFlags );
 	if ( kind === "weapon" ) return socket === WEAPON_SOCKET;
-	return socket === SHIELD_SOCKET;
+	// Ammo also routes to socket 7, but it belongs to the weapon's server-side pair.
+	return socket === SHIELD_SOCKET && (typeFlags & 0x7fe) === 0x22c;
+}
+
+/*
+================
+macroGearItem
+
+Resolve a binding wherever the item is now. Prefer an already satisfied
+socket; otherwise, ambiguous bag copies are not swapped.
+================
+*/
+export function macroGearItem<T extends GearItem>(
+	settings: MacroSettings,
+	page: MacroSkillPage,
+	kind: MacroGearKind,
+	inventory: readonly T[]
+): T | undefined {
+	const ref = macroGearRef( settings, page, kind );
+	if ( !ref ) return undefined;
+	const socket = kind === "weapon" ? WEAPON_SOCKET : SHIELD_SOCKET;
+	const matches = inventory.filter( item =>
+		item.refObjId === ref && macroGearAdmits( kind, item.typeFlags ) &&
+		(item.slot === socket || (item.slot >= MACRO_GEAR_SLOT_MIN && item.slot < MACRO_GEAR_SLOT_MAX))
+	);
+	return matches.find( item => item.slot === socket ) ?? (matches.length === 1 ? matches[0] : undefined);
+}
+
+/*
+================
+migrateMacroGear
+
+The old shared slots were the attack fields. On the next save, keep the
+items currently bound there as attack refs and leave the buff loadout free.
+================
+*/
+export function migrateMacroGear( settings: MacroSettings, inventory: readonly GearItem[] ): MacroSettings {
+	let next = settings;
+	for ( const kind of GEAR_KINDS ) {
+		const slot = macroGearBagSlot( settings.skillFlags, kind );
+		if ( !slot ) continue;
+		const item = inventory.find( row => row.slot === slot && macroGearAdmits( kind, row.typeFlags ) );
+		if ( item && !macroGearRef( settings, "attack", kind ) ) {
+			next = withMacroGearRef( next, "attack", kind, item.refObjId );
+		}
+		next = { ...next, skillFlags: withMacroGearSlot( next.skillFlags, kind, 0 ) };
+	}
+	return next;
+}
+
+/*
+================
+macroSkillLoadout
+
+Plan both sockets together, in weapon-first order. Null means a configured
+item is missing; an empty plan means the current page is already equipped.
+The worker sends one move and plans again from the server's actual result,
+which can include companion moves (stowing a shield, loading ammunition).
+================
+*/
+export function macroSkillLoadout(
+	settings: MacroSettings,
+	page: MacroSkillPage,
+	inventory: readonly GearItem[]
+): GearMove[] | null {
+	const moves: GearMove[] = [];
+	const weapon = macroGearRef( settings, page, "weapon" ) ?
+		macroGearItem( settings, page, "weapon", inventory ) :
+		inventory.find( item => item.slot === WEAPON_SOCKET );
+	for ( const kind of GEAR_KINDS ) {
+		if ( !macroGearRef( settings, page, kind ) ) continue;
+		// A two-handed main weapon wins over an incompatible shield. The server
+		// would otherwise stow it just after restoration and repeat the cycle.
+		if ( kind === "shield" && weapon && macroTwoHanded( weapon ) ) continue;
+		const item = macroGearItem( settings, page, kind, inventory );
+		if ( !item ) {
+			// A missing optional offhand must not strand the primary weapon.
+			if ( kind === "shield" && weapon ) continue;
+			return null;
+		}
+		const destination = kind === "weapon" ? WEAPON_SOCKET : SHIELD_SOCKET;
+		if ( item.slot === destination ) continue;
+		moves.push( { kind: "inventory-move", source: item.slot, destination, quantity: 0, activation: true } );
+	}
+	return moves;
+}
+
+/*
+================
+macroBuffSwapCandidates
+
+Try the smallest changes first. Unlike a full attack loadout, a shield-only
+buff can deliberately let the server stow a two-handed weapon.
+================
+*/
+export function macroBuffSwapCandidates( settings: MacroSettings, inventory: readonly GearItem[] ): GearMove[][] {
+	const candidate = ( kind: MacroGearKind, socket: number ): GearMove | undefined => {
+		const item = macroGearItem( settings, "buff", kind, inventory ) ??
+			(!macroGearRef( settings, "buff", kind ) ?
+				macroGearItem( settings, "attack", kind, inventory ) :
+				undefined);
+		return item && item.slot !== socket ?
+			{ kind: "inventory-move", source: item.slot, destination: socket, quantity: 0, activation: true } :
+			undefined;
+	};
+	const weapon = candidate( "weapon", WEAPON_SOCKET );
+	const shield = candidate( "shield", SHIELD_SOCKET );
+	return [
+		...(shield ? [ [ shield ] ] : []),
+		...(weapon ? [ [ weapon ] ] : []),
+		...(weapon && shield ? [ [ weapon, shield ] ] : [])
+	];
+}
+
+/*
+================
+macroInventoryAfterEquipmentMove
+
+Include offhand/weapon eviction when checking whether a proposed skill
+loadout would pass. The server still chooses the bag slot and loads ammo.
+================
+*/
+export function macroInventoryAfterEquipmentMove<T extends GearItem>( inventory: readonly T[], move: GearMove ): T[] {
+	const next = macroInventoryAfterSwap( inventory, move.source, move.destination );
+	const weapon = next.find( item => item.slot === WEAPON_SOCKET );
+	const shield = next.find( item => item.slot === SHIELD_SOCKET && macroGearAdmits( "shield", item.typeFlags ) );
+	if ( !weapon || !shield || !macroTwoHanded( weapon ) ) return next;
+	const stowed = move.destination === SHIELD_SOCKET ? WEAPON_SOCKET : SHIELD_SOCKET;
+	return next.filter( item => item.slot !== stowed );
 }
 
 /*
@@ -254,35 +404,6 @@ export function macroSkillWantSwap(
 	kinds?: readonly MacroSwapKind[]
 ): Extract<GameplayCommand, { kind: "inventory-move"; }> | null {
 	return macroSkillSwapCandidates( skillFlags, inventory, kinds )[0] ?? null;
-}
-
-/*
-================
-scrubMacroGear
-
-Clear a Weapon / Shield bind whose bag slot is empty or no longer holds
-the admitted class (same scrub idea as scrubMacroPotion).
-================
-*/
-export function scrubMacroGear<T extends { readonly skillFlags: readonly number[]; }>(
-	settings: T,
-	inventory: readonly { readonly slot: number; readonly typeFlags: number; }[]
-): T {
-	const flags = settings.skillFlags.slice();
-	while ( flags.length < 4 ) flags.push( 0 );
-	const kinds: readonly MacroGearKind[] = [ "weapon", "shield" ];
-	for ( const kind of kinds ) {
-		const index = kind === "weapon" ? MACRO_SKILL_FLAG_WEAPON : MACRO_SKILL_FLAG_SHIELD;
-		const abs = flags[index]!;
-		if ( abs < MACRO_GEAR_SLOT_MIN || abs >= MACRO_GEAR_SLOT_MAX ) {
-			flags[index] = 0;
-			continue;
-		}
-		const item = inventory.find( row => row.slot === abs );
-		if ( !item || !macroGearAdmits( kind, item.typeFlags ) ) flags[index] = 0;
-	}
-	if ( flags.every( ( value, i ) => value === (settings.skillFlags[i] ?? 0) ) ) return settings;
-	return { ...settings, skillFlags: flags };
 }
 
 /*

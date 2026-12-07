@@ -578,6 +578,7 @@ func clonePopulatedCharacter() *Character {
 		EventMembership:  &EventMembership{ID: 1},
 		Aggressions:      map[uint32]uint32{1: 1},
 		Mission:          &MissionRuntime{EventGuideStateMask: &mask, EventGuideStateMaskUpdatedAt: "t"},
+		MacroGearRefs:    &[MacroGearRefs]uint32{11233, 0, 10991, 0},
 		MostWanted:       &MostWanted{Streak: 1},
 		SealPity:         []SealPityDebt{{ItemClass: 24, Debt: 1}},
 		ReverseUserPoint: &WorldPoint{WorldSpawn: *spawn()},
