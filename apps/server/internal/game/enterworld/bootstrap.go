@@ -483,11 +483,7 @@ is held. Wire assembly then neither retains mutable store-owned fields nor
 holds the store lock during catalog and packet work.
 ================
 */
-func readCharacterSnapshot(
-	deps *Deps,
-	divisionID string,
-	character *Character,
-) *Character {
+func readCharacterSnapshot(deps *Deps, divisionID string, character *Character) *Character {
 	var snapshot *Character
 	deps.Read(divisionID, func() {
 		snapshot = character.Snapshot()

@@ -47,6 +47,17 @@ const ALCHEMY_REFUSED = 2;
 const MAGIC_STONE_FAILED_ROLL = 0x23;
 // The server's "no room for another magic option" refusal (banner); silent natively.
 const STONE_OPTIONS_FULL = 2;
+// The server's degree-12 dismantle without the Advanced Destroyer
+// Rondo (alchemy/dissolve.go's advancedRondoRefusal; change both
+// together). The v1.696 box names it UIIT_MSG_ENCHANT_LOAD_HIGH_RONDO_FIRST
+// (its manager code 21; on this wire 0x15 is the honor refusal), so
+// the port maps its own code to the box's line.
+const ADVANCED_RONDO_REFUSAL = 0x14;
+const ADVANCED_RONDO_NOTICE = {
+	key: "UIIT_MSG_ENCHANT_LOAD_HIGH_RONDO_FIRST",
+	value: 0,
+	nativeType: 0
+} as const;
 const STONE_OPTIONS_FULL_NOTICE = {
 	key: "UIIT_MSG_AVATAR_MAGICOPTION_ADD_ERORR",
 	value: 0,
@@ -71,6 +82,7 @@ export function alchemyNotice( opcode: number, payload: Uint8Array ): SystemNoti
 		opcode === COMPOUND_RESULT_OPCODE || opcode === ALCHEMY_STEP_RESULT_OPCODE || opcode === DISSOLVE_RESULT_OPCODE
 	) {
 		if ( payload.length !== 2 || payload[0] !== ALCHEMY_REFUSED ) return null;
+		if ( opcode === DISSOLVE_RESULT_OPCODE && payload[1] === ADVANCED_RONDO_REFUSAL ) return ADVANCED_RONDO_NOTICE;
 		return constantNativeNotice( COMPOUND_NOTICE_CATEGORY, payload[1]! );
 	}
 	if ( opcode !== REINFORCE_RESULT_OPCODE && opcode !== ALCHEMY_STONE_RESULT_OPCODE ) return null;
