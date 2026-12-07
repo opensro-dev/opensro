@@ -921,3 +921,65 @@ func TestCaravanThiefDenOpenPlazaAndMovement(t *testing.T) {
 		t.Fatalf("expected 4 highway Thieves outside Thief Den, got %d", patrollingOutsideDen)
 	}
 }
+
+/*
+================
+TestCaravanPreyCandidatesReadViewPoses
+
+The candidate list is the pass's coarse filter (region and X/Z
+only); it must come from the views' own poses, never from the
+per-player ground walk. The player below has no presence session at
+all: the old read-everything list dropped such a player (and paid a
+snapshot plus LiveSpawnFor for every other one), while the view
+filter keeps it and the in-range read (caravanPrey) still decides.
+================
+*/
+/*
+================
+caravanCandidateSource
+
+The one-division character source the candidate test reads.
+================
+*/
+type caravanCandidateSource struct {
+	division string
+	chars    []*enterworld.Character
+}
+
+func (s caravanCandidateSource) CharactersForDivision(division string) []*enterworld.Character {
+	if division != s.division {
+		return nil
+	}
+	return s.chars
+}
+
+func TestCaravanPreyCandidatesReadViewPoses(t *testing.T) {
+	// Where the view stands the candidate: an arbitrary region and
+	// offset, asserted verbatim below.
+	const viewRegion = uint16(25000)
+	const viewX = 100.5
+	const viewZ = -40.25
+
+	player := &enterworld.Character{ID: 41, Name: "PreyWalker"}
+	actor := &enterworld.Character{ID: 42, Name: "RuntimeActor", RuntimeOnly: true}
+	deps := &enterworld.Deps{Characters: caravanCandidateSource{division: wiringPublicationDivision, chars: []*enterworld.Character{player, actor}}}
+	game := &gameplayPlane{divisionID: wiringPublicationDivision, deps: deps}
+	game.caravanPreyStale = true
+	pose := simulation.WorldState{Spawn: simulation.Spawn{RegionID: viewRegion, X: viewX, Z: viewZ}}
+	views := []simulation.SessionView{
+		{DivisionID: wiringPublicationDivision, CharacterID: player.ID, WorldInstance: domain.DefaultWorldInstance, World: pose},
+		{DivisionID: wiringPublicationDivision, CharacterID: player.ID, WorldInstance: 7, World: pose},
+		{DivisionID: wiringPublicationDivision, CharacterID: actor.ID, WorldInstance: domain.DefaultWorldInstance, World: pose},
+		{DivisionID: "elsewhere", CharacterID: player.ID, WorldInstance: domain.DefaultWorldInstance, World: pose},
+	}
+	got := game.caravanPreyCandidates(views, 1000)
+	if len(got) != 1 || got[0].name != "PreyWalker" {
+		t.Fatalf("candidates = %+v, want the one default-world player", got)
+	}
+	if got[0].at.RegionID != viewRegion || got[0].at.X != float32(viewX) || got[0].at.Z != float32(viewZ) {
+		t.Fatalf("candidate stands at %+v, want the view pose %d/%v/%v", got[0].at, viewRegion, viewX, viewZ)
+	}
+	if cached := game.caravanPreyCandidates(nil, 2000); len(cached) != 1 {
+		t.Fatalf("unstaled candidates = %+v, want the cached list", cached)
+	}
+}
