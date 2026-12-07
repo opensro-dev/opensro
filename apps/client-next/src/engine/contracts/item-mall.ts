@@ -13,10 +13,11 @@ are integer game currencies. Funding services are outside this contract.
 ================
 MallBadge
 
-The later client's N/H/R mark on the goods (port-only, issue #3257):
-"new", "hot" or "recommended". Only a server running
-SRO_MALL_CATEGORIES stamps it, and only a client with the Experimental
-mall categories row draws it; the native catalogue carries no badge.
+The later client's N/H/R mark on the goods (issue #3257; native
+v1.696, #3916): "new", "hot" or "recommended". The server stamps it
+with its later categories (SRO_MALL_CATEGORIES, on unless an operator
+opts out) and every mall window draws it; the v1.150 catalogue
+carries no badge.
 ================
 */
 export type MallBadge = "new" | "hot" | "recommended";
@@ -98,10 +99,23 @@ export interface MallState {
 
 /*
 ================
+MallSilkList
+
+The mall's two recorded-movement lists (#3916): "buy" is the Buying
+list (recorded uses), "receive" the later client's Obtained list
+(recorded silk credits). Both are native v1.696 window pages; the port
+answers their inquiries on its control transport (#2269).
+================
+*/
+export type MallSilkList = "buy" | "receive";
+
+/*
+================
 MallSilkHistoryRow
 
-One recorded silk use. At is whole unix seconds, charged is silk plus gift
-silk spent, newest first in MallSilkHistoryState.
+One recorded silk movement. At is whole unix seconds, charged is silk
+plus gift silk moved (spent on the Buying list, granted on the
+Obtained list), newest first in MallSilkHistoryState.
 ================
 */
 export interface MallSilkHistoryRow {
@@ -113,14 +127,15 @@ export interface MallSilkHistoryRow {
 ================
 MallSilkHistoryState
 
-The Buying list's last inquiry: the period asked (0..3, the native combo's
-1 day, 7 days, 1 month, 3 months), its recorded uses and the whole
-period's charged total, which the row cap never trims. Port-only
-publication: the native window's Inquire is an empty stub and no packet
+One list's last inquiry: the list and period asked (0..3, the native
+combo's 1 day, 7 days, 1 month, 3 months), its recorded movements and
+the whole period's total, which the row cap never trims. Port-only
+publication: the v1.150 window's Inquire is an empty stub and no packet
 exists, so the port answers on its control transport (#2269).
 ================
 */
 export interface MallSilkHistoryState {
+	readonly list: MallSilkList;
 	readonly period: number;
 	readonly total: number;
 	readonly rows: readonly MallSilkHistoryRow[];

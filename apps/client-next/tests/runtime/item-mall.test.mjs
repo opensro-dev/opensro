@@ -64,12 +64,12 @@ function catalogue() {
 test("mall category order preserves the independent wire shop address and six-row pages", () => {
 	const mall = createItemMall(), state = catalogue();
 	mall.open();
-	mall.browse( 1 );
+	mall.browse( 0 );
 	assert.equal( mall.read( state ).offers.length, 6 );
 	assert.equal( mall.read( state ).tabs[0]?.shop, 2 );
 	mall.paginate( 1, state.offers.length );
 	assert.deepEqual( mall.read( state ).offers.map( row => row.slot ), [ 6, 7 ] );
-	mall.browse( 2 );
+	mall.browse( 1 );
 	assert.equal( mall.read( state ).offers.length, 0 );
 	assert.equal( mall.read( state ).page, 0 );
 	mall.close();
@@ -96,16 +96,15 @@ test("each rail is one shared table, so reading it allocates nothing", () => {
 	// The frame reads a rail every step (the mall model's categories).
 	assert.equal( mallCategories(), mallCategories() );
 	assert.equal( mallCategoriesLater(), mallCategoriesLater() );
+	// The browse rail is the later one, always (#3916).
 	const mall = createItemMall();
-	assert.equal( mall.read().categories, mallCategories() );
-	mall.setCategoriesLater( true );
 	assert.equal( mall.read().categories, mallCategoriesLater() );
 });
 
 test("compact pages keep action indices and purchase identity aligned through rotation", () => {
 	const mall = createItemMall(), state = catalogue();
 	mall.open();
-	mall.browse( 1 );
+	mall.browse( 0 );
 	mall.setPageSize( 2 );
 	mall.paginate( 2, state.offers.length );
 	assert.deepEqual( mall.read( state ).offers.map( row => row.slot ), [ 4, 5 ] );
@@ -134,7 +133,7 @@ test("compact populated pages select Buy, Wear and Basket by displayed index wit
 			offers: initial.offers.map( offer => ({ ...offer, tab: 1 }) )
 		};
 		mall.open();
-		mall.browse( 2 );
+		mall.browse( 1 );
 		mall.setPageSize( pageSize );
 		mall.previewState( { gid: 99, wearable: state.offers.flatMap( offer => offer.itemIds ) } );
 		const seen = [];
@@ -162,7 +161,7 @@ test("compact populated pages select Buy, Wear and Basket by displayed index wit
 			}
 		}
 		assert.deepEqual( seen, state.offers.map( offer => offer.packageId ) );
-		mall.browse( 7 );
+		mall.browse( 6 );
 		assert.equal( mall.read( state ).count, state.offers.length );
 		mall.askBatch( "worn", state );
 		assert.equal( mall.takeNextPurchase( state ), null );
@@ -202,7 +201,7 @@ test("compact bag pages keep native cells inside small windows and expose every 
 test("secondary compact views preserve catalogue and purchase state and reset on close", () => {
 	const mall = createItemMall(), state = catalogue();
 	mall.open();
-	mall.browse( 1 );
+	mall.browse( 0 );
 	mall.setPageSize( 2 );
 	mall.paginate( 2, state.offers.length );
 	const offers = mall.read( state ).offers;
@@ -252,10 +251,10 @@ test("completion and session reset clear confirmation without retrying it", () =
 	assert.ok( mall.read().selected );
 	assert.equal( mall.observe( { ...state, revision: 2 } ), true );
 	assert.equal( mall.read().selected, null );
-	mall.browse( 7 );
+	mall.browse( 6 );
 	assert.equal( mall.read( state ).offers.length, 1 );
 	mall.reset();
-	mall.browse( 7 );
+	mall.browse( 6 );
 	assert.equal( mall.read( state ).offers.length, 0 );
 	assert.equal( mall.read().visible, false );
 });
@@ -297,7 +296,7 @@ test("point editor cancels without applying and bounds applied contribution", ()
 test("reserved list clamps its page after removing the last item", () => {
 	const mall = createItemMall(), state = catalogue();
 	for ( const offer of state.offers ) mall.reserve( offer );
-	mall.browse( 7 );
+	mall.browse( 6 );
 	mall.paginate( 1, state.offers.length );
 	mall.reserve( state.offers[6] );
 	mall.reserve( state.offers[7] );
@@ -332,7 +331,7 @@ test("reservation requires confirmation and batch purchases advance once per rec
 	mall.open();
 	mall.askReserve( state.offers[0] );
 	mall.cancelQuestion();
-	mall.browse( 7 );
+	mall.browse( 6 );
 	assert.equal( mall.read( state ).count, 0 );
 	for ( const offer of state.offers.slice( 0, 2 ) ) {
 		mall.askReserve( offer );
@@ -457,7 +456,7 @@ function laterCatalogue() {
 	};
 }
 
-test("the later rail orders Expendables first and the HOT shop before the basket; the native rail stands", () => {
+test("the later rail orders Expendables first and the HOT shop before the basket; the native rail table stands for the server opt-out", () => {
 	assert.deepEqual(
 		mallCategoriesLater().map( category => category.key ),
 		[ "MALL_CONSUME", "MALL_AVATAR", "MALL_PET", "MALL_PREMIUM", "MALL_ARCHEMY", "MALL_HOT", "basket" ]
@@ -484,10 +483,9 @@ test("the later rail orders Expendables first and the HOT shop before the basket
 	assert.equal( mallDescription( "MALL_ARCHEMY", 2 ), "" );
 });
 
-test("the later mode browses the HOT shop, gathers the Recommended tab and searches across tabs", () => {
+test("the mall browses the HOT shop, gathers the Recommended tab and searches across tabs", () => {
 	const mall = createItemMall(), state = laterCatalogue();
 	mall.open();
-	mall.setCategoriesLater( true );
 	assert.deepEqual(
 		mall.read( state ).categories.map( category => category.key ),
 		mallCategoriesLater().map( category => category.key )
@@ -517,17 +515,8 @@ test("the later mode browses the HOT shop, gathers the Recommended tab and searc
 	);
 	mall.setSearch( "" );
 	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Destruction Rondo" ] );
-	// Switching the row off restarts browsing on the native rail.
-	mall.setCategoriesLater( false );
-	const native = mall.read( state );
-	assert.equal( native.category, -1 );
-	assert.equal( native.search, "" );
-	assert.deepEqual(
-		native.categories.map( category => category.key ),
-		mallCategories().map( category => category.key )
-	);
-	// The basket is the native rail's eighth entry and still reads.
-	mall.browse( 7 );
+	// The basket is the rail's last entry and still reads.
+	mall.browse( 6 );
 	mall.reserve( state.offers[0] );
 	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Astral Stone" ] );
 });
@@ -659,6 +648,29 @@ test("the lump-buy boxes grow one band for the outcome line, the other boxes do 
 	assert.equal( mallQuestionLayout( "remove", 1 ).height, 183 );
 	assert.equal( mallQuestionLayout( "reserve", 1 ).noticeY, 0 );
 	assert.equal( mallQuestionLayout( "remove", 1 ).noticeY, 0 );
+});
+
+test("Empty clears the reserved list and drops its open buy-all question (#3916)", () => {
+	const mall = createItemMall(), state = catalogue();
+	mall.open();
+	mall.reserve( state.offers[0] );
+	mall.reserve( state.offers[1] );
+	// The basket is the later rail's last entry.
+	mall.browse( 6 );
+	assert.equal( mall.read( state ).count, 2 );
+	mall.askBatch( "basket", state );
+	assert.equal( mall.read( state ).question?.kind, "basket" );
+	// The native basket window's second footer button: the list goes,
+	// and the question that quoted it goes with it.
+	mall.emptyBasket();
+	const after = mall.read( state );
+	assert.equal( after.count, 0 );
+	assert.deepEqual( after.offers, [] );
+	assert.equal( after.question, null );
+	// Emptying an empty basket is a no-op, and reserving still works.
+	mall.emptyBasket();
+	mall.reserve( state.offers[0] );
+	assert.equal( mall.read( state ).count, 1 );
 });
 
 test("the purchase outcome follows what pays (#4133)", () => {

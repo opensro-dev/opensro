@@ -99,11 +99,12 @@ export function mallCategories() {
 ================
 mallCategoriesLater
 
-The later client's rail (port-only, issue #3257): Expendables, Avatar,
-Pet, Premium, Alchemy and the HOT shop, then the basket. Only the
-Experimental mall categories row reads it, and only a server running
-SRO_MALL_CATEGORIES lists the HOT shop's tabs; the native rail above is
-untouched.
+The later client's rail (issue #3257): Expendables, Avatar, Pet,
+Premium, Alchemy and the HOT shop, then the basket. It is the rail
+every mall window browses (#3916: the v1.696 client's own layout);
+the native rail above stands as the v1.150 layout's record, and a
+server running SRO_MALL_CATEGORIES=off still ships its catalogue
+under the five category codes the two rails share.
 ================
 */
 export function mallCategoriesLater() {
@@ -127,9 +128,9 @@ mallMenuControl
 CIFItemMall_OnCreate (6BBFA0) creates eight 116x28 tabs at a 30-pixel pitch.
 The eighth tab uses the second texture family. 6BC2A5 and 6BC33E establish
 the text insets separately from the icon; 6BC466 selects centered text.
-categories is the rail list in force (mallCategoriesLater under the
-Experimental row); the native list is the default, so the native rail
-draws exactly as before. The later rail has seven entries, so the
+categories is the rail list in force (the later one, #3916); the
+native list is the default only so a caller naming no rail reads the
+v1.150 layout's record. The later rail has seven entries, so the
 basket takes the second texture family as the eighth did.
 ================
 */
@@ -138,7 +139,7 @@ export function mallMenuControl(
 	index: number,
 	selected: boolean,
 	disabled = false,
-	categories: MallCategoryList = mallCategories()
+	categories: MallCategoryList = mallCategoriesLater()
 ): AuthoredControl {
 	if ( !Number.isInteger( index ) || index < 0 || index >= categories.length ) {
 		throw Error( "Invalid Item Mall category" );
@@ -197,9 +198,10 @@ export function mallDescription( category: string, tab: number ): string {
 ================
 mallTabCaptionLater
 
-The later tabs' captions (port-only, issue #3257): the v2.355 mall
-names its sub-categories, and v1.150 carries no string for them, so the
-captions are the port's literals. category and position are the tab's
+The later tabs' captions (issue #3257; native v1.696, #3916): the
+later mall names its sub-categories, and v1.150 carries no string for
+them, so the captions are the port's literals. category and position
+are the tab's
 shop codename and its index within it; a tab the later mall does not
 rename answers undefined and the renderer falls back to the server's
 label. Premium always uses the server's labels: its optional v1.696
@@ -220,10 +222,11 @@ export function mallTabCaptionLater( category: string, position: number ): strin
 ================
 mallBadgeMark
 
-The N/H/R mark on the goods (port-only, issue #3257): the letter and
-the chip colour the offer rows draw at the icon's top-right corner,
-for a badge the catalogue stamps. Colours are the port's own; the
-later client draws its authored art, which v1.150 does not ship.
+The N/H/R mark on the goods (issue #3257; native v1.696, #3916): the
+letter and the chip colour the classic window's offer rows draw at
+the icon's top-right corner, for a badge the catalogue stamps.
+Colours are the port's own; the later client draws its authored art,
+which v1.150 does not ship (the renewal window draws that art).
 ================
 */
 export function mallBadgeMark(
@@ -248,7 +251,7 @@ mallMenuArtwork
 */
 export function mallMenuArtwork(): readonly string[] {
 	return [
-		...mallCategories().flatMap( category => [
+		...mallCategoriesLater().flatMap( category => [
 			nativeImage( ART + "mall_" + category.icon + "_icon.ddj" ),
 			...(category.key === "basket" ?
 				[] :
@@ -305,7 +308,7 @@ export function mallCategoryIcon(
 	template: AuthoredControl,
 	index: number,
 	disabled = false,
-	categories: MallCategoryList = mallCategories()
+	categories: MallCategoryList = mallCategoriesLater()
 ): AuthoredControl {
 	const ICON_X = 6, ICON_Y = 5, ICON_SIZE = 20;
 	return {

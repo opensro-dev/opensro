@@ -30,12 +30,29 @@ import (
 // Browser reference projection; retail purchases still use 706D type 18.
 const opMallCatalog uint16 = 15
 
-// Browser silk-history inquiry (port-only, #2269). The native window
-// ships in v1.150 with its Inquire button wired to an empty stub and no
-// packet ever answers it, so the inquiry rides the replacement
-// transport's control range like the catalogue does. The period is the
-// native combo's index: 1 day, 7 days, 1 month, 3 months.
+// Browser silk-history inquiry (port-only wire, #2269; the lists
+// themselves are the later client's, #3916). The v1.150 window ships
+// with its Inquire button wired to an empty stub and no packet ever
+// answers it, so the inquiry rides the replacement transport's control
+// range like the catalogue does. The period is the native combo's
+// index: 1 day, 7 days, 1 month, 3 months.
 const opMallSilkHistory uint16 = 18
+
+// The two lists one inquiry names (#3916): the Buying list reads
+// recorded uses, the Obtained list recorded receives. A request with
+// no list is a shipped client's and reads the Buying list.
+const (
+	mallSilkListBuy     = "buy"
+	mallSilkListReceive = "receive"
+)
+
+// Frame versions of the history answer: 1 is the shipped key set
+// (period, total, rows); 2 adds the list the answer belongs to, and is
+// only sent to a client that asked by list.
+const (
+	mallSilkHistoryVersionShipped = 1
+	mallSilkHistoryVersionListed  = 2
+)
 
 var mallSilkPeriodDays = [...]int{1, 7, 30, 90}
 
@@ -49,6 +66,9 @@ mallSilkHistoryRequest
 */
 type mallSilkHistoryRequest struct {
 	Period int `json:"period"`
+	// List names the inquired list (#3916); shipped clients omit it and
+	// get the Buying list in the version-1 frame they decode.
+	List string `json:"list,omitempty"`
 }
 
 /*
@@ -75,6 +95,9 @@ type mallSilkHistoryProjection struct {
 	Period  int                    `json:"period"`
 	Total   uint32                 `json:"total"`
 	Rows    []mallSilkHistoryEntry `json:"rows"`
+	// List echoes the inquired list on version-2 frames only; omitempty
+	// keeps a version-1 answer's key set exactly the shipped one.
+	List string `json:"list,omitempty"`
 }
 
 /*
@@ -235,9 +258,11 @@ func (rt *Runtime) HandleMallCatalog(division string, character *enterworld.Char
 ================
 HandleMallSilkHistory
 
-The window's period is the request's only input; the account is the
-session character's own, exactly as the catalogue's. Uses are listed
-newest first with the period's total charge beside them.
+The window's period and list are the request's only inputs; the
+account is the session character's own, exactly as the catalogue's.
+The asked list's movements are listed newest first with the period's
+total beside them - spent for the Buying list, received for the
+Obtained list.
 ================
 */
 func (rt *Runtime) HandleMallSilkHistory(division string, character *enterworld.Character, payload []byte) OpResult {
@@ -250,17 +275,38 @@ func (rt *Runtime) HandleMallSilkHistory(division string, character *enterworld.
 	if err := decoder.Decode(&request); err != nil || request.Period < 0 || request.Period >= len(mallSilkPeriodDays) {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
+	list := request.List
+	if list == "" {
+		list = mallSilkListBuy
+	}
+	if list != mallSilkListBuy && list != mallSilkListReceive {
+		return failureResult(wire.ErrCodeInvalidRequest)
+	}
 	unlock := rt.lockDivision(division)
 	defer unlock()
 	snapshot := rt.characterSnapshot(division, character)
 	if snapshot == nil || snapshot.DeletePending {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
-	rows, total, err := rt.mallAuthority.SilkHistory(character, mallSilkPeriodDays[request.Period], mallSilkHistoryLimit)
+	days, limit := mallSilkPeriodDays[request.Period], mallSilkHistoryLimit
+	var rows []domain.SilkHistoryRow
+	var total uint32
+	var err error
+	if list == mallSilkListReceive {
+		rows, total, err = rt.mallAuthority.SilkReceived(character, days, limit)
+	} else {
+		rows, total, err = rt.mallAuthority.SilkHistory(character, days, limit)
+	}
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
-	projection := mallSilkHistoryProjection{Version: 1, Period: request.Period, Total: total, Rows: []mallSilkHistoryEntry{}}
+	version := mallSilkHistoryVersionListed
+	echo := list
+	if request.List == "" {
+		// A shipped client asked: answer in the frame it decodes.
+		version, echo = mallSilkHistoryVersionShipped, ""
+	}
+	projection := mallSilkHistoryProjection{Version: version, Period: request.Period, Total: total, Rows: []mallSilkHistoryEntry{}, List: echo}
 	for _, row := range rows {
 		projection.Rows = append(projection.Rows, mallSilkHistoryEntry{At: row.AtMs / 1000, Charged: row.Charged})
 	}

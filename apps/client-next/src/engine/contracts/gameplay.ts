@@ -438,7 +438,11 @@ export type GameplayCommand =
 		readonly kind: "mall-buy";
 		readonly request: import("@/engine/foundation/gameplay/item-mall-wire").MallPurchase;
 	}
-	| { readonly kind: "mall-silk-inquire"; readonly period: number; }
+	| {
+		readonly kind: "mall-silk-inquire";
+		readonly period: number;
+		readonly list: import("./item-mall").MallSilkList;
+	}
 	// Port-only, not native (SRO_CONSIGNMENT, #3529): one consignment market request.
 	| { readonly kind: "market"; readonly request: import("./market").MarketRequest; }
 	| { readonly kind: "shop-open"; readonly gid: number; }

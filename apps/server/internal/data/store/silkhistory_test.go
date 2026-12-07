@@ -188,6 +188,51 @@ func TestSilkHistoryPeriodsLimitAndTotal(t *testing.T) {
 
 /*
 ================
+TestSilkReceivedListsChargesInPeriod
+
+The Obtained list's read (#3916): credits list newest first inside the
+period with the period's whole received total, and a use never lists
+as a receive (nor a credit as a use, as the periods test shows).
+================
+*/
+func TestSilkReceivedListsChargesInPeriod(t *testing.T) {
+	t.Parallel()
+
+	clock := newTestClock()
+	s := openTest(t, t.TempDir(), clock)
+	character := seededCharacter()
+	if err := s.CreateCharacter(testDivision, "receive-account", character); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.syncDBLocked().Exec("INSERT INTO mall_accounts VALUES (?, ?, ?, ?)", "receive-account", 1000, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GrantSilk("receive-account", 500); err != nil {
+		t.Fatal(err)
+	}
+	clock.Advance(8 * 24 * time.Hour)
+	if _, err := s.GrantSilk("receive-account", 250); err != nil {
+		t.Fatal(err)
+	}
+	grant := func(rows []domain.InventoryRow, _ bool) ([]domain.InventoryRow, error) { return rows, nil }
+	if _, err := s.PurchaseMall(character, domain.MallBalance{Silk: 40}, grant); err != nil {
+		t.Fatal(err)
+	}
+	rows, total, err := s.SilkReceived(character, 7, 10)
+	if err != nil || len(rows) != 1 || rows[0].Charged != 250 || total != 250 {
+		t.Fatalf("7-day received = %+v, %d, %v", rows, total, err)
+	}
+	rows, total, err = s.SilkReceived(character, 30, 10)
+	if err != nil || len(rows) != 2 || rows[0].Charged != 250 || rows[1].Charged != 500 || total != 750 {
+		t.Fatalf("30-day received = %+v, %d, %v", rows, total, err)
+	}
+	if _, _, err := s.SilkReceived(character, 0, 10); err == nil {
+		t.Fatal("accepted a zero-day period")
+	}
+}
+
+/*
+================
 TestSilkHistoryRecordsCharges
 
 Credits record as charges with what actually landed: the operator grant,

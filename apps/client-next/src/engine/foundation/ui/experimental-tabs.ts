@@ -313,18 +313,6 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-set-bonus-tooltip",
 						label: "Set bonus on item tooltips",
 						description: "List an armor piece's set tiers and worn pieces."
-					},
-					{
-						key: "silkHistory",
-						id: "experimental-silk-history",
-						label: "Silk charge history",
-						description: "The Item Mall's Buying list: silk spending by period."
-					},
-					{
-						key: "mallCategories",
-						id: "experimental-mall-categories",
-						label: "Item Mall categories",
-						description: "The later mall's categories, HOT shop and item search."
 					}
 				]
 			},

@@ -53,6 +53,7 @@ import { createMarket, MARKET_NOTICE_ARGB, marketEventText } from "@/engine/foun
 import type { MarketRequest } from "@/engine/contracts/market";
 import { createCompanionRentals } from "./companion-rentals";
 import type { MallPurchase } from "@/engine/foundation/gameplay/item-mall-wire";
+import type { MallSilkList } from "@/engine/contracts/item-mall";
 import {
 	itemCooldown,
 	potionCategory,
@@ -885,9 +886,9 @@ purchaseMall
 inquireMallSilkHistory
 ================
 		*/
-		inquireMallSilkHistory( period: number, now: number ) {
+		inquireMallSilkHistory( period: number, list: MallSilkList, now: number ) {
 			if ( busy() ) throw Error( "Inventory command unavailable" );
-			const frame = mall.inquireSilkHistory( period, now );
+			const frame = mall.inquireSilkHistory( period, list, now );
 			send( frame );
 			return frame;
 		},

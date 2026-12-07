@@ -25,9 +25,10 @@ export const CHAT_HISTORY_CONTROL = 16;
 // The beta's earned silk pushes the account's new mall balance (server
 // action/betasilk.go opMallBalance; port-only, not native).
 export const MALL_BALANCE_CONTROL = 17;
-// The silk charge history inquiry and its answer (server action/itemmall.go
-// opMallSilkHistory; port-only, not native: the native window's Inquire
-// handler is an empty stub and no packet exists).
+// The silk history inquiry and its answer (server action/itemmall.go
+// opMallSilkHistory; port-only wire: the v1.150 window's Inquire handler
+// is an empty stub and no packet exists. The lists themselves - Buying
+// and the later client's Obtained list - are native v1.696, #3916).
 export const MALL_SILK_HISTORY_CONTROL = 18;
 // The crest register upload (server action/crestregister.go
 // opCrestRegister; #2282): the picked crest image rides up, the verdict

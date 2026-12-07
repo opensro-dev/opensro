@@ -3,11 +3,11 @@
 
 mallcategories_test.go - SRO_MALL_CATEGORIES against the shipped data
 
-Port-only, not native (issue #3257): "on" appends the later mall's HOT
-shop and tabs, re-homes the Halloween outfits out of the avatar tabs,
-lists the Destruction Rondo and badges the N/H/R goods; "off" is the
-shipped mall exactly. Both settings are proven here against the shipped
-reference data.
+The later mall's layout (issue #3257, native v1.696 standing #3916):
+on and unset append the HOT shop and tabs, re-home the Halloween
+outfits out of the avatar tabs, list the Destruction Rondo and badge
+the N/H/R goods; "off" is the shipped mall exactly. Both settings are
+proven here against the shipped reference data.
 
 ===========================================================================
 */
@@ -95,13 +95,19 @@ TestMallCategoriesFromEnv
 ================
 */
 func TestMallCategoriesFromEnv(t *testing.T) {
+	// The later layout stands by default (#3916): unset and "on" author
+	// it; only an explicit "off" is the operator opt-out.
 	t.Setenv(EnvMallCategories, "")
-	if on, err := MallCategoriesFromEnv(); err != nil || on {
-		t.Fatalf("unset = %v, %v; want off, no error", on, err)
+	if on, err := MallCategoriesFromEnv(); err != nil || !on {
+		t.Fatalf("unset = %v, %v; want on, no error", on, err)
 	}
 	t.Setenv(EnvMallCategories, "on")
 	if on, err := MallCategoriesFromEnv(); err != nil || !on {
 		t.Fatalf("on = %v, %v; want on, no error", on, err)
+	}
+	t.Setenv(EnvMallCategories, "off")
+	if on, err := MallCategoriesFromEnv(); err != nil || on {
+		t.Fatalf("off = %v, %v; want off, no error", on, err)
 	}
 	t.Setenv(EnvMallCategories, "later")
 	if _, err := MallCategoriesFromEnv(); err == nil || !strings.Contains(err.Error(), EnvMallCategories) {

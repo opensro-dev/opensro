@@ -87,4 +87,9 @@ type MallAuthority interface {
 	// SilkHistory lists the account's recorded silk uses inside the period
 	// (newest first, at most limit rows) with the period's total charge.
 	SilkHistory(character *Character, periodDays int, limit int) ([]SilkHistoryRow, uint32, error)
+	// SilkReceived lists the account's recorded silk credits inside the
+	// period the same way, with the period's total received (#3916): the
+	// later client's Obtained list reads what SilkHistory's Buying list
+	// cannot show.
+	SilkReceived(character *Character, periodDays int, limit int) ([]SilkHistoryRow, uint32, error)
 }
