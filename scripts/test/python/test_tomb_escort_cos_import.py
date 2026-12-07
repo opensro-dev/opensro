@@ -131,10 +131,10 @@ class TombEscortCosImportTest(unittest.TestCase):
 			rows = {row[2]: row for row in self.shard_rows(text_root)}
 			self.assertEqual(sorted(rows), sorted(escort.KINDS))
 			self.assertTrue(all(len(row) == 120 for row in rows.values()))
-			# The fourth type cell carries the kind's COS band through
-			# the conversion untouched.
-			for code, (band, _level) in escort.KINDS.items():
-				self.assertEqual(rows[code][escort.TID4_COLUMN], str(band), code)
+			# The fourth type cell stages re-banded to the one wire
+			# band, whatever band the source kind authors.
+			for code in escort.KINDS:
+				self.assertEqual(rows[code][escort.TID4_COLUMN], str(escort.WIRE_TID4), code)
 			# The skill slot (89-98 of the converted row) names the merged identity.
 			self.assertIn(str(summary["skills"][SNAKE_SKILL_CODE]), rows["MOB_QT_TQ_SNAKEMAN_CLON_COS"][89:99])
 			self.assertNotIn(str(SNAKE_SKILL), rows["MOB_QT_TQ_SNAKEMAN_CLON_COS"][89:99])

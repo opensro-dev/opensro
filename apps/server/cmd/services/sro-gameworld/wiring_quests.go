@@ -67,6 +67,9 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	quests.DismissCapturedFollower = func(character *enterworld.Character) []wire.Frame {
 		return game.items.DismissCapturedFollower(game.divisionID, character)
 	}
+	quests.CharacterPosition = func(character *enterworld.Character) (simulation.Spawn, bool) {
+		return game.items.CharacterPosition(game.divisionID, character)
+	}
 	quests.InSharingParty = func(character *enterworld.Character) bool {
 		return game.items.CharacterInSharingParty(game.divisionID, character)
 	}
@@ -249,6 +252,8 @@ func (game *gameplayPlane) wireQuestProgrammes(quests *quest.Runtime) {
 	quests.RegisterRahid6Programme()
 	quests.RegisterGeneralOrder4Programme()
 	quests.RegisterBaekryoung10Programme()
+	quests.RegisterBaekryoung13Programme()
+	quests.RegisterBaekryoung14Programme()
 	quests.RegisterBaekryoung17Programme()
 	quests.RegisterEasteu21Programme()
 	quests.RegisterIvy3Programme()

@@ -21,6 +21,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/simulation"
 )
 
 /*
@@ -80,6 +81,22 @@ func (rt *Runtime) RaiseCapturedFollower(division string, c *enterworld.Characte
 			OwnerGid: enterworld.ObjectIDForCharacter(c), State: cosSpawnFresh,
 		})},
 	}
+}
+
+/*
+================
+CharacterPosition
+
+The character's live world pose, read off its movement owner (the
+escort programme's cave probes ask it). A missing runtime answers
+not-found; a character not yet moving answers its entry pose.
+================
+*/
+func (rt *Runtime) CharacterPosition(division string, c *enterworld.Character) (simulation.Spawn, bool) {
+	if rt == nil || c == nil {
+		return simulation.Spawn{}, false
+	}
+	return rt.liveSpawn(simulation.WorldKey(division, c.Name), c, rt.Now().UnixMilli()), true
 }
 
 /*

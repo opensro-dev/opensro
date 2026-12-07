@@ -117,6 +117,11 @@ type Runtime struct {
 	// baekryoung10 is the White Snake programme's state
 	// (baekryoung10_layer.go).
 	baekryoung10 baekryoung10Programme
+	// baekryoung13 is the letter to Sinmu programme's state
+	// (baekryoung13_layer.go), baekryoung14 the escort's
+	// (baekryoung14_layer.go).
+	baekryoung13 baekryoung13Programme
+	baekryoung14 baekryoung14Programme
 	// baekryoung17 is the Blood of the White Snake programme's
 	// state (baekryoung17_layer.go).
 	baekryoung17 baekryoung17Programme
@@ -149,6 +154,10 @@ type Runtime struct {
 	// answers its removal frames; the composition root wires it to the
 	// action lane.
 	DismissCapturedFollower func(c *enterworld.Character) []wire.Frame
+	// CharacterPosition answers the character's live world pose (the
+	// escort's cave probes read it); the composition root wires it to
+	// the action lane. Nil never arrives anywhere.
+	CharacterPosition func(c *enterworld.Character) (simulation.Spawn, bool)
 	// hwanGM holds the levels /SETBERSERK set (hwan_level.go).
 	hwanGM hwanOverrides
 	// Hwan holds the operator knobs of the Blue Berserk quests (hwanknobs.go).
@@ -736,7 +745,7 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				continue
 			}
 		}
-		if active && rewardNpcMatches(def, npcCodename) && (def.Objective == ObjectiveTalk || objectiveMet(character, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)])) && rt.baekryoung10TalkReady(character, def) && rt.baekryoung4EscortReady(character, def) {
+		if active && rewardNpcMatches(def, npcCodename) && (def.Objective == ObjectiveTalk || objectiveMet(character, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)])) && rt.baekryoung10TalkReady(character, def) && rt.baekryoung4EscortReady(character, def) && rt.baekryoung14TalkReady(character, def) {
 			if len(def.RewardChoices) > 0 {
 				// A selection quest claims in the reward window, never
 				// at the NPC (the later client's CIFQuestReward).
@@ -806,6 +815,10 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				completes = append(completes, travel)
 				continue
 			}
+			if travel, offered := rt.baekryoung14TravelOption(character, def, npcCodename); offered {
+				completes = append(completes, travel)
+				continue
+			}
 			if grant, offered := rt.easteu21GrantOption(character, def, npcCodename); offered {
 				completes = append(completes, grant)
 				continue
@@ -828,6 +841,10 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 			}
 			prompt := notAchievedSymbol(character, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)])
 			completes = append(completes, NpcOption{Codename: def.Codename, TitleSymbol: def.TitleSymbol, PromptSymbol: prompt, Informational: true})
+		}
+		if travel, offered := rt.baekryoung13TravelOption(character, def, npcCodename); offered {
+			completes = append(completes, travel)
+			continue
 		}
 		if !active {
 			if supply, available := rt.captureSupplyOption(character, def, npcCodename); available {

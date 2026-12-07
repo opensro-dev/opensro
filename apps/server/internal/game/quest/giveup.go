@@ -74,6 +74,12 @@ func (rt *Runtime) HandleGiveUp(character *enterworld.Character, payload []byte)
 			return false
 		}
 		inventoryFrames = frames
+		// The escort step's Sinmu walks with his traveller: giving
+		// the step up retires him in the same transaction (the
+		// programme's own endings dismiss him the same way).
+		if def.Codename == baekryoung14QuestCodename && rt.DismissCapturedFollower != nil {
+			inventoryFrames = append(inventoryFrames, rt.DismissCapturedFollower(character)...)
+		}
 		// The class's give-up handler (slot 0x74) runs on the player's
 		// give-up only; the GM tools abandon without it.
 		forgetQuests(character, def.giveUpForgetsIDs)

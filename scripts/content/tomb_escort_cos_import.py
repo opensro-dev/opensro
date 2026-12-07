@@ -22,10 +22,14 @@ the v1.150 layout in a shard band of their own, the skills they name,
 their names and their characterinfo rows. No placement: the quest lane
 raises them beside their captor (action/questescort.go).
 
-Bands 7 and 8 are inert standing rows today: nothing collects them as
-summonables (enterworld's collectSummonable reaches bands 3/4/5 and
-item-named rows only), so they stand ready for the finale slices
-(#5985, #5986) without a second staging step.
+The staged rows all carry the one wire band the v1.150 companion
+grammar has (WIRE_TID4, the captured-quest band the Sarin Yeom's kind
+authors natively): a companion's band is read off its own character
+row by both ends of the wire, and the later kinds' bands 7 and 8 are
+classes that grammar never had, so their rows stage re-banded. The
+kinds keep their codenames, levels and models; nothing collects any
+of the three as summonables (enterworld's collectSummonable reaches
+bands 3/4/5 and item-named rows only).
 
 They ride characterdata_350001.txt / skilldata_350001.txt, the next
 band in the tomb family after tomb_box_import's 350000 (one importer
@@ -62,6 +66,12 @@ SKILL_SHARD = "skilldata_350001.txt"
 # ids; the word's top bits are the COS band, enterworld's
 # characterTidWord), and the level column the conversion keeps.
 TID4_COLUMN = 12
+
+# The band every staged row carries: the v1.150 companion grammar's
+# one captured-quest class (see the banner). The source pin below
+# still reads the later client's own bands; only the staged cell is
+# re-authored.
+WIRE_TID4 = 6
 
 # The admitted kinds and the (band, level) each must author in the
 # pinned client. A row that moved means another client: refuse by
@@ -112,7 +122,9 @@ def select_kinds(later):
 			raise ValueError(f"the VSRO client has no escort kind {code}")
 		if (int(row[TID4_COLUMN]), int(row[characters.LEVEL_COLUMN])) != (band, level):
 			raise ValueError(f"escort kind {code} authors band {row[TID4_COLUMN]} level {row[characters.LEVEL_COLUMN]}, want {band} {level}")
-		refs[code] = characters.convert_character(row)
+		converted = characters.convert_character(row)
+		converted[TID4_COLUMN] = str(WIRE_TID4)
+		refs[code] = converted
 	return refs
 
 
