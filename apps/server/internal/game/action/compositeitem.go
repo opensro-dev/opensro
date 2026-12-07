@@ -289,7 +289,8 @@ planCompositeTicket
 The package's premium ticket. Port-only, not native
 (SRO_PREMIUM_UPGRADE): it replaces a running premium and inherits its
 remaining time (premiumUpgradePlan), or the native 0x1894 refusal
-stands.
+stands - always when the package's ticket is the weaker grade
+(premiumGradeBelow, #5962).
 ================
 */
 func (rt *Runtime) planCompositeTicket(plan *compositePlan, ctx compositePlanContext, ticket *enterworld.ItemRef, skillOnly bool) (uint8, string) {
@@ -297,7 +298,7 @@ func (rt *Runtime) planCompositeTicket(plan *compositePlan, ctx compositePlanCon
 		return errCodePremiumActive, ""
 	}
 	if premiumRunning(ctx.character, ctx.nowMs) {
-		plan.retirePremium = rt.premiumUpgradePlan(ctx.character, ctx.nowMs)
+		plan.retirePremium = rt.premiumUpgradePlan(ctx.character, ctx.nowMs, ticket)
 		if plan.retirePremium == nil {
 			return errCodePremiumActive, ""
 		}
