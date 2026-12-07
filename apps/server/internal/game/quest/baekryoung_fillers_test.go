@@ -30,7 +30,7 @@ import (
 	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
-// The later client's rows for the chain's first twelve steps, in
+// The later client's rows for the chain's steps, in
 // the shipped layout (questdata's 11 columns; contents rows in the
 // v1.150 layout's 13 the import writes).
 var baekryoungChainQuestRows = []string{
@@ -67,6 +67,8 @@ var baekryoungChainContentsRows = []string{
 	"QNO_TQ_BAEKRYOUNG_10\tname\t3\tQNO_TQ_BAEKRYOUNG_11\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_10_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_11\tname\t3\tQNO_TQ_BAEKRYOUNG_12\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_11_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_12\tname\t3\txxx\t0\tSN_CON_QNO_TQ_BAEKRYOUNG_12_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_13\tname\t3\tQNO_TQ_BAEKRYOUNG_14\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_13_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_14\tname\t3\tQNO_TQ_BAEKRYOUNG_15\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_14_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_17\tname\t3\tQNO_TQ_BAEKRYOUNG_18\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_17_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_18\tname\t3\txxx\t0\tSN_CON_QNO_TQ_BAEKRYOUNG_18_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 }

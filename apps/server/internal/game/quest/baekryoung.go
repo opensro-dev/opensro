@@ -22,13 +22,15 @@ deliveries 9 and 11, each following its class record or, for the
 script steps, its story and dialogue. Step 6's courtesan rounds
 run on the framework's visit missions (#5999), and step 12's
 ash-gem tear conversion burns on the kill lane
-(baekryoung12_conversion.go, #6000). Step 4 (the Sarin Yeom
-capture) needs an item-use capture door, steps 13..16 close the
-chain with the instance steps (#5985/#5986), step 17 runs its
-three-stage hunt (baekryoung17_layer.go, #5987), and step 18 ends
-it with the blood delivery (#6008); their
-prerequisites stay external (definitions.go) until those slices
-land, so the chain registers now and unlocks in order.
+(baekryoung12_conversion.go, #6000). Step 4 escorts its captured
+Sarin Yeom to Yangyun (capture_escort.go, #5998); steps 13 and 14
+run their instance programmes (baekryoung13_layer.go,
+baekryoung14_layer.go, #5985), steps 15 and 16 close the chain
+with theirs (#5986), step 17 runs its three-stage hunt
+(baekryoung17_layer.go, #5987), and step 18 ends it with the blood
+delivery (#6008); the prerequisites of steps not yet landed stay
+external (definitions.go), so the chain registers now and unlocks
+in order.
 
 Reward scalars follow the v1.150 advertised reward strings (the
 popup's own numbers, the precedence generate_compiled_quests.py
@@ -53,6 +55,8 @@ const (
 	baekryoung10QuestCodename = "QNO_TQ_BAEKRYOUNG_10"
 	baekryoung11QuestCodename = "QNO_TQ_BAEKRYOUNG_11"
 	baekryoung12QuestCodename = "QNO_TQ_BAEKRYOUNG_12"
+	baekryoung13QuestCodename = "QNO_TQ_BAEKRYOUNG_13"
+	baekryoung14QuestCodename = "QNO_TQ_BAEKRYOUNG_14"
 	baekryoung16QuestCodename = "QNO_TQ_BAEKRYOUNG_16"
 	baekryoung17QuestCodename = "QNO_TQ_BAEKRYOUNG_17"
 	baekryoung18QuestCodename = "QNO_TQ_BAEKRYOUNG_18"
@@ -65,6 +69,9 @@ const (
 	baekryoungNpcMoonshadow = "NPC_CH_MOONSHADOW"
 	baekryoung10NpcCodename = "NPC_CH_GENARAL_SP"
 	baekryoungNpcMamoje     = "NPC_KT_ACCESSORY"
+	// Sinmu in his own right: the Flame Master waiting inside
+	// step 13's hall (NPC_CH_SINMU is his step-10 speech shape).
+	baekryoungNpcFlameMaster = "NPC_CH_QT_FLAMEMASTER"
 
 	// Sinmu (NPC_CH_SINMU) waits inside step 10's hall as speech
 	// only (baekryoung10_layer.go); no spec names him as an NPC.
@@ -113,8 +120,10 @@ const (
 	// the later reward row (4,865,100 EXP, 10,000 SP) loses on EXP
 	// and agrees on SP.
 	baekryoungItemWhiteSnakeBlood = "ITEM_QNO_TQ_BAEKRYEONG_17_02"
-	baekryoung18RewardExp         = 865000
-	baekryoung18RewardSkillExp    = 10000
+	// Baekryong's letter to Sinmu, carried through step 13's hall.
+	baekryoungItemSinmuLetter  = "ITEM_QNO_TQ_BAEKRYEONG_13_01"
+	baekryoung18RewardExp      = 865000
+	baekryoung18RewardSkillExp = 10000
 
 	// Step 17's quarry and its bottles: the kill fills the empty
 	// bottle (_17_01) the stage passages hand out, and the filled
@@ -282,6 +291,25 @@ const (
 	baekryoung18SymBagFull      = "SN_TALK_QNO_TQ_BAEKRYEONG_18_05" // no room for the blood bottle
 	baekryoung18SymComplete     = "SN_TALK_QNO_TQ_BAEKRYEONG_18_06" // "Now my friend can live, right?"
 	baekryoung18SymAcceptNotice = "SN_TALK_QNO_TQ_BAEKRYEONG_18_07" // "You received the white snake's blood"
+
+	// Step 13's letter run and step 14's escort (the class slots;
+	// step 14 is never offered - its scene accepts it as step 13
+	// pays, so it carries no offer family).
+	baekryoung13SymOffer        = "SN_TALK_QNO_TQ_BAEKRYEONG_13_01" // Baekryong entrusts his letter
+	baekryoung13SymAccept       = "SN_TALK_QNO_TQ_BAEKRYEONG_13_02" // "Take this letter to Sinmu"
+	baekryoung13SymDeny         = "SN_TALK_QNO_TQ_BAEKRYEONG_13_04"
+	baekryoung13SymBagFull      = "SN_TALK_QNO_TQ_BAEKRYEONG_13_12" // no room for the letter
+	baekryoung13SymComplete     = "SN_TALK_QNO_TQ_BAEKRYEONG_13_08" // "Th..this is?! How could she be here..."
+	baekryoung13SymCompleteWord = "SN_TALK_QNO_TQ_BAEKRYEONG_13_09" // "You gave Lee Baekryong's letter to Sinmu"
+	baekryoung14SymGone         = "SN_TALK_QNO_TQ_BAEKRYEONG_14_09" // "They won't follow us this far. Well done."
+	baekryoung14SymAsk          = "SN_TALK_QNO_TQ_BAEKRYEONG_14_14" // Sinmu's request, first part
+	baekryoung14SymAskMore      = "SN_TALK_QNO_TQ_BAEKRYEONG_14_15" // Sinmu's request, second part
+	baekryoung14SymReturn       = "SN_TALK_QNO_TQ_BAEKRYEONG_14_10" // "Now I will send you back to where you were."
+	baekryoung14SymTenMinutes   = "SN_TALK_QNO_TQ_BAEKRYEONG_14_16" // "The quest will be terminated in 10 minutes."
+	baekryoung14SymFiveMinutes  = "SN_TALK_QNO_TQ_BAEKRYEONG_14_17" // five minutes left
+	baekryoung14SymEscort       = "SN_TALK_QNO_TQ_BAEKRYEONG_14_18" // "Go with Sinmu to the entrance leading to the fourth underground floor."
+	baekryoung14SymFailed       = "SN_TALK_QNO_TQ_BAEKRYEONG_14_19" // "The quest failed. Talk to Lee Baekryong and start again"
+	baekryoung14SymNotAchieved  = "SN_TALK_QNO_TQ_BAEKRYEONG_14_20" // "I don't know what you are talking about."
 
 	baekryoung17SymOffer       = "SN_TALK_QNO_TQ_BAEKRYEONG_17_01" // "all that remains is to get the white snake's blood"
 	baekryoung17SymAccept      = "SN_TALK_QNO_TQ_BAEKRYEONG_17_02" // "Use the secret passage to meet Sinmu"
@@ -564,5 +592,46 @@ var baekryoungSpecs = []QuestSpec{
 			{Items: []RewardItemLead{{ItemCodename: baekryoungItemChineseRing, Count: 1}}},
 			{Items: []RewardItemLead{{ItemCodename: baekryoungItemEuropeanRing, Count: 1}}},
 		},
+	},
+	{
+		// CQNO_TQ_BAEKRYOUNG_13 (its initializer): Baekryong's
+		// letter goes to Sinmu in the Hall of Blazing Fire
+		// (INS_QNO_TQ_BAEKRYEONG_13, definition 20). The mission
+		// is the one delivery; acceptance hands over the letter,
+		// the Flame Master's own talk pays, and his word rides
+		// the pay. The popup advertises no reward and one
+		// running, so the step pays nothing (the later reward
+		// row's 4,000,100 EXP loses). Its instance programme -
+		// the gate at Baekryong and step 14's start as the pay
+		// lands - is baekryoung13_layer.go.
+		Codename: baekryoung13QuestCodename, RequiredQuests: []string{baekryoung12QuestCodename},
+		KindByte: 1, Objective: ObjectiveDelivery, MaxCompletions: 1,
+		StartNpcCodename: baekryoung10NpcCodename, EndNpcCodename: baekryoungNpcFlameMaster,
+		DeliveryItems:     []RewardItemLead{{ItemCodename: baekryoungItemSinmuLetter, Count: 1}},
+		OfferPromptSymbol: baekryoung13SymOffer, AcceptResponseSymbol: baekryoung13SymAccept,
+		DenyResponseSymbol: baekryoung13SymDeny, InventoryFullSymbol: baekryoung13SymBagFull,
+		CompletePromptSymbol: baekryoung13SymComplete, CompleteNoticeSymbol: baekryoung13SymCompleteWord,
+	},
+	{
+		// CQNO_TQ_BAEKRYOUNG_14 (its initializer): the escort of
+		// Sinmu to the fourth floor's entrance. The class is
+		// never offered: step 13's scene accepts it as the letter
+		// pays (baekryoung13_layer.go), and its own programme
+		// (baekryoung14_layer.go) raises Sinmu, walks the
+		// thirty-minute clock and pays in the caves - the popup
+		// again advertises no reward (the later row's 4,000,100
+		// EXP loses). The native failure line fills both the
+		// complete slot and the restart notice: losing the escort
+		// fails the step and reopens step 13, which the give-up
+		// forgets list and the programme's own failure path
+		// share. Baekryong's doing line is his confused answer;
+		// the completion row never opens at his talk (the scene
+		// pays), so the talk gate stays shut for this codename.
+		// No start NPC: never offered, no offer row opens either.
+		Codename: baekryoung14QuestCodename, RequiredQuests: []string{baekryoung13QuestCodename},
+		KindByte: 1, Objective: ObjectiveTalk, MaxCompletions: 1,
+		EndNpcCodename:    baekryoung10NpcCodename,
+		NotAchievedSymbol: baekryoung14SymNotAchieved, CompletePromptSymbol: baekryoung14SymFailed,
+		GiveUpForgetsQuests: []string{baekryoung13QuestCodename},
 	},
 }

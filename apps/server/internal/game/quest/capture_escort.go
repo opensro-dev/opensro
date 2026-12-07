@@ -140,7 +140,9 @@ func (rt *Runtime) NoteCapturedFollowerDeath(c *enterworld.Character) []wire.Fra
 		}
 		return []wire.Frame{clearCaptureClock(c, at), questNotification(rule.cosDeath)}
 	}
-	return nil
+	// Sinmu's death is the escort step's own failure: the step
+	// fails and step 13 reopens (baekryoung14_layer.go).
+	return rt.failBaekryoung14Locked(c)
 }
 
 /*
