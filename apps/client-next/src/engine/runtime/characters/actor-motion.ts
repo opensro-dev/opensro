@@ -154,8 +154,9 @@ export function createActorMotion( owner: ActorOwner ) {
 	): boolean {
 		if ( clips.has( clip ) ) return true;
 		if ( !clip.startsWith( "native:" ) ) return false;
-		const url = owner.published.nativeMotionUrls.get( resource.codename )?.get( clip );
-		return url !== undefined && owner.resources.animation( resource.glb, clip, url );
+		const { published, resources } = owner;
+		const url = published.nativeMotionUrls.get( resource.codename )?.get( clip );
+		return url !== undefined && resources.animation( resource.glb, clip, url );
 	}
 
 	/*

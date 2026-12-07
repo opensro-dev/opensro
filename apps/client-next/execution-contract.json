@@ -5766,6 +5766,13 @@
 		},
 		{
 			"file": "src/engine/runtime/characters/actor-motion.ts",
+			"expression": "resources.animation",
+			"function": "clipAdmitted",
+			"kind": "callback",
+			"reason": "Characters owner lends its synchronous resource admission and clip lookup to the per-actor phase; the locomotion blend's admission re-check makes the same call."
+		},
+		{
+			"file": "src/engine/runtime/characters/actor-motion.ts",
 			"expression": "posePresentation.moving",
 			"function": "decide",
 			"kind": "callback",
