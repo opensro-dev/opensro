@@ -24,8 +24,10 @@ import (
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/testsupport/clientdata"
@@ -523,7 +525,7 @@ A Floor 5 tomb chain state on a pinned clock (the chain itself is
 covered in world/simulation; here it is only driven to its open gate).
 ================
 */
-func tombGateChainState(t *testing.T) (*simulation.MonsterState, time.Time) {
+func tombGateChainState(t *testing.T) (*simulation.MonsterState, time.Time, instance.Lease, instance.Lease) {
 	t.Helper()
 	base := time.UnixMilli(1_784_100_000_000)
 	ref := func(id uint32, codename string) monster.MonsterRef {
@@ -564,7 +566,12 @@ func tombGateChainState(t *testing.T) (*simulation.MonsterState, time.Time) {
 		t.Fatalf("InstallTombChain: %v", err)
 	}
 	chain.StartDivision(testDivision)
-	return chain, base
+	floor5Lease, opened5 := chain.OpenInstanceLayer(testDivision, tombFloor5Definition)
+	floor6Lease, opened6 := chain.OpenInstanceLayer(testDivision, tombFloor6Definition)
+	if !opened5 || !opened6 {
+		t.Fatalf("tomb layers did not open (%v, %v)", opened5, opened6)
+	}
+	return chain, base, floor5Lease, floor6Lease
 }
 
 /*
@@ -572,14 +579,14 @@ func tombGateChainState(t *testing.T) (*simulation.MonsterState, time.Time) {
 tombGateAdvance
 
 Steps the chain one second at a time up to the offset and returns the
-live Floor 5 instances.
+live Floor 5 layer instances.
 ================
 */
-func tombGateAdvance(chain *simulation.MonsterState, base time.Time, fromMs, toMs int64) []monster.Instance {
+func tombGateAdvance(chain *simulation.MonsterState, floor5 instance.Lease, base time.Time, fromMs, toMs int64) []monster.Instance {
 	for step := fromMs + 1000; step <= toMs; step += 1000 {
 		chain.AdvancePopulation(base.UnixMilli() + step)
 	}
-	return chain.InstancesInRegions(testDivision, []uint16{0x8003})
+	return chain.PopulationInstances(testDivision, floor5, []uint16{0x8003})
 }
 
 /*
@@ -617,7 +624,7 @@ func TestFloor6WalkInWaitsForTheFlameMaster(t *testing.T) {
 	if err := rt.ConfigurePortals(gamedatatest.TextdataDir(t)); err != nil {
 		t.Fatal(err)
 	}
-	chain, base := tombGateChainState(t)
+	chain, base, floor5, _ := tombGateChainState(t)
 	rt.Monsters = chain
 	rt.WalkInZoneAt = func(at simulation.Spawn) string {
 		if at.RegionID == 0x8003 && at.X > 500 {
@@ -633,6 +640,12 @@ func TestFloor6WalkInWaitsForTheFlameMaster(t *testing.T) {
 	if err := rt.AdmitCharacterSession(testDivision, c.Name, 1); err != nil {
 		t.Fatal(err)
 	}
+	// The walker stands inside a Floor 5 layer, as a party the Sarin
+	// gate transferred in now does (#5720).
+	if status := rt.TransferCharacterToInstance(testDivision, c, floor5, simulation.Spawn{RegionID: 0x8003, X: 100, Y: -50, Z: 100}); status != instance.Success {
+		t.Fatalf("transfer into the Floor 5 layer: status %d", status)
+	}
+	*pushed = nil
 	rt.advanceWalkIns(1000)
 	if len(*pushed) != 0 {
 		t.Fatalf("outside the zone pushed %+v", *pushed)
@@ -652,17 +665,17 @@ func TestFloor6WalkInWaitsForTheFlameMaster(t *testing.T) {
 	}
 
 	// Run the chain: four guardians, then the Flame Master.
-	live := tombGateAdvance(chain, base, 0, 5000)
+	live := tombGateAdvance(chain, floor5, base, 0, 5000)
 	for _, codename := range []string{"MOB_TQ_EASTGUARDIAN", "MOB_TQ_SOUTHGUARDIAN", "MOB_TQ_WESTGUARDIAN", "MOB_TQ_NORTHGUARDIAN"} {
 		if !chain.Defeat(testDivision, tombGateLiveGid(t, live, codename), base.Add(6*time.Second)) {
 			t.Fatalf("defeat %s rejected", codename)
 		}
 	}
-	live = tombGateAdvance(chain, base, 5000, 10000)
+	live = tombGateAdvance(chain, floor5, base, 5000, 10000)
 	if !chain.Defeat(testDivision, tombGateLiveGid(t, live, "MOB_TQ_FLAMEMASTER"), base.Add(11*time.Second)) {
 		t.Fatal("defeat Flame Master rejected")
 	}
-	if !chain.TombGateOpen(testDivision, simulation.TombGateFloor6Entry) {
+	if !chain.TombGateOpenIn(testDivision, floor5, simulation.TombGateFloor6Entry) {
 		t.Fatal("chain gate still shut after the Flame Master died")
 	}
 
@@ -677,10 +690,19 @@ func TestFloor6WalkInWaitsForTheFlameMaster(t *testing.T) {
 	if got := *c.World.Spawn.RegionID; got != 0x8002 {
 		t.Fatalf("arrived in region %#x, want Floor 6 (0x8002)", got)
 	}
+	// The arrival is inside the Floor 6 layer paired with the walker's
+	// Floor 5 layer, and the Floor 4 return anchor survives the crossing.
+	if paired, ok := rt.tombFloor6Layers.Load(instanceWorldKey{division: testDivision, id: floor5.ID}); !ok ||
+		instance.ID(domain.CharacterWorldInstance(c)) != paired.(instance.Lease).ID {
+		t.Fatalf("arrived in world %v, want the paired Floor 6 layer", domain.CharacterWorldInstance(c))
+	}
+	if c.World.InstanceReturn == nil {
+		t.Fatal("the Floor 4 return anchor was lost crossing into Floor 6")
+	}
 	// The exit leads where the floor's drawn order stands its portal
 	// (#4814); the fixture's draw is not the identity, so a fixed
 	// pairing would land at East instead.
-	portal, ok := chain.TombFloor5Destination(testDivision, tombFloor5ExitZones["GATE_JINSI_05X01-1"])
+	portal, ok := chain.TombFloor5DestinationIn(testDivision, floor5, tombFloor5ExitZones["GATE_JINSI_05X01-1"])
 	if !ok || portal == 0 {
 		t.Fatalf("fixture order sends place 0 to portal %d (%v); want a non-identity draw", portal, ok)
 	}
@@ -735,7 +757,7 @@ func TestFloor6ArenaPortalsWaitForTheirStages(t *testing.T) {
 	if err := rt.ConfigurePortals(gamedatatest.TextdataDir(t)); err != nil {
 		t.Fatal(err)
 	}
-	chain, base := tombGateChainState(t)
+	chain, base, _, floor6 := tombGateChainState(t)
 	rt.Monsters = chain
 	rt.WalkInZoneAt = func(at simulation.Spawn) string {
 		if at.RegionID != 0x8002 {
@@ -757,6 +779,12 @@ func TestFloor6ArenaPortalsWaitForTheirStages(t *testing.T) {
 	if err := rt.AdmitCharacterSession(testDivision, c.Name, 1); err != nil {
 		t.Fatal(err)
 	}
+	// The walker stands inside a Floor 6 layer (#5720): its arena
+	// portals answer to that layer's own chain.
+	if status := rt.TransferCharacterToInstance(testDivision, c, floor6, simulation.Spawn{RegionID: 0x8002, X: 0, Y: 1785, Z: 59}); status != instance.Success {
+		t.Fatalf("transfer into the Floor 6 layer: status %d", status)
+	}
+	*pushed = nil
 	rt.advanceWalkIns(1000)
 	if len(*pushed) != 0 {
 		t.Fatalf("outside the zones pushed %+v", *pushed)
@@ -785,7 +813,7 @@ func TestFloor6ArenaPortalsWaitForTheirStages(t *testing.T) {
 	}
 
 	// Clear the west wave through the chain; its portal opens.
-	tombGateAdvance(chain, base, 0, 5000)
+	tombGateAdvance(chain, floor6, base, 0, 5000)
 	west := map[string]bool{}
 	for _, codename := range []string{
 		"MOB_TQ_TOMBBUGGHOST_CLON2", "MOB_TQ_SNAKESLAVE_CLON2", "MOB_TQ_TOMBBUGGHOST_CLON", "MOB_TQ_SNAKEWOMAN_CLON2",
@@ -796,7 +824,7 @@ func TestFloor6ArenaPortalsWaitForTheirStages(t *testing.T) {
 		west[codename] = true
 	}
 	killed := 0
-	for _, in := range chain.InstancesInRegions(testDivision, []uint16{0x8002}) {
+	for _, in := range chain.PopulationInstances(testDivision, floor6, []uint16{0x8002}) {
 		if !west[in.Ref.Codename] {
 			continue
 		}
@@ -808,7 +836,7 @@ func TestFloor6ArenaPortalsWaitForTheirStages(t *testing.T) {
 	if killed != 75 {
 		t.Fatalf("west wave killed = %d, want 75", killed)
 	}
-	if !chain.TombGateOpen(testDivision, "Chins_Floor6_Portal3") {
+	if !chain.TombGateOpenIn(testDivision, floor6, "Chins_Floor6_Portal3") {
 		t.Fatal("west portal (Portal3) shut after the west wave died")
 	}
 

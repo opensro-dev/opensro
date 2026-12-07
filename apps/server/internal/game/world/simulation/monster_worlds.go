@@ -154,6 +154,12 @@ func (s *MonsterState) ReleasePopulation(division string, lease instance.Lease) 
 	}
 	if state := s.worldPopulations[key]; state != nil {
 		state.instances.release()
+		// The tomb chain keys its per-population state by the state
+		// itself: a released layer's gates and portal draw die with it
+		// (#5720).
+		if s.tombChain != nil {
+			s.tombChain.forgetPopulation(state)
+		}
 	}
 	delete(s.worldPopulations, key)
 	delete(s.retirementRequests, key)
