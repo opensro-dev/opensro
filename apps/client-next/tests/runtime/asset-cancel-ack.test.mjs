@@ -114,3 +114,27 @@ test("a release that arrives after the request deadline does not fail the asset 
 	// The late acknowledgement was reported once, never silently passed.
 	assert.deepEqual( assets.takeDegradations().map( d => d.code ), [ "asset-cancel-unacknowledged" ] );
 });
+
+test("a release awaited behind a worker that keeps reporting work is not reported", t => {
+	// City-scale scene preparation keeps the worker inside synchronous work
+	// for over a minute while sibling jobs keep reporting progress: the
+	// worker is acknowledging, just late. The acknowledgement window is a
+	// silence window like every load's, so the cancellation behind it is
+	// never reported - only worker silence abandons it (21 reports,
+	// Nov-Dec 2026, while the fixed clock still fired).
+	const { assets, worker, clock } = fixture( t );
+	const id = assets.request( PROGRAMS );
+	assets.cancel( id );
+	const sibling = assets.request( PROGRAMS );
+	defined( worker ).onmessage( { data: { kind: "job-decoding", id: sibling } } );
+	// A sibling's decode reports work every 30 s for two minutes.
+	for ( let units = 1; units <= 4; units++ ) {
+		clock.now += 30000;
+		defined( worker ).onmessage( { data: { kind: "job-decoding-progress", id: sibling, units } } );
+		assert.equal( assets.health().phase, "running" );
+		assert.deepEqual( assets.takeDegradations(), [] );
+	}
+	defined( worker ).onmessage( { data: { kind: "released", id } } );
+	assert.equal( assets.available(), 3 );
+	assert.deepEqual( assets.takeDegradations(), [] );
+});

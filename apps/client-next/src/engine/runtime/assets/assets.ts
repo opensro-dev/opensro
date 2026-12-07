@@ -51,11 +51,16 @@ const REQUEST_STALL_MS = 120000;
 const REQUEST_DECODE_STALL_MS = 60000;
 const REQUEST_ABSOLUTE_MS = 600000;
 // A cancellation's own acknowledgement window, from the cancel: a request
-// cancelled late in its deadline still gets this long to be released. The
-// worker acknowledges on receipt, but receipt waits behind the decode a
-// sibling job is inside - and this same watchdog sanctions a decode for
-// REQUEST_DECODE_STALL_MS of silence. A shorter window reports that
-// healthy worker as unanswering (#2871), so the two windows are one.
+// cancelled late in its deadline still gets this long of worker silence to
+// be released. The worker acknowledges on receipt, but receipt waits
+// behind the synchronous work a sibling job is inside - and this same
+// watchdog sanctions a decode for REQUEST_DECODE_STALL_MS of silence. A
+// shorter window reports that healthy worker as unanswering (#2871), so
+// the two windows are one. Like every load in this owner, the window is a
+// silence window: a worker audibly working (job notes arriving) has not
+// stopped acknowledging, so noteWorkerActivity slides it too - a fixed
+// clock fired asset-cancel-unacknowledged on city-scale scene
+// preparation while the worker decoded on (21 reports, Nov-Dec 2026).
 const CANCEL_ACK_MS = REQUEST_DECODE_STALL_MS;
 // Recent finished download attempts kept for the bug report (#4580): at a
 // report's scale a few minutes of requests, never a session's whole history.
@@ -191,8 +196,11 @@ export function createAssets(): AssetOwner {
 	worker acknowledges (its late result or release), like a cancellation:
 	the worker still counts the job against its own capacity.
 	An overdue acknowledgement abandons its job: the slot stays reserved (the
-	worker may still be running it) and a degraded fault is recorded. Only when
-	every slot is abandoned has the worker stopped answering.
+	worker may still be running it) and a degraded fault is recorded. Overdue
+	means silent: the acknowledgement window slides on worker activity like
+	every other window here, so only a worker that sent nothing for the whole
+	window is unanswering. Only when every slot is abandoned has the worker
+	stopped answering.
 	A stalled network read never reaches it: the loader abandons a download
 	after its no-progress window and retries (about 91 s for headers that
 	arrive late and a body that then stalls), then answers with a transient
@@ -245,16 +253,26 @@ export function createAssets(): AssetOwner {
 	job is the only liveness every job has - the loader already credits
 	one download's bytes to every waiting load for the same reason
 	(#4508). Each live job's stall window therefore slides, in the phase
-	that job is in; the absolute ceiling in checkDeadline never slides,
-	and a job the busy worker never reaches dies of it. A worker serving
-	nothing reports nothing, and total silence still expires each job
-	inside its own window.
+	that job is in - a job awaiting its release (cancelled or expired)
+	slides on its acknowledgement window the same way; the absolute
+	ceiling in checkDeadline never slides, and a job the busy worker
+	never reaches dies of it. A worker serving nothing reports nothing,
+	and total silence still expires each job inside its own window.
 	================
 	*/
 	function noteWorkerActivity() {
 		const now = performance.now();
 		for ( const job of jobs.values() ) {
-			if ( job.result || job.cancelled ) continue;
+			if ( job.settled ) continue;
+			// A job awaiting its release (cancelled or expired) waits on the
+			// same worker as a load does: any arriving note proves the
+			// worker is still acknowledging, just late, so its window is
+			// the cancellation silence window, slid like every other.
+			if ( job.cancelled || job.expired ) {
+				job.deadline = now + CANCEL_ACK_MS;
+				continue;
+			}
+			if ( job.result ) continue;
 			job.deadline = now + (job.decoding ? REQUEST_DECODE_STALL_MS : REQUEST_STALL_MS);
 		}
 	}
