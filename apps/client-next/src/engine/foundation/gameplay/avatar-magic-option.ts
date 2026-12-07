@@ -134,6 +134,49 @@ export function avatarMagicOptionCount( item: InventoryItem ): number {
 
 /*
 ================
+avatarMagicOptionCodenames
+
+The codenames an avatar item already carries: each magic word's
+definition (78B1B0 resolves it, 7E10C0 / 80D1F0), named as the
+assignment rows name it, so the candidate erase (78B428) compares like
+with like.
+================
+*/
+export function avatarMagicOptionCodenames( item: InventoryItem ): readonly string[] {
+	const references = item.magicReferences ?? [];
+	const names: string[] = [];
+	for ( const encoded of item.magic ) {
+		const id = Number( BigInt( encoded ) & 0xffffn );
+		const name = references.find( r => r.paramId === id )?.optionName;
+		if ( name !== undefined && !names.includes( name ) ) names.push( name );
+	}
+	return names;
+}
+
+/*
+================
+avatarMagicOptionsForItem
+
+The grant window's rows for a dropped item: its part's assignment rows
+minus the options it already carries, the erase 78B1B0 performs right
+after 78C720 fills the candidates, so the drop (6EB570) lists one row
+per remaining candidate and needs no further filter. A grant adds the
+option to the item, so the granted row leaves the list by itself.
+================
+*/
+export function avatarMagicOptionsForItem(
+	parts: readonly AvatarMagicOptionPart[],
+	item: InventoryItem | undefined
+): readonly AvatarMagicOption[] {
+	if ( !item ) return [];
+	const part = grantableAvatarPart( item.typeFlags );
+	const rows = parts.find( p => p.part === part )?.options ?? [];
+	const carried = avatarMagicOptionCodenames( item );
+	return rows.filter( option => !carried.includes( option.codename ) );
+}
+
+/*
+================
 avatarMagicOptionText
 
 MagicOption_FormatAvatarParam (553980) as both v1.150 callers use it (no

@@ -699,6 +699,7 @@ import { cosChatCommand, cosChatStance, type CosChatCommand } from "@/engine/fou
 import {
 	AVATAR_MAGIC_OPTION_FUNCTION,
 	avatarMagicOptionCount,
+	avatarMagicOptionsForItem,
 	avatarMagicOptionText,
 	avatarPartSymbol,
 	grantableAvatarPart
@@ -7861,11 +7862,10 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id.startsWith( "magic-option-row:" ) ) magicOptionHud.choose( id.slice( 17 ) );
 		else if ( id === "magic-option-up" || id === "magic-option-down" ) {
 			const grant = view.gameplay?.magicOption,
-				item = view.gameplay?.inventory.find( r => r.slot === grant?.item ),
-				part = item ? grantableAvatarPart( item.typeFlags ) : null;
+				item = view.gameplay?.inventory.find( r => r.slot === grant?.item );
 			magicOptionHud.scroll(
 				id === "magic-option-up" ? -1 : 1,
-				grant?.parts.find( p => p.part === part )?.options.length ?? 0
+				avatarMagicOptionsForItem( grant?.parts ?? [], item ).length
 			);
 		} else if ( id === "magic-option-confirm" ) {
 			const codename = magicOptionHud.state().codename;
@@ -10018,8 +10018,7 @@ export function createUi( ports: UiPorts ) {
 				// thumb moves it like the arrows, as its CIFVerticalScroll does.
 				const grant = view?.gameplay?.magicOption,
 					item = view?.gameplay?.inventory.find( r => r.slot === grant?.item ),
-					part = item ? grantableAvatarPart( item.typeFlags ) : null,
-					count = grant?.parts.find( p => p.part === part )?.options.length ?? 0;
+					count = avatarMagicOptionsForItem( grant?.parts ?? [], item ).length;
 				if ( event.kind === "scroll" ) {
 					const area = controls.find( c => c.id === "magic-option-list" );
 					if ( area && containsPoint( area.rect, event.x, event.y ) ) {
@@ -13201,10 +13200,13 @@ export function createUi( ports: UiPorts ) {
 			}
 			gachaWasVisible = gachaVisible;
 			// B338 lock 0x80000000 (75AE50) shows the grant window with the inventory.
+			const magicGrant = next.gameplay?.magicOption,
+				magicItem = magicGrant ? next.gameplay?.inventory.find( r => r.slot === magicGrant.item ) : undefined;
 			if (
 				magicOptionHud.sync(
-					phase === "world" && !!next.gameplay?.magicOption?.visible,
-					next.gameplay?.magicOption?.item ?? null
+					phase === "world" && !!magicGrant?.visible,
+					magicGrant?.item ?? null,
+					magicGrant && magicItem ? avatarMagicOptionsForItem( magicGrant.parts, magicItem ) : undefined
 				)
 			) setPanel( GRANT_PANEL );
 			if ( next.session && next.session.revision !== lastSessionRevision ) {
@@ -21822,7 +21824,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						] ),
 						item = game?.inventory.find( r => r.slot === grant.item ),
 						part = item ? grantableAvatarPart( item.typeFlags ) : null,
-						options = grant.parts.find( p => p.part === part )?.options ?? [],
+						options = avatarMagicOptionsForItem( grant.parts, item ),
 						choice = magicOptionHud.state(),
 						busy = !!game?.inventoryPending || grant.phase !== "idle";
 					// Frame close and authored Cancel are separate native controls with one action.
