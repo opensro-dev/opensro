@@ -115,7 +115,9 @@ fortressLocationTooltip
 
 Client 577371-5774C9: the fortress's name with its scale in parentheses
 ("(%s)", client BD9B44), then "%s : %s" of the occupying guild, or of
-UIIT_STT_NONE while nobody holds it.
+UIIT_STT_NONE while nobody holds it. The later client (v1.696, #3917)
+adds the holder's About text under it (UIIT_STT_MAP_FORTRESS_GUILD_INTRODUCE,
+"About Guild: %s"); a guild that wrote none shows no line.
 ================
 */
 export function fortressLocationTooltip(
@@ -124,11 +126,16 @@ export function fortressLocationTooltip(
 	lookup: ( key: string ) => string
 ): string[] {
 	const scale = fortress.scale ? "UIIT_STT_FORT_SCALE_SMALL" : "UIIT_STT_FORT_SCALE_BIG";
-	const guild = state.wars.find( row => row.id === fortress.id )?.name ?? "";
-	return [
+	const war = state.wars.find( row => row.id === fortress.id );
+	const guild = war?.name ?? "";
+	const lines = [
 		lookup( fortress.nameStrId ?? fortress.code ) + "(" + lookup( scale ) + ")",
 		lookup( "UIIT_STT_FORT_OFFICAL_OCCUPYGUILD" ) + " : " + (guild || lookup( "UIIT_STT_NONE" ))
 	];
+	if ( war?.introduce ) {
+		lines.push( fortressWarFormat( lookup( "UIIT_STT_MAP_FORTRESS_GUILD_INTRODUCE" ), [ war.introduce ] ) );
+	}
+	return lines;
 }
 
 /*

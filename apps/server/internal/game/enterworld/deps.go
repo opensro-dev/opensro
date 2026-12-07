@@ -156,6 +156,10 @@ type Deps struct {
 	// rule (action/fellowriding.go, #4796) so the client admits a Fellow
 	// ride; false is the v1.150 baseline.
 	FellowRiding bool
+	// AlchemyBox publishes the later-native (v1.696) SRO_ALCHEMY_BOX
+	// rule (item/alchemy/box.go, #3915) so the client draws the tabbed
+	// Alchemy box; false is the v1.150 baseline.
+	AlchemyBox bool
 	// QuickFuse publishes the port-only SRO_QUICK_FUSE rule
 	// (action/quickfuse.go); false is native.
 	QuickFuse bool

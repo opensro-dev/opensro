@@ -76,6 +76,7 @@ func (a *Authority) Restore(divisionID string, store domain.FortressStore) error
 		}
 		record.TaxRate, record.TaxGold, record.savedTax = row.TaxRate, row.TaxGold, row.TaxGold
 		record.CreatedDungeonCount, record.CreatedDungeonStampMs = row.CreatedDungeonCount, row.CreatedDungeonStampMs
+		record.Introduction = row.Introduction
 	}
 	for _, row := range requests {
 		if a.parked[row.FortressID] {
@@ -117,6 +118,7 @@ func (a *Authority) saveRecordLocked(divisionID string, record *Record) error {
 		BattleRecords: battleRows(record), StaffFlags: record.StaffFlags,
 		TaxRate: record.TaxRate, TaxGold: record.TaxGold,
 		CreatedDungeonCount: record.CreatedDungeonCount, CreatedDungeonStampMs: record.CreatedDungeonStampMs,
+		Introduction: record.Introduction,
 	})
 	if err == nil {
 		record.savedTax = record.TaxGold

@@ -61,6 +61,9 @@ func (rt *Runtime) fortressServiceQuery(division string, c *enterworld.Character
 	if request.Action == siege.ActionDungeonQuery || request.Action == siege.ActionDungeonCreate || request.Action == siege.ActionDungeonEnter {
 		return rt.fortressDungeonService(division, c, request)
 	}
+	if request.Action == siege.ActionIntroQuery || request.Action == siege.ActionIntroSet {
+		return rt.fortressIntroService(division, c, request)
+	}
 	if request.Action == siege.ActionTaxCollect {
 		return rt.fortressTaxCollect(division, c, request)
 	}

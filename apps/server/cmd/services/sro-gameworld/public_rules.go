@@ -47,6 +47,7 @@ import (
 	"opensro.online/server/internal/game/world/alexandria"
 	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/climate"
+	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/movement"
 	"opensro.online/server/internal/game/world/pharaohtemple"
@@ -227,6 +228,10 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Native: "The Bandit fortress by Jangan holds no fortress war.",
 				Now:    "The Bandit fortress joins the fortress war with its fort stone, gate and towers.",
 				Why:    "The later client's fortress beside Jangan, run once the shard has guilds enough to fill it."},
+			{Flag: fortress.EnvFortIntroduction, On: fortress.IntroductionEnabled(),
+				Native: "A fortress shows no introduction text.",
+				Now:    "The guild holding a fortress can write an introduction of up to 120 letters at its fortress manager (Experimental: Fortress introduction); its master writes it, its members read it, and a fortress war's end clears it.",
+				Why:    "The later server's fortress introduction (#5341), for guilds that hold a fortress and want to say who they are."},
 			{Flag: monster.EnvJanganFortress, On: !monster.JanganFortressEnabled(),
 				Native: "Jangan's fortress holds a fortress war every week.",
 				Now:    "Jangan's fortress holds no fortress war: its list row, applications and siege world are closed.",
@@ -279,6 +284,10 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Native: "A Fellow pet fights at your side; nobody rides one.",
 				Now:    "A summoned Fellow can be ridden: it presents its saddle model and carries its rider at its own run speed, like a transport.",
 				Why:    "The later client's Fellow riding (v1.696), admitted behind this switch; the original behaviour returns with one setting."},
+			{Flag: alchemy.EnvAlchemyBox, On: alchemy.BoxEnabled(os.Getenv(alchemy.EnvAlchemyBox)),
+				Native: "Alchemy works in the classic window, and degree-12 equipment cannot be dismantled for its advanced materials.",
+				Now:    "Alchemy opens in the tabbed Alchemy box (Manufacture, Strengthening, Disjoint, Dismantle); degree-12 equipment dismantles with an Advanced Destroyer Rondo.",
+				Why:    "The later client's Alchemy box (v1.696), admitted behind this switch; the original behaviour returns with one setting."},
 			{Flag: EnvStoragePages, On: storagePages.Personal > 0,
 				Native: "A storage keeper's warehouse holds 5 pages (150 slots).",
 				Now:    storagePagesNow("The warehouse", storagePages.Personal),

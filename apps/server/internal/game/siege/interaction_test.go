@@ -93,6 +93,44 @@ func TestInteractionNativeRequests(t *testing.T) {
 
 /*
 ================
+TestIntroActionsDecode
+
+The introduction doors (#5341): the read is the plain
+{target, action, fortress} shape; the set appends a u16 byte count
+and that many bytes, no more and no fewer. Both belong to the
+fortress manager's service (0x17).
+================
+*/
+func TestIntroActionsDecode(t *testing.T) {
+	query, err := DecodeInteraction([]byte{0x44, 0x33, 0x22, 0x11, ActionIntroQuery, 0x08, 0x07, 0x06, 0x05})
+	if err != nil || query != (Interaction{Action: ActionIntroQuery, Target: 0x11223344, Fortress: 0x05060708}) {
+		t.Fatalf("intro query decode = %+v, %v", query, err)
+	}
+	set, err := DecodeInteraction([]byte{0x44, 0x33, 0x22, 0x11, ActionIntroSet, 0x08, 0x07, 0x06, 0x05, 3, 0, 'a', 'b', 'c'})
+	if err != nil || set.Text != "abc" || set.Fortress != 0x05060708 {
+		t.Fatalf("intro set decode = %+v, %v", set, err)
+	}
+	empty, err := DecodeInteraction([]byte{0x44, 0x33, 0x22, 0x11, ActionIntroSet, 0x08, 0x07, 0x06, 0x05, 0, 0})
+	if err != nil || empty.Text != "" {
+		t.Fatalf("intro empty set decode = %+v, %v", empty, err)
+	}
+	for _, bad := range [][]byte{
+		{0x44, 0x33, 0x22, 0x11, ActionIntroSet, 0x08, 0x07, 0x06, 0x05, 3, 0, 'a', 'b'},           // one byte short of the count
+		{0x44, 0x33, 0x22, 0x11, ActionIntroSet, 0x08, 0x07, 0x06, 0x05, 3, 0, 'a', 'b', 'c', 'd'}, // one past it
+		{0x44, 0x33, 0x22, 0x11, ActionIntroSet, 0x08, 0x07, 0x06, 0x05, 3},                        // the count itself cut
+		{0x44, 0x33, 0x22, 0x11, ActionIntroQuery, 0x08, 0x07, 0x06, 0x05, 0},                      // a trailing byte on the read
+	} {
+		if _, err := DecodeInteraction(bad); err == nil {
+			t.Fatalf("accepted malformed intro frame %x", bad)
+		}
+	}
+	if InteractionService(ActionIntroQuery) != 0x17 || InteractionService(ActionIntroSet) != 0x17 {
+		t.Fatal("the introduction doors do not belong to the fortress manager")
+	}
+}
+
+/*
+================
 TestConstructionHeaderIsExplicit
 ================
 */
@@ -129,15 +167,18 @@ func TestConstructionHeaderIsExplicit(t *testing.T) {
 ================
 TestLaterServerActionsAreOutsideClientScope
 
-Every later action stays outside the wire's scope except the three
-Cave of Discipline doors the port composes itself (#5726 slices 2-3):
-they keep the later dispatcher's numbering, so their bytes are spoken
-for. The leave door (0x20) stays unspoken until its own slice.
+Every later action stays outside the wire's scope except the doors
+the port composes itself: the three Cave of Discipline doors (#5726
+slices 2-3) and the two fortress introduction doors (#5341), which
+keep the later dispatcher's numbering, so their bytes are spoken
+for. The doors between them (0x1B, 0x1C) and the leave door (0x20)
+stay unspoken until their own slices.
 ================
 */
 func TestLaterServerActionsAreOutsideClientScope(t *testing.T) {
 	for action := 25; action <= 255; action++ {
-		if uint8(action) == ActionDungeonQuery || uint8(action) == ActionDungeonCreate || uint8(action) == ActionDungeonEnter {
+		if uint8(action) == ActionDungeonQuery || uint8(action) == ActionDungeonCreate || uint8(action) == ActionDungeonEnter ||
+			uint8(action) == ActionIntroQuery || uint8(action) == ActionIntroSet {
 			continue
 		}
 		if _, err := DecodeInteraction([]byte{1, 0, 0, 0, byte(action), 1, 0, 0, 0}); err == nil {

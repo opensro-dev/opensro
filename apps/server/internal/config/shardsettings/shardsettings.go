@@ -115,6 +115,13 @@ var Settings = []Setting{
 	// kinds' staged rows carry the saddle and the gate byte, so this
 	// switch is the only door. Off is the v1.150 baseline.
 	{Env: "SRO_FELLOW_RIDING", NomadVar: "fellow_riding", Default: "off", Origin: LaterNativeOrigin("v1.696")},
+	// Later-native (v1.696, #3915): the tabbed Alchemy box. The build
+	// stages the Advanced Destroyer Rondo and the box's captions under
+	// the same switch (scripts/content/alchemy_box_items_import.py);
+	// at runtime the server charges that rondo for a degree-12
+	// dismantle and the client draws the four tabs. The v1.150
+	// baseline has neither the rondo nor the tabs, so off is native.
+	{Env: "SRO_ALCHEMY_BOX", NomadVar: "alchemy_box", Default: "off", Origin: LaterNativeOrigin("v1.696")},
 	{Env: "SRO_BETA_STARTER_KIT", NomadVar: "beta_starter_kit", Default: "off", Validation: ValueSwitch},
 	{Env: "SRO_BETA_PLAYER_MAP", NomadVar: "beta_player_map", Default: "off", Validation: ValueSwitch},
 	// Port-only, not native: several characters of one account in the
@@ -343,6 +350,13 @@ var Settings = []Setting{
 	// switch, as Hotan's. Off by default since #5322: a shard that wants
 	// the Bandit fortress sets it on (docs/features/LATER_FORTRESSES.md).
 	{Env: "SRO_FORT_BIJEOKDAN", NomadVar: "fort_bijeokdan", Default: "off"},
+	// The fortress introduction (the v1.188 server's manager actions
+	// 0x19/0x1A, #5341): the holder guild's master writes the text the
+	// fortress page shows. The v1.150 client never sends those
+	// actions, so the port's client speaks them only behind its own
+	// Experimental row. Off is the v1.150 shard.
+	{Env: "SRO_FORT_INTRODUCTION", NomadVar: "fort_introduction", Default: "off",
+		Origin: LaterNativeOrigin("v1.188")},
 	// Port-only, not native: the export-world areas from the pinned
 	// content archive (#3329). Build and server read the same switch;
 	// off leaves every imported row out of the build and the areas'

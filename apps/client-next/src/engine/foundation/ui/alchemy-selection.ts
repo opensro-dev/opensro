@@ -67,9 +67,13 @@ export function isAlchemyEquipment( typeFlags: number ): boolean {
 /*
 ================
 alchemySlotCapacity
+
+The Alchemy box (box, #3915) opens a third slot on the stone modes:
+the catalyst's (alchemyBoxSelection).
 ================
 */
-export function alchemySlotCapacity( mode: AlchemyMode ) {
+export function alchemySlotCapacity( mode: AlchemyMode, box = false ) {
+	if ( box && (mode === "magic" || mode === "attribute") ) return 3;
 	return mode === "compound" ? 9 : mode === "advanced" ? 5 : mode === "reinforce" ? 3 : 2;
 }
 
@@ -291,6 +295,189 @@ export function alchemySelection(
 	}
 	const capacity = alchemySlotCapacity( mode );
 	return slots.length >= capacity ? null : { mode, slots: [ ...slots, item.slot ] };
+}
+
+// The Alchemy catalyst (v1.696 Alchemy box, #3915): the one item the
+// server's Stone admits as a third slot (the server names the same
+// codename, alchemy/stones.go); it forces the stone's roll to pass.
+export const ALCHEMY_CATALYST = "ITEM_EVENT_ARCHEMY_REINFORCE_RATIO_100";
+
+// The stone type words (3/3/11/1, 3/3/11/7, 3/3/11/2) and the elixir's
+// (3/3/10/1), as alchemySelection's branches read them.
+const MAGIC_STONE_FLAGS = [ 0x0dec, 0x3dec ] as const,
+	ATTRIBUTE_STONE_FLAGS = 0x15ec,
+	ELIXIR_FLAGS = 0x0d6c;
+
+/*
+================
+The Alchemy box's tabs (v1.696 CIFNewAlchemyBox, #3915)
+
+The later window is tabbed: Manufacture, Strengthening, Disjoint and
+Dismantle (its mode byte names strengthen 3, disjoint 0, dismantle 1;
+manufacture is the panel the constructor builds first). Each tab owns
+one classic operation: the tab says what a drop means, instead of the
+first drop choosing the page. label/help/start name the tab's
+textuisystem rows (staged with the box, alchemy_box_items_import.py).
+================
+*/
+export type AlchemyBoxTab = "manufacture" | "strengthen" | "disjoint" | "dismantle";
+
+export const ALCHEMY_BOX_TABS = [
+	{
+		tab: "manufacture",
+		label: "UIIT_CTL_ALCHEMYBOX_TAP_MANUFACTURING",
+		help: "UIIT_STT_ALCHEMYBOX_HELP_MANUFACTURING",
+		start: "UIIT_CTL_ALCHEMYBOX_BUTTON_MANUFACTURING"
+	},
+	{
+		tab: "strengthen",
+		label: "UIIT_CTL_ALCHEMYBOX_TAP_STRENGTHENING",
+		help: "UIIT_STT_ALCHEMYBOX_HELP_STRENGTHENING",
+		start: "UIIT_CTL_ALCHEMYBOX_BUTTON_STRENGTHENING"
+	},
+	{
+		tab: "disjoint",
+		label: "UIIT_CTL_ALCHEMYBOX_TAP_DISJOINTING",
+		help: "UIIT_STT_ALCHEMYBOX_HELP_DISJOINTING",
+		start: "UIIT_CTL_ALCHEMYBOX_BUTTON_DISJOINTING_SLOT"
+	},
+	{
+		tab: "dismantle",
+		label: "UIIT_CTL_ALCHEMYBOX_TAP_DISMANTLING",
+		help: "UIIT_STT_ALCHEMYBOX_HELP_DISMANTLING",
+		start: "UIIT_CTL_ALCHEMYBOX_BUTTON_DISMANTLING"
+	}
+] as const;
+
+// The classic modes each tab admits: a drop that would leave the
+// tab's operation binds nothing.
+const BOX_TAB_MODES = {
+	manufacture: [ "advanced" ],
+	strengthen: [ "reinforce", "magic", "attribute" ],
+	disjoint: [ "compound" ],
+	dismantle: [ "dissolve" ]
+} as const;
+
+/*
+================
+alchemyBoxTabMode
+
+The mode a tab starts from before any drop picks its operation.
+================
+*/
+export function alchemyBoxTabMode( tab: AlchemyBoxTab ): AlchemyMode {
+	return tab === "manufacture" ?
+		"advanced" :
+		tab === "disjoint" ?
+		"compound" :
+		tab === "dismantle" ?
+		"dissolve" :
+		"reinforce";
+}
+
+/*
+================
+alchemyBoxSelection
+
+A drop on the tabbed window: alchemySelection's rules with the tab
+holding the operation. The catalyst is the one new binding: behind a
+slotted stone on the Strengthen tab it takes the third slot (the
+server's catalyst slot); anywhere else it binds nothing. A refusal
+from the classic rules passes through, so the tabs refuse as the
+pages did.
+================
+*/
+export function alchemyBoxSelection(
+	tab: AlchemyBoxTab,
+	mode: AlchemyMode,
+	slots: readonly number[],
+	item: InventoryItem,
+	target?: InventoryItem
+): { mode: AlchemyMode; slots: number[]; refusal?: string; } | null {
+	if ( slots.includes( item.slot ) ) return alchemySelection( mode, slots, item, target );
+	if ( item.codename === ALCHEMY_CATALYST ) {
+		if ( tab !== "strengthen" || slots.length !== 2 || (mode !== "magic" && mode !== "attribute") ) return null;
+		return { mode, slots: [ ...slots, item.slot ] };
+	}
+	const next = alchemySelection( mode, slots, item, target );
+	if ( !next || next.refusal ) return next;
+	return BOX_TAB_MODES[tab].some( mode => mode === next.mode ) ? next : null;
+}
+
+/*
+================
+alchemyDisjointAll
+
+The Disjoint tab's all-slots press: the bag's first Void Rondo and
+every material stack (the page's eight slots), in slot order, with
+the total count the run processes. No rondo or no material refuses
+with the window's own lines.
+================
+*/
+export function alchemyDisjointAll(
+	inventory: readonly InventoryItem[]
+): { slots: number[]; quantity: number; } | { refusal: string; } {
+	const rondo = inventory.find( i => i.codename === VOID_RONDO && i.slot >= 13 );
+	if ( !rondo ) return { refusal: "UIIT_MSG_ENCHANT_LOAD_RONDO1_FIRST" };
+	const materials = inventory
+		.filter( i => (i.typeFlags & 0xfffe) === ALCHEMY_MATERIAL_FLAGS && i.slot >= 13 )
+		.sort( ( a, b ) => a.slot - b.slot )
+		.slice( 0, 8 );
+	if ( !materials.length ) return { refusal: "UIIT_MSG_ENCHANT_NOT_LOAD_MATERIAL" };
+	return {
+		slots: [ rondo.slot, ...materials.map( i => i.slot ) ],
+		quantity: materials.reduce( ( n, i ) => n + i.quantity, 0 )
+	};
+}
+
+/*
+================
+alchemyBoxTip
+
+The tip line under the tabbed window's slots: the slot text the
+native box shows for the place the player is about to fill (its
+UIIT_STT_ALCHEMYBOX_TIP_* rows). A degree-12 piece on the Dismantle
+tab names the advanced materials it yields.
+================
+*/
+export function alchemyBoxTip(
+	tab: AlchemyBoxTab,
+	slots: readonly number[],
+	inventory: readonly InventoryItem[]
+): string {
+	const at = ( index: number ) => inventory.find( i => i.slot === slots[index] );
+	if ( tab === "disjoint" ) {
+		return slots.length ?
+			"UIIT_STT_ALCHEMYBOX_TIP_DISJOINTING_BYPRODUCT_SLOT" :
+			"UIIT_STT_ALCHEMYBOX_TIP_DISJOINTING_MAIN_SLOT";
+	}
+	if ( tab === "manufacture" ) {
+		return slots.length ?
+			"UIIT_STT_ALCHEMYBOX_TIP_MANUFACTURING_ELEMENT_SLOT" :
+			"UIIT_STT_ALCHEMYBOX_TIP_MANUFACTURING_MAIN_SLOT";
+	}
+	if ( tab === "dismantle" ) {
+		if ( !slots.length ) return "UIIT_STT_ALCHEMYBOX_TIP_DISMANTLING_MAIN_SLOT";
+		const equipment = at( 1 ) ?? at( 0 ),
+			itemClass = equipment?.tooltip?.fields?.["itemClass"];
+		if (
+			equipment && equipment.codename !== VOID_RONDO && equipment.codename !== DESTROYER_RONDO &&
+			itemClass !== undefined && Math.trunc( (itemClass - 1) / 3 ) + 1 >= 12
+		) {
+			return "UIIT_STT_ALCHEMYBOX_TIP_DISMANTLING_EQUIPMENT_SLOT_NEW";
+		}
+		return "UIIT_STT_ALCHEMYBOX_TIP_DISMANTLING_EQUIPMENT_SLOT";
+	}
+	if ( !slots.length ) return "UIIT_STT_ALCHEMYBOX_TIP_STRENGTHENING_EQUIPMENT_SLOT";
+	if ( slots.length === 1 ) return "UIIT_STT_ALCHEMYBOX_TIP_STRENGTHENING_ITEM_SLOT";
+	const reagent = at( 1 ),
+		flags = (reagent?.typeFlags ?? 0) & 0xfffe;
+	if ( MAGIC_STONE_FLAGS.some( stone => stone === flags ) || flags === ATTRIBUTE_STONE_FLAGS ) {
+		return "UIIT_STT_ALCHEMYBOX_TIP_STRENGTHENING_ITEM_SLOT3";
+	}
+	return flags === ELIXIR_FLAGS ?
+		"UIIT_STT_ALCHEMYBOX_TIP_STRENGTHENING_ITEM_SLOT2" :
+		"UIIT_STT_ALCHEMYBOX_TIP_STRENGTHENING_BUTTON";
 }
 
 // 621D00's per-degree stone divisors, indexed by (class - 1) / 3.

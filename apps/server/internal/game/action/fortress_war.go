@@ -216,6 +216,14 @@ func (rt *Runtime) fortressEntryFrames(division string, c *enterworld.Character)
 	if rt.FortressList != nil {
 		frames = append(frames, wire.Frame{Opcode: opFortressWarState, Payload: rt.FortressList(entrant.guild)})
 	}
+	// The holder About rows (#3917) ride with the list at every entry,
+	// the moment holder names reach a viewer; a tooltip is read on
+	// demand, so the pair rebuilds whole.
+	if rt.FortressIntroduces != nil {
+		if payload := rt.FortressIntroduces(); payload != nil {
+			frames = append(frames, wire.Frame{Opcode: opFortressWarState, Payload: payload})
+		}
+	}
 	frames = append(frames, rt.fortressRosterFramesFor(division, entrant)...)
 	frames = append(frames, rt.fortressHolderFramesFor(division, entrant)...)
 	frames = append(frames, rt.fortressRegistryFramesFor(division, entrant)...)

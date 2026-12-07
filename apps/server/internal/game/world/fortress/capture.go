@@ -197,6 +197,10 @@ func (a *Authority) FinishWar(divisionID string, fortressID uint32) (int64, bool
 	if changed {
 		a.dropItemForgesLocked(divisionID, record)
 	}
+	// The war end resets the introduction (#5341): the text belongs
+	// to the war that was fought under it, whoever holds the
+	// fortress next.
+	record.Introduction = ""
 	record.TempGuildID = 0
 	record.EntryOpen = true
 	record.capture = capture{}

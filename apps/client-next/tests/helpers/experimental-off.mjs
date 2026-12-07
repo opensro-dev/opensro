@@ -173,5 +173,8 @@ export const OFF = Object.freeze( {
 	v1696Interface: false,
 	// Off by default (#3917): the guild manager's GP history row is port-only; off,
 	// the manager's menu is the native list.
-	guildGpHistory: false
+	guildGpHistory: false,
+	// Off by default (#5341): the fortress manager's introduction row is port-only; off,
+	// the manager's menu and wire are the stock ones.
+	fortressIntroduction: false
 } );

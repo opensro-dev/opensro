@@ -391,6 +391,12 @@ export interface ExperimentalOptions {
 	// in the NPC talk menu (the later client's read). Off unless turned
 	// on; off, the manager's menu is the native 5D9100 list.
 	readonly guildGpHistory: boolean;
+	// Port-only, not native (#5341): the fortress manager's introduction
+	// row and window (the later server's read/write). Off unless turned
+	// on; off, the manager's menu is the native list and no introduction
+	// request is ever composed. The server sides it with
+	// SRO_FORT_INTRODUCTION; with that off the read is refused.
+	readonly fortressIntroduction: boolean;
 }
 
 /*
@@ -648,7 +654,8 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		attendanceCalendar: record.attendanceCalendar !== false,
 		maintenanceNotice: enabled( "maintenanceNotice" ),
 		v1696Interface: enabled( "v1696Interface" ),
-		guildGpHistory: enabled( "guildGpHistory" )
+		guildGpHistory: enabled( "guildGpHistory" ),
+		fortressIntroduction: enabled( "fortressIntroduction" )
 	};
 }
 

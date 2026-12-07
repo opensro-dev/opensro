@@ -291,7 +291,16 @@ import {
 	skillMetadataById,
 	skillTrainingReason
 } from "@/engine/foundation/gameplay/skill-catalog";
-import { alchemySelection, alchemySlotCapacity } from "@/engine/foundation/ui/alchemy-selection";
+import {
+	ALCHEMY_BOX_TABS,
+	alchemyBoxSelection,
+	alchemyBoxTabMode,
+	alchemyBoxTip,
+	alchemyDisjointAll,
+	alchemySelection,
+	alchemySlotCapacity,
+	type AlchemyBoxTab
+} from "@/engine/foundation/ui/alchemy-selection";
 import {
 	EVENT_EXCHANGE_FUNCTION,
 	FORTRESS_SMITH_REPAIR_ROW,
@@ -562,6 +571,9 @@ import {
 import { createFortressTaxHud, FORTRESS_TAX_MAX, FORTRESS_TAX_MIN } from "./hud/fortress-tax-hud";
 import { createFortressDungeonHud } from "./hud/fortress-dungeon-hud";
 import { FORTRESS_DUNGEON_HEIGHT, FORTRESS_DUNGEON_WIDTH, fortressDungeonView } from "./hud/fortress-dungeon-view";
+import { FORTRESS_INTRO_MAX_BYTES } from "@/engine/foundation/gameplay/fortress-services";
+import { createFortressIntroHud } from "./hud/fortress-intro-hud";
+import { FORTRESS_INTRO_HEIGHT, FORTRESS_INTRO_WIDTH, fortressIntroView } from "./hud/fortress-intro-view";
 import { createFortressMapHud, fortressMapLayout } from "./hud/fortress-map-hud";
 import { fortressAideHolder, fortressMarkerAt, fortressZoneTooltip } from "@/engine/foundation/ui/world-map-fortress";
 import {
@@ -1386,6 +1398,16 @@ const FORTRESS_DUNGEON_COPY: Readonly<Record<string, string>> = {
 	UIIT_PORT_FORTRESS_DUNGEON_CREATE: "Create",
 	UIIT_PORT_FORTRESS_DUNGEON_ENTER: "Enter"
 };
+// The fortress introduction window's copy (port-only, #5341): the
+// text lives on a later client, so the window speaks the port's
+// English like the cave window beside it.
+const FORTRESS_INTRO_COPY: Readonly<Record<string, string>> = {
+	UIIT_PORT_FORTRESS_INTRO: "Fortress Introduction",
+	UIIT_PORT_FORTRESS_INTRO_WAITING: "Asking the manager...",
+	UIIT_PORT_FORTRESS_INTRO_EMPTY: "No introduction has been written yet.",
+	UIIT_PORT_FORTRESS_INTRO_EDIT: "Edit",
+	UIIT_PORT_FORTRESS_INTRO_PROMPT: "Write the fortress introduction."
+};
 // The About Guild and GP history copy (v1.696, #3917): the later
 // client's own rows, which neither the v1.150 catalogue nor the
 // skin's later table carries, so hudCopy serves them as they stand in
@@ -1398,6 +1420,7 @@ const GUILD_HISTORY_COPY: Readonly<Record<string, string>> = {
 	UIIT_STT_GUILD_INTRODUCE_LIMIT: "Max. number of characters (%d/%d)",
 	UIIT_MSG_GUILD_INTRODUCE_CHANGE: "About Guild has been updated.",
 	UIIT_MSG_GUILD_INTRODUCE_ERR: "Cannot edit About Guild",
+	UIIT_STT_MAP_FORTRESS_GUILD_INTRODUCE: "About Guild: %s",
 	UIIT_STT_GUILD_GP_HISTORY: "GP Usage History",
 	UIIT_MSG_GUILD_GP_HISTORY: "[%s] has spent [%d] GP for [%s]. (%d/%d/%d %d:%d)",
 	UIIT_STT_FORTRESS_GP_HISTORY_STRUCTURE: "Fortress Structures",
@@ -1483,6 +1506,10 @@ const FORTRESS_SCHEDULE_PANEL = "Fortress war schedule";
 const FORTRESS_TAX_PANEL = "Fortress tax";
 // The manager's cave window (port-only, #5880; fortress-dungeon-hud.ts).
 const FORTRESS_DUNGEON_PANEL = "Cave of Discipline";
+// The manager's introduction window (port-only, #5341;
+// fortress-intro-hud.ts) and its edit box's control.
+const FORTRESS_INTRO_PANEL = "Fortress Introduction";
+const FORTRESS_INTRO_TEXT = "fortress-intro-text";
 const FORTRESS_MAP_PANEL = "Fortress map";
 // 65E660: the fortress map's page view, inset (3, 2) in its frame control.
 const FORTRESS_MAP_VIEW = [ 3, 2, 0x260, 0x182 ] as const;
@@ -2260,6 +2287,7 @@ export function createUi( ports: UiPorts ) {
 	const fortressScheduleHud = createFortressScheduleHud();
 	const fortressTaxHud = createFortressTaxHud();
 	const fortressDungeonHud = createFortressDungeonHud();
+	const fortressIntroHud = createFortressIntroHud();
 	const fortressMapHud = createFortressMapHud();
 	const fortressProductionHud = createFortressProductionHud();
 	// The step clock the production window counts down on, and the second it
@@ -2824,6 +2852,10 @@ export function createUi( ports: UiPorts ) {
 	let alchemyMode: import("@/engine/contracts/item-process").AlchemyMode = "reinforce",
 		alchemySlots: number[] = [],
 		alchemyQuantity = "1",
+		// The tabbed Alchemy box's tab and its dismantle confirmation
+		// (v1.696, #3915); only read while the shard runs the box.
+		alchemyTab: AlchemyBoxTab = "manufacture",
+		alchemyConfirmDismantle = false,
 		processPage = 0,
 		gachaWasVisible = false;
 	let selectedAction = 4000;
@@ -3348,6 +3380,9 @@ export function createUi( ports: UiPorts ) {
 		// The Cave of Discipline window and manager row (port-only, #5880).
 		const dungeonCopy = FORTRESS_DUNGEON_COPY[key];
 		if ( dungeonCopy ) return dungeonCopy;
+		// The fortress introduction window and manager row (port-only, #5341).
+		const introCopy = FORTRESS_INTRO_COPY[key];
+		if ( introCopy ) return introCopy;
 		// The layer-close alert (port-only copy, #5284): the native
 		// key's line has no row in the v1.150 catalogue.
 		if ( key === "UIIT_PORT_INSTANCE_CLOSE_ALERT" ) {
@@ -3616,6 +3651,7 @@ export function createUi( ports: UiPorts ) {
 		if ( next !== FORTRESS_SCHEDULE_PANEL ) fortressScheduleHud.close();
 		if ( next !== FORTRESS_TAX_PANEL ) fortressTaxHud.close();
 		if ( next !== FORTRESS_DUNGEON_PANEL ) fortressDungeonHud.close();
+		if ( next !== FORTRESS_INTRO_PANEL ) fortressIntroHud.close();
 		if ( next !== FORTRESS_MAP_PANEL ) fortressMapHud.close();
 		// Beside the popup the production window stays; only the popup changes.
 		if ( next !== FORTRESS_PRODUCTION_PANEL && !(productionBeside && isMainPopupPage( next )) ) {
@@ -6155,23 +6191,64 @@ export function createUi( ports: UiPorts ) {
 			alchemyMode = id.slice( 13 ) as typeof alchemyMode;
 			alchemySlots = [];
 			alchemyQuantity = "1";
+		} else if ( id.startsWith( "alchemy-tab:" ) ) {
+			// The box's tabs (v1.696, #3915): the tab owns the operation,
+			// so a switch clears the slots and any dismantle confirmation.
+			alchemyTab = id.slice( 12 ) as AlchemyBoxTab;
+			alchemyMode = alchemyBoxTabMode( alchemyTab );
+			alchemySlots = [];
+			alchemyQuantity = "1";
+			alchemyConfirmDismantle = false;
 		} else if ( id.startsWith( "alchemy-slot:" ) ) {
 			const item = view.gameplay?.inventory.find( r => r.slot === Number( id.slice( 13 ) ) );
 			if ( item && !view.gameplay?.inventoryPending ) {
 				const target = alchemySlots.length ?
 					view.gameplay?.inventory.find( r => r.slot === alchemySlots[0] ) :
 					undefined;
-				const next = alchemySelection( alchemyMode, alchemySlots, item, target );
+				const next = view.gameplay?.alchemyBox === true ?
+					alchemyBoxSelection( alchemyTab, alchemyMode, alchemySlots, item, target ) :
+					alchemySelection( alchemyMode, alchemySlots, item, target );
 				if ( next?.refusal ) hudMessages.append( hudCopy( next.refusal ) );
 				else if ( next ) {
 					alchemyMode = next.mode;
 					alchemySlots = next.slots;
 					alchemyQuantity = "1";
+					alchemyConfirmDismantle = false;
 				}
 			}
 		} else if ( id === "alchemy-cancel" ) sendGameplay( { kind: "alchemy-cancel" } );
+		else if ( id === "alchemy-disjoint-all" ) {
+			// The Disjoint tab's all-slots press: every material stack in
+			// the bag, then the run starts (the native button sends).
+			const all = alchemyDisjointAll( view.gameplay?.inventory ?? [] );
+			if ( "refusal" in all ) hudMessages.append( hudCopy( all.refusal ) );
+			else {
+				alchemyMode = "compound";
+				alchemySlots = all.slots;
+				alchemyQuantity = String( all.quantity );
+				activate( "alchemy-start" );
+			}
+		} else if ( id === "alchemy-dismantle-ok" ) {
+			// The alert's OK sends the dismantle the start press held.
+			alchemyConfirmDismantle = false;
+			if ( !alchemyFusing() ) {
+				sendGameplay( {
+					kind: "alchemy-start",
+					mode: alchemyMode,
+					slots: [ ...alchemySlots ],
+					quantity: Number( alchemyQuantity )
+				} );
+			}
+		} else if ( id === "alchemy-dismantle-cancel" ) alchemyConfirmDismantle = false;
 		else if ( id === "alchemy-start" ) {
 			if ( alchemyFusing() ) return;
+			// The Dismantle tab asks first (the box's alert); a second
+			// press with the alert up sends (as does its OK button).
+			if ( view.gameplay?.alchemyBox === true && alchemyTab === "dismantle" && !alchemyConfirmDismantle ) {
+				alchemyConfirmDismantle = true;
+				return;
+			}
+			alchemyConfirmDismantle = false;
 			sendGameplay( {
 				kind: "alchemy-start",
 				mode: alchemyMode,
@@ -7625,6 +7702,24 @@ export function createUi( ports: UiPorts ) {
 				);
 				sendGameplay( { kind: "fortress-dungeon-query", gid: conversation.gid, fortress: staff.fortress } );
 			}
+		} else if ( id === "npc-fortress-intro" ) {
+			// Port-only (#5341): the manager's introduction row sends the
+			// 0x71E1 query (0x19); the window shows at once, like the tax row.
+			const conversation = view?.gameplay?.npcConversation, staff = fortressStaffView();
+			if ( conversation?.phase === "menu" && staff.fortress !== undefined ) {
+				fortressIntroHud.request(
+					conversation.gid,
+					staff.fortress,
+					view?.gameplay?.fortress?.serviceSequence ?? 0
+				);
+				sendGameplay( { kind: "fortress-intro-query", gid: conversation.gid, fortress: staff.fortress } );
+			}
+		} else if ( id === "fortress-intro-edit" ) {
+			// The master's edit opens the insert-message prompt over the
+			// window, holding the keyboard like the tax levy edit.
+			fortressIntroHud.beginEdit();
+			const draft = fortressIntroHud.draft();
+			if ( draft !== null ) focusAtEnd( FORTRESS_INTRO_TEXT, draft );
 		} else if ( id === "fortress-dungeon-create" || id === "fortress-dungeon-enter" ) {
 			// The window's two doors (0x1E, 0x1F); the view only arms a
 			// button the standing allows, and the server refuses the rest.
@@ -8736,6 +8831,40 @@ export function createUi( ports: UiPorts ) {
 							gold: asked.amount
 						} );
 					}
+					return;
+				}
+				if ( event.kind === "activate" ) return;
+			}
+			// Port-only (#5341): the introduction edit prompt's answers.
+			if ( fortressIntroHud.draft() !== null ) {
+				if (
+					event.kind === "key" && event.code === "Escape" ||
+					event.kind === "activate" && event.id === "fortress-intro-no"
+				) {
+					fortressIntroHud.cancelEdit();
+					dirty = true;
+					return;
+				}
+				if ( event.kind === "edit" && event.id === FORTRESS_INTRO_TEXT ) {
+					fortressIntroHud.edit( event.value );
+					dirty = true;
+					return;
+				}
+				if (
+					event.kind === "key" && event.code === "Enter" && !composing ||
+					event.kind === "activate" && event.id === "fortress-intro-yes"
+				) {
+					const text = fortressIntroHud.takeEdit(),
+						gid = fortressIntroHud.npc();
+					dirty = true;
+					if ( text === null || gid === null || view?.session?.phase !== "world" ) return;
+					if ( view.gameplay?.target !== gid ) return;
+					sendGameplay( {
+						kind: "fortress-intro-set",
+						gid,
+						fortress: fortressIntroHud.fortress(),
+						text
+					} );
 					return;
 				}
 				if ( event.kind === "activate" ) return;
@@ -12463,6 +12592,20 @@ export function createUi( ports: UiPorts ) {
 				setPanel( "" );
 				dirty = true;
 			}
+			// Port-only (#5341): the introduction window beside the cave's.
+			fortressIntroHud.observe(
+				next.gameplay?.fortress,
+				next.gameplay?.target ?? undefined,
+				next.session?.phase === "world" && next.gameplay?.npcConversation?.phase === "menu"
+			);
+			if ( fortressIntroHud.npc() !== null && panel !== FORTRESS_INTRO_PANEL && canLeavePanel() ) {
+				setPanel( FORTRESS_INTRO_PANEL );
+				dirty = true;
+			}
+			if ( panel === FORTRESS_INTRO_PANEL && fortressIntroHud.npc() === null ) {
+				setPanel( "" );
+				dirty = true;
+			}
 			fortressMapHud.observe(
 				next.gameplay?.fortress,
 				next.gameplay?.target ?? undefined,
@@ -15559,6 +15702,26 @@ export function createUi( ports: UiPorts ) {
 						origin: [ px, py ],
 						context: fortressDungeonHud.context(),
 						canCreate: staff.holder && fortressGateOperator( staff.member?.role ?? 0 ),
+						copy: hudCopy
+					} ) );
+					endWindow( admission );
+				}
+				if ( panel === FORTRESS_INTRO_PANEL && hudData ) {
+					const admission = beginWindow();
+					// Port-only, not native (#5341): the introduction
+					// window's drawing is hud/fortress-intro-view.ts's ops.
+					const [px, py] = windowOrigin( FORTRESS_INTRO_PANEL, [
+						(w - FORTRESS_INTRO_WIDTH) / 2,
+						(h - FORTRESS_INTRO_HEIGHT) / 2,
+						FORTRESS_INTRO_WIDTH,
+						FORTRESS_INTRO_HEIGHT
+					] );
+					closeButton( px + FORTRESS_INTRO_WIDTH - 26, py + 10, panelCloseId( FORTRESS_INTRO_PANEL ) );
+					paintArenaOps( fortressIntroView( {
+						origin: [ px, py ],
+						text: fortressIntroHud.text(),
+						canEdit: fortressStaffView().holder &&
+							guildSelf( view?.gameplay?.social )?.grade === 0,
 						copy: hudCopy
 					} ) );
 					endWindow( admission );
@@ -20475,6 +20638,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_AIDE_BIT),
 						canFortressManager: !!(capabilities & 0x400000) &&
 							(fortressStaffView().holder || fortressStaffView().ally),
+						// Port-only (#5341): the introduction row shows
+						// only with its Experimental row on.
+						fortressIntroduction: experimental.state().saved.fortressIntroduction,
 						canFortressHire: !!(capabilities & 0x400000) && fortressStaffView().holder,
 						canFortressSmith: !!(capabilities & 0x2000000) &&
 							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_SMITH_BIT),
@@ -20743,42 +20909,69 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							"GDR_ALCHEMYBOX_REINFORCE_EQUIPMENT"
 					]!;
 					authoredImage( pane, px, py );
+					// The tabbed Alchemy box (v1.696, #3915) while the shard
+					// runs it: four tabs over the same two authored pages.
+					const box = game?.alchemyBox === true,
+						boxTab = ALCHEMY_BOX_TABS.find( t => t.tab === alchemyTab )!;
 					const pml = {
 						...frame.GDR_ALCHEMYBOX_PML_TEXT!,
-						text: processing ?
+						text: box ?
+							boxTab.help :
+							processing ?
 							"UIIT_STT_ALCHEMYBOX_MATERIAL_PROCESSING_TEXT" :
 							"UIIT_STT_ALCHEMYBOX_REINFORCE_ATTR_TEXT"
 					};
 					authoredChrome( pml, px, py );
-					for ( let i = 0; i < 2; i++ ) {
-						const selected = processing === (i === 0),
-							r: UiRect = [ px + 18 + i * 86, py + 49, 80, 24 ],
-							path = nativeImageState(
-								ROOT + "interface/alchemy/alcm_tab.ddj",
-								selected ? "_on" : "_off"
-							),
-							lamp = nativeImageState(
-								ROOT + "interface/alchemy/alcm_lamp_" + (i ? "reinforcement" : "enchant") + ".ddj",
-								selected ? "_on" : "_off"
-							);
-						paths.push( path, lamp );
-						if ( resources.has( path ) ) {
-							rect( r, white, path );
-						}
-						if ( resources.has( lamp ) ) rect( [ r[0], r[1], 20, 24 ], white, lamp );
-						const title = hudCopy(
-							i ? "UIIT_STT_ALCHEMYBOX_REINFORCE_ATTR" : "UIIT_STT_ALCHEMYBOX_MATERIAL_PROCESSING"
-						);
-						quads.push( ...text.quads( title, [ r[0] + 20, r[1] + 5, 60, 19 ], full, white ) );
-						controls.push( {
-							id: "alchemy-mode:" + (i ? "reinforce" : "compound"),
-							label: title,
-							rect: r,
-							kind: "button",
-							disabled: busy,
-							selected
+					if ( box ) {
+						ALCHEMY_BOX_TABS.forEach( ( entry, i ) => {
+							const selected = entry.tab === alchemyTab,
+								r: UiRect = [ px + 18 + i * 86, py + 49, 80, 24 ],
+								path = nativeImageState(
+									ROOT + "interface/alchemy/alcm_tab.ddj",
+									selected ? "_on" : "_off"
+								),
+								title = hudCopy( entry.label );
+							paths.push( path );
+							if ( resources.has( path ) ) rect( r, white, path );
+							quads.push( ...text.quads( title, [ r[0] + 4, r[1] + 5, 72, 19 ], full, white ) );
+							controls.push( {
+								id: "alchemy-tab:" + entry.tab,
+								label: title,
+								rect: r,
+								kind: "button",
+								disabled: busy,
+								selected
+							} );
 						} );
-					}
+					} else {for ( let i = 0; i < 2; i++ ) {
+							const selected = processing === (i === 0),
+								r: UiRect = [ px + 18 + i * 86, py + 49, 80, 24 ],
+								path = nativeImageState(
+									ROOT + "interface/alchemy/alcm_tab.ddj",
+									selected ? "_on" : "_off"
+								),
+								lamp = nativeImageState(
+									ROOT + "interface/alchemy/alcm_lamp_" + (i ? "reinforcement" : "enchant") + ".ddj",
+									selected ? "_on" : "_off"
+								);
+							paths.push( path, lamp );
+							if ( resources.has( path ) ) {
+								rect( r, white, path );
+							}
+							if ( resources.has( lamp ) ) rect( [ r[0], r[1], 20, 24 ], white, lamp );
+							const title = hudCopy(
+								i ? "UIIT_STT_ALCHEMYBOX_REINFORCE_ATTR" : "UIIT_STT_ALCHEMYBOX_MATERIAL_PROCESSING"
+							);
+							quads.push( ...text.quads( title, [ r[0] + 20, r[1] + 5, 60, 19 ], full, white ) );
+							controls.push( {
+								id: "alchemy-mode:" + (i ? "reinforce" : "compound"),
+								label: title,
+								rect: r,
+								kind: "button",
+								disabled: busy,
+								selected
+							} );
+						}}
 					nativePage( page, px, py + 150 );
 					// CIFAlchemyReinforce's effect sprite, control 50 (625600).
 					const deco = page.GDR_AB_REINFORCE_PROCESS_DECO,
@@ -20806,7 +20999,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					slots.forEach( ( node, i ) => {
 						const slot = alchemySlots[i],
 							item = game?.inventory.find( row => row.slot === slot ),
-							closed = i >= alchemySlotCapacity( alchemyMode ),
+							closed = i >= alchemySlotCapacity( alchemyMode, box ),
 							r = authoredRect( node, px, py + 150 );
 						if ( closed ) {
 							const path = nativeImage( ROOT + "interface/alchemy/alcm_slot_closed.ddj" );
@@ -20827,6 +21020,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								!busy :
 								node.name.endsWith( "_PROCESS" ) && busy && processing
 						) continue;
+						// The box's Disjoint tab owns the all-slots button;
+						// the other tabs have no all-process press.
+						if ( box && alchemyTab !== "disjoint" && node.name.endsWith( "_ALL_PROCESS" ) ) continue;
 						const id = node.name.endsWith( "_CANCEL" ) ?
 							"alchemy-cancel" :
 							node.name.endsWith( "_LEFT" ) ?
@@ -20834,19 +21030,65 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							node.name.endsWith( "_RIGHT" ) ?
 							"alchemy-count:1" :
 							node.name.endsWith( "_ALL_PROCESS" ) ?
-							"alchemy-all" :
+							box ? "alchemy-disjoint-all" : "alchemy-all" :
 							"alchemy-start";
 						authoredLabeledButton(
 							node,
 							px,
 							py + 150,
 							id,
-							hudCopy( node.text ),
-							id === "alchemy-cancel" ? !busy : busy && processing || alchemySlots.length < 2
+							box && id === "alchemy-start" ?
+								hudCopy( boxTab.start ) :
+								box && id === "alchemy-disjoint-all" ?
+								hudCopy( "UIIT_CTL_ALCHEMYBOX_BUTTON_DISJOINTING_ALLSLOT" ) :
+								hudCopy( node.text ),
+							id === "alchemy-cancel" ?
+								!busy :
+								// Disjoint-all names the bag's slots itself, so
+								// (unlike the classic all-count) it needs none bound.
+								id === "alchemy-disjoint-all" ?
+								busy && processing :
+								busy && processing || alchemySlots.length < 2
 						);
 					}
 					const edit = page.GDR_AB_MANUFACTURING_EDIT_COUNT;
 					if ( edit ) partyEdit( edit, px, py + 150, "alchemy-quantity", alchemyQuantity, 10 );
+					if ( box ) {
+						const tip = hudCopy( alchemyBoxTip( alchemyTab, alchemySlots, game?.inventory ?? [] ) );
+						quads.push( ...text.quads( tip, [ px + 18, py + 336, 340, 18 ], full, white ) );
+					}
+					if ( box && alchemyConfirmDismantle ) {
+						// The dismantle alert (the box asks before it sends):
+						// the notice and its OK / Cancel over the page.
+						const r: UiRect = [ px + 38, py + 118, 300, 128 ];
+						blocks.push( r );
+						if ( resources.has( top ) ) rect( r, white, top );
+						quads.push( ...text.quads(
+							hudCopy( "UIIT_STT_ALCHEMYBOX_NOTICE_DISMANTLING" ),
+							[ r[0] + 16, r[1] + 18, 268, 40 ],
+							full,
+							white
+						) );
+						for ( let i = 0; i < 2; i++ ) {
+							const b: UiRect = [ r[0] + 26 + i * 132, r[1] + 78, 116, 26 ],
+								path = nativeImageState( ROOT + "interface/alchemy/alcm_tab.ddj", "_off" ),
+								label = hudCopy(
+									i ?
+										"UIIT_CTL_ALCHEMYBOX_BUTTON_DISMANTLING_CANCEL" :
+										"UIIT_CTL_ALCHEMYBOX_BUTTON_DISMANTLING_OK"
+								);
+							paths.push( path );
+							if ( resources.has( path ) ) rect( b, white, path );
+							quads.push( ...text.quads( label, [ b[0] + 6, b[1] + 5, 104, 18 ], full, white ) );
+							controls.push( {
+								id: i ? "alchemy-dismantle-cancel" : "alchemy-dismantle-ok",
+								label,
+								rect: b,
+								kind: "button",
+								disabled: busy
+							} );
+						}
+					}
 					endWindow( admission, "service:Alchemy" );
 				}
 				if ( panel === "Storage" && hudData && hudData.windows.ifstorageroom ) {
@@ -29110,6 +29352,36 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						);
 					}
 				}
+			}
+			// Port-only (#5341): the introduction edit prompt, the guild-create
+			// input box (52E4F0 kind 4, mode 2) over the introduction window.
+			const introDraft = fortressIntroHud.draft(), introInsertPage = hud.data()?.stallTextPage;
+			if ( worldVisible && introDraft !== null && introInsertPage ) {
+				const [boxWidth, boxHeight] = INSERT_MESSAGE_GEOMETRY[2].size,
+					layout = messageBox( w, h, boxWidth, boxHeight );
+				controls = drawFrame.controls = [];
+				blocks = drawFrame.blocks = [ full ];
+				paths.push( ...partyProposalAssets() );
+				quads.push(
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
+					...frameRing(
+						layout.frame,
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
+						full
+					),
+					...text.quads( hudCopy( "UIIT_STT_INPUT_BOX" ), layout.title, full, white, {
+						hAlign: 1,
+						vAlign: 0
+					} )
+				);
+				insertMessageBody( {
+					mode: 2,
+					origin: [ layout.frame[0], layout.frame[1] ],
+					prompt: hudCopy( "UIIT_PORT_FORTRESS_INTRO_PROMPT" ),
+					edit: { id: FORTRESS_INTRO_TEXT, value: introDraft, limit: FORTRESS_INTRO_MAX_BYTES },
+					buttons: [ "fortress-intro-yes", "fortress-intro-no" ]
+				} );
 			}
 			const fortressAsk = fortressWarHud.question(), staffAsk = fortressStaffHud.question();
 			if ( worldVisible && (fortressAsk || staffAsk) ) {

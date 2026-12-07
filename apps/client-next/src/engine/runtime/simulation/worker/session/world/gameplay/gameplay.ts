@@ -207,9 +207,6 @@ import {
 	FORTRESS_NOTICE_CATEGORY,
 	FORTRESS_DEMOLISH,
 	FORTRESS_DISMISS,
-	FORTRESS_DUNGEON_CREATE,
-	FORTRESS_DUNGEON_ENTER,
-	FORTRESS_DUNGEON_QUERY,
 	FORTRESS_GATE_PULLEY_CAPABILITY,
 	FORTRESS_WAR_APPLY,
 	FORTRESS_WAR_STATUS,
@@ -220,7 +217,14 @@ import {
 	type FortressApplication,
 	type FortressStructureNoticeReference
 } from "@/engine/foundation/gameplay/fortress";
-import { fortressServiceRequest } from "@/engine/foundation/gameplay/fortress-services";
+import {
+	FORTRESS_DUNGEON_CREATE,
+	FORTRESS_DUNGEON_ENTER,
+	FORTRESS_DUNGEON_QUERY,
+	FORTRESS_INTRO_QUERY,
+	FORTRESS_INTRO_SET,
+	fortressServiceRequest
+} from "@/engine/foundation/gameplay/fortress-services";
 import {
 	FORTRESS_AIDE_CAPABILITY,
 	FORTRESS_STRUCTURE_LIST,
@@ -849,6 +853,9 @@ export function createGameplay(
 	// The server's later-native (v1.696) Fellow riding rule
 	// (SRO_FELLOW_RIDING, #4796): a band-3 Fellow may be ridden.
 	let fellowRiding = false;
+	// The server's later-native (v1.696) Alchemy box rule
+	// (SRO_ALCHEMY_BOX, #3915): the tabbed window and its catalyst slot.
+	let alchemyBox = false;
 	// The shard runs the port-only Alexandria area (SRO_ALEXANDRIA): the M
 	// window may use the published wider overview and town pages.
 	let alexandria = false;
@@ -2841,6 +2848,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			jobSuitHidesArmor = (value as { jobSuitHidesArmor?: unknown; } | null)?.jobSuitHidesArmor === true;
 			moonlitThiefSuit = (value as { moonlitThiefSuit?: unknown; } | null)?.moonlitThiefSuit === true;
 			fellowRiding = (value as { fellowRiding?: unknown; } | null)?.fellowRiding === true;
+			alchemyBox = (value as { alchemyBox?: unknown; } | null)?.alchemyBox === true;
 			alexandria = (value as { alexandria?: unknown; } | null)?.alexandria === true;
 			// Port-only (#3910): the shard's SRO_BATTLE_ARENA switch alone
 			// decides the arena. The lane reads 0x34D2, and the coin store's
@@ -3701,6 +3709,23 @@ state here before a command can claim a native wire conversation.
 						fortress: command.fortress,
 						word: command.kind === "fortress-tax-rate" ? command.rate : undefined,
 						gold: command.kind === "fortress-tax-collect" ? command.gold : undefined
+					} )
+				);
+			}
+			if ( command.kind === "fortress-intro-query" || command.kind === "fortress-intro-set" ) {
+				// The manager's introduction doors (#5341): the same
+				// manager grant as the tax window, the family's own
+				// actions; the server refuses everyone but the holder.
+				const target = targeting.state();
+				if ( !localGid || target.target !== command.gid || !((target.targetCapabilities ?? 0) & 0x400000) ) {
+					throw Error( "Select a fortress manager" );
+				}
+				return sendFrame(
+					fortressServiceRequest( {
+						target: command.gid,
+						action: command.kind === "fortress-intro-query" ? FORTRESS_INTRO_QUERY : FORTRESS_INTRO_SET,
+						fortress: command.fortress,
+						text: command.kind === "fortress-intro-set" ? command.text : undefined
 					} )
 				);
 			}
@@ -8067,6 +8092,7 @@ The published plane when something changed since the last take, else null.
 				...(jobSuitHidesArmor ? { jobSuitHidesArmor } : {}),
 				...(moonlitThiefSuit ? { moonlitThiefSuit } : {}),
 				...(fellowRiding ? { fellowRiding } : {}),
+				...(alchemyBox ? { alchemyBox } : {}),
 				...(alexandria ? { alexandria } : {}),
 				...(battleArena.enabled() ? { battleArenaOn: true } : {}),
 				// The v1.188 Collection Book (#4898): the snapshot says in one

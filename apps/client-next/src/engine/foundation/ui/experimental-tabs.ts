@@ -296,6 +296,15 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-guild-gp-history",
 						label: "Guild GP history",
 						description: "Guild manager menu: the guild's GP usage history."
+					},
+					// Port-only, not native (#5341): the fortress
+					// manager's introduction row and window.
+					{
+						key: "fortressIntroduction",
+						id: "experimental-fortress-introduction",
+						label: "Fortress introduction",
+						description: "Fortress manager menu: the holding guild's introduction.",
+						origin: "later-native:v1.188"
 					}
 				]
 			},
