@@ -688,6 +688,7 @@ func (rt *Runtime) petStrike(step petCombatStep, target monster.Instance, skill 
 	if fatal {
 		rt.queueMonsterDefeat(division, target.Gid, step.nowMs+monsterDeathPresentationRetention.Milliseconds())
 		rt.trackAchievementKills(division, &settlement)
+		rt.payNasrunUniqueHonor(owner, &settlement, step.nowMs)
 		// Port-only shard notice for a seal drop (announce.go).
 		rt.announceSealDrops(division, target.Ref.Name, settlement.drops, step.nowMs)
 		burst := rt.monsterKillBurst(target.Gid, settlement.drops)

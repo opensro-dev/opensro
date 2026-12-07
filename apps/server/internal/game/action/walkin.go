@@ -334,24 +334,36 @@ func (rt *Runtime) stepWalkIn(key string, owner populationAdmission, nowMs int64
 	if !ok {
 		return OpResult{}
 	}
+	worldOverride := instance.ID(0)
 	if place, exit := tombFloor5ExitZones[zone]; exit {
-		if rt.Monsters == nil || !rt.Monsters.TombGateOpen(owner.division, simulation.TombGateFloor6Entry) {
-			// The Floor 6 portal does not exist until the Flame Master
-			// dies: walking through its zone does nothing (#2372).
+		if rt.Monsters == nil || owner.lease.ID.Definition() != tombFloor5Definition ||
+			!rt.Monsters.TombGateOpenIn(owner.division, owner.lease, simulation.TombGateFloor6Entry) {
+			// The Floor 6 portal does not exist until this layer's
+			// Flame Master dies: walking through its zone does
+			// nothing (#2372, per layer since #5720).
 			return OpResult{}
 		}
 		// The portal standing at this place leads to the arrival the
-		// floor's setup drew for it (#4814).
-		if portal, ok := rt.Monsters.TombFloor5Destination(owner.division, place); ok {
-			link.target = tombFloor6Arrivals[portal]
+		// floor's setup drew for it (#4814), in the Floor 6 layer
+		// paired with this Floor 5 layer (#5720).
+		portal, drawn := rt.Monsters.TombFloor5DestinationIn(owner.division, owner.lease, place)
+		if !drawn {
+			return OpResult{}
 		}
+		floor6, opened := rt.tombFloor6Layer(owner.division, owner.lease)
+		if !opened {
+			return OpResult{}
+		}
+		link.target = tombFloor6Arrivals[portal]
+		worldOverride = floor6.ID
 	}
-	if gate, gated := tombFloor6ArenaZones[zone]; gated && (rt.Monsters == nil || !rt.Monsters.TombGateOpen(owner.division, gate)) {
+	if gate, gated := tombFloor6ArenaZones[zone]; gated && (rt.Monsters == nil || !rt.Monsters.TombGateOpenIn(owner.division, owner.lease, gate)) {
 		// The arena portal does not exist until its compass stage
-		// falls: walking through its zone does nothing (#2373).
+		// falls in this layer: walking through its zone does nothing
+		// (#2373, per layer since #5720).
 		return OpResult{}
 	}
-	out, arrived := rt.enterWalkIn(owner.division, c, link, moving)
+	out, arrived := rt.enterWalkIn(owner.division, c, link, moving, worldOverride)
 	if arrived {
 		// The arrival point may itself lie in a zone; it was not entered.
 		arrival := rt.portals.destinations[link.target].spawn
@@ -404,7 +416,7 @@ of link's source. Reports whether the player was moved. The caller holds
 the division lock.
 ================
 */
-func (rt *Runtime) enterWalkIn(division string, c *enterworld.Character, link portalLink, moving bool) (OpResult, bool) {
+func (rt *Runtime) enterWalkIn(division string, c *enterworld.Character, link portalLink, moving bool, worldOverride instance.ID) (OpResult, bool) {
 	var alive, teleporting, riding bool
 	rt.deps.Read(division, func() {
 		alive = !c.DeletePending && enterworld.CharacterAlive(c)
@@ -423,9 +435,16 @@ func (rt *Runtime) enterWalkIn(division string, c *enterworld.Character, link po
 	if arrival.spawn.RegionID == 0 {
 		return portalFailure(2), false
 	}
-	destinationWorld, refusal := rt.portalWorldAdmission(division, c, arrival)
-	if refusal != 0 {
-		return portalFailure(refusal), false
+	// A nonzero override names the world outright (a Floor 5 exit's
+	// paired Floor 6 layer, #5720); the generic path asks the
+	// destination world's own admission instead.
+	destinationWorld := worldOverride
+	if destinationWorld == 0 {
+		var refusal byte
+		destinationWorld, refusal = rt.portalWorldAdmission(division, c, arrival)
+		if refusal != 0 {
+			return portalFailure(refusal), false
+		}
 	}
 	moved := false
 	out := rt.commitGateTravel(gateTravel{division: division, character: c, destination: arrival.spawn, world: destinationWorld, reason: "walk-in-travel",

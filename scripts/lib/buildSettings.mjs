@@ -61,8 +61,37 @@ const ABSENT_STAMP = "absent";
 const SWITCH_ON = [ "1", "on", "true" ];
 const SWITCH_OFF = [ "0", "off", "false" ];
 
+// The three settings documents by their repository tail: the shard
+// profile and registry under apps/server (SERVER_FILES) and the
+// build-only table (BUILD_ROWS). A step depends on the settings it
+// reads BY NAME (environmentKey: the whole table as a key reran every
+// lane, #5638), so no key ever names these files; a record written
+// before the stamps ran untracked may still carry one by path (#5569).
+const SETTINGS_DOCUMENT_TAILS = [
+	[ "apps", "server", "config", "shard-settings.json" ],
+	[ "apps", "server", "internal", "config", "shardsettings", "shardsettings.go" ],
+	[ "scripts", "data", "build-settings.json" ]
+];
+
 // The documents resolved in this process, by the variables they read.
 const documents = new Map();
+
+/*
+================
+isSettingsDocument
+
+Whether a file is one of the three settings documents, by the
+repository tail of its path (the checkout it was read from does not
+matter). Readers that held such a path as a dependency drop it: a
+settings dependency is a row's value, never the table's bytes.
+================
+*/
+export function isSettingsDocument( file ) {
+	const segments = String( file ).split( /[\\/]/ );
+	return SETTINGS_DOCUMENT_TAILS.some( ( tail ) =>
+		tail.every( ( segment, index ) => segments[segments.length - tail.length + index] === segment )
+	);
+}
 
 /*
 ================

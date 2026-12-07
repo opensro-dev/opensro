@@ -469,6 +469,7 @@ func (rt *Runtime) advanceMonsterAbnormalInPass(division string, gid uint32, now
 	// runs now, before the settlement is published (#4883).
 	rt.settleQuestKillShares(division, &settlement)
 	rt.trackAchievementKills(division, &settlement)
+	rt.payNasrunUniqueHonor(character, &settlement, nowMs)
 	var public []wire.Frame
 	var private []privateFrames
 	send := func(id int64, frames ...wire.Frame) {

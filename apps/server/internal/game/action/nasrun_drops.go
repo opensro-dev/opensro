@@ -4,14 +4,15 @@
 nasrun_drops.go - Devil's Spirit lucky drops paid in a unique's settlement
 
 Port-only, not native (#3456 step 3d), on with both SRO_NASRUN and
-SRO_NASRUN_UNIQUE_DROPS, beside the token award (nasrun_tokens.go). The owner picked the odds (2026-11-16,
+SRO_NASRUN_UNIQUE_DROPS, beside the unique-kill honor (nasrun_tokens.go,
+the token award until the #5860 fold). The owner picked the odds (2026-11-16,
 #3456): on a unique kill, each eligible contributor rolls for a Devil's
 Spirit (10 % easy, 20 % hard) and for Sabakun's jewel (90 %), under
 normal loot rights. The odds are game/nasrun/drops.go; this file rolls
 them and puts what was won in the winner's bag.
 
-It runs inside the same door as the tokens (settleMonsterInsideDoor),
-on the same roster (nasrunTokenEarners), so a contributor the token
+It runs inside the same door as the honor plan (settleMonsterInsideDoor),
+on the same roster (nasrunTokenEarners), so a contributor the honor
 award skips - a second character of the account, a kill past the level
 band, a GM-spawned or arena kill - cannot roll either. Nothing is
 saved: each roll is independent, there is no cap, and a winner whose
@@ -68,12 +69,12 @@ payNasrunLuckyDropsInsideDoor
 Rolls each eligible contributor's lucky drops for a fatal unique hit
 and grants what was won: the winner's grant frames and notice on the
 reply, the others' as recipient frames. Same door, same roster and
-same exclusions as payNasrunTokensInsideDoor. A present contributor
+same exclusions as planNasrunUniqueHonor. A present contributor
 the band leaves out gets the band notice instead of a roll (#4828).
 ================
 */
 func (rt *Runtime) payNasrunLuckyDropsInsideDoor(division string, actor *enterworld.Character, roster rewardRoster, impact simulation.MonsterDamageResult, at simulation.Spawn, arena bool, now int64) ([]wire.Frame, []RecipientFrames) {
-	if !rt.NasrunTokens || arena || !impact.Fatal || impact.Instance.GMSpawned {
+	if !rt.NasrunUniqueRewards || arena || !impact.Fatal || impact.Instance.GMSpawned {
 		return nil, nil
 	}
 	spiritBps, jewelBps, ok := nasrun.LuckyDropOdds(impact.Instance.Ref.BaseCodename())

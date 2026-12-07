@@ -15,8 +15,9 @@ on every answer.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
-import { HEARD_ENV, hearSettings, markUnheard, noteSettingRead } from "../../build/graph/reads.mjs";
-import { hearBuild } from "../../lib/heardSettings.mjs";
+import path from "node:path";
+import { HEARD_ENV, hearSettings, markUnheard, noteSettingRead, trackReads } from "../../build/graph/reads.mjs";
+import { hearBuild, isHearingSink } from "../../lib/heardSettings.mjs";
 import { heardSettingsPart, movedRoots, settingsMoved } from "../../build/shared/resourceBuildFingerprint.mjs";
 
 // Two setting reads as buildSettings.mjs names them.
@@ -51,6 +52,31 @@ test("a build hears its own setting reads and those a child reports to its sink"
 	assert.deepEqual( heard.settings, [ TOMB, PROBE ].sort() );
 	assert.equal( heard.unheard, undefined );
 	assert.equal( process.env[HEARD_ENV], undefined, "the sink leaves this process's environment" );
+});
+
+test("reading the sink back is no read of the step around the build (#5958)", async () => {
+	let sink;
+	const { reads } = await trackReads( () =>
+		hearBuild( () => {
+			sink = process.env[HEARD_ENV];
+			const child = spawnSync( process.execPath, [ "-e", REPORTING_CHILD ] );
+			assert.equal( child.status, 0, String( child.stderr ) );
+		} ), { complete: true } );
+	assert.ok( sink && isHearingSink( sink ), sink );
+	assert.ok(
+		![ ...reads ].some( read => read.includes( path.basename( path.dirname( sink ) ) ) ),
+		[ ...reads ].join( " " )
+	);
+	assert.ok( [ ...reads ].includes( "setting:" + TOMB ), "the child's setting read is still heard" );
+});
+
+test("a hearing sink is named by its folder and file, and nothing else is", () => {
+	assert.equal(
+		isHearingSink( path.join( "H:", "temp", "sro-runs", "1-a", "sro-heard-rByOAK", "heard.txt" ) ),
+		true
+	);
+	assert.equal( isHearingSink( path.join( "H:", "temp", "sro-heard-rByOAK", "other.txt" ) ), false );
+	assert.equal( isHearingSink( path.join( "H:", "game", "heard.txt" ) ), false );
 });
 
 test("a child whose environment names no live sink makes the account partial", async () => {

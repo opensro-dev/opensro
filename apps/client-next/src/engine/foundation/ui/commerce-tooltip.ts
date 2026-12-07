@@ -16,7 +16,6 @@ import {
 	SHOP_CURRENCY_ARENA_COIN,
 	SHOP_CURRENCY_GUILD_POINT,
 	SHOP_CURRENCY_HONOR,
-	SHOP_CURRENCY_NASRUN_TOKEN,
 	type ShopPrice
 } from "@/engine/foundation/gameplay/commerce";
 import type { TooltipRow } from "./tooltip-rows";
@@ -37,10 +36,8 @@ export interface CommerceLabels {
 	readonly point: string;
 	readonly guildPoint: string;
 	readonly guildPointUnit: string;
-	// Port-only (SRO_NASRUN): no native string names the token, so the
-	// caller passes the port's own words.
-	readonly nasrunToken: string;
-	readonly nasrunTokenHeld: string;
+	// The Devil's Spirit goods price in honor since the #5860 fold, so
+	// no token words remain for a caller to pass.
 	// Port-only (#3910, the shard's SRO_BATTLE_ARENA): the arena coin row's
 	// word, the later client's UIIT_MSG_ARENA_HONORMEDAL ("Arena Coin").
 	readonly arenaCoin?: string;
@@ -82,10 +79,6 @@ export function commerceTooltip(
 	}
 	if ( !rows.length ) return [];
 	const lines = rows.map( row => ({ value: priceLine( row, labels ), color: PRICE_COLOR }) );
-	// A token offer also shows the balance it is paid from.
-	if ( rows.some( row => row.currency === SHOP_CURRENCY_NASRUN_TOKEN ) && shop.nasrunTokens !== undefined ) {
-		lines.push( { value: `${labels.nasrunTokenHeld} : ${shop.nasrunTokens}`, color: PRICE_COLOR } );
-	}
 	return [ { value: " ", color: 0 }, ...lines ];
 }
 
@@ -99,7 +92,6 @@ function priceLine(
 	labels: CommerceLabels
 ) {
 	if ( row.currency === SHOP_CURRENCY_HONOR ) return `${labels.honor} : ${row.amount}${labels.point}`;
-	if ( row.currency === SHOP_CURRENCY_NASRUN_TOKEN ) return `${labels.nasrunToken} : ${row.amount}`;
 	if ( row.currency === SHOP_CURRENCY_ARENA_COIN ) {
 		return `${labels.arenaCoin ?? ""} : ${row.amount} ${labels.arenaCoinUnit ?? ""}`.trimEnd();
 	}

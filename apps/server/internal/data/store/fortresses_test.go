@@ -20,7 +20,7 @@ import (
 ================
 TestFortressIntroductionSurvivesReopen
 
-Schema 76's optional introduction rides the fortress row (#5341): a
+Schema 79's optional introduction rides the fortress row (#5341): a
 saved text reads back after the store reopens, and a row written
 before the field existed (no introduction key in its JSON) reads as
 no introduction.

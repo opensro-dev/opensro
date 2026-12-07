@@ -109,6 +109,12 @@ var Settings = []Setting{
 	// while it runs (items.json's petGear rows, droptables.json's
 	// petGear rule), so it is a catalogue setting (#2542).
 	{Env: "SRO_ATTACK_PET_EXPANSION", NomadVar: "attack_pet_expansion", Default: "off", Catalogue: true},
+	// Later-native (v1.696, #4796): riding a Fellow pet on its saddle
+	// model. The v1.150 baseline has no Fellow kind; its ride wire and
+	// the client's CanRide command gate are kind-generic, and the
+	// kinds' staged rows carry the saddle and the gate byte, so this
+	// switch is the only door. Off is the v1.150 baseline.
+	{Env: "SRO_FELLOW_RIDING", NomadVar: "fellow_riding", Default: "off", Origin: LaterNativeOrigin("v1.696")},
 	{Env: "SRO_BETA_STARTER_KIT", NomadVar: "beta_starter_kit", Default: "off", Validation: ValueSwitch},
 	{Env: "SRO_BETA_PLAYER_MAP", NomadVar: "beta_player_map", Default: "off", Validation: ValueSwitch},
 	// Port-only, not native: several characters of one account in the

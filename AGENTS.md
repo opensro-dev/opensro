@@ -374,3 +374,8 @@ These exist today and are being removed. Do not treat them as precedent.
 - Most JS/TS predates the formatter and is minified (see the format ledger).
 - The files in `scripts/checks/size-baseline.txt` exceed 1000 lines once
   formatted; `ui.ts` (17-parameter `createUi`) is the largest.
+- A per-character reward currency beside Activity Honor — the Devil's Spirit
+  token balance (removed in #5860, schema 78) is the example: port-only
+  rewards pay Activity Honor, and a new balance, payment kind or shop needs
+  a recorded owner decision on its issue. The server's closed-set guards
+  (`commerce.PaymentKinds`, the character-record field pin) fail without one.

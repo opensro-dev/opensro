@@ -464,6 +464,7 @@ func openAuthorityPlane(
 		// The roster publishes the same port-only suit-look rules the
 		// world entry publishes, from the same shard env flags (#4128).
 		JobSuitHidesArmor:       action.JobSuitHidesArmorFromEnv(),
+		FellowRiding:            action.FellowRidingFromEnv(),
 		MoonlitThiefSuit:        action.MoonlitThiefSuitFromEnv(),
 		AuthoredAreas:           devPaths.AuthoredAreas,
 		BenchmarkFixtureControl: os.Getenv(agentapi.EnvBenchmarkFixtureControl) == "1",

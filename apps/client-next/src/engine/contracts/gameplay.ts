@@ -1128,6 +1128,9 @@ export interface GameplayState extends MoverPublication {
 	// The server's port-only SRO_MOONLIT_THIEF_SUIT rule, published at world
 	// entry: level-20 thief suits draw the Moonlit Ash model (equipment-appearance.ts).
 	readonly moonlitThiefSuit?: boolean;
+	// The server's later-native (v1.696) SRO_FELLOW_RIDING rule, published
+	// at world entry: a Fellow pet may be ridden (#4796).
+	readonly fellowRiding?: boolean;
 	// Port-only, not native: the shard runs Alexandria (SRO_ALEXANDRIA), so
 	// the M window uses the published wider overview and town pages.
 	readonly alexandria?: boolean;

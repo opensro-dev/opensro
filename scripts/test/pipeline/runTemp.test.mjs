@@ -20,7 +20,14 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { appendScratchLine, defaultRunRoot, RUN_TEMP_ENV, runScratchFolder, sweepRunTemp } from "../../lib/runTemp.mjs";
+import {
+	appendScratchLine,
+	defaultRunRoot,
+	isRunScratchFile,
+	RUN_TEMP_ENV,
+	runScratchFolder,
+	sweepRunTemp
+} from "../../lib/runTemp.mjs";
 
 const RUN_TEMP_MODULE = pathToFileURL(
 	path.join( path.dirname( fileURLToPath( import.meta.url ) ), "..", "..", "lib", "runTemp.mjs" )
@@ -191,6 +198,28 @@ test("a scratch folder takes the swept shape and its sink appends line by line",
 	} finally {
 		fs.rmSync( folder, { recursive: true, force: true } );
 	}
+});
+
+test("a file under a run scratch folder is named by the folder's shape (#5569)", () => {
+	assert.equal(
+		isRunScratchFile(
+			path.join( "H:", "temp", "sro-runs", "46796-mx9feg4u", "sro-lens-out-SzrTKy", "lens1.texture" )
+		),
+		true
+	);
+	assert.equal( isRunScratchFile( path.join( "D:", "Temp", "sro-heard-rByOAK", "heard.txt" ) ), true );
+	assert.equal(
+		isRunScratchFile( path.join( "D:", "Temp", "sro-lens-out-SzrTKy" ) ),
+		true,
+		"the folder itself, listed"
+	);
+	assert.equal(
+		isRunScratchFile( path.join( "H:", "game", "sro-lens-out", "lens1.texture" ) ),
+		false,
+		"no random part"
+	);
+	assert.equal( isRunScratchFile( path.join( "H:", "game", "res", "lens1.texture" ) ), false );
+	assert.equal( isRunScratchFile( "game:Map/res/fixture.bsr" ), false, "portable keys are not paths" );
 });
 
 test("a scratch append outside a run scratch folder, or a prefix the sweep cannot see, is refused", () => {

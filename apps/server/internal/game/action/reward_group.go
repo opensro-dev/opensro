@@ -349,6 +349,12 @@ type monsterSettlement struct {
 	// door runs them (trackAchievementKills) beside the quest-kill
 	// shares.
 	achievementKills []achievementKill
+	// uniqueHonor: this settlement's planned unique-kill honor
+	// (#5860). Planned inside the door from its roster snapshot; the
+	// lane that held the door pays it after the door closes
+	// (payNasrunUniqueHonor), because the honor engine takes its own
+	// store door.
+	uniqueHonor []nasrunUniqueHonorPlan
 }
 
 /*
@@ -453,14 +459,12 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	rankFrames, rankOthers := rt.uniqueDamageRankFrames(actor, roster, impact)
 	out.actorFrames = append(out.actorFrames, rankFrames...)
 	out.others = append(out.others, rankOthers...)
-	// Port-only, not native (nasrun_tokens.go): the Devil's Spirit tokens,
-	// measured from where the unique died.
+	// Port-only, not native (nasrun_tokens.go): the Devil's Spirit honor,
+	// planned from where the unique died and paid after this door.
 	died := simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}
-	tokenFrames, tokenOthers := rt.payNasrunTokensInsideDoor(division, actor, roster, impact, died, arena != nil, now)
-	out.actorFrames = append(out.actorFrames, tokenFrames...)
-	out.others = append(out.others, tokenOthers...)
+	out.uniqueHonor = rt.planNasrunUniqueHonor(division, roster, impact, died, arena != nil, now)
 	// Port-only, not native (nasrun_drops.go): the Devil's Spirit lucky
-	// drops, rolled for the same contributors as the tokens.
+	// drops, rolled for the same contributors as the honor.
 	dropFrames, dropOthers := rt.payNasrunLuckyDropsInsideDoor(division, actor, roster, impact, died, arena != nil, now)
 	out.actorFrames = append(out.actorFrames, dropFrames...)
 	out.others = append(out.others, dropOthers...)
@@ -708,4 +712,5 @@ func (out *monsterSettlement) absorbLinked(body monsterSettlement) {
 	out.drops = append(out.drops, body.drops...)
 	out.questShares = append(out.questShares, body.questShares...)
 	out.achievementKills = append(out.achievementKills, body.achievementKills...)
+	out.uniqueHonor = append(out.uniqueHonor, body.uniqueHonor...)
 }

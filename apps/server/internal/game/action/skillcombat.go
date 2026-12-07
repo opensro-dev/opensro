@@ -524,6 +524,7 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	// runs now, before the kill's frames are composed (#4883).
 	rt.settleQuestKillShares(divisionID, &settlement)
 	rt.trackAchievementKills(divisionID, &settlement)
+	rt.payNasrunUniqueHonor(character, &settlement, nowMs)
 	killProgressionFrames, killDrops = settlement.actorFrames, settlement.drops
 	finalImpact := committed[len(committed)-1]
 	if skill.PositionEffect.Charge {

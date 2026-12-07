@@ -1,21 +1,23 @@
 /*
 ===========================================================================
 
-tokens.go - the Devil's Spirit tokens earned on a unique kill
+tokens.go - the unique-kill honor table of the Devil's Spirit source
 
 Port-only, not native (#3456 step 3a). No source this build reads has a
 Spirit economy: the later clients sell the Spirit for silk. The owner
-picked an earned path instead (2026-11-16): unique tokens per eligible
-contributor, a daily cap, bound to the character. The tokens are a point
-balance on the character, the shape of the native honor points
-(refpricepolicyofitem payment type 32): earned in the field, spent at a
-shop row priced in them (step 3b).
+picked an earned path instead (2026-11-16): points per eligible
+contributor and a daily cap. The points were a character token balance
+until #5860 folded them into Activity Honor (owner, 2026-12-07): the
+kill now credits the honor source nasrun-unique at these amounts
+(1 token became 1 honor point), balances on characters were dropped,
+and the goods price in honor. The daily cap is counted in the honor
+ledger by the source, not in a character field.
 
-This file holds only the rules, as plain functions of their inputs: which
-uniques pay and how much, the daily cap and its day, and the level band.
-The award itself runs in the kill settlement (action/nasrun_tokens.go).
-Every number is the owner's picked default, named so a later change is
-one value.
+This file holds only the rules, as plain functions of their inputs:
+which uniques pay and how much, the daily cap and its day, and the
+level band. The award itself runs after the kill settlement
+(action/nasrun_tokens.go). Every number is the owner's picked default,
+named so a later change is one value.
 
 ===========================================================================
 */
@@ -27,15 +29,14 @@ import (
 )
 
 const (
-	// TokensEasy and TokensHard are one eligible contributor's award for
-	// an easy or a hard unique.
+	// TokensEasy and TokensHard are one eligible contributor's honor
+	// award for an easy or a hard unique (the token amounts of #3456,
+	// 1 token = 1 honor point under the #5860 fold).
 	TokensEasy = 1
 	TokensHard = 2
-	// TokenDailyCap is the most one character earns in one token day.
+	// TokenDailyCap is the most honor one character earns from unique
+	// kills in one token day, counted in the honor ledger by the source.
 	TokenDailyCap = 10
-	// TokensMax bounds a balance, far above any price (the Spirit costs
-	// 60), so a stored value can never overflow a shop's arithmetic.
-	TokensMax = 1_000_000
 	// TokenLevelBand: a contributor more than this many levels above the
 	// unique earns nothing. Inferred (the owner's rule is "within the
 	// unique's level band"; no source states a band): ten levels, the
@@ -124,38 +125,13 @@ func WithinTokenBand(level, uniqueLevel int64) bool {
 
 /*
 ================
-TokenGrant
+TokenDayWindow
 
-What one award does to a character's ledger: the day's count restarts
-on a new day, the award is cut to what the cap leaves, and the balance
-stops at TokensMax. Granted is what was added; Reached is true when this
-award took the day's count to the cap.
+The millisecond window [fromMs, toMs) of token day day, for the honor
+ledger count that enforces TokenDailyCap (#5860).
 ================
 */
-type TokenGrant struct {
-	Balance, Day, DayCount int64
-	Granted                int64
-	Reached                bool
-}
-
-/*
-================
-GrantTokens
-================
-*/
-func GrantTokens(balance, day, dayCount, award, today int64) TokenGrant {
-	if day != today {
-		day, dayCount = today, 0
-	}
-	grant := TokenGrant{Balance: balance, Day: day, DayCount: dayCount}
-	room := TokenDailyCap - dayCount
-	award = min(award, room, TokensMax-balance)
-	if award <= 0 {
-		return grant
-	}
-	grant.Balance += award
-	grant.DayCount += award
-	grant.Granted = award
-	grant.Reached = grant.DayCount >= TokenDailyCap
-	return grant
+func TokenDayWindow(day int64) (fromMs, toMs int64) {
+	start := (day*secondsPerDay + tokenDayResetHour*60*60) * 1000
+	return start, start + secondsPerDay*1000
 }

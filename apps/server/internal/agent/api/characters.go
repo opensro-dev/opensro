@@ -154,6 +154,9 @@ func (api *API) handleCharacterList(w http.ResponseWriter, r *http.Request) {
 	if api.moonlitThiefSuit {
 		body["moonlitThiefSuit"] = true
 	}
+	if api.fellowRiding {
+		body["fellowRiding"] = true
+	}
 	writeCharacterRosterResponse(w, body)
 }
 

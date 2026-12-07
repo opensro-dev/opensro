@@ -739,6 +739,30 @@ WHERE division = ? AND at_ms >= ? AND weekly_delta > 0`, division, sinceMs)
 
 /*
 ================
+HonorSourceWindow
+
+The points one source credited one character in [fromMs, toMs): the
+sum over the ledger's balance deltas, so a source's daily cap reads
+its own history (honor.Store, #5860).
+================
+*/
+func (s *Store) HonorSourceWindow(division, source string, charID, fromMs, toMs int64) (int64, error) {
+	db := s.honorDB()
+	if db == nil {
+		return 0, nil
+	}
+	var total sql.NullInt64
+	err := db.QueryRow(`SELECT SUM(balance_delta) FROM honor_ledger
+WHERE division = ? AND source = ? AND char_id = ? AND at_ms >= ? AND at_ms < ?`,
+		division, source, charID, fromMs, toMs).Scan(&total)
+	if err != nil {
+		return 0, fmt.Errorf("sum honor ledger window: %w", err)
+	}
+	return total.Int64, nil
+}
+
+/*
+================
 HonorLedger
 
 A character's ledger rows, oldest first, for audits and tests.
