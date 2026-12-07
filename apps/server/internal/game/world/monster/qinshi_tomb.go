@@ -19,6 +19,11 @@ on Floor 6, the Medusa pair east and north among them). The TombChain
 (simulation/tomb_chain.go, #2362) owns those spawns; the chain nests
 keep max count 0 below (#2372 Floor 5, #2373 Floor 6).
 
+Floors 5 and 6 are timed instance worlds natively (INS_QINSHI_FLOOR_5
+and INS_QINSHI_FLOOR_6, #5720): their nest rows join those worlds
+below, so a layer population materializes them and the permanent
+world no longer does. Floors 1-4 stay in the ordinary world.
+
 ===========================================================================
 */
 
@@ -47,6 +52,16 @@ var qinshiTombHivesTSV string
 
 //go:embed data/qinshi_tomb_tactics.json
 var qinshiTombTacticsJSON []byte
+
+// The instance worlds Floors 5 and 6 live in, and their regions: the
+// shipped INS_QINSHI_FLOOR_5 / INS_QINSHI_FLOOR_6 definitions' layers
+// own these regions now (#5720).
+const (
+	qinshiFloor5WorldCode = "INS_QINSHI_FLOOR_5"
+	qinshiFloor6WorldCode = "INS_QINSHI_FLOOR_6"
+	qinshiFloor5Region    = 0x8003
+	qinshiFloor6Region    = 0x8002
+)
 
 // qinshiTombChainFloor5 names the Floor 5 chain-owned codenames: the
 // four guardians and the Flame Master. The later server's trigger
@@ -288,6 +303,15 @@ func (t Template) WithQinShiTomb(textdataDir string) (Template, error) {
 			nest.HiveOrder = capRow.Order
 			nest.HiveDensity = capRow.Density
 			nest.WorldCode = capRow.WorldCode
+		}
+		// Floors 5 and 6 are instance worlds (#5720): their rows join
+		// the floor's world whatever the hive cap row says, so only a
+		// layer of that world materializes them.
+		switch regionID {
+		case qinshiFloor5Region:
+			nest.WorldCode = qinshiFloor5WorldCode
+		case qinshiFloor6Region:
+			nest.WorldCode = qinshiFloor6WorldCode
 		}
 		nests = append(nests, nest)
 		evidenceMatches++

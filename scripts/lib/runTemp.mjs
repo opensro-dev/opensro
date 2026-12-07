@@ -98,6 +98,23 @@ export function runScratchFolder( prefix ) {
 
 /*
 ================
+isRunScratchFile
+
+Whether a file lives under a run scratch folder (any path segment in
+the LEFTOVER_NAME shape: "sro-<words>-" plus mkdtemp's random part).
+Scratch folders hold a run's own staging and bookkeeping - the lens
+compiler's output, a hearing sink - never a build input, but a record
+written before those reads ran untracked may name one. Callers that
+read such records back drop the entry: its absolute scratch path
+would key the store by where a past run happened to stage (#5569).
+================
+*/
+export function isRunScratchFile( file ) {
+	return String( file ).split( /[\\/]/ ).some( ( segment ) => LEFTOVER_NAME.test( segment ) );
+}
+
+/*
+================
 appendScratchLine
 
 Appends one line to a file in a scratch folder this run made

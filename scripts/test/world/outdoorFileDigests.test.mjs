@@ -12,7 +12,7 @@ read and hashed; with no cache open every digest reads the bytes.
 */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -79,6 +79,68 @@ test("a shared store's unmoved game read is not read again; a moved one is", asy
 			await saveOutdoorFileDigests();
 		}
 	} );
+});
+
+// A read of one of this repository's own files (a tool script a step
+// ran) keys by its repository path, so the checkout a build ran from -
+// a release tree one day, a dev tree the next - is not part of the
+// dependency's identity (#5569).
+test("a tool script read from another checkout keys by its repository path", async t => {
+	const root = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-checkouts-" ) );
+	t.after( () => rm( root, { recursive: true, force: true } ) );
+	// A tail every checkout of this repository really holds: the bridge
+	// keys another checkout's absolute path only for such a file.
+	const script = path.join( "scripts", "build", "native_texture_mips.py" );
+	const fromRelease = path.join( root, "rel-aaaa", script );
+	const fromDev = path.join( root, "opensro", script );
+	await mkdir( path.dirname( fromRelease ), { recursive: true } );
+	await mkdir( path.dirname( fromDev ), { recursive: true } );
+	// The bytes at each checkout differ on purpose: the digest reads
+	// this checkout's file under the shared key, never the path the
+	// record was written against.
+	await writeFile( fromRelease, "release tool bytes" );
+	await writeFile( fromDev, "dev tool bytes" );
+	assert.equal(
+		await contentDigestOfFileSet( [ fromRelease ] ),
+		await contentDigestOfFileSet( [ fromDev ] ),
+		"the same repository file keys the same from any checkout"
+	);
+	// A listing of a repository directory keys the same way.
+	const tools = path.join( "apps", "client-next", "tools" );
+	await mkdir( path.join( root, "rel-aaaa", tools ), { recursive: true } );
+	await mkdir( path.join( root, "opensro", tools ), { recursive: true } );
+	assert.equal(
+		await contentDigestOfFileSet( [ `list:${path.join( root, "rel-aaaa", tools )}` ] ),
+		await contentDigestOfFileSet( [ `list:${path.join( root, "opensro", tools )}` ] ),
+		"the same repository directory lists the same from any checkout"
+	);
+	// A listing of a top-level repository directory keys by that one
+	// segment; a same-named file never does.
+	assert.equal(
+		await contentDigestOfFileSet( [ `list:${path.join( root, "rel-aaaa", "scripts" )}` ] ),
+		await contentDigestOfFileSet( [ `list:${path.join( root, "opensro", "scripts" )}` ] ),
+		"a repository directory lists the same from any checkout"
+	);
+	// A tail that stands in no checkout of this repository keys
+	// nothing: the entry keeps its absolute path and is refused.
+	const unknown = path.join( root, "plain", "scripts", "build", "no_such_tool.py" );
+	await mkdir( path.dirname( unknown ), { recursive: true } );
+	await writeFile( unknown, "loose bytes" );
+	await assert.rejects(
+		contentDigestOfFileSet( [ unknown ] ),
+		/outdoor file-set digest: key part refused - an absolute path/
+	);
+});
+
+test("a file-set entry no tree names by a portable key is refused", async t => {
+	const root = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-refusal-" ) );
+	t.after( () => rm( root, { recursive: true, force: true } ) );
+	const file = path.join( root, "loose.bin" );
+	await writeFile( file, "bytes" );
+	await assert.rejects(
+		contentDigestOfFileSet( [ file ] ),
+		/outdoor file-set digest: key part refused - an absolute path/
+	);
 });
 
 // A read that arrived as the file a tree laid it as keys by the game

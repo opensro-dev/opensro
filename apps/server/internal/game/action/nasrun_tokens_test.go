@@ -5,10 +5,11 @@ nasrun_tokens_test.go - tests for nasrun_tokens.go
 
 Through the real kill settlement (HandleTargetInteract), as the damage
 ranking's test: a partner's earlier damage and the actor's fatal blow on
-Tiger Girl (an easy unique) each earn one token, written on the character
-with a notice; off, nothing. One account earns once, on its top
-contributor; a contributor past the level band earns nothing; a capped
-day pays nothing more, and an older day's cap restarts.
+Tiger Girl (an easy unique) each earn honor under the nasrun-unique
+source, permanent balance only (Unranked, #5860); off, nothing. One
+account earns once, on its top contributor; a contributor past the
+level band earns nothing; the source's daily cap, counted in the honor
+ledger over the token day, pays nothing more.
 
 ===========================================================================
 */
@@ -19,6 +20,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/nasrun"
 	"opensro.online/server/internal/game/social/chat"
@@ -31,13 +33,16 @@ import (
 tokenKill
 
 One fatal blow by the actor on a Tiger Girl the partner has already hit
-for 99 of its 100 HP. shape edits both characters before the kill, with
-the kill's token day; on is the combined unique-drops runtime rule. Every drop roll
-draws roll (0 wins everything; see nasrun_drops_test.go).
+for 99 of its 100 HP, against a fresh honor ledger. shape edits both
+characters before the kill; on is the combined unique-rewards runtime
+rule.
 ================
 */
-func tokenKill(t *testing.T, on bool, shape func(today int64, actor, partner *enterworld.Character)) (*enterworld.Character, *enterworld.Character, OpResult) {
-	return tokenKillRoll(t, on, 0, nil, shape)
+func tokenKill(t *testing.T, on bool, shape func(today int64, actor, partner *enterworld.Character)) (*enterworld.Character, *enterworld.Character, OpResult, *fakeHonorAwards) {
+	t.Helper()
+	awards := &fakeHonorAwards{}
+	actor, partner, result := tokenKillWithOptions(t, nasrunKillOptions{socket: true, rewards: on, awards: awards, shape: shape})
+	return actor, partner, result, awards
 }
 
 /*
@@ -45,13 +50,13 @@ func tokenKill(t *testing.T, on bool, shape func(today int64, actor, partner *en
 tokenKillRoll
 
 tokenKill drawing drop rolls of one constant value, with prizes added
-to the runtime's item refs so lucky-drop grants resolve (nil for the
-token tests).
+to the runtime's item refs so lucky-drop grants resolve (nil for those
+tests).
 ================
 */
 func tokenKillRoll(t *testing.T, on bool, roll uint32, prizes map[string]*enterworld.ItemRef, shape func(today int64, actor, partner *enterworld.Character)) (*enterworld.Character, *enterworld.Character, OpResult) {
 	t.Helper()
-	return tokenKillWithOptions(t, nasrunKillOptions{socket: true, tokens: on, roll: roll, prizes: prizes, shape: shape})
+	return tokenKillWithOptions(t, nasrunKillOptions{socket: true, rewards: on, roll: roll, prizes: prizes, shape: shape})
 }
 
 /*
@@ -68,10 +73,13 @@ type nasrunKillOptions struct {
 	codename string
 	grade    uint8
 	socket   bool
-	tokens   bool
-	roll     uint32
-	prizes   map[string]*enterworld.ItemRef
-	shape    func(today int64, actor, partner *enterworld.Character)
+	rewards  bool
+	// awards is the fake Activity Honor ledger the kill pays into;
+	// nil leaves the runtime without one (the payment is skipped).
+	awards *fakeHonorAwards
+	roll   uint32
+	prizes map[string]*enterworld.ItemRef
+	shape  func(today int64, actor, partner *enterworld.Character)
 }
 
 /*
@@ -85,7 +93,10 @@ func tokenKillWithOptions(t *testing.T, options nasrunKillOptions) (*enterworld.
 	t.Helper()
 	rt, _, actor, target := newCombatTestRuntime(t, 100)
 	rt.NasrunSocket = options.socket
-	rt.NasrunTokens = options.tokens
+	rt.NasrunUniqueRewards = options.rewards
+	if options.awards != nil {
+		rt.HonorAwards = options.awards
+	}
 	ref := target.Ref
 	ref.Codename, ref.MonsterType = "MOB_CH_TIGERWOMAN", 3
 	if options.codename != "" {
@@ -121,17 +132,33 @@ func tokenKillWithOptions(t *testing.T, options nasrunKillOptions) (*enterworld.
 
 /*
 ================
-tokenNotices
+honorAwardsFor
 
-The token notices among frames: chat notices naming the tokens (the
-word "tokens", UTF-16 on the wire). The lucky drops' notices also name
-the Devil's Spirit (nasrun_drops.go), so the token word scopes this.
+The fake ledger's unique-source awards to one character.
 ================
 */
-func tokenNotices(frames []wire.Frame) int {
+func honorAwardsFor(awards *fakeHonorAwards, characterID int64) []honor.Award {
+	var out []honor.Award
+	for _, a := range awards.awards {
+		if a.Source == nasrunUniqueHonorSource && a.CharacterID == characterID {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+/*
+================
+capNotices
+
+The unique-kill cap notices among frames (the notice names unique
+kills, UTF-16 on the wire).
+================
+*/
+func capNotices(frames []wire.Frame) int {
 	n := 0
 	for _, frame := range frames {
-		if frame.Opcode == chat.OpChatBroadcast && strings.Contains(string(frame.Payload), "t\x00o\x00k\x00e\x00n\x00s\x00") {
+		if frame.Opcode == chat.OpChatBroadcast && strings.Contains(string(frame.Payload), "u\x00n\x00i\x00q\x00u\x00e\x00 \x00k\x00i\x00l\x00l\x00s\x00") {
 			n++
 		}
 	}
@@ -155,143 +182,139 @@ func partnerFrames(result OpResult, id int64) []wire.Frame {
 
 /*
 ================
-TestNasrunTokensThroughAKill
+TestNasrunUniqueHonorThroughAKill
 ================
 */
-func TestNasrunTokensThroughAKill(t *testing.T) {
+func TestNasrunUniqueHonorThroughAKill(t *testing.T) {
 	for _, on := range []bool{false, true} {
-		actor, partner, result := tokenKill(t, on, nil)
-		want := int64(0)
-		if on {
-			want = nasrun.TokensEasy
-		}
-		if actor.NasrunTokens != want || partner.NasrunTokens != want {
-			t.Fatalf("on=%v: actor %d and partner %d tokens, want %d each", on, actor.NasrunTokens, partner.NasrunTokens, want)
-		}
-		if got := tokenNotices(result.Frames); got != int(want) {
-			t.Fatalf("on=%v: %d actor notices, want %d", on, got, want)
-		}
-		if got := tokenNotices(partnerFrames(result, partner.ID)); got != int(want) {
-			t.Fatalf("on=%v: %d partner notices, want %d", on, got, want)
-		}
-		if on && actor.NasrunTokenDayCount != nasrun.TokensEasy {
-			t.Fatalf("the day's count is not recorded: %d", actor.NasrunTokenDayCount)
+		actor, partner, _, awards := tokenKill(t, on, nil)
+		for _, character := range []*enterworld.Character{actor, partner} {
+			got := honorAwardsFor(awards, character.ID)
+			if !on {
+				if len(got) != 0 {
+					t.Fatalf("rewards off paid %s: %v", character.Name, got)
+				}
+				continue
+			}
+			if len(got) != 1 || got[0].Points != nasrun.TokensEasy || !got[0].Unranked {
+				t.Fatalf("%s awards %v, want one unranked award of %d (permanent balance only, #5860)", character.Name, got, nasrun.TokensEasy)
+			}
 		}
 	}
 }
 
 /*
 ================
-TestNasrunTokensOneAwardPerAccount
+TestNasrunUniqueHonorOneAwardPerAccount
 
 The partner dealt 99 of the 100 damage, so on a shared account it is the
 top contributor and the only earner.
 ================
 */
-func TestNasrunTokensOneAwardPerAccount(t *testing.T) {
-	actor, partner, _ := tokenKill(t, true, func(_ int64, actor, partner *enterworld.Character) {
+func TestNasrunUniqueHonorOneAwardPerAccount(t *testing.T) {
+	actor, partner, _, awards := tokenKill(t, true, func(_ int64, actor, partner *enterworld.Character) {
 		actor.AccountID, partner.AccountID = "shared", "shared"
 	})
-	if actor.NasrunTokens != 0 || partner.NasrunTokens != nasrun.TokensEasy {
-		t.Fatalf("actor %d and partner %d tokens, want 0 and %d", actor.NasrunTokens, partner.NasrunTokens, nasrun.TokensEasy)
+	if got := honorAwardsFor(awards, actor.ID); len(got) != 0 {
+		t.Fatalf("the actor earned %v on a shared account", got)
+	}
+	if got := honorAwardsFor(awards, partner.ID); len(got) != 1 || got[0].Points != nasrun.TokensEasy {
+		t.Fatalf("the partner earned %v, want one award of %d", got, nasrun.TokensEasy)
 	}
 }
 
 /*
 ================
-TestNasrunTokensSkipTheLevelBand
+TestNasrunUniqueHonorSkipsTheLevelBand
 ================
 */
-func TestNasrunTokensSkipTheLevelBand(t *testing.T) {
+func TestNasrunUniqueHonorSkipsTheLevelBand(t *testing.T) {
 	high := int64(200)
-	actor, partner, result := tokenKill(t, true, func(_ int64, _, partner *enterworld.Character) { partner.Level = &high })
-	if partner.NasrunTokens != 0 || tokenNotices(partnerFrames(result, partner.ID)) != 0 {
-		t.Fatalf("a contributor past the band earned %d", partner.NasrunTokens)
+	actor, partner, _, awards := tokenKill(t, true, func(_ int64, _, partner *enterworld.Character) { partner.Level = &high })
+	if got := honorAwardsFor(awards, partner.ID); len(got) != 0 {
+		t.Fatalf("a contributor past the band earned %v", got)
 	}
-	if actor.NasrunTokens != nasrun.TokensEasy {
-		t.Fatalf("the actor in band earned %d", actor.NasrunTokens)
+	if got := honorAwardsFor(awards, actor.ID); len(got) != 1 {
+		t.Fatalf("the actor in band earned %v", got)
 	}
 }
 
 /*
 ================
-TestNasrunTokensStopAtTheDailyCap
+TestNasrunUniqueHonorStopsAtTheDailyCap
 
-A partner already at today's cap earns nothing and is told nothing; the
-same count on yesterday's day restarts and pays.
+A character whose ledger already holds today's cap earns nothing more;
+one whose award fills the day is told. The seed rides the shape hook,
+which runs before the kill.
 ================
 */
-func TestNasrunTokensStopAtTheDailyCap(t *testing.T) {
-	_, partner, result := tokenKill(t, true, func(today int64, _, partner *enterworld.Character) {
-		partner.NasrunTokens, partner.NasrunTokenDay, partner.NasrunTokenDayCount = 30, today, nasrun.TokenDailyCap
-	})
-	if partner.NasrunTokens != 30 || tokenNotices(partnerFrames(result, partner.ID)) != 0 {
-		t.Fatalf("a capped partner holds %d and got notices", partner.NasrunTokens)
+func TestNasrunUniqueHonorStopsAtTheDailyCap(t *testing.T) {
+	// At the cap: the kill adds no award.
+	awards := &fakeHonorAwards{}
+	_, partner, result := tokenKillWithOptions(t, nasrunKillOptions{socket: true, rewards: true, awards: awards, shape: func(_ int64, _, partner *enterworld.Character) {
+		awards.awards = append(awards.awards, honor.Award{CharacterID: partner.ID, Source: nasrunUniqueHonorSource, Points: nasrun.TokenDailyCap, Unranked: true})
+	}})
+	if got := honorAwardsFor(awards, partner.ID); len(got) != 1 {
+		t.Fatalf("a capped partner holds %v, want only the seed", got)
 	}
-	_, partner, _ = tokenKill(t, true, func(today int64, _, partner *enterworld.Character) {
-		partner.NasrunTokens, partner.NasrunTokenDay, partner.NasrunTokenDayCount = 30, today-1, nasrun.TokenDailyCap
-	})
-	if partner.NasrunTokens != 30+nasrun.TokensEasy || partner.NasrunTokenDayCount != nasrun.TokensEasy {
-		t.Fatalf("yesterday's cap did not restart: balance %d, today %d", partner.NasrunTokens, partner.NasrunTokenDayCount)
+	if capNotices(partnerFrames(result, partner.ID)) != 0 {
+		t.Fatal("a capped partner was told")
+	}
+
+	// One below the easy award: the kill fills the day and says so.
+	filling := &fakeHonorAwards{}
+	_, fillingPartner, fillingResult := tokenKillWithOptions(t, nasrunKillOptions{socket: true, rewards: true, awards: filling, shape: func(_ int64, _, partner *enterworld.Character) {
+		filling.awards = append(filling.awards, honor.Award{CharacterID: partner.ID, Source: nasrunUniqueHonorSource, Points: nasrun.TokenDailyCap - nasrun.TokensEasy, Unranked: true})
+	}})
+	if got := honorAwardsFor(filling, fillingPartner.ID); len(got) != 2 {
+		t.Fatalf("the filling kill paid %v, want the seed and the award", got)
+	}
+	if capNotices(partnerFrames(fillingResult, fillingPartner.ID)) != 1 {
+		t.Fatal("the earner who filled the day was not told")
 	}
 }
 
 /*
 ================
-TestNasrunRewardsOffKeepsStoredTokens
+TestNasrunUniqueHonorBothOffNative
 
-Turning off the supply rule never resets a character's existing balance
-or daily accounting, even while the Devil's Spirit system stays enabled.
+A native shard pays neither contributor any honor.
 ================
 */
-func TestNasrunRewardsOffKeepsStoredTokens(t *testing.T) {
-	const storedTokens = 30
-	const storedDayCount = 2
-	actor, partner, result := tokenKill(t, false, func(today int64, actor, partner *enterworld.Character) {
-		for _, character := range []*enterworld.Character{actor, partner} {
-			character.NasrunTokens = storedTokens
-			character.NasrunTokenDay = today
-			character.NasrunTokenDayCount = storedDayCount
-		}
-	})
-	for _, character := range []*enterworld.Character{actor, partner} {
-		if character.NasrunTokens != storedTokens || character.NasrunTokenDayCount != storedDayCount {
-			t.Fatalf("rewards off: balance=%d day count=%d, want %d and %d",
-				character.NasrunTokens, character.NasrunTokenDayCount, storedTokens, storedDayCount)
-		}
-	}
-	if tokenNotices(result.Frames) != 0 || tokenNotices(partnerFrames(result, partner.ID)) != 0 {
-		t.Fatal("rewards off sent a token award")
+func TestNasrunUniqueHonorBothOffNative(t *testing.T) {
+	awards := &fakeHonorAwards{}
+	actor, partner, _ := tokenKillWithOptions(t, nasrunKillOptions{socket: false, rewards: false, awards: awards})
+	if len(honorAwardsFor(awards, actor.ID)) != 0 || len(honorAwardsFor(awards, partner.ID)) != 0 {
+		t.Fatalf("native kill paid honor: %v", awards.awards)
 	}
 }
 
 /*
 ================
-TestNasrunTokensBothOffNative
+TestNasrunUniqueHonorWithoutTheHonorSwitch
 
-A native shard pays neither contributor a token or an award notice.
+The unique rewards run but Activity Honor does not: nothing is planned
+to pay into, and the kill still settles (the mall keeps its Spirits
+withheld, the goods stay unlisted — the source just pays nothing).
 ================
 */
-func TestNasrunTokensBothOffNative(t *testing.T) {
-	actor, partner, result := tokenKillWithOptions(t, nasrunKillOptions{socket: false, tokens: false})
-	if actor.NasrunTokens != 0 || partner.NasrunTokens != 0 {
-		t.Fatalf("native kill paid tokens: actor=%d partner=%d", actor.NasrunTokens, partner.NasrunTokens)
-	}
-	if tokenNotices(result.Frames) != 0 || tokenNotices(partnerFrames(result, partner.ID)) != 0 {
-		t.Fatal("native kill sent a token award")
+func TestNasrunUniqueHonorWithoutTheHonorSwitch(t *testing.T) {
+	_, _, result := tokenKillWithOptions(t, nasrunKillOptions{socket: true, rewards: true})
+	if len(result.Frames) == 0 {
+		t.Fatal("the kill settled nothing without the honor switch")
 	}
 }
 
 /*
 ================
-TestNasrunTokensFollowTheTableNotTheGrade
+TestNasrunUniqueHonorFollowsTheTableNotTheGrade
 
 The owner's codename table alone names the paying uniques (#4921):
 Black Snake, a grade-8 boss on the hard list, pays the hard award, and
 a grade-8 Tomb General outside the table pays nothing.
 ================
 */
-func TestNasrunTokensFollowTheTableNotTheGrade(t *testing.T) {
+func TestNasrunUniqueHonorFollowsTheTableNotTheGrade(t *testing.T) {
 	cases := []struct {
 		codename string
 		want     int64
@@ -300,9 +323,19 @@ func TestNasrunTokensFollowTheTableNotTheGrade(t *testing.T) {
 		{"MOB_TQ_TOMBGENERAL_CLON", 0},
 	}
 	for _, tc := range cases {
-		actor, partner, _ := tokenKillWithOptions(t, nasrunKillOptions{codename: tc.codename, grade: 8, socket: true, tokens: true, roll: dropRollWinsNone})
-		if actor.NasrunTokens != tc.want || partner.NasrunTokens != tc.want {
-			t.Fatalf("%s: actor %d and partner %d tokens, want %d each", tc.codename, actor.NasrunTokens, partner.NasrunTokens, tc.want)
+		awards := &fakeHonorAwards{}
+		actor, partner, _ := tokenKillWithOptions(t, nasrunKillOptions{codename: tc.codename, grade: 8, socket: true, rewards: true, awards: awards, roll: dropRollWinsNone})
+		for _, character := range []*enterworld.Character{actor, partner} {
+			got := honorAwardsFor(awards, character.ID)
+			if tc.want == 0 {
+				if len(got) != 0 {
+					t.Fatalf("%s: %s earned %v, want nothing", tc.codename, character.Name, got)
+				}
+				continue
+			}
+			if len(got) != 1 || got[0].Points != tc.want {
+				t.Fatalf("%s: %s earned %v, want one award of %d", tc.codename, character.Name, got, tc.want)
+			}
 		}
 	}
 }

@@ -82,6 +82,11 @@ type Runtime struct {
 	// instanceWorlds tracks the instanced layers opened on demand
 	// (instance_world.go): the owning lease and deadline per layer.
 	instanceWorlds sync.Map // instanceWorldKey -> *trackedInstanceWorld
+	// tombFloor6Layers pairs each open Floor 5 layer with the Floor 6
+	// layer its exits lead to (tomb_instance.go): a Floor 5 instance's
+	// three exits all stand in the one Floor 6 instance its setup
+	// created. Keyed like instanceWorlds, by the Floor 5 lease's id.
+	tombFloor6Layers sync.Map // instanceWorldKey -> instance.Lease
 	// questGates holds the quest instances' standing exit gates
 	// (questgate.go).
 	questGates questGateBook
@@ -432,6 +437,10 @@ type Runtime struct {
 	// war begins and at every capture: the set changes at both moments,
 	// and a client holding the login set rates attackers as defenders.
 	WarGuilds func(record fortress.Record) []byte
+	// FortressIntroduces is the lane's subtype-0x13 holder About rows
+	// (#3917), sent with the list at every world entry: the world-map
+	// tooltip names a holder's text while it holds one (nil stays silent).
+	FortressIntroduces func() []byte
 	// fortressPhases are the fortress worlds' scheduled war phases.
 	fortressPhasesMu sync.Mutex
 	fortressPhases   []fortressPhase
@@ -809,6 +818,10 @@ type Runtime struct {
 	TradeTiers bool
 	// CaravanTransportStepDown stops a moving trade transport on dismount (port-only, not native).
 	CaravanTransportStepDown bool
+	// FellowRiding admits Fellow kinds (COS_PET2_*) to the shared ride
+	// transition (fellowriding.go; later-native v1.696, #4796). False is
+	// the v1.150 baseline: a Fellow is a growth pet nobody rides.
+	FellowRiding bool
 	// AlexandriaHideD11Goods keeps degree-11 goods out of Alexandria's
 	// own shops (commerce/alexandriashops.go; port-only, not native).
 	// False is native: the original game sold them there (#2842).
@@ -928,10 +941,12 @@ type Runtime struct {
 	// NasrunSocket opens the Devil's Spirit's fifth avatar socket
 	// (SRO_NASRUN; game/nasrun; port-only, not native). False is native.
 	NasrunSocket bool
-	// NasrunTokens enables unique tokens, lucky drops and mall withholding
-	// (SRO_NASRUN && SRO_NASRUN_UNIQUE_DROPS; port-only, not native).
-	// False pays no rewards and leaves the system's mall goods available.
-	NasrunTokens bool
+	// NasrunUniqueRewards enables the unique-kill rewards: the Activity
+	// Honor source (SRO_ACTIVITY_HONOR too since the #5860 fold), the
+	// lucky drops and mall withholding (SRO_NASRUN &&
+	// SRO_NASRUN_UNIQUE_DROPS; port-only, not native). False pays no
+	// rewards and leaves the system's mall goods available.
+	NasrunUniqueRewards bool
 	// MagicCube admits deposit/withdraw and the non-empty sell /
 	// consignment refusals (SRO_MAGIC_CUBE; game/magiccube; port-only,
 	// not native, #3906). False is native: no Magic Cube ops.
@@ -1511,4 +1526,8 @@ was already credited.
 */
 type HonorAwarder interface {
 	Award(a honor.Award) (honor.AwardResult, error)
+	// AwardedBetween reads one source's credited points for one
+	// character in a window: a source's daily cap counts itself
+	// (the unique-kill cap, #5860).
+	AwardedBetween(source string, charID, fromMs, toMs int64) (int64, error)
 }

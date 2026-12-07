@@ -47,8 +47,7 @@ Offer
 type Offer struct {
 	Slot uint8
 	Ref  *enterworld.ItemRef
-	// Price is in Currency: PaymentGold, PaymentGuildPoint, PaymentHonor or
-	// (port-only, SRO_NASRUN_UNIQUE_DROPS) PaymentNasrunToken.
+	// Price is in Currency: PaymentGold, PaymentGuildPoint or PaymentHonor.
 	// When a package is priced in both gold and an auxiliary currency
 	// (GROUP_STORE_*_GUILD or GROUP_STORE_*_HONOR), Price is the gold row,
 	// Currency is PaymentGold, and GuildPointPrice / HonorPrice holds the
@@ -67,6 +66,14 @@ type Offer struct {
 
 // refpricepolicyofitem payment types. 2/4/16 are the Item Mall's silk
 // currencies and stay out of NPC shops.
+//
+// The set is closed (#5860, owner 2026-12-07): the Devil's Spirit token
+// balance (formerly kind 64) folded into Activity Honor, and the
+// Battle Arena coin was kept as the one native-shaped exception (its
+// settlement #5863). A new payment kind here, or a new per-character
+// balance anywhere else, needs a recorded owner decision on its issue.
+// The remainder of kind 64: Load never admitted it from data, and the
+// folded goods now price in PaymentHonor.
 const (
 	PaymentGold uint8 = 1
 	// PaymentGuildPoint is Guild Points (GROUP_STORE_*_GUILD packages;
@@ -76,11 +83,6 @@ const (
 	// PaymentHonor is Training Camp honor (GROUP_STORE_*_HONOR packages;
 	// client 689CDE UIIT_MSG_TC_LACK_HONOR_POINT).
 	PaymentHonor uint8 = 32
-	// PaymentNasrunToken is the Devil's Spirit token balance (port-only,
-	// not native: SRO_NASRUN_UNIQUE_DROPS, #3456 step 3b; nasrungoods.go). v1.150
-	// authors no price row with 64, so Load never admits one: only the
-	// token goods carry it.
-	PaymentNasrunToken uint8 = 64
 	// PaymentArenaCoin is the Battle Arena coin (port-only, not native
 	// to v1.150: SRO_BATTLE_ARENA, #3910; arenastore.go). The later
 	// client prices the arena store in payment device 1024 (bit 10,
@@ -114,6 +116,21 @@ devices. A device neither owns stays refused by both.
 */
 func mallDevice(device uint64) bool {
 	return device == uint64(PaymentSilk) || device == uint64(PaymentGiftSilk) || device == uint64(PaymentSilkPoint)
+}
+
+/*
+================
+PaymentKinds
+
+The closed payment-kind set, sorted: gold, the two native point
+currencies, the kept arena coin (option A, #5863), and the Item Mall's
+silk devices. A kind is named here exactly when mallDevice,
+npcShopDevice or a catalogue admits it, so the #5860 guard test can pin
+the whole set in one place.
+================
+*/
+func PaymentKinds() []uint8 {
+	return []uint8{PaymentGold, PaymentSilk, PaymentGiftSilk, PaymentGuildPoint, PaymentSilkPoint, PaymentHonor, PaymentArenaCoin}
 }
 
 func npcShopDevice(device uint64) bool {

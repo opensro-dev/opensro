@@ -263,6 +263,10 @@ type Config struct {
 	// character exactly as the world does (#4128). False is native.
 	JobSuitHidesArmor bool
 	MoonlitThiefSuit  bool
+	// FellowRiding is the shard's later-native (v1.696) SRO_FELLOW_RIDING
+	// rule (#4796), published with the suit rules so the roster admits a
+	// Fellow ride exactly as the world does. False is native.
+	FellowRiding bool
 }
 
 // API serves the agent HTTP surface.
@@ -311,6 +315,7 @@ type API struct {
 	maintenanceMessage      bool
 	jobSuitHidesArmor       bool
 	moonlitThiefSuit        bool
+	fellowRiding            bool
 
 	allowedOrigins map[string]struct{}
 	listener       httpLifecycle
@@ -394,6 +399,7 @@ func New(config Config) (*API, error) {
 		maintenanceMessage:      config.MaintenanceMessage,
 		jobSuitHidesArmor:       config.JobSuitHidesArmor,
 		moonlitThiefSuit:        config.MoonlitThiefSuit,
+		fellowRiding:            config.FellowRiding,
 		allowedOrigins:          allowedOrigins,
 		revocations:             newAccountRevoker(),
 	}

@@ -218,8 +218,14 @@ func newGameplayPlane(
 	}
 	items.PetPolicies = companion.PoliciesFromEnv()
 	items.AttackPetExpansion = companion.AttackPetExpansionEnabled()
+	// SRO_FELLOW_RIDING (later-native v1.696, #4796): Fellow kinds join
+	// the shared ride transition; unset is the v1.150 baseline.
+	items.FellowRiding = action.FellowRidingFromEnv()
+	if items.FellowRiding {
+		log.Infof("pets: Fellow riding ON (%s): a summoned Fellow carries its rider on the saddle model", action.EnvFellowRiding)
+	}
 	items.NasrunSocket = nasrun.Enabled(os.Getenv(nasrun.Env))
-	items.NasrunTokens = nasrun.UniqueDropsEnabled(os.Getenv)
+	items.NasrunUniqueRewards = nasrun.UniqueDropsEnabled(os.Getenv)
 	items.MagicCube = magiccube.Enabled(os.Getenv(magiccube.Env))
 	items.TombBoxes = tombbox.Enabled(os.Getenv(tombbox.Env))
 	items.Guilds = deps.Guilds
@@ -677,6 +683,9 @@ func newGameplayPlane(
 		Holder: func(guildID int64) siege.FortressHolder {
 			return items.FortressHolder(ownedShard.ID, guildID)
 		},
+		GuildIntroduce: func(guildID int64) string {
+			return items.FortressHolderIntroduce(ownedShard.ID, guildID)
+		},
 		WarChanged: func(nowMs int64, active bool) []simulation.DivisionFrames {
 			return items.FortressWarChanged(ownedShard.ID, nowMs, active)
 		},
@@ -692,6 +701,7 @@ func newGameplayPlane(
 	items.FortressDungeonAllowed = siegeRuntime.DungeonAllowed
 	items.FortressList = siegeRuntime.FortressList
 	items.WarGuilds = siegeRuntime.WarGuilds
+	items.FortressIntroduces = siegeRuntime.HolderIntroduces
 
 	game := &gameplayPlane{
 		divisionID:    ownedShard.ID,

@@ -74,6 +74,9 @@ export const FORTRESS_GATE_PULLEY_CAPABILITY = 0x40000000;
 const FORTRESS_TAX_RATE_SUBTYPE = 0x07;
 const FORTRESS_TAX_RATE_BYTES = 7;
 
+// Port-only 0x13 (#3917): holder About texts; a pre-port client ignores the case.
+const FORTRESS_INTRODUCE_SUBTYPE = 0x13;
+
 /*
 ================
 fortressGateOperator
@@ -156,6 +159,8 @@ export interface FortressState {
 		crests?: FortressCrests;
 		captureWait?: number;
 		stoneWait?: number;
+		// The holder guild's About text (v1.696, #3917): the 0x13 rows carry it.
+		introduce?: string;
 	}[];
 	readonly countdownAtMs?: number;
 	readonly registered: readonly number[];
@@ -339,7 +344,9 @@ export function fortressPacket( state: FortressState, frame: WireFrame, now = 0 
 			const id = u32(), name = str(), holder = crests();
 			const captureWait = u8() === 1 ? u32() : 0, stoneWait = u8() === 1 ? u32() : 0;
 			const at = wars.findIndex( r => r.id === id ),
-				row = { id, name, flags: 0, crests: holder, captureWait, stoneWait };
+				// A refresh keeps the 0x13 rows' text (the list names holders only).
+				held = state.wars.find( r => r.id === id )?.introduce,
+				row = { id, name, flags: 0, crests: holder, captureWait, stoneWait, introduce: held };
 			if ( at < 0 ) wars.push( row );
 			else wars[at] = row;
 		}
@@ -352,7 +359,14 @@ export function fortressPacket( state: FortressState, frame: WireFrame, now = 0 
 		};
 	} else if ( subtype === 8 ) {
 		const id = u32(), name = str(), holder = crests();
-		next = { ...state, wars: state.wars.map( r => r.id === id ? { ...r, name, crests: holder } : r ) };
+		// A conquest ends the old holder's About text; its 0x13 row names the new holder's.
+		const wars = state.wars.map( r => r.id === id ? { ...r, name, crests: holder, introduce: undefined } : r );
+		next = { ...state, wars };
+	} else if ( subtype === FORTRESS_INTRODUCE_SUBTYPE ) {
+		const count = u8(), texts = new Map<number, string>();
+		for ( let i = 0; i < count; i++ ) texts.set( u32(), str() );
+		const wars = state.wars.map( r => texts.has( r.id ) ? { ...r, introduce: texts.get( r.id ) } : r );
+		next = { ...state, wars };
 	} else if ( subtype === 0x0a ) {
 		const id = u32();
 		next = {

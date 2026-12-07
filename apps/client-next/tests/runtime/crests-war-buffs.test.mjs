@@ -449,6 +449,52 @@ test("fortress owner and registration deltas preserve independent state", () => 
 	assert.equal( apply( [ 18, ...u32( 1 ), 6 ] ).staffFlags, 6 );
 	assert.deepEqual( s.registered, [ 10 ] );
 });
+test("holder introduce rows fold by fortress, survive a list refresh and end at a conquest (#3917)", () => {
+	const seed = fortressBootstrap( {} ),
+		s = { ...seed, wars: [ { id: 1, name: "Old", flags: 1 } ], registered: [] };
+	const apply = p => fortressPacket( s, { opcode: 0x3887, payload: Uint8Array.from( p ) } );
+	const introduced = apply( [ 0x13, 1, ...u32( 1 ), ...str( "Hold the west gate" ) ] );
+	assert.equal( introduced.wars[0].introduce, "Hold the west gate" );
+	// A subtype-0 list rebuild keeps the text (the list carries no introduce).
+	const listed = fortressPacket( introduced, {
+		opcode: 0x3887,
+		payload: Uint8Array.from( [
+			0,
+			1,
+			...u32( 1 ),
+			...str( "Old" ),
+			...u32( 0 ),
+			...u32( 0 ),
+			...u32( 0 ),
+			...u32( 0 ),
+			0,
+			0,
+			1,
+			...u32( 0 )
+		] )
+	} );
+	assert.equal( listed.wars[0].introduce, "Hold the west gate" );
+	// A conquest replaces the holder; the old guild's text ends with it.
+	const conquered = fortressPacket( listed, {
+		opcode: 0x3887,
+		payload: Uint8Array.from( [
+			8,
+			...u32( 1 ),
+			...str( "New" ),
+			...u32( 0 ),
+			...u32( 0 ),
+			...u32( 0 ),
+			...u32( 0 )
+		] )
+	} );
+	assert.equal( conquered.wars[0].introduce, undefined );
+	// A row for a fortress the list never named adds no war row.
+	const stray = fortressPacket( s, {
+		opcode: 0x3887,
+		payload: Uint8Array.from( [ 0x13, 1, ...u32( 9 ), ...str( "Nobody" ) ] )
+	} );
+	assert.equal( stray.wars.length, 1 );
+});
 test("fortress list and conquest rows keep the holder's crests (#5332)", () => {
 	const s = { ...fortressBootstrap( {} ), wars: [] };
 	const holder = [ ...u32( 77 ), ...u32( 5 ), ...u32( 30 ), ...u32( 6 ) ];

@@ -111,6 +111,12 @@ type Runtime struct {
 	NowMs               func() int64
 	// rahid6 is the Rahid 6 programme's state (rahid6.go).
 	rahid6 rahid6Programme
+	// generalorder4 is the Removing the Danger programme's state
+	// (generalorder4_layer.go).
+	generalorder4 generalOrder4Programme
+	// baekryoung10 is the White Snake programme's state
+	// (baekryoung10_layer.go).
+	baekryoung10 baekryoung10Programme
 	// easteu21 is the EASTEU 21 programme's state (easteu21.go).
 	easteu21 easteu21Programme
 	// ivy3 is the IVY 3 programme's state (ivy3.go).
@@ -705,7 +711,7 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				continue
 			}
 		}
-		if active && rewardNpcMatches(def, npcCodename) && (def.Objective == ObjectiveTalk || objectiveMet(character, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)])) {
+		if active && rewardNpcMatches(def, npcCodename) && (def.Objective == ObjectiveTalk || objectiveMet(character, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)])) && rt.baekryoung10TalkReady(character, def) {
 			if len(def.RewardChoices) > 0 {
 				// A selection quest claims in the reward window, never
 				// at the NPC (the later client's CIFQuestReward).
@@ -760,6 +766,14 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 		}
 		if active && questNpcMatches(def, def.EndNpcCodename, npcCodename) && def.NotAchievedSymbol != "" {
 			if travel, offered := rt.rahid6TravelOption(character, def, npcCodename); offered {
+				completes = append(completes, travel)
+				continue
+			}
+			if travel, offered := rt.generalOrder4TravelOption(character, def, npcCodename); offered {
+				completes = append(completes, travel)
+				continue
+			}
+			if travel, offered := rt.baekryoung10TravelOption(character, def, npcCodename); offered {
 				completes = append(completes, travel)
 				continue
 			}

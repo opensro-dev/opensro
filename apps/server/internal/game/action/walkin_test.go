@@ -234,26 +234,26 @@ func TestWalkInRefusesTeleportingAndRiding(t *testing.T) {
 	c.Level = &level
 	link := rt.portals.walkIns["GATE_DUNGEON_DH_IN"]
 	c.NativeTeleportMode = 1
-	out, moved := rt.enterWalkIn(testDivision, c, link, false)
+	out, moved := rt.enterWalkIn(testDivision, c, link, false, 0)
 	if moved || len(out.Frames) != 1 || out.Frames[0].Opcode != opEventNotice || !bytes.Equal(out.Frames[0].Payload, []byte{walkInNoticeTeleportWorking}) {
 		t.Fatalf("standing teleporter: %+v", out)
 	}
 	c.NativeTeleportMode = 0
 	gid, _ := enterworld.CosObjectIDForCharacter(c)
 	c.ActiveCOS = &enterworld.CharacterCOS{GID: gid, RefObjID: 3914, Codename: "COS_T_DHORSE3", CurrentHP: 100, Summoned: true, Mounted: true}
-	out, moved = rt.enterWalkIn(testDivision, c, link, false)
+	out, moved = rt.enterWalkIn(testDivision, c, link, false, 0)
 	if moved || len(out.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, []byte{walkInNoticeCOSCannotEnterGates}) {
 		t.Fatalf("rider: %+v", out)
 	}
 	// A transport out but not ridden is an active vehicle too.
 	c.ActiveCOS.Mounted = false
-	out, moved = rt.enterWalkIn(testDivision, c, link, false)
+	out, moved = rt.enterWalkIn(testDivision, c, link, false, 0)
 	if moved || len(out.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, []byte{walkInNoticeCOSCannotEnterGates}) {
 		t.Fatalf("summoned transport: %+v", out)
 	}
 	c.ActiveCOS = nil
 	c.NativeTeleportMode = 1
-	if _, moved = rt.enterWalkIn(testDivision, c, link, true); !moved {
+	if _, moved = rt.enterWalkIn(testDivision, c, link, true, 0); !moved {
 		t.Fatal("a walking teleporter was stopped")
 	}
 }

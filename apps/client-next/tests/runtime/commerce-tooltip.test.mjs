@@ -34,9 +34,7 @@ const copy = {
 	honor: "Honor point",
 	point: " point(s)",
 	guildPoint: "Guild point (GP)",
-	guildPointUnit: "GP",
-	nasrunToken: "Devil's Spirit tokens",
-	nasrunTokenHeld: "You hold"
+	guildPointUnit: "GP"
 };
 
 /*
@@ -184,15 +182,12 @@ test("an authored bit prints at zero; points author no price row", () => {
 	assert.deepEqual( mallTooltipRows( mallOffer(), mallCopy ), [] );
 });
 
-test("a token offer prints its token price and the balance it is paid from", () => {
+test("a Devil's Spirit offer prints its honor price (the #5860 fold)", () => {
 	const game = fixture();
-	game.shop = { ...game.shop, nasrunTokens: 130, offers: [ { ...game.shop.offers[0], price: "60", currency: 64 } ] };
+	game.shop = { ...game.shop, offers: [ { ...game.shop.offers[0], price: "60", currency: 32 } ] };
 	assert.deepEqual(
 		commerceTooltip( "shop-offer:0", game, copy ).filter( row => row.value.trim() ).map( row => row.value ),
-		[
-			"Devil's Spirit tokens : 60",
-			"You hold : 130"
-		]
+		[ "Honor point : 60 point(s)" ]
 	);
 });
 

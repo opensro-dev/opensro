@@ -40,7 +40,7 @@ type FortressRecord struct {
 	CreatedDungeonCount   int   `json:"createdDungeonCount,omitempty"`
 	CreatedDungeonStampMs int64 `json:"createdDungeonStampMs,omitempty"`
 	// The holder guild's fortress introduction (_SiegeFortress
-	// Introduction, varchar(120)); absent before schema 76 or while
+	// Introduction, varchar(120)); absent before schema 79 or while
 	// nobody has written one. Port-only behind SRO_FORT_INTRODUCTION
 	// (#5341): an old row simply has no text.
 	Introduction string `json:"introduction,omitempty"`

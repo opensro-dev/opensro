@@ -117,6 +117,8 @@ func authoredQuestSpecs() ([]QuestSpec, []QuestSpec, error) {
 	additional = append(additional, captureQuestSpecs...)
 	additional = append(additional, rahidChainSpecs...)
 	additional = append(additional, rahid6Specs...)
+	additional = append(additional, generalOrderSpecs...)
+	additional = append(additional, baekryoungSpecs...)
 	additional = append(additional, easteu21Specs...)
 	additional = append(additional, ivy3Specs...)
 	additional = append(additional, goria7Specs...)

@@ -37,10 +37,13 @@ as the scope rule requires:
   - Fired triggers latch: a dead guardian stays counted. (The only
     reading under which the Flame Master gate can ever open.)
   - A floor re-arms BossRespawnWindowSec after its gate opens. Natively
-    the chain resets by the tomb instance closing and reopening on a
-    schedule; the port keeps the tomb permanently open (#1013), so the
-    floor's unique respawn window (1800..3600 s, the Floor 1-3 unique
-    rows) stands in for the reset.
+    the chain resets by the tomb instance closing and reopening. Since
+    #5720 the two floors are instance worlds (INS_QINSHI_FLOOR_5/6):
+    each floor's chain runs in its own layer population, its portal
+    order is drawn per layer, and the rearm stands down there - the
+    layer's lifetime ends the floor instead of a reset. The rearm
+    window (1800..3600 s, the Floor 1-3 unique rows) still serves a
+    world-less floor definition running in a permanent world.
 
 ===========================================================================
 */
@@ -51,7 +54,17 @@ import (
 	"strings"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
+)
+
+// The instance worlds the two chain floors live in (#5720): a floor's
+// chain arms only in a population of its own world, so each layer of
+// INS_QINSHI_FLOOR_5 runs the Floor 5 chain and each layer of
+// INS_QINSHI_FLOOR_6 the Floor 6 stages, independently.
+const (
+	tombFloor5WorldCode = "INS_QINSHI_FLOOR_5"
+	tombFloor6WorldCode = "INS_QINSHI_FLOOR_6"
 )
 
 // TombGateFloor6Entry is the Floor 6 entry gate: the walk-in zones on
@@ -123,10 +136,13 @@ TombFloorDef
 One rearm unit's spawners: a floor on Floor 5, one compass stage on
 Floor 6. The spawners whose Trigger is a gate (not a spawner name)
 end the unit: the last of them to finish opens the gate and starts
-the rearm window.
+the rearm window. World names the instance world whose layer
+populations run this floor (#5720); empty runs in any population (a
+permanent-world floor, the shape scripted test definitions use).
 ================
 */
 type TombFloorDef struct {
+	World    string
 	Spawners []TombSpawnerDef
 }
 
@@ -187,7 +203,7 @@ func TombChainDefaultDef() TombChainDef {
 	}
 	return TombChainDef{
 		Floors: []TombFloorDef{
-			{Spawners: []TombSpawnerDef{
+			{World: tombFloor5WorldCode, Spawners: []TombSpawnerDef{
 				{Name: "Chins_Floor5_East", Codename: "MOB_TQ_EASTGUARDIAN", Count: 1, Initialize: true, Trigger: flameMaster},
 				{Name: "Chins_Floor5_South", Codename: "MOB_TQ_SOUTHGUARDIAN", Count: 1, Initialize: true, Trigger: flameMaster},
 				{Name: "Chins_Floor5_West", Codename: "MOB_TQ_WESTGUARDIAN", Count: 1, Initialize: true, Trigger: flameMaster},
@@ -195,17 +211,17 @@ func TombChainDefaultDef() TombChainDef {
 				{Name: flameMaster, Codename: "MOB_TQ_FLAMEMASTER", Count: 1, Trigger: TombGateFloor6Entry,
 					Needed: []string{"Chins_Floor5_East", "Chins_Floor5_South", "Chins_Floor5_West", "Chins_Floor5_North"}},
 			}},
-			{Spawners: []TombSpawnerDef{
+			{World: tombFloor6WorldCode, Spawners: []TombSpawnerDef{
 				point("Chins_Floor6_East", "MOB_TQ_BLACKSNAKE", 1, TombGateFloor6Portal1, 8207, 132, -10),
 			}},
-			{Spawners: []TombSpawnerDef{
+			{World: tombFloor6WorldCode, Spawners: []TombSpawnerDef{
 				point("Chins_Floor6_South_SNAKEGENERAL", "MOB_TQ_SNAKEGENERAL", 1, TombGateFloor6Portal2, -17, 132, -8213),
 				point("Chins_Floor6_South_SNAKEGENERAL_CLON", "MOB_TQ_SNAKEGENERAL_CLON", 1, TombGateFloor6Portal2, -17, 132, -8213),
 				point("Chins_Floor6_South_SNAKEGENERAL_CLON2", "MOB_TQ_SNAKEGENERAL_CLON2", 1, TombGateFloor6Portal2, -17, 132, -8213),
 				point("Chins_Floor6_South_SNAKEGENERAL_CLON3", "MOB_TQ_SNAKEGENERAL_CLON3", 1, TombGateFloor6Portal2, -17, 132, -8213),
 			}},
-			{Spawners: west},
-			{Spawners: []TombSpawnerDef{
+			{World: tombFloor6WorldCode, Spawners: west},
+			{World: tombFloor6WorldCode, Spawners: []TombSpawnerDef{
 				point("Chins_Floor6_North", "MOB_TQ_WHITESNAKE", 1, TombGateFloor6Portal5, 37, 132, 8199),
 			}},
 		},
@@ -263,6 +279,7 @@ type TombChain struct {
 	dependents  map[string][]int
 	gateFloor   map[string]int
 	derived     map[string][]string
+	floorWorlds []string
 	populations map[*divisionMonsterState]*tombPopulation
 }
 
@@ -296,6 +313,7 @@ func (s *MonsterState) InstallTombChainDef(def TombChainDef) error {
 		populations: map[*divisionMonsterState]*tombPopulation{},
 	}
 	for floorIndex, floor := range def.Floors {
+		chain.floorWorlds = append(chain.floorWorlds, floor.World)
 		for _, spawner := range floor.Spawners {
 			if spawner.Name == "" || spawner.Codename == "" || spawner.Count <= 0 {
 				return fmt.Errorf("tomb chain spawner %+v: name, codename and a positive count are required", spawner)
@@ -495,6 +513,15 @@ func (c *TombChain) tickLocked(s *MonsterState, state *divisionMonsterState, now
 		return
 	}
 	for floor := range pop.floors {
+		if !c.floorRunsIn(floor, state.worldCode) {
+			continue
+		}
+		// A world-scoped floor lives in an instance layer: the rearm
+		// stands down and the layer's own lifetime ends the floor
+		// (#5720). Only a world-less floor in a permanent world re-arms.
+		if c.floorWorlds[floor] != "" {
+			continue
+		}
 		floorState := &pop.floors[floor]
 		if floorState.rearmAtMs == 0 || nowMs < floorState.rearmAtMs {
 			continue
@@ -564,9 +591,38 @@ TombChain.armLocked
 */
 func (c *TombChain) armLocked(s *MonsterState, state *divisionMonsterState, pop *tombPopulation, nowMs int64) {
 	for floor := 0; floor < c.floorCount(); floor++ {
+		if !c.floorRunsIn(floor, state.worldCode) {
+			continue
+		}
 		c.armFloorLocked(s, state, pop, floor, nowMs)
 	}
 	pop.armed = true
+}
+
+/*
+================
+TombChain.floorRunsIn
+
+Whether a floor's chain runs in a population of worldCode: a
+world-scoped floor runs only in its own instance world (#5720), a
+world-less floor runs anywhere.
+================
+*/
+func (c *TombChain) floorRunsIn(floor int, worldCode string) bool {
+	return c.floorWorlds[floor] == "" || c.floorWorlds[floor] == worldCode
+}
+
+/*
+================
+TombChain.forgetPopulation
+
+Drops a released population's chain state: the layer is gone, and a
+later population must never inherit its gates or its portal draw.
+Called from ReleasePopulation with the state lock held.
+================
+*/
+func (c *TombChain) forgetPopulation(state *divisionMonsterState) {
+	delete(c.populations, state)
 }
 
 /*
@@ -772,18 +828,47 @@ func (s *MonsterState) TombGateOpen(division string, gate string) bool {
 	if s.tombChain == nil {
 		return false
 	}
-	state := s.divs[division]
+	return s.tombChain.gateOpen(s.divs[division], gate)
+}
+
+/*
+================
+MonsterState.TombGateOpenIn
+
+Whether a chain gate (a portal) is open in one layer population
+(#5720): each instance layer runs its own chain, so the gate a
+resident sees is its own layer's.
+================
+*/
+func (s *MonsterState) TombGateOpenIn(division string, lease instance.Lease, gate string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tombChain == nil {
+		return false
+	}
+	return s.tombChain.gateOpen(s.populationForLease(division, lease), gate)
+}
+
+/*
+================
+TombChain.gateOpen
+
+The gate query over one population's state. No chain state for the
+population (never armed, or released) reads closed.
+================
+*/
+func (c *TombChain) gateOpen(state *divisionMonsterState, gate string) bool {
 	if state == nil {
 		return false
 	}
-	pop, ok := s.tombChain.populations[state]
+	pop, ok := c.populations[state]
 	if !ok {
 		return false
 	}
 	if pop.gates[gate] {
 		return true
 	}
-	for _, source := range s.tombChain.derived[gate] {
+	for _, source := range c.derived[gate] {
 		if pop.gates[source] {
 			return true
 		}
@@ -807,11 +892,39 @@ func (s *MonsterState) TombFloor5Destination(division string, place int) (int, b
 	if s.tombChain == nil || place < 0 || place >= TombFloor5Places {
 		return 0, false
 	}
-	state := s.divs[division]
+	return s.tombChain.floor5Destination(s.divs[division], place)
+}
+
+/*
+================
+MonsterState.TombFloor5DestinationIn
+
+TombFloor5Destination for one Floor 5 layer: the portal order was
+drawn when that layer's floor was set up (#5720, U16-10).
+================
+*/
+func (s *MonsterState) TombFloor5DestinationIn(division string, lease instance.Lease, place int) (int, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tombChain == nil || place < 0 || place >= TombFloor5Places {
+		return 0, false
+	}
+	return s.tombChain.floor5Destination(s.populationForLease(division, lease), place)
+}
+
+/*
+================
+TombChain.floor5Destination
+
+The arrival the portal standing at place leads to in one
+population, under the order drawn when its floor was armed.
+================
+*/
+func (c *TombChain) floor5Destination(state *divisionMonsterState, place int) (int, bool) {
 	if state == nil {
 		return 0, false
 	}
-	pop, ok := s.tombChain.populations[state]
+	pop, ok := c.populations[state]
 	if !ok || !pop.armed {
 		return 0, false
 	}

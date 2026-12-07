@@ -102,6 +102,17 @@ test("a transport toggles boarding by the rider's state", () => {
 	);
 });
 
+test("a Fellow's Ride row lights only while the shard runs fellow riding (#4796)", () => {
+	const fellowRef = { icon: "pet2\\item\\item_pet2_scroll_ass_bird_a.ddj", maxHp: 5000, rideable: true };
+	assert.equal( cos.cosCommandEnabled( 1, context( PET, fellowRef ) ), false );
+	assert.equal( cos.cosCommandEnabled( 1, context( PET, fellowRef, { fellowRiding: true } ) ), true );
+	assert.equal(
+		cos.cosCommandEnabled( 1, context( PET, { ...fellowRef, rideable: false }, { fellowRiding: true } ) ),
+		false
+	);
+	assert.equal( cos.cosCommandEnabled( 1, context( TRANSPORT, TRANSPORT_REF ) ), true );
+});
+
 test("a dead owner keeps only Info", () => {
 	const dead = context( PET, undefined, { ownerDead: true } );
 	assert.deepEqual( cos.cosCommandButtons( 3 ).map( c => cos.cosCommandEnabled( c, dead ) ), [

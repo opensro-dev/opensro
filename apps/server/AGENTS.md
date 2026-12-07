@@ -26,6 +26,9 @@ this way (see `internal/game/world/movement/runtime.go`); match it.
 - A new runtime hook is not done until it is wired in
   `cmd/services/sro-gameworld`, not only in tests. Check the wiring before
   reporting a feature complete.
+- Port-only rewards pay Activity Honor (`honor.Engine.Award`), never a new
+  balance, payment kind or shop. A new currency needs a recorded owner
+  decision on its issue. See #5860.
 - Tests read only files inside this module (the module is also built and
   tested on its own). A native capture the client also checks lives in the
   client's `tests/fixtures/native/` as the canonical file, with a

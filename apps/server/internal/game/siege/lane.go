@@ -86,6 +86,9 @@ type LaneConfig struct {
 	// defending side of a fortress (WarGuilds). Nil counts nobody allied,
 	// so an unwired lane names the holder alone rather than an attacker.
 	Allied func(holder, guildID int64) bool
+	// GuildIntroduce names a holding guild's About text for the 0x13
+	// rows (#3917). Nil names no texts, so an unwired lane sends none.
+	GuildIntroduce func(guildID int64) string
 	// WarChanged runs after the war period turns on or off, for the
 	// fortress worlds' own war phases.
 	WarChanged func(nowMs int64, active bool) []simulation.DivisionFrames
@@ -305,6 +308,38 @@ func (l *Lane) FortressList(guildID int64) []byte {
 		}
 	}
 	return EncodeFortressList3887(rows, uint8(l.config.Fortresses.Periods(l.config.Division)), guildFortress)
+}
+
+/*
+================
+HolderIntroduces
+
+The subtype-0x13 rows (#3917): every fortress this lane holds with the
+holder guild's About text, for the world-entry sends. Nil while no
+wiring names texts or no holder wrote one, so an unwired lane and an
+undiscovered text both stay silent.
+================
+*/
+func (l *Lane) HolderIntroduces() []byte {
+	if l.config.GuildIntroduce == nil {
+		return nil
+	}
+	var rows []HolderIntroduceRow
+	for _, record := range l.config.Fortresses.Records(l.config.Division) {
+		holder := record.Holder()
+		if holder == 0 {
+			continue
+		}
+		text := l.config.GuildIntroduce(holder)
+		if text == "" {
+			continue
+		}
+		rows = append(rows, HolderIntroduceRow{FortressID: record.ID, Introduce: text})
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	return EncodeHolderIntroduces3887(rows)
 }
 
 /*

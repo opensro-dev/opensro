@@ -225,6 +225,7 @@ func (rt *Runtime) applyMonsterDeferredSelfHit(division string, instance monster
 	}
 	rt.queueMonsterDefeat(division, instance.Gid, now+monsterDeathPresentationRetention.Milliseconds())
 	rt.trackAchievementKills(division, &settlement)
+	rt.payNasrunUniqueHonor(nil, &settlement, now)
 	rt.announceSealDrops(division, live.Ref.Name, settlement.drops, now)
 	frames := rt.monsterKillBurst(instance.Gid, settlement.drops)
 	frames = append(frames, settlement.public...)

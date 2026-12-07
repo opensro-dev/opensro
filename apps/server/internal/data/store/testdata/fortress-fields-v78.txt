@@ -1,0 +1,14 @@
+battleRecords
+battleRecords[].characterId
+battleRecords[].deaths
+battleRecords[].kills
+battleRecords[].rank
+battleRecords[].rankAtMs
+createdDungeonCount
+createdDungeonStampMs
+fortressId
+guildId
+staffFlags
+taxGold
+taxRate
+tempGuildId

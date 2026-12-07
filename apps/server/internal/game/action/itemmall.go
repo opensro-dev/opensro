@@ -126,7 +126,7 @@ Port-only, not native (owner 2026-11-25): goods a unique kill guarantees
 or rolls come from uniques only, so the mall stops selling every package
 that holds one. While SRO_UNIQUE_POP_TICKET adds a Magic Pop card to each
 unique kill the card leaves the mall; while the Devil's Spirit lucky drops
-run (NasrunTokens, nasrun_drops.go) their two prizes leave it: every
+run (NasrunUniqueRewards, nasrun_drops.go) their two prizes leave it: every
 Spirit, both sexes and colours, and Sabakun's Jewel. The token shop keeps
 selling Spirits: its tokens are unique rewards too. Both off, the mall is
 the one the built tree carries. The wiring sets
@@ -144,7 +144,7 @@ func (rt *Runtime) withholdUniqueOnlyGoods(catalog *commerce.MallCatalog) {
 			card = ref.RefObjID
 		}
 	}
-	spirits := rt.NasrunTokens
+	spirits := rt.NasrunUniqueRewards
 	if card == 0 && !spirits {
 		return
 	}

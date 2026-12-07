@@ -1411,6 +1411,7 @@ const GUILD_HISTORY_COPY: Readonly<Record<string, string>> = {
 	UIIT_STT_GUILD_INTRODUCE_LIMIT: "Max. number of characters (%d/%d)",
 	UIIT_MSG_GUILD_INTRODUCE_CHANGE: "About Guild has been updated.",
 	UIIT_MSG_GUILD_INTRODUCE_ERR: "Cannot edit About Guild",
+	UIIT_STT_MAP_FORTRESS_GUILD_INTRODUCE: "About Guild: %s",
 	UIIT_STT_GUILD_GP_HISTORY: "GP Usage History",
 	UIIT_MSG_GUILD_GP_HISTORY: "[%s] has spent [%d] GP for [%s]. (%d/%d/%d %d:%d)",
 	UIIT_STT_FORTRESS_GP_HISTORY_STRUCTURE: "Fortress Structures",
@@ -4772,7 +4773,8 @@ export function createUi( ports: UiPorts ) {
 			record,
 			reference: record && hud.data()?.cosReferences.get( record.refObjId ),
 			ownerDead: !!game?.vitals.find( v => v.gid === game.localGid )?.deathState,
-			mounted: !!local?.mountedOn
+			mounted: !!local?.mountedOn,
+			fellowRiding: game?.fellowRiding === true
 		};
 	}
 	/*
@@ -33877,9 +33879,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									point: lookup( "UIIT_STT_SILKMALL_P_POINT" ),
 									guildPoint: lookup( "UIIT_STT_GUILD_POINT" ),
 									guildPointUnit: lookup( "UIIT_STT_GUILD_POINT_GP" ),
-									// Port-only (SRO_NASRUN): no native string names the token.
-									nasrunToken: "Devil's Spirit tokens",
-									nasrunTokenHeld: "You hold",
 									// Port-only (#3910): the arena coin row's word.
 									arenaCoin: BATTLE_ARENA_COPY.UIIT_MSG_ARENA_HONORMEDAL,
 									arenaCoinUnit: lookup( "UIIT_STT_UNIT" )

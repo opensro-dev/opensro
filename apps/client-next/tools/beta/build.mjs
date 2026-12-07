@@ -53,6 +53,12 @@ import {
 	BACKGROUND_INSTALL_PUBLIC_PATH
 } from "../../../../scripts/build/data/buildBackgroundInstallAsset.mjs";
 const root = path.resolve( import.meta.dirname, "../.." );
+// The release manifest's format, written into every package and
+// required of a previous package whose payloads are linked (#4337).
+const RELEASE_FORMAT = "sro-beta-release-v1";
+// Package paths under this prefix are content-named payloads; only
+// they may link from a previous package.
+const PAYLOAD_PREFIX = "payload/";
 /*
 ================
 write
@@ -96,6 +102,62 @@ export const linkOrWrite = async ( p, b, source ) => {
 		await writeFile( p, b, { flag: "wx" } );
 	}
 };
+
+/*
+================
+previousPayloadInventory
+
+The payload files a previous package already holds, by path, from the
+release manifest its build verified. Successive generations of one
+release share most payloads, and a payload the new package produces
+byte for byte is linked from the previous package instead of written
+again (#4337; the pack link above only covers payloads their pack
+already holds unchanged, never a decoded member or a projection the
+code moved). A previous package that is not there yet inventories
+nothing; one whose manifest is not this release's format is refused,
+because its inventory cannot be trusted to name the bytes it claims.
+================
+*/
+export async function previousPayloadInventory( previous ) {
+	if ( !previous ) return new Map();
+	const text = await readFile( path.join( previous, "release.json" ), "utf8" ).catch( error => {
+		if ( error?.code === "ENOENT" ) return null;
+		throw error;
+	} );
+	if ( text === null ) return new Map();
+	const manifest = JSON.parse( text );
+	if ( manifest.format !== RELEASE_FORMAT || !Array.isArray( manifest.files ) ) {
+		throw Error( "The previous package's manifest is not a beta release: " + previous );
+	}
+	const inventory = new Map();
+	for ( const entry of manifest.files ) {
+		const file = entry?.path;
+		if ( typeof file !== "string" || !file.startsWith( PAYLOAD_PREFIX ) ) continue;
+		if ( file.slice( PAYLOAD_PREFIX.length ).includes( "/" ) ) continue;
+		inventory.set( file, { length: entry.length, sha256: entry.sha256 } );
+	}
+	return inventory;
+}
+
+/*
+================
+previousPayloadSource
+
+The previous package's file to link `file` from, when its inventory
+holds the payload under this path with these exact bytes (the length
+and sha256 the builder just computed for them); else null, and the
+payload is written. Only payloads link: content-named, a path names
+one byte string in every generation. verifyDirectory re-hashes what
+landed on disk, so a previous file changed since its own build fails
+this package instead of shipping.
+================
+*/
+export function previousPayloadSource( previous, inventory, file, length, digest ) {
+	if ( !previous || !file.startsWith( PAYLOAD_PREFIX ) ) return null;
+	const entry = inventory.get( file );
+	if ( !entry || entry.length !== length || entry.sha256 !== digest ) return null;
+	return path.join( previous, file );
+}
 // The application's pages: the game, and the embeddable 3D viewer
 // (docs/guides/VIEWER.md) served beside it at /play/viewer.html.
 const APPLICATION_PAGES = [ "index.html", "viewer.html" ];
@@ -296,7 +358,7 @@ function releaseMime( name ) {
 buildBeta
 ================
 */
-/** @param {{ destination?: string, assetRoot?: string, makeArchive?: boolean, sourceSnapshot?: string, packMemo?: any }} [options] */
+/** @param {{ destination?: string, assetRoot?: string, makeArchive?: boolean, sourceSnapshot?: string, packMemo?: any, previous?: string }} [options] */
 export async function buildBeta(
 	{
 		destination = path.join( root, "temp/artifacts", "beta", new Date().toISOString().replace( /[:.]/g, "-" ) ),
@@ -304,13 +366,20 @@ export async function buildBeta(
 		makeArchive = true,
 		sourceSnapshot,
 		// Remembered pack projections (pack-memo.mjs); a test passes its own.
-		packMemo
+		packMemo,
+		// The previous package (the directory holding its release.json):
+		// payloads it already holds byte for byte are linked, not
+		// written again (previousPayloadSource, #4337).
+		previous
 	} = {}
 ) {
 	// A fresh generation only: never delete or reuse a directory that could hold
 	// someone else's artifacts. Private maps are a sibling of the deployable package.
 	await mkdir( destination, { recursive: false } );
 	const packageRoot = path.join( destination, "package" ), privateRoot = path.join( destination, "private" );
+	// Read before anything is compiled: a refused previous package
+	// stops the build here, not after the application is built.
+	const previousFiles = await previousPayloadInventory( previous );
 	const source = sourceSnapshot ? JSON.parse( await readFile( sourceSnapshot, "utf8" ) ) : await freezeSource(),
 		inputHash = sha( JSON.stringify( source ) );
 	await write( path.join( privateRoot, "source.json" ), JSON.stringify( source ) );
@@ -339,7 +408,7 @@ export async function buildBeta(
 		maps = await buildApplication( { directory: applicationRoot, source } );
 	for ( const [name, map] of maps ) await write( path.join( privateRoot, "maps", name ), map );
 	const manifest = {
-		format: "sro-beta-release-v1",
+		format: RELEASE_FORMAT,
 		// The release protocol compiled into this build; release admission
 		// compares it with the declared one (the release's client bundler).
 		protocol: RELEASE_PROTOCOL,
@@ -361,12 +430,15 @@ export async function buildBeta(
 	// vouched: the pack memo already saw these exact bytes pass inspect.
 	// source: the pack file these bytes were read from, when they are that
 	// pack unchanged; the package then links it instead of copying it.
+	// Without one, a payload the previous package holds byte for byte
+	// links from it instead (previousPayloadSource).
 	const add = async ( file, bytes, kind, vouched = false, source = null ) => {
 		safeName( file );
 		if ( !vouched ) inspect( file, bytes, { application: kind === "application" } );
-		if ( source ) await linkOrWrite( path.join( packageRoot, file ), bytes, source );
-		else await write( path.join( packageRoot, file ), bytes );
 		const digest = sha( bytes );
+		const linkSource = source ?? previousPayloadSource( previous, previousFiles, file, bytes.length, digest );
+		if ( linkSource ) await linkOrWrite( path.join( packageRoot, file ), bytes, linkSource );
+		else await write( path.join( packageRoot, file ), bytes );
 		inspected.set( file, digest );
 		manifest.files.push( { path: file, length: bytes.length, sha256: digest, kind } );
 	};
@@ -569,10 +641,13 @@ export async function buildBeta(
 ================
 betaArguments
 
-The command line: [destination] [--source <snapshot>] [--no-archive].
---no-archive skips client-beta.tar: the release build reads only
-<destination>/package (ops release_data.py), and the 4.18 GB archive took
-about two minutes of every release build for no reader (#4337).
+The command line: [destination] [--source <snapshot>] [--no-archive]
+[--previous <package>]. --no-archive skips client-beta.tar: the release
+build reads only <destination>/package (ops release_data.py), and the
+4.18 GB archive took about two minutes of every release build for no
+reader (#4337). --previous names the previous release's package (the
+directory holding its release.json); payloads it already holds byte
+for byte are linked into this package, not written again (#4337).
 ================
 */
 export function betaArguments( argv ) {
@@ -582,6 +657,7 @@ export function betaArguments( argv ) {
 		const flag = rest.shift();
 		if ( flag === "--source" && rest.length ) options.sourceSnapshot = path.resolve( rest.shift() );
 		else if ( flag === "--no-archive" ) options.makeArchive = false;
+		else if ( flag === "--previous" && rest.length ) options.previous = path.resolve( rest.shift() );
 		else throw Error( `build.mjs: unknown argument ${flag}` );
 	}
 	return options;

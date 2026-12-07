@@ -9,9 +9,11 @@ Port-only, not native (SRO_ACTIVITY_HONOR). One Engine per division owns:
   - Award: the one door every activity credits through. A credit raises
     the weekly score and the permanent balance together, in one
     character door that also notes its ledger row, so the two counters
-    and the audit row are durable together. (Source, Ref, character) is
-    the duplicate guard. The engine sets no earning limit: each activity
-    decides who takes part, how much it awards and how often.
+    and the audit row are durable together. An Unranked credit raises
+    the balance alone (the owner's ruling for unique kills, #5860).
+    (Source, Ref, character) is the duplicate guard. The engine sets no
+    earning limit: each activity decides who takes part, how much it
+    awards and how often.
   - SpendInDoor: a debit of the permanent balance only, made from inside
     the door that delivers the goods (the Honor Shop), so the payment
     and the item commit together or not at all.
@@ -97,6 +99,11 @@ type Store interface {
 	LoadHonorEvaluation(division string, epochMs int64) ([]domain.HonorPlacement, error)
 	SaveHonorWeekArchive(division string, weeks map[int64][]domain.HonorPlacement, throughWeekMs int64) error
 	HonorRecentRewards(division string, sinceMs int64) ([]domain.HonorLedgerRow, error)
+	// HonorSourceWindow sums one source's credited points for one
+	// character over [fromMs, toMs): a source's own daily cap reads it
+	// (the unique-kill cap, #5860), so the count survives restarts in
+	// the ledger instead of in a character field.
+	HonorSourceWindow(division, source string, charID, fromMs, toMs int64) (int64, error)
 }
 
 /*
@@ -129,6 +136,10 @@ type Award struct {
 	Source      string
 	Ref         string
 	Points      int64
+	// Unranked credits the permanent balance only: the weekly score and
+	// the ranking never see it (the owner's ruling for unique-kill honor,
+	// #5860 decision 4). The ledger row records a zero weekly delta.
+	Unranked bool
 }
 
 /*
@@ -280,15 +291,22 @@ func (e *Engine) Award(a Award) (AwardResult, error) {
 	_, committed := e.deps.Store.UpdateHonor(e.deps.Division, a.CharacterID, awardDoorLabel,
 		func(current domain.CharacterHonor, _ string) (domain.CharacterHonor, domain.HonorLedgerRow, bool) {
 			granted := a.Points
+			weeklyGranted := granted
+			if a.Unranked {
+				weeklyGranted = 0
+			}
 			next := domain.CharacterHonor{
 				Balance:    addClamped(current.Balance, granted),
-				Weekly:     addClamped(weeklyIn(current, weekMs), granted),
+				Weekly:     addClamped(weeklyIn(current, weekMs), weeklyGranted),
 				WeekMs:     weekMs,
 				WeeklyAtMs: nowMs,
 			}
+			if a.Unranked {
+				next.WeeklyAtMs = current.WeeklyAtMs
+			}
 			result = AwardResult{Granted: granted, Weekly: next.Weekly, Balance: next.Balance}
 			return next, domain.HonorLedgerRow{
-				AtMs: nowMs, Source: a.Source, Ref: a.Ref, WeeklyDelta: granted, BalanceDelta: granted,
+				AtMs: nowMs, Source: a.Source, Ref: a.Ref, WeeklyDelta: weeklyGranted, BalanceDelta: granted,
 				WeeklyAfter: next.Weekly, BalanceAfter: next.Balance, WeekMs: weekMs,
 			}, true
 		})
@@ -304,6 +322,21 @@ func (e *Engine) Award(a Award) (AwardResult, error) {
 		e.deps.Notify(c, fmt.Sprintf(awardNotice, result.Granted, result.Weekly, result.Balance))
 	}
 	return result, nil
+}
+
+/*
+================
+AwardedBetween
+
+The points one source has credited one character in [fromMs, toMs),
+read from the ledger under the award lock so a source's daily cap
+counts what its own awards just wrote (the unique-kill cap, #5860).
+================
+*/
+func (e *Engine) AwardedBetween(source string, charID, fromMs, toMs int64) (int64, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.deps.Store.HonorSourceWindow(e.deps.Division, strings.ToLower(strings.TrimSpace(source)), charID, fromMs, toMs)
 }
 
 // The notices an award and a purchase leave (port-only: the native

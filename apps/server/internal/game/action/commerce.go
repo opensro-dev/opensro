@@ -148,15 +148,11 @@ type shopProjection struct {
 	Offers     []shopOffer           `json:"offers"`
 	Buyback    []buybackOffer        `json:"buyback"`
 	Error      string                `json:"error,omitempty"`
-	// TokenOffers are the shop's Devil's Spirit token goods and
-	// NasrunTokens the buyer's balance, sent only by a shop that sells
-	// them (port-only, SRO_NASRUN_UNIQUE_DROPS). They travel apart from Offers so a
-	// client built before them, which refuses an unknown payment in
-	// Offers and loses its session on it, reads the native stock alone.
-	TokenOffers  []shopOffer `json:"tokenOffers,omitempty"`
-	NasrunTokens *int64      `json:"nasrunTokens,omitempty"`
 	// ArenaOffers: the arena coin store's goods (port-only, arenastore.go),
-	// apart from Offers as the token goods are.
+	// apart from Offers so a client built before them, which refuses an
+	// unknown payment in Offers and loses its session on it, reads the
+	// native stock alone. The Devil's Spirit goods folded into the native
+	// honor rows travel in Offers like any honor price (#5860).
 	ArenaOffers []shopOffer `json:"arenaOffers,omitempty"`
 }
 
@@ -281,15 +277,7 @@ func (rt *Runtime) shopCatalog(division string, c *enterworld.Character, gid uin
 				p.ArenaOffers = append(p.ArenaOffers, offer)
 				return
 			}
-			if o.Currency != commerce.PaymentNasrunToken {
-				p.Offers = append(p.Offers, offer)
-				return
-			}
-			p.TokenOffers = append(p.TokenOffers, offer)
-			if p.NasrunTokens == nil {
-				balance := snapshot.NasrunTokens
-				p.NasrunTokens = &balance
-			}
+			p.Offers = append(p.Offers, offer)
 		})
 	}
 	b, _ := json.Marshal(p)
@@ -519,13 +507,8 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 	if s.guildPointCost > 0 {
 		result = rt.spendGuildPoints(division, snapshot, uint32(s.guildPointCost), result)
 	}
-	if s.tokenCost > 0 {
-		// Port-only (SRO_NASRUN_UNIQUE_DROPS): the spend is told as 3a tells an award,
-		// and the shop is sent again so the client's balance follows.
-		after := rt.characterSnapshot(division, c)
-		result.Frames = append(result.Frames, sookBanner(fmt.Sprintf(nasrunTokenSpentNotice, s.tokenCost, after.NasrunTokens)),
-			rt.shopCatalog(division, c, q.NpcGID))
-	}
+	// The folded Devil's Spirit goods cost Activity Honor (#5860): their
+	// spend is told by the honor notice above, like every honor price.
 	rt.collectFortressTax(division, npc, s.collected)
 	return result
 }
@@ -534,12 +517,12 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 ================
 offerUnitPrice
 
-Gold prices carry the town tax; guild-point, honor and token prices are
-the authored points.
+Gold prices carry the town tax; guild-point and honor prices are the
+authored points.
 ================
 */
 func offerUnitPrice(o commerce.Offer, tax commerce.Tax) (uint64, bool) {
-	if o.Currency == commerce.PaymentHonor || o.Currency == commerce.PaymentGuildPoint || o.Currency == commerce.PaymentNasrunToken {
+	if o.Currency == commerce.PaymentHonor || o.Currency == commerce.PaymentGuildPoint {
 		return o.Price, o.Price > 0
 	}
 	return commerce.AdjustPrice(o.Price, tax, true)

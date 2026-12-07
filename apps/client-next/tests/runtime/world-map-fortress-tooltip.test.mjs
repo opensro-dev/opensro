@@ -169,6 +169,21 @@ test("an overview fortress icon names the fortress, its scale and its occupying 
 	assert.equal( fortressOfPage( map, held, 1 ), undefined, "a town page is no fortress" );
 });
 
+test("a held fortress names its guild's About text under the holder (#3917)", () => {
+	const map = catalog();
+	const copy = ( key ) => key === "UIIT_STT_MAP_FORTRESS_GUILD_INTRODUCE" ? "About Guild: %s" : lookup( key );
+	const held = fortressState( OWN_GUILD, [] );
+	const jangan = defined( fortressOfPage( map, held, 1001 ) );
+	const withAbout = { ...held, wars: [ { id: 1, name: OWN_GUILD, flags: 0, introduce: "Hold the west gate" } ] };
+	assert.deepEqual( fortressLocationTooltip( jangan, withAbout, copy ), [
+		"<SN_FORTRESS_JANGAN>(<UIIT_STT_FORT_SCALE_BIG>)",
+		"<UIIT_STT_FORT_OFFICAL_OCCUPYGUILD> : " + OWN_GUILD,
+		"About Guild: Hold the west gate"
+	] );
+	// A guild that wrote nothing shows no About line.
+	assert.equal( fortressLocationTooltip( jangan, held, copy ).length, 2 );
+});
+
 test("anyone but the holder sees a structure's name only", () => {
 	const map = catalog(), tower = map.zones[1];
 	assert.deepEqual( fortressZoneTooltip( map, tower, record( 2, TOWER_REF, 10 ), viewer( false ), lookup ), [

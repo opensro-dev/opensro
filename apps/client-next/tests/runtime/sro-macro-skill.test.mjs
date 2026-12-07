@@ -118,6 +118,7 @@ skillRef
  *   level?: number,
  *   admit?: object,
  *   basicAttack?: boolean,
+ *   cooldownMs?: number,
  *   effectDurationMs?: number
  * }} [over]
  */
@@ -134,7 +135,7 @@ function skillRef( id, over = {} ) {
 			trainable: true,
 			spCost: 1,
 			targetRequired: over.targetRequired === true,
-			cooldownMs: 0,
+			cooldownMs: over.cooldownMs ?? 0,
 			actionMs: over.actionMs ?? 600,
 			...(over.basicAttack ? { basicAttack: true } : {}),
 			masteries: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ],
@@ -364,28 +365,86 @@ test("the attack step presses through a resumed normal swing (open basic cast)",
 	g.dispose();
 });
 
-test("the attack step still waits inside a real skill cast (own cast running)", () => {
+/*
+================
+orderedWorld
+
+A world whose attack list is [FIRST, SECOND, THIRD], every row with a
+replacement descriptor (its press reads unknown while the caster's own cast
+runs) and a real cooldown, a monster already selected.
+================
+*/
+const FIRST = 21;
+const SECOND = 22;
+const THIRD = 23;
+function orderedWorld( attack = [ FIRST, SECOND, THIRD ] ) {
+	const rows = [ FIRST, SECOND, THIRD ].map( id =>
+		skillRef( id, { targetRequired: true, actionMs: 1000, cooldownMs: 8000, admit: REPLACE_ADMIT } )
+	);
+	const world = macroWorld( {
+		row: true,
+		skillOn: 1,
+		selectMonster: true,
+		known: [ BUFF, ATTACK, FIRST, SECOND, THIRD ],
+		refs: rows
+	} );
+	world.g.receive(
+		macroReplay( { skillOn: 1, buff: [], attack: attack.map( ( skill, slot ) => ({ slot, skill }) ) } ),
+		0
+	);
+	world.sent.length = 0;
+	return world;
+}
+
+test("a skipped entry costs no time: the next usable entry is pressed in the same tick", () => {
+	const UNLEARNED = 99;
+	const { sent, g, local } = orderedWorld( [ UNLEARNED, FIRST, SECOND ] );
+	g.step( 0, local );
+	assert.deepEqual( pressedSkills( sent ), [ FIRST ], "the unusable first entry is passed over at once" );
+	g.dispose();
+});
+
+test("attacks press in list order, one queued behind a running skill cast at a time", () => {
+	const { sent, g, local } = orderedWorld();
+	g.step( 0, local );
+	assert.deepEqual( pressedSkills( sent ), [ FIRST ], "first entry first" );
+
+	// FIRST's cast is open (a chain or combo): the server queues one press
+	// behind it and starts it with no basic swing in between.
+	g.receive( castOpen( FIRST, 9 ), 100 );
+	sent.length = 0;
+	for ( let t = 200; t <= 1400; t += 100 ) g.step( t, local );
+	assert.deepEqual( pressedSkills( sent ), [ SECOND ], "the next entry is queued once, not replaced" );
+
+	// SECOND stays queued while FIRST runs: no further press replaces it.
+	sent.length = 0;
+	for ( let t = 1500; t <= 4000; t += 100 ) g.step( t, local );
+	assert.deepEqual( pressedSkills( sent ), [], "the queued entry holds the attack step" );
+
+	// FIRST closes, SECOND starts: the third entry follows in order.
+	g.receive( castClose( 9 ), 4100 );
+	g.receive( castOpen( SECOND, 10 ), 4100 );
+	sent.length = 0;
+	for ( let t = 4200; t <= 6000; t += 100 ) g.step( t, local );
+	assert.deepEqual( pressedSkills( sent ), [ THIRD ] );
+	g.dispose();
+});
+
+test("an attack whose weapon gate fails is not queued behind a running cast", () => {
+	const wrongWeapon = { weaponKinds: [ 3, 3 ], replace: REPLACE_ADMIT.replace };
 	const { sent, g, local } = macroWorld( {
 		row: true,
 		skillOn: 1,
 		selectMonster: true,
-		attack: { admit: REPLACE_ADMIT }
+		attack: { admit: wrongWeapon }
 	} );
 	g.receive( macroReplay( { skillOn: 1, buff: [], attack: [ { slot: 0, skill: ATTACK } ] } ), 0 );
+	g.receive( castOpen( BUFF, 9 ), 100 );
 	sent.length = 0;
-	// The macro's own attack cast is open: the shield loadout may still be in
-	// flight, so the press must wait for the cast to close.
-	g.receive( castOpen( ATTACK, 9 ), 100 );
-	g.step( 100, local );
-	assert.deepEqual( pressedSkills( sent ), [], "own skill cast still holds the press" );
-	g.receive( castClose( 9 ), 900 );
-	sent.length = 0;
-	// The picker walks one attack entry a tick; two ticks reach it again.
-	for ( const t of [ 1000, 1100 ] ) g.step( t, local );
-	assert.deepEqual( pressedSkills( sent ), [ ATTACK ], "the press resumes once the cast closes" );
+	for ( let t = 200; t <= 600; t += 100 ) g.step( t, local );
+	assert.deepEqual( pressedSkills( sent ), [], "a press the weapon would refuse is never queued" );
 	g.dispose();
 });
-
 test("a clicked monster is enough for the attack step, even before its select grant", () => {
 	const { sent, g, local, monster } = macroWorld( { row: true, skillOn: 1 } );
 	// Attack-only list so the buff step does not consume the tick.
@@ -576,7 +635,7 @@ test("a buff is re-pressed after its attached effect ends (Grass Walk)", () => {
 		0,
 		"live buff is not re-pressed"
 	);
-	// 0xb6a0 tears the token down — the macro must cast again (native 00abd630).
+	// 0xb6a0 tears the token down â€” the macro must cast again (native 00abd630).
 	g.receive( { opcode: 0xb6a0, payload: Uint8Array.from( [ 1, ...u32le( 77 ) ] ) }, 2100 );
 	sent.length = 0;
 	for ( let t = 2200; t <= 5000; t += 100 ) g.step( t, local );
@@ -793,7 +852,7 @@ test("68ede0 equips weapon or shield from either bind slot (restore after shield
 		[ { kind: "inventory-move", source: 15, destination: 6, quantity: 0, activation: true } ],
 		"weapon in the Shield bind is re-equipped (native 68ede0)"
 	);
-	// A shield that landed in the Weapon bind is still shield-class → socket 7.
+	// A shield that landed in the Weapon bind is still shield-class â†’ socket 7.
 	assert.deepEqual(
 		loop.macroSkillSwapCandidates(
 			codec.withMacroGearSlot( codec.defaultMacroSettings().skillFlags, "weapon", 14 ),
@@ -1031,7 +1090,7 @@ test("a swap that never lands is not re-issued, and the attack step still runs (
 	sent.length = 0;
 	g.step( 2000, local );
 	assert.equal( sent.filter( frame => frame.opcode === ITEM_MOVE_OPCODE ).length, 0, "no second swap" );
-	assert.equal( sent.filter( frame => frame.opcode === SKILL_PRESS_OPCODE ).length, 0, "buff not cast" );
+	assert.deepEqual( pressedSkills( sent ), [ ATTACK ], "the refused buff is passed over in the same tick" );
 	for ( let t = 2100; t <= 6000; t += 100 ) g.step( t, local );
 	assert.equal( sent.filter( frame => frame.opcode === ITEM_MOVE_OPCODE ).length, 0, "still no swap" );
 	const presses = sent.filter( frame => frame.opcode === SKILL_PRESS_OPCODE );

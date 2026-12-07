@@ -72,6 +72,9 @@ func (game *gameplayPlane) wireJobRules() error {
 	// Port-only, not native: trader and hunter suits hide worn armour
 	// (presentation, published to the client).
 	game.deps.JobSuitHidesArmor = action.JobSuitHidesArmorFromEnv()
+	// Later-native (v1.696, #4796): the client admits a Fellow ride only
+	// while the shard runs it; the server's own gate is the runtime's.
+	game.deps.FellowRiding = action.FellowRidingFromEnv()
 	game.deps.QuickFuse = action.QuickFuseFromEnv()
 	if game.deps.QuickFuse {
 		log.Infof("alchemy: Fuse sends at once, no effect wait (%s)", action.EnvQuickFuse)

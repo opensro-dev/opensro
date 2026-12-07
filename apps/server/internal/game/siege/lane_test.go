@@ -332,6 +332,45 @@ func TestFortressListNamesTheTemporaryHolderWithItsCrests(t *testing.T) {
 
 /*
 ================
+TestHolderIntroducesNamesOnlyWrittenAboutTexts
+
+The 0x13 rows (#3917): one per held fortress whose holder wrote an
+About text; unheld, unwritten and unwired all stay silent.
+================
+*/
+func TestHolderIntroducesNamesOnlyWrittenAboutTexts(t *testing.T) {
+	const holder, silent = int64(7), int64(8)
+	authority := fortress.New([]fortress.Catalog{
+		{ID: 1, CodeName: "FORTRESS_JANGAN", MaxEntrance: 300},
+		{ID: 2, CodeName: "FORTRESS_HOTAN", MaxEntrance: 300},
+	})
+	texts := map[int64]string{holder: "Hold the west gate"}
+	lane, err := NewLane(LaneConfig{Division: "d", Fortresses: authority,
+		GuildIntroduce: func(id int64) string { return texts[id] }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lane.HolderIntroduces(); got != nil {
+		t.Fatalf("nothing held, want silence, got %x", got)
+	}
+	authority.Occupy("d", 1, holder)
+	authority.Occupy("d", 2, silent)
+	want := []byte{0x13, 1, 1, 0, 0, 0, byte(len("Hold the west gate")), 0}
+	want = append(want, "Hold the west gate"...)
+	if got := lane.HolderIntroduces(); !bytes.Equal(got, want) {
+		t.Fatalf("introduces\n got %x\nwant %x", got, want)
+	}
+	unwired, err := NewLane(LaneConfig{Division: "d", Fortresses: authority})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := unwired.HolderIntroduces(); got != nil {
+		t.Fatalf("an unwired lane sent %x", got)
+	}
+}
+
+/*
+================
 TestWarGuildsListsOnlyTheDefendingSide
 
 The subtype-0x10 registry is the defending side: the holder and the

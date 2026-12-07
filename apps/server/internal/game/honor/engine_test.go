@@ -124,6 +124,16 @@ func (f *fakeStore) HonorRecentRewards(_ string, since int64) ([]domain.HonorLed
 	return credits, nil
 }
 
+func (f *fakeStore) HonorSourceWindow(_ string, source string, charID, fromMs, toMs int64) (int64, error) {
+	var total int64
+	for _, row := range f.ledger {
+		if row.Source == source && row.CharID == charID && row.AtMs >= fromMs && row.AtMs < toMs {
+			total += row.BalanceDelta
+		}
+	}
+	return total, nil
+}
+
 /*
 ================
 harness
@@ -248,6 +258,40 @@ func TestAwardRaisesBothCountersOnce(t *testing.T) {
 	}
 	if _, err := h.engine.Award(Award{CharacterID: 99, Source: "test", Ref: "x", Points: 5}); !errors.Is(err, ErrUnknownCharacter) {
 		t.Fatalf("award to nobody = %v", err)
+	}
+}
+
+/*
+================
+TestUnrankedAwardRaisesOnlyTheBalance
+
+An Unranked award (the Devil's Spirit fold's unique kills, #5860
+decision 4) credits the permanent balance and lands in the source's
+window, but the weekly score — and so the ranking — never moves.
+================
+*/
+func TestUnrankedAwardRaisesOnlyTheBalance(t *testing.T) {
+	h := newHarness(t, wednesday, defaultConfig())
+	c := h.character(1, "acc1")
+	result, err := h.engine.Award(Award{CharacterID: 1, Source: "nasrun-unique", Ref: "unique:MOB:1:1", Points: 7, Unranked: true})
+	if err != nil || result.Granted != 7 {
+		t.Fatalf("unranked award = %+v, %v", result, err)
+	}
+	if got := h.store.balances[c.ID]; got.Balance != 7 || got.Weekly != 0 {
+		t.Fatalf("after unranked award: %+v, want balance 7, weekly 0", got)
+	}
+	if len(h.store.ledger) != 1 || h.store.ledger[0].WeeklyDelta != 0 || h.store.ledger[0].BalanceDelta != 7 {
+		t.Fatalf("ledger = %+v", h.store.ledger)
+	}
+	if len(h.engine.Rankings()) != 0 {
+		t.Fatalf("rankings = %v, want none from an unranked source", h.engine.Rankings())
+	}
+	from, to := wednesday.Add(-time.Hour).UnixMilli(), wednesday.Add(time.Hour).UnixMilli()
+	if total, err := h.engine.AwardedBetween("nasrun-unique", 1, from, to); err != nil || total != 7 {
+		t.Fatalf("AwardedBetween = %d, %v; want 7", total, err)
+	}
+	if total, err := h.engine.AwardedBetween("other-source", 1, from, to); err != nil || total != 0 {
+		t.Fatalf("AwardedBetween other source = %d, %v; want 0", total, err)
 	}
 }
 

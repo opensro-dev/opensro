@@ -450,9 +450,6 @@ mostWanted.expiresAtMs
 mostWanted.nextDecayAtMs
 mostWanted.streak
 name
-nasrunTokenDay
-nasrunTokenDayCount
-nasrunTokens
 offensiveSkillCooldowns
 online
 online.days
