@@ -66,8 +66,13 @@ const ROW_FEMALE = 3;
 const WORD_BYTES = 4;
 const MATRIX_FLOATS = 16;
 // Budgets: admitted skeletons and clip sets, stream inputs, bone transforms.
+// One resident clip set of a shipped body or mob measures 1.2-1.5 MiB
+// packed (the europewoman_devil and snakedemon.material-3 tables), so the
+// static budget holds some forty sets: a town or tomb screen fields more
+// distinct models than the twenty-odd the first sizing held, and every
+// model past it declined. The bone arena's own cap (bone-arena.ts) stays.
 const MIB = 1 << 20;
-const STATIC_BYTES = 32 * MIB;
+const STATIC_BYTES = 64 * MIB;
 const STREAM_BYTES = 8 * MIB;
 // The Configuration uniform of animation-shader.ts and its node count word.
 const CONFIGURATION_BYTES = 48;
@@ -419,7 +424,10 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 
 	The resident inputs of model, admitting its skeleton and, when no other
 	model holds it, its clip set. Null when the GPU must not run the model
-	or the static budget is full.
+	or the static budget is full. A budget refusal is not a verdict on the
+	model: residents retire as their crowds leave, so a model declined
+	while the tables are full is admitted by a later ask. Only a model the
+	GPU cannot run at all is remembered in unsupported.
 	================
 	*/
 	function admit( model: CharacterModel ): Model | null {
@@ -433,10 +441,7 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 		}
 		const shared = clipSets.has( model.clips );
 		const bytes = skeletonPlan.data.byteLength + (shared ? 0 : clipPlan.data.byteLength);
-		if ( staticBytes + bytes > STATIC_BYTES ) {
-			unsupported.add( model );
-			return null;
-		}
+		if ( staticBytes + bytes > STATIC_BYTES ) return null;
 		const clips = residentClips( model, clipPlan );
 		let buffer: GPUBuffer;
 		try {
