@@ -452,3 +452,47 @@ func TestShippedTemplateCarriesAISkillBindings(t *testing.T) {
 		t.Fatal("no evidence nest carries Ivy's tactics 26600")
 	}
 }
+
+/*
+================
+TestShippedTemplateCarriesAISkillClasses
+
+Slice 4 of #5697 over the same shipped population: every evidence
+nest's class is its tactics' factory class (the join the selector
+reads), the band and ordered uniques' nests carry their class, and
+no shipped nest carries the target class - Seth and Haroeris have
+no v1.150 population for their lane to bind.
+================
+*/
+func TestShippedTemplateCarriesAISkillClasses(t *testing.T) {
+	dir := clientdata.RetailTextdataDir(t)
+	if _, err := os.Stat(filepath.Join(dir, "npcpos.txt")); err != nil {
+		t.Skip("shipped textdata not present in this checkout")
+	}
+	template := LoadTemplate(dir)
+	band, ordered, target := 0, 0, 0
+	for _, nest := range template.Nests {
+		if !nest.RetailEvidence || !nest.HasControls {
+			continue
+		}
+		want := TacticsSkillClassFor(nest.Controls.ID)
+		if got := nest.SkillClass(); got != want {
+			t.Fatalf("nest %s (tactics %d) class = %d, want the factory class %d",
+				template.Refs[nest.RefObjID].Codename, nest.Controls.ID, got, want)
+		}
+		switch want {
+		case TacticsSkillClassBandSummon:
+			band++
+		case TacticsSkillClassOrderedSummon:
+			ordered++
+		case TacticsSkillClassTargetClass:
+			target++
+		}
+	}
+	if band == 0 || ordered == 0 {
+		t.Fatalf("shipped A/B nests = %d/%d, want both populations present", band, ordered)
+	}
+	if target != 0 {
+		t.Fatalf("shipped target-class nests = %d, want none (no v1.150 Seth/Haroeris population)", target)
+	}
+}

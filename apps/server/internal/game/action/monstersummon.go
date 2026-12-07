@@ -20,6 +20,26 @@ import (
 
 /*
 ================
+MonsterSummonPlan
+
+The summon choice on its own, for the selection order of the
+band/ordered tactics classes: the reference server's A/B selector
+runs this pick before its conditional entries once the damage gate
+trips, so the mover asks it first (simulation's
+summonBeforeConditional). The full MonsterAttackPlan asks the same
+question before its weighted pick; both read the one answer
+monsterSummonPlan computes.
+================
+*/
+func (rt *Runtime) MonsterSummonPlan(instance monster.Instance, sample float64) (simulation.MonsterAttackPlan, bool) {
+	if rt.deps.SkillData() == nil {
+		return simulation.MonsterAttackPlan{}, false
+	}
+	return rt.monsterSummonPlan(instance, sample)
+}
+
+/*
+================
 monsterSummonPlan
 
 ================

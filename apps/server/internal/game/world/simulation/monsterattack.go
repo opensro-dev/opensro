@@ -148,6 +148,32 @@ func (ops *MonsterMoverOps) selectStepConditionalSkill(divisionID string, gid ui
 
 /*
 ================
+summonBeforeConditional
+
+The band/ordered classes' selection order once their damage gate
+trips (the tactics accumulator at 10% of max HP): the summon pick
+runs before the conditional vector is consulted, and a class whose
+pick finds no candidate falls through to the conditional lane in
+the same selection - the native band select's own fallback when its
+slot is empty. Below the gate, and for every other class, the
+conditional lane keeps its first place. The probe draws only when
+it runs, so an ungated selection consumes exactly the draws it
+always did.
+================
+*/
+func (ops *MonsterMoverOps) summonBeforeConditional(instance monster.Instance) (MonsterAttackPlan, bool) {
+	if ops.SummonPlan == nil || !monster.SummonDue(instance) {
+		return MonsterAttackPlan{}, false
+	}
+	switch instance.Nest.SkillClass() {
+	case monster.TacticsSkillClassBandSummon, monster.TacticsSkillClassOrderedSummon:
+		return ops.SummonPlan(instance, ops.rand())
+	}
+	return MonsterAttackPlan{}, false
+}
+
+/*
+================
 selectMonsterAttack
 ================
 */
@@ -162,6 +188,9 @@ func (ops *MonsterMoverOps) selectMonsterAttack(divisionID string, instance *mon
 		return ops.AttackPlan(*instance, requestedSkillID, AttackPick{})
 	}
 	if ops.Monsters != nil {
+		if plan, planned := ops.summonBeforeConditional(*instance); planned {
+			return plan, true
+		}
 		if skill, selected := ops.selectStepConditionalSkill(divisionID, instance.Gid, nowMs); selected {
 			return ops.AttackPlan(*instance, skill, AttackPick{})
 		}

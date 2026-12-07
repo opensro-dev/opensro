@@ -249,3 +249,87 @@ func TestAISkillBindingsRefuseOtherShapes(t *testing.T) {
 		})
 	}
 }
+
+/*
+================
+TestTacticsSkillClassNamesTheFactorySets
+
+The class is a fact of the tactics ID alone: the factory's two
+target-class tactics, its ten band tactics, its three ordered
+tactics, and the basic handler for everything else - including
+tactics the AI table names but the factory does not (26000).
+================
+*/
+func TestTacticsSkillClassNamesTheFactorySets(t *testing.T) {
+	for _, tacticsID := range []uint32{38670, 38690} {
+		if got := TacticsSkillClassFor(tacticsID); got != TacticsSkillClassTargetClass {
+			t.Fatalf("tactics %d class = %d, want target-class", tacticsID, got)
+		}
+	}
+	for _, tacticsID := range []uint32{33, 63, 229, 26600, 32900, 33000, 33100, 33200, 33268, 33500} {
+		if got := TacticsSkillClassFor(tacticsID); got != TacticsSkillClassBandSummon {
+			t.Fatalf("tactics %d class = %d, want band", tacticsID, got)
+		}
+	}
+	for _, tacticsID := range []uint32{113, 154, 185} {
+		if got := TacticsSkillClassFor(tacticsID); got != TacticsSkillClassOrderedSummon {
+			t.Fatalf("tactics %d class = %d, want ordered", tacticsID, got)
+		}
+	}
+	for _, tacticsID := range []uint32{0, 1, 26000, 38669, 38691, 999999} {
+		if got := TacticsSkillClassFor(tacticsID); got != TacticsSkillClassBasic {
+			t.Fatalf("tactics %d class = %d, want basic", tacticsID, got)
+		}
+	}
+}
+
+/*
+================
+TestNestSkillClassFollowsTheNestJoin
+
+A nest's class rides the same join as its bindings: the controls'
+tactics for a retail population row, the champion controls after a
+promotion, the health bindings' tactics where a promotion kept
+them. No retail evidence, no tactics, no class but basic.
+================
+*/
+func TestNestSkillClassFollowsTheNestJoin(t *testing.T) {
+	population := NestRow{
+		Controls:       TacticsControls{ID: 26600},
+		HasControls:    true,
+		RetailEvidence: true,
+	}
+	if got := population.SkillClass(); got != TacticsSkillClassBandSummon {
+		t.Fatalf("population class = %d, want Ivy's band class", got)
+	}
+	if got := (NestRow{Controls: TacticsControls{ID: 26600}, HasControls: true}).SkillClass(); got != TacticsSkillClassBasic {
+		t.Fatalf("unjoined nest class = %d, want basic", got)
+	}
+	if got := population.WithoutTactics().SkillClass(); got != TacticsSkillClassBasic {
+		t.Fatalf("tactics-less copy class = %d, want basic", got)
+	}
+	// A control-less row reads the class its bindings name, the
+	// champion-promotion shape TimerBindings documents.
+	bare := NestRow{
+		RetailEvidence:    true,
+		ConditionalSkills: nestConditionalSkills(38690),
+	}
+	if got := bare.SkillClass(); got != TacticsSkillClassTargetClass {
+		t.Fatalf("control-less class = %d, want Seth's target class", got)
+	}
+	// A promoted row follows its champion controls.
+	nest := NestRow{
+		Controls:           TacticsControls{ID: 26000},
+		HasControls:        true,
+		RetailEvidence:     true,
+		ConditionalSkills:  nestConditionalSkills(26000),
+		HasChampionTactics: true,
+		ChampionTactics: ChampionTactics{
+			Controls:    TacticsControls{ID: 113},
+			HasControls: true,
+		},
+	}
+	if got := nest.PromoteToChampionTactics(2).SkillClass(); got != TacticsSkillClassOrderedSummon {
+		t.Fatalf("promoted class = %d, want the champion tactics' ordered class", got)
+	}
+}

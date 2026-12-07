@@ -364,6 +364,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			MessageBlockAt: game.water.MessageBlockAt,
 			Rand:           rand.Float64,
 			AttackPlan:     game.items.MonsterAttackPlan,
+			SummonPlan:     game.items.MonsterSummonPlan,
 			RunAction:      game.items.RunMonsterAction,
 			// The Bard's Noise: the acquisition scan reads each player's
 			// first-attack protection from the effect owner.
