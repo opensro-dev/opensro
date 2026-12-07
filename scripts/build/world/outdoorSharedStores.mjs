@@ -15,6 +15,7 @@ inputs.
 ===========================================================================
 */
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { compareText } from "../shared/textOrder.mjs";
@@ -26,6 +27,7 @@ import { decodeJmxText } from "../shared/jmxBinaryReader.mjs";
 import { buildGameTree, EXTRACTED_LAYOUT, GAME_ARCHIVES, gameReadDigest } from "../../lib/gameTree.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 import { outdoorFileDigest } from "./outdoorFileDigests.mjs";
+import { rebuildRoot } from "./paths.mjs";
 import { claimKeptOutput, claimPublicFile } from "../shared/publicationLedger.mjs";
 import { writeIntoPublicTree } from "../shared/publicWrite.mjs";
 import {
@@ -75,6 +77,9 @@ const BYTE_CODE_SAMPLE_OBJECTS = 8;
 // A tracked read that is a directory listing, and the digest of a file
 // that is not there (contentDigestOfFileSet).
 const LISTING_PREFIX = "list:";
+// The prefix a read of one of this repository's own files carries:
+// keyed by repository-relative path, never by the checkout it ran from.
+const REPO_READ = "repo:";
 const MISSING_DIGEST = "missing";
 // A recorded read that names a folder now (the file it names has become
 // a directory): its digest is this marker, so the record is stale and rebuilds.
@@ -189,7 +194,8 @@ async function fileSetRow( entry ) {
 			`${entry}\0${digest}\n`;
 	}
 	if ( !entry.startsWith( LISTING_PREFIX ) ) {
-		return `${portableReadKey( entry )}\0${await digestOrMissing( entry )}\n`;
+		const file = entry.startsWith( REPO_READ ) ? resolveReadKey( entry ) : entry;
+		return `${portableReadKey( entry )}\0${await digestOrMissing( file )}\n`;
 	}
 	const directory = entry.slice( LISTING_PREFIX.length );
 	const names = await readdir( directory ).catch( () => [] );
@@ -220,15 +226,17 @@ A tracked read's identity, so a checkout relocation produces the same
 dependency identity: a game read by its entry ("game:<path>", a
 listing "game:list:<folder>"), a read of a laid file by the game entry
 it is laid from (laidGamePath), a read under the generated root as
-"generated:<rel>" (forward slashes). A path under none of those keeps
-its absolute form. resolveReadKey is the way back: a game read
-resolves to itself, a "generated:" key to its file, and a legacy
-"extracted:" key to the game read of the entry it names - its content
-digests through the tree, never at the extracted address the record
-was written against (#5204 lane D).
+"generated:<rel>" (forward slashes), a read of one of this
+repository's own files as "repo:<rel>" (repoReadKey). A path under
+none of those keeps its absolute form. resolveReadKey is the way
+back: a game read resolves to itself, a "generated:" or "repo:" key
+to its file, and a legacy "extracted:" key to the game read of the
+entry it names - its content digests through the tree, never at the
+extracted address the record was written against (#5204 lane D).
 ================
 */
 function portableReadKey( file ) {
+	if ( file.startsWith( REPO_READ ) ) return file;
 	// A game read is already portable: its name is the game path, no
 	// tree location in it.
 	if ( isNamedRead( file ) ) return file;
@@ -247,7 +255,35 @@ function portableReadKey( file ) {
 	if ( relative && !relative.startsWith( ".." ) && !path.isAbsolute( relative ) ) {
 		return `generated:${relative.split( path.sep ).join( "/" )}`;
 	}
+	const repo = repoReadKey( file );
+	if ( repo ) return repo;
 	return file;
+}
+
+/*
+================
+repoReadKey
+
+The "repo:" key of a read of one of this repository's own files - a
+tool script a step ran - or undefined when the read is no repository
+file. A path under this checkout keys by its relative path directly.
+A path under another checkout of the same repository (a release
+tree's record, read back by a later build in a different tree) keys
+by the tail from its "scripts" segment, when that file stands in
+this checkout: every checkout of this repository holds its tool
+scripts at the same repository path (#5569).
+================
+*/
+function repoReadKey( file ) {
+	const relative = path.relative( rebuildRoot, file );
+	if ( relative && !relative.startsWith( ".." ) && !path.isAbsolute( relative ) ) {
+		return REPO_READ + relative.split( path.sep ).join( "/" );
+	}
+	const segments = file.split( /[\\/]/ );
+	const at = segments.indexOf( "scripts" );
+	if ( at < 1 ) return undefined;
+	const tail = segments.slice( at ).join( "/" );
+	return existsSync( path.join( rebuildRoot, ...tail.split( "/" ) ) ) ? REPO_READ + tail : undefined;
 }
 
 function resolveReadKey( key ) {
@@ -262,6 +298,8 @@ function resolveReadKey( key ) {
 	}
 	const generated = /^generated:(.+)$/.exec( key );
 	if ( generated ) return path.join( generatedRoot, ...generated[1].split( "/" ) );
+	const repo = /^repo:(.+)$/.exec( key );
+	if ( repo ) return path.join( rebuildRoot, ...repo[1].split( "/" ) );
 	const extracted = /^extracted:(.+)$/.exec( key );
 	if ( extracted ) {
 		const [folder, ...inner] = extracted[1].split( "/" );

@@ -12,7 +12,7 @@ read and hashed; with no cache open every digest reads the bytes.
 */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -79,6 +79,29 @@ test("a shared store's unmoved game read is not read again; a moved one is", asy
 			await saveOutdoorFileDigests();
 		}
 	} );
+});
+
+// A read of one of this repository's own files (a tool script a step
+// ran) keys by its repository path, so the checkout a build ran from -
+// a release tree one day, a dev tree the next - is not part of the
+// dependency's identity (#5569).
+test("a tool script read from another checkout keys by its repository path", async t => {
+	const root = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-checkouts-" ) );
+	t.after( () => rm( root, { recursive: true, force: true } ) );
+	// A tail every checkout of this repository really holds: the bridge
+	// keys another checkout's absolute path only for such a file.
+	const script = path.join( "scripts", "build", "native_texture_mips.py" );
+	const fromRelease = path.join( root, "rel-aaaa", script );
+	const fromDev = path.join( root, "opensro", script );
+	await mkdir( path.dirname( fromRelease ), { recursive: true } );
+	await mkdir( path.dirname( fromDev ), { recursive: true } );
+	await writeFile( fromRelease, "tool bytes" );
+	await writeFile( fromDev, "tool bytes" );
+	assert.equal(
+		await contentDigestOfFileSet( [ fromRelease ] ),
+		await contentDigestOfFileSet( [ fromDev ] ),
+		"the same repository file keys the same from any checkout"
+	);
 });
 
 // A read that arrived as the file a tree laid it as keys by the game
