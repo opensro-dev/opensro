@@ -415,3 +415,54 @@ func TestClientIncidentDropsMalformedJoinFields(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestClientIncidentDropsProvenForeignReports
+
+A proven-foreign uncaught error (an extension's code, filed under
+foreign_uncaught_error by clients before they stopped sending it) is
+accepted and dropped: never logged, never recorded. It spends none of
+the account's incident pacing either, so a real failure right behind
+it still lands.
+================
+*/
+func TestClientIncidentDropsProvenForeignReports(t *testing.T) {
+	journal, err := history.Open(filepath.Join(t.TempDir(), "history.sqlite"), "agent", "", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = journal.Close() })
+	fixture, token := incidentSession(t, func(config *Config) { config.History = journal })
+	hook := logtest.NewGlobal()
+	defer hook.Reset()
+
+	foreign := `{"kind":"runtime","code":"foreign_uncaught_error",` +
+		`"message":"RangeError: Maximum call stack size exceeded","stack":"    at <extension> x64",` +
+		`"phase":"world","character":"asd3","build":"abc123"}`
+	for i := 0; i < 3; i++ {
+		response := performJSON(t, fixture.handler, http.MethodPost, clientIncidentPath, foreign, token)
+		if response.Code != http.StatusOK {
+			t.Fatalf("foreign report = %d %s", response.Code, response.Body.String())
+		}
+		if _, named := decodeObject(t, response)["id"]; named {
+			t.Fatalf("foreign report was recorded: %s", response.Body.String())
+		}
+	}
+	for _, entry := range hook.AllEntries() {
+		if entry.Message == "agent: client incident" {
+			t.Fatalf("a foreign report was logged: %+v", entry.Data)
+		}
+	}
+	data, err := journal.Query(history.Filter{Kind: "client_incident"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := data["events"].([]history.EventRow); len(rows) != 0 {
+		t.Fatalf("foreign reports recorded: %+v", rows)
+	}
+	body := `{"kind":"packet","message":"Packet application failed: Error: x","phase":"world"}`
+	if code := performJSON(t, fixture.handler, http.MethodPost, clientIncidentPath, body, token).Code; code != http.StatusOK {
+		t.Fatalf("real report after foreign ones = %d", code)
+	}
+}
