@@ -298,6 +298,8 @@ func (rt *Runtime) BeginItemUse(c *enterworld.Character, code string, at simulat
 		quest = adventurerQuest
 	case amuletHunted:
 		return rt.useAmulet(c)
+	case baekryoungItemDreamPowder:
+		return rt.useBaekryoung4Powder(c, at)
 	case holyWater:
 		return rt.beginHolyWater(c, at, nowMs)
 	case hwanPurifiedBell:

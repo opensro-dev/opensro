@@ -103,6 +103,7 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	game.items.ForgetQuestItem = quests.ForgetItemUse
 	game.items.UseQuestItem = quests.BeginItemUse
 	game.items.ReleaseQuestCapturesOnDeath = quests.ReleaseCapturesOnDeath
+	game.items.CapturedFollowerDied = quests.NoteCapturedFollowerDeath
 	game.items.AdvanceQuestCalendar = quests.AdvanceCalendar
 	game.items.QuestMonsterDrops = quests.MonsterDrops
 	game.items.NpcQuests = action.NpcQuestHooks{

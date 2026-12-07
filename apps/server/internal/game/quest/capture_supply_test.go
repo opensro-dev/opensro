@@ -32,8 +32,11 @@ Load the shipped quest and item catalogs, including capture-only references.
 func captureCatalogRuntime(t *testing.T) *Runtime {
 	t.Helper()
 	textdata := gamedatatest.TextdataDir(t)
-	items := enterworld.NewTextdataItems(textdata)
-	defs, err := LoadDefinitions(NewCatalog(textdata), items)
+	// The Baekryoung capture's row rides the variant's tomb staging,
+	// so the catalog reads the staged fixture the chain tests use,
+	// rings and all (baekryoungTestItems).
+	items := baekryoungTestItems{enterworld.NewTextdataItems(textdata)}
+	defs, err := LoadDefinitions(NewCatalog(baekryoungChainStagedDir(t)), items)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,8 +72,10 @@ func TestCaptureSupplyAcceptanceRefillAndCleanup(t *testing.T) {
 				t.Fatal("capture definition absent")
 			}
 			c := questCharacter()
-			*c.Level = 60
-			c.ModelCodename = "CHAR_EU_MAN_NOBLE"
+			*c.Level = max(60, int64(def.Level))
+			if def.CountryByte == 1 {
+				c.ModelCodename = "CHAR_EU_MAN_NOBLE"
+			}
 			c.CompletedQuestIds = append([]uint32(nil), def.RequiredQuestIDs...)
 			if _, err := rt.StartQuest(c, supply.quest); err != nil {
 				t.Fatal(err)

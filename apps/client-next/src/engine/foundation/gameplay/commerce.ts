@@ -10,6 +10,7 @@ buyback ledger. Pure decoders: the inventory owner applies their results.
 ===========================================================================
 */
 import { itemTooltipReference, type ItemTooltipReference } from "./item-tooltip-reference";
+import { decodeJsonEnvelope } from "./json-envelope";
 import type { InventoryItem } from "@/engine/contracts/gameplay";
 import { ITEM_MOVE_RESPONSE_OPCODE } from "@/engine/contracts/opcodes";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
@@ -185,7 +186,7 @@ commerceJson
 */
 export function commerceJson( p: Uint8Array ): Record<string, unknown> {
 	if ( p.length > 1048576 ) throw Error( "Oversized commerce response" );
-	const r = JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( p ) );
+	const r = decodeJsonEnvelope( p ) as Record<string, unknown> | null;
 	if ( !r || typeof r !== "object" || Array.isArray( r ) || r.version !== 1 ) {
 		throw Error( "Unsupported commerce response" );
 	}

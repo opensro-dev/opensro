@@ -76,6 +76,16 @@ var captureSupplies = []captureSupply{
 		full: "SN_TALK_QNO_CA_GORIA_6_09",
 	},
 	{
+		// CQNO_TQ_BAEKRYOUNG_4's talk: five Dream Powder at
+		// acceptance and again once a day while none is held: _05 with
+		// the _06 row, _07 on the grant, _08 when today's powder is
+		// made, _09 when the bag is full.
+		quest: baekryoung4QuestCodename, item: baekryoungItemDreamPowder, count: captureSupplyCount,
+		title: baekryoung4SymSupplyRow, prompt: baekryoung4SymSupplyPrompt,
+		success: baekryoung4SymSupplyGranted, exhausted: baekryoung4SymSupplyExhausted,
+		full: baekryoung4SymBagFull,
+	},
+	{
 		// The server's Cerberus talk grants thirty Long Scissors (mission +0x1D) at acceptance
 		// and again once a day: _07 with the _08 row, _09 on the grant, _10
 		// when today's scissors are spent, _14 when the bag is full.
@@ -118,6 +128,20 @@ func captureSupplyForQuest(code string) (captureSupply, bool) {
 		}
 	}
 	return captureSupply{}, false
+}
+
+/*
+================
+captureSupplyCompletionMovesItems
+
+Whether settling this quest must plan inventory for its supply
+cleanup alone: the capture escort pays EXP only, and without the
+plan its leftover powder would survive the quest that issued it.
+================
+*/
+func captureSupplyCompletionMovesItems(def *Definition) bool {
+	supply, found := captureSupplyForQuest(def.Codename)
+	return found && !supply.afterCompletion
 }
 
 /*

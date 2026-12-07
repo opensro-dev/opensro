@@ -21,12 +21,15 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/data/store"
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/collectionbook"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/world/calendar"
+	"opensro.online/server/internal/game/world/simulation"
 )
 
 /*
@@ -74,6 +77,26 @@ func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
 				}
 				rt.PlanInventory = action.NewRuntime(deps, nil).PlanQuestInventory
 				rt.CaptureRoll = func() (uint32, error) { return 0, nil }
+				// The capture escort's world side stands stubbed where
+				// the composition root wires it: its snake is always
+				// selected, the retirement always lands, the raise
+				// always takes and the dismiss always retires it.
+				rt.SelectedMonster = func(*enterworld.Character) (string, simulation.Spawn, bool) {
+					rule, escort := escortCaptureRuleForQuest(def.Codename)
+					if !escort {
+						return "", simulation.Spawn{}, false
+					}
+					return rule.monster, simulation.Spawn{}, true
+				}
+				rt.RetireSelectedMonster = func(*enterworld.Character) bool { return true }
+				rt.RaiseCapturedFollower = func(character *enterworld.Character, codename string) []wire.Frame {
+					character.CapturedCOS = &domain.CharacterCOS{Codename: codename, Summoned: true}
+					return []wire.Frame{{Opcode: wire.OpCosRecordCreate}}
+				}
+				rt.DismissCapturedFollower = func(character *enterworld.Character) []wire.Frame {
+					character.CapturedCOS = nil
+					return []wire.Frame{{Opcode: wire.OpObjectDespawn}}
+				}
 				// Calendar boundaries and the shared quota have their own
 				// discriminating production tests. Keep this restart matrix
 				// inside the quest's admitted period.
@@ -318,6 +341,19 @@ func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
 			}
 			switch def.Objective {
 			case ObjectiveTalk:
+				if _, escort := escortCaptureRuleForQuest(def.Codename); escort {
+					// A capture escort's talk pays only with its snake
+					// captured: run the powder through the item lane
+					// (the doors above stand stubbed, the roll wins).
+					supply, _ := captureSupplyForQuest(def.Codename)
+					authority.UpdateCharacter(character, "test-escort-capture", func() bool {
+						if _, used := rt.BeginItemUse(character, supply.item, simulation.Spawn{}, 0); !used {
+							t.Fatal("escort capture did not land")
+						}
+						return true
+					})
+					restart()
+				}
 			case ObjectiveDelivery:
 				if def.AcceptanceUnavailable == "" && !deliveryMet(character, def) {
 					t.Fatal("acceptance did not grant delivery")

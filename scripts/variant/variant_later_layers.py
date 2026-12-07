@@ -47,6 +47,7 @@ from content import temple_trigger_import
 from content import tomb_box_import
 from content import tomb_general_skills_import
 from content import tomb_reward_items_import
+from content import tomb_escort_cos_import
 from content import winter_event_import
 
 # (variant manifest key, layer entry point taking (native, out)), in
@@ -135,6 +136,11 @@ LATER_LAYERS = (
 	# stages the two degree-10 rings Baekryoung step 17 pays, in their
 	# own item shard in the tomb band.
 	("tombRewardItems", tomb_reward_items_import.add_tomb_reward_items),
+	# The Qin-Shi capture escorts' kinds (#5998): SRO_QINSHI_TOMB stages
+	# the three follower kinds the Baekryoung capture and escort steps
+	# raise, from the pinned VSRO client, in the next tomb band
+	# (350001), no placement.
+	("tombEscortCos", tomb_escort_cos_import.add_tomb_escort_cos),
 	# The Item Mall reset scrolls (port-only): each its own switch
 	# (SRO_STAT_RESET_SCROLL, SRO_SKILL_RESET_SCROLL) stages its v1.696
 	# item in its own shard (300000).
@@ -169,7 +175,7 @@ LATER_LAYERS = (
 # The layers that read the pinned VSRO client take the root the variant
 # build names first, as the steps outside this table do (roc, the
 # fortresses); the rest read the native tree and their own later client.
-VSRO_LAYERS = frozenset({"tombBoxes", "tombGeneralSkills", "templeEntry", "templeTriggers"})
+VSRO_LAYERS = frozenset({"tombBoxes", "tombGeneralSkills", "tombEscortCos", "templeEntry", "templeTriggers"})
 
 
 # ================

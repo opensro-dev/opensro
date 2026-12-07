@@ -7,11 +7,10 @@ Exercise steps 1, 2, 3, 5, 7, 8, 9 and 11 (#5983) against a catalog
 the test stages itself: the shipped questdata/questcontentsdata
 with the later client's tomb rows appended, exactly what the build's
 tomb import (scripts/content/tomb_quest_tables.py) lays into the
-variant. The specs load with their chain prerequisites (steps 4 and
-6 stay external until their own slices land), the gourd delivery
-pays the advertised EXP, and Mamoje's hand-over exchanges
+variant. The specs load with their chain prerequisites, the gourd
+delivery pays the advertised EXP, and Mamoje's hand-over exchanges
 Baekryong's letter for her letter and the 100 Ash Gems step 12
-burns.
+burns. Step 4's capture has its own file (baekryoung4_capture_test.go).
 
 Definitions and completion are the production ones.
 
@@ -59,6 +58,7 @@ var baekryoungChainContentsRows = []string{
 	"QNO_TQ_BAEKRYOUNG_1\tname\t3\tQNO_TQ_BAEKRYOUNG_2\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_1_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_2\tname\t3\tQNO_TQ_BAEKRYOUNG_3\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_2_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_3\tname\t3\tQNO_TQ_BAEKRYOUNG_4\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_3_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_4\tname\t3\tQNO_TQ_BAEKRYOUNG_5\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_4_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_5\tname\t3\tQNO_TQ_BAEKRYOUNG_6\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_5_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_6\tname\t3\tQNO_TQ_BAEKRYOUNG_7\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_6_01\tSN_CON_QNO_TQ_BAEKRYOUNG_6_02\tSN_CON_QNO_TQ_BAEKRYOUNG_6_03\tSN_CON_QNO_TQ_BAEKRYOUNG_6_04\tSN_CON_QNO_TQ_BAEKRYOUNG_6_05\tSN_CON_QNO_TQ_BAEKRYOUNG_6_06\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_7\tname\t3\tQNO_TQ_BAEKRYOUNG_8\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_7_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
