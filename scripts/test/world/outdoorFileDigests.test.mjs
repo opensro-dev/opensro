@@ -88,19 +88,45 @@ test("a shared store's unmoved game read is not read again; a moved one is", asy
 test("a tool script read from another checkout keys by its repository path", async t => {
 	const root = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-checkouts-" ) );
 	t.after( () => rm( root, { recursive: true, force: true } ) );
-	// A tail every checkout of this repository really holds: the bridge
+	// A tail every checkout of this repository really holds, and the
+	// build table that marks each root as a checkout at all: the bridge
 	// keys another checkout's absolute path only for such a file.
 	const script = path.join( "scripts", "build", "native_texture_mips.py" );
+	const marker = path.join( "scripts", "data", "build-settings.json" );
 	const fromRelease = path.join( root, "rel-aaaa", script );
 	const fromDev = path.join( root, "opensro", script );
-	await mkdir( path.dirname( fromRelease ), { recursive: true } );
-	await mkdir( path.dirname( fromDev ), { recursive: true } );
-	await writeFile( fromRelease, "tool bytes" );
-	await writeFile( fromDev, "tool bytes" );
+	for ( const checkout of [ "rel-aaaa", "opensro" ] ) {
+		await mkdir( path.dirname( path.join( root, checkout, script ) ), { recursive: true } );
+		await mkdir( path.dirname( path.join( root, checkout, marker ) ), { recursive: true } );
+		await writeFile( path.join( root, checkout, marker ), "{}" );
+	}
+	// The bytes at each checkout differ on purpose: the digest reads
+	// this checkout's file under the shared key, never the path the
+	// record was written against.
+	await writeFile( fromRelease, "release tool bytes" );
+	await writeFile( fromDev, "dev tool bytes" );
 	assert.equal(
 		await contentDigestOfFileSet( [ fromRelease ] ),
 		await contentDigestOfFileSet( [ fromDev ] ),
 		"the same repository file keys the same from any checkout"
+	);
+	// A listing of a repository directory keys the same way.
+	const tools = path.join( "apps", "client-next", "tools" );
+	await mkdir( path.join( root, "rel-aaaa", tools ), { recursive: true } );
+	await mkdir( path.join( root, "opensro", tools ), { recursive: true } );
+	assert.equal(
+		await contentDigestOfFileSet( [ `list:${path.join( root, "rel-aaaa", tools )}` ] ),
+		await contentDigestOfFileSet( [ `list:${path.join( root, "opensro", tools )}` ] ),
+		"the same repository directory lists the same from any checkout"
+	);
+	// A lookalike tail under a root no checkout marker stands in keys
+	// nothing: the entry keeps its absolute path and is refused.
+	const lookalike = path.join( root, "plain", tools, "loose.txt" );
+	await mkdir( path.dirname( lookalike ), { recursive: true } );
+	await writeFile( lookalike, "loose bytes" );
+	await assert.rejects(
+		contentDigestOfFileSet( [ lookalike ] ),
+		/outdoor file-set digest: key part refused - an absolute path/
 	);
 });
 

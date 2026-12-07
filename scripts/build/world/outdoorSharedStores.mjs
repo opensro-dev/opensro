@@ -87,6 +87,10 @@ const LISTING_PREFIX = "list:";
 // The prefix a read of one of this repository's own files carries:
 // keyed by repository-relative path, never by the checkout it ran from.
 const REPO_READ = "repo:";
+// The file that marks a checkout of this repository (repoReadKey): the
+// build table every build checkout carries (buildSettings.mjs reads it),
+// so a path standing in some checkout is told from a lookalike path.
+const CHECKOUT_MARKER = "scripts/data/build-settings.json";
 const MISSING_DIGEST = "missing";
 // A recorded read that names a folder now (the file it names has become
 // a directory): its digest is this marker, so the record is stale and rebuilds.
@@ -205,12 +209,19 @@ async function fileSetRow( entry ) {
 			`${entry}\0${digest}\n`;
 	}
 	if ( !entry.startsWith( LISTING_PREFIX ) ) {
-		const file = entry.startsWith( REPO_READ ) ? resolveReadKey( entry ) : entry;
-		return `${portableReadKey( entry )}\0${await digestOrMissing( file )}\n`;
+		// The digest reads the file the entry's key names in this tree:
+		// a "repo:" entry (its own spelling, or an absolute path from
+		// another checkout that keys as one) digests this checkout's
+		// file, never the path the record was written against.
+		const key = portableReadKey( entry );
+		const file = key.startsWith( REPO_READ ) ? resolveReadKey( key ) : entry;
+		return `${key}\0${await digestOrMissing( file )}\n`;
 	}
 	const directory = entry.slice( LISTING_PREFIX.length );
-	const names = await readdir( directory ).catch( () => [] );
-	return `list\0${portableReadKey( directory )}\0${names.sort( compareText ).join( "\0" )}\n`;
+	const key = portableReadKey( directory );
+	const listed = key.startsWith( REPO_READ ) ? resolveReadKey( key ) : directory;
+	const names = await readdir( listed ).catch( () => [] );
+	return `list\0${key}\0${names.sort( compareText ).join( "\0" )}\n`;
 }
 
 /*
@@ -276,13 +287,15 @@ function portableReadKey( file ) {
 repoReadKey
 
 The "repo:" key of a read of one of this repository's own files - a
-tool script a step ran - or undefined when the read is no repository
-file. A path under this checkout keys by its relative path directly.
-A path under another checkout of the same repository (a release
-tree's record, read back by a later build in a different tree) keys
-by the tail from its "scripts" segment, when that file stands in
-this checkout: every checkout of this repository holds its tool
-scripts at the same repository path (#5569).
+tool script a step ran, a repository directory it listed - or
+undefined when the read is no repository file. A path under this
+checkout keys by its relative path directly. A path under another
+checkout of the same repository (a release tree's record, read back
+by a later build in a different tree) keys by the longest tail of
+its path, at least two segments deep, that also stands in this
+checkout - and only when the root it stands under is itself a
+checkout (CHECKOUT_MARKER stands in it): a lookalike tail under an
+unrelated folder keys nothing (#5569).
 ================
 */
 function repoReadKey( file ) {
@@ -291,10 +304,15 @@ function repoReadKey( file ) {
 		return REPO_READ + relative.split( path.sep ).join( "/" );
 	}
 	const segments = file.split( /[\\/]/ );
-	const at = segments.indexOf( "scripts" );
-	if ( at < 1 ) return undefined;
-	const tail = segments.slice( at ).join( "/" );
-	return existsSync( path.join( rebuildRoot, ...tail.split( "/" ) ) ) ? REPO_READ + tail : undefined;
+	for ( let at = 1; at < segments.length - 1; at++ ) {
+		const tail = segments.slice( at );
+		if ( !existsSync( path.join( rebuildRoot, ...tail ) ) ) continue;
+		const root = segments.slice( 0, at ).join( path.sep );
+		if ( existsSync( path.join( root, ...CHECKOUT_MARKER.split( "/" ) ) ) ) {
+			return REPO_READ + tail.join( "/" );
+		}
+	}
+	return undefined;
 }
 
 function resolveReadKey( key ) {
