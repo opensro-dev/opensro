@@ -1,0 +1,296 @@
+/*
+===========================================================================
+
+baekryoung_fillers_test.go - the Baekryoung chain's plain steps
+
+Exercise steps 1, 2, 3, 5, 7, 8, 9 and 11 (#5983) against a catalog
+the test stages itself: the shipped questdata/questcontentsdata
+with the later client's tomb rows appended, exactly what the build's
+tomb import (scripts/content/tomb_quest_tables.py) lays into the
+variant. The specs load with their chain prerequisites (steps 4 and
+6 stay external until their own slices land), the gourd delivery
+pays the advertised EXP, and Mamoje's hand-over exchanges
+Baekryong's letter for her letter and the 100 Ash Gems step 12
+burns.
+
+Definitions and completion are the production ones.
+
+===========================================================================
+*/
+package quest
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/progression"
+	"opensro.online/server/internal/testsupport/clientdata"
+	"opensro.online/server/internal/testsupport/gamedatatest"
+)
+
+// The later client's rows for the chain's first twelve steps, in
+// the shipped layout (questdata's 11 columns; contents rows in the
+// v1.150 layout's 13 the import writes).
+var baekryoungChainQuestRows = []string{
+	"1\t295\tQNO_TQ_BAEKRYOUNG_1\t98\tdesc\tSN_QNO_TQ_BAEKRYOUNG_1\tSN_PAY_QNO_TQ_BAEKRYOUNG_1\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_1\tSN_NN_QNO_TQ_BAEKRYOUNG_1\tSN_NC_QNO_TQ_BAEKRYOUNG_1",
+	"1\t296\tQNO_TQ_BAEKRYOUNG_2\t98\tdesc\tSN_QNO_TQ_BAEKRYOUNG_2\tSN_PAY_QNO_TQ_BAEKRYOUNG_2\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_2\tSN_NN_QNO_TQ_BAEKRYOUNG_2\tSN_NC_QNO_TQ_BAEKRYOUNG_2",
+	"1\t297\tQNO_TQ_BAEKRYOUNG_3\t98\tdesc\tSN_QNO_TQ_BAEKRYOUNG_3\tSN_PAY_QNO_TQ_BAEKRYOUNG_3\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_3\tSN_NN_QNO_TQ_BAEKRYOUNG_3\tSN_NC_QNO_TQ_BAEKRYOUNG_3",
+	"1\t298\tQNO_TQ_BAEKRYOUNG_4\t98\tdesc\tSN_QNO_TQ_BAEKRYOUNG_4\tSN_PAY_QNO_TQ_BAEKRYOUNG_4\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_4\tSN_NN_QNO_TQ_BAEKRYOUNG_4\tSN_NC_QNO_TQ_BAEKRYOUNG_4",
+	"1\t299\tQNO_TQ_BAEKRYOUNG_5\t98\tdesc\tSN_QNO_TQ_BAEKRYOUNG_5\tSN_PAY_QNO_TQ_BAEKRYOUNG_5\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_5\tSN_NN_QNO_TQ_BAEKRYOUNG_5\tSN_NC_QNO_TQ_BAEKRYOUNG_5",
+	"1\t300\tQNO_TQ_BAEKRYOUNG_6\t98\tdesc\tSN_QNO_TQ_BAEKRYOUNG_6\tSN_PAY_QNO_TQ_BAEKRYOUNG_6\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_6\tSN_NN_QNO_TQ_BAEKRYOUNG_6\tSN_NC_QNO_TQ_BAEKRYOUNG_6",
+	"1\t301\tQNO_TQ_BAEKRYOUNG_7\t98\tdesc\tSN_QNO_TQ_BAEKRYOUNG_7\tSN_PAY_QNO_TQ_BAEKRYOUNG_7\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_7\tSN_NN_QNO_TQ_BAEKRYOUNG_7\tSN_NC_QNO_TQ_BAEKRYOUNG_7",
+	"1\t302\tQNO_TQ_BAEKRYOUNG_8\t98\tdesc\tSN_QNO_TQ_BAEKRYOUNG_8\tSN_PAY_QNO_TQ_BAEKRYOUNG_8\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_8\tSN_NN_QNO_TQ_BAEKRYOUNG_8\tSN_NC_QNO_TQ_BAEKRYOUNG_8",
+	"1\t303\tQNO_TQ_BAEKRYOUNG_9\t98\tdesc\tSN_QNO_TQ_BAEKRYOUNG_9\tSN_PAY_QNO_TQ_BAEKRYOUNG_9\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_9\tSN_NN_QNO_TQ_BAEKRYOUNG_9\tSN_NC_QNO_TQ_BAEKRYOUNG_9",
+	"1\t304\tQNO_TQ_BAEKRYOUNG_10\t98\tdesc\tSN_QNO_TQ_BAEKRYOUNG_10\tSN_PAY_QNO_TQ_BAEKRYOUNG_10\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_10\tSN_NN_QNO_TQ_BAEKRYOUNG_10\tSN_NC_QNO_TQ_BAEKRYOUNG_10",
+	"1\t305\tQNO_TQ_BAEKRYOUNG_11\t98\tdesc\tSN_QNO_TQ_BAEKRYOUNG_11\tSN_PAY_QNO_TQ_BAEKRYOUNG_11\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_11\tSN_NN_QNO_TQ_BAEKRYOUNG_11\tSN_NC_QNO_TQ_BAEKRYOUNG_11",
+	"1\t306\tQNO_TQ_BAEKRYOUNG_12\t99\tdesc\tSN_QNO_TQ_BAEKRYOUNG_12\tSN_PAY_QNO_TQ_BAEKRYOUNG_12\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_12\tSN_NN_QNO_TQ_BAEKRYOUNG_12\tSN_NC_QNO_TQ_BAEKRYOUNG_12",
+}
+
+var baekryoungChainContentsRows = []string{
+	"QNO_TQ_BAEKRYOUNG_1\tname\t3\tQNO_TQ_BAEKRYOUNG_2\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_1_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_2\tname\t3\tQNO_TQ_BAEKRYOUNG_3\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_2_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_3\tname\t3\tQNO_TQ_BAEKRYOUNG_4\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_3_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_5\tname\t3\tQNO_TQ_BAEKRYOUNG_6\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_5_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_7\tname\t3\tQNO_TQ_BAEKRYOUNG_8\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_7_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_8\tname\t3\tQNO_TQ_BAEKRYOUNG_9\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_8_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_9\tname\t3\tQNO_TQ_BAEKRYOUNG_10\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_9_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_10\tname\t3\tQNO_TQ_BAEKRYOUNG_11\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_10_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_11\tname\t3\tQNO_TQ_BAEKRYOUNG_12\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_11_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+}
+
+/*
+================
+baekryoungChainStagedDir
+
+The shipped textdata with the chain's rows appended, in a scratch
+dir: what the build's tomb import lays into the variant, staged by
+hand so the test runs before any variant build carries the rows.
+================
+*/
+func baekryoungChainStagedDir(t *testing.T) string {
+	t.Helper()
+	source := gamedatatest.TextdataDir(t)
+	dir := t.TempDir()
+	appendRows := func(name string, rows []string) {
+		raw, err := os.ReadFile(filepath.Join(source, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := os.Create(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer out.Close()
+		if _, err := out.Write(raw); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			encoded, _ := utf16Encode(row + "\r\n")
+			if _, err := out.Write(encoded); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	appendRows("questdata.txt", baekryoungChainQuestRows)
+	appendRows("questcontentsdata.txt", baekryoungChainContentsRows)
+	return dir
+}
+
+/*
+================
+newBaekryoungChainRuntime
+
+A runtime on the staged chain catalog, with the definitions it
+resolved, for the steps that carry specs.
+================
+*/
+func newBaekryoungChainRuntime(t *testing.T) (*Runtime, *Definitions) {
+	t.Helper()
+	staged := baekryoungChainStagedDir(t)
+	items := enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))
+	defs, err := LoadDefinitions(NewCatalog(staged), items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	division := enterworld.StaticCharacterSource{}
+	deps := &enterworld.Deps{Items: items, Levels: enterworld.NewTextdataLevels(gamedatatest.TextdataDir(t)), Characters: division}
+	rt, err := NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater(), progression.NewRuntime(deps).SkillPointsUpdater())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.PlanInventory = action.NewRuntime(deps, nil).PlanQuestInventory
+	return rt, defs
+}
+
+/*
+================
+baekryoungChainCharacter
+
+One fixture character: level 100, the given chain steps completed.
+================
+*/
+func baekryoungChainCharacter(completed ...uint32) *enterworld.Character {
+	c := questCharacter()
+	*c.Level = 100
+	experience := int64(0)
+	c.Experience = &experience
+	c.CompletedQuestIds = completed
+	return c
+}
+
+/*
+================
+baekryoungHeldCount
+
+The mission-inventory count of one codename.
+================
+*/
+func baekryoungHeldCount(c *enterworld.Character, codename string) int64 {
+	var total int64
+	for _, row := range c.MissionInventory {
+		if row.Codename == codename {
+			total += row.StackCount
+		}
+	}
+	return total
+}
+
+/*
+================
+TestBaekryoungFillersLoad
+
+The staged steps: their rows, levels and chain prerequisites, the
+hand-overs' item contracts, and the advertised rewards. Steps 4
+and 6 carry rows but no specs, so 5 and 7 wait external.
+================
+*/
+func TestBaekryoungFillersLoad(t *testing.T) {
+	clientdata.RequireGameData(t)
+	_, defs := newBaekryoungChainRuntime(t)
+	want := []struct {
+		codename string
+		refID    uint32
+		prereq   uint32
+	}{
+		{baekryoung1QuestCodename, 295, 0},
+		{baekryoung2QuestCodename, 296, 295},
+		{baekryoung3QuestCodename, 297, 296},
+		{baekryoung5QuestCodename, 299, 298},
+		{baekryoung7QuestCodename, 301, 300},
+		{baekryoung8QuestCodename, 302, 301},
+		{baekryoung9QuestCodename, 303, 302},
+		{baekryoung11QuestCodename, 305, 304},
+	}
+	for _, tc := range want {
+		def, exists := defs.ByCodename(tc.codename)
+		if !exists {
+			t.Fatalf("%s is not loaded", tc.codename)
+		}
+		if def.RefID != tc.refID || def.Level != 98 || def.MaxCompletions != 1 {
+			t.Fatalf("%s row: ref %d level %d completions %d", tc.codename, def.RefID, def.Level, def.MaxCompletions)
+		}
+		if tc.prereq == 0 && len(def.RequiredQuestIDs) != 0 {
+			t.Fatalf("%s prerequisite: %v", tc.codename, def.RequiredQuestIDs)
+		}
+		if tc.prereq != 0 && (len(def.RequiredQuestIDs) != 1 || def.RequiredQuestIDs[0] != tc.prereq) {
+			t.Fatalf("%s prerequisite: %v", tc.codename, def.RequiredQuestIDs)
+		}
+		if def.RewardExp != baekryoungStepRewardExp && tc.codename != baekryoung8QuestCodename {
+			t.Fatalf("%s pays %d EXP", tc.codename, def.RewardExp)
+		}
+	}
+	eight, _ := defs.ByCodename(baekryoung8QuestCodename)
+	if eight.Objective != ObjectiveCollect || eight.CollectItemCodename != baekryoungItemTears ||
+		eight.CollectCount != baekryoung8CollectCount || eight.RewardExp != baekryoung8RewardExp ||
+		eight.MonsterDrop == nil || len(eight.MonsterDrop.MonsterCodenames) != 1 ||
+		eight.MonsterDrop.MonsterCodenames[0] != baekryoung8MonsterCodename {
+		t.Fatal("step 8 is not the tear collection")
+	}
+	nine, _ := defs.ByCodename(baekryoung9QuestCodename)
+	if nine.HandOverNpcCodename != baekryoungNpcMoonshadow || len(nine.DeliveryItems) != 2 ||
+		len(nine.ExchangeItems) != 1 || nine.ExchangeItems[0].ItemCodename != baekryoungItemReplyLetter {
+		t.Fatal("step 9 is not Moonshadow's hand-over")
+	}
+	eleven, _ := defs.ByCodename(baekryoung11QuestCodename)
+	if eleven.HandOverNpcCodename != baekryoungNpcMamoje || len(eleven.ExchangeItems) != 2 ||
+		eleven.ExchangeItems[1].ItemCodename != baekryoungItemAshGems ||
+		eleven.ExchangeItems[1].Count != baekryoung11AshGemCount {
+		t.Fatal("step 11 is not Mamoje's hand-over")
+	}
+}
+
+/*
+================
+TestBaekryoung1DeliveryPaysAdvertised
+
+Accept at Sochil (the gourd lands), deliver at Yangyun: the gourd
+leaves and the popup's 16,000 EXP pays.
+================
+*/
+func TestBaekryoung1DeliveryPaysAdvertised(t *testing.T) {
+	clientdata.RequireGameData(t)
+	rt, _ := newBaekryoungChainRuntime(t)
+	c := baekryoungChainCharacter()
+	if _, err := rt.StartQuest(c, baekryoung1QuestCodename); err != nil {
+		t.Fatal(err)
+	}
+	if baekryoungHeldCount(c, baekryoungItemGourd) != 1 {
+		t.Fatal("acceptance did not grant the gourd")
+	}
+	if _, err := rt.AdvanceNpcQuest(c, baekryoung1QuestCodename, baekryoungNpcYangyun); err != nil {
+		t.Fatal(err)
+	}
+	if baekryoungHeldCount(c, baekryoungItemGourd) != 0 {
+		t.Fatal("the delivery did not surrender the gourd")
+	}
+	if len(c.CompletedQuestIds) != 1 || c.CompletedQuestIds[0] != 295 || *c.Experience != baekryoungStepRewardExp {
+		t.Fatalf("completion: quests %v exp %d", c.CompletedQuestIds, *c.Experience)
+	}
+}
+
+/*
+================
+TestBaekryoung11HandOverExchanges
+
+Accept at Baekryong (his letter lands), hand over at Mamoje (her
+letter and the 100 Ash Gems land, his letter leaves), report at
+Baekryong: the advertised EXP pays and the gems stay for step 12.
+================
+*/
+func TestBaekryoung11HandOverExchanges(t *testing.T) {
+	clientdata.RequireGameData(t)
+	rt, _ := newBaekryoungChainRuntime(t)
+	c := baekryoungChainCharacter(304)
+	if _, err := rt.StartQuest(c, baekryoung11QuestCodename); err != nil {
+		t.Fatal(err)
+	}
+	if baekryoungHeldCount(c, baekryoungItemRequest) != 1 {
+		t.Fatal("acceptance did not grant Baekryong's letter")
+	}
+	if _, err := rt.AdvanceNpcQuest(c, handOverToken(baekryoung11QuestCodename), baekryoungNpcMamoje); err != nil {
+		t.Fatal(err)
+	}
+	if baekryoungHeldCount(c, baekryoungItemRequest) != 0 ||
+		baekryoungHeldCount(c, baekryoungItemMamojeNote) != 1 ||
+		baekryoungHeldCount(c, baekryoungItemAshGems) != baekryoung11AshGemCount {
+		t.Fatal("the hand-over did not exchange the letters and gems")
+	}
+	if len(c.CompletedQuestIds) != 1 {
+		t.Fatal("the hand-over completed the quest away from Baekryong")
+	}
+	if _, err := rt.AdvanceNpcQuest(c, baekryoung11QuestCodename, baekryoung10NpcCodename); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.CompletedQuestIds) != 2 || c.CompletedQuestIds[1] != 305 || *c.Experience != baekryoungStepRewardExp {
+		t.Fatalf("completion: quests %v exp %d", c.CompletedQuestIds, *c.Experience)
+	}
+	// The completion sweeps the quest's items, exchange included
+	// (the hand-over framework's shared rule); step 12's slice
+	// re-stocks the gems its conversion burns.
+	if baekryoungHeldCount(c, baekryoungItemAshGems) != 0 {
+		t.Fatal("the report left the quest's gems behind")
+	}
+}

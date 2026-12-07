@@ -37,20 +37,10 @@ import (
 
 const baekryoungTestDivision = "baekryoung-test"
 
-// The later client's rows around the chain's tenth step, in the
-// shipped layout (questdata's 11 columns; questcontentsdata's later
-// 17 cut to the v1.150 layout's 13 by the import - the fixture
-// writes the 13). Steps 9 and 11 stand as rows the tenth step's
-// prerequisite and contents name; neither carries a spec yet.
-var baekryoungQuestRows = []string{
-	"1\t303\tQNO_TQ_BAEKRYOUNG_9\t98\tdesc\tSN_QNO_TQ_BAEKRYOUNG_9\tSN_PAY_QNO_TQ_BAEKRYOUNG_9\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_9\tSN_NN_QNO_TQ_BAEKRYOUNG_9\tSN_NC_QNO_TQ_BAEKRYOUNG_9",
-	"1\t304\tQNO_TQ_BAEKRYOUNG_10\t98\tdesc\tSN_QNO_TQ_BAEKRYOUNG_10\tSN_PAY_QNO_TQ_BAEKRYOUNG_10\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_10\tSN_NN_QNO_TQ_BAEKRYOUNG_10\tSN_NC_QNO_TQ_BAEKRYOUNG_10",
-	"1\t305\tQNO_TQ_BAEKRYOUNG_11\t98\tdesc\tSN_QNO_TQ_BAEKRYOUNG_11\tSN_PAY_QNO_TQ_BAEKRYOUNG_11\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_11\tSN_NN_QNO_TQ_BAEKRYOUNG_11\tSN_NC_QNO_TQ_BAEKRYOUNG_11",
-}
-
-var baekryoungContentsRows = []string{
-	"QNO_TQ_BAEKRYOUNG_10\tname\t3\tQNO_TQ_BAEKRYOUNG_11\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_10_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
-}
+// The chain's rows and contents live with the filler tests
+// (baekryoung_fillers_test.go): the loader resolves every specced
+// step's prerequisites, so any fixture that loads the definitions
+// stages the whole chain, as the tomb import does.
 
 /*
 ================
@@ -85,8 +75,8 @@ func baekryoungStagedDir(t *testing.T) string {
 			}
 		}
 	}
-	appendRows("questdata.txt", baekryoungQuestRows)
-	appendRows("questcontentsdata.txt", baekryoungContentsRows)
+	appendRows("questdata.txt", baekryoungChainQuestRows)
+	appendRows("questcontentsdata.txt", baekryoungChainContentsRows)
 	return dir
 }
 
@@ -217,8 +207,9 @@ func (w *baekryoungWorld) option(c *enterworld.Character, codename string) *NpcO
 ================
 TestBaekryoung10SpecLoads
 
-The staged spec: a talk at Baekryong behind step 9 (external until
-its own spec lands), one completion, the advertised EXP.
+The staged spec: a talk at Baekryong behind step 9 (specced with
+the chain's plain steps, #5983), one completion, the advertised
+EXP.
 ================
 */
 func TestBaekryoung10SpecLoads(t *testing.T) {
@@ -232,8 +223,8 @@ func TestBaekryoung10SpecLoads(t *testing.T) {
 	if len(w.def.RequiredQuestIDs) != 1 || w.def.RequiredQuestIDs[0] != 303 {
 		t.Fatalf("step 10 prerequisite %v, want step 9's row id", w.def.RequiredQuestIDs)
 	}
-	if _, loaded := w.rt.Defs.ByCodename(baekryoung9QuestCodename); loaded {
-		t.Fatal("step 9 carries a spec before its slice lands")
+	if _, loaded := w.rt.Defs.ByCodename(baekryoung9QuestCodename); !loaded {
+		t.Fatal("step 9 carries no spec after the filler slice")
 	}
 }
 
