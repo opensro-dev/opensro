@@ -98,9 +98,13 @@ export function createCharacterModels( ports: ModelPorts ) {
 	// held model holds its dependency closure (holdModel). A model whose
 	// count reaches zero retires at the next sweep.
 	const kept = new Map<string, number>();
-	// The published and portrait actors' models, counted, at the last hold
-	// sync; syncActorHolds diffs the frame's actors against it.
-	let actorModelCounts = new Map<string, number>();
+	// The published and portrait actors' models, counted per hold sync:
+	// each model's count at the current and previous sync, stamped with
+	// the sync that counted it, so a sync allocates no map of its own.
+	const actorModelStamps = new Map<string, { count: number; prev: number; sync: number; }>();
+	let actorSync = 0;
+	// The models the current and the previous sync counted.
+	const actorTouched: string[] = [], actorTouchedLast: string[] = [];
 	// Resident models per image; an image draw outlives its last model.
 	const textureHolds = new Map<WorldTexture, number>();
 	// Per admitted model: the native pick box, and the bind bounds that size
@@ -229,6 +233,30 @@ export function createCharacterModels( ports: ModelPorts ) {
 
 	/*
 	================
+	countActorModels
+
+	Counts rows' models into the current sync's stamps.
+	================
+	*/
+	function countActorModels( rows: readonly CharacterActor[] ) {
+		for ( const actor of rows ) {
+			let entry = actorModelStamps.get( actor.model );
+			if ( !entry ) {
+				entry = { count: 0, prev: 0, sync: 0 };
+				actorModelStamps.set( actor.model, entry );
+			}
+			if ( entry.sync !== actorSync ) {
+				entry.prev = entry.sync === actorSync - 1 ? entry.count : 0;
+				entry.count = 0;
+				entry.sync = actorSync;
+				actorTouched.push( actor.model );
+			}
+			entry.count++;
+		}
+	}
+
+	/*
+	================
 	syncActorHolds
 
 	Reconciles the actor holds with the published and portrait actors:
@@ -238,13 +266,13 @@ export function createCharacterModels( ports: ModelPorts ) {
 	================
 	*/
 	function syncActorHolds( frameActors: readonly CharacterActor[] ) {
-		const counts = new Map<string, number>();
-		for ( const actor of frameActors ) counts.set( actor.model, (counts.get( actor.model ) ?? 0) + 1 );
-		for ( const actor of publication.portraits() ) {
-			counts.set( actor.model, (counts.get( actor.model ) ?? 0) + 1 );
-		}
-		for ( const [id, count] of counts ) {
-			let delta = count - (actorModelCounts.get( id ) ?? 0);
+		actorSync++;
+		actorTouched.length = 0;
+		countActorModels( frameActors );
+		countActorModels( publication.portraits() );
+		for ( const id of actorTouched ) {
+			const entry = actorModelStamps.get( id )!;
+			let delta = entry.count - entry.prev;
 			while ( delta > 0 ) {
 				holdModel( id );
 				delta--;
@@ -254,12 +282,15 @@ export function createCharacterModels( ports: ModelPorts ) {
 				delta++;
 			}
 		}
-		for ( const id of actorModelCounts.keys() ) {
-			if ( counts.has( id ) ) continue;
-			let count = actorModelCounts.get( id )!;
+		for ( const id of actorTouchedLast ) {
+			const entry = actorModelStamps.get( id );
+			if ( !entry || entry.sync === actorSync ) continue;
+			let count = entry.count;
 			while ( count-- > 0 ) dropModel( id );
+			actorModelStamps.delete( id );
 		}
-		actorModelCounts = counts;
+		actorTouchedLast.length = 0;
+		actorTouchedLast.push( ...actorTouched );
 	}
 
 	/*

@@ -13,7 +13,7 @@ to front). Counts the bone bytes it uploads.
 ===========================================================================
 */
 import type { CharacterActor } from "@/engine/contracts/character";
-import { regionRelativeXZ } from "@/engine/foundation/world/world-space";
+import { writeRegionOffsetXZ } from "@/engine/foundation/world/world-space";
 import { identity } from "@/engine/foundation/rendering/world-math";
 import {
 	beginParticleFrame,
@@ -104,6 +104,8 @@ export function createCharacterDraws( ports: DrawPorts ) {
 	const revisionOf = ( gid: number ): number | undefined => poses.current( gid )?.pose?.revision();
 	// One actor's inputs to its particle streams, refilled per actor.
 	const particleRow = createParticleRow();
+	// actorDepth's region offset, written in place for every row.
+	const depthOffset: [number, number] = [ 0, 0 ];
 	let boneUploadBytes = 0;
 	// The frame's prepared groups (prepared).
 	const prepared: GroupFrame[] = [];
@@ -746,7 +748,8 @@ export function createCharacterDraws( ports: DrawPorts ) {
 	*/
 	function actorDepth( frame: PrepareFrame, actor: CharacterActor ): number {
 		const m = frame.view!, root = frame.chains.get( actor.gid )?.[0] ?? actor;
-		const [x, z] = regionRelativeXZ( frame.origin, root.pose ), y = root.pose.y;
+		writeRegionOffsetXZ( frame.origin, root.pose.regionId, depthOffset );
+		const x = root.pose.x + depthOffset[0], z = root.pose.z + depthOffset[1], y = root.pose.y;
 		return m[VIEW_W[0]]! * x + m[VIEW_W[1]]! * y + m[VIEW_W[2]]! * z + m[VIEW_W[3]]!;
 	}
 
