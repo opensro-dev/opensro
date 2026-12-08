@@ -31,6 +31,8 @@ const STATE_LABEL = "particle-graph-states";
 const BLANK_LABEL = "particle-graph-states-none";
 // An instance with no step this frame.
 export const NO_STEP = -1;
+// An instance no step has reached yet.
+export const NOT_STEPPED = Number.NEGATIVE_INFINITY;
 
 /*
 ================
@@ -69,7 +71,10 @@ Instance
 
 One particle graph instance: its state range, its image's plan offset
 (NO_PLAN: none), its graph frame slot (particle-graph-frames.ts), all
-fixed for its life, and this frame's step index in its page (NO_STEP).
+fixed for its life, this frame's step index in its page (NO_STEP), the
+last tick its steps reached (NOT_STEPPED: none yet; the CPU's clock may be
+ahead while it catches up, particle-graph-steps.ts MAX_STEP_TICKS), and
+whether it is held behind its clock, drawing nothing.
 ================
 */
 export type Instance = {
@@ -80,6 +85,8 @@ export type Instance = {
 	readonly plan: number;
 	readonly frame: number;
 	step: number;
+	done: number;
+	held: boolean;
 };
 
 /*
