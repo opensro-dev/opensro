@@ -158,8 +158,10 @@ spec.random is the shared presentation RNG; spec.rendererRandom, when
 given, is the one the renderer's cloth draws from (the client passes the
 same object, the tests none). spec.due, when given, replaces the rules
 that decide when an entity's appearance is resolved and its motion
-decided again (presentation-due.ts). prepare() runs the renderer's CPU
-frame.
+decided again (presentation-due.ts). spec.slots, when true, offers the
+renderer port's slot publication (#6049 S3); the default keeps the list
+publication every existing reader was written against. prepare() runs
+the renderer's CPU frame.
 ================
 */
 export function presentationRig( spec ) {
@@ -207,6 +209,31 @@ export function presentationRig( spec ) {
 			actors = value.map( actor => clocked( actor, clocks ) );
 			characters.actors( value, portraits, clocks );
 		},
+		/*
+		================
+		setCharacterSlots
+
+		The slot publication (#6049 S3), offered only when the spec asks
+		(slots): the rig's actors are the presented actors in publication
+		order with their clocks written in, as setCharacterActors holds
+		them, so a slot run reads as the list run did.
+		================
+		*/
+		...(spec.slots ?
+			{
+				setCharacterSlots( value, portraits = [] ) {
+					const clocks = new Map(), presented = [];
+					for ( let i = 0; i < value.order.length; i++ ) {
+						const slot = value.slots[value.order[i]];
+						if ( !slot ) continue;
+						if ( slot.clock ) clocks.set( slot.actor, slot.clock );
+						presented.push( slot.actor );
+					}
+					actors = presented.map( actor => clocked( actor, clocks ) );
+					characters.slots( value, portraits );
+				}
+			} :
+			{}),
 		...spec.port?.( characters )
 	};
 	const renderer = spec.wrap ? spec.wrap( port ) : port;

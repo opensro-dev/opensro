@@ -856,6 +856,7 @@ export function createRenderer(
 		setCharacterModel: characters.model,
 		setCharacterAnimation: characters.animation,
 		setCharacterActors: characters.actors,
+		setCharacterSlots: characters.slots,
 		characterActors: characters.currentActors,
 		cancelWorldUpdate: () => world.cancelPending(),
 		textureFeatures: () => textureFeatures,

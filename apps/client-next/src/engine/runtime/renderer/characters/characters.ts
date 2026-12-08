@@ -26,7 +26,13 @@ poses, then build each planned batch in submission order.
 
 ===========================================================================
 */
-import type { ActorClocks, CharacterActor, CharacterAttachment, CharacterModel } from "@/engine/contracts/character";
+import type {
+	ActorClocks,
+	CharacterActor,
+	CharacterAttachment,
+	CharacterModel,
+	CharacterSlots
+} from "@/engine/contracts/character";
 import type { Degradation } from "@/engine/contracts/network";
 import type { LabelPoints } from "@/engine/foundation/ui/world-labels";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
@@ -570,6 +576,25 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 			clocks?: ActorClocks
 		) {
 			const changed = publication.publish( value, portraitActors, clocks );
+			models.published();
+			rows.published();
+			frameActors.published();
+			if ( changed ) models.markDirty();
+		},
+		/*
+		================
+		slots
+
+		Publish the frame's slot table (contracts/character.ts
+		CharacterSlots), the persistent-actor counterpart of actors():
+		the same frame bookkeeping, fed by the table instead of the list.
+		================
+		*/
+		slots(
+			value: CharacterSlots,
+			portraitActors: readonly CharacterActor[] = []
+		) {
+			const changed = publication.publishSlots( value, portraitActors );
 			models.published();
 			rows.published();
 			frameActors.published();

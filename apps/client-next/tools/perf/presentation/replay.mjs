@@ -3,7 +3,7 @@
 
 replay.mjs - replay one presentation session through one tree
 
-Usage: node replay.mjs ROOT SESSION OUT [--gpu-bones] [--draw-state]
+Usage: node replay.mjs ROOT SESSION OUT [--gpu-bones] [--draw-state] [--slots]
 
 ROOT is a repository checkout (any worktree or copy whose generated root
 resolves); SESSION a session file from scenarios.mjs (.json or .json.gz);
@@ -16,6 +16,8 @@ takes every sample, so a clocked pose keeps its revision across frames.
 --draw-state adds each frame's drawn-state digest (draw-shadow.mjs): what
 the GPU would hold for the output draws. A change that skips redundant
 work must replay equal with both flags on, where the work it skips exists.
+--slots publishes through the renderer's slot table (#6049 S3) instead
+of the actor list; the recorded frame is the same either way.
 
 The replay runs ROOT's character presentation (harness.mjs) and prints
 the frame count, the run time and any renderer port member the
@@ -30,9 +32,9 @@ import { gunzipSync, createGzip } from "node:zlib";
 import { createPresentationHarness } from "./harness.mjs";
 import { frameDelta } from "./frame-delta.mjs";
 
-const USAGE = "usage: node replay.mjs ROOT SESSION OUT [--gpu-bones] [--draw-state]";
+const USAGE = "usage: node replay.mjs ROOT SESSION OUT [--gpu-bones] [--draw-state] [--slots]";
 // The flags replay.mjs takes, and the harness option each sets.
-const FLAGS = { "--gpu-bones": "gpuBones", "--draw-state": "drawState" };
+const FLAGS = { "--gpu-bones": "gpuBones", "--draw-state": "drawState", "--slots": "slots" };
 const PROGRESS_FRAMES = 600;
 
 /*

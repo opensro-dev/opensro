@@ -10,7 +10,7 @@ membership changed, which is what residency depends on.
 
 ===========================================================================
 */
-import type { ActorClocks, CharacterActor } from "@/engine/contracts/character";
+import type { ActorClocks, CharacterActor, CharacterSlots } from "@/engine/contracts/character";
 import { createActorSnapshots } from "./actor-snapshots";
 
 /*
@@ -21,6 +21,10 @@ createActorPublication
 export function createActorPublication() {
 	const snapshots = createActorSnapshots(), portraitSnapshots = createActorSnapshots();
 	let actors: readonly CharacterActor[] = [], portraits: readonly CharacterActor[] = [];
+	// Which producer path the world snapshots were adopted under: the two
+	// keep different liveness bookkeeping (gid sets vs slot indices), so
+	// adopting one after the other restarts both owners.
+	let slotPath = false;
 	return {
 		snapshots,
 		portraitSnapshots,
@@ -38,11 +42,41 @@ export function createActorPublication() {
 			portraitActors: readonly CharacterActor[],
 			clocks: ActorClocks | undefined
 		): boolean {
+			if ( slotPath ) {
+				snapshots.reset();
+				portraitSnapshots.reset();
+				slotPath = false;
+			}
 			const portraitRevision = portraitSnapshots.modelRevision();
 			portraits = portraitSnapshots.update( portraitActors, clocks );
 			const portraitChanged = portraitSnapshots.modelRevision() !== portraitRevision;
 			const revision = snapshots.modelRevision();
 			actors = snapshots.update( value, clocks );
+			return portraitChanged || snapshots.modelRevision() !== revision;
+		},
+		/*
+		================
+		publishSlots
+
+		Takes the frame's slot publication (contracts/character.ts
+		CharacterSlots) for the world actors; portraits keep the list path.
+		True when either list's models changed.
+		================
+		*/
+		publishSlots(
+			value: CharacterSlots,
+			portraitActors: readonly CharacterActor[]
+		): boolean {
+			if ( !slotPath ) {
+				snapshots.reset();
+				portraitSnapshots.reset();
+				slotPath = true;
+			}
+			const portraitRevision = portraitSnapshots.modelRevision();
+			portraits = portraitSnapshots.update( portraitActors, undefined );
+			const portraitChanged = portraitSnapshots.modelRevision() !== portraitRevision;
+			const revision = snapshots.modelRevision();
+			actors = snapshots.updateSlots( value );
 			return portraitChanged || snapshots.modelRevision() !== revision;
 		},
 		/*
@@ -65,6 +99,7 @@ export function createActorPublication() {
 			portraitSnapshots.reset();
 			portraits = [];
 			actors = [];
+			slotPath = false;
 		}
 	};
 }
