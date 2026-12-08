@@ -87,7 +87,10 @@ export function createDrawShadow( base ) {
 	for ( const [name, at] of DRAW_WRITES ) {
 		if ( !base[name] ) continue;
 		geometry[name] = ( draw, ...rest ) => {
-			stateOf( draw )[name] = hashWords( rest[at - 1] ?? null, hashWords( rest.slice( at ).map( String ).join( "," ) ) );
+			stateOf( draw )[name] = hashWords(
+				rest[at - 1] ?? null,
+				hashWords( rest.slice( at ).map( String ).join( "," ) )
+			);
 			return base[name]( draw, ...rest );
 		};
 	}

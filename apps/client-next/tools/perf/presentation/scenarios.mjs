@@ -252,7 +252,11 @@ function teamfight( seed, away = false ) {
 		const gid = occupants[fall.slot].at( -1 ).gid;
 		session.state( fall.at, gid, { appearanceState: [ DEAD, 0, 0 ] } );
 		session.despawn( fall.at + TEAMFIGHT_CORPSE, gid );
-		occupants[fall.slot].push( { from: fall.at + TEAMFIGHT_RESPAWN, gid: spawnMonster( fall.at + TEAMFIGHT_RESPAWN, fall.slot ), fell: fall.at } );
+		occupants[fall.slot].push( {
+			from: fall.at + TEAMFIGHT_RESPAWN,
+			gid: spawnMonster( fall.at + TEAMFIGHT_RESPAWN, fall.slot ),
+			fell: fall.at
+		} );
 	}
 	const standing = ( slot, at ) => {
 		const rows = occupants[slot], row = rows.findLast( entry => entry.from <= at );
@@ -267,7 +271,13 @@ function teamfight( seed, away = false ) {
 			const target = standing( (member + (at / TEAMFIGHT_CAST_EVERY | 0)) % TEAMFIGHT_MONSTERS, at );
 			if ( target === null ) continue;
 			const knock = ++token % TEAMFIGHT_KNOCK_EVERY === 0;
-			casts.push( { at, token, caster: party[member], target, impact: { type: knock ? 4 : 0, damage: 10, fatal: false } } );
+			casts.push( {
+				at,
+				token,
+				caster: party[member],
+				target,
+				impact: { type: knock ? 4 : 0, damage: 10, fatal: false }
+			} );
 		}
 	}
 	teamfightCasts( session, casts, end );
@@ -287,7 +297,9 @@ a sword attack, and every part carries its rare glow.
 function teamfightGear( catalogs, rng, codename ) {
 	const armor = sunGearFor( catalogs, rng, codename ).filter( item => !TEAMFIGHT_WEAPON_SLOTS.has( item.slot ) );
 	const key = codename.includes( "_WOMAN_" ) ? "CH_W" : "CH_M";
-	const weapons = [ "ITEM_CH_SWORD_09_C_RARE", "ITEM_CH_SHIELD_09_C_RARE" ].map( code => wear( catalogs, code, key, 12 ) );
+	const weapons = [ "ITEM_CH_SWORD_09_C_RARE", "ITEM_CH_SHIELD_09_C_RARE" ].map( code =>
+		wear( catalogs, code, key, 12 )
+	);
 	return [ ...armor, ...weapons.filter( item => item ) ];
 }
 
@@ -322,7 +334,11 @@ function teamfightCasts( session, casts, end ) {
 			};
 			if ( at < cast.at + TEAMFIGHT_SHOT ) return received;
 			const impacts = [ { flags: 0, secondaryAmount: 0, ...cast.impact } ];
-			return { ...received, shotAtMs: session.simulationMs( cast.at + TEAMFIGHT_SHOT ), results: [ { target: cast.target, impacts } ] };
+			return {
+				...received,
+				shotAtMs: session.simulationMs( cast.at + TEAMFIGHT_SHOT ),
+				results: [ { target: cast.target, impacts } ]
+			};
 		} );
 		session.gameplay( at, { casts: active } );
 	}

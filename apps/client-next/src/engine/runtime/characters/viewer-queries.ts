@@ -15,7 +15,7 @@ import type { EntityState } from "@/engine/contracts/world";
 import type { CharacterActor } from "@/engine/contracts/character";
 import type { AnimationMetadata } from "@/engine/foundation/animation/animation-metadata";
 import type { StillDescription } from "@/engine/foundation/ui/viewer-request";
-import type { DeathModel, ItemPresentation, Resource } from "./internal/presentation-contract";
+import type { DeathModel, ItemPresentation, Resource } from "./internal/catalogue-rows";
 import { isEffectProgramModel } from "@/engine/foundation/assets/effect-programs";
 import { modelAmbientParticles } from "@/engine/foundation/animation/model-emission";
 

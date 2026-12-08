@@ -18,7 +18,9 @@ import { dressedAvatars } from "@/engine/foundation/gameplay/avatar-socket";
 import { visualChangeAvatars } from "@/engine/foundation/animation/visual-changes";
 import type { DressCatalog, WornItem } from "@/engine/foundation/animation/equipment-appearance";
 import type { SkillLookup } from "@/engine/foundation/ui/buff-viewer";
-import type { FadeFrame, Resource, PresentationOutput, PresentationDisappear } from "./internal/presentation-contract";
+import type { Resource } from "./internal/catalogue-rows";
+import type { PresentationDisappear } from "./internal/character-state";
+import type { FadeFrame, PresentationOutput } from "./internal/presentation-contract";
 import { advanceCharacterFade } from "@/engine/foundation/animation/character-fade";
 import {
 	concealmentState,

@@ -660,7 +660,9 @@ export function fixture(
 		assets,
 		play: event => played.push( event ),
 		random: createPresentationRandom( 1 ),
-		surface: metadataAdmission.surface ?? (() => undefined)
+		surface: metadataAdmission.surface ?? (() => undefined),
+		slots: options.slots,
+		wrap: options.wrap
 	} );
 	const presentation = rig.presentation;
 	return {

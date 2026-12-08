@@ -611,6 +611,14 @@ export interface RuntimeControl extends Disposable {
 	characterStats(): CharacterStatistics;
 	/** The world's counters, the weather's among them. */
 	worldStats(): import("./scene").WorldRenderStats;
+	/**
+	 * Whether world entry is complete: the loading screen's own test (scene
+	 * drawn, local player, navigation, audio and the character and UI
+	 * baselines ready; runtime-world-entry.ts), as the UI receives it. A
+	 * bench measures the world from here, not from the session's world phase,
+	 * which starts while the entry still loads.
+	 */
+	worldEntered(): boolean;
 	// The native graphic options' draw switches (GRAPHIC_OPTION_*), for a bench
 	// that weighs what each category costs the GPU.
 	setRenderMode( mode: number, enabled: boolean ): void;

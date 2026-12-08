@@ -16,7 +16,7 @@ journal's own state clears, as it always has.
 
 ===========================================================================
 */
-import type { Resource } from "./internal/presentation-contract";
+import type { Resource } from "./internal/catalogue-rows";
 
 /*
 ================

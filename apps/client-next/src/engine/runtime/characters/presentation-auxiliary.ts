@@ -48,13 +48,8 @@ import {
 } from "@/engine/foundation/animation/animation-emission";
 import type { ModelParticle } from "@/engine/foundation/animation/model-particles";
 import { modelAmbientParticles } from "@/engine/foundation/animation/model-emission";
-import type {
-	Resource,
-	LinkedRide,
-	Auxiliary,
-	SecondaryModel,
-	ItemPresentation
-} from "./internal/presentation-contract";
+import type { ItemPresentation, LinkedRide, Resource, SecondaryModel } from "./internal/catalogue-rows";
+import type { Auxiliary } from "./internal/character-state";
 import { compoundPart } from "@/engine/foundation/rendering/compound-part";
 import { STALL_TITLE_MODE } from "@/engine/foundation/gameplay/interaction-approach";
 import { effectProgramModel } from "@/engine/foundation/assets/effect-programs";

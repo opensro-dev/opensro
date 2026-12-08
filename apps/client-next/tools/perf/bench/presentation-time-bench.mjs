@@ -81,7 +81,13 @@ parseArgs
 ================
 */
 export function parseArgs( argv ) {
-	const options = { warmup: DEFAULT_WARMUP_FRAMES, frames: DEFAULT_FRAMES, seed: DEFAULT_SEED, out: "", scenarios: [] };
+	const options = {
+		warmup: DEFAULT_WARMUP_FRAMES,
+		frames: DEFAULT_FRAMES,
+		seed: DEFAULT_SEED,
+		out: "",
+		scenarios: []
+	};
 	for ( let i = 0; i < argv.length; i++ ) {
 		if ( argv[i] === "--warmup" ) options.warmup = Number( argv[++i] );
 		else if ( argv[i] === "--frames" ) options.frames = Number( argv[++i] );

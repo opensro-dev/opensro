@@ -17,7 +17,10 @@ state and runs a prepared frame in a visible order:
 	batch-plan         admission under the render budget
 	character-batches  batch storage and its lifetime
 	character-rows     rows, instance matrices and palettes
-	character-draws    one draw per primitive, and submission order
+	character-draws    each planned batch's draws: its key, rows and primitives
+	mesh-draws         mesh and cloth primitives' draws
+	particle-draws     particle primitives' draws
+	group-order        the batches' submission order
 
 prepare: publish the frame's actors, retire what residency no longer
 keeps, step material clocks, build the hierarchy, test held emitters,

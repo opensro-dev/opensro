@@ -248,41 +248,32 @@ export function createActorSnapshots() {
 	(lineSampleTime, lineWeight) from the lines its last copy retained -
 	Unreal's update-rate optimization advancing a montage instance
 	between ticks. An invalid derived value holds the row's last valid
-	one (#2407), as a copy holds. True when a value moved.
+	one (#2407), as a copy holds. A move along the line is not a change
+	(frameChanges): the GPU skeleton pass evaluates the same line, and
+	every CPU reader of a row's time reads it each frame.
 	================
 	*/
-	function advanceClean( row: Actor, slot: CharacterSlot, seconds: number ): boolean {
-		let moved = false;
+	function advanceClean( row: Actor, slot: CharacterSlot, seconds: number ): void {
 		const line = slot.clock?.clock;
 		if ( line ) {
 			const time = lineSampleTime( line, seconds );
 			if ( !validClock( time ) ) noteHeldTime( slot.actor, "time", "time", time, row.time );
-			else if ( time !== row.time ) {
-				row.time = time;
-				moved = true;
-			}
+			else row.time = time;
 		}
 		const layers = row.layers as Mutable<CharacterLayer>[] | undefined;
-		if ( !layers ) return moved;
+		if ( !layers ) return;
 		for ( let i = 0; i < layers.length; i++ ) {
 			const owned = layers[i]!, layerLine = owned.clock;
 			if ( !layerLine ) continue;
 			const time = lineSampleTime( layerLine, seconds );
 			if ( !validClock( time ) ) {
 				noteHeldTime( slot.actor, `layer${i}time`, `layers[${i}].time`, time, owned.time );
-			} else if ( time !== owned.time ) {
-				owned.time = time;
-				moved = true;
-			}
+			} else owned.time = time;
 			const weight = lineWeight( layerLine, seconds );
 			if ( !validWeight( weight ) ) {
 				noteHeldTime( slot.actor, `layer${i}weight`, `layers[${i}].weight`, weight, owned.weight );
-			} else if ( weight !== owned.weight ) {
-				owned.weight = weight;
-				moved = true;
-			}
+			} else owned.weight = weight;
 		}
-		return moved;
 	}
 	/*
 	================
@@ -663,15 +654,13 @@ export function createActorSnapshots() {
 				ingestFreed.push( gid );
 			}
 			// A clean lined slot's values still move: they are derived from
-			// its retained lines (advanceClean), never copied.
+			// its retained lines (advanceClean), never copied, and the move
+			// is not a change (frameChanges).
 			for ( let o = 0; o < order.length; o++ ) {
 				const slot = slots[order[o]!];
 				if ( !slot || slot.changed !== 0 ) continue;
 				const row = index.get( slot.gid );
-				if ( !row ) continue;
-				if ( advanceClean( row, slot, publication.seconds ) ) {
-					ingestChanges.set( slot.gid, SLOT_CLOCK );
-				}
+				if ( row ) advanceClean( row, slot, publication.seconds );
 			}
 			for ( let d = 0; d < dirty.length; d++ ) {
 				const at = dirty[d]!, slot = slots[at]!, actor = slot.actor;
@@ -743,7 +732,9 @@ export function createActorSnapshots() {
 		made (the frame fence: the next ingest rebuilds both): SLOT_* bits
 		by gid for every row born, rewritten or clock-copied, and the gids
 		that left. Consumers act on change from here; rows are never
-		compared to learn it.
+		compared to learn it. A clean row advancing along its line
+		(advanceClean) is not in it: a consumer that reads time reads it
+		every frame.
 		================
 		*/
 		frameChanges: (): ReadonlyMap<number, number> => ingestChanges,

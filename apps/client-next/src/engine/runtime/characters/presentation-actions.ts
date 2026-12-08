@@ -17,7 +17,7 @@ import {
 	reconcileActionInstallations,
 	type ActionSchedule
 } from "@/engine/foundation/animation/action-schedule";
-import { advanceGroundVisual, type GroundVisualClock } from "@/engine/foundation/animation/ground-visual";
+import { advanceGroundVisual } from "@/engine/foundation/animation/ground-visual";
 import { weaponSoundLabel, type CharacterSoundContext } from "@/engine/foundation/animation/sound-selectors";
 import { weaponAnimationSet, type AnimationMetadata } from "@/engine/foundation/animation/animation-metadata";
 import { skillMotionResolveAnimation } from "@/engine/foundation/animation/skill-motion-resolve";
@@ -28,7 +28,9 @@ import type { EntityState } from "@/engine/contracts/world";
 import type { GameplayState, Pose, CastState } from "@/engine/contracts/gameplay";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
 import { worldAudioPosition } from "@/engine/foundation/world/world-space";
-import type { Resource, PresentationOutput } from "./internal/presentation-contract";
+import type { Resource } from "./internal/catalogue-rows";
+import type { GroundClock } from "./internal/character-state";
+import type { PresentationOutput } from "./internal/presentation-contract";
 import { recordDegradation } from "@/engine/foundation/session/degradation-record";
 
 const MS_PER_SECOND = 1000;
@@ -65,7 +67,7 @@ interface PresentationActionFrame {
 	readonly structures: readonly EntityState[];
 	readonly adoptingTokens: ReadonlySet<number | undefined>;
 	readonly vitalsByGid: ReadonlyMap<number, GameplayState["vitals"][number]>;
-	readonly groundClocks: Map<number, GroundVisualClock & { duration: number; modifierId: number; }>;
+	readonly groundClocks: Map<number, GroundClock>;
 	readonly combatStanceEnds: Map<number, number>;
 	readonly resourceFor: ( entity: EntityState ) => Resource | undefined;
 	readonly appearanceRef: ( entity: EntityState ) => number;

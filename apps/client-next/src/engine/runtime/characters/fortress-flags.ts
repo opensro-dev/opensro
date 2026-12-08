@@ -28,7 +28,7 @@ import {
 } from "@/engine/foundation/gameplay/fortress-flags";
 import { guildCrestUrl } from "@/engine/foundation/ui/guild-crest";
 import { samePlaneAdjacent } from "@/engine/foundation/world/world-space";
-import type { FortressFlagModel } from "./internal/presentation-contract";
+import type { FortressFlagModel } from "./internal/catalogue-rows";
 
 /*
 ================

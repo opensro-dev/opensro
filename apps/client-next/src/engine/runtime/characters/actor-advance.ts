@@ -31,11 +31,9 @@ import type {
 	ActorFrame,
 	ActorOwner,
 	ActorPass,
-	KeptRecord,
-	MotionDecision,
-	RecordStamp,
-	StampScratch
+	MotionDecision
 } from "./internal/presentation-contract";
+import type { KeptRecord, RecordStamp, StampScratch } from "./internal/presentation-retention";
 import { worldAudioPosition } from "@/engine/foundation/world/world-space";
 import { flightSoundDefinition } from "@/engine/foundation/animation/wing-flight";
 

@@ -157,7 +157,9 @@ async function report( file, top, callersOf, maps ) {
 		const file = script ? script.split( /[\\/]/ ).slice( -2 ).join( "/" ).replace( /\?.*$/, "" ) : "";
 		const key = found?.file ?
 			`${found.name} ${found.file}:${found.line}` :
-			file ? `${name} ${file}:${line}` : name;
+			file ?
+			`${name} ${file}:${line}` :
+			name;
 		names.set( index, key );
 		return key;
 	};

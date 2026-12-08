@@ -267,7 +267,7 @@ test("actor-motion drops outgoing live-body locomotion and active installations 
 	*/
 	function presentFrame(
 		/** @type {import("../../src/engine/contracts/world.ts").EntityState} */ entity,
-		/** @type {import("../../src/engine/runtime/characters/internal/presentation-contract.ts").Resource} */ resource,
+		/** @type {import("../../src/engine/runtime/characters/internal/catalogue-rows.ts").Resource} */ resource,
 		/** @type {number} */ seconds,
 		/** @type {ReadonlyMap<number, { token: string; at: number; damage: number; critical: boolean; downAt?: number }>} */ hitByActor =
 			new Map()

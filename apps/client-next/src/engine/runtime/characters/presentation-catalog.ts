@@ -39,13 +39,13 @@ import type {
 	ClipFacts,
 	DeathModel,
 	DropModel,
+	FortressFlagModel,
 	ItemPresentation,
 	LinkedRide,
 	Resource,
-	FortressFlagModel,
 	SecondaryModel,
 	SoundRule
-} from "./internal/presentation-contract";
+} from "./internal/catalogue-rows";
 import { effectProgramModel } from "@/engine/foundation/assets/effect-programs";
 import { decodeFortressFlagPlacements } from "@/engine/foundation/gameplay/fortress-flags";
 

@@ -22,7 +22,7 @@ import type {
 	MotionStamp,
 	PresentationDue,
 	RecordStamp
-} from "./internal/presentation-contract";
+} from "./internal/presentation-retention";
 import type { EntityState } from "@/engine/contracts/world";
 import { ENTITY_MOTION_FIELDS, ENTITY_POSE_FIELDS, sameFieldsExcept } from "@/engine/foundation/world/record-identity";
 // The entity field groups (record-identity.ts) as sets: sameFieldsExcept

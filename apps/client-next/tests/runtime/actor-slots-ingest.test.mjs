@@ -159,7 +159,10 @@ test("a clean lined slot holds, clamps and fades on its lines", () => {
 	assert.equal( rows[0].time, 1 );
 	assert.equal( rows[0].layers[0].time, 1 );
 	assert.equal( rows[0].layers[0].weight, .5 );
-	assert.equal( owner.frameChanges().get( 7 ), SLOT_CLOCK, "a derived move records as a clock change" );
+	// A move along the published line is not a change: every reader of a
+	// row's time reads it each frame, and the GPU skeleton pass evaluates the
+	// same line. frameChanges names only what the producer changed.
+	assert.equal( owner.frameChanges().size, 0, "a derived move records no change" );
 	assert.equal( owner.stats().copies, 1, "the advance is not a copy" );
 	// Past both ends: times clamp at their ends, the weight at one.
 	owner.updateSlots( slotsPublication( slots, 15, [], [ 0 ] ) );

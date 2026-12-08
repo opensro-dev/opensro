@@ -28,7 +28,8 @@ import type { EffectTrigger, EffectImpactEvent, HawkImpact, ImpactFeedback } fro
 import type { Renderer } from "@/engine/contracts/runtime";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
 import type { FrameClocks } from "@/engine/foundation/animation/actor-clock";
-import type { Resource, PresentationOutput } from "./internal/presentation-contract";
+import type { Resource } from "./internal/catalogue-rows";
+import type { PresentationOutput } from "./internal/presentation-contract";
 import { isKnockback, KNOCKBACK_IMPACT } from "@/engine/foundation/gameplay/cast-knockback";
 import { SYSTEM_KNOCKBACK } from "@/engine/contracts/orb";
 

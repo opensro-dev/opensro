@@ -23,7 +23,6 @@ import { createModelEmission } from "@/engine/foundation/animation/model-emissio
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
 import { clocked, createRepublisher, type FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import { createStructureVisuals } from "./structure-visuals";
-import type { GroundVisualClock } from "@/engine/foundation/animation/ground-visual";
 import { createSceneryEmission } from "@/engine/foundation/animation/scenery-emission";
 import { createReferenceAppearances } from "@/engine/foundation/animation/reference-appearance";
 import { createDamageFeedback } from "./damage-feedback";
@@ -77,11 +76,12 @@ import {
 import type {
 	Auxiliary,
 	CharacterPresentationState,
-	PresentationDue,
+	GroundClock,
 	PresentationAppearance,
-	PresentationDisappear,
-	PresentationOutput
-} from "./internal/presentation-contract";
+	PresentationDisappear
+} from "./internal/character-state";
+import type { PresentationOutput } from "./internal/presentation-contract";
+import type { PresentationDue } from "./internal/presentation-retention";
 /*
 ================
 CharacterFrameProbe
@@ -234,7 +234,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	let animationDelta = createModifierDelta();
 	const footprints = createFootprints( renderer, soundSurface );
 	const sunDropMarkers = createSunDropMarkers( renderer );
-	const groundClocks = new Map<number, GroundVisualClock & { duration: number; modifierId: number; }>();
+	const groundClocks = new Map<number, GroundClock>();
 	const referenceAppearances = createReferenceAppearances( () => random.range( 0, 32768 ) );
 	const presentationState = createPresentationState();
 	const presentationEvents = createPresentationEvents();

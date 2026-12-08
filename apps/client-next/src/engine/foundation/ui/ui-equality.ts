@@ -63,6 +63,72 @@ export function sameUiQuads( a: readonly UiQuad[], b: readonly UiQuad[] ): boole
 }
 /*
 ================
+freezeUiValue
+
+Freezes value and everything it holds. A frozen value is taken as frozen
+throughout (a text run is frozen whole when made, text-run.ts), so a
+retained command costs nothing here.
+================
+*/
+function freezeUiValue( value: unknown ): void {
+	if ( typeof value !== "object" || value === null || Object.isFrozen( value ) ) return;
+	Object.freeze( value );
+	for ( const key in value ) freezeUiValue( (value as Record<string, unknown>)[key] );
+}
+/*
+================
+frozenUiValue
+
+Whether value and everything it holds is frozen: it can never change
+again, so renderer admission may keep its copy by the object (ui.ts).
+================
+*/
+function frozenUiValue( value: unknown ): boolean {
+	if ( typeof value !== "object" || value === null ) return true;
+	if ( !Object.isFrozen( value ) ) return false;
+	for ( const key in value ) {
+		if ( !frozenUiValue( (value as Record<string, unknown>)[key] ) ) return false;
+	}
+	return true;
+}
+/*
+================
+frozenUiQuad
+
+Whether a published command is immutable: frozen with every field it
+holds. Its text run is admission's own check (validTextRun requires a
+deeply frozen run), so it is not walked glyph by glyph here.
+================
+*/
+export function frozenUiQuad( quad: UiQuad ): boolean {
+	if ( !Object.isFrozen( quad ) ) return false;
+	for ( const key in quad ) {
+		if ( key !== "run" && !frozenUiValue( (quad as unknown as Record<string, unknown>)[key] ) ) return false;
+	}
+	return true;
+}
+/*
+================
+retainUiQuads
+
+Puts last's command back into next wherever the two are equal by value,
+index by index as the device packs them, and freezes every other one:
+each published command is immutable and keeps its identity while it is
+unchanged. This is the scene's one value comparison: renderer admission
+(ui.ts copyUiProduct) keeps an immutable command's copy by the object,
+and the device's packed records (device/ui.ts) skip it by identity,
+where admission used to compare every command again.
+================
+*/
+export function retainUiQuads( last: readonly UiQuad[] | undefined, next: UiQuad[] ): void {
+	for ( let i = 0; i < next.length; i++ ) {
+		const kept = last?.[i];
+		if ( kept && sameUiQuad( kept, next[i]! ) ) next[i] = kept;
+		else freezeUiValue( next[i] );
+	}
+}
+/*
+================
 sameUiQuad
 ================
 */

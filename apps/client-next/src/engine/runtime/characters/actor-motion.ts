@@ -36,12 +36,9 @@ import type {
 	ActorFrame,
 	ActorOwner,
 	ActorPass,
-	KeptRecord,
-	MotionDecision,
-	MotionRetained,
-	MotionStamp,
-	StampScratch
+	MotionDecision
 } from "./internal/presentation-contract";
+import type { KeptRecord, MotionRetained, MotionStamp, StampScratch } from "./internal/presentation-retention";
 import { createActorAdvance } from "./actor-advance";
 import { STALL_TITLE_MODE } from "@/engine/foundation/gameplay/interaction-approach";
 import { jobWarStrideRate } from "@/engine/foundation/gameplay/jobwar";

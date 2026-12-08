@@ -38,7 +38,7 @@ export const DETAILED_LINE_INFO = "--js-flags=--detailed-line-info";
 // The client's own stores, read at boot: the video options
 // (video-options.ts) and the Experimental rows (experimental-options.ts
 // EXPERIMENTAL_STORAGE_KEY).
-const VIDEO_OPTIONS_KEY = "sro:v1150:video-options:1";
+export const VIDEO_OPTIONS_KEY = "sro:v1150:video-options:1";
 const EXPERIMENTAL_KEY = "sro:v1150:experimental-options:4";
 // A video options record's shadow detail slot.
 const SHADOW_DETAIL_SLOT = 1;
@@ -57,7 +57,7 @@ The video options a run boots with: the caller's, else the defaults at
 frameLimit with every record's shadow detail at shadowDetail.
 ================
 */
-function benchVideoOptions( { videoOptions, frameLimit, shadowDetail } ) {
+export function benchVideoOptions( { videoOptions, frameLimit, shadowDetail } ) {
 	if ( videoOptions ) return videoOptions;
 	const defaults = defaultVideoOptions();
 	const shadowed = row => row.map( ( value, slot ) => slot === SHADOW_DETAIL_SLOT ? shadowDetail : value );

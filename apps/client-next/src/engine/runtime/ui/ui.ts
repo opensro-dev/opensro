@@ -840,7 +840,7 @@ import { effectivePartyOptions } from "@/engine/foundation/ui/party-options";
 import { monsterPartyNameplate } from "@/engine/foundation/ui/monster-nameplate";
 import { skillTooltip } from "@/engine/foundation/ui/skill-tooltip";
 import { tooltipColor, type TooltipRow } from "@/engine/foundation/ui/tooltip-rows";
-import { uiPublication } from "@/engine/foundation/ui/ui-equality";
+import { retainUiQuads, uiPublication } from "@/engine/foundation/ui/ui-equality";
 import { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import { buffBoard } from "@/engine/foundation/ui/buff-board";
 import { entityCrestFiles, guildCrestUrl } from "@/engine/foundation/ui/guild-crest";
@@ -33813,6 +33813,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			probe?.detailBegin( "ui-compare" );
 			// Semantics are returned only when they change (uiPublication): a
 			// walker's minimap dot republishes quads alone.
+			// Unchanged commands keep last publication's objects (retainUiQuads):
+			// the comparison below and renderer admission then meet them by identity.
+			retainUiQuads( lastProduct?.quads, quads );
 			const product = { width: w, height: h, damageText: worldVisible, quads, semantics };
 			const publication = uiPublication( lastProduct, product );
 			probe?.detailEnd( "ui-compare" );
