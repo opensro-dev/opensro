@@ -345,3 +345,19 @@ test("a socket closed before it opened reports that it was never open", t => {
 	assert.match( failures[0].reason.detail, /no frame received, never opened/ );
 	network.dispose();
 });
+
+test("a socket that never opened names the address it dialed, without its query", t => {
+	const sockets = socketHarness( t );
+	/** @type {{ error: string, reason: any }[]} */
+	const failures = [];
+	const network = createNetwork( ( error, _frame, reason ) => failures.push( { error, reason } ) );
+	network.connect( "ws://127.0.0.1:4182/shards/global-official/transport?ticket=secret", "ticket" );
+	sockets[0].onerror();
+	sockets[0].onclose( { code: 1006, reason: "", wasClean: false } );
+	assert.match(
+		failures[0].reason.detail,
+		/never opened, online, to ws:\/\/127\.0\.0\.1:4182\/shards\/global-official\/transport$/
+	);
+	assert.doesNotMatch( failures[0].reason.detail, /secret/ );
+	network.dispose();
+});
