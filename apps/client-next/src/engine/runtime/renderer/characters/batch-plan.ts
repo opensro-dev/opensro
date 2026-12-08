@@ -37,9 +37,6 @@ export const BATCH_IDLE_SECONDS = 2, BATCH_IDLE_PREPARES = 1024;
 // Glow and animated materials take the row path only at or below this
 // crowd fraction.
 const GLOW_CROWD_FRACTION = .5;
-// The two spellings a batch signature can start with (batchSignature in
-// character-batches.ts): testing or writing one allocates nothing.
-const PREVIEW_PREFIX_TRUE = "true:", PREVIEW_PREFIX_FALSE = "false:";
 
 type Plan = ModelResource["plan"];
 type Cost = { key: string | undefined; bytes: number; };
@@ -101,11 +98,11 @@ function knownMesh( list: readonly (readonly unknown[])[] | undefined, arrays: r
 ================
 samePreview
 
-Whether batch was signed for the frame's preview flag.
+Whether batch was admitted for the frame's preview flag.
 ================
 */
 function samePreview( frame: PrepareFrame, batch: CharacterBatch ): boolean {
-	return batch.signature.startsWith( frame.preview ? PREVIEW_PREFIX_TRUE : PREVIEW_PREFIX_FALSE );
+	return batch.preview === frame.preview;
 }
 
 /*
@@ -650,8 +647,8 @@ export function createBatchPlan( ports: PlanPorts ) {
 		if ( !Number.isFinite( batch.idleSince ) || frame.seconds < batch.idleSince ) {
 			batch.idleSince = frame.seconds;
 			batch.idlePrepares = 0;
-			batch.signature = frame.preview ? PREVIEW_PREFIX_TRUE : PREVIEW_PREFIX_FALSE;
-			batch.gids = [];
+			batch.preview = frame.preview;
+			batch.gids.length = 0;
 			batch.poseKey = undefined;
 		}
 		batch.idlePrepares++;

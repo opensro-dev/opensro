@@ -33,33 +33,40 @@ const APPEARANCE_FLOATS = 8;
 
 /*
 ================
-batchSignature
+sameGids
 
-The preview flag and the gids a batch draws, in row order.
+Whether a batch's retained row gids are rows' gids, in order: the
+membership test admitBatch runs in place of the signature string the
+two used to be encoded as.
 ================
 */
-function batchSignature( preview: boolean, rows: readonly CharacterActor[] ): string {
-	return String( preview ) + ":" + rows.map( row => row.gid ).join( "," );
+function sameGids( gids: readonly number[], rows: readonly CharacterActor[] ): boolean {
+	if ( gids.length !== rows.length ) return false;
+	for ( let i = 0; i < rows.length; i++ ) {
+		if ( gids[i] !== rows[i]!.gid ) return false;
+	}
+	return true;
 }
 
 /*
 ================
 newBatch
 
-A batch's storage for capacity rows of resource, signed for rows.
+A batch's storage for capacity rows of resource, admitted under
+preview for rows.
 ================
 */
 function newBatch(
 	resource: ModelResource,
 	rows: readonly CharacterActor[],
-	signature: string,
+	preview: boolean,
 	capacity: number
 ): CharacterBatch {
 	const { model, plan } = resource;
 	const streams = plan.sharedPalette ? createPaletteStreams( model, capacity ) : undefined;
 	const instances = new Float32Array( capacity * MATRIX_FLOATS );
 	return {
-		signature,
+		preview,
 		capacity,
 		gids: rows.map( row => row.gid ),
 		draws: [],
@@ -105,6 +112,14 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 	// under budget pressure, as in a hidden tab, which draws nothing).
 	// The next full pass releases them through the geometry commands.
 	let retiredDraws: GeometryDraw[] = [];
+	// admitBatch's result, refilled per call: groupFrame (its only
+	// caller) reads it before the next admission, so one record serves
+	// every batch of every frame instead of a fresh one per batch.
+	const admitScratch: { batch: CharacterBatch; capacity: number; countChanged: boolean; } = {
+		batch: undefined as unknown as CharacterBatch,
+		capacity: 0,
+		countChanged: false
+	};
 
 	/*
 	================
@@ -240,13 +255,13 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 			kept: boolean
 		) {
 			const probe = hooks.probe();
-			const signature = batchSignature( frame.preview, rows );
 			const capacity = resource.plan.capacity( rows.length );
 			let batch = batches.get( id );
-			const membershipChanged = batch?.signature !== signature;
+			const membershipChanged = !!batch &&
+				(batch.preview !== frame.preview || !sameGids( batch.gids, rows ));
 			if ( !batch || !kept ) {
 				if ( batch ) releaseDraws( frame.geometry, batch.draws );
-				batch = newBatch( resource, rows, signature, capacity );
+				batch = newBatch( resource, rows, frame.preview, capacity );
 				batches.set( id, batch );
 				probe?.characterCount( "batch-creations" );
 			}
@@ -254,12 +269,16 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 			batch.idleSince = NaN;
 			const countChanged = batch.gids.length !== rows.length;
 			if ( membershipChanged ) {
-				batch.signature = signature;
-				batch.gids = rows.map( row => row.gid );
+				batch.preview = frame.preview;
+				batch.gids.length = rows.length;
+				for ( let i = 0; i < rows.length; i++ ) batch.gids[i] = rows[i]!.gid;
 				batch.poseKey = undefined;
 			}
 			// A kept batch may hold a band more than the rows plan (keptBatch).
-			return { batch, capacity: batch.capacity, countChanged };
+			admitScratch.batch = batch;
+			admitScratch.capacity = batch.capacity;
+			admitScratch.countChanged = countChanged;
+			return admitScratch;
 		},
 		/*
 		================

@@ -97,9 +97,13 @@ One batch's storage and draws, kept across frames while its rows fit.
 ================
 */
 export type CharacterBatch = {
-	signature: string;
+	// The preview flag the batch's rows were admitted under; membership
+	// is the retained gid list below, compared in place (admitBatch).
+	// GPUScene decides from its retained per-index state arrays the
+	// same way, never from a per-frame encoding of them.
+	preview: boolean;
 	capacity: number;
-	gids: readonly number[];
+	gids: number[];
 	draws: GeometryDraw[];
 	instances: Float32Array;
 	// instances' first rows * 16 words, the view the draws take: rebuilt
