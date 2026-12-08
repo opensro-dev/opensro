@@ -83,7 +83,47 @@ starts only while another slot stays free for them (openSlots).
 ================
 */
 const CHARACTER_LOAD_SLOTS = 3;
+// A frame set's stamp book is pruned of paths no frame named once it holds
+// this many (a long session walks past every model of the catalog).
+const FRAME_SET_PRUNE = 4096;
 
+/*
+================
+createFrameSet
+
+A set of paths that is emptied every frame without allocating: membership
+is a stamp per path in a persistent book, and the members in insertion
+order (as a Set iterates) are a persistent array refilled each frame. A
+new Set per frame, or Set.clear (V8 allocates a fresh table), cost the
+frame its tables (#6049).
+================
+*/
+type FrameSet = ReturnType<typeof createFrameSet>;
+
+function createFrameSet() {
+	const stamps = new Map<string, number>(), members: string[] = [];
+	let stamp = 0;
+	return {
+		members: members as readonly string[],
+		get size() {
+			return members.length;
+		},
+		has( path: string ) {
+			return stamps.get( path ) === stamp;
+		},
+		add( path: string ) {
+			if ( stamps.get( path ) === stamp ) return;
+			stamps.set( path, stamp );
+			members.push( path );
+		},
+		clear() {
+			stamp++;
+			members.length = 0;
+			if ( stamps.size < FRAME_SET_PRUNE ) return;
+			for ( const path of stamps.keys() ) if ( stamps.get( path ) !== stamp ) stamps.delete( path );
+		}
+	};
+}
 /*
 ================
 createCharacterResources
@@ -108,7 +148,7 @@ export function createCharacterResources(
 	// The frame's admission intent. begin starts each frame with new sets
 	// instead of clearing these: a long-lived set's next table is allocated
 	// in the old generation, where only a full collection frees it.
-	let wanted = new Set<string>(), planned = new Set<string>();
+	const wanted = createFrameSet(), planned = createFrameSet();
 	// The local player's worn sources for this frame (prioritize). A free
 	// load slot serves them before any other cold source starts: a newly
 	// equipped part must not wait behind unrelated actors.
@@ -122,14 +162,14 @@ export function createCharacterResources(
 	// reservation: an unstarted load must never be charged for residency a
 	// resident actor still needs. Reservations are headroom, never a charge, so
 	// speculation cannot displace an actor that is already decoded. This
-	// frame's reservations, by path; a new set each frame (begin).
-	let reservations = new Set<string>();
+	// frame's reservations, by path; emptied each frame (begin).
+	const reservations = createFrameSet();
 	// The model set retainWanted last handed the renderer (undefined before
 	// the first), and the scratch it builds the next in. This owner is the
 	// only caller of retainCharacterModels, which reads its list as a set
 	// and holds the last one until dispose: an equal set is not handed
 	// again.
-	let handed: Set<string> | undefined, handing = new Set<string>();
+	let handed: FrameSet | undefined, handing = createFrameSet();
 
 	/*
 	================
@@ -145,7 +185,7 @@ export function createCharacterResources(
 	function openSlots( own?: string ): number {
 		if ( disposed ) return 0;
 		let waiting = 0;
-		for ( const path of reservations ) if ( path !== own && !jobs.has( path ) ) waiting++;
+		for ( const path of reservations.members ) if ( path !== own && !jobs.has( path ) ) waiting++;
 		const busy = jobs.size + waiting;
 		return Math.max(
 			0,
@@ -510,10 +550,10 @@ export function createCharacterResources(
 		*/
 		begin( seconds: number ) {
 			now = seconds;
-			wanted = new Set();
-			planned = new Set();
+			wanted.clear();
+			planned.clear();
 			plannedBytes = 0;
-			reservations = new Set();
+			reservations.clear();
 		},
 
 		/*
@@ -679,7 +719,7 @@ export function createCharacterResources(
 				}
 			}
 			if ( count + inactive > CHARACTER_MODELS || bytes + inactiveBytes > CHARACTER_RESIDENT_BYTES ) {
-				const keep = new Set( planned );
+				const keep = new Set( planned.members );
 				const recentFirst = [ ...loaded.keys() ].sort( ( a, b ) => loaded.get( b )! - loaded.get( a )! );
 				for ( const path of recentFirst ) {
 					if ( !keep.has( path ) ) {
@@ -705,19 +745,19 @@ export function createCharacterResources(
 				}
 			}
 			handing.clear();
-			for ( const path of wanted ) handing.add( path );
+			for ( const path of wanted.members ) handing.add( path );
 			for ( const path of loaded.keys() ) handing.add( path );
 			for ( const path of assemblies ) handing.add( path );
 			let same = handed?.size === handing.size;
-			for ( const path of handing ) {
+			for ( const path of handing.members ) {
 				if ( !same ) break;
 				same = handed!.has( path );
 			}
 			if ( !same ) {
-				renderer.retainCharacterModels( [ ...handing ] );
+				renderer.retainCharacterModels( [ ...handing.members ] );
 				const previous = handed;
 				handed = handing;
-				handing = previous ?? new Set();
+				handing = previous ?? createFrameSet();
 			}
 		},
 
@@ -802,10 +842,10 @@ export function createCharacterResources(
 			costs.clear();
 			planned.clear();
 			plannedBytes = 0;
-			reservations = new Set();
+			reservations.clear();
 			priority.clear();
 			renderer.retainCharacterModels( [] );
-			handed = new Set();
+			handed = createFrameSet();
 		},
 
 		/*
@@ -828,7 +868,7 @@ export function createCharacterResources(
 			costs.clear();
 			planned.clear();
 			plannedBytes = 0;
-			reservations = new Set();
+			reservations.clear();
 			priority.clear();
 		},
 		prioritize

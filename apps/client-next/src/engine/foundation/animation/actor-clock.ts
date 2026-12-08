@@ -192,26 +192,29 @@ export function clocked( actor: CharacterActor, clocks: ActorClocks | undefined 
 ================
 createTimeEntries
 
-A presenter's persistent time-only clock entries, one per actor it
-republishes: entry writes the frame's time into the actor's own entry and
-returns it, so a kept actor republished every frame allocates nothing.
-Safe because every reader takes an entry within its frame: the renderer
-copies the time at publication, and the last frame's table is only ever
-carried forward unchanged (carryClock, presentation-view keepShown). The
-book is the presenter's own (a WeakMap: an actor no longer published
-takes its entry with it), never module state.
+A presenter's persistent time-only clock entries, two per actor it
+republishes, written in turn: entry writes the frame's time into the one
+the actor's last publication did not use and returns it, so a kept actor
+republished every frame allocates nothing, while the entry in the most
+recent table that holds the actor stays as published (last frame's table
+is read during the next step: carried forward by presentation-view
+keepShown, queried by socket rows). The book is the presenter's own (a
+WeakMap: an actor no longer published takes its entries with it), never
+module state.
 ================
 */
 export function createTimeEntries() {
-	const entries = new WeakMap<CharacterActor, { time: number; }>();
+	const entries = new WeakMap<CharacterActor, { pair: [{ time: number; }, { time: number; }]; last: number; }>();
 	return ( actor: CharacterActor, time: number ): ActorClock => {
-		let entry = entries.get( actor );
-		if ( entry ) {
-			entry.time = time;
-			return entry;
+		let row = entries.get( actor );
+		if ( !row ) {
+			row = { pair: [ { time }, { time } ], last: 0 };
+			entries.set( actor, row );
+			return row.pair[0];
 		}
-		entry = { time };
-		entries.set( actor, entry );
+		row.last ^= 1;
+		const entry = row.pair[row.last]!;
+		entry.time = time;
 		return entry;
 	};
 }
