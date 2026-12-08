@@ -190,15 +190,18 @@ One planned batch while its draws are built: its rows, model and storage.
 ================
 */
 export interface GroupFrame {
+	// One retained record per batch (character-draws.ts groupFrame),
+	// rewritten whole each frame the batch is prepared: the fields are
+	// the frame's, the record is the batch's.
 	readonly id: string;
-	readonly rows: CharacterActor[];
-	readonly resource: ModelResource;
-	readonly model: CharacterModel;
-	readonly plan: ModelResource["plan"];
-	readonly fading: boolean;
-	readonly modifierClocks: ReturnType<MaterialClocks["get"]> | undefined;
-	readonly batch: CharacterBatch;
-	readonly capacity: number;
+	rows: CharacterActor[];
+	resource: ModelResource;
+	model: CharacterModel;
+	plan: ModelResource["plan"];
+	fading: boolean;
+	modifierClocks: ReturnType<MaterialClocks["get"]> | undefined;
+	batch: CharacterBatch;
+	capacity: number;
 	instancesChanged: boolean;
 	// The rows' actor slots when the cull pass places them from the actor
 	// table (mapSlots); undefined when the batch is not GPU-culled.
@@ -222,7 +225,7 @@ Per-row instance streams one primitive's draw consumes.
 ================
 */
 export interface PrimitiveRows {
-	readonly instances: Float32Array;
-	readonly appearance: Float32Array | undefined;
-	readonly pointLights: Float32Array | undefined;
+	instances: Float32Array;
+	appearance: Float32Array | undefined;
+	pointLights: Float32Array | undefined;
 }

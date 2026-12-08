@@ -109,6 +109,18 @@ export function createCharacterDraws( ports: DrawPorts ) {
 	let boneUploadBytes = 0;
 	// The frame's prepared groups (prepared).
 	const prepared: GroupFrame[] = [];
+	// Each batch's group record, retained across frames and rewritten
+	// whole by groupFrame (GPUScene keeps a primitive's render state
+	// the same way: persistent, updated in place). beginFrame drops a
+	// record whose batch left or was replaced.
+	const groupFrames = new Map<string, GroupFrame>();
+	// One primitive's stream record, refilled per draw: drawCloth and
+	// drawSkinned read it before the next primitive is built.
+	const primitiveStreams: PrimitiveRows = {
+		instances: new Float32Array( 0 ),
+		appearance: undefined,
+		pointLights: undefined
+	};
 
 	/*
 	================
@@ -579,11 +591,10 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		if ( primitive.ribbon ) return ribbons.drawRibbon( frame, group, p );
 		if ( group.batch.particles[p] ) return drawParticles( frame, group, p );
 		prepareStreams( frame, group );
-		const streams: PrimitiveRows = {
-			appearance: writeAppearance( group.rows, primitive, group.batch.appearances[p] ),
-			instances: batches.drawnInstances( group.batch, group.rows.length ),
-			pointLights: group.pointLights
-		};
+		const streams = primitiveStreams;
+		streams.appearance = writeAppearance( group.rows, primitive, group.batch.appearances[p] );
+		streams.instances = batches.drawnInstances( group.batch, group.rows.length );
+		streams.pointLights = group.pointLights;
 		if ( primitive.cloth ) return drawCloth( frame, group, p, streams );
 		return drawSkinned( frame, group, p, streams );
 	}
@@ -624,24 +635,49 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		const existing = batches.get( id );
 		const kept = !!existing && plan.keptBatch( frame, id, existing, rows );
 		const { batch, capacity, countChanged } = batches.admitBatch( frame, id, rows, resource, kept );
-		return {
-			id,
-			rows,
-			resource,
-			model: resource.model,
-			plan: resource.plan,
-			fading: frame.opacity( rows[0]! ) < 1,
-			modifierClocks: models.materialsClocked() ? materialClocks.get( rows[0]! ) : undefined,
-			batch,
-			capacity,
-			instancesChanged: countChanged,
-			actorSlots: undefined,
-			dirtyFirst: rows.length,
-			dirtyEnd: 0,
-			streamsPrepared: false,
-			opacities: undefined,
-			pointLights: undefined
-		};
+		// The batch's retained record, born with these values and
+		// rewritten with them every frame after: the two lists below
+		// name every field, so a field added to GroupFrame is added
+		// to both.
+		let group = groupFrames.get( id );
+		if ( !group ) {
+			group = {
+				id,
+				rows,
+				resource,
+				model: resource.model,
+				plan: resource.plan,
+				fading: frame.opacity( rows[0]! ) < 1,
+				modifierClocks: models.materialsClocked() ? materialClocks.get( rows[0]! ) : undefined,
+				batch,
+				capacity,
+				instancesChanged: countChanged,
+				actorSlots: undefined,
+				dirtyFirst: rows.length,
+				dirtyEnd: 0,
+				streamsPrepared: false,
+				opacities: undefined,
+				pointLights: undefined
+			};
+			groupFrames.set( id, group );
+			return group;
+		}
+		group.rows = rows;
+		group.resource = resource;
+		group.model = resource.model;
+		group.plan = resource.plan;
+		group.fading = frame.opacity( rows[0]! ) < 1;
+		group.modifierClocks = models.materialsClocked() ? materialClocks.get( rows[0]! ) : undefined;
+		group.batch = batch;
+		group.capacity = capacity;
+		group.instancesChanged = countChanged;
+		group.actorSlots = undefined;
+		group.dirtyFirst = rows.length;
+		group.dirtyEnd = 0;
+		group.streamsPrepared = false;
+		group.opacities = undefined;
+		group.pointLights = undefined;
+		return group;
 	}
 
 	/*
@@ -774,6 +810,9 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		beginFrame() {
 			boneUploadBytes = 0;
 			prepared.length = 0;
+			for ( const [id, group] of groupFrames ) {
+				if ( batches.get( id ) !== group.batch ) groupFrames.delete( id );
+			}
 		},
 		/*
 		================
