@@ -348,7 +348,7 @@ test("Auto Hunt changes target only after the second confirmed DoT", () => {
 	g.dispose();
 });
 
-test("Auto Hunt skips a Warlock splash while a visible secondary recipient has two server effects", () => {
+test("Auto Hunt with a DoT cap skips a Warlock splash even after a visible secondary's effects retire", () => {
 	const splashGid = 3;
 	const burn = 9105;
 	const poison = 9152;
@@ -375,7 +375,7 @@ test("Auto Hunt skips a Warlock splash while a visible secondary recipient has t
 	assert.equal( presses(), 0 );
 	g.receive( { opcode: 0xb6a0, payload: Uint8Array.from( [ 1, ...u32le( 77 ) ] ) }, 120 );
 	g.step( 130, local );
-	assert.equal( presses(), 1, "server retirement reopens splash admission" );
+	assert.equal( presses(), 0, "a different capped recipient can enter the area before release" );
 	g.dispose();
 });
 

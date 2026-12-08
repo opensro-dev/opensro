@@ -20,7 +20,7 @@ open
 Set the option and settle the world before opening the window.
 ================
 */
-function open( t, on, setup = /** @type {(f: any) => void} */ (() => {}), extensions = {} ) {
+function open( t, on, setup = /** @type {(f: any) => void} */ (() => {}), extensions = {}, published = {} ) {
 	const sent = [],
 		f = uiFixture(
 			message => sent.push( message ),
@@ -30,7 +30,8 @@ function open( t, on, setup = /** @type {(f: any) => void} */ (() => {}), extens
 			undefined,
 			undefined,
 			undefined,
-			extensions
+			extensions,
+			published
 		);
 	t.after( () => f.dispose() );
 	f.state.width = 1024;
@@ -398,6 +399,138 @@ test("Auto-Skills reverses immediately after excess wheel ticks at the end", t =
 	scroll( grid, -1 );
 	assert.notEqual( first(), last, "one reverse tick moves off the last row" );
 });
+
+/*
+================
+scrollLayouts
+
+Serve the authored control IDs with synthetic geometry so the real later
+renderer and wheel dispatch run even without the optional v1.696 pack.
+================
+*/
+function scrollLayouts() {
+	const encode = value => new TextEncoder().encode( JSON.stringify( value ) );
+	const layout = ( name, rect, entries ) => {
+		const node = ( key, rect, parent, children ) => ({
+			key,
+			id: Number( key ),
+			rect,
+			parent,
+			children,
+			type: 0,
+			className: "",
+			frame: "",
+			texture: "",
+			text: "",
+			color: 0,
+			flags: 0,
+			rootWord: 0
+		});
+		const root = "1";
+		return encode( {
+			format: "res-ui-layout",
+			version: 1,
+			name,
+			root,
+			controls: [
+				node( root, rect, null, entries.map( ( [key] ) => String( key ) ) ),
+				...entries.map( ( [key, box] ) => node( String( key ), box, root, [] ) )
+			]
+		} );
+	};
+	const cells = ( start, count, x, y ) =>
+		Array.from( { length: count }, ( _, i ) => [
+			start + i,
+			[ x + (i % 8) * 36, y + Math.floor( i / 8 ) * 36, 32, 32 ]
+		] );
+	const shell = [ 3, 4, 5, 6, 7, 11 ].map( ( key, i ) => [ key, [ 20 + i * 70, 32, 60, 24 ] ] );
+	shell.push( [ 95, [ 20, 100, 660, 240 ] ] );
+	const page = [
+		[ 243, [ 10, 0, 60, 24 ] ],
+		[ 244, [ 80, 0, 60, 24 ] ],
+		[ 42, [ 10, 30, 288, 180 ] ],
+		[ 21, [ 298, 30, 16, 180 ] ],
+		[ 49, [ 340, 40, 288, 108 ] ],
+		[ 37, [ 628, 40, 16, 108 ] ],
+		[ 17, [ 340, 170, 32, 32 ] ],
+		[ 18, [ 380, 170, 32, 32 ] ],
+		...cells( 116, 40, 10, 30 ),
+		...cells( 160, 24, 340, 40 )
+	];
+	return {
+		"/assets/data/res-ui-v1696/index.json": encode( { layouts: [ "macro_1", "macro_2" ] } ),
+		"/assets/data/res-ui-v1696/macro_start.json": { absent: true },
+		"/assets/data/res-ui-v1696/macro_1.json": layout( "macro_1", [ 0, 0, 700, 360 ], shell ),
+		"/assets/data/res-ui-v1696/macro_2.json": layout( "macro_2", [ 0, 0, 660, 240 ], page )
+	};
+}
+
+/*
+================
+scrollingMacro
+
+Give both grids exactly one row of overflow, so one tick toggles which
+arrow is clickable. The bound skills do not hide any acquired cells.
+================
+*/
+function scrollingMacro( f ) {
+	const skills = Array.from( { length: 48 }, ( _, i ) => ({
+		id: 30000 + i,
+		group: 30000 + i,
+		name: `Strike ${i}`,
+		targetRequired: true,
+		actionMs: 600,
+		cooldownMs: 0
+	}) );
+	Object.assign( f.state.gameplay, {
+		sroMacro: {
+			...defaultMacroSettings(),
+			available: 7,
+			attack: Array.from( { length: 32 }, ( _, slot ) => ({ slot, skill: 31000 + slot }) )
+		},
+		skills: skills.map( skill => skill.id ),
+		skillIndex: new Map( skills.map( skill => [ skill.id, skill ] ) )
+	} );
+}
+
+for ( const edge of [ -1, 1 ] ) {
+	for ( const [zone, arrow, cell] of [ [ "acquired", "acquired", "add:" ], [ "use", "skill", "remove:attack:" ] ] ) {
+		test(`v1.696 ${zone} wheel covers both arrow caps at the ${edge < 0 ? "bottom left" : "top right"} edge`, t => {
+			const { f, step } = open( t, true, scrollingMacro, {}, scrollLayouts() );
+			const activate = id => f.ui.event( { kind: "activate", id } );
+			const down = `sro-macro:${arrow}-scroll:1`, up = `sro-macro:${arrow}-scroll:-1`;
+			const drag = "window-drag:v1696-macro-options";
+			const first = out => defined( out.controls.find( c => c.id.startsWith( `sro-macro:skill-${cell}` ) ) ).id;
+			const point = ( { rect: [x, y, w, h] } ) => ({ x: x + w / 2, y: y + h / 2 });
+			const wheel = ( at, delta ) => {
+				f.ui.event( { kind: "scroll", ...at, delta } );
+				return step();
+			};
+			activate( "sro-macro-icon" );
+			step( out => out.controls.some( c => c.id === "sro-macro:options:1" ) );
+			activate( "sro-macro:options:1" );
+			const before = step( out => out.controls.some( c => c.id === drag ) );
+			f.ui.event( { kind: "drag", id: drag, dx: edge * 900, dy: -edge * 900 } );
+			const moved = step();
+			assert.notDeepEqual( control( moved, drag ).rect, control( before, drag ).rect );
+			const start = first( moved );
+			const downAt = point( control( moved, down ) );
+			assert.equal( topmostControlAt( moved.controls, downAt.x, downAt.y )?.id, down );
+			const end = wheel( downAt, 1 );
+			const last = first( end );
+			assert.notEqual( last, start, "wheel over the enabled down cap advances one row" );
+			const upAt = point( control( end, up ) );
+			assert.equal( topmostControlAt( end.controls, upAt.x, upAt.y )?.id, up );
+			assert.ok( !end.controls.some( c => c.id === down ) );
+			assert.equal( first( wheel( downAt, 1 ) ), last, "the last row clamps" );
+			assert.equal( first( wheel( downAt, -1 ) ), start, "wheel over the disabled down cap reverses" );
+			assert.ok( !step().controls.some( c => c.id === up ) );
+			assert.equal( first( wheel( upAt, -1 ) ), start, "the first row clamps" );
+			assert.equal( first( wheel( upAt, 1 ) ), last, "wheel over the disabled up cap advances" );
+			assert.equal( first( wheel( upAt, -1 ) ), start, "wheel over the enabled up cap reverses" );
+		});
+	}
+}
 
 test("a skin switch closes the macro window", t => {
 	const { f, step } = open( t, true, macro );

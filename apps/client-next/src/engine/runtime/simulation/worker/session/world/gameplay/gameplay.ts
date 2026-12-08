@@ -8492,20 +8492,29 @@ unresolved local DoT press does not make the target ineligible for hunting.
 	}
 	/*
 ================
-macroDotSplashBlocked
+macroHuntSkillAllowed
 
-Secondary recipients are selected on the server at release. Conservatively
-honor the cap on visible living neighbors in the authored splash radius.
+Release-time victims are chosen by GameWorld. The catalogue exposes the
+Warlock families by authored codename but not general offensive geometry.
+In place therefore admits only the known single-target Warlock attacks;
+with just the DoT cap enabled, suppress the authored splash DoT families.
 ================
 	*/
-	function macroDotSplashBlocked( metadata: SkillMetadata, target: EntityState, local: EntityState ): boolean {
-		const radius = macroDotAreaRadius( metadata );
-		if ( !radius ) return false;
-		const reach = radius + (bodyRadii.get( local.refObjId ) ?? 0);
-		return listMonsters().some( row =>
-			row.gid !== target.gid && row.appearanceState?.[0] !== 2 &&
-			huntContains( target, row, reach + (bodyRadii.get( row.refObjId ) ?? 0) ) && macroHuntDotFull( row.gid )
-		);
+	function macroHuntSkillAllowed( metadata: SkillMetadata, hunt: readonly number[] ): boolean {
+		const stationary = macroHuntStationary( hunt );
+		if ( stationary && !isWarlockMacroDot( metadata ) ) return false;
+		return !(stationary || macroDotLimit) || !macroDotAreaRadius( metadata );
+	}
+	/*
+================
+macroHuntChainingImbue
+
+Lightning Force can turn a basic strike into a release-time area strike.
+The catalogue identifies the authored family but does not publish its efr.
+================
+	*/
+	function macroHuntChainingImbue( metadata: SkillMetadata ): boolean {
+		return metadata.name.startsWith( "SKILL_CH_LIGHTNING_GIGONGTA_" );
 	}
 	/*
 ================
@@ -8660,12 +8669,18 @@ equip was attempted, false when the next entry may be tried immediately.
 		if ( !castableSkill( skillId ) ) return false;
 		const metadata = catalog.find( row => row.id === skillId );
 		if ( !metadata || metadata.groundTarget || metadata.basicAttack ) return false;
-		const limitsDot = macroDotLimit && settings.huntOn && pick.list === "attack" && isWarlockMacroDot( metadata );
-		if ( limitsDot && targetGid && target ) {
-			if ( casting || macroHuntDotFull( targetGid ) || macroDotSplashBlocked( metadata, target, local ) ) {
-				return false;
-			}
+		if ( settings.huntOn && pick.list === "attack" && !macroHuntSkillAllowed( metadata, settings.hunt ) ) {
+			return false;
 		}
+		if ( settings.huntOn && pick.list === "buff" ) {
+			const stationary = macroHuntStationary( settings.hunt );
+			if (
+				(stationary || macroDotLimit) && isWarlockMacroDot( metadata ) ||
+				stationary && macroHuntChainingImbue( metadata )
+			) return false;
+		}
+		const limitsDot = macroDotLimit && settings.huntOn && pick.list === "attack" && isWarlockMacroDot( metadata );
+		if ( limitsDot && targetGid && (casting || macroHuntDotFull( targetGid )) ) return false;
 		if (
 			pick.list === "attack" && settings.huntOn && macroHuntStationary( settings.hunt ) &&
 			(!target || !macroHuntArea.attackers.has( target.gid ) || !macroHuntCanStrike( target, metadata ))
@@ -8919,12 +8934,13 @@ macroHuntStationary
 ================
 macroHuntCanStrike
 
-Conservative stationary range, without counting both bodies' spacing.
+Conservative client-side range, without counting either body. Ordinary
+combat commands can still pursue if the live server spacing changes.
 ================
 	*/
 	function macroHuntCanStrike( target: EntityState, metadata?: SkillMetadata ): boolean {
 		const pose = movement.state().pose;
-		const reach = metadata?.range || equippedReach();
+		const reach = (metadata ?? basicAttackRow())?.range || equippedReach();
 		return !!pose && reach !== undefined && huntContains( pose, target, reach );
 	}
 	/*
@@ -8994,6 +9010,35 @@ macroHuntLeg
 	}
 	/*
 ================
+macroHuntReturnWaypoint
+
+Search the existing bounded ring samples for a route all the way home.
+Expand each sample at most once and walk only the first proven leg. A
+leg can move away from home, but we never send a blind exploratory walk.
+================
+	*/
+	function macroHuntReturnWaypoint( from: Pose, center: Pose, reach: number ): Pose | undefined {
+		const samples = huntSearchPoints( center, reach, 0 ).filter( point =>
+			!huntContains( from, point.goal, MACRO_HUNT_CENTER_TOLERANCE ) &&
+			!npcRefusesWalk( point.goal, worldReferences.npcs() )
+		);
+		const legs: { end: Pose; first: Pose; }[] = [];
+		const visited = new Set<number>();
+		for ( let i = 0; i <= legs.length; i++ ) {
+			const leg = legs[i - 1];
+			if ( leg && movement.huntRoute( center, leg.end ) ) return leg.first;
+			for ( const [index, point] of samples.entries() ) {
+				if ( visited.has( index ) ) continue;
+				const end = movement.huntRoute( point.goal, leg?.end );
+				if ( !end || !huntContains( center, end, reach ) ) continue;
+				visited.add( index );
+				legs.push( { end, first: leg?.first ?? end } );
+			}
+		}
+		return undefined;
+	}
+	/*
+================
 guardMacroHuntArea
 
 Port-only, custom inside the Experimental SRO Macro feature. Run before
@@ -9054,20 +9099,10 @@ the held-skill and skill lanes; a return stays latched until the center.
 		if ( now < macroHuntArea.retryWalkAt || !sameCoordinateSpace( pose.regionId, center.regionId ) ) return true;
 		macroHuntArea.retryWalkAt = now + MACRO_HUNT_RETRY_MS;
 		const direct = movement.huntRoute( center );
-		const detour = direct === null ?
-			macroHuntLeg( pose, huntRangeReach( range ), goal => {
-				const leg = movement.huntRoute( goal );
-				return leg &&
-						planarDistance( leg, center ) + MACRO_HUNT_CENTER_TOLERANCE < planarDistance( pose, center ) ?
-					leg :
-					null;
-			} ) :
-			undefined;
 		// Without a loaded collision mesh ask GameWorld only for the known start point.
-		const goal = direct === undefined ? center : direct ?? detour?.goal;
+		const goal = direct === undefined ? center : direct ?? macroHuntReturnWaypoint( pose, center, radius );
 		if ( goal && macroHuntWalk( goal, now, local ) ) {
 			macroHuntArea.returnGoal = goal;
-			if ( detour ) macroHuntArea.searchIndex = detour.next;
 		}
 		return true;
 	}
@@ -9168,7 +9203,8 @@ native combat step's own fallback (006de280, #5170).
 		const stationary = macroHuntStationary( settings.hunt );
 		const attacks = settings.attack.flatMap( entry => {
 			const metadata = catalog.find( row => row.id === entry.skill );
-			return metadata && !metadata.groundTarget && !metadata.basicAttack && castableSkill( entry.skill ) ?
+			return settings.skillOn && metadata && !metadata.groundTarget && !metadata.basicAttack &&
+					castableSkill( entry.skill ) && macroHuntSkillAllowed( metadata, settings.hunt ) ?
 				[ metadata ] :
 				[];
 		} );
@@ -9213,7 +9249,8 @@ native combat step's own fallback (006de280, #5170).
 		const pickup = pose && center && localGid && !stationary ?
 			nearestPickable(
 				listGroundItems().filter( drop =>
-					huntContains( center, drop, macroStayInCenter ? MACRO_HUNT_CENTER_TOLERANCE : reach )
+					huntContains( center, drop, macroStayInCenter ? MACRO_HUNT_CENTER_TOLERANCE : reach ) &&
+					!!movement.huntRoute( { ...pose, regionId: drop.regionId, x: drop.x, y: drop.y, z: drop.z } )
 				),
 				{ gid: localGid, regionId: pose.regionId, x: pose.x, z: pose.z },
 				party
@@ -9329,6 +9366,12 @@ native combat step's own fallback (006de280, #5170).
 					return;
 				}
 				case "basic-attack": {
+					if (
+						stationary && combat.state().attachedEffects.some( effect =>
+							effect.gid === localGid &&
+							catalog.some( row => row.id === effect.skill && macroHuntChainingImbue( row ) )
+						)
+					) return;
 					// Do not start a Cleric Rod swing while Auto-Skills owes a
 					// return to the configured Wizard Staff (or other main hand).
 					if ( settings.skillOn && macroSkillLoadout( settings, "attack", bag )?.length ) return;

@@ -13,6 +13,7 @@ caller places each page's top-left on the shell's control 95.
 
 ===========================================================================
 */
+import type { UiRect } from "@/engine/contracts/ui";
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import { comboBoxChrome } from "@/engine/foundation/ui/combo-box";
@@ -150,7 +151,7 @@ function acquiredGrid( view: MacroView, draft: MacroSettings ) {
 	const scroll = Math.min( view.input.hud.acquiredScroll, max );
 	const origin = scroll * SKILL_COLUMNS;
 	const cells = gridOrder( view.window.layout ).acquired;
-	wheelZone( view, ACQUIRED_ZONE, "acquired", max );
+	wheelZone( view, placedRect( view, ACQUIRED_ZONE ), "acquired", max );
 	for ( let i = 0; i < ACQUIRED_CELLS; i++ ) {
 		const skill = acquired[origin + i];
 		if ( !skill ) continue;
@@ -178,7 +179,7 @@ function useGrid( view: MacroView, draft: MacroSettings ) {
 	const scroll = Math.min( view.input.hud.skillScroll, max );
 	const origin = scroll * SKILL_COLUMNS;
 	const cells = gridOrder( view.window.layout ).use;
-	wheelZone( view, USE_ZONE, "use", max );
+	wheelZone( view, placedRect( view, USE_ZONE ), "use", max );
 	for ( let i = 0; i < USE_CELLS; i++ ) {
 		const index = origin + i;
 		if ( index >= MACRO_SKILL_GRID ) break;
@@ -312,12 +313,12 @@ wheelZone
 The invisible hit target the scroll route reads (the v1.150 wheel ids).
 ================
 */
-function wheelZone( view: MacroView, key: string, zone: string, limit: number ) {
+function wheelZone( view: MacroView, rect: UiRect, zone: string, limit: number ) {
 	view.frame.controls.push( {
 		id: MACRO_ID + "wheel:" + zone,
 		label: "",
 		kind: "region",
-		rect: placedRect( view, key ),
+		rect,
 		wheelLimit: limit
 	} );
 }
@@ -342,7 +343,6 @@ function scrollBar(
 ) {
 	if ( max <= 0 ) return;
 	const zone = name === "acquired-scroll" ? "acquired" : "use";
-	wheelZone( view, key, `${zone}:bar`, max );
 	const r = placedRect( view, key );
 	const bar = chatScrollbar(
 		name,
@@ -357,6 +357,16 @@ function scrollBar(
 	);
 	view.frame.paths.push( ...bar.paths );
 	view.frame.quads.push( ...bar.quads );
+	// The authored rect ends before the painted down cap. Include the full
+	// scrollbar footprint before filtering out arrows that cannot be clicked.
+	let [left, top, right, bottom] = [ r[0], r[1], r[0] + r[2], r[1] + r[3] ];
+	for ( const { rect: [x, y, w, h] } of bar.controls ) {
+		left = Math.min( left, x );
+		top = Math.min( top, y );
+		right = Math.max( right, x + w );
+		bottom = Math.max( bottom, y + h );
+	}
+	wheelZone( view, [ left, top, right - left, bottom - top ], `${zone}:bar`, max );
 	for ( const control of bar.controls ) {
 		const delta = control.id === name + "-up" ? -1 : control.id === name + "-down" ? 1 : 0;
 		if ( !delta || (delta < 0 ? scroll <= 0 : scroll >= max) ) continue;
