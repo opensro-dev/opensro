@@ -23,6 +23,9 @@ import {
 } from "@/engine/foundation/release/protocol";
 
 const DEFAULT_RESPONSE_BYTES = 65536;
+// The most of a plain-text refusal a session error repeats: enough for the
+// Agent's "origin not allowed: <origin> is not in SRO_AGENT_ALLOWED_ORIGINS".
+const REFUSAL_TEXT_CHARS = 200;
 // Browsers refuse a keepalive fetch whose body passes 64 KiB, and a character
 // can be four UTF-8 bytes, so the cap is counted in chars with the margin.
 const KEEPALIVE_BODY_CHARS = 16 * 1024;
@@ -44,7 +47,8 @@ const BROWSER_AUTH_ROUTES = new Set( [
 	"/title/bug-report"
 ] );
 
-type SessionResponse = { httpOk: boolean; status: number; body: unknown; };
+// refusal: a refused answer's plain text, which says why (the body stays null).
+type SessionResponse = { httpOk: boolean; status: number; body: unknown; refusal?: string; };
 
 type RequestOptions = {
 	base: string;
@@ -104,6 +108,12 @@ export function createSessionHttp() {
 			parsed = JSON.parse( text ) as unknown;
 		} catch ( error ) {
 			if ( response.ok ) throw error;
+			return {
+				httpOk: false,
+				status: response.status,
+				body: null,
+				refusal: text.trim().slice( 0, REFUSAL_TEXT_CHARS )
+			};
 		}
 		return { httpOk: response.ok, status: response.status, body: parsed };
 	}

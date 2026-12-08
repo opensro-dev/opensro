@@ -1147,3 +1147,15 @@ test("a failed entry error is not replaced by lifecycle commands with no world s
 	}
 	session.dispose();
 });
+
+test("a refused title request names the request, the status and the Agent's reason", async t => {
+	const reason = "origin not allowed: http://127.0.0.1:4182 is not in SRO_AGENT_ALLOWED_ORIGINS";
+	t.mock.method( globalThis, "fetch", async () => new Response( reason, { status: 403 } ) );
+	const session = createSession();
+	t.after( () => session.dispose() );
+	session.command( { kind: "servers", apiBase: command.apiBase } );
+	session.step();
+	await settle();
+	const state = session.step();
+	assert.equal( state.error, `Error: Session HTTP request rejected: servers answered HTTP 403: ${reason}` );
+});

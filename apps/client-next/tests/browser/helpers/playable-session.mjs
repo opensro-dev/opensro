@@ -14,6 +14,18 @@ import { resolveProbeCredentials, resolveProbeDivisionId } from "../../../../../
 import { assertCharacterAllowed } from "../../../../../scripts/lib/probeCharacter.mjs";
 
 const WORLD_POLL_MS = 250;
+// The Agent route every title screen asks first, through the page's /api.
+const AGENT_PREFLIGHT_ROUTE = "/api/title/servers";
+const HTTP_FORBIDDEN = 403;
+// What Vite's /api proxy answers when no Agent listens behind it.
+const HTTP_BAD_GATEWAY = 502;
+// The fix each preflight refusal names.
+const AGENT_FIXES = {
+	[HTTP_FORBIDDEN]: " Restart the local stack with this origin in SRO_AGENT_ALLOWED_ORIGINS" +
+		" (scripts/local/run.mjs admits only LOCAL_CLIENT_PORT).",
+	[HTTP_BAD_GATEWAY]: " No Agent answers behind the page's /api proxy: start the local stack, or point the" +
+		" preview at the running Agent."
+};
 
 /*
 ================
@@ -83,12 +95,33 @@ page URL's query (bootstrap.ts diagnosticsFromQuery reads it at boot: a
 probe that needs GPU timing passes "?gpu-timing=1").
 ================
 */
+/*
+================
+assertAgentAdmitsPage
+
+Asks the Agent, through the page's own /api and with the page's Origin,
+what the title screen asks first, and fails at once with the cause and
+the fix when it refuses. The local runner admits only LOCAL_CLIENT_PORT's
+origins, so a bench bundle on another port used to wait 30 s at world
+entry and fail as "Session HTTP request rejected" (2026-12-08).
+================
+*/
+async function assertAgentAdmitsPage() {
+	const origin = new URL( CLIENT_NEXT_BASE_URL ).origin;
+	const response = await fetch( origin + AGENT_PREFLIGHT_ROUTE, { headers: { Origin: origin } } );
+	if ( response.ok ) return;
+	const reason = (await response.text()).trim();
+	const fix = AGENT_FIXES[response.status] ?? "";
+	throw new Error( `The Agent refuses ${origin}: HTTP ${response.status} ${reason}.${fix}` );
+}
+
 /**
  * @param {((page: import('playwright-core').Page) => Promise<void>) | undefined} [beforeLogin]
  * @param {{ search?: string }} [options]
  */
 export async function enterPlayableSession( page, name, beforeLogin = undefined, { search = "" } = {} ) {
 	const character = assertCharacterAllowed( name, { context: "client-next playable skill acceptance" } );
+	await assertAgentAdmitsPage();
 	await page.setViewportSize( { width: 1024, height: 768 } );
 	await page.route( "**/character/list", async route => {
 		const response = await route.fetch(), body = await response.json();

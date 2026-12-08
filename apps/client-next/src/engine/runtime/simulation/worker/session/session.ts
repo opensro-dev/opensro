@@ -45,6 +45,21 @@ const INCIDENT_BUILD = buildTag( import.meta.url );
 const RELEASE_OUTDATED_MESSAGE = "Silkroad Online is being updated. The game continues on its own in a moment.";
 /*
 ================
+rejection
+
+A refused session request's error: the request, the HTTP status and the
+Agent's own reason. A bare "Session HTTP request rejected" sent a bench
+on a hunt when the Agent refused the page's origin (2026-12-08).
+================
+*/
+function rejection( kind: string, value: { status: number; refusal?: string; } | undefined ): string {
+	if ( !value ) return `Session HTTP request rejected: ${kind} has no answer`;
+	const reason = value.refusal ? `: ${value.refusal}` : "";
+	return `Session HTTP request rejected: ${kind} answered HTTP ${value.status}${reason}`;
+}
+
+/*
+================
 createSession
 ================
 */
@@ -91,6 +106,7 @@ export function createSession(): SessionOwner {
 			httpOk: boolean;
 			status: number;
 			body: unknown;
+			refusal?: string;
 		};
 		error?: string;
 		expectedShard: string;
@@ -993,7 +1009,7 @@ baseUrl
 						}
 						if ( result.kind !== "login" && result.kind !== "restore" ) {
 							if ( !result.value?.httpOk ) {
-								throw new Error( "Session HTTP request rejected" );
+								throw new Error( rejection( result.kind, result.value ) );
 							}
 							if ( result.kind === "servers" ) {
 								publish( { phase: "signed-out", servers: decoder.servers( result.value.body ) } );
