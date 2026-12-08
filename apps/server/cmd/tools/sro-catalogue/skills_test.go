@@ -29,15 +29,15 @@ import (
 // Cleric REBIRTHA specials of mastery 518, every one of them spCost 0.
 // Nothing can learn one, and the cost is not what shuts the door: each
 // hole is a companion record the parent skill names in its own parameter
-// block. In the v1.150 client (SRO_Client.exe sha256 f6580bf6...)
-// CSkillData's parameter dispatcher (0x0084c6a0-0x0084cba0) compares each
-// 4-byte token and stores that token's first argument at a fixed offset of
-// the info block GetData() returns; the "rmut" case at 0x0084c89d stores
-// it at info+0x270. Column 70 of SKILL_EU_CLERIC_REBIRTHA_SPECIAL_A_01..05
-// and of REBIRTHA_SPECIAL_B_01 is that argument, and it names exactly
-// these six, level for level (10263 -> 10268, ... 10267 -> 10272,
-// 10273 -> 10275). Nothing else among the 27,835 shipped 118-column rows
-// names any of them.
+// block. In the v1.150 client (SRO_Client.exe sha256 f6580bf6...) the
+// client's CSkillData parameter dispatcher (0x0084c6a0-0x0084cba0)
+// compares each 4-byte token and stores that token's first argument at a
+// fixed offset of the info block GetData() returns; the "rmut" case
+// in the client image at 0x0084c89d stores it at info+0x270. Column 70 of
+// SKILL_EU_CLERIC_REBIRTHA_SPECIAL_A_01..05 and of REBIRTHA_SPECIAL_B_01
+// is that argument, and it names exactly these six, level for level
+// (10263 -> 10268, ... 10267 -> 10272, 10273 -> 10275). Nothing else among
+// the 27,835 shipped 118-column rows names any of them.
 //
 // The window's train/level-up gate does not refuse a 0-SP rank:
 // CIFSkillSlot (0x00588bd7-0x00588e1a) compares the character's SP with
@@ -49,9 +49,9 @@ import (
 // skill costs SP. What the loader
 // does not model is the parent's parameter - ChainSub covers the col 9
 // chain link only - which is why these six read as holes. Not re-read
-// here: the v1.188 SR_GameServer's learn-request refusal, whose binary is
-// not on this workstation. A rank added to this list that costs SP is not
-// one of these.
+// here: the v1.188 reference server's learn-request refusal, whose binary
+// is not on this workstation. A rank added to this list that costs SP is
+// not one of these.
 var unlearnableSkillHoles = []uint32{10268, 10269, 10270, 10271, 10272, 10275}
 
 /*
