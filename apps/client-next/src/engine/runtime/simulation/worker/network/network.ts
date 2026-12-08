@@ -116,6 +116,11 @@ export interface CloseFacts {
 	readonly sinceLastFrameMs: number | null;
 	readonly openForMs: number | null;
 	readonly online: boolean;
+	// Where the link dialed, origin and path only (never a query, which may
+	// carry a ticket): a socket that never opened names the address that
+	// refused it (2026-12-08: a preview's shard route pointed at a port with
+	// nothing behind it, and the bench read only "Transport connection failed").
+	readonly endpoint?: string;
 }
 
 /*
@@ -142,7 +147,8 @@ export function closeDetail( facts: CloseFacts ): string {
 			"no frame received" :
 			"last frame " + seconds( facts.sinceLastFrameMs ) + " ago",
 		facts.openForMs === null ? "never opened" : "open " + seconds( facts.openForMs ),
-		facts.online ? "online" : "offline"
+		facts.online ? "online" : "offline",
+		...(facts.endpoint ? [ "to " + facts.endpoint ] : [])
 	].join( ", " );
 }
 
@@ -576,6 +582,7 @@ export function createNetwork(
 			const now = performance.now();
 			const detail = closeDetail( {
 				transport: "WebSocket",
+				endpoint: endpoint.origin + endpoint.pathname,
 				code: event.code,
 				reason: event.reason,
 				wasClean: event.wasClean,

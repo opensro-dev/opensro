@@ -76,7 +76,12 @@ export async function waitPlayableWorld( page, character ) {
 			if (
 				state?.phase === "failed" || state?.phase === "disconnected" ||
 				state?.phase === "character-select" && state.error
-			) throw Error( state.error ?? "World admission failed" );
+			) {
+				// The bare error is what the retry rule matches; the close
+				// line says why (code, never opened, the address dialed).
+				const why = state.entryFailure?.detail;
+				throw Error( (state.error ?? "World admission failed") + (why ? ` (${why})` : "") );
+			}
 			return state?.phase === "world" && state.character === character &&
 				/Frontend: world\n/.test( document.querySelector( "output" )?.textContent );
 		},

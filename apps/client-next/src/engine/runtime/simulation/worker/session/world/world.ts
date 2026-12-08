@@ -175,7 +175,7 @@ export function createWorldSession(
 	// True while failure is a refusal no retry can change
 	// (DEFINITIVE_REFUSALS): the retry rule never retries it.
 	let failureDefinitive = false;
-	let diagnosticSession = "", disconnectMessage = "", incidentID = "", failureCode = "";
+	let diagnosticSession = "", disconnectMessage = "", incidentID = "", failureCode = "", failureDetail = "";
 	// Degraded codes reported, keyed "<diagnostic session>|<code>" (reportDegradations).
 	const reportedDegradations = new Set<string>();
 	/*
@@ -228,6 +228,7 @@ onNetworkFailure
 	function onNetworkFailure( error: string, frame?: WireFrame, reason?: NetworkFailure ) {
 		failure = error;
 		failureCode = reason?.code ?? "";
+		failureDetail = reason?.detail ?? "";
 		disconnectMessage = reason?.message ?? "A game error interrupted your session.";
 		if ( reason?.category === "expected" ) {
 			incidentID = "";
@@ -327,6 +328,9 @@ onNetworkFailure
 		bytesReceived: number;
 		framesReceived: number;
 		closeReason?: string;
+		// The transport's one fact line for the end (closeDetail): code,
+		// silence, whether it ever opened, the address it dialed.
+		detail?: string;
 		// The typed refusal the mint answered with ("MAINTENANCE"),
 		// when the failure was an answered refusal at all (#2557).
 		refusal?: string;
@@ -529,6 +533,7 @@ connect
 		failure = null;
 		failureDefinitive = false;
 		failureCode = "";
+		failureDetail = "";
 		disconnectMessage = "";
 		incidentID = "";
 		lastError = undefined;
@@ -1071,6 +1076,7 @@ step
 					// Why the transport ended (server_bye_N when the
 					// server's BYE named it), when the failure named one.
 					...(failureCode ? { closeReason: failureCode } : {}),
+					...(failureDetail ? { detail: failureDetail } : {}),
 					...(failureRefusal ? { refusal: failureRefusal } : {}),
 					...(failureNativeError !== undefined ? { nativeErrorCode: failureNativeError } : {})
 				};
