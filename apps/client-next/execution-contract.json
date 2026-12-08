@@ -2133,14 +2133,33 @@
 			"provider": "src/engine/runtime/renderer/renderer.ts",
 			"functions": [
 				"audioListener",
-				"presentationCamera"
+				"presentationCamera",
+				"presentationView"
 			]
 		},
 		{
 			"consumer": "src/engine/runtime/characters/actor-presentation.ts",
-			"provider": "src/engine/runtime/renderer/renderer.ts",
-			"functions": ["presentationView", "presentationCamera"],
-			"reason": "The off-view sleep (owner 2026-12-08: nothing outside the camera costs) reads the last main frame's views and culling radii."
+			"provider": "src/engine/runtime/characters/characters.ts",
+			"functions": ["keepShown"],
+			"reason": "Off-view owners republish as last shown (owner 2026-12-08: nothing outside the camera costs)."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-auxiliary.ts",
+			"provider": "src/engine/runtime/characters/presentation-view.ts",
+			"functions": ["unseen"],
+			"reason": "Off-view owners republish as last shown (owner 2026-12-08: nothing outside the camera costs)."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-auxiliary.ts",
+			"provider": "src/engine/runtime/characters/characters.ts",
+			"functions": ["kept"],
+			"reason": "Off-view owners republish as last shown (owner 2026-12-08: nothing outside the camera costs)."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-presentation.ts",
+			"provider": "src/engine/runtime/characters/presentation-view.ts",
+			"functions": ["tier"],
+			"reason": "The actor loop reads the tier characters.ts sorted for the frame (owner 2026-12-08)."
 		},
 		{
 			"consumer": "src/engine/runtime/characters/presentation-view.ts",

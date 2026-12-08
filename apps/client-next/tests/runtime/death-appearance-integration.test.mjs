@@ -171,6 +171,9 @@ test("actor-motion drops outgoing live-body locomotion and active installations 
 	let nextId = 1;
 	const motion = createActorMotion( {
 		activeSkin: () => undefined,
+		// No view: the character stays awake (presentation-view.ts).
+		view: { tier: () => "awake" },
+		keepShown: () => false,
 		allocateActor: () => nextId++,
 		appearances: new Map(),
 		avatarOverrides: new Map(),
@@ -306,7 +309,7 @@ test("actor-motion drops outgoing live-body locomotion and active installations 
 				vitalsByGid: new Map(),
 				waitingActors: new Set()
 			},
-			{ animationHolders: [], localEntity: undefined, particleHolders: [] }
+			{ animationHolders: [], listening: false, localEntity: undefined, particleHolders: [] }
 		);
 		const actor = next.get( entity.gid );
 		assert.ok( actor );

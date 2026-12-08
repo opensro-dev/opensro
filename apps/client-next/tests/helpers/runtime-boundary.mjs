@@ -211,6 +211,9 @@ presentUpdate
 		pumpCameraScripts: () => {}
 	} );
 	owners.renderer.setWorldClock = () => {};
+	// No view: every character stays awake (presentation-view.ts).
+	owners.renderer.presentationView = () => null;
+	owners.renderer.presentationCamera = () => null;
 	owners.renderer.setWeather = () => {};
 	// The frame hands the server's seasonal event groups on (#3288).
 	owners.renderer.setWorldLayers = () => {};

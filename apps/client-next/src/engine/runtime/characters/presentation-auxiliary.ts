@@ -158,6 +158,10 @@ BoothFrame
 ================
 */
 interface BoothFrame {
+	// The frame's off-view owners (presentation-view.ts) and the republish
+	// of an actor last shown; absent in direct drives, where all are seen.
+	readonly unseen?: ( gid: number ) => boolean;
+	readonly keepShown?: ( gid: number ) => boolean;
 	readonly entities: readonly EntityState[];
 	readonly seconds: number;
 	readonly next: Map<number, CharacterActor>;
@@ -211,6 +215,10 @@ AuxiliaryFrame
 ================
 */
 interface AuxiliaryFrame {
+	// The frame's off-view owners (presentation-view.ts) and the republish
+	// of an actor last shown; absent in direct drives, where all are seen.
+	readonly unseen?: ( gid: number ) => boolean;
+	readonly keepShown?: ( gid: number ) => boolean;
 	readonly entities: readonly EntityState[];
 	readonly seconds: number;
 	readonly next: Map<number, CharacterActor>;
@@ -278,6 +286,41 @@ interface StageBindings {
 	};
 	// The frame probe, when a bench installed one.
 	readonly probe: Pick<import("@/engine/contracts/runtime").RenderFrameProbe, "characterCount"> | undefined;
+}
+
+/*
+================
+keptUnseen
+
+An off-view owner's child actor republished as last shown: no hair, ride,
+wing or booth work for what the camera cannot see (owner 2026-12-08).
+False when the owner is in view or the child was never shown.
+================
+*/
+function keptUnseen(
+	frame: Pick<AuxiliaryFrame, "unseen" | "keepShown">,
+	owner: number,
+	child: number | undefined
+): boolean {
+	if ( child === undefined || !frame.unseen?.( owner ) ) return false;
+	return frame.keepShown?.( child ) === true;
+}
+
+/*
+================
+keptChildren
+
+keptUnseen for every auxiliary child of an off-view owner.
+================
+*/
+function keptChildren(
+	frame: Pick<AuxiliaryFrame, "unseen" | "keepShown">,
+	owner: number,
+	children: ReadonlyMap<unknown, { readonly gid: number; }> | undefined
+): boolean {
+	if ( !children || !frame.unseen?.( owner ) ) return false;
+	for ( const child of children.values() ) frame.keepShown?.( child.gid );
+	return true;
 }
 
 /*
@@ -377,7 +420,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 				) continue;
 				alive.add( entity.gid );
 				const owner = next.get( entity.gid );
-				if ( !owner ) continue;
+				if ( !owner || keptUnseen( frame, entity.gid, booths.get( entity.gid )?.gid ) ) continue;
 				let state = booths.get( entity.gid );
 				if ( !state ) {
 					const path = boothResourcePath( entity, items ),
@@ -655,6 +698,10 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 			const hairOwners = new Set<number>();
 			for ( const entity of entities ) {
 				if ( entity.appearanceState?.[2] !== 1 ) continue;
+				if ( keptUnseen( frame, entity.gid, hwanHairActors.get( entity.gid )?.gid ) ) {
+					hairOwners.add( entity.gid );
+					continue;
+				}
 				const resource = resourceFor( entity ), owner = next.get( entity.gid );
 				if ( !resource?.codename.startsWith( "CHAR_CH_" ) || !owner ) continue;
 				const hair = dress.hwan?.[resource.codename.includes( "_MAN_" ) ? "CH_M" : "CH_W"];
@@ -689,6 +736,10 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 			// ride carries no scale of its own (861B00 never calls SetModelScale on it).
 			const rideOwners = new Set<number>();
 			for ( const entity of entities ) {
+				if ( keptUnseen( frame, entity.gid, linkedRides.get( entity.gid ) ) ) {
+					rideOwners.add( entity.gid );
+					continue;
+				}
 				const resource = resourceFor( entity ), owner = next.get( entity.gid );
 				const ride = resource ? ridesByRider.get( resource.codename ) : undefined;
 				if ( !owner || !ride || !resources.ready( ride.glb ) || next.size >= CHARACTER_ACTORS ) continue;
@@ -729,7 +780,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 			// cold replacement fallback, not the newest unready inventory plan.
 			for ( const entity of entities ) {
 				const owner = next.get( entity.gid );
-				if ( !owner ) continue;
+				if ( !owner || keptChildren( frame, entity.gid, auxiliaryActors.get( entity.gid ) ) ) continue;
 				const entries = committedAuxiliary.get( entity.gid ) ?? [];
 				if ( !entries.length ) {
 					auxiliaryActors.delete( entity.gid );

@@ -100,6 +100,9 @@ test("camera anchor rides the locally driven mount, falls back to the rider, and
 	const presenter = createCharacterPresentation( {
 		assets,
 		renderer: {
+			// No view: every character stays awake (presentation-view.ts).
+			presentationView: () => null,
+			presentationCamera: () => null,
 			setCharacterModel() {},
 			setCharacterAssembly() {},
 			retainCharacterModels() {},

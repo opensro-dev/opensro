@@ -20,7 +20,6 @@ import type { ModelParticle } from "@/engine/foundation/animation/model-particle
 import type { CharacterActor } from "@/engine/contracts/character";
 import { createActorAppearance } from "./actor-appearance";
 import { createActorMotion } from "./actor-motion";
-import { createPresentationView, keepShown } from "./presentation-view";
 import type { ActorFrame, ActorOwner, ActorPass } from "./internal/presentation-contract";
 import type { EntityState } from "@/engine/contracts/world";
 
@@ -47,7 +46,6 @@ createActorPresentation
 */
 export function createActorPresentation( owner: ActorOwner ) {
 	const actorAppearance = createActorAppearance( owner ), actorMotion = createActorMotion( owner );
-	const view = createPresentationView();
 
 	return {
 		/*
@@ -78,17 +76,10 @@ export function createActorPresentation( owner: ActorOwner ) {
 			// it up once per frame (the index holds every row by its gid).
 			const localEntity = gameplay ? entitiesByGid.get( gameplay.localGid ) : undefined;
 			const pass: ActorPass = { animationHolders, particleHolders, localEntity, listening: false };
-			const renderer = owner.renderer;
-			view.begin(
-				renderer.presentationView?.() ?? null,
-				renderer.presentationCamera?.() ?? null,
-				gameplay?.localGid,
-				localEntity?.mountedOn
-			);
 			for ( const entity of selected ) {
 				active.add( entity.gid );
-				const tier = view.tier( entity );
-				if ( tier === "asleep" && keepShown( owner.output, frame, entity.gid ) ) continue;
+				const tier = owner.view.tier( entity.gid );
+				if ( tier === "asleep" && owner.keepShown( entity.gid, frame ) ) continue;
 				pass.listening = tier === "listening" && owner.output.displayed.has( entity.gid );
 				try {
 					const appearance = actorAppearance.resolve( entity, frame, pass );
@@ -100,7 +91,7 @@ export function createActorPresentation( owner: ActorOwner ) {
 				}
 				// Heard off view: advance stopped after the sound keys; the actor
 				// last shown stands for it.
-				if ( pass.listening ) keepShown( output, frame, entity.gid );
+				if ( pass.listening ) owner.keepShown( entity.gid, frame );
 			}
 			return { animationHolders, particleHolders };
 		}

@@ -42,6 +42,8 @@ import type { ActorClocks, CharacterActor } from "@/engine/contracts/character";
 import type { EntityState } from "@/engine/contracts/world";
 import type { FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import type { PresentationView } from "@/engine/contracts/runtime";
+import type { CastState } from "@/engine/contracts/gameplay";
+import type { AttachedEffect } from "@/engine/foundation/gameplay/attached-effects";
 import { visibleFrustumSphere } from "@/engine/foundation/rendering/world-math";
 import { regionRelativeXZ } from "@/engine/foundation/world/world-space";
 import type { LodPoint } from "@/engine/foundation/animation/entity-lod";
@@ -65,6 +67,19 @@ const HEARING_MARGIN = 60;
 
 // What an off-view character still runs.
 export type ViewTier = "awake" | "listening" | "asleep";
+
+// One frame's inputs to classify.
+export interface ViewFrame {
+	readonly view: PresentationView | null;
+	readonly camera: LodPoint | null;
+	readonly keepAwake: readonly (number | undefined)[];
+}
+
+// The gameplay fields wokenGameplay filters.
+interface WokenGameplay {
+	readonly casts: readonly CastState[];
+	readonly attachedEffects?: readonly AttachedEffect[];
+}
 
 /*
 ================
@@ -105,51 +120,132 @@ export function keepShown(
 
 /*
 ================
+viewTier
+
+Awake in view or when unknown; off view, listening within hearing of the
+camera eye, asleep beyond it.
+================
+*/
+function viewTier( view: PresentationView, camera: LodPoint | null, entity: EntityState ): ViewTier {
+	if ( !SLEEPING_KINDS.has( entity.kind ) ) return "awake";
+	const radius = view.radius( entity.gid );
+	if ( radius === undefined ) return "awake";
+	const distance = camera ? nativeEntityDistance( camera, entity ) : 0;
+	if ( !viewMisses( view, entity, radius, distance ) ) return "awake";
+	return camera && distance >= HEARING_UNITS + HEARING_MARGIN ? "asleep" : "listening";
+}
+
+/*
+================
+castWakes
+
+A cast runs while its caster or any target is not asleep: an unseen
+archer's arrow still flies into the view.
+================
+*/
+function castWakes( cast: CastState, offView: ReadonlyMap<number, ViewTier> ): boolean {
+	if ( offView.get( cast.caster ) !== "asleep" || offView.get( cast.target ) !== "asleep" ) return true;
+	return cast.results?.some( row => offView.get( row.target ) !== "asleep" ) === true;
+}
+
+/*
+================
 createPresentationView
 
-begin takes the frame's view once; tier answers per entity. Awake
-whenever anything is unknown: no view, no frustum, a body the renderer
-has not culled yet, the local player or what it rides.
+classify sorts the frame's entities once, before any phase runs; every
+phase then asks by gid. Nothing is off view when anything is unknown: no
+view, no frustum, a body the renderer has not culled yet. The kept-awake
+gids (the local player, what it rides, its target) never leave the view.
 ================
 */
 export function createPresentationView() {
-	let view: PresentationView | null = null, camera: LodPoint | null = null;
-	let localGid: number | undefined, localMount: number | undefined;
+	// The frame's off-view characters by gid; every other gid is awake.
+	const offView = new Map<number, ViewTier>();
+	const awake = new Set<number>();
 	return {
 		/*
 		================
-		begin
+		classify
 		================
 		*/
-		begin(
-			frameView: PresentationView | null,
-			frameCamera: LodPoint | null,
-			local: number | undefined,
-			mount: number | undefined
-		) {
-			view = frameView?.frusta.length ? frameView : null;
-			camera = frameCamera;
-			localGid = local;
-			localMount = mount;
+		classify( frame: ViewFrame, entities: readonly EntityState[] ) {
+			offView.clear();
+			awake.clear();
+			for ( const gid of frame.keepAwake ) if ( gid !== undefined ) awake.add( gid );
+			const view = frame.view?.frusta.length ? frame.view : null;
+			if ( !view ) return;
+			for ( const entity of entities ) {
+				if ( awake.has( entity.gid ) ) continue;
+				const tier = viewTier( view, frame.camera, entity );
+				if ( tier !== "awake" ) offView.set( entity.gid, tier );
+			}
 		},
 		/*
 		================
 		tier
-
-		Awake in view or when unknown; off view, listening within hearing of
-		the camera eye, asleep beyond it.
 		================
 		*/
-		tier( entity: EntityState ): ViewTier {
-			if ( !view || !SLEEPING_KINDS.has( entity.kind ) ) return "awake";
-			if ( entity.gid === localGid || entity.gid === localMount ) return "awake";
-			const radius = view.radius( entity.gid );
-			if ( radius === undefined ) return "awake";
-			const distance = camera ? nativeEntityDistance( camera, entity ) : 0;
-			if ( !viewMisses( view, entity, radius, distance ) ) return "awake";
-			return camera && distance >= HEARING_UNITS + HEARING_MARGIN ? "asleep" : "listening";
+		tier( gid: number ): ViewTier {
+			return offView.get( gid ) ?? "awake";
+		},
+		/*
+		================
+		asleep
+		================
+		*/
+		asleep( gid: number ): boolean {
+			return offView.get( gid ) === "asleep";
+		},
+		/*
+		================
+		unseen
+
+		Off view, listening or asleep: no visual work.
+		================
+		*/
+		unseen( gid: number ): boolean {
+			return offView.has( gid );
+		},
+		/*
+		================
+		seen
+
+		The rows in view; the same list when none is off view.
+		================
+		*/
+		seen<T extends { readonly gid: number; }>( rows: readonly T[] ): readonly T[] {
+			if ( !offView.size ) return rows;
+			return rows.filter( row => !offView.has( row.gid ) );
+		},
+		/*
+		================
+		heard
+
+		The rows not asleep (in view or listening); the same list when none
+		sleeps.
+		================
+		*/
+		heard<T extends { readonly gid: number; }>( rows: readonly T[] ): readonly T[] {
+			if ( !offView.size ) return rows;
+			return rows.filter( row => offView.get( row.gid ) !== "asleep" );
+		},
+		/*
+		================
+		wokenGameplay
+
+		The frame's gameplay without the casts and attached effects of
+		sleepers (castWakes); the same object when none sleeps.
+		================
+		*/
+		wokenGameplay<T extends WokenGameplay>( gameplay: T | null ): T | null {
+			if ( !gameplay || !offView.size ) return gameplay;
+			const casts = gameplay.casts.filter( cast => castWakes( cast, offView ) );
+			const attached = gameplay.attachedEffects?.filter( effect => offView.get( effect.gid ) !== "asleep" );
+			const castsKept = casts.length === gameplay.casts.length;
+			const attachedKept = attached === undefined || attached.length === gameplay.attachedEffects!.length;
+			if ( castsKept && attachedKept ) return gameplay;
+			return { ...gameplay, casts, ...(attached ? { attachedEffects: attached } : {}) };
 		}
 	};
 }
-
 export type PresentationViewGate = ReturnType<typeof createPresentationView>;

@@ -690,6 +690,11 @@ service is typed by the members this phase calls.
 ================
 */
 export interface ActorOwner {
+	// The frame's off-view tiers (presentation-view.ts), sorted in beginFrame.
+	readonly view: { tier( gid: number ): "awake" | "listening" | "asleep"; };
+	// Republishes the actor and clocks gid was last shown with into frame;
+	// false when it was never shown (presentation-view.ts keepShown).
+	readonly keepShown: ( gid: number, frame: Pick<ActorFrame, "next" | "clocks"> ) => boolean;
 	readonly activeSkin: ( entity: EntityState ) => TransformSkin | undefined;
 	readonly allocateActor: () => number;
 	readonly appearances: Map<number, PresentationAppearance>;
@@ -758,9 +763,6 @@ export interface ActorOwner {
 		setCharacterAssembly( id: string, base: string, parts: readonly CharacterAttachment[] ): void;
 		// Port-only, not native: the Experimental enchant sparks; absent is off.
 		enchantSparks?(): boolean;
-		presentationCamera?(): import("@/engine/foundation/animation/entity-lod").LodPoint | null;
-		// Absent (a fixture without a renderer view) keeps every actor awake.
-		presentationView?(): import("@/engine/contracts/runtime").PresentationView | null;
 	};
 	readonly resourceFor: ( entity: EntityState ) => Resource | undefined;
 	readonly resources: {

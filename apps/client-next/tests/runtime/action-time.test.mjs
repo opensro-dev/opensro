@@ -208,6 +208,9 @@ test("live presenter holds the authored WAIT clip and consumes the authoritative
 	const p = createCharacterPresentation( {
 		assets,
 		renderer: {
+			// No view: every character stays awake (presentation-view.ts).
+			presentationView: () => null,
+			presentationCamera: () => null,
 			setCharacterModel() {},
 			setCharacterAssembly() {},
 			retainCharacterModels() {},
@@ -330,6 +333,9 @@ test("live presenter uses admitted BAN callbacks for multi-hit effects and reset
 	const presenter = createCharacterPresentation( {
 		assets,
 		renderer: {
+			// No view: every character stays awake (presentation-view.ts).
+			presentationView: () => null,
+			presentationCamera: () => null,
 			setCharacterModel() {},
 			setCharacterAssembly() {},
 			retainCharacterModels() {},

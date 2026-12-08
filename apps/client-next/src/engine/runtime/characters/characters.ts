@@ -55,6 +55,7 @@ import type { GameplayState, Pose } from "@/engine/contracts/gameplay";
 import type { CharacterActor } from "@/engine/contracts/character";
 import { createPresentationCatalog } from "./presentation-catalog";
 import { createActorPresentation } from "./actor-presentation";
+import { createPresentationView, keepShown } from "./presentation-view";
 import { PRESENTATION_DUE } from "./presentation-due";
 import { createDockPreview } from "./dock-preview";
 import { createPresentationWeather, type WeatherLifecycleEvent } from "./presentation-weather";
@@ -335,7 +336,12 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	// skill effects (otherPlayerEffects). "all" is the native frame.
 	let otherPlayerEffectsTier: OtherPlayerEffects = OTHER_PLAYER_EFFECTS_DEFAULT;
 	// The per-actor phase borrows these owners for the presenter's lifetime.
+	// The frame's off-view tiers (presentation-view.ts), sorted once in
+	// beginFrame and read by every phase.
+	const presentationView = createPresentationView();
 	const actorPresentation = createActorPresentation( {
+		view: presentationView,
+		keepShown: ( gid, frame ) => keepShown( output, frame, gid ),
 		activeSkin,
 		allocateActor,
 		appearances,
@@ -468,6 +474,18 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			gameplay?.pose ?? undefined,
 			entities.find( e => e.gid === gameplay?.localGid )?.mountedOn
 		);
+		// Off camera nothing visual runs (owner 2026-12-08); the local player,
+		// its ride and its target stay awake: the HUD reads their impacts.
+		presentationView.classify( {
+			view: dock || preview ? null : renderer.presentationView(),
+			camera: renderer.presentationCamera(),
+			keepAwake: [
+				gameplay?.localGid,
+				entities.find( e => e.gid === gameplay?.localGid )?.mountedOn,
+				gameplay?.target,
+				gameplay?.targetPending
+			]
+		}, entities );
 		const animationDeltaMs = animationDelta( seconds );
 		skillObjects.retain( entities );
 		resources.begin( seconds );
@@ -714,6 +732,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		// cancellation changes cast timing only.
 		const { castByActor, castTokens, vitalsByGid, entitiesByGid, structures, adoptingTokens, deadGids } = stateIndex
 			.update( entities, gameplay );
+		// A sleeper's own casts and auras are not presented (castWakes).
+		gameplay = presentationView.wokenGameplay( gameplay );
 		const actionFrame = presentationActions.step(
 			{
 				entities,
@@ -753,7 +773,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		// everything drawn reads the same pose.
 		probe?.detailBegin( "present-poses" );
 		const drawnPoses = resolveDrawnPoses( {
-			selected,
+			selected: presentationView.seen( selected ),
 			gameplay,
 			seconds,
 			logicalPose,
@@ -812,6 +832,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		};
 		const heldPoses = new Map<number, Pose>();
 		for ( const entity of entities ) {
+			if ( presentationView.asleep( entity.gid ) ) continue;
 			const held = heldPose( entity.gid );
 			if ( held ) heldPoses.set( entity.gid, held );
 		}
@@ -827,7 +848,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		const clocks: FrameClocks = new Map();
 		const { hitByActor, effectActors, pendingDeaths } = presentationEvents.step(
 			{
-				entities,
+				entities: presentationView.heard( entities ),
 				clocks,
 				selectedGids: new Set( selected.map( entity => entity.gid ) ),
 				gameplay,
@@ -924,7 +945,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		probe?.detailBegin( "presentation-state" );
 		presentationState.step(
 			{
-				entities,
+				entities: presentationView.heard( entities ),
 				seconds,
 				simulationMs,
 				logicalPose,
@@ -1053,9 +1074,13 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			},
 			{ renderer, resources, effects, probe }
 		);
+		// An off-view owner's children stand as last shown (keptUnseen).
+		const unseen = presentationView.unseen, kept = ( gid: number ) => keepShown( output, { next, clocks }, gid );
 		auxiliary.step(
 			{
 				entities,
+				unseen,
+				keepShown: kept,
 				seconds,
 				next,
 				clocks,
@@ -1076,7 +1101,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			}
 		);
 		auxiliary.presentBooths(
-			{ entities, seconds, next, animationHolders, particleHolders, clocks },
+			{ entities, unseen, keepShown: kept, seconds, next, animationHolders, particleHolders, clocks },
 			{ boothModels: published.boothModels, items: published.items, resources, renderer }
 		);
 		fortressFlags.present(

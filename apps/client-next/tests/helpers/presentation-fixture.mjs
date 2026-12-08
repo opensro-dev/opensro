@@ -180,6 +180,9 @@ export function presentationRig( spec ) {
 		presentationNight: () => true,
 		// No listener: rule sounds are not distance-culled in these tests.
 		audioListener: () => null,
+		// No view: every character stays awake (presentation-view.ts).
+		presentationView: () => null,
+		presentationCamera: () => null,
 		characterSocket: () => null,
 		setCharacterModel: characters.model,
 		/*
