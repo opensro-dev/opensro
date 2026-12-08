@@ -2575,6 +2575,107 @@ export function createUi( ports: UiPorts ) {
 		quads: readonly UiQuad[];
 		semantics: import("@/engine/contracts/ui").UiSemantics;
 	} | null = null;
+	let demandCache: readonly string[] | null = null;
+	let demandStamp: {
+		phase: string | undefined;
+		panel: string;
+		hudData: ReturnType<typeof hud.data>;
+		guideData: ReturnType<typeof guideResources.data>;
+		warmSize: number;
+		mapWarm: readonly string[] | null;
+		mapIcons: unknown;
+		mapLayout: unknown;
+		inventory: unknown;
+		avatarInventory: unknown;
+		storageItems: unknown;
+		cosRecords: unknown;
+	} | null = null;
+	/*
+	================
+	demandTail
+
+	The texture demand finalize appends after the minimap tiles: the
+	prewarm catalogues, the window warm-up set, the world map's art and
+	every held item's icon. It is a function of a few identities and
+	flags, and resources.step never re-reads an unchanged frozen demand,
+	so the tail is built once and handed back frozen until an input
+	moves; before, every assembly rebuilt the icon paths of every held
+	item to learn nothing had changed. The inventories are gameplay
+	records the presentation keeps identical while their contents stand
+	(keepUnchanged), so identity is the content test. The stamp is the
+	contract: an input read here without a stamp field would serve
+	stale art, so each read above has its field below.
+	================
+	*/
+	function demandTail(
+		phase: string | undefined,
+		panel: string,
+		game: UiView["gameplay"]
+	): readonly string[] {
+		const hudData = hud.data(),
+			guideData = guideResources.data(),
+			demand = windowWarm.paths(),
+			mapWarm = phase === "world" ? mapHud.warmPaths() : null,
+			chosen = panel === "Map" ? chosenWorldMap( game, hudData ) : null,
+			stamp = demandStamp;
+		if (
+			demandCache && stamp && stamp.phase === phase && stamp.panel === panel &&
+			stamp.hudData === hudData && stamp.guideData === guideData &&
+			stamp.warmSize === demand.size && stamp.mapWarm === mapWarm &&
+			stamp.mapIcons === (chosen?.icons ?? null) &&
+			stamp.mapLayout === (chosen?.layout ?? null) &&
+			stamp.inventory === game?.inventory &&
+			stamp.avatarInventory === game?.avatarInventory &&
+			stamp.storageItems === game?.storage?.items &&
+			stamp.cosRecords === game?.cosRecords
+		) return demandCache;
+		const tail: string[] = [];
+		// Prewarm decoded authored artwork so hotkeys/sidebar changes stay
+		// immediate. (Residency itself is derived from committed quads; this
+		// catalogue is never the set of GPU-resident textures.)
+		tail.push( ...hudData?.warmPaths ?? [], ...guideData?.warmPaths ?? [] );
+		tail.push( ...demand );
+		// The world map's warm art goes last: the minimap and everything else
+		// the frame draws are requested first.
+		if ( mapWarm ) tail.push( ...mapWarm );
+		// An open map wants every tile a drag can reveal, even when it opened
+		// before its warm build ran.
+		if ( chosen ) tail.push( ...worldMapImagePaths( chosen.icons, chosen.layout ) );
+		// Every item list the player already holds is warm, not only the bag:
+		// a pet's bag, the avatar slots and an opened storage drew their icons
+		// a few frames after their window (the icons were first demanded by the
+		// window itself).
+		for (
+			const items of [
+				game?.inventory,
+				game?.avatarInventory,
+				game?.storage?.items,
+				...(game?.cosRecords ?? []).map( record => record.inventory )
+			]
+		) {
+			for ( const item of items ?? [] ) {
+				const path = iconPath( item.icon );
+				if ( path ) tail.push( path );
+			}
+		}
+		Object.freeze( tail );
+		demandStamp = {
+			phase,
+			panel,
+			hudData,
+			guideData,
+			warmSize: demand.size,
+			mapWarm,
+			mapIcons: chosen?.icons ?? null,
+			mapLayout: chosen?.layout ?? null,
+			inventory: game?.inventory,
+			avatarInventory: game?.avatarInventory,
+			storageItems: game?.storage?.items,
+			cosRecords: game?.cosRecords
+		};
+		demandCache = tail;
+		return tail;
+	}
 	let servers: readonly ServerRecord[] = [],
 		roster: readonly CharacterRecord[] = [],
 		selectedServer = "",
@@ -33685,37 +33786,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				minimapResources.entryTiles( game.pose, game.navigationFloor ) :
 				[];
 			if ( minimapEntry ) paths.push( ...minimapEntry );
-			// Prewarm decoded authored artwork so hotkeys/sidebar changes stay immediate.
-			// Renderer now derives GPU residency from committed quads; this catalogue
-			// must never again be interpreted as the set of GPU-resident textures.
-			paths.push( ...hud.data()?.warmPaths ?? [], ...guideResources.data()?.warmPaths ?? [] );
-			paths.push( ...windowWarm.paths() );
-			// The world map's warm art (chrome, overview tiles) goes last: the
-			// minimap and everything else the frame draws are requested first.
-			if ( phase === "world" ) paths.push( ...mapHud.warmPaths() );
-			// An open map wants every tile a drag can reveal, even when it opened
-			// before its warm build ran.
-			if ( panel === "Map" ) {
-				const chosen = chosenWorldMap( game, hud.data() );
-				paths.push( ...worldMapImagePaths( chosen.icons, chosen.layout ) );
-			}
-			// Every item list the player already holds is warm, not only the bag:
-			// a pet's bag, the avatar slots and an opened storage drew their icons
-			// a few frames after their window (the icons were first demanded by the
-			// window itself).
-			for (
-				const items of [
-					game?.inventory,
-					game?.avatarInventory,
-					game?.storage?.items,
-					...(game?.cosRecords ?? []).map( record => record.inventory )
-				]
-			) {
-				for ( const item of items ?? [] ) {
-					const path = iconPath( item.icon );
-					if ( path ) paths.push( path );
-				}
-			}
+			// The warm catalogues and held items' icons are a function of a few
+			// identities; demandTail builds them once until one moves.
+			paths.push( ...demandTail( phase, panel, game ) );
 			// Publication: the demand is final for this layout. Frozen, it lets
 			// resources.step skip re-reading it on the frames until the next layout.
 			Object.freeze( paths );
