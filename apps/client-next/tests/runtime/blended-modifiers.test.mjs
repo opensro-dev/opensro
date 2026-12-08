@@ -63,14 +63,14 @@ test("zero-weight installations select queues, outgoing keys survive, and missin
 	assert.deepEqual( step( [ layer( a ) ], 50 ).selected, selector );
 	const blend = step( [ layer( a ), layer( b, "run", 0, "timed", 0 ) ], 100 );
 	assert.deepEqual( blend.selected, { set: "default", state: 2 } );
-	assert.equal( blend.dispatch.length, 2 );
-	assert.deepEqual( blend.dispatch[0].ranges, [ [ 50, 150 ] ] );
+	assert.equal( blend.notifies.dispatch.length, 2 );
+	assert.deepEqual( blend.notifies.dispatch[0].ranges, [ [ 50, 150 ] ] );
 	const end = step( [ layer( a ) ], 0 );
 	assert.equal( end.selected, null, "removing primary returns to ambient, not the outgoing set" );
 	const repeat = step( [ layer( animationActivation( .2 ) ) ], 0 );
 	assert.deepEqual( repeat.selected, selector );
 	const same = step( [ layer( animationActivation( .3 ) ) ], 0 );
-	assert.deepEqual( same.restarted, [ selector ] );
+	assert.deepEqual( same.notifies.restarted, [ selector ] );
 	selection.reset();
 	assert.equal( step( [], 0 ).selected, null );
 });
@@ -90,8 +90,7 @@ test("particle wrappers reject endpoint/LOD/daylight keys, retain inactive insta
 	const frame = ( from, to, selected = selector, restarted = [] ) => ({
 		selected,
 		revision: 0,
-		restarted,
-		dispatch: [ { selector, ranges: [ [ from, to ] ] } ]
+		notifies: { restarted, dispatch: [ { selector, ranges: [ [ from, to ] ] } ] }
 	});
 	const matrix = () => ({
 		regionId: 257,
@@ -163,8 +162,7 @@ test("a republished holder dispatches its particle keys from its clock entry", (
 	const frame = ( from, to ) => ({
 		selected: selector,
 		revision: 0,
-		restarted: [],
-		dispatch: [ { selector, ranges: [ [ from, to ] ] } ]
+		notifies: { restarted: [], dispatch: [ { selector, ranges: [ [ from, to ] ] } ] }
 	});
 	const matrix = () => ({ regionId: 257, matrix: Float32Array.of( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 ) });
 	const step = ( time, modelAnimation ) =>

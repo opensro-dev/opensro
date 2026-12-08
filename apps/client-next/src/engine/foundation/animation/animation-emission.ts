@@ -154,7 +154,7 @@ export function createAnimationEmission( allocate: () => number ) {
 					owners.set( id, owner );
 				}
 				for (
-					let selectorIndex = 0, selectorList = animation?.restarted ?? [];
+					let selectorIndex = 0, selectorList = animation?.notifies.restarted ?? [];
 					selectorIndex < selectorList.length;
 					selectorIndex++
 				) {
@@ -178,7 +178,7 @@ export function createAnimationEmission( allocate: () => number ) {
 					}
 				}
 				for (
-					let dispatchIndex = 0, dispatchList = animation?.dispatch ?? [];
+					let dispatchIndex = 0, dispatchList = animation?.notifies.dispatch ?? [];
 					dispatchIndex < dispatchList.length;
 					dispatchIndex++
 				) {

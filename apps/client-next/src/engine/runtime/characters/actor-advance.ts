@@ -21,6 +21,7 @@ import { cosScale, monsterScale } from "@/engine/foundation/rendering/monster-sc
 import { jobWarScale } from "@/engine/foundation/gameplay/jobwar";
 import { characterHeadingYaw, radians } from "@/engine/foundation/math/angles";
 import type { EntityState } from "@/engine/contracts/world";
+import type { Pose } from "@/engine/contracts/gameplay";
 import type { ActorClock, CharacterActor, LayerClock } from "@/engine/contracts/character";
 import { carriedLod, carriedPose, carriedTint } from "./actor-values";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
@@ -42,12 +43,100 @@ const PROTECTED_ANIMATION_DISTANCE = 300;
 
 /*
 ================
+AdvanceUpdate
+
+The actor an advance is updating (createActorAdvance's update context).
+================
+*/
+interface AdvanceUpdate {
+	entity: EntityState;
+	resource: ActorAppearance["resource"];
+	decision: MotionDecision;
+	frame: ActorFrame;
+	metadata: ActorAppearance["resource"]["animationStates"];
+}
+
+/*
+================
+drawnPose
+
+The actor's last drawn pose, written in place: one pose per actor for
+its life. Its readers take its values within the next frames
+(actor-motion's hold copies it), so none keeps the object.
+================
+*/
+function drawnPose( held: Pose | undefined, from: Pose ): Pose {
+	if ( !held ) return { ...from };
+	const pose = held as { -readonly [K in keyof Pose]: Pose[K]; };
+	pose.regionId = from.regionId;
+	pose.x = from.x;
+	pose.y = from.y;
+	pose.z = from.z;
+	pose.angle = from.angle;
+	return pose;
+}
+
+/*
+================
 createActorAdvance
 ================
 */
 export function createActorAdvance( owner: ActorOwner ) {
 	// The stamp advance fills each frame; an actor built again keeps a copy.
 	const scratch = {} as StampScratch<RecordStamp>;
+	// The actor advance is updating: its lookups read it, as Unreal's
+	// animation update context is the tick's own, never a closure per
+	// actor per frame. Set at the top of every advance.
+	const update = {} as AdvanceUpdate;
+	// A blend's dispatch rows by installation, refilled per actor.
+	const sampledRows = new Map<AnimationActivation, AnimationDispatch>();
+	/*
+	================
+	motionMetadata
+
+	The updating actor's clip metadata. The native idle metadata is kept
+	through its outgoing blend.
+	================
+	*/
+	function motionMetadata( name: string ) {
+		const { state } = update.decision, { published } = owner;
+		if ( state.stallMotion?.motion?.clip === name ) return state.stallMotion.motion.definition;
+		if ( state.combatIdle?.motion?.clip === name ) return state.combatIdle.motion.definition;
+		return update.metadata?.[name] ?? published.animationStates.get( update.resource.codename )?.[name];
+	}
+	/*
+	================
+	motionDuration
+
+	A clip's length in milliseconds for the dispatch: its metadata's, else
+	the model clip's.
+	================
+	*/
+	function motionDuration( name: string ): number {
+		const { resources } = owner;
+		return motionMetadata( name )?.durationMs ??
+			Math.round( resources.duration( update.resource.glb, name ) * 1000 );
+	}
+	/*
+	================
+	soundSource
+
+	Equipment, surface and world position, resolved only when a cue is
+	due: cursor advancement stays independent of visibility.
+	================
+	*/
+	function soundSource() {
+		const { entity, resource, decision } = update,
+			{ published, soundSurface } = owner,
+			{ soundContext } = update.frame;
+		const context = soundContext( entity, decision.cast?.skill, decision.state.hitCritical );
+		return {
+			profile: resource.soundProfileName ?? published.soundProfiles.get( resource.codename ) ?? resource.codename,
+			position: worldAudioPosition( decision.nativePose ),
+			surface: context.player ? soundSurface( decision.nativePose ) : undefined,
+			context
+		};
+	}
 	/*
 	================
 	recordStamp
@@ -253,35 +342,19 @@ export function createActorAdvance( owner: ActorOwner ) {
 				actionMask
 			} = decision;
 			if ( sampleActorDetails ) probe?.detailBegin( "actor-sounds" );
-			const metadata = resource.animationStates ?? published.animationStates.get( resource.codename );
-			// Retain the native idle metadata through its outgoing blend.
-			const motionMetadata = ( name: string ) =>
-				state.stallMotion?.motion?.clip === name ?
-					state.stallMotion.motion.definition :
-					state.combatIdle?.motion?.clip === name ?
-					state.combatIdle.motion.definition :
-					metadata?.[name] ?? published.animationStates.get( resource.codename )?.[name];
-			// Resolve equipment, surface and world position only when a cue
-			// is due. Cursor advancement remains independent of visibility.
-			const soundSource = () => {
-				const context = soundContext( entity, cast?.skill, state.hitCritical );
-				return {
-					profile: resource.soundProfileName ?? published.soundProfiles.get( resource.codename ) ??
-						resource.codename,
-					position: worldAudioPosition( nativePose ),
-					surface: context.player ? soundSurface( nativePose ) : undefined,
-					context
-				};
-			};
+			update.entity = entity;
+			update.resource = resource;
+			update.decision = decision;
+			update.frame = frame;
+			update.metadata = resource.animationStates ?? published.animationStates.get( resource.codename );
 			// ADD670 retains both outgoing and incoming installations. Clip
 			// names and weights cannot identify cursors across a reinstallation.
-			const retainedActivations = new Set<AnimationActivation>();
+			const retainedActivations = state.retainedActivations ??= new Set<AnimationActivation>();
+			retainedActivations.clear();
 			const dispatch = (state.dispatch ??= createAnimationDispatch()).step(
 				layers,
 				animationDeltaMs,
-				name =>
-					motionMetadata( name )?.durationMs ??
-						Math.round( resources.duration( resource.glb, name ) * 1000 ),
+				motionDuration,
 				seconds
 			);
 			// Most actors have one installation. Keep that row directly; blends
@@ -289,7 +362,8 @@ export function createActorAdvance( owner: ActorOwner ) {
 			// Dispatch omits zero-duration rows, so even the single row must match
 			// by installation identity rather than by its position in the list.
 			const single = dispatch.length === 1 ? dispatch[0] : undefined;
-			const sampled = dispatch.length > 1 ? new Map<AnimationActivation, AnimationDispatch>() : undefined;
+			const sampled = dispatch.length > 1 ? sampledRows : undefined;
+			sampledRows.clear();
 			if ( sampled ) {
 				for ( let rowIndex = 0, rowList = dispatch; rowIndex < rowList.length; rowIndex++ ) {
 					const row = rowList[rowIndex]!;
@@ -350,7 +424,7 @@ export function createActorAdvance( owner: ActorOwner ) {
 				if ( auxiliaryCommit !== undefined ) committedAuxiliary.set( entity.gid, auxiliaryCommit );
 				state.modifierResource = resource;
 				state.modifierLayers = layers;
-				state.lastDrawnPose = { ...renderPose };
+				state.lastDrawnPose = drawnPose( state.lastDrawnPose, renderPose );
 				record = moved ? movedRecord( kept, stamp ) : { actor: kept.actor, stamp: kept.stamp, base: kept.base };
 				// The kept actor (or its moved copy) is published; its clocks
 				// travel in the frame's table (actor-clock.ts).
@@ -368,7 +442,7 @@ export function createActorAdvance( owner: ActorOwner ) {
 						1;
 				state.modifierResource = resource;
 				state.modifierLayers = layers;
-				state.lastDrawnPose = { ...renderPose };
+				state.lastDrawnPose = drawnPose( state.lastDrawnPose, renderPose );
 				const last = state.published;
 				next.set(
 					entity.gid,

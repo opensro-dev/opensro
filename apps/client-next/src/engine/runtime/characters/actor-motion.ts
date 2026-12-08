@@ -473,7 +473,8 @@ export function createActorMotion( owner: ActorOwner ) {
 		) {
 			state.navigationHold = displaced ? undefined : {
 				revision: movementRevision,
-				pose: requestedMoving ? renderPose : state.lastDrawnPose ?? renderPose,
+				// The hold keeps its pose: a copy, as the drawn pose is rewritten.
+				pose: requestedMoving || !state.lastDrawnPose ? renderPose : { ...state.lastDrawnPose },
 				logical: { ...nativePose },
 				mode: entity.movementMode
 			};

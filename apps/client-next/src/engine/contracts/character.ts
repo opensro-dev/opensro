@@ -262,7 +262,7 @@ export interface CharacterActor {
 	readonly shadowSize?: number;
 	readonly shadowAttachment?: boolean;
 	readonly modifierId?: number;
-	readonly modelAnimation?: import("@/engine/foundation/animation/model-animation").ModelAnimationFrame;
+	readonly modelAnimation?: import("@/engine/foundation/animation/model-animation").ModelAnimationState;
 	readonly animationLod?: { readonly fraction: number; readonly crowded: boolean; readonly optional?: boolean; };
 	/** A scenery emitter's holder (its placement) was in the last view
 	 * (world.ts scenery). false stops the emitter's clock: an object attached

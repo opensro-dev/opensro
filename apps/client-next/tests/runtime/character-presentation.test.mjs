@@ -2925,7 +2925,7 @@ test("a same-batch respawn steps its own key cursor beside its fading copy", () 
 	f.presentation.receiveLifecycle( [ { kind: "despawn", gid: 1 } ] );
 	f.step( [ body ], .5 );
 	f.step( [ body ], .52 );
-	const published = f.actors.find( a => a.gid === 1 ).modelAnimation.dispatch.map( row => row.ranges ),
+	const published = f.actors.find( a => a.gid === 1 ).modelAnimation.notifies.dispatch.map( row => row.ranges ),
 		kept = published.map( ranges => ranges.map( range => [ ...range ] ) );
 	assert.ok( kept.some( ranges => ranges.length ), "the respawned body dispatched keys" );
 	f.step( [ body ], .54 );

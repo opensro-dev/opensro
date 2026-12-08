@@ -2466,7 +2466,7 @@
 			"consumer": "src/engine/foundation/animation/animation-dispatch.ts",
 			"provider": "src/engine/runtime/characters/actor-advance.ts",
 			"functions": [
-				"callback:step:2"
+				"motionDuration"
 			]
 		},
 		{
@@ -5914,7 +5914,7 @@
 		{
 			"file": "src/engine/runtime/characters/actor-advance.ts",
 			"expression": "resources.duration",
-			"function": "callback:step:2",
+			"function": "motionDuration",
 			"kind": "callback",
 			"reason": "Characters owner lends its synchronous resource admission and clip lookup to the per-actor phase; the original loop made the same calls."
 		},

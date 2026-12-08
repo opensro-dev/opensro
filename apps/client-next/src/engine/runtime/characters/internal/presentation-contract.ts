@@ -306,7 +306,11 @@ export interface CharacterPresentationState {
 	// already spent its correction inside posePresentation by the time
 	// actor-motion sees the cast, so the WAIT hold takes this pose, not
 	// the corrected one the same frame's pose() returned.
+	// The pose last drawn, one object for the actor's life written in place
+	// (actor-advance.ts drawnPose): a reader that keeps it copies it.
 	lastDrawnPose?: import("@/engine/contracts/gameplay").Pose;
+	// The installations the last advance kept, refilled by each advance.
+	retainedActivations?: Set<import("@/engine/foundation/animation/animation-activation").AnimationActivation>;
 	actionRevision?: number;
 	actionMode?: number;
 	actionMask?: number;

@@ -132,7 +132,7 @@ test("a wing handle's stand set is selected and dispatched on its own clock", ()
 	assert.ok( frame, "the wing's model animation travels in its clock entry" );
 	assert.deepEqual( frame.selected, { set: "default", state: 0 } );
 	// 1.9 s of stand: the dispatched range reaches past the 1800 ms key.
-	const ranges = frame.dispatch.flatMap( d => d.ranges );
+	const ranges = frame.notifies.dispatch.flatMap( d => d.ranges );
 	assert.ok( ranges.some( ( [from, to] ) => from <= 1800 && 1800 < to ), JSON.stringify( ranges ) );
 });
 

@@ -171,21 +171,14 @@ export function createActorSnapshots() {
 	================
 	copyModelAnimation
 
-	The row's own copy of the clock's model animation frame.
+	The clock's model animation state, kept by reference: a state is one
+	object per revision and never written after (model-animation.ts), as a
+	render proxy keeps what the game thread sent. Its notify queue is the
+	presentation's and is never read here.
 	================
 	*/
 	function copyModelAnimation( target: Actor, clock: ActorClock ) {
-		target.modelAnimation = clock.modelAnimation ?
-			{
-				...clock.modelAnimation,
-				restarted: clock.modelAnimation.restarted.map( s => ({ ...s }) ),
-				selected: clock.modelAnimation.selected ? { ...clock.modelAnimation.selected } : null,
-				dispatch: clock.modelAnimation.dispatch.map( row => ({
-					selector: { ...row.selector },
-					ranges: row.ranges.map( range => [ range[0], range[1] ] as const )
-				}) )
-			} :
-			undefined;
+		target.modelAnimation = clock.modelAnimation;
 	}
 	/*
 	================
