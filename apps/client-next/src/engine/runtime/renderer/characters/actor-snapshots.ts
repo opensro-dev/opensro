@@ -235,18 +235,24 @@ export function createActorSnapshots() {
 		pose.yaw = source.pose.yaw;
 	}
 	/*
-	================
-	republication
+================
+republication
 
-	Whether an actor is its row's last source again, or a copy of it that
-	moved (the entry's base): its fields were validated with that source,
-	and only its clocks and pose are read.
-	================
+Whether an actor is its row's last source again, or a copy of it that
+moved (the entry's base): its fields were validated with that source,
+and only its clocks and pose are read. The source itself again, with
+no clock entry, is the same republication with the source as its own
+clock: a producer signals a change with a new object or an entry,
+never by mutating a published record (the rows stay copies, so a
+mutation after admission is still invisible until one arrives).
+================
 	*/
 	function republication( actor: CharacterActor, entries: ActorClocks | undefined ) {
-		const entry = entries?.get( actor ), last = sources.get( actor.gid );
-		if ( !entry || last === undefined ) return false;
-		return last === actor || last === entry.base;
+		const last = sources.get( actor.gid );
+		if ( last === undefined ) return false;
+		if ( last === actor ) return true;
+		const entry = entries?.get( actor );
+		return !!entry && last === entry.base;
 	}
 	/*
 	================
@@ -410,9 +416,10 @@ export function createActorSnapshots() {
 			seen = new Set();
 			// Validate the entire publication before changing any admitted snapshot.
 			// A clock copy is the row's last source object republished with
-			// a clock entry, or that source moved (republication): its
-			// fields were validated with it, and only its clocks and pose
-			// are read. Every other actor is validated in full.
+			// a clock entry, that source moved, or that source itself again
+			// (republication): its fields were validated with it, and only
+			// its clocks and pose are read. Every other actor is validated
+			// in full.
 			const clocks: boolean[] = [];
 			for ( const actor of value ) clocks.push( republication( actor, entries ) );
 			for ( let i = 0; i < value.length; i++ ) {
