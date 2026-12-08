@@ -37,7 +37,7 @@ import {
 	type EffectMark,
 	type OtherPlayerEffects
 } from "@/engine/foundation/animation/effect-owner";
-import type { FrameClocks } from "@/engine/foundation/animation/actor-clock";
+import { createTimeEntries, type FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import {
 	petGearChainDelay,
 	WOLF_EFFECT_MAX_PARTS,
@@ -378,8 +378,9 @@ deletes nothing and allocates nothing.
 */
 function pruneUnstamped<K, V>( index: Map<K, V>, stamps: Map<K, number>, stamp: number ) {
 	if ( index.size === 0 ) return;
-	for ( const [key, at] of stamps ) {
-		if ( at === stamp ) continue;
+	// Keys, not entries: an entry pair per key is a per-frame allocation.
+	for ( const key of stamps.keys() ) {
+		if ( stamps.get( key ) === stamp ) continue;
 		stamps.delete( key );
 		index.delete( key );
 	}
@@ -408,6 +409,8 @@ export function createCharacterEffects(
 	status = createStatusOwner()
 ) {
 	const hitLights = createHitLights();
+	// Each republished actor's one time entry (actor-clock.ts createTimeEntries).
+	const timeEntry = createTimeEntries();
 	// step's per-frame indexes, refilled at the top of each step instead of
 	// built anew: a teamfight rebuilt five of them over every entity each
 	// frame (owner fight trace 2026-12-08: effects.step 0.51 ms/f, its Map
@@ -1720,14 +1723,15 @@ export function createCharacterEffects(
 					// clear the hwan material register either.
 					const enabled = entity.appearanceState?.[2] === 1;
 					if ( !enabled && view.tint ) {
-						const script: MaterialScript = {
-							kind: "material",
-							from: view.tint.from,
-							to: view.tint.to,
-							durationMs: 1000
-						};
 						const row = materials.get( entity.gid );
 						if ( !row || row.script.kind !== "material" || row.script.from !== view.tint.from ) {
+							// Built on a change only: a tinted fighter keeps its row.
+							const script: MaterialScript = {
+								kind: "material",
+								from: view.tint.from,
+								to: view.tint.to,
+								durationMs: 1000
+							};
 							materials.set( entity.gid, {
 								script,
 								elapsed: 0,
@@ -3204,7 +3208,7 @@ export function createCharacterEffects(
 							// Only its time moves: the stored actor is pushed
 							// again, its clock in the frame's table.
 							if ( clocks ) {
-								clocks.set( visual.actor, { time: Math.max( 0, now - visual.at ) } );
+								clocks.set( visual.actor, timeEntry( visual.actor, Math.max( 0, now - visual.at ) ) );
 								result.push( visual.actor );
 							} else result.push( { ...visual.actor, time: Math.max( 0, now - visual.at ) } );
 						}
@@ -3253,7 +3257,7 @@ export function createCharacterEffects(
 								};
 								keptByOwnerPose.set( row, kept );
 							}
-							clocks.set( kept.actor, { time: Math.max( 0, now - row.clock.started ) } );
+							clocks.set( kept.actor, timeEntry( kept.actor, Math.max( 0, now - row.clock.started ) ) );
 							result.push( kept.actor );
 						}
 					}
@@ -3320,7 +3324,7 @@ export function createCharacterEffects(
 							};
 							keptByPose.set( visual, kept );
 						}
-						clocks.set( kept.actor, { time: age } );
+						clocks.set( kept.actor, timeEntry( kept.actor, age ) );
 						result.push( kept.actor );
 					}
 				}
@@ -3675,7 +3679,10 @@ export function createCharacterEffects(
 										};
 										keptByOwnerPose.set( visual, kept );
 									}
-									clocks.set( kept.actor, { time: Math.max( 0, now - visual.started - cycle ) } );
+									clocks.set(
+										kept.actor,
+										timeEntry( kept.actor, Math.max( 0, now - visual.started - cycle ) )
+									);
 									result.push( kept.actor );
 								}
 							}
@@ -4164,7 +4171,7 @@ export function createCharacterEffects(
 							};
 							keptAttached.set( visual, kept );
 						}
-						clocks.set( kept.actor, { time: Math.max( 0, elapsed - cycle ) } );
+						clocks.set( kept.actor, timeEntry( kept.actor, Math.max( 0, elapsed - cycle ) ) );
 						result.push( kept.actor );
 					}
 					for ( const auxiliary of visual.auxiliary ?? [] ) {
@@ -4208,7 +4215,10 @@ export function createCharacterEffects(
 								};
 								keptAuxiliary.set( auxiliary, kept );
 							}
-							clocks.set( kept.actor, { time: Math.max( 0, now - auxiliary.started - cycle ) } );
+							clocks.set(
+								kept.actor,
+								timeEntry( kept.actor, Math.max( 0, now - auxiliary.started - cycle ) )
+							);
 							result.push( kept.actor );
 						}
 					}
@@ -4230,7 +4240,7 @@ export function createCharacterEffects(
 							kept = { pose: owner.pose, actor: { ...actor, pose: owner.pose, time: 0 } };
 							keptByPose.set( actor, kept );
 						}
-						clocks.set( kept.actor, { time: Math.max( 0, now - row.started ) } );
+						clocks.set( kept.actor, timeEntry( kept.actor, Math.max( 0, now - row.started ) ) );
 						result.push( kept.actor );
 					}
 				}
@@ -4631,7 +4641,7 @@ export function createCharacterEffects(
 					// in the frame's table.
 					if ( clocks ) {
 						const born = active.get( id )!.actor;
-						clocks.set( born, { time: 0 } );
+						clocks.set( born, timeEntry( born, 0 ) );
 						result.push( born );
 					} else result.push( { ...active.get( id )!.actor, time: 0 } );
 				}

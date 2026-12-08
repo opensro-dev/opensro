@@ -15,7 +15,7 @@ import { modelParticleAttachment } from "./model-emission";
 import { radians } from "@/engine/foundation/math/angles";
 import type { ModifierSelector } from "./model-animation";
 import type { CharacterActor } from "@/engine/contracts/character";
-import { actorClock, type FrameClocks } from "./actor-clock";
+import { actorClock, createTimeEntries, type FrameClocks } from "./actor-clock";
 import { effectProgramModel } from "@/engine/foundation/assets/effect-programs";
 export interface AnimationParticleSet extends ModifierSelector {
 	readonly particles: readonly ModelParticle[];
@@ -63,6 +63,8 @@ Keys use [from,to); inactive queues retain their wrappers and instances.
 ================
 */
 export function createAnimationEmission( allocate: () => number ) {
+	// Each republished actor's one time entry (actor-clock.ts createTimeEntries).
+	const timeEntry = createTimeEntries();
 	type Instance = {
 		actor: CharacterActor;
 		started: number;
@@ -237,7 +239,7 @@ export function createAnimationEmission( allocate: () => number ) {
 							};
 						}
 						if ( clocks ) {
-							clocks.set( published.actor, { time: seconds - instance.started } );
+							clocks.set( published.actor, timeEntry( published.actor, seconds - instance.started ) );
 							out.push( published.actor );
 						} else out.push( { ...published.actor, time: seconds - instance.started } );
 					}
@@ -254,7 +256,7 @@ export function createAnimationEmission( allocate: () => number ) {
 				}
 				if ( out.length < capacity && ready( tail.actor.model ) ) {
 					if ( clocks ) {
-						clocks.set( tail.actor, { time: seconds - tail.started } );
+						clocks.set( tail.actor, timeEntry( tail.actor, seconds - tail.started ) );
 						out.push( tail.actor );
 					} else out.push( { ...tail.actor, time: seconds - tail.started } );
 				}

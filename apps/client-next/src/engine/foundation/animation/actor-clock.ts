@@ -187,3 +187,31 @@ export function clocked( actor: CharacterActor, clocks: ActorClocks | undefined 
 		own.layers;
 	return time === own.time && layers === own.layers ? { ...actor, ...own } : { ...actor, ...own, time, layers };
 }
+
+/*
+================
+createTimeEntries
+
+A presenter's persistent time-only clock entries, one per actor it
+republishes: entry writes the frame's time into the actor's own entry and
+returns it, so a kept actor republished every frame allocates nothing.
+Safe because every reader takes an entry within its frame: the renderer
+copies the time at publication, and the last frame's table is only ever
+carried forward unchanged (carryClock, presentation-view keepShown). The
+book is the presenter's own (a WeakMap: an actor no longer published
+takes its entry with it), never module state.
+================
+*/
+export function createTimeEntries() {
+	const entries = new WeakMap<CharacterActor, { time: number; }>();
+	return ( actor: CharacterActor, time: number ): ActorClock => {
+		let entry = entries.get( actor );
+		if ( entry ) {
+			entry.time = time;
+			return entry;
+		}
+		entry = { time };
+		entries.set( actor, entry );
+		return entry;
+	};
+}

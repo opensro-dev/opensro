@@ -13,7 +13,7 @@ the same 'bsr' particle transform.
 */
 import { ambientModelParticles, type ModelParticle } from "./model-particles";
 import type { CharacterActor } from "@/engine/contracts/character";
-import { actorClock, type FrameClocks } from "./actor-clock";
+import { actorClock, createTimeEntries, type FrameClocks } from "./actor-clock";
 import { effectProgramModel } from "@/engine/foundation/assets/effect-programs";
 
 /*
@@ -75,6 +75,8 @@ copies (actor-snapshots.ts).
 ================
 */
 export function createModelEmission( allocate: () => number ) {
+	// Each republished actor's one time entry (actor-clock.ts createTimeEntries).
+	const timeEntry = createTimeEntries();
 	const rows = new Map<
 		number,
 		{
@@ -196,7 +198,7 @@ export function createModelEmission( allocate: () => number ) {
 						};
 					}
 					if ( clocks ) {
-						clocks.set( published.actor, { time: seconds - row.started[i]! } );
+						clocks.set( published.actor, timeEntry( published.actor, seconds - row.started[i]! ) );
 						out.push( published.actor );
 					} else out.push( { ...published.actor, time: seconds - row.started[i]! } );
 				}
