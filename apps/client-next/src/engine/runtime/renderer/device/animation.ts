@@ -307,16 +307,49 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 	/*
 	================
 	clipPlanFor
+
+	The clip plan of clips: its index and eligibility, which is all a
+	per-frame caller reads. A light plan (its bytes uploaded, then given
+	up) answers as it stands: rebuilding the packed bytes here made every
+	frame of a model the static budget had refused - never admitted,
+	never marked unsupported - repack its whole clip set (the fight heap
+	window's largest churn). Only an admission uploading a set that is
+	not resident needs the bytes (clipPlanBytes).
 	================
 	*/
 	function clipPlanFor( clips: readonly CharacterClip[] ): GpuClipPlan | null {
-		let plan = clipPlans.get( clips );
-		// A light plan (its bytes uploaded, then given up) rebuilds when a
-		// caller needs the bytes again: an admission after retirement.
+		const plan = clipPlans.get( clips );
+		if ( plan !== undefined ) return plan;
+		return buildClipPlan( clips );
+	}
+
+	/*
+	================
+	clipPlanBytes
+
+	The clip plan of clips with its packed bytes: a light plan rebuilds
+	when a caller needs the bytes again - an admission after retirement,
+	once per admission, never per frame.
+	================
+	*/
+	function clipPlanBytes( clips: readonly CharacterClip[] ): GpuClipPlan | null {
+		const plan = clipPlans.get( clips );
 		if ( plan && plan.data !== NO_PLAN_DATA ) return plan;
 		if ( plan === null ) return null;
+		return buildClipPlan( clips );
+	}
+
+	/*
+	================
+	buildClipPlan
+
+	Packs clips (extending the body's latest plan when it can) and
+	caches the result, full bytes and all.
+	================
+	*/
+	function buildClipPlan( clips: readonly CharacterClip[] ): GpuClipPlan | null {
 		const first = clips[0];
-		plan = createGpuClipPlan( clips, first ? latestClipPlans.get( first ) : undefined );
+		const plan = createGpuClipPlan( clips, first ? latestClipPlans.get( first ) : undefined );
 		clipPlans.set( clips, plan );
 		if ( first && plan ) latestClipPlans.set( first, { clips, plan } );
 		return plan;
@@ -433,13 +466,15 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 	function admit( model: CharacterModel ): Model | null {
 		const admitted = models.get( model );
 		if ( admitted ) return admitted;
-		const clipPlan = clipPlanFor( model.clips );
+		// A resident set is only read (its light plan); a new one is
+		// uploaded, so only that path may rebuild packed bytes.
+		const shared = clipSets.has( model.clips );
+		const clipPlan = shared ? clipPlanFor( model.clips ) : clipPlanBytes( model.clips );
 		const skeletonPlan = clipPlan ? skeletonPlanFor( model, clipPlan.nodes ) : null;
 		if ( !clipPlan || !skeletonPlan || !skeletonPlan.configurations.size ) {
 			unsupported.add( model );
 			return null;
 		}
-		const shared = clipSets.has( model.clips );
 		const bytes = skeletonPlan.data.byteLength + (shared ? 0 : clipPlan.data.byteLength);
 		if ( staticBytes + bytes > STATIC_BYTES ) return null;
 		const clips = residentClips( model, clipPlan );

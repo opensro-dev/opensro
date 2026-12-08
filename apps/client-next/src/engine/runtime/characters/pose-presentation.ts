@@ -474,8 +474,12 @@ export function createPosePresentation() {
 	function chainOf( row: SampleTrack, path: readonly Pose[] ): WalkingChain {
 		let chain = walkingChains.get( path );
 		if ( !chain ) {
-			chain = measureWalkingChain( path, row.chain );
+			const previous = row.chain;
+			chain = measureWalkingChain( path, previous );
 			walkingChains.set( path, chain );
+			// A slid path took over previous' arrays and rewrote them: the
+			// old path must measure again if it ever returns.
+			if ( previous && previous.spans === chain.spans ) walkingChains.delete( previous.path );
 		}
 		row.chain = chain;
 		return chain;

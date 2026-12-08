@@ -13,7 +13,7 @@ exact coefficients the native float path rounds from.
 import type { WorldCamera } from "@/engine/contracts/scene";
 import type { Radians } from "@/engine/foundation/math/angles";
 import { hypot3 } from "@/engine/foundation/math/hypot";
-import { regionRelativeXZ } from "@/engine/foundation/world/world-space";
+import { regionRelativeXZ, writeRegionOffsetXZ } from "@/engine/foundation/world/world-space";
 /*
 ================
 identity
@@ -52,6 +52,48 @@ export function placement( region: number, origin: number, x: number, y: number,
 		rz,
 		1
 	] );
+}
+
+/*
+================
+placementInto
+
+placement's matrix, written into out (16 floats): the same words, from
+the same operations, without the array and tuple a frame of actors
+would otherwise allocate each (actor-transforms.ts retains one matrix
+per gid across frames). offset is the caller's region-offset scratch
+(writeRegionOffsetXZ fills it; it is read before anything else runs).
+================
+*/
+export function placementInto(
+	out: Float32Array,
+	offset: [number, number],
+	region: number,
+	origin: number,
+	x: number,
+	y: number,
+	z: number,
+	yaw: Radians
+): Float32Array {
+	const c = Math.cos( yaw ), s = Math.sin( yaw );
+	writeRegionOffsetXZ( origin, region, offset );
+	out[0] = c;
+	out[1] = 0;
+	out[2] = -s;
+	out[3] = 0;
+	out[4] = 0;
+	out[5] = 1;
+	out[6] = 0;
+	out[7] = 0;
+	out[8] = s;
+	out[9] = 0;
+	out[10] = c;
+	out[11] = 0;
+	out[12] = x + offset[0];
+	out[13] = y;
+	out[14] = z + offset[1];
+	out[15] = 1;
+	return out;
 }
 /*
 ================

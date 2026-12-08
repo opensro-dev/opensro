@@ -96,15 +96,26 @@ departure's row left over takes the last row, and other arrivals append.
 Only the changed rows' instances upload (dirty ranges).
 ================
 */
+// stableSlots' working set, emptied at every call: the ordering runs
+// once per group per frame and retained none of it, so a crowd frame
+// allocated a map and two arrays per group for nothing.
+const slotByGid = new Map<number, CharacterActor>();
+const slotScratch: (CharacterActor | null)[] = [];
+const arrivalScratch: CharacterActor[] = [];
+
 export function stableSlots( previous: readonly number[], rows: CharacterActor[] ) {
-	const byGid = new Map<number, CharacterActor>();
+	const byGid = slotByGid, slots = slotScratch, arrivals = arrivalScratch;
+	byGid.clear();
+	slots.length = 0;
+	arrivals.length = 0;
 	for ( const actor of rows ) byGid.set( actor.gid, actor );
-	const slots: (CharacterActor | null)[] = previous.map( gid => {
+	for ( const gid of previous ) {
 		const actor = byGid.get( gid ) ?? null;
 		if ( actor ) byGid.delete( gid );
-		return actor;
-	} );
-	const arrivals = [ ...byGid.values() ].sort( ( a, b ) => a.gid - b.gid );
+		slots.push( actor );
+	}
+	for ( const actor of byGid.values() ) arrivals.push( actor );
+	arrivals.sort( ( a, b ) => a.gid - b.gid );
 	let next = fillVacancies( slots, arrivals );
 	closeGaps( slots );
 	rows.length = 0;
@@ -173,6 +184,10 @@ export function createCharacterRows(
 	const particleSnapshots = new Map<number, { matrix: Float32Array; regionId: number; }>();
 	// Scratch basis for faceEffectMesh, which runs per billboard actor.
 	const billboardAxes = new Float64Array( BASIS_FLOATS );
+	// The rows' poses of the group being written, resolved once: the
+	// stream update reads the array synchronously and the row loop below
+	// reuses it, so a frame allocates no pose array per group.
+	const rowPoses: CharacterPose[] = [];
 
 	/*
 	================
@@ -268,10 +283,12 @@ export function createCharacterRows(
 		*/
 		writeBatchRows( frame: PrepareFrame, group: GroupFrame ) {
 			const { rows, model, batch } = group;
-			const refusals = batch.streams?.update( rows.map( preparedPose ), frame.geometry.prepareGpuBones, model );
+			rowPoses.length = 0;
+			for ( const actor of rows ) rowPoses.push( preparedPose( actor ) );
+			const refusals = batch.streams?.update( rowPoses, frame.geometry.prepareGpuBones, model );
 			for ( const reason of refusals ?? [] ) poses.reportGpuRefusal( rows[0]!.model, reason );
 			for ( let i = 0; i < rows.length; i++ ) {
-				const pose = preparedPose( rows[i]! ), transform = writeRowMatrix( frame, group, i );
+				const pose = rowPoses[i]!, transform = writeRowMatrix( frame, group, i );
 				for ( let p = 0; transform && p < model.primitives.length; p++ ) {
 					const primitive = model.primitives[p]!;
 					if ( !primitive.emission ) writeRowPalette( frame, group, pose, primitive, p, i, transform );

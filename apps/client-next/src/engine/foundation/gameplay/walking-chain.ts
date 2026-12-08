@@ -176,27 +176,67 @@ function writeBlockBounds( first: Pose, spans: readonly number[], bounds: number
 
 /*
 ================
+samePosePosition
+
+Whether two poses sit at the same place: the region and the three
+coordinates an edge vector is computed from. A publication republishes
+a walker's path as fresh pose objects (the simulation worker's batch
+is a structured clone), so the edge reuse below cannot key on pose
+identity: two poses at the same place give the same vector and length,
+bit for bit, because writeWorldVector and hypot3 read only these.
+================
+*/
+function samePosePosition( a: Pose, b: Pose ): boolean {
+	return a.regionId === b.regionId && a.x === b.x && a.y === b.y && a.z === b.z;
+}
+
+/*
+================
 measureWalkingChain
 
 previous, the chain of the path this one replaced, lends the measures of
 every edge that joins the same two poses: they are the values measuring
 would compute again. The distances before each edge are summed anew.
+
+A slid path (its first pose found in previous, shift poses in) also
+takes over previous' arrays: the shared edges' spans and lengths move
+down in place (copyWithin), only the new tail is measured, and the
+bounds are rewritten over the old ones. The values a search reads are
+exactly the ones a fresh measuring computes - a shared edge's span is
+copied, never recomputed - so the recycling changes no result.
 ================
 */
 export function measureWalkingChain( path: readonly Pose[], previous?: WalkingChain ): WalkingChain {
 	const edges = Math.max( 0, path.length - 1 ), blocks = Math.ceil( edges / CHAIN_BLOCK_EDGES );
-	const spans = zeroed( edges * 3 ), lengths = zeroed( edges ), before = zeroed( edges );
-	const bounds = zeroed( blocks * 4 );
 	const span: [number, number, number] = [ 0, 0, 0 ], plane: [number, number] = [ 0, 0 ];
 	let brokenAt = edges, distance = 0, shift = -1;
 	if ( previous && edges ) {
 		const limit = Math.min( previous.brokenAt, MAX_CHAIN_SHIFT );
-		for ( let d = 0; d < limit && shift < 0; d++ ) if ( previous.path[d] === path[0] ) shift = d;
+		for ( let d = 0; d < limit && shift < 0; d++ ) {
+			if ( samePosePosition( previous.path[d]!, path[0]! ) ) shift = d;
+		}
+	}
+	// The previous arrays a slide recycles; anything else measures into
+	// fresh ones, as before.
+	const recycled = shift >= 0 ? previous : undefined;
+	const spans = recycled ? recycled.spans : zeroed( edges * 3 ),
+		lengths = recycled ? recycled.lengths : zeroed( edges ),
+		before = recycled ? recycled.before : zeroed( edges ),
+		bounds = recycled ? recycled.bounds : zeroed( blocks * 4 );
+	if ( recycled ) {
+		const kept = Math.min( edges, Math.max( 0, recycled.brokenAt - shift ) );
+		spans.copyWithin( 0, shift * 3, (shift + kept) * 3 );
+		lengths.copyWithin( 0, shift, shift + kept );
 	}
 	for ( let e = 0; e < edges; e++ ) {
 		const from = path[e]!, to = path[e + 1]!, k = e + shift;
 		let length: number;
-		if ( shift >= 0 && k < previous!.brokenAt && previous!.path[k] === from && previous!.path[k + 1] === to ) {
+		const shared = shift >= 0 && k < previous!.brokenAt &&
+			samePosePosition( previous!.path[k]!, from ) && samePosePosition( previous!.path[k + 1]!, to );
+		if ( shared && recycled ) {
+			// The slide already moved this edge's span and length here.
+			length = lengths[e]!;
+		} else if ( shared ) {
 			spans[e * 3] = previous!.spans[k * 3]!;
 			spans[e * 3 + 1] = previous!.spans[k * 3 + 1]!;
 			spans[e * 3 + 2] = previous!.spans[k * 3 + 2]!;
@@ -215,7 +255,18 @@ export function measureWalkingChain( path: readonly Pose[], previous?: WalkingCh
 		before[e] = distance;
 		distance += length;
 	}
+	spans.length = edges * 3;
+	lengths.length = before.length = edges;
+	bounds.length = blocks * 4;
 	if ( brokenAt === edges && edges ) writeBlockBounds( path[0]!, spans, bounds );
+	else if ( recycled ) {
+		// A broken or empty chain reads zeroed measures past its end, as
+		// a fresh one does; recycled arrays still hold the old tail.
+		spans.fill( 0, brokenAt * 3 );
+		lengths.fill( 0, brokenAt );
+		before.fill( 0, brokenAt );
+		bounds.fill( 0 );
+	}
 	return { path, brokenAt, spans, lengths, before, bounds, point: [ 0, 0, 0 ], plane: [ 0, 0 ] };
 }
 

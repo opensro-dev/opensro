@@ -178,6 +178,9 @@ export function createBatchPlan( ports: PlanPorts ) {
 	// deferredActors: visible actors the render budget kept from drawing;
 	// deferredBodies: those of them without emission.
 	let renderBytes = 0, deferredActors = 0, deferredBodies = 0, visibleActors = 0;
+	// The parked pose evaluators' charge inside this frame's renderBytes
+	// (plan seeds it, admit may drop it: chargeFits).
+	let parkedCharge = 0;
 	// The frame plan's retained storage, charged to renderBytes: the larger
 	// capacity a batch with rows keeps (key -> capacity), and the batches
 	// without rows kept for their key's next rows.
@@ -288,6 +291,25 @@ export function createBatchPlan( ports: PlanPorts ) {
 
 	/*
 	================
+	chargeFits
+
+	Whether bytes fit the frame's render budget. Parked pose evaluators
+	are a cache charged ahead of admission (plan); when they are the
+	charge keeping an actor out, they drop and the question is asked
+	again, so retention never changes who a fresh renderer would admit.
+	================
+	*/
+	function chargeFits( bytes: number ): boolean {
+		if ( renderBytes + bytes <= CHARACTER_RENDER_BYTES ) return true;
+		if ( parkedCharge === 0 ) return false;
+		poses.dropParked();
+		renderBytes -= parkedCharge;
+		parkedCharge = 0;
+		return renderBytes + bytes <= CHARACTER_RENDER_BYTES;
+	}
+
+	/*
+	================
 	admit
 
 	Charges cost for actor when it fits. A refused actor leaves capacity
@@ -298,7 +320,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 	*/
 	function admit( frame: PrepareFrame, plan: FramePlan, actor: CharacterActor, cost: Cost ): boolean {
 		if ( !Number.isSafeInteger( cost.bytes ) || cost.bytes < 0 ) return false;
-		if ( renderBytes + cost.bytes > CHARACTER_RENDER_BYTES ) return false;
+		if ( !chargeFits( cost.bytes ) ) return false;
 		renderBytes += cost.bytes;
 		const key = cost.key;
 		if ( key !== undefined && !plan.rows.has( key ) ) {
@@ -503,7 +525,11 @@ export function createBatchPlan( ports: PlanPorts ) {
 		*/
 		plan( frame: PrepareFrame, bodies: readonly CharacterActor[] ) {
 			const plan = newPlan();
-			renderBytes = materialClocks.bytes() + retainedBytes( frame );
+			// Parked evaluators (character-poses parkPose) are charged
+			// before any row: they are storage this frame holds. chargeFits
+			// drops the charge rather than refuse an actor over it.
+			parkedCharge = poses.parkedBytes();
+			renderBytes = materialClocks.bytes() + retainedBytes( frame ) + parkedCharge;
 			deferredActors = deferredBodies = 0;
 			for ( const actor of bodies ) {
 				if ( actor.drawGeometry === false ) continue;
