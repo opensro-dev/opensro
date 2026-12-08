@@ -250,6 +250,8 @@ export const COMBAT_LOADOUT = Object.freeze( {
 // The imbue is recast this long after the last one (past its 5 s
 // cooldown), across windows, so the blade stays imbued and no recast is
 // refused for its cooldown.
+// How long mobKill waits for the server to confirm a selected target.
+const SELECT_TIMEOUT_MS = 2000;
 const IMBUE_EVERY_MS = 5600;
 
 /*
@@ -262,6 +264,43 @@ function gmCommand( page, line ) {
 		line => globalThis.__benchRuntime.session( { kind: "gameplay", command: { kind: "gm-command", line } } ),
 		line
 	);
+}
+
+/*
+================
+mobKill
+
+Removes the scene's monsters after measurement with the native GM /MOBKILL
+(client 50B645..50B77E: subcmd 20, the selected object, mode 1 = no
+rewards): select each one, wait until the server confirms the target (the
+port holds one target request in flight, and /MOBKILL reads the confirmed
+selection), then kill it. Ordinary attacks cannot clean a strong-tiger
+scene: 56 rounds over the 180 s budget killed none of the 20 (15,275 HP
+each, 2026-12-08), so every run left its scene for the next.
+================
+*/
+export async function mobKill( page, gids ) {
+	for ( const gid of gids ) {
+		await page.evaluate(
+			gid => globalThis.__benchRuntime.session( { kind: "gameplay", command: { kind: "select", gid } } ),
+			gid
+		);
+		const selected = await page.waitForFunction(
+			gid => {
+				const decal = globalThis.__benchRuntime.gameplay().selectionDecal;
+				return decal?.kind === "target" && decal.gid === gid;
+			},
+			gid,
+			{ timeout: SELECT_TIMEOUT_MS }
+		).then( () => true, () => false );
+		if ( !selected ) continue;
+		await page.evaluate( () =>
+			globalThis.__benchRuntime.session( {
+				kind: "gameplay",
+				command: { kind: "gm-command", line: "/MOBKILL 1" }
+			} )
+		);
+	}
 }
 
 /*
