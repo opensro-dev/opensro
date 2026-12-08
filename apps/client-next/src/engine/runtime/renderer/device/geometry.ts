@@ -111,7 +111,8 @@ export function createGeometryResources(
 	retire: Retire = destroyNow,
 	lightmapSampling?: ( anisotropic: boolean ) => GPUSampler,
 	work?: GpuWork,
-	indirectDraws = true
+	indirectDraws = true,
+	releaseStacks = false
 ) {
 	const registry: DrawRegistry = { metadata: new Map(), buffers: new Map() };
 	// The scene surface and the sun cascade switch (geometry-bindings.ts).
@@ -203,7 +204,8 @@ export function createGeometryResources(
 		objectCull: drawCulls,
 		weatherParticles,
 		particles,
-		retire
+		retire,
+		releaseStacks
 	} );
 	// GPU sockets: one pipeline, one channel a character renderer.
 	const socketPipeline = animation ? createSocketPipeline( created ) : undefined;

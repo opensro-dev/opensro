@@ -208,14 +208,17 @@ Initialize one device generation and grant checked capabilities after its pipeli
 missing for a moment during a GPU reset, where on a first start it means
 this machine has no WebGPU. `fallbackAdapter` asks for the browser's
 software adapter instead of a hardware one: the last resort when device
-creation itself keeps refusing (#4882).
+creation itself keeps refusing (#4882). `releaseStacks` has each released
+draw record its stack for the stale-draw report (RuntimeDiagnostics
+drawReleaseStacks).
 ================
 */
 export function createDevice(
 	timingEnabled = false,
 	gpuAnimationEnabled = true,
 	recovering = false,
-	fallbackAdapter = false
+	fallbackAdapter = false,
+	releaseStacks = false
 ): DeviceOwner {
 	let textureFiltered = true, textureDetail = DEFAULT_TEXTURE_DETAIL;
 	// Experimental > Image / World / Lighting. All off is the native frame:
@@ -600,7 +603,8 @@ export function createDevice(
 				work,
 				// Intel gen-12lp hangs on indirect draws (gpu-facts.ts), so
 				// there the geometry culls choose on the CPU instead.
-				!facts || !adapterHangsOnIndirectDraws( facts )
+				!facts || !adapterHangsOnIndirectDraws( facts ),
+				releaseStacks
 			);
 			ui = createUiResources(
 				created,

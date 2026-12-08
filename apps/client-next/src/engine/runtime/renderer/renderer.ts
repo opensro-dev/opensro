@@ -57,6 +57,9 @@ const ENVIRONMENT_SUN_DIRECTION = 84;
 // geometry at time 0, so it leaves the GPU render clock to the world's
 // owner, as it leaves the actor table (createCharacters world).
 const PORTRAIT_OWNER = { world: false };
+// A stale-draw report's release stack when the page runs without the
+// draw-release-stacks probe (bootstrap.ts diagnosticsFromQuery).
+const RELEASE_STACKS_OFF = "(release stacks are off; reload with ?draw-release-stacks=1 to record them)";
 const INVENTORY_DOLL_WIDTH = 176;
 const INVENTORY_DOLL_HEIGHT = 318;
 // A pick casts a 3x3 grid of rays; the centre ray (row 1, column 1 of
@@ -279,7 +282,8 @@ export function createRenderer(
 			console.error(
 				`[SRO renderer] stale draw: list "${stale.list}" still held a released draw ` +
 					`(index ${stale.index} of ${stale.listLength}, released ${stale.releasedMsAgo} ms ago); ` +
-					"dropped it instead of submitting destroyed storage. Released by:\n" + stale.releaseStack
+					"dropped it instead of submitting destroyed storage. Released by:\n" +
+					(stale.releaseStack || RELEASE_STACKS_OFF)
 			)
 	);
 	let portraitDepth: import("./internal/gpu-contract").DepthTarget | null = null;
@@ -360,7 +364,9 @@ export function createRenderer(
 	const damageTextures = damageTextAssets();
 	const world = createWorldRenderer( undefined, readPickAlpha, random, sound ),
 		characters = createCharacters( random );
-	let device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false );
+	// Stale-draw release stacks cost an Error per released draw: a probe only.
+	const releaseStacks = diagnostics.drawReleaseStacks === true;
+	let device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false, false, false, releaseStacks );
 	const deviceRecovery = createDeviceRecovery();
 	// The clock of this renderer's device starts: a start that outlives
 	// its leg's bound is replaced like a loss (#5174, device-start.ts).
@@ -492,7 +498,13 @@ export function createRenderer(
 		deviceRecovery.began();
 		residentUi.clear();
 		residentUiProduct = null;
-		device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false, true, fallbackAdapter );
+		device = createDevice(
+			diagnostics.gpuTiming,
+			diagnostics.gpuAnimation !== false,
+			true,
+			fallbackAdapter,
+			releaseStacks
+		);
 		startWatch.replaced( performance.now() );
 		followFeatures( device );
 		device.textureOptions( video.records[video.active][8] === 1, video.records[video.active][9]! );

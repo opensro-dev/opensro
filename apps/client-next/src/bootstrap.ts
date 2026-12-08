@@ -24,14 +24,15 @@ from the page URL so a local run can flip probes without a rebuild.
 */
 function diagnosticsFromQuery() {
 	if ( import.meta.env.MODE === "beta" ) {
-		return { gpuAnimation: true, stages: false, gpuTiming: false, hoverPicking: true };
+		return { gpuAnimation: true, stages: false, gpuTiming: false, hoverPicking: true, drawReleaseStacks: false };
 	}
 	const query = new URLSearchParams( location.search );
 	return {
 		gpuAnimation: query.get( "gpu-animation" ) !== "0",
 		stages: query.get( "frame-stages" ) === "1",
 		gpuTiming: query.get( "gpu-timing" ) === "1",
-		hoverPicking: query.get( "hover-picking" ) !== "0"
+		hoverPicking: query.get( "hover-picking" ) !== "0",
+		drawReleaseStacks: query.get( "draw-release-stacks" ) === "1"
 	};
 }
 
