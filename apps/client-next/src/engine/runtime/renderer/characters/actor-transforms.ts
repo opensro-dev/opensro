@@ -121,6 +121,12 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 	// socket of a root attachment (the identity; only ever read).
 	const axes = new Float32Array( TRANSLATION ), turn = new Float32Array( MATRIX_FLOATS );
 	const rootSocket = identity();
+	// holderSocket's answer, refilled per call: attachedTransform reads
+	// it before anything else can ask.
+	const socketAnswer: { holder: CharacterActor | null; socket: Float32Array | null; } = {
+		holder: null,
+		socket: null
+	};
 	// The replay request, refilled per attached actor (replayAttached), and
 	// the placement query transformFor hands it.
 	let replaySite: ReplaySite | null = null;
@@ -175,8 +181,14 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 		const mountSocket = mount ?
 			holderBone( mount, actor.attachment!.bone, actor.attachment!.basis === "compound" ) :
 			null;
-		if ( mount && mountSocket ) return { holder: mount, socket: mountSocket };
-		return { holder, socket };
+		if ( mount && mountSocket ) {
+			socketAnswer.holder = mount;
+			socketAnswer.socket = mountSocket;
+			return socketAnswer;
+		}
+		socketAnswer.holder = holder;
+		socketAnswer.socket = socket;
+		return socketAnswer;
 	}
 
 	/*
@@ -220,7 +232,10 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 		cache: Map<number, Float32Array>,
 		chain: Set<number>
 	): Float32Array | null {
-		const { holder, socket: found } = holderSocket( actor, owner, rows );
+		// holderSocket always names a holder (the owner, or its mount on
+		// the retry); only the socket may be missing.
+		const { holder: foundHolder, socket: found } = holderSocket( actor, owner, rows );
+		const holder = foundHolder!;
 		// A bare rider sits on the mount's saddle in the mount's resource
 		// space, which carries the import adapter Sx(-1) (character.ts
 		// __gltf_left_handed__); the rider's own body applies it again.
