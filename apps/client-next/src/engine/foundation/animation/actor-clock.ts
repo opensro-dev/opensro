@@ -16,6 +16,7 @@ made here keeps the clocks and drops the base (ownClock).
 ===========================================================================
 */
 import type { ActorClock, ActorClocks, CharacterActor, CharacterLayer, LayerClock } from "@/engine/contracts/character";
+import type { AnimationActivation } from "./animation-activation";
 import { NO_CLOCK_END } from "./gpu-pose-layers";
 
 // The frame's own table, written while the frame is presented. A new map
@@ -30,6 +31,14 @@ const LINE_SLACK = 1e-6;
 // A line's rates: the time advances with the frame clock, or holds.
 const LINE_RATE_RUNNING = 1;
 const LINE_RATE_HELD = 0;
+// How far (seconds) a published time may sit from its line and still be
+// on it: the native key cursor advances whole milliseconds and carries the
+// fraction (AE05D0), so it runs within one millisecond of its rate's line;
+// the renderer reads a clean slot's time from the line, as Unreal's
+// update-rate optimization interpolates a skipped tick (#6049 S4).
+export const LINE_TOLERANCE = .001000001;
+// A weight off its line by rounding only.
+export const LINE_WEIGHT_SLACK = 1e-9;
 
 /*
 ================
@@ -239,7 +248,7 @@ export function createTimeEntries() {
 		entry.clock = kept ? line : timeLine( time, now, lineRate( row, time ) );
 		// A kept line's time is the line's own, bit for bit: the renderer
 		// derives a clean slot's time from it (contracts CharacterSlots).
-		entry.time = kept ? lineTime( line, now ) : time;
+		entry.time = kept ? lineSampleTime( line, now ) : time;
 		row.time = time;
 		return entry;
 	};
@@ -273,6 +282,171 @@ renderer use, so a clean slot's derived time equals the published one.
 export function lineTime( line: LayerClock, seconds: number ): number {
 	return line.time + line.rate * (seconds - line.at);
 }
+
+/*
+================
+lineSampleTime / lineWeight
+
+A layer line's sampled time (held at zero before its start, clamped to
+its end) and its weight (clamped to [0, 1]) at seconds: the values a
+lined layer publishes, and the ones the GPU skeleton pass reads.
+================
+*/
+export function lineSampleTime( line: LayerClock, seconds: number ): number {
+	return Math.min( Math.max( 0, lineTime( line, seconds ) ), line.end );
+}
+export function lineWeight( line: LayerClock, seconds: number ): number {
+	return Math.min( 1, Math.max( 0, line.weight + line.weightRate * (seconds - line.at) ) );
+}
 function lineRate( row: { time: number; }, time: number ): number {
 	return Math.abs( time - row.time ) <= LINE_SLACK ? LINE_RATE_HELD : LINE_RATE_RUNNING;
+}
+
+/*
+================
+MontagePlay
+
+One played layer as Unreal plays a montage (FAnimMontageInstance): from
+started its time holds at zero for hold seconds, then runs at rate,
+clamped to end; its weight blends in over blendIn, holds at one, and from
+outAt blends out over blendOut (from the weight it had entered, so a play
+stopped inside its blend-in fades from there).
+================
+*/
+export interface MontagePlay {
+	readonly started: number;
+	readonly hold: number;
+	readonly rate: number;
+	readonly end: number;
+	readonly blendIn: number;
+	readonly outAt: number;
+	readonly blendOut: number;
+}
+
+// A play's sections; its line changes only when the section does.
+const SECTION_IN = 0;
+const SECTION_HOLD = 1;
+const SECTION_OUT = 2;
+
+/*
+================
+playSection
+
+A play without a blend-in has no entry section: it is held from the start.
+================
+*/
+function playSection( play: MontagePlay, seconds: number ): number {
+	if ( seconds >= play.outAt ) return SECTION_OUT;
+	if ( play.blendIn <= 0 ) return SECTION_HOLD;
+	return seconds < play.started + play.blendIn ? SECTION_IN : SECTION_HOLD;
+}
+
+/*
+================
+sectionLine
+
+The line of a play's section, anchored where the section starts. The GPU
+skeleton pass clamps a weight only the way it moves (skeletal-samples.ts),
+so each section's weight starts inside [0, 1]: rising from zero, held at
+one, falling from the weight entered.
+================
+*/
+function sectionLine( play: MontagePlay, section: number ): LayerClock {
+	const anchor = section === SECTION_IN ?
+		play.started :
+		section === SECTION_HOLD ?
+		play.started + play.blendIn :
+		play.outAt;
+	const time = play.rate * (anchor - play.started - play.hold), end = play.end, rate = play.rate;
+	if ( section === SECTION_IN ) {
+		return { at: anchor, time, rate, weight: 0, weightRate: 1 / play.blendIn, end };
+	}
+	if ( section === SECTION_HOLD ) return { at: anchor, time, rate, weight: 1, weightRate: 0, end };
+	const entered = play.blendIn > 0 ? Math.min( 1, Math.max( 0, play.outAt - play.started ) / play.blendIn ) : 1;
+	if ( play.blendOut <= 0 ) return { at: anchor, time, rate, weight: 0, weightRate: 0, end };
+	return { at: anchor, time, rate, weight: entered, weightRate: -entered / play.blendOut, end };
+}
+
+/*
+================
+samePlay
+================
+*/
+function samePlay( a: MontagePlay, b: MontagePlay ): boolean {
+	return a.started === b.started && a.hold === b.hold && a.rate === b.rate && a.end === b.end &&
+		a.blendIn === b.blendIn && a.outAt === b.outAt && a.blendOut === b.blendOut;
+}
+
+/*
+================
+createMontageLines
+
+A presenter's book of played layers' lines, keyed by installation (the
+activation is the montage instance's identity): line(activation, play,
+seconds) returns the line of the section the play is in, the same object
+while the play and its section hold. The book is the presenter's own (a
+WeakMap: an installation no longer played takes its line with it).
+================
+*/
+export function createMontageLines() {
+	type Row = { play: MontagePlay; section: number; line: LayerClock; };
+	const rows = new WeakMap<AnimationActivation, Row>();
+	return ( activation: AnimationActivation, play: MontagePlay, seconds: number ): LayerClock => {
+		const section = playSection( play, seconds );
+		const row = rows.get( activation );
+		if ( row && row.section === section && samePlay( row.play, play ) ) return row.line;
+		const line = sectionLine( play, section );
+		rows.set( activation, { play, section, line } );
+		return line;
+	};
+}
+
+/*
+================
+playedLayer
+
+A layer as its line plays it at seconds: its time and weight are the
+line's (lineSampleTime, lineWeight), one value for the pose, the GPU and
+the slot ingest.
+================
+*/
+export function playedLayer(
+	layer: Omit<CharacterLayer, "time" | "weight" | "clock">,
+	line: LayerClock,
+	seconds: number
+): CharacterLayer {
+	return { ...layer, time: lineSampleTime( line, seconds ), weight: lineWeight( line, seconds ), clock: line };
+}
+
+/*
+================
+lineFollows
+
+Whether time and weight at seconds are on the line: the time within
+LINE_TOLERANCE of lineSampleTime, the weight within rounding of lineWeight.
+A loop's cursor wraps and its line does not, so a wrap leaves the line.
+================
+*/
+export function lineFollows( line: LayerClock, time: number, weight: number, seconds: number ): boolean {
+	if ( Math.abs( lineSampleTime( line, seconds ) - time ) > LINE_TOLERANCE ) return false;
+	return Math.abs( lineWeight( line, seconds ) - weight ) <= LINE_WEIGHT_SLACK;
+}
+
+/*
+================
+anchoredLine
+
+source's line moved to pass through time at seconds: the same rate,
+weight ramp and end, so only where the time stands changes.
+================
+*/
+export function anchoredLine( source: LayerClock, time: number, seconds: number ): LayerClock {
+	return {
+		at: seconds,
+		time,
+		rate: source.rate,
+		weight: source.weight + source.weightRate * (seconds - source.at),
+		weightRate: source.weightRate,
+		end: source.end
+	};
 }

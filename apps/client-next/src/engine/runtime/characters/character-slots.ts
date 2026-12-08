@@ -26,7 +26,7 @@ import {
 	SLOT_CLOCK,
 	SLOT_RECORD
 } from "@/engine/contracts/character";
-import { lineTime } from "@/engine/foundation/animation/actor-clock";
+import { LINE_TOLERANCE, lineFollows, lineSampleTime } from "@/engine/foundation/animation/actor-clock";
 
 // A slot's book row: its index and the frame stamp it was last published.
 type SlotRow = { index: number; seen: number; };
@@ -36,17 +36,59 @@ type SlotRow = { index: number; seen: number; };
 clockChanged
 
 Whether this frame's entry differs from last frame's for the renderer: a
-new line, layers, model animation or pose base, or a time its line does
-not give bit for bit. Entries ping-pong, so fields compare, not objects.
+new line, layers, model animation or pose base, or a time that is neither
+last frame's nor the one its line gives bit for bit. Entries ping-pong and
+republished copies wrap them anew, so fields compare, not objects. A
+held time is clean: an actor off view republishes the entry it was last
+shown with (presentation-view.ts keepShown), and like an unticked
+component's render proxy in Unreal its slot stays as it was.
 ================
 */
 function clockChanged( next: ActorClock | undefined, prior: ActorClock | undefined, seconds: number ): boolean {
 	if ( next === prior ) return false;
 	if ( !next || !prior ) return true;
-	if ( next.clock !== prior.clock || next.layers !== prior.layers ) return true;
+	if ( next.clock !== prior.clock || layersChanged( next.layers, prior.layers, seconds ) ) return true;
 	if ( next.modelAnimation !== prior.modelAnimation || next.base !== prior.base ) return true;
-	if ( !next.clock ) return next.time !== prior.time;
-	return next.time !== lineTime( next.clock, seconds );
+	if ( next.time === prior.time ) return false;
+	return !next.clock || Math.abs( next.time - lineSampleTime( next.clock, seconds ) ) > LINE_TOLERANCE;
+}
+
+/*
+================
+layersChanged
+
+Whether the layers differ for the renderer. A layer is one installation
+on one line, as an Unreal montage instance is one object for its whole
+play: it holds while its clip, installation and line are the same and its
+time and weight are on its line (lineFollows: the time within the native
+cursor's millisecond, as Unreal's update-rate optimization interpolates
+between ticks), or, unlined, last frame's. The arrays are rebuilt each frame, so layers
+compare, not arrays.
+================
+*/
+function layersChanged(
+	next: ActorClock["layers"],
+	prior: ActorClock["layers"],
+	seconds: number
+): boolean {
+	if ( next === prior ) return false;
+	if ( !next || !prior || next.length !== prior.length ) return true;
+	for ( let i = 0; i < next.length; i++ ) {
+		if ( layerChanged( next[i]!, prior[i]!, seconds ) ) return true;
+	}
+	return false;
+}
+function layerChanged(
+	next: NonNullable<ActorClock["layers"]>[number],
+	prior: NonNullable<ActorClock["layers"]>[number],
+	seconds: number
+): boolean {
+	if ( next === prior ) return false;
+	if ( next.clip !== prior.clip || next.activation !== prior.activation || next.clock !== prior.clock ) return true;
+	if ( next.loop !== prior.loop || next.lane !== prior.lane ) return true;
+	const line = next.clock;
+	if ( !line ) return next.time !== prior.time || next.weight !== prior.weight;
+	return !lineFollows( line, next.time, next.weight, seconds );
 }
 
 /*

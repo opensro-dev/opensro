@@ -8,7 +8,13 @@ survive frame publication, and retirement can borrow their current actors.
 
 ===========================================================================
 */
-import { actorClock, createRepublisher, type FrameClocks } from "@/engine/foundation/animation/actor-clock";
+import {
+	actorClock,
+	createMontageLines,
+	createRepublisher,
+	playedLayer,
+	type FrameClocks
+} from "@/engine/foundation/animation/actor-clock";
 import type { CharacterActor } from "@/engine/contracts/character";
 import type { EntityState, WorldEvent } from "@/engine/contracts/world";
 import type { GameplayState } from "@/engine/contracts/gameplay";
@@ -329,6 +335,8 @@ createAuxiliaryPresentation
 ================
 */
 export function createAuxiliaryPresentation( allocateActor: () => number ) {
+	// The booths' stand loops' lines, by installation (createMontageLines).
+	const montageLine = createMontageLines();
 	// The previous frame's effect actors' squared distances to the player,
 	// ascending, for the shared actor room (presentStages); undefined with
 	// no local player.
@@ -453,23 +461,20 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 				}
 				const clip = resource.clips.includes( "stand" ) ? "stand" : "";
 				const layers: NonNullable<CharacterActor["layers"]> = clip ?
-					[ {
-						clip,
-						time: seconds - state.started,
-						loop: true,
-						weight: 1,
-						lane: "timed",
-						activation: state.activation,
-						// The stand loop runs on the render clock (LayerClock).
-						clock: {
-							at: seconds,
-							time: seconds - state.started,
+					// The stand loop runs on the render clock: one line from its start.
+					[ playedLayer(
+						{ clip, loop: true, lane: "timed", activation: state.activation },
+						montageLine( state.activation!, {
+							started: state.started,
+							hold: 0,
 							rate: 1,
-							weight: 1,
-							weightRate: 0,
-							end: NO_CLOCK_END
-						}
-					} ] :
+							end: NO_CLOCK_END,
+							blendIn: 0,
+							outAt: Infinity,
+							blendOut: 0
+						}, seconds ),
+						seconds
+					) ] :
 					[];
 				const dispatch = state.dispatch.step(
 					layers,

@@ -133,8 +133,10 @@ export function createActorAdvance( owner: ActorOwner ) {
 				undefined,
 			layers: collapsed ? undefined : layers,
 			time: single?.clip === clip ? single.time : Math.max( 0, seconds - state.started ),
-			// A collapsed actor plays its one layer: that layer's line.
-			clock: collapsed ? single.clock : baseClock( decision, seconds )
+			// The line the actor's own time follows (emitters, ribbons, row
+			// clocks and pose sharing read it): its one layer's when that
+			// layer plays the clip, else the base clip's from its start.
+			clock: single?.clip === clip ? single.clock : baseClock( decision, seconds )
 		};
 	}
 	/*
@@ -149,12 +151,26 @@ export function createActorAdvance( owner: ActorOwner ) {
 	(teamfight census 2026-12-08: 42 of 59 rows a frame were unclocked
 	single clips). Before its start the published time holds at zero, which
 	no line reproduces, so it has none.
+
+	A layered actor carries it too: its layers pose it (the single clip's
+	line is read only without layers, animation-pose.ts readLayerRequest),
+	and the line says what its own published time is, so every actor's
+	time follows one line, as an AnimToTexture instance's start and rate
+	give its frame in Unreal.
+
+	The line is anchored at the clip's start (time 0 at state.started), so
+	its time at seconds is seconds - state.started bit for bit, and it is
+	one object while the clip runs: a steady body's clock is clean for the
+	slot ingest (#6049 S3), as a playing effect's is (createTimeEntries).
 	================
 	*/
 	function baseClock( decision: MotionDecision, seconds: number ): LayerClock | undefined {
-		const { state, layers, posture } = decision;
-		if ( posture || layers.length > 0 || seconds < state.started ) return undefined;
-		return { at: seconds, time: seconds - state.started, rate: 1, weight: 1, weightRate: 0, end: NO_CLOCK_END };
+		const { state, posture } = decision;
+		if ( posture || seconds < state.started ) return undefined;
+		if ( state.baseLine?.at !== state.started ) {
+			state.baseLine = { at: state.started, time: 0, rate: 1, weight: 1, weightRate: 0, end: NO_CLOCK_END };
+		}
+		return state.baseLine;
 	}
 	/*
 	================
@@ -265,7 +281,8 @@ export function createActorAdvance( owner: ActorOwner ) {
 				animationDeltaMs,
 				name =>
 					motionMetadata( name )?.durationMs ??
-						Math.round( resources.duration( resource.glb, name ) * 1000 )
+						Math.round( resources.duration( resource.glb, name ) * 1000 ),
+				seconds
 			);
 			// Most actors have one installation. Keep that row directly; blends
 			// share one index for both pose and sound instead of copying two maps.

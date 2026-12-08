@@ -352,7 +352,9 @@ export interface CharacterActor {
 	};
 	readonly clip: string;
 	readonly time: number;
-	// The line time follows when the actor plays one clip (no layers).
+	// The line time follows: the one layer's that plays clip, else the base
+	// clip's from its start. With no layers it also poses the clip; a
+	// layered actor is posed by its layers' lines.
 	readonly clock?: LayerClock;
 	readonly loop: boolean;
 	readonly scale: number;
@@ -388,8 +390,10 @@ the slots whose changed bits are set (dirty) and the indices that left
 (freed). The producer owns every object here; the renderer writes only
 slot.changed = 0 after it ingests the slot. slot.clock is this frame's
 entry (ping-pong, actor-clock.ts): read its fields, never keep it. A
-clean slot's record and clock are last frame's; a lined clean slot's time
-is lineTime(clock, seconds). order lists the slot indices in publication
+clean slot's record and clock are last frame's; its time is either last
+frame's (an actor off view, held) or, when lined, lineSampleTime(clock,
+seconds); a lined layer's time and weight are lineSampleTime and
+lineWeight of its line. order lists the slot indices in publication
 order (cap and draw order); it is the same array while that order holds.
 ================
 */

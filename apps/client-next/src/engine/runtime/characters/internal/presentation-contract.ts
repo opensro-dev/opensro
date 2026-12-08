@@ -325,6 +325,9 @@ export interface CharacterPresentationState {
 	};
 	clip: string;
 	started: number;
+	// The base clip's line, anchored at started (actor-advance.ts baseClock):
+	// kept while started holds, so a steady body publishes one line object.
+	baseLine?: import("@/engine/contracts/character").LayerClock;
 	frozenSample?: number;
 	rateSample?: number;
 	rateClock?: number;

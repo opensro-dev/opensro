@@ -13,7 +13,8 @@ departs from a native quirk, the departure is marked at the rule.
 
 ===========================================================================
 */
-import type { CharacterLayer } from "@/engine/contracts/character";
+import type { CharacterLayer, LayerClock } from "@/engine/contracts/character";
+import { anchoredLine, lineFollows } from "./actor-clock";
 import type { AnimationActivation } from "./animation-activation";
 
 // Native dispatches the event list before the timed list.
@@ -58,6 +59,10 @@ interface CursorRow {
 	ranges: [[number, number][], [number, number][]];
 	spans: [[number, number][], [number, number][]];
 	turn: number;
+	// The line the published cursor follows, and the producer's line it was
+	// made from (cursorLayer).
+	line?: LayerClock;
+	lineSource?: LayerClock;
 	dispatch: {
 		activation: AnimationActivation;
 		layer: CharacterLayer;
@@ -83,6 +88,34 @@ function span( spans: [number, number][], index: number, from: number, end: numb
 
 /*
 ================
+cursorLayer
+
+A shared (group-clocked) installation's published layer: posed at its
+integer cursor (ADD670), the one position the installation has, as an
+Unreal montage instance has one Position. Its line predicts that cursor
+for the GPU between frames, as Unreal's update-rate optimization
+interpolates between ticks: the producer's line while the cursor follows
+it, else that line moved through the cursor (at a loop wrap, or the
+first frame's advance), kept while the cursor follows it.
+================
+*/
+function cursorLayer(
+	row: CursorRow,
+	layer: CharacterLayer,
+	time: number,
+	seconds: number | undefined
+): CharacterLayer {
+	const source = layer.clock;
+	if ( seconds === undefined || !source ) return { ...layer, time };
+	const kept = row.lineSource === source ? row.line : undefined;
+	if ( kept && lineFollows( kept, time, layer.weight, seconds ) ) return { ...layer, time, clock: kept };
+	row.lineSource = source;
+	row.line = lineFollows( source, time, layer.weight, seconds ) ? source : anchoredLine( source, time, seconds );
+	return { ...layer, time, clock: row.line };
+}
+
+/*
+================
 createAnimationDispatch
 
 The dispatch state for one presenter: the group cursor and one key
@@ -103,13 +136,16 @@ export function createAnimationDispatch() {
 step
 
 Advance every installation by deltaMs and return the ranges this frame
-dispatches: event lane first, then the timed lane, as natively.
+dispatches: event lane first, then the timed lane, as natively. With
+seconds (the frame clock), a shared cursor's published layer carries the
+line its cursor follows (cursorLayer).
 ================
 		*/
 		step(
 			layers: readonly CharacterLayer[],
 			deltaMs: number,
-			duration: ( clip: string ) => number
+			duration: ( clip: string ) => number,
+			seconds?: number
 		): readonly AnimationDispatch[] {
 			if ( !Number.isInteger( deltaMs ) || deltaMs < 0 ) throw Error( "Invalid animation dispatch delta" );
 			let weights = 0, length = 0, advance = 0;
@@ -207,7 +243,7 @@ dispatches: event lane first, then the timed lane, as natively.
 					}
 					for ( let i = 0; i < ranges.length; i++ ) row.elapsed += ranges[i]![1] - ranges[i]![0];
 					const dispatch = row.dispatch;
-					dispatch.layer = shared ? { ...layer, time: (current % ms) / 1000 } : layer;
+					dispatch.layer = shared ? cursorLayer( row, layer, (current % ms) / 1000, seconds ) : layer;
 					dispatch.durationMs = ms;
 					dispatch.ranges = ranges;
 					dispatch.elapsedMs = row.elapsed;
