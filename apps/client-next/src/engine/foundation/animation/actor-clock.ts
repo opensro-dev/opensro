@@ -15,13 +15,21 @@ made here keeps the clocks and drops the base (ownClock).
 
 ===========================================================================
 */
-import type { ActorClock, ActorClocks, CharacterActor, CharacterLayer } from "@/engine/contracts/character";
+import type { ActorClock, ActorClocks, CharacterActor, CharacterLayer, LayerClock } from "@/engine/contracts/character";
+import { NO_CLOCK_END } from "./gpu-pose-layers";
 
 // The frame's own table, written while the frame is presented. A new map
 // each frame, never one cleared and refilled (state-index.ts).
 export type FrameClocks = Map<CharacterActor, ActorClock>;
 // A copy's changes never name a clock: the clock is the entry's.
 type ActorChanges = Partial<Omit<CharacterActor, keyof ActorClock>>;
+// How far (seconds) a frame's time may sit from its line's prediction and
+// keep the line: float rounding between the producer's subtraction and the
+// line's, never a real jump (a frame is ~1/240 s; a restart is a jump).
+const LINE_SLACK = 1e-6;
+// A line's rates: the time advances with the frame clock, or holds.
+const LINE_RATE_RUNNING = 1;
+const LINE_RATE_HELD = 0;
 
 /*
 ================
@@ -192,29 +200,64 @@ export function clocked( actor: CharacterActor, clocks: ActorClocks | undefined 
 ================
 createTimeEntries
 
-A presenter's persistent time-only clock entries, two per actor it
-republishes, written in turn: entry writes the frame's time into the one
-the actor's last publication did not use and returns it, so a kept actor
-republished every frame allocates nothing, while the entry in the most
+A presenter's persistent time-only clock entries, for actors it
+republishes whose time is a function of the frame clock (effects,
+emissions). entry(actor, time, now) publishes time and the line that
+reproduces it: the line holds while it predicts each frame's time, and is
+remade only at a jump (a start, a loop wrap, a release that freezes the
+time), with rate 1 when the time moved with the clock and 0 when it held.
+A held line is the root of the steady state: the GPU skeleton pass
+samples the actor from the render clock and keeps its pose revision
+(animation-pose.ts setClock), so a playing effect is not resampled,
+re-uploaded or re-batched every frame (#6049 census: 40 of 62 published
+actors a frame were effects republished with a bare time sample).
+
+Two entries per actor are written in turn, so the entry in the most
 recent table that holds the actor stays as published (last frame's table
-is read during the next step: carried forward by presentation-view
-keepShown, queried by socket rows). The book is the presenter's own (a
-WeakMap: an actor no longer published takes its entries with it), never
-module state.
+is read during the next step: keepShown, carryClock, socket query rows).
+A line is never written after it is made: the renderer keeps it by
+reference. The book is the presenter's own (a WeakMap: an actor no longer
+published takes its entries with it), never module state.
 ================
 */
 export function createTimeEntries() {
-	const entries = new WeakMap<CharacterActor, { pair: [{ time: number; }, { time: number; }]; last: number; }>();
-	return ( actor: CharacterActor, time: number ): ActorClock => {
-		let row = entries.get( actor );
+	type Entry = { time: number; clock: LayerClock; };
+	type Row = { pair: [Entry, Entry]; last: number; time: number; };
+	const rows = new WeakMap<CharacterActor, Row>();
+	return ( actor: CharacterActor, time: number, now: number ): ActorClock => {
+		let row = rows.get( actor );
 		if ( !row ) {
-			row = { pair: [ { time }, { time } ], last: 0 };
-			entries.set( actor, row );
+			const clock = timeLine( time, now, LINE_RATE_RUNNING );
+			row = { pair: [ { time, clock }, { time, clock } ], last: 0, time };
+			rows.set( actor, row );
 			return row.pair[0];
 		}
+		const line = row.pair[row.last]!.clock;
 		row.last ^= 1;
 		const entry = row.pair[row.last]!;
 		entry.time = time;
+		entry.clock = predicts( line, time, now ) ? line : timeLine( time, now, lineRate( row, time ) );
+		row.time = time;
 		return entry;
 	};
+}
+
+/*
+================
+timeLine / predicts / lineRate
+
+The line through time at now; whether a line predicts time at now; the
+rate a new line takes: held when the time did not move since the row's
+last frame, else running with the clock (a jump, a start or a loop wrap,
+runs on; a guess that misses is remade the next frame).
+================
+*/
+function timeLine( time: number, now: number, rate: number ): LayerClock {
+	return { at: now, time, rate, weight: 1, weightRate: 0, end: NO_CLOCK_END };
+}
+function predicts( line: LayerClock, time: number, now: number ): boolean {
+	return Math.abs( line.time + line.rate * (now - line.at) - time ) <= LINE_SLACK;
+}
+function lineRate( row: { time: number; }, time: number ): number {
+	return Math.abs( time - row.time ) <= LINE_SLACK ? LINE_RATE_HELD : LINE_RATE_RUNNING;
 }

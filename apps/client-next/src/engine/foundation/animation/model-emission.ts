@@ -200,7 +200,7 @@ export function createModelEmission( allocate: () => number ) {
 						};
 					}
 					if ( clocks ) {
-						clocks.set( published.actor, timeEntry( published.actor, seconds - row.started[i]! ) );
+						clocks.set( published.actor, timeEntry( published.actor, seconds - row.started[i]!, seconds ) );
 						out.push( published.actor );
 					} else out.push( { ...published.actor, time: seconds - row.started[i]! } );
 				}

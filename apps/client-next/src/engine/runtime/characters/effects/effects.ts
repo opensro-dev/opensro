@@ -3331,7 +3331,10 @@ export function createCharacterEffects(
 							// Only its time moves: the stored actor is pushed
 							// again, its clock in the frame's table.
 							if ( clocks ) {
-								clocks.set( visual.actor, timeEntry( visual.actor, Math.max( 0, now - visual.at ) ) );
+								clocks.set(
+									visual.actor,
+									timeEntry( visual.actor, Math.max( 0, now - visual.at ), now )
+								);
 								result.push( visual.actor );
 							} else result.push( { ...visual.actor, time: Math.max( 0, now - visual.at ) } );
 						}
@@ -3380,7 +3383,10 @@ export function createCharacterEffects(
 								};
 								keptByOwnerPose.set( row, kept );
 							}
-							clocks.set( kept.actor, timeEntry( kept.actor, Math.max( 0, now - row.clock.started ) ) );
+							clocks.set(
+								kept.actor,
+								timeEntry( kept.actor, Math.max( 0, now - row.clock.started ), now )
+							);
 							result.push( kept.actor );
 						}
 					}
@@ -3455,7 +3461,7 @@ export function createCharacterEffects(
 							};
 							keptByPose.set( visual, kept );
 						}
-						clocks.set( kept.actor, timeEntry( kept.actor, age ) );
+						clocks.set( kept.actor, timeEntry( kept.actor, age, now ) );
 						result.push( kept.actor );
 					}
 				} );
@@ -3843,7 +3849,7 @@ export function createCharacterEffects(
 									}
 									clocks.set(
 										kept.actor,
-										timeEntry( kept.actor, Math.max( 0, now - visual.started - cycle ) )
+										timeEntry( kept.actor, Math.max( 0, now - visual.started - cycle ), now )
 									);
 									result.push( kept.actor );
 								}
@@ -4338,7 +4344,7 @@ export function createCharacterEffects(
 							};
 							keptAttached.set( visual, kept );
 						}
-						clocks.set( kept.actor, timeEntry( kept.actor, Math.max( 0, elapsed - cycle ) ) );
+						clocks.set( kept.actor, timeEntry( kept.actor, Math.max( 0, elapsed - cycle ), now ) );
 						result.push( kept.actor );
 					}
 					for (
@@ -4389,7 +4395,7 @@ export function createCharacterEffects(
 							}
 							clocks.set(
 								kept.actor,
-								timeEntry( kept.actor, Math.max( 0, now - auxiliary.started - cycle ) )
+								timeEntry( kept.actor, Math.max( 0, now - auxiliary.started - cycle ), now )
 							);
 							result.push( kept.actor );
 						}
@@ -4426,7 +4432,7 @@ export function createCharacterEffects(
 							kept = { pose: owner.pose, actor: { ...actor, pose: owner.pose, time: 0 } };
 							keptByPose.set( actor, kept );
 						}
-						clocks.set( kept.actor, timeEntry( kept.actor, Math.max( 0, now - row.started ) ) );
+						clocks.set( kept.actor, timeEntry( kept.actor, Math.max( 0, now - row.started ), now ) );
 						result.push( kept.actor );
 					}
 				} );
@@ -4838,7 +4844,7 @@ export function createCharacterEffects(
 					// in the frame's table.
 					if ( clocks ) {
 						const born = active.get( id )!.actor;
-						clocks.set( born, timeEntry( born, 0 ) );
+						clocks.set( born, timeEntry( born, 0, now ) );
 						result.push( born );
 					} else result.push( { ...active.get( id )!.actor, time: 0 } );
 				}

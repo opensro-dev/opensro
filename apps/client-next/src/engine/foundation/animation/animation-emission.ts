@@ -264,7 +264,10 @@ export function createAnimationEmission( allocate: () => number ) {
 							};
 						}
 						if ( clocks ) {
-							clocks.set( published.actor, timeEntry( published.actor, seconds - instance.started ) );
+							clocks.set(
+								published.actor,
+								timeEntry( published.actor, seconds - instance.started, seconds )
+							);
 							out.push( published.actor );
 						} else out.push( { ...published.actor, time: seconds - instance.started } );
 					}
@@ -281,7 +284,7 @@ export function createAnimationEmission( allocate: () => number ) {
 				}
 				if ( out.length < capacity && ready( tail.actor.model ) ) {
 					if ( clocks ) {
-						clocks.set( tail.actor, timeEntry( tail.actor, seconds - tail.started ) );
+						clocks.set( tail.actor, timeEntry( tail.actor, seconds - tail.started, seconds ) );
 						out.push( tail.actor );
 					} else out.push( { ...tail.actor, time: seconds - tail.started } );
 				}

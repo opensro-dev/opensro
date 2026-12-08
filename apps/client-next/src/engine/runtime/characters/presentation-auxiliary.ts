@@ -640,10 +640,13 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 				} else {
 					// The stage copy is kept while its source holds: the
 					// same copy is published again, carrying this frame's
-					// source clocks and model animation in the table.
+					// source clocks and model animation in the table. Its
+					// time is the source's, so the source's line is its line
+					// too (actor-clock.ts createTimeEntries).
 					const stageActor = republish( actor, { model, effectEntity: true }, clocks );
 					clocks.set( stageActor, {
 						time: resolved.time,
+						clock: resolved.clock,
 						layers: resolved.layers,
 						modelAnimation
 					} );
