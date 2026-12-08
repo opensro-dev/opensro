@@ -28,7 +28,7 @@ query clock.
 ===========================================================================
 */
 import type { CharacterActor, CharacterModel, CharacterPrimitive } from "@/engine/contracts/character";
-import { regionOffsetXZ } from "@/engine/foundation/world/world-space";
+import { writeRegionOffsetXZ } from "@/engine/foundation/world/world-space";
 import { graphStartTick } from "@/engine/foundation/animation/particle-graph-clock";
 import { particleRandomTable, initializeParticle } from "@/engine/foundation/animation/particle-program";
 import { scaleDraws } from "@/engine/foundation/animation/particle-gpu-program";
@@ -147,6 +147,10 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		shift: [ 0, 0 ],
 		target: NO_TICK
 	};
+	// advanceEmitter's region shift for this step, written in place:
+	// both consumers (advanceGraphEmitter's step, advanceBirths) read
+	// it before the next emitter advances.
+	const shiftScratch: [number, number] = [ 0, 0 ];
 	const graphStep: ParticleGraphStep = {
 		last: NO_TICK,
 		target: NO_TICK,
@@ -562,7 +566,8 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		const history = particleHistory( frame, actor, model, resource.plan );
 		const transform = transforms.transformFor( actor, byGid, origin, frame.transforms );
 		if ( !transform ) return;
-		const shift = regionOffsetXZ( origin, history.origin );
+		writeRegionOffsetXZ( origin, history.origin, shiftScratch );
+		const shift = shiftScratch;
 		// The current region: a GPU birth keeps the region it was born in.
 		history.origin = origin;
 		if ( history.graph && model.particleGraph ) {

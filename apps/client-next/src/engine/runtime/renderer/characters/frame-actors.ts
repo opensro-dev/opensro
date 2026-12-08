@@ -77,6 +77,9 @@ createFrameActors
 export function createFrameActors( ports: FramePorts ) {
 	const { publication, models, emitters, transforms, hierarchy, deferred } = ports;
 	let hasDeferred = false;
+	// The cycles sampleFrameActors records, cleared per call: its only
+	// readers are this frame's (emitters, joinDeferred).
+	const cyclesScratch = new Map<number, number>();
 	// The last main pass's queued light effects, and the world position and
 	// query offset of each one whose query is enabled (planDeferred), for
 	// the query points deferredPlan builds once the camera is known.
@@ -190,10 +193,26 @@ export function createFrameActors( ports: FramePorts ) {
 		================
 		*/
 		sampleFrameActors() {
-			const cycles = new Map<number, number>();
-			const sampled = ( source: CharacterActor ) => cycledActor( sampledActor( source, false ), cycles );
-			const frameActors = publication.actors().map( sampled );
-			return { frameActors, cycles };
+			const actors = publication.actors();
+			cyclesScratch.clear();
+			// Copy lazily: most actors sample to themselves, so the frame
+			// usually keeps the publication's own array (downstream owners
+			// key work on its identity). With light effects queued the
+			// copy is unconditional - joinDeferred writes completed
+			// samples into it, and the publication's array is not ours.
+			let frameActors: CharacterActor[] | null = hasDeferred ? actors.slice() : null;
+			for ( let i = 0; i < actors.length; i++ ) {
+				const source = actors[i]!;
+				const sampledOne = cycledActor( sampledActor( source, false ), cyclesScratch );
+				if ( frameActors ) frameActors[i] = sampledOne;
+				else if ( sampledOne !== source ) {
+					frameActors = actors.slice();
+					frameActors[i] = sampledOne;
+				}
+			}
+			// The shared array is only ever read: joinDeferred, its one
+			// writer, runs solely under hasDeferred (the copied path).
+			return { frameActors: frameActors ?? (actors as CharacterActor[]), cycles: cyclesScratch };
 		},
 		/*
 		================
