@@ -107,6 +107,9 @@ const particleQuery = runtime + "renderer/device/particle-query.ts";
 // The allocation meter (device/gpu-allocation-meter.ts): wraps the device's
 // two creation methods to count what every owner allocates (#4545).
 const allocationMeter = runtime + "renderer/device/gpu-allocation-meter.ts";
+// The write describer (device/gpu-write-errors.ts): wraps the queue's
+// writeBuffer so a refused write names its buffer and bytes.
+const writeErrors = runtime + "renderer/device/gpu-write-errors.ts";
 // Port-only: the 3D viewer's still readback (docs/guides/VIEWER.md).
 const portraitReadback = runtime + "renderer/device/portrait-readback.ts";
 // The device's bundle-encoder wrapper: finishes the raw encoder it wraps (#2560).
@@ -167,6 +170,7 @@ const geometryUploads = runtime + "renderer/device/geometry-uploads.ts";
 const bufferSlabs = runtime + "renderer/device/buffer-slabs.ts";
 const deviceInternals = [
 	allocationMeter,
+	writeErrors,
 	...geometryParts,
 	...characterPasses,
 	// The GPU-resident culls and weather drops (#4692) take the device as
@@ -396,6 +400,8 @@ rules.createSampler.push( geometry );
 // The allocation meter creates nothing itself: it wraps the device's
 // creation methods so every owner's allocation joins the GPU totals.
 for ( const name of [ "createBuffer", "createTexture" ] ) rules[name].push( allocationMeter );
+// The write describer writes nothing itself: it wraps the queue's writes.
+rules.writeBuffer.push( writeErrors );
 for ( const name of [ "createBuffer", "writeBuffer", "createCommandEncoder", "finish", "submit" ] ) {
 	rules[name].push( geometryUploads );
 }

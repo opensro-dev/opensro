@@ -23,8 +23,8 @@ const HTTP_BAD_GATEWAY = 502;
 const AGENT_FIXES = {
 	[HTTP_FORBIDDEN]: " Restart the local stack with this origin in SRO_AGENT_ALLOWED_ORIGINS" +
 		" (scripts/local/run.mjs admits only LOCAL_CLIENT_PORT).",
-	[HTTP_BAD_GATEWAY]: " No Agent answers behind the page's /api proxy: start the local stack, or point the" +
-		" preview at the running Agent."
+	[HTTP_BAD_GATEWAY]: " No Agent answers behind the page's /api proxy: start the preview with" +
+		" SRO_AGENT_PROXY_TARGET set to the running Agent (vite.config.ts defaults to http://127.0.0.1:8787)."
 };
 
 /*
@@ -109,9 +109,12 @@ entry and fail as "Session HTTP request rejected" (2026-12-08).
 async function assertAgentAdmitsPage() {
 	const origin = new URL( CLIENT_NEXT_BASE_URL ).origin;
 	const response = await fetch( origin + AGENT_PREFLIGHT_ROUTE, { headers: { Origin: origin } } );
-	if ( response.ok ) return;
+	// Only the two answers this check diagnoses fail it: this request carries
+	// no release header, so a healthy Agent may answer 426, which the
+	// client's own request never gets.
+	const fix = AGENT_FIXES[response.status];
+	if ( fix === undefined ) return;
 	const reason = (await response.text()).trim();
-	const fix = AGENT_FIXES[response.status] ?? "";
 	throw new Error( `The Agent refuses ${origin}: HTTP ${response.status} ${reason}.${fix}` );
 }
 
