@@ -35,6 +35,30 @@ export interface AnimationDispatch {
 	/** Monotonic distance travelled through dispatch ranges, for audio expiry. */
 	readonly elapsedMs: number;
 }
+
+/*
+================
+CursorRow
+
+One installation's key cursor, and the dispatch row its step rewrites in
+place: a row is read during the step's caller only (its ranges, which
+model animation keeps, are a new array every step).
+================
+*/
+interface CursorRow {
+	previous: number;
+	source: number;
+	elapsed: number;
+	cursor: number;
+	carry: number;
+	dispatch: {
+		activation: AnimationActivation;
+		layer: CharacterLayer;
+		durationMs: number;
+		ranges: readonly (readonly [number, number])[];
+		elapsedMs: number;
+	};
+}
 /*
 ================
 createAnimationDispatch
@@ -48,10 +72,9 @@ export function createAnimationDispatch() {
 	// Per-step scratch, never returned: each layer's duration, and the
 	// installations the step saw. Every actor steps every frame.
 	const durations: number[] = [], keep = new Set<AnimationActivation>();
-	const cursors = new Map<
-		AnimationActivation,
-		{ previous: number; source: number; elapsed: number; cursor: number; carry: number; }
-	>();
+	const cursors = new Map<AnimationActivation, CursorRow>();
+	// The step's answer, refilled by every step: valid until the next.
+	const out: AnimationDispatch[] = [];
 	return {
 		/*
 ================
@@ -86,7 +109,7 @@ dispatches: event lane first, then the timed lane, as natively.
 			}
 			const groupDuration = weights > 0 ? Math.trunc( length / weights ) : 0;
 			groupCursor = groupDuration ? ((groupCursor + Math.trunc( advance / weights )) >>> 0) % groupDuration : 0;
-			const out: AnimationDispatch[] = [];
+			out.length = 0;
 			keep.clear();
 			for ( const lane of LANES ) {
 				for ( let i = 0; i < layers.length; i++ ) {
@@ -97,7 +120,14 @@ dispatches: event lane first, then the timed lane, as natively.
 					keep.add( activation );
 					let row = cursors.get( activation );
 					if ( !row ) {
-						row = { previous: 0, source: 0, elapsed: 0, cursor: 0, carry: 0 };
+						row = {
+							previous: 0,
+							source: 0,
+							elapsed: 0,
+							cursor: 0,
+							carry: 0,
+							dispatch: { activation, layer, durationMs: 0, ranges: [], elapsedMs: 0 }
+						};
 						cursors.set( activation, row );
 					}
 					if ( !ms ) continue;
@@ -148,13 +178,12 @@ dispatches: event lane first, then the timed lane, as natively.
 						row.previous = end;
 					}
 					for ( const [from, to] of ranges ) row.elapsed += to - from;
-					out.push( {
-						activation,
-						layer: shared ? { ...layer, time: (current % ms) / 1000 } : layer,
-						durationMs: ms,
-						ranges,
-						elapsedMs: row.elapsed
-					} );
+					const dispatch = row.dispatch;
+					dispatch.layer = shared ? { ...layer, time: (current % ms) / 1000 } : layer;
+					dispatch.durationMs = ms;
+					dispatch.ranges = ranges;
+					dispatch.elapsedMs = row.elapsed;
+					out.push( dispatch );
 				}
 			}
 			for ( const key of cursors.keys() ) if ( !keep.has( key ) ) cursors.delete( key );

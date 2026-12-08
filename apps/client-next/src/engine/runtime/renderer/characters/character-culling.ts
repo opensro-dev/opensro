@@ -13,7 +13,7 @@ slack the sphere leaves; it proves no tighter bound safe by itself.
 ===========================================================================
 */
 import type { CharacterActor, CharacterModel, CharacterPrimitive } from "@/engine/contracts/character";
-import { regionRelativeXZ } from "@/engine/foundation/world/world-space";
+import { writeRegionOffsetXZ } from "@/engine/foundation/world/world-space";
 import { visibleFrustumSphere } from "@/engine/foundation/rendering/world-math";
 import { hypot3 } from "@/engine/foundation/math/hypot";
 import type { ActorTransforms } from "./actor-transforms";
@@ -154,6 +154,9 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 		origin: number;
 	} = { valid: false, frusta: [], visible: [], chains: new Map(), byGid: new Map(), origin: 0 };
 
+	// cullSphere's sector offset, written in place every call.
+	const sphereOffset: [number, number] = [ 0, 0 ];
+
 	/*
 	================
 	cullSphere
@@ -171,19 +174,20 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 		out: Float64Array
 	): boolean {
 		const chain = chains.get( actor.gid );
-		if ( !chain?.length || chain.some( value => !models.has( value.model ) ) ) return false;
+		if ( !chain?.length ) return false;
 		const anchor = chain[chain.length - 1]!;
 		let radius = 0;
 		for ( const value of chain ) {
+			if ( !models.has( value.model ) ) return false;
 			const offset = value.attachment?.offset;
 			radius = (radius + models.get( value.model )!.radius) * value.scale *
 					(value.bodyVolume ? BODY_VOLUME_SCALE : 1) +
 				(offset ? hypot3( offset[0]!, offset[1]!, offset[2]! ) : 0);
 		}
-		const [ax, az] = regionRelativeXZ( origin, anchor.pose );
-		out[0] = ax;
+		writeRegionOffsetXZ( origin, anchor.pose.regionId, sphereOffset );
+		out[0] = anchor.pose.x + sphereOffset[0];
 		out[1] = anchor.pose.y;
-		out[2] = az;
+		out[2] = anchor.pose.z + sphereOffset[1];
 		out[3] = radius;
 		return true;
 	}
