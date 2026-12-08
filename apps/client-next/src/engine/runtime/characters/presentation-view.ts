@@ -5,25 +5,36 @@ presentation-view.ts - which characters the presentation may leave asleep
 
 Owner ruling 2026-12-08: nothing outside the camera costs visual CPU or
 GPU, but what the player hears still plays. The renderer culls by the
-view it draws, but the presentation runs before it and used to decide, advance, sound and publish every
-fighter, in view or not; a fight behind the camera cost as much as one
-in front (teamfight-away census: actors present 0.417 ms of 0.368 in
-view). Port-only, not native: the original animates every live model.
+view it draws, but the presentation runs before it and used to decide,
+advance, sound and publish every fighter, in view or not; a fight behind
+the camera cost as much as one in front (teamfight-away census: actors
+present 0.417 ms of 0.368 in view).
 
-Off view there are two tiers, as an engine with visibility-based update
-rates has: a character the listener can hear (inside native's 300-unit
-voice range, A89190) is listening: its motion is decided and its
-animation key cursors and sound keys advance (scalar clocks), but no
-actor is rebuilt or published, no particle or pose work runs. One
-beyond hearing is asleep: nothing runs.
+The listening tier is native. CImitationObj_OnRender (853880) sets the
+object's visible byte (+0xB8) from the last render's bounding-box test
+against the camera frustum, and CICharactor_AdvanceAnimation (853600)
+passes applyPose = visible && !hidden (+0xB9): an unseen model still runs
+CRTAniGroup_Update (the key cursors and their sound dispatch) but skips
+CRTAniGroup_ApplyPose (CCompound_AdvanceAnimation*, A9EFB0). Here a
+character off view inside native's 300-unit voice range (A89190) is
+listening: its motion is decided and its key cursors and sound keys
+advance, but no actor is rebuilt or published, no particle or pose work
+runs.
 
-The test uses the last main frame's view (the renderer's), since this
-frame's camera is placed after the presentation step. A character is
-off view when its last culling sphere, widened by a margin that grows
-with its distance from the camera, misses every view of that frame: the
-margin covers the camera turning or moving between two frames, so a
-character entering the view is presented the frame before it is drawn.
-Both keep their last published actor and clocks (keepShown).
+Two departures, port-only: one beyond hearing is asleep and runs nothing
+(native still advanced its clocks, whose sounds A89190 then rejected; a
+sleeper's cursors resume where they stopped), and the view test widens
+each sphere by a margin where native tests the bare box and draws a
+stale pose the frame an object enters the view.
+
+The test uses the last main frame's view (the renderer's), as native
+does, since this frame's camera is placed after the presentation step.
+A character is off view when its last culling sphere, widened by a
+margin that grows with its distance from the camera, misses every view
+of that frame: the margin covers the camera turning or moving between
+two frames, so a character entering the view is presented the frame
+before it is drawn. Both off-view tiers keep their last published actor
+and clocks (keepShown).
 
 ===========================================================================
 */
