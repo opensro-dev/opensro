@@ -251,3 +251,32 @@ for ( const admission of [ "source", "assembly", "borrowed" ] ) {
 		});
 	}
 }
+
+test("a GPU-culled body outside every view is not admitted", () => {
+	const renderer = createCharacters();
+	// A device that culls instances: the body used to be admitted whatever
+	// the view and left to the GPU, paying its row, transform and skeleton
+	// pass every frame behind the camera.
+	const geometry = { ...captureGeometry(), instanceCullAvailable: () => true, cullInstances() {} };
+	/** @type {any} */
+	const images = {};
+	renderer.model( "body", fixtureModel(), [] );
+	const actor = {
+		gid: 1,
+		model: "body",
+		pose: { regionId: ORIGIN_REGION, x: ROOT_DISTANCE, y: 0, z: .5, yaw: radians( 0 ) },
+		clip: "stand",
+		time: 1,
+		loop: false,
+		scale: 1
+	};
+	const view = identity();
+	try {
+		renderer.actors( [ actor ] );
+		assert.equal( renderer.prepare( geometry, images, ORIGIN_REGION, view ).length, 0, "out of view: no draw" );
+		renderer.actors( [ { ...actor, pose: { ...actor.pose, x: 0 } } ] );
+		assert.equal( renderer.prepare( geometry, images, ORIGIN_REGION, view ).length, 1, "in view: drawn" );
+	} finally {
+		renderer.dispose( geometry, images );
+	}
+});

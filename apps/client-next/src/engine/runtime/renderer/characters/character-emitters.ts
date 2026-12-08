@@ -47,7 +47,7 @@ import {
 } from "./particle-streams";
 import type { ActorTransforms } from "./actor-transforms";
 import type { GpuSockets } from "./gpu-sockets";
-import type { CharacterCulling } from "./character-culling";
+import { EMITTER_REACH, type CharacterCulling } from "./character-culling";
 import type { CharacterModels } from "./character-models";
 import type { ModelResource, PrepareFrame } from "./character-types";
 
@@ -139,6 +139,9 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 	// placement): offset is the time spent hidden, last the source time
 	// last seen, hidden this frame's view test.
 	const viewClocks = new Map<number, { offset: number; last: number; hidden: boolean; }>();
+	// The light effects without a held clock whose holder this frame's view
+	// test put out of view (testHeld); refilled every frame.
+	const unheldHidden = new Set<number>();
 	// advanceEmitter's input to advanceGraphEmitter, and the step it
 	// publishes; the executor copies the step.
 	const graphInput: GraphStepInput = {
@@ -582,15 +585,17 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 
 	Whether a held emitter's holder is out of view this frame: a scenery
 	placement by the world's own test (holderVisible), an attachment by the
-	sphere around its holder chain against the frame's frusta. A frame
-	without a view (a preview) holds nothing out of view.
+	sphere around its holder chain against the frame's frusta, and a free
+	emitter (a projectile, a ground effect) by its own sphere grown to
+	EMITTER_REACH. A frame without a view (a preview) holds nothing out of
+	view.
 	================
 	*/
 	function heldOutOfView( frame: PrepareFrame, actor: CharacterActor, frusta: readonly Float64Array[] ): boolean {
 		if ( !viewClocks.has( actor.gid ) || !frusta.length || frame.preview ) return false;
 		if ( actor.holderVisible === false ) return true;
-		if ( actor.attachment === undefined ) return false;
-		return culling.chainInView( frame, actor, frusta ) === false;
+		const reach = actor.attachment === undefined ? EMITTER_REACH : 0;
+		return culling.chainInView( frame, actor, frusta, reach ) === false;
 	}
 
 	/*
@@ -635,15 +640,16 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		================
 		heldClock
 
-		The time a held emitter has spent out of view, to take off its
-		source time; 0 for any other actor. Each frame adds the time since
-		the last frame when the last view test hid the emitter, and starts
-		over when the source restarts.
+		The time an emitter has spent out of view, to take off its source
+		time; 0 for any other actor. Each frame adds the time since the
+		last frame when the last view test hid the emitter, and starts over
+		when the source restarts. Every emitter is held this way, a fight's
+		free effects too: one out of view keeps its history but is neither
+		advanced nor drawn (candidate), and resumes where it paused.
 		================
 		*/
 		heldClock( actor: CharacterActor ): number {
 			if ( actor.deferredParticle ) return 0;
-			if ( actor.attachment === undefined && actor.holderVisible === undefined ) return 0;
 			if ( !models.get( actor.model )?.plan.emission ) return 0;
 			const clock = viewClocks.get( actor.gid );
 			if ( !clock ) viewClocks.set( actor.gid, { offset: 0, last: actor.time, hidden: false } );
@@ -655,7 +661,12 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		testHeld
 
 		The frame's view test of every held emitter (heldOutOfView); the
-		clocks of departed actors are dropped.
+		clocks of departed actors are dropped. A light effect on the
+		immediate route (deferred-particles.ts: drawn by depth, not by a
+		query) has no held clock - its own clock ticks while it draws - so
+		its holder chain is tested here alone: out of view, it is neither
+		advanced nor drawn, as an equipment glow on a fighter behind the
+		camera was every frame.
 		================
 		*/
 		testHeld( frame: PrepareFrame, frusta: readonly Float64Array[] ) {
@@ -663,6 +674,13 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 				const actor = frame.byGid.get( gid );
 				if ( !actor ) viewClocks.delete( gid );
 				else clock.hidden = heldOutOfView( frame, actor, frusta );
+			}
+			unheldHidden.clear();
+			if ( !frusta.length || frame.preview ) return;
+			for ( const actor of frame.frameActors ) {
+				if ( actor.attachment === undefined || viewClocks.has( actor.gid ) ) continue;
+				if ( !deferred.sample( actor.gid ) ) continue;
+				if ( culling.chainInView( frame, actor, frusta ) === false ) unheldHidden.add( actor.gid );
 			}
 		},
 		/*
@@ -679,7 +697,7 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		*/
 		candidate( frame: PrepareFrame, actor: CharacterActor ): boolean {
 			if ( actor.deferredParticle && !deferred.sample( actor.gid )?.draw ) return false;
-			if ( viewClocks.get( actor.gid )?.hidden ) return false;
+			if ( viewClocks.get( actor.gid )?.hidden || unheldHidden.has( actor.gid ) ) return false;
 			const resource = models.get( actor.model ), chain = frame.chains.get( actor.gid )!;
 			return !!resource?.model && !!resource.plan.emission && chain.length > 0 &&
 				chain.every( value => models.has( value.model ) );

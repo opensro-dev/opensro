@@ -33,6 +33,12 @@ const INFLUENCES = 4;
 const MATRIX_FLOATS = 16;
 // The census's outside-share histogram: quarters of the radius.
 const OUTSIDE_BANDS = 4;
+// The least reach an emitter's own culling sphere is given: an emitter
+// model's bind radius bounds its source, not the particles it throws
+// (a skill's spray, a ground circle, a projectile's trail), so a source
+// just outside the view still emits into it. Port-only bound, in world
+// units (a character stands about 18 high).
+export const EMITTER_REACH = 150;
 
 type Frusta = readonly Float64Array[];
 type Box = { low: number[]; high: number[]; };
@@ -327,25 +333,20 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 
 	/*
 	================
-	chainResident
-
-	Whether actor's whole chain is resident (it can be drawn at all).
-	================
-	*/
-	function chainResident( frame: PrepareFrame, actor: CharacterActor ): boolean {
-		return cullSphere( actor, frame.chains, frame.origin, sphere );
-	}
-
-	/*
-	================
 	chainInView
 
-	Whether actor's culling sphere meets one of frusta (any, with none);
-	undefined when its chain is not resident.
+	Whether actor's culling sphere, at least reach in radius, meets one of
+	frusta (any, with none); undefined when its chain is not resident.
 	================
 	*/
-	function chainInView( frame: PrepareFrame, actor: CharacterActor, frusta: Frusta ): boolean | undefined {
+	function chainInView(
+		frame: PrepareFrame,
+		actor: CharacterActor,
+		frusta: Frusta,
+		reach = 0
+	): boolean | undefined {
 		if ( !cullSphere( actor, frame.chains, frame.origin, sphere ) ) return undefined;
+		sphere[3] = Math.max( sphere[3]!, reach );
 		return !frusta.length ||
 			frusta.some( frustum => visibleFrustumSphere( frustum, sphere[0]!, sphere[1]!, sphere[2]!, sphere[3]! ) );
 	}
@@ -357,7 +358,12 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 		selectBodies
 
 		The actors without emission, with any opacity, whose culling sphere
-		meets a view. The plan admits the emitters after them.
+		meets a view. The plan admits the emitters after them. A GPU-culled
+		body passes the same sphere test: admitted out of view, it cost its
+		row, transform, sockets, light effects (their holders are these
+		bodies) and a GPU skeleton pass every frame only for the instance
+		cull to drop it - a fight behind the camera cost as much as one in
+		front. The instance cull still trims parts inside the sphere.
 		================
 		*/
 		selectBodies( frame: PrepareFrame, frusta: Frusta ) {
@@ -365,7 +371,6 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 			return frame.frameActors.filter( actor => {
 				const resource = models.get( actor.model );
 				if ( opacity( actor ) <= 0 || resource?.plan.emission ) return false;
-				if ( resource && gpuCullable( frame, resource, actor ) && chainResident( frame, actor ) ) return true;
 				return chainInView( frame, actor, frusta ) === true;
 			} );
 		},
