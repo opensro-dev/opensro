@@ -126,6 +126,11 @@ export type LifetimePorts = {
 	weatherParticles: ReturnType<typeof createWeatherParticles>;
 	particles?: ReturnType<typeof createParticlePresentation>;
 	retire: Retire;
+	// Whether a release records its stack for the stale-draw report
+	// (RuntimeDiagnostics.drawReleaseStacks). Off, a release records only
+	// its time: an Error per released draw is a captured stack and a large
+	// object, and a hunt releases draws every frame.
+	releaseStacks?: boolean;
 };
 
 /*
@@ -183,8 +188,10 @@ export function createGeometryLifetime( ports: LifetimePorts ) {
 	const bindings = ports.bindings;
 	const tables = ports.tables;
 	const shadows = ports.shadows;
-	// Released draws and their release records (releasedDraw).
-	const releasedDraws = new WeakMap<GeometryDraw, { atMs: number; error: Error; }>();
+	const releaseStacks = ports.releaseStacks === true;
+	// Released draws and their release records (releasedDraw): the release
+	// time, and the releasing stack only when releaseStacks is on.
+	const releasedDraws = new WeakMap<GeometryDraw, number | { atMs: number; error: Error; }>();
 
 	/*
 	================
@@ -506,21 +513,25 @@ export function createGeometryLifetime( ports: LifetimePorts ) {
 		*/
 		releasedDraw( draw: GeometryDraw ) {
 			const released = releasedDraws.get( draw );
-			return released ? { atMs: released.atMs, stack: released.error.stack ?? "" } : undefined;
+			if ( released === undefined ) return undefined;
+			if ( typeof released === "number" ) return { atMs: released, stack: "" };
+			return { atMs: released.atMs, stack: released.error.stack ?? "" };
 		},
 		/*
 		================
 		release
 
 		The releasing stack names the owner if another one still lists the
-		draw. The first record is kept: a repeated release must not hide the
-		original. The stack is formatted only if a stale draw is reported;
-		region retirement releases many.
+		draw; it is captured only with releaseStacks on. The first record is
+		kept: a repeated release must not hide the original. The stack is
+		formatted only if a stale draw is reported; region retirement
+		releases many.
 		================
 		*/
 		release( draw: GeometryDraw ) {
 			if ( !releasedDraws.has( draw ) ) {
-				releasedDraws.set( draw, { atMs: performance.now(), error: new Error( "geometry release" ) } );
+				const atMs = performance.now();
+				releasedDraws.set( draw, releaseStacks ? { atMs, error: new Error( "geometry release" ) } : atMs );
 			}
 			shadows.forget( draw );
 			if ( draw instanceof DeviceDraw ) {

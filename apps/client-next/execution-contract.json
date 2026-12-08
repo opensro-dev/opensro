@@ -6234,6 +6234,13 @@
 			"reason": "Presentation-events supplies the existing sampled character socket callback; no renderer or flight clock is replaced."
 		},
 		{
+			"file": "src/engine/runtime/characters/effects/effects.ts",
+			"expression": "socket",
+			"function": "callback:array:0",
+			"kind": "callback",
+			"reason": "The same socket callback, read inside step's per-trigger and per-row forEach loops (a Map walk without per-entry iterator objects)."
+		},
+		{
 			"file": "src/engine/runtime/characters/effects/spine-aims.ts",
 			"expression": "socket",
 			"function": "bindingHeight",
