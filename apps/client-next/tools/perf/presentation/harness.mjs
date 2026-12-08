@@ -334,7 +334,11 @@ built tree (pathname, as "/assets/...", to a Uint8Array or null for an
 absent file): a scene of its own needs no built assets. options.gpuBones
 adds a GPU skeleton pass that takes every sample (prepareGpuBones true),
 so the CPU side defers poses as it does in a browser with WebGPU; its
-palettes are not computed. The harness owns Math.random until dispose.
+palettes are not computed. options.record false runs the presentation
+without recording: no renderer proxy, no recorded calls, no encoded reads,
+so a profile or allocation probe measures the product alone (#6049: the
+recording was ~19% of profiled time and most of some allocation windows).
+The harness owns Math.random until dispose.
 ================
 */
 export async function createPresentationHarness( root, session, options = {} ) {
@@ -380,6 +384,7 @@ export async function createPresentationHarness( root, session, options = {} ) {
 	================
 	*/
 	function record( kind, value ) {
+		if ( options.record === false ) return;
 		(out[kind] ??= []).push( encodeCrowdValue( value ) );
 	}
 	const random = createPresentationRandom( session.seed >>> 0 );
@@ -456,7 +461,7 @@ export async function createPresentationHarness( root, session, options = {} ) {
 			setSunDropMarkers() {}
 		}),
 		wrap: port =>
-			new Proxy( port, {
+			options.record === false && !options.actors ? port : new Proxy( port, {
 				get( target, key ) {
 					const value = target[key];
 					if ( typeof key !== "string" ) return value;
@@ -571,6 +576,7 @@ export async function createPresentationHarness( root, session, options = {} ) {
 			view.camera = camera && { regionId: camera.regionId, x: camera.x, y: camera.y, z: camera.z };
 			view.listener = camera ? { position: worldAudioPosition( camera ) } : null;
 			if ( shadow ) out.drawState = shadow.digest( drawn );
+			if ( options.record === false ) return { frame: index };
 			return { frame: index, ...out, reads: encodeCrowdValue( reads ) };
 		},
 		/*

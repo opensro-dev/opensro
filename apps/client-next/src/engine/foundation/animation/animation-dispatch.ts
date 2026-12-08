@@ -41,8 +41,11 @@ export interface AnimationDispatch {
 CursorRow
 
 One installation's key cursor, and the dispatch row its step rewrites in
-place: a row is read during the step's caller only (its ranges, which
-model animation keeps, are a new array every step).
+place, its ranges included (spans: the ranges' pairs, grown on demand).
+Every reader takes them within the frame: model animation packs them into
+the published clock, which the renderer copies at publication (actor-
+snapshots.ts); an actor carried forward unadvanced steps no cursor, so
+its ranges stand as published.
 ================
 */
 interface CursorRow {
@@ -51,6 +54,8 @@ interface CursorRow {
 	elapsed: number;
 	cursor: number;
 	carry: number;
+	ranges: [number, number][];
+	spans: [number, number][];
 	dispatch: {
 		activation: AnimationActivation;
 		layer: CharacterLayer;
@@ -59,6 +64,21 @@ interface CursorRow {
 		elapsedMs: number;
 	};
 }
+/*
+================
+span
+
+The index-th pair of a cursor's spans, set to [from, end]: a pair is made
+once per index, then rewritten.
+================
+*/
+function span( spans: [number, number][], index: number, from: number, end: number ): [number, number] {
+	const pair = spans[index] ??= [ 0, 0 ];
+	pair[0] = from;
+	pair[1] = end;
+	return pair;
+}
+
 /*
 ================
 createAnimationDispatch
@@ -126,6 +146,8 @@ dispatches: event lane first, then the timed lane, as natively.
 							elapsed: 0,
 							cursor: 0,
 							carry: 0,
+							ranges: [],
+							spans: [],
 							dispatch: { activation, layer, durationMs: 0, ranges: [], elapsedMs: 0 }
 						};
 						cursors.set( activation, row );
@@ -156,7 +178,8 @@ dispatches: event lane first, then the timed lane, as natively.
 						row.cursor = (row.cursor + step) >>> 0;
 						current = row.cursor;
 					} else current = Math.max( 0, Math.trunc( layer.time * 1000 ) );
-					const ranges: [number, number][] = [];
+					const ranges = row.ranges, spans = row.spans;
+					ranges.length = 0;
 					if ( layer.loop ) {
 						// AE0503 branches on the installation cursor versus the retained cursor.
 						// Accumulation only moves it backwards on a genuine modulo wrap.
@@ -166,7 +189,7 @@ dispatches: event lane first, then the timed lane, as natively.
 							from = row.previous;
 						while ( remaining > 0 ) {
 							const end = Math.min( ms, from + remaining );
-							if ( end > from ) ranges.push( [ from, end ] );
+							if ( end > from ) ranges.push( span( spans, ranges.length, from, end ) );
 							remaining -= end - from;
 							from = 0;
 						}
@@ -174,10 +197,10 @@ dispatches: event lane first, then the timed lane, as natively.
 						row.source = current;
 					} else {
 						const end = Math.min( ms, current );
-						if ( end > row.previous ) ranges.push( [ row.previous, end ] );
+						if ( end > row.previous ) ranges.push( span( spans, ranges.length, row.previous, end ) );
 						row.previous = end;
 					}
-					for ( const [from, to] of ranges ) row.elapsed += to - from;
+					for ( let i = 0; i < ranges.length; i++ ) row.elapsed += ranges[i]![1] - ranges[i]![0];
 					const dispatch = row.dispatch;
 					dispatch.layer = shared ? { ...layer, time: (current % ms) / 1000 } : layer;
 					dispatch.durationMs = ms;
