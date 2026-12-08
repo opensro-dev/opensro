@@ -33,6 +33,10 @@ Checked against the executor: a bot-party capture read back the slot
 high-water of 2,137 one-shot plays of 120 effects from the GPU, and this
 replay was at or above every emitter's count (#6067).
 
+The rules mirror particle-graph-shader.ts (retireSlots, releaseSlots,
+tickEmitter): a change there changes this replay too, or a range comes
+out short and the executor drops births past it.
+
 Port-only, not native: the original allocates elements from pools as it
 emits; the port's executor needs each range fixed before it ticks.
 
