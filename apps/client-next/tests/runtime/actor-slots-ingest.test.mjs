@@ -133,6 +133,41 @@ test("a clean lined slot advances from its line", () => {
 	assert.equal( owner.stats().copies, 1, "the advance is not a copy" );
 });
 
+test("a clean lined slot holds, clamps and fades on its lines", () => {
+	const owner = createActorSnapshots();
+	// The actor's line starts at 10 and ends at 3; its layer's line
+	// blends in over two seconds and ends at 2 (sectionLine's shape).
+	const line = { at: 10, time: 0, rate: 1, weight: 1, weightRate: 0, end: 3 };
+	const layerLine = { at: 10, time: 0, rate: 1, weight: 0, weightRate: .5, end: 2 };
+	const layer = { clip: "hit", time: 0, loop: false, weight: 0, lane: "timed", clock: layerLine };
+	/** @type {(CharacterSlot | undefined)[]} */
+	const slots = [
+		slotFixture( 7, { time: 0, clock: line }, SLOT_BORN, {
+			time: 0,
+			clock: line,
+			layers: [ layer ],
+			modelAnimation: undefined
+		} )
+	];
+	const rows = owner.updateSlots( slotsPublication( slots, 10, [ 0 ], [ 0 ] ) );
+	// Before the line's start the sample holds at zero: nothing moved.
+	owner.updateSlots( slotsPublication( slots, 9, [], [ 0 ] ) );
+	assert.equal( rows[0].time, 0, "a line holds at zero before its start" );
+	assert.equal( owner.frameChanges().size, 0, "a held frame records no change" );
+	// Mid-play: the actor's time follows, the layer's time and weight too.
+	owner.updateSlots( slotsPublication( slots, 11, [], [ 0 ] ) );
+	assert.equal( rows[0].time, 1 );
+	assert.equal( rows[0].layers[0].time, 1 );
+	assert.equal( rows[0].layers[0].weight, .5 );
+	assert.equal( owner.frameChanges().get( 7 ), SLOT_CLOCK, "a derived move records as a clock change" );
+	assert.equal( owner.stats().copies, 1, "the advance is not a copy" );
+	// Past both ends: times clamp at their ends, the weight at one.
+	owner.updateSlots( slotsPublication( slots, 15, [], [ 0 ] ) );
+	assert.equal( rows[0].time, 3, "the actor's time clamps at its line's end" );
+	assert.equal( rows[0].layers[0].time, 2, "the layer's time clamps at its line's end" );
+	assert.equal( rows[0].layers[0].weight, 1, "the layer's weight clamps at one" );
+});
+
 test("freed removes and rows keep publication order", () => {
 	const owner = createActorSnapshots();
 	/** @type {(CharacterSlot | undefined)[]} */

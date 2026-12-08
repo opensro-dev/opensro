@@ -26,6 +26,7 @@ import {
 	type ActorClocks,
 	type CharacterActor,
 	type CharacterLayer,
+	type CharacterSlot,
 	type CharacterSlots,
 	SLOT_BORN,
 	SLOT_CLOCK,
@@ -33,7 +34,7 @@ import {
 } from "@/engine/contracts/character";
 import type { Degradation } from "@/engine/contracts/network";
 import { RENDERED_ACTORS } from "@/engine/foundation/animation/character-budget";
-import { lineTime } from "@/engine/foundation/animation/actor-clock";
+import { lineSampleTime, lineWeight } from "@/engine/foundation/animation/actor-clock";
 type Mutable<T> = { -readonly [K in keyof T]: T[K]; };
 type Actor = Mutable<CharacterActor>;
 // The held-clock report queue's bound, the world owner's degradation
@@ -242,6 +243,53 @@ export function createActorSnapshots() {
 			layers.length = clock.layers.length;
 			target.layers = layers;
 		} else target.layers = undefined;
+	}
+	/*
+	================
+	advanceClean
+
+	A clean slot's values at seconds, derived in place: the producer
+	counts a slot clean only while its line objects stand and every
+	published time and weight sits on its line (character-slots.ts
+	clockChanged), so the row replays the one formula both sides use
+	(lineSampleTime, lineWeight) from the lines its last copy retained -
+	Unreal's update-rate optimization advancing a montage instance
+	between ticks. An invalid derived value holds the row's last valid
+	one (#2407), as a copy holds. True when a value moved.
+	================
+	*/
+	function advanceClean( row: Actor, slot: CharacterSlot, seconds: number ): boolean {
+		let moved = false;
+		const line = slot.clock?.clock;
+		if ( line ) {
+			const time = lineSampleTime( line, seconds );
+			if ( !validClock( time ) ) noteHeldTime( slot.actor, "time", "time", time, row.time );
+			else if ( time !== row.time ) {
+				row.time = time;
+				moved = true;
+			}
+		}
+		const layers = row.layers as Mutable<CharacterLayer>[] | undefined;
+		if ( !layers ) return moved;
+		for ( let i = 0; i < layers.length; i++ ) {
+			const owned = layers[i]!, layerLine = owned.clock;
+			if ( !layerLine ) continue;
+			const time = lineSampleTime( layerLine, seconds );
+			if ( !validClock( time ) ) {
+				noteHeldTime( slot.actor, `layer${i}time`, `layers[${i}].time`, time, owned.time );
+			} else if ( time !== owned.time ) {
+				owned.time = time;
+				moved = true;
+			}
+			const weight = lineWeight( layerLine, seconds );
+			if ( !validWeight( weight ) ) {
+				noteHeldTime( slot.actor, `layer${i}weight`, `layers[${i}].weight`, weight, owned.weight );
+			} else if ( weight !== owned.weight ) {
+				owned.weight = weight;
+				moved = true;
+			}
+		}
+		return moved;
 	}
 	/*
 	================
@@ -581,9 +629,9 @@ export function createActorSnapshots() {
 		updateSlots
 
 		Admit one slot publication (contracts/character.ts CharacterSlots,
-		character-slots.ts): the persistent-table ingest that replaces
-		update() for a slot producer. A clean slot is no validate and no
-		copy; its lined time is derived (lineTime, below). Two passes over
+	character-slots.ts): the persistent-table ingest that replaces
+	update() for a slot producer. A clean slot is no validate and no
+	copy; its lined values are derived (advanceClean). Two passes over
 		dirty: every born/record actor is validated before any snapshot
 		moves, so a bad publication changes nothing. A changed bit is
 		cleared only once its slot is ingested; a mid-apply failure leaves
@@ -621,22 +669,16 @@ export function createActorSnapshots() {
 				reportedHolds.delete( gid );
 				ingestFreed.push( gid );
 			}
-			// A clean lined slot's time still moves: it is the producer's
-			// own arithmetic (lineTime), one multiply-add per lined actor.
+			// A clean lined slot's values still move: they are derived from
+			// its retained lines (advanceClean), never copied.
 			for ( let o = 0; o < order.length; o++ ) {
 				const slot = slots[order[o]!];
 				if ( !slot || slot.changed !== 0 ) continue;
-				const line = slot.clock?.clock;
-				if ( !line ) continue;
 				const row = index.get( slot.gid );
 				if ( !row ) continue;
-				const time = lineTime( line, publication.seconds );
-				if ( validClock( time ) ) {
-					if ( time !== row.time ) {
-						row.time = time;
-						ingestChanges.set( slot.gid, SLOT_CLOCK );
-					}
-				} else noteHeldTime( slot.actor, "time", "time", time, row.time );
+				if ( advanceClean( row, slot, publication.seconds ) ) {
+					ingestChanges.set( slot.gid, SLOT_CLOCK );
+				}
 			}
 			for ( let d = 0; d < dirty.length; d++ ) {
 				const at = dirty[d]!, slot = slots[at]!, actor = slot.actor;
