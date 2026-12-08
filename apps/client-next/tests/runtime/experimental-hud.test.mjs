@@ -234,8 +234,11 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// client's own window, native here; only its reopen is port-only.
 	// Retail typos are fixed in the reviewed English table
 	// (englishCorrections.json), not by a row.
-	assert.equal( keys.length, 78 );
+	// 79: Warlock DoT icons (#6071) joined Game → Combat.
+	assert.equal( keys.length, 79 );
 	assert.deepEqual( [ ...keys ].sort(), Object.keys( OFF ).sort() );
+	const combat = EXPERIMENTAL_TABS[2].sections.find( section => section.title === "Combat" );
+	assert.equal( combat?.rows.find( row => row.key === "warlockDotIcons" )?.origin, "custom" );
 	const kinds = EXPERIMENTAL_TABS.flatMap( experimentalRows ).filter( row => row.parent );
 	assert.deepEqual(
 		kinds.map( row => [ row.key, row.parent ] ),
