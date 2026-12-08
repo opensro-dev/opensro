@@ -22,7 +22,12 @@ import { advanceGuildWarClock } from "@/engine/foundation/gameplay/guild-war";
 import { isNameColorGuard } from "@/engine/foundation/gameplay/name-color";
 import { exchangeOpenWarning } from "@/engine/foundation/gameplay/exchange";
 import type { Pose } from "@/engine/contracts/gameplay";
-import { planarDistance, sameCoordinateSpace } from "@/engine/foundation/world/world-space";
+import {
+	normalizeRegionXZ,
+	planarDistance,
+	regionRelativeXZ,
+	sameCoordinateSpace
+} from "@/engine/foundation/world/world-space";
 import { createSpeedJournal, type SpeedFrameRow } from "@/engine/foundation/gameplay/speed-journal";
 import {
 	ACTION_FORTRESS_RETURN,
@@ -809,6 +814,12 @@ function skillPressAnswer( frame: WireFrame, localGid: number ): "answered" | "q
 const MACRO_HUNT_RETRY_MS = 1000;
 // Position requests truncate to whole units on each axis.
 const MACRO_HUNT_CENTER_TOLERANCE = 2;
+// TID4 of the six v1.150 ranged basic-attack weapons (weaponrange_test.go).
+const MACRO_HUNT_RANGED_WEAPON_KINDS = new Set( [ 6, 12, 14, 15, 11, 10 ] );
+// Round-to-nearest X/Z can move the wire point outward by sqrt(2)/2 units.
+const MACRO_HUNT_STANDOFF_INSET = 1;
+// The Myopia bit is public, but its source-specific 0xB7 reach cut is not.
+const MYOPIA_ABNORMAL = 0x0400;
 
 // 006de280 (v1.696): the hunt combat step re-arms its basic-attack
 // fallback 0xbb8 ms after firing, not on the port's 1 s retry.
@@ -8988,10 +8999,48 @@ Conservative client-side range, without counting either body. Ordinary
 combat commands can still pursue if the live server spacing changes.
 ================
 	*/
-	function macroHuntCanStrike( target: EntityState, metadata?: SkillMetadata ): boolean {
+	function macroHuntCanStrike( target: EntityState, metadata: SkillMetadata ): boolean {
 		const pose = movement.state().pose;
-		const reach = (metadata ?? basicAttackRow())?.range || equippedReach();
+		const reach = metadata.range || equippedReach();
 		return !!pose && reach !== undefined && huntContains( pose, target, reach );
+	}
+	/*
+================
+macroHuntBasicAdmission
+
+GameWorld's skillActionReach uses the positive basic row range first (EU
+casters), otherwise the item (bows). CBRA/WIRU and range-up can only add to
+this base; the client catalogue does not provide their live totals. Myopia
+can shorten it by an unpublished amount, so no new ranged engage is admitted
+under Myopia. Melee retains its existing check without body radii.
+================
+	*/
+	function macroHuntBasicAdmission( target: EntityState, local: EntityState, ranged: boolean ): number | undefined {
+		const basic = basicAttackRow();
+		const reach = basic?.range || equippedReach();
+		if ( !ranged ) return reach;
+		if ( !basic || !reach || (potionFacts.abnormal & MYOPIA_ABNORMAL) ) return undefined;
+		const casterRadius = refBodyRadius( local.kind, bodyRadii.get( local.refObjId ), 0 );
+		const targetRadius = refBodyRadius( target.kind, bodyRadii.get( target.refObjId ), target.rarity ?? 0 );
+		return (casterRadius !== undefined && targetRadius !== undefined ?
+			combatAdmissionRadius( casterRadius, targetRadius, reach ) :
+			undefined) ?? reach;
+	}
+	/*
+================
+macroHuntApproachPoint
+
+Aim just inside ranged admission, not at the server's deeper pursuit goal.
+Compute in the mover's sector frame and normalize the rounded wire point.
+================
+	*/
+	function macroHuntApproachPoint( from: Pose, target: EntityState, admission?: number ): Pose {
+		if ( admission === undefined ) {
+			return { ...from, regionId: target.regionId, x: target.x, y: target.y, z: target.z };
+		}
+		const [x, z] = regionRelativeXZ( from.regionId, target );
+		const stop = combatStopPoint( from.x, from.z, x, z, admission - MACRO_HUNT_STANDOFF_INSET );
+		return { ...from, ...normalizeRegionXZ( from.regionId, stop.x, stop.z ), y: target.y };
 	}
 	/*
 ================
@@ -9001,7 +9050,7 @@ Do not start a server-led chase to a moving target from outside attack
 range. Walk to a fixed, admitted point inside the circle first.
 ================
 	*/
-	function macroHuntApproach( target: EntityState, now: number, local: EntityState ): boolean {
+	function macroHuntApproach( target: EntityState, now: number, local: EntityState, admission?: number ): boolean {
 		const hunt = sroMacro.view()?.hunt;
 		const center = macroHuntArea.center;
 		if ( !hunt || !center || macroHuntStationary( hunt ) ) return false;
@@ -9009,16 +9058,16 @@ range. Walk to a fixed, admitted point inside the circle first.
 		if ( !from || !actionSession.released() || groundWalkRefusal( now, local ) ) return false;
 		if ( walk.pendingMoves || walk.moving ) return true;
 		const reach = huntRangeReach( hunt[HUNT_BYTE_RANGE] ?? HUNT_RANGE_IN_PLACE );
-		const goal = movement.huntRoute( {
-			...from,
-			regionId: target.regionId,
-			x: target.x,
-			y: target.y,
-			z: target.z
-		} );
+		if ( admission !== undefined && !sameCoordinateSpace( from.regionId, target.regionId ) ) return false;
+		const point = macroHuntApproachPoint( from, target, admission );
+		const route = movement.huntRoute( point );
+		if ( !route ) return false;
+		// Keep the verified horizontal wire point, with the terrain's resolved Y.
+		const goal = admission === undefined ? route : { ...point, y: route.y };
 		if (
-			!goal || !huntContains( center, goal, reach ) ||
-			huntContains( from, goal, MACRO_HUNT_CENTER_TOLERANCE )
+			!huntContains( center, goal, reach ) ||
+			huntContains( from, goal, admission === undefined ? MACRO_HUNT_CENTER_TOLERANCE : 0 ) ||
+			(admission !== undefined && !huntContains( goal, target, admission ))
 		) return false;
 		if ( now < macroHuntArea.retryWalkAt ) return true;
 		macroHuntArea.retryWalkAt = now + MACRO_HUNT_RETRY_MS;
@@ -9259,6 +9308,7 @@ native combat step's own fallback (006de280, #5170).
 				[];
 		} );
 		const skipPillar = (settings.hunt[HUNT_BYTE_PILLAR] ?? 0) !== 0;
+		const rangedBasic = MACRO_HUNT_RANGED_WEAPON_KINDS.has( equippedWeaponKind( bag ) );
 		for ( const gid of macroHuntArea.attackers ) {
 			const attacker = readEntity( gid );
 			if ( !attacker || attacker.appearanceState?.[0] === 2 ) macroHuntArea.attackers.delete( gid );
@@ -9270,11 +9320,13 @@ native combat step's own fallback (006de280, #5170).
 				(stationary ? !macroHuntArea.attackers.has( monster.gid ) : !huntContains( center, monster, reach ))
 			) return false;
 			if ( macroHuntDotFull( monster.gid ) ) return false;
-			if (
-				stationary && !(attacks.length ?
-					attacks.some( row => macroHuntCanStrike( monster, row ) ) :
-					macroHuntCanStrike( monster ))
-			) return false;
+			if ( stationary && attacks.length && !attacks.some( row => macroHuntCanStrike( monster, row ) ) ) {
+				return false;
+			}
+			if ( stationary && !attacks.length ) {
+				const admission = macroHuntBasicAdmission( monster, local, rangedBasic );
+				if ( admission === undefined || !huntContains( pose, monster, admission ) ) return false;
+			}
 			const code = worldReferences.monsterCodename?.( monster.refObjId ) ?? "";
 			if ( isMacroHuntNeverTarget( monster.name, code ) ) return false;
 			if ( skipPillar && isDimensionPillarTarget( monster.name, code ) ) return false;
@@ -9340,9 +9392,13 @@ native combat step's own fallback (006de280, #5170).
 			const key = macroHuntNoticeText( action );
 			if ( key ) api.notice( { key, value: 0, nativeType: 5 } );
 		};
-		if ( action.kind === "basic-attack" && target && !macroHuntCanStrike( target ) ) {
-			macroHuntApproach( target, now, local );
-			return;
+		if ( action.kind === "basic-attack" && target ) {
+			const admission = macroHuntBasicAdmission( target, local, rangedBasic );
+			if ( rangedBasic && admission === undefined ) return;
+			if ( !pose || admission === undefined || !huntContains( pose, target, admission ) ) {
+				macroHuntApproach( target, now, local, rangedBasic ? admission : undefined );
+				return;
+			}
 		}
 
 		if ( action.kind !== "none" && action.kind !== "wait-resurrect" ) {
