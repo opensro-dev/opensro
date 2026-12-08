@@ -893,6 +893,9 @@ export interface ActorPass {
 	readonly animationHolders: { actor: CharacterActor; sets: readonly AnimationParticleSet[]; }[];
 	readonly particleHolders: { actor: CharacterActor; particles: readonly ModelParticle[]; }[];
 	readonly localEntity: EntityState | undefined;
+	// presentation-view.ts: this entity is off view but in hearing, so its
+	// motion and sound keys advance and nothing is published.
+	listening: boolean;
 }
 
 /*

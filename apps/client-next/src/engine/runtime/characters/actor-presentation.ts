@@ -20,7 +20,7 @@ import type { ModelParticle } from "@/engine/foundation/animation/model-particle
 import type { CharacterActor } from "@/engine/contracts/character";
 import { createActorAppearance } from "./actor-appearance";
 import { createActorMotion } from "./actor-motion";
-import { createPresentationView } from "./presentation-view";
+import { createPresentationView, keepShown } from "./presentation-view";
 import type { ActorFrame, ActorOwner, ActorPass } from "./internal/presentation-contract";
 import type { EntityState } from "@/engine/contracts/world";
 
@@ -48,24 +48,6 @@ createActorPresentation
 export function createActorPresentation( owner: ActorOwner ) {
 	const actorAppearance = createActorAppearance( owner ), actorMotion = createActorMotion( owner );
 	const view = createPresentationView();
-
-	/*
-	================
-	keepAsleep
-
-	An off-view character publishes the actor and clocks it was last shown
-	with; false when it was never shown (it is presented, to be culled).
-	================
-	*/
-	function keepAsleep( gid: number, frame: ActorFrame ): boolean {
-		const { output } = owner;
-		const actor = output.displayed.get( gid );
-		if ( !actor ) return false;
-		frame.next.set( gid, actor );
-		const clock = output.displayedClocks.get( actor );
-		if ( clock ) frame.clocks.set( actor, clock );
-		return true;
-	}
 
 	return {
 		/*
@@ -95,7 +77,7 @@ export function createActorPresentation( owner: ActorOwner ) {
 			// Fortress clothing compares every player with the local one; look
 			// it up once per frame (the index holds every row by its gid).
 			const localEntity = gameplay ? entitiesByGid.get( gameplay.localGid ) : undefined;
-			const pass: ActorPass = { animationHolders, particleHolders, localEntity };
+			const pass: ActorPass = { animationHolders, particleHolders, localEntity, listening: false };
 			const renderer = owner.renderer;
 			view.begin(
 				renderer.presentationView?.() ?? null,
@@ -105,7 +87,9 @@ export function createActorPresentation( owner: ActorOwner ) {
 			);
 			for ( const entity of selected ) {
 				active.add( entity.gid );
-				if ( view.asleep( entity ) && keepAsleep( entity.gid, frame ) ) continue;
+				const tier = view.tier( entity );
+				if ( tier === "asleep" && keepShown( owner.output, frame, entity.gid ) ) continue;
+				pass.listening = tier === "listening" && owner.output.displayed.has( entity.gid );
 				try {
 					const appearance = actorAppearance.resolve( entity, frame, pass );
 					if ( !appearance ) continue;
@@ -114,6 +98,9 @@ export function createActorPresentation( owner: ActorOwner ) {
 					output.failure = String( error );
 					output.failureCause = error;
 				}
+				// Heard off view: advance stopped after the sound keys; the actor
+				// last shown stands for it.
+				if ( pass.listening ) keepShown( output, frame, entity.gid );
 			}
 			return { animationHolders, particleHolders };
 		}

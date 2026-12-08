@@ -301,6 +301,13 @@ export function createActorAdvance( owner: ActorOwner ) {
 			for ( const key of installations.keys() ) {
 				if ( !activationKeys.has( key ) ) installations.delete( key );
 			}
+			// Off view but heard (presentation-view.ts): the cursors and sound
+			// keys above advanced; nothing visual is rebuilt or published (the
+			// presentation republishes the actor last shown).
+			if ( pass.listening ) {
+				if ( sampleActorDetails ) probe?.detailEnd( "actor-sounds" );
+				return undefined;
+			}
 			if ( sampleActorDetails ) {
 				probe?.detailEnd( "actor-sounds" );
 				probe?.detailBegin( "actor-record" );
