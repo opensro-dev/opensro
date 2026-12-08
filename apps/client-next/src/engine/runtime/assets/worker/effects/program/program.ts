@@ -19,6 +19,7 @@ import type { ParticleEmitter } from "@/engine/foundation/animation/particle-gra
 import { particleProgram } from "@/engine/foundation/animation/particle-program";
 import { particleRotation } from "@/engine/foundation/animation/particle-rotation";
 import { particleBirthFrames } from "@/engine/foundation/animation/particle-emission";
+import { particleGraphOccupancy } from "@/engine/foundation/animation/particle-graph-occupancy";
 import { effectLinks, type EffectLinks } from "@/engine/foundation/animation/effect-link-mode";
 import {
 	CHARACTER_PARTICLE_BIRTHS,
@@ -841,6 +842,14 @@ export function compileEffectProgram(
 			Math.max( def.births.length, parentCapacity * Math.min( retained, lifetimeBirths ) )
 		);
 		particleGraph[n] = { ...def, capacity };
+	}
+	// The bound above multiplies whole ranges and tails and reserved 4.7
+	// times the slots the catalogue's effects hold (#6067): an emission
+	// range is cut to the high-water mark the executor's rules reach.
+	const occupancy = particleGraphOccupancy( particleGraph );
+	for ( let n = 0; n < particleGraph.length; n++ ) {
+		const def = particleGraph[n]!;
+		if ( def.emission ) particleGraph[n] = { ...def, capacity: Math.min( def.capacity!, occupancy[n]! ) };
 	}
 	for ( let p = 0; p < primitives.length; p++ ) {
 		const primitive = primitives[p]!;
