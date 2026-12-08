@@ -29,11 +29,16 @@ test("admission preserves seed order and isolates optional failures", () => {
 	});
 	const owner = createResLayoutResources( assets, "https://example.test" );
 	owner.step();
-	assert.deepEqual( requested, [ "/assets/data/res-ui/questlist.json", "/assets/data/res-ui/questminilist.json" ] );
+	// The seeded four live in the v1.696 set: the VSRO-only res-ui set has no
+	// producer on a shard that does not run the VSRO import (#5148).
+	assert.deepEqual( requested, [
+		"/assets/data/res-ui-v1696/questlist.json",
+		"/assets/data/res-ui-v1696/questminilist.json"
+	] );
 	owner.step( false, true );
 	assert.deepEqual( requested.slice( 2 ), [
-		"/assets/data/res-ui/nifcollectionwnd.json",
-		"/assets/data/res-ui/nifcollectionitemstory.json"
+		"/assets/data/res-ui-v1696/nifcollectionwnd.json",
+		"/assets/data/res-ui-v1696/nifcollectionitemstory.json"
 	] );
 	assert.throws( () => owner.request( "res-ui-v1696", "../bad" ) );
 	owner.request( "res-ui-v1696", "nifundermenubar_title" );
@@ -67,17 +72,18 @@ test("duplicate named requests and seeded quest requests reuse their entries", (
 	const owner = createResLayoutResources( assets, "https://example.test" );
 	owner.request( "res-ui-v1696", "nifundermenubar_title" );
 	owner.request( "res-ui-v1696", "nifundermenubar_title" );
-	owner.request( "res-ui", "questlist" );
+	owner.request( "res-ui-v1696", "questlist" );
 	assert.equal( owner.take( "res-ui-v1696", "nifundermenubar_title" ), null );
-	assert.equal( owner.take( "res-ui", "questlist" ), null );
+	assert.equal( owner.take( "res-ui-v1696", "questlist" ), null );
 	owner.step();
 	assert.equal(
 		requested.filter( path => path === "/assets/data/res-ui-v1696/nifundermenubar_title.json" ).length,
 		1
 	);
-	assert.equal( requested.filter( path => path === "/assets/data/res-ui/questlist.json" ).length, 1 );
+	// The named quest request lands on the seeded entry, not a second ask.
+	assert.equal( requested.filter( path => path === "/assets/data/res-ui-v1696/questlist.json" ).length, 1 );
 	pending.set( 1, { kind: "bytes", buffer: new TextEncoder().encode( JSON.stringify( fixture ) ) } );
 	owner.step();
-	assert.equal( owner.take( "res-ui", "questlist" )?.images, null );
-	assert.equal( requested.filter( path => path === "/assets/data/res-ui/questlist.json" ).length, 1 );
+	assert.equal( owner.take( "res-ui-v1696", "questlist" )?.images?.root, RES_LAYOUT_V1696_IMAGE_ROOT );
+	assert.equal( requested.filter( path => path === "/assets/data/res-ui-v1696/questlist.json" ).length, 1 );
 });

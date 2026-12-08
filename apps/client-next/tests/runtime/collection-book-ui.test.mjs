@@ -24,9 +24,9 @@ const BAG_SLOT = 20;
 const REF = 32944;
 const EQUIPMENT_SLOTS = 13;
 const CATALOG_PATH = "/assets/data/collection-book.json";
-// The two windows the asset step publishes (import_vsro_res_layouts.py).
-const WINDOW_LAYOUT_PATH = "/assets/data/res-ui/nifcollectionwnd.json";
-const STORY_LAYOUT_PATH = "/assets/data/res-ui/nifcollectionitemstory.json";
+// The two windows the later client's build publishes (#5148).
+const WINDOW_LAYOUT_PATH = "/assets/data/res-ui-v1696/nifcollectionwnd.json";
+const STORY_LAYOUT_PATH = "/assets/data/res-ui-v1696/nifcollectionitemstory.json";
 
 /*
 ================

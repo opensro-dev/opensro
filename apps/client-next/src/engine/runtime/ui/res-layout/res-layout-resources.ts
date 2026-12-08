@@ -29,13 +29,15 @@ import {
 } from "@/engine/foundation/ui/res-layout";
 import type { AssetOwner } from "@/engine/contracts/assets";
 
-// Quest and Collection Book published paths (#4245, #4898).
-const QUEST_LIST_PATH = "/assets/data/res-ui/questlist.json";
-const QUEST_MINI_LIST_PATH = "/assets/data/res-ui/questminilist.json";
-// The v1.188 Collection Book: CNIFCollectionWnd and
-// CNIFCollectionItemStoryWnd (scripts/vsro/import_vsro_res_layouts.py).
-const COLLECTION_WINDOW_PATH = "/assets/data/res-ui/nifcollectionwnd.json";
-const COLLECTION_STORY_PATH = "/assets/data/res-ui/nifcollectionitemstory.json";
+// Quest and Collection Book published paths (#4245, #4898). These four live in
+// the v1.696 set like every other consumer (#5148): the VSRO-only res-ui set
+// has no producer on a shard that does not run the VSRO import, so asking for
+// it 404s and the quest windows are never admitted.
+const QUEST_LIST_PATH = "/assets/data/res-ui-v1696/questlist.json";
+const QUEST_MINI_LIST_PATH = "/assets/data/res-ui-v1696/questminilist.json";
+// The Collection Book: CNIFCollectionWnd and CNIFCollectionItemStoryWnd.
+const COLLECTION_WINDOW_PATH = "/assets/data/res-ui-v1696/nifcollectionwnd.json";
+const COLLECTION_STORY_PATH = "/assets/data/res-ui-v1696/nifcollectionitemstory.json";
 // Bound each JSON layout request to one MiB.
 const MAX_LAYOUT_BYTES = 1 << 20;
 // The quest pair is always admitted; the book pair only on demand.
