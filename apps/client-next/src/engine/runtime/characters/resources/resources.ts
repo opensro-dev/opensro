@@ -185,7 +185,10 @@ export function createCharacterResources(
 	function openSlots( own?: string ): number {
 		if ( disposed ) return 0;
 		let waiting = 0;
-		for ( const path of reservations.members ) if ( path !== own && !jobs.has( path ) ) waiting++;
+		for ( let pathIndex = 0, pathList = reservations.members; pathIndex < pathList.length; pathIndex++ ) {
+			const path = pathList[pathIndex]!;
+			if ( path !== own && !jobs.has( path ) ) waiting++;
+		}
 		const busy = jobs.size + waiting;
 		return Math.max(
 			0,
@@ -303,12 +306,16 @@ export function createCharacterResources(
 			planned.size + extra.length > CHARACTER_MODELS ||
 			plannedBytes + bytes + headroom > CHARACTER_RESIDENT_BYTES
 		) return false;
-		for ( const path of paths ) {
+		for ( let pathIndex2 = 0, pathList2 = paths; pathIndex2 < pathList2.length; pathIndex2++ ) {
+			const path = pathList2[pathIndex2]!;
 			planned.add( path );
 			wanted.add( path );
 		}
 		plannedBytes += bytes;
-		for ( const path of cold ) reservations.add( path );
+		for ( let pathIndex3 = 0, pathList3 = cold; pathIndex3 < pathList3.length; pathIndex3++ ) {
+			const path = pathList3[pathIndex3]!;
+			reservations.add( path );
+		}
 		return true;
 	}
 	const failures = new Map<string, {
@@ -383,7 +390,10 @@ export function createCharacterResources(
 	*/
 	function prioritize( paths: readonly string[] ): void {
 		priority.clear();
-		for ( const path of paths ) priority.add( path );
+		for ( let pathIndex4 = 0, pathList4 = paths; pathIndex4 < pathList4.length; pathIndex4++ ) {
+			const path = pathList4[pathIndex4]!;
+			priority.add( path );
+		}
 	}
 
 	/*
@@ -486,7 +496,10 @@ export function createCharacterResources(
 				try {
 					costs.set( completed.path, characterBytes( model, result.images ) );
 				} catch ( error ) {
-					for ( const image of result.images ) if ( !("kind" in image) ) image.close();
+					for ( let imageIndex = 0, imageList = result.images; imageIndex < imageList.length; imageIndex++ ) {
+						const image = imageList[imageIndex]!;
+						if ( !("kind" in image) ) image.close();
+					}
 					throw error;
 				}
 				renderer.setCharacterModel( completed.path, model, result.images );
@@ -518,7 +531,12 @@ export function createCharacterResources(
 					result.image.close();
 				}
 				if ( result.kind === "character" ) {
-					for ( const image of result.images ) {
+					for (
+						let imageIndex2 = 0, imageList2 = result.images;
+						imageIndex2 < imageList2.length;
+						imageIndex2++
+					) {
+						const image = imageList2[imageIndex2]!;
 						if ( !("kind" in image) ) image.close();
 					}
 				}
@@ -721,7 +739,8 @@ export function createCharacterResources(
 			if ( count + inactive > CHARACTER_MODELS || bytes + inactiveBytes > CHARACTER_RESIDENT_BYTES ) {
 				const keep = new Set( planned.members );
 				const recentFirst = [ ...loaded.keys() ].sort( ( a, b ) => loaded.get( b )! - loaded.get( a )! );
-				for ( const path of recentFirst ) {
+				for ( let pathIndex5 = 0, pathList5 = recentFirst; pathIndex5 < pathList5.length; pathIndex5++ ) {
+					const path = pathList5[pathIndex5]!;
 					if ( !keep.has( path ) ) {
 						const cost = costs.get( path )!;
 						if ( count < CHARACTER_MODELS && bytes + cost <= CHARACTER_RESIDENT_BYTES ) {
@@ -745,11 +764,18 @@ export function createCharacterResources(
 				}
 			}
 			handing.clear();
-			for ( const path of wanted.members ) handing.add( path );
+			for ( let pathIndex6 = 0, pathList6 = wanted.members; pathIndex6 < pathList6.length; pathIndex6++ ) {
+				const path = pathList6[pathIndex6]!;
+				handing.add( path );
+			}
 			for ( const path of loaded.keys() ) handing.add( path );
-			for ( const path of assemblies ) handing.add( path );
+			for ( let pathIndex7 = 0, pathList7 = assemblies; pathIndex7 < pathList7.length; pathIndex7++ ) {
+				const path = pathList7[pathIndex7]!;
+				handing.add( path );
+			}
 			let same = handed?.size === handing.size;
-			for ( const path of handing.members ) {
+			for ( let pathIndex8 = 0, pathList8 = handing.members; pathIndex8 < pathList8.length; pathIndex8++ ) {
+				const path = pathList8[pathIndex8]!;
 				if ( !same ) break;
 				same = handed!.has( path );
 			}

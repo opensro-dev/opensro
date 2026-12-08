@@ -27,7 +27,8 @@ Named and animation sets remain in the manifest for their separate producers.
 export function modelAmbientParticles( value: unknown ): readonly ModelParticle[] {
 	if ( value === undefined ) return [];
 	if ( !Array.isArray( value ) ) throw Error( "Invalid model modifier sets" );
-	for ( const row of value ) {
+	for ( let rowIndex = 0, rowList = value; rowIndex < rowList.length; rowIndex++ ) {
+		const row = rowList[rowIndex];
 		if (
 			!row || ![ 0, 1, 2 ].includes( row.kind ) || !Number.isInteger( row.stateId ) ||
 			typeof row.animationSetName !== "string" || !Array.isArray( row.entries )
@@ -134,7 +135,8 @@ export function createModelEmission( allocate: () => number ) {
 			clocks?: FrameClocks
 		): readonly CharacterActor[] {
 			const keep = new Set<number>(), out: CharacterActor[] = [];
-			for ( const { actor, particles } of holders ) {
+			for ( let rowIndex2 = 0, rowList2 = holders; rowIndex2 < rowList2.length; rowIndex2++ ) {
+				const { actor, particles } = rowList2[rowIndex2]!;
 				if ( !particles.length ) continue;
 				keep.add( actor.gid );
 				let row = rows.get( actor.gid );

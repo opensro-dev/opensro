@@ -133,7 +133,8 @@ dispatches: event lane first, then the timed lane, as natively.
 			groupCursor = groupDuration ? ((groupCursor + Math.trunc( advance / weights )) >>> 0) % groupDuration : 0;
 			out.length = 0;
 			keep.clear();
-			for ( const lane of LANES ) {
+			for ( let laneIndex = 0, laneList = LANES; laneIndex < laneList.length; laneIndex++ ) {
+				const lane = laneList[laneIndex]!;
 				for ( let i = 0; i < layers.length; i++ ) {
 					const layer = layers[i]!;
 					if ( layer.lane !== lane ) continue;

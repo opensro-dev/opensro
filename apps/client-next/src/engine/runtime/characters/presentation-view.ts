@@ -95,7 +95,8 @@ Whether entity's sphere of radius, widened, misses every frustum of view.
 function viewMisses( view: PresentationView, entity: EntityState, radius: number, distance: number ): boolean {
 	const reach = radius + MARGIN_UNITS + MARGIN_PER_DISTANCE * distance;
 	const [x, z] = regionRelativeXZ( view.origin, entity );
-	for ( const planes of view.frusta ) {
+	for ( let planesIndex = 0, planesList = view.frusta; planesIndex < planesList.length; planesIndex++ ) {
+		const planes = planesList[planesIndex]!;
 		if ( visibleFrustumSphere( planes, x, entity.y, z, reach ) ) return false;
 	}
 	return true;
@@ -198,10 +199,14 @@ export function createPresentationView() {
 		classify( frame: ViewFrame, entities: readonly EntityState[] ) {
 			offView.clear();
 			awake.clear();
-			for ( const gid of frame.keepAwake ) if ( gid !== undefined ) awake.add( gid );
+			for ( let gidIndex = 0, gidList = frame.keepAwake; gidIndex < gidList.length; gidIndex++ ) {
+				const gid = gidList[gidIndex];
+				if ( gid !== undefined ) awake.add( gid );
+			}
 			const view = frame.view?.frusta.length ? frame.view : null;
 			if ( !view ) return;
-			for ( const entity of entities ) {
+			for ( let entityIndex = 0, entityList = entities; entityIndex < entityList.length; entityIndex++ ) {
+				const entity = entityList[entityIndex]!;
 				if ( awake.has( entity.gid ) ) continue;
 				const tier = viewTier( view, frame.camera, entity );
 				if ( tier !== "awake" ) offView.set( entity.gid, tier );

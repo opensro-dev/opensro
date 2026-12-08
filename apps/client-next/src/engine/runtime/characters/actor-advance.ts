@@ -274,14 +274,18 @@ export function createActorAdvance( owner: ActorOwner ) {
 			const single = dispatch.length === 1 ? dispatch[0] : undefined;
 			const sampled = dispatch.length > 1 ? new Map<AnimationActivation, AnimationDispatch>() : undefined;
 			if ( sampled ) {
-				for ( const row of dispatch ) sampled.set( row.activation, row );
+				for ( let rowIndex = 0, rowList = dispatch; rowIndex < rowList.length; rowIndex++ ) {
+					const row = rowList[rowIndex]!;
+					sampled.set( row.activation, row );
+				}
 			}
 			for ( let i = 0; i < layers.length; i++ ) {
 				const layer = layers[i]!;
 				const row = single?.activation === layer.activation ? single : sampled?.get( layer.activation! );
 				layers[i] = row?.layer ?? layer;
 			}
-			for ( const layer of layers ) {
+			for ( let layerIndex = 0, layerList = layers; layerIndex < layerList.length; layerIndex++ ) {
+				const layer = layerList[layerIndex]!;
 				if ( !layer.activation ) throw Error( "Missing animation installation" );
 				retainedActivations.add( layer.activation );
 				const row = single?.activation === layer.activation ? single : sampled?.get( layer.activation );
@@ -423,9 +427,16 @@ export function createActorAdvance( owner: ActorOwner ) {
 			// committed default wear and equipment particles.
 			if ( actionMask & 0x200 ) {
 				const actor = next.get( entity.gid )!;
-				for ( const row of dispatch ) {
-					for ( const [from, to] of row.ranges ) {
-						for ( const event of motionMetadata( row.layer.clip )?.trackEvents ?? [] ) {
+				for ( let rowIndex2 = 0, rowList2 = dispatch; rowIndex2 < rowList2.length; rowIndex2++ ) {
+					const row = rowList2[rowIndex2]!;
+					for ( let rowIndex3 = 0, rowList3 = row.ranges; rowIndex3 < rowList3.length; rowIndex3++ ) {
+						const [from, to] = rowList3[rowIndex3]!;
+						for (
+							let eventIndex = 0, eventList = motionMetadata( row.layer.clip )?.trackEvents ?? [];
+							eventIndex < eventList.length;
+							eventIndex++
+						) {
+							const event = eventList[eventIndex]!;
 							if ( event.eventCode === 2 && event.cursorMs > from && event.cursorMs <= to ) {
 								footContact(
 									entity,

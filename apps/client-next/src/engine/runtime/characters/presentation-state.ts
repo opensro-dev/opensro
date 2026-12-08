@@ -140,7 +140,8 @@ export function createPresentationState() {
 				uncensored
 			} = frame;
 			const { catalog, recoveryByCodename, animationStates, deathModels } = published;
-			for ( const entity of entities ) {
+			for ( let entityIndex = 0, entityList = entities; entityIndex < entityList.length; entityIndex++ ) {
+				const entity = entityList[entityIndex]!;
 				if ( entity.groundItem ) continue;
 				const resource = catalog.get( appearanceRef( entity ) );
 				if ( !resource ) continue;

@@ -141,7 +141,8 @@ export function applyCharacterVisibility( frame: VisibilityFrame, output: Camera
 	// local player (CICUser/CICCos_OnUpdate) and restores 0xFF unless
 	// the concealment rule hides it. Body 4 therefore stays only on the
 	// local player's own model, and 6/7 follow concealment.ts.
-	for ( const entity of entities ) {
+	for ( let entityIndex = 0, entityList = entities; entityIndex < entityList.length; entityIndex++ ) {
+		const entity = entityList[entityIndex]!;
 		const actor = next.get( entity.gid );
 		if ( actor?.opacity !== undefined ) {
 			next.set( entity.gid, republish( actor, { opacity: undefined }, clocks ) );
@@ -167,14 +168,20 @@ export function applyCharacterVisibility( frame: VisibilityFrame, output: Camera
 	) {
 		const lookup = concealmentSkills( gameplay?.skillCatalog ),
 			byGid = new Map<number, import("@/engine/foundation/gameplay/attached-effects").AttachedEffect[]>();
-		for ( const effect of gameplay?.attachedEffects ?? [] ) {
+		for (
+			let effectIndex = 0, effectList = gameplay?.attachedEffects ?? [];
+			effectIndex < effectList.length;
+			effectIndex++
+		) {
+			const effect = effectList[effectIndex]!;
 			let list = byGid.get( effect.gid );
 			if ( !list ) byGid.set( effect.gid, list = [] );
 			list.push( effect );
 		}
 		const viewer = local ? byGid.get( local.gid ) ?? [] : [],
 			party = new Set( gameplay?.social?.members.map( m => m.name ) ?? [] );
-		for ( const entity of entities ) {
+		for ( let entityIndex2 = 0, entityList2 = entities; entityIndex2 < entityList2.length; entityIndex2++ ) {
+			const entity = entityList2[entityIndex2]!;
 			const body = entity.appearanceState?.[2] ?? 0;
 			if ( entity.gid === local?.gid || body !== 6 && body !== 7 ) continue;
 			const state = concealmentState(
@@ -259,7 +266,8 @@ export function presentDisappearing( frame: DisappearingFrame ) {
 				}
 			}
 			next.set( actor.gid, actor );
-			for ( const child of row.children ?? [] ) {
+			for ( let childIndex = 0, childList = row.children ?? []; childIndex < childList.length; childIndex++ ) {
+				const child = childList[childIndex]!;
 				if ( next.size >= CHARACTER_ACTORS ) break;
 				const age = seconds - row.started;
 				next.set( child.gid, {
@@ -325,61 +333,84 @@ export function presentEmission( frame: EmissionFrame, bindings: EmissionBinding
 	const { entities, next, clocks, republish, seconds, hideSilkCos, particleHolders, animationHolders, frameWork } =
 		frame;
 	const { resources, renderer, modelEmission, animationEmission, scenery, entityLod, applySpawnFades } = bindings;
-	for ( const entity of entities ) {
+	for ( let entityIndex3 = 0, entityList3 = entities; entityIndex3 < entityList3.length; entityIndex3++ ) {
+		const entity = entityList3[entityIndex3]!;
 		if ( hiddenSilkCos( entity, hideSilkCos ) ) {
 			const actor = next.get( entity.gid );
 			if ( actor ) next.set( entity.gid, republish( actor, { opacity: 0 }, clocks ) );
 		}
 	}
 	applySpawnFades( entities, { next, clocks, seconds } );
-	for ( const holder of particleHolders ) holder.actor = next.get( holder.actor.gid )!;
+	for ( let holderIndex = 0, holderList = particleHolders; holderIndex < holderList.length; holderIndex++ ) {
+		const holder = holderList[holderIndex]!;
+		holder.actor = next.get( holder.actor.gid )!;
+	}
 	let modelParticles = 0;
 	for (
-		const actor of modelEmission.step(
-			particleHolders,
-			seconds,
-			resources.ready,
-			RENDERED_ACTORS - next.size,
-			gid => frameWork?.level() && next.get( gid )?.animationLod?.optional ? 1 : entityLod.fraction( gid ),
-			clocks
-		)
+		let actorIndex = 0,
+			actorList = modelEmission.step(
+				particleHolders,
+				seconds,
+				resources.ready,
+				RENDERED_ACTORS - next.size,
+				gid => frameWork?.level() && next.get( gid )?.animationLod?.optional ? 1 : entityLod.fraction( gid ),
+				clocks
+			);
+		actorIndex < actorList.length;
+		actorIndex++
 	) {
+		const actor = actorList[actorIndex]!;
 		next.set( actor.gid, actor );
 		modelParticles++;
 	}
 	// Only the reserved share stands outside the scene's room; glows past it
 	// took free scene slots, so what follows counts them.
 	const reserved = Math.min( modelParticles, MODEL_PARTICLE_ACTORS );
-	for ( const holder of animationHolders ) holder.actor = next.get( holder.actor.gid )!;
+	for ( let holderIndex2 = 0, holderList2 = animationHolders; holderIndex2 < holderList2.length; holderIndex2++ ) {
+		const holder = holderList2[holderIndex2]!;
+		holder.actor = next.get( holder.actor.gid )!;
+	}
 	for (
-		const actor of animationEmission.step(
-			animationHolders,
-			seconds,
-			resources.ready,
-			CHARACTER_ACTORS - (next.size - reserved),
-			renderer.presentationNight?.() ?? true,
-			( gid, actor ) => {
-				if ( !actor ) return renderer.characterParticleSnapshot( gid );
-				// The matrix resolves this holder through its own attachment
-				// chain; spreading the whole actor table into the query (plus
-				// the holder, per emission, per frame) rebuilt the resolver's
-				// gid index over every actor for one row it reads.
-				const matrix = renderer.characterMatrix( actorQueryRows( next, [ actor ], clocks ), gid );
-				return matrix ? { matrix, regionId: actor.pose.regionId } : null;
-			},
-			gid => renderer.characterParticleTime?.( gid ),
-			path => resources.duration( path, "effect" ),
-			clocks
-		)
-	) next.set( actor.gid, actor );
+		let actorIndex2 = 0,
+			actorList2 = animationEmission.step(
+				animationHolders,
+				seconds,
+				resources.ready,
+				CHARACTER_ACTORS - (next.size - reserved),
+				renderer.presentationNight?.() ?? true,
+				( gid, actor ) => {
+					if ( !actor ) return renderer.characterParticleSnapshot( gid );
+					// The matrix resolves this holder through its own attachment
+					// chain; spreading the whole actor table into the query (plus
+					// the holder, per emission, per frame) rebuilt the resolver's
+					// gid index over every actor for one row it reads.
+					const matrix = renderer.characterMatrix( actorQueryRows( next, [ actor ], clocks ), gid );
+					return matrix ? { matrix, regionId: actor.pose.regionId } : null;
+				},
+				gid => renderer.characterParticleTime?.( gid ),
+				path => resources.duration( path, "effect" ),
+				clocks
+			);
+		actorIndex2 < actorList2.length;
+		actorIndex2++
+	) {
+		const actor = actorList2[actorIndex2]!;
+		next.set( actor.gid, actor );
+	}
 	for (
-		const actor of scenery.step(
-			renderer.scenery?.() ?? null,
-			seconds,
-			resources.ready,
-			CHARACTER_ACTORS - (next.size - reserved)
-		)
-	) next.set( actor.gid, actor );
+		let actorIndex3 = 0,
+			actorList3 = scenery.step(
+				renderer.scenery?.() ?? null,
+				seconds,
+				resources.ready,
+				CHARACTER_ACTORS - (next.size - reserved)
+			);
+		actorIndex3 < actorList3.length;
+		actorIndex3++
+	) {
+		const actor = actorList3[actorIndex3]!;
+		next.set( actor.gid, actor );
+	}
 	return reserved;
 }
 
@@ -553,7 +584,12 @@ export function publishCharacters(
 			)
 		);
 	}
-	for ( const member of gameplay ? partyMembers( gameplay ) : [] ) {
+	for (
+		let memberIndex = 0, memberList = gameplay ? partyMembers( gameplay ) : [];
+		memberIndex < memberList.length;
+		memberIndex++
+	) {
+		const member = memberList[memberIndex]!;
 		const resource = catalog.get( member.model );
 		if ( !resource || !resources.ready( resource.glb ) ) continue;
 		portraits.push( {
@@ -618,7 +654,10 @@ export function publishCharacters(
 		presentedActors.push( Object.isFrozen( shown ) ? shown : Object.freeze( shown ) );
 		wanted.push( actor.model );
 	}
-	for ( const actor of portraits ) wanted.push( actor.model );
+	for ( let actorIndex4 = 0, actorList4 = portraits; actorIndex4 < actorList4.length; actorIndex4++ ) {
+		const actor = actorList4[actorIndex4]!;
+		wanted.push( actor.model );
+	}
 	renderer.setCharacterActors( presentedActors, portraits, clocks );
 	resources.retainWanted( wanted );
 }

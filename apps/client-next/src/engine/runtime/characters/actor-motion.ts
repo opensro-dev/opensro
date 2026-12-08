@@ -644,7 +644,8 @@ export function createActorMotion( owner: ActorOwner ) {
 			const previousDefinition = previousOverride?.selected === undefined ?
 				undefined :
 				published.dress?.avatarVisualOverrides?.[previousOverride.selected];
-			for ( const effect of refresh.effects ) {
+			for ( let effectIndex = 0, effectList = refresh.effects; effectIndex < effectList.length; effectIndex++ ) {
+				const effect = effectList[effectIndex]!;
 				if ( effect.kind === "commit" ) {
 					committed = true;
 					continue;
@@ -823,7 +824,12 @@ export function createActorMotion( owner: ActorOwner ) {
 			} else state.postureClip = undefined;
 		}
 		if ( !dead ) {
-			for ( const motion of effects.hostMotions( entity.gid ) ) {
+			for (
+				let motionIndex = 0, motionList = effects.hostMotions( entity.gid );
+				motionIndex < motionList.length;
+				motionIndex++
+			) {
+				const motion = motionList[motionIndex]!;
 				steady = false;
 				const role = `attached-${motion.set.replaceAll( "_", "-" )}-${motion.id}`,
 					definition = (resource.animationStates ?? published.animationStates.get( resource.codename ))

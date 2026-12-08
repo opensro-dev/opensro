@@ -679,7 +679,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		// Resident actor assemblies own their dependencies before transient
 		// effects compete for the frame's resource budget. A cold hit effect
 		// must never evict the fighter or strip its already admitted clothing.
-		for ( const entity of selected ) {
+		for ( let entityIndex = 0, entityList = selected; entityIndex < entityList.length; entityIndex++ ) {
+			const entity = entityList[entityIndex]!;
 			const paths = displayedDependencies.get( entity.gid );
 			if ( paths ) resources.plan( paths );
 			else if ( priority( entity ) < 2 ) {
@@ -691,7 +692,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		output.commonReady = published.manifest === published.manifests.length && !!local &&
 			output.displayed.has( local.gid );
 		if ( gameplay?.localGid && output.commonReady ) {
-			for ( const key of GOLD_DROP_MODELS ) {
+			for ( let keyIndex = 0, keyList = GOLD_DROP_MODELS; keyIndex < keyList.length; keyIndex++ ) {
+				const key = keyList[keyIndex]!;
 				const model = published.dropModels[key];
 				if ( !model ) {
 					output.commonReady = false;
@@ -840,7 +842,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			return angle === undefined ? undefined : Math.round( angle ) % 65536;
 		};
 		const heldPoses = new Map<number, Pose>();
-		for ( const entity of entities ) {
+		for ( let entityIndex2 = 0, entityList2 = entities; entityIndex2 < entityList2.length; entityIndex2++ ) {
+			const entity = entityList2[entityIndex2]!;
 			if ( presentationView.asleep( entity.gid ) ) continue;
 			const held = heldPose( entity.gid );
 			if ( held ) heldPoses.set( entity.gid, held );
@@ -1035,7 +1038,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		footprints.step( seconds );
 		sunDropMarkers.step( entities );
 		const settled = new Set<number>();
-		for ( const entity of entities ) {
+		for ( let entityIndex3 = 0, entityList3 = entities; entityIndex3 < entityList3.length; entityIndex3++ ) {
+			const entity = entityList3[entityIndex3]!;
 			// Only a dead character reads its resource. presentation-state's
 			// pass already asked appearanceRef for every entity this frame,
 			// so the trade dress and skin it consults change nothing here.
@@ -1217,7 +1221,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			auxiliary.receiveBooths( events );
 			entityLod.receive( events );
 			const next: WeatherLifecycleEvent[] = [];
-			for ( const event of events ) {
+			for ( let eventIndex = 0, eventList = events; eventIndex < eventList.length; eventIndex++ ) {
+				const event = eventList[eventIndex]!;
 				if ( event.kind === "reset" ) {
 					presentationState.clearStances();
 					modelEmission.reset();
@@ -1283,7 +1288,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			events: readonly import("@/engine/contracts/orb").VisualFeedback[],
 			entities: readonly EntityState[]
 		) {
-			for ( const event of events ) {
+			for ( let eventIndex2 = 0, eventList2 = events; eventIndex2 < eventList2.length; eventIndex2++ ) {
+				const event = eventList2[eventIndex2]!;
 				if ( event.kind === "pet-crow-effect" ) effects.crowEffect( event.source, event.cue, event.book );
 				else if ( event.kind === "item-effect" ) effects.item( event );
 				else if ( event.kind === "spirit-effect" ) {

@@ -390,7 +390,8 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 		================
 		*/
 		receiveBooths( events: readonly WorldEvent[] ) {
-			for ( const event of events ) {
+			for ( let eventIndex = 0, eventList = events; eventIndex < eventList.length; eventIndex++ ) {
+				const event = eventList[eventIndex]!;
 				if ( event.kind === "reset" ) booths.clear();
 				else if ( event.kind === "despawn" ) booths.delete( event.gid );
 				else if (
@@ -413,7 +414,8 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 			const { entities, seconds, next, animationHolders, particleHolders, clocks } = frame;
 			const { boothModels, items, resources, renderer } = bindings;
 			const alive = new Set<number>();
-			for ( const entity of entities ) {
+			for ( let entityIndex = 0, entityList = entities; entityIndex < entityList.length; entityIndex++ ) {
+				const entity = entityList[entityIndex]!;
 				if (
 					(entity.kind !== "player" && entity.kind !== "local-player") ||
 					entity.appearanceState?.[6] !== STALL_TITLE_MODE
@@ -696,7 +698,8 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 			} = frame;
 			const { resourceFor, dress, resources, ridesByRider, riderModes, committedAuxiliary } = bindings;
 			const hairOwners = new Set<number>();
-			for ( const entity of entities ) {
+			for ( let entityIndex2 = 0, entityList2 = entities; entityIndex2 < entityList2.length; entityIndex2++ ) {
+				const entity = entityList2[entityIndex2]!;
 				if ( entity.appearanceState?.[2] !== 1 ) continue;
 				if ( keptUnseen( frame, entity.gid, hwanHairActors.get( entity.gid )?.gid ) ) {
 					hairOwners.add( entity.gid );
@@ -735,7 +738,8 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 			// rider's world matrix onto the ride, mode 1 (RT_FIXED) links neither. The
 			// ride carries no scale of its own (861B00 never calls SetModelScale on it).
 			const rideOwners = new Set<number>();
-			for ( const entity of entities ) {
+			for ( let entityIndex3 = 0, entityList3 = entities; entityIndex3 < entityList3.length; entityIndex3++ ) {
+				const entity = entityList3[entityIndex3]!;
 				if ( keptUnseen( frame, entity.gid, linkedRides.get( entity.gid ) ) ) {
 					rideOwners.add( entity.gid );
 					continue;
@@ -778,7 +782,8 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 			// 8E9DD0 / 8EA7A0: auxiliary resource is the item's second animated
 			// handle. Its lifetime follows the COMMITTED body selection, including
 			// cold replacement fallback, not the newest unready inventory plan.
-			for ( const entity of entities ) {
+			for ( let entityIndex4 = 0, entityList4 = entities; entityIndex4 < entityList4.length; entityIndex4++ ) {
+				const entity = entityList4[entityIndex4]!;
 				const owner = next.get( entity.gid );
 				if ( !owner || keptChildren( frame, entity.gid, auxiliaryActors.get( entity.gid ) ) ) continue;
 				const entries = committedAuxiliary.get( entity.gid ) ?? [];
@@ -803,7 +808,8 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 					moving,
 					gait: movementGait( entity.movementMode )
 				} );
-				for ( const { id, entry } of entries ) {
+				for ( let rowIndex = 0, rowList = entries; rowIndex < rowList.length; rowIndex++ ) {
+					const { id, entry } = rowList[rowIndex]!;
 					alive.add( id );
 					let child = children.get( id );
 					if ( !child || child.model !== entry.glb ) {

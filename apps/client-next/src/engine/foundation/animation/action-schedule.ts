@@ -112,7 +112,8 @@ export function reconcileActionInstallations( clocks: Iterable<ActionSchedule> )
 				clock.wait = undefined;
 			} );
 		}
-		for ( const row of clock.outgoing ?? [] ) {
+		for ( let rowIndex = 0, rowList = clock.outgoing ?? []; rowIndex < rowList.length; rowIndex++ ) {
+			const row = rowList[rowIndex]!;
 			install( row.phase.clip, row.started, () => {
 				clock.outgoing = clock.outgoing?.filter( candidate => candidate !== row );
 			} );
@@ -336,13 +337,17 @@ export function advanceAction( clock: ActionSchedule, now: number, shotAt?: numb
 			);
 			const marks = phase.definition.trackEvents.filter( row => row.eventCode === 1 );
 			for (
-				const event of actionStageEvents(
-					phase.definition,
-					clock.previous,
-					Math.min( cursor, phase.definition.durationMs - 1 ),
-					false
-				)
+				let eventIndex = 0,
+					eventList = actionStageEvents(
+						phase.definition,
+						clock.previous,
+						Math.min( cursor, phase.definition.durationMs - 1 ),
+						false
+					);
+				eventIndex < eventList.length;
+				eventIndex++
 			) {
+				const event = eventList[eventIndex]!;
 				events.push( {
 					phase: name,
 					event,

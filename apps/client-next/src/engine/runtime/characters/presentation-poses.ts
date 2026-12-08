@@ -209,6 +209,9 @@ is the caller's map, refilled each frame.
 */
 export function resolveDrawnPoses( frame: DrawnPosesFrame, drawn = new Map<number, Pose>() ): Map<number, Pose> {
 	drawn.clear();
-	for ( const entity of frame.selected ) drawn.set( entity.gid, drawnPose( entity, frame ) );
+	for ( let entityIndex = 0, entityList = frame.selected; entityIndex < entityList.length; entityIndex++ ) {
+		const entity = entityList[entityIndex]!;
+		drawn.set( entity.gid, drawnPose( entity, frame ) );
+	}
 	return drawn;
 }

@@ -103,7 +103,8 @@ export function createActorAppearance( owner: ActorOwner ) {
 	*/
 	function wornSignature( equipment: readonly { slot: number; refObjId: number; plus: number; }[] ) {
 		let text = "";
-		for ( const item of equipment ) {
+		for ( let itemIndex = 0, itemList = equipment; itemIndex < itemList.length; itemIndex++ ) {
+			const item = itemList[itemIndex]!;
 			// The original positive test: a NaN slot is not a visual slot.
 			if ( !(item.slot >= 0 && item.slot < 9) ) continue;
 			if ( text ) text += ";";
@@ -209,7 +210,12 @@ export function createActorAppearance( owner: ActorOwner ) {
 		const { renderer, resources } = owner, { resource, model } = retained.result;
 		if ( !resources.ready( resource.glb ) ) return false;
 		let particlesReady = true;
-		for ( const path of resource.animationParticlePaths ?? [] ) {
+		for (
+			let pathIndex = 0, pathList = resource.animationParticlePaths ?? [];
+			pathIndex < pathList.length;
+			pathIndex++
+		) {
+			const path = pathList[pathIndex]!;
 			if ( !resources.ready( path ) ) particlesReady = false;
 		}
 		if ( !particlesReady ) return false;
@@ -373,7 +379,12 @@ export function createActorAppearance( owner: ActorOwner ) {
 			// Resolve authored EFP dependencies before starting the holder clock.
 			// A cold decoder must not consume and lose a time-zero BAN key.
 			let particlesReady = true;
-			for ( const path of resource.animationParticlePaths ?? [] ) {
+			for (
+				let pathIndex2 = 0, pathList2 = resource.animationParticlePaths ?? [];
+				pathIndex2 < pathList2.length;
+				pathIndex2++
+			) {
+				const path = pathList2[pathIndex2]!;
 				if ( !resources.ready( path ) ) particlesReady = false;
 			}
 			if ( !particlesReady ) return null;
@@ -632,7 +643,10 @@ export function createActorAppearance( owner: ActorOwner ) {
 					// early only when a part can never arrive this page (gone);
 					// a retry wait holds it, as outfitWait's banner says.
 					let hopeless = false;
-					for ( const part of worn ) if ( !hopeless && resources.gone( part.model ) ) hopeless = true;
+					for ( let partIndex = 0, partList = worn; partIndex < partList.length; partIndex++ ) {
+						const part = partList[partIndex]!;
+						if ( !hopeless && resources.gone( part.model ) ) hopeless = true;
+					}
 					if (
 						!ready && !output.displayed.has( entity.gid ) && outfitWait( entity.gid, hopeless, seconds )
 					) {

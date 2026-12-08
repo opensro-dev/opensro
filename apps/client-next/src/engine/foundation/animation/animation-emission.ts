@@ -136,7 +136,8 @@ export function createAnimationEmission( allocate: () => number ) {
 					}
 				} );
 			}
-			for ( const { actor, sets } of holders ) {
+			for ( let rowIndex = 0, rowList = holders; rowIndex < rowList.length; rowIndex++ ) {
+				const { actor, sets } = rowList[rowIndex]!;
 				const id = actor.modifierId ?? actor.gid, animation = actorClock( actor, clocks ).modelAnimation;
 				keep.add( id );
 				let owner = owners.get( id );
@@ -152,10 +153,21 @@ export function createAnimationEmission( allocate: () => number ) {
 					};
 					owners.set( id, owner );
 				}
-				for ( const selector of animation?.restarted ?? [] ) {
-					for ( const set of sets ) {
+				for (
+					let selectorIndex = 0, selectorList = animation?.restarted ?? [];
+					selectorIndex < selectorList.length;
+					selectorIndex++
+				) {
+					const selector = selectorList[selectorIndex]!;
+					for ( let setIndex2 = 0, setList2 = sets; setIndex2 < setList2.length; setIndex2++ ) {
+						const set = setList2[setIndex2]!;
 						if ( matches( selector, set ) ) {
-							for ( const particle of set.particles ) {
+							for (
+								let particleIndex2 = 0, particleList2 = set.particles;
+								particleIndex2 < particleList2.length;
+								particleIndex2++
+							) {
+								const particle = particleList2[particleIndex2]!;
 								const old = owner.instances.get( particle );
 								if ( old ) {
 									detach( old );
@@ -165,9 +177,16 @@ export function createAnimationEmission( allocate: () => number ) {
 						}
 					}
 				}
-				for ( const dispatch of animation?.dispatch ?? [] ) {
-					for ( const [from, to] of dispatch.ranges ) {
-						for ( const { set, particle } of owner.keys ) {
+				for (
+					let dispatchIndex = 0, dispatchList = animation?.dispatch ?? [];
+					dispatchIndex < dispatchList.length;
+					dispatchIndex++
+				) {
+					const dispatch = dispatchList[dispatchIndex]!;
+					for ( let rowIndex2 = 0, rowList2 = dispatch.ranges; rowIndex2 < rowList2.length; rowIndex2++ ) {
+						const [from, to] = rowList2[rowIndex2]!;
+						for ( let rowIndex3 = 0, rowList3 = owner.keys; rowIndex3 < rowList3.length; rowIndex3++ ) {
+							const { set, particle } = rowList3[rowIndex3]!;
 							if (
 								!matches( dispatch.selector, set ) || particle.triggerMs! < from ||
 								particle.triggerMs! >= to
@@ -204,8 +223,14 @@ export function createAnimationEmission( allocate: () => number ) {
 						}
 					}
 				}
-				for ( const set of sets ) {
-					for ( const particle of set.particles ) {
+				for ( let setIndex = 0, setList = sets; setIndex < setList.length; setIndex++ ) {
+					const set = setList[setIndex]!;
+					for (
+						let particleIndex = 0, particleList = set.particles;
+						particleIndex < particleList.length;
+						particleIndex++
+					) {
+						const particle = particleList[particleIndex]!;
 						const model = effectProgramModel( particle.effectPath ),
 							loaded = ready( model );
 						const instance = owner.instances.get( particle );
