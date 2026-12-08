@@ -30,6 +30,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -743,6 +744,31 @@ func (api *API) handleGuildMark(w http.ResponseWriter, r *http.Request) {
 // still makes memory exhaustion through this surface impossible.
 const maxBodyBytes = 64 << 10
 
+// refusedOrigins holds every browser origin RefuseOrigin has logged, so a
+// tab retrying against a wrong allowlist logs once, not every request.
+var refusedOrigins sync.Map
+
+/*
+================
+RefuseOrigin
+
+Answers a browser origin outside the allowlist with 403, naming the origin
+and the setting that admits it, and logs the first refusal of each origin
+with the list in force. The answer used to be a bare "origin not allowed"
+the browser never shows: a bench bundle on a port the local runner had not
+admitted failed at world entry as "Session HTTP request rejected", with
+nothing in the Agent's log (2026-12-08).
+================
+*/
+func RefuseOrigin(w http.ResponseWriter, origin string, allowed []string) {
+	if _, seen := refusedOrigins.LoadOrStore(origin, struct{}{}); !seen {
+		sort.Strings(allowed)
+		log.WithFields(log.Fields{"origin": origin, "allowed": strings.Join(allowed, ",")}).
+			Warnf("agent: browser origin refused; admit it in %s", EnvAllowedOrigins)
+	}
+	http.Error(w, fmt.Sprintf("origin not allowed: %s is not in %s", origin, EnvAllowedOrigins), http.StatusForbidden)
+}
+
 // corsMiddleware rejects browser origins outside the exact configured
 // allowlist before they can reach a handler. Originless callers (native
 // tools, curl, same-machine probes) remain usable; bearer authentication
@@ -758,7 +784,7 @@ func (api *API) corsMiddleware(next http.Handler) http.Handler {
 		origin := strings.TrimSuffix(strings.TrimSpace(r.Header.Get("Origin")), "/")
 		if origin != "" {
 			if _, allowed := api.allowedOrigins[origin]; !allowed {
-				http.Error(w, "origin not allowed", http.StatusForbidden)
+				RefuseOrigin(w, origin, OriginKeys(api.allowedOrigins))
 				return
 			}
 			w.Header().Set("Access-Control-Allow-Origin", origin)
@@ -925,4 +951,19 @@ func decodeJSONRequest(body io.Reader, destination interface{}) error {
 		return fmt.Errorf("trailing JSON: %w", err)
 	}
 	return nil
+}
+
+/*
+================
+OriginKeys
+
+An allowlist's origins, for the refusal's log line.
+================
+*/
+func OriginKeys[V any](origins map[string]V) []string {
+	keys := make([]string, 0, len(origins))
+	for origin := range origins {
+		keys = append(keys, origin)
+	}
+	return keys
 }

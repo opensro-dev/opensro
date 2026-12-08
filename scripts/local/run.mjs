@@ -485,6 +485,10 @@ async function run( settings ) {
 	const identity = await prepareIdentity( shard );
 	const agentAddr = localSetting( settings, "LOCAL_AGENT_ADDR", "127.0.0.1:8787" );
 	const vitePort = clientPort( settings );
+	const origins = agentOriginsEnvironment( settings, vitePort );
+	// A page on any other origin gets 403 from every session call; say which
+	// origins are in, so a bench bundle on another port is not a mystery.
+	console.log( `agent origins: ${origins.SRO_AGENT_ALLOWED_ORIGINS ?? "the Agent's defaults"}` );
 
 	const agent = startChild( "agent", path.join( binDir, `sro-agent${exeSuffix}` ), [], {
 		cwd: serverRoot,
@@ -499,7 +503,7 @@ async function run( settings ) {
 			SRO_NOMAD_IDENTITY_ISSUER: identity.issuer,
 			SRO_NOMAD_JWKS_URL: `${identity.issuer}/jwks.json`,
 			SRO_NOMAD_NAMESPACE: "local",
-			...agentOriginsEnvironment( settings, vitePort )
+			...origins
 		},
 		settings
 	} );

@@ -261,14 +261,10 @@ export function createGraphRibbons( ports: RibbonPorts ) {
 	================
 	*/
 	function dispatchPage( pass: GPUComputePassEncoder, page: StatePage, output: GPUBuffer, bindings: RibbonBindings ) {
-		page.rowBuffer = uploadWords(
-			device,
-			ports.retire,
-			page.rowBuffer,
-			page.rows,
-			closeRows( page ),
-			RIBBON_LABEL
-		);
+		// Closing may grow the row array: upload the array it leaves, never one
+		// read before it (the 2026-12-08 "too large" refusal).
+		const words = closeRows( page );
+		page.rowBuffer = uploadWords( device, ports.retire, page.rowBuffer, page.rows, words, RIBBON_LABEL );
 		const buffers = [ bindings.plans, page.buffer, page.rowBuffer, output, bindings.frames ];
 		dispatchGroups( device, pass, bindings.pipeline, buffers, page.rowCount );
 		page.rowCount = 0;

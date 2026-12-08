@@ -476,6 +476,7 @@
     "src/engine/runtime/renderer/device/particle-shader.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/retirement.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/spans.ts": "src/engine/runtime/renderer/device/device.ts",
+    "src/engine/runtime/renderer/device/gpu-write-errors.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/particle-graph-gpu.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/particle-graph-plans.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/particle-graph-pages.ts": "src/engine/runtime/renderer/device/device.ts",

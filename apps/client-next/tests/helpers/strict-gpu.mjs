@@ -8,6 +8,11 @@ buffers and textures it names. queue.submit throws when one of them was
 destroyed: the validation Chrome reports as "used in submit while
 destroyed", which a fake that only counts calls cannot catch.
 
+queue.writeBuffer checks a write's range as the browser does (checkWrite):
+a fake that took any write let the particle ribbon upload from an array
+before it grew reach main, where every browser refused it at character
+select with "Number of bytes to write is too large" (2026-12-08).
+
 ===========================================================================
 */
 
@@ -35,6 +40,28 @@ export const GPU_SHADER_STAGE = { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 };
 // WebGPU's default minUniformBufferOffsetAlignment and
 // minStorageBufferOffsetAlignment: the fake device grants no lower one.
 const DEFAULT_BUFFER_OFFSET_ALIGNMENT = 256;
+// writeBuffer's byte offset and byte count must be multiples of 4.
+const WRITE_ALIGNMENT = 4;
+
+/*
+================
+checkWrite
+
+Throws, naming the buffer and the bytes, on a write WebGPU refuses: a
+source range past the source's end, a size or offset off its 4-byte
+alignment, or bytes past the buffer's end. dataOffset and size count a
+typed array's elements, else bytes.
+================
+*/
+function checkWrite( buffer, offset, data, dataOffset = 0, size = undefined ) {
+	const unit = ArrayBuffer.isView( data ) && "BYTES_PER_ELEMENT" in data ? Number( data.BYTES_PER_ELEMENT ) : 1;
+	const from = dataOffset * unit, bytes = size === undefined ? data.byteLength - from : size * unit;
+	const where = `writeBuffer to "${buffer.label}" (${buffer.size} bytes) at byte ${offset}: ` +
+		`${bytes} bytes from byte ${from} of a ${data.byteLength}-byte source`;
+	if ( from + bytes > data.byteLength ) throw Error( `${where}: Number of bytes to write is too large` );
+	if ( bytes % WRITE_ALIGNMENT || offset % WRITE_ALIGNMENT ) throw Error( `${where}: not 4-byte aligned` );
+	if ( buffer.size !== undefined && offset + bytes > buffer.size ) throw Error( `${where}: past the buffer's end` );
+}
 
 /*
 ================
@@ -208,8 +235,9 @@ export function createStrictGpu() {
 			};
 		},
 		queue: {
-			writeBuffer( buffer ) {
+			writeBuffer( buffer, offset, data, dataOffset, size ) {
 				if ( buffer.destroyed ) throw Error( `${named( buffer )} written while destroyed.` );
+				if ( data !== undefined ) checkWrite( buffer, offset ?? 0, data, dataOffset, size );
 			},
 			writeTexture() {},
 			copyExternalImageToTexture() {},
