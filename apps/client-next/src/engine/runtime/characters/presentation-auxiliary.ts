@@ -38,9 +38,14 @@ import {
 	modelAnimationBindings,
 	modelModifierSets,
 	type ModelAnimationBinding,
+	type ModelAnimationNotifies,
 	type ModifierSelector
 } from "@/engine/foundation/animation/model-animation";
-import { modelAnimationParticles, type AnimationParticleSet } from "@/engine/foundation/animation/animation-emission";
+import {
+	modelAnimationParticles,
+	type AnimationParticleSet,
+	type AnimationHolder
+} from "@/engine/foundation/animation/animation-emission";
 import type { ModelParticle } from "@/engine/foundation/animation/model-particles";
 import { modelAmbientParticles } from "@/engine/foundation/animation/model-emission";
 import type {
@@ -171,7 +176,7 @@ interface BoothFrame {
 	readonly entities: readonly EntityState[];
 	readonly seconds: number;
 	readonly next: Map<number, CharacterActor>;
-	readonly animationHolders: { actor: CharacterActor; sets: readonly AnimationParticleSet[]; }[];
+	readonly animationHolders: AnimationHolder[];
 	readonly particleHolders: { actor: CharacterActor; particles: readonly ModelParticle[]; }[];
 	// The frame's clock table (actor-clock.ts): a held booth is republished
 	// through it. Absent in direct test drives, which read the copies'
@@ -237,7 +242,7 @@ interface AuxiliaryFrame {
 	readonly castByActor: ReadonlyMap<number, { readonly cancelledAtMs?: number; }>;
 	readonly actionLayersByActor: ReadonlyMap<number, readonly unknown[]>;
 	readonly particleHolders: { actor: CharacterActor; particles: readonly ModelParticle[]; }[];
-	readonly animationHolders: { actor: CharacterActor; sets: readonly AnimationParticleSet[]; }[];
+	readonly animationHolders: AnimationHolder[];
 }
 
 /*
@@ -266,7 +271,7 @@ interface StageFrame {
 	readonly effectActors: readonly CharacterActor[];
 	readonly next: Map<number, CharacterActor>;
 	readonly seconds: number;
-	readonly animationHolders: { actor: CharacterActor; sets: readonly AnimationParticleSet[]; }[];
+	readonly animationHolders: AnimationHolder[];
 	// The local player's pose: past the actor room the nearest effects draw.
 	readonly player: { readonly regionId: number; readonly x: number; readonly z: number; } | undefined;
 	// The frame's clock table (actor-clock.ts), as in BoothFrame.
@@ -549,7 +554,11 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 					particleHolders.push( { actor, particles: resource.ambientParticles } );
 				}
 				if ( resource.animationParticles?.length ) {
-					animationHolders.push( { actor, sets: resource.animationParticles } );
+					animationHolders.push( {
+						actor,
+						sets: resource.animationParticles,
+						notifies: state.selection.notifies
+					} );
 				}
 			}
 			for ( const gid of booths.keys() ) if ( !alive.has( gid ) ) booths.delete( gid );
@@ -606,6 +615,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 				// stage is built and dispatched from them (actor-clock.ts).
 				const resolved = clocks ? actorClock( actor, clocks ) : actor;
 				let modelAnimation: CharacterActor["modelAnimation"];
+				let notifies: ModelAnimationNotifies | undefined;
 				if ( metadata?.bindings.length ) {
 					stageAlive.add( actor.gid );
 					let holder = stageAnimations.get( actor.gid );
@@ -639,6 +649,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 						clip => Math.trunc( resources.duration( actor.model, clip ) * 1000 )
 					);
 					modelAnimation = holder.selection.step( dispatch, metadata.bindings, metadata.selectors );
+					notifies = holder.selection.notifies;
 				}
 				if ( !clocks ) {
 					next.set( actor.gid, { ...actor, model, modelAnimation, effectEntity: true } );
@@ -658,7 +669,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 					next.set( actor.gid, stageActor );
 				}
 				if ( metadata?.particles.length ) {
-					animationHolders.push( { actor: next.get( actor.gid )!, sets: metadata.particles } );
+					animationHolders.push( { actor: next.get( actor.gid )!, sets: metadata.particles, notifies } );
 				}
 			}
 			for ( const gid of stageAnimations.keys() ) if ( !stageAlive.has( gid ) ) stageAnimations.delete( gid );
@@ -879,7 +890,9 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 						auxiliaryParticles.set( entry, particles );
 					}
 					if ( particles.length ) particleHolders.push( { actor, particles } );
-					if ( animated ) animationHolders.push( { actor, sets: animation.sets } );
+					if ( animated ) {
+						animationHolders.push( { actor, sets: animation.sets, notifies: child.selection.notifies } );
+					}
 				}
 				for ( const id of children.keys() ) if ( !alive.has( id ) ) children.delete( id );
 			}

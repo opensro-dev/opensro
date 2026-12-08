@@ -97,7 +97,7 @@ function fixture( ready = () => true, sets = [ standSet() ] ) {
 			loop: true,
 			scale: 1
 		};
-		/** @type {{ actor: any; sets: any[]; }[]} */
+		/** @type {{ actor: any; sets: any[]; notifies?: any; }[]} */
 		const animationHolders = [];
 		const frame = {
 			entities: [ entity ],
@@ -131,8 +131,10 @@ test("a wing handle's stand set is selected and dispatched on its own clock", ()
 	const frame = wingActor.modelAnimation;
 	assert.ok( frame, "the wing's model animation travels in its clock entry" );
 	assert.deepEqual( frame.selected, { set: "default", state: 0 } );
-	// 1.9 s of stand: the dispatched range reaches past the 1800 ms key.
-	const ranges = frame.notifies.dispatch.flatMap( d => d.ranges );
+	assert.equal( frame.notifies, undefined, "events never ride the clock entry" );
+	// 1.9 s of stand: the range the wing's step handed its holder reaches
+	// past the 1800 ms key.
+	const ranges = animationHolders[0].notifies.dispatch.flatMap( d => d.ranges );
 	assert.ok( ranges.some( ( [from, to] ) => from <= 1800 && 1800 < to ), JSON.stringify( ranges ) );
 });
 

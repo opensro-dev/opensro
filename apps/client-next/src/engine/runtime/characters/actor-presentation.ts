@@ -15,7 +15,7 @@ presentation-state phase and finalization.
 
 ===========================================================================
 */
-import type { AnimationParticleSet } from "@/engine/foundation/animation/animation-emission";
+import type { AnimationParticleSet, AnimationHolder } from "@/engine/foundation/animation/animation-emission";
 import type { ModelParticle } from "@/engine/foundation/animation/model-particles";
 import type { CharacterActor } from "@/engine/contracts/character";
 import { createActorAppearance } from "./actor-appearance";
@@ -70,7 +70,7 @@ export function createActorPresentation( owner: ActorOwner ) {
 			const selected = undroppedLoot( frame.selected, pendingDeaths );
 			const appearanceActive = new Set( selected.map( entity => entity.gid ) );
 			for ( const gid of appearances.keys() ) if ( !appearanceActive.has( gid ) ) appearances.delete( gid );
-			const animationHolders: { actor: CharacterActor; sets: readonly AnimationParticleSet[]; }[] = [];
+			const animationHolders: AnimationHolder[] = [];
 			const particleHolders: { actor: CharacterActor; particles: readonly ModelParticle[]; }[] = [];
 			// Fortress clothing compares every player with the local one; look
 			// it up once per frame (the index holds every row by its gid).

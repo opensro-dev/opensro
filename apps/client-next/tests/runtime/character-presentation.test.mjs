@@ -2899,8 +2899,8 @@ test("despawn copy keeps the old material owner and a same-batch respawn takes a
 test("a same-batch respawn steps its own key cursor beside its fading copy", () => {
 	// #6049: the fading copy kept stepping the respawned body's key cursor,
 	// so one cursor advanced twice a frame and rewrote the ranges the body
-	// had published the frame before (last frame's clocks are still read
-	// during the next step).
+	// had published the frame before. Each body now steps its own instance,
+	// and events reach the emission with the holder, not the clock.
 	const modifiers = [ {
 		kind: 1,
 		stateId: 0,
@@ -2925,15 +2925,19 @@ test("a same-batch respawn steps its own key cursor beside its fading copy", () 
 	f.presentation.receiveLifecycle( [ { kind: "despawn", gid: 1 } ] );
 	f.step( [ body ], .5 );
 	f.step( [ body ], .52 );
-	const published = f.actors.find( a => a.gid === 1 ).modelAnimation.notifies.dispatch.map( row => row.ranges ),
-		kept = published.map( ranges => ranges.map( range => [ ...range ] ) );
-	assert.ok( kept.some( ranges => ranges.length ), "the respawned body dispatched keys" );
+	const respawned = f.actors.find( a => a.gid === 1 );
+	assert.ok( respawned.modelAnimation, "the respawned body publishes its model animation" );
+	// Events are the instance's queue, consumed by the frame's emission
+	// (AnimationHolder): they never ride a published clock, which a later
+	// frame still reads.
+	assert.equal( respawned.modelAnimation.notifies, undefined );
+	const copies = f.actors.filter( a => a !== respawned && a.modelAnimation );
+	assert.ok( copies.length > 0, "the fading copy publishes model animation" );
+	for ( const copy of copies ) {
+		assert.notEqual( copy.modelAnimation, respawned.modelAnimation, "each body steps its own instance" );
+	}
 	f.step( [ body ], .54 );
-	assert.deepEqual(
-		published.map( ranges => ranges.map( range => [ ...range ] ) ),
-		kept,
-		"the next step leaves last frame's ranges as published"
-	);
+	assert.equal( f.presentation.error(), null );
 	f.dispose();
 });
 
