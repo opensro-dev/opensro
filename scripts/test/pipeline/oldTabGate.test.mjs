@@ -29,12 +29,19 @@ test("an encoder line without a declaration fails; either declaration passes", (
 	assert.equal( evaluateOldTab( { patch, body: "Old-tab: bump" } ).ok, true );
 });
 
-test("a client decoder change without a declaration fails", () => {
+test("a client-only decoder change asks for nothing: an open tab never runs it", () => {
 	const patch = patchFor( DECODER, "-\tconst slot = v.getUint8( 1 );", "+\tconst slot = v.getUint16( 1 );" );
 	const verdict = evaluateOldTab( { patch, body: "" } );
-	assert.equal( verdict.ok, false );
+	assert.equal( verdict.ok, true );
 	assert.deepEqual( verdict.wire, [ DECODER ] );
-	assert.equal( evaluateOldTab( { patch, body: "Old-tab: safe - read order unchanged" } ).ok, true );
+});
+
+test("a client decoder change beside any server .go touch still asks", () => {
+	for ( const server of [ patchFor( ENCODER, "+\tw.U32(gid)" ), patchFor( ENCODER, "+\t// a comment" ) ] ) {
+		const patch = patchFor( DECODER, "+\tconst slot = v.getUint16( 1 );" ) + server;
+		assert.equal( evaluateOldTab( { patch, body: "" } ).ok, false );
+		assert.equal( evaluateOldTab( { patch, body: "Old-tab: safe - read order unchanged" } ).ok, true );
+	}
 });
 
 test("a visible-roots value change without a declaration fails", () => {
@@ -98,6 +105,6 @@ test("the body gates read the pull request's current body inside the gate step",
 });
 
 test("an em dash is not the audit's hyphen", () => {
-	const patch = patchFor( DECODER, "+\tconst slot = v.getUint16( 1 );" );
+	const patch = patchFor( ENCODER, "+\tw.U32(gid)" );
 	assert.equal( evaluateOldTab( { patch, body: "Old-tab: safe — checked live" } ).ok, false );
 });
