@@ -41,11 +41,12 @@ export interface AnimationDispatch {
 CursorRow
 
 One installation's key cursor, and the dispatch row its step rewrites in
-place, its ranges included (spans: the ranges' pairs, grown on demand).
-Every reader takes them within the frame: model animation packs them into
-the published clock, which the renderer copies at publication (actor-
-snapshots.ts); an actor carried forward unadvanced steps no cursor, so
-its ranges stand as published.
+place. Its ranges escape: model animation packs them into the published
+clock, and last frame's clock table is still read during the next step
+(presentation-view keepShown, actor-appearance carryClock, socket query
+rows, a fading copy's capture). So a cursor owns two range lists with
+their pairs (spans, grown on demand) and writes them in turn: a step
+never rewrites the ranges its previous step published.
 ================
 */
 interface CursorRow {
@@ -54,8 +55,9 @@ interface CursorRow {
 	elapsed: number;
 	cursor: number;
 	carry: number;
-	ranges: [number, number][];
-	spans: [number, number][];
+	ranges: [[number, number][], [number, number][]];
+	spans: [[number, number][], [number, number][]];
+	turn: number;
 	dispatch: {
 		activation: AnimationActivation;
 		layer: CharacterLayer;
@@ -146,8 +148,9 @@ dispatches: event lane first, then the timed lane, as natively.
 							elapsed: 0,
 							cursor: 0,
 							carry: 0,
-							ranges: [],
-							spans: [],
+							ranges: [ [], [] ],
+							spans: [ [], [] ],
+							turn: 0,
 							dispatch: { activation, layer, durationMs: 0, ranges: [], elapsedMs: 0 }
 						};
 						cursors.set( activation, row );
@@ -178,7 +181,8 @@ dispatches: event lane first, then the timed lane, as natively.
 						row.cursor = (row.cursor + step) >>> 0;
 						current = row.cursor;
 					} else current = Math.max( 0, Math.trunc( layer.time * 1000 ) );
-					const ranges = row.ranges, spans = row.spans;
+					row.turn ^= 1;
+					const ranges = row.ranges[row.turn]!, spans = row.spans[row.turn]!;
 					ranges.length = 0;
 					if ( layer.loop ) {
 						// AE0503 branches on the installation cursor versus the retained cursor.

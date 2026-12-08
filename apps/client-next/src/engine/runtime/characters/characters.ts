@@ -592,7 +592,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				// A gid that respawned before its copy faded is a new instance:
 				// the copy keeps the old material owner (and its particles),
 				// the retained state hands the new body a fresh one (#2438).
-				if ( state && entities.some( entity => entity.gid === gid ) ) state.modifierId = allocateActor();
+				const respawned = !!state && entities.some( entity => entity.gid === gid );
+				if ( respawned ) state.modifierId = allocateActor();
 				const animation = state?.modifierResource && state.dispatch && state.modelAnimation ?
 					{
 						resource: state.modifierResource,
@@ -600,6 +601,14 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 						selection: state.modelAnimation
 					} :
 					undefined;
+				// The copy keeps the old key cursor and selection too: one
+				// cursor stepped by two bodies in a frame advanced twice and
+				// rewrote the ranges the other had published (#6049). The new
+				// body's advance makes its own (actor-advance.ts ??=).
+				if ( respawned && animation ) {
+					state.dispatch = undefined;
+					state.modelAnimation = undefined;
+				}
 				disappearing.set( id, {
 					actor: {
 						...actor,

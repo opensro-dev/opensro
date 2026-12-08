@@ -2896,6 +2896,47 @@ test("despawn copy keeps the old material owner and a same-batch respawn takes a
 	f.dispose();
 });
 
+test("a same-batch respawn steps its own key cursor beside its fading copy", () => {
+	// #6049: the fading copy kept stepping the respawned body's key cursor,
+	// so one cursor advanced twice a frame and rewrote the ranges the body
+	// had published the frame before (last frame's clocks are still read
+	// during the next step).
+	const modifiers = [ {
+		kind: 1,
+		stateId: 0,
+		animationSetName: "default",
+		baseWords: [ 1056964608, 1, 48, 4294967295, 0, 0 ],
+		entries: [ {
+			field00: 1,
+			effectPath: "monster/dust_earthghost_down.efp",
+			boneName: "",
+			vector3c: [ 0, 0, 0 ],
+			field4c: 0,
+			flags50: [ 0, 0, 0 ],
+			flag53: 0
+		} ]
+	} ];
+	const bindings = [ { set: "default", stateId: 0, clip: "stand" } ];
+	const f = fixture( {}, 2, false, false, false, false, false, false, false, false, modifiers, undefined, bindings ),
+		body = entity( 1, { kind: "monster" } );
+	for ( let i = 0; i < 50; i++ ) f.step( [ body ], i / 100 );
+	assert.equal( f.presentation.error(), null );
+	assert.ok( f.actors.find( a => a.gid === 1 )?.modelAnimation, "the body publishes model animation" );
+	f.presentation.receiveLifecycle( [ { kind: "despawn", gid: 1 } ] );
+	f.step( [ body ], .5 );
+	f.step( [ body ], .52 );
+	const published = f.actors.find( a => a.gid === 1 ).modelAnimation.dispatch.map( row => row.ranges ),
+		kept = published.map( ranges => ranges.map( range => [ ...range ] ) );
+	assert.ok( kept.some( ranges => ranges.length ), "the respawned body dispatched keys" );
+	f.step( [ body ], .54 );
+	assert.deepEqual(
+		published.map( ranges => ranges.map( range => [ ...range ] ) ),
+		kept,
+		"the next step leaves last frame's ranges as published"
+	);
+	f.dispose();
+});
+
 test("cold skill BSR publication dispatches authored state keys through the production holder", () => {
 	const particleModifiers = [ {
 		kind: 1,
