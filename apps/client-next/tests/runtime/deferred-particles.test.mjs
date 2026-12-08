@@ -300,3 +300,34 @@ test("an answer issued for a replaced model does not light its replacement", () 
 	owner.complete();
 	assert.equal( owner.sample( 1 ).alpha, 0 );
 });
+
+test("a row drawn again never presents a time behind the one it presented last (#6065)", () => {
+	// Uneven frames (ms) and an answer that flips at every query: the row
+	// fades out, stops ticking, and is drawn again at another point of the
+	// frame's 50 ms tick, as a crystal glow behind passing monsters.
+	const steps = [ 17, 33, 9, 41, 23, 12 ];
+	const owner = createDeferredParticles();
+	let seconds = 0, answer = true, last = -1, returns = 0, wasDrawn = false;
+	for ( let i = 0; i < 2000; i++ ) {
+		seconds += steps[i % steps.length] / 1000;
+		owner.begin( seconds, [ { ...actor, time: seconds } ] );
+		if ( ask( owner, [ 1 ], new Set( [ 1 ] ) ) ) {
+			owner.deliver( [ answer ] );
+			answer = !answer;
+		}
+		owner.complete();
+		const row = owner.sample( 1 );
+		if ( !row.draw ) {
+			wasDrawn = false;
+			continue;
+		}
+		if ( !wasDrawn && last >= 0 ) returns++;
+		wasDrawn = true;
+		const time = owner.presentedTime( 1 );
+		assert.ok( time >= last, `frame ${i}: presented ${time} after ${last}` );
+		// Inside the row's own tick: the sampled tick never moves.
+		assert.equal( Math.floor( time * 20 + 1e-6 ), Math.floor( row.time * 20 + 1e-6 ) );
+		last = time;
+	}
+	assert.ok( returns > 10, `the row came back ${returns} times` );
+});
