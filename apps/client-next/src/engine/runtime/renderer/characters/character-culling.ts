@@ -351,8 +351,42 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 			frusta.some( frustum => visibleFrustumSphere( frustum, sphere[0]!, sphere[1]!, sphere[2]!, sphere[3]! ) );
 	}
 
+	/*
+	================
+	radiusOf
+
+	The last main frame's culling radius for gid's chain; undefined when
+	that frame did not hold gid or its chain was not resident.
+	================
+	*/
+	function radiusOf( gid: number ): number | undefined {
+		const actor = cullFrame.valid ? cullFrame.byGid.get( gid ) : undefined;
+		if ( !actor || !cullSphere( actor, cullFrame.chains, cullFrame.origin, sphere ) ) return undefined;
+		return sphere[3];
+	}
+
+	// The presentation's view of the last main frame: one record, read
+	// through cullFrame, so nothing is built per frame.
+	const presentationView = {
+		get origin() {
+			return cullFrame.origin;
+		},
+		get frusta() {
+			return cullFrame.frusta;
+		},
+		radius: radiusOf
+	};
+
 	return {
 		chainInView,
+		/*
+		================
+		presentationView
+
+		The last main frame's views and radii; null before the first.
+		================
+		*/
+		presentationView: () => cullFrame.valid ? presentationView : null,
 		/*
 		================
 		selectBodies

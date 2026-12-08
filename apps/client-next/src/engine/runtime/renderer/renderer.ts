@@ -824,6 +824,7 @@ export function createRenderer(
 			];
 		},
 		presentationCamera: () => presentationCamera,
+		presentationView: () => characters.presentationView(),
 		audioListener: () => soundListener,
 		// Experimental > Hide weather draws the world clear (shown-weather.ts).
 		setWeather: value => world.weather( shownWeather( value, experimental.hideWeather ) ),

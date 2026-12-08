@@ -446,6 +446,7 @@ export async function createPresentationHarness( root, session, options = {} ) {
 			setCharacterAssembly: characters.assembly,
 			presentationNight: () => settings.night ?? true,
 			presentationCamera: () => view.camera,
+			presentationView: characters.presentationView,
 			audioListener: () => view.listener,
 			enchantSparks: () => experimental.enchantSparks,
 			vHidesCompanions: () => experimental.vHidesCompanions,

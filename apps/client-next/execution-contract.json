@@ -2137,6 +2137,24 @@
 			]
 		},
 		{
+			"consumer": "src/engine/runtime/characters/actor-presentation.ts",
+			"provider": "src/engine/runtime/renderer/renderer.ts",
+			"functions": ["presentationView", "presentationCamera"],
+			"reason": "The off-view sleep (owner 2026-12-08: nothing outside the camera costs) reads the last main frame's views and culling radii."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-view.ts",
+			"provider": "src/engine/runtime/renderer/characters/character-culling.ts",
+			"functions": ["radiusOf"],
+			"reason": "The off-view sleep (owner 2026-12-08: nothing outside the camera costs) reads the last main frame's views and culling radii."
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/renderer.ts",
+			"provider": "src/engine/runtime/renderer/characters/character-culling.ts",
+			"functions": ["presentationView"],
+			"reason": "The off-view sleep (owner 2026-12-08: nothing outside the camera costs) reads the last main frame's views and culling radii."
+		},
+		{
 			"consumer": "src/engine/runtime/characters/own-walk-interpolation.ts",
 			"provider": "src/engine/runtime/characters/pose-presentation.ts",
 			"functions": [

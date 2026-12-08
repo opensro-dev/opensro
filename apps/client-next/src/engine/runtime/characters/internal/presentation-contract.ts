@@ -758,6 +758,9 @@ export interface ActorOwner {
 		setCharacterAssembly( id: string, base: string, parts: readonly CharacterAttachment[] ): void;
 		// Port-only, not native: the Experimental enchant sparks; absent is off.
 		enchantSparks?(): boolean;
+		presentationCamera?(): import("@/engine/foundation/animation/entity-lod").LodPoint | null;
+		// Absent (a fixture without a renderer view) keeps every actor awake.
+		presentationView?(): import("@/engine/contracts/runtime").PresentationView | null;
 	};
 	readonly resourceFor: ( entity: EntityState ) => Resource | undefined;
 	readonly resources: {

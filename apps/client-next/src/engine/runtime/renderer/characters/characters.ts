@@ -535,6 +535,15 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		currentActors: (): readonly CharacterActor[] => publication.actors(),
 		/*
 		================
+		presentationView
+
+		The last main frame's views and culling radii, for the
+		presentation's off-view sleep (presentation-view.ts).
+		================
+		*/
+		presentationView: culling.presentationView,
+		/*
+		================
 		takeDegradations
 
 		The snapshot owners' held-clock reports since the last take
