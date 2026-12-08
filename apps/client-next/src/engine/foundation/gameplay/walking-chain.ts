@@ -176,27 +176,17 @@ function writeBlockBounds( first: Pose, spans: readonly number[], bounds: number
 
 /*
 ================
-samePosePosition
-
-Whether two poses sit at the same place: the region and the three
-coordinates an edge vector is computed from. A publication republishes
-a walker's path as fresh pose objects (the simulation worker's batch
-is a structured clone), so the edge reuse below cannot key on pose
-identity: two poses at the same place give the same vector and length,
-bit for bit, because writeWorldVector and hypot3 read only these.
-================
-*/
-function samePosePosition( a: Pose, b: Pose ): boolean {
-	return a.regionId === b.regionId && a.x === b.x && a.y === b.y && a.z === b.z;
-}
-
-/*
-================
 measureWalkingChain
 
 previous, the chain of the path this one replaced, lends the measures of
 every edge that joins the same two poses: they are the values measuring
 would compute again. The distances before each edge are summed anew.
+Same poses means the same objects: the host rebuilds a slid path from
+the one it holds (walking-path-wire.ts restoreWalkingPaths slices the
+base and appends the tail), so every kept pose is the object measured
+before, and a path sent whole simply measures fresh. Comparing positions
+instead cost four reads an edge on every republished path (38 ms of
+every main-thread second in the strong-tiger fight, 2026-12-08).
 
 A slid path (its first pose found in previous, shift poses in) also
 takes over previous' arrays: the shared edges' spans and lengths move
@@ -213,7 +203,7 @@ export function measureWalkingChain( path: readonly Pose[], previous?: WalkingCh
 	if ( previous && edges ) {
 		const limit = Math.min( previous.brokenAt, MAX_CHAIN_SHIFT );
 		for ( let d = 0; d < limit && shift < 0; d++ ) {
-			if ( samePosePosition( previous.path[d]!, path[0]! ) ) shift = d;
+			if ( previous.path[d] === path[0] ) shift = d;
 		}
 	}
 	// The previous arrays a slide recycles; anything else measures into
@@ -232,7 +222,7 @@ export function measureWalkingChain( path: readonly Pose[], previous?: WalkingCh
 		const from = path[e]!, to = path[e + 1]!, k = e + shift;
 		let length: number;
 		const shared = shift >= 0 && k < previous!.brokenAt &&
-			samePosePosition( previous!.path[k]!, from ) && samePosePosition( previous!.path[k + 1]!, to );
+			previous!.path[k] === from && previous!.path[k + 1] === to;
 		if ( shared && recycled ) {
 			// The slide already moved this edge's span and length here.
 			length = lengths[e]!;
