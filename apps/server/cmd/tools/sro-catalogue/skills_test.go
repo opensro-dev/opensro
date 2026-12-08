@@ -27,11 +27,31 @@ import (
 
 // unlearnableSkillHoles are the player ranks left without a standing: the
 // Cleric REBIRTHA specials of mastery 518, every one of them spCost 0.
-// Nothing can learn one - the client's trainable flag (spawnskillparams'
-// SkillUiRow.Trainable) and the server's skill learn
-// (progression.HandleSkillLearn) both refuse a rank that costs no SP, and
-// the creation seed grants only the basic attacks - so a hole here is
-// invisible to a player. A rank added to this list that costs SP is not.
+// Nothing can learn one, and the cost is not what shuts the door: each
+// hole is a companion record the parent skill names in its own parameter
+// block. In the v1.150 client (SRO_Client.exe sha256 f6580bf6...)
+// CSkillData's parameter dispatcher (0x0084c6a0-0x0084cba0) compares each
+// 4-byte token and stores that token's first argument at a fixed offset of
+// the info block GetData() returns; the "rmut" case at 0x0084c89d stores
+// it at info+0x270. Column 70 of SKILL_EU_CLERIC_REBIRTHA_SPECIAL_A_01..05
+// and of REBIRTHA_SPECIAL_B_01 is that argument, and it names exactly
+// these six, level for level (10263 -> 10268, ... 10267 -> 10272,
+// 10273 -> 10275). Nothing else among the 27,835 shipped 118-column rows
+// names any of them.
+//
+// The window's train/level-up gate does not refuse a 0-SP rank:
+// CIFSkillSlot (0x00588bd7-0x00588e1a) compares the character's SP with
+// the row's m_nReq_Sp (info+0xc8) and refuses only "SP < cost" (`jb`), so
+// a 0-SP row passes it. The native statement about a 0-SP rank is the
+// assert in CIFSkillBoard_RefreshLearnedSkillCells (0x00585094, line 205
+// of .\ifskillboard.cpp) on the field it names,
+// "pSkill->pSkillData->GetData()->m_nReq_Sp": every cell of a learned
+// skill costs SP. What the loader
+// does not model is the parent's parameter - ChainSub covers the col 9
+// chain link only - which is why these six read as holes. Not re-read
+// here: the v1.188 SR_GameServer's learn-request refusal, whose binary is
+// not on this workstation. A rank added to this list that costs SP is not
+// one of these.
 var unlearnableSkillHoles = []uint32{10268, 10269, 10270, 10271, 10272, 10275}
 
 /*
@@ -80,10 +100,10 @@ func TestEveryLearnablePlayerSkillRuns(t *testing.T) {
 TestUncastablePlayerSkillsAreUnlearnable
 
 The holes a player cannot reach: the set of ranks without a standing is
-exactly the REBIRTHA specials, and each of them costs no SP, so the three
-doors that lead to a skill - the skill window's trainable flag, the learn
-handler and the creation seed - are all shut on it. Closer to a hole than
-that is a defect; wider is a stale list.
+exactly the REBIRTHA specials. Each one is a companion record a castable
+parent names in its own parameter block (unlearnableSkillHoles carries the
+addresses), and each costs no SP, so a player pays nothing and learns
+nothing. Closer to a hole than that is a defect; wider is a stale list.
 ================
 */
 func TestUncastablePlayerSkillsAreUnlearnable(t *testing.T) {
