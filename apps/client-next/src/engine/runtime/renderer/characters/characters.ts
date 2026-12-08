@@ -677,17 +677,14 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 			const frame = frameOf( geometry, images, origin, view, options );
 			const frusta = [ view, reflectedView ].filter( ( v ): v is Float32Array => !!v ).map( prepareViewFrustum );
 			emitters.testHeld( frame, frusta );
-			const { grouped, needed, visible, particleNeeded, simulated } = plan.plan(
-				frame,
-				culling.selectBodies( frame, frusta )
-			);
-			emitters.simulate( frame, simulated );
-			culling.recordVisible( frame, frusta, visible );
-			plan.retireUnplanned( frame, grouped, needed );
-			plan.countPlan( frame, visible, needed, particleNeeded );
-			poses.evaluateNeeded( frame.frameActors, needed );
+			const planned = plan.plan( frame, culling.selectBodies( frame, frusta ) );
+			emitters.simulate( frame, planned.simulated );
+			culling.recordVisible( frame, frusta, planned.visible );
+			plan.retireUnplanned( frame, planned.grouped, planned.needed );
+			plan.countPlan( frame, planned.visible, planned.needed, planned.particleNeeded );
+			poses.evaluateNeeded( frame.frameActors, planned.needed );
 			for (
-				let rowIndex = 0, rowList = draws.orderGroups( frame, grouped );
+				let rowIndex = 0, rowList = draws.orderGroups( frame, planned.grouped );
 				rowIndex < rowList.length;
 				rowIndex++
 			) {
@@ -699,7 +696,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 			const probe = hooks.probe();
 			probe?.characterMark( "character-upload" );
 			probe?.characterCount( "pose-evaluations", poses.evaluations() );
-			frameGroups = grouped.size;
+			frameGroups = planned.grouped.size;
 			poses.endFrame();
 			return frame.output;
 		},

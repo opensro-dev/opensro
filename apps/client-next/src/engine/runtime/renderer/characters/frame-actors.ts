@@ -87,6 +87,15 @@ export function createFrameActors( ports: FramePorts ) {
 	// the query points deferredPlan builds once the camera is known.
 	let deferredQueue: readonly number[] = [];
 	const deferredPoints = new Map<number, { position: readonly number[]; offset: number; }>();
+	// planDeferred's queue and transform cache, retained and rewound
+	// per call: they are read only inside the call that filled them
+	// (deferredQueue is the call's own record of what was queued).
+	const deferredIds: number[] = [];
+	const deferredCache = new Map<number, Float32Array>();
+	// joinDeferred's joined actors, retained and refilled per call:
+	// the caller (batch-plan's deferred admission) reads them inside
+	// the prepare that joined them, before anything joins again.
+	const joinedScratch: CharacterActor[] = [];
 	// One retained frame row per gid that samples to other than itself
 	// (sampledActor): field-synced from its source each frame it samples,
 	// so a deferred or held actor costs no record per frame. It leaves
@@ -170,7 +179,7 @@ export function createFrameActors( ports: FramePorts ) {
 	function queueEffect(
 		frame: PrepareFrame,
 		actor: CharacterActor,
-		shown: ReadonlySet<number>,
+		shown: { has( gid: number ): boolean; },
 		cache: Map<number, Float32Array>
 	): boolean {
 		if ( !actor.deferredParticle || !deferred.sample( actor.gid )?.deferred ) return false;
@@ -254,15 +263,16 @@ export function createFrameActors( ports: FramePorts ) {
 		turns into points.
 		================
 		*/
-		planDeferred( frame: PrepareFrame, shown: ReadonlySet<number> ) {
-			const ids: number[] = [], cache = new Map<number, Float32Array>();
+		planDeferred( frame: PrepareFrame, shown: { has( gid: number ): boolean; } ) {
+			deferredIds.length = 0;
+			deferredCache.clear();
 			deferredPoints.clear();
 			for ( let actorIndex = 0, actorList = publication.actors(); actorIndex < actorList.length; actorIndex++ ) {
 				const actor = actorList[actorIndex]!;
-				if ( queueEffect( frame, actor, shown, cache ) ) ids.push( actor.gid );
+				if ( queueEffect( frame, actor, shown, deferredCache ) ) deferredIds.push( actor.gid );
 			}
-			deferredQueue = ids;
-			deferred.plan( ids, new Set( deferredPoints.keys() ) );
+			deferredQueue = deferredIds;
+			deferred.plan( deferredIds, new Set( deferredPoints.keys() ) );
 			deferred.complete();
 		},
 		/*
@@ -276,7 +286,8 @@ export function createFrameActors( ports: FramePorts ) {
 		================
 		*/
 		joinDeferred( frame: PrepareFrame ): CharacterActor[] {
-			const joined: CharacterActor[] = [], actors = publication.actors();
+			const joined = joinedScratch, actors = publication.actors();
+			joined.length = 0;
 			for ( let i = 0; i < actors.length; i++ ) {
 				const source = actors[i]!, sample = source.deferredParticle ? deferred.sample( source.gid ) : undefined;
 				if ( !sample?.deferred || !sample.draw ) continue;

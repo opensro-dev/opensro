@@ -60,13 +60,15 @@ function newBatch(
 	resource: ModelResource,
 	rows: readonly CharacterActor[],
 	preview: boolean,
-	capacity: number
+	capacity: number,
+	id: string
 ): CharacterBatch {
 	const { model, plan } = resource;
 	const streams = plan.sharedPalette ? createPaletteStreams( model, capacity ) : undefined;
 	const instances = new Float32Array( capacity * MATRIX_FLOATS );
 	return {
 		preview,
+		id,
 		capacity,
 		gids: rows.map( row => row.gid ),
 		draws: [],
@@ -120,6 +122,24 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		capacity: 0,
 		countChanged: false
 	};
+	// Every live batch, in creation order (list): the plan scans it
+	// per frame, where the map's entry pairs were per-frame garbage.
+	const batchList: CharacterBatch[] = [];
+
+	/*
+	================
+	forgetBatch
+
+	Takes batch out of batchList: swap-remove, as its readers scan
+	in any order. Batch death is rare; the scan for it may be linear.
+	================
+	*/
+	function forgetBatch( batch: CharacterBatch ) {
+		const at = batchList.indexOf( batch );
+		if ( at < 0 ) return;
+		batchList[at] = batchList[batchList.length - 1]!;
+		batchList.length--;
+	}
 
 	/*
 	================
@@ -172,6 +192,7 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		get: ( id: string ) => batches.get( id ),
 		values: () => batches.values(),
 		entries: () => batches.entries(),
+		list: (): readonly CharacterBatch[] => batchList,
 		/*
 		================
 		drawCount
@@ -190,8 +211,12 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		================
 		*/
 		release( geometry: GeometryCommands, id: string ) {
-			releaseDraws( geometry, batches.get( id )?.draws ?? [] );
-			batches.delete( id );
+			const batch = batches.get( id );
+			releaseDraws( geometry, batch?.draws ?? [] );
+			if ( batch ) {
+				batches.delete( id );
+				forgetBatch( batch );
+			}
 		},
 		/*
 		================
@@ -206,7 +231,10 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 			for ( let keyIndex = 0, keyList = keysOfModel( id ); keyIndex < keyList.length; keyIndex++ ) {
 				const key = keyList[keyIndex]!;
 				const batch = batches.get( key );
-				if ( batch ) retiredDraws.push( ...batch.draws );
+				if ( batch ) {
+					retiredDraws.push( ...batch.draws );
+					forgetBatch( batch );
+				}
 				batches.delete( key );
 			}
 		},
@@ -221,7 +249,9 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		releaseModel( geometry: GeometryCommands, id: string ) {
 			for ( let keyIndex2 = 0, keyList2 = keysOfModel( id ); keyIndex2 < keyList2.length; keyIndex2++ ) {
 				const key = keyList2[keyIndex2]!;
-				releaseDraws( geometry, batches.get( key )?.draws ?? [] );
+				const batch = batches.get( key );
+				releaseDraws( geometry, batch?.draws ?? [] );
+				if ( batch ) forgetBatch( batch );
 				batches.delete( key );
 			}
 		},
@@ -260,9 +290,13 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 			const membershipChanged = !!batch &&
 				(batch.preview !== frame.preview || !sameGids( batch.gids, rows ));
 			if ( !batch || !kept ) {
-				if ( batch ) releaseDraws( frame.geometry, batch.draws );
-				batch = newBatch( resource, rows, frame.preview, capacity );
+				if ( batch ) {
+					releaseDraws( frame.geometry, batch.draws );
+					forgetBatch( batch );
+				}
+				batch = newBatch( resource, rows, frame.preview, capacity, id );
 				batches.set( id, batch );
+				batchList.push( batch );
 				probe?.characterCount( "batch-creations" );
 			}
 			reviveCloth( batch, resource.plan, capacity );
@@ -290,6 +324,7 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		dropBatch( geometry: GeometryCommands, id: string, batch: CharacterBatch ) {
 			releaseDraws( geometry, batch.draws );
 			batches.delete( id );
+			forgetBatch( batch );
 		},
 		/*
 		================
@@ -314,6 +349,7 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		*/
 		invalidate() {
 			batches.clear();
+			batchList.length = 0;
 			retiredDraws = [];
 		},
 		/*
@@ -334,6 +370,7 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 			}
 			retiredDraws = [];
 			batches.clear();
+			batchList.length = 0;
 		}
 	};
 }

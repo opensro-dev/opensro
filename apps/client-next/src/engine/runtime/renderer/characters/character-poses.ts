@@ -164,7 +164,7 @@ export function createPoseOrder() {
 	const compare = ( a: number, b: number ) => optional[a]! - optional[b]! || sampled[a]! - sampled[b]!;
 	return function order(
 		frameActors: readonly CharacterActor[],
-		wanted: ReadonlySet<number>,
+		wanted: { has( gid: number ): boolean; },
 		sample?: ( gid: number ) => number | undefined
 	): readonly CharacterActor[] {
 		needed.length = 0;
@@ -824,7 +824,7 @@ export function createCharacterPoses(
 		unchanged; a busy crowd cannot starve its tail.
 		================
 		*/
-		evaluateNeeded( frameActors: readonly CharacterActor[], needed: ReadonlySet<number> ) {
+		evaluateNeeded( frameActors: readonly CharacterActor[], needed: { has( gid: number ): boolean; } ) {
 			const sample = hooks.frameWork() ? sampledPose : undefined;
 			for (
 				let actorIndex2 = 0, actorList2 = poseOrder( frameActors, needed, sample );
@@ -846,7 +846,7 @@ export function createCharacterPoses(
 		only an evaluator past the park bound drops, as all did before.
 		================
 		*/
-		retireUnneeded( needed: ReadonlySet<number> ) {
+		retireUnneeded( needed: { has( gid: number ): boolean; } ) {
 			const probe = hooks.probe();
 			for ( const gid of poses.keys() ) {
 				if ( !needed.has( gid ) ) poses.delete( gid );

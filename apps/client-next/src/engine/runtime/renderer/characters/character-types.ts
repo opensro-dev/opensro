@@ -102,6 +102,9 @@ export type CharacterBatch = {
 	// GPUScene decides from its retained per-index state arrays the
 	// same way, never from a per-frame encoding of them.
 	preview: boolean;
+	// Its key in the batches map (character-batches.ts), carried so
+	// the plan scans the retained batch list without map entries.
+	id: string;
 	capacity: number;
 	gids: number[];
 	draws: GeometryDraw[];

@@ -135,6 +135,10 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 	const birthOrders = new WeakMap<CharacterPrimitive, Int32Array>();
 	const dueBirths: number[] = [];
 	const births = new Map<number, EmitterHistory>();
+	// The births in birth order, mirrored record by record (noteBirth,
+	// drop, clearHistories): the one whole-book reader (the plan's
+	// retainedBytes) walks records, not map entry pairs.
+	const birthList: { gid: number; history: EmitterHistory; }[] = [];
 	// The clocks of emitters held by a model (an attachment, or a scenery
 	// placement): offset is the time spent hidden, last the source time
 	// last seen, hidden this frame's view test.
@@ -277,6 +281,7 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		forget( history );
 		const fresh = newHistory( frame, actor, model, plan );
 		births.set( actor.gid, fresh );
+		noteBirth( actor.gid, fresh );
 		return fresh;
 	}
 
@@ -608,12 +613,30 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 
 	/*
 	================
+	noteBirth
+
+	Keeps birthList the births map's mirror: a born (or reborn) gid's
+	record names its current history.
+	================
+	*/
+	function noteBirth( gid: number, history: EmitterHistory ) {
+		for ( let i = 0; i < birthList.length; i++ ) {
+			if ( birthList[i]!.gid !== gid ) continue;
+			birthList[i]!.history = history;
+			return;
+		}
+		birthList.push( { gid, history } );
+	}
+
+	/*
+	================
 	clearHistories
 	================
 	*/
 	function clearHistories() {
 		for ( const history of births.values() ) forget( history );
 		births.clear();
+		birthList.length = 0;
 	}
 
 	/*
@@ -640,9 +663,18 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		*/
 		drop( gid: number ) {
 			forget( births.get( gid ) );
-			return births.delete( gid );
+			const dropped = births.delete( gid );
+			if ( dropped ) {
+				for ( let i = 0; i < birthList.length; i++ ) {
+					if ( birthList[i]!.gid !== gid ) continue;
+					birthList[i] = birthList[birthList.length - 1]!;
+					birthList.length--;
+					break;
+				}
+			}
+			return dropped;
 		},
-		histories: () => births.entries(),
+		historyList: (): readonly { gid: number; history: EmitterHistory; }[] => birthList,
 		cycleOf: ( gid: number ) => births.get( gid )?.cycle,
 		/*
 		================
