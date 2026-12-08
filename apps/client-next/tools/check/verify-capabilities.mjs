@@ -115,7 +115,20 @@ const particles = runtime + "renderer/device/particles.ts";
 // The particle pass's owners particles.ts composes: output arenas, input
 // pages, device-bounded batches, the CPU fallback, the GPU graph executor
 // and its graph frames, and the resident input stores they keep.
-const particleParts = [ "arenas", "pages", "batches", "cpu-fallback", "graphs", "graph-frames", "resident" ].map(
+const particleParts = [
+	"arenas",
+	"pages",
+	"batches",
+	"cpu-fallback",
+	"graphs",
+	"graph-frames",
+	"graph-gpu",
+	"graph-plans",
+	"graph-pages",
+	"graph-steps",
+	"graph-ribbons",
+	"resident"
+].map(
 	part => runtime + "renderer/device/particle-" + part + ".ts"
 );
 const indexCull = runtime + "renderer/device/index-cull.ts";
