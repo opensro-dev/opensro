@@ -33,6 +33,16 @@ const LOCAL_GID = 1;
 const MONSTER_GID = 2;
 const WEAPON_REF = 50;
 const OTHER_WEAPON_REF = 52;
+// Published v1.150 rank-one IDs, in single/area order for each family.
+const WARLOCK_DOTS = {
+	burn: { single: 9105, area: 9134, code: "BURN" },
+	poison: { single: 9152, area: 9180, code: "POISON" },
+	bleeding: { single: 9196, area: 9221, code: "BLOODING" },
+	disease: { single: 9234, area: 9255, code: "DISEASE" }
+};
+const WARLOCK_FAMILIES = [ "burn", "poison", "bleeding", "disease" ];
+const SECOND_MONSTER_GID = 3;
+const DOT_DURATION_MS = 12000;
 // TID4 3 sword-class; bare hand counts as TID4 1, so a skill that wants 3
 // refuses until this bag weapon is equipped.
 const WEAPON_TYPE = 0x2c | (6 << 7) | (3 << 11);
@@ -120,6 +130,7 @@ skillRef
  *   admit?: object,
  *   basicAttack?: boolean,
  *   cooldownMs?: number,
+ *   effectRider?: boolean,
  *   effectDurationMs?: number
  * }} [over]
  */
@@ -129,7 +140,7 @@ function skillRef( id, over = {} ) {
 		group: over.group ?? id,
 		level: over.level ?? 1,
 		status: false,
-		effectRider: false,
+		effectRider: over.effectRider === true,
 		...(over.effectDurationMs !== undefined ? { effectDurationMs: over.effectDurationMs } : {}),
 		ui: {
 			name: over.name ?? `SKILL_${id}`,
@@ -235,7 +246,7 @@ function macroWorld( setup ) {
 		() => {},
 		gid => entities.get( gid ),
 		() => {},
-		() => splash ? [ monster, splash ] : []
+		() => splash ? [ monster, splash ] : [ monster ]
 	);
 	g.bootstrap( {
 		character: {
@@ -272,15 +283,25 @@ function macroWorld( setup ) {
 		0
 	);
 	if ( setup.selectMonster ) {
-		// A select is live only once 0xB45A grants it (skill-press.test.mjs).
 		g.command( { kind: "select", gid: MONSTER_GID }, 0, monster, local );
-		const grant = new Uint8Array( 11 );
-		grant[0] = 1;
-		new DataView( grant.buffer ).setUint32( 1, MONSTER_GID, true );
-		g.receive( { opcode: 0xb45a, payload: grant }, 0 );
+		g.receive( selectGrant( MONSTER_GID ), 0 );
 		sent.length = 0;
 	}
 	return { sent, g, local, monster };
+}
+
+/*
+================
+selectGrant
+
+Grant the next object select before issuing another one.
+================
+*/
+function selectGrant( gid ) {
+	const payload = new Uint8Array( 11 );
+	payload[0] = 1;
+	new DataView( payload.buffer ).setUint32( 1, gid, true );
+	return { opcode: 0xb45a, payload };
 }
 
 test("Auto Hunt does not queue another Warlock DoT while a cast awaits server results", () => {
@@ -322,60 +343,193 @@ test("Auto Hunt does not queue another Warlock DoT while a cast awaits server re
 	g.dispose();
 });
 
-test("Auto Hunt changes target only after the second confirmed DoT", () => {
-	const nextMonster = 3, poison = 9152;
-	const { g, local } = macroWorld( {
+/*
+================
+periodicRecipient
+
+B419 contains the original cast skill ID even for a secondary recipient.
+Its DTDR rider is a u32 even when the duration bonus is zero.
+================
+*/
+function periodicRecipient( gid, skill, token ) {
+	return { opcode: 0xb419, payload: Uint8Array.from( [ gid, skill, token, 0 ].flatMap( u32le ) ) };
+}
+
+/*
+================
+periodicRetirement
+
+B6A0 names exact instance tokens, including the private source if known.
+================
+*/
+function periodicRetirement( ...tokens ) {
+	return { opcode: 0xb6a0, payload: Uint8Array.from( [ tokens.length, ...tokens.flatMap( u32le ) ] ) };
+}
+
+/*
+================
+dotRefs
+
+Every Warlock family's single and area row, with the linked rider the
+server installs by token.
+================
+*/
+function dotRefs() {
+	return WARLOCK_FAMILIES.flatMap( family => {
+		const row = WARLOCK_DOTS[family];
+		return [ "single", "area" ].map( shape =>
+			skillRef( row[shape], {
+				name: `SKILL_EU_WARLOCK_DOTA_${row.code}_${shape === "area" ? "B" : "A"}_01`,
+				targetRequired: true,
+				effectRider: true,
+				effectDurationMs: DOT_DURATION_MS
+			} )
+		);
+	} );
+}
+
+/*
+================
+dotSkill
+================
+*/
+function dotSkill( family, shape ) {
+	return WARLOCK_DOTS[family][shape];
+}
+
+let dotToken = 500;
+
+/*
+================
+capSwitchWorld
+
+A moving hunt with the victim selected and a second live monster one body
+away, inside every authored area footprint.
+================
+*/
+function capSwitchWorld() {
+	return macroWorld( {
 		row: true,
 		skillOn: 1,
 		huntOn: 1,
 		dotLimit: true,
 		selectMonster: true,
-		splashMonsterGid: nextMonster,
+		splashMonsterGid: SECOND_MONSTER_GID,
 		buffs: [],
-		attack: { name: "SKILL_EU_WARLOCK_DOTA_BURN_A_01" },
-		refs: [ skillRef( poison, { name: "SKILL_EU_WARLOCK_DOTA_POISON_A_01" } ) ]
+		known: [
+			ATTACK,
+			...WARLOCK_FAMILIES.flatMap( family => [ dotSkill( family, "single" ), dotSkill( family, "area" ) ] )
+		],
+		refs: dotRefs()
 	} );
-	const applied = ( skill, token, at ) => {
-		const payload = Uint8Array.from( [ MONSTER_GID, skill, token ].flatMap( u32le ) );
-		g.receive( { opcode: 0xb419, payload }, at );
-	};
-	applied( ATTACK, 77, 5 );
-	g.step( 10, local );
-	assert.equal( g.skillTarget(), MONSTER_GID );
-	applied( poison, 78, 20 );
-	g.step( 30, local );
-	assert.equal( g.skillTarget(), nextMonster );
-	g.dispose();
+}
+
+const SHAPES = [
+	{ label: "area->single", first: "area", second: "single" },
+	{ label: "single->area", first: "single", second: "area" },
+	{ label: "area->area", first: "area", second: "area" }
+];
+
+for ( const shape of SHAPES ) {
+	for ( const first of WARLOCK_FAMILIES ) {
+		for ( const second of WARLOCK_FAMILIES ) {
+			if ( first === second ) continue;
+			test(`Auto Hunt caps two distinct families: ${shape.label} ${first} then ${second}`, () => {
+				const { g, local } = capSwitchWorld();
+				try {
+					dotToken += 1;
+					g.receive( periodicRecipient( MONSTER_GID, dotSkill( first, shape.first ), dotToken ), 5 );
+					g.step( 10, local );
+					assert.equal( g.skillTarget(), MONSTER_GID, "one family is not full" );
+					dotToken += 1;
+					g.receive( periodicRecipient( MONSTER_GID, dotSkill( second, shape.second ), dotToken ), 20 );
+					g.step( 30, local );
+					assert.equal(
+						g.skillTarget(),
+						SECOND_MONSTER_GID,
+						"the second distinct family fills the victim; a third is refused as the hunt switches"
+					);
+				} finally {
+					g.dispose();
+				}
+			});
+		}
+	}
+}
+
+test("two area DoTs from different families cap the victim and the hunt switches", () => {
+	const { g, local } = capSwitchWorld();
+	try {
+		dotToken += 1;
+		g.receive( periodicRecipient( MONSTER_GID, dotSkill( "burn", "area" ), dotToken ), 5 );
+		dotToken += 1;
+		g.receive( periodicRecipient( MONSTER_GID, dotSkill( "poison", "area" ), dotToken ), 6 );
+		g.step( 10, local );
+		assert.equal( g.skillTarget(), SECOND_MONSTER_GID );
+	} finally {
+		g.dispose();
+	}
 });
 
-test("Auto Hunt with a DoT cap skips a Warlock splash even after a visible secondary's effects retire", () => {
-	const splashGid = 3;
-	const burn = 9105;
-	const poison = 9152;
+/*
+================
+areaFootprintWorld
+
+An attack list holding one area DoT; the optional neighbour sits inside
+the authored 70 radius of the selected victim.
+================
+*/
+function areaFootprintWorld( attack, neighbourFamilies ) {
 	const { sent, g, local } = macroWorld( {
 		row: true,
 		skillOn: 1,
 		huntOn: 1,
 		dotLimit: true,
 		selectMonster: true,
-		splashMonsterGid: splashGid,
+		...(neighbourFamilies ? { splashMonsterGid: SECOND_MONSTER_GID } : {}),
 		buffs: [],
-		attack: { name: "SKILL_EU_WARLOCK_DOTA_DISEASE_B_01" },
-		refs: [
-			skillRef( burn, { name: "SKILL_EU_WARLOCK_DOTA_BURN_A_01" } ),
-			skillRef( poison, { name: "SKILL_EU_WARLOCK_DOTA_POISON_A_01" } )
-		]
+		known: [
+			...WARLOCK_FAMILIES.flatMap( family => [ dotSkill( family, "single" ), dotSkill( family, "area" ) ] )
+		],
+		attacks: [ { slot: 0, skill: attack } ],
+		refs: dotRefs()
 	} );
-	for ( const [skill, token] of [ [ burn, 77 ], [ poison, 78 ] ] ) {
-		const payload = Uint8Array.from( [ splashGid, skill, token ].flatMap( u32le ) );
-		g.receive( { opcode: 0xb419, payload }, 5 );
+	for ( const [index, family] of (neighbourFamilies ?? []).entries() ) {
+		dotToken += 1;
+		g.receive( periodicRecipient( SECOND_MONSTER_GID, dotSkill( family, "single" ), dotToken ), 1 + index );
 	}
+	return { sent, g, local };
+}
+
+test("an area DoT is admitted with no other monster in the footprint", () => {
+	const { sent, g, local } = areaFootprintWorld( dotSkill( "burn", "area" ), undefined );
+	g.step( 0, local );
+	assert.deepEqual( pressedSkills( sent ), [ dotSkill( "burn", "area" ) ] );
+	g.dispose();
+});
+
+test("an area DoT is refused when a capped neighbour sits inside the footprint", () => {
+	const { sent, g, local } = areaFootprintWorld( dotSkill( "burn", "area" ), [ "poison", "bleeding" ] );
+	g.step( 0, local );
+	assert.deepEqual( pressedSkills( sent ), [], "two other families on the neighbour refuse the third" );
+	g.dispose();
+});
+
+test("an area DoT is admitted when the neighbour already carries its family", () => {
+	const { sent, g, local } = areaFootprintWorld( dotSkill( "burn", "area" ), [ "burn" ] );
+	g.step( 0, local );
+	assert.deepEqual( pressedSkills( sent ), [ dotSkill( "burn", "area" ) ] );
+	g.dispose();
+});
+
+test("a capped neighbour dropping below the family limit admits the area cast", () => {
+	const { sent, g, local } = areaFootprintWorld( dotSkill( "disease", "area" ), [ "burn", "poison" ] );
 	const presses = () => sent.filter( row => row.opcode === SKILL_PRESS_OPCODE ).length;
 	g.step( 100, local );
-	assert.equal( presses(), 0 );
-	g.receive( { opcode: 0xb6a0, payload: Uint8Array.from( [ 1, ...u32le( 77 ) ] ) }, 120 );
+	assert.equal( presses(), 0, "a neighbour carrying two other families refuses the area" );
+	g.receive( periodicRetirement( dotToken - 1 ), 120 );
 	g.step( 130, local );
-	assert.equal( presses(), 0, "a different capped recipient can enter the area before release" );
+	assert.equal( presses(), 1, "one family left admits the area" );
 	g.dispose();
 });
 

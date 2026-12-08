@@ -427,7 +427,14 @@ import { createBetaPlayerMap, OP_JOB_WAR_MAP, OP_JOB_WAR_TELEPORT } from "./beta
 import { createCaravanStars } from "./caravan-stars/caravan-stars";
 import { createContributorTitles } from "./contributor-titles/contributor-titles";
 import { createSroMacro } from "./sro-macro/sro-macro";
-import { isWarlockMacroDot, macroDotAreaRadius, macroDotAtLimit } from "@/engine/foundation/gameplay/sro-macro-dot";
+import {
+	isWarlockMacroDot,
+	MACRO_DOT_FAMILY_LIMIT,
+	macroDotAreaRadius,
+	macroDotAtLimit,
+	macroDotFamilies,
+	macroDotFamily
+} from "@/engine/foundation/gameplay/sro-macro-dot";
 import {
 	BAG_FIRST_SLOT,
 	emptyMacroPotionQueue,
@@ -8492,18 +8499,61 @@ unresolved local DoT press does not make the target ineligible for hunting.
 	}
 	/*
 ================
+macroDotAreaAdmitted
+
+A target-centred authored area reaches every live monster whose body
+intersects the circle: the authored radius plus that monster's own body
+radius. The press stays admissible only while this cast's family keeps
+every such victim at <= MACRO_DOT_FAMILY_LIMIT distinct families: a
+neighbour already carrying two other families refuses it, one carrying the
+same family does not.
+================
+	*/
+	function macroDotAreaAdmitted( metadata: SkillMetadata ): boolean {
+		const family = macroDotFamily( metadata.name );
+		const area = macroDotAreaRadius( metadata );
+		const target = readEntity( targeting.selectionIntent() ?? 0 );
+		if ( !family || !area ) return false;
+		// No selected victim means no footprint and no press (the loop needs
+		// a monster target); nothing to refuse here.
+		if ( !target ) return true;
+		const { vitals, attachedEffects } = combat.state();
+		// The target may not have reached the scan list yet (a fresh click),
+		// so victims come from the same entity source the hunt reads plus the
+		// pressed target itself.
+		const seen = new Set<number>();
+		for ( const monster of [ target, ...listMonsters() ] ) {
+			if ( seen.has( monster.gid ) ) continue;
+			seen.add( monster.gid );
+			if ( monster.kind !== "monster" || monster.appearanceState?.[0] === 2 ) continue;
+			if ( !sameCoordinateSpace( target.regionId, monster.regionId ) ) continue;
+			// No snapshot radius: the authored radius alone, never an invented body.
+			const radius = refBodyRadius( monster.kind, bodyRadii.get( monster.refObjId ), monster.rarity ?? 0 );
+			if ( !huntContains( target, monster, area + (radius ?? 0) ) ) continue;
+			const abnormal = vitals.find( row => row.gid === monster.gid )?.abnormal ?? 0;
+			const families = macroDotFamilies( monster.gid, abnormal, attachedEffects, catalog );
+			families.add( family );
+			if ( families.size > MACRO_DOT_FAMILY_LIMIT ) return false;
+		}
+		return true;
+	}
+	/*
+================
 macroHuntSkillAllowed
 
 Release-time victims are chosen by GameWorld. The catalogue exposes the
 Warlock families by authored codename but not general offensive geometry.
 In place therefore admits only the known single-target Warlock attacks;
-with just the DoT cap enabled, suppress the authored splash DoT families.
+a moving hunt admits an area DoT only while its whole footprint keeps this
+family inside the per-victim cap.
 ================
 	*/
 	function macroHuntSkillAllowed( metadata: SkillMetadata, hunt: readonly number[] ): boolean {
 		const stationary = macroHuntStationary( hunt );
 		if ( stationary && !isWarlockMacroDot( metadata ) ) return false;
-		return !(stationary || macroDotLimit) || !macroDotAreaRadius( metadata );
+		if ( stationary ) return macroDotAreaRadius( metadata ) === 0;
+		if ( !macroDotLimit ) return true;
+		return macroDotAreaRadius( metadata ) === 0 || macroDotAreaAdmitted( metadata );
 	}
 	/*
 ================
