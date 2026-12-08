@@ -37,6 +37,9 @@ export const BATCH_IDLE_SECONDS = 2, BATCH_IDLE_PREPARES = 1024;
 // Glow and animated materials take the row path only at or below this
 // crowd fraction.
 const GLOW_CROWD_FRACTION = .5;
+// The two spellings a batch signature can start with (batchSignature in
+// character-batches.ts): testing or writing one allocates nothing.
+const PREVIEW_PREFIX_TRUE = "true:", PREVIEW_PREFIX_FALSE = "false:";
 
 type Plan = ModelResource["plan"];
 type Cost = { key: string | undefined; bytes: number; };
@@ -102,7 +105,7 @@ Whether batch was signed for the frame's preview flag.
 ================
 */
 function samePreview( frame: PrepareFrame, batch: CharacterBatch ): boolean {
-	return batch.signature.startsWith( String( frame.preview ) + ":" );
+	return batch.signature.startsWith( frame.preview ? PREVIEW_PREFIX_TRUE : PREVIEW_PREFIX_FALSE );
 }
 
 /*
@@ -176,6 +179,10 @@ export function createBatchPlan( ports: PlanPorts ) {
 	// capacity a batch with rows keeps (key -> capacity), and the batches
 	// without rows kept for their key's next rows.
 	const holds = new Map<string, number>(), idles = new Set<string>();
+	// The deferred pass's holder set (admitDeferred), retained: it is
+	// read only inside planDeferred, so it is emptied and refilled
+	// rather than rebuilt per call.
+	const deferredHolders = new Set<number>();
 	// The row cost being priced: rowCost fills it and admit reads it
 	// before the next price is taken, so one record serves every
 	// admission of the frame instead of a fresh one per actor.
@@ -416,9 +423,13 @@ export function createBatchPlan( ports: PlanPorts ) {
 		const draws = frame.opacity( actor ) > 0 && actor.drawGeometry !== false;
 		rowCost( frame, plan, actor, draws, costScratch );
 		costScratch.bytes += resource.plan.particleBytes;
-		if (
-			chain.some( value => plan.refused.has( value.gid ) ) || !admit( frame, plan, actor, costScratch )
-		) {
+		let refused = false;
+		for ( const value of chain ) {
+			if ( !plan.refused.has( value.gid ) ) continue;
+			refused = true;
+			break;
+		}
+		if ( refused || !admit( frame, plan, actor, costScratch ) ) {
 			if ( draws ) deferredActors++;
 			plan.refused.add( actor.gid );
 			emitters.drop( actor.gid );
@@ -439,12 +450,12 @@ export function createBatchPlan( ports: PlanPorts ) {
 	================
 	*/
 	function admitDeferred( frame: PrepareFrame, plan: FramePlan, bodies: readonly CharacterActor[] ) {
-		const holders = new Set<number>();
-		for ( const actor of bodies ) holders.add( actor.gid );
+		deferredHolders.clear();
+		for ( const actor of bodies ) deferredHolders.add( actor.gid );
 		for ( const gid of plan.emitters ) {
-			if ( frame.opacity( frame.byGid.get( gid )! ) > 0 ) holders.add( gid );
+			if ( frame.opacity( frame.byGid.get( gid )! ) > 0 ) deferredHolders.add( gid );
 		}
-		frameActors.planDeferred( frame, holders );
+		frameActors.planDeferred( frame, deferredHolders );
 		for ( const actor of frameActors.joinDeferred( frame ) ) {
 			if ( !emitters.candidate( frame, actor ) ) continue;
 			renderBytes -= emitters.history( actor.gid )?.bytes ?? 0;
@@ -456,7 +467,11 @@ export function createBatchPlan( ports: PlanPorts ) {
 	================
 	groupRows
 
-	The visible actors by batch key, in frame order.
+	The visible actors by batch key, in frame order. The map and its
+	lists are minted per frame on purpose: the draws keep the rows view
+	across frames (character-types, the planned batch's rows), so a
+	list recycled into the next frame would rewrite what a retained
+	batch still reads.
 	================
 	*/
 	function groupRows( plan: FramePlan, visible: readonly CharacterActor[] ): Map<string, CharacterActor[]> {
@@ -549,7 +564,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 		if ( !Number.isFinite( batch.idleSince ) || frame.seconds < batch.idleSince ) {
 			batch.idleSince = frame.seconds;
 			batch.idlePrepares = 0;
-			batch.signature = String( frame.preview ) + ":";
+			batch.signature = frame.preview ? PREVIEW_PREFIX_TRUE : PREVIEW_PREFIX_FALSE;
 			batch.gids = [];
 			batch.poseKey = undefined;
 		}
