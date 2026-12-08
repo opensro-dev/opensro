@@ -44,7 +44,7 @@ function sameUnplacedRecord( a: RecordStamp, b: RecordStamp ): boolean {
 		a.fraction === b.fraction && a.crowded === b.crowded && a.optional === b.optional &&
 		a.height === b.height && a.petResolve === b.petResolve && a.modifierId === b.modifierId &&
 		a.clip === b.clip && a.looping === b.looping && a.armedIdle === b.armedIdle && a.seat === b.seat &&
-		a.authorityDead === b.authorityDead && sameFieldsExcept( a.entity, b.entity, ENTITY_POSE_FIELDS );
+		a.authorityDead === b.authorityDead && sameFieldsExcept( a.entity, b.entity, ENTITY_POSE_FIELD_SET );
 }
 
 /*
