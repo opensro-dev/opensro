@@ -220,6 +220,13 @@
 			]
 		},
 		{
+			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
+			"provider": "src/engine/runtime/characters/character-slots.ts",
+			"functions": [
+				"publish"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/characters/orbs/orbs.ts",
 			"provider": "src/engine/runtime/viewer-runtime.ts",
 			"functions": [
@@ -5210,6 +5217,13 @@
 			"function": "publishCharacters",
 			"kind": "callback",
 			"reason": "The finalization phase publishes the same ordered actor and portrait arrays through the parent renderer."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-finalize.ts",
+			"expression": "renderer.setCharacterSlots",
+			"function": "publishCharacters",
+			"kind": "callback",
+			"reason": "A renderer that takes slots receives the same publication as persistent slots instead (#6049 S3)."
 		},
 		{
 			"file": "src/engine/runtime/characters/presentation-finalize.ts",

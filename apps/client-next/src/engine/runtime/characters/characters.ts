@@ -10,6 +10,7 @@ scenery and auxiliary actors cannot satisfy a player readiness barrier.
 ===========================================================================
 */
 
+import { createCharacterSlots } from "./character-slots";
 import { createStatusOwner } from "@/engine/foundation/animation/status-presentation";
 import { OTHER_PLAYER_EFFECTS_DEFAULT, type OtherPlayerEffects } from "@/engine/foundation/animation/effect-owner";
 import { castAnimating } from "@/engine/foundation/animation/auxiliary-motion";
@@ -273,6 +274,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	// pass, so its emitters get their own lane: one emission owner sees
 	// one lane's step per frame. Party portraits publish no glow.
 	const portraitEmission = createModelEmission( allocateActor );
+	// The presented actors' persistent slots (#6049 S3, character-slots.ts).
+	const characterSlots = createCharacterSlots();
 	const structureVisuals = createStructureVisuals();
 	const orbs = createOrbs( play, random, allocateActor ), scenery = createSceneryEmission( allocateActor );
 	const statusOwner = createStatusOwner();
@@ -1148,7 +1151,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			{ local, gameplay, next, clocks, republish, seconds, blindHeld, modelParticles },
 			output,
 			published,
-			{ renderer, resources, mallPreview, costumeDoll, portraitEmission }
+			{ renderer, resources, mallPreview, costumeDoll, portraitEmission, characterSlots }
 		);
 		probe?.detailEnd( "presentation-finalize" );
 	}
@@ -1527,6 +1530,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			output.failure = null;
 			output.failureCause = null;
 			renderer.setCharacterActors( [] );
+			characterSlots.reset();
 		},
 		/*
 		================

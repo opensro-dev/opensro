@@ -15,7 +15,7 @@ import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { createTimeEntries } = await import(
+const { createTimeEntries, lineTime } = await import(
 	sourceFileUrl( "src/engine/foundation/animation/actor-clock.ts" ).href
 );
 const FRAME = 1 / 240;
@@ -26,7 +26,8 @@ test("a time that runs with the clock keeps one line; a jump makes a new one", (
 	for ( let i = 1; i < 240; i++ ) {
 		const published = entry( actor, i * FRAME, start + i * FRAME );
 		assert.equal( published.clock, first, `frame ${i} keeps the line` );
-		assert.equal( published.time, i * FRAME );
+		assert.equal( published.time, lineTime( first, start + i * FRAME ), "a kept line's own time, bit for bit" );
+		assert.ok( Math.abs( published.time - i * FRAME ) < 1e-9 );
 	}
 	// A loop wrap: the time jumps back while the clock runs on.
 	const wrapped = entry( actor, 0, start + 240 * FRAME );

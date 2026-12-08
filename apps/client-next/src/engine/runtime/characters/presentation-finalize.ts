@@ -8,7 +8,7 @@ The shared output owner retains the camera target and fade between frames.
 
 ===========================================================================
 */
-import type { CharacterActor } from "@/engine/contracts/character";
+import type { ActorClocks, CharacterActor, CharacterSlots } from "@/engine/contracts/character";
 import type { EntityState } from "@/engine/contracts/world";
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { Renderer, FrameWork } from "@/engine/contracts/runtime";
@@ -464,9 +464,14 @@ Borrow only the mall mannequin operations this publication phase consumes.
 interface PortraitBindings {
 	readonly renderer: Pick<
 		Renderer,
-		"setCharacterAssembly" | "setCharacterActors" | "vHidesCompanions" | "enchantSparks"
+		"setCharacterAssembly" | "setCharacterActors" | "setCharacterSlots" | "vHidesCompanions" | "enchantSparks"
 	>;
 	readonly resources: PortraitResources;
+	// The presented actors' slots: published through them when the renderer
+	// takes slots (contracts/runtime.ts setCharacterSlots).
+	readonly characterSlots?: {
+		publish( actors: readonly CharacterActor[], clocks: ActorClocks | undefined, seconds: number ): CharacterSlots;
+	};
 	readonly portraitEmission: Pick<ReturnType<typeof createModelEmission>, "step">;
 	readonly mallPreview: MannequinLane & {
 		skin(): { model: number; shape: number; } | null;
@@ -658,6 +663,10 @@ export function publishCharacters(
 		const actor = actorList4[actorIndex4]!;
 		wanted.push( actor.model );
 	}
-	renderer.setCharacterActors( presentedActors, portraits, clocks );
+	if ( renderer.setCharacterSlots && bindings.characterSlots ) {
+		renderer.setCharacterSlots( bindings.characterSlots.publish( presentedActors, clocks, seconds ), portraits );
+	} else {
+		renderer.setCharacterActors( presentedActors, portraits, clocks );
+	}
 	resources.retainWanted( wanted );
 }

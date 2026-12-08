@@ -438,6 +438,14 @@ export interface Renderer extends Disposable {
 		portraits?: readonly import("./character").CharacterActor[],
 		clocks?: import("./character").ActorClocks
 	): void;
+	/** The presented actors as persistent slots (contracts/character.ts
+	 * CharacterSlots): present, the session publishes through it instead of
+	 * setCharacterActors; absent (foreign renderers, test stubs), through
+	 * setCharacterActors as before. */
+	setCharacterSlots?(
+		slots: import("./character").CharacterSlots,
+		portraits?: readonly import("./character").CharacterActor[]
+	): void;
 	/** The actor snapshots the last setCharacterActors retained (read-only). */
 	characterActors(): readonly import("./character").CharacterActor[];
 	/**

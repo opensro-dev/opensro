@@ -235,8 +235,11 @@ export function createTimeEntries() {
 		const line = row.pair[row.last]!.clock;
 		row.last ^= 1;
 		const entry = row.pair[row.last]!;
-		entry.time = time;
-		entry.clock = predicts( line, time, now ) ? line : timeLine( time, now, lineRate( row, time ) );
+		const kept = predicts( line, time, now );
+		entry.clock = kept ? line : timeLine( time, now, lineRate( row, time ) );
+		// A kept line's time is the line's own, bit for bit: the renderer
+		// derives a clean slot's time from it (contracts CharacterSlots).
+		entry.time = kept ? lineTime( line, now ) : time;
 		row.time = time;
 		return entry;
 	};
@@ -256,7 +259,19 @@ function timeLine( time: number, now: number, rate: number ): LayerClock {
 	return { at: now, time, rate, weight: 1, weightRate: 0, end: NO_CLOCK_END };
 }
 function predicts( line: LayerClock, time: number, now: number ): boolean {
-	return Math.abs( line.time + line.rate * (now - line.at) - time ) <= LINE_SLACK;
+	return Math.abs( lineTime( line, now ) - time ) <= LINE_SLACK;
+}
+
+/*
+================
+lineTime
+
+A line's time at seconds. The one formula both the producer and the
+renderer use, so a clean slot's derived time equals the published one.
+================
+*/
+export function lineTime( line: LayerClock, seconds: number ): number {
+	return line.time + line.rate * (seconds - line.at);
 }
 function lineRate( row: { time: number; }, time: number ): number {
 	return Math.abs( time - row.time ) <= LINE_SLACK ? LINE_RATE_HELD : LINE_RATE_RUNNING;
