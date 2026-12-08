@@ -623,7 +623,19 @@ export function createCharacterEffects(
 		recordName?: string;
 		quiet?: boolean;
 	};
-	const statuses = new Map<number, { view: StatusView; revisions: Map<string, number>; }>();
+	// A status row's attachments are its revisions as registrations, kept
+	// while the revision holds: rebuilt every frame they were a new object
+	// and key per status per fighter (#6049).
+	const statuses = new Map<
+		number,
+		{ view: StatusView; revisions: Map<string, number>; attachments: Map<string, Attachment>; }
+	>();
+	// Each registration's key, by the registration (attachedKey): its
+	// fields are never written after it is made.
+	const attachedKeys = new WeakMap<Attachment, string>();
+	// The step's registration lists, refilled each frame and read only
+	// inside it (state attachments, then everything to register).
+	const stateAttachments: Attachment[] = [], registrations: Attachment[] = [];
 	const recordFor = ( effect: Attachment ) =>
 		effect.recordName ? namedCatalog?.[effect.recordName] : catalog?.[String( effect.skill )];
 	const attached = new Map<
@@ -774,15 +786,48 @@ export function createCharacterEffects(
 	}
 	/*
 	================
+	statusAttachments
+
+	One status row's revisions as registrations, into out: the row keeps
+	each attachment while its revision holds and drops the ones whose
+	status ended, so a held status registers the same object every frame.
+	================
+	*/
+	function statusAttachments(
+		gid: number,
+		row: { revisions: Map<string, number>; attachments: Map<string, Attachment>; },
+		out: Attachment[]
+	) {
+		for ( const recordName of row.attachments.keys() ) {
+			if ( !row.revisions.has( recordName ) ) row.attachments.delete( recordName );
+		}
+		for ( const recordName of row.revisions.keys() ) {
+			const revision = row.revisions.get( recordName )!;
+			let attachment = row.attachments.get( recordName );
+			if ( attachment?.receivedAtMs !== revision ) {
+				attachment = { gid, recordName, skill: 0, token: -1, phase: 0, receivedAtMs: revision };
+				row.attachments.set( recordName, attachment );
+			}
+			out.push( attachment );
+		}
+	}
+	/*
+	================
 	attachedKey
+
 	The identity of one attached effect instance: record, owner, token,
-	skill, phase and the time it was received.
+	skill, phase and the time it was received. Kept per registration
+	(attachedKeys), whose fields never change once it is made.
 	================
 	*/
 	function attachedKey( effect: Attachment ) {
-		return `${effect.recordName ?? "skill"}:${effect.gid}:${effect.token}:${effect.skill}:${effect.phase}:${
+		let key = attachedKeys.get( effect );
+		if ( key !== undefined ) return key;
+		key = `${effect.recordName ?? "skill"}:${effect.gid}:${effect.token}:${effect.skill}:${effect.phase}:${
 			effect.receivedAtMs ?? "entry"
 		}`;
+		attachedKeys.set( effect, key );
+		return key;
 	}
 	/*
 	================
@@ -1717,7 +1762,7 @@ export function createCharacterEffects(
 					for ( const name of view.names ) if ( !revisions.has( name ) ) revisions.set( name, clock );
 					for ( const name of revisions.keys() ) if ( !view.names.includes( name ) ) revisions.delete( name );
 					if ( prior ) prior.view = view;
-					else statuses.set( entity.gid, { view, revisions } );
+					else statuses.set( entity.gid, { view, revisions, attachments: new Map() } );
 					// 85C590 skips every material call while +0x2B6 is 1 (berserk):
 					// a status view cached from before berserk must not repaint or
 					// clear the hwan material register either.
@@ -3333,31 +3378,25 @@ export function createCharacterEffects(
 					// A Blue Berserk player (any, once the roster told its level) wears the 2nd Hwan
 					// record (blue) when the named catalog has it.
 					const blueBody = !!namedCatalog?.[HWAN2_MODE_RECORD];
-					const stateEffects: Attachment[] = [ ...hwan ].filter( ( [, row] ) => row.active ).map( (
-						[gid, row]
-					) => blueBody && !!gameplay?.hwanLevels?.[gid] ?
-						{
-							gid,
-							recordName: HWAN2_MODE_RECORD,
-							skill: 0,
-							token: -1,
-							phase: 0,
-							receivedAtMs: row.revision
-						} :
-						{ gid, skill: -2147483648, token: -1, phase: 0, receivedAtMs: row.revision }
-					);
-					for ( const [gid, row] of statuses ) {
-						for ( const [recordName, revision] of row.revisions ) {
-							stateEffects.push( {
-								gid,
-								recordName,
-								skill: 0,
-								token: -1,
-								phase: 0,
-								receivedAtMs: revision
-							} );
-						}
+					const stateEffects = stateAttachments;
+					stateEffects.length = 0;
+					for ( const gid of hwan.keys() ) {
+						const row = hwan.get( gid )!;
+						if ( !row.active ) continue;
+						stateEffects.push(
+							blueBody && !!gameplay?.hwanLevels?.[gid] ?
+								{
+									gid,
+									recordName: HWAN2_MODE_RECORD,
+									skill: 0,
+									token: -1,
+									phase: 0,
+									receivedAtMs: row.revision
+								} :
+								{ gid, skill: -2147483648, token: -1, phase: 0, receivedAtMs: row.revision }
+						);
 					}
+					for ( const gid of statuses.keys() ) statusAttachments( gid, statuses.get( gid )!, stateEffects );
 					for ( const entity of entities ) {
 						const word = (entity.tidWord ?? 0) & 0xfffe;
 						if ( entity.kind !== "monster" || entity.tradeVariant === undefined ) continue;
@@ -3367,7 +3406,9 @@ export function createCharacterEffects(
 							stateEffects.push( { gid: entity.gid, skill, token: TRADE_IMBUE_TOKEN, phase: 0 } );
 						}
 					}
-					const registrations: Attachment[] = [ ...(gameplay?.attachedEffects ?? []), ...stateEffects ];
+					registrations.length = 0;
+					for ( const effect of gameplay?.attachedEffects ?? [] ) registrations.push( effect );
+					for ( const effect of stateEffects ) registrations.push( effect );
 					for ( const effect of registrations ) {
 						try {
 							const key = attachedKey( effect );
