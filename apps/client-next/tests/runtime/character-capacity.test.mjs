@@ -413,7 +413,12 @@ test("sharing a pose does not discard an actors reusable evaluation storage", ()
 		f.owner.prepare( f.gpu, {}, 257 );
 		f.owner.actors( actors( [ 1, 2 ], .8 ) );
 		f.owner.prepare( f.gpu, {}, 257 );
-		assert.equal( f.owner.stats().poseCreations, 2, "retired actors must not leave retained scratch storage" );
+		assert.equal(
+			f.owner.stats().poseCreations,
+			0,
+			"retired actors' evaluators park charged (batch-plan retainedBytes) and check back out"
+		);
+		assert.equal( f.owner.stats().poseReuses, 2, "both returning actors reuse the parked evaluators" );
 		f.owner.invalidate();
 		f.owner.prepare( f.gpu, {}, 257 );
 		assert.equal( f.owner.stats().poseCreations, 0, "device recovery preserves live CPU poses" );

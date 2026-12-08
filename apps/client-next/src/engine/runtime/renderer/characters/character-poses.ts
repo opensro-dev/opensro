@@ -17,7 +17,12 @@ import type { CharacterActor, CharacterLayer, CharacterModel } from "@/engine/co
 import type { Degradation } from "@/engine/contracts/network";
 import { createPoseLod } from "@/engine/foundation/animation/pose-lod";
 import { NATIVE_FRAME_MS } from "@/engine/foundation/rendering/native-cadence";
-import { RENDERED_ACTORS, type createCharacterPlanCaches } from "@/engine/foundation/animation/character-budget";
+import {
+	CHARACTER_RENDER_BYTES,
+	characterPoseBytes,
+	RENDERED_ACTORS,
+	type createCharacterPlanCaches
+} from "@/engine/foundation/animation/character-budget";
 import {
 	isInvalidAnimationLayer,
 	POSE_CPU_REASONS,
@@ -52,6 +57,15 @@ const LOW_INTERVAL = .05;
 const CADENCE_SECONDS = (NATIVE_FRAME_MS - NATIVE_FRAME_MS / 4) / MS_PER_SECOND;
 // A pose never sampled, in the budget order (oldest first).
 const NEVER_SAMPLED = -1;
+// Evaluators a retirement may park for a later actor of the same topology
+// instead of dropping (parkPose). Port-only bounds: a fight's respawn and
+// transform cycle reuses a handful of topologies at a time; the count
+// bounds the checkout scan, and the byte cap (a sixteenth of the render
+// budget, CHARACTER_RENDER_BYTES) bounds the charged tail the frame plan
+// seeds admission with (batch-plan plan), so parking can never crowd a
+// scene out by itself.
+const PARKED_POSES = 32;
+const PARKED_BYTES = CHARACTER_RENDER_BYTES / 16;
 
 type OwnedPose = {
 	model: string;
@@ -186,6 +200,11 @@ export function createCharacterPoses(
 	// At most one owned evaluator per needed actor, already charged by the
 	// frame's characterPoseBytes reservation. Both maps retire together.
 	const ownedPoses = new Map<number, OwnedPose>();
+	// Evaluators no actor needs, parked for a later actor of the same
+	// topology (parkPose), and their total charged storage (parkedBytes),
+	// which the frame plan seeds admission with.
+	const parkedPoses: OwnedPose[] = [];
+	let parkedBytesTotal = 0;
 	const degradations: Degradation[] = [];
 	// Each model and reason a GPU refusal was reported for (reportGpuRefusal).
 	const reportedRefusals = new Set<string>();
@@ -232,6 +251,83 @@ export function createCharacterPoses(
 
 	/*
 	================
+	unfoldOwned
+
+	Takes a parked evaluator's CPU counters back out of the retired totals
+	(parkPose folded them): live again, it must not count twice. A parked
+	evaluator never evaluates, so the fold is still exact.
+	================
+	*/
+	function unfoldOwned( state: OwnedPose ) {
+		retiredCpuEvaluations -= state.pose.cpuEvaluations();
+		const folded = Object.fromEntries( POSE_CPU_REASONS.map( reason => [ reason, 0 ] ) ) as Record<
+			PoseCpuReason,
+			number
+		>;
+		state.pose.addCpuReasons( folded );
+		for ( const reason of POSE_CPU_REASONS ) {
+			retiredCpuReasons[reason] = retiredCpuReasons[reason]! - folded[reason]!;
+		}
+	}
+
+	/*
+	================
+	parkPose
+
+	Retires an evaluator into the park instead of dropping it: creating a
+	pose rebuilds the skeleton, palettes and clip catalogue (a
+	717k-allocation subtree in the 2026-12-07 heap window), and a fight
+	retires evaluators constantly — admission flicker at the budget
+	margin, a monster's death before its respawn, a transform swap and
+	back. Its CPU counters fold as at any retirement (retireOwned) and
+	unfold if it checks out again, so the census totals never dip. Past
+	the park bounds (PARKED_POSES, PARKED_BYTES) the evaluator stays
+	dropped. Returns whether it parked.
+	================
+	*/
+	function parkPose( state: OwnedPose ): boolean {
+		retireOwned( state );
+		if ( parkedPoses.length >= PARKED_POSES ) return false;
+		const bytes = characterPoseBytes( state.source, planCaches );
+		if ( parkedBytesTotal + bytes > PARKED_BYTES ) return false;
+		parkedPoses.push( state );
+		parkedBytesTotal += bytes;
+		return true;
+	}
+
+	/*
+	================
+	checkoutParked
+
+	A parked evaluator that serves model, made equivalent to a fresh one
+	before anything can read it: the clock line is dropped and its inputs
+	are replaced by the model's first clip (a refused first evaluation then
+	keeps that neutral pose, as a fresh evaluator keeps the bind pose), and
+	its sample state and level of detail restart. The caller's catalogue
+	tail admits any clips it lacks. The newest park is warmest, so the scan
+	runs backwards.
+	================
+	*/
+	function checkoutParked( model: CharacterModel ): OwnedPose | undefined {
+		for ( let index = parkedPoses.length - 1; index >= 0; index-- ) {
+			const state = parkedPoses[index]!;
+			if ( !reusablePose( state, model ) ) continue;
+			parkedPoses.splice( index, 1 );
+			parkedBytesTotal -= characterPoseBytes( state.source, planCaches );
+			unfoldOwned( state );
+			state.pose.setClock( false );
+			if ( model.clips.length ) state.pose.evaluate( model.clips[0]!.name, 0, true );
+			state.sampled = undefined;
+			state.clip = undefined;
+			state.lod = createPoseLod();
+			poseReuses++;
+			return state;
+		}
+		return undefined;
+	}
+
+	/*
+	================
 	sharedPose
 
 	A pose another actor of the frame evaluated from the same inputs.
@@ -273,7 +369,9 @@ export function createCharacterPoses(
 	model changed incompatibly, its clip catalogue extended to model's.
 	Returns whether the catalogue changed. A model change over the same
 	topology (a staged effect's or part-less assembly's new id) keeps the
-	evaluator and its samples instead of recreating them.
+	evaluator and its samples instead of recreating them; an incompatible
+	predecessor parks for its own topology's next actor, and a parked
+	evaluator of model's topology is checked out before creating one.
 	================
 	*/
 	function ownedPose( actor: CharacterActor, model: CharacterModel ): { state: OwnedPose; catalogChanged: boolean; } {
@@ -284,17 +382,23 @@ export function createCharacterPoses(
 			poseReuses++;
 		}
 		if ( !state || state.model !== actor.model ) {
-			if ( state ) retireOwned( state );
-			state = {
-				model: actor.model,
-				source: model,
-				pose: createCharacterPose( model, planCaches.nodeChannels ),
-				lod: createPoseLod(),
-				clips: model.clips
-			};
-			poseCreations++;
-			const probe = hooks.probe();
-			probe?.characterCount( "pose-created" );
+			if ( state ) parkPose( state );
+			state = checkoutParked( model );
+			if ( state ) {
+				state.model = actor.model;
+				state.source = model;
+			} else {
+				state = {
+					model: actor.model,
+					source: model,
+					pose: createCharacterPose( model, planCaches.nodeChannels ),
+					lod: createPoseLod(),
+					clips: model.clips
+				};
+				poseCreations++;
+				const probe = hooks.probe();
+				probe?.characterCount( "pose-created" );
+			}
 			ownedPoses.set( actor.gid, state );
 		}
 		// The current render plan reserves expanded pose storage before this
@@ -716,7 +820,9 @@ export function createCharacterPoses(
 		================
 		retireUnneeded
 
-		Retires the poses no planned row needs.
+		Retires the poses no planned row needs: the published poses go, and
+		their evaluators park for their topology's next actor (parkPose);
+		only an evaluator past the park bound drops, as all did before.
 		================
 		*/
 		retireUnneeded( needed: ReadonlySet<number> ) {
@@ -726,7 +832,7 @@ export function createCharacterPoses(
 			}
 			for ( const [gid, state] of ownedPoses ) {
 				if ( needed.has( gid ) ) continue;
-				retireOwned( state );
+				parkPose( state );
 				ownedPoses.delete( gid );
 				probe?.characterCount( "pose-retired" );
 			}
@@ -819,6 +925,29 @@ export function createCharacterPoses(
 		},
 		/*
 		================
+		parkedBytes
+
+		The parked evaluators' charged storage, so the frame plan charges
+		retention its needed set cannot see (batch-plan plan).
+		================
+		*/
+		parkedBytes: () => parkedBytesTotal,
+		/*
+		================
+		dropParked
+
+		Drops every parked evaluator (their counters folded when they
+		parked, so nothing is recounted): the frame plan calls this when
+		parked storage is the charge keeping an actor out, so retention
+		never changes who is admitted (batch-plan chargeFits).
+		================
+		*/
+		dropParked() {
+			parkedPoses.length = 0;
+			parkedBytesTotal = 0;
+		},
+		/*
+		================
 		dispose
 		================
 		*/
@@ -827,6 +956,9 @@ export function createCharacterPoses(
 			poses.clear();
 			for ( const state of ownedPoses.values() ) retireOwned( state );
 			ownedPoses.clear();
+			// Parked evaluators folded their counters when they parked.
+			parkedPoses.length = 0;
+			parkedBytesTotal = 0;
 		}
 	};
 }

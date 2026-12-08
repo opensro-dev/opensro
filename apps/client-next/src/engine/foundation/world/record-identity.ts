@@ -132,13 +132,21 @@ for the keys in skip: the same input to work that reads none of those.
 */
 export function sameFieldsExcept( a: object, b: object, skip: Readonly<Record<string, true>> ): boolean {
 	if ( a === b ) return true;
-	const x = a as Record<string, unknown>, y = b as Record<string, unknown>, fields = Object.keys( x );
-	if ( fields.length !== Object.keys( y ).length ) return false;
-	for ( const field of fields ) {
+	const x = a as Record<string, unknown>, y = b as Record<string, unknown>;
+	// The due checks (presentation-due.ts) run this on every actor every
+	// frame; Object.keys built two arrays per call to learn what a
+	// for-in walk counts as it goes. A key only one record holds is
+	// caught by the field counts or by the value read (undefined on the
+	// side that lacks it), so the verdict is the same.
+	let fields = 0;
+	for ( const field in x ) {
+		fields++;
 		if ( Object.hasOwn( skip, field ) ) continue;
 		if ( !Object.is( x[field], y[field] ) ) return false;
 	}
-	return true;
+	let other = 0;
+	for ( const field in y ) other++;
+	return fields === other;
 }
 
 /*

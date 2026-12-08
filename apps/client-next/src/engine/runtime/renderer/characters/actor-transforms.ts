@@ -22,7 +22,7 @@ import type { ActorScene } from "./actor-scene";
 import type { CharacterActor } from "@/engine/contracts/character";
 import { multiply } from "@/engine/foundation/math/pose-math";
 import { createBsrAttachments } from "@/engine/foundation/animation/bsr-particle-transform";
-import { identity, placement } from "@/engine/foundation/rendering/world-math";
+import { identity, placementInto } from "@/engine/foundation/rendering/world-math";
 import type { CharacterPoses } from "./character-poses";
 import type { GpuSockets } from "./gpu-sockets";
 import { createAttachmentJobs, NO_JOB, type JobSite } from "./attachment-jobs";
@@ -76,6 +76,41 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 	let indexedRows: readonly CharacterActor[] | null = null;
 	let indexedByGid: Map<number, CharacterActor> | null = null;
 	const jobs = createAttachmentJobs( { poses, sockets, scene } ), bsr = createBsrAttachments();
+	// One retained matrix per gid, rewritten every frame: every consumer
+	// of a frame's matrix copies it out the same frame (instance rows,
+	// socket job records, the scene's slot words, particle births), and
+	// the replayed matrices (gpu-sockets.ts desc.world) never pass
+	// through here. Allocating a placement per actor per frame was a
+	// top heap line of every crowd window. A new frame's cache sweeps
+	// the matrices of gids its rows no longer hold.
+	const retained = new Map<number, Float32Array>();
+	// placementInto's region-offset scratch: filled and read inside one
+	// call, so one pair of words serves every placement this owner writes.
+	const offsetWords: [number, number] = [ 0, 0 ];
+	let retainedCache: Map<number, Float32Array> | null = null;
+
+	/*
+	================
+	retainedMatrix
+
+	gid's retained matrix, created on first use. The sweep runs on the
+	first call under a new frame cache; a gid a query's rows lack is
+	dropped, which costs a later allocation, never a wrong word.
+	================
+	*/
+	function retainedMatrix( gid: number, rows: Rows, cache: Map<number, Float32Array> ): Float32Array {
+		if ( cache !== retainedCache ) {
+			retainedCache = cache;
+			for ( const held of retained.keys() ) if ( !rows.has( held ) ) retained.delete( held );
+		}
+		let matrix = retained.get( gid );
+		if ( !matrix ) {
+			matrix = new Float32Array( MATRIX_FLOATS );
+			retained.set( gid, matrix );
+		}
+		return matrix;
+	}
+
 	// Scratch: the native offset's holder axes, an effect turn, and the
 	// socket of a root attachment (the identity; only ever read).
 	const axes = new Float32Array( TRANSLATION ), turn = new Float32Array( MATRIX_FLOATS );
@@ -196,7 +231,7 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 		// scale, not its rotation: 8D5440 copies the caster's matrix at spawn.
 		const facing = actor.attachment?.root ? actor.attachment.facing : undefined;
 		const parent = facing === undefined ? owned : facedMatrix( owned, facing );
-		const matrix = new Float32Array( MATRIX_FLOATS );
+		const matrix = retainedMatrix( actor.gid, rows, cache );
 		multiply( parent, socket, matrix );
 		if ( saddled ) negateColumns( matrix, SADDLE_COLUMNS );
 		const job = jobs.record( { actor, owner, holder, parent }, cache );
@@ -299,9 +334,22 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 		}
 		// An attached actor takes its owner's matrix; its own placement
 		// would only be allocated, calculated and immediately discarded.
-		let matrix = follows ?
-			ownedTransform( actor, ownerId!, rows, origin, cache, chain ) :
-			placement( actor.pose.regionId, origin, actor.pose.x, actor.pose.y, actor.pose.z, actor.pose.yaw );
+		let matrix: Float32Array | null;
+		if ( follows ) {
+			matrix = ownedTransform( actor, ownerId!, rows, origin, cache, chain );
+		} else {
+			matrix = retainedMatrix( actor.gid, rows, cache );
+			placementInto(
+				matrix,
+				offsetWords,
+				actor.pose.regionId,
+				origin,
+				actor.pose.x,
+				actor.pose.y,
+				actor.pose.z,
+				actor.pose.yaw
+			);
+		}
 		if ( !matrix ) return null;
 		if ( actor.absoluteEffectScale && actor.attachment ) normalizeBasis( matrix );
 		// The producer states the exact world basis for this model's own
