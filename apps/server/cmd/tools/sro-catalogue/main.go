@@ -176,6 +176,21 @@ func skillRows(source *enterworld.TextdataSkills) []enterworld.SkillRow {
 
 /*
 ================
+buildSkills
+
+The published skill rows, judged by the server's own press router and its
+execution plans. The guard over the standings (skills_test.go) runs this
+same build, so a route that stops claiming a rank cannot pass unnoticed.
+================
+*/
+func buildSkills(source *enterworld.TextdataSkills, rows []enterworld.SkillRow) []catalogue.Skill {
+	return catalogue.BuildSkills(catalogue.SkillSource{Rows: rows,
+		Handled: func(row enterworld.SkillRow) bool { return action.SkillPressHandled(source, row) },
+		Plan:    func(id uint32) enterworld.SkillExecutionKind { return source.ExecutionPlan(id).Kind() }})
+}
+
+/*
+================
 shardShops
 
 The shops the shard sells from: the same setting (SRO_SHOP_EXTRA_GOODS,
@@ -502,9 +517,7 @@ func run(out, release, textdata string) error {
 		return err
 	}
 	skillList := skillRows(skillData)
-	skills := catalogue.BuildSkills(catalogue.SkillSource{Rows: skillList,
-		Handled: func(row enterworld.SkillRow) bool { return action.SkillPressHandled(skillData, row) },
-		Plan:    func(id uint32) enterworld.SkillExecutionKind { return skillData.ExecutionPlan(id).Kind() }})
+	skills := buildSkills(skillData, skillList)
 	if err := writeJSON(filepath.Join(out, "_build", "item-references.json"),
 		clientReferences(refs, skillData)); err != nil {
 		return err
