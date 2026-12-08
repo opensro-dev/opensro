@@ -429,7 +429,7 @@ func (server *Server) cors(next http.Handler) http.Handler {
 		origin := strings.TrimSuffix(strings.TrimSpace(r.Header.Get("Origin")), "/")
 		if origin != "" {
 			if !server.allowedOrigins[origin] {
-				http.Error(w, "origin not allowed", http.StatusForbidden)
+				agentapi.RefuseOrigin(w, origin, agentapi.OriginKeys(server.allowedOrigins))
 				return
 			}
 			w.Header().Set("Access-Control-Allow-Origin", origin)

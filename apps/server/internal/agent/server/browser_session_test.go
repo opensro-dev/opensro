@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	agentapi "opensro.online/server/internal/agent/api"
 	"opensro.online/server/internal/releaseprotocol"
 )
 
@@ -235,5 +236,27 @@ func TestOutdatedTabLeavingStillForgetsTheBrowser(t *testing.T) {
 	f.handler.ServeHTTP(w, r)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("session after a refused logout answered %d; want 401 (revoked)", w.Code)
+	}
+}
+
+/*
+================
+TestRefusedOriginNamesItselfAndTheSetting
+
+A refused browser origin is told which origin was refused and which
+setting admits it: a bench bundle on a port the local runner had not
+admitted used to fail at world entry with nothing naming the cause.
+================
+*/
+func TestRefusedOriginNamesItselfAndTheSetting(t *testing.T) {
+	server := &Server{allowedOrigins: map[string]bool{"http://127.0.0.1:5174": true}}
+	handler := server.cors(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
+	r := httptest.NewRequest(http.MethodPost, "/title/login", nil)
+	r.Header.Set("Origin", "http://127.0.0.1:4182")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	body := w.Body.String()
+	if w.Code != http.StatusForbidden || !strings.Contains(body, "http://127.0.0.1:4182") || !strings.Contains(body, agentapi.EnvAllowedOrigins) {
+		t.Fatalf("refusal %d %q names neither the origin nor the setting", w.Code, body)
 	}
 }

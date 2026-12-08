@@ -27,6 +27,7 @@ import { createGpuTiming } from "./timing";
 import { createGpuWork } from "@/engine/foundation/rendering/gpu-work";
 import { createGpuAllocations } from "@/engine/foundation/rendering/gpu-allocations";
 import { instrumentGpuAllocations } from "./gpu-allocation-meter";
+import { describeQueueWrites } from "./gpu-write-errors";
 import { createThunder } from "./thunder";
 import { createFlares } from "./flares";
 import { createUiResources } from "./ui";
@@ -351,6 +352,8 @@ export function createDevice(
 			// Every allocation this device hands out joins the page's
 			// standing GPU totals (#4545).
 			instrumentGpuAllocations( created, allocations );
+			// A refused write names its buffer and bytes (gpu-write-errors.ts).
+			describeQueueWrites( created );
 			texturesKnown(
 				COMPRESSION_FEATURES.filter( name => created.features?.has( name ) === true )
 			);
