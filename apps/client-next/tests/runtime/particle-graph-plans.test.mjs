@@ -13,8 +13,11 @@ them.
 
 Party hunt 12-08: shedding every released plan at once rewrote the whole
 store about every 3 s, and its regrowth wrote it again; those bursts
-stalled queue writes 100-330 ms. A plan no instance uses now idles in
-the store until idle plans pass a budget.
+stalled queue writes 100-330 ms (#6056). A plan no instance uses now
+idles in the store until idle plans pass a budget, and the store is a
+grow-only span allocator, as Unreal's GPUScene: a plan keeps its range for
+life, freed ranges merge, and growth copies on the GPU, so each plan's
+words are uploaded once.
 
 ===========================================================================
 */
@@ -56,6 +59,10 @@ const CASTS = 50;
 const LARGE_IMAGE_WORDS = 1 << 16;
 // Plans kept in use through the replans.
 const LIVE_PLANS = 2;
+// The plans a merge test's store holds.
+const MERGE_PLANS = 3;
+// The label of the plan buffer's growth copies' source and target.
+const COPY_LABEL = PLAN_LABEL;
 
 /*
 ================
@@ -83,7 +90,27 @@ function graphsWithPlanSizes( storageLimit = STORAGE_LIMIT ) {
 		return writeBuffer( buffer, offset, data, dataOffset, size );
 	};
 	const graphs = createParticleGraphs( { device, retire: () => {}, storageLimit } );
-	return { graphs, sizes, plansWritten };
+	return { graphs, sizes, plansWritten, device };
+}
+
+/*
+================
+encodeFrame
+
+Encodes a frame of graphs, as the particle pass does, and submits it on
+the strict fake; the plan store copies it recorded.
+================
+*/
+function encodeFrame( graphs, device ) {
+	const encoder = device.createCommandEncoder( { label: "frame" } ), copy = encoder.copyBufferToBuffer;
+	let copies = 0;
+	encoder.copyBufferToBuffer = ( source, ...rest ) => {
+		if ( source.label === COPY_LABEL ) copies++;
+		return copy( source, ...rest );
+	};
+	graphs.encode( encoder );
+	device.queue.submit( [ encoder.finish() ] );
+	return copies;
 }
 
 /*
@@ -154,21 +181,40 @@ test("a skill cast again names its idle plan without an upload", () => {
 	graphs.dispose();
 });
 
-test("shedding idle plans leaves room for the next new plan", () => {
-	const { graphs, sizes } = graphsWithPlanSizes( LARGE_STORAGE_LIMIT );
+test("new plans upload only their own words, and the store grows on the GPU", () => {
+	const { graphs, sizes, plansWritten, device } = graphsWithPlanSizes( LARGE_STORAGE_LIMIT );
 	const live = [];
+	let copied = 0;
 	for ( let i = 0; i < LIVE_PLANS; i++ ) live.push( graphs.create( image( LARGE_IMAGE_WORDS ), 0 ) );
-	let sheds = 0;
 	for ( let i = 0; i < REPLANS; i++ ) {
-		const before = sizes.length;
 		graphs.beginFrame();
-		const after = sizes.length;
 		graphs.release( graphs.create( image( LARGE_IMAGE_WORDS ), 0 ) );
-		if ( after === before ) continue;
-		sheds++;
-		assert.equal( sizes.length, after, `replan ${i}: the first new plan after shedding regrew the store` );
+		copied += encodeFrame( graphs, device );
 	}
-	assert.ok( sheds > 0, "idle plans were shed" );
-	for ( const id of live ) assert.ok( graphs.recordSource( id, 0, 1 ) );
+	const plans = LIVE_PLANS + REPLANS;
+	assert.equal( plansWritten.bytes, plans * LARGE_IMAGE_WORDS * WORD_BYTES, "each plan's words, once" );
+	assert.ok( sizes.length > 1, "the store grew" );
+	assert.ok( copied > 0, "growth copied the old store on the GPU" );
+	assert.ok( Math.max( ...sizes ) <= LARGE_STORAGE_LIMIT );
+	for ( const id of live ) assert.ok( graphs.recordSource( id, 0, 1 ), "a live plan never moves out" );
+	graphs.dispose();
+});
+
+test("freed neighbouring plans merge into room for a larger plan", () => {
+	const limit = MERGE_PLANS * IMAGE_WORDS * WORD_BYTES;
+	const { graphs, sizes, plansWritten } = graphsWithPlanSizes( limit );
+	const first = graphs.create( image(), 0 ), second = graphs.create( image(), 0 );
+	graphs.create( image(), 0 );
+	graphs.release( first );
+	graphs.release( second );
+	graphs.beginFrame();
+	const buffers = sizes.length, written = plansWritten.bytes, wide = image( 2 * IMAGE_WORDS );
+	graphs.release( graphs.create( wide, 0 ) );
+	assert.equal( plansWritten.bytes, written, "no room while a released plan idles" );
+	graphs.beginFrame();
+	graphs.create( wide, 0 );
+	assert.equal( plansWritten.bytes - written, 2 * IMAGE_WORDS * WORD_BYTES, "the merged span took it" );
+	assert.equal( sizes.length, buffers, "no store rebuilt" );
+	assert.ok( Math.max( ...sizes ) <= limit );
 	graphs.dispose();
 });

@@ -124,6 +124,9 @@ const USAGE_COPY_SRC = 0x4;
 const USAGE_COPY_DST = 0x8;
 const USAGE_STORAGE = 0x80;
 const STORAGE_COPY = USAGE_STORAGE | USAGE_COPY_DST;
+// The plan store is a copy source too: it grows by a GPU copy (growPlans).
+const PLAN_USAGE = STORAGE_COPY | USAGE_COPY_SRC;
+const PLAN_LABEL = "particle-graph-plans";
 
 /*
 ================
@@ -143,8 +146,8 @@ type PlanEntry = {
 type StatePage = {
 	buffer: GPUBuffer;
 	readonly words: number;
-	readonly free: [number, number][];
-	top: number;
+	// Its instance ranges (Spans): taken at create, released at release.
+	readonly spans: Spans;
 	steps: Uint32Array<ArrayBuffer>;
 	stepCount: number;
 	stepBuffer: GPUBuffer | undefined;
@@ -161,8 +164,6 @@ type StatePage = {
 	// number means nothing without the channel that named it.
 	jobs: number[];
 	jobChannels: SocketChannel[];
-	// Ranges released this frame: free only once its dispatches are recorded.
-	readonly released: [number, number][];
 };
 
 /*
@@ -175,8 +176,8 @@ type Instance = {
 	readonly offset: number;
 	readonly words: number;
 	readonly image: ParticleGraphImage;
-	// Its image's plan offset (NO_PLAN: none); moves when the store compacts.
-	plan: number;
+	// Its image's plan offset (NO_PLAN: none), fixed while the plan lives.
+	readonly plan: number;
 	// Its graph frame slot (particle-graph-frames.ts), fixed for its life.
 	readonly frame: number;
 	// This frame's step, as its index in its page's steps (-1: none).
@@ -219,6 +220,101 @@ export type ParticleGraphPorts = {
 
 /*
 ================
+PlanCopy
+
+A plan store growth: the old store's first words, copied into the new one.
+================
+*/
+type PlanCopy = { readonly source: GPUBuffer; readonly target: GPUBuffer; readonly words: number; };
+
+/*
+================
+Spans
+
+A grow-only span allocator over a store's words, as Unreal's GPUScene
+keeps its instance data (FGrowOnlySpanAllocator): a range is taken from
+the first free span that fits, else from the top, and never moves; a
+freed range merges with its free neighbours. A range is released into
+released and only becomes free at the next frame's start (settleSpans),
+once the frame that last named it has submitted.
+================
+*/
+type Spans = { readonly free: [number, number][]; top: number; readonly released: [number, number][]; };
+
+/*
+================
+newSpans
+================
+*/
+function newSpans(): Spans {
+	return { free: [], top: 0, released: [] };
+}
+
+/*
+================
+takeSpan
+
+words from the first free span that fits, else from the top while it
+stays within limit; -1 when neither has room.
+================
+*/
+function takeSpan( spans: Spans, words: number, limit: number ): number {
+	const free = spans.free;
+	for ( let i = 0; i < free.length; i++ ) {
+		const range = free[i]!, start = range[0];
+		if ( range[1] < words ) continue;
+		range[0] += words;
+		range[1] -= words;
+		if ( !range[1] ) free.splice( i, 1 );
+		return start;
+	}
+	if ( spans.top + words > limit ) return -1;
+	spans.top += words;
+	return spans.top - words;
+}
+
+/*
+================
+freeSpan
+
+Returns a range to the free list, merged with the free spans before and
+after it (FGrowOnlySpanAllocator::Free).
+================
+*/
+function freeSpan( spans: Spans, start: number, words: number ) {
+	const free = spans.free;
+	let before = -1, after = -1;
+	for ( let i = 0; i < free.length; i++ ) {
+		if ( free[i]![0] === start + words ) after = i;
+		if ( free[i]![0] + free[i]![1] === start ) before = i;
+	}
+	if ( before < 0 && after < 0 ) {
+		free.push( [ start, words ] );
+		return;
+	}
+	if ( before < 0 ) {
+		free[after]![0] = start;
+		free[after]![1] += words;
+		return;
+	}
+	free[before]![1] += words + (after < 0 ? 0 : free[after]![1]);
+	if ( after >= 0 ) free.splice( after, 1 );
+}
+
+/*
+================
+settleSpans
+
+The ranges released before this frame become free.
+================
+*/
+function settleSpans( spans: Spans ) {
+	for ( const [start, words] of spans.released ) freeSpan( spans, start, words );
+	spans.released.length = 0;
+}
+
+/*
+================
 grownWords
 
 Room for words in a Uint32Array that already holds at least used.
@@ -248,15 +344,19 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 	const copies: RibbonCopy[] = [];
 	const frames = createGraphFrames( ports );
 	let graphPipeline: GPUComputePipeline | undefined, ribbonPipeline: GPUComputePipeline | undefined;
-	// The plan store starts within the device's storage limit, as a page does.
-	let nextId = 1, planWords = new Uint32Array( Math.min( PLAN_START_WORDS, pageWords ) ), planUsed = 0, planIdle = 0;
-	// An image found no room this frame: idle plans go at the next frame.
-	let planRefused = false;
+	// The plan store's ranges, and its idle plans, oldest first: a plan no
+	// instance uses stays where it lies until idle plans pass the budget.
+	const planSpans = newSpans(), idlePlans = new Map<ParticleGraphImage, PlanEntry>();
+	// Store growths waiting for the frame's encoder (growPlans).
+	const planCopies: PlanCopy[] = [];
+	// The plan store starts within the device's storage limit, as a page does;
+	// planInUse and planIdle are the words of plans in use and idle.
+	let nextId = 1, planCapacity = Math.min( PLAN_START_WORDS, pageWords ), planInUse = 0, planIdle = 0;
 	let disposed = false, failure: string | null = null;
 	let planBuffer = device.createBuffer( {
-		label: "particle-graph-plans",
-		size: planWords.byteLength,
-		usage: STORAGE_COPY
+		label: PLAN_LABEL,
+		size: planCapacity * WORD_BYTES,
+		usage: PLAN_USAGE
 	} );
 	let staging: GPUBuffer | undefined, stagingVertices = 0, blankState: GPUBuffer | undefined;
 	// Instance creation stages the image's initial state here and patches
@@ -310,55 +410,93 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 
 	/*
 	================
-	planBufferFor
+	growPlans
 
-	A fresh plan buffer holding planWords, the old one retired.
+	A plan store of room for words: a larger buffer that the frame's encoder
+	fills with the old one's first kept words (encodePlanCopies), as Unreal
+	resizes a GPUScene buffer inside the frame's render graph, so no plan is
+	uploaded again.
 	================
 	*/
-	function planBufferFor() {
-		ports.retire( planBuffer );
-		planBuffer = device.createBuffer( {
-			label: "particle-graph-plans",
-			size: planWords.byteLength,
-			usage: STORAGE_COPY
-		} );
-		device.queue.writeBuffer( planBuffer, 0, planWords );
+	function growPlans( words: number, kept: number ) {
+		const capacity = Math.min( Math.max( words, planCapacity * GROWTH ), planLimitWords );
+		const next = device.createBuffer( { label: PLAN_LABEL, size: capacity * WORD_BYTES, usage: PLAN_USAGE } );
+		planCopies.push( { source: planBuffer, target: next, words: kept } );
+		planBuffer = next;
+		planCapacity = capacity;
+	}
+
+	/*
+	================
+	planTarget
+
+	The buffer a plan at word at is written to: queue writes land before the
+	frame's copies run, so a range a pending copy carries is written to that
+	copy's source, and the copy brings it into the new store.
+	================
+	*/
+	function planTarget( at: number ): GPUBuffer {
+		for ( const copy of planCopies ) {
+			if ( at < copy.words ) return copy.source;
+		}
+		return planBuffer;
+	}
+
+	/*
+	================
+	encodePlanCopies
+
+	This frame's store growths, oldest first; each old store is retired once
+	its copy is recorded.
+	================
+	*/
+	function encodePlanCopies( encoder: GPUCommandEncoder ) {
+		for ( const copy of planCopies ) {
+			if ( copy.words > 0 ) encoder.copyBufferToBuffer( copy.source, 0, copy.target, 0, copy.words * WORD_BYTES );
+			ports.retire( copy.source );
+		}
+		planCopies.length = 0;
 	}
 
 	/*
 	================
 	planOffset
 
-	The plan store's offset of image's plan, uploaded at its first use and
-	counted per live instance; an idle plan is named again as it lies.
-	NO_PLAN when the store has no room within the binding limit; its idle
-	plans then go at the next frame (compactPlans).
+	The plan store's offset of image's plan: an idle plan is named again
+	where it lies; a new one takes a span (growing the store when it lies
+	past it) and uploads only its own words. NO_PLAN when the binding limit
+	leaves no room; the idle plans are then let go, free at the next frame.
 	================
 	*/
 	function planOffset( image: ParticleGraphImage ): number {
-		const known = plans.get( image );
+		const known = plans.get( image ), words = image.plan.length;
 		if ( known ) {
-			if ( known.users++ === 0 ) planIdle -= image.plan.length;
+			if ( known.users++ === 0 ) wakePlan( image );
 			return known.at;
 		}
-		const at = planUsed, words = image.plan.length;
-		if ( at + words > planLimitWords ) {
-			planRefused = true;
+		const top = planSpans.top, at = takeSpan( planSpans, words, planLimitWords );
+		if ( at < 0 ) {
+			shedIdlePlans( 0 );
 			return NO_PLAN;
 		}
-		planUsed += words;
+		if ( at + words > planCapacity ) growPlans( at + words, top );
 		plans.set( image, { at, users: 1 } );
-		if ( planUsed <= planWords.length ) {
-			planWords.set( image.plan, at );
-			device.queue.writeBuffer( planBuffer, at * WORD_BYTES, image.plan );
-			return at;
-		}
-		const next = new Uint32Array( Math.min( Math.max( planUsed, planWords.length * GROWTH ), planLimitWords ) );
-		next.set( planWords.subarray( 0, at ) );
-		planWords = next;
-		planWords.set( image.plan, at );
-		planBufferFor();
+		planInUse += words;
+		device.queue.writeBuffer( planTarget( at ), at * WORD_BYTES, image.plan );
 		return at;
+	}
+
+	/*
+	================
+	wakePlan
+
+	An idle plan is in use again.
+	================
+	*/
+	function wakePlan( image: ParticleGraphImage ) {
+		idlePlans.delete( image );
+		planIdle -= image.plan.length;
+		planInUse += image.plan.length;
 	}
 
 	/*
@@ -366,7 +504,8 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 	releasePlan
 
 	An instance of image left; once no instance uses its plan, the plan
-	idles in the store until compactPlans sheds it. A model replanned
+	idles where it lies (the same skill cast again names it with no
+	upload) until idle plans pass planIdleBudget. A model replanned
 	(character-models.ts) brings a new image, so without shedding the store
 	only grew.
 	================
@@ -375,45 +514,30 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		const entry = plans.get( instance.image );
 		if ( !entry || instance.plan === NO_PLAN ) return;
 		if ( --entry.users > 0 ) return;
-		planIdle += instance.image.plan.length;
+		const words = instance.image.plan.length;
+		planInUse -= words;
+		planIdle += words;
+		idlePlans.set( instance.image, entry );
+		if ( planIdle > planIdleBudget ) shedIdlePlans( planIdleBudget );
 	}
 
 	/*
 	================
-	compactPlans
+	shedIdlePlans
 
-	Sheds the idle plans and repacks the live ones, once idle plans pass
-	planIdleBudget or an image found no room. Runs at a frame's start
-	(beginFrame), before any step or ribbon row of the frame names a plan
-	offset; the rows read instance.plan as they are written, so moved
-	offsets reach the GPU with the new buffer. The new store keeps GROWTH
-	headroom: sized to the live plans alone, the next new plan regrew it
-	and wrote it whole a second time.
+	Lets the oldest idle plans go until idle plans hold at most budget
+	words. Their spans free at the next frame (settleSpans); no other plan
+	moves and nothing is uploaded.
 	================
 	*/
-	function compactPlans() {
-		const refused = planRefused;
-		planRefused = false;
-		if ( planIdle === 0 || (planIdle <= planIdleBudget && !refused) ) return;
-		const live = planUsed - planIdle;
-		const next = new Uint32Array( Math.min( Math.max( live * GROWTH, PLAN_START_WORDS ), planLimitWords ) );
-		let at = 0;
-		for ( const [image, entry] of plans ) {
-			if ( entry.users === 0 ) {
-				plans.delete( image );
-				continue;
-			}
-			next.set( image.plan, at );
-			entry.at = at;
-			at += image.plan.length;
+	function shedIdlePlans( budget: number ) {
+		for ( const [image, entry] of idlePlans ) {
+			if ( planIdle <= budget ) return;
+			idlePlans.delete( image );
+			plans.delete( image );
+			planIdle -= image.plan.length;
+			planSpans.released.push( [ entry.at, image.plan.length ] );
 		}
-		for ( const instance of instances.values() ) {
-			if ( instance.plan !== NO_PLAN ) instance.plan = plans.get( instance.image )!.at;
-		}
-		planWords = next;
-		planUsed = at;
-		planIdle = 0;
-		planBufferFor();
 	}
 
 	/*
@@ -427,8 +551,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		const page: StatePage = {
 			buffer,
 			words: pageWords,
-			free: [],
-			top: 0,
+			spans: newSpans(),
 			steps: new Uint32Array( STEPS_HEADER ),
 			stepCount: 0,
 			stepBuffer: undefined,
@@ -439,8 +562,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			descriptors: new Uint32Array( RIBBON_HEADER ),
 			descriptorWords: 0,
 			jobs: [],
-			jobChannels: [],
-			released: []
+			jobChannels: []
 		};
 		pages.push( page );
 		return page;
@@ -454,17 +576,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 	================
 	*/
 	function take( page: StatePage, words: number ): number {
-		const index = page.free.findIndex( range => range[1] >= words );
-		if ( index >= 0 ) {
-			const range = page.free[index]!, start = range[0];
-			range[0] += words;
-			range[1] -= words;
-			if ( !range[1] ) page.free.splice( index, 1 );
-			return start;
-		}
-		if ( page.top + words > page.words ) return -1;
-		page.top += words;
-		return page.top - words;
+		return takeSpan( page.spans, words, page.words );
 	}
 
 	/*
@@ -814,7 +926,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			if ( !instance ) return;
 			instances.delete( id );
 			releasePlan( instance );
-			instance.page.released.push( [ instance.offset, instance.words ] );
+			instance.page.spans.released.push( [ instance.offset, instance.words ] );
 			frames.release( id );
 		},
 		/*
@@ -887,30 +999,32 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		================
 		beginFrame
 
-		The previous frame has submitted: the ranges released before it
-		become free, and the plan store may shed idle plans (compactPlans).
+		The previous frame has submitted: the state and plan ranges released
+		before it become free (settleSpans).
 		================
 		*/
 		beginFrame() {
-			for ( const page of pages ) page.free.push( ...page.released.splice( 0 ) );
-			compactPlans();
+			for ( const page of pages ) settleSpans( page.spans );
+			settleSpans( planSpans );
 		},
 		/*
 		================
 		encode
 
-		This frame's graph frames go up, then its steps, then its ribbons
+		This frame's plan store growths are copied, its graph frames go up,
+		then its steps, then its ribbons
 		(which read the stepped state).
 		================
 		*/
 		encode( encoder: GPUCommandEncoder, timing?: GpuTimingFrame ) {
+			encodePlanCopies( encoder );
 			ports.work?.noteUpload( frames.upload() );
 			if ( graphPipeline && ribbonPipeline ) {
 				encodeSteps( encoder, timing );
 				encodeRibbons( encoder, timing );
 			}
 		},
-		stats: () => ({ instances: instances.size, pages: pages.length, planWords: planUsed - planIdle, failure }),
+		stats: () => ({ instances: instances.size, pages: pages.length, planWords: planInUse, failure }),
 		/*
 		================
 		dispose
@@ -925,6 +1039,8 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			}
 			pages.length = 0;
 			instances.clear();
+			for ( const copy of planCopies ) copy.source.destroy();
+			planCopies.length = 0;
 			planBuffer.destroy();
 			tableBuffer.destroy();
 			frames.dispose();
