@@ -29,11 +29,18 @@ function node( id, name, url, children = [] ) {
 }
 
 test("the bench defaults to the census pair and takes its windows from flags", () => {
-	assert.deepEqual( parseArgs( [] ), { warmup: 1500, frames: 240, seed: 1, scenarios: [ "standing", "walkers" ] } );
-	assert.deepEqual( parseArgs( [ "--warmup", "10", "--frames", "30", "--seed", "7", "combat" ] ), {
+	assert.deepEqual( parseArgs( [] ), {
+		warmup: 1500,
+		frames: 240,
+		seed: 1,
+		out: "",
+		scenarios: [ "standing", "walkers" ]
+	} );
+	assert.deepEqual( parseArgs( [ "--warmup", "10", "--frames", "30", "--seed", "7", "--out", "prof", "combat" ] ), {
 		warmup: 10,
 		frames: 30,
 		seed: 7,
+		out: "prof",
 		scenarios: [ "combat" ]
 	} );
 	assert.throws( () => parseArgs( [ "no-such-census" ] ), /unknown scenario no-such-census/ );

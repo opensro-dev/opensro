@@ -165,7 +165,7 @@ const JSON_INDENT = 2;
 const USAGE =
 	"fps-bench.mjs [--certify] [--frame-p99 MS] [--seconds N] [--at a,b] [--only a,b] [--counts] [--spans] [--cpu] [--heap] [--out DIR] " +
 	"[--trace] [--screenshot] [--gpu-process] [--json FILE] [--paced] [--cpu-rate N] [--frame-limit 0|60|120|240] [--shadow-detail 0|1|2] " +
-	"[--combat codename:count:CHAMP|GIANT|NORMAL] [--vulnerable] [--crowd N] [--crowd-fixture FILE.json] " +
+	"[--combat codename:count:CHAMP|GIANT|NORMAL] [--vulnerable] [--combat-camera] [--crowd N] [--crowd-fixture FILE.json] " +
 	"[--crowd-host URL] [--act walk=SHARE,chat=SHARE,roam=SHARE,busy=SHARE] [--seed N] [--provisioning URL] " +
 	"[--token FILE] [--clear] [--rain] [--frames N] [--frame-ms MS] [--memory] [--gpu-time] [--expect-commit SHA] [--expect-assets HASH] [--v1696ui]";
 // Every option and its default.
@@ -197,6 +197,8 @@ const DEFAULTS = {
 	renderScale: 100,
 	combat: "MOB_CH_TIGER:10:GIANT",
 	vulnerable: false,
+	// --combat-camera: a right-button camera drag runs through the fight.
+	combatCamera: false,
 	crowd: 32,
 	crowdFixture: "",
 	crowdHost: CROWD_HOST_URL,

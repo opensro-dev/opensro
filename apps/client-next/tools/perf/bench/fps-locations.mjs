@@ -11,6 +11,7 @@ make of them.
 ===========================================================================
 */
 import { MISSION_MOVEMENT_FIXTURES } from "../../../../../scripts/lib/missionMovementFixture.mjs";
+import { COMBAT_LOADOUT } from "./scenarios.mjs";
 
 // Every scenario fps-bench knows (scenarios.mjs).
 export const SCENARIOS = [ "still", "drag", "move", "skill", "cross", "combat" ];
@@ -60,7 +61,9 @@ export const LOCATIONS = [ {
 	// around the character at the hunt field, measured only while every
 	// loaded monster is alive and the server accepts damaging casts.
 	name: "combat",
-	fixture: fixtureAt( "fps-bench-combat-field", HUNT_START ),
+	// The character fights with a level-40 loadout: the sword, the imbue
+	// and sword skills (scenarios.mjs COMBAT_LOADOUT).
+	fixture: { ...fixtureAt( "fps-bench-combat-field", HUNT_START ), loadout: COMBAT_LOADOUT },
 	scenarios: [ "combat" ]
 }, {
 	// Donwhang Stone Cave 4F (0x8001, floor y 420): a room block over three

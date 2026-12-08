@@ -149,7 +149,8 @@ async function cleanScene( bench ) {
 		scene.cleanup = await cleanupCombat( {
 			scene,
 			read: serverMonsters,
-			attack: ( gids, turn ) => strike( page, gids, turn ),
+			// Cleanup only kills: no imbue recast (imbuedAt in the future).
+			attack: gids => strike( page, { gids, imbuedAt: Infinity } ),
 			isAlive: () => localAlive( page ),
 			pause: ms => page.waitForTimeout( ms )
 		} );

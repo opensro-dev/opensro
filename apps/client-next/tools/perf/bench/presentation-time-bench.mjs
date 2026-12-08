@@ -4,7 +4,8 @@
 presentation-time-bench.mjs - the presentation's CPU time per frame, by owner
 
 Usage:
-  node tools/perf/bench/presentation-time-bench.mjs [--warmup N] [--frames N] [--seed N] [scenario ...]
+  node tools/perf/bench/presentation-time-bench.mjs [--warmup N] [--frames N] [--seed N] [--out DIR]
+       [scenario ...]
 
 Steps census sessions (tools/perf/presentation/scenarios.mjs) through the
 presentation harness with gpuBones, so CPU poses defer as in a browser
@@ -27,6 +28,10 @@ particle graph advance, about 0.9) sits under the live 1 ms/frame bar.
 This bench is that census as a command, so the ranking can be re-taken
 after the P0.4 live crowd baseline instead of rebuilt by hand.
 
+--out DIR also writes each scenario's measured frames as
+DIR/<scenario>.cpuprofile, for tools/perf/analyze/profile.mjs
+(--children, --lines) to read past the six owners.
+
 Times are inflated by the profiler: read them as shares, not as live
 milliseconds. The wall time per stepped frame prints beside them; the
 harness records every frame's outputs as it steps, which a live frame
@@ -34,6 +39,7 @@ does not pay, so the wall is an upper bound, never the live frame.
 
 ===========================================================================
 */
+import { mkdirSync, writeFileSync } from "node:fs";
 import { Session } from "node:inspector";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -75,11 +81,12 @@ parseArgs
 ================
 */
 export function parseArgs( argv ) {
-	const options = { warmup: DEFAULT_WARMUP_FRAMES, frames: DEFAULT_FRAMES, seed: DEFAULT_SEED, scenarios: [] };
+	const options = { warmup: DEFAULT_WARMUP_FRAMES, frames: DEFAULT_FRAMES, seed: DEFAULT_SEED, out: "", scenarios: [] };
 	for ( let i = 0; i < argv.length; i++ ) {
 		if ( argv[i] === "--warmup" ) options.warmup = Number( argv[++i] );
 		else if ( argv[i] === "--frames" ) options.frames = Number( argv[++i] );
 		else if ( argv[i] === "--seed" ) options.seed = Number( argv[++i] );
+		else if ( argv[i] === "--out" ) options.out = argv[++i];
 		else options.scenarios.push( argv[i] );
 	}
 	if ( !options.scenarios.length ) options.scenarios = DEFAULT_SCENARIOS;
@@ -143,6 +150,10 @@ async function measureScenario( name, options ) {
 		for ( let frame = 0; frame < warmup; frame++ ) harness.step( frame );
 		const count = Math.min( options.frames, harness.frames - warmup );
 		const { profile, wallMs } = await profileSteps( harness, warmup, count );
+		if ( options.out ) {
+			mkdirSync( options.out, { recursive: true } );
+			writeFileSync( path.join( options.out, `${name}.cpuprofile` ), JSON.stringify( profile ) );
+		}
 		const totals = phaseTimes( profile, PHASES.map( ( [, key] ) => key ) );
 		const perFrame = Object.fromEntries(
 			PHASES.map( ( [label, key] ) => [ label, totals[key] / Math.max( 1, count ) ] )

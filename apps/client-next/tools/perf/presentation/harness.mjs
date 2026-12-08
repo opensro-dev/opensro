@@ -30,6 +30,7 @@ after their request, in request order, from the loose published files
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { createDrawShadow } from "./draw-shadow.mjs";
 
 // The stream lane's slots (ASSET_STREAM_SLOTS, foundation/assets/asset-slots.ts),
 // which character loads use. Kept here, not imported: the harness replays
@@ -84,6 +85,7 @@ const GEOMETRY = Object.freeze( {
 	updateMaterialColors() {},
 	updateTextureFactor() {},
 	updateEquipmentGlow() {},
+	updateRowStates() {},
 	updateTextureTransform() {},
 	updateBones: () => 0,
 	presentParticles() {},
@@ -469,7 +471,10 @@ export async function createPresentationHarness( root, session, options = {} ) {
 			} )
 	} );
 	const characters = rig.presentation;
-	const geometry = options.gpuBones ? { ...GEOMETRY, prepareGpuBones: () => true } : GEOMETRY;
+	const commands = options.gpuBones ? { ...GEOMETRY, prepareGpuBones: () => true } : GEOMETRY;
+	// options.drawState: record each frame's drawn-state digest (draw-shadow.mjs).
+	const shadow = options.drawState ? createDrawShadow( commands ) : null;
+	const geometry = shadow ? shadow.geometry : commands;
 	const frameWork = { level: () => 0, remaining: () => 2, spend() {} };
 	let sequence = 0, camera = null, pitch, blindHeld = false;
 	return {
@@ -547,7 +552,7 @@ export async function createPresentationHarness( root, session, options = {} ) {
 				degradations: characters.takePresentationDegradations(),
 				drawnPose: characters.drawnPose( localGid )
 			};
-			rig.characters.prepare(
+			const drawn = rig.characters.prepare(
 				geometry,
 				IMAGES,
 				camera?.regionId ?? 0,
@@ -564,6 +569,7 @@ export async function createPresentationHarness( root, session, options = {} ) {
 			);
 			view.camera = camera && { regionId: camera.regionId, x: camera.x, y: camera.y, z: camera.z };
 			view.listener = camera ? { position: worldAudioPosition( camera ) } : null;
+			if ( shadow ) out.drawState = shadow.digest( drawn );
 			return { frame: index, ...out, reads: encodeCrowdValue( reads ) };
 		},
 		/*

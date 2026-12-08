@@ -3,13 +3,19 @@
 
 replay.mjs - replay one presentation session through one tree
 
-Usage: node replay.mjs ROOT SESSION OUT
+Usage: node replay.mjs ROOT SESSION OUT [--gpu-bones] [--draw-state]
 
 ROOT is a repository checkout (any worktree or copy whose generated root
 resolves); SESSION a session file from scenarios.mjs (.json or .json.gz);
 OUT the NDJSON the frames are written to, one line per frame as its change
 from the frame before (frame-delta.mjs), gzipped when it ends in .gz.
 Compare two outputs with diff.mjs.
+
+--gpu-bones replays as a browser with WebGPU does: the GPU skeleton pass
+takes every sample, so a clocked pose keeps its revision across frames.
+--draw-state adds each frame's drawn-state digest (draw-shadow.mjs): what
+the GPU would hold for the output draws. A change that skips redundant
+work must replay equal with both flags on, where the work it skips exists.
 
 The replay runs ROOT's character presentation (harness.mjs) and prints
 the frame count, the run time and any renderer port member the
@@ -24,7 +30,9 @@ import { gunzipSync, createGzip } from "node:zlib";
 import { createPresentationHarness } from "./harness.mjs";
 import { frameDelta } from "./frame-delta.mjs";
 
-const USAGE = "usage: node replay.mjs ROOT SESSION OUT";
+const USAGE = "usage: node replay.mjs ROOT SESSION OUT [--gpu-bones] [--draw-state]";
+// The flags replay.mjs takes, and the harness option each sets.
+const FLAGS = { "--gpu-bones": "gpuBones", "--draw-state": "drawState" };
 const PROGRESS_FRAMES = 600;
 
 /*
@@ -75,14 +83,16 @@ main
 ================
 */
 async function main( argv ) {
-	if ( argv.length !== 3 ) {
+	const files = argv.filter( arg => !arg.startsWith( "--" ) ), flags = argv.filter( arg => arg.startsWith( "--" ) );
+	if ( files.length !== 3 || flags.some( flag => !FLAGS[flag] ) ) {
 		console.error( USAGE );
 		process.exit( 2 );
 	}
-	const [root, sessionFile, outFile] = argv.map( value => path.resolve( value ) );
+	const [root, sessionFile, outFile] = files.map( value => path.resolve( value ) );
+	const options = Object.fromEntries( flags.map( flag => [ FLAGS[flag], true ] ) );
 	const session = readSession( sessionFile );
 	const started = process.hrtime.bigint();
-	const harness = await createPresentationHarness( root, session );
+	const harness = await createPresentationHarness( root, session, options );
 	const output = openOutput( outFile );
 	try {
 		let previous = null;

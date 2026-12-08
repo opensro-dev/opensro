@@ -54,6 +54,40 @@ import {
 	walk
 } from "./session-builder.mjs";
 
+// teamfight: a full party (the local player and seven members) against a
+// pack of monsters, the fight's length, and the line geometry (world units).
+const TEAMFIGHT_PARTY = 8;
+const TEAMFIGHT_MONSTERS = 8;
+const TEAMFIGHT_SECONDS = 30;
+const TEAMFIGHT_SPACING = 9;
+const TEAMFIGHT_FRONT = 30;
+const TEAMFIGHT_GAP = 18;
+const TEAMFIGHT_BODIES = [ "CHAR_CH_MAN_ADVENTURER", "CHAR_CH_WOMAN_ADVENTURER" ];
+const TEAMFIGHT_MONSTER_CODES = [ "MOB_CH_MANGNYANG", "MOB_CH_TIGER" ];
+// A monster's HP: no cast kills; falls are scripted (TEAMFIGHT_DEATH_EVERY).
+const TEAMFIGHT_HP = 100000;
+// Frames before the first cast (admission settles), between one member's
+// casts, between neighbours' cast starts, from cast to impact, and of a
+// cast's whole life (combat(): shot at 30, finished 50 later).
+const TEAMFIGHT_WARMUP = 60;
+const TEAMFIGHT_CAST_EVERY = 90;
+const TEAMFIGHT_STAGGER = 11;
+const TEAMFIGHT_SHOT = 30;
+const TEAMFIGHT_CAST_LIFE = 80;
+// Every this many casts lands a knockdown (impact type 4).
+const TEAMFIGHT_KNOCK_EVERY = 7;
+// A monster falls every this many frames; its corpse stays this long, and a
+// fresh one arrives this long after the fall.
+const TEAMFIGHT_DEATH_EVERY = 120;
+const TEAMFIGHT_CORPSE = 120;
+const TEAMFIGHT_RESPAWN = 150;
+// The equipment slots a weapon or shield takes (EntityEquipment.slot).
+const TEAMFIGHT_WEAPON_SLOTS = new Set( [ 6, 7 ] );
+// teamfight-away's camera: 400 units south of the local player, looking further
+// south, so every fighter stands behind it (culling census).
+const AWAY_EYE = { x: CENTER, y: 20, z: CENTER - 400, target: [ CENTER, 10, CENTER - 600 ] };
+const AWAY_PITCH = -0.2;
+
 /*
 ================
 standing
@@ -161,6 +195,137 @@ function combat( seed ) {
 	} );
 	session.despawn( 1200, prey );
 	return session.finish( 22 * FRAME_HZ );
+}
+
+/*
+================
+teamfight
+
+A heavy party fight: a full party of TEAMFIGHT_PARTY characters (the
+local player and its party members, Sun-geared, +12 sword and shield)
+fights TEAMFIGHT_MONSTERS monsters in front of it. Every party member
+casts its sword attack (skill 2) on a rotating monster every
+TEAMFIGHT_CAST_EVERY frames, staggered, so casts, impacts, knockdowns and
+their effects overlap all the time. A monster falls every
+TEAMFIGHT_DEATH_EVERY frames, its corpse despawns and a fresh one
+arrives in its place (model admission mid-fight, the live fight's
+stutters). The cast list is one gameplay field, so each frame's active
+casts are merged into one list (teamfightCasts).
+================
+*/
+function teamfight( seed, away = false ) {
+	const catalogs = loadCatalogs(), rng = seeded( seed );
+	const session = createSession( away ? "teamfight-away" : "teamfight", seed );
+	const end = TEAMFIGHT_SECONDS * FRAME_HZ, vitals = [];
+	let nextGid = FIRST_PEER_GID;
+	const spawnMonster = ( at, slot ) => {
+		const gid = nextGid++, codename = TEAMFIGHT_MONSTER_CODES[slot % TEAMFIGHT_MONSTER_CODES.length];
+		const x = CENTER - TEAMFIGHT_SPACING * (TEAMFIGHT_MONSTERS / 2) + slot * TEAMFIGHT_SPACING;
+		session.spawn( at, npcRow( catalogs, gid, codename, pose( x, CENTER + TEAMFIGHT_FRONT + TEAMFIGHT_GAP ) ) );
+		vitals.push( { gid, hp: TEAMFIGHT_HP, maxHp: TEAMFIGHT_HP, abnormal: 0 } );
+		session.event( at, { kind: "hp-seed", gid, hp: TEAMFIGHT_HP } );
+		return gid;
+	};
+	localStart( session, catalogs, rng );
+	// The local player is the party's first member; the rest stand beside it.
+	const party = [ LOCAL_GID ];
+	for ( let slot = 1; slot < TEAMFIGHT_PARTY; slot++ ) {
+		const gid = nextGid++, codename = TEAMFIGHT_BODIES[slot % TEAMFIGHT_BODIES.length];
+		const x = CENTER - TEAMFIGHT_SPACING * (TEAMFIGHT_PARTY / 2) + slot * TEAMFIGHT_SPACING;
+		session.spawn(
+			0,
+			playerRow( catalogs, gid, codename, pose( x, CENTER + TEAMFIGHT_FRONT, 0 ), {
+				equipment: teamfightGear( catalogs, rng, codename )
+			} )
+		);
+		party.push( gid );
+	}
+	const monsters = [];
+	for ( let slot = 0; slot < TEAMFIGHT_MONSTERS; slot++ ) monsters.push( spawnMonster( 0, slot ) );
+	// Which monster stands in each slot at a frame (falls replace them).
+	const falls = [];
+	for ( let at = TEAMFIGHT_DEATH_EVERY, n = 0; at + TEAMFIGHT_RESPAWN < end; at += TEAMFIGHT_DEATH_EVERY, n++ ) {
+		falls.push( { at, slot: n % TEAMFIGHT_MONSTERS } );
+	}
+	const occupants = monsters.map( gid => [ { from: 0, gid } ] );
+	for ( const fall of falls ) {
+		const gid = occupants[fall.slot].at( -1 ).gid;
+		session.state( fall.at, gid, { appearanceState: [ DEAD, 0, 0 ] } );
+		session.despawn( fall.at + TEAMFIGHT_CORPSE, gid );
+		occupants[fall.slot].push( { from: fall.at + TEAMFIGHT_RESPAWN, gid: spawnMonster( fall.at + TEAMFIGHT_RESPAWN, fall.slot ), fell: fall.at } );
+	}
+	const standing = ( slot, at ) => {
+		const rows = occupants[slot], row = rows.findLast( entry => entry.from <= at );
+		const next = rows[rows.indexOf( row ) + 1];
+		return next && next.fell <= at + TEAMFIGHT_CAST_LIFE ? null : row.gid;
+	};
+	const casts = [];
+	let token = 0;
+	for ( let at = TEAMFIGHT_WARMUP; at + TEAMFIGHT_CAST_LIFE < end; at++ ) {
+		for ( let member = 0; member < TEAMFIGHT_PARTY; member++ ) {
+			if ( (at + member * TEAMFIGHT_STAGGER) % TEAMFIGHT_CAST_EVERY ) continue;
+			const target = standing( (member + (at / TEAMFIGHT_CAST_EVERY | 0)) % TEAMFIGHT_MONSTERS, at );
+			if ( target === null ) continue;
+			const knock = ++token % TEAMFIGHT_KNOCK_EVERY === 0;
+			casts.push( { at, token, caster: party[member], target, impact: { type: knock ? 4 : 0, damage: 10, fatal: false } } );
+		}
+	}
+	teamfightCasts( session, casts, end );
+	session.gameplay( 1, { vitals: [ { gid: LOCAL_GID, hp: 1000, maxHp: 1000, abnormal: 0 }, ...vitals ] } );
+	if ( away ) session.view( 0, AWAY_EYE, AWAY_PITCH );
+	return session.finish( end );
+}
+
+/*
+================
+teamfightGear
+
+A degree 9 Sun armor set with the Sun sword and shield (+12): skill 2 is
+a sword attack, and every part carries its rare glow.
+================
+*/
+function teamfightGear( catalogs, rng, codename ) {
+	const armor = sunGearFor( catalogs, rng, codename ).filter( item => !TEAMFIGHT_WEAPON_SLOTS.has( item.slot ) );
+	const key = codename.includes( "_WOMAN_" ) ? "CH_W" : "CH_M";
+	const weapons = [ "ITEM_CH_SWORD_09_C_RARE", "ITEM_CH_SHIELD_09_C_RARE" ].map( code => wear( catalogs, code, key, 12 ) );
+	return [ ...armor, ...weapons.filter( item => item ) ];
+}
+
+/*
+================
+teamfightCasts
+
+Writes every frame's cast list: a cast is received at its frame, shot
+with its impact TEAMFIGHT_SHOT frames later (the result reference
+first, as combat.ts publishes it), and gone TEAMFIGHT_CAST_LIFE frames
+after it was received. Only frames where the list changes are written.
+================
+*/
+function teamfightCasts( session, casts, end ) {
+	const changes = new Set();
+	for ( const cast of casts ) {
+		changes.add( cast.at ).add( cast.at + TEAMFIGHT_SHOT ).add( cast.at + TEAMFIGHT_CAST_LIFE );
+		const key = `${cast.token}:${cast.target}:0`;
+		session.event( cast.at + TEAMFIGHT_SHOT, { kind: "hp-result", gid: cast.target, key, fatal: false } );
+	}
+	for ( const at of [ ...changes ].sort( ( a, b ) => a - b ) ) {
+		if ( at >= end ) break;
+		const active = casts.filter( cast => cast.at <= at && at < cast.at + TEAMFIGHT_CAST_LIFE ).map( cast => {
+			const received = {
+				token: cast.token,
+				caster: cast.caster,
+				target: cast.target,
+				skill: 2,
+				damage: cast.impact.damage,
+				fatal: false,
+				receivedAtMs: session.simulationMs( cast.at )
+			};
+			if ( at < cast.at + TEAMFIGHT_SHOT ) return received;
+			const impacts = [ { flags: 0, secondaryAmount: 0, ...cast.impact } ];
+			return { ...received, shotAtMs: session.simulationMs( cast.at + TEAMFIGHT_SHOT ), results: [ { target: cast.target, impacts } ] };
+		} );
+		session.gameplay( at, { casts: active } );
+	}
 }
 
 /*
@@ -678,6 +843,10 @@ export const SCENARIOS = {
 	standing,
 	walkers,
 	combat,
+	teamfight,
+	// The same fight with every fighter behind the camera: what it costs
+	// when nothing of it is drawn.
+	"teamfight-away": seed => teamfight( seed, true ),
 	"sit-stand": sitStand,
 	stall,
 	ride,
