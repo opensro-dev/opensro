@@ -157,6 +157,26 @@ func LoadNpcWorldRoster(textdataDir string) []NpcDef {
 	return appendArenaExchanger(roster, byCodename, lookups, maxStoreTabID, maxStoreGroupID)
 }
 
+/*
+================
+CharacterRefsByCodename
+
+Every characterdata kind by codename: the catalogue the quest journal
+resolves its NPC RefObjIDs against (SQuestInfo 0x40 names kinds,
+placed or not - a scene NPC like the Flame Master has a character row
+but no world placement). A codename two rows share is ambiguous and
+resolves to neither, the arena index's own rule.
+================
+*/
+func CharacterRefsByCodename(textdataDir string) map[string]uint32 {
+	byCodename := arenaRefsByCodename(loadNpcWorldRefs(textdataDir))
+	refs := make(map[string]uint32, len(byCodename))
+	for code, ref := range byCodename {
+		refs[code] = ref.refObjID
+	}
+	return refs
+}
+
 // loadNpcStoreGroupIndex projects the exact native lookup chain used by
 // client CGlobalDataManager_FindShopGroupByNpcRefId -> CIFNPCTalk_AppendStoreTabRows:
 //
