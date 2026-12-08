@@ -38,7 +38,7 @@ and clocks (keepShown).
 
 ===========================================================================
 */
-import type { ActorClocks, CharacterActor } from "@/engine/contracts/character";
+import type { ActorClock, ActorClocks, CharacterActor } from "@/engine/contracts/character";
 import type { EntityState } from "@/engine/contracts/world";
 import type { FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import type { PresentationView } from "@/engine/contracts/runtime";
@@ -81,6 +81,10 @@ interface WokenGameplay {
 	readonly attachedEffects?: readonly AttachedEffect[];
 }
 
+// The clock entry each bare shown actor republishes under (ownEntry),
+// built once per actor: a sleeper republishes one object every frame.
+const ownEntries = new WeakMap<CharacterActor, ActorClock>();
+
 /*
 ================
 viewMisses
@@ -102,7 +106,10 @@ function viewMisses( view: PresentationView, entity: EntityState, radius: number
 keepShown
 
 An off-view character publishes the actor and clocks it was last shown
-with; false when it was never shown (it is presented, to be culled).
+with; false when it was never shown (it is presented, to be culled). An
+actor shown without a clock entry republishes under its own clocks as
+the entry's base (ownEntry): the renderer trusts a republication only
+by its clock entry, never by identity (actor-snapshots.ts).
 ================
 */
 export function keepShown(
@@ -113,9 +120,29 @@ export function keepShown(
 	const actor = shown.displayed.get( gid );
 	if ( !actor ) return false;
 	frame.next.set( gid, actor );
-	const clock = shown.displayedClocks.get( actor );
-	if ( clock ) frame.clocks.set( actor, clock );
+	frame.clocks.set( actor, shown.displayedClocks.get( actor ) ?? ownEntry( actor ) );
 	return true;
+}
+
+/*
+================
+ownEntry
+
+A bare actor's clocks as an entry based on the actor itself.
+================
+*/
+function ownEntry( actor: CharacterActor ): ActorClock {
+	let entry = ownEntries.get( actor );
+	if ( entry ) return entry;
+	entry = {
+		base: actor,
+		time: actor.time,
+		clock: actor.clock,
+		layers: actor.layers,
+		modelAnimation: actor.modelAnimation
+	};
+	ownEntries.set( actor, entry );
+	return entry;
 }
 
 /*
