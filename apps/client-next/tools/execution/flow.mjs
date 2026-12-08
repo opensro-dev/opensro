@@ -24,16 +24,30 @@ import fs from "node:fs";
 import path from "node:path";
 import { root, ts } from "../project.mjs";
 import { loadFacts, pruneStore, readStored, writeStored } from "./facts.mjs";
+import { createSolver, FUNCTION_VALUE } from "./flow-solver.mjs";
 import { sharedWarmCacheRoot } from "../warm-cache.mjs";
 import { listFilesSync } from "../../../../scripts/lib/fsUtils.mjs";
 
 // The analysis tools whose text keys the graph: a change to any of them
 // can change the graph it computes.
-const ANALYSIS_TOOLS = [ "flow.mjs", "facts.mjs", "../project.mjs" ];
+const ANALYSIS_TOOLS = [ "flow.mjs", "flow-solver.mjs", "facts.mjs", "../project.mjs" ];
 // The graph store's byte budget. One graph is about 18 MB (2026-12-02), so
 // this keeps a dozen distinct graphs: every open worktree's, and a few
 // recent states of each.
 const MAX_GRAPH_STORE_BYTES = 256 * 1024 ** 2;
+// The store's folder in the shared warm cache.
+const GRAPH_STORE_DIR = "execution-flow";
+// The ownership manifest: the entry point and the workers.
+const OWNERSHIP_FILE = "src/engine/ownership.json";
+// The configuration the key hashes besides the tools and the sources.
+const KEY_FILES = [ "tsconfig.json", OWNERSHIP_FILE ];
+const SOURCE_DIR = "src";
+// Separates the key's fields, so no two inputs hash alike.
+const KEY_SEPARATOR = "\0";
+// The graph's format, which map.mjs and the tests read.
+const GRAPH_VERSION = 2;
+const ANALYSIS_NOTE =
+	"Conservative fixed-point function/object value flow; external APIs are declared boundaries, not JavaScript execution proofs.";
 
 /*
 ================
@@ -70,7 +84,21 @@ The one execution graph store every checkout shares.
 ================
 */
 function graphStore() {
-	return path.join( sharedWarmCacheRoot(), "execution-flow" );
+	return path.join( sharedWarmCacheRoot(), GRAPH_STORE_DIR );
+}
+
+/*
+================
+hashFile
+
+file's path from base and its bytes, into hash.
+================
+*/
+function hashFile( hash, base, file ) {
+	hash.update( path.relative( base, file ).replaceAll( "\\", "/" ) );
+	hash.update( KEY_SEPARATOR );
+	hash.update( fs.readFileSync( file ) );
+	hash.update( KEY_SEPARATOR );
 }
 
 /*
@@ -81,204 +109,176 @@ executionFlowKey
 function executionFlowKey( base ) {
 	const hash = createHash( "sha256" );
 	hash.update( ts.version );
-	const add = file => {
-		hash.update( path.relative( base, file ).replaceAll( "\\", "/" ) );
-		hash.update( "\0" );
-		hash.update( fs.readFileSync( file ) );
-		hash.update( "\0" );
-	};
-	for ( const file of [ "tsconfig.json", "src/engine/ownership.json" ] ) add( path.join( base, file ) );
-	for ( const file of ANALYSIS_TOOLS ) add( path.join( import.meta.dirname, file ) );
-	for ( const file of listFilesSync( path.join( base, "src" ) ) ) add( file );
+	for ( const file of KEY_FILES ) hashFile( hash, base, path.join( base, file ) );
+	for ( const file of ANALYSIS_TOOLS ) hashFile( hash, base, path.join( import.meta.dirname, file ) );
+	for ( const file of listFilesSync( path.join( base, SOURCE_DIR ) ) ) hashFile( hash, base, file );
 	return hash.digest( "hex" );
+}
+
+// ============================================================================
+
+/*
+================
+declareFile
+
+file's functions, object and Map allocations into program.
+================
+*/
+function declareFile( program, file ) {
+	for ( const fn of file.functions ) {
+		program.definitions.set( fn.id, { id: fn.id, file: file.file, name: fn.name, line: fn.line, async: fn.async } );
+		program.parameters.set( fn.id, fn.params );
+		program.functionByNode.set( fn.node, fn.id );
+	}
+	for ( const key of file.objects ) program.objects.add( key );
+	for ( const key of file.maps ) program.maps.add( key );
+}
+
+/*
+================
+linkCall
+
+Call c of file into program; a callee the checker resolved to a declared
+function holds that function from the start.
+================
+*/
+function linkCall( program, file, c ) {
+	program.calls.push( { ...c, file, targets: new Set() } );
+	for ( const declaration of c.declarations ) {
+		const target = program.functionByNode.get( declaration );
+		if ( target ) program.puts.push( [ c.expr, `${FUNCTION_VALUE}${target}` ] );
+	}
+}
+
+/*
+================
+linkFile
+
+file's initial values, constraints, property accesses and calls into
+program. Every file is declared first: a call names functions of any file.
+================
+*/
+function linkFile( program, file ) {
+	for ( const put of file.puts ) program.puts.push( put );
+	for ( const pair of file.edges ) program.constraints.push( pair );
+	for ( const p of file.properties ) program.properties.push( { ...p, file: file.file } );
+	for ( const c of file.calls ) linkCall( program, file.file, c );
+}
+
+/*
+================
+loadProgram
+
+The whole client's facts as one program for the solver.
+================
+*/
+function loadProgram( facts ) {
+	const program = {
+		definitions: new Map(),
+		parameters: new Map(),
+		functionByNode: new Map(),
+		objects: new Set(),
+		maps: new Set(),
+		puts: [],
+		constraints: [],
+		properties: [],
+		calls: []
+	};
+	for ( const file of facts ) declareFile( program, file );
+	for ( const file of facts ) linkFile( program, file );
+	return program;
+}
+
+// ============================================================================
+
+/*
+================
+functionsIn
+
+The declared functions slot key may hold, sorted: the output must not
+depend on the order the worklist happened to reach them in.
+================
+*/
+function functionsIn( solver, definitions, key ) {
+	const ids = [];
+	for ( const value of solver.valuesOf( key ) ) {
+		const id = value.startsWith( FUNCTION_VALUE ) ? value.slice( FUNCTION_VALUE.length ) : null;
+		if ( id && definitions.has( id ) ) ids.push( id );
+	}
+	return ids.sort();
+}
+
+/*
+================
+graphEvents
+
+Every function stored into a property: a callback a module keeps.
+================
+*/
+function graphEvents( program, solver ) {
+	const events = [];
+	for ( const p of program.properties ) {
+		if ( !p.write ) continue;
+		for ( const id of functionsIn( solver, program.definitions, p.value ) ) {
+			events.push( { file: p.file, event: p.name, target: id } );
+		}
+	}
+	return events;
+}
+
+/*
+================
+graphCall
+
+Call c as the graph lists it: its targets and the functions each argument
+may pass. A call with no target that is no declared external boundary is
+an issue.
+================
+*/
+function graphCall( program, solver, c, issues ) {
+	const targets = [ ...c.targets ].sort(), callbacks = [];
+	if ( !targets.length && !c.external ) issues.push( `${c.file}:${c.line}: unresolved execution ${c.text}` );
+	for ( let argument = 0; argument < c.args.length; argument++ ) {
+		for ( const target of functionsIn( solver, program.definitions, c.args[argument] ) ) {
+			callbacks.push( { argument, target } );
+		}
+	}
+	return {
+		file: c.file,
+		line: c.line,
+		caller: c.owner,
+		expression: c.expression,
+		targets,
+		external: c.external,
+		callbacks
+	};
 }
 
 /*
 ================
 computeExecutionFlow
 
-Inclusion-based value flow. Function values, returned objects, aliases and
-parent-issued callbacks propagate to a fixed point. This is conservative:
-branches are unioned, never assumed unreachable to make a gate pass.
-
-The checker's part, each file's facts, comes from facts.mjs (per
-file, cached by type closure); the fixed point runs here over all of them.
-The real client uses the shared store; a scratch tree extracts in process.
+The facts (facts.mjs: per file, cached by type closure; the real client
+uses the shared store, a scratch tree extracts in process) solved to a
+fixed point (flow-solver.mjs), then read out as the graph.
 ================
 */
 function computeExecutionFlow( base ) {
 	const facts = loadFacts( base, path.resolve( base ) === path.resolve( root ) );
-	const values = new Map(), constraints = [], properties = [], calls = [], definitions = new Map();
-	const objects = new Set(), maps = new Set(), parameters = new Map(), functionByNode = new Map();
-	const EMPTY = new Set();
-	const slot = key => {
-		if ( !values.has( key ) ) values.set( key, new Set() );
-		return key;
-	};
-	const put = ( key, value ) => values.get( slot( key ) ).add( value );
-	const propertyKey = ( objectKey, name ) => `P:${objectKey}#${name}`;
-	for ( const file of facts ) {
-		for ( const fn of file.functions ) {
-			definitions.set( fn.id, { id: fn.id, file: file.file, name: fn.name, line: fn.line, async: fn.async } );
-			parameters.set( fn.id, fn.params );
-			functionByNode.set( fn.node, fn.id );
-		}
-		for ( const key of file.objects ) objects.add( key );
-		for ( const key of file.maps ) maps.add( key );
-	}
-	for ( const file of facts ) {
-		for ( const [key, value] of file.puts ) put( key, value );
-		for ( const pair of file.edges ) constraints.push( pair );
-		for ( const p of file.properties ) properties.push( { ...p, file: file.file } );
-		for ( const c of file.calls ) {
-			const call = { ...c, file: file.file, targets: new Set() };
-			calls.push( call );
-			for ( const declaration of c.declarations ) {
-				const target = functionByNode.get( declaration );
-				if ( target ) put( c.expr, `F:${target}` );
-			}
-		}
-	}
-	// Worklist fixed point. Inclusion constraints, property reads and writes,
-	// Map get/set and call-target binding are monotone set unions, so
-	// propagating only keys whose values grew reaches the same least fixed point
-	// as re-merging every constraint each pass (which this replaced: it spent
-	// most of the analysis re-merging unchanged sets).
-	const successors = new Map(), queue = [], queued = new Set(), handled = new Map();
-	const index = ( table, key, row ) => {
-		const rows = table.get( key );
-		if ( rows ) rows.push( row );
-		else table.set( key, [ row ] );
-	};
-	const enqueue = key => {
-		if ( !queued.has( key ) ) {
-			queued.add( key );
-			queue.push( key );
-		}
-	};
-	const flow = ( from, to ) => {
-		slot( from );
-		slot( to );
-		let next = successors.get( from );
-		if ( !next ) {
-			next = new Set();
-			successors.set( from, next );
-		}
-		if ( next.has( to ) ) return;
-		next.add( to );
-		const source = values.get( from ), target = values.get( to );
-		let grew = false;
-		for ( const v of source ) {
-			if ( !target.has( v ) ) {
-				target.add( v );
-				grew = true;
-			}
-		}
-		if ( grew ) enqueue( to );
-	};
-	const reads = new Map(), mapCalls = new Map(), callees = new Map();
-	for ( const p of properties ) index( reads, p.object, p );
-	for ( const c of calls ) {
-		if ( c.receiver ) index( mapCalls, c.receiver, c );
-		index( callees, c.expr, c );
-	}
-	for ( const [from, to] of constraints ) flow( from, to );
-	for ( const [key, set] of values ) if ( set.size ) enqueue( key );
-	for ( let head = 0; head < queue.length; head++ ) {
-		const key = queue[head];
-		queued.delete( key );
-		const current = values.get( key );
-		for ( const to of successors.get( key ) ?? [] ) {
-			const target = values.get( to );
-			let grew = false;
-			for ( const v of current ) {
-				if ( !target.has( v ) ) {
-					target.add( v );
-					grew = true;
-				}
-			}
-			if ( grew ) enqueue( to );
-		}
-		let done = handled.get( key );
-		if ( !done ) {
-			done = new Set();
-			handled.set( key, done );
-		}
-		for ( const v of current ) {
-			if ( done.has( v ) ) continue;
-			done.add( v );
-			const object = v.startsWith( "O:" ) ? v.slice( 2 ) : null;
-			if ( object && objects.has( object ) ) {
-				for ( const p of reads.get( key ) ?? [] ) {
-					if ( p.write ) flow( p.value, propertyKey( object, p.name ) );
-					else flow( propertyKey( object, p.name ), p.value );
-				}
-			}
-			if ( object && maps.has( object ) ) {
-				for ( const c of mapCalls.get( key ) ?? [] ) {
-					if ( c.member === "set" && c.args[1] ) {
-						flow( c.args[1], propertyKey( object, "[[MapValues]]" ) );
-						flow( key, c.node );
-					}
-					if ( c.member === "get" ) flow( propertyKey( object, "[[MapValues]]" ), c.node );
-				}
-			}
-			const id = v.startsWith( "F:" ) ? v.slice( 2 ) : null;
-			if ( id && parameters.has( id ) ) {
-				const params = parameters.get( id );
-				for ( const c of callees.get( key ) ?? [] ) {
-					c.targets.add( id );
-					flow( `R:${id}`, c.node );
-					c.args.forEach( ( arg, i ) => {
-						if ( params[i] ) flow( arg, params[i] );
-					} );
-				}
-			}
-		}
-		if ( head > 4096 && head * 2 > queue.length ) {
-			queue.splice( 0, head + 1 );
-			head = -1;
-		}
-	}
-	// The function values a slot holds, sorted: the output must not depend on
-	// the order the worklist happened to reach them in.
-	const functionsIn = key =>
-		[ ...(values.get( key ) ?? EMPTY) ]
-			.filter( v => v.startsWith( "F:" ) && definitions.has( v.slice( 2 ) ) )
-			.map( v => v.slice( 2 ) )
-			.sort();
-	const issues = [], output = [], events = [];
-	for ( const p of properties ) {
-		if ( !p.write ) continue;
-		for ( const id of functionsIn( p.value ) ) events.push( { file: p.file, event: p.name, target: id } );
-	}
-	for ( const c of calls ) {
-		const targets = [ ...c.targets ].sort();
-		if ( !targets.length && !c.external ) issues.push( `${c.file}:${c.line}: unresolved execution ${c.text}` );
-		const callbacks = [];
-		c.args.forEach( ( arg, argument ) => {
-			for ( const target of functionsIn( arg ) ) callbacks.push( { argument, target } );
-		} );
-		output.push( {
-			file: c.file,
-			line: c.line,
-			caller: c.owner,
-			expression: c.expression,
-			targets,
-			external: c.external,
-			callbacks
-		} );
-	}
-	const ownership = JSON.parse( fs.readFileSync( path.join( base, "src/engine/ownership.json" ), "utf8" ) );
+	const program = loadProgram( facts ), solver = createSolver( program );
+	for ( const [key, value] of program.puts ) solver.put( key, value );
+	solver.solve( program.constraints );
+	const issues = [];
+	const calls = program.calls.map( c => graphCall( program, solver, c, issues ) );
+	const ownership = JSON.parse( fs.readFileSync( path.join( base, OWNERSHIP_FILE ), "utf8" ) );
 	return {
-		version: 2,
-		analysis:
-			"Conservative fixed-point function/object value flow; external APIs are declared boundaries, not JavaScript execution proofs.",
+		version: GRAPH_VERSION,
+		analysis: ANALYSIS_NOTE,
 		entry: ownership.bootstrap,
 		workers: Object.entries( ownership.workers ).map( ( [entry, parent] ) => ({ entry, parent }) ),
-		functions: [ ...definitions.values() ],
-		calls: output,
-		events,
+		functions: [ ...program.definitions.values() ],
+		calls,
+		events: graphEvents( program, solver ),
 		issues
 	};
 }
