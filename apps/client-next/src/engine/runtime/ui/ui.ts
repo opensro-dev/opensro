@@ -14935,7 +14935,7 @@ export function createUi( ports: UiPorts ) {
 				cautionVisible = hudView.cautionVisible;
 				hudView.boardSuppressed = boardSuppressed;
 				hudView.simulationTimeMs = next.simulationTimeMs ?? 0;
-				buffBoardHud.draw( drawFrame, hudView );
+				buffBoardHud.draw( drawFrame, hudView, experimental.state().saved.warlockDotIcons );
 				// The plate's owner: the flag war's mission timer, or (port-only,
 				// #3910, the Experimental row) the Battle Arena's match clock,
 				// which the later client arms on the same CIFTimerWnd (VSRO

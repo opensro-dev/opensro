@@ -45,6 +45,7 @@ export function buffBoard(
 		GameplayState,
 		| "localGid"
 		| "buffSlots"
+		| "attachedEffects"
 		| "cosWindows"
 		| "paramJobs"
 		| "countJobs"
@@ -63,7 +64,8 @@ export function buffBoard(
 	suppressed: ReadonlySet<number> = new Set(),
 	ownerPet?: PetTraining,
 	showPetTraining = true,
-	copy: ( key: string ) => string = key => key
+	copy: ( key: string ) => string = key => key,
+	showWarlockDotIcons = false
 ) {
 	const primary: Entry[] = [], secondary: Entry[] = [];
 	for ( const slot of game.buffSlots ?? [] ) {
@@ -301,6 +303,7 @@ export function buffBoard(
 			fraction: wantedRow.fraction
 		} );
 	}
+	if ( showWarlockDotIcons ) appendWarlockDotIcons( primary, game );
 	for ( const row of abnormalBuffIcons( game.vitals?.find( v => v.gid === game.localGid )?.abnormal ?? 0 ) ) {
 		const record = game.abnormalRecords?.find( item => item.bit === Number( row.id.slice( 9 ) ) );
 		secondary.push( {
@@ -318,6 +321,38 @@ export function buffBoard(
 		}) )
 	];
 }
+/*
+================
+appendWarlockDotIcons
+
+Port-only, custom: v1.150 77670B / 6E5E79 suppress the native board slot
+for lnks[3] == 0. Read the local caster's private B5ED relations, not
+public B419 recipients or abnormal masks. B6A0 retires each token. The
+source frame does not carry the DoT duration, so do not invent a gauge.
+================
+*/
+function appendWarlockDotIcons(
+	rows: Entry[],
+	game: Pick<GameplayState, "localGid" | "attachedEffects" | "skillCatalog" | "skillIndex">
+) {
+	// Published single-target and area link/pulse rows in v1.150 skilldata.
+	const warlockLinkedDot = /^SKILL_EU_WARLOCK_DOTA_(BURN|POISON|BLOODING|DISEASE)_[AB]_\d+$/;
+	for ( const effect of game.attachedEffects ?? [] ) {
+		if ( effect.gid !== game.localGid || !effect.subject || !effect.token ) continue;
+		const skill = skillMetadataById( game, effect.skill );
+		if ( !skill || !warlockLinkedDot.test( skill.name ) ) continue;
+		const path = iconPath( skill.icon );
+		if ( !path ) continue;
+		rows.push( {
+			id: "warlock-dot:" + effect.token,
+			path,
+			label: skill.name,
+			fraction: null,
+			helpSource: { kind: "effect", gid: effect.gid, skill: effect.skill, token: effect.token }
+		} );
+	}
+}
+
 /*
 ================
 Entry

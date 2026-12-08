@@ -217,7 +217,7 @@ export function createBuffBoardHud( deps: BuffBoardHudDeps ) {
 	draw
 	================
 	*/
-	function draw( drawFrame: UiAuthoredFrame, view: HudView ) {
+	function draw( drawFrame: UiAuthoredFrame, view: HudView, showWarlockDotIcons: boolean ) {
 		const { hudData, game, boardSuppressed, simulationTimeMs } = view;
 		if ( !hudData || !game || !hudData.root.GDR_MAGICSTATEBOARD ) return;
 		const origin = authoredRect( hudData.root.GDR_MAGICSTATEBOARD, 0, 0 );
@@ -225,7 +225,17 @@ export function createBuffBoardHud( deps: BuffBoardHudDeps ) {
 		const ownerPet = game.cosRecords?.some( pet => pet.gid === game.petTraining?.gid && pet.hp > 0 ) ?
 			game.petTraining :
 			undefined;
-		for ( const icon of buffBoard( game, simulationTimeMs, boardSuppressed, ownerPet, true, hudCopy ) ) {
+		for (
+			const icon of buffBoard(
+				game,
+				simulationTimeMs,
+				boardSuppressed,
+				ownerPet,
+				true,
+				hudCopy,
+				showWarlockDotIcons
+			)
+		) {
 			drawIcon( drawFrame, icon, origin );
 		}
 	}

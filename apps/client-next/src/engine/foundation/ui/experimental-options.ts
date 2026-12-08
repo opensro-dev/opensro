@@ -113,6 +113,8 @@ export interface ExperimentalOptions {
 	// Port-only, not native: the Actions window gains Auto Select (action 1005,
 	// select-nearest.ts). Native holds the code but no row or key reaches it.
 	readonly autoSelect: boolean;
+	// Port-only, custom: show the caster's outgoing Warlock DoTs in the buff board.
+	readonly warlockDotIcons: boolean;
 	// Port-only, not native: a device without BC is served re-encoded
 	// textures (texture-variants.ts) instead of decoding them to RGBA.
 	// Read when the asset worker starts, so it applies from the next load.
@@ -622,6 +624,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		chatItemLinks: record.chatItemLinks !== false,
 		shortNotices: record.shortNotices !== false,
 		autoSelect: enabled( "autoSelect" ),
+		warlockDotIcons: enabled( "warlockDotIcons" ),
 		homingProjectiles: enabled( "homingProjectiles" ),
 		smallestAmmoStack: enabled( "smallestAmmoStack" ),
 		predictedQueuedCast: enabled( "predictedQueuedCast" ),

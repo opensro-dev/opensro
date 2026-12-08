@@ -411,6 +411,14 @@ export const EXPERIMENTAL_TABS = [
 				title: "Combat",
 				rows: [
 					{
+						key: "warlockDotIcons",
+						id: "experimental-warlock-dot-icons",
+						label: "Warlock DoT icons",
+						origin: "custom",
+						description:
+							"Show your active Warlock damage-over-time effects in the buff bar, one icon per target and effect."
+					},
+					{
 						key: "autoSelect",
 						id: "experimental-auto-select",
 						label: "Auto Select",

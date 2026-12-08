@@ -91,6 +91,7 @@ export const OFF = Object.freeze( {
 	// On by default (owner 2026-10-15): the notice banner shows for 5 s.
 	shortNotices: true,
 	autoSelect: false,
+	warlockDotIcons: false,
 	// Off by default: straight projectiles keep their launch-captured endpoint (8D8580).
 	homingProjectiles: false,
 	// Off by default (#4527): the quiver reloads from the native lowest
