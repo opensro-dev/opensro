@@ -83,6 +83,11 @@ export function createActorSnapshots() {
 	// The gids one updateSlots validated as born (identity within the
 	// publication): scratch only, cleared per call and never returned.
 	const bornGids = new Set<number>();
+	// What the last ingest changed, by gid, in SLOT_* bits, and the gids
+	// it retired: the renderer's own dirty record (the slot bits are
+	// cleared at ingest, so consumers inside the frame read change here,
+	// never by comparing rows). Rebuilt by every update/updateSlots.
+	const ingestChanges = new Map<number, number>(), ingestFreed: number[] = [];
 	let copies = 0, clockCopies = 0;
 	// Snapshot admission owns model references. Pose/order updates cannot change
 	// residency; only first/last references advance its invalidation revision.
@@ -484,6 +489,8 @@ export function createActorSnapshots() {
 		================
 		*/
 		update( value: readonly CharacterActor[], entries?: ActorClocks ) {
+			ingestChanges.clear();
+			ingestFreed.length = 0;
 			seen = new Set();
 			// Validate the entire publication before changing any admitted snapshot.
 			// A clock copy is the row's last source object republished with
@@ -524,6 +531,7 @@ export function createActorSnapshots() {
 					if ( !validClock( row.time ) ) row.time = 0;
 					index.set( source.gid, row );
 					created++;
+					ingestChanges.set( source.gid, SLOT_BORN | SLOT_RECORD );
 					reference( source.model, 1 );
 				} else if ( row.model !== source.model ) {
 					reference( row.model, -1 );
@@ -536,9 +544,14 @@ export function createActorSnapshots() {
 					copyLayers( row, source, clock );
 					copyPose( row, source );
 					clockCopies++;
+					ingestChanges.set( source.gid, SLOT_CLOCK );
 				} else {
 					copy( row, source, clock );
 					copies++;
+					ingestChanges.set(
+						source.gid,
+						(ingestChanges.get( source.gid ) ?? 0) | SLOT_RECORD
+					);
 				}
 				// A moved copy's base stays the row's source: the next copy
 				// names the same base.
@@ -558,6 +571,7 @@ export function createActorSnapshots() {
 					index.delete( gid );
 					sources.delete( gid );
 					reportedHolds.delete( gid );
+					ingestFreed.push( gid );
 				}
 			}
 			return rows;
@@ -579,6 +593,8 @@ export function createActorSnapshots() {
 		*/
 		updateSlots( publication: CharacterSlots ) {
 			const { slots, dirty, freed, order } = publication;
+			ingestChanges.clear();
+			ingestFreed.length = 0;
 			bornGids.clear();
 			for ( let d = 0; d < dirty.length; d++ ) {
 				const at = dirty[d]!, slot = slots[at]!;
@@ -603,6 +619,7 @@ export function createActorSnapshots() {
 				index.delete( gid );
 				sources.delete( gid );
 				reportedHolds.delete( gid );
+				ingestFreed.push( gid );
 			}
 			// A clean lined slot's time still moves: it is the producer's
 			// own arithmetic (lineTime), one multiply-add per lined actor.
@@ -614,8 +631,12 @@ export function createActorSnapshots() {
 				const row = index.get( slot.gid );
 				if ( !row ) continue;
 				const time = lineTime( line, publication.seconds );
-				if ( validClock( time ) ) row.time = time;
-				else noteHeldTime( slot.actor, "time", "time", time, row.time );
+				if ( validClock( time ) ) {
+					if ( time !== row.time ) {
+						row.time = time;
+						ingestChanges.set( slot.gid, SLOT_CLOCK );
+					}
+				} else noteHeldTime( slot.actor, "time", "time", time, row.time );
 			}
 			for ( let d = 0; d < dirty.length; d++ ) {
 				const at = dirty[d]!, slot = slots[at]!, actor = slot.actor;
@@ -649,6 +670,7 @@ export function createActorSnapshots() {
 					slotGids[at] = slot.gid;
 					copy( row, actor, clock );
 					copies++;
+					ingestChanges.set( slot.gid, slot.changed );
 				} else if ( slot.changed & SLOT_RECORD ) {
 					const row = index.get( slot.gid )!;
 					if ( row.model !== actor.model ) {
@@ -657,12 +679,14 @@ export function createActorSnapshots() {
 					}
 					copy( row, actor, clock );
 					copies++;
+					ingestChanges.set( slot.gid, slot.changed );
 				} else if ( slot.changed & SLOT_CLOCK ) {
 					const row = index.get( slot.gid )!;
 					copyModelAnimation( row, clock );
 					copyTime( row, actor, clock );
 					copyLayers( row, actor, clock );
 					clockCopies++;
+					ingestChanges.set( slot.gid, slot.changed );
 				}
 				slot.changed = 0;
 			}
@@ -676,6 +700,19 @@ export function createActorSnapshots() {
 			rows.length = count;
 			return rows;
 		},
+		/*
+		================
+		frameChanges / frameFreed
+
+		The dirty record of the last ingest, read within the frame it was
+		made (the frame fence: the next ingest rebuilds both): SLOT_* bits
+		by gid for every row born, rewritten or clock-copied, and the gids
+		that left. Consumers act on change from here; rows are never
+		compared to learn it.
+		================
+		*/
+		frameChanges: (): ReadonlyMap<number, number> => ingestChanges,
+		frameFreed: (): readonly number[] => ingestFreed,
 		modelRevision: () => modelRevision,
 		// copies: actors copied in full; clockCopies: only their clocks.
 		stats: () => ({ created, heldTimes: heldSubstitutions, copies, clockCopies }),
@@ -703,6 +740,8 @@ export function createActorSnapshots() {
 			modelRevision++;
 			index.clear();
 			sources.clear();
+			ingestChanges.clear();
+			ingestFreed.length = 0;
 			slotGids.length = 0;
 			seen.clear();
 			reportedHolds.clear();

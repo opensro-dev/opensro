@@ -68,7 +68,12 @@ readonly fields), so a changed slot is a new fixture at its index.
  * @param {ActorClock} [clock]
  * @returns {CharacterSlot}
  */
-function slotFixture( gid, actorFields = {}, changed = SLOT_BORN, clock = undefined ) {
+function slotFixture(
+	gid,
+	actorFields = {},
+	changed = SLOT_BORN | SLOT_RECORD | SLOT_CLOCK,
+	clock = undefined
+) {
 	return { gid, actor: actor( gid, actorFields ), clock, changed };
 }
 
@@ -166,6 +171,41 @@ test("a born gid live at another index is an identity violation", () => {
 	);
 });
 
+test("the ingest records what changed and what left", () => {
+	const owner = createActorSnapshots();
+	/** @type {(CharacterSlot | undefined)[]} */
+	const slots = [ slotFixture( 1 ), slotFixture( 2 ) ];
+	owner.updateSlots( slotsPublication( slots, 1, [ 0, 1 ], [ 0, 1 ] ) );
+	assert.equal( owner.frameChanges().get( 1 ), SLOT_BORN | SLOT_RECORD | SLOT_CLOCK );
+	assert.deepEqual( owner.frameFreed(), [] );
+	// A clean frame records nothing.
+	owner.updateSlots( slotsPublication( slots, 2, [], [ 0, 1 ] ) );
+	assert.equal( owner.frameChanges().size, 0 );
+	// A clock bit records as a clock change, a leave as freed.
+	slots[1] = slotFixture( 2, {}, SLOT_CLOCK, {
+		time: 5,
+		clock: undefined,
+		layers: undefined,
+		modelAnimation: undefined
+	} );
+	owner.updateSlots( slotsPublication( slots, 3, [ 1 ], [ 0, 1 ] ) );
+	assert.equal( owner.frameChanges().get( 2 ), SLOT_CLOCK );
+	slots[0] = undefined;
+	owner.updateSlots( slotsPublication( slots, 4, [], [ 1 ], [ 0 ] ) );
+	assert.deepEqual( owner.frameFreed(), [ 1 ] );
+	assert.equal( owner.frameChanges().size, 0 );
+});
+
+test("the foreign path records changes in the same bits", () => {
+	const owner = createActorSnapshots();
+	owner.update( [ actor( 1 ) ] );
+	assert.equal( owner.frameChanges().get( 1 ), SLOT_BORN | SLOT_RECORD );
+	owner.update( [ actor( 1, { clip: "hit" } ) ] );
+	assert.equal( owner.frameChanges().get( 1 ), SLOT_RECORD );
+	owner.update( [] );
+	assert.deepEqual( owner.frameFreed(), [ 1 ] );
+});
+
 test("an invalid record changes no snapshot", () => {
 	const owner = createActorSnapshots();
 	const good = slotFixture( 1 );
@@ -179,5 +219,5 @@ test("an invalid record changes no snapshot", () => {
 	);
 	assert.equal( rowBefore.clip, "run", "validation precedes any apply" );
 	assert.equal( moved.changed, SLOT_RECORD, "an unconsumed bit stays set for the retry" );
-	assert.equal( bad.changed, SLOT_BORN );
+	assert.equal( bad.changed, SLOT_BORN | SLOT_RECORD | SLOT_CLOCK );
 });
