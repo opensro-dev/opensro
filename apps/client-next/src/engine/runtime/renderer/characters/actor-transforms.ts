@@ -82,8 +82,12 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 	// the replayed matrices (gpu-sockets.ts desc.world) never pass
 	// through here. Allocating a placement per actor per frame was a
 	// top heap line of every crowd window. A new frame's cache sweeps
-	// the matrices of gids its rows no longer hold.
+	// the matrices of gids its rows no longer hold. Only the prepare
+	// frame's own cache (beginFrame) is retained: a query's matrix
+	// (matrix, socket, label points) goes to a caller that may hold it,
+	// so it stays a fresh array.
 	const retained = new Map<number, Float32Array>();
+	let frameCache: Map<number, Float32Array> | null = null;
 	// placementInto's region-offset scratch: filled and read inside one
 	// call, so one pair of words serves every placement this owner writes.
 	const offsetWords: [number, number] = [ 0, 0 ];
@@ -93,12 +97,14 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 	================
 	retainedMatrix
 
-	gid's retained matrix, created on first use. The sweep runs on the
-	first call under a new frame cache; a gid a query's rows lack is
+	gid's retained matrix, created on first use, under the prepare
+	frame's cache; any other cache gets a fresh array. The sweep runs on
+	the first call under a new frame cache; a gid its rows lack is
 	dropped, which costs a later allocation, never a wrong word.
 	================
 	*/
 	function retainedMatrix( gid: number, rows: Rows, cache: Map<number, Float32Array> ): Float32Array {
+		if ( cache !== frameCache ) return new Float32Array( MATRIX_FLOATS );
 		if ( cache !== retainedCache ) {
 			retainedCache = cache;
 			for ( const held of retained.keys() ) if ( !rows.has( held ) ) retained.delete( held );
@@ -370,6 +376,17 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 
 	return {
 		transformFor,
+		/*
+		================
+		beginFrame
+
+		cache is the prepare frame's transform cache: the one whose
+		matrices are retained and rewritten frame to frame.
+		================
+		*/
+		beginFrame( cache: Map<number, Float32Array> ) {
+			frameCache = cache;
+		},
 		/*
 		================
 		bone

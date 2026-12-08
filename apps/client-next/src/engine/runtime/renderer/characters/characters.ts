@@ -231,6 +231,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		}
 		const { byGid, chains } = hierarchy.update( list );
 		const transforms = new Map<number, Float32Array>();
+		owners.transforms.beginFrame( transforms );
 		owners.sockets.begin( geometry, transforms );
 		scene.sync( byGid, transforms );
 		return {
