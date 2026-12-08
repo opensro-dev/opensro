@@ -17,6 +17,14 @@ touches the server; it now leaves a client-only decoder commit to this gate.
 The gate reads the diff and the pull request's body, so it runs from its own
 workflow, not from `pnpm check source`. The body is data: it is only parsed.
 
+A client-only change asks for nothing, as the audit's client_only_commit
+already rules: an open tab keeps running the live bundle, so a new client
+decoder never runs in it, and with no server .go file touched nothing the
+server sends has changed either. Asking for a declaration there stranded no
+tab and stopped about one merge in three (120 of the last 400 commits on
+main carried a client-only "Old-tab: safe" line, 2026-12-08); a server
+touch beside the client change still asks.
+
 ===========================================================================
 */
 
@@ -120,8 +128,28 @@ body, so a test needs no git and no pull request.
 export function evaluateOldTab( { patch, body } ) {
 	const { wire, visible } = oldTabFiles( patch );
 	const listed = wire.length + visible.length;
-	const ok = listed === 0 || OLD_TAB_SAFE.test( body ) || OLD_TAB_BUMP.test( body );
+	const ok = listed === 0 || clientOnly( wire, visible, patch ) || OLD_TAB_SAFE.test( body ) ||
+		OLD_TAB_BUMP.test( body );
 	return { wire, visible, ok };
+}
+
+/*
+================
+clientOnly
+
+The release audit's client_only_commit: every listed file is a client
+decoder and the patch touches no server .go file at all (even a comment or
+a test keeps it listed, as in the audit). An open tab never runs the new
+client, and the server sends what it sent.
+================
+*/
+function clientOnly( wire, visible, patch ) {
+	if ( visible.length || !wire.every( file => CLIENT_DECODER_ROOTS.some( root => file.startsWith( root ) ) ) ) {
+		return false;
+	}
+	return !patch.split( "\n" ).some( line =>
+		(line.startsWith( "+++ b/apps/server/" ) || line.startsWith( "--- a/apps/server/" )) && line.endsWith( ".go" )
+	);
 }
 
 /*
