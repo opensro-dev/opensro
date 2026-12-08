@@ -32,6 +32,10 @@ const EMPTY_DRAWS: readonly GeometryDraw[] = Object.freeze( [] );
 // many, the ones not shown this frame are forgotten.
 const MAX_GLOW_BIRTHS = 64;
 // Actor fields the HUD preview replaces; the rest decide what is drawn.
+// clock and pointLight are the world entity's: the preview runs its own
+// time, and a skill's light is a decoration of the world entity that never
+// reaches a portrait (portrait-source.ts). Compared, they redrew the HUD
+// portrait on a third of a fighter's frames (teamfight census 2026-12-08).
 const OVERRIDDEN_ROOT = new Set( [
 	"animationLod",
 	"modelAnimation",
@@ -41,6 +45,8 @@ const OVERRIDDEN_ROOT = new Set( [
 	"opacity",
 	"layers",
 	"time",
+	"clock",
+	"pointLight",
 	"loop",
 	"scale"
 ] );
@@ -295,6 +301,8 @@ export function createPortrait(
 				clip: (dollYaw === undefined ? undefined : value.actor.previewClip) ??
 					value.model.clips.find( c => c.name === "stand" )?.name ?? value.actor.clip,
 				time: dollYaw === undefined ? 0 : drawn,
+				clock: undefined,
+				pointLight: undefined,
 				loop: true,
 				scale: 1
 			};

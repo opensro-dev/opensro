@@ -63,7 +63,8 @@ function SkillMotionResolve_SetSuffix( set: string ): string {
 SkillMotionResolve_MergeStates
 
 Catalog publication overlays the resident body metadata without discarding
-states that only exist on the admitted GLB.
+states that only exist on the admitted GLB. Only the default set's last
+resort walks every state; a lookup reads SkillMotionResolve_State.
 ================
 */
 function SkillMotionResolve_MergeStates(
@@ -75,20 +76,33 @@ function SkillMotionResolve_MergeStates(
 
 /*
 ================
+SkillMotionResolve_State
+
+One state of the merged record without building it: the body's own key
+wins, as in the spread. Building the merge on every lookup cost a casting
+fighter's frame 26 KB (teamfight census 2026-12-08).
+================
+*/
+function SkillMotionResolve_State( input: SkillMotionResolveInput, key: string ): AnimationMetadata | undefined {
+	const body = input.bodyStates;
+	return body && Object.hasOwn( body, key ) ? body[key] : input.catalogStates?.[key];
+}
+
+/*
+================
 SkillMotionResolve_AdmitClip
 
 Return clip metadata when the admitted model exposes the named branch.
 ================
 */
 function SkillMotionResolve_AdmitClip(
-	clips: readonly string[],
-	metadata: Record<string, AnimationMetadata>,
+	input: SkillMotionResolveInput,
 	clip: string
 ): SkillMotionResolveResult | undefined {
-	if ( !clips.includes( clip ) ) {
+	if ( !input.clips.includes( clip ) ) {
 		return undefined;
 	}
-	const definition = metadata[clip];
+	const definition = SkillMotionResolve_State( input, clip );
 	if ( !definition ) {
 		return undefined;
 	}
@@ -107,14 +121,13 @@ function SkillMotionResolve_FindInSet(
 	set: string,
 	stateId: number
 ): SkillMotionResolveResult | undefined {
-	const metadata = SkillMotionResolve_MergeStates( input.bodyStates, input.catalogStates );
 	const nativeRole = `native:${set}:${stateId}`;
 	const banUrl = input.motionUrls?.get( nativeRole );
-	const published = metadata[nativeRole];
+	const published = SkillMotionResolve_State( input, nativeRole );
 	if ( published && banUrl ) {
 		return { clip: nativeRole, definition: published, banUrl };
 	}
-	const resident = SkillMotionResolve_AdmitClip( input.clips, metadata, nativeRole );
+	const resident = SkillMotionResolve_AdmitClip( input, nativeRole );
 	if ( resident ) {
 		return resident;
 	}
@@ -123,7 +136,7 @@ function SkillMotionResolve_FindInSet(
 	if ( stem ) {
 		const candidates = set === "default" ? [ stem, `${stem}-${suffix}` ] : [ `${stem}-${suffix}` ];
 		for ( const clip of candidates ) {
-			const match = SkillMotionResolve_AdmitClip( input.clips, metadata, clip );
+			const match = SkillMotionResolve_AdmitClip( input, clip );
 			if ( match ) {
 				return match;
 			}
@@ -132,9 +145,10 @@ function SkillMotionResolve_FindInSet(
 	if ( set !== "default" ) {
 		return undefined;
 	}
+	const metadata = SkillMotionResolve_MergeStates( input.bodyStates, input.catalogStates );
 	for ( const [clip, definition] of Object.entries( metadata ) ) {
 		if ( definition.stateId === stateId ) {
-			const match = SkillMotionResolve_AdmitClip( input.clips, metadata, clip );
+			const match = SkillMotionResolve_AdmitClip( input, clip );
 			if ( match ) {
 				return match;
 			}

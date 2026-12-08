@@ -14,7 +14,7 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
-const { pickTerrainCells, selectionDecalGeometry, terrainCellKey } = await import(
+const { createTerrainPickCache, pickTerrainCells, selectionDecalGeometry, terrainCellKey } = await import(
 	"../../src/engine/foundation/rendering/terrain-interaction.ts"
 );
 const { pickNavigationGround } = await import( "../../src/engine/foundation/navigation/ground-pick.ts" );
@@ -40,6 +40,18 @@ test("ground picks the nearest raw terrain or special-water surface and rejects 
 		"ordinary water does not contribute a ground plane"
 	);
 	assert.equal( pickTerrainCells( cells( cell( 20 ) ), { ...ray, start: [ -1, 100, 10 ] } ), null );
+});
+
+test("a published scene's copied cells reuse their pick triangles; changed heights build again", () => {
+	const cache = createTerrainPickCache(), key = terrainCellKey( 0, 0 );
+	assert.equal( pickTerrainCells( cells( cell( 20 ) ), ray, cache ), .4 );
+	const built = defined( cache.get( key ) ).pick;
+	// copyWorldScene republishes every range as a new object with copied heights.
+	assert.equal( pickTerrainCells( cells( cell( 20 ) ), ray, cache ), .4 );
+	assert.equal( defined( cache.get( key ) ).pick, built, "same heights and water: no rebuild" );
+	assert.equal( pickTerrainCells( cells( cell( 20, { type: 1, waveType: 1, height: 50 } ) ), ray, cache ), .25 );
+	assert.notEqual( defined( cache.get( key ) ).pick, built, "new heights or water build again" );
+	assert.equal( pickTerrainCells( cells( cell( 20 ) ), ray, cache ), .4 );
 });
 
 test("oblique ice clicks retain the visible terrain intersection instead of walking farther", () => {

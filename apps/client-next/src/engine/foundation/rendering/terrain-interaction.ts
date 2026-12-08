@@ -73,10 +73,26 @@ function tile( cells: TerrainCells, x: number, z: number ) {
 	], [ (x + 1) * 20, read( 1, 0 ), z * 20 ] ];
 	return (x & 1) === (z & 1) ? corners : [ corners[3]!, corners[0]!, corners[1]!, corners[2]! ];
 }
-// A cell's heights never change while it is resident: its bounds and pick
-// triangles are built once, not on every click and hover. The world renderer
-// owns one cache; a caller without one rebuilds per pick.
-export type TerrainPickCache = WeakMap<TerrainRange, { bounds: Float64Array; geometry: Geometry; }>;
+// A cell's bounds and pick triangles depend on its own heights and water
+// alone, so they are built once per cell, not on every pick. The cache is
+// keyed by the cell, not the range object: every published scene copies
+// its ranges (world-scene.ts copyWorldScene), and an identity key missed
+// on every skill press after one, rebuilding 512 triangles for each
+// resident cell (8.7 MB/s in the strong-tiger fight, 2026-12-08). An entry
+// holds the heights it was built from; a cell whose heights or water
+// changed builds again. The world renderer owns one cache; a caller
+// without one rebuilds per pick.
+export type TerrainPickCache = Map<number, TerrainPickEntry>;
+type TerrainPick = { bounds: Float64Array; geometry: Geometry; };
+type TerrainPickEntry = {
+	heights: Float64Array;
+	waterType: number;
+	waveType: number;
+	waterHeight: number;
+	pick: TerrainPick;
+};
+// Entries kept beyond the cells a pick reads, before the unread are dropped.
+const PICK_CACHE_SLACK = 64;
 
 /*
 ================
@@ -84,7 +100,36 @@ createTerrainPickCache
 ================
 */
 export function createTerrainPickCache(): TerrainPickCache {
-	return new WeakMap();
+	return new Map();
+}
+
+/*
+================
+sameCellSource
+
+Whether entry was built from cell's heights and water.
+================
+*/
+function sameCellSource( entry: TerrainPickEntry, cell: TerrainRange ): boolean {
+	const heights = cell.heights, kept = entry.heights;
+	if ( kept.length !== heights.length ) return false;
+	if ( entry.waterType !== (cell.water?.type ?? -1) || entry.waveType !== (cell.water?.waveType ?? -1) ) return false;
+	if ( !Object.is( entry.waterHeight, cell.water?.height ?? NaN ) ) return false;
+	for ( let i = 0; i < heights.length; i++ ) if ( !Object.is( kept[i], heights[i] ) ) return false;
+	return true;
+}
+
+/*
+================
+pruneTerrainPicks
+
+Drops the entries of cells the current map no longer holds, once the
+cache outgrows it: residency moves with the player.
+================
+*/
+function pruneTerrainPicks( cells: TerrainCells, cache: TerrainPickCache ) {
+	if ( cache.size <= cells.size + PICK_CACHE_SLACK ) return;
+	for ( const key of cache.keys() ) if ( !cells.has( key ) ) cache.delete( key );
 }
 
 /*
@@ -96,9 +141,28 @@ contributes two extra triangles; all paths then continue into the terrain
 loop at 88D93C. Land can lie ABOVE the plane. Min/max keep NaN propagation.
 ================
 */
-function cellPick( cells: TerrainCells, cell: TerrainRange, cache: TerrainPickCache ) {
-	let pick = cache.get( cell );
-	if ( pick ) return pick;
+function cellPick( cells: TerrainCells, cell: TerrainRange, cache: TerrainPickCache ): TerrainPick {
+	const key = terrainCellKey( cell.cell[0], cell.cell[1] ), entry = cache.get( key );
+	if ( entry && sameCellSource( entry, cell ) ) return entry.pick;
+	const pick = buildCellPick( cells, cell );
+	cache.set( key, {
+		heights: Float64Array.from( cell.heights ),
+		waterType: cell.water?.type ?? -1,
+		waveType: cell.water?.waveType ?? -1,
+		waterHeight: cell.water?.height ?? NaN,
+		pick
+	} );
+	return pick;
+}
+
+/*
+================
+buildCellPick
+
+The bounds and pick triangles of one cell, built from its heights.
+================
+*/
+function buildCellPick( cells: TerrainCells, cell: TerrainRange ): TerrainPick {
 	const [cx, cz] = cell.cell, special = cell.water?.type === 1 && cell.water.waveType !== 0;
 	let lo = special ? cell.water!.height : Infinity, hi = special ? cell.water!.height : -Infinity;
 	for ( let i = 0; i < cell.heights.length; i++ ) {
@@ -129,7 +193,7 @@ function cellPick( cells: TerrainCells, cell: TerrainRange, cache: TerrainPickCa
 	for ( let z = cz * 16; z < (cz + 1) * 16; z++ ) {
 		for ( let x = cx * 16; x < (cx + 1) * 16; x++ ) append( tile( cells, x, z )! );
 	}
-	pick = {
+	return {
 		bounds: Float64Array.of( cx * 320, lo, cz * 320, (cx + 1) * 320, hi, (cz + 1) * 320 ),
 		geometry: {
 			positions: new Float32Array( positions ),
@@ -137,8 +201,6 @@ function cellPick( cells: TerrainCells, cell: TerrainRange, cache: TerrainPickCa
 			transform: identity()
 		}
 	};
-	cache.set( cell, pick );
-	return pick;
 }
 
 /*
@@ -177,6 +239,7 @@ every cell, without building every cell's triangles on each pick.
 ================
 */
 export function pickTerrainCells( cells: TerrainCells, ray: PickRay, cache = createTerrainPickCache() ) {
+	pruneTerrainPicks( cells, cache );
 	const candidates: { entry: number; cell: TerrainRange; }[] = [];
 	for ( const cell of cells.values() ) {
 		const entry = boxEntry( ray, cellPick( cells, cell, cache ).bounds );
