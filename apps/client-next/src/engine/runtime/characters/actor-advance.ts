@@ -21,9 +21,10 @@ import { cosScale, monsterScale } from "@/engine/foundation/rendering/monster-sc
 import { jobWarScale } from "@/engine/foundation/gameplay/jobwar";
 import { characterHeadingYaw, radians } from "@/engine/foundation/math/angles";
 import type { EntityState } from "@/engine/contracts/world";
-import type { ActorClock, CharacterActor } from "@/engine/contracts/character";
+import type { ActorClock, CharacterActor, LayerClock } from "@/engine/contracts/character";
 import { carriedLod, carriedPose, carriedTint } from "./actor-values";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
+import { NO_CLOCK_END } from "@/engine/foundation/animation/gpu-pose-layers";
 import type {
 	ActorAppearance,
 	ActorFrame,
@@ -92,6 +93,12 @@ export function createActorAdvance( owner: ActorOwner ) {
 			undefined;
 		stamp.petResolve = (entity.petResolve?.untilMs ?? 0) > seconds * 1000;
 		stamp.modifierId = state.modifierId;
+		stamp.entity = entity;
+		stamp.clip = decision.clip;
+		stamp.looping = decision.looping;
+		stamp.armedIdle = decision.armedIdle;
+		stamp.seat = decision.seat;
+		stamp.authorityDead = decision.authorityDead;
 		return stamp;
 	}
 	/*
@@ -127,8 +134,27 @@ export function createActorAdvance( owner: ActorOwner ) {
 			layers: collapsed ? undefined : layers,
 			time: single?.clip === clip ? single.time : Math.max( 0, seconds - state.started ),
 			// A collapsed actor plays its one layer: that layer's line.
-			clock: collapsed ? single.clock : undefined
+			clock: collapsed ? single.clock : baseClock( decision, seconds )
 		};
+	}
+	/*
+	================
+	baseClock
+
+	The line a plain base clip follows: an actor with no layers and no
+	posture plays its clip from state.started at rate 1, the time frameClock
+	publishes. With the line the GPU skeleton pass samples it from the render
+	clock and the pose keeps its revision, so an idle monster or a standing
+	party member is not resampled and its batch not rebuilt every frame
+	(teamfight census 2026-12-08: 42 of 59 rows a frame were unclocked
+	single clips). Before its start the published time holds at zero, which
+	no line reproduces, so it has none.
+	================
+	*/
+	function baseClock( decision: MotionDecision, seconds: number ): LayerClock | undefined {
+		const { state, layers, posture } = decision;
+		if ( posture || layers.length > 0 || seconds < state.started ) return undefined;
+		return { at: seconds, time: seconds - state.started, rate: 1, weight: 1, weightRate: 0, end: NO_CLOCK_END };
 	}
 	/*
 	================
@@ -139,7 +165,7 @@ export function createActorAdvance( owner: ActorOwner ) {
 	first moved from, so a walker's every copy names one base.
 	================
 	*/
-	function movedRecord( kept: Omit<KeptRecord, "retained">, stamp: RecordStamp ) {
+	function movedRecord( kept: Omit<KeptRecord, "retained" | "frame">, stamp: RecordStamp ) {
 		const pose = { regionId: stamp.regionId, x: stamp.x, y: stamp.y, z: stamp.z, yaw: radians( stamp.yaw ) };
 		const actor: CharacterActor = Object.freeze( { ...kept.actor, pose } );
 		return { actor, stamp: { ...stamp }, base: kept.base ?? kept.actor };
@@ -160,7 +186,7 @@ export function createActorAdvance( owner: ActorOwner ) {
 			frame: ActorFrame,
 			pass: ActorPass,
 			kept?: KeptRecord
-		): Omit<KeptRecord, "retained"> | undefined {
+		): Omit<KeptRecord, "retained" | "frame"> | undefined {
 			const {
 				committedAuxiliary,
 				displayedDependencies,
@@ -286,11 +312,11 @@ export function createActorAdvance( owner: ActorOwner ) {
 			// appearance, the entity row (all three the same) and the stamp.
 			// A stamp that differs in the drawn pose alone publishes the kept
 			// actor moved, naming the actor it was moved from (movedRecord).
-			const stamp = decision.steady ? recordStamp( entity, resolved, decision, frame ) : undefined;
+			const stamp = recordStamp( entity, resolved, decision, frame );
 			const clock = frameClock( resolved, decision, dispatch, seconds );
 			const same = !owner.due.record( kept, stamp );
 			const moved = !same && owner.due.moved?.( kept, stamp ) === true;
-			let record: Omit<KeptRecord, "retained"> | undefined;
+			let record: Omit<KeptRecord, "retained" | "frame"> | undefined;
 			if ( kept && stamp && (same || moved) ) {
 				displayedDependencies.set( entity.gid, dependencies );
 				if ( auxiliaryCommit !== undefined ) committedAuxiliary.set( entity.gid, auxiliaryCommit );

@@ -551,6 +551,16 @@ export interface RecordStamp {
 	readonly height: number | undefined;
 	readonly petResolve: boolean;
 	readonly modifierId: number;
+	// The decision's terms the record reads, and the entity row it reads
+	// (compared but for its pose sample): a steady decision's motion stamp
+	// already held them, an unsteady one's record compares them here, so a
+	// fighter whose decide re-ran to the same answer keeps its actor.
+	readonly entity: EntityState;
+	readonly clip: string;
+	readonly looping: boolean;
+	readonly armedIdle: string;
+	readonly seat: number | undefined;
+	readonly authorityDead: boolean;
 }
 
 /*
@@ -572,6 +582,9 @@ export interface KeptRecord {
 	// Written once, by actor-motion present after advance has published:
 	// the record is that frame's own object, so it is not copied to add it.
 	retained: MotionRetained | undefined;
+	// The presentation frame it was published in (actor-motion's count): a
+	// record is offered again only on the next frame.
+	frame: number;
 }
 
 /*

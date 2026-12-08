@@ -1069,9 +1069,13 @@ export function createActorMotion( owner: ActorOwner ) {
 			const retain = !reused && decision.steady ?
 				taken ?? { ...motionStamp( entity, resolved, frame ) } :
 				undefined;
-			// The actor the retained decision published last frame, when this
-			// frame reuses that decision: advance may publish it again.
-			const kept = reused && decision.state.record?.retained === previous ? decision.state.record : undefined;
+			// The actor published last frame: advance publishes it again when
+			// its record stamp holds, whether or not the decision was reused.
+			// A fighter's decide re-runs every frame (casts, reactions) yet
+			// changes its answer about once in 35 frames (teamfight census
+			// 2026-12-08); its clocks travel in the frame's table.
+			const lastRecord = decision.state.record;
+			const kept = lastRecord?.frame === frameIndex - 1 ? lastRecord : undefined;
 			const record = actorAdvance.advance( entity, resolved, decision, frame, pass, kept );
 			// Retained only once advance has published: a throw leaves the
 			// last retained frame behind, and the next frame decides.
@@ -1079,8 +1083,11 @@ export function createActorMotion( owner: ActorOwner ) {
 			else decision.state.motion = retain && { decision, stamp: retain, frame: frameIndex };
 			// The record advance returned is this frame's own: it takes the
 			// decision it was published under in place, not as a copy.
-			const motion = decision.state.motion, own = record && motion ? record as KeptRecord : undefined;
-			if ( own ) own.retained = motion!;
+			const own = record as KeptRecord | undefined;
+			if ( own ) {
+				own.retained = decision.state.motion;
+				own.frame = frameIndex;
+			}
 			decision.state.record = own;
 		}
 	};

@@ -36,7 +36,7 @@ import { glowEnabled, rowGlow, type CharacterModifiers } from "./character-modif
 import type { CharacterModels } from "./character-models";
 import type { CharacterPoses } from "./character-poses";
 import type { CharacterRibbons } from "./character-ribbons";
-import { batchPoseKey, stableSlots, type CharacterRows } from "./character-rows";
+import { batchPoseKey, rowSample, stableSlots, type CharacterRows } from "./character-rows";
 import { BODY_VOLUME_SCALE, gpuCullable } from "./character-culling";
 import type { ActorAnimation, ActorInstances, ActorScene } from "./actor-scene";
 import { ACTOR_VISIBLE_DRAWN, NO_ACTOR_SLOT } from "@/engine/foundation/rendering/actor-scene-layout";
@@ -99,6 +99,9 @@ export function createCharacterDraws( ports: DrawPorts ) {
 	// One row's render instance and skeletal sample, refilled per row.
 	const rowInstances: ActorInstances = { row: 0, rows: 0, draws: 0, visibility: ACTOR_VISIBLE_DRAWN };
 	const rowAnimation: ActorAnimation = { owner: null, revision: 0, sampled: false, lod: 0, time: 0 };
+	// A row's skeletal pose revision this frame (rowSample), undefined
+	// when it holds no pose.
+	const revisionOf = ( gid: number ): number | undefined => poses.current( gid )?.pose?.revision();
 	// One actor's inputs to its particle streams, refilled per actor.
 	const particleRow = createParticleRow();
 	let boneUploadBytes = 0;
@@ -698,8 +701,8 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		orderRows( frame, id, rows );
 		const group = groupFrame( frame, id, rows ), batch = group.batch;
 		prepared.push( group );
-		const poseKey = batchPoseKey( frame, group );
-		for ( let i = 0; i < rows.length; i++ ) batch.times[i] = rows[i]!.time;
+		const poseKey = batchPoseKey( frame, group, revisionOf );
+		for ( let i = 0; i < rows.length; i++ ) batch.times[i] = rowSample( group, rows[i]!, revisionOf );
 		publishRows( group );
 		if ( poseKey !== undefined && batch.poseKey === poseKey ) {
 			for ( let p = 0; p < batch.draws.length; p++ ) {

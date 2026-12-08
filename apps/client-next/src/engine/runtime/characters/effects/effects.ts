@@ -97,7 +97,7 @@ import type { EffectCatalog, EffectStage, EffectVisual, EffectTrigger } from "@/
 import { importedModelBasis, nativeRootOffset } from "@/engine/foundation/rendering/world-math";
 import { SPINE_AIM_BONE } from "@/engine/foundation/animation/spine-aim";
 import { createSpineAims } from "./spine-aims";
-import type { GameplayState, Pose, VitalState } from "@/engine/contracts/gameplay";
+import type { CastState, GameplayState, Pose, VitalState } from "@/engine/contracts/gameplay";
 import type { EntityState } from "@/engine/contracts/world";
 import { characterHeadingYaw, nativeHeadingYaw, radians, type Radians } from "@/engine/foundation/math/angles";
 import { hawkInitial, hawkEvent, hawkAnimation, stepHawk, type HawkState } from "@/engine/foundation/animation/hawk";
@@ -388,6 +388,16 @@ export function createCharacterEffects(
 	status = createStatusOwner()
 ) {
 	const hitLights = createHitLights();
+	// step's per-frame indexes, refilled at the top of each step instead of
+	// built anew: a teamfight rebuilt five of them over every entity each
+	// frame (owner fight trace 2026-12-08: effects.step 0.51 ms/f, its Map
+	// and Set churn a share of the 16 MB/s the heap timeline shows). Each is
+	// read only inside the step that filled it.
+	const castStates = new Map<number, CastState>();
+	const byGid = new Map<number, EntityState>();
+	const liveTokens = new Set<number>();
+	const presentation = new Map<number, CharacterActor>();
+	const vitalsByGid = new Map<number, VitalState>();
 	let namedCatalog: EffectCatalog | null = null;
 	const external = new Map<
 		number,
@@ -1420,8 +1430,10 @@ export function createCharacterEffects(
 						adoptCast( cast.predictedToken, cast );
 					}
 				}
-				const castStates = new Map( gameplay?.casts.map( cast => [ cast.token, cast ] ) ?? [] );
-				const current = new Set( castStates.keys() );
+				castStates.clear();
+				for ( const cast of gameplay?.casts ?? [] ) castStates.set( cast.token, cast );
+				// The current casts: castStates' keys.
+				const current = castStates;
 				// A server correction of the local mover carries the world-placed
 				// visuals of its predicted casts with it (correction-carry.ts): the
 				// press placed them where the walk had run ahead. A cast the server
@@ -1440,10 +1452,11 @@ export function createCharacterEffects(
 						} );
 					}
 				}
-				const byGid = new Map( entities.map( entity => [ entity.gid, entity ] ) );
+				byGid.clear();
+				for ( const entity of entities ) byGid.set( entity.gid, entity );
 				// Port-only (#3921): the remembered casters and hit marks
 				// forget visuals that have ended, whatever the step.
-				const liveTokens = new Set<number>();
+				liveTokens.clear();
 				for ( const visual of active.values() ) {
 					if ( visual.token !== undefined ) liveTokens.add( visual.token );
 				}
@@ -1560,8 +1573,9 @@ export function createCharacterEffects(
 					} );
 				}
 				hitLights.step( now, byGid );
-				const wantedPersistent = new Set<string>(),
-					presentation = new Map( presented.map( actor => [ actor.gid, actor ] ) );
+				const wantedPersistent = new Set<string>();
+				presentation.clear();
+				for ( const actor of presented ) presentation.set( actor.gid, actor );
 				/*
 				================
 				stageAnchor
@@ -1653,7 +1667,7 @@ export function createCharacterEffects(
 				// keeps find()'s first row per gid; the revisions map mutates in
 				// place - its only reader iterates the stored row inside this
 				// same step, so the per-entity copy bought nothing.
-				const vitalsByGid = new Map<number, VitalState>();
+				vitalsByGid.clear();
 				for ( const row of gameplay?.vitals ?? [] ) {
 					if ( !vitalsByGid.has( row.gid ) ) vitalsByGid.set( row.gid, row );
 				}

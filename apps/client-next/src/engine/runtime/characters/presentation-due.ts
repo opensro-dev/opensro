@@ -37,7 +37,9 @@ function sameUnplacedRecord( a: RecordStamp, b: RecordStamp ): boolean {
 	return a.resolved === b.resolved && a.manifest === b.manifest && a.localGid === b.localGid &&
 		a.shadowSize === b.shadowSize && a.bloodEffects === b.bloodEffects && a.appearance === b.appearance &&
 		a.fraction === b.fraction && a.crowded === b.crowded && a.optional === b.optional &&
-		a.height === b.height && a.petResolve === b.petResolve && a.modifierId === b.modifierId;
+		a.height === b.height && a.petResolve === b.petResolve && a.modifierId === b.modifierId &&
+		a.clip === b.clip && a.looping === b.looping && a.armedIdle === b.armedIdle && a.seat === b.seat &&
+		a.authorityDead === b.authorityDead && sameFieldsExcept( a.entity, b.entity, ENTITY_POSE_FIELDS );
 }
 
 /*
