@@ -168,7 +168,25 @@ export function createBatchPlan( ports: PlanPorts ) {
 	// complete variant each frame, but retain the long assembly prefix and
 	// its string hash. Weak ownership retires keys with snapshots,
 	// including temporary effect rows.
-	const batchKeys = new WeakMap<CharacterActor, { model: string; variant: string; key: string; }>();
+	// An actor's batch key under the inputs it was built from (batchKey):
+	// the plan covers every plan-side term (a plan's flags are build-time
+	// constants, character-render-plan.ts; the model is stamped apart,
+	// as two names could share a plan), the rest are the actor-side reads
+	// variantOf and modifierTerm make. While they stand, the key stands
+	// and no variant string is built to learn it.
+	const batchKeys = new WeakMap<CharacterActor, {
+		plan: Plan;
+		model: string;
+		gid: number;
+		deferred: boolean;
+		tint: boolean;
+		light: boolean;
+		opacity: number;
+		lod: number;
+		revision: number;
+		clocked: boolean;
+		key: string;
+	}>();
 	// deferredActors: visible actors the render budget kept from drawing;
 	// deferredBodies: those of them without emission.
 	let renderBytes = 0, deferredActors = 0, deferredBodies = 0, visibleActors = 0;
@@ -299,22 +317,44 @@ export function createBatchPlan( ports: PlanPorts ) {
 	================
 	*/
 	function batchKey( frame: PrepareFrame, actor: CharacterActor, plan: Plan ): string {
-		// The plain batch (the crowd's common case) joins the model as it
-		// is: no cloth, deferral, fade, tint, light, glow or modifier, so
-		// no variant string is built to discover it is empty.
+		const opacity = frame.opacity( actor ),
+			clocked = models.materialsClocked() && !!materialClocks.get( actor ),
+			cachedKey = batchKeys.get( actor );
 		if (
-			!plan.cloth && !plan.equipmentGlow && !actor.deferredParticle && !actor.materialTint &&
-			!actor.pointLight && frame.opacity( actor ) === 1 &&
-			!(models.materialsClocked() && materialClocks.get( actor ))
-		) return actor.model;
-		const variant = variantOf( frame, actor, plan );
-		if ( !variant ) return actor.model;
-		let cachedKey = batchKeys.get( actor );
-		if ( !cachedKey || cachedKey.model !== actor.model || cachedKey.variant !== variant ) {
-			cachedKey = { model: actor.model, variant, key: actor.model + variant };
-			batchKeys.set( actor, cachedKey );
+			cachedKey && cachedKey.plan === plan && cachedKey.model === actor.model &&
+			cachedKey.gid === actor.gid &&
+			cachedKey.deferred === !!actor.deferredParticle &&
+			cachedKey.tint === !!actor.materialTint &&
+			cachedKey.light === !!actor.pointLight &&
+			cachedKey.opacity === opacity &&
+			cachedKey.lod === (actor.animationLod?.fraction ?? 0) &&
+			cachedKey.revision === (actor.modelAnimation?.revision ?? 0) &&
+			cachedKey.clocked === clocked
+		) return cachedKey.key;
+		// The plain batch (the crowd's common case) joins the model as it
+		// is: no cloth, deferral, fade, tint, light, glow or modifier.
+		let key = actor.model;
+		if (
+			plan.cloth || plan.equipmentGlow || actor.deferredParticle || actor.materialTint ||
+			actor.pointLight || opacity !== 1 || clocked
+		) {
+			const variant = variantOf( frame, actor, plan );
+			if ( variant ) key = actor.model + variant;
 		}
-		return cachedKey.key;
+		batchKeys.set( actor, {
+			plan,
+			model: actor.model,
+			gid: actor.gid,
+			deferred: !!actor.deferredParticle,
+			tint: !!actor.materialTint,
+			light: !!actor.pointLight,
+			opacity,
+			lod: actor.animationLod?.fraction ?? 0,
+			revision: actor.modelAnimation?.revision ?? 0,
+			clocked,
+			key
+		} );
+		return key;
 	}
 
 	/*
