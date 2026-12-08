@@ -126,6 +126,11 @@ function idleEligible( frame: PrepareFrame, batch: CharacterBatch ) {
 /*
 ================
 newPlan
+
+The one frame plan, retained and emptied per plan: its collections are
+read only inside the prepare that planned them (characters.prepare runs
+retireUnplanned, countPlan and the group draws before anything plans
+again), so a fresh set of them per frame was garbage, not state.
 ================
 */
 function newPlan(): FramePlan {
@@ -138,6 +143,21 @@ function newPlan(): FramePlan {
 		rows: new Map(),
 		simulated: []
 	};
+}
+
+/*
+================
+clearPlan
+================
+*/
+function clearPlan( plan: FramePlan ) {
+	plan.needed.clear();
+	plan.particleNeeded.clear();
+	plan.emitters.clear();
+	plan.refused.clear();
+	plan.keys.clear();
+	plan.rows.clear();
+	plan.simulated.length = 0;
 }
 
 /*
@@ -164,6 +184,7 @@ createBatchPlan
 */
 export function createBatchPlan( ports: PlanPorts ) {
 	const { models, batches, poses, emitters, frameActors, materialClocks, hooks } = ports;
+	const framePlan = newPlan();
 	// Snapshots retain identity while their fields change. Recheck the
 	// complete variant each frame, but retain the long assembly prefix and
 	// its string hash. Weak ownership retires keys with snapshots,
@@ -676,7 +697,8 @@ export function createBatchPlan( ports: PlanPorts ) {
 		================
 		*/
 		plan( frame: PrepareFrame, bodies: readonly CharacterActor[] ) {
-			const plan = newPlan();
+			const plan = framePlan;
+			clearPlan( plan );
 			chargeGen++;
 			if ( chargedMeshes.size > CHARGED_PRUNE_SIZE ) {
 				// Resolutions taken before this prune may point at entries
