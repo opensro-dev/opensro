@@ -62,6 +62,10 @@ export type ModelResource = {
 	bytes: number;
 	radius: number;
 	dependencies?: readonly string[];
+	// The dependency closure is currently held on this resource's behalf:
+	// its hold count crossed zero while it was resident, or it entered
+	// residency already held (character-models holdModel).
+	closureHeld?: boolean;
 };
 
 /*
