@@ -367,6 +367,26 @@ const TRADE_IMBUE_TOKEN = -3;
 
 /*
 ================
+pruneUnstamped
+
+Deletes every key of index the current step did not stamp. A per-step
+index keeps its table across steps this way: clear() hands V8 a fresh
+minimal table that a fight's 60-odd fighters regrow every frame, and a
+new map per step allocates its table every frame too. A steady key set
+deletes nothing and allocates nothing.
+================
+*/
+function pruneUnstamped<K, V>( index: Map<K, V>, stamps: Map<K, number>, stamp: number ) {
+	if ( index.size === 0 ) return;
+	for ( const [key, at] of stamps ) {
+		if ( at === stamp ) continue;
+		stamps.delete( key );
+		index.delete( key );
+	}
+}
+
+/*
+================
 createCharacterEffects
 Creates the effect owner. The caller supplies the asset owner, sound
 sink, presentation randomness and item reference lookup.
@@ -398,6 +418,12 @@ export function createCharacterEffects(
 	const liveTokens = new Set<number>();
 	const presentation = new Map<number, CharacterActor>();
 	const vitalsByGid = new Map<number, VitalState>();
+	// The step that last set each key of byGid, presentation and
+	// vitalsByGid (pruneUnstamped), and the current step's stamp.
+	const byGidStamps = new Map<number, number>(),
+		presentationStamps = new Map<number, number>(),
+		vitalStamps = new Map<number, number>();
+	let indexStamp = 0;
 	let namedCatalog: EffectCatalog | null = null;
 	const external = new Map<
 		number,
@@ -1452,8 +1478,12 @@ export function createCharacterEffects(
 						} );
 					}
 				}
-				byGid.clear();
-				for ( const entity of entities ) byGid.set( entity.gid, entity );
+				indexStamp++;
+				for ( const entity of entities ) {
+					byGid.set( entity.gid, entity );
+					byGidStamps.set( entity.gid, indexStamp );
+				}
+				pruneUnstamped( byGid, byGidStamps, indexStamp );
 				// Port-only (#3921): the remembered casters and hit marks
 				// forget visuals that have ended, whatever the step.
 				liveTokens.clear();
@@ -1574,8 +1604,11 @@ export function createCharacterEffects(
 				}
 				hitLights.step( now, byGid );
 				const wantedPersistent = new Set<string>();
-				presentation.clear();
-				for ( const actor of presented ) presentation.set( actor.gid, actor );
+				for ( const actor of presented ) {
+					presentation.set( actor.gid, actor );
+					presentationStamps.set( actor.gid, indexStamp );
+				}
+				pruneUnstamped( presentation, presentationStamps, indexStamp );
 				/*
 				================
 				stageAnchor
@@ -1667,10 +1700,12 @@ export function createCharacterEffects(
 				// keeps find()'s first row per gid; the revisions map mutates in
 				// place - its only reader iterates the stored row inside this
 				// same step, so the per-entity copy bought nothing.
-				vitalsByGid.clear();
 				for ( const row of gameplay?.vitals ?? [] ) {
-					if ( !vitalsByGid.has( row.gid ) ) vitalsByGid.set( row.gid, row );
+					if ( vitalStamps.get( row.gid ) === indexStamp ) continue;
+					vitalsByGid.set( row.gid, row );
+					vitalStamps.set( row.gid, indexStamp );
 				}
+				pruneUnstamped( vitalsByGid, vitalStamps, indexStamp );
 				for ( const entity of entities ) {
 					const mask = vitalsByGid.get( entity.gid )?.abnormal ?? 0;
 					const prior = statuses.get( entity.gid );
@@ -1678,7 +1713,8 @@ export function createCharacterEffects(
 					const revisions = prior?.revisions ?? new Map<string, number>();
 					for ( const name of view.names ) if ( !revisions.has( name ) ) revisions.set( name, clock );
 					for ( const name of revisions.keys() ) if ( !view.names.includes( name ) ) revisions.delete( name );
-					statuses.set( entity.gid, { view, revisions } );
+					if ( prior ) prior.view = view;
+					else statuses.set( entity.gid, { view, revisions } );
 					// 85C590 skips every material call while +0x2B6 is 1 (berserk):
 					// a status view cached from before berserk must not repaint or
 					// clear the hwan material register either.
