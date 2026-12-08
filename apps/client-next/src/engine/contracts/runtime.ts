@@ -145,6 +145,9 @@ A read-only snapshot of runtime failures and bounded resource statistics.
 ================
 */
 export interface RuntimeDiagnostics {
+	// Each released draw records its stack, so a stale-draw report names
+	// the owner that released it (renderer/frame/stale-draws.ts).
+	readonly drawReleaseStacks?: boolean;
 	readonly gpuAnimation?: boolean;
 	readonly gpuTiming?: boolean;
 	readonly hoverPicking?: boolean;

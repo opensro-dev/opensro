@@ -419,9 +419,10 @@ function triangle() {
 geometryOwner
 
 Geometry resources over the strict device, with three uploaded draws.
+releaseStacks is the drawReleaseStacks probe (off on a player's page).
 ================
 */
-function geometryOwner( gpu, retire ) {
+function geometryOwner( gpu, retire, releaseStacks = false ) {
 	const resources = createGeometryResources(
 		gpu.device,
 		() => gpu.device,
@@ -447,7 +448,11 @@ function geometryOwner( gpu, retire ) {
 		undefined,
 		"bgra8unorm",
 		undefined,
-		retire
+		retire,
+		undefined,
+		undefined,
+		true,
+		releaseStacks
 	);
 	const commands = resources.commands;
 	return {
@@ -479,7 +484,8 @@ test("a draw an owner still lists after its release frame never reaches a later 
 		retirement = createRetirement(),
 		{ commands, draws } = geometryOwner(
 			gpu,
-			retirement.retire
+			retirement.retire,
+			true
 		);
 	// Frame 1 releases the draw; its storage is destroyed when the frame closes.
 	retirement.open();
@@ -505,6 +511,28 @@ test("a draw an owner still lists after its release frame never reaches a later 
 	guard.live( "characters", draws );
 	assert.equal( reports.length, 1 );
 	assert.equal( guard.live( "characters", [ draws[0] ] )[0], draws[0], "a clean list passes through unchanged" );
+});
+
+test("without the release-stack probe a release records its time only, and a stale list is still dropped", () => {
+	const gpu = createStrictGpu(),
+		retirement = createRetirement(),
+		{ commands, draws } = geometryOwner(
+			gpu,
+			retirement.retire
+		);
+	const before = performance.now();
+	retirement.open();
+	commands.release( draws[1] );
+	retirement.close();
+	const release = commands.releasedDraw( draws[1] );
+	assert.equal( release.stack, "", "no stack is captured on a player's page" );
+	assert.ok( release.atMs >= before && release.atMs <= performance.now() );
+	assert.equal( commands.releasedDraw( draws[0] ), undefined, "a live draw has no release record" );
+	const reports = [], guard = createStaleDrawGuard( draw => commands.releasedDraw( draw ), r => reports.push( r ) );
+	assert.deepEqual( guard.live( "characters", draws ), [ draws[0], draws[2] ] );
+	assert.equal( reports.length, 1 );
+	assert.equal( reports[0].index, 1 );
+	assert.equal( reports[0].releaseStack, "" );
 });
 
 test("a draw released or regrown after it is recorded outlives that frame's submit", () => {
