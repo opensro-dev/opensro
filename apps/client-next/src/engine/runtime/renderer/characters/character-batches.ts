@@ -101,9 +101,9 @@ createCharacterBatches
 */
 export function createCharacterBatches( hooks: RenderHooks ) {
 	const batches = new Map<string, CharacterBatch>();
-	// Draws of models retired outside a prepare pass (retireModels under
-	// budget pressure, as in a hidden tab, which draws nothing). The next
-	// full pass releases them through the geometry commands.
+	// Draws of models retired outside a prepare pass (residency relief
+	// under budget pressure, as in a hidden tab, which draws nothing).
+	// The next full pass releases them through the geometry commands.
 	let retiredDraws: GeometryDraw[] = [];
 
 	/*
