@@ -54,9 +54,19 @@ export const CHARACTER_ACTORS = 512;
 // wearers'; a glow costs about 0.02 ms of main thread a frame (effects-bench,
 // 2026-11-19), so the room caps what it can add near 2.5 ms.
 export const MODEL_PARTICLE_ACTORS = 128;
-// What the renderer holds in all: the scene and the model particles
-// (CHARACTER_ACTORS + MODEL_PARTICLE_ACTORS; model-particle-room.test.mjs).
-export const RENDERED_ACTORS = 640;
+// Port-only, not native: the scenery emitters' own room beyond the scene's
+// (presentation-finalize.ts presentEmission). The original ticks an effect
+// placed on a compound whenever the compound is in view (A9EFB0), with no
+// count bound; these took the scene's last slots, after the bodies, the loot
+// and every skill effect, so a party fight in a dungeon room left its
+// crystals and waterfalls none and they started over from their warm-up
+// (#6063: Jangan South Cave B3 publishes 97). 128 holds a dungeon room's
+// scenery with headroom, at about 0.02 ms of main thread an emitter a frame.
+export const SCENERY_ACTORS = 128;
+// What the renderer holds in all: the scene, the model particles and the
+// scenery (CHARACTER_ACTORS + MODEL_PARTICLE_ACTORS + SCENERY_ACTORS;
+// model-particle-room.test.mjs).
+export const RENDERED_ACTORS = 768;
 export const CHARACTER_MODEL_BYTES = 67108864;
 export const CHARACTER_RESIDENT_BYTES = 268435456;
 // One admitted source, geometry plus retained bitmap pixels or native mip blocks. Admission reserves this

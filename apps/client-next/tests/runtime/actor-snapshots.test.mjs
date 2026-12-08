@@ -22,6 +22,7 @@ const { createActorSnapshots } = await import(
 );
 const { animationActivation } = await import( "../../src/engine/foundation/animation/animation-activation.ts" );
 const { createCharacters } = await import( "../../src/engine/runtime/renderer/characters/characters.ts" );
+const { RENDERED_ACTORS } = await import( "../../src/engine/foundation/animation/character-budget.ts" );
 const json = value => JSON.parse( JSON.stringify( value ) );
 const actor = ( gid, n ) => ({
 	gid,
@@ -443,7 +444,7 @@ test("the drawn palette follows a spine aim armed, turned and released after the
 });
 
 test("rows past the actor cap are never admitted, and a row the cap pushes out is retired", () => {
-	const owner = createActorSnapshots(), cap = 640;
+	const owner = createActorSnapshots(), cap = RENDERED_ACTORS;
 	const gids = ( first, end ) => Array.from( { length: end - first }, ( _, i ) => actor( first + i, i ) );
 	const keys = () => [ ...owner.index.keys() ].sort( ( a, b ) => a - b );
 	const range = ( first, end ) => Array.from( { length: end - first }, ( _, i ) => first + i );
