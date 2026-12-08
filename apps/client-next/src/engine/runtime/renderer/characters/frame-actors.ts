@@ -13,6 +13,8 @@ pass queued behind a query (AAEA80) and their query points.
 ===========================================================================
 */
 import type { CharacterActor } from "@/engine/contracts/character";
+type Mutable<T> = { -readonly [K in keyof T]: T[K]; };
+type Actor = Mutable<CharacterActor>;
 import { attachedOpacity } from "@/engine/foundation/animation/character-fade";
 import { particleQueryPoint, type createDeferredParticles } from "@/engine/foundation/animation/deferred-particles";
 import type { createCharacterHierarchy } from "@/engine/foundation/animation/character-hierarchy";
@@ -85,6 +87,11 @@ export function createFrameActors( ports: FramePorts ) {
 	// the query points deferredPlan builds once the camera is known.
 	let deferredQueue: readonly number[] = [];
 	const deferredPoints = new Map<number, { position: readonly number[]; offset: number; }>();
+	// One retained frame row per gid that samples to other than itself
+	// (sampledActor): field-synced from its source each frame it samples,
+	// so a deferred or held actor costs no record per frame. It leaves
+	// when the actor stops sampling or is freed (the ingest's frameFreed).
+	const sampleRows = new Map<number, Actor>();
 
 	/*
 	================
@@ -96,40 +103,60 @@ export function createFrameActors( ports: FramePorts ) {
 	frame learns it only after the holders' view test (joinDeferred).
 	================
 	*/
-	function sampledActor( source: CharacterActor, completed: boolean ): CharacterActor {
+	function sampledActor(
+		source: CharacterActor,
+		completed: boolean,
+		cycles: Map<number, number>
+	): CharacterActor {
+		let time = source.time, sampled = false;
 		const sample = source.deferredParticle ? deferred.sample( source.gid ) : undefined;
 		if ( !sample ) {
 			const offset = emitters.heldClock( source );
-			return offset ? { ...source, time: source.time - offset } : source;
+			if ( offset ) {
+				time = source.time - offset;
+				sampled = true;
+			}
+		} else {
+			time = sample.draw ? sample.time + deferred.pendingSeconds() : sample.time;
+			sampled = true;
 		}
-		const shown = (!sample.deferred || completed) && sample.draw;
-		return {
-			...source,
-			deferredParticle: !sample.deferred && sample.draw ? undefined : source.deferredParticle,
-			time: sample.draw ? sample.time + deferred.pendingSeconds() : sample.time,
-			opacity: shown ? (source.opacity ?? 1) * sample.instanceAlpha / ALPHA_SCALE : 0
-		};
-	}
-
-	/*
-	================
-	cycledActor
-
-	actor with a clocked loop reduced to its cycle-local time, its emission
-	cycle recorded in cycles. A stopped emitter receives its final
-	cycle-local age: that cycle's birth transforms are preserved while
-	particles drain, so changing loop=false does not reseed the trail at
-	the projectile's arrival point. Ordinary skinned actors have no
-	emitter or material cycle; their animation time drives the pose as is.
-	================
-	*/
-	function cycledActor( actor: CharacterActor, cycles: Map<number, number> ): CharacterActor {
-		const plan = models.get( actor.model )?.plan;
-		if ( plan?.sharedPalette && !plan.clocked ) return actor;
-		const duration = plan?.continuousGraph ? undefined : plan?.clips.get( actor.clip )?.duration;
-		if ( !duration ) return actor;
-		cycles.set( actor.gid, actor.loop ? Math.floor( actor.time / duration ) : emitters.cycleOf( actor.gid ) ?? 0 );
-		return actor.loop && plan?.clocked ? { ...actor, time: actor.time % duration } : actor;
+		// A clocked loop reduced to its cycle-local time, its emission
+		// cycle recorded in cycles. A stopped emitter receives its final
+		// cycle-local age: that cycle's birth transforms are preserved
+		// while particles drain, so changing loop=false does not reseed
+		// the trail at the projectile's arrival point. Ordinary skinned
+		// actors have no emitter or material cycle; their animation time
+		// drives the pose as is.
+		const plan = models.get( source.model )?.plan;
+		if ( !(plan?.sharedPalette && !plan.clocked) ) {
+			const duration = plan?.continuousGraph ? undefined : plan?.clips.get( source.clip )?.duration;
+			if ( duration ) {
+				cycles.set(
+					source.gid,
+					source.loop ? Math.floor( time / duration ) : emitters.cycleOf( source.gid ) ?? 0
+				);
+				if ( source.loop && plan?.clocked ) {
+					time = time % duration;
+					sampled = true;
+				}
+			}
+		}
+		if ( !sampled ) {
+			sampleRows.delete( source.gid );
+			return source;
+		}
+		let row = sampleRows.get( source.gid );
+		if ( !row ) {
+			row = { ...source };
+			sampleRows.set( source.gid, row );
+		} else Object.assign( row, source );
+		row.time = time;
+		if ( sample ) {
+			const shown = (!sample.deferred || completed) && sample.draw;
+			row.deferredParticle = !sample.deferred && sample.draw ? undefined : source.deferredParticle;
+			row.opacity = shown ? (source.opacity ?? 1) * sample.instanceAlpha / ALPHA_SCALE : 0;
+		}
+		return row;
 	}
 
 	/*
@@ -194,6 +221,7 @@ export function createFrameActors( ports: FramePorts ) {
 		*/
 		sampleFrameActors() {
 			const actors = publication.actors();
+			for ( const gid of publication.snapshots.frameFreed() ) sampleRows.delete( gid );
 			cyclesScratch.clear();
 			// Copy lazily: most actors sample to themselves, so the frame
 			// usually keeps the publication's own array (downstream owners
@@ -203,7 +231,7 @@ export function createFrameActors( ports: FramePorts ) {
 			let frameActors: CharacterActor[] | null = hasDeferred ? actors.slice() : null;
 			for ( let i = 0; i < actors.length; i++ ) {
 				const source = actors[i]!;
-				const sampledOne = cycledActor( sampledActor( source, false ), cyclesScratch );
+				const sampledOne = sampledActor( source, false, cyclesScratch );
 				if ( frameActors ) frameActors[i] = sampledOne;
 				else if ( sampledOne !== source ) {
 					frameActors = actors.slice();
@@ -252,7 +280,7 @@ export function createFrameActors( ports: FramePorts ) {
 			for ( let i = 0; i < actors.length; i++ ) {
 				const source = actors[i]!, sample = source.deferredParticle ? deferred.sample( source.gid ) : undefined;
 				if ( !sample?.deferred || !sample.draw ) continue;
-				const actor = cycledActor( sampledActor( source, true ), frame.cycles );
+				const actor = sampledActor( source, true, frame.cycles );
 				frame.frameActors[i] = actor;
 				joined.push( actor );
 			}
@@ -287,6 +315,7 @@ export function createFrameActors( ports: FramePorts ) {
 		dispose() {
 			deferredQueue = [];
 			deferredPoints.clear();
+			sampleRows.clear();
 			hasDeferred = false;
 		}
 	};
