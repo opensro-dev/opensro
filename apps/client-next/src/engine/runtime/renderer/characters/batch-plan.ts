@@ -40,7 +40,6 @@ export const BATCH_IDLE_SECONDS = 2, BATCH_IDLE_PREPARES = 1024;
 const GLOW_CROWD_FRACTION = .5;
 
 type Plan = ModelResource["plan"];
-type Charged = Map<Float32Array, (readonly unknown[])[]>;
 type Cost = { key: string | undefined; bytes: number; };
 
 /*
@@ -58,7 +57,6 @@ interface FramePlan {
 	readonly refused: Set<number>;
 	readonly keys: Map<CharacterActor, string>;
 	readonly rows: Map<string, number>;
-	readonly charged: Charged;
 	// The admitted emitters in admission order: the simulation advances
 	// them after the plan, in this order (it is the random table's).
 	readonly simulated: CharacterActor[];
@@ -76,30 +74,6 @@ function knownMesh( list: readonly (readonly unknown[])[] | undefined, arrays: r
 		if ( sameMesh( list[i]!, arrays ) ) return true;
 	}
 	return false;
-}
-
-/*
-================
-meshCharge
-
-The bytes of the shared meshes in meshes that the frame plan has not
-charged yet (charged, by positions array); with mark, they become charged.
-The device keeps one GPU copy of each, whatever batches draw it. A plan
-lists each of its meshes once (character-render-plan.ts), so only another
-batch can have charged one.
-================
-*/
-function meshCharge( charged: Charged, meshes: Plan["meshes"], mark: boolean ): number {
-	let bytes = 0;
-	for ( const mesh of meshes ) {
-		const list = charged.get( mesh.positions );
-		if ( knownMesh( list, mesh.arrays ) ) continue;
-		bytes += mesh.bytes;
-		if ( !mark ) continue;
-		if ( list ) list.push( mesh.arrays );
-		else charged.set( mesh.positions, [ mesh.arrays ] );
-	}
-	return bytes;
 }
 
 /*
@@ -141,7 +115,6 @@ function newPlan(): FramePlan {
 		refused: new Set(),
 		keys: new Map(),
 		rows: new Map(),
-		charged: new Map(),
 		simulated: []
 	};
 }
@@ -185,6 +158,50 @@ export function createBatchPlan( ports: PlanPorts ) {
 	// capacity a batch with rows keeps (key -> capacity), and the batches
 	// without rows kept for their key's next rows.
 	const holds = new Map<string, number>(), idles = new Set<string>();
+	// The row cost being priced: rowCost fills it and admit reads it
+	// before the next price is taken, so one record serves every
+	// admission of the frame instead of a fresh one per actor.
+	const costScratch: Cost = { key: undefined, bytes: 0 };
+	// Meshes charged in the current frame, by positions array, with the
+	// generation that charged them: a fight's mesh set is near-steady,
+	// so the map and its lists are retained across frames and a stale
+	// generation simply reads as uncharged (meshCharge).
+	const chargedMeshes = new Map<Float32Array, { gen: number; list: (readonly unknown[])[]; }>();
+	let chargeGen = 0;
+	// Past this many charged geometries the stale generations are
+	// pruned (plan): a scene change must not keep every geometry it
+	// once drew reachable through its positions array.
+	const CHARGED_PRUNE_SIZE = 1024;
+
+	/*
+	================
+	meshCharge
+
+	The bytes of the shared meshes in meshes that this frame has not
+	charged yet; with mark, they become charged. The device keeps one
+	GPU copy of each, whatever batches draw it. A plan lists each of
+	its meshes once (character-render-plan.ts), so only another batch
+	can have charged one.
+	================
+	*/
+	function meshCharge( meshes: Plan["meshes"], mark: boolean ): number {
+		let bytes = 0;
+		for ( const mesh of meshes ) {
+			let entry = chargedMeshes.get( mesh.positions );
+			if ( !entry ) {
+				entry = { gen: chargeGen, list: [] };
+				chargedMeshes.set( mesh.positions, entry );
+			}
+			if ( entry.gen !== chargeGen ) {
+				entry.gen = chargeGen;
+				entry.list.length = 0;
+			}
+			if ( knownMesh( entry.list, mesh.arrays ) ) continue;
+			bytes += mesh.bytes;
+			if ( mark ) entry.list.push( mesh.arrays );
+		}
+		return bytes;
+	}
 
 	/*
 	================
@@ -238,6 +255,14 @@ export function createBatchPlan( ports: PlanPorts ) {
 	================
 	*/
 	function batchKey( frame: PrepareFrame, actor: CharacterActor, plan: Plan ): string {
+		// The plain batch (the crowd's common case) joins the model as it
+		// is: no cloth, deferral, fade, tint, light, glow or modifier, so
+		// no variant string is built to discover it is empty.
+		if (
+			!plan.cloth && !plan.equipmentGlow && !actor.deferredParticle && !actor.materialTint &&
+			!actor.pointLight && frame.opacity( actor ) === 1 &&
+			!(models.materialsClocked() && materialClocks.get( actor ))
+		) return actor.model;
 		const variant = variantOf( frame, actor, plan );
 		if ( !variant ) return actor.model;
 		let cachedKey = batchKeys.get( actor );
@@ -272,21 +297,28 @@ export function createBatchPlan( ports: PlanPorts ) {
 	================
 	rowCost
 
-	What admitting the actor adds: its batch's growth by one row when it
-	draws (key names that batch), plus the poses of its chain no admitted
-	actor needs yet. A batch's first row brings its shared meshes, once per
-	frame plan.
+	What admitting the actor adds, written into out: its batch's growth
+	by one row when it draws (key names that batch), plus the poses of
+	its chain no admitted actor needs yet. A batch's first row brings
+	its shared meshes, once per frame plan.
 	================
 	*/
-	function rowCost( frame: PrepareFrame, plan: FramePlan, actor: CharacterActor, draws: boolean ): Cost {
+	function rowCost(
+		frame: PrepareFrame,
+		plan: FramePlan,
+		actor: CharacterActor,
+		draws: boolean,
+		out: Cost
+	) {
 		const model = models.get( actor.model )!.plan, key = draws ? batchKey( frame, actor, model ) : undefined;
 		const count = key === undefined ? 0 : plan.rows.get( key ) ?? 0;
 		let bytes = key === undefined ? 0 : model.batchBytes( count + 1 ) - model.batchBytes( count );
-		if ( key !== undefined && !count ) bytes += meshCharge( plan.charged, model.meshes, false );
+		if ( key !== undefined && !count ) bytes += meshCharge( model.meshes, false );
 		for ( const value of frame.chains.get( actor.gid )! ) {
 			if ( !plan.needed.has( value.gid ) ) bytes += models.get( value.model )!.plan.poseBytes;
 		}
-		return { key, bytes };
+		out.key = key;
+		out.bytes = bytes;
 	}
 
 	/*
@@ -324,7 +356,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 		renderBytes += cost.bytes;
 		const key = cost.key;
 		if ( key !== undefined && !plan.rows.has( key ) ) {
-			meshCharge( plan.charged, models.get( actor.model )!.plan.meshes, true );
+			meshCharge( models.get( actor.model )!.plan.meshes, true );
 		}
 		if ( key !== undefined ) plan.keys.set( actor, key );
 		if ( key !== undefined ) plan.rows.set( key, (plan.rows.get( key ) ?? 0) + 1 );
@@ -345,9 +377,11 @@ export function createBatchPlan( ports: PlanPorts ) {
 	function admitEmitter( frame: PrepareFrame, plan: FramePlan, actor: CharacterActor ) {
 		const resource = models.get( actor.model )!, chain = frame.chains.get( actor.gid )!;
 		const draws = frame.opacity( actor ) > 0 && actor.drawGeometry !== false;
-		const cost = rowCost( frame, plan, actor, draws );
-		cost.bytes += resource.plan.particleBytes;
-		if ( chain.some( value => plan.refused.has( value.gid ) ) || !admit( frame, plan, actor, cost ) ) {
+		rowCost( frame, plan, actor, draws, costScratch );
+		costScratch.bytes += resource.plan.particleBytes;
+		if (
+			chain.some( value => plan.refused.has( value.gid ) ) || !admit( frame, plan, actor, costScratch )
+		) {
 			if ( draws ) deferredActors++;
 			plan.refused.add( actor.gid );
 			emitters.drop( actor.gid );
@@ -368,7 +402,8 @@ export function createBatchPlan( ports: PlanPorts ) {
 	================
 	*/
 	function admitDeferred( frame: PrepareFrame, plan: FramePlan, bodies: readonly CharacterActor[] ) {
-		const holders = new Set( bodies.map( actor => actor.gid ) );
+		const holders = new Set<number>();
+		for ( const actor of bodies ) holders.add( actor.gid );
 		for ( const gid of plan.emitters ) {
 			if ( frame.opacity( frame.byGid.get( gid )! ) > 0 ) holders.add( gid );
 		}
@@ -445,7 +480,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 	after admission, so keeping storage never refuses an actor.
 	================
 	*/
-	function retainBatches( frame: PrepareFrame, grouped: ReadonlyMap<string, CharacterActor[]>, charged: Charged ) {
+	function retainBatches( frame: PrepareFrame, grouped: ReadonlyMap<string, CharacterActor[]> ) {
 		holds.clear();
 		idles.clear();
 		holdCapacities( frame, grouped );
@@ -453,9 +488,9 @@ export function createBatchPlan( ports: PlanPorts ) {
 			if ( grouped.has( key ) || !idleEligible( frame, batch ) ) continue;
 			const plan = models.get( batch.model )?.plan;
 			if ( !plan ) continue;
-			const bytes = batch.bytes + meshCharge( charged, plan.meshes, false );
+			const bytes = batch.bytes + meshCharge( plan.meshes, false );
 			if ( renderBytes + bytes > CHARACTER_RENDER_BYTES ) continue;
-			meshCharge( charged, plan.meshes, true );
+			meshCharge( plan.meshes, true );
 			renderBytes += bytes;
 			idles.add( key );
 		}
@@ -525,6 +560,12 @@ export function createBatchPlan( ports: PlanPorts ) {
 		*/
 		plan( frame: PrepareFrame, bodies: readonly CharacterActor[] ) {
 			const plan = newPlan();
+			chargeGen++;
+			if ( chargedMeshes.size > CHARGED_PRUNE_SIZE ) {
+				for ( const [positions, entry] of chargedMeshes ) {
+					if ( entry.gen !== chargeGen - 1 ) chargedMeshes.delete( positions );
+				}
+			}
 			// Parked evaluators (character-poses parkPose) are charged
 			// before any row: they are storage this frame holds. chargeFits
 			// drops the charge rather than refuse an actor over it.
@@ -533,7 +574,8 @@ export function createBatchPlan( ports: PlanPorts ) {
 			deferredActors = deferredBodies = 0;
 			for ( const actor of bodies ) {
 				if ( actor.drawGeometry === false ) continue;
-				if ( admit( frame, plan, actor, rowCost( frame, plan, actor, true ) ) ) continue;
+				rowCost( frame, plan, actor, true, costScratch );
+				if ( admit( frame, plan, actor, costScratch ) ) continue;
 				deferredActors++;
 				deferredBodies++;
 				plan.refused.add( actor.gid );
@@ -548,7 +590,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 			);
 			visibleActors = visible.length;
 			const grouped = groupRows( plan, visible );
-			retainBatches( frame, grouped, plan.charged );
+			retainBatches( frame, grouped );
 			const { needed, particleNeeded, simulated } = plan;
 			return { grouped, needed, visible, particleNeeded, simulated };
 		},
