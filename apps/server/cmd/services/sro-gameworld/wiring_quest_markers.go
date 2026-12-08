@@ -347,8 +347,14 @@ func (game *gameplayPlane) questMarkerTick() simulation.TickHook {
 validateQuestMarkerRoster
 
 Every marker NPC a definition names must have exactly one authored
-placement, or the marker's anchor is ambiguous; the journal target
-list is resolved against the same placements (SQuestInfo 0x40).
+standing, or the marker's anchor is ambiguous. A standing is a world
+placement (npcpos) or the standing an instance layer authors for its
+own scene NPC (quest.SceneNpcStanding): native stands the Flame
+Master only inside his quest instance, so no world placement exists
+for him in any native table. The journal target list resolves its
+RefObjIDs from the character catalogue (SQuestInfo 0x40), so a scene
+NPC still names its kind there; a codename with no character row at
+all refuses, as a typo always did.
 ================
 */
 func (game *gameplayPlane) validateQuestMarkerRoster() error {
@@ -367,15 +373,27 @@ func (game *gameplayPlane) validateQuestMarkerRoster() error {
 		}
 		for _, spec := range specs {
 			for _, code := range []string{spec.StartNpcCodename, spec.EndNpcCodename, spec.DeliveryNpcCodename} {
-				if code != "" && counts[code] != 1 {
-					return fmt.Errorf("quest %s marker NPC %s has %d authored placements; resolve its identity before publication", def.Codename, code, counts[code])
+				if code == "" {
+					continue
+				}
+				standings := counts[code]
+				if _, scene := quest.SceneNpcStanding(code); scene {
+					standings++
+				}
+				if standings != 1 {
+					return fmt.Errorf("quest %s marker NPC %s has %d authored standings; resolve its identity before publication", def.Codename, code, standings)
 				}
 			}
 		}
 	}
-	// The journal target list names these same placements (SQuestInfo 0x40).
+	// The journal target list names these same NPCs (SQuestInfo 0x40).
 	return game.quests.Defs.ResolveJournalNpcs(func(code string) (uint32, bool) {
-		ref, ok := refs[code]
-		return ref, ok
+		if ref, ok := refs[code]; ok {
+			return ref, true
+		}
+		if model := game.deps.Roster.ModelByCodename(code); model != nil {
+			return model.RefObjID, true
+		}
+		return 0, false
 	})
 }

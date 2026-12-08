@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/simulation"
 	"slices"
 	"sort"
 )
@@ -180,10 +181,34 @@ func withJournalTargets(c *enterworld.Character, current *Definition, record ent
 
 /*
 ================
+SceneNpcStanding
+
+NPCs an instance layer stands itself, at the pose the layer authors.
+Native gives such NPCs no world placement (the later client's npcpos
+has no row for the Flame Master either; his own server spawns him
+inside the quest instance), so the layer's standing is their one
+authored anchor for the marker roster: exactly one standing, world
+or scene, is what validateQuestMarkerRoster counts.
+================
+*/
+func SceneNpcStanding(codename string) (simulation.Spawn, bool) {
+	spawn, ok := sceneNpcStandings[codename]
+	return spawn, ok
+}
+
+// The scene standings, one per layer-stood NPC. The Flame Master's is
+// his shipped nest pose, the same spawn baekryoung10_layer.go lands
+// the invited traveller on.
+var sceneNpcStandings = map[string]simulation.Spawn{
+	baekryoungNpcFlameMaster: baekryoung10EntrySpawn,
+}
+
+/*
+================
 ResolveJournalNpcs
 
-Resolve the end and delivery NPCs of every quest and stage to the RefObjIDs
-npcpos.txt is keyed by, from the world NPC roster. The gameworld calls it
+Resolve the end and delivery NPCs of every quest and stage to the
+RefObjIDs the character catalogue is keyed by. The gameworld calls it
 once at startup, before any session reads a definition; until then no
 target list is published.
 ================
@@ -195,7 +220,7 @@ func (d *Definitions) ResolveJournalNpcs(refID func(codename string) (uint32, bo
 		}
 		ref, ok := refID(code)
 		if !ok || ref == 0 {
-			return 0, fmt.Errorf("quest %s names unplaced NPC %s", def.Codename, code)
+			return 0, fmt.Errorf("quest %s names NPC %s with no character row", def.Codename, code)
 		}
 		return ref, nil
 	}
