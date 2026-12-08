@@ -15,6 +15,7 @@ restores the text lines it replaced.
 ==========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import os
 import pk2_fixture
 import tempfile
 import unittest
@@ -181,6 +182,37 @@ class TombQuestTablesTest(unittest.TestCase):
 	# rows stand appended and the blank name line is replaced; off,
 	# the variant is byte-identical to before.
 	# ================
+	def test_the_missing_standing_is_staged(self):
+		# Moonshadow (23258) stands in the later client's npcpos but has no
+		# row in the variant's; the Flame Master (23260) has no standing
+		# anywhere native; General Sonhyeon (2021) already stands in the
+		# variant and must not be duplicated.
+		with tempfile.TemporaryDirectory() as scratch:
+			vsro, native, output, text_root = stage_fixture(Path(scratch))
+			shard = [("1", "23258", "NPC_CH_MOONSHADOW"), ("1", "23260", "NPC_CH_QT_FLAMEMASTER"),
+				("1", "2021", "NPC_CH_GENARAL_SP")]
+			(text_root / "characterdata.txt").write_bytes(table("characterdata_5000.txt"))
+			(text_root / "characterdata_5000.txt").write_bytes(table(*("\t".join(row) for row in shard)))
+			(text_root / "npcpos.txt").write_bytes(table("2021\t25001\t10\t0\t20"))
+			later = Path(scratch) / "later"
+			later.mkdir()
+			(later / "Media.pk2").write_bytes(archive_bytes({"npcpos.txt": utf16([
+				["23258", "25001", "859.03998", "0.0", "1069.34"], ["2021", "25001", "11", "0", "21"]])}))
+			import unittest.mock as mock
+			with mock.patch.dict(os.environ, {"SRO_V1696_ROOT": str(later)}):
+				summary = quest_tables.add_tomb_quest_tables(vsro, native, output)
+			self.assertEqual(summary["placements"], [["23258", "25001", "859.03998", "0.0", "1069.34"]])
+			npcpos = (text_root / "npcpos.txt").read_bytes().decode("utf-16")
+			self.assertIn("23258", npcpos)
+			self.assertEqual(npcpos.count("2021"), 1)
+			self.assertNotIn("23260", npcpos)
+			# Switch off: the appended standing leaves with the tables.
+			with mock.patch.object(quest_tables, "enabled", return_value=False):
+				quest_tables.add_tomb_quest_tables(vsro, native, output)
+			npcpos = (text_root / "npcpos.txt").read_bytes().decode("utf-16")
+			self.assertNotIn("23258", npcpos)
+			self.assertIn("2021", npcpos)
+
 	def test_stage_then_switch_off_restores(self):
 		with tempfile.TemporaryDirectory() as scratch:
 			vsro, native, output, text_root = stage_fixture(Path(scratch))

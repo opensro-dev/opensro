@@ -75,6 +75,11 @@ CONTENTS_COLUMNS = 13
 LATER_MEDIA_ARCHIVE = "Media"
 QUEST_TABLE, CONTENTS_TABLE, GUIDE_TABLE = "questdata.txt", "questcontentsdata.txt", "gameguidedata.txt"
 KEYS = {QUEST_TABLE: 2, CONTENTS_TABLE: 0, GUIDE_TABLE: 1}
+# The world standings table and the character index that names its shards:
+# the quests' givers the later client stands (Moonshadow in the tomb) get
+# their npcpos rows here, from the v1.696 client's own table.
+NPCPOS_TABLE = "npcpos.txt"
+CHARACTER_INDEX = "characterdata.txt"
 # The game guide's depth (0 a region header, 1 an article) and title
 # columns, and the later help strings that carry the headers' titles: one
 # layout, owned by arabia_quest_tables.py.
@@ -262,6 +267,11 @@ def remove_owned(variant, prior):
 	game_path = variant_tables.text_path(TEXT_FILE)
 	if record and variant.laid_file(game_path) is not None:
 		variant.write(game_path, blue.restore_text(variant.read(game_path), set(record["appended"]), record["replaced"]))
+	placements = prior.get("placements")
+	game_path = variant_tables.text_path(NPCPOS_TABLE)
+	if placements and variant.laid_file(game_path) is not None:
+		variant.write(game_path, arabia.drop_rows(variant.read(game_path), 0,
+			{row[0] for row in placements}, prior["placementsEnded"]))
 
 
 # ================
@@ -302,6 +312,76 @@ def add_tomb_quest_tables(vsro_root, native, output):
 
 
 # ================
+# character_ids
+#
+# The variant tree's own ref ids for the named character codenames, read
+# out of its characterdata shards: the id a later npcpos row must carry to
+# stand that character in this tree.
+# ================
+def character_ids(variant, codes):
+	manifest = tables.table_rows(variant.read(variant_tables.text_path(CHARACTER_INDEX)))
+	found = {}
+	for line in manifest:
+		if not line:
+			continue
+		for row in tables.table_rows(variant.read(variant_tables.text_path(line[0]))):
+			if len(row) > characters.CODENAME_COLUMN and row[characters.CODENAME_COLUMN] in codes:
+				found[row[characters.CODENAME_COLUMN]] = row[characters.ID_COLUMN]
+	return found
+
+
+# ================
+# append_npc_placements
+#
+# Give the quests' NPCs the standings the later client gives them and the
+# variant lacks: Moonshadow stands in the tomb (v1.696 npcpos, region
+# 25001), while the Flame Master has no standing row anywhere native -
+# he is met inside his quest instance, so nothing is appended for him.
+# A codename already placed, or whose tree id the later table never
+# places, is left alone: the server's exactly-one-standing rule is fed,
+# never fought.
+# ================
+def append_npc_placements(variant, later_rows):
+	codes = {npc for quest in QUESTS for npc in quest.npcs}
+	ids = character_ids(variant, codes)
+	game_path = variant_tables.text_path(NPCPOS_TABLE)
+	current_raw = variant.read(game_path)
+	placed = {row[0] for row in tables.table_rows(current_raw) if row}
+	by_id = {row[0]: row[:5] for row in later_rows if len(row) >= 5}
+	rows, seen = [], set()
+	for quest in QUESTS:
+		for code in quest.npcs:
+			if code in seen:
+				continue
+			seen.add(code)
+			identity = ids.get(code)
+			if identity is None or identity in placed or identity not in by_id:
+				continue
+			rows.append(by_id[identity])
+			placed.add(identity)
+	if rows:
+		variant.write(game_path, characters.append_rows(current_raw, rows))
+	return rows, tables.decode_table(current_raw).endswith("\n")
+
+
+# ================
+# stage_npc_placements
+#
+# The v1.696 client's npcpos is the standings source (the VSRO client's
+# predates Moonshadow's standing). Without that root the placements are
+# skipped and only the tables stage, as before.
+# ================
+def stage_npc_placements(variant):
+	root = build_env.setting(build_env.V1696_ROOT_ENV)
+	if not root:
+		return [], True
+	with game_tree.GameTree(root) as tree:
+		media = tree.archive(LATER_MEDIA_ARCHIVE).data
+		read = later_tables.Archive.media(media, tables.archive_index(media))
+		return append_npc_placements(variant, read.rows(NPCPOS_TABLE))
+
+
+# ================
 # stage_tomb_quest_tables
 # ================
 def stage_tomb_quest_tables(vsro_root, variant):
@@ -332,10 +412,12 @@ def stage_tomb_quest_tables(vsro_root, variant):
 		ended[name] = tables.decode_table(current_raw).endswith("\n")
 		variant.write(game_path, characters.append_rows(current_raw, rows))
 	variant.write(text_path, raw)
+	placements, placements_ended = stage_npc_placements(variant)
 	summary = {"enabled": True, "format": FORMAT, "native": "v1.188",
 		"quests": sorted(row[2] for row in new_rows[QUEST_TABLE]),
 		"rows": {name: [row[KEYS[name]] for row in rows] for name, rows in new_rows.items()}, "ended": ended,
 		"text": {"appended": appended, "replaced": replaced}, "textSymbols": len(symbols),
+		"placements": placements, "placementsEnded": placements_ended,
 		"laterArchiveHash": archive_hash}
 	write_atomically(variant.root / MARKER, (json.dumps(summary, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 	return summary

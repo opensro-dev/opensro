@@ -257,8 +257,18 @@ func TestEveryQuestMarkerNpcHasAuthoredPlacement(t *testing.T) {
 				if strings.HasPrefix(code, "NPC_SD_") && !alexandriaOn {
 					continue
 				}
-				if code != "" && anchors[code] != 1 {
-					t.Errorf("%s: NPC %s has %d authored placements", def.Codename, code, anchors[code])
+				if code == "" {
+					continue
+				}
+				// One authored standing: a world placement, or the
+				// standing an instance layer authors for its scene
+				// NPC (the Flame Master) - the boot gate's own rule.
+				standings := anchors[code]
+				if _, scene := SceneNpcStanding(code); scene {
+					standings++
+				}
+				if standings != 1 {
+					t.Errorf("%s: NPC %s has %d authored standings", def.Codename, code, standings)
 				}
 			}
 		}
