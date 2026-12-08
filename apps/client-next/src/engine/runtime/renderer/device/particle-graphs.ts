@@ -109,8 +109,15 @@ const GROWTH = 2;
 // draws nothing, and the renderer keeps running (live 12-06: a store that
 // only grew passed the 128 MiB binding limit and failed the renderer).
 const NO_PLAN = -1;
-// The plan store compacts once released plans hold this share of it.
-const PLAN_DEAD_SHARE = 0.5;
+// A plan no instance uses stays in the store, so the next instance of its
+// image (the same skill cast again) names it without an upload. The store
+// sheds idle plans once they hold more than this many words (4 MiB), or
+// half the binding limit on a small device. Party hunt 12-08: shedding every
+// released plan at once rewrote the whole store (~3 MB) about every 3 s,
+// and with the next upload's regrowth those bursts stalled queue writes
+// 100-330 ms while a pull's skills began.
+const PLAN_IDLE_WORDS = 1 << 20;
+const PLAN_IDLE_LIMIT_SHARE = 0.5;
 // WebGPU buffer usage bits, the specification's values: these constants are
 // read at import, where a page without WebGPU has no GPUBufferUsage.
 const USAGE_COPY_SRC = 0x4;
@@ -129,7 +136,7 @@ this frame's steps and ribbon rows.
 type PlanEntry = {
 	// The plan's word offset in the store.
 	at: number;
-	// Live instances of the image.
+	// Live instances of the image; 0 while the plan sits idle.
 	users: number;
 };
 
@@ -237,11 +244,14 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		plans = new Map<ParticleGraphImage, PlanEntry>();
 	// The plan store is one storage binding: it never outgrows the limit.
 	const planLimitWords = Math.floor( ports.storageLimit / WORD_BYTES );
+	const planIdleBudget = Math.min( PLAN_IDLE_WORDS, Math.floor( planLimitWords * PLAN_IDLE_LIMIT_SHARE ) );
 	const copies: RibbonCopy[] = [];
 	const frames = createGraphFrames( ports );
 	let graphPipeline: GPUComputePipeline | undefined, ribbonPipeline: GPUComputePipeline | undefined;
 	// The plan store starts within the device's storage limit, as a page does.
-	let nextId = 1, planWords = new Uint32Array( Math.min( PLAN_START_WORDS, pageWords ) ), planUsed = 0, planDead = 0;
+	let nextId = 1, planWords = new Uint32Array( Math.min( PLAN_START_WORDS, pageWords ) ), planUsed = 0, planIdle = 0;
+	// An image found no room this frame: idle plans go at the next frame.
+	let planRefused = false;
 	let disposed = false, failure: string | null = null;
 	let planBuffer = device.createBuffer( {
 		label: "particle-graph-plans",
@@ -320,18 +330,22 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 	planOffset
 
 	The plan store's offset of image's plan, uploaded at its first use and
-	counted per live instance; NO_PLAN when the store has no room within
-	the binding limit even after its released plans go (compactPlans).
+	counted per live instance; an idle plan is named again as it lies.
+	NO_PLAN when the store has no room within the binding limit; its idle
+	plans then go at the next frame (compactPlans).
 	================
 	*/
 	function planOffset( image: ParticleGraphImage ): number {
 		const known = plans.get( image );
 		if ( known ) {
-			known.users++;
+			if ( known.users++ === 0 ) planIdle -= image.plan.length;
 			return known.at;
 		}
 		const at = planUsed, words = image.plan.length;
-		if ( at + words > planLimitWords ) return NO_PLAN;
+		if ( at + words > planLimitWords ) {
+			planRefused = true;
+			return NO_PLAN;
+		}
 		planUsed += words;
 		plans.set( image, { at, users: 1 } );
 		if ( planUsed <= planWords.length ) {
@@ -351,35 +365,44 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 	================
 	releasePlan
 
-	An instance of image left; its plan's words count as released once no
-	instance uses it. A model replanned (character-models.ts) brings a new
-	image, so without this the store only grew.
+	An instance of image left; once no instance uses its plan, the plan
+	idles in the store until compactPlans sheds it. A model replanned
+	(character-models.ts) brings a new image, so without shedding the store
+	only grew.
 	================
 	*/
 	function releasePlan( instance: Instance ) {
 		const entry = plans.get( instance.image );
 		if ( !entry || instance.plan === NO_PLAN ) return;
 		if ( --entry.users > 0 ) return;
-		plans.delete( instance.image );
-		planDead += instance.image.plan.length;
+		planIdle += instance.image.plan.length;
 	}
 
 	/*
 	================
 	compactPlans
 
-	Repacks the live plans once released ones hold PLAN_DEAD_SHARE of the
-	store. Runs at a frame's start (beginFrame), before any step or ribbon
-	row of the frame names a plan offset; the rows read instance.plan as
-	they are written, so moved offsets reach the GPU with the new buffer.
+	Sheds the idle plans and repacks the live ones, once idle plans pass
+	planIdleBudget or an image found no room. Runs at a frame's start
+	(beginFrame), before any step or ribbon row of the frame names a plan
+	offset; the rows read instance.plan as they are written, so moved
+	offsets reach the GPU with the new buffer. The new store keeps GROWTH
+	headroom: sized to the live plans alone, the next new plan regrew it
+	and wrote it whole a second time.
 	================
 	*/
 	function compactPlans() {
-		if ( planDead === 0 || planDead < planUsed * PLAN_DEAD_SHARE ) return;
-		const live = planUsed - planDead;
-		const next = new Uint32Array( Math.min( Math.max( live, PLAN_START_WORDS ), planLimitWords ) );
+		const refused = planRefused;
+		planRefused = false;
+		if ( planIdle === 0 || (planIdle <= planIdleBudget && !refused) ) return;
+		const live = planUsed - planIdle;
+		const next = new Uint32Array( Math.min( Math.max( live * GROWTH, PLAN_START_WORDS ), planLimitWords ) );
 		let at = 0;
 		for ( const [image, entry] of plans ) {
+			if ( entry.users === 0 ) {
+				plans.delete( image );
+				continue;
+			}
 			next.set( image.plan, at );
 			entry.at = at;
 			at += image.plan.length;
@@ -389,7 +412,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		}
 		planWords = next;
 		planUsed = at;
-		planDead = 0;
+		planIdle = 0;
 		planBufferFor();
 	}
 
@@ -865,7 +888,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		beginFrame
 
 		The previous frame has submitted: the ranges released before it
-		become free, and the plan store sheds released plans (compactPlans).
+		become free, and the plan store may shed idle plans (compactPlans).
 		================
 		*/
 		beginFrame() {
@@ -887,7 +910,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 				encodeRibbons( encoder, timing );
 			}
 		},
-		stats: () => ({ instances: instances.size, pages: pages.length, planWords: planUsed - planDead, failure }),
+		stats: () => ({ instances: instances.size, pages: pages.length, planWords: planUsed - planIdle, failure }),
 		/*
 		================
 		dispose

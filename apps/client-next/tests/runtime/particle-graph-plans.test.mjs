@@ -8,7 +8,13 @@ Live 12-06 (entry-B_ElZiBo.js): the renderer failed for players with
 the maximum storage buffer binding size (134217728)". Every replanned model
 brings a new plan image, and the store appended each one and never let any
 go. These tests drive the store through the graphs' own entry points and
-read the buffers the strict fake GPU saw created.
+read the buffers the strict fake GPU saw created and the bytes written to
+them.
+
+Party hunt 12-08: shedding every released plan at once rewrote the whole
+store about every 3 s, and its regrowth wrote it again; those bursts
+stalled queue writes 100-330 ms. A plan no instance uses now idles in
+the store until idle plans pass a budget.
 
 ===========================================================================
 */
@@ -42,22 +48,42 @@ The strict fake's device as the WebGPU device it stands in for.
 */
 const deviceOf = gpu => /** @type {GPUDevice} */ (/** @type {unknown} */ (gpu.device));
 
+// A device limit with room for far more than the idle budget of plans.
+const LARGE_STORAGE_LIMIT = 1 << 27;
+// Casts of one skill between pulls.
+const CASTS = 50;
+// Plans larger than the store's first size, so live plans outgrow it.
+const LARGE_IMAGE_WORDS = 1 << 16;
+// Plans kept in use through the replans.
+const LIVE_PLANS = 2;
+
 /*
 ================
 graphsWithPlanSizes
 
-Graphs on a strict fake whose plan buffer sizes are recorded as created.
+Graphs on a strict fake whose plan buffer sizes are recorded as created,
+and the bytes written to plan buffers counted.
 ================
 */
-function graphsWithPlanSizes() {
-	const gpu = createStrictGpu(), device = deviceOf( gpu ), sizes = [];
+function graphsWithPlanSizes( storageLimit = STORAGE_LIMIT ) {
+	const gpu = createStrictGpu(), device = deviceOf( gpu ), sizes = [], plansWritten = { bytes: 0 };
 	const createBuffer = device.createBuffer.bind( device );
 	device.createBuffer = descriptor => {
 		if ( descriptor.label === PLAN_LABEL ) sizes.push( descriptor.size );
 		return createBuffer( descriptor );
 	};
-	const graphs = createParticleGraphs( { device, retire: () => {}, storageLimit: STORAGE_LIMIT } );
-	return { graphs, sizes };
+	const writeBuffer = device.queue.writeBuffer.bind( device.queue );
+	device.queue.writeBuffer = ( buffer, offset, data, dataOffset, size ) => {
+		if ( buffer.label === PLAN_LABEL ) {
+			const unit = ArrayBuffer.isView( data ) && "BYTES_PER_ELEMENT" in data ?
+				Number( data.BYTES_PER_ELEMENT ) :
+				1;
+			plansWritten.bytes += size !== undefined ? size * unit : data.byteLength - (dataOffset ?? 0) * unit;
+		}
+		return writeBuffer( buffer, offset, data, dataOffset, size );
+	};
+	const graphs = createParticleGraphs( { device, retire: () => {}, storageLimit } );
+	return { graphs, sizes, plansWritten };
 }
 
 /*
@@ -106,5 +132,43 @@ test("an image with no room draws nothing and leaves the renderer running", () =
 	assert.ok( Math.max( ...sizes ) <= STORAGE_LIMIT );
 	assert.equal( graphs.stats().failure, null );
 	graphs.release( homeless );
+	graphs.dispose();
+});
+
+test("a skill cast again names its idle plan without an upload", () => {
+	const { graphs, sizes, plansWritten } = graphsWithPlanSizes( LARGE_STORAGE_LIMIT );
+	const steady = graphs.create( image(), 0 ), skill = image();
+	const first = graphs.create( skill, 0 );
+	graphs.release( first );
+	graphs.beginFrame();
+	const written = plansWritten.bytes, buffers = sizes.length;
+	for ( let i = 0; i < CASTS; i++ ) {
+		const cast = graphs.create( skill, 0 );
+		graphs.release( cast );
+		graphs.beginFrame();
+	}
+	assert.equal( plansWritten.bytes - written, 0, "no plan bytes written for a cast skill" );
+	assert.equal( sizes.length, buffers, "no plan store rebuilt" );
+	assert.equal( graphs.stats().planWords, IMAGE_WORDS, "only the steady instance's plan is in use" );
+	assert.ok( graphs.recordSource( steady, 0, 1 ) );
+	graphs.dispose();
+});
+
+test("shedding idle plans leaves room for the next new plan", () => {
+	const { graphs, sizes } = graphsWithPlanSizes( LARGE_STORAGE_LIMIT );
+	const live = [];
+	for ( let i = 0; i < LIVE_PLANS; i++ ) live.push( graphs.create( image( LARGE_IMAGE_WORDS ), 0 ) );
+	let sheds = 0;
+	for ( let i = 0; i < REPLANS; i++ ) {
+		const before = sizes.length;
+		graphs.beginFrame();
+		const after = sizes.length;
+		graphs.release( graphs.create( image( LARGE_IMAGE_WORDS ), 0 ) );
+		if ( after === before ) continue;
+		sheds++;
+		assert.equal( sizes.length, after, `replan ${i}: the first new plan after shedding regrew the store` );
+	}
+	assert.ok( sheds > 0, "idle plans were shed" );
+	for ( const id of live ) assert.ok( graphs.recordSource( id, 0, 1 ) );
 	graphs.dispose();
 });
