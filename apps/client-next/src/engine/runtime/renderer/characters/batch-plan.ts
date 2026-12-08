@@ -23,7 +23,7 @@ import { isEffectProgramModel } from "@/engine/foundation/assets/effect-programs
 import { sameMesh } from "@/engine/foundation/rendering/geometry-vertices";
 import { CHARACTER_RENDER_BYTES } from "@/engine/foundation/animation/character-budget";
 import type { CharacterBatches } from "./character-batches";
-import type { CharacterEmitters } from "./character-emitters";
+import type { CharacterEmitters, EmitterHistory } from "./character-emitters";
 import type { CharacterModels } from "./character-models";
 import type { CharacterPoses } from "./character-poses";
 import type { CharacterBatch, MaterialClocks, ModelResource, PrepareFrame } from "./character-types";
@@ -38,6 +38,17 @@ export const BATCH_IDLE_SECONDS = 2, BATCH_IDLE_PREPARES = 1024;
 // Glow and animated materials take the row path only at or below this
 // crowd fraction.
 const GLOW_CROWD_FRACTION = .5;
+// A graph emitter whose actor left the frame, or that the render budget
+// refused, keeps its history this long (frame clock seconds), so it
+// resumes where it paused instead of restarting. Party hunt 12-08 (#6056):
+// dungeon scenery emitters left the frame and came back 0.3 s later at the
+// median (2.4 s at p90), and equipment glows were refused and admitted
+// again in a crowded fight, each return a full graph warm-up.
+const DEPARTED_GRACE_SECONDS = 3;
+// A graph clock further along than this many ticks would come back as a
+// warm-up a frame's step cannot finish (particle-graph-steps.ts
+// MAX_STEP_TICKS): drawn nothing for a few frames, the blink of #6056.
+const REWARM_TICKS = 64;
 
 type Plan = ModelResource["plan"];
 type Charged = Map<Float32Array, (readonly unknown[])[]>;
@@ -185,6 +196,13 @@ export function createBatchPlan( ports: PlanPorts ) {
 	// capacity a batch with rows keeps (key -> capacity), and the batches
 	// without rows kept for their key's next rows.
 	const holds = new Map<string, number>(), idles = new Set<string>();
+	// Emitter histories whose actor left the frame: gid -> the frame clock
+	// it was first missing at (DEPARTED_GRACE_SECONDS).
+	const departures = new Map<number, number>();
+	// Emitter histories the render budget refused: gid -> the frame clock
+	// of the first refusal in a row. Not charged: a refusal never keeps an
+	// actor out (admitEmitter).
+	const refusals = new Map<number, number>();
 
 	/*
 	================
@@ -254,18 +272,82 @@ export function createBatchPlan( ports: PlanPorts ) {
 
 	What the frame holds before it plans a row: the histories of emitters
 	this pass does not consider (a light effect behind a query until
-	joinDeferred completes it, an emitter whose chain is not resident).
-	Prunes the histories of departed actors first.
+	joinDeferred completes it, an emitter whose chain is not resident, an
+	actor that left the frame less than DEPARTED_GRACE_SECONDS ago). Prunes
+	the histories of actors gone longer, or whose model changed, first.
 	================
 	*/
 	function retainedBytes( frame: PrepareFrame ): number {
 		let bytes = 0;
 		for ( const [gid, history] of emitters.histories() ) {
 			const actor = frame.byGid.get( gid );
-			if ( actor?.model !== history.model || !models.has( history.model ) ) emitters.drop( gid );
+			if ( !actor ) {
+				refusals.delete( gid );
+				if ( rewarms( history ) && heldRecently( departures, frame, gid ) && models.has( history.model ) ) {
+					bytes += history.bytes;
+				} else dropHistory( gid );
+				continue;
+			}
+			if ( departures.size ) departures.delete( gid );
+			if ( actor.model !== history.model || !models.has( history.model ) ) dropHistory( gid );
 			else if ( !emitters.candidate( frame, actor ) ) bytes += history.bytes;
 		}
+		// A history dropped elsewhere (characters.ts dispose, a tick mode
+		// change) ends its departure count too.
+		for ( const gid of departures.keys() ) {
+			if ( !emitters.history( gid ) ) departures.delete( gid );
+		}
+		for ( const gid of refusals.keys() ) {
+			if ( !emitters.history( gid ) ) refusals.delete( gid );
+		}
 		return bytes;
+	}
+
+	/*
+	================
+	rewarms
+
+	Whether a restart of history's emitter would replay a graph warm-up
+	longer than REWARM_TICKS: its clock has run that far, and a restart
+	replays up to its warm window (graphStartTick). Only those are worth
+	keeping while their actor is away; a short hit effect that left the
+	frame has ended, and its gid does not come back.
+	================
+	*/
+	function rewarms( history: EmitterHistory ): boolean {
+		return !!history.graph && history.graph.frame > REWARM_TICKS;
+	}
+
+	/*
+	================
+	heldRecently
+
+	Whether gid's emitter, kept out of this frame (departures: its actor
+	left; refusals: the budget refused it), has been out less than
+	DEPARTED_GRACE_SECONDS; its first frame out starts the count. A frame
+	that has it back ends the count (retainedBytes, admitEmitter).
+	================
+	*/
+	function heldRecently( held: Map<number, number>, frame: PrepareFrame, gid: number ): boolean {
+		const since = held.get( gid );
+		if ( since === undefined ) {
+			held.set( gid, frame.seconds );
+			return true;
+		}
+		return frame.seconds - since < DEPARTED_GRACE_SECONDS;
+	}
+
+	/*
+	================
+	dropHistory
+
+	gid's emitter history goes, and its counts out of the frame with it.
+	================
+	*/
+	function dropHistory( gid: number ) {
+		departures.delete( gid );
+		refusals.delete( gid );
+		emitters.drop( gid );
 	}
 
 	/*
@@ -294,17 +376,40 @@ export function createBatchPlan( ports: PlanPorts ) {
 	chargeFits
 
 	Whether bytes fit the frame's render budget. Parked pose evaluators
-	are a cache charged ahead of admission (plan); when they are the
-	charge keeping an actor out, they drop and the question is asked
-	again, so retention never changes who a fresh renderer would admit.
+	are a cache charged ahead of admission (plan), and so are the
+	histories of emitters whose actor left the frame (retainedBytes); when
+	they are the charge keeping an actor out, they drop and the question is
+	asked again, so retention never changes who a fresh renderer would
+	admit.
 	================
 	*/
 	function chargeFits( bytes: number ): boolean {
 		if ( renderBytes + bytes <= CHARACTER_RENDER_BYTES ) return true;
-		if ( parkedCharge === 0 ) return false;
-		poses.dropParked();
-		renderBytes -= parkedCharge;
-		parkedCharge = 0;
+		if ( parkedCharge !== 0 ) {
+			poses.dropParked();
+			renderBytes -= parkedCharge;
+			parkedCharge = 0;
+			if ( renderBytes + bytes <= CHARACTER_RENDER_BYTES ) return true;
+		}
+		return releaseDeparted( bytes );
+	}
+
+	/*
+	================
+	releaseDeparted
+
+	Drops departed emitter histories, the longest gone first (departures
+	keeps their order), until bytes fit the frame's render budget: the
+	one a frame needs is never kept out by one that may not come back.
+	================
+	*/
+	function releaseDeparted( bytes: number ): boolean {
+		for ( const gid of departures.keys() ) {
+			if ( renderBytes + bytes <= CHARACTER_RENDER_BYTES ) return true;
+			const held = emitters.history( gid )?.bytes ?? 0;
+			dropHistory( gid );
+			renderBytes -= held;
+		}
 		return renderBytes + bytes <= CHARACTER_RENDER_BYTES;
 	}
 
@@ -339,7 +444,11 @@ export function createBatchPlan( ports: PlanPorts ) {
 	An emitter is admitted whole (particle storage, poses and row) or not at
 	all, and never one whose holder the budget refused. A refused emitter's
 	history is released, so retained particles cannot keep holding what a
-	nearer body needs; it restarts when admitted again.
+	nearer body needs; it restarts when admitted again. One whose restart
+	would replay a warm-up (rewarms) is kept, uncharged, for
+	DEPARTED_GRACE_SECONDS of refusals in a row: admission is what a fresh
+	renderer would decide, and a glow at the budget's edge resumes instead
+	of blinking.
 	================
 	*/
 	function admitEmitter( frame: PrepareFrame, plan: FramePlan, actor: CharacterActor ) {
@@ -350,9 +459,13 @@ export function createBatchPlan( ports: PlanPorts ) {
 		if ( chain.some( value => plan.refused.has( value.gid ) ) || !admit( frame, plan, actor, cost ) ) {
 			if ( draws ) deferredActors++;
 			plan.refused.add( actor.gid );
-			emitters.drop( actor.gid );
+			const history = emitters.history( actor.gid );
+			if ( !history || !rewarms( history ) || !heldRecently( refusals, frame, actor.gid ) ) {
+				dropHistory( actor.gid );
+			}
 			return;
 		}
+		refusals.delete( actor.gid );
 		plan.emitters.add( actor.gid );
 		for ( const value of chain ) plan.particleNeeded.add( value.gid );
 		plan.simulated.push( actor );
