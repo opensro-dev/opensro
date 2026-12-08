@@ -262,6 +262,32 @@ export const OPENERS = {
 		await step();
 		f.ui.event( { kind: "activate", id: "npc-fortress-dungeon" } );
 	},
+	async "Fortress Introduction"( f, step ) {
+		// The manager's introduction row shows the window at once (#5341);
+		// the window id alone opens nothing, because the window closes
+		// while no manager talks. The service answer carries the text.
+		talkTo( f );
+		Object.assign( f.state.gameplay, {
+			fortress: {
+				...f.state.gameplay.fortress,
+				worldId: 7,
+				worlds: [ { id: 7, code: "FORTRESS_JANGAN" } ],
+				fortresses: [ { id: 1, code: "FORTRESS_JANGAN", nameStrId: "FORTRESS_NAME", taxTargets: 63 } ],
+				wars: [],
+				registered: [],
+				serviceSequence: 0
+			}
+		} );
+		await step();
+		f.ui.event( { kind: "activate", id: "npc-fortress-intro" } );
+		const fortress = f.state.gameplay.fortress;
+		if ( !fortress ) throw Error( "Introduction recipe requires its fortress publication" );
+		f.state.gameplay.fortress = {
+			...fortress,
+			serviceSequence: 1,
+			service: { action: 0x19, result: 1, fortress: 1, introduction: "We hold this gate." }
+		};
+	},
 	async "Fortress map"( f, step ) {
 		// The aide's structure row sends the 0x71E1 list; its 0xB1E1 answer
 		// (action 0x18) opens CIFFortressMap (5D8930 action 0x32 row 2,

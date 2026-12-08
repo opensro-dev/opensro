@@ -303,7 +303,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "fortressIntroduction",
 						id: "experimental-fortress-introduction",
 						label: "Fortress introduction",
-						description: "Fortress manager menu: the holding guild's introduction.",
+						description: "Fortress manager menu: holding guild's introduction.",
 						origin: "later-native:v1.188"
 					}
 				]
