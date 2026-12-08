@@ -97,14 +97,10 @@ function portEntries( emission, { keys, ranges } ) {
 		clip: "stand",
 		time: 0,
 		loop: true,
-		modelAnimation: {
-			selected: selector,
-			revision: 0,
-			notifies: { restarted: [], dispatch: [ { selector, ranges } ] }
-		}
+		modelAnimation: { selected: selector, revision: 0 }
 	};
 	const rows = owner.step(
-		[ { actor, sets } ],
+		[ { actor, sets, notifies: { restarted: [], dispatch: [ { selector, ranges } ] } } ],
 		STEP_SECONDS,
 		() => true,
 		CAPACITY,

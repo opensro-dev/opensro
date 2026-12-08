@@ -13,10 +13,28 @@ the animation restarts, so particles already born finish where they were.
 import { animationModelParticles, type ModelParticle } from "./model-particles";
 import { modelParticleAttachment } from "./model-emission";
 import { radians } from "@/engine/foundation/math/angles";
-import type { ModifierSelector } from "./model-animation";
+import type { ModelAnimationNotifies, ModifierSelector } from "./model-animation";
 import type { CharacterActor } from "@/engine/contracts/character";
 import { actorClock, createTimeEntries, type FrameClocks } from "./actor-clock";
 import { effectProgramModel } from "@/engine/foundation/assets/effect-programs";
+/*
+================
+AnimationHolder
+
+An actor whose model animation fires particle sets this frame, with the
+events its instance's step queued (model-animation.ts notifies): the
+presenter that stepped the instance hands them over, and the emission
+consumes them in the same frame. An actor whose instance did not step
+holds no notifies.
+================
+*/
+export interface AnimationHolder {
+	// The frame's published actor (finalize points it at the last copy).
+	actor: CharacterActor;
+	readonly sets: readonly AnimationParticleSet[];
+	readonly notifies?: ModelAnimationNotifies;
+}
+
 export interface AnimationParticleSet extends ModifierSelector {
 	readonly particles: readonly ModelParticle[];
 	readonly override: boolean;
@@ -99,7 +117,7 @@ export function createAnimationEmission( allocate: () => number ) {
 		================
 		*/
 		step(
-			holders: readonly { actor: CharacterActor; sets: readonly AnimationParticleSet[]; }[],
+			holders: readonly AnimationHolder[],
 			seconds: number,
 			ready: ( path: string ) => boolean,
 			capacity: number,
@@ -137,7 +155,9 @@ export function createAnimationEmission( allocate: () => number ) {
 				} );
 			}
 			for ( let rowIndex = 0, rowList = holders; rowIndex < rowList.length; rowIndex++ ) {
-				const { actor, sets } = rowList[rowIndex]!;
+				const { actor, sets, notifies } = rowList[rowIndex]!;
+				// The installed set is state, read from the frame's clock; the
+				// events come with the holder.
 				const id = actor.modifierId ?? actor.gid, animation = actorClock( actor, clocks ).modelAnimation;
 				keep.add( id );
 				let owner = owners.get( id );
@@ -154,7 +174,7 @@ export function createAnimationEmission( allocate: () => number ) {
 					owners.set( id, owner );
 				}
 				for (
-					let selectorIndex = 0, selectorList = animation?.notifies.restarted ?? [];
+					let selectorIndex = 0, selectorList = notifies?.restarted ?? [];
 					selectorIndex < selectorList.length;
 					selectorIndex++
 				) {
@@ -178,7 +198,7 @@ export function createAnimationEmission( allocate: () => number ) {
 					}
 				}
 				for (
-					let dispatchIndex = 0, dispatchList = animation?.notifies.dispatch ?? [];
+					let dispatchIndex = 0, dispatchList = notifies?.dispatch ?? [];
 					dispatchIndex < dispatchList.length;
 					dispatchIndex++
 				) {

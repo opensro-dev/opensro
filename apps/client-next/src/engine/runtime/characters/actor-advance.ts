@@ -543,7 +543,13 @@ export function createActorAdvance( owner: ActorOwner ) {
 				}
 			}
 			if ( resource.animationParticles?.length ) {
-				animationHolders.push( { actor: next.get( entity.gid )!, sets: resource.animationParticles } );
+				// The instance stepped in this advance (actorClock above): its
+				// queue goes to the emission with the holder (AnimationHolder).
+				animationHolders.push( {
+					actor: next.get( entity.gid )!,
+					sets: resource.animationParticles,
+					notifies: resource.modifierBindings?.length ? state.modelAnimation?.notifies : undefined
+				} );
 			}
 			if ( defaultWearCommit !== undefined ) state.defaultWear = { resource, keys: defaultWearCommit };
 			if ( particleCommit !== undefined ) state.equipmentParticles = particleCommit;

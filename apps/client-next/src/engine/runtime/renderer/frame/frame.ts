@@ -61,7 +61,11 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 		backgroundBundle: GPURenderBundle | null = null,
 		worldUiBundle: GPURenderBundle | null = null;
 	let recordedFlares: FlareDraw["entries"] | null = null, flareBundle: GPURenderBundle | null = null;
-	const geometryBundles = new WeakMap<
+	// Each run's bundle under the draw that heads it, for the heads of the
+	// last frame only (pruneHeads): a record holds its run's draws, so a
+	// record kept after its head stopped heading a run held released draws,
+	// and they had headed older records in turn.
+	const geometryBundles = new Map<
 		GeometryDraw,
 		{
 			draws: readonly GeometryDraw[];
@@ -115,6 +119,22 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 	function countsCurrent( draw: GeometryDraw, counts: readonly number[], i: number ): boolean {
 		if ( draw.indirect ) return true;
 		return draw.indexCount === counts[i * 2] && draw.instanceCount === counts[i * 2 + 1];
+	}
+	/*
+	================
+	pruneHeads
+
+	Drops the records of the heads that anchored the previous frame but no
+	run of this one. Without it a long-lived draw (terrain, a standing
+	character) that once headed a run kept that run's released draws, each
+	of which kept the run it had headed: a party hunt kept about 88,000
+	released draws, their buffers and release records after ten minutes.
+	================
+	*/
+	function pruneHeads( previous: ReadonlySet<GeometryDraw>, current: ReadonlySet<GeometryDraw> ) {
+		previous.forEach( head => {
+			if ( !current.has( head ) ) geometryBundles.delete( head );
+		} );
 	}
 	/*
 	================
@@ -341,6 +361,7 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 			const previousAnchors = anchors;
 			anchors = nextAnchors;
 			nextAnchors = previousAnchors;
+			pruneHeads( previousAnchors, anchors );
 			if ( (flares?.entries ?? null) !== recordedFlares ) {
 				recordedFlares = flares?.entries ?? null;
 				flareBundle = null;

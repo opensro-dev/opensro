@@ -4925,14 +4925,14 @@
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/device/particle-graphs.ts",
+			"file": "src/engine/runtime/renderer/device/particle-graph-steps.ts",
 			"expression": "timing?.pass",
 			"function": "encodeSteps",
 			"kind": "callback",
 			"reason": "Optional device-owned GpuTimingFrame callback for the particle graph tick pass."
 		},
 		{
-			"file": "src/engine/runtime/renderer/device/particle-graphs.ts",
+			"file": "src/engine/runtime/renderer/device/particle-graph-ribbons.ts",
 			"expression": "timing?.pass",
 			"function": "encodeRibbons",
 			"kind": "callback",
@@ -7865,8 +7865,8 @@
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/device/particle-graphs.ts",
-			"expression": "page.jobChannels[n / 2]!.copyWorld",
+			"file": "src/engine/runtime/renderer/device/particle-graph-steps.ts",
+			"expression": "page.jobChannels[n / JOB_PAIR]!.copyWorld",
 			"function": "copyHolders",
 			"kind": "callback",
 			"reason": "Optional synchronous SocketChannel copy: encodes a buffer copy of the socket world the job's own channel composed this frame into a graph step's holder words; no state change, no reentry."

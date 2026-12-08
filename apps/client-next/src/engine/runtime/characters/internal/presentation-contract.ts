@@ -17,7 +17,7 @@ import type { RandomIdle } from "@/engine/foundation/animation/random-idle";
 import type { Posture } from "@/engine/foundation/animation/posture";
 import type { StructureGateMotion } from "@/engine/foundation/animation/structure-gate";
 import type { Disappear } from "@/engine/foundation/animation/disappear";
-import type { AnimationParticleSet } from "@/engine/foundation/animation/animation-emission";
+import type { AnimationParticleSet, AnimationHolder } from "@/engine/foundation/animation/animation-emission";
 import type {
 	createModelAnimation,
 	ModifierSelector,
@@ -899,7 +899,7 @@ finishes with, and the local player found once per frame.
 ================
 */
 export interface ActorPass {
-	readonly animationHolders: { actor: CharacterActor; sets: readonly AnimationParticleSet[]; }[];
+	readonly animationHolders: AnimationHolder[];
 	readonly particleHolders: { actor: CharacterActor; particles: readonly ModelParticle[]; }[];
 	readonly localEntity: EntityState | undefined;
 	// presentation-view.ts: this entity is off view but in hearing, so its

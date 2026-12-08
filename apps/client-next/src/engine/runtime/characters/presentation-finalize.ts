@@ -36,7 +36,11 @@ import {
 import { disappearActor } from "@/engine/foundation/animation/disappear";
 import { hiddenSilkCos } from "@/engine/foundation/ui/name-visibility";
 import type { ModelParticle } from "@/engine/foundation/animation/model-particles";
-import type { AnimationParticleSet, createAnimationEmission } from "@/engine/foundation/animation/animation-emission";
+import type {
+	AnimationParticleSet,
+	createAnimationEmission,
+	AnimationHolder
+} from "@/engine/foundation/animation/animation-emission";
 import type { createModelEmission } from "@/engine/foundation/animation/model-emission";
 import type { createSceneryEmission } from "@/engine/foundation/animation/scenery-emission";
 
@@ -230,7 +234,7 @@ interface DisappearingFrame {
 	readonly next: Map<number, CharacterActor>;
 	readonly animationDeltaMs: number;
 	readonly resources: { duration( path: string, clip: string ): number; };
-	readonly animationHolders: { actor: CharacterActor; sets: readonly AnimationParticleSet[]; }[];
+	readonly animationHolders: AnimationHolder[];
 	readonly particleHolders: { actor: CharacterActor; particles: readonly ModelParticle[]; }[];
 }
 
@@ -262,7 +266,7 @@ export function presentDisappearing( frame: DisappearingFrame ) {
 					)
 				};
 				if ( resource.animationParticles?.length ) {
-					animationHolders.push( { actor, sets: resource.animationParticles } );
+					animationHolders.push( { actor, sets: resource.animationParticles, notifies: selection.notifies } );
 				}
 			}
 			next.set( actor.gid, actor );
@@ -294,7 +298,7 @@ interface EmissionFrame {
 	readonly seconds: number;
 	readonly hideSilkCos: boolean;
 	readonly particleHolders: { actor: CharacterActor; particles: readonly ModelParticle[]; }[];
-	readonly animationHolders: { actor: CharacterActor; sets: readonly AnimationParticleSet[]; }[];
+	readonly animationHolders: AnimationHolder[];
 	readonly frameWork: FrameWork | undefined;
 }
 

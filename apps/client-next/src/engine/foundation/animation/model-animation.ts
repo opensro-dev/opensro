@@ -15,10 +15,14 @@ keeps one montage instance and advances it in place:
   modifier batch key) and what the slot ingest compares, so a steady body
   is clean and nothing is copied for it.
 - Its notifies (ModelAnimationNotifies: the sets restarted and the key
-  ranges dispatched this step) are the instance's one queue, refilled by
-  every step, as Unreal's anim notify queue is reset every tick. Only the
-  presentation's emission reads them, in the frame they were made; the
-  renderer never does.
+  ranges dispatched this step) are the instance's own queue, reset by
+  every step as Unreal's proxy resets its NotifyQueue each tick. They are
+  events, not state: they never ride the state, the clock table or a
+  record, which a later frame still reads (keepShown, carryClock, a
+  fading copy). The presenter that stepped the instance hands the queue
+  to the emission with its holder (AnimationHolder), and the emission
+  consumes it that frame, as UAnimInstance::DispatchQueuedAnimEvents
+  consumes the queue PostUpdate handed it.
 
 ===========================================================================
 */
@@ -57,7 +61,8 @@ export interface ModifierDispatch {
 ModelAnimationNotifies
 
 What one step fired: the sets restarted over themselves and each
-installation's dispatched ranges. Valid until the instance steps again.
+installation's dispatched ranges. Valid until the instance steps again:
+read only by the frame's emission (AnimationHolder).
 ================
 */
 export interface ModelAnimationNotifies {
@@ -69,14 +74,12 @@ export interface ModelAnimationNotifies {
 ================
 ModelAnimationState
 
-The installed set and its revision; notifies is the instance's queue.
-One object per revision.
+The installed set and its revision: one object per revision.
 ================
 */
 export interface ModelAnimationState {
 	readonly selected: ModifierSelector | null;
 	readonly revision: number;
-	readonly notifies: ModelAnimationNotifies;
 }
 
 export interface ModelAnimationBinding extends ModifierSelector {
@@ -190,7 +193,7 @@ export function createModelAnimation() {
 	const restarted: ModifierSelector[] = [];
 	const dispatch: { selector: ModifierSelector; ranges: AnimationDispatch["ranges"]; }[] = [];
 	const notifies: ModelAnimationNotifies = { restarted, dispatch };
-	let state: ModelAnimationState = { selected: null, revision: 0, notifies };
+	let state: ModelAnimationState = { selected: null, revision: 0 };
 	/*
 	================
 	select
@@ -199,7 +202,7 @@ export function createModelAnimation() {
 	================
 	*/
 	function select( selected: ModifierSelector | null ) {
-		state = { selected, revision: state.revision + 1, notifies };
+		state = { selected, revision: state.revision + 1 };
 	}
 	/*
 	================
@@ -263,8 +266,8 @@ export function createModelAnimation() {
 		step
 
 		Advance the instance by this frame's dispatch rows and return its
-		state (the same object while the selection holds); its notifies are
-		this step's.
+		state (the same object while the selection holds); notifies holds
+		this step's events.
 		================
 		*/
 		step(
@@ -299,7 +302,9 @@ export function createModelAnimation() {
 			current = undefined;
 			restarted.length = 0;
 			dispatch.length = 0;
-			state = { selected: null, revision: 0, notifies };
-		}
+			state = { selected: null, revision: 0 };
+		},
+		// The step's events, the instance's own queue (ModelAnimationNotifies).
+		notifies
 	};
 }
