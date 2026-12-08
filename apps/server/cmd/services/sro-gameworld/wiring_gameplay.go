@@ -80,6 +80,9 @@ type gameplayPlane struct {
 	hub        *transport.Hub
 	deps       *enterworld.Deps
 	items      *action.Runtime
+	// textdataDir is the shipped tables root the boot validations read
+	// (the quest journal's characterdata catalogue, wiring_quest_markers.go).
+	textdataDir string
 	// jobHonor is the job honor ledger the public board reads; nil off.
 	jobHonor *jobhonor.Service
 	// honor is the honor source this boot runs (wiring_honor.go): the
@@ -717,6 +720,7 @@ func newGameplayPlane(
 		hub:           ts.Hub,
 		deps:          deps,
 		items:         items,
+		textdataDir:   devPaths.TextdataDir,
 		movement:      movementRuntime,
 		water:         water,
 		planes:        planes,

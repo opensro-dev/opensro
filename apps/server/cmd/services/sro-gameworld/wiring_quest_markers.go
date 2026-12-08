@@ -386,14 +386,16 @@ func (game *gameplayPlane) validateQuestMarkerRoster() error {
 			}
 		}
 	}
-	// The journal target list names these same NPCs (SQuestInfo 0x40).
+	// The journal target list names these same NPCs (SQuestInfo 0x40):
+	// a placed NPC by its placement, any other by its characterdata
+	// kind - the playable-model roster (deps.Roster) is creation
+	// identities only and never carries quest NPCs.
+	kinds := simulation.CharacterRefsByCodename(game.textdataDir)
 	return game.quests.Defs.ResolveJournalNpcs(func(code string) (uint32, bool) {
 		if ref, ok := refs[code]; ok {
 			return ref, true
 		}
-		if model := game.deps.Roster.ModelByCodename(code); model != nil {
-			return model.RefObjID, true
-		}
-		return 0, false
+		ref, ok := kinds[code]
+		return ref, ok
 	})
 }

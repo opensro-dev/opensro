@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -218,5 +219,38 @@ func TestRuntimeGateKindsCarryTheQuestGate(t *testing.T) {
 		if npc.RefObjID == gate.RefObjID {
 			t.Fatalf("runtime gate %d placed in the roster", gate.RefObjID)
 		}
+	}
+}
+
+/*
+================
+TestCharacterRefsByCodename
+
+The journal's kind catalogue: an NPC-class row resolves by codename
+whether or not anything places it (the Flame Master stands only in
+his quest instance); a codename two rows share is ambiguous and
+resolves to neither; a monster-class row is not an NPC kind.
+================
+*/
+func TestCharacterRefsByCodename(t *testing.T) {
+	dir := t.TempDir()
+	rows := strings.Join([]string{
+		muhanCharacterRow(23260, "NPC_CH_QT_FLAMEMASTER", 2),
+		muhanCharacterRow(21901, "NPC_TEST_GIVER", 2),
+		muhanCharacterRow(21902, "NPC_TEST_GIVER", 2),
+		muhanCharacterRow(51300, "MOB_TEST_KIND", 1),
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "characterdata_25000.txt"), []byte(rows), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	refs := CharacterRefsByCodename(dir)
+	if refs["NPC_CH_QT_FLAMEMASTER"] != 23260 {
+		t.Fatalf("scene NPC ref = %d, want 23260", refs["NPC_CH_QT_FLAMEMASTER"])
+	}
+	if _, ok := refs["NPC_TEST_GIVER"]; ok {
+		t.Fatal("a codename two rows share resolved")
+	}
+	if _, ok := refs["MOB_TEST_KIND"]; ok {
+		t.Fatal("a monster-class row resolved as an NPC kind")
 	}
 }
