@@ -105,7 +105,10 @@ function withStaticRuns( draws: readonly GeometryDraw[], persistent: WorldPersis
 	for ( let k = 0; k < persistent.blocks.length; k++ ) {
 		const at = persistent.at[k]!;
 		for ( ; next < at; next++ ) merged.push( draws[next]! );
-		for ( const draw of persistent.blocks[k]! ) merged.push( draw );
+		for ( let drawIndex = 0, drawList = persistent.blocks[k]!; drawIndex < drawList.length; drawIndex++ ) {
+			const draw = drawList[drawIndex]!;
+			merged.push( draw );
+		}
 	}
 	for ( ; next < draws.length; next++ ) merged.push( draws[next]! );
 	return merged;
@@ -450,12 +453,16 @@ export function createRenderer(
 			dirtyUi,
 			uiProduct?.scene.damageText ? damageTextures : []
 		);
-		for ( const id of demand.release ) device.uiTexture( id, null );
+		for ( let idIndex = 0, idList = demand.release; idIndex < idList.length; idIndex++ ) {
+			const id = idList[idIndex]!;
+			device.uiTexture( id, null );
+		}
 		// A texture residency refuses stays out of the resident set: its
 		// quads draw absent, and the next UI change asks for it again once
 		// room may have freed, instead of the refusal ending the session.
 		const resident = new Set( demand.needed );
-		for ( const id of demand.upload ) {
+		for ( let idIndex2 = 0, idList2 = demand.upload; idIndex2 < idList2.length; idIndex2++ ) {
+			const id = idList2[idIndex2]!;
 			if ( !device.uiTexture( id, uiTextures.get( id )! ) ) resident.delete( id );
 		}
 		residentUi = resident;
@@ -477,7 +484,10 @@ export function createRenderer(
 		portraitDepth?.dispose();
 		portraitDepth = null;
 		portrait.invalidate();
-		for ( const child of partyPortraits ) child.invalidate();
+		for ( let childIndex = 0, childList = partyPortraits; childIndex < childList.length; childIndex++ ) {
+			const child = childList[childIndex]!;
+			child.invalidate();
+		}
 		dollDepth?.dispose();
 		dollDepth = null;
 		doll.invalidate();
@@ -764,7 +774,8 @@ export function createRenderer(
 				best = hit ?
 					hit.depth * hypot3( rays[hit.ray]!.delta[0]!, rays[hit.ray]!.delta[1]!, rays[hit.ray]!.delta[2]! ) :
 					Infinity;
-			for ( const gate of gates ) {
+			for ( let gateIndex = 0, gateList = gates; gateIndex < gateList.length; gateIndex++ ) {
+				const gate = gateList[gateIndex]!;
 				const picked = gatePick( {
 					gate,
 					rays,
@@ -1393,7 +1404,10 @@ export function createRenderer(
 			portraitDepth?.dispose();
 			portraitDepth = null;
 			portrait.invalidate();
-			for ( const child of partyPortraits ) child.invalidate();
+			for ( let childIndex2 = 0, childList2 = partyPortraits; childIndex2 < childList2.length; childIndex2++ ) {
+				const child = childList2[childIndex2]!;
+				child.invalidate();
+			}
 			dollDepth?.dispose();
 			dollDepth = null;
 			doll.invalidate();
@@ -1414,7 +1428,10 @@ export function createRenderer(
 			mesh = null;
 			meshDraw = null;
 			portrait.dispose( device.geometry(), device.images() );
-			for ( const child of partyPortraits ) child.dispose( device.geometry(), device.images() );
+			for ( let childIndex3 = 0, childList3 = partyPortraits; childIndex3 < childList3.length; childIndex3++ ) {
+				const child = childList3[childIndex3]!;
+				child.dispose( device.geometry(), device.images() );
+			}
 			doll.dispose( device.geometry(), device.images() );
 			doll2.dispose( device.geometry(), device.images() );
 			characters.dispose( device.geometry(), device.images() );

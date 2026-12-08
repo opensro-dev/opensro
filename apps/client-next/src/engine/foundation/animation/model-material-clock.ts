@@ -83,13 +83,15 @@ export function createModelMaterialClocks( assertUniqueOwners = false ) {
 		) {
 			const delta = deltaFor( seconds ), keep = new Set<number>();
 			let required = 0;
-			for ( const actor of actors ) {
+			for ( let actorIndex = 0, actorList = actors; actorIndex < actorList.length; actorIndex++ ) {
+				const actor = actorList[actorIndex]!;
 				const resource = model( actor.model );
 				if ( resource ) required += shapeOf( resource ).bytes;
 			}
 			if ( required > CHARACTER_RENDER_BYTES ) throw Error( "Material clock budget exceeded" );
 			bytes = required;
-			for ( const actor of actors ) {
+			for ( let actorIndex2 = 0, actorList2 = actors; actorIndex2 < actorList2.length; actorIndex2++ ) {
+				const actor = actorList2[actorIndex2]!;
 				const resource = model( actor.model );
 				if ( !resource ) continue;
 				const shape = shapeOf( resource );

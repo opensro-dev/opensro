@@ -398,7 +398,12 @@ export function createBatchPlan( ports: PlanPorts ) {
 		const count = key === undefined ? 0 : plan.rows.get( key ) ?? 0;
 		let bytes = key === undefined ? 0 : model.batchBytes( count + 1 ) - model.batchBytes( count );
 		if ( key !== undefined && !count ) bytes += meshCharge( model.meshes, false );
-		for ( const value of frame.chains.get( actor.gid )! ) {
+		for (
+			let valueIndex = 0, valueList = frame.chains.get( actor.gid )!;
+			valueIndex < valueList.length;
+			valueIndex++
+		) {
+			const value = valueList[valueIndex]!;
 			if ( !plan.needed.has( value.gid ) ) bytes += models.get( value.model )!.plan.poseBytes;
 		}
 		out.key = key;
@@ -444,7 +449,14 @@ export function createBatchPlan( ports: PlanPorts ) {
 		}
 		if ( key !== undefined ) plan.keys.set( actor, key );
 		if ( key !== undefined ) plan.rows.set( key, (plan.rows.get( key ) ?? 0) + 1 );
-		for ( const value of frame.chains.get( actor.gid )! ) plan.needed.add( value.gid );
+		for (
+			let valueIndex2 = 0, valueList2 = frame.chains.get( actor.gid )!;
+			valueIndex2 < valueList2.length;
+			valueIndex2++
+		) {
+			const value = valueList2[valueIndex2]!;
+			plan.needed.add( value.gid );
+		}
 		return true;
 	}
 
@@ -464,7 +476,8 @@ export function createBatchPlan( ports: PlanPorts ) {
 		rowCost( frame, plan, actor, draws, costScratch );
 		costScratch.bytes += resource.plan.particleBytes;
 		let refused = false;
-		for ( const value of chain ) {
+		for ( let valueIndex3 = 0, valueList3 = chain; valueIndex3 < valueList3.length; valueIndex3++ ) {
+			const value = valueList3[valueIndex3]!;
 			if ( !plan.refused.has( value.gid ) ) continue;
 			refused = true;
 			break;
@@ -476,7 +489,10 @@ export function createBatchPlan( ports: PlanPorts ) {
 			return;
 		}
 		plan.emitters.add( actor.gid );
-		for ( const value of chain ) plan.particleNeeded.add( value.gid );
+		for ( let valueIndex4 = 0, valueList4 = chain; valueIndex4 < valueList4.length; valueIndex4++ ) {
+			const value = valueList4[valueIndex4]!;
+			plan.particleNeeded.add( value.gid );
+		}
 		plan.simulated.push( actor );
 	}
 
@@ -491,12 +507,20 @@ export function createBatchPlan( ports: PlanPorts ) {
 	*/
 	function admitDeferred( frame: PrepareFrame, plan: FramePlan, bodies: readonly CharacterActor[] ) {
 		deferredHolders.clear();
-		for ( const actor of bodies ) deferredHolders.add( actor.gid );
+		for ( let actorIndex = 0, actorList = bodies; actorIndex < actorList.length; actorIndex++ ) {
+			const actor = actorList[actorIndex]!;
+			deferredHolders.add( actor.gid );
+		}
 		for ( const gid of plan.emitters ) {
 			if ( frame.opacity( frame.byGid.get( gid )! ) > 0 ) deferredHolders.add( gid );
 		}
 		frameActors.planDeferred( frame, deferredHolders );
-		for ( const actor of frameActors.joinDeferred( frame ) ) {
+		for (
+			let actorIndex2 = 0, actorList2 = frameActors.joinDeferred( frame );
+			actorIndex2 < actorList2.length;
+			actorIndex2++
+		) {
+			const actor = actorList2[actorIndex2]!;
 			if ( !emitters.candidate( frame, actor ) ) continue;
 			renderBytes -= emitters.history( actor.gid )?.bytes ?? 0;
 			admitEmitter( frame, plan, actor );
@@ -516,7 +540,8 @@ export function createBatchPlan( ports: PlanPorts ) {
 	*/
 	function groupRows( plan: FramePlan, visible: readonly CharacterActor[] ): Map<string, CharacterActor[]> {
 		const grouped = new Map<string, CharacterActor[]>();
-		for ( const actor of visible ) {
+		for ( let actorIndex3 = 0, actorList3 = visible; actorIndex3 < actorList3.length; actorIndex3++ ) {
+			const actor = actorList3[actorIndex3]!;
 			const key = plan.keys.get( actor );
 			if ( key === undefined ) continue;
 			const group = grouped.get( key );
@@ -667,7 +692,8 @@ export function createBatchPlan( ports: PlanPorts ) {
 			parkedCharge = poses.parkedBytes();
 			renderBytes = materialClocks.bytes() + retainedBytes( frame ) + parkedCharge;
 			deferredActors = deferredBodies = 0;
-			for ( const actor of bodies ) {
+			for ( let actorIndex4 = 0, actorList4 = bodies; actorIndex4 < actorList4.length; actorIndex4++ ) {
+				const actor = actorList4[actorIndex4]!;
 				if ( actor.drawGeometry === false ) continue;
 				rowCost( frame, plan, actor, true, costScratch );
 				if ( admit( frame, plan, actor, costScratch ) ) continue;
@@ -675,7 +701,12 @@ export function createBatchPlan( ports: PlanPorts ) {
 				deferredBodies++;
 				plan.refused.add( actor.gid );
 			}
-			for ( const actor of frame.frameActors ) {
+			for (
+				let actorIndex5 = 0, actorList5 = frame.frameActors;
+				actorIndex5 < actorList5.length;
+				actorIndex5++
+			) {
+				const actor = actorList5[actorIndex5]!;
 				if ( emitters.candidate( frame, actor ) ) admitEmitter( frame, plan, actor );
 			}
 			if ( frameActors.hasDeferred() && !frame.preview ) admitDeferred( frame, plan, bodies );

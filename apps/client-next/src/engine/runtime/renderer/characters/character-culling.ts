@@ -107,7 +107,8 @@ the most admitting frustum (0 inside; 0 with no frusta).
 */
 function sphereViolation( frusta: Frusta, sphere: Float64Array ): number {
 	let violation = frusta.length ? Infinity : 0;
-	for ( const planes of frusta ) {
+	for ( let planesIndex = 0, planesList = frusta; planesIndex < planesList.length; planesIndex++ ) {
+		const planes = planesList[planesIndex]!;
 		let worst = 0;
 		for ( let i = 0; i < FRUSTUM_WORDS; i += PLANE_WORDS ) {
 			const reach = planes[i]! * sphere[0]! + planes[i + 1]! * sphere[1]! + planes[i + 2]! * sphere[2]! +
@@ -177,7 +178,8 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 		if ( !chain?.length ) return false;
 		const anchor = chain[chain.length - 1]!;
 		let radius = 0;
-		for ( const value of chain ) {
+		for ( let valueIndex = 0, valueList = chain; valueIndex < valueList.length; valueIndex++ ) {
+			const value = valueList[valueIndex]!;
 			if ( !models.has( value.model ) ) return false;
 			const offset = value.attachment?.offset;
 			radius = (radius + models.get( value.model )!.radius) * value.scale *
@@ -238,7 +240,12 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 		const world = transforms.transformFor( actor, byGid, origin, cache );
 		if ( !pose || !world || !frusta.length ) return null;
 		const box: Box = { low: [ Infinity, Infinity, Infinity ], high: [ -Infinity, -Infinity, -Infinity ] };
-		for ( const primitive of model.primitives ) {
+		for (
+			let primitiveIndex = 0, primitiveList = model.primitives;
+			primitiveIndex < primitiveList.length;
+			primitiveIndex++
+		) {
+			const primitive = primitiveList[primitiveIndex]!;
 			if ( primitive.emission ) continue;
 			if ( !primitiveBox( primitive, pose, world, box ) ) return null;
 		}
@@ -444,7 +451,10 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 		census( posed: boolean ) {
 			if ( !cullFrame.valid ) return undefined;
 			const census = emptyCensus(), cache = new Map<number, Float32Array>();
-			for ( const actor of cullFrame.visible ) censusActor( actor, census, posed, cache );
+			for ( let actorIndex = 0, actorList = cullFrame.visible; actorIndex < actorList.length; actorIndex++ ) {
+				const actor = actorList[actorIndex]!;
+				censusActor( actor, census, posed, cache );
+			}
 			const admitted = census.bodies + census.attachments;
 			return {
 				admitted,

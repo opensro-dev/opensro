@@ -133,7 +133,8 @@ export function createAnimatedMaterial() {
 			}
 			// Native queues append ambient first, then the installed animation set.
 			for ( const kind of [ 2, 1 ] ) {
-				for ( const m of mods.materialModifiers ) {
+				for ( let mIndex = 0, mList = mods.materialModifiers; mIndex < mList.length; mIndex++ ) {
+					const m = mList[mIndex]!;
 					if ( m.kind === kind && active( m ) ) {
 						const clock = instance( m, true );
 						if ( !(m.baseWords[2]! & 256) || (actor.animationLod?.fraction ?? 0) > .5 ) continue;
@@ -151,7 +152,8 @@ export function createAnimatedMaterial() {
 						if ( clock.pulse ) result.pulse = clock.pulse;
 					}
 				}
-				for ( const m of mods.textureModifiers ) {
+				for ( let mIndex2 = 0, mList2 = mods.textureModifiers; mIndex2 < mList2.length; mIndex2++ ) {
+					const m = mList2[mIndex2]!;
 					if ( m.kind === kind && active( m ) ) {
 						const clock = instance( m, false );
 						if ( !(m.baseWords[2]! & 256) || (actor.animationLod?.fraction ?? 0) > .5 ) continue;

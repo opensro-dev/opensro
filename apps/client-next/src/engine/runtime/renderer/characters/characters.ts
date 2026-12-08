@@ -489,7 +489,10 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		*/
 		animation( id: string, name: string, source: NativeClip ): number {
 			const { bytes, rebuilt } = models.animation( id, name, source );
-			for ( const key of rebuilt ) poses.forgetModel( key );
+			for ( let keyIndex = 0, keyList = rebuilt; keyIndex < keyList.length; keyIndex++ ) {
+				const key = keyList[keyIndex]!;
+				poses.forgetModel( key );
+			}
 			return bytes;
 		},
 		/*
@@ -658,7 +661,14 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 			plan.retireUnplanned( frame, grouped, needed );
 			plan.countPlan( frame, visible, needed, particleNeeded );
 			poses.evaluateNeeded( frame.frameActors, needed );
-			for ( const [id, group] of draws.orderGroups( frame, grouped ) ) draws.prepareGroup( frame, id, group );
+			for (
+				let rowIndex = 0, rowList = draws.orderGroups( frame, grouped );
+				rowIndex < rowList.length;
+				rowIndex++
+			) {
+				const [id, group] = rowList[rowIndex]!;
+				draws.prepareGroup( frame, id, group );
+			}
 			owners.sockets.queue( draws.prepared() );
 			if ( world ) geometry.publishActors?.( scene.update() );
 			const probe = hooks.probe();

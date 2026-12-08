@@ -509,7 +509,10 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		}
 		history.cursors[p] = emission.follow ? order.length : c;
 		dueBirths.sort( ( x, y ) => x - y );
-		for ( const b of dueBirths ) bornGpu( primitive, history, p, b, transform );
+		for ( let bIndex = 0, bList = dueBirths; bIndex < bList.length; bIndex++ ) {
+			const b = bList[bIndex]!;
+			bornGpu( primitive, history, p, b, transform );
+		}
 		if ( emission.follow ) followUnborn( history, p, slots, transform );
 	}
 
@@ -682,7 +685,8 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 			}
 			unheldHidden.clear();
 			if ( !frusta.length || frame.preview ) return;
-			for ( const actor of frame.frameActors ) {
+			for ( let actorIndex = 0, actorList = frame.frameActors; actorIndex < actorList.length; actorIndex++ ) {
+				const actor = actorList[actorIndex]!;
 				if ( actor.attachment === undefined || viewClocks.has( actor.gid ) ) continue;
 				if ( !deferred.sample( actor.gid ) ) continue;
 				if ( culling.chainInView( frame, actor, frusta ) === false ) unheldHidden.add( actor.gid );
@@ -723,7 +727,10 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 			gpuTicks = ticks;
 			const graphs = frame.geometry.particleGraphs?.();
 			if ( frame.view && graphs ) graphs.view( frame.view, viewOf( graphs ) );
-			for ( const actor of simulated ) advanceEmitter( frame, actor, models.get( actor.model )! );
+			for ( let actorIndex2 = 0, actorList2 = simulated; actorIndex2 < actorList2.length; actorIndex2++ ) {
+				const actor = actorList2[actorIndex2]!;
+				advanceEmitter( frame, actor, models.get( actor.model )! );
+			}
 		},
 		/*
 		================

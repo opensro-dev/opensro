@@ -388,8 +388,14 @@ export function createActorSnapshots() {
 		if ( light.attenuationQuadratic !== undefined && !Number.isFinite( light.attenuationQuadratic ) ) {
 			return false;
 		}
-		for ( const value of light.ambient ) if ( !Number.isFinite( value ) ) return false;
-		for ( const value of light.diffuse ) if ( !Number.isFinite( value ) ) return false;
+		for ( let valueIndex = 0, valueList = light.ambient; valueIndex < valueList.length; valueIndex++ ) {
+			const value = valueList[valueIndex]!;
+			if ( !Number.isFinite( value ) ) return false;
+		}
+		for ( let valueIndex2 = 0, valueList2 = light.diffuse; valueIndex2 < valueList2.length; valueIndex2++ ) {
+			const value = valueList2[valueIndex2]!;
+			if ( !Number.isFinite( value ) ) return false;
+		}
 		// Own properties only, as Object.values read them.
 		for ( const key in light.pose ) {
 			if ( !Object.hasOwn( light.pose, key ) ) continue;
@@ -414,7 +420,10 @@ export function createActorSnapshots() {
 			// fields were validated with it, and only its clocks and pose
 			// are read. Every other actor is validated in full.
 			const clocks: boolean[] = [];
-			for ( const actor of value ) clocks.push( republication( actor, entries ) );
+			for ( let actorIndex = 0, actorList = value; actorIndex < actorList.length; actorIndex++ ) {
+				const actor = actorList[actorIndex]!;
+				clocks.push( republication( actor, entries ) );
+			}
 			for ( let i = 0; i < value.length; i++ ) {
 				const actor = value[i]!;
 				if ( clocks[i] ) continue;

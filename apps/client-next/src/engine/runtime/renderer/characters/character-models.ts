@@ -53,7 +53,8 @@ Closes the images this renderer owns; a texture kind is not a bitmap.
 ================
 */
 function closeImages( images: readonly WorldTexture[] ) {
-	for ( const image of images ) {
+	for ( let imageIndex = 0, imageList = images; imageIndex < imageList.length; imageIndex++ ) {
+		const image = imageList[imageIndex]!;
 		if ( !("kind" in image) ) image.close();
 	}
 }
@@ -188,7 +189,10 @@ export function createCharacterModels( ports: ModelPorts ) {
 	================
 	*/
 	function shiftClosure( resource: ModelResource, delta: number ) {
-		for ( const id of closureIds( resource ) ) adjustKept( id, delta );
+		for ( let idIndex = 0, idList = closureIds( resource ); idIndex < idList.length; idIndex++ ) {
+			const id = idList[idIndex]!;
+			adjustKept( id, delta );
+		}
 	}
 
 	/*
@@ -239,7 +243,8 @@ export function createCharacterModels( ports: ModelPorts ) {
 	================
 	*/
 	function countActorModels( rows: readonly CharacterActor[] ) {
-		for ( const actor of rows ) {
+		for ( let actorIndex = 0, actorList = rows; actorIndex < actorList.length; actorIndex++ ) {
+			const actor = actorList[actorIndex]!;
 			let entry = actorModelStamps.get( actor.model );
 			if ( !entry ) {
 				entry = { count: 0, prev: 0, sync: 0 };
@@ -270,7 +275,8 @@ export function createCharacterModels( ports: ModelPorts ) {
 		actorTouched.length = 0;
 		countActorModels( frameActors );
 		countActorModels( publication.portraits() );
-		for ( const id of actorTouched ) {
+		for ( let idIndex2 = 0, idList2 = actorTouched; idIndex2 < idList2.length; idIndex2++ ) {
+			const id = idList2[idIndex2]!;
 			const entry = actorModelStamps.get( id )!;
 			let delta = entry.count - entry.prev;
 			while ( delta > 0 ) {
@@ -282,7 +288,8 @@ export function createCharacterModels( ports: ModelPorts ) {
 				delta++;
 			}
 		}
-		for ( const id of actorTouchedLast ) {
+		for ( let idIndex3 = 0, idList3 = actorTouchedLast; idIndex3 < idList3.length; idIndex3++ ) {
+			const id = idList3[idIndex3]!;
 			const entry = actorModelStamps.get( id );
 			if ( !entry || entry.sync === actorSync ) continue;
 			let count = entry.count;
@@ -387,9 +394,15 @@ export function createCharacterModels( ports: ModelPorts ) {
 	*/
 	function relieveResidency( pending: readonly string[] = [] ) {
 		syncActorHolds( publication.actors() );
-		for ( const id of pending ) holdModel( id );
+		for ( let idIndex4 = 0, idList4 = pending; idIndex4 < idList4.length; idIndex4++ ) {
+			const id = idList4[idIndex4]!;
+			holdModel( id );
+		}
 		forgetUnkept( null );
-		for ( const id of pending ) dropModel( id );
+		for ( let idIndex5 = 0, idList5 = pending; idIndex5 < idList5.length; idIndex5++ ) {
+			const id = idList5[idIndex5]!;
+			dropModel( id );
+		}
 		residencyDirty = true;
 	}
 

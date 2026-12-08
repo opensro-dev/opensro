@@ -674,7 +674,14 @@ export function createCharacterDraws( ports: DrawPorts ) {
 	function publishRows( group: GroupFrame ) {
 		const { rows, batch, model } = group;
 		let clothPrimitives = 0;
-		for ( const primitive of model.primitives ) clothPrimitives += primitive.cloth ? 1 : 0;
+		for (
+			let primitiveIndex = 0, primitiveList = model.primitives;
+			primitiveIndex < primitiveList.length;
+			primitiveIndex++
+		) {
+			const primitive = primitiveList[primitiveIndex]!;
+			clothPrimitives += primitive.cloth ? 1 : 0;
+		}
 		rowInstances.rows = rows.length;
 		rowInstances.draws = model.primitives.length;
 		for ( let i = 0; i < rows.length; i++ ) {
@@ -735,7 +742,10 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		const blended = fading || effect || resource.plan.blended;
 		if ( !blended ) return { tier: TIER_OPAQUE, depth: -Infinity, index };
 		let depth = -Infinity;
-		for ( const row of rows ) depth = Math.max( depth, actorDepth( frame, row ) );
+		for ( let rowIndex = 0, rowList = rows; rowIndex < rowList.length; rowIndex++ ) {
+			const row = rowList[rowIndex]!;
+			depth = Math.max( depth, actorDepth( frame, row ) );
+		}
 		return { tier: fading && !effect ? TIER_FADING : TIER_BLENDED, depth, index };
 	}
 

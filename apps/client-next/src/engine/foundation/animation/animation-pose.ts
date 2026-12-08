@@ -310,7 +310,10 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 	const mixer = createLayerMixer( { model, local, sampler, nodeChannels } );
 	const palette = createPosePalette( model, skeleton.globals );
 	const sockets = createPoseSockets( model );
-	for ( const clip of model.clips ) clips.register( clip );
+	for ( let clipIndex = 0, clipList = model.clips; clipIndex < clipList.length; clipIndex++ ) {
+		const clip = clipList[clipIndex]!;
+		clips.register( clip );
+	}
 	const sampleRequest = createGpuSampleRequest( model.clips[0]! );
 	let volume = DEFAULT_BODY_VOLUME, female = false;
 	let resolved: PoseLayer[] = [], pendingLayers: PoseLayer[] = [], hasPose = false;

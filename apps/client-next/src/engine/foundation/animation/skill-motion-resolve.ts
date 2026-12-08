@@ -135,7 +135,8 @@ function SkillMotionResolve_FindInSet(
 		suffix = SkillMotionResolve_SetSuffix( set );
 	if ( stem ) {
 		const candidates = set === "default" ? [ stem, `${stem}-${suffix}` ] : [ `${stem}-${suffix}` ];
-		for ( const clip of candidates ) {
+		for ( let clipIndex = 0, clipList = candidates; clipIndex < clipList.length; clipIndex++ ) {
+			const clip = clipList[clipIndex]!;
 			const match = SkillMotionResolve_AdmitClip( input, clip );
 			if ( match ) {
 				return match;
@@ -146,7 +147,8 @@ function SkillMotionResolve_FindInSet(
 		return undefined;
 	}
 	const metadata = SkillMotionResolve_MergeStates( input.bodyStates, input.catalogStates );
-	for ( const [clip, definition] of Object.entries( metadata ) ) {
+	for ( let rowIndex = 0, rowList = Object.entries( metadata ); rowIndex < rowList.length; rowIndex++ ) {
+		const [clip, definition] = rowList[rowIndex]!;
 		if ( definition.stateId === stateId ) {
 			const match = SkillMotionResolve_AdmitClip( input, clip );
 			if ( match ) {

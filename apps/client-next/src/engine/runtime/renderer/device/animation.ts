@@ -170,7 +170,10 @@ Lets go of each sample of held, emptying it.
 ================
 */
 function releaseHeld( samples: SkeletalSamples, held: (Skeleton | null)[] ) {
-	for ( const skeleton of held ) if ( skeleton ) samples.release( skeleton );
+	for ( let skeletonIndex = 0, skeletonList = held; skeletonIndex < skeletonList.length; skeletonIndex++ ) {
+		const skeleton = skeletonList[skeletonIndex]!;
+		if ( skeleton ) samples.release( skeleton );
+	}
 	held.length = 0;
 }
 
@@ -700,7 +703,14 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 	================
 	*/
 	function holdsClock( row: Stream ): boolean {
-		for ( const skeleton of row.held ) if ( skeleton && samples.held( skeleton ) ) return true;
+		for (
+			let skeletonIndex2 = 0, skeletonList2 = row.held;
+			skeletonIndex2 < skeletonList2.length;
+			skeletonIndex2++
+		) {
+			const skeleton = skeletonList2[skeletonIndex2]!;
+			if ( skeleton && samples.held( skeleton ) ) return true;
+		}
 		return false;
 	}
 

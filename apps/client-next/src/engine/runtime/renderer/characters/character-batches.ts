@@ -127,7 +127,10 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 	================
 	*/
 	function releaseDraws( geometry: GeometryCommands, draws: readonly GeometryDraw[] ) {
-		for ( const draw of draws ) geometry.release( draw );
+		for ( let drawIndex = 0, drawList = draws; drawIndex < drawList.length; drawIndex++ ) {
+			const draw = drawList[drawIndex]!;
+			geometry.release( draw );
+		}
 	}
 
 	/*
@@ -185,7 +188,8 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		================
 		*/
 		retireModel( id: string ) {
-			for ( const key of keysOfModel( id ) ) {
+			for ( let keyIndex = 0, keyList = keysOfModel( id ); keyIndex < keyList.length; keyIndex++ ) {
+				const key = keyList[keyIndex]!;
 				const batch = batches.get( key );
 				if ( batch ) retiredDraws.push( ...batch.draws );
 				batches.delete( key );
@@ -200,7 +204,8 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		================
 		*/
 		releaseModel( geometry: GeometryCommands, id: string ) {
-			for ( const key of keysOfModel( id ) ) {
+			for ( let keyIndex2 = 0, keyList2 = keysOfModel( id ); keyIndex2 < keyList2.length; keyIndex2++ ) {
+				const key = keyList2[keyIndex2]!;
 				releaseDraws( geometry, batches.get( key )?.draws ?? [] );
 				batches.delete( key );
 			}
@@ -299,9 +304,15 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		*/
 		dispose( geometry: GeometryCommands | null ) {
 			for ( const batch of batches.values() ) {
-				for ( const draw of batch.draws ) geometry?.release( draw );
+				for ( let drawIndex2 = 0, drawList2 = batch.draws; drawIndex2 < drawList2.length; drawIndex2++ ) {
+					const draw = drawList2[drawIndex2]!;
+					geometry?.release( draw );
+				}
 			}
-			for ( const draw of retiredDraws ) geometry?.release( draw );
+			for ( let drawIndex3 = 0, drawList3 = retiredDraws; drawIndex3 < drawList3.length; drawIndex3++ ) {
+				const draw = drawList3[drawIndex3]!;
+				geometry?.release( draw );
+			}
 			retiredDraws = [];
 			batches.clear();
 		}

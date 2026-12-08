@@ -108,8 +108,12 @@ export function stableSlots( previous: readonly number[], rows: CharacterActor[]
 	byGid.clear();
 	slots.length = 0;
 	arrivals.length = 0;
-	for ( const actor of rows ) byGid.set( actor.gid, actor );
-	for ( const gid of previous ) {
+	for ( let actorIndex = 0, actorList = rows; actorIndex < actorList.length; actorIndex++ ) {
+		const actor = actorList[actorIndex]!;
+		byGid.set( actor.gid, actor );
+	}
+	for ( let gidIndex = 0, gidList = previous; gidIndex < gidList.length; gidIndex++ ) {
+		const gid = gidList[gidIndex]!;
 		const actor = byGid.get( gid ) ?? null;
 		if ( actor ) byGid.delete( gid );
 		slots.push( actor );
@@ -119,7 +123,10 @@ export function stableSlots( previous: readonly number[], rows: CharacterActor[]
 	let next = fillVacancies( slots, arrivals );
 	closeGaps( slots );
 	rows.length = 0;
-	for ( const actor of slots ) rows.push( actor! );
+	for ( let actorIndex2 = 0, actorList2 = slots; actorIndex2 < actorList2.length; actorIndex2++ ) {
+		const actor = actorList2[actorIndex2]!;
+		rows.push( actor! );
+	}
 	for ( ; next < arrivals.length; next++ ) rows.push( arrivals[next]! );
 }
 
@@ -317,9 +324,15 @@ export function createCharacterRows(
 		writeBatchRows( frame: PrepareFrame, group: GroupFrame ) {
 			const { rows, model, batch } = group;
 			rowPoses.length = 0;
-			for ( const actor of rows ) rowPoses.push( preparedPose( actor ) );
+			for ( let actorIndex3 = 0, actorList3 = rows; actorIndex3 < actorList3.length; actorIndex3++ ) {
+				const actor = actorList3[actorIndex3]!;
+				rowPoses.push( preparedPose( actor ) );
+			}
 			const refusals = batch.streams?.update( rowPoses, frame.geometry.prepareGpuBones, model );
-			for ( const reason of refusals ?? [] ) poses.reportGpuRefusal( rows[0]!.model, reason );
+			for ( let reasonIndex = 0, reasonList = refusals ?? []; reasonIndex < reasonList.length; reasonIndex++ ) {
+				const reason = reasonList[reasonIndex]!;
+				poses.reportGpuRefusal( rows[0]!.model, reason );
+			}
 			for ( let i = 0; i < rows.length; i++ ) {
 				const pose = rowPoses[i]!, transform = writeRowMatrix( frame, group, i );
 				for ( let p = 0; transform && p < model.primitives.length; p++ ) {

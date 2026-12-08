@@ -755,7 +755,8 @@ fs
 			let previous: GPUBindGroup | null = null;
 			let record = 0;
 			animated = false;
-			for ( const quad of scene.quads ) {
+			for ( let quadIndex = 0, quadList = scene.quads; quadIndex < quadList.length; quadIndex++ ) {
+				const quad = quadList[quadIndex]!;
 				if ( quad.fx ) animated = true;
 				const run = quad.run, count = run ? run.glyphs.length : 1;
 				if ( count === 0 ) continue;

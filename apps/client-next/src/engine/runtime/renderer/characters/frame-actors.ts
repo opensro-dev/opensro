@@ -229,7 +229,8 @@ export function createFrameActors( ports: FramePorts ) {
 		planDeferred( frame: PrepareFrame, shown: ReadonlySet<number> ) {
 			const ids: number[] = [], cache = new Map<number, Float32Array>();
 			deferredPoints.clear();
-			for ( const actor of publication.actors() ) {
+			for ( let actorIndex = 0, actorList = publication.actors(); actorIndex < actorList.length; actorIndex++ ) {
+				const actor = actorList[actorIndex]!;
 				if ( queueEffect( frame, actor, shown, cache ) ) ids.push( actor.gid );
 			}
 			deferredQueue = ids;
