@@ -13,6 +13,52 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fontAtlas, uiFixture } from "../helpers/ui-fixture.mjs";
 
+test("waiting for a listing keeps the world and skill bar usable outside the popup", t => {
+	const sent = [], f = uiFixture( message => sent.push( message ) );
+	t.after( () => f.dispose() );
+	Object.assign( f.state.gameplay, {
+		skills: [ 7 ],
+		quickSlots: [ { slot: 1, kind: 0x49, payload: 7 } ]
+	} );
+	const [x, y] = [ f.state.width / 2, f.state.height / 2 ];
+	for ( let now = 0; now < 1600; now += 100 ) f.ui.step( f.state, now );
+	f.ui.event( { kind: "activate", id: "mall-notice-close" } );
+	f.ui.step( f.state, 1600 );
+	f.state.gameplay = {
+		...f.state.gameplay,
+		partyMatching: {
+			auto: [],
+			page: 1,
+			pages: 1,
+			rows: [],
+			own: null,
+			request: null,
+			pending: null,
+			result: null,
+			joining: { name: "Listing leader", since: 1600 }
+		}
+	};
+	const waiting = f.ui.step( f.state, 1800 );
+	assert.ok( waiting );
+	assert.equal(
+		f.ui.blocks( x + 215, y + 100 ),
+		false,
+		"ground clicks and camera drags outside still reach the world"
+	);
+	assert.equal( f.ui.blocks( x, y ), true, "clicking the popup itself does not move the character" );
+	assert.ok( waiting.controls.some( c => c.id === "hotbar:1" ), "the pointer can still use the skill slot" );
+	f.ui.event( { kind: "key", code: "Digit1" } );
+	f.ui.event( { kind: "activate", id: "hotbar:1" } );
+	assert.deepEqual(
+		sent.flatMap( m => m.kind === "gameplay" && "skillId" in m.command ? [ m.command.skillId ] : [] ),
+		[ 7, 7 ]
+	);
+	f.ui.step( f.state, 2000 );
+	assert.equal( f.ui.blocks( x, y ), true, "using the skill does not dismiss the popup" );
+	f.ui.step( f.state, 11600 );
+	assert.equal( f.ui.blocks( x, y ), false, "the ordinary waiting timeout still retires the popup" );
+});
+
 for ( const leader of [ true, false ] ) {
 	test(`matching highlights the current party for ${leader ? "leaders" : "members"} on every page`, t => {
 		const f = uiFixture();

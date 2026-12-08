@@ -25,8 +25,10 @@ import {
 	MACRO_SKILL_GRID,
 	macroSkillBound,
 	macroSkillFitsPage,
-	type MacroHuntGroup
+	type MacroHuntGroup,
+	type MacroHuntPreference
 } from "./sro-macro-hud";
+import { drawMacroHuntPreference, type MacroPaint } from "./sro-macro-window";
 import { caption, childKey, placedRect, type MacroView } from "./v1696-macro-window";
 
 // macro_2.2dt: the Attack / Buff sub-tabs, then the two grids.
@@ -58,11 +60,12 @@ const HUNT_ROWS = [
 	{ row: "713/97/60", combo: 54, check: 8 },
 	{ row: "713/97/61", combo: 55, check: -1 }
 ] as const;
-// Leftover hunt state the layout cannot host: rows 57 and 61's right
-// halves (the Korean manner-mode caption and row 61's blank one) have no
-// MACRO_HUNT_CHECKS byte, and bytes 9 (the usage-time return), 10 (the
-// Dimension pillar) and 11 (Devil's Spirit) have no row, so
-// neither side draws anywhere.
+// Port-only: replace the previously unused right halves with the browser
+// preferences. They do not consume a byte in the native hunt settings.
+const HUNT_PREFERENCE_ROWS: Readonly<Record<string, MacroHuntPreference | undefined>> = {
+	"713/97/57": "macroStayInCenter",
+	"713/97/61": "macroDotLimit"
+};
 const HUNT_GROUP = "20", HUNT_RIGHT = "40", HUNT_CHECK = 44;
 // The page's own label tab 46 and its hidden scroll bar (five rows fit).
 const HUNT_TAB = "46", HUNT_SCROLL = "713/100";
@@ -147,7 +150,7 @@ function acquiredGrid( view: MacroView, draft: MacroSettings ) {
 	const scroll = Math.min( view.input.hud.acquiredScroll, max );
 	const origin = scroll * SKILL_COLUMNS;
 	const cells = gridOrder( view.window.layout ).acquired;
-	wheelZone( view, ACQUIRED_ZONE, "acquired" );
+	wheelZone( view, ACQUIRED_ZONE, "acquired", max );
 	for ( let i = 0; i < ACQUIRED_CELLS; i++ ) {
 		const skill = acquired[origin + i];
 		if ( !skill ) continue;
@@ -175,7 +178,7 @@ function useGrid( view: MacroView, draft: MacroSettings ) {
 	const scroll = Math.min( view.input.hud.skillScroll, max );
 	const origin = scroll * SKILL_COLUMNS;
 	const cells = gridOrder( view.window.layout ).use;
-	wheelZone( view, USE_ZONE, "use" );
+	wheelZone( view, USE_ZONE, "use", max );
 	for ( let i = 0; i < USE_CELLS; i++ ) {
 		const index = origin + i;
 		if ( index >= MACRO_SKILL_GRID ) break;
@@ -309,12 +312,13 @@ wheelZone
 The invisible hit target the scroll route reads (the v1.150 wheel ids).
 ================
 */
-function wheelZone( view: MacroView, key: string, zone: "acquired" | "use" ) {
+function wheelZone( view: MacroView, key: string, zone: string, limit: number ) {
 	view.frame.controls.push( {
 		id: MACRO_ID + "wheel:" + zone,
 		label: "",
-		kind: "button",
-		rect: placedRect( view, key )
+		kind: "region",
+		rect: placedRect( view, key ),
+		wheelLimit: limit
 	} );
 }
 
@@ -337,6 +341,8 @@ function scrollBar(
 	max: number
 ) {
 	if ( max <= 0 ) return;
+	const zone = name === "acquired-scroll" ? "acquired" : "use";
+	wheelZone( view, key, `${zone}:bar`, max );
 	const r = placedRect( view, key );
 	const bar = chatScrollbar(
 		name,
@@ -368,13 +374,22 @@ chosen page (inference: the lone authored tab shows lit), and the scroll
 bar stays hidden — the five rows fit.
 ================
 */
-export function drawV1696HuntPage( view: MacroView, draft: MacroSettings ) {
+export function drawV1696HuntPage( view: MacroView, draft: MacroSettings, paint: MacroPaint ) {
 	const win = view.window;
 	win.setChecked( HUNT_TAB, true );
 	caption( view, HUNT_TAB, view.input.copy( win.control( HUNT_TAB )!.textKey ) );
 	win.hide( HUNT_SCROLL );
 	for ( const [i, row] of HUNT_ROWS.entries() ) {
 		huntRow( view, draft, row, MACRO_HUNT_GROUPS[i]! );
+		const key = HUNT_PREFERENCE_ROWS[row.row];
+		if ( key ) {
+			const right = placedRect( view, row.row + "/" + HUNT_RIGHT );
+			const combo = placedRect( view, childKey( win, row.row + "/" + HUNT_GROUP, row.combo ) );
+			drawMacroHuntPreference( view.frame, paint, view.input, {
+				key,
+				rect: [ right[0], combo[1], right[2], combo[3] ]
+			} );
+		}
 	}
 }
 

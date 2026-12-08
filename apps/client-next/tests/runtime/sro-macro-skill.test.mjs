@@ -113,6 +113,7 @@ skillRef
  * @param {number} id
  * @param {{
  *   targetRequired?: boolean,
+ *   name?: string,
  *   actionMs?: number,
  *   group?: number,
  *   level?: number,
@@ -131,10 +132,12 @@ function skillRef( id, over = {} ) {
 		effectRider: false,
 		...(over.effectDurationMs !== undefined ? { effectDurationMs: over.effectDurationMs } : {}),
 		ui: {
-			name: `SKILL_${id}`,
+			name: over.name ?? `SKILL_${id}`,
 			trainable: true,
 			spCost: 1,
 			targetRequired: over.targetRequired === true,
+			// These fixtures exercise cast order with the nearby monster in reach.
+			...(over.targetRequired ? { range: 40 } : {}),
 			cooldownMs: over.cooldownMs ?? 0,
 			actionMs: over.actionMs ?? 600,
 			...(over.basicAttack ? { basicAttack: true } : {}),
@@ -180,10 +183,14 @@ asked, and an optional living monster already selected.
  * @param {{
  *   row: boolean,
  *   skillOn: number,
+ *   huntOn?: number,
+ *   dotLimit?: boolean,
  *   selectMonster?: boolean,
+ *   splashMonsterGid?: number,
  *   refs?: object[],
  *   known?: number[],
  *   attack?: object,
+ *   attacks?: {slot: number, skill: number}[],
  *   items?: {refObjId: number, typeFlags: number}[],
  *   equipped?: {slot: number, refObjId: number, body: number[]}[],
  *   buffs?: {slot: number, skill: number}[]
@@ -220,7 +227,16 @@ function macroWorld( setup ) {
 	};
 	entities.set( LOCAL_GID, local );
 	entities.set( MONSTER_GID, monster );
-	const g = createGameplay( f => sent.push( f ), () => {}, () => {}, gid => entities.get( gid ) );
+	const splash = setup.splashMonsterGid ? { ...monster, gid: setup.splashMonsterGid, x: 25 } : undefined;
+	if ( splash ) entities.set( splash.gid, splash );
+	const g = createGameplay(
+		f => sent.push( f ),
+		() => {},
+		() => {},
+		gid => entities.get( gid ),
+		() => {},
+		() => splash ? [ monster, splash ] : []
+	);
 	g.bootstrap( {
 		character: {
 			hp: 100,
@@ -242,12 +258,16 @@ function macroWorld( setup ) {
 	// seed's last entity owns localGid; the monster must not overwrite it.
 	g.seed( monster );
 	g.seed( local );
-	g.experimental( experimentalGameplay( experimentalOptions( { sroMacro: setup.row } ) ) );
+	g.experimental(
+		experimentalGameplay( experimentalOptions( { sroMacro: setup.row, macroDotLimit: setup.dotLimit } ) )
+	);
 	g.receive(
 		macroReplay( {
 			skillOn: setup.skillOn,
+			huntOn: setup.huntOn,
+			...(setup.huntOn ? { hunt: [ 1, ...Array( 11 ).fill( 0 ) ] } : {}),
 			buff: setup.buffs ?? [ { slot: 0, skill: BUFF } ],
-			attack: [ { slot: 0, skill: ATTACK } ]
+			attack: setup.attacks ?? [ { slot: 0, skill: ATTACK } ]
 		} ),
 		0
 	);
@@ -262,6 +282,102 @@ function macroWorld( setup ) {
 	}
 	return { sent, g, local, monster };
 }
+
+test("Auto Hunt does not queue another Warlock DoT while a cast awaits server results", () => {
+	const poison = 9152;
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		huntOn: 1,
+		dotLimit: true,
+		selectMonster: true,
+		known: [ ATTACK, poison ],
+		buffs: [],
+		attacks: [ { slot: 0, skill: ATTACK }, { slot: 1, skill: poison } ],
+		attack: { name: "SKILL_EU_WARLOCK_DOTA_BURN_A_01", admit: REPLACE_ADMIT, cooldownMs: 20000 },
+		refs: [ skillRef( poison, {
+			name: "SKILL_EU_WARLOCK_DOTA_POISON_A_01",
+			targetRequired: true,
+			admit: REPLACE_ADMIT
+		} ) ]
+	} );
+	const presses = () => sent.filter( row => row.opcode === SKILL_PRESS_OPCODE ).length;
+	g.step( 100, local );
+	assert.equal( presses(), 1 );
+	g.step( 800, local );
+	assert.equal( presses(), 1, "no second press before the cast opens" );
+	g.receive( castOpen( ATTACK, 91 ), 850 );
+	g.step( 1700, local );
+	assert.equal( presses(), 1, "no queued press before the cast closes" );
+	g.receive( castClose( 91 ), 1750 );
+	g.step( 1800, local );
+	assert.equal( presses(), 2, "server close reopens the attack list" );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 1810 );
+	g.step( 2500, local );
+	assert.equal( presses(), 2, "a server arm is not a cast result" );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 0 ) }, 2510 );
+	g.step( 2600, local ); // Rewind the completed pass.
+	g.step( 2601, local );
+	assert.equal( presses(), 3, "a server release cancels the unresolved approach" );
+	g.dispose();
+});
+
+test("Auto Hunt changes target only after the second confirmed DoT", () => {
+	const nextMonster = 3, poison = 9152;
+	const { g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		huntOn: 1,
+		dotLimit: true,
+		selectMonster: true,
+		splashMonsterGid: nextMonster,
+		buffs: [],
+		attack: { name: "SKILL_EU_WARLOCK_DOTA_BURN_A_01" },
+		refs: [ skillRef( poison, { name: "SKILL_EU_WARLOCK_DOTA_POISON_A_01" } ) ]
+	} );
+	const applied = ( skill, token, at ) => {
+		const payload = Uint8Array.from( [ MONSTER_GID, skill, token ].flatMap( u32le ) );
+		g.receive( { opcode: 0xb419, payload }, at );
+	};
+	applied( ATTACK, 77, 5 );
+	g.step( 10, local );
+	assert.equal( g.skillTarget(), MONSTER_GID );
+	applied( poison, 78, 20 );
+	g.step( 30, local );
+	assert.equal( g.skillTarget(), nextMonster );
+	g.dispose();
+});
+
+test("Auto Hunt skips a Warlock splash while a visible secondary recipient has two server effects", () => {
+	const splashGid = 3;
+	const burn = 9105;
+	const poison = 9152;
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		huntOn: 1,
+		dotLimit: true,
+		selectMonster: true,
+		splashMonsterGid: splashGid,
+		buffs: [],
+		attack: { name: "SKILL_EU_WARLOCK_DOTA_DISEASE_B_01" },
+		refs: [
+			skillRef( burn, { name: "SKILL_EU_WARLOCK_DOTA_BURN_A_01" } ),
+			skillRef( poison, { name: "SKILL_EU_WARLOCK_DOTA_POISON_A_01" } )
+		]
+	} );
+	for ( const [skill, token] of [ [ burn, 77 ], [ poison, 78 ] ] ) {
+		const payload = Uint8Array.from( [ splashGid, skill, token ].flatMap( u32le ) );
+		g.receive( { opcode: 0xb419, payload }, 5 );
+	}
+	const presses = () => sent.filter( row => row.opcode === SKILL_PRESS_OPCODE ).length;
+	g.step( 100, local );
+	assert.equal( presses(), 0 );
+	g.receive( { opcode: 0xb6a0, payload: Uint8Array.from( [ 1, ...u32le( 77 ) ] ) }, 120 );
+	g.step( 130, local );
+	assert.equal( presses(), 1, "server retirement reopens splash admission" );
+	g.dispose();
+});
 
 for ( const [ranged, ammoKind] of [ [ 12, 2 ], [ 6, 1 ] ] ) {
 	test(`macro buffs on harp then waits for ${ranged === 12 ? "bolt" : "arrow"} equip before attack`, () => {

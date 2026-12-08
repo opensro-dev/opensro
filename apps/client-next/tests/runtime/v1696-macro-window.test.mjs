@@ -20,8 +20,18 @@ open
 Set the option and settle the world before opening the window.
 ================
 */
-function open( t, on, setup = /** @type {(f: any) => void} */ (() => {}) ) {
-	const sent = [], f = uiFixture( message => sent.push( message ) );
+function open( t, on, setup = /** @type {(f: any) => void} */ (() => {}), extensions = {} ) {
+	const sent = [],
+		f = uiFixture(
+			message => sent.push( message ),
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			extensions
+		);
 	t.after( () => f.dispose() );
 	f.state.width = 1024;
 	f.state.height = 768;
@@ -73,6 +83,86 @@ test("off: the original menu draws without requesting later layouts", t => {
 	const out = step( o => o.controls.some( c => c.id === "sro-macro:options:0" ) );
 	control( out, "sro-macro:switch:0" );
 	assert.ok( !f.requested.some( p => /res-ui-v1696\/macro_.*\.json/.test( p ) ) );
+});
+
+test("Auto Hunt shows both local options and only commits checkbox edits on Save", t => {
+	const saved = [];
+	const { f, step } = open( t, false, macro, { saveExperimental: value => saved.push( value ) } );
+	const stay = "sro-macro:hunt-preference:macroStayInCenter";
+	const dots = "sro-macro:hunt-preference:macroDotLimit";
+	const click = id => f.ui.event( { kind: "activate", id } );
+	const huntPage = () => {
+		click( "sro-macro-icon" );
+		step( out => out.controls.some( c => c.id === "sro-macro:options:2" ) );
+		click( "sro-macro:options:2" );
+		return step( out => out.controls.some( c => c.id === "sro-macro:save" ) );
+	};
+	let out = huntPage();
+	assert.equal( control( out, stay ).selected, false );
+	assert.equal( control( out, dots ).selected, false );
+	click( stay );
+	assert.equal( control( step(), stay ).selected, true );
+	click( "sro-macro:cancel" );
+	assert.equal( saved.length, 0 );
+	step();
+	out = huntPage();
+	assert.equal( control( out, stay ).selected, false );
+	click( stay );
+	click( dots );
+	assert.equal( saved.length, 0 );
+	click( "sro-macro:save" );
+	assert.equal( saved.length, 1 );
+	assert.equal( saved[0]?.macroStayInCenter, true );
+	assert.equal( saved[0]?.macroDotLimit, true );
+	step();
+	out = huntPage();
+	assert.equal( control( out, stay ).selected, true );
+	assert.equal( control( out, dots ).selected, true );
+});
+
+test("the authored Auto Hunt renderer uses the free right-hand rows for both preferences", async () => {
+	const { drawV1696HuntPage } = await import( "../../src/engine/runtime/ui/hud/v1696-macro-pages.ts" );
+	/** @type {Map<string, { rect?: number[], textKey?: string, children?: string[], id?: number }>} */
+	const controls = new Map( [ [ "46", { rect: [ 10, 0, 100, 24 ], textKey: "Auto Hunt" } ] ] );
+	for ( let i = 0; i < 5; i++ ) {
+		const row = `713/97/${57 + i}`, y = 30 + i * 32;
+		controls.set( row + "/20", { children: [ row + "/20/combo" ] } );
+		controls.set( row + "/20/combo", { id: 51 + i, rect: [ 10, y, 150, 24 ] } );
+		controls.set( row + "/40", { children: [ row + "/40/check" ], rect: [ 180, y, 210, 24 ] } );
+		controls.set( row + "/40/check", { id: 44, rect: [ 180, y, 16, 16 ] } );
+	}
+	const frame = {
+		controls: [],
+		quads: [],
+		paths: [],
+		text: { quads: () => [] },
+		resources: { size: () => [ 16, 16 ] }
+	};
+	const view = /** @type {any} */ ({
+		frame,
+		rect: [ 100, 80, 400, 220 ],
+		input: {
+			copy: text => text,
+			hud: { huntPreferenceDraft: { macroDotLimit: true } },
+			huntPreferences: { macroStayInCenter: true, macroDotLimit: false }
+		},
+		window: {
+			layout: { root: { rect: [ 0, 0, 400, 220 ] } },
+			control: key => controls.get( key ),
+			setChecked() {},
+			setId() {},
+			setLabel() {},
+			hide() {},
+			show() {}
+		}
+	});
+	drawV1696HuntPage( view, defaultMacroSettings(), /** @type {any} */ ({ image() {} }) );
+	const stay = control( frame, "sro-macro:hunt-preference:macroStayInCenter" );
+	const dots = control( frame, "sro-macro:hunt-preference:macroDotLimit" );
+	assert.deepEqual( stay.rect, [ 280, 110, 210, 24 ] );
+	assert.deepEqual( dots.rect, [ 280, 238, 210, 24 ] );
+	assert.equal( stay.selected, true );
+	assert.equal( dots.selected, true );
 });
 
 test("dragging worn and bag gear into Auto-Skills keeps the two pages independent", t => {
@@ -224,6 +314,89 @@ test("the skill cells precede their wheel zones in hit order and follow authored
 		32,
 		32
 	] );
+});
+
+/*
+================
+openScrollableSkills
+
+Place overflow lists at a screen edge and read the first visible skill from
+published controls, not the HUD's internal offset.
+================
+*/
+function openScrollableSkills( t, edge ) {
+	const { f, step } = open( t, false, f => {
+		const skills = Array.from( { length: 72 }, ( _, i ) => ({
+			id: 30000 + i,
+			group: 30000 + i,
+			name: `Strike ${i}`,
+			targetRequired: true,
+			actionMs: 600,
+			cooldownMs: 0
+		}) );
+		Object.assign( f.state.gameplay, {
+			sroMacro: { ...defaultMacroSettings(), available: 7 },
+			skills: skills.map( skill => skill.id ),
+			skillIndex: new Map( skills.map( skill => [ skill.id, skill ] ) )
+		} );
+	} );
+	f.ui.event( { kind: "activate", id: "sro-macro-icon" } );
+	step( out => out.controls.some( c => c.id === "sro-macro:options:0" ) );
+	f.ui.event( { kind: "activate", id: "sro-macro:options:0" } );
+	const drag = "window-drag:SroMacroOptions";
+	step( out => out.controls.some( c => c.id === drag && c.draggable ) );
+	f.ui.event( { kind: "activate", id: "sro-macro:tab:1" } );
+	const before = step( out =>
+		out.controls.some( c => c.id === "sro-macro:skill-add:30000" ) &&
+		out.controls.some( c => c.id === drag && c.draggable )
+	);
+	f.ui.event( { kind: "drag", id: drag, dx: edge * 900, dy: -edge * 900 } );
+	const moved = step();
+	assert.notDeepEqual( control( moved, drag ).rect, control( before, drag ).rect );
+	const first = () => step().controls.find( c => c.id.startsWith( "sro-macro:skill-add:" ) )?.id;
+	const scroll = ( rect, delta ) =>
+		f.ui.event( {
+			kind: "scroll",
+			x: rect[0] + rect[2] / 2,
+			y: rect[1] + rect[3] / 2,
+			delta
+		} );
+	return { f, step, first, scroll, moved };
+}
+
+for ( const edge of [ -1, 1 ] ) {
+	test(`Auto-Skills wheel over its scrollbar works at the ${edge < 0 ? "bottom left" : "top right"} edge`, t => {
+		const { f, step, first, scroll, moved } = openScrollableSkills( t, edge );
+		const down = control( moved, "sro-macro:acquired-scroll:1" ).rect;
+		assert.equal( f.ui.blocks( down[0] + down[2] / 2, down[1] + down[3] / 2 ), true );
+		assert.equal( first(), "sro-macro:skill-add:30000" );
+		scroll( down, 1 );
+		const movedFirst = first();
+		assert.ok( movedFirst && movedFirst !== "sro-macro:skill-add:30000" );
+		control( step(), "sro-macro:acquired-scroll:-1" );
+		f.ui.event( { kind: "activate", id: "sro-macro:acquired-scroll:-1" } );
+		assert.equal( first(), "sro-macro:skill-add:30000", "the arrow steps the same offset" );
+	});
+}
+
+test("Auto-Skills receives wheel input over its grid while Guild is open elsewhere", t => {
+	const { f, step, first, scroll } = openScrollableSkills( t, -1 );
+	f.ui.event( { kind: "activate", id: "open-window:Guild" } );
+	const grid = control( step(), "sro-macro:wheel:acquired" ).rect;
+	assert.equal( f.ui.stats().panel, "Guild" );
+	assert.equal( first(), "sro-macro:skill-add:30000" );
+	scroll( grid, 1 );
+	assert.notEqual( first(), "sro-macro:skill-add:30000" );
+});
+
+test("Auto-Skills reverses immediately after excess wheel ticks at the end", t => {
+	const { first, scroll, moved } = openScrollableSkills( t, 1 );
+	const grid = control( moved, "sro-macro:wheel:acquired" ).rect;
+	for ( let i = 0; i < 30; i++ ) scroll( grid, 1 );
+	const last = first();
+	assert.ok( last && last !== "sro-macro:skill-add:30000" );
+	scroll( grid, -1 );
+	assert.notEqual( first(), last, "one reverse tick moves off the last row" );
 });
 
 test("a skin switch closes the macro window", t => {

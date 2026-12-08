@@ -21,6 +21,7 @@ import { guildBanRefused, guildSoldierRefusal } from "@/engine/foundation/gamepl
 import { advanceGuildWarClock } from "@/engine/foundation/gameplay/guild-war";
 import { isNameColorGuard } from "@/engine/foundation/gameplay/name-color";
 import { exchangeOpenWarning } from "@/engine/foundation/gameplay/exchange";
+import type { Pose } from "@/engine/contracts/gameplay";
 import { planarDistance, sameCoordinateSpace } from "@/engine/foundation/world/world-space";
 import { createSpeedJournal, type SpeedFrameRow } from "@/engine/foundation/gameplay/speed-journal";
 import {
@@ -426,6 +427,7 @@ import { createBetaPlayerMap, OP_JOB_WAR_MAP, OP_JOB_WAR_TELEPORT } from "./beta
 import { createCaravanStars } from "./caravan-stars/caravan-stars";
 import { createContributorTitles } from "./contributor-titles/contributor-titles";
 import { createSroMacro } from "./sro-macro/sro-macro";
+import { isWarlockMacroDot, macroDotAreaRadius, macroDotAtLimit } from "@/engine/foundation/gameplay/sro-macro-dot";
 import {
 	BAG_FIRST_SLOT,
 	emptyMacroPotionQueue,
@@ -459,8 +461,12 @@ import {
 } from "@/engine/foundation/gameplay/sro-macro-skill";
 import {
 	HUNT_BYTE_PILLAR,
+	HUNT_BYTE_RANGE,
+	HUNT_RANGE_IN_PLACE,
+	huntContains,
 	huntItemKind,
 	huntRangeReach,
+	huntSearchPoints,
 	isDimensionPillarTarget,
 	isMacroHuntNeverTarget,
 	macroUsageTimeEnded,
@@ -709,7 +715,16 @@ const MOVEMENT_SEATED = 4;
 const MOVEMENT_DROPPED_ABNORMAL = 0x40 | 0x80 | 0x1000 | 0x4000;
 // B2CD kind 1 admits a command (75BAA0); count 2 queues it behind an open one.
 const ACTION_STATE_ARM = 1;
+const ACTION_STATE_RELEASE = 2;
+const ACTION_STATE_NOTICE = 3;
 const QUEUED_COMMANDS = 2;
+// B245 opens a cast with its token at +10. B505 mode 2 closes that token (+2).
+const MACRO_CAST_PHASE_OPCODE = 0xb505;
+const MACRO_CAST_CLOSE = 2;
+const MACRO_CAST_REFUSED = 2;
+const MACRO_CAST_CLOSE_BYTES = 6;
+const MACRO_CAST_OPEN_TOKEN_OFFSET = 10;
+const MACRO_CAST_CLOSE_TOKEN_OFFSET = 2;
 const ITEM_NOTICE_CATEGORY = 1;
 const ITEM_INTERACTION_REFUSAL = 0x35;
 // 6CB5C0 prints {1, 0x34} (UIIT_MSG_STRGERR_STORAGE_OPERATION_BLOCKED)
@@ -785,6 +800,8 @@ function skillPressAnswer( frame: WireFrame, localGid: number ): "answered" | "q
 // Port-only (#3907): the Auto-Hunt tick resends an unanswered request at
 // most once a second.
 const MACRO_HUNT_RETRY_MS = 1000;
+// Position requests truncate to whole units on each axis.
+const MACRO_HUNT_CENTER_TOLERANCE = 2;
 
 // 006de280 (v1.696): the hunt combat step re-arms its basic-attack
 // fallback 0xbb8 ms after firing, not on the port's 1 s retry.
@@ -1807,12 +1824,12 @@ Cancel continuation before waiting on presentation. Otherwise a new basic
 attack can arrive in the same batch as the previous close and starve the walk.
 ================
 	*/
-	function cancelActionForMovement() {
+	function cancelActionForMovement( clearQueue = false ) {
 		// A ground click also drops a skill press held for its cooldown, and
 		// the run-up to a pressed skill's target.
 		if ( skillPress.cancel() ) dirty = true;
 		if ( skillPress.approachEnded() ) dirty = true;
-		const cancel = actionSession.cancelForMovement();
+		const cancel = actionSession.cancelForMovement( clearQueue );
 		if ( !cancel ) return;
 		sendFrame( cancel );
 		actionSession.sentCancellation();
@@ -2060,6 +2077,10 @@ pending copy, and the next settings replay repairs what it commits.
 	let sroMacroEnabled = false;
 	let macroPotionQueue = emptyMacroPotionQueue();
 	let macroSkillLoop = emptyMacroSkillLoop();
+	// Port-only, custom. Serialize Warlock DoT presses through the server's
+	// cast close, after every recipient attachment has been published.
+	let macroDotLimit = false;
+	let macroDotFlight: { skill: number; gid: number; token?: number; armed?: boolean; } | undefined;
 	// Port-only: the attack press queued behind a running cast (the server
 	// keeps one and a newer press replaces it). It holds the attack step until
 	// that skill starts, so the list keeps its order (checkMacroSkill).
@@ -2087,7 +2108,16 @@ pending copy, and the next settings replay repairs what it commits.
 		}
 	>();
 	let macroHuntStartedAtMs = 0;
-	let macroHuntWasOn = false;
+	let macroStayInCenter = false;
+	const macroHuntArea = {
+		center: undefined as Pose | undefined,
+		engagedGid: undefined as number | undefined,
+		attackers: new Set<number>(),
+		returning: false,
+		searchIndex: 0,
+		retryWalkAt: 0,
+		returnGoal: undefined as Pose | undefined
+	};
 	// The last Auto-Hunt request and when it went out: one request per
 	// MACRO_HUNT_RETRY_MS, so a step the server has not answered yet
 	// (rebirth, berserk, pickup, select, hunt OFF) is not resent each tick.
@@ -2583,12 +2613,13 @@ clears it when another character enters.
 		sroMacro.clear();
 		macroPotionQueue = emptyMacroPotionQueue();
 		macroSkillLoop = emptyMacroSkillLoop();
+		macroDotFlight = undefined;
 		macroSwapWaits.clear();
 		macroQueuedAttack = undefined;
 		macroSwapPending = undefined;
 		macroSwapRetries.clear();
 		macroHuntStartedAtMs = 0;
-		macroHuntWasOn = false;
+		clearMacroHuntArea();
 		macroHuntLastAction = "";
 		macroHuntLastActionAtMs = 0;
 		uniqueRank.clear();
@@ -2838,6 +2869,9 @@ The Experimental window's gameplay rows (experimentalGameplay).
 				if ( live ) sendAmmoReloadPreference();
 			}
 			sroMacroEnabled = value.sroMacro === true;
+			macroStayInCenter = value.macroStayInCenter === true;
+			macroDotLimit = value.macroDotLimit === true;
+			if ( !sroMacroEnabled || !macroDotLimit ) macroDotFlight = undefined;
 			predictedQueuedCast = value.predictedQueuedCast === true;
 		},
 		/*
@@ -3277,6 +3311,7 @@ Entity removal retires targeting and combat references in the same frame.
 				}
 			} else {
 				approach = interactionApproachTransition( approach, { kind: "despawn", gid: event.gid } );
+				if ( macroDotFlight?.gid === event.gid && !macroDotFlight.token ) macroDotFlight = undefined;
 				combat.remove( event.gid, soundClock );
 				pickup.remove( event.gid );
 				targeting.remove( event.gid );
@@ -5965,6 +6000,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					return true;
 				}
 				if ( actionSession.receive( frame ) ) {
+					if ( macroDotFlight ) observeMacroDotFlight( frame );
 					pickup.receive( frame );
 					// B2CD releases the action queue, not a movement prediction. The
 					// movement acknowledgement owns acceptance/refusal of the walk.
@@ -7303,6 +7339,16 @@ Packet handling must not depend on which HUD panel is currently open.
 					} ),
 					target = targeting.receive( frame.opcode, frame.payload ),
 					fight = combat.receive( frame.opcode, frame.payload, now );
+				const sources = combat.takeLocalDamageSources();
+				if ( sources.length && live && sroMacroEnabled ) {
+					const settings = sroMacro.view();
+					if ( settings?.huntOn && macroHuntStationary( settings.hunt ) ) {
+						for ( const gid of sources ) {
+							if ( readEntity( gid )?.kind === "monster" ) macroHuntArea.attackers.add( gid );
+						}
+					}
+				}
+				if ( macroDotFlight ) observeMacroDotFlight( frame );
 				if (
 					macroSwapPending !== undefined && frame.opcode === ITEM_MOVE_RESPONSE_OPCODE && item &&
 					!inventory.state().inventoryPending
@@ -7833,6 +7879,7 @@ before take assembles the presentation snapshot.
 			) {
 				sendFrame( frame );
 			}
+			const huntReturning = guardMacroHuntArea( now, local );
 			// A held click walks as soon as every gate that held it clears:
 			// the caster leaves action state 2 (the skill's action window
 			// ends or it is cancelled) and the ground-skill suppress window
@@ -7930,7 +7977,7 @@ before take assembles the presentation snapshot.
 				mp: vital?.mp ?? potionFacts.mp,
 				abnormal: vital?.abnormal ?? potionFacts.abnormal
 			};
-			predictQueuedCast( now, local );
+			if ( !huntReturning ) predictQueuedCast( now, local );
 			const low = [
 				vitalWarning( potionFacts.hp, potionFacts.maxHp ),
 				vitalWarning( potionFacts.mp, potionFacts.maxMp )
@@ -7953,8 +8000,10 @@ before take assembles the presentation snapshot.
 			checkMacroPotion( now );
 			// Hunt selects (and survives) before the skill tick so a new
 			// target is visible to Auto-Skills on the same frame.
-			checkMacroHunt( now, local );
-			checkMacroSkill( now, local );
+			if ( !huntReturning ) {
+				checkMacroHunt( now, local );
+				checkMacroSkill( now, local );
+			}
 
 			// A predicted attack chase follows its target: while the target
 			// moves, the leg re-aims at its new boundary, as the server's
@@ -8351,6 +8400,8 @@ World transfer retires spatial work while retaining character/session data.
 			arrowKeys.clear();
 			targeting.clear();
 			combat.clear( true );
+			macroDotFlight = undefined;
+			clearMacroHuntArea();
 			skillPress.clear();
 			localGid = 0;
 			worldClock = undefined;
@@ -8428,6 +8479,73 @@ dispose
 	};
 	/*
 ================
+macroHuntDotFull
+
+Port-only, custom. A monster is full only on observed authority; an
+unresolved local DoT press does not make the target ineligible for hunting.
+================
+	*/
+	function macroHuntDotFull( gid: number ): boolean {
+		if ( !macroDotLimit ) return false;
+		const { vitals, attachedEffects } = combat.state();
+		return macroDotAtLimit( gid, vitals.find( row => row.gid === gid )?.abnormal ?? 0, attachedEffects, catalog );
+	}
+	/*
+================
+macroDotSplashBlocked
+
+Secondary recipients are selected on the server at release. Conservatively
+honor the cap on visible living neighbors in the authored splash radius.
+================
+	*/
+	function macroDotSplashBlocked( metadata: SkillMetadata, target: EntityState, local: EntityState ): boolean {
+		const radius = macroDotAreaRadius( metadata );
+		if ( !radius ) return false;
+		const reach = radius + (bodyRadii.get( local.refObjId ) ?? 0);
+		return listMonsters().some( row =>
+			row.gid !== target.gid && row.appearanceState?.[0] !== 2 &&
+			huntContains( target, row, reach + (bodyRadii.get( row.refObjId ) ?? 0) ) && macroHuntDotFull( row.gid )
+		);
+	}
+	/*
+================
+observeMacroDotFlight
+
+Only the matching cast's close unlocks after B245 opens it. An arm is not
+a result: an accepted press may still have to run into range first.
+================
+	*/
+	function observeMacroDotFlight( frame: WireFrame ) {
+		const flight = macroDotFlight;
+		if ( !flight ) return;
+		const p = frame.payload;
+		if ( flight.token ) {
+			if (
+				frame.opcode === MACRO_CAST_PHASE_OPCODE && p.length === MACRO_CAST_CLOSE_BYTES &&
+				p[0] === MACRO_CAST_CLOSE &&
+				viewOf( p ).getUint32( MACRO_CAST_CLOSE_TOKEN_OFFSET, true ) === flight.token
+			) macroDotFlight = undefined;
+			return;
+		}
+		if ( frame.opcode === SKILL_CAST_RESULT_OPCODE ) {
+			if ( p[0] === MACRO_CAST_REFUSED ) {
+				macroDotFlight = undefined;
+				return;
+			}
+			const open = ownCastTarget( p, localGid );
+			if ( open?.skill === flight.skill && (!open.target || open.target === flight.gid) ) {
+				flight.token = viewOf( p ).getUint32( MACRO_CAST_OPEN_TOKEN_OFFSET, true );
+			}
+			return;
+		}
+		if ( frame.opcode !== ACTION_STATE_OPCODE ) return;
+		if ( p[0] === ACTION_STATE_ARM ) flight.armed = true;
+		if ( p[1] === 0 && (p[0] === ACTION_STATE_NOTICE || flight.armed && p[0] === ACTION_STATE_RELEASE) ) {
+			macroDotFlight = undefined;
+		}
+	}
+	/*
+================
 checkMacroSkill
 
 Port-only, not native (#3907): one tick of the SRO Macro's auto-skill
@@ -8450,6 +8568,7 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 		}
 		// Keep the cursor on this skill until the equipment transaction resolves.
 		if ( inventory.state().inventoryPending ) return;
+		if ( macroDotLimit && settings.huntOn && macroDotFlight ) return;
 		// selectionIntent: the clicked monster even before its B45A grant, as
 		// a hotbar press does (targeting.ts). state().target alone lagged the
 		// grant and left the attack step idle after a fresh click.
@@ -8472,7 +8591,9 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 			queued && (!ownCasts.length || now - queued.atMs >= MACRO_SKILL_QUEUE_HOLD_MS ||
 				ownCasts.some( cast => cast.skill === queued.skill ))
 		) macroQueuedAttack = undefined;
-		const attackOpen = monsterTargeted && !macroQueuedAttack;
+		const defending = !settings.huntOn || !macroHuntStationary( settings.hunt ) ||
+			(targetGid !== undefined && macroHuntArea.attackers.has( targetGid ));
+		const attackOpen = monsterTargeted && defending && !macroQueuedAttack;
 		// One entry is judged per look; an entry that cannot be pressed (not
 		// learned, on cooldown, refused, already on) is passed over at once so
 		// the next usable entry of the list goes out in the same tick.
@@ -8539,6 +8660,16 @@ equip was attempted, false when the next entry may be tried immediately.
 		if ( !castableSkill( skillId ) ) return false;
 		const metadata = catalog.find( row => row.id === skillId );
 		if ( !metadata || metadata.groundTarget || metadata.basicAttack ) return false;
+		const limitsDot = macroDotLimit && settings.huntOn && pick.list === "attack" && isWarlockMacroDot( metadata );
+		if ( limitsDot && targetGid && target ) {
+			if ( casting || macroHuntDotFull( targetGid ) || macroDotSplashBlocked( metadata, target, local ) ) {
+				return false;
+			}
+		}
+		if (
+			pick.list === "attack" && settings.huntOn && macroHuntStationary( settings.hunt ) &&
+			(!target || !macroHuntArea.attackers.has( target.gid ) || !macroHuntCanStrike( target, metadata ))
+		) return false;
 		if ( skillCooldown( combat.state().skillCooldowns, skillId, metadata.cooldownGroup ?? 0, now ) ) {
 			return false;
 		}
@@ -8678,6 +8809,12 @@ equip was attempted, false when the next entry may be tried immediately.
 			admission.gate === "own cast running";
 		if ( behindCast && admissionFor( bag, false ).kind !== "admit" ) return false;
 		if ( pick.list === "attack" && (!targetGid || !target) ) return false;
+		if ( pick.list === "attack" && settings.huntOn && target && !macroHuntCanStrike( target, metadata ) ) {
+			if ( casting || !macroHuntApproach( target, now, local ) ) return false;
+			// An approach is not a cast: keep this entry for the next look.
+			macroSkillLoop = { ...macroSkillLoop, attack: Math.max( 0, macroSkillLoop.attack - 1 ) };
+			return true;
+		}
 		const command = pick.list === "attack" && targetGid ?
 			{ kind: "skill" as const, skillId, gid: targetGid } :
 			{ kind: "skill" as const, skillId };
@@ -8687,6 +8824,7 @@ equip was attempted, false when the next entry may be tried immediately.
 			return true;
 		}
 		macroSkillLoop = macroSkillCast( macroSkillLoop, now, metadata.actionMs ?? 0 );
+		if ( limitsDot && targetGid ) macroDotFlight = { skill: skillId, gid: targetGid };
 		macroSwapWaits.delete( skillId );
 		if ( behindCast ) macroQueuedAttack = { skill: skillId, atMs: now };
 		dirty = true;
@@ -8720,6 +8858,219 @@ returns false.
 		macroHuntLastActionAtMs = now;
 		return false;
 	}
+	/*
+================
+clearMacroHuntArea
+================
+	*/
+	function clearMacroHuntArea() {
+		macroHuntArea.center = undefined;
+		macroHuntArea.engagedGid = undefined;
+		macroHuntArea.attackers.clear();
+		macroHuntArea.returning = false;
+		macroHuntArea.searchIndex = 0;
+		macroHuntArea.retryWalkAt = 0;
+		macroHuntArea.returnGoal = undefined;
+	}
+	/*
+================
+macroHuntStopCombat
+
+Dismissing a target alone does not stop a server-side action.
+================
+	*/
+	function macroHuntStopCombat( now: number, local: EntityState ) {
+		cancelActionForMovement( true );
+		macroQueuedAttack = undefined;
+		if ( movement.approachPredictedSince() !== undefined ) movement.settlePrediction( now );
+		chase = undefined;
+		runUpSkill = 0;
+		const target = targeting.selectionIntent();
+		if ( !target ) return;
+		// Drop an unanswered select too; the late grant names its gid and
+		// will not replace a different selection or clear a release barrier.
+		targeting.remove( target );
+		api.command( { kind: "release-target" }, now, undefined, local );
+	}
+	/*
+================
+macroHuntWalk
+
+Recompute from the live pose rather than storing an autonomous click.
+================
+	*/
+	function macroHuntWalk( destination: Pose, now: number, local: EntityState ): boolean {
+		if ( groundWalkRefusal( now, local ) || npcRefusesWalk( destination, worldReferences.npcs() ) ) return false;
+		try {
+			return !!api.command( { kind: "move", destination }, now, undefined, local );
+		} catch {
+			return false;
+		}
+	}
+	/*
+================
+macroHuntStationary
+================
+	*/
+	function macroHuntStationary( hunt: readonly number[] ): boolean {
+		return (hunt[HUNT_BYTE_RANGE] ?? HUNT_RANGE_IN_PLACE) === HUNT_RANGE_IN_PLACE;
+	}
+	/*
+================
+macroHuntCanStrike
+
+Conservative stationary range, without counting both bodies' spacing.
+================
+	*/
+	function macroHuntCanStrike( target: EntityState, metadata?: SkillMetadata ): boolean {
+		const pose = movement.state().pose;
+		const reach = metadata?.range || equippedReach();
+		return !!pose && reach !== undefined && huntContains( pose, target, reach );
+	}
+	/*
+================
+macroHuntApproach
+
+Do not start a server-led chase to a moving target from outside attack
+range. Walk to a fixed, admitted point inside the circle first.
+================
+	*/
+	function macroHuntApproach( target: EntityState, now: number, local: EntityState ): boolean {
+		const hunt = sroMacro.view()?.hunt;
+		const center = macroHuntArea.center;
+		if ( !hunt || !center || macroHuntStationary( hunt ) ) return false;
+		const walk = movement.state(), from = walk.pose;
+		if ( !from || !actionSession.released() || groundWalkRefusal( now, local ) ) return false;
+		if ( walk.pendingMoves || walk.moving ) return true;
+		const reach = huntRangeReach( hunt[HUNT_BYTE_RANGE] ?? HUNT_RANGE_IN_PLACE );
+		const goal = movement.huntRoute( {
+			...from,
+			regionId: target.regionId,
+			x: target.x,
+			y: target.y,
+			z: target.z
+		} );
+		if (
+			!goal || !huntContains( center, goal, reach ) ||
+			huntContains( from, goal, MACRO_HUNT_CENTER_TOLERANCE )
+		) return false;
+		if ( now < macroHuntArea.retryWalkAt ) return true;
+		macroHuntArea.retryWalkAt = now + MACRO_HUNT_RETRY_MS;
+		return macroHuntWalk( goal, now, local );
+	}
+	/*
+================
+macroHuntSearch
+================
+	*/
+	function macroHuntSearch( center: Pose, reach: number, now: number, local: EntityState ) {
+		const walk = movement.state();
+		const from = walk.pose;
+		if (
+			!from || walk.moving || walk.pendingMoves || now < macroHuntArea.retryWalkAt ||
+			!actionSession.released() || groundWalkRefusal( now, local ) || !reach
+		) return;
+		macroHuntArea.retryWalkAt = now + MACRO_HUNT_RETRY_MS;
+		const leg = macroHuntLeg( center, reach, goal => {
+			const end = movement.huntRoute( goal );
+			return end && !huntContains( from, end, MACRO_HUNT_CENTER_TOLERANCE ) &&
+					!npcRefusesWalk( end, worldReferences.npcs() ) ?
+				end :
+				null;
+		} );
+		if ( leg && macroHuntWalk( leg.goal, now, local ) ) macroHuntArea.searchIndex = leg.next;
+	}
+	/*
+================
+macroHuntLeg
+================
+	*/
+	function macroHuntLeg( center: Pose, reach: number, admit: ( goal: Pose ) => Pose | null ) {
+		for ( const point of huntSearchPoints( center, reach, macroHuntArea.searchIndex ) ) {
+			const goal = admit( point.goal );
+			if ( goal && huntContains( center, goal, reach ) ) return { goal, next: point.next };
+		}
+		return undefined;
+	}
+	/*
+================
+guardMacroHuntArea
+
+Port-only, custom inside the Experimental SRO Macro feature. Run before
+the held-skill and skill lanes; a return stays latched until the center.
+================
+	*/
+	function guardMacroHuntArea( now: number, local: EntityState | undefined ): boolean {
+		const settings = sroMacro.view();
+		if ( !live || !sroMacroEnabled || !settings?.huntOn ) {
+			clearMacroHuntArea();
+			macroDotFlight = undefined;
+			macroHuntStartedAtMs = 0;
+			macroHuntLastAction = "";
+			return false;
+		}
+		if ( !local || local.appearanceState?.[0] === 2 || teleportMode === 1 ) return false;
+		const pose = movement.current( now );
+		if ( !pose || macroRegionIsTown( pose.regionId ) ) return false;
+		if ( !macroHuntArea.center ) {
+			macroHuntArea.center = { ...pose };
+			macroHuntStartedAtMs = now;
+		}
+		const center = macroHuntArea.center;
+		const range = settings.hunt[HUNT_BYTE_RANGE] ?? HUNT_RANGE_IN_PLACE;
+		const stationary = macroHuntStationary( settings.hunt );
+		if ( stationary ) {
+			macroHuntArea.returning = false;
+			macroHuntArea.returnGoal = undefined;
+			return false;
+		}
+		macroHuntArea.attackers.clear();
+		const radius = huntRangeReach( range );
+		const atCenter = huntContains( center, pose, MACRO_HUNT_CENTER_TOLERANCE );
+		const engaged = macroHuntArea.engagedGid === undefined ? undefined : readEntity( macroHuntArea.engagedGid );
+		const stillFighting = engaged?.kind === "monster" && engaged.appearanceState?.[0] !== 2 &&
+			targeting.selectionIntent() === engaged.gid && huntContains( center, engaged, radius ) &&
+			!macroHuntDotFull( engaged.gid );
+		const mustReturn = !huntContains( center, pose, radius ) || (macroStayInCenter && !stillFighting);
+		if ( !macroHuntArea.returning && mustReturn ) macroHuntArea.retryWalkAt = 0;
+		macroHuntArea.returning = !atCenter && (macroHuntArea.returning || mustReturn);
+		if ( !macroHuntArea.returning ) {
+			macroHuntArea.returnGoal = undefined;
+			const target = readEntity( targeting.selectionIntent() ?? 0 );
+			if ( target?.kind === "monster" && !huntContains( center, target, huntRangeReach( range ) ) ) {
+				macroHuntStopCombat( now, local );
+			}
+			return false;
+		}
+		macroHuntStopCombat( now, local );
+		moveReservation.clear();
+		pickup.clear();
+		if ( !actionSession.released() ) return true;
+		const aim = movement.state().movementAim;
+		if (
+			macroHuntArea.returnGoal && aim?.kind === "goal" &&
+			huntContains( macroHuntArea.returnGoal, aim.destination, MACRO_HUNT_CENTER_TOLERANCE )
+		) return true;
+		if ( now < macroHuntArea.retryWalkAt || !sameCoordinateSpace( pose.regionId, center.regionId ) ) return true;
+		macroHuntArea.retryWalkAt = now + MACRO_HUNT_RETRY_MS;
+		const direct = movement.huntRoute( center );
+		const detour = direct === null ?
+			macroHuntLeg( pose, huntRangeReach( range ), goal => {
+				const leg = movement.huntRoute( goal );
+				return leg &&
+						planarDistance( leg, center ) + MACRO_HUNT_CENTER_TOLERANCE < planarDistance( pose, center ) ?
+					leg :
+					null;
+			} ) :
+			undefined;
+		// Without a loaded collision mesh ask GameWorld only for the known start point.
+		const goal = direct === undefined ? center : direct ?? detour?.goal;
+		if ( goal && macroHuntWalk( goal, now, local ) ) {
+			macroHuntArea.returnGoal = goal;
+			if ( detour ) macroHuntArea.searchIndex = detour.next;
+		}
+		return true;
+	}
 
 	/*
 ================
@@ -8747,16 +9098,7 @@ native combat step's own fallback (006de280, #5170).
 				api.notice( { key: MACRO_NOTICE_TOWN_OFF, value: 0, nativeType: 5 } );
 			}
 		}
-		const huntOn = !!(live && sroMacroEnabled && settings?.huntOn);
-		if ( huntOn && !macroHuntWasOn ) macroHuntStartedAtMs = now;
-		if ( !huntOn ) {
-			macroHuntWasOn = false;
-			macroHuntStartedAtMs = 0;
-			macroHuntLastAction = "";
-			return;
-		}
-		macroHuntWasOn = true;
-		if ( !local || !settings ) return;
+		if ( !live || !sroMacroEnabled || !settings?.huntOn || !local || inTown ) return;
 
 		// 68b330: a teleport ends Auto-Hunt with TELEPORT_OFF. teleportMode is
 		// the 0x3057 state-11 latch, 1 while a teleport is under way. A region
@@ -8821,24 +9163,58 @@ native combat step's own fallback (006de280, #5170).
 		};
 		const hpRef = potionSlot( settings.potion, MACRO_ROW_HP ).item;
 		const mpRef = potionSlot( settings.potion, MACRO_ROW_MP ).item;
-		const targetGid = targeting.selectionIntent();
-		const target = targetGid ? readEntity( targetGid ) : undefined;
-		const targetLivingMonster = !!target && target.kind === "monster" &&
-			target.appearanceState?.[0] !== 2;
-		const reach = huntRangeReach( settings.hunt[0] ?? 0 );
+		const center = macroHuntArea.center;
+		const reach = huntRangeReach( settings.hunt[HUNT_BYTE_RANGE] ?? HUNT_RANGE_IN_PLACE );
+		const stationary = macroHuntStationary( settings.hunt );
+		const attacks = settings.attack.flatMap( entry => {
+			const metadata = catalog.find( row => row.id === entry.skill );
+			return metadata && !metadata.groundTarget && !metadata.basicAttack && castableSkill( entry.skill ) ?
+				[ metadata ] :
+				[];
+		} );
 		const skipPillar = (settings.hunt[HUNT_BYTE_PILLAR] ?? 0) !== 0;
+		for ( const gid of macroHuntArea.attackers ) {
+			const attacker = readEntity( gid );
+			if ( !attacker || attacker.appearanceState?.[0] === 2 ) macroHuntArea.attackers.delete( gid );
+		}
 		// 68c310 always drops summon flowers; 68c3d0 drops pillars when byte 10 is on.
-		const monsters = listMonsters().filter( monster => {
+		const eligible = ( monster: EntityState ) => {
+			if (
+				!center || !pose || monster.kind !== "monster" || monster.appearanceState?.[0] === 2 ||
+				(stationary ? !macroHuntArea.attackers.has( monster.gid ) : !huntContains( center, monster, reach ))
+			) return false;
+			if ( macroHuntDotFull( monster.gid ) ) return false;
+			if (
+				stationary && !(attacks.length ?
+					attacks.some( row => macroHuntCanStrike( monster, row ) ) :
+					macroHuntCanStrike( monster ))
+			) return false;
 			const code = worldReferences.monsterCodename?.( monster.refObjId ) ?? "";
 			if ( isMacroHuntNeverTarget( monster.name, code ) ) return false;
 			if ( skipPillar && isDimensionPillarTarget( monster.name, code ) ) return false;
-			return true;
-		} );
-		const nearest = pose ? nearestMonster( monsters, pose, reach ) : undefined;
+			return movement.huntRoute( {
+				...pose,
+				regionId: monster.regionId,
+				x: monster.x,
+				y: monster.y,
+				z: monster.z
+			} ) !==
+				null;
+		};
+		const targetGid = targeting.selectionIntent();
+		const target = targetGid ? readEntity( targetGid ) : undefined;
+		const targetLivingMonster = !!target && eligible( target );
+		macroHuntArea.engagedGid = targetLivingMonster ? target.gid : undefined;
+		if ( target?.kind === "monster" && !targetLivingMonster ) macroHuntStopCombat( now, local );
+		const nearest = pose && !targetLivingMonster ?
+			nearestMonster( listMonsters().filter( eligible ), pose, Infinity ) :
+			undefined;
 		const party = new Set( social.members.map( member => member.id ) );
-		const pickup = pose && localGid ?
+		const pickup = pose && center && localGid && !stationary ?
 			nearestPickable(
-				listGroundItems(),
+				listGroundItems().filter( drop =>
+					huntContains( center, drop, macroStayInCenter ? MACRO_HUNT_CENTER_TOLERANCE : reach )
+				),
 				{ gid: localGid, regionId: pose.regionId, x: pose.x, z: pose.z },
 				party
 			) :
@@ -8866,11 +9242,7 @@ native combat step's own fallback (006de280, #5170).
 			spiritSkill,
 			// 006de280's scan, in the lane's vocabulary: an entry counts
 			// only when the skill lane could cast it at all.
-			hasAttackSkill: settings.attack.some( entry => {
-				const metadata = catalog.find( row => row.id === entry.skill );
-				return !!metadata && !metadata.groundTarget && !metadata.basicAttack &&
-					castableSkill( entry.skill );
-			} ),
+			hasAttackSkill: attacks.length > 0,
 			targetGid,
 			targetLivingMonster,
 			nearestMonsterGid: nearest?.gid,
@@ -8881,6 +9253,10 @@ native combat step's own fallback (006de280, #5170).
 			const key = macroHuntNoticeText( action );
 			if ( key ) api.notice( { key, value: 0, nativeType: 5 } );
 		};
+		if ( action.kind === "basic-attack" && target && !macroHuntCanStrike( target ) ) {
+			macroHuntApproach( target, now, local );
+			return;
+		}
 
 		if ( action.kind !== "none" && action.kind !== "wait-resurrect" ) {
 			const key = "gid" in action ? `${action.kind}:${action.gid}` : action.kind;
@@ -8893,6 +9269,10 @@ native combat step's own fallback (006de280, #5170).
 		try {
 			switch ( action.kind ) {
 				case "none":
+					if ( center && !stationary && !macroStayInCenter && !targetLivingMonster && !nearest ) {
+						macroHuntSearch( center, reach, now, local );
+					}
+					return;
 				case "wait-resurrect":
 					return;
 				case "resurrect-town":
@@ -8944,6 +9324,7 @@ native combat step's own fallback (006de280, #5170).
 					if ( !monster || !api.command( { kind: "select", gid: action.gid }, now, monster, local ) ) {
 						return;
 					}
+					macroHuntArea.engagedGid = action.gid;
 					dirty = true;
 					return;
 				}
