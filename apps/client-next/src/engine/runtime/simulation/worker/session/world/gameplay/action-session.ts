@@ -50,8 +50,10 @@ A committed skill can refuse cancellation. Keep waiting for its normal
 release instead of sending a cancel on every simulation frame.
 ================
 		*/
-		cancelForMovement(): WireFrame | null {
-			if ( count !== SINGLE_COMMAND || cancellationPending ) return null;
+		cancelForMovement( clearQueue = false ): WireFrame | null {
+			// A hunt boundary stop drops the back entry first. Ordinary
+			// clicks keep the single-command cancellation behavior.
+			if ( count === 0 || (!clearQueue && count !== SINGLE_COMMAND) || cancellationPending ) return null;
 			return targetActionCancel();
 		},
 		/*

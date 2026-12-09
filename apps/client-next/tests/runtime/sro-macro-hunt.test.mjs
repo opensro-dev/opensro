@@ -11,6 +11,7 @@ survival / acquire action order from sro-macro-hunt.ts.
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { product } from "../helpers/navigation-fixture.mjs";
 
 const hunt = await import( "../../src/engine/foundation/gameplay/sro-macro-hunt.ts" );
 const codec = await import( "../../src/engine/foundation/gameplay/sro-macro.ts" );
@@ -443,6 +444,92 @@ test("hunt group values are not choice indices for range and return", async () =
 	assert.deepEqual( ret.choices.map( c => c.value ), [ 0, 1, 3, 5, 10 ] );
 });
 
+test("hunt radius uses the starting sector across an outdoor sector seam", () => {
+	const center = { regionId: 257, x: 1900, z: 100 };
+	assert.equal( hunt.huntContains( center, { regionId: 258, x: 280, z: 100 }, 300 ), true );
+	assert.equal( hunt.huntContains( center, { regionId: 258, x: 281, z: 100 }, 300 ), false );
+	assert.equal( hunt.huntContains( center, { regionId: 0x8001, x: 1900, z: 100 }, 300 ), false );
+});
+
+test("search rotates the candidate bearing without leaving the circle", () => {
+	const center = { regionId: 257, x: 1900, y: 0, z: 900, angle: 0 };
+	const points = hunt.huntSearchPoints( center, 300, 0 );
+	assert.ok( points[0] );
+	assert.ok( points.every( point => hunt.huntContains( center, point.goal, 300 ) ) );
+	assert.notDeepEqual( points[0], hunt.huntSearchPoints( center, 300, points[0].next )[0] );
+});
+
+/*
+================
+searchFixture
+
+One obstructed scout bearing on an otherwise open outdoor tile mesh.
+================
+*/
+async function searchFixture( stayInCenter = false ) {
+	const { createGameplay } = await import(
+		"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
+	);
+	const { experimentalGameplay, experimentalOptions } = await import(
+		"../../src/engine/foundation/ui/experimental-options.ts"
+	);
+	const { macroReplay } = await import( "../helpers/sro-macro-frames.mjs" );
+	const local = {
+		gid: 1,
+		refObjId: 1907,
+		kind: /** @type {const} */ ("local-player"),
+		name: "hunter",
+		regionId: 257,
+		x: 300,
+		y: 0,
+		z: 310,
+		heading: 0,
+		appearanceState: [ 1, 0, 0 ]
+	};
+	/** @type {{ opcode: number, payload: Uint8Array }[]} */
+	const sent = [];
+	const g = createGameplay( frame => sent.push( frame ) );
+	g.bootstrap( { simulationProtocolVersion: 1, character: { hp: 100, maxHp: 100 } } );
+	g.worldReady();
+	g.seed( local );
+	g.experimental(
+		experimentalGameplay( experimentalOptions( { sroMacro: true, macroStayInCenter: stayInCenter } ) )
+	);
+	const nav = product();
+	nav.objects = [];
+	const blocked = Buffer.alloc( 9216 );
+	blocked[15 * 96 + 20] = 1;
+	nav.navmesh.regions[0].blockedTiles = blocked.toString( "base64" );
+	g.command( { kind: "navigation", regionId: local.regionId, bundle: nav }, 0, undefined, local );
+	g.receive( macroReplay( { huntOn: 1, hunt: block( { [HUNT_BYTE_RANGE]: 1 } ), buff: [], attack: [] } ), 0 );
+	return { g, local, sent };
+}
+
+test("an empty hunt sends a reachable scout leg instead of walking into a wall", async () => {
+	const { g, local, sent } = await searchFixture();
+	g.step( 10, local );
+	const walk = sent.find( frame => frame.opcode === 9 );
+	assert.ok( walk );
+	const view = new DataView( walk.payload.buffer );
+	const goal = { regionId: view.getUint16( 6, true ), x: view.getInt16( 8, true ), z: view.getInt16( 12, true ) };
+	assert.notEqual( goal.z, local.z, "the eastbound leg crossed the blocked tile" );
+	assert.ok( hunt.huntContains( local, goal, 300 ) );
+	g.dispose();
+});
+
+test("Stay in center does not scout and returns even from inside the normal radius", async () => {
+	const { g, local, sent } = await searchFixture( true );
+	g.step( 10, local );
+	assert.equal( sent.some( frame => frame.opcode === 9 ), false );
+	const displaced = { ...local, x: local.x + 30 };
+	g.correct( displaced, 100 );
+	g.step( 100, displaced );
+	const home = sent.find( frame => frame.opcode === 9 );
+	assert.ok( home );
+	assert.equal( new DataView( home.payload.buffer ).getInt16( 8, true ), local.x );
+	g.dispose();
+});
+
 test("Auto-Hunt select passes the monster entity so Auto-Skills can attack", async () => {
 	const { createGameplay } = await import(
 		"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
@@ -453,6 +540,7 @@ test("Auto-Hunt select passes the monster entity so Auto-Skills can attack", asy
 	const { macroReplay } = await import( "../helpers/sro-macro-frames.mjs" );
 	const SELECT_OPCODE = 0x745a;
 	const SKILL_PRESS_OPCODE = 0x72cd;
+	const ACTION_STATE_OPCODE = 0xb2cd;
 	const ATTACK = 11;
 	const LOCAL_GID = 1;
 	const MONSTER_GID = 2;
@@ -513,6 +601,7 @@ test("Auto-Hunt select passes the monster entity so Auto-Skills can attack", asy
 		() => []
 	);
 	g.bootstrap( {
+		simulationProtocolVersion: 1,
 		character: {
 			hp: 100,
 			mp: 100,
@@ -548,6 +637,23 @@ test("Auto-Hunt select passes the monster entity so Auto-Skills can attack", asy
 		sent.some( frame => frame.opcode === SKILL_PRESS_OPCODE ),
 		"Auto-Skills attacks the hunt target on the same tick"
 	);
+	local.x = 301;
+	monster.x = 306;
+	g.seed( local );
+	g.receive( { opcode: ACTION_STATE_OPCODE, payload: Uint8Array.of( 1, 2 ) }, 999 );
+	sent.length = 0;
+	g.step( 1000, local );
+	assert.ok( !g.skillTarget(), "outside the hunt circle: clear combat target" );
+	assert.deepEqual( sent.map( frame => frame.opcode ), [ SKILL_PRESS_OPCODE ], "cancel the queued attack first" );
+	assert.equal( sent[0]?.payload.length, 1, "this is a cancel, not a skill press" );
+	g.receive( { opcode: ACTION_STATE_OPCODE, payload: Uint8Array.of( 0, 1 ) }, 1001 );
+	g.step( 1001, local );
+	assert.equal( sent[1]?.opcode, SKILL_PRESS_OPCODE, "cancel the remaining action" );
+	g.receive( { opcode: ACTION_STATE_OPCODE, payload: Uint8Array.of( 0, 0 ) }, 1002 );
+	g.step( 1002, local );
+	const home = sent.find( frame => frame.opcode === 9 );
+	assert.ok( home, "walk back to start, not to the monster" );
+	assert.equal( new DataView( home.payload.buffer ).getInt16( 8, true ), 0 );
 	g.dispose();
 });
 

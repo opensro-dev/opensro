@@ -356,6 +356,9 @@ export interface ExperimentalOptions {
 	// windows and never sends 0x7554. On unless turned off (owner,
 	// 2026-11-21: the macro ships on in the next release).
 	readonly sroMacro: boolean;
+	// Port-only, custom Auto Hunt choices; both off by default.
+	readonly macroStayInCenter: boolean;
+	readonly macroDotLimit: boolean;
 	// Port-only, not native (#3532): the Event Calendar window over the
 	// public schedule feed (#3520). On by default (owner, 2026-12-06,
 	// #5856); off, the Features menu has no calendar entry of its own.
@@ -648,6 +651,8 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		sealUnderHeading: enabled( "sealUnderHeading" ),
 		setBonusTooltip: enabled( "setBonusTooltip" ),
 		sroMacro: record.sroMacro !== false,
+		macroStayInCenter: enabled( "macroStayInCenter" ),
+		macroDotLimit: enabled( "macroDotLimit" ),
 		eventCalendar: record.eventCalendar !== false,
 		mainMenu: record.mainMenu !== false,
 		jobHonor: record.jobHonor !== false,
@@ -853,6 +858,8 @@ export interface ExperimentalGameplay {
 	readonly christmasCarols?: boolean;
 	// Port-only (#3907): the SRO Macro's automation runs only while on.
 	readonly sroMacro?: boolean;
+	readonly macroStayInCenter?: boolean;
+	readonly macroDotLimit?: boolean;
 	// The pickup pet filter's kind mask (ground-item's PICKUP_KIND bits);
 	// undefined while the filter row is off, which is the native loop.
 	readonly petPickupKinds?: number;
@@ -878,6 +885,8 @@ export function experimentalGameplay( options: ExperimentalOptions ): Experiment
 		warpArrivalSound: options.warpArrivalSound,
 		christmasCarols: options.christmasCarols,
 		sroMacro: options.sroMacro,
+		macroStayInCenter: options.macroStayInCenter,
+		macroDotLimit: options.macroDotLimit,
 		petPickupKinds: options.petPickupFilter ?
 			(options.petFilterGold ? PICKUP_KIND_GOLD : 0) |
 			(options.petFilterEquipment ? PICKUP_KIND_EQUIPMENT : 0) |

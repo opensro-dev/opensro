@@ -234,7 +234,8 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// client's own window, native here; only its reopen is port-only.
 	// Retail typos are fixed in the reviewed English table
 	// (englishCorrections.json), not by a row.
-	assert.equal( keys.length, 78 );
+	// 80: the optional Auto Hunt center and DoT rows joined Combat.
+	assert.equal( keys.length, 80 );
 	assert.deepEqual( [ ...keys ].sort(), Object.keys( OFF ).sort() );
 	const kinds = EXPERIMENTAL_TABS.flatMap( experimentalRows ).filter( row => row.parent );
 	assert.deepEqual(

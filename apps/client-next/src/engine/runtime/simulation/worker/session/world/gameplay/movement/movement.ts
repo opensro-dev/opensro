@@ -1324,6 +1324,32 @@ groundSkillGoal
 			return clipped;
 		},
 		pick: navigation.pick,
+		/*
+================
+huntRoute
+
+Port-only, custom: an autonomous walk may not slide around an edge or
+use a clipped endpoint. Test the exact X/Z the movement wire will send.
+A hypothetical source is an already-clipped waypoint, not the live owner.
+Undefined means collision coverage is not yet available at the source.
+================
+		*/
+		huntRoute( goal: Pose, waypoint?: Pose ): Pose | null | undefined {
+			const from = waypoint ?? pose;
+			if ( !from || !navigation.available( from ) ) return undefined;
+			const to = { ...goal, x: Math.trunc( goal.x ), z: Math.trunc( goal.z ) };
+			const query = {
+				slide: false,
+				sourceOwner: waypoint ? undefined : owner,
+				sourceTerrainRetained: waypoint ? undefined : terrainRetained,
+				status: 0
+			};
+			const end = navigation.clip( from, to, query );
+			return end && !(query.status & (NAVIGATION_STOP | NAVIGATION_REJECT)) &&
+					poseDistance( end, { ...to, y: end.y } ) < ENDPOINT_EPSILON ?
+				end :
+				null;
+		},
 		surface: navigation.surface,
 		entityBlock: navigation.block,
 		clipMovement: navigation.clip,
