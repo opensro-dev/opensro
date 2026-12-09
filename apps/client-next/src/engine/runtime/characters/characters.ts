@@ -1135,7 +1135,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		presentDisappearing(
 			{ disappearing, seconds, next, animationDeltaMs, resources, animationHolders, particleHolders }
 		);
-		const modelParticles = presentEmission(
+		const reservedActors = presentEmission(
 			{ entities, next, clocks, republish, seconds, hideSilkCos, particleHolders, animationHolders, frameWork },
 			{
 				resources,
@@ -1148,7 +1148,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			}
 		);
 		publishCharacters(
-			{ local, gameplay, next, clocks, republish, seconds, blindHeld, modelParticles },
+			{ local, gameplay, next, clocks, republish, seconds, blindHeld, reservedActors },
 			output,
 			published,
 			{ renderer, resources, mallPreview, costumeDoll, portraitEmission, characterSlots }

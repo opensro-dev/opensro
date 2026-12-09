@@ -33,7 +33,7 @@ import { radians } from "@/engine/foundation/math/angles";
 import {
 	CHARACTER_ACTORS,
 	MODEL_PARTICLE_ACTORS,
-	RENDERED_ACTORS
+	SCENERY_ACTORS
 } from "@/engine/foundation/animation/character-budget";
 import { disappearActor } from "@/engine/foundation/animation/disappear";
 import { hiddenSilkCos } from "@/engine/foundation/ui/name-visibility";
@@ -327,12 +327,14 @@ Opacity and holder replacement precede particle publication, as in the parent.
 The model particles (a Seal item's glow, a garment's ambient set) take, in
 holder order (the local player first, then nearest first,
 character-selection.ts), their own MODEL_PARTICLE_ACTORS plus whatever the
-scene leaves free, up to RENDERED_ACTORS in all. A crowd and its loot fill the
-scene's CHARACTER_ACTORS and used to leave them no slot at all; a sparse scene
-still shows every glow, as before the reserved room. What follows them
-shares the scene's room, less the glows that spilled into it. Returns how
-many model particles sit outside the scene's room (at most
-MODEL_PARTICLE_ACTORS; publishCharacters leaves them out of it too).
+scene leaves free. A crowd and its loot fill the scene's CHARACTER_ACTORS and
+used to leave them no slot at all; a sparse scene still shows every glow, as
+before the reserved room. The animation particles share the scene's room,
+less the glows that spilled into it. The scenery comes last, with a room of
+its own as well (SCENERY_ACTORS) plus what the scene leaves free: a party
+fight's skill effects used to take its last slots (#6063). Returns how many
+actors sit outside the scene's room (at most MODEL_PARTICLE_ACTORS +
+SCENERY_ACTORS; publishCharacters leaves them out of it too).
 ================
 */
 export function presentEmission( frame: EmissionFrame, bindings: EmissionBindings ): number {
@@ -358,7 +360,7 @@ export function presentEmission( frame: EmissionFrame, bindings: EmissionBinding
 				particleHolders,
 				seconds,
 				resources.ready,
-				RENDERED_ACTORS - next.size,
+				CHARACTER_ACTORS + MODEL_PARTICLE_ACTORS - next.size,
 				gid => frameWork?.level() && next.get( gid )?.animationLod?.optional ? 1 : entityLod.fraction( gid ),
 				clocks
 			);
@@ -403,21 +405,24 @@ export function presentEmission( frame: EmissionFrame, bindings: EmissionBinding
 		const actor = actorList2[actorIndex2]!;
 		next.set( actor.gid, actor );
 	}
+	const sceneFree = Math.max( 0, CHARACTER_ACTORS - (next.size - reserved) );
+	let sceneryActors = 0;
 	for (
 		let actorIndex3 = 0,
 			actorList3 = scenery.step(
 				renderer.scenery?.() ?? null,
 				seconds,
 				resources.ready,
-				CHARACTER_ACTORS - (next.size - reserved)
+				SCENERY_ACTORS + sceneFree
 			);
 		actorIndex3 < actorList3.length;
 		actorIndex3++
 	) {
 		const actor = actorList3[actorIndex3]!;
 		next.set( actor.gid, actor );
+		sceneryActors++;
 	}
-	return reserved;
+	return reserved + Math.min( sceneryActors, SCENERY_ACTORS );
 }
 
 /*
@@ -433,9 +438,9 @@ interface PortraitFrame {
 	readonly republish: Republisher;
 	readonly seconds: number;
 	readonly blindHeld: boolean;
-	// The model particles presentEmission published into next: outside
-	// the scene's room.
-	readonly modelParticles: number;
+	// The reserved actors presentEmission published into next (model
+	// particles and scenery in their own rooms): outside the scene's room.
+	readonly reservedActors: number;
 }
 
 /*
@@ -526,7 +531,7 @@ export function publishCharacters(
 	published: PortraitCatalog,
 	bindings: PortraitBindings
 ) {
-	const { local, gameplay, next, seconds, blindHeld, modelParticles } = frame;
+	const { local, gameplay, next, seconds, blindHeld, reservedActors } = frame;
 	const { catalog, dress, manifest } = published;
 	const { renderer, resources, mallPreview, costumeDoll, portraitEmission } = bindings;
 	// 5BAF70 -> 5B9DF0 builds a slot-owned preview from the roster model.
@@ -589,7 +594,7 @@ export function publishCharacters(
 				[ glow, dollGlow ].filter( holder => holder !== null ),
 				seconds,
 				resources.ready,
-				CHARACTER_ACTORS - (next.size - modelParticles) - portraits.length,
+				CHARACTER_ACTORS - (next.size - reservedActors) - portraits.length,
 				undefined,
 				frame.clocks
 			)

@@ -587,7 +587,7 @@ async function tryOnAvatars( avatars ) {
 			republish: createRepublisher(),
 			seconds: 0,
 			blindHeld: false,
-			modelParticles: 0
+			reservedActors: 0
 		},
 		{ displayed: new Map(), displayedClocks: new Map() },
 		/** @type {any} */ ({
@@ -667,7 +667,7 @@ async function dollPortraits( attachedEffects ) {
 			republish: createRepublisher(),
 			seconds: 0,
 			blindHeld: false,
-			modelParticles: 0
+			reservedActors: 0
 		},
 		{ displayed: new Map(), displayedClocks: new Map() },
 		/** @type {any} */ ({

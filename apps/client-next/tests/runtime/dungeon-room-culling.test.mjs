@@ -328,7 +328,7 @@ test("publishCharacters publishes selected actors without a second room-culling 
 		republish: createRepublisher(),
 		seconds: 0,
 		blindHeld: true,
-		modelParticles: 0
+		reservedActors: 0
 	});
 	const bindings = /** @type {any} */ ({
 		renderer: {
@@ -358,7 +358,7 @@ test("publishCharacters drops the /hideme local player's body", () => {
 		republish: createRepublisher(),
 		seconds: 0,
 		blindHeld: false,
-		modelParticles: 0
+		reservedActors: 0
 	});
 	const bindings = /** @type {any} */ ({
 		renderer: {
