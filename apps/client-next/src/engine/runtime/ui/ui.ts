@@ -1270,6 +1270,11 @@ const EXPERIMENTAL_LIST_FRAME_WIDTH = 660;
 // A column's left edge in the window: the first column, then one column
 // and gap further right.
 const EXPERIMENTAL_COLUMN_LEFT = 27;
+// Text stops before the next column or before the right-aligned ON/OFF cell.
+const EXPERIMENTAL_TEXT_GAP = 6;
+const EXPERIMENTAL_STATUS_LEFT = 259;
+const EXPERIMENTAL_STATUS_WIDTH = 48;
+const EXPERIMENTAL_NUMERIC_LABEL_RIGHT = 142;
 const EXPERIMENTAL_WINDOW_HEIGHT = 488;
 const EXPERIMENTAL_LIST_FRAME_TOP = 70;
 // A row whose parent row is off (the pickup filter's kinds) draws at this
@@ -16499,10 +16504,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							] );
 						}
 						authoredText(
-							{ ...header, rect: bar, client: [ EXPERIMENTAL_HEAD_TEXT_INSET, 0, 0, 0 ], vAlign: 1 },
+							{
+								...header,
+								text: "",
+								rect: bar,
+								client: [ EXPERIMENTAL_HEAD_TEXT_INSET, 0, 0, 0 ],
+								vAlign: 1
+							},
 							px,
 							py,
-							title
+							title,
+							true
 						);
 					};
 					const items = experimentalListItems( page.sections ), range = experimentalListRange( items );
@@ -16533,16 +16545,27 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								);
 							}
 							const label = slot.GDR_GAME_OPTION_SLOT_STA1!;
+							const labelInset = (numeric ? 12 : 30) + indent;
+							const labelRight = numeric ?
+								EXPERIMENTAL_NUMERIC_LABEL_RIGHT :
+								EXPERIMENTAL_STATUS_LEFT - EXPERIMENTAL_TEXT_GAP;
+							// Port-only (#3926): live progress takes the first pixels on the
+							// install row. The full description is still available on hover.
+							const installStatus = row.key === "wholeGameInstall" ?
+								installStatusText( assets.installStatus?.() ?? null ).trim() :
+								"";
 							authoredText(
 								{
 									...label,
-									rect: [ cx + (numeric ? 12 : 30) + indent, top + 4, numeric ? 130 : 230, 16 ],
+									text: "", // Fit one painted line; the control still carries its full label.
+									rect: [ cx + labelInset, top + 4, labelRight - labelInset, 16 ],
 									client: [ 0, 2, 0, 0 ],
 									color: [ label.color[0], label.color[1], label.color[2], label.color[3] * alpha ]
 								},
 								px,
 								py,
-								row.label
+								row.label,
+								true
 							);
 							if ( row.key === "renderScale" ) {
 								const choiceWidth = 54, choicePitch = 56, choiceLeft = cx + 150;
@@ -16625,7 +16648,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								quads.push(
 									...text.quads(
 										enabled ? "ON" : "OFF",
-										[ px + cx + 259, py + top + 4, 48, 16 ],
+										[
+											px + cx + EXPERIMENTAL_STATUS_LEFT,
+											py + top + 4,
+											EXPERIMENTAL_STATUS_WIDTH,
+											16
+										],
 										full,
 										[ word[0], word[1], word[2], word[3] * alpha ],
 										{ hAlign: 2, vAlign: 1 }
@@ -16637,16 +16665,20 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									kind: "button",
 									rect: [ px + cx, py + top, EXPERIMENTAL_COLUMN_WIDTH, EXPERIMENTAL_ROW_HEIGHT ],
 									selected: enabled,
-									draggable: true
+									draggable: true,
+									helpText: [ row.label, row.description, installStatus ].filter( Boolean ).join(
+										"\n"
+									)
 								} );
 							}
 							authoredText(
 								{
 									...label,
+									text: "",
 									rect: [
 										cx + 8 + indent,
 										top + (numeric ? 26 : 22),
-										EXPERIMENTAL_DESCRIPTION_WIDTH - indent,
+										EXPERIMENTAL_DESCRIPTION_WIDTH - indent - EXPERIMENTAL_TEXT_GAP,
 										16
 									],
 									client: [ 0, 0, 0, 0 ],
@@ -16654,12 +16686,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								},
 								px,
 								py,
-								// Port-only (#3926): the whole-game row's description
-								// carries the installer's live progress, pause reason
-								// and storage after its static text.
-								row.key === "wholeGameInstall" ?
-									row.description + installStatusText( assets.installStatus?.() ?? null ) :
-									row.description
+								installStatus || row.description,
+								true
 							);
 						}
 					}

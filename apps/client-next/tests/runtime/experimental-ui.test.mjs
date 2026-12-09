@@ -118,6 +118,60 @@ function assertScale( view, selected ) {
 
 /*
 ================
+combatRow
+
+Read the glyphs from the actual submitted scene, including ink from a
+run that used to spill over into the next control.
+================
+*/
+function combatRow( f, id ) {
+	const view = f.reveal( id );
+	const control = defined( view.controls.find( row => row.id === id ) );
+	const quads = defined( f.scenes.at( -1 ) ).quads;
+	const [x, y, width, height] = control.rect;
+	const gray = 180 / 255;
+	const start = quads.findIndex( q =>
+		q.color[0] === gray && q.color[1] === gray && q.color[2] === gray &&
+		q.rect[0] >= x && q.rect[0] < x + 24 && q.rect[1] >= y + 20 && q.rect[1] < y + height
+	);
+	assert.ok( start >= 0, `the help line must be painted: ${id}` );
+	const help = [];
+	for ( const q of quads.slice( start ) ) {
+		if ( q.color[0] !== gray || q.color[1] !== gray || q.color[2] !== gray ) break;
+		help.push( q );
+	}
+	assert.ok( help.length > 10, id );
+	const bar = defined( view.controls.find( row => row.id === "experimental-scroll-down" ) );
+	assert.ok( help.every( glyph => glyph.rect[0] + glyph.rect[2] <= Math.min( x + width, bar.rect[0] ) ), id );
+	return control;
+}
+
+test("Experimental Combat bounds painted titles and help to their own column", () => {
+	const f = fixture( experimentalOptions( { macroDotLimit: true } ) );
+	const game = EXPERIMENTAL_TABS.findIndex( tab => tab.title === "Game" );
+	try {
+		f.activate( "open-window:Experimental" );
+		f.activate( "experimental-tab:" + game );
+		const dots = combatRow( f, "experimental-macro-dot-limit" );
+		assert.equal( dots.selected, true );
+		assert.equal( dots.label, "Auto Hunt: Limit damage-over-time effects to two" );
+		assert.ok( dots.helpText?.includes( dots.label ), "the tooltip keeps the full title" );
+		assert.ok( f.hasText( "Auto Hunt: Limit damage" ) );
+		assert.ok( !f.hasText( dots.label ), "long title must be shortened before the ON word" );
+		assert.ok( f.hasText( "..." ) );
+		assert.ok( f.hasText( "ON" ) );
+		combatRow( f, "experimental-macro-attack-only-imbue" );
+		combatRow( f, "experimental-macro-munition-return" );
+		combatRow( f, "experimental-macro-hunt-policies" );
+		assert.ok( f.hasText( "Configure monster priority" ) );
+		assert.ok( !f.hasText( "attacking a matching monster." ), "long descriptions must also be shortened" );
+	} finally {
+		f.dispose();
+	}
+});
+
+/*
+================
 Selection and persistence
 ================
 */

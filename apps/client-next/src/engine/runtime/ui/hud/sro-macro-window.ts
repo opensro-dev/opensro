@@ -32,7 +32,7 @@ import {
 	potionSlot
 } from "@/engine/foundation/gameplay/sro-macro";
 import { macroGearItem } from "@/engine/foundation/gameplay/sro-macro-skill";
-import { HUNT_BYTE_BERSERK } from "@/engine/foundation/gameplay/sro-macro-hunt";
+import { HUNT_BYTE_BERSERK, HUNT_BYTE_POTION_EMPTY } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import {
 	MACRO_HUNT_BERSERK_LABELS,
@@ -54,6 +54,13 @@ import {
 } from "./sro-macro-hud";
 
 const IFCOMMON = "Media/interface/ifcommon/";
+// Keep the two return actions together without changing native byte IDs.
+const FALLBACK_HUNT_CHECKS = [
+	...MACRO_HUNT_CHECKS.filter( check => check.byte !== HUNT_BYTE_POTION_EMPTY ),
+	...MACRO_HUNT_PREFERENCES.filter( check => check.key !== "macroMunitionReturn" ),
+	MACRO_HUNT_CHECKS.find( check => check.byte === HUNT_BYTE_POTION_EMPTY )!,
+	MACRO_HUNT_PREFERENCES.find( check => check.key === "macroMunitionReturn" )!
+];
 const CHAT_WND = "Media/interface/chattingwnd/";
 // Stock CIFVerticalScroll faces (same art as chat / the M-window guide).
 const SCROLL_TRACK = nativeImage( IFCOMMON + "com_scroll_bar.ddj" );
@@ -149,7 +156,7 @@ function optionsSize(
 		return {
 			width: OPTIONS_WIDTH,
 			height: chrome + 8 + (MACRO_HUNT_GROUPS.length + Number( huntPolicies )) * (ROW + 4) + 8 +
-				(MACRO_HUNT_CHECKS.length + MACRO_HUNT_PREFERENCES.length) * ROW + 8
+				FALLBACK_HUNT_CHECKS.length * ROW + 8
 		};
 	}
 	return { width: OPTIONS_WIDTH_SKILL, height: OPTIONS_HEIGHT_SKILL };
@@ -870,22 +877,14 @@ function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: U
 		);
 	}
 	const checksTop = priorityTop + (policies ? ROW + 4 : 0) + 8;
-	MACRO_HUNT_CHECKS.forEach( ( check, i ) => {
-		pen.check(
-			`hunt-check:${check.byte}`,
-			check.caption,
-			[ x + 12, checksTop + i * ROW, width - 24, ROW ],
-			(draft.hunt[check.byte] ?? 0) !== 0
-		);
+	FALLBACK_HUNT_CHECKS.forEach( ( check, i ) => {
+		const box: UiRect = [ x + 12, checksTop + i * ROW, width - 24, ROW ];
+		if ( "key" in check ) {
+			huntPreference( pen, view, check.key, box );
+			return;
+		}
+		pen.check( `hunt-check:${check.byte}`, check.caption, box, (draft.hunt[check.byte] ?? 0) !== 0 );
 	} );
-	for ( const [i, entry] of MACRO_HUNT_PREFERENCES.entries() ) {
-		huntPreference( pen, view, entry.key, [
-			x + 12,
-			checksTop + (MACRO_HUNT_CHECKS.length + i) * ROW,
-			width - 24,
-			ROW
-		] );
-	}
 }
 
 /*
@@ -895,8 +894,8 @@ huntPreference
 Both skins show the same caption and the same draft value.
 ================
 */
-function huntPreference( pen: Pen, view: MacroWindowView, key: MacroHuntPreference, rect: UiRect, caption?: string ) {
-	const label = caption ?? MACRO_HUNT_PREFERENCES.find( row => row.key === key )!.caption;
+function huntPreference( pen: Pen, view: MacroWindowView, key: MacroHuntPreference, rect: UiRect ) {
+	const label = MACRO_HUNT_PREFERENCES.find( row => row.key === key )!.caption;
 	pen.check(
 		"hunt-preference:" + key,
 		label,
@@ -914,7 +913,7 @@ export function drawMacroHuntPreference(
 	frame: UiAuthoredFrame,
 	paint: MacroPaint,
 	view: MacroWindowView,
-	placement: { readonly key: MacroHuntPreference; readonly rect: UiRect; readonly caption?: string; }
+	placement: { readonly key: MacroHuntPreference; readonly rect: UiRect; }
 ) {
-	huntPreference( penOf( frame, paint ), view, placement.key, placement.rect, placement.caption );
+	huntPreference( penOf( frame, paint ), view, placement.key, placement.rect );
 }

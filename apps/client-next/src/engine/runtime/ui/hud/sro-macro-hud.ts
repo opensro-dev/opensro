@@ -236,7 +236,7 @@ export const MACRO_HUNT_CHECKS: readonly { readonly byte: number; readonly capti
 export const MACRO_HUNT_PREFERENCES = [
 	{ key: "macroStayInCenter", caption: "Stay in center" },
 	{ key: "macroDotLimit", caption: "Warlock: 2 DoTs per target" },
-	{ key: "macroMunitionReturn", caption: "Auto - Return when munition remains less than 10" }
+	{ key: "macroMunitionReturn", caption: "Auto - Return below 10 ammo" }
 ] as const;
 export type MacroHuntPreference = (typeof MACRO_HUNT_PREFERENCES)[number]["key"];
 export type MacroHuntPolicy = "macroBerserkMode" | "macroMonsterPriority";

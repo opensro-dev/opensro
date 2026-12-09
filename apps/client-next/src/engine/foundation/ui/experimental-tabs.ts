@@ -494,8 +494,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "macroAttackOnlyImbue",
 						id: "experimental-macro-attack-only-imbue",
 						label: "Auto-Skills: Imbue only in combat",
-						description:
-							"Apply configured elemental or Rogue weapon imbues only after an attack actually fires.",
+						description: "Cast the configured imbue after a confirmed attack.",
 						origin: "custom"
 					},
 					{
@@ -523,9 +522,8 @@ export const EXPERIMENTAL_TABS = [
 					{
 						key: "macroMunitionReturn",
 						id: "experimental-macro-munition-return",
-						label: "Auto Hunt: Return with less than 10 munition",
-						description:
-							"Use a return scroll when the equipped bow or crossbow has fewer than 10 usable shots.",
+						label: "Auto Hunt: Return below 10 ammo",
+						description: "Use a return scroll below 10 matching arrows or bolts.",
 						origin: "custom"
 					}
 				]
@@ -627,8 +625,8 @@ export const EXPERIMENTAL_TABS = [
 						// on, the background install goes on past the essentials to
 						// every delivered file, pausing for a data saver, a slow
 						// connection, or too little storage room; off, it stops
-						// after the file in flight. The installer's state follows
-						// the description as it changes (installStatusText).
+						// after the file in flight. The live state takes the help
+						// line when available (installStatusText).
 						key: "wholeGameInstall",
 						id: "experimental-whole-game-install",
 						label: "Download the whole game",

@@ -161,6 +161,13 @@ for ( const authored of [ false, true ] ) {
 		out = huntPage();
 		assert.ok( control( out, berserk ) );
 		assert.ok( control( out, priority ) );
+		const check = control( out, "sro-macro:hunt-check:6" );
+		const ammoRow = control( out, ammo );
+		assert.equal( ammoRow.rect[0], check.rect[0], "return options must share a column" );
+		assert.ok( ammoRow.rect[1] >= check.rect[1] + check.rect[3], "ammo belongs immediately below HP/MP" );
+		assert.ok( ammoRow.rect[1] - check.rect[1] <= check.rect[3] * 1.5, "return rows must be adjacent" );
+		const otherChecks = out.controls.filter( row => row.id.startsWith( "sro-macro:hunt-check:" ) );
+		assert.ok( otherChecks.every( row => row.rect[1] <= check.rect[1] ), "return options must be last" );
 		assert.equal( control( out, ammo ).selected, false );
 		click( berserk );
 		click( priority );
@@ -235,7 +242,7 @@ test("the authored Auto Hunt renderer fits the local preferences", async () => {
 	const stay = control( frame, "sro-macro:hunt-preference:macroStayInCenter" );
 	const dots = control( frame, "sro-macro:hunt-preference:macroDotLimit" );
 	assert.deepEqual( stay.rect, [ 280, 110, 210, 24 ] );
-	assert.deepEqual( dots.rect, [ 280, 238, 210, 24 ] );
+	assert.ok( dots.rect[1] < stay.rect[1] );
 	assert.equal( stay.selected, true );
 	assert.equal( dots.selected, true );
 });
@@ -491,7 +498,7 @@ function scrollLayouts() {
 			rect,
 			parent,
 			children,
-			type: 0,
+			type: key.endsWith( "/40/44" ) ? 11 : 0, // RES_LAYOUT_TYPE_CHECKBOX; the hit belongs to this child.
 			className: "",
 			frame: "",
 			texture: "",

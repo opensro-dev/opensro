@@ -18,7 +18,7 @@ import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import { comboBoxChrome } from "@/engine/foundation/ui/combo-box";
 import type { MacroGearKind, MacroSettings } from "@/engine/foundation/gameplay/sro-macro";
-import { HUNT_BYTE_BERSERK } from "@/engine/foundation/gameplay/sro-macro-hunt";
+import { HUNT_BYTE_BERSERK, HUNT_BYTE_POTION_EMPTY } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import { macroGearItem } from "@/engine/foundation/gameplay/sro-macro-skill";
 import {
 	MACRO_HUNT_BERSERK_LABELS,
@@ -62,15 +62,15 @@ const GEAR_SLOTS = [
 const HUNT_ROWS = [
 	{ row: "713/97/57", combo: 51, check: -1 },
 	{ row: "713/97/58", combo: 52, check: 3 },
-	{ row: "713/97/59", combo: 53, check: 6 },
-	{ row: "713/97/60", combo: 54, check: 8 },
+	{ row: "713/97/59", combo: 53, check: 8 },
+	{ row: "713/97/60", combo: 54, check: HUNT_BYTE_POTION_EMPTY },
 	{ row: "713/97/61", combo: 55, check: -1 }
 ] as const;
 // Port-only: replace the previously unused right halves with the browser
 // preferences. They do not consume a byte in the native hunt settings.
 const HUNT_PREFERENCE_ROWS: Readonly<Record<string, MacroHuntPreference | undefined>> = {
 	"713/97/57": "macroStayInCenter",
-	"713/97/61": "macroDotLimit"
+	"713/97/61": "macroMunitionReturn"
 };
 const HUNT_GROUP = "20", HUNT_RIGHT = "40", HUNT_CHECK = 44;
 // The page's own label tab 46 and its hidden scroll bar (five rows fit).
@@ -401,14 +401,31 @@ export function drawV1696HuntPage( view: MacroView, draft: MacroSettings, paint:
 		huntRow( view, draft, row, MACRO_HUNT_GROUPS[i]! );
 		const key = HUNT_PREFERENCE_ROWS[row.row];
 		if ( key ) {
-			const right = placedRect( view, row.row + "/" + HUNT_RIGHT );
-			const combo = placedRect( view, childKey( win, row.row + "/" + HUNT_GROUP, row.combo ) );
 			drawMacroHuntPreference( view.frame, paint, view.input, {
 				key,
-				rect: [ right[0], combo[1], right[2], combo[3] ]
+				rect: huntPreferenceRect( view, row, key )
 			} );
 		}
 	}
+}
+
+/*
+================
+huntPreferenceRect
+
+Place the ammo check at the authored row pitch, aligned to the HP/MP
+check above it even when the last right-hand group has no check child.
+================
+*/
+function huntPreferenceRect( view: MacroView, row: (typeof HUNT_ROWS)[number], key: MacroHuntPreference ): UiRect {
+	const win = view.window;
+	const right = placedRect( view, row.row + "/" + HUNT_RIGHT );
+	const combo = placedRect( view, childKey( win, row.row + "/" + HUNT_GROUP, row.combo ) );
+	if ( key !== "macroMunitionReturn" ) return [ right[0], combo[1], right[2], combo[3] ];
+	const potion = HUNT_ROWS.find( entry => entry.check === HUNT_BYTE_POTION_EMPTY )!;
+	const check = placedRect( view, childKey( win, potion.row + "/" + HUNT_RIGHT, HUNT_CHECK ) );
+	const anchor = placedRect( view, childKey( win, potion.row + "/" + HUNT_GROUP, potion.combo ) );
+	return [ check[0], check[1] + combo[1] - anchor[1], right[0] + right[2] - check[0], check[3] ];
 }
 
 /*
@@ -481,9 +498,8 @@ function huntHeader( view: MacroView, paint: MacroPaint ) {
 	}
 	const offset = priorityWidth + (priorityWidth ? HUNT_HEADER_GAP : 0);
 	drawMacroHuntPreference( view.frame, paint, view.input, {
-		key: "macroMunitionReturn",
-		rect: [ left + offset, y, available - offset, height ],
-		caption: "Return: ammo < 10"
+		key: "macroDotLimit",
+		rect: [ left + offset, y, available - offset, height ]
 	} );
 }
 
