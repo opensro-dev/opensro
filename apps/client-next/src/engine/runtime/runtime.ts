@@ -82,6 +82,7 @@ import { hiddenFrameRenders } from "@/engine/foundation/rendering/hidden-render"
 import { createFramePacing } from "./frame-pacing";
 import { createRenderer } from "./renderer/renderer";
 import { createSimulationHost } from "./simulation/host";
+import { createReplayRecorder } from "./replay/replay";
 import {
 	createLocalMover,
 	moverFrame,
@@ -201,7 +202,10 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	const input = createInput( event => keys.input( event ) );
 	const frameWork = createFrameWork();
 	const framePacing = createFramePacing();
-	const simulation = own( createSimulationHost() );
+	// Port-only, custom (#6049): the developer replay recorder, inert until
+	// its Experimental row is on; the host hands it the worker's events.
+	const replay = own( createReplayRecorder( { session: command => simulation.session( command ) } ) );
+	const simulation = own( createSimulationHost( event => replay.receive( event ) ) );
 	// Port-only, not native (#1440; owner 2026-11-21: the default, no
 	// row): the local player's ground-click walk stepped on the main thread.
 	const localMover = createLocalMover();
@@ -267,6 +271,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		zoomRail: capped => input.zoomRail( capped ),
 		dungeonFootsteps: enabled => world.dungeonFootsteps( enabled ),
 		wholeGameInstall: enabled => assets.wholeGameInstall( enabled ),
+		replayRecorder: enabled => replay.enable( enabled ),
 		otherPlayerEffects: value => characters.otherPlayerEffects( value ),
 		audioOptions: value => audio.options( value ),
 		gameOptions: value => characters.options( value ),

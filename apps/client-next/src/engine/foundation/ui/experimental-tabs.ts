@@ -301,6 +301,16 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-developer-diagnostics",
 						label: "Developer diagnostics",
 						description: "Show a diagnostics icon beside FPS."
+					},
+					{
+						// Port-only, custom (#6049): live, no reload. Record asks the
+						// server for its replay snapshot (SRO_REPLAY_SNAPSHOT); Stop
+						// downloads the file tools/perf/replay/player.mjs plays.
+						key: "replayRecorder",
+						id: "experimental-replay-recorder",
+						label: "Replay recorder",
+						description: "A Record button that saves a replay file (developers).",
+						origin: "custom"
 					}
 				]
 			}

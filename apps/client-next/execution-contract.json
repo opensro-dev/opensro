@@ -2,6 +2,31 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/foundation/ui/record-control.ts",
+			"provider": "src/engine/runtime/bug-report/dialog.ts",
+			"functions": ["record", "stop"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/record-control.ts",
+			"provider": "src/engine/runtime/replay/replay.ts",
+			"functions": ["record", "stop"]
+		},
+		{
+			"consumer": "src/engine/runtime/replay/replay.ts",
+			"provider": "src/engine/runtime/runtime.ts",
+			"functions": ["session"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/replay/replay.ts",
+			"functions": ["dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/simulation/host.ts",
+			"provider": "src/engine/runtime/runtime.ts",
+			"functions": ["callback:createSimulationHost:0"]
+		},
+		{
 			"consumer": "src/engine/runtime/bug-report/journal.ts",
 			"provider": "src/engine/runtime/runtime.ts",
 			"functions": ["firstError"]

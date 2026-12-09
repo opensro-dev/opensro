@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-bug-report.css - the bug reporter's launcher, Record control and windows
+bug-report.css - the bug reporter's launcher, Record controls and windows
 
 Plain DOM over the canvas (runtime/bug-report). Moved out of loading.css,
 which owns startup and scene loading feedback, when the Record control
@@ -151,6 +151,22 @@ when there is none), so the pill grows away from the screen edge.
 	border-radius: 50%;
 	background: #e0473c;
 	animation: sro-bug-record-pulse 1.2s ease-in-out infinite;
+}
+
+/*
+The developer replay recorder's control (runtime/replay, #6049): the same
+control, left of the bug reporter's, its idle icon a red ring so the two
+cannot be mistaken.
+*/
+
+.sro-replay-record {
+	right: 74px;
+}
+
+.sro-replay-record[data-phase="idle"] .sro-bug-record__icon {
+	box-sizing: border-box;
+	border: 2px solid #d8463c;
+	background: transparent;
 }
 
 @keyframes sro-bug-record-pulse {

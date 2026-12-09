@@ -32,6 +32,11 @@ export const TRANSPORT_BYE_OPCODE = 0x0005;
 export const ENTER_WORLD_OPCODE = 0x0006;
 export const ENTER_WORLD_RESULT_OPCODE = 0x0007;
 export const PREDICTED_MOVE_RESULT_OPCODE = 0x000a;
+// The developer replay recorder (port-only, custom, #6049): an empty request
+// and the server's answer, the frames a fresh entry would get now
+// (contracts/replay.ts has the layout).
+export const REPLAY_SNAPSHOT_REQUEST_OPCODE = 0x0017;
+export const REPLAY_SNAPSHOT_OPCODE = 0x0018;
 export const TRANSPORT_CONTROL_MAX_OPCODE = 0x00ff;
 
 // 0x3xxx: one-way notices (mostly server pushes; 0x3012 rides client to server)

@@ -120,6 +120,10 @@ export type SessionCommand =
 		readonly mediaField?: "clip" | "screenshot";
 		readonly media?: Blob;
 	}
+	// The developer replay recorder's Record and Stop (port-only, custom,
+	// #6049; the world session's replay-tap.ts records).
+	| { readonly kind: "replay-record"; }
+	| { readonly kind: "replay-stop"; }
 	| {
 		readonly kind: "logout";
 	}
@@ -210,6 +214,8 @@ export interface SessionOwner {
 	takeWorld(): import("./world").WorldBatch | null;
 	// The transport's frame journal since the last take (NetworkOwner.takeJournal).
 	takeNetJournal(): Float64Array | null;
+	// The replay recorder's next event (contracts/replay.ts), oldest first.
+	takeReplay(): import("./replay").ReplayEvent | null;
 	ackWorld( sequence: number ): void;
 	dispose(): void;
 }

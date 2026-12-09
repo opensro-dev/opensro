@@ -59,6 +59,9 @@ export function createSimulation( send: ( message: WorkerMessage, transfer: Tran
 		if ( sessionState ) {
 			send( { kind: "session", state: sessionState }, [] );
 		}
+		for ( let event = session.takeReplay(); event; event = session.takeReplay() ) {
+			send( { kind: "replay", event }, event.kind === "stopped" ? [ ...event.take.chunks ] : [] );
+		}
 		// Escape is UI-only, as CGInterface_HandleEscapeKey (69F450) is: it closes
 		// windows or opens the system menu and never cancels the action.
 		const acceptedInputSequence = input.commit();
