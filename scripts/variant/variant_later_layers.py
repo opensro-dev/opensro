@@ -160,7 +160,7 @@ LATER_LAYERS = (
 	# no placement.
 	("rigidScrolls", rigid_import.add_rigid),
 	# The v1.696 Daily Quest Managers (port-only, later-native, #6137):
-	# SRO_DAILY_QUEST_MANAGERS stages the eight NPC_*_DAYMISSION kinds in
+	# SRO_DAILY_QUEST_MANAGERS stages seven NPC_*_DAYMISSION kinds in
 	# their own band (400000) with their chat, speech and models, and
 	# stands the five the client's npcpos places.
 	("dailyManagers", daily_manager_import.add_daily_managers),

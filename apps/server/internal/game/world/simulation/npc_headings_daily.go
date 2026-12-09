@@ -4,7 +4,7 @@
 npc_headings_daily.go - the Daily Quest Managers' switch and town facing
 
 Port-only, later-native (v1.696, #6137). SRO_DAILY_QUEST_MANAGERS is a
-build-time switch: the variant stages the eight NPC_*_DAYMISSION kinds
+build-time switch: the variant stages seven NPC_*_DAYMISSION kinds
 and stands the five the later client's npcpos places
 (scripts/content/daily_manager_import.py). The server stands them from
 the shipped roster like any town NPC; their npcchat speech gives them

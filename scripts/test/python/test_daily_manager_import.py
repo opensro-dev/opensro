@@ -4,7 +4,7 @@
 test_daily_manager_import.py - the Daily Quest Managers stand and talk (#6137)
 
 Port-only, later-native (v1.696). These tests pin the layer's own
-contract through the archive-reader boundary: the eight kinds stage
+contract through the archive-reader boundary: the seven kinds stage
 with stable identities, their chat rows and greeting speech join the
 tree, the later npcpos stands are renumbered onto the tree's identities
 (a kind the later table never places stands nowhere), the models are
@@ -26,8 +26,8 @@ from content import daily_manager_import as daily
 from content import later_tables
 from test_hunting2_import import later_row
 
-# The later client's identities for the eight managers (characterdata
-# 40771-40778) and the five it places (its npcpos rows).
+# The later client's identities for the staged managers (characterdata
+# 40771-40777) and the five it places (its npcpos rows).
 LATER_IDS = {code: 40771 + index for index, code in enumerate(daily.KINDS)}
 PLACED = {
 	"NPC_CH_DAYMISSION": ["25000", "716.98999", "-33.169998", "1107.1899"],
@@ -163,7 +163,7 @@ class DailyManagerImportTest(unittest.TestCase):
 
 			self.assertEqual(first["characters"], second["characters"])
 			self.assertEqual(set(first["characters"]), set(daily.KINDS))
-			self.assertEqual(first["unplaced"], ["NPC_AR_DAYMISSION", "NPC_JUPITER_DAYMISSION", "NPC_SD_DAYMISSION"])
+			self.assertEqual(first["unplaced"], ["NPC_JUPITER_DAYMISSION", "NPC_SD_DAYMISSION"])
 			self.assertIn({("Data", "res/npc/npc/westchinaetc_soldiereast1.bsr")},
 				[call.args[0] for call in closure.call_args_list])
 			# Each stand carries the tree identity and the later position;

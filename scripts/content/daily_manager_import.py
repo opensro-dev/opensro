@@ -10,11 +10,14 @@ The v1.696 client authors one Daily Quest Manager per town
 (NPC_*_DAYMISSION, characterdata 40771-40778, one NpcChat row each);
 the v1.150 tables carry none of them. This layer is their first slice:
 the managers stand in town and talk. Their daily quests (QSP_DAILY_*,
-QSP_DAILY_LAMP_*) are not ported.
+QSP_DAILY_LAMP_*) are not ported. Hadad (NPC_AR_DAYMISSION, Baghdad) is
+not staged: the pinned Data archive lacks his model
+(res/npc/npc/arabia_townsoldier.bsr) and the later npcpos places him
+nowhere, so the seven others are this layer's kinds.
 
 From the pinned v1.696 archives it stages:
 
-	kinds     the eight character rows, converted to the v1.150 layout,
+	kinds     the seven character rows, converted to the v1.150 layout,
 	          with their names and characterinfo rows
 	          (later_world_import.stage_kinds), in this layer's band
 	chat      their NpcChat rows (later_world_import.merge_layer_chat):
@@ -27,9 +30,9 @@ From the pinned v1.696 archives it stages:
 	models    every Data file the kinds' .bsr closures name
 	stands    the client's own npcpos rows, renumbered to the tree's
 	          identities. Five managers have one (Jangan, Donwhang,
-	          Hotan, Constantinople, Samarkand); Agron (Alexandria),
-	          Duro (Jupiter) and Hadad (Baghdad) have none, so they are
-	          staged and stand nowhere (#6137 keeps them open).
+	          Hotan, Constantinople, Samarkand); Agron (Alexandria) and
+	          Duro (Jupiter) have none, so they are staged and stand
+	          nowhere (#6137 keeps them open).
 
 The stands carry no heading column; the server's facing for them is
 npc_headings_daily.go's. A switch off removes exactly what the marker
@@ -63,7 +66,8 @@ FORMAT = "opensro-daily-managers-v1"
 CHARACTER_SHARD = "characterdata_400000.txt"
 SKILL_SHARD = "skilldata_400000.txt"
 
-# The eight managers, by the v1.696 codenames (characterdata 40771-40778).
+# The managers this layer stages, by the v1.696 codenames (characterdata
+# 40771-40777). NPC_AR_DAYMISSION (40778) is left out: see the header.
 KINDS = (
 	"NPC_CH_DAYMISSION",
 	"NPC_WC_DAYMISSION",
@@ -72,7 +76,6 @@ KINDS = (
 	"NPC_KT_DAYMISSION",
 	"NPC_SD_DAYMISSION",
 	"NPC_JUPITER_DAYMISSION",
-	"NPC_AR_DAYMISSION",
 )
 
 # The tables this layer writes rows into, beside its own shards.
