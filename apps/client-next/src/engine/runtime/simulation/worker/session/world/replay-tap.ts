@@ -38,8 +38,10 @@ const CHUNK_BYTES = 4194304;
 const SNAPSHOT_TIMEOUT_MS = 10000;
 // A stream record's fields after its f64 time: the u32 length, the opcode.
 const TIME_BYTES = 8, OPCODE_BYTES = 2;
-// The snapshot's u32 count and each of its frames' u32 length.
+// The snapshot's u32 counts and each of its frames' u32 length.
 const U32_BYTES = 4;
+// The snapshot's header: [u32 count][u32 entry] (transport doc.go 0x0018).
+const SNAPSHOT_HEADER_BYTES = 2 * U32_BYTES;
 const LITTLE_ENDIAN = true;
 const MS_PER_SECOND = 1000;
 const NO_SNAPSHOT = "The server sent no replay snapshot: is SRO_REPLAY_SNAPSHOT on?";
@@ -69,7 +71,7 @@ answer is inline or absent.
 function referenceOf( snapshot: Uint8Array, base: string ): string | undefined {
 	const view = new DataView( snapshot.buffer, snapshot.byteOffset, snapshot.byteLength );
 	const count = snapshot.byteLength >= U32_BYTES ? view.getUint32( 0, LITTLE_ENDIAN ) : 0;
-	for ( let i = 0, at = U32_BYTES; i < count && at + U32_BYTES <= snapshot.byteLength; i++ ) {
+	for ( let i = 0, at = SNAPSHOT_HEADER_BYTES; i < count && at + U32_BYTES <= snapshot.byteLength; i++ ) {
 		const length = view.getUint32( at, LITTLE_ENDIAN );
 		const opcode = view.getUint16( at + U32_BYTES, LITTLE_ENDIAN );
 		const payload = snapshot.subarray( at + U32_BYTES + OPCODE_BYTES, at + U32_BYTES + length );

@@ -50,6 +50,19 @@ func ReplaySnapshotFromEnv() bool {
 
 /*
 ================
+ReplayFrames
+
+The game plane's frames for a snapshot: Entry answers the client's
+ENTER_WORLD, Ready its GAME_READY (the tick's scene follows them).
+================
+*/
+type ReplayFrames struct {
+	Entry []simulation.Frame
+	Ready []simulation.Frame
+}
+
+/*
+================
 ReplayEntry
 
 The game plane's half of a snapshot: the entry and game-ready frames for
@@ -57,7 +70,7 @@ the request's character, whose object list holds what the tick does not
 own (ground drops, skill objects). False refuses the snapshot.
 ================
 */
-type ReplayEntry func(scene simulation.ReplaySnapshotScene) ([]simulation.Frame, bool)
+type ReplayEntry func(scene simulation.ReplaySnapshotScene) (ReplayFrames, bool)
 
 /*
 ================
@@ -135,21 +148,22 @@ func (b *Bridge) DrainReplaySnapshots() []simulation.ReplaySnapshotRequest {
 ================
 wrapReplaySnapshot
 
-The entry frames first, as a fresh entry receives them, then the tick's
-scene, packed into one OpReplaySnapshot frame with no scope metadata.
+The entry frames first, then the game-ready answers and the tick's
+scene, as a fresh entry receives them, packed into one OpReplaySnapshot
+frame with no scope metadata; the layout marks where the entry ends.
 ================
 */
 func wrapReplaySnapshot(scene simulation.ReplaySnapshotScene, entry ReplayEntry) (simulation.Frame, bool) {
-	frames, ok := entry(scene)
+	halves, ok := entry(scene)
 	if !ok {
 		return simulation.Frame{}, false
 	}
-	frames = append(frames, scene.Scene...)
+	frames := append(append(append([]simulation.Frame(nil), halves.Entry...), halves.Ready...), scene.Scene...)
 	packed := make([]transport.Frame, len(frames))
 	for i, frame := range frames {
 		packed[i] = transport.Frame{Opcode: frame.Opcode, Payload: frame.Payload}
 	}
-	wrapped := transport.Frame{Opcode: transport.OpReplaySnapshot, Payload: transport.EncodeReplaySnapshot(packed)}
+	wrapped := transport.Frame{Opcode: transport.OpReplaySnapshot, Payload: transport.EncodeReplaySnapshot(packed, len(halves.Entry))}
 	if wrapped.EncodedLen() > transport.MaxFrameBytes {
 		log.WithFields(log.Fields{"character": scene.Request.CharacterName, "bytes": wrapped.EncodedLen()}).Warn("replay snapshot: refused, the scene exceeds the frame ceiling")
 		return simulation.Frame{}, false

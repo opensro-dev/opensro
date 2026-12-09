@@ -50,6 +50,18 @@ import type { createRuntimeErrors } from "./runtime-errors";
 
 /*
 ================
+FrameLoop
+
+What the running loop answers for the stages only it holds.
+================
+*/
+export interface FrameLoop {
+	// The interface's loading screen is up (runtime-ui-stage.ts).
+	loadingVisible(): boolean;
+}
+
+/*
+================
 RuntimeState
 
 What runtime.ts and its frame loop both read: the session state the

@@ -71,15 +71,20 @@ function enterWorldPayload() {
 ================
 snapshotOf
 
-[u32 count] then [u32 len][u16 opcode][payload] per frame, as the server
-sends OpReplaySnapshot.
+[u32 count][u32 entry] then [u32 len][u16 opcode][payload] per frame, as
+the server sends OpReplaySnapshot; the first entry frames answer
+ENTER_WORLD (all of them unless told).
 ================
 */
-function snapshotOf( frames ) {
-	const size = frames.reduce( ( sum, frame ) => sum + U32_BYTES + OPCODE_BYTES + frame.payload.length, U32_BYTES );
+function snapshotOf( frames, entry = frames.length ) {
+	const size = frames.reduce(
+		( sum, frame ) => sum + U32_BYTES + OPCODE_BYTES + frame.payload.length,
+		2 * U32_BYTES
+	);
 	const bytes = new Uint8Array( size ), view = new DataView( bytes.buffer );
 	view.setUint32( 0, frames.length, true );
-	let at = U32_BYTES;
+	view.setUint32( U32_BYTES, entry, true );
+	let at = 2 * U32_BYTES;
 	for ( const frame of frames ) {
 		view.setUint32( at, OPCODE_BYTES + frame.payload.length, true );
 		view.setUint16( at + U32_BYTES, frame.opcode, true );

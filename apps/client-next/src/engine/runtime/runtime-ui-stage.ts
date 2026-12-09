@@ -73,6 +73,16 @@ export function createUiStage( ports: UiStagePorts, cadence: NativeCadence ) {
 				title: ports.outdated() ?? (entryPending ? CONNECTING_TITLE : loadingTitle),
 				progress: entryPending ? null : ports.progress()
 			} );
-		}
+		},
+		/*
+		================
+		loadingVisible
+
+		The interface's loading screen is up, as of its last step: until the
+		entry completes and for its Ready tail after (loading-presentation.ts),
+		it holds the whole screen and takes the pointer (ui.blocks).
+		================
+		*/
+		loadingVisible: () => loadingVisible
 	};
 }

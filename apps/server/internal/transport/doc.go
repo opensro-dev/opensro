@@ -52,10 +52,12 @@
 //     dispatch makes FIFO-per-kind correlation sound without request
 //     IDs.
 //     0x0017 OpReplaySnapshotRequest (C->S, empty) and 0x0018
-//     OpReplaySnapshot (S->C): [u32 count] then [u32 len][u16 op][payload]
-//     per frame — port-only, custom, behind SRO_REPLAY_SNAPSHOT: the scene
-//     a fresh entry would receive now, for the developer replay recorder
-//     (replay_snapshot.go). The live client stores it, never applies it.
+//     OpReplaySnapshot (S->C): [u32 count][u32 entry] then [u32 len][u16 op]
+//     [payload] per frame — port-only, custom, behind SRO_REPLAY_SNAPSHOT:
+//     the scene a fresh entry would receive now, for the developer replay
+//     recorder (replay_snapshot.go); the first entry frames answer
+//     ENTER_WORLD, the rest GAME_READY. The live client stores it, never
+//     applies it.
 //
 // All integers little-endian, matching the native SRO plane.
 //

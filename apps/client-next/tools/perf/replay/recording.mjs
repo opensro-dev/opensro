@@ -13,9 +13,12 @@ stream starts at the client's hello. Version 3 comes from the client's
 own Record control (runtime/replay, #6049): the server's replay snapshot
 opens it, and its stream, input and views are already offsets from the
 snapshot's arrival. Such a file holds no WELCOME and no token, so the
-player gives the client a fresh one (opening.welcome) and the snapshot's
-frames when it asks to enter (opening.entry); the stream then starts at
-the client's game-ready, so loading never overlaps the clip.
+player gives the client a fresh one (opening.welcome), the snapshot's
+entry frames when it asks to enter (opening.entry) and the rest, the
+game-ready answers and the scene, when it says it is ready
+(opening.ready): the server marks where the entry ends, and a fresh
+entry receives the two halves at those two moments. The stream starts
+once the world has opened, so loading never overlaps the clip.
 
 ===========================================================================
 */
@@ -34,6 +37,8 @@ const WELCOME_OPCODE = 0x0002, PROTOCOL_VERSION = 2, REPLAY_SESSION_ID = 1n, WEL
 const OPCODE_BYTES = 2, WELCOME_HEADER_BYTES = 11, WELCOME_SESSION_OFFSET = 2, WELCOME_TOKEN_LENGTH_OFFSET = 10;
 // The snapshot's [u32 count] and each frame's [u32 length] (contracts/replay.ts).
 const U32_BYTES = 4;
+// The snapshot's header: [u32 count][u32 entry] (transport doc.go 0x0018).
+const SNAPSHOT_HEADER_BYTES = 2 * U32_BYTES;
 // A stream record's [f64 ms][u32 length] before its opcode and payload.
 const RECORD_TIME_BYTES = 8, RECORD_HEADER_BYTES = 12;
 
@@ -92,18 +97,19 @@ function welcomeFrame() {
 snapshotFrames
 
 The snapshot's frames, each as one socket message ([u16 opcode][payload])
-in base64.
+in base64: entry answers the client's ENTER_WORLD, ready its GAME_READY.
 ================
 */
 function snapshotFrames( snapshot ) {
 	const bytes = Buffer.from( snapshot, "base64" ), frames = [];
-	const count = bytes.length >= U32_BYTES ? bytes.readUInt32LE( 0 ) : 0;
-	for ( let i = 0, at = U32_BYTES; i < count; i++ ) {
+	if ( bytes.length < SNAPSHOT_HEADER_BYTES ) throw Error( "the recording's snapshot has no header" );
+	const count = bytes.readUInt32LE( 0 ), entry = bytes.readUInt32LE( U32_BYTES );
+	for ( let i = 0, at = SNAPSHOT_HEADER_BYTES; i < count; i++ ) {
 		const length = bytes.readUInt32LE( at );
 		frames.push( bytes.subarray( at + U32_BYTES, at + U32_BYTES + length ).toString( "base64" ) );
 		at += U32_BYTES + length;
 	}
-	return frames;
+	return { entry: frames.slice( 0, entry ), ready: frames.slice( entry ) };
 }
 
 /*
@@ -131,15 +137,15 @@ function streamFrames( stream ) {
 ================
 inClientSocket
 
-A version 3 file's stream: offsets from the snapshot, with the WELCOME
-and the entry the stand-in hands over first.
+A version 3 file's stream: offsets from the snapshot, with the WELCOME,
+the entry and the game-ready half the stand-in hands over first.
 ================
 */
 function inClientSocket( recording ) {
 	return {
 		hello: 0,
 		frames: streamFrames( recording.stream ),
-		opening: { welcome: welcomeFrame(), entry: snapshotFrames( recording.snapshot ) }
+		opening: { welcome: welcomeFrame(), ...snapshotFrames( recording.snapshot ) }
 	};
 }
 

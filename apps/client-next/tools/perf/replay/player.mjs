@@ -16,9 +16,10 @@ the recorded server stream is fed to the client through a stand-in
 connection, and the viewer's recorded input drives the view.
 
 What plays back, on one clock anchored at the recorded stream's start (the
-client's hello for versions 1 and 2; its game-ready for version 3, whose
-entry is the server's replay snapshot, handed over when the client asks
-to enter):
+client's hello for versions 1 and 2; for version 3, whose entry is the
+server's replay snapshot, handed over in its two halves when the client
+asks to enter and says it is ready, the moment the world opens, as the
+recorded world was open at the press):
 - the server's frames, into a stand-in WebSocket in the game worker, each
   at its recorded offset; what the client sends is dropped;
 - the recorded mouse, wheel and keys, as trusted input (CDP Input.*: the
@@ -174,6 +175,25 @@ function waitEntered( page ) {
 
 /*
 ================
+openThenStart
+
+Version 3: the stream and the input start when the interface shows the
+world (worldShown), never inside the loading screen: it holds the whole
+screen until a moment after entry completes (worldEntered), and a press
+there never reaches the world.
+================
+*/
+async function openThenStart( page, worker ) {
+	await waitPhase( page, "world" );
+	await page.waitForFunction( () => __playableRuntime.worldShown(), null, {
+		timeout: PHASE_TIMEOUT_MS,
+		polling: POLL_MS
+	} );
+	await worker.evaluate( () => self.__replayStart() );
+}
+
+/*
+================
 pollWorker
 
 Polls the stand-in's state until pick(state) answers. A stall names the
@@ -286,6 +306,7 @@ export async function play( options ) {
 		// The bench helpers (gpu-time.mjs, frame-measure.mjs) read the runtime here, as fps-bench sets it.
 		await page.evaluate( () => globalThis.__benchRuntime = globalThis.__playableRuntime );
 		const ports = { page, worker, misses };
+		if ( opening ) await openThenStart( page, worker );
 		const t0 = await pollWorker( ports, "the stream's start", state => state.t0, PHASE_TIMEOUT_MS );
 		const cdp = await page.context().newCDPSession( page );
 		const lastFrame = windowEnd( frames, options.until ), played = input.filter( event => event.at <= lastFrame );

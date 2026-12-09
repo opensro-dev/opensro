@@ -619,6 +619,13 @@ export interface RuntimeControl extends Disposable {
 	 * which starts while the entry still loads.
 	 */
 	worldEntered(): boolean;
+	/**
+	 * Whether the interface shows the world: the entry is released and the
+	 * loading screen, with its Ready tail (loading-presentation.ts), is down,
+	 * so the pointer reaches the world (until then ui.blocks holds the whole
+	 * screen). A replay starts its clip here: the recorded world was open.
+	 */
+	worldShown(): boolean;
 	// The native graphic options' draw switches (GRAPHIC_OPTION_*), for a bench
 	// that weighs what each category costs the GPU.
 	setRenderMode( mode: number, enabled: boolean ): void;

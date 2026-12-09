@@ -36,7 +36,7 @@ import { frameProbe } from "./frame-probes";
 import { createUiStage } from "./runtime-ui-stage";
 import { createSessionPhase } from "./runtime-session-phase";
 import { createStatus } from "./runtime-status";
-import type { FramePorts } from "./runtime-frame-ports";
+import type { FrameLoop, FramePorts } from "./runtime-frame-ports";
 
 // A hidden tab gets no animation frames. Native keeps its game loop running
 // while minimized; this port keeps consuming the world journal (which fails
@@ -60,10 +60,11 @@ const MS_PER_SECOND = 1000;
 startFrameLoop
 
 Asks for the first display refresh and arms the hidden-frame waiter; the
-loop then runs until the lifetime is disposed.
+loop then runs until the lifetime is disposed. The returned FrameLoop
+answers for the stages only the loop holds.
 ================
 */
-export function startFrameLoop( ports: FramePorts ): void {
+export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	// Read one by one, not destructured: the execution map follows a
 	// property read to the owner behind it (tools/execution/facts.mjs).
 	const lifetime = ports.lifetime, dispose = ports.dispose, state = ports.state, input = ports.input;
@@ -585,4 +586,5 @@ export function startFrameLoop( ports: FramePorts ): void {
 
 	lifetime.frameRequested( requestAnimationFrame( displayFrame ) );
 	hiddenFrame( frameToken, performance.now() );
+	return { loadingVisible: () => uiStage.loadingVisible() };
 }

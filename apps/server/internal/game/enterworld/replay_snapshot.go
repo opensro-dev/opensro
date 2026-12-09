@@ -39,22 +39,35 @@ type ReplayObjectRows = func(divisionID string, character *Character, entry *Loc
 
 /*
 ================
-ReplaySnapshotPackets
+ReplayPackets
 
-The OpEnterWorldResult, the native entry sequence and the game-ready
-answers for a character already in the world, in the order a fresh entry
-receives them. False when the character is gone or the entry cannot be
-built; nothing is written either way.
+A snapshot's two halves, as a fresh entry receives them: Entry answers
+the client's ENTER_WORLD (the OpEnterWorldResult and the native entry
+sequence), Ready its GAME_READY (the game-ready answers).
 ================
 */
-func (d *Deps) ReplaySnapshotPackets(divisionID, characterName string, objectRows ReplayObjectRows) ([]Packet, bool) {
+type ReplayPackets struct {
+	Entry []Packet
+	Ready []Packet
+}
+
+/*
+================
+ReplaySnapshotPackets
+
+The entry and game-ready packets for a character already in the world.
+False when the character is gone or the entry cannot be built; nothing
+is written either way.
+================
+*/
+func (d *Deps) ReplaySnapshotPackets(divisionID, characterName string, objectRows ReplayObjectRows) (ReplayPackets, bool) {
 	character := d.liveCharacter(divisionID, characterName)
 	if character == nil || character.DeletePending || character.MissionInventory == nil {
-		return nil, false
+		return ReplayPackets{}, false
 	}
 	snapshot := readCharacterSnapshot(d, divisionID, character)
 	if d.NormalizeEntryQuests != nil && d.NormalizeEntryQuests(snapshot) != nil {
-		return nil, false
+		return ReplayPackets{}, false
 	}
 	snapshot.PresentInventoryExpansion()
 	if d.InventoryPages {
@@ -63,16 +76,16 @@ func (d *Deps) ReplaySnapshotPackets(divisionID, characterName string, objectRow
 	projection := d.replayProjection(objectRows)
 	result := buildCharacterProjection(projection, divisionID, snapshot, nil, "")
 	if result == nil || result.NativeResult != nativeResultSuccess {
-		return nil, false
+		return ReplayPackets{}, false
 	}
 	payload, err := projection.entryPayload(result)
 	if err != nil {
-		return nil, false
+		return ReplayPackets{}, false
 	}
-	packets := make([]Packet, 0, len(result.Packets)+1)
-	packets = append(packets, NewPacket(transport.OpEnterWorldResult, payload))
-	packets = append(packets, result.Packets...)
-	return append(packets, d.replayGameReady(divisionID, snapshot)...), true
+	entry := make([]Packet, 0, len(result.Packets)+1)
+	entry = append(entry, NewPacket(transport.OpEnterWorldResult, payload))
+	entry = append(entry, result.Packets...)
+	return ReplayPackets{Entry: entry, Ready: d.replayGameReady(divisionID, snapshot)}, true
 }
 
 /*
