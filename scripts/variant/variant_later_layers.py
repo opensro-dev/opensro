@@ -23,6 +23,7 @@ from content import battle_arena_import
 from content import battle_arena_items_import
 from content import colosseum_import
 from content import constantinople_import
+from content import daily_manager_import
 from content import export_world_import
 from content import gears_stone_import
 from content import god_import
@@ -158,6 +159,11 @@ LATER_LAYERS = (
 	# there, like the sources every layer above reads; band 320000,
 	# no placement.
 	("rigidScrolls", rigid_import.add_rigid),
+	# The v1.696 Daily Quest Managers (port-only, later-native, #6137):
+	# SRO_DAILY_QUEST_MANAGERS stages the eight NPC_*_DAYMISSION kinds in
+	# their own band (400000) with their chat, speech and models, and
+	# stands the five the client's npcpos places.
+	("dailyManagers", daily_manager_import.add_daily_managers),
 	# The v1.696 Magic POP pool (later-native, the port's default;
 	# SRO_MAGIC_POP_V1696 off restores v1.150's): its prize gear in its
 	# own shard (190004) and the three gacha tables the server reads.
