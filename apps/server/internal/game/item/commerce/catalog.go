@@ -64,6 +64,30 @@ type Offer struct {
 	Contents       []Content
 }
 
+/*
+================
+Offer.HonorAmount
+
+The honor one package of the offer costs, in either shape an offer can
+take: an honor-only price (Currency PaymentHonor, as the Devil's Spirit
+goods since the #5860 fold) or the honor row of a gold-and-honor package
+(HonorPrice, the Honor Shop's GROUP_STORE_*_HONOR arms). Zero when the
+offer takes no honor.
+
+Every honor-priced good must answer here, whatever shop sells it: the
+shop sends the Activity Honor balance when one of its offers does
+(action/commerce.go shopCatalog), and the client refuses a short buy for
+both shapes the same way (client-next merchant.ts merchantHonorAffordable).
+A new way to price a good in honor teaches both functions, not a caller.
+================
+*/
+func (o Offer) HonorAmount() uint64 {
+	if o.Currency == PaymentHonor {
+		return o.Price
+	}
+	return o.HonorPrice
+}
+
 // refpricepolicyofitem payment types. 2/4/16 are the Item Mall's silk
 // currencies and stay out of NPC shops.
 //

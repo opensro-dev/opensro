@@ -159,7 +159,9 @@ export interface ShopState {
 	readonly offers: readonly ShopOffer[];
 	readonly error?: string;
 	// The Devil's Spirit goods ride the ordinary offers in honor since
-	// the #5860 fold; no balance field travels with the shop.
+	// the #5860 fold. Port-only (SRO_ACTIVITY_HONOR): a shop with an
+	// honor-priced offer sends the buyer's Activity Honor balance.
+	readonly honorPoints?: number;
 }
 
 /*
@@ -334,6 +336,7 @@ export function shopCatalog( p: Uint8Array, arenaStore = false ): ShopState {
 		}
 	}
 	if ( r.cosGid !== undefined ) commerceInteger( r.cosGid, 0xffffffff, 1 );
+	if ( r.honorPoints !== undefined ) commerceInteger( r.honorPoints, Number.MAX_SAFE_INTEGER );
 	if ( r.buyback !== undefined && r.buyback !== null ) buybackEntries( r.buyback );
 	if ( r.saleQuotes !== undefined && r.saleQuotes !== null ) {
 		if ( !Array.isArray( r.saleQuotes ) || r.saleQuotes.length > 256 ) throw Error( "Invalid sale quotes" );

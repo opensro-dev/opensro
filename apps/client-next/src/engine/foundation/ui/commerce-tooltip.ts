@@ -45,6 +45,10 @@ export interface CommerceLabels {
 	// with UIIT_STT_UNIT (VSRO 7C1E10), as it pairs the honor point's with
 	// UIIT_STT_SILKMALL_P_POINT; the two sit in separate cells, so a space.
 	readonly arenaCoinUnit?: string;
+	// Port-only (SRO_ACTIVITY_HONOR): the word before the Activity Honor
+	// balance an honor offer shows ("You hold"); no v1.150 string names a
+	// held honor balance in the shop.
+	readonly held?: string;
 }
 
 /*
@@ -79,6 +83,12 @@ export function commerceTooltip(
 	}
 	if ( !rows.length ) return [];
 	const lines = rows.map( row => ({ value: priceLine( row, labels ), color: PRICE_COLOR }) );
+	// Port-only (SRO_ACTIVITY_HONOR): an honor offer also shows the
+	// Activity Honor balance it is paid from, in the price line's unit.
+	const honor = rows.some( row => row.currency === SHOP_CURRENCY_HONOR );
+	if ( honor && labels.held && shop.honorPoints !== undefined ) {
+		lines.push( { value: `${labels.held} : ${shop.honorPoints}${labels.point}`, color: PRICE_COLOR } );
+	}
 	return [ { value: " ", color: 0 }, ...lines ];
 }
 
