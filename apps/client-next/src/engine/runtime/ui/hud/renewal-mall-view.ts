@@ -190,6 +190,9 @@ export interface RenewalMallInput {
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
 const GOLD: Color = [ 1, 0.86, 0.45, 1 ];
+// The selected rail sub-category's title (255,255,0 in the owner's
+// capture of the v1.696 window, 2026-12-09).
+const YELLOW: Color = [ 1, 1, 0, 1 ];
 const MUTED: Color = [ 0.62, 0.6, 0.55, 1 ];
 // The window title the outer frame carries: the classic window's own
 // (ginterface GDR_ITEM_MALL's Text, "Item Mall").
@@ -314,9 +317,9 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	================
 	railSub
 
-	A sub-category of the open category: no picture until it is the
-	selected one, which shows mall_item_sub_button (v1.696 00B0D1E0);
-	its title is left-aligned in renewalRailSubTitle's box.
+	A sub-category of the open category: a bare hit area, its title
+	left-aligned in renewalRailSubTitle's box, yellow while selected (the
+	v1.696 window draws no picture behind it).
 	================
 	*/
 	function railSub( index: number, rect: UiRect, on: boolean ) {
@@ -326,12 +329,12 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 			id: "item-mall-tab:" + index,
 			label: caption,
 			rect,
-			texture: on ? nativeImage( RENEWAL_ART + "mall_item_sub_button.ddj" ) : "",
+			texture: "",
 			disabled: false,
 			selected: on
 		} );
 		// A button op is pixels and a hit area; its caption is drawn here.
-		label( caption, renewalRailSubTitle( rect ), on ? GOLD : WHITE );
+		label( caption, renewalRailSubTitle( rect ), on ? YELLOW : WHITE );
 	}
 
 	// Chrome: the outer frame and the authored backgrounds, as the

@@ -518,7 +518,8 @@ test("the rail, its sub-categories and the cards send their actions", () => {
 	assert.equal( button( ops, "item-mall-rail:1" ).selected, true );
 	assert.equal( button( ops, "item-mall-rail:0" ).selected, false );
 	// Each sub-category draws its caption from its title box, not only as
-	// the hit area's label; only the selected one shows its picture.
+	// the hit area's label; none draws a picture, the selected one's title
+	// is yellow.
 	for ( const [index, caption] of [ [ 0, "Booth" ], [ 1, "Dress" ] ] ) {
 		const tab = button( ops, "item-mall-tab:" + index );
 		assert.equal( tab.label, caption );
@@ -527,8 +528,16 @@ test("the rail, its sub-categories and the cards send their actions", () => {
 		assert.deepEqual( drawn.rect, renewalRailSubTitle( tab.rect ), caption + " sits in its title box" );
 	}
 	assert.equal( button( ops, "item-mall-tab:1" ).selected, true );
-	assert.match( button( ops, "item-mall-tab:1" ).texture, /mall_item_sub_button/ );
-	assert.equal( button( ops, "item-mall-tab:0" ).texture, "" );
+	assert.deepEqual( [ button( ops, "item-mall-tab:0" ).texture, button( ops, "item-mall-tab:1" ).texture ], [
+		"",
+		""
+	] );
+	const titleColor = caption => {
+		const op = defined( ops.find( op => op.kind === "text" && op.value === caption ) );
+		return op.kind === "text" ? op.color : undefined;
+	};
+	assert.deepEqual( titleColor( "Dress" ), [ 1, 1, 0, 1 ] );
+	assert.deepEqual( titleColor( "Booth" ), [ 1, 1, 1, 1 ] );
 	// The open category's subs sit between it and the next category.
 	const avatar = button( ops, "item-mall-rail:1" ).rect, pet = button( ops, "item-mall-rail:2" ).rect;
 	assert.equal( button( ops, "item-mall-tab:0" ).rect[1], avatar[1] + avatar[3] );

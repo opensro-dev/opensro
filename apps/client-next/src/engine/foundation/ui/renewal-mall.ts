@@ -24,9 +24,12 @@ in code:
   a CIFNewItemMallShopMainSlot on mall_item_tab / mall_item_tab_on
   (00B06220); opening it (00B0AC30) closes the open one, inserts its
   sub-categories under it (00B75D00) and selects the first. Each sub is a
-  116x23 CIFNewItemMallShopSubSlot (00B0BA50) with no picture until it
-  is the selected one, which shows mall_item_sub_button (00B0D1E0), its
-  93x15 title 43 pixels in.
+  116x23 CIFNewItemMallShopSubSlot (00B0BA50), its 93x15 title 43
+  pixels in (00B0D1E0). The shipped window draws no picture behind a
+  sub, selected or not, and the selected one's title turns yellow (owner
+  capture of the v1.696 client, 2026-12-09); 00B0D1E0 names
+  mall_item_sub_button for the selected one, which that window never
+  shows.
 - INFERENCE for the goods cards: they repeat inside the middle
   background on their picture's own size, a 2x5 grid of 200x84 cards in
   its textured area, RENEWAL_GOODS_AREA, which stops short of the art's
