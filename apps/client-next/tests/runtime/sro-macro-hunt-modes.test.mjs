@@ -931,3 +931,60 @@ test("In place retaliates only against the damaging monster, without chasing or 
 	assert.equal( sent.some( row => row.opcode === SELECT ), false, "do not switch to the bystander" );
 	g.dispose();
 });
+
+for ( const priority of [ "none", "weakest", "strongest" ] ) {
+	test(`radius hunting ${priority} selects the local attacker before a neutral`, () => {
+		const { g, local, mob, other } = huntWorld( 1, false, false, {
+			preferences: { macroHuntPolicies: true, macroMonsterPriority: priority }
+		} );
+		mob.rarity = priority === "strongest" ? 0 : 4;
+		other.rarity = priority === "strongest" ? 8 : 0;
+		g.receive( monsterHit( mob.gid, local.gid, 1, 5 ), 9 );
+		g.step( 10, local );
+		assert.equal( g.skillTarget(), mob.gid );
+		g.dispose();
+	});
+}
+
+test("an admitted attacker preempts an already selected neutral monster", () => {
+	const { g, local, mob, other } = huntWorld( 1, false, false, {
+		preferences: { macroHuntPolicies: true, macroMonsterPriority: "weakest" }
+	} );
+	mob.rarity = 4;
+	g.step( 10, local );
+	assert.equal( g.skillTarget(), other.gid );
+	g.receive( monsterHit( mob.gid, local.gid, 1, 5 ), 20 );
+	g.step( 2000, local );
+	assert.equal( g.skillTarget(), mob.gid );
+	g.dispose();
+});
+
+test("a fresh attacker preempts a former attacker that stayed visible after its last hit", () => {
+	const { g, local, mob, other } = huntWorld( 1, false, false, {
+		preferences: { macroHuntPolicies: true, macroMonsterPriority: "weakest" }
+	} );
+	mob.rarity = 4;
+	g.receive( monsterHit( other.gid, local.gid, 1, 5 ), 9 );
+	g.step( 10, local );
+	assert.equal( g.skillTarget(), other.gid );
+	g.receive( monsterHit( mob.gid, local.gid, 2, 5 ), 20_000 );
+	g.step( 20_001, local );
+	assert.equal( g.skillTarget(), mob.gid );
+	g.dispose();
+});
+
+test("weakest radius hunt keeps an attacking giant when a neutral General appears", () => {
+	const { g, local, mob, other, sent } = huntWorld( 1, false, false, {
+		preferences: { macroHuntPolicies: true, macroMonsterPriority: "weakest" }
+	} );
+	mob.rarity = 4;
+	other.appearanceState = [ 2, 0, 0 ];
+	g.receive( monsterHit( mob.gid, local.gid, 1, 5 ), 9 );
+	g.step( 10, local );
+	assert.equal( g.skillTarget(), mob.gid );
+	other.appearanceState = [ 1, 0, 0 ];
+	g.step( 20, local );
+	assert.equal( g.skillTarget(), mob.gid );
+	assert.equal( sent.filter( row => row.opcode === SELECT ).length, 1 );
+	g.dispose();
+});

@@ -179,20 +179,26 @@ export function huntBerserkMatches( mode: HuntBerserkMode, monster: EntityState 
 ================
 huntPreferredMonster
 
-Only compares already-admissible candidates. Unclassified grades are a
-fallback; ties use the existing nearest-monster policy without reordering.
+Only compares already-admissible candidates. Confirmed local attackers
+always precede neutral monsters; grade and distance compare within that
+threat tier. Unclassified grades are a fallback; ties keep nearest policy.
 ================
 */
 export function huntPreferredMonster(
 	monsters: readonly EntityState[],
 	pose: Pose,
-	priority: HuntMonsterPriority
+	priority: HuntMonsterPriority,
+	attackers?: Pick<ReadonlySet<number>, "has">
 ): EntityState | undefined {
-	if ( priority === "none" ) return nearestMonster( monsters, pose, Infinity );
+	const threats = monsters.filter( monster =>
+		attackers?.has( monster.gid ) && samePlane( pose.regionId, monster.regionId )
+	);
+	const candidates = threats.length ? threats : monsters;
+	if ( priority === "none" ) return nearestMonster( candidates, pose, Infinity );
 	const direction = priority === "weakest" ? 1 : -1;
 	let best = Infinity;
 	let peers: EntityState[] = [];
-	for ( const monster of monsters ) {
+	for ( const monster of candidates ) {
 		if ( !samePlane( pose.regionId, monster.regionId ) ) continue;
 		const grade = huntGrade( monster );
 		const score = grade === undefined ? Infinity : HUNT_RANKS.indexOf( grade ) * direction;

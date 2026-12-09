@@ -466,6 +466,7 @@ import {
 	macroInventoryAfterEquipmentMove,
 	macroInventoryAfterSwap,
 	macroSkillCast,
+	macroSkillFitsPage,
 	macroSkillLoadout,
 	macroSkillSwapCandidates,
 	macroSkillSwapHelps,
@@ -817,6 +818,9 @@ function skillPressAnswer( frame: WireFrame, localGid: number ): "answered" | "q
 // Port-only (#3907): the Auto-Hunt tick resends an unanswered request at
 // most once a second.
 const MACRO_HUNT_RETRY_MS = 1000;
+// Radius Auto Hunt has no authoritative aggro-end event. Age confirmed hits
+// out so a visible monster that leashed cannot keep its attacker priority.
+const MACRO_HUNT_THREAT_MS = 15_000;
 // Position requests truncate to whole units on each axis.
 const MACRO_HUNT_CENTER_TOLERANCE = 2;
 // TID4 of the six v1.150 ranged basic-attack weapons (weaponrange_test.go).
@@ -2149,7 +2153,7 @@ pending copy, and the next settings replay repairs what it commits.
 	const macroHuntArea = {
 		center: undefined as Pose | undefined,
 		engagedGid: undefined as number | undefined,
-		attackers: new Set<number>(),
+		attackers: new Map<number, number>(),
 		returning: false,
 		searchIndex: 0,
 		retryWalkAt: 0,
@@ -7393,9 +7397,9 @@ Packet handling must not depend on which HUD panel is currently open.
 				const sources = combat.takeLocalDamageSources();
 				if ( sources.length && live && sroMacroEnabled ) {
 					const settings = sroMacro.view();
-					if ( settings?.huntOn && macroHuntStationary( settings.hunt ) ) {
+					if ( settings?.huntOn ) {
 						for ( const gid of sources ) {
-							if ( readEntity( gid )?.kind === "monster" ) macroHuntArea.attackers.add( gid );
+							if ( readEntity( gid )?.kind === "monster" ) macroHuntArea.attackers.set( gid, now );
 						}
 					}
 				}
@@ -8833,7 +8837,8 @@ equip was attempted, false when the next entry may be tried immediately.
 		const skillId = pick.entry.skill;
 		if ( !castableSkill( skillId ) ) return false;
 		const metadata = catalog.find( row => row.id === skillId );
-		if ( !metadata || metadata.groundTarget || metadata.basicAttack ) return false;
+		if ( !metadata || metadata.groundTarget || metadata.basicAttack || metadata.passive ) return false;
+		if ( !macroSkillFitsPage( metadata, pick.list ) ) return false;
 		if ( macroCoating.enabled && isMacroWeaponCoating( metadata ) ) return false;
 		if ( settings.huntOn && pick.list === "attack" && !macroHuntSkillAllowed( metadata, settings.hunt ) ) {
 			return false;
@@ -9273,7 +9278,6 @@ the held-skill and skill lanes; a return stays latched until the center.
 			macroHuntArea.returnGoal = undefined;
 			return false;
 		}
-		macroHuntArea.attackers.clear();
 		const radius = huntRangeReach( range );
 		const atCenter = huntContains( center, pose, MACRO_HUNT_CENTER_TOLERANCE );
 		const engaged = macroHuntArea.engagedGid === undefined ? undefined : readEntity( macroHuntArea.engagedGid );
@@ -9409,15 +9413,21 @@ native combat step's own fallback (006de280, #5170).
 			const metadata = catalog.find( row => row.id === entry.skill );
 			return settings.skillOn && metadata && !metadata.groundTarget && !metadata.basicAttack &&
 					!(macroCoating.enabled && isMacroWeaponCoating( metadata )) &&
+					!metadata.passive && macroSkillFitsPage( metadata, "attack" ) &&
 					castableSkill( entry.skill ) && macroHuntSkillAllowed( metadata, settings.hunt ) ?
 				[ metadata ] :
 				[];
 		} );
 		const skipPillar = (settings.hunt[HUNT_BYTE_PILLAR] ?? 0) !== 0;
 		const rangedBasic = MACRO_HUNT_RANGED_WEAPON_KINDS.has( equippedWeaponKind( bag ) );
-		for ( const gid of macroHuntArea.attackers ) {
+		for ( const [gid, lastHitAt] of macroHuntArea.attackers ) {
 			const attacker = readEntity( gid );
-			if ( !attacker || attacker.appearanceState?.[0] === 2 ) macroHuntArea.attackers.delete( gid );
+			if (
+				!attacker || attacker.appearanceState?.[0] === 2 ||
+				(!stationary && now - lastHitAt >= MACRO_HUNT_THREAT_MS)
+			) {
+				macroHuntArea.attackers.delete( gid );
+			}
 		}
 		// 68c310 always drops summon flowers; 68c3d0 drops pillars when byte 10 is on.
 		const eligible = ( monster: EntityState ) => {
@@ -9447,12 +9457,21 @@ native combat step's own fallback (006de280, #5170).
 		};
 		const targetGid = targeting.selectionIntent();
 		const target = targetGid ? readEntity( targetGid ) : undefined;
-		const targetLivingMonster = !!target && eligible( target );
+		const attackers = macroHuntArea.attackers;
+		const currentEligible = !!target && eligible( target );
+		// A confirmed attacker may preempt a neutral, never vice versa.
+		// Keep an eligible attacker already in combat instead of thrashing.
+		const nearest = pose && (!currentEligible || (!attackers.has( target.gid ) && attackers.size > 0)) ?
+			huntPreferredMonster(
+				listMonsters().filter( eligible ),
+				pose,
+				macroHuntPolicy.priority ?? "none",
+				attackers
+			) :
+			undefined;
+		const targetLivingMonster = currentEligible && (!nearest || !attackers.has( nearest.gid ));
 		macroHuntArea.engagedGid = targetLivingMonster ? target.gid : undefined;
 		if ( target?.kind === "monster" && !targetLivingMonster ) macroHuntStopCombat( now, local );
-		const nearest = pose && !targetLivingMonster ?
-			huntPreferredMonster( listMonsters().filter( eligible ), pose, macroHuntPolicy.priority ?? "none" ) :
-			undefined;
 		const party = new Set( social.members.map( member => member.id ) );
 		const pickup = pose && center && localGid && !stationary ?
 			nearestPickable(
@@ -9496,7 +9515,7 @@ native combat step's own fallback (006de280, #5170).
 			targetGid,
 			targetLivingMonster,
 			nearestMonsterGid: nearest?.gid,
-			nearestPickupGid: pickup?.gid
+			nearestPickupGid: nearest && attackers.has( nearest.gid ) ? undefined : pickup?.gid
 		} );
 
 		const announce = () => {
