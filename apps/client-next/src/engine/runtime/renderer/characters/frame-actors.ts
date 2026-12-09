@@ -103,7 +103,7 @@ export function createFrameActors( ports: FramePorts ) {
 		return {
 			...source,
 			deferredParticle: !sample.deferred && sample.draw ? undefined : source.deferredParticle,
-			time: sample.draw ? sample.time + deferred.pendingSeconds() : sample.time,
+			time: sample.draw ? deferred.presentedTime( source.gid )! : sample.time,
 			opacity: shown ? (source.opacity ?? 1) * sample.instanceAlpha / ALPHA_SCALE : 0
 		};
 	}
