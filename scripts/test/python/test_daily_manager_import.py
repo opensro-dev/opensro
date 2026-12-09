@@ -46,10 +46,12 @@ MODEL = "npc\\npc\\westchinaetc_soldiereast1.bsr"
 # ================
 # speech_row
 #
-# A later textquest row: service, key, Korean, five blanks, English.
+# A v1.696 textquest row (17 cells): service, its text id, key, Korean,
+# five absent translations, English, then absent ones. The text id is
+# what later_texts drops; a key read one column early finds no speech.
 # ================
-def speech_row(symbol, english):
-	return ["1", symbol, "k", "0", "0", "0", "0", "0", english, "0", "0", "0"]
+def speech_row(identity, symbol, english):
+	return ["1", str(identity), symbol, "k", "0", "0", "0", "0", "0", english, "0", "0", "0", "0", "0", "0", "0"]
 
 
 # ================
@@ -65,7 +67,8 @@ def write_later(later, speech=True):
 		kinds.append(row)
 		names.append(["1", "SN_" + code, code, "", "", "", "", "", "", code])
 		chat.append(["1", code, f"SN_{code}_BS", f"SN_{code}_QS"])
-		speeches += [speech_row(f"SN_{code}_BS", GREETING), speech_row(f"SN_{code}_QS", "Come back tomorrow.")]
+		speeches += [speech_row(2 * identity, f"SN_{code}_BS", GREETING),
+			speech_row(2 * identity + 1, f"SN_{code}_QS", "Come back tomorrow.")]
 	later_fixtures.write_sharded(later, "characterdata.txt", {"characterdata_40800.txt": kinds})
 	later_fixtures.write_sharded(later, "skilldata.txt", {"skilldata_40000.txt": []})
 	(later / "textdata_object.txt").write_bytes(later_fixtures.utf16(names))

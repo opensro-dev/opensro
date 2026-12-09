@@ -52,6 +52,7 @@ from content import arabia_quest_tables as arabia
 from content import later_tables
 from content import later_world_import
 from content import later_npc_kinds
+from avatars import later_texts
 from avatars import mall_avatar_import as avatars
 from content import variant_tables
 from core.atomic_write import write_atomically
@@ -83,7 +84,9 @@ NPCPOS_TABLE = "npcpos.txt"
 CHAT_TABLE = "npcchat.txt"
 TEXT_FILE = "textquest.txt"
 # The later client's speech tables (three files in v1.696, one
-# textquest.txt in v1.150), as tomb_quest_tables.py merges them.
+# textquest.txt in v1.150), as tomb_quest_tables.py merges them. Their
+# v1.696 rows carry a text id after the service cell; later_texts gives
+# them back in the VSRO layout blue.fill_text reads.
 TEXT_SOURCES = ("textquest_queststring.txt", "textquest_speech&name.txt", "textquest_otherstring.txt")
 # npcchat: codename, base speech, quest speech (after the service
 # column 0).
@@ -203,6 +206,8 @@ def add_daily_managers(native, out, env=None):
 #
 # Every build first removes what the previous one owned, so a rebuild
 # restages from the tables the earlier layers left. Off stops there.
+# On, every read and refusal comes before the first write: a refused
+# build leaves no row the marker does not record.
 # ================
 def stage_daily_managers(variant, env):
 	marker = variant.root / MARKER
@@ -220,19 +225,20 @@ def stage_daily_managers(variant, env):
 		read = later_tables.Archive.media(media, index)
 		later = later_tables.characters(read)
 		_, refs = later_npc_kinds.select_npc_kinds(SPEC.label, KINDS, (), later)
-		staged = later_world_import.stage_kinds(SPEC.label, read, refs, variant, prior,
-			CHARACTER_SHARD, SKILL_SHARD, lambda code: code in refs)
-		chat = later_world_import.merge_layer_chat(read, variant, set(refs), prior.get("chatCodes", []))
 		symbols = speech_symbols(read.rows(CHAT_TABLE), set(refs))
-		later_texts = [read.rows(name) for name in TEXT_SOURCES]
+		later_speech = [later_texts.later_text_rows(read, name) for name in TEXT_SOURCES]
+		text_path = variant_tables.text_path(TEXT_FILE)
+		text, appended, replaced = merge_speech(variant.read(text_path), later_speech, symbols)
 		later_ids = {row[characters.ID_COLUMN]: code for code, row in later.items() if code in refs}
-		stands = stand_rows(read.rows(NPCPOS_TABLE), later_ids, staged["characters"])
+		later_stands = read.rows(NPCPOS_TABLE)
 		assets = shared.copy_resource_closure(
 			shared.character_model_seeds(refs.values(), characters.MODEL_COLUMN),
 			variant, archives, posture=shared.WALK_EVERYTHING)
+		staged = later_world_import.stage_kinds(SPEC.label, read, refs, variant, prior,
+			CHARACTER_SHARD, SKILL_SHARD, lambda code: code in refs)
+		chat = later_world_import.merge_layer_chat(read, variant, set(refs), prior.get("chatCodes", []))
+	stands = stand_rows(later_stands, later_ids, staged["characters"])
 	variant_tables.remove_dropped_assets(variant, prior.get("assets", []), assets)
-	text_path = variant_tables.text_path(TEXT_FILE)
-	text, appended, replaced = merge_speech(variant.read(text_path), later_texts, symbols)
 	variant.write(text_path, text)
 	npcpos_path = variant_tables.text_path(NPCPOS_TABLE)
 	npcpos = variant.read(npcpos_path)
