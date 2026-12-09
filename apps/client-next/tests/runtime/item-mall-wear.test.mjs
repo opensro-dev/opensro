@@ -19,9 +19,9 @@ const { MALL_PREVIEW_GID } = await import( "../../src/engine/runtime/characters/
 // A shipped avatar dress (SN_ITEM_MALL_AVATAR_M_EU_WEDDING) the mannequin
 // can wear on any body in the roster's dress catalogue.
 const DRESS_ID = 23295;
-// The renewal rail's avatar category and its dress sub tab, in the order
-// the shipped category list presents them.
-const AVATAR_CATEGORY = "item-mall-category:1", DRESS_TAB = "item-mall-tab:1";
+// The renewal rail's avatar category (a click opens it) and its dress
+// sub-category, in the order the shipped category list presents them.
+const AVATAR_CATEGORY = "item-mall-rail:1", DRESS_TAB = "item-mall-tab:1";
 
 test("Wear on an avatar dress asks the mannequin to dress", () => {
 	const f = uiFixture();

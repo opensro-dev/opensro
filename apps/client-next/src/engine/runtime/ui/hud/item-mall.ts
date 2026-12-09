@@ -25,9 +25,10 @@ export function createItemMall() {
 	let category = -1;
 	let tab = 0;
 	let page = 0;
-	// The first sub tab the renewal window's scrolled tab row draws
-	// (issue #4093); the view clamps it to the category's tabs.
-	let tabFirst = 0;
+	// Whether the renewal rail shows the selected category open, its
+	// sub-categories listed under it (v1.696 CIFNewItemMall 00B0AC30:
+	// one category open at a time, a second click closes it).
+	let railOpen = false;
 	// The later category rail (issue #3257) is the mall's standing rail
 	// (#3916: the v1.696 client's own layout, HOT shop included), and
 	// the item search text its search field edits.
@@ -139,7 +140,7 @@ export function createItemMall() {
 		gender = "all";
 		category = -1;
 		tab = 0;
-		tabFirst = 0;
+		railOpen = false;
 		page = 0;
 		search = "";
 		searchDraft = "";
@@ -167,14 +168,54 @@ export function createItemMall() {
 		awaiting = null;
 	}
 
+	/*
+	================
+	browseTo
+
+	Shows category index (-1 the main page) at tab nextTab, from its
+	first page, with no search and no dialog open.
+	================
+	*/
+	function browseTo( index: number, nextTab: number ) {
+		category = index;
+		compactView = "shop";
+		tab = nextTab;
+		page = 0;
+		search = "";
+		searchDraft = "";
+		selected = null;
+		popup = -1;
+		pointDialog = false;
+		silkOpen = false;
+		silkComboOpen = false;
+	}
+
+	/*
+	================
+	openRailCategory
+
+	Opens category index on the renewal rail and selects its first
+	sub-category, as v1.696 00B0AC30 does on a main slot click.
+	================
+	*/
+	function openRailCategory( index: number ) {
+		browseTo( index, 0 );
+		railOpen = true;
+	}
+
 	return {
 		/*
 		================
 		open
+
+		The renewal window opens on its first category, open on the
+		rail with its first sub-category selected (owner 2026-12-09,
+		as the later client shows it).
 		================
 		*/
 		open() {
 			visible = true;
+			if ( renewal ) openRailCategory( 0 );
 		},
 		/*
 		================
@@ -221,19 +262,27 @@ export function createItemMall() {
 		browse( index: number, nextTab = 0 ) {
 			if ( !Number.isInteger( index ) || index < -1 || index >= categories().length ) return;
 			if ( !Number.isInteger( nextTab ) || nextTab < 0 ) return;
-			// A tab of the open category keeps the row where it stands.
-			if ( index !== category ) tabFirst = 0;
-			category = index;
-			compactView = "shop";
-			tab = nextTab;
-			page = 0;
-			search = "";
-			searchDraft = "";
-			selected = null;
-			popup = -1;
-			pointDialog = false;
-			silkOpen = false;
-			silkComboOpen = false;
+			// The main page closes the rail: no category is selected.
+			if ( index === -1 ) railOpen = false;
+			browseTo( index, nextTab );
+		},
+		/*
+		================
+		toggleRailCategory
+
+		A click on the renewal rail's category index (v1.696 00B0AC30):
+		the open category closes and its goods stay listed; any other
+		opens, closing the open one, and lists its first sub-category's
+		goods, however it was last left.
+		================
+		*/
+		toggleRailCategory( index: number ) {
+			if ( !Number.isInteger( index ) || index < 0 || index >= categories().length ) return;
+			if ( index === category && railOpen ) {
+				railOpen = false;
+				return;
+			}
+			openRailCategory( index );
 		},
 		/*
 		================
@@ -249,12 +298,15 @@ export function createItemMall() {
 			renewal = on;
 			category = -1;
 			tab = 0;
-			tabFirst = 0;
+			railOpen = false;
 			page = 0;
 			search = "";
 			searchDraft = "";
 			selected = null;
 			popup = -1;
+			// The renewal window drawn while the mall is open starts as
+			// opening it does.
+			if ( on && visible ) openRailCategory( 0 );
 		},
 		/*
 		================
@@ -376,18 +428,6 @@ export function createItemMall() {
 		*/
 		toggleSilkCombo() {
 			silkComboOpen = !silkComboOpen;
-		},
-		/*
-		================
-		scrollTabs
-
-		Starts the renewal window's scrolled tab row at first (issue
-		#4093). The selected tab stays selected wherever the row stands.
-		================
-		*/
-		scrollTabs( first: number ) {
-			if ( !Number.isInteger( first ) || first < 0 ) return;
-			tabFirst = first;
 		},
 		/*
 		================
@@ -617,7 +657,7 @@ export function createItemMall() {
 				searchDraft,
 				category,
 				tab,
-				tabFirst,
+				railOpen,
 				page: currentPage,
 				pageSize,
 				selected,

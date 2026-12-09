@@ -222,7 +222,9 @@ test( "renewal Item Mall search field deletes with Backspace and Delete after En
 		// button does: the open category's tabs stand while the draft is
 		// unapplied and give way once the search takes.
 		await page.evaluate( () => {
-			mallRenewalSearchFixture.event( { kind: "activate", id: "item-mall-category:0" } );
+			// The main page closes the rail; a rail click opens Expendables.
+			mallRenewalSearchFixture.event( { kind: "activate", id: "item-mall-home" } );
+			mallRenewalSearchFixture.event( { kind: "activate", id: "item-mall-rail:0" } );
 			mallRenewalSearchFixture.draw();
 		} );
 		assert.equal(

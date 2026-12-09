@@ -5222,6 +5222,13 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
+		// The renewal window's rail opens and closes its categories
+		// (v1.696 00B0AC30).
+		if ( id.startsWith( "item-mall-rail:" ) ) {
+			itemMall.toggleRailCategory( Number( id.slice( "item-mall-rail:".length ) ) );
+			dirty = true;
+			return;
+		}
 		// Port-only, not native: the renewal window's goods card popup.
 		if ( id.startsWith( "item-mall-popup:" ) ) {
 			itemMall.openPopup( Number( id.slice( "item-mall-popup:".length ) ) );
@@ -5242,11 +5249,6 @@ export function createUi( ports: UiPorts ) {
 		if ( id.startsWith( "item-mall-tab:" ) && view?.gameplay ) {
 			const state = itemMall.read( view.gameplay.itemMall );
 			itemMall.browse( state.category, Number( id.slice( "item-mall-tab:".length ) ) );
-			dirty = true;
-			return;
-		}
-		if ( id.startsWith( "item-mall-tab-scroll:" ) ) {
-			itemMall.scrollTabs( Number( id.slice( "item-mall-tab-scroll:".length ) ) );
 			dirty = true;
 			return;
 		}
