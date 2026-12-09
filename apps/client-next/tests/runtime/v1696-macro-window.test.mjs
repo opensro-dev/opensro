@@ -67,6 +67,7 @@ function control( out, id ) {
 }
 
 const { defaultMacroSettings, potionSlot } = await import( "../../src/engine/foundation/gameplay/sro-macro.ts" );
+const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 const { topmostControlAt } = await import( "../../src/engine/foundation/ui/hit-test.ts" );
 
 /*
@@ -121,7 +122,77 @@ test("Auto Hunt shows both local options and only commits checkbox edits on Save
 	assert.equal( control( out, dots ).selected, true );
 });
 
-test("the authored Auto Hunt renderer uses the free right-hand rows for both preferences", async () => {
+for ( const authored of [ false, true ] ) {
+	test(`${authored ? "authored" : "fallback"} Auto Hunt persists only on Save without changing native Hunt bytes`, t => {
+		/** @type {ReturnType<typeof experimentalOptions>[]} */
+		const saved = [];
+		const { f, step, sent } = open(
+			t,
+			authored,
+			macro,
+			{ saveExperimental: value => saved.push( value ) },
+			authored ? scrollLayouts() : {}
+		);
+		const click = id => f.ui.event( { kind: "activate", id } );
+		const huntPage = () => {
+			click( "sro-macro-icon" );
+			step( out => out.controls.some( c => c.id === "sro-macro:options:2" ) );
+			click( "sro-macro:options:2" );
+			const drag = authored ? "window-drag:v1696-macro-options" : "window-drag:SroMacroOptions";
+			const out = step( out => out.controls.some( c => c.id === drag ) );
+			control( out, drag );
+			return out;
+		};
+		const prefix = "sro-macro:hunt-preference:";
+		const berserk = prefix + "macroBerserkMode", priority = prefix + "macroMonsterPriority";
+		const ammo = prefix + "macroMunitionReturn";
+		let out = huntPage();
+		assert.ok( control( out, "sro-macro:hunt-group:2" ) );
+		assert.ok( !out.controls.some( row => row.id === berserk ) );
+		click( "sro-macro:cancel" );
+		step();
+		f.ui.event( {
+			kind: "experimental-preferences",
+			value: experimentalOptions( {
+				macroHuntPolicies: true,
+				v1696Interface: authored
+			} )
+		} );
+		out = huntPage();
+		assert.ok( control( out, berserk ) );
+		assert.ok( control( out, priority ) );
+		const check = control( out, "sro-macro:hunt-check:6" );
+		const ammoRow = control( out, ammo );
+		assert.equal( ammoRow.rect[0], check.rect[0], "return options must share a column" );
+		assert.ok( ammoRow.rect[1] >= check.rect[1] + check.rect[3], "ammo belongs immediately below HP/MP" );
+		assert.ok( ammoRow.rect[1] - check.rect[1] <= check.rect[3] * 1.5, "return rows must be adjacent" );
+		const otherChecks = out.controls.filter( row => row.id.startsWith( "sro-macro:hunt-check:" ) );
+		assert.ok( otherChecks.every( row => row.rect[1] <= check.rect[1] ), "return options must be last" );
+		assert.equal( control( out, ammo ).selected, false );
+		click( berserk );
+		click( priority );
+		click( ammo );
+		click( "sro-macro:cancel" );
+		assert.equal( saved.length, 0 );
+		step();
+		out = huntPage();
+		assert.equal( control( out, ammo ).selected, false );
+		click( berserk );
+		click( priority );
+		click( ammo );
+		click( "sro-macro:save" );
+		assert.equal( saved.length, 1 );
+		assert.equal( saved[0]?.macroBerserkMode, "giant" );
+		assert.equal( saved[0]?.macroMonsterPriority, "weakest" );
+		assert.equal( saved[0]?.macroMunitionReturn, true );
+		const nativeSave = sent.find( row => row.command?.kind === "macro-save" && row.command.macro === 2 );
+		assert.deepEqual( nativeSave?.command?.settings.hunt, defaultMacroSettings().hunt );
+		step();
+		assert.equal( control( huntPage(), ammo ).selected, true );
+	});
+}
+
+test("the authored Auto Hunt renderer fits the local preferences", async () => {
 	const { drawV1696HuntPage } = await import( "../../src/engine/runtime/ui/hud/v1696-macro-pages.ts" );
 	/** @type {Map<string, { rect?: number[], textKey?: string, children?: string[], id?: number }>} */
 	const controls = new Map( [ [ "46", { rect: [ 10, 0, 100, 24 ], textKey: "Auto Hunt" } ] ] );
@@ -145,7 +216,14 @@ test("the authored Auto Hunt renderer uses the free right-hand rows for both pre
 		input: {
 			copy: text => text,
 			hud: { huntPreferenceDraft: { macroDotLimit: true } },
-			huntPreferences: { macroStayInCenter: true, macroDotLimit: false }
+			huntPreferences: {
+				macroStayInCenter: true,
+				macroDotLimit: false,
+				macroHuntPolicies: true,
+				macroBerserkMode: "unique",
+				macroMonsterPriority: "weakest",
+				macroMunitionReturn: false
+			}
 		},
 		window: {
 			layout: { root: { rect: [ 0, 0, 400, 220 ] } },
@@ -158,10 +236,13 @@ test("the authored Auto Hunt renderer uses the free right-hand rows for both pre
 		}
 	});
 	drawV1696HuntPage( view, defaultMacroSettings(), /** @type {any} */ ({ image() {} }) );
+	for ( const key of [ "macroBerserkMode", "macroMonsterPriority", "macroMunitionReturn" ] ) {
+		assert.ok( control( frame, "sro-macro:hunt-preference:" + key ) );
+	}
 	const stay = control( frame, "sro-macro:hunt-preference:macroStayInCenter" );
 	const dots = control( frame, "sro-macro:hunt-preference:macroDotLimit" );
 	assert.deepEqual( stay.rect, [ 280, 110, 210, 24 ] );
-	assert.deepEqual( dots.rect, [ 280, 238, 210, 24 ] );
+	assert.ok( dots.rect[1] < stay.rect[1] );
 	assert.equal( stay.selected, true );
 	assert.equal( dots.selected, true );
 });
@@ -413,11 +494,11 @@ function scrollLayouts() {
 	const layout = ( name, rect, entries ) => {
 		const node = ( key, rect, parent, children ) => ({
 			key,
-			id: Number( key ),
+			id: Number( key.split( "/" ).at( -1 ) ),
 			rect,
 			parent,
 			children,
-			type: 0,
+			type: key.endsWith( "/40/44" ) ? 11 : 0, // RES_LAYOUT_TYPE_CHECKBOX; the hit belongs to this child.
 			className: "",
 			frame: "",
 			texture: "",
@@ -427,14 +508,19 @@ function scrollLayouts() {
 			rootWord: 0
 		});
 		const root = "1";
+		const parent = key => key.includes( "/" ) ? key.slice( 0, key.lastIndexOf( "/" ) ) : root;
+		const children = key =>
+			entries.map( ( [child] ) => String( child ) ).filter( child => parent( child ) === key );
 		return encode( {
 			format: "res-ui-layout",
 			version: 1,
 			name,
 			root,
 			controls: [
-				node( root, rect, null, entries.map( ( [key] ) => String( key ) ) ),
-				...entries.map( ( [key, box] ) => node( String( key ), box, root, [] ) )
+				node( root, rect, null, children( root ) ),
+				...entries.map( ( [key, box] ) =>
+					node( String( key ), box, parent( String( key ) ), children( String( key ) ) )
+				)
 			]
 		} );
 	};
@@ -457,11 +543,26 @@ function scrollLayouts() {
 		...cells( 116, 40, 10, 30 ),
 		...cells( 160, 24, 340, 40 )
 	];
+	const hunt = [ [ 46, [ 10, 0, 100, 24 ] ], [ 713, [ 0, 0, 660, 240 ] ], [ "713/97", [ 0, 30, 660, 200 ] ], [
+		"713/100",
+		[ 640, 30, 16, 200 ]
+	] ];
+	for ( let i = 0; i < 5; i++ ) {
+		const row = `713/97/${57 + i}`, y = 30 + i * 36;
+		hunt.push(
+			[ row, [ 0, y, 640, 30 ] ],
+			[ row + "/20", [ 10, y, 220, 28 ] ],
+			[ row + `/20/${51 + i}`, [ 12, y, 200, 24 ] ],
+			[ row + "/40", [ 230, y, 400, 28 ] ],
+			[ row + "/40/44", [ 230, y, 350, 24 ] ]
+		);
+	}
 	return {
-		"/assets/data/res-ui-v1696/index.json": encode( { layouts: [ "macro_1", "macro_2" ] } ),
+		"/assets/data/res-ui-v1696/index.json": encode( { layouts: [ "macro_1", "macro_2", "macro_3" ] } ),
 		"/assets/data/res-ui-v1696/macro_start.json": { absent: true },
 		"/assets/data/res-ui-v1696/macro_1.json": layout( "macro_1", [ 0, 0, 700, 360 ], shell ),
-		"/assets/data/res-ui-v1696/macro_2.json": layout( "macro_2", [ 0, 0, 660, 240 ], page )
+		"/assets/data/res-ui-v1696/macro_2.json": layout( "macro_2", [ 0, 0, 660, 240 ], page ),
+		"/assets/data/res-ui-v1696/macro_3.json": layout( "macro_3", [ 0, 0, 660, 240 ], hunt )
 	};
 }
 

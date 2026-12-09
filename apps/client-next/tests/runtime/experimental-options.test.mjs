@@ -365,6 +365,10 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		sroMacro: true,
 		macroStayInCenter: false,
 		macroDotLimit: false,
+		macroBerserkMode: undefined,
+		macroMonsterPriority: undefined,
+		macroMunitionReturn: false,
+		macroAttackOnlyImbue: false,
 		petPickupKinds: undefined
 	} );
 	for ( const value of [ 1, "true", null, {} ] ) {
@@ -388,6 +392,10 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		sroMacro: true,
 		macroStayInCenter: false,
 		macroDotLimit: false,
+		macroBerserkMode: undefined,
+		macroMonsterPriority: undefined,
+		macroMunitionReturn: false,
+		macroAttackOnlyImbue: false,
 		petPickupKinds: undefined
 	} );
 	assert.equal( "predictedRunUp" in experimentalVideo( on ), false );

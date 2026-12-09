@@ -17,16 +17,19 @@ player click would (item use, rebirth, berserk, select, pickup).
 ===========================================================================
 */
 
-import type { Pose } from "@/engine/contracts/gameplay";
+import type { InventoryItem, Pose } from "@/engine/contracts/gameplay";
+import type { EntityState } from "@/engine/contracts/world";
 import {
 	displaceRegionXZ,
 	planarDistanceSquared,
 	type RegionXZ,
-	sameCoordinateSpace
+	sameCoordinateSpace,
+	samePlane
 } from "@/engine/foundation/world/world-space";
 import { type CountJobRow, countJobRemainingMs } from "./count-job";
 import { isSurvivalParamJob, type ParamJobRow, paramJobRemainingMs } from "./param-job";
-import { equipmentBroken } from "./press-admission";
+import { equipmentBroken, equippedWeaponKind } from "./press-admission";
+import { nearestMonster } from "./select-nearest";
 import { BAG_FIRST_SLOT } from "./sro-macro-potion";
 
 // Hunt block byte indices (live 017b3806.., writer 00da8bb0).
@@ -84,6 +87,36 @@ export const HUNT_REPAIR_TOWN = 1;
 // 00686a30: 0 ("All") always fires; any other stored value is "Not use".
 export const HUNT_BERSERK_ALL = 0;
 
+// Port-only, custom. Base grade is the decoded low nibble; the separate
+// party flag is the high nibble (character-spawn.ts, target-status.ts).
+const PARTY_GRADE_ICON = 1;
+const GRADE_UNIQUE = 3, GRADE_GIANT = 4, GRADE_TITAN = 5, GRADE_ELITE = 6, GRADE_STRONG = 7, GRADE_EVENT_UNIQUE = 8;
+const HUNT_RANKS = [
+	"general",
+	"champion",
+	"giant",
+	"party-general",
+	"party-champion",
+	"party-giant",
+	"titan",
+	"elite-strong",
+	"unique"
+] as const;
+export const HUNT_BERSERK_MODES = [
+	"none",
+	"giant",
+	"party-general",
+	"party-champion",
+	"party-giant",
+	"titan",
+	"elite-strong",
+	"unique",
+	"all"
+] as const;
+export type HuntBerserkMode = (typeof HUNT_BERSERK_MODES)[number];
+export const HUNT_MONSTER_PRIORITIES = [ "none", "weakest", "strongest" ] as const;
+export type HuntMonsterPriority = (typeof HUNT_MONSTER_PRIORITIES)[number];
+
 // 00687130: hours * 0x36ee80 ms from hunt start.
 export const HUNT_HOUR_MS = 0x36ee80;
 
@@ -98,6 +131,98 @@ const RETURN_SCROLL_TYPE = 0x09ec; // 3/3/3/1
 const RESURRECTION_TYPE = 0x36ec; // 3/3/13/6
 const HWAN_CHARGE_TYPE = 0x40ec; // 3/3/1/8 Energy of Life
 const REPAIR_HAMMER_TYPE = 0x3eec; // 3/3/13/7 ITEM_MALL_REPAIR_HAMMER
+const MUNITION_RETURN_BELOW = 10;
+const BOW_KIND = 6, CROSSBOW_KIND = 12;
+const MUNITION_SOCKET = 7;
+const ARROW_TYPE = 0x0a6c, BOLT_TYPE = 0x126c; // 3/3/4/1 and 3/3/4/2 (action/ammunition.go)
+
+/*
+================
+huntGrade
+
+Ranks recognized by the custom policies. Party modifies only the first
+three grades; the unique aliases stay unique even with a party icon.
+================
+*/
+function huntGrade( monster: Pick<EntityState, "rarity" | "rarityAuxIcon"> ): (typeof HUNT_RANKS)[number] | undefined {
+	const party = monster.rarityAuxIcon === PARTY_GRADE_ICON;
+	switch ( monster.rarity ?? 0 ) {
+		case 0:
+			return party ? "party-general" : "general";
+		case 1:
+			return party ? "party-champion" : "champion";
+		case GRADE_GIANT:
+			return party ? "party-giant" : "giant";
+		case GRADE_TITAN:
+			return "titan";
+		case GRADE_ELITE:
+		case GRADE_STRONG:
+			return "elite-strong";
+		case GRADE_UNIQUE:
+		case GRADE_EVENT_UNIQUE:
+			return "unique";
+		default:
+			return undefined;
+	}
+}
+
+/*
+================
+huntBerserkMatches
+================
+*/
+export function huntBerserkMatches( mode: HuntBerserkMode, monster: EntityState ): boolean {
+	return monster.kind === "monster" && (mode === "all" || (mode !== "none" && mode === huntGrade( monster )));
+}
+
+/*
+================
+huntPreferredMonster
+
+Only compares already-admissible candidates. Unclassified grades are a
+fallback; ties use the existing nearest-monster policy without reordering.
+================
+*/
+export function huntPreferredMonster(
+	monsters: readonly EntityState[],
+	pose: Pose,
+	priority: HuntMonsterPriority
+): EntityState | undefined {
+	if ( priority === "none" ) return nearestMonster( monsters, pose, Infinity );
+	const direction = priority === "weakest" ? 1 : -1;
+	let best = Infinity;
+	let peers: EntityState[] = [];
+	for ( const monster of monsters ) {
+		if ( !samePlane( pose.regionId, monster.regionId ) ) continue;
+		const grade = huntGrade( monster );
+		const score = grade === undefined ? Infinity : HUNT_RANKS.indexOf( grade ) * direction;
+		if ( score > best ) continue;
+		if ( score < best ) peers = [];
+		peers.push( monster );
+		best = score;
+	}
+	return nearestMonster( peers, pose, Infinity );
+}
+
+/*
+================
+huntMunitionCount
+
+Only the kind usable by the current primary counts: the ammunition
+socket and bag, not other equipped sockets or another container.
+================
+*/
+export function huntMunitionCount( entries: readonly InventoryItem[] ): number | undefined {
+	const weapon = equippedWeaponKind( entries );
+	const wanted = weapon === BOW_KIND ? ARROW_TYPE : weapon === CROSSBOW_KIND ? BOLT_TYPE : undefined;
+	if ( wanted === undefined ) return undefined;
+	let count = 0;
+	for ( const entry of entries ) {
+		if ( entry.slot !== MUNITION_SOCKET && entry.slot < BAG_FIRST_SLOT ) continue;
+		if ( (entry.typeFlags & TYPE_MASK) === wanted ) count += entry.quantity;
+	}
+	return count;
+}
 
 /*
 ================
@@ -125,7 +250,7 @@ One action the hunt tick wants this frame. "none" means keep whatever
 target/state the player already has.
 ================
 */
-export type MacroHuntReturnReason = "timer" | "potion-hp" | "potion-mp" | "repair" | "vip-time";
+export type MacroHuntReturnReason = "timer" | "potion-hp" | "potion-mp" | "repair" | "vip-time" | "munition";
 
 export type MacroHuntAction =
 	| { readonly kind: "none"; }
@@ -162,6 +287,10 @@ export interface MacroHuntFacts {
 	readonly startedAtMs: number;
 	readonly nowMs: number;
 	readonly berserkGauge: number;
+	// Undefined preserves byte 2's native rule; false is a custom veto.
+	readonly berserkOnAttack?: boolean;
+	// Undefined when the custom option is off or no usable ranged weapon is worn.
+	readonly munitionCount?: number;
 	readonly potionOn: boolean;
 	// The Auto-Skills master switch: the hunt fights only through the
 	// skill lane's contract, so skill-off means no attacks of any kind.
@@ -404,6 +533,12 @@ export function pickMacroHuntAction(
 		}
 	}
 
+	if (
+		facts.munitionCount !== undefined && facts.munitionCount >= 0 && facts.munitionCount < MUNITION_RETURN_BELOW &&
+		facts.hasReturnScroll
+	) {
+		return { kind: "return-scroll", reason: "munition", endHunt: true };
+	}
 	if ( facts.equipmentBroken ) {
 		const repair = hunt[HUNT_BYTE_REPAIR] ?? HUNT_REPAIR_HAMMER;
 		if ( repair === HUNT_REPAIR_HAMMER && facts.hasRepairHammer ) return { kind: "repair-hammer" };
@@ -428,7 +563,8 @@ export function pickMacroHuntAction(
 		return { kind: "spirit-skill", skill: facts.spiritSkill };
 	}
 
-	if ( (hunt[HUNT_BYTE_BERSERK] ?? 0) === HUNT_BERSERK_ALL && facts.berserkGauge === 5 ) {
+	const wantBerserk = facts.berserkOnAttack ?? (hunt[HUNT_BYTE_BERSERK] ?? 0) === HUNT_BERSERK_ALL;
+	if ( wantBerserk && facts.berserkGauge === 5 ) {
 		return { kind: "berserk" };
 	}
 

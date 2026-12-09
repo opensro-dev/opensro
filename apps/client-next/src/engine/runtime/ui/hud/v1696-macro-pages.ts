@@ -18,10 +18,15 @@ import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import { comboBoxChrome } from "@/engine/foundation/ui/combo-box";
 import type { MacroGearKind, MacroSettings } from "@/engine/foundation/gameplay/sro-macro";
+import { HUNT_BYTE_BERSERK, HUNT_BYTE_POTION_EMPTY } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import { macroGearItem } from "@/engine/foundation/gameplay/sro-macro-skill";
 import {
+	MACRO_HUNT_BERSERK_LABELS,
 	MACRO_HUNT_CHECKS,
 	MACRO_HUNT_GROUPS,
+	MACRO_HUNT_PREFERENCE_ID,
+	MACRO_HUNT_PRIORITY_CAPTION,
+	MACRO_HUNT_PRIORITY_LABELS,
 	MACRO_ID,
 	MACRO_SKILL_GRID,
 	macroSkillBound,
@@ -57,19 +62,21 @@ const GEAR_SLOTS = [
 const HUNT_ROWS = [
 	{ row: "713/97/57", combo: 51, check: -1 },
 	{ row: "713/97/58", combo: 52, check: 3 },
-	{ row: "713/97/59", combo: 53, check: 6 },
-	{ row: "713/97/60", combo: 54, check: 8 },
+	{ row: "713/97/59", combo: 53, check: 8 },
+	{ row: "713/97/60", combo: 54, check: HUNT_BYTE_POTION_EMPTY },
 	{ row: "713/97/61", combo: 55, check: -1 }
 ] as const;
 // Port-only: replace the previously unused right halves with the browser
 // preferences. They do not consume a byte in the native hunt settings.
 const HUNT_PREFERENCE_ROWS: Readonly<Record<string, MacroHuntPreference | undefined>> = {
 	"713/97/57": "macroStayInCenter",
-	"713/97/61": "macroDotLimit"
+	"713/97/61": "macroMunitionReturn"
 };
 const HUNT_GROUP = "20", HUNT_RIGHT = "40", HUNT_CHECK = 44;
 // The page's own label tab 46 and its hidden scroll bar (five rows fit).
 const HUNT_TAB = "46", HUNT_SCROLL = "713/100";
+const HUNT_HEADER_GAP = 6;
+const HUNT_HEADER_PRIORITY_SHARE = 0.6;
 // chatScrollbar draws its arrows a 16 pixel track end above and below.
 const SCROLL_ARROW = 16;
 
@@ -389,18 +396,36 @@ export function drawV1696HuntPage( view: MacroView, draft: MacroSettings, paint:
 	win.setChecked( HUNT_TAB, true );
 	caption( view, HUNT_TAB, view.input.copy( win.control( HUNT_TAB )!.textKey ) );
 	win.hide( HUNT_SCROLL );
+	huntHeader( view, paint );
 	for ( const [i, row] of HUNT_ROWS.entries() ) {
 		huntRow( view, draft, row, MACRO_HUNT_GROUPS[i]! );
 		const key = HUNT_PREFERENCE_ROWS[row.row];
 		if ( key ) {
-			const right = placedRect( view, row.row + "/" + HUNT_RIGHT );
-			const combo = placedRect( view, childKey( win, row.row + "/" + HUNT_GROUP, row.combo ) );
 			drawMacroHuntPreference( view.frame, paint, view.input, {
 				key,
-				rect: [ right[0], combo[1], right[2], combo[3] ]
+				rect: huntPreferenceRect( view, row, key )
 			} );
 		}
 	}
+}
+
+/*
+================
+huntPreferenceRect
+
+Place the ammo check at the authored row pitch, aligned to the HP/MP
+check above it even when the last right-hand group has no check child.
+================
+*/
+function huntPreferenceRect( view: MacroView, row: (typeof HUNT_ROWS)[number], key: MacroHuntPreference ): UiRect {
+	const win = view.window;
+	const right = placedRect( view, row.row + "/" + HUNT_RIGHT );
+	const combo = placedRect( view, childKey( win, row.row + "/" + HUNT_GROUP, row.combo ) );
+	if ( key !== "macroMunitionReturn" ) return [ right[0], combo[1], right[2], combo[3] ];
+	const potion = HUNT_ROWS.find( entry => entry.check === HUNT_BYTE_POTION_EMPTY )!;
+	const check = placedRect( view, childKey( win, potion.row + "/" + HUNT_RIGHT, HUNT_CHECK ) );
+	const anchor = placedRect( view, childKey( win, potion.row + "/" + HUNT_GROUP, potion.combo ) );
+	return [ check[0], check[1] + combo[1] - anchor[1], right[0] + right[2] - check[0], check[3] ];
 }
 
 /*
@@ -430,8 +455,60 @@ function huntRow(
 		win.setChecked( check, (draft.hunt[row.check] ?? 0) !== 0 );
 		win.setLabel( check, MACRO_HUNT_CHECKS.find( entry => entry.byte === row.check )?.caption ?? "" );
 	}
-	const id = MACRO_ID + "hunt-group:" + group.byte;
 	const r = placedRect( view, childKey( win, groupKey, row.combo ) );
+	if ( view.input.huntPreferences.macroHuntPolicies && group.byte === HUNT_BYTE_BERSERK ) {
+		const held = view.input.hud.huntPreferenceDraft.macroBerserkMode ?? view.input.huntPreferences.macroBerserkMode;
+		huntCombo(
+			view,
+			r,
+			MACRO_HUNT_PREFERENCE_ID + "macroBerserkMode",
+			group.caption,
+			MACRO_HUNT_BERSERK_LABELS[held]
+		);
+		return;
+	}
+	const held = draft.hunt[group.byte] ?? 0;
+	const choice = group.choices.find( entry => entry.value === held ) ?? group.choices[0]!;
+	huntCombo( view, r, MACRO_ID + "hunt-group:" + group.byte, group.caption, choice.label );
+}
+
+/*
+================
+huntHeader
+
+The space to the right of the page's label tab is free in the authored
+layout. Use it without replacing the native potion or other checks.
+================
+*/
+function huntHeader( view: MacroView, paint: MacroPaint ) {
+	const [x, y, width, height] = placedRect( view, HUNT_TAB );
+	const left = x + width + HUNT_HEADER_GAP;
+	const available = view.rect[0] + view.rect[2] - left - HUNT_HEADER_GAP;
+	const saved = view.input.huntPreferences;
+	const priorityWidth = saved.macroHuntPolicies ? Math.floor( available * HUNT_HEADER_PRIORITY_SHARE ) : 0;
+	if ( saved.macroHuntPolicies ) {
+		const held = view.input.hud.huntPreferenceDraft.macroMonsterPriority ?? saved.macroMonsterPriority;
+		huntCombo(
+			view,
+			[ left, y, priorityWidth, height ],
+			MACRO_HUNT_PREFERENCE_ID + "macroMonsterPriority",
+			MACRO_HUNT_PRIORITY_CAPTION,
+			"Priority: " + MACRO_HUNT_PRIORITY_LABELS[held]
+		);
+	}
+	const offset = priorityWidth + (priorityWidth ? HUNT_HEADER_GAP : 0);
+	drawMacroHuntPreference( view.frame, paint, view.input, {
+		key: "macroDotLimit",
+		rect: [ left + offset, y, available - offset, height ]
+	} );
+}
+
+/*
+================
+huntCombo
+================
+*/
+function huntCombo( view: MacroView, r: UiRect, id: string, label: string, choice: string ) {
 	const chrome = comboBoxChrome(
 		r,
 		view.frame.resources.size,
@@ -440,10 +517,8 @@ function huntRow(
 	);
 	view.frame.paths.push( ...chrome.paths );
 	view.frame.quads.push( ...chrome.quads );
-	const held = draft.hunt[group.byte] ?? 0;
-	const choice = group.choices.find( entry => entry.value === held ) ?? group.choices[0]!;
 	view.frame.quads.push(
-		...view.frame.text.quads( choice.label, chrome.textRect, r, view.frame.white, { hAlign: 1, vAlign: 1 } )
+		...view.frame.text.quads( choice, chrome.textRect, r, view.frame.white, { hAlign: 1, vAlign: 1 } )
 	);
-	view.frame.controls.push( { id, label: group.caption, kind: "button", rect: r } );
+	view.frame.controls.push( { id, label, kind: "button", rect: r } );
 }

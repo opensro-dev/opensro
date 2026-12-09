@@ -52,6 +52,13 @@ import {
 import { macroPotionAdmits, scrubMacroPotion } from "@/engine/foundation/gameplay/sro-macro-potion";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { macroGearAdmits, macroGearItem, migrateMacroGear } from "@/engine/foundation/gameplay/sro-macro-skill";
+import {
+	HUNT_BERSERK_MODES,
+	HUNT_MONSTER_PRIORITIES,
+	type HuntBerserkMode,
+	type HuntMonsterPriority
+} from "@/engine/foundation/gameplay/sro-macro-hunt";
+import type { ExperimentalOptions } from "@/engine/foundation/ui/experimental-options";
 import type { UiRect } from "@/engine/contracts/ui";
 
 export const MACRO_ID = "sro-macro:";
@@ -228,11 +235,45 @@ export const MACRO_HUNT_CHECKS: readonly { readonly byte: number; readonly capti
 
 export const MACRO_HUNT_PREFERENCES = [
 	{ key: "macroStayInCenter", caption: "Stay in center" },
-	{ key: "macroDotLimit", caption: "Warlock: 2 DoTs per target" }
+	{ key: "macroDotLimit", caption: "Warlock: 2 DoTs per target" },
+	{ key: "macroMunitionReturn", caption: "Auto - Return below 10 ammo" }
 ] as const;
 export type MacroHuntPreference = (typeof MACRO_HUNT_PREFERENCES)[number]["key"];
-export type MacroHuntPreferences = Readonly<Record<MacroHuntPreference, boolean>>;
+export type MacroHuntPolicy = "macroBerserkMode" | "macroMonsterPriority";
+export type MacroHuntPreferences = Pick<
+	ExperimentalOptions,
+	MacroHuntPreference | MacroHuntPolicy | "macroHuntPolicies"
+>;
 export const MACRO_HUNT_PREFERENCE_ID = MACRO_ID + "hunt-preference:";
+export const MACRO_HUNT_PRIORITY_CAPTION = "Configure Monster Priority";
+
+export const MACRO_HUNT_BERSERK_LABELS: Readonly<Record<HuntBerserkMode, string>> = {
+	none: "None",
+	giant: "Giant",
+	"party-general": "Party General",
+	"party-champion": "Party Champion",
+	"party-giant": "Party Giant",
+	titan: "Titan",
+	"elite-strong": "Elite/Strong",
+	unique: "Unique",
+	all: "All"
+};
+export const MACRO_HUNT_PRIORITY_LABELS: Readonly<Record<HuntMonsterPriority, string>> = {
+	none: "None",
+	weakest: "Weakest first",
+	strongest: "Strongest first"
+};
+
+/*
+================
+nextHuntPreference
+
+Cycle the local choices in their displayed order; never edit a native byte.
+================
+*/
+function nextHuntPreference<T>( choices: readonly T[], held: T ): T {
+	return choices[(choices.indexOf( held ) + 1) % choices.length]!;
+}
 
 export interface MacroHudState {
 	readonly window: MacroWindow;
@@ -473,6 +514,22 @@ Keep the draft with the macro window, never in the native wire settings.
 		toggleHuntPreference( id: string, saved: MacroHuntPreferences ) {
 			if ( window !== "options" || tab !== MACRO_HUNT || !draft || !macroAvailable( draft, MACRO_HUNT ) ) {
 				return false;
+			}
+			if ( saved.macroHuntPolicies && id === MACRO_HUNT_PREFERENCE_ID + "macroBerserkMode" ) {
+				const held = huntPreferenceDraft.macroBerserkMode ?? saved.macroBerserkMode;
+				huntPreferenceDraft = {
+					...huntPreferenceDraft,
+					macroBerserkMode: nextHuntPreference( HUNT_BERSERK_MODES, held )
+				};
+				return true;
+			}
+			if ( saved.macroHuntPolicies && id === MACRO_HUNT_PREFERENCE_ID + "macroMonsterPriority" ) {
+				const held = huntPreferenceDraft.macroMonsterPriority ?? saved.macroMonsterPriority;
+				huntPreferenceDraft = {
+					...huntPreferenceDraft,
+					macroMonsterPriority: nextHuntPreference( HUNT_MONSTER_PRIORITIES, held )
+				};
+				return true;
 			}
 			const entry = MACRO_HUNT_PREFERENCES.find( row => id === MACRO_HUNT_PREFERENCE_ID + row.key );
 			if ( !entry ) return false;

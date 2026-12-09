@@ -64,6 +64,7 @@ export function createCombat(
 	const prediction = createCastPrediction();
 	let localGid = 0;
 	const localDamageSources = new Set<number>();
+	const localStrikeTargets = new Set<number>();
 	let skillMetadata: readonly SkillMetadata[] = [];
 	let environmentalDamage: import("@/engine/contracts/combat-feedback").EnvironmentalDamage[] = [],
 		feedbackSequence = 0;
@@ -156,6 +157,23 @@ export function createCombat(
 	let publishedCasts: readonly CastState[] | null = null,
 		publishedVitals: readonly import("@/engine/contracts/gameplay").VitalState[] | null = null;
 	let error: string | null = null;
+	/*
+================
+recordLocalStrike
+
+Only the first offensive result batch of a cast is a new strike. A
+prepared projectile has no batch until B505 releases it. Recovery
+results (type 7), self effects and linked follow-ups do not qualify.
+================
+	*/
+	function recordLocalStrike( caster: number, phase: NonNullable<ReturnType<typeof castPhase>> ) {
+		if ( caster !== localGid || !localGid ) return;
+		const primary = phase.target;
+		for ( const row of phase.results ) {
+			if ( row.target === localGid || (primary && row.target !== primary) ) continue;
+			if ( row.impacts.some( impact => impact.type !== 7 ) ) localStrikeTargets.add( row.target );
+		}
+	}
 	/*
 	================
 	requestCancellation
@@ -696,6 +714,7 @@ export function createCombat(
 					const token = v.getUint32( 1, true ), cast = casts.get( token );
 					if ( cast && cast.cancelledAtMs === undefined ) {
 						continueCast( cast, phase, now );
+						if ( castResultStageCount( cast ) === 0 ) recordLocalStrike( cast.caster, phase );
 					}
 					return true;
 				}
@@ -789,6 +808,7 @@ export function createCombat(
 					...(effectRefs.get( skill )?.cancellationDeferred ? { cancellationDeferred: true } : {})
 				};
 				casts.set( token, active );
+				recordLocalStrike( caster, phase );
 				// Ground targeting is a request UI policy. The received travel bit
 				// owns arrival for targeted charges and remote casts as well.
 				if ( phase.travel ) guidedArrivals.set( token, null );
@@ -881,6 +901,17 @@ export function createCombat(
 			const sources = [ ...localDamageSources ];
 			localDamageSources.clear();
 			return sources;
+		},
+		/*
+================
+takeLocalStrikeTargets
+================
+		*/
+		takeLocalStrikeTargets() {
+			if ( !localStrikeTargets.size ) return undefined;
+			const targets = [ ...localStrikeTargets ];
+			localStrikeTargets.clear();
+			return targets;
 		},
 		/*
 		================
@@ -1003,6 +1034,7 @@ export function createCombat(
 		================
 		*/
 		clear( preserveReferences = false ) {
+			localStrikeTargets.clear();
 			guidedArrivals.clear();
 			attackedName = undefined;
 			attackedNameUntil = 0;

@@ -389,6 +389,16 @@ test("Energy of Life and berserk All fire when their gauges want them", () => {
 	);
 });
 
+test("the opt-in munition return uses a strict threshold and requires a return scroll", () => {
+	const expected = { kind: "return-scroll", reason: "munition", endHunt: true };
+	for ( const munitionCount of [ 0, 9 ] ) {
+		assert.deepEqual( pickMacroHuntAction( block(), facts( { munitionCount } ) ), expected );
+	}
+	for ( const overrides of [ { munitionCount: 10 }, { munitionCount: 0, hasReturnScroll: false }, {} ] ) {
+		assert.deepEqual( pickMacroHuntAction( block(), facts( overrides ) ), { kind: "select", gid: 42 } );
+	}
+});
+
 test("pickup then select when no living monster is targeted", () => {
 	assert.deepEqual(
 		pickMacroHuntAction( block( { [HUNT_BYTE_PICKUP]: 1 } ), facts() ),

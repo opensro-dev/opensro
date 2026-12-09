@@ -20,6 +20,12 @@ import {
 	PICKUP_KIND_POTIONS
 } from "@/engine/foundation/gameplay/ground-item";
 import { OTHER_PLAYER_EFFECTS_DEFAULT, type OtherPlayerEffects } from "@/engine/foundation/animation/effect-owner";
+import {
+	HUNT_BERSERK_MODES,
+	HUNT_MONSTER_PRIORITIES,
+	type HuntBerserkMode,
+	type HuntMonsterPriority
+} from "@/engine/foundation/gameplay/sro-macro-hunt";
 
 // Port-only, not native (v1.696 interface, #5118): the row is listed now the HUD
 // is complete (owner decision D5); it stays off by default. The ?v1696ui=1
@@ -361,6 +367,12 @@ export interface ExperimentalOptions {
 	// Port-only, custom Auto Hunt choices; both off by default.
 	readonly macroStayInCenter: boolean;
 	readonly macroDotLimit: boolean;
+	// Port-only, custom. Leave the native Hunt block untouched when off.
+	readonly macroHuntPolicies: boolean;
+	readonly macroBerserkMode: HuntBerserkMode;
+	readonly macroMonsterPriority: HuntMonsterPriority;
+	readonly macroMunitionReturn: boolean;
+	readonly macroAttackOnlyImbue: boolean;
 	// Port-only, not native (#3532): the Event Calendar window over the
 	// public schedule feed (#3520). On by default (owner, 2026-12-06,
 	// #5856); off, the Features menu has no calendar entry of its own.
@@ -656,6 +668,12 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		sroMacro: record.sroMacro !== false,
 		macroStayInCenter: enabled( "macroStayInCenter" ),
 		macroDotLimit: enabled( "macroDotLimit" ),
+		macroHuntPolicies: enabled( "macroHuntPolicies" ),
+		macroBerserkMode: HUNT_BERSERK_MODES.find( mode => mode === record.macroBerserkMode ) ?? "none",
+		macroMonsterPriority: HUNT_MONSTER_PRIORITIES.find( priority => priority === record.macroMonsterPriority ) ??
+			"none",
+		macroMunitionReturn: enabled( "macroMunitionReturn" ),
+		macroAttackOnlyImbue: enabled( "macroAttackOnlyImbue" ),
 		eventCalendar: record.eventCalendar !== false,
 		mainMenu: record.mainMenu !== false,
 		jobHonor: record.jobHonor !== false,
@@ -863,6 +881,10 @@ export interface ExperimentalGameplay {
 	readonly sroMacro?: boolean;
 	readonly macroStayInCenter?: boolean;
 	readonly macroDotLimit?: boolean;
+	readonly macroBerserkMode?: HuntBerserkMode;
+	readonly macroMonsterPriority?: HuntMonsterPriority;
+	readonly macroMunitionReturn?: boolean;
+	readonly macroAttackOnlyImbue?: boolean;
 	// The pickup pet filter's kind mask (ground-item's PICKUP_KIND bits);
 	// undefined while the filter row is off, which is the native loop.
 	readonly petPickupKinds?: number;
@@ -890,6 +912,10 @@ export function experimentalGameplay( options: ExperimentalOptions ): Experiment
 		sroMacro: options.sroMacro,
 		macroStayInCenter: options.macroStayInCenter,
 		macroDotLimit: options.macroDotLimit,
+		macroBerserkMode: options.macroHuntPolicies ? options.macroBerserkMode : undefined,
+		macroMonsterPriority: options.macroHuntPolicies ? options.macroMonsterPriority : undefined,
+		macroMunitionReturn: options.macroMunitionReturn,
+		macroAttackOnlyImbue: options.macroAttackOnlyImbue,
 		petPickupKinds: options.petPickupFilter ?
 			(options.petFilterGold ? PICKUP_KIND_GOLD : 0) |
 			(options.petFilterEquipment ? PICKUP_KIND_EQUIPMENT : 0) |
