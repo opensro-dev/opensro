@@ -6,19 +6,18 @@ experimental-options.ts - explicitly opted-in browser additions
 These settings are deliberately separate from the native SROptionSet.
 Missing or invalid preferences never enable an experimental feature, so
 the defaults are the native client: no presentation pass, no anisotropy,
-linear fog and full-resolution rendering. Water reflection and equipment shine are native Video
-options (Water reflection, Metal detail), not experimental ones.
+linear fog and full-resolution rendering. Water reflection and equipment
+shine are native Video options (Water reflection, Metal detail), not
+experimental ones.
+
+This file owns the preference record and its parser. Beside it:
+experimental-display.ts (render scale, phone cap, UI size),
+experimental-storage.ts (the storage keys and their migrations) and
+experimental-slices.ts (the renderer's and the worker's slices).
 
 ===========================================================================
 */
 
-import {
-	PICKUP_KIND_ALCHEMY,
-	PICKUP_KIND_EQUIPMENT,
-	PICKUP_KIND_GOLD,
-	PICKUP_KIND_OTHER,
-	PICKUP_KIND_POTIONS
-} from "@/engine/foundation/gameplay/ground-item";
 import { OTHER_PLAYER_EFFECTS_DEFAULT, type OtherPlayerEffects } from "@/engine/foundation/animation/effect-owner";
 import {
 	HUNT_BERSERK_MODES,
@@ -26,6 +25,41 @@ import {
 	type HuntBerserkMode,
 	type HuntMonsterPriority
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
+import { renderScaleOf, type RenderScale, UI_SCALE_DEFAULT, uiScaleStop } from "./experimental-display";
+
+// The display, storage and slice rules live beside this file; their names
+// are re-exported so every importer keeps one entry point.
+export {
+	browserDisplayClass,
+	DEFAULT_RENDER_SCALE,
+	type DisplayClass,
+	PHONE_SCENE_PIXEL_BUDGET,
+	PHONE_SHORT_SIDE_MAX,
+	phoneDisplay,
+	type RenderScale,
+	renderScales,
+	sceneRenderScale,
+	UI_SCALE_DEFAULT,
+	UI_SCALE_MAX,
+	UI_SCALE_MIN,
+	UI_SCALE_STEP,
+	uiScaleFactor,
+	uiScaleStop
+} from "./experimental-display";
+export {
+	type ExperimentalGameplay,
+	experimentalGameplay,
+	type ExperimentalVideo,
+	experimentalVideo
+} from "./experimental-slices";
+export {
+	EXPERIMENTAL_STORAGE_KEY,
+	FIRST_EXPERIMENTAL_STORAGE_KEY,
+	FOURTH_EXPERIMENTAL_STORAGE_KEY,
+	PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
+	SECOND_EXPERIMENTAL_STORAGE_KEY,
+	storedExperimentalOptions
+} from "./experimental-storage";
 
 // Port-only, not native (v1.696 interface, #5118): the row is listed now the HUD
 // is complete (owner decision D5); it stays off by default. The ?v1696ui=1
@@ -431,142 +465,6 @@ export type ExperimentalKey = {
 
 /*
 ================
-RenderScale
-
-Port-only, not native. 100 preserves full-resolution scene rendering.
-================
-*/
-export type RenderScale = 100 | 75 | 50;
-export const DEFAULT_RENDER_SCALE: RenderScale = 100;
-
-/*
-================
-renderScales
-================
-*/
-export function renderScales(): readonly RenderScale[] {
-	return [ DEFAULT_RENDER_SCALE, 75, 50 ];
-}
-
-// #1806: the scene's backing-store budget on a phone. An iPhone at device
-// pixel ratio 3 drew 2250 x 1206 (2.7 MP) and spiked past 100 ms about 670
-// times in 93 s; 1 MP puts that screen at render scale 50.
-export const PHONE_SCENE_PIXEL_BUDGET = 1_000_000;
-// The longest short screen side, in CSS pixels, a phone has. Tablets start
-// at 600 (a small Android tablet) and keep full resolution.
-export const PHONE_SHORT_SIDE_MAX = 500;
-
-/*
-================
-DisplayClass
-
-What the platform reports about the display: whether the primary pointer is
-coarse (a finger) and the screen's short side in CSS pixels.
-================
-*/
-export interface DisplayClass {
-	readonly coarsePointer: boolean;
-	readonly shortSide: number;
-}
-
-/*
-================
-phoneDisplay
-
-A phone is a coarse pointer on a small screen. A touch laptop has a fine
-primary pointer and a tablet a longer short side, so both keep the
-desktop rule.
-================
-*/
-export function phoneDisplay( display: DisplayClass ): boolean {
-	return display.coarsePointer && display.shortSide > 0 && display.shortSide <= PHONE_SHORT_SIDE_MAX;
-}
-
-/*
-================
-browserDisplayClass
-
-What this window reports about its display, read once per call: the primary
-pointer's coarseness and the screen's short side in CSS pixels. This is the
-one reader of the pointer class - the renderer and the UI runtime both call
-it. A host without matchMedia reads as a fine pointer, so layout keeps the
-desktop rule; a test that wants the touch layout stubs a coarse matchMedia
-before the UI is created, instead of relying on a production default.
-================
-*/
-export function browserDisplayClass(): DisplayClass {
-	const query = globalThis.matchMedia?.( "(pointer: coarse)" ),
-		screen = globalThis.screen,
-		width = screen?.width ?? 0,
-		height = screen?.height ?? 0;
-	return { coarsePointer: query ? query.matches : false, shortSide: Math.min( width, height ) };
-}
-
-/*
-================
-sceneRenderScale
-
-The render scale the scene is drawn at this frame. Only the phone cap
-changes the saved scale, and only while that scale is the default 100:
-the largest scale whose backing store fits the budget, else the smallest.
-================
-*/
-export function sceneRenderScale(
-	video: Pick<ExperimentalVideo, "renderScale" | "phoneRenderCap">,
-	viewport: { readonly width: number; readonly height: number; },
-	phone: boolean
-): RenderScale {
-	if ( !phone || !video.phoneRenderCap || video.renderScale !== DEFAULT_RENDER_SCALE ) return video.renderScale;
-	const scales = renderScales(), pixels = viewport.width * viewport.height;
-	for ( const scale of scales ) {
-		if ( pixels * scale * scale / 10000 <= PHONE_SCENE_PIXEL_BUDGET ) return scale;
-	}
-	return scales[scales.length - 1]!;
-}
-
-/*
-================
-UiScale
-
-Port-only, not native. The UI size slider's stops: 100 is the native 1:1
-interface, 50 and 200 its ends, in steps of 5.
-================
-*/
-export const UI_SCALE_DEFAULT = 100;
-export const UI_SCALE_MIN = 50;
-export const UI_SCALE_MAX = 200;
-export const UI_SCALE_STEP = 5;
-
-/*
-================
-uiScaleStop
-
-A UI size as a slider stop: a finite number inside the slider's range
-snapped to a step, else undefined, so each caller decides what an invalid
-value means (a stored preference restores the native 100; a UI selection
-leaves the draft intact).
-================
-*/
-export function uiScaleStop( value: unknown ): number | undefined {
-	if ( typeof value !== "number" || !Number.isFinite( value ) ) return undefined;
-	if ( value < UI_SCALE_MIN || value > UI_SCALE_MAX ) return undefined;
-	return Math.round( value / UI_SCALE_STEP ) * UI_SCALE_STEP;
-}
-
-/*
-================
-uiScaleFactor
-
-The multiple of the native UI size the preference asks the platform's
-display scale for. Exactly 1 at the native 100.
-================
-*/
-export function uiScaleFactor( options: ExperimentalOptions ): number {
-	return options.uiScale / UI_SCALE_DEFAULT;
-}
-
-/*
-================
 experimentalOptions
 
 Only an explicit true enables a toggle, except smoothCamera, enchantSparks,
@@ -595,7 +493,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		{};
 	const enabled = ( key: ExperimentalKey ) => record[key] === true;
 	return {
-		renderScale: record.renderScale === 75 || record.renderScale === 50 ? record.renderScale : DEFAULT_RENDER_SCALE,
+		renderScale: renderScaleOf( record.renderScale ),
 		phoneRenderCap: record.phoneRenderCap !== false,
 		uiScale: uiScaleStop( record.uiScale ) ?? UI_SCALE_DEFAULT,
 		chatTimestamps: enabled( "chatTimestamps" ),
@@ -685,247 +583,6 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		v1696Interface: enabled( "v1696Interface" ),
 		guildGpHistory: enabled( "guildGpHistory" ),
 		fortressIntroduction: enabled( "fortressIntroduction" )
-	};
-}
-
-// Where the preferences are kept (the platform saves them). The key's
-// version bumped with the WebTransport default flip (#1451 step 3): a
-// record saved under the previous key carries the old explicit default
-// for that row, so it migrates on read without its webTransport value
-// and the new default reaches every saved profile. It bumped again with
-// the SRO Macro default flip (owner, 2026-11-21): a record saved under
-// the :2 key migrates without its sroMacro value, and one under the
-// oldest (:1) key without its webTransport and sroMacro values. It
-// bumped again with the Attendance Calendar default flip (owner,
-// 2026-12-05, #3255): every older key also drops its attendanceCalendar
-// value. It bumped again with the Features menu (owner, 2026-12-06,
-// #5856): every older key also drops the six rows that list its windows,
-// so they come up on for every saved profile. A choice stored under the
-// current key is kept as written.
-export const EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:5";
-export const FOURTH_EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:4";
-// The rows the Features menu's windows list from (#5856).
-const FEATURES_MENU_ROWS = [
-	"eventCalendar",
-	"uniqueStatus",
-	"uniqueHistory",
-	"dynamicRanking",
-	"jobHonor",
-	"mainMenu"
-] as const;
-export const PREVIOUS_EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:3";
-export const SECOND_EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:2";
-export const FIRST_EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:1";
-
-/*
-================
-migratedExperimentalOptions
-
-A record saved under an older key, read with the flipped rows' stored
-values dropped (see the keys above), or undefined when that key holds
-nothing. A stored value that is not a JSON object loads as itself, so
-every row falls back to its rule for an invalid record.
-================
-*/
-function migratedExperimentalOptions(
-	storage: Pick<Storage, "getItem"> | undefined,
-	key: string,
-	flippedRows: readonly string[]
-): { readonly options: ExperimentalOptions; readonly raw: unknown; } | undefined {
-	const stored = storage?.getItem( key ) ?? null;
-	if ( stored === null ) {
-		return undefined;
-	}
-	const parsed: unknown = JSON.parse( stored );
-	if ( typeof parsed !== "object" || parsed === null || Array.isArray( parsed ) ) {
-		return { options: experimentalOptions( parsed ), raw: parsed };
-	}
-	const raw: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
-	for ( const row of flippedRows ) {
-		delete raw[row];
-	}
-	return { options: experimentalOptions( raw ), raw };
-}
-
-/*
-================
-storedExperimentalOptions
-
-The saved preferences from storage, or the defaults when there are none or
-they cannot be read. A record found only under an older key migrates
-without the flipped rows' values (see the keys above); the platform's next
-save writes the current key and retires the old ones. The platform owns
-saving them; an owner that must act before the platform starts (the asset
-worker's texture variant) reads them here. Throws only for a stored value
-that is not JSON, which the platform reports.
-================
-*/
-export function storedExperimentalOptions( storage: Pick<Storage, "getItem"> | undefined ): {
-	readonly options: ExperimentalOptions;
-	readonly raw: unknown;
-} {
-	const stored = storage?.getItem( EXPERIMENTAL_STORAGE_KEY ) ?? null;
-	if ( stored !== null ) {
-		const raw: unknown = JSON.parse( stored );
-		return { options: experimentalOptions( raw ), raw };
-	}
-	const fourth = migratedExperimentalOptions( storage, FOURTH_EXPERIMENTAL_STORAGE_KEY, FEATURES_MENU_ROWS );
-	if ( fourth !== undefined ) {
-		return fourth;
-	}
-	const previous = migratedExperimentalOptions( storage, PREVIOUS_EXPERIMENTAL_STORAGE_KEY, [
-		"attendanceCalendar",
-		...FEATURES_MENU_ROWS
-	] );
-	if ( previous !== undefined ) {
-		return previous;
-	}
-	const second = migratedExperimentalOptions(
-		storage,
-		SECOND_EXPERIMENTAL_STORAGE_KEY,
-		[ "sroMacro", "attendanceCalendar", ...FEATURES_MENU_ROWS ]
-	);
-	if ( second !== undefined ) {
-		return second;
-	}
-	const first = migratedExperimentalOptions(
-		storage,
-		FIRST_EXPERIMENTAL_STORAGE_KEY,
-		[ "webTransport", "sroMacro", "attendanceCalendar", ...FEATURES_MENU_ROWS ]
-	);
-	if ( first !== undefined ) {
-		return first;
-	}
-	return { options: experimentalOptions(), raw: null };
-}
-
-/*
-================
-ExperimentalVideo
-
-The renderer's slice of the preferences: the stages it switches at run
-time. Every flag off and renderScale 100 preserve the native frame.
-================
-*/
-export interface ExperimentalVideo {
-	readonly renderScale: RenderScale;
-	readonly phoneRenderCap: boolean;
-	readonly postProcessing: boolean;
-	readonly anisotropicFiltering: boolean;
-	readonly heightFog: boolean;
-	readonly dynamicSun: boolean;
-	readonly floatBloom: boolean;
-	readonly hdrToneMap: boolean;
-	readonly sunShadow: boolean;
-	readonly perPixelLighting: boolean;
-	readonly ambientOcclusion: boolean;
-	readonly skyDetail: boolean;
-	readonly hideWeather: boolean;
-	readonly msaa: boolean;
-	readonly sceneFxaa: boolean;
-	readonly smoothCamera: boolean;
-	readonly enchantSparks: boolean;
-	readonly vHidesCompanions: boolean;
-}
-
-/*
-================
-experimentalVideo
-================
-*/
-export function experimentalVideo( options: ExperimentalOptions ): ExperimentalVideo {
-	return {
-		renderScale: options.renderScale,
-		phoneRenderCap: options.phoneRenderCap,
-		postProcessing: options.postProcessing,
-		anisotropicFiltering: options.anisotropicFiltering,
-		heightFog: options.heightFog,
-		dynamicSun: options.dynamicSun,
-		floatBloom: options.floatBloom,
-		hdrToneMap: options.hdrToneMap,
-		sunShadow: options.sunShadow,
-		perPixelLighting: options.perPixelLighting,
-		ambientOcclusion: options.ambientOcclusion,
-		skyDetail: options.skyDetail,
-		hideWeather: options.hideWeather,
-		msaa: options.msaa,
-		sceneFxaa: options.sceneFxaa,
-		smoothCamera: options.smoothCamera,
-		enchantSparks: options.enchantSparks,
-		vHidesCompanions: options.vHidesCompanions
-	};
-}
-
-/*
-================
-ExperimentalGameplay
-
-The simulation worker's slice of the preferences. Every flag off is the
-native client.
-================
-*/
-export interface ExperimentalGameplay {
-	readonly predictedRunUp: boolean;
-	readonly jobKillNotices: boolean;
-	readonly dropPlusNotices: boolean;
-	readonly breakNotices: boolean;
-	readonly highlightEventNotices?: boolean;
-	readonly webTransport: boolean;
-	readonly homingProjectiles?: boolean;
-	// Port-only (#4527): the server reloads the quiver from the
-	// smallest matching bag stack while on; off (or unset) is native.
-	readonly smallestAmmoStack?: boolean;
-	// Port-only (#4740): predict a server-queued cast; off (or unset) is native.
-	readonly predictedQueuedCast?: boolean;
-	readonly sunDropMarker?: boolean;
-	readonly warpArrivalSound?: boolean;
-	readonly christmasCarols?: boolean;
-	// Port-only (#3907): the SRO Macro's automation runs only while on.
-	readonly sroMacro?: boolean;
-	readonly macroStayInCenter?: boolean;
-	readonly macroDotLimit?: boolean;
-	readonly macroBerserkMode?: HuntBerserkMode;
-	readonly macroMonsterPriority?: HuntMonsterPriority;
-	readonly macroMunitionReturn?: boolean;
-	readonly macroAttackOnlyImbue?: boolean;
-	// The pickup pet filter's kind mask (ground-item's PICKUP_KIND bits);
-	// undefined while the filter row is off, which is the native loop.
-	readonly petPickupKinds?: number;
-}
-
-/*
-================
-experimentalGameplay
-================
-*/
-export function experimentalGameplay( options: ExperimentalOptions ): ExperimentalGameplay {
-	return {
-		predictedRunUp: options.predictedRunUp,
-		webTransport: options.webTransport,
-		jobKillNotices: options.jobKillNotices,
-		dropPlusNotices: options.dropPlusNotices,
-		breakNotices: options.breakNotices,
-		highlightEventNotices: options.highlightEventNotices,
-		homingProjectiles: options.homingProjectiles,
-		smallestAmmoStack: options.smallestAmmoStack,
-		predictedQueuedCast: options.predictedQueuedCast,
-		sunDropMarker: options.sunDropMarker,
-		warpArrivalSound: options.warpArrivalSound,
-		christmasCarols: options.christmasCarols,
-		sroMacro: options.sroMacro,
-		macroStayInCenter: options.macroStayInCenter,
-		macroDotLimit: options.macroDotLimit,
-		macroBerserkMode: options.macroHuntPolicies ? options.macroBerserkMode : undefined,
-		macroMonsterPriority: options.macroHuntPolicies ? options.macroMonsterPriority : undefined,
-		macroMunitionReturn: options.macroMunitionReturn,
-		macroAttackOnlyImbue: options.macroAttackOnlyImbue,
-		petPickupKinds: options.petPickupFilter ?
-			(options.petFilterGold ? PICKUP_KIND_GOLD : 0) |
-			(options.petFilterEquipment ? PICKUP_KIND_EQUIPMENT : 0) |
-			(options.petFilterAlchemy ? PICKUP_KIND_ALCHEMY : 0) |
-			(options.petFilterPotions ? PICKUP_KIND_POTIONS : 0) |
-			(options.petFilterOther ? PICKUP_KIND_OTHER : 0) :
-			undefined
 	};
 }
 
