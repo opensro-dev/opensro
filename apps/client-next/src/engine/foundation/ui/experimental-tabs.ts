@@ -489,6 +489,20 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-sro-macro",
 						label: "SRO Macro",
 						description: "Later client's auto-potion, skill and hunt windows."
+					},
+					{
+						key: "macroStayInCenter",
+						id: "experimental-macro-stay-in-center",
+						label: "Auto Hunt: Stay in center",
+						description: "Return to the hunt center instead of scouting between fights.",
+						origin: "custom"
+					},
+					{
+						key: "macroDotLimit",
+						id: "experimental-macro-dot-limit",
+						label: "Auto Hunt: Limit damage-over-time effects to two",
+						description: "Skip monsters already taking damage from two effects.",
+						origin: "custom"
 					}
 				]
 			},

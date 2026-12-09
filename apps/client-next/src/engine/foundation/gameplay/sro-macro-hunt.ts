@@ -17,6 +17,13 @@ player click would (item use, rebirth, berserk, select, pickup).
 ===========================================================================
 */
 
+import type { Pose } from "@/engine/contracts/gameplay";
+import {
+	displaceRegionXZ,
+	planarDistanceSquared,
+	type RegionXZ,
+	sameCoordinateSpace
+} from "@/engine/foundation/world/world-space";
 import { type CountJobRow, countJobRemainingMs } from "./count-job";
 import { isSurvivalParamJob, type ParamJobRow, paramJobRemainingMs } from "./param-job";
 import { equipmentBroken } from "./press-admission";
@@ -56,9 +63,14 @@ export const HUNT_RANGE_30M = 300;
 export const HUNT_RANGE_50M = 500;
 export const HUNT_RANGE_70M = 700;
 export const HUNT_RANGE_100M = 1000;
-// In-place still selects a mob in melee reach; native 68db80 keeps a
-// short-range finder when the float is 0. Port inference: 7 units.
+// Legacy short-range lookup for the zero-radius choice; the worker's
+// port-only stationary mode now admits only attributed attackers.
 export const HUNT_IN_PLACE_REACH = 7;
+
+// Port-only, custom: sample two rings, not the boundary. The inner ring
+// leaves alternatives in tight spaces and both leave room for wire rounding.
+const HUNT_SEARCH_RINGS = [ 0.65, 0.3 ] as const;
+const HUNT_SEARCH_BEARINGS = 8;
 
 // 006862d0 while dead.
 export const HUNT_RESURRECT_SCROLL = 0;
@@ -243,6 +255,41 @@ export function huntRangeReach( rangeByte: number ): number {
 	if ( rangeByte === 3 ) return HUNT_RANGE_70M;
 	if ( rangeByte === 4 ) return HUNT_RANGE_100M;
 	return 0;
+}
+
+/*
+================
+huntContains
+
+The hunt area is anchored in world coordinates, not in the current sector.
+================
+*/
+export function huntContains( center: RegionXZ, position: RegionXZ, radius: number ): boolean {
+	return radius >= 0 && sameCoordinateSpace( center.regionId, position.regionId ) &&
+		planarDistanceSquared( center, position ) <= radius * radius;
+}
+
+/*
+================
+huntSearchPoints
+
+Candidate destinations in rotating priority order. The worker admits
+these against its current collision state before sending a command.
+================
+*/
+export function huntSearchPoints( center: Pose, radius: number, start: number ) {
+	const candidates = HUNT_SEARCH_RINGS.length * HUNT_SEARCH_BEARINGS;
+	const step = Math.PI * 2 / HUNT_SEARCH_BEARINGS;
+	const points: { readonly goal: Pose; readonly next: number; }[] = [];
+	for ( let i = 0; i < candidates; i++ ) {
+		const candidate = (start + i) % candidates;
+		const angle = candidate % HUNT_SEARCH_BEARINGS * step;
+		const length = radius * HUNT_SEARCH_RINGS[Math.floor( candidate / HUNT_SEARCH_BEARINGS )]!;
+		const point = displaceRegionXZ( center, length * Math.cos( angle ), length * Math.sin( angle ) );
+		const goal = { ...center, ...point };
+		if ( huntContains( center, goal, radius ) ) points.push( { goal, next: (candidate + 1) % candidates } );
+	}
+	return points;
 }
 
 /*

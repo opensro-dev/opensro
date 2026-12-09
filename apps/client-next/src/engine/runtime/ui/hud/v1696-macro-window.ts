@@ -317,7 +317,7 @@ function drawOptions(
 	else shell.hide( OPTION_PAGE );
 	if ( pageView ) {
 		if ( tab === MACRO_SKILL ) drawV1696SkillPage( pageView, draft );
-		else drawV1696HuntPage( pageView, draft );
+		else drawV1696HuntPage( pageView, draft, paint );
 	}
 	const foregroundQuads = frame.quads.splice( quadStart );
 	const foregroundPaths = frame.paths.splice( pathStart );

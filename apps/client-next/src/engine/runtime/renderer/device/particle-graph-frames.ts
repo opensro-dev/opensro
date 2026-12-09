@@ -147,6 +147,23 @@ export function createGraphFrames( ports: GraphFramePorts ) {
 		},
 		/*
 		================
+		hold
+
+		Graph id's frame names no generation while held (a graph still
+		catching up, particle-graphs.ts MAX_STEP_TICKS), so its rows draw
+		nothing, and names its generation again once released.
+		================
+		*/
+		hold( id: number, held: boolean ) {
+			const slot = slots.get( id );
+			if ( slot === undefined ) return;
+			const at = frameOffset( slot ) + GRAPH_FRAME_GENERATION, value = held ? 0 : generations[slot]!;
+			if ( store.floats()[at] === value ) return;
+			store.floats()[at] = value;
+			store.mark( at, 1 );
+		},
+		/*
+		================
 		slot / generation
 
 		Graph id's slot and its generation (NO_SLOT, 0: none).

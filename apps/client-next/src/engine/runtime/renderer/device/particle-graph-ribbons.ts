@@ -242,7 +242,7 @@ export function createGraphRibbons( ports: RibbonPorts ) {
 	*/
 	function ribbonRow( request: GraphRibbonRequest, r: number, vertex: number ) {
 		const instance = instances.get( request.instances[r]! );
-		if ( !instance || instance.plan === NO_PLAN ) {
+		if ( !instance || instance.plan === NO_PLAN || instance.held ) {
 			emptyRow( pages.first(), request, vertex );
 			return;
 		}

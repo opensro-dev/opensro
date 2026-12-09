@@ -43,7 +43,7 @@ import {
 	WORD_BYTES,
 	wordFloat
 } from "./particle-graph-gpu";
-import { type Instance, NO_STEP, type StatePage } from "./particle-graph-pages";
+import { type Instance, NO_STEP, NOT_STEPPED, type StatePage } from "./particle-graph-pages";
 
 // A step whose holder is no socket job.
 const NO_JOB = -1;
@@ -53,6 +53,17 @@ const AXES = 3;
 const JOB_PAIR = 2;
 // The step buffers' and pass's label.
 const STEP_LABEL = "particle-graph";
+// The most ticks one instance's step runs in a frame. The step shader
+// ticks an instance's range on one thread (particle-graph-shader.ts
+// advance), so a repeating graph's warm-up (graphStartTick: two lifetime
+// chains) ran whole in one dispatch: up to 1,439 ticks for a dungeon's
+// waterup_green_big. Party hunt 12-08 (#6056): the frames that started
+// 6,000 to 34,000 such ticks were followed by 100-330 ms GPU stalls, GPU
+// time p99 200 ms in the particle-graph pass. A longer range now runs over
+// frames (MAX_STEP_TICKS a frame, 3.2 s of graph time), the instance held
+// (drawing nothing) until it has caught up, so it appears at its steady
+// state, a few frames later.
+const MAX_STEP_TICKS = 64;
 
 /*
 ================
@@ -85,14 +96,19 @@ function stepAt( index: number ): number {
 ================
 writeStep
 
-step's words at its instance's step in its page.
+step's words at its instance's step in its page. The step runs at most
+MAX_STEP_TICKS from where it starts; an instance short of step's target
+is held, and goes on from where it stopped the next frame.
 ================
 */
 function writeStep( instance: Instance, step: ParticleGraphStep ) {
 	const at = stepAt( instance.step ), words = instance.page.steps;
+	const from = words[at + STEP_FROM]! | 0, target = Math.min( step.target | 0, from + MAX_STEP_TICKS );
+	instance.done = Math.max( from, target );
+	instance.held = (step.target | 0) > target;
 	words[at + STEP_PLAN] = instance.plan;
 	words[at + STEP_STATE] = instance.offset;
-	words[at + STEP_TARGET] = step.target | 0;
+	words[at + STEP_TARGET] = target;
 	words[at + STEP_START] = step.start | 0;
 	words[at + STEP_STOP] = floatBits( Number.isFinite( step.stop ) ? step.stop : NEVER_STOPS );
 	words[at + STEP_KEEP] = step.keepRoots ? 1 : 0;
@@ -106,7 +122,8 @@ function writeStep( instance: Instance, step: ParticleGraphStep ) {
 openStep
 
 instance's first step this frame: a new step index in its page, its
-ticks from step's last and no shift yet.
+ticks from where its last step stopped (step's last for its first step)
+and no shift yet.
 ================
 */
 function openStep( instance: Instance, step: ParticleGraphStep ) {
@@ -114,7 +131,7 @@ function openStep( instance: Instance, step: ParticleGraphStep ) {
 	instance.step = page.stepCount++;
 	page.steps = grownWords( page.steps, stepAt( page.stepCount ) );
 	const at = stepAt( instance.step );
-	page.steps[at + STEP_FROM] = step.last | 0;
+	page.steps[at + STEP_FROM] = instance.done === NOT_STEPPED ? step.last | 0 : instance.done;
 	page.steps[at + STEP_SHIFT_X] = floatBits( 0 );
 	page.steps[at + STEP_SHIFT_Z] = floatBits( 0 );
 }

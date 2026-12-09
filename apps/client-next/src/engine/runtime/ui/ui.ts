@@ -659,7 +659,7 @@ import {
 	SERVER_EVENT_TEXT_COLOR,
 	serverEventLayout
 } from "./hud/server-event-hud";
-import { createSroMacroHud, MACRO_ID, macroAcquiredSkills } from "./hud/sro-macro-hud";
+import { createSroMacroHud, MACRO_HUNT_PREFERENCE_ID, MACRO_ID, macroAcquiredSkills } from "./hud/sro-macro-hud";
 import { drawSroMacro, type MacroPaint, macroPotionStock } from "./hud/sro-macro-window";
 import { drawV1696Macro } from "./hud/v1696-macro-window";
 import { createMarketHud, MARKET_BAG_FIRST_SLOT, MARKET_HOTKEY_VK } from "./hud/market-hud";
@@ -2703,7 +2703,7 @@ export function createUi( ports: UiPorts ) {
 	let partySearch = { name: "", purpose: 4, min: 1, max: 90 },
 		partySearchDraft = { name: "", purpose: 4, min: "1", max: "90" },
 		partyPurposeOpen = false;
-	let partyProgressTick = -1, partyProgressVisible = false;
+	let partyProgressTick = -1;
 	let partyAuto = { purpose: 0, race: 2, exp: 0, item: 0 };
 	let partyDialog: "register" | "modify" | "delete" | "auto" | null = null,
 		partyForm = { purpose: 0, min: "1", max: "90", title: "" };
@@ -7140,6 +7140,17 @@ export function createUi( ports: UiPorts ) {
 			serverEventHud.reopen();
 			serverEventHud.reconcile( view.gameplay?.serverEventGauge );
 		} else if ( id.startsWith( MACRO_ID ) || id === "sro-macro-close" ) {
+			if ( id.startsWith( MACRO_HUNT_PREFERENCE_ID ) ) {
+				if ( sroMacroHud.toggleHuntPreference( id, experimental.state().saved ) ) dirty = true;
+				return;
+			}
+			const arrow = /^sro-macro:(acquired|skill)-scroll:(-?1)$/.exec( id );
+			if ( arrow ) {
+				const zone = arrow[1] === "acquired" ? "acquired" : "use";
+				const limit = controls.find( c => c.id === MACRO_ID + "wheel:" + zone && !c.disabled )?.wheelLimit;
+				if ( limit !== undefined && sroMacroHud.scroll( zone, Number( arrow[2] ), limit ) ) dirty = true;
+				return;
+			}
 			const game = view.gameplay;
 			// Carried bag item on a potion row or Weapon / Shield slot: only
 			// the admitted class binds. Other classes are refused — end the
@@ -7156,6 +7167,7 @@ export function createUi( ports: UiPorts ) {
 				carriedItem = null;
 				dirty = true;
 			} else {
+				const huntPreferences = sroMacroHud.state().huntPreferenceDraft;
 				const commands = sroMacroHud.click(
 					id === "sro-macro-close" ? MACRO_ID + "close" : id,
 					game?.sroMacro,
@@ -7167,6 +7179,11 @@ export function createUi( ports: UiPorts ) {
 					game?.inventory ?? [],
 					game?.skillIndex
 				);
+				if ( id === MACRO_ID + "save" && commands.length && Object.keys( huntPreferences ).length ) {
+					const saved = { ...experimental.state().saved, ...huntPreferences };
+					experimental.restore( saved );
+					extensions.saveExperimental?.( saved );
+				}
 				for ( const command of commands ) sendGameplay( command );
 				dirty = true;
 			}
@@ -8237,6 +8254,9 @@ export function createUi( ports: UiPorts ) {
 		*/
 		event( event: UiEvent ) {
 			if ( disposed ) return;
+			if (
+				event.kind === "scroll" && topmostControlAt( controls, event.x, event.y )?.id === "party-join-progress"
+			) return;
 			// An edit's normalized value (a clamped quantity, a filtered digit) can
 			// equal the value already published, so value comparison would publish
 			// nothing and the field would keep the raw keystrokes. Forget the last
@@ -9598,6 +9618,22 @@ export function createUi( ports: UiPorts ) {
 				) return;
 				if ( "id" in event && event.id !== null && !controls.some( c => c.id === event.id ) ) return;
 			}
+			// Use the fitted hit regions of the displayed lists, before any
+			// primary-panel handler that otherwise takes every wheel event.
+			if ( event.kind === "scroll" && sroMacroHud.state().window === "options" ) {
+				const top = topmostControlAt( controls, event.x, event.y );
+				const wheel = top?.id.startsWith( MACRO_ID ) ?
+					controls.find( c =>
+						c.id.startsWith( MACRO_ID + "wheel:" ) && c.wheelLimit !== undefined && !c.disabled &&
+						containsPoint( c.rect, event.x, event.y )
+					) :
+					undefined;
+				if ( wheel?.wheelLimit !== undefined ) {
+					const zone = wheel.id.startsWith( MACRO_ID + "wheel:acquired" ) ? "acquired" : "use";
+					if ( sroMacroHud.scroll( zone, event.delta, wheel.wheelLimit ) ) dirty = true;
+					return;
+				}
+			}
 			if ( event.kind === "scroll" && controls.some( c => c.id === "war-combo-thumb" ) ) {
 				const state = guildWarHud.state();
 				guildWarHud.scroll(
@@ -9703,19 +9739,7 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( event.kind === "scroll" && sroMacroHud.state().window === "options" ) {
-				const acquired = controls.find( c => c.id === MACRO_ID + "wheel:acquired" );
-				const use = controls.find( c => c.id === MACRO_ID + "wheel:use" );
-				const zone = acquired && containsPoint( acquired.rect, event.x, event.y ) ?
-					"acquired" as const :
-					use && containsPoint( use.rect, event.x, event.y ) ?
-					"use" as const :
-					null;
-				if ( zone && sroMacroHud.scroll( zone, Math.sign( event.delta ) ) ) {
-					dirty = true;
-					return;
-				}
-			}
+
 			if ( event.kind === "scroll" && panel === "Experimental" ) {
 				experimental.scroll( Math.sign( event.delta ), experimentalRange( view?.session ) );
 				dirty = true;
@@ -9751,13 +9775,6 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if (
-				partyProgressVisible && !view?.gameplay?.partyMatching?.request &&
-				(event.kind === "key" || event.kind === "activate" || event.kind === "double-activate" ||
-					event.kind === "right-activate" || event.kind === "drag" || event.kind === "drag-end" ||
-					event.kind === "scroll" ||
-					event.kind === "edit")
-			) return;
 			if ( stallHud.prompt() ) {
 				if ( event.kind === "key" ) {
 					if ( event.code === "Escape" ) activate( "stall-prompt-cancel" );
@@ -12894,7 +12911,6 @@ export function createUi( ports: UiPorts ) {
 				partyProgressTick = joiningTick;
 				dirty = true;
 			}
-			partyProgressVisible = next.session?.phase === "world" && joiningElapsed < 10000;
 			if (
 				next.gameplay?.localGid !== view?.gameplay?.localGid ||
 				next.session?.phase !== "world" && next.session?.phase !== "disconnected" &&
@@ -19211,6 +19227,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const macroView = {
 						hud: macroHud,
 						live: game.sroMacro,
+						huntPreferences: experimental.state().saved,
 						acquired: macroAcquiredSkills(
 							game.skills ?? [],
 							game.skillIndex,
@@ -27332,14 +27349,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const mark = beginWindow(),
 					px = Math.floor( (w - 365) / 2 ),
 					py = Math.floor( (h - 149) / 2 ),
+					box: UiRect = [ px, py, 365, 149 ],
 					prefix = ROOT + "interface/messagebox/msgbox2_window_",
 					layout = hud.data()!.windows.ifpartyjoinprogress!;
-				controls = drawFrame.controls = [];
-				blocks.push( full );
+				// Waiting for an outgoing request is not a decision dialog. Only
+				// its own footprint occludes world input and controls behind it.
+				blocks.push( box );
+				controls.push( { id: "party-join-progress", label: "", kind: "region", rect: box } );
 				paths.push( ...PARTS.map( p => nativeImage( prefix + p + ".ddj" ) ) );
 				quads.push(
 					...frameRing(
-						[ px, py, 365, 149 ],
+						box,
 						frameParts().map( framePart( prefix ) ),
 						PARTS.map( p => resources.size( nativeImage( prefix + p + ".ddj" ) ) ),
 						full
@@ -27376,8 +27396,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 					} else authoredChrome( node, px, py );
 				}
-				endWindow( [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
-				blocks.push( full );
+				endWindow( mark, "party-join-progress", box );
 			}
 			const partyHudData = hud.data();
 			if ( worldVisible && partyHudData && (partyDialog || game?.partyMatching?.request) ) {

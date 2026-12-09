@@ -63,6 +63,7 @@ export function createCombat(
 	const cooldowns = createSkillCooldowns();
 	const prediction = createCastPrediction();
 	let localGid = 0;
+	const localDamageSources = new Set<number>();
 	let skillMetadata: readonly SkillMetadata[] = [];
 	let environmentalDamage: import("@/engine/contracts/combat-feedback").EnvironmentalDamage[] = [],
 		feedbackSequence = 0;
@@ -121,6 +122,7 @@ export function createCombat(
 			const damage = row.impacts.reduce( ( sum, impact ) => sum + (impact.type === 7 ? 0 : impact.damage), 0 ),
 				fatal = row.impacts.some( impact => impact.fatal ),
 				previous = vitals.get( row.target );
+			if ( damage > 0 && localGid !== 0 && row.target === localGid ) localDamageSources.add( caster );
 			// Fatal receipt marks +29C; only LIFE packets own durable life state.
 			// Absolute stage offset is shared by ALL targets, including newly named ones.
 			row.impacts.forEach( ( impact, i ) =>
@@ -867,6 +869,18 @@ export function createCombat(
 		*/
 		takeCancellations() {
 			return cancellations.splice( 0 );
+		},
+		/*
+		================
+		takeLocalDamageSources
+		Drain attributed positive damage from the last receive transaction.
+		================
+		*/
+		takeLocalDamageSources(): readonly number[] {
+			if ( !localDamageSources.size ) return [];
+			const sources = [ ...localDamageSources ];
+			localDamageSources.clear();
+			return sources;
 		},
 		/*
 		================
