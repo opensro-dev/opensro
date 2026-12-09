@@ -89,6 +89,15 @@ const (
 	// Telemetry only: the transport never requires it, and a report it
 	// cannot decode is dropped, never fatal.
 	OpTransportReport uint16 = 0x000C
+	// OpReplaySnapshotRequest (C->S, empty): the developer replay
+	// recorder's Record press asks for the scene as it stands (port-only,
+	// custom; replay_snapshot.go). Ignored unless SRO_REPLAY_SNAPSHOT is on.
+	OpReplaySnapshotRequest uint16 = 0x000D
+	// OpReplaySnapshot (S->C): [u32 LE count] then count times
+	// [u32 LE frameLen][u16 LE opcode][payload], frameLen = 2+len(payload):
+	// the frames a fresh world entry would receive now. The client never
+	// applies them; the recorder stores them as a replay's opening.
+	OpReplaySnapshot uint16 = 0x000E
 )
 
 // Transport fallback reasons for OpTransportReport. The client reports

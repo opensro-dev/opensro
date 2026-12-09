@@ -14,6 +14,8 @@ counters; this file owns the rule.
 */
 import {
 	INVENTORY_TRANSACTION_TIMEOUT,
+	TRANSPORT_CLOSED_ERROR,
+	TRANSPORT_FAILED_ERROR,
 	MOVEMENT_RECEIPT_TIMEOUT,
 	TARGET_RELEASE_TIMEOUT,
 	TRANSPORT_STALLED
@@ -24,10 +26,8 @@ const MAX_RECONNECT_DELAY_MS = 4000;
 // apps/server/internal/transport/config.go). Retry for all of it: a laptop
 // waking or a Wi-Fi hand-over outlasts a few fast attempts.
 const RESUME_GRACE_MS = 30000;
-// The failure texts the retry rule matches. The network owner and the
-// world session raise the first three; a failed mint collapses to the last.
-const TRANSPORT_CLOSED_ERROR = "Transport connection closed";
-const TRANSPORT_FAILED_ERROR = "Transport connection failed";
+// The failure texts the retry rule matches beside the network owner's two
+// (contracts/network.ts): the world session's timeout, and a failed mint.
 export const WORLD_TIMEOUT_ERROR = "World connection timed out";
 const ADMISSION_FAILED_ERROR = "Admission request failed";
 // An unbound entry retries only a transport-class failure.

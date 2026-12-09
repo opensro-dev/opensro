@@ -149,6 +149,7 @@ func (t *Ticker) prepareTick() (int64, []divisionTickWork) {
 			resumedIDs[id] = true
 		}
 	}
+	snapshots := t.drainReplaySnapshots()
 	t.orderSessions(sessions)
 
 	if t.states == nil {
@@ -188,6 +189,7 @@ func (t *Ticker) prepareTick() (int64, []divisionTickWork) {
 			sessions:   sessions[i:j],
 			state:      state,
 			resumed:    resumedIDs,
+			snapshots:  snapshots,
 		})
 		i = j
 	}

@@ -51,6 +51,11 @@
 //     after the triggering request's native frames. Serial per-session
 //     dispatch makes FIFO-per-kind correlation sound without request
 //     IDs.
+//     0x000D OpReplaySnapshotRequest (C->S, empty) and 0x000E
+//     OpReplaySnapshot (S->C): [u32 count] then [u32 len][u16 op][payload]
+//     per frame — port-only, custom, behind SRO_REPLAY_SNAPSHOT: the scene
+//     a fresh entry would receive now, for the developer replay recorder
+//     (replay_snapshot.go). The live client stores it, never applies it.
 //
 // All integers little-endian, matching the native SRO plane.
 //

@@ -104,6 +104,11 @@ type Bridge struct {
 	// (resume.go), written by the hub hook and drained by the ticker.
 	resumeMu sync.Mutex
 	resumed  map[string]struct{}
+	// presses are the queued replay-snapshot requests and pressedAt
+	// each session's last admitted press (replay_snapshot.go).
+	pressMu   sync.Mutex
+	presses   []simulation.ReplaySnapshotRequest
+	pressedAt map[uint64]time.Time
 	// tickViews is the light face of the most recent full snapshot walk,
 	// shared read-only by that tick's view hooks (SnapshotSessionViews).
 	// The next full walk replaces it wholesale; it is never mutated.
