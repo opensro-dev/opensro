@@ -4,7 +4,7 @@
 skilljobs_test.go - timed skill jobs across restore, checkpoint and session changes
 
 Restored jobs keep their lifetimes and native casting states, unknown
-producers survive, and a stale session close cannot erase a newer effect.
+producers survive, a job whose skill is no buff in the data is dropped, and a stale session close cannot erase a newer effect.
 
 ===========================================================================
 */
@@ -80,6 +80,30 @@ func TestTimedJobUnknownProducerSurvivesRestoreAndCheckpoint(t *testing.T) {
 	}
 	if len(rt.effects.Snapshot(testDivision, c.Name)) != 0 {
 		t.Fatal("unknown job executed")
+	}
+}
+
+/*
+================
+TestTimedJobOfANonBuffSkillIsDropped
+
+A job saved under an older data version whose id now names a skill with
+no buff group (live: monster attacks) is dropped at restore, once, and a
+checkpoint does not bring it back; a buff job beside it still restores.
+================
+*/
+func TestTimedJobOfANonBuffSkillIsDropped(t *testing.T) {
+	buff := enterworld.SkillRow{ID: 100, Group: 9, EffectDurationMs: 10000,
+		MovementModifier: enterworld.SkillMovementModifier{Present: true, Supported: true, Percent: 50, Persistent: true}}
+	rt, c := newActiveEffectTestRuntime(t, staticSkillSource{100: buff, 33432: {ID: 33432}})
+	c.TimedSkillJobs = []domain.TimedSkillJob{{SkillID: 33432, Token: 70, RemainingMs: 9000}, {SkillID: 100, Token: 71, RemainingMs: 7000}}
+	rt.RestoreTimedSkillJobs(testDivision, c.Name)
+	rt.checkpointSkillJobs(c, rt.effects.Snapshot(testDivision, c.Name), rt.Now().UnixMilli())
+	if len(c.TimedSkillJobs) != 1 || c.TimedSkillJobs[0].SkillID != 100 {
+		t.Fatal("the non-buff job was kept or the buff job lost", c.TimedSkillJobs)
+	}
+	if effects := rt.effects.Snapshot(testDivision, c.Name); len(effects) != 1 || effects[0].SkillID != 100 {
+		t.Fatal("the buff job did not restore", effects)
 	}
 }
 

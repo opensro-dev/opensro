@@ -138,6 +138,10 @@ func (rt *Runtime) restoreSkillJobs(division, name string) {
 					job.RemainingMs = uint32(left)
 				}
 			}
+			if rt.skillJobRetired(job.SkillID) {
+				log.WithFields(log.Fields{"division": division, "character": name, "skill": job.SkillID}).Info("timed skill job dropped: its skill is no buff in this data")
+				continue
+			}
 			row, ok := rt.restorableSkillJob(job.SkillID)
 			if !ok {
 				log.WithFields(log.Fields{"division": division, "character": name, "skill": job.SkillID}).Error("timed skill job retained: execution producer unavailable")
@@ -279,6 +283,24 @@ func (rt *Runtime) restorableSkillJob(skillID uint32) (enterworld.SkillRow, bool
 	}
 	row, ok := rt.deps.SkillData().SkillByID(skillID)
 	return row, ok && row.TimedJobExecutable()
+}
+
+/*
+================
+skillJobRetired
+
+A saved job whose skill the loaded data names with no buff group can
+never be installed again: commitCharacterEffectWithCheckpoint refuses
+group 0 from every producer. Live held such jobs from an older data
+version, whose ids now name monster attacks (33093, 33432, 33472 among
+them, 2026-12-09); retained, each logged an error at every login. A skill
+the data does not name stays retained: another data version may still
+name it. Inferred, not native: the native keeper's data never renumbers.
+================
+*/
+func (rt *Runtime) skillJobRetired(skillID uint32) bool {
+	row, ok := rt.deps.SkillData().SkillByID(skillID)
+	return ok && row.Group == 0
 }
 
 // Native keeper commits each 300 online seconds and on actor teardown. An
