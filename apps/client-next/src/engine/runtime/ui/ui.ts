@@ -33554,7 +33554,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									guildPointUnit: lookup( "UIIT_STT_GUILD_POINT_GP" ),
 									// Port-only (#3910): the arena coin row's word.
 									arenaCoin: BATTLE_ARENA_COPY.UIIT_MSG_ARENA_HONORMEDAL,
-									arenaCoinUnit: lookup( "UIIT_STT_UNIT" )
+									arenaCoinUnit: lookup( "UIIT_STT_UNIT" ),
+									// Port-only (SRO_ACTIVITY_HONOR): the honor balance's word.
+									held: "You hold"
 								} )
 							];
 						}

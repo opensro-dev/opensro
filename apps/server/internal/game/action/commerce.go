@@ -154,6 +154,12 @@ type shopProjection struct {
 	// native stock alone. The Devil's Spirit goods folded into the native
 	// honor rows travel in Offers like any honor price (#5860).
 	ArenaOffers []shopOffer `json:"arenaOffers,omitempty"`
+	// HonorPoints is the buyer's Activity Honor balance, sent only by a
+	// shop with an honor-priced offer (commerce.Offer.HonorAmount, both
+	// price shapes) while SRO_ACTIVITY_HONOR runs
+	// (port-only, not native: the v1.150 client shows an honor balance
+	// only in the Academy window). Off, the catalogue is the native one.
+	HonorPoints *uint64 `json:"honorPoints,omitempty"`
 }
 
 /*
@@ -273,6 +279,10 @@ func (rt *Runtime) shopCatalog(division string, c *enterworld.Character, gid uin
 				}
 			}
 			offer := shopOffer{PurchaseLimit: purchaseLimit, Previews: previews, Contents: contents, Tab: tab, Slot: o.Slot, Ref: o.Ref.RefObjID, Name: o.Ref.Name, Price: strconv.FormatUint(price, 10), Currency: o.Currency, Prices: prices, Stack: o.Stack}
+			if o.HonorAmount() > 0 && rt.HonorWallet != nil && p.HonorPoints == nil {
+				balance := rt.HonorWallet.Balance(snapshot)
+				p.HonorPoints = &balance
+			}
 			if o.ArenaCoinPrice > 0 {
 				p.ArenaOffers = append(p.ArenaOffers, offer)
 				return
@@ -499,7 +509,10 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 	if s.honorCost > 0 {
 		if rt.HonorWallet != nil {
 			after := rt.characterSnapshot(division, c)
-			result.Frames = append(result.Frames, wire.PrivateLineFrame(honor.NoticeSender, honor.SpendNotice(s.honorCost, int64(rt.HonorWallet.Balance(after)))))
+			// The shop is sent again so the balance it shows follows the
+			// purchase.
+			result.Frames = append(result.Frames, wire.PrivateLineFrame(honor.NoticeSender, honor.SpendNotice(s.honorCost, int64(rt.HonorWallet.Balance(after)))),
+				rt.shopCatalog(division, c, q.NpcGID))
 		} else if s.honorDebited && rt.NotifyHonorPointsSpent != nil {
 			rt.NotifyHonorPointsSpent(division, snapshot, s.honorRemaining, s.honorMembers)
 		}

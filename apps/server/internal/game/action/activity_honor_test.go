@@ -14,9 +14,11 @@ runs.
 package action
 
 import (
+	"encoding/json"
 	"testing"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/wire"
 )
 
@@ -101,6 +103,82 @@ func TestActivityHonorShopDebitsInsideTheDoor(t *testing.T) {
 	}
 	if !notified {
 		t.Fatal("the buyer was not told the new balance")
+	}
+}
+
+/*
+================
+honorShopBalance
+
+The honorPoints field of the last shop catalogue in frames, and whether
+one was sent.
+================
+*/
+func honorShopBalance(t *testing.T, frames []wire.Frame) (*uint64, bool) {
+	t.Helper()
+	var balance *uint64
+	sent := false
+	for _, frame := range frames {
+		if frame.Opcode != opShopCatalog {
+			continue
+		}
+		var p shopProjection
+		if err := json.Unmarshal(frame.Payload, &p); err != nil {
+			t.Fatal(err)
+		}
+		balance, sent = p.HonorPoints, true
+	}
+	return balance, sent
+}
+
+/*
+================
+TestActivityHonorShopShowsTheBalance
+
+An honor shop's catalogue carries the buyer's permanent balance only
+under Activity Honor, and a purchase sends the shop again with the new
+balance; natively, and for a shop with no honor offer, the field is
+absent.
+================
+*/
+func TestActivityHonorShopShowsTheBalance(t *testing.T) {
+	rt, c := merchantFixture(t)
+	gold := int64(1000)
+	c.Gold = &gold
+	c.MissionInventory = nil
+	offer := rt.Commerce.Tabs[1][0]
+	offer.Price, offer.HonorPrice = 400, 70
+	rt.Commerce.Tabs[1][0] = offer
+
+	if balance, _ := honorShopBalance(t, []wire.Frame{rt.shopCatalog(testDivision, c, 17)}); balance != nil {
+		t.Fatalf("the native catalogue carried honorPoints %d", *balance)
+	}
+
+	wallet := &recordingWallet{balance: 100}
+	rt.HonorWallet = wallet
+	if balance, _ := honorShopBalance(t, []wire.Frame{rt.shopCatalog(testDivision, c, 17)}); balance == nil || *balance != 100 {
+		t.Fatalf("honorPoints = %v, want 100", balance)
+	}
+
+	buy := wire.ItemMoveRequest{MovementType: wire.MoveTypeShopBuy, NpcGID: 17, ShopTab: 0, ShopSlot: 2, Quantity: 1}
+	balance, sent := honorShopBalance(t, trade(t, rt, c, buy).Frames)
+	if !sent || balance == nil || *balance != 30 {
+		t.Fatalf("after the purchase: catalogue sent=%v honorPoints=%v, want the shop again with 30", sent, balance)
+	}
+
+	// An honor-only offer (the Devil's Spirit goods' shape since #5860)
+	// sends the balance too.
+	honorOnly := offer
+	honorOnly.Price, honorOnly.Currency, honorOnly.HonorPrice = 60, commerce.PaymentHonor, 0
+	rt.Commerce.Tabs[1][0] = honorOnly
+	if balance, _ := honorShopBalance(t, []wire.Frame{rt.shopCatalog(testDivision, c, 17)}); balance == nil || *balance != 30 {
+		t.Fatalf("honor-only offer: honorPoints = %v, want 30", balance)
+	}
+
+	offer.HonorPrice = 0
+	rt.Commerce.Tabs[1][0] = offer
+	if balance, _ := honorShopBalance(t, []wire.Frame{rt.shopCatalog(testDivision, c, 17)}); balance != nil {
+		t.Fatalf("a shop with no honor offer carried honorPoints %d", *balance)
 	}
 }
 
