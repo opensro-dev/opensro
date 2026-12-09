@@ -24,8 +24,12 @@ foundation/gameplay/arena-chest.ts.
 // 0x00xx: transport control (apps/server/internal/transport/envelope.go).
 // The session-internal frames end at 0x0005; the whole control range ends
 // at TRANSPORT_CONTROL_MAX_OPCODE and native opcodes start above it.
+export const TRANSPORT_HELLO_OPCODE = 0x0001;
 export const TRANSPORT_WELCOME_OPCODE = 0x0002;
+export const TRANSPORT_PING_OPCODE = 0x0003;
 export const TRANSPORT_PONG_OPCODE = 0x0004;
+export const TRANSPORT_BYE_OPCODE = 0x0005;
+export const ENTER_WORLD_OPCODE = 0x0006;
 export const ENTER_WORLD_RESULT_OPCODE = 0x0007;
 export const PREDICTED_MOVE_RESULT_OPCODE = 0x000a;
 export const TRANSPORT_CONTROL_MAX_OPCODE = 0x00ff;
