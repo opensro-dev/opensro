@@ -791,10 +791,52 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/simulation/worker/session/world/world.ts",
-			"provider": "src/engine/runtime/simulation/worker/session/session.ts",
+			"consumer": "src/engine/runtime/simulation/worker/session/title.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/http/http.ts",
 			"functions": [
-				"reportIncident"
+				"restore",
+				"logout",
+				"returnToDock",
+				"character",
+				"login",
+				"servers",
+				"roster"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/simulation/worker/session/title.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/decode/decode.ts",
+			"functions": [
+				"servers",
+				"roster"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/simulation/worker/session/character-operation.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/decode/decode.ts",
+			"functions": [
+				"roster"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/simulation/worker/session/incidents.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/http/http.ts",
+			"functions": [
+				"incident"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/simulation/worker/session/bug-report-filing.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/http/http.ts",
+			"functions": [
+				"report"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/simulation/worker/session/world/world.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/incidents.ts",
+			"functions": [
+				"report"
 			]
 		},
 		{
