@@ -168,8 +168,10 @@ test("a block read still in flight keeps the cache past the idle spell", async (
 	mock.timers.enable( { apis: [ "setTimeout" ] } );
 	try {
 		const downloads = [];
-		let release = () => {};
-		const held = new Promise( resolve => release = resolve );
+		const gate = { open: () => {} };
+		const held = new Promise( resolve => {
+			gate.open = () => resolve( undefined );
+		} );
 		const blocks = createPackBlocks( async ( url, limit, signal, range ) => {
 			downloads.push( range.start );
 			if ( downloads.length === 2 ) await held;
@@ -182,7 +184,7 @@ test("a block read still in flight keeps the cache past the idle spell", async (
 		mock.timers.tick( BLOCK_IDLE_MS );
 		await read( pack.entries[0] );
 		assert.equal( downloads.length, 2, "the first block stayed while the second was in flight" );
-		release();
+		gate.open();
 		await slow;
 		blocks.dispose();
 	} finally {
