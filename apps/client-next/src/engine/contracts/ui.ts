@@ -210,6 +210,8 @@ export interface UiControl {
 	// control takes presses and drops there while drawing in rect (a bag
 	// cell's share of the gap to its neighbours). controlHitRect reads it.
 	readonly hitRect?: UiRect;
+	// Last first-row index for a wheel region, from the layout that published it.
+	readonly wheelLimit?: number;
 	readonly multiline?: boolean;
 	readonly valueText?: string;
 	readonly whisperTarget?: string;

@@ -363,6 +363,8 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		warpArrivalSound: false,
 		christmasCarols: true,
 		sroMacro: true,
+		macroStayInCenter: false,
+		macroDotLimit: false,
 		petPickupKinds: undefined
 	} );
 	for ( const value of [ 1, "true", null, {} ] ) {
@@ -384,6 +386,8 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		warpArrivalSound: false,
 		christmasCarols: true,
 		sroMacro: true,
+		macroStayInCenter: false,
+		macroDotLimit: false,
 		petPickupKinds: undefined
 	} );
 	assert.equal( "predictedRunUp" in experimentalVideo( on ), false );

@@ -226,6 +226,14 @@ export const MACRO_HUNT_CHECKS: readonly { readonly byte: number; readonly capti
 	{ byte: 9, caption: "Whether to return to the town when the usage time ends" }
 ];
 
+export const MACRO_HUNT_PREFERENCES = [
+	{ key: "macroStayInCenter", caption: "Stay in center" },
+	{ key: "macroDotLimit", caption: "Warlock: 2 DoTs per target" }
+] as const;
+export type MacroHuntPreference = (typeof MACRO_HUNT_PREFERENCES)[number]["key"];
+export type MacroHuntPreferences = Readonly<Record<MacroHuntPreference, boolean>>;
+export const MACRO_HUNT_PREFERENCE_ID = MACRO_ID + "hunt-preference:";
+
 export interface MacroHudState {
 	readonly window: MacroWindow;
 	readonly tab: MacroKind;
@@ -234,6 +242,7 @@ export interface MacroHudState {
 	readonly acquiredScroll: number;
 	readonly skillScroll: number;
 	readonly draft: MacroSettings | null;
+	readonly huntPreferenceDraft: Partial<MacroHuntPreferences>;
 }
 
 /*
@@ -433,15 +442,17 @@ export function createSroMacroHud() {
 	let acquiredScroll = 0;
 	let skillScroll = 0;
 	let draft: MacroSettings | null = null;
+	let huntPreferenceDraft: Partial<MacroHuntPreferences> = {};
 
 	const close = () => {
 		window = "none";
 		draft = null;
+		huntPreferenceDraft = {};
 	};
 	const editDraft = ( change: ( settings: MacroSettings ) => MacroSettings ) => {
 		if ( draft ) draft = change( draft );
 	};
-	const clampScroll = ( value: number, max: number ) => Math.min( Math.max( 0, max ), Math.max( 0, value ) );
+
 	return {
 		/*
 ================
@@ -449,7 +460,25 @@ state
 ================
 		*/
 		state(): MacroHudState {
-			return { window, tab, potionPage, skillPage, acquiredScroll, skillScroll, draft };
+			return { window, tab, potionPage, skillPage, acquiredScroll, skillScroll, draft, huntPreferenceDraft };
+		},
+		/*
+================
+toggleHuntPreference
+
+These port-only controls edit the same browser preferences as Experimental.
+Keep the draft with the macro window, never in the native wire settings.
+================
+		*/
+		toggleHuntPreference( id: string, saved: MacroHuntPreferences ) {
+			if ( window !== "options" || tab !== MACRO_HUNT || !draft || !macroAvailable( draft, MACRO_HUNT ) ) {
+				return false;
+			}
+			const entry = MACRO_HUNT_PREFERENCES.find( row => id === MACRO_HUNT_PREFERENCE_ID + row.key );
+			if ( !entry ) return false;
+			const key = entry.key;
+			huntPreferenceDraft = { ...huntPreferenceDraft, [key]: !(huntPreferenceDraft[key] ?? saved[key]) };
+			return true;
 		},
 		/*
 ================
@@ -618,10 +647,6 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 					...settings,
 					[first]: renumber( settings[first].filter( ( _, i ) => i !== index ) )
 				}) );
-			} else if ( verb === "acquired-scroll" ) {
-				acquiredScroll = clampScroll( acquiredScroll + Math.sign( slot ), Number.MAX_SAFE_INTEGER );
-			} else if ( verb === "skill-scroll" ) {
-				skillScroll = clampScroll( skillScroll + Math.sign( slot ), Number.MAX_SAFE_INTEGER );
 			}
 			return [];
 		},
@@ -629,19 +654,17 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 ================
 scroll
 
-Wheel over an acquired or skills-to-use zone. The skill tab clamps the
-first-row index when it draws, so an overshoot just sticks on the last
-page.
+Wheel and arrow steps share the displayed list's row limit. Clamp the
+stored offset too, so reversing at a boundary always takes one step.
 ================
 		*/
-		scroll( zone: "acquired" | "use", delta: number ) {
+		scroll( zone: "acquired" | "use", delta: number, max: number ) {
 			if ( window !== "options" || tab !== MACRO_SKILL || !delta ) return false;
-			if ( zone === "acquired" ) {
-				acquiredScroll = Math.max( 0, acquiredScroll + Math.sign( delta ) );
-			} else {
-				skillScroll = Math.max( 0, skillScroll + Math.sign( delta ) );
-			}
-			return true;
+			const prior = zone === "acquired" ? acquiredScroll : skillScroll;
+			const offset = Math.min( max, Math.max( 0, Math.min( prior, max ) + Math.sign( delta ) ) );
+			if ( zone === "acquired" ) acquiredScroll = offset;
+			else skillScroll = offset;
+			return offset !== prior;
 		},
 		/*
 ================
