@@ -270,6 +270,13 @@
     "src/engine/runtime/viewer-runtime.ts": "src/viewer.ts"
   },
   "internals": {
+    "src/engine/runtime/simulation/worker/network/links.ts": "src/engine/runtime/simulation/worker/network/network.ts",
+    "src/engine/runtime/simulation/worker/network/net-journal.ts": "src/engine/runtime/simulation/worker/network/network.ts",
+    "src/engine/runtime/simulation/worker/network/ping-probe.ts": "src/engine/runtime/simulation/worker/network/network.ts",
+    "src/engine/runtime/simulation/worker/network/stream-position.ts": "src/engine/runtime/simulation/worker/network/network.ts",
+    "src/engine/runtime/simulation/worker/network/stream-records.ts": "src/engine/runtime/simulation/worker/network/network.ts",
+    "src/engine/runtime/simulation/worker/network/transport-failure.ts": "src/engine/runtime/simulation/worker/network/network.ts",
+    "src/engine/runtime/simulation/worker/network/wt-path.ts": "src/engine/runtime/simulation/worker/network/network.ts",
     "src/engine/runtime/simulation/worker/session/world/link-watch.ts": "src/engine/runtime/simulation/worker/session/world/world.ts",
     "src/engine/runtime/simulation/worker/session/world/retry-policy.ts": "src/engine/runtime/simulation/worker/session/world/world.ts",
     "src/engine/runtime/simulation/worker/session/world/world-incident.ts": "src/engine/runtime/simulation/worker/session/world/world.ts",
