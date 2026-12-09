@@ -357,5 +357,8 @@ export function renewalMall() {
 	mall.open();
 	mall.setRenewal( true );
 	mall.setPageSize( RENEWAL_GOODS_PER_PAGE );
+	// The window opens on its first category; the tests start from the
+	// main page, the window's other resting place.
+	mall.browse( -1 );
 	return mall;
 }

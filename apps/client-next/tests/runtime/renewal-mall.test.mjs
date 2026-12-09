@@ -29,8 +29,8 @@ const {
 	renewalMallOrigin,
 	renewalNameLayout,
 	renewalPopupRect,
-	renewalRailRect,
-	renewalSubTabRect,
+	renewalRailRows,
+	renewalRailSubTitle,
 	RENEWAL_GOODS_AREA,
 	RENEWAL_GOODS_PER_PAGE,
 	renewalPagerRects,
@@ -372,22 +372,47 @@ test("the view draws each card in its grid cell and leaves empty cells bare", ()
 	assert.ok( inside( renewalPopupRect( 2 ), buy.rect ) );
 });
 
-test("rail, sub tabs and goods cards repeat inside the parents the layouts author", () => {
+test("the rail stacks its entries flush and stays in the left frame with any category open", () => {
 	const data = defined( decodeRenewalMall( catalogueFile() ) );
 	const left = data.window.GDR_RENEWAL_ITEM_MALL_LEFT_FRAME.rect;
-	const mid = data.window.GDR_RENEWAL_ITEM_MALL_MID_BG.rect;
-	for ( let index = 0; index < mallCategoriesLater().length; index++ ) {
-		assert.ok( inside( left, renewalRailRect( index ) ), "rail entry " + index );
+	const count = mallCategoriesLater().length;
+	// v1.150's largest categories hold five tabs (Expendables, Pet).
+	for ( let open = -1; open < count; open++ ) {
+		const rows = renewalRailRows( count, open, 5 );
+		assert.equal( rows.length, count + (open >= 0 ? 5 : 0) );
+		for ( const [index, row] of rows.entries() ) {
+			assert.ok( inside( left, row.rect ), "rail row " + index + " with " + open + " open" );
+			// 00B769B0: each entry starts at the previous one's bottom.
+			if ( index > 0 ) {
+				const above = rows[index - 1].rect;
+				assert.equal( row.rect[1], above[1] + above[3] );
+			}
+		}
 	}
-	// The cards, tabs and pager stay on the textured part of the middle
-	// art, never on its scroll-bar track (the live build's right column
-	// ran 10 pixels onto it, a strip with no background).
+	// The open category's subs follow it, 116x23, before the next category.
+	const rows = renewalRailRows( count, 1, 2 );
+	assert.deepEqual( rows.map( row => [ row.category, row.sub ] ).slice( 0, 5 ), [
+		[ 0, -1 ],
+		[ 1, -1 ],
+		[ 1, 0 ],
+		[ 1, 1 ],
+		[ 2, -1 ]
+	] );
+	assert.deepEqual( rows[2].rect.slice( 2 ), [ 116, 23 ] );
+	assert.deepEqual( rows[0].rect.slice( 2 ), [ 116, 32 ] );
+	// 00B0D1E0: a sub's 93x15 title sits 43 pixels in, 5 down.
+	assert.deepEqual( renewalRailSubTitle( [ 10, 20, 116, 23 ] ), [ 53, 25, 93, 15 ] );
+});
+
+test("goods cards repeat inside the parents the layouts author", () => {
+	const data = defined( decodeRenewalMall( catalogueFile() ) );
+	const mid = data.window.GDR_RENEWAL_ITEM_MALL_MID_BG.rect;
+	// The cards and pager stay on the textured part of the middle art,
+	// never on its scroll-bar track (the live build's right column ran
+	// 10 pixels onto it, a strip with no background).
 	const area = RENEWAL_GOODS_AREA;
 	assert.ok( inside( mid, area ), "the textured area lies in the middle background" );
 	assert.equal( area[0] + area[2], mid[0] + 407, "the track starts at the art's column 407" );
-	for ( let index = 0; index < 4; index++ ) {
-		assert.ok( inside( area, renewalSubTabRect( index ) ), "sub tab " + index );
-	}
 	const pager = renewalPagerRects();
 	for ( const rect of [ pager.prev, pager.next, pager.label ] ) assert.ok( inside( area, rect ), "pager" );
 	for ( let index = 0; index < RENEWAL_GOODS_PER_PAGE; index++ ) {
@@ -403,7 +428,7 @@ test("rail, sub tabs and goods cards repeat inside the parents the layouts autho
 	assert.ok( a[1] + a[3] <= renewalGoodsRect( 2 )[1] );
 });
 
-test("the renewal window browses the later rail and its switch restarts at the main page", () => {
+test("the renewal window opens on its first category, open on the rail at its first tab", () => {
 	const mall = createItemMall();
 	mall.open();
 	mall.browse( 2 );
@@ -411,7 +436,17 @@ test("the renewal window browses the later rail and its switch restarts at the m
 	const read = mall.read( state() );
 	assert.equal( read.renewal, true );
 	assert.equal( read.categories, mallCategoriesLater() );
-	assert.equal( read.category, -1 );
+	assert.equal( read.category, 0 );
+	assert.equal( read.tab, 0 );
+	assert.equal( read.railOpen, true );
+	// Reopening the window starts there again, wherever it was left.
+	mall.browse( 3, 1 );
+	mall.close();
+	mall.open();
+	assert.deepEqual( [ mall.read( state() ).category, mall.read( state() ).tab ], [ 0, 0 ] );
+	// The main page closes the rail.
+	mall.browse( -1 );
+	assert.equal( mall.read( state() ).railOpen, false );
 	// The rail is one standing rail (#3916); browsing stays where it is.
 	mall.browse( 1 );
 	assert.equal( mall.read( state() ).category, 1 );
@@ -472,24 +507,55 @@ test("a card popup toggles on its card and closes on any browse, page, search or
 	}
 });
 
-test("the rail, sub tabs and cards send the classic window's actions", () => {
+test("the rail, its sub-categories and the cards send their actions", () => {
 	const mall = renewalMall();
+	mall.toggleRailCategory( 1 );
 	mall.browse( 1, 1 );
 	const ops = view( mall );
 	for ( let index = 0; index < mallCategoriesLater().length; index++ ) {
-		assert.ok( button( ops, "item-mall-category:" + index ), "category " + index );
+		assert.ok( button( ops, "item-mall-rail:" + index ), "category " + index );
 	}
-	assert.equal( button( ops, "item-mall-category:1" ).selected, true );
-	// Each sub tab draws its caption inside its own rect, not only as the
-	// hit area's label (the first renewal build drew blank tabs).
+	assert.equal( button( ops, "item-mall-rail:1" ).selected, true );
+	assert.equal( button( ops, "item-mall-rail:0" ).selected, false );
+	// Each sub-category draws its caption from its title box, not only as
+	// the hit area's label; none draws a picture, the selected one's title
+	// is bold yellow.
 	for ( const [index, caption] of [ [ 0, "Booth" ], [ 1, "Dress" ] ] ) {
 		const tab = button( ops, "item-mall-tab:" + index );
 		assert.equal( tab.label, caption );
 		const drawn = ops.find( op => op.kind === "text" && op.value === caption );
 		assert.ok( drawn, caption + " is drawn" );
-		assert.ok( inside( tab.rect, drawn.rect ), caption + " sits on its tab" );
+		assert.deepEqual( drawn.rect, renewalRailSubTitle( tab.rect ), caption + " sits in its title box" );
 	}
 	assert.equal( button( ops, "item-mall-tab:1" ).selected, true );
+	assert.deepEqual( [ button( ops, "item-mall-tab:0" ).texture, button( ops, "item-mall-tab:1" ).texture ], [
+		"",
+		""
+	] );
+	const titleStyle = caption => {
+		const op = defined( ops.find( op => op.kind === "text" && op.value === caption ) );
+		return op.kind === "text" ? [ op.color, op.bold === true ] : undefined;
+	};
+	assert.deepEqual( titleStyle( "Dress" ), [ [ 1, 1, 0, 1 ], true ] );
+	assert.deepEqual( titleStyle( "Booth" ), [ [ 1, 1, 1, 1 ], false ] );
+	// Category titles are centred and white, open or not.
+	const strings = Object.fromEntries(
+		mallCategoriesLater().map( category => [ "UIIT_STT_SILKMALL_" + category.text, "Category " + category.text ] )
+	);
+	const titled = view( mall, { strings } );
+	for ( const index of [ 0, 1 ] ) {
+		const value = "Category " + mallCategoriesLater()[index].text;
+		const title = defined( titled.find( op => op.kind === "text" && op.value === value ) );
+		const slot = button( titled, "item-mall-rail:" + index ).rect;
+		assert.ok( title.kind === "text" );
+		assert.deepEqual( title.rect, [ slot[0] + 32, slot[1] + 8, 77, 16 ], value );
+		assert.deepEqual( [ title.hAlign, title.color ], [ 1, [ 1, 1, 1, 1 ] ], value );
+	}
+	// The open category's subs sit between it and the next category.
+	const avatar = button( ops, "item-mall-rail:1" ).rect, pet = button( ops, "item-mall-rail:2" ).rect;
+	assert.equal( button( ops, "item-mall-tab:0" ).rect[1], avatar[1] + avatar[3] );
+	const last = button( ops, "item-mall-tab:1" ).rect;
+	assert.equal( pet[1], last[1] + last[3] );
 	assert.ok( button( ops, "item-mall-home" ) );
 	const cards = buttons( ops ).filter( op => op.id.startsWith( "item-mall-popup:" ) );
 	assert.deepEqual( cards.map( op => op.id ), Array.from( { length: 10 }, ( _, i ) => "item-mall-popup:" + i ) );
@@ -500,16 +566,13 @@ test("the rail, sub tabs and cards send the classic window's actions", () => {
 	// The pager steps one page each way; on page one the back arrow is off.
 	assert.equal( button( ops, "item-mall-page:0" ).disabled, true );
 	assert.equal( button( ops, "item-mall-page:1" ).disabled, false );
-	// Two tabs fit the row: it does not scroll.
-	assert.equal( buttons( ops ).some( op => op.id.startsWith( "item-mall-tab-scroll:" ) ), false );
 });
 
 /*
 ================
 petState
 
-The v1.150 Pet category's five tabs (refshoptab 2287-2291): one more
-than the row holds.
+The v1.150 Pet category's five tabs (refshoptab 2287-2291).
 ================
 */
 function petState() {
@@ -524,46 +587,42 @@ function petState() {
 	};
 }
 
-test("a category with five tabs scrolls its tab row, so its fifth tab can be chosen (issue #4093)", () => {
+test("the rail opens one category at a time, every tab listed, and a second click closes it", () => {
 	const mall = renewalMall();
-	mall.browse( 2 );
 	const draw = () => view( mall, { state: petState() } );
 	const tabIds = ops => buttons( ops ).filter( op => op.id.startsWith( "item-mall-tab:" ) ).map( op => op.id );
+	// The main page lists no sub-category.
+	assert.deepEqual( tabIds( draw() ), [] );
+	// Opening Pet lists all five of its tabs (#4093's fifth included) and
+	// selects the first.
+	mall.toggleRailCategory( 2 );
 	let ops = draw();
-	assert.deepEqual( tabIds( ops ), [ "item-mall-tab:0", "item-mall-tab:1", "item-mall-tab:2" ] );
-	assert.equal( button( ops, "item-mall-tab-scroll:0" ).disabled, true );
-	assert.equal( button( ops, "item-mall-tab-scroll:1" ).disabled, false );
-	// The tabs and both arrows stay on the goods area and never overlap.
-	const row = buttons( ops ).filter( op => op.id.startsWith( "item-mall-tab" ) ).map( op => op.rect );
-	assert.equal( row.length, 5 );
-	for ( const [index, rect] of row.entries() ) {
-		assert.ok( inside( RENEWAL_GOODS_AREA, rect ), "row control " + index );
-		for ( const other of row.slice( index + 1 ) ) {
-			assert.ok( rect[0] + rect[2] <= other[0] || other[0] + other[2] <= rect[0], "row controls overlap" );
-		}
-	}
-	// Each arrow steps one tab; past the last the row stays put.
-	mall.scrollTabs( 1 );
-	assert.deepEqual( tabIds( draw() ), [ "item-mall-tab:1", "item-mall-tab:2", "item-mall-tab:3" ] );
-	mall.scrollTabs( 9 );
-	ops = draw();
-	assert.deepEqual( tabIds( ops ), [ "item-mall-tab:2", "item-mall-tab:3", "item-mall-tab:4" ] );
-	assert.equal( button( ops, "item-mall-tab-scroll:1" ).disabled, false );
-	assert.equal( button( ops, "item-mall-tab-scroll:2" ).disabled, true );
-	assert.deepEqual( button( ops, "item-mall-tab:2" ).rect, renewalSubTabRect( 0 ) );
-	// Choosing a tab keeps the row where it stands.
+	assert.deepEqual( tabIds( ops ), [ 0, 1, 2, 3, 4 ].map( index => "item-mall-tab:" + index ) );
+	assert.equal( button( ops, "item-mall-tab:0" ).selected, true );
+	assert.equal( mall.read( petState() ).tab, 0 );
 	mall.browse( 2, 4 );
+	assert.equal( button( draw(), "item-mall-tab:4" ).selected, true );
+	// A second click closes it; its goods stay listed.
+	mall.toggleRailCategory( 2 );
 	ops = draw();
-	assert.deepEqual( tabIds( ops ), [ "item-mall-tab:2", "item-mall-tab:3", "item-mall-tab:4" ] );
-	assert.equal( button( ops, "item-mall-tab:4" ).selected, true );
-	// Another category starts its row at its first tab.
-	mall.browse( 0 );
-	mall.browse( 2 );
-	assert.deepEqual( tabIds( draw() ), [ "item-mall-tab:0", "item-mall-tab:1", "item-mall-tab:2" ] );
-	// A malformed scroll is ignored.
-	mall.scrollTabs( -1 );
-	mall.scrollTabs( 1.5 );
-	assert.equal( mall.read( petState() ).tabFirst, 0 );
+	assert.deepEqual( tabIds( ops ), [] );
+	assert.equal( button( ops, "item-mall-rail:2" ).selected, false );
+	assert.deepEqual( [ mall.read( petState() ).category, mall.read( petState() ).tab ], [ 2, 4 ] );
+	// Opening it again, or after another category, starts at its first tab.
+	mall.toggleRailCategory( 2 );
+	assert.equal( mall.read( petState() ).tab, 0 );
+	mall.browse( 2, 3 );
+	mall.toggleRailCategory( 0 );
+	mall.toggleRailCategory( 2 );
+	assert.deepEqual( [ mall.read( petState() ).category, mall.read( petState() ).tab ], [ 2, 0 ] );
+	// A malformed click is ignored.
+	mall.toggleRailCategory( -1 );
+	mall.toggleRailCategory( 1.5 );
+	mall.toggleRailCategory( 99 );
+	assert.equal( mall.read( petState() ).category, 2 );
+	// A search hides the open category's subs, as it lists every tab.
+	mall.setSearch( "x" );
+	assert.deepEqual( tabIds( draw() ), [] );
 });
 
 test("the native text wins and the later strings fill the keys v1.150 lacks", () => {

@@ -12,15 +12,28 @@ art under Media_extracted/later/; the catalogue is absent when the later
 client was never imported, and the classic mall stands then.
 
 The layout files place the window's own controls (frames, backgrounds,
-search, main page, the character panel, its buttons, my info) and the
-inside of one goods card. They do not place the repeated children: the
-category rail entries, the sub-category tabs and the goods cards are
-created in code, and no v1.188 client binary is at hand to read it.
-INFERENCE for those three: each repeats inside its authored parent on
-its picture's own size, which is what the art fits (the rail's 116x32
-entries in the 124-wide left frame; 96x24 tabs and a 2x5 grid of 200x84
-cards in the middle background's textured area, RENEWAL_GOODS_AREA,
-which stops short of the art's scroll-bar track).
+search, main page, the character panel, its buttons, my info), the
+inside of one goods card and the insides of the rail's two entry kinds
+(ifnewitemmallshopmainslot.txt, ifnewitemmallshopsubslot.txt). They do
+not place the repeated children; the v1.696 client
+(D:\SRO_SOURCES\sro_client_1696, the same CIFNewItemMall) creates them
+in code:
+
+- The category rail is one vertical list (relayout 00B769B0: each entry
+  at the list's left, the next one at its bottom, no gap). A category is
+  a CIFNewItemMallShopMainSlot on mall_item_tab / mall_item_tab_on
+  (00B06220); opening it (00B0AC30) closes the open one, inserts its
+  sub-categories under it (00B75D00) and selects the first. Each sub is a
+  116x23 CIFNewItemMallShopSubSlot (00B0BA50), its 93x15 title 43
+  pixels in (00B0D1E0). The shipped window draws no picture behind a
+  sub, selected or not, and the selected one's title turns bold yellow (owner
+  capture of the v1.696 client, 2026-12-09); 00B0D1E0 names
+  mall_item_sub_button for the selected one, which that window never
+  shows.
+- INFERENCE for the goods cards: they repeat inside the middle
+  background on their picture's own size, a 2x5 grid of 200x84 cards in
+  its textured area, RENEWAL_GOODS_AREA, which stops short of the art's
+  scroll-bar track. No v1.696 function placing them was read.
 
 ===========================================================================
 */
@@ -58,28 +71,21 @@ const GOODS_PITCH_Y = 88;
 const GOODS_WIDTH = 200;
 const GOODS_HEIGHT = 84;
 
-// The category rail: 116x32 entries (mall_item_tab) under the main page
-// button, the main slot's 20x20 icon and 77x16 title inside each.
+// The category rail: one list under the main page button (00B769B0
+// stacks its entries flush). A category is a 116x32 main slot
+// (mall_item_tab), its 20x20 icon and 77x16 title inside; the open
+// category's sub-categories follow it as 116x23 sub slots (00B0BA50
+// creates them 0x74 by 0x17), each title a 93x15 box 43 pixels in
+// (00B0D1E0) at the layout file's 5 pixels down.
 const RAIL_LEFT = 19;
 const RAIL_TOP = 80;
-const RAIL_PITCH = 36;
 const RAIL_WIDTH = 116;
-const RAIL_HEIGHT = 32;
-
-// The sub-category tabs: 96x24 (mall_sub_tab), over the goods grid,
-// starting at its left edge.
-const SUB_LEFT = 141;
-const SUB_TOP = 78;
-const SUB_PITCH = 100;
-const SUB_WIDTH = 96;
-const SUB_HEIGHT = 24;
-export const RENEWAL_SUB_TABS_MAX = 4;
-// A category with more tabs than the row holds (v1.150's Expendables and
-// Pet have five, issue #4093) scrolls its row: three tabs and the page
-// arrows at the row's right end. INFERENCE: no v1.188 client binary is
-// at hand to show how the later mall scrolls its tabs; the arrows are
-// the window's own page arrows, so no new art is published.
-export const RENEWAL_SUB_TABS_SCROLLED = 3;
+const RAIL_MAIN_HEIGHT = 32;
+const RAIL_SUB_HEIGHT = 23;
+const RAIL_SUB_TITLE_LEFT = 43;
+const RAIL_SUB_TITLE_TOP = 5;
+const RAIL_SUB_TITLE_WIDTH = 93;
+const RAIL_SUB_TITLE_HEIGHT = 15;
 
 // The pager under the grid (mall_page_prev / mall_page_next, 36x12),
 // centred on the grid (141..543, centre 342) with an 86-pixel label
@@ -102,13 +108,6 @@ const GENDER_HEIGHT = 16;
 const EMPTY_BASKET_WIDTH = 64;
 // A pair key holding a male (bit 0) and a female (bit 1) package.
 const BOTH_SIDES = 3;
-// The scrolled row's arrows (the pager's 36x12 art): centred on the
-// 78..102 tab row, the next arrow ending one pixel inside the goods
-// area's right edge (543, the cards' margin), the previous one 4 pixels
-// before it; the three tabs end at 437.
-const SUB_ARROW_TOP = 84;
-const SUB_NEXT_LEFT = 507;
-const SUB_PREV_LEFT = 467;
 
 // The popup a goods card opens (GDR_RENEWAL_ITEM_MALL_POPUP_MENU, 126x143,
 // mall_sub_wnd04_ frame): three 104x32 buttons from 16 pixels in.
@@ -368,58 +367,58 @@ export function renewalGoodsRect( index: number ): UiRect {
 
 /*
 ================
-renewalRailRect
+RenewalRailRow
 
-The window-relative rect of category rail entry index.
+One entry of the category rail, window-relative: a category's main
+slot, or a sub slot of the open category (sub is its index in that
+category's tabs, -1 for a main slot).
 ================
 */
-export function renewalRailRect( index: number ): UiRect {
-	return [ RAIL_LEFT, RAIL_TOP + index * RAIL_PITCH, RAIL_WIDTH, RAIL_HEIGHT ];
+export interface RenewalRailRow {
+	readonly category: number;
+	readonly sub: number;
+	readonly rect: UiRect;
 }
 
 /*
 ================
-renewalSubTabRect
+renewalRailRows
 
-The window-relative rect of sub-category tab index.
+The rail as the list stacks it: every category's main slot, and under
+the open one (-1 none) its subs sub slots, each entry starting at the
+previous one's bottom (00B769B0).
 ================
 */
-export function renewalSubTabRect( index: number ): UiRect {
-	return [ SUB_LEFT + index * SUB_PITCH, SUB_TOP, SUB_WIDTH, SUB_HEIGHT ];
+export function renewalRailRows( categories: number, open: number, subs: number ): readonly RenewalRailRow[] {
+	const rows: RenewalRailRow[] = [];
+	let top = RAIL_TOP;
+	for ( let category = 0; category < categories; category++ ) {
+		rows.push( { category, sub: -1, rect: [ RAIL_LEFT, top, RAIL_WIDTH, RAIL_MAIN_HEIGHT ] } );
+		top += RAIL_MAIN_HEIGHT;
+		if ( category !== open ) continue;
+		for ( let sub = 0; sub < subs; sub++ ) {
+			rows.push( { category, sub, rect: [ RAIL_LEFT, top, RAIL_WIDTH, RAIL_SUB_HEIGHT ] } );
+			top += RAIL_SUB_HEIGHT;
+		}
+	}
+	return rows;
 }
 
 /*
 ================
-renewalSubTabWindow
+renewalRailSubTitle
 
-The tabs the row draws for a category of count tabs whose row starts at
-first: all of them when they fit (first is 0), else the scrolled row's
-three from first, clamped so the row never runs past the last tab.
+The title box of a sub slot at rect (00B0D1E0): 43 pixels in, at the
+layout file's 5 pixels down, 93x15.
 ================
 */
-export function renewalSubTabWindow( count: number, first: number ): {
-	readonly first: number;
-	readonly shown: number;
-	readonly scrolled: boolean;
-} {
-	if ( count <= RENEWAL_SUB_TABS_MAX ) return { first: 0, shown: count, scrolled: false };
-	const shown = RENEWAL_SUB_TABS_SCROLLED;
-	const start = Number.isInteger( first ) ? first : 0;
-	return { first: Math.max( 0, Math.min( count - shown, start ) ), shown, scrolled: true };
-}
-
-/*
-================
-renewalSubTabArrowRects
-
-The scrolled tab row's previous and next arrows, window-relative.
-================
-*/
-export function renewalSubTabArrowRects(): { readonly prev: UiRect; readonly next: UiRect; } {
-	return {
-		prev: [ SUB_PREV_LEFT, SUB_ARROW_TOP, PAGER_WIDTH, PAGER_HEIGHT ],
-		next: [ SUB_NEXT_LEFT, SUB_ARROW_TOP, PAGER_WIDTH, PAGER_HEIGHT ]
-	};
+export function renewalRailSubTitle( rect: UiRect ): UiRect {
+	return [
+		rect[0] + RAIL_SUB_TITLE_LEFT,
+		rect[1] + RAIL_SUB_TITLE_TOP,
+		RAIL_SUB_TITLE_WIDTH,
+		RAIL_SUB_TITLE_HEIGHT
+	];
 }
 
 /*

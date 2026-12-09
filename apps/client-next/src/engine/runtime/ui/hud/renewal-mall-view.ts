@@ -15,12 +15,12 @@ of the window. The purchase, points and question dialogs stay the
 shared ones the classic window opens.
 
 Every action id is one the classic window already dispatches
-(item-mall-category, item-mall-tab, item-mall-buy, item-mall-wear,
+(item-mall-tab, item-mall-buy, item-mall-wear,
 item-mall-reserve, item-mall-root:4/5, item-mall-buy-all, item-mall-page,
 item-mall-home, item-mall-search, item-mall-close, item-mall-silk-open,
 item-mall-silk-receive), plus the card popup's
-item-mall-popup:<index> and item-mall-popup-close, the scrolled tab
-row's item-mall-tab-scroll:<first> (issue #4093), the gender
+item-mall-popup:<index> and item-mall-popup-close, the rail's
+item-mall-rail:<category> (it opens and closes a category), the gender
 filter's item-mall-gender:<sex> (issue #4480), and the basket page's
 item-mall-basket-empty (issue #3916).
 
@@ -54,10 +54,8 @@ import {
 	renewalPopupButtonRect,
 	renewalPopupRect,
 	renewalRailIcon,
-	renewalRailRect,
-	renewalSubTabArrowRects,
-	renewalSubTabRect,
-	renewalSubTabWindow,
+	renewalRailRows,
+	renewalRailSubTitle,
 	type RenewalMallControl,
 	type RenewalMallData,
 	type RenewalMallSection
@@ -99,6 +97,8 @@ export type RenewalMallOp =
 		// Word-wrapped from the rect's top (a card's name); otherwise one
 		// line, aligned in the rect and cut with "..." when too long.
 		readonly wrap: boolean;
+		// The bold face (the selected rail sub-category's title).
+		readonly bold?: boolean;
 	}
 	| {
 		readonly kind: "button";
@@ -135,8 +135,9 @@ export interface RenewalMallBrowse {
 	readonly categories: MallCategoryList;
 	readonly category: number;
 	readonly tab: number;
-	// The first tab of the scrolled tab row (renewalSubTabWindow clamps it).
-	readonly tabFirst: number;
+	// Whether the rail shows the selected category open (its tabs
+	// listed under it).
+	readonly railOpen: boolean;
 	readonly tabs: readonly MallTab[];
 	readonly page: number;
 	readonly pageSize: number;
@@ -191,6 +192,9 @@ export interface RenewalMallInput {
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
 const GOLD: Color = [ 1, 0.86, 0.45, 1 ];
+// The selected rail sub-category's title, bold (255,255,0 and twice
+// the stroke in the owner's capture of the v1.696 window, 2026-12-09).
+const YELLOW: Color = [ 1, 1, 0, 1 ];
 const MUTED: Color = [ 0.62, 0.6, 0.55, 1 ];
 // The window title the outer frame carries: the classic window's own
 // (ginterface GDR_ITEM_MALL's Text, "Item Mall").
@@ -279,6 +283,73 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 		} );
 	}
 
+	/*
+	================
+	railMain
+
+	A category's main slot: mall_item_tab, mall_item_tab_on while it is
+	the open one (v1.696 00B06220), its 20x20 icon at (7,6) and its 77-wide
+	title at 32, centred (ifnewitemmallshopmainslot.txt hAlign 1) and white
+	open or not, as the owner's capture of that window shows.
+	================
+	*/
+	function railMain( index: number, rect: UiRect, on: boolean ) {
+		const category = browse.categories[index]!;
+		ops.push( {
+			kind: "button",
+			id: "item-mall-rail:" + index,
+			label: "",
+			rect,
+			texture: nativeImageState( RENEWAL_ART + "mall_item_tab.ddj", on ? "_on" : "_off" ),
+			disabled: false,
+			selected: on
+		} );
+		ops.push( {
+			kind: "image",
+			path: renewalRailIcon( category.icon ),
+			rect: [ rect[0] + 7, rect[1] + 6, 20, 20 ]
+		} );
+		label(
+			copy( "UIIT_STT_SILKMALL_" + category.text ),
+			[ rect[0] + 32, rect[1] + 8, 77, 16 ],
+			WHITE,
+			1
+		);
+	}
+
+	/*
+	================
+	railSub
+
+	A sub-category of the open category: a bare hit area, its title
+	left-aligned in renewalRailSubTitle's box, bold yellow while selected
+	(the v1.696 window draws no picture behind it).
+	================
+	*/
+	function railSub( index: number, rect: UiRect, on: boolean ) {
+		const caption = mallTabCaptionLater( browse.tabs[index]!.category, index ) ?? copy( browse.tabs[index]!.label );
+		ops.push( {
+			kind: "button",
+			id: "item-mall-tab:" + index,
+			label: caption,
+			rect,
+			texture: "",
+			disabled: false,
+			selected: on
+		} );
+		// A button op is pixels and a hit area; its caption is drawn here.
+		ops.push( {
+			kind: "text",
+			value: caption,
+			rect: renewalRailSubTitle( rect ),
+			color: on ? YELLOW : WHITE,
+			hAlign: 0,
+			vAlign: 1,
+			wrap: false,
+			bold: on
+		} );
+	}
+
 	// Chrome: the outer frame and the authored backgrounds, as the
 	// layout file orders them back to front (it lists the front first).
 	ops.push( {
@@ -308,32 +379,15 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 		authored( control( name ) );
 	}
 
-	// The main page button and the category rail under it.
+	// The main page button and the category rail under it: every
+	// category's main slot, the open one's sub-categories listed under
+	// it (v1.696 00B0AC30, 00B769B0).
 	button( control( "GDR_RENEWAL_ITEM_MALL_MAIN_BTN" ), "item-mall-home", false );
-	for ( let index = 0; index < browse.categories.length; index++ ) {
-		const category = browse.categories[index]!;
-		const rect = at( renewalRailRect( index ) );
-		const on = index === browse.category;
-		ops.push( {
-			kind: "button",
-			id: "item-mall-category:" + index,
-			label: "",
-			rect,
-			texture: nativeImageState( RENEWAL_ART + "mall_item_tab.ddj", on ? "_on" : "_off" ),
-			disabled: false,
-			selected: on
-		} );
-		// The main slot: the 20x20 icon at (7,6), the title at (32,10).
-		ops.push( {
-			kind: "image",
-			path: renewalRailIcon( category.icon ),
-			rect: [ rect[0] + 7, rect[1] + 6, 20, 20 ]
-		} );
-		label(
-			copy( "UIIT_STT_SILKMALL_" + category.text ),
-			[ rect[0] + 32, rect[1] + 8, rect[2] - 36, 16 ],
-			on ? GOLD : WHITE
-		);
+	const open = browse.railOpen && browse.search === "" ? browse.category : -1;
+	for ( const row of renewalRailRows( browse.categories.length, open, open >= 0 ? browse.tabs.length : 0 ) ) {
+		const rect = at( row.rect );
+		if ( row.sub < 0 ) railMain( row.category, rect, row.category === open );
+		else railSub( row.sub, rect, row.sub === browse.tab );
 	}
 
 	// The search row: the edit holds a draft over its background; the
@@ -356,51 +410,6 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	const find = control( "GDR_RENEWAL_ITEM_MALL_SEARCH_BTN" );
 	button( find, "item-mall-search-find", input.busy );
 	label( copy( find.text ), at( find.rect ), WHITE, 1 );
-
-	// The sub-category tabs of the open category. A category with more
-	// tabs than the row holds scrolls the row one tab per arrow.
-	if ( browse.category >= 0 && browse.search === "" ) {
-		const row = renewalSubTabWindow( browse.tabs.length, browse.tabFirst );
-		for ( let index = row.first; index < row.first + row.shown; index++ ) {
-			const on = index === browse.tab;
-			const caption = mallTabCaptionLater( browse.tabs[index]!.category, index ) ??
-				copy( browse.tabs[index]!.label );
-			const rect = at( renewalSubTabRect( index - row.first ) );
-			ops.push( {
-				kind: "button",
-				id: "item-mall-tab:" + index,
-				label: caption,
-				rect,
-				texture: nativeImageState( RENEWAL_ART + "mall_sub_tab.ddj", on ? "_on" : "_off" ),
-				disabled: false,
-				selected: on
-			} );
-			// A button op is pixels and a hit area; its caption is drawn
-			// here, as the rail's and the panel buttons' are.
-			label( caption, rect, on ? GOLD : WHITE, 1 );
-		}
-		if ( row.scrolled ) {
-			const arrows = renewalSubTabArrowRects();
-			ops.push( {
-				kind: "button",
-				id: "item-mall-tab-scroll:" + Math.max( 0, row.first - 1 ),
-				label: "",
-				rect: at( arrows.prev ),
-				texture: nativeImage( RENEWAL_ART + "mall_page_prev.ddj" ),
-				disabled: row.first === 0,
-				selected: false
-			} );
-			ops.push( {
-				kind: "button",
-				id: "item-mall-tab-scroll:" + Math.min( browse.tabs.length - row.shown, row.first + 1 ),
-				label: "",
-				rect: at( arrows.next ),
-				texture: nativeImage( RENEWAL_ART + "mall_page_next.ddj" ),
-				disabled: row.first + row.shown >= browse.tabs.length,
-				selected: false
-			} );
-		}
-	}
 
 	// The goods grid.
 	const slot = data.itemSlot;
