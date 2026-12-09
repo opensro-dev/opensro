@@ -10,13 +10,25 @@ event keeps what tools/perf/replay/input-replay.mjs feeds back as trusted
 CDP input, timed in ms after the recording's start on the epoch clock
 (performance.timeOrigin + event.timeStamp), the stream's clock.
 
+The orbit camera (yaw, pitch, distance) is sampled too, for the player,
+which holds its camera there (tools/perf/replay/camera-track.mjs): at
+the start, when the input owner reports a change (InputOwner
+observeCamera: a drag or the wheel), at most one per CAMERA_SAMPLE_MS,
+and when the recorder asks (once a second), which also keeps the last
+change of a gesture. No timer and no frame are taken.
+
 ===========================================================================
 */
+
+import type { CameraInput } from "@/engine/contracts/input";
 
 // Modifier bits, as the player reads them: alt 1, ctrl 2, meta 4, shift 8.
 const MOD_ALT = 1, MOD_CTRL = 2, MOD_META = 4, MOD_SHIFT = 8;
 const POINTER_EVENTS = [ "mousemove", "mousedown", "mouseup" ] as const;
 const KEY_EVENTS = [ "keydown", "keyup" ] as const;
+// Camera changes closer than this to the last sample are not kept: the
+// player checks its camera no more often (camera-track.mjs CHECK_MS).
+const CAMERA_SAMPLE_MS = 100;
 
 /*
 ================
@@ -42,6 +54,31 @@ export interface ReplayView {
 
 /*
 ================
+ReplayCamera
+================
+*/
+export interface ReplayCamera {
+	readonly t: number;
+	readonly yaw: number;
+	readonly pitch: number;
+	readonly distance: number;
+}
+
+/*
+================
+CameraPort
+
+The input owner's orbit camera: read now, and observe its changes
+(InputOwner camera, observeCamera).
+================
+*/
+export interface CameraPort {
+	read(): CameraInput;
+	observe( observer: (( view: CameraInput ) => void) | null ): void;
+}
+
+/*
+================
 mods
 ================
 */
@@ -55,11 +92,12 @@ function mods( event: MouseEvent | KeyboardEvent ): number {
 createInputCapture
 
 startedAt is the recording's time 0 (epoch ms); ignore is the replay's
-own control, whose Stop press is not the game's input.
+own control, whose Stop press is not the game's input; camera is the
+input owner's orbit camera.
 ================
 */
-export function createInputCapture( startedAt: number, ignore: Element ) {
-	const input: ReplayInput[] = [], views: ReplayView[] = [];
+export function createInputCapture( startedAt: number, ignore: Element, camera: CameraPort ) {
+	const input: ReplayInput[] = [], views: ReplayView[] = [], cameras: ReplayCamera[] = [];
 	const lifetime = new AbortController();
 	const options = { capture: true, passive: true, signal: lifetime.signal };
 	const at = ( event: Event ) => performance.timeOrigin + event.timeStamp - startedAt;
@@ -129,11 +167,28 @@ export function createInputCapture( startedAt: number, ignore: Element ) {
 		views.push( { t, width: innerWidth, height: innerHeight, dpr: devicePixelRatio } );
 	}
 
+	/*
+	================
+	sample
+
+	view at t; a change closer than CAMERA_SAMPLE_MS to the last sample
+	is not kept unless forced.
+	================
+	*/
+	function sample( t: number, view: CameraInput, forced: boolean ) {
+		const last = cameras.at( -1 );
+		if ( !forced && last && t - last.t < CAMERA_SAMPLE_MS ) return;
+		cameras.push( { t, yaw: view.yaw, pitch: view.pitch, distance: view.distance } );
+	}
+	const now = () => performance.timeOrigin + performance.now() - startedAt;
+
 	for ( const type of POINTER_EVENTS ) addEventListener( type, pointer, options );
 	for ( const type of KEY_EVENTS ) addEventListener( type, key, options );
 	addEventListener( "wheel", wheel, options );
 	addEventListener( "resize", event => view( at( event ) ), options );
+	camera.observe( change => sample( now(), change, false ) );
 	view( 0 );
+	sample( 0, camera.read(), true );
 
 	return {
 		/*
@@ -145,7 +200,19 @@ export function createInputCapture( startedAt: number, ignore: Element ) {
 		*/
 		stop() {
 			lifetime.abort();
-			return { input, views };
+			camera.observe( null );
+			return { input, views, cameras };
+		},
+		/*
+		================
+		checkpoint
+
+		A camera sample now (the recorder's once-a-second progress), so the
+		player has a mark to hold the camera to while nothing moves it.
+		================
+		*/
+		checkpoint() {
+			sample( now(), camera.read(), true );
 		}
 	};
 }

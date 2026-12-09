@@ -630,6 +630,8 @@ export interface RuntimeControl extends Disposable {
 	characterCullCensus(): CharacterStatistics;
 	/** Read-only orbit camera the input owner holds (yaw/pitch/distance). */
 	camera(): import("./input").CameraInput;
+	/** Port-only, custom (#6049): the replay player holds its recorded camera (InputOwner.placeCamera). */
+	placeCamera( view: import("./input").CameraInput ): void;
 	/** Copied last prepared world view; null before preparation or after failure/disposal. */
 	worldView(): WorldViewSnapshot | null;
 	takeNative(): import("./world").WorldEvent[];

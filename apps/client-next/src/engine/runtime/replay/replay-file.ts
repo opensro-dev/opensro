@@ -12,15 +12,18 @@ The file holds no token: the snapshot's WELCOME is the player's own.
 { version: 3, origin, userAgent, character, startedAt, stoppedAt, limit,
   frames, snapshot: base64, stream: [base64 per buffer],
   http: [the references file as { url, method, status, contentType, body }],
-  input, views }
+  input, views, cameras, census }
 
 Times are epoch ms for startedAt and stoppedAt, ms after startedAt for
-the stream (contracts/replay.ts), the input and the views.
+the stream (contracts/replay.ts), the input, the views and the cameras.
+census is the world the client showed at Stop, every entity as
+[gid, kind] in gid order: the player takes the same census at the clip's
+end and names each entity one side has and the other lacks.
 
 ===========================================================================
 */
 import type { ReplayTake } from "@/engine/contracts/replay";
-import type { ReplayInput, ReplayView } from "./input-capture";
+import type { ReplayCamera, ReplayInput, ReplayView } from "./input-capture";
 
 const REPLAY_VERSION = 3;
 const HTTP_OK = 200;
@@ -37,6 +40,8 @@ ReplayCapture
 export interface ReplayCapture {
 	readonly input: readonly ReplayInput[];
 	readonly views: readonly ReplayView[];
+	readonly cameras: readonly ReplayCamera[];
+	readonly census: readonly (readonly [number, string])[];
 }
 
 /*
@@ -100,7 +105,9 @@ export async function replayFile( take: ReplayTake, capture: ReplayCapture ): Pr
 		snapshot: base64( take.snapshot ),
 		http: await referenceEntry( take.reference ),
 		input: capture.input,
-		views: capture.views
+		views: capture.views,
+		cameras: capture.cameras,
+		census: capture.census
 	};
 	// The head's JSON without its closing brace, then the stream's buffers.
 	const parts: BlobPart[] = [ JSON.stringify( head ).slice( 0, -1 ), ',"stream":[' ];

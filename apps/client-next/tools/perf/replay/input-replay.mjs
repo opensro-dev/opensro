@@ -94,14 +94,19 @@ function cdpInput( event ) {
 ================
 playInput
 
-Dispatches each recorded event at t0 plus its offset; answers how late
-the latest one ran.
+Dispatches each recorded event at t0 plus its offset, and hands each
+camera sample (camera-track.mjs) to track; answers how late the latest
+input ran.
 ================
 */
-export async function playInput( cdp, input, t0 ) {
+export async function playInput( cdp, timeline, t0, track ) {
 	let late = 0;
-	for ( const event of input ) {
+	for ( const event of timeline ) {
 		await waitUntil( t0 + event.at );
+		if ( event.type === "camera" ) {
+			await track.check( event );
+			continue;
+		}
 		late = Math.max( late, epochNow() - t0 - event.at );
 		const [method, params] = cdpInput( event );
 		await cdp.send( method, params );

@@ -176,7 +176,11 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	const framePacing = createFramePacing();
 	// Port-only, custom (#6049): the developer replay recorder, inert until
 	// its Experimental row is on; the host hands it the worker's events.
-	const replay = own( createReplayRecorder( { session: command => simulation.session( command ) } ) );
+	const replay = own( createReplayRecorder( {
+		session: command => simulation.session( command ),
+		camera: { read: () => input.camera(), observe: observer => input.observeCamera( observer ) },
+		entities: () => presentation.entities()
+	} ) );
 	const simulation = own( createSimulationHost( event => replay.receive( event ) ) );
 	// Port-only, not native (#1440; owner 2026-11-21: the default, no
 	// row): the local player's ground-click walk stepped on the main thread.
@@ -771,6 +775,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		setRenderMode: ( mode: number, enabled: boolean ) => renderer.setWorldRenderMode( mode, enabled ),
 		characterCullCensus: () => renderer.characterStats( true, true ),
 		camera: () => input.camera(),
+		placeCamera: view => input.placeCamera( view ),
 		worldView: () => renderer.worldView(),
 		takeNative: () => presentation.takeNative()
 	};

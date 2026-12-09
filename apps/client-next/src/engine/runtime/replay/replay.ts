@@ -15,7 +15,9 @@ tools/perf/replay/player.mjs to play, headless or headed.
 
 Every step is event-driven: the worker's replay events arrive through the
 simulation host as they land (one a second while recording), so the
-recorder runs no timer and takes no frame.
+recorder runs no timer and takes no frame. Each progress event also
+marks the camera, and Stop takes the census of the shown world, which
+the player compares at the clip's end.
 
 ===========================================================================
 */
@@ -23,7 +25,7 @@ import type { ReplayEvent, ReplayTake } from "@/engine/contracts/replay";
 import { REPLAY_MAX_MS } from "@/engine/contracts/replay";
 import type { SessionCommand } from "@/engine/contracts/session";
 import { createRecordControl, type RecordControl, type RecordPhase } from "@/engine/foundation/ui/record-control";
-import { createInputCapture } from "./input-capture";
+import { type CameraPort, createInputCapture } from "./input-capture";
 import { replayFile, replayFileName } from "./replay-file";
 
 const MS_PER_SECOND = 1000;
@@ -51,6 +53,21 @@ ReplayPorts
 */
 export interface ReplayPorts {
 	session( command: SessionCommand ): void;
+	readonly camera: CameraPort;
+	entities(): readonly { readonly gid: number; readonly kind: string; }[];
+}
+
+/*
+================
+censusOf
+
+The shown world as [gid, kind], in gid order.
+================
+*/
+function censusOf( ports: ReplayPorts ): [number, string][] {
+	return ports.entities().map( entity => [ entity.gid, entity.kind ] as [number, string] ).sort( ( a, b ) =>
+		a[0] - b[0]
+	);
 }
 
 /*
@@ -118,7 +135,7 @@ export function createReplayRecorder( ports: ReplayPorts ) {
 	================
 	*/
 	async function save( take: ReplayTake ) {
-		const captured = capture?.stop() ?? { input: [], views: [] };
+		const captured = { ...capture?.stop() ?? { input: [], views: [], cameras: [] }, census: censusOf( ports ) };
 		capture = null;
 		control?.show( "finishing", 0, MAX_SECONDS );
 		try {
@@ -159,8 +176,9 @@ export function createReplayRecorder( ports: ReplayPorts ) {
 			active = event.kind === "started" || event.kind === "progress";
 			if ( event.kind === "stopped" ) return void save( event.take );
 			if ( event.kind === "failed" ) return control?.message( event.reason );
+			capture?.checkpoint();
 			if ( event.kind === "progress" ) return control?.show( "recording", event.seconds, MAX_SECONDS );
-			capture = control ? createInputCapture( event.at, control.element ) : null;
+			capture = control ? createInputCapture( event.at, control.element, ports.camera ) : null;
 			control?.show( "recording", 0, MAX_SECONDS );
 		},
 		/*

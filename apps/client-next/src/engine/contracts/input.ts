@@ -61,6 +61,14 @@ export interface InputOwner {
 	zoomRail( value: boolean ): void;
 	sight( value: import("@/engine/foundation/rendering/camera-options").SightMode ): void;
 	camera( playerYaw?: number ): CameraInput;
+	// Port-only, custom (the developer replay, #6049): puts the orbit camera
+	// where a recording had it (pitch inside the drag's limit). A replay's
+	// player holds its camera with it; nothing in the game calls it.
+	placeCamera( view: CameraInput ): void;
+	// Port-only, custom (#6049): observer hears each camera change the input
+	// makes (a drag, the wheel), as it is made; null stops it. The replay
+	// recorder samples the camera with it while it records.
+	observeCamera( observer: (( view: CameraInput ) => void) | null ): void;
 	accept( event: RawInput ): void;
 	drain(): InputBatch | null;
 	error(): string | null;
