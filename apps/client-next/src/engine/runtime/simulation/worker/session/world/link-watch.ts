@@ -18,6 +18,9 @@ arriving since it left (#1418): the link stalled, not the request.
 
 ===========================================================================
 */
+// The admission window: a world entry's stall deadline between progress
+// (a transport grant, a bound world's native synchronization).
+export const ADMISSION_TIMEOUT_MS = 10000;
 // Progress may slide a deadline this many windows past its arm, no further:
 // eighteen admission windows is three minutes (nine for references), long
 // enough never to cut a healthy slow entry, finite enough that a wedged
