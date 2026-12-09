@@ -273,11 +273,7 @@ import {
 } from "@/engine/foundation/ui/quickslot-cooldown";
 import { extendedQuickslotOptions, type ExtendedQuickslotOptions } from "@/engine/foundation/ui/extended-quickslot";
 import { skillPressFeedbackActive } from "@/engine/foundation/ui/skill-press-feedback";
-import {
-	masteryTrainingReason,
-	skillMetadataById,
-	skillTrainingReason
-} from "@/engine/foundation/gameplay/skill-catalog";
+import { masteryTrainingReason, skillMetadataById } from "@/engine/foundation/gameplay/skill-catalog";
 import {
 	ALCHEMY_BOX_TABS,
 	alchemyBoxSelection,
@@ -694,6 +690,7 @@ import {
 	REVERSE_RETURN_LAST_RECALL
 } from "@/engine/foundation/gameplay/count-job";
 import { partyChatCommand, partyChatOrder } from "@/engine/foundation/gameplay/party-chat-command";
+import { tradeChatCommand, tradeChatOrder } from "@/engine/foundation/gameplay/trade-chat-command";
 import { cosChatCommand, cosChatStance, type CosChatCommand } from "@/engine/foundation/gameplay/cos-chat-command";
 import {
 	AVATAR_MAGIC_OPTION_FUNCTION,
@@ -821,6 +818,8 @@ import {
 	masteryPractice,
 	PRACTICE_MASTERY,
 	PRACTICE_SKILL,
+	practiceReason,
+	practiceRefusalNotice,
 	type PracticeRequest
 } from "@/engine/foundation/ui/practice-box";
 import { masteryTooltip } from "@/engine/foundation/ui/mastery-tooltip";
@@ -886,7 +885,7 @@ import {
 	bindingName,
 	type InputOptions
 } from "@/engine/foundation/ui/input-options";
-import { sightMode, type SightMode } from "@/engine/foundation/rendering/camera-options";
+import { sightLineKey, sightMode, type SightMode } from "@/engine/foundation/rendering/camera-options";
 import {
 	GRAPHIC_OPTION_CHARACTERS,
 	GRAPHIC_OPTION_GROUND,
@@ -3932,6 +3931,19 @@ export function createUi( ports: UiPorts ) {
 	}
 	/*
 	================
+	announceSight
+
+	680840: the line for the view just set, to chat and the top banner.
+	================
+	*/
+	function announceSight( mode: SightMode ) {
+		sendGameplay( {
+			kind: "local-notice",
+			notice: { key: sightLineKey( mode ), value: 0, nativeType: 0, banner: true }
+		} );
+	}
+	/*
+	================
 	sendGameplay
 	================
 	*/
@@ -4973,6 +4985,9 @@ export function createUi( ports: UiPorts ) {
 		const cosLine = id === "chat-send" ?
 			cosChatCommand( chatText.slice( chatTabPrefix( chatTab ).length ), hudCopy ) :
 			null;
+		const tradeLine = id === "chat-send" ?
+			tradeChatCommand( chatText.slice( chatTabPrefix( chatTab ).length ), hudCopy ) :
+			null;
 		if ( id.startsWith( "gm-helper-row:" ) ) {
 			gmHelper.select( Number( id.slice( "gm-helper-row:".length ) ) );
 			// The row button took DOM focus; Enter must reach the prompt again
@@ -5994,6 +6009,7 @@ export function createUi( ports: UiPorts ) {
 					sightDraft = 0;
 					sight = 0;
 					saveSight( 0 );
+					announceSight( 0 );
 				}
 				videoCombo = VIDEO_COMBO_CLOSED;
 			} else if ( optionTab === 1 ) updateAudioDraft( defaultAudioOptions() );
@@ -6001,6 +6017,7 @@ export function createUi( ports: UiPorts ) {
 				sightDraft = 0;
 				sight = 0;
 				saveSight( 0 );
+				announceSight( 0 );
 			} else if ( optionTab === 3 ) {
 				bindingDraft = defaultInputOptions();
 				bindingSelected = -1;
@@ -6021,6 +6038,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			bindings = inputOptions( bindingDraft );
 			saveBindings( bindings );
+			if ( sightDraft !== sight ) announceSight( sightDraft );
 			sight = sightDraft;
 			saveSight( sight );
 			audioSaved = { ...audioDraft };
@@ -6780,17 +6798,14 @@ export function createUi( ports: UiPorts ) {
 		else if ( id === "skill-confirm-ok" && practice ) {
 			// 5DE690 re-checks the request before it sends either level-up.
 			const game = view.gameplay, costs = hud.data()?.masteryCosts;
-			if ( practice.mode === PRACTICE_MASTERY ) {
-				if (
-					game?.progression && costs && !game.trainingPending &&
-					!masteryTrainingReason( practice.id, game.progression, costs )
-				) sendGameplay( { kind: "mastery-train", id: practice.id } );
-			} else {
-				const row = game ? skillMetadataById( game, practice.id ) : undefined;
-				if (
-					row && game?.progression && !game.trainingPending &&
-					!skillTrainingReason( row, game.skills ?? [], game.skillCatalog ?? [], game.progression )
-				) sendGameplay( { kind: "skill-train", id: practice.id } );
+			const reason = practiceReason( practice, game, costs );
+			const refusal = practiceRefusalNotice( reason );
+			if ( refusal ) sendGameplay( { kind: "local-notice", notice: refusal } );
+			else if ( !reason ) {
+				sendGameplay( {
+					kind: practice.mode === PRACTICE_MASTERY ? "mastery-train" : "skill-train",
+					id: practice.id
+				} );
 			}
 			practice = null;
 		} else if ( id === "quest-details-close" ) questDetails = false;
@@ -7083,6 +7098,16 @@ export function createUi( ports: UiPorts ) {
 		} else if ( partyLine ) {
 			// 6AD990: the party commands act on the party; they are never sent as chat.
 			const order = partyChatOrder( partyLine, view.gameplay?.social, partyOptions );
+			if ( order ) sendGameplay( order );
+			chatText = chatTabPrefix( chatTab );
+			selection = [ chatText.length, chatText.length ];
+			focus = null;
+			focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
+			dirty = true;
+			return;
+		} else if ( tradeLine ) {
+			// 6AD990: /Exchange, /Stall, /Acquire and /Fight are never sent as chat.
+			const order = tradeChatOrder( tradeLine );
 			if ( order ) sendGameplay( order );
 			chatText = chatTabPrefix( chatTab );
 			selection = [ chatText.length, chatText.length ];
@@ -12241,6 +12266,7 @@ export function createUi( ports: UiPorts ) {
 					if ( binding < 0 && event.code === "F9" ) {
 						sight = sightMode( (sight + 1) % 3 );
 						saveSight( sight );
+						announceSight( sight );
 						dirty = true;
 						return;
 					}

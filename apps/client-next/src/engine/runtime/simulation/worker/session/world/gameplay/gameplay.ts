@@ -20,7 +20,7 @@ import { EVENT_EXCHANGE_FUNCTION } from "@/engine/foundation/ui/npc-talk";
 import { guildBanRefused, guildSoldierRefusal } from "@/engine/foundation/gameplay/guild-manager";
 import { advanceGuildWarClock } from "@/engine/foundation/gameplay/guild-war";
 import { isNameColorGuard } from "@/engine/foundation/gameplay/name-color";
-import { exchangeOpenWarning } from "@/engine/foundation/gameplay/exchange";
+import { exchangeAskingNotice, exchangeOpenWarning } from "@/engine/foundation/gameplay/exchange";
 import type { Pose } from "@/engine/contracts/gameplay";
 import {
 	normalizeRegionXZ,
@@ -2814,6 +2814,29 @@ truly lost one. A well-formed receipt the owner refuses - unsolicited,
 wrong world - still throws, as every other packet failure does.
 ================
 	*/
+	/*
+	================
+	exchangeAsk
+
+	6FE8F0: ask a player in view to trade, from the action menu (695420
+	case 1006, the selected player) or "/Exchange name" (6ADBEA). Refused
+	before it is built while the alchemy box shows (6FE914); otherwise the
+	"Applying for a trade to [name]" line (6FE9F1), then 0x7237.
+	================
+	*/
+	function exchangeAsk( gid: number ): WireFrame | null {
+		const target = readEntity( gid );
+		if ( !localGid || !target || target.kind !== "player" || target.gid === localGid ) return null;
+		if ( inventory.alchemyVisible() ) {
+			const notice = constantNativeNotice( STALL_ALCHEMY_CATEGORY, TRADE_ALCHEMY_CODE );
+			if ( notice ) api.notice( notice );
+			return null;
+		}
+		const frame = inventory.exchangeCommand( { kind: "exchange-request", gid: target.gid } );
+		api.notice( exchangeAskingNotice( target.name ?? "" ) );
+		return frame;
+	}
+
 	function receiveMovementReceipt( frame: WireFrame, now: number, gid: number ): boolean {
 		try {
 			movement.receive( frame.payload, now, gid );
@@ -5126,6 +5149,7 @@ state here before a command can claim a native wire conversation.
 			}
 			if ( command.kind.startsWith( "exchange-" ) ) {
 				if ( !localGid ) throw Error( "Local player is not initialized" );
+				if ( command.kind === "exchange-request" ) return exchangeAsk( command.gid );
 				const frame = inventory.exchangeCommand(
 					command as import("@/engine/foundation/gameplay/exchange").ExchangeCommand
 				);
@@ -5136,18 +5160,7 @@ state here before a command can claim a native wire conversation.
 			}
 			if ( command.kind === "action-command" ) {
 				// 695420 case 1006: the selected player is asked to trade (0x7237).
-				if ( command.id === ACTION_EXCHANGE ) {
-					const target = readEntity( targeting.state().target ?? 0 );
-					if ( !localGid || !target || target.kind !== "player" || target.gid === localGid ) return null;
-					// 6FE914: the request is refused before it is built while
-					// the alchemy box shows.
-					if ( inventory.alchemyVisible() ) {
-						const notice = constantNativeNotice( STALL_ALCHEMY_CATEGORY, TRADE_ALCHEMY_CODE );
-						if ( notice ) api.notice( notice );
-						return null;
-					}
-					return inventory.exchangeCommand( { kind: "exchange-request", gid: target.gid } );
-				}
+				if ( command.id === ACTION_EXCHANGE ) return exchangeAsk( targeting.state().target ?? 0 );
 				if ( command.id === ACTION_FORTRESS_RETURN ) {
 					const request = fortressReturnRequest( fortress, social.guild?.name, fortressPortalUntilMs - now );
 					if ( "frame" in request ) return sendFrame( request.frame );

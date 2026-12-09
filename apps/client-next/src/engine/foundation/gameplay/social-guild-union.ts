@@ -14,6 +14,7 @@ on the arms are the handlers the printers follow. The member delta
 
 ===========================================================================
 */
+import { guildGrantResultNotice } from "./guild-names";
 import { MASTER_RELEASE_VOTE } from "./guild-manager";
 import { guildWarProposalReply } from "./guild-war";
 import { readGuildMemberDelta } from "./guild-member-delta";
@@ -823,6 +824,8 @@ export function socialGuildUnionPacket( lane: SocialGuildLane ): SocialState | n
 					}
 				};
 			}
+			const notice = guildGrantResultNotice( next.guild?.members.find( m => m.id === id )?.name, value.grant );
+			if ( notice ) next = { ...next, notice };
 		} else if ( op === 0xb65f ) {
 			u32();
 			const id = u32();
