@@ -69,7 +69,6 @@ import { cosQuickDestination, cosTransferRequest, planCosTransfer } from "@/engi
 import {
 	storageMoveRequest,
 	storageMoveResult,
-	STORAGE_GOLD_DEPOSIT,
 	STORAGE_MOVE_ROOM,
 	STORAGE_MOVE_DEPOSIT,
 	STORAGE_MOVE_WITHDRAW,
@@ -1754,11 +1753,10 @@ frame is not that echo (a rejection takes the generic receive path).
 				pending.movementType === STORAGE_MOVE_DEPOSIT || pending.movementType === STORAGE_MOVE_WITHDRAW ?
 				p.length === 4 && p[2] === pending.source && p[3] === pending.destination :
 				p.length === 6 && v.getUint32( 2, true ) === pending.amount ||
-				// A deposit past the u32 range is echoed wide, in its own
-				// width ([1][type][u64], storage-room.ts): the same amount
-				// in eight bytes, not a different move.
-				p.length === 10 && pending.movementType === STORAGE_GOLD_DEPOSIT &&
-					v.getBigUint64( 2, true ) === BigInt( pending.amount ?? 0 );
+				// A deposit or withdrawal past the u32 range is echoed wide,
+				// in its own width ([1][type][u64], storage-room.ts): the
+				// same amount in eight bytes, not a different move (#6112).
+				p.length === 10 && v.getBigUint64( 2, true ) === BigInt( pending.amount ?? 0 );
 			if ( !echo ) throw Error( "Unmatched storage move result" );
 			const move: StorageMove = {
 				type: pending.movementType!,

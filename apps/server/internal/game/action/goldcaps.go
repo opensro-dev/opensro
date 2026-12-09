@@ -13,7 +13,7 @@ and gold-move wire are unchanged.
 
 A deposit above 4,294,967,295 does not fit the native u32 gold move, so
 it travels in the port's wide form (item/wire WideGoldMove), as the
-raised stall price does.
+raised stall price does; a withdrawal takes it back the same way (#6112).
 
 SRO_WIDE_TRADE_GOLD (owner, 2026-11-26, #4264) lets the exchange window's
 gold travel in the same wide form, so one trade can carry more than

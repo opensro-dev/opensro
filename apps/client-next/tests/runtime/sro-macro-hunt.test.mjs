@@ -367,6 +367,9 @@ test("Dimension pillar skip matches 68c3d0 CodeNames; English name is fallback o
 	);
 	assert.equal( isMacroHuntNeverTarget( "Flower", "STRUCTURE_SUMMON_FLOWER_01" ), true );
 	assert.equal( isMacroHuntNeverTarget( "Tiger", "MOB_TIGER" ), false );
+	// Port-only: a player's Pandora's Box is opened by hand, not hunted (#6115).
+	assert.equal( isMacroHuntNeverTarget( "Pandora's Box", "MOB_EVENT_PANDORA" ), true );
+	assert.equal( isMacroHuntNeverTarget( "Strong Event Monster", "MOB_EVE_STRONG_01" ), false );
 	assert.equal( HUNT_BYTE_PILLAR, 10, "00686720 reads 017b3810" );
 	assert.equal( HUNT_BYTE_SPIRIT, 11, "006872d0 reads 017b3811" );
 });

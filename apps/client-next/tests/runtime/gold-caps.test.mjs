@@ -436,8 +436,27 @@ test("a warehouse deposit above the u32 range travels wide; every other gold mov
 	}, true );
 	assert.equal( guild.payload.length, 9 );
 	assert.equal( guild.payload[0], 0x20 );
-	// A withdraw has no wide form: the server never reads one.
-	assert.throws( () => move( storage.STORAGE_GOLD_WITHDRAW, 10000000000 ), /Invalid storage gold/ );
+	// A withdrawal takes a raised deposit back in the same wide form (#6112).
+	const back = move( storage.STORAGE_GOLD_WITHDRAW, 10000000000 );
+	assert.equal( back.payload.length, 9 );
+	assert.equal( back.payload[0], storage.STORAGE_GOLD_WITHDRAW );
+	assert.equal( new DataView( back.payload.buffer ).getBigUint64( 1, true ), 10000000000n );
+	const guildBack = storage.storageMoveRequest( 17, {
+		type: storage.STORAGE_GOLD_WITHDRAW,
+		source: 0,
+		destination: 0,
+		quantity: 0,
+		gold: 10000000000
+	}, true );
+	assert.equal( guildBack.payload.length, 9 );
+	assert.equal( guildBack.payload[0], 0x21 );
+	assert.equal( move( storage.STORAGE_GOLD_WITHDRAW, 4294967295 ).payload.length, 5 );
+});
+
+test("the withdraw cap is the native u32 unless the shard publishes a wider deposit cap", () => {
+	assert.equal( storage.storageGoldWithdrawLimit(), 4294967295n );
+	assert.equal( storage.storageGoldWithdrawLimit( 100000000 ), 4294967295n );
+	assert.equal( storage.storageGoldWithdrawLimit( 10000000000 ), 10000000000n );
 });
 
 test("a wide deposit's echo settles the room instead of ending the session", () => {
@@ -491,13 +510,29 @@ test("a wide deposit's echo settles the room instead of ending the session", () 
 	const after = defined( game.take(), "snapshot" );
 	assert.equal( after.storage?.gold, "6000000000" );
 	assert.equal( after.progression?.gold, "6000000000" );
+	// The same amount comes back in one wide withdrawal, echoed wide (#6112).
+	game.command(
+		{ kind: "storage-move", move: { type: 0x0b, source: 0, destination: 0, quantity: 0, gold: 6000000000 } },
+		9,
+		undefined
+	);
+	const withdraw = defined( sent.pop(), "withdraw request" );
+	assert.equal( withdraw.payload.length, 9 );
+	game.receive( frame( 0xb06d, [ 1, 0x0b, ...u64( 6000000000 ) ] ), 10 );
+	game.receive( frame( 0x30b3, [ 1, ...u64( 12000000000 ), 0 ] ), 11 );
+	const back = defined( game.take(), "snapshot after the withdrawal" );
+	assert.equal( back.storage?.gold, "0" );
+	assert.equal( back.progression?.gold, "12000000000" );
 });
 
-test("the withdraw draft clamps to one move's u32, so confirming always sends", () => {
+test("the withdraw draft clamps to one move's width, so confirming always sends", () => {
 	for (
-		const [room, draft, gold] of /** @type {[string, string, number][]} */ ([
-			[ "6000000000", "4294967295", 4294967295 ],
-			[ "3000000000", "3000000000", 3000000000 ]
+		const [room, draft, gold, published] of /** @type {[string, string, number, number | undefined][]} */ ([
+			[ "6000000000", "4294967295", 4294967295, undefined ],
+			[ "3000000000", "3000000000", 3000000000, undefined ],
+			// A shard with a wider deposit cap takes the room back in one move (#6112).
+			[ "6000000000", "6000000000", 6000000000, 10000000000 ],
+			[ "12000000000", "10000000000", 10000000000, 10000000000 ]
 		])
 	) {
 		const sent = [],
@@ -511,7 +546,8 @@ test("the withdraw draft clamps to one move's u32, so confirming always sends", 
 				...f.state.gameplay,
 				inventoryPending: false,
 				progression: { gold: "0", masteries: [] },
-				storage: { npc: 7, phase: "open", capacity: 150, gold: room, items: [] }
+				storage: { npc: 7, phase: "open", capacity: 150, gold: room, items: [] },
+				...(published !== undefined ? { storageGoldDepositLimit: published } : {})
 			};
 			const state = { ...f.state, gameplay: game };
 			let now = 0, scene;
