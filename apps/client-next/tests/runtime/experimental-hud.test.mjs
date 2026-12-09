@@ -235,8 +235,11 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// Retail typos are fixed in the reviewed English table
 	// (englishCorrections.json), not by a row.
 	// 80: the optional Auto Hunt center and DoT rows joined Combat.
-	assert.equal( keys.length, 80 );
+	// 81: Warlock DoT icons (#6071) joined Game → Combat.
+	assert.equal( keys.length, 81 );
 	assert.deepEqual( [ ...keys ].sort(), Object.keys( OFF ).sort() );
+	const combat = EXPERIMENTAL_TABS[2].sections.find( section => section.title === "Combat" );
+	assert.equal( combat?.rows.find( row => row.key === "warlockDotIcons" )?.origin, "custom" );
 	const kinds = EXPERIMENTAL_TABS.flatMap( experimentalRows ).filter( row => row.parent );
 	assert.deepEqual(
 		kinds.map( row => [ row.key, row.parent ] ),
