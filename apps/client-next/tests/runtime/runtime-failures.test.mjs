@@ -77,7 +77,7 @@ test("a hidden tab runs frames from worker deliveries; a visible one waits for i
 		const owners = frameOwners( "characters", closed, reports, sounds );
 		// The frame clock and the deliveries are the test's own. The runtime
 		// reads performance.now() for every pace and starvation decision
-		// (runtime.ts hiddenFrame), so holding `now` holds them all; a
+		// (runtime-frame.ts hiddenFrame), so holding `now` holds them all; a
 		// delivery settles only when the test settles it. No wall time: a
 		// loaded machine used to stretch this test's real 150 ms wait past
 		// the 250 ms starvation line and run the visible branch's frame

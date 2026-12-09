@@ -9,7 +9,7 @@ world projection (runtime/presentation), the shared presentation RNG, the
 real CPU side of the characters renderer, and an asset owner that serves
 the shared published tree (or a scene's own sources, options.source).
 Each step( index ) applies the session frame's world batch and calls the
-presentation in runtime.ts's frame order, then returns everything the
+presentation in runtime-frame.ts's frame order, then returns everything the
 presentation handed to the rest of the client that frame, encoded at
 call time.
 

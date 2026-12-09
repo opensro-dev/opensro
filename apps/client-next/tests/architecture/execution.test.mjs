@@ -11,7 +11,8 @@ import { serializeExecutionMap } from "../../tools/execution/map.mjs";
 import { defined } from "../helpers/defined.mjs";
 let applicationGraph;
 const realGraph = () => applicationGraph ??= executionFlow();
-const runtime = "src/engine/runtime/runtime.ts";
+// The file the execution gate walks the frame from (verify-execution.mjs FRAME_FILE).
+const frameFile = "src/engine/runtime/runtime-frame.ts";
 // Source mutations exercise the analyzer on a closed, minimal project. Keep
 // application-wide grants and call resolution covered by realGraph below.
 function fixture( edit, check, application = false ) {
@@ -23,7 +24,14 @@ function fixture( edit, check, application = false ) {
 	};
 	try {
 		if ( application ) {
-			for ( const name of [ "src/engine/ownership.json", runtime, "execution-contract.json" ] ) {
+			for (
+				const name of [
+					"src/engine/ownership.json",
+					"src/engine/runtime/runtime.ts",
+					frameFile,
+					"execution-contract.json"
+				]
+			) {
 				write( name, fs.readFileSync( path.join( root, name ) ) );
 			}
 		} else {
@@ -43,10 +51,10 @@ function fixture( edit, check, application = false ) {
 			write( "src/globals.d.ts", "declare function fetch(url: string): void;" );
 			write(
 				"src/engine/ownership.json",
-				JSON.stringify( { bootstrap: runtime, workers: {}, modules: {}, internals: {} } )
+				JSON.stringify( { bootstrap: frameFile, workers: {}, modules: {}, internals: {} } )
 			);
 			write(
-				runtime,
+				frameFile,
 				`import {createRenderer} from './renderer/renderer';
 import {createInput} from './input/input';
 const renderer = createRenderer(), input = createInput();
@@ -73,25 +81,25 @@ export function frame() {
 						"createInput",
 						"drain"
 					] ].map( ( [file, ...functions] ) => ({
-						consumer: runtime,
+						consumer: frameFile,
 						provider: `src/engine/runtime/${file}.ts`,
 						functions
 					}) ),
 					boundaries: [],
 					sequences: [ {
-						file: runtime,
+						file: frameFile,
 						function: "frame",
 						calls: [
-							"src/engine/runtime/runtime.ts#poll",
+							"src/engine/runtime/runtime-frame.ts#poll",
 							"src/engine/runtime/input/input.ts#drain",
 							"src/engine/runtime/renderer/renderer.ts#frame"
 						]
 					} ],
 					frameBarriers: [ {
-						file: runtime,
+						file: frameFile,
 						function: "frame",
 						sourceSha256: createHash( "sha256" )
-							.update( barrierSource( fs.readFileSync( path.join( dir, runtime ), "utf8" ), "frame" ) )
+							.update( barrierSource( fs.readFileSync( path.join( dir, frameFile ), "utf8" ), "frame" ) )
 							.digest( "hex" ),
 						reason: "Fixture seal",
 						evidence: "proof.json",
@@ -126,9 +134,9 @@ test("current application execution contract passes", () =>
 
 test("camera sequence binds both the call site and resolved owner despite conservative step unions", () => {
 	const graph = realGraph(), defs = new Map( graph.functions.map( f => [ f.id, f ] ) );
-	const pump = graph.calls.find( c => c.file === runtime && c.expression === "world.pumpCameraScripts" );
-	const character = graph.calls.find( c => c.file === runtime && c.expression === "characters.step" );
-	const world = graph.calls.find( c => c.file === runtime && c.expression === "world.step" );
+	const pump = graph.calls.find( c => c.file === frameFile && c.expression === "world.pumpCameraScripts" );
+	const character = graph.calls.find( c => c.file === frameFile && c.expression === "characters.step" );
+	const world = graph.calls.find( c => c.file === frameFile && c.expression === "world.step" );
 	assert.ok( pump && character && world );
 	const reordered = graph.calls.filter( c => c !== pump );
 	reordered.splice( reordered.indexOf( world ) + 1, 0, pump );
@@ -157,7 +165,7 @@ test("comments and blank lines do not change execution identities or freshness",
 	fixture( dir => {
 		before = serializeExecutionMap( executionFlow( dir ) );
 		for (
-			const name of [ runtime, "src/engine/runtime/input/input.ts", "src/engine/runtime/renderer/renderer.ts" ]
+			const name of [ frameFile, "src/engine/runtime/input/input.ts", "src/engine/runtime/renderer/renderer.ts" ]
 		) {
 			const file = path.join( dir, name );
 			fs.writeFileSync(
@@ -170,7 +178,7 @@ test("comments and blank lines do not change execution identities or freshness",
 		assert.equal( serializeExecutionMap( graph ), before );
 		assert.deepEqual(
 			verifyExecution( dir, graph ),
-			[ `Unverified native frame barrier: ${runtime}#frame` ],
+			[ `Unverified native frame barrier: ${frameFile}#frame` ],
 			"semantic identities survive formatting, but the byte seal must still reject changed source"
 		);
 	} );
@@ -215,7 +223,10 @@ test("Map-held scene handoffs still require their explicit consumer grant", () =
 test("rejects unresolvable indirect execution", () =>
 	fixture(
 		dir =>
-			fs.appendFileSync( path.join( dir, runtime ), "\nconst untracked:any=globalThis; untracked.arbitrary();" ),
+			fs.appendFileSync(
+				path.join( dir, frameFile ),
+				"\nconst untracked:any=globalThis; untracked.arbitrary();"
+			),
 		dir => assert.ok( verifyExecution( dir ).some( x => x.includes( "unresolved execution" ) ) )
 	));
 
@@ -248,7 +259,10 @@ test("scenery admission, warnings, material updates and frontend logout require 
 				grant.consumer === "src/engine/runtime/renderer/world/world-animation.ts" &&
 				grant.provider === "src/engine/runtime/renderer/device/geometry.ts"
 			) grant.functions = grant.functions.filter( n => n !== "updateMaterialColors" );
-			if ( grant.consumer === "src/engine/runtime/frontend/frontend.ts" && grant.provider === runtime ) {
+			if (
+				grant.consumer === "src/engine/runtime/frontend/frontend.ts" &&
+				grant.provider === "src/engine/runtime/runtime.ts"
+			) {
 				grant.functions = grant.functions.filter( n => n !== "callback:createFrontend:3" );
 			}
 		}
@@ -305,7 +319,7 @@ test("rejects async helper reached through a returned method", () =>
 	}, dir => assert.ok( verifyExecution( dir ).some( x => x.includes( "Async function in frame closure" ) ) ) ));
 test("rejects frame sequence drift", () =>
 	fixture( dir => {
-		const p = path.join( dir, runtime );
+		const p = path.join( dir, frameFile );
 		fs.writeFileSync(
 			p,
 			fs.readFileSync( p, "utf8" ).replace(
@@ -339,9 +353,9 @@ test("rejects a declared grant no resolved call takes", () => {
 });
 test("follows local aliases instead of trusting spelling", () =>
 	fixture( dir => {
-		const p = path.join( dir, runtime ),
+		const p = path.join( dir, frameFile ),
 			text = fs.readFileSync( p, "utf8" ),
-			source = ts.createSourceFile( runtime, text, ts.ScriptTarget.Latest, true );
+			source = ts.createSourceFile( frameFile, text, ts.ScriptTarget.Latest, true );
 		let call;
 		visit( source, node => {
 			if ( ts.isCallExpression( node ) && node.expression.getText() === "renderer.frame" ) call = node;
@@ -361,7 +375,7 @@ test("follows local aliases instead of trusting spelling", () =>
 		);
 		assert.deepEqual(
 			verifyExecution( dir, graph ),
-			[ `Unverified native frame barrier: ${runtime}#frame` ],
+			[ `Unverified native frame barrier: ${frameFile}#frame` ],
 			"alias resolves correctly but does not bypass the source seal"
 		);
 	} ));
