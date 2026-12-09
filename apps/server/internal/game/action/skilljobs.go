@@ -139,7 +139,7 @@ func (rt *Runtime) restoreSkillJobs(division, name string) {
 				}
 			}
 			if rt.skillJobRetired(job.SkillID) {
-				log.WithFields(log.Fields{"division": division, "character": name, "skill": job.SkillID}).Info("timed skill job dropped: its skill is no buff in this data")
+				log.WithFields(log.Fields{"division": division, "character": name, "skill": job.SkillID}).Info("timed skill job dropped: its skill authors no duration")
 				continue
 			}
 			row, ok := rt.restorableSkillJob(job.SkillID)
@@ -289,18 +289,19 @@ func (rt *Runtime) restorableSkillJob(skillID uint32) (enterworld.SkillRow, bool
 ================
 skillJobRetired
 
-A saved job whose skill the loaded data names with no buff group can
-never be installed again: commitCharacterEffectWithCheckpoint refuses
-group 0 from every producer. Live held such jobs from an older data
-version, whose ids now name monster attacks (33093, 33432, 33472 among
-them, 2026-12-09); retained, each logged an error at every login. A skill
-the data does not name stays retained: another data version may still
-name it. Inferred, not native: the native keeper's data never renumbers.
+A saved job whose skill authors no duration can never engage again.
+Native's keeper refuses it at load: CTJ_SkillKeeper::CanEngage (0x650D40)
+fails with 0x3003 when the skill has no dura, so CreateJob makes no job.
+Native then loops on the record (GS-1410); the port drops it instead.
+Live held such jobs on monster attacks (33093, 33432, 33472 among them,
+2026-12-09) that no current producer can write; retained, each logged an
+error at every login. A skill the data does not name stays retained:
+native reads it through NULL (GS-1351), and another data version may name it.
 ================
 */
 func (rt *Runtime) skillJobRetired(skillID uint32) bool {
 	row, ok := rt.deps.SkillData().SkillByID(skillID)
-	return ok && row.Group == 0
+	return ok && !row.EffectDurationPresent && row.EffectDurationMs == 0
 }
 
 // Native keeper commits each 300 online seconds and on actor teardown. An
