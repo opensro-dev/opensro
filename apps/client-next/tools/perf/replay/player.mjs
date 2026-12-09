@@ -6,15 +6,18 @@ player.mjs - play a recorded live session back through this client, no server
 Usage: node tools/perf/replay/player.mjs FILE [--headed] [--base URL] [--seed N] [--tail MS] [--shot PNG]
        [--probe] [--spans] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S]
 
-FILE is a recording from record-wire.js / record-input.js / stop.js (.json,
-or .json.gz). The page is this checkout's client (--base, default the probe
-endpoint: a bench bundle preview or the dev server); no Agent and no
-GameWorld run. The Unreal counterpart is demo playback (UDemoNetDriver):
+FILE is a recording (.json or .json.gz): version 3 from the client's own
+Replay recorder (Experimental, #6049; recording.mjs), or an older one from
+the retired console recorders (versions 1 and 2). The page is this
+checkout's client (--base, default the probe endpoint: a bench bundle
+preview or the dev server); no Agent and no GameWorld run. The Unreal counterpart is demo playback (UDemoNetDriver):
 the recorded server stream is fed to the client through a stand-in
 connection, and the viewer's recorded input drives the view.
 
-What plays back, on one clock anchored at the hello the client sends
-(the recorded stream's start):
+What plays back, on one clock anchored at the recorded stream's start (the
+client's hello for versions 1 and 2; its game-ready for version 3, whose
+entry is the server's replay snapshot, handed over when the client asks
+to enter):
 - the server's frames, into a stand-in WebSocket in the game worker, each
   at its recorded offset; what the client sends is dropped;
 - the recorded mouse, wheel and keys, as trusted input (CDP Input.*: the
@@ -234,7 +237,7 @@ stream and the input on one clock, and reports.
 */
 export async function play( options ) {
 	const recording = readRecording( options.file );
-	const { hello, frames } = worldSocket( recording ), entry = entryOf( recording );
+	const { hello, frames, opening } = worldSocket( recording ), entry = entryOf( recording );
 	const input = inputOf( recording, hello ), view = viewOf( recording, hello );
 	process.env.SRO_PROBE_UNLOCK_FPS = "1";
 	const { browser, page } = await launchProbeBrowser( {
@@ -243,7 +246,11 @@ export async function play( options ) {
 		deviceScaleFactor: view.dpr
 	} );
 	try {
-		const origin = new URL( options.base ).origin, misses = [];
+		const origin = new URL( options.base ).origin, misses = [], errors = [];
+		// Every console error and uncaught throw, the page's and its workers'
+		// (Chromium forwards a dedicated worker's console to the page).
+		page.on( "console", message => message.type() === "error" && errors.push( message.text() ) );
+		page.on( "pageerror", error => errors.push( `uncaught: ${error.message}` ) );
 		let placed;
 		const standIn = new Promise( resolve => placed = resolve );
 		await routeAgent( page, { recording, entry, origin, misses, standIn } );
@@ -257,13 +264,13 @@ export async function play( options ) {
 		if ( options.probe ) await page.addInitScript( instrument, { spans: options.spans } );
 		await page.goto( pageUrl( options ) );
 		const worker = await simulationWorker( page );
-		await worker.evaluate( workerStandIn, { frames, seed: options.seed } );
+		await worker.evaluate( workerStandIn, { frames, opening, seed: options.seed } );
 		placed();
 		await bindPlayableRuntime( page );
 		// The bench helpers (gpu-time.mjs, frame-measure.mjs) read the runtime here, as fps-bench sets it.
 		await page.evaluate( () => globalThis.__benchRuntime = globalThis.__playableRuntime );
 		const ports = { page, worker, misses };
-		const t0 = await pollWorker( ports, "the client's hello", state => state.t0, PHASE_TIMEOUT_MS );
+		const t0 = await pollWorker( ports, "the stream's start", state => state.t0, PHASE_TIMEOUT_MS );
 		const cdp = await page.context().newCDPSession( page );
 		const lastFrame = windowEnd( frames, options.until ), played = input.filter( event => event.at <= lastFrame );
 		const inputPlayed = playInput( cdp, played, t0 );
@@ -303,12 +310,15 @@ export async function play( options ) {
 				seconds: +(lastFrame / MS_PER_SECOND).toFixed( 1 ),
 				lateMs: +stream.late.toFixed( 2 ),
 				worldLateMs: +worldLate.toFixed( 2 ),
-				sockets: stream.sockets
+				sockets: stream.sockets,
+				// Predicted-move answers the replayed input never asked for (in-page.mjs).
+				droppedAnswers: stream.dropped
 			},
 			input: { events: played.length, lateMs: +inputLate.toFixed( 2 ) },
 			until: options.until || null,
-			entryMs: Math.round( world - t0 ),
+			entryMs: Math.round( world - stream.hello ),
 			misses,
+			errors,
 			frames: frameReport( stamps, world, done ),
 			...captured
 		};

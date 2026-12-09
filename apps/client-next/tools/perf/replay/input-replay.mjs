@@ -13,7 +13,7 @@ SPIN_MS before an event, then spins, so input lands within a millisecond.
 // The input scheduler sleeps until this close to an event, then spins.
 const SPIN_MS = 2;
 // CDP's mouse buttons by DOM button index, and its modifier bits by ours
-// (record-input.js: alt 1, ctrl 2, meta 4, shift 8 - CDP's own order).
+// (runtime/replay/input-capture.ts: alt 1, ctrl 2, meta 4, shift 8 - CDP's own order).
 const BUTTONS = [ "left", "middle", "right", "back", "forward" ];
 const COMMAND_MODIFIERS = 1 | 2 | 4;
 // A wheel recorded in lines (deltaMode 1) or pages (2), in CDP's pixels.

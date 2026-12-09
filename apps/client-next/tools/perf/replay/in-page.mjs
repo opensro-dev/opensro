@@ -43,12 +43,24 @@ export function bootState( { seed, character, tabKey, videoKey, video } ) {
 workerStandIn
 
 Runs in the game worker: seeds Math.random as the page does, turns
-WebTransport off and puts the stand-in socket in place. The stream starts
-at the client's first send (its hello) and frames are handed over when
-their offset is due; the client's sends go nowhere.
+WebTransport off and puts the stand-in socket in place. Frames are handed
+over when their offset is due; the client's sends go nowhere, but name
+where the stream starts.
+
+Without an opening (versions 1 and 2) the stream starts at the client's
+first send, its hello. With one (version 3, recording.mjs) the hello
+gets opening.welcome, the client's ENTER_WORLD (0x0006) gets the
+snapshot's frames, and the stream starts at its GAME_READY (0x3012),
+once the scene has loaded.
+
+Either way a predicted-move answer (0x000A) waits for the client's
+request (0x0009): the recorded click is replayed as input, and the
+client refuses an answer to a move it has not asked for. One the
+replayed click never asks for (it landed elsewhere) is dropped after a
+second and counted, so the clip goes on.
 ================
 */
-export function workerStandIn( { frames, seed } ) {
+export function workerStandIn( { frames, opening, seed } ) {
 	let state = seed >>> 0;
 	Math.random = () => {
 		state = (state + 0x6d2b79f5) >>> 0;
@@ -58,8 +70,22 @@ export function workerStandIn( { frames, seed } ) {
 	};
 	const decode = text => Uint8Array.from( atob( text ), c => c.charCodeAt( 0 ) ).buffer;
 	const stream = frames.map( ( [at, data] ) => [ at, decode( data ) ] );
+	const welcome = opening && decode( opening.welcome ), entry = opening?.entry.map( decode ) ?? [];
+	const opcodes = stream.map( ( [, data] ) => new DataView( data ).getUint16( 0, true ) );
+	const opcodeOf = data => {
+		const bytes = ArrayBuffer.isView( data ) ?
+			new Uint8Array( data.buffer, data.byteOffset, data.byteLength ) :
+			new Uint8Array( data );
+		return bytes[0] | (bytes[1] << 8);
+	};
 	const replay = self.__replay = {
+		hello: null,
 		t0: null,
+		asked: 0,
+		answered: 0,
+		heldSince: null,
+		dropping: false,
+		dropped: 0,
 		delivered: 0,
 		total: stream.length,
 		done: null,
@@ -86,23 +112,57 @@ export function workerStandIn( { frames, seed } ) {
 				this.onopen?.( { type: "open" } );
 			} );
 		}
-		send() {
+		send( data ) {
+			replay.hello ??= now();
+			const opcode = opcodeOf( data );
+			if ( opcode === 0x0009 ) replay.asked++;
+			if ( opcode === 0x0009 && replay.t0 !== null ) this.pump();
+			if ( !opening ) return this.start();
+			if ( opcode === 0x0001 ) return this.hand( [ welcome ] );
+			if ( opcode === 0x0006 ) return this.hand( entry );
+			if ( opcode === 0x3012 ) this.start();
+		}
+		// The opening's frames, after the send that asked for them returns.
+		hand( messages ) {
+			setTimeout( () => {
+				for ( const message of messages ) this.onmessage?.( { data: message.slice( 0 ) } );
+			} );
+		}
+		start() {
 			if ( replay.t0 !== null ) return;
 			replay.t0 = now();
 			this.pump();
 		}
 		pump() {
 			if ( this.readyState !== 1 ) return;
+			clearTimeout( this.timer );
 			const elapsed = now() - replay.t0;
 			while ( replay.delivered < stream.length && stream[replay.delivered][0] <= elapsed ) {
-				const [at, data] = stream[replay.delivered++];
-				replay.late = Math.max( replay.late, elapsed - at );
-				lateness[replay.delivered - 1] = elapsed - at;
-				replay.at = at;
-				this.onmessage?.( { data: data.slice( 0 ) } );
+				if ( this.held() ) return void (this.timer = setTimeout( () => this.pump(), 50 ));
+				this.deliver( elapsed );
 			}
 			if ( replay.delivered === stream.length ) return void (replay.done = now());
-			setTimeout( () => this.pump(), Math.max( 0, stream[replay.delivered][0] - elapsed ) );
+			this.timer = setTimeout( () => this.pump(), Math.max( 0, stream[replay.delivered][0] - elapsed ) );
+		}
+		// The next frame is a predicted-move answer the client has not asked
+		// for yet: wait, up to a second, then let it be dropped.
+		held() {
+			if ( opcodes[replay.delivered] !== 0x000a || replay.answered < replay.asked ) return false;
+			replay.heldSince ??= now();
+			if ( now() - replay.heldSince < 1000 ) return true;
+			replay.dropping = true;
+			return false;
+		}
+		deliver( elapsed ) {
+			const index = replay.delivered++, [at, data] = stream[index];
+			replay.late = Math.max( replay.late, elapsed - at );
+			lateness[index] = elapsed - at;
+			replay.at = at;
+			replay.heldSince = null;
+			if ( opcodes[index] === 0x000a ) replay.answered++;
+			if ( !replay.dropping ) return void this.onmessage?.( { data: data.slice( 0 ) } );
+			replay.dropping = false;
+			replay.dropped++;
 		}
 		close() {
 			this.readyState = 3;
