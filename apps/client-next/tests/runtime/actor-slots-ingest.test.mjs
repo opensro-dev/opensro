@@ -139,7 +139,14 @@ test("a clean lined slot holds, clamps and fades on its lines", () => {
 	// blends in over two seconds and ends at 2 (sectionLine's shape).
 	const line = { at: 10, time: 0, rate: 1, weight: 1, weightRate: 0, end: 3 };
 	const layerLine = { at: 10, time: 0, rate: 1, weight: 0, weightRate: .5, end: 2 };
-	const layer = { clip: "hit", time: 0, loop: false, weight: 0, lane: "timed", clock: layerLine };
+	const layer = {
+		clip: "hit",
+		time: 0,
+		loop: false,
+		weight: 0,
+		lane: /** @type {const} */ ("timed"),
+		clock: layerLine
+	};
 	/** @type {(CharacterSlot | undefined)[]} */
 	const slots = [
 		slotFixture( 7, { time: 0, clock: line }, SLOT_BORN, {

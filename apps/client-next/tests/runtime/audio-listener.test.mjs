@@ -65,11 +65,11 @@ function installContext( t, made ) {
 			return { ...node(), gain: {} };
 		}
 	}
-	const original = globalThis.AudioContext;
-	globalThis.AudioContext = Context;
+	const previous = Object.getOwnPropertyDescriptor( globalThis, "AudioContext" );
+	Object.defineProperty( globalThis, "AudioContext", { value: Context, configurable: true } );
 	t.after( () => {
-		if ( original ) globalThis.AudioContext = original;
-		else delete globalThis.AudioContext;
+		if ( previous ) Object.defineProperty( globalThis, "AudioContext", previous );
+		else Reflect.deleteProperty( globalThis, "AudioContext" );
 	} );
 }
 
@@ -82,7 +82,14 @@ function writes( listener ) {
 	return Object.fromEntries( PARAMS.map( name => [ name, listener[name].writes ] ) );
 }
 
-const ASSETS = { available: () => 4, request: () => 1, take: () => null, cancel() {} };
+// audio.ts reads only these four of the asset owner's calls.
+const ASSETS = /** @type {import("../../src/engine/contracts/assets.ts").AssetOwner} */ (/** @type {unknown} */ ({
+	available: () => 4,
+	request: () => 1,
+	take: () => null,
+	cancel() {}
+}));
+/** @type {Pick<import("../../src/engine/contracts/audio.ts").SoundListener, "forward" | "up">} */
 const FACING = { forward: [ 0, 0, 1 ], up: [ 0, 1, 0 ] };
 
 test("an unchanged listener writes nothing, and a moved one writes only what moved", t => {

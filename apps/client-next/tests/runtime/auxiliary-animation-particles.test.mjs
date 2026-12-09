@@ -131,7 +131,12 @@ test("a wing handle's stand set is selected and dispatched on its own clock", ()
 	const frame = wingActor.modelAnimation;
 	assert.ok( frame, "the wing's model animation travels in its clock entry" );
 	assert.deepEqual( frame.selected, { set: "default", state: 0 } );
-	assert.equal( frame.notifies, undefined, "events never ride the clock entry" );
+	// The clock entry's type has no notifies; the check reads the object as data.
+	assert.equal(
+		/** @type {{ notifies?: unknown }} */ (frame).notifies,
+		undefined,
+		"events never ride the clock entry"
+	);
 	// 1.9 s of stand: the range the wing's step handed its holder reaches
 	// past the 1800 ms key.
 	const ranges = animationHolders[0].notifies.dispatch.flatMap( d => d.ranges );
