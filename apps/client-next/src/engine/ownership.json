@@ -363,6 +363,7 @@
     "src/engine/runtime/renderer/characters/character-rows.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/character-types.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/frame-actors.ts": "src/engine/runtime/renderer/characters/characters.ts",
+    "src/engine/runtime/renderer/characters/mesh-charges.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/portrait-source.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/render-hooks.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/row-streams.ts": "src/engine/runtime/renderer/characters/characters.ts",

@@ -27,6 +27,7 @@ import type { CharacterModels } from "./character-models";
 import type { CharacterPoses } from "./character-poses";
 import type { CharacterBatch, MaterialClocks, ModelResource, PrepareFrame } from "./character-types";
 import type { FrameActors } from "./frame-actors";
+import { createMeshCharges } from "./mesh-charges";
 import type { RenderHooks } from "./render-hooks";
 
 // A batch keeps its storage for rows down to 1 / BATCH_HELD_BANDS of its
@@ -53,7 +54,6 @@ type Plan = ModelResource["plan"];
 type Cost = { key: string | undefined; bytes: number; };
 // One positions array's charge state: the frame generation that last
 // charged it and the array tuples charged under that generation.
-type MeshCharge = { gen: number; list: (readonly unknown[])[]; };
 
 /*
 ================
@@ -119,36 +119,6 @@ interface FramePlan {
 	// The admitted emitters in admission order: the simulation advances
 	// them after the plan, in this order (it is the random table's).
 	readonly simulated: CharacterActor[];
-}
-
-/*
-================
-sameArrays
-
-Whether two array tuples hold the same arrays (the foundation's
-sameMesh test, without its per-call closure: this runs per mesh).
-================
-*/
-function sameArrays( a: readonly unknown[], b: readonly unknown[] ): boolean {
-	if ( a.length !== b.length ) return false;
-	for ( let i = 0; i < a.length; i++ ) {
-		if ( a[i] !== b[i] ) return false;
-	}
-	return true;
-}
-
-/*
-================
-knownMesh
-
-Whether list holds a mesh with the same arrays.
-================
-*/
-function knownMesh( list: readonly (readonly unknown[])[] | undefined, arrays: readonly unknown[] ): boolean {
-	for ( let i = 0; list && i < list.length; i++ ) {
-		if ( sameArrays( list[i]!, arrays ) ) return true;
-	}
-	return false;
 }
 
 /*
@@ -308,65 +278,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 	// before the next price is taken, so one record serves every
 	// admission of the frame instead of a fresh one per actor.
 	const costScratch: Cost = { key: undefined, bytes: 0 };
-	// Meshes charged in the current frame, by positions array, with the
-	// generation that charged them: a fight's mesh set is near-steady,
-	// so the map and its lists are retained across frames and a stale
-	// generation simply reads as uncharged (meshCharge).
-	const chargedMeshes = new Map<Float32Array, MeshCharge>();
-	let chargeGen = 0;
-	// The charge entries of one plan's meshes, resolved once per epoch:
-	// a plan lists the same meshes every frame, so the per-mesh map walk
-	// becomes an array walk. chargedMeshes stays the truth entries are
-	// shared through; a prune bumps the epoch and every resolution is
-	// taken again through the map (planCharge).
-	let chargeEpoch = 0;
-	const planCharge = new WeakMap<Plan["meshes"], { epoch: number; entries: MeshCharge[]; }>();
-	// Past this many charged geometries the stale generations are
-	// pruned (plan): a scene change must not keep every geometry it
-	// once drew reachable through its positions array.
-	const CHARGED_PRUNE_SIZE = 1024;
-
-	/*
-	================
-	meshCharge
-
-	The bytes of the shared meshes in meshes that this frame has not
-	charged yet; with mark, they become charged. The device keeps one
-	GPU copy of each, whatever batches draw it. A plan lists each of
-	its meshes once (character-render-plan.ts), so only another batch
-	can have charged one.
-	================
-	*/
-	function meshCharge( meshes: Plan["meshes"], mark: boolean ): number {
-		let cached = planCharge.get( meshes );
-		if ( !cached || cached.epoch !== chargeEpoch ) {
-			const entries: MeshCharge[] = new Array( meshes.length );
-			for ( let i = 0; i < meshes.length; i++ ) {
-				const positions = meshes[i]!.positions;
-				let entry = chargedMeshes.get( positions );
-				if ( !entry ) {
-					entry = { gen: chargeGen, list: [] };
-					chargedMeshes.set( positions, entry );
-				}
-				entries[i] = entry;
-			}
-			cached = { epoch: chargeEpoch, entries };
-			planCharge.set( meshes, cached );
-		}
-		let bytes = 0;
-		const entries = cached.entries;
-		for ( let i = 0; i < meshes.length; i++ ) {
-			const mesh = meshes[i]!, entry = entries[i]!;
-			if ( entry.gen !== chargeGen ) {
-				entry.gen = chargeGen;
-				entry.list.length = 0;
-			}
-			if ( knownMesh( entry.list, mesh.arrays ) ) continue;
-			bytes += mesh.bytes;
-			if ( mark ) entry.list.push( mesh.arrays );
-		}
-		return bytes;
-	}
+	const meshCharges = createMeshCharges();
 	// Emitter histories whose actor left the frame: gid -> the frame clock
 	// it was first missing at (DEPARTED_GRACE_SECONDS).
 	const departures = new Map<number, number>();
@@ -616,7 +528,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 		const model = models.get( actor.model )!.plan, key = draws ? batchKey( frame, actor, model ) : undefined;
 		const count = key === undefined ? 0 : rowCount( plan, key );
 		let bytes = key === undefined ? 0 : model.batchBytes( count + 1 ) - model.batchBytes( count );
-		if ( key !== undefined && !count ) bytes += meshCharge( model.meshes, false );
+		if ( key !== undefined && !count ) bytes += meshCharges.charge( model.meshes, false );
 		for (
 			let valueIndex = 0, valueList = frame.chains.get( actor.gid )!;
 			valueIndex < valueList.length;
@@ -687,7 +599,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 		renderBytes += cost.bytes;
 		const key = cost.key;
 		if ( key !== undefined && !plan.rows.has( key ) ) {
-			meshCharge( models.get( actor.model )!.plan.meshes, true );
+			meshCharges.charge( models.get( actor.model )!.plan.meshes, true );
 		}
 		if ( key !== undefined ) {
 			const record = batchKeys.get( actor );
@@ -861,9 +773,9 @@ export function createBatchPlan( ports: PlanPorts ) {
 			if ( grouped.has( key ) || !idleEligible( frame, batch ) ) continue;
 			const plan = models.get( batch.model )?.plan;
 			if ( !plan ) continue;
-			const bytes = batch.bytes + meshCharge( plan.meshes, false );
+			const bytes = batch.bytes + meshCharges.charge( plan.meshes, false );
 			if ( renderBytes + bytes > CHARACTER_RENDER_BYTES ) continue;
-			meshCharge( plan.meshes, true );
+			meshCharges.charge( plan.meshes, true );
 			renderBytes += bytes;
 			idles.set( key, planStamp.gen );
 		}
@@ -937,15 +849,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 			const plan = framePlan;
 			planStamp.gen++;
 			clearPlan( plan );
-			chargeGen++;
-			if ( chargedMeshes.size > CHARGED_PRUNE_SIZE ) {
-				// Resolutions taken before this prune may point at entries
-				// it drops; the new epoch makes planCharge take them again.
-				chargeEpoch++;
-				for ( const [positions, entry] of chargedMeshes ) {
-					if ( entry.gen !== chargeGen - 1 ) chargedMeshes.delete( positions );
-				}
-			}
+			meshCharges.nextFrame();
 			// Parked evaluators (character-poses parkPose) are charged
 			// before any row: they are storage this frame holds. chargeFits
 			// drops the charge rather than refuse an actor over it.
