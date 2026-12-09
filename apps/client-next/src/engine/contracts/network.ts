@@ -158,6 +158,18 @@ export const INCIDENT_MESSAGE_LENGTH = 500;
 // the page did not load) files nothing, so it has no code.
 export const UNCAUGHT_ERROR_CODE = "uncaught_error";
 
+// WELCOME (envelope.go): [ver u8][resumed u8][sessionID u64 LE]
+// [tokenLen u8][token]. resumed is 1 when the server kept the session.
+export const WELCOME_RESUMED_OFFSET = 1;
+export const WELCOME_RESUMED = 1;
+export const WELCOME_TOKEN_OFFSET = 11;
+// EnterWorldResult (envelope.go): [u8 ok][u32 LE nativeErrorCode]
+// [u32 LE blobLen][blob]. ok is 1 when the entry was admitted.
+export const ENTER_WORLD_RESULT_ACCEPTED = 1;
+export const ENTER_WORLD_RESULT_ERROR_OFFSET = 1;
+export const ENTER_WORLD_RESULT_LENGTH_OFFSET = 5;
+export const ENTER_WORLD_RESULT_HEADER_BYTES = 9;
+
 // A missing movement receipt invalidates prediction; the session must resume
 // through fresh server state without replaying the unacknowledged command.
 export const MOVEMENT_RECEIPT_TIMEOUT = "movement_receipt_timeout";
@@ -170,7 +182,7 @@ export const INVENTORY_TRANSACTION_TIMEOUT = "inventory_transaction_timeout";
 // one is the same loss, resumed the same way.
 export const TARGET_RELEASE_TIMEOUT = "target_release_timeout";
 // The connection itself stalled: a request has waited TRANSPORT_STALL_MS
-// (world.ts) with no frame of any kind arriving since it left. The lane
+// (link-watch.ts) with no frame of any kind arriving since it left. The lane
 // timeouts above would fire later for the same loss and blame the request;
 // this resumes the session sooner and names the link.
 export const TRANSPORT_STALLED = "transport_stalled";

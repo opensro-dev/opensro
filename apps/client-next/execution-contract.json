@@ -794,12 +794,18 @@
 			"consumer": "src/engine/runtime/simulation/worker/session/world/world.ts",
 			"provider": "src/engine/runtime/simulation/worker/session/session.ts",
 			"functions": [
-				"mintWorldToken",
 				"reportIncident"
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/simulation/worker/session/world/world.ts",
+			"consumer": "src/engine/runtime/simulation/worker/session/world/mint-queue.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/session.ts",
+			"functions": [
+				"mintWorldToken"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/simulation/worker/session/world/reference-load.ts",
 			"provider": "src/engine/runtime/simulation/worker/session/http/http.ts",
 			"functions": [
 				"loadWorldReferences"
