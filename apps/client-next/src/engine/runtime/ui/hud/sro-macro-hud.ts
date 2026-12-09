@@ -51,7 +51,13 @@ import {
 } from "@/engine/foundation/gameplay/sro-macro";
 import { macroPotionAdmits, scrubMacroPotion } from "@/engine/foundation/gameplay/sro-macro-potion";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
-import { macroGearAdmits, macroGearItem, migrateMacroGear } from "@/engine/foundation/gameplay/sro-macro-skill";
+import {
+	macroGearAdmits,
+	macroGearItem,
+	macroSkillFitsPage,
+	migrateMacroGear
+} from "@/engine/foundation/gameplay/sro-macro-skill";
+export { macroSkillFitsPage } from "@/engine/foundation/gameplay/sro-macro-skill";
 import {
 	HUNT_BERSERK_MODES,
 	HUNT_MONSTER_PRIORITIES,
@@ -353,18 +359,6 @@ export function macroAcquiredSkills(
 		out.sort( ( a, b ) => (order.get( a.id ) ?? 1e9) - (order.get( b.id ) ?? 1e9) );
 	}
 	return out;
-}
-
-/*
-================
-macroSkillFitsPage
-
-Attack takes target-required skills; Buff takes the rest (Grass Walk,
-Castle Shield). A self-buff on the Attack tab is refused.
-================
-*/
-export function macroSkillFitsPage( skill: SkillMetadata, page: MacroSkillPage ): boolean {
-	return page === "attack" ? skill.targetRequired : !skill.targetRequired;
 }
 
 /*

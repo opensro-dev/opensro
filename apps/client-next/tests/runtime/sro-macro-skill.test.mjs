@@ -123,6 +123,8 @@ skillRef
  * @param {number} id
  * @param {{
  *   targetRequired?: boolean,
+ *   targetSelf?: boolean,
+ *   targets?: number,
  *   name?: string,
  *   actionMs?: number,
  *   group?: number,
@@ -147,6 +149,8 @@ function skillRef( id, over = {} ) {
 			trainable: true,
 			spCost: 1,
 			targetRequired: over.targetRequired === true,
+			...(over.targetSelf !== undefined ? { targetSelf: over.targetSelf } : {}),
+			...(over.targets !== undefined ? { targets: over.targets } : {}),
 			// These fixtures exercise cast order with the nearby monster in reach.
 			...(over.targetRequired ? { range: 40 } : {}),
 			cooldownMs: over.cooldownMs ?? 0,
@@ -303,6 +307,42 @@ function selectGrant( gid ) {
 	new DataView( payload.buffer ).setUint32( 1, gid, true );
 	return { opcode: 0xb45a, payload };
 }
+
+for ( const id of [ 25015, 10173 ] ) {
+	test(`target-required cycle ${id} on Buff always names the caster, not the selected monster`, () => {
+		const { sent, g, local } = macroWorld( {
+			row: true,
+			skillOn: 1,
+			selectMonster: true,
+			known: [ id, ATTACK ],
+			buffs: [ { slot: 0, skill: id } ],
+			refs: [ skillRef( id, { targetRequired: true, targetSelf: true, targets: 1 | 16 | 32 } ) ]
+		} );
+		g.step( 0, local );
+		assert.deepEqual( pressedSkills( sent ), [ id ] );
+		const frame = sent.find( frame => frame.opcode === SKILL_PRESS_OPCODE );
+		assert.ok( frame );
+		assert.equal( frame.payload[6], 1 );
+		assert.equal( new DataView( frame.payload.buffer ).getUint32( 7, true ), LOCAL_GID );
+		g.dispose();
+	});
+}
+
+test("a replayed friendly-only Attack entry is skipped rather than sent at the monster", () => {
+	const id = 25015;
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		selectMonster: true,
+		known: [ id, ATTACK ],
+		buffs: [],
+		attacks: [ { slot: 0, skill: id }, { slot: 1, skill: ATTACK } ],
+		refs: [ skillRef( id, { targetRequired: true, targetSelf: true, targets: 1 | 16 | 32 } ) ]
+	} );
+	g.step( 0, local );
+	assert.deepEqual( pressedSkills( sent ), [ ATTACK ] );
+	g.dispose();
+});
 
 test("Auto Hunt does not queue another Warlock DoT while a cast awaits server results", () => {
 	const poison = 9152;

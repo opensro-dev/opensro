@@ -32,6 +32,7 @@ command.
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import { equipmentSocket } from "./item-activation";
 import { WRONG_WEAPON } from "./press-admission";
+import { SKILL_TARGET_DEAD_BODY, SKILL_TARGET_MONSTER, type SkillMetadata } from "./skill-catalog";
 import {
 	MACRO_GEAR_SLOT_MAX,
 	MACRO_GEAR_SLOT_MIN,
@@ -63,6 +64,23 @@ const GEAR_KINDS = [ "weapon", "shield" ] as const;
 
 type GearItem = { readonly slot: number; readonly typeFlags: number; readonly refObjId: number; };
 type GearMove = Extract<GameplayCommand, { kind: "inventory-move"; }>;
+
+/*
+================
+macroSkillFitsPage
+
+Port-only: targetRequired describes the packet, not the skill's allegiance.
+Self-admitting heals and cycles use Buff; only authored monster targets use
+Attack. Old catalogues without a mask retain the old hostile fallback.
+================
+*/
+export function macroSkillFitsPage( skill: SkillMetadata, page: MacroSkillPage ): boolean {
+	if ( ((skill.targets ?? 0) & SKILL_TARGET_DEAD_BODY) !== 0 && skill.targetRequired ) return false;
+	if ( page === "buff" ) return !skill.targetRequired || skill.targetSelf === true;
+	if ( !skill.targetRequired ) return false;
+	if ( skill.targets === undefined ) return !skill.targetSelf;
+	return (skill.targets & SKILL_TARGET_MONSTER) !== 0;
+}
 
 /*
 ================
