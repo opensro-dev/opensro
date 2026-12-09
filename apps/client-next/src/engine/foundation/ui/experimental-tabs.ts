@@ -491,6 +491,14 @@ export const EXPERIMENTAL_TABS = [
 						description: "Later client's auto-potion, skill and hunt windows."
 					},
 					{
+						key: "macroAttackOnlyImbue",
+						id: "experimental-macro-attack-only-imbue",
+						label: "Auto-Skills: Imbue only in combat",
+						description:
+							"Apply configured elemental or Rogue weapon imbues only after an attack actually fires.",
+						origin: "custom"
+					},
+					{
 						key: "macroStayInCenter",
 						id: "experimental-macro-stay-in-center",
 						label: "Auto Hunt: Stay in center",
@@ -502,6 +510,22 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-macro-dot-limit",
 						label: "Auto Hunt: Limit damage-over-time effects to two",
 						description: "Skip monsters already taking damage from two effects.",
+						origin: "custom"
+					},
+					{
+						key: "macroHuntPolicies",
+						id: "experimental-macro-hunt-policies",
+						label: "Auto Hunt: Monster grades and Berserk",
+						description:
+							"Configure monster priority and use Berserk only when attacking a matching monster.",
+						origin: "custom"
+					},
+					{
+						key: "macroMunitionReturn",
+						id: "experimental-macro-munition-return",
+						label: "Auto Hunt: Return with less than 10 munition",
+						description:
+							"Use a return scroll when the equipped bow or crossbow has fewer than 10 usable shots.",
 						origin: "custom"
 					}
 				]

@@ -9,7 +9,7 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { product } from "../helpers/navigation-fixture.mjs";
-import { macroReplay } from "../helpers/sro-macro-frames.mjs";
+import { macroAnswer, macroReplay } from "../helpers/sro-macro-frames.mjs";
 
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
@@ -19,8 +19,16 @@ const { experimentalGameplay, experimentalOptions } = await import(
 );
 const { defaultHuntBlock } = await import( "../../src/engine/foundation/gameplay/sro-macro.ts" );
 const { HUNT_BYTE_PICKUP, HUNT_BYTE_RANGE } = await import( "../../src/engine/foundation/gameplay/sro-macro-hunt.ts" );
-const MOVE = 9, MOVE_RECEIPT = 10, SELECT = 0x745a, ACTION = 0x72cd;
+const MOVE = 9, MOVE_RECEIPT = 10, SELECT = 0x745a, ACTION = 0x72cd, BERSERK = 0x7341;
 const FIXTURE_SKILL = 700;
+const RETURN_SCROLL = {
+	refObjId: 61,
+	typeFlags: 0x09ec,
+	name: "Return Scroll",
+	nativeFields: { itemParam1_29c: 30000 }
+};
+const ARROWS = { refObjId: 62, typeFlags: 0x0a6c, name: "Arrows" };
+const BOLTS = { refObjId: 63, typeFlags: 0x126c, name: "Bolts" };
 
 // Retail itemdata / skilldata identities, kinds and ranges, also exercised by weaponrange_test.go.
 const RANGED_BASICS = [
@@ -56,10 +64,17 @@ huntWorld
  *   basic?: typeof RANGED_BASICS[number],
  *   targetOffset?: [number, number],
  *   seam?: boolean,
+ *   preferences?: Record<string, unknown>,
+ *   gauge?: number,
+ *   huntOn?: boolean,
+ *   coating?: { id: number, name: string, weapon?: number },
+ *   mp?: number,
+ *   stacks?: readonly [slot: number, ref: typeof RETURN_SCROLL | typeof ARROWS | typeof BOLTS, count: number][],
  * }} [options]
  */
 function huntWorld( range, stay, distant, options = {} ) {
-	const { blockedTiles = [], drops = [], skill, basic, targetOffset = [ distant ? 120 : 4, 0 ], seam } = options;
+	const { blockedTiles = [], drops = [], skill, basic, coating, targetOffset = [ distant ? 120 : 4, 0 ], seam } =
+		options;
 	const local = {
 		gid: 1,
 		refObjId: 1907,
@@ -100,9 +115,18 @@ function huntWorld( range, stay, distant, options = {} ) {
 	const itemBody = Buffer.alloc( 18 );
 	itemBody.writeUInt32LE( basic?.weapon ?? 0, 0 );
 	itemBody.writeUInt32LE( 30, 13 );
+	const stacks = options.stacks ?? [];
+	const stackRefs = [ ...new Set( stacks.map( ( [, ref] ) => ref ) ) ];
 	g.bootstrap( {
 		simulationProtocolVersion: 1,
-		character: { hp: 100, maxHp: 100, skills: skill || basic ? [ skillId ] : [] },
+		character: {
+			hp: 100,
+			maxHp: 100,
+			mp: options.mp ?? 100,
+			maxMp: 100,
+			skills: [ ...(skill || basic ? [ skillId ] : []), ...(coating ? [ coating.id ] : []) ],
+			berserkPoints: options.gauge
+		},
 		refObjSnapshot: [
 			{ refObjId: local.refObjId, kind: "player", tidWord: 0, bodyRadius: 4 },
 			{
@@ -114,45 +138,85 @@ function huntWorld( range, stay, distant, options = {} ) {
 				bodyRadius: 4
 			}
 		],
-		refItemSnapshot: basic ?
-			[ {
-				refObjId: basic.weapon,
-				typeFlags: 0x32c | (basic.kind << 11),
-				name: basic.name,
-				nativeFields: { actionRange23c: basic.itemRange }
-			} ] :
-			[],
-		equipItems: basic ? [ { slot: 6, refObjId: basic.weapon, body: [ ...itemBody ] } ] : [],
-		refSkillSnapshot: skill || basic ?
-			[ {
-				id: skillId,
-				group: basic?.group ?? skillId,
-				level: 1,
-				status: false,
-				effectRider: false,
-				ui: {
-					...(basic ?
-						{
-							name: basic.name,
-							range: basic.range,
-							rangeBonus: basic.rangeBonus,
-							basicAttack: true
-						} :
-						skill),
-					trainable: !basic,
-					spCost: basic ? 0 : 1,
-					targetRequired: true,
-					cooldownMs: 0,
-					masteries: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ],
-					prerequisites: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ],
-					admit: { weaponKinds: [ basic?.kind ?? 255, 255 ] }
-				}
-			} ] :
-			[]
+		refItemSnapshot: [
+			...stackRefs,
+			...(basic ?
+				[ {
+					refObjId: basic.weapon,
+					typeFlags: 0x32c | (basic.kind << 11),
+					name: basic.name,
+					nativeFields: { actionRange23c: basic.itemRange }
+				} ] :
+				[])
+		],
+		equipItems: [
+			...(basic ? [ { slot: 6, refObjId: basic.weapon, body: [ ...itemBody ] } ] : []),
+			...stacks.map( ( [slot, ref, count] ) => ({
+				slot,
+				refObjId: ref.refObjId,
+				body: [ ref.refObjId, 0, 0, 0, count, 0 ]
+			}) )
+		],
+		refSkillSnapshot: [
+			...(skill || basic ?
+				[ {
+					id: skillId,
+					group: basic?.group ?? skillId,
+					level: 1,
+					status: false,
+					effectRider: false,
+					ui: {
+						...(basic ?
+							{
+								name: basic.name,
+								range: basic.range,
+								rangeBonus: basic.rangeBonus,
+								basicAttack: true
+							} :
+							skill),
+						trainable: !basic,
+						spCost: basic ? 0 : 1,
+						targetRequired: true,
+						cooldownMs: 0,
+						masteries: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ],
+						prerequisites: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ],
+						admit: { weaponKinds: [ basic?.kind ?? 255, 255 ] }
+					}
+				} ] :
+				[]),
+			...(coating ?
+				[ {
+					id: coating.id,
+					group: coating.id,
+					level: 1,
+					status: false,
+					effectRider: false,
+					ui: {
+						name: coating.name,
+						trainable: true,
+						targetRequired: false,
+						haltsWalk: false,
+						spCost: 1,
+						mp: 20,
+						cooldownMs: 10000,
+						masteries: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ],
+						prerequisites: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ],
+						admit: {
+							weaponKinds: [ 255, 255 ],
+							...(coating.weapon === 12 ? { reqi: { all: false, pairs: [ [ 6, 12 ], [ 6, 13 ] ] } } : {})
+						}
+					}
+				} ] :
+				[])
+		]
 	} );
 	g.worldReady();
 	g.seed( local );
-	g.experimental( experimentalGameplay( experimentalOptions( { sroMacro: true, macroStayInCenter: stay } ) ) );
+	g.experimental( experimentalGameplay( experimentalOptions( {
+		sroMacro: true,
+		macroStayInCenter: stay,
+		...options.preferences
+	} ) ) );
 	const nav = product();
 	nav.objects = [];
 	if ( seam ) nav.navmesh.regions.push( { ...nav.navmesh.regions[0], dx: 1 } );
@@ -164,7 +228,8 @@ function huntWorld( range, stay, distant, options = {} ) {
 	hunt[HUNT_BYTE_RANGE] = range;
 	hunt[HUNT_BYTE_PICKUP] = drops.length ? 1 : 0;
 	const attack = skill && !skill.basicAttack ? [ { slot: 0, skill: FIXTURE_SKILL } ] : [];
-	g.receive( macroReplay( { huntOn: 1, skillOn: 1, hunt, buff: [], attack } ), 0 );
+	const buff = coating ? [ { slot: 0, skill: coating.id } ] : [];
+	g.receive( macroReplay( { huntOn: options.huntOn === false ? 0 : 1, skillOn: 1, hunt, buff, attack } ), 0 );
 	return { g, local, mob, other, sent };
 }
 
@@ -283,6 +348,434 @@ function monsterHit( caster, victim, token, damage ) {
 	v.setUint32( 21, victim, true );
 	v.setUint32( 26, damage << 8, true );
 	return { opcode: 0xb245, payload };
+}
+
+/*
+================
+castAt
+================
+*/
+function castAt( caster, target, token, skill ) {
+	const payload = monsterHit( caster, target, token, 0 ).payload.slice( 0, 19 );
+	new DataView( payload.buffer ).setUint32( 2, skill, true );
+	payload[18] = 0;
+	return { opcode: 0xb245, payload };
+}
+
+/*
+================
+releaseHit
+================
+*/
+function releaseHit( caster, target, token ) {
+	const payload = new Uint8Array( 25 );
+	payload[0] = 1;
+	new DataView( payload.buffer ).setUint32( 1, token, true );
+	payload.set( monsterHit( caster, target, token, 5 ).payload.subarray( 14 ), 5 );
+	return { opcode: 0xb505, payload };
+}
+
+const FIRE_COATING = { id: 124, name: "SKILL_CH_FIRE_GIGONGTA_A_01" };
+
+/*
+================
+macroSkillPresses
+================
+*/
+/** @param {{opcode: number, payload: Uint8Array}[]} sent */
+function macroSkillPresses( sent ) {
+	return sent.filter( ( { opcode, payload } ) => opcode === ACTION && payload[1] === 4 )
+		.map( ( { payload } ) => new DataView( payload.buffer, payload.byteOffset ).getUint32( 2, true ) );
+}
+
+test("attack-only imbue does not spend MP without Hunt or an admitted attack", () => {
+	const { g, local, mob, sent } = huntWorld( 1, false, false, {
+		huntOn: false,
+		coating: FIRE_COATING,
+		preferences: { macroAttackOnlyImbue: true }
+	} );
+	g.step( 10, local );
+	assert.deepEqual( macroSkillPresses( sent ), [], "idle" );
+	g.command( { kind: "select", gid: mob.gid }, 11, mob, local );
+	g.step( 2000, local );
+	assert.deepEqual( macroSkillPresses( sent ), [], "selection is not a strike" );
+	g.receive( castAt( local.gid, mob.gid, 1, 7 ), 2001 );
+	g.step( 2002, local );
+	assert.deepEqual( macroSkillPresses( sent ), [], "a pending action is not a strike" );
+	g.receive( releaseHit( local.gid, mob.gid, 1 ), 2003 );
+	g.step( 2004, local );
+	assert.deepEqual( macroSkillPresses( sent ), [ FIRE_COATING.id ], "only the release earns one cast" );
+	g.receive( releaseHit( local.gid, mob.gid, 1 ), 2005 );
+	g.step( 6000, local );
+	assert.deepEqual( macroSkillPresses( sent ), [ FIRE_COATING.id ], "a repeated release is not a new strike" );
+	g.dispose();
+});
+
+const COATINGS = [
+	FIRE_COATING,
+	{ id: 107, name: "SKILL_CH_LIGHTNING_GIGONGTA_A_01" },
+	{ id: 90, name: "SKILL_CH_COLD_GIGONGTA_A_01" },
+	{ id: 7957, name: "SKILL_EU_ROG_POISONA_BLADE_A_01", weapon: 12 },
+	{ id: 7963, name: "SKILL_EU_ROG_POISONA_BLADE_B_01", weapon: 12 }
+];
+
+for ( const coating of COATINGS ) {
+	test(`${coating.name}: an actual basic swing, not its request, triggers exactly one imbue`, () => {
+		const basic = RANGED_BASICS[coating.weapon === 12 ? 1 : 0];
+		const ammo = coating.weapon === 12 ? BOLTS : ARROWS;
+		const { g, local, mob, other, sent } = huntWorld( 1, false, false, {
+			basic,
+			coating,
+			stacks: [ [ 7, ammo, 25 ] ],
+			preferences: { macroAttackOnlyImbue: true }
+		} );
+		other.appearanceState = [ 2, 0, 0 ];
+		g.step( 10, local );
+		g.step( 110, local );
+		assert.ok(
+			sent.some( row => row.opcode === ACTION && row.payload[1] === 1 ),
+			"the worker sends the basic swing"
+		);
+		assert.deepEqual( macroSkillPresses( sent ), [], "the swing request alone spends no MP" );
+		const strike = monsterHit( local.gid, mob.gid, 1, 5 );
+		new DataView( strike.payload.buffer ).setUint32( 2, basic.id, true );
+		g.receive( strike, 120 );
+		g.step( 121, local );
+		assert.deepEqual( macroSkillPresses( sent ), [ coating.id ] );
+		g.receive( monsterHit( local.gid, mob.gid, 2, 5 ), 220 );
+		g.step( 221, local );
+		assert.deepEqual( macroSkillPresses( sent ), [ coating.id ], "a second swing awaits the same imbue receipt" );
+		g.receive( castAt( local.gid, local.gid, 3, coating.id ), 222 );
+		g.receive( monsterHit( local.gid, mob.gid, 4, 5 ), 7000 );
+		g.step( 7001, local );
+		assert.deepEqual( macroSkillPresses( sent ), [ coating.id ], "a confirmed cast keeps its cooldown" );
+		g.step( 12000, local );
+		assert.deepEqual( macroSkillPresses( sent ), [ coating.id ], "expiry alone does not recast" );
+		g.dispose();
+	});
+}
+
+test("an admitted action skill triggers the imbue without blocking the next Macro attack", () => {
+	const { g, local, mob, sent } = huntWorld( 1, false, false, {
+		huntOn: false,
+		skill: { name: "SKILL_CH_SWORD_SMASH_A_01", range: 24 },
+		coating: FIRE_COATING,
+		preferences: { macroAttackOnlyImbue: true }
+	} );
+	g.command( { kind: "select", gid: mob.gid }, 10, mob, local );
+	g.step( 11, local );
+	assert.deepEqual( macroSkillPresses( sent ), [ FIXTURE_SKILL ] );
+	const strike = monsterHit( local.gid, mob.gid, 1, 5 );
+	new DataView( strike.payload.buffer ).setUint32( 2, FIXTURE_SKILL, true );
+	g.receive( strike, 20 );
+	g.step( 21, local );
+	assert.deepEqual( macroSkillPresses( sent ), [ FIXTURE_SKILL, FIRE_COATING.id ] );
+	g.receive( { opcode: 0xb505, payload: Uint8Array.of( 2, 0, 1, 0, 0, 0 ) }, 22 );
+	g.receive( castAt( local.gid, local.gid, 2, FIRE_COATING.id ), 23 );
+	g.step( 1200, local );
+	g.step( 1201, local );
+	assert.deepEqual( macroSkillPresses( sent ), [ FIXTURE_SKILL, FIRE_COATING.id, FIXTURE_SKILL ] );
+	g.dispose();
+});
+
+test("In place imbues an actual counterattack without leaving its position", () => {
+	const basic = RANGED_BASICS[0];
+	const { g, local, mob, sent } = huntWorld( 0, false, false, {
+		basic,
+		coating: FIRE_COATING,
+		stacks: [ [ 7, ARROWS, 25 ] ],
+		preferences: { macroAttackOnlyImbue: true }
+	} );
+	g.step( 10, local );
+	assert.equal( sent.length, 0 );
+	g.receive( monsterHit( mob.gid, local.gid, 1, 5 ), 20 );
+	g.step( 21, local );
+	g.step( 22, local );
+	assert.ok( sent.some( row => row.opcode === ACTION ) );
+	assert.deepEqual(
+		macroSkillPresses( sent ),
+		[],
+		"the incoming hit and initial request are not an outgoing strike"
+	);
+	g.receive( monsterHit( local.gid, mob.gid, 2, 5 ), 23 );
+	g.step( 24, local );
+	assert.deepEqual( macroSkillPresses( sent ), [ FIRE_COATING.id ] );
+	assert.ok( sent.every( row => row.opcode !== MOVE ) );
+	g.dispose();
+});
+
+for ( const scenario of [ "out-of-range", "dead", "low MP", "wrong weapon" ] ) {
+	test(`attack-only imbue does not cast: ${scenario}`, () => {
+		const { g, local, mob, other, sent } = huntWorld( 1, false, scenario === "out-of-range", {
+			coating: scenario === "wrong weapon" ? COATINGS[3] : FIRE_COATING,
+			mp: scenario === "low MP" ? 10 : 100,
+			preferences: { macroAttackOnlyImbue: true }
+		} );
+		other.appearanceState = [ 2, 0, 0 ];
+		if ( scenario === "dead" ) mob.appearanceState = [ 2, 0, 0 ];
+		g.step( 10, local );
+		g.step( 110, local );
+		if ( scenario === "low MP" || scenario === "wrong weapon" ) {
+			g.receive( monsterHit( local.gid, mob.gid, 1, 5 ), 120 );
+		} else g.receive( { opcode: 0xb245, payload: Uint8Array.of( 2, 6 ) }, 120 );
+		g.step( 121, local );
+		assert.deepEqual( macroSkillPresses( sent ), [] );
+		g.dispose();
+	});
+}
+
+for (
+	const [coating, enabled] of /** @type {const} */ ([
+		[ FIRE_COATING, false ],
+		[ { id: 999, name: "SKILL_CH_FIRE_SHIELD_A_01" }, true ]
+	])
+) {
+	test(`${coating.name} remains an ordinary buff with attack-only ${enabled ? "on" : "off"}`, () => {
+		const { g, local, sent } = huntWorld( 1, false, false, {
+			huntOn: false,
+			coating,
+			preferences: { macroAttackOnlyImbue: enabled }
+		} );
+		g.step( 10, local );
+		assert.deepEqual( macroSkillPresses( sent ), [ coating.id ] );
+		g.dispose();
+	});
+}
+
+test("custom Berserk ignores a targeted non-offensive cast and duplicate same-clock strike", () => {
+	const { g, local, mob, other, sent } = huntWorld( 1, false, false, {
+		gauge: 5,
+		preferences: { macroHuntPolicies: true, macroBerserkMode: "all" }
+	} );
+	other.appearanceState = [ 2, 0, 0 ];
+	g.step( 10, local );
+	g.step( 110, local );
+	const activations = () => sent.filter( frame => frame.opcode === BERSERK ).length;
+	g.receive( castAt( local.gid, mob.gid, 1, 77 ), 120 );
+	g.step( 121, local );
+	assert.equal( activations(), 0, "targeting the monster alone is not offensive" );
+	const strike = monsterHit( local.gid, mob.gid, 2, 5 );
+	g.receive( strike, 130 );
+	g.step( 131, local );
+	assert.equal( activations(), 1 );
+	g.receive( { opcode: 0xb341, payload: Uint8Array.of( 2, 1 ) }, 132 );
+	g.receive( strike, 130 );
+	g.step( 4000, local );
+	assert.equal( activations(), 1, "a refusal does not let the same receipt re-arm Berserk" );
+	g.dispose();
+});
+
+test("ranked Auto Hunt prefers a party giant, but retains an already admissible target", () => {
+	const { g, local, mob, other, sent } = huntWorld( 1, false, false, {
+		preferences: { macroHuntPolicies: true, macroMonsterPriority: "strongest" }
+	} );
+	mob.rarity = 4;
+	Object.assign( mob, { rarityAuxIcon: 1 } );
+	g.step( 10, local );
+	assert.equal( g.skillTarget(), mob.gid );
+	other.rarity = 8;
+	g.step( 200, local );
+	assert.equal( g.skillTarget(), mob.gid );
+	assert.equal( sent.filter( frame => frame.opcode === SELECT ).length, 1 );
+	g.dispose();
+});
+
+for (
+	const [label, priority, farGrade, nearGrade, farX, expected] of /** @type {const} */ ([
+		[ "none keeps nearest", "none", 0, 8, 320, "near" ],
+		[ "weakest outranks distance", "weakest", 0, 1, 320, "far" ],
+		[ "radius precedes rank", "strongest", 8, 0, 601, "near" ],
+		[ "equal rank keeps nearest", "strongest", 3, 8, 320, "near" ]
+	])
+) {
+	test(`monster priority: ${label}`, () => {
+		const { g, local, mob, other } = huntWorld( 1, false, false, {
+			preferences: { macroHuntPolicies: true, macroMonsterPriority: priority }
+		} );
+		Object.assign( mob, { rarity: farGrade, x: farX } );
+		other.rarity = nearGrade;
+		g.step( 10, local );
+		assert.equal( g.skillTarget(), expected === "far" ? mob.gid : other.gid );
+		g.dispose();
+	});
+}
+
+test("monster priority does not admit a stronger bystander in In place", () => {
+	const { g, local, mob, other } = huntWorld( 0, false, false, {
+		preferences: { macroHuntPolicies: true, macroMonsterPriority: "strongest" }
+	} );
+	other.rarity = 8;
+	g.receive( monsterHit( mob.gid, local.gid, 1, 5 ), 9 );
+	g.step( 10, local );
+	assert.equal( g.skillTarget(), mob.gid );
+	g.dispose();
+});
+
+test("the opt-out keeps ordinary Berserk presses independent of the custom acknowledgement guard", () => {
+	const { g, local } = huntWorld( 1, false, false, { gauge: 5 } );
+	assert.equal( g.command( { kind: "berserk" }, 20, undefined, local )?.opcode, BERSERK );
+	assert.equal( g.command( { kind: "berserk" }, 21, undefined, local )?.opcode, BERSERK );
+	g.dispose();
+});
+
+test("custom Berserk waits for a confirmed own attack on the matching monster", () => {
+	const { g, local, mob, other, sent } = huntWorld( 1, false, false, {
+		gauge: 5,
+		preferences: { macroHuntPolicies: true, macroBerserkMode: "party-giant" }
+	} );
+	other.appearanceState = [ 2, 0, 0 ];
+	mob.rarity = 4;
+	Object.assign( mob, { rarityAuxIcon: 1 } );
+	const activations = () => sent.filter( frame => frame.opcode === BERSERK ).length;
+	g.step( 10, local );
+	g.step( 110, local );
+	assert.equal( activations(), 0, "selection and requests alone do not start Berserk" );
+	g.receive( monsterHit( local.gid, local.gid, 1, 0 ), 120 );
+	g.receive( monsterHit( mob.gid, local.gid, 2, 5 ), 130 );
+	g.step( 131, local );
+	assert.equal( activations(), 0, "buffs and incoming hits do not start Berserk" );
+	g.receive( monsterHit( local.gid, mob.gid, 3, 5 ), 140 );
+	g.step( 141, local );
+	assert.equal( activations(), 1 );
+	g.receive( monsterHit( local.gid, mob.gid, 4, 5 ), 240 );
+	g.step( 4000, local );
+	assert.equal( activations(), 1, "await the server before another activation" );
+	g.dispose();
+});
+
+for (
+	const [mode, grade, aux, matches] of /** @type {const} */ ([
+		[ "none", 4, 0, false ],
+		[ "all", 0, 0, true ],
+		[ "all", 9, 0, true ],
+		[ "giant", 4, 0, true ],
+		[ "giant", 4, 1, false ],
+		[ "party-giant", 4, 0, false ],
+		[ "party-general", 0, 1, true ],
+		[ "party-general", 0, 0, false ],
+		[ "party-champion", 1, 1, true ],
+		[ "party-champion", 1, 0, false ],
+		[ "titan", 5, 0, true ],
+		[ "elite-strong", 6, 0, true ],
+		[ "elite-strong", 7, 0, true ],
+		[ "unique", 3, 0, true ],
+		[ "unique", 8, 1, true ]
+	])
+) {
+	test(`Berserk ${mode} on grade ${grade}, aux ${aux}: ${matches ? "activate" : "skip"}`, () => {
+		const { g, local, mob, other, sent } = huntWorld( 1, false, false, {
+			gauge: 5,
+			preferences: { macroHuntPolicies: true, macroBerserkMode: mode }
+		} );
+		other.appearanceState = [ 2, 0, 0 ];
+		Object.assign( mob, { rarity: grade, rarityAuxIcon: aux } );
+		g.step( 10, local );
+		g.step( 20, local );
+		assert.ok( sent.some( row => row.opcode === ACTION ), "the hunt attempted the attack" );
+		g.receive( monsterHit( local.gid, mob.gid, 1, 5 ), 21 );
+		g.step( 22, local );
+		assert.equal( sent.some( row => row.opcode === BERSERK ), matches );
+		g.dispose();
+	});
+}
+
+test("custom Berserk does not apply the current target's grade to a strike on a bystander", () => {
+	const { g, local, mob, other, sent } = huntWorld( 1, false, false, {
+		gauge: 5,
+		preferences: { macroHuntPolicies: true, macroBerserkMode: "giant" }
+	} );
+	g.command( { kind: "select", gid: mob.gid }, 9, mob, local );
+	mob.rarity = 4;
+	g.step( 10, local );
+	assert.equal( g.skillTarget(), mob.gid );
+	g.receive( monsterHit( local.gid, other.gid, 1, 5 ), 11 );
+	g.step( 12, local );
+	assert.ok( sent.every( row => row.opcode !== BERSERK ) );
+	g.receive( monsterHit( local.gid, mob.gid, 2, 5 ), 13 );
+	g.step( 14, local );
+	assert.equal( sent.filter( row => row.opcode === BERSERK ).length, 1 );
+	g.dispose();
+});
+
+test("Berserk does not fire during pursuit or with a partial gauge", () => {
+	const { g, local, mob, other, sent } = huntWorld( 1, false, true, {
+		gauge: 5,
+		basic: RANGED_BASICS[0],
+		targetOffset: [ 240, 0 ],
+		preferences: { macroHuntPolicies: true, macroBerserkMode: "all" }
+	} );
+	other.appearanceState = [ 2, 0, 0 ];
+	g.step( 10, local );
+	g.step( 110, local );
+	assert.deepEqual( sent.map( row => row.opcode ), [ SELECT, MOVE ] );
+	const inReach = { ...local, x: local.x + 180 };
+	g.correct( inReach, 150 );
+	g.receive( { opcode: 0x30b3, payload: Uint8Array.of( 4, 4, 0, 0, 0, 0 ) }, 151 );
+	g.receive( monsterHit( local.gid, mob.gid, 1, 5 ), 152 );
+	g.step( 153, inReach );
+	assert.ok( sent.every( row => row.opcode !== BERSERK ) );
+	g.dispose();
+});
+
+for ( const basic of RANGED_BASICS.slice( 0, 2 ) ) {
+	const ammo = basic.kind === 6 ? ARROWS : BOLTS;
+	const otherAmmo = ammo === ARROWS ? BOLTS : ARROWS;
+	for ( const quantity of [ 0, 9, 10 ] ) {
+		test(`${basic.name}: return scroll at ${quantity} usable munition despite wrong-kind stock`, () => {
+			/** @type {NonNullable<Parameters<typeof huntWorld>[3]>["stacks"]} */
+			const stacks = quantity ?
+				[
+					[ 7, ammo, 4 ],
+					[ 14, ammo, 3 ],
+					[ 15, ammo, quantity - 7 ],
+					[ 16, otherAmmo, 100 ],
+					[ 13, RETURN_SCROLL, 1 ]
+				] :
+				[ [ 7, otherAmmo, 4 ], [ 14, otherAmmo, 100 ], [ 13, RETURN_SCROLL, 1 ] ];
+			const { g, local, sent } = huntWorld( 1, false, false, {
+				basic,
+				stacks,
+				preferences: { macroMunitionReturn: true }
+			} );
+			g.step( 10, local );
+			if ( quantity < 10 ) {
+				assert.deepEqual( sent.map( row => row.opcode ), [ 0x75bd, 0x7554 ] );
+				assert.deepEqual( sent[0]?.payload, Uint8Array.of( 13, 0xec, 9 ) );
+				assert.deepEqual( sent[1]?.payload, Uint8Array.of( 0, 2, 0 ) );
+				g.receive( macroAnswer( 0, 2, 1, 0, 0 ), 11 );
+				g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 13, 0, 0, 0xec, 9 ) }, 12 );
+				const state = g.take();
+				assert.ok( state );
+				assert.equal( state.sroMacro?.huntOn, false );
+				assert.equal( state.returnScroll?.refObjId, RETURN_SCROLL.refObjId );
+			} else {
+				assert.deepEqual( sent.map( row => row.opcode ), [ SELECT ] );
+			}
+			g.dispose();
+		});
+	}
+}
+
+for (
+	const [label, enabled, ranged, hasScroll] of [
+		[ "disabled option", false, true, true ],
+		[ "no scroll", true, true, false ],
+		[ "melee weapon", true, false, true ]
+	]
+) {
+	test(`low munition does not return: ${label}`, () => {
+		const basic = ranged ?
+			RANGED_BASICS[0] :
+			{ name: "SKILL_CH_SWORD_BASE_01", id: 2, group: 2, weapon: 1, kind: 2, itemRange: 6 };
+		const { g, local, sent } = huntWorld( 1, false, false, {
+			basic,
+			preferences: { macroMunitionReturn: enabled },
+			stacks: hasScroll ? [ [ 13, RETURN_SCROLL, 1 ] ] : []
+		} );
+		g.step( 10, local );
+		assert.deepEqual( sent.map( row => row.opcode ), [ SELECT ] );
+		g.dispose();
+	});
 }
 
 test("Stay in center approaches a distant in-radius monster, completes combat, then returns before selecting another", () => {

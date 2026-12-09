@@ -475,14 +475,19 @@ import {
 	HUNT_BYTE_PILLAR,
 	HUNT_BYTE_RANGE,
 	HUNT_RANGE_IN_PLACE,
+	huntBerserkMatches,
 	huntContains,
 	huntItemKind,
+	huntMunitionCount,
+	huntPreferredMonster,
 	huntRangeReach,
 	huntSearchPoints,
 	isDimensionPillarTarget,
 	isMacroHuntNeverTarget,
 	macroUsageTimeEnded,
 	pickMacroHuntAction,
+	type HuntBerserkMode,
+	type HuntMonsterPriority,
 	wornEquipmentBroken
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import {
@@ -1160,7 +1165,8 @@ sent. A cost whose vital inputs are unknown waits for the server's answer.
 	function pressAdmitted(
 		metadata: SkillMetadata | undefined,
 		local: EntityState | undefined,
-		mpInFlight = 0
+		mpInFlight = 0,
+		instant = false
 	): boolean {
 		if ( !metadata || !local ) return false;
 		// TargetActionSkill refuses every mounted press and consumes a seated
@@ -1168,7 +1174,9 @@ sent. A cost whose vital inputs are unknown waits for the server's answer.
 		if ( local.mountedOn || local.movementMode === MOVEMENT_SEATED ) return false;
 		if ( !potionFacts.maxMp && metadata.mpPercent ) return false;
 		const admission = pressAdmission( {
-			admit: metadata.admit,
+			// Instant coatings take the server's separate activity lane; the
+			// server, not the ordinary press predictor, owns their replacement.
+			admit: instant && metadata.admit ? { ...metadata.admit, replace: undefined } : metadata.admit,
 			needsFooting: metadata.needsFooting,
 			mpCost: skillMpCost( metadata, potionFacts.maxMp )
 		}, {
@@ -2127,6 +2135,17 @@ pending copy, and the next settings replay repairs what it commits.
 	>();
 	let macroHuntStartedAtMs = 0;
 	let macroStayInCenter = false;
+	// Undefined Berserk mode leaves the later-native byte 2 in charge.
+	const macroHuntPolicy = {
+		berserk: undefined as HuntBerserkMode | undefined,
+		priority: undefined as HuntMonsterPriority | undefined,
+		munition: false
+	};
+	const macroCoating = { enabled: false, pending: undefined as { skill: number; until: number; } | undefined };
+	// B341 refuses; success spends the gauge in 30B3. Until one arrives,
+	// custom Auto Hunt will not repeat a Berserk request. Manual presses
+	// and the native Hunt mode keep their existing command admission.
+	let berserkPending = false;
 	const macroHuntArea = {
 		center: undefined as Pose | undefined,
 		engagedGid: undefined as number | undefined,
@@ -2637,6 +2656,8 @@ clears it when another character enters.
 		macroSwapPending = undefined;
 		macroSwapRetries.clear();
 		macroHuntStartedAtMs = 0;
+		berserkPending = false;
+		macroCoating.pending = undefined;
 		clearMacroHuntArea();
 		macroHuntLastAction = "";
 		macroHuntLastActionAtMs = 0;
@@ -2888,6 +2909,11 @@ The Experimental window's gameplay rows (experimentalGameplay).
 			}
 			sroMacroEnabled = value.sroMacro === true;
 			macroStayInCenter = value.macroStayInCenter === true;
+			macroHuntPolicy.berserk = value.macroBerserkMode;
+			macroHuntPolicy.priority = value.macroMonsterPriority;
+			macroHuntPolicy.munition = value.macroMunitionReturn === true;
+			macroCoating.enabled = value.macroAttackOnlyImbue === true;
+			combat.takeLocalStrikeTargets();
 			macroDotLimit = value.macroDotLimit === true;
 			if ( !sroMacroEnabled || !macroDotLimit ) macroDotFlight = undefined;
 			predictedQueuedCast = value.predictedQueuedCast === true;
@@ -3637,9 +3663,10 @@ state here before a command can claim a native wire conversation.
 				return null;
 			}
 			if ( command.kind === "berserk" ) {
-				return localGid && feedback.gauge() === 5 ?
-					sendFrame( { opcode: BERSERK_REQUEST_OPCODE, payload: Uint8Array.of( 1 ) } ) :
-					null;
+				if ( !localGid || feedback.gauge() !== 5 ) return null;
+				const request = sendFrame( { opcode: BERSERK_REQUEST_OPCODE, payload: Uint8Array.of( 1 ) } );
+				berserkPending = true;
+				return request;
 			}
 			if ( command.kind === "effect-cancel" ) {
 				const { skillId, token } = command;
@@ -5822,7 +5849,12 @@ Packet handling must not depend on which HUD panel is currently open.
 		receive( frame: WireFrame, now: number, chatSender?: EntityState, stallReceipt?: { title?: string; } ) {
 			const inventoryBefore = inventory.state().inventory;
 			// Every skill press is answered at once by B245 or B2CD.
-			const answer = skillPressAnswer( frame, localGid );
+			const coating = macroCoating.pending;
+			const coatingAnswer = !!coating && frame.opcode === SKILL_CAST_RESULT_OPCODE && frame.payload[0] === 1 &&
+				frame.payload.length >= MACRO_CAST_OPEN_TOKEN_OFFSET &&
+				viewOf( frame.payload ).getUint32( 2, true ) === coating.skill &&
+				viewOf( frame.payload ).getUint32( 6, true ) === localGid;
+			const answer = coatingAnswer ? null : skillPressAnswer( frame, localGid );
 			if ( answer ) skillPress.answered( now );
 			// A local cast opened or a press was refused: no run-up waits.
 			if ( answer && frame.opcode === SKILL_CAST_RESULT_OPCODE && skillPress.approachEnded() ) dirty = true;
@@ -6479,6 +6511,7 @@ Packet handling must not depend on which HUD panel is currently open.
 						undefined
 				);
 				if ( feedbackResult ) {
+					if ( feedback.gauge() < 5 ) berserkPending = false;
 					if ( feedbackResult.messages?.length ) {
 						notices = [
 							...notices,
@@ -7447,6 +7480,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					// 776830: the local player's own cast of a skill that assists,
 					// at a target in the world, sends its attack pets in.
 					const cast = ownCastTarget( frame.payload, localGid );
+					if ( coatingAnswer ) macroCoating.pending = undefined;
 					if ( cast && cast.target && combat.assistsCompanions( cast.skill ) && readEntity( cast.target ) ) {
 						const pets = [ ...cosRecords.values() ].map( record => ({
 							...record,
@@ -7611,6 +7645,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				if ( frame.opcode === BERSERK_RESPONSE_OPCODE ) {
 					const p = frame.payload;
 					if ( !p.length || p.length !== (p[0] === 1 ? 1 : 2) ) throw Error( "Invalid Berserk response" );
+					if ( p[0] !== 1 ) berserkPending = false;
 					const notice = p[0] === 1 ? null : constantNativeNotice( 26, p[1]! );
 					if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 					dirty = true;
@@ -8018,9 +8053,10 @@ before take assembles the presentation snapshot.
 			checkMacroPotion( now );
 			// Hunt selects (and survives) before the skill tick so a new
 			// target is visible to Auto-Skills on the same frame.
+			const strikes = combat.takeLocalStrikeTargets();
 			if ( !huntReturning ) {
-				checkMacroHunt( now, local );
-				checkMacroSkill( now, local );
+				checkMacroHunt( now, local, strikes );
+				if ( !checkMacroCoating( now, local, strikes ) ) checkMacroSkill( now, local );
 			}
 
 			// A predicted attack chase follows its target: while the target
@@ -8419,6 +8455,8 @@ World transfer retires spatial work while retaining character/session data.
 			targeting.clear();
 			combat.clear( true );
 			macroDotFlight = undefined;
+			berserkPending = false;
+			macroCoating.pending = undefined;
 			clearMacroHuntArea();
 			skillPress.clear();
 			localGid = 0;
@@ -8579,6 +8617,72 @@ The catalogue identifies the authored family but does not publish its efr.
 	}
 	/*
 ================
+isMacroWeaponCoating
+
+Authored skilldata Basic_Code families admitted by parseSkillImbue and
+compilePoisonCoating. Category 3 and the poison instruction alone are not
+specific: Rogue poison traps and Warlock DoTs are not weapon coatings.
+================
+	*/
+	function isMacroWeaponCoating( metadata: SkillMetadata ): boolean {
+		return macroHuntChainingImbue( metadata ) || metadata.name.startsWith( "SKILL_CH_FIRE_GIGONGTA_" ) ||
+			metadata.name.startsWith( "SKILL_CH_COLD_GIGONGTA_" ) ||
+			metadata.name.startsWith( "SKILL_EU_ROG_POISONA_BLADE_" );
+	}
+	/*
+================
+checkMacroCoating
+
+Port-only, custom. An actual strike earns one chance to refresh the coating.
+The instant self-effect request does not replace the client's held press or
+the server's queued attack. It never swaps away the attacking weapon.
+================
+	*/
+	function checkMacroCoating( now: number, local: EntityState | undefined, strikes: readonly number[] | undefined ) {
+		const settings = sroMacro.view();
+		if (
+			!macroCoating.enabled || !sroMacroEnabled || !settings?.skillOn || !live || !local || !potionFacts.alive
+		) {
+			return false;
+		}
+		if ( !strikes?.length || inventory.state().inventoryPending || (macroCoating.pending?.until ?? 0) > now ) {
+			return false;
+		}
+		const stationary = settings.huntOn && macroHuntStationary( settings.hunt );
+		if ( macroRegionIsTown( local.regionId ) || teleportMode === 1 || returnScroll ) return false;
+		const state = combat.state();
+		if (
+			!strikes.some( gid => {
+				const victim = readEntity( gid );
+				return !!victim && victim.appearanceState?.[0] !== 2 && state.vitals.find( row =>
+							row.gid === gid
+						)?.hp !== 0 &&
+					(!settings.huntOn || macroHuntArea.engagedGid === gid);
+			} )
+		) return false;
+		if (
+			state.attachedEffects.some( effect =>
+				effect.gid === localGid &&
+				(effect.remainingMs === undefined || now - (effect.receivedAtMs ?? now) < effect.remainingMs) &&
+				catalog.some( row => row.id === effect.skill && isMacroWeaponCoating( row ) )
+			)
+		) return false;
+		for ( const { skill } of [ ...settings.buff, ...settings.attack ] ) {
+			const row = catalog.find( r => r.id === skill );
+			if ( !row || !isMacroWeaponCoating( row ) || !castableSkill( skill ) || row.haltsWalk !== false ) continue;
+			if ( stationary && macroHuntChainingImbue( row ) ) continue;
+			if ( skillCooldown( state.skillCooldowns, skill, row.cooldownGroup ?? 0, now ) ) continue;
+			if ( !pressAdmitted( row, local, 0, true ) ) continue;
+			// This instant activity does not own movement or skillPress's
+			// ordinary command acknowledgement. Keep both intact.
+			send( combat.skill( skill ) );
+			macroCoating.pending = { skill, until: now + MACRO_SKILL_QUEUE_HOLD_MS };
+			return true;
+		}
+		return false;
+	}
+	/*
+================
 observeMacroDotFlight
 
 Only the matching cast's close unlocks after B245 opens it. An arm is not
@@ -8730,6 +8834,7 @@ equip was attempted, false when the next entry may be tried immediately.
 		if ( !castableSkill( skillId ) ) return false;
 		const metadata = catalog.find( row => row.id === skillId );
 		if ( !metadata || metadata.groundTarget || metadata.basicAttack ) return false;
+		if ( macroCoating.enabled && isMacroWeaponCoating( metadata ) ) return false;
 		if ( settings.huntOn && pick.list === "attack" && !macroHuntSkillAllowed( metadata, settings.hunt ) ) {
 			return false;
 		}
@@ -9221,7 +9326,7 @@ basic-attacks its target through the attack command instead — the
 native combat step's own fallback (006de280, #5170).
 ================
 	*/
-	function checkMacroHunt( now: number, local: EntityState | undefined ) {
+	function checkMacroHunt( now: number, local: EntityState | undefined, strikes: readonly number[] | undefined ) {
 		const settings = sroMacro.view();
 		const pose = movement.state().pose;
 		const inTown = macroRegionIsTown( pose?.regionId ?? -1 );
@@ -9303,6 +9408,7 @@ native combat step's own fallback (006de280, #5170).
 		const attacks = settings.attack.flatMap( entry => {
 			const metadata = catalog.find( row => row.id === entry.skill );
 			return settings.skillOn && metadata && !metadata.groundTarget && !metadata.basicAttack &&
+					!(macroCoating.enabled && isMacroWeaponCoating( metadata )) &&
 					castableSkill( entry.skill ) && macroHuntSkillAllowed( metadata, settings.hunt ) ?
 				[ metadata ] :
 				[];
@@ -9345,7 +9451,7 @@ native combat step's own fallback (006de280, #5170).
 		macroHuntArea.engagedGid = targetLivingMonster ? target.gid : undefined;
 		if ( target?.kind === "monster" && !targetLivingMonster ) macroHuntStopCombat( now, local );
 		const nearest = pose && !targetLivingMonster ?
-			nearestMonster( listMonsters().filter( eligible ), pose, Infinity ) :
+			huntPreferredMonster( listMonsters().filter( eligible ), pose, macroHuntPolicy.priority ?? "none" ) :
 			undefined;
 		const party = new Set( social.members.map( member => member.id ) );
 		const pickup = pose && center && localGid && !stationary ?
@@ -9368,6 +9474,11 @@ native combat step's own fallback (006de280, #5170).
 			startedAtMs: macroHuntStartedAtMs,
 			nowMs: now,
 			berserkGauge: feedback.gauge(),
+			berserkOnAttack: macroHuntPolicy.berserk === undefined ?
+				undefined :
+				!berserkPending && !!target && targetLivingMonster && settings.skillOn &&
+				strikes?.includes( target.gid ) === true && huntBerserkMatches( macroHuntPolicy.berserk, target ),
+			munitionCount: macroHuntPolicy.munition ? huntMunitionCount( bag ) : undefined,
 			potionOn: settings.potionOn,
 			skillOn: settings.skillOn,
 			hpPotionCount: countRef( hpRef ),

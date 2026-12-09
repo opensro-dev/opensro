@@ -32,11 +32,15 @@ import {
 	potionSlot
 } from "@/engine/foundation/gameplay/sro-macro";
 import { macroGearItem } from "@/engine/foundation/gameplay/sro-macro-skill";
+import { HUNT_BYTE_BERSERK } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import {
+	MACRO_HUNT_BERSERK_LABELS,
 	MACRO_HUNT_CHECKS,
 	MACRO_HUNT_GROUPS,
 	MACRO_HUNT_PREFERENCES,
+	MACRO_HUNT_PRIORITY_CAPTION,
+	MACRO_HUNT_PRIORITY_LABELS,
 	MACRO_ID,
 	MACRO_PERCENT_DEFAULT,
 	MACRO_POTION_ROWS,
@@ -121,7 +125,8 @@ layout (acquired left, Weapon/Shield + skills-to-use right).
 */
 function optionsSize(
 	tab: MacroKind,
-	potionPage: keyof typeof MACRO_POTION_ROWS
+	potionPage: keyof typeof MACRO_POTION_ROWS,
+	huntPolicies: boolean
 ): { readonly width: number; readonly height: number; } {
 	const chrome = BODY_TOP + OPTIONS_FOOTER;
 	if ( tab === MACRO_POTION ) {
@@ -143,7 +148,7 @@ function optionsSize(
 	if ( tab === MACRO_HUNT ) {
 		return {
 			width: OPTIONS_WIDTH,
-			height: chrome + 8 + MACRO_HUNT_GROUPS.length * (ROW + 4) + 8 +
+			height: chrome + 8 + (MACRO_HUNT_GROUPS.length + Number( huntPolicies )) * (ROW + 4) + 8 +
 				(MACRO_HUNT_CHECKS.length + MACRO_HUNT_PREFERENCES.length) * ROW + 8
 		};
 	}
@@ -524,7 +529,7 @@ CNIFMacroWnd: the section tabs over the draft, then Save and Cancel.
 */
 function drawOptions( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWindowView, draft: MacroSettings ) {
 	const admission = paint.beginWindow( frame );
-	const { width, height } = optionsSize( view.hud.tab, view.hud.potionPage );
+	const { width, height } = optionsSize( view.hud.tab, view.hud.potionPage, view.huntPreferences.macroHuntPolicies );
 	const [px, py] = paint.windowOrigin( frame, {
 		name: "SroMacroOptions",
 		initial: [
@@ -833,14 +838,38 @@ check boxes below.
 */
 function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: UiRect ) {
 	const [x, y, width] = body;
+	const policies = view.huntPreferences.macroHuntPolicies;
+	const preferences = { ...view.huntPreferences, ...view.hud.huntPreferenceDraft };
+	const choiceX = x + width - 184, choiceWidth = 172;
 	MACRO_HUNT_GROUPS.forEach( ( group, i ) => {
 		const top = y + 8 + i * (ROW + 4);
 		pen.text( group.caption, [ x + 12, top, width - 200, ROW ] );
+		if ( policies && group.byte === HUNT_BYTE_BERSERK ) {
+			pen.button(
+				"hunt-preference:macroBerserkMode",
+				MACRO_HUNT_BERSERK_LABELS[preferences.macroBerserkMode],
+				choiceX,
+				top,
+				choiceWidth
+			);
+			return;
+		}
 		const held = draft.hunt[group.byte] ?? 0;
 		const choice = group.choices.find( c => c.value === held ) ?? group.choices[0]!;
-		pen.button( `hunt-group:${group.byte}`, choice.label, x + width - 184, top, 172 );
+		pen.button( `hunt-group:${group.byte}`, choice.label, choiceX, top, choiceWidth );
 	} );
-	const checksTop = y + 8 + MACRO_HUNT_GROUPS.length * (ROW + 4) + 8;
+	const priorityTop = y + 8 + MACRO_HUNT_GROUPS.length * (ROW + 4);
+	if ( policies ) {
+		pen.text( MACRO_HUNT_PRIORITY_CAPTION, [ x + 12, priorityTop, width - 200, ROW ] );
+		pen.button(
+			"hunt-preference:macroMonsterPriority",
+			MACRO_HUNT_PRIORITY_LABELS[preferences.macroMonsterPriority],
+			choiceX,
+			priorityTop,
+			choiceWidth
+		);
+	}
+	const checksTop = priorityTop + (policies ? ROW + 4 : 0) + 8;
 	MACRO_HUNT_CHECKS.forEach( ( check, i ) => {
 		pen.check(
 			`hunt-check:${check.byte}`,
@@ -866,11 +895,11 @@ huntPreference
 Both skins show the same caption and the same draft value.
 ================
 */
-function huntPreference( pen: Pen, view: MacroWindowView, key: MacroHuntPreference, rect: UiRect ) {
-	const entry = MACRO_HUNT_PREFERENCES.find( row => row.key === key )!;
+function huntPreference( pen: Pen, view: MacroWindowView, key: MacroHuntPreference, rect: UiRect, caption?: string ) {
+	const label = caption ?? MACRO_HUNT_PREFERENCES.find( row => row.key === key )!.caption;
 	pen.check(
 		"hunt-preference:" + key,
-		entry.caption,
+		label,
 		rect,
 		view.hud.huntPreferenceDraft[key] ?? view.huntPreferences[key]
 	);
@@ -885,7 +914,7 @@ export function drawMacroHuntPreference(
 	frame: UiAuthoredFrame,
 	paint: MacroPaint,
 	view: MacroWindowView,
-	placement: { readonly key: MacroHuntPreference; readonly rect: UiRect; }
+	placement: { readonly key: MacroHuntPreference; readonly rect: UiRect; readonly caption?: string; }
 ) {
-	huntPreference( penOf( frame, paint ), view, placement.key, placement.rect );
+	huntPreference( penOf( frame, paint ), view, placement.key, placement.rect, placement.caption );
 }
