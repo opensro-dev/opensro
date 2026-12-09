@@ -4,9 +4,11 @@
 world.ts - transport admission, reconnect and departure for one world session
 
 The session owner: its phase and attempt, the order a step runs in, and
-where each inbound frame goes. The rules and lifecycles it drives live
+the failures that end an attempt. The rules and lifecycles it drives live
 beside it:
 
+- world-state.ts: the session's record, which this file owns.
+- world-inbound.ts: where each inbound frame goes.
 - mint-queue.ts: the outstanding admission mint.
 - reference-load.ts: the references load a version 2 answer needs.
 - entry-answer.ts: the EnterWorld result and its wrapper (#4421).
@@ -24,65 +26,33 @@ resumes in; only an exhausted grace rejects the entry.
 
 ===========================================================================
 */
-import { isWorldControl } from "@/engine/foundation/gameplay/commerce-controls";
 import { createNetwork, outOfMemoryFailure } from "@/engine/runtime/simulation/worker/network/network";
 import { createWorldCore } from "./core";
 import { createDeparture } from "./departure";
 import { createAttemptEvidence } from "./attempt-evidence";
-import { createEntryDeadline, createStallWatch } from "./link-watch";
+import { ADMISSION_TIMEOUT_MS, createEntryDeadline, createStallWatch } from "./link-watch";
 import { type Completion, createMintQueue, type Mint, type MintKind } from "./mint-queue";
 import { createReferenceLoad, type LoadWorldReferences } from "./reference-load";
 import { isDefinitiveRefusal, retryDelay, shouldRetry, WORLD_TIMEOUT_ERROR } from "./retry-policy";
 import { worldEndpoints } from "./world-endpoint";
+import { createWorldInbound } from "./world-inbound";
+import { createWorldState, transition } from "./world-state";
 import {
-	constantsDigestOf,
-	diagnosticSessionOf,
-	type EnterWorldWrapper,
-	parseEnterWorldResult,
-	referencedBootstrap,
-	withPublishedReferences,
-	WRAPPER_INLINE,
-	WRAPPER_REFERENCED
-} from "./entry-answer";
-import {
-	bootstrapFailure,
 	createDegradationLedger,
 	degradedIncident,
-	ENTRY_REFUSED_FAILURE,
 	failureIncident,
 	GENERIC_FAILURE_MESSAGE,
 	idleStepFailure,
 	inboundAge,
 	type IncidentScene,
 	newIncidentId,
-	REFERENCE_FAILURE,
-	RESUME_EXPIRED_FAILURE,
 	STALL_FAILURE,
 	stepFailure
 } from "./world-incident";
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
-import type { HuntingGuideSource } from "@/engine/contracts/hunting-guide";
-import {
-	type ClientIncident,
-	type NetworkFailure,
-	type WireFrame,
-	WELCOME_RESUMED,
-	WELCOME_RESUMED_OFFSET,
-	WELCOME_TOKEN_OFFSET
-} from "@/engine/contracts/network";
-import {
-	ENTER_WORLD_RESULT_OPCODE,
-	GAME_READY_OPCODE,
-	OBJECT_LIST_FINALIZE_OPCODE,
-	PREDICTED_MOVE_RESULT_OPCODE,
-	RESET_CLIENT_ACK_OPCODE,
-	RESET_CLIENT_OPCODE,
-	RESET_REGION_OPCODE,
-	TRANSPORT_CONTROL_MAX_OPCODE,
-	TRANSPORT_PONG_OPCODE,
-	TRANSPORT_WELCOME_OPCODE
-} from "@/engine/contracts/opcodes";
-const ADMISSION_TIMEOUT_MS = 10000;
+import type { ClientIncident, NetworkFailure, WireFrame } from "@/engine/contracts/network";
+import { GAME_READY_OPCODE } from "@/engine/contracts/opcodes";
+
 // The wait for the EnterWorld answer once the entry is presented. The
 // answer is one multi-megabyte record: on the WebTransport path its
 // chunks prove the link as they land, but on the socket a WebSocket
@@ -97,18 +67,9 @@ const ADMISSION_TIMEOUT_MS = 10000;
 // window without one inbound byte is a dead link, not a slow one,
 // and this wait is where it fails.
 const ENTER_WORLD_ANSWER_TIMEOUT_MS = 60000;
-const REFERENCE_TIMEOUT_MS = 30000;
 const MAX_CHARACTER_NAME_LENGTH = 64;
-const HEX_RADIX = 16;
 // The stall watch names this lane when the core names none.
 const DEFAULT_STALL_LANE = "request";
-
-/*
-================
-Phase
-================
-*/
-type Phase = "disconnected" | "connecting" | "entering-world" | "world" | "reconnecting";
 
 /*
 ================
@@ -135,11 +96,7 @@ export function createWorldSession(
 	loadWorldReferences: LoadWorldReferences,
 	reportIncident: ( incident: ClientIncident ) => void
 ) {
-	let failure: string | null = null, disposed = false;
-	// True while failure is a refusal no retry can change: the retry rule
-	// never retries it.
-	let failureDefinitive = false;
-	let diagnosticSession = "", disconnectMessage = "", incidentID = "";
+	const state = createWorldState();
 	const mints = createMintQueue( mint );
 	const referenceLoad = createReferenceLoad( loadWorldReferences );
 	const degradations = createDegradationLedger();
@@ -147,23 +104,20 @@ export function createWorldSession(
 	const entryDeadline = createEntryDeadline();
 	const stallWatch = createStallWatch();
 	const network = createNetwork( onNetworkFailure );
-	let pingMs: number | null = null;
 	const core = createWorldCore( network.send );
 	const departure = createDeparture( network.send, core.notice );
-	let completedDeparture: 1 | 2 | 0 = 0;
-	let phase: Phase = "disconnected";
-	let character = "", division = "", transport = "", endpoint = "", resume: Uint8Array | undefined;
-	// The advertised transport was an edge route (session.ts): no WebTransport.
-	let edgeRoute = false;
-	let boundThisTransport = false, resumedTransport = false, entryAttempt = false;
-	// The session-constants digest the current world build holds (#4421):
-	// stated on the next EnterWorld so the answer can omit the constant
-	// sections. Cleared when a fresh character entry begins.
-	let heldConstants = "";
-	let lastError: string | undefined;
-	let huntingGuide: HuntingGuideSource | undefined;
-	let now = 0, inboundSeen = 0, retryAt = 0, attempt = 0, reconnectSince = 0;
-	let hasWorld = false, ready = false, revision = 0;
+	const inbound = createWorldInbound( {
+		state,
+		core,
+		departure,
+		referenceLoad,
+		entryDeadline,
+		attemptEvidence,
+		send: frame => network.send( frame ),
+		request: kind => request( kind ),
+		failed: ( error, frame, reason ) => onNetworkFailure( error, frame, reason ),
+		departed: departed => completeDeparture( departed )
+	} );
 
 	/*
 	================
@@ -172,9 +126,9 @@ export function createWorldSession(
 	*/
 	function incidentScene(): IncidentScene {
 		return {
-			session: diagnosticSession || undefined,
-			phase,
-			character,
+			session: state.diagnosticSession || undefined,
+			phase: state.phase,
+			character: state.character,
 			region: core.region(),
 			journal: network.recentJournal()
 		};
@@ -189,7 +143,7 @@ export function createWorldSession(
 	*/
 	function reportDegradations() {
 		for ( const degradation of core.takeDegradations() ) {
-			if ( !degradations.admit( diagnosticSession, degradation.code ) ) continue;
+			if ( !degradations.admit( state.diagnosticSession, degradation.code ) ) continue;
 			reportIncident( degradedIncident( degradation, incidentScene() ) );
 		}
 	}
@@ -199,42 +153,22 @@ export function createWorldSession(
 	================
 	*/
 	function onNetworkFailure( error: string, frame?: WireFrame, reason?: NetworkFailure ) {
-		failure = error;
+		state.failure = error;
 		attemptEvidence.noteReason( reason );
-		disconnectMessage = reason?.message ?? GENERIC_FAILURE_MESSAGE;
+		state.disconnectMessage = reason?.message ?? GENERIC_FAILURE_MESSAGE;
 		if ( reason?.category === "expected" ) {
-			incidentID = "";
+			state.incidentID = "";
 			return;
 		}
-		incidentID = newIncidentId();
+		state.incidentID = newIncidentId();
 		reportIncident( failureIncident( {
-			id: incidentID,
+			id: state.incidentID,
 			error,
 			frame,
 			reason,
 			transportSession: network.transportSessionId(),
 			scene: incidentScene()
 		} ) );
-	}
-	/*
-	================
-	transition
-	================
-	*/
-	function transition( next: Phase ) {
-		phase = next;
-		revision++;
-	}
-	/*
-	================
-	noteProgress
-
-	A frame on the socket or a chunk of the reference body proves the link is
-	still delivering: the entry deadline slides by its window (link-watch.ts).
-	================
-	*/
-	function noteProgress() {
-		entryDeadline.progress( now );
 	}
 	/*
 	================
@@ -250,10 +184,10 @@ export function createWorldSession(
 		const since = core.outstandingSince();
 		const lane = core.outstandingLane() ?? DEFAULT_STALL_LANE;
 		// Always stepped: an answered request resets the watch.
-		const stalled = stallWatch.step( now, since, network.receivedAt() );
+		const stalled = stallWatch.step( state.now, since, network.receivedAt() );
 		if ( !stalled || since === undefined ) return;
 		onNetworkFailure(
-			`Transport stalled: the ${lane} lane waited ${Math.round( now - since )} ms with no frame arriving; ${
+			`Transport stalled: the ${lane} lane waited ${Math.round( state.now - since )} ms with no frame arriving; ${
 				inboundAge( network.receivedAt() )
 			}`,
 			undefined,
@@ -278,8 +212,8 @@ export function createWorldSession(
 	================
 	*/
 	function request( kind: MintKind ) {
-		entryDeadline.arm( now, ADMISSION_TIMEOUT_MS );
-		mints.request( kind, character );
+		entryDeadline.arm( state.now, ADMISSION_TIMEOUT_MS );
+		mints.request( kind, state.character );
 	}
 	/*
 	================
@@ -288,17 +222,17 @@ export function createWorldSession(
 	*/
 	function connect() {
 		cancel();
-		boundThisTransport = false;
-		resumedTransport = false;
-		failure = null;
-		failureDefinitive = false;
-		disconnectMessage = "";
-		incidentID = "";
-		lastError = undefined;
+		state.boundThisTransport = false;
+		state.resumedTransport = false;
+		state.failure = null;
+		state.failureDefinitive = false;
+		state.disconnectMessage = "";
+		state.incidentID = "";
+		state.lastError = undefined;
 		// Every attempt - fresh entry, resume, retry - passes through
 		// here, so this baseline is the attempt's alone (#2311 item 4).
 		attemptEvidence.begin( network.receivedBytes(), network.received() );
-		transition( hasWorld ? "reconnecting" : "connecting" );
+		transition( state, state.hasWorld ? "reconnecting" : "connecting" );
 		request( "transport" );
 	}
 	/*
@@ -313,15 +247,15 @@ export function createWorldSession(
 		const result = mints.take();
 		if ( !result ) return;
 		if ( result.error ) {
-			failure = result.error;
-			failureDefinitive = isDefinitiveRefusal( result.code );
+			state.failure = result.error;
+			state.failureDefinitive = isDefinitiveRefusal( result.code );
 			attemptEvidence.noteRefusal( result.code );
 			return;
 		}
 		try {
 			openGrant( result );
 		} catch ( error ) {
-			failure = String( error );
+			state.failure = String( error );
 		}
 	}
 	/*
@@ -331,211 +265,15 @@ export function createWorldSession(
 	*/
 	function openGrant( result: Completion ) {
 		if ( result.kind === "transport" ) {
-			network.connect( endpoint, result.token!, resume, edgeRoute );
-			entryDeadline.arm( now, ADMISSION_TIMEOUT_MS );
+			network.connect( state.endpoint, result.token!, state.resume, state.edgeRoute );
+			entryDeadline.arm( state.now, ADMISSION_TIMEOUT_MS );
 			return;
 		}
-		network.enterWorld( division, character, result.token!, heldConstants );
+		network.enterWorld( state.division, state.character, result.token!, state.heldConstants );
 		// The answer's flight is invisible on the socket
 		// (ENTER_WORLD_ANSWER_TIMEOUT_MS): it gets the server's idle bound,
 		// not the admission window.
-		entryDeadline.arm( now, ENTER_WORLD_ANSWER_TIMEOUT_MS );
-	}
-	/*
-	================
-	bindWorld
-
-	Apply a complete bootstrap: the world is bound on this transport, and the
-	native synchronization runs on the admission window.
-	================
-	*/
-	function bindWorld( bootstrap: unknown, receivedAtMs: number ) {
-		core.bootstrap( bootstrap, resumedTransport, receivedAtMs );
-		boundThisTransport = true;
-		hasWorld = true;
-		ready = false;
-		entryDeadline.arm( now, ADMISSION_TIMEOUT_MS );
-	}
-	/*
-	================
-	receiveEnterWorld
-	================
-	*/
-	function receiveEnterWorld( frame: WireFrame ) {
-		if ( phase !== "entering-world" ) {
-			throw new Error( "Unexpected EnterWorld result" );
-		}
-		const result = parseEnterWorldResult( frame.payload );
-		if ( result.refused ) {
-			// The native error code rides to the character screen (S2).
-			attemptEvidence.noteNativeError( result.nativeErrorCode );
-			onNetworkFailure( `EnterWorld rejected: ${result.nativeErrorCode}`, undefined, ENTRY_REFUSED_FAILURE );
-			return false;
-		}
-		const wrapper = result.wrapper;
-		diagnosticSession = diagnosticSessionOf( wrapper ) ?? diagnosticSession;
-		// The answer names the constants digest it travels under (#4421).
-		// What this worker held before the answer decides whether a
-		// references load can be skipped.
-		const previousHeldConstants = heldConstants;
-		heldConstants = constantsDigestOf( wrapper ) ?? heldConstants;
-		if ( wrapper.v === WRAPPER_REFERENCED ) {
-			receiveReferencedAnswer( wrapper, previousHeldConstants );
-			return;
-		}
-		if ( wrapper.v !== WRAPPER_INLINE ) {
-			throw new Error( "Unsupported EnterWorld blob version", { cause: "unsupported_feature" } );
-		}
-		huntingGuide = undefined;
-		bindWorld( wrapper.bootstrap, now );
-	}
-	/*
-	================
-	receiveReferencedAnswer
-
-	A digest-held answer binds on the tables already published (#4421);
-	any other loads its references first.
-	================
-	*/
-	function receiveReferencedAnswer( wrapper: EnterWorldWrapper, previousHeldConstants: string ) {
-		const bootstrap = referencedBootstrap( wrapper );
-		const held = referenceLoad.held( bootstrap, previousHeldConstants );
-		if ( held ) {
-			huntingGuide = held.huntingGuide;
-			bindWorld( withPublishedReferences( bootstrap, held.tables, true ), now );
-			return;
-		}
-		entryDeadline.arm( now, REFERENCE_TIMEOUT_MS );
-		referenceLoad.start( {
-			bootstrap,
-			value: wrapper.references,
-			base: transport,
-			receivedAtMs: now,
-			progress: noteProgress
-		} );
-	}
-	/*
-	================
-	takeReferences
-
-	Bind a loaded answer, or fail on a load that failed.
-	================
-	*/
-	function takeReferences() {
-		const outcome = referenceLoad.take();
-		if ( !outcome ) return;
-		if ( outcome.kind === "failed" ) {
-			onNetworkFailure( outcome.error, undefined, REFERENCE_FAILURE );
-			return;
-		}
-		try {
-			bindWorld( outcome.bootstrap, outcome.receivedAtMs );
-			huntingGuide = outcome.huntingGuide;
-		} catch ( error ) {
-			onNetworkFailure( String( error ), undefined, bootstrapFailure( error ) );
-		}
-	}
-	/*
-	================
-	receive
-
-	One inbound frame, by opcode range. false stops the drain: no later frame
-	of the batch reaches an ended session.
-	================
-	*/
-	function receive( frame: WireFrame ) {
-		// Keep native brackets in the network owner's bounded FIFO until the
-		// matching reference resource has passed integrity and schema ingress.
-		// A queued head frame is re-presented on every step, so it must not
-		// note progress: reference bytes alone prove the link during a load.
-		if ( referenceLoad.busy() ) return false;
-		noteProgress();
-		if ( frame.opcode === TRANSPORT_WELCOME_OPCODE ) return receiveWelcome( frame );
-		if ( frame.opcode === ENTER_WORLD_RESULT_OPCODE ) return receiveEnterWorld( frame );
-		if ( frame.opcode === PREDICTED_MOVE_RESULT_OPCODE ) return receivePredictedMove( frame );
-		if ( isWorldControl( frame.opcode ) ) return receiveWorldControl( frame );
-		if ( frame.opcode <= TRANSPORT_CONTROL_MAX_OPCODE ) return receiveTransportControl( frame );
-		return receiveNative( frame );
-	}
-	/*
-	================
-	receiveWelcome
-
-	The network owner has already checked the exact v2 WELCOME layout.
-	================
-	*/
-	function receiveWelcome( frame: WireFrame ) {
-		const resumed = frame.payload[WELCOME_RESUMED_OFFSET] === WELCOME_RESUMED;
-		if ( hasWorld && !resumed ) {
-			// The server's resume grace ended before this client came back.
-			onNetworkFailure( "Server could not resume the previous world session", undefined, RESUME_EXPIRED_FAILURE );
-			return false;
-		}
-		resumedTransport = resumed && hasWorld;
-		resume = frame.payload.slice( WELCOME_TOKEN_OFFSET );
-		transition( "entering-world" );
-		request( "enterworld" );
-		return undefined;
-	}
-	/*
-	================
-	receivePredictedMove
-	================
-	*/
-	function receivePredictedMove( frame: WireFrame ) {
-		if ( boundThisTransport ) core.receive( frame, now );
-	}
-	/*
-	================
-	receiveWorldControl
-
-	A resumed transport replays the frames the old one lost, which can precede
-	its EnterWorld result (a purchase's item reference delta). Native packets
-	are admitted there too; the world they apply to is the one the resume
-	keeps.
-	================
-	*/
-	function receiveWorldControl( frame: WireFrame ) {
-		if ( !boundThisTransport && !resumedTransport ) throw Error( "World control packet before EnterWorld" );
-		core.receive( frame, now );
-	}
-	/*
-	================
-	receiveTransportControl
-	================
-	*/
-	function receiveTransportControl( frame: WireFrame ) {
-		if ( frame.opcode === TRANSPORT_PONG_OPCODE ) return;
-		throw new Error( `Unsupported transport control ${frame.opcode}`, { cause: "unsupported_feature" } );
-	}
-	/*
-	================
-	receiveNative
-	================
-	*/
-	function receiveNative( frame: WireFrame ) {
-		if ( !boundThisTransport && !resumedTransport ) {
-			throw new Error( `Native packet 0x${frame.opcode.toString( HEX_RADIX )} before EnterWorld` );
-		}
-		const departed = departure.receive( frame, now );
-		if ( departed !== null ) {
-			if ( departed ) completeDeparture( departed );
-			return;
-		}
-		core.receive( frame, now );
-		// The complete object bracket ends network admission. Presentation
-		// can take longer (cold assets, a background tab, or a slow GPU). Its
-		// acknowledgement still gates world commands, but must not reconnect
-		// a healthy socket and enqueue another complete bootstrap.
-		if ( frame.opcode === OBJECT_LIST_FINALIZE_OPCODE && boundThisTransport ) entryDeadline.clear();
-		if ( frame.opcode === RESET_CLIENT_OPCODE ) {
-			network.send( { opcode: RESET_CLIENT_ACK_OPCODE, payload: new Uint8Array() } );
-		}
-		if ( frame.opcode === RESET_CLIENT_OPCODE || frame.opcode === RESET_REGION_OPCODE ) {
-			ready = false;
-			transition( "entering-world" );
-			entryDeadline.arm( now, ADMISSION_TIMEOUT_MS );
-		}
+		entryDeadline.arm( state.now, ENTER_WORLD_ANSWER_TIMEOUT_MS );
 	}
 	/*
 	================
@@ -545,17 +283,17 @@ export function createWorldSession(
 	================
 	*/
 	function completeDeparture( departed: 1 | 2 ) {
-		completedDeparture = departed;
+		state.completedDeparture = departed;
 		cancel();
 		core.clear();
-		hasWorld = false;
-		ready = false;
-		resume = undefined;
+		state.hasWorld = false;
+		state.ready = false;
+		state.resume = undefined;
 		entryDeadline.clear();
-		retryAt = 0;
-		failure = null;
-		failureDefinitive = false;
-		transition( "disconnected" );
+		state.retryAt = 0;
+		state.failure = null;
+		state.failureDefinitive = false;
+		transition( state, "disconnected" );
 	}
 	/*
 	================
@@ -575,9 +313,9 @@ export function createWorldSession(
 	*/
 	function noteActivity() {
 		const activity = network.received() + network.receivedBytes();
-		if ( activity === inboundSeen ) return;
-		inboundSeen = activity;
-		noteProgress();
+		if ( activity === state.inboundSeen ) return;
+		state.inboundSeen = activity;
+		inbound.noteProgress();
 	}
 	/*
 	================
@@ -585,10 +323,10 @@ export function createWorldSession(
 	================
 	*/
 	function notePing() {
-		const nextPing = !failure && phase === "world" ? network.pingMs() : null;
-		if ( nextPing === pingMs ) return;
-		pingMs = nextPing;
-		revision++;
+		const nextPing = !state.failure && state.phase === "world" ? network.pingMs() : null;
+		if ( nextPing === state.pingMs ) return;
+		state.pingMs = nextPing;
+		state.revision++;
 	}
 	/*
 	================
@@ -597,8 +335,8 @@ export function createWorldSession(
 	*/
 	function stepLive() {
 		try {
-			departure.step( now );
-			core.step( now );
+			departure.step( state.now );
+			core.step( state.now );
 		} catch ( error ) {
 			const failed = stepFailure( error, inboundAge( network.receivedAt() ), outOfMemoryFailure( error ) );
 			onNetworkFailure( failed.message, undefined, failed.reason );
@@ -611,9 +349,9 @@ export function createWorldSession(
 	*/
 	function stepIdle() {
 		try {
-			core.step( now, false );
+			core.step( state.now, false );
 		} catch ( error ) {
-			if ( !failure ) {
+			if ( !state.failure ) {
 				onNetworkFailure( String( error ), undefined, idleStepFailure( error, outOfMemoryFailure( error ) ) );
 			}
 		}
@@ -626,10 +364,10 @@ export function createWorldSession(
 	================
 	*/
 	function settleEntry() {
-		transition( "world" );
-		entryAttempt = false;
+		transition( state, "world" );
+		state.entryAttempt = false;
 		entryDeadline.clear();
-		attempt = 0;
+		state.attempt = 0;
 		attemptEvidence.settle();
 	}
 	/*
@@ -641,30 +379,30 @@ export function createWorldSession(
 	================
 	*/
 	function settleFailure( error: string ) {
-		attemptEvidence.file( phase, network.receivedBytes(), network.received() );
+		attemptEvidence.file( state.phase, network.receivedBytes(), network.received() );
 		cancel();
 		entryDeadline.clear();
 		const retry = shouldRetry( {
 			error,
 			closeCode: attemptEvidence.closeCode(),
-			definitive: failureDefinitive,
-			hasWorld,
-			resumable: resume !== undefined,
-			entryAttempt,
-			attempt,
-			now,
-			reconnectSince
+			definitive: state.failureDefinitive,
+			hasWorld: state.hasWorld,
+			resumable: state.resume !== undefined,
+			entryAttempt: state.entryAttempt,
+			attempt: state.attempt,
+			now: state.now,
+			reconnectSince: state.reconnectSince
 		} );
 		if ( retry ) {
 			scheduleRetry();
 		} else {
-			retryAt = 0;
-			entryAttempt = false;
-			transition( "disconnected" );
+			state.retryAt = 0;
+			state.entryAttempt = false;
+			transition( state, "disconnected" );
 		}
-		failure = null;
-		failureDefinitive = false;
-		lastError = error;
+		state.failure = null;
+		state.failureDefinitive = false;
+		state.lastError = error;
 	}
 	/*
 	================
@@ -672,10 +410,10 @@ export function createWorldSession(
 	================
 	*/
 	function scheduleRetry() {
-		if ( attempt === 0 ) reconnectSince = now;
-		retryAt = now + retryDelay( attempt );
-		attempt++;
-		transition( "reconnecting" );
+		if ( state.attempt === 0 ) state.reconnectSince = state.now;
+		state.retryAt = state.now + retryDelay( state.attempt );
+		state.attempt++;
+		transition( state, "reconnecting" );
 	}
 
 	return {
@@ -685,29 +423,29 @@ export function createWorldSession(
 		================
 		*/
 		enter( name: string, shard: string, base: string, viaEdgeRoute = false ) {
-			if ( disposed || !name || name.length > MAX_CHARACTER_NAME_LENGTH ) {
+			if ( state.disposed || !name || name.length > MAX_CHARACTER_NAME_LENGTH ) {
 				throw new Error( "Invalid character selection" );
 			}
 			cancel();
 			departure.reset();
-			completedDeparture = 0;
+			state.completedDeparture = 0;
 			// Only the same character entering the same shard again keeps the
 			// log it was away from (#3435). character and division still name
 			// the previous entry here; they are replaced below.
-			core.clear( reentryKeepsChat( { character, division }, name, shard ) );
+			core.clear( reentryKeepsChat( { character: state.character, division: state.division }, name, shard ) );
 			// A fresh entry takes its constants from the answer (#4421);
 			// only re-entries inside this world build state the digest.
-			heldConstants = "";
+			state.heldConstants = "";
 			referenceLoad.forget();
-			hasWorld = false;
-			resume = undefined;
-			entryAttempt = true;
-			attempt = 0;
-			ready = false;
-			character = name;
-			division = shard;
-			edgeRoute = viaEdgeRoute;
-			({ transport, endpoint } = worldEndpoints( base ));
+			state.hasWorld = false;
+			state.resume = undefined;
+			state.entryAttempt = true;
+			state.attempt = 0;
+			state.ready = false;
+			state.character = name;
+			state.division = shard;
+			state.edgeRoute = viaEdgeRoute;
+			({ transport: state.transport, endpoint: state.endpoint } = worldEndpoints( base ));
 			connect();
 		},
 		chatBlocks: core.chatBlocks,
@@ -718,7 +456,7 @@ export function createWorldSession(
 		================
 		*/
 		depart( type: 1 | 2 ) {
-			if ( phase !== "world" || !ready ) throw Error( "World gameplay is not ready" );
+			if ( state.phase !== "world" || !state.ready ) throw Error( "World gameplay is not ready" );
 			departure.request( type );
 		},
 		/*
@@ -727,8 +465,8 @@ export function createWorldSession(
 		================
 		*/
 		takeDeparture() {
-			const value = completedDeparture;
-			completedDeparture = 0;
+			const value = state.completedDeparture;
+			state.completedDeparture = 0;
 			return value;
 		},
 		options: core.options,
@@ -746,12 +484,12 @@ export function createWorldSession(
 		command
 		================
 		*/
-		command( command: GameplayCommand, at = now, inputSeq?: number ) {
+		command( command: GameplayCommand, at = state.now, inputSeq?: number ) {
 			// Record the input as taken before any gate below can drop it
 			// (#1441a): a click refused while loading or reconnecting is still
 			// an input the main thread must not replay.
 			if ( inputSeq !== undefined ) core.noteInput( inputSeq );
-			if ( phase !== "world" || (!ready && command.kind !== "navigation") ) {
+			if ( state.phase !== "world" || (!state.ready && command.kind !== "navigation") ) {
 				throw new Error( "World gameplay is not ready" );
 			}
 			// The countdown belongs to this session; a ground click cancels it
@@ -761,8 +499,8 @@ export function createWorldSession(
 				command;
 			// Commands arrive between fixed steps. Reusing the previous tick
 			// starts a turn behind the pose already drawn on the frame clock.
-			now = Math.max( now, at );
-			core.command( admitted, now );
+			state.now = Math.max( state.now, at );
+			core.command( admitted, state.now );
 		},
 		/*
 		================
@@ -771,12 +509,12 @@ export function createWorldSession(
 		*/
 		ready( travelRevision = core.readyRevision() ) {
 			if ( travelRevision !== core.readyRevision() ) return;
-			if ( phase !== "world" ) {
+			if ( state.phase !== "world" ) {
 				throw new Error( "World is not bound" );
 			}
-			if ( ready ) return;
+			if ( state.ready ) return;
 			network.send( { opcode: GAME_READY_OPCODE, payload: new Uint8Array() } );
-			ready = true;
+			state.ready = true;
 			core.travelReady();
 		},
 		/*
@@ -785,11 +523,11 @@ export function createWorldSession(
 		================
 		*/
 		reconnect() {
-			if ( disposed || !hasWorld || !resume ) {
+			if ( state.disposed || !state.hasWorld || !state.resume ) {
 				throw new Error( "No resumable world" );
 			}
-			attempt = 0;
-			retryAt = 0;
+			state.attempt = 0;
+			state.retryAt = 0;
 			connect();
 		},
 		/*
@@ -807,21 +545,21 @@ export function createWorldSession(
 		disconnect( forget = false ) {
 			cancel();
 			departure.reset();
-			completedDeparture = 0;
-			entryAttempt = false;
+			state.completedDeparture = 0;
+			state.entryAttempt = false;
 			if ( forget ) {
-				diagnosticSession = "";
-				disconnectMessage = "";
-				incidentID = "";
-				if ( hasWorld ) core.clear( true );
-				hasWorld = false;
-				resume = undefined;
+				state.diagnosticSession = "";
+				state.disconnectMessage = "";
+				state.incidentID = "";
+				if ( state.hasWorld ) core.clear( true );
+				state.hasWorld = false;
+				state.resume = undefined;
 			}
 			entryDeadline.clear();
-			retryAt = 0;
-			failure = null;
-			failureDefinitive = false;
-			transition( "disconnected" );
+			state.retryAt = 0;
+			state.failure = null;
+			state.failureDefinitive = false;
+			transition( state, "disconnected" );
 		},
 		/*
 		================
@@ -835,29 +573,29 @@ export function createWorldSession(
 		step( time: number ) {
 			// A command may already have advanced this clock while an overdue
 			// fixed tick was queued. Catch-up must never rewind that command.
-			now = Math.max( now, time );
-			if ( disposed ) return;
-			if ( retryAt && now >= retryAt ) {
-				retryAt = 0;
+			state.now = Math.max( state.now, time );
+			if ( state.disposed ) return;
+			if ( state.retryAt && state.now >= state.retryAt ) {
+				state.retryAt = 0;
 				connect();
 			}
 			takeCompletion();
-			takeReferences();
-			if ( !failure ) network.drain( receive );
+			inbound.takeReferences();
+			if ( !state.failure ) network.drain( inbound.receive );
 			noteActivity();
 			notePing();
 			// The world advances only once the scene is ready (0x3012 sent). On
 			// the loading screen the native loop is frozen, so nothing automatic
 			// (an auto-potion, a skill queue, a pet order) can send a request
 			// the server, still loading the scene, would discard unanswered.
-			const live = phase === "world" && ready && !failure;
+			const live = state.phase === "world" && state.ready && !state.failure;
 			if ( live ) stepStall();
-			if ( live && !failure ) stepLive();
+			if ( live && !state.failure ) stepLive();
 			reportDegradations();
-			if ( !live || failure ) stepIdle();
-			if ( phase === "entering-world" && boundThisTransport && core.synchronized() ) settleEntry();
-			if ( entryDeadline.expired( now ) ) failure = WORLD_TIMEOUT_ERROR;
-			if ( failure ) settleFailure( failure );
+			if ( !live || state.failure ) stepIdle();
+			if ( state.phase === "entering-world" && state.boundThisTransport && core.synchronized() ) settleEntry();
+			if ( entryDeadline.expired( state.now ) ) state.failure = WORLD_TIMEOUT_ERROR;
+			if ( state.failure ) settleFailure( state.failure );
 		},
 		/*
 		================
@@ -876,20 +614,20 @@ export function createWorldSession(
 		*/
 		status() {
 			return {
-				phase,
-				ready,
-				admitted: hasWorld,
-				revision,
-				error: lastError,
+				phase: state.phase,
+				ready: state.ready,
+				admitted: state.hasWorld,
+				revision: state.revision,
+				error: state.lastError,
 				entryFailure: attemptEvidence.evidence(),
 				transportSessionId: network.transportSessionId(),
-				disconnectMessage,
-				incidentID,
-				character,
+				disconnectMessage: state.disconnectMessage,
+				incidentID: state.incidentID,
+				character: state.character,
 				entities: core.count(),
-				pingMs,
-				huntingGuide: hasWorld ? huntingGuide : undefined,
-				attempt
+				pingMs: state.pingMs,
+				huntingGuide: state.hasWorld ? state.huntingGuide : undefined,
+				attempt: state.attempt
 			};
 		},
 		/*
@@ -910,8 +648,8 @@ export function createWorldSession(
 		================
 		*/
 		dispose() {
-			if ( disposed ) return;
-			disposed = true;
+			if ( state.disposed ) return;
+			state.disposed = true;
 			cancel();
 			network.dispose();
 			core.dispose();

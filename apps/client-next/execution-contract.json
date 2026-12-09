@@ -768,10 +768,22 @@
 		{
 			"consumer": "src/engine/runtime/simulation/worker/network/network.ts",
 			"provider": "src/engine/runtime/simulation/worker/session/world/world.ts",
-			"functions": [
-				"onNetworkFailure",
-				"receive"
-			]
+			"functions": ["onNetworkFailure"]
+		},
+		{
+			"consumer": "src/engine/runtime/simulation/worker/network/network.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/world-inbound.ts",
+			"functions": ["receive"]
+		},
+		{
+			"consumer": "src/engine/runtime/simulation/worker/session/world/world-inbound.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/core.ts",
+			"functions": ["bootstrap", "receive"]
+		},
+		{
+			"consumer": "src/engine/runtime/simulation/worker/session/world/world-inbound.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/departure.ts",
+			"functions": ["receive"]
 		},
 		{
 			"consumer": "src/engine/runtime/simulation/worker/simulation.ts",
@@ -821,7 +833,7 @@
 		},
 		{
 			"consumer": "src/engine/runtime/simulation/worker/session/http/http.ts",
-			"provider": "src/engine/runtime/simulation/worker/session/world/world.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/world-inbound.ts",
 			"functions": [
 				"noteProgress"
 			],
