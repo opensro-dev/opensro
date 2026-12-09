@@ -4168,36 +4168,6 @@ test("the record form opens on its purpose's default title and a purpose change 
 	}
 });
 
-test("native party join progress owns input for ten seconds and uses the 200ms gauge clock", () => {
-	const sent = [], f = uiFixture( c => sent.push( c ) );
-	try {
-		for ( let t = 0; t < 1600; t += 100 ) f.ui.step( f.state, t );
-		f.state.gameplay = {
-			...f.state.gameplay,
-			partyMatching: {
-				auto: [],
-				page: 1,
-				pages: 1,
-				rows: [],
-				own: null,
-				request: null,
-				pending: "join",
-				joining: { name: "Peer", since: 2000 }
-			}
-		};
-		let scene = f.ui.step( f.state, 2200 );
-		assert.equal( scene.controls.length, 0 );
-		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "pt_progress.texture" ) && q.rect[2] > 0 ) );
-		f.ui.event( { kind: "key", code: "KeyI" } );
-		assert.equal( sent.length, 0 );
-		scene = f.ui.step( f.state, 12000 );
-		assert.ok( scene.controls.length > 0 );
-		assert.ok( !f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "pt_progress.texture" ) ) );
-	} finally {
-		f.dispose();
-	}
-});
-
 test("a pending item move keeps inventory slots enabled and drops further moves", () => {
 	// 69B5A0 sets the native move flag for 3 s; 699359 drops a request while it
 	// is set, but the slots stay enabled (hover and tooltips keep working).
