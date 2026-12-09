@@ -62,9 +62,10 @@ func TestReplaySnapshotPacketsAreAFreshEntryWithoutWrites(t *testing.T) {
 	ground.Scope = []domain.ObjectScopeChange{{GID: replayTestGroundGID, Visible: true}}
 	rows := func(string, *Character, *LocalPlayerEntry) []Packet { return []Packet{ground} }
 
-	packets, ok := deps.ReplaySnapshotPackets(DefaultDivisionID, character.Name, rows)
+	halves, ok := deps.ReplaySnapshotPackets(DefaultDivisionID, character.Name, rows)
+	packets := halves.Entry
 	if !ok || len(packets) < 2 {
-		t.Fatalf("snapshot refused or empty: %d packets", len(packets))
+		t.Fatalf("snapshot refused or empty: %d entry packets", len(packets))
 	}
 	if packets[0].NativeOpcode != transport.OpEnterWorldResult || packets[1].NativeOpcode != OpcodeResetClient {
 		t.Fatalf("snapshot opens with %04X %04X, want the entry result then the reset", packets[0].NativeOpcode, packets[1].NativeOpcode)
@@ -75,8 +76,12 @@ func TestReplaySnapshotPacketsAreAFreshEntryWithoutWrites(t *testing.T) {
 	if !reflect.DeepEqual(character.Snapshot(), before) {
 		t.Fatal("the snapshot mutated the live character")
 	}
-	if !hasPacket(packets, OpcodeObjectListChunk) || !hasPacket(packets, OpcodeGameTime) {
-		t.Fatal("the snapshot lacks the caller's object row or the game-ready answers")
+	// The object list is part of the entry; the game time answers GAME_READY.
+	if !hasPacket(packets, OpcodeObjectListChunk) || hasPacket(packets, OpcodeGameTime) {
+		t.Fatal("the entry lacks the caller's object row or holds a game-ready answer")
+	}
+	if !hasPacket(halves.Ready, OpcodeGameTime) {
+		t.Fatal("the game-ready half lacks the game time")
 	}
 }
 

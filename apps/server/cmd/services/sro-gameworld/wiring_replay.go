@@ -26,7 +26,7 @@ replaySnapshotEntry
 ================
 */
 func replaySnapshotEntry(deps *enterworld.Deps, items *action.Runtime) worldsession.ReplayEntry {
-	return func(scene simulation.ReplaySnapshotScene) ([]simulation.Frame, bool) {
+	return func(scene simulation.ReplaySnapshotScene) (worldsession.ReplayFrames, bool) {
 		held := make(map[uint32]bool, len(scene.Session.PublishedObjects))
 		for _, gid := range scene.Session.PublishedObjects {
 			held[gid] = true
@@ -36,16 +36,25 @@ func replaySnapshotEntry(deps *enterworld.Deps, items *action.Runtime) worldsess
 			rows = append(rows, items.SkillObjectRows(divisionID, character, entry)...)
 			return heldObjectRows(rows, held)
 		}
-		packets, ok := deps.ReplaySnapshotPackets(scene.Session.DivisionID, scene.Request.CharacterName, rows)
+		halves, ok := deps.ReplaySnapshotPackets(scene.Session.DivisionID, scene.Request.CharacterName, rows)
 		if !ok {
-			return nil, false
+			return worldsession.ReplayFrames{}, false
 		}
-		frames := make([]simulation.Frame, len(packets))
-		for i, packet := range packets {
-			frames[i] = simulation.Frame{Opcode: packet.NativeOpcode, Payload: packet.Payload}
-		}
-		return frames, true
+		return worldsession.ReplayFrames{Entry: replayFrames(halves.Entry), Ready: replayFrames(halves.Ready)}, true
 	}
+}
+
+/*
+================
+replayFrames
+================
+*/
+func replayFrames(packets []enterworld.Packet) []simulation.Frame {
+	frames := make([]simulation.Frame, len(packets))
+	for i, packet := range packets {
+		frames[i] = simulation.Frame{Opcode: packet.NativeOpcode, Payload: packet.Payload}
+	}
+	return frames
 }
 
 /*

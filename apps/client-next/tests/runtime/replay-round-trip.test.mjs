@@ -8,9 +8,10 @@ snapshot and the live frames (replay-tap.ts), and the page writes the
 file (replay-file.ts). The player reads it with recording.mjs and
 camera-track.mjs. Nothing else ties the two ends to one format, so
 these run a real take through the real writer, save the gzip file, and
-read it back with the player's own readers: every frame, every input,
-view and camera sample, the census, the character and the references
-entry must come back as they went in.
+read it back with the player's own readers: every frame (the snapshot's
+on the right side of the server's entry mark), every input, view and
+camera sample, the census, the character and the references entry must
+come back as they went in.
 
 ===========================================================================
 */
@@ -73,15 +74,20 @@ function enterWorldPayload() {
 ================
 snapshotOf
 
-[u32 count] then [u32 len][u16 opcode][payload] per frame, as the server
-sends OpReplaySnapshot.
+[u32 count][u32 entry] then [u32 len][u16 opcode][payload] per frame, as
+the server sends OpReplaySnapshot; the first entry frames answer
+ENTER_WORLD (all of them unless told).
 ================
 */
-function snapshotOf( frames ) {
-	const size = frames.reduce( ( sum, frame ) => sum + U32_BYTES + OPCODE_BYTES + frame.payload.length, U32_BYTES );
+function snapshotOf( frames, entry = frames.length ) {
+	const size = frames.reduce(
+		( sum, frame ) => sum + U32_BYTES + OPCODE_BYTES + frame.payload.length,
+		2 * U32_BYTES
+	);
 	const bytes = new Uint8Array( size ), view = new DataView( bytes.buffer );
 	view.setUint32( 0, frames.length, true );
-	let at = U32_BYTES;
+	view.setUint32( U32_BYTES, entry, true );
+	let at = 2 * U32_BYTES;
 	for ( const frame of frames ) {
 		view.setUint32( at, OPCODE_BYTES + frame.payload.length, true );
 		view.setUint16( at + U32_BYTES, frame.opcode, true );
@@ -134,15 +140,15 @@ async function withPage( run ) {
 ================
 take
 
-A real tap's take: a snapshot with the EnterWorld answer and a second
-entry frame, then three live frames, one of them large.
+A real tap's take: a snapshot of the given frames, the first entry of
+them answering ENTER_WORLD, then the live frames.
 ================
 */
-function take( entry, live ) {
+function take( snapshot, entry, live ) {
 	let now = START_MS;
 	const tap = createReplayTap( () => now );
 	tap.request( "Hero Two" );
-	tap.begin( snapshotOf( entry ), BASE );
+	tap.begin( snapshotOf( snapshot, entry ), BASE );
 	for ( const frame of live ) {
 		now += frame.after;
 		tap.frame( frame );
@@ -155,7 +161,8 @@ function take( entry, live ) {
 }
 
 test("a replay written by the client reads back whole through the player's readers", async () => {
-	const entry = [
+	// The EnterWorld answer answers ENTER_WORLD; a spawn answers GAME_READY.
+	const snapshot = [
 		{ opcode: ENTER_WORLD_RESULT_OPCODE, payload: enterWorldPayload() },
 		{ opcode: 0x3015, payload: Uint8Array.of( 4, 5, 6 ) }
 	];
@@ -164,7 +171,7 @@ test("a replay written by the client reads back whole through the player's reade
 		{ after: 70, opcode: 0x3016, payload: new Uint8Array( LARGE_FRAME_BYTES ).map( ( _, i ) => i & 0xff ) },
 		{ after: 5, opcode: 0xb021, payload: new Uint8Array( 0 ) }
 	];
-	const recorded = take( entry, live );
+	const recorded = take( snapshot, 1, live );
 	const capture = {
 		input: [ { t: 12, type: "mousedown", x: 10, y: 20, button: 2, buttons: 2, mods: 0 } ],
 		views: [ { t: 0, width: 1280, height: 720, dpr: 1.5 } ],
@@ -188,7 +195,9 @@ test("a replay written by the client reads back whole through the player's reade
 
 		const socket = worldSocket( recording );
 		assert.equal( socket.hello, 0 );
-		assert.deepEqual( defined( socket.opening ).entry, entry.map( message ) );
+		const opening = defined( socket.opening );
+		assert.deepEqual( opening.entry, [ message( snapshot[0] ) ] );
+		assert.deepEqual( opening.ready, [ message( snapshot[1] ) ] );
 		let at = 0;
 		const expected = live.map( frame => [ at += frame.after, message( frame ) ] );
 		assert.deepEqual( socket.frames, expected );
@@ -209,7 +218,7 @@ test("a replay written by the client reads back whole through the player's reade
 });
 
 test("a take without a references file still writes a file the player reads", async () => {
-	const recorded = take( [ { opcode: 0x3015, payload: Uint8Array.of( 1 ) } ], [] );
+	const recorded = take( [ { opcode: 0x3015, payload: Uint8Array.of( 1 ) } ], 1, [] );
 	const capture = { input: [], views: [], cameras: [], census: [] };
 	const dir = await mkdtemp( path.join( tmpdir(), "sro-replay-round-trip-" ) );
 	try {
@@ -222,7 +231,9 @@ test("a take without a references file still writes a file the player reads", as
 		const recording = readRecording( file );
 		assert.deepEqual( recording.http, [] );
 		assert.deepEqual( worldSocket( recording ).frames, [] );
-		assert.equal( defined( worldSocket( recording ).opening ).entry.length, 1 );
+		const opening = defined( worldSocket( recording ).opening );
+		assert.equal( opening.entry.length, 1 );
+		assert.deepEqual( opening.ready, [] );
 	} finally {
 		await rm( dir, { recursive: true, force: true } );
 	}

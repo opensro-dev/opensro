@@ -50,8 +50,11 @@ where the stream starts.
 Without an opening (versions 1 and 2) the stream starts at the client's
 first send, its hello. With one (version 3, recording.mjs) the hello
 gets opening.welcome, the client's ENTER_WORLD (0x0006) gets the
-snapshot's frames, and the stream starts at its GAME_READY (0x3012),
-once the scene has loaded.
+snapshot's entry, its GAME_READY (0x3012) the game-ready answers and the
+scene (opening.ready), as a fresh entry receives them; the stream starts
+when the player calls __replayStart, once the interface shows the
+world (RuntimeControl.worldShown), so the recording's first frame meets a
+world that, as the recorded one at the press, is already open.
 
 Either way a predicted-move answer (0x000A) waits for the client's
 request (0x0009): the recorded click is replayed as input, and the
@@ -70,7 +73,8 @@ export function workerStandIn( { frames, opening, seed } ) {
 	};
 	const decode = text => Uint8Array.from( atob( text ), c => c.charCodeAt( 0 ) ).buffer;
 	const stream = frames.map( ( [at, data] ) => [ at, decode( data ) ] );
-	const welcome = opening && decode( opening.welcome ), entry = opening?.entry.map( decode ) ?? [];
+	const welcome = opening && decode( opening.welcome );
+	const entry = opening?.entry.map( decode ) ?? [], ready = opening?.ready.map( decode ) ?? [];
 	const opcodes = stream.map( ( [, data] ) => new DataView( data ).getUint16( 0, true ) );
 	const opcodeOf = data => {
 		const bytes = ArrayBuffer.isView( data ) ?
@@ -95,6 +99,9 @@ export function workerStandIn( { frames, opening, seed } ) {
 	};
 	// Each frame's lateness, by index: the player reads it after the world opens.
 	const lateness = self.__replayLate = new Float32Array( stream.length );
+	// The socket that asked to enter; the player starts its stream.
+	let world = null;
+	self.__replayStart = () => world?.start();
 	const now = () => performance.timeOrigin + performance.now();
 	class ReplaySocket {
 		static CONNECTING = 0;
@@ -119,8 +126,13 @@ export function workerStandIn( { frames, opening, seed } ) {
 			if ( opcode === 0x0009 && replay.t0 !== null ) this.pump();
 			if ( !opening ) return this.start();
 			if ( opcode === 0x0001 ) return this.hand( [ welcome ] );
-			if ( opcode === 0x0006 ) return this.hand( entry );
-			if ( opcode === 0x3012 ) this.start();
+			if ( opcode === 0x0006 ) return this.enter();
+			if ( opcode === 0x3012 ) this.hand( ready );
+		}
+		// The entry, to the socket the stream will then run on.
+		enter() {
+			world = this;
+			this.hand( entry );
 		}
 		// The opening's frames, after the send that asked for them returns.
 		hand( messages ) {

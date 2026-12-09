@@ -54,26 +54,33 @@ func TestReplaySnapshotPressAdmission(t *testing.T) {
 	}
 }
 
-// The entry frames come first, then the tick's scene, in one frame with
-// no scope metadata; a refused entry wraps nothing.
+// The entry frames come first, then the game-ready answers and the tick's
+// scene, in one frame with no scope metadata and the entry's end marked;
+// a refused entry wraps nothing.
 func TestReplaySnapshotWrapsEntryThenScene(t *testing.T) {
 	t.Parallel()
-	entry := func(simulation.ReplaySnapshotScene) ([]simulation.Frame, bool) {
-		return []simulation.Frame{{Opcode: transport.OpEnterWorldResult, Payload: []byte{1}}}, true
+	entry := func(simulation.ReplaySnapshotScene) (ReplayFrames, bool) {
+		return ReplayFrames{
+			Entry: []simulation.Frame{{Opcode: transport.OpEnterWorldResult, Payload: []byte{1}}},
+			Ready: []simulation.Frame{{Opcode: 0x3809, Payload: []byte{3}}},
+		}, true
 	}
 	scene := simulation.ReplaySnapshotScene{Scene: []simulation.Frame{{Opcode: 0x30D7, Payload: []byte{2}, ScopeGID: 7, ScopeVisible: true}}}
 	frame, ok := wrapReplaySnapshot(scene, entry)
 	if !ok || frame.Opcode != transport.OpReplaySnapshot || frame.ScopeGID != 0 {
 		t.Fatalf("wrapped %+v (%v), want one unscoped OpReplaySnapshot", frame, ok)
 	}
-	frames, err := transport.DecodeReplaySnapshot(frame.Payload)
+	frames, entryFrames, err := transport.DecodeReplaySnapshot(frame.Payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(frames) != 2 || frames[0].Opcode != transport.OpEnterWorldResult || frames[1].Opcode != 0x30D7 || !bytes.Equal(frames[1].Payload, []byte{2}) {
-		t.Fatalf("snapshot frames = %+v, want the entry then the spawn", frames)
+	if entryFrames != 1 {
+		t.Fatalf("entry = %d frames, want 1", entryFrames)
 	}
-	refuse := func(simulation.ReplaySnapshotScene) ([]simulation.Frame, bool) { return nil, false }
+	if len(frames) != 3 || frames[0].Opcode != transport.OpEnterWorldResult || frames[1].Opcode != 0x3809 || frames[2].Opcode != 0x30D7 || !bytes.Equal(frames[2].Payload, []byte{2}) {
+		t.Fatalf("snapshot frames = %+v, want the entry, the game-ready answer, then the spawn", frames)
+	}
+	refuse := func(simulation.ReplaySnapshotScene) (ReplayFrames, bool) { return ReplayFrames{}, false }
 	if _, ok := wrapReplaySnapshot(scene, refuse); ok {
 		t.Fatal("a refused entry was wrapped")
 	}

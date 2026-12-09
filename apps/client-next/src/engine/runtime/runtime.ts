@@ -714,7 +714,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		entry.reset();
 	}
 
-	startFrameLoop( {
+	const frameLoop = startFrameLoop( {
 		lifetime,
 		dispose,
 		state,
@@ -770,6 +770,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		characterStats: () => renderer.characterStats( true ),
 		worldStats: () => renderer.worldStats(),
 		worldEntered: () => entry.sent() || entry.ready(),
+		worldShown: () => entry.sent() && !frameLoop.loadingVisible(),
 		// The native graphic options' draw switches (graphic-options.ts), for
 		// a bench that weighs what each category costs the GPU (--hide).
 		setRenderMode: ( mode: number, enabled: boolean ) => renderer.setWorldRenderMode( mode, enabled ),

@@ -8,7 +8,11 @@ Port-only, custom: the developer replay recorder (client Experimental row
 server stream, which normally starts at world entry, so the server answers
 the press with the frames a fresh entry would receive at that moment,
 packed into one control frame the live client stores and never applies.
-This file owns only the frozen layout; the game plane builds the frames.
+The layout marks where the entry ends: a fresh client receives the first
+frames for its ENTER_WORLD and the rest (the game-ready answers, then the
+scene) only after its GAME_READY, so a replay hands them over at the same
+two moments. This file owns only the frozen layout; the game plane
+builds the frames.
 
 ===========================================================================
 */
@@ -22,6 +26,11 @@ import (
 const (
 	// replaySnapshotCountBytes is the leading u32 frame count.
 	replaySnapshotCountBytes = 4
+	// replaySnapshotEntryBytes is the u32 count of leading frames that
+	// answer ENTER_WORLD; the rest answer GAME_READY.
+	replaySnapshotEntryBytes = 4
+	// replaySnapshotHeaderBytes is the two counts.
+	replaySnapshotHeaderBytes = replaySnapshotCountBytes + replaySnapshotEntryBytes
 	// replaySnapshotLengthBytes is each frame's u32 length prefix.
 	replaySnapshotLengthBytes = 4
 	// replaySnapshotOpcodeBytes is each frame's u16 opcode.
@@ -32,19 +41,22 @@ const (
 ================
 EncodeReplaySnapshot
 
-Packs frames as [u32 count] then [u32 frameLen][u16 opcode][payload] each.
-Scope, Current and OnceKey are delivery metadata and do not travel: the
-snapshot publishes nothing to the live scene.
+Packs frames as [u32 count][u32 entry] then [u32 frameLen][u16 opcode]
+[payload] each; the first entry frames answer ENTER_WORLD, the rest
+GAME_READY (entry is clamped to the count). Scope, Current and OnceKey
+are delivery metadata and do not travel: the snapshot publishes nothing
+to the live scene.
 ================
 */
-func EncodeReplaySnapshot(frames []Frame) []byte {
-	size := replaySnapshotCountBytes
+func EncodeReplaySnapshot(frames []Frame, entry int) []byte {
+	size := replaySnapshotHeaderBytes
 	for _, frame := range frames {
 		size += replaySnapshotLengthBytes + replaySnapshotOpcodeBytes + len(frame.Payload)
 	}
 	out := make([]byte, size)
 	binary.LittleEndian.PutUint32(out, uint32(len(frames)))
-	at := replaySnapshotCountBytes
+	binary.LittleEndian.PutUint32(out[replaySnapshotCountBytes:], uint32(min(max(entry, 0), len(frames))))
+	at := replaySnapshotHeaderBytes
 	for _, frame := range frames {
 		binary.LittleEndian.PutUint32(out[at:], uint32(replaySnapshotOpcodeBytes+len(frame.Payload)))
 		at += replaySnapshotLengthBytes
@@ -59,29 +71,34 @@ func EncodeReplaySnapshot(frames []Frame) []byte {
 ================
 DecodeReplaySnapshot
 
-The inverse of EncodeReplaySnapshot, for tests and tools. Refuses a
-truncated or overlong payload rather than returning a partial scene.
+The inverse of EncodeReplaySnapshot, for tests and tools: the frames and
+how many lead as the entry. Refuses a truncated or overlong payload, or
+an entry past the count, rather than returning a partial scene.
 ================
 */
-func DecodeReplaySnapshot(b []byte) ([]Frame, error) {
-	if len(b) < replaySnapshotCountBytes {
-		return nil, fmt.Errorf("transport: REPLAYSNAPSHOT payload %d bytes, need at least %d", len(b), replaySnapshotCountBytes)
+func DecodeReplaySnapshot(b []byte) ([]Frame, int, error) {
+	if len(b) < replaySnapshotHeaderBytes {
+		return nil, 0, fmt.Errorf("transport: REPLAYSNAPSHOT payload %d bytes, need at least %d", len(b), replaySnapshotHeaderBytes)
 	}
 	count := binary.LittleEndian.Uint32(b)
-	at := replaySnapshotCountBytes
+	entry := binary.LittleEndian.Uint32(b[replaySnapshotCountBytes:])
+	if entry > count {
+		return nil, 0, fmt.Errorf("transport: REPLAYSNAPSHOT entry %d past its %d frames", entry, count)
+	}
+	at := replaySnapshotHeaderBytes
 	var frames []Frame
 	for range count {
 		frame, next, err := decodeReplaySnapshotFrame(b, at)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		frames = append(frames, frame)
 		at = next
 	}
 	if at != len(b) {
-		return nil, fmt.Errorf("transport: REPLAYSNAPSHOT has %d trailing bytes", len(b)-at)
+		return nil, 0, fmt.Errorf("transport: REPLAYSNAPSHOT has %d trailing bytes", len(b)-at)
 	}
-	return frames, nil
+	return frames, int(entry), nil
 }
 
 /*
