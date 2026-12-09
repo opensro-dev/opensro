@@ -103,7 +103,9 @@ function answers( recording, entry, origin ) {
 		},
 		"/auth/transport-token": token,
 		"/auth/enterworld-token": token,
-		"/client/incident": { ok: true }
+		"/client/incident": { ok: true },
+		// A replay has no Agent to file a bug report with: the reporter is off.
+		"/title/bug-report": { bugReports: { enabled: false } }
 	};
 }
 
