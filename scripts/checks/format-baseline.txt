@@ -183,7 +183,6 @@ apps/client-next/tests/browser/title-login.test.mjs
 apps/client-next/tests/browser/title-resize.test.mjs
 apps/client-next/tests/browser/tombstone-projectile.test.mjs
 apps/client-next/tests/browser/tooltips-live.test.mjs
-apps/client-next/tests/browser/ui-bridge-lifecycle.test.mjs
 apps/client-next/tests/browser/ui-retail-audit.test.mjs
 apps/client-next/tests/browser/ui.test.mjs
 apps/client-next/tests/browser/window-chrome-live.test.mjs

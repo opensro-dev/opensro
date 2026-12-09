@@ -2831,7 +2831,7 @@ export function createUi( ports: UiPorts ) {
 	let selectedSkill = 0, skillPage = 0, trainingMode = false, clearHotbar = false;
 	let carriedShortcut: { id: string; x: number; y: number; } | null = null;
 	// Port-only (#3907): a bound SRO Macro potion icon lifted for drag-out clear.
-	let carriedMacroPotion: { id: string; icon: string | undefined; x: number; y: number; } | null = null;
+	let carriedMacroSlot: { id: string; icon: string | undefined; x: number; y: number; } | null = null;
 	let quickslotTime = 0, quickslotTick = -1;
 	let extPosition: readonly [number, number] | null = null;
 	/*
@@ -4004,7 +4004,7 @@ export function createUi( ports: UiPorts ) {
 				if ( item.slot < 13 || view?.gameplay?.inventoryPending ) return;
 				carriedItem = null;
 				carriedShortcut = null;
-				carriedMacroPotion = null;
+				carriedMacroSlot = null;
 				inventorySlot = -1;
 				repairHud.disarm();
 				cosHud.armItemTarget( item );
@@ -8375,7 +8375,7 @@ export function createUi( ports: UiPorts ) {
 			if ( event.kind === "drag-cancel" ) {
 				if ( carriedItem?.source === event.id ) carriedItem = null;
 				if ( carriedShortcut?.id === event.id ) carriedShortcut = null;
-				if ( carriedMacroPotion?.id === event.id ) carriedMacroPotion = null;
+				if ( carriedMacroSlot?.id === event.id ) carriedMacroSlot = null;
 				// Port-only, not native: a cancelled Experimental drag (pointercancel,
 				// blur) never reaches drag-end, so its travel would otherwise carry
 				// into the next press and swallow that row's click.
@@ -10359,6 +10359,7 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			if ( event.kind === "key" && event.code === "Escape" && sroMacroHud.state().window !== "none" ) {
+				carriedMacroSlot = null;
 				sroMacroHud.close();
 				dirty = true;
 				return;
@@ -10519,20 +10520,24 @@ export function createUi( ports: UiPorts ) {
 				}
 				return;
 			}
-			// Port-only (#3907): lift a bound SRO Macro potion or Weapon /
-			// Shield for drag-out clear.
+			// Port-only (#3907): carry the Macro icon through a reorder or gear/potion drop.
 			if (
 				event.kind === "drag" &&
-				(sroMacroHud.isPotionItemSlot( event.id ) || sroMacroHud.isGearItemSlot( event.id ))
+				(event.id.startsWith( MACRO_ID + "skill-remove:" ) || sroMacroHud.isPotionItemSlot( event.id ) ||
+					sroMacroHud.isGearItemSlot( event.id ))
 			) {
 				const source = controls.find( c => c.id === event.id && c.draggable && !c.disabled );
-				if ( source ) {
-					const prior = carriedMacroPotion?.id === event.id ?
-						carriedMacroPotion :
+				if ( source && (event.dx !== 0 || event.dy !== 0 || carriedMacroSlot?.id === event.id) ) {
+					const prior = carriedMacroSlot?.id === event.id ?
+						carriedMacroSlot :
 						{
 							id: event.id,
 							icon: (() => {
 								if ( !view?.gameplay ) return undefined;
+								const skill = sroMacroHud.skillId( event.id );
+								if ( skill ) {
+									return iconPath( skillMetadataById( view.gameplay, skill )?.icon ) ?? undefined;
+								}
 								if ( sroMacroHud.isGearItemSlot( event.id ) ) {
 									const item = sroMacroHud.gearItem( event.id, view.gameplay.inventory ?? [] );
 									return item ? iconPath( item.icon ) ?? undefined : undefined;
@@ -10544,17 +10549,30 @@ export function createUi( ports: UiPorts ) {
 							x: source.rect[0] + source.rect[2] / 2,
 							y: source.rect[1] + source.rect[3] / 2
 						};
-					carriedMacroPotion = { ...prior, x: prior.x + event.dx, y: prior.y + event.dy };
+					carriedMacroSlot = {
+						...prior,
+						x: event.x ?? prior.x + event.dx,
+						y: event.y ?? prior.y + event.dy
+					};
 					dirty = true;
 				}
 				return;
 			}
 			// The shortcut this drag carried, whether or not its slot is still drawn.
 			const carried = event.kind === "drag-end" && carriedShortcut?.id === event.id;
-			const carriedMacro = event.kind === "drag-end" && carriedMacroPotion?.id === event.id;
+			const carriedMacro = event.kind === "drag-end" && carriedMacroSlot?.id === event.id;
+			if ( event.kind === "drag-end" && event.id.startsWith( MACRO_ID + "skill-remove:" ) ) {
+				carriedMacroSlot = null;
+				dirty = true;
+				if ( experimental.state().saved.macroSkillEditor ) {
+					const target = topmostControlAt( controls, event.x, event.y );
+					sroMacroHud.dropSkill( event.id, target, event.x );
+				}
+				return;
+			}
 			if ( event.kind === "drag-end" ) {
 				carriedShortcut = null;
-				carriedMacroPotion = null;
+				carriedMacroSlot = null;
 			}
 			if ( event.kind === "drag-end" && event.id === "ext-drag" ) {
 				persistQuickslots();
@@ -11886,10 +11904,10 @@ export function createUi( ports: UiPorts ) {
 					!controls.some( c => c.id === event.id && c.rightActivate && !c.disabled )
 				) return;
 				// 564030 cancels an active carry before dispatching the pressed icon.
-				if ( carriedItem || carriedShortcut || carriedMacroPotion || clearHotbar ) {
+				if ( carriedItem || carriedShortcut || carriedMacroSlot || clearHotbar ) {
 					carriedItem = null;
 					carriedShortcut = null;
-					carriedMacroPotion = null;
+					carriedMacroSlot = null;
 					clearHotbar = false;
 					dirty = true;
 					return;
@@ -12027,6 +12045,7 @@ export function createUi( ports: UiPorts ) {
 				}
 			} else if ( event.kind === "hover" ) {
 				hover = event.id;
+				sroMacroHud.skillHover( experimental.state().saved.macroSkillEditor ? hover : null );
 				dirty = true;
 			} else if ( event.kind === "press" ) {
 				pressed = event.id;
@@ -12678,7 +12697,7 @@ export function createUi( ports: UiPorts ) {
 				const game = next.gameplay, references = hud.data()?.cosReferences, clock = next.simulationTimeMs ?? 0;
 				const potionState = companionPotions.state(), potionSettings = potionState.saved;
 				const potionBlocked = transportPotionBlocked( game ) || itemMall.isOpen() ||
-					!!(carriedItem || carriedShortcut || carriedMacroPotion);
+					!!(carriedItem || carriedShortcut || carriedMacroSlot);
 				const potionRetrying = potionState.lastSentMs !== undefined && clock >= potionState.lastSentMs &&
 					clock - potionState.lastSentMs < TRANSPORT_POTION_RETRY_MS;
 				let use: { readonly slot: number; readonly companionGid?: number; } | null = null;
@@ -13135,6 +13154,7 @@ export function createUi( ports: UiPorts ) {
 				view.hoveredEntity === next.hoveredEntity &&
 				view.berserkGauge?.displayed === next.berserkGauge?.displayed && view.width === next.width &&
 				view.height === next.height;
+			if ( sroMacroHud.tickSkillHover( now ) ) dirty = true;
 			if ( stableWorld && !dirty ) return null;
 			if (
 				!loading && !next.frontend && !dirty && now < nextPoll && view?.resourceError === next.resourceError &&
@@ -13355,7 +13375,7 @@ export function createUi( ports: UiPorts ) {
 			else {
 				// 572770 reads the selected/dragged control; 561D50 checks the
 				// Item Mall child (69B2E0), not arbitrary nonmodal windows.
-				const blocked = !!(carriedItem || carriedShortcut || carriedMacroPotion),
+				const blocked = !!(carriedItem || carriedShortcut || carriedMacroSlot),
 					itemMallOpen = itemMall.isOpen();
 				if ( autoPotionInput.sync( blocked, itemMallOpen ) ) {
 					sendGameplay( { kind: "auto-potion-input", blocked, itemMallOpen } );
@@ -13562,7 +13582,7 @@ export function createUi( ports: UiPorts ) {
 					windowPlacement.reset();
 					itemMall.reset();
 					carriedShortcut = null;
-					carriedMacroPotion = null;
+					carriedMacroSlot = null;
 					if ( panel === "Option" ) audioPreference( audioSaved, false );
 					chatFeedbackObserved = -1;
 					focusRequest = undefined;
@@ -19357,6 +19377,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						hud: macroHud,
 						live: game.sroMacro,
 						huntPreferences: experimental.state().saved,
+						skillEditor: experimental.state().saved.macroSkillEditor,
 						acquired: macroAcquiredSkills(
 							game.skills ?? [],
 							game.skillIndex,
@@ -19364,7 +19385,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						).map( skill => ({
 							...skill,
 							// skillUi / NameSymbol → "Castle shield"; Codename is a fallback.
-							name: hudCopy( skill.nameSymbol ?? skill.name )
+							name: hudCopy( skill.nameSymbol ?? skill.name ) || skill.name
 						}) ),
 						skillIndex: game.skillIndex,
 						potionStock: macroPotionStock( game.inventory ?? [], iconPath ),
@@ -33209,13 +33230,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 				}
 			}
-			if ( worldVisible && carriedMacroPotion?.icon ) {
-				paths.push( carriedMacroPotion.icon );
-				if ( resources.has( carriedMacroPotion.icon ) ) {
+			if ( worldVisible && carriedMacroSlot?.icon ) {
+				paths.push( carriedMacroSlot.icon );
+				if ( resources.has( carriedMacroSlot.icon ) ) {
 					rect(
-						[ carriedMacroPotion.x - 16, carriedMacroPotion.y - 16, 32, 32 ],
+						[ carriedMacroSlot.x - 16, carriedMacroSlot.y - 16, 32, 32 ],
 						white,
-						carriedMacroPotion.icon
+						carriedMacroSlot.icon
 					);
 				}
 			}
@@ -33304,6 +33325,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				// control is held is older port behaviour, not native. A drag hides
 				// it through the carry.
 				const pressHides = pressed !== null && pressed !== hover;
+				const macroHover = control && game && !pressed && !carriedMacroSlot &&
+					experimental.state().saved.macroSkillEditor && sroMacroHud.skillHoverReady( control.id );
+				const macroSkill = macroHover ? sroMacroHud.skillId( control.id ) : 0;
+				const macroGear = macroHover ? sroMacroHud.gearItem( control.id, game.inventory ) : undefined;
+				if ( control && (macroSkill || macroGear) ) {
+					const name = hudCopy( control.label ) || control.label;
+					const level = macroSkill ? game?.skillIndex?.get( macroSkill )?.level : undefined;
+					tooltip = [ { value: level ? `${name} Lv ${level}` : name, color: 0xffffffff } ];
+				}
 				if (
 					control && game && hudData && phase === "world" && !carriedShortcut && !carriedItem &&
 					!pressHides &&
@@ -33320,7 +33350,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								"" :
 								localization.text( symbol, "" ) || hudData.strings[symbol] || MAGIC_CUBE_COPY[symbol] ||
 								"";
-					const items = tooltipItems(
+					const items = macroGear ? [ macroGear ] : tooltipItems(
 							id,
 							game,
 							cosGid,
@@ -33388,7 +33418,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					if ( action ) tooltip = [ { value: lookup( action ), color: 0xffffffff } ];
 					const portal = action && fortressPortalTooltipLine( id, game, next.simulationTimeMs ?? 0, lookup );
 					if ( portal ) tooltip = [ ...tooltip, { value: portal, color: 0xffffffff } ];
-					let skill = id.startsWith( "skill:" ) ? Number( id.slice( 6 ) ) : 0;
+					let skill = macroSkill && hudData.tooltipSkills.has( macroSkill ) ?
+						macroSkill :
+						id.startsWith( "skill:" ) ?
+						Number( id.slice( 6 ) ) :
+						0;
 					if ( id.startsWith( "hotbar:" ) ) {
 						const binding = quickslotState( game ).quickSlots?.find( row =>
 							row.slot === Number( id.slice( 7 ) )
@@ -33530,14 +33564,19 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					control && tooltip.length && phase === "world" && !carriedShortcut && !carriedItem && !pressHides &&
 					!practice
 				) {
+					const fittedMacro = !!(macroSkill || macroGear);
+					// Keep the full set block in the same viewport-fitted Macro popup.
+					const rows = fittedMacro && sideTooltip.length ? [ ...tooltip, ...sideTooltip ] : tooltip;
 					const bubble = tooltipBubble(
-						tooltip,
+						rows,
 						control.rect,
 						full,
-						( s, strong ) => text.run( s, strong ? 2 : 0 ).width
+						( s, strong ) => text.run( s, strong ? 2 : 0 ).width,
+						fittedMacro ? "above" : undefined
 					);
 					paths.push( ...bubble.paths );
 					if ( bubble.paths.every( resources.has ) ) {
+						const first = quads.length;
 						quads.push( ...bubble.quads );
 						for ( const row of bubble.lines ) {
 							quads.push(
@@ -33546,9 +33585,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								} )
 							);
 						}
+						if ( fittedMacro ) fitUiGroup( quads, controls, first, controls.length, full, full );
 					}
 					// The set panel stands beside the item's own box, as in the later client.
-					if ( sideTooltip.length ) {
+					if ( !fittedMacro && sideTooltip.length ) {
 						const side = sideBubble(
 							sideTooltip,
 							bubble.quads[0]!.rect,

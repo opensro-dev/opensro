@@ -208,6 +208,7 @@ What one frame of the windows reads.
 export interface MacroWindowView {
 	readonly hud: MacroHudState;
 	readonly live: MacroSettings;
+	readonly skillEditor?: boolean;
 	readonly huntPreferences: MacroHuntPreferences;
 	readonly acquired: readonly SkillMetadata[];
 	readonly skillIndex: ReadonlyMap<number, SkillMetadata> | undefined;
@@ -324,11 +325,19 @@ function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 		name is the control label (helper tip), not drawn beside the icon.
 		================
 		*/
-		skillSlot( id: string | undefined, caption: string, r: UiRect, icon: string | undefined ) {
+		skillSlot( id: string | undefined, caption: string, r: UiRect, icon: string | undefined, draggable?: boolean ) {
 			paint.rect( frame, { r, color: PANEL } );
 			paint.rect( frame, { r: [ r[0], r[1] + r[3] - 1, r[2], 1 ], color: LINE } );
 			if ( icon ) paint.image( frame, { r: [ r[0] + 2, r[1] + 2, r[2] - 4, r[3] - 4 ], path: icon } );
-			if ( id ) frame.controls.push( { id: MACRO_ID + id, label: caption, kind: "button", rect: r } );
+			if ( id ) {
+				frame.controls.push( {
+					id: MACRO_ID + id,
+					label: caption,
+					kind: id.startsWith( "skill-info:" ) || id.startsWith( "skill-empty:" ) ? "region" : "button",
+					rect: r,
+					draggable
+				} );
+			}
 		},
 		/*
 		================
@@ -750,7 +759,7 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 			const fits = macroSkillFitsPage( skill, page );
 			const blocked = bound || !fits;
 			pen.skillSlot(
-				blocked ? undefined : `skill-add:${skill.id}`,
+				blocked ? (view.skillEditor ? `skill-info:${skill.id}` : undefined) : `skill-add:${skill.id}`,
 				bound ?
 					`${skill.name} (assigned)` :
 					!fits ?
@@ -821,9 +830,10 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 				`skill-remove:${page}:${index}`,
 				skill?.name ?? `#${entry.skill}`,
 				r,
-				view.iconPath( skill?.icon ) ?? undefined
+				view.iconPath( skill?.icon ) ?? undefined,
+				view.skillEditor
 			);
-		} else pen.skillSlot( undefined, "", r, undefined );
+		} else pen.skillSlot( view.skillEditor ? `skill-empty:${page}:${index}` : undefined, "", r, undefined );
 	}
 	if ( useMax > 0 ) {
 		pen.scrollBar(

@@ -401,6 +401,14 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 	assert.equal( "predictedRunUp" in experimentalVideo( on ), false );
 });
 
+test("the Macro skill editor is explicitly opt-in and stays in the UI", () => {
+	assert.equal( experimentalOptions().macroSkillEditor, false );
+	assert.equal( experimentalOptions( { macroSkillEditor: "true" } ).macroSkillEditor, false );
+	const on = experimentalOptions( { macroSkillEditor: true } );
+	assert.equal( on.macroSkillEditor, true );
+	assert.equal( "macroSkillEditor" in experimentalGameplay( on ), false );
+});
+
 test("dungeon floor footsteps stay off unless explicitly turned on", () => {
 	// #5802: port-only, so only an explicit true samples the dungeon grid.
 	for ( const value of [ undefined, 1, "true", null, {} ] ) {

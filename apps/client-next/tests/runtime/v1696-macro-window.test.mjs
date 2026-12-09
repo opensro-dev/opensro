@@ -8,9 +8,10 @@ v1696-macro-window.test.mjs - the SRO Macro windows under the later skin
 import "../helpers/native-source-loader.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { uiFixture } from "../helpers/ui-fixture.mjs";
+import { fontAtlas, uiFixture } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
 
+const { ITEM_WIRE_FIELDS } = await import( "../../src/engine/contracts/item-wire-fields.ts" );
 const STEPS = 80;
 
 /*
@@ -54,7 +55,7 @@ function open( t, on, setup = /** @type {(f: any) => void} */ (() => {}), extens
 	step();
 	f.ui.event( { kind: "activate", id: "mall-notice-close" } );
 	step();
-	return { f, step, sent };
+	return { f, step, sent, now: () => now };
 }
 
 /*
@@ -66,7 +67,9 @@ function control( out, id ) {
 	return defined( out.controls.find( c => c.id === id ), id );
 }
 
-const { defaultMacroSettings, potionSlot } = await import( "../../src/engine/foundation/gameplay/sro-macro.ts" );
+const { commitMacroSave, defaultMacroSettings, potionSlot } = await import(
+	"../../src/engine/foundation/gameplay/sro-macro.ts"
+);
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 const { topmostControlAt } = await import( "../../src/engine/foundation/ui/hit-test.ts" );
 
@@ -343,6 +346,297 @@ test("on: menu offsets, option pages and draft actions", t => {
 	assert.deepEqual( potionSlot( save.command.settings.potion, 0 ), { item: 0, a: 55, b: 1 } );
 });
 
+for ( const edge of [ -1, 1 ] ) {
+	test(`Auto-Skills tooltip waits 500 ms, fits the screen edge (${edge}) and leaves with the pointer`, t => {
+		const { f, moved, now } = openScrollableSkills( t, edge, true );
+		const target = control( moved, "sro-macro:skill-add:90000" );
+		const corners = () => f.scenes.at( -1 )?.quads.filter( q => q.texture.includes( "com_tooltip_corner" ) ) ?? [];
+		f.ui.event( { kind: "hover", id: target.id } );
+		const start = now();
+		f.ui.step( f.state, start );
+		f.ui.step( f.state, start + 499 );
+		assert.equal( corners().length, 0 );
+		f.ui.step( f.state, start + 500 );
+		assert.equal( corners().length, 4 );
+		assert.ok( f.hasText( "Strike" ) );
+		for ( const { rect: [x, y, w, h] } of corners() ) {
+			assert.ok( x >= 0 && y >= 0 && x + w <= f.state.width && y + h <= f.state.height );
+		}
+		if ( edge < 0 ) assert.ok( corners().every( q => q.rect[1] + q.rect[3] < target.rect[1] ) );
+		f.ui.event( { kind: "hover", id: null } );
+		f.ui.step( f.state, start + 501 );
+		assert.equal( corners().length, 0 );
+	});
+}
+
+/*
+================
+macroDetailsFixture
+
+A real published skill ID with effect rows and two bound inventory items.
+================
+*/
+function macroDetailsFixture( t, authored = false ) {
+	const id = 31107, icon = "item/etc/hp_potion_01.ddj";
+	const { f, step, now } = open(
+		t,
+		authored,
+		f => {
+			const weapon = {
+				slot: 6,
+				refObjId: 90001,
+				name: "Fixture Sword",
+				icon,
+				typeFlags: 0x1b2c,
+				durability: 57,
+				quantity: 1,
+				plus: 0,
+				magic: [],
+				variance: "0",
+				tooltip: {
+					fields: {
+						...Object.fromEntries( ITEM_WIRE_FIELDS.map( field => [ field, 0 ] ) ),
+						varianceIntMin1c0: 80,
+						varianceIntMax1c4: 95,
+						varianceIntMin1ec: 14,
+						varianceIntMax1f0: 17
+					}
+				}
+			};
+			const shield = { ...weapon, slot: 7, refObjId: 90002, name: "Fixture Shield", typeFlags: 0x0a2c };
+			const skill = {
+				id,
+				group: id,
+				level: 1,
+				name: "Speed",
+				icon,
+				actionMs: 200,
+				cooldownMs: 2000,
+				targetRequired: false
+			};
+			Object.assign( f.state.gameplay, {
+				inventory: [ weapon, shield ],
+				equipmentSlotCount: 13,
+				inventorySlotCount: 45,
+				skills: [ id ],
+				skillIndex: new Map( [ [ id, skill ] ] ),
+				quickSlots: [ { slot: 0, kind: 0x49, payload: id } ],
+				sroMacro: {
+					...defaultMacroSettings(),
+					available: 7,
+					buff: [ { slot: 0, skill: id } ],
+					gearRefs: [ 90001, 90002, 90001, 90002 ]
+				}
+			} );
+		},
+		{},
+		authored ? scrollLayouts() : {}
+	);
+	f.ui.event(
+		/** @type {any} */ ({
+			kind: "experimental-preferences",
+			value: { v1696Interface: authored, macroSkillEditor: true }
+		})
+	);
+	step();
+	const click = id => f.ui.event( { kind: "activate", id } );
+	click( "sro-macro-icon" );
+	step( out => out.controls.some( c => c.id === "sro-macro:options:0" ) );
+	click( "sro-macro:options:1" );
+	step();
+	click( "sro-macro:skill-page:buff" );
+	step();
+	return { f, step, now };
+}
+
+/*
+================
+macroTooltipGlyphs
+
+Read only the glyphs inside the painted tooltip, not HUD or slot labels.
+================
+*/
+function macroTooltipGlyphs( f ) {
+	const quads = f.scenes.at( -1 )?.quads ?? [];
+	const corner = quads.findIndex( q => q.texture.includes( "com_tooltip_corner" ) );
+	if ( corner < 1 ) return [];
+	const [x, y, w, h] = quads[corner - 1].rect;
+	return quads.slice( corner ).filter( q =>
+		q.texture === fontAtlas.image &&
+		q.rect[0] >= x - 1 && q.rect[0] <= x + w && q.rect[1] >= y - 1 && q.rect[1] <= y + h
+	).map( q => q.uv.join( "," ) );
+}
+
+test("Auto-Skills retains the full tooltip in a short viewport", t => {
+	const { f, step, now } = macroDetailsFixture( t );
+	f.ui.event( { kind: "hover", id: "hotbar:0" } );
+	step();
+	const expected = macroTooltipGlyphs( f );
+	assert.ok( expected.length > 30 );
+	f.state.width = 480;
+	f.state.height = 110;
+	const target = "sro-macro:skill-remove:buff:0";
+	step( out => out.controls.some( c => c.id === target ) );
+	f.ui.event( { kind: "hover", id: target } );
+	const start = now();
+	f.ui.step( f.state, start );
+	f.ui.step( f.state, start + 500 );
+	const corners = f.scenes.at( -1 )?.quads.filter( q => q.texture.includes( "com_tooltip_corner" ) ) ?? [];
+	assert.equal( corners.length, 4 );
+	assert.ok( corners.every( q => q.rect[2] < 8 ), "tooltip and glyphs had to scale down" );
+	for ( const { rect: [x, y, w, h] } of corners ) {
+		assert.ok( x >= -0.01 && y >= -0.01 && x + w <= f.state.width + 0.01 && y + h <= f.state.height + 0.01 );
+	}
+	const fitted = macroTooltipGlyphs( f );
+	assert.deepEqual( fitted.slice( -12 ), expected.slice( -12 ), "the final stat/requirement row is not truncated" );
+});
+
+for ( const authored of [ false, true ] ) {
+	const skin = authored ? "authored" : "fallback";
+	test(`Auto-Skills gear details match inventory (${skin})`, t => {
+		const { f, step, now } = macroDetailsFixture( t, authored );
+		f.ui.event( { kind: "activate", id: "sro-macro:cancel" } );
+		f.ui.event( { kind: "key", code: "KeyI" } );
+		step( out => out.controls.some( c => c.id === "slot:7" ) );
+		const expected = [ 6, 7 ].map( slot => {
+			f.ui.event( { kind: "hover", id: `slot:${slot}` } );
+			step();
+			return macroTooltipGlyphs( f );
+		} );
+		assert.ok( expected.every( rows => rows.length > 40 ), "includes equipment stats, not only the item name" );
+		f.ui.event( { kind: "key", code: "KeyI" } );
+		f.ui.event( { kind: "activate", id: "sro-macro-icon" } );
+		step();
+		f.ui.event( { kind: "activate", id: "sro-macro:options:1" } );
+		step();
+		for ( const [index, kind] of [ "weapon", "shield" ].entries() ) {
+			f.ui.event( { kind: "hover", id: "sro-macro:gear:" + kind } );
+			const start = now();
+			f.ui.step( f.state, start );
+			f.ui.step( f.state, start + 499 );
+			assert.deepEqual( macroTooltipGlyphs( f ), [] );
+			f.ui.step( f.state, start + 500 );
+			assert.deepEqual( macroTooltipGlyphs( f ), expected[index] );
+			f.ui.event( { kind: "hover", id: null } );
+			step();
+		}
+	});
+	test(`Auto-Skills skill details match the hotbar (${skin})`, t => {
+		const { f, step, now } = macroDetailsFixture( t, authored );
+		f.ui.event( { kind: "hover", id: "hotbar:0" } );
+		step();
+		const expected = macroTooltipGlyphs( f );
+		assert.ok( expected.length > 30, "published skill must have more than a name and rank" );
+		for ( const id of [ "sro-macro:skill-remove:buff:0", "sro-macro:skill-info:31107" ] ) {
+			f.ui.event( { kind: "hover", id } );
+			const start = now();
+			f.ui.step( f.state, start );
+			f.ui.step( f.state, start + 500 );
+			assert.deepEqual( macroTooltipGlyphs( f ), expected );
+			f.ui.event( { kind: "hover", id: null } );
+			step();
+		}
+	});
+
+	test(`Auto-Skills paints the dragged skill at the pointer until drop or cancel (${skin})`, t => {
+		const { f, step } = macroDetailsFixture( t, authored );
+		const id = "sro-macro:skill-remove:buff:0";
+		const anchor = control( step(), id ).rect;
+		const icons = () =>
+			(f.scenes.at( -1 )?.quads ?? []).filter( q => q.texture.endsWith( "hp_potion_01.texture" ) );
+		const at = ( x, y ) => icons().some( q => q.rect[0] + q.rect[2] / 2 === x && q.rect[1] + q.rect[3] / 2 === y );
+		const source = [ anchor[0] + anchor[2] / 2, anchor[1] + anchor[3] / 2 ];
+		assert.ok( at( ...source ) );
+		const move = ( x, y ) => f.ui.event( { kind: "drag", id, dx: 4, dy: 5, x, y } );
+		move( 900, 600 );
+		step();
+		assert.ok( at( 900, 600 ) && at( ...source ), "both the cursor and source slot show the icon" );
+		move( 925, 620 );
+		step();
+		assert.ok( at( 925, 620 ) && !at( 900, 600 ) );
+		f.ui.event( { kind: "drag-end", id, x: 925, y: 620 } );
+		step();
+		assert.ok( !at( 925, 620 ) && at( ...source ), "dropping outside keeps the skill bound" );
+		move( 900, 600 );
+		step();
+		f.ui.event( { kind: "drag-cancel", id } );
+		step();
+		assert.ok( !at( 900, 600 ) && at( ...source ) );
+	});
+}
+
+for ( const authored of [ false, true ] ) {
+	for ( const page of [ "attack", "buff" ] ) {
+		test(`Auto-Skills sorts ${page} (${authored ? "authored" : "fallback"}) and saves slot order`, t => {
+			const { f, step, sent } = open(
+				t,
+				authored,
+				f => {
+					f.state.gameplay.sroMacro = {
+						...defaultMacroSettings(),
+						available: 7,
+						[page]: [ 200, 201, 202 ].map( ( skill, slot ) => ({ skill, slot }) )
+					};
+				},
+				{},
+				authored ? scrollLayouts() : {}
+			);
+			const click = id => f.ui.event( { kind: "activate", id: "sro-macro:" + id } );
+			f.ui.event(
+				/** @type {any} */ ({
+					kind: "experimental-preferences",
+					value: {
+						v1696Interface: authored,
+						macroSkillEditor: true
+					}
+				})
+			);
+			step();
+			f.ui.event( { kind: "activate", id: "sro-macro-icon" } );
+			step( out => out.controls.some( c => c.id === "sro-macro:options:0" ) );
+			click( "options:1" );
+			step();
+			click( "skill-page:" + page );
+			const slot = i => control( step(), `sro-macro:skill-remove:${page}:${i}` );
+			const names = () => [ 0, 1, 2 ].map( i => slot( i ).label );
+			const drop = ( from, target, fraction ) => {
+				const source = slot( from );
+				assert.equal( source.draggable, true );
+				const [x, y, w, h] = target.rect;
+				f.ui.event( { kind: "drag-end", id: source.id, x: x + w * fraction, y: y + h / 2 } );
+			};
+			drop( 0, slot( 2 ), 0.5 );
+			assert.deepEqual( names(), [ "#202", "#201", "#200" ] );
+			drop( 2, slot( 0 ), 0.05 );
+			assert.deepEqual( names(), [ "#200", "#202", "#201" ] );
+			drop( 0, slot( 2 ), 0.95 );
+			assert.deepEqual( names(), [ "#202", "#201", "#200" ] );
+			const reopen = () => {
+				f.ui.event( { kind: "activate", id: "sro-macro-icon" } );
+				step( out => out.controls.some( c => c.id === "sro-macro:options:0" ) );
+				click( "options:1" );
+				step();
+				click( "skill-page:" + page );
+			};
+			click( "cancel" );
+			assert.ok( !sent.some( row => row.command?.kind === "macro-save" ) );
+			reopen();
+			assert.deepEqual( names(), [ "#200", "#201", "#202" ] );
+			drop( 0, control( step(), `sro-macro:skill-empty:${page}:3` ), 0.5 );
+			assert.deepEqual( names(), [ "#201", "#202", "#200" ] );
+			click( "save" );
+			const message = defined(
+				sent.find( row => row.command?.kind === "macro-save" && row.command.macro === 1 )
+			);
+			const saved = message.command.settings;
+			assert.deepEqual( saved[page], [ 201, 202, 200 ].map( ( skill, slot ) => ({ slot, skill }) ) );
+			f.state.gameplay.sroMacro = commitMacroSave( f.state.gameplay.sroMacro, 1, saved );
+			reopen();
+			assert.deepEqual( names(), [ "#201", "#202", "#200" ] );
+		});
+	}
+}
+
 /*
 ================
 skillMacro
@@ -406,11 +700,12 @@ Place overflow lists at a screen edge and read the first visible skill from
 published controls, not the HUD's internal offset.
 ================
 */
-function openScrollableSkills( t, edge ) {
-	const { f, step } = open( t, false, f => {
+function openScrollableSkills( t, edge, editor = false ) {
+	const firstId = editor ? 90000 : 30000;
+	const { f, step, now } = open( t, false, f => {
 		const skills = Array.from( { length: 72 }, ( _, i ) => ({
-			id: 30000 + i,
-			group: 30000 + i,
+			id: firstId + i,
+			group: firstId + i,
 			name: `Strike ${i}`,
 			targetRequired: true,
 			actionMs: 600,
@@ -422,6 +717,10 @@ function openScrollableSkills( t, edge ) {
 			skillIndex: new Map( skills.map( skill => [ skill.id, skill ] ) )
 		} );
 	} );
+	if ( editor ) {
+		f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: { macroSkillEditor: true } }) );
+		step();
+	}
 	f.ui.event( { kind: "activate", id: "sro-macro-icon" } );
 	step( out => out.controls.some( c => c.id === "sro-macro:options:0" ) );
 	f.ui.event( { kind: "activate", id: "sro-macro:options:0" } );
@@ -429,7 +728,7 @@ function openScrollableSkills( t, edge ) {
 	step( out => out.controls.some( c => c.id === drag && c.draggable ) );
 	f.ui.event( { kind: "activate", id: "sro-macro:tab:1" } );
 	const before = step( out =>
-		out.controls.some( c => c.id === "sro-macro:skill-add:30000" ) &&
+		out.controls.some( c => c.id === `sro-macro:skill-add:${firstId}` ) &&
 		out.controls.some( c => c.id === drag && c.draggable )
 	);
 	f.ui.event( { kind: "drag", id: drag, dx: edge * 900, dy: -edge * 900 } );
@@ -443,7 +742,7 @@ function openScrollableSkills( t, edge ) {
 			y: rect[1] + rect[3] / 2,
 			delta
 		} );
-	return { f, step, first, scroll, moved };
+	return { f, step, first, scroll, moved, now };
 }
 
 for ( const edge of [ -1, 1 ] ) {
