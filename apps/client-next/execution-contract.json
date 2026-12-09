@@ -3687,6 +3687,21 @@
 			]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/durability-warning-hud.ts",
+			"functions": [
+				"createDurabilityWarningHud",
+				"draw"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/durability-warning-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"functions": [
+				"rect"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/buff-board-hud.ts",
 			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
 			"functions": [
@@ -4642,6 +4657,13 @@
 			"function": "collectionBookView",
 			"kind": "callback",
 			"reason": "The renderer (ui.ts) lends its copy lookup (hudCopy) to the Collection Book view: the view asks for its window strings by key and never reads the text tables itself."
+		},
+		{
+			"file": "src/engine/foundation/ui/durability-warnings.ts",
+			"expression": "copy",
+			"function": "durabilityWarningHelp",
+			"kind": "callback",
+			"reason": "The durability warning icons (durability-warning-hud.ts) lend the renderer's copy lookup (hudCopy) for the PARAM_DUR caption; the helper never reads the text tables itself."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/title-window-view.ts",
@@ -6742,6 +6764,13 @@
 			"function": "drawSuppression",
 			"kind": "callback",
 			"reason": "ui.ts lends its UI resource owner to the buff board; the board asks whether each icon is admitted before drawing it."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/durability-warning-hud.ts",
+			"expression": "resources.has",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "ui.ts lends its UI resource owner to the durability warning icons; each icon is drawn only once admitted."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/buff-board-hud.ts",

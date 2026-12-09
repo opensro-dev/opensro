@@ -239,6 +239,7 @@ export function createHudResources(
 		"ifspecialtydeal",
 		"ifjobalias",
 		"iftimerwnd",
+		"ifdurabilityerr",
 		"ifeventgate"
 	];
 	const layouts = [

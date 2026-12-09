@@ -1073,6 +1073,7 @@ import { createExtendedQuickslotHud } from "./hud/extended-quickslot-hud";
 import { createHotbarHud } from "./hud/hotbar-hud";
 import { createUnderBarHud } from "./hud/under-bar-hud";
 import { createBuffBoardHud } from "./hud/buff-board-hud";
+import { createDurabilityWarningHud } from "./hud/durability-warning-hud";
 import { createPlayerGaugeHud } from "./hud/player-gauge-hud";
 import { createPartyBoardHud } from "./hud/party-board-hud";
 import { createTargetWindowHud } from "./hud/target-window-hud";
@@ -2383,6 +2384,7 @@ export function createUi( ports: UiPorts ) {
 		collectionBook: () => collectionBook.on() && !!resLayoutResources.collection()
 	} );
 	const buffBoardHud = createBuffBoardHud( { resources, hudCopy, draw: hudDraw } );
+	const durabilityWarningHud = createDurabilityWarningHud( { resources, hudCopy, draw: hudDraw } );
 	let diagnosticError: string | null = null;
 	// The world was on screen at the last step. A UI image still retrying
 	// then draws nothing until it arrives: it is neither a loading failure
@@ -15084,6 +15086,7 @@ export function createUi( ports: UiPorts ) {
 				hudView.boardSuppressed = boardSuppressed;
 				hudView.simulationTimeMs = next.simulationTimeMs ?? 0;
 				buffBoardHud.draw( drawFrame, hudView, experimental.state().saved.warlockDotIcons );
+				durabilityWarningHud.draw( drawFrame, hudView, w );
 				// The plate's owner: the flag war's mission timer, or (port-only,
 				// #3910, the Experimental row) the Battle Arena's match clock,
 				// which the later client arms on the same CIFTimerWnd (VSRO
