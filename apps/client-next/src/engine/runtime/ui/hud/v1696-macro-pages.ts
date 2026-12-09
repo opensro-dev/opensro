@@ -191,9 +191,8 @@ function useGrid( view: MacroView, draft: MacroSettings ) {
 		const index = origin + i;
 		if ( index >= MACRO_SKILL_GRID ) break;
 		const entry = list[index];
-		if ( !entry ) continue;
-		const skill = view.input.skillIndex?.get( entry.skill );
-		useCell( view, cells[i]!, page, index, skill?.name ?? "#" + entry.skill, skill?.icon );
+		if ( !entry && !view.input.skillEditor ) continue;
+		useCell( view, cells[i]!, page, index, entry );
 	}
 	scrollBar( view, USE_SCROLL, "skill-scroll", totalRows, rows, scroll, max );
 }
@@ -239,8 +238,13 @@ function skillCell(
 			} );
 		}
 	}
-	if ( !offered ) return;
-	view.frame.controls.push( { id: MACRO_ID + "skill-add:" + id, label: name, kind: "button", rect: r } );
+	if ( !offered && !view.input.skillEditor ) return;
+	view.frame.controls.push( {
+		id: MACRO_ID + (offered ? "skill-add:" : "skill-info:") + id,
+		label: name,
+		kind: offered ? "button" : "region",
+		rect: r
+	} );
 }
 
 /*
@@ -255,11 +259,11 @@ function useCell(
 	key: string,
 	page: "attack" | "buff",
 	index: number,
-	name: string,
-	icon: string | undefined
+	entry: MacroSettings["attack"][number] | undefined
 ) {
 	const r = placedRect( view, key );
-	const path = resolveIcon( view, icon );
+	const skill = entry && view.input.skillIndex?.get( entry.skill );
+	const path = resolveIcon( view, skill?.icon );
 	if ( path ) {
 		view.frame.paths.push( path );
 		if ( view.frame.resources.has( path ) ) {
@@ -273,10 +277,11 @@ function useCell(
 		}
 	}
 	view.frame.controls.push( {
-		id: MACRO_ID + "skill-remove:" + page + ":" + index,
-		label: name,
-		kind: "button",
-		rect: r
+		id: `${MACRO_ID}${entry ? "skill-remove" : "skill-empty"}:${page}:${index}`,
+		label: entry ? skill?.name ?? `#${entry.skill}` : "",
+		kind: entry ? "button" : "region",
+		rect: r,
+		draggable: entry ? view.input.skillEditor : undefined
 	} );
 }
 

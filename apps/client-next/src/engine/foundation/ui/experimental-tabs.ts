@@ -491,6 +491,13 @@ export const EXPERIMENTAL_TABS = [
 						description: "Later client's auto-potion, skill and hunt windows."
 					},
 					{
+						key: "macroSkillEditor",
+						id: "experimental-macro-skill-editor",
+						label: "Auto-Skills: Skill info and drag sorting",
+						description: "Hover for skill details. Drop on a slot center to swap or on its edge to insert.",
+						origin: "custom"
+					},
+					{
 						key: "macroAttackOnlyImbue",
 						id: "experimental-macro-attack-only-imbue",
 						label: "Auto-Skills: Imbue only in combat",

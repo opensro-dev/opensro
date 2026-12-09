@@ -156,6 +156,7 @@ export const OFF = Object.freeze( {
 	// On by default (owner 2026-11-21, #3907): the v1.696 SRO Macro
 	// windows are port-only and ship on in the next release.
 	sroMacro: true,
+	macroSkillEditor: false,
 	macroStayInCenter: false,
 	macroDotLimit: false,
 	macroHuntPolicies: false,

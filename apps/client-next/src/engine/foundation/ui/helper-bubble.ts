@@ -17,6 +17,9 @@ import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 // The border's outset around the text, and the gap the bubble keeps from
 // the viewport's sides when it must be pushed back inside.
 const BUBBLE_BORDER = 8;
+const BUBBLE_WRAP_WIDTH = 200;
+const BUBBLE_LINE_PITCH = 18;
+const BUBBLE_SINGLE_PITCH = 14;
 // The side box starts this far below the main box's top, as in the later client;
 // with the border drawn inside tooltipBubble (BUBBLE_BORDER) its text sits 12 pixels down.
 const SIDE_BUBBLE_DROP = 4;
@@ -96,25 +99,50 @@ export function tooltipBubble(
 	rows: readonly TooltipRow[],
 	anchor: UiRect,
 	viewport: UiRect,
-	measure: ( s: string, strong?: boolean ) => number
+	measure: ( s: string, strong?: boolean ) => number,
+	placement?: "above"
 ) {
+	const wrap = placement ?
+		Math.max( 1, Math.min( BUBBLE_WRAP_WIDTH, viewport[2] - 2 * BUBBLE_BORDER ) ) :
+		BUBBLE_WRAP_WIDTH;
 	const gutter = Math.ceil( 12 / Math.max( 1, measure( " " ) ) ) + 1;
-	const expanded = rows.flatMap( row =>
-		textLines( (row.ornament ? " ".repeat( gutter ) : "") + row.value, 200, s => measure( s, row.strong ), true )
-			.map( ( value, index ) => ({ ...row, value, ornament: index === 0 ? row.ornament : undefined }) )
-	);
+	const wrapRows = ( width: number ) =>
+		rows.flatMap( row =>
+			textLines(
+				(row.ornament ? " ".repeat( gutter ) : "") + row.value,
+				width,
+				s => measure( s, row.strong ),
+				true
+			)
+				.map( ( value, index ) => ({ ...row, value, ornament: index === 0 ? row.ornament : undefined }) )
+		);
+	let expanded = wrapRows( wrap );
+	// Let long Macro detail text use more horizontal room before the painter
+	// fits the group. Never drop rows from the inventory/skill composer.
+	if ( placement && expanded.length * BUBBLE_LINE_PITCH > viewport[3] - 2 * BUBBLE_BORDER ) {
+		const wider = Math.min( 2 * BUBBLE_WRAP_WIDTH, viewport[2] - 2 * BUBBLE_BORDER );
+		if ( wider > wrap ) expanded = wrapRows( wider );
+	}
 	const lines = expanded.map( row => row.value );
-	const width = Math.max( 1, ...expanded.map( row => measure( row.value, row.strong ) ) ),
-		pitch = lines.length === 1 ? 14 : 18,
+	const contentWidth = Math.max( 1, ...expanded.map( row => measure( row.value, row.strong ) ) );
+	const width = contentWidth,
+		pitch = lines.length === 1 ? BUBBLE_SINGLE_PITCH : BUBBLE_LINE_PITCH,
 		height = lines.length * pitch;
 	const side = anchor[0] + anchor[2] + width + 20 <= viewport[2] ?
 		anchor[0] + anchor[2] + BUBBLE_BORDER :
 		anchor[0] - width - BUBBLE_BORDER;
+	const desiredX = placement ? anchor[0] + (anchor[2] - width) / 2 : side;
 	const x = Math.max(
 		viewport[0] + BUBBLE_BORDER,
-		Math.min( side, viewport[0] + viewport[2] - width - BUBBLE_BORDER )
+		Math.min( desiredX, viewport[0] + viewport[2] - width - BUBBLE_BORDER )
 	);
-	const y = Math.min( anchor[1] + 8, viewport[3] - height - 15 ), r: UiRect = [ x, y, width, height ];
+	const top = viewport[1] + BUBBLE_BORDER;
+	const above = anchor[1] - height - 2 * BUBBLE_BORDER;
+	const below = anchor[1] + anchor[3] + 2 * BUBBLE_BORDER;
+	const y = placement ?
+		Math.max( top, Math.min( above >= top ? above : below, viewport[1] + viewport[3] - height - BUBBLE_BORDER ) ) :
+		Math.min( anchor[1] + 8, viewport[3] - height - 15 );
+	const r: UiRect = [ x, y, width, height ];
 	const corner = nativeImage( BUBBLE_ROOT + "com_tooltip_corner.ddj" ),
 		edge = nativeImage( BUBBLE_ROOT + "com_tooltip_edge.ddj" );
 	const quads: UiQuad[] = [ {

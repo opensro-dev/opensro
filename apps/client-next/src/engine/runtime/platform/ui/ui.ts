@@ -181,7 +181,7 @@ export function createUiBridge(
 		}
 		const [x, y] = uiPoint( event ), dx = x - drag.x, dy = y - drag.y;
 		drag = { ...drag, x, y, moved: drag.moved || dx !== 0 || dy !== 0 };
-		emit( { kind: "drag", id: drag.id, dx, dy } );
+		emit( { kind: "drag", id: drag.id, dx, dy, x, y } );
 	}, { signal: lifetime.signal } );
 	window.addEventListener( "pointerup", event => {
 		if ( event.button !== 0 ) return;

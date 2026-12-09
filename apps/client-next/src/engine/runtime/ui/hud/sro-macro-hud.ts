@@ -59,9 +59,12 @@ import {
 	type HuntMonsterPriority
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import type { ExperimentalOptions } from "@/engine/foundation/ui/experimental-options";
-import type { UiRect } from "@/engine/contracts/ui";
+import type { UiControl, UiRect } from "@/engine/contracts/ui";
 
 export const MACRO_ID = "sro-macro:";
+// Port-only, custom: center drops swap; the outer fifth on either side inserts.
+const SKILL_DROP_EDGE = 0.2;
+const SKILL_INFO_DELAY_MS = 500;
 // CIFMacroSystemGuide click (0xab9080) owns toggleMenu; the control id is
 // the under-minimap button's.
 export const MACRO_GUIDE_ID = "sro-macro-icon";
@@ -472,6 +475,18 @@ function renumber( list: readonly MacroSkill[] ): MacroSkill[] {
 
 /*
 ================
+macroSkillDropSlot
+
+Only controls published by the current list can act as reorder targets.
+================
+*/
+function macroSkillDropSlot( id: string, page: MacroSkillPage ) {
+	const match = /^sro-macro:skill-(remove|empty):(attack|buff):(\d+)$/.exec( id );
+	return match && match[2] === page ? { index: Number( match[3] ), occupied: match[1] === "remove" } : undefined;
+}
+
+/*
+================
 createSroMacroHud
 ================
 */
@@ -485,7 +500,10 @@ export function createSroMacroHud() {
 	let draft: MacroSettings | null = null;
 	let huntPreferenceDraft: Partial<MacroHuntPreferences> = {};
 
+	let skillHover: { id: string; due: number; ready: boolean; } | null = null;
+
 	const close = () => {
+		skillHover = null;
 		window = "none";
 		draft = null;
 		huntPreferenceDraft = {};
@@ -594,6 +612,7 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 		): GameplayCommand[] {
 			if ( !id.startsWith( MACRO_ID ) ) return [];
 			const [verb = "", first = "", second = ""] = id.slice( MACRO_ID.length ).split( ":" );
+			skillHover = null;
 			if ( verb === "close" || verb === "cancel" ) {
 				close();
 				return [];
@@ -709,6 +728,78 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 		},
 		/*
 ================
+skillHover
+
+Use the UI frame clock, so a stationary pointer triggers one repaint.
+================
+		*/
+		skillHover( id: string | null ) {
+			if ( !id || !(/^sro-macro:skill-(add|info|remove):/.test( id ) || gearKindOf( id )) ) skillHover = null;
+			else if ( skillHover?.id !== id ) skillHover = { id, due: 0, ready: false };
+		},
+		/*
+================
+tickSkillHover
+================
+		*/
+		tickSkillHover( now: number ) {
+			if ( !skillHover || skillHover.ready ) return false;
+			if ( !skillHover.due ) skillHover.due = now + SKILL_INFO_DELAY_MS;
+			if ( now < skillHover.due ) return false;
+			skillHover.ready = true;
+			return true;
+		},
+		/*
+================
+skillHoverReady
+================
+		*/
+		skillHoverReady( id: string ) {
+			return skillHover?.ready && skillHover.id === id && window === "options" && tab === MACRO_SKILL;
+		},
+		/*
+================
+skillId
+
+Resolve the same draft slot for tooltip and drag preview.
+================
+		*/
+		skillId( id: string ) {
+			if ( window !== "options" || tab !== MACRO_SKILL ) return 0;
+			const slot = macroSkillDropSlot( id, skillPage );
+			if ( slot?.occupied ) return draft?.[skillPage][slot.index]?.skill ?? 0;
+			return Number( /^sro-macro:skill-(?:add|info):(\d+)$/.exec( id )?.[1] ?? 0 );
+		},
+		/*
+================
+dropSkill
+
+Edit the same draft as add/remove; Save sends its renumbered list unchanged.
+================
+		*/
+		dropSkill( id: string, target: UiControl | undefined, x: number ) {
+			if ( window !== "options" || tab !== MACRO_SKILL || !draft || !target ) return false;
+			const from = macroSkillDropSlot( id, skillPage );
+			const to = macroSkillDropSlot( target.id, skillPage );
+			if ( !from?.occupied || !to || from.index === to.index ) return false;
+			const list = [ ...draft[skillPage] ];
+			const entry = list[from.index];
+			if ( !entry || to.occupied !== !!list[to.index] ) return false;
+			const fraction = (x - target.rect[0]) / target.rect[2];
+			if ( to.occupied && fraction >= SKILL_DROP_EDGE && fraction <= 1 - SKILL_DROP_EDGE ) {
+				list[from.index] = list[to.index]!;
+				list[to.index] = entry;
+			} else {
+				const boundary = to.occupied ? to.index + Number( fraction > SKILL_DROP_EDGE ) : list.length;
+				list.splice( from.index, 1 );
+				list.splice( boundary - Number( from.index < boundary ), 0, entry );
+			}
+			skillHover = null;
+			draft = { ...draft, [skillPage]: renumber( list ) };
+			return true;
+		},
+		/*
+================
 scroll
 
 Wheel and arrow steps share the displayed list's row limit. Clamp the
@@ -719,6 +810,7 @@ stored offset too, so reversing at a boundary always takes one step.
 			if ( window !== "options" || tab !== MACRO_SKILL || !delta ) return false;
 			const prior = zone === "acquired" ? acquiredScroll : skillScroll;
 			const offset = Math.min( max, Math.max( 0, Math.min( prior, max ) + Math.sign( delta ) ) );
+			if ( offset !== prior ) skillHover = null;
 			if ( zone === "acquired" ) acquiredScroll = offset;
 			else skillScroll = offset;
 			return offset !== prior;

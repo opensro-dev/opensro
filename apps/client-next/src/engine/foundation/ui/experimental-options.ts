@@ -364,6 +364,8 @@ export interface ExperimentalOptions {
 	// windows and never sends 0x7554. On unless turned off (owner,
 	// 2026-11-21: the macro ships on in the next release).
 	readonly sroMacro: boolean;
+	// Port-only, custom: inspect and reorder the Macro skill grids.
+	readonly macroSkillEditor: boolean;
 	// Port-only, custom Auto Hunt choices; both off by default.
 	readonly macroStayInCenter: boolean;
 	readonly macroDotLimit: boolean;
@@ -666,6 +668,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		sealUnderHeading: enabled( "sealUnderHeading" ),
 		setBonusTooltip: enabled( "setBonusTooltip" ),
 		sroMacro: record.sroMacro !== false,
+		macroSkillEditor: enabled( "macroSkillEditor" ),
 		macroStayInCenter: enabled( "macroStayInCenter" ),
 		macroDotLimit: enabled( "macroDotLimit" ),
 		macroHuntPolicies: enabled( "macroHuntPolicies" ),
