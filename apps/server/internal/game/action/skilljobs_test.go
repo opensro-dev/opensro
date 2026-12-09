@@ -4,7 +4,7 @@
 skilljobs_test.go - timed skill jobs across restore, checkpoint and session changes
 
 Restored jobs keep their lifetimes and native casting states, unknown
-producers survive, a job whose skill authors no duration is dropped, and a stale session close cannot erase a newer effect.
+producers survive, a job whose skill cannot engage is dropped, and a stale session close cannot erase a newer effect.
 
 ===========================================================================
 */
@@ -67,11 +67,14 @@ func TestTimedJobRestoreDoesNotSkipMissingJobsOrRewriteResidentLifetime(t *testi
 /*
 ================
 TestTimedJobUnknownProducerSurvivesRestoreAndCheckpoint
+
+A buff the data authors with a duration but whose producer the port does
+not run yet keeps its record for a later release.
 ================
 */
 func TestTimedJobUnknownProducerSurvivesRestoreAndCheckpoint(t *testing.T) {
-	rt, c := newActiveEffectTestRuntime(t, staticSkillSource{})
-	job := domain.TimedSkillJob{SkillID: 999999, Token: 51, RemainingMs: 123000}
+	rt, c := newActiveEffectTestRuntime(t, staticSkillSource{500: {ID: 500, Group: 5, EffectDurationMs: 123000}})
+	job := domain.TimedSkillJob{SkillID: 500, Token: 51, RemainingMs: 123000}
 	c.TimedSkillJobs = []domain.TimedSkillJob{job}
 	rt.RestoreTimedSkillJobs(testDivision, c.Name)
 	rt.checkpointSkillJobs(c, rt.effects.Snapshot(testDivision, c.Name), rt.Now().UnixMilli())
@@ -85,18 +88,20 @@ func TestTimedJobUnknownProducerSurvivesRestoreAndCheckpoint(t *testing.T) {
 
 /*
 ================
-TestTimedJobOfASkillWithoutDurationIsDropped
+TestTimedJobThatCannotEngageIsDropped
 
-A job whose skill authors no duration cannot engage, as native's
-CanEngage refuses it (live: monster attacks), so restore drops it once and
-a checkpoint does not bring it back; a buff job beside it still restores.
+A job whose skill cannot engage (absent from the data, or authoring no
+duration, as native's CanEngage refuses it; live: monster attacks) is
+dropped at restore and a checkpoint does not bring it back; a buff job
+beside them still restores.
 ================
 */
-func TestTimedJobOfASkillWithoutDurationIsDropped(t *testing.T) {
+func TestTimedJobThatCannotEngageIsDropped(t *testing.T) {
 	buff := enterworld.SkillRow{ID: 100, Group: 9, EffectDurationMs: 10000,
 		MovementModifier: enterworld.SkillMovementModifier{Present: true, Supported: true, Percent: 50, Persistent: true}}
 	rt, c := newActiveEffectTestRuntime(t, staticSkillSource{100: buff, 33432: {ID: 33432}})
-	c.TimedSkillJobs = []domain.TimedSkillJob{{SkillID: 33432, Token: 70, RemainingMs: 9000}, {SkillID: 100, Token: 71, RemainingMs: 7000}}
+	c.TimedSkillJobs = []domain.TimedSkillJob{{SkillID: 33432, Token: 70, RemainingMs: 9000},
+		{SkillID: 999999, Token: 72, RemainingMs: 9000}, {SkillID: 100, Token: 71, RemainingMs: 7000}}
 	rt.RestoreTimedSkillJobs(testDivision, c.Name)
 	rt.checkpointSkillJobs(c, rt.effects.Snapshot(testDivision, c.Name), rt.Now().UnixMilli())
 	if len(c.TimedSkillJobs) != 1 || c.TimedSkillJobs[0].SkillID != 100 {

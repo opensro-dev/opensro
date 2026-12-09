@@ -138,8 +138,8 @@ func (rt *Runtime) restoreSkillJobs(division, name string) {
 					job.RemainingMs = uint32(left)
 				}
 			}
-			if rt.skillJobRetired(job.SkillID) {
-				log.WithFields(log.Fields{"division": division, "character": name, "skill": job.SkillID}).Info("timed skill job dropped: its skill authors no duration")
+			if rt.skillJobCannotEngage(job.SkillID) {
+				log.WithFields(log.Fields{"division": division, "character": name, "skill": job.SkillID}).Info("timed skill job dropped: its skill cannot engage (absent or no duration)")
 				continue
 			}
 			row, ok := rt.restorableSkillJob(job.SkillID)
@@ -287,21 +287,20 @@ func (rt *Runtime) restorableSkillJob(skillID uint32) (enterworld.SkillRow, bool
 
 /*
 ================
-skillJobRetired
+skillJobCannotEngage
 
-A saved job whose skill authors no duration can never engage again.
-Native's keeper refuses it at load: CTJ_SkillKeeper::CanEngage (0x650D40)
-fails with 0x3003 when the skill has no dura, so CreateJob makes no job.
-Native then loops on the record (GS-1410); the port drops it instead.
-Live held such jobs on monster attacks (33093, 33432, 33472 among them,
-2026-12-09) that no current producer can write; retained, each logged an
-error at every login. A skill the data does not name stays retained:
-native reads it through NULL (GS-1351), and another data version may name it.
+A saved skill job engages only when its skill exists and authors a
+duration: native's keeper makes the job only when
+CTJ_SkillKeeper::CanEngage (0x650D40) passes, and a skill without dura
+fails it (0x3003). Restore drops any other job once, so it is neither
+installed nor kept. Live held such jobs on monster attacks (33093, 33432,
+33472 among them, 2026-12-09) that no current producer writes; kept, each
+logged an error at every login and blocked the operator's stat reset.
 ================
 */
-func (rt *Runtime) skillJobRetired(skillID uint32) bool {
+func (rt *Runtime) skillJobCannotEngage(skillID uint32) bool {
 	row, ok := rt.deps.SkillData().SkillByID(skillID)
-	return ok && !row.EffectDurationPresent && row.EffectDurationMs == 0
+	return !ok || !row.EffectDurationPresent && row.EffectDurationMs == 0
 }
 
 // Native keeper commits each 300 online seconds and on actor teardown. An
