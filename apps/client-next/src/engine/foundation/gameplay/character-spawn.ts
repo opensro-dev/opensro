@@ -11,7 +11,7 @@ class's tail: COS 854FA0 / 8554E0, monster 861B00, fortress structure
 */
 import { animationRate } from "../animation/animation-rate";
 import { sameCoordinateSpace } from "@/engine/foundation/world/world-space";
-import { isNameColorGuard } from "./name-color";
+import { isNameColorGuard, NAME_COLOR_COS } from "./name-color";
 import { decodeSpawnSkills, type SpawnSkillReference } from "./spawn-skills";
 import type { EntityState } from "@/engine/contracts/world";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
@@ -103,6 +103,10 @@ export function decodeCharacterSpawn(
 	// 859D40 reads the custom name for every non-user, but colours it only
 	// when IsKindOf(CICNPC); a structure (CICATStruct) is not one.
 	if ( kind === "npc" && name ) nameColor = 0xff9ed0ff;
+	// CICCos_DeserializeSpawn (8557B0) sets the name font colour before
+	// CICCos_SetName for every COS, whatever its band: the ability pet's
+	// tail has no PvP byte, so the PvP refresh (858810) never colours it.
+	if ( kind === "cos" ) nameColor = NAME_COLOR_COS;
 	if ( isNameColorGuard( { kind, tidWord } ) ) {
 		guildId = u32();
 		guildName = str();

@@ -204,7 +204,7 @@ function npcPacket( tail = [] ) {
 	return Buffer.concat( [ out.subarray( 0, o ), Buffer.from( tail ) ] );
 }
 
-test("world timer preserves COS spawn color until the native fortress sweep", async () => {
+test("a band-4 COS spawns yellow and the native fortress sweep keeps it yellow", async () => {
 	const { createWorldCore } = await load( "src/engine/runtime/simulation/worker/session/world/core.ts" );
 	const core = createWorldCore( () => {} ),
 		drain = () => {
@@ -228,7 +228,13 @@ test("world timer preserves COS spawn color until the native fortress sweep", as
 	core.receive( { opcode: 0x32a6, payload: Buffer.from( [ 1, 0, 0, 0, 0, 0, 0, 0 ] ) }, 0 );
 	drain();
 	core.receive( { opcode: 0x30d7, payload: npcPacket( [ 0, 0, 0, 0, 4, 1, 0, 0, 0, 0 ] ) }, 1 );
-	assert.equal( drain().find( e => e.kind === "spawn" ).entity.nameColor, undefined, "band 4 skips 858B30 at spawn" );
+	// Band 4 skips 858B30 at spawn, but CICCos_DeserializeSpawn (8557B0)
+	// already set the name font (+0x124) yellow for every COS.
+	assert.equal(
+		drain().find( e => e.kind === "spawn" ).entity.nameColor,
+		0xffffff55,
+		"8557B0 colours every COS at spawn"
+	);
 	const war = Buffer.alloc( 31 );
 	war[1] = 1;
 	war.writeUInt32LE( 9, 2 );
@@ -236,9 +242,8 @@ test("world timer preserves COS spawn color until the native fortress sweep", as
 	core.receive( { opcode: 0x3887, payload: war }, 2 );
 	drain();
 	core.step( 2999 );
-	assert.ok( !drain().some( e => e.kind === "state" && e.entity.nameColor === 0xffffff55 ) );
 	core.step( 3000 );
-	assert.equal( drain().find( e => e.kind === "state" && e.entity.gid === 2 ).entity.nameColor, 0xffffff55 );
+	assert.ok( !drain().some( e => e.kind === "state" && e.entity.gid === 2 && e.entity.nameColor !== 0xffffff55 ) );
 	core.clear();
 	drain();
 	core.step( 9000 );
