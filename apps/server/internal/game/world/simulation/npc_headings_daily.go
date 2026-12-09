@@ -3,12 +3,15 @@
 
 npc_headings_daily.go - the Daily Quest Managers' switch and town facing
 
-Port-only, later-native (v1.696, #6137). SRO_DAILY_QUEST_MANAGERS is a
-build-time switch: the variant stages seven NPC_*_DAYMISSION kinds
-and stands the five the later client's npcpos places
-(scripts/content/daily_manager_import.py). The server stands them from
-the shipped roster like any town NPC; their npcchat speech gives them
-the talk row (ResolveNpcServices). Nothing here runs a rule of theirs.
+Port-only, later-native (v1.696, #6137). The variant always stages
+seven NPC_*_DAYMISSION kinds and the five stands the later client's
+npcpos places, whenever the pinned v1.696 client is there
+(scripts/content/daily_manager_import.py). SRO_DAILY_QUEST_MANAGERS
+decides at boot: off (native) the roster skips their stands, on it
+stands them like any town NPC, their npcchat speech giving them the
+talk row (ResolveNpcServices). The bundle is the same either way, so
+the switch never changes the data a world is bound to. Nothing here
+runs a rule of theirs.
 
 The later npcpos has no heading column, and no reviewed nest source
 places these managers, so every heading below is inferred, port-only:
@@ -29,16 +32,23 @@ import (
 	"strings"
 )
 
-// EnvDailyQuestManagers names the build-time switch the variant import
-// reads; the server reads it only to describe the rule.
+// EnvDailyQuestManagers names the boot switch that stands the managers.
 const EnvDailyQuestManagers = "SRO_DAILY_QUEST_MANAGERS"
+
+// dailyQuestManagerPrefix and dailyQuestManagerSuffix frame every v1.696
+// Daily Quest Manager codename (characterdata 40771-40778); no v1.150
+// kind carries the suffix.
+const (
+	dailyQuestManagerPrefix = "NPC_"
+	dailyQuestManagerSuffix = "_DAYMISSION"
+)
 
 /*
 ================
 dailyManagerNPCHeadings
 
 Exact placement keys of the five stands (the later npcpos rows, float32
-tenths). With the switch off no row stands there, so nothing matches.
+tenths). With the switch off the roster skips them, so nothing asks.
 ================
 */
 var dailyManagerNPCHeadings = map[npcHeadingKey]uint16{
@@ -53,8 +63,9 @@ var dailyManagerNPCHeadings = map[npcHeadingKey]uint16{
 ================
 DailyQuestManagersFromEnv
 
-The same on values the importer accepts (build_env.switch); any other
-non-empty value is refused, so a typo cannot describe the wrong shard.
+The on and off spellings every shard switch takes; any other non-empty
+value is refused, and the boot (loadSaveFreeInputs) refuses it before
+the roster loads, so a typo cannot stand the wrong town.
 ================
 */
 func DailyQuestManagersFromEnv() (bool, error) {
@@ -66,4 +77,26 @@ func DailyQuestManagersFromEnv() (bool, error) {
 	default:
 		return false, fmt.Errorf("%s=%q: want on or off", EnvDailyQuestManagers, value)
 	}
+}
+
+/*
+================
+dailyQuestManagersShown
+
+Whether the roster stands the managers. A malformed value stands none;
+the boot refuses it first.
+================
+*/
+func dailyQuestManagersShown() bool {
+	on, err := DailyQuestManagersFromEnv()
+	return on && err == nil
+}
+
+/*
+================
+isDailyQuestManager
+================
+*/
+func isDailyQuestManager(codename string) bool {
+	return strings.HasPrefix(codename, dailyQuestManagerPrefix) && strings.HasSuffix(codename, dailyQuestManagerSuffix)
 }

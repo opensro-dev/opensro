@@ -3,8 +3,11 @@
 
 daily_manager_import.py - the v1.696 Daily Quest Managers, talk only (#6137)
 
-Port-only, later-native (v1.696). Off unless SRO_DAILY_QUEST_MANAGERS
-is "1", "on" or "true" when the variant builds.
+Port-only, later-native (v1.696). Staged whenever the pinned v1.696
+client root (SRO_V1696_ROOT) is set, whatever SRO_DAILY_QUEST_MANAGERS
+says: the switch decides at boot whether the server stands them
+(simulation.LoadNpcWorldRoster), so flipping it never changes the
+bundle a world is bound to (the #4925 rule).
 
 The v1.696 client authors one Daily Quest Manager per town
 (NPC_*_DAYMISSION, characterdata 40771-40778, one NpcChat row each);
@@ -35,8 +38,8 @@ From the pinned v1.696 archives it stages:
 	          nowhere (#6137 keeps them open).
 
 The stands carry no heading column; the server's facing for them is
-npc_headings_daily.go's. A switch off removes exactly what the marker
-records and reads no archive.
+npc_headings_daily.go's. Without the client root the layer removes
+exactly what the marker records and reads no archive.
 
 ===========================================================================
 """
@@ -113,14 +116,6 @@ SPEC = later_world_import.WorldImport(
 
 
 # ================
-# flag_enabled
-# ================
-def flag_enabled(env=None):
-	"""True only when SRO_DAILY_QUEST_MANAGERS names an on value; unset is native."""
-	return build_env.switch(FLAG, env)
-
-
-# ================
 # speech_symbols
 #
 # The speech keys the kinds' chat rows name, in chat order. "xxx" names
@@ -194,7 +189,9 @@ def remove_owned(variant, prior):
 # ================
 # add_daily_managers
 #
-# The variant layer's entry point (variant_later_layers.py).
+# The variant layer's entry point (variant_later_layers.py). Without the
+# v1.696 client a previous import is removed and no archive is read; with
+# it the managers are staged whatever the switch says (#4925).
 # ================
 def add_daily_managers(native, out, env=None):
 	with later_world_import.open_variant(SPEC.label, native, out) as variant:
@@ -205,7 +202,8 @@ def add_daily_managers(native, out, env=None):
 # stage_daily_managers
 #
 # Every build first removes what the previous one owned, so a rebuild
-# restages from the tables the earlier layers left. Off stops there.
+# restages from the tables the earlier layers left. No client root
+# stops there.
 # On, every read and refusal comes before the first write: a refused
 # build leaves no row the marker does not record.
 # ================
@@ -213,11 +211,11 @@ def stage_daily_managers(variant, env):
 	marker = variant.root / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	remove_owned(variant, prior)
-	if not flag_enabled(env):
+	root = build_env.setting(build_env.V1696_ROOT_ENV, env)
+	if not root:
 		variant_tables.remove_later_assets(variant, prior.get("assets", []))
 		later_world_import.reap_monsters(SPEC, variant, prior)
-		return {"enabled": False}
-	root = build_env.v1696_input_root(env)
+		return {"enabled": False, "reason": f"{build_env.V1696_ROOT_ENV} is not set"}
 	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
 	with ExitStack() as stack:
 		archives, hashes = avatars.open_archives(stack, root, avatars.V1696_SOURCE)

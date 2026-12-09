@@ -9,7 +9,8 @@ with stable identities, their chat rows and greeting speech join the
 tree, the later npcpos stands are renumbered onto the tree's identities
 (a kind the later table never places stands nowhere), the models are
 seeded under Data's res/ folder, and the switch off restores every
-shared table and removes the layer's own files. Resource bytes and pin
+shared table and removes the layer's own files. The layer stages
+whenever the v1.696 client root is set: the switch decides at boot. Resource bytes and pin
 checking belong to their own suites.
 
 ===========================================================================
@@ -160,7 +161,7 @@ class DailyManagerImportTest(unittest.TestCase):
 			native_stands = (text / "npcpos.txt").read_bytes()
 			native_speech = (text / "textquest.txt").read_bytes()
 			closure = self.patched(later)
-			on = {daily.FLAG: "on"}
+			on = {daily.build_env.V1696_ROOT_ENV: str(later)}
 			first = daily.add_daily_managers(native, output, on)
 			second = daily.add_daily_managers(native, output, on)
 
@@ -207,18 +208,38 @@ class DailyManagerImportTest(unittest.TestCase):
 			write_variant(native, output)
 			self.patched(later)
 			with self.assertRaisesRegex(ValueError, "no speech text"):
-				daily.add_daily_managers(native, output, {daily.FLAG: "on"})
+				daily.add_daily_managers(native, output, {daily.build_env.V1696_ROOT_ENV: str(later)})
 
 	# ================
-	# test_off_reads_nothing
+	# test_no_client_reads_nothing
 	# ================
-	def test_off_reads_nothing(self):
+	def test_no_client_reads_nothing(self):
 		with tempfile.TemporaryDirectory() as temp:
 			native, output = Path(temp) / "native", Path(temp) / "out"
 			write_variant(native, output)
 			with mock.patch.object(daily.avatars, "open_archives") as opened:
-				self.assertEqual(daily.add_daily_managers(native, output, {}), {"enabled": False})
+				self.assertFalse(daily.add_daily_managers(native, output, {})["enabled"])
 			opened.assert_not_called()
+
+	# ================
+	# test_switch_off_still_stages
+	#
+	# The switch decides at boot (#4925): a build with it off stages the
+	# same managers as one with it on.
+	# ================
+	def test_switch_off_still_stages(self):
+		with tempfile.TemporaryDirectory() as temp:
+			base = Path(temp)
+			native, output, later = base / "native", base / "out", base / "later"
+			later.mkdir()
+			write_later(later)
+			write_variant(native, output)
+			self.patched(later)
+			root = {daily.build_env.V1696_ROOT_ENV: str(later)}
+			off = daily.add_daily_managers(native, output, {**root, daily.FLAG: "off"})
+			on = daily.add_daily_managers(native, output, {**root, daily.FLAG: "on"})
+			self.assertEqual(off["characters"], on["characters"])
+			self.assertEqual(off["stands"], on["stands"])
 
 
 if __name__ == "__main__":

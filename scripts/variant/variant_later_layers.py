@@ -160,9 +160,10 @@ LATER_LAYERS = (
 	# no placement.
 	("rigidScrolls", rigid_import.add_rigid),
 	# The v1.696 Daily Quest Managers (port-only, later-native, #6137):
-	# SRO_DAILY_QUEST_MANAGERS stages seven NPC_*_DAYMISSION kinds in
-	# their own band (400000) with their chat, speech and models, and
-	# stands the five the client's npcpos places.
+	# staged whenever the later client root is there - seven
+	# NPC_*_DAYMISSION kinds in their own band (400000) with their chat,
+	# speech and models, and the five stands the client's npcpos places;
+	# SRO_DAILY_QUEST_MANAGERS decides only at boot whether they stand.
 	("dailyManagers", daily_manager_import.add_daily_managers),
 	# The v1.696 Magic POP pool (later-native, the port's default;
 	# SRO_MAGIC_POP_V1696 off restores v1.150's): its prize gear in its

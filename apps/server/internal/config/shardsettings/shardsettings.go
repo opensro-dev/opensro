@@ -122,8 +122,8 @@ var Settings = []Setting{
 	// dismantle and the client draws the four tabs. The v1.150
 	// baseline has neither the rondo nor the tabs, so off is native.
 	{Env: "SRO_ALCHEMY_BOX", NomadVar: "alchemy_box", Default: "off", Origin: LaterNativeOrigin("v1.696")},
-	// Later-native (v1.696, #6137): the Daily Quest Managers, talk only, staged
-	// at build time (daily_manager_import.py). v1.150 has none: off is native.
+	// Later-native (v1.696, #6137): the Daily Quest Managers, talk only, always
+	// staged; the roster stands them at boot. v1.150 has none: off is native.
 	{Env: "SRO_DAILY_QUEST_MANAGERS", NomadVar: "daily_quest_managers", Default: "off", Origin: LaterNativeOrigin("v1.696")},
 	{Env: "SRO_BETA_STARTER_KIT", NomadVar: "beta_starter_kit", Default: "off", Validation: ValueSwitch},
 	{Env: "SRO_BETA_PLAYER_MAP", NomadVar: "beta_player_map", Default: "off", Validation: ValueSwitch},
