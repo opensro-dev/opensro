@@ -239,7 +239,8 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// 81: Warlock DoT icons (#6071) joined Game → Combat.
 	// 83: custom monster-grade policies and the custom munition return.
 	// 84: custom attack-only Auto-Skills imbues.
-	assert.equal( keys.length, 85 );
+	// 86: the developer Replay recorder (#6049) joined Interface → Other.
+	assert.equal( keys.length, 86 );
 	const combat = EXPERIMENTAL_TABS[2].sections.find( section => section.title === "Combat" );
 	assert.equal( combat?.rows.find( row => row.key === "warlockDotIcons" )?.origin, "custom" );
 	assert.equal( combat?.rows.find( row => row.key === "macroAttackOnlyImbue" )?.origin, "custom" );
