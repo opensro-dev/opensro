@@ -828,6 +828,106 @@
 			"functions": ["dispose"]
 		},
 		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/assets/assets.ts",
+			"functions": ["health", "progress"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/audio/audio.ts",
+			"functions": ["error", "prepareCombat", "prepareUi", "step", "world"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/audio/music/music.ts",
+			"functions": ["active", "status"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/characters/characters.ts",
+			"functions": ["cameraTarget", "crestSource", "damageText", "dockReady", "effectCatalog", "error", "eventRain", "frameWork", "mallPreviewState", "orbGauge", "receiveFeedback", "shownCharacters", "step", "takeCameraScripts", "takePresentationDegradations"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/frame-pacing.ts",
+			"functions": ["admit"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/frame-work.ts",
+			"functions": ["begin", "cpuMs", "display", "level", "recordCpu", "resume", "suspend"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/frontend/frontend.ts",
+			"functions": ["step"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/input/input.ts",
+			"functions": ["blindHeld", "camera", "drain", "dropNamesHeld", "error"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/navigation/navigation.ts",
+			"functions": ["error", "phase", "reconnecting", "retryTransient", "step", "terminalFailure"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/platform/keep-awake.ts",
+			"functions": ["set"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/platform/platform.ts",
+			"functions": ["connectionReturned", "presentLoading", "presentUi", "presentUpdate", "readUiViewport", "readViewport", "report", "visibilityReturned"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/presentation/effective-hp.ts",
+			"functions": ["step"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/presentation/presentation.ts",
+			"functions": ["count", "entities", "gameplay", "takeFeedback", "takeSounds", "travel"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/release/release-watch.ts",
+			"functions": ["step"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/renderer/characters/characters.ts",
+			"functions": ["stats"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/renderer/renderer.ts",
+			"functions": ["audioListener", "error", "frame", "maintenance", "phase", "setCharacterPreview", "setDamageText", "setFrameWork", "setTeleportGates", "setWeather", "setWorldClock", "setWorldLayers", "worldStats"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/renderer/world/world.ts",
+			"functions": ["selectionDecal"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/simulation/host.ts",
+			"functions": ["delivery", "error", "poll", "pollSession", "pollWorld", "sendInput"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["debugClockSeed", "mallPreviewState", "resourceError", "stats", "step"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/world/world.ts",
+			"functions": ["error", "loadingRegion", "progress", "pumpCameraScripts", "reconnecting", "retryTransient", "setFreeCameraKeys", "step", "terminalFailure"]
+		},
+		{
 			"consumer": "src/engine/runtime/runtime-lifetime.ts",
 			"provider": "src/engine/runtime/assets/assets.ts",
 			"functions": ["dispose"]
@@ -1473,14 +1573,6 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/runtime.ts",
-			"provider": "src/engine/runtime/audio/music/music.ts",
-			"functions": [
-				"active",
-				"status"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/simulation/worker/session/world/gameplay/chat/chat.ts",
 			"provider": "src/engine/runtime/simulation/worker/network/network.ts",
 			"functions": [
@@ -1865,13 +1957,6 @@
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
 				"hudCopy"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/runtime.ts",
-			"provider": "src/engine/runtime/renderer/world/world.ts",
-			"functions": [
-				"selectionDecal"
 			]
 		},
 		{
@@ -2564,13 +2649,6 @@
 				"active",
 				"setMovementDump",
 				"setAssetDump"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/runtime.ts",
-			"provider": "src/engine/runtime/platform/keep-awake.ts",
-			"functions": [
-				"set"
 			]
 		},
 		{
@@ -4773,21 +4851,21 @@
 			"reason": "Promise resolver of the held Web Lock: settling it releases the tab's keep-awake lock when the platform is disposed."
 		},
 		{
-			"file": "src/engine/runtime/runtime.ts",
+			"file": "src/engine/runtime/runtime-frame.ts",
 			"expression": "frameProbe()?.begin",
 			"function": "frame",
 			"kind": "callback",
 			"reason": "Optional benchmark frame probe (frame-probes.ts, installed by tools/perf/bench); undefined outside development benchmark runs."
 		},
 		{
-			"file": "src/engine/runtime/runtime.ts",
+			"file": "src/engine/runtime/runtime-frame.ts",
 			"expression": "frameProbe()?.end",
 			"function": "frame",
 			"kind": "callback",
 			"reason": "Optional benchmark frame probe (frame-probes.ts, installed by tools/perf/bench); undefined outside development benchmark runs."
 		},
 		{
-			"file": "src/engine/runtime/runtime.ts",
+			"file": "src/engine/runtime/runtime-frame.ts",
 			"expression": "frameProbe()?.mark",
 			"function": "markStage",
 			"kind": "callback",
@@ -5151,7 +5229,7 @@
 			"reason": "Chrome's MediaStreamTrackProcessor (outside TypeScript's DOM library) reads the captured game sound as AudioData for the replay's AAC track."
 		},
 		{
-			"file": "src/engine/runtime/runtime.ts",
+			"file": "src/engine/runtime/runtime-frame.ts",
 			"expression": "frameProbe()?.characterCount",
 			"function": "frame",
 			"kind": "callback",
@@ -8212,7 +8290,7 @@
 	],
 	"sequences": [
 		{
-			"file": "src/engine/runtime/runtime.ts",
+			"file": "src/engine/runtime/runtime-frame.ts",
 			"function": "frame",
 			"calls": [
 				"src/engine/runtime/simulation/host.ts#poll",
@@ -8223,7 +8301,7 @@
 			]
 		},
 		{
-			"file": "src/engine/runtime/runtime.ts",
+			"file": "src/engine/runtime/runtime-frame.ts",
 			"function": "frame",
 			"calls": [
 				"src/engine/runtime/world/world.ts#pumpCameraScripts",
@@ -8238,21 +8316,21 @@
 			]
 		},
 		{
-			"file": "src/engine/runtime/runtime.ts",
+			"file": "src/engine/runtime/runtime-frame.ts",
 			"function": "displayFrame",
 			"calls": [
 				"src/engine/runtime/input/input.ts#drain",
 				"src/engine/runtime/simulation/host.ts#sendInput",
 				"src/engine/runtime/frame-pacing.ts#admit",
-				"src/engine/runtime/runtime.ts#frame"
+				"src/engine/runtime/runtime-frame.ts#frame"
 			]
 		}
 	],
 	"frameBarriers": [
 		{
-			"file": "src/engine/runtime/runtime.ts",
+			"file": "src/engine/runtime/runtime-frame.ts",
 			"function": "frame",
-			"sourceSha256": "f97bb4b1e2a6b4e38048ed59d6502fea094bf8845915e88e514a2450b0a5ec58",
+			"sourceSha256": "c52dc067394984e8164b314a712ec55a8d3dffe87392849e2904b20e483a3521",
 			"reason": "AEBD90 synchronously waits for visibility before AEC180 advances EFP ticks. The browser issues the GPU readback from the frame, but the answer is delivered between frames and folded into the next frame's advance: AEC0D0 ramps alpha at 1.5 per ms, so consuming it a frame late changes nothing visible, and no frame waits for the queue to drain (#2573). Ordinary frames issue no readback at all. A hidden frame renders only while a load awaits scene admission - a world entry awaiting game-ready, or a post-login frontend loading phase (loading-dock, loading-create, loading-race: their completion gate waits on the stage the renderer admits, and the frontend's stall watch runs on the step clock these frames advance) - under the same delivery: native keeps updating while inactive (A0F430 OnUpdate; A11650 skips drawing) and finishes loading in CPSMission_OnUpdate (728E10). A visible window that gets no RAF for STARVED_FRAME_MS runs the same delivery-paced maintenance frames. Device disposal cancels pending mapping. Startup also hands the asset owner the device texture features once (port-only texture variants), outside the frame. The frame suspends its CPU-time measurement across the awaited readback and resumes it after (port-only frame budget, #5619): only the measurement changes, never when the readback is issued or delivered. The frontend step reads its loading gate's outside facts through one readiness record built once (the dock's characters, the creation preview, the UI's art for the screen behind a loading screen): an argument of the same call, in the same place.",
 			"evidence": "tests/fixtures/native/bsr-query-native.json",
 			"nativeFunction": 11451792,

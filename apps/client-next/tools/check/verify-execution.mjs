@@ -23,7 +23,8 @@ import { executionFlow } from "../execution/flow.mjs";
 import { SYNCHRONOUS_ARRAY_METHODS } from "../execution/facts.mjs";
 import { rules } from "./verify-capabilities.mjs";
 
-const RUNTIME = "src/engine/runtime/runtime.ts";
+// The runtime's frame loop: its frame is the closure this gate walks.
+const FRAME_FILE = "src/engine/runtime/runtime-frame.ts";
 // Array methods that run their callbacks before returning.
 const SYNCHRONOUS_CALLBACKS = new RegExp( `:(?:${[ ...SYNCHRONOUS_ARRAY_METHODS ].join( "|" )})$` );
 
@@ -191,7 +192,7 @@ sealed barrier.
 ================
 */
 function verifyFrameClosure( graph, defs, callsByCaller, barriers, issues ) {
-	const frame = graph.functions.find( f => f.file === RUNTIME && f.name === "frame" );
+	const frame = graph.functions.find( f => f.file === FRAME_FILE && f.name === "frame" );
 	const reachable = new Set( frame ? [ frame.id ] : [] ), pending = [ ...reachable ];
 	if ( !frame ) issues.push( "Missing runtime frame entry" );
 	while ( pending.length ) {
