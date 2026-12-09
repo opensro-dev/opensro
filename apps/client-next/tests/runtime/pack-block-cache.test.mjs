@@ -13,11 +13,15 @@ budget the oldest block is dropped and a later read of it downloads again.
 A block is found by where an entry's bytes sit in the pack: an alias, its
 member's entry under another path, reads the member's block.
 
+The blocks serve a wave of reads (a world entry, a teleport): once no read
+has come for 15 s they are all let go, as the persistent store already
+holds every demanded member.
+
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { root } from "../../tools/project.mjs";
@@ -32,6 +36,7 @@ const PHONE_BLOCKS = 16;
 const ROOMY_BLOCKS = 64;
 const ROOMY_DEVICE_GIB = 8;
 const PHONE_DEVICE_GIB = 2;
+const BLOCK_IDLE_MS = 15_000;
 
 /*
 ================
@@ -131,4 +136,58 @@ test("an alias reads its member's block: one download, one range, no neighbour o
 	assert.deepEqual( blocks.neighbours( "https://assets.test", pack, DATA_START, alias ), [] );
 	assert.equal( blocks.stats().demandedBytes, MIB, "the range is demanded once" );
 	blocks.dispose();
+});
+
+test("the blocks are let go once no read has come for 15 s", async () => {
+	mock.timers.enable( { apis: [ "setTimeout" ] } );
+	try {
+		const downloads = [];
+		const blocks = createPackBlocks( async ( url, limit, signal, range ) => {
+			downloads.push( range.start );
+			return new Uint8Array( range.end - range.start + 1 );
+		}, new AbortController().signal );
+		const pack = largePack( 2 );
+		const read = entry => blocks.read( "https://assets.test", pack, DATA_START, entry );
+		await read( pack.entries[0] );
+		mock.timers.tick( BLOCK_IDLE_MS - 1 );
+		await read( pack.entries[1] );
+		mock.timers.tick( BLOCK_IDLE_MS - 1 );
+		await read( pack.entries[0] );
+		assert.equal( downloads.length, 2, "a read inside the idle spell restarts it: the block is still resident" );
+		assert.equal( blocks.neighbours( "https://assets.test", pack, DATA_START, pack.entries[0] ).length, 0 );
+		mock.timers.tick( BLOCK_IDLE_MS );
+		await read( pack.entries[0] );
+		assert.equal( downloads.length, 3, "after the idle spell the block is read again" );
+		blocks.dispose();
+	} finally {
+		mock.timers.reset();
+	}
+});
+
+test("a block read still in flight keeps the cache past the idle spell", async () => {
+	mock.timers.enable( { apis: [ "setTimeout" ] } );
+	try {
+		const downloads = [];
+		const gate = { open: () => {} };
+		const held = new Promise( resolve => {
+			gate.open = () => resolve( undefined );
+		} );
+		const blocks = createPackBlocks( async ( url, limit, signal, range ) => {
+			downloads.push( range.start );
+			if ( downloads.length === 2 ) await held;
+			return new Uint8Array( range.end - range.start + 1 );
+		}, new AbortController().signal );
+		const pack = largePack( 2 );
+		const read = entry => blocks.read( "https://assets.test", pack, DATA_START, entry );
+		await read( pack.entries[0] );
+		const slow = read( pack.entries[1] );
+		mock.timers.tick( BLOCK_IDLE_MS );
+		await read( pack.entries[0] );
+		assert.equal( downloads.length, 2, "the first block stayed while the second was in flight" );
+		gate.open();
+		await slow;
+		blocks.dispose();
+	} finally {
+		mock.timers.reset();
+	}
 });
