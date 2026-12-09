@@ -4,10 +4,10 @@
 player.mjs - play a recorded live session back through this client, no server
 
 Usage: node tools/perf/replay/player.mjs FILE [--headed] [--base URL] [--seed N] [--tail MS] [--shot PNG]
-       [--probe] [--spans] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S]
+       [--probe] [--spans] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S] [--free-camera]
 
-FILE is a recording from record-wire.js / record-input.js / stop.js (.json,
-or .json.gz). The page is this checkout's client (--base, default the probe
+FILE is a recording from record.mjs, or from the console recorders
+record-wire.js / record-input.js / stop.js (.json, or .json.gz). The page is this checkout's client (--base, default the probe
 endpoint: a bench bundle preview or the dev server); no Agent and no
 GameWorld run. The Unreal counterpart is demo playback (UDemoNetDriver):
 the recorded server stream is fed to the client through a stand-in
@@ -21,6 +21,9 @@ What plays back, on one clock anchored at the hello the client sends
   canvas captures its pointer, which a synthetic DOM event cannot), each at
   its recorded offset, so the camera, clicks and windows move as they did;
 - the recorded window size and pixel ratio;
+- the recorded camera (a record.mjs recording): where the replayed one
+  drifts from it, a drag turns it back (camera-track.mjs), and the
+  report's camera row gives the drift before correction;
 - the world references and the token mints the recording answered.
 
 What the recording cannot carry is made equal between runs instead:
@@ -61,12 +64,16 @@ per pass: each costs the frames it measures):
             the trace covers N seconds, from TRACE_SETTLE_MS into the world
             (a whole 30 s trace outgrows what the analyzer can read);
 --until S   the window ends S seconds into the stream (its frames after S
-            and the input after S are not played): a shorter run.
+            and the input after S are not played): a shorter run;
+--free-camera
+            the recorded camera is measured but never corrected: the
+            camera goes where the replayed input alone takes it.
 
 Known differences from the live session: the bug-report settings the
 page fetched at boot (before any recorder ran) go unanswered, so the
 reporter is offered as unavailable; a v1 recording has no input, so its
-camera stays where entry put it.
+camera stays where entry put it, and a console recording has no camera
+samples, so its camera follows the replayed input alone.
 
 ===========================================================================
 */
@@ -78,6 +85,7 @@ import { CLIENT_NEXT_BASE_URL } from "../../../../../scripts/lib/probeEndpoints.
 import { bindPlayableRuntime } from "../../../tests/browser/helpers/playable-session.mjs";
 import { VIDEO_OPTIONS_KEY, benchVideoOptions } from "../core/client.mjs";
 import { instrument } from "../core/frame-probe.mjs";
+import { camerasOf, cameraTimeline, createCameraTrack } from "./camera-track.mjs";
 import { measure } from "../core/frame-measure.mjs";
 import { gpuTimingCursor, gpuTimingSince, summarizeGpuTiming } from "../core/gpu-time.mjs";
 import {
@@ -87,7 +95,7 @@ import {
 
 const USAGE =
 	"usage: node tools/perf/replay/player.mjs FILE [--headed] [--base URL] [--seed N] [--tail MS] [--shot PNG] " +
-	"[--probe] [--spans] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S]";
+	"[--probe] [--spans] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S] [--free-camera]";
 // The worker the game's session and socket live in (simulation/host.ts).
 const SIMULATION_WORKER = "sro-simulation";
 // The edge route the replayed shard advertises; nothing serves it, the
@@ -608,15 +616,19 @@ function cdpInput( event ) {
 ================
 playInput
 
-Dispatches each recorded event at t0 plus its offset; answers how late
-the latest one ran.
+Dispatches each recorded event at t0 plus its offset, and hands each
+camera sample to track; answers how late the latest one ran.
 ================
 */
-async function playInput( cdp, input, t0 ) {
+async function playInput( cdp, timeline, t0, track ) {
 	let late = 0;
-	for ( const event of input ) {
+	for ( const event of timeline ) {
 		await waitUntil( t0 + event.at );
 		late = Math.max( late, epochNow() - t0 - event.at );
+		if ( event.type === "camera" ) {
+			await track.check( event );
+			continue;
+		}
 		const [method, params] = cdpInput( event );
 		await cdp.send( method, params );
 	}
@@ -737,7 +749,8 @@ export function parseArgs( argv ) {
 		gpuTime: false,
 		trace: null,
 		traceSeconds: 0,
-		until: 0
+		until: 0,
+		freeCamera: false
 	};
 	for ( let i = 0; i < argv.length; i++ ) {
 		const arg = argv[i];
@@ -752,6 +765,7 @@ export function parseArgs( argv ) {
 		else if ( arg === "--trace" ) options.trace = argv[++i];
 		else if ( arg === "--trace-seconds" ) options.traceSeconds = Number( argv[++i] );
 		else if ( arg === "--until" ) options.until = Number( argv[++i] );
+		else if ( arg === "--free-camera" ) options.freeCamera = true;
 		else if ( !options.file ) options.file = arg;
 		else throw Error( USAGE );
 	}
@@ -801,7 +815,9 @@ export async function play( options ) {
 		const t0 = await pollWorker( ports, "the client's hello", state => state.t0, PHASE_TIMEOUT_MS );
 		const cdp = await page.context().newCDPSession( page );
 		const lastFrame = windowEnd( frames, options.until ), played = input.filter( event => event.at <= lastFrame );
-		const inputPlayed = playInput( cdp, played, t0 );
+		const track = createCameraTrack( { page, cdp, view, free: options.freeCamera } );
+		const cameras = camerasOf( recording, hello ).filter( sample => sample.at <= lastFrame );
+		const inputPlayed = playInput( cdp, cameraTimeline( played, cameras ), t0, track );
 		const ended = state => state.done ?? (state.at >= lastFrame ? epochNow() : null);
 		const streamDone = pollWorker( ports, "the window's last frame", ended, lastFrame + PHASE_TIMEOUT_MS );
 		// A step below that fails closes the browser under these two; their
@@ -841,6 +857,7 @@ export async function play( options ) {
 				sockets: stream.sockets
 			},
 			input: { events: played.length, lateMs: +inputLate.toFixed( 2 ) },
+			camera: track.report(),
 			until: options.until || null,
 			entryMs: Math.round( world - t0 ),
 			misses,

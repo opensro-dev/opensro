@@ -13,11 +13,17 @@ with the page's input recorder):
   references) with its body;
 - every WebSocket the game opens: each inbound frame's bytes and time,
   each outbound frame (the hello marks the stream's start);
-- the page's input, window size and its own API answers (guild crests),
-  which record-input.js posts on the "sro-record" BroadcastChannel.
+- the page's input, window size, camera and its own API answers (guild
+  crests), which record-input.js posts on the "sro-record"
+  BroadcastChannel.
+
+record.mjs installs this and record-input.js itself and saves the file:
+the console route below is for a tab the tool did not open.
 
 WebTransport is turned off for the recording so the game takes the
-socket, which a page script can see. The file holds the session's tokens
+socket, which a page script can see. Of the requests the worker sends,
+only the enter-world mint's body is kept (it names the character the
+player enters as): the login's carries the password. The file holds the session's tokens
 (log out afterwards) and everything the server sent (other players'
 names and chat): it is for your own benchmarks, never a player upload.
 
@@ -27,6 +33,8 @@ The game silences console.log, so every script answers with its value.
 */
 (() => {
 	if ( self.__sroRec ) return "already recording";
+	// The one request whose body is recorded (player.mjs entryOf).
+	const KEPT_REQUEST = "/auth/enterworld-token";
 	const at = () => performance.timeOrigin + performance.now();
 	const b64 = buffer => {
 		const bytes = new Uint8Array( buffer );
@@ -45,7 +53,8 @@ The game silences console.log, so every script answers with its value.
 		http: [],
 		sockets: [],
 		input: [],
-		views: []
+		views: [],
+		cameras: []
 	};
 	const channel = new BroadcastChannel( "sro-record" );
 	channel.onmessage = event => {
@@ -53,15 +62,18 @@ The game silences console.log, so every script answers with its value.
 		if ( message?.kind === "input" ) rec.input.push( message.event );
 		if ( message?.kind === "view" ) rec.views.push( message.view );
 		if ( message?.kind === "http" ) rec.http.push( message.entry );
+		if ( message?.kind === "camera" ) rec.cameras.push( message.camera );
 	};
 	self.WebTransport = undefined;
 	self.fetch = async ( input, init ) => {
 		const request = input instanceof Request ? input : null;
+		const url = String( request ? request.url : input );
+		const kept = new URL( url, location.href ).pathname.endsWith( KEPT_REQUEST );
 		const entry = {
 			t: at(),
-			url: String( request ? request.url : input ),
+			url,
 			method: init?.method ?? request?.method ?? "GET",
-			request: typeof init?.body === "string" ? init.body : null,
+			request: kept && typeof init?.body === "string" ? init.body : null,
 			status: 0,
 			contentType: null,
 			body: null

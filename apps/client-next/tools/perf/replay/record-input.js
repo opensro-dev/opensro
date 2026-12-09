@@ -8,9 +8,12 @@ after record-wire.js. Posts every mouse button, move and wheel, every key,
 the window's size and pixel ratio, and every /api/ answer the page
 fetches itself (guild crests) to the wire recorder on the
 "sro-record" BroadcastChannel, stamped on the same clock
-(performance.timeOrigin + now). The camera, clicks and windows replay
-from this input as they happened. Start it after login: keys typed from
-here on (chat included) are in the file.
+(performance.timeOrigin + now). When the page's runtime is bound
+(globalThis.__playableRuntime: record.mjs binds it), the orbit camera
+(yaw, pitch, distance) is posted too, once per drawn frame that changed
+it: the player keeps the replayed camera on it. The camera, clicks and
+windows replay from this input as they happened. Start it after login:
+keys typed from here on (chat included) are in the file.
 
 Listens in the capture phase and changes nothing; stop.js in the worker
 tells it to remove its listeners.
@@ -77,8 +80,28 @@ tells it to remove its listeners.
 		return [ type, listener ];
 	} );
 	window.addEventListener( "resize", view );
+	// The camera witness, sampled once per drawn frame; a frame that left it
+	// where it was posts nothing.
+	let camera = null, cameraFrame = 0;
+	const sampleCamera = () => {
+		cameraFrame = requestAnimationFrame( sampleCamera );
+		let now;
+		try {
+			now = globalThis.__playableRuntime?.camera?.();
+		} catch {
+			return;
+		}
+		if ( !now ) return;
+		if ( camera && camera.yaw === now.yaw && camera.pitch === now.pitch && camera.distance === now.distance ) {
+			return;
+		}
+		camera = { yaw: now.yaw, pitch: now.pitch, distance: now.distance };
+		channel.postMessage( { kind: "camera", camera: { t: at(), ...camera } } );
+	};
+	sampleCamera();
 	channel.onmessage = event => {
 		if ( event.data?.kind !== "stop" ) return;
+		cancelAnimationFrame( cameraFrame );
 		for ( const [type, listener] of listeners ) window.removeEventListener( type, listener, { capture: true } );
 		window.removeEventListener( "resize", view );
 		window.fetch = pageFetch;
