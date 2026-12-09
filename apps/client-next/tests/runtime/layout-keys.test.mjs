@@ -13,7 +13,7 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { createLayoutKeys, layoutCode } = await import( "../../src/engine/foundation/ui/layout-keys.ts" );
+const { createLayoutKeys, layoutCode, clickCtrlHeld } = await import( "../../src/engine/foundation/ui/layout-keys.ts" );
 const { virtualKey } = await import( "../../src/engine/foundation/ui/input-options.ts" );
 
 test("an AZERTY letter is the letter printed on the key", () => {
@@ -65,4 +65,15 @@ test("a held key reads down until it goes up or focus is lost", () => {
 	keys.down( "Space", " " );
 	keys.clear();
 	assert.equal( keys.held( "Space" ), false );
+});
+
+test("a Mac's Cmd+click is the CTRL item click; elsewhere only Ctrl is", () => {
+	// #6119: Cmd+click on a Mac reaches the page as a plain click with metaKey.
+	assert.equal( clickCtrlHeld( { ctrlKey: false, metaKey: true }, "MacIntel" ), true );
+	assert.equal( clickCtrlHeld( { ctrlKey: true, metaKey: false }, "MacIntel" ), true );
+	assert.equal( clickCtrlHeld( { ctrlKey: false, metaKey: false }, "MacIntel" ), false );
+	// The Windows key is not Ctrl, so a Windows or Linux click keeps its meaning.
+	assert.equal( clickCtrlHeld( { ctrlKey: false, metaKey: true }, "Win32" ), false );
+	assert.equal( clickCtrlHeld( { ctrlKey: false, metaKey: true }, "Linux x86_64" ), false );
+	assert.equal( clickCtrlHeld( { ctrlKey: true, metaKey: false }, "Win32" ), true );
 });

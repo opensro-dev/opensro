@@ -446,6 +446,10 @@ export function huntReturnDeadlineMs( returnByte: number, startedAtMs: number ):
 const PILLAR_CODENAME_PREFIX = "MOB_GOD_PILLAR_";
 // 68c310: always skipped when selecting a hunt target (no checkbox).
 const SUMMON_FLOWER_CODENAME_PREFIX = "STRUCTURE_SUMMON_FLOWER_";
+// Port-only, not native (68c310 names only the summon flowers): a player's
+// Pandora's Box is opened by hand, so the hunt leaves it standing (#6115).
+// The monsters it releases are MOB_EVE_STRONG_* and stay huntable.
+const PANDORA_BOX_CODENAME = "MOB_EVENT_PANDORA";
 
 /*
 ================
@@ -480,12 +484,13 @@ export function isDimensionPillarName( name: string ): boolean {
 isMacroHuntNeverTarget
 
 68c310: STRUCTURE_SUMMON_FLOWER_* is refused as a hunt target with no
-checkbox — always filter it out of the nearest-monster list.
+checkbox — always filter it out of the nearest-monster list. Pandora's Box
+is refused the same way (port-only, #6115).
 ================
 */
 export function isMacroHuntNeverTarget( name: string, codename = "" ): boolean {
 	const code = codename || name;
-	return code.startsWith( SUMMON_FLOWER_CODENAME_PREFIX );
+	return code.startsWith( SUMMON_FLOWER_CODENAME_PREFIX ) || code === PANDORA_BOX_CODENAME;
 }
 
 /*

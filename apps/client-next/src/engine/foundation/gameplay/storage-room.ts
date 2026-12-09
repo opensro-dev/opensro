@@ -68,9 +68,10 @@ export const STORAGE_GOLD_DEPOSIT = 0x0c;
 // SRO_RAISED_GOLD_CAPS raises both the dialog and the server check, to
 // 10,000,000,000 or to the shard's chosen value (port-only, not native).
 export const STORAGE_GOLD_DEPOSIT_LIMIT = 100000000n;
-// The native gold move carries a u32. A deposit above it travels in the
-// port's wide form, a u64 told apart by length (server item/wire
-// WideGoldDeposit); a native server never publishes a cap that needs it.
+// The native gold move carries a u32. A deposit or withdrawal above it
+// travels in the port's wide form, a u64 told apart by length (server
+// item/wire WideGoldMove); a native server never publishes a cap that
+// needs it.
 const NATIVE_GOLD_MOVE_MAX = 0xffffffff;
 
 /*
@@ -100,6 +101,21 @@ counts only as a whole number the dialog holds exactly (a safe integer).
 export function storageGoldDepositLimit( published?: number ): bigint {
 	const cap = publishedStorageGoldDepositLimit( published );
 	return cap === undefined ? STORAGE_GOLD_DEPOSIT_LIMIT : BigInt( cap );
+}
+
+/*
+================
+storageGoldWithdrawLimit
+
+The most one withdrawal moves: the native u32, or the shard's deposit cap
+when it is wider. A server that publishes a deposit cap past the u32 range
+takes the wide form both ways, so what one deposit put in comes back out
+in one move (#6112); a native server publishes none and stays at the u32.
+================
+*/
+export function storageGoldWithdrawLimit( published?: number ): bigint {
+	const deposit = storageGoldDepositLimit( published ), native = BigInt( NATIVE_GOLD_MOVE_MAX );
+	return deposit > native ? deposit : native;
 }
 
 // The guild warehouse's function mask and requests.
@@ -212,7 +228,7 @@ storageMoveRequest
 */
 export function storageMoveRequest( npc: number, move: StorageMove, guild?: boolean ): WireFrame {
 	if ( move.type === STORAGE_GOLD_WITHDRAW || move.type === STORAGE_GOLD_DEPOSIT ) {
-		const wide = move.type === STORAGE_GOLD_DEPOSIT && move.gold > NATIVE_GOLD_MOVE_MAX;
+		const wide = move.gold > NATIVE_GOLD_MOVE_MAX;
 		if ( !Number.isSafeInteger( move.gold ) || move.gold < 1 || (!wide && move.gold > NATIVE_GOLD_MOVE_MAX) ) {
 			throw Error( "Invalid storage gold" );
 		}

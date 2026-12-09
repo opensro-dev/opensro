@@ -8,6 +8,7 @@ storage_test.go - warehouse admission, fees and transfers
 package action
 
 import (
+	"encoding/binary"
 	"math"
 	"testing"
 
@@ -396,6 +397,36 @@ func TestStorageGoldWithdrawsAboveTheRaisedCap(t *testing.T) {
 	r = rt.HandleItemMove(testDivision, c, move(wire.MoveTypeStorageGoldWithdraw, 2_000_000_000))
 	if r.Frames[0].Payload[0] != 1 || authority.room.Gold != 0 || goldOf(c) != 2_000_000_000 {
 		t.Fatalf("withdraw = % X room %d gold %d", r.Frames[0].Payload, authority.room.Gold, goldOf(c))
+	}
+}
+
+/*
+================
+TestStorageGoldWithdrawsARaisedDepositInOneMove
+
+Under the raised caps a 10,000,000,000 deposit goes in in one wide move,
+and the same amount comes back out in one wide withdrawal, echoed wide
+(#6112: the u32 withdrawal stopped at 4,294,967,295).
+================
+*/
+func TestStorageGoldWithdrawsARaisedDepositInOneMove(t *testing.T) {
+	rt, c, authority := storageFixture(t)
+	rt.RaisedGoldCaps = true
+	setGold(c, 10_000_000_000)
+	const amount = 10_000_000_000
+	r := rt.HandleItemMove(testDivision, c, goldDepositPayload(amount))
+	if r.Frames[0].Payload[0] != 1 || authority.room.Gold != amount {
+		t.Fatalf("deposit = % X room %d", r.Frames[0].Payload, authority.room.Gold)
+	}
+	withdraw := goldDepositPayload(amount)
+	withdraw[0] = wire.MoveTypeStorageGoldWithdraw
+	r = rt.HandleItemMove(testDivision, c, withdraw)
+	if r.Frames[0].Payload[0] != 1 || authority.room.Gold != 0 || goldOf(c) != amount {
+		t.Fatalf("withdraw = % X room %d gold %d", r.Frames[0].Payload, authority.room.Gold, goldOf(c))
+	}
+	echo := r.Frames[0].Payload
+	if len(echo) != 10 || echo[1] != wire.MoveTypeStorageGoldWithdraw || binary.LittleEndian.Uint64(echo[2:]) != amount {
+		t.Fatalf("withdraw echo % X, want [1][0B][u64 %d]", echo, uint64(amount))
 	}
 }
 

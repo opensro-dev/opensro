@@ -439,8 +439,8 @@ func TestGoldHeapExcludesShopTokens(t *testing.T) {
 ================
 TestWideGoldDepositRoundTrip
 
-A warehouse deposit or trade-table gold above the u32 range travels as a
-u64 and decodes back whole; below it, and for every other gold move, the native four bytes
+A warehouse deposit or withdrawal, or trade-table gold, above the u32
+range travels as a u64 and decodes back whole; below it, and for every other gold move, the native four bytes
 stay (port-only wide form, WideGoldMove).
 ================
 */
@@ -455,6 +455,9 @@ func TestWideGoldDepositRoundTrip(t *testing.T) {
 		{MoveTypeStorageGoldDeposit, 10_000_000_000, 9},
 		{MoveTypeGuildStorageGoldDeposit, 10_000_000_000, 9},
 		{MoveTypeStorageGoldWithdraw, 100_000_000, 5},
+		// A withdrawal takes back a raised deposit in one move (#6112).
+		{MoveTypeStorageGoldWithdraw, 10_000_000_000, 9},
+		{MoveTypeGuildStorageGoldWithdraw, 10_000_000_000, 9},
 		// The trade table's gold has no native pre-clamp (#4264).
 		{MoveTypeExchangeGold, 4_294_967_295, 5},
 		{MoveTypeExchangeGold, 5_000_000_000, 9},
@@ -468,10 +471,10 @@ func TestWideGoldDepositRoundTrip(t *testing.T) {
 			t.Fatalf("type 0x%02X %d decoded %d, %v", tc.move, tc.amount, back.GoldAmount, err)
 		}
 	}
-	// A withdraw never reads the wide form: eight bytes is a trailing-byte
-	// refusal, as before.
-	if _, err := DecodeItemMoveRequest([]byte{MoveTypeStorageGoldWithdraw, 0, 0, 0, 0, 1, 0, 0, 0}); err == nil {
-		t.Fatal("a withdraw decoded a u64 amount")
+	// A ground gold drop never reads the wide form: eight bytes is a
+	// trailing-byte refusal, as before.
+	if _, err := DecodeItemMoveRequest([]byte{MoveTypeGoldDrop, 0, 0, 0, 0, 1, 0, 0, 0}); err == nil {
+		t.Fatal("a gold drop decoded a u64 amount")
 	}
 }
 

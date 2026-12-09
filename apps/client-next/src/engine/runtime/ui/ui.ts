@@ -165,6 +165,7 @@ import {
 } from "@/engine/foundation/ui/storage-panel";
 import {
 	storageGoldDepositLimit,
+	storageGoldWithdrawLimit,
 	STORAGE_GOLD_DEPOSIT,
 	STORAGE_GOLD_WITHDRAW,
 	STORAGE_MOVE_DEPOSIT,
@@ -7860,9 +7861,11 @@ export function createUi( ports: UiPorts ) {
 			// the dialog sitting open with no answer (BR-261022-2026-ED06).
 			const amount = Number( goldAmount ),
 				balance = goldDialog === "withdraw" ? view.gameplay.storage?.gold : view.gameplay.progression?.gold,
-				cap = goldDialog === "deposit" ?
-					Number( storageGoldDepositLimit( view.gameplay.storageGoldDepositLimit ) ) :
-					0xffffffff;
+				cap = Number(
+					goldDialog === "deposit" ?
+						storageGoldDepositLimit( view.gameplay.storageGoldDepositLimit ) :
+						storageGoldWithdrawLimit( view.gameplay.storageGoldDepositLimit )
+				);
 			if ( !/^\d+$/.test( goldAmount ) || amount === 0 ) {
 				goldDialog = false;
 				focus = null;
@@ -12134,8 +12137,8 @@ export function createUi( ports: UiPorts ) {
 					// and 59A430 caps a warehouse deposit at 100,000,000
 					// (0x5f5e100). SRO_RAISED_GOLD_CAPS raises that cap. The trade
 					// table holds a u32 unless SRO_WIDE_TRADE_GOLD is on (#4264).
-					// A withdrawal rides the same native u32 (only deposits widen),
-					// so its draft clamps to that width too: a draft no confirm
+					// A withdrawal clamps to one move's width: the native u32, or
+					// the shard's wider deposit cap (#6112). A draft no confirm
 					// could send left the button dead on a room past the range
 					// (BR-261129-1959-9E49). A ground drop clamps to the item
 					// move's native ceiling over the bag's gold: an oversized
@@ -12145,8 +12148,9 @@ export function createUi( ports: UiPorts ) {
 						carried = BigInt( view?.gameplay?.progression?.gold ?? 0 ),
 						depositCap = storageGoldDepositLimit( view?.gameplay?.storageGoldDepositLimit ),
 						room = BigInt( view?.gameplay?.storage?.gold ?? 0 ),
+						withdrawCap = storageGoldWithdrawLimit( view?.gameplay?.storageGoldDepositLimit ),
 						limit = goldDialog === "withdraw" ?
-							(room > NATIVE_TRADE_GOLD_MAX ? NATIVE_TRADE_GOLD_MAX : room) :
+							(room > withdrawCap ? withdrawCap : room) :
 							goldDialog === "deposit" && carried > depositCap ?
 							depositCap :
 							goldDialog === "drop" && carried > NATIVE_GOLD_DROP_MAX ?

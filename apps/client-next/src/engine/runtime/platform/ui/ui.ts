@@ -16,7 +16,7 @@ focus from a disabled element and never returns it.
 */
 import type { UiBridge, UiControl, UiEvent, UiSemantics } from "@/engine/contracts/ui";
 import { controlHitRect, rangePressOnThumb } from "@/engine/foundation/ui/hit-test";
-import { createLayoutKeys } from "@/engine/foundation/ui/layout-keys";
+import { clickCtrlHeld, createLayoutKeys } from "@/engine/foundation/ui/layout-keys";
 import { configureCredentialHints } from "./credential-hints";
 import { createDragShield } from "./drag-shield";
 import { createTouchInspection } from "./touch-inspect";
@@ -501,7 +501,7 @@ export function createUiBridge(
 				kind: "right-activate",
 				id: slot.value.id,
 				shift: event.shiftKey,
-				ctrl: event.ctrlKey,
+				ctrl: clickCtrlHeld( event, navigator.platform ),
 				alt: event.altKey
 			} );
 			if ( drag ) {
@@ -546,11 +546,12 @@ export function createUiBridge(
 		suppressClick = null;
 		suppressCarry = null;
 		if ( slot?.value.kind === "button" && !slot.value.disabled && slot.value.id !== suppressed ) {
+			const ctrl = clickCtrlHeld( event, navigator.platform );
 			emit( {
 				kind: "activate",
 				id: slot.value.id,
 				shift: event.shiftKey,
-				ctrl: event.ctrlKey,
+				ctrl,
 				alt: event.altKey
 			} );
 			// Keyboard activation (detail 0) never lifts an item. Nor does a
@@ -558,7 +559,7 @@ export function createUiBridge(
 			// SHIFT and ALT clicks into the quick sale/buy, the stack split and
 			// the COS transfer, exclusive of the plain click. Lifting here too
 			// threw the icon onto the cursor until the sale disabled its slot.
-			const modified = event.ctrlKey || event.shiftKey || event.altKey;
+			const modified = ctrl || event.shiftKey || event.altKey;
 			if (
 				slot.value.carry && slot.value.draggable && !carry && pointerActivation && !modified &&
 				putBack !== slot.value.id
@@ -713,7 +714,7 @@ export function createUiBridge(
 				kind: "double-activate",
 				id: slot.value.id,
 				shift: event.shiftKey,
-				ctrl: event.ctrlKey,
+				ctrl: clickCtrlHeld( event, navigator.platform ),
 				alt: event.altKey
 			} );
 		}

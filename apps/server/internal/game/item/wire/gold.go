@@ -33,11 +33,13 @@ func ClampGold(amount uint64) uint32 {
 ================
 WideGoldMove
 
-Port-only, not native: a warehouse gold deposit (personal or guild) and
-the exchange window's gold (0x0D) may carry the amount as a u64 instead of
-the native u32, so a shard whose SRO_RAISED_GOLD_CAPS deposit cap passes
-4,294,967,295 can take it in one move, and a shard with SRO_WIDE_TRADE_GOLD
-on can put more than that on one trade table (#4264). The form is told
+Port-only, not native: a warehouse gold deposit or withdrawal (personal
+or guild) and the exchange window's gold (0x0D) may carry the amount as a
+u64 instead of the native u32, so a shard whose SRO_RAISED_GOLD_CAPS
+deposit cap passes 4,294,967,295 can take it in one move and give it back
+in one (#6112: a u32 withdrawal stopped at 4,294,967,295), and a shard
+with SRO_WIDE_TRADE_GOLD on can put more than that on one trade table
+(#4264). The form is told
 apart by length alone, as the raised stall price is (action/stall.go):
 the native client always sends four bytes, so a native request decodes as
 before, and the action still checks every amount against the shard's rule.
@@ -45,7 +47,8 @@ before, and the action still checks every amount against the shard's rule.
 */
 func WideGoldMove(movementType uint8) bool {
 	switch movementType {
-	case MoveTypeStorageGoldDeposit, MoveTypeGuildStorageGoldDeposit, MoveTypeExchangeGold:
+	case MoveTypeStorageGoldDeposit, MoveTypeGuildStorageGoldDeposit,
+		MoveTypeStorageGoldWithdraw, MoveTypeGuildStorageGoldWithdraw, MoveTypeExchangeGold:
 		return true
 	}
 	return false

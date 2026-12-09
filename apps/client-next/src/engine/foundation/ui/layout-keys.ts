@@ -19,8 +19,33 @@ keys and punctuation keep their codes too: the French layout's top row is
 still VK_1..VK_0. The code a key went down with is remembered, so its key
 up releases the same letter even when Shift or the layout changed between.
 
+A click's CTRL follows the platform's convention too (clickCtrlHeld):
+on a Mac, Cmd+click is the CTRL item action, since Ctrl+click there is
+the system's secondary click (#6119).
+
 ===========================================================================
 */
+
+// navigator.platform names every macOS browser "MacIntel" (Apple silicon too).
+const MAC_PLATFORM_PREFIX = "Mac";
+
+/*
+================
+clickCtrlHeld
+
+Whether a click carries the CTRL item modifier: Ctrl anywhere, and on a
+Mac Cmd as well. Port-only (macOS input, no native counterpart): a Mac
+player reaches for Cmd+click, which the browser sends as a plain click
+with metaKey, so the quick sale and the storage and pet moves never saw
+CTRL (#6119). The Windows key stays apart from Ctrl elsewhere.
+================
+*/
+export function clickCtrlHeld(
+	event: { readonly ctrlKey: boolean; readonly metaKey: boolean; },
+	platform: string
+): boolean {
+	return event.ctrlKey || event.metaKey && platform.startsWith( MAC_PLATFORM_PREFIX );
+}
 
 /*
 ================
