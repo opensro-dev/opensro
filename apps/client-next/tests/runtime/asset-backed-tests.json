@@ -134,6 +134,7 @@
 		"packs.test.mjs",
 		"particle-catalog.test.mjs",
 		"particle-ribbon.test.mjs",
+		"party-join-progress.test.mjs",
 		"party-matching-ui.test.mjs",
 		"party-message-text.test.mjs",
 		"party-summon-v1696.test.mjs",
