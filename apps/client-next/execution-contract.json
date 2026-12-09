@@ -798,6 +798,14 @@
 			]
 		},
 		{
+			"consumer": "src/engine/runtime/simulation/worker/session/world/world.ts",
+			"provider": "src/engine/runtime/simulation/worker/network/transport-failure.ts",
+			"functions": [
+				"outOfMemoryFailure"
+			],
+			"reason": "A world step's throw is classified by the network owner's one out-of-memory rule (network.ts re-exports it)."
+		},
+		{
 			"consumer": "src/engine/runtime/simulation/worker/session/world/mint-queue.ts",
 			"provider": "src/engine/runtime/simulation/worker/session/session.ts",
 			"functions": [

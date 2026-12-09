@@ -158,6 +158,10 @@ export const INCIDENT_MESSAGE_LENGTH = 500;
 // the page did not load) files nothing, so it has no code.
 export const UNCAUGHT_ERROR_CODE = "uncaught_error";
 
+// The failure texts the network owner raises when a link ends: the world
+// session's retry rule (retry-policy.ts) matches them.
+export const TRANSPORT_CLOSED_ERROR = "Transport connection closed";
+export const TRANSPORT_FAILED_ERROR = "Transport connection failed";
 // WELCOME (envelope.go): [ver u8][resumed u8][sessionID u64 LE]
 // [tokenLen u8][token]. resumed is 1 when the server kept the session.
 export const WELCOME_RESUMED_OFFSET = 1;

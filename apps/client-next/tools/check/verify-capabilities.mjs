@@ -22,6 +22,8 @@ const ASYNC_OWNERS = [
 	runtime + "simulation/worker/session/http/http.ts",
 	// The WebTransport attempt (#1448): connect, stream pump and cert fetch.
 	runtime + "simulation/worker/network/network.ts",
+	// Its cert-hash fetch and establish deadline (#1448).
+	runtime + "simulation/worker/network/wt-path.ts",
 	runtime + "assets/worker/loader.ts",
 	"src/engine/foundation/assets/read-bytes.ts",
 	// The digest that names and checks content-addressed bytes (packs, references).
@@ -244,6 +246,7 @@ export const rules = {
 		runtime + "assets/worker/install.ts",
 		runtime + "assets/worker/packs/store/admission.ts",
 		runtime + "simulation/worker/network/network.ts",
+		runtime + "simulation/worker/network/wt-path.ts",
 		uiBridge
 	],
 	clearTimeout: [
@@ -251,6 +254,7 @@ export const rules = {
 		runtime + "assets/worker/loader.ts",
 		runtime + "assets/worker/packs/store/admission.ts",
 		runtime + "simulation/worker/network/network.ts",
+		runtime + "simulation/worker/network/wt-path.ts",
 		uiBridge
 	],
 	setInterval: [],
@@ -326,7 +330,7 @@ export const rules = {
 		runtime + "simulation/worker/session/http/http.ts",
 		runtime + "assets/worker/loader.ts",
 		// The transport's cert-hash document before a WebTransport attempt (#1448).
-		runtime + "simulation/worker/network/network.ts",
+		runtime + "simulation/worker/network/wt-path.ts",
 		bugReport,
 		// The Agent's one GET /title/build for the FPS chip.
 		buildInfo,
@@ -337,8 +341,12 @@ export const rules = {
 		// The Agent's published catalogue notes for the port-only Changelog (#4962).
 		runtime + "ui/hud/changelog-hud.ts"
 	],
-	WebSocket: [ runtime + "simulation/worker/network/network.ts" ],
-	WebTransport: [ runtime + "simulation/worker/network/network.ts" ],
+	WebSocket: [ runtime + "simulation/worker/network/network.ts", runtime + "simulation/worker/network/links.ts" ],
+	WebTransport: [
+		runtime + "simulation/worker/network/network.ts",
+		runtime + "simulation/worker/network/links.ts",
+		runtime + "simulation/worker/network/wt-path.ts"
+	],
 	Worker: [ runtime + "simulation/host.ts", runtime + "assets/assets.ts" ]
 };
 // A geometry pipeline for a native state no scene precompiles is compiled
