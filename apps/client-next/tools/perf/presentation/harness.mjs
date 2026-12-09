@@ -30,6 +30,7 @@ after their request, in request order, from the loose published files
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { createDrawShadow } from "./draw-shadow.mjs";
 
 // The stream lane's slots (ASSET_STREAM_SLOTS, foundation/assets/asset-slots.ts),
 // which character loads use. Kept here, not imported: the harness replays
@@ -84,6 +85,7 @@ const GEOMETRY = Object.freeze( {
 	updateMaterialColors() {},
 	updateTextureFactor() {},
 	updateEquipmentGlow() {},
+	updateRowStates() {},
 	updateTextureTransform() {},
 	updateBones: () => 0,
 	presentParticles() {},
@@ -329,10 +331,16 @@ every entity in full or count the rules' answers; options.actors, when
 given, sees every published actor list as the renderer receives it.
 options.source, when given, serves the published bytes in place of the
 built tree (pathname, as "/assets/...", to a Uint8Array or null for an
-absent file): a scene of its own needs no built assets. options.gpuBones
+absent file): a scene of its own needs no built assets. options.slots,
+when true, offers the renderer's slot publication for the run.
+options.gpuBones
 adds a GPU skeleton pass that takes every sample (prepareGpuBones true),
 so the CPU side defers poses as it does in a browser with WebGPU; its
-palettes are not computed. The harness owns Math.random until dispose.
+palettes are not computed. options.record false runs the presentation
+without recording: no renderer proxy, no recorded calls, no encoded reads,
+so a profile or allocation probe measures the product alone (#6049: the
+recording was ~19% of profiled time and most of some allocation windows).
+The harness owns Math.random until dispose.
 ================
 */
 export async function createPresentationHarness( root, session, options = {} ) {
@@ -364,7 +372,20 @@ export async function createPresentationHarness( root, session, options = {} ) {
 		setCharacterActors: ( actors, portraits = [], clocks ) => [
 			actors.map( actor => clocked( actor, clocks ) ),
 			portraits
-		]
+		],
+		// A slot publication is recorded as the list it presents (order,
+		// clocks written in), so a slot run and a list run of the same
+		// presentation record the same frame.
+		setCharacterSlots: ( value, portraits = [] ) => {
+			const clocks = new Map(), presented = [];
+			for ( let i = 0; i < value.order.length; i++ ) {
+				const slot = value.slots[value.order[i]];
+				if ( !slot ) continue;
+				if ( slot.clock ) clocks.set( slot.actor, slot.clock );
+				presented.push( slot.actor );
+			}
+			return [ presented.map( actor => clocked( actor, clocks ) ), portraits ];
+		}
 	};
 	const settings = session.settings ?? {};
 	const experimental = { ...EXPERIMENTAL_DEFAULTS, ...settings.experimental };
@@ -378,6 +399,7 @@ export async function createPresentationHarness( root, session, options = {} ) {
 	================
 	*/
 	function record( kind, value ) {
+		if ( options.record === false ) return;
 		(out[kind] ??= []).push( encodeCrowdValue( value ) );
 	}
 	const random = createPresentationRandom( session.seed >>> 0 );
@@ -431,6 +453,10 @@ export async function createPresentationHarness( root, session, options = {} ) {
 		assets,
 		random,
 		rendererRandom: random,
+		// A run exercises the renderer's slot publication (#6049 S3) only
+		// when it asks (options.slots), as the live session does when the
+		// renderer offers it; other runs keep the list publication.
+		slots: options.slots === true,
 		play: event => record( "sounds", event ),
 		surface: () => settings.surface ?? undefined,
 		health,
@@ -444,6 +470,7 @@ export async function createPresentationHarness( root, session, options = {} ) {
 			setCharacterAssembly: characters.assembly,
 			presentationNight: () => settings.night ?? true,
 			presentationCamera: () => view.camera,
+			presentationView: characters.presentationView,
 			audioListener: () => view.listener,
 			enchantSparks: () => experimental.enchantSparks,
 			vHidesCompanions: () => experimental.vHidesCompanions,
@@ -453,7 +480,7 @@ export async function createPresentationHarness( root, session, options = {} ) {
 			setSunDropMarkers() {}
 		}),
 		wrap: port =>
-			new Proxy( port, {
+			options.record === false && !options.actors ? port : new Proxy( port, {
 				get( target, key ) {
 					const value = target[key];
 					if ( typeof key !== "string" ) return value;
@@ -461,7 +488,13 @@ export async function createPresentationHarness( root, session, options = {} ) {
 					const sink = sinks[key];
 					if ( !sink || typeof value !== "function" ) return value;
 					return ( ...args ) => {
-						if ( key !== "retainCharacterModels" || retainedSet( args[0] ) ) record( key, sink( ...args ) );
+						// A slot publication records under the list call it
+						// replaces: the frame is what was presented, not
+						// the transport it travelled by.
+						const kind = key === "setCharacterSlots" ? "setCharacterActors" : key;
+						if ( key !== "retainCharacterModels" || retainedSet( args[0] ) ) {
+							record( kind, sink( ...args ) );
+						}
 						if ( key === "setCharacterActors" ) options.actors?.( ...args );
 						return value.apply( target, args );
 					};
@@ -469,7 +502,10 @@ export async function createPresentationHarness( root, session, options = {} ) {
 			} )
 	} );
 	const characters = rig.presentation;
-	const geometry = options.gpuBones ? { ...GEOMETRY, prepareGpuBones: () => true } : GEOMETRY;
+	const commands = options.gpuBones ? { ...GEOMETRY, prepareGpuBones: () => true } : GEOMETRY;
+	// options.drawState: record each frame's drawn-state digest (draw-shadow.mjs).
+	const shadow = options.drawState ? createDrawShadow( commands ) : null;
+	const geometry = shadow ? shadow.geometry : commands;
 	const frameWork = { level: () => 0, remaining: () => 2, spend() {} };
 	let sequence = 0, camera = null, pitch, blindHeld = false;
 	return {
@@ -547,7 +583,7 @@ export async function createPresentationHarness( root, session, options = {} ) {
 				degradations: characters.takePresentationDegradations(),
 				drawnPose: characters.drawnPose( localGid )
 			};
-			rig.characters.prepare(
+			const drawn = rig.characters.prepare(
 				geometry,
 				IMAGES,
 				camera?.regionId ?? 0,
@@ -564,6 +600,11 @@ export async function createPresentationHarness( root, session, options = {} ) {
 			);
 			view.camera = camera && { regionId: camera.regionId, x: camera.x, y: camera.y, z: camera.z };
 			view.listener = camera ? { position: worldAudioPosition( camera ) } : null;
+			if ( shadow ) out.drawState = shadow.digest( drawn );
+			// One return shape in both modes: reads always ride the frame
+			// (built above either way); a run that does not record skips
+			// only the encoding of the port calls, not the reads.
+			if ( options.record === false ) return { frame: index, reads };
 			return { frame: index, ...out, reads: encodeCrowdValue( reads ) };
 		},
 		/*

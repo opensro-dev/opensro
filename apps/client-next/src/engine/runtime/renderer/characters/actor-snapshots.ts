@@ -21,9 +21,20 @@ producer's to know, never this owner's to infer (#4751).
 
 ===========================================================================
 */
-import type { ActorClock, ActorClocks, CharacterActor, CharacterLayer } from "@/engine/contracts/character";
+import {
+	type ActorClock,
+	type ActorClocks,
+	type CharacterActor,
+	type CharacterLayer,
+	type CharacterSlot,
+	type CharacterSlots,
+	SLOT_BORN,
+	SLOT_CLOCK,
+	SLOT_RECORD
+} from "@/engine/contracts/character";
 import type { Degradation } from "@/engine/contracts/network";
 import { RENDERED_ACTORS } from "@/engine/foundation/animation/character-budget";
+import { lineSampleTime, lineWeight } from "@/engine/foundation/animation/actor-clock";
 type Mutable<T> = { -readonly [K in keyof T]: T[K]; };
 type Actor = Mutable<CharacterActor>;
 // The held-clock report queue's bound, the world owner's degradation
@@ -66,6 +77,18 @@ export function createActorSnapshots() {
 	// The source each row was last brought up to, by gid: the same object
 	// again, with a clock entry, is a republication (see the banner).
 	const sources = new Map<number, CharacterActor>();
+	// The gid each slot index holds on the slot path (updateSlots),
+	// mirroring the producer's table: filled at SLOT_BORN, cleared by the
+	// freed list. The renderer owns no slot field but this mirror.
+	const slotGids: (number | undefined)[] = [];
+	// The gids one updateSlots validated as born (identity within the
+	// publication): scratch only, cleared per call and never returned.
+	const bornGids = new Set<number>();
+	// What the last ingest changed, by gid, in SLOT_* bits, and the gids
+	// it retired: the renderer's own dirty record (the slot bits are
+	// cleared at ingest, so consumers inside the frame read change here,
+	// never by comparing rows). Rebuilt by every update/updateSlots.
+	const ingestChanges = new Map<number, number>(), ingestFreed: number[] = [];
 	let copies = 0, clockCopies = 0;
 	// Snapshot admission owns model references. Pose/order updates cannot change
 	// residency; only first/last references advance its invalidation revision.
@@ -148,21 +171,14 @@ export function createActorSnapshots() {
 	================
 	copyModelAnimation
 
-	The row's own copy of the clock's model animation frame.
+	The clock's model animation state, kept by reference: a state is one
+	object per revision and never written after (model-animation.ts), as a
+	render proxy keeps what the game thread sent. Its notify queue is the
+	presentation's and is never read here.
 	================
 	*/
 	function copyModelAnimation( target: Actor, clock: ActorClock ) {
-		target.modelAnimation = clock.modelAnimation ?
-			{
-				...clock.modelAnimation,
-				restarted: clock.modelAnimation.restarted.map( s => ({ ...s }) ),
-				selected: clock.modelAnimation.selected ? { ...clock.modelAnimation.selected } : null,
-				dispatch: clock.modelAnimation.dispatch.map( row => ({
-					selector: { ...row.selector },
-					ranges: row.ranges.map( range => [ range[0], range[1] ] as const )
-				}) )
-			} :
-			undefined;
+		target.modelAnimation = clock.modelAnimation;
 	}
 	/*
 	================
@@ -220,6 +236,44 @@ export function createActorSnapshots() {
 			layers.length = clock.layers.length;
 			target.layers = layers;
 		} else target.layers = undefined;
+	}
+	/*
+	================
+	advanceClean
+
+	A clean slot's values at seconds, derived in place: the producer
+	counts a slot clean only while its line objects stand and every
+	published time and weight sits on its line (character-slots.ts
+	clockChanged), so the row replays the one formula both sides use
+	(lineSampleTime, lineWeight) from the lines its last copy retained -
+	Unreal's update-rate optimization advancing a montage instance
+	between ticks. An invalid derived value holds the row's last valid
+	one (#2407), as a copy holds. A move along the line is not a change
+	(frameChanges): the GPU skeleton pass evaluates the same line, and
+	every CPU reader of a row's time reads it each frame.
+	================
+	*/
+	function advanceClean( row: Actor, slot: CharacterSlot, seconds: number ): void {
+		const line = slot.clock?.clock;
+		if ( line ) {
+			const time = lineSampleTime( line, seconds );
+			if ( !validClock( time ) ) noteHeldTime( slot.actor, "time", "time", time, row.time );
+			else row.time = time;
+		}
+		const layers = row.layers as Mutable<CharacterLayer>[] | undefined;
+		if ( !layers ) return;
+		for ( let i = 0; i < layers.length; i++ ) {
+			const owned = layers[i]!, layerLine = owned.clock;
+			if ( !layerLine ) continue;
+			const time = lineSampleTime( layerLine, seconds );
+			if ( !validClock( time ) ) {
+				noteHeldTime( slot.actor, `layer${i}time`, `layers[${i}].time`, time, owned.time );
+			} else owned.time = time;
+			const weight = lineWeight( layerLine, seconds );
+			if ( !validWeight( weight ) ) {
+				noteHeldTime( slot.actor, `layer${i}weight`, `layers[${i}].weight`, weight, owned.weight );
+			} else owned.weight = weight;
+		}
 	}
 	/*
 	================
@@ -388,14 +442,74 @@ export function createActorSnapshots() {
 		if ( light.attenuationQuadratic !== undefined && !Number.isFinite( light.attenuationQuadratic ) ) {
 			return false;
 		}
-		for ( const value of light.ambient ) if ( !Number.isFinite( value ) ) return false;
-		for ( const value of light.diffuse ) if ( !Number.isFinite( value ) ) return false;
+		for ( let valueIndex = 0, valueList = light.ambient; valueIndex < valueList.length; valueIndex++ ) {
+			const value = valueList[valueIndex]!;
+			if ( !Number.isFinite( value ) ) return false;
+		}
+		for ( let valueIndex2 = 0, valueList2 = light.diffuse; valueIndex2 < valueList2.length; valueIndex2++ ) {
+			const value = valueList2[valueIndex2]!;
+			if ( !Number.isFinite( value ) ) return false;
+		}
 		// Own properties only, as Object.values read them.
 		for ( const key in light.pose ) {
 			if ( !Object.hasOwn( light.pose, key ) ) continue;
 			if ( !Number.isFinite( light.pose[key as keyof typeof light.pose] ) ) return false;
 		}
 		return true;
+	}
+	/*
+	================
+	validateActor
+
+	The full validation of one published actor (update's per-actor checks,
+	shared by the slot path's SLOT_BORN/SLOT_RECORD): fields a pose, a
+	pick or a particle could trip on, rejected before any row moves.
+	================
+	*/
+	function validateActor( actor: CharacterActor ) {
+		if (
+			actor.deferredParticle &&
+			(!Number.isInteger( actor.deferredParticle.offset ) || actor.deferredParticle.offset < 0 ||
+				actor.deferredParticle.offset > 255 ||
+				actor.deferredParticle.nightOnly !== undefined &&
+					typeof actor.deferredParticle.nightOnly !== "boolean" ||
+				actor.deferredParticle.lodHidden !== undefined &&
+					typeof actor.deferredParticle.lodHidden !== "boolean")
+		) throw Error( "Invalid deferred particle descriptor" );
+		if (
+			actor.animationLod &&
+			(!Number.isFinite( actor.animationLod.fraction ) || actor.animationLod.fraction < 0 ||
+				actor.animationLod.fraction > 1 || typeof actor.animationLod.crowded !== "boolean")
+		) throw Error( "Invalid animation LOD" );
+		if ( actor.modifierId !== undefined && !Number.isSafeInteger( actor.modifierId ) ) {
+			throw Error( "Invalid modifier owner" );
+		}
+		const rotation = actor.attachment?.rotation;
+		if (
+			rotation &&
+			(!(rotation instanceof Float32Array) || rotation.length !== 16 ||
+				!rotation.every( Number.isFinite ))
+		) throw Error( "Invalid particle attachment rotation" );
+		if ( actor.pointLight && !finitePointLight( actor.pointLight ) ) {
+			throw Error( "Invalid character point light" );
+		}
+		if (
+			actor.materialTint &&
+			(actor.materialTint.length !== 3 ||
+				actor.materialTint.some( v => !Number.isFinite( v ) || v < 0 || v > 1 ))
+		) throw Error( "Invalid character material tint" );
+		if (
+			actor.emissionEnd !== undefined && (!Number.isFinite( actor.emissionEnd ) || actor.emissionEnd < 0)
+		) throw Error( "Invalid effect emission end" );
+		if (
+			actor.bodyVolume &&
+			(!Number.isFinite( actor.bodyVolume.index ) || actor.bodyVolume.index < 0 ||
+				actor.bodyVolume.index > 4 || typeof actor.bodyVolume.female !== "boolean")
+		) throw Error( "Invalid character volume" );
+		if (
+			actor.opacity !== undefined &&
+			(!Number.isFinite( actor.opacity ) || actor.opacity < 0 || actor.opacity > 1)
+		) throw Error( "Invalid character opacity" );
 	}
 	return {
 		index,
@@ -407,6 +521,8 @@ export function createActorSnapshots() {
 		================
 		*/
 		update( value: readonly CharacterActor[], entries?: ActorClocks ) {
+			ingestChanges.clear();
+			ingestFreed.length = 0;
 			seen = new Set();
 			// Validate the entire publication before changing any admitted snapshot.
 			// A clock copy is the row's last source object republished with
@@ -414,61 +530,13 @@ export function createActorSnapshots() {
 			// fields were validated with it, and only its clocks and pose
 			// are read. Every other actor is validated in full.
 			const clocks: boolean[] = [];
-			for ( const actor of value ) clocks.push( republication( actor, entries ) );
-			for ( let i = 0; i < value.length; i++ ) {
-				const actor = value[i]!;
-				if ( clocks[i] ) continue;
-				if (
-					actor.deferredParticle &&
-					(!Number.isInteger( actor.deferredParticle.offset ) || actor.deferredParticle.offset < 0 ||
-						actor.deferredParticle.offset > 255 ||
-						actor.deferredParticle.nightOnly !== undefined &&
-							typeof actor.deferredParticle.nightOnly !== "boolean" ||
-						actor.deferredParticle.lodHidden !== undefined &&
-							typeof actor.deferredParticle.lodHidden !== "boolean")
-				) throw Error( "Invalid deferred particle descriptor" );
+			for ( let actorIndex = 0, actorList = value; actorIndex < actorList.length; actorIndex++ ) {
+				const actor = actorList[actorIndex]!;
+				clocks.push( republication( actor, entries ) );
 			}
 			for ( let i = 0; i < value.length; i++ ) {
 				const actor = value[i]!;
-				if ( clocks[i] ) {
-					if ( seen.has( actor.gid ) ) throw Error( "Character identity violation" );
-					seen.add( actor.gid );
-					continue;
-				}
-				if (
-					actor.animationLod &&
-					(!Number.isFinite( actor.animationLod.fraction ) || actor.animationLod.fraction < 0 ||
-						actor.animationLod.fraction > 1 || typeof actor.animationLod.crowded !== "boolean")
-				) throw Error( "Invalid animation LOD" );
-				if ( actor.modifierId !== undefined && !Number.isSafeInteger( actor.modifierId ) ) {
-					throw Error( "Invalid modifier owner" );
-				}
-				const rotation = actor.attachment?.rotation;
-				if (
-					rotation &&
-					(!(rotation instanceof Float32Array) || rotation.length !== 16 ||
-						!rotation.every( Number.isFinite ))
-				) throw Error( "Invalid particle attachment rotation" );
-				if ( actor.pointLight && !finitePointLight( actor.pointLight ) ) {
-					throw Error( "Invalid character point light" );
-				}
-				if (
-					actor.materialTint &&
-					(actor.materialTint.length !== 3 ||
-						actor.materialTint.some( v => !Number.isFinite( v ) || v < 0 || v > 1 ))
-				) throw Error( "Invalid character material tint" );
-				if (
-					actor.emissionEnd !== undefined && (!Number.isFinite( actor.emissionEnd ) || actor.emissionEnd < 0)
-				) throw Error( "Invalid effect emission end" );
-				if (
-					actor.bodyVolume &&
-					(!Number.isFinite( actor.bodyVolume.index ) || actor.bodyVolume.index < 0 ||
-						actor.bodyVolume.index > 4 || typeof actor.bodyVolume.female !== "boolean")
-				) throw Error( "Invalid character volume" );
-				if (
-					actor.opacity !== undefined &&
-					(!Number.isFinite( actor.opacity ) || actor.opacity < 0 || actor.opacity > 1)
-				) throw Error( "Invalid character opacity" );
+				if ( !clocks[i] ) validateActor( actor );
 				if ( seen.has( actor.gid ) ) throw Error( "Character identity violation" );
 				seen.add( actor.gid );
 			}
@@ -495,6 +563,7 @@ export function createActorSnapshots() {
 					if ( !validClock( row.time ) ) row.time = 0;
 					index.set( source.gid, row );
 					created++;
+					ingestChanges.set( source.gid, SLOT_BORN | SLOT_RECORD );
 					reference( source.model, 1 );
 				} else if ( row.model !== source.model ) {
 					reference( row.model, -1 );
@@ -507,9 +576,14 @@ export function createActorSnapshots() {
 					copyLayers( row, source, clock );
 					copyPose( row, source );
 					clockCopies++;
+					ingestChanges.set( source.gid, SLOT_CLOCK );
 				} else {
 					copy( row, source, clock );
 					copies++;
+					ingestChanges.set(
+						source.gid,
+						(ingestChanges.get( source.gid ) ?? 0) | SLOT_RECORD
+					);
 				}
 				// A moved copy's base stays the row's source: the next copy
 				// names the same base.
@@ -529,10 +603,142 @@ export function createActorSnapshots() {
 					index.delete( gid );
 					sources.delete( gid );
 					reportedHolds.delete( gid );
+					ingestFreed.push( gid );
 				}
 			}
 			return rows;
 		},
+		/*
+		================
+		updateSlots
+
+		Admit one slot publication (contracts/character.ts CharacterSlots,
+	character-slots.ts): the persistent-table ingest that replaces
+	update() for a slot producer. A clean slot is no validate and no
+	copy; its lined values are derived (advanceClean). Two passes over
+		dirty: every born/record actor is validated before any snapshot
+		moves, so a bad publication changes nothing. A changed bit is
+		cleared only once its slot is ingested; a mid-apply failure leaves
+		the rest set, and the producer re-offers them next frame. Rows come
+		back in publication order (order), capped as update caps.
+		================
+		*/
+		updateSlots( publication: CharacterSlots ) {
+			const { slots, dirty, freed, order } = publication;
+			ingestChanges.clear();
+			ingestFreed.length = 0;
+			bornGids.clear();
+			for ( let d = 0; d < dirty.length; d++ ) {
+				const at = dirty[d]!, slot = slots[at]!;
+				if ( !(slot.changed & (SLOT_BORN | SLOT_RECORD)) ) continue;
+				if ( slot.changed & SLOT_BORN ) {
+					if ( bornGids.has( slot.gid ) ) throw Error( "Character identity violation" );
+					bornGids.add( slot.gid );
+					if ( slotGids[at] !== slot.gid && index.has( slot.gid ) ) {
+						throw Error( "Character identity violation" );
+					}
+				} else if ( slotGids[at] !== slot.gid ) {
+					throw Error( "Character identity violation" );
+				}
+				validateActor( slot.actor );
+			}
+			for ( let f = 0; f < freed.length; f++ ) {
+				const at = freed[f]!, gid = slotGids[at];
+				slotGids[at] = undefined;
+				if ( gid === undefined ) continue;
+				const row = index.get( gid );
+				if ( row ) reference( row.model, -1 );
+				index.delete( gid );
+				sources.delete( gid );
+				reportedHolds.delete( gid );
+				ingestFreed.push( gid );
+			}
+			// A clean lined slot's values still move: they are derived from
+			// its retained lines (advanceClean), never copied, and the move
+			// is not a change (frameChanges).
+			for ( let o = 0; o < order.length; o++ ) {
+				const slot = slots[order[o]!];
+				if ( !slot || slot.changed !== 0 ) continue;
+				const row = index.get( slot.gid );
+				if ( row ) advanceClean( row, slot, publication.seconds );
+			}
+			for ( let d = 0; d < dirty.length; d++ ) {
+				const at = dirty[d]!, slot = slots[at]!, actor = slot.actor;
+				const clock = slot.clock ?? actor;
+				if ( slot.changed & SLOT_BORN ) {
+					let row = index.get( slot.gid );
+					if ( !row ) {
+						row = {
+							...actor,
+							pose: { ...actor.pose },
+							layers: undefined,
+							attachment: undefined,
+							effectBasis: undefined,
+							effectRotation: undefined,
+							pointLight: undefined,
+							bloodEffects: undefined,
+							materialTint: undefined,
+							effectAnchor: undefined,
+							boneRotation: undefined
+						};
+						// A first clock that is already invalid holds at
+						// rest, as a first admission in update does.
+						if ( !validClock( row.time ) ) row.time = 0;
+						index.set( slot.gid, row );
+						created++;
+						reference( actor.model, 1 );
+					} else if ( row.model !== actor.model ) {
+						reference( row.model, -1 );
+						reference( actor.model, 1 );
+					}
+					slotGids[at] = slot.gid;
+					copy( row, actor, clock );
+					copies++;
+					ingestChanges.set( slot.gid, slot.changed );
+				} else if ( slot.changed & SLOT_RECORD ) {
+					const row = index.get( slot.gid )!;
+					if ( row.model !== actor.model ) {
+						reference( row.model, -1 );
+						reference( actor.model, 1 );
+					}
+					copy( row, actor, clock );
+					copies++;
+					ingestChanges.set( slot.gid, slot.changed );
+				} else if ( slot.changed & SLOT_CLOCK ) {
+					const row = index.get( slot.gid )!;
+					copyModelAnimation( row, clock );
+					copyTime( row, actor, clock );
+					copyLayers( row, actor, clock );
+					clockCopies++;
+					ingestChanges.set( slot.gid, slot.changed );
+				}
+				slot.changed = 0;
+			}
+			let count = 0;
+			for ( let o = 0; o < order.length && count < RENDERED_ACTORS; o++ ) {
+				const slot = slots[order[o]!];
+				if ( !slot ) continue;
+				const row = index.get( slot.gid );
+				if ( row ) rows[count++] = row;
+			}
+			rows.length = count;
+			return rows;
+		},
+		/*
+		================
+		frameChanges / frameFreed
+
+		The dirty record of the last ingest, read within the frame it was
+		made (the frame fence: the next ingest rebuilds both): SLOT_* bits
+		by gid for every row born, rewritten or clock-copied, and the gids
+		that left. Consumers act on change from here; rows are never
+		compared to learn it. A clean row advancing along its line
+		(advanceClean) is not in it: a consumer that reads time reads it
+		every frame.
+		================
+		*/
+		frameChanges: (): ReadonlyMap<number, number> => ingestChanges,
+		frameFreed: (): readonly number[] => ingestFreed,
 		modelRevision: () => modelRevision,
 		// copies: actors copied in full; clockCopies: only their clocks.
 		stats: () => ({ created, heldTimes: heldSubstitutions, copies, clockCopies }),
@@ -560,6 +766,9 @@ export function createActorSnapshots() {
 			modelRevision++;
 			index.clear();
 			sources.clear();
+			ingestChanges.clear();
+			ingestFreed.length = 0;
+			slotGids.length = 0;
 			seen.clear();
 			reportedHolds.clear();
 			rows.length = 0;

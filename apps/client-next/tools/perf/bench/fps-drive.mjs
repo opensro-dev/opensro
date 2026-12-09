@@ -20,12 +20,27 @@ const CROSS_LIMIT_MS = 30000;
 combatInput
 
 The combat scenario's input. measure() keeps no return value, so the
-window's evidence rides the scene.
+window's evidence rides the scene. With --combat-camera the drag scenario's
+right-button turn runs through the fight (the casts are session commands,
+never the mouse), so a fight is measured as a player sees one: the camera
+moving while every skill lands. The turn stops with the fight, even when
+the fight's evidence throws.
 ================
 */
 function combatInput( bench ) {
 	return async more => {
-		bench.scene.evidence = await combat( bench.page, more, bench.scene );
+		if ( !bench.options.combatCamera ) {
+			bench.scene.evidence = await combat( bench.page, more, bench.scene );
+			return;
+		}
+		let fighting = true;
+		const turning = drag( bench.page, () => fighting && more() );
+		try {
+			bench.scene.evidence = await combat( bench.page, more, bench.scene );
+		} finally {
+			fighting = false;
+			await turning;
+		}
 	};
 }
 

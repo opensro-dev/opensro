@@ -13,7 +13,7 @@ the same 'bsr' particle transform.
 */
 import { ambientModelParticles, type ModelParticle } from "./model-particles";
 import type { CharacterActor } from "@/engine/contracts/character";
-import { actorClock, type FrameClocks } from "./actor-clock";
+import { actorClock, createTimeEntries, type FrameClocks } from "./actor-clock";
 import { effectProgramModel } from "@/engine/foundation/assets/effect-programs";
 
 /*
@@ -27,7 +27,8 @@ Named and animation sets remain in the manifest for their separate producers.
 export function modelAmbientParticles( value: unknown ): readonly ModelParticle[] {
 	if ( value === undefined ) return [];
 	if ( !Array.isArray( value ) ) throw Error( "Invalid model modifier sets" );
-	for ( const row of value ) {
+	for ( let rowIndex = 0, rowList = value; rowIndex < rowList.length; rowIndex++ ) {
+		const row = rowList[rowIndex];
 		if (
 			!row || ![ 0, 1, 2 ].includes( row.kind ) || !Number.isInteger( row.stateId ) ||
 			typeof row.animationSetName !== "string" || !Array.isArray( row.entries )
@@ -75,6 +76,8 @@ copies (actor-snapshots.ts).
 ================
 */
 export function createModelEmission( allocate: () => number ) {
+	// Each republished actor's one time entry (actor-clock.ts createTimeEntries).
+	const timeEntry = createTimeEntries();
 	const rows = new Map<
 		number,
 		{
@@ -132,7 +135,8 @@ export function createModelEmission( allocate: () => number ) {
 			clocks?: FrameClocks
 		): readonly CharacterActor[] {
 			const keep = new Set<number>(), out: CharacterActor[] = [];
-			for ( const { actor, particles } of holders ) {
+			for ( let rowIndex2 = 0, rowList2 = holders; rowIndex2 < rowList2.length; rowIndex2++ ) {
+				const { actor, particles } = rowList2[rowIndex2]!;
 				if ( !particles.length ) continue;
 				keep.add( actor.gid );
 				let row = rows.get( actor.gid );
@@ -196,7 +200,7 @@ export function createModelEmission( allocate: () => number ) {
 						};
 					}
 					if ( clocks ) {
-						clocks.set( published.actor, { time: seconds - row.started[i]! } );
+						clocks.set( published.actor, timeEntry( published.actor, seconds - row.started[i]!, seconds ) );
 						out.push( published.actor );
 					} else out.push( { ...published.actor, time: seconds - row.started[i]! } );
 				}

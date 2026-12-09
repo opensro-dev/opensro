@@ -69,7 +69,7 @@ export const BORN_RANDOM = 1;
 // the emission end and the follow flag.
 const ACTOR_PIVOT = ACTOR_FOLLOW + 16;
 // A row with no GPU follow or palette (ParticleGpuRows).
-const NO_GPU_ROW = -1;
+export const NO_GPU_ROW = -1;
 /*
 ================
 GraphClock

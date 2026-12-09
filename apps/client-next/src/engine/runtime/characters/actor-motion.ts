@@ -18,8 +18,10 @@ import { movementEntryRate, transitionActionStates } from "@/engine/foundation/a
 import { selectAvatarOverride } from "@/engine/foundation/animation/avatar-override";
 import { castAnimating } from "@/engine/foundation/animation/auxiliary-motion";
 import { animationActivation, type AnimationActivation } from "@/engine/foundation/animation/animation-activation";
-import { postureLayers } from "@/engine/foundation/animation/posture";
-import { oneShotLayers } from "@/engine/foundation/animation/one-shot-layers";
+import { postureLayers, posturePlays } from "@/engine/foundation/animation/posture";
+import { oneShotLayers, oneShotPlays } from "@/engine/foundation/animation/one-shot-layers";
+import { createMontageLines, playedLayer, type MontagePlay } from "@/engine/foundation/animation/actor-clock";
+import { NO_CLOCK_END } from "@/engine/foundation/animation/gpu-pose-layers";
 import { structureGateLayers } from "@/engine/foundation/animation/structure-gate";
 import { changeLocomotion, stopLocomotion, locomotionLayers } from "@/engine/foundation/animation/locomotion-blend";
 import { skillMotionResolveAnimation } from "@/engine/foundation/animation/skill-motion-resolve";
@@ -34,12 +36,9 @@ import type {
 	ActorFrame,
 	ActorOwner,
 	ActorPass,
-	KeptRecord,
-	MotionDecision,
-	MotionRetained,
-	MotionStamp,
-	StampScratch
+	MotionDecision
 } from "./internal/presentation-contract";
+import type { KeptRecord, MotionRetained, MotionStamp, StampScratch } from "./internal/presentation-retention";
 import { createActorAdvance } from "./actor-advance";
 import { STALL_TITLE_MODE } from "@/engine/foundation/gameplay/interaction-approach";
 import { jobWarStrideRate } from "@/engine/foundation/gameplay/jobwar";
@@ -96,6 +95,9 @@ createActorMotion
 */
 export function createActorMotion( owner: ActorOwner ) {
 	const actorAdvance = createActorAdvance( owner );
+	// The played layers' lines, by installation (actor-clock.ts
+	// createMontageLines): every layer this presenter plays carries one.
+	const montageLine = createMontageLines();
 	// Names present built for every actor every frame, made once per set,
 	// on which alone they depend: a weapon set's motion set and preview
 	// idle, a motion set's native state roles. The same string each frame
@@ -468,7 +470,8 @@ export function createActorMotion( owner: ActorOwner ) {
 		) {
 			state.navigationHold = displaced ? undefined : {
 				revision: movementRevision,
-				pose: requestedMoving ? renderPose : state.lastDrawnPose ?? renderPose,
+				// The hold keeps its pose: a copy, as the drawn pose is rewritten.
+				pose: requestedMoving || !state.lastDrawnPose ? renderPose : { ...state.lastDrawnPose },
 				logical: { ...nativePose },
 				mode: entity.movementMode
 			};
@@ -644,7 +647,8 @@ export function createActorMotion( owner: ActorOwner ) {
 			const previousDefinition = previousOverride?.selected === undefined ?
 				undefined :
 				published.dress?.avatarVisualOverrides?.[previousOverride.selected];
-			for ( const effect of refresh.effects ) {
+			for ( let effectIndex = 0, effectList = refresh.effects; effectIndex < effectList.length; effectIndex++ ) {
+				const effect = effectList[effectIndex]!;
 				if ( effect.kind === "commit" ) {
 					committed = true;
 					continue;
@@ -795,14 +799,30 @@ export function createActorMotion( owner: ActorOwner ) {
 			}
 			return value;
 		};
+		// A producer's layers bound to their installations, each played on
+		// its lane's line (MontagePlay), as Unreal plays a montage instance.
 		const bindLayers = (
 			rows: readonly CharacterLayer[],
 			producer: string,
-			started: number
-		) => rows.map( layer => ({
-			...layer,
-			activation: activation( producer + ":" + layer.lane, started )
-		}) );
+			started: number,
+			plays: { readonly event?: MontagePlay; readonly timed?: MontagePlay; }
+		) => rows.map( layer =>
+			played( layer, activation( producer + ":" + layer.lane, started ), plays[layer.lane] )
+		);
+		const played = ( layer: CharacterLayer, bound: AnimationActivation, play: MontagePlay | undefined ) => {
+			if ( !play ) return { ...layer, activation: bound };
+			return playedLayer(
+				{
+					clip: layer.clip,
+					loop: layer.loop,
+					lane: layer.lane,
+					...(layer.rate === undefined ? {} : { rate: layer.rate }),
+					activation: bound
+				},
+				montageLine( bound, play, seconds ),
+				seconds
+			);
+		};
 		if (
 			state.postureClip && clips.has( state.postureClip ) &&
 			state.postureStarted !== undefined
@@ -817,33 +837,48 @@ export function createActorMotion( owner: ActorOwner ) {
 					...bindLayers(
 						oneShotLayers( state.postureClip, clip, elapsed, duration, .2 ),
 						"transition",
-						state.postureStarted
+						state.postureStarted,
+						oneShotPlays( state.postureStarted, duration, .2 )
 					)
 				);
 			} else state.postureClip = undefined;
 		}
 		if ( !dead ) {
-			for ( const motion of effects.hostMotions( entity.gid ) ) {
+			for (
+				let motionIndex = 0, motionList = effects.hostMotions( entity.gid );
+				motionIndex < motionList.length;
+				motionIndex++
+			) {
+				const motion = motionList[motionIndex]!;
 				steady = false;
 				const role = `attached-${motion.set.replaceAll( "_", "-" )}-${motion.id}`,
 					definition = (resource.animationStates ?? published.animationStates.get( resource.codename ))
 						?.[role];
 				if ( !definition || !clips.has( role ) ) continue;
-				const age = Math.max( 0, seconds - motion.started ),
-					end = motion.stoppedAt ??
-						(definition.loop ? Infinity : motion.started + definition.durationMs / 1000),
-					weight = Math.min( 1, Math.max( 0, Math.min( seconds, end ) - motion.started ) / .2 ) *
-						Math.max( 0, Math.min( 1, 1 - (seconds - end) / .2 ) );
-				if ( weight > 0 ) {
-					layers.unshift( {
+				const duration = definition.durationMs / 1000,
+					end = motion.stoppedAt ?? (definition.loop ? Infinity : motion.started + duration);
+				// Enters over 0.2 s, leaves over 0.2 s from its stop or natural end.
+				const play: MontagePlay = {
+					started: motion.started,
+					hold: 0,
+					rate: 1,
+					end: definition.loop ? NO_CLOCK_END : duration,
+					blendIn: .2,
+					outAt: end,
+					blendOut: .2
+				};
+				const layer = played(
+					{
 						clip: role,
-						time: definition.loop ? age : Math.min( age, definition.durationMs / 1000 ),
+						time: 0,
 						loop: definition.loop ?? false,
-						weight,
-						lane: definition.loop ? "timed" : "event",
-						activation: activation( "attached:" + motion.key, motion.started )
-					} );
-				}
+						weight: 0,
+						lane: definition.loop ? "timed" : "event"
+					},
+					activation( "attached:" + motion.key, motion.started ),
+					play
+				);
+				if ( layer.weight > 0 ) layers.unshift( layer );
 			}
 		}
 		if ( actionLayersByActor.get( entity.gid )?.length ) steady = false;
@@ -863,7 +898,8 @@ export function createActorMotion( owner: ActorOwner ) {
 			const projected = bindLayers(
 				postureLayers( posture, seconds, duration ),
 				"posture",
-				posture.started
+				posture.started,
+				posturePlays( posture, duration )
 			).filter( layer =>
 				clips.has( layer.clip ) ||
 				((layer.clip === "pet-roar" || layer.clip === "pet-howl") && role === layer.clip && duration > 0)
@@ -877,16 +913,23 @@ export function createActorMotion( owner: ActorOwner ) {
 			seconds - state.hitStarted < resources.duration( resource.glb, reaction ) + .2
 		) {
 			steady = false;
-			const age = Math.max( 0, seconds - state.hitStarted ),
-				duration = resources.duration( resource.glb, reaction );
-			layers.unshift( {
-				clip: reaction,
-				time: Math.min( age, duration ),
-				loop: false,
-				weight: Math.min( 1, Math.max( 0, 1 - (age - duration) / .2 ) ),
-				lane: "event",
-				activation: activation( "hit", state.hitStarted )
-			} );
+			const duration = resources.duration( resource.glb, reaction );
+			// Full weight to its end, then out over 0.2 s.
+			layers.unshift(
+				played(
+					{ clip: reaction, time: 0, loop: false, weight: 0, lane: "event" },
+					activation( "hit", state.hitStarted ),
+					{
+						started: state.hitStarted,
+						hold: 0,
+						rate: 1,
+						end: duration,
+						blendIn: 0,
+						outAt: state.hitStarted + duration,
+						blendOut: .2
+					}
+				)
+			);
 		}
 		if ( entity.pickupRevision !== undefined && entity.pickupRevision !== state.pickupRevision ) {
 			steady = false;
@@ -901,17 +944,19 @@ export function createActorMotion( owner: ActorOwner ) {
 			// one-shot list) and its exit (8E5CB0 -> 8EA820) fades only that
 			// one-shot: the stand loop under it keeps its installation and
 			// its clock. Add the event layer; never rebind the base (#4147).
+			// The fidget enters over 0.4 s.
+			const idleDuration = resources.duration( resource.glb, idleClip );
 			const idleLayers = bindLayers(
-				oneShotLayers( idleClip, clip, age, resources.duration( resource.glb, idleClip ), .2 )
-					.filter( layer => layer.lane === "event" ),
+				oneShotLayers( idleClip, clip, age, idleDuration, .2 ).filter( layer => layer.lane === "event" ),
 				"idle",
-				idle.started
-			).map( layer => ({ ...layer, weight: Math.max( 0, Math.min( layer.weight, age / .4 ) ) }) );
+				idle.started,
+				oneShotPlays( idle.started, idleDuration, .2, .4 )
+			);
 			layers.unshift( ...idleLayers );
 		}
 		if ( !dead && gate?.layers.length ) {
 			steady = false;
-			layers.unshift( ...bindLayers( gate.layers, "gate", gateMotion!.started ) );
+			layers.unshift( ...bindLayers( gate.layers, "gate", gateMotion!.started, { event: gate.play } ) );
 		}
 		if (
 			!dead && !entity.mountedOn && state.pickupStarted !== undefined &&
@@ -919,14 +964,23 @@ export function createActorMotion( owner: ActorOwner ) {
 			seconds - state.pickupStarted < resources.duration( resource.glb, "pick" )
 		) {
 			steady = false;
-			layers.splice( 0, layers.length - 1, {
-				clip: "pick",
-				time: Math.max( 0, seconds - state.pickupStarted ),
-				loop: false,
-				weight: 1,
-				lane: "event",
-				activation: activation( "pickup", state.pickupStarted )
-			} );
+			layers.splice(
+				0,
+				layers.length - 1,
+				played(
+					{ clip: "pick", time: 0, loop: false, weight: 0, lane: "event" },
+					activation( "pickup", state.pickupStarted ),
+					{
+						started: state.pickupStarted,
+						hold: 0,
+						rate: 1,
+						end: NO_CLOCK_END,
+						blendIn: 0,
+						outAt: Infinity,
+						blendOut: 0
+					}
+				)
+			);
 		}
 		if ( sampleActorDetails ) probe?.detailEnd( "actor-motion" );
 		return {
@@ -1069,9 +1123,13 @@ export function createActorMotion( owner: ActorOwner ) {
 			const retain = !reused && decision.steady ?
 				taken ?? { ...motionStamp( entity, resolved, frame ) } :
 				undefined;
-			// The actor the retained decision published last frame, when this
-			// frame reuses that decision: advance may publish it again.
-			const kept = reused && decision.state.record?.retained === previous ? decision.state.record : undefined;
+			// The actor published last frame: advance publishes it again when
+			// its record stamp holds, whether or not the decision was reused.
+			// A fighter's decide re-runs every frame (casts, reactions) yet
+			// changes its answer about once in 35 frames (teamfight census
+			// 2026-12-08); its clocks travel in the frame's table.
+			const lastRecord = decision.state.record;
+			const kept = lastRecord?.frame === frameIndex - 1 ? lastRecord : undefined;
 			const record = actorAdvance.advance( entity, resolved, decision, frame, pass, kept );
 			// Retained only once advance has published: a throw leaves the
 			// last retained frame behind, and the next frame decides.
@@ -1079,8 +1137,11 @@ export function createActorMotion( owner: ActorOwner ) {
 			else decision.state.motion = retain && { decision, stamp: retain, frame: frameIndex };
 			// The record advance returned is this frame's own: it takes the
 			// decision it was published under in place, not as a copy.
-			const motion = decision.state.motion, own = record && motion ? record as KeptRecord : undefined;
-			if ( own ) own.retained = motion!;
+			const own = record as KeptRecord | undefined;
+			if ( own ) {
+				own.retained = decision.state.motion;
+				own.frame = frameIndex;
+			}
 			decision.state.record = own;
 		}
 	};

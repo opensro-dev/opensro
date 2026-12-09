@@ -26,7 +26,7 @@ Keep the real preview owner, replacing only its GPU device capabilities.
 */
 function fixture() {
 	const characters = createCharacters(), handles = new Set();
-	let calls = 0, closes = 0, failRelease = false, actorTime = 0, actorTimes = new Map();
+	let lastRoot, calls = 0, closes = 0, failRelease = false, actorTime = 0, actorTimes = new Map();
 	/*
 	================
 	upload
@@ -60,6 +60,7 @@ function fixture() {
 		*/
 		actors( actors ) {
 			actorTime = actors[0]?.time ?? 0;
+			lastRoot = actors[0];
 			actorTimes = new Map( actors.map( actor => [ actor.gid, actor.time ] ) );
 			characters.actors( actors );
 		},
@@ -133,6 +134,7 @@ function fixture() {
 		calls: () => calls,
 		closes: () => closes,
 		actorTime: () => actorTime,
+		root: () => lastRoot,
 		timeOf: gid => actorTimes.get( gid ),
 		/*
 		================
@@ -280,6 +282,24 @@ test("an unchanged HUD portrait reuses its draws until a drawing input changes, 
 	assert.equal( f.calls(), prepared + 4, "the inventory doll is never retained" );
 	// invalidate() models a lost device, whose old handles are dropped rather
 	// than released, so resource retirement is covered by the tests above.
+	f.preview.dispose( f.geometry, f.images );
+});
+
+test("a fighter's world clock and skill light neither redraw nor reach the HUD portrait", () => {
+	const f = fixture();
+	/** @type {import("../../src/engine/contracts/portrait.ts").PortraitSource & { actor: any }} */
+	const source = { ...f.source, actor: { ...f.source.actor } };
+	const first = f.preview.prepare( source, f.geometry, f.images );
+	const prepared = f.calls();
+	assert.equal( f.root().clock, undefined, "the preview runs its own time" );
+	assert.equal( f.root().pointLight, undefined, "a skill's light is the world entity's" );
+	// A fight republishes both on most frames; the frozen HUD pose holds.
+	for ( let frame = 0; frame < 10; frame++ ) {
+		source.actor.clock = { at: frame, time: frame / 30 };
+		source.actor.pointLight = { ambient: [ frame, 0, 0 ], diffuse: [ 0, frame, 0 ] };
+		assert.equal( f.preview.prepare( source, f.geometry, f.images ), first );
+	}
+	assert.equal( f.calls(), prepared );
 	f.preview.dispose( f.geometry, f.images );
 });
 

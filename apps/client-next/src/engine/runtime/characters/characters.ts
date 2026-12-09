@@ -10,6 +10,7 @@ scenery and auxiliary actors cannot satisfy a player readiness barrier.
 ===========================================================================
 */
 
+import { createCharacterSlots } from "./character-slots";
 import { createStatusOwner } from "@/engine/foundation/animation/status-presentation";
 import { OTHER_PLAYER_EFFECTS_DEFAULT, type OtherPlayerEffects } from "@/engine/foundation/animation/effect-owner";
 import { castAnimating } from "@/engine/foundation/animation/auxiliary-motion";
@@ -22,7 +23,6 @@ import { createModelEmission } from "@/engine/foundation/animation/model-emissio
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
 import { clocked, createRepublisher, type FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import { createStructureVisuals } from "./structure-visuals";
-import type { GroundVisualClock } from "@/engine/foundation/animation/ground-visual";
 import { createSceneryEmission } from "@/engine/foundation/animation/scenery-emission";
 import { createReferenceAppearances } from "@/engine/foundation/animation/reference-appearance";
 import { createDamageFeedback } from "./damage-feedback";
@@ -55,6 +55,7 @@ import type { GameplayState, Pose } from "@/engine/contracts/gameplay";
 import type { CharacterActor } from "@/engine/contracts/character";
 import { createPresentationCatalog } from "./presentation-catalog";
 import { createActorPresentation } from "./actor-presentation";
+import { createPresentationView, keepShown } from "./presentation-view";
 import { PRESENTATION_DUE } from "./presentation-due";
 import { createDockPreview } from "./dock-preview";
 import { createPresentationWeather, type WeatherLifecycleEvent } from "./presentation-weather";
@@ -75,11 +76,12 @@ import {
 import type {
 	Auxiliary,
 	CharacterPresentationState,
-	PresentationDue,
+	GroundClock,
 	PresentationAppearance,
-	PresentationDisappear,
-	PresentationOutput
-} from "./internal/presentation-contract";
+	PresentationDisappear
+} from "./internal/character-state";
+import type { PresentationOutput } from "./internal/presentation-contract";
+import type { PresentationDue } from "./internal/presentation-retention";
 /*
 ================
 CharacterFrameProbe
@@ -232,7 +234,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	let animationDelta = createModifierDelta();
 	const footprints = createFootprints( renderer, soundSurface );
 	const sunDropMarkers = createSunDropMarkers( renderer );
-	const groundClocks = new Map<number, GroundVisualClock & { duration: number; modifierId: number; }>();
+	const groundClocks = new Map<number, GroundClock>();
 	const referenceAppearances = createReferenceAppearances( () => random.range( 0, 32768 ) );
 	const presentationState = createPresentationState();
 	const presentationEvents = createPresentationEvents();
@@ -272,6 +274,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	// pass, so its emitters get their own lane: one emission owner sees
 	// one lane's step per frame. Party portraits publish no glow.
 	const portraitEmission = createModelEmission( allocateActor );
+	// The presented actors' persistent slots (#6049 S3, character-slots.ts).
+	const characterSlots = createCharacterSlots();
 	const structureVisuals = createStructureVisuals();
 	const orbs = createOrbs( play, random, allocateActor ), scenery = createSceneryEmission( allocateActor );
 	const statusOwner = createStatusOwner();
@@ -335,7 +339,12 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	// skill effects (otherPlayerEffects). "all" is the native frame.
 	let otherPlayerEffectsTier: OtherPlayerEffects = OTHER_PLAYER_EFFECTS_DEFAULT;
 	// The per-actor phase borrows these owners for the presenter's lifetime.
+	// The frame's off-view tiers (presentation-view.ts), sorted once in
+	// beginFrame and read by every phase.
+	const presentationView = createPresentationView();
 	const actorPresentation = createActorPresentation( {
+		view: presentationView,
+		keepShown: ( gid, frame ) => keepShown( output, frame, gid ),
 		activeSkin,
 		allocateActor,
 		appearances,
@@ -468,6 +477,18 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			gameplay?.pose ?? undefined,
 			entities.find( e => e.gid === gameplay?.localGid )?.mountedOn
 		);
+		// Off camera nothing visual runs (owner 2026-12-08); the local player,
+		// its ride and its target stay awake: the HUD reads their impacts.
+		presentationView.classify( {
+			view: dock || preview ? null : renderer.presentationView(),
+			camera: renderer.presentationCamera(),
+			keepAwake: [
+				gameplay?.localGid,
+				entities.find( e => e.gid === gameplay?.localGid )?.mountedOn,
+				gameplay?.target,
+				gameplay?.targetPending
+			]
+		}, entities );
 		const animationDeltaMs = animationDelta( seconds );
 		skillObjects.retain( entities );
 		resources.begin( seconds );
@@ -574,7 +595,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				// A gid that respawned before its copy faded is a new instance:
 				// the copy keeps the old material owner (and its particles),
 				// the retained state hands the new body a fresh one (#2438).
-				if ( state && entities.some( entity => entity.gid === gid ) ) state.modifierId = allocateActor();
+				const respawned = !!state && entities.some( entity => entity.gid === gid );
+				if ( respawned ) state.modifierId = allocateActor();
 				const animation = state?.modifierResource && state.dispatch && state.modelAnimation ?
 					{
 						resource: state.modifierResource,
@@ -582,6 +604,14 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 						selection: state.modelAnimation
 					} :
 					undefined;
+				// The copy keeps the old key cursor and selection too: one
+				// cursor stepped by two bodies in a frame advanced twice and
+				// rewrote the ranges the other had published (#6049). The new
+				// body's advance makes its own (actor-advance.ts ??=).
+				if ( respawned && animation ) {
+					state.dispatch = undefined;
+					state.modelAnimation = undefined;
+				}
 				disappearing.set( id, {
 					actor: {
 						...actor,
@@ -652,7 +682,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		// Resident actor assemblies own their dependencies before transient
 		// effects compete for the frame's resource budget. A cold hit effect
 		// must never evict the fighter or strip its already admitted clothing.
-		for ( const entity of selected ) {
+		for ( let entityIndex = 0, entityList = selected; entityIndex < entityList.length; entityIndex++ ) {
+			const entity = entityList[entityIndex]!;
 			const paths = displayedDependencies.get( entity.gid );
 			if ( paths ) resources.plan( paths );
 			else if ( priority( entity ) < 2 ) {
@@ -664,7 +695,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		output.commonReady = published.manifest === published.manifests.length && !!local &&
 			output.displayed.has( local.gid );
 		if ( gameplay?.localGid && output.commonReady ) {
-			for ( const key of GOLD_DROP_MODELS ) {
+			for ( let keyIndex = 0, keyList = GOLD_DROP_MODELS; keyIndex < keyList.length; keyIndex++ ) {
+				const key = keyList[keyIndex]!;
 				const model = published.dropModels[key];
 				if ( !model ) {
 					output.commonReady = false;
@@ -714,6 +746,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		// cancellation changes cast timing only.
 		const { castByActor, castTokens, vitalsByGid, entitiesByGid, structures, adoptingTokens, deadGids } = stateIndex
 			.update( entities, gameplay );
+		// A sleeper's own casts and auras are not presented (castWakes).
+		gameplay = presentationView.wokenGameplay( gameplay );
 		const actionFrame = presentationActions.step(
 			{
 				entities,
@@ -753,7 +787,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		// everything drawn reads the same pose.
 		probe?.detailBegin( "present-poses" );
 		const drawnPoses = resolveDrawnPoses( {
-			selected,
+			selected: presentationView.seen( selected ),
 			gameplay,
 			seconds,
 			logicalPose,
@@ -811,7 +845,9 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			return angle === undefined ? undefined : Math.round( angle ) % 65536;
 		};
 		const heldPoses = new Map<number, Pose>();
-		for ( const entity of entities ) {
+		for ( let entityIndex2 = 0, entityList2 = entities; entityIndex2 < entityList2.length; entityIndex2++ ) {
+			const entity = entityList2[entityIndex2]!;
+			if ( presentationView.asleep( entity.gid ) ) continue;
 			const held = heldPose( entity.gid );
 			if ( held ) heldPoses.set( entity.gid, held );
 		}
@@ -827,7 +863,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		const clocks: FrameClocks = new Map();
 		const { hitByActor, effectActors, pendingDeaths } = presentationEvents.step(
 			{
-				entities,
+				entities: presentationView.heard( entities ),
 				clocks,
 				selectedGids: new Set( selected.map( entity => entity.gid ) ),
 				gameplay,
@@ -924,7 +960,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		probe?.detailBegin( "presentation-state" );
 		presentationState.step(
 			{
-				entities,
+				entities: presentationView.heard( entities ),
 				seconds,
 				simulationMs,
 				logicalPose,
@@ -1005,7 +1041,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		footprints.step( seconds );
 		sunDropMarkers.step( entities );
 		const settled = new Set<number>();
-		for ( const entity of entities ) {
+		for ( let entityIndex3 = 0, entityList3 = entities; entityIndex3 < entityList3.length; entityIndex3++ ) {
+			const entity = entityList3[entityIndex3]!;
 			// Only a dead character reads its resource. presentation-state's
 			// pass already asked appearanceRef for every entity this frame,
 			// so the trade dress and skin it consults change nothing here.
@@ -1053,9 +1090,13 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			},
 			{ renderer, resources, effects, probe }
 		);
+		// An off-view owner's children stand as last shown (keptUnseen).
+		const unseen = presentationView.unseen, kept = ( gid: number ) => keepShown( output, { next, clocks }, gid );
 		auxiliary.step(
 			{
 				entities,
+				unseen,
+				keepShown: kept,
 				seconds,
 				next,
 				clocks,
@@ -1076,7 +1117,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			}
 		);
 		auxiliary.presentBooths(
-			{ entities, seconds, next, animationHolders, particleHolders, clocks },
+			{ entities, unseen, keepShown: kept, seconds, next, animationHolders, particleHolders, clocks },
 			{ boothModels: published.boothModels, items: published.items, resources, renderer }
 		);
 		fortressFlags.present(
@@ -1110,7 +1151,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			{ local, gameplay, next, clocks, republish, seconds, blindHeld, reservedActors },
 			output,
 			published,
-			{ renderer, resources, mallPreview, costumeDoll, portraitEmission }
+			{ renderer, resources, mallPreview, costumeDoll, portraitEmission, characterSlots }
 		);
 		probe?.detailEnd( "presentation-finalize" );
 	}
@@ -1183,7 +1224,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			auxiliary.receiveBooths( events );
 			entityLod.receive( events );
 			const next: WeatherLifecycleEvent[] = [];
-			for ( const event of events ) {
+			for ( let eventIndex = 0, eventList = events; eventIndex < eventList.length; eventIndex++ ) {
+				const event = eventList[eventIndex]!;
 				if ( event.kind === "reset" ) {
 					presentationState.clearStances();
 					modelEmission.reset();
@@ -1249,7 +1291,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			events: readonly import("@/engine/contracts/orb").VisualFeedback[],
 			entities: readonly EntityState[]
 		) {
-			for ( const event of events ) {
+			for ( let eventIndex2 = 0, eventList2 = events; eventIndex2 < eventList2.length; eventIndex2++ ) {
+				const event = eventList2[eventIndex2]!;
 				if ( event.kind === "pet-crow-effect" ) effects.crowEffect( event.source, event.cue, event.book );
 				else if ( event.kind === "item-effect" ) effects.item( event );
 				else if ( event.kind === "spirit-effect" ) {
@@ -1487,6 +1530,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			output.failure = null;
 			output.failureCause = null;
 			renderer.setCharacterActors( [] );
+			characterSlots.reset();
 		},
 		/*
 		================

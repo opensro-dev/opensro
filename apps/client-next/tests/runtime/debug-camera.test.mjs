@@ -284,6 +284,7 @@ function cameraWorldFixture( t ) {
 		setSunDropMarkers: unexpectedCameraWork,
 		pickGround: unexpectedCameraWork,
 		presentationCamera: unexpectedCameraWork,
+		presentationView: unexpectedCameraWork,
 		audioListener: unexpectedCameraWork,
 		pickDestination: unexpectedCameraWork,
 		pickFrontendCharacter: unexpectedCameraWork,

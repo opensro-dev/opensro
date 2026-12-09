@@ -20,7 +20,7 @@ already overrides the angle of a held pose.
 import { STALL_TITLE_MODE } from "@/engine/foundation/gameplay/interaction-approach";
 import type { GameplayState, MovementPath, Pose, VitalState } from "@/engine/contracts/gameplay";
 import type { EntityState } from "@/engine/contracts/world";
-import type { CharacterPresentationState } from "./internal/presentation-contract";
+import type { CharacterPresentationState } from "./internal/character-state";
 
 // Appearance state words: life (LIFE_DEAD when dead), body visual, title mode.
 const APPEARANCE_LIFE = 0;
@@ -204,11 +204,17 @@ One drawn pose per presented character, presenter first: the sampled
 pose at the frame clock, then the navigation hold over it. A hold the
 walk left behind releases through the presenter's carry, so the body
 recovers from the held pose at walking speed instead of jumping. drawn
-is the caller's map, refilled each frame.
+is the caller's map, refilled each frame. A ground item has none: it is
+drawn where its entity lies (actor-appearance.ts groundActor), and every
+reader falls back to the logical pose.
 ================
 */
 export function resolveDrawnPoses( frame: DrawnPosesFrame, drawn = new Map<number, Pose>() ): Map<number, Pose> {
 	drawn.clear();
-	for ( const entity of frame.selected ) drawn.set( entity.gid, drawnPose( entity, frame ) );
+	for ( let entityIndex = 0, entityList = frame.selected; entityIndex < entityList.length; entityIndex++ ) {
+		const entity = entityList[entityIndex]!;
+		if ( entity.groundItem ) continue;
+		drawn.set( entity.gid, drawnPose( entity, frame ) );
+	}
 	return drawn;
 }

@@ -15,7 +15,8 @@ random motion 7 (85DDE4).
 ===========================================================================
 */
 import type { CharacterLayer } from "@/engine/contracts/character";
-import { oneShotLayers } from "./one-shot-layers";
+import { oneShotLayers, oneShotPlays } from "./one-shot-layers";
+import type { MontagePlay } from "./actor-clock";
 
 // 4F7BF0 tests state word bit 2 (mov al, 2 / test al, bl).
 export const STRUCTURE_STATE_GATE_OPEN = 2;
@@ -64,8 +65,8 @@ export function advanceStructureGate(
 structureGateLayers
 
 The base clip the gate rests in and, while a transition plays, its
-one-shot over that base, `duration` seconds long. A model without the
-gate clips keeps "stand".
+one-shot over that base, `duration` seconds long, with its play
+(oneShotPlays). A model without the gate clips keeps "stand".
 ================
 */
 export function structureGateLayers(
@@ -73,13 +74,14 @@ export function structureGateLayers(
 	seconds: number,
 	clips: ReadonlySet<string>,
 	duration: number
-): { base: string; layers: readonly CharacterLayer[]; } {
+): { base: string; layers: readonly CharacterLayer[]; play?: MontagePlay; } {
 	const base = motion.open && clips.has( GATE_CLIP_OPEN ) ? GATE_CLIP_OPEN : GATE_CLIP_SHUT;
 	if ( !motion.transition || !clips.has( motion.transition ) ) return { base, layers: [] };
 	const age = Math.max( 0, seconds - motion.started );
 	return {
 		base,
 		layers: oneShotLayers( motion.transition, base, age, duration, GATE_BLEND_SECONDS )
-			.filter( layer => layer.lane === "event" )
+			.filter( layer => layer.lane === "event" ),
+		play: oneShotPlays( motion.started, duration, GATE_BLEND_SECONDS ).event
 	};
 }

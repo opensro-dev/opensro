@@ -157,6 +157,9 @@ function presenter( stages = [], sounds = [] ) {
 	const p = createCharacterPresentation( {
 		assets: /** @type {any} */ (assets),
 		renderer: /** @type {any} */ ({
+			// No view: every character stays awake (presentation-view.ts).
+			presentationView: () => null,
+			presentationCamera: () => null,
 			setCharacterModel() {},
 			setCharacterAssembly() {},
 			retainCharacterModels() {},

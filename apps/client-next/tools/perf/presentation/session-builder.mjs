@@ -243,12 +243,12 @@ export function createSession( name, seed, settings = {} ) {
 		view
 
 		The camera from this frame on: its eye, looking at the local
-		player, and its pitch.
+		player unless camera.target names another point, and its pitch.
 		================
 		*/
 		view( index, camera, pitch ) {
 			const target = frame( index );
-			target.camera = { regionId: REGION, ...camera, target: [ CENTER, 10, CENTER ] };
+			target.camera = { regionId: REGION, ...camera, target: camera.target ?? [ CENTER, 10, CENTER ] };
 			target.pitch = pitch;
 		},
 		/*

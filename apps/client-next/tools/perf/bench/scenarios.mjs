@@ -230,6 +230,29 @@ const COMBAT_LOAD_TIMEOUT_MS = 15000;
 // A window needs this many accepted damaging casts of its own to count as combat.
 const MIN_COMBAT_CASTS = 2;
 const MAX_COMBAT_OBSERVATIONS = 256;
+// The combat character fights as a player would at the hunt field: level
+// 40 with the fifth-degree Seal of Sun sword (ITEM_CH_SWORD_05_C_RARE,
+// level 32), intellect for MP, the Cold Force imbue (skilldata 90,
+// SKILL_CH_COLD_GIGONGTA_A_01: cold mastery 5, 5000 ms cooldown, an
+// untargeted self cast) and two damaging sword lines, Smash (3,
+// SKILL_CH_SWORD_SMASH_A_01) and Geomgi (30, SKILL_CH_SWORD_GEOMGI_A_01).
+// benchmark_fixture.go teaches a skill only when the loadout qualifies for
+// it (level, race, masteries raised to its requirement), and equips the
+// sword through the game's own equip gate.
+export const COMBAT_IMBUE_SKILL = 90;
+export const COMBAT_ATTACK_SKILLS = Object.freeze( [ 3, 30 ] );
+export const COMBAT_LOADOUT = Object.freeze( {
+	level: 40,
+	intellect: 200,
+	skills: Object.freeze( [ COMBAT_IMBUE_SKILL, ...COMBAT_ATTACK_SKILLS ] ),
+	weapon: "ITEM_CH_SWORD_05_C_RARE"
+} );
+// The imbue is recast this long after the last one (past its 5 s
+// cooldown), across windows, so the blade stays imbued and no recast is
+// refused for its cooldown.
+// How long mobKill waits for the server to confirm a selected target.
+const SELECT_TIMEOUT_MS = 2000;
+const IMBUE_EVERY_MS = 5600;
 
 /*
 ================
@@ -241,6 +264,43 @@ function gmCommand( page, line ) {
 		line => globalThis.__benchRuntime.session( { kind: "gameplay", command: { kind: "gm-command", line } } ),
 		line
 	);
+}
+
+/*
+================
+mobKill
+
+Removes the scene's monsters after measurement with the native GM /MOBKILL
+(client 50B645..50B77E: subcmd 20, the selected object, mode 1 = no
+rewards): select each one, wait until the server confirms the target (the
+port holds one target request in flight, and /MOBKILL reads the confirmed
+selection), then kill it. Ordinary attacks cannot clean a strong-tiger
+scene: 56 rounds over the 180 s budget killed none of the 20 (15,275 HP
+each, 2026-12-08), so every run left its scene for the next.
+================
+*/
+export async function mobKill( page, gids ) {
+	for ( const gid of gids ) {
+		await page.evaluate(
+			gid => globalThis.__benchRuntime.session( { kind: "gameplay", command: { kind: "select", gid } } ),
+			gid
+		);
+		const selected = await page.waitForFunction(
+			gid => {
+				const decal = globalThis.__benchRuntime.gameplay().selectionDecal;
+				return decal?.kind === "target" && decal.gid === gid;
+			},
+			gid,
+			{ timeout: SELECT_TIMEOUT_MS }
+		).then( () => true, () => false );
+		if ( !selected ) continue;
+		await page.evaluate( () =>
+			globalThis.__benchRuntime.session( {
+				kind: "gameplay",
+				command: { kind: "gm-command", line: "/MOBKILL 1" }
+			} )
+		);
+	}
 }
 
 /*
@@ -351,6 +411,7 @@ function castEvidence( page ) {
 		return (game.casts ?? []).filter( c => c.token > 0 ).map( c => ({
 			token: c.token,
 			caster: c.caster,
+			skill: c.skill,
 			targets: c.results?.length ?
 				c.results.map( r => ({ target: r.target, damage: sum( r.impacts ) }) ) :
 				[ { target: c.target, damage: sum( c.impacts ) } ]
@@ -373,27 +434,38 @@ function damageTo( cast, keep ) {
 ================
 strike
 
-One combat turn: the next skill and a basic attack on the nearest living
-monster of gids.
+One combat turn: the imbue (untargeted, IMBUE_EVERY_MS after the
+scene's last) or the next sword skill, then a basic attack, on the
+turn's living monster of gids.
 ================
 */
-export function strike( page, gids, turn ) {
-	return page.evaluate( ( { turn, gids } ) => {
-		const root = globalThis.__benchRuntime, game = root.gameplay(), ids = new Set( gids );
-		const world = e => [ (e.regionId & 255) * 1920 + e.x, (e.regionId >>> 8) * 1920 + e.z ];
-		const here = world( game.pose );
-		const target = root.entities().filter( e => ids.has( e.gid ) && e.appearanceState?.[0] !== 2 ).map(
-			e => ({ gid: e.gid, d: Math.hypot( world( e )[0] - here[0], world( e )[1] - here[1] ) })
-		).sort( ( a, b ) => a.d - b.d )[0];
-		const skills = (game.skills ?? []).map( s => s.id ?? s ).filter( id => Number.isInteger( id ) );
-		if ( target && skills.length ) {
-			root.session( {
-				kind: "gameplay",
-				command: { kind: "skill", skillId: skills[turn % skills.length], gid: target.gid }
-			} );
+export function strike( page, scene ) {
+	const gids = scene.gids, now = Date.now();
+	const imbue = now - (scene.imbuedAt ?? -Infinity) >= IMBUE_EVERY_MS;
+	if ( imbue ) scene.imbuedAt = now;
+	// The scene's own strike count, across windows, picks the target: a
+	// window's turn restarts at 0 and would hit the same monsters again.
+	const strikes = scene.strikes = (scene.strikes ?? 0) + 1;
+	return page.evaluate( ( { turn, gids, imbue, imbueSkill, attacks } ) => {
+		const root = globalThis.__benchRuntime, ids = new Set( gids );
+		// Each turn strikes the next living monster in gid order, so the
+		// whole pack fights and no one monster takes every hit and dies
+		// inside the window.
+		const living = root.entities().filter( e => ids.has( e.gid ) && e.appearanceState?.[0] !== 2 ).sort(
+			( a, b ) => a.gid - b.gid
+		);
+		const target = living.length ? living[turn % living.length] : undefined;
+		if ( imbue ) {
+			root.session( { kind: "gameplay", command: { kind: "skill", skillId: imbueSkill } } );
+			return;
 		}
-		if ( target ) root.session( { kind: "gameplay", command: { kind: "attack", gid: target.gid } } );
-	}, { turn, gids } );
+		if ( !target ) return;
+		root.session( {
+			kind: "gameplay",
+			command: { kind: "skill", skillId: attacks[turn % attacks.length], gid: target.gid }
+		} );
+		root.session( { kind: "gameplay", command: { kind: "attack", gid: target.gid } } );
+	}, { turn: strikes, gids, imbue, imbueSkill: COMBAT_IMBUE_SKILL, attacks: COMBAT_ATTACK_SKILLS } );
 }
 
 /*
@@ -455,7 +527,7 @@ export async function combat( page, more, scene ) {
 	}
 	for ( let turn = 0; more(); turn++ ) {
 		await checkScene();
-		await strike( page, scene.gids, turn );
+		await strike( page, scene );
 		turns++;
 		const turnStart = Date.now();
 		// Sample while waiting: a short cast can leave the view between turns.
@@ -474,6 +546,7 @@ export async function combat( page, more, scene ) {
 		minimumPresented,
 		acceptedCasts: 0,
 		damagingCasts: 0,
+		imbueCasts: 0,
 		damage: 0,
 		incomingCasts: 0,
 		incomingDamage: 0
@@ -484,6 +557,8 @@ export async function combat( page, more, scene ) {
 		if ( cast.caster === local ) {
 			const dealt = outgoing( cast ) - (before ? outgoing( before ) : 0);
 			if ( !before ) evidence.acceptedCasts++;
+			if ( !before && cast.skill === COMBAT_IMBUE_SKILL ) evidence.imbueCasts++;
+			if ( cast.skill === COMBAT_IMBUE_SKILL ) scene.imbueAccepted = true;
 			if ( !before && dealt > 0 ) evidence.damagingCasts++;
 			evidence.damage += dealt;
 		}
@@ -498,7 +573,7 @@ export async function combat( page, more, scene ) {
 		`  combat ${scene.codename} x${scene.count} ${scene.type}${
 			scene.vulnerable ? " vulnerable" : " invincible"
 		}: ` +
-			`turns ${evidence.turns}, accepted casts ${evidence.acceptedCasts} (${evidence.damagingCasts} damaging), ` +
+			`turns ${evidence.turns}, accepted casts ${evidence.acceptedCasts} (${evidence.damagingCasts} damaging, ${evidence.imbueCasts} imbue), ` +
 			`damage ${evidence.damage}, ` +
 			`incoming casts ${evidence.incomingCasts}, incoming damage ${evidence.incomingDamage}, ` +
 			`alive ${evidence.alive}/${scene.count}, ambient ${scene.ambient}`
@@ -508,6 +583,9 @@ export async function combat( page, more, scene ) {
 			`the combat window had ${evidence.damagingCasts} damaging casts (want ${MIN_COMBAT_CASTS})`
 		);
 	}
+	// A short window can fall between two recasts; the blade counts as
+	// imbued once the server accepted an imbue this scene.
+	if ( !scene.imbueAccepted ) throw Error( "the combat scene cast no accepted imbue" );
 	if ( scene.vulnerable && evidence.incomingDamage <= 0 ) {
 		throw Error( "the vulnerable combat window took no incoming damage" );
 	}

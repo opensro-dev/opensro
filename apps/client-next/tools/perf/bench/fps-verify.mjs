@@ -28,7 +28,7 @@ What the run promises the frames show for scenario name.
 function promises( bench, name ) {
 	const activity = parseActivity( bench.options.act ), crowd = !!bench.crowd;
 	return {
-		camera: name === "drag",
+		camera: name === "drag" || name === "combat" && bench.options.combatCamera,
 		actors: crowd && activity.walk + activity.roam + activity.busy > 0,
 		dress: crowd && activity.busy > 0,
 		imbue: crowd && activity.busy > 0,

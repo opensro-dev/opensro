@@ -83,7 +83,7 @@
 		},
 		{
 			"consumer": "src/engine/foundation/animation/suit-socket.ts",
-			"provider": "src/engine/runtime/characters/actor-appearance.ts",
+			"provider": "src/engine/runtime/characters/worn-appearance.ts",
 			"functions": ["fits", "callback:suitSocketParts:2"]
 		},
 		{
@@ -217,6 +217,13 @@
 			"provider": "src/engine/runtime/viewer-runtime.ts",
 			"functions": [
 				"play"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
+			"provider": "src/engine/runtime/characters/character-slots.ts",
+			"functions": [
+				"publish"
 			]
 		},
 		{
@@ -971,7 +978,7 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/characters/character-draws.ts",
+			"consumer": "src/engine/runtime/renderer/characters/mesh-draws.ts",
 			"provider": "src/engine/runtime/renderer/device/geometry.ts",
 			"functions": [
 				"upload",
@@ -979,15 +986,22 @@
 				"updateBones",
 				"updateTransform",
 				"updateEquipmentGlow",
-				"presentParticles",
 				"writeVertices",
 				"writeClothStream",
-				"particleTicks",
 				"placeInstances",
 				"clothStep",
 				"release",
 				"cullInstances",
 				"mapActors"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/particle-draws.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"updateTransform",
+				"presentParticles",
+				"particleTicks"
 			]
 		},
 		{
@@ -2133,8 +2147,45 @@
 			"provider": "src/engine/runtime/renderer/renderer.ts",
 			"functions": [
 				"audioListener",
-				"presentationCamera"
+				"presentationCamera",
+				"presentationView"
 			]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-presentation.ts",
+			"provider": "src/engine/runtime/characters/characters.ts",
+			"functions": ["keepShown"],
+			"reason": "Off-view owners republish as last shown (owner 2026-12-08: nothing outside the camera costs)."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-auxiliary.ts",
+			"provider": "src/engine/runtime/characters/presentation-view.ts",
+			"functions": ["unseen"],
+			"reason": "Off-view owners republish as last shown (owner 2026-12-08: nothing outside the camera costs)."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-auxiliary.ts",
+			"provider": "src/engine/runtime/characters/characters.ts",
+			"functions": ["kept"],
+			"reason": "Off-view owners republish as last shown (owner 2026-12-08: nothing outside the camera costs)."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-presentation.ts",
+			"provider": "src/engine/runtime/characters/presentation-view.ts",
+			"functions": ["tier"],
+			"reason": "The actor loop reads the tier characters.ts sorted for the frame (owner 2026-12-08)."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-view.ts",
+			"provider": "src/engine/runtime/renderer/characters/character-culling.ts",
+			"functions": ["radiusOf"],
+			"reason": "The off-view sleep (owner 2026-12-08: nothing outside the camera costs) reads the last main frame's views and culling radii."
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/renderer.ts",
+			"provider": "src/engine/runtime/renderer/characters/character-culling.ts",
+			"functions": ["presentationView"],
+			"reason": "The off-view sleep (owner 2026-12-08: nothing outside the camera costs) reads the last main frame's views and culling radii."
 		},
 		{
 			"consumer": "src/engine/runtime/characters/own-walk-interpolation.ts",
@@ -2422,7 +2473,7 @@
 			"consumer": "src/engine/foundation/animation/animation-dispatch.ts",
 			"provider": "src/engine/runtime/characters/actor-advance.ts",
 			"functions": [
-				"callback:step:2"
+				"motionDuration"
 			]
 		},
 		{
@@ -4895,9 +4946,9 @@
 			"reason": "Optional device-owned GpuTimingFrame callback for the particle graph ribbon pass."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/character-draws.ts",
+			"file": "src/engine/runtime/renderer/characters/particle-draws.ts",
 			"expression": "probe?.characterCount",
-			"function": "presentParticleStream",
+			"function": "countStream",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
@@ -5173,6 +5224,13 @@
 			"function": "publishCharacters",
 			"kind": "callback",
 			"reason": "The finalization phase publishes the same ordered actor and portrait arrays through the parent renderer."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-finalize.ts",
+			"expression": "renderer.setCharacterSlots",
+			"function": "publishCharacters",
+			"kind": "callback",
+			"reason": "A renderer that takes slots receives the same publication as persistent slots instead (#6049 S3)."
 		},
 		{
 			"file": "src/engine/runtime/characters/presentation-finalize.ts",
@@ -5485,63 +5543,77 @@
 		{
 			"file": "src/engine/runtime/characters/actor-appearance.ts",
 			"expression": "skillObjects.frame",
-			"function": "resolve",
+			"function": "presentSkillObject",
 			"kind": "callback",
 			"reason": "Characters skill-object owner lends its synchronous frame assembly to the per-actor phase."
 		},
 		{
 			"file": "src/engine/runtime/characters/actor-appearance.ts",
 			"expression": "concealmentSkills",
-			"function": "resolve",
+			"function": "presentSkillObject",
 			"kind": "callback",
 			"reason": "Characters owner lends this synchronous helper (concealmentSkills) to the per-actor phase; the original loop called it directly."
 		},
 		{
-			"file": "src/engine/runtime/characters/actor-appearance.ts",
+			"file": "src/engine/runtime/characters/ground-drops.ts",
 			"expression": "resources.ready",
-			"function": "callback:array:0",
+			"function": "pathsReady",
 			"kind": "callback",
 			"reason": "Characters owner lends its synchronous resource admission and clip lookup to the per-actor phase; the original loop made the same calls."
 		},
 		{
 			"file": "src/engine/runtime/characters/actor-appearance.ts",
 			"expression": "resources.plan",
-			"function": "resolve",
+			"function": "holdDisplayed",
 			"kind": "callback",
 			"reason": "Characters owner lends its synchronous resource admission and clip lookup to the per-actor phase; the original loop made the same calls."
 		},
 		{
-			"file": "src/engine/runtime/characters/actor-appearance.ts",
+			"file": "src/engine/runtime/characters/worn-appearance.ts",
+			"expression": "resources.plan",
+			"function": "dressDisguise",
+			"kind": "callback",
+			"reason": "Characters owner lends its synchronous resource admission and clip lookup to the per-actor phase; the original loop made the same calls."
+		},
+		{
+			"file": "src/engine/runtime/characters/ground-drops.ts",
+			"expression": "resources.plan",
+			"function": "admitted",
+			"kind": "callback",
+			"reason": "Characters owner lends its synchronous resource admission and clip lookup to the per-actor phase; the original loop made the same calls."
+		},
+		{
+			"file": "src/engine/runtime/characters/worn-appearance.ts",
 			"expression": "resources.prioritize",
-			"function": "resolve",
+			"function": "appearanceFor",
 			"kind": "callback",
 			"reason": "The per-actor phase declares the local player's worn sources to the resource owner, synchronously, so its single load slot serves a fresh equip ahead of unrelated character assets."
 		},
 		{
-			"file": "src/engine/runtime/characters/actor-appearance.ts",
+			"file": "src/engine/runtime/characters/worn-appearance.ts",
 			"expression": "resources.gone",
-			"function": "resolve",
+			"function": "partsGone",
 			"kind": "callback",
 			"reason": "Port-only: a character seen for the first time waits unseen for its worn parts; the resource owner's gone query, read synchronously, ends the wait only for a part that can never arrive this page, so a transient failure keeps the wearer unseen (#4472)."
 		},
 		{
-			"file": "src/engine/runtime/characters/actor-appearance.ts",
+			"file": "src/engine/runtime/characters/ground-drops.ts",
 			"expression": "allocateActor",
-			"function": "resolve",
+			"function": "startClock",
 			"kind": "callback",
 			"reason": "Characters owner lends this synchronous helper (allocateActor) to the per-actor phase; the original loop called it directly."
 		},
 		{
-			"file": "src/engine/runtime/characters/actor-appearance.ts",
+			"file": "src/engine/runtime/characters/ground-drops.ts",
 			"expression": "resources.duration",
-			"function": "resolve",
+			"function": "startClock",
 			"kind": "callback",
 			"reason": "Characters owner lends its synchronous resource admission and clip lookup to the per-actor phase; the original loop made the same calls."
 		},
 		{
 			"file": "src/engine/runtime/characters/actor-appearance.ts",
 			"expression": "resourceFor",
-			"function": "resolve",
+			"function": "resolveCharacter",
 			"kind": "callback",
 			"reason": "Characters owner lends this synchronous helper (resourceFor) to the per-actor phase; the original loop called it directly."
 		},
@@ -5555,7 +5627,14 @@
 		{
 			"file": "src/engine/runtime/characters/actor-appearance.ts",
 			"expression": "resources.ready",
-			"function": "resolve",
+			"function": "resolveCharacter",
+			"kind": "callback",
+			"reason": "Characters owner lends its synchronous resource admission and clip lookup to the per-actor phase; the original loop made the same calls."
+		},
+		{
+			"file": "src/engine/runtime/characters/actor-appearance.ts",
+			"expression": "resources.ready",
+			"function": "particlesReady",
 			"kind": "callback",
 			"reason": "Characters owner lends its synchronous resource admission and clip lookup to the per-actor phase; the original loop made the same calls."
 		},
@@ -5567,16 +5646,30 @@
 			"reason": "Characters owner lends its synchronous resource admission and clip lookup to the per-actor phase; the original loop made the same calls."
 		},
 		{
-			"file": "src/engine/runtime/characters/actor-appearance.ts",
+			"file": "src/engine/runtime/characters/worn-appearance.ts",
+			"expression": "resources.ready",
+			"function": "wearParts",
+			"kind": "callback",
+			"reason": "Characters owner lends its synchronous resource admission and clip lookup to the per-actor phase; the original loop made the same calls."
+		},
+		{
+			"file": "src/engine/runtime/characters/worn-appearance.ts",
+			"expression": "resources.ready",
+			"function": "replayParts",
+			"kind": "callback",
+			"reason": "Characters owner lends its synchronous resource admission and clip lookup to the per-actor phase; the original loop made the same calls."
+		},
+		{
+			"file": "src/engine/runtime/characters/worn-appearance.ts",
 			"expression": "resources.plan",
-			"function": "fallback",
+			"function": "keepPrevious",
 			"kind": "callback",
 			"reason": "Characters owner lends its synchronous resource admission and clip lookup to the per-actor phase; the original loop made the same calls."
 		},
 		{
-			"file": "src/engine/runtime/characters/actor-appearance.ts",
+			"file": "src/engine/runtime/characters/worn-appearance.ts",
 			"expression": "referenceAppearances.get",
-			"function": "resolve",
+			"function": "dressBody",
 			"kind": "callback",
 			"reason": "Characters reference-appearance owner lends its synchronous lookup to the per-actor phase."
 		},
@@ -5588,9 +5681,9 @@
 			"reason": "Characters reference-appearance owner lends its synchronous lookup to the per-actor phase."
 		},
 		{
-			"file": "src/engine/runtime/characters/actor-appearance.ts",
+			"file": "src/engine/runtime/characters/worn-appearance.ts",
 			"expression": "activeSkin",
-			"function": "resolve",
+			"function": "dressBody",
 			"kind": "callback",
 			"reason": "Characters owner lends this synchronous helper (activeSkin) to the per-actor phase; the original loop called it directly."
 		},
@@ -5602,9 +5695,16 @@
 			"reason": "Characters owner lends this synchronous helper (activeSkin) to the per-actor phase; the original loop called it directly."
 		},
 		{
-			"file": "src/engine/runtime/characters/actor-appearance.ts",
+			"file": "src/engine/runtime/characters/worn-appearance.ts",
 			"expression": "renderer.setCharacterAssembly",
-			"function": "resolve",
+			"function": "dressDisguise",
+			"kind": "callback",
+			"reason": "The parent lends renderer assembly publication to the synchronous per-actor phase."
+		},
+		{
+			"file": "src/engine/runtime/characters/worn-appearance.ts",
+			"expression": "renderer.setCharacterAssembly",
+			"function": "wearParts",
 			"kind": "callback",
 			"reason": "The parent lends renderer assembly publication to the synchronous per-actor phase."
 		},
@@ -5616,9 +5716,9 @@
 			"reason": "The parent lends renderer assembly publication to the synchronous per-actor phase."
 		},
 		{
-			"file": "src/engine/runtime/characters/actor-appearance.ts",
+			"file": "src/engine/runtime/characters/worn-appearance.ts",
 			"expression": "renderer.enchantSparks",
-			"function": "resolve",
+			"function": "wornInputs",
 			"kind": "callback",
 			"reason": "Port-only, not native: the per-actor phase reads the renderer's Experimental enchant-sparks setting when it assembles an appearance."
 		},
@@ -5630,16 +5730,16 @@
 			"reason": "Port-only, not native: the per-actor phase reads the renderer's Experimental enchant-sparks setting when it assembles an appearance."
 		},
 		{
-			"file": "src/engine/runtime/characters/actor-appearance.ts",
+			"file": "src/engine/runtime/characters/worn-appearance.ts",
 			"expression": "wornEquipment",
-			"function": "resolve",
+			"function": "wornInputs",
 			"kind": "callback",
 			"reason": "Characters owner lends this synchronous helper (wornEquipment) to the per-actor phase; the original loop called it directly."
 		},
 		{
-			"file": "src/engine/runtime/characters/actor-appearance.ts",
+			"file": "src/engine/runtime/characters/worn-appearance.ts",
 			"expression": "effects.appearance",
-			"function": "resolve",
+			"function": "wornInputs",
 			"kind": "callback",
 			"reason": "Characters effect owner lends its synchronous appearance and host-motion reads to the per-actor phase."
 		},
@@ -5863,7 +5963,7 @@
 		{
 			"file": "src/engine/runtime/characters/actor-advance.ts",
 			"expression": "resources.duration",
-			"function": "callback:step:2",
+			"function": "motionDuration",
 			"kind": "callback",
 			"reason": "Characters owner lends its synchronous resource admission and clip lookup to the per-actor phase; the original loop made the same calls."
 		},
@@ -7716,7 +7816,7 @@
 			"reason": "The UI lends the frame resource size lookup to the later underbar menu frame."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/character-draws.ts",
+			"file": "src/engine/runtime/renderer/characters/mesh-draws.ts",
 			"expression": "probe?.characterCount",
 			"function": "placeRows",
 			"kind": "callback",

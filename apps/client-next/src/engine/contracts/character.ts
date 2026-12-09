@@ -262,7 +262,7 @@ export interface CharacterActor {
 	readonly shadowSize?: number;
 	readonly shadowAttachment?: boolean;
 	readonly modifierId?: number;
-	readonly modelAnimation?: import("@/engine/foundation/animation/model-animation").ModelAnimationFrame;
+	readonly modelAnimation?: import("@/engine/foundation/animation/model-animation").ModelAnimationState;
 	readonly animationLod?: { readonly fraction: number; readonly crowded: boolean; readonly optional?: boolean; };
 	/** A scenery emitter's holder (its placement) was in the last view
 	 * (world.ts scenery). false stops the emitter's clock: an object attached
@@ -352,7 +352,9 @@ export interface CharacterActor {
 	};
 	readonly clip: string;
 	readonly time: number;
-	// The line time follows when the actor plays one clip (no layers).
+	// The line time follows: the one layer's that plays clip, else the base
+	// clip's from its start. With no layers it also poses the clip; a
+	// layered actor is posed by its layers' lines.
 	readonly clock?: LayerClock;
 	readonly loop: boolean;
 	readonly scale: number;
@@ -377,6 +379,40 @@ export type ActorClock = Pick<CharacterActor, "time" | "clock" | "layers" | "mod
 	readonly base?: CharacterActor;
 };
 export type ActorClocks = ReadonlyMap<CharacterActor, ActorClock>;
+
+/*
+================
+CharacterSlots
+
+The presented actors as persistent slots (#6049 S3, character-slots.ts):
+a slot keeps its index while its gid lives, so the renderer ingests only
+the slots whose changed bits are set (dirty) and the indices that left
+(freed). The producer owns every object here; the renderer writes only
+slot.changed = 0 after it ingests the slot. slot.clock is this frame's
+entry (ping-pong, actor-clock.ts): read its fields, never keep it. A
+clean slot's record and clock are last frame's; its time is either last
+frame's (an actor off view, held) or, when lined, lineSampleTime(clock,
+seconds); a lined layer's time and weight are lineSampleTime and
+lineWeight of its line. order lists the slot indices in publication
+order (cap and draw order); it is the same array while that order holds.
+================
+*/
+export const SLOT_BORN = 1;
+export const SLOT_RECORD = 2;
+export const SLOT_CLOCK = 4;
+export interface CharacterSlot {
+	readonly gid: number;
+	readonly actor: CharacterActor;
+	readonly clock: ActorClock | undefined;
+	changed: number;
+}
+export interface CharacterSlots {
+	readonly seconds: number;
+	readonly slots: readonly (CharacterSlot | undefined)[];
+	readonly dirty: readonly number[];
+	readonly freed: readonly number[];
+	readonly order: readonly number[];
+}
 /*
 ================
 CharacterAttachment

@@ -52,6 +52,8 @@ export interface ActionSchedule {
 	cancelledAt?: number;
 	activation?: AnimationActivation;
 	outgoing?: ActionInstallation[];
+	// The current phase's line, anchored at its start (phaseClock).
+	phaseLine?: LayerClock;
 }
 /*
 ================
@@ -69,6 +71,9 @@ interface ActionInstallation {
 	rate: number;
 	exitRate?: number;
 	activation: AnimationActivation;
+	// The installation's line and the stop it was made for (installationClock).
+	line?: LayerClock;
+	lineStopped?: number;
 }
 /*
 ================
@@ -112,7 +117,8 @@ export function reconcileActionInstallations( clocks: Iterable<ActionSchedule> )
 				clock.wait = undefined;
 			} );
 		}
-		for ( const row of clock.outgoing ?? [] ) {
+		for ( let rowIndex = 0, rowList = clock.outgoing ?? []; rowIndex < rowList.length; rowIndex++ ) {
+			const row = rowList[rowIndex]!;
 			install( row.phase.clip, row.started, () => {
 				clock.outgoing = clock.outgoing?.filter( candidate => candidate !== row );
 			} );
@@ -147,19 +153,25 @@ function actionSampleTime( phase: ActionPhase, age: number, loop: boolean, rate 
 ================
 phaseClock
 
-The line the current phase's layer follows (LayerClock): actionSampleTime
-and its entry blend before their clamps.
+The line the current phase's layer follows (LayerClock), anchored at the
+phase's start: time and weight are linear in the frame clock for the
+whole phase, so one line object serves it from entry to exit, as an
+Unreal montage instance lives for its whole play (FAnimMontageInstance),
+and the layer's published time and weight are read from it
+(lineFollows: actionSampleTime and its weight sit on it within rounding).
 ================
 */
-function phaseClock( clock: ActionSchedule, phase: ActionPhase, now: number ): LayerClock {
-	const rate = clock.phaseRate ?? 1, age = now - clock.started;
-	return {
-		at: now,
-		time: (age * MS_PER_SECOND - ACTION_BLEND_MS) * rate / MS_PER_SECOND,
+function phaseClock( clock: ActionSchedule, phase: ActionPhase ): LayerClock {
+	const rate = clock.phaseRate ?? 1, end = (phase.definition.durationMs - 1) / MS_PER_SECOND;
+	const line = clock.phaseLine;
+	if ( line && line.at === clock.started && line.rate === rate && line.end === end ) return line;
+	return clock.phaseLine = {
+		at: clock.started,
+		time: -ACTION_BLEND_MS * rate / MS_PER_SECOND,
 		rate,
-		weight: age / ACTION_BLEND_SECONDS,
+		weight: 0,
 		weightRate: 1 / ACTION_BLEND_SECONDS,
-		end: (phase.definition.durationMs - 1) / MS_PER_SECOND
+		end
 	};
 }
 
@@ -167,26 +179,29 @@ function phaseClock( clock: ActionSchedule, phase: ActionPhase, now: number ): L
 ================
 installationClock
 
-The line an installed WAIT or outgoing action follows: its time as
-actionSampleTime reads it, its weight the piece of its blend now runs,
-the entry ramp until it stops and its exit after.
+The line an installed WAIT or outgoing action follows: anchored at its
+start with the entry ramp while it runs, and at its stop with the exit
+ramp after; each is made once, when the installation enters that piece.
 ================
 */
 function installationClock( row: ActionInstallation, now: number ): LayerClock {
-	const rate = row.rate, age = now - row.started, entry = row.loop ? row.rate : 1;
-	const time = (age * MS_PER_SECOND - (row.loop ? 0 : ACTION_BLEND_MS)) * rate / MS_PER_SECOND;
+	const stopped = now < row.stopped ? Infinity : row.stopped;
+	if ( row.line && row.lineStopped === stopped ) return row.line;
+	const rate = row.rate, entry = row.loop ? row.rate : 1;
+	const start = -(row.loop ? 0 : ACTION_BLEND_MS) * rate / MS_PER_SECOND;
 	const end = row.loop ? NO_CLOCK_END : (row.phase.definition.durationMs - 1) / MS_PER_SECOND;
-	if ( now < row.stopped ) {
+	row.lineStopped = stopped;
+	if ( stopped === Infinity ) {
 		const weightRate = entry / ACTION_BLEND_SECONDS;
-		return { at: now, time, rate, weight: age * weightRate, weightRate, end };
+		return row.line = { at: row.started, time: start, rate, weight: 0, weightRate, end };
 	}
 	const exit = row.exitRate ?? entry;
 	const entered = Math.min( 1, Math.max( 0, row.stopped - row.started ) * entry / ACTION_BLEND_SECONDS );
-	return {
-		at: now,
-		time,
+	return row.line = {
+		at: row.stopped,
+		time: start + rate * (row.stopped - row.started),
 		rate,
-		weight: entered * (1 - (now - row.stopped) * exit / ACTION_BLEND_SECONDS),
+		weight: entered,
 		weightRate: -entered * exit / ACTION_BLEND_SECONDS,
 		end
 	};
@@ -210,46 +225,62 @@ export function actionLayers( clock: ActionSchedule, now: number ): CharacterLay
 	if ( phase && clock.phase !== 1 && !clock.phaseSuperseded && clock.cancelledAt === undefined ) {
 		const age = Math.max( 0, now - clock.started ), weight = Math.min( 1, age / ACTION_BLEND_SECONDS );
 		if ( weight > 0 ) {
+			const line = phaseClock( clock, phase );
 			layers.push( {
 				clip: phase.clip,
-				time: actionSampleTime( phase, age, clock.phase === 1, clock.phaseRate ),
-				loop: clock.phase === 1,
-				rate: clock.phaseRate ?? 1,
+				time: actionSampleTime( phase, age, false, clock.phaseRate ),
+				loop: false,
+				rate: line.rate,
 				weight,
 				lane: "event",
 				activation: clock.activation ??= animationActivation( clock.started ),
-				clock: phaseClock( clock, phase, now )
+				clock: line
 			} );
 		}
 	}
-	for ( const row of [ ...(clock.wait ? [ clock.wait ] : []), ...(clock.outgoing ?? []) ] ) {
-		const weight = Math.min(
-			1,
-			Math.max( 0, Math.min( now, row.stopped ) - row.started ) * (row.loop ? row.rate : 1) /
-				ACTION_BLEND_SECONDS
-		) *
-			Math.min(
-				1,
-				Math.max(
-					0,
-					1 - (now * 1000 - row.stopped * 1000) * (row.exitRate ?? (row.loop ? row.rate : 1)) /
-							ACTION_BLEND_MS
-				)
-			);
-		if ( weight ) {
-			layers.push( {
-				clip: row.phase.clip,
-				time: actionSampleTime( row.phase, now - row.started, row.loop, row.rate ),
-				loop: row.loop,
-				rate: row.rate,
-				weight,
-				lane: row.loop ? "timed" : "event",
-				activation: row.activation,
-				clock: installationClock( row, now )
-			} );
-		}
-	}
+	if ( clock.wait ) pushInstallation( layers, clock.wait, now );
+	for ( let i = 0, rows = clock.outgoing ?? []; i < rows.length; i++ ) pushInstallation( layers, rows[i]!, now );
 	return layers;
+}
+
+/*
+================
+installationWeight
+
+An installation's weight: up its entry ramp until it stops, down its exit
+ramp after (as installationClock's lines give it).
+================
+*/
+function installationWeight( row: ActionInstallation, now: number ): number {
+	const entry = row.loop ? row.rate : 1, exit = row.exitRate ?? entry;
+	const entered = Math.min(
+		1,
+		Math.max( 0, Math.min( now, row.stopped ) - row.started ) * entry / ACTION_BLEND_SECONDS
+	);
+	return entered * Math.min( 1, Math.max( 0, 1 - (now * 1000 - row.stopped * 1000) * exit / ACTION_BLEND_MS ) );
+}
+
+/*
+================
+pushInstallation
+
+An installed WAIT or outgoing action's layer, while its weight is not zero.
+================
+*/
+function pushInstallation( layers: CharacterLayer[], row: ActionInstallation, now: number ) {
+	const weight = installationWeight( row, now );
+	if ( !weight ) return;
+	const line = installationClock( row, now );
+	layers.push( {
+		clip: row.phase.clip,
+		time: actionSampleTime( row.phase, now - row.started, row.loop, row.rate ),
+		loop: row.loop,
+		rate: row.rate,
+		weight,
+		lane: row.loop ? "timed" : "event",
+		activation: row.activation,
+		clock: line
+	} );
 }
 /*
 ================
@@ -336,13 +367,17 @@ export function advanceAction( clock: ActionSchedule, now: number, shotAt?: numb
 			);
 			const marks = phase.definition.trackEvents.filter( row => row.eventCode === 1 );
 			for (
-				const event of actionStageEvents(
-					phase.definition,
-					clock.previous,
-					Math.min( cursor, phase.definition.durationMs - 1 ),
-					false
-				)
+				let eventIndex = 0,
+					eventList = actionStageEvents(
+						phase.definition,
+						clock.previous,
+						Math.min( cursor, phase.definition.durationMs - 1 ),
+						false
+					);
+				eventIndex < eventList.length;
+				eventIndex++
 			) {
+				const event = eventList[eventIndex]!;
 				events.push( {
 					phase: name,
 					event,

@@ -31,7 +31,8 @@ import { CHARACTER_ACTORS } from "@/engine/foundation/animation/character-budget
 import { radians, previewYaw } from "@/engine/foundation/math/angles";
 import { dockSlot } from "@/engine/foundation/rendering/dock-slots";
 import { creationLoadout, creationRange } from "@/engine/foundation/ui/character-create";
-import type { Resource, PresentationOutput } from "./internal/presentation-contract";
+import type { Resource } from "./internal/catalogue-rows";
+import type { PresentationOutput } from "./internal/presentation-contract";
 
 /*
 ================

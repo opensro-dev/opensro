@@ -53,7 +53,8 @@ export function createDeferredParticles() {
 			tickRemainder -= ticks * 50;
 			if ( !actors.length && !rows.size ) return;
 			const keep = new Set<number>();
-			for ( const actor of actors ) {
+			for ( let actorIndex = 0, actorList = actors; actorIndex < actorList.length; actorIndex++ ) {
+				const actor = actorList[actorIndex]!;
 				if ( !actor.deferredParticle ) continue;
 				keep.add( actor.gid );
 				let row = rows.get( actor.gid );
@@ -130,7 +131,8 @@ export function createDeferredParticles() {
 		},
 		complete() {
 			const enabled = new Set( eligible );
-			for ( const id of queued ) {
+			for ( let idIndex = 0, idList = queued; idIndex < idList.length; idIndex++ ) {
+				const id = idList[idIndex]!;
 				const row = rows.get( id )!,
 					allowed = enabled.has( id ),
 					visible = allowed ? row.visible : false;

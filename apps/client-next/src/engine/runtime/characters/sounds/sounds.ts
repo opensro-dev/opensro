@@ -15,7 +15,7 @@ stalled frame never replays a burst of old sounds.
 import type { SoundEvent } from "@/engine/contracts/audio";
 import { characterSoundKeys, type CharacterSoundContext } from "@/engine/foundation/animation/sound-selectors";
 import type { AnimationActivation } from "@/engine/foundation/animation/animation-activation";
-import type { SoundRule } from "../internal/presentation-contract";
+import type { SoundRule } from "../internal/catalogue-rows";
 
 // 8FB490 reads the skip count as an int16.
 const MAX_SKIP = 0x7fff;

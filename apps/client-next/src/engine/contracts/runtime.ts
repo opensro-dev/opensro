@@ -321,6 +321,22 @@ Renderer
 The runtime grants scene and resource commands without exposing device ownership.
 ================
 */
+/*
+================
+PresentationView
+
+The last main frame's character views: the region origin of its
+coordinates, its prepared frusta (the camera's, and the water mirror's
+when one reflects), and each drawn body's culling radius by gid,
+undefined for a gid that frame did not hold.
+================
+*/
+export interface PresentationView {
+	readonly origin: number;
+	readonly frusta: readonly Float64Array[];
+	radius( gid: number ): number | undefined;
+}
+
 export interface Renderer extends Disposable {
 	setFrameWork?( work: FrameWork ): void;
 	scenery(): import("./scenery").SceneryPresentation | null;
@@ -358,6 +374,9 @@ export interface Renderer extends Disposable {
 	setSunDropMarkers( value: readonly import("./sun-drop-marker").SunDropMarker[] ): void;
 	pickGround( x: number, y: number ): import("./navigation").GroundPickQuery | null;
 	presentationCamera(): import("@/engine/foundation/animation/entity-lod").LodPoint | null;
+	// The last main frame's character culling, which the presentation's
+	// off-view sleep reads (runtime/characters/presentation-view.ts).
+	presentationView(): PresentationView | null;
 	audioListener(): import("./audio").SoundListener | null;
 	pickDestination( x: number, y: number ): Pick<import("./gameplay").Pose, "regionId" | "x" | "y" | "z"> | null;
 	pickFrontendCharacter( x: number, y: number, ids: readonly number[] ): number | null;
@@ -418,6 +437,14 @@ export interface Renderer extends Disposable {
 		actors: readonly import("./character").CharacterActor[],
 		portraits?: readonly import("./character").CharacterActor[],
 		clocks?: import("./character").ActorClocks
+	): void;
+	/** The presented actors as persistent slots (contracts/character.ts
+	 * CharacterSlots): present, the session publishes through it instead of
+	 * setCharacterActors; absent (foreign renderers, test stubs), through
+	 * setCharacterActors as before. */
+	setCharacterSlots?(
+		slots: import("./character").CharacterSlots,
+		portraits?: readonly import("./character").CharacterActor[]
 	): void;
 	/** The actor snapshots the last setCharacterActors retained (read-only). */
 	characterActors(): readonly import("./character").CharacterActor[];
@@ -584,6 +611,14 @@ export interface RuntimeControl extends Disposable {
 	characterStats(): CharacterStatistics;
 	/** The world's counters, the weather's among them. */
 	worldStats(): import("./scene").WorldRenderStats;
+	/**
+	 * Whether world entry is complete: the loading screen's own test (scene
+	 * drawn, local player, navigation, audio and the character and UI
+	 * baselines ready; runtime-world-entry.ts), as the UI receives it. A
+	 * bench measures the world from here, not from the session's world phase,
+	 * which starts while the entry still loads.
+	 */
+	worldEntered(): boolean;
 	// The native graphic options' draw switches (GRAPHIC_OPTION_*), for a bench
 	// that weighs what each category costs the GPU.
 	setRenderMode( mode: number, enabled: boolean ): void;

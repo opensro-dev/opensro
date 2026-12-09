@@ -123,3 +123,15 @@ test("a cursor landing exactly on the duration continues without repeating a cyc
 	assert.deepEqual( owner.step( [ layer( a, 0 ) ], 4, d )[0].ranges, [ [ 0, 4 ] ] );
 	assert.deepEqual( owner.step( [ layer( a, 0 ) ], 4, d )[0].ranges, [ [ 4, 8 ] ] );
 });
+test("the ranges a step published stand through the next step", () => {
+	// Last frame's clock table is still read during the next step
+	// (keepShown, carryClock, socket query rows), and it holds these ranges
+	// by reference: the next step must not rewrite them (#6049).
+	const owner = createAnimationDispatch(), activation = animationActivation( 0 );
+	const first = owner.step( [ layer( activation, 0 ) ], 100, () => 1000 )[0].ranges;
+	const published = first.map( range => [ ...range ] );
+	const second = owner.step( [ layer( activation, 0 ) ], 50, () => 1000 )[0].ranges;
+	assert.deepEqual( first, published, "the previous step's ranges are untouched" );
+	assert.deepEqual( second, [ [ 100, 150 ] ] );
+	assert.notEqual( second, first );
+});

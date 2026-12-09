@@ -12,13 +12,10 @@ apps/client-next/src/engine/foundation/animation/ground-visual.ts
 apps/client-next/src/engine/foundation/animation/hawk.ts
 apps/client-next/src/engine/foundation/animation/impact-source.ts
 apps/client-next/src/engine/foundation/animation/item-effect-clock.ts
-apps/client-next/src/engine/foundation/animation/model-animation.ts
-apps/client-next/src/engine/foundation/animation/one-shot-layers.ts
 apps/client-next/src/engine/foundation/animation/orb-mover.ts
 apps/client-next/src/engine/foundation/animation/palette-bindings.ts
 apps/client-next/src/engine/foundation/animation/particle-emission.ts
 apps/client-next/src/engine/foundation/animation/particle-rotation.ts
-apps/client-next/src/engine/foundation/animation/posture.ts
 apps/client-next/src/engine/foundation/animation/presentation-ids.ts
 apps/client-next/src/engine/foundation/animation/preview-idle.ts
 apps/client-next/src/engine/foundation/animation/projectile-curve.ts

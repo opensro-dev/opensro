@@ -335,9 +335,7 @@ test("production animation material queue retains clocks through blends, applies
 		animationLod: { fraction: lod, crowded: false },
 		modelAnimation: {
 			selected: state === null ? null : { set: "default", state },
-			revision: revision++,
-			restarted: [],
-			dispatch: []
+			revision: revision++
 		}
 	});
 	const gpu = geometryFake( {

@@ -39,12 +39,20 @@ import { hypot3 } from "@/engine/foundation/math/hypot";
 import { audioSpace } from "@/engine/foundation/audio/space";
 const MAX_DECODES = 2, SOUND_INPUT_BYTES = 4 << 20, SOUND_RESIDENT_BYTES = 32 << 20;
 const RESIDENCY_RETRY_SECONDS = 2;
+// The listener's values in Web Audio space: position, forward, up.
+const LISTENER_VALUES = 9, LISTENER_FORWARD = 3, LISTENER_UP = 6, VECTOR = 3;
+// What each context's listener last received (placeListener). Every
+// AudioParam write crosses to the audio thread (0.29 ms a frame for nine
+// writes, teamfight replay 2026-12-09), so a value is written only when it
+// changes. A new context brings a new listener, which starts unplaced.
+const placedListeners = new WeakMap<AudioListener, Float64Array>();
 /*
 ================
 placeListener
 
 Moves and turns the context's listener, given in world space (audioSpace
-mirrors it into Web Audio's). Firefox's AudioListener has no
+mirrors it into Web Audio's), writing only the values that changed since
+its last placement (placedListeners). Firefox's AudioListener has no
 position/forward/up AudioParams, only the older setPosition and
 setOrientation methods; reading positionX.value there failed the whole
 runtime at load.
@@ -55,28 +63,86 @@ function placeListener(
 	world: readonly [number, number, number],
 	worldOrientation?: Pick<import("@/engine/contracts/audio").SoundListener, "forward" | "up">
 ) {
+	let placed = placedListeners.get( target );
+	if ( !placed ) {
+		placed = new Float64Array( LISTENER_VALUES ).fill( NaN );
+		placedListeners.set( target, placed );
+	}
 	const position = audioSpace( world );
 	const orientation = worldOrientation &&
 		{ forward: audioSpace( worldOrientation.forward ), up: audioSpace( worldOrientation.up ) };
-	if ( target.positionX ) {
-		target.positionX.value = position[0];
-		target.positionY.value = position[1];
-		target.positionZ.value = position[2];
-		if ( orientation ) {
-			target.forwardX.value = orientation.forward[0];
-			target.forwardY.value = orientation.forward[1];
-			target.forwardZ.value = orientation.forward[2];
-			target.upX.value = orientation.up[0];
-			target.upY.value = orientation.up[1];
-			target.upZ.value = orientation.up[2];
-		}
+	if ( !target.positionX ) {
+		placeLegacyListener( target, placed, position, orientation );
 		return;
 	}
-	target.setPosition( position[0], position[1], position[2] );
-	if ( orientation ) {
-		target.setOrientation( ...orientation.forward, ...orientation.up );
+	writeListener( target.positionX, placed, 0, position[0] );
+	writeListener( target.positionY, placed, 1, position[1] );
+	writeListener( target.positionZ, placed, 2, position[2] );
+	if ( !orientation ) return;
+	writeListener( target.forwardX, placed, LISTENER_FORWARD, orientation.forward[0] );
+	writeListener( target.forwardY, placed, LISTENER_FORWARD + 1, orientation.forward[1] );
+	writeListener( target.forwardZ, placed, LISTENER_FORWARD + 2, orientation.forward[2] );
+	writeListener( target.upX, placed, LISTENER_UP, orientation.up[0] );
+	writeListener( target.upY, placed, LISTENER_UP + 1, orientation.up[1] );
+	writeListener( target.upZ, placed, LISTENER_UP + 2, orientation.up[2] );
+}
+
+/*
+================
+writeListener
+
+One listener AudioParam, written when its value changed.
+================
+*/
+function writeListener( param: AudioParam, placed: Float64Array, index: number, value: number ) {
+	if ( placed[index] === value ) return;
+	placed[index] = value;
+	param.value = value;
+}
+
+/*
+================
+placeLegacyListener
+
+The setPosition/setOrientation listener (Firefox): each call when any of
+its values changed.
+================
+*/
+function placeLegacyListener(
+	target: AudioListener,
+	placed: Float64Array,
+	position: readonly number[],
+	orientation: { forward: readonly number[]; up: readonly number[]; } | undefined
+) {
+	if ( changedValues( placed, 0, position ) ) target.setPosition( position[0]!, position[1]!, position[2]! );
+	if ( !orientation ) return;
+	const forward = changedValues( placed, LISTENER_FORWARD, orientation.forward );
+	const up = changedValues( placed, LISTENER_UP, orientation.up );
+	if ( forward || up ) {
+		target.setOrientation(
+			...(orientation.forward as [number, number, number]),
+			...(orientation.up as [number, number, number])
+		);
 	}
 }
+
+/*
+================
+changedValues
+
+Whether three values differ from placed at offset; placed takes them.
+================
+*/
+function changedValues( placed: Float64Array, offset: number, values: readonly number[] ): boolean {
+	let changed = false;
+	for ( let i = 0; i < VECTOR; i++ ) {
+		if ( placed[offset + i] === values[i] ) continue;
+		placed[offset + i] = values[i]!;
+		changed = true;
+	}
+	return changed;
+}
+
 /*
 ================
 createAudio

@@ -19,6 +19,7 @@ const { actionCursor, animationWarp, actionMotionWeight, actionStageEvents } = a
 );
 const { animationMetadata } = await import( "../../src/engine/foundation/animation/animation-metadata.ts" );
 const { createPresentationRandom } = await import( "../../src/engine/runtime/random/random.ts" );
+const { clocked } = await import( "../../src/engine/foundation/animation/actor-clock.ts" );
 const definition = animationMetadata( {
 	attack: {
 		durationMs: 1000,
@@ -207,6 +208,9 @@ test("live presenter holds the authored WAIT clip and consumes the authoritative
 	const p = createCharacterPresentation( {
 		assets,
 		renderer: {
+			// No view: every character stays awake (presentation-view.ts).
+			presentationView: () => null,
+			presentationCamera: () => null,
 			setCharacterModel() {},
 			setCharacterAssembly() {},
 			retainCharacterModels() {},
@@ -329,11 +333,17 @@ test("live presenter uses admitted BAN callbacks for multi-hit effects and reset
 	const presenter = createCharacterPresentation( {
 		assets,
 		renderer: {
+			// No view: every character stays awake (presentation-view.ts).
+			presentationView: () => null,
+			presentationCamera: () => null,
 			setCharacterModel() {},
 			setCharacterAssembly() {},
 			retainCharacterModels() {},
-			setCharacterActors( value ) {
-				actors = value;
+			// The renderer reads a republished actor through its clock
+			// entry (actor-snapshots), as this fake does: a fighter's kept
+			// record carries its new layers there, not on the object.
+			setCharacterActors( value, portraits, clocks ) {
+				actors = value.map( actor => clocked( actor, clocks ) );
 			}
 		},
 		origin: "http://localhost",

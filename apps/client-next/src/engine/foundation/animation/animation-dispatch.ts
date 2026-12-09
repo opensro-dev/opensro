@@ -13,7 +13,8 @@ departs from a native quirk, the departure is marked at the rule.
 
 ===========================================================================
 */
-import type { CharacterLayer } from "@/engine/contracts/character";
+import type { CharacterLayer, LayerClock } from "@/engine/contracts/character";
+import { anchoredLine, lineFollows } from "./actor-clock";
 import type { AnimationActivation } from "./animation-activation";
 
 // Native dispatches the event list before the timed list.
@@ -35,6 +36,84 @@ export interface AnimationDispatch {
 	/** Monotonic distance travelled through dispatch ranges, for audio expiry. */
 	readonly elapsedMs: number;
 }
+
+/*
+================
+CursorRow
+
+One installation's key cursor, and the dispatch row its step rewrites in
+place. Its ranges escape: model animation packs them into the published
+clock, and last frame's clock table is still read during the next step
+(presentation-view keepShown, actor-appearance carryClock, socket query
+rows, a fading copy's capture). So a cursor owns two range lists with
+their pairs (spans, grown on demand) and writes them in turn: a step
+never rewrites the ranges its previous step published.
+================
+*/
+interface CursorRow {
+	previous: number;
+	source: number;
+	elapsed: number;
+	cursor: number;
+	carry: number;
+	ranges: [[number, number][], [number, number][]];
+	spans: [[number, number][], [number, number][]];
+	turn: number;
+	// The line the published cursor follows, and the producer's line it was
+	// made from (cursorLayer).
+	line?: LayerClock;
+	lineSource?: LayerClock;
+	dispatch: {
+		activation: AnimationActivation;
+		layer: CharacterLayer;
+		durationMs: number;
+		ranges: readonly (readonly [number, number])[];
+		elapsedMs: number;
+	};
+}
+/*
+================
+span
+
+The index-th pair of a cursor's spans, set to [from, end]: a pair is made
+once per index, then rewritten.
+================
+*/
+function span( spans: [number, number][], index: number, from: number, end: number ): [number, number] {
+	const pair = spans[index] ??= [ 0, 0 ];
+	pair[0] = from;
+	pair[1] = end;
+	return pair;
+}
+
+/*
+================
+cursorLayer
+
+A shared (group-clocked) installation's published layer: posed at its
+integer cursor (ADD670), the one position the installation has, as an
+Unreal montage instance has one Position. Its line predicts that cursor
+for the GPU between frames, as Unreal's update-rate optimization
+interpolates between ticks: the producer's line while the cursor follows
+it, else that line moved through the cursor (at a loop wrap, or the
+first frame's advance), kept while the cursor follows it.
+================
+*/
+function cursorLayer(
+	row: CursorRow,
+	layer: CharacterLayer,
+	time: number,
+	seconds: number | undefined
+): CharacterLayer {
+	const source = layer.clock;
+	if ( seconds === undefined || !source ) return { ...layer, time };
+	const kept = row.lineSource === source ? row.line : undefined;
+	if ( kept && lineFollows( kept, time, layer.weight, seconds ) ) return { ...layer, time, clock: kept };
+	row.lineSource = source;
+	row.line = lineFollows( source, time, layer.weight, seconds ) ? source : anchoredLine( source, time, seconds );
+	return { ...layer, time, clock: row.line };
+}
+
 /*
 ================
 createAnimationDispatch
@@ -48,23 +127,25 @@ export function createAnimationDispatch() {
 	// Per-step scratch, never returned: each layer's duration, and the
 	// installations the step saw. Every actor steps every frame.
 	const durations: number[] = [], keep = new Set<AnimationActivation>();
-	const cursors = new Map<
-		AnimationActivation,
-		{ previous: number; source: number; elapsed: number; cursor: number; carry: number; }
-	>();
+	const cursors = new Map<AnimationActivation, CursorRow>();
+	// The step's answer, refilled by every step: valid until the next.
+	const out: AnimationDispatch[] = [];
 	return {
 		/*
 ================
 step
 
 Advance every installation by deltaMs and return the ranges this frame
-dispatches: event lane first, then the timed lane, as natively.
+dispatches: event lane first, then the timed lane, as natively. With
+seconds (the frame clock), a shared cursor's published layer carries the
+line its cursor follows (cursorLayer).
 ================
 		*/
 		step(
 			layers: readonly CharacterLayer[],
 			deltaMs: number,
-			duration: ( clip: string ) => number
+			duration: ( clip: string ) => number,
+			seconds?: number
 		): readonly AnimationDispatch[] {
 			if ( !Number.isInteger( deltaMs ) || deltaMs < 0 ) throw Error( "Invalid animation dispatch delta" );
 			let weights = 0, length = 0, advance = 0;
@@ -86,9 +167,10 @@ dispatches: event lane first, then the timed lane, as natively.
 			}
 			const groupDuration = weights > 0 ? Math.trunc( length / weights ) : 0;
 			groupCursor = groupDuration ? ((groupCursor + Math.trunc( advance / weights )) >>> 0) % groupDuration : 0;
-			const out: AnimationDispatch[] = [];
+			out.length = 0;
 			keep.clear();
-			for ( const lane of LANES ) {
+			for ( let laneIndex = 0, laneList = LANES; laneIndex < laneList.length; laneIndex++ ) {
+				const lane = laneList[laneIndex]!;
 				for ( let i = 0; i < layers.length; i++ ) {
 					const layer = layers[i]!;
 					if ( layer.lane !== lane ) continue;
@@ -97,7 +179,17 @@ dispatches: event lane first, then the timed lane, as natively.
 					keep.add( activation );
 					let row = cursors.get( activation );
 					if ( !row ) {
-						row = { previous: 0, source: 0, elapsed: 0, cursor: 0, carry: 0 };
+						row = {
+							previous: 0,
+							source: 0,
+							elapsed: 0,
+							cursor: 0,
+							carry: 0,
+							ranges: [ [], [] ],
+							spans: [ [], [] ],
+							turn: 0,
+							dispatch: { activation, layer, durationMs: 0, ranges: [], elapsedMs: 0 }
+						};
 						cursors.set( activation, row );
 					}
 					if ( !ms ) continue;
@@ -126,7 +218,9 @@ dispatches: event lane first, then the timed lane, as natively.
 						row.cursor = (row.cursor + step) >>> 0;
 						current = row.cursor;
 					} else current = Math.max( 0, Math.trunc( layer.time * 1000 ) );
-					const ranges: [number, number][] = [];
+					row.turn ^= 1;
+					const ranges = row.ranges[row.turn]!, spans = row.spans[row.turn]!;
+					ranges.length = 0;
 					if ( layer.loop ) {
 						// AE0503 branches on the installation cursor versus the retained cursor.
 						// Accumulation only moves it backwards on a genuine modulo wrap.
@@ -136,7 +230,7 @@ dispatches: event lane first, then the timed lane, as natively.
 							from = row.previous;
 						while ( remaining > 0 ) {
 							const end = Math.min( ms, from + remaining );
-							if ( end > from ) ranges.push( [ from, end ] );
+							if ( end > from ) ranges.push( span( spans, ranges.length, from, end ) );
 							remaining -= end - from;
 							from = 0;
 						}
@@ -144,17 +238,16 @@ dispatches: event lane first, then the timed lane, as natively.
 						row.source = current;
 					} else {
 						const end = Math.min( ms, current );
-						if ( end > row.previous ) ranges.push( [ row.previous, end ] );
+						if ( end > row.previous ) ranges.push( span( spans, ranges.length, row.previous, end ) );
 						row.previous = end;
 					}
-					for ( const [from, to] of ranges ) row.elapsed += to - from;
-					out.push( {
-						activation,
-						layer: shared ? { ...layer, time: (current % ms) / 1000 } : layer,
-						durationMs: ms,
-						ranges,
-						elapsedMs: row.elapsed
-					} );
+					for ( let i = 0; i < ranges.length; i++ ) row.elapsed += ranges[i]![1] - ranges[i]![0];
+					const dispatch = row.dispatch;
+					dispatch.layer = shared ? cursorLayer( row, layer, (current % ms) / 1000, seconds ) : layer;
+					dispatch.durationMs = ms;
+					dispatch.ranges = ranges;
+					dispatch.elapsedMs = row.elapsed;
+					out.push( dispatch );
 				}
 			}
 			for ( const key of cursors.keys() ) if ( !keep.has( key ) ) cursors.delete( key );

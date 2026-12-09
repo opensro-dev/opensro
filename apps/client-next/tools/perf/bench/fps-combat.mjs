@@ -14,7 +14,7 @@ recorded, for rejected windows too.
 ===========================================================================
 */
 import { mkdir, writeFile } from "node:fs/promises";
-import { loadCombat, strike, localAlive } from "./scenarios.mjs";
+import { loadCombat, localAlive, mobKill } from "./scenarios.mjs";
 import { cleanupCombat } from "../core/combat-cleanup.mjs";
 import { recordResidue, serverMonsters } from "../core/combat-residue.mjs";
 
@@ -138,6 +138,33 @@ async function writeArtifact( dir, name, value ) {
 
 /*
 ================
+observedMonsters
+
+The server's monster rows, completed by the client for a truncated list:
+the local observatory lists at most its cap (50,000 rows on the shared
+field), so a monster /MOBKILL removed is simply absent and reads as
+unknown. A scene monster absent from a truncated list and gone from the
+client's own entities, which hold everything around the character, was
+removed: it counts as dead.
+================
+*/
+async function observedMonsters( page, scene, timeoutMs ) {
+	const population = await serverMonsters( timeoutMs );
+	if ( !population.truncated ) return population;
+	const missing = scene.gids.filter( gid => !population.monsters.has( gid ) );
+	const present = await page.evaluate( gids => {
+		const ids = new Set( gids );
+		return globalThis.__benchRuntime.entities().filter( e => ids.has( e.gid ) ).map( e => e.gid );
+	}, missing );
+	const seen = new Set( present );
+	for ( const gid of missing ) {
+		if ( !seen.has( gid ) ) population.monsters.set( gid, { gid, hp: 0 } );
+	}
+	return population;
+}
+
+/*
+================
 cleanScene
 
 Kills the scene's monsters; a run that leaves any, or cannot tell, fails.
@@ -148,8 +175,9 @@ async function cleanScene( bench ) {
 	try {
 		scene.cleanup = await cleanupCombat( {
 			scene,
-			read: serverMonsters,
-			attack: ( gids, turn ) => strike( page, gids, turn ),
+			read: timeoutMs => observedMonsters( page, scene, timeoutMs ),
+			// Cleanup only kills: no imbue recast (imbuedAt in the future).
+			attack: gids => mobKill( page, gids ),
 			isAlive: () => localAlive( page ),
 			pause: ms => page.waitForTimeout( ms )
 		} );

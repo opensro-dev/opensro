@@ -16,7 +16,9 @@ import type { AnimationMetadata } from "@/engine/foundation/animation/animation-
 import { MOVEMENT_MODE_SEATED, type EntityState } from "@/engine/contracts/world";
 import type { Pose } from "@/engine/contracts/gameplay";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
-import type { DeathModel, Resource, PresentationIdleState, PresentationOutput } from "./internal/presentation-contract";
+import type { DeathModel, Resource } from "./internal/catalogue-rows";
+import type { PresentationIdleState } from "./internal/character-state";
+import type { PresentationOutput } from "./internal/presentation-contract";
 import { recordDegradation } from "@/engine/foundation/session/degradation-record";
 import { STALL_TITLE_MODE } from "@/engine/foundation/gameplay/interaction-approach";
 
@@ -140,7 +142,8 @@ export function createPresentationState() {
 				uncensored
 			} = frame;
 			const { catalog, recoveryByCodename, animationStates, deathModels } = published;
-			for ( const entity of entities ) {
+			for ( let entityIndex = 0, entityList = entities; entityIndex < entityList.length; entityIndex++ ) {
+				const entity = entityList[entityIndex]!;
 				if ( entity.groundItem ) continue;
 				const resource = catalog.get( appearanceRef( entity ) );
 				if ( !resource ) continue;

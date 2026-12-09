@@ -21,7 +21,7 @@ import { cosMaterialSlot, monsterMaterialSlot } from "@/engine/foundation/render
 import type { ModelParticle } from "@/engine/foundation/animation/model-particles";
 import type { EntityState, TransformSkin } from "@/engine/contracts/world";
 import type { GameplayState } from "@/engine/contracts/gameplay";
-import type { DeathModel, Resource } from "./internal/presentation-contract";
+import type { DeathModel, Resource } from "./internal/catalogue-rows";
 import {
 	type CrowdArmorParts,
 	DEFAULT_WEAPON_TYPE,

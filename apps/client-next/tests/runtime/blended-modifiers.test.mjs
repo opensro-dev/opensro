@@ -63,14 +63,14 @@ test("zero-weight installations select queues, outgoing keys survive, and missin
 	assert.deepEqual( step( [ layer( a ) ], 50 ).selected, selector );
 	const blend = step( [ layer( a ), layer( b, "run", 0, "timed", 0 ) ], 100 );
 	assert.deepEqual( blend.selected, { set: "default", state: 2 } );
-	assert.equal( blend.dispatch.length, 2 );
-	assert.deepEqual( blend.dispatch[0].ranges, [ [ 50, 150 ] ] );
+	assert.equal( selection.notifies.dispatch.length, 2 );
+	assert.deepEqual( selection.notifies.dispatch[0].ranges, [ [ 50, 150 ] ] );
 	const end = step( [ layer( a ) ], 0 );
 	assert.equal( end.selected, null, "removing primary returns to ambient, not the outgoing set" );
 	const repeat = step( [ layer( animationActivation( .2 ) ) ], 0 );
 	assert.deepEqual( repeat.selected, selector );
-	const same = step( [ layer( animationActivation( .3 ) ) ], 0 );
-	assert.deepEqual( same.restarted, [ selector ] );
+	step( [ layer( animationActivation( .3 ) ) ], 0 );
+	assert.deepEqual( selection.notifies.restarted, [ selector ] );
 	selection.reset();
 	assert.equal( step( [], 0 ).selected, null );
 });
@@ -90,8 +90,7 @@ test("particle wrappers reject endpoint/LOD/daylight keys, retain inactive insta
 	const frame = ( from, to, selected = selector, restarted = [] ) => ({
 		selected,
 		revision: 0,
-		restarted,
-		dispatch: [ { selector, ranges: [ [ from, to ] ] } ]
+		notifies: { restarted, dispatch: [ { selector, ranges: [ [ from, to ] ] } ] }
 	});
 	const matrix = () => ({
 		regionId: 257,
@@ -100,7 +99,11 @@ test("particle wrappers reject endpoint/LOD/daylight keys, retain inactive insta
 	let age = 0;
 	const step = ( time, modelAnimation, lod = 0, night = true ) =>
 		owner.step(
-			[ { actor: { ...body, modelAnimation, animationLod: { fraction: lod, crowded: false } }, sets } ],
+			[ {
+				actor: { ...body, modelAnimation, animationLod: { fraction: lod, crowded: false } },
+				sets,
+				notifies: modelAnimation.notifies
+			} ],
 			time,
 			() => true,
 			20,
@@ -134,7 +137,11 @@ test("particle wrappers reject endpoint/LOD/daylight keys, retain inactive insta
 		entries: [ { ...raw.entries[0], flags50: [ 0, 1, 0 ] } ]
 	} ] );
 	const actors = owner.step(
-		[ { actor: { ...body, modelAnimation: frame( 100, 101 ) }, sets: nightSets } ],
+		[ {
+			actor: { ...body, modelAnimation: frame( 100, 101 ) },
+			sets: nightSets,
+			notifies: frame( 100, 101 ).notifies
+		} ],
 		3,
 		() => true,
 		20,
@@ -146,10 +153,11 @@ test("particle wrappers reject endpoint/LOD/daylight keys, retain inactive insta
 	assert.equal( actors.length, 0 );
 });
 
-test("a republished holder dispatches its particle keys from its clock entry", () => {
+test("a republished holder fires the events its instance handed over, its state from the clock entry", () => {
 	let serial = -1;
 	const owner = createAnimationEmission( () => serial-- ), sets = modelAnimationParticles( [ raw ] );
-	// The kept actor carries no animation frame of its own: only the entry does.
+	// The kept actor carries no animation state of its own: the entry does,
+	// and the events come with the holder (AnimationHolder), never the clock.
 	const body = Object.freeze( {
 		gid: 1,
 		modifierId: 9,
@@ -163,13 +171,12 @@ test("a republished holder dispatches its particle keys from its clock entry", (
 	const frame = ( from, to ) => ({
 		selected: selector,
 		revision: 0,
-		restarted: [],
-		dispatch: [ { selector, ranges: [ [ from, to ] ] } ]
+		notifies: { restarted: [], dispatch: [ { selector, ranges: [ [ from, to ] ] } ] }
 	});
 	const matrix = () => ({ regionId: 257, matrix: Float32Array.of( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 ) });
 	const step = ( time, modelAnimation ) =>
 		owner.step(
-			[ { actor: body, sets } ],
+			[ { actor: body, sets, notifies: modelAnimation.notifies } ],
 			time,
 			() => true,
 			20,

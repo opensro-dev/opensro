@@ -1335,6 +1335,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		characterActors: () => renderer.characterActors(),
 		characterStats: () => renderer.characterStats( true ),
 		worldStats: () => renderer.worldStats(),
+		worldEntered: () => entry.sent() || entry.ready(),
 		// The native graphic options' draw switches (graphic-options.ts), for
 		// a bench that weighs what each category costs the GPU (--hide).
 		setRenderMode: ( mode: number, enabled: boolean ) => renderer.setWorldRenderMode( mode, enabled ),

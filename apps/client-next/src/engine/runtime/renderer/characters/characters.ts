@@ -17,7 +17,10 @@ state and runs a prepared frame in a visible order:
 	batch-plan         admission under the render budget
 	character-batches  batch storage and its lifetime
 	character-rows     rows, instance matrices and palettes
-	character-draws    one draw per primitive, and submission order
+	character-draws    each planned batch's draws: its key, rows and primitives
+	mesh-draws         mesh and cloth primitives' draws
+	particle-draws     particle primitives' draws
+	group-order        the batches' submission order
 
 prepare: publish the frame's actors, retire what residency no longer
 keeps, step material clocks, build the hierarchy, test held emitters,
@@ -26,7 +29,13 @@ poses, then build each planned batch in submission order.
 
 ===========================================================================
 */
-import type { ActorClocks, CharacterActor, CharacterAttachment, CharacterModel } from "@/engine/contracts/character";
+import type {
+	ActorClocks,
+	CharacterActor,
+	CharacterAttachment,
+	CharacterModel,
+	CharacterSlots
+} from "@/engine/contracts/character";
 import type { Degradation } from "@/engine/contracts/network";
 import type { LabelPoints } from "@/engine/foundation/ui/world-labels";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
@@ -489,7 +498,10 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		*/
 		animation( id: string, name: string, source: NativeClip ): number {
 			const { bytes, rebuilt } = models.animation( id, name, source );
-			for ( const key of rebuilt ) poses.forgetModel( key );
+			for ( let keyIndex = 0, keyList = rebuilt; keyIndex < keyList.length; keyIndex++ ) {
+				const key = keyList[keyIndex]!;
+				poses.forgetModel( key );
+			}
 			return bytes;
 		},
 		/*
@@ -535,6 +547,15 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		currentActors: (): readonly CharacterActor[] => publication.actors(),
 		/*
 		================
+		presentationView
+
+		The last main frame's views and culling radii, for the
+		presentation's off-view sleep (presentation-view.ts).
+		================
+		*/
+		presentationView: culling.presentationView,
+		/*
+		================
 		takeDegradations
 
 		The snapshot owners' held-clock reports since the last take
@@ -558,6 +579,25 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 			clocks?: ActorClocks
 		) {
 			const changed = publication.publish( value, portraitActors, clocks );
+			models.published();
+			rows.published();
+			frameActors.published();
+			if ( changed ) models.markDirty();
+		},
+		/*
+		================
+		slots
+
+		Publish the frame's slot table (contracts/character.ts
+		CharacterSlots), the persistent-actor counterpart of actors():
+		the same frame bookkeeping, fed by the table instead of the list.
+		================
+		*/
+		slots(
+			value: CharacterSlots,
+			portraitActors: readonly CharacterActor[] = []
+		) {
+			const changed = publication.publishSlots( value, portraitActors );
 			models.published();
 			rows.published();
 			frameActors.published();
@@ -640,22 +680,26 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 			const frame = frameOf( geometry, images, origin, view, options );
 			const frusta = [ view, reflectedView ].filter( ( v ): v is Float32Array => !!v ).map( prepareViewFrustum );
 			emitters.testHeld( frame, frusta );
-			const { grouped, needed, visible, particleNeeded, simulated } = plan.plan(
-				frame,
-				culling.selectBodies( frame, frusta )
-			);
-			emitters.simulate( frame, simulated );
-			culling.recordVisible( frame, frusta, visible );
-			plan.retireUnplanned( frame, grouped, needed );
-			plan.countPlan( frame, visible, needed, particleNeeded );
-			poses.evaluateNeeded( frame.frameActors, needed );
-			for ( const [id, group] of draws.orderGroups( frame, grouped ) ) draws.prepareGroup( frame, id, group );
+			const planned = plan.plan( frame, culling.selectBodies( frame, frusta ) );
+			emitters.simulate( frame, planned.simulated );
+			culling.recordVisible( frame, frusta, planned.visible );
+			plan.retireUnplanned( frame, planned.grouped, planned.needed );
+			plan.countPlan( frame, planned.visible, planned.needed, planned.particleNeeded );
+			poses.evaluateNeeded( frame.frameActors, planned.needed );
+			for (
+				let rowIndex = 0, rowList = draws.orderGroups( frame, planned.grouped );
+				rowIndex < rowList.length;
+				rowIndex++
+			) {
+				const [id, group] = rowList[rowIndex]!;
+				draws.prepareGroup( frame, id, group );
+			}
 			owners.sockets.queue( draws.prepared() );
 			if ( world ) geometry.publishActors?.( scene.update() );
 			const probe = hooks.probe();
 			probe?.characterMark( "character-upload" );
 			probe?.characterCount( "pose-evaluations", poses.evaluations() );
-			frameGroups = grouped.size;
+			frameGroups = planned.grouped.size;
 			poses.endFrame();
 			return frame.output;
 		},

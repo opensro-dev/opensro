@@ -13,7 +13,7 @@ slack the sphere leaves; it proves no tighter bound safe by itself.
 ===========================================================================
 */
 import type { CharacterActor, CharacterModel, CharacterPrimitive } from "@/engine/contracts/character";
-import { regionRelativeXZ } from "@/engine/foundation/world/world-space";
+import { writeRegionOffsetXZ } from "@/engine/foundation/world/world-space";
 import { visibleFrustumSphere } from "@/engine/foundation/rendering/world-math";
 import { hypot3 } from "@/engine/foundation/math/hypot";
 import type { ActorTransforms } from "./actor-transforms";
@@ -33,6 +33,12 @@ const INFLUENCES = 4;
 const MATRIX_FLOATS = 16;
 // The census's outside-share histogram: quarters of the radius.
 const OUTSIDE_BANDS = 4;
+// The least reach an emitter's own culling sphere is given: an emitter
+// model's bind radius bounds its source, not the particles it throws
+// (a skill's spray, a ground circle, a projectile's trail), so a source
+// just outside the view still emits into it. Port-only bound, in world
+// units (a character stands about 18 high).
+export const EMITTER_REACH = 150;
 
 type Frusta = readonly Float64Array[];
 type Box = { low: number[]; high: number[]; };
@@ -101,7 +107,8 @@ the most admitting frustum (0 inside; 0 with no frusta).
 */
 function sphereViolation( frusta: Frusta, sphere: Float64Array ): number {
 	let violation = frusta.length ? Infinity : 0;
-	for ( const planes of frusta ) {
+	for ( let planesIndex = 0, planesList = frusta; planesIndex < planesList.length; planesIndex++ ) {
+		const planes = planesList[planesIndex]!;
 		let worst = 0;
 		for ( let i = 0; i < FRUSTUM_WORDS; i += PLANE_WORDS ) {
 			const reach = planes[i]! * sphere[0]! + planes[i + 1]! * sphere[1]! + planes[i + 2]! * sphere[2]! +
@@ -148,6 +155,9 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 		origin: number;
 	} = { valid: false, frusta: [], visible: [], chains: new Map(), byGid: new Map(), origin: 0 };
 
+	// cullSphere's sector offset, written in place every call.
+	const sphereOffset: [number, number] = [ 0, 0 ];
+
 	/*
 	================
 	cullSphere
@@ -165,19 +175,21 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 		out: Float64Array
 	): boolean {
 		const chain = chains.get( actor.gid );
-		if ( !chain?.length || chain.some( value => !models.has( value.model ) ) ) return false;
+		if ( !chain?.length ) return false;
 		const anchor = chain[chain.length - 1]!;
 		let radius = 0;
-		for ( const value of chain ) {
+		for ( let valueIndex = 0, valueList = chain; valueIndex < valueList.length; valueIndex++ ) {
+			const value = valueList[valueIndex]!;
+			if ( !models.has( value.model ) ) return false;
 			const offset = value.attachment?.offset;
 			radius = (radius + models.get( value.model )!.radius) * value.scale *
 					(value.bodyVolume ? BODY_VOLUME_SCALE : 1) +
 				(offset ? hypot3( offset[0]!, offset[1]!, offset[2]! ) : 0);
 		}
-		const [ax, az] = regionRelativeXZ( origin, anchor.pose );
-		out[0] = ax;
+		writeRegionOffsetXZ( origin, anchor.pose.regionId, sphereOffset );
+		out[0] = anchor.pose.x + sphereOffset[0];
 		out[1] = anchor.pose.y;
-		out[2] = az;
+		out[2] = anchor.pose.z + sphereOffset[1];
 		out[3] = radius;
 		return true;
 	}
@@ -228,7 +240,12 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 		const world = transforms.transformFor( actor, byGid, origin, cache );
 		if ( !pose || !world || !frusta.length ) return null;
 		const box: Box = { low: [ Infinity, Infinity, Infinity ], high: [ -Infinity, -Infinity, -Infinity ] };
-		for ( const primitive of model.primitives ) {
+		for (
+			let primitiveIndex = 0, primitiveList = model.primitives;
+			primitiveIndex < primitiveList.length;
+			primitiveIndex++
+		) {
+			const primitive = primitiveList[primitiveIndex]!;
 			if ( primitive.emission ) continue;
 			if ( !primitiveBox( primitive, pose, world, box ) ) return null;
 		}
@@ -327,37 +344,71 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 
 	/*
 	================
-	chainResident
+	chainInView
 
-	Whether actor's whole chain is resident (it can be drawn at all).
+	Whether actor's culling sphere, at least reach in radius, meets one of
+	frusta (any, with none); undefined when its chain is not resident.
 	================
 	*/
-	function chainResident( frame: PrepareFrame, actor: CharacterActor ): boolean {
-		return cullSphere( actor, frame.chains, frame.origin, sphere );
+	function chainInView(
+		frame: PrepareFrame,
+		actor: CharacterActor,
+		frusta: Frusta,
+		reach = 0
+	): boolean | undefined {
+		if ( !cullSphere( actor, frame.chains, frame.origin, sphere ) ) return undefined;
+		sphere[3] = Math.max( sphere[3]!, reach );
+		return !frusta.length ||
+			frusta.some( frustum => visibleFrustumSphere( frustum, sphere[0]!, sphere[1]!, sphere[2]!, sphere[3]! ) );
 	}
 
 	/*
 	================
-	chainInView
+	radiusOf
 
-	Whether actor's culling sphere meets one of frusta (any, with none);
-	undefined when its chain is not resident.
+	The last main frame's culling radius for gid's chain; undefined when
+	that frame did not hold gid or its chain was not resident.
 	================
 	*/
-	function chainInView( frame: PrepareFrame, actor: CharacterActor, frusta: Frusta ): boolean | undefined {
-		if ( !cullSphere( actor, frame.chains, frame.origin, sphere ) ) return undefined;
-		return !frusta.length ||
-			frusta.some( frustum => visibleFrustumSphere( frustum, sphere[0]!, sphere[1]!, sphere[2]!, sphere[3]! ) );
+	function radiusOf( gid: number ): number | undefined {
+		const actor = cullFrame.valid ? cullFrame.byGid.get( gid ) : undefined;
+		if ( !actor || !cullSphere( actor, cullFrame.chains, cullFrame.origin, sphere ) ) return undefined;
+		return sphere[3];
 	}
+
+	// The presentation's view of the last main frame: one record, read
+	// through cullFrame, so nothing is built per frame.
+	const presentationView = {
+		get origin() {
+			return cullFrame.origin;
+		},
+		get frusta() {
+			return cullFrame.frusta;
+		},
+		radius: radiusOf
+	};
 
 	return {
 		chainInView,
 		/*
 		================
+		presentationView
+
+		The last main frame's views and radii; null before the first.
+		================
+		*/
+		presentationView: () => cullFrame.valid ? presentationView : null,
+		/*
+		================
 		selectBodies
 
 		The actors without emission, with any opacity, whose culling sphere
-		meets a view. The plan admits the emitters after them.
+		meets a view. The plan admits the emitters after them. A GPU-culled
+		body passes the same sphere test: admitted out of view, it cost its
+		row, transform, sockets, light effects (their holders are these
+		bodies) and a GPU skeleton pass every frame only for the instance
+		cull to drop it - a fight behind the camera cost as much as one in
+		front. The instance cull still trims parts inside the sphere.
 		================
 		*/
 		selectBodies( frame: PrepareFrame, frusta: Frusta ) {
@@ -365,7 +416,6 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 			return frame.frameActors.filter( actor => {
 				const resource = models.get( actor.model );
 				if ( opacity( actor ) <= 0 || resource?.plan.emission ) return false;
-				if ( resource && gpuCullable( frame, resource, actor ) && chainResident( frame, actor ) ) return true;
 				return chainInView( frame, actor, frusta ) === true;
 			} );
 		},
@@ -401,7 +451,10 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 		census( posed: boolean ) {
 			if ( !cullFrame.valid ) return undefined;
 			const census = emptyCensus(), cache = new Map<number, Float32Array>();
-			for ( const actor of cullFrame.visible ) censusActor( actor, census, posed, cache );
+			for ( let actorIndex = 0, actorList = cullFrame.visible; actorIndex < actorList.length; actorIndex++ ) {
+				const actor = actorList[actorIndex]!;
+				censusActor( actor, census, posed, cache );
+			}
 			const admitted = census.bodies + census.attachments;
 			return {
 				admitted,

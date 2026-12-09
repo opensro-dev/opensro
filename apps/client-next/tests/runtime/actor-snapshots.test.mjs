@@ -78,6 +78,24 @@ test("retained snapshots update and clear pick ownership and optional layer rate
 	assert.equal( row.pose.x, 0 );
 });
 
+test("an identity republication without a clock entry is a full publication", () => {
+	const owner = createActorSnapshots();
+	const source = { ...actor( 1, 1 ) };
+	const row = owner.update( [ source ] )[0];
+	// Creation itself copies once; the same object again must copy again.
+	const copies = owner.stats().copies;
+	assert.equal( owner.stats().created, 1 );
+	// The same object again, with no clock entry, is not a republication:
+	// producers may mutate a record after admission, so every field is
+	// re-read. Only an entry marks a republication whose fields the row
+	// may trust (actor-snapshots.ts, republication).
+	source.opacity = .25;
+	assert.equal( owner.update( [ source ] )[0], row );
+	assert.equal( row.opacity, .25, "a mutated field is observed on the next admission" );
+	assert.equal( owner.stats().clockCopies, 0 );
+	assert.equal( owner.stats().copies, copies + 1 );
+});
+
 test("retained attachment copies update required values and clear every omitted option", () => {
 	const owner = createActorSnapshots();
 	const source = {

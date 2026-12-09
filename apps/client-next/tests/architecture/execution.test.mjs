@@ -227,7 +227,7 @@ test("scenery admission, warnings, material updates and frontend logout require 
 				grant.functions = grant.functions.filter( n => n !== "ready" );
 			}
 			if ( grant.consumer === "src/engine/foundation/animation/animation-dispatch.ts" ) {
-				grant.functions = grant.functions.filter( n => n !== "callback:step:2" );
+				grant.functions = grant.functions.filter( n => n !== "callback:step:2" && n !== "motionDuration" );
 			}
 			if (
 				grant.consumer === "src/engine/foundation/animation/model-emission.ts" &&
@@ -263,7 +263,7 @@ test("scenery admission, warnings, material updates and frontend logout require 
 		const issues = verifyExecution( dir, realGraph() );
 		for (
 			const target of [
-				"characters/actor-advance.ts#callback:step:2",
+				"characters/actor-advance.ts#motionDuration",
 				"characters/presentation-finalize.ts#callback:step:4",
 				"renderer/renderer.ts#presentationCamera",
 				"world/world.ts#callback:sceneryParticles:5",

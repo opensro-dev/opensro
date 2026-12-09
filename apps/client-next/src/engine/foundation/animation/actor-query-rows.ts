@@ -34,7 +34,10 @@ export function actorQueryRows(
 ): CharacterActor[] {
 	const rows: CharacterActor[] = [];
 	const queued: CharacterActor[] = [];
-	for ( const root of roots ) if ( root ) queued.push( root );
+	for ( let rootIndex = 0, rootList = roots; rootIndex < rootList.length; rootIndex++ ) {
+		const root = rootList[rootIndex];
+		if ( root ) queued.push( root );
+	}
 	const seen = new Set<number>();
 	while ( queued.length ) {
 		const actor = queued.pop()!;

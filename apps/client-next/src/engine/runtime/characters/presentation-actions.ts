@@ -17,7 +17,7 @@ import {
 	reconcileActionInstallations,
 	type ActionSchedule
 } from "@/engine/foundation/animation/action-schedule";
-import { advanceGroundVisual, type GroundVisualClock } from "@/engine/foundation/animation/ground-visual";
+import { advanceGroundVisual } from "@/engine/foundation/animation/ground-visual";
 import { weaponSoundLabel, type CharacterSoundContext } from "@/engine/foundation/animation/sound-selectors";
 import { weaponAnimationSet, type AnimationMetadata } from "@/engine/foundation/animation/animation-metadata";
 import { skillMotionResolveAnimation } from "@/engine/foundation/animation/skill-motion-resolve";
@@ -28,7 +28,9 @@ import type { EntityState } from "@/engine/contracts/world";
 import type { GameplayState, Pose, CastState } from "@/engine/contracts/gameplay";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
 import { worldAudioPosition } from "@/engine/foundation/world/world-space";
-import type { Resource, PresentationOutput } from "./internal/presentation-contract";
+import type { Resource } from "./internal/catalogue-rows";
+import type { GroundClock } from "./internal/character-state";
+import type { PresentationOutput } from "./internal/presentation-contract";
 import { recordDegradation } from "@/engine/foundation/session/degradation-record";
 
 const MS_PER_SECOND = 1000;
@@ -65,7 +67,7 @@ interface PresentationActionFrame {
 	readonly structures: readonly EntityState[];
 	readonly adoptingTokens: ReadonlySet<number | undefined>;
 	readonly vitalsByGid: ReadonlyMap<number, GameplayState["vitals"][number]>;
-	readonly groundClocks: Map<number, GroundVisualClock & { duration: number; modifierId: number; }>;
+	readonly groundClocks: Map<number, GroundClock>;
 	readonly combatStanceEnds: Map<number, number>;
 	readonly resourceFor: ( entity: EntityState ) => Resource | undefined;
 	readonly appearanceRef: ( entity: EntityState ) => number;
@@ -297,11 +299,18 @@ export function createPresentationActions() {
 			// The structures with staged visuals and their current hp. The catalog
 			// lookup runs each frame: appearanceRef reads disguises, not only the row.
 			const staged = [];
-			for ( const entity of structures ) {
+			for ( let entityIndex = 0, entityList = structures; entityIndex < entityList.length; entityIndex++ ) {
+				const entity = entityList[entityIndex]!;
 				const visuals = published.catalog.get( appearanceRef( entity ) )?.structureVisuals;
 				if ( visuals ) staged.push( { entity, visuals, hp: vitalsByGid.get( entity.gid )?.hp } );
 			}
-			for ( const event of structureVisuals.step( staged, simulationMs ?? seconds * MS_PER_SECOND ) ) {
+			for (
+				let eventIndex = 0,
+					eventList = structureVisuals.step( staged, simulationMs ?? seconds * MS_PER_SECOND );
+				eventIndex < eventList.length;
+				eventIndex++
+			) {
+				const event = eventList[eventIndex]!;
 				// Camera scripts run on the presentation clock, like the skill shakes.
 				if ( event.shake ) effects.structureShake( seconds * 1000 );
 				const entity = entitiesByGid.get( event.gid ),
@@ -321,7 +330,8 @@ export function createPresentationActions() {
 			const animated = gameplay?.castPrediction ?
 				[ ...(gameplay.casts ?? []), gameplay.castPrediction ] :
 				gameplay?.casts ?? [];
-			for ( const cast of animated ) {
+			for ( let castIndex = 0, castList = animated; castIndex < castList.length; castIndex++ ) {
+				const cast = castList[castIndex]!;
 				if ( cast.resultOnly ) continue;
 				// A model swap retired this cast's motion with the old body; the
 				// retained cast does not restart from READY on the new mesh.
@@ -502,7 +512,10 @@ export function createPresentationActions() {
 						...events.filter( event => event.phase !== "READY" && event.phase !== "WAIT" )
 					] );
 				}
-				for ( const event of presented ) triggers.push( { cast, ...event, attackKind } );
+				for ( let eventIndex2 = 0, eventList2 = presented; eventIndex2 < eventList2.length; eventIndex2++ ) {
+					const event = eventList2[eventIndex2]!;
+					triggers.push( { cast, ...event, attackKind } );
+				}
 			}
 			reconcileActionInstallations( actionClocks.values() );
 			for ( const clock of actionClocks.values() ) {
@@ -523,8 +536,16 @@ export function createPresentationActions() {
 				let admitted = casterBody !== undefined;
 				if ( casterBody ) {
 					const pending = [ ...clock.phases, clock.wait?.phase ];
-					for ( const install of clock.outgoing ?? [] ) pending.push( install.phase );
-					for ( const phase of pending ) {
+					for (
+						let installIndex = 0, installList = clock.outgoing ?? [];
+						installIndex < installList.length;
+						installIndex++
+					) {
+						const install = installList[installIndex]!;
+						pending.push( install.phase );
+					}
+					for ( let phaseIndex = 0, phaseList = pending; phaseIndex < phaseList.length; phaseIndex++ ) {
+						const phase = phaseList[phaseIndex];
 						if (
 							phase?.banUrl !== undefined &&
 							!resources.animation( casterBody.glb, phase.clip, phase.banUrl )

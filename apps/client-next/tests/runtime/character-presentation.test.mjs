@@ -1752,6 +1752,9 @@ test("rejected manifest publishes no rows and repaired retry commits completely"
 		p = createCharacterPresentation( {
 			assets,
 			renderer: {
+				// No view: every character stays awake (presentation-view.ts).
+				presentationView: () => null,
+				presentationCamera: () => null,
 				setCharacterModel: c.model,
 				setCharacterAssembly: c.assembly,
 				setCharacterActors: c.actors,
@@ -2100,6 +2103,9 @@ test("customization prepares both genders and swaps every figure without a new r
 		}
 	};
 	const renderer = {
+		// No view: every character stays awake (presentation-view.ts).
+		presentationView: () => null,
+		presentationCamera: () => null,
 		/*
 		================
 		setCharacterModel
@@ -2887,6 +2893,51 @@ test("despawn copy keeps the old material owner and a same-batch respawn takes a
 		},
 		clocks = createModelMaterialClocks( true );
 	assert.doesNotThrow( () => clocks.step( [ copy, respawned ], .5, () => animated ) );
+	f.dispose();
+});
+
+test("a same-batch respawn steps its own key cursor beside its fading copy", () => {
+	// #6049: the fading copy kept stepping the respawned body's key cursor,
+	// so one cursor advanced twice a frame and rewrote the ranges the body
+	// had published the frame before. Each body now steps its own instance,
+	// and events reach the emission with the holder, not the clock.
+	const modifiers = [ {
+		kind: 1,
+		stateId: 0,
+		animationSetName: "default",
+		baseWords: [ 1056964608, 1, 48, 4294967295, 0, 0 ],
+		entries: [ {
+			field00: 1,
+			effectPath: "monster/dust_earthghost_down.efp",
+			boneName: "",
+			vector3c: [ 0, 0, 0 ],
+			field4c: 0,
+			flags50: [ 0, 0, 0 ],
+			flag53: 0
+		} ]
+	} ];
+	const bindings = [ { set: "default", stateId: 0, clip: "stand" } ];
+	const f = fixture( {}, 2, false, false, false, false, false, false, false, false, modifiers, undefined, bindings ),
+		body = entity( 1, { kind: "monster" } );
+	for ( let i = 0; i < 50; i++ ) f.step( [ body ], i / 100 );
+	assert.equal( f.presentation.error(), null );
+	assert.ok( f.actors.find( a => a.gid === 1 )?.modelAnimation, "the body publishes model animation" );
+	f.presentation.receiveLifecycle( [ { kind: "despawn", gid: 1 } ] );
+	f.step( [ body ], .5 );
+	f.step( [ body ], .52 );
+	const respawned = f.actors.find( a => a.gid === 1 );
+	assert.ok( respawned.modelAnimation, "the respawned body publishes its model animation" );
+	// Events are the instance's queue, consumed by the frame's emission
+	// (AnimationHolder): they never ride a published clock, which a later
+	// frame still reads.
+	assert.equal( respawned.modelAnimation.notifies, undefined );
+	const copies = f.actors.filter( a => a !== respawned && a.modelAnimation );
+	assert.ok( copies.length > 0, "the fading copy publishes model animation" );
+	for ( const copy of copies ) {
+		assert.notEqual( copy.modelAnimation, respawned.modelAnimation, "each body steps its own instance" );
+	}
+	f.step( [ body ], .54 );
+	assert.equal( f.presentation.error(), null );
 	f.dispose();
 });
 

@@ -33,33 +33,42 @@ const APPEARANCE_FLOATS = 8;
 
 /*
 ================
-batchSignature
+sameGids
 
-The preview flag and the gids a batch draws, in row order.
+Whether a batch's retained row gids are rows' gids, in order: the
+membership test admitBatch runs in place of the signature string the
+two used to be encoded as.
 ================
 */
-function batchSignature( preview: boolean, rows: readonly CharacterActor[] ): string {
-	return String( preview ) + ":" + rows.map( row => row.gid ).join( "," );
+function sameGids( gids: readonly number[], rows: readonly CharacterActor[] ): boolean {
+	if ( gids.length !== rows.length ) return false;
+	for ( let i = 0; i < rows.length; i++ ) {
+		if ( gids[i] !== rows[i]!.gid ) return false;
+	}
+	return true;
 }
 
 /*
 ================
 newBatch
 
-A batch's storage for capacity rows of resource, signed for rows.
+A batch's storage for capacity rows of resource, admitted under
+preview for rows.
 ================
 */
 function newBatch(
 	resource: ModelResource,
 	rows: readonly CharacterActor[],
-	signature: string,
-	capacity: number
+	preview: boolean,
+	capacity: number,
+	id: string
 ): CharacterBatch {
 	const { model, plan } = resource;
 	const streams = plan.sharedPalette ? createPaletteStreams( model, capacity ) : undefined;
 	const instances = new Float32Array( capacity * MATRIX_FLOATS );
 	return {
-		signature,
+		preview,
+		id,
 		capacity,
 		gids: rows.map( row => row.gid ),
 		draws: [],
@@ -101,10 +110,36 @@ createCharacterBatches
 */
 export function createCharacterBatches( hooks: RenderHooks ) {
 	const batches = new Map<string, CharacterBatch>();
-	// Draws of models retired outside a prepare pass (retireModels under
-	// budget pressure, as in a hidden tab, which draws nothing). The next
-	// full pass releases them through the geometry commands.
+	// Draws of models retired outside a prepare pass (residency relief
+	// under budget pressure, as in a hidden tab, which draws nothing).
+	// The next full pass releases them through the geometry commands.
 	let retiredDraws: GeometryDraw[] = [];
+	// admitBatch's result, refilled per call: groupFrame (its only
+	// caller) reads it before the next admission, so one record serves
+	// every batch of every frame instead of a fresh one per batch.
+	const admitScratch: { batch: CharacterBatch; capacity: number; countChanged: boolean; } = {
+		batch: undefined as unknown as CharacterBatch,
+		capacity: 0,
+		countChanged: false
+	};
+	// Every live batch, in creation order (list): the plan scans it
+	// per frame, where the map's entry pairs were per-frame garbage.
+	const batchList: CharacterBatch[] = [];
+
+	/*
+	================
+	forgetBatch
+
+	Takes batch out of batchList: swap-remove, as its readers scan
+	in any order. Batch death is rare; the scan for it may be linear.
+	================
+	*/
+	function forgetBatch( batch: CharacterBatch ) {
+		const at = batchList.indexOf( batch );
+		if ( at < 0 ) return;
+		batchList[at] = batchList[batchList.length - 1]!;
+		batchList.length--;
+	}
 
 	/*
 	================
@@ -127,7 +162,10 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 	================
 	*/
 	function releaseDraws( geometry: GeometryCommands, draws: readonly GeometryDraw[] ) {
-		for ( const draw of draws ) geometry.release( draw );
+		for ( let drawIndex = 0, drawList = draws; drawIndex < drawList.length; drawIndex++ ) {
+			const draw = drawList[drawIndex]!;
+			geometry.release( draw );
+		}
 	}
 
 	/*
@@ -154,6 +192,7 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		get: ( id: string ) => batches.get( id ),
 		values: () => batches.values(),
 		entries: () => batches.entries(),
+		list: (): readonly CharacterBatch[] => batchList,
 		/*
 		================
 		drawCount
@@ -172,8 +211,12 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		================
 		*/
 		release( geometry: GeometryCommands, id: string ) {
-			releaseDraws( geometry, batches.get( id )?.draws ?? [] );
-			batches.delete( id );
+			const batch = batches.get( id );
+			releaseDraws( geometry, batch?.draws ?? [] );
+			if ( batch ) {
+				batches.delete( id );
+				forgetBatch( batch );
+			}
 		},
 		/*
 		================
@@ -185,9 +228,13 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		================
 		*/
 		retireModel( id: string ) {
-			for ( const key of keysOfModel( id ) ) {
+			for ( let keyIndex = 0, keyList = keysOfModel( id ); keyIndex < keyList.length; keyIndex++ ) {
+				const key = keyList[keyIndex]!;
 				const batch = batches.get( key );
-				if ( batch ) retiredDraws.push( ...batch.draws );
+				if ( batch ) {
+					retiredDraws.push( ...batch.draws );
+					forgetBatch( batch );
+				}
 				batches.delete( key );
 			}
 		},
@@ -200,8 +247,11 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		================
 		*/
 		releaseModel( geometry: GeometryCommands, id: string ) {
-			for ( const key of keysOfModel( id ) ) {
-				releaseDraws( geometry, batches.get( key )?.draws ?? [] );
+			for ( let keyIndex2 = 0, keyList2 = keysOfModel( id ); keyIndex2 < keyList2.length; keyIndex2++ ) {
+				const key = keyList2[keyIndex2]!;
+				const batch = batches.get( key );
+				releaseDraws( geometry, batch?.draws ?? [] );
+				if ( batch ) forgetBatch( batch );
 				batches.delete( key );
 			}
 		},
@@ -235,26 +285,34 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 			kept: boolean
 		) {
 			const probe = hooks.probe();
-			const signature = batchSignature( frame.preview, rows );
 			const capacity = resource.plan.capacity( rows.length );
 			let batch = batches.get( id );
-			const membershipChanged = batch?.signature !== signature;
+			const membershipChanged = !!batch &&
+				(batch.preview !== frame.preview || !sameGids( batch.gids, rows ));
 			if ( !batch || !kept ) {
-				if ( batch ) releaseDraws( frame.geometry, batch.draws );
-				batch = newBatch( resource, rows, signature, capacity );
+				if ( batch ) {
+					releaseDraws( frame.geometry, batch.draws );
+					forgetBatch( batch );
+				}
+				batch = newBatch( resource, rows, frame.preview, capacity, id );
 				batches.set( id, batch );
+				batchList.push( batch );
 				probe?.characterCount( "batch-creations" );
 			}
 			reviveCloth( batch, resource.plan, capacity );
 			batch.idleSince = NaN;
 			const countChanged = batch.gids.length !== rows.length;
 			if ( membershipChanged ) {
-				batch.signature = signature;
-				batch.gids = rows.map( row => row.gid );
+				batch.preview = frame.preview;
+				batch.gids.length = rows.length;
+				for ( let i = 0; i < rows.length; i++ ) batch.gids[i] = rows[i]!.gid;
 				batch.poseKey = undefined;
 			}
 			// A kept batch may hold a band more than the rows plan (keptBatch).
-			return { batch, capacity: batch.capacity, countChanged };
+			admitScratch.batch = batch;
+			admitScratch.capacity = batch.capacity;
+			admitScratch.countChanged = countChanged;
+			return admitScratch;
 		},
 		/*
 		================
@@ -266,6 +324,7 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		dropBatch( geometry: GeometryCommands, id: string, batch: CharacterBatch ) {
 			releaseDraws( geometry, batch.draws );
 			batches.delete( id );
+			forgetBatch( batch );
 		},
 		/*
 		================
@@ -290,6 +349,7 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		*/
 		invalidate() {
 			batches.clear();
+			batchList.length = 0;
 			retiredDraws = [];
 		},
 		/*
@@ -299,11 +359,18 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		*/
 		dispose( geometry: GeometryCommands | null ) {
 			for ( const batch of batches.values() ) {
-				for ( const draw of batch.draws ) geometry?.release( draw );
+				for ( let drawIndex2 = 0, drawList2 = batch.draws; drawIndex2 < drawList2.length; drawIndex2++ ) {
+					const draw = drawList2[drawIndex2]!;
+					geometry?.release( draw );
+				}
 			}
-			for ( const draw of retiredDraws ) geometry?.release( draw );
+			for ( let drawIndex3 = 0, drawList3 = retiredDraws; drawIndex3 < drawList3.length; drawIndex3++ ) {
+				const draw = drawList3[drawIndex3]!;
+				geometry?.release( draw );
+			}
 			retiredDraws = [];
 			batches.clear();
+			batchList.length = 0;
 		}
 	};
 }

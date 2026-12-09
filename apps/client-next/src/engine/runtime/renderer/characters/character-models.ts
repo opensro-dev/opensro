@@ -6,11 +6,13 @@ residency
 
 Owns every model the renderer can draw (ModelResource): owned decoded
 sources, borrowed ones and assembled views, with their byte charge, image
-draws, pick boxes and bind bounds. Residency keeps what the retained,
-published and portrait actors use and what was requested since the last
-publication; the rest retires. A hidden tab runs no prepare pass yet keeps
-admitting the actors it presents, so admission relieves residency itself
-(BUG-070); the GPU half waits for the next visible frame.
+draws, pick boxes and bind bounds. Residency is refcounted: the retained
+dress set, the assemblies requested since the last publication and the
+published and portrait actors (by model multiset) each hold the models
+they name, a held model holds its dependency closure, and a model
+retires when its last hold goes. A hidden tab runs no prepare pass yet
+keeps admitting the actors it presents, so admission relieves residency
+itself (BUG-070); the GPU half waits for the next visible frame.
 
 ===========================================================================
 */
@@ -51,7 +53,8 @@ Closes the images this renderer owns; a texture kind is not a bitmap.
 ================
 */
 function closeImages( images: readonly WorldTexture[] ) {
-	for ( const image of images ) {
+	for ( let imageIndex = 0, imageList = images; imageIndex < imageList.length; imageIndex++ ) {
+		const image = imageList[imageIndex]!;
 		if ( !("kind" in image) ) image.close();
 	}
 }
@@ -91,6 +94,20 @@ export function createCharacterModels( ports: ModelPorts ) {
 	// Assembly requests precede actor publication. Protect every requested
 	// assembly, including cache hits, until that publication takes ownership.
 	const requestedAssemblies = new Set<string>();
+	// Residency holds by model id: the retained set, the requested
+	// assemblies and the actors' models each hold what they name, and a
+	// held model holds its dependency closure (holdModel). A model whose
+	// count reaches zero retires at the next sweep.
+	const kept = new Map<string, number>();
+	// The published and portrait actors' models, counted per hold sync:
+	// each model's count at the current and previous sync, stamped with
+	// the sync that counted it, so a sync allocates no map of its own.
+	const actorModelStamps = new Map<string, { count: number; prev: number; sync: number; }>();
+	let actorSync = 0;
+	// The models the current and the previous sync counted.
+	const actorTouched: string[] = [], actorTouchedLast: string[] = [];
+	// Resident models per image; an image draw outlives its last model.
+	const textureHolds = new Map<WorldTexture, number>();
 	// Per admitted model: the native pick box, and the bind bounds that size
 	// labels and shadows. The pick box is immutable for the model's
 	// lifetime. The bind bounds are the clip-less rest pose, which reads
@@ -126,34 +143,217 @@ export function createCharacterModels( ports: ModelPorts ) {
 
 	/*
 	================
-	residencyKeep
+	adjustKept
 
-	The retained, published and portrait models, their dependencies, and
-	the sources a caller is about to use.
+	One raw hold more or less on id; the count it leaves behind. Zero
+	deletes: a missing id is an unheld one.
 	================
 	*/
-	function residencyKeep( inUse: readonly CharacterActor[], pending: readonly string[] = [] ) {
-		const keep = new Set( [
-			...(retained ?? []),
-			...requestedAssemblies,
-			...pending,
-			...inUse.map( actor => actor.model ),
-			...publication.portraits().map( actor => actor.model )
-		] );
-		for ( const id of keep ) {
-			for ( const dependency of models.get( id )?.dependencies ?? [] ) keep.add( dependency );
+	function adjustKept( id: string, delta: number ): number {
+		const count = (kept.get( id ) ?? 0) + delta;
+		if ( count > 0 ) kept.set( id, count );
+		else kept.delete( id );
+		return count;
+	}
+
+	/*
+	================
+	closureIds
+
+	A resident resource's transitive dependencies, each once: assemblies
+	name their body and part sources, sources name none. Collected with
+	an explicit stack, and naming a dependency counts whether or not it
+	is resident yet (noteAdmitted takes its closure when it arrives).
+	================
+	*/
+	function closureIds( resource: ModelResource ): string[] {
+		const out: string[] = [], seen = new Set<string>(), walk = [ ...(resource.dependencies ?? []) ];
+		while ( walk.length ) {
+			const id = walk.pop()!;
+			if ( seen.has( id ) ) continue;
+			seen.add( id );
+			out.push( id );
+			const dependency = models.get( id );
+			if ( dependency?.dependencies ) walk.push( ...dependency.dependencies );
 		}
-		return keep;
+		return out;
+	}
+
+	/*
+	================
+	shiftClosure
+
+	Holds or releases a resource's whole closure at once. The closure is
+	flattened, so its members' own closures are already inside it and
+	their closureHeld flags stay untouched.
+	================
+	*/
+	function shiftClosure( resource: ModelResource, delta: number ) {
+		for ( let idIndex = 0, idList = closureIds( resource ); idIndex < idList.length; idIndex++ ) {
+			const id = idList[idIndex]!;
+			adjustKept( id, delta );
+		}
+	}
+
+	/*
+	================
+	holdModel
+
+	One more hold on id. The crossing from zero takes the model's
+	dependency closure with it, once, while the resource is resident;
+	a model admitted later takes it at admission (noteAdmitted).
+	================
+	*/
+	function holdModel( id: string ) {
+		if ( (kept.get( id ) ?? 0) > 0 ) {
+			adjustKept( id, 1 );
+			return;
+		}
+		adjustKept( id, 1 );
+		const resource = models.get( id );
+		if ( resource && !resource.closureHeld ) {
+			resource.closureHeld = true;
+			shiftClosure( resource, 1 );
+		}
+	}
+
+	/*
+	================
+	dropModel
+
+	One hold less on id; the drop to zero releases the closure it took.
+	An id nobody holds drops nothing (the holders pair their calls).
+	================
+	*/
+	function dropModel( id: string ) {
+		if ( !(kept.get( id ) ?? 0) ) return;
+		if ( adjustKept( id, -1 ) > 0 ) return;
+		const resource = models.get( id );
+		if ( resource?.closureHeld ) {
+			resource.closureHeld = false;
+			shiftClosure( resource, -1 );
+		}
+	}
+
+	/*
+	================
+	countActorModels
+
+	Counts rows' models into the current sync's stamps.
+	================
+	*/
+	function countActorModels( rows: readonly CharacterActor[] ) {
+		for ( let actorIndex = 0, actorList = rows; actorIndex < actorList.length; actorIndex++ ) {
+			const actor = actorList[actorIndex]!;
+			let entry = actorModelStamps.get( actor.model );
+			if ( !entry ) {
+				entry = { count: 0, prev: 0, sync: 0 };
+				actorModelStamps.set( actor.model, entry );
+			}
+			if ( entry.sync !== actorSync ) {
+				entry.prev = entry.sync === actorSync - 1 ? entry.count : 0;
+				entry.count = 0;
+				entry.sync = actorSync;
+				actorTouched.push( actor.model );
+			}
+			entry.count++;
+		}
+	}
+
+	/*
+	================
+	syncActorHolds
+
+	Reconciles the actor holds with the published and portrait actors:
+	models entering the multiset are held, models leaving it released.
+	Runs at retirements and at admission relief (a hidden tab admits
+	without a prepare pass, BUG-070), not once per frame.
+	================
+	*/
+	function syncActorHolds( frameActors: readonly CharacterActor[] ) {
+		actorSync++;
+		actorTouched.length = 0;
+		countActorModels( frameActors );
+		countActorModels( publication.portraits() );
+		for ( let idIndex2 = 0, idList2 = actorTouched; idIndex2 < idList2.length; idIndex2++ ) {
+			const id = idList2[idIndex2]!;
+			const entry = actorModelStamps.get( id )!;
+			let delta = entry.count - entry.prev;
+			while ( delta > 0 ) {
+				holdModel( id );
+				delta--;
+			}
+			while ( delta < 0 ) {
+				dropModel( id );
+				delta++;
+			}
+		}
+		for ( let idIndex3 = 0, idList3 = actorTouchedLast; idIndex3 < idList3.length; idIndex3++ ) {
+			const id = idList3[idIndex3]!;
+			const entry = actorModelStamps.get( id );
+			if ( !entry || entry.sync === actorSync ) continue;
+			let count = entry.count;
+			while ( count-- > 0 ) dropModel( id );
+			actorModelStamps.delete( id );
+		}
+		actorTouchedLast.length = 0;
+		actorTouchedLast.push( ...actorTouched );
+	}
+
+	/*
+	================
+	noteAdmitted
+
+	Bookkeeping for a model entering residency: each of its images
+	gains a resident holder, and a model that arrives already held
+	(retained or requested before it decoded) takes its closure now.
+	================
+	*/
+	function noteAdmitted( id: string, resource: ModelResource ) {
+		for ( const image of new Set( resource.images ) ) {
+			textureHolds.set( image, (textureHolds.get( image ) ?? 0) + 1 );
+		}
+		if ( (kept.get( id ) ?? 0) > 0 && !resource.closureHeld ) {
+			resource.closureHeld = true;
+			shiftClosure( resource, 1 );
+		}
+	}
+
+	/*
+	================
+	requestAssembly
+
+	Protects an assembly from its request until the publication takes
+	ownership (published), cache hits included: one hold per id, so
+	repeated requests pair with the single release at publication.
+	================
+	*/
+	function requestAssembly( id: string ) {
+		if ( requestedAssemblies.has( id ) ) return;
+		requestedAssemblies.add( id );
+		holdModel( id );
 	}
 
 	/*
 	================
 	forgetModel
 
-	Drops one model's CPU residency: owned images close and the counts fall.
+	Drops one model's CPU residency: owned images close and the counts
+	fall. A swept model holds nothing (its count is zero), so its
+	closure is already released; the flag check only keeps the pairing
+	honest if that ever changes. Its images lose their resident holder.
 	================
 	*/
 	function forgetModel( id: string, resource: ModelResource ) {
+		if ( resource.closureHeld ) {
+			resource.closureHeld = false;
+			shiftClosure( resource, -1 );
+		}
+		for ( const image of new Set( resource.images ) ) {
+			const count = (textureHolds.get( image ) ?? 0) - 1;
+			if ( count > 0 ) textureHolds.set( image, count );
+			else textureHolds.delete( image );
+		}
 		if ( resource.owned ) {
 			closeImages( resource.images );
 			ownedModels--;
@@ -164,19 +364,21 @@ export function createCharacterModels( ports: ModelPorts ) {
 
 	/*
 	================
-	retireModels
+	forgetUnkept
 
-	Drops the models and assemblies no retained, published or portrait
-	actor uses. CPU bookkeeping only: their batches' draws wait for the
-	next full prepare pass, so this may run between frames.
+	Releases every model no hold keeps, batches first. With geometry
+	null the release is CPU bookkeeping only: the batches' draws wait
+	for the next full prepare pass, so this may run between frames.
+	Until the dress owner first retains (retained null), nothing
+	retires: startup admissions must not sweep what nobody has named.
 	================
 	*/
-	function retireModels( inUse: readonly CharacterActor[], pending: readonly string[] = [] ) {
+	function forgetUnkept( geometry: GeometryCommands | null ) {
 		if ( !retained ) return;
-		const keep = residencyKeep( inUse, pending );
 		for ( const [id, resource] of models ) {
-			if ( keep.has( id ) ) continue;
-			batches.retireModel( id );
+			if ( kept.has( id ) ) continue;
+			if ( geometry ) batches.releaseModel( geometry, id );
+			else batches.retireModel( id );
 			forgetModel( id, resource );
 		}
 	}
@@ -186,12 +388,21 @@ export function createCharacterModels( ports: ModelPorts ) {
 	relieveResidency
 
 	A model or assembly at its budget first retires what nothing uses.
-	pending names the sources the caller is about to use, which this step's
-	retain may not list yet.
+	pending names the sources the caller is about to use, which this
+	step's retain may not list yet: they are held for the sweep only.
 	================
 	*/
 	function relieveResidency( pending: readonly string[] = [] ) {
-		retireModels( publication.actors(), pending );
+		syncActorHolds( publication.actors() );
+		for ( let idIndex4 = 0, idList4 = pending; idIndex4 < idList4.length; idIndex4++ ) {
+			const id = idList4[idIndex4]!;
+			holdModel( id );
+		}
+		forgetUnkept( null );
+		for ( let idIndex5 = 0, idList5 = pending; idIndex5 < idList5.length; idIndex5++ ) {
+			const id = idList5[idIndex5]!;
+			dropModel( id );
+		}
 		residencyDirty = true;
 	}
 
@@ -203,28 +414,10 @@ export function createCharacterModels( ports: ModelPorts ) {
 	================
 	*/
 	function releaseUnusedTextures( images: ImageCommands ) {
-		const liveImages = new Set( [ ...models.values() ].flatMap( resource => resource.images ) );
 		for ( const [bitmap, draw] of textures ) {
-			if ( liveImages.has( bitmap ) ) continue;
+			if ( textureHolds.has( bitmap ) ) continue;
 			images.release( draw );
 			textures.delete( bitmap );
-		}
-	}
-
-	/*
-	================
-	releaseUnkept
-
-	Releases every model the frame does not keep, batches first.
-	================
-	*/
-	function releaseUnkept( geometry: GeometryCommands, frameActors: readonly CharacterActor[] ) {
-		if ( !retained ) return;
-		const keep = residencyKeep( frameActors );
-		for ( const [id, resource] of models ) {
-			if ( keep.has( id ) ) continue;
-			batches.releaseModel( geometry, id );
-			forgetModel( id, resource );
 		}
 	}
 
@@ -287,6 +480,7 @@ export function createCharacterModels( ports: ModelPorts ) {
 		resource.bytes = bytes;
 		resource.radius = characterRadius( model, bounds );
 		models.set( id, resource );
+		noteAdmitted( id, resource );
 		residentBytes += bytes;
 		ownedModels++;
 		residencyDirty = true;
@@ -310,6 +504,7 @@ export function createCharacterModels( ports: ModelPorts ) {
 		================
 		*/
 		published() {
+			for ( const id of requestedAssemblies ) dropModel( id );
 			requestedAssemblies.clear();
 		},
 		/*
@@ -376,7 +571,8 @@ export function createCharacterModels( ports: ModelPorts ) {
 		retireResidency( geometry: GeometryCommands, images: ImageCommands, frameActors: readonly CharacterActor[] ) {
 			residencyPasses++;
 			batches.releaseRetired( geometry );
-			releaseUnkept( geometry, frameActors );
+			syncActorHolds( frameActors );
+			forgetUnkept( geometry );
 			releaseUnusedTextures( images );
 			materialsClocked = frameActors.some( actor => models.get( actor.model )?.plan.materialClocked );
 			if ( !materialsClocked ) materialClocks.reset();
@@ -387,7 +583,8 @@ export function createCharacterModels( ports: ModelPorts ) {
 		retain
 
 		Records the sources and assemblies that must survive the next prepare
-		pass. A new set each call, not a long-lived scratch cleared and
+		pass: newcomers are held, leavers released, an unchanged set is
+		free. A new set each call, not a long-lived scratch cleared and
 		refilled every frame: V8 allocates a long-lived set's next table in
 		the old generation, where only a full collection frees it.
 		================
@@ -395,6 +592,10 @@ export function createCharacterModels( ports: ModelPorts ) {
 		retain( ids: readonly string[] ) {
 			const next = new Set( ids );
 			if ( retained && retained.size === next.size && ids.every( id => retained!.has( id ) ) ) return;
+			if ( retained ) {
+				for ( const id of retained ) if ( !next.has( id ) ) dropModel( id );
+			}
+			for ( const id of next ) if ( !retained?.has( id ) ) holdModel( id );
 			retained = next;
 			residencyDirty = true;
 		},
@@ -407,7 +608,9 @@ export function createCharacterModels( ports: ModelPorts ) {
 		*/
 		borrowModel( id: string, model: CharacterModel, images: readonly WorldTexture[] ) {
 			if ( disposed || models.has( id ) ) throw Error( "Invalid borrowed character resource" );
-			models.set( id, resourceOf( id, model, [ ...images ], false ) );
+			const resource = resourceOf( id, model, [ ...images ], false );
+			models.set( id, resource );
+			noteAdmitted( id, resource );
 			residencyDirty = true;
 		},
 		/*
@@ -442,7 +645,7 @@ export function createCharacterModels( ports: ModelPorts ) {
 		assembly( id: string, base: string, parts: readonly CharacterAttachment[] ) {
 			if ( disposed ) throw new Error( "Characters disposed" );
 			if ( models.has( id ) ) {
-				requestedAssemblies.add( id );
+				requestAssembly( id );
 				return;
 			}
 			const body = admitAssembly( base, parts );
@@ -450,7 +653,8 @@ export function createCharacterModels( ports: ModelPorts ) {
 			const resource = resourceOf( id, assembled.model, assembled.images, false );
 			resource.dependencies = [ base, ...parts.map( part => part.model ) ];
 			models.set( id, resource );
-			requestedAssemblies.add( id );
+			noteAdmitted( id, resource );
+			requestAssembly( id );
 			residencyDirty = true;
 		},
 		/*

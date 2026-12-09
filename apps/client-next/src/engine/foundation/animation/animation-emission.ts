@@ -13,10 +13,28 @@ the animation restarts, so particles already born finish where they were.
 import { animationModelParticles, type ModelParticle } from "./model-particles";
 import { modelParticleAttachment } from "./model-emission";
 import { radians } from "@/engine/foundation/math/angles";
-import type { ModifierSelector } from "./model-animation";
+import type { ModelAnimationNotifies, ModifierSelector } from "./model-animation";
 import type { CharacterActor } from "@/engine/contracts/character";
-import { actorClock, type FrameClocks } from "./actor-clock";
+import { actorClock, createTimeEntries, type FrameClocks } from "./actor-clock";
 import { effectProgramModel } from "@/engine/foundation/assets/effect-programs";
+/*
+================
+AnimationHolder
+
+An actor whose model animation fires particle sets this frame, with the
+events its instance's step queued (model-animation.ts notifies): the
+presenter that stepped the instance hands them over, and the emission
+consumes them in the same frame. An actor whose instance did not step
+holds no notifies.
+================
+*/
+export interface AnimationHolder {
+	// The frame's published actor (finalize points it at the last copy).
+	actor: CharacterActor;
+	readonly sets: readonly AnimationParticleSet[];
+	readonly notifies?: ModelAnimationNotifies;
+}
+
 export interface AnimationParticleSet extends ModifierSelector {
 	readonly particles: readonly ModelParticle[];
 	readonly override: boolean;
@@ -63,6 +81,8 @@ Keys use [from,to); inactive queues retain their wrappers and instances.
 ================
 */
 export function createAnimationEmission( allocate: () => number ) {
+	// Each republished actor's one time entry (actor-clock.ts createTimeEntries).
+	const timeEntry = createTimeEntries();
 	type Instance = {
 		actor: CharacterActor;
 		started: number;
@@ -97,7 +117,7 @@ export function createAnimationEmission( allocate: () => number ) {
 		================
 		*/
 		step(
-			holders: readonly { actor: CharacterActor; sets: readonly AnimationParticleSet[]; }[],
+			holders: readonly AnimationHolder[],
 			seconds: number,
 			ready: ( path: string ) => boolean,
 			capacity: number,
@@ -134,7 +154,10 @@ export function createAnimationEmission( allocate: () => number ) {
 					}
 				} );
 			}
-			for ( const { actor, sets } of holders ) {
+			for ( let rowIndex = 0, rowList = holders; rowIndex < rowList.length; rowIndex++ ) {
+				const { actor, sets, notifies } = rowList[rowIndex]!;
+				// The installed set is state, read from the frame's clock; the
+				// events come with the holder.
 				const id = actor.modifierId ?? actor.gid, animation = actorClock( actor, clocks ).modelAnimation;
 				keep.add( id );
 				let owner = owners.get( id );
@@ -150,10 +173,21 @@ export function createAnimationEmission( allocate: () => number ) {
 					};
 					owners.set( id, owner );
 				}
-				for ( const selector of animation?.restarted ?? [] ) {
-					for ( const set of sets ) {
+				for (
+					let selectorIndex = 0, selectorList = notifies?.restarted ?? [];
+					selectorIndex < selectorList.length;
+					selectorIndex++
+				) {
+					const selector = selectorList[selectorIndex]!;
+					for ( let setIndex2 = 0, setList2 = sets; setIndex2 < setList2.length; setIndex2++ ) {
+						const set = setList2[setIndex2]!;
 						if ( matches( selector, set ) ) {
-							for ( const particle of set.particles ) {
+							for (
+								let particleIndex2 = 0, particleList2 = set.particles;
+								particleIndex2 < particleList2.length;
+								particleIndex2++
+							) {
+								const particle = particleList2[particleIndex2]!;
 								const old = owner.instances.get( particle );
 								if ( old ) {
 									detach( old );
@@ -163,9 +197,16 @@ export function createAnimationEmission( allocate: () => number ) {
 						}
 					}
 				}
-				for ( const dispatch of animation?.dispatch ?? [] ) {
-					for ( const [from, to] of dispatch.ranges ) {
-						for ( const { set, particle } of owner.keys ) {
+				for (
+					let dispatchIndex = 0, dispatchList = notifies?.dispatch ?? [];
+					dispatchIndex < dispatchList.length;
+					dispatchIndex++
+				) {
+					const dispatch = dispatchList[dispatchIndex]!;
+					for ( let rowIndex2 = 0, rowList2 = dispatch.ranges; rowIndex2 < rowList2.length; rowIndex2++ ) {
+						const [from, to] = rowList2[rowIndex2]!;
+						for ( let rowIndex3 = 0, rowList3 = owner.keys; rowIndex3 < rowList3.length; rowIndex3++ ) {
+							const { set, particle } = rowList3[rowIndex3]!;
 							if (
 								!matches( dispatch.selector, set ) || particle.triggerMs! < from ||
 								particle.triggerMs! >= to
@@ -202,8 +243,14 @@ export function createAnimationEmission( allocate: () => number ) {
 						}
 					}
 				}
-				for ( const set of sets ) {
-					for ( const particle of set.particles ) {
+				for ( let setIndex = 0, setList = sets; setIndex < setList.length; setIndex++ ) {
+					const set = setList[setIndex]!;
+					for (
+						let particleIndex = 0, particleList = set.particles;
+						particleIndex < particleList.length;
+						particleIndex++
+					) {
+						const particle = particleList[particleIndex]!;
 						const model = effectProgramModel( particle.effectPath ),
 							loaded = ready( model );
 						const instance = owner.instances.get( particle );
@@ -237,7 +284,10 @@ export function createAnimationEmission( allocate: () => number ) {
 							};
 						}
 						if ( clocks ) {
-							clocks.set( published.actor, { time: seconds - instance.started } );
+							clocks.set(
+								published.actor,
+								timeEntry( published.actor, seconds - instance.started, seconds )
+							);
 							out.push( published.actor );
 						} else out.push( { ...published.actor, time: seconds - instance.started } );
 					}
@@ -254,7 +304,7 @@ export function createAnimationEmission( allocate: () => number ) {
 				}
 				if ( out.length < capacity && ready( tail.actor.model ) ) {
 					if ( clocks ) {
-						clocks.set( tail.actor, { time: seconds - tail.started } );
+						clocks.set( tail.actor, timeEntry( tail.actor, seconds - tail.started, seconds ) );
 						out.push( tail.actor );
 					} else out.push( { ...tail.actor, time: seconds - tail.started } );
 				}

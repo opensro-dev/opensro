@@ -28,7 +28,8 @@ import type { EffectTrigger, EffectImpactEvent, HawkImpact, ImpactFeedback } fro
 import type { Renderer } from "@/engine/contracts/runtime";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
 import type { FrameClocks } from "@/engine/foundation/animation/actor-clock";
-import type { Resource, PresentationOutput } from "./internal/presentation-contract";
+import type { Resource } from "./internal/catalogue-rows";
+import type { PresentationOutput } from "./internal/presentation-contract";
 import { isKnockback, KNOCKBACK_IMPACT } from "@/engine/foundation/gameplay/cast-knockback";
 import { SYSTEM_KNOCKBACK } from "@/engine/contracts/orb";
 
@@ -279,7 +280,12 @@ export function createPresentationEvents() {
 			if ( state.damageTexts.length ) {
 				state.damageTexts = state.damageTexts.filter( row => seconds - row.started <= 3 );
 			}
-			for ( const event of gameplay?.environmentalDamage ?? [] ) {
+			for (
+				let eventIndex = 0, eventList = gameplay?.environmentalDamage ?? [];
+				eventIndex < eventList.length;
+				eventIndex++
+			) {
+				const event = eventList[eventIndex]!;
 				if ( event.sequence <= state.environmentalSequence ) continue;
 				state.environmentalSequence = event.sequence;
 				const target = entitiesByGid.get( event.gid ),
@@ -454,7 +460,12 @@ export function createPresentationEvents() {
 			// 008DD6F0 calls snd_activate once after constructing the effect,
 			// including restored instances and immediate-stop instances.
 			referenceAppearances.step( effects.attachedInstances() );
-			for ( const event of effects.takeActivations() ) {
+			for (
+				let eventIndex2 = 0, eventList2 = effects.takeActivations();
+				eventIndex2 < eventList2.length;
+				eventIndex2++
+			) {
+				const event = eventList2[eventIndex2]!;
 				const entity = entitiesByGid.get( event.gid ),
 					resource = entity ? published.catalog.get( appearanceRef( entity ) ) : undefined;
 				if ( entity && resource ) {
@@ -497,7 +508,8 @@ export function createPresentationEvents() {
 				),
 				...hawkHits
 			];
-			for ( const hit of hits ) {
+			for ( let hitIndex = 0, hitList = hits; hitIndex < hitList.length; hitIndex++ ) {
+				const hit = hitList[hitIndex]!;
 				const { cast, impact, at, key } = hit,
 					target = entitiesByGid.get( hit.target ),
 					caster = entitiesByGid.get( cast.caster );

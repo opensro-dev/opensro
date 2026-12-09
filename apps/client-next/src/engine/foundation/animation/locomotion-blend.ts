@@ -14,6 +14,7 @@ progress runs on the GPU from the render clock with no new sample.
 import type { CharacterLayer, LayerClock } from "@/engine/contracts/character";
 import { animationActivation, type AnimationActivation } from "./animation-activation";
 import { NO_CLOCK_END } from "./gpu-pose-layers";
+import { lineSampleTime, lineWeight } from "./actor-clock";
 
 // 8E5DD0/8E6ED0: run enters over 100 ms, walk over 200 ms, and each
 // outgoing motion keeps its own 200 ms exit deadline.
@@ -31,6 +32,8 @@ A replaced layer as it was when replaced, and when its fade ends.
 interface Outgoing {
 	readonly layer: CharacterLayer;
 	readonly ends: number;
+	// Its fade's line, made once (outgoingClock).
+	line?: LayerClock;
 }
 
 /*
@@ -46,24 +49,30 @@ export interface LocomotionBlend {
 	enter: number;
 	outgoing: readonly Outgoing[];
 	activation: AnimationActivation;
+	// The entering clip's line, made once per blend (incomingClock).
+	line?: LayerClock;
 }
 
 /*
 ================
 outgoingClock
 
-The line an outgoing layer follows: its time runs on from where it was
-replaced, its weight falls to zero at ends.
+The line an outgoing layer follows, anchored where it was replaced
+(started): its time runs on at its rate, its weight falls to zero at ends.
+Made once per fade, as an Unreal montage instance lives for its whole
+blend out (FAnimMontageInstance); the layer's time and weight are read
+from it (lineSampleTime, lineWeight).
 ================
 */
-function outgoingClock( row: Outgoing, started: number, now: number ): LayerClock {
-	const rate = row.layer.rate ?? 1, span = row.ends - started;
-	return {
-		at: now,
-		time: row.layer.time + (now - started) * rate,
+function outgoingClock( row: Outgoing, started: number ): LayerClock {
+	if ( row.line ) return row.line;
+	const rate = row.layer.rate ?? 1;
+	return row.line = {
+		at: started,
+		time: row.layer.time,
 		rate,
-		weight: row.layer.weight * (row.ends - now) / span,
-		weightRate: -row.layer.weight / span,
+		weight: row.layer.weight,
+		weightRate: -row.layer.weight / (row.ends - started),
 		end: NO_CLOCK_END
 	};
 }
@@ -74,34 +83,35 @@ outgoingAt
 ================
 */
 function outgoingAt( state: LocomotionBlend, now: number ): Outgoing[] {
-	const age = Math.max( 0, now - state.started );
-	return state.outgoing.filter( row => row.ends > now ).map( row => ({
-		ends: row.ends,
-		layer: {
-			...row.layer,
-			time: row.layer.time + age * (row.layer.rate ?? 1),
-			weight: row.layer.weight * Math.max( 0, (row.ends - now) / (row.ends - state.started) ),
-			clock: outgoingClock( row, state.started, now )
-		}
-	}) );
+	return state.outgoing.filter( row => row.ends > now ).map( row => {
+		const line = outgoingClock( row, state.started );
+		return {
+			ends: row.ends,
+			layer: { ...row.layer, time: lineSampleTime( line, now ), weight: lineWeight( line, now ), clock: line }
+		};
+	} );
 }
 
 /*
 ================
 incomingClock
 
-The line the entering layer follows: its time from its start at its
-rate, its weight up its entry ramp (full at once without one).
+The line the entering layer follows, anchored at its start: its time from
+zero at its rate, its weight up its entry ramp (full at once without
+one). Made once per blend.
 ================
 */
-function incomingClock( state: LocomotionBlend, now: number ): LayerClock {
-	const rate = state.rate ?? 1, age = now - state.started;
-	return {
-		at: now,
-		time: age * rate,
+function incomingClock( state: LocomotionBlend ): LayerClock {
+	// The actor's stride retimes the rate and a settled walk drops the ramp
+	// in place (actor-motion.ts); either makes the line again.
+	const rate = state.rate ?? 1, weightRate = state.enter ? 1 / state.enter : 0, line = state.line;
+	if ( line && line.at === state.started && line.rate === rate && line.weightRate === weightRate ) return line;
+	return state.line = {
+		at: state.started,
+		time: 0,
 		rate,
-		weight: state.enter ? age / state.enter : 1,
-		weightRate: state.enter ? 1 / state.enter : 0,
+		weight: state.enter ? 0 : 1,
+		weightRate,
 		end: NO_CLOCK_END
 	};
 }
@@ -113,7 +123,7 @@ incomingAt
 */
 function incomingAt( state: LocomotionBlend, now: number ): CharacterLayer | null {
 	if ( !state.clip ) return null;
-	const age = Math.max( 0, now - state.started ), weight = state.enter ? Math.min( 1, age / state.enter ) : 1;
+	const line = incomingClock( state ), weight = lineWeight( line, now );
 	// An installation carries no pose until its entry blend gives it weight, and
 	// outgoing rows are already filtered the same way. Publishing it a frame early
 	// adds a phantom installation with its own cursor and sound lane.
@@ -121,12 +131,12 @@ function incomingAt( state: LocomotionBlend, now: number ): CharacterLayer | nul
 	return {
 		...(state.rate === undefined || state.rate === 1 ? {} : { rate: state.rate }),
 		clip: state.clip,
-		time: age * (state.rate ?? 1),
+		time: lineSampleTime( line, now ),
 		loop: state.loop,
 		weight,
 		lane: "timed",
 		activation: state.activation,
-		clock: incomingClock( state, now )
+		clock: line
 	};
 }
 

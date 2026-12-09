@@ -29,6 +29,9 @@ test( "published cosmetic equip and unequip change pixels through the live prese
 			const presenter = createCharacterPresentation( {
 				assets,
 				renderer: {
+					// No view: every character stays awake (presentation-view.ts).
+					presentationView: () => null,
+					presentationCamera: () => null,
 					...renderer,
 					setCharacterActors( value, portraits, clocks ) {
 						actors = value;

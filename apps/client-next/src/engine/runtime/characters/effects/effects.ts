@@ -37,7 +37,7 @@ import {
 	type EffectMark,
 	type OtherPlayerEffects
 } from "@/engine/foundation/animation/effect-owner";
-import type { FrameClocks } from "@/engine/foundation/animation/actor-clock";
+import { createTimeEntries, type FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import {
 	petGearChainDelay,
 	WOLF_EFFECT_MAX_PARTS,
@@ -97,7 +97,7 @@ import type { EffectCatalog, EffectStage, EffectVisual, EffectTrigger } from "@/
 import { importedModelBasis, nativeRootOffset } from "@/engine/foundation/rendering/world-math";
 import { SPINE_AIM_BONE } from "@/engine/foundation/animation/spine-aim";
 import { createSpineAims } from "./spine-aims";
-import type { GameplayState, Pose, VitalState } from "@/engine/contracts/gameplay";
+import type { CastState, GameplayState, Pose, VitalState } from "@/engine/contracts/gameplay";
 import type { EntityState } from "@/engine/contracts/world";
 import { characterHeadingYaw, nativeHeadingYaw, radians, type Radians } from "@/engine/foundation/math/angles";
 import { hawkInitial, hawkEvent, hawkAnimation, stepHawk, type HawkState } from "@/engine/foundation/animation/hawk";
@@ -367,6 +367,27 @@ const TRADE_IMBUE_TOKEN = -3;
 
 /*
 ================
+pruneUnstamped
+
+Deletes every key of index the current step did not stamp. A per-step
+index keeps its table across steps this way: clear() hands V8 a fresh
+minimal table that a fight's 60-odd fighters regrow every frame, and a
+new map per step allocates its table every frame too. A steady key set
+deletes nothing and allocates nothing.
+================
+*/
+function pruneUnstamped<K, V>( index: Map<K, V>, stamps: Map<K, number>, stamp: number ) {
+	if ( index.size === 0 ) return;
+	// Keys, not entries: an entry pair per key is a per-frame allocation.
+	for ( const key of stamps.keys() ) {
+		if ( stamps.get( key ) === stamp ) continue;
+		stamps.delete( key );
+		index.delete( key );
+	}
+}
+
+/*
+================
 createCharacterEffects
 Creates the effect owner. The caller supplies the asset owner, sound
 sink, presentation randomness and item reference lookup.
@@ -388,6 +409,24 @@ export function createCharacterEffects(
 	status = createStatusOwner()
 ) {
 	const hitLights = createHitLights();
+	// Each republished actor's one time entry (actor-clock.ts createTimeEntries).
+	const timeEntry = createTimeEntries();
+	// step's per-frame indexes, refilled at the top of each step instead of
+	// built anew: a teamfight rebuilt five of them over every entity each
+	// frame (owner fight trace 2026-12-08: effects.step 0.51 ms/f, its Map
+	// and Set churn a share of the 16 MB/s the heap timeline shows). Each is
+	// read only inside the step that filled it.
+	const castStates = new Map<number, CastState>();
+	const byGid = new Map<number, EntityState>();
+	const liveTokens = new Set<number>();
+	const presentation = new Map<number, CharacterActor>();
+	const vitalsByGid = new Map<number, VitalState>();
+	// The step that last set each key of byGid, presentation and
+	// vitalsByGid (pruneUnstamped), and the current step's stamp.
+	const byGidStamps = new Map<number, number>(),
+		presentationStamps = new Map<number, number>(),
+		vitalStamps = new Map<number, number>();
+	let indexStamp = 0;
 	let namedCatalog: EffectCatalog | null = null;
 	const external = new Map<
 		number,
@@ -584,7 +623,19 @@ export function createCharacterEffects(
 		recordName?: string;
 		quiet?: boolean;
 	};
-	const statuses = new Map<number, { view: StatusView; revisions: Map<string, number>; }>();
+	// A status row's attachments are its revisions as registrations, kept
+	// while the revision holds: rebuilt every frame they were a new object
+	// and key per status per fighter (#6049).
+	const statuses = new Map<
+		number,
+		{ view: StatusView; revisions: Map<string, number>; attachments: Map<string, Attachment>; }
+	>();
+	// Each registration's key, by the registration (attachedKey): its
+	// fields are never written after it is made.
+	const attachedKeys = new WeakMap<Attachment, string>();
+	// The step's registration lists, refilled each frame and read only
+	// inside it (state attachments, then everything to register).
+	const stateAttachments: Attachment[] = [], registrations: Attachment[] = [];
 	const recordFor = ( effect: Attachment ) =>
 		effect.recordName ? namedCatalog?.[effect.recordName] : catalog?.[String( effect.skill )];
 	const attached = new Map<
@@ -735,15 +786,48 @@ export function createCharacterEffects(
 	}
 	/*
 	================
+	statusAttachments
+
+	One status row's revisions as registrations, into out: the row keeps
+	each attachment while its revision holds and drops the ones whose
+	status ended, so a held status registers the same object every frame.
+	================
+	*/
+	function statusAttachments(
+		gid: number,
+		row: { revisions: Map<string, number>; attachments: Map<string, Attachment>; },
+		out: Attachment[]
+	) {
+		for ( const recordName of row.attachments.keys() ) {
+			if ( !row.revisions.has( recordName ) ) row.attachments.delete( recordName );
+		}
+		for ( const recordName of row.revisions.keys() ) {
+			const revision = row.revisions.get( recordName )!;
+			let attachment = row.attachments.get( recordName );
+			if ( attachment?.receivedAtMs !== revision ) {
+				attachment = { gid, recordName, skill: 0, token: -1, phase: 0, receivedAtMs: revision };
+				row.attachments.set( recordName, attachment );
+			}
+			out.push( attachment );
+		}
+	}
+	/*
+	================
 	attachedKey
+
 	The identity of one attached effect instance: record, owner, token,
-	skill, phase and the time it was received.
+	skill, phase and the time it was received. Kept per registration
+	(attachedKeys), whose fields never change once it is made.
 	================
 	*/
 	function attachedKey( effect: Attachment ) {
-		return `${effect.recordName ?? "skill"}:${effect.gid}:${effect.token}:${effect.skill}:${effect.phase}:${
+		let key = attachedKeys.get( effect );
+		if ( key !== undefined ) return key;
+		key = `${effect.recordName ?? "skill"}:${effect.gid}:${effect.token}:${effect.skill}:${effect.phase}:${
 			effect.receivedAtMs ?? "entry"
 		}`;
+		attachedKeys.set( effect, key );
+		return key;
 	}
 	/*
 	================
@@ -1421,8 +1505,10 @@ export function createCharacterEffects(
 						adoptCast( cast.predictedToken, cast );
 					}
 				}
-				const castStates = new Map( gameplay?.casts.map( cast => [ cast.token, cast ] ) ?? [] );
-				const current = new Set( castStates.keys() );
+				castStates.clear();
+				for ( const cast of gameplay?.casts ?? [] ) castStates.set( cast.token, cast );
+				// The current casts: castStates' keys.
+				const current = castStates;
 				// A server correction of the local mover carries the world-placed
 				// visuals of its predicted casts with it (correction-carry.ts): the
 				// press placed them where the walk had run ahead. A cast the server
@@ -1441,10 +1527,15 @@ export function createCharacterEffects(
 						} );
 					} );
 				}
-				const byGid = new Map( entities.map( entity => [ entity.gid, entity ] ) );
+				indexStamp++;
+				for ( const entity of entities ) {
+					byGid.set( entity.gid, entity );
+					byGidStamps.set( entity.gid, indexStamp );
+				}
+				pruneUnstamped( byGid, byGidStamps, indexStamp );
 				// Port-only (#3921): the remembered casters and hit marks
 				// forget visuals that have ended, whatever the step.
-				const liveTokens = new Set<number>();
+				liveTokens.clear();
 				active.forEach( visual => {
 					if ( visual.token !== undefined ) liveTokens.add( visual.token );
 				} );
@@ -1563,8 +1654,12 @@ export function createCharacterEffects(
 					} );
 				}
 				hitLights.step( now, byGid );
-				const wantedPersistent = new Set<string>(),
-					presentation = new Map( presented.map( actor => [ actor.gid, actor ] ) );
+				const wantedPersistent = new Set<string>();
+				for ( const actor of presented ) {
+					presentation.set( actor.gid, actor );
+					presentationStamps.set( actor.gid, indexStamp );
+				}
+				pruneUnstamped( presentation, presentationStamps, indexStamp );
 				/*
 				================
 				stageAnchor
@@ -1661,11 +1756,13 @@ export function createCharacterEffects(
 				// keeps find()'s first row per gid; the revisions map mutates in
 				// place - its only reader iterates the stored row inside this
 				// same step, so the per-entity copy bought nothing.
-				const vitalsByGid = new Map<number, VitalState>();
 				for ( let rowIndex = 0, rowList = gameplay?.vitals ?? []; rowIndex < rowList.length; rowIndex++ ) {
 					const row = rowList[rowIndex]!;
-					if ( !vitalsByGid.has( row.gid ) ) vitalsByGid.set( row.gid, row );
+					if ( vitalStamps.get( row.gid ) === indexStamp ) continue;
+					vitalsByGid.set( row.gid, row );
+					vitalStamps.set( row.gid, indexStamp );
 				}
+				pruneUnstamped( vitalsByGid, vitalStamps, indexStamp );
 				for ( let entityIndex = 0; entityIndex < entities.length; entityIndex++ ) {
 					const entity = entities[entityIndex]!;
 					const mask = vitalsByGid.get( entity.gid )?.abnormal ?? 0;
@@ -1676,23 +1773,23 @@ export function createCharacterEffects(
 						const name = nameList[nameIndex]!;
 						if ( !revisions.has( name ) ) revisions.set( name, clock );
 					}
-					revisions.forEach( ( _value, name ) => {
-						if ( !view.names.includes( name ) ) revisions.delete( name );
-					} );
-					statuses.set( entity.gid, { view, revisions } );
+					for ( const name of revisions.keys() ) if ( !view.names.includes( name ) ) revisions.delete( name );
+					if ( prior ) prior.view = view;
+					else statuses.set( entity.gid, { view, revisions, attachments: new Map() } );
 					// 85C590 skips every material call while +0x2B6 is 1 (berserk):
 					// a status view cached from before berserk must not repaint or
 					// clear the hwan material register either.
 					const enabled = entity.appearanceState?.[2] === 1;
 					if ( !enabled && view.tint ) {
-						const script: MaterialScript = {
-							kind: "material",
-							from: view.tint.from,
-							to: view.tint.to,
-							durationMs: 1000
-						};
 						const row = materials.get( entity.gid );
 						if ( !row || row.script.kind !== "material" || row.script.from !== view.tint.from ) {
+							// Built on a change only: a tinted fighter keeps its row.
+							const script: MaterialScript = {
+								kind: "material",
+								from: view.tint.from,
+								to: view.tint.to,
+								durationMs: 1000
+							};
 							materials.set( entity.gid, {
 								script,
 								elapsed: 0,
@@ -3234,7 +3331,10 @@ export function createCharacterEffects(
 							// Only its time moves: the stored actor is pushed
 							// again, its clock in the frame's table.
 							if ( clocks ) {
-								clocks.set( visual.actor, { time: Math.max( 0, now - visual.at ) } );
+								clocks.set(
+									visual.actor,
+									timeEntry( visual.actor, Math.max( 0, now - visual.at ), now )
+								);
 								result.push( visual.actor );
 							} else result.push( { ...visual.actor, time: Math.max( 0, now - visual.at ) } );
 						}
@@ -3283,7 +3383,10 @@ export function createCharacterEffects(
 								};
 								keptByOwnerPose.set( row, kept );
 							}
-							clocks.set( kept.actor, { time: Math.max( 0, now - row.clock.started ) } );
+							clocks.set(
+								kept.actor,
+								timeEntry( kept.actor, Math.max( 0, now - row.clock.started ), now )
+							);
 							result.push( kept.actor );
 						}
 					}
@@ -3358,7 +3461,7 @@ export function createCharacterEffects(
 							};
 							keptByPose.set( visual, kept );
 						}
-						clocks.set( kept.actor, { time: age } );
+						clocks.set( kept.actor, timeEntry( kept.actor, age, now ) );
 						result.push( kept.actor );
 					}
 				} );
@@ -3367,31 +3470,25 @@ export function createCharacterEffects(
 					// A Blue Berserk player (any, once the roster told its level) wears the 2nd Hwan
 					// record (blue) when the named catalog has it.
 					const blueBody = !!namedCatalog?.[HWAN2_MODE_RECORD];
-					const stateEffects: Attachment[] = [ ...hwan ].filter( ( [, row] ) => row.active ).map( (
-						[gid, row]
-					) => blueBody && !!gameplay?.hwanLevels?.[gid] ?
-						{
-							gid,
-							recordName: HWAN2_MODE_RECORD,
-							skill: 0,
-							token: -1,
-							phase: 0,
-							receivedAtMs: row.revision
-						} :
-						{ gid, skill: -2147483648, token: -1, phase: 0, receivedAtMs: row.revision }
-					);
-					statuses.forEach( ( row, gid ) => {
-						row.revisions.forEach( ( revision, recordName ) => {
-							stateEffects.push( {
-								gid,
-								recordName,
-								skill: 0,
-								token: -1,
-								phase: 0,
-								receivedAtMs: revision
-							} );
-						} );
-					} );
+					const stateEffects = stateAttachments;
+					stateEffects.length = 0;
+					for ( const gid of hwan.keys() ) {
+						const row = hwan.get( gid )!;
+						if ( !row.active ) continue;
+						stateEffects.push(
+							blueBody && !!gameplay?.hwanLevels?.[gid] ?
+								{
+									gid,
+									recordName: HWAN2_MODE_RECORD,
+									skill: 0,
+									token: -1,
+									phase: 0,
+									receivedAtMs: row.revision
+								} :
+								{ gid, skill: -2147483648, token: -1, phase: 0, receivedAtMs: row.revision }
+						);
+					}
+					for ( const gid of statuses.keys() ) statusAttachments( gid, statuses.get( gid )!, stateEffects );
 					for ( let entityIndex4 = 0; entityIndex4 < entities.length; entityIndex4++ ) {
 						const entity = entities[entityIndex4]!;
 						const word = (entity.tidWord ?? 0) & 0xfffe;
@@ -3402,7 +3499,11 @@ export function createCharacterEffects(
 							stateEffects.push( { gid: entity.gid, skill, token: TRADE_IMBUE_TOKEN, phase: 0 } );
 						}
 					}
-					const registrations: Attachment[] = [ ...(gameplay?.attachedEffects ?? []), ...stateEffects ];
+					registrations.length = 0;
+					for ( const effect of gameplay?.attachedEffects ?? [] ) registrations.push( effect );
+					for ( let effectIndex = 0; effectIndex < stateEffects.length; effectIndex++ ) {
+						registrations.push( stateEffects[effectIndex]! );
+					}
 					for ( let effectIndex = 0; effectIndex < registrations.length; effectIndex++ ) {
 						const effect = registrations[effectIndex]!;
 						try {
@@ -3746,7 +3847,10 @@ export function createCharacterEffects(
 										};
 										keptByOwnerPose.set( visual, kept );
 									}
-									clocks.set( kept.actor, { time: Math.max( 0, now - visual.started - cycle ) } );
+									clocks.set(
+										kept.actor,
+										timeEntry( kept.actor, Math.max( 0, now - visual.started - cycle ), now )
+									);
 									result.push( kept.actor );
 								}
 							}
@@ -4240,7 +4344,7 @@ export function createCharacterEffects(
 							};
 							keptAttached.set( visual, kept );
 						}
-						clocks.set( kept.actor, { time: Math.max( 0, elapsed - cycle ) } );
+						clocks.set( kept.actor, timeEntry( kept.actor, Math.max( 0, elapsed - cycle ), now ) );
 						result.push( kept.actor );
 					}
 					for (
@@ -4289,7 +4393,10 @@ export function createCharacterEffects(
 								};
 								keptAuxiliary.set( auxiliary, kept );
 							}
-							clocks.set( kept.actor, { time: Math.max( 0, now - auxiliary.started - cycle ) } );
+							clocks.set(
+								kept.actor,
+								timeEntry( kept.actor, Math.max( 0, now - auxiliary.started - cycle ), now )
+							);
 							result.push( kept.actor );
 						}
 					}
@@ -4325,7 +4432,7 @@ export function createCharacterEffects(
 							kept = { pose: owner.pose, actor: { ...actor, pose: owner.pose, time: 0 } };
 							keptByPose.set( actor, kept );
 						}
-						clocks.set( kept.actor, { time: Math.max( 0, now - row.started ) } );
+						clocks.set( kept.actor, timeEntry( kept.actor, Math.max( 0, now - row.started ), now ) );
 						result.push( kept.actor );
 					}
 				} );
@@ -4737,7 +4844,7 @@ export function createCharacterEffects(
 					// in the frame's table.
 					if ( clocks ) {
 						const born = active.get( id )!.actor;
-						clocks.set( born, { time: 0 } );
+						clocks.set( born, timeEntry( born, 0, now ) );
 						result.push( born );
 					} else result.push( { ...active.get( id )!.actor, time: 0 } );
 				}

@@ -62,6 +62,10 @@ export type ModelResource = {
 	bytes: number;
 	radius: number;
 	dependencies?: readonly string[];
+	// The dependency closure is currently held on this resource's behalf:
+	// its hold count crossed zero while it was resident, or it entered
+	// residency already held (character-models holdModel).
+	closureHeld?: boolean;
 };
 
 /*
@@ -93,9 +97,16 @@ One batch's storage and draws, kept across frames while its rows fit.
 ================
 */
 export type CharacterBatch = {
-	signature: string;
+	// The preview flag the batch's rows were admitted under; membership
+	// is the retained gid list below, compared in place (admitBatch).
+	// GPUScene decides from its retained per-index state arrays the
+	// same way, never from a per-frame encoding of them.
+	preview: boolean;
+	// Its key in the batches map (character-batches.ts), carried so
+	// the plan scans the retained batch list without map entries.
+	id: string;
 	capacity: number;
-	gids: readonly number[];
+	gids: number[];
 	draws: GeometryDraw[];
 	instances: Float32Array;
 	// instances' first rows * 16 words, the view the draws take: rebuilt
@@ -182,15 +193,18 @@ One planned batch while its draws are built: its rows, model and storage.
 ================
 */
 export interface GroupFrame {
+	// One retained record per batch (character-draws.ts groupFrame),
+	// rewritten whole each frame the batch is prepared: the fields are
+	// the frame's, the record is the batch's.
 	readonly id: string;
-	readonly rows: CharacterActor[];
-	readonly resource: ModelResource;
-	readonly model: CharacterModel;
-	readonly plan: ModelResource["plan"];
-	readonly fading: boolean;
-	readonly modifierClocks: ReturnType<MaterialClocks["get"]> | undefined;
-	readonly batch: CharacterBatch;
-	readonly capacity: number;
+	rows: CharacterActor[];
+	resource: ModelResource;
+	model: CharacterModel;
+	plan: ModelResource["plan"];
+	fading: boolean;
+	modifierClocks: ReturnType<MaterialClocks["get"]> | undefined;
+	batch: CharacterBatch;
+	capacity: number;
 	instancesChanged: boolean;
 	// The rows' actor slots when the cull pass places them from the actor
 	// table (mapSlots); undefined when the batch is not GPU-culled.
@@ -214,7 +228,7 @@ Per-row instance streams one primitive's draw consumes.
 ================
 */
 export interface PrimitiveRows {
-	readonly instances: Float32Array;
-	readonly appearance: Float32Array | undefined;
-	readonly pointLights: Float32Array | undefined;
+	instances: Float32Array;
+	appearance: Float32Array | undefined;
+	pointLights: Float32Array | undefined;
 }

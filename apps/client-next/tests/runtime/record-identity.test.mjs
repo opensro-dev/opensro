@@ -16,10 +16,16 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { keepUnchanged, sameFieldsExcept, sameValue } = await import(
+const {
+	ENTITY_MOTION_FIELDS,
+	ENTITY_POSE_FIELDS,
+	keepUnchanged,
+	sameFieldsExcept,
+	sameValue
+} = await import(
 	"../../src/engine/foundation/world/record-identity.ts"
 );
-const { sameAppearanceEntity, sameMotionStamp } = await import(
+const { ENTITY_MOTION_FIELD_SET, ENTITY_POSE_FIELD_SET, sameAppearanceEntity, sameMotionStamp } = await import(
 	"../../src/engine/runtime/characters/presentation-due.ts"
 );
 const { createPresentation } = await import( "../../src/engine/runtime/presentation/presentation.ts" );
@@ -137,7 +143,17 @@ test("a motion input is the same while only the pose sample moves; a path or mod
 	const gated = { ...stamp( before ), gate: shut };
 	assert.ok( sameMotionStamp( gated, { ...gated } ) );
 	assert.ok( !sameMotionStamp( gated, { ...gated, gate: opening } ), "a gate state change decides again" );
-	assert.ok( sameFieldsExcept( { a: 1, b: 2 }, { a: 1, b: 3 }, { b: true } ) );
-	assert.ok( !sameFieldsExcept( { a: 1 }, { a: 1, b: 2 }, { b: true } ), "a new key counts" );
+	assert.ok( sameFieldsExcept( { a: 1, b: 2 }, { a: 1, b: 3 }, new Set( [ "b" ] ) ) );
+	assert.ok( !sameFieldsExcept( { a: 1 }, { a: 1, b: 2 }, new Set( [ "b" ] ) ), "a new key counts" );
+	assert.deepEqual(
+		[ ...ENTITY_POSE_FIELD_SET ].sort(),
+		Object.keys( ENTITY_POSE_FIELDS ).sort(),
+		"the pose set is the pose record"
+	);
+	assert.deepEqual(
+		[ ...ENTITY_MOTION_FIELD_SET ].sort(),
+		Object.keys( ENTITY_MOTION_FIELDS ).sort(),
+		"the motion set is the motion record"
+	);
 	world.dispose();
 });

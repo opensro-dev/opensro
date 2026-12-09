@@ -110,6 +110,9 @@ function demandFixture( demand ) {
 		p = createCharacterPresentation( {
 			assets,
 			renderer: {
+				// No view: every character stays awake (presentation-view.ts).
+				presentationView: () => null,
+				presentationCamera: () => null,
 				setCharacterModel: c.model,
 				setCharacterAssembly: c.assembly,
 				setCharacterActors: c.actors,

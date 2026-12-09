@@ -27,7 +27,8 @@ export function createCharacterHierarchy() {
 	return {
 		update( actors: readonly CharacterActor[] ) {
 			let changed = !valid || actors.length !== byGid.size;
-			for ( const actor of actors ) {
+			for ( let actorIndex = 0, actorList = actors; actorIndex < actorList.length; actorIndex++ ) {
+				const actor = actorList[actorIndex]!;
 				const parent = actor.attachment?.gid ?? actor.mountedOn;
 				if ( !byGid.has( actor.gid ) || parents.get( actor.gid ) !== parent ) changed = true;
 			}
@@ -36,14 +37,16 @@ export function createCharacterHierarchy() {
 				byGid.clear();
 				parents.clear();
 			}
-			for ( const actor of actors ) {
+			for ( let actorIndex2 = 0, actorList2 = actors; actorIndex2 < actorList2.length; actorIndex2++ ) {
+				const actor = actorList2[actorIndex2]!;
 				byGid.set( actor.gid, actor );
 				parents.set( actor.gid, actor.attachment?.gid ?? actor.mountedOn );
 			}
 			if ( changed ) {
 				valid = false;
 				const next = new Map<number, CharacterActor[]>();
-				for ( const actor of actors ) {
+				for ( let actorIndex3 = 0, actorList3 = actors; actorIndex3 < actorList3.length; actorIndex3++ ) {
+					const actor = actorList3[actorIndex3]!;
 					const chain: CharacterActor[] = [];
 					for ( let current: CharacterActor | undefined = actor; current; ) {
 						if ( chain.some( row => row.gid === current!.gid ) || chain.length >= 8 ) {

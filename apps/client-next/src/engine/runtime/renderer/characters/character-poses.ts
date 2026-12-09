@@ -89,7 +89,12 @@ The first primitive that keeps a model off the GPU palette path
 ================
 */
 function cpuPoseReason( model: CharacterModel ): string {
-	for ( const primitive of model.primitives ) {
+	for (
+		let primitiveIndex = 0, primitiveList = model.primitives;
+		primitiveIndex < primitiveList.length;
+		primitiveIndex++
+	) {
+		const primitive = primitiveList[primitiveIndex]!;
 		if ( primitive.emission ) return "emitter";
 		if ( primitive.ribbon ) return "ribbon";
 		if ( primitive.billboard ) return "billboard";
@@ -159,11 +164,12 @@ export function createPoseOrder() {
 	const compare = ( a: number, b: number ) => optional[a]! - optional[b]! || sampled[a]! - sampled[b]!;
 	return function order(
 		frameActors: readonly CharacterActor[],
-		wanted: ReadonlySet<number>,
+		wanted: { has( gid: number ): boolean; },
 		sample?: ( gid: number ) => number | undefined
 	): readonly CharacterActor[] {
 		needed.length = 0;
-		for ( const actor of frameActors ) {
+		for ( let actorIndex = 0, actorList = frameActors; actorIndex < actorList.length; actorIndex++ ) {
+			const actor = actorList[actorIndex]!;
 			if ( wanted.has( actor.gid ) ) needed.push( actor );
 		}
 		if ( !sample ) return needed;
@@ -180,7 +186,10 @@ export function createPoseOrder() {
 		}
 		indices.sort( compare );
 		ordered.length = 0;
-		for ( const index of indices ) ordered.push( needed[index]! );
+		for ( let indexIndex = 0, indexList = indices; indexIndex < indexList.length; indexIndex++ ) {
+			const index = indexList[indexIndex]!;
+			ordered.push( needed[index]! );
+		}
 		return ordered;
 	};
 }
@@ -265,7 +274,8 @@ export function createCharacterPoses(
 			number
 		>;
 		state.pose.addCpuReasons( folded );
-		for ( const reason of POSE_CPU_REASONS ) {
+		for ( let reasonIndex = 0, reasonList = POSE_CPU_REASONS; reasonIndex < reasonList.length; reasonIndex++ ) {
+			const reason = reasonList[reasonIndex]!;
 			retiredCpuReasons[reason] = retiredCpuReasons[reason]! - folded[reason]!;
 		}
 	}
@@ -335,7 +345,12 @@ export function createCharacterPoses(
 	*/
 	function sharedPose( actor: CharacterActor ): CharacterPose | undefined {
 		const candidates = framePoses?.get( actor.model )?.get( actor.time );
-		for ( const candidate of candidates ?? [] ) {
+		for (
+			let candidateIndex = 0, candidateList = candidates ?? [];
+			candidateIndex < candidateList.length;
+			candidateIndex++
+		) {
+			const candidate = candidateList[candidateIndex]!;
 			if ( samePoseInputs( candidate.actor, actor ) ) return candidate.pose;
 		}
 		return undefined;
@@ -539,7 +554,8 @@ export function createCharacterPoses(
 	================
 	*/
 	function takeMissing( actor: CharacterActor, pose: CharacterPose ) {
-		for ( const clip of pose.takeMissingClips() ) {
+		for ( let clipIndex = 0, clipList = pose.takeMissingClips(); clipIndex < clipList.length; clipIndex++ ) {
+			const clip = clipList[clipIndex]!;
 			if ( degradations.length >= MAX_POSE_DEGRADATIONS ) return;
 			const message = `Missing animation ${clip} on ${actor.model}`;
 			degradations.push( { code: "animation-clip-missing", message } );
@@ -808,9 +824,14 @@ export function createCharacterPoses(
 		unchanged; a busy crowd cannot starve its tail.
 		================
 		*/
-		evaluateNeeded( frameActors: readonly CharacterActor[], needed: ReadonlySet<number> ) {
+		evaluateNeeded( frameActors: readonly CharacterActor[], needed: { has( gid: number ): boolean; } ) {
 			const sample = hooks.frameWork() ? sampledPose : undefined;
-			for ( const actor of poseOrder( frameActors, needed, sample ) ) {
+			for (
+				let actorIndex2 = 0, actorList2 = poseOrder( frameActors, needed, sample );
+				actorIndex2 < actorList2.length;
+				actorIndex2++
+			) {
+				const actor = actorList2[actorIndex2]!;
 				if ( models.get( actor.model )?.model ) poseFor( actor );
 			}
 			const probe = hooks.probe();
@@ -825,7 +846,7 @@ export function createCharacterPoses(
 		only an evaluator past the park bound drops, as all did before.
 		================
 		*/
-		retireUnneeded( needed: ReadonlySet<number> ) {
+		retireUnneeded( needed: { has( gid: number ): boolean; } ) {
 			const probe = hooks.probe();
 			for ( const gid of poses.keys() ) {
 				if ( !needed.has( gid ) ) poses.delete( gid );

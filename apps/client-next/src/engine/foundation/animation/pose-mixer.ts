@@ -238,7 +238,8 @@ export function createLayerMixer( ports: MixerPorts ) {
 		for ( let n = 0; n < model.nodes.length; n++ ) {
 			if ( ready[n] === UNSETTLED ) clearWeights( n );
 		}
-		for ( const layer of layers ) {
+		for ( let layerIndex = 0, layerList = layers; layerIndex < layerList.length; layerIndex++ ) {
+			const layer = layerList[layerIndex]!;
 			if ( mixesIn( layer, lane ) ) blendLayerRemaining( layer, ready );
 		}
 		for ( let n = 0; n < model.nodes.length; n++ ) {
@@ -272,7 +273,8 @@ export function createLayerMixer( ports: MixerPorts ) {
 	*/
 	function mixLaneChain( layers: readonly PoseLayer[], chain: Int32Array, count: number, lane: PoseLayer["lane"] ) {
 		for ( let i = 0; i < count; i++ ) clearWeights( chain[i]! );
-		for ( const layer of layers ) {
+		for ( let layerIndex2 = 0, layerList2 = layers; layerIndex2 < layerList2.length; layerIndex2++ ) {
+			const layer = layerList2[layerIndex2]!;
 			if ( mixesIn( layer, lane ) ) blendLayerChain( layer, chain, count );
 		}
 		for ( let i = 0; i < count; i++ ) commitNode( chain[i]! );
@@ -297,7 +299,10 @@ export function createLayerMixer( ports: MixerPorts ) {
 		================
 		*/
 		blendRemaining( layers: readonly PoseLayer[], ready: Uint8Array ) {
-			for ( const lane of LANES ) mixLaneRemaining( layers, ready, lane );
+			for ( let laneIndex = 0, laneList = LANES; laneIndex < laneList.length; laneIndex++ ) {
+				const lane = laneList[laneIndex]!;
+				mixLaneRemaining( layers, ready, lane );
+			}
 		},
 		/*
 		================
@@ -307,7 +312,10 @@ export function createLayerMixer( ports: MixerPorts ) {
 		================
 		*/
 		blendChain( layers: readonly PoseLayer[], chain: Int32Array, count: number ) {
-			for ( const lane of LANES ) mixLaneChain( layers, chain, count, lane );
+			for ( let laneIndex2 = 0, laneList2 = LANES; laneIndex2 < laneList2.length; laneIndex2++ ) {
+				const lane = laneList2[laneIndex2]!;
+				mixLaneChain( layers, chain, count, lane );
+			}
 		},
 		directRemaining: sampleDirectRemaining,
 		/*

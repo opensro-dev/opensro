@@ -93,7 +93,7 @@ function presentCounted( sceneSize, holders, sceneryActors = 0 ) {
 		animationHolders: []
 	}, {
 		resources: { ready: () => true, duration: () => 1 },
-		renderer: { presentationNight: () => true },
+		renderer: { presentationNight: () => true, presentationView: () => null, presentationCamera: () => null },
 		modelEmission: createModelEmission( (() => {
 			let id = -1;
 			return () => id--;

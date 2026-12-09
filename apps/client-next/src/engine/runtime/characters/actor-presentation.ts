@@ -15,7 +15,7 @@ presentation-state phase and finalization.
 
 ===========================================================================
 */
-import type { AnimationParticleSet } from "@/engine/foundation/animation/animation-emission";
+import type { AnimationParticleSet, AnimationHolder } from "@/engine/foundation/animation/animation-emission";
 import type { ModelParticle } from "@/engine/foundation/animation/model-particles";
 import type { CharacterActor } from "@/engine/contracts/character";
 import { createActorAppearance } from "./actor-appearance";
@@ -46,6 +46,7 @@ createActorPresentation
 */
 export function createActorPresentation( owner: ActorOwner ) {
 	const actorAppearance = createActorAppearance( owner ), actorMotion = createActorMotion( owner );
+
 	return {
 		/*
 		================
@@ -69,14 +70,17 @@ export function createActorPresentation( owner: ActorOwner ) {
 			const selected = undroppedLoot( frame.selected, pendingDeaths );
 			const appearanceActive = new Set( selected.map( entity => entity.gid ) );
 			for ( const gid of appearances.keys() ) if ( !appearanceActive.has( gid ) ) appearances.delete( gid );
-			const animationHolders: { actor: CharacterActor; sets: readonly AnimationParticleSet[]; }[] = [];
+			const animationHolders: AnimationHolder[] = [];
 			const particleHolders: { actor: CharacterActor; particles: readonly ModelParticle[]; }[] = [];
 			// Fortress clothing compares every player with the local one; look
 			// it up once per frame (the index holds every row by its gid).
 			const localEntity = gameplay ? entitiesByGid.get( gameplay.localGid ) : undefined;
-			const pass: ActorPass = { animationHolders, particleHolders, localEntity };
+			const pass: ActorPass = { animationHolders, particleHolders, localEntity, listening: false };
 			for ( const entity of selected ) {
 				active.add( entity.gid );
+				const tier = owner.view.tier( entity.gid );
+				if ( tier === "asleep" && owner.keepShown( entity.gid, frame ) ) continue;
+				pass.listening = tier === "listening" && owner.output.displayed.has( entity.gid );
 				try {
 					const appearance = actorAppearance.resolve( entity, frame, pass );
 					if ( !appearance ) continue;
@@ -85,6 +89,9 @@ export function createActorPresentation( owner: ActorOwner ) {
 					output.failure = String( error );
 					output.failureCause = error;
 				}
+				// Heard off view: advance stopped after the sound keys; the actor
+				// last shown stands for it.
+				if ( pass.listening ) owner.keepShown( entity.gid, frame );
 			}
 			return { animationHolders, particleHolders };
 		}

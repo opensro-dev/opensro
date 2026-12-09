@@ -247,6 +247,9 @@ async function presenterFixture() {
 		}
 	};
 	const renderer = {
+		// No view: every character stays awake (presentation-view.ts).
+		presentationView: () => null,
+		presentationCamera: () => null,
 		setCharacterModel() {},
 		setCharacterAssembly() {},
 		retainCharacterModels() {},

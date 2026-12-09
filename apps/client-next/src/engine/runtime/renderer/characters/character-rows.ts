@@ -108,8 +108,12 @@ export function stableSlots( previous: readonly number[], rows: CharacterActor[]
 	byGid.clear();
 	slots.length = 0;
 	arrivals.length = 0;
-	for ( const actor of rows ) byGid.set( actor.gid, actor );
-	for ( const gid of previous ) {
+	for ( let actorIndex = 0, actorList = rows; actorIndex < actorList.length; actorIndex++ ) {
+		const actor = actorList[actorIndex]!;
+		byGid.set( actor.gid, actor );
+	}
+	for ( let gidIndex = 0, gidList = previous; gidIndex < gidList.length; gidIndex++ ) {
+		const gid = gidList[gidIndex]!;
 		const actor = byGid.get( gid ) ?? null;
 		if ( actor ) byGid.delete( gid );
 		slots.push( actor );
@@ -119,8 +123,37 @@ export function stableSlots( previous: readonly number[], rows: CharacterActor[]
 	let next = fillVacancies( slots, arrivals );
 	closeGaps( slots );
 	rows.length = 0;
-	for ( const actor of slots ) rows.push( actor! );
+	for ( let actorIndex2 = 0, actorList2 = slots; actorIndex2 < actorList2.length; actorIndex2++ ) {
+		const actor = actorList2[actorIndex2]!;
+		rows.push( actor! );
+	}
 	for ( ; next < arrivals.length; next++ ) rows.push( arrivals[next]! );
+}
+
+/*
+================
+rowSample
+
+What a row's draws read of its animation this frame. A clocked plan (an
+effect program, whose materials and particles read the row's time) reads
+the sampled time itself. Any other batch reads its animation only through
+the row's skeletal pose, so the pose's revision is the whole of it: with
+the GPU skeleton pass a clocked pose keeps its revision while the render
+clock samples it, and the batch need not be rebuilt for a time that moved
+(teamfight census 2026-12-08: 58.9 of 59.2 rows rebuilt a frame for time
+alone). Without the pass every frame is a new revision, as before. A row
+with no pose falls back to its time. Revisions are stored negated so a
+stamp never equals a time.
+================
+*/
+export function rowSample(
+	group: GroupFrame,
+	actor: CharacterActor,
+	revisionOf: ( gid: number ) => number | undefined
+): number {
+	if ( group.plan.clocked ) return actor.time;
+	const revision = revisionOf( actor.gid );
+	return revision === undefined ? actor.time : -1 - revision;
 }
 
 /*
@@ -128,19 +161,26 @@ export function stableSlots( previous: readonly number[], rows: CharacterActor[]
 batchPoseKey
 
 The key of everything the batch's draws read from its rows; undefined
-when they must be rebuilt anyway: a row's sampled time changed, or the
-batch carries cloth, which advances on frame time even when its skeletal
-pose is unchanged. A billboard or a preview reads the view too.
+when they must be rebuilt anyway: a row's sample (rowSample) changed, or
+the batch carries cloth, which advances on frame time even when its
+skeletal pose is unchanged. A billboard or a preview reads the view too.
+A row's layers reach a skeletal draw only through its pose, so a batch
+that is not clocked keys them by the sample, not by their per-frame times.
 ================
 */
-export function batchPoseKey( frame: PrepareFrame, group: GroupFrame ): string | undefined {
+export function batchPoseKey(
+	frame: PrepareFrame,
+	group: GroupFrame,
+	revisionOf: ( gid: number ) => number | undefined
+): string | undefined {
 	const { rows, plan, batch } = group, { origin, preview, view } = frame, opacity = frame.opacity;
 	const billboard = plan.billboard, clocked = plan.clocked;
 	if ( billboard && !view ) throw new Error( "Missing effect camera basis" );
 	const timed = ( actor: CharacterActor ) => clocked || plan.clips.get( actor.clip )?.channels.length;
-	const timeChanged = batch.draws.length > 0 &&
-		rows.some( ( actor, i ) => actor.time !== batch.times[i] && timed( actor ) );
-	if ( timeChanged || plan.cloth ) return undefined;
+	const sample = ( actor: CharacterActor ) => timed( actor ) ? rowSample( group, actor, revisionOf ) : 0;
+	const sampleChanged = batch.draws.length > 0 &&
+		rows.some( ( actor, i ) => timed( actor ) && sample( actor ) !== batch.times[i] );
+	if ( sampleChanged || plan.cloth ) return undefined;
 	return JSON.stringify( [
 		origin,
 		preview,
@@ -159,9 +199,9 @@ export function batchPoseKey( frame: PrepareFrame, group: GroupFrame ): string |
 			opacity( actor ),
 			actor.emissionEnd,
 			actor.clip,
-			timed( actor ) ? actor.time : 0,
+			sample( actor ),
 			actor.loop,
-			actor.layers,
+			clocked ? actor.layers : null,
 			actor.boneRotation,
 			actor.attachment,
 			frame.chains.get( actor.gid )!.slice( 1 )
@@ -284,9 +324,15 @@ export function createCharacterRows(
 		writeBatchRows( frame: PrepareFrame, group: GroupFrame ) {
 			const { rows, model, batch } = group;
 			rowPoses.length = 0;
-			for ( const actor of rows ) rowPoses.push( preparedPose( actor ) );
+			for ( let actorIndex3 = 0, actorList3 = rows; actorIndex3 < actorList3.length; actorIndex3++ ) {
+				const actor = actorList3[actorIndex3]!;
+				rowPoses.push( preparedPose( actor ) );
+			}
 			const refusals = batch.streams?.update( rowPoses, frame.geometry.prepareGpuBones, model );
-			for ( const reason of refusals ?? [] ) poses.reportGpuRefusal( rows[0]!.model, reason );
+			for ( let reasonIndex = 0, reasonList = refusals ?? []; reasonIndex < reasonList.length; reasonIndex++ ) {
+				const reason = reasonList[reasonIndex]!;
+				poses.reportGpuRefusal( rows[0]!.model, reason );
+			}
 			for ( let i = 0; i < rows.length; i++ ) {
 				const pose = rowPoses[i]!, transform = writeRowMatrix( frame, group, i );
 				for ( let p = 0; transform && p < model.primitives.length; p++ ) {

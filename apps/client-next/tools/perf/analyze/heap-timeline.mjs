@@ -5,7 +5,7 @@ heap-timeline.mjs - allocation report from a DevTools heap timeline
 
 Usage:
   node --max-old-space-size=14000 tools/perf/analyze/heap-timeline.mjs FILE.heaptimeline
-       [--top N] [--callers FN]
+       [--top N] [--callers FN] [--maps DIR]
 
 A heap timeline ("Allocation instrumentation on timeline") holds the heap
 snapshot taken at its end plus an allocation trace tree: every allocating
@@ -19,6 +19,14 @@ reports:
 - callers (--callers FN): the stacks that call functions whose key starts
   with FN, by the bytes those calls allocated.
 
+Heap timeline positions are one-based (line and column), unlike a CPU
+profile's zero-based call frames; checked 2026-12-08 against the same
+function in a trace of the same bundle (writeBatchRows, line 22 against 21).
+
+--maps DIR names functions by their source (the beta package's private/maps),
+as trace.mjs does; a production bundle's frames are otherwise minified names
+on one line of one file.
+
 For allocations during a benchmark scenario, a sampled heap profile is
 lighter: tools/perf/bench --heap, read with analyze/profile.mjs.
 
@@ -30,6 +38,7 @@ sliced out by bracket matching and parsed one at a time.
 import { openSync, readSync, fstatSync, closeSync } from "node:fs";
 import path from "node:path";
 import { parseOptions, table as weightTable } from "../core/report.mjs";
+import { createSymbolizer } from "../core/symbols.mjs";
 
 const CHUNK = 64 << 20;
 
@@ -124,18 +133,35 @@ function table( map, top ) {
 report
 ================
 */
-function report( file, top, callersOf ) {
+async function report( file, top, callersOf, maps ) {
 	const buffer = readFile( file );
 	const meta = section( buffer, "snapshot" ).meta;
 	const infos = section( buffer, "trace_function_infos" ) ?? [];
 	const tree = section( buffer, "trace_tree" ) ?? [];
 	const strings = section( buffer, "strings" ) ?? [];
 	const infoWidth = meta.trace_function_info_fields.length;
+	const symbols = maps ? await createSymbolizer( { maps } ) : null;
+	if ( symbols ) {
+		const urls = new Set();
+		for ( let base = 0; base < infos.length; base += infoWidth ) urls.add( strings[infos[base + 2]] ?? "" );
+		await symbols.prepare( [ ...urls ].filter( url => url.startsWith( "http" ) ) );
+	}
+	const names = new Map();
 	const nameOf = index => {
+		if ( names.has( index ) ) return names.get( index );
 		const base = index * infoWidth, name = strings[infos[base + 1]] || "(anonymous)";
-		const script = strings[infos[base + 2]] ?? "", line = infos[base + 4];
+		const script = strings[infos[base + 2]] ?? "", line = infos[base + 4], column = infos[base + 5];
+		const found = symbols && script.startsWith( "http" ) ?
+			symbols.frame( { functionName: name, url: script, lineNumber: line - 1, columnNumber: column - 1 } ) :
+			null;
 		const file = script ? script.split( /[\\/]/ ).slice( -2 ).join( "/" ).replace( /\?.*$/, "" ) : "";
-		return file ? `${name} ${file}:${line + 1}` : name;
+		const key = found?.file ?
+			`${found.name} ${found.file}:${found.line}` :
+			file ?
+			`${name} ${file}:${line}` :
+			name;
+		names.set( index, key );
+		return key;
 	};
 	// trace_tree nodes: [ id, function_info_index, count, size, [ children... ] ].
 	const self = new Map(), inclusive = new Map(), byNode = new Map(), callers = new Map();
@@ -217,7 +243,7 @@ function report( file, top, callersOf ) {
 	console.log( out.join( "\n" ) );
 }
 
-const USAGE = "heap-timeline.mjs FILE.heaptimeline [--top N] [--callers FN]";
-const options = parseOptions( process.argv.slice( 2 ), { top: 30, callers: "" }, USAGE );
+const USAGE = "heap-timeline.mjs FILE.heaptimeline [--top N] [--callers FN] [--maps DIR]";
+const options = parseOptions( process.argv.slice( 2 ), { top: 30, callers: "", maps: "" }, USAGE );
 if ( !options.files[0] ) throw Error( `usage: ${USAGE}` );
-report( options.files[0], options.top, options.callers || undefined );
+await report( options.files[0], options.top, options.callers || undefined, options.maps || undefined );
