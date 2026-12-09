@@ -168,7 +168,7 @@ test("a block read still in flight keeps the cache past the idle spell", async (
 	mock.timers.enable( { apis: [ "setTimeout" ] } );
 	try {
 		const downloads = [];
-		let release;
+		let release = () => {};
 		const held = new Promise( resolve => release = resolve );
 		const blocks = createPackBlocks( async ( url, limit, signal, range ) => {
 			downloads.push( range.start );
