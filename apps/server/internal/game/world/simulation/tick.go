@@ -102,6 +102,9 @@ type Ticker struct {
 	// character is in the division; nil means no party knowledge, and an
 	// invisible character is then shown to no other player.
 	Parties func(division string) []PeerParty
+	// ReplaySnapshot completes and wraps a requested replay snapshot
+	// (replay_snapshot.go; port-only, custom). nil, the feature is off.
+	ReplaySnapshot func(ReplaySnapshotScene) (Frame, bool)
 	// StallReport is how long a tick runs before the watchdog logs what it
 	// is doing (tick_watchdog.go). Values <= 0 use DefaultTickStallReport.
 	StallReport time.Duration
@@ -164,6 +167,10 @@ type Ticker struct {
 	orderValues    []SessionSnapshot
 	done           chan struct{}
 	once           sync.Once
+
+	// snapshotScratch is the drained replay-snapshot requests, by scene
+	// (replay_snapshot.go), kept between ticks like resumedScratch.
+	snapshotScratch map[string]ReplaySnapshotRequest
 	// labels is the tick goroutine's open-zone pprof label
 	// (zone_labels.go); stepRestores caches, per label a step
 	// replaces, the closer that puts it back (tick goroutine only).
@@ -240,6 +247,9 @@ type divisionTickWork struct {
 	// resumed is the tick-wide set of resumed scene identities
 	// (prepareTick's drain), shared by every division's work.
 	resumed map[string]bool
+	// snapshots is the tick-wide set of replay-snapshot requests
+	// (replay_snapshot.go), shared like resumed.
+	snapshots map[string]ReplaySnapshotRequest
 }
 
 /*
@@ -571,6 +581,11 @@ func (t *Ticker) runDivision(scope *labelScope, work divisionTickWork, tick, now
 	for _, session := range work.sessions {
 		if work.resumed[session.SessionID] {
 			t.repushResumedViewer(work, session, tick, nowMs)
+		}
+	}
+	for _, session := range work.sessions {
+		if request, ok := work.snapshots[session.SessionID]; ok {
+			t.pushReplaySnapshot(work, session, request, tick, nowMs)
 		}
 	}
 	span.End()

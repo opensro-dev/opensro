@@ -280,29 +280,9 @@ func (ops *MonsterMoverOps) runScopeVisibility(nowMs int64, sessions []SessionSn
 		// row is gone is not marked shown; the actor is gone too,
 		// which moves the stamp, so a later leg re-reads in full.
 		enterOne := func(instance monster.Instance) {
-			mover, ok := ops.Monsters.Mover(session.DivisionID, instance.Gid)
+			frames, ok := ops.monsterEnterFrames(session.DivisionID, instance, nowMs)
 			if !ok {
 				return
-			}
-			// Mid-flight scope-enter: resolve the interpolated XZ onto the
-			// terrain (BUG-8 second injection path, board seq735/seq779) so
-			// the spawn single never ships a chord height.
-			pose := mover.LivePoseAt(nowMs, ops.GroundHeight)
-			at := Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z, Angle: pose.Heading}
-			payload := BuildMonsterSpawnSingle(monsterWireDefFromInstance(instance, nowMs), instance.Gid, at)
-			if instance.Ref.EventActor {
-				// Job war (jobwar_actor.go): the Behemoth is first seen as a transport.
-				payload = jobWarSpawnPayload(instance, at)
-			}
-			frames := []Frame{{
-				ScopeGID: instance.Gid, ScopeVisible: true,
-				Opcode: wire.OpSingleObjectSpawn, Payload: payload,
-			}}
-			if instance.AbnormalMask() != 0 {
-				frames = append(frames, Frame{Opcode: OpVitalsUpdate, Payload: MonsterAbnormalPayload(instance)})
-			}
-			if instance.CurrentHP != 0 && mover.InFlight(nowMs) {
-				frames = append(frames, monsterInFlightSnapshotFrames(instance, mover, nil)...)
 			}
 			push.PushToSession(session.SessionID, frames)
 			shown[instance.Gid] = true
@@ -491,4 +471,44 @@ func (ops *MonsterMoverOps) runScopeVisibility(nowMs int64, sessions []SessionSn
 			}
 		}
 	}
+}
+
+/*
+================
+MonsterMoverOps.monsterEnterFrames
+
+The frames that bring one monster into a viewer's scene: one 0x30D7
+single at the monster's LIVE pose (a wanderer spawns where it is, not at
+its anchor), its abnormal states, and while a segment is IN FLIGHT the
+channel push and CURRENT goal, so the viewer integrates the same walk the
+rest of the division sees. False when the mover row is gone: the actor is
+gone too. The scope leg pushes these; the replay snapshot reads them.
+================
+*/
+func (ops *MonsterMoverOps) monsterEnterFrames(divisionID string, instance monster.Instance, nowMs int64) ([]Frame, bool) {
+	mover, ok := ops.Monsters.Mover(divisionID, instance.Gid)
+	if !ok {
+		return nil, false
+	}
+	// Mid-flight scope-enter: resolve the interpolated XZ onto the
+	// terrain (BUG-8 second injection path, board seq735/seq779) so
+	// the spawn single never ships a chord height.
+	pose := mover.LivePoseAt(nowMs, ops.GroundHeight)
+	at := Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z, Angle: pose.Heading}
+	payload := BuildMonsterSpawnSingle(monsterWireDefFromInstance(instance, nowMs), instance.Gid, at)
+	if instance.Ref.EventActor {
+		// Job war (jobwar_actor.go): the Behemoth is first seen as a transport.
+		payload = jobWarSpawnPayload(instance, at)
+	}
+	frames := []Frame{{
+		ScopeGID: instance.Gid, ScopeVisible: true,
+		Opcode: wire.OpSingleObjectSpawn, Payload: payload,
+	}}
+	if instance.AbnormalMask() != 0 {
+		frames = append(frames, Frame{Opcode: OpVitalsUpdate, Payload: MonsterAbnormalPayload(instance)})
+	}
+	if instance.CurrentHP != 0 && mover.InFlight(nowMs) {
+		frames = append(frames, monsterInFlightSnapshotFrames(instance, mover, nil)...)
+	}
+	return frames, true
 }
