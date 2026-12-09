@@ -260,9 +260,12 @@ export function merchantQuote(
 merchantHonorAffordable
 
 Whether the Activity Honor balance the shop sent covers an offer's honor
-row for quantity packages (port-only, SRO_ACTIVITY_HONOR). Without a
-balance (natively) the server alone decides, with the native
-UIIT_MSG_TC_LACK_HONOR_POINT refusal, so this never refuses.
+price for quantity packages (port-only, SRO_ACTIVITY_HONOR): the honor row
+of a gold-and-honor package (the Honor Shop's arms) or the single price of
+an honor-only offer (the Devil's Spirit goods since the #5860 fold), so
+both refuse a short buy the same way. Without a balance (natively) the
+server alone decides, with the native UIIT_MSG_TC_LACK_HONOR_POINT
+refusal, so this never refuses.
 ================
 */
 export function merchantHonorAffordable(
@@ -270,10 +273,15 @@ export function merchantHonorAffordable(
 	quantity: number,
 	honorPoints: number | undefined
 ): boolean {
-	if ( honorPoints === undefined || !("prices" in item) || !item.prices ) return true;
-	const row = item.prices.find( price => price.currency === SHOP_CURRENCY_HONOR );
-	if ( !row ) return true;
-	return BigInt( row.amount ) * BigInt( quantity ) <= BigInt( honorPoints );
+	if ( honorPoints === undefined || !("price" in item) ) return true;
+	const row = "prices" in item ? item.prices?.find( price => price.currency === SHOP_CURRENCY_HONOR ) : undefined;
+	const amount = row ?
+		row.amount :
+		"currency" in item && item.currency === SHOP_CURRENCY_HONOR ?
+		item.price :
+		undefined;
+	if ( amount === undefined ) return true;
+	return BigInt( amount ) * BigInt( quantity ) <= BigInt( honorPoints );
 }
 
 // MERCHANT_PRICE_ROW_STEP is the height of one currency row in the package

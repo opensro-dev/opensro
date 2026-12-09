@@ -314,6 +314,19 @@ test("an honor offer checks the shop's honor balance when one is sent", () => {
 	);
 });
 
+test("an honor-only offer checks the same balance (the #5860 Devil's Spirit goods)", () => {
+	const shop = fixture();
+	shop.offers[0] = { ...shop.offers[0], price: "60", currency: 32, prices: undefined };
+	const selection = merchantSelection( "buy", 0, shop, inventory );
+	assert.equal( merchantQuote( selection, shop, inventory, "1", "0" ).valid, true, "natively the server decides" );
+	assert.equal( merchantQuote( selection, { ...shop, honorPoints: 60 }, inventory, "1", "0" ).valid, true );
+	assert.equal(
+		merchantQuote( selection, { ...shop, honorPoints: 59 }, inventory, "1", "0" ).valid,
+		false,
+		"honor short"
+	);
+});
+
 /*
 ================
 merchantDropRefusalLines
