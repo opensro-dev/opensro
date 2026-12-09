@@ -19,6 +19,7 @@ import { parseJmxResourceBsr } from "../world/objects/formats.mjs";
 import { loadDataAsset, loadMaterialTextures } from "../shared/jmxAssetIO.mjs";
 import { quatRotateComponents } from "../shared/math3d.mjs";
 import { materialBsrModifiers } from "../shared/bsrModifiers.mjs";
+import { SKILL_EFFECT_ANIMATION_NAME_ID_ROWS } from "./native/skillEffectAnimationRegistry.ts";
 
 export const NATIVE_CREATE_PREVIEW_ANIMATION_SET_NAMES = [
 	// InitGlobalAnimationSetNameStrings + ItemTypeWord_ToAnimationSetName.
@@ -74,6 +75,30 @@ export const NATIVE_ATTACK_STATE_CLIPS = [
 	{ stateId: 0x10, role: "attack3" },
 	{ stateId: 0x11, role: "attack4" }
 ];
+
+/** Stable GLB role for a native skill/ready/wait animation name ("ANI_SKILL_40" -> "skill40"). */
+export function skillAnimationRoleForName( name ) {
+	return name.replace( /^ANI_/, "" ).toLowerCase().replace( /^skill_/, "skill" ).replace( /^(ready|wait)0*/, "$1" );
+}
+
+// skilldata_*.txt's ShotAnim column (effectRecords.json's shotAnim) names the caster's
+// own authored pose for a skill cast -- ANI_SKILL_1..100, ANI_READY01..05 or ANI_WAIT01..05
+// (skillEffectAnimationRegistry.ts's native data_ccd620 table, the same 118-row set
+// SkillAnimationSet_ParseRow accepts). Until now buildAvatar.mjs only baked the 4
+// ANI_ATTACK* states, so every skill whose ShotAnim is one of these (the vast majority --
+// sro-332's audit found ~4400 of ~5260 skill records carry one) had no clip to play and
+// GameAvatar.SkillAttackClip fell back to a generic attack1-4 guess instead of the skill's
+// own pose (sro-357). Bake them the same way: stateId/role rows, keyed off the SAME
+// native table GameAvatar reads ShotAnim names from, so this list can never drift from it.
+// Excludes ANI_ATTACK1-4: NATIVE_ATTACK_STATE_CLIPS already bakes those exact (stateId, role)
+// pairs above, and double-pushing an identical role here would bake the same clip bytes twice.
+// ANI_ATTACK5-9 (state 183-186/190) have no earlier table entry, so they stay in.
+export const NATIVE_SKILL_STATE_CLIPS = SKILL_EFFECT_ANIMATION_NAME_ID_ROWS
+	.filter( ( [name] ) =>
+		!/^ANI_ATTACK[1-4]$/.test( name ) &&
+		name !== "ANI_HAMMER" && name !== "ANI_HANDLOOF" && name !== "ANI_TROW"
+	)
+	.map( ( [name, stateId] ) => ({ stateId, role: skillAnimationRoleForName( name ) }) );
 
 // Complete default-set reaction family around the exact state-11/state-4
 // selections. The ordinary/hard hits, knockdown, down-damage and wake-up are
@@ -218,6 +243,37 @@ export function pickWeaponAttackStateClips( bsr ) {
 		const set = bsr.animationSets?.find( ( entry ) => entry.name.toLowerCase() === setName );
 		if ( !set ) continue;
 		for ( const { stateId, role } of NATIVE_ATTACK_STATE_CLIPS ) {
+			const state = set.states.find( ( entry ) => entry.stateId === stateId );
+			if ( state?.animationPath ) {
+				clips.push( {
+					role: weaponAttackAnimationRoleForSetName( role, setName ),
+					path: state.animationPath
+				} );
+			}
+		}
+	}
+	return clips;
+}
+
+/*
+================
+pickWeaponSkillStateClips
+
+Export a skill's own authored pose, weapon-set-suffixed exactly like
+pickWeaponAttackStateClips (so GameAvatar's StanceOr keeps working unchanged):
+"skill40-bow" when the weapon set authors a distinct clip for state 120, else
+the caller falls back to the plain "skill40" (NATIVE_SKILL_STATE_CLIPS over
+the default set) or further down to attack1-4. A role not authored by ANY
+set/the default set for this body simply never appears in clips -- same
+missing-is-fine contract every other pick* function here already has.
+================
+*/
+export function pickWeaponSkillStateClips( bsr ) {
+	const clips = [];
+	for ( const setName of NATIVE_CREATE_PREVIEW_ANIMATION_SET_NAMES ) {
+		const set = bsr.animationSets?.find( ( entry ) => entry.name.toLowerCase() === setName );
+		if ( !set ) continue;
+		for ( const { stateId, role } of NATIVE_SKILL_STATE_CLIPS ) {
 			const state = set.states.find( ( entry ) => entry.stateId === stateId );
 			if ( state?.animationPath ) {
 				clips.push( {
@@ -507,6 +563,17 @@ export async function assembleAvatar( bsrAssetPath, options = {} ) {
 					role: attackClip.role,
 					path: attackClip.path,
 					clip: parseBan( await loadDataAsset( attackClip.path ), attackClip.path )
+				} );
+			}
+			// sro-357: a skill's ShotAnim (e.g. CH bow skill 1081's ANI_SKILL_40) names its own
+			// authored cast pose, distinct from the weapon's plain attack1-4 combo (confirmed on
+			// chinaman_fighter.bsr's "bow" set: state 120's skill_ch_bow_shoot.ban vs state 2's
+			// skill_ch_bow_normal.ban). Bake it weapon-suffixed the same way attack1-4 already are.
+			for ( const skillClip of pickWeaponSkillStateClips( bsr ) ) {
+				clips.push( {
+					role: skillClip.role,
+					path: skillClip.path,
+					clip: parseBan( await loadDataAsset( skillClip.path ), skillClip.path )
 				} );
 			}
 		}
