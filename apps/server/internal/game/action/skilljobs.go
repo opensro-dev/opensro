@@ -290,12 +290,13 @@ func (rt *Runtime) restorableSkillJob(skillID uint32) (enterworld.SkillRow, bool
 skillJobCannotEngage
 
 A saved skill job engages only when its skill exists and authors a
-duration: native's keeper makes the job only when
-CTJ_SkillKeeper::CanEngage (0x650D40) passes, and a skill without dura
-fails it (0x3003). Restore drops any other job once, so it is neither
-installed nor kept. Live held such jobs on monster attacks (33093, 33432,
-33472 among them, 2026-12-09) that no current producer writes; kept, each
-logged an error at every login and blocked the operator's stat reset.
+duration: the reference server's keeper makes the job at load only when
+the skill engages, and a skill without dura cannot (error 0x3003).
+Restore drops any other job once, so it is neither installed nor kept.
+Live held 15 such jobs (33093, 33095, 33432, 33434, 33472), unchanged
+since at least 2026-12-08: ids saved before skill ids were pinned to
+their codes (#3935), which this data gives to monster attacks. Kept,
+each logged an error at every login and blocked the operator's stat reset.
 ================
 */
 func (rt *Runtime) skillJobCannotEngage(skillID uint32) bool {
