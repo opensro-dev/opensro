@@ -232,8 +232,8 @@ export const rules = {
 	createBufferSource: [ runtime + "audio/audio.ts" ],
 	createGain: [ runtime + "audio/audio.ts" ],
 	// The viewer page drives its own frames (viewer-runtime.ts, docs/guides/VIEWER.md).
-	requestAnimationFrame: [ runtime + "runtime.ts", runtime + "viewer-runtime.ts" ],
-	cancelAnimationFrame: [ runtime + "runtime.ts", runtime + "runtime-lifetime.ts" ],
+	requestAnimationFrame: [ runtime + "runtime-frame.ts", runtime + "viewer-runtime.ts" ],
+	cancelAnimationFrame: [ runtime + "runtime-frame.ts", runtime + "runtime-lifetime.ts" ],
 	// The asset loader owns progress/retry timers; persistent storage owns bounded
 	// optional-cache deadlines, cleared on settlement or owner timeout. The
 	// background installer owns its whole-game pause recheck (#3926): one timer

@@ -325,6 +325,8 @@
     "src/engine/runtime/runtime-sound-cues.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/runtime-movement-trace.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/runtime-world-entry.ts": "src/engine/runtime/runtime.ts",
+    "src/engine/runtime/runtime-frame.ts": "src/engine/runtime/runtime.ts",
+    "src/engine/runtime/runtime-frame-ports.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/runtime-ui-stage.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/runtime-session-phase.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/runtime-telemetry.ts": "src/engine/runtime/runtime.ts",
