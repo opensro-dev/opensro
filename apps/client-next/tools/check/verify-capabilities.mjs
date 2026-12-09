@@ -70,6 +70,10 @@ const ASYNC_OWNERS = [
 	runtime + "bug-report/transcode.ts",
 	runtime + "bug-report/archive.ts",
 	runtime + "bug-report/journal.ts",
+	// The developer replay recorder's save: the references file from the
+	// cache, then the gzip of the file (#6049).
+	runtime + "replay/replay.ts",
+	runtime + "replay/replay-file.ts",
 	// The 3D viewer's still: one GPU copy mapped back, then encoded to a
 	// PNG and posted to the embedding page (docs/guides/VIEWER.md).
 	runtime + "renderer/device/portrait-readback.ts",
@@ -92,6 +96,12 @@ const bugReport = runtime + "bug-report/bug-report.ts",
 	bugTrimmer = runtime + "bug-report/trimmer.ts",
 	bugTranscode = runtime + "bug-report/transcode.ts",
 	bugJournal = runtime + "bug-report/journal.ts";
+// The developer replay recorder (#6049) and the Record control it shares
+// with the bug reporter.
+const replayRecorder = runtime + "replay/replay.ts",
+	replayInput = runtime + "replay/input-capture.ts",
+	replayFile = runtime + "replay/replay-file.ts",
+	recordControl = "src/engine/foundation/ui/record-control.ts";
 const thunder = runtime + "renderer/device/thunder.ts";
 const timing = runtime + "renderer/device/timing.ts";
 const waterReflection = runtime + "renderer/device/water-reflection.ts";
@@ -221,7 +231,9 @@ export const rules = {
 		runtime + "platform/ui/drag-shield.ts",
 		bugRecorder,
 		bugDialog,
-		bugTrimmer
+		bugTrimmer,
+		recordControl,
+		replayRecorder
 	],
 	// The picking mask readback, shared by the renderer and the asset worker.
 	// The viewer encodes its still to a PNG (docs/guides/VIEWER.md).
@@ -323,6 +335,10 @@ export const rules = {
 		bugTrimmer,
 		bugTranscode,
 		bugJournal,
+		// The Record control's click; the replay recorder's input, only
+		// while it records (an AbortController removes both).
+		recordControl,
+		replayInput,
 		// The 3D viewer's drag and wheel on its picture canvas (docs/guides/VIEWER.md).
 		runtime + "viewer/viewer.ts"
 	],
@@ -332,6 +348,8 @@ export const rules = {
 		// The transport's cert-hash document before a WebTransport attempt (#1448).
 		runtime + "simulation/worker/network/wt-path.ts",
 		bugReport,
+		// The replay recorder's references file, from the browser cache (#6049).
+		replayFile,
 		// The Agent's one GET /title/build for the FPS chip.
 		buildInfo,
 		// The Agent's public schedule feed for the port-only Event Calendar (#3532).

@@ -73,6 +73,7 @@ export type UiEventPorts = {
 	zoomRail( capped: boolean ): void;
 	dungeonFootsteps( enabled: boolean ): void;
 	wholeGameInstall( enabled: boolean ): void;
+	replayRecorder( enabled: boolean ): void;
 	otherPlayerEffects( value: ExperimentalOptions["otherPlayerEffects"] ): void;
 	audioOptions( value: AudioOptions ): void;
 	gameOptions( value: GameOptions ): void;
@@ -128,6 +129,8 @@ export function createUiEvents( ports: UiEventPorts ) {
 		// Port-only, not native (#5802): off keeps DIRT on dungeon floors.
 		ports.dungeonFootsteps( value.dungeonFootsteps );
 		ports.wholeGameInstall( value.wholeGameInstall );
+		// Port-only, custom (#6049): the developer replay recorder.
+		ports.replayRecorder( value.replayRecorder );
 		ports.otherPlayerEffects( value.otherPlayerEffects );
 		ports.session( { kind: "experimental-gameplay", value: experimentalGameplay( value ) } );
 	}

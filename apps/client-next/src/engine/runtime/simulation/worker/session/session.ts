@@ -401,6 +401,8 @@ export function createSession(): SessionOwner {
 			if ( isWorldCommand( command ) ) return worldCommand( command );
 			if ( command.kind === "gameplay" ) return gameplay( command, now );
 			if ( command.kind === "bug-report" ) return fileBugReport( command );
+			if ( command.kind === "replay-record" ) return world.record();
+			if ( command.kind === "replay-stop" ) return world.stopRecording();
 			if ( command.kind !== "client-report" ) return preference( command );
 			incidents.client( command, {
 				phase: state.phase,
@@ -432,6 +434,7 @@ export function createSession(): SessionOwner {
 		},
 		takeWorld: () => world.take(),
 		takeNetJournal: () => world.takeNetJournal(),
+		takeReplay: () => world.takeReplay(),
 		ackWorld: sequence => world.ack( sequence ),
 		/*
 		================

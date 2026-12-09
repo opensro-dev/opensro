@@ -18,6 +18,7 @@ import { createWalkingPathMemory, restoreWalkingPaths } from "@/engine/foundatio
 import type { WorkerMessage, HostMessage } from "@/engine/contracts/simulation";
 import type { SimulationHost, SimulationObservation } from "@/engine/contracts/runtime";
 import { NET_JOURNAL_FIELDS } from "@/engine/contracts/network";
+import type { ReplayEvent } from "@/engine/contracts/replay";
 import { createInputSequence } from "@/engine/foundation/gameplay/movement-input";
 // The bug report's frame journal keeps at least this many recent frames.
 const NET_JOURNAL_KEPT = 8192;
@@ -25,9 +26,12 @@ const NET_JOURNAL_KEPT = 8192;
 /*
 ================
 createSimulationHost
+
+replay receives the replay recorder's events as they land (runtime/replay;
+none arrive unless a recording was asked for).
 ================
 */
-export function createSimulationHost(): SimulationHost {
+export function createSimulationHost( replay: ( event: ReplayEvent ) => void = () => undefined ): SimulationHost {
 	const worker = new Worker( new URL( "./worker/entry.ts", import.meta.url ), {
 		type: "module",
 		name: "sro-simulation"
@@ -84,6 +88,10 @@ tab; worker messages do not.
 		}
 		if ( event.data.kind === "session" ) {
 			sessionState = event.data.state;
+			return;
+		}
+		if ( event.data.kind === "replay" ) {
+			replay( event.data.event );
 			return;
 		}
 		if ( event.data.kind === "net-journal" ) {

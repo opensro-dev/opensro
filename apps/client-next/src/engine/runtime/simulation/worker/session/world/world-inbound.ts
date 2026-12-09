@@ -22,6 +22,7 @@ import {
 	ENTER_WORLD_RESULT_OPCODE,
 	OBJECT_LIST_FINALIZE_OPCODE,
 	PREDICTED_MOVE_RESULT_OPCODE,
+	REPLAY_SNAPSHOT_OPCODE,
 	RESET_CLIENT_ACK_OPCODE,
 	RESET_CLIENT_OPCODE,
 	RESET_REGION_OPCODE,
@@ -59,7 +60,8 @@ InboundParts
 The session's record and the owners a frame reaches: the world core and
 the departure watch (world.ts children, so named by their shape here),
 the network owner's send, the references load, the entry deadline and the
-attempt's evidence; and the session's own request, failure and departure.
+attempt's evidence; the replay recorder's tap; and the session's own request,
+failure and departure.
 ================
 */
 export interface InboundParts {
@@ -72,6 +74,11 @@ export interface InboundParts {
 	readonly referenceLoad: ReturnType<typeof createReferenceLoad>;
 	readonly entryDeadline: ReturnType<typeof createEntryDeadline>;
 	readonly attemptEvidence: ReturnType<typeof createAttemptEvidence>;
+	readonly replay: {
+		recording(): boolean;
+		frame( frame: WireFrame ): void;
+		begin( payload: Uint8Array, base: string ): void;
+	};
 	send( frame: WireFrame ): void;
 	request( kind: MintKind ): void;
 	failed( error: string, frame?: WireFrame, reason?: NetworkFailure ): void;
@@ -86,7 +93,7 @@ createWorldInbound
 export function createWorldInbound( parts: InboundParts ) {
 	const state = parts.state, core = parts.core, departure = parts.departure;
 	const referenceLoad = parts.referenceLoad, entryDeadline = parts.entryDeadline;
-	const attemptEvidence = parts.attemptEvidence;
+	const attemptEvidence = parts.attemptEvidence, replay = parts.replay;
 
 	/*
 	================
@@ -208,6 +215,9 @@ export function createWorldInbound( parts: InboundParts ) {
 		// note progress: reference bytes alone prove the link during a load.
 		if ( referenceLoad.busy() ) return false;
 		noteProgress();
+		// The replay recorder copies each frame once, as it is taken; off, this
+		// is the only cost it adds (replay-tap.ts).
+		if ( replay.recording() ) replay.frame( frame );
 		if ( frame.opcode === TRANSPORT_WELCOME_OPCODE ) return receiveWelcome( frame );
 		if ( frame.opcode === ENTER_WORLD_RESULT_OPCODE ) return receiveEnterWorld( frame );
 		if ( frame.opcode === PREDICTED_MOVE_RESULT_OPCODE ) return receivePredictedMove( frame );
@@ -266,6 +276,7 @@ export function createWorldInbound( parts: InboundParts ) {
 	*/
 	function receiveTransportControl( frame: WireFrame ) {
 		if ( frame.opcode === TRANSPORT_PONG_OPCODE ) return;
+		if ( frame.opcode === REPLAY_SNAPSHOT_OPCODE ) return replay.begin( frame.payload, state.transport );
 		throw new Error( `Unsupported transport control ${frame.opcode}`, { cause: "unsupported_feature" } );
 	}
 	/*

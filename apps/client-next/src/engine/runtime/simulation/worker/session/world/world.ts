@@ -35,6 +35,7 @@ import { type Completion, createMintQueue, type Mint, type MintKind } from "./mi
 import { createReferenceLoad, type LoadWorldReferences } from "./reference-load";
 import { isDefinitiveRefusal, retryDelay, shouldRetry, WORLD_TIMEOUT_ERROR } from "./retry-policy";
 import { worldEndpoints } from "./world-endpoint";
+import { createReplayTap } from "./replay-tap";
 import { createWorldInbound } from "./world-inbound";
 import { createWorldState, transition } from "./world-state";
 import {
@@ -51,7 +52,7 @@ import {
 } from "./world-incident";
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import type { ClientIncident, NetworkFailure, WireFrame } from "@/engine/contracts/network";
-import { GAME_READY_OPCODE } from "@/engine/contracts/opcodes";
+import { GAME_READY_OPCODE, REPLAY_SNAPSHOT_REQUEST_OPCODE } from "@/engine/contracts/opcodes";
 
 // The wait for the EnterWorld answer once the entry is presented. The
 // answer is one multi-megabyte record: on the WebTransport path its
@@ -68,6 +69,8 @@ import { GAME_READY_OPCODE } from "@/engine/contracts/opcodes";
 // and this wait is where it fails.
 const ENTER_WORLD_ANSWER_TIMEOUT_MS = 60000;
 const MAX_CHARACTER_NAME_LENGTH = 64;
+// A Record press outside a ready world (replay-tap.ts).
+const REPLAY_NOT_IN_WORLD = "Enter the world before recording a replay";
 // The stall watch names this lane when the core names none.
 const DEFAULT_STALL_LANE = "request";
 
@@ -106,6 +109,7 @@ export function createWorldSession(
 	const network = createNetwork( onNetworkFailure );
 	const core = createWorldCore( network.send );
 	const departure = createDeparture( network.send, core.notice );
+	const replay = createReplayTap();
 	const inbound = createWorldInbound( {
 		state,
 		core,
@@ -113,6 +117,7 @@ export function createWorldSession(
 		referenceLoad,
 		entryDeadline,
 		attemptEvidence,
+		replay,
 		send: frame => network.send( frame ),
 		request: kind => request( kind ),
 		failed: ( error, frame, reason ) => onNetworkFailure( error, frame, reason ),
@@ -202,6 +207,7 @@ export function createWorldSession(
 	================
 	*/
 	function cancel() {
+		replay.end();
 		mints.cancel();
 		referenceLoad.cancel();
 		network.disconnect();
@@ -582,6 +588,7 @@ export function createWorldSession(
 			takeCompletion();
 			inbound.takeReferences();
 			if ( !state.failure ) network.drain( inbound.receive );
+			replay.step();
 			noteActivity();
 			notePing();
 			// The world advances only once the scene is ready (0x3012 sent). On
@@ -607,6 +614,23 @@ export function createWorldSession(
 		takeNetJournal() {
 			return network.takeJournal();
 		},
+		/*
+		================
+		record
+
+		A Record press (port-only, custom, #6049): asks the server for its
+		replay snapshot, which starts the recording (replay-tap.ts). Only a
+		ready world can be recorded.
+		================
+		*/
+		record() {
+			if ( state.phase !== "world" || !state.ready ) return replay.refuse( REPLAY_NOT_IN_WORLD );
+			if ( replay.request( state.character ) ) {
+				network.send( { opcode: REPLAY_SNAPSHOT_REQUEST_OPCODE, payload: new Uint8Array() } );
+			}
+		},
+		stopRecording: () => replay.stop(),
+		takeReplay: () => replay.take(),
 		/*
 		================
 		status

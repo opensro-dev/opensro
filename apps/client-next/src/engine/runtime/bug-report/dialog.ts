@@ -27,6 +27,7 @@ import type { RecordingPhase } from "./recording";
 import type { Mp4Track } from "@/engine/foundation/media/mp4";
 import type { ArchivedSummary } from "./archive";
 import { createClipTrimmer, element, type ClipTrimmer } from "./trimmer";
+import { createRecordControl } from "@/engine/foundation/ui/record-control";
 
 const MIN_DESCRIPTION = 10;
 const MAX_DESCRIPTION = 2000;
@@ -179,7 +180,12 @@ export function createBugReportDialog( host: DialogHost ): BugReportDialog {
 	const chip = document.getElementById( "fps-chip" );
 	if ( chip ) chip.insertBefore( launcher, document.getElementById( "fps-readout" ) );
 	else document.body.append( launcher );
-	const recordControl = createRecordControl( host, signal );
+	const recordControl = createRecordControl( {
+		record: () => host.record(),
+		stop: () => host.stopRecording(),
+		labels: RECORD_LABELS,
+		status: RECORD_STATUS
+	}, signal );
 	launcher.before( recordControl.element );
 
 	let root: HTMLElement | null = null;
@@ -453,78 +459,4 @@ export function createBugReportDialog( host: DialogHost ): BugReportDialog {
 			recordControl.element.remove();
 		}
 	};
-}
-
-/*
-================
-RecordControl
-================
-*/
-interface RecordControl {
-	readonly element: HTMLElement;
-	show( phase: RecordingPhase, seconds: number, maxSeconds: number ): void;
-}
-
-/*
-================
-createRecordControl
-
-A round red Record button; while recording it becomes a pill with a
-pulsing dot, the elapsed time against the cap, and a square Stop button.
-show() runs every frame and writes the DOM only when the phase or the
-whole second changes.
-================
-*/
-function createRecordControl( host: DialogHost, signal: AbortSignal ): RecordControl {
-	const root = element( "div", "sro-bug-record" );
-	root.hidden = true;
-	const time = element( "span", "sro-bug-record__time" );
-	time.setAttribute( "role", "timer" );
-	time.hidden = true;
-	const button = element( "button", "sro-bug-record__button" );
-	button.type = "button";
-	button.append( element( "span", "sro-bug-record__icon" ) );
-	root.append( time, button );
-	let phase: RecordingPhase = "idle", shown = "";
-	button.addEventListener( "click", () => {
-		button.blur();
-		if ( phase === "idle" ) host.record();
-		else if ( phase !== "finishing" ) host.stopRecording();
-	}, { signal } );
-	show( "idle", 0, 0 );
-
-	/*
-	================
-	show
-	================
-	*/
-	function show( next: RecordingPhase, seconds: number, maxSeconds: number ) {
-		const whole = Math.floor( seconds );
-		const key = `${next} ${whole} ${maxSeconds}`;
-		if ( key === shown ) return;
-		shown = key;
-		phase = next;
-		root.dataset.phase = next;
-		button.title = RECORD_LABELS[next];
-		button.setAttribute( "aria-label", RECORD_LABELS[next] );
-		button.disabled = next === "finishing";
-		time.hidden = next === "idle";
-		time.textContent = next === "recording" ?
-			`${minutes( whole )} / ${minutes( maxSeconds )}` :
-			RECORD_STATUS[next];
-	}
-
-	return { element: root, show };
-}
-
-/*
-================
-minutes
-
-Whole seconds as m:ss, the recording timer's format.
-================
-*/
-function minutes( seconds: number ): string {
-	const value = Math.max( 0, Math.floor( seconds ) );
-	return `${Math.floor( value / 60 )}:${String( value % 60 ).padStart( 2, "0" )}`;
 }

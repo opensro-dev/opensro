@@ -36,6 +36,11 @@ export type WorkerMessage = {
 	// The transport's frame journal for bug reports, about once a second.
 	kind: "net-journal";
 	records: Float64Array;
+} | {
+	// The replay recorder's event (contracts/replay.ts); a stopped take's
+	// buffers ride transferred.
+	kind: "replay";
+	event: import("./replay").ReplayEvent;
 };
 /*
 ================

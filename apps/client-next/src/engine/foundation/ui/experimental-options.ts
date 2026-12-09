@@ -98,6 +98,9 @@ export interface ExperimentalOptions {
 	// Port-only, not native: beginner atlas on M, explicitly enabled.
 	readonly monsterGuide: boolean;
 	readonly developerDiagnostics: boolean;
+	// Port-only, custom (#6049): the developer replay recorder's Record
+	// control (runtime/replay). Off by default; off, nothing of it exists.
+	readonly replayRecorder: boolean;
 	// Video: renderer stages that deviate from the 2005 D3D9 look.
 	readonly postProcessing: boolean;
 	readonly anisotropicFiltering: boolean;
@@ -501,6 +504,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		safeLoadingScreen: enabled( "safeLoadingScreen" ),
 		monsterGuide: enabled( "monsterGuide" ),
 		developerDiagnostics: enabled( "developerDiagnostics" ),
+		replayRecorder: enabled( "replayRecorder" ),
 		postProcessing: enabled( "postProcessing" ),
 		anisotropicFiltering: enabled( "anisotropicFiltering" ),
 		heightFog: enabled( "heightFog" ),
