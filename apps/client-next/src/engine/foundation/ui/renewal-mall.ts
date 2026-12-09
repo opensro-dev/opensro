@@ -26,7 +26,7 @@ in code:
   sub-categories under it (00B75D00) and selects the first. Each sub is a
   116x23 CIFNewItemMallShopSubSlot (00B0BA50), its 93x15 title 43
   pixels in (00B0D1E0). The shipped window draws no picture behind a
-  sub, selected or not, and the selected one's title turns yellow (owner
+  sub, selected or not, and the selected one's title turns bold yellow (owner
   capture of the v1.696 client, 2026-12-09); 00B0D1E0 names
   mall_item_sub_button for the selected one, which that window never
   shows.

@@ -32008,6 +32008,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								// A caption: one line, centred as asked, cut with "...".
 								quads.push( ...text.quads( op.value, op.rect, op.rect, op.color, {
 									fontIndex: 0,
+									fontStyle: op.bold ? 2 : 0,
 									hAlign: op.hAlign,
 									vAlign: op.vAlign,
 									overflow: "ellipsis"

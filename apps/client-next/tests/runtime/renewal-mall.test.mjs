@@ -519,7 +519,7 @@ test("the rail, its sub-categories and the cards send their actions", () => {
 	assert.equal( button( ops, "item-mall-rail:0" ).selected, false );
 	// Each sub-category draws its caption from its title box, not only as
 	// the hit area's label; none draws a picture, the selected one's title
-	// is yellow.
+	// is bold yellow.
 	for ( const [index, caption] of [ [ 0, "Booth" ], [ 1, "Dress" ] ] ) {
 		const tab = button( ops, "item-mall-tab:" + index );
 		assert.equal( tab.label, caption );
@@ -532,12 +532,25 @@ test("the rail, its sub-categories and the cards send their actions", () => {
 		"",
 		""
 	] );
-	const titleColor = caption => {
+	const titleStyle = caption => {
 		const op = defined( ops.find( op => op.kind === "text" && op.value === caption ) );
-		return op.kind === "text" ? op.color : undefined;
+		return op.kind === "text" ? [ op.color, op.bold === true ] : undefined;
 	};
-	assert.deepEqual( titleColor( "Dress" ), [ 1, 1, 0, 1 ] );
-	assert.deepEqual( titleColor( "Booth" ), [ 1, 1, 1, 1 ] );
+	assert.deepEqual( titleStyle( "Dress" ), [ [ 1, 1, 0, 1 ], true ] );
+	assert.deepEqual( titleStyle( "Booth" ), [ [ 1, 1, 1, 1 ], false ] );
+	// Category titles are centred and white, open or not.
+	const strings = Object.fromEntries(
+		mallCategoriesLater().map( category => [ "UIIT_STT_SILKMALL_" + category.text, "Category " + category.text ] )
+	);
+	const titled = view( mall, { strings } );
+	for ( const index of [ 0, 1 ] ) {
+		const value = "Category " + mallCategoriesLater()[index].text;
+		const title = defined( titled.find( op => op.kind === "text" && op.value === value ) );
+		const slot = button( titled, "item-mall-rail:" + index ).rect;
+		assert.ok( title.kind === "text" );
+		assert.deepEqual( title.rect, [ slot[0] + 32, slot[1] + 8, 77, 16 ], value );
+		assert.deepEqual( [ title.hAlign, title.color ], [ 1, [ 1, 1, 1, 1 ] ], value );
+	}
 	// The open category's subs sit between it and the next category.
 	const avatar = button( ops, "item-mall-rail:1" ).rect, pet = button( ops, "item-mall-rail:2" ).rect;
 	assert.equal( button( ops, "item-mall-tab:0" ).rect[1], avatar[1] + avatar[3] );
