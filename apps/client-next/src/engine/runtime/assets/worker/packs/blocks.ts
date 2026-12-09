@@ -41,6 +41,12 @@ const BLOCK_CACHE_BYTES = 16 << 20;
 // Firefox) keeps the phone's 16.
 const ROOMY_DEVICE_GIB = 4;
 const ROOMY_BLOCK_CACHE_BYTES = 64 << 20;
+// How long the blocks stay resident after the last read. The budget pays
+// for a world entry or a teleport, whose reads come in waves a few
+// seconds apart; once reading stops, every demanded member is in the
+// persistent store and the resident blocks only hold RAM: 64 MiB of the
+// asset worker in the party bench at Jangan cave B3, after 120 s idle.
+const BLOCK_IDLE_MS = 15_000;
 // The most one ranged read spans. A member larger than this is its own block.
 const BLOCK_BYTES = 1 << 20;
 // Ranged reads in flight at once, per window.
@@ -122,6 +128,7 @@ export function createPackBlocks( download: PackDownload, signal: AbortSignal ) 
 	const plans = new Map<string, Map<string, Group>>();
 	const budget = blockCacheBytes();
 	let resident = 0, disposed = false, rangeBytes = 0, demandedBytes = 0;
+	let idleTimer: ReturnType<typeof setTimeout> | undefined;
 	const demanded = new Set<string>();
 	function alive() {
 		if ( disposed || signal.aborted ) throw Error( "Pack block owner disposed" );
@@ -174,6 +181,35 @@ export function createPackBlocks( download: PackDownload, signal: AbortSignal ) 
 	}
 	/*
 	================
+	releaseIdle
+
+	Lets every resident block go once no read has come for BLOCK_IDLE_MS.
+	A read still in flight keeps them: its wave is not over.
+	================
+	*/
+	function releaseIdle() {
+		idleTimer = undefined;
+		if ( disposed ) return;
+		if ( pending.size ) {
+			armIdleRelease();
+			return;
+		}
+		cache.clear();
+		resident = 0;
+	}
+	/*
+	================
+	armIdleRelease
+
+	Restarts the idle countdown: called on every block read.
+	================
+	*/
+	function armIdleRelease() {
+		clearTimeout( idleTimer );
+		idleTimer = setTimeout( releaseIdle, BLOCK_IDLE_MS );
+	}
+	/*
+	================
 	fetchBlock
 	================
 	*/
@@ -197,6 +233,7 @@ export function createPackBlocks( download: PackDownload, signal: AbortSignal ) 
 	*/
 	async function block( base: string, pack: PackDescriptor, start: number, end: number ) {
 		alive();
+		armIdleRelease();
 		const key = blockKey( base, pack, start, end );
 		let ready = residentBlock( key ) ?? pending.get( key );
 		while ( !ready && pending.size >= READS_IN_FLIGHT ) {
@@ -267,6 +304,8 @@ export function createPackBlocks( download: PackDownload, signal: AbortSignal ) 
 		},
 		dispose() {
 			disposed = true;
+			clearTimeout( idleTimer );
+			idleTimer = undefined;
 			cache.clear();
 			plans.clear();
 			demanded.clear();

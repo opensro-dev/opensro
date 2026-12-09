@@ -252,11 +252,14 @@ export const rules = {
 	// at a time, its loop ended by the row turning off or by disposal.
 	// The network owner arms the WebTransport connect and WELCOME deadlines
 	// (#1448), cleared on establishment, welcome, disconnect or disposal.
+	// The pack block cache releases its blocks after an idle spell, one
+	// timer re-armed per read and cleared on disposal.
 	setTimeout: [
 		runtime + "simulation/worker/clock/clock.ts",
 		runtime + "assets/worker/loader.ts",
 		runtime + "assets/worker/install.ts",
 		runtime + "assets/worker/packs/store/admission.ts",
+		runtime + "assets/worker/packs/blocks.ts",
 		runtime + "simulation/worker/network/network.ts",
 		runtime + "simulation/worker/network/wt-path.ts",
 		uiBridge
@@ -265,6 +268,7 @@ export const rules = {
 		runtime + "simulation/worker/clock/clock.ts",
 		runtime + "assets/worker/loader.ts",
 		runtime + "assets/worker/packs/store/admission.ts",
+		runtime + "assets/worker/packs/blocks.ts",
 		runtime + "simulation/worker/network/network.ts",
 		runtime + "simulation/worker/network/wt-path.ts",
 		uiBridge
