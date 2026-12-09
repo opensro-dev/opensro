@@ -5,7 +5,9 @@ party-join-progress.test.mjs - the party join progress is nonmodal
 
 The original client opens the join progress as a child section of the Party
 Match window and captures no input (634EB0, 62E820, read in Binary Ninja for
-the 925194b2a release). This file pins that the port keeps the HUD live while
+the 925194b2a release; the vSRO client's CIFPartyJoinProgress agrees: a
+draggable frame with a 200 ms gauge timer, no capture). This file pins that
+the port keeps the HUD live while
 it waits: its own box for ten seconds, every other control still answering.
 Moved out of ui-behavior.test.mjs, which held the opposite claim.
 
@@ -14,6 +16,7 @@ Moved out of ui-behavior.test.mjs, which held the opposite claim.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { defined } from "../helpers/defined.mjs";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 
 // 62E820: in joining mode the gauge fills over 0x2710 ms, then 634EB0 closes it.
@@ -70,17 +73,17 @@ test("native party join progress is nonmodal: its own box for ten seconds, the H
 	try {
 		for ( let t = 0; t < SETTLE_MS; t += STEP_MS ) f.ui.step( f.state, t );
 		f.state.gameplay = joining( f.state.gameplay );
-		let scene = f.ui.step( f.state, FIRST_LOOK );
+		let scene = defined( f.ui.step( f.state, FIRST_LOOK ) );
 		const box = scene.controls.find( c => c.id === PROGRESS_ID );
 		assert.deepEqual( box?.rect.slice( 2 ), PROGRESS_SIZE );
 		assert.ok( scene.controls.some( c => c.id !== PROGRESS_ID && !c.disabled ) );
 		assert.ok( gaugeShown( f ) );
 		// A hotkey still reaches the HUD while the request is out.
 		f.ui.event( { kind: "key", code: "KeyI" } );
-		scene = f.ui.step( f.state, FIRST_LOOK + STEP_MS );
+		scene = defined( f.ui.step( f.state, FIRST_LOOK + STEP_MS ) );
 		assert.ok( scene.controls.some( c => c.id === "close-window:Inventory" ) );
 		assert.equal( sent.length, 0 );
-		scene = f.ui.step( f.state, JOIN_AT + JOIN_PROGRESS_MS );
+		scene = defined( f.ui.step( f.state, JOIN_AT + JOIN_PROGRESS_MS ) );
 		assert.ok( !scene.controls.some( c => c.id === PROGRESS_ID ) );
 		assert.ok( !gaugeShown( f ) );
 	} finally {
