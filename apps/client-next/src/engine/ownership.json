@@ -270,6 +270,14 @@
     "src/engine/runtime/viewer-runtime.ts": "src/viewer.ts"
   },
   "internals": {
+    "src/engine/runtime/simulation/worker/session/world/link-watch.ts": "src/engine/runtime/simulation/worker/session/world/world.ts",
+    "src/engine/runtime/simulation/worker/session/world/retry-policy.ts": "src/engine/runtime/simulation/worker/session/world/world.ts",
+    "src/engine/runtime/simulation/worker/session/world/world-incident.ts": "src/engine/runtime/simulation/worker/session/world/world.ts",
+    "src/engine/runtime/simulation/worker/session/world/entry-answer.ts": "src/engine/runtime/simulation/worker/session/world/world.ts",
+    "src/engine/runtime/simulation/worker/session/world/world-endpoint.ts": "src/engine/runtime/simulation/worker/session/world/world.ts",
+    "src/engine/runtime/simulation/worker/session/world/attempt-evidence.ts": "src/engine/runtime/simulation/worker/session/world/world.ts",
+    "src/engine/runtime/simulation/worker/session/world/mint-queue.ts": "src/engine/runtime/simulation/worker/session/world/world.ts",
+    "src/engine/runtime/simulation/worker/session/world/reference-load.ts": "src/engine/runtime/simulation/worker/session/world/world.ts",
     "src/engine/runtime/assets/worker/packs/reader/state.ts": "src/engine/runtime/assets/worker/packs/packs.ts",
     "src/engine/runtime/assets/worker/packs/reader/manifests.ts": "src/engine/runtime/assets/worker/packs/packs.ts",
     "src/engine/runtime/assets/worker/packs/reader/hd-set.ts": "src/engine/runtime/assets/worker/packs/packs.ts",
