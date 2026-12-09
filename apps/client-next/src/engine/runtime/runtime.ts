@@ -22,6 +22,7 @@ file builds:
   per-frame presentation the frame hands on
 - runtime-world-entry.ts, runtime-ui-stage.ts, runtime-session-phase.ts:
   readiness, the interface and loading screen, the session's phase
+- runtime-lifetime.ts: the owners it created, disposed newest first
 - runtime-telemetry.ts, runtime-status.ts, runtime-incidents.ts,
   runtime-report-context.ts: measurement, standing errors, incidents and
   bug reports
@@ -33,6 +34,7 @@ its one awaited readback (the sealed frame barrier).
 */
 
 import { nativeHeadingYaw } from "@/engine/foundation/math/angles";
+import { createLifetime, disposeAfterFailure, type Lifetime } from "./runtime-lifetime";
 import { createRuntimeErrors } from "./runtime-errors";
 import { createIncidents, type IncidentFacts } from "./runtime-incidents";
 import { createSessionCommands } from "./runtime-session-commands";
@@ -127,76 +129,6 @@ const STRUCTURE_CLICK_THROUGH_STATE = 3;
 
 /*
 ================
-createLifetime
-
-Every owner the runtime created, disposed in reverse order, and the
-pending animation frame.
-================
-*/
-function createLifetime() {
-	type Cleanup = { dispose(): void; previous: Cleanup | null; };
-	let cleanups: Cleanup | null = null, disposed = false, raf = 0;
-
-	/*
-	================
-	dispose
-
-	Disposes every owner, newest first; every failure is collected and
-	thrown together once all have run.
-	================
-	*/
-	function dispose(): void {
-		if ( disposed ) return;
-		disposed = true;
-		const errors: unknown[] = [];
-		try {
-			cancelAnimationFrame( raf );
-		} catch ( error ) {
-			errors.push( error );
-		}
-		for ( let cleanup = cleanups; cleanup; cleanup = cleanups ) {
-			cleanups = cleanup.previous;
-			try {
-				cleanup.dispose();
-			} catch ( error ) {
-				errors.push( error );
-			}
-		}
-		if ( errors.length ) throw new AggregateError( errors, "Runtime cleanup failed" );
-	}
-
-	return {
-		/*
-		================
-		own
-
-		An owner the runtime disposes with itself.
-		================
-		*/
-		own<T extends { dispose(): void; }>( owner: T ): T {
-			cleanups = { dispose: () => owner.dispose(), previous: cleanups };
-			return owner;
-		},
-		dispose,
-		disposed: () => disposed,
-		/*
-		================
-		frameRequested
-
-		The animation frame the next frame waits on.
-		================
-		*/
-		frameRequested( id: number ) {
-			raf = id;
-		},
-		pendingFrame: () => raf
-	};
-}
-
-type Lifetime = ReturnType<typeof createLifetime>;
-
-/*
-================
 RuntimeStart
 ================
 */
@@ -224,22 +156,6 @@ export function startRuntime(
 	} catch ( error ) {
 		disposeAfterFailure( lifetime, error );
 		throw error;
-	}
-}
-
-/*
-================
-disposeAfterFailure
-
-A startup that threw disposes what it had created; a cleanup that fails
-too is thrown with the startup's error.
-================
-*/
-function disposeAfterFailure( lifetime: Lifetime, error: unknown ) {
-	try {
-		lifetime.dispose();
-	} catch ( cleanupError ) {
-		throw new AggregateError( [ error, cleanupError ], "Runtime startup and cleanup failed" );
 	}
 }
 

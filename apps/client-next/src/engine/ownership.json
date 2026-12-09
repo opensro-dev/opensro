@@ -410,6 +410,7 @@
     "src/engine/runtime/platform/ui/drag-shield.ts": "src/engine/runtime/platform/ui/ui.ts",
     "src/engine/runtime/platform/ui/touch-inspect.ts": "src/engine/runtime/platform/ui/ui.ts",
     "src/engine/runtime/runtime-errors.ts": "src/engine/runtime/runtime.ts",
+    "src/engine/runtime/runtime-lifetime.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/frame-probes.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/renderer/device/pipelines.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/fullscreen-shaders.ts": "src/engine/runtime/renderer/device/device.ts",

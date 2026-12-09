@@ -783,12 +783,82 @@
 		{
 			"consumer": "src/engine/runtime/platform/platform.ts",
 			"provider": "src/engine/runtime/runtime.ts",
-			"functions": [
-				"dispose",
-				"placementArmed",
-				"worldClick",
-				"worldPlayerMenu"
-			]
+			"functions": ["placementArmed", "worldClick", "worldPlayerMenu"]
+		},
+		{
+			"consumer": "src/engine/runtime/platform/platform.ts",
+			"provider": "src/engine/runtime/runtime-lifetime.ts",
+			"functions": ["dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/assets/assets.ts",
+			"functions": ["dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/audio/audio.ts",
+			"functions": ["dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/bug-report/bug-report.ts",
+			"functions": ["dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/build-info/build-info.ts",
+			"functions": ["dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/characters/characters.ts",
+			"functions": ["dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/frontend/frontend.ts",
+			"functions": ["dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/navigation/navigation.ts",
+			"functions": ["dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/platform/platform.ts",
+			"functions": ["dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/presentation/presentation.ts",
+			"functions": ["dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/release/release-watch.ts",
+			"functions": ["dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/renderer/renderer.ts",
+			"functions": ["dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/simulation/host.ts",
+			"functions": ["dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/world/world.ts",
+			"functions": ["dispose"]
 		},
 		{
 			"consumer": "src/engine/runtime/simulation/worker/session/world/world.ts",
