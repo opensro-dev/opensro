@@ -18,7 +18,7 @@ import {
 	thirdPersonYaw,
 	type SightMode
 } from "@/engine/foundation/rendering/camera-options";
-import type { InputOwner, InputCommand, RawInput } from "@/engine/contracts/input";
+import type { CameraInput, InputOwner, InputCommand, RawInput } from "@/engine/contracts/input";
 import { zoomCamera } from "@/engine/foundation/rendering/camera-wheel";
 import { virtualKey } from "@/engine/foundation/ui/input-options";
 import { cameraDragButtons } from "@/engine/foundation/ui/mouse-modes";
@@ -56,6 +56,27 @@ export function createInput(
 		yaw = initialCameraYaw(),
 		pitch = initialCameraPitch(),
 		distance = 80;
+	let observer: (( view: CameraInput ) => void) | null = null;
+	/*
+	================
+	dragCamera
+
+	67CCA0: mode 0 orbits while the right button is held, mode 1 while the
+	wheel button is (PointerEvent.buttons 2 / 4); the pitch holds still in
+	sight mode 2. The pointer is kept for the next move either way.
+	================
+	*/
+	function dragCamera( event: Extract<RawInput, { kind: "pointer"; }> ) {
+		const drag = cameraDragButtons( mouseMode );
+		if ( pointer && buttons & drag && event.buttons & drag ) {
+			yaw += (event.x - pointer.x) * DRAG_RADIANS_PER_PIXEL;
+			const lifted = pitch + (event.y - pointer.y) * Math.fround( DRAG_RADIANS_PER_PIXEL );
+			if ( sight !== 2 ) pitch = Math.max( -PITCH_LIMIT, Math.min( PITCH_LIMIT, lifted ) );
+			if ( observer ) observer( { yaw, pitch, distance } );
+		}
+		pointer = { x: event.x, y: event.y };
+		buttons = event.buttons;
+	}
 	return {
 		/*
 		================
@@ -117,6 +138,31 @@ export function createInput(
 		},
 		/*
 		================
+		placeCamera
+
+		Port-only, custom (the developer replay, #6049).
+		================
+		*/
+		placeCamera( view: CameraInput ) {
+			if ( !Number.isFinite( view.yaw ) || !Number.isFinite( view.pitch ) || !Number.isFinite( view.distance ) ) {
+				throw Error( "Invalid camera view" );
+			}
+			yaw = view.yaw;
+			pitch = Math.max( -PITCH_LIMIT, Math.min( PITCH_LIMIT, view.pitch ) );
+			distance = view.distance;
+		},
+		/*
+		================
+		observeCamera
+
+		Port-only, custom (the developer replay recorder, #6049).
+		================
+		*/
+		observeCamera( next: (( view: CameraInput ) => void) | null ) {
+			observer = next;
+		},
+		/*
+		================
 		accept
 		================
 		*/
@@ -136,27 +182,12 @@ export function createInput(
 			// Platform capture has already filtered UI-owned events. Camera
 			// response belongs to this display-thread owner, not worker ticks.
 			if ( event.kind === "pointer" ) {
-				// 67CCA0: mode 0 orbits while the right button is held, mode 1
-				// while the wheel button is (PointerEvent.buttons 2 / 4).
-				const drag = cameraDragButtons( mouseMode );
-				if ( pointer && buttons & drag && event.buttons & drag ) {
-					yaw += (event.x - pointer.x) * DRAG_RADIANS_PER_PIXEL;
-					if ( sight !== 2 ) {
-						pitch = Math.max(
-							-PITCH_LIMIT,
-							Math.min(
-								PITCH_LIMIT,
-								pitch + (event.y - pointer.y) * Math.fround( DRAG_RADIANS_PER_PIXEL )
-							)
-						);
-					}
-				}
-				pointer = { x: event.x, y: event.y };
-				buttons = event.buttons;
+				dragCamera( event );
 				return;
 			}
 			if ( event.kind === "wheel" ) {
 				distance = zoomCamera( distance, event.delta, zoomRailEnabled );
+				if ( observer ) observer( { yaw, pitch, distance } );
 				return;
 			}
 			if ( queue.length >= MAX_QUEUED_COMMANDS ) {

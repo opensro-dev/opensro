@@ -14,7 +14,17 @@
 		{
 			"consumer": "src/engine/runtime/replay/replay.ts",
 			"provider": "src/engine/runtime/runtime.ts",
-			"functions": ["session"]
+			"functions": ["entities", "session"]
+		},
+		{
+			"consumer": "src/engine/runtime/replay/input-capture.ts",
+			"provider": "src/engine/runtime/runtime.ts",
+			"functions": ["observe", "read"]
+		},
+		{
+			"consumer": "src/engine/runtime/input/input.ts",
+			"provider": "src/engine/runtime/replay/input-capture.ts",
+			"functions": ["callback:observe:0"]
 		},
 		{
 			"consumer": "src/engine/runtime/runtime-lifetime.ts",

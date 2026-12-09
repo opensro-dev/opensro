@@ -5,6 +5,7 @@ player.mjs - play a recorded live session back through this client, no server
 
 Usage: node tools/perf/replay/player.mjs FILE [--headed] [--base URL] [--seed N] [--tail MS] [--shot PNG]
        [--probe] [--spans] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S]
+       [--free-camera]
 
 FILE is a recording (.json or .json.gz): version 3 from the client's own
 Replay recorder (Experimental, #6049; recording.mjs), or an older one from
@@ -23,6 +24,10 @@ to enter):
 - the recorded mouse, wheel and keys, as trusted input (CDP Input.*: the
   canvas captures its pointer, which a synthetic DOM event cannot), each at
   its recorded offset, so the camera, clicks and windows move as they did;
+- the recorded camera (version 3): at each sample the camera is put back
+  where the recording had it (camera-track.mjs, through the runtime's
+  placeCamera), so a replayed ground click lands where the recorded one
+  did; the report's camera row gives the drift seen before each hold;
 - the recorded window size and pixel ratio;
 - the world references and the token mints the recording answered.
 
@@ -49,7 +54,8 @@ the loading screen releases it (RuntimeControl.worldEntered), not at the
 session's world phase, which begins while the catalogue, the scene and
 the character baselines still load: frames measured from the phase
 mixed a second of loading into the fight's figures. --shot saves the last
-frame as a PNG.
+frame as a PNG. A version 3 run of the whole clip adds the census: the
+shown world at its end against the one recorded at Stop (census.mjs).
 
 Captures over the world window, for tools/perf/replay/profile.mjs (one
 per pass: each costs the frames it measures):
@@ -64,16 +70,22 @@ per pass: each costs the frames it measures):
             the trace covers N seconds, from TRACE_SETTLE_MS into the world
             (a whole 30 s trace outgrows what the analyzer can read);
 --until S   the window ends S seconds into the stream (its frames after S
-            and the input after S are not played): a shorter run.
+            and the input after S are not played): a shorter run, with
+            no census;
+--free-camera
+            the recorded camera is measured but never held: the
+            camera goes where the replayed input alone takes it.
 
 The parts: recording.mjs reads the file, stand-in-agent.mjs answers the
 page's Agent, in-page.mjs is the code that runs in the page and the worker,
-input-replay.mjs replays the input and window-capture.mjs measures.
+input-replay.mjs replays the input, camera-track.mjs holds the camera,
+census.mjs compares the world and window-capture.mjs measures.
 
 Known differences from the live session: the bug-report settings the
-page fetched at boot (before any recorder ran) go unanswered, so the
-reporter is offered as unavailable; a v1 recording has no input, so its
-camera stays where entry put it.
+page fetched at boot are answered with the reporter off; a version 1
+recording has no input, so its camera stays where entry put it, and
+versions 1 and 2 carry no camera samples, so theirs follows the
+replayed input alone.
 
 ===========================================================================
 */
@@ -86,12 +98,14 @@ import { instrument } from "../core/frame-probe.mjs";
 import { entryOf, inputOf, readRecording, viewOf, worldSocket } from "./recording.mjs";
 import { routeAgent } from "./stand-in-agent.mjs";
 import { bootState, workerStandIn } from "./in-page.mjs";
+import { camerasOf, cameraTimeline, createCameraTrack } from "./camera-track.mjs";
+import { censusDiff, readCensus } from "./census.mjs";
 import { epochNow, playInput } from "./input-replay.mjs";
 import { captureWindow, frameReport, pageUrl, windowEnd } from "./window-capture.mjs";
 
 const USAGE =
 	"usage: node tools/perf/replay/player.mjs FILE [--headed] [--base URL] [--seed N] [--tail MS] [--shot PNG] " +
-	"[--probe] [--spans] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S]";
+	"[--probe] [--spans] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S] [--free-camera]";
 // The worker the game's session and socket live in (simulation/host.ts).
 const SIMULATION_WORKER = "sro-simulation";
 const MS_PER_SECOND = 1000;
@@ -205,7 +219,8 @@ export function parseArgs( argv ) {
 		gpuTime: false,
 		trace: null,
 		traceSeconds: 0,
-		until: 0
+		until: 0,
+		freeCamera: false
 	};
 	for ( let i = 0; i < argv.length; i++ ) {
 		const arg = argv[i];
@@ -220,6 +235,7 @@ export function parseArgs( argv ) {
 		else if ( arg === "--trace" ) options.trace = argv[++i];
 		else if ( arg === "--trace-seconds" ) options.traceSeconds = Number( argv[++i] );
 		else if ( arg === "--until" ) options.until = Number( argv[++i] );
+		else if ( arg === "--free-camera" ) options.freeCamera = true;
 		else if ( !options.file ) options.file = arg;
 		else throw Error( USAGE );
 	}
@@ -273,7 +289,9 @@ export async function play( options ) {
 		const t0 = await pollWorker( ports, "the stream's start", state => state.t0, PHASE_TIMEOUT_MS );
 		const cdp = await page.context().newCDPSession( page );
 		const lastFrame = windowEnd( frames, options.until ), played = input.filter( event => event.at <= lastFrame );
-		const inputPlayed = playInput( cdp, played, t0 );
+		const track = createCameraTrack( { page, free: options.freeCamera } );
+		const cameras = camerasOf( recording, hello ).filter( sample => sample.at <= lastFrame );
+		const inputPlayed = playInput( cdp, cameraTimeline( played, cameras ), t0, track );
 		const ended = state => state.done ?? (state.at >= lastFrame ? epochNow() : null);
 		const streamDone = pollWorker( ports, "the window's last frame", ended, lastFrame + PHASE_TIMEOUT_MS );
 		// A step below that fails closes the browser under these two; their
@@ -287,6 +305,8 @@ export async function play( options ) {
 		const [inputLate, done] = await Promise.all( [ inputPlayed, streamDone ] );
 		await new Promise( resolve => setTimeout( resolve, options.tail ) );
 		if ( options.shot ) await page.screenshot( { path: options.shot } );
+		const whole = recording.census && lastFrame >= (frames.at( -1 )?.[0] ?? 0);
+		const census = whole ? censusDiff( recording.census, await readCensus( page ) ) : null;
 		const [stamps, stream, late, session, video] = await Promise.all( [
 			page.evaluate( () => globalThis.__replayFrames ),
 			worker.evaluate( () => self.__replay ),
@@ -315,6 +335,9 @@ export async function play( options ) {
 				droppedAnswers: stream.dropped
 			},
 			input: { events: played.length, lateMs: +inputLate.toFixed( 2 ) },
+			camera: track.report(),
+			// The shown world at the clip's end against the recording's at Stop (census.mjs).
+			census,
 			until: options.until || null,
 			entryMs: Math.round( world - stream.hello ),
 			misses,
