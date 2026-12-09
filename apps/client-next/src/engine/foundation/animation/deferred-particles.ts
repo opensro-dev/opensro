@@ -35,6 +35,7 @@ export function createDeferredParticles() {
 			last: number;
 			time: number;
 			draw: boolean;
+			presented: number;
 		}
 	>();
 	let queued: readonly number[] = [],
@@ -67,7 +68,8 @@ export function createDeferredParticles() {
 						visible: false,
 						last: frame,
 						time: 0,
-						draw: false
+						draw: false,
+						presented: 0
 					};
 					rows.set( actor.gid, row );
 				} else row.sourceTime = actor.time;
@@ -144,10 +146,28 @@ export function createDeferredParticles() {
 			}
 		},
 		sample: ( gid: number ) => rows.get( gid ),
-		// Presentation only: how far into the next 50 ms tick this frame is, in
-		// seconds (particle-presentation.ts smoothing deviation). Below one tick,
-		// so adding it to a drawn row's time never changes the tick it samples.
-		pendingSeconds: () => tickRemainder / 1000,
+		/*
+		================
+		presentedTime
+
+		A drawn row's time for presentation: its ticked time plus how far
+		into the next 50 ms tick this frame is (particle-presentation.ts
+		smoothing deviation), never below what the row presented last. The
+		frame's remainder is shared by every row, and a row that was not
+		drawn did not tick: drawn again, its time plus a smaller remainder
+		fell up to a tick behind what its emitter history last reached, and
+		the emitter took it for a source restart (#6065: a dungeon room's
+		crystal glows started over each time a monster passed in front of
+		them). The result stays inside the row's current tick, so it never
+		changes the tick the row samples.
+		================
+		*/
+		presentedTime( gid: number ): number | undefined {
+			const row = rows.get( gid );
+			if ( !row ) return undefined;
+			row.presented = Math.max( row.time + tickRemainder / 1000, row.presented );
+			return row.presented;
+		},
 		reset() {
 			previousSeconds = null;
 			rows.clear();

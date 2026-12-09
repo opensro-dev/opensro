@@ -126,7 +126,7 @@ export function createFrameActors( ports: FramePorts ) {
 				sampled = true;
 			}
 		} else {
-			time = sample.draw ? sample.time + deferred.pendingSeconds() : sample.time;
+			time = sample.draw ? deferred.presentedTime( source.gid )! : sample.time;
 			sampled = true;
 		}
 		// A clocked loop reduced to its cycle-local time, its emission

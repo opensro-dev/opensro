@@ -39,7 +39,7 @@ import { particleRibbonShader } from "./particle-ribbon-shader";
 import { createGraphFrames } from "./particle-graph-frames";
 import { computePipeline, STORAGE_COPY } from "./particle-graph-gpu";
 import { createGraphPlans, NO_PLAN } from "./particle-graph-plans";
-import { createStatePages, type Instance, NO_STEP } from "./particle-graph-pages";
+import { createStatePages, type Instance, NO_STEP, NOT_STEPPED } from "./particle-graph-pages";
 import { createGraphSteps } from "./particle-graph-steps";
 import { createGraphRibbons } from "./particle-graph-ribbons";
 
@@ -132,7 +132,9 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 				image,
 				plan: plans.acquire( image ),
 				frame: frames.slot( id ),
-				step: NO_STEP
+				step: NO_STEP,
+				done: NOT_STEPPED,
+				held: false
 			} );
 			return id;
 		},
@@ -143,7 +145,10 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		*/
 		step( id: number, step: ParticleGraphStep ) {
 			const instance = instances.get( id );
-			if ( instance && instance.plan !== NO_PLAN ) steps.queue( instance, step );
+			if ( !instance || instance.plan === NO_PLAN ) return;
+			steps.queue( instance, step );
+			// A graph catching up draws nothing (particle-graph-steps.ts MAX_STEP_TICKS).
+			frames.hold( id, instance.held );
 		},
 		/*
 		================

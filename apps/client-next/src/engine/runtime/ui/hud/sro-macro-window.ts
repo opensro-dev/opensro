@@ -36,6 +36,7 @@ import type { UiAuthoredFrame } from "../frame/frame-contract";
 import {
 	MACRO_HUNT_CHECKS,
 	MACRO_HUNT_GROUPS,
+	MACRO_HUNT_PREFERENCES,
 	MACRO_ID,
 	MACRO_PERCENT_DEFAULT,
 	MACRO_POTION_ROWS,
@@ -43,6 +44,8 @@ import {
 	macroSkillBound,
 	macroSkillFitsPage,
 	type MacroHudState,
+	type MacroHuntPreference,
+	type MacroHuntPreferences,
 	type MacroPotionRow
 } from "./sro-macro-hud";
 
@@ -140,7 +143,8 @@ function optionsSize(
 	if ( tab === MACRO_HUNT ) {
 		return {
 			width: OPTIONS_WIDTH,
-			height: chrome + 8 + MACRO_HUNT_GROUPS.length * (ROW + 4) + 8 + MACRO_HUNT_CHECKS.length * ROW + 8
+			height: chrome + 8 + MACRO_HUNT_GROUPS.length * (ROW + 4) + 8 +
+				(MACRO_HUNT_CHECKS.length + MACRO_HUNT_PREFERENCES.length) * ROW + 8
 		};
 	}
 	return { width: OPTIONS_WIDTH_SKILL, height: OPTIONS_HEIGHT_SKILL };
@@ -192,6 +196,7 @@ What one frame of the windows reads.
 export interface MacroWindowView {
 	readonly hud: MacroHudState;
 	readonly live: MacroSettings;
+	readonly huntPreferences: MacroHuntPreferences;
 	readonly acquired: readonly SkillMetadata[];
 	readonly skillIndex: ReadonlyMap<number, SkillMetadata> | undefined;
 	// The bag's stock by RefItem ID: an icon path and the summed count.
@@ -421,6 +426,8 @@ function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 			const up: UiRect = [ x, y, w, arrow ];
 			const rail: UiRect = [ x, y + arrow, w, travel ];
 			const down: UiRect = [ x, y + h - arrow, w, arrow ];
+			const zone = id === "acquired-scroll" ? "acquired" : "use";
+			this.wheelZone( `wheel:${zone}:bar`, r, maxScroll );
 			// Track art spans the rail plus the down arrow's slot, as chat's
 			// CIFVerticalScroll stretches com_scroll_bar under the thumb run.
 			paint.image( frame, { r: [ x, y + arrow, w, travel + arrow ], path: SCROLL_TRACK } );
@@ -455,8 +462,8 @@ function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 		Invisible hit target so the wheel can scroll the grid under it.
 		================
 		*/
-		wheelZone( id: string, r: UiRect ) {
-			frame.controls.push( { id: MACRO_ID + id, label: "", kind: "button", rect: r } );
+		wheelZone( id: string, r: UiRect, limit: number ) {
+			frame.controls.push( { id: MACRO_ID + id, label: "", kind: "region", rect: r, wheelLimit: limit } );
 		}
 	};
 }
@@ -547,7 +554,7 @@ function drawOptions( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWind
 	pen.panel( body );
 	if ( view.hud.tab === MACRO_POTION ) potionTab( pen, view, draft, body );
 	else if ( view.hud.tab === MACRO_SKILL ) skillTab( pen, view, draft, body );
-	else huntTab( pen, draft, body );
+	else huntTab( pen, view, draft, body );
 	const footer = py + height - 42;
 	pen.button( "save", "Save", px + width / 2 - 110, footer, 100 );
 	pen.button( "cancel", "Cancel", px + width / 2 + 10, footer, 100 );
@@ -717,7 +724,7 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 		acquiredCols * pitch - SKILL_GAP,
 		acquiredRows * pitch - SKILL_GAP
 	];
-	pen.wheelZone( "wheel:acquired", acquiredGrid );
+	pen.wheelZone( "wheel:acquired", acquiredGrid, acquiredMax );
 	for ( let i = 0; i < acquiredCols * acquiredRows; i++ ) {
 		const skill = view.acquired[acquiredOrigin + i];
 		const r: UiRect = [
@@ -785,7 +792,7 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 		useCols * pitch - SKILL_GAP,
 		useRows * pitch - SKILL_GAP
 	];
-	pen.wheelZone( "wheel:use", useGrid );
+	pen.wheelZone( "wheel:use", useGrid, useMax );
 	for ( let i = 0; i < useCols * useRows; i++ ) {
 		const index = useOrigin + i;
 		if ( index >= MACRO_SKILL_GRID ) break;
@@ -824,7 +831,7 @@ CNIFMacroAutoHunting: each option group cycles its choice on click; the
 check boxes below.
 ================
 */
-function huntTab( pen: Pen, draft: MacroSettings, body: UiRect ) {
+function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: UiRect ) {
 	const [x, y, width] = body;
 	MACRO_HUNT_GROUPS.forEach( ( group, i ) => {
 		const top = y + 8 + i * (ROW + 4);
@@ -842,4 +849,43 @@ function huntTab( pen: Pen, draft: MacroSettings, body: UiRect ) {
 			(draft.hunt[check.byte] ?? 0) !== 0
 		);
 	} );
+	for ( const [i, entry] of MACRO_HUNT_PREFERENCES.entries() ) {
+		huntPreference( pen, view, entry.key, [
+			x + 12,
+			checksTop + (MACRO_HUNT_CHECKS.length + i) * ROW,
+			width - 24,
+			ROW
+		] );
+	}
+}
+
+/*
+================
+huntPreference
+
+Both skins show the same caption and the same draft value.
+================
+*/
+function huntPreference( pen: Pen, view: MacroWindowView, key: MacroHuntPreference, rect: UiRect ) {
+	const entry = MACRO_HUNT_PREFERENCES.find( row => row.key === key )!;
+	pen.check(
+		"hunt-preference:" + key,
+		entry.caption,
+		rect,
+		view.hud.huntPreferenceDraft[key] ?? view.huntPreferences[key]
+	);
+}
+
+/*
+================
+drawMacroHuntPreference
+================
+*/
+export function drawMacroHuntPreference(
+	frame: UiAuthoredFrame,
+	paint: MacroPaint,
+	view: MacroWindowView,
+	placement: { readonly key: MacroHuntPreference; readonly rect: UiRect; }
+) {
+	huntPreference( penOf( frame, paint ), view, placement.key, placement.rect );
 }
