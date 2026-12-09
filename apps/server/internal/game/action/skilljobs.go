@@ -138,6 +138,10 @@ func (rt *Runtime) restoreSkillJobs(division, name string) {
 					job.RemainingMs = uint32(left)
 				}
 			}
+			if rt.skillJobCannotEngage(job.SkillID) {
+				log.WithFields(log.Fields{"division": division, "character": name, "skill": job.SkillID}).Info("timed skill job dropped: its skill cannot engage (absent or no duration)")
+				continue
+			}
 			row, ok := rt.restorableSkillJob(job.SkillID)
 			if !ok {
 				log.WithFields(log.Fields{"division": division, "character": name, "skill": job.SkillID}).Error("timed skill job retained: execution producer unavailable")
@@ -279,6 +283,25 @@ func (rt *Runtime) restorableSkillJob(skillID uint32) (enterworld.SkillRow, bool
 	}
 	row, ok := rt.deps.SkillData().SkillByID(skillID)
 	return row, ok && row.TimedJobExecutable()
+}
+
+/*
+================
+skillJobCannotEngage
+
+A saved skill job engages only when its skill exists and authors a
+duration: the reference server's keeper makes the job at load only when
+the skill engages, and a skill without dura cannot (error 0x3003).
+Restore drops any other job once, so it is neither installed nor kept.
+Live held 15 such jobs (33093, 33095, 33432, 33434, 33472), unchanged
+since at least 2026-12-08: ids saved before skill ids were pinned to
+their codes (#3935), which this data gives to monster attacks. Kept,
+each logged an error at every login and blocked the operator's stat reset.
+================
+*/
+func (rt *Runtime) skillJobCannotEngage(skillID uint32) bool {
+	row, ok := rt.deps.SkillData().SkillByID(skillID)
+	return !ok || !row.EffectDurationPresent && row.EffectDurationMs == 0
 }
 
 // Native keeper commits each 300 online seconds and on actor teardown. An
