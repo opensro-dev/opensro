@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/wire"
 )
 
@@ -163,6 +164,15 @@ func TestActivityHonorShopShowsTheBalance(t *testing.T) {
 	balance, sent := honorShopBalance(t, trade(t, rt, c, buy).Frames)
 	if !sent || balance == nil || *balance != 30 {
 		t.Fatalf("after the purchase: catalogue sent=%v honorPoints=%v, want the shop again with 30", sent, balance)
+	}
+
+	// An honor-only offer (the Devil's Spirit goods' shape since #5860)
+	// sends the balance too.
+	honorOnly := offer
+	honorOnly.Price, honorOnly.Currency, honorOnly.HonorPrice = 60, commerce.PaymentHonor, 0
+	rt.Commerce.Tabs[1][0] = honorOnly
+	if balance, _ := honorShopBalance(t, []wire.Frame{rt.shopCatalog(testDivision, c, 17)}); balance == nil || *balance != 30 {
+		t.Fatalf("honor-only offer: honorPoints = %v, want 30", balance)
 	}
 
 	offer.HonorPrice = 0

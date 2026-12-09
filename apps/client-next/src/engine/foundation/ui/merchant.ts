@@ -265,7 +265,9 @@ of a gold-and-honor package (the Honor Shop's arms) or the single price of
 an honor-only offer (the Devil's Spirit goods since the #5860 fold), so
 both refuse a short buy the same way. Without a balance (natively) the
 server alone decides, with the native UIIT_MSG_TC_LACK_HONOR_POINT
-refusal, so this never refuses.
+refusal, so this never refuses. The server's commerce.Offer.HonorAmount
+names the same two shapes: a new way to price a good in honor teaches
+both, so every honor good refuses a short buy alike.
 ================
 */
 export function merchantHonorAffordable(

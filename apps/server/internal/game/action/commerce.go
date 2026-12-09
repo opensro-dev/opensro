@@ -155,7 +155,8 @@ type shopProjection struct {
 	// honor rows travel in Offers like any honor price (#5860).
 	ArenaOffers []shopOffer `json:"arenaOffers,omitempty"`
 	// HonorPoints is the buyer's Activity Honor balance, sent only by a
-	// shop with an honor-priced offer while SRO_ACTIVITY_HONOR runs
+	// shop with an honor-priced offer (commerce.Offer.HonorAmount, both
+	// price shapes) while SRO_ACTIVITY_HONOR runs
 	// (port-only, not native: the v1.150 client shows an honor balance
 	// only in the Academy window). Off, the catalogue is the native one.
 	HonorPoints *uint64 `json:"honorPoints,omitempty"`
@@ -278,7 +279,7 @@ func (rt *Runtime) shopCatalog(division string, c *enterworld.Character, gid uin
 				}
 			}
 			offer := shopOffer{PurchaseLimit: purchaseLimit, Previews: previews, Contents: contents, Tab: tab, Slot: o.Slot, Ref: o.Ref.RefObjID, Name: o.Ref.Name, Price: strconv.FormatUint(price, 10), Currency: o.Currency, Prices: prices, Stack: o.Stack}
-			if o.HonorPrice > 0 && rt.HonorWallet != nil && p.HonorPoints == nil {
+			if o.HonorAmount() > 0 && rt.HonorWallet != nil && p.HonorPoints == nil {
 				balance := rt.HonorWallet.Balance(snapshot)
 				p.HonorPoints = &balance
 			}
