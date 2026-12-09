@@ -94,9 +94,11 @@ export function skillAnimationRoleForName( name ) {
 // pairs above, and double-pushing an identical role here would bake the same clip bytes twice.
 // ANI_ATTACK5-9 (state 183-186/190) have no earlier table entry, so they stay in.
 export const NATIVE_SKILL_STATE_CLIPS = SKILL_EFFECT_ANIMATION_NAME_ID_ROWS
-	.filter( ( [ name ] ) => !/^ANI_ATTACK[1-4]$/.test( name ) &&
-		name !== "ANI_HAMMER" && name !== "ANI_HANDLOOF" && name !== "ANI_TROW" )
-	.map( ( [ name, stateId ] ) => ({ stateId, role: skillAnimationRoleForName( name ) }) );
+	.filter( ( [name] ) =>
+		!/^ANI_ATTACK[1-4]$/.test( name ) &&
+		name !== "ANI_HAMMER" && name !== "ANI_HANDLOOF" && name !== "ANI_TROW"
+	)
+	.map( ( [name, stateId] ) => ({ stateId, role: skillAnimationRoleForName( name ) }) );
 
 // Complete default-set reaction family around the exact state-11/state-4
 // selections. The ordinary/hard hits, knockdown, down-damage and wake-up are
