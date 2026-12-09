@@ -473,6 +473,18 @@ export function createBatchPlan( ports: PlanPorts ) {
 
 	/*
 	================
+	scenery
+
+	Whether actor is an effect placed on the map's scenery: only those
+	carry their placement's view test (holderVisible, scenery-emission.ts).
+	================
+	*/
+	function scenery( actor: CharacterActor ): boolean {
+		return actor.holderVisible !== undefined;
+	}
+
+	/*
+	================
 	admitDeferred
 
 	The light effects behind a query come last: they need the view test of
@@ -628,12 +640,17 @@ export function createBatchPlan( ports: PlanPorts ) {
 		Plan the complete frame before creating poses, arrays, or GPU
 		resources, within the render budget: first every visible body in
 		admission order (the local player, its mount, then nearest first),
-		then the emitters, then the light effects behind a query. The
-		original keeps every body it is sent and ticks an attached effect
-		through its holder (A9EFB0 -> A956F0), so when this port's budget
-		runs out a glow gives way before a body does. Rows join their
-		batches in frame order, so the admission order does not change the
-		draw order.
+		then the scenery emitters, then the other emitters, then the light
+		effects behind a query. The original keeps every body it is sent and
+		ticks an attached effect through its holder (A9EFB0 -> A956F0), so
+		when this port's budget runs out a glow gives way before a body does.
+		Scenery goes before the other emitters: a room's crystals and
+		waterfalls run for as long as the room is in view, and one refused
+		restarts from its warm-up when it comes back, while a hit or skill
+		effect lasts a moment; a party fight's effects filled the budget
+		first and the room's scenery restarted over and over (#6063). Rows
+		join their batches in frame order, so the admission order does not
+		change the draw order.
 		================
 		*/
 		plan( frame: PrepareFrame, bodies: readonly CharacterActor[] ) {
@@ -652,7 +669,10 @@ export function createBatchPlan( ports: PlanPorts ) {
 				plan.refused.add( actor.gid );
 			}
 			for ( const actor of frame.frameActors ) {
-				if ( emitters.candidate( frame, actor ) ) admitEmitter( frame, plan, actor );
+				if ( scenery( actor ) && emitters.candidate( frame, actor ) ) admitEmitter( frame, plan, actor );
+			}
+			for ( const actor of frame.frameActors ) {
+				if ( !scenery( actor ) && emitters.candidate( frame, actor ) ) admitEmitter( frame, plan, actor );
 			}
 			if ( frameActors.hasDeferred() && !frame.preview ) admitDeferred( frame, plan, bodies );
 			const shown = new Set( bodies );

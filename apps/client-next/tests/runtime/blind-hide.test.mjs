@@ -120,7 +120,7 @@ function fixture( { blindHeld, vHidesCompanions = false, clock = /** @type {obje
 		republish: createRepublisher(),
 		seconds: 0,
 		blindHeld,
-		modelParticles: 0
+		reservedActors: 0
 	};
 	publishCharacters(
 		frame,

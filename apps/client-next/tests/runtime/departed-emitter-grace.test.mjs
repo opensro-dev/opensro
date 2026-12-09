@@ -11,7 +11,9 @@ warm-up on the GPU. These tests drive the production character renderer
 (characters.ts) through frames without the emitter's actor, or with a
 nearer emitter the budget prefers, and require its graph instance to be
 resumed when it is back within batch-plan.ts DEPARTED_GRACE_SECONDS, and
-released after that.
+released after that. A scenery emitter goes before the other emitters in
+the budget: a party fight's effects no longer push a room's crystals out
+past the grace (#6063).
 
 ===========================================================================
 */
@@ -201,6 +203,36 @@ test("a graph emitter the budget refuses for a moment keeps its graph instance",
 		assert.equal( r.clocks.created(), 2 );
 		assert.ok( r.frames( 1, false, keptBig ).length, "the far effect draws again" );
 		assert.equal( r.clocks.created(), 2, "no restart" );
+	} finally {
+		r.dispose();
+	}
+});
+
+test("a scenery emitter keeps its budget ahead of an effect published before it", () => {
+	const r = renderer();
+	// Two big effects never fit the budget together. The hit effect comes
+	// first in the frame; the scenery one carries its placement's view test.
+	const hit = time => [ { gid: 2, model: "big", pose: POSE, clip: "effect", time, loop: true, scale: 1 } ];
+	const crystal = time => [ {
+		gid: 3,
+		model: "big",
+		pose: { ...POSE, x: 40 },
+		clip: "effect",
+		time,
+		loop: true,
+		scale: 1,
+		holderVisible: true
+	} ];
+	try {
+		assert.ok( r.frames( 3, false, crystal ).length, "the scenery draws alone" );
+		assert.equal( r.clocks.created(), 1 );
+		// Longer than DEPARTED_GRACE_SECONDS: a refused scenery emitter
+		// would have been released and restarted.
+		const both = time => [ ...hit( time ), ...crystal( time ) ];
+		assert.equal( r.frames( 40, false, both ).length, 1, "the budget draws one of the two" );
+		assert.ok( r.frames( 1, false, crystal ).length, "the scenery draws on" );
+		assert.equal( r.clocks.created(), 1, "the scenery never restarted, and the hit effect was refused" );
+		assert.equal( r.clocks.released(), 0 );
 	} finally {
 		r.dispose();
 	}
