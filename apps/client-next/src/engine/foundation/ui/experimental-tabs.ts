@@ -415,8 +415,7 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-warlock-dot-icons",
 						label: "Warlock DoT icons",
 						origin: "custom",
-						description:
-							"Show your active Warlock damage-over-time effects in the buff bar, one icon per target and effect."
+						description: "Your Warlock DoTs in the buff bar, per target and effect."
 					},
 					{
 						key: "autoSelect",
@@ -494,7 +493,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "macroSkillEditor",
 						id: "experimental-macro-skill-editor",
 						label: "Auto-Skills: Skill info and drag sorting",
-						description: "Hover for skill details. Drop on a slot center to swap or on its edge to insert.",
+						description: "Hover for details; drop to swap, or on an edge to insert.",
 						origin: "custom"
 					},
 					{
@@ -508,7 +507,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "macroStayInCenter",
 						id: "experimental-macro-stay-in-center",
 						label: "Auto Hunt: Stay in center",
-						description: "Return to the hunt center instead of scouting between fights.",
+						description: "Return to the center instead of scouting between fights.",
 						origin: "custom"
 					},
 					{
@@ -522,8 +521,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "macroHuntPolicies",
 						id: "experimental-macro-hunt-policies",
 						label: "Auto Hunt: Monster grades and Berserk",
-						description:
-							"Configure monster priority and use Berserk only when attacking a matching monster.",
+						description: "Monster priority; Berserk only on a matching monster.",
 						origin: "custom"
 					},
 					{

@@ -163,8 +163,9 @@ test("Experimental Combat bounds painted titles and help to their own column", (
 		combatRow( f, "experimental-macro-attack-only-imbue" );
 		combatRow( f, "experimental-macro-munition-return" );
 		combatRow( f, "experimental-macro-hunt-policies" );
-		assert.ok( f.hasText( "Configure monster priority" ) );
-		assert.ok( !f.hasText( "attacking a matching monster." ), "long descriptions must also be shortened" );
+		// The help fits its line whole: window-fit.test.mjs holds every
+		// description to the column, and combatRow bounds what is painted.
+		assert.ok( f.hasText( "Monster priority; Berserk only on a matching monster." ) );
 	} finally {
 		f.dispose();
 	}
