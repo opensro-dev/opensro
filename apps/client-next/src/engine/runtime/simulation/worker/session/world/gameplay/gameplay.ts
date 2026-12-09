@@ -144,6 +144,11 @@ import { inventoryNotice } from "@/engine/foundation/gameplay/inventory-notices"
 import { nameChangeFailureText } from "@/engine/foundation/gameplay/name-change";
 import { crestDeleteKeys, crestDeleteKind } from "@/engine/foundation/gameplay/crest-delete";
 import {
+	guildRecallAnswerRequest,
+	guildRecallRequestedNotice,
+	isGuildRecallScroll
+} from "@/engine/foundation/gameplay/guild-recall";
+import {
 	crestRegisterKeys,
 	crestRegisterKind,
 	crestRegisterRefusalLine,
@@ -357,6 +362,7 @@ import {
 	emptySocial,
 	socialPacket,
 	socialRequest,
+	withoutGuildRecallPrompt,
 	withoutInstance,
 	withoutPartyRecallPrompt,
 	withoutResurrection,
@@ -2837,6 +2843,24 @@ wrong world - still throws, as every other packet failure does.
 		return frame;
 	}
 
+	/*
+	================
+	guildRecallAnswer
+
+	549140 / 549190: the member's answer to the Guild Recall window. An
+	Accept the window refuses to send leaves it open; otherwise it closes.
+	================
+	*/
+	function guildRecallAnswer( accept: boolean ): WireFrame | null {
+		const prompt = social.guildRecallPrompt;
+		if ( !prompt ) return null;
+		const request = guildRecallAnswerRequest( prompt, accept );
+		if ( !request ) return null;
+		social = withoutGuildRecallPrompt( social );
+		dirty = true;
+		return sendFrame( request );
+	}
+
 	function receiveMovementReceipt( frame: WireFrame, now: number, gid: number ): boolean {
 		try {
 			movement.receive( frame.payload, now, gid );
@@ -3782,6 +3806,7 @@ state here before a command can claim a native wire conversation.
 			if ( command.kind === "temple-exit" ) return sendFrame( attendantExitRequest( command.gid ) );
 			if ( command.kind === "party-recall-roster" ) return sendFrame( recallRosterRequest( command.gid ) );
 			if ( command.kind === "party-recall-pick" ) return sendFrame( recallPickRequest( command.gid ) );
+			if ( command.kind === "guild-recall-answer" ) return guildRecallAnswer( command.accept );
 			if ( command.kind === "party-recall-answer" ) {
 				if ( !social.partyRecallPrompt || !localGid ) return null;
 				const request = recallAnswerRequest(
@@ -7321,6 +7346,14 @@ Packet handling must not depend on which HUD panel is currently open.
 					} ];
 					dirty = true;
 				}
+				// 7565BE: the master's scroll was spent; the members are asked.
+				if ( used && isGuildRecallScroll( used.typeFlags ) ) {
+					notices = [ ...notices.slice( -99 ), {
+						...guildRecallRequestedNotice(),
+						sequence: ++noticeSequence
+					} ];
+					dirty = true;
+				}
 				const registerKind = used ? crestRegisterKind( used.refObjId ) : undefined;
 				if ( used && registerKind ) {
 					const keys = crestRegisterKeys( registerKind );
@@ -8017,6 +8050,11 @@ before take assembles the presentation snapshot.
 			// closes and nothing is sent (finding claim 3.4).
 			if ( social.partyRecallPrompt && now >= social.partyRecallPrompt.expiresAt ) {
 				social = withoutPartyRecallPrompt( social );
+				dirty = true;
+			}
+			// 5491D0: the Guild Recall window closes after 180 s, sending nothing.
+			if ( social.guildRecallPrompt && now >= social.guildRecallPrompt.expiresAt ) {
+				social = withoutGuildRecallPrompt( social );
 				dirty = true;
 			}
 			const conversation = npcConversation.state();

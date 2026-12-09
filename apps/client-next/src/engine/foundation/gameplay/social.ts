@@ -24,6 +24,13 @@ import { viewOf } from "@/engine/foundation/binary/byte-view";
 export type { SocialState, PartyMember, GuildMember, GuildVote, Guild, GuildWar } from "./social-roster";
 import { readPartyMember, unknownPartyMember } from "./party-member";
 import { RECALL_PROMPT_MS } from "./party-recall";
+import {
+	GUILD_RECALL_PROMPT_MS,
+	GUILD_RECALL_REFUSED,
+	GUILD_RECALL_RESULT_OPCODE,
+	GUILD_RECALL_SUMMON_OPCODE,
+	guildRecallRefusal
+} from "./guild-recall";
 // The 0x3393 type a resurrection skill proposes to a dead player.
 export const RESURRECTION_PROPOSAL = 4;
 // The 0x3393 type a revival with an rmut skill proposes (7644E0 case 7).
@@ -91,6 +98,21 @@ export function withoutSummonPrompt( state: SocialState ): SocialState {
 		return state;
 	}
 	const { summonPrompt: _closed, ...rest } = state;
+	return rest;
+}
+
+/*
+================
+withoutGuildRecallPrompt
+
+The state with the member's Guild Recall window closed.
+================
+*/
+export function withoutGuildRecallPrompt( state: SocialState ): SocialState {
+	if ( !state.guildRecallPrompt ) {
+		return state;
+	}
+	const { guildRecallPrompt: _closed, ...rest } = state;
 	return rest;
 }
 
@@ -184,7 +206,11 @@ export function socialPacket(
 			0x3a6c,
 			// The party summon answers (party_summon.go): roster,
 			// refusal, invitation prompt and leader-side notice.
-			0xb4c6
+			0xb4c6,
+			// The Guild Recall Scroll's member ask and its answer
+			// (guild-recall.ts).
+			GUILD_RECALL_SUMMON_OPCODE,
+			GUILD_RECALL_RESULT_OPCODE
 		].includes( op )
 	) {
 		return null;
@@ -531,6 +557,17 @@ export function socialPacket(
 		} else {
 			throw Error( "Invalid party recall roster result" );
 		}
+	} else if ( op === GUILD_RECALL_SUMMON_OPCODE ) {
+		// 766BB0: two dwords the answer echoes, then the window's seconds,
+		// which only 0xB178 result 1's countdown reads (guild-recall.ts).
+		const echoA = u32(), echoB = u32();
+		u32();
+		const expiresAt = (noticeContext.now ?? 0) + GUILD_RECALL_PROMPT_MS;
+		next = { ...next, guildRecallPrompt: { echoA, echoB, expiresAt } };
+	} else if ( op === GUILD_RECALL_RESULT_OPCODE ) {
+		// 766C80: any result closes the window; result 2 prints its code.
+		const notice = u8() === GUILD_RECALL_REFUSED ? guildRecallRefusal( u8() ) : null;
+		next = withoutGuildRecallPrompt( notice ? { ...next, notice } : next );
 	} else if ( op === 0xb51b || op === 0xb51c || op === 0xb51d ) {
 		// The pick answer, the member's answer and the instance exit:
 		// {u8 1} does nothing, {u8 2, u16 code} prints through the GOD

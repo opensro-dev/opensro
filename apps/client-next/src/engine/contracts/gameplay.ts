@@ -655,6 +655,8 @@ export type GameplayCommand =
 	| { readonly kind: "party-recall-roster"; readonly gid: number; }
 	| { readonly kind: "party-recall-pick"; readonly gid: number; }
 	| { readonly kind: "party-recall-answer"; readonly accept: boolean; }
+	// The member's Guild Recall Agreement window: 0x7178 (guild-recall.ts).
+	| { readonly kind: "guild-recall-answer"; readonly accept: boolean; }
 	| import("@/engine/foundation/gameplay/withdrawal").WithdrawalCommand
 	| import("@/engine/foundation/gameplay/exchange").ExchangeCommand
 	| import("@/engine/foundation/gameplay/stall").StallCommand;

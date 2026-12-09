@@ -1211,6 +1211,7 @@ import {
 } from "@/engine/foundation/ui/party-summon";
 import { createPartySummonHud } from "./hud/party-summon-hud";
 import { createPartyRecallHud } from "./hud/party-recall-hud";
+import { RECALL_PROMPT_LINE_PITCH, recallPromptView } from "@/engine/foundation/ui/recall-prompt";
 import {
 	createPartyRecallViews,
 	PARTY_RECALL_LAYOUT,
@@ -6252,6 +6253,8 @@ export function createUi( ports: UiPorts ) {
 			partySummonHud.close();
 		} else if ( id === "party-recall-accept" || id === "party-recall-refuse" ) {
 			sendGameplay( { kind: "party-recall-answer", accept: id === "party-recall-accept" } );
+		} else if ( id === "guild-recall-accept" || id === "guild-recall-refuse" ) {
+			sendGameplay( { kind: "guild-recall-answer", accept: id === "guild-recall-accept" } );
 		} else if ( id.startsWith( PARTY_RECALL_ROW_ID ) ) {
 			partyRecallHud.select( Number( id.slice( PARTY_RECALL_ROW_ID.length ) ) );
 		} else if ( id === PARTY_RECALL_SUMMON_ID ) {
@@ -30990,15 +30993,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					button( "party-summon-close", hudCopy( CLOSE_CAPTION ), layout.close[0], layout.close[1], 76 );
 				}
 			}
-			// The Forgotten World recall prompt (S->C 0x751A, #4896): the
-			// member's 20 s confirm box with the leader's name (finding
-			// claim 3.4), in the shared proposal geometry.
-			if ( game?.social?.partyRecallPrompt && worldVisible ) {
+			// The member's recall asks (recall-prompt.ts): the Forgotten World
+			// recall (S->C 0x751A, #4896, the 20 s box with the leader's name,
+			// finding claim 3.4) or the Guild Recall Scroll's Agreement window
+			// (S->C 0x77C0, 5495A0), in the shared proposal geometry.
+			const recallPrompt = recallPromptView( game?.social, hudCopy );
+			if ( recallPrompt && worldVisible ) {
 				const kept = ( id: string | null ) =>
 					!!id &&
 					(id.startsWith( "rebirth-" ) || id.startsWith( "invite-" ) || id.startsWith( "resurrection-" ) ||
 						id.startsWith( "instance-" ) || id.startsWith( "party-summon-" ) ||
-						id.startsWith( "party-recall-" ));
+						id.startsWith( "party-recall-" ) || id.startsWith( "guild-recall-" ));
 				controls = drawFrame.controls = controls.filter( c => kept( c.id ) );
 				blocks = drawFrame.blocks = [ full ];
 				if ( !kept( focus ) ) {
@@ -31006,11 +31011,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					composing = false;
 				}
 				paths.push( ...partyProposalAssets() );
-				const layout = partySummonBoxLayout( w, h, null ),
-					name = game.social.partyRecallPrompt.name;
+				const layout = partySummonBoxLayout( w, h, null );
 				controls.push( {
-					id: "party-recall-body",
-					label: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+					id: recallPrompt.id + "-body",
+					label: recallPrompt.title,
 					kind: "region",
 					rect: layout.frame
 				} );
@@ -31022,20 +31026,24 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
-					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
+					...text.quads( recallPrompt.title, layout.title, full, white, {
 						hAlign: 1,
 						vAlign: 0
 					} ),
-					...text.quads(
-						hudCopy( "UIIT_STT_GNGWC_PARTY_MEMBER_CALL" ).replace( "%s", name ),
-						layout.question,
-						full,
-						white,
-						{ vAlign: 0 }
-					)
+					...recallPrompt.question.flatMap( ( line, row ) => {
+						const [x, y, width, height] = layout.question;
+						const rect: UiRect = [ x, y + row * RECALL_PROMPT_LINE_PITCH, width, height ];
+						return text.quads( line, rect, full, white, { vAlign: 0 } );
+					} )
 				);
-				button( "party-recall-accept", hudCopy( "UIIT_CTL_YES" ), layout.accept[0], layout.accept[1], 76 );
-				button( "party-recall-refuse", hudCopy( "UIIT_CTL_NO" ), layout.refuse[0], layout.refuse[1], 76 );
+				button(
+					recallPrompt.id + "-accept",
+					hudCopy( "UIIT_CTL_YES" ),
+					layout.accept[0],
+					layout.accept[1],
+					76
+				);
+				button( recallPrompt.id + "-refuse", hudCopy( "UIIT_CTL_NO" ), layout.refuse[0], layout.refuse[1], 76 );
 			}
 			/*
 			================

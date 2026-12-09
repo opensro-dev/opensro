@@ -285,6 +285,10 @@ export interface SocialState {
 	// UIIT_STT_GNGWC_PARTY_MEMBER_CALL, and the 20-second deadline after
 	// which the box closes and sends nothing.
 	readonly partyRecallPrompt?: { readonly serial: number; readonly name: string; readonly expiresAt: number; };
+	// The member's open Guild Recall Agreement window (S->C 0x77C0,
+	// guild-recall.ts): the two dwords its 0x7178 echoes and the 180 s
+	// deadline after which it closes and sends nothing.
+	readonly guildRecallPrompt?: import("./guild-recall").GuildRecallPrompt;
 	// A one-shot refusal from 0xB519, 0xB51B, 0xB51C or 0xB51D, drained
 	// through the GOD 0x1Cxx router beside the notice.
 	readonly partyRecallNotice?: { readonly code: number; };
