@@ -89,15 +89,20 @@ const (
 	// Telemetry only: the transport never requires it, and a report it
 	// cannot decode is dropped, never fatal.
 	OpTransportReport uint16 = 0x000C
+	// 0x000B-0x0016 also name the game lanes' world controls (shop,
+	// commerce references, Item Mall, chat history, crest, market, skill
+	// recall, ammunition; internal/game/action control_opcodes_test.go
+	// lists them): a number is shared only by a frame each way.
+	//
 	// OpReplaySnapshotRequest (C->S, empty): the developer replay
 	// recorder's Record press asks for the scene as it stands (port-only,
 	// custom; replay_snapshot.go). Ignored unless SRO_REPLAY_SNAPSHOT is on.
-	OpReplaySnapshotRequest uint16 = 0x000D
+	OpReplaySnapshotRequest uint16 = 0x0017
 	// OpReplaySnapshot (S->C): [u32 LE count] then count times
 	// [u32 LE frameLen][u16 LE opcode][payload], frameLen = 2+len(payload):
 	// the frames a fresh world entry would receive now. The client never
 	// applies them; the recorder stores them as a replay's opening.
-	OpReplaySnapshot uint16 = 0x000E
+	OpReplaySnapshot uint16 = 0x0018
 )
 
 // Transport fallback reasons for OpTransportReport. The client reports

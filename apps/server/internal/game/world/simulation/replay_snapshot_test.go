@@ -21,7 +21,7 @@ import (
 const (
 	// replayTestOpcode stands in for transport.OpReplaySnapshot, which this
 	// package cannot import.
-	replayTestOpcode = 0x000E
+	replayTestOpcode = 0x0018
 )
 
 // replaySourceStub serves fixed snapshots and drains queued presses once.
