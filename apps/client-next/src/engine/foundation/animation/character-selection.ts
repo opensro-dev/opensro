@@ -212,6 +212,14 @@ export function createCharacterSelection( limit: number, effects?: () => readonl
 				if ( charactersFirst && priority === 2 ) {
 					priority = entity.groundItem && entity.refObjId !== 9272 ? 4 : 3;
 					if ( entity.kind === "monster" && entity.appearanceState?.[0] !== 2 ) priority = 2;
+				} else if ( priority === 2 && entity.groundItem ) {
+					// Port-only: the original draws every body and every drop, with
+					// no room. Ranked with the bodies, the loot nearer than a
+					// hunting party's monsters took their room past the limit, and
+					// the spell effects that come and go every frame moved the cut
+					// across them: they vanished and came back. The loot ranks
+					// behind every body instead.
+					priority = 3;
 				}
 				const distance = anchor ? planarDistanceSquared( anchor, entity ) : 0;
 				const row = input[count];
