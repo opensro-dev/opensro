@@ -307,17 +307,59 @@ moving peer, its move state and path follow it.
 */
 func (t *Ticker) showPeerTo(state *divisionTickState, viewer, peer *SessionSnapshot, pose Spawn, nowMs int64) {
 	gid := PlayerObjectID(peer.CharacterID)
-	appearance := *peer.Appearance
-	appearance.Walk, appearance.Run = peer.World.MovementSpeeds()
 	var frames []Frame
 	if t.ItemReferences != nil {
-		frames = t.ItemReferences(t.unsentReferenceIDs(viewer.SessionID, appearance.ItemIDs()))
+		frames = t.ItemReferences(t.unsentReferenceIDs(viewer.SessionID, peerItemIDs(peer)))
 	}
-	frames = append(frames, Frame{
+	frames = append(frames, peerSpawnFrames(peer, pose, nowMs)...)
+	t.Push.PushToSession(viewer.SessionID, frames)
+	state.rememberPeerPath(viewer.SessionID, gid, peer.World)
+	state.shownFor(viewer.SessionID)[gid] = true
+	state.addPeerWatcher(gid, viewer.SessionID)
+	state.markPeerChangedViewer(viewer.SessionID)
+}
+
+/*
+================
+peerAppearance
+
+The peer's appearance with its live walk and run speeds.
+================
+*/
+func peerAppearance(peer *SessionSnapshot) PeerAppearance {
+	appearance := *peer.Appearance
+	appearance.Walk, appearance.Run = peer.World.MovementSpeeds()
+	return appearance
+}
+
+/*
+================
+peerItemIDs
+================
+*/
+func peerItemIDs(peer *SessionSnapshot) []uint32 {
+	appearance := peerAppearance(peer)
+	return appearance.ItemIDs()
+}
+
+/*
+================
+peerSpawnFrames
+
+The frames that bring a peer into a viewer's scene, after any item
+references: the spawn row, the worn title, the body state and, for a
+moving peer, its move state and path. showPeerTo pushes them; the replay
+snapshot reads them.
+================
+*/
+func peerSpawnFrames(peer *SessionSnapshot, pose Spawn, nowMs int64) []Frame {
+	gid := PlayerObjectID(peer.CharacterID)
+	appearance := peerAppearance(peer)
+	frames := []Frame{{
 		ScopeGID: gid, ScopeVisible: true,
 		Opcode:  wire.OpSingleObjectSpawn,
 		Payload: BuildPeerSpawnRow(appearance, gid, pose),
-	})
+	}}
 	// The worn title rides its own frame behind the row (game/title):
 	// the native client reads the id off the spawn stream, but a grown
 	// row would fail older tabs' length-strict decoder at this spawn.
@@ -331,19 +373,15 @@ func (t *Ticker) showPeerTo(state *divisionTickState, viewer, peer *SessionSnaps
 	if peer.NativeBodyStatus != 0 {
 		frames = append(frames, Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelBody, Value: peer.NativeBodyStatus}).Encode()})
 	}
-	if peer.World.MovingAt(nowMs) {
-		source := MovementSourceFromSpawn(pose)
-		goal := peer.World.Spawn
-		frames = append(frames,
-			Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelMove, Value: peer.World.MovementMode}).Encode()},
-			Frame{Opcode: OpMovementAck, Payload: BuildMovementAckPayload(gid, MovementRequest{Mode: MovementAckDestinationMode, RegionID: goal.RegionID, X: goal.X, Y: goal.Y, Z: goal.Z}, &source)},
-		)
+	if !peer.World.MovingAt(nowMs) {
+		return frames
 	}
-	t.Push.PushToSession(viewer.SessionID, frames)
-	state.rememberPeerPath(viewer.SessionID, gid, peer.World)
-	state.shownFor(viewer.SessionID)[gid] = true
-	state.addPeerWatcher(gid, viewer.SessionID)
-	state.markPeerChangedViewer(viewer.SessionID)
+	source := MovementSourceFromSpawn(pose)
+	goal := peer.World.Spawn
+	return append(frames,
+		Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelMove, Value: peer.World.MovementMode}).Encode()},
+		Frame{Opcode: OpMovementAck, Payload: BuildMovementAckPayload(gid, MovementRequest{Mode: MovementAckDestinationMode, RegionID: goal.RegionID, X: goal.X, Y: goal.Y, Z: goal.Z}, &source)},
+	)
 }
 
 /*
