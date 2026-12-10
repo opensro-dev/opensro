@@ -201,7 +201,7 @@ func TestHonorWeeklyResetOnTheRealStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	spent := false
-	authority.UpdateCharacter(c, "shop", func() bool { spent = engine.SpendInDoor(c, 20, "buy"); return spent })
+	authority.UpdateCharacter(c, "shop", func() bool { spent = engine.SpendInDoor(c, 20, honor.SourceShop, "buy"); return spent })
 	if !spent {
 		t.Fatal("the purchase was refused")
 	}

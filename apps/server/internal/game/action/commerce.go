@@ -452,6 +452,11 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 	}
 	roster := rt.commerceRoster(division, c)
 	availableHonor := rt.honorPoints(division, snapshot)
+	// Port-only (wave 1 slice 3): an earned good's daily cap, read before
+	// the door (commerce_honor_caps.go).
+	if refused := rt.honorCapRefusal(snapshot, npc, q); refused != nil {
+		return *refused
+	}
 	isGuildMaster, availableGuildPoints := rt.guildShopAdmission(division, snapshot)
 	label, cargoCapacity := commerceDoorLabel(snapshot, q, isCOS)
 	if cargoCapacity >= 0 {

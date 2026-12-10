@@ -334,7 +334,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Wave 1 \"Earn, Don't Buy\": power and growth speed are earned in the game, not bought with silk."},
 		{Flag: commerce.EnvHonorEarnGoods, On: len(earnGoods) > 0,
 			Native: "Gacha Cards, premium and time tickets, EXP boosters and growth and fellow pets are Item Mall goods.",
-			Now:    "Every town's Honor Shop sells them for Activity Honor (Gacha Card 8, tickets 3 to 140, boosters 6 to 24); the pets cost 30 honor plus four hours of median level 80-90 gold. Each is bound to the character who buys it.",
+			Now:    "Every town's Honor Shop sells them for Activity Honor (Gacha Card 8, tickets 3 to 140, boosters 6 to 24); the pets cost 30 honor plus four hours of median level 80-90 gold. Each is bound to the character who buys it, and a character buys at most 3 Gacha Cards and 2 booster uses an honor day.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": honor is earned only by playing and is per character, so neither silk nor an alt account can buy power."},
 		{Flag: action.EnvNameChangeScroll, On: action.NameChangeScrollFromEnv(),
 			Native: "A character's name never changes.",

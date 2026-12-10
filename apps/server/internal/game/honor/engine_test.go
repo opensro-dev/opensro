@@ -318,14 +318,14 @@ func TestSpendTouchesOnlyTheBalance(t *testing.T) {
 	c := h.character(1, "acc1")
 	h.award(1, "a", 50)
 	before := h.engine.Rankings()
-	spent := h.engine.SpendInDoor(c, 30, "shop-1")
+	spent := h.engine.SpendInDoor(c, 30, SourceShop, "shop-1")
 	if !spent || h.store.balances[c.ID].Balance != 20 || h.store.balances[c.ID].Weekly != 50 {
 		t.Fatalf("after spend: %v, %+v", spent, c)
 	}
 	if after := h.engine.Rankings(); len(after) != 1 || after[0].GraduateCount != before[0].GraduateCount {
 		t.Fatalf("ranking moved: %+v", after)
 	}
-	if h.engine.SpendInDoor(c, 21, "shop-2") || h.store.balances[c.ID].Balance != 20 {
+	if h.engine.SpendInDoor(c, 21, SourceShop, "shop-2") || h.store.balances[c.ID].Balance != 20 {
 		t.Fatalf("a short balance was spent: %+v", c)
 	}
 	last := h.store.ledger[len(h.store.ledger)-1]
