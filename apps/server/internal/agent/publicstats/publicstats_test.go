@@ -199,7 +199,7 @@ func TestUniquesKeepTheRespawnSecret(t *testing.T) {
 ================
 TestHiddenCharacterVanishesEverywhereIncludingPastKills
 
-A character that opts out after killing is "a hunter" in the feed and the
+A character that opts out after killing is "(hidden)" in the feed and the
 firsts, absent from the leaderboard, search and profile; others are
 untouched.
 ================

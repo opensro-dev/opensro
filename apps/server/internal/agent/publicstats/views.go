@@ -76,7 +76,7 @@ func (s *Service) copyRoster() roster {
 ================
 killerOf
 
-The public name and guild of a kill's killer: "a hunter" (no guild) when
+The public name and guild of a kill's killer: "(hidden)" (no guild) when
 the character is hidden now or no longer exists.
 ================
 */
@@ -319,7 +319,7 @@ func (s *Service) leaderboard(req *http.Request) (any, error) {
 firsts
 
 P4: the first character to reach each milestone level and the first to
-kill each unique. A hidden winner keeps the slot as "a hunter".
+kill each unique. A hidden winner keeps the slot as "(hidden)".
 ================
 */
 func (s *Service) firsts(*http.Request) (any, error) {

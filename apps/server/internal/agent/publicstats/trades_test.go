@@ -6,7 +6,7 @@ and its privacy (trades.go)
 
 The handler's contract with its source: a bearer guard and no-store answer,
 a 404 for a character the account does not own, the newest-first page with a
-cursor, a capped limit, a hidden counterparty reading as "a hunter", and a
+cursor, a capped limit, a hidden counterparty reading as "(hidden)", and a
 row sequence that never reaches the wire.
 
 ===========================================================================
@@ -186,7 +186,7 @@ func TestOwnTradesPagesNewestFirstWithACursor(t *testing.T) {
 ================
 TestOwnTradesMasksAHiddenCounterparty
 
-A counterparty whose character is hidden reads as "a hunter", and its name
+A counterparty whose character is hidden reads as "(hidden)", and its name
 never reaches the answer; a counterparty still listed keeps its name. The
 row's sequence stays off the wire: the cursor carries it.
 ================

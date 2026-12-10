@@ -440,7 +440,7 @@ type Character struct {
 	Achievements *AchievementState `json:"achievements,omitempty"`
 	// PublicHidden keeps the character off the community site's public read
 	// API (port-only, not native: the opensro.online privacy choice). Its
-	// kills read as "a hunter" there and its profile answers 404.
+	// kills read as "(hidden)" there and its profile answers 404.
 	PublicHidden bool `json:"publicHidden,omitempty"`
 	// PublicGearHidden keeps the character's worn gear details (white-stat
 	// rolls, blue stats, durability) off its public profile while the

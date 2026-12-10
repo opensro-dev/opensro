@@ -17,7 +17,7 @@ Three rules hold for every endpoint:
   - Read-only and aggregate: no account ids, no positions, no evidence.
   - Privacy is applied here, at read time, against each character's current
     publicHidden: a hidden character is absent from search and profiles
-    (404), left out of the leaderboard, and named "a hunter" in kills and
+    (404), left out of the leaderboard, and named "(hidden)" in kills and
     firsts, including kills recorded before it chose to hide.
   - Never per request: each answer is built at most once per its cache
     period from injected sources that copy state off the tick, and the
@@ -53,8 +53,11 @@ const (
 	DefaultAddr = "127.0.0.1:8790"
 )
 
-// HiddenName stands in for a character that chose to hide.
-const HiddenName = "a hunter"
+// HiddenName stands in for a character that chose to hide. The parentheses
+// keep it out of the native name charset ([A-Za-z0-9_], store
+// nativeCharacterNameShapePattern), so no real character can share it
+// (owner, 2026-12-10: "(hidden)" over "a hunter").
+const HiddenName = "(hidden)"
 
 // Cache periods (Cache-Control max-age) per endpoint family.
 const (
