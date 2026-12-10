@@ -244,11 +244,11 @@ earnFortressWarHonor
 
 The war end's honor for one fortress: every qualified entrant earns the
 participant award, and the holder award on top when it stands on the
-holder's side. holder is the guild left holding it (0: nobody).
+holder's side. holder is the guild left holding it (0: nobody); war
+is the tally the settlement took (nil: none ran).
 ================
 */
-func (rt *Runtime) earnFortressWarHonor(division string, fortressID uint32, holder int64) {
-	war := rt.fortressHonor.take(fortressHonorKey{division, fortressID})
+func (rt *Runtime) earnFortressWarHonor(division string, fortressID uint32, holder int64, war *fortressHonorWar) {
 	if war == nil || rt.HonorAwards == nil {
 		return
 	}

@@ -21,15 +21,17 @@ import (
 )
 
 // fixtureSourceAchievements is a v2 table over the source kinds: gold
-// gained (100), an HP potion used twice, level 2, one arena win, and a
-// kill achievement locked until level 70.
+// gained (100), gold spent (100), an HP potion used twice, level 2, one
+// arena win, and a kill achievement locked until level 70.
 const fixtureSourceAchievements = "# opensro-achievements-v2 fixture\n" +
 	"A\t4\tACHIEVE_NORMAL_GOLD_GAIN_01\t1\t0\t0\t4102444800\tScrooge\n" +
+	"A\t3\tACHIEVE_NORMAL_GOLD_USE_01\t1\t0\t0\t4102444800\tBig Spender\n" +
 	"A\t1\tACHIEVE_NORMAL_ITEM_POTION_HP_01\t1\t0\t0\t4102444800\tHealth Nut\n" +
 	"A\t11\tACHIEVE_NORMAL_LEVEL_120\t1\t0\t0\t4102444800\tJupiter's Warrior\n" +
 	"A\t23\tACHIEVE_MATCH_BATTLEARENA_01\t1\t3\t0\t4102444800\tHotshot\n" +
 	"A\t13\tACHIEVE_UNIQUE_MOB_SNAKE_SLAYER\t70\t2\t0\t4102444800\tSnake Slayer\n" +
 	"C\t4\t2\t0\t100\t0\n" +
+	"C\t3\t1\t1\t100\t0\n" +
 	"C\t1\t18\t6\t2\t50528513\n" +
 	"C\t11\t24\t8\t1\t2\n" +
 	"C\t23\t3\t17\t1\t0\n" +
@@ -93,6 +95,34 @@ func TestAchievementGoldCountsMintsOnly(t *testing.T) {
 	}
 	if !deliveredOpcode(delivered, achievement.OpAchievementWindowSnapshot) {
 		t.Fatal("the completion did not push the page snapshot")
+	}
+}
+
+/*
+==================
+TestAchievementBuybackUndoesTheSale
+
+A buy-back is no gold spent and takes its price back off gold
+acquired, never below zero: selling and buying back fills neither
+counter. A shop purchase is gold spent.
+==================
+*/
+func TestAchievementBuybackUndoesTheSale(t *testing.T) {
+	initSourceAchievements(t)
+	c := testCharacter()
+	rt, _ := newTestRuntime(c, testItems())
+
+	rt.NoteGoldChange(testDivision, c.ID, "npc_sale", 70)
+	rt.NoteGoldChange(testDivision, c.ID, "buyback", -70)
+	rt.NoteGoldChange(testDivision, c.ID, "buyback", -50)
+	rt.drainAchievements(1_000)
+	if gained, spent := c.AchievementProgressFor(2), c.AchievementProgressFor(1); gained != 0 || spent != 0 {
+		t.Fatalf("after a sale and its buy-back: acquired %d, spent %d, want 0 and 0", gained, spent)
+	}
+	rt.NoteGoldChange(testDivision, c.ID, "shop_buy", -30)
+	rt.drainAchievements(2_000)
+	if got := c.AchievementProgressFor(1); got != 30 {
+		t.Fatalf("a shop purchase spent %d, want 30", got)
 	}
 }
 

@@ -99,6 +99,10 @@ const LIST_SCROLL = "400/414";
 const LINE_PITCH = 15;
 const BODY_INSET = 4;
 const PERCENT = 100;
+// Port-only: why an Unavailable achievement cannot advance here. Only
+// the trade kinds (21, 22: the later client's consignment and target
+// trade jobs) read unavailable; two short lines fit the box's width.
+const UNAVAILABLE_LINES = [ "Unavailable here: it counts", "the later client's trade jobs." ] as const;
 
 // The window's control ids (title-window-hud.ts routes them).
 export const ACHIEVEMENT_PAGE_ROW = "title-window-feat:";
@@ -179,14 +183,18 @@ function statusText( row: AchievementRow, copy: ( key: string ) => string ): str
 ================
 descriptionLines
 
-The picked achievement's box: its name, its period, its requirements
-with their progress, and its reward titles.
+The picked achievement's box: its name, its period, why it is
+unavailable (when it is), its requirements with their progress, and
+its reward titles.
 ================
 */
 function descriptionLines( row: AchievementRow, nowMs: number, copy: ( key: string ) => string ): DescLine[] {
 	const lines: DescLine[] = [ { value: row.name, color: GOLD } ];
 	const period = achievementCopy( copy, "UIIT_STT_ACHIEVE_UI_PERIOD", "Time Period" );
 	lines.push( { value: `${period}: ${periodText( row, nowMs, copy )}`, color: GREY } );
+	if ( row.state === ACHIEVEMENT_IMPOSSIBLE ) {
+		for ( const value of UNAVAILABLE_LINES ) lines.push( { value, color: GREY } );
+	}
 	lines.push( {
 		value: achievementCopy( copy, "UIIT_STT_ACHIEVE_COMPLETE_CONDITION", "Requirements" ),
 		color: GOLD

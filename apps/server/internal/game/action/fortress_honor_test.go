@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/game/achievement"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/world/fortress"
@@ -208,5 +209,53 @@ func TestStructureHitCountsAsFighting(t *testing.T) {
 		if fought != on {
 			t.Fatalf("switch %t: the hitter fought = %t", on, fought)
 		}
+	}
+}
+
+/*
+================
+queuedFortressWins
+
+The characters the war end queued a Fortress War win for.
+================
+*/
+func queuedFortressWins(rt *Runtime) map[int64]bool {
+	wins := map[int64]bool{}
+	for _, batch := range rt.takeAchievementBatches() {
+		for _, event := range batch.events {
+			if event.Kind == achievement.KindWinFortress {
+				wins[batch.characterID] = true
+			}
+		}
+	}
+	return wins
+}
+
+/*
+================
+TestWarEndWinNeedsTheHonorTest
+
+The Fortress War win goes to the holder's side as the honor does: the
+fighting member wins; the idle member standing inside, the outsider
+and the master outside do not. A short stay wins nothing.
+================
+*/
+func TestWarEndWinNeedsTheHonorTest(t *testing.T) {
+	rt, _, cast, jangan, clock := fortressHonorFixture(t, nil)
+	sampleMinutes(rt, clock, 10)
+	rt.creditFortressBattle(testDivision, jangan, cast.member, true, clock.NowMs())
+	rt.creditFortressBattle(testDivision, jangan, cast.outsider, true, clock.NowMs())
+	rt.FortressWarChanged(testDivision, clock.NowMs(), false)
+	wins := queuedFortressWins(rt)
+	if !wins[cast.member.ID] || wins[cast.idle.ID] || wins[cast.outsider.ID] || wins[cast.master.ID] {
+		t.Fatalf("wins %v, want the fighting holder member alone", wins)
+	}
+
+	short, _, shortCast, shortJangan, shortClock := fortressHonorFixture(t, nil)
+	sampleMinutes(short, shortClock, 9)
+	short.creditFortressBattle(testDivision, shortJangan, shortCast.member, true, shortClock.NowMs())
+	short.FortressWarChanged(testDivision, shortClock.NowMs(), false)
+	if wins := queuedFortressWins(short); len(wins) != 0 {
+		t.Fatalf("nine minutes inside won %v, want nothing", wins)
 	}
 }

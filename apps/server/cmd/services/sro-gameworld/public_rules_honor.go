@@ -32,6 +32,10 @@ const (
 	honorKeyStyriaLoss        = "styria-loss"
 	honorKeyArenaFinish       = "battlearena-finish"
 	honorKeyArenaWin          = "battlearena-win"
+	honorKeyAchievementFirst  = "achievement-1"
+	honorKeyAchievementSecond = "achievement-2"
+	honorKeyAchievementThird  = "achievement-3"
+	honorKeyAchievementTop    = "achievement-4"
 	honorRulesTakingPart      = "Only players who took part earn: a hit on an enemy, a heal or buff on an ally who was fighting, or a score; Capture the Flag counts fights away from your own base, and a capture."
 	honorRulesCapsDayText     = "Daily caps, from 04:00 to 04:00 UTC: %s."
 	honorRulesTotalCapText    = "%d in all (achievements aside)"
@@ -76,6 +80,11 @@ var honorSourceLines = []honorSourceLine{
 	{honor.SourceAttendance, "the daily check-in", []honorSourcePart{{honor.SourceAttendance, "%d"}}},
 	{honor.SourceServerMission, "a winter Server Mission", []honorSourcePart{
 		{honor.SourceServerMission, "%d for each Snow Slave kill or So-ok exchange while the event runs"}}},
+	// The achievement keys are one-off and uncapped: their source names no
+	// cap, so the caps text passes them by.
+	{honor.SourceAchievementPrefix, "an achievement, once, by its tier", []honorSourcePart{
+		{honorKeyAchievementFirst, "%d"}, {honorKeyAchievementSecond, "%d"},
+		{honorKeyAchievementThird, "%d"}, {honorKeyAchievementTop, "%d (the last rung of a ladder and the end-game uniques)"}}},
 }
 
 /*
