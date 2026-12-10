@@ -480,6 +480,7 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 				return false
 			}
 			rt.creditStoneHit(divisionID, character, target, committed)
+			rt.noteFortressStructureHit(divisionID, character, target, nowMs)
 			if release == nil {
 				rt.startSkillCast(divisionID, character, skill, nowMs)
 			}

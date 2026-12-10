@@ -411,6 +411,12 @@ type Runtime struct {
 	// fortress (ConfigureFortressRewards, fortress_reward.go), installed
 	// only while SRO_FORTRESS_WAR_REWARD is on. Nil pays nothing.
 	FortressRewardRows map[uint32][]FortressRewardRow
+	// FortressWarHonor tallies each war's entrants and pays their
+	// Activity Honor at its end (fortress_honor.go; port-only, custom,
+	// wave 1), set with the reward table while SRO_FORTRESS_WAR_REWARD
+	// is on. False tallies nothing.
+	FortressWarHonor bool
+	fortressHonor    fortressHonorTally
 	// fortressForges are the forge rows by fortress and item
 	// (loadFortressForges, set by ConfigurePortals; fortress_production.go
 	// prices orders).

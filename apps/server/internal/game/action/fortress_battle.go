@@ -135,6 +135,9 @@ func (rt *Runtime) creditFortressBattle(division string, id uint32, c *enterworl
 	if row.CharacterID == 0 {
 		return
 	}
+	if kill {
+		rt.noteFortressContribution(division, id, c, now)
+	}
 	if promote != 0 {
 		if !rt.promoteFortressBattle(division, c, row.Rank, promote, now) {
 			return

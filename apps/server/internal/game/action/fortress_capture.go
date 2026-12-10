@@ -368,6 +368,7 @@ func (rt *Runtime) settleFortressWar(division string, definition instance.Defini
 	}
 	world := instance.Pack(definition.ID, portalWorldLayer)
 	rt.payFortressWarRewards(division, fortressID, owner, world)
+	rt.earnFortressWarHonor(division, fortressID, owner)
 	settle := structureSettle{division: division, fortressID: fortressID, world: world, holder: owner, nowMs: nowMs, base: true}
 	rt.removeFortressBarricades(settle)
 	rt.clearFortressCamps(division, fortressID, world, nowMs)
