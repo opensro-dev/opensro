@@ -79,6 +79,10 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	if err != nil {
 		return fmt.Errorf("quest definitions: %w", err)
 	}
+	// SRO_DAILY_QUESTS (port-only, custom, #6167): daily_quests.go.
+	if err = applyDailyQuestSwitch(definitions); err != nil {
+		return err
+	}
 	// SRO_BETA_MASTERY and SRO_BETA_MASTERY_EARLY (port-only, not native):
 	// wiring_mastery.go.
 	if err = readMasteryAllowance(game.deps); err != nil {

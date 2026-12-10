@@ -66,6 +66,7 @@ var Settings = []Setting{
 	// Later-native (v1.696, #6137): the Daily Quest Managers, talk only, always
 	// staged; the roster stands them at boot. v1.150 has none: off is native.
 	{Env: "SRO_DAILY_QUEST_MANAGERS", NomadVar: "daily_quest_managers", Default: "off", Origin: LaterNativeOrigin("v1.696")},
+	{Env: "SRO_DAILY_QUESTS", NomadVar: "daily_quests", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_BETA_STARTER_KIT", NomadVar: "beta_starter_kit", Default: "off", Validation: ValueSwitch},
 	{Env: "SRO_BETA_PLAYER_MAP", NomadVar: "beta_player_map", Default: "off", Validation: ValueSwitch},
 	// Port-only, not native: several characters of one account in the

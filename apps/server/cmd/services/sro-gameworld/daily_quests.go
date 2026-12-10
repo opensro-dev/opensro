@@ -1,0 +1,70 @@
+/*
+===========================================================================
+
+daily_quests.go - SRO_DAILY_QUESTS at boot
+
+Port-only, custom (#6167). The Daily Quest Managers' daily quests come
+from the quest package's table (quest/daily_quests.go); this file decides
+at boot whether they are offered. Off is native: every daily is closed
+(no manager offers one). On needs the managers standing
+(SRO_DAILY_QUEST_MANAGERS) and every enabled daily's rows in the build
+(staged by the managers' layer, which needs SRO_V1696_ROOT): a missing
+daily refuses the boot rather than offering nothing in silence.
+
+===========================================================================
+*/
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"opensro.online/server/internal/game/quest"
+	"opensro.online/server/internal/game/world/simulation"
+)
+
+// dailyQuestsOffReason is a closed daily's acceptance refusal.
+const dailyQuestsOffReason = "SRO_DAILY_QUESTS is off"
+
+/*
+================
+dailyQuestDefinitions
+
+What the switch reads and changes of the loaded quest definitions.
+================
+*/
+type dailyQuestDefinitions interface {
+	ByCodename(codename string) (*quest.Definition, bool)
+	CloseDailyQuests(reason string)
+}
+
+/*
+================
+applyDailyQuestSwitch
+
+Reads SRO_DAILY_QUESTS once, before any character can talk to a manager.
+================
+*/
+func applyDailyQuestSwitch(defs dailyQuestDefinitions) error {
+	on, err := quest.DailyQuestsFromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
+	if !on {
+		defs.CloseDailyQuests(dailyQuestsOffReason)
+		return nil
+	}
+	managers, err := simulation.DailyQuestManagersFromEnv()
+	if err != nil {
+		return err
+	}
+	if !managers {
+		return fmt.Errorf("%s=on needs %s=on: no manager would stand to give the daily quests", quest.EnvDailyQuests, simulation.EnvDailyQuestManagers)
+	}
+	for _, code := range quest.DailyQuestCodenames(true) {
+		if _, ok := defs.ByCodename(code); !ok {
+			return fmt.Errorf("%s=on but daily quest %s has no staged rows: build with SRO_V1696_ROOT set (the managers' layer stages them)", quest.EnvDailyQuests, code)
+		}
+	}
+	return nil
+}
