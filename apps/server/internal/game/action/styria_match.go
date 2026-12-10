@@ -219,6 +219,8 @@ func (rt *Runtime) styriaStartMatch(division string, entrants []StyriaRegistrant
 	match.seq = rt.styria.matchSeq
 	rt.styria.matches[division] = match
 	rt.styria.mu.Unlock()
+	rt.recordEventRun(EventRun{Event: EventRunStyria, Phase: EventRunStart, Division: division,
+		Ref: eventRunRef(lease), Players: len(match.order)})
 }
 
 /*
@@ -333,6 +335,11 @@ func (rt *Runtime) styriaTickMatch(match *styriaMatch, nowMs int64) []simulation
 		unlock()
 		rt.styriaRetireBlessings(match.division, character, nowMs)
 	}
+	match.mu.Lock()
+	outcome := match.outcome
+	match.mu.Unlock()
+	rt.recordEventRun(EventRun{Event: EventRunStyria, Phase: EventRunEnd, Division: match.division,
+		Ref: eventRunRef(match.lease), Players: len(standing), Result: styriaRunResult(outcome)})
 	return styriaEndFrames(match)
 }
 

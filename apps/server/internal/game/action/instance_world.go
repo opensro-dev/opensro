@@ -486,6 +486,7 @@ func (rt *Runtime) closeInstanceWorld(division string, lease instance.Lease) {
 	}
 	rt.removeTempleEntryGates(division, lease)
 	rt.releaseTempleTriggers(division, lease)
+	rt.endTempleRun(division, lease)
 	for _, name := range rt.instanceResidentNames(division, lease) {
 		if c := rt.findCharacter(division, name); c != nil {
 			rt.returnCharacterFromInstance(division, c, rt.tickDoors())
@@ -649,6 +650,7 @@ untrack the layer that now holds the slot.
 func (rt *Runtime) untrackInstanceWorld(division string, lease instance.Lease) {
 	rt.removeTempleEntryGates(division, lease)
 	rt.releaseTempleTriggers(division, lease)
+	rt.endTempleRun(division, lease)
 	key := instanceWorldKey{division: division, id: lease.ID}
 	if value, exists := rt.instanceWorlds.Load(key); exists && value.(*trackedInstanceWorld).lease == lease {
 		rt.instanceWorlds.CompareAndDelete(key, value)
