@@ -315,7 +315,7 @@ func (rt *Runtime) exchangeOfferable(c *enterworld.Character, slot uint8) (inven
 	if item.Summon != nil && item.Summon.Summoned {
 		return inventory.Item{}, wire.ExchangeErrSummonedPet
 	}
-	if !rt.Tradeable(item.Codename, item.ForgeBound, item.EarnedBought, item.Summon) {
+	if !rt.Tradeable(item.Codename, item.ForgeBound || item.CharacterBound, item.EarnedBought, item.Summon) {
 		return inventory.Item{}, wire.ExchangeErrCannotTrade
 	}
 	return item, 0
@@ -390,7 +390,7 @@ func (rt *Runtime) carriedRowsTradeable(container *domain.COSContainer) bool {
 		return true
 	}
 	for _, held := range container.Rows {
-		if !rt.Tradeable(held.Codename, held.ForgeBound, held.EarnedBought, held.Summon) {
+		if !rt.Tradeable(held.Codename, held.ForgeBound || held.CharacterBound, held.EarnedBought, held.Summon) {
 			return false
 		}
 	}

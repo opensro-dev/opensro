@@ -581,7 +581,8 @@ func inventoryRowEqual(a, b *InventoryRow) bool {
 	return a.RecordID == b.RecordID && a.Slot == b.Slot && a.RefObjID == b.RefObjID &&
 		a.TypeFlags == b.TypeFlags && a.Plus == b.Plus && a.Durability == b.Durability &&
 		a.StackCount == b.StackCount && a.Data == b.Data && a.ForgeBound == b.ForgeBound &&
-		a.EarnedBought == b.EarnedBought && a.RentExpiresUnix == b.RentExpiresUnix &&
+		a.EarnedBought == b.EarnedBought && a.CharacterBound == b.CharacterBound &&
+		a.RentExpiresUnix == b.RentExpiresUnix &&
 		a.TradeOwner == b.TradeOwner && a.Codename == b.Codename && a.VarianceBits == b.VarianceBits &&
 		(a.MagicOptions == nil) == (b.MagicOptions == nil) && slices.Equal(a.MagicOptions, b.MagicOptions)
 }

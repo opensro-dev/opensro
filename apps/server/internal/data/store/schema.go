@@ -299,7 +299,13 @@ func isVersionMismatch(err error) bool {
 // record survives unchanged. The field sits at the top of its own
 // record, so the step is additive.
 // Version 81 adds the optional top-level independent macro gear bindings.
-const CurrentVersion = 81
+// Version 84 adds the optional characterBound item mark (domain
+// .InventoryRow CharacterBound, port-only, custom; the wave 1 Earn,
+// Don't Buy rework). Every saved row reads as unbound, but the key nests
+// in every item row, which the schema-81 binary refuses (json.go keeps
+// only top-level unknown fields), so it skips that read window: 82 and
+// 83 are never written, as 71-72 before step 73.
+const CurrentVersion = 84
 
 /*
 ================
@@ -404,7 +410,8 @@ var storeSteps = map[int]storeStep{
 	78: {false, "removes the per-character Nasrun token balance and daily count (#5860 fold into Activity Honor); older binaries must not reopen a store whose balances were dropped, so 76 and 77 are skipped", 20, 20},
 	79: {true, "optional fortress introduction (port-only, SRO_FORT_INTRODUCTION, #5341)", 20, 20},
 	80: {true, "optional seal pity luck-debt counters (port-only, SRO_SEAL_PITY, #1690)", 20, 20},
-	81: {true, "optional macroGearRefs for independent Auto-Skills loadouts", 5, 20},
+	81: {true, "optional macroGearRefs for independent Auto-Skills loadouts", 20, 20},
+	84: {false, "optional characterBound item mark (port-only, wave 1 rework); nested in every item row, so it skips the schema-81 read window", 5, 20},
 }
 
 /*

@@ -14,6 +14,10 @@ import (
 	"opensro.online/server/internal/domain"
 )
 
+// preSealPityVersion is the schema before the seal pity step (80): the
+// upgrade this file pins starts there, whatever the current schema is.
+const preSealPityVersion = 79
+
 /*
 ================
 TestSealPityUpgradeRewritesNothing
@@ -35,7 +39,7 @@ func TestSealPityUpgradeRewritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
-	rewriteDatabaseMeta(t, dir, metaKeySchemaVersion, CurrentVersion-1)
+	rewriteDatabaseMeta(t, dir, metaKeySchemaVersion, preSealPityVersion)
 	if backup, err := UpgradeAuthority(dir, true); err != nil || backup == "" {
 		t.Fatalf("upgrade %q: %v", backup, err)
 	}

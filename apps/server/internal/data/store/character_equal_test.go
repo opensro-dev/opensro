@@ -54,7 +54,7 @@ func equalFixtureRow(index int) domain.InventoryRow {
 		RefObjID: equalFixtureRefObjID, Codename: "ITEM_EU_SWORD_01_A", TypeFlags: equalFixtureTypeFlags,
 		Plus: equalFixturePlus, VarianceBits: varianceCanary, Durability: equalFixtureDurability,
 		StackCount: equalFixtureStack, MagicOptions: []uint64{1, 2}, Data: equalFixtureData,
-		ForgeBound: true, EarnedBought: true, RentExpiresUnix: equalFixtureRentUnix,
+		ForgeBound: true, EarnedBought: true, CharacterBound: true, RentExpiresUnix: equalFixtureRentUnix,
 	}
 }
 

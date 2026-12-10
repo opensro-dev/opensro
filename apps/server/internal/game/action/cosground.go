@@ -125,8 +125,9 @@ func (rt *Runtime) applyCosGroundAt(division string, c *enterworld.Character, q 
 		}
 		if q.MovementType == wire.MoveTypeCosDrop {
 			// Port-only (forge.go, issue #1980): a bound forged item
-			// never leaves for the ground, from a pet's bag either.
-			if row, present := inv.At(q.SourceSlot); present && row.ForgeBound {
+			// never leaves for the ground, from a pet's bag either; nor
+			// does a character-bound copy (port-only, custom, wave 1).
+			if row, present := inv.At(q.SourceSlot); present && (row.ForgeBound || row.CharacterBound) {
 				refusalCause = "forge-bound"
 				return false
 			}

@@ -435,8 +435,9 @@ func (rt *Runtime) applyGroundDrop(
 
 		// Port-only (forge.go, issue #1980): a bound forged item never
 		// leaves for the ground by a player's hand - the forge's own
-		// creation drop is the only bound drop there is.
-		if row, present := inv.At(sourceSlot); present && row.ForgeBound {
+		// creation drop is the only bound drop there is. A character-bound
+		// copy (port-only, custom, wave 1) never reaches the ground at all.
+		if row, present := inv.At(sourceSlot); present && (row.ForgeBound || row.CharacterBound) {
 			result = failureResult(wire.ErrCodeCannotBeDropped)
 			return false
 		}

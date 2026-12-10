@@ -104,6 +104,11 @@ type Item struct {
 	// of stack identity for the same reason as the seal: a merge can
 	// never pour quantity into or out of a marked row.
 	EarnedBought bool
+	// CharacterBound marks an earned copy bound to its character
+	// (port-only, custom; domain.InventoryRow.CharacterBound has the
+	// doors). Part of stack identity like the forge seal: a merge can
+	// never pour bound quantity into an unbound row.
+	CharacterBound bool
 	// RentExpiresUnix is a rental's expiry in unix seconds (native
 	// _RentItemInfo PeriodEndTime): the world-entry sweep deletes the
 	// row at or past it. Zero is not a rental (issue #4240).

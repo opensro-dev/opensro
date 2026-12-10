@@ -256,3 +256,34 @@ func TestBoundStorageEligibilitySplitsByBound(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestCharacterBoundStacksMergeOnlyWithBound
+
+Port-only, custom (wave 1): the character-bound mark is stack identity
+like the forge seal, so an unbound grant never pours into a bound row
+nor a bound one into an unbound row.
+================
+*/
+func TestCharacterBoundStacksMergeOnlyWithBound(t *testing.T) {
+	for _, tc := range []struct {
+		bagBound, grantBound, merged bool
+	}{
+		{false, false, true},
+		{true, true, true},
+		{false, true, false},
+		{true, false, false},
+	} {
+		bag, grant := boundPotion(13, false, 10), boundPotion(0, false, 25)
+		bag.CharacterBound, grant.CharacterBound = tc.bagBound, tc.grantBound
+		inv := New([]Item{bag}, domain.DefaultInventorySize)
+		landed, fault := inv.GrantStack(grant, boundTestCap)
+		if fault != nil {
+			t.Fatal(fault)
+		}
+		if landed.Merged != tc.merged {
+			t.Fatalf("bag bound=%v, grant bound=%v: merged=%v, want %v", tc.bagBound, tc.grantBound, landed.Merged, tc.merged)
+		}
+	}
+}

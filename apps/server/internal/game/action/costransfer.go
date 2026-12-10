@@ -200,7 +200,9 @@ func (rt *Runtime) cosBagEntryRefusal(item inventory.Item) (uint8, bool) {
 	// refused at the exchange (#4491). The validator's
 	// defense-tower class never matches an item row, so no
 	// fourth gate appears here.
-	if !rt.Tradeable(item.Codename, false, item.EarnedBought, nil) {
+	// Port-only, custom (wave 1): a character-bound row is refused
+	// outright, so no pet ever carries one to another player.
+	if !rt.Tradeable(item.Codename, item.CharacterBound, item.EarnedBought, nil) {
 		return wire.ErrCodeCannotEnterCosBag, true
 	}
 	// Nor does a good leave the bag for a companion: goods load only

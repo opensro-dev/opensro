@@ -91,6 +91,7 @@ func invItemsFromRowsWithin(rows []enterworld.InventoryRow, slotEnd int64) []inv
 			LinkedStorage:   domain.CloneCOSContainer(row.LinkedStorage),
 			ForgeBound:      row.ForgeBound,
 			EarnedBought:    row.EarnedBought,
+			CharacterBound:  row.CharacterBound,
 			RentExpiresUnix: row.RentExpiresUnix,
 		})
 	}
@@ -131,6 +132,7 @@ func rowsFromInvItems(items []inventory.Item) []enterworld.InventoryRow {
 			LinkedStorage:   domain.CloneCOSContainer(item.LinkedStorage),
 			ForgeBound:      item.ForgeBound,
 			EarnedBought:    item.EarnedBought,
+			CharacterBound:  item.CharacterBound,
 			RentExpiresUnix: item.RentExpiresUnix,
 		})
 	}

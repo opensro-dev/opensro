@@ -855,7 +855,7 @@ func TestStagedInventoryRowEqualityAgreesWithDeepEqual(t *testing.T) {
 	base := InventoryRow{
 		RecordID: 9, Slot: 3, RefObjID: 44, Codename: "ITEM_BENCH", TypeFlags: 5,
 		Plus: 2, VarianceBits: "v", Durability: 30, StackCount: 4, Data: 6,
-		ForgeBound: true, EarnedBought: true, RentExpiresUnix: 77,
+		ForgeBound: true, EarnedBought: true, CharacterBound: true, RentExpiresUnix: 77,
 		TradeOwner: "owner", MagicOptions: []uint64{1, 2},
 	}
 	// One move per field, keyed by the field's own name. The loop below
@@ -879,6 +879,7 @@ func TestStagedInventoryRowEqualityAgreesWithDeepEqual(t *testing.T) {
 		"LinkedStorage":   func(r *InventoryRow) { r.LinkedStorage = &COSContainer{} },
 		"ForgeBound":      func(r *InventoryRow) { r.ForgeBound = false },
 		"EarnedBought":    func(r *InventoryRow) { r.EarnedBought = false },
+		"CharacterBound":  func(r *InventoryRow) { r.CharacterBound = false },
 		"RentExpiresUnix": func(r *InventoryRow) { r.RentExpiresUnix++ },
 	}
 	rowType := reflect.TypeOf(InventoryRow{})
