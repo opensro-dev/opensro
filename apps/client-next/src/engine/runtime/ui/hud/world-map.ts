@@ -100,6 +100,10 @@ const JOB_WAR_SIGN = nativeImage( ROOT + "interface/worldmap/dungeon/map_world_i
 export const JOB_WAR_MAP_ID = "jobwar-map:";
 // The sign is drawn larger than the map's other signs, centred on its point.
 const JOB_WAR_SIGN_SIZE = 28;
+// The beta roster's sign size: every other player, AI agents included, at
+// the minimap's 8 px actor dot. The agents keep their own sign art, not a
+// larger sign.
+const BETA_PLAYER_SIGN_SIZE = 8;
 // 57CE80's roster passes (apprenticeship 57D2FC, party 57D7D8) test the
 // pointer the map stores on every move (57FB9E, +0x7C8/+0x7CC) against each
 // sign inset by 2.0 (C46208), then draw that member's name above the
@@ -816,8 +820,8 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				betaStart = mapMarkers.length;
 				for ( const player of game?.betaPlayers ?? [] ) {
 					if ( player.gid === game?.localGid || partyGids?.has( player.gid ) ) continue;
-					const { path, ai } = betaPlayerSign( player.name );
-					const size = ai ? 12 : 8;
+					const { path } = betaPlayerSign( player.name );
+					const size = BETA_PLAYER_SIGN_SIZE;
 					betaRoster.push( {
 						kind: "beta",
 						name: player.name,
