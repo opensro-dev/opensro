@@ -8,19 +8,18 @@ Port-only, custom (#6167). A quest spec may pay Activity Honor
 (daily_quests.go). The honor goes through the honor engine (port-only
 rewards pay Activity Honor, #5860), never through a balance of its own.
 
-Order: the honor is awarded first, then the native rewards commit in the
-character door (settleReward). The award's reference names the quest and
-the real day, and the engine refuses a repeated reference, so a crash or
-a refused native commit after the award is repaired by the player's
-retry: the award is then a duplicate and only the native part pays. The
-honor is awarded only once a read under the character door finds the
-turn-in ready (the quest under way, its objective met), so a turn-in the
-door would refuse pays no honor.
+Order: before the character door, a schedule that is behind
+(honor.ErrScheduleBehind) refuses the turn-in, so the quest stays
+complete and the player retries. The honor is then awarded only after
+the native rewards committed, under a reference naming the quest and
+the day the completion is stamped with: a turn-in the door refuses (the
+objective, a level-capped EXP bar, the skill points) pays no honor, and
+a daily completes once a day, so no completion pays twice. A crash
+between the commit and the award, or a schedule falling behind in that
+instant, loses the honor (logged) rather than paying it twice.
 
-A schedule that is behind (honor.ErrScheduleBehind) refuses the turn-in:
-the quest stays complete and the player retries. Any other refusal is
-final: logged, and the native rewards still pay. Without the engine
-(SRO_ACTIVITY_HONOR off) the honor part is skipped, as the Job War does.
+Without the engine (SRO_ACTIVITY_HONOR off) the honor part is skipped,
+as the Job War does.
 
 ===========================================================================
 */
@@ -36,17 +35,16 @@ import (
 	"opensro.online/server/internal/game/honor"
 )
 
-// honorReadyLabel names the read-only readiness pass in the commit log.
-const honorReadyLabel = "quest-honor-ready"
-
 /*
 ================
 HonorAwarder
 
-The honor engine's award door (honor.Engine); nil is Activity Honor off.
+The honor engine's doors the turn-in uses (honor.Engine); nil is
+Activity Honor off.
 ================
 */
 type HonorAwarder interface {
+	Ready() error
 	Award(a honor.Award) (honor.AwardResult, error)
 }
 
@@ -54,8 +52,8 @@ type HonorAwarder interface {
 ================
 validateHonorReward
 
-The honor's reference is per real day, so only an unstaged daily quest
-may carry it.
+The honor's reference is per completion day, so only an unstaged daily
+quest may carry it.
 ================
 */
 func validateHonorReward(spec QuestSpec) error {
@@ -72,7 +70,8 @@ func validateHonorReward(spec QuestSpec) error {
 ================
 questHonorRef
 
-The award's reference: the quest and the real day of the turn-in.
+The award's reference: the quest and the day its completion is stamped
+with.
 ================
 */
 func questHonorRef(def *Definition, day uint32) string {
@@ -81,57 +80,73 @@ func questHonorRef(def *Definition, day uint32) string {
 
 /*
 ================
-honorTurnInReady
+questHonorAward
 
-Reads, under the character door and without changing anything, whether
-the turn-in would pass the objective test settleReward applies.
+The award of one completion. A row outside the overall cap (honorCapped
+false) pays under its own source, whose credits leave the cap's room to
+every other activity.
 ================
 */
-func (rt *Runtime) honorTurnInReady(c *enterworld.Character, def *Definition, force bool) bool {
-	ready := false
-	rt.deps.Update(c, honorReadyLabel, func() bool {
-		at := activeQuestIndex(c, def.RefID)
-		ready = at >= 0 && (force || stageObjectiveMet(c, def, c.ActiveQuests[at]))
-		return false
-	})
-	return ready
+func questHonorAward(c *enterworld.Character, def *Definition, day uint32) honor.Award {
+	source := honor.SourceDailyQuest
+	if def.RewardHonorUncapped {
+		source = honor.SourceDailyQuestUncapped
+	}
+	return honor.Award{
+		CharacterID: int64(c.ID),
+		Source:      source,
+		Ref:         questHonorRef(def, day),
+		Points:      def.RewardHonor,
+		Unranked:    def.RewardHonorUnranked,
+	}
+}
+
+/*
+================
+questHonorReady
+
+Refuses the turn-in while the honor schedule is behind, before anything
+pays.
+================
+*/
+func (rt *Runtime) questHonorReady(def *Definition) error {
+	if def.RewardHonor == 0 || rt.HonorAwards == nil {
+		return nil
+	}
+	if err := rt.HonorAwards.Ready(); err != nil {
+		return fmt.Errorf("quest reward: %s honor delayed, try again: %w", def.Codename, err)
+	}
+	return nil
 }
 
 /*
 ================
 payQuestHonor
 
-Awards the quest's honor before the native commit; returns an error only
-when the turn-in must be refused (the schedule is behind).
+Awards a committed completion's honor; day is the completion's stamp
+(0 falls back to today). A refusal here is logged: the native rewards
+are already paid.
 ================
 */
-func (rt *Runtime) payQuestHonor(c *enterworld.Character, def *Definition, force bool) error {
+func (rt *Runtime) payQuestHonor(c *enterworld.Character, def *Definition, day uint32) {
 	if def.RewardHonor == 0 || c == nil {
-		return nil
+		return
 	}
 	if rt.HonorAwards == nil {
 		log.WithField("quest", def.Codename).WithField("honor", def.RewardHonor).Info("quest: activity honor is off, the honor part is skipped")
-		return nil
+		return
 	}
-	if !rt.honorTurnInReady(c, def, force) {
-		return nil
+	if day == 0 {
+		day = rt.dailyToday()
 	}
-	award := honor.Award{
-		CharacterID: int64(c.ID),
-		Source:      honor.SourceDailyQuest,
-		Ref:         questHonorRef(def, rt.dailyToday()),
-		Points:      def.RewardHonor,
-		Unranked:    def.RewardHonorUnranked,
-		Uncapped:    def.RewardHonorUncapped,
+	_, err := rt.HonorAwards.Award(questHonorAward(c, def, day))
+	if err == nil {
+		return
 	}
-	_, err := rt.HonorAwards.Award(award)
-	switch {
-	case err == nil:
-		return nil
-	case errors.Is(err, honor.ErrScheduleBehind):
-		return fmt.Errorf("quest reward: %s honor delayed, try again: %w", def.Codename, err)
-	default:
-		log.WithError(err).WithField("quest", def.Codename).Warn("quest: honor award refused; the honor part is dropped")
-		return nil
+	entry := log.WithError(err).WithField("quest", def.Codename).WithField("character", c.ID)
+	if errors.Is(err, honor.ErrScheduleBehind) {
+		entry.Warn("quest: the honor schedule fell behind after the turn-in committed; the honor is lost")
+		return
 	}
+	entry.Warn("quest: honor award refused; the honor part is dropped")
 }

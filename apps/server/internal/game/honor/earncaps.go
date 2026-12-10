@@ -50,8 +50,12 @@ const (
 	SourceFortressHolder      = "fortress-holder"
 	SourceFortressParticipant = "fortress-participant"
 	// SourceDailyQuest pays the Daily Quest Managers' quests (port-only,
-	// custom, #6167): ranked and under the total cap unless a row opts out.
-	SourceDailyQuest = "daily-quest"
+	// custom, #6167), under the overall daily cap; SourceDailyQuestUncapped
+	// pays a row that opts out of it (honorCapped false): its credits
+	// neither meet the overall cap nor fill it, and only its own cap, when
+	// set, applies.
+	SourceDailyQuest         = "daily-quest"
+	SourceDailyQuestUncapped = "daily-quest-uncapped"
 	// SourceAchievementPrefix opens the achievement keys, one per tier
 	// (achievement-1 to achievement-4).
 	SourceAchievementPrefix = "achievement-"
@@ -88,11 +92,12 @@ func UnrankedSource(source string) bool {
 countsTowardTotal
 
 Whether a source's credits fill the overall cap: every activity except
-the one-off achievements and the staff's grants.
+the one-off achievements, the staff's grants and the daily quests a row
+keeps outside the cap (#6167).
 ================
 */
 func countsTowardTotal(source string) bool {
-	return source != SourceGM && !strings.HasPrefix(source, SourceAchievementPrefix)
+	return source != SourceGM && source != SourceDailyQuestUncapped && !strings.HasPrefix(source, SourceAchievementPrefix)
 }
 
 /*
@@ -132,7 +137,7 @@ already holds every award made before this one.
 func (e *Engine) earnableLocked(a Award, nowMs int64) (int64, error) {
 	sourceCap, hasSourceCap := e.config.CapFor(a.Source)
 	totalCap, hasTotalCap := e.config.CapFor(CapTotal)
-	hasTotalCap = hasTotalCap && countsTowardTotal(a.Source) && !a.Uncapped
+	hasTotalCap = hasTotalCap && countsTowardTotal(a.Source)
 	if a.Source == SourceGM || !hasSourceCap && !hasTotalCap {
 		return a.Points, nil
 	}

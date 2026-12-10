@@ -144,10 +144,6 @@ type Award struct {
 	// the ranking never see it (the owner's ruling for unique-kill honor,
 	// #5860 decision 4). The ledger row records a zero weekly delta.
 	Unranked bool
-	// Uncapped leaves the award outside the overall daily cap; its source's
-	// own cap still applies. Port-only, custom (#6167): a daily quest row's
-	// honorCapped false.
-	Uncapped bool
 }
 
 /*
@@ -268,6 +264,25 @@ func (e *Engine) Config() Config {
 }
 
 //============================================================================
+
+/*
+================
+Ready
+
+Catches the schedule up, as Award does first: an error wraps
+ErrScheduleBehind. A caller that must refuse before it commits work an
+award pays for asks here, then awards after the commit (the daily
+quests' turn-in, #6167).
+================
+*/
+func (e *Engine) Ready() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.catchUpLocked(e.deps.Now()); err != nil {
+		return fmt.Errorf("%w: %v", ErrScheduleBehind, err)
+	}
+	return nil
+}
 
 /*
 ================

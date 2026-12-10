@@ -1097,11 +1097,12 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 	if (len(def.RewardItems) != 0 || len(def.RewardChoices) != 0 || collectsItems(def) || len(def.ClearOnEnd) != 0 || captureSupplyCompletionMovesItems(def)) && rt.PlanInventory == nil {
 		return OpResult{}, fmt.Errorf("quest reward: %s requires an item reward owner", def.Codename)
 	}
-	// Port-only (#6167): the honor goes first; its reference makes a retry
-	// after a refused commit pay it once (honor_reward.go).
-	if err := rt.payQuestHonor(character, def, force); err != nil {
+	// Port-only (#6167): a schedule that is behind refuses before anything
+	// pays; the honor itself pays after the commit (honor_reward.go).
+	if err := rt.questHonorReady(def); err != nil {
 		return OpResult{}, err
 	}
+	var honorDay uint32
 	var refusal error
 	var goldFrame *wire.Frame
 	var capacityFrame *wire.Frame
@@ -1273,6 +1274,10 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 			capacity := storageCapacityFrame(character.InventoryCapacity())
 			capacityFrame = &capacity
 		}
+		// The day the completion is stamped with names the honor's award.
+		if advanced == nil && def.DailyReset {
+			honorDay = character.DailyCompletionDays[def.RefID]
+		}
 		return true
 	})
 	if refusal != nil {
@@ -1280,6 +1285,9 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 	}
 	if !changed {
 		return OpResult{}, fmt.Errorf("quest reward: character is no longer authoritative")
+	}
+	if advanced == nil {
+		rt.payQuestHonor(character, def, honorDay)
 	}
 
 	frames := []wire.Frame{
