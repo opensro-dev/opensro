@@ -196,6 +196,43 @@ export function questToggleTracked(
 
 /*
 ================
+QuestAutoTrack
+
+The tracker's track state and the quests it has already seen in the
+journal, so a quest the player untracked is not tracked again.
+================
+*/
+export interface QuestAutoTrack {
+	readonly tracked: readonly number[];
+	readonly seen: readonly number[];
+}
+
+/*
+================
+questAutoTracked
+
+A quest that enters the journal is tracked while the tracker has room,
+as its track box is checked by default; a quest that leaves the journal
+leaves the tracker and is forgotten, so taking it again (a daily, the
+next day) tracks it again. INFERRED from the later client's quest list
+(the mini tracker shows a newly taken quest without a click); its
+track-box save is not ported, so a session starts with every journal
+quest new.
+================
+*/
+export function questAutoTracked( state: QuestAutoTrack, active: readonly number[] ): QuestAutoTrack {
+	const journal = new Set( active );
+	const known = new Set( state.seen );
+	let tracked = state.tracked.filter( refId => journal.has( refId ) );
+	for ( const refId of active ) {
+		if ( known.has( refId ) || tracked.includes( refId ) || tracked.length >= QUEST_TRACKED_MAX ) continue;
+		tracked = [ ...tracked, refId ];
+	}
+	return { tracked, seen: [ ...journal ] };
+}
+
+/*
+================
 QuestTrackerLine
 
 One objective line of the tracker: "[<status>] <description>",

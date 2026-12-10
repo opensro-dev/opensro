@@ -291,3 +291,18 @@ test("window draw: the frame rings and the background tile name their authored a
 	);
 	assert.ok( textures.every( texture => !/\.png.+/.test( texture ) ), "no quad names a path past its .png" );
 });
+
+test("auto-track: a newly taken quest is tracked while there is room; an untracked one stays untracked", () => {
+	let state = model.questAutoTracked( { tracked: [], seen: [] }, [ 1, 2 ] );
+	assert.deepEqual( state.tracked, [ 1, 2 ] );
+	state = { ...state, tracked: model.questToggleTracked( state.tracked, 1 ).tracked };
+	state = model.questAutoTracked( state, [ 1, 2 ] );
+	assert.deepEqual( state.tracked, [ 2 ], "the player's untrack holds" );
+	state = model.questAutoTracked( state, [ 1, 2, 3, 4, 5 ] );
+	assert.deepEqual( state.tracked, [ 2, 3, 4 ], "new quests fill the tracker up to three" );
+	state = model.questAutoTracked( state, [ 2, 3, 4, 5 ] );
+	state = model.questAutoTracked( state, [ 2, 4, 5 ] );
+	assert.deepEqual( state.tracked, [ 2, 4 ], "a finished quest leaves the tracker" );
+	state = model.questAutoTracked( state, [ 2, 4, 5, 1 ] );
+	assert.deepEqual( state.tracked, [ 2, 4, 1 ], "a quest taken again (tomorrow's daily) is tracked again" );
+});

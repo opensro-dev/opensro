@@ -585,14 +585,32 @@ function drawButton( draw: ControlDraw ) {
 
 /*
 ================
+checkBoxArt
+
+The face's "_on"/"_off" suffix sits just before the extension; only that
+one is swapped, so a "_on_disable" face is left as authored.
+================
+*/
+function checkBoxArt( stem: string, checked: boolean ): string {
+	const [from, to] = checked ? [ CHECK_OFF_FACE, CHECK_ON_FACE ] : [ CHECK_ON_FACE, CHECK_OFF_FACE ];
+	const dot = stem.lastIndexOf( "." );
+	const base = dot < 0 ? stem : stem.slice( 0, dot );
+	if ( !base.endsWith( from ) ) return stem;
+	return base.slice( 0, -from.length ) + to + stem.slice( base.length );
+}
+
+/*
+================
 drawCheckBox
 
-A checked box draws its "_on" art; an unchecked one its own.
+A checked box draws its "_on" art, an unchecked one its "_off" art,
+whichever of the two the layout authored: the questlist track box
+(com_checkbutton_on.ddj) is authored checked.
 ================
 */
 function drawCheckBox( draw: ControlDraw ) {
 	const stem = draw.override ? draw.override : draw.control.texture;
-	const art = draw.checked ? stem.replace( CHECK_OFF_FACE, CHECK_ON_FACE ) : stem;
+	const art = checkBoxArt( stem, draw.checked );
 	if ( draw.checked || stem ) {
 		layoutImage( draw.frame, draw.rect, resLayoutImagePath( art, draw.images ), draw.tint, draw.uv );
 	}
