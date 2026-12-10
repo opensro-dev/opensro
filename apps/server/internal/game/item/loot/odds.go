@@ -277,6 +277,12 @@ type AssignedChance struct {
 	// Group is set for a random-group member: Chance is then the group's
 	// firing chance times the member's share.
 	Group bool
+	// Talisman marks a Collection Book talisman rule (talismanPolicy):
+	// the beta's extra rounds skip it, and its one round may scale it.
+	Talisman bool
+	// FactorPerKill is PerKill on the one round that rolls a talisman at
+	// the factor AssignedDropChancesAt was asked for; PerKill elsewhere.
+	FactorPerKill float64
 }
 
 /*
@@ -290,12 +296,28 @@ published wrong.
 ================
 */
 func AssignedDropChances(monster string) ([]AssignedChance, error) {
+	return AssignedDropChancesAt(monster, 1)
+}
+
+/*
+================
+AssignedDropChancesAt
+
+AssignedDropChances with each talisman rule also at talismanFactor
+(AssignedPass.TalismanFactor, the beta's native round): its chance
+scaled and capped at a sure roll, as talismanPolicy.threshold admits it.
+================
+*/
+func AssignedDropChancesAt(monster string, talismanFactor int) ([]AssignedChance, error) {
 	var out []AssignedChance
+	scaled := talismanPolicy{factor: talismanFactor}
 	for _, r := range consumables.random[monster] {
 		if r.Distinct && r.Max > 1 {
 			return nil, fmt.Errorf("monster %s group %d draws %d distinct members", monster, r.Group, r.Max)
 		}
-		fire := millionChance(uint32(float64(r.Probability) * 1e6))
+		talisman := consumables.talismanGroup(r.Group)
+		fire := millionChance(talismanPolicy{}.threshold(r.Probability, false))
+		scaledFire := millionChance(scaled.threshold(r.Probability, talisman))
 		pool := consumables.groups[r.Group]
 		var total uint64
 		for i, row := range pool {
@@ -305,14 +327,18 @@ func AssignedDropChances(monster string) ([]AssignedChance, error) {
 			// Each of the count draws picks the member again, once the group
 			// has fired: per kill, fire * (1 - (1 - member)^count).
 			member := float64(groupMemberMass(i, len(pool), row.Probability)) / float64(total)
+			counted := countedChance(r.Min, r.Max, member)
 			out = append(out, AssignedChance{Codename: row.Codename, Chance: fire * member, Min: r.Min, Max: r.Max,
-				PerKill: fire * countedChance(r.Min, r.Max, member), Group: true})
+				PerKill: fire * counted, Group: true, Talisman: talisman, FactorPerKill: scaledFire * counted})
 		}
 	}
 	for _, r := range consumables.fixed[monster] {
-		chance := millionChance(uint32(float64(r.Probability) * 1e6))
+		talisman := isTalisman(r.Item)
+		chance := millionChance(talismanPolicy{}.threshold(r.Probability, false))
+		scaledChance := millionChance(scaled.threshold(r.Probability, talisman))
 		out = append(out, AssignedChance{Codename: r.Item, Plus: r.Plus, Chance: chance, Min: r.Min, Max: r.Max,
-			PerKill: countedChance(r.Min, r.Max, chance)})
+			PerKill: countedChance(r.Min, r.Max, chance), Talisman: talisman,
+			FactorPerKill: countedChance(r.Min, r.Max, scaledChance)})
 	}
 	return out, nil
 }

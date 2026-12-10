@@ -31,6 +31,7 @@ import (
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/loot"
+	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/quest"
 	"opensro.online/server/internal/game/world/monster"
 )
@@ -106,6 +107,12 @@ type MonsterDrop struct {
 	// Group marks a member of a random group: one draw of the group picks
 	// one member, so the members of one group exclude each other.
 	Group bool `json:"group,omitempty"`
+	// Talisman marks a Collection Book talisman rule: only a kill's first
+	// assigned round rolls it (loot.AssignedRound).
+	Talisman bool `json:"talisman,omitempty" doc:"A Collection Book talisman (the Forgotten World's): only the kill's first, native assigned round rolls it; the beta rate's extra rounds skip it."`
+	// TalismanPerKill is PerKill on that round at the beta's talisman
+	// factor, present while the factor runs.
+	TalismanPerKill float64 `json:"talismanPerKill,omitempty" doc:"A talisman's chance per kill on its one round while the beta drop rate runs, which rolls it at progression.BetaTalismanFactor times its chance (capped at a sure roll). Absent at the native chance (perKill)."`
 }
 
 /*
@@ -200,6 +207,9 @@ type MonsterSource struct {
 	// KillExtras are the switches of the drops a kill adds outside its
 	// loot tables (KillExtraRulesFromEnv); the zero value publishes none.
 	KillExtras KillExtraRules
+	// TalismanFactor scales a talisman's one roll while the beta drop
+	// rate runs (TalismanFactorFromEnv); 0 and 1 are native.
+	TalismanFactor int
 	// Events are the switches of the events that spawn monsters
 	// (EventMonsterRulesFromEnv); the zero value lists none.
 	Events EventMonsterRules
@@ -249,7 +259,7 @@ func BuildMonsters(source MonsterSource) ([]Monster, error) {
 		if m.Name == "" {
 			m.Name = ref.Codename
 		}
-		drops, err := assignedDrops(ref.BaseCodename(), source.ItemID)
+		drops, err := assignedDrops(ref.BaseCodename(), source.ItemID, source.TalismanFactor)
 		if err != nil {
 			return nil, err
 		}
@@ -418,8 +428,8 @@ func monsterVariants(ref monster.MonsterRef, promotes bool, source MonsterSource
 assignedDrops
 ================
 */
-func assignedDrops(codename string, itemID func(string) uint32) ([]MonsterDrop, error) {
-	rows, err := loot.AssignedDropChances(codename)
+func assignedDrops(codename string, itemID func(string) uint32, talismanFactor int) ([]MonsterDrop, error) {
+	rows, err := loot.AssignedDropChancesAt(codename, talismanFactor)
 	if err != nil {
 		return nil, err
 	}
@@ -429,8 +439,12 @@ func assignedDrops(codename string, itemID func(string) uint32) ([]MonsterDrop, 
 		if id == 0 {
 			continue
 		}
-		out = append(out, MonsterDrop{ItemID: id, Plus: row.Plus, Chance: row.Chance, TriesMin: int(row.Min), TriesMax: int(row.Max),
-			PerKill: row.PerKill, Group: row.Group})
+		drop := MonsterDrop{ItemID: id, Plus: row.Plus, Chance: row.Chance, TriesMin: int(row.Min), TriesMax: int(row.Max),
+			PerKill: row.PerKill, Group: row.Group, Talisman: row.Talisman}
+		if row.Talisman && talismanFactor > 1 {
+			drop.TalismanPerKill = row.FactorPerKill
+		}
+		out = append(out, drop)
 	}
 	return out, nil
 }
@@ -538,4 +552,19 @@ func admitEventMonsters(source MonsterSource, produced map[uint32]string) map[ui
 		produced[id] = SourceEvent
 	}
 	return events
+}
+
+/*
+================
+TalismanFactorFromEnv
+
+The talisman factor the planner rolls with (monsterloot.go): the beta's
+while its drop rate is above 1, native otherwise.
+================
+*/
+func TalismanFactorFromEnv() int {
+	if beta := progression.BetaGrowthFromEnv(); beta.Enabled && beta.DropRate > 1 {
+		return progression.BetaTalismanFactor
+	}
+	return 1
 }
