@@ -175,7 +175,7 @@ func TestFlagWarHonorPaysCapturesAndFightsOutsideBase(t *testing.T) {
 	match := rig.startMatch(t, players...)
 	rig.clock.now = time.UnixMilli(match.startMs)
 
-	rig.movePlayer(alpha, flagWarPoleSpawns[1])
+	rig.movePlayer(alpha, flagWarPoleSpawns[0])
 	rig.movePlayer(charly, flagWarTeamSpawns[0])
 	rig.rt.advanceFlagWarMatches(match.startMs + 1)
 	rig.rt.noteMatchHit(testDivision, alpha, delta, match.startMs+1)

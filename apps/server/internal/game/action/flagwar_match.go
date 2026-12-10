@@ -78,9 +78,11 @@ var (
 		{RegionID: flagWarArenaRegionID, X: 1578, Y: 0, Z: 202}, // 1 red, side 0
 		{RegionID: flagWarArenaRegionID, X: 339, Y: 0, Z: 198},  // 2 blue, side 1
 	}
+	// The reference camps fall outside the v1.150 arena floor (X 320..1600).
+	// Start on the walkable tiles just inside the two home poles.
 	flagWarTeamSpawns = [2]simulation.Spawn{
-		{RegionID: flagWarArenaRegionID, X: 2104, Y: 0, Z: -8}, // side 0
-		{RegionID: flagWarArenaRegionID, X: -183, Y: 0, Z: 5},  // side 1
+		{RegionID: flagWarArenaRegionID, X: 1540, Y: 0, Z: 200}, // side 0
+		{RegionID: flagWarArenaRegionID, X: 380, Y: 0, Z: 200},  // side 1
 	}
 	flagWarMonsterAnchors = [2]simulation.Spawn{
 		{RegionID: flagWarArenaRegionID, X: 1314, Y: 0, Z: 255}, // side 0
@@ -458,7 +460,7 @@ func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRe
 	}
 	lease, status := rt.OpenInstanceWorld(InstanceOpenRequest{
 		Division:   division,
-		Definition: instance.DefinitionID(29), // INS_EVENT_RANDOMMATCH, the flag war world
+		Definition: flagWarWorldDefinition,
 		DeadlineMs: nowMs + flagWarMatchDurationMs + flagWarDeadlineSlackMs,
 	})
 	if status != instance.Success {
@@ -728,3 +730,6 @@ func (rt *Runtime) flagWarReconcile(match *flagWarMatch, nowMs int64) []simulati
 	}
 	return out
 }
+
+// The v1.150 gameworld row INS_EVENT_RANDOMMATCH.
+const flagWarWorldDefinition instance.DefinitionID = 29

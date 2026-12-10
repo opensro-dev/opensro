@@ -145,7 +145,8 @@ export function quickSlotCommand(
 		if ( id > PET_SKILL_SHORTCUT_BASE && id <= PET_SKILL_SHORTCUT_BASE + 255 ) {
 			const skillId = id - PET_SKILL_SHORTCUT_BASE, pet = state.petTraining;
 			const skill = pet?.skills.find( entry =>
-				entry.id === skillId && entry.action && entry.live && entry.effectiveLevel > 0
+				(entry.id === skillId || skillId >= 61 && skillId <= 75 && entry.id === skillId - 60) &&
+				entry.action && entry.live && entry.effectiveLevel > 0
 			);
 			return pet && skill &&
 					state.cosRecords?.some( record => record.gid === pet.gid && record.band === 3 && record.hp > 0 ) ?

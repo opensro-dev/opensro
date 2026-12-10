@@ -116,7 +116,7 @@ func (rt *Runtime) handlePetTraining(division string, c *enterworld.Character, p
 		return OpResult{}
 	}
 	snapshot, ref := rt.commandCOSSnapshot(division, c, gid)
-	if snapshot == nil || ref.TidWord>>11 != attackPetBand || companion.PetKind(ref.Codename) == "" {
+	if snapshot == nil || ref.TidWord>>11 != attackPetBand {
 		return OpResult{}
 	}
 	operation, arg := payload[5], payload[6]
@@ -252,9 +252,6 @@ func (rt *Runtime) petEffectiveMaxFrames(pet *domain.CharacterCOS, nowMs int64) 
 	if !rt.AttackPetExpansion || pet == nil {
 		return nil
 	}
-	if ref, ok := rt.cosReference(pet); !ok || ref == nil || ref.TidWord>>11 != attackPetBand {
-		return nil
-	}
 	return rt.petTrainingStateFrames(pet, nowMs)
 }
 
@@ -269,15 +266,11 @@ func (rt *Runtime) petTrainingStateFrames(pet *domain.CharacterCOS, nowMs int64)
 	if pet == nil {
 		return nil
 	}
-	// A companion with no design kind (companion.PetKind == "") has no
-	// training state: the frame is the client's Skills-tab entitlement,
-	// and building one would hand the window a point it can never spend
-	// over an empty grid (#5175). handlePetTraining refuses those kinds
-	// outright; the unasked pushes must not fabricate one either.
-	if companion.PetKind(pet.Codename) == "" {
+	if ref, valid := rt.cosReferenceVerdict(pet); !valid || ref.TidWord>>11 != attackPetBand || pet.BroodStage != 0 {
 		return nil
 	}
 	t := &pet.Training
+	queued, _ := companion.PetSkill(pet, t.Queued)
 	m := companion.ModifiersFor(pet)
 	p := companion.Profile(pet.Codename)
 	physical, magical := companion.AttackScales(pet.Codename, m)
@@ -336,7 +329,7 @@ func (rt *Runtime) petTrainingStateFrames(pet *domain.CharacterCOS, nowMs int64)
 		}
 		if s.Active {
 			row.Flags |= wire.PetSkillAction
-			if t.Queued == s.ID {
+			if queued.ID == s.ID {
 				row.Flags |= wire.PetSkillQueued
 			}
 		} else if lvl > 0 && state.Slotted[s.Row-companion.ActiveRowCount] == uint8(s.Option) {
