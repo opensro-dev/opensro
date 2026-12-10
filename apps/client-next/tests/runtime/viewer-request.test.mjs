@@ -79,6 +79,18 @@ test("a look request decodes the public API's look object", () => {
 	);
 });
 
+test("a look may wear the Devil's Spirit in avatar slot 4", () => {
+	// Port-only (SRO_NASRUN, #3456): a shard running the fifth avatar socket
+	// publishes it in the look, and the viewer draws the rest of the look
+	// rather than refusing it (opensro.online's leaderboard, 2026-12-10).
+	const look = {
+		bodyRefObjId: 1907,
+		worn: [ { slot: 6, refItemId: 4112, plus: 15 } ],
+		avatar: [ { slot: 0, refItemId: 33952 }, { slot: 4, refItemId: 51678 } ]
+	};
+	assert.deepEqual( /** @type {any} */ (parseViewerRequest( "?look=" + lookParam( look ) )).look, look );
+});
+
 test("anything malformed is a bad request, never a guess", () => {
 	for (
 		const search of [
@@ -96,7 +108,7 @@ test("anything malformed is a bad request, never a guess", () => {
 			"?look=" + Buffer.from( "{not json" ).toString( "base64url" ),
 			"?look=" + lookParam( { worn: [] } ),
 			"?look=" + lookParam( { bodyRefObjId: 1907, worn: [ { slot: 13, refItemId: 1 } ] } ),
-			"?look=" + lookParam( { bodyRefObjId: 1907, avatar: [ { slot: 4, refItemId: 1 } ] } ),
+			"?look=" + lookParam( { bodyRefObjId: 1907, avatar: [ { slot: 5, refItemId: 1 } ] } ),
 			"?look=" +
 			lookParam( {
 				bodyRefObjId: 1907,
