@@ -214,7 +214,7 @@ type OwnTradeItem struct {
 // OwnTrade is one trade of the account as the named character saw it
 // (trades.go): the gold it paid and received, the network commission it
 // paid, and the stacks it gave and received. A hidden counterparty reads as
-// "a hunter" in otherName.
+// "(hidden)" in otherName.
 type OwnTrade struct {
 	AtMs          int64          `json:"atMs"`
 	Character     string         `json:"character"`
