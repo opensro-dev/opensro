@@ -130,3 +130,59 @@ test("retained selection matches admission after movement, topology, mount and n
 		{ seed: 2402026, numRuns: 1000 }
 	);
 });
+
+/*
+A hunting party's drops around the player used to rank with the bodies by
+distance alone: past CHARACTER_ACTORS the nearer loot pushed the farther
+monsters out, and the spell effects that come and go every frame moved the
+cut back and forth across them, so they vanished and came back (live,
+2026-12-09).
+*/
+test("near loot never takes a monster's room, however the spell effects churn", () => {
+	const anchor = { gid: 1, kind: "local-player", regionId: 24744, x: 900, y: 0, z: 900 };
+	const monsters = Array.from(
+		{ length: 40 },
+		( _, i ) => ({ gid: 10 + i, kind: "monster", regionId: 24744, x: 960 + i, y: 0, z: 900 })
+	);
+	const loot = Array.from(
+		{ length: 600 },
+		( _, i ) => ({
+			gid: 1000 + i,
+			refObjId: 99,
+			kind: "npc",
+			groundItem: {},
+			regionId: 24744,
+			x: 901 + (i % 30),
+			y: 0,
+			z: 901
+		})
+	);
+	let effects = [];
+	const owner = createCharacterSelection( 512, () => effects );
+	const entities = [ anchor, ...loot, ...monsters ];
+	for ( let frame = 0; frame < 8; frame++ ) {
+		// Near hit effects appear and vanish from one frame to the next.
+		effects = Array( frame % 2 ? 0 : 60 ).fill( 25 );
+		const selected = owner.select( entities, anchor, 1, undefined );
+		assert.ok( selected.length <= 512 );
+		assert.equal( selected[0], anchor );
+		for ( const monster of monsters ) {
+			assert.ok( selected.includes( monster ), `frame ${frame}: monster ${monster.gid} gave way to loot` );
+		}
+	}
+});
+
+test("loot still draws, nearest first, behind the bodies", () => {
+	const anchor = { gid: 1, kind: "local-player", regionId: 24744, x: 900, y: 0, z: 900 };
+	const monster = { gid: 2, kind: "monster", regionId: 24744, x: 990, y: 0, z: 900 };
+	const near = { gid: 3, refObjId: 99, kind: "npc", groundItem: {}, regionId: 24744, x: 905, y: 0, z: 900 };
+	const far = { ...near, gid: 4, x: 950 };
+	assert.deepEqual(
+		createCharacterSelection( 512 ).select( [ far, monster, near, anchor ], anchor, 1, undefined ),
+		[ anchor, monster, near, far ]
+	);
+	assert.deepEqual(
+		createCharacterSelection( 3 ).select( [ far, monster, near, anchor ], anchor, 1, undefined ),
+		[ anchor, monster, near ]
+	);
+});
