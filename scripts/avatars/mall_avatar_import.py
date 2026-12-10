@@ -718,6 +718,7 @@ def import_avatars(variant, vsro_root, source, marker, prior):
 		)
 		if skill_texts:
 			merged_text = text_tables.append_rows(merged_text, skill_texts)
+		merged_text = balloon_import.cosmetic_texts(merged_text)
 	raw_shard = variant_tables.UTF16_MARK + text_tables.table_text(avatars).encode("utf-16-le")
 	variant.write(variant_tables.text_path(source["shard"]), raw_shard)
 	variant.write(variant_tables.text_path("textdataname.txt"), merged_text)
