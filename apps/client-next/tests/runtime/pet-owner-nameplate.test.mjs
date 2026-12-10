@@ -25,6 +25,17 @@ const partyColor = [ 98 / 255, 245 / 255, 177 / 255, 1 ];
 
 /*
 ================
+petBoard
+
+CICharactor_SetName (85ABF0) boards a named COS as "< " + name + " >".
+================
+*/
+function petBoard( pet ) {
+	return "< " + pet.name + " >";
+}
+
+/*
+================
 petFixture
 ================
 */
@@ -78,13 +89,15 @@ for ( const band of [ 3, 4 ] ) {
 		try {
 			fixture.ui.step( state, 0 );
 			assert.ok( fixture.hasText( "Owner" ) );
-			assert.ok( fixture.hasText( pet.name ) );
+			assert.ok( fixture.hasText( petBoard( pet ) ) );
 			const glyphs = petGlyphs( fixture );
 			const ownerGlyphs = glyphs.filter( q => q.color.every( ( c, i ) => c === partyColor[i] ) );
 			const petNameGlyphs = glyphs.filter( q => q.color[0] === 1 && q.color[1] === 1 && q.color[2] === 85 / 255 );
 			assert.equal( ownerGlyphs.length, "Owner".length );
-			assert.equal( petNameGlyphs.length, pet.name.length );
-			assert.equal( petNameGlyphs[0].rect[1] - ownerGlyphs[0].rect[1], 20 );
+			assert.equal( petNameGlyphs.length, petBoard( pet ).length );
+			// Compare the name's first letter with the owner's: a bracket glyph
+			// sits on its own line within the row.
+			assert.equal( petNameGlyphs["< ".length].rect[1] - ownerGlyphs[0].rect[1], 20 );
 			const backgrounds = fixture.scenes.at( -1 ).quads.filter( q =>
 				q.characterAnchor === pet.gid && q.texture === "" && q.rect[3] > 1
 			);
@@ -119,7 +132,7 @@ test("the owner row follows the pet's range, hover and ridden-name gates", () =>
 		fixture.ui.step( state, 0 );
 		assert.equal( petGlyphs( fixture ).length, 0 );
 		fixture.ui.step( { ...state, hoveredEntity: pet.gid }, 100 );
-		assert.equal( petGlyphs( fixture ).length, pet.name.length + "Owner".length );
+		assert.equal( petGlyphs( fixture ).length, petBoard( pet ).length + "Owner".length );
 		state.entities = [ { ...state.entities[0], mountedOn: pet.gid }, owner, pet ];
 		fixture.ui.step( state, 200 );
 		assert.equal( petGlyphs( fixture ).length, 0 );
@@ -135,8 +148,8 @@ test("Monster names off hides the owner row, even on a hovered pet", () => {
 		fixture.ui.step( state, 0 );
 		assert.equal( petGlyphs( fixture ).length, 0 );
 		fixture.ui.step( { ...state, hoveredEntity: pet.gid }, 100 );
-		assert.ok( fixture.hasText( pet.name ) );
-		assert.equal( petGlyphs( fixture ).length, pet.name.length, "the hovered pet shows only its own name" );
+		assert.ok( fixture.hasText( petBoard( pet ) ) );
+		assert.equal( petGlyphs( fixture ).length, petBoard( pet ).length, "the hovered pet shows only its own name" );
 	} finally {
 		fixture.dispose();
 	}
@@ -194,7 +207,7 @@ test("a guild soldier's owner row takes the owner guild colour and keeps its own
 		// row; no white reset survives.
 		assert.equal(
 			petGlyphs( fixture ).filter( q => q.color[0] === 1 && q.color[1] === 1 && q.color[2] === 85 / 255 ).length,
-			pet.name.length + "Owner".length,
+			petBoard( pet ).length + "Owner".length,
 			"owner gone: the soldier's owner row keeps its own colour, not white"
 		);
 		assert.equal(

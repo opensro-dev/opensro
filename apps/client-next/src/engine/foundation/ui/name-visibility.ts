@@ -23,6 +23,10 @@ import { jobWarCaravan } from "@/engine/foundation/gameplay/jobwar";
 
 // Squared world distance past which a name board is hidden (300 units).
 const NAME_RANGE_SQUARED = 90000;
+// CICharactor_SetName (85ABF0) brackets a named CICCos: L"< " (C11C84) and
+// L" >" (C11C7C).
+const COS_NAME_OPEN = "< ";
+const COS_NAME_CLOSE = " >";
 
 /*
 ================
@@ -111,12 +115,15 @@ export function beginnerMarkShown( entity: EntityState, options: GameOptions ): 
 ================
 boardText
 
-CICharactor_SetName (85ABF0): a user whose active job class (vtable +0xA8)
-is not 4, that is one dressed in a job suit, shows "*" before the name on
-its board (L"*" at BE833C). Other entities show the name as given.
+CICharactor_SetName (85ABF0), with a non-empty name (+0x11C): a user whose
+active job class (vtable +0xA8) is not 4, that is one dressed in a job
+suit, shows "*" before the name on its board (L"*" at BE833C); a COS
+(IsKindOf CICCos) shows it as "< " + name + " >". Other entities show the
+name as given.
 ================
 */
 export function boardText( entity: Pick<EntityState, "kind" | "activeJob">, name: string ): string {
+	if ( entity.kind === "cos" ) return name ? COS_NAME_OPEN + name + COS_NAME_CLOSE : name;
 	const user = entity.kind === "local-player" || entity.kind === "player";
 	return user && name && entity.activeJob !== undefined && entity.activeJob !== NO_JOB_CLASS ? "*" + name : name;
 }
