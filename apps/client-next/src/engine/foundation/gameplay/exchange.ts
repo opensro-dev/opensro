@@ -65,6 +65,9 @@ function readTableGold( v: DataView, offset: number ): number | null {
 }
 // CGInterface_ShowSystemNotification category of the exchange refusals.
 export const EXCHANGE_NOTICE_CATEGORY = 1;
+// 6FE9F1: the request line 6FE8F0 prints, a type-5 system line.
+const EXCHANGE_ASKING_KEY = "UIIT_MSG_DEAL_ASKING";
+const EXCHANGE_ASKING_TYPE = 5;
 
 /*
 ================
@@ -359,4 +362,17 @@ export function applyExchangeSwap(
 	}
 	for ( const slot of swap.give ) next.delete( slot );
 	return next;
+}
+
+/*
+================
+exchangeAskingNotice
+
+"Applying for a trade to [name]." (v1.150 6FE9F1): 6FE8F0 prints it with
+the asked player's name just before it sends 0x7237, whether the menu
+(695420 case 1006) or "/Exchange name" (6ADBEA) asked.
+================
+*/
+export function exchangeAskingNotice( name: string ): SystemNotice {
+	return { key: EXCHANGE_ASKING_KEY, value: 0, arguments: [ name ], nativeType: EXCHANGE_ASKING_TYPE };
 }

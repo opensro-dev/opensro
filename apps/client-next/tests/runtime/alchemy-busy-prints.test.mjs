@@ -93,7 +93,8 @@ test("with the alchemy box closed, a near stall keeper is visited", () => {
 	assert.deepEqual( noticeKeys( game ), [] );
 });
 
-test("the trade action behind the alchemy box prints 12:19 and sends no request", () => {
+// Without the box the request goes out with its asking line (6FE9F1).
+test("the trade action behind the alchemy box prints 12:19 and sends no request; without it the asking line prints", () => {
 	for ( const alchemy of [ true, false ] ) {
 		const target = player( 100 );
 		/** @type {Map<number, object>} */
@@ -107,7 +108,7 @@ test("the trade action behind the alchemy box prints 12:19 and sends no request"
 		assert.equal( sent.some( f => f.opcode === TRADE_REQUEST ), !alchemy, `alchemy ${alchemy}` );
 		assert.deepEqual(
 			noticeKeys( game ),
-			alchemy ? [ "UIIT_MSG_REINFORCERR_CANNOT_TRADE" ] : [],
+			alchemy ? [ "UIIT_MSG_REINFORCERR_CANNOT_TRADE" ] : [ "UIIT_MSG_DEAL_ASKING" ],
 			`alchemy ${alchemy}`
 		);
 	}

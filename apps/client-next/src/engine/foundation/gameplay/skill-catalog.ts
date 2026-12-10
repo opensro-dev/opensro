@@ -11,6 +11,9 @@ id lookup UI code uses.
 */
 import { parsePressAdmit, percentOf, type PressAdmit } from "./press-admission";
 import type { Progression } from "./progression";
+
+// The refusal 5DE690 answers with a Confirm box rather than silence (practice-box.ts).
+export const INSUFFICIENT_SKILL_POINTS = "Insufficient skill points";
 /*
 ================
 SkillMetadata
@@ -323,7 +326,7 @@ export function createSkillTrainingContext( learned: readonly number[], catalog:
 			if ( (row.reqStr ?? 0) > (progression.stats?.strength ?? 0) ) return "Strength is too low";
 			if ( (row.reqInt ?? 0) > (progression.stats?.intellect ?? 0) ) return "Intelligence is too low";
 			if ( progression.skillPoints === undefined || progression.skillPoints < row.spCost ) {
-				return "Insufficient skill points";
+				return INSUFFICIENT_SKILL_POINTS;
 			}
 			return null;
 		}
@@ -363,7 +366,7 @@ export function masteryTrainingReason(
 	if ( row.level === 0 ) return null;
 	const cost = costs[row.level];
 	if ( cost === undefined ) return "Mastery price is unavailable";
-	return progression.skillPoints === undefined || progression.skillPoints < cost ? "Insufficient skill points" : null;
+	return progression.skillPoints === undefined || progression.skillPoints < cost ? INSUFFICIENT_SKILL_POINTS : null;
 }
 export function masteryCosts( value: unknown ): Readonly<Record<number, number>> {
 	if ( !value || typeof value !== "object" || Array.isArray( value ) ) throw Error( "Invalid mastery cost table" );

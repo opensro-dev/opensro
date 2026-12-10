@@ -461,6 +461,8 @@ export type GameplayCommand =
 	// "/Invite to party name" (party-chat-command.ts): the world core turns
 	// the name into a party-invite at the visible player of that name.
 	| { readonly kind: "party-invite-named"; readonly name: string; readonly options: number; }
+	// 6AD990 "/Exchange name": the world core finds the named player in view.
+	| { readonly kind: "exchange-request-named"; readonly name: string; }
 	| { readonly kind: "skill-train"; readonly id: number; }
 	| { readonly kind: "mastery-train"; readonly id: number; }
 	| { readonly kind: "quickslot-bind"; readonly slot: number; readonly skillId: number; }
@@ -653,6 +655,8 @@ export type GameplayCommand =
 	| { readonly kind: "party-recall-roster"; readonly gid: number; }
 	| { readonly kind: "party-recall-pick"; readonly gid: number; }
 	| { readonly kind: "party-recall-answer"; readonly accept: boolean; }
+	// The member's Guild Recall Agreement window: 0x7178 (guild-recall.ts).
+	| { readonly kind: "guild-recall-answer"; readonly accept: boolean; }
 	| import("@/engine/foundation/gameplay/withdrawal").WithdrawalCommand
 	| import("@/engine/foundation/gameplay/exchange").ExchangeCommand
 	| import("@/engine/foundation/gameplay/stall").StallCommand;

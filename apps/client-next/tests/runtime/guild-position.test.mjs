@@ -109,9 +109,10 @@ test("a position answer for a member the roster does not hold raises nothing", (
 	assert.deepEqual( after.guild?.members.map( m => m.role ), [ 1, 0 ] );
 });
 
-test("a name grant still merges the grant string and raises nothing", () => {
+// 768690 raises its designation box (guild-grant-result.test.mjs pins it).
+test("a name grant still merges the grant string and raises no position box", () => {
 	const frame = { opcode: 0xb2bc, payload: Uint8Array.from( [ 1, ...u32( 2 ), ...u32( 2 ), ...str( "Officer" ) ] ) };
 	const after = socialPacketOf( guilded(), frame );
-	assert.equal( after.notice, undefined );
+	assert.deepEqual( after.notice?.dialog?.lines, [ "UIIT_MSG_GUILD_NAME_GRANT_RESULT" ] );
 	assert.equal( after.guild?.members.find( m => m.id === 2 )?.grant, "Officer" );
 });

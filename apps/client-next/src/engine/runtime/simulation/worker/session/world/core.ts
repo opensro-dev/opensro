@@ -754,6 +754,12 @@ UI and quickslot commands. A skill aims at the newest selection intent
 				if ( !named ) return;
 				command = { kind: "party-invite", gid: named.gid, options: command.options };
 			}
+			if ( command.kind === "exchange-request-named" ) {
+				// 6ADBB3: "/Exchange name" asks only a player in view.
+				const named = entities.playerNamed( command.name );
+				if ( !named ) return;
+				command = { kind: "exchange-request", gid: named.gid };
+			}
 			if ( command.kind === "party-invite" ) {
 				invitee = partyInviteTarget( command.gid, gameplay.localIdentity(), {
 					entity: entities.read,

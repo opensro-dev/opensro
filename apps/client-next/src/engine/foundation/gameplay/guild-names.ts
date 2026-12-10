@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-guild-names.ts - the client's checks on a typed guild name or nickname
+guild-names.ts - the checks on a typed guild name or nickname, and the grant box
 
 Three native inputs check their text before anything is sent, each with
 the filter's guild-name column (CStringCheck_IsAllowedGuildName 790A30):
@@ -15,6 +15,8 @@ the filter's guild-name column (CStringCheck_IsAllowedGuildName 790A30):
 	              characters -> 0x10/0x4D (the box stays open), a refused
 	              name -> 0x10/0x4D, else box 0x17 QUESTION_NAME_GRANT, then
 	              0x72BC.
+	grant answer  CNetProcess_OnResponse0xB2BC 768690, result 1: a Confirm
+	              box (6888C0) "You have designated [member] as [title]."
 	war request   CIFRequestGuildWar_OnCommand 619620 mode 1, in order: no
 	              name, one's own guild, CP949 length outside 2..12, a refused
 	              name, a stake above 500,000,000. Each refusal is written to
@@ -37,6 +39,9 @@ const GUILD_WAR_STAKE_REFUSED = 0x5e;
 // 5D3D10 and 619620: `bytes - 2 > 10` refuses, so 2..12 CP949 bytes pass.
 const GUILD_NAME_MIN_BYTES = 2;
 const GUILD_NAME_MAX_BYTES = 12;
+// 768690's box: the Confirm title and the designation line.
+const GRANT_RESULT_TITLE = "UIIT_STT_CONFIRM_BOX";
+const GRANT_RESULT_LINE = "UIIT_MSG_GUILD_NAME_GRANT_RESULT";
 // 5E35E0 measures the wide string: at most 12 characters.
 const GUILD_GRANT_NAME_MAX = 12;
 // 619620: `*(this + 0x7B4) <= 0x1DCD6500`.
@@ -160,4 +165,24 @@ export function guildWarNameRefusal(
 	if ( !guildNameAllowed( name, guildRules ) ) return say( "UIIT_MSG_GUILDWARERR_ERRINPUT" );
 	if ( stake > GUILD_WAR_STAKE_MAX ) return constantNativeNotice( GUILD_NOTICE_CATEGORY, GUILD_WAR_STAKE_REFUSED );
 	return null;
+}
+
+/*
+================
+guildGrantResultNotice
+
+The Confirm box 768690 raises once 0xB2BC grants a member a nickname:
+the member's name, then the nickname. A member the roster does not hold
+faults natively on the unchecked record; the port shows nothing.
+================
+*/
+export function guildGrantResultNotice( member: string | undefined, grant: string ): SystemNotice | null {
+	if ( member === undefined ) return null;
+	return {
+		key: "",
+		value: 0,
+		bannerOnly: true,
+		dialog: { title: GRANT_RESULT_TITLE, lines: [ GRANT_RESULT_LINE ] },
+		arguments: [ member, grant ]
+	};
 }
