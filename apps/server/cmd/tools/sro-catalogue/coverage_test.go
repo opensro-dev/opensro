@@ -408,6 +408,7 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		"SRO_ALEXANDRIA_HIDE_D11_GOODS": "the withholding is pinned by the commerce package's TestWithholdAlexandriaD11 and the env read by its TestAlexandriaHideD11GoodsFromEnv; over the shipped data no Alexandria shop tab exists, so no shop output can differ",
 		"SRO_SHIPWRECK_FROM_90":         "the band is pinned by the temple package's TestShipwreckFrom90LowersOnlyTheLowerShipwreck and the Hole and gate by the action package's TestShipwreckFrom90AdmitsTheLevelCap; it changes only an entry check, so no catalogue output can differ",
 		"SRO_EXPORT_WORLD":              "the admission is pinned by the monster package's TestAppendExportWorldAdmitsOnlyTheIndex and the exportworld package's TestLoadAdmitsWhatTheManifestNames; over the shipped data no area is packed, so no monster output can differ",
+		"SRO_SHOP_GOLD_SINKS":           "the goods and their shelves are pinned by the commerce package's TestGoldSinkGoodsPriceInHours and the env read through the extra goods by its TestExtraGoodsCarryTheGoldSinks; the runes and instant potions are later Item Mall goods the shipped data lacks, so a shops build over it stops on the first",
 		"SRO_BAGHDAD_DUNGEON":           "the dungeon slice's admission is pinned by the monster package's TestArabiaDungeonFollowsItsOwnSwitch and TestBaghdadDungeonFlagWords; over the shipped data the arabia population is absent, so the catalogue build refuses before the slice can differ",
 	}
 	flipped := map[string]bool{}

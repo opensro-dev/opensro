@@ -788,6 +788,10 @@ var Settings = []Setting{
 	// 10+ item is sold anywhere while the level cap is 90. The registry
 	// default keeps the authored stock; the release controls switch it on.
 	{Env: "SRO_ABOVE_DEGREE9_GOODS_OFF", NomadVar: "above_degree9_goods_off", Default: "off", Catalogue: true},
+	// Wave 1 slice 4: the Item Mall's stones, runes and instant potions
+	// sold for gold, priced in hours of median income ("off" or the hour's
+	// gold); the wave's settings change turns it on.
+	{Env: "SRO_SHOP_GOLD_SINKS", NomadVar: "shop_gold_sinks", Default: "off", Catalogue: true, Origin: OriginCustom},
 	{Env: "SRO_BETA_DROP_CAP", NomadVar: "beta_drop_cap", Default: "0", Catalogue: true, Validation: ValueBetaGrowth},
 	// Owner, 2026-10-19: gold falls at 100 times retail (was 250).
 	{Env: "SRO_BETA_GOLD_RATE", NomadVar: "beta_gold_rate", Default: "1", Catalogue: true, Validation: ValueBetaGrowth},
