@@ -301,7 +301,7 @@ func (s *commerceSettlement) buy() bool {
 	if s.container != nil {
 		capacity = uint16(s.container.Capacity)
 	}
-	dest, grantErr := commerce.GrantPackage(s.inv, contents, q.Quantity, capacity, commerce.GrantMarks{NowUnix: rt.Now().Unix()})
+	dest, grantErr := commerce.GrantPackage(s.inv, contents, q.Quantity, capacity, commerce.GrantMarks{CharacterBound: offer.CharacterBound, NowUnix: rt.Now().Unix()})
 	if grantErr != nil {
 		s.refusal = commerceFailureCode(grantErr)
 		return false

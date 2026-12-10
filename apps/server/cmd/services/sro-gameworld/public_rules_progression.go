@@ -80,6 +80,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 	mallCategoriesOn, _ := commerce.MallCategoriesFromEnv()
 	mallP2WScrollsOff, _ := commerce.MallP2WScrollsOffFromEnv()
 	mallPowerItemsOff, _ := commerce.MallPowerItemsOffFromEnv()
+	earnGoods, _ := commerce.HonorEarnGoodsFromEnv()
 	alchemyMaxPlusNow := fmt.Sprintf("The native +%d reinforcement ceiling applies.", alchemy.NativeReinforceCeiling)
 	if alchemyMaxPlus > 0 {
 		alchemyMaxPlusNow = fmt.Sprintf("Reinforcement stops at +%d.", alchemyMaxPlus)
@@ -331,6 +332,10 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Native: "The Item Mall sells reinforcement stones, runes, instant potions, Gacha Cards, growth pets, premium and time tickets and EXP boosters for silk.",
 			Now:    "The Item Mall no longer sells them: the stones, runes and instant potions sell for gold at NPC shops, and the cards, pets and tickets come from play. Silk still buys convenience and looks, and items a player already owns keep working.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": power and growth speed are earned in the game, not bought with silk."},
+		{Flag: commerce.EnvHonorEarnGoods, On: len(earnGoods) > 0,
+			Native: "Gacha Cards, premium and time tickets, EXP boosters and growth and fellow pets are Item Mall goods.",
+			Now:    "Every town's Honor Shop sells them for Activity Honor (Gacha Card 8, tickets 3 to 140, boosters 6 to 24); the pets cost 30 honor plus four hours of median level 80-90 gold. Each is bound to the character who buys it.",
+			Why:    "Wave 1 \"Earn, Don't Buy\": honor is earned only by playing and is per character, so neither silk nor an alt account can buy power."},
 		{Flag: action.EnvNameChangeScroll, On: action.NameChangeScrollFromEnv(),
 			Native: "A character's name never changes.",
 			Now:    "The Item Mall sells a name-change scroll for 500 silk; the new name applies at the next login, renames cool down for 30 days, and the old name stays reserved for 90 days.",

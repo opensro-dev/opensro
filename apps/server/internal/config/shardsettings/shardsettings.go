@@ -754,6 +754,8 @@ var Settings = []Setting{
 	{Env: "SRO_GACHA_EARN_SOURCES", NomadVar: "gacha_earn_sources", Default: "off", Origin: OriginCustom},
 	// Wave 1 slice 7: stones and runes from champions, uniques and bosses.
 	{Env: "SRO_EARN_DROP_ROWS", NomadVar: "earn_drop_rows", Default: "off", Catalogue: true, Origin: OriginCustom},
+	// Wave 1 slice 3: those goods sell bound on the Honor Shop (commerce/honorgoods.go).
+	{Env: "SRO_HONOR_EARN_GOODS", NomadVar: "honor_earn_goods", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Wave 1 slice 12: the mall balloons are worn without their buff.
 	{Env: "SRO_BALLOON_BUFF_OFF", NomadVar: "balloon_buff_off", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_ALCHEMY_NO_ASSIMILATION", NomadVar: "alchemy_no_assimilation", Default: "on"},

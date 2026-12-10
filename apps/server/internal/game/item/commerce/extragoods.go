@@ -124,7 +124,11 @@ One configured offer: the authored tab name, the item and its price. The
 operator's setting prices in gold; Currency is set only by the token
 goods (nasrungoods.go), and zero means gold. ArenaCoinPrice is the
 second, arena coin row of a Battle Arena store good (arenastore.go);
-zero means none.
+zero means none. HonorPrice is the honor row beside a gold Price, and
+CharacterBound binds what is bought to its buyer (the earned goods,
+honorgoods.go). IfHeld lists the good only when the shard's item data
+holds it: code lists of later goods ride every build, and a build
+without the item's import sells the rest instead of refusing to boot.
 ================
 */
 type ExtraGood struct {
@@ -133,6 +137,9 @@ type ExtraGood struct {
 	Price          uint64
 	Currency       uint8
 	ArenaCoinPrice uint64
+	HonorPrice     uint64
+	CharacterBound bool
+	IfHeld         bool
 }
 
 /*
@@ -273,6 +280,9 @@ func (c *Catalog) AddExtraGoods(goods []ExtraGood, refs enterworld.ItemRefSource
 	added := map[int32][]Offer{}
 	next := map[int32]int{}
 	for _, good := range goods {
+		if good.IfHeld && !itemHeld(refs, good.Codename) {
+			continue
+		}
 		tab, known := c.tabIDs[good.Tab]
 		if !known {
 			return fmt.Errorf("%s: unknown shop tab %s", EnvShopExtraGoods, good.Tab)
@@ -298,13 +308,26 @@ func (c *Catalog) AddExtraGoods(goods []ExtraGood, refs enterworld.ItemRefSource
 			currency = PaymentGold
 		}
 		added[tab] = append(added[tab], Offer{Slot: uint8(next[tab]), Ref: content.Ref, Price: good.Price,
-			Currency: currency, ArenaCoinPrice: good.ArenaCoinPrice, Stack: content.Stack, Contents: []Content{content}})
+			Currency: currency, ArenaCoinPrice: good.ArenaCoinPrice, HonorPrice: good.HonorPrice,
+			CharacterBound: good.CharacterBound, Stack: content.Stack, Contents: []Content{content}})
 		next[tab]++
 	}
 	for tab, offers := range added {
 		c.Tabs[tab] = append(c.Tabs[tab], offers...)
 	}
 	return nil
+}
+
+/*
+================
+itemHeld
+
+True when the item data names codename.
+================
+*/
+func itemHeld(refs enterworld.ItemRefSource, codename string) bool {
+	_, found := refs.ItemRefByCodename(codename)
+	return found
 }
 
 /*
