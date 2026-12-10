@@ -348,7 +348,7 @@ by GM command (memory only, lost at restart).
 
 | Env | Default | Meaning |
 | --- | --- | --- |
-| `SRO_JOB_WAR` | off | the event; on alone loads the shipped data file, part of the server build |
+| `SRO_JOB_WAR` | off | the event; on alone loads the shipped data file, part of the server build. The shard turns it on (`config/shard-settings.json`, owner 2026-12-10) |
 | `SRO_JOB_WAR_FILE` | `apps/server/config/jobwar/jobwar.json` (module-relative `config/jobwar/jobwar.json`) | schedule, routes, rules, rewards; set, it overrides the shipped file |
 | `SRO_JOB_WAR_DIR` | the shard state dir | the ledger |
 | `SRO_JOB_WAR_RECORD` / `_MARKS` | `temp/` files | GM route recording |
