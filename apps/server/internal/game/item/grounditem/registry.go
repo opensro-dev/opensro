@@ -116,6 +116,12 @@ type Item struct {
 	// thief's own account dealt that kill. Memory only: a restart forgets
 	// it, as it forgets the honor runs, so restored goods score nothing.
 	LostTo string
+	// ShedBy is the character whose own caravan shed these trade goods (a
+	// transport's death, its rider's, or its owner leaving the field),
+	// "" for any other drop. Port-only, not native, memory only like
+	// LostTo: job honor gives a thief its own shed haul back
+	// (openStealRun), never a new steal.
+	ShedBy string
 	// DroppedAt is when the drop hit the ground; the fixture-policy expiry
 	// sweep keys off it. The zero value means "never expires", matching the
 	// fixture, which skips entries without a timestamp.

@@ -248,7 +248,8 @@ func TestDisconnectCargoFollowsTheCloseCause(t *testing.T) {
 TestRiderDeathCargoIsLostToThePlayerKiller
 
 Job honor's real cost (jobhonor.go): goods a player's kill scatters carry
-that killer's account, and goods no player killed for carry none.
+that killer's account, and goods no player killed for carry none. Either
+way they name their owner as the one who shed them (ShedBy).
 ================
 */
 func TestRiderDeathCargoIsLostToThePlayerKiller(t *testing.T) {
@@ -263,7 +264,7 @@ func TestRiderDeathCargoIsLostToThePlayerKiller(t *testing.T) {
 			want = killer.AccountID
 		}
 		ground := rt.Ground.All(testDivision)
-		if len(ground) != 1 || ground[0].LostTo != want {
+		if len(ground) != 1 || ground[0].LostTo != want || ground[0].ShedBy != character.Name {
 			t.Fatalf("killer %v: ground %+v, want lost to %q", killer != nil, ground, want)
 		}
 	}

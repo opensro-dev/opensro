@@ -162,7 +162,7 @@ func TestAThiefsStealsDecayPerVictimEachHonorDay(t *testing.T) {
 	thief := honorCharacter(1, "thief-account")
 	full := int64(honorRunPointCap) * honorThiefGoldPerPoint
 	steal := func(victim string, when time.Time) int {
-		rt.openStealRun(thief, victim, thief.AccountID, when)
+		rt.openStealRun(thief, victim, thief.AccountID, "", when)
 		return rt.scoreTradeSale(thief, domain.JobThief, full, false, when)
 	}
 	// An alt trader on another account feeding the same player's thief:
@@ -177,7 +177,7 @@ func TestAThiefsStealsDecayPerVictimEachHonorDay(t *testing.T) {
 	}
 	// Another of the same account's thieves shares the decay.
 	second := honorCharacter(2, "thief-account")
-	rt.openStealRun(second, "AltTrader", second.AccountID, at)
+	rt.openStealRun(second, "AltTrader", second.AccountID, "", at)
 	if got := rt.scoreTradeSale(second, domain.JobThief, full, false, at); got != 0 {
 		t.Fatalf("the account's second thief kept %d from a spent victim", got)
 	}
@@ -192,12 +192,12 @@ func TestOneLoadPickedUpInStacksIsOneSteal(t *testing.T) {
 	thief := honorCharacter(1, "thief-account")
 	full := int64(honorRunPointCap) * honorThiefGoldPerPoint
 	for range 3 {
-		rt.openStealRun(thief, "Victim", thief.AccountID, at)
+		rt.openStealRun(thief, "Victim", thief.AccountID, "", at)
 	}
 	if got := rt.scoreTradeSale(thief, domain.JobThief, full, false, at); got != honorRunPointCap {
 		t.Fatalf("one load in three stacks kept %d", got)
 	}
-	rt.openStealRun(thief, "Victim", thief.AccountID, at)
+	rt.openStealRun(thief, "Victim", thief.AccountID, "", at)
 	if got := rt.scoreTradeSale(thief, domain.JobThief, full, false, at); got != honorRunPointCap/2 {
 		t.Fatalf("the second load kept %d, want half", got)
 	}
@@ -231,7 +231,7 @@ func TestStealsDecayByTheVictimsAccountNotItsAlias(t *testing.T) {
 	thief := honorCharacter(1, "thief-account")
 	full := int64(honorRunPointCap) * honorThiefGoldPerPoint
 	steal := func(alias string) int {
-		rt.openStealRun(thief, rt.goodsVictim(testDivision, alias), thief.AccountID, at)
+		rt.openStealRun(thief, rt.goodsVictim(testDivision, alias), thief.AccountID, "", at)
 		return rt.scoreTradeSale(thief, domain.JobThief, full, false, at)
 	}
 	// Two trader characters of one alt account are one victim.
@@ -245,7 +245,7 @@ func TestStealsDecayByTheVictimsAccountNotItsAlias(t *testing.T) {
 	}
 	// The thief's own account's trader is no victim at all.
 	own := honorCharacter(2, "alt-account")
-	rt.openStealRun(own, rt.goodsVictim(testDivision, "AltOne"), own.AccountID, at.Add(48*time.Hour))
+	rt.openStealRun(own, rt.goodsVictim(testDivision, "AltOne"), own.AccountID, "", at.Add(48*time.Hour))
 	if got := rt.scoreTradeSale(own, domain.JobThief, full, false, at.Add(48*time.Hour)); got != 0 {
 		t.Fatalf("a steal from the thief's own account kept %d", got)
 	}
@@ -270,21 +270,57 @@ func TestAStealScoresOnlyOnTheThiefsOwnKill(t *testing.T) {
 	thief := honorCharacter(1, "thief-account")
 	full := int64(honorRunPointCap) * honorThiefGoldPerPoint
 	for _, lostTo := range []string{"", "other-thief-account"} {
-		rt.openStealRun(thief, "Victim", lostTo, at)
+		rt.openStealRun(thief, "Victim", lostTo, "", at)
 		if got := rt.scoreTradeSale(thief, domain.JobThief, full, false, at); got != 0 {
 			t.Fatalf("goods lost to %q kept %d", lostTo, got)
 		}
 	}
 	// Those pickups spent none of the victim's decay.
-	rt.openStealRun(thief, "Victim", thief.AccountID, at)
+	rt.openStealRun(thief, "Victim", thief.AccountID, "", at)
 	if got := rt.scoreTradeSale(thief, domain.JobThief, full, false, at); got != honorRunPointCap {
 		t.Fatalf("the first real loss kept %d, want the whole run", got)
 	}
 	// Free goods of the same victim into an unsold real haul spoil it.
-	rt.openStealRun(thief, "Third", thief.AccountID, at)
-	rt.openStealRun(thief, "Third", "", at)
+	rt.openStealRun(thief, "Third", thief.AccountID, "", at)
+	rt.openStealRun(thief, "Third", "", "", at)
 	if got := rt.scoreTradeSale(thief, domain.JobThief, full, false, at); got != 0 {
 		t.Fatalf("a haul mixed with free goods kept %d", got)
+	}
+}
+
+/*
+================
+TestAThiefsOwnShedHaulKeepsItsSteal
+
+BR-261210-1810-AFA9: a thief killed a trader for the goods, its own
+transport fell to bandits on the road, and it picked the goods back up;
+the sale paid the job EXP but no honor. Its own shed haul goes back into
+the steal; it never opens a scoring run of its own, even when another
+character of the thief's account dealt the transport's death.
+================
+*/
+func TestAThiefsOwnShedHaulKeepsItsSteal(t *testing.T) {
+	at := time.Date(2026, 12, 10, 17, 52, 0, 0, time.UTC)
+	rt := honorRuntime(t, at)
+	thief := honorCharacter(1, "thief-account")
+	thief.Name = "ZETA"
+	full := int64(honorRunPointCap) * honorThiefGoldPerPoint
+	rt.openStealRun(thief, "Iona", thief.AccountID, "", at)
+	rt.openStealRun(thief, "Iona", "", "zeta", at)
+	if got := rt.scoreTradeSale(thief, domain.JobThief, full, false, at); got != honorRunPointCap {
+		t.Fatalf("the reclaimed haul kept %d, want the whole run", got)
+	}
+	// Sold: the same goods shed again open no fresh steal, even stamped
+	// with the thief's own account.
+	rt.openStealRun(thief, "Iona", thief.AccountID, thief.Name, at)
+	if got := rt.scoreTradeSale(thief, domain.JobThief, full, false, at); got != 0 {
+		t.Fatalf("an own shed haul alone kept %d", got)
+	}
+	// Another character's shed goods still spoil an unsold haul.
+	rt.openStealRun(thief, "Third", thief.AccountID, "", at)
+	rt.openStealRun(thief, "Third", "", "SomeoneElse", at)
+	if got := rt.scoreTradeSale(thief, domain.JobThief, full, false, at); got != 0 {
+		t.Fatalf("a haul mixed with another's shed goods kept %d", got)
 	}
 }
 

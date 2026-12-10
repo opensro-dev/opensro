@@ -146,6 +146,7 @@ func (rt *Runtime) scatterTransportCargo(division string, c *enterworld.Characte
 	for _, item := range rows {
 		planned := rt.scatterMonsterDrop(PlanItemDrop(item, item.Quantity, at, "", now), at, cosCargoRarity)
 		planned.LostTo = loss.lostTo
+		planned.ShedBy = c.Name
 		if added := rt.addCharacterGround(division, c, planned); added.Gid != 0 {
 			dropped = append(dropped, added)
 		}
