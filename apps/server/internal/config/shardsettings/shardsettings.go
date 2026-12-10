@@ -873,6 +873,12 @@ var Settings = []Setting{
 	// instead of the operator backup's 20-36 minute rows. "off" keeps the
 	// authored row.
 	{Env: "SRO_BETA_UNIQUE_RESPAWN", NomadVar: "beta_unique_respawn", Default: "off", Validation: ValueSwitch},
+	// Bug report 2026-12-10 (two Isyutarus alive at once), port-only: the
+	// original releases a stuck unique's nest and respawns it while the
+	// released unique lives on. When on, a released unique holds its nest
+	// until it dies, so only one copy stands (simulation/unique_nest_hold.go).
+	// "off" is native.
+	{Env: "SRO_UNIQUE_HOLDS_NEST", NomadVar: "unique_holds_nest", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-11-07 (#2719): the Ch'in Tomb cave's authored 6-8 second
 	// respawn delays keep it feeling empty; when on, respawning cave nests
 	// (regions 32770-32775) draw over 1-3 seconds instead. Nests and drops

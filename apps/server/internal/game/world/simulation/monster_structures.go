@@ -421,6 +421,9 @@ func (s *MonsterState) removeInstanceLocked(state *divisionMonsterState, gid uin
 	state.behavior.remove(gid)
 	delete(state.aiTimers, gid)
 	delete(state.gidNests, gid)
+	if row.NestDetached {
+		state.dropHeldNest(gid)
+	}
 	state.removeRegionGid(row.Spawn.RegionID, gid)
 }
 
