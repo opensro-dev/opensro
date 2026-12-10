@@ -280,6 +280,20 @@ export interface UiFeatureMenuEntry {
 	readonly open?: boolean;
 }
 
+/*
+================
+UiAttendanceNotice
+
+Port-only, custom (wave 1 slice 9): the attendance reward notice under
+the Features button. id is activated by its Receive button; text names
+the waiting tier's rewards.
+================
+*/
+export interface UiAttendanceNotice {
+	readonly id: string;
+	readonly text: string;
+}
+
 export interface UiSemantics {
 	readonly loadingVisible?: boolean;
 	/** The login screen is up: the page shell shows its project credit in the lower letterbox band. */
@@ -290,6 +304,8 @@ export interface UiSemantics {
 	 * carried. Absent: no button.
 	 */
 	readonly featureMenu?: readonly UiFeatureMenuEntry[];
+	/** Port-only, custom (wave 1 slice 9): an earned attendance tier's notice. Absent: none. */
+	readonly attendanceNotice?: UiAttendanceNotice;
 	readonly hudCorner?: UiRect;
 	/** Top of the port-only tool row, clear of native player, target and companion chrome. */
 	readonly hudToolsTop?: number;
