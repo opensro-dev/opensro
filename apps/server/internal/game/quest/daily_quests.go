@@ -1,0 +1,309 @@
+/*
+===========================================================================
+
+daily_quests.go - the Daily Quest Managers' daily quests, from one table
+
+Port-only, custom (#6167). The v1.696 Daily Quest Managers (#6137) stand in
+town; this file gives them daily quests. Every daily is one row of
+dailyquests/daily-quests.json, the single source the asset build also reads
+(scripts/content/daily_quest_tables.py stages the client rows and texts),
+so changing a daily is editing a row, never code.
+
+A row projects into an ordinary QuestSpec: a kill objective, the real-day
+reset (DailyReset, once a day), given and taken back by talking to its
+manager (kind byte 1, the talk turn-in every authored kill quest uses),
+paying EXP, skill points and Activity Honor (honor_reward.go).
+
+The specs are admitted only where the build staged their rows
+(catalogSpecs), and offered only while SRO_DAILY_QUESTS is on and the row
+enabled: a closed daily works like AcceptanceUnavailable, so a daily
+already accepted keeps its contract and still turns in. The client never
+reads enabled, honorRanked or honorCapped.
+
+The text symbols follow one convention (dailyQuestSymbols), which the
+importer writes under the same names.
+
+===========================================================================
+*/
+package quest
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// EnvDailyQuests is the shard switch that opens the daily quests; it
+// requires SRO_DAILY_QUEST_MANAGERS (the gameworld refuses boot without).
+const EnvDailyQuests = "SRO_DAILY_QUESTS"
+
+// The table's values the projection fixes.
+const (
+	// dailyObjectiveKill is the one objective kind the template carries.
+	dailyObjectiveKill = "kill"
+	// dailyKindByte is the talk turn-in (KindByte 1): the journal's
+	// reward window shows the rewards; the manager takes the quest back.
+	dailyKindByte = 1
+	// dailyCompletionsPerDay is the real-day limit (DailyReset).
+	dailyCompletionsPerDay = 1
+	// dailyClosedReason marks a disabled row's daily as never offered.
+	dailyClosedReason = "disabled in daily-quests.json"
+)
+
+//go:embed dailyquests/daily-quests.json
+var dailyQuestTable []byte
+
+// dailyQuestRows is the parsed table; a bad row is a build defect.
+var dailyQuestRows = mustParseDailyQuestTable(dailyQuestTable)
+
+/*
+================
+DailyQuestRow
+
+One daily, as the table writes it. HonorRanked and HonorCapped default to
+true when absent.
+================
+*/
+type DailyQuestRow struct {
+	Codename  string              `json:"codename"`
+	ID        uint32              `json:"id"`
+	Enabled   bool                `json:"enabled"`
+	Npc       string              `json:"npc"`
+	Level     uint8               `json:"level"`
+	Objective DailyQuestObjective `json:"objective"`
+	Rewards   DailyQuestRewards   `json:"rewards"`
+	Text      DailyQuestText      `json:"text"`
+}
+
+// DailyQuestObjective is a row's objective: kill count of the monsters.
+type DailyQuestObjective struct {
+	Kind     string   `json:"kind"`
+	Monsters []string `json:"monsters"`
+	Count    uint32   `json:"count"`
+}
+
+// DailyQuestRewards is a row's rewards and its honor's two opt-outs.
+type DailyQuestRewards struct {
+	Exp         int64 `json:"exp"`
+	SkillPoints int64 `json:"skillPoints"`
+	Honor       int64 `json:"honor"`
+	HonorRanked *bool `json:"honorRanked"`
+	HonorCapped *bool `json:"honorCapped"`
+}
+
+// DailyQuestText is a row's English texts; the importer stages them.
+type DailyQuestText struct {
+	Title         string `json:"title"`
+	Objective     string `json:"objective"`
+	Offer         string `json:"offer"`
+	Complete      string `json:"complete"`
+	InventoryFull string `json:"inventoryFull"`
+	CountLimit    string `json:"countLimit"`
+	RewardTitle   string `json:"rewardTitle"`
+	RewardBody    string `json:"rewardBody"`
+}
+
+/*
+================
+mustParseDailyQuestTable
+================
+*/
+func mustParseDailyQuestTable(raw []byte) []DailyQuestRow {
+	rows, err := parseDailyQuestTable(raw)
+	if err != nil {
+		panic(fmt.Sprintf("dailyquests/daily-quests.json: %v", err))
+	}
+	return rows
+}
+
+/*
+================
+parseDailyQuestTable
+
+Decodes the table strictly (an unknown field is a typo, not data) and
+refuses a row the projection could not honour.
+================
+*/
+func parseDailyQuestTable(raw []byte) ([]DailyQuestRow, error) {
+	var table struct {
+		Quests []DailyQuestRow `json:"quests"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&table); err != nil {
+		return nil, err
+	}
+	codes, ids := map[string]bool{}, map[uint32]bool{}
+	for _, row := range table.Quests {
+		if err := row.validate(); err != nil {
+			return nil, err
+		}
+		if codes[row.Codename] || ids[row.ID] {
+			return nil, fmt.Errorf("daily quest %s (id %d) is listed twice", row.Codename, row.ID)
+		}
+		codes[row.Codename], ids[row.ID] = true, true
+	}
+	return table.Quests, nil
+}
+
+/*
+================
+DailyQuestRow.validate
+================
+*/
+func (row DailyQuestRow) validate() error {
+	switch {
+	case row.Codename == "" || row.ID == 0 || row.Npc == "":
+		return fmt.Errorf("daily quest %q needs a codename, an id and an npc", row.Codename)
+	case row.Objective.Kind != dailyObjectiveKill:
+		return fmt.Errorf("daily quest %s: objective kind %q (only %q)", row.Codename, row.Objective.Kind, dailyObjectiveKill)
+	case len(row.Objective.Monsters) == 0 || row.Objective.Count == 0:
+		return fmt.Errorf("daily quest %s: a kill objective needs monsters and a count", row.Codename)
+	case row.Rewards.Exp < 0 || row.Rewards.SkillPoints < 0 || row.Rewards.Honor < 0:
+		return fmt.Errorf("daily quest %s: negative reward", row.Codename)
+	}
+	for field, text := range row.Text.byField() {
+		if strings.TrimSpace(text) == "" {
+			return fmt.Errorf("daily quest %s: text %s is empty", row.Codename, field)
+		}
+	}
+	return nil
+}
+
+/*
+================
+DailyQuestText.byField
+
+The texts by their JSON field names, the keys dailyQuestSymbols uses.
+================
+*/
+func (text DailyQuestText) byField() map[string]string {
+	return map[string]string{
+		"title": text.Title, "objective": text.Objective, "offer": text.Offer, "complete": text.Complete,
+		"inventoryFull": text.InventoryFull, "countLimit": text.CountLimit,
+		"rewardTitle": text.RewardTitle, "rewardBody": text.RewardBody,
+	}
+}
+
+/*
+================
+dailyQuestSymbols
+
+The text symbol of each text field, keyed like DailyQuestText.byField:
+the native quest symbol families (SN_, SN_PAY_, SN_PAYCON_, SN_CON_,
+SN_TALK_) under the quest's codename. The importer writes these names.
+================
+*/
+func dailyQuestSymbols(codename string) map[string]string {
+	talk := "SN_TALK_" + codename
+	return map[string]string{
+		"title":         "SN_" + codename,
+		"objective":     "SN_CON_" + codename + "_1",
+		"offer":         talk + "_01",
+		"inventoryFull": talk + "_05",
+		"complete":      talk + "_06",
+		"countLimit":    talk + "_CL",
+		"rewardTitle":   "SN_PAY_" + codename,
+		"rewardBody":    "SN_PAYCON_" + codename,
+	}
+}
+
+/*
+================
+DailyQuestRow.spec
+================
+*/
+func (row DailyQuestRow) spec() QuestSpec {
+	symbols := dailyQuestSymbols(row.Codename)
+	spec := QuestSpec{
+		Codename:             row.Codename,
+		KindByte:             dailyKindByte,
+		Objective:            ObjectiveKill,
+		KillMonsterCodenames: append([]string(nil), row.Objective.Monsters...),
+		KillCount:            row.Objective.Count,
+		RewardExp:            row.Rewards.Exp,
+		RewardSkillPoints:    row.Rewards.SkillPoints,
+		RewardHonor:          row.Rewards.Honor,
+		RewardHonorUnranked:  row.Rewards.HonorRanked != nil && !*row.Rewards.HonorRanked,
+		RewardHonorUncapped:  row.Rewards.HonorCapped != nil && !*row.Rewards.HonorCapped,
+		DailyReset:           true,
+		MaxCompletions:       dailyCompletionsPerDay,
+		StartNpcCodename:     row.Npc,
+		EndNpcCodename:       row.Npc,
+		OfferPromptSymbol:    symbols["offer"],
+		CompletePromptSymbol: symbols["complete"],
+		InventoryFullSymbol:  symbols["inventoryFull"],
+		CountLimitSymbol:     symbols["countLimit"],
+	}
+	if !row.Enabled {
+		spec.AcceptanceUnavailable = dailyClosedReason
+	}
+	return spec
+}
+
+/*
+================
+dailyQuestSpecs
+================
+*/
+func dailyQuestSpecs() []QuestSpec {
+	specs := make([]QuestSpec, 0, len(dailyQuestRows))
+	for _, row := range dailyQuestRows {
+		specs = append(specs, row.spec())
+	}
+	return specs
+}
+
+/*
+================
+DailyQuestCodenames
+
+The table's codenames, only the enabled rows' when enabledOnly.
+================
+*/
+func DailyQuestCodenames(enabledOnly bool) []string {
+	var codes []string
+	for _, row := range dailyQuestRows {
+		if row.Enabled || !enabledOnly {
+			codes = append(codes, row.Codename)
+		}
+	}
+	return codes
+}
+
+/*
+================
+DailyQuestsFromEnv
+
+Reads SRO_DAILY_QUESTS through getenv (os.Getenv in production): empty or
+off is native, on opens the dailies, anything else is refused.
+================
+*/
+func DailyQuestsFromEnv(getenv func(string) string) (bool, error) {
+	switch value := strings.ToLower(strings.TrimSpace(getenv(EnvDailyQuests))); value {
+	case "", "off":
+		return false, nil
+	case "on":
+		return true, nil
+	default:
+		return false, fmt.Errorf("%s=%q: want on or off", EnvDailyQuests, value)
+	}
+}
+
+/*
+================
+Definitions.CloseDailyQuests
+
+Marks every daily of the table unavailable for acceptance (the switch is
+off). Called once at boot, before any character can talk to a manager.
+================
+*/
+func (d *Definitions) CloseDailyQuests(reason string) {
+	for _, code := range DailyQuestCodenames(false) {
+		if def, ok := d.byCodename[code]; ok {
+			def.AcceptanceUnavailable = reason
+		}
+	}
+}

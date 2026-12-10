@@ -269,6 +269,14 @@ type QuestSpec struct {
 	// RewardSkillExp: skill EXP feeds progression's conversion quotient,
 	// this names the points themselves.
 	RewardSkillPoints int64
+	// RewardHonor is the Activity Honor the turn-in pays through the honor
+	// engine (honor_reward.go), keyed by quest and real day so a repeated
+	// delivery pays once. RewardHonorUnranked keeps it out of the weekly
+	// score and RewardHonorUncapped out of the overall daily cap. Port-only,
+	// custom (#6167): only the daily-quest table sets them.
+	RewardHonor         int64
+	RewardHonorUnranked bool
+	RewardHonorUncapped bool
 	// RewardHwanLevel is the Blue Berserk level the completion raises the
 	// character to (_RefQuestReward.Hwan; the Lua LuaSetHwanLevel call). Zero
 	// grants none. The character's level is the highest of its completed
@@ -679,7 +687,7 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 			NextQuests:     contents.NextQuests,
 			TitleSymbol:    row.TitleSymbol,
 		}
-		if spec.RewardExp < 0 || spec.RewardGold < 0 || spec.RewardSkillExp < 0 || spec.RewardSkillPoints < 0 {
+		if spec.RewardExp < 0 || spec.RewardGold < 0 || spec.RewardSkillExp < 0 || spec.RewardSkillPoints < 0 || spec.RewardHonor < 0 {
 			return nil, fmt.Errorf("quest %s negative reward", spec.Codename)
 		}
 		if spec.RewardHwanLevel > domain.HwanLevelMax {

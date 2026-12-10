@@ -74,6 +74,10 @@ func catalogSpecs(catalog *Catalog) ([]QuestSpec, error) {
 	for _, spec := range append(specs, additional...) {
 		authored[spec.Codename] = true
 	}
+	// The daily-quest table's rows (daily_quests.go) are no quest's
+	// prerequisite, so they join after the metadata check and, like the
+	// compiled specs, only where the build staged their rows.
+	additional = append(additional, dailyQuestSpecs()...)
 	// A compiled class stands only for a quest nothing else authors: a
 	// curated spec already ports its custom behaviour.
 	for _, spec := range compiled {
