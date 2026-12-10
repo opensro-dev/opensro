@@ -64,6 +64,8 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 	rules = append(rules, systemsRules(items, settings)...)
 	return publicstats.RulesResponse{
 		Rules: rules,
+		Honor: honorGuideFromEnv(),
+		Shop:  shopGuideFromEnv(),
 		Deviations: []publicstats.Deviation{
 			{Title: "Storage Ctrl+click",
 				Native: "Items move between bag and storage by dragging.",

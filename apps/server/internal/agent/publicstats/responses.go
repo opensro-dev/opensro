@@ -519,6 +519,55 @@ type RankingsResponse struct {
 type RulesResponse struct {
 	Rules      []Rule      `json:"rules"`
 	Deviations []Deviation `json:"deviations"`
+	Honor      *HonorGuide `json:"honor,omitempty" doc:"The Activity Honor sources in numbers, the SRO_ACTIVITY_HONOR_REWARDS row's figures (port-only, custom, wave 1); absent while no activity is priced."`
+	Shop       *ShopGuide  `json:"shop,omitempty" doc:"The gold sinks and the Honor Shop's daily caps in numbers (port-only, custom, wave 1); absent while neither runs."`
+}
+
+// ShopGuide is the earned economy's shop figures: what the gold sinks
+// cost in hours of play and how much of the Honor Shop a day allows.
+type ShopGuide struct {
+	GoldHour  uint64         `json:"goldHour,omitempty" doc:"One hour of median level 80-90 income in gold (SRO_SHOP_GOLD_SINKS); absent while the gold sinks are off."`
+	GoldSinks []GoldSinkGood `json:"goldSinks" doc:"The goods NPC shops sell for gold in their place in the Item Mall, in shelf order."`
+	HonorCaps []HonorShopCap `json:"honorCaps" doc:"The Honor Shop's per-character daily caps (SRO_HONOR_EARN_GOODS); empty while it is off."`
+}
+
+// GoldSinkGood is one gold sink and its price.
+type GoldSinkGood struct {
+	Codename string  `json:"codename" doc:"The item's codename, as the catalogue's items carry it."`
+	Hours    float64 `json:"hours" doc:"The price in hours of median income."`
+	Gold     uint64  `json:"gold"`
+}
+
+// HonorShopCap is one group of Honor Shop goods a character may buy
+// only so many uses of per honor day.
+type HonorShopCap struct {
+	Label     string   `json:"label" doc:"The goods as the refusal notice names them (\"Gacha Cards\")."`
+	Limit     uint64   `json:"limit" doc:"Uses per honor day; a two-use booster fills two."`
+	Codenames []string `json:"codenames"`
+}
+
+// HonorGuide is what each activity pays in Activity Honor and the
+// daily caps, from the shard's own prices and caps.
+type HonorGuide struct {
+	DayResetHourUTC int           `json:"dayResetHourUtc" doc:"The UTC hour an honor day starts; every daily cap restarts then."`
+	Total           int64         `json:"total,omitempty" doc:"The daily cap over every source but those marked outsideTotal; absent when uncapped."`
+	Sources         []HonorSource `json:"sources" doc:"The priced activities, in the rules row's order."`
+}
+
+// HonorSource is one activity that pays honor.
+type HonorSource struct {
+	Key          string       `json:"key" doc:"The caps key (styria, battlearena, ctf, ...; achievement- for the achievement tiers)."`
+	Label        string       `json:"label" doc:"The activity as the rules row names it."`
+	Cap          int64        `json:"cap,omitempty" doc:"The activity's own daily cap; absent when it has none."`
+	OutsideTotal bool         `json:"outsideTotal,omitempty" doc:"True when its honor does not fill the daily total (the one-off achievements)."`
+	Awards       []HonorAward `json:"awards" doc:"Each priced result, in the row's order."`
+}
+
+// HonorAward is one priced result of an activity.
+type HonorAward struct {
+	Key    string `json:"key" doc:"The SRO_ACTIVITY_HONOR_REWARDS key."`
+	Points int64  `json:"points"`
+	Text   string `json:"text" doc:"The rules row's words for it, with the points (\"6 for a win\")."`
 }
 
 // GuildsResponse is GET /public/v1/guilds: one page of 50 (guilds.go).

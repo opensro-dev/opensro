@@ -42,3 +42,36 @@ func TestHonorSourcesRowNamesThePricesAndCaps(t *testing.T) {
 		t.Fatalf("no prices gave the row %q, want none", got)
 	}
 }
+
+/*
+================
+TestHonorGuideCarriesTheRowsFigures
+
+The guide's figures follow the same prices and caps: each priced
+activity with its awards and its own cap, the achievements outside the
+daily total, the total and the day's reset hour; nothing priced gives
+no guide.
+================
+*/
+func TestHonorGuideCarriesTheRowsFigures(t *testing.T) {
+	config := honor.Config{Enabled: true,
+		Rewards: map[string]int64{"styria-win": 6, "styria-loss": 3, "achievement-1": 5},
+		Caps:    map[string]int64{"styria": 18, "total": 40}}
+	guide := honorSourcesGuide(config)
+	if guide == nil || guide.Total != 40 || guide.DayResetHourUTC != honor.EarnDayResetHour || len(guide.Sources) != 2 {
+		t.Fatalf("guide %+v, want two sources, total 40, reset hour %d", guide, honor.EarnDayResetHour)
+	}
+	styria, achievement := guide.Sources[0], guide.Sources[1]
+	if styria.Key != honor.SourceStyria || styria.Cap != 18 || styria.OutsideTotal || len(styria.Awards) != 2 {
+		t.Fatalf("styria %+v, want its two awards under cap 18", styria)
+	}
+	if styria.Awards[0].Points != 6 || styria.Awards[0].Text != "6 for a win" {
+		t.Fatalf("styria's first award %+v, want 6 for a win", styria.Awards[0])
+	}
+	if !achievement.OutsideTotal || achievement.Cap != 0 || achievement.Awards[0].Points != 5 {
+		t.Fatalf("achievement %+v, want 5 outside the total, uncapped", achievement)
+	}
+	if got := honorSourcesGuide(honor.Config{Enabled: true}); got != nil {
+		t.Fatalf("no prices gave the guide %+v, want none", got)
+	}
+}
