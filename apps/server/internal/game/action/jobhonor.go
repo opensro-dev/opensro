@@ -31,6 +31,9 @@ A steal also needs a real loss (owner, 2026-11-16): the thief's account
 must have killed the trader, or the trader's transport, whose death
 scattered the goods. Goods a monster's kill, a logout or another
 player dropped score nothing, so no alt can hand goods over for free.
+Goods the thief's own caravan shed (its transport fell on the road) go
+back into the haul they left when it picks them up again: they neither
+spoil it nor open a scoring run of their own.
 The steal counts are memory only: a restart forgets them, as it forgets
 the open runs. INFERENCE: worth a restart's reset, which the operator
 alone can cause.
@@ -438,14 +441,17 @@ openStealRun
 
 A thief's haul of victim's goods (goodsVictim's key), lost to the
 account lostTo (grounditem.Item.LostTo; "" when no player's kill
-dropped them). More of the same victim's goods into a run that has not
-sold yet are the same steal; otherwise a new run opens and the steal
-counts toward the victim's decay for the day. Only a real loss scores
-and counts: goods the thief's own account did not kill for open a run
-that scores nothing.
+dropped them), shed by the caravan of the character shedBy
+(grounditem.Item.ShedBy; "" for goods no caravan shed). More of the
+same victim's goods into a run that has not sold yet are the same steal;
+otherwise a new run opens and the steal counts toward the victim's decay
+for the day. Only a real loss scores and counts: goods the thief's own
+account did not kill for open a run that scores nothing. Goods the
+thief's own caravan shed (its transport died, or it rode out) go back
+into the haul they left: they neither spoil it nor open a scoring run.
 ================
 */
-func (rt *Runtime) openStealRun(c *enterworld.Character, victim, lostTo string, at time.Time) {
+func (rt *Runtime) openStealRun(c *enterworld.Character, victim, lostTo, shedBy string, at time.Time) {
 	if rt == nil || rt.JobHonor == nil || c == nil {
 		return
 	}
@@ -460,10 +466,16 @@ func (rt *Runtime) openStealRun(c *enterworld.Character, victim, lostTo string, 
 	// take, so a player's own trader alt could feed them. One such pickup
 	// spoils the whole unsold haul: a sale cannot be split by stack, so
 	// mixing free goods into a real haul would otherwise score them.
-	realLoss := lostTo != "" && lostTo == c.AccountID
+	// The thief's own shed haul (BR-261210-1810-AFA9: a thief whose
+	// transport fell to bandits on the way to the den picked its stolen
+	// goods back up and the sale scored nothing) is the haul it already
+	// holds, never a new loss: a kill stamped on it by another character
+	// of the thief's own account must not open a scoring run.
+	ownShed := shedBy != "" && strings.EqualFold(shedBy, c.Name)
+	realLoss := lostTo != "" && lostTo == c.AccountID && !ownShed
 	run := runs.runs[c.ID]
 	if run != nil && !run.sold && run.victim == victim {
-		if !realLoss {
+		if !realLoss && !ownShed {
 			run.decay = honorStealsScored
 		}
 		return
