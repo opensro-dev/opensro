@@ -792,7 +792,7 @@ import {
 	questRewardValueRows,
 	rewardNeedsPick
 } from "@/engine/foundation/ui/quest-presentation";
-import { questTrackerPlacement, questTrackerSize } from "@/engine/foundation/ui/quest-list";
+import { questHuntTarget, questTrackerPlacement, questTrackerSize } from "@/engine/foundation/ui/quest-list";
 import { uniqueBannerQuads } from "@/engine/foundation/ui/unique-banner";
 import { nearestGroundItem } from "@/engine/foundation/gameplay/ground-item";
 import {
@@ -6815,10 +6815,18 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id.startsWith( "quest-list-locate:" ) ) {
 			const refId = Number( id.slice( 18 ) ),
 				quest = view.gameplay?.quests?.find( q => q.refId === refId ),
+				// A daily's open kill objective shows its monsters' hunting
+				// ground (port-only, custom, #6167); every other quest its NPC.
+				hunt = quest &&
+					questHuntTarget( quest, guideResources.data()?.questPresentation?.records[refId]?.hunts ),
 				target = quest?.targetIds[0] !== undefined ?
 					minimapResources.positions()?.get( quest.targetIds[0] ) :
 					undefined;
-			if ( quest && target ) {
+			if ( hunt ) {
+				questList?.locateQuest( refId );
+				mapHud.locateHunt( hunt );
+				setPanel( "Map" );
+			} else if ( quest && target ) {
 				questList?.locateQuest( refId );
 				mapHud.locate( target );
 				setPanel( "Map" );

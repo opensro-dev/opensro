@@ -277,3 +277,15 @@ test("a quest above level 90 (the cap-110 Blue Berserk chains) keeps its title a
 	assert.equal( records[600].title, "Late quest" );
 	assert.equal( records[600].level, 110 );
 });
+
+test("a daily quest's hunted monsters decode onto its record; a bad list refuses (#6167)", () => {
+	const catalog = { ...valuesOnlyCatalog( valuesOnly ), hunts: { "30001": [ "MOB_CH_MANGNYANG" ] } };
+	assert.deepEqual( decodeQuestPresentation( catalog ).records[30001].hunts, [ "MOB_CH_MANGNYANG" ] );
+	assert.equal( decodeQuestPresentation( valuesOnlyCatalog( valuesOnly ) ).records[30001].hunts, undefined );
+	for ( const bad of [ [], [ 5 ], "MOB_CH_MANGNYANG" ] ) {
+		assert.throws(
+			() => decodeQuestPresentation( { ...catalog, hunts: { "30001": bad } } ),
+			/Invalid quest hunt catalog/
+		);
+	}
+});

@@ -306,3 +306,12 @@ test("auto-track: a newly taken quest is tracked while there is room; an untrack
 	state = model.questAutoTracked( state, [ 2, 4, 5, 1 ] );
 	assert.deepEqual( state.tracked, [ 2, 4, 1 ], "a quest taken again (tomorrow's daily) is tracked again" );
 });
+
+test("hunt target: a quest with hunted monsters points at the first while an objective is open (#6167)", () => {
+	const open = quest( 30001 );
+	// Content kind 2 is a met objective (questObjectivePresentation).
+	const met = quest( 30001, 0x31, 0, 2 );
+	assert.equal( model.questHuntTarget( open, [ "MOB_CH_MANGNYANG" ] ), "MOB_CH_MANGNYANG" );
+	assert.equal( model.questHuntTarget( open, undefined ), undefined, "a native quest keeps its NPC" );
+	assert.equal( model.questHuntTarget( met, [ "MOB_CH_MANGNYANG" ] ), undefined, "a met hunt sends to the NPC" );
+});

@@ -12,12 +12,13 @@ EXP, SP and Activity Honor; a daily the table does not keep ships none.
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dailyRewardBlocks } from "../../build/data/buildQuestDataAsset.mjs";
+import { dailyHunts, dailyRewardBlocks } from "../../build/data/buildQuestDataAsset.mjs";
 
 const MOCK = {
 	codename: "QSP_PORT_DAILY_CH_MANGNYANG",
 	id: 30001,
 	enabled: true,
+	objective: { kind: "kill", monsters: [ "MOB_CH_MANGNYANG" ], count: 5 },
 	rewards: { exp: 20000, skillPoints: 100, honor: 20 }
 };
 
@@ -63,4 +64,19 @@ whether it is offered, so the window must still read its rewards.
 test("a disabled daily still ships its block", () => {
 	const blocks = dailyRewardBlocks( [ { id: 30001, codename: MOCK.codename } ], [ { ...MOCK, enabled: false } ] );
 	assert.equal( blocks["30001"].honor, 20 );
+});
+
+/*
+================
+a kept daily ships the monsters it hunts
+
+The quest list's world button opens the map on the hunting ground of
+the kill objective's monsters (the world map guide's pick).
+================
+*/
+test("a kept daily ships its kill objective's monsters; an unkept one none", () => {
+	assert.deepEqual( dailyHunts( [ { id: 30001, codename: MOCK.codename } ], [ MOCK ] ), {
+		"30001": [ "MOB_CH_MANGNYANG" ]
+	} );
+	assert.deepEqual( dailyHunts( [ { id: 3, codename: "QNO_CH_SMITH_1" } ], [ MOCK ] ), {} );
 });

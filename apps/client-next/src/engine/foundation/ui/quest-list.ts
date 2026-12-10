@@ -34,6 +34,9 @@ export const QUEST_TRACKER_Y = 267;
 // one line per objective, at this line pitch (native screen point).
 export const QUEST_TRACKER_OBJECTIVE_LINE_HEIGHT = 16;
 
+// questHuntTarget's open objective: the journal's in-progress status.
+const QUEST_OBJECTIVE_OPEN = "UIIT_STT_QUEST_ING";
+
 /*
 ================
 QuestListMeta
@@ -385,4 +388,24 @@ export function questTrackerSize(
 		height += entry.lines.length * QUEST_TRACKER_OBJECTIVE_LINE_HEIGHT;
 	}
 	return [ 324, height ];
+}
+
+/*
+================
+questHuntTarget
+
+The monster the quest list's world button shows the hunting ground of:
+the first of a quest's hunted monsters (a daily quest's kill objective,
+port-only, custom, #6167) while one of its objectives is still open.
+Undefined sends the button to the quest's NPC, as every native quest.
+================
+*/
+export function questHuntTarget( quest: QuestRecord, hunts: readonly string[] | undefined ): string | undefined {
+	if ( !hunts?.length ) return undefined;
+	// The journal's own met rule (questObjectivePresentation's status);
+	// only the status is read, so no text table is passed.
+	const open = quest.contents.some( content =>
+		questObjectivePresentation( content, {} ).statusKey === QUEST_OBJECTIVE_OPEN
+	);
+	return open ? hunts[0] : undefined;
 }

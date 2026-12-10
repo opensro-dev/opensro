@@ -124,6 +124,9 @@ export interface QuestPresentation {
 				readonly condition: string;
 				readonly country: number;
 				readonly reward?: QuestReward;
+				// Port-only, custom (#6167): a daily quest's kill objective
+				// monsters, for the quest list's world button.
+				readonly hunts?: readonly string[];
 			}
 		>
 	>;
@@ -156,6 +159,15 @@ export function decodeQuestPresentation( value: unknown ): QuestPresentation {
 			Object.values( rewards ).some( row => !validQuestReward( row ) ))
 	) throw Error( "Invalid quest reward catalog" );
 	const rewardById = (rewards ?? {}) as Record<string, QuestReward>;
+	const hunts = (v as { hunts?: unknown; }).hunts;
+	if (
+		hunts !== undefined &&
+		(typeof hunts !== "object" || hunts === null || Array.isArray( hunts ) ||
+			Object.values( hunts ).some( row =>
+				!Array.isArray( row ) || row.length === 0 || row.some( code => typeof code !== "string" || code === "" )
+			))
+	) throw Error( "Invalid quest hunt catalog" );
+	const huntsById = (hunts ?? {}) as Record<string, readonly string[]>;
 	const records: Record<number, QuestPresentation["records"][number]> = {};
 	for ( const [i, line] of v.rows.entries() ) {
 		if ( typeof line !== "string" ) throw Error( "Invalid quest presentation row" );
@@ -167,7 +179,7 @@ export function decodeQuestPresentation( value: unknown ): QuestPresentation {
 		// The v1.150 quest table stops at level 90; the cap-110 quest rows (the Blue Berserk chains,
 		// levels 95 to 110) are the only ones above it and need their titles and texts as well.
 		if ( records[id] ) continue;
-		const reward = rewardById[String( id )];
+		const reward = rewardById[String( id )], hunt = huntsById[String( id )];
 		records[id] = {
 			level,
 			title: v.textEntries[c[2]!.trim()] ?? "",
@@ -178,7 +190,8 @@ export function decodeQuestPresentation( value: unknown ): QuestPresentation {
 			notify: v.textEntries[c[5]!.trim()] ?? "",
 			condition: v.textEntries[c[6]!.trim()] ?? "",
 			country: v.countryBytes?.[i] ?? 0,
-			...(reward ? { reward } : {})
+			...(reward ? { reward } : {}),
+			...(hunt ? { hunts: [ ...hunt ] } : {})
 		};
 	}
 	return { records, text: { ...v.textEntries } };

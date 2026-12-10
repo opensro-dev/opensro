@@ -98,7 +98,9 @@ server's daily-quest table (apps/server/internal/game/quest/dailyquests/
 daily-quests.json), the file the server and the content importer read
 too; a daily the questdata table does not keep (no client root at build)
 ships nothing. Selection blocks carry no `honor` (absent = 0). Format
-version stays 5.
+version stays 5. The same dailies ship `hunts`, keyed by quest id: the
+kill objective's monster codenames, so the quest list's world button
+opens the map on their hunting ground (the world map guide's pick).
 
 PINNED COLUMN MISS (the expansion audit, 2026-07-28): questdata.txt
 has NO objective/description column the EXPANSION consumes -
@@ -241,6 +243,27 @@ export function dailyRewardBlocks( keptQuests, dailyRows ) {
 
 /*
 ================
+dailyHunts
+
+The daily quests' kill objective monsters, keyed by quest id, for the
+kept quests (id, codename) a daily row names.
+================
+*/
+export function dailyHunts( keptQuests, dailyRows ) {
+	const byCodename = new Map( dailyRows.map( ( row ) => [ row.codename, row ] ) );
+	const hunts = {};
+	for ( const kept of keptQuests ) {
+		const monsters = byCodename.get( kept.codename )?.objective?.monsters;
+		if ( !monsters?.length ) {
+			continue;
+		}
+		hunts[String( kept.id )] = [ ...monsters ];
+	}
+	return hunts;
+}
+
+/*
+================
 buildQuestDataAsset
 
 The guide publishes quests up to the shard's configured max level
@@ -322,6 +345,7 @@ export function buildQuestDataAsset() {
 	// skipped; one it keeps must resolve whole - an unresolved choice
 	// item fails the build, as a missing seasonal talk row does above.
 	const rewards = {};
+	const hunts = {};
 	{
 		const sqlQuests = JSON.parse( fs.readFileSync( sqlRewardsPath, "utf8" ) ).quests ?? {};
 		// The textdataname slice the choice names resolve through (the same
@@ -420,6 +444,7 @@ export function buildQuestDataAsset() {
 		}
 		const dailyRows = JSON.parse( fs.readFileSync( dailyQuestTablePath, "utf8" ) ).quests ?? [];
 		Object.assign( rewards, dailyRewardBlocks( keptQuests, dailyRows ) );
+		Object.assign( hunts, dailyHunts( keptQuests, dailyRows ) );
 	}
 
 	// The FULL textquest table (version 2): key column 1, English column 8
@@ -579,6 +604,8 @@ export function buildQuestDataAsset() {
 		// VERSION 6 (additive): the selection quests' reward blocks by quest
 		// id (see the banner). Quests without one claim as before.
 		rewards,
+		// Additive (#6167): the dailies' kill objective monsters by quest id.
+		hunts,
 		// Additive guide projection: preserves the existing quest-journal schema.
 		guideRecords: questGuideRecords(
 			readGameTextDataRows( questDataPath ),

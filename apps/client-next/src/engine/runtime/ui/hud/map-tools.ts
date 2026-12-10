@@ -53,6 +53,7 @@ import {
 	guideAreaRows,
 	guideAreaTarget,
 	guideMonsterRows,
+	guideMonsterIndex,
 	guideMonsterTarget,
 	levelFilterOverlay,
 	type GuideTarget,
@@ -247,6 +248,9 @@ export function createMapToolsHud( options: {
 	// (the tree slot's selected face, CNIFTreeViewSlot).
 	let guideAreaPicked: number | null = null;
 	let pendingFloor: number | null = null;
+	// A quest's hunted monster (port-only, custom, #6167) waiting for the
+	// guide catalogue: its pick and the map's one snap onto it.
+	let huntPending: string | null = null;
 	// The last painted frame's layout: a town page point becomes a pose
 	// through that page's bounds.
 	let lastLayout: WorldMapLayout | undefined;
@@ -514,7 +518,29 @@ export function createMapToolsHud( options: {
 		================
 		*/
 		step( panel: string ): boolean {
-			return catalogues.step( panel === "Map", drawerOpen || levelFilter.checked() );
+			return catalogues.step( panel === "Map", drawerOpen || levelFilter.checked() || huntPending !== null );
+		},
+		/*
+		================
+		huntMonster / takeHuntSnap
+
+		The quest list's world button on a hunt (port-only, custom,
+		#6167): the monster's guide row is picked as a click on it
+		would, so its hunting ground is tinted, and the map snaps once
+		onto its point. A monster the guide does not list moves nothing.
+		================
+		*/
+		huntMonster( codename: string ) {
+			huntPending = codename;
+		},
+		takeHuntSnap(): Pose | null {
+			const guide = catalogues.guide();
+			if ( huntPending === null || guide.kind === "idle" || guide.kind === "loading" ) return null;
+			const codename = huntPending;
+			huntPending = null;
+			if ( guide.kind !== "ready" ) return null;
+			const index = guideMonsterIndex( guide.catalog, codename );
+			return index < 0 ? null : guideActivate( GUIDE_MONSTER + index ) ?? null;
 		},
 		/*
 		================
