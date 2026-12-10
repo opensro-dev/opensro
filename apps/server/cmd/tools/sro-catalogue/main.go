@@ -499,10 +499,8 @@ func run(out, release, textdata string) error {
 		ref, ok := itemSource.ItemRefByCodename(codename)
 		return ok && ref != nil && action.UniquePrepassRefuses(ref)
 	}
-	monsters, err := catalogue.BuildMonsters(catalogue.MonsterSource{Template: template, ItemID: dropItemID,
-		Skills: skillData, UniqueTableLevel: uniqueLevel, PrepassRefuses: prepassRefuses,
-		KillExtras: catalogue.KillExtraRulesFromEnv(), Events: catalogue.EventMonsterRulesFromEnv(),
-		TalismanFactor: catalogue.TalismanFactorFromEnv()})
+	monsters, err := catalogue.BuildMonsters(withShardMonsterRules(catalogue.MonsterSource{Template: template, ItemID: dropItemID,
+		Skills: skillData, UniqueTableLevel: uniqueLevel, PrepassRefuses: prepassRefuses}))
 	if err != nil {
 		return fmt.Errorf("monsters: %w", err)
 	}
@@ -639,4 +637,20 @@ func main() {
 		fmt.Fprintln(os.Stderr, "sro-catalogue:", err)
 		os.Exit(1)
 	}
+}
+
+/*
+================
+withShardMonsterRules
+
+The monster build's rules the shard settings decide: the kill extras,
+the event monsters and the talisman factor. The coverage flips build
+through it too, so a setting read here moves their output.
+================
+*/
+func withShardMonsterRules(source catalogue.MonsterSource) catalogue.MonsterSource {
+	source.KillExtras = catalogue.KillExtraRulesFromEnv()
+	source.Events = catalogue.EventMonsterRulesFromEnv()
+	source.TalismanFactor = catalogue.TalismanFactorFromEnv()
+	return source
 }

@@ -23,6 +23,11 @@ import (
 	"opensro.online/server/internal/game/progression"
 )
 
+// exchangeHost is the NPC both seasonal exchanges run at
+// (NPC_CH_EVENT_KISAENG1, action.halloweenSoOkCodename and
+// progression.SoOkChristmasHostCodename).
+const exchangeHost = "So-Ok"
+
 /*
 ================
 EventDrop
@@ -67,6 +72,41 @@ type EventGift struct {
 	Weight float64 `json:"weight,omitempty"`
 	// BoxPrice is how many event boxes the row costs (0: a rolled gift).
 	BoxPrice int `json:"boxPrice,omitempty"`
+	// AltItemID is the female character's item where the gift has one.
+	AltItemID uint32 `json:"altItemId,omitempty" doc:"The item a female character gets instead, where the gift has a female variant."`
+}
+
+/*
+================
+EventExchange
+
+How an event's gifts are bought: an NPC trades perGift tokens for one
+rolled gift (seasonalExchange).
+================
+*/
+type EventExchange struct {
+	Host          string `json:"host" doc:"The NPC's name."`
+	TokenItemID   uint32 `json:"tokenItemId"`
+	TokenCodename string `json:"tokenCodename"`
+	PerGift       int    `json:"perGift" doc:"Tokens one rolled gift costs."`
+}
+
+/*
+================
+EventWeeklyGift
+
+A gift one week of the event adds to the exchange at a fixed share of
+the rolls; the rows' own weights keep their ratios over the rest.
+================
+*/
+type EventWeeklyGift struct {
+	ItemID    uint32  `json:"itemId"`
+	AltItemID uint32  `json:"altItemId,omitempty"`
+	Codename  string  `json:"codename"`
+	Count     uint32  `json:"count"`
+	Percent   float64 `json:"percent" doc:"Share of the week's rolled gifts, in percent."`
+	StartsAt  string  `json:"startsAt"`
+	EndsAt    string  `json:"endsAt"`
 }
 
 /*
@@ -93,6 +133,10 @@ type EventRow struct {
 	Gifts []EventGift `json:"gifts,omitempty"`
 	// Prizes are the exchange's flat-price rows.
 	Prizes []EventGift `json:"prizes,omitempty"`
+	// Exchange is how the gifts are bought, where the event has gifts.
+	Exchange *EventExchange `json:"exchange,omitempty"`
+	// WeeklyGifts are the gifts of the week (SRO_CHRISTMAS_WEEKLY_GIFTS).
+	WeeklyGifts []EventWeeklyGift `json:"weeklyGifts,omitempty"`
 }
 
 /*
@@ -117,7 +161,7 @@ compares the published window with its own clock.
 */
 func BuildEvents(header Header, itemID func(string) uint32) EventsFile {
 	file := EventsFile{Header: header, Events: []EventRow{}}
-	for _, event := range []*EventRow{christmasEventRow(itemID), halloweenEventRow(itemID), winterEventRow()} {
+	for _, event := range []*EventRow{christmasEventRow(itemID), halloweenEventRow(itemID), winterEventRow(itemID)} {
 		if event != nil {
 			file.Events = append(file.Events, *event)
 		}
@@ -158,7 +202,7 @@ func halloweenEventRow(itemID func(string) uint32) *EventRow {
 			continue
 		}
 		row.Gifts = append(row.Gifts, EventGift{ItemID: id, Codename: gift.Codename,
-			Count: gift.Count, Weight: gift.Weight})
+			Count: gift.Count, Weight: gift.Weight, AltItemID: itemID(gift.FemaleCodename)})
 	}
 	for _, prize := range progression.HalloweenPrizes() {
 		id := itemID(prize.Codename)
@@ -168,6 +212,7 @@ func halloweenEventRow(itemID func(string) uint32) *EventRow {
 		row.Prizes = append(row.Prizes, EventGift{ItemID: id, Codename: prize.Codename,
 			Count: 1, BoxPrice: int(prize.Price)})
 	}
+	row.Exchange = exchangeOf(progression.HalloweenBoxCodename, progression.HalloweenBoxesPerGift, itemID)
 	return &row
 }
 
@@ -202,8 +247,10 @@ func christmasEventRow(itemID func(string) uint32) *EventRow {
 		if id == 0 {
 			continue
 		}
-		row.Gifts = append(row.Gifts, EventGift{ItemID: id, Codename: gift.Codename, Count: gift.Count, Weight: gift.Weight})
+		row.Gifts = append(row.Gifts, EventGift{ItemID: id, Codename: gift.Codename, Count: gift.Count, Weight: gift.Weight,
+			AltItemID: itemID(gift.FemaleCodename)})
 	}
+	row.Exchange = exchangeOf(progression.SoOkChristmasBoxCodename, progression.SoOkChristmasBoxesPerGift, itemID)
 	return &row
 }
 
@@ -217,7 +264,7 @@ page can say when the Snow Slaves, White Knights and Princesses stand.
 Its drops are those monsters' own (monsters.json extras).
 ================
 */
-func winterEventRow() *EventRow {
+func winterEventRow(itemID func(string) uint32) *EventRow {
 	event := progression.ChristmasEventFromEnv()
 	if !event.Enabled() || !event.WindowValid() {
 		return nil
@@ -226,5 +273,55 @@ func winterEventRow() *EventRow {
 	if !valid {
 		return nil
 	}
-	return &EventRow{ID: eventWinter, Name: "Winter event", StartsAt: startsAt.Format(time.RFC3339), EndsAt: endsAt.Format(time.RFC3339)}
+	row := EventRow{ID: eventWinter, Name: "Winter event", StartsAt: startsAt.Format(time.RFC3339), EndsAt: endsAt.Format(time.RFC3339)}
+	for _, gift := range event.Gifts() {
+		if id := itemID(gift.Codename); id != 0 {
+			row.Gifts = append(row.Gifts, EventGift{ItemID: id, Codename: gift.Codename, Count: gift.Count, Weight: gift.Weight,
+				AltItemID: itemID(gift.FemaleCodename)})
+		}
+	}
+	row.Exchange = exchangeOf(progression.ChristmasSnowflakeCodename, progression.ChristmasSnowflakesPerGift, itemID)
+	if event.WeeklyOn() {
+		row.WeeklyGifts = weeklyGifts(event, itemID)
+	}
+	return &row
+}
+
+/*
+================
+weeklyGifts
+
+The gift of each week the window holds. A row the item data lacks is
+left out, as the exchange's boot check leaves it out (its week adds
+nothing).
+================
+*/
+func weeklyGifts(event progression.ChristmasEvent, itemID func(string) uint32) []EventWeeklyGift {
+	var out []EventWeeklyGift
+	for i, weekly := range event.WeeklyGifts() {
+		from, to, ok := event.WeekWindow(i + 1)
+		id := itemID(weekly.Gift.Codename)
+		if !ok || id == 0 || weekly.Percent <= 0 || weekly.Percent >= percentScale {
+			continue
+		}
+		out = append(out, EventWeeklyGift{ItemID: id, AltItemID: itemID(weekly.Gift.FemaleCodename), Codename: weekly.Gift.Codename,
+			Count: weekly.Gift.Count, Percent: weekly.Percent, StartsAt: from.Format(time.RFC3339), EndsAt: to.Format(time.RFC3339)})
+	}
+	return out
+}
+
+/*
+================
+exchangeOf
+
+The exchange So-Ok runs for a token (both seasonal exchanges are hers:
+NPC_CH_EVENT_KISAENG1), or nil when the item data lacks the token.
+================
+*/
+func exchangeOf(token string, perGift int, itemID func(string) uint32) *EventExchange {
+	id := itemID(token)
+	if id == 0 {
+		return nil
+	}
+	return &EventExchange{Host: exchangeHost, TokenItemID: id, TokenCodename: token, PerGift: perGift}
 }

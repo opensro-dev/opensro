@@ -229,8 +229,8 @@ func (fx *flipFixture) buildErr(t *testing.T, family string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		monsters, err := catalogue.BuildMonsters(catalogue.MonsterSource{Template: population,
-			ItemID: fx.itemID, Skills: fx.skills})
+		monsters, err := catalogue.BuildMonsters(withShardMonsterRules(catalogue.MonsterSource{Template: population,
+			ItemID: fx.itemID, Skills: fx.skills}))
 		if err != nil {
 			return nil, err
 		}
@@ -321,6 +321,10 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 	fx := newFlipFixture(t)
 	const halloweenWindow = "2026-10-24T00:00:00Z/2026-11-15T00:00:00Z"
 	growth := map[string]string{"SRO_BETA_GROWTH": "on"}
+	const christmasWindow = "2026-11-27T00:00:00Z/2027-01-07T00:00:00Z"
+	christmas := map[string]string{"SRO_CHRISTMAS_EVENT": "on", "SRO_CHRISTMAS_EVENT_WINDOW": christmasWindow}
+	sook := map[string]string{"SRO_CHRISTMAS_EVENT": "on", "SRO_CHRISTMAS_EVENT_WINDOW": christmasWindow,
+		"SRO_CHRISTMAS_EVENT_MODE": "so_ok_2006"}
 	// A refusal flip proves the switch is read where its variant data is
 	// not shipped: the flipped build must refuse, naming the gate, where
 	// the base build succeeded. On a deploy whose data carries the
@@ -393,6 +397,17 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		{"SRO_HALLOWEEN_EVENT_WINDOW", "2026-10-25T00:00:00Z/2026-11-16T00:00:00Z",
 			map[string]string{"SRO_HALLOWEEN_EVENT": "on", "SRO_HALLOWEEN_EVENT_WINDOW": halloweenWindow}, "events", ""},
 		{"SRO_ATTACK_PET_EXPANSION", "on", nil, "items", ""},
+		{"SRO_SEAL_PITY", "on", nil, "droptables", ""},
+		{"SRO_SEAL_PITY_THRESHOLDS", "9:moon:2", map[string]string{"SRO_SEAL_PITY": "on"}, "droptables", ""},
+		{"SRO_SEAL_PITY_DAILY_CAP", "2", map[string]string{"SRO_SEAL_PITY": "on"}, "droptables", ""},
+		{"SRO_CHRISTMAS_EVENT", "on", map[string]string{"SRO_CHRISTMAS_EVENT_WINDOW": christmasWindow}, "events", ""},
+		{"SRO_CHRISTMAS_EVENT_WINDOW", "2026-11-28T00:00:00Z/2027-01-08T00:00:00Z", christmas, "events", ""},
+		{"SRO_CHRISTMAS_EVENT_MODE", "so_ok_2006", christmas, "events", ""},
+		{"SRO_CHRISTMAS_SOOK_BOX_CHANCE", "3", sook, "events", ""},
+		{"SRO_CHRISTMAS_SOOK_GIFTS", "ITEM_ETC_HP_POTION_01=1", sook, "events", ""},
+		{"SRO_CHRISTMAS_WEEKLY_GIFTS", "on", christmas, "events", ""},
+		{"SRO_GACHA_EARN_SOURCES", "on", sook, "events", ""},
+		{"SRO_TOMB_TREASURE_BOXES", "on", nil, "monsters", ""},
 		{"SRO_ALCHEMY_RATES", "off", nil, "alchemy", ""},
 		{"SRO_ALCHEMY_MAX_PLUS", "11", nil, "alchemy", ""},
 	}
@@ -411,6 +426,7 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		"SRO_EXPORT_WORLD":              "the admission is pinned by the monster package's TestAppendExportWorldAdmitsOnlyTheIndex and the exportworld package's TestLoadAdmitsWhatTheManifestNames; over the shipped data no area is packed, so no monster output can differ",
 		"SRO_HONOR_EARN_GOODS":          "commerce.TestHonorEarnGoodsSwitch proves the switch and its needs, TestEarnedGoodsShelfBoundAndHeld the shelf over the retail data (it needs Activity Honor and the gold sink hour, which this flip does not set)",
 		"SRO_SHOP_GOLD_SINKS":           "the goods and their shelves are pinned by the commerce package's TestGoldSinkGoodsPriceInHours and the env read through the extra goods by its TestExtraGoodsCarryTheGoldSinks; the runes and instant potions are later Item Mall goods the shipped data lacks, so a shops build over it stops on the first",
+		"SRO_WINTER_SUMMON_BALANCE":     "the winter summons' forms are pinned by the catalogue package's TestBalancedWinterSummonsLootAsTheyRoll and TestNativeWinterSummonsKeepAUniquesLoot; the shipped data has no winter monsters (the later client's import adds them), so no monster output can differ",
 		"SRO_BAGHDAD_DUNGEON":           "the dungeon slice's admission is pinned by the monster package's TestArabiaDungeonFollowsItsOwnSwitch and TestBaghdadDungeonFlagWords; over the shipped data the arabia population is absent, so the catalogue build refuses before the slice can differ",
 	}
 	flipped := map[string]bool{}

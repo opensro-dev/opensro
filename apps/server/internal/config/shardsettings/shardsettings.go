@@ -206,7 +206,7 @@ var Settings = []Setting{
 	// tomb monsters (game/tombbox, #4810). The later client deleted the
 	// boxes, so "off" (no box, no key) is the default. Not a catalogue
 	// setting: the catalogue publishes no NPC talk or event drop.
-	{Env: "SRO_TOMB_TREASURE_BOXES", NomadVar: "tomb_treasure_boxes", Default: "off"},
+	{Env: "SRO_TOMB_TREASURE_BOXES", NomadVar: "tomb_treasure_boxes", Default: "off", Catalogue: true},
 	// Port-only, not native: the Arabia continent population and its
 	// dungeon world from the v1.696 client (monster/arabia.go). The
 	// continent rides the Alexandria variant build; the switch admits
@@ -327,14 +327,14 @@ var Settings = []Setting{
 	{Env: "SRO_HALLOWEEN_HELMET_SEAL", NomadVar: "halloween_helmet_seal", Default: "off"},
 	// Port-only, not native: the Christmas event's snow and town
 	// decoration (progression/christmas.go). Off is native.
-	{Env: "SRO_CHRISTMAS_EVENT", NomadVar: "christmas_event", Default: "off"},
+	{Env: "SRO_CHRISTMAS_EVENT", NomadVar: "christmas_event", Default: "off", Catalogue: true},
 	// Port-only, not native (#3533): the EventBot host for automated
 	// chat events (social/eventbot). Off is native: nobody answers to
 	// the name EventBot and nothing is announced. The schedule file
 	// itself is named by SRO_EVENT_BOT_FILE, an operator path rather
 	// than a shard rule, like the maintenance gate's file.
 	{Env: "SRO_EVENT_BOT", NomadVar: "event_bot", Default: "off"},
-	{Env: "SRO_CHRISTMAS_EVENT_WINDOW", NomadVar: "christmas_event_window", Default: ""},
+	{Env: "SRO_CHRISTMAS_EVENT_WINDOW", NomadVar: "christmas_event_window", Default: "", Catalogue: true},
 	// Port-only, not native: which Christmas event the switch runs,
 	// "winter" (Winter Princess and Knights), "so_ok_2006" (So-Ok's Christmas Gift)
 	// "decoration" (the towns' decoration and carols alone) or "full"
@@ -342,15 +342,15 @@ var Settings = []Setting{
 	// progression/christmas_mode.go), and the 2006 event's box chance in
 	// percent and gift weights (CODENAME=WEIGHT,...; empty keeps the
 	// owner's table).
-	{Env: "SRO_CHRISTMAS_EVENT_MODE", NomadVar: "christmas_event_mode", Default: "winter"},
-	{Env: "SRO_CHRISTMAS_SOOK_BOX_CHANCE", NomadVar: "christmas_sook_box_chance", Default: "1.5"},
-	{Env: "SRO_CHRISTMAS_SOOK_GIFTS", NomadVar: "christmas_sook_gifts", Default: ""},
+	{Env: "SRO_CHRISTMAS_EVENT_MODE", NomadVar: "christmas_event_mode", Default: "winter", Catalogue: true},
+	{Env: "SRO_CHRISTMAS_SOOK_BOX_CHANCE", NomadVar: "christmas_sook_box_chance", Default: "1.5", Catalogue: true},
+	{Env: "SRO_CHRISTMAS_SOOK_GIFTS", NomadVar: "christmas_sook_gifts", Default: "", Catalogue: true},
 	// Port-only, not native: the winter event's gift of the week
 	// (progression/christmas_weekly.go); off, So-ok rolls her table alone.
-	{Env: "SRO_CHRISTMAS_WEEKLY_GIFTS", NomadVar: "christmas_weekly_gifts", Default: "off"},
+	{Env: "SRO_CHRISTMAS_WEEKLY_GIFTS", NomadVar: "christmas_weekly_gifts", Default: "off", Catalogue: true},
 	// Port-only, not native: the winter summons' small-shard balance
 	// (progression/winter_balance.go). Off is the v1.188 rows.
-	{Env: "SRO_WINTER_SUMMON_BALANCE", NomadVar: "winter_summon_balance", Default: "off"},
+	{Env: "SRO_WINTER_SUMMON_BALANCE", NomadVar: "winter_summon_balance", Default: "off", Catalogue: true},
 	// The reference shard's climate weather (world/climate): every
 	// region's rain, snow and clear cycle. On by default, as natively; off
 	// sends no weather and every client stays clear.
@@ -752,7 +752,7 @@ var Settings = []Setting{
 	// wave's settings change turns it on.
 	{Env: "SRO_MALL_POWER_ITEMS_OFF", NomadVar: "mall_power_items_off", Default: "off", Origin: OriginCustom},
 	// Wave 1 slice 6: bound Gacha Cards for a Styria win and a flag capture.
-	{Env: "SRO_GACHA_EARN_SOURCES", NomadVar: "gacha_earn_sources", Default: "off", Origin: OriginCustom},
+	{Env: "SRO_GACHA_EARN_SOURCES", NomadVar: "gacha_earn_sources", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Wave 1 slice 7: stones and runes from champions, uniques and bosses.
 	{Env: "SRO_EARN_DROP_ROWS", NomadVar: "earn_drop_rows", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Wave 1 slice 3: those goods sell bound on the Honor Shop (commerce/honorgoods.go).
@@ -832,9 +832,9 @@ var Settings = []Setting{
 	// for degree-9 Moon and Sun. off (native) | shadow (count and log,
 	// never force) | on (force the owed drop). The thresholds and daily
 	// cap tune one rule; their defaults are the owner's numbers.
-	{Env: "SRO_SEAL_PITY", NomadVar: "seal_pity", Default: "off", Origin: OriginCustom},
-	{Env: "SRO_SEAL_PITY_THRESHOLDS", NomadVar: "seal_pity_thresholds", Default: "9:moon:1.5,9:sun:1.5", Origin: OriginCustom},
-	{Env: "SRO_SEAL_PITY_DAILY_CAP", NomadVar: "seal_pity_daily_cap", Default: "1", Origin: OriginCustom},
+	{Env: "SRO_SEAL_PITY", NomadVar: "seal_pity", Default: "off", Catalogue: true, Origin: OriginCustom},
+	{Env: "SRO_SEAL_PITY_THRESHOLDS", NomadVar: "seal_pity_thresholds", Default: "9:moon:1.5,9:sun:1.5", Catalogue: true, Origin: OriginCustom},
+	{Env: "SRO_SEAL_PITY_DAILY_CAP", NomadVar: "seal_pity_daily_cap", Default: "1", Catalogue: true, Origin: OriginCustom},
 	// Owner, 2026-12-01: the degree-8 Sun class widens to the degree-9
 	// class's effective width, so no degree's field Sun is the harder one
 	// (progression/suncurve.go); the shipped shard names it explicitly
