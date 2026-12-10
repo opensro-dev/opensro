@@ -147,7 +147,7 @@ row runs. During the match it is listed as running beside tomorrow's.
 ================
 */
 func TestPublicScheduleListsTheDailyFlagWar(t *testing.T) {
-	settings := action.FlagWarSettings{StartMinuteOfDay: 20 * 60, MinPlayers: 2}
+	settings := action.FlagWarSettings{StartMinutes: []int{20 * 60}, MinPlayers: 2}
 	start := scheduleTestDay.Add(20 * time.Hour)
 	src := scheduleSources{flagWar: settings}
 
@@ -294,5 +294,36 @@ func TestPublicScheduleEventBotRows(t *testing.T) {
 		publicstats.ScheduleKindEventBot)
 	if len(disabled) != 0 {
 		t.Fatalf("disabled host listed %+v", disabled)
+	}
+}
+
+/*
+================
+TestPublicScheduleListsEachDailyFlagWarWindow
+
+Two daily starts list a sign-up and a match for each, every day of the
+week; the morning match runs beside the evening's sign-up row.
+================
+*/
+func TestPublicScheduleListsEachDailyFlagWarWindow(t *testing.T) {
+	src := scheduleSources{flagWar: action.FlagWarSettings{StartMinutes: []int{8 * 60, 20 * 60}, MinPlayers: 2}}
+	morning := scheduleTestDay.Add(8 * time.Hour)
+
+	events := publicSchedule(src, morning.Add(5*time.Minute))
+	matches := eventsOfKind(events, publicstats.ScheduleKindFlagWar)
+	if signups := eventsOfKind(events, publicstats.ScheduleKindFlagWarSignup); len(signups) != 2*weekRows {
+		t.Fatalf("%d sign-up rows, want two a day for the week: %+v", len(signups), signups)
+	}
+	var running, evenings int
+	for _, match := range matches {
+		if match.Running && match.Start.Equal(morning) {
+			running++
+		}
+		if match.Start.Hour() == 20 {
+			evenings++
+		}
+	}
+	if running != 1 || evenings != weekRows {
+		t.Fatalf("matches %+v: want the morning one running and an evening one every day", matches)
 	}
 }

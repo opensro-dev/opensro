@@ -145,14 +145,29 @@ func publicSchedule(src scheduleSources, now time.Time) []publicstats.ScheduledE
 ================
 flagWarEvents
 
-The sign-up window and the match. A match still running is listed until
-it ends; the next sign-up is listed beside it. A start that the
-scheduler cancelled (too few registrants) is not a running match, so it
-drops off at its start instant rather than showing as running for a
-whole match length (#3706).
+Each daily start's rows (flagWarStartEvents), in start order.
 ================
 */
 func flagWarEvents(settings action.FlagWarSettings, cancelled func(time.Time) bool, now time.Time) []publicstats.ScheduledEvent {
+	var events []publicstats.ScheduledEvent
+	for _, start := range settings.EachStart() {
+		events = append(events, flagWarStartEvents(start, cancelled, now)...)
+	}
+	return events
+}
+
+/*
+================
+flagWarStartEvents
+
+One daily start's sign-up window and match. A match still running is
+listed until it ends; the next sign-up is listed beside it. A start that
+the scheduler cancelled (too few registrants) is not a running match, so
+it drops off at its start instant rather than showing as running for a
+whole match length (#3706).
+================
+*/
+func flagWarStartEvents(settings action.FlagWarSettings, cancelled func(time.Time) bool, now time.Time) []publicstats.ScheduledEvent {
 	var events []publicstats.ScheduledEvent
 	length := action.FlagWarMatchLength()
 	signupAt, startsAt := settings.NextMatch(now)

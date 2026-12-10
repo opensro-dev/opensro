@@ -14,6 +14,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	log "github.com/sirupsen/logrus"
 
@@ -211,8 +212,8 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 		return err
 	}
 	game.items.FlagWar = flagWar
-	log.Infof("flag war: daily start %02d:%02d UTC, minimum %d players (%s, %s)",
-		flagWar.StartMinuteOfDay/60, flagWar.StartMinuteOfDay%60, flagWar.MinPlayers,
+	log.Infof("flag war: daily starts %s UTC, minimum %d players (%s, %s)",
+		strings.Join(flagWar.StartTimes(), ", "), flagWar.MinPlayers,
 		action.EnvFlagWarStartUTC, action.EnvFlagWarMinPlayers)
 	// Styria Clash (port-only, not native, #3648): the daily start and
 	// the smallest side, read whenever the engine is configured.
