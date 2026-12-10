@@ -576,21 +576,24 @@ func (v *WaterValidator) outdoorOwnerWalk(from simulation.Spawn, fromOwner simul
 		// never board the stair ramp under it: every town-ward chord
 		// clipped at the first blocked terrain tile (#3006).
 		//
-		// The seat is refused on a sealed lane sunk below the mover's
-		// own height: seating converts a free terrain walker into a
-		// trapped object-owned one - the sealed sunken tree skirt at
-		// 0x61A8 (asset 574, cells 1.25 below the flat terrain) wedged
-		// a retained terrain stand this way (#4148). A sealed lane at
-		// grade (a building floor) keeps its seat. The walker stays on
-		// the terrain it stands on, and the chord contact lets it walk
-		// back out (sealedExit in objectnav_collision.go).
+		// The seat is refused on a sealed lane: seating converts a free
+		// terrain walker into a trapped object-owned one, because a
+		// sealed lane has no edge an object-owned walker may leave by.
+		// The sealed sunken tree skirt at 0x61A8 (asset 574, cells 1.25
+		// below the flat terrain) wedged a retained terrain stand this
+		// way (#4148), and so did the beach ruin at 0x655B (asset 1713,
+		// a floor 0.28 under the sloping terrain a walker descended onto
+		// from inside its footprint, BR-261208-2142-C066, #6125). The
+		// walker stays on the terrain it stands on: a sunken lane lets it
+		// walk back out (sealedExit in objectnav_collision.go), and a
+		// lane at grade walls it like any closed object.
 		if t == 0 && retained && !seatTried {
 			// Tried once only: a seated stand whose cell trace yields no
 			// span (the cell test and the trace disagree on a boundary
 			// point) must fall through to the terrain walk below, not
 			// re-seat until the leg budget runs out.
 			seatTried = true
-			if seated := v.residentObjectStand(a.X, a.Z, from.Y); seated != nil && !sunkenSealedStand(v, seated, a.X, a.Z, from.Y) {
+			if seated := v.residentObjectStand(a.X, a.Z, from.Y); seated != nil && !v.objectDeckStandSealed(seated) {
 				stand = seated
 				continue
 			}
@@ -783,25 +786,6 @@ func (v *WaterValidator) residentObjectStand(gx, gz float64, y float64) *objectD
 		}
 	}
 	return best
-}
-
-/*
-================
-sunkenSealedStand
-
-Whether seating on this stand would trap the mover: the stand's lane is
-sealed (no reachable terrain exit) and its plane lies more than
-sealedDeckBelowGradeUnits below the mover's own height, so the mover
-stands on real ground above a sunken nav artifact (the 0x61A8 tree
-skirt), not on a floor the seat would board them onto (#4148).
-================
-*/
-func sunkenSealedStand(v *WaterValidator, stand *objectDeckStand, gx, gz, y float64) bool {
-	planeY, ok := stand.heightAt(gx, gz)
-	if !ok || y-planeY <= sealedDeckBelowGradeUnits {
-		return false
-	}
-	return v.objectDeckStandSealed(stand)
 }
 
 // sightEntryEdgeFlag is the outline-edge flag bit the native move test
