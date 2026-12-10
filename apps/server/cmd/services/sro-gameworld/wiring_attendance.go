@@ -11,7 +11,9 @@ its account's month (0x3FD2), the action runtime answers the request
 ledger at shutdown. The month is the account's (owner's decision,
 2026-12-05): a character is resolved to its AccountID here, so every
 character of one account reads and writes one row. Off, nothing opens, no tick hook is installed,
-0x7FD2 is ignored and no frame is sent.
+0x7FD2 is ignored and no frame is sent. SRO_ATTENDANCE_AUTO (wave 1
+slice 9, port-only, custom, off by default) also checks the account in
+at world entry (attendanceWorldBound).
 
 ===========================================================================
 */
@@ -32,6 +34,10 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/platform/attendance"
 )
+
+// attendanceAutoLabel names the world-entry check-in to the publication
+// gate's hold report.
+const attendanceAutoLabel = "attendanceAuto"
 
 /*
 ================
@@ -69,9 +75,38 @@ func installAttendance(application *gameWorldApplication, gameplay *gameplayPlan
 		Now: service.Now,
 	})
 	gameplay.items.AttendanceRequest = attendanceRequest(service, gameplay.items.GrantAttendanceReward, gameplay.items.EarnAttendanceHonor)
+	gameplay.attendanceAuto = action.AttendanceAutoFromEnv()
+	if gameplay.attendanceAuto {
+		log.Infof("attendance: check-in at world entry on (%s, port-only, custom)", action.EnvAttendanceAuto)
+	}
 	log.Infof("attendance: monthly calendar on (%s, port-only, not native); ledger in %s",
 		action.EnvAttendance, filepath.Join(dir, attendance.FileName))
 	return nil
+}
+
+/*
+================
+attendanceWorldBound
+
+Port-only, custom (wave 1 slice 9): with SRO_ATTENDANCE_AUTO a world
+entry checks the account in, exactly as the window's Check Attendance
+does (the same request, under the same publication gate), and sends the
+month. The ledger checks an account in once per attendance day (04:00
+UTC), so a later entry, a second character or a travel load adds
+nothing and earns no second honor; the window's button stays. send is
+the entering session's Send.
+================
+*/
+func (game *gameplayPlane) attendanceWorldBound(send func(opcode uint16, payload []byte) error, divisionID string, character *enterworld.Character) {
+	if !game.attendanceAuto || game.items.AttendanceRequest == nil {
+		return
+	}
+	unlock := game.items.LockPublication(divisionID, attendanceAutoLabel)
+	frames := game.items.AttendanceRequest(divisionID, character, nil)
+	unlock()
+	for _, frame := range frames {
+		_ = send(frame.Opcode, frame.Payload)
+	}
 }
 
 /*

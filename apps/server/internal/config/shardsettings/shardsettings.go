@@ -592,6 +592,10 @@ var Settings = []Setting{
 	// continuity and accumulation tiers. Port-only; off is native:
 	// nothing opens and no snapshot is sent.
 	{Env: "SRO_ATTENDANCE", NomadVar: "attendance", Default: "off"},
+	// Wave 1 slice 9: the first world entry of the attendance day checks
+	// the account in; needs SRO_ATTENDANCE. The wave's settings change
+	// turns it on.
+	{Env: "SRO_ATTENDANCE_AUTO", NomadVar: "attendance_auto", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-10-26 (#1604 P13, #1691): the staff seal census counts
 	// seal items on the shard by degree and tier, name-free, staff-only.
 	// Off is native: the route does not exist.

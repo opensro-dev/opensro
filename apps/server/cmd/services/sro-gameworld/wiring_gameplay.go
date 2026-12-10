@@ -124,6 +124,9 @@ type gameplayPlane struct {
 	// wiring_attendance.go).
 	attendance     *attendance.Service
 	attendanceFeed *attendancefeed.Service
+	// attendanceAuto checks an account in at world entry (SRO_ATTENDANCE_
+	// AUTO; set only beside an open ledger).
+	attendanceAuto bool
 	movement       *movement.Runtime
 	water          *movement.WaterValidator
 	// planes owns every AI route, monster and pet alike: the outdoor
