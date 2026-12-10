@@ -434,6 +434,11 @@ export interface ExperimentalOptions {
 	// sent. The server sides it with SRO_ATTENDANCE; with that off no
 	// 0x3FD2 arrives and the window only waits.
 	readonly attendanceCalendar: boolean;
+	// Port-only, custom (wave 1 slice 9): while a tier of the month is
+	// earned and not received, a notice under the Features button names
+	// it with a Receive button. Off by default; off, no notice shows. It
+	// stands on attendanceCalendar.
+	readonly attendanceNotice: boolean;
 	// Port-only, not native (#3925): the login and server-list screens
 	// show the running maintenance from the public schedule feed (#3520)
 	// as one notice line. Off by default; off, the title never reads the
@@ -583,6 +588,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		mainMenu: record.mainMenu !== false,
 		jobHonor: record.jobHonor !== false,
 		attendanceCalendar: record.attendanceCalendar !== false,
+		attendanceNotice: enabled( "attendanceNotice" ),
 		maintenanceNotice: enabled( "maintenanceNotice" ),
 		v1696Interface: enabled( "v1696Interface" ),
 		guildGpHistory: enabled( "guildGpHistory" ),

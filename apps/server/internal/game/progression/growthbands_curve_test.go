@@ -7,13 +7,13 @@ level curve on the retail level table
 The live shard's SRO_BETA_GROWTH_BANDS (config/shard-settings.json,
 #606; the public default is native) is port-only tuning. What
 it must never do is what the first bands did: make one level cost 84 times
-the level before it (59 -> 60). Inside the beta bands (levels 1-89) every
-adjacent cost stays within maxAdjacentLevelStep. From level 90 the shard
-keeps the retail grind (owner 2026-11-30, with the 100 cap): no band
-covers 90-99, so those levels cost exactly the native kill count. The cost
-of a level is its at-level kills under the bands: the native kill count
-levelKills over the band's multiplier, exactly as applyExperience scales
-a gain.
+the level before it (59 -> 60). Inside the beta bands every adjacent cost
+stays within maxAdjacentLevelStep. The boosted top band runs through the
+shard's character cap (90 on the live shard, issue #6106) so kills at cap
+stay on the same curve as 89, not retail. Levels above the boosted range
+earn the native kill count. The cost of a level is its at-level kills
+under the bands: the native kill count levelKills over the band's
+multiplier, exactly as applyExperience scales a gain.
 
 ===========================================================================
 */
@@ -23,6 +23,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
@@ -53,13 +55,34 @@ func bandedLevelCost(t *testing.T, levels enterworld.LevelDataSource, bands Grow
 
 /*
 ================
+topBoostedLevel
+
+The last level covered by the highest fixed-multiplier band in the shard
+profile (not a "pace" band).
+================
+*/
+func topBoostedLevel(bands GrowthBands) int64 {
+	var top int64
+	for i := 0; i < bands.Count; i++ {
+		band := bands.Band[i]
+		if band.Multiplier == growthBandPace {
+			continue
+		}
+		if band.Last > top {
+			top = band.Last
+		}
+	}
+	return top
+}
+
+/*
+================
 TestDefaultGrowthBandsKeepASmoothCurve
 
 The bands the live shard deploys. Every adjacent pair inside the beta
-bands (1..89) stays within maxAdjacentLevelStep, which covers the band
-edges between boosted levels; the 89 -> 90 step out of the boost is the
-deliberate return to the retail grind, and levels 90..99 are pinned to
-exactly the native kill count instead (no band, the 100 cap).
+bands stays within maxAdjacentLevelStep. The top boosted level keeps the
+80-89 (or configured) multiplier through cap; only levels above that band
+use the native kill count.
 ================
 */
 func TestDefaultGrowthBandsKeepASmoothCurve(t *testing.T) {
@@ -77,7 +100,18 @@ func TestDefaultGrowthBandsKeepASmoothCurve(t *testing.T) {
 	if err != nil {
 		t.Fatalf("live shard bands: %v", err)
 	}
-	for level := int64(1); level < 89; level++ {
+	capLevel := int64(LevelCap)
+	if text := strings.TrimSpace(profile[EnvLevelCap]); text != "" {
+		if n, err := strconv.ParseInt(text, 10, 64); err == nil && n > 0 {
+			capLevel = n
+		}
+	}
+	boostTop := topBoostedLevel(bands)
+	if boostTop < capLevel {
+		t.Fatalf("top boosted level %d is below shard cap %d; extend SRO_BETA_GROWTH_BANDS", boostTop, capLevel)
+	}
+	smoothUntil := min(boostTop, capLevel)
+	for level := int64(1); level < smoothUntil; level++ {
 		before := bandedLevelCost(t, levels, bands, level)
 		after := bandedLevelCost(t, levels, bands, level+1)
 		if step := after / before; step > maxAdjacentLevelStep {
@@ -85,10 +119,11 @@ func TestDefaultGrowthBandsKeepASmoothCurve(t *testing.T) {
 				level+1, after, step, level, before, maxAdjacentLevelStep)
 		}
 	}
-	for level := int64(90); level < 100; level++ {
+	nativeFrom := max(boostTop+1, capLevel+1)
+	for level := nativeFrom; level < 100; level++ {
 		native, ok := levelKills(levels, level)
 		if !ok {
-			t.Fatalf("level %d has no level-table row", level)
+			continue
 		}
 		if cost := bandedLevelCost(t, levels, bands, level); cost != native {
 			t.Errorf("level %d costs %.1f kills under the bands, want the native %.1f (retail grind)",

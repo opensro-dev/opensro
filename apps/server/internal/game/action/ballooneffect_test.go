@@ -214,3 +214,52 @@ func TestBalloonWithoutItsSkillRowIsWornBare(t *testing.T) {
 		t.Fatalf("a skill-less balloon buffed: %+v", rows)
 	}
 }
+
+/*
+================
+TestBalloonBuffOffWearsBare
+
+Wave 1 slice 12: with SRO_BALLOON_BUFF_OFF on a worn balloon casts no
+buff, and one a wearer still holds from before leaves at the watch's
+next check.
+================
+*/
+func TestBalloonBuffOffWearsBare(t *testing.T) {
+	c := balloonCharacter()
+	rt, clock := newBalloonTestRuntime(c, balloonSkills())
+	if result := rt.HandleItemMove(testDivision, c, []byte{0x24, 20, 5}); result.Frames[0].Payload[0] != 1 {
+		t.Fatalf("equip: %+v", result)
+	}
+	if rows := rt.effects.Snapshot(testDivision, c.Name); len(rows) != 1 {
+		t.Fatalf("switch off, worn balloon's buff: %+v", rows)
+	}
+	rt.BalloonBuffOff = true
+	clock.Advance(balloonVerifyMs * time.Millisecond)
+	rt.advanceBalloons(clock.NowMs())
+	if rows := rt.effects.Snapshot(testDivision, c.Name); len(rows) != 0 {
+		t.Fatalf("switch on, the standing buff stayed: %+v", rows)
+	}
+	fresh := balloonCharacter()
+	rt, _ = newBalloonTestRuntime(fresh, balloonSkills())
+	rt.BalloonBuffOff = true
+	if result := rt.HandleItemMove(testDivision, fresh, []byte{0x24, 20, 5}); result.Frames[0].Payload[0] != 1 {
+		t.Fatalf("equip with the switch on: %+v", result)
+	}
+	if rows := rt.effects.Snapshot(testDivision, fresh.Name); len(rows) != 0 {
+		t.Fatalf("switch on, a fresh wear buffed: %+v", rows)
+	}
+}
+
+/*
+================
+TestBalloonBuffOffFromEnv
+================
+*/
+func TestBalloonBuffOffFromEnv(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "off": false, "on": true, " TRUE ": true, "1": true} {
+		t.Setenv(EnvBalloonBuffOff, value)
+		if got := BalloonBuffOffFromEnv(); got != want {
+			t.Fatalf("%q: %t, want %t", value, got, want)
+		}
+	}
+}
