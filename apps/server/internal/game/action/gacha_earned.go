@@ -8,8 +8,10 @@ SRO_GACHA_EARN_SOURCES on, a Styria Clash win and a Capture the Flag
 capture each pay one Gacha Card, and a unique kill rolls one at 5% as
 a third lucky drop beside the Devil's Spirit and Sabakun's jewel
 (nasrun_drops.go, so it follows SRO_NASRUN_UNIQUE_DROPS' roster and
-band), and attendance's accumulated-days cards arrive bound to the
-claiming character. Every card is bound to the character who earned it
+band), attendance's accumulated-days cards arrive bound to the
+claiming character, and Santa So-Ok's Jewel Box gift pool (the
+so_ok_2006 and full Christmas modes, sook_christmas.go) gains a card at
+weight 10 beside its nine rows (owner, 2026-12-10). Every card is bound to the character who earned it
 (domain.InventoryRow.CharacterBound), so neither a gold farm nor an
 alt account can feed draws to a main; the prize such a card draws is
 bound too (gacha.go, gacha_exchange.go). The cards ride the operator
@@ -29,6 +31,7 @@ import (
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/nasrun"
+	"opensro.online/server/internal/game/progression"
 )
 
 // EnvGachaEarnSources names the switch: "on" pays the earned cards.
@@ -43,6 +46,10 @@ const luckyGachaCardBps = 500
 
 // luckyGachaCardNotice is the win notice, in the lucky drops' voice.
 const luckyGachaCardNotice = "Lucky drop: a Gacha Card is in your bag."
+
+// soOkGachaCardWeight is the card's weight in So-Ok's 2006 gift pool,
+// whose nine rows weigh 103 (owner, 2026-12-10: about 9 %).
+const soOkGachaCardWeight = 10
 
 /*
 ================
@@ -125,4 +132,21 @@ func (rt *Runtime) bindEarnedGachaCards(items []inventory.ItemAmount) []inventor
 		bound[i].CharacterBound = bound[i].CharacterBound || bound[i].Codename == gacha.CardCodename
 	}
 	return bound
+}
+
+/*
+================
+sookChristmasGifts
+
+So-Ok's gift pool, with the bound card while the switch is on.
+================
+*/
+func (rt *Runtime) sookChristmasGifts() []progression.HalloweenGift {
+	gifts := rt.SoOkChristmas.Gifts()
+	if !rt.GachaEarnSources {
+		return gifts
+	}
+	card := progression.HalloweenGift{Codename: gacha.CardCodename, Count: earnedGachaCardCount,
+		Weight: soOkGachaCardWeight, CharacterBound: true}
+	return append(slices.Clone(gifts), card)
 }

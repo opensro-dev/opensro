@@ -203,7 +203,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Wave 1 \"Earn, Don't Buy\": the stones left the Item Mall, so the hard kills supply a tradable market."},
 		{Flag: action.EnvGachaEarnSources, On: action.GachaEarnSourcesFromEnv(),
 			Native: "Gacha Cards come only from the Item Mall.",
-			Now:    "A Styria Clash win and a Capture the Flag capture each pay one Gacha Card, and a unique kill rolls one at 5% beside its lucky drops; those and attendance's cards are bound to the character who earned it; a prize drawn with a bound card is bound too.",
+			Now:    "A Styria Clash win and a Capture the Flag capture each pay one Gacha Card, a unique kill rolls one at 5% beside its lucky drops, and a Jewel Box exchanged at Santa So-Ok can hold one; those and attendance's cards are bound to the character who earned it; a prize drawn with a bound card is bound too.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": the draw is earned by play, and binding keeps alt accounts and gold farms from feeding it."},
 		{Flag: action.EnvMagicPopSealChances, On: action.MagicPopSealChancesActive(),
 			Native: "A Magic Pop seal prize wins at its table chance: at degree 9, 30 in 10000 for Star, 20 for Moon and 10 for Sun.",

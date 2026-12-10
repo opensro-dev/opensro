@@ -210,3 +210,27 @@ func TestAttendanceCardsArriveBound(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestSoOkPoolGainsABoundCard
+
+With the switch on, So-Ok's 2006 pool ends with the card at weight 10
+and the card it rolls is granted bound; off, the pool is the event's.
+================
+*/
+func TestSoOkPoolGainsABoundCard(t *testing.T) {
+	c := testCharacter()
+	rt, _ := newTestRuntime(c, withEarnedCard(testItems()))
+	base := len(rt.sookChristmasGifts())
+	rt.GachaEarnSources = true
+	gifts := rt.sookChristmasGifts()
+	card := gifts[len(gifts)-1]
+	if len(gifts) != base+1 || card.Codename != gacha.CardCodename || card.Weight != soOkGachaCardWeight {
+		t.Fatalf("pool %d -> %d, last %+v", base, len(gifts), card)
+	}
+	item, err := rt.exchangeGiftItem(card, false)
+	if err != nil || !item.CharacterBound {
+		t.Fatalf("rolled card %+v (%v), want bound", item, err)
+	}
+}

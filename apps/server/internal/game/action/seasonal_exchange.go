@@ -228,7 +228,7 @@ func (rt *Runtime) exchangeGiftItem(gift progression.HalloweenGift, female bool)
 	if female && gift.FemaleCodename != "" {
 		codename = gift.FemaleCodename
 	}
-	item, err := rt.defaultGrantItem(inventory.ItemAmount{Codename: codename, Count: gift.Count})
+	item, err := rt.defaultGrantItem(inventory.ItemAmount{Codename: codename, Count: gift.Count, CharacterBound: gift.CharacterBound})
 	if err != nil {
 		return inventory.Item{}, err
 	}

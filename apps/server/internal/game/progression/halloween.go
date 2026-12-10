@@ -95,6 +95,9 @@ type HalloweenGift struct {
 	// MagicOptions are fixed options the gift is granted with (the winter
 	// event's Gold Dragon Flag); none for the other gifts.
 	MagicOptions []GiftMagicOption
+	// CharacterBound grants the gift bound to its character (port-only,
+	// custom: So-Ok's earned Gacha Card, action/gacha_earned.go).
+	CharacterBound bool
 }
 
 /*

@@ -65,7 +65,7 @@ func (rt *Runtime) sookChristmasExchange() *seasonalExchange {
 	return &seasonalExchange{
 		name: "sook-christmas", host: progression.SoOkChristmasHostCodename, token: progression.SoOkChristmasBoxCodename,
 		perGift: progression.SoOkChristmasBoxesPerGift, active: rt.SoOkChristmas.ActiveAt,
-		gifts: rt.SoOkChristmas.Gifts, service: SoOkChristmasExchangeService,
+		gifts: rt.sookChristmasGifts, service: SoOkChristmasExchangeService,
 		talk: exchangeTalk{
 			prompt: sookChristmasTalkPrompt, option: sookChristmasTalkOption, granted: sookChristmasTalkGranted,
 			bagFull: sookChristmasTalkBagFull, noToken: sookChristmasTalkNoBox,
