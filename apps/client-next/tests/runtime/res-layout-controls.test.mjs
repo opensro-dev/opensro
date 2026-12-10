@@ -121,7 +121,8 @@ drawn
 One draw of a fresh window after the caller arms it.
 ================
 */
-function drawn( armWindow, checkTexture = undefined ) {
+/** @param {string} [checkTexture] */
+function drawn( armWindow, checkTexture ) {
 	const window = createResLayoutWindow( layout( checkTexture ), { text: ( key, fallback ) => key + "=" + fallback } );
 	armWindow( window );
 	const { frame, texts } = recordingFrame();

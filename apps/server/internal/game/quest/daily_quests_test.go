@@ -21,6 +21,7 @@ import (
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 // The mock row's values (daily-quests.json).
@@ -198,6 +199,9 @@ disabled, as its worked example.
 */
 func dailyQuestRuntime(t *testing.T) *Runtime {
 	t.Helper()
+	// The tutorial rows in the shared catalog resolve their rewards from
+	// the shipped item table, absent on a runner without game data.
+	clientdata.RequireGameData(t)
 	defs, err := LoadDefinitions(writeDailyCatalog(t), fakeItems{})
 	if err != nil {
 		t.Fatalf("LoadDefinitions: %v", err)
