@@ -195,6 +195,34 @@ func goldSinkTabGoods(hour uint64, tab string, sinks []goldSinkGood) []ExtraGood
 
 /*
 ================
+GoldSinkGood
+
+One gold sink as the website's guide shows it: the item and its price
+in thousandths of an hour of median income.
+================
+*/
+type GoldSinkGood struct {
+	Codename   string
+	MilliHours uint64
+}
+
+/*
+================
+GoldSinkGoods
+
+Every gold sink, the stones and runes first, then the instant potions.
+================
+*/
+func GoldSinkGoods() []GoldSinkGood {
+	goods := make([]GoldSinkGood, 0, len(goldSinkStones)+len(goldSinkPotions))
+	for _, good := range append(append([]goldSinkGood{}, goldSinkStones...), goldSinkPotions...) {
+		goods = append(goods, GoldSinkGood{Codename: good.codename, MilliHours: good.milliHours})
+	}
+	return goods
+}
+
+/*
+================
 GoldSinkPrice
 
 One stone, rune or potion's gold at an hour's gold, for the rules page;

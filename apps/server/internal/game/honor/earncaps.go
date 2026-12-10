@@ -62,11 +62,11 @@ const (
 )
 
 const (
-	// earnDayResetHour is the UTC hour an honor day starts: the unique
+	// EarnDayResetHour is the UTC hour an honor day starts: the unique
 	// kill token day's (nasrun tokenDayResetHour), so every daily cap
 	// restarts at one moment.
-	earnDayResetHour = 4
-	earnDayResetMs   = earnDayResetHour * msPerHour
+	EarnDayResetHour = 4
+	earnDayResetMs   = EarnDayResetHour * msPerHour
 )
 
 /*
@@ -89,14 +89,14 @@ func UnrankedSource(source string) bool {
 
 /*
 ================
-countsTowardTotal
+CountsTowardTotal
 
 Whether a source's credits fill the overall cap: every activity except
 the one-off achievements, the staff's grants and the daily quests a row
 keeps outside the cap (#6167).
 ================
 */
-func countsTowardTotal(source string) bool {
+func CountsTowardTotal(source string) bool {
 	return source != SourceGM && source != SourceDailyQuestUncapped && !strings.HasPrefix(source, SourceAchievementPrefix)
 }
 
@@ -137,7 +137,7 @@ already holds every award made before this one.
 func (e *Engine) earnableLocked(a Award, nowMs int64) (int64, error) {
 	sourceCap, hasSourceCap := e.config.CapFor(a.Source)
 	totalCap, hasTotalCap := e.config.CapFor(CapTotal)
-	hasTotalCap = hasTotalCap && countsTowardTotal(a.Source)
+	hasTotalCap = hasTotalCap && CountsTowardTotal(a.Source)
 	if a.Source == SourceGM || !hasSourceCap && !hasTotalCap {
 		return a.Points, nil
 	}
@@ -166,7 +166,7 @@ The day's credits that fill the overall cap.
 func totalEarned(earned map[string]int64) int64 {
 	var total int64
 	for source, points := range earned {
-		if countsTowardTotal(source) {
+		if CountsTowardTotal(source) {
 			total += points
 		}
 	}

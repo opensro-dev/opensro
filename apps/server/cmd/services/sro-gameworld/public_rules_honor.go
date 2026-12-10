@@ -105,6 +105,67 @@ func honorSourcesRule() publicstats.Rule {
 
 /*
 ================
+honorGuideFromEnv
+
+The row's figures for the website's guide, from the shard's settings:
+nil while Activity Honor is off or its settings do not parse.
+================
+*/
+func honorGuideFromEnv() *publicstats.HonorGuide {
+	config, err := honor.ConfigFromEnv(os.Getenv)
+	if err != nil || !config.Enabled {
+		return nil
+	}
+	return honorSourcesGuide(config)
+}
+
+/*
+================
+honorSourcesGuide
+
+Each priced activity with its awards and its own cap, in the row's
+order, and the daily total; nil when no activity is priced.
+================
+*/
+func honorSourcesGuide(config honor.Config) *publicstats.HonorGuide {
+	guide := &publicstats.HonorGuide{DayResetHourUTC: honor.EarnDayResetHour}
+	for _, line := range honorSourceLines {
+		if source, ok := honorGuideSource(config, line); ok {
+			guide.Sources = append(guide.Sources, source)
+		}
+	}
+	if len(guide.Sources) == 0 {
+		return nil
+	}
+	guide.Total, _ = config.CapFor(honor.CapTotal)
+	return guide
+}
+
+/*
+================
+honorGuideSource
+
+One activity's priced awards, worded as the row words them, and its
+cap; false when none of its keys is priced.
+================
+*/
+func honorGuideSource(config honor.Config, line honorSourceLine) (publicstats.HonorSource, bool) {
+	source := publicstats.HonorSource{Key: line.source, Label: line.label,
+		OutsideTotal: !honor.CountsTowardTotal(line.source)}
+	for _, part := range line.parts {
+		points := config.RewardFor(part.key)
+		if points <= 0 {
+			continue
+		}
+		award := publicstats.HonorAward{Key: part.key, Points: points, Text: fmt.Sprintf(part.format, points)}
+		source.Awards = append(source.Awards, award)
+	}
+	source.Cap, _ = config.CapFor(line.source)
+	return source, len(source.Awards) > 0
+}
+
+/*
+================
 honorSourcesNow
 
 The priced activities, the taking-part rule and the caps; empty when no

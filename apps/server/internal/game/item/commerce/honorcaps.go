@@ -76,6 +76,23 @@ var honorDailyCaps = []HonorDailyCap{
 
 /*
 ================
+HonorDailyCaps
+
+The earned goods' caps, for the website's guide; a copy, so a reader
+cannot change the shop's.
+================
+*/
+func HonorDailyCaps() []HonorDailyCap {
+	caps := make([]HonorDailyCap, 0, len(honorDailyCaps))
+	for _, cap := range honorDailyCaps {
+		cap.Members = append([]HonorCapMember(nil), cap.Members...)
+		caps = append(caps, cap)
+	}
+	return caps
+}
+
+/*
+================
 HonorDailyCapFor
 
 The cap codename falls under, and its member row.
