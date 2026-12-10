@@ -570,7 +570,7 @@ func run(out, release, textdata string) error {
 		"quests.json":   catalogue.QuestsFile{Header: header, Quests: quests},
 		"monsters.json": catalogue.MonstersFile{Header: header, Monsters: monsters},
 		"skills.json":   catalogue.SkillsFile{Header: header, Masteries: []catalogue.SkillMastery{}, Skills: skills},
-		"regions.json":  catalogue.RegionsFile{Header: header, Regions: []catalogue.Region{}},
+		"regions.json":  catalogue.RegionsFile{Header: header, Regions: catalogue.PortRegions(monster.PharaohTempleEnabled())},
 		"npcs.json":     catalogue.NpcsFile{Header: header, Npcs: npcs},
 		"alchemy.json": catalogue.BuildAlchemy(header, catalogue.AlchemySource{Catalog: alchemyCatalog, ItemID: itemID,
 			Skills: skillList, SkillName: func(row enterworld.SkillRow) string {

@@ -56,7 +56,7 @@ var catalogueReaders = map[string]string{
 	"SRO_MUHAN":                              "shardPopulation reads it (monster.MuhanEnabled) to load the Muhan wave file beside the kinds its shard adds",
 	"SRO_HUNTING2":                           "shardPopulation reads it (monster.Hunting2Enabled) to append the second hunting grounds population",
 	"SRO_EXPORT_WORLD":                       "shardPopulation reads it (monster.ExportWorldEnabled) to append the export-world areas' population against their admission index",
-	"SRO_PHARAOH_TEMPLE":                     "shardPopulation reads it (monster.PharaohTempleEnabled) to append the temple's population in its seven dungeons",
+	"SRO_PHARAOH_TEMPLE":                     "shardPopulation reads it (monster.PharaohTempleEnabled) to append the temple's population in its seven dungeons, and regions.json names those dungeons (catalogue.PortRegions)",
 	"SRO_QINSHI_TOMB":                        "shardPopulation reads it (monster.QinShiTombFromEnv) to append the shipped tomb population",
 	"SRO_JANGAN_CAVE_EXTRA_NESTS":            "shardPopulation reads it (monster.JanganCaveExtraNestsEnabled) to append the tomb nests' copies in the floors' gaps",
 	"SRO_ALEXANDRIA_EXTRA_NESTS":             "shardPopulation reads it (monster.AlexandriaExtraNestsEnabled) to raise the cap-110 field nests and append their copies",
