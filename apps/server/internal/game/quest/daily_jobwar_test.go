@@ -12,10 +12,13 @@ it), whether that credit came before the acceptance or after it.
 package quest
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 )
 
 // The Job War row's values (daily-quests.json).
@@ -174,5 +177,70 @@ func TestDailyQuestJobWarObjective(t *testing.T) {
 		if record := jobWarDailyRecord(t, other); objectiveMet(other, def, record) {
 			t.Fatalf("%s: met", name)
 		}
+	}
+}
+
+/*
+================
+TestDailyQuestJobWarTurnIn
+
+The manager pays 10,000,000 gold, 7,500,000 job EXP and 20 honor to a
+hunter or a thief; review focus 3: outside those jobs the turn-in is
+refused with the jobRequired text and the daily is kept; a refused job
+EXP grant refuses the turn-in whole.
+================
+*/
+func TestDailyQuestJobWarTurnIn(t *testing.T) {
+	rt := dailyQuestRuntime(t)
+	awarder := &fakeAwarder{}
+	rt.HonorAwards = awarder
+	var granted []int64
+	grantOK := true
+	rt.ApplyJobExperience = func(_ *enterworld.Character, exp int64) ([]wire.Frame, bool) {
+		if !grantOK {
+			return nil, false
+		}
+		granted = append(granted, exp)
+		return nil, true
+	}
+	ready := func(job uint8) *enterworld.Character {
+		c := jobWarCaravanner("r|1|hunter-base|1@20261203")
+		gold := int64(0)
+		c.Gold = &gold
+		c.Job.Type = job
+		if _, err := rt.StartQuest(c, dailyJobWarCode); err != nil {
+			t.Fatalf("start: %v", err)
+		}
+		return c
+	}
+	hunter := ready(domain.JobHunter)
+	if _, err := rt.CompleteNpcQuest(hunter, dailyJobWarCode); err != nil {
+		t.Fatalf("the hunter's turn-in: %v", err)
+	}
+	if *hunter.Gold != 10_000_000 || len(granted) != 1 || granted[0] != 7_500_000 {
+		t.Fatalf("paid gold %d, job EXP %v", *hunter.Gold, granted)
+	}
+	if len(awarder.awards) != 1 || awarder.awards[0].Points != 20 {
+		t.Fatalf("honor awards = %+v", awarder.awards)
+	}
+	for name, job := range map[string]uint8{"a trader": domain.JobTrader, "no job": domain.JobNone} {
+		c := ready(job)
+		granted = nil
+		_, err := rt.CompleteNpcQuest(c, dailyJobWarCode)
+		var refusal *dialogueRefusal
+		if !errors.As(err, &refusal) || refusal.symbol != "SN_TALK_"+dailyJobWarCode+"_07" {
+			t.Fatalf("%s: turn-in = %v, want the jobRequired refusal", name, err)
+		}
+		if activeQuestIndex(c, dailyJobWarID) < 0 || *c.Gold != 0 || len(granted) != 0 {
+			t.Fatalf("%s: the refused turn-in paid or dropped the daily", name)
+		}
+	}
+	grantOK = false
+	refused := ready(domain.JobThief)
+	if _, err := rt.CompleteNpcQuest(refused, dailyJobWarCode); err == nil {
+		t.Fatal("a refused job EXP grant still completed the daily")
+	}
+	if activeQuestIndex(refused, dailyJobWarID) < 0 || *refused.Gold != 0 {
+		t.Fatal("a refused job EXP grant paid gold or dropped the daily")
 	}
 }

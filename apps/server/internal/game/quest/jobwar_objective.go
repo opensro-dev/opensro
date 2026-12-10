@@ -24,6 +24,7 @@ package quest
 import (
 	"fmt"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/jobwar"
@@ -79,4 +80,50 @@ func (rt *Runtime) JobWarUpdater() func(*enterworld.Character) ([]wire.Frame, bo
 		}
 		return frames, len(frames) > 0
 	}
+}
+
+/*
+================
+holdsRewardJob
+
+Whether c can take def's job EXP: a quest paying none always can; one
+paying some needs a hunter or a thief job (the Job War's two sides), so
+the experience never lands in a trader's job or nowhere.
+================
+*/
+func holdsRewardJob(c *enterworld.Character, def *Definition) bool {
+	if def.RewardJobExp <= 0 {
+		return true
+	}
+	return c.Job.Type == domain.JobHunter || c.Job.Type == domain.JobThief
+}
+
+/*
+================
+Runtime.payJobExperience
+
+Pays def's job EXP inside the reward transaction. A refused grant puts
+the job record back and refuses the turn-in, so the daily is kept for a
+later one; /COMPQ (force) completes without it instead, as it does at
+the level cap, and skips it outside a hunter or thief job.
+================
+*/
+func (rt *Runtime) payJobExperience(c *enterworld.Character, def *Definition, force bool) ([]wire.Frame, error) {
+	if def.RewardJobExp <= 0 || force && !holdsRewardJob(c, def) {
+		return nil, nil
+	}
+	job := c.Job
+	var frames []wire.Frame
+	applied := false
+	if rt.ApplyJobExperience != nil {
+		frames, applied = rt.ApplyJobExperience(c, def.RewardJobExp)
+	}
+	if applied {
+		return frames, nil
+	}
+	c.Job = job
+	if force {
+		return nil, nil
+	}
+	return nil, fmt.Errorf("quest reward: %s (id %d) job EXP could not be applied", def.Codename, def.RefID)
 }

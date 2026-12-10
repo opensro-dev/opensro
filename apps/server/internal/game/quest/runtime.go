@@ -67,6 +67,11 @@ type Runtime struct {
 	// definition's direct skill-point reward inside the same
 	// transaction (the Forgotten World RS quests).
 	ApplySkillPoints func(character *enterworld.Character, skillPoints int64) ([]wire.Frame, bool)
+	// ApplyJobExperience is the progression updater that pays a
+	// definition's job EXP (RewardJobExp) into the character's current job
+	// inside the same transaction; it opens no door. Nil refuses such a
+	// turn-in rather than drop the reward. Port-only, custom.
+	ApplyJobExperience func(character *enterworld.Character, jobExp int64) ([]wire.Frame, bool)
 	// HonorAwards pays a quest's Activity Honor (honor_reward.go); nil is
 	// Activity Honor off. Port-only, custom (#6167).
 	HonorAwards HonorAwarder
@@ -668,6 +673,9 @@ completion row whatever the room.
 ================
 */
 func (rt *Runtime) completionOption(character *enterworld.Character, done NpcOption, def *Definition, record enterworld.ActiveQuestRecord) NpcOption {
+	if !holdsRewardJob(character, def) {
+		return NpcOption{Codename: done.Codename, TitleSymbol: done.TitleSymbol, PromptSymbol: def.JobRequiredSymbol, Informational: true}
+	}
 	full := rewardFullDefinition(def)
 	if full.InventoryFullSymbol == "" || rt.rewardFitsAfterHandIn(character, def, record) {
 		return done
@@ -1117,6 +1125,7 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 	var hwanFrames []wire.Frame
 	var experienceFrames []wire.Frame
 	var skillPointFrames []wire.Frame
+	var jobExpFrames []wire.Frame
 	var inventoryFrames []wire.Frame
 	var objectiveFrames []wire.Frame
 	var advanced *enterworld.ActiveQuestRecord
@@ -1170,6 +1179,13 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 			}
 			return false
 		}
+		if !force && !holdsRewardJob(character, def) {
+			refusal = &dialogueRefusal{
+				fmt.Errorf("quest reward: %s pays job EXP and the character holds no hunter or thief job", def.Codename),
+				def.JobRequiredSymbol,
+			}
+			return false
+		}
 		if (len(root.Stages) == 0 || int(def.stageIndex)+1 == len(root.Stages)) && !questCompleted(character, refID) && len(character.CompletedQuestIds) >= maxQuestWireRecords {
 			refusal = fmt.Errorf("quest reward: completed quest wire capacity reached")
 			return false
@@ -1220,6 +1236,14 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 			if !applied {
 				skillPointFrames = nil
 			}
+		}
+		// The last step that may refuse: nothing after it can, so its
+		// own refusal only has the job record to put back.
+		var jobExpRefused error
+		jobExpFrames, jobExpRefused = rt.payJobExperience(character, def, force)
+		if jobExpRefused != nil {
+			refusal = jobExpRefused
+			return false
 		}
 		if inventoryRows != nil {
 			character.MissionInventory = inventoryRows
@@ -1319,6 +1343,7 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 	frames = append(frames, objectiveFrames...)
 	frames = append(frames, experienceFrames...)
 	frames = append(frames, skillPointFrames...)
+	frames = append(frames, jobExpFrames...)
 	frames = append(frames, hwanFrames...)
 	// The server's POTION_3 end talk sends its notice before it completes
 	// and pays the quest.
