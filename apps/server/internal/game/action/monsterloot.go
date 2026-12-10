@@ -136,76 +136,6 @@ func MonsterGoldHeapRange(level, rarity uint8) (uint64, uint64, bool) {
 	return uint64(minimum) * multiplier, uint64(maximum) * multiplier, true
 }
 
-// admitMonsterDrop is the publish-side monster gate. Retail runs it only
-// after the complete prepared-drop list has been generated; keeping it out of
-// the gold builder is what preserves RNG order and permits more than one row.
-/*
-================
-admitMonsterDrop
-
-The reference server's drop admission roll (vtable +0x634): 100, or past six
-levels above the monster ftol((1 - gap * 0.04f) * 100), times the killer's
-fatigue factor (+0x2280; 1.0 outside the anti-addiction service the port
-does not run), four times for a grade-7 monster (+0x1CF4), capped at 100.
-A negative threshold admits nothing: rand() % 101 is never below zero.
-================
-*/
-func (rt *Runtime) admitMonsterDrop(playerLevel uint8, monster monster.Instance) bool {
-	if rt.DropRoll == nil {
-		return false
-	}
-	// Port-only, not native (owner 2026-10-20): with SRO_UNIQUE_GAP_EXEMPT
-	// a unique's drops ignore the gap threshold, so a capped hunter still
-	// loots Tiger Girl. Off, this branch never runs: byte-native admission.
-	if rt.UniqueRules.GapExempt && RollsUniqueDrops(monster.Rarity()) {
-		return true
-	}
-	threshold := int32(100)
-	gap := int32(playerLevel) - int32(monster.Ref.Level)
-	if gap > 6 {
-		threshold = int32((1 - float64(gap)*float64(float32(0.04))) * 100)
-	}
-	if monster.Rarity()&15 == dropGradeSeven {
-		threshold *= 4
-	}
-	if threshold > 100 {
-		threshold = 100
-	}
-	roll, err := rt.DropRoll()
-	return err == nil && int32(roll%101) <= threshold
-}
-
-/*
-================
-admissionChance
-
-The chance admitMonsterDrop admits one drop for this killer and
-monster: (threshold + 1) / 101 over the same constants, with the same
-port-only unique gap exemption. Pure: it draws nothing. The seal pity
-increment (sealpity.go) accrues by it.
-================
-*/
-func (rt *Runtime) admissionChance(playerLevel uint8, monster monster.Instance) float64 {
-	if rt.UniqueRules.GapExempt && RollsUniqueDrops(monster.Rarity()) {
-		return 1
-	}
-	threshold := int32(100)
-	gap := int32(playerLevel) - int32(monster.Ref.Level)
-	if gap > 6 {
-		threshold = int32((1 - float64(gap)*float64(float32(0.04))) * 100)
-	}
-	if monster.Rarity()&15 == dropGradeSeven {
-		threshold *= 4
-	}
-	if threshold > 100 {
-		threshold = 100
-	}
-	return min(max(float64(threshold+1)/101, 0), 1)
-}
-
-// dropGradeSeven is the grade whose timer flag (+0x1CF4) quadruples the drop admission.
-const dropGradeSeven = 7
-
 /*
 ================
 rollCombinedMillion
@@ -612,8 +542,8 @@ func (rt *Runtime) planMonsterKillLoot(
 	}
 	now := time.UnixMilli(nowMs)
 	// The winter event's drop hook (SRO_CHRISTMAS_EVENT): a Snow Slave
-	// leaves its snow flake, half the time, and nothing else
-	// (christmas_loot.go).
+	// leaves its snow flake (natively half the time, here always) and
+	// nothing else (christmas_loot.go).
 	if flakes, only := rt.christmasSnowflakeOnly(snapshot, monster, at, now); only {
 		return flakes, sealPityDelta{}
 	}

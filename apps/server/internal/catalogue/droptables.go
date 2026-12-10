@@ -209,6 +209,53 @@ type DropTablesFile struct {
 	EarnRows []EarnDropRow `json:"earnRows,omitempty" doc:"Port-only, custom (wave 1): stones and sealed runes that drop, tradable, from champions, giants, uniques and bosses, after admission and the drop cap; degree 9 drops here despite shopOnlyDegree9. While present, a unique kill leaves no Gacha Card on the ground (popTicket is withdrawn): its card is a bound 5% lucky drop."`
 	// SealPity is the seal pity rule (sealpity.go), in every mode.
 	SealPity *SealPityRule `json:"sealPity,omitempty" doc:"Port-only: the seal pity rule (SRO_SEAL_PITY) as the shard runs it, off included. Absent only from an export that predates it."`
+	// LevelGap is the native level-gap admission (levelgap.go).
+	LevelGap *LevelGapRule `json:"levelGap,omitempty" doc:"The native level-gap admission every planned drop of a kill passes (table rows, level-table equipment, gold, a unique's prepass; the attack-pet gear they derive with them). Absent only from an export that predates it."`
+}
+
+/*
+================
+LevelGapRule
+
+The level-gap admission: a killer up to freeLevels above the monster
+keeps every planned drop, one further above keeps each at its row's
+chance, and past the last row keeps nothing. A unique under
+unique.gapExempt skips it; the kill extras and the event drops not
+marked levelGap never pass it.
+================
+*/
+type LevelGapRule struct {
+	FreeLevels int            `json:"freeLevels" doc:"How many levels above the monster a killer keeps every planned drop."`
+	Kept       []LevelGapStep `json:"kept" doc:"From freeLevels + 1 up, the chance each planned drop is kept; past the last row none is."`
+}
+
+/*
+================
+LevelGapStep
+================
+*/
+type LevelGapStep struct {
+	Gap    int     `json:"gap" doc:"Killer level minus monster level."`
+	Chance float64 `json:"chance" doc:"Share of planned drops kept at this gap, 0..1."`
+}
+
+/*
+================
+levelGapRule
+
+The rule over action.LevelGapKeptChance, row by row until a gap keeps
+nothing.
+================
+*/
+func levelGapRule() *LevelGapRule {
+	rule := &LevelGapRule{FreeLevels: action.LevelGapFreeLevels}
+	for gap := action.LevelGapFreeLevels + 1; ; gap++ {
+		chance := action.LevelGapKeptChance(gap)
+		if chance <= 0 {
+			return rule
+		}
+		rule.Kept = append(rule.Kept, LevelGapStep{Gap: gap, Chance: chance})
+	}
 }
 
 /*
@@ -341,6 +388,7 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 	// (UniqueRulesFromEnv) whether or not beta growth runs, so they are
 	// published here, outside the beta gate, while any of them runs.
 	file.SealPity = sealPityRule()
+	file.LevelGap = levelGapRule()
 	earnRows := action.EarnDropRowsFromEnv()
 	if earnRows {
 		file.EarnRows = earnDropRows(itemID)

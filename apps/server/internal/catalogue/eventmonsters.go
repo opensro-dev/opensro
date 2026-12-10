@@ -223,7 +223,7 @@ func shapeWinterSummon(m *Monster, ref monster.MonsterRef, rule progression.Wint
 		return
 	}
 	flakes := KillExtra{ItemID: itemID(progression.ChristmasSnowflakeCodename), Chance: 1, Source: extraSourceEvent,
-		CountMin: rule.FlakesMin, CountMax: rule.FlakesMax}
+		CountMin: rule.FlakesMin, CountMax: rule.FlakesMax, LevelGap: true}
 	for i := range m.Variants {
 		variant := &m.Variants[i]
 		grade := gradeOfVariant(*variant)&^gradeNibble | gradeChampion

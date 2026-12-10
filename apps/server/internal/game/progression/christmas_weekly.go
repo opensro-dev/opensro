@@ -103,6 +103,30 @@ func (e ChristmasEvent) WeekAt(now time.Time) int {
 
 /*
 ================
+ChristmasEvent.WeekWindow
+
+Week n's span (n from 1): seven days from the window's start plus n-1
+weeks, cut at the window's end. False outside a valid window or past it.
+================
+*/
+func (e ChristmasEvent) WeekWindow(week int) (time.Time, time.Time, bool) {
+	start, end, valid := e.Window()
+	if !valid || week < 1 {
+		return time.Time{}, time.Time{}, false
+	}
+	from := start.Add(time.Duration(week-1) * christmasWeekLength)
+	if !from.Before(end) {
+		return time.Time{}, time.Time{}, false
+	}
+	to := from.Add(christmasWeekLength)
+	if to.After(end) {
+		to = end
+	}
+	return from, to, true
+}
+
+/*
+================
 ChristmasEvent.WeeklyGiftAt
 
 The gift of the week now, when the switch is on and the schedule has a
