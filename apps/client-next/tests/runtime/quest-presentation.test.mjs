@@ -17,7 +17,13 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
-const { questObjectivePresentation, decodeQuestPresentation } = await import(
+const {
+	questObjectivePresentation,
+	decodeQuestPresentation,
+	questRewardValueRows,
+	rewardNeedsPick,
+	QUEST_REWARD_HONOR_KEY
+} = await import(
 	sourceFileUrl( "src/engine/foundation/ui/quest-presentation.ts" ).href
 );
 const content = ( fields = {} ) => ({
@@ -176,6 +182,61 @@ test("a selection quest's reward block rides its record; malformed blocks refuse
 			/Invalid quest reward catalog/
 		);
 	}
+});
+
+// A daily quest's values-only block (port-only, custom, #6167):
+// no pick, the listed values and Activity Honor.
+const valuesOnly = {
+	selectionCount: 0,
+	gold: 0,
+	exp: 20000,
+	skillPoints: 100,
+	skillExp: 0,
+	ap: 0,
+	jobExp: 0,
+	honor: 20,
+	choices: []
+};
+const valuesOnlyCatalog = ( reward ) => ({
+	version: 5,
+	rows: [ [ 30001, 1, "SN_T", "SN_PAY", "SN_PC", "xxx", "xxx" ].join( "\t" ) ],
+	giveupWarnBytes: [ 1 ],
+	progressClearBytes: [ 0 ],
+	rewards: { "30001": reward },
+	textEntries: { SN_T: "Daily" }
+});
+
+test("a daily quest's values-only block decodes; a pick with no choices or a bad honor refuses", () => {
+	assert.deepEqual( decodeQuestPresentation( valuesOnlyCatalog( valuesOnly ) ).records[30001].reward, valuesOnly );
+	const { honor: _honor, ...withoutHonor } = valuesOnly;
+	assert.deepEqual(
+		decodeQuestPresentation( valuesOnlyCatalog( withoutHonor ) ).records[30001].reward,
+		withoutHonor
+	);
+	const choice = { item: "ITEM_A", refId: 1, count: 1, name: "A" };
+	for (
+		const bad of [
+			{ ...valuesOnly, choices: [ choice, { ...choice, refId: 2 } ] },
+			{ ...valuesOnly, honor: -1 },
+			{ ...valuesOnly, honor: 1.5 },
+			{ ...valuesOnly, honor: "20" }
+		]
+	) {
+		assert.throws( () => decodeQuestPresentation( valuesOnlyCatalog( bad ) ), /Invalid quest reward catalog/ );
+	}
+});
+
+test("the reward window lists Activity Honor only when the shard runs it", () => {
+	const shown = questRewardValueRows( valuesOnly, true );
+	assert.equal( shown.length, 7 );
+	assert.deepEqual( shown[6], [ QUEST_REWARD_HONOR_KEY, 20 ] );
+	assert.deepEqual( shown[1], [ "UIIT_STT_QUESTREWARD_EXP", 20000 ] );
+	assert.equal( questRewardValueRows( valuesOnly, false ).length, 6 );
+	assert.equal( questRewardValueRows( { ...valuesOnly, honor: 0 }, true ).length, 6 );
+	const { honor: _honor, ...selection } = { ...valuesOnly, selectionCount: 1 };
+	assert.equal( questRewardValueRows( selection, true ).length, 6 );
+	assert.equal( rewardNeedsPick( valuesOnly ), false );
+	assert.equal( rewardNeedsPick( selection ), true );
 });
 
 test("the published quest data carries the three selection quests' reward blocks", () => {
