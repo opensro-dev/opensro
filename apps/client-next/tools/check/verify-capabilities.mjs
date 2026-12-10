@@ -226,6 +226,7 @@ export const rules = {
 	createElement: [
 		runtime + "platform/telemetry.ts",
 		runtime + "platform/features-menu.ts",
+		runtime + "platform/attendance-notice.ts",
 		uiBridge,
 		runtime + "platform/ui/cursor.ts",
 		runtime + "platform/ui/drag-shield.ts",
@@ -327,6 +328,8 @@ export const rules = {
 		runtime + "platform/platform.ts",
 		// The Features dropdown's own clicks and keys; platform.ts's lifetime signal removes them.
 		runtime + "platform/features-menu.ts",
+		// The attendance notice's two buttons; the same lifetime signal removes them.
+		runtime + "platform/attendance-notice.ts",
 		device,
 		uiBridge,
 		runtime + "platform/ui/cursor.ts",

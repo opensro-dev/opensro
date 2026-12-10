@@ -23,12 +23,19 @@ row's own. Only the instance token this file minted is ever retired by
 it, so a same-skill buff from another source (an event balloon's cast)
 is never taken down by the balloon coming off.
 
+Wave 1 "Earn, Don't Buy" (slice 12, decision 13; port-only, custom):
+SRO_BALLOON_BUFF_OFF=on makes the mall balloons cosmetic. Silk keeps
+buying looks, never a stat: a worn balloon names no buff, so every
+settle takes down an instance it still holds. Off (the default) keeps
+the buff above.
+
 ===========================================================================
 */
 
 package action
 
 import (
+	"os"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -40,6 +47,9 @@ import (
 	"opensro.online/server/internal/game/nasrun"
 	"opensro.online/server/internal/game/world/simulation"
 )
+
+// EnvBalloonBuffOff names the switch: "on" wears the balloons bare.
+const EnvBalloonBuffOff = "SRO_BALLOON_BUFF_OFF"
 
 // balloonRefreshMarginMs is how long before the instance's own end the
 // worn balloon's buff is renewed (the skills author thirty minutes).
@@ -71,11 +81,12 @@ wornBalloonSkill
 The buff skill the avatar storage's balloon names, or false: no balloon
 in its slot, no item row behind it, or a skill the skill data lacks (a
 variant built without the balloon import), in which case the balloon is
-worn bare, as a granted skill the table lacks is for the Spirit.
+worn bare, as a granted skill the table lacks is for the Spirit. With
+the buff switched off every balloon is worn bare.
 ================
 */
 func (rt *Runtime) wornBalloonSkill(avatars *domain.AvatarInventory) (enterworld.SkillRow, bool) {
-	if avatars == nil || rt.deps.ItemReferences() == nil {
+	if rt.BalloonBuffOff || avatars == nil || rt.deps.ItemReferences() == nil {
 		return enterworld.SkillRow{}, false
 	}
 	for _, row := range avatars.Rows {
@@ -89,6 +100,19 @@ func (rt *Runtime) wornBalloonSkill(avatars *domain.AvatarInventory) (enterworld
 		return rt.skillByCodename(strings.TrimSpace(ref.AssociatedSkillCodename))
 	}
 	return enterworld.SkillRow{}, false
+}
+
+/*
+================
+BalloonBuffOffFromEnv
+================
+*/
+func BalloonBuffOffFromEnv() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvBalloonBuffOff))) {
+	case "on", "1", "true":
+		return true
+	}
+	return false
 }
 
 /*

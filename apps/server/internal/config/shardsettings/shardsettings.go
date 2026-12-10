@@ -752,6 +752,8 @@ var Settings = []Setting{
 	{Env: "SRO_MALL_POWER_ITEMS_OFF", NomadVar: "mall_power_items_off", Default: "off", Origin: OriginCustom},
 	// Wave 1 slice 3: those goods sell bound on the Honor Shop (commerce/honorgoods.go).
 	{Env: "SRO_HONOR_EARN_GOODS", NomadVar: "honor_earn_goods", Default: "off", Catalogue: true, Origin: OriginCustom},
+	// Wave 1 slice 12: the mall balloons are worn without their buff.
+	{Env: "SRO_BALLOON_BUFF_OFF", NomadVar: "balloon_buff_off", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_ALCHEMY_NO_ASSIMILATION", NomadVar: "alchemy_no_assimilation", Default: "on"},
 	// Owner, 2026-10-14: 8 per ambush (was 16), thieves and hunters alike.
 	{Env: "SRO_CARAVAN_BANDIT_CAP", NomadVar: "caravan_bandit_cap", Default: "8"},
@@ -794,8 +796,8 @@ var Settings = []Setting{
 	// controls switch it on.
 	{Env: "SRO_ABOVE_DEGREE9_DROPS_OFF", NomadVar: "above_degree9_drops_off", Default: "off", Catalogue: true},
 	// Owner, 2026-11-30: the drops rule's sibling for shops - no degree
-	// 10+ item is sold anywhere while the level cap is 90. The registry
-	// default keeps the authored stock; the release controls switch it on.
+	// 10+ item is sold anywhere while the level cap is 90. Wave 1 runs it
+	// off (2026-12-10): degree 10 gear is equippable at level 90.
 	{Env: "SRO_ABOVE_DEGREE9_GOODS_OFF", NomadVar: "above_degree9_goods_off", Default: "off", Catalogue: true},
 	// Wave 1 slice 4: the Item Mall's stones, runes and instant potions
 	// sold for gold, priced in hours of median income ("off" or the hour's
