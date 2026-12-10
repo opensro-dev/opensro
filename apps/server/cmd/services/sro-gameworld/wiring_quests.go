@@ -52,15 +52,6 @@ conversation hooks; then the programme composition below.
 func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	quests.PlanInventory = game.items.PlanQuestInventory
 	quests.RewardRoom = game.items.QuestRewardRoom
-	// Port-only, custom (the Job War daily): the job EXP a daily pays goes
-	// through the progression owner inside the reward door. Read at the
-	// turn-in, since the updater is wired after the quest doors.
-	quests.ApplyJobExperience = func(character *enterworld.Character, jobExp int64) ([]wire.Frame, bool) {
-		if game.items.UpdateJobExperience == nil {
-			return nil, false
-		}
-		return game.items.UpdateJobExperience(character, jobExp)
-	}
 	quests.SpawnQuestMonster = func(character *enterworld.Character, request simulation.QuestMonsterSpawn) bool {
 		return game.items.SpawnQuestMonster(game.divisionID, character, request)
 	}

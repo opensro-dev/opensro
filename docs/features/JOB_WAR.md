@@ -323,10 +323,18 @@ It is a participation quest: kills and the run's bonuses play no part.
   its door when the credit comes later (the hunter base at the caravan's
   departure, a sale when it is credited). Offline, late and pre-acceptance
   credits count alike. Traders never earn either payout (D8).
-- **Turn-in** at the same manager: 10,000,000 gold, 7,500,000 job EXP into
-  the current job, and 20 Activity Honor. A character that is no longer a
-  hunter or a thief is refused with the quest's jobRequired text and keeps
-  the daily; a job EXP grant that cannot be applied refuses the turn-in.
+- **Turn-in** at the same manager: 10,000,000 gold, 20 Activity Honor and
+  job EXP into the current job: `jobExpPercent` (10) percent of the current
+  grade's requirement, at most `jobExp` (7,500,000); grade 7, which has no
+  requirement, reads grade 6's. With the shipped curve that is 7,087 at
+  grade 1 up to the ceiling from grade 5 on: about ten dailies a grade to
+  grade 5, then 13 and 33. The grant goes through the job-info add only
+  (`progression.QuestJobExp`): it grades up like any job EXP but never moves
+  the week's contribution, which the participation's own payout already
+  moved, so the daily does not decide the weekly ranking. Rates are table
+  values, to tune from feedback. A character that is no longer a hunter
+  or a thief is refused with the quest's jobRequired text and keeps the
+  daily; a job EXP grant that cannot be applied refuses the turn-in.
 - **Switches**: it needs `SRO_DAILY_QUESTS` like every daily, and is closed
   for acceptance on a shard without `SRO_JOB_WAR` (an accepted one still
   turns in). The honor part follows `SRO_ACTIVITY_HONOR`.

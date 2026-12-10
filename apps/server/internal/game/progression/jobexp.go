@@ -13,6 +13,11 @@ week's contribution (the job-info contribution add, +0x24, clamped to
 ranks and pays from the pools. Each change publishes v1.150
 0x35EE [u8 job][u8 grade][u32 exp] (v1.188 0x30E6).
 
+QuestJobExp (port-only, custom: the Job War daily) pays a quest's job EXP
+as a percent of the current grade's requirement, under a ceiling, through
+the job-info add alone: a daily's reward never moves the week's
+contribution, which the event's own payouts already moved.
+
 ===========================================================================
 */
 
@@ -31,6 +36,8 @@ const (
 	maxJobGrade = 7
 	// maxJobContribution is the contribution add's clamp (TrijobMgr.cpp line 0x132).
 	maxJobContribution = 2000000000
+	// percentBase turns QuestJobExp's percent into a fraction.
+	percentBase = 100
 )
 
 /*
@@ -49,6 +56,46 @@ func AddJobExp(c *enterworld.Character, levels enterworld.JobLevelDataSource, de
 	if job.Type != domain.JobTrader {
 		job.WeeklyReward = int32(min(max(int64(job.WeeklyReward)+delta, 0), maxJobContribution))
 	}
+	return addJobInfoExp(c, levels, delta)
+}
+
+/*
+================
+QuestJobExp
+
+A quest's job EXP: percent of the current grade's requirement (the top
+grade, which has none, reads the last one), at most ceiling, through the
+job-info add without the contribution add. The caller owns the character
+transaction. False: nothing changed (no job, no curve row, or nothing to
+pay).
+================
+*/
+func QuestJobExp(c *enterworld.Character, levels enterworld.JobLevelDataSource, percent, ceiling int64) ([]wire.Frame, bool) {
+	if c == nil || c.Job.Type == 0 || levels == nil || percent <= 0 || ceiling <= 0 {
+		return nil, false
+	}
+	need, ok := levels.JobExpRequired(int64(min(c.Job.Grade, maxJobGrade-1)), c.Job.Type)
+	if !ok {
+		return nil, false
+	}
+	gain := min(need*percent/percentBase, ceiling)
+	if gain <= 0 {
+		return nil, false
+	}
+	return addJobInfoExp(c, levels, gain)
+}
+
+/*
+================
+addJobInfoExp
+
+The job-info add: a gain below grade 7 that reaches the requirement
+advances one grade and keeps the remainder; any other gain accumulates;
+a loss floors at zero.
+================
+*/
+func addJobInfoExp(c *enterworld.Character, levels enterworld.JobLevelDataSource, delta int64) ([]wire.Frame, bool) {
+	job := &c.Job
 	exp := int64(job.Exp)
 	if delta < 0 {
 		if exp == 0 {
@@ -88,6 +135,21 @@ func (rt *Runtime) JobExperienceUpdater() func(*enterworld.Character, int64) ([]
 	return func(c *enterworld.Character, delta int64) ([]wire.Frame, bool) {
 		levels, _ := rt.deps.LevelData().(enterworld.JobLevelDataSource)
 		return AddJobExp(c, levels, delta)
+	}
+}
+
+/*
+================
+QuestJobExperienceUpdater
+
+The door-free QuestJobExp a quest turn-in calls inside its reward
+transaction (port-only, custom: the Job War daily).
+================
+*/
+func (rt *Runtime) QuestJobExperienceUpdater() func(c *enterworld.Character, percent, ceiling int64) ([]wire.Frame, bool) {
+	return func(c *enterworld.Character, percent, ceiling int64) ([]wire.Frame, bool) {
+		levels, _ := rt.deps.LevelData().(enterworld.JobLevelDataSource)
+		return QuestJobExp(c, levels, percent, ceiling)
 	}
 }
 

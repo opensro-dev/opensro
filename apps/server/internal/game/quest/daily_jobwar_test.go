@@ -38,7 +38,7 @@ A valid jobwar table row; extra is spliced after its honor reward.
 func dailyJobWarRow(extra string) string {
 	return `{"codename": "QSP_PORT_DAILY_J", "id": 30009, "enabled": true, "npc": "NPC_WC_DAYMISSION", "minLevel": 20,
 		"objective": {"kind": "jobwar"},
-		"rewards": {"gold": 10, "jobExp": 5, "honor": 1` + extra + `},
+		"rewards": {"gold": 10, "jobExp": 5, "jobExpPercent": 10, "honor": 1` + extra + `},
 		"text": {"title": "t", "objective": "o (%d/1)", "offer": "o", "complete": "c", "inventoryFull": "f",
 			"countLimit": "l", "rewardTitle": "rt", "rewardBody": "rb", "jobRequired": "j"}}`
 }
@@ -60,6 +60,9 @@ func TestDailyQuestJobWarRowValidation(t *testing.T) {
 		"blank job text":   strings.Replace(good, `"jobRequired": "j"`, `"jobRequired": " "`, 1),
 		"negative gold":    strings.Replace(good, `"gold": 10`, `"gold": -1`, 1),
 		"negative job exp": strings.Replace(good, `"jobExp": 5`, `"jobExp": -1`, 1),
+		"no job percent":   strings.Replace(good, `, "jobExpPercent": 10`, ``, 1),
+		"percent over 100": strings.Replace(good, `"jobExpPercent": 10`, `"jobExpPercent": 101`, 1),
+		"percent, no cap":  strings.Replace(good, `"jobExp": 5`, `"jobExp": 0`, 1),
 	}
 	for name, rows := range cases {
 		if _, err := parseDailyQuestTable([]byte(`{"quests": [` + rows + `]}`)); err == nil {
@@ -194,13 +197,13 @@ func TestDailyQuestJobWarTurnIn(t *testing.T) {
 	rt := dailyQuestRuntime(t)
 	awarder := &fakeAwarder{}
 	rt.HonorAwards = awarder
-	var granted []int64
+	var granted [][2]int64
 	grantOK := true
-	rt.ApplyJobExperience = func(_ *enterworld.Character, exp int64) ([]wire.Frame, bool) {
+	rt.ApplyJobExperience = func(_ *enterworld.Character, percent, ceiling int64) ([]wire.Frame, bool) {
 		if !grantOK {
 			return nil, false
 		}
-		granted = append(granted, exp)
+		granted = append(granted, [2]int64{percent, ceiling})
 		return nil, true
 	}
 	ready := func(job uint8) *enterworld.Character {
@@ -217,7 +220,7 @@ func TestDailyQuestJobWarTurnIn(t *testing.T) {
 	if _, err := rt.CompleteNpcQuest(hunter, dailyJobWarCode); err != nil {
 		t.Fatalf("the hunter's turn-in: %v", err)
 	}
-	if *hunter.Gold != 10_000_000 || len(granted) != 1 || granted[0] != 7_500_000 {
+	if *hunter.Gold != 10_000_000 || len(granted) != 1 || granted[0] != [2]int64{10, 7_500_000} {
 		t.Fatalf("paid gold %d, job EXP %v", *hunter.Gold, granted)
 	}
 	if len(awarder.awards) != 1 || awarder.awards[0].Points != 20 {
@@ -262,8 +265,8 @@ func TestDailyQuestJobWarRowProjects(t *testing.T) {
 	if s.Objective != ObjectiveJobWar || len(s.KillMonsterCodenames) != 0 || s.MinLevel != 20 {
 		t.Fatalf("objective %d monsters %v level %d", s.Objective, s.KillMonsterCodenames, s.MinLevel)
 	}
-	if s.RewardGold != 10_000_000 || s.RewardJobExp != 7_500_000 || s.RewardHonor != 20 || s.RewardExp != 0 {
-		t.Fatalf("rewards gold %d job EXP %d honor %d exp %d", s.RewardGold, s.RewardJobExp, s.RewardHonor, s.RewardExp)
+	if s.RewardGold != 10_000_000 || s.RewardJobExp != 7_500_000 || s.RewardJobExpPercent != 10 || s.RewardHonor != 20 || s.RewardExp != 0 {
+		t.Fatalf("rewards gold %d job EXP %d%% up to %d honor %d exp %d", s.RewardGold, s.RewardJobExpPercent, s.RewardJobExp, s.RewardHonor, s.RewardExp)
 	}
 	if s.StartNpcCodename != dailyJobWarNpc || s.EndNpcCodename != dailyJobWarNpc || s.AcceptanceUnavailable != "" {
 		t.Fatalf("npc %s/%s closed %q", s.StartNpcCodename, s.EndNpcCodename, s.AcceptanceUnavailable)

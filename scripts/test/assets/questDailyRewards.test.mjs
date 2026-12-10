@@ -46,19 +46,20 @@ test("a kept daily ships its values-only block with honor", () => {
 
 /*
 ================
-a jobwar daily ships its gold and job EXP
+a jobwar daily ships its gold, not its grade-scaled job EXP
 ================
 */
-test("a daily paying gold and job EXP ships them in its block", () => {
+test("a daily paying gold and grade-scaled job EXP ships the gold only", () => {
 	const row = {
 		...MOCK,
 		codename: "QSP_PORT_DAILY_WC_JOBWAR_CARAVAN",
 		objective: { kind: "jobwar" },
-		rewards: { gold: 10000000, jobExp: 7500000, honor: 20 }
+		rewards: { gold: 10000000, jobExp: 7500000, jobExpPercent: 10, honor: 20 }
 	};
 	const blocks = dailyRewardBlocks( [ { id: 30002, codename: row.codename } ], [ row ] );
 	assert.equal( blocks["30002"].gold, 10000000 );
-	assert.equal( blocks["30002"].jobExp, 7500000 );
+	// The amount depends on the character's grade: the reward text says it.
+	assert.equal( blocks["30002"].jobExp, 0 );
 	assert.equal( blocks["30002"].honor, 20 );
 	assert.equal( blocks["30002"].exp, 0 );
 });

@@ -280,11 +280,14 @@ type QuestSpec struct {
 	// RewardSkillExp: skill EXP feeds progression's conversion quotient,
 	// this names the points themselves.
 	RewardSkillPoints int64
-	// RewardJobExp is job experience paid into the character's current job
-	// (ApplyJobExperience); a character holding no hunter or thief job is
-	// answered with JobRequiredSymbol and keeps the quest. Port-only,
-	// custom: only the daily-quest table sets it.
-	RewardJobExp int64
+	// RewardJobExp is the ceiling of the job experience paid into the
+	// character's current job: RewardJobExpPercent of the current grade's
+	// requirement (ApplyJobExperience, progression.QuestJobExp). A
+	// character holding no hunter or thief job is answered with
+	// JobRequiredSymbol and keeps the quest. Port-only, custom: only the
+	// daily-quest table sets them.
+	RewardJobExp        int64
+	RewardJobExpPercent int64
 	// RewardHonor is the Activity Honor the turn-in pays through the honor
 	// engine (honor_reward.go), keyed by quest and real day so a repeated
 	// delivery pays once. RewardHonorUnranked keeps it out of the weekly

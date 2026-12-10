@@ -68,10 +68,11 @@ type Runtime struct {
 	// transaction (the Forgotten World RS quests).
 	ApplySkillPoints func(character *enterworld.Character, skillPoints int64) ([]wire.Frame, bool)
 	// ApplyJobExperience is the progression updater that pays a
-	// definition's job EXP (RewardJobExp) into the character's current job
+	// definition's job EXP (percent of the grade's requirement, at most
+	// ceiling: RewardJobExpPercent, RewardJobExp) into the current job
 	// inside the same transaction; it opens no door. Nil refuses such a
 	// turn-in rather than drop the reward. Port-only, custom.
-	ApplyJobExperience func(character *enterworld.Character, jobExp int64) ([]wire.Frame, bool)
+	ApplyJobExperience func(character *enterworld.Character, percent, ceiling int64) ([]wire.Frame, bool)
 	// HonorAwards pays a quest's Activity Honor (honor_reward.go); nil is
 	// Activity Honor off. Port-only, custom (#6167).
 	HonorAwards HonorAwarder

@@ -116,7 +116,7 @@ func (rt *Runtime) payJobExperience(c *enterworld.Character, def *Definition, fo
 	var frames []wire.Frame
 	applied := false
 	if rt.ApplyJobExperience != nil {
-		frames, applied = rt.ApplyJobExperience(c, def.RewardJobExp)
+		frames, applied = rt.ApplyJobExperience(c, def.RewardJobExpPercent, def.RewardJobExp)
 	}
 	if applied {
 		return frames, nil

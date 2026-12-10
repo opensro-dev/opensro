@@ -58,6 +58,9 @@ const (
 	// dailyJobRequiredTalk is the jobRequired text's talk suffix, after
 	// the template's _01/_05/_06.
 	dailyJobRequiredTalk = "_07"
+	// dailyMaxJobExpPercent: a job EXP reward is at most one grade's whole
+	// requirement.
+	dailyMaxJobExpPercent = 100
 )
 
 //go:embed dailyquests/daily-quests.json
@@ -100,10 +103,13 @@ type DailyQuestRewards struct {
 	Exp         int64 `json:"exp"`
 	SkillPoints int64 `json:"skillPoints"`
 	Gold        int64 `json:"gold"`
-	JobExp      int64 `json:"jobExp"`
-	Honor       int64 `json:"honor"`
-	HonorRanked *bool `json:"honorRanked"`
-	HonorCapped *bool `json:"honorCapped"`
+	// JobExp is the ceiling of a job EXP reward, JobExpPercent its share
+	// of the current grade's requirement (1-100); both or neither.
+	JobExp        int64 `json:"jobExp"`
+	JobExpPercent int64 `json:"jobExpPercent"`
+	Honor         int64 `json:"honor"`
+	HonorRanked   *bool `json:"honorRanked"`
+	HonorCapped   *bool `json:"honorCapped"`
 }
 
 // DailyQuestText is a row's English texts; the importer stages them.
@@ -177,6 +183,8 @@ func (row DailyQuestRow) validate() error {
 		return fmt.Errorf("daily quest %s: level band %d-%d (minLevel 1 or more, maxLevel 0 or at least minLevel)", row.Codename, row.MinLevel, row.MaxLevel)
 	case row.Rewards.Exp < 0 || row.Rewards.SkillPoints < 0 || row.Rewards.Gold < 0 || row.Rewards.JobExp < 0 || row.Rewards.Honor < 0:
 		return fmt.Errorf("daily quest %s: negative reward", row.Codename)
+	case (row.Rewards.JobExp > 0) != (row.Rewards.JobExpPercent > 0) || row.Rewards.JobExpPercent < 0 || row.Rewards.JobExpPercent > dailyMaxJobExpPercent:
+		return fmt.Errorf("daily quest %s: jobExp (ceiling) and jobExpPercent (1-%d) go together", row.Codename, dailyMaxJobExpPercent)
 	}
 	if err := row.validateObjective(); err != nil {
 		return err
@@ -286,6 +294,7 @@ func (row DailyQuestRow) spec() QuestSpec {
 		RewardSkillPoints:    row.Rewards.SkillPoints,
 		RewardGold:           row.Rewards.Gold,
 		RewardJobExp:         row.Rewards.JobExp,
+		RewardJobExpPercent:  row.Rewards.JobExpPercent,
 		JobRequiredSymbol:    symbols["jobRequired"],
 		RewardHonor:          row.Rewards.Honor,
 		RewardHonorUnranked:  row.Rewards.HonorRanked != nil && !*row.Rewards.HonorRanked,
