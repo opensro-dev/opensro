@@ -68,6 +68,13 @@ func TestBreakNotificationFrameLinksOnlyTheItem(t *testing.T) {
 	}
 }
 
+func TestGuideNotificationFrameUsesItsOwnChannel(t *testing.T) {
+	f := GuideNotificationFrame("A")
+	if f.Opcode != 0x3667 || !bytes.Equal(f.Payload, []byte{GuideNoticeChannel, 1, 0, 65, 0}) {
+		t.Fatalf("guide notification wire opcode=%04x payload=%x", f.Opcode, f.Payload)
+	}
+}
+
 func TestRenameNotificationFrameUsesItsOwnChannel(t *testing.T) {
 	f := RenameNotificationFrame("A")
 	if f.Opcode != 0x3667 || !bytes.Equal(f.Payload, []byte{RenameNoticeChannel, 1, 0, 65, 0}) {

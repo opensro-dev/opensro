@@ -38,6 +38,14 @@ const BreakNoticeChannel = 0x82
 // player opts out of. The frame is the plain channel-7 layout.
 const RenameNoticeChannel = 0x83
 
+// GuideNoticeChannel is the 0x3667 channel of the shard's recurring
+// reminders, such as the hot route of the hour (port-only, not native,
+// like JobKillNoticeChannel). The browser client prints it only in the
+// bottom-right message log, light blue like the [Guide] message tips,
+// never in chat or on the banner; an older browser client drops it. The
+// frame is the plain channel-7 layout.
+const GuideNoticeChannel = 0x84
+
 // NoticeLink is what a drop or plus notice links: the player it names
 // (empty for none) and the item's CSOItem body as the inventory sends it,
 // ItemBody.Encode, which opens with the refObjID (empty for none).
@@ -55,6 +63,11 @@ const noticeChannel = 7
 // server-authored message, not an invented B245 skill-error number.
 func NotificationFrame(message string) Frame {
 	return notificationFrameOn(noticeChannel, message)
+}
+
+// GuideNotificationFrame is NotificationFrame on GuideNoticeChannel.
+func GuideNotificationFrame(message string) Frame {
+	return notificationFrameOn(GuideNoticeChannel, message)
 }
 
 // JobKillNotificationFrame is NotificationFrame on JobKillNoticeChannel.
