@@ -8,6 +8,9 @@ public_rules_honor_test.go - the Activity Honor sources row
 package main
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -73,5 +76,38 @@ func TestHonorGuideCarriesTheRowsFigures(t *testing.T) {
 	}
 	if got := honorSourcesGuide(honor.Config{Enabled: true}); got != nil {
 		t.Fatalf("no prices gave the guide %+v, want none", got)
+	}
+}
+
+/*
+================
+TestShippedHonorPricesNameKeysTheGameEarns
+
+Every key the shipped shard settings price is one a payer earns (the
+row's keys): a price on a key no payer names pays nothing. The shard
+once priced "battlearena" while the arena earns "battlearena-finish",
+so a finished match paid 0.
+================
+*/
+func TestShippedHonorPricesNameKeysTheGameEarns(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "config", "shard-settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]string
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatal(err)
+	}
+	known := map[string]bool{honor.SourceNasrunUnique: true}
+	for _, line := range honorSourceLines {
+		for _, part := range line.parts {
+			known[part.key] = true
+		}
+	}
+	for _, pair := range strings.Split(settings[honor.EnvRewards], ",") {
+		key, _, _ := strings.Cut(strings.TrimSpace(pair), "=")
+		if key != "" && !known[key] {
+			t.Errorf("%s prices %q, which no payer earns", honor.EnvRewards, key)
+		}
 	}
 }

@@ -233,6 +233,15 @@ func shardShops(dir string, items enterworld.ItemRefSource) (*commerce.Catalog, 
 	}
 	// The GameWorld withholds the same goods permanently (action.ConfigureCommerce).
 	shops.WithholdGoods(action.SunShopExcluded)
+	// And the honor shops' sealed weapons while the earned goods list
+	// (SRO_HONOR_EARN_GOODS, wave 1, commerce/honorsox.go).
+	honorSox, err := commerce.HonorSoxWithheldFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	if honorSox {
+		shops.WithholdGoods(commerce.HonorSoxGood)
+	}
 	// And hides Alexandria's degree-11 goods on the same switch
 	// (SRO_ALEXANDRIA_HIDE_D11_GOODS, port-only, #2842).
 	hideD11, err := commerce.AlexandriaHideD11GoodsFromEnv()

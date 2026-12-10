@@ -66,6 +66,13 @@ const (
 	honorSilverTicketPrice = 50
 	honorGoldTicketPrice   = 100
 
+	// The skill-only tickets at about 60% of their full twin (owner
+	// 2026-12-11; the mall's own ratio: Skill Gold 78 silk, Gold 130).
+	honorSkillSilverDayPrice    = 2
+	honorSkillGoldDayPrice      = 3
+	honorSkillSilverTicketPrice = 30
+	honorSkillGoldTicketPrice   = 60
+
 	honorBooster100Price = 6
 	honorBooster200Price = 12
 	// A two-use booster costs two uses.
@@ -120,16 +127,16 @@ var honorOnlyGoods = []honorGood{
 	{"ITEM_MALL_GACHA_CARD", honorGachaCardPrice},
 	{"ITEM_MALL_SILVER_TIME_SERVICE_TICKET_1D", honorSilverDayPrice},
 	{"ITEM_MALL_GOLD_TIME_SERVICE_TICKET_1D", honorGoldDayPrice},
-	{"ITEM_MALL_SKILL_SILVER_TIME_SERVICE_TICKET_1D", honorSilverDayPrice},
-	{"ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_1D", honorGoldDayPrice},
+	{"ITEM_MALL_SKILL_SILVER_TIME_SERVICE_TICKET_1D", honorSkillSilverDayPrice},
+	{"ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_1D", honorSkillGoldDayPrice},
 	{"ITEM_MALL_PREMIUM_GLOBAL_SILVERTIME", honorSilverPremiumPrice},
 	{"ITEM_MALL_PREMIUM_GLOBAL_GOLDTIME", honorGoldPremiumPrice},
 	{"ITEM_MALL_PREMIUM_GLOBAL_GOLDTIME_PLUS", honorGoldPlusPremiumPrice},
 	{"ITEM_MALL_EXPERT_PACKAGE_SERVICE_GLOBAL", honorExpertPackagePrice},
 	{"ITEM_MALL_SILVER_TIME_SERVICE_TICKET_4W", honorSilverTicketPrice},
 	{"ITEM_MALL_GOLD_TIME_SERVICE_TICKET_4W", honorGoldTicketPrice},
-	{"ITEM_MALL_SKILL_SILVER_TIME_SERVICE_TICKET_4W", honorSilverTicketPrice},
-	{"ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_4W", honorGoldTicketPrice},
+	{"ITEM_MALL_SKILL_SILVER_TIME_SERVICE_TICKET_4W", honorSkillSilverTicketPrice},
+	{"ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_4W", honorSkillGoldTicketPrice},
 	{"ITEM_MALL_100_EXP_SCROLL_1TIME", honorBooster100Price},
 	{"ITEM_MALL_100_EXP_SCROLL_2TIME", honorBooster100Price * honorBoosterTwoUses},
 	{"ITEM_MALL_100_SKILL_EXP_SCROLL_1TIME", honorBooster100Price},

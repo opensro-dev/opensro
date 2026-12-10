@@ -108,8 +108,9 @@ Collected under the match lock; paid by the drain.
 ================
 */
 type styriaDue struct {
-	name string
-	side int
+	name      string
+	side      int
+	itemsOnly bool // a contributor who fell: the items, not the exps
 }
 
 /*
@@ -129,12 +130,16 @@ func (rt *Runtime) styriaPayReward(match *styriaMatch, due styriaDue) {
 		return
 	}
 	result := styriaResultFor(match.outcome, due.side)
-	rt.noteMatchWinAchievement(match.division, c, achievement.KindWinStyria, result == styriaResultWin)
 	jobExp, skillExp, items := styriaRewardFor(result, int(rewardLevel(c)))
 	if result == styriaResultWin {
 		// Port-only (wave 1 slice 6): a win pays a bound Gacha Card.
-		items = append(items, rt.earnedGachaCards()...)
+		items = rt.styriaWinItems(match.division, due.name, append(items, rt.earnedGachaCards()...))
 	}
+	rt.styriaGrantItems(match.division, due.name, items)
+	if due.itemsOnly {
+		return
+	}
+	rt.noteMatchWinAchievement(match.division, c, achievement.KindWinStyria, result == styriaResultWin)
 
 	var frames []wire.Frame
 	if rt.UpdateExperience != nil && skillExp > 0 {
@@ -148,15 +153,44 @@ func (rt *Runtime) styriaPayReward(match *styriaMatch, due styriaDue) {
 	if len(frames) > 0 && rt.PushCharacterFrames != nil {
 		rt.PushCharacterFrames(match.division, c.Name, frames)
 	}
+}
 
+/*
+================
+styriaWinItems
+
+A win's items while the character's day still pays them
+(earn_daily_caps.go, owner 2026-12-11): past the day's wins the win
+pays its exps only, so a main beside a losing alt farms no seals and
+no cards. With the earned cards off the native table is uncapped.
+================
+*/
+func (rt *Runtime) styriaWinItems(division, name string, items []inventory.ItemAmount) []inventory.ItemAmount {
+	if !rt.GachaEarnSources || rt.earnCaps.take(earnCapStyriaWinItems, division, name, styriaWinItemsDailyLimit) {
+		return items
+	}
+	log.WithField("character", name).Infof("styria: win items withheld, the day's %d are paid", styriaWinItemsDailyLimit)
+	return nil
+}
+
+/*
+================
+styriaGrantItems
+
+The grants the item data knows, through the operator grant lane; a
+failed grant is logged, never retried.
+================
+*/
+func (rt *Runtime) styriaGrantItems(division, name string, items []inventory.ItemAmount) {
 	grantable, missing := rt.styriaGrantableItems(items)
 	if len(missing) > 0 {
 		log.WithField("items", missing).Warn("styria: reward items are not in the item data yet; skipped")
 	}
-	if len(grantable) > 0 {
-		if err := rt.OperatorGrantItems(match.division, due.name, grantable); err != nil {
-			log.WithError(err).WithField("character", due.name).Warn("styria: reward item grant failed")
-		}
+	if len(grantable) == 0 {
+		return
+	}
+	if err := rt.OperatorGrantItems(division, name, grantable); err != nil {
+		log.WithError(err).WithField("character", name).Warn("styria: reward item grant failed")
 	}
 }
 
@@ -183,4 +217,28 @@ func (rt *Runtime) styriaGrantableItems(items []inventory.ItemAmount) (grantable
 		missing = append(missing, item.Codename)
 	}
 	return grantable, missing
+}
+
+/*
+================
+styriaMatch.styriaRewardDuesLocked
+
+The verdict's rewards: everyone still standing in the match is owed
+the native reward; a contributor who fell is owed its items too (owner
+2026-12-11, the honor's own rule, match_honor.go), so hiding no longer
+pays better than fighting; with the earned rewards off (earnedRules
+false) only the standing, as natively. The caller holds mu; the drain
+pays off it.
+================
+*/
+func (match *styriaMatch) styriaRewardDuesLocked(earnedRules bool) []styriaDue {
+	var dues []styriaDue
+	for _, id := range match.order {
+		p := match.participants[id]
+		if p == nil || (!p.entered && (!earnedRules || !match.honor.contributed[id])) {
+			continue
+		}
+		dues = append(dues, styriaDue{name: p.registrant.Name, side: p.registrant.Side, itemsOnly: !p.entered})
+	}
+	return dues
 }

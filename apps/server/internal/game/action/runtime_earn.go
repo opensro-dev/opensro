@@ -1,0 +1,33 @@
+/*
+===========================================================================
+
+runtime_earn.go - the Runtime's wave 1 "Earn, Don't Buy" state
+
+Port-only, custom. Split out of runtime.go (owner rule: a file over 800
+lines splits by responsibility before it grows): the wave's switches the
+composition root sets and the state they keep. Runtime embeds it, so
+every field reads as the Runtime's own (rt.GachaEarnSources).
+
+===========================================================================
+*/
+package action
+
+/*
+================
+earnRules
+================
+*/
+type earnRules struct {
+	// GachaEarnSources pays bound Gacha Cards for a Styria win and a
+	// flag capture (SRO_GACHA_EARN_SOURCES, gacha_earned.go).
+	GachaEarnSources bool
+	// EarnDropRows runs the wave's stone and rune drop rows
+	// (SRO_EARN_DROP_ROWS, earn_drops.go).
+	EarnDropRows bool
+	// HonorSoxWithheld keeps the honor shops' sealed copies off every
+	// shelf (commerce/honorsox.go). False is native.
+	HonorSoxWithheld bool
+	// earnCaps counts the matches' capped item grants per honor day
+	// (earn_daily_caps.go); the zero value is ready.
+	earnCaps earnDailyCaps
+}

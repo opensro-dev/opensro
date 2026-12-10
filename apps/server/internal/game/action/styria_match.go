@@ -305,14 +305,7 @@ func (rt *Runtime) styriaTickMatch(match *styriaMatch, nowMs int64) []simulation
 		match.outcome = styriaVerdict(match.score)
 		match.pendingHonor = match.styriaHonorDuesLocked()
 		ended = true
-		// Everyone still standing in the match is owed its reward
-		// (styria_reward.go); the drain pays it off this lock.
-		for _, id := range match.order {
-			if p := match.participants[id]; p != nil && p.entered {
-				match.pendingRewards = append(match.pendingRewards,
-					styriaDue{name: p.registrant.Name, side: p.registrant.Side})
-			}
-		}
+		match.pendingRewards = match.styriaRewardDuesLocked(rt.GachaEarnSources)
 	}
 	match.mu.Unlock()
 	if !ended {

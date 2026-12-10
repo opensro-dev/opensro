@@ -82,6 +82,19 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 	mallP2WScrollsOff, _ := commerce.MallP2WScrollsOffFromEnv()
 	mallPowerItemsOff, _ := commerce.MallPowerItemsOffFromEnv()
 	earnGoods, _ := commerce.HonorEarnGoodsFromEnv()
+	nasrunDropsOn := nasrun.UniqueDropsEnabled(os.Getenv)
+	nasrunMallNow := "The Item Mall lists Spirits and extension gear, and with SRO_MALL_CATEGORIES on also the authored Sabakun's Jewel offer."
+	if nasrunDropsOn {
+		nasrunMallNow = "The Spirits and Sabakun's Jewel come from uniques and the Honor Shop (see the unique drops row)."
+	}
+	nasrunGearNow := " The Item Mall keeps only the extension gear on its Nasrun Others shelf."
+	if mallPowerItemsOff {
+		nasrunGearNow = ""
+	}
+	p2wStillSold := "the EXP boosters and the reverse return and high-speed return scrolls are still sold"
+	if mallPowerItemsOff {
+		p2wStillSold = "the reverse return and high-speed return scrolls are still sold"
+	}
 	alchemyMaxPlusNow := fmt.Sprintf("The native +%d reinforcement ceiling applies.", alchemy.NativeReinforceCeiling)
 	if alchemyMaxPlus > 0 {
 		alchemyMaxPlusNow = fmt.Sprintf("Reinforcement stops at +%d.", alchemyMaxPlus)
@@ -170,7 +183,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Native: "A monster's drops thin out once you are more than six levels above it and stop entirely far above it, uniques included.",
 			Now:    "A unique's drops ignore the level gap: a level-90 hunter loots Tiger Girl as fully as a level-20 one.",
 			Why:    "Owner-approved for the beta, so capped hunters can still hunt the low-level uniques; the original returns with one setting."},
-		{Flag: progression.EnvUniquePopTicket, On: progression.UniqueRulesFromEnv().PopTicket,
+		{Flag: progression.EnvUniquePopTicket, On: progression.UniqueRulesFromEnv().PopTicket && !action.EarnDropRowsFromEnv(),
 			Native: "A unique's assigned rewards are rolled per kill, and the level-gap rule can refuse every one of them.",
 			Now:    "Every unique kill leaves exactly two Magic Pop tickets.",
 			Why:    "Owner-approved for the beta, so every unique kill pays its ticket; the original returns with one setting."},
@@ -219,10 +232,10 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Native: "The port's later-client stock sells degree 10 stones and degree 10-11 Lucky Powder in the shops, and degree 10-11 Astral and Immortal stones in the Item Mall.",
 			Now:    "No shop and no Item Mall sells an item above degree 9: Jangan's 10th-degree tab is gone, and degree 9 is the strongest stone or powder on any shelf. Items already owned are kept.",
 			Why:    "The level cap stays 90, so degree 10+ items stay out of the economy from every source, shops included; the switch brings the stock back when the cap rises."},
-		{Flag: nasrun.Env, On: nasrun.Enabled(os.Getenv(nasrun.Env)), Native: "Avatar storage holds four avatars: hat, dress, attachment and flag.", Now: "A fifth avatar socket holds a Devil's Spirit. The Item Mall lists Spirits and extension gear, and with SRO_MALL_CATEGORIES on also the authored Sabakun's Jewel offer, unless SRO_NASRUN_UNIQUE_DROPS reserves the Spirits and the jewel for uniques.", Why: "Optional port-only step toward the later Devil's Spirit (#3456)."},
-		{Flag: nasrun.UniqueDropsEnv, On: nasrun.UniqueDropsEnabled(os.Getenv),
+		{Flag: nasrun.Env, On: nasrun.Enabled(os.Getenv(nasrun.Env)), Native: "Avatar storage holds four avatars: hat, dress, attachment and flag.", Now: "A fifth avatar socket holds a Devil's Spirit. " + nasrunMallNow, Why: "Optional port-only step toward the later Devil's Spirit (#3456)."},
+		{Flag: nasrun.UniqueDropsEnv, On: nasrunDropsOn,
 			Native: "The later Item Mall sells Devil's Spirits; uniques award no Spirit tokens or lucky drops.",
-			Now:    "Unique kills award Spirit tokens and lucky drops; honor shops sell token goods, and the mall keeps only extension gear on its Nasrun Others shelf.",
+			Now:    "Unique kills pay Activity Honor and roll the lucky drops (a Devil's Spirit, Sabakun's Jewel). The Honor Shop sells the Spirits and the jewel, bound to the buyer, and the extension gear for honor or gold." + nasrunGearNow,
 			Why:    "Owner decision (#4360): the Devil's Spirit and Sabakun's Jewel come from uniques and their tokens, not the mall."},
 		{Flag: tombbox.Env, On: tombbox.Enabled(os.Getenv(tombbox.Env)), Native: "The Ch'in Tomb's second floor holds no treasure box, and no monster drops the boxes' keys.", Now: "Four treasure boxes stand on the tomb's second floor. Tomb monsters can drop their keys, and a key opens its box for gold, potions, a recipe, a top-degree item, damage or guards.", Why: "The v1.150 client defines the boxes, keys and talk; the later client removed the boxes (#4810)."},
 		{Flag: magiccube.Env, On: magiccube.Enabled(os.Getenv(magiccube.Env)), Native: "The game has no Magic Cube: elixirs stay in the bag.", Now: "The Item Mall sells sixteen Magic Cubes that hold matching elixirs (weapon, armor, accessory or shield); a cube refuses sale or consignment while it holds any, and dropping, trading or stalling one keeps its elixirs with it.", Why: "Optional port-only step toward the later Magic Cube (#3906)."},
@@ -309,10 +322,11 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 		{Flag: commerce.EnvShopGoldSinks, On: goldSinkHour > 0,
 			Native: "The Immortal and Astral stones of degrees 1-8, the sealed runes and the HP and MP +1000 and +2000 instant potions are Item Mall goods, and Lucky Powder costs 54,469 gold.",
 			Now: fmt.Sprintf("NPC shops sell them for gold, priced in hours of median level 80-90 income (%s gold an hour): "+
-				"the stones (Immortal %s to %s gold, Astral twice that) and the runes at Jangan's alchemy stones, the instant potions at every herbalist (+1000 for %s). "+
+				"the stones (Immortal %s to %s gold, Astral twice that) and the runes at Jangan's alchemy stones, the instant potions at every herbalist (+1000 for %s, +2000 for %s). "+
 				"Degree-9 Lucky Powder costs %s gold in every shop, half an elixir.",
 				groupedGold(int64(goldSinkHour)), goldSinkGold(goldSinkHour, "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_01"),
 				goldSinkGold(goldSinkHour, "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_08"), goldSinkGold(goldSinkHour, "ITEM_MALL_HP_INC_1000_POTION"),
+				goldSinkGold(goldSinkHour, "ITEM_MALL_HP_INC_2000_POTION"),
 				goldSinkGold(goldSinkHour, "ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_09")),
 			Why: "Wave 1 \"Earn, Don't Buy\": power is earned, not bought; gold buys reinforcement, and pricing in hours keeps it right after every drop retune."},
 		{Flag: commerce.EnvJanganAlchemyShop, On: janganAlchemyOn,
@@ -333,7 +347,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Owner ask (#3257): the later mall's shape. It is the v1.696 client's own layout (#3916), so it stands by default; SRO_MALL_CATEGORIES=off is the operator opt-out back to the shipped mall."},
 		{Flag: commerce.EnvMallP2WScrollsOff, On: mallP2WScrollsOff,
 			Native: "The Item Mall sells damage increase and absorption scrolls, resurrection scrolls and the instant return scroll.",
-			Now:    "The Item Mall no longer sells the combat and resurrection scrolls or the armor gender switch tools. The resurrection scrolls sell for gold at the herbalists (the gold sinks), uniques drop the 10% damage scrolls (the drop rows), and the 20% scrolls and the gender tools are gone. Ones a player already owns still work; the EXP boosters and the reverse return and high-speed return scrolls are still sold.",
+			Now:    "The Item Mall no longer sells the combat and resurrection scrolls or the armor gender switch tools. The resurrection scrolls sell for gold at the herbalists (the gold sinks), uniques drop the 10% damage scrolls (the drop rows), and the 20% scrolls and the gender tools are gone. Ones a player already owns still work; " + p2wStillSold + ".",
 			Why:    "Owner decision (2026-11-28): silk must not buy a combat edge. The high-speed return scroll came back (owner, 2026-11-30): a faster trip to town is no combat edge. The gender switch tools left too (owner, 2026-12-06): silk must not replace farming a set. The resurrection and 10% damage scrolls came back as gold goods and loot, never for honor (owner, 2026-12-10): honor that buys damage would pay the fights' winners twice."},
 		{Flag: commerce.EnvMallPowerItemsOff, On: mallPowerItemsOff,
 			Native: "The Item Mall sells reinforcement stones, runes, instant potions, Gacha Cards, growth pets, premium and time tickets and EXP boosters for silk.",
@@ -341,7 +355,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Wave 1 \"Earn, Don't Buy\": power and growth speed are earned in the game, not bought with silk."},
 		{Flag: commerce.EnvHonorEarnGoods, On: len(earnGoods) > 0,
 			Native: "Gacha Cards, premium and time tickets, EXP boosters, pets, rides and transports are Item Mall goods.",
-			Now:    "Every town's Honor Shop sells them for Activity Honor (Gacha Card 8, tickets 3 to 140, boosters 6 to 24); the attack and fellow pets cost 30 honor plus four hours of median level 80-90 gold; the ability pets (Pikachu and the other loot pickers), rides (the Beetle among them) and transports 15 honor plus two hours; the degree 9 Immortal and Astral stones 4 and 6 honor plus half Jangan's gold; the Instant and Reverse Return Scrolls 1 honor; the armor gender switch tools 2 to 5. Each is bound to the character who buys it, and a character buys at most 3 Gacha Cards and 2 booster uses an honor day.",
+			Now:    "Every town's Honor Shop sells them for Activity Honor (Gacha Card 8, tickets 2 to 140 with the skill-only ones at about 60% of the full ticket, boosters 6 to 24); the attack and fellow pets cost 30 honor plus four hours of median level 80-90 gold; the ability pets (Pikachu and the other loot pickers), rides (the Beetle among them) and transports 15 honor plus two hours; the degree 9 Immortal and Astral stones 4 and 6 honor plus half Jangan's gold; the Instant and Reverse Return Scrolls 1 honor; the armor gender switch tools 2 to 5. Each is bound to the character who buys it, and a character buys at most 3 Gacha Cards and 2 booster uses an honor day. The original honor shops' 25 sealed weapons (1,000 to 6,000 honor) leave the shelves: sealed gear comes from uniques, the hunt and Magic POP.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": honor is earned only by playing and is per character, so neither silk nor an alt account can buy power."},
 		{Flag: action.EnvNameChangeScroll, On: action.NameChangeScrollFromEnv(),
 			Native: "A character's name never changes.",
