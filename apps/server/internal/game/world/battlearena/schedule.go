@@ -106,6 +106,9 @@ var modeNames = map[string]int{"random": ModeRandom, "party": ModeParty, "guild"
 
 var ruleMasks = map[string]uint16{"score": MaskScore, "flag": MaskFlag}
 
+// modeTitles names each mode for people (the public schedule).
+var modeTitles = map[int]string{ModeRandom: "Random", ModeParty: "Party", ModeGuild: "Guild", ModeJob: "Job"}
+
 /*
 ================
 ParseSchedule
@@ -327,4 +330,74 @@ func ArenaClosesBetween(slots []Slot, after, upTo time.Time) []Slot {
 		}
 	}
 	return closing
+}
+
+/*
+================
+Window
+
+One participation window: its slot and its opening and closing instants.
+================
+*/
+type Window struct {
+	Slot  Slot
+	Open  time.Time
+	Close time.Time
+}
+
+/*
+================
+UpcomingWindows
+
+Each slot's next window (the one open at now, else its next opening),
+in time order: a day of windows, each once, as the public schedule
+lists them (port-only, the original has no public read API).
+================
+*/
+func UpcomingWindows(slots []Slot, now time.Time) []Window {
+	out := make([]Window, 0, len(slots))
+	for _, slot := range slots {
+		out = append(out, nextWindow(slot, now))
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Open.Before(out[j].Open) })
+	return out
+}
+
+/*
+================
+nextWindow
+
+A slot's window open at now, else its next one: opensNear runs from
+yesterday to tomorrow, so the first that has not closed is it.
+================
+*/
+func nextWindow(slot Slot, now time.Time) Window {
+	opens := opensNear(slot, now)
+	open := opens[len(opens)-1]
+	for _, candidate := range opens {
+		if candidate.Add(ParticipationWindow).After(now) {
+			open = candidate
+			break
+		}
+	}
+	return Window{Slot: slot, Open: open, Close: open.Add(ParticipationWindow)}
+}
+
+/*
+================
+Describe
+
+"Random, Score": the slot's mode and its rules, as the public schedule
+names a window.
+================
+*/
+func (slot Slot) Describe() string {
+	var rules []string
+	if slot.RuleMask&MaskScore != 0 {
+		rules = append(rules, "Score")
+	}
+	if slot.RuleMask&MaskFlag != 0 {
+		rules = append(rules, "Flag")
+	}
+	return modeTitles[slot.Mode] + ", " + strings.Join(rules, " or ")
 }

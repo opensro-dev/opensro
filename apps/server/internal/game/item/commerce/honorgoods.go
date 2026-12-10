@@ -8,7 +8,8 @@ withholds from the Item Mall (mallpoweritems.go) come back on the Honor
 Shop, priced in Activity Honor, the per-character currency only play
 earns. The draws and boosts sell for honor alone; the pets sell for
 honor plus gold, four hours of median level 80-90 income at the gold
-sink hour (SRO_SHOP_GOLD_SINKS, goldsinks.go). Every good is delivered
+sink hour (the ability pets, rides and transports, honorutility.go, half
+that) (SRO_SHOP_GOLD_SINKS, goldsinks.go). Every good is delivered
 bound to its buyer (domain.InventoryRow.CharacterBound), so no alt
 account or gold farm can feed them to a main.
 
@@ -210,7 +211,8 @@ One tab's earned goods.
 ================
 */
 func honorEarnTabGoods(tab string, hour uint64) []ExtraGood {
-	goods := make([]ExtraGood, 0, len(honorOnlyGoods)+len(honorPets)+len(honorStones))
+	utility := honorUtilityGoods()
+	goods := make([]ExtraGood, 0, len(honorOnlyGoods)+len(honorPets)+len(utility)+len(honorStones))
 	for _, good := range honorOnlyGoods {
 		goods = append(goods, ExtraGood{Tab: tab, Codename: good.codename, Price: good.honor, Currency: PaymentHonor,
 			CharacterBound: true, IfHeld: true})
@@ -219,6 +221,11 @@ func honorEarnTabGoods(tab string, hour uint64) []ExtraGood {
 	for _, pet := range honorPets {
 		goods = append(goods, ExtraGood{Tab: tab, Codename: pet, Price: petGold, Currency: PaymentGold,
 			HonorPrice: honorPetPrice, CharacterBound: true, IfHeld: true})
+	}
+	utilityGold := goldSinkPrice(hour, honorUtilityMilliHours)
+	for _, good := range utility {
+		goods = append(goods, ExtraGood{Tab: tab, Codename: good, Price: utilityGold, Currency: PaymentGold,
+			HonorPrice: honorUtilityPrice, CharacterBound: true, IfHeld: true})
 	}
 	for _, stone := range honorStones {
 		goods = append(goods, ExtraGood{Tab: tab, Codename: stone.codename,

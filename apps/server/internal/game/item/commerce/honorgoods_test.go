@@ -43,7 +43,7 @@ pets for 30 honor plus four hours of gold.
 */
 func TestHonorEarnGoodsPrices(t *testing.T) {
 	goods := HonorEarnGoods(honorGoodsTestHour, false)
-	perTab := len(honorOnlyGoods) + len(honorPets) + len(honorStones)
+	perTab := len(honorOnlyGoods) + len(honorPets) + len(honorUtilityGoods()) + len(honorStones)
 	if len(goods) != len(nasrunShopTabs)*perTab {
 		t.Fatalf("%d goods, want %d per tab on %d tabs", len(goods), perTab, len(nasrunShopTabs))
 	}
@@ -62,6 +62,9 @@ func TestHonorEarnGoodsPrices(t *testing.T) {
 		}
 		if good.Currency == PaymentGold && strings.Contains(good.Codename, "MAGICSTONE") {
 			continue // TestHonorEarnGoodsSellTheDegree9Stones
+		}
+		if good.HonorPrice == honorUtilityPrice {
+			continue // TestHonorEarnGoodsSellTheUtilityPets
 		}
 		if good.Currency == PaymentGold {
 			if good.Price != honorGoodsTestPetGold || good.HonorPrice != honorPetPrice {
@@ -192,7 +195,7 @@ scroll at 150 honor plus seven hours of gold; off, no tab lists it.
 ================
 */
 func TestHonorEarnGoodsListTheSkinScroll(t *testing.T) {
-	perTab := len(honorOnlyGoods) + len(honorPets) + len(honorStones) + 1
+	perTab := len(honorOnlyGoods) + len(honorPets) + len(honorUtilityGoods()) + len(honorStones) + 1
 	goods := HonorEarnGoods(honorGoodsTestHour, true)
 	if len(goods) != len(nasrunShopTabs)*perTab {
 		t.Fatalf("%d goods, want %d per tab on %d tabs", len(goods), perTab, len(nasrunShopTabs))
@@ -238,5 +241,38 @@ func TestHonorEarnGoodsSellTheDegree9Stones(t *testing.T) {
 	}
 	if seen != len(want)*len(nasrunShopTabs) {
 		t.Fatalf("%d stone listings, want %d", seen, len(want)*len(nasrunShopTabs))
+	}
+}
+
+/*
+================
+TestHonorEarnGoodsSellTheUtilityPets
+
+Owner 2026-12-11: Pikachu and the other ability pets, the rides (the
+Beetle among them) and the transports sell for 15 honor plus two hours of
+gold, bound; the stables' gold horses and carts are not among them.
+================
+*/
+func TestHonorEarnGoodsSellTheUtilityPets(t *testing.T) {
+	want := map[string]bool{
+		"ITEM_COS_P_PIKACHU_SCROLL":       true,
+		"ITEM_COS_C_SCARABAEUS_SCROLL":    true,
+		"ITEM_COS_T_WHITEELEPHANT_SCROLL": true,
+	}
+	gold := goldSinkPrice(honorGoodsTestHour, honorUtilityMilliHours)
+	for _, good := range HonorEarnGoods(honorGoodsTestHour, false) {
+		if good.Codename == "ITEM_COS_C_HORSE1" || good.Codename == "ITEM_COS_T_HORSE1" {
+			t.Fatalf("%s is the stables' gold good", good.Codename)
+		}
+		if !want[good.Codename] {
+			continue
+		}
+		delete(want, good.Codename)
+		if good.Price != gold || good.HonorPrice != honorUtilityPrice || !good.CharacterBound {
+			t.Fatalf("%s = %+v, want %d gold and %d honor, bound", good.Codename, good, gold, honorUtilityPrice)
+		}
+	}
+	if len(want) > 0 {
+		t.Fatalf("missing %v", want)
 	}
 }

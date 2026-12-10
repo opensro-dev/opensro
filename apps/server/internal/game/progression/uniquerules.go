@@ -30,7 +30,8 @@ ticket rules default ON; the new equipment-level and seal rules are opt-in:
     unique-level table. Default OFF.
   - SRO_UNIQUE_SEAL_DROPS: every unique kill leaves one Seal of Star of
     the highest degree the drop level offers, one Seal of Moon on a kill
-    in five and one Seal of Sun at the unique's own chance: Tiger Girl and
+    in five (a unique whose Sun beats that gets its Sun plus 5 points,
+    action/monsterunique.go uniqueMoonChance, owner 2026-12-11) and one Seal of Sun at the unique's own chance: Tiger Girl and
     Cerberus 1%, Captain Ivy and Uruchi 5%, Isyutaru 8%, Lord Yarkan 10%,
     Demon Shaitan 15%, the White Viper 50% and the Black Viper 25%, with
     STR/INT copies sharing their base's chance and every other unique

@@ -388,6 +388,10 @@ const (
 	// ScheduleKindStyriaClashSignup the daily sign-up before a match.
 	ScheduleKindStyriaClash       = "styria-clash"
 	ScheduleKindStyriaClashSignup = "styria-clash-registration"
+	// ScheduleKindBattleArenaSignup is one Battle Arena sign-up window
+	// (its title names the mode and the rules); the match follows its
+	// close.
+	ScheduleKindBattleArenaSignup = "battle-arena-registration"
 )
 
 // ScheduleEvent is one event the server runs. Kind is one of the

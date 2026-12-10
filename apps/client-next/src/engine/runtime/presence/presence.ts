@@ -29,6 +29,9 @@ createPresenceReporter
 ================
 */
 export function createPresenceReporter( ports: PresencePorts ) {
+	// A runtime with no page window (the headless runtime tests, a
+	// worker) has no person to count: it reports nothing.
+	if ( typeof window === "undefined" || typeof document === "undefined" ) return { dispose() {} };
 	const tally = createPresenceTally();
 	// Cleared by a hide or a blur, set again at the minute's start.
 	let shown = pageShown();
@@ -45,11 +48,16 @@ export function createPresenceReporter( ports: PresencePorts ) {
 	window.addEventListener( "pointermove", onMove, { capture: true, passive: true } );
 	window.addEventListener( "blur", onHidden );
 	document.addEventListener( "visibilitychange", onHidden );
-	const timer = setInterval( () => {
-		const report = tally.take( shown && pageShown(), navigator.webdriver === true );
+	// One timer re-armed each minute (no interval: the capability gate
+	// owns none).
+	let timer: ReturnType<typeof setTimeout>;
+	const report = () => {
+		const minute = tally.take( shown && pageShown(), navigator.webdriver === true );
 		shown = pageShown();
-		ports.session( { kind: "presence", report } );
-	}, PRESENCE_REPORT_MS );
+		ports.session( { kind: "presence", report: minute } );
+		timer = setTimeout( report, PRESENCE_REPORT_MS );
+	};
+	timer = setTimeout( report, PRESENCE_REPORT_MS );
 
 	return {
 		/*
@@ -58,7 +66,7 @@ export function createPresenceReporter( ports: PresencePorts ) {
 		================
 		*/
 		dispose() {
-			clearInterval( timer );
+			clearTimeout( timer );
 			for ( const kind of INPUT_EVENTS ) window.removeEventListener( kind, onInput, { capture: true } );
 			window.removeEventListener( "pointermove", onMove, { capture: true } );
 			window.removeEventListener( "blur", onHidden );
@@ -70,8 +78,12 @@ export function createPresenceReporter( ports: PresencePorts ) {
 /*
 ================
 pageShown
+
+Visible and focused; a page stub without hasFocus (the runtime tests')
+counts as focused, as its visibility alone decides.
 ================
 */
 function pageShown(): boolean {
-	return document.visibilityState === "visible" && document.hasFocus();
+	const focused = typeof document.hasFocus !== "function" || document.hasFocus();
+	return document.visibilityState === "visible" && focused;
 }

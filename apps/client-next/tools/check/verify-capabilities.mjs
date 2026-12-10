@@ -263,6 +263,8 @@ export const rules = {
 		runtime + "assets/worker/packs/blocks.ts",
 		runtime + "simulation/worker/network/network.ts",
 		runtime + "simulation/worker/network/wt-path.ts",
+		// The presence report's minute, re-armed per report and cleared on disposal.
+		runtime + "presence/presence.ts",
 		uiBridge
 	],
 	clearTimeout: [
@@ -272,6 +274,7 @@ export const rules = {
 		runtime + "assets/worker/packs/blocks.ts",
 		runtime + "simulation/worker/network/network.ts",
 		runtime + "simulation/worker/network/wt-path.ts",
+		runtime + "presence/presence.ts",
 		uiBridge
 	],
 	setInterval: [],
@@ -330,6 +333,8 @@ export const rules = {
 		runtime + "platform/features-menu.ts",
 		// The attendance notice's two buttons; the same lifetime signal removes them.
 		runtime + "platform/attendance-notice.ts",
+		// The presence report's trusted input, blur and visibility; its dispose removes them.
+		runtime + "presence/presence.ts",
 		device,
 		uiBridge,
 		runtime + "platform/ui/cursor.ts",

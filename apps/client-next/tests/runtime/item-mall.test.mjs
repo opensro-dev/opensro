@@ -693,13 +693,30 @@ test("Wear works on every avatar tab but the booth, and on any dressable offer (
 	const DRESS = 23295, BOOTH = 3848;
 	mall.previewState( { wearable: [ DRESS ] } );
 	const state = {
+		...catalogue(),
 		tabs: [
 			{ shop: 1, tab: 0, category: "MALL_AVATAR", label: "UIIT_STT_SILKMALL_BOOTH" },
 			{ shop: 1, tab: 4, category: "MALL_AVATAR", label: "UIIT_STT_SILKMALL_AVATAR_BOARD_CU" },
 			{ shop: 5, tab: 1, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_AVATA" }
 		]
 	};
-	const offer = ( shop, tab, itemIds ) => ({ shop, tab, itemIds });
+	/** @type {( shop: number, tab: number, itemIds: number[] ) => import("../../src/engine/contracts/item-mall.ts").MallOffer} */
+	const offer = ( shop, tab, itemIds ) => ({
+		currencyMask: 0,
+		group: 0,
+		shop,
+		tab,
+		slot: 0,
+		packageId: 0,
+		name: "",
+		description: "",
+		icon: "",
+		silk: 0,
+		giftSilk: 0,
+		allowsPoints: false,
+		purchaseLimit: 0,
+		itemIds
+	});
 	assert.equal( mall.wearEnabled( offer( 1, 0, [ BOOTH ] ), state ), false, "the booth tab" );
 	assert.equal( mall.wearEnabled( offer( 1, 4, [ BOOTH ] ), state ), true, "a board tab" );
 	assert.equal( mall.canWear( offer( 1, 4, [ DRESS ] ), state ), true, "a board dress" );

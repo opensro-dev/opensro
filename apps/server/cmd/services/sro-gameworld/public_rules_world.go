@@ -24,7 +24,6 @@ import (
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/quest"
 	"opensro.online/server/internal/game/world/alexandria"
-	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/pharaohtemple"
@@ -155,14 +154,8 @@ func worldRules() []publicstats.Rule {
 			Native: "There are no Mirror Dimension temples.",
 			Now:    "The two Mirror Dimension temple sets stand beside the Jupiter field, each a shared area of level 111-120 monsters.",
 			Why:    "High-level hunting from a later client, imported as optional content."},
-		{Flag: monster.EnvMuhan, On: monster.MuhanEnabled(),
-			Native: "There is no Muhan, the Battlefield of Infinity.",
-			Now:    "Muhan, the Battlefield of Infinity, stands open: eight arenas (solo and party, for levels 75, 85, 95 and 105) each run twenty waves of monsters.",
-			Why:    "Wave-defence hunting from a later client, imported as optional content."},
-		{Flag: battlearena.Env, On: battlearena.Enabled(),
-			Native: "There is no Battle Arena.",
-			Now:    "The Battle Arena takes applications at the arena manager: random, party and guild matches on the later client's Score and Capture the Flag arenas, paid in arena coins the arena exchanger trades for goods.",
-			Why:    "Player-versus-player matches from a later client, imported as optional content."},
+		muhanRule(),
+		battleArenaRule(),
 		styriaClashRule(),
 		{Flag: monster.EnvHunting2, On: monster.Hunting2Enabled(),
 			Native: "There is no second hunting ground set.",

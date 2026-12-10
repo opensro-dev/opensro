@@ -34,7 +34,8 @@ export const PRESENCE_TURN_DEGREES = 30;
 export const PRESENCE_MIN_SEGMENT = 2;
 // The counts saturate at the u16 field.
 const COUNT_MAX = 0xffff;
-const DEGREES_PER_RADIAN = 180 / Math.PI;
+// 180 / Math.PI, written out: module state is a literal.
+const DEGREES_PER_RADIAN = 57.29577951308232;
 
 export interface PresenceReport {
 	readonly inputs: number;

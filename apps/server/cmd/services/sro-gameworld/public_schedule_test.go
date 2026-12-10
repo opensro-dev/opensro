@@ -23,6 +23,7 @@ import (
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/social/eventbot"
+	"opensro.online/server/internal/game/world/battlearena"
 )
 
 // weekRows is how often a daily event is listed: its next occurrence and
@@ -240,13 +241,14 @@ func TestPublicScheduleKindsAllPublish(t *testing.T) {
 	now := scheduleTestDay.Add(time.Hour)
 	src := scheduleSources{halloween: halloweenOn(t, scheduleTestDay, scheduleTestDay.AddDate(0, 0, 7)),
 		christmas: christmasOn(t, scheduleTestDay, scheduleTestDay.AddDate(0, 0, 7)),
-		styriaOn:  true, eventBot: eventBotFixture(t)}
+		styriaOn:  true, eventBot: eventBotFixture(t), arena: battlearena.DefaultSlots, arenaOn: true}
 	seen := map[string]bool{}
 	for _, event := range publicSchedule(src, now) {
 		seen[event.Kind] = true
 	}
 	for _, kind := range []string{publicstats.ScheduleKindMaintenance, publicstats.ScheduleKindFlagWarSignup, publicstats.ScheduleKindFlagWar, publicstats.ScheduleKindHalloween, publicstats.ScheduleKindEventBot,
-		publicstats.ScheduleKindChristmas, publicstats.ScheduleKindStyriaClashSignup, publicstats.ScheduleKindStyriaClash} {
+		publicstats.ScheduleKindChristmas, publicstats.ScheduleKindStyriaClashSignup, publicstats.ScheduleKindStyriaClash,
+		publicstats.ScheduleKindBattleArenaSignup} {
 		if !seen[kind] {
 			t.Errorf("kind %q is never published", kind)
 		}
@@ -359,5 +361,33 @@ func TestFlagWarHourlyListsOneRowAndTheNextMatch(t *testing.T) {
 	}
 	if !next.Start.Equal(time.Date(2026, 12, 11, 14, 0, 0, 0, time.UTC)) {
 		t.Fatalf("next match = %+v", next)
+	}
+}
+
+/*
+================
+TestPublicScheduleListsTheArenaWindowsOfTheNextDay
+
+Every Battle Arena window opens once in the next day: the one open now
+runs, each names its mode and rules, and a switched-off arena lists none.
+================
+*/
+func TestPublicScheduleListsTheArenaWindowsOfTheNextDay(t *testing.T) {
+	now := scheduleTestDay.Add(20*time.Minute + 5*time.Minute)
+	src := scheduleSources{flagWarOff: true, arena: battlearena.DefaultSlots, arenaOn: true}
+	windows := eventsOfKind(publicSchedule(src, now), publicstats.ScheduleKindBattleArenaSignup)
+	if len(windows) != len(battlearena.DefaultSlots) {
+		t.Fatalf("%d windows, want %d", len(windows), len(battlearena.DefaultSlots))
+	}
+	first := windows[0]
+	if !first.Running || first.Title != "Battle Arena sign-up (Party, Flag)" || first.End.Sub(first.Start) != battlearena.ParticipationWindow {
+		t.Fatalf("first window = %+v, want the running 00:20 party flag sign-up", first)
+	}
+	if windows[1].Running {
+		t.Fatalf("second window %+v runs before it opens", windows[1])
+	}
+	src.arenaOn = false
+	if off := eventsOfKind(publicSchedule(src, now), publicstats.ScheduleKindBattleArenaSignup); len(off) != 0 {
+		t.Fatalf("switched off: %d windows", len(off))
 	}
 }

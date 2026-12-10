@@ -12,6 +12,11 @@
 			"functions": ["record", "stop"]
 		},
 		{
+			"consumer": "src/engine/runtime/presence/presence.ts",
+			"provider": "src/engine/runtime/runtime.ts",
+			"functions": ["session"]
+		},
+		{
 			"consumer": "src/engine/runtime/replay/replay.ts",
 			"provider": "src/engine/runtime/runtime.ts",
 			"functions": ["entities", "session"]
@@ -25,6 +30,11 @@
 			"consumer": "src/engine/runtime/input/input.ts",
 			"provider": "src/engine/runtime/replay/input-capture.ts",
 			"functions": ["callback:observe:0"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-lifetime.ts",
+			"provider": "src/engine/runtime/presence/presence.ts",
+			"functions": ["dispose"]
 		},
 		{
 			"consumer": "src/engine/runtime/runtime-lifetime.ts",

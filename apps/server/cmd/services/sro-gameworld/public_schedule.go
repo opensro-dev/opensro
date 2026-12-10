@@ -20,7 +20,9 @@ The sources:
   - the Christmas event's window, when its switch and mode run it;
   - the Styria Clash's daily sign-up and match on every day of the
     week, or its open queue, when its switch is on;
-  - the EventBot host's data-file rows, when its switch is on (#3533).
+  - the EventBot host's data-file rows, when its switch is on (#3533);
+  - the Battle Arena's sign-up windows of the next day, when its switch
+    is on (#3910).
 
 Port-only, not native: the original has no public read API.
 
@@ -39,6 +41,7 @@ import (
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/siege"
 	"opensro.online/server/internal/game/social/eventbot"
+	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/styria"
 )
 
@@ -74,6 +77,10 @@ type scheduleSources struct {
 	// eventBot is the EventBot host; nil or a disabled host lists no
 	// chat events (port-only #3533).
 	eventBot *eventbot.Host
+	// arena is the Battle Arena's daily windows; arenaOn its switch
+	// (SRO_BATTLE_ARENA), off lists nothing.
+	arena   []battlearena.Slot
+	arenaOn bool
 	// flagWarOff leaves Capture the Flag out (no action runtime wired).
 	flagWarOff bool
 	// flagWarCancelled answers whether the match starting at an instant
@@ -95,7 +102,8 @@ func scheduleSourcesOf(game *gameplayPlane) scheduleSources {
 	}
 	return scheduleSources{siege: game.siege, flagWar: game.items.FlagWar, halloween: game.items.Halloween,
 		christmas: game.items.Christmas, styria: game.items.Styria, styriaOn: styria.Enabled(),
-		eventBot: game.eventBot, flagWarCancelled: game.items.FlagWarCancelled}
+		eventBot: game.eventBot, flagWarCancelled: game.items.FlagWarCancelled,
+		arena: game.items.BattleArenaSlots, arenaOn: battlearena.Enabled()}
 }
 
 /*
@@ -132,6 +140,9 @@ func publicSchedule(src scheduleSources, now time.Time) []publicstats.ScheduledE
 	}
 	if src.styriaOn {
 		events = append(events, styriaEvents(src.styria, now)...)
+	}
+	if src.arenaOn {
+		events = append(events, arenaEvents(src.arena, now)...)
 	}
 	for _, occurrence := range src.eventBot.ScheduledEvents(now) {
 		events = append(events, publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindEventBot,
@@ -272,4 +283,22 @@ The same event the given number of days later, not running.
 func laterDay(event publicstats.ScheduledEvent, days int) publicstats.ScheduledEvent {
 	event.Start, event.End, event.Running = event.Start.AddDate(0, 0, days), event.End.AddDate(0, 0, days), false
 	return event
+}
+
+/*
+================
+arenaEvents
+
+The Battle Arena's sign-up windows of the next day, each titled with its
+mode and rules; one open now is running.
+================
+*/
+func arenaEvents(slots []battlearena.Slot, now time.Time) []publicstats.ScheduledEvent {
+	var events []publicstats.ScheduledEvent
+	for _, window := range battlearena.UpcomingWindows(slots, now) {
+		events = append(events, publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindBattleArenaSignup,
+			Title: "Battle Arena sign-up (" + window.Slot.Describe() + ")", Start: window.Open, End: window.Close,
+			Running: !now.Before(window.Open)})
+	}
+	return events
 }

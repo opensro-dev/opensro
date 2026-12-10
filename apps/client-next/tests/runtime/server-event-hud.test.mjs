@@ -50,6 +50,7 @@ test("the gauge steps left of an extended quickslot bar at its default spot", ()
 	// Owner 2026-12-11: the bar's default (right edge, y 181) sat under the
 	// gauge. The gauge's right end now stops 4 px left of the bar; a bar
 	// moved elsewhere leaves the gauge under the minimap.
+	/** @type {[number, number, number, number]} */
 	const bar = [ 962, 181, 36, 400 ];
 	const beside = serverEventLayout( 1024, [ 895, 0, 140, 184 ], bar );
 	assert.equal( beside.snow[0] + 122, 962 - 4 );
