@@ -387,7 +387,8 @@ export function equipmentBroken( typeFlags: number, durability: number ): boolea
 	const family = (typeFlags >> 7) & 15;
 	const equipment = (typeFlags & 2) === 0 && (typeFlags & 0x1c) === 0xc && (typeFlags & 0x60) === 0x20;
 	return durability === 0 &&
-		!(equipment && (family === JOB_EQUIP_FAMILY || family === 5 || family === 12 || family === 13 || family === 14));
+		!(equipment &&
+			(family === JOB_EQUIP_FAMILY || family === 5 || family === 12 || family === 13 || family === 14));
 }
 
 /*
