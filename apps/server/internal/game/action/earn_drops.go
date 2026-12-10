@@ -240,12 +240,27 @@ the boss's world, so their world names the Forgotten World layer.
 ================
 */
 func classifyEarnKill(mob monster.Instance, looter *enterworld.Character) earnKill {
-	kill := earnKill{unique: monster.RarityIsUnique(mob.Rarity()), degree: earnStoneDegree(mob.Ref.Level)}
 	_, bandTop, fgw := temple.Band(int(instance.ID(domain.CharacterWorldInstance(looter)).Definition()))
-	fgwBoss := fgw && monster.RarityAnnounces(mob.Rarity())
-	grade := mob.Rarity() & earnRarityGradeMask
+	if !fgw {
+		bandTop = 0
+	}
+	return earnKillOf(mob.Ref.BaseCodename(), mob.Ref.Level, mob.Rarity(), bandTop)
+}
+
+/*
+================
+earnKillOf
+
+A kill's stone source from the monster alone: fgwBandTop is the top
+level of the Forgotten World band it dies in, 0 outside one.
+================
+*/
+func earnKillOf(baseCodename string, level, rarity uint8, fgwBandTop int) earnKill {
+	kill := earnKill{unique: monster.RarityIsUnique(rarity), degree: earnStoneDegree(level)}
+	fgwBoss := fgwBandTop > 0 && monster.RarityAnnounces(rarity)
+	grade := rarity & earnRarityGradeMask
 	switch {
-	case earnDegree10Bosses[mob.Ref.BaseCodename()] || fgwBoss && bandTop == earnDegree10BandTop:
+	case earnDegree10Bosses[baseCodename] || fgwBoss && fgwBandTop == earnDegree10BandTop:
 		kill.source, kill.degree = EarnSourceDegree10Boss, earnDegree10
 	case fgwBoss:
 		kill.source = EarnSourceFGWBoss
@@ -255,6 +270,36 @@ func classifyEarnKill(mob monster.Instance, looter *enterworld.Character) earnKi
 		kill.source = EarnSourceChampion
 	}
 	return kill
+}
+
+/*
+================
+EarnDropsFor
+
+The items the rows can drop for one kill and each one's chance per
+kill: a row's chance split evenly over its picks, as applyEarnDrops
+rolls it. The catalogue publishes these per monster and form.
+================
+*/
+func EarnDropsFor(baseCodename string, level, rarity uint8, fgwBandTop int) []EarnDrop {
+	kill := earnKillOf(baseCodename, level, rarity, fgwBandTop)
+	var drops []EarnDrop
+	for _, row := range EarnDropRows {
+		if !earnRowMatches(row, kill) {
+			continue
+		}
+		picks := EarnRowCodenames(row, kill.degree)
+		for _, codename := range picks {
+			drops = append(drops, EarnDrop{Codename: codename, Chance: float64(row.ChanceBps) / earnDropBps / float64(len(picks))})
+		}
+	}
+	return drops
+}
+
+// EarnDrop is one item a kill's rows can drop, and its chance per kill.
+type EarnDrop struct {
+	Codename string
+	Chance   float64
 }
 
 /*

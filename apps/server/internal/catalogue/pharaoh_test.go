@@ -34,7 +34,7 @@ func TestPharaohGearRateScalesTheTombDrops(t *testing.T) {
 			PharaohGearRate: rate}
 	}
 	variant := func(grade uint8, rate uint8) MonsterVariant {
-		variants := monsterVariants(ref(grade, rate), false)
+		variants := monsterVariants(ref(grade, rate), false, MonsterSource{})
 		if len(variants) != 1 {
 			t.Fatalf("grade %d: %d variants, want 1", grade, len(variants))
 		}

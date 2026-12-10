@@ -44,12 +44,12 @@ func TestMonsterVariantsFollowTheSpawnRoll(t *testing.T) {
 		{"quest monster", monster.MonsterRef{Codename: "MOB_QT_A", Level: 10, TypeID4: questMonsterTypeID4}, true, "normal,champion,giant,"},
 		{"unique", monster.MonsterRef{Codename: "MOB_U", Level: 20, TypeID4: 1, MonsterType: gradeUnique}, true, "unique,"},
 	} {
-		if got := grades(monsterVariants(tc.ref, tc.promotes)); got != tc.want {
+		if got := grades(monsterVariants(tc.ref, tc.promotes, MonsterSource{})); got != tc.want {
 			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
 		}
 	}
-	party := monsterVariants(monster.MonsterRef{Codename: "MOB_A", Level: 10, TypeID4: 1}, false)[1]
-	normal := monsterVariants(monster.MonsterRef{Codename: "MOB_A", Level: 10, TypeID4: 1}, false)[0]
+	party := monsterVariants(monster.MonsterRef{Codename: "MOB_A", Level: 10, TypeID4: 1}, false, MonsterSource{})[1]
+	normal := monsterVariants(monster.MonsterRef{Codename: "MOB_A", Level: 10, TypeID4: 1}, false, MonsterSource{})[0]
 	if party.GoldMax != normal.GoldMax*9 || party.Attempts != normal.Attempts*9 {
 		t.Fatalf("party %+v against normal %+v: gold and attempts are nine times over", party, normal)
 	}

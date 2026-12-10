@@ -18,14 +18,15 @@ import (
 
 // schemaEnums are the enums a struct field can name with its enum tag.
 var schemaEnums = map[string][]string{
-	"status":     statusEnum,
-	"race":       raceEnum,
-	"gender":     genderEnum,
-	"grade":      gradeEnum,
-	"currency":   currencyEnum,
-	"rarity":     rarityEnum,
-	"searchKind": searchKindEnum,
-	"noteArea":   noteAreaEnum,
+	"status":          statusEnum,
+	"race":            raceEnum,
+	"gender":          genderEnum,
+	"grade":           gradeEnum,
+	"currency":        currencyEnum,
+	"rarity":          rarityEnum,
+	"searchKind":      searchKindEnum,
+	"noteArea":        noteAreaEnum,
+	"killExtraSource": killExtraSourceEnum,
 }
 
 /*

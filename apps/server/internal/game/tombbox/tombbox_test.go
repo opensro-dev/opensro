@@ -102,3 +102,29 @@ func TestSwitchAndLookups(t *testing.T) {
 		t.Fatal("tomb prefix test is wrong")
 	}
 }
+
+/*
+================
+TestKeyChancePerKillCountsEveryDraw
+
+The published odds are KeyDrops' own: every pair of 15-bit draws is
+counted for the rarest key alone and in a party monster, and the share
+that drops a key must equal KeyChancePerKill exactly.
+================
+*/
+func TestKeyChancePerKillCountsEveryDraw(t *testing.T) {
+	hero := Boxes[len(Boxes)-1]
+	for _, party := range []bool{false, true} {
+		hits := 0
+		for hi := uint32(0); hi <= randMax; hi++ {
+			for lo := uint32(0); lo <= randMax; lo++ {
+				if KeyDrops(hero, party, hi, lo) {
+					hits++
+				}
+			}
+		}
+		if got, want := KeyChancePerKill(hero, party), float64(hits)/keyDrawSpan; got != want {
+			t.Fatalf("party %v: KeyChancePerKill = %v, every draw counted = %v", party, got, want)
+		}
+	}
+}
