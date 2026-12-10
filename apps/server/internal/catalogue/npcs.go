@@ -73,6 +73,13 @@ type NpcGood struct {
 	// Stack is the count one purchase gives, when more than one.
 	Stack uint16 `json:"stack,omitempty"`
 	Plus  uint8  `json:"plus,omitempty"`
+	// HonorPrice is the honor row of a gold-and-honor package (the Honor
+	// Shop's pets: Price gold plus this much honor), as the shop charges
+	// both; an honor-only good keeps its honor in Price.
+	HonorPrice uint64 `json:"honorPrice,omitempty"`
+	// Bound marks a good delivered bound to its buyer (port-only, custom:
+	// the earned Honor Shop goods).
+	Bound bool `json:"bound,omitempty"`
 }
 
 /*
@@ -217,7 +224,8 @@ func npcTabs(groups []simulation.NpcTalkStoreGroup, shops *commerce.Catalog) []N
 				if offer.Ref == nil {
 					continue
 				}
-				good := NpcGood{ItemID: offer.Ref.RefObjID, Price: offer.Price, Currency: currencyName(offer.Currency)}
+				good := NpcGood{ItemID: offer.Ref.RefObjID, Price: offer.Price, Currency: currencyName(offer.Currency),
+					HonorPrice: offer.HonorPrice, Bound: offer.CharacterBound}
 				if offer.Stack > 1 {
 					good.Stack = offer.Stack
 				}
