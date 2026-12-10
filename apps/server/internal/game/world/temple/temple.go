@@ -173,6 +173,24 @@ func SilencesUniqueNotices(code string) bool {
 
 /*
 ================
+BandTopOfLevel
+
+The top level of the native band (inclusive) whose worlds a temple
+monster of this level stands in: each band's species carry levels inside
+it. False for a level no band covers.
+================
+*/
+func BandTopOfLevel(level int) (int, bool) {
+	for _, world := range worlds {
+		if level >= world.MinLevel && level <= world.MaxLevel {
+			return world.MaxLevel, true
+		}
+	}
+	return 0, false
+}
+
+/*
+================
 Band
 
 The level band (inclusive) a temple world admits, from its source

@@ -19,6 +19,7 @@ package catalogue
 import (
 	"time"
 
+	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/progression"
 )
 
@@ -26,7 +27,9 @@ import (
 ================
 EventDrop
 
-One kill's event drop: the item and its per-kill chance in percent.
+One kill's event drop: the item and its per-kill chance in percent. It
+rolls on an ordinary monster's kill (no unique), outside the shard's
+drop rates and the drop cap.
 ================
 */
 type EventDrop struct {
@@ -35,7 +38,10 @@ type EventDrop struct {
 	// items table.
 	Codename string `json:"codename"`
 	// ChancePercent is the per-kill chance in percent (5 is 5%).
-	ChancePercent int `json:"chancePercent"`
+	ChancePercent float64 `json:"chancePercent"`
+	// LevelGap says the drop passes the level-gap admission like any
+	// ordinary drop (a hunter far above the monster loots nothing).
+	LevelGap bool `json:"levelGap,omitempty" doc:"The drop passes the native level-gap admission like an ordinary drop, so a hunter far above the monster loots nothing. Absent: every eligible kill rolls it."`
 	// DailyCap is how many of the item one character may mint per day
 	// (0: no cap). The day resets at 04:00 UTC.
 	DailyCap int `json:"dailyCap,omitempty"`
@@ -111,8 +117,10 @@ compares the published window with its own clock.
 */
 func BuildEvents(header Header, itemID func(string) uint32) EventsFile {
 	file := EventsFile{Header: header, Events: []EventRow{}}
-	if event := halloweenEventRow(itemID); event != nil {
-		file.Events = append(file.Events, *event)
+	for _, event := range []*EventRow{christmasEventRow(itemID), halloweenEventRow(itemID)} {
+		if event != nil {
+			file.Events = append(file.Events, *event)
+		}
 	}
 	return file
 }
@@ -141,7 +149,7 @@ func halloweenEventRow(itemID func(string) uint32) *EventRow {
 		StartsAt: startsAt.Format(time.RFC3339), EndsAt: endsAt.Format(time.RFC3339)}
 	if boxID := itemID(progression.HalloweenBoxCodename); boxID != 0 {
 		row.Drops = []EventDrop{{ItemID: boxID, Codename: progression.HalloweenBoxCodename,
-			ChancePercent: progression.HalloweenBoxDropChancePercent,
+			ChancePercent: float64(progression.HalloweenBoxDropChancePercent),
 			DailyCap:      progression.HalloweenBoxDailyCap}}
 	}
 	for _, gift := range progression.HalloweenGifts() {
@@ -159,6 +167,42 @@ func halloweenEventRow(itemID func(string) uint32) *EventRow {
 		}
 		row.Prizes = append(row.Prizes, EventGift{ItemID: id, Codename: prize.Codename,
 			Count: 1, BoxPrice: int(prize.Price)})
+	}
+	return &row
+}
+
+/*
+================
+christmasEventRow
+
+The Christmas event's So-Ok row (So-Ok's Christmas Gift, the so_ok_2006
+and full modes), or nil while the shard does not run it. An ordinary
+monster's kill may leave one Jewel Box past the level gap
+(sookChristmasBoxDrop); Santa So-Ok trades one box for one rolled gift,
+the earned Gacha Card among them while SRO_GACHA_EARN_SOURCES runs.
+================
+*/
+func christmasEventRow(itemID func(string) uint32) *EventRow {
+	event := progression.SoOkChristmasFromEnv()
+	if !event.Enabled() || !event.WindowValid() || event.ConfigErr() != nil {
+		return nil
+	}
+	startsAt, endsAt, valid := event.Window()
+	if !valid {
+		return nil
+	}
+	row := EventRow{ID: "christmas", Name: "So-Ok's Christmas Gift",
+		StartsAt: startsAt.Format(time.RFC3339), EndsAt: endsAt.Format(time.RFC3339)}
+	if boxID := itemID(progression.SoOkChristmasBoxCodename); boxID != 0 {
+		row.Drops = []EventDrop{{ItemID: boxID, Codename: progression.SoOkChristmasBoxCodename,
+			ChancePercent: event.BoxChancePercent(), LevelGap: true}}
+	}
+	for _, gift := range action.SoOkChristmasGifts(event, action.GachaEarnSourcesFromEnv()) {
+		id := itemID(gift.Codename)
+		if id == 0 {
+			continue
+		}
+		row.Gifts = append(row.Gifts, EventGift{ItemID: id, Codename: gift.Codename, Count: gift.Count, Weight: gift.Weight})
 	}
 	return &row
 }

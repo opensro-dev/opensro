@@ -78,6 +78,9 @@ type MonsterVariant struct {
 	// GoldMin and GoldMax bound one gold heap; a kill makes one per pass.
 	GoldMin uint64 `json:"goldMin"`
 	GoldMax uint64 `json:"goldMax"`
+	// Extras are the drops this form's kill adds outside its loot tables
+	// (killextras.go).
+	Extras []KillExtra `json:"extras,omitempty" doc:"Port-only drops this form's kill adds outside its loot tables, the level gap and the drop cap: the wave 1 drop rows, a unique's lucky drops and the Ch'in Tomb keys. Absent while none runs for it."`
 }
 
 /*
@@ -184,6 +187,9 @@ type MonsterSource struct {
 	// PrepassRefuses says whether the prepass constructor refuses a
 	// codename (action.UniquePrepassRefuses); nil publishes no prepass odds.
 	PrepassRefuses func(codename string) bool
+	// KillExtras are the switches of the drops a kill adds outside its
+	// loot tables (KillExtraRulesFromEnv); the zero value publishes none.
+	KillExtras KillExtraRules
 }
 
 /*
@@ -225,7 +231,7 @@ func BuildMonsters(source MonsterSource) ([]Monster, error) {
 		}
 		m := Monster{ID: id, Codename: ref.Codename, Name: ref.Name, Level: int(ref.Level), HP: ref.MaxHP,
 			Grade: gradeName(ref.MonsterType), Country: ref.Country, Model: strings.ToLower(strings.ReplaceAll(ref.ModelPath, "\\", "/")), Regions: sortedRegions(regions[id]),
-			Variants: monsterVariants(ref, promotes[id]), Table: equipmentTableKey(ref.Level, ref.Country), Drops: []MonsterDrop{}}
+			Variants: monsterVariants(ref, promotes[id], source), Table: equipmentTableKey(ref.Level, ref.Country), Drops: []MonsterDrop{}}
 		if m.Name == "" {
 			m.Name = ref.Codename
 		}
@@ -357,7 +363,7 @@ that forces its own grade (RarityOverride) is per position, not per
 reference, so it is not listed here.
 ================
 */
-func monsterVariants(ref monster.MonsterRef, promotes bool) []MonsterVariant {
+func monsterVariants(ref monster.MonsterRef, promotes bool, source MonsterSource) []MonsterVariant {
 	grades := []uint8{ref.MonsterType}
 	if ref.MonsterType == gradeNormal {
 		if promotes {
@@ -372,7 +378,8 @@ func monsterVariants(ref monster.MonsterRef, promotes bool) []MonsterVariant {
 		capacity, passes, attempts := loot.MonsterDropBudget(grade, ref.BaseCodename())
 		goldMin, goldMax, _ := action.MonsterGoldHeapRange(ref.Level, grade)
 		variant := MonsterVariant{Grade: gradeName(grade), Party: grade>>4 == 1, Capacity: capacity, Passes: passes,
-			Attempts: attempts, GoldMin: goldMin, GoldMax: goldMax}
+			Attempts: attempts, GoldMin: goldMin, GoldMax: goldMax,
+			Extras: killExtras(ref, grade, source.KillExtras, source.ItemID)}
 		// Port-only, not native: the Pharaoh Tomb gear rate the tomb
 		// stamped on the reference (monster.EnvPharaohGearRate) rides on
 		// its own field. The runtime (monsterloot.go) spends it on the

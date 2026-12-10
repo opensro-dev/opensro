@@ -21,7 +21,10 @@ investigations/server/tomb-treasure-boxes.
 */
 package tombbox
 
-import "strings"
+import (
+	"math"
+	"strings"
+)
 
 // Env is the switch; absent and unknown values leave the tomb native.
 const Env = "SRO_TOMB_TREASURE_BOXES"
@@ -200,6 +203,15 @@ func PickOutcome(box Box, draw uint32) int {
 // keyRollScale is the key roll's resolution: a million steps.
 const keyRollScale = 1_000_000
 
+// keyDrawSpan is the span of the key roll's 30-bit draw (two 15-bit
+// draws), and keyDrawWraps how many whole roll scales it holds: the
+// residues below keyDrawTail come up once more than the rest.
+const (
+	keyDrawSpan  = (randMax + 1) * (randMax + 1)
+	keyDrawWraps = keyDrawSpan / keyRollScale
+	keyDrawTail  = keyDrawSpan % keyRollScale
+)
+
 /*
 ================
 KeyDrops
@@ -220,6 +232,45 @@ func KeyDrops(box Box, party bool, hi, lo uint32) bool {
 		return false
 	}
 	return chance/100 >= r
+}
+
+/*
+================
+KeyChancePerKill
+
+KeyDrops' exact odds for one tomb monster death: the share of the
+30-bit draws whose step lands in 1..steps, steps the last one the
+chance still covers. The draw's modulo makes the low residues a little
+likelier, which the count keeps.
+================
+*/
+func KeyChancePerKill(box Box, party bool) float64 {
+	chance := box.KeyChance
+	if party {
+		chance *= PartyKeyFactor
+	}
+	steps := keyStepsCovered(chance / 100)
+	hits := keyDrawWraps*steps + min(steps, keyDrawTail-1)
+	return float64(hits) / keyDrawSpan
+}
+
+/*
+================
+keyStepsCovered
+
+The last step k (below the scale) with k/scale <= p, as KeyDrops
+compares it in floating point.
+================
+*/
+func keyStepsCovered(p float64) int {
+	steps := min(int(math.Floor(p*keyRollScale)), keyRollScale-1)
+	for steps+1 < keyRollScale && float64(steps+1)/keyRollScale <= p {
+		steps++
+	}
+	for steps > 0 && float64(steps)/keyRollScale > p {
+		steps--
+	}
+	return max(steps, 0)
 }
 
 /*

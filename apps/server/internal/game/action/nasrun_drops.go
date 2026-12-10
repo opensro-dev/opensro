@@ -32,6 +32,7 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/nasrun"
@@ -146,4 +147,43 @@ func nasrunSpiritFor(c *enterworld.Character) string {
 		return nasrunDropSpiritFemale
 	}
 	return nasrunDropSpiritMale
+}
+
+/*
+================
+LuckyDrop
+
+One lucky drop a unique kill can put in a contributor's bag: the item
+(Alt the other sex's row, for the Spirit) and its chance per kill.
+================
+*/
+type LuckyDrop struct {
+	Codename string
+	Alt      string
+	Chance   float64
+}
+
+/*
+================
+UniqueLuckyDrops
+
+The lucky drops payNasrunLuckyDropsInsideDoor rolls for each eligible
+contributor of a kill of baseCodename: the Spirit and Sabakun's jewel
+at the unique's odds, and with cardsOn (SRO_GACHA_EARN_SOURCES) the
+bound Gacha Card. None for a monster outside the token table.
+================
+*/
+func UniqueLuckyDrops(baseCodename string, cardsOn bool) []LuckyDrop {
+	spiritBps, jewelBps, ok := nasrun.LuckyDropOdds(baseCodename)
+	if !ok {
+		return nil
+	}
+	drops := []LuckyDrop{
+		{Codename: nasrunDropSpiritMale, Alt: nasrunDropSpiritFemale, Chance: float64(spiritBps) / nasrun.DropBps},
+		{Codename: nasrunDropJewel, Chance: float64(jewelBps) / nasrun.DropBps},
+	}
+	if cardsOn {
+		drops = append(drops, LuckyDrop{Codename: gacha.CardCodename, Chance: float64(luckyGachaCardBps) / nasrun.DropBps})
+	}
+	return drops
 }

@@ -142,8 +142,21 @@ So-Ok's gift pool, with the bound card while the switch is on.
 ================
 */
 func (rt *Runtime) sookChristmasGifts() []progression.HalloweenGift {
-	gifts := rt.SoOkChristmas.Gifts()
-	if !rt.GachaEarnSources {
+	return SoOkChristmasGifts(rt.SoOkChristmas, rt.GachaEarnSources)
+}
+
+/*
+================
+SoOkChristmasGifts
+
+Santa So-Ok's gift pool: the event's rows, and with cardsOn
+(SRO_GACHA_EARN_SOURCES) the bound Gacha Card at its weight. The
+catalogue publishes the same pool (events.json).
+================
+*/
+func SoOkChristmasGifts(event progression.SoOkChristmas, cardsOn bool) []progression.HalloweenGift {
+	gifts := event.Gifts()
+	if !cardsOn {
 		return gifts
 	}
 	card := progression.HalloweenGift{Codename: gacha.CardCodename, Count: earnedGachaCardCount,
