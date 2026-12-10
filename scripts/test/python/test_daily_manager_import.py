@@ -17,6 +17,7 @@ checking belong to their own suites.
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import pk2_fixture
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -102,7 +103,24 @@ def write_variant(native, output):
 	(text / "npcchat.txt").write_bytes(later_fixtures.utf16([]))
 	(text / "npcpos.txt").write_bytes(later_fixtures.utf16([NATIVE_STAND]))
 	(text / "textquest.txt").write_bytes(later_fixtures.utf16([NATIVE_SPEECH]))
+	for table in ("questdata.txt", "questcontentsdata.txt"):
+		(text / table).write_bytes(later_fixtures.utf16([]))
 	return text
+
+
+# ================
+# write_dailies
+#
+# A daily-quest table (#6167) for the layer to stage beside the managers.
+# ================
+def write_dailies(path, codes):
+	texts = {field: field for field in ("title", "objective", "offer", "complete", "inventoryFull", "countLimit",
+		"rewardTitle", "rewardBody")}
+	rows = [{"codename": code, "id": 30001 + at, "enabled": True, "npc": "NPC_CH_DAYMISSION", "level": 1,
+		"objective": {"kind": "kill", "monsters": ["MOB_CH_MANGNYANG"], "count": 5},
+		"rewards": {"exp": 1, "skillPoints": 1, "honor": 1}, "text": texts} for at, code in enumerate(codes)]
+	path.write_text(json.dumps({"quests": rows}), encoding="utf-8")
+	return path
 
 
 # ================
@@ -115,7 +133,7 @@ class DailyManagerImportTest(unittest.TestCase):
 	# The archive boundary: the later tables read from a folder, no pin
 	# check, no resource bytes.
 	# ================
-	def patched(self, later):
+	def patched(self, later, daily_codes=()):
 		read = later_tables.Archive.tree(later)
 		patches = (
 			mock.patch.object(daily.pin_file, "require_pinned_archives"),
@@ -125,6 +143,9 @@ class DailyManagerImportTest(unittest.TestCase):
 		for patch in patches:
 			patch.start()
 			self.addCleanup(patch.stop)
+		table = mock.patch.object(daily.daily_quest_tables, "TABLE_PATH", write_dailies(later / "daily-quests.json", daily_codes))
+		table.start()
+		self.addCleanup(table.stop)
 		closure = mock.patch.object(daily.shared, "copy_resource_closure", return_value=[])
 		self.addCleanup(closure.stop)
 		return closure.start()
@@ -192,6 +213,27 @@ class DailyManagerImportTest(unittest.TestCase):
 			for name in (daily.CHARACTER_SHARD, daily.SKILL_SHARD):
 				self.assertFalse((text / name).exists(), name)
 			self.assertFalse((output / daily.MARKER).exists())
+
+	# ================
+	# test_daily_quests_stage_with_the_managers
+	#
+	# The managers' daily quests (#6167) stage with the layer and leave
+	# with it.
+	# ================
+	def test_daily_quests_stage_with_the_managers(self):
+		with tempfile.TemporaryDirectory() as temp:
+			base = Path(temp)
+			native, output, later = base / "native", base / "out", base / "later"
+			later.mkdir()
+			write_later(later)
+			text = write_variant(native, output)
+			self.patched(later, ["QSP_PORT_DAILY_T"])
+			summary = daily.add_daily_managers(native, output, {daily.build_env.V1696_ROOT_ENV: str(later)})
+			self.assertEqual(summary["dailyQuests"], ["QSP_PORT_DAILY_T"])
+			quests = [row[2] for row in daily.tables.table_rows((text / "questdata.txt").read_bytes())]
+			self.assertEqual(quests, ["QSP_PORT_DAILY_T"])
+			daily.add_daily_managers(native, output, {})
+			self.assertEqual(daily.tables.table_rows((text / "questdata.txt").read_bytes()), [])
 
 	# ================
 	# test_missing_speech_refuses
