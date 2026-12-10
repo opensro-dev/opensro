@@ -98,8 +98,7 @@ var unlistedSettings = map[string]string{
 	"SRO_ACTIVITY_HONOR_MIN_POINTS":       "Activity Honor ranking threshold, tuning of the SRO_ACTIVITY_HONOR rule",
 	"SRO_ACTIVITY_HONOR_EVALUATION_HOURS": "Activity Honor evaluation interval, tuning of the SRO_ACTIVITY_HONOR rule",
 	"SRO_ACTIVITY_HONOR_WEEK_DAYS":        "Activity Honor week length, tuning of the SRO_ACTIVITY_HONOR rule",
-	"SRO_ACTIVITY_HONOR_REWARDS":          "Activity Honor award amounts, tuning of the SRO_ACTIVITY_HONOR rule",
-	"SRO_ACTIVITY_HONOR_CAPS":             "Activity Honor daily caps, tuning of the SRO_ACTIVITY_HONOR rule",
+	"SRO_ACTIVITY_HONOR_CAPS":             "Activity Honor daily caps, shown in the SRO_ACTIVITY_HONOR_REWARDS sources rule",
 	// Build-time inputs (#1745): the variant build's import tools read
 	// them when the server data is built; the GameWorld reads neither,
 	// so there is no running rule for the page to state.

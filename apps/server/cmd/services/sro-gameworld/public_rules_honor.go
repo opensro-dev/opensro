@@ -1,0 +1,159 @@
+/*
+===========================================================================
+
+public_rules_honor.go - the Activity Honor sources row of the public rules page
+
+Port-only, custom (wave 1 "Earn, Don't Buy", slice 2). The row states
+which activities pay honor and how much, read from the shard's own
+SRO_ACTIVITY_HONOR_REWARDS and SRO_ACTIVITY_HONOR_CAPS, so the page
+says what this shard pays. An activity whose price is unset pays
+nothing and is left out; no priced activity leaves the row off.
+
+The unique-kill award is not here: it has its own table and its own
+row (the Devil's Spirit rule).
+
+===========================================================================
+*/
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+
+	"opensro.online/server/internal/agent/publicstats"
+	"opensro.online/server/internal/game/honor"
+)
+
+// The priced keys of the activities whose payers are already written.
+const (
+	honorKeyStyriaWin         = "styria-win"
+	honorKeyStyriaDraw        = "styria-draw"
+	honorKeyStyriaLoss        = "styria-loss"
+	honorKeyArenaFinish       = "battlearena-finish"
+	honorKeyArenaWin          = "battlearena-win"
+	honorRulesTakingPart      = "Only players who took part earn: a hit on an enemy, a heal or buff on an ally who was fighting, or a score; Capture the Flag counts fights away from your own base, and a capture."
+	honorRulesCapsDayText     = "Daily caps, from 04:00 to 04:00 UTC: %s."
+	honorRulesTotalCapText    = "%d in all (achievements aside)"
+	honorRulesSourceSeparator = "; "
+)
+
+/*
+================
+honorSourceLine
+
+One activity of the row: its label and how its keys read. Each part
+is a printf format of one price.
+================
+*/
+type honorSourceLine struct {
+	source string // the caps key
+	label  string
+	parts  []honorSourcePart
+}
+
+/*
+================
+honorSourcePart
+================
+*/
+type honorSourcePart struct {
+	key    string
+	format string
+}
+
+// honorSourceLines are the activities in the row's order.
+var honorSourceLines = []honorSourceLine{
+	{honor.SourceStyria, "Styria Clash", []honorSourcePart{
+		{honorKeyStyriaWin, "%d for a win"}, {honorKeyStyriaDraw, "%d for a draw"}, {honorKeyStyriaLoss, "%d for a loss"}}},
+	{honor.SourceBattleArena, "Battle Arena", []honorSourcePart{
+		{honorKeyArenaFinish, "%d for a finished match"}, {honorKeyArenaWin, "%d more for a win"}}},
+	{honor.SourceCTF, "Capture the Flag", []honorSourcePart{{honor.SourceCTF, "%d a match"}}},
+	{honor.SourceFGWBoss, "a Forgotten World boss", []honorSourcePart{{honor.SourceFGWBoss, "%d to each fighter and party healer"}}},
+	{honor.SourceFortressParticipant, "a Fortress War", []honorSourcePart{
+		{honor.SourceFortressParticipant, "%d to each entrant of level 80 or above who fought and stayed 10 minutes"},
+		{honor.SourceFortressHolder, "%d more to the holders"}}},
+	{honor.SourceAttendance, "the daily check-in", []honorSourcePart{{honor.SourceAttendance, "%d"}}},
+}
+
+/*
+================
+honorSourcesRule
+
+The row, from the shard's prices and caps.
+================
+*/
+func honorSourcesRule() publicstats.Rule {
+	config, err := honor.ConfigFromEnv(os.Getenv)
+	now := honorSourcesNow(config)
+	return publicstats.Rule{Flag: honor.EnvRewards, On: err == nil && config.Enabled && now != "",
+		Native: "No activity pays honor: honor points come only from Academy graduations.",
+		Now:    now,
+		Why:    "The wave 1 \"Earn, Don't Buy\" rework: honor is what play earns, paid for taking part in the shard's PvP and group content and capped per day."}
+}
+
+/*
+================
+honorSourcesNow
+
+The priced activities, the taking-part rule and the caps; empty when no
+activity is priced.
+================
+*/
+func honorSourcesNow(config honor.Config) string {
+	var sources []string
+	for _, line := range honorSourceLines {
+		if text := honorSourceText(config, line); text != "" {
+			sources = append(sources, text)
+		}
+	}
+	if len(sources) == 0 {
+		return ""
+	}
+	text := "Activities pay honor: " + strings.Join(sources, honorRulesSourceSeparator) + ". " + honorRulesTakingPart
+	if caps := honorCapsText(config); caps != "" {
+		text += " " + fmt.Sprintf(honorRulesCapsDayText, caps)
+	}
+	return text
+}
+
+/*
+================
+honorSourceText
+
+One activity's prices, "Styria Clash pays 6 for a win, ..."; empty when
+none of its keys is priced.
+================
+*/
+func honorSourceText(config honor.Config, line honorSourceLine) string {
+	var parts []string
+	for _, part := range line.parts {
+		if points := config.RewardFor(part.key); points > 0 {
+			parts = append(parts, fmt.Sprintf(part.format, points))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return line.label + " pays " + strings.Join(parts, ", ")
+}
+
+/*
+================
+honorCapsText
+
+The capped activities and the total, in the row's order.
+================
+*/
+func honorCapsText(config honor.Config) string {
+	var caps []string
+	for _, line := range honorSourceLines {
+		if points, ok := config.CapFor(line.source); ok {
+			caps = append(caps, fmt.Sprintf("%s %d", line.label, points))
+		}
+	}
+	if total, ok := config.CapFor(honor.CapTotal); ok {
+		caps = append(caps, fmt.Sprintf(honorRulesTotalCapText, total))
+	}
+	return strings.Join(caps, ", ")
+}
