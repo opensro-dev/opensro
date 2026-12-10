@@ -75,6 +75,7 @@ import { createFramePacing } from "./frame-pacing";
 import { createRenderer } from "./renderer/renderer";
 import { createSimulationHost } from "./simulation/host";
 import { createReplayRecorder } from "./replay/replay";
+import { createPresenceReporter } from "./presence/presence";
 import {
 	createLocalMover,
 	moverFrame,
@@ -182,6 +183,9 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		entities: () => presentation.entities()
 	} ) );
 	const simulation = own( createSimulationHost( event => replay.receive( event ) ) );
+	// Port-only, custom (owner 2026-12-11): the minute presence report the
+	// server's beta silk rule reads (SRO_BETA_SILK_PRESENCE); only counts.
+	own( createPresenceReporter( { session: command => simulation.session( command ) } ) );
 	// Port-only, not native (#1440; owner 2026-11-21: the default, no
 	// row): the local player's ground-click walk stepped on the main thread.
 	const localMover = createLocalMover();

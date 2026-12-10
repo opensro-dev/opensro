@@ -21,6 +21,10 @@ import (
 
 const maxPackageContents = 96
 
+// minutesPerDay turns a refrentitem RentTime into the days a mall title
+// names (1440, 10080 and 40320 minutes are 1, 7 and 28 days).
+const minutesPerDay = 24 * 60
+
 /*
 ================
 packageContents
@@ -194,6 +198,28 @@ func packageCount(contents []Content) uint16 {
 
 /*
 ================
+packageRentDays
+
+The whole days a rental package lends its items: every content renting
+for the same period, else 0 (sold to keep, or a mixed bundle no single
+term describes).
+================
+*/
+func packageRentDays(contents []Content) uint16 {
+	if len(contents) == 0 {
+		return 0
+	}
+	minutes := contents[0].RentMinutes
+	for _, content := range contents {
+		if content.RentMinutes != minutes {
+			return 0
+		}
+	}
+	return uint16(min(minutes/minutesPerDay, math.MaxUint16))
+}
+
+/*
+================
 Hydrate
 
 Finish the catalogue before publishing it. A missing item definition must not
@@ -210,6 +236,7 @@ func (catalog *MallCatalog) Hydrate(refs enterworld.ItemRefSource) error {
 		offer.Contents = contents
 		offer.Gender = packageGender(contents)
 		offer.Count = packageCount(contents)
+		offer.RentDays = packageRentDays(contents)
 		offer.PurchaseLimit = 5
 		if len(contents) == 1 && wire.IsEtcBand(contents[0].Ref.TypeFlags()) && contents[0].Data == 0 {
 			offer.PurchaseLimit = contents[0].Stack

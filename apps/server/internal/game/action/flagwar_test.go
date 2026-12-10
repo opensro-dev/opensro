@@ -386,3 +386,24 @@ func TestFlagWarSchedulerHandsAFullHouseToTheMatchOwner(t *testing.T) {
 		t.Fatal("a started match reads as cancelled")
 	}
 }
+
+/*
+================
+TestFlagWarHourlyStartsEveryHour
+
+"hourly" starts a match on each of the 24 UTC hours and marks the
+schedule hourly; the next sign-up is ten to the next hour.
+================
+*/
+func TestFlagWarHourlyStartsEveryHour(t *testing.T) {
+	t.Setenv(EnvFlagWarStartUTC, "Hourly")
+	settings, err := FlagWarSettingsFromEnv()
+	if err != nil || !settings.Hourly || len(settings.StartMinutes) != 24 {
+		t.Fatalf("hourly = %+v, %v", settings, err)
+	}
+	now := time.Date(2026, 12, 10, 13, 25, 0, 0, time.UTC)
+	signupAt, startsAt := settings.NextMatch(now)
+	if want := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC); !startsAt.Equal(want) || !signupAt.Equal(want.Add(-10*time.Minute)) {
+		t.Fatalf("next match %v (sign-up %v), want %v", startsAt, signupAt, want)
+	}
+}

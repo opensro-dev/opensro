@@ -358,6 +358,9 @@ var Settings = []Setting{
 	{Env: "SRO_BETA_SILK", NomadVar: "beta_silk", Default: "off", Validation: ValueBetaSilk},
 	{Env: "SRO_MALL_STARTER_SILK", NomadVar: "mall_starter_silk", Default: "700"},
 	{Env: "SRO_BETA_SILK_ACTIVE_ONLY", NomadVar: "beta_silk_active_only", Default: "off", Validation: ValueSwitch},
+	// Port-only, custom (owner 2026-12-11): time without a person at the
+	// keyboard earns a quarter of the beta silk (betasilk_presence.go).
+	{Env: "SRO_BETA_SILK_PRESENCE", NomadVar: "beta_silk_presence", Default: "off", Validation: ValueSwitch, Origin: OriginCustom},
 	// Port-only, not native (#4133, owner decision 2026-11-23): an Item
 	// Mall purchase paid wholly from earned silk is tradable. "off" is
 	// native: every mall item stays bound, whatever paid for it.

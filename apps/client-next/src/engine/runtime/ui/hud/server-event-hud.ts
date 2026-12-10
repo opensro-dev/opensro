@@ -67,24 +67,41 @@ const BOX_LEFT = SNOW[0], BOX_TOP = FRAME[1], BOX_WIDTH = CLOSE[0] + CLOSE[2] - 
 // Macro icon below it (sro-macro-hud.ts macroGuideIconRect, composed in ui.ts).
 export const SERVER_EVENT_MINIMAP_GAP = -5;
 export const SERVER_EVENT_EDGE_INSET = 8;
+// Port-only (owner 2026-12-11): the extended quickslot bar's default spot
+// is under the minimap too, so the gauge steps this far left of a bar it
+// would cover; a bar moved elsewhere leaves it under the minimap.
+export const SERVER_EVENT_BAR_GAP = 4;
 
 /*
 ================
 serverEventLayout
 
 Under the minimap when it is drawn (minimap is its rect),
-SERVER_EVENT_EDGE_INSET from the screen's right edge; else the 2dt rects, kept at their distance from the
-right edge.
+SERVER_EVENT_EDGE_INSET from the screen's right edge, or left of the
+extended quickslot bar (bar) when it would cover it; else the 2dt rects,
+kept at their distance from the right edge.
 ================
 */
-export function serverEventLayout( width: number, minimap?: UiRect ): ServerEventLayout {
+export function serverEventLayout( width: number, minimap?: UiRect, bar?: UiRect | null ): ServerEventLayout {
 	let dx = width - NATIVE_WIDTH, dy = 0;
 	if ( minimap ) {
 		dx = width - SERVER_EVENT_EDGE_INSET - BOX_WIDTH - BOX_LEFT;
 		dy = minimap[1] + minimap[3] + SERVER_EVENT_MINIMAP_GAP - BOX_TOP;
 	}
+	if ( minimap && bar && overlaps( [ BOX_LEFT + dx, BOX_TOP + dy, BOX_WIDTH, FRAME[3] ], bar ) ) {
+		dx = bar[0] - SERVER_EVENT_BAR_GAP - BOX_WIDTH - BOX_LEFT;
+	}
 	const at = ( r: UiRect ): UiRect => [ r[0] + dx, r[1] + dy, r[2], r[3] ];
 	return { frame: at( FRAME ), gauge: at( GAUGE ), text: at( TEXT ), snow: at( SNOW ), close: at( CLOSE ) };
+}
+
+/*
+================
+overlaps
+================
+*/
+function overlaps( a: UiRect, b: UiRect ): boolean {
+	return a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
 }
 
 /*

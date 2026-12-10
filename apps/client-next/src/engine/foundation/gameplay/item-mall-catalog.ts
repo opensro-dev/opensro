@@ -79,6 +79,21 @@ function packCount( value: unknown ): number | undefined {
 
 /*
 ================
+rentDays
+
+The rental days a package names (issue #4240): absent, zero or out of
+range decodes as none, so a term can never brick the catalogue, and a
+server predating the field shows every title as before.
+================
+*/
+function rentDays( value: unknown ): number | undefined {
+	return Number.isInteger( value ) && (value as number) > 0 && (value as number) <= 65535 ?
+		value as number :
+		undefined;
+}
+
+/*
+================
 mallProjection
 ================
 */
@@ -166,7 +181,8 @@ export function mallProjection( payload: Uint8Array ) {
 			itemIds: row.itemIds.map( id => commerceInteger( id, 0xffffffff, 1 ) ),
 			badge: badge( row.badge ),
 			gender: gender( row.gender ),
-			count: packCount( row.count )
+			count: packCount( row.count ),
+			rentDays: rentDays( row.rentDays )
 		};
 	} );
 	const state: MallState = {

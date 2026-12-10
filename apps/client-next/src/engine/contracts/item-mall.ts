@@ -59,6 +59,9 @@ export interface MallOffer {
 	// How many of its one item the package delivers when more than one
 	// (the "_11" packs); absent for a single or a bundle (mallTitle).
 	readonly count?: number;
+	// How many days a rental package lends its item (the later mall's
+	// 1, 7 and 28 day packages); absent for goods sold to keep.
+	readonly rentDays?: number;
 }
 
 /*

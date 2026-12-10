@@ -212,3 +212,9 @@ test("a pack's title names the count it delivers; a single's title is its name",
 	assert.equal( mallTitle( "10% damage increase scroll", { count: 11 } ), "10% damage increase scroll (x11)" );
 	assert.equal( mallTitle( "10% damage increase scroll", {} ), "10% damage increase scroll" );
 });
+
+test("a rental's title names the days it lends; a kept good's title is its name", () => {
+	assert.equal( mallTitle( "Arabian dress", { rentDays: 1 } ), "Arabian dress (1 day)" );
+	assert.equal( mallTitle( "Arabian dress", { rentDays: 28 } ), "Arabian dress (28 days)" );
+	assert.equal( mallTitle( "Arabian dress", {} ), "Arabian dress" );
+});

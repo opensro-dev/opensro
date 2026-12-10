@@ -149,11 +149,42 @@ Each daily start's rows (flagWarStartEvents), in start order.
 ================
 */
 func flagWarEvents(settings action.FlagWarSettings, cancelled func(time.Time) bool, now time.Time) []publicstats.ScheduledEvent {
+	if settings.Hourly {
+		return flagWarHourlyEvents(settings, cancelled, now)
+	}
 	var events []publicstats.ScheduledEvent
 	for _, start := range settings.EachStart() {
 		events = append(events, flagWarStartEvents(start, cancelled, now)...)
 	}
 	return events
+}
+
+/*
+================
+flagWarHourlyEvents
+
+An hourly schedule (SRO_FLAGWAR_START_UTC=hourly) as one all-day row,
+the way the Styria Clash's open queue lists, so the calendar is not 48
+rows a day; the match running now and the next sign-up and match keep
+their exact times for the countdowns.
+================
+*/
+func flagWarHourlyEvents(settings action.FlagWarSettings, cancelled func(time.Time) bool, now time.Time) []publicstats.ScheduledEvent {
+	day := now.UTC().Truncate(24 * time.Hour)
+	events := []publicstats.ScheduledEvent{{Kind: publicstats.ScheduleKindFlagWar,
+		Title: "Capture the Flag (every hour)", Start: day, Running: true}}
+	length := action.FlagWarMatchLength()
+	signupAt, startsAt := settings.NextMatch(now)
+	previous := startsAt.Add(-time.Hour)
+	if now.Before(previous.Add(length)) && (cancelled == nil || !cancelled(previous)) {
+		events = append(events, publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindFlagWar, Title: "Capture the Flag",
+			Start: previous, End: previous.Add(length), Running: true})
+	}
+	return append(events,
+		publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindFlagWarSignup, Title: "Capture the Flag sign-up",
+			Start: signupAt, End: startsAt, Running: !now.Before(signupAt)},
+		publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindFlagWar, Title: "Capture the Flag",
+			Start: startsAt, End: startsAt.Add(length)})
 }
 
 /*

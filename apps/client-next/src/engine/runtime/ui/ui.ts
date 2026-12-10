@@ -282,7 +282,10 @@ import {
 	alchemyDisjointAll,
 	alchemySelection,
 	alchemySlotCapacity,
-	type AlchemyBoxTab
+	type AlchemyBoxTab,
+	WORN_SPIRIT_ALCHEMY_COPY,
+	WORN_SPIRIT_ALCHEMY_KEY,
+	wornAlchemyNotice
 } from "@/engine/foundation/ui/alchemy-selection";
 import {
 	EVENT_EXCHANGE_FUNCTION,
@@ -3328,6 +3331,7 @@ export function createUi( ports: UiPorts ) {
 	function hudCopy( key: string ) {
 		if ( /^UIIT_PORT_SOOK_STAGE_[2-5]$/.test( key ) ) return `GM: Enter Survival Arena stage ${key.slice( -1 )}`;
 		if ( key === "UIIT_PORT_SOOK_ARENA" ) return "Survival Arena (5 stages, EXP/SP x5)";
+		if ( key === WORN_SPIRIT_ALCHEMY_KEY ) return WORN_SPIRIT_ALCHEMY_COPY;
 		// The caravan hire rows and answers (port-only) carry their own text.
 		if ( key.startsWith( "UIIT_PORT_CARAVAN:" ) ) return key.slice( "UIIT_PORT_CARAVAN:".length );
 		// Later-native (#3502): the two title-indicator labels are the
@@ -11031,6 +11035,12 @@ export function createUi( ports: UiPorts ) {
 						if ( target?.id.startsWith( "slot:" ) ) {
 							moveAvatar( false, carried.slot, Number( target.id.slice( 5 ) ) );
 						}
+						// Port-only: the worn Spirit on the alchemy window says
+						// to take it off (wornAlchemyNotice).
+						const notice = item && panel === "Alchemy" && target?.id.startsWith( "alchemy-" ) ?
+							wornAlchemyNotice( item.typeFlags ) :
+							null;
+						if ( notice ) hudMessages.append( hudCopy( notice ), 0xffff7070 );
 						return;
 					}
 					// Port-only (#3907): a bag item on an SRO Macro potion row
@@ -26623,7 +26633,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const frameArt = nativeImage( SERVER_EVENT_ART + "wind.ddj" );
 				paths.push( frameArt );
 				if ( resources.has( frameArt ) ) {
-					const at = serverEventLayout( w, hudCorner ),
+					const at = serverEventLayout( w, hudCorner, extendedQuickslotHud.bounds() ),
 						ratio = gaugeRatio( serverEvent.count, serverEvent.goal );
 					image( at.frame, frameArt );
 					image( at.snow, nativeImage( SERVER_EVENT_ART + "snow.ddj" ) );
@@ -26663,7 +26673,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const snowArt = nativeImage( SERVER_EVENT_ART + "snow.ddj" );
 				paths.push( snowArt );
 				if ( resources.has( snowArt ) ) {
-					const snow = serverEventLayout( w, hudCorner ).snow;
+					const snow = serverEventLayout( w, hudCorner, extendedQuickslotHud.bounds() ).snow;
 					image( snow, snowArt );
 					blocks.push( snow );
 					controls.push( { id: "server-event-open", label: "Server Mission", kind: "button", rect: snow } );

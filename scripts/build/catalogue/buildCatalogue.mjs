@@ -402,12 +402,16 @@ async function main() {
 		}
 		const skills = readJSON( path.join( work, "skills.json" ) );
 		fillSkills( skills, text );
-		const iconRows = [ ...items.items, ...skills.skills, ...skills.masteries ];
+		// The SoX shine sheet (items.rareShine) ships beside the item icons.
+		const shineRows = items.rareShine ? [ items.rareShine ] : [];
+		const iconRows = [ ...items.items, ...skills.skills, ...skills.masteries, ...shineRows ];
 		const pairs = iconPairs( iconRows, out );
 		const iconSet = new Set( pairs.map( ( [icon] ) => icon ) );
 		for ( const row of iconRows ) {
 			if ( row.icon && !iconSet.has( row.icon ) ) delete row.icon;
 		}
+		// A shine whose sheet is not published names nothing to draw.
+		if ( items.rareShine && !items.rareShine.icon ) delete items.rareShine;
 		rmSync( out, { recursive: true, force: true } );
 		mkdirSync( path.join( out, "schema" ), { recursive: true } );
 		writeFileSync( path.join( out, "items.json" ), JSON.stringify( items ) + "\n" );

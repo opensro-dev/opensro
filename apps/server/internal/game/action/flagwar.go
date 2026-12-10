@@ -23,7 +23,8 @@ The schedule is one match a day at a fixed UTC time (owner,
 standby notices fire at -10/-5/-1 minutes to every online player.
 SRO_FLAGWAR_START_UTC moves the start (default 20:00); a comma list
 of times runs a match at each (port-only, custom: wave 1 "Earn, Don't
-Buy" asks for 08:00,20:00, so both halves of the world get one), and
+Buy" asks for 08:00,20:00, so both halves of the world get one; the
+owner moved it to every hour on 2026-12-11, SRO_FLAGWAR_START_UTC=hourly), and
 SRO_FLAGWAR_MIN_PLAYERS the house minimum (default 4); a start with
 fewer registrants cancels with the native game-cancel notice, whose
 text is exactly that the required number was not met. With enough
@@ -53,8 +54,13 @@ import (
 )
 
 // EnvFlagWarStartUTC moves the daily Capture the Flag start ("HH:MM", UTC);
-// a comma list ("08:00,20:00") runs a match at each time.
+// a comma list ("08:00,20:00") runs a match at each time, and "hourly" one
+// on every hour (port-only, owner 2026-12-10).
 const EnvFlagWarStartUTC = "SRO_FLAGWAR_START_UTC"
+
+// flagWarHourly is the SRO_FLAGWAR_START_UTC value that starts a match on
+// every UTC hour, its sign-up at ten to.
+const flagWarHourly = "hourly"
 
 // EnvFlagWarMinPlayers sets the smallest house that starts a match.
 const EnvFlagWarMinPlayers = "SRO_FLAGWAR_MIN_PLAYERS"
@@ -98,6 +104,9 @@ zero value is the native default (20:00 UTC, 4 players).
 type FlagWarSettings struct {
 	StartMinutes []int
 	MinPlayers   int
+	// Hourly is set when the starts are every hour ("hourly"), so the
+	// calendar lists one all-day row instead of 24 matches a day.
+	Hourly bool
 }
 
 /*
@@ -121,7 +130,12 @@ of silently moving a daily event.
 */
 func FlagWarSettingsFromEnv() (FlagWarSettings, error) {
 	settings := DefaultFlagWarSettings()
-	if value := strings.TrimSpace(os.Getenv(EnvFlagWarStartUTC)); value != "" {
+	value := strings.TrimSpace(os.Getenv(EnvFlagWarStartUTC))
+	if strings.EqualFold(value, flagWarHourly) {
+		settings.StartMinutes, settings.Hourly = flagWarHourlyStarts(), true
+		value = ""
+	}
+	if value != "" {
 		starts, err := flagWarStartMinutes(value)
 		if err != nil {
 			return FlagWarSettings{}, err
@@ -137,6 +151,22 @@ func FlagWarSettingsFromEnv() (FlagWarSettings, error) {
 		settings.MinPlayers = minimum
 	}
 	return settings, nil
+}
+
+/*
+================
+flagWarHourlyStarts
+
+Every hour of the UTC day, on the hour. An hour holds a sign-up and a
+match (flagWarStartGapMinutes), so the starts never overlap.
+================
+*/
+func flagWarHourlyStarts() []int {
+	starts := make([]int, 0, minutesPerDay/minutesPerHour)
+	for minute := 0; minute < minutesPerDay; minute += minutesPerHour {
+		starts = append(starts, minute)
+	}
+	return starts
 }
 
 /*

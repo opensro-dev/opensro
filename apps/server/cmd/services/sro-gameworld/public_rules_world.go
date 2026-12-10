@@ -163,6 +163,7 @@ func worldRules() []publicstats.Rule {
 			Native: "There is no Battle Arena.",
 			Now:    "The Battle Arena takes applications at the arena manager: random, party and guild matches on the later client's Score and Capture the Flag arenas, paid in arena coins the arena exchanger trades for goods.",
 			Why:    "Player-versus-player matches from a later client, imported as optional content."},
+		styriaClashRule(),
 		{Flag: monster.EnvHunting2, On: monster.Hunting2Enabled(),
 			Native: "There is no second hunting ground set.",
 			Now:    "The second hunting grounds stand open: a shared area of level 49-140 monsters.",

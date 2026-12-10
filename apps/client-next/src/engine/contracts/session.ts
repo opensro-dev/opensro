@@ -123,6 +123,12 @@ export type SessionCommand =
 	// The developer replay recorder's Record and Stop (port-only, custom,
 	// #6049; the world session's replay-tap.ts records).
 	| { readonly kind: "replay-record"; }
+	// The page's minute presence report (port-only, custom, owner
+	// 2026-12-11; runtime/presence/presence.ts): only counts.
+	| {
+		readonly kind: "presence";
+		readonly report: import("@/engine/foundation/gameplay/presence").PresenceReport;
+	}
 	| { readonly kind: "replay-stop"; }
 	| {
 		readonly kind: "logout";

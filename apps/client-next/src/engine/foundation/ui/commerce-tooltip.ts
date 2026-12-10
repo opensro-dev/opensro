@@ -129,14 +129,18 @@ export interface MallLabels {
 mallTitle
 
 The goods' title wherever the mall names them (card, popup, purchase
-question, tooltip): the localized name, and for a pack the count it
-delivers, so the single scroll and its pack of eleven never read the
-same. The native package names carry no count (an owner-reported bug,
-2026-11-28; fixed, not copied).
+question, tooltip): the localized name, for a pack the count it
+delivers, and for a rental the days it lends the item, so the single
+scroll and its pack of eleven, or a dress kept and the same dress for
+1, 7 or 28 days, never read the same. The native package names carry
+neither (owner-reported, 2026-11-28 and 2026-12-10: players saw "the
+same dresses and hats at different prices"; fixed, not copied).
 ================
 */
-export function mallTitle( name: string, offer: Pick<MallOffer, "count"> ): string {
-	return offer.count ? `${name} (x${offer.count})` : name;
+export function mallTitle( name: string, offer: Pick<MallOffer, "count" | "rentDays"> ): string {
+	const count = offer.count ? ` (x${offer.count})` : "";
+	const days = offer.rentDays ? ` (${offer.rentDays} ${offer.rentDays === 1 ? "day" : "days"})` : "";
+	return `${name}${count}${days}`;
 }
 
 /*

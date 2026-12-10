@@ -58,6 +58,9 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 		// counts as play (#1604 P5), so the transport hub reports every
 		// dispatched game frame; NoteActivity is inert with the flag off.
 		hub.OnSessionActivity(game.betaSilk.NoteActivity)
+		// SRO_BETA_SILK_PRESENCE (port-only): the client's minute report
+		// of a person at the keyboard; inert with the flag off.
+		hub.Handle(action.OpBetaSilkPresence, game.betaSilk.HandlePresence)
 	}
 	if err := game.deps.Validate(); err != nil {
 		return fmt.Errorf("bootstrap dependencies: %w", err)

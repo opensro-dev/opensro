@@ -52,6 +52,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 	uniqueLootDegree, uniqueSealChances, _ := progression.UniqueTuningFromEnv()
 	silkRate, _ := action.BetaSilkFromEnv()
 	silkActiveOnly, _ := action.BetaSilkActiveOnlyFromEnv()
+	silkPresence, _ := action.BetaSilkPresenceFromEnv()
 	earnedTradable, _ := action.EarnedSilkTradableFromEnv()
 	stackSizes, _ := enterworld.StackSizesFromEnv()
 	alchemyRates, _ := alchemy.ReinforceRatesFromEnv()
@@ -248,6 +249,10 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Native: "Silk is bought for the account.",
 			Now:    "The hourly silk counts only while you play: each action keeps it going for ten minutes.",
 			Why:    "A character left idle in town earned as much as one playing."},
+		{Flag: action.EnvBetaSilkPresence, On: silkRate > 0 && silkPresence,
+			Native: "Silk is bought for the account.",
+			Now:    "The hourly silk runs at full speed while a person plays: the game notices your mouse and keys (it sends counts, never what you type or where you click). Time with nobody at the keyboard, a scripted browser or the Auto Hunt macro switched on earns a quarter of the silk.",
+			Why:    "Owner decision (2026-12-11): bots sent game commands all day and earned as much silk as players; they still earn, at a quarter."},
 		{Flag: action.EnvEarnedSilkTradable, On: earnedTradable,
 			Native: "Item Mall purchases are bound to the account.",
 			Now:    "Silk you earn by playing is its own balance, spent first: an item it pays for whole can be traded. Anything the starter, a grant or a referral paid for stays bound. The mall shows both balances and says which way a buy lands before you confirm.",
@@ -302,11 +307,13 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Now:    "Some NPC shops also sell extra goods for gold, such as elixirs and degree-9 stones.",
 			Why:    "Beta balance: gold buys enhancement."},
 		{Flag: commerce.EnvShopGoldSinks, On: goldSinkHour > 0,
-			Native: "The Immortal and Astral stones of degrees 1-8, the sealed runes and the HP and MP +1000 and +2000 instant potions are Item Mall goods.",
+			Native: "The Immortal and Astral stones of degrees 1-8, the sealed runes and the HP and MP +1000 and +2000 instant potions are Item Mall goods, and Lucky Powder costs 54,469 gold.",
 			Now: fmt.Sprintf("NPC shops sell them for gold, priced in hours of median level 80-90 income (%s gold an hour): "+
-				"the stones (Immortal %s to %s gold, Astral twice that) and the runes at Jangan's alchemy stones, the instant potions at every herbalist (+1000 for %s).",
+				"the stones (Immortal %s to %s gold, Astral twice that) and the runes at Jangan's alchemy stones, the instant potions at every herbalist (+1000 for %s). "+
+				"Degree-9 Lucky Powder costs %s gold in every shop, half an elixir.",
 				groupedGold(int64(goldSinkHour)), goldSinkGold(goldSinkHour, "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_01"),
-				goldSinkGold(goldSinkHour, "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_08"), goldSinkGold(goldSinkHour, "ITEM_MALL_HP_INC_1000_POTION")),
+				goldSinkGold(goldSinkHour, "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_08"), goldSinkGold(goldSinkHour, "ITEM_MALL_HP_INC_1000_POTION"),
+				goldSinkGold(goldSinkHour, "ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_09")),
 			Why: "Wave 1 \"Earn, Don't Buy\": power is earned, not bought; gold buys reinforcement, and pricing in hours keeps it right after every drop retune."},
 		{Flag: commerce.EnvJanganAlchemyShop, On: janganAlchemyOn,
 			Native: "Jangan's grocer is Grocery Trader Jinjin, her alchemy goods share one tab, and the smith sells the elixirs.",
@@ -326,15 +333,15 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Owner ask (#3257): the later mall's shape. It is the v1.696 client's own layout (#3916), so it stands by default; SRO_MALL_CATEGORIES=off is the operator opt-out back to the shipped mall."},
 		{Flag: commerce.EnvMallP2WScrollsOff, On: mallP2WScrollsOff,
 			Native: "The Item Mall sells damage increase and absorption scrolls, resurrection scrolls and the instant return scroll.",
-			Now:    "The Item Mall no longer sells the combat and resurrection scrolls or the armor gender switch tools. Ones a player already owns still work; the EXP boosters and the reverse return and high-speed return scrolls are still sold.",
-			Why:    "Owner decision (2026-11-28): silk must not buy a combat edge. The high-speed return scroll came back (owner, 2026-11-30): a faster trip to town is no combat edge. The gender switch tools left too (owner, 2026-12-06): silk must not replace farming a set."},
+			Now:    "The Item Mall no longer sells the combat and resurrection scrolls or the armor gender switch tools. The resurrection scrolls sell for gold at the herbalists (the gold sinks), uniques drop the 10% damage scrolls (the drop rows), and the 20% scrolls and the gender tools are gone. Ones a player already owns still work; the EXP boosters and the reverse return and high-speed return scrolls are still sold.",
+			Why:    "Owner decision (2026-11-28): silk must not buy a combat edge. The high-speed return scroll came back (owner, 2026-11-30): a faster trip to town is no combat edge. The gender switch tools left too (owner, 2026-12-06): silk must not replace farming a set. The resurrection and 10% damage scrolls came back as gold goods and loot, never for honor (owner, 2026-12-10): honor that buys damage would pay the fights' winners twice."},
 		{Flag: commerce.EnvMallPowerItemsOff, On: mallPowerItemsOff,
 			Native: "The Item Mall sells reinforcement stones, runes, instant potions, Gacha Cards, growth pets, premium and time tickets and EXP boosters for silk.",
 			Now:    "The Item Mall no longer sells them: the stones, runes and instant potions sell for gold at NPC shops, and the cards, pets and tickets come from play. Silk still buys convenience and looks, and items a player already owns keep working.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": power and growth speed are earned in the game, not bought with silk."},
 		{Flag: commerce.EnvHonorEarnGoods, On: len(earnGoods) > 0,
 			Native: "Gacha Cards, premium and time tickets, EXP boosters and growth and fellow pets are Item Mall goods.",
-			Now:    "Every town's Honor Shop sells them for Activity Honor (Gacha Card 8, tickets 3 to 140, boosters 6 to 24); the pets cost 30 honor plus four hours of median level 80-90 gold. Each is bound to the character who buys it, and a character buys at most 3 Gacha Cards and 2 booster uses an honor day.",
+			Now:    "Every town's Honor Shop sells them for Activity Honor (Gacha Card 8, tickets 3 to 140, boosters 6 to 24); the pets cost 30 honor plus four hours of median level 80-90 gold; the degree 9 Immortal and Astral stones 4 and 6 honor plus half Jangan's gold; the Instant and Reverse Return Scrolls 1 honor; the armor gender switch tools 2 to 5. Each is bound to the character who buys it, and a character buys at most 3 Gacha Cards and 2 booster uses an honor day.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": honor is earned only by playing and is per character, so neither silk nor an alt account can buy power."},
 		{Flag: action.EnvNameChangeScroll, On: action.NameChangeScrollFromEnv(),
 			Native: "A character's name never changes.",

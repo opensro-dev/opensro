@@ -198,8 +198,8 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Now:    "The six weapons pay their degree-9 Star (Seal of Star) step at 30 in 10000 each, and a losing ticket can draw a Hwan scroll at 300 in 10000. Applies only while the v1.696 Magic POP is off.",
 			Why:    "Owner-approved for the beta so a ticket can pay a Star weapon; the retail pool returns with one setting."},
 		{Flag: action.EnvEarnDropRows, On: action.EarnDropRowsFromEnv(),
-			Native: "Immortal and Astral stones and the sealed runes never drop; uniques leave Gacha Cards on the ground.",
-			Now:    "Champions and giants drop an Immortal or Astral stone of degree 1-5 at 0.5%, uniques degree 6-9 at 10%, Forgotten World bosses degree 6-9 at 15%, and Tahomet, Medusa, the Ch'in Tomb floor 5-6 bosses and the 91-100 Forgotten World bosses degree 10 at 10%; uniques also drop a sealed rune at 5%. Degree 9 stones drop here although the shop sells them elsewhere, and a unique's Gacha Card is a bound lucky drop instead of a ground drop.",
+			Native: "Immortal and Astral stones, the sealed runes and the damage scrolls never drop; uniques leave Gacha Cards on the ground.",
+			Now:    "Champions and giants drop an Immortal or Astral stone of degree 1-5 at 0.5%, uniques degree 6-9 at 10%, Forgotten World bosses degree 6-9 at 15%, and Tahomet, Medusa, the Ch'in Tomb floor 5-6 bosses and the 91-100 Forgotten World bosses degree 10 at 10%; uniques also drop a sealed rune at 5% and a 10% damage increase, absorption or both scroll at 2%. Degree 9 stones drop here although the shop sells them elsewhere, and a unique's Gacha Card is a bound lucky drop instead of a ground drop.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": the stones left the Item Mall, so the hard kills supply a tradable market."},
 		{Flag: action.EnvGachaEarnSources, On: action.GachaEarnSourcesFromEnv(),
 			Native: "Gacha Cards come only from the Item Mall.",
@@ -372,6 +372,10 @@ or every start of a list (wave 1's two windows).
 */
 func flagWarScheduleNow(flagWar action.FlagWarSettings) string {
 	times := flagWar.StartTimes()
+	if flagWar.Hourly {
+		return fmt.Sprintf("A Capture the Flag match every hour, on the hour (UTC), %d minutes long; sign-up opens ten minutes before each start at Event So-Ok (level 20 and up).",
+			int(action.FlagWarMatchLength().Minutes()))
+	}
 	if len(times) == 1 {
 		return fmt.Sprintf("One Capture the Flag match a day at %s UTC; sign-up opens ten minutes before the start at Event So-Ok (level 20 and up).", times[0])
 	}
@@ -385,6 +389,9 @@ flagWarScheduleWhy
 ================
 */
 func flagWarScheduleWhy(flagWar action.FlagWarSettings) string {
+	if flagWar.Hourly {
+		return "Owner decision (2026-12-10): a match every hour, so players at any hour can field one and earn its honor."
+	}
 	if len(flagWar.StartTimes()) == 1 {
 		return "The owner's daily slot, so the one match a day is a meeting point."
 	}

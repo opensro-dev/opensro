@@ -29,6 +29,12 @@ const (
 	itemTypeExpendable = 3
 )
 
+// itemDevilSpirit is the Devil's Spirit's TypeID3 (ITEM_MALL_AVATAR_*_NASRUN,
+// port-only later-native v1.696): the fifth avatar socket. Without it the
+// Spirits fell through to "equipment/14-1", a type no category names, so
+// the website listed them under none (#3456).
+const itemDevilSpirit = 14
+
 // itemTypeGold is an expendable's type id 3 for a gold heap, which is not an
 // item a player holds.
 const itemTypeGold = 5
@@ -101,6 +107,10 @@ ItemsFile
 type ItemsFile struct {
 	Header
 	Items []Item `json:"items"`
+	// RareShine is the sheet the game animates over a sealed item's icon
+	// (slotshine.go).
+	MallWithheld []MallWithheld `json:"mallWithheld,omitempty" doc:"Port-only: the goods the shard keeps out of the Item Mall, per switch that is on."`
+	RareShine    *SlotShine     `json:"rareShine,omitempty" doc:"The animated shine the game draws over every sealed (SoX) item's icon: a sprite sheet under icons/ and its grid. Absent when the client tree does not publish the sheet."`
 }
 
 /*
@@ -225,6 +235,8 @@ func itemTypePath(t [4]int64) string {
 			return "avatar/" + parts[t[3]-1]
 		}
 		return "avatar"
+	case itemDevilSpirit:
+		return "avatar/devil-spirit"
 	}
 	return fmt.Sprintf("equipment/%d-%d", t[2], t[3])
 }

@@ -12,6 +12,8 @@ holds degree 9, and a unique's ground cards retired.
 package action
 
 import (
+	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -198,5 +200,36 @@ func TestUniqueGroundCardsRetired(t *testing.T) {
 	off, offChar := earnTestRuntime(t, false)
 	if got := cards(earnTestDrops(off, offChar, earnTestMob("MOB_TEST_UNIQUE", earnTestGradeUnique, 20), card())); got != 2 {
 		t.Fatalf("switch off kept %d of 2 cards", got)
+	}
+}
+
+/*
+================
+TestUniquesDropTheTenPercentDamageScrolls
+
+Every unique rolls the damage scroll row: 2% a kill, one of the three
+10% scrolls; no 20% scroll drops, and a champion rolls none.
+================
+*/
+func TestUniquesDropTheTenPercentDamageScrolls(t *testing.T) {
+	const rowChance, scrolls = 0.02, 3
+	scroll := map[string]float64{}
+	for _, drop := range EarnDropsFor("MOB_TEST_UNIQUE", earnTestDegree9Level, earnTestGradeUnique, 0) {
+		if strings.Contains(drop.Codename, "DAMAGE_") {
+			scroll[drop.Codename] = drop.Chance
+		}
+	}
+	if len(scroll) != scrolls {
+		t.Fatalf("a unique drops %v, want the three 10%% scrolls", scroll)
+	}
+	for codename, chance := range scroll {
+		if !strings.Contains(codename, "_10P_") || math.Abs(chance-rowChance/scrolls) > 1e-12 {
+			t.Fatalf("%s at %v, want a 10%% scroll at %v", codename, chance, rowChance/scrolls)
+		}
+	}
+	for _, drop := range EarnDropsFor("MOB_TEST_CHAMPION", earnTestDegree9Level, earnTestGradeChampion, 0) {
+		if strings.Contains(drop.Codename, "DAMAGE_") {
+			t.Fatalf("a champion drops %s", drop.Codename)
+		}
 	}
 }

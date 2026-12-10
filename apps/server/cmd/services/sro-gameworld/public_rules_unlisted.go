@@ -116,14 +116,10 @@ var unlistedSettings = map[string]string{
 	// Cosmetic item rows the variant build imports; the GameWorld reads no
 	// such switch, the items simply exist in the built data.
 	"SRO_MALL_AVATARS": "mall avatar build input, consumed when the server data is built",
-	// The Styria Clash arena (#3272): the variant build merges its
-	// ground and the GameWorld runs the Battle Arena engine (#3648)
-	// behind the same switch - the arena manager takes applications
-	// and matches move to world 107. The registration and score
-	// screens are the epic's last slice, so the setting is stated.
-	"SRO_REFERRALS":             "the website's referral page shows its own numbers from the referral route",
-	"SRO_STYRIA_CLASH":          "Styria Clash: the arena ground (build) and its match engine; players cannot reach it until #3648",
-	"SRO_STYRIA_CLASH_SCHEDULE": "Styria Clash schedule: daily (a 10-minute sign-up before one UTC start) or queue (sign up any time; a match starts 60 s after both sides can field); reaches players with #3648",
+	"SRO_REFERRALS":    "the website's referral page shows its own numbers from the referral route",
+	// The Styria Clash schedule is part of its rules row
+	// (public_rules_styria.go), which says which one runs.
+	"SRO_STYRIA_CLASH_SCHEDULE": "Styria Clash schedule: daily (a 10-minute sign-up before one UTC start) or queue (sign up any time; a match starts 60 s after both sides can field), stated in the Styria Clash row",
 	// The Cave of Discipline (#5726): the dungeon world and the fortress
 	// manager's query, create and enter actions run behind the switch
 	// (on for the shard, owner 2026-12-06); players reach it once the

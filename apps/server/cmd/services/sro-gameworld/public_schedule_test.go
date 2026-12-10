@@ -327,3 +327,37 @@ func TestPublicScheduleListsEachDailyFlagWarWindow(t *testing.T) {
 		t.Fatalf("matches %+v: want the morning one running and an evening one every day", matches)
 	}
 }
+
+/*
+================
+TestFlagWarHourlyListsOneRowAndTheNextMatch
+
+An hourly Capture the Flag lists one all-day row, the match still
+running from the hour, and the next sign-up and match: never 48 rows.
+================
+*/
+func TestFlagWarHourlyListsOneRowAndTheNextMatch(t *testing.T) {
+	t.Setenv(action.EnvFlagWarStartUTC, "hourly")
+	settings, err := action.FlagWarSettingsFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 11, 13, 5, 0, 0, time.UTC)
+	events := flagWarEvents(settings, nil, now)
+	if len(events) != 4 {
+		t.Fatalf("events = %d, want the all-day row, the running match, the sign-up and the next match: %+v", len(events), events)
+	}
+	running, signup, next := events[1], events[2], events[3]
+	if !events[0].Running || !events[0].End.IsZero() {
+		t.Fatalf("all-day row = %+v", events[0])
+	}
+	if !running.Running || !running.Start.Equal(time.Date(2026, 12, 11, 13, 0, 0, 0, time.UTC)) {
+		t.Fatalf("running match = %+v", running)
+	}
+	if signup.Kind != publicstats.ScheduleKindFlagWarSignup || !signup.Start.Equal(time.Date(2026, 12, 11, 13, 50, 0, 0, time.UTC)) {
+		t.Fatalf("sign-up = %+v", signup)
+	}
+	if !next.Start.Equal(time.Date(2026, 12, 11, 14, 0, 0, 0, time.UTC)) {
+		t.Fatalf("next match = %+v", next)
+	}
+}

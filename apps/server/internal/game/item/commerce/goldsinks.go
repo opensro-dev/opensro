@@ -19,6 +19,13 @@ is its hours times it.
     the degree 9-10 stones keep those prices.
   - The HP and MP +1000 and +2000 instant potions sell at every
     herbalist, under the ordinary offer's purchase limit.
+  - The resurrection scrolls sell there too (owner 2026-12-10): the 60%
+    at 0.05 hours, the 100% and the instant one at 0.1. They revive the
+    dead player where they fell and refund lost EXP; they add no
+    strength, so they are a repeat consumable for gold, not honor. The
+    mall withholds them (SRO_MALL_P2W_SCROLLS_OFF), so this is their way
+    back. A build without one (the instant scroll is later data) lists
+    the others.
 
 The runes and the instant potions exist only in the later item data
 the variant world imports: a v1.150 world with the switch on stops at
@@ -93,6 +100,14 @@ var goldSinkPotions = []goldSinkGood{
 	{"ITEM_MALL_MP_INC_2000_POTION", 100},
 }
 
+// goldSinkRevivals are the resurrection scrolls: 60% at 0.05 hours, the
+// 100% and the instant one at 0.1, each only when the data holds it.
+var goldSinkRevivals = []goldSinkGood{
+	{"ITEM_MALL_RESURRECTION_60P_SCROLL", 50},
+	{"ITEM_MALL_RESURRECTION_100P_SCROLL", 100},
+	{"ITEM_MALL_RESURRECTION_SCROLL", 100},
+}
+
 // goldSinkHerbalistTabs are every town herbalist's potion tab.
 var goldSinkHerbalistTabs = []string{
 	"STORE_CH_POTION_TAB1", "STORE_WC_POTION_TAB1", "STORE_KT_POTION_TAB1",
@@ -142,10 +157,24 @@ The most thousandths of an hour any good costs.
 */
 func goldSinkDearest() uint64 {
 	var dearest uint64
-	for _, good := range append(append([]goldSinkGood{}, goldSinkStones...), goldSinkPotions...) {
+	for _, good := range allGoldSinks() {
 		dearest = max(dearest, good.milliHours)
 	}
 	return dearest
+}
+
+/*
+================
+allGoldSinks
+
+Every good the hour prices: the stones and runes, the instant potions,
+the Lucky Powders.
+================
+*/
+func allGoldSinks() []goldSinkGood {
+	sinks := append(append([]goldSinkGood{}, goldSinkStones...), goldSinkPotions...)
+	sinks = append(sinks, goldSinkRevivals...)
+	return append(sinks, goldSinkPowders...)
 }
 
 /*
@@ -174,6 +203,7 @@ func goldSinkGoods(hour uint64, stoneTab string) []ExtraGood {
 	goods := goldSinkTabGoods(hour, stoneTab, goldSinkStones)
 	for _, tab := range goldSinkHerbalistTabs {
 		goods = append(goods, goldSinkTabGoods(hour, tab, goldSinkPotions)...)
+		goods = append(goods, heldOnly(goldSinkTabGoods(hour, tab, goldSinkRevivals))...)
 	}
 	return goods
 }
@@ -195,6 +225,20 @@ func goldSinkTabGoods(hour uint64, tab string, sinks []goldSinkGood) []ExtraGood
 
 /*
 ================
+heldOnly
+
+The goods marked to list only when the item data holds them.
+================
+*/
+func heldOnly(goods []ExtraGood) []ExtraGood {
+	for i := range goods {
+		goods[i].IfHeld = true
+	}
+	return goods
+}
+
+/*
+================
 GoldSinkGood
 
 One gold sink as the website's guide shows it: the item and its price
@@ -210,12 +254,14 @@ type GoldSinkGood struct {
 ================
 GoldSinkGoods
 
-Every gold sink, the stones and runes first, then the instant potions.
+Every gold sink, the stones and runes first, then the instant potions,
+then the Lucky Powders (goldsinkpowders.go).
 ================
 */
 func GoldSinkGoods() []GoldSinkGood {
-	goods := make([]GoldSinkGood, 0, len(goldSinkStones)+len(goldSinkPotions))
-	for _, good := range append(append([]goldSinkGood{}, goldSinkStones...), goldSinkPotions...) {
+	sinks := allGoldSinks()
+	goods := make([]GoldSinkGood, 0, len(sinks))
+	for _, good := range sinks {
 		goods = append(goods, GoldSinkGood{Codename: good.codename, MilliHours: good.milliHours})
 	}
 	return goods
@@ -225,12 +271,12 @@ func GoldSinkGoods() []GoldSinkGood {
 ================
 GoldSinkPrice
 
-One stone, rune or potion's gold at an hour's gold, for the rules page;
-0 for an item the gold sinks do not sell.
+One stone, rune, potion or powder's gold at an hour's gold, for the
+rules page; 0 for an item the gold sinks do not price.
 ================
 */
 func GoldSinkPrice(hour uint64, codename string) uint64 {
-	for _, good := range append(append([]goldSinkGood{}, goldSinkStones...), goldSinkPotions...) {
+	for _, good := range allGoldSinks() {
 		if good.codename == codename {
 			return goldSinkPrice(hour, good.milliHours)
 		}
