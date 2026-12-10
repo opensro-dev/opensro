@@ -531,6 +531,15 @@ export const EXPERIMENTAL_TABS = [
 						description: "Features menu: monthly check-in and its rewards."
 					},
 					{
+						// Port-only, custom (wave 1 slice 9): a notice with
+						// a Receive button while an attendance tier waits.
+						key: "attendanceNotice",
+						id: "experimental-attendance-notice",
+						label: "Attendance reward notice",
+						description: "Show a Receive notice when an attendance reward is ready.",
+						origin: "custom"
+					},
+					{
 						// Port-only, not native: the v1.696 gauge's close
 						// lasts until the next login; on, its snow icon
 						// stays and opens it again.
