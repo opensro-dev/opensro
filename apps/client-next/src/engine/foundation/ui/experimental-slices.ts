@@ -94,6 +94,8 @@ export interface ExperimentalGameplay {
 	readonly highlightEventNotices?: boolean;
 	readonly webTransport: boolean;
 	readonly homingProjectiles?: boolean;
+	// Port-only (v1.696 art): the coloured quest markers; off is native.
+	readonly questMarkerColors?: boolean;
 	// Port-only (#4527): the server reloads the quiver from the
 	// smallest matching bag stack while on; off (or unset) is native.
 	readonly smallestAmmoStack?: boolean;
@@ -144,6 +146,7 @@ export function experimentalGameplay( options: ExperimentalOptions ): Experiment
 		breakNotices: options.breakNotices,
 		highlightEventNotices: options.highlightEventNotices,
 		homingProjectiles: options.homingProjectiles,
+		questMarkerColors: options.questMarkerColors,
 		smallestAmmoStack: options.smallestAmmoStack,
 		predictedQueuedCast: options.predictedQueuedCast,
 		sunDropMarker: options.sunDropMarker,

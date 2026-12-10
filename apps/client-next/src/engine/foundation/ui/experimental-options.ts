@@ -274,6 +274,12 @@ export interface ExperimentalOptions {
 	// vectors without re-reading the target (CProjectileTrace_Process 8D8580,
 	// CProjectile_Bezier_Process 879650). Off unless turned on.
 	readonly homingProjectiles: boolean;
+	// Port-only, later-native (v1.696) with custom colours: NPC quest
+	// markers draw the v1.696 coloured "?" and "!" by state and by the
+	// daily table's period (foundation/gameplay/quest-marker-art.ts). The
+	// v1.150 client draws its scrolls (856500). On unless turned off
+	// (the owner's ask, 2026-12-10); off is the original scrolls.
+	readonly questMarkerColors: boolean;
 	// Port-only, not native (#4527): the auto-reload that empties the
 	// quiver takes the smallest matching bag stack of bolts or arrows
 	// instead of the native lowest bag slot (ties still go to the lower
@@ -550,6 +556,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		autoSelect: enabled( "autoSelect" ),
 		warlockDotIcons: enabled( "warlockDotIcons" ),
 		homingProjectiles: enabled( "homingProjectiles" ),
+		questMarkerColors: record.questMarkerColors !== false,
 		smallestAmmoStack: enabled( "smallestAmmoStack" ),
 		predictedQueuedCast: enabled( "predictedQueuedCast" ),
 		transportAutoPotion: record.transportAutoPotion !== false,

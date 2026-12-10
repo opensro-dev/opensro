@@ -291,6 +291,15 @@ export const EXPERIMENTAL_TABS = [
 				title: "Other",
 				rows: [
 					{
+						// Port-only, on unless turned off (owner, 2026-12-10): off
+						// is the v1.150 scroll markers.
+						key: "questMarkerColors",
+						id: "experimental-quest-marker-colors",
+						label: "Quest marker colours",
+						description: "NPC ? and ! quest marks coloured by quest type.",
+						origin: "later-native:v1.696"
+					},
+					{
 						key: "safeLoadingScreen",
 						id: "experimental-safe-loading-screen",
 						label: "Safe loading screen",

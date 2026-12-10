@@ -167,6 +167,8 @@ const sqlRewardsPath = path.join(
 	"sql-rewards-source.json"
 );
 // The server's daily-quest table (VERSION 6 addendum above).
+// The marker categories' file (/assets/data/), beside questData.json.
+export const QUEST_MARKER_CATEGORIES_FILE = "questMarkers.json";
 const dailyQuestTablePath = path.join(
 	import.meta.dirname,
 	"..",
@@ -184,6 +186,10 @@ const dailyQuestTablePath = path.join(
 // the codename, column 5 the NameStrID (the buildMissionPresentationAsset
 // .mjs shard read; column 4 is the loader-discarded placeholder).
 const ITEMDATA_REF_OBJ_ID_COLUMN = 1;
+// The daily table's reset periods (daily_quests.go dailyQuestPeriods,
+// seasonal reserved); a row without one is a daily.
+const DAILY_PERIODS = new Set( [ "daily", "weekly", "seasonal" ] );
+const DEFAULT_DAILY_PERIOD = "daily";
 const ITEMDATA_CODENAME_COLUMN = 2;
 const ITEMDATA_NAME_STR_ID_COLUMN = 5;
 
@@ -208,6 +214,27 @@ const CONTENTS_COUNTRY_COLUMN = 2;
 // progress-sentinel clear byte. The shipped table stops at column 12, so
 // every retail row parses 0 (see the VERSION 5 banner note).
 const CONTENTS_PROGRESS_CLEAR_COLUMN = 13;
+
+/*
+================
+questMarkerCategories
+
+Port-only, custom: the Experimental "Quest marker colours" option's
+category per quest id, from the daily table's rows (the period the
+server resets them by). A quest the table does not name is a normal
+quest and is absent. The marker art reads it; the reset logic never
+does, so the two are tested apart.
+================
+*/
+export function questMarkerCategories( dailyRows ) {
+	const categories = {};
+	for ( const row of dailyRows ) {
+		const period = row.period ?? DEFAULT_DAILY_PERIOD;
+		if ( !DAILY_PERIODS.has( period ) ) throw Error( `[questdata] ${row.id}: unknown period "${period}"` );
+		categories[String( row.id )] = period;
+	}
+	return { format: "sro-quest-marker-categories", version: 1, categories };
+}
 
 /*
 ================
@@ -622,6 +649,11 @@ export function buildQuestDataAsset() {
 	};
 
 	const { outPath } = exportDataAsset( { publicRoot, outputFileName: "questData.json", value: catalog } );
+	exportDataAsset( {
+		publicRoot,
+		outputFileName: QUEST_MARKER_CATEGORIES_FILE,
+		value: questMarkerCategories( JSON.parse( fs.readFileSync( dailyQuestTablePath, "utf8" ) ).quests ?? [] )
+	} );
 
 	console.log(
 		`[questdata] wrote ${rows.length} projected rows (${Object.keys( textEntries ).length} text entries) -> ${

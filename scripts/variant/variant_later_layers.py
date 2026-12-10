@@ -34,6 +34,7 @@ from content import magic_cube_import
 from content import magic_pop_import
 from content import muhan_import
 from content import pharaoh_temple_import
+from content import quest_marker_import
 from content import reset_scroll_import
 from content import rigid_import
 from content import skytemple_import
@@ -165,6 +166,11 @@ LATER_LAYERS = (
 	# speech and models, and the five stands the client's npcpos places;
 	# SRO_DAILY_QUEST_MANAGERS decides only at boot whether they stand.
 	("dailyManagers", daily_manager_import.add_daily_managers),
+	# The v1.696 coloured quest marker art (port-only, later-native): the
+	# eight "?" and "!" models with their programs, staged whenever the
+	# later client root is there; the Experimental "Quest marker colours"
+	# option decides in the browser whether they draw.
+	("questMarkers", quest_marker_import.add_quest_markers),
 	# The v1.696 Magic POP pool (later-native, the port's default;
 	# SRO_MAGIC_POP_V1696 off restores v1.150's): its prize gear in its
 	# own shard (190004) and the three gacha tables the server reads.

@@ -1186,6 +1186,10 @@ export interface GameplayState extends MoverPublication {
 	// target-bone projectiles re-read the victim's socket in flight instead of
 	// flying to the launch-captured endpoint (effects.ts).
 	readonly homingProjectiles?: boolean;
+	// The Experimental "Quest marker colours" row (port-only, default on):
+	// NPC quest markers draw the v1.696 coloured models (effects.ts,
+	// quest-marker-art.ts) instead of the native scrolls.
+	readonly questMarkerColors?: boolean;
 	// The server's port-only SRO_REVERSE_RETURN_MAP option is on (reverse-return-map.ts).
 	readonly reverseMapPoints?: readonly import("@/engine/foundation/gameplay/reverse-return-map").ReverseMapPoint[];
 	// The owner's enrolled reverse return location, told on the port-only

@@ -357,6 +357,7 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		breakNotices: true,
 		highlightEventNotices: true,
 		homingProjectiles: false,
+		questMarkerColors: true,
 		smallestAmmoStack: false,
 		predictedQueuedCast: false,
 		sunDropMarker: false,
@@ -384,6 +385,7 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		breakNotices: true,
 		highlightEventNotices: true,
 		homingProjectiles: false,
+		questMarkerColors: true,
 		smallestAmmoStack: false,
 		predictedQueuedCast: false,
 		sunDropMarker: false,
@@ -742,6 +744,22 @@ test("homing projectiles default off (native captured endpoint) and reach the wo
 	assert.ok(
 		EXPERIMENTAL_TABS.some( tab => experimentalRows( tab ).some( row => row.key === "homingProjectiles" ) )
 	);
+});
+
+test("quest marker colours default on and only an explicit false keeps the native scrolls", () => {
+	for ( const value of [ undefined, null, {}, { questMarkerColors: 1 }, { questMarkerColors: "false" } ] ) {
+		const options = experimentalOptions( value );
+		assert.equal( options.questMarkerColors, true );
+		assert.equal( experimentalGameplay( options ).questMarkerColors, true );
+		assert.equal( "questMarkerColors" in experimentalVideo( options ), false );
+	}
+	const off = experimentalOptions( { questMarkerColors: false } );
+	assert.equal( off.questMarkerColors, false );
+	assert.equal( experimentalGameplay( off ).questMarkerColors, false );
+	const row = EXPERIMENTAL_TABS.flatMap( tab => experimentalRows( tab ) ).find( row =>
+		row.key === "questMarkerColors"
+	);
+	assert.equal( row?.origin, "later-native:v1.696" );
 });
 
 test("pet panel click-to-open defaults on (BUG-086) and stays out of the worker's slices", () => {
