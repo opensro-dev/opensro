@@ -524,6 +524,8 @@ func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRe
 	}
 	rt.flagWarLive.byDivision[division] = match
 	rt.flagWarLive.mu.Unlock()
+	rt.recordEventRun(EventRun{Event: EventRunCaptureTheFlag, Phase: EventRunStart, Division: division,
+		Ref: eventRunRef(lease), Players: len(match.order)})
 	return out
 }
 

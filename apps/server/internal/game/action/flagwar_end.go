@@ -39,6 +39,8 @@ func (rt *Runtime) flagWarEndMatch(match *flagWarMatch, nowMs int64) []simulatio
 		}
 	}
 	match.pendingHonor = match.flagWarHonorDuesLocked()
+	rt.recordEventRun(EventRun{Event: EventRunCaptureTheFlag, Phase: EventRunEnd, Division: match.division,
+		Ref: eventRunRef(match.lease), Players: match.enteredCount(), Result: sideRunResult(match.winner)})
 	out := match.allFrames(wire.OpFlagWarEvent, wire.EncodeFlagWarEventType(wire.FlagWarTimerStop))
 	if match.winner >= 0 {
 		out = append(out, match.teamFrames(match.winner, wire.OpFlagWarEvent,

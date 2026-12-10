@@ -328,6 +328,8 @@ func (rt *Runtime) battleArenaStartMatch(plan battlearena.Plan, nowMs int64) *ba
 	rt.battleArena.matches.mu.Lock()
 	rt.battleArena.matches.list = append(rt.battleArena.matches.list, match)
 	rt.battleArena.matches.mu.Unlock()
+	rt.recordEventRun(EventRun{Event: EventRunBattleArena, Phase: EventRunStart, Division: plan.Division,
+		Ref: eventRunRef(lease), Players: entered, Detail: battleArenaRunDetail(plan)})
 	return match
 }
 
@@ -468,6 +470,7 @@ func (rt *Runtime) advanceBattleArenaMatches(nowMs int64) []simulation.DivisionF
 			continue
 		}
 		if notice {
+			rt.battleArenaRunEnd(match)
 			if !ended[match.plan.Mode] {
 				ended[match.plan.Mode] = true
 				out = append(out, rt.battleArenaEndNotices(match.plan.Mode)...)
