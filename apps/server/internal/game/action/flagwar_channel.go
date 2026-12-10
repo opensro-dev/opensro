@@ -95,6 +95,9 @@ func (rt *Runtime) flagWarCompleteChannel(match *flagWarMatch, pole int, ch *fla
 	out = append(out, rt.flagWarSwapPole(match, pole)...)
 	match.carrierID = 0
 	match.honor.creditLocked(ch.characterID)
+	if rt.GachaEarnSources {
+		match.pendingCards = append(match.pendingCards, ch.name)
+	}
 	out = append(out, match.allFrames(wire.OpFlagWarEvent,
 		wire.EncodeFlagWarMissionResult(uint8(ch.team), ch.name))...)
 	return out

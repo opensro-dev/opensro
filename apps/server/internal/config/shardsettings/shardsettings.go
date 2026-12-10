@@ -750,6 +750,8 @@ var Settings = []Setting{
 	// Wave 1 slice 1: the power and growth goods leave the Item Mall; the
 	// wave's settings change turns it on.
 	{Env: "SRO_MALL_POWER_ITEMS_OFF", NomadVar: "mall_power_items_off", Default: "off", Origin: OriginCustom},
+	// Wave 1 slice 6: bound Gacha Cards for a Styria win and a flag capture.
+	{Env: "SRO_GACHA_EARN_SOURCES", NomadVar: "gacha_earn_sources", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_ALCHEMY_NO_ASSIMILATION", NomadVar: "alchemy_no_assimilation", Default: "on"},
 	// Owner, 2026-10-14: 8 per ambush (was 16), thieves and hunters alike.
 	{Env: "SRO_CARAVAN_BANDIT_CAP", NomadVar: "caravan_bandit_cap", Default: "8"},

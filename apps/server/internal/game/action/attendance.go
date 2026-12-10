@@ -121,6 +121,8 @@ the attendance-reward free-grant door (domain.GrantAttendanceReward).
 The planner merges and splits stacks at each item's stack size; if any
 item does not fit, the whole plan refuses and the bag is untouched, so
 a tier is never half paid. The caller rolls its claim back on error.
+With SRO_GACHA_EARN_SOURCES the tier's Gacha Cards arrive bound to the
+claiming character (bindEarnedGachaCards, wave 1 slice 6).
 Returns the inventory receipts.
 ================
 */
@@ -135,7 +137,7 @@ func (rt *Runtime) GrantAttendanceReward(division string, c *enterworld.Characte
 	var frames []wire.Frame
 	var planErr error
 	if !rt.deps.Update(c, domain.GrantAttendanceReward, func() bool {
-		rows, receipts, err := rt.PlanQuestInventory(c, nil, items)
+		rows, receipts, err := rt.PlanQuestInventory(c, nil, rt.bindEarnedGachaCards(items))
 		if err != nil {
 			planErr = err
 			return false

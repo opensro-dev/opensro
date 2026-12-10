@@ -127,7 +127,12 @@ func (rt *Runtime) styriaPayReward(match *styriaMatch, due styriaDue) {
 		log.WithField("character", due.name).Warn("styria: reward skipped, the participant is gone")
 		return
 	}
-	jobExp, skillExp, items := styriaRewardFor(styriaResultFor(match.outcome, due.side), int(rewardLevel(c)))
+	result := styriaResultFor(match.outcome, due.side)
+	jobExp, skillExp, items := styriaRewardFor(result, int(rewardLevel(c)))
+	if result == styriaResultWin {
+		// Port-only (wave 1 slice 6): a win pays a bound Gacha Card.
+		items = append(items, rt.earnedGachaCards()...)
+	}
 
 	var frames []wire.Frame
 	if rt.UpdateExperience != nil && skillExp > 0 {

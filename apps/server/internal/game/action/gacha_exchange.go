@@ -142,6 +142,10 @@ character's bag changes only on success. skip reports a card the exchange
 passes by (stacked, an invalid pair, an unresolved reward) as opposed to a
 grant that failed.
 
+A voucher won with a character-bound card is bound too (the roll keeps
+the card's mark), and so is the prize it pays (wave 1 slice 6, port-only:
+an earned card cannot feed prizes to another character).
+
 The voucher leaves by a 0x3645 quantity of zero rather than a row delete,
 because that is the update client 7654B0 turns into UIIT_MSG_GACHA_EXCHANGE,
 and it goes first: the freed slot is the first free one, so the reward
@@ -190,6 +194,9 @@ func (rt *Runtime) redeemGachaVoucher(character *enterworld.Character, slot uint
 		// block every card after it on every talk.
 		return nil, true, err
 	}
+	// Port-only (wave 1 slice 6): a prize drawn with a bound card is
+	// bound to the same character; an unbound card's prize is not.
+	rewardItem.CharacterBound = row.CharacterBound
 	rows, planned, err := rt.planInventoryItemsGrant(
 		character,
 		before,

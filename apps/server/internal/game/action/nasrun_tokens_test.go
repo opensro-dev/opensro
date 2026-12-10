@@ -80,6 +80,8 @@ type nasrunKillOptions struct {
 	roll   uint32
 	prizes map[string]*enterworld.ItemRef
 	shape  func(today int64, actor, partner *enterworld.Character)
+	// gachaCards turns SRO_GACHA_EARN_SOURCES' lucky card roll on.
+	gachaCards bool
 }
 
 /*
@@ -94,6 +96,7 @@ func tokenKillWithOptions(t *testing.T, options nasrunKillOptions) (*enterworld.
 	rt, _, actor, target := newCombatTestRuntime(t, 100)
 	rt.NasrunSocket = options.socket
 	rt.NasrunUniqueRewards = options.rewards
+	rt.GachaEarnSources = options.gachaCards
 	if options.awards != nil {
 		rt.HonorAwards = options.awards
 	}

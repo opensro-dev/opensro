@@ -1,0 +1,212 @@
+/*
+===========================================================================
+
+gacha_earned_test.go - the bound Gacha Cards a Styria win and a flag
+capture pay
+
+Port-only, custom (wave 1 slice 6, gacha_earned.go). With the switch on,
+the Styria winner and the flag's scorer each receive one card bound to
+them, and the loser none; a unique kill's contributors roll one at 5%
+beside the lucky drops. Off, nobody receives one.
+
+===========================================================================
+*/
+package action
+
+import (
+	"testing"
+	"time"
+
+	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/gacha"
+	"opensro.online/server/internal/game/item/inventory"
+)
+
+// The card's reference in these fixtures, beside each rig's own items.
+const earnedCardRefObjID = 900
+
+/*
+================
+withEarnedCard
+
+The rig's items plus the Gacha Card, so its grant resolves.
+================
+*/
+func withEarnedCard(items staticItemSource) staticItemSource {
+	items[gacha.CardCodename] = &enterworld.ItemRef{RefObjID: earnedCardRefObjID, Codename: gacha.CardCodename,
+		TypeIDs: [4]int64{3, 3, 14, 1}}
+	return items
+}
+
+/*
+================
+earnedCards
+
+The cards a character holds, and whether every one is bound.
+================
+*/
+func earnedCards(c *enterworld.Character) (count int64, allBound bool) {
+	allBound = true
+	for _, row := range c.MissionInventory {
+		if row.Codename != gacha.CardCodename {
+			continue
+		}
+		count += row.StackCount
+		allBound = allBound && row.CharacterBound
+	}
+	return count, allBound
+}
+
+/*
+================
+TestEarnedCardsFollowTheSwitch
+================
+*/
+func TestEarnedCardsFollowTheSwitch(t *testing.T) {
+	rt := &Runtime{}
+	if cards := rt.earnedGachaCards(); cards != nil {
+		t.Fatalf("switch off paid %+v", cards)
+	}
+	rt.GachaEarnSources = true
+	cards := rt.earnedGachaCards()
+	if len(cards) != 1 || cards[0].Codename != gacha.CardCodename || cards[0].Count != 1 || !cards[0].CharacterBound {
+		t.Fatalf("switch on paid %+v, want one bound card", cards)
+	}
+	t.Setenv(EnvGachaEarnSources, "on")
+	if !GachaEarnSourcesFromEnv() {
+		t.Fatal("on did not read as on")
+	}
+	t.Setenv(EnvGachaEarnSources, "")
+	if GachaEarnSourcesFromEnv() {
+		t.Fatal("unset read as on")
+	}
+}
+
+/*
+================
+TestStyriaWinPaysABoundCard
+================
+*/
+func TestStyriaWinPaysABoundCard(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		hunter := styriaTestCharacter(1, "Hunter", domain.JobHunter)
+		thief := styriaTestCharacter(2, "Thief", domain.JobThief)
+		rt, clock := newStyriaRuntime(t, hunter, thief)
+		rt.deps.(*enterworld.Deps).Items = withEarnedCard(testItems())
+		rt.GachaEarnSources = on
+		match := styriaStartApplied(t, rt, clock, hunter, thief)
+		rt.styriaRecordDeath(testDivision, thief, hunter, clock.NowMs())
+		clock.now = time.UnixMilli(match.endsMs)
+		rt.advanceStyriaMatches(clock.NowMs())
+
+		won, bound := earnedCards(hunter)
+		if on && (won != 1 || !bound) || !on && won != 0 {
+			t.Fatalf("switch %t: the winner holds %d cards (bound %t)", on, won, bound)
+		}
+		if lost, _ := earnedCards(thief); lost != 0 {
+			t.Fatalf("switch %t: the loser holds %d cards", on, lost)
+		}
+	}
+}
+
+/*
+================
+TestFlagCapturePaysABoundCard
+================
+*/
+func TestFlagCapturePaysABoundCard(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		players := []*enterworld.Character{
+			flagWarPlayer(11, "Alpha", 30), flagWarPlayer(12, "Bravo", 40),
+			flagWarPlayer(13, "Charly", 50), flagWarPlayer(14, "Delta", 60),
+		}
+		rig := newFlagWarMatchRuntimeWithItems(t, withEarnedCard(flagWarMatchTestItems()), players...)
+		rig.rt.GachaEarnSources = on
+		match := rig.startMatch(t, players...)
+		rig.clock.now = time.UnixMilli(match.startMs)
+		bravo := players[1]
+		rig.rt.advanceFlagWarMatches(match.startMs + 1)
+		rig.movePlayer(bravo, flagWarPoleSpawns[0])
+		rig.selectObject(t, bravo, flagWarObjectGID(flagWarSlotPole0))
+		rig.rt.advanceFlagWarMatches(match.startMs + 6000)
+		rig.movePlayer(bravo, flagWarPoleSpawns[2])
+		rig.selectObject(t, bravo, flagWarObjectGID(flagWarSlotPole0+2))
+		rig.rt.advanceFlagWarMatches(match.startMs + 12000)
+		if !match.poles[2] {
+			t.Fatal("Bravo never scored")
+		}
+
+		got, bound := earnedCards(bravo)
+		if on && (got != 1 || !bound) || !on && got != 0 {
+			t.Fatalf("switch %t: the scorer holds %d cards (bound %t)", on, got, bound)
+		}
+	}
+}
+
+/*
+================
+TestUniqueLuckyDropRollsABoundCard
+
+A zero roll wins every lucky drop, the card included, for both
+contributors; a roll past 5% (the jewel-only roll) wins no card; with
+the switch off a zero roll still wins the Spirit and the jewel, and no
+card.
+================
+*/
+func TestUniqueLuckyDropRollsABoundCard(t *testing.T) {
+	prizes := map[string]*enterworld.ItemRef{gacha.CardCodename: {RefObjID: earnedCardRefObjID,
+		Codename: gacha.CardCodename, TypeIDs: [4]int64{3, 3, 14, 1}}}
+	for codename, ref := range dropPrizeRefs {
+		prizes[codename] = ref
+	}
+	for _, tc := range []struct {
+		name  string
+		on    bool
+		roll  uint32
+		cards int64
+	}{{"won", true, dropRollWinsAll, 1}, {"missed", true, dropRollJewel, 0}, {"off", false, dropRollWinsAll, 0}} {
+		actor, partner, _ := tokenKillWithOptions(t, nasrunKillOptions{socket: true, rewards: true,
+			roll: tc.roll, prizes: prizes, gachaCards: tc.on})
+		for _, c := range []*enterworld.Character{actor, partner} {
+			got, bound := earnedCards(c)
+			if got != tc.cards || !bound {
+				t.Fatalf("%s: %s holds %d cards (bound %t), want %d bound", tc.name, c.Name, got, bound, tc.cards)
+			}
+		}
+		if got := bagCount(actor, nasrunDropJewel); got != 1 {
+			t.Fatalf("%s: the card roll moved the jewel's: %d jewels", tc.name, got)
+		}
+	}
+}
+
+/*
+================
+TestAttendanceCardsArriveBound
+
+The accumulated-days tier's three cards arrive bound with the switch
+on and unbound off; the potion beside them is never bound.
+================
+*/
+func TestAttendanceCardsArriveBound(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		c := testCharacter()
+		rt, _ := newTestRuntime(c, withEarnedCard(testItems()))
+		rt.GachaEarnSources = on
+		tier := []inventory.ItemAmount{{Codename: gacha.CardCodename, Count: 3}, {Codename: "ITEM_ETC_HP_POTION_01", Count: 1}}
+		if _, err := rt.GrantAttendanceReward(testDivision, c, tier); err != nil {
+			t.Fatal(err)
+		}
+		if tier[0].CharacterBound {
+			t.Fatal("the caller's tier list was changed")
+		}
+		for _, row := range c.MissionInventory {
+			if want := on && row.Codename == gacha.CardCodename; row.CharacterBound != want {
+				t.Fatalf("switch %t: %s bound %t, want %t", on, row.Codename, row.CharacterBound, want)
+			}
+		}
+		if got, _ := earnedCards(c); got != 3 {
+			t.Fatalf("switch %t: %d cards, want 3", on, got)
+		}
+	}
+}
