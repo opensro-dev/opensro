@@ -74,6 +74,10 @@ type KillExtra struct {
 	LevelBand int `json:"levelBand,omitempty" doc:"A helper more than this many levels above the monster rolls nothing. Absent: no band."`
 	// DailyCap bounds the item per account per day (04:00 UTC reset).
 	DailyCap int `json:"dailyCap,omitempty" doc:"How many of the item one account may get per day; the day resets at 04:00 UTC. Absent: no cap."`
+	// LevelGap says the extra joins the planned list and passes the
+	// level-gap admission with it (a White Knight's flakes,
+	// winterKnightFlakes); every other extra is paid past it.
+	LevelGap bool `json:"levelGap,omitempty" doc:"The extra joins the kill's planned drops and passes the level-gap admission with them (droptables levelGap), unless the unique gap exemption covers the monster. Absent: every looter gets it whatever the gap."`
 }
 
 /*

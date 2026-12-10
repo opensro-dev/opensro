@@ -107,8 +107,8 @@ func TestBalancedWinterSummonsLootAsTheyRoll(t *testing.T) {
 		t.Fatalf("White Knight = %+v (form %+v), want a champion's passes + 1, prepass share 0.1 and its regions", knight, form)
 	}
 	flakes := form.Extras[len(form.Extras)-1]
-	if flakes.Source != extraSourceEvent || flakes.Chance != 1 || flakes.CountMin != 1 || flakes.CountMax != 2 {
-		t.Fatalf("knight flakes = %+v, want 1-2 every kill", flakes)
+	if flakes.Source != extraSourceEvent || flakes.Chance != 1 || flakes.CountMin != 1 || flakes.CountMax != 2 || !flakes.LevelGap {
+		t.Fatalf("knight flakes = %+v, want 1-2 every kill, through the level gap", flakes)
 	}
 	princess := listed[princessID]
 	if princess.Variants[0].LootGrade != "" || princess.Unique.PrepassShare != 0.5 {
