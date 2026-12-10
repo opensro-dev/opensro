@@ -681,6 +681,51 @@ dot on the ones waiting for the player.
 .sro-features-menu__badge[hidden] {
 	display: none;
 }
+/*
+The attendance reward notice (wave 1 slice 9, port-only): one line under
+the Features button in the menu's bronze, with Receive and a dismiss;
+it steps aside while the menu is open.
+*/
+.sro-attendance-notice {
+	position: absolute;
+	top: calc(100% + 6px);
+	right: 0;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	max-width: min(360px, calc(100vw - 16px));
+	padding: 4px 4px 4px 8px;
+	border: 1px solid rgba(202, 165, 82, 0.7);
+	border-radius: 4px;
+	background: linear-gradient(rgba(34, 26, 14, 0.96), rgba(14, 11, 7, 0.96));
+	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
+	color: #e8d9b0;
+	font: 12px/1.2 "Segoe UI", Tahoma, Verdana, sans-serif;
+	pointer-events: auto;
+	user-select: none;
+}
+.sro-attendance-notice[hidden],
+.sro-fps-chip:has(.sro-features-menu[data-open="true"]) .sro-attendance-notice {
+	display: none;
+}
+.sro-attendance-notice__receive,
+.sro-attendance-notice__dismiss {
+	padding: 2px 8px;
+	border: 1px solid rgba(252, 210, 100, 0.85);
+	border-radius: 3px;
+	background: linear-gradient(#5a4316, #2a1d07);
+	color: #fcd264;
+	font: inherit;
+	cursor: pointer;
+}
+.sro-attendance-notice__receive:hover,
+.sro-attendance-notice__dismiss:hover {
+	background: linear-gradient(#7a5a1c, #3c2a0a);
+	color: #fff2c4;
+}
+.sro-attendance-notice__dismiss {
+	padding: 2px 6px;
+}
 .sro-features-menu__list {
 	position: absolute;
 	top: calc(100% + 6px);

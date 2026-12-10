@@ -377,6 +377,7 @@ import { createMaintenanceNoticeHud } from "./hud/maintenance-notice-hud";
 import type { AttendanceReward } from "@/engine/contracts/attendance";
 import { attendanceTooltip, dayChecked } from "@/engine/foundation/gameplay/attendance";
 import { createAttendanceHud } from "./hud/attendance-hud";
+import { ATTENDANCE_NOTICE_PREFIX, attendanceNotice } from "@/engine/foundation/ui/attendance-notice";
 import { ATTENDANCE_HEIGHT, ATTENDANCE_WIDTH, attendancePictures, attendanceView } from "./hud/attendance-view";
 import { drawV1696Attendance } from "./hud/v1696-attendance-window";
 import { createJobHonorHud } from "./hud/job-honor-hud";
@@ -1871,6 +1872,20 @@ export function createUi( ports: UiPorts ) {
 		if ( !world || !experimental.state().saved.attendanceCalendar ) return undefined;
 		const feed = attendance.state( Date.now() ).feed;
 		return feed && !dayChecked( feed.checked, feed.today ) ? "due" : "done";
+	}
+
+	/*
+	================
+	attendanceNoticeState
+
+	Port-only, custom (wave 1 slice 9): the reward notice, on its own
+	Experimental row over the calendar's, while the world is up.
+	================
+	*/
+	function attendanceNoticeState( world: boolean ) {
+		const saved = experimental.state().saved;
+		if ( !world || !saved.attendanceCalendar || !saved.attendanceNotice ) return undefined;
+		return attendanceNotice( attendance.state( Date.now() ).feed, attendanceItemName );
 	}
 
 	const companionPotions = createCompanionPotions( pageStorage() );
@@ -5103,6 +5118,15 @@ export function createUi( ports: UiPorts ) {
 					Math.max( 1, Math.ceil( rows.length / JOB_HONOR_ROWS ) )
 				);
 			}
+			dirty = true;
+			return;
+		}
+		if ( id.startsWith( ATTENDANCE_NOTICE_PREFIX ) ) {
+			// Wave 1 slice 9: the notice's Receive is the calendar's claim.
+			const saved = experimental.state().saved;
+			const claim = id.slice( ATTENDANCE_NOTICE_PREFIX.length );
+			const request = saved.attendanceCalendar && saved.attendanceNotice ? attendance.activate( claim ) : null;
+			if ( request ) sendGameplay( request );
 			dirty = true;
 			return;
 		}
@@ -33841,6 +33865,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			const semantics = {
 				loadingVisible: !!loading && !assetFailure,
 				titleCredit: next.frontend?.phase === "login" && !loading,
+				attendanceNotice: attendanceNoticeState( next.session?.phase === "world" && !loading ),
 				featureMenu: featureMenuEntries( {
 					world: next.session?.phase === "world" && !loading,
 					panel,

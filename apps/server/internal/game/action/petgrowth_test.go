@@ -171,8 +171,8 @@ func TestBetaPetExpGrowsAtTheOwnersPace(t *testing.T) {
 		return 3
 	}
 	owner, _ := rt.applyAttackPetExperience(c, pet, ref, 50, 0)
-	if asked != 5 {
-		t.Fatalf("pace read at level %d, want the owner's 5 (the pet is level 1)", asked)
+	if asked != 1 {
+		t.Fatalf("pace read at level %d, want the pet's 1 (min of owner 5 and pet 1)", asked)
 	}
 	// 150 at level 1 pays its 100 and leaves 50 at level 2.
 	if pet.Level != 2 || pet.Experience != 50 || !bytes.Equal(owner[0].Payload, petExperienceFrame(pet.GID, 150, 0).Payload) {
@@ -184,6 +184,45 @@ func TestBetaPetExpGrowsAtTheOwnersPace(t *testing.T) {
 	rt.PetExpPace = func(int64) float64 { return 0.25 }
 	if rt.applyAttackPetExperience(c, pet, ref, 50, 0); pet.Experience != 50 {
 		t.Fatalf("a pace below one shrank the gain: %+v", pet)
+	}
+}
+
+/*
+================
+TestBetaPetExpUsesThePetsBandWhenBelowTheOwner
+
+A capped owner must not force retail pace on a lower pet (issue #6106).
+================
+*/
+func TestPetGrowthPaceLevelPrefersThePetBelowItsOwner(t *testing.T) {
+	c := testCharacter()
+	ownerLevel := int64(90)
+	c.Level = &ownerLevel
+	if got := petGrowthPaceLevel(c, 8); got != 8 {
+		t.Fatalf("pace level %d, want 8 for a level-8 pet under a 90 owner", got)
+	}
+	if got := petGrowthPaceLevel(c, 90); got != 90 {
+		t.Fatalf("pace level %d, want 90 when the pet matches the owner", got)
+	}
+}
+
+func TestBetaPetExpUsesThePetsBandWhenBelowTheOwner(t *testing.T) {
+	rt, c, pet := petGrowthFixture(t)
+	ownerLevel := int64(90)
+	c.Level = &ownerLevel
+	pet.Level = 8
+	ref, _ := rt.cosReference(pet)
+	asked := int64(-1)
+	rt.PetExpPace = func(level int64) float64 {
+		asked = level
+		if level == 8 {
+			return 748
+		}
+		return 1
+	}
+	rt.applyAttackPetExperience(c, pet, ref, 10, 0)
+	if asked != 8 {
+		t.Fatalf("pace read at %d, want 8 so a pet below a capped owner keeps its band (#6106)", asked)
 	}
 }
 

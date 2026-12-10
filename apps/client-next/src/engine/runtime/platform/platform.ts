@@ -62,6 +62,7 @@ import { windowPositions, type WindowPositions } from "@/engine/foundation/ui/wi
 import { createUiBridge } from "./ui/ui";
 import { createTelemetry } from "./telemetry";
 import { createFeaturesMenu } from "./features-menu";
+import { createAttendanceNotice } from "./attendance-notice";
 import { createKeepAwake } from "./keep-awake";
 import { createCursor } from "./ui/cursor";
 import type { UiEvent, UiSemantics } from "@/engine/contracts/ui";
@@ -570,6 +571,13 @@ export function createPlatform(
 	// The Features button beside the minimap (features-menu.ts): a chosen
 	// entry goes to ui.ts as an ordinary activate.
 	const featuresMenu = createFeaturesMenu( fpsChip, id => onUi( { kind: "activate", id } ), lifetime.signal );
+	// The attendance reward notice under it (wave 1 slice 9): Receive is
+	// an ordinary activate too.
+	const attendanceNoticeBox = createAttendanceNotice(
+		fpsChip,
+		id => onUi( { kind: "activate", id } ),
+		lifetime.signal
+	);
 	const keepAwake = createKeepAwake();
 	const telemetry = createTelemetry( {
 		enabled: experimental.developerDiagnostics,
@@ -1198,6 +1206,7 @@ export function createPlatform(
 			bridge.present( state );
 			if ( titleCredit && titleCredit.hidden === !!state.titleCredit ) titleCredit.hidden = !state.titleCredit;
 			featuresMenu.present( state.featureMenu );
+			attendanceNoticeBox.present( state.attendanceNotice );
 			if ( fpsChip ) {
 				const scale = displayScale(),
 					right = state.hudCorner ? Math.max( 4, canvasSize().width - state.hudCorner[0] * scale + 6 ) : 8,

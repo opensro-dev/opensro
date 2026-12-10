@@ -233,6 +233,9 @@ func newGameplayPlane(
 	// SRO_EARN_DROP_ROWS (port-only, custom, wave 1 slice 7): the stone
 	// and rune drop rows (action/earn_drops.go).
 	items.EarnDropRows = action.EarnDropRowsFromEnv()
+	// SRO_BALLOON_BUFF_OFF (port-only, custom, wave 1 slice 12): the mall
+	// balloons are cosmetic (action/ballooneffect.go).
+	items.BalloonBuffOff = action.BalloonBuffOffFromEnv()
 	if items.FellowRiding {
 		log.Infof("pets: Fellow riding ON (%s): a summoned Fellow carries its rider on the saddle model", action.EnvFellowRiding)
 	}
