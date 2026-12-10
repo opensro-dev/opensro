@@ -251,7 +251,8 @@ func newGameplayPlane(
 	}
 	// Later-native (v1.188, #4978): the fortress war-end rewards. Off
 	// reads nothing and installs nothing; on, the operator's reward
-	// table beside the siege data loads or the boot fails.
+	// table beside the siege data loads or the boot fails, and without
+	// one the shard's wave 1 default pays (fortress_reward.go).
 	if action.FortressWarRewardEnabled() {
 		if err := items.ConfigureFortressRewards(devPaths.TextdataDir); err != nil {
 			return nil, fmt.Errorf("fortress war rewards: %w", err)
