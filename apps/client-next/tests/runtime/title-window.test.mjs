@@ -24,9 +24,7 @@ const { createTitleWindowHud } = await import(
 const { titleWindowView, TITLE_CATEGORY_ALL } = await import(
 	"../../src/engine/runtime/ui/hud/title-window-view.ts"
 );
-const { decodeResLayout, resLayoutImages, RES_LAYOUT_V1696_IMAGE_ROOT } = await import(
-	"../../src/engine/foundation/ui/res-layout.ts"
-);
+const { titleLayout } = await import( "../helpers/title-main-layout.mjs" );
 const { titleGrantedText, titleLabel } = await import(
 	"../../src/engine/foundation/gameplay/title-format.ts"
 );
@@ -179,103 +177,6 @@ test("titleGrantedText reads the grant on this machine's clock", () => {
 
 /*
 ================
-layoutControl
-
-One published control record; children are linked after the list is
-built.
-================
-*/
-function layoutControl( key, parent, type, rect, fields = {} ) {
-	return {
-		key,
-		id: Number( key.split( "/" ).pop() ),
-		parent,
-		children: [],
-		type,
-		className: "",
-		rect,
-		frame: "",
-		texture: "",
-		text: "",
-		textKey: "",
-		color: 0xffffffff,
-		flags: 0x10100,
-		rootWord: 0,
-		...fields
-	};
-}
-
-/*
-================
-titleLayout
-
-title_main's controls the window reads (v1.696 res_ui/title_main.2dt),
-at their authored rects.
-================
-*/
-function titleLayout() {
-	const page = "200";
-	const controls = [
-		layoutControl( "750", null, 0, [ 317, 232, 467, 366 ], { frame: "interface/frame/mframe_wnd_" } ),
-		layoutControl( "110", "750", 16, [ 329, 272, 72, 24 ], {
-			texture: "interface/ifcommon/com_long_tab_off.ddj",
-			textKey: "UIIT_STT_TITLE_TITLE"
-		} ),
-		layoutControl( "120", "750", 16, [ 401, 272, 72, 24 ], {
-			texture: "interface/ifcommon/com_long_tab_off.ddj",
-			textKey: "UIIT_STT_ACHIEVE"
-		} ),
-		layoutControl( "140", "750", 5, [ 283, 276, 40, 273 ], { texture: "interface/title/title_maintab_6.ddj" } ),
-		...[ 136, 131, 132, 133, 134, 135 ].map( ( id, i ) =>
-			layoutControl( `140/${id}`, "140", 4, [ 283, 296 + 39 * i, 40, 40 ], {
-				texture: `interface/title/title_button_${[ "ok", "all", "quest", "unique", "match", "event" ][i]}.ddj`
-			} )
-		),
-		layoutControl( "218", "750", 2, [ 331, 300, 440, 284 ], {
-			frame: "interface/ifcommon/bg_tile/com_bg_tile_b.ddj"
-		} ),
-		layoutControl( page, "750", 1, [ 329, 294, 446, 294 ], { frame: "interface/inventory/int_window_" } ),
-		...[
-			[ "212", 1, [ 331, 297, 441, 31 ], { frame: "interface/inventory/int_window_" } ],
-			[ "210", 5, [ 335, 304, 102, 18 ], {} ],
-			[ "201", 3, [ 441, 303, 251, 20 ], { frame: "interface/ifcommon/com_blacksquare_" } ],
-			[ "202", 2, [ 443, 301, 247, 19 ], { frame: "interface/ifcommon/bg_tile/com_bg_tile_e.ddj" } ],
-			[ "203", 5, [ 447, 302, 240, 20 ], {} ],
-			[ "204", 5, [ 331, 328, 442, 24 ], { texture: "interface/title/title_menubar.ddj" } ],
-			[ "228", 7, [ 369, 329, 193, 13 ], {} ],
-			[ "229", 7, [ 578, 328, 193, 13 ], {} ],
-			[ "126", 5, [ 331, 333, 32, 13 ], {} ],
-			[ "213", 3, [ 574, 350, 197, 234 ], { frame: "interface/ifcommon/com_blacksquare_" } ],
-			[ "214", 2, [ 578, 353, 190, 230 ], { frame: "interface/ifcommon/bg_tile/com_bg_tile_d.ddj" } ],
-			[ "216", 7, [ 579, 353, 174, 202 ], {} ],
-			[ "217", 13, [ 559, 367, 16, 186 ], { texture: "interface/ifcommon/com_scroll_bar.ddj" } ],
-			[ "219", 4, [ 575, 557, 182, 24 ], { texture: "interface/title/title_use_button.ddj" } ],
-			[ "226", 4, [ 693, 300, 76, 24 ], { texture: "interface/ifcommon/com_button.ddj" } ]
-		].map( ( [id, type, rect, fields] ) => layoutControl( `${page}/${id}`, page, type, rect, fields ) )
-	];
-	for ( let i = 0; i < 7; i++ ) {
-		const id = 300 + 10 * i, key = `${page}/${id}`, top = 351 + 33 * i;
-		controls.push(
-			layoutControl( key, page, 4, [ 331, top, 228, 34 ], { texture: "interface/title/title_list.ddj" } ),
-			layoutControl( `${key}/${id + 1}`, key, 5, [ 337, top + 7, 20, 20 ] ),
-			layoutControl( `${key}/${id + 2}`, key, 7, [ 368, top + 6, 183, 26 ] ),
-			layoutControl( `${key}/${id + 3}`, key, 5, [ 332, top + 4, 28, 28 ] )
-		);
-	}
-	for ( const control of controls ) {
-		if ( control.parent !== null ) {
-			const parent = /** @type {any} */ (controls.find( parent => parent.key === control.parent ));
-			parent.children.push( control.key );
-		}
-	}
-	return decodeResLayout(
-		{ format: "res-ui-layout", version: 2, name: "title_main", root: "750", controls, reparented: [] },
-		resLayoutImages( RES_LAYOUT_V1696_IMAGE_ROOT, [ "interface/ifcommon/com_button" ] )
-	);
-}
-
-/*
-================
 drawTitle
 
 One frame of the window at the layout's own origin. Its ops are read
@@ -286,6 +187,8 @@ loosely: a test names the op kind it picks before reading its fields.
 function drawTitle( fields ) {
 	return /** @type {any} */ (titleWindowView( {
 		origin: [ 317, 232 ],
+		page: 0,
+		achievement: { feed: null, selectedId: 0, category: 6, firstRow: 0, nowMs: 0 },
 		feed: null,
 		selectedId: 0,
 		category: TITLE_CATEGORY_ALL,

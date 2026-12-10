@@ -541,6 +541,7 @@ import {
 	OP_DYNAMIC_RANKING_REQUEST
 } from "./dynamic-ranking/dynamic-ranking";
 import { createTitleWindow, OP_TITLE_CHOOSE, OP_TITLE_WINDOW_REQUEST } from "./title-window/title-window";
+import { createAchievementWindow, OP_ACHIEVEMENT_WINDOW_REQUEST } from "./achievement-window/achievement-window";
 import { createHwanLevel } from "./hwan-level/hwan-level";
 import { createReverseUserPoint } from "./reverse-user-point/reverse-user-point";
 import {
@@ -1019,6 +1020,7 @@ export function createGameplay(
 		uniqueHistory = createUniqueHistory(),
 		dynamicRanking = createDynamicRanking(),
 		titleWindow = createTitleWindow( () => localGid || undefined ),
+		achievementWindow = createAchievementWindow(),
 		mostWanted = createMostWanted(),
 		hwanLevel = createHwanLevel(),
 		reverseUserPoint = createReverseUserPoint(),
@@ -2686,6 +2688,7 @@ clears it when another character enters.
 		uniqueHistory.clear();
 		dynamicRanking.clear();
 		titleWindow.clear();
+		achievementWindow.clear();
 		mostWanted.clear();
 		hwanLevel.clear();
 		reverseUserPoint.clear();
@@ -3692,6 +3695,11 @@ state here before a command can claim a native wire conversation.
 				// Not entered yet sends nothing.
 				if ( !localGid ) return null;
 				return sendFrame( { opcode: OP_TITLE_WINDOW_REQUEST, payload: new Uint8Array( 0 ) } );
+			}
+			if ( command.kind === "achievement-window" ) {
+				// The Achievement page's ask (#6176): 0x7FE0, empty body.
+				if ( !localGid ) return null;
+				return sendFrame( { opcode: OP_ACHIEVEMENT_WINDOW_REQUEST, payload: new Uint8Array( 0 ) } );
 			}
 			if ( command.kind === "title-choose" ) {
 				// The Title window's choice (#3502): 0x7FDD, one u32 id
@@ -5982,6 +5990,11 @@ Packet handling must not depend on which HUD panel is currently open.
 				// echo without consuming it; a confirmed choice posts
 				// its label to this client's own chat.
 				if ( titleWindow.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// The Achievement page's snapshot (achievement-window.ts, #6176).
+				if ( achievementWindow.receive( frame ) ) {
 					dirty = true;
 					return true;
 				}
@@ -8438,6 +8451,9 @@ The published plane when something changed since the last take, else null.
 				// The owned titles and the one worn (title-window.ts,
 				// #3502), answered on the Title window's ask.
 				titleWindow: titleWindow.current(),
+				// Every achievement with the player's progress
+				// (achievement-window.ts, #6176).
+				achievementWindow: achievementWindow.current(),
 				mostWanted: mostWanted.current(),
 				hwanLevel: localGid === undefined ? undefined : hwanLevel.levelOf( localGid ) || undefined,
 				hwanLevels: hwanLevel.all(),

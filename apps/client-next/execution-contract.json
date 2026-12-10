@@ -4687,11 +4687,18 @@
 			"reason": "The renderer (ui.ts) lends its copy lookup (hudCopy) to the Title window view (#5856): the view asks for its captions by key and never reads the text tables itself."
 		},
 		{
-			"file": "src/engine/runtime/ui/hud/title-window-view.ts",
+			"file": "src/engine/runtime/ui/hud/layout-painter.ts",
 			"expression": "measure",
 			"function": "caption",
 			"kind": "callback",
-			"reason": "The renderer (ui.ts) lends its text measure to the Title window view (#5856): the view fits each caption to its authored box and never reads the font atlas itself."
+			"reason": "The renderer (ui.ts) lends its text measure to the Title window's pages through the layout painter (#5856, #6176): each caption fits its authored box and the painter never reads the font atlas itself."
+		},
+		{
+			"file": "src/engine/foundation/gameplay/achievement-format.ts",
+			"expression": "copy",
+			"function": "achievementCopy",
+			"kind": "callback",
+			"reason": "The Achievement page (#6176) lends the renderer's copy lookup (hudCopy) for the later client's strings; the formatter never reads the text tables itself."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/battle-arena-view.ts",

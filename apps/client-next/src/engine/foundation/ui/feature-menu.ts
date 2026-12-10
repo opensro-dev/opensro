@@ -33,7 +33,10 @@ const UNIQUE_STATUS_PANEL = "Unique Status";
 const JOB_HONOR_PANEL = "Job Honor Rank";
 const UNIQUE_HISTORY_PANEL = "Unique History";
 const DYNAMIC_RANKING_PANEL = "Dynamic Ranking";
-const ACHIEVEMENTS_PANEL = "Achievements";
+// The Achievements entry opens the Title window on its Achievement page
+// (#6176, ui.ts routes the id; again while that page shows closes it).
+export const ACHIEVEMENTS_OPEN_ID = "achievements-open";
+const ACHIEVEMENTS_LABEL = "Achievements";
 const CHANGELOG_PANEL = "Changelog";
 const COLLECTION_BOOK_PANEL = "Collection Book";
 const TITLE_PANEL = "Title";
@@ -64,6 +67,8 @@ export interface FeatureMenuState {
 	readonly news: boolean;
 	readonly collectionBook: boolean;
 	readonly laterBar: boolean;
+	// Whether the Title window shows its Achievement page.
+	readonly achievementPage?: boolean;
 }
 
 /*
@@ -109,7 +114,12 @@ export function featureMenuEntries( state: FeatureMenuState ): readonly UiFeatur
 	if ( state.jobHonor ) entries.push( toggleEntry( state, JOB_HONOR_PANEL, "honor" ) );
 	if ( state.news ) {
 		entries.push(
-			toggleEntry( state, ACHIEVEMENTS_PANEL, "achievements" ),
+			{
+				id: ACHIEVEMENTS_OPEN_ID,
+				label: ACHIEVEMENTS_LABEL,
+				icon: "achievements",
+				open: state.panel === TITLE_PANEL && state.achievementPage === true
+			},
 			toggleEntry( state, CHANGELOG_PANEL, "changelog" )
 		);
 	}

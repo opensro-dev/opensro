@@ -441,12 +441,6 @@ import {
 } from "./hud/event-calendar-view";
 import { CHANGELOG_HEIGHT, CHANGELOG_WIDTH, changelogPictures, changelogView } from "./hud/changelog-view";
 import {
-	ACHIEVEMENTS_HEIGHT,
-	ACHIEVEMENTS_WIDTH,
-	achievementsPictures,
-	achievementsView
-} from "./hud/achievements-view";
-import {
 	EXPERIMENTAL_DESCRIPTION_WIDTH,
 	EXPERIMENTAL_HEAD_HEIGHT,
 	EXPERIMENTAL_INDENT,
@@ -648,7 +642,13 @@ import { UNIQUE_HISTORY_HEIGHT, UNIQUE_HISTORY_WIDTH, uniqueHistoryView } from "
 import { createDynamicRankingHud } from "./hud/dynamic-ranking-hud";
 import { DYNAMIC_RANKING_HEIGHT, DYNAMIC_RANKING_WIDTH, dynamicRankingView } from "./hud/dynamic-ranking-view";
 import { createTitleWindowHud } from "./hud/title-window-hud";
-import { titleWindowPictures, titleWindowSize, titleWindowView, titleWindowWarmArt } from "./hud/title-window-view";
+import {
+	ACHIEVEMENT_PAGE,
+	titleWindowPictures,
+	titleWindowSize,
+	titleWindowView,
+	titleWindowWarmArt
+} from "./hud/title-window-view";
 import {
 	createServerEventHud,
 	gaugeRatio,
@@ -1231,7 +1231,7 @@ import {
 import type { SocialState } from "@/engine/foundation/gameplay/social";
 import { markupLines, messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/text-message-box";
 import { systemMenu, SYSTEM_MENU_HEIGHT, EXPERIMENTAL_MENU_ID } from "@/engine/foundation/ui/system-menu";
-import { featureMenuEntries } from "@/engine/foundation/ui/feature-menu";
+import { ACHIEVEMENTS_OPEN_ID, featureMenuEntries } from "@/engine/foundation/ui/feature-menu";
 import {
 	bagTabRow,
 	GACHA_BAG_CELL_SHIFT,
@@ -3739,6 +3739,9 @@ export function createUi( ports: UiPorts ) {
 			// the owned set (0x7FDB); the wearer's own echo keeps the
 			// worn id current while it stays open.
 			sendGameplay( { kind: "title-window" } );
+			// On its Achievement page (#6176) it asks for that snapshot too.
+			titleWindowHud.noteOpened();
+			if ( titleWindowHud.takeAchievementAsk() ) sendGameplay( { kind: "achievement-window" } );
 		}
 		// 69C150 sounds the resulting visible window, including a hotkey retarget.
 		// Sidebar selection calls 589960 directly and keeps its button-click cue.
@@ -7295,8 +7298,20 @@ export function createUi( ports: UiPorts ) {
 			if ( titleWindowHud.click( id ) ) {
 				const choice = titleWindowHud.takeChoice();
 				if ( choice !== null ) sendGameplay( { kind: "title-choose", id: choice } );
+				// The Achievement tab asks for its snapshot (0x7FE0, #6176).
+				if ( titleWindowHud.takeAchievementAsk() ) sendGameplay( { kind: "achievement-window" } );
 				dirty = true;
 			}
+		} else if ( id === ACHIEVEMENTS_OPEN_ID ) {
+			// The Features menu's Achievements entry (#6176): the Title window
+			// on its Achievement page; again while it shows closes it.
+			if ( panel === "Title" && titleWindowHud.state().page === ACHIEVEMENT_PAGE ) {
+				setPanel( "" );
+				return;
+			}
+			titleWindowHud.openOn( ACHIEVEMENT_PAGE );
+			setPanel( "Title" );
+			if ( titleWindowHud.takeAchievementAsk() ) sendGameplay( { kind: "achievement-window" } );
 		} else if ( id === "server-event-close" ) {
 			serverEventHud.close();
 		} else if ( id === "server-event-open" ) {
@@ -15469,37 +15484,6 @@ export function createUi( ports: UiPorts ) {
 					}
 					endWindow( admission );
 				}
-				if ( panel === "Achievements" && hudData ) {
-					const admission = beginWindow();
-					// Port-only, not native (#4962): the window's drawing is
-					// hud/achievements-view.ts's ops; admission, the chrome
-					// and the op-to-quad loop stay here.
-					const [px, py] = windowOrigin( "Achievements", [
-						(w - ACHIEVEMENTS_WIDTH) / 2,
-						(h - ACHIEVEMENTS_HEIGHT) / 2,
-						ACHIEVEMENTS_WIDTH,
-						ACHIEVEMENTS_HEIGHT
-					] );
-					windowBox( "Achievements", px, py, ACHIEVEMENTS_WIDTH, ACHIEVEMENTS_HEIGHT );
-					closeButton( px + ACHIEVEMENTS_WIDTH - 26, py + 10, panelCloseId( "Achievements" ) );
-					const ops = achievementsView( {
-						origin: [ px, py ],
-						tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
-						level: game?.progression?.level ?? null
-					} );
-					paths.push( ...achievementsPictures( ops ) );
-					for ( const op of ops ) {
-						if ( op.kind === "tile" ) {
-							quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
-						} else if ( op.kind === "text" ) {
-							quads.push( ...text.quads( op.value, op.rect, full, op.color, {
-								hAlign: op.hAlign,
-								vAlign: op.vAlign
-							} ) );
-						}
-					}
-					endWindow( admission );
-				}
 				if ( panel === "Changelog" && hudData ) {
 					const admission = beginWindow();
 					// Port-only, not native (#4962): the window's drawing is
@@ -19756,6 +19740,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const titleState = titleWindowHud.state();
 					const titleView = titleWindowView( {
 						origin: [ tx, ty ],
+						page: titleState.page,
+						achievement: {
+							...titleState.achievement,
+							feed: next.gameplay?.achievementWindow ?? null,
+							nowMs: Date.now()
+						},
 						feed: next.gameplay?.titleWindow ?? null,
 						selectedId: titleState.selectedId,
 						category: titleState.category,
@@ -33869,6 +33859,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				featureMenu: featureMenuEntries( {
 					world: next.session?.phase === "world" && !loading,
 					panel,
+					achievementPage: titleWindowHud.state().page === ACHIEVEMENT_PAGE,
 					attendance: attendanceEntryState( next.session?.phase === "world" && !loading ),
 					consignment: next.gameplay?.consignment === true,
 					marketOpen: marketHud.isOpen(),

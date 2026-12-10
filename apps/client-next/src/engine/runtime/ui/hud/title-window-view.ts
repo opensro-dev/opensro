@@ -31,8 +31,9 @@ What the v1.696 client does, read from its binary:
   - E30F20 enables Use Title (219) only for a picked title that is not
     the one worn; E30ED0 enables Remove Title (226) only while one is.
 
-The achievement page has no port behind it: its tab is drawn off and
-does nothing. The description box carries the title's name and when
+The Achievement tab (120) shows page 400 instead, drawn by
+hud/achievement-page-view.ts; the tab on show draws com_long_tab_on,
+the other its off art over a hit area. The description box carries the title's name and when
 it was granted; the later window's feat line has no grant source in
 the snapshot and is not drawn.
 
@@ -43,17 +44,9 @@ import type { TitleWindowFeed, TitleWindowRow } from "@/engine/contracts/title-w
 import { imageFace, nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { frameParts } from "@/engine/foundation/ui/frame-ring";
 import { titleGrantedText, titleLabel } from "@/engine/foundation/gameplay/title-format";
-import { resLayoutImagePath, type ResLayout, type ResLayoutControl } from "@/engine/foundation/ui/res-layout";
-import type { BattleArenaOp } from "./battle-arena-view";
-
-type Color = readonly [number, number, number, number];
-
-// The archive root the layout's frame stems sit under (interface/...).
-const ARCHIVE_ROOT = "Media/";
-const WHITE: Color = [ 1, 1, 1, 1 ];
-const GREY: Color = [ 150 / 255, 150 / 255, 150 / 255, 1 ];
-// The captions over the list and the description, and the picked name.
-const GOLD: Color = [ 1, 222 / 255, 0, 1 ];
+import type { ResLayout } from "@/engine/foundation/ui/res-layout";
+import { ACHIEVEMENT_CATEGORY_ALL, type AchievementPageInput, achievementPageView } from "./achievement-page-view";
+import { createLayoutPainter, GOLD, GREY, HELD_FACE, type LayoutOp, type LayoutPainter, WHITE } from "./layout-painter";
 
 // The authored root's size (750: 467x366); a build without the layout
 // keeps it so the chrome still stands.
@@ -67,9 +60,6 @@ const SLOT_NAME = 2;
 const SLOT_ICON = 3;
 // The category every title lists under (E31BC0 tests 0x768 == 6).
 export const TITLE_CATEGORY_ALL = 6;
-// The face a held button draws: the chosen category and the picked slot
-// stay lit (_focus), so the choice reads at a glance.
-const HELD_FACE = "_focus";
 // A live button's pressed face.
 const PRESS_FACE = "_press";
 // The title column's category buttons, top to bottom, and the category
@@ -86,9 +76,11 @@ const CATEGORY_BUTTONS = [
 // E2E6E0's mini icons by category byte.
 const MINI_ICONS = [ "all", "quest", "unique", "match", "event" ] as const;
 const MINI_ICON_STEM = "interface/title/title_icon_mini_";
-// The tabs: Title on, Achievement off (no port behind it).
-const TITLE_TAB = "110";
-const ACHIEVEMENT_TAB = "120";
+// The pages, and the tab that shows each: the tab on show draws its
+// on art, the other its authored off art.
+export const TITLE_PAGE = 0;
+export const ACHIEVEMENT_PAGE = 1;
+const TABS = [ [ "110", TITLE_PAGE ], [ "120", ACHIEVEMENT_PAGE ] ] as const;
 const TAB_ON_STEM = "interface/ifcommon/com_long_tab_on.ddj";
 // The title page's controls (title_main.2dt keys).
 const CATEGORY_COLUMN = "140";
@@ -108,13 +100,6 @@ const INFO_BODY = "200/216";
 const LIST_SCROLL = "200/217";
 const USE_BUTTON = "200/219";
 const REMOVE_BUTTON = "200/226";
-// The faces a caption may take, widest first: the HUD's face 0, then
-// the retail narrow face (ui-glyphs.ts NARROW_FONT_INDEX).
-const WIDE_FACE = 0;
-const NARROW_FACE = 1;
-// The clear margin a caption keeps inside its control on each side: the
-// tab and button art draw their own bevel there.
-const CAPTION_PAD = 3;
 // The description box's line pitch (the 12-pixel UI font's line box)
 // and its text inset.
 const LINE_PITCH = 15;
@@ -137,39 +122,32 @@ export const TITLE_WINDOW_WEAR = "title-window-wear";
 export const TITLE_WINDOW_UNTITLE = "title-window-untitle";
 export const TITLE_WINDOW_ROW = "title-window-row:";
 export const TITLE_WINDOW_CATEGORY = "title-window-category:";
+export const TITLE_WINDOW_TAB = "title-window-tab:";
 
 /*
 ================
 TitleWindowOp
 
-One draw operation, in screen pixels: the later windows' shapes
-(pictures, rings, text, buttons) and the list's scrollbar, a hit area
-as well as pixels.
+One draw operation (hud/layout-painter.ts's shapes).
 ================
 */
-export type TitleWindowOp =
-	| BattleArenaOp
-	| {
-		readonly kind: "scrollbar";
-		readonly id: string;
-		readonly rect: UiRect;
-		readonly total: number;
-		readonly page: number;
-		readonly value: number;
-	};
+export type TitleWindowOp = LayoutOp;
 
 /*
 ================
 TitleWindowViewInput
 
-What the window draws this frame: where its root stands, the feed (null
-while the shard has sent no answer), the picked title's id, the chosen
-category, the first visible row, the layout (null while it loads) and
-the text table.
+What the window draws this frame: where its root stands, the page on
+show, the title page's feed (null while the shard has sent no answer),
+its picked title's id, chosen category and first visible row, the
+Achievement page's input, the layout (null while it loads) and the
+text table.
 ================
 */
 export interface TitleWindowViewInput {
 	readonly origin: readonly [number, number];
+	readonly page: number;
+	readonly achievement: AchievementPageInput;
 	readonly feed: TitleWindowFeed | null;
 	readonly selectedId: number;
 	readonly category: number;
@@ -231,191 +209,91 @@ export function titleRowsIn( rows: readonly TitleWindowRow[], category: number )
 
 /*
 ================
-titleWindowView
+drawTabs
 
-The whole window as operations; none while the layout loads (the
-chrome ui.ts draws still stands).
+Both tabs: the page on show lit, the other a live tab over its own
+off art (the tab art has no focus or press face).
 ================
 */
-export function titleWindowView( input: TitleWindowViewInput ): TitleWindowView {
-	const { layout, feed, copy, measure } = input;
+function drawTabs( p: LayoutPainter, page: number, copied: ( key: string ) => string ) {
+	for ( const [key, shows] of TABS ) {
+		const tab = p.node( key ), rect = p.at( tab );
+		const on = shows === page;
+		p.ops.push( { kind: "image", path: p.art( on ? TAB_ON_STEM : tab.texture ), rect } );
+		if ( !on ) {
+			p.ops.push( {
+				kind: "button",
+				id: TITLE_WINDOW_TAB + shows,
+				label: "",
+				rect,
+				texture: "",
+				color: WHITE,
+				selected: false
+			} );
+		}
+		p.label( key, copied( tab.textKey ), on ? WHITE : GREY, 1 );
+	}
+}
+
+/*
+================
+titlePageView
+
+The title page (E26FE0's Title tab): the category column, the worn
+title's field, the seven slots, the description and the two buttons.
+================
+*/
+function titlePageView(
+	p: LayoutPainter,
+	input: TitleWindowViewInput,
+	copied: ( key: string ) => string
+): TitleWindowView {
+	const { feed } = input;
 	const listed = titleRowsIn( feed?.rows ?? [], input.category );
 	const firstRow = Math.min( input.firstRow, Math.max( 0, listed.length - TITLE_WINDOW_PAGE_ROWS ) );
 	const visible = listed.slice( firstRow, firstRow + TITLE_WINDOW_PAGE_ROWS );
-	if ( !layout ) {
-		return { ops: [], list: { rect: [ 0, 0, 0, 0 ], total: 0, page: TITLE_WINDOW_PAGE_ROWS }, ids: [] };
-	}
-	const ops: TitleWindowOp[] = [];
-	const [ox, oy] = input.origin;
-	// Every caption the window shows, resolved once from the text table.
-	const captions: Record<string, string> = {};
-	for ( const key of Object.keys( FALLBACK_COPY ) ) captions[key] = copy( key ) || FALLBACK_COPY[key]!;
-	const copied = ( key: string ) => captions[key] ?? "";
 
-	/*
-	================
-	node
-
-	One authored control by its key path; a layout missing it is a
-	broken import, never a silent gap.
-	================
-	*/
-	function node( key: string ): ResLayoutControl {
-		const found = layout!.controls[key];
-		if ( !found ) throw Error( `Title layout has no control ${key}` );
-		return found;
-	}
-
-	/*
-	================
-	at
-
-	A control's rect below the draw origin: the record holds absolute
-	layout coordinates, the root stands at `origin`.
-	================
-	*/
-	function at( control: ResLayoutControl ): UiRect {
-		return [
-			ox + control.rect[0] - layout!.root.rect[0],
-			oy + control.rect[1] - layout!.root.rect[1],
-			control.rect[2],
-			control.rect[3]
-		];
-	}
-
-	/*
-	================
-	art
-	================
-	*/
-	function art( stem: string ): string {
-		return resLayoutImagePath( stem, layout!.images );
-	}
-
-	/*
-	================
-	picture
-
-	A control's own picture: a bg_tile frame tiles, a ring frame (an
-	int_window_ or com_blacksquare_ stem) draws its eight pieces, a
-	texture stretches over the rect.
-	================
-	*/
-	function picture( key: string ) {
-		const control = node( key ), rect = at( control );
-		if ( control.frame.endsWith( ".ddj" ) ) ops.push( { kind: "tile", path: art( control.frame ), rect } );
-		else if ( control.frame ) ops.push( { kind: "frame", prefix: ARCHIVE_ROOT + control.frame, rect } );
-		if ( control.texture ) ops.push( { kind: "image", path: art( control.texture ), rect } );
-	}
-
-	/*
-	================
-	caption
-
-	One line of text fitted to its box: face 0 when it fits, the narrow
-	face when that fits, else the narrow face cut with an ellipsis. The
-	authored boxes were sized for the retail client's smaller glyphs, so
-	a caption never spills out of, nor is silently cut by, its control.
-	================
-	*/
-	function caption( value: string, rect: UiRect, color: Color, hAlign: number ) {
-		if ( !value ) return;
-		const base = { kind: "text", value, rect, color, hAlign, vAlign: 1, clip: rect } as const;
-		const room = rect[2] - 2 * CAPTION_PAD;
-		if ( measure( value, WIDE_FACE ) <= room ) {
-			ops.push( base );
-			return;
-		}
-		const narrow = measure( value, NARROW_FACE ) <= room;
-		ops.push(
-			narrow ? { ...base, fontIndex: NARROW_FACE } : { ...base, fontIndex: NARROW_FACE, overflow: "ellipsis" }
-		);
-	}
-
-	/*
-	================
-	label
-	================
-	*/
-	function label( key: string, value: string, color: Color = WHITE, hAlign = 0 ) {
-		caption( value, at( node( key ) ), color, hAlign );
-	}
-
-	/*
-	================
-	button
-
-	An authored button: live with its focus and press faces, or its
-	_disable face and greyed caption with no hit area. `held` draws it
-	pressed (the chosen category, the picked slot).
-	================
-	*/
-	function button( key: string, id: string, text: string, enabled: boolean, held = false ) {
-		const control = node( key ), rect = at( control ), texture = art( control.texture );
-		if ( !enabled ) {
-			ops.push( { kind: "image", path: imageFace( texture, "_disable" ), rect } );
-			caption( text, rect, GREY, 1 );
-			return;
-		}
-		ops.push( {
-			kind: "button",
-			id,
-			label: text,
-			rect,
-			texture: held ? imageFace( texture, HELD_FACE ) : texture,
-			color: WHITE,
-			selected: held
-		} );
-		caption( text, rect, WHITE, 1 );
-	}
-
-	// The tabs and the category column (E26FE0's Title tab).
-	const titleTab = node( TITLE_TAB );
-	ops.push( { kind: "image", path: art( TAB_ON_STEM ), rect: at( titleTab ) } );
-	label( TITLE_TAB, copied( titleTab.textKey ), WHITE, 1 );
-	picture( ACHIEVEMENT_TAB );
-	label( ACHIEVEMENT_TAB, copied( node( ACHIEVEMENT_TAB ).textKey ), GREY, 1 );
-	picture( CATEGORY_COLUMN );
+	p.picture( CATEGORY_COLUMN );
 	for ( const [key, category] of CATEGORY_BUTTONS ) {
-		button( key, TITLE_WINDOW_CATEGORY + category, "", true, input.category === category );
+		p.button( key, TITLE_WINDOW_CATEGORY + category, "", true, input.category === category );
 	}
 
 	// The page: its backdrop, the worn title's field, the list header.
-	picture( LIST_BACKDROP );
-	picture( PAGE );
-	picture( PAGE_HEAD );
-	label( CURRENT_LABEL, copied( "UIIT_STT_TITLE_USE_TITLE" ), GOLD );
-	picture( CURRENT_RING );
-	picture( CURRENT_TILE );
+	p.picture( LIST_BACKDROP );
+	p.picture( PAGE );
+	p.picture( PAGE_HEAD );
+	p.label( CURRENT_LABEL, copied( "UIIT_STT_TITLE_USE_TITLE" ), GOLD );
+	p.picture( CURRENT_RING );
+	p.picture( CURRENT_TILE );
 	const worn = feed?.rows.find( row => row.id === feed.wornId );
-	label( CURRENT_VALUE, worn ? titleRowLabel( worn ) : copied( "UIIT_STT_TITLE_UNTITLE" ), WHITE, 1 );
-	picture( MENU_BAR );
-	label( NAME_HEADER, copied( "UIIT_STT_TITLE_NAME" ), GOLD, 1 );
-	label( INFO_HEADER, copied( "UIIT_STT_TITLE_INFO" ), GOLD, 1 );
-	picture( INFO_RING );
-	picture( INFO_TILE );
+	p.label( CURRENT_VALUE, worn ? titleRowLabel( worn ) : copied( "UIIT_STT_TITLE_UNTITLE" ), WHITE, 1 );
+	p.picture( MENU_BAR );
+	p.label( NAME_HEADER, copied( "UIIT_STT_TITLE_NAME" ), GOLD, 1 );
+	p.label( INFO_HEADER, copied( "UIIT_STT_TITLE_INFO" ), GOLD, 1 );
+	p.picture( INFO_RING );
+	p.picture( INFO_TILE );
 
 	// The seven slots (E31BC0, E2E6E0).
 	visible.forEach( ( row, i ) => {
 		const id = FIRST_SLOT + i * SLOT_STRIDE;
 		const slotKey = `${PAGE}/${id}`;
 		const held = row.id === input.selectedId;
-		button( slotKey, TITLE_WINDOW_ROW + i, "", true, held );
+		p.button( slotKey, TITLE_WINDOW_ROW + i, "", true, held );
 		const icon = MINI_ICONS[row.category] ?? MINI_ICONS[0];
-		ops.push( {
+		p.ops.push( {
 			kind: "image",
-			path: art( MINI_ICON_STEM + icon + ".ddj" ),
-			rect: at( node( `${slotKey}/${id + SLOT_ICON}` ) )
+			path: p.art( MINI_ICON_STEM + icon + ".ddj" ),
+			rect: p.at( p.node( `${slotKey}/${id + SLOT_ICON}` ) )
 		} );
-		label( `${slotKey}/${id + SLOT_NAME}`, titleRowLabel( row ), held ? GOLD : WHITE );
+		p.label( `${slotKey}/${id + SLOT_NAME}`, titleRowLabel( row ), held ? GOLD : WHITE );
 	} );
-	const slotRect = at( node( `${PAGE}/${FIRST_SLOT}` ) );
+	const slotRect = p.at( p.node( `${PAGE}/${FIRST_SLOT}` ) );
 	const list: UiRect = [ slotRect[0], slotRect[1], slotRect[2], slotRect[3] * TITLE_WINDOW_PAGE_ROWS ];
 	if ( listed.length > TITLE_WINDOW_PAGE_ROWS ) {
-		ops.push( {
+		p.ops.push( {
 			kind: "scrollbar",
 			id: "title-window-scroll",
-			rect: at( node( LIST_SCROLL ) ),
+			rect: p.at( p.node( LIST_SCROLL ) ),
 			total: listed.length,
 			page: TITLE_WINDOW_PAGE_ROWS,
 			// The bar counts down from the top row the list shows last:
@@ -427,7 +305,7 @@ export function titleWindowView( input: TitleWindowViewInput ): TitleWindowView 
 	// The picked title's description (E2DF50 into 216).
 	const picked = feed?.rows.find( row => row.id === input.selectedId );
 	if ( picked ) {
-		const body = at( node( INFO_BODY ) );
+		const body = p.at( p.node( INFO_BODY ) );
 		const lines = [ titleRowLabel( picked ), titleGrantedText( picked.grantedAtMs ) ];
 		lines.forEach( ( value, i ) => {
 			const rect: UiRect = [
@@ -436,20 +314,45 @@ export function titleWindowView( input: TitleWindowViewInput ): TitleWindowView 
 				body[2] - 2 * BODY_INSET,
 				LINE_PITCH
 			];
-			caption( value, rect, i ? GREY : WHITE, 0 );
+			p.caption( value, rect, i ? GREY : WHITE, 0 );
 		} );
 	}
 
 	// Use Title (E30F20) and Remove Title (E30ED0).
 	const wornId = feed?.wornId ?? 0;
-	button( USE_BUTTON, TITLE_WINDOW_WEAR, copied( "UIIT_STT_TITLE_USE" ), !!picked && picked.id !== wornId );
-	button( REMOVE_BUTTON, TITLE_WINDOW_UNTITLE, copied( "UIIT_STT_TITLE_TITLEOFF" ), wornId !== 0 );
+	p.button( USE_BUTTON, TITLE_WINDOW_WEAR, copied( "UIIT_STT_TITLE_USE" ), !!picked && picked.id !== wornId );
+	p.button( REMOVE_BUTTON, TITLE_WINDOW_UNTITLE, copied( "UIIT_STT_TITLE_TITLEOFF" ), wornId !== 0 );
 
 	return {
-		ops,
+		ops: p.ops,
 		list: { rect: list, total: listed.length, page: TITLE_WINDOW_PAGE_ROWS },
 		ids: visible.map( row => row.id )
 	};
+}
+
+/*
+================
+titleWindowView
+
+The whole window as operations: the tabs, then the page on show; none
+while the layout loads (the chrome ui.ts draws still stands).
+================
+*/
+export function titleWindowView( input: TitleWindowViewInput ): TitleWindowView {
+	const { layout, copy } = input;
+	if ( !layout ) {
+		return { ops: [], list: { rect: [ 0, 0, 0, 0 ], total: 0, page: TITLE_WINDOW_PAGE_ROWS }, ids: [] };
+	}
+	const p = createLayoutPainter( layout, input.origin, input.measure );
+	// Every caption the window shows, resolved once from the text table.
+	const captions: Record<string, string> = {};
+	for ( const key of Object.keys( FALLBACK_COPY ) ) captions[key] = copy( key ) || FALLBACK_COPY[key]!;
+	const copied = ( key: string ) => captions[key] ?? "";
+
+	drawTabs( p, input.page, copied );
+	if ( input.page !== ACHIEVEMENT_PAGE ) return titlePageView( p, input, copied );
+	const feats = achievementPageView( p, input.achievement, copy );
+	return { ops: p.ops, list: feats.list, ids: feats.ids };
 }
 
 /*
@@ -496,20 +399,26 @@ function plainFace( texture: string ): string {
 titleWindowWarmArt
 
 The window's chrome, declared at world entry (#5467) so its first open
-decodes nothing: the pictures of the window as it first opens (no feed
-answer yet, every category), from the same view that draws it.
+decodes nothing: the pictures of both pages as they first open (no feed
+answer yet, every category), from the same view that draws them.
 ================
 */
 export function titleWindowWarmArt( layout: ResLayout ): string[] {
-	const view = titleWindowView( {
-		origin: [ 0, 0 ],
-		feed: null,
-		selectedId: 0,
-		category: TITLE_CATEGORY_ALL,
-		firstRow: 0,
-		layout,
-		copy: () => "",
-		measure: () => 0
-	} );
-	return titleWindowPictures( view.ops );
+	const pictures = new Set<string>();
+	for ( const page of [ TITLE_PAGE, ACHIEVEMENT_PAGE ] ) {
+		const view = titleWindowView( {
+			origin: [ 0, 0 ],
+			page,
+			achievement: { feed: null, selectedId: 0, category: ACHIEVEMENT_CATEGORY_ALL, firstRow: 0, nowMs: 0 },
+			feed: null,
+			selectedId: 0,
+			category: TITLE_CATEGORY_ALL,
+			firstRow: 0,
+			layout,
+			copy: () => "",
+			measure: () => 0
+		} );
+		for ( const path of titleWindowPictures( view.ops ) ) pictures.add( path );
+	}
+	return [ ...pictures ];
 }

@@ -9,7 +9,9 @@ entry of the Features menu beside the minimap (#5856): the model decides
 the entries from the rows and the shard's switches, the production UI
 publishes them as UiSemantics.featureMenu, and each entry's id opens its
 window. Achievements and Changelog (#4962) stand only while both their
-Experimental row and the shard's SRO_MAIN_MENU switch are on.
+Experimental row and the shard's SRO_MAIN_MENU switch are on; the
+Achievements entry opens the Title window on its Achievement page
+(#6176).
 
 ===========================================================================
 */
@@ -57,8 +59,8 @@ as asked; the fixture's gameplay carries the switch the way the
 world-entry bootstrap publishes it.
 ================
 */
-function menuFixture( rowOn, switchOn ) {
-	const f = uiFixture( () => {} );
+function menuFixture( rowOn, switchOn, commands = [] ) {
+	const f = uiFixture( command => commands.push( command ) );
 	f.ui.event( { kind: "experimental-preferences", value: experimentalOptions( { mainMenu: rowOn } ) } );
 	Object.assign( f.state.gameplay, {
 		...(switchOn ? { mainMenu: true } : {}),
@@ -87,7 +89,8 @@ The fixture with the steps settled; settle returns the latest view.
 ================
 */
 function begin( t, rowOn, switchOn ) {
-	const f = menuFixture( rowOn, switchOn );
+	const commands = [];
+	const f = menuFixture( rowOn, switchOn, commands );
 	t.after( () => f.dispose() );
 	let now = 0;
 	let view;
@@ -96,7 +99,7 @@ function begin( t, rowOn, switchOn ) {
 		return defined( view );
 	};
 	settle( 12 );
-	return { f, settle };
+	return { f, settle, commands };
 }
 
 /*
@@ -167,7 +170,7 @@ test("every port-only window lists in order, each opening its own window", () =>
 		"toggle-window:Unique History",
 		"toggle-window:Dynamic Ranking",
 		"toggle-window:Job Honor Rank",
-		"toggle-window:Achievements",
+		"achievements-open",
 		"toggle-window:Changelog",
 		"toggle-window:Collection Book",
 		"toggle-window:Title"
@@ -218,7 +221,7 @@ test("the listing rows default on and turn off only explicitly (owner, #5856)", 
 test("with row and switch on, the production menu offers Achievements and Changelog", t => {
 	const { settle } = begin( t, true, true );
 	const ids = entryIds( settle( 2 ) );
-	assert.ok( ids.includes( "toggle-window:Achievements" ) );
+	assert.ok( ids.includes( "achievements-open" ) );
 	assert.ok( ids.includes( "toggle-window:Changelog" ) );
 	assert.ok( ids.includes( "toggle-window:Title" ) );
 });
@@ -227,7 +230,7 @@ test("with only one of row and switch on, Achievements and Changelog stay absent
 	for ( const [rowOn, switchOn] of [ [ true, false ], [ false, true ] ] ) {
 		const { settle } = begin( t, rowOn, switchOn );
 		const ids = entryIds( settle( 2 ) );
-		assert.ok( !ids.includes( "toggle-window:Achievements" ), `row ${rowOn} switch ${switchOn}` );
+		assert.ok( !ids.includes( "achievements-open" ), `row ${rowOn} switch ${switchOn}` );
 		assert.ok( !ids.includes( "toggle-window:Changelog" ) );
 	}
 });
@@ -243,13 +246,19 @@ test("choosing an entry toggles its window", t => {
 	assert.ok( !view.controls.some( control => control.id === "close-window:Unique History" ) );
 });
 
-test("Achievements opens and shows the snapshot's level", t => {
-	const { f, settle } = begin( t, true, true );
-	f.ui.event( { kind: "activate", id: "toggle-window:Achievements" } );
-	settle( 2 );
-	assert.ok( settle( 1 ).controls.some( control => control.id === "close-window:Achievements" ) );
-	assert.ok( f.hasText( "Level 42" ) );
-	assert.ok( f.hasText( "Achievement grants are not tracked yet, so no" ) );
+test("Achievements opens the Title window on its Achievement page and asks for the snapshot", t => {
+	const { f, settle, commands } = begin( t, true, true );
+	f.ui.event( { kind: "activate", id: "achievements-open" } );
+	let view = settle( 2 );
+	assert.ok( view.controls.some( control => control.id === "close-window:Title" ) );
+	assert.equal( view.featureMenu?.find( entry => entry.id === "achievements-open" )?.open, true );
+	const kinds = commands.map( c => c.command?.kind );
+	assert.ok( kinds.includes( "title-window" ) );
+	assert.equal( kinds.filter( kind => kind === "achievement-window" ).length, 1 );
+	// Again while the page shows closes the window.
+	f.ui.event( { kind: "activate", id: "achievements-open" } );
+	view = settle( 2 );
+	assert.ok( !view.controls.some( control => control.id === "close-window:Title" ) );
 });
 
 test("the server's SRO_MAIN_MENU switch reaches the HUD snapshot and clears on a shard without it", () => {
