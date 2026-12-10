@@ -226,3 +226,22 @@ func TestAvatarDress4xMdiaAndLucaInCombat(t *testing.T) {
 		t.Fatalf("4x luca param %#x = %v, want 4", paramAvatarAlchemyLuck, got)
 	}
 }
+
+// A worn job suit ships with durability 0 and is never broken
+// (the equip-item load), so its MATTR_STR_3JOB ('strj',
+// GItemEquip's keeper entry 1) raises STR like any option (#bug-reports,
+// "Job outfit ... shows only 1 STR").
+func TestWornJobSuitStrengthOptionApplies(t *testing.T) {
+	ref := &enterworld.ItemRef{RefObjID: 9086, Codename: "ITEM_CH_W_TRADE_THIEF_04", TypeIDs: [4]int64{3, 1, 7, 2}, Combat: &enterworld.ItemCombatRef{}}
+	rows := magicRows{224: {ParamID: 224, OptionName: "MATTR_STR_3JOB", Tag: optionTag("strj")}}
+	suit := domain.InventoryRow{Slot: domain.JobSuitSlot, RefObjID: ref.RefObjID, Codename: ref.Codename, VarianceBits: "0",
+		Durability: 0, StackCount: 1, MagicOptions: []uint64{encodedOption(224, 1)}}
+	c := &domain.Character{Level: pointer(90), Strength: pointer(376), Intellect: pointer(109), MissionInventory: []domain.InventoryRow{suit}}
+	stats, _, err := PlayerStats(c, Catalogs{Items: itemRefs{ref.Codename: ref}, MagicOptions: rows})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Strength != 377 {
+		t.Fatalf("worn job suit STR = %v, want 377 (376 + its 1)", stats.Strength)
+	}
+}

@@ -256,7 +256,7 @@ func dressTestCape(t *testing.T, rt *Runtime, c *enterworld.Character, index int
 		t.Fatalf("unknown item source %T", items)
 	}
 	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{Slot: int64(enterworld.JobSuitSlot),
-		RefObjID: cape.RefObjID, Codename: cape.Codename, TypeFlags: cape.TypeFlags(), StackCount: 1})
+		RefObjID: cape.RefObjID, Codename: cape.Codename, TypeFlags: cape.TypeFlags(), StackCount: 1, VarianceBits: "0"})
 }
 
 /*

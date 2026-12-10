@@ -43,10 +43,11 @@ func scornOpponentPair(t *testing.T, skill enterworld.SkillRow) supportPair {
 			RefObjID: uint32(63000 + i), Codename: fmt.Sprintf("TEST_PVP_CAPE_%d", i),
 			TypeIDs:      [4]int64{3, 1, 7, 5},
 			NativeFields: enterworld.NewNativeFields(map[string]float64{freeBattleGroupField: float64(i + 1)}),
+			Combat:       &enterworld.ItemCombatRef{},
 		}
 		items[cape.Codename] = cape
 		actor.MissionInventory = append(append([]enterworld.InventoryRow(nil), actor.MissionInventory...), enterworld.InventoryRow{
-			Slot: 8, RefObjID: cape.RefObjID, Codename: cape.Codename, TypeFlags: cape.TypeFlags(), StackCount: 1,
+			Slot: 8, RefObjID: cape.RefObjID, Codename: cape.Codename, TypeFlags: cape.TypeFlags(), StackCount: 1, VarianceBits: "0",
 		})
 		actor.World.Spawn.RegionID = testInt64(0x62a6)
 		p.rt.Worlds.Update(simulation.WorldKey(testDivision, actor.Name), func() simulation.WorldState {

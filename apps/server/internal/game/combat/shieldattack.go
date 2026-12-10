@@ -49,7 +49,7 @@ func ShieldPhysicalDefense(character *domain.Character, items enterworld.ItemRef
 		}
 		ref, ok := items.ItemRefByCodename(row.Codename)
 		if !ok || ref == nil || ref.Combat == nil || !isBodyProtectorFamily(ref.TypeFlags()) ||
-			durability.Broken(ref.TypeFlags(), row.Durability == 0) {
+			durability.Worn(ref.TypeFlags(), row.Durability == 0) {
 			return 0, false
 		}
 		varianceBits, err := strconv.ParseUint(row.VarianceBits, 10, 64)

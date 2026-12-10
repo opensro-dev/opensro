@@ -238,7 +238,7 @@ func (e ReqiEquipment) Item(slot int64) (ref *enterworld.ItemRef, broken, ok boo
 		if !found {
 			return nil, false, false
 		}
-		return ref, durability.Broken(ref.TypeFlags(), row.Durability == 0), true
+		return ref, durability.Worn(ref.TypeFlags(), row.Durability == 0), true
 	}
 	return nil, false, false
 }

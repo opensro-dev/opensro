@@ -128,9 +128,9 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Now:    "Trader and hunter suits hide worn armour too.",
 			Why:    "Requested for the beta, so every job suit reads clearly; the original look returns with one setting."},
 		{Flag: action.EnvJobSuitTiers, On: action.JobSuitTiersFromEnv(),
-			Native: "A job suit shows your job and gates job play; it grants no stats.",
+			Native: "A job suit shows your job and gates job play; only the Chinese suits' Str and Int versions add a stat, 1 STR or 1 INT, printed on the suit.",
 			Now: "While you wear a job suit, your job level grants a tier: tier 1 at job level 1, then at 2, 3, 5 and 7. " +
-				"A tier adds STR and INT (1, 5, 10, 15 and 20 by tier) and 1% move speed per tier, shown as a buff with your job's icon for 7 days from each wear. " +
+				"A tier adds STR and INT (1, 5, 10, 15 and 20 by tier) and 1% move speed per tier, on top of any stat printed on the suit, shown as a buff with your job's icon (not on the suit's tooltip) for 7 days from each wear. " +
 				"Taking the suit off ends it; which suit you wear only picks the look, and every suit still asks its own job level to wear.",
 			Why: "Requested for the beta, to make job levels worth climbing in China and Europe alike; the original returns with one setting."},
 		{Flag: action.EnvJobDressTownSpawn, On: action.JobDressTownSpawnFromEnv(),

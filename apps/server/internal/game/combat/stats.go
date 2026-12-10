@@ -298,7 +298,7 @@ func playerStatsWithModifiers(
 		if ref.TypeIDs[0] == 3 && ref.TypeIDs[1] == 3 && ref.TypeIDs[2] == 4 {
 			continue
 		}
-		if durability.Broken(ref.TypeFlags(), row.Durability == 0) {
+		if durability.Worn(ref.TypeFlags(), row.Durability == 0) {
 			continue
 		}
 		// reqi reads slot 6 through the inventory slot lookup and the player's +5D0 item.
