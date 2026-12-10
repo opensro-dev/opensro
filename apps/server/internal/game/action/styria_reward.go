@@ -33,6 +33,7 @@ package action
 
 import (
 	log "github.com/sirupsen/logrus"
+	"opensro.online/server/internal/game/achievement"
 
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
@@ -128,6 +129,7 @@ func (rt *Runtime) styriaPayReward(match *styriaMatch, due styriaDue) {
 		return
 	}
 	result := styriaResultFor(match.outcome, due.side)
+	rt.noteMatchWinAchievement(match.division, c, achievement.KindWinStyria, result == styriaResultWin)
 	jobExp, skillExp, items := styriaRewardFor(result, int(rewardLevel(c)))
 	if result == styriaResultWin {
 		// Port-only (wave 1 slice 6): a win pays a bound Gacha Card.

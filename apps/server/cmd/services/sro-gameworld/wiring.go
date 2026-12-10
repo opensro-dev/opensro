@@ -515,6 +515,8 @@ func newGameWorldApplication(
 	// The character game log (#5750): character lifecycle facts as
 	// operator history events (wiring_character_history.go).
 	wireCharacterHistory(gameplay, authority.store, journal, ownedShard.ID)
+	// Achievements (#6176): gold and level observers (wiring_achievements.go).
+	wireAchievements(gameplay, authority.store, ownedShard.ID)
 	// Event runs (wave 1 slice 10): wiring_event_runs.go.
 	wireEventRunHistory(gameplay, journal)
 	// The consignment market's in-game window (#3529; port-only, not

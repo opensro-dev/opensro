@@ -417,6 +417,9 @@ type Runtime struct {
 	// is on. False tallies nothing.
 	FortressWarHonor bool
 	fortressHonor    fortressHonorTally
+	// achievementQueue holds the achievement events noted off the tick
+	// (achievement_queue.go).
+	achievementQueue achievementQueue
 	// fortressForges are the forge rows by fortress and item
 	// (loadFortressForges, set by ConfigurePortals; fortress_production.go
 	// prices orders).

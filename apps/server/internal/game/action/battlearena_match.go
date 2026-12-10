@@ -46,6 +46,7 @@ match lock is never held across a call that takes the lane.
 package action
 
 import (
+	"opensro.online/server/internal/game/achievement"
 	"sync"
 
 	log "github.com/sirupsen/logrus"
@@ -727,6 +728,7 @@ func (rt *Runtime) battleArenaPay(match *battleArenaMatch, due battleArenaDue) {
 	if !present {
 		return
 	}
+	rt.noteMatchWinAchievement(match.division, character, achievement.KindWinBattleArena, due.result == battlearena.ResultWin)
 	coins := battlearena.Coins(match.plan.Mode, due.result)
 	var basis int64
 	if levels := rt.deps.LevelData(); levels != nil {

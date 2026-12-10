@@ -53,6 +53,7 @@ freshness check:
 ===========================================================================
 """
 import argparse
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -68,34 +69,122 @@ from core import build_env
 
 REF_ACHIEVEMENT_TABLE = "RefAchievement.txt"
 REF_CONDITION_TABLE = "RefAchievementCondition.txt"
+REF_CONDITION_ITEM_TABLE = "RefAchievementConditionItem.txt"
+REF_CONDITION_LEVEL_TABLE = "RefAchievementConditionLevel.txt"
 REF_CONDITION_MONSTER_TABLE = "RefAchievementConditionMonster.txt"
 REF_REWARD_TITLE_TABLE = "RefAchievementRewardTitle.txt"
-FORMAT = "opensro-achievements-v1"
+REF_TEXT_TABLE = "RefAchievementText.txt"
+# The later client's name table: a shard index whose shards carry the
+# SN_ACHIEVE_* names (title_import.py reads the same table).
+SPEECH_TABLE = "textquest_speech&name.txt"
+FORMAT = "opensro-achievements-v2"
 # The server table the stage lays in the variant's textdata.
 ACHIEVEMENT_TABLE = "achievements.txt"
+
+# RefAchievement columns: id, codename, UnlockLevel, category, an unread
+# zero, StartDate, EndDate, an unread zero, Service (the iSRO-R shard's
+# _Achievement_ManageAchievement reads UnlockLevel, Service and the dates).
+ACH_ID, ACH_CODENAME, ACH_UNLOCK_LEVEL, ACH_CATEGORY = 0, 1, 2, 3
+ACH_START, ACH_END, ACH_SERVICE = 5, 6, 8
+# RefAchievementCondition columns: id, achievement, CompleteCount, Type,
+# Service (_Achievement_PlayingData, _Achievement_AddNewChar).
+COND_ID, COND_ACHIEVEMENT, COND_COMPLETE, COND_KIND, COND_SERVICE = 0, 1, 2, 3, 4
+# RefAchievementConditionItem columns: condition, item object id, then
+# TypeID1-4 (255 matches any).
+ITEM_TYPE_FIRST, ITEM_TYPE_COUNT = 2, 4
+ITEM_TYPE_BITS = 8
+# RefAchievementText columns: codename, its SN name code.
+TEXT_CODENAME, TEXT_CODE = 0, 1
+# Speech&Name columns: 1, id, code, Korean, then fillers with the English
+# text tenth (title_import.py's layout).
+SPEECH_CODE_FIELD = 2
+SPEECH_ENGLISH_FIELD = 9
+SPEECH_UNSET = "0"
+# The table's date form, read as UTC.
+DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+# The category column's range (title categories 0-4).
+MAX_CATEGORY = 4
+
+# Condition kinds by what their detail names (UIIT_STT_ACHIEVE_TYPE_xx,
+# v1.696 client E2EF20): an item code, an item type, or a level.
+ITEM_CODE_KINDS = (3, 5, 7)
+ITEM_TYPE_KINDS = (4, 6)
+LEVEL_KINDS = (8, 9)
+MONSTER_KINDS = (10,)
+
+# The monster names: characterdata (id, name code) through
+# textdata_object, which shares the Speech&Name layout.
+CHARACTER_TABLE = "characterdata.txt"
+OBJECT_NAME_TABLE = "textdata_object.txt"
+CHARACTER_ID_COLUMN = 1
+CHARACTER_NAME_CODE_COLUMN = 5
+
+# The item types the in-service use conditions name. The later client
+# names a use condition by its item's object id, which these rows leave
+# 0 (TypeID1-4 instead), so its line prints no item; the port names
+# the type (an inference, recorded in questions.txt).
+ITEM_TYPE_NAMES = {
+	0x03030101: "HP Recovery Potion",
+	0x03030102: "MP Recovery Potion",
+}
+
+
+# ================
+# fields_of
+# ================
+def fields_of(text, table, minimum):
+	"""Each non-blank row's fields; strict on the minimum width."""
+	rows = []
+	for line in records(text):
+		if not line.strip():
+			continue
+		fields = line.split("\t")
+		if len(fields) < minimum:
+			raise ValueError(f"{table} row has {len(fields)} fields: {line!r}")
+		rows.append(fields)
+	return rows
+
+
+# ================
+# as_int
+# ================
+def as_int(fields, table, *columns):
+	try:
+		return tuple(int(fields[column]) for column in columns)
+	except ValueError:
+		raise ValueError(f"{table} row has a non-numeric field: {fields!r}") from None
+
+
+# ================
+# as_unix
+# ================
+def as_unix(value, table):
+	try:
+		return int(datetime.strptime(value, DATE_FORMAT).replace(tzinfo=timezone.utc).timestamp())
+	except ValueError:
+		raise ValueError(f"{table} row has a bad date: {value!r}") from None
 
 
 # ================
 # parse_ref_achievements
 # ================
 def parse_ref_achievements(text):
-	"""RefAchievement rows as (id, codename); strict."""
+	"""In-service RefAchievement rows as (id, codename, unlock, category, start, end); strict."""
 	rows = []
 	seen = set()
-	for line in records(text):
-		if not line.strip():
-			continue
-		fields = line.split("\t")
-		if len(fields) < 2:
-			raise ValueError(f"RefAchievement row has {len(fields)} fields: {line!r}")
-		try:
-			achieve_id = int(fields[0])
-		except ValueError:
-			raise ValueError(f"RefAchievement row has a non-numeric id: {line!r}") from None
-		if achieve_id <= 0 or not fields[1] or achieve_id in seen:
-			raise ValueError(f"RefAchievement row out of range or duplicated: {line!r}")
+	for fields in fields_of(text, REF_ACHIEVEMENT_TABLE, ACH_SERVICE + 1):
+		achieve_id, unlock, category, service = as_int(
+			fields, REF_ACHIEVEMENT_TABLE, ACH_ID, ACH_UNLOCK_LEVEL, ACH_CATEGORY, ACH_SERVICE)
+		if achieve_id <= 0 or not fields[ACH_CODENAME] or achieve_id in seen:
+			raise ValueError(f"RefAchievement row out of range or duplicated: {fields!r}")
+		if unlock <= 0 or not 0 <= category <= MAX_CATEGORY:
+			raise ValueError(f"RefAchievement row out of range: {fields!r}")
 		seen.add(achieve_id)
-		rows.append((achieve_id, fields[1]))
+		if service == 0:
+			continue
+		start = as_unix(fields[ACH_START], REF_ACHIEVEMENT_TABLE)
+		end = as_unix(fields[ACH_END], REF_ACHIEVEMENT_TABLE)
+		rows.append((achieve_id, fields[ACH_CODENAME], unlock, category, start, end))
 	return rows
 
 
@@ -103,93 +192,177 @@ def parse_ref_achievements(text):
 # parse_ref_conditions
 # ================
 def parse_ref_conditions(text, known_ids):
-	"""RefAchievementCondition rows as (conditionId, achieveId, required, kind).
+	"""In-service RefAchievementCondition rows as (conditionId, achieveId, required, kind).
 
-	The table's own column order puts the condition id first; the
-	achievement it belongs to and its requirement must resolve.
+	A condition of an achievement out of service is dropped with it; an
+	in-service one must name a known achievement and a requirement.
 	"""
 	rows = []
 	seen = set()
-	for line in records(text):
-		if not line.strip():
-			continue
-		fields = line.split("\t")
-		if len(fields) < 4:
-			raise ValueError(f"RefAchievementCondition row has {len(fields)} fields: {line!r}")
-		try:
-			condition_id, achieve_id = int(fields[0]), int(fields[1])
-			required, kind = int(fields[2]), int(fields[3])
-		except ValueError:
-			raise ValueError(f"RefAchievementCondition row has a non-numeric field: {line!r}") from None
-		if condition_id <= 0 or achieve_id not in known_ids or required <= 0 or kind < 0 or condition_id in seen:
-			raise ValueError(f"RefAchievementCondition row out of range or duplicated: {line!r}")
+	for fields in fields_of(text, REF_CONDITION_TABLE, COND_SERVICE + 1):
+		condition_id, achieve_id, required, kind, service = as_int(
+			fields, REF_CONDITION_TABLE, COND_ID, COND_ACHIEVEMENT, COND_COMPLETE, COND_KIND, COND_SERVICE)
+		if condition_id <= 0 or required <= 0 or kind < 0 or condition_id in seen:
+			raise ValueError(f"RefAchievementCondition row out of range or duplicated: {fields!r}")
 		seen.add(condition_id)
+		if service == 0 or achieve_id not in known_ids:
+			continue
 		rows.append((condition_id, achieve_id, required, kind))
 	return rows
 
 
 # ================
-# parse_ref_condition_monsters
+# parse_details
 # ================
-def parse_ref_condition_monsters(text, known_condition_ids):
-	"""RefAchievementConditionMonster rows as conditionId -> monster object id."""
+def parse_details(text, table, width, value_of):
+	"""conditionId -> detail, for a detail table keyed by condition id."""
 	details = {}
-	for line in records(text):
-		if not line.strip():
-			continue
-		fields = line.split("\t")
-		if len(fields) < 2:
-			raise ValueError(f"RefAchievementConditionMonster row has {len(fields)} fields: {line!r}")
-		try:
-			condition_id, monster_id = int(fields[0]), int(fields[1])
-		except ValueError:
-			raise ValueError(f"RefAchievementConditionMonster row has a non-numeric field: {line!r}") from None
-		if condition_id not in known_condition_ids or monster_id <= 0 or condition_id in details:
-			raise ValueError(f"RefAchievementConditionMonster row out of range or duplicated: {line!r}")
-		details[condition_id] = monster_id
+	for fields in fields_of(text, table, width):
+		(condition_id,) = as_int(fields, table, 0)
+		if condition_id <= 0 or condition_id in details:
+			raise ValueError(f"{table} row out of range or duplicated: {fields!r}")
+		details[condition_id] = value_of(fields)
 	return details
+
+
+# ================
+# item_type_detail
+# ================
+def item_type_detail(fields):
+	"""TypeID1-4 packed into one word, TypeID1 highest; 255 is a wildcard."""
+	packed = 0
+	for column in range(ITEM_TYPE_FIRST, ITEM_TYPE_FIRST + ITEM_TYPE_COUNT):
+		(value,) = as_int(fields, REF_CONDITION_ITEM_TABLE, column)
+		packed = packed << ITEM_TYPE_BITS | value
+	return packed
+
+
+# ================
+# condition_detail
+# ================
+def condition_detail(condition_id, kind, items, levels, monsters):
+	"""The detail the kind reads, 0 while it reads none. A kind that
+	needs a detail and has none refuses the cut."""
+	if kind in MONSTER_KINDS:
+		table, value = REF_CONDITION_MONSTER_TABLE, monsters.get(condition_id)
+	elif kind in ITEM_CODE_KINDS:
+		table, value = REF_CONDITION_ITEM_TABLE, items.get(condition_id, (None,))[0]
+	elif kind in ITEM_TYPE_KINDS:
+		table, value = REF_CONDITION_ITEM_TABLE, items.get(condition_id, (None, None))[1]
+	elif kind in LEVEL_KINDS:
+		table, value = REF_CONDITION_LEVEL_TABLE, levels.get(condition_id)
+	else:
+		return 0
+	if not value:
+		raise ValueError(f"condition {condition_id} (kind {kind}) has no {table} row")
+	return value
 
 
 # ================
 # parse_ref_reward_titles
 # ================
 def parse_ref_reward_titles(text, known_ids):
-	"""RefAchievementRewardTitle rows as (achieveId, titleId)."""
+	"""RefAchievementRewardTitle rows of in-service achievements as (achieveId, titleId)."""
 	rows = []
-	for line in records(text):
-		if not line.strip():
-			continue
-		fields = line.split("\t")
-		if len(fields) < 2:
-			raise ValueError(f"RefAchievementRewardTitle row has {len(fields)} fields: {line!r}")
-		try:
-			achieve_id, title_id = int(fields[0]), int(fields[1])
-		except ValueError:
-			raise ValueError(f"RefAchievementRewardTitle row has a non-numeric field: {line!r}") from None
-		if achieve_id not in known_ids or title_id <= 0:
-			raise ValueError(f"RefAchievementRewardTitle row out of range: {line!r}")
-		rows.append((achieve_id, title_id))
+	for fields in fields_of(text, REF_REWARD_TITLE_TABLE, 2):
+		achieve_id, title_id = as_int(fields, REF_REWARD_TITLE_TABLE, 0, 1)
+		if achieve_id <= 0 or title_id <= 0:
+			raise ValueError(f"RefAchievementRewardTitle row out of range: {fields!r}")
+		if achieve_id in known_ids:
+			rows.append((achieve_id, title_id))
 	return rows
+
+
+# ================
+# parse_names
+# ================
+def parse_names(text_table, speech_texts):
+	"""codename -> English name, through RefAchievementText's SN codes."""
+	codes = {}
+	for fields in fields_of(text_table, REF_TEXT_TABLE, 2):
+		codes[fields[TEXT_CODENAME]] = fields[TEXT_CODE]
+	english = english_by_code(fields for text in speech_texts for fields in
+		(line.split("\t") for line in records(text)))
+	return {codename: english[code] for codename, code in codes.items() if code in english}
+
+
+# ================
+# english_by_code
+# ================
+def english_by_code(rows):
+	"""SN code -> English text, from name-table rows (Speech&Name and
+	textdata_object share the layout); the first row of a code wins."""
+	english = {}
+	for fields in rows:
+		if len(fields) <= SPEECH_ENGLISH_FIELD:
+			continue
+		value = fields[SPEECH_ENGLISH_FIELD]
+		if value and value != SPEECH_UNSET:
+			english.setdefault(fields[SPEECH_CODE_FIELD], value)
+	return english
+
+
+# ================
+# monster_names
+# ================
+def monster_names(character_rows, object_rows):
+	"""refObjId -> English name, for the monsters the kill kinds name:
+	characterdata's id and name code, through textdata_object."""
+	english = english_by_code(object_rows)
+	names = {}
+	for fields in character_rows:
+		if len(fields) <= CHARACTER_NAME_CODE_COLUMN or not fields[CHARACTER_ID_COLUMN].isdigit():
+			continue
+		name = english.get(fields[CHARACTER_NAME_CODE_COLUMN])
+		if name:
+			names[int(fields[CHARACTER_ID_COLUMN])] = name
+	return names
+
+
+# ================
+# condition_label
+# ================
+def condition_label(kind, detail, monsters):
+	"""The English name the condition's line prints: the monster of a
+	kill, the item type of a use; empty for a kind that names none."""
+	if kind in MONSTER_KINDS:
+		return monsters.get(detail, "")
+	if kind in ITEM_TYPE_KINDS:
+		return ITEM_TYPE_NAMES.get(detail, "")
+	return ""
 
 
 # ================
 # build_rows
 # ================
-def build_rows(achievement_text, condition_text, monster_text, reward_text):
+def build_rows(tables, speech_texts, monsters=None):
 	"""(achievements, conditions, rewards) as the server file's rows.
 
-	Conditions join their monster detail (0 while the kind reads no
-	detail here); every row sorts into table order.
+	tables maps each Ref table name to its text; monsters maps a
+	monster's object id to its English name (monster_names). Only
+	in-service rows ride; conditions carry their kind's detail and the
+	name their line prints; every row sorts into table order. An
+	achievement whose name no chunk resolves keeps its codename as its
+	name.
 	"""
-	achievements = parse_ref_achievements(achievement_text)
-	known_ids = {row[0] for row in achievements}
-	parsed_conditions = parse_ref_conditions(condition_text, known_ids)
-	details = parse_ref_condition_monsters(monster_text, {row[0] for row in parsed_conditions})
-	conditions = sorted(
-		(achieve_id, condition_id, kind, required, details.get(condition_id, 0))
-		for condition_id, achieve_id, required, kind in parsed_conditions)
-	rewards = sorted(parse_ref_reward_titles(reward_text, known_ids))
-	achievements.sort()
+	monsters = monsters or {}
+	parsed = parse_ref_achievements(tables[REF_ACHIEVEMENT_TABLE])
+	known_ids = {row[0] for row in parsed}
+	parsed_conditions = parse_ref_conditions(tables[REF_CONDITION_TABLE], known_ids)
+	items = parse_details(tables[REF_CONDITION_ITEM_TABLE], REF_CONDITION_ITEM_TABLE, ITEM_TYPE_FIRST + ITEM_TYPE_COUNT,
+		lambda fields: (as_int(fields, REF_CONDITION_ITEM_TABLE, 1)[0], item_type_detail(fields)))
+	levels = parse_details(tables[REF_CONDITION_LEVEL_TABLE], REF_CONDITION_LEVEL_TABLE, 2,
+		lambda fields: as_int(fields, REF_CONDITION_LEVEL_TABLE, 1)[0])
+	targets = parse_details(tables[REF_CONDITION_MONSTER_TABLE], REF_CONDITION_MONSTER_TABLE, 2,
+		lambda fields: as_int(fields, REF_CONDITION_MONSTER_TABLE, 1)[0])
+	names = parse_names(tables[REF_TEXT_TABLE], speech_texts)
+	achievements = sorted(row + (names.get(row[1], row[1]),) for row in parsed)
+	conditions = []
+	for condition_id, achieve_id, required, kind in parsed_conditions:
+		detail = condition_detail(condition_id, kind, items, levels, targets)
+		conditions.append((achieve_id, condition_id, kind, required, detail, condition_label(kind, detail, monsters)))
+	conditions.sort()
+	rewards = sorted(parse_ref_reward_titles(tables[REF_REWARD_TITLE_TABLE], known_ids))
 	return achievements, conditions, rewards
 
 
@@ -198,13 +371,18 @@ def build_rows(achievement_text, condition_text, monster_text, reward_text):
 # ================
 def render(achievements, conditions, rewards):
 	lines = [f"# {FORMAT} - generated by scripts/content/achievement_import.py from the later client's Media.pk2; do not edit."]
-	for achieve_id, codename in achievements:
-		lines.append(f"A\t{achieve_id}\t{codename}")
-	for achieve_id, condition_id, kind, required, detail in conditions:
-		lines.append(f"C\t{achieve_id}\t{condition_id}\t{kind}\t{required}\t{detail}")
+	for achieve_id, codename, unlock, category, start, end, name in achievements:
+		lines.append(f"A\t{achieve_id}\t{codename}\t{unlock}\t{category}\t{start}\t{end}\t{name}")
+	for achieve_id, condition_id, kind, required, detail, label in conditions:
+		lines.append(f"C\t{achieve_id}\t{condition_id}\t{kind}\t{required}\t{detail}\t{label}")
 	for achieve_id, title_id in rewards:
 		lines.append(f"R\t{achieve_id}\t{title_id}")
 	return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+REF_TABLES = (
+	REF_ACHIEVEMENT_TABLE, REF_CONDITION_TABLE, REF_CONDITION_ITEM_TABLE, REF_CONDITION_LEVEL_TABLE,
+	REF_CONDITION_MONSTER_TABLE, REF_REWARD_TITLE_TABLE, REF_TEXT_TABLE)
 
 
 # ================
@@ -213,14 +391,13 @@ def render(achievements, conditions, rewards):
 def generate(media_path):
 	data = sro_pk2.map_archive(str(media_path))
 	source = later_tables.Archive.media(data, later_tables.archive_index(data), str(media_path))
-	for table in (REF_ACHIEVEMENT_TABLE, REF_CONDITION_TABLE, REF_CONDITION_MONSTER_TABLE, REF_REWARD_TITLE_TABLE):
+	for table in REF_TABLES:
 		if not source.has(table):
 			raise ValueError(f"{table} not in {media_path}")
-	rows = build_rows(
-		source.file(REF_ACHIEVEMENT_TABLE).decode("utf-16"),
-		source.file(REF_CONDITION_TABLE).decode("utf-16"),
-		source.file(REF_CONDITION_MONSTER_TABLE).decode("utf-16"),
-		source.file(REF_REWARD_TITLE_TABLE).decode("utf-16"))
+	tables = {table: source.file(table).decode("utf-16") for table in REF_TABLES}
+	speech = [source.file(part).decode("utf-16") for part in source.files(SPEECH_TABLE)]
+	monsters = monster_names(source.rows(CHARACTER_TABLE), source.rows(OBJECT_NAME_TABLE))
+	rows = build_rows(tables, speech, monsters)
 	return render(*rows), (len(rows[0]), len(rows[1]), len(rows[2]))
 
 

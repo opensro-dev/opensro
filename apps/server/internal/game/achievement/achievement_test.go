@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-achievement_test.go - the achievement table contract (#3502 slice C)
+achievement_test.go - the achievement table contract (#3502 slice C, #6176)
 
 ===========================================================================
 */
@@ -49,7 +49,7 @@ func TestParseAchievementsReadsGeneratedRows(t *testing.T) {
 		t.Fatalf("untracked monster conditions = %+v", got)
 	}
 	conditions := ConditionsOf(22)
-	if len(conditions) != 2 || conditions[0].MonsterRefObjID != 42388 || conditions[1].MonsterRefObjID != 42389 {
+	if len(conditions) != 2 || conditions[0].Detail != 42388 || conditions[1].Detail != 42389 {
 		t.Fatalf("achievement 22 conditions = %+v", conditions)
 	}
 	if rewards := RewardsOf(13); len(rewards) != 1 || rewards[0] != 5 {
@@ -140,5 +140,83 @@ func TestInitAchievementsLoadsTheFixture(t *testing.T) {
 	}
 	if !Known(22) {
 		t.Fatal("the loaded table does not know achievement 22")
+	}
+}
+
+// fixtureV2 is the v2 shape: unlock level, category, window and name.
+const fixtureV2 = "# opensro-achievements-v2 fixture\n" +
+	"A\t1\tACHIEVE_NORMAL_ITEM_POTION_HP_01\t1\t0\t1325376000\t2145830400\tHealth Nut\n" +
+	"A\t13\tACHIEVE_UNIQUE_MOB_SNAKE_SLAYER\t70\t2\t1325376000\t2145830400\tSnake Slayer\n" +
+	"A\t5\tACHIEVE_NORMAL_INVESTMENT_TRADE_01\t20\t0\t1325376000\t2145830400\tFinancier\n" +
+	"C\t1\t18\t6\t20\t50528513\n" +
+	"C\t13\t26\t10\t1\t1950\n" +
+	"C\t5\t12\t21\t10\t0\n"
+
+/*
+================
+TestParseAchievementsReadsV2Rows
+
+The v2 columns land on the row, each kind is indexed, and an
+achievement of a kind v1.150 cannot produce is not advanceable.
+================
+*/
+func TestParseAchievementsReadsV2Rows(t *testing.T) {
+	parsed, err := ParseAchievements([]byte(fixtureV2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded = parsed
+	snake, ok := Get(13)
+	if !ok || snake.Name != "Snake Slayer" || snake.UnlockLevel != 70 || snake.Category != 2 {
+		t.Fatalf("Get(13) = %+v, %v", snake, ok)
+	}
+	if snake.Unlocked(69, 1700000000) || !snake.Unlocked(70, 1700000000) || snake.Unlocked(70, 2145830401) {
+		t.Fatal("the unlock level or the window does not gate achievement 13")
+	}
+	if got := ConditionsOfKind(KindItemUseType); len(got) != 1 || got[0].ID != 18 {
+		t.Fatalf("item-type conditions = %+v", got)
+	}
+	if !Advanceable(1) || !Advanceable(13) || Advanceable(5) {
+		t.Fatalf("Advanceable = %v/%v/%v, want true/true/false", Advanceable(1), Advanceable(13), Advanceable(5))
+	}
+	if all := All(); len(all) != 3 || all[0].ID != 1 || all[2].ID != 13 {
+		t.Fatalf("All() = %+v", all)
+	}
+}
+
+/*
+================
+TestItemTypeMatches
+
+The HP potion detail (TypeID 3/3/1/1) matches an HP potion only; a
+255 byte matches any value.
+================
+*/
+func TestItemTypeMatches(t *testing.T) {
+	const hpPotion = 0x03030101
+	if !ItemTypeMatches(hpPotion, [4]uint8{3, 3, 1, 1}) || ItemTypeMatches(hpPotion, [4]uint8{3, 3, 1, 2}) {
+		t.Fatal("the HP potion type does not match exactly")
+	}
+	if !ItemTypeMatches(0x030301FF, [4]uint8{3, 3, 1, 2}) {
+		t.Fatal("a 255 byte does not match any value")
+	}
+}
+
+/*
+================
+TestParseAchievementsRefusesBadV2Rows
+================
+*/
+func TestParseAchievementsRefusesBadV2Rows(t *testing.T) {
+	for _, body := range []string{
+		"A\t1\tA\t0\t0\t0\t1\tN\n",      // unlock level zero
+		"A\t1\tA\t1\t9\t0\t1\tN\n",      // category past event
+		"A\t1\tA\t1\t0\t5\t1\tN\n",      // window ends before it starts
+		"A\t1\tA\nC\t1\t18\t6\t20\t0\n", // item-type condition with no type
+		"A\t1\tA\nC\t1\t24\t8\t1\t0\n",  // level condition with no level
+	} {
+		if _, err := ParseAchievements([]byte(body)); err == nil {
+			t.Fatalf("ParseAchievements(%q) succeeded, want refusal", body)
+		}
 	}
 }

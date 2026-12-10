@@ -162,6 +162,7 @@ func (rt *Runtime) HandleItemUse(
 	payload []byte,
 ) OpResult {
 	result := rt.handleItemUse(divisionID, character, payload)
+	rt.noteItemUseAchievement(divisionID, character, result)
 	// A refused use is otherwise silent on the server: name it, so an operator
 	// can tell a use that never arrived from one the rules turned away.
 	if character != nil && len(payload) >= 3 && (result.DiagnosticRefusal != "" || itemUseRefused(result)) {

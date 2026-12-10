@@ -157,6 +157,7 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		step("advanceFortressRosters", func() { rt.advanceFortressRosters(nowMs) })
 		step("advanceFortressForges", func() { rt.Fortresses.AdvanceItemForges(nowMs) })
 		step("advanceGuildVotes", func() { rt.advanceGuildVotes(nowMs) })
+		step("drainAchievements", func() { rt.drainAchievements(nowMs) })
 		step("advanceHalloweenWaves", rt.advanceHalloweenWaves)
 		step("advanceWinterMissions", rt.advanceWinterMissions)
 		frames("drainWinterGauge", rt.drainWinterGauge)
