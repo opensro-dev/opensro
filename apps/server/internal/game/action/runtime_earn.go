@@ -27,6 +27,10 @@ type earnRules struct {
 	// HonorSoxWithheld keeps the honor shops' sealed copies off every
 	// shelf (commerce/honorsox.go). False is native.
 	HonorSoxWithheld bool
+	// HonorUtilityOffMall keeps the ability pets, rides and transports
+	// the Honor Shop lists out of the mall (commerce/honorutility.go).
+	// False is native.
+	HonorUtilityOffMall bool
 	// earnCaps counts the matches' capped item grants per honor day
 	// (earn_daily_caps.go); the zero value is ready.
 	earnCaps earnDailyCaps

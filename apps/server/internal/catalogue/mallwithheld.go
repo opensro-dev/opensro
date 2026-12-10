@@ -3,10 +3,11 @@
 
 mallwithheld.go - the goods the shard keeps out of the Item Mall
 
-Port-only, custom (wave 1 "Earn, Don't Buy"). Two switches withhold mall
-packages: SRO_MALL_P2W_SCROLLS_OFF (the combat and resurrection scrolls,
-the armor gender switch tools) and SRO_MALL_POWER_ITEMS_OFF (the power
-and growth goods). The website's guide lists each withheld item with
+Port-only, custom (wave 1 "Earn, Don't Buy"). Three switches withhold
+mall packages: SRO_MALL_P2W_SCROLLS_OFF (the combat and resurrection
+scrolls, the armor gender switch tools), SRO_MALL_POWER_ITEMS_OFF (the
+power and growth goods) and SRO_HONOR_EARN_GOODS (the ability pets, rides
+and transports, which the Honor Shop sells instead). The website's guide lists each withheld item with
 where it comes from now (a shop, a quest, a drop) or that it is gone, so
 a player looking for one finds the answer instead of an empty mall
 shelf. Only the switches that are on publish their list; a codename the
@@ -44,6 +45,7 @@ func BuildMallWithheld(itemID func(string) uint32) []MallWithheld {
 	switches := []mallSwitch{
 		{commerce.EnvMallPowerItemsOff, commerce.MallPowerItemsOffFromEnv, commerce.MallPowerItems},
 		{commerce.EnvMallP2WScrollsOff, commerce.MallP2WScrollsOffFromEnv, commerce.P2WScrollItems},
+		{commerce.EnvHonorEarnGoods, commerce.HonorUtilityOffMallFromEnv, commerce.HonorUtilityItems()},
 	}
 	var out []MallWithheld
 	for _, sw := range switches {
