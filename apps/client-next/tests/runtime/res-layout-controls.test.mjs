@@ -62,10 +62,11 @@ function control( key, type, texture, extra = {} ) {
 ================
 layout
 
-A root window holding a check box, a static text and a button.
+A root window holding a check box (authored with checkTexture), a static
+text and a button.
 ================
 */
-function layout() {
+function layout( checkTexture = "interface/ifcommon/com_check_off.ddj" ) {
 	return model.decodeResLayout( {
 		format: "res-ui-layout",
 		version: 2,
@@ -80,7 +81,7 @@ function layout() {
 				rect: [ 0, 0, 200, 100 ],
 				rootWord: 1
 			},
-			control( CHECK, RES_LAYOUT_TYPE_CHECKBOX, "interface/ifcommon/com_check_off.ddj" ),
+			control( CHECK, RES_LAYOUT_TYPE_CHECKBOX, checkTexture ),
 			control( LABEL, RES_LAYOUT_TYPE_TEXT, "", { text: "authored", textKey: "UIIT_LABEL" } ),
 			control( BUTTON, RES_LAYOUT_TYPE_BUTTON, "interface/ifcommon/com_button.ddj" )
 		]
@@ -120,8 +121,9 @@ drawn
 One draw of a fresh window after the caller arms it.
 ================
 */
-function drawn( armWindow ) {
-	const window = createResLayoutWindow( layout(), { text: ( key, fallback ) => key + "=" + fallback } );
+/** @param {string} [checkTexture] */
+function drawn( armWindow, checkTexture ) {
+	const window = createResLayoutWindow( layout( checkTexture ), { text: ( key, fallback ) => key + "=" + fallback } );
 	armWindow( window );
 	const { frame, texts } = recordingFrame();
 	window.draw( frame, 0, 0 );
@@ -169,4 +171,13 @@ test("a button keeps its authored art for an empty image and labels its click", 
 	} );
 	assert.equal( labelled.hit( "go" ).label, "Start" );
 	assert.equal( labelled.hit( "go" ).selected, undefined );
+});
+
+test("a box authored with its _on art draws its _off art while unchecked (questlist track box)", () => {
+	const authoredOn = "interface/ifcommon/com_checkbutton_on.ddj";
+	const unchecked = drawn( window => window.setId( CHECK, "toggle" ), authoredOn );
+	assert.ok( unchecked.frame.paths.includes( ROOT + "interface/ifcommon/com_checkbutton_off.texture" ) );
+	assert.ok( !unchecked.frame.paths.includes( ROOT + "interface/ifcommon/com_checkbutton_on.texture" ) );
+	const checked = drawn( window => window.setChecked( CHECK, true ), authoredOn );
+	assert.ok( checked.frame.paths.includes( ROOT + "interface/ifcommon/com_checkbutton_on.texture" ) );
 });

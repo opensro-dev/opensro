@@ -37,6 +37,10 @@ From the pinned v1.696 archives it stages:
 	          Duro (Jupiter) have none, so they are staged and stand
 	          nowhere (#6137 keeps them open).
 
+Then, after its own marker, the managers' daily quests (port-only, custom,
+#6167): daily_quest_tables.py stages them from the server's daily-quest
+table, with a marker of its own, and removes them on the no-root path.
+
 The stands carry no heading column; the server's facing for them is
 npc_headings_daily.go's. Without the client root the layer removes
 exactly what the marker records and reads no archive.
@@ -55,6 +59,7 @@ from content import arabia_quest_tables as arabia
 from content import later_tables
 from content import later_world_import
 from content import later_npc_kinds
+from content import daily_quest_tables
 from avatars import later_texts
 from avatars import mall_avatar_import as avatars
 from content import variant_tables
@@ -215,6 +220,7 @@ def stage_daily_managers(variant, env):
 	if not root:
 		variant_tables.remove_later_assets(variant, prior.get("assets", []))
 		later_world_import.reap_monsters(SPEC, variant, prior)
+		daily_quest_tables.remove_daily_quests(variant)
 		return {"enabled": False, "reason": f"{build_env.V1696_ROOT_ENV} is not set"}
 	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
 	with ExitStack() as stack:
@@ -252,4 +258,7 @@ def stage_daily_managers(variant, env):
 		"assets": assets,
 	}
 	write_atomically(marker, (json.dumps(summary, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+	# The managers' daily quests (port-only, custom, #6167) stage with them,
+	# after the managers' marker: a refused daily leaves the managers whole.
+	summary["dailyQuests"] = daily_quest_tables.add_daily_quests(variant)["quests"]
 	return summary

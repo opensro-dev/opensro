@@ -63,7 +63,7 @@ func (rt *Runtime) MarkerStates(c *enterworld.Character) map[uint32]NpcMarker {
 			// The server's marker check calls condition slot +11C with arg4=1:
 			// the marker checks the hour but bypasses the first-come quota.
 			if rt.canAcceptAgain(c, def) && prerequisitesMet(c, def) && rt.calendarAvailable(def, true) {
-				if state, shown := offerMarkerState(level, int64(def.MinLevel), int64(def.Level)); shown {
+				if state, shown := rt.offerMarker(def, level); shown {
 					out[def.RefID] = NpcMarker{Codename: def.StartNpcCodename, State: state}
 				}
 			}
@@ -83,6 +83,25 @@ func (rt *Runtime) MarkerStates(c *enterworld.Character) map[uint32]NpcMarker {
 		}
 	}
 	return out
+}
+
+/*
+================
+offerMarker
+
+A band quest (port-only, custom, #6167: the daily quests) marks its NPC
+on every level it is offered to; every other quest follows the native
+rule below.
+================
+*/
+func (rt *Runtime) offerMarker(def *Definition, level int64) (uint8, bool) {
+	if def.BandMarker {
+		return markerStateOffer, levelAdmitted(def, level)
+	}
+	if def.MaxLevel != 0 && level > int64(def.MaxLevel) {
+		return 0, false
+	}
+	return offerMarkerState(level, int64(def.MinLevel), int64(def.Level))
 }
 
 /*

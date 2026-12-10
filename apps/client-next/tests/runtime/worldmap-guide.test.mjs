@@ -826,3 +826,31 @@ test("a long row name ends in an ellipsis with the whole name on hover, and give
 	assert.equal( control( longer, "map-guide-area:5" ).helpText, "Hall", "the whole name on hover" );
 	hud.dispose();
 });
+
+test("a quest hunt picks its monster's row once the guide is in and snaps the map onto it once (#6167)", () => {
+	const bytes = new TextEncoder().encode( JSON.stringify( fixture() ) );
+	let asked = 0;
+	const hud = createMapToolsHud( {
+		assets: {
+			available: () => 1,
+			request: url => (url.endsWith( "worldmap-guide.json" ) ? (asked += 1, 7) : 8),
+			take: id => id === 7 ? { kind: /** @type {const} */ ("bytes"), id, buffer: bytes.buffer } : null,
+			cancel: () => {}
+		},
+		base: "https://fixture.invalid/"
+	} );
+	try {
+		hud.huntMonster( "MOB_MANGYANG" );
+		hud.step( "Map" );
+		assert.equal( asked, 1, "a hunt loads the guide with the drawer shut" );
+		const catalog = worldMapGuideCatalog( fixture() );
+		assert.deepEqual( hud.takeHuntSnap(), worldPose( catalog, 2 ) );
+		assert.equal( hud.guidePick()?.index, 2, "its hunting ground is the picked one" );
+		assert.equal( hud.takeHuntSnap(), null, "the snap happens once per hunt" );
+		hud.huntMonster( "MOB_UNKNOWN" );
+		hud.step( "Map" );
+		assert.equal( hud.takeHuntSnap(), null, "a monster the guide does not list moves nothing" );
+	} finally {
+		hud.dispose();
+	}
+});

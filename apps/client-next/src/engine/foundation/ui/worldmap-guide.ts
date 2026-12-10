@@ -78,6 +78,8 @@ export interface GuideArea {
 }
 
 export interface GuideMonster {
+	// The monster's characterdata codename ("" for a group row).
+	readonly codename: string;
 	readonly name: string;
 	readonly level: number | null;
 	readonly page: string;
@@ -246,6 +248,7 @@ export function worldMapGuideCatalog( value: unknown ): WorldMapGuideCatalog {
 		const monster = record( row, "monster" );
 		if ( !Array.isArray( monster.tiles ) ) throw Error( "worldmap guide: bad tiles" );
 		return {
+			codename: typeof monster.codename === "string" ? monster.codename : "",
 			name: text( monster.name, "monster name" ),
 			level: monster.level === null ? null : int( monster.level, "level" ),
 			page: text( monster.page, "monster page" ),
@@ -465,6 +468,18 @@ function dungeonTarget( name: string ): GuideTarget {
 		}
 	}
 	return null;
+}
+
+/*
+================
+guideMonsterIndex
+
+The row of a monster by its codename, -1 when the guide lists none
+(port-only, custom, #6167: the quest list's hunt).
+================
+*/
+export function guideMonsterIndex( catalog: WorldMapGuideCatalog, codename: string ): number {
+	return catalog.monsters.findIndex( monster => !monster.main && monster.codename === codename );
 }
 
 /*

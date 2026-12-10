@@ -267,6 +267,25 @@ func (e *Engine) Config() Config {
 
 /*
 ================
+Ready
+
+Catches the schedule up, as Award does first: an error wraps
+ErrScheduleBehind. A caller that must refuse before it commits work an
+award pays for asks here, then awards after the commit (the daily
+quests' turn-in, #6167).
+================
+*/
+func (e *Engine) Ready() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.catchUpLocked(e.deps.Now()); err != nil {
+		return fmt.Errorf("%w: %v", ErrScheduleBehind, err)
+	}
+	return nil
+}
+
+/*
+================
 Award
 
 Credits both counters of one character, once per (Source, Ref). The

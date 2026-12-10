@@ -124,6 +124,19 @@ func admissionLevel(def *Definition) int64 {
 
 /*
 ================
+levelAdmitted
+
+Whether a character of this level may be offered and take the quest:
+at its admission level or above, and at its MaxLevel or below when it
+names one (port-only, custom, #6167).
+================
+*/
+func levelAdmitted(def *Definition, level int64) bool {
+	return level >= admissionLevel(def) && (def.MaxLevel == 0 || level <= int64(def.MaxLevel))
+}
+
+/*
+================
 CountAboveLevel
 
 How many of defs no character capped at limit can take, and the

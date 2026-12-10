@@ -29,6 +29,7 @@ import {
 	questContentFaceTexture,
 	questListRows,
 	questListTitle,
+	questAutoTracked,
 	questToggleTracked,
 	questTrackerEntries
 } from "@/engine/foundation/ui/quest-list";
@@ -103,6 +104,7 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 		trackerWindow: ResLayoutWindow = createResLayoutWindow( questMiniList );
 	let quests: readonly QuestRecord[] = [],
 		tracked: readonly number[] = [],
+		seen: readonly number[] = [],
 		folded = new Set<number>(),
 		scrollOffset = 0,
 		dragRest = 0,
@@ -142,10 +144,16 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 ================
 		observe
 
-		Feed a frame's quests, catalogue facts and player level, and
-		reclip the scroll offset to the row count.
+		Feed a frame's quests, catalogue facts and player level, track
+		the quests new to the journal (questAutoTracked), and reclip the
+		scroll offset to the row count.
 		*/
 		observe( input: QuestListInput ) {
+			// Only a new journal snapshot can change the track state; the
+			// per-frame call allocates nothing otherwise.
+			if ( input.quests !== quests ) {
+				({ tracked, seen } = questAutoTracked( { tracked, seen }, input.quests.map( quest => quest.refId ) ));
+			}
 			quests = input.quests;
 			presentation = input.presentation;
 			playerLevel = input.playerLevel;

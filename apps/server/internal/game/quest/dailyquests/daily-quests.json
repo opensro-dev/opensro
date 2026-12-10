@@ -1,0 +1,23 @@
+{
+	"quests": [
+		{
+			"codename": "QSP_PORT_DAILY_CH_MANGNYANG",
+			"id": 30001,
+			"enabled": false,
+			"npc": "NPC_CH_DAYMISSION",
+			"minLevel": 1,
+			"objective": { "kind": "kill", "monsters": ["MOB_CH_MANGNYANG"], "count": 5 },
+			"rewards": { "exp": 20000, "skillPoints": 100, "honor": 20 },
+			"text": {
+				"title": "Daily: Mangyang Hunt",
+				"objective": "Hunt Mangyangs around Jangan (%d/5)",
+				"offer": "The Mangyangs outside the gates grow bolder every day. Hunt five of them and come back to me; I will see you rewarded.",
+				"complete": "Five Mangyangs, as asked. Here is your reward. Come back tomorrow, there is always more to do.",
+				"inventoryFull": "Your bag is too full to take your reward. Make some room and come back.",
+				"countLimit": "You have already done today's task. Come back tomorrow.",
+				"rewardTitle": "Daily: Mangyang Hunt",
+				"rewardBody": "Hunt five Mangyangs around Jangan, then return to the Daily Quest Manager."
+			}
+		}
+	]
+}

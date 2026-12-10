@@ -17,7 +17,13 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
-const { questObjectivePresentation, decodeQuestPresentation } = await import(
+const {
+	questObjectivePresentation,
+	decodeQuestPresentation,
+	questRewardValueRows,
+	rewardNeedsPick,
+	QUEST_REWARD_HONOR_KEY
+} = await import(
 	sourceFileUrl( "src/engine/foundation/ui/quest-presentation.ts" ).href
 );
 const content = ( fields = {} ) => ({
@@ -178,6 +184,62 @@ test("a selection quest's reward block rides its record; malformed blocks refuse
 	}
 });
 
+// A daily quest's values-only block (port-only, custom, #6167):
+// no pick, the listed values and Activity Honor.
+const valuesOnly = {
+	selectionCount: 0,
+	gold: 0,
+	exp: 20000,
+	skillPoints: 100,
+	skillExp: 0,
+	ap: 0,
+	jobExp: 0,
+	honor: 20,
+	choices: []
+};
+const valuesOnlyCatalog = ( reward ) => ({
+	version: 5,
+	rows: [ [ 30001, 1, "SN_T", "SN_PAY", "SN_PC", "xxx", "xxx" ].join( "\t" ) ],
+	giveupWarnBytes: [ 1 ],
+	progressClearBytes: [ 0 ],
+	rewards: { "30001": reward },
+	textEntries: { SN_T: "Daily" }
+});
+
+test("a daily quest's values-only block decodes; a pick with no choices or a bad honor refuses", () => {
+	assert.deepEqual( decodeQuestPresentation( valuesOnlyCatalog( valuesOnly ) ).records[30001].reward, valuesOnly );
+	const { honor: _honor, ...withoutHonor } = valuesOnly;
+	assert.deepEqual(
+		decodeQuestPresentation( valuesOnlyCatalog( withoutHonor ) ).records[30001].reward,
+		withoutHonor
+	);
+	const choice = { item: "ITEM_A", refId: 1, count: 1, name: "A" };
+	for (
+		const bad of [
+			{ ...valuesOnly, choices: [ choice, { ...choice, refId: 2 } ] },
+			{ ...valuesOnly, honor: -1 },
+			{ ...valuesOnly, honor: 1.5 },
+			{ ...valuesOnly, honor: "20" }
+		]
+	) {
+		assert.throws( () => decodeQuestPresentation( valuesOnlyCatalog( bad ) ), /Invalid quest reward catalog/ );
+	}
+});
+
+test("a daily's reward window lists only what it pays, Activity Honor only when the shard runs it", () => {
+	assert.deepEqual( questRewardValueRows( valuesOnly, true ), [
+		[ "UIIT_STT_QUESTREWARD_EXP", 20000 ],
+		[ "UIIT_STT_QUESTREWARD_SP", 100 ],
+		[ QUEST_REWARD_HONOR_KEY, 20 ]
+	] );
+	assert.equal( questRewardValueRows( valuesOnly, false ).length, 2 );
+	assert.equal( questRewardValueRows( { ...valuesOnly, honor: 0 }, true ).length, 2 );
+	const { honor: _honor, ...selection } = { ...valuesOnly, selectionCount: 1 };
+	assert.equal( questRewardValueRows( selection, true ).length, 6, "a native pick keeps its six rows" );
+	assert.equal( rewardNeedsPick( valuesOnly ), false );
+	assert.equal( rewardNeedsPick( selection ), true );
+});
+
 test("the published quest data carries the three selection quests' reward blocks", () => {
 	const catalog = readPublishedAssetJsonSync( "/assets/data/questData.json" );
 	const { records } = decodeQuestPresentation( catalog );
@@ -215,4 +277,16 @@ test("a quest above level 90 (the cap-110 Blue Berserk chains) keeps its title a
 	assert.equal( records[360].condition, "Available 1 Time Only" );
 	assert.equal( records[600].title, "Late quest" );
 	assert.equal( records[600].level, 110 );
+});
+
+test("a daily quest's hunted monsters decode onto its record; a bad list refuses (#6167)", () => {
+	const catalog = { ...valuesOnlyCatalog( valuesOnly ), hunts: { "30001": [ "MOB_CH_MANGNYANG" ] } };
+	assert.deepEqual( decodeQuestPresentation( catalog ).records[30001].hunts, [ "MOB_CH_MANGNYANG" ] );
+	assert.equal( decodeQuestPresentation( valuesOnlyCatalog( valuesOnly ) ).records[30001].hunts, undefined );
+	for ( const bad of [ [], [ 5 ], "MOB_CH_MANGNYANG" ] ) {
+		assert.throws(
+			() => decodeQuestPresentation( { ...catalog, hunts: { "30001": bad } } ),
+			/Invalid quest hunt catalog/
+		);
+	}
 });

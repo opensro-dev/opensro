@@ -67,6 +67,9 @@ type Runtime struct {
 	// definition's direct skill-point reward inside the same
 	// transaction (the Forgotten World RS quests).
 	ApplySkillPoints func(character *enterworld.Character, skillPoints int64) ([]wire.Frame, bool)
+	// HonorAwards pays a quest's Activity Honor (honor_reward.go); nil is
+	// Activity Honor off. Port-only, custom (#6167).
+	HonorAwards HonorAwarder
 	// instanceHandlers is the instanced-world handler registry
 	// (instance_handlers.go), keyed by instance definition.
 	instanceHandlers instanceHandlerTable
@@ -521,7 +524,7 @@ func (rt *Runtime) StartQuest(character *enterworld.Character, codename string) 
 		if character.Level != nil {
 			level = *character.Level
 		}
-		if level < admissionLevel(def) || (def.CountryByte != 3 && int(def.CountryByte) != enterworld.NativeCountryByte9C(character)) {
+		if !levelAdmitted(def, level) || (def.CountryByte != 3 && int(def.CountryByte) != enterworld.NativeCountryByte9C(character)) {
 			refusal = fmt.Errorf("quest start: %s is unavailable for this level/country", codename)
 			return false
 		}
@@ -787,7 +790,7 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 		}
 		// The level gates taking a quest, never reporting one already taken:
 		// a character that lost a level keeps its turn-in (as MarkerStates).
-		if !active && admissionLevel(def) <= level && rt.canAcceptAgain(character, def) && prerequisitesMet(character, def) && rt.calendarAvailable(def, false) && (!def.StartParty() || sharingParty) && questNpcMatches(def, def.StartNpcCodename, npcCodename) {
+		if !active && levelAdmitted(def, level) && rt.canAcceptAgain(character, def) && prerequisitesMet(character, def) && rt.calendarAvailable(def, false) && (!def.StartParty() || sharingParty) && questNpcMatches(def, def.StartNpcCodename, npcCodename) {
 			prompt, accept, row := def.OfferPromptSymbol, def.AcceptResponseSymbol, def.OfferAcceptRowSymbol
 			// The server's configured-event dispatch: DifferentString only selects the
 			// after-one-clear offer when the persisted completion count > 0.
@@ -1094,6 +1097,12 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 	if (len(def.RewardItems) != 0 || len(def.RewardChoices) != 0 || collectsItems(def) || len(def.ClearOnEnd) != 0 || captureSupplyCompletionMovesItems(def)) && rt.PlanInventory == nil {
 		return OpResult{}, fmt.Errorf("quest reward: %s requires an item reward owner", def.Codename)
 	}
+	// Port-only (#6167): a schedule that is behind refuses before anything
+	// pays; the honor itself pays after the commit (honor_reward.go).
+	if err := rt.questHonorReady(def); err != nil {
+		return OpResult{}, err
+	}
+	var honorDay uint32
 	var refusal error
 	var goldFrame *wire.Frame
 	var capacityFrame *wire.Frame
@@ -1265,6 +1274,10 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 			capacity := storageCapacityFrame(character.InventoryCapacity())
 			capacityFrame = &capacity
 		}
+		// The day the completion is stamped with names the honor's award.
+		if advanced == nil && def.DailyReset {
+			honorDay = character.DailyCompletionDays[def.RefID]
+		}
 		return true
 	})
 	if refusal != nil {
@@ -1272,6 +1285,9 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 	}
 	if !changed {
 		return OpResult{}, fmt.Errorf("quest reward: character is no longer authoritative")
+	}
+	if advanced == nil {
+		rt.payQuestHonor(character, def, honorDay)
 	}
 
 	frames := []wire.Frame{

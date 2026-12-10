@@ -34,6 +34,9 @@ export const QUEST_TRACKER_Y = 267;
 // one line per objective, at this line pitch (native screen point).
 export const QUEST_TRACKER_OBJECTIVE_LINE_HEIGHT = 16;
 
+// questHuntTarget's open objective: the journal's in-progress status.
+const QUEST_OBJECTIVE_OPEN = "UIIT_STT_QUEST_ING";
+
 /*
 ================
 QuestListMeta
@@ -196,6 +199,43 @@ export function questToggleTracked(
 
 /*
 ================
+QuestAutoTrack
+
+The tracker's track state and the quests it has already seen in the
+journal, so a quest the player untracked is not tracked again.
+================
+*/
+export interface QuestAutoTrack {
+	readonly tracked: readonly number[];
+	readonly seen: readonly number[];
+}
+
+/*
+================
+questAutoTracked
+
+A quest that enters the journal is tracked while the tracker has room,
+as its track box is checked by default; a quest that leaves the journal
+leaves the tracker and is forgotten, so taking it again (a daily, the
+next day) tracks it again. INFERRED from the later client's quest list
+(the mini tracker shows a newly taken quest without a click); its
+track-box save is not ported, so a session starts with every journal
+quest new.
+================
+*/
+export function questAutoTracked( state: QuestAutoTrack, active: readonly number[] ): QuestAutoTrack {
+	const journal = new Set( active );
+	const known = new Set( state.seen );
+	let tracked = state.tracked.filter( refId => journal.has( refId ) );
+	for ( const refId of active ) {
+		if ( known.has( refId ) || tracked.includes( refId ) || tracked.length >= QUEST_TRACKED_MAX ) continue;
+		tracked = [ ...tracked, refId ];
+	}
+	return { tracked, seen: [ ...journal ] };
+}
+
+/*
+================
 QuestTrackerLine
 
 One objective line of the tracker: "[<status>] <description>",
@@ -290,8 +330,7 @@ export interface QuestTrackerPlacementInput {
 	readonly screenHeight: number;
 	readonly width: number;
 	readonly height: number;
-	readonly beside: readonly (readonly [number, number, number, number])[];
-	readonly above: readonly (readonly [number, number, number, number])[];
+	readonly windows: readonly (readonly [number, number, number, number])[];
 }
 
 /*
@@ -299,33 +338,27 @@ export interface QuestTrackerPlacementInput {
 questTrackerPlacement
 
 Places the tracker: it starts at the screen's right edge on its
-authored line (y = 267), then steps around the windows it would
-overlap: a "beside" window moves it left of that window, an "above"
-window moves it below that window, at most sixteen steps, and clamps
-to the screen at the end. Returns the tracker's top-left corner.
+authored line (y = 267, under the minimap) and keeps that edge; a
+window it would overlap moves it below that window, at most sixteen
+steps, and it clamps to the screen at the end. Stepping left put it on
+the far side of the screen behind any window at the right edge.
+Returns the tracker's top-left corner.
 ================
 */
 export function questTrackerPlacement(
 	input: QuestTrackerPlacementInput
 ): readonly [number, number] {
-	let x = input.screenWidth - input.width, y = QUEST_TRACKER_Y;
+	const x0 = input.screenWidth - input.width;
+	let y = QUEST_TRACKER_Y;
 	const collides = ( r: readonly [number, number, number, number] ) => (
-		x < r[0] + r[2] && x + input.width > r[0] && y < r[1] + r[3] && y + input.height > r[1]
+		x0 < r[0] + r[2] && x0 + input.width > r[0] && y < r[1] + r[3] && y + input.height > r[1]
 	);
 	for ( let step = 0; step < 16; step++ ) {
-		const beside = input.beside.find( collides );
-		if ( beside ) {
-			x = beside[0] - input.width;
-			continue;
-		}
-		const above = input.above.find( collides );
-		if ( above ) {
-			y = above[1] + above[3];
-			continue;
-		}
-		break;
+		const blocker = input.windows.find( collides );
+		if ( !blocker ) break;
+		y = blocker[1] + blocker[3];
 	}
-	x = Math.max( 0, Math.min( input.screenWidth - input.width, x ) );
+	const x = Math.max( 0, x0 );
 	y = Math.max( 0, Math.min( input.screenHeight - input.height, y ) );
 	return [ x, y ];
 }
@@ -348,4 +381,24 @@ export function questTrackerSize(
 		height += entry.lines.length * QUEST_TRACKER_OBJECTIVE_LINE_HEIGHT;
 	}
 	return [ 324, height ];
+}
+
+/*
+================
+questHuntTarget
+
+The monster the quest list's world button shows the hunting ground of:
+the first of a quest's hunted monsters (a daily quest's kill objective,
+port-only, custom, #6167) while one of its objectives is still open.
+Undefined sends the button to the quest's NPC, as every native quest.
+================
+*/
+export function questHuntTarget( quest: QuestRecord, hunts: readonly string[] | undefined ): string | undefined {
+	if ( !hunts?.length ) return undefined;
+	// The journal's own met rule (questObjectivePresentation's status);
+	// only the status is read, so no text table is passed.
+	const open = quest.contents.some( content =>
+		questObjectivePresentation( content, {} ).statusKey === QUEST_OBJECTIVE_OPEN
+	);
+	return open ? hunts[0] : undefined;
 }

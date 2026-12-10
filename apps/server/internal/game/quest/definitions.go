@@ -170,6 +170,13 @@ type QuestSpec struct {
 	// table 0xC2 +0x4 under flag 1, the server's quest prerequisite check).
 	// Zero means the questdata level, which otherwise only picks the marker.
 	MinLevel uint8
+	// MaxLevel, when set, is the highest level the quest is offered to and
+	// may be taken at; BandMarker marks its start NPC on every level from
+	// the admission level to MaxLevel, past the native trivial-quest rule
+	// (markers.go offerMarkerState). Port-only, custom (#6167): the daily
+	// quests' level bands.
+	MaxLevel   uint8
+	BandMarker bool
 	// RequiredHeldItems must all be in the bag and RequiredAnyHeldItems needs
 	// one, for the quest to be offered (condition table 0xC2 flag 4, its
 	// vectors at +0x28 and +0x38; the server's quest prerequisite check).
@@ -269,6 +276,14 @@ type QuestSpec struct {
 	// RewardSkillExp: skill EXP feeds progression's conversion quotient,
 	// this names the points themselves.
 	RewardSkillPoints int64
+	// RewardHonor is the Activity Honor the turn-in pays through the honor
+	// engine (honor_reward.go), keyed by quest and real day so a repeated
+	// delivery pays once. RewardHonorUnranked keeps it out of the weekly
+	// score and RewardHonorUncapped out of the overall daily cap. Port-only,
+	// custom (#6167): only the daily-quest table sets them.
+	RewardHonor         int64
+	RewardHonorUnranked bool
+	RewardHonorUncapped bool
 	// RewardHwanLevel is the Blue Berserk level the completion raises the
 	// character to (_RefQuestReward.Hwan; the Lua LuaSetHwanLevel call). Zero
 	// grants none. The character's level is the highest of its completed
@@ -679,8 +694,11 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 			NextQuests:     contents.NextQuests,
 			TitleSymbol:    row.TitleSymbol,
 		}
-		if spec.RewardExp < 0 || spec.RewardGold < 0 || spec.RewardSkillExp < 0 || spec.RewardSkillPoints < 0 {
+		if spec.RewardExp < 0 || spec.RewardGold < 0 || spec.RewardSkillExp < 0 || spec.RewardSkillPoints < 0 || spec.RewardHonor < 0 {
 			return nil, fmt.Errorf("quest %s negative reward", spec.Codename)
+		}
+		if err := validateHonorReward(spec); err != nil {
+			return nil, err
 		}
 		if spec.RewardHwanLevel > domain.HwanLevelMax {
 			return nil, fmt.Errorf("quest %s Blue Berserk level %d exceeds the level table", spec.Codename, spec.RewardHwanLevel)

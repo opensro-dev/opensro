@@ -22,6 +22,7 @@ import (
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/progression"
+	"opensro.online/server/internal/game/quest"
 	"opensro.online/server/internal/game/world/alexandria"
 	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/fortress"
@@ -49,6 +50,7 @@ func worldRules() []publicstats.Rule {
 	}
 	alexandriaOn, _ := alexandria.EnabledFromEnv()
 	dailyManagersOn, _ := simulation.DailyQuestManagersFromEnv()
+	dailyQuestsOn, _ := quest.DailyQuestsFromEnv(os.Getenv)
 	hideAlexandriaD11, _ := commerce.AlexandriaHideD11GoodsFromEnv()
 	caravanCfg := caravanai.ConfigFromEnv()
 	return []publicstats.Rule{
@@ -193,6 +195,7 @@ func worldRules() []publicstats.Rule {
 			Native: "Alchemy works in the classic window, and degree-12 equipment cannot be dismantled for its advanced materials.",
 			Now:    "Alchemy opens in the tabbed Alchemy box (Manufacture, Strengthening, Disjoint, Dismantle); degree-12 equipment dismantles with an Advanced Destroyer Rondo.",
 			Why:    "The later client's Alchemy box (v1.696), admitted behind this switch; the original behaviour returns with one setting."},
-		{Flag: simulation.EnvDailyQuestManagers, On: dailyManagersOn, Native: "No town has a Daily Quest Manager.", Now: "Wei Yan (Jangan), Bai Man (Donwhang), Dasra (Hotan), Asshur (Constantinople) and Senlaf (Samarkand) stand in town and greet you; their daily quests are not offered yet.", Why: "The later client's Daily Quest Managers (v1.696), admitted behind this switch; the original town returns with one setting."},
+		{Flag: simulation.EnvDailyQuestManagers, On: dailyManagersOn, Native: "No town has a Daily Quest Manager.", Now: "Wei Yan (Jangan), Bai Man (Donwhang), Dasra (Hotan), Asshur (Constantinople) and Senlaf (Samarkand) stand in town and greet you; their daily quests follow SRO_DAILY_QUESTS.", Why: "The later client's Daily Quest Managers (v1.696), admitted behind this switch; the original town returns with one setting."},
+		{Flag: quest.EnvDailyQuests, On: dailyQuestsOn, Native: "The Daily Quest Managers offer no quest.", Now: "The Daily Quest Managers offer daily quests: each can be done once per real day and pays experience, skill points and Activity Honor (when the shard runs it).", Why: "A port-only daily-quest table, admitted behind this switch (it needs the managers); the original managers return with one setting."},
 	}
 }

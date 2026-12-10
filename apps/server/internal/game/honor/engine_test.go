@@ -544,11 +544,19 @@ func TestStoreFailureHoldsAwards(t *testing.T) {
 	if _, err := h.engine.Award(Award{CharacterID: 1, Source: "test", Ref: "b", Points: 5}); !errors.Is(err, ErrScheduleBehind) {
 		t.Fatalf("award during a failed archive = %v", err)
 	}
+	// Ready answers what an award would meet (#6167: the daily quests
+	// refuse their turn-in on it before the native commit).
+	if err := h.engine.Ready(); !errors.Is(err, ErrScheduleBehind) {
+		t.Fatalf("Ready during a failed archive = %v", err)
+	}
 	if h.store.balances[c.ID].Weekly != 25 || h.store.balances[c.ID].WeekMs != thisMonday.UnixMilli() {
 		t.Fatalf("the unarchived score moved: %+v", c)
 	}
 	h.store.fail = nil
 	h.at(h.now)
+	if err := h.engine.Ready(); err != nil {
+		t.Fatalf("Ready after recovery = %v", err)
+	}
 	if archived := h.store.archive[thisMonday.UnixMilli()]; len(archived) != 1 {
 		t.Fatalf("archive after recovery = %+v", archived)
 	}

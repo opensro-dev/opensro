@@ -123,6 +123,7 @@ var catalogueExempt = map[string]string{
 	"SRO_FELLOW_RIDING":                        "whether a summoned Fellow may be mounted, a ride admission at runtime; the catalogue publishes the Fellow pets and items either way",
 	"SRO_ALCHEMY_BOX":                          "the tabbed Alchemy box's window rule and degree-12 dismantle tier at runtime; the catalogue publishes the staged Advanced Destroyer Rondo either way",
 	"SRO_DAILY_QUEST_MANAGERS":                 "town NPCs that only talk, stood at boot; the catalogue publishes no NPC talk",
+	"SRO_DAILY_QUESTS":                         "daily quests the managers offer, opened at boot; the catalogue publishes no quest talk",
 	"SRO_FORT_CONSTANTINOPLE":                  "the Constantinople fortress's registration and structures at runtime; the catalogue publishes no fortress state",
 	"SRO_FORT_HOTAN":                           "the Hotan fortress's registration and structures at runtime; the catalogue publishes no fortress state",
 	"SRO_FORT_JANGAN":                          "the Jangan fortress's registration and structures at runtime; the catalogue publishes no fortress state",

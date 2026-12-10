@@ -115,23 +115,31 @@ test("tracker entries: title, party/guild prefix, objective lines, fold", () => 
 	assert.deepEqual( out[1].lines, [] );
 });
 
-test("placement: right edge from y 267; beside pushes left, above pushes down", () => {
-	const [x, y] = model.questTrackerPlacement(
-		{ screenWidth: 1280, screenHeight: 800, width: 324, height: 60, beside: [], above: [] }
-	);
+test("placement: right edge from y 267, under the minimap; a window it would overlap pushes it down, never left", () => {
+	const [x, y] = model.questTrackerPlacement( {
+		screenWidth: 1280,
+		screenHeight: 800,
+		width: 324,
+		height: 60,
+		windows: []
+	} );
 	assert.equal( x, 956 );
 	assert.equal( y, 267 );
-	const beside = model.questTrackerPlacement(
-		{ screenWidth: 1280, screenHeight: 800, width: 324, height: 60, beside: [ [ 950, 250, 330, 120 ] ], above: [] }
+	const wide = model.questTrackerPlacement(
+		{ screenWidth: 1280, screenHeight: 800, width: 324, height: 60, windows: [ [ 950, 250, 330, 120 ] ] }
 	);
-	assert.equal( beside[0], 950 - 324 );
-	const above = model.questTrackerPlacement(
-		{ screenWidth: 1280, screenHeight: 800, width: 324, height: 60, beside: [], above: [ [ 1000, 240, 200, 40 ] ] }
+	assert.deepEqual( wide, [ 956, 370 ], "a window at the right edge moves it below, on the same side" );
+	const narrow = model.questTrackerPlacement(
+		{ screenWidth: 1280, screenHeight: 800, width: 324, height: 60, windows: [ [ 1000, 240, 200, 40 ] ] }
 	);
-	assert.equal( above[1], 280 );
-	const clamped = model.questTrackerPlacement(
-		{ screenWidth: 250, screenHeight: 200, width: 324, height: 60, beside: [], above: [] }
-	);
+	assert.equal( narrow[1], 280 );
+	const clamped = model.questTrackerPlacement( {
+		screenWidth: 250,
+		screenHeight: 200,
+		width: 324,
+		height: 60,
+		windows: []
+	} );
 	assert.equal( clamped[0], 0 );
 });
 
@@ -290,4 +298,28 @@ test("window draw: the frame rings and the background tile name their authored a
 		"the slot rows still draw"
 	);
 	assert.ok( textures.every( texture => !/\.png.+/.test( texture ) ), "no quad names a path past its .png" );
+});
+
+test("auto-track: a newly taken quest is tracked while there is room; an untracked one stays untracked", () => {
+	let state = model.questAutoTracked( { tracked: [], seen: [] }, [ 1, 2 ] );
+	assert.deepEqual( state.tracked, [ 1, 2 ] );
+	state = { ...state, tracked: model.questToggleTracked( state.tracked, 1 ).tracked };
+	state = model.questAutoTracked( state, [ 1, 2 ] );
+	assert.deepEqual( state.tracked, [ 2 ], "the player's untrack holds" );
+	state = model.questAutoTracked( state, [ 1, 2, 3, 4, 5 ] );
+	assert.deepEqual( state.tracked, [ 2, 3, 4 ], "new quests fill the tracker up to three" );
+	state = model.questAutoTracked( state, [ 2, 3, 4, 5 ] );
+	state = model.questAutoTracked( state, [ 2, 4, 5 ] );
+	assert.deepEqual( state.tracked, [ 2, 4 ], "a finished quest leaves the tracker" );
+	state = model.questAutoTracked( state, [ 2, 4, 5, 1 ] );
+	assert.deepEqual( state.tracked, [ 2, 4, 1 ], "a quest taken again (tomorrow's daily) is tracked again" );
+});
+
+test("hunt target: a quest with hunted monsters points at the first while an objective is open (#6167)", () => {
+	const open = quest( 30001 );
+	// Content kind 2 is a met objective (questObjectivePresentation).
+	const met = quest( 30001, 0x31, 0, 2 );
+	assert.equal( model.questHuntTarget( open, [ "MOB_CH_MANGNYANG" ] ), "MOB_CH_MANGNYANG" );
+	assert.equal( model.questHuntTarget( open, undefined ), undefined, "a native quest keeps its NPC" );
+	assert.equal( model.questHuntTarget( met, [ "MOB_CH_MANGNYANG" ] ), undefined, "a met hunt sends to the NPC" );
 });

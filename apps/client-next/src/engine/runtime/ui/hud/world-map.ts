@@ -449,6 +449,23 @@ export function createWorldMapHud( options: MapHudOptions ) {
 		},
 		/*
 		================
+		locateHunt
+
+		The quest list's world button on a hunt (port-only, custom,
+		#6167): the world page with the monster's hunting ground
+		picked, as the guide's own pick shows it; step snaps the view
+		onto it once the guide catalogue is in.
+		================
+		*/
+		locateHunt( codename: string ) {
+			mapTools.clearView();
+			mapFollow = false;
+			mapPan = [ 0, 0 ];
+			mapPage = 0;
+			mapTools.huntMonster( codename );
+		},
+		/*
+		================
 		activate
 		================
 		*/
@@ -592,7 +609,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			const toolsChanged = mapTools.step( panel );
 			// Checking the foot's level filter moves the map onto the kept
 			// hunting grounds (v1.696 E724F0), once the catalogue is in.
-			const snap = panel === "Map" ? mapTools.takeLevelSnap( lastLevel ) : null;
+			const snap = panel === "Map" ? mapTools.takeLevelSnap( lastLevel ) ?? mapTools.takeHuntSnap() : null;
 			if ( snap ) {
 				mapFollow = false;
 				mapPan = [ 0, 0 ];

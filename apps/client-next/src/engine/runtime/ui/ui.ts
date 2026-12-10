@@ -786,8 +786,13 @@ import {
 	HUD_TOOLS_HEIGHT
 } from "@/engine/foundation/ui/cos-command";
 import { cosSaleVerdict } from "@/engine/foundation/ui/cos-sale";
-import { questObjectivePresentation } from "@/engine/foundation/ui/quest-presentation";
-import { questTrackerPlacement, questTrackerSize } from "@/engine/foundation/ui/quest-list";
+import {
+	QUEST_REWARD_HONOR_KEY,
+	questObjectivePresentation,
+	questRewardValueRows,
+	rewardNeedsPick
+} from "@/engine/foundation/ui/quest-presentation";
+import { questHuntTarget, questTrackerPlacement, questTrackerSize } from "@/engine/foundation/ui/quest-list";
 import { uniqueBannerQuads } from "@/engine/foundation/ui/unique-banner";
 import { nearestGroundItem } from "@/engine/foundation/gameplay/ground-item";
 import {
@@ -3334,6 +3339,8 @@ export function createUi( ports: UiPorts ) {
 		// Later-native (#3916): the basket window's Empty button; the
 		// v1.150 catalogue has no row for the later key.
 		if ( key === "UIIT_CTL_SILKMALL_DELETE_BASKET_ALL" ) return "Empty";
+		// Port-only, custom (#6167): the reward window's Activity Honor row.
+		if ( key === QUEST_REWARD_HONOR_KEY ) return "Activity Honor";
 		// The Contributor login prompt (port-only, contributor-titles.ts).
 		const contributorCopy = CONTRIBUTOR_PROMPT_COPY[key];
 		if ( contributorCopy ) return contributorCopy;
@@ -6808,10 +6815,18 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id.startsWith( "quest-list-locate:" ) ) {
 			const refId = Number( id.slice( 18 ) ),
 				quest = view.gameplay?.quests?.find( q => q.refId === refId ),
+				// A daily's open kill objective shows its monsters' hunting
+				// ground (port-only, custom, #6167); every other quest its NPC.
+				hunt = quest &&
+					questHuntTarget( quest, guideResources.data()?.questPresentation?.records[refId]?.hunts ),
 				target = quest?.targetIds[0] !== undefined ?
 					minimapResources.positions()?.get( quest.targetIds[0] ) :
 					undefined;
-			if ( quest && target ) {
+			if ( hunt ) {
+				questList?.locateQuest( refId );
+				mapHud.locateHunt( hunt );
+				setPanel( "Map" );
+			} else if ( quest && target ) {
 				questList?.locateQuest( refId );
 				mapHud.locate( target );
 				setPanel( "Map" );
@@ -7067,7 +7082,9 @@ export function createUi( ports: UiPorts ) {
 			}
 		} else if ( id === "quest-reward" ) {
 			const reward = guideResources.data()?.questPresentation.records[selectedQuest]?.reward;
-			if ( reward ) {
+			// A daily's values-only block (#6167) claims at once, as a
+			// quest with no block does.
+			if ( reward && rewardNeedsPick( reward ) ) {
 				// The window's own prompts: none picked, then not all picked,
 				// then the take-reward confirm.
 				if ( rewardPicks.length === 0 ) {
@@ -18933,8 +18950,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					if ( q ) {
 						const r = authoredRect( page.GDR_QUESTREWARD_CONTENTS!, px, py );
 						if ( meta?.reward ) {
-							// A selection quest (#3920): the body keeps the top
-							// of the contents plate, then the six value rows,
+							// A reward block (#3920; a daily's values-only one, #6167):
+							// the body keeps the top of the plate, then the value rows,
 							// then the pickable choices (icon, name, count);
 							// the scroll track walks the choice list. The
 							// layout is the later client's CIFQuestReward
@@ -18949,21 +18966,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							);
 							quads.push( ...body.quads );
 							paths.push( ...body.paths );
-							const values: readonly (readonly [string, number])[] = [
-								[ "UIIT_STT_QUESTREWARD_GOLD", reward.gold ],
-								[ "UIIT_STT_QUESTREWARD_EXP", reward.exp ],
-								[ "UIIT_STT_QUESTREWARD_SP", reward.skillPoints ],
-								[ "UIIT_STT_QUESTREWARD_SPEXP", reward.skillExp ],
-								[ "UIIT_STT_QUESTREWARD_AP", reward.ap ],
-								[ "UIIT_STT_QUESTREWARD_JOBEXP", reward.jobExp ]
-							];
+							const values = questRewardValueRows( reward, game?.activityHonor === true );
 							values.forEach( ( [key, amount], i ) => {
 								const column = i % 2 ? 150 : 0,
 									row = Math.floor( i / 2 ),
-									y = r[1] + REWARD_BODY_HEIGHT + 8 + row * 15;
+									y = r[1] + REWARD_BODY_HEIGHT + 8 + row * 15,
+									// A row alone on its line (the honor row) has
+									// the room of both label cells.
+									alone = i % 2 === 0 && i === values.length - 1;
 								quads.push( ...text.quads(
 									hudCopy( key ),
-									[ r[0] + column, y, 64, 13 ],
+									[ r[0] + column, y, alone ? 100 : 64, 13 ],
 									full,
 									QUEST_DETAIL_TEXT,
 									{ hAlign: 0, vAlign: 0 }
@@ -18976,7 +18989,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									{ hAlign: 2, vAlign: 0 }
 								) );
 							} );
-							const listTop = r[1] + REWARD_BODY_HEIGHT + 58,
+							const listTop = r[1] + REWARD_BODY_HEIGHT + 13 + Math.ceil( values.length / 2 ) * 15,
 								listHeight = r[1] + r[3] - listTop;
 							questDetailMax = Math.max(
 								0,
@@ -19158,19 +19171,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				if ( questList?.trackedCount() ) {
 					// The HUD mini tracker (issue #4245): tracked
-					// quests at the right edge from y=267, stepping
-					// around the windows already occupying the screen.
+					// quests at the right edge from y=267, under the minimap,
+					// stepping below the windows already occupying it.
 					const entries = questList.trackerEntries( hudCopy ), [, height] = questTrackerSize( entries, 30 );
-					const obstacles = [ ...admittedWindows.values() ].flatMap( win => win.blocks );
-					const beside = obstacles.filter( r => r[0] + r[2] >= w - 324 ),
-						above = obstacles.filter( r => !(r[0] + r[2] >= w - 324) );
+					const windows = [ ...admittedWindows.values() ].flatMap( win => win.blocks );
 					const [tx, ty] = questTrackerPlacement( {
 						screenWidth: w,
 						screenHeight: h,
 						width: 324,
 						height,
-						beside,
-						above
+						windows
 					} );
 					questList.drawTracker( drawFrame, tx, ty, hudCopy );
 				}

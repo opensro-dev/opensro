@@ -121,6 +121,7 @@ export default {
 		"scripts/test/assets/optionalDataAsset.test.mjs",
 		"scripts/test/assets/nameFilterAsset.test.mjs",
 		"scripts/test/assets/backgroundInstallAsset.test.mjs",
+		"scripts/test/assets/questDailyRewards.test.mjs",
 		"scripts/test/assets/assetPackLayout.test.mjs",
 		"scripts/test/assets/assetPackOrder.test.mjs",
 		"scripts/test/assets/bsrAuthoredBox.test.mjs",

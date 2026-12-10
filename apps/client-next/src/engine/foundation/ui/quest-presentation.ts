@@ -46,9 +46,11 @@ export interface QuestRewardChoice {
 	readonly icon?: string;
 }
 
-// A selection quest's reward block (buildQuestDataAsset VERSION 6): the
-// values the window lists and the pickable choices. Absent for quests
-// that claim without a pick.
+// A quest's reward block (buildQuestDataAsset VERSION 6): the values the
+// window lists and the pickable choices. A selection quest picks
+// selectionCount of its choices; a daily quest's values-only block
+// (port-only, custom, #6167) has selectionCount 0, no choices, and may
+// list Activity Honor. Absent for every other quest.
 export interface QuestReward {
 	readonly selectionCount: number;
 	readonly gold: number;
@@ -57,7 +59,51 @@ export interface QuestReward {
 	readonly skillExp: number;
 	readonly ap: number;
 	readonly jobExp: number;
+	readonly honor?: number;
 	readonly choices: readonly QuestRewardChoice[];
+}
+
+// The honor row's label key (port-only, custom, #6167): the v1.150
+// system-text catalogue has no reward-window honor row, so the HUD copy
+// carries the text (ui.ts hudCopy).
+export const QUEST_REWARD_HONOR_KEY = "UIIT_PORT_QUESTREWARD_HONOR";
+
+/*
+================
+questRewardValueRows
+
+The value rows the reward window lists, two per line: the six native
+rows, then Activity Honor when the block pays some and the shard runs
+Activity Honor (without it the server pays no honor, #6167). A
+values-only block (a daily, port-only, custom) lists only the rows it
+pays; a native pick keeps all six as the window authors them.
+================
+*/
+export function questRewardValueRows(
+	reward: QuestReward,
+	activityHonor: boolean
+): readonly (readonly [string, number])[] {
+	const rows: (readonly [string, number])[] = [
+		[ "UIIT_STT_QUESTREWARD_GOLD", reward.gold ],
+		[ "UIIT_STT_QUESTREWARD_EXP", reward.exp ],
+		[ "UIIT_STT_QUESTREWARD_SP", reward.skillPoints ],
+		[ "UIIT_STT_QUESTREWARD_SPEXP", reward.skillExp ],
+		[ "UIIT_STT_QUESTREWARD_AP", reward.ap ],
+		[ "UIIT_STT_QUESTREWARD_JOBEXP", reward.jobExp ]
+	];
+	if ( activityHonor && (reward.honor ?? 0) > 0 ) rows.push( [ QUEST_REWARD_HONOR_KEY, reward.honor! ] );
+	return rewardNeedsPick( reward ) ? rows : rows.filter( ( [, value] ) => value !== 0 );
+}
+
+/*
+================
+rewardNeedsPick
+
+A values-only block claims at once; a selection block opens the pick.
+================
+*/
+export function rewardNeedsPick( reward: QuestReward ): boolean {
+	return reward.selectionCount > 0;
 }
 
 // CQuestData projection consumed by 5C3F90 and 5C1FA0. The quest text
@@ -80,6 +126,9 @@ export interface QuestPresentation {
 				readonly condition: string;
 				readonly country: number;
 				readonly reward?: QuestReward;
+				// Port-only, custom (#6167): a daily quest's kill objective
+				// monsters, for the quest list's world button.
+				readonly hunts?: readonly string[];
 			}
 		>
 	>;
@@ -112,6 +161,15 @@ export function decodeQuestPresentation( value: unknown ): QuestPresentation {
 			Object.values( rewards ).some( row => !validQuestReward( row ) ))
 	) throw Error( "Invalid quest reward catalog" );
 	const rewardById = (rewards ?? {}) as Record<string, QuestReward>;
+	const hunts = (v as { hunts?: unknown; }).hunts;
+	if (
+		hunts !== undefined &&
+		(typeof hunts !== "object" || hunts === null || Array.isArray( hunts ) ||
+			Object.values( hunts ).some( row =>
+				!Array.isArray( row ) || row.length === 0 || row.some( code => typeof code !== "string" || code === "" )
+			))
+	) throw Error( "Invalid quest hunt catalog" );
+	const huntsById = (hunts ?? {}) as Record<string, readonly string[]>;
 	const records: Record<number, QuestPresentation["records"][number]> = {};
 	for ( const [i, line] of v.rows.entries() ) {
 		if ( typeof line !== "string" ) throw Error( "Invalid quest presentation row" );
@@ -123,7 +181,7 @@ export function decodeQuestPresentation( value: unknown ): QuestPresentation {
 		// The v1.150 quest table stops at level 90; the cap-110 quest rows (the Blue Berserk chains,
 		// levels 95 to 110) are the only ones above it and need their titles and texts as well.
 		if ( records[id] ) continue;
-		const reward = rewardById[String( id )];
+		const reward = rewardById[String( id )], hunt = huntsById[String( id )];
 		records[id] = {
 			level,
 			title: v.textEntries[c[2]!.trim()] ?? "",
@@ -134,7 +192,8 @@ export function decodeQuestPresentation( value: unknown ): QuestPresentation {
 			notify: v.textEntries[c[5]!.trim()] ?? "",
 			condition: v.textEntries[c[6]!.trim()] ?? "",
 			country: v.countryBytes?.[i] ?? 0,
-			...(reward ? { reward } : {})
+			...(reward ? { reward } : {}),
+			...(hunt ? { hunts: [ ...hunt ] } : {})
 		};
 	}
 	return { records, text: { ...v.textEntries } };
@@ -145,18 +204,23 @@ export function decodeQuestPresentation( value: unknown ): QuestPresentation {
 validQuestReward
 
 One VERSION 6 reward block: a pick of 1..choices.length from at least
-two listed items, the six listed values whole and non-negative, and
-each choice a named item with the RefObjID the pick carries.
+two listed items, or a values-only block (pick 0, no choices); the six
+listed values and the optional honor whole and non-negative; each
+choice a named item with the RefObjID the pick carries.
 ================
 */
 function validQuestReward( value: unknown ): boolean {
 	const r = value as QuestReward;
 	const whole = ( n: unknown ) => typeof n === "number" && Number.isSafeInteger( n ) && n >= 0;
 	if (
-		!r || typeof r !== "object" || !Number.isSafeInteger( r.selectionCount ) || r.selectionCount < 1 ||
-		!Array.isArray( r.choices ) || r.choices.length < 2 || r.selectionCount > r.choices.length ||
-		![ r.gold, r.exp, r.skillPoints, r.skillExp, r.ap, r.jobExp ].every( whole )
+		!r || typeof r !== "object" || !Number.isSafeInteger( r.selectionCount ) || r.selectionCount < 0 ||
+		!Array.isArray( r.choices ) || r.selectionCount > r.choices.length ||
+		![ r.gold, r.exp, r.skillPoints, r.skillExp, r.ap, r.jobExp ].every( whole ) ||
+		(r.honor !== undefined && !whole( r.honor ))
 	) return false;
+	// A values-only block lists no choice; a selection block lists two or more.
+	if ( r.selectionCount === 0 ) return r.choices.length === 0;
+	if ( r.choices.length < 2 ) return false;
 	return r.choices.every( choice =>
 		typeof choice?.item === "string" && choice.item !== "" && whole( choice.refId ) && choice.refId > 0 &&
 		Number.isSafeInteger( choice.count ) && choice.count > 0 && typeof choice.name === "string" &&
