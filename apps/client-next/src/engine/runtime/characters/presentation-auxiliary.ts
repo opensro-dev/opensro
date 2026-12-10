@@ -57,6 +57,9 @@ import { createStagePresentation, type StageBindings, type StageFrame } from "./
 // table CCDB10: none = 0, RT_FIXED = 1, RT_DUMMY = 2).
 const RIDER_ON_SADDLE = 0;
 const RIDE_COPIES_RIDER = 2;
+// Only CICMonster_DeserializeSpawnPacket (861B00) links a characterInfo
+// ride; CICCos is its sibling under CICNonuser and never creates one.
+const LINKED_RIDE_KIND = "monster";
 const CHINESE_BOOTH = "res/item/china/item/cj_store.bsr";
 const EUROPEAN_BOOTH = "res/item/europe/item/euro_streetstall01.bsr";
 
@@ -252,7 +255,6 @@ interface AuxiliaryBindings {
 	readonly riderModes: ReadonlyMap<string, number>;
 	readonly committedAuxiliary: Map<number, readonly Auxiliary[]>;
 }
-
 
 /*
 ================
@@ -591,7 +593,14 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 			// mode 0 seats the rider on the ride's animated "saddle", mode 2 copies the
 			// rider's world matrix onto the ride, mode 1 (RT_FIXED) links neither. The
 			// ride carries no scale of its own (861B00 never calls SetModelScale on it).
-			const rideOwners = new Set<number>();
+			// A pet's ride row is its saddle model (the Fellow pass, #4796): the
+			// whole body plus the saddle and the same clips, shown in place of
+			// the body only while the pet carries a rider.
+			const rideOwners = new Set<number>(), carrying = new Set<number>();
+			for ( let i = 0; i < entities.length; i++ ) {
+				const mount = entities[i]!.mountedOn;
+				if ( mount !== undefined ) carrying.add( mount );
+			}
 			for ( let entityIndex3 = 0, entityList3 = entities; entityIndex3 < entityList3.length; entityIndex3++ ) {
 				const entity = entityList3[entityIndex3]!;
 				if ( keptUnseen( frame, entity.gid, linkedRides.get( entity.gid ) ) ) {
@@ -600,7 +609,14 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 				}
 				const resource = resourceFor( entity ), owner = next.get( entity.gid );
 				const ride = resource ? ridesByRider.get( resource.codename ) : undefined;
-				if ( !owner || !ride || !resources.ready( ride.glb ) || next.size >= CHARACTER_ACTORS ) continue;
+				if ( !owner || !ride || !resources.ready( ride.glb ) ) continue;
+				if ( entity.kind !== LINKED_RIDE_KIND ) {
+					if ( carrying.has( entity.gid ) ) {
+						next.set( entity.gid, republish( owner, { model: ride.glb }, clocks ) );
+					}
+					continue;
+				}
+				if ( next.size >= CHARACTER_ACTORS ) continue;
 				rideOwners.add( entity.gid );
 				let gid = linkedRides.get( entity.gid );
 				if ( gid === undefined ) {
