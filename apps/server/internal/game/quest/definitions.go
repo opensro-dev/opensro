@@ -690,6 +690,9 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 		if spec.RewardExp < 0 || spec.RewardGold < 0 || spec.RewardSkillExp < 0 || spec.RewardSkillPoints < 0 || spec.RewardHonor < 0 {
 			return nil, fmt.Errorf("quest %s negative reward", spec.Codename)
 		}
+		if err := validateHonorReward(spec); err != nil {
+			return nil, err
+		}
 		if spec.RewardHwanLevel > domain.HwanLevelMax {
 			return nil, fmt.Errorf("quest %s Blue Berserk level %d exceeds the level table", spec.Codename, spec.RewardHwanLevel)
 		}

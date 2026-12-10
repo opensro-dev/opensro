@@ -67,6 +67,9 @@ type Runtime struct {
 	// definition's direct skill-point reward inside the same
 	// transaction (the Forgotten World RS quests).
 	ApplySkillPoints func(character *enterworld.Character, skillPoints int64) ([]wire.Frame, bool)
+	// HonorAwards pays a quest's Activity Honor (honor_reward.go); nil is
+	// Activity Honor off. Port-only, custom (#6167).
+	HonorAwards HonorAwarder
 	// instanceHandlers is the instanced-world handler registry
 	// (instance_handlers.go), keyed by instance definition.
 	instanceHandlers instanceHandlerTable
@@ -1093,6 +1096,11 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 	}
 	if (len(def.RewardItems) != 0 || len(def.RewardChoices) != 0 || collectsItems(def) || len(def.ClearOnEnd) != 0 || captureSupplyCompletionMovesItems(def)) && rt.PlanInventory == nil {
 		return OpResult{}, fmt.Errorf("quest reward: %s requires an item reward owner", def.Codename)
+	}
+	// Port-only (#6167): the honor goes first; its reference makes a retry
+	// after a refused commit pay it once (honor_reward.go).
+	if err := rt.payQuestHonor(character, def, force); err != nil {
+		return OpResult{}, err
 	}
 	var refusal error
 	var goldFrame *wire.Frame
