@@ -37,7 +37,7 @@ func dressForJob(rt *Runtime, c *enterworld.Character, id uint32, codename strin
 		ReqQuadTypes: [4]int64{-1, -1, -1, -1}, Combat: &enterworld.ItemCombatRef{}}
 	items[suit.Codename] = suit
 	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{Slot: int64(jobSuitSlot),
-		RefObjID: suit.RefObjID, Codename: suit.Codename, TypeFlags: suit.TypeFlags(), StackCount: 1})
+		RefObjID: suit.RefObjID, Codename: suit.Codename, TypeFlags: suit.TypeFlags(), StackCount: 1, VarianceBits: "0"})
 }
 
 /*

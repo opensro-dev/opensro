@@ -57,3 +57,22 @@ func TestWriteAuthorityAndAssertionDomains(t *testing.T) {
 		t.Fatalf("unchanged value requires no authority: %+v %v", s, e)
 	}
 }
+
+// A job suit (and a free-battle cape) ships with durability 0 and is
+// never broken in the world (equip-item load 0x495C00, job-item test
+// 0x483240); an ordinary garment at durability 0 still is, and a write
+// that drives a job item to 0 keeps the durability-write rule (Broken).
+func TestJobEquipIsNeverBrokenWhenWorn(t *testing.T) {
+	const jobSuit, cape, garment = 0x13AC, 0x2BAC, 0x132C // TID 3.1.7.2, 3.1.7.5, 3.1.6.2
+	for _, tid := range []uint16{jobSuit, cape} {
+		if Worn(tid, true) {
+			t.Fatalf("job item %#x at durability 0 reads as broken", tid)
+		}
+		if !Broken(tid, true) {
+			t.Fatalf("the durability-write rule for %#x changed", tid)
+		}
+	}
+	if !Worn(garment, true) || Worn(garment, false) {
+		t.Fatal("an ordinary garment breaks at durability 0 only")
+	}
+}

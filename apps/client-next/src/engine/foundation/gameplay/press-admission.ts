@@ -369,18 +369,25 @@ export function percentOf( vital: number, percent: number ): number {
 	return Math.trunc( value );
 }
 
+// TID3 7, job suits and free-battle capes (the job-item test, 0x483240).
+const JOB_EQUIP_FAMILY = 7;
+
 /*
 ================
 equipmentBroken
 
-495980, the derived +0x190 mark: durability 0 breaks an equipment item
-unless its family (TID3) is 5, 12, 13 or 14.
+495980, the derived +0x190 mark of a worn item: durability 0 breaks an
+equipment item unless its family (TID3) is 5, 12, 13 or 14. A job item
+is never broken: the server's equip-item load (495C00) clears the mark for it
+before any durability test, and the suits ship with no durability.
+Mirrors the server's durability.Worn.
 ================
 */
 export function equipmentBroken( typeFlags: number, durability: number ): boolean {
 	const family = (typeFlags >> 7) & 15;
 	const equipment = (typeFlags & 2) === 0 && (typeFlags & 0x1c) === 0xc && (typeFlags & 0x60) === 0x20;
-	return durability === 0 && !(equipment && (family === 5 || family === 12 || family === 13 || family === 14));
+	return durability === 0 &&
+		!(equipment && (family === JOB_EQUIP_FAMILY || family === 5 || family === 12 || family === 13 || family === 14));
 }
 
 /*
