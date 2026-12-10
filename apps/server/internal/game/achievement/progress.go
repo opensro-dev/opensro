@@ -43,7 +43,9 @@ Event
 One thing a character did that a condition may count: its kind, the
 monster's object id for a kill, the item's TypeID1-4 for a use, and
 the amount (gold for the gold kinds, 1 otherwise). A level change is
-an event of KindCharLevel with no amount.
+an event of KindCharLevel with no amount. Refund takes the amount back
+off an open condition instead of adding it (a buy-back undoing the
+sale it bought back).
 ================
 */
 type Event struct {
@@ -51,6 +53,7 @@ type Event struct {
 	MonsterID uint32
 	TypeIDs   [itemTypeFields]uint8
 	Amount    uint64
+	Refund    bool
 }
 
 /*
@@ -127,6 +130,9 @@ func advanceCondition(c *domain.Character, condition Condition, event Event, now
 		return false
 	}
 	before := c.AchievementProgressFor(condition.ID)
+	if event.Refund {
+		return c.RefundAchievementBy(condition.ID, amount) != before
+	}
 	return c.AdvanceAchievementBy(condition.ID, amount, condition.Required) != before
 }
 

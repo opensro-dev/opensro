@@ -25,11 +25,12 @@ price the row is empty.
 */
 func TestHonorSourcesRowNamesThePricesAndCaps(t *testing.T) {
 	config := honor.Config{Enabled: true,
-		Rewards: map[string]int64{"styria-win": 6, "styria-loss": 3, "ctf": 5},
-		Caps:    map[string]int64{"styria": 18, "total": 40}}
+		Rewards: map[string]int64{"styria-win": 6, "styria-loss": 3, "ctf": 5,
+			"achievement-1": 5, "achievement-2": 10, "achievement-3": 15, "achievement-4": 25},
+		Caps: map[string]int64{"styria": 18, "total": 40}}
 	now := honorSourcesNow(config)
 	for _, want := range []string{"Styria Clash pays 6 for a win, 3 for a loss", "Capture the Flag pays 5 a match",
-		"Styria Clash 18, 40 in all"} {
+		"an achievement, once, by its tier pays 5, 10, 15, 25 (the last rung", "Styria Clash 18, 40 in all"} {
 		if !strings.Contains(now, want) {
 			t.Fatalf("row %q lacks %q", now, want)
 		}

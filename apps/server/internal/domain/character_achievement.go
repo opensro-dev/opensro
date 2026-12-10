@@ -105,6 +105,28 @@ func (c *Character) AdvanceAchievementBy(conditionID, amount, required uint32) u
 
 /*
 ================
+RefundAchievementBy
+
+Take amount back off one condition, never below zero, and return the
+recorded count. A character with no record of the condition records
+nothing.
+================
+*/
+func (c *Character) RefundAchievementBy(conditionID, amount uint32) uint32 {
+	if c.Achievements == nil {
+		return 0
+	}
+	for i, row := range c.Achievements.Progress {
+		if row.ConditionID == conditionID {
+			c.Achievements.Progress[i].Count = row.Count - min(row.Count, amount)
+			return c.Achievements.Progress[i].Count
+		}
+	}
+	return 0
+}
+
+/*
+================
 cappedProgress
 
 count plus amount, held at required and safe from wrapping.

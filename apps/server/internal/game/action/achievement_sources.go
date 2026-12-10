@@ -28,9 +28,8 @@ does not have, and those achievements read unavailable.
   - A won Battle Arena, Styria Clash or Fortress War (kinds 17, 19,
     20): the match's own verdict. An arena or Styria win counts for
     every participant the verdict pays as a winner; a Fortress War
-    counts for the holder's side standing in the fortress world when
-    the war ends (the native war-end reward's recipients), a defended
-    fortress included.
+    counts for the war's qualified entrants on the holder's side (the
+    war-end honor's own test), a defended fortress included.
 
 ===========================================================================
 */
@@ -44,7 +43,6 @@ import (
 	"opensro.online/server/internal/game/achievement"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/game/world/instance"
 )
 
 // The 0xB5BD success answer's shape: [1 ok][u8 slot][u16 left][u16 type].
@@ -55,11 +53,17 @@ const (
 
 // achievementGoldExcluded are the ledger reasons neither gold kind
 // counts: the staff's grants and corrections, and starting gold.
+// achievementGoldBuyback undoes an NPC sale rather than spending: it
+// counts as no gold spent and takes its price back off gold acquired,
+// so selling and buying back fills neither counter (the restore price
+// is the sale's own while no tax is set).
 var achievementGoldExcluded = map[string]bool{
 	"gm_grant":        true,
 	"operator_adjust": true,
 	"starting_gold":   true,
 }
+
+const achievementGoldBuyback = "buyback"
 
 /*
 ================
@@ -72,6 +76,11 @@ spent. Runs under the store's lock, so it only queues.
 */
 func (rt *Runtime) NoteGoldChange(division string, characterID int64, reason string, gold int64) {
 	if gold == 0 || achievementGoldExcluded[reason] {
+		return
+	}
+	if reason == achievementGoldBuyback {
+		refund := achievement.Event{Kind: achievement.KindGoldGain, Amount: uint64(-gold), Refund: true}
+		rt.queueAchievementEvent(division, characterID, refund)
 		return
 	}
 	gain := gold > 0
@@ -139,16 +148,22 @@ func (rt *Runtime) noteMatchWinAchievement(division string, c *enterworld.Charac
 ================
 noteFortressWarAchievements
 
-The war end's win: every resident of the fortress world on the
-holder's side (fortressRewardRecipient). No holder, no winner.
+The war end's win: every entrant of the war's tally who qualifies as
+the honor does (level 80, ten minutes inside, a kill, assist or
+structure hit) and stands on the holder's side, a defended fortress
+included. Standing in the fortress world at the end is not enough: a
+parked alt wins nothing. Without a tally (SRO_FORTRESS_WAR_REWARD
+off) no war counts.
 ================
 */
-func (rt *Runtime) noteFortressWarAchievements(division string, holder int64, world instance.ID) {
-	if holder == 0 {
+func (rt *Runtime) noteFortressWarAchievements(division string, holder int64, war *fortressHonorWar) {
+	if war == nil || holder == 0 {
 		return
 	}
-	alliance, allied := rt.Unions.Of(division, holder)
-	for _, c := range rt.worldResidents(division, world) {
-		rt.noteMatchWinAchievement(division, c, achievement.KindWinFortress, fortressRewardRecipient(c, holder, alliance, allied))
+	for characterID, entrant := range war.entrants {
+		if !entrant.qualifies() || !rt.onFortressHolderSide(division, holder, entrant.guild) {
+			continue
+		}
+		rt.queueAchievementEvent(division, characterID, achievement.Event{Kind: achievement.KindWinFortress, Amount: 1})
 	}
 }

@@ -19,6 +19,7 @@ v1.696 English text as the fallback when the table lacks the key.
 */
 import {
 	ACHIEVEMENT_COMPLETED,
+	ACHIEVEMENT_IMPOSSIBLE,
 	type AchievementCondition,
 	type AchievementRow
 } from "@/engine/contracts/achievement-window";
@@ -148,13 +149,17 @@ export function achievementRate( row: AchievementRow ): number {
 completionRate
 
 The share of the listed achievements completed, 0-100 (the page's
-Achievement Complete bar).
+Achievement Complete bar). The later client counts every row of the
+category, completed over all (v1.696 client 0xe2a960). Port-only: an
+unavailable one is left out, since no player here can complete it and
+counting it would hold the bar short of 100.
 ================
 */
 export function completionRate( rows: readonly AchievementRow[] ): number {
-	if ( rows.length === 0 ) return 0;
-	const done = rows.filter( row => row.state === ACHIEVEMENT_COMPLETED ).length;
-	return Math.floor( done / rows.length * PERCENT );
+	const possible = rows.filter( row => row.state !== ACHIEVEMENT_IMPOSSIBLE );
+	if ( possible.length === 0 ) return 0;
+	const done = possible.filter( row => row.state === ACHIEVEMENT_COMPLETED ).length;
+	return Math.floor( done / possible.length * PERCENT );
 }
 
 /*

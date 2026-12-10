@@ -126,8 +126,9 @@ test("the page lists every achievement with its status; the Title tab is the liv
 	assert.ok( shown.includes( "Finished" ) );
 	assert.ok( shown.includes( "Unavailable" ) );
 	assert.ok( shown.includes( "25 %" ) );
-	// One of four completed: the header bar reads 25%.
-	assert.ok( shown.includes( "25%" ) );
+	// One of the three that can be done is completed (the unavailable
+	// one is left out): the header bar reads 33%.
+	assert.ok( shown.includes( "33%" ) );
 	assert.ok( buttons( view ).includes( "title-window-tab:0" ) );
 	assert.ok( !buttons( view ).includes( "title-window-tab:1" ) );
 	// A locked row draws its lock mark and the greyed mini icon.
@@ -175,7 +176,15 @@ test("rates: a completed row is whole, a share is held at whole per condition", 
 	] );
 	assert.equal( achievementRate( over ), 50 );
 	assert.equal( completionRate( [] ), 0 );
-	assert.equal( completionRate( ROWS ), 25 );
+	assert.equal( completionRate( ROWS ), 33 );
+	assert.equal( completionRate( [ ROWS[3] ] ), 0 );
+});
+
+test("an unavailable achievement's box says why", () => {
+	const shown = texts( drawPage( { selectedId: 4 } ) );
+	assert.ok( shown.includes( "Unavailable here: it counts" ) );
+	assert.ok( shown.includes( "the later client's trade jobs." ) );
+	assert.ok( !texts( drawPage( { selectedId: 2 } ) ).includes( "Unavailable here: it counts" ) );
 });
 
 test("an ended window reads Expired", () => {
