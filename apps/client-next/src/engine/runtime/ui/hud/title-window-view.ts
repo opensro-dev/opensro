@@ -45,7 +45,7 @@ import { imageFace, nativeImage } from "@/engine/foundation/assets/native-image-
 import { frameParts } from "@/engine/foundation/ui/frame-ring";
 import { titleGrantedText, titleLabel } from "@/engine/foundation/gameplay/title-format";
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
-import { ACHIEVEMENT_CATEGORY_ALL, type AchievementPageInput, achievementPageView } from "./achievement-page-view";
+import { ACHIEVEMENT_CATEGORY_FIRST, type AchievementPageInput, achievementPageView } from "./achievement-page-view";
 import { createLayoutPainter, GOLD, GREY, HELD_FACE, type LayoutOp, type LayoutPainter, WHITE } from "./layout-painter";
 
 // The authored root's size (750: 467x366); a build without the layout
@@ -409,7 +409,7 @@ export function titleWindowWarmArt( layout: ResLayout ): string[] {
 		const view = titleWindowView( {
 			origin: [ 0, 0 ],
 			page,
-			achievement: { feed: null, selectedId: 0, category: ACHIEVEMENT_CATEGORY_ALL, firstRow: 0, nowMs: 0 },
+			achievement: { feed: null, selectedId: 0, category: ACHIEVEMENT_CATEGORY_FIRST, firstRow: 0 },
 			feed: null,
 			selectedId: 0,
 			category: TITLE_CATEGORY_ALL,

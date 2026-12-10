@@ -19753,8 +19753,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						page: titleState.page,
 						achievement: {
 							...titleState.achievement,
-							feed: next.gameplay?.achievementWindow ?? null,
-							nowMs: Date.now()
+							feed: next.gameplay?.achievementWindow ?? null
 						},
 						feed: next.gameplay?.titleWindow ?? null,
 						selectedId: titleState.selectedId,

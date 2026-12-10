@@ -123,7 +123,9 @@ export function titleLayout() {
 ================
 achievementControls
 
-Page 400 and its category column 130 (title_main's Achievement tab).
+Page 400 (title_main's Achievement tab) and category column 130, as
+the layout authors it. The later client shows 130 on the Title page and
+140 on this one (0xe26fe0); both stand in the same place.
 ================
 */
 function achievementControls() {

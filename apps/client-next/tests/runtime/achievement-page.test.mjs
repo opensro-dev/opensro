@@ -4,11 +4,12 @@
 achievement-page.test.mjs - the Title window's Achievement page
 
 The later client's achievements (#6176): the Achievement tab shows page
-400 of title_main, lists the chosen category's achievements with their
-status, fills the description box with the later client's own strings
-and each condition's progress, and asks the shard for its snapshot
-(0x7FE0) when it shows. The Features menu's Achievements entry opens
-the Title window on that page.
+400 of title_main as the v1.696 client draws it. It lists the chosen
+category's achievements (the summary lists the completed ones) with
+their status, and fills the description box with the later client's
+own strings and each condition's mark. It asks the shard for its
+snapshot (0x7FE0) when it shows. The Features menu's Achievements
+entry opens the Title window on that page.
 
 ===========================================================================
 */
@@ -19,8 +20,10 @@ const { createTitleWindowHud } = await import( "../../src/engine/runtime/ui/hud/
 const { titleWindowView, titleWindowWarmArt, ACHIEVEMENT_PAGE, TITLE_PAGE } = await import(
 	"../../src/engine/runtime/ui/hud/title-window-view.ts"
 );
-const { ACHIEVEMENT_CATEGORY_ALL } = await import( "../../src/engine/runtime/ui/hud/achievement-page-view.ts" );
-const { achievementRate, completionRate, conditionLine, groupedNumber, periodText } = await import(
+const { ACHIEVEMENT_CATEGORY_FIRST, ACHIEVEMENT_CATEGORY_SUMMARY } = await import(
+	"../../src/engine/runtime/ui/hud/achievement-page-view.ts"
+);
+const { completionRate, conditionLine, rateText } = await import(
 	"../../src/engine/foundation/gameplay/achievement-format.ts"
 );
 const { ACHIEVEMENTS_OPEN_ID, featureMenuEntries } = await import(
@@ -28,8 +31,6 @@ const { ACHIEVEMENTS_OPEN_ID, featureMenuEntries } = await import(
 );
 const { titleLayout } = await import( "../helpers/title-main-layout.mjs" );
 
-// 2026-12-10 12:00 UTC, inside the fixture windows.
-const NOW_MS = Date.UTC( 2026, 11, 10, 12 );
 const START_UNIX = Date.UTC( 2026, 0, 1 ) / 1000;
 const END_UNIX = Date.UTC( 2030, 0, 1 ) / 1000;
 
@@ -83,9 +84,8 @@ function drawPage( fields ) {
 		achievement: {
 			feed: { rows: ROWS, revision: 1 },
 			selectedId: 0,
-			category: ACHIEVEMENT_CATEGORY_ALL,
+			category: ACHIEVEMENT_CATEGORY_FIRST,
 			firstRow: 0,
-			nowMs: NOW_MS,
 			...fields
 		},
 		feed: null,
@@ -116,80 +116,96 @@ function buttons( view ) {
 	return view.ops.filter( op => op.kind === "button" ).map( op => op.id );
 }
 
-test("the page lists every achievement with its status; the Title tab is the live one", () => {
+/*
+================
+imagePaths
+================
+*/
+function imagePaths( view ) {
+	return view.ops.filter( op => op.kind === "image" ).map( op => op.path );
+}
+
+test("the page opens on category 0: its own rows, the lock mark, no status before completion", () => {
 	const view = drawPage( {} );
-	assert.deepEqual( view.ids, [ 1, 2, 3, 4 ] );
+	assert.deepEqual( view.ids, [ 2, 3 ] );
 	const shown = texts( view );
-	for ( const name of [ "Jupiter Slayer", "Big Spender", "Seasoned", "Consigner" ] ) {
-		assert.ok( shown.includes( name ) );
-	}
-	assert.ok( shown.includes( "Finished" ) );
-	assert.ok( shown.includes( "Unavailable" ) );
-	assert.ok( shown.includes( "25 %" ) );
-	// One of the three that can be done is completed (the unavailable
-	// one is left out): the header bar reads 33%.
-	assert.ok( shown.includes( "33%" ) );
+	assert.ok( shown.includes( "Big Spender" ) && shown.includes( "Seasoned" ) );
+	assert.ok( !shown.includes( "Available" ) && !shown.includes( "Unavailable" ) );
+	// Neither of category 0's two is completed: the bar reads 0 %.
+	assert.ok( shown.includes( "0 %" ) );
 	assert.ok( buttons( view ).includes( "title-window-tab:0" ) );
 	assert.ok( !buttons( view ).includes( "title-window-tab:1" ) );
-	// A locked row draws its lock mark and the greyed mini icon.
-	const paths = view.ops.filter( op => op.kind === "image" ).map( op => op.path );
+	// The row never begun shows the lock mark; the open one the grey icon.
+	const paths = imagePaths( view );
 	assert.ok( paths.some( path => path.includes( "quickparty_move_unlock" ) ) );
-	assert.ok( paths.some( path => path.includes( "title_icon_mini_all_gray" ) ) );
-});
-
-test("a category button lists only its own achievements", () => {
-	const view = drawPage( { category: 0 } );
-	assert.deepEqual( view.ids, [ 2, 3 ] );
+	assert.equal( paths.filter( path => path.includes( "title_icon_mini_all_gray" ) ).length, 1 );
 	assert.ok( view.ops.some( op => op.kind === "button" && op.id === "title-window-feat-category:0" && op.selected ) );
 });
 
-test("the picked achievement's box names its period, requirements and reward", () => {
-	const picked = texts( drawPage( { selectedId: 1 } ) );
-	assert.ok( picked.includes( "Time Period: 2026-01-01 - 2030-01-01" ) );
-	assert.ok( picked.includes( "Requirements" ) );
-	assert.ok( picked.includes( "Slay Jupiter (x1) (1/1)" ) );
-	assert.ok( picked.includes( "Achievement Reward: <Star Breaker>" ) );
-	const spender = texts( drawPage( { selectedId: 2 } ) );
-	assert.ok( spender.includes( "Spend 100,000,000 gold (25,000,000/100,000,000)" ) );
-	assert.ok( !spender.includes( "Reward" ) );
-});
-
-test("condition lines use the later client's strings, and the table's copy when it has the key", () => {
-	const level = { id: 1, kind: 8, detail: 80, required: 1, progress: 0, label: "" };
-	assert.equal( conditionLine( level, () => "" ), "Achieve 80" );
-	const potion = { id: 2, kind: 6, detail: 0x03030101, required: 50, progress: 7, label: "HP Recovery Potion" };
-	assert.equal( conditionLine( potion, () => "" ), "Use HP Recovery Potion (x50) (7/50)" );
-	const arena = { id: 3, kind: 17, detail: 0, required: 5, progress: 2, label: "" };
-	assert.equal(
-		conditionLine( arena, key => key.endsWith( "WIN_BATTLEARENA" ) ? "Win %d arena" : "" ),
-		"Win 5 arena (2/5)"
+test("the summary lists the completed ones and counts every row for the bar", () => {
+	const view = drawPage( { category: ACHIEVEMENT_CATEGORY_SUMMARY } );
+	assert.deepEqual( view.ids, [ 1 ] );
+	const shown = texts( view );
+	assert.ok( shown.includes( "Available" ) );
+	// One of the three that can be done is completed (the unavailable
+	// one is left out): the header bar reads 33 %.
+	assert.ok( shown.includes( "33 %" ) );
+	assert.ok(
+		imagePaths( view ).some( path => path.includes( "title_icon_mini_unique" ) && !path.includes( "_gray" ) )
 	);
-	assert.equal( groupedNumber( 1234567 ), "1,234,567" );
 });
 
-test("rates: a completed row is whole, a share is held at whole per condition", () => {
-	assert.equal( achievementRate( ROWS[0] ), 100 );
-	assert.equal( achievementRate( ROWS[1] ), 25 );
-	const over = row( 9, 0, 1, "Over", [
-		{ id: 1, kind: 10, detail: 1, required: 2, progress: 9, label: "a" },
-		{ id: 2, kind: 10, detail: 2, required: 4, progress: 0, label: "b" }
-	] );
-	assert.equal( achievementRate( over ), 50 );
+test("an unavailable row reads Unavailable under its grey icon", () => {
+	const view = drawPage( { category: 4 } );
+	assert.deepEqual( view.ids, [ 4 ] );
+	assert.ok( texts( view ).includes( "Unavailable" ) );
+	assert.ok( imagePaths( view ).some( path => path.includes( "title_icon_mini_event_gray" ) ) );
+});
+
+test("the picked achievement's box: bracketed name, requirements with marks, reward", () => {
+	const picked = texts( drawPage( { category: ACHIEVEMENT_CATEGORY_SUMMARY, selectedId: 1 } ) );
+	assert.ok( picked.includes( "<Jupiter Slayer>" ) );
+	assert.ok( picked.includes( "Requirements" ) );
+	assert.ok( picked.includes( "Slay Jupiter (x1)(Finished)" ) );
+	assert.ok( picked.includes( "Reward" ) );
+	assert.ok( picked.includes( "<Star Breaker> [Name]" ) );
+	const spender = texts( drawPage( { selectedId: 2 } ) );
+	assert.ok( spender.includes( "Spend 100,000,000 gold(25000000 / 100000000)" ) );
+	assert.ok( spender.includes( "Nothing" ) );
+	assert.ok( texts( drawPage( { selectedId: 3 } ) ).includes( "Achieve 80(Not Finished)" ) );
+});
+
+test("condition marks follow the achievement's state, and the table's copy wins", () => {
+	const potion = { id: 2, kind: 6, detail: 0x03030101, required: 50, progress: 7, label: "HP Recovery Potion" };
+	const open = row( 9, 0, 1, "Open", [ potion ] );
+	assert.equal( conditionLine( open, potion, () => "" ), "Use HP Recovery Potion (x50)(7 / 50)" );
+	const single = { id: 3, kind: 17, detail: 0, required: 1, progress: 1, label: "" };
+	assert.equal(
+		conditionLine( open, single, key => key.endsWith( "WIN_BATTLEARENA" ) ? "Win %d arena" : "" ),
+		"Win 1 arena(Finished)"
+	);
+	assert.equal(
+		conditionLine( { ...open, state: 3 }, potion, () => "" ),
+		"Use HP Recovery Potion (x50)(Unavailable)"
+	);
+	assert.equal(
+		conditionLine( { ...open, state: 0 }, potion, () => "" ),
+		"Use HP Recovery Potion (x50)(Not Finished)"
+	);
+});
+
+test("the bar leaves unavailable rows out and words its rate natively", () => {
 	assert.equal( completionRate( [] ), 0 );
 	assert.equal( completionRate( ROWS ), 33 );
 	assert.equal( completionRate( [ ROWS[3] ] ), 0 );
+	assert.equal( rateText( 33, () => "" ), "33 %" );
 });
 
 test("an unavailable achievement's box says why", () => {
-	const shown = texts( drawPage( { selectedId: 4 } ) );
+	const shown = texts( drawPage( { category: 4, selectedId: 4 } ) );
 	assert.ok( shown.includes( "Unavailable here: it counts" ) );
 	assert.ok( shown.includes( "the later client's trade jobs." ) );
 	assert.ok( !texts( drawPage( { selectedId: 2 } ) ).includes( "Unavailable here: it counts" ) );
-});
-
-test("an ended window reads Expired", () => {
-	const ended = { ...ROWS[1], endUnix: START_UNIX + 1 };
-	assert.equal( periodText( ended, NOW_MS, () => "" ), "Expired" );
 });
 
 test("the Achievement tab arms one ask and keeps each page's own pick", () => {
