@@ -9,6 +9,7 @@ package caravanai
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -446,11 +447,12 @@ func TestHirerPicksWhoLeadsTheTraders(t *testing.T) {
 
 /*
 ================
-TestGrandCaravanRunsHourlyWithTwoFiveStarTradersAndSixHunters
+TestGrandCaravanRunsHourlyWithFiveStarTradersAndHunters
 ================
 */
-func TestGrandCaravanRunsHourlyWithTwoFiveStarTradersAndSixHunters(t *testing.T) {
+func TestGrandCaravanRunsHourlyWithFiveStarTradersAndHunters(t *testing.T) {
 	var chat []string
+	grandMuster := fmt.Sprintf("%d Traders and %d Hunters", grandCaravanTraders, grandCaravanHunters)
 	rt := NewRuntime(Config{Enabled: true}, nil, nil, WorldHooks{OnAgentChat: func(_, _ string, _ uint16, msg string) { chat = append(chat, msg) }})
 	t.Cleanup(func() { _ = rt.Close() })
 	step := func(now int64) {
@@ -464,7 +466,7 @@ func TestGrandCaravanRunsHourlyWithTwoFiveStarTradersAndSixHunters(t *testing.T)
 	}
 	muster := boot + GrandCaravanFirstMs
 	step(muster)
-	if len(chat) != 1 || !strings.Contains(chat[0], "2 Traders and 6 Hunters") {
+	if len(chat) != 1 || !strings.Contains(chat[0], grandMuster) {
 		t.Fatalf("the complete muster was not announced: %v", chat)
 	}
 	traders, hunters := 0, 0
@@ -486,7 +488,7 @@ func TestGrandCaravanRunsHourlyWithTwoFiveStarTradersAndSixHunters(t *testing.T)
 			hunters++
 		}
 	}
-	if traders != 2 || hunters != 6 {
+	if traders != grandCaravanTraders || hunters != grandCaravanHunters {
 		t.Fatalf("grand caravan mustered %d Traders and %d Hunters", traders, hunters)
 	}
 
@@ -519,8 +521,8 @@ func TestGrandCaravanRunsHourlyWithTwoFiveStarTradersAndSixHunters(t *testing.T)
 			guards[u.EscortingTrader]++
 		}
 	}
-	if leader == "" || len(guards) != 2 || guards[leader] != 3 {
-		t.Fatalf("grand caravan did not split the six guards between its two traders: %v", guards)
+	if leader == "" || len(guards) != 2 || guards[leader] != grandCaravanHunters/grandCaravanTraders {
+		t.Fatalf("grand caravan did not split its guards between its two traders: %v", guards)
 	}
 	if rt.StartGrandCaravan("division", departure+1) {
 		t.Fatal("a second grand caravan overlapped the active one")
@@ -533,7 +535,7 @@ func TestGrandCaravanRunsHourlyWithTwoFiveStarTradersAndSixHunters(t *testing.T)
 		t.Fatal("the second grand caravan mustered before its hour")
 	}
 	step(muster + GrandCaravanIntervalMs)
-	if len(chat) != 2 || !strings.Contains(chat[1], "2 Traders and 6 Hunters") {
+	if len(chat) != 2 || !strings.Contains(chat[1], grandMuster) {
 		t.Fatalf("the grand caravan did not muster again on schedule: %v", chat)
 	}
 }

@@ -132,7 +132,7 @@ func (game *gameplayPlane) initCaravanActors() error {
 		if err != nil {
 			return err
 		}
-		if err := game.equipCaravanActor(c, unit, i%2 == 1); err != nil {
+		if err := game.equipCaravanActor(c, unit); err != nil {
 			return err
 		}
 		if err := game.trainCaravanActor(c); err != nil {

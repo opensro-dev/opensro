@@ -289,7 +289,7 @@ func (game *gameplayPlane) wireCaravanChat() {
 				return "", false
 			}
 			if !game.caravanAgents.StartGrandCaravan(divisionID, nowMs) {
-				return "A grand caravan is active or needs two available Traders and six Hunters.", true
+				return "A grand caravan is active or needs two available Traders and four Hunters.", true
 			}
 			return "Grand caravan mustering.", true
 		}

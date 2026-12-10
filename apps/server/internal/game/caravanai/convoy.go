@@ -13,7 +13,7 @@ ranges read 180 units as 18m).
     hire Thieves. Hired Traders carry goods the hirer pays for and pay the
     sale back on delivery.
   - The scheduler keeps up to two solo and two escorted runs on the road.
-    An hourly grand caravan adds two five-star Traders and six Hunters.
+    An hourly grand caravan adds two five-star Traders and four Hunters.
   - A robbed Trader waits 30 minutes before its next own run.
 
 ===========================================================================
@@ -62,7 +62,11 @@ const (
 	// HiredGoodsMarginPerStarPct is the sale margin a hired Trader earns its
 	// hirer per cargo star on delivery.
 	HiredGoodsMarginPerStarPct = 15
-	MaxHiresPerPlayer          = 7
+	// MaxHiresPerPlayer bounds one player's hired companions
+	// (BR-261210-1810-AFA9: seven level-cap agents one-shot players; the
+	// owner asked to balance it, 2026-12-11). INFERENCE: three keep a
+	// hire an escort, not an army.
+	MaxHiresPerPlayer = 3
 
 	RobbedCooldownMs int64 = 30 * 60_000
 
@@ -75,7 +79,7 @@ const (
 	GrandCaravanFirstMs          = GrandCaravanIntervalMs - GrandCaravanMusterMs
 	grandCaravanRetryMs    int64 = 60_000
 	grandCaravanTraders          = 2
-	grandCaravanHunters          = 6
+	grandCaravanHunters          = 4
 	grandCaravanCargoStars       = 5
 
 	townWanderRadius float64 = 30 * UnitsPerMeter

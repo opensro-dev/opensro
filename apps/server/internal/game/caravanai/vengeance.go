@@ -3,9 +3,10 @@
 
 vengeance.go - a killed Thief or Hunter comes back with friends (port-only)
 
-A Thief killed near a Trader respawns in the Thief Den, calls up to three
-idle Thieves there and leads them back after that Trader. A Hunter killed
-by a Thief respawns in town, calls up to three idle Hunters of that town
+A Thief killed near a Trader respawns in the Thief Den, calls up to
+VengeanceGang idle Thieves there and leads them back after that Trader.
+A Hunter killed by a Thief respawns in town, calls up to VengeanceGang
+idle Hunters of that town
 and leads them back after that Thief. The gang rides to the quarry while
 it can be found outside a town, else to where its friend fell; once they
 are within sight the brain's usual combat takes over (Thieves attack
@@ -25,8 +26,11 @@ import (
 const (
 	RunVengeance RunKind = "vengeance"
 
-	VengeanceMs    int64   = 15 * 60_000
-	VengeanceGang          = 3
+	VengeanceMs int64 = 15 * 60_000
+	// VengeanceGang is how many friends a fallen agent brings back: one,
+	// so a revenge is a pair, not a pack of four level-cap agents.
+	// INFERENCE (the owner asked to balance the packs, 2026-12-11).
+	VengeanceGang          = 1
 	vengeanceReach float64 = 300 * UnitsPerMeter
 	// vengeanceArrive is how near the gang must come to the quarry (or the
 	// spot it was last seen) before the fight takes over.
