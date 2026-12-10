@@ -256,6 +256,9 @@ func newGameplayPlane(
 		if err := items.ConfigureFortressRewards(devPaths.TextdataDir); err != nil {
 			return nil, fmt.Errorf("fortress war rewards: %w", err)
 		}
+		// Port-only, custom (wave 1): each war's qualified entrants also
+		// earn fortress-participant and fortress-holder honor.
+		items.FortressWarHonor = true
 		log.Infof("fortress war rewards ON (%s): the holder is paid from the configured table at each war end", action.EnvFortressWarReward)
 	}
 	// Port-only, not native: the reverse return scroll's map destinations.
