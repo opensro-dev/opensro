@@ -736,9 +736,9 @@ type Runtime struct {
 	// default is on.
 	MallEarnedTradable bool
 
-	// MallP2WScrollsOff keeps the pay-to-win scrolls out of the mall
-	// (SRO_MALL_P2W_SCROLLS_OFF, port-only, not native, owner
-	// 2026-11-28; commerce/mallp2wscrolls.go). The zero value is the
+	// MallP2WScrollsOff keeps the pay-to-win goods out of the mall
+	// (SRO_MALL_P2W_SCROLLS_OFF, port-only, custom, owner 2026-11-28,
+	// widened by wave 1; commerce.P2WItems). The zero value is the
 	// shipped mall. Composition sets it before ConfigureMall.
 	MallP2WScrollsOff bool
 

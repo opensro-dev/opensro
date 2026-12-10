@@ -191,9 +191,9 @@ func (rt *Runtime) withholdUniqueOnlyGoods(catalog *commerce.MallCatalog) {
 ================
 withholdP2WScrolls
 
-Port-only, not native (owner 2026-11-28): with MallP2WScrollsOff the mall
-stops selling every package holding a damage or resurrection scroll
-(commerce.P2WScrollItems). Owned scrolls keep their use.
+Port-only, custom (owner 2026-11-28, widened by wave 1): with
+MallP2WScrollsOff the mall stops selling every package holding a power
+or growth item (commerce.P2WItems). Owned items keep their use.
 ================
 */
 func (rt *Runtime) withholdP2WScrolls(catalog *commerce.MallCatalog) {
@@ -201,8 +201,8 @@ func (rt *Runtime) withholdP2WScrolls(catalog *commerce.MallCatalog) {
 	if !rt.MallP2WScrollsOff || refs == nil {
 		return
 	}
-	removed := catalog.WithholdItemsNamed(refs, commerce.P2WScrollItems)
-	log.Infof("mall: %d pay-to-win scroll offer(s) withheld (%s, port-only)", removed, commerce.EnvMallP2WScrollsOff)
+	removed := catalog.WithholdItemsNamed(refs, commerce.P2WItems)
+	log.Infof("mall: %d pay-to-win offer(s) withheld (%s, port-only)", removed, commerce.EnvMallP2WScrollsOff)
 }
 
 /*
