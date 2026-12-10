@@ -15,6 +15,7 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/social/chat"
 )
@@ -230,4 +231,42 @@ func chatLinesSaying(frames []wire.Frame, want string) int {
 		}
 	}
 	return count
+}
+
+/*
+================
+TestSkinScrollHonorPriceRises
+
+The Honor Shop's bound scroll costs 150, 300, then 450 honor by the
+buyer's changes; an earned scroll still held counts as a change to
+come, the starter copy does not; any other offer pays its own price.
+================
+*/
+func TestSkinScrollHonorPriceRises(t *testing.T) {
+	const base = 150
+	scroll := commerce.Offer{Ref: &enterworld.ItemRef{Codename: enterworld.SkinChangeScrollCodename},
+		HonorPrice: base, CharacterBound: true}
+	c := testCharacter()
+	for changes, want := range []uint64{base, 2 * base, 3 * base, 3 * base} {
+		c.SexChanges = uint8(changes)
+		if got := skinScrollHonorPrice(c, scroll); got != want {
+			t.Fatalf("after %d changes: %d honor, want %d", changes, got, want)
+		}
+	}
+	c.SexChanges = 0
+	c.StarterSkinScrolls = 1
+	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{Slot: skinScrollSlot,
+		Codename: enterworld.SkinChangeScrollCodename, StackCount: 1, CharacterBound: true})
+	if got := skinScrollHonorPrice(c, scroll); got != base {
+		t.Fatalf("holding the starter copy: %d honor, want %d", got, base)
+	}
+	c.StarterSkinScrolls = 0
+	if got := skinScrollHonorPrice(c, scroll); got != 2*base {
+		t.Fatalf("holding an earned scroll: %d honor, want %d", got, 2*base)
+	}
+	other := scroll
+	other.CharacterBound = false
+	if got := skinScrollHonorPrice(c, other); got != base {
+		t.Fatalf("an unbound listing: %d honor, want its own %d", got, base)
+	}
 }

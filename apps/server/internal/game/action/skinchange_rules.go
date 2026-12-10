@@ -14,7 +14,10 @@ With SRO_SKIN_CHANGE_RULES on, around the native scroll (skinchange.go):
     (enterworld/starterskinscroll.go) works up to level 40, skips the
     cooldown, and leaves the bag at the level-up to 41.
   - Counter: each sex change made with an earned scroll counts
-    (Character.SexChanges), for the Honor Shop's rising price.
+    (Character.SexChanges), for the Honor Shop's rising price: 150
+    honor, then 300, then 450 for every later scroll (decision 8;
+    skinScrollHonorPrice). An earned scroll still held counts as a
+    change to come, so buying ahead does not keep the first price.
   - Guild line: every sex change tells the character's guild
     "<name> changed form", so nobody hides who they are.
 
@@ -36,6 +39,7 @@ import (
 	"time"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/social/chat"
@@ -47,6 +51,9 @@ const (
 	// skinChangesCeiling holds the change count in its byte; the Honor
 	// Shop price stops rising long before it.
 	skinChangesCeiling = 255
+	// skinHonorPriceSteps caps the Honor Shop scroll's rising honor at
+	// three times its first price (150 / 300 / 450).
+	skinHonorPriceSteps = 3
 	// skinStarterMaxLevel is the last level the starter copy works at.
 	skinStarterMaxLevel = 40
 	// skinNoticeSender names the private notice lines.
@@ -255,4 +262,24 @@ func boolByte(b bool) uint8 {
 		return 1
 	}
 	return 0
+}
+
+/*
+================
+skinScrollHonorPrice
+
+One offer's honor price for this buyer: the bound skin change scroll
+(the Honor Shop's) costs its price times the buyer's next change, its
+changes so far plus the earned scrolls it still holds, at most three;
+every other offer pays its own price. Off, the native shop never lists
+the scroll, so the rule needs no switch of its own.
+================
+*/
+func skinScrollHonorPrice(c *enterworld.Character, offer commerce.Offer) uint64 {
+	if offer.Ref == nil || offer.Ref.Codename != enterworld.SkinChangeScrollCodename || !offer.CharacterBound {
+		return offer.HonorPrice
+	}
+	earnedHeld := max(boundSkinScrolls(c)-int64(c.StarterSkinScrolls), 0)
+	step := min(int64(c.SexChanges)+earnedHeld+1, skinHonorPriceSteps)
+	return offer.HonorPrice * uint64(step)
 }
