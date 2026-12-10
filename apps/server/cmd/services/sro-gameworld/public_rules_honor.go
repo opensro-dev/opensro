@@ -74,6 +74,8 @@ var honorSourceLines = []honorSourceLine{
 		{honor.SourceFortressParticipant, "%d to each entrant of level 80 or above who fought and stayed 10 minutes"},
 		{honor.SourceFortressHolder, "%d more to the holders"}}},
 	{honor.SourceAttendance, "the daily check-in", []honorSourcePart{{honor.SourceAttendance, "%d"}}},
+	{honor.SourceServerMission, "a winter Server Mission", []honorSourcePart{
+		{honor.SourceServerMission, "%d for each Snow Slave kill or So-ok exchange while the event runs"}}},
 }
 
 /*
