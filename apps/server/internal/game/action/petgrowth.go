@@ -243,12 +243,13 @@ func (rt *Runtime) applyAttackPetExperience(c *enterworld.Character, pet *enterw
 	if delta <= 0 || levels == nil || !ok {
 		return nil, nil
 	}
-	// Port-only, not native: the closed beta's growth pace. A pet's gain is
-	// worth what a gain at its OWNER's level is (owner decision 2026-10-11),
-	// so a pet catches up to its owner fast; it still never passes the owner
-	// (the bank below). Nil, the default, is the native rate.
+	// Port-only, not native: the closed beta's growth pace uses the same band
+	// as a character at min(owner, pet) would (issue #6106). An owner past the
+	// boosted bands must not drag a lower pet down to retail kill rates; the
+	// pet still never passes the owner (the bank below). Nil is native.
 	if rt.PetExpPace != nil {
-		delta = int64(min(float64(delta)*max(rt.PetExpPace(rewardLevel(c)), 1), float64(1<<62)))
+		paceLevel := petGrowthPaceLevel(c, int64(pet.Level))
+		delta = int64(min(float64(delta)*max(rt.PetExpPace(paceLevel), 1), float64(1<<62)))
 	}
 	required, known := levels.ExpRequired(int64(ref.Level))
 	if !known || required <= 0 {
@@ -311,6 +312,21 @@ func (rt *Runtime) applyAttackPetExperience(c *enterworld.Character, pet *enterw
 		owner = append(owner, rt.petEffectiveMaxFrames(pet, rt.Now().UnixMilli())...)
 	}
 	return owner, area
+}
+
+/*
+================
+petGrowthPaceLevel
+
+The level whose beta growth band scales a pet kill award.
+================
+*/
+func petGrowthPaceLevel(c *enterworld.Character, petLevel int64) int64 {
+	owner := rewardLevel(c)
+	if petLevel < 1 || petLevel >= owner {
+		return owner
+	}
+	return petLevel
 }
 
 /*
