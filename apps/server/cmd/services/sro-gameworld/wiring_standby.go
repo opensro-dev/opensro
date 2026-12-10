@@ -24,6 +24,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/world/alexandria"
+	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/worldarea"
 	"opensro.online/server/internal/gamedata"
 	"opensro.online/server/internal/platform/processguard"
@@ -164,6 +165,11 @@ func loadSaveFreeInputs() (saveFreeInputs, error) {
 	// SRO_ALEXANDRIA (port-only, not native) needs its overlay in the data.
 	if err := alexandria.Check(dataPaths.TextdataDir); err != nil {
 		return saveFreeInputs{}, fmt.Errorf("game data: %w", err)
+	}
+	// SRO_DAILY_QUEST_MANAGERS (later-native) is read where the roster
+	// loads, which cannot fail: a malformed value refuses the boot here.
+	if _, err := simulation.DailyQuestManagersFromEnv(); err != nil {
+		return saveFreeInputs{}, err
 	}
 	authoredAreas, err := worldarea.LoadAuthority(dataPaths.WorldAuthorityDir)
 	if err != nil {

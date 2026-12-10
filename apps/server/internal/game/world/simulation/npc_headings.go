@@ -62,6 +62,11 @@ func npcPlacementHeading(code string, region uint16, x, y, z float64) (uint16, b
 	if heading, found := arenaOfficerNPCHeadings[key]; found {
 		return heading, true
 	}
+	// The Daily Quest Managers' stands (npc_headings_daily.go), present
+	// only with SRO_DAILY_QUEST_MANAGERS: port-only inferred rows.
+	if heading, found := dailyManagerNPCHeadings[key]; found {
+		return heading, true
+	}
 	// Arabia town placements (npc_headings_arabia.go), present only with
 	// SRO_ARABIA: ISRO-R headings, plus 9 port-only inferred rows.
 	heading, found := arabiaNPCHeadings[key]

@@ -104,6 +104,9 @@ func LoadNpcWorldRoster(textdataDir string) []NpcDef {
 		fixtureByCode: fixtureByCode,
 	}
 	zoneWorlds := loadEventZoneWorlds(textdataDir)
+	// Port-only, later-native (v1.696, #6137): the Daily Quest Managers'
+	// stands are always in the data; the switch decides at boot.
+	dailyManagers := dailyQuestManagersShown()
 	positions := readNpcTabbed(filepath.Join(textdataDir, "npcpos.txt"))
 	roster := make([]NpcDef, 0, len(positions))
 	for _, cols := range positions {
@@ -115,7 +118,7 @@ func LoadNpcWorldRoster(textdataDir string) []NpcDef {
 			continue
 		}
 		ref, ok := refs[refID]
-		if !ok {
+		if !ok || (!dailyManagers && isDailyQuestManager(ref.codename)) {
 			continue
 		}
 		region, ok := npcRegion(cols[1])
