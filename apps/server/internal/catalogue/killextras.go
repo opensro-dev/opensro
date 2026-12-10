@@ -42,13 +42,14 @@ const (
 	extraSourceEarn    = "earn"
 	extraSourceLucky   = "lucky"
 	extraSourceTombKey = "tomb-key"
+	extraSourceEvent   = "event"
 )
 
 // templeSpeciesPrefix names the Forgotten World's own species (monster
 // admitTemple): a unique of it is the band's boss.
 const templeSpeciesPrefix = "MOB_GOD_"
 
-var killExtraSourceEnum = []string{extraSourceEarn, extraSourceLucky, extraSourceTombKey}
+var killExtraSourceEnum = []string{extraSourceEarn, extraSourceLucky, extraSourceTombKey, extraSourceEvent}
 
 /*
 ================
@@ -61,7 +62,18 @@ type KillExtra struct {
 	ItemID    uint32  `json:"itemId"`
 	AltItemID uint32  `json:"altItemId,omitempty" doc:"The other sex's row of the same drop: a contributor receives the row that fits their character (the Devil's Spirit)."`
 	Chance    float64 `json:"chance" doc:"The chance per kill, outside the level gap and the drop cap."`
-	Source    string  `json:"source" enum:"killExtraSource" doc:"earn: a wave 1 drop row (droptables earnRows), on the ground for the loot owner. lucky: a unique's lucky drop, put in the bag of every contributor within the level band, each rolling for themself. tomb-key: a Ch'in Tomb treasure box key, on the ground for the loot owner."`
+	Source    string  `json:"source" enum:"killExtraSource" doc:"earn: a wave 1 drop row (droptables earnRows), on the ground for the loot owner. lucky: a unique's lucky drop, put in the bag of every contributor within the level band, each rolling for themself. tomb-key: a Ch'in Tomb treasure box key, on the ground for the loot owner. event: the drop of the event the monster belongs to (its event)."`
+	// CountMin and CountMax bound how many of the item one drop holds.
+	CountMin int `json:"countMin,omitempty" doc:"The fewest of the item one drop holds; absent: one."`
+	CountMax int `json:"countMax,omitempty" doc:"The most of the item one drop holds; absent: one."`
+	// Helpers says every character who damaged the monster gets their
+	// own, not only the loot owner.
+	Helpers bool `json:"helpers,omitempty" doc:"Every character who damaged the monster gets their own (each rolling for themself), not only the loot owner."`
+	// LevelBand is how many levels above the monster a helper may stand
+	// and still roll (nasrun.TokenLevelBand).
+	LevelBand int `json:"levelBand,omitempty" doc:"A helper more than this many levels above the monster rolls nothing. Absent: no band."`
+	// DailyCap bounds the item per account per day (04:00 UTC reset).
+	DailyCap int `json:"dailyCap,omitempty" doc:"How many of the item one account may get per day; the day resets at 04:00 UTC. Absent: no cap."`
 }
 
 /*
@@ -111,7 +123,8 @@ func killExtras(ref monster.MonsterRef, grade uint8, rules KillExtraRules, itemI
 	}
 	if rules.Lucky && monster.RarityIsUnique(grade) {
 		for _, drop := range action.UniqueLuckyDrops(ref.BaseCodename(), rules.LuckyCards) {
-			extra := KillExtra{ItemID: itemID(drop.Codename), Chance: drop.Chance, Source: extraSourceLucky}
+			extra := KillExtra{ItemID: itemID(drop.Codename), Chance: drop.Chance, Source: extraSourceLucky,
+				Helpers: true, LevelBand: nasrun.TokenLevelBand}
 			if drop.Alt != "" {
 				extra.AltItemID = itemID(drop.Alt)
 			}

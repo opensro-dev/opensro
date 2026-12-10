@@ -501,7 +501,7 @@ func run(out, release, textdata string) error {
 	}
 	monsters, err := catalogue.BuildMonsters(catalogue.MonsterSource{Template: template, ItemID: dropItemID,
 		Skills: skillData, UniqueTableLevel: uniqueLevel, PrepassRefuses: prepassRefuses,
-		KillExtras: catalogue.KillExtraRulesFromEnv()})
+		KillExtras: catalogue.KillExtraRulesFromEnv(), Events: catalogue.EventMonsterRulesFromEnv()})
 	if err != nil {
 		return fmt.Errorf("monsters: %w", err)
 	}
