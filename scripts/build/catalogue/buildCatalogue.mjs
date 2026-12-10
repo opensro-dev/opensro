@@ -227,20 +227,26 @@ fillRegions
 
 Every region the client names: its area and place from regioncode (the
 region code RN_<AREA>_<PLACE>) and its English name from textzonename,
-both keyed by region id.
+both keyed by region id. The rows the Go stage already wrote are the
+port-only areas' own (catalogue.PortRegions: the Pharaoh Temple's
+dungeons); they stay, and the client's name wins wherever it has one.
 ================
 */
 function fillRegions( regions ) {
 	const codes = readJSON( clientPublicPath( "assets", "text", "regioncode.json" ) ).entries ?? {};
 	const names = readJSON( clientPublicPath( "assets", "text", "textzonename.en.json" ) ).entries ?? {};
-	const ids = new Set( [ ...Object.keys( codes ), ...Object.keys( names ) ].map( Number ) );
+	const port = new Map( (regions.regions ?? []).map( row => [ row.id, row ] ) );
+	const ids = new Set(
+		[ ...Object.keys( codes ), ...Object.keys( names ) ].map( Number ).concat( [ ...port.keys() ] )
+	);
 	regions.regions = [ ...ids ].filter( id => id > 0 ).sort( ( a, b ) => a - b ).map( id => {
 		const place = codes[id] ?? "", area = /^RN_([A-Z]+)_/.exec( place )?.[1]?.toLowerCase();
+		const name = names[id] ?? port.get( id )?.name;
 		return {
 			id,
 			...(area ? { area } : {}),
 			...(place ? { place } : {}),
-			...(names[id] ? { name: names[id] } : {})
+			...(name ? { name } : {})
 		};
 	} );
 }
