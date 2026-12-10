@@ -8,7 +8,7 @@ daily-quest table (apps/server/internal/game/quest/dailyquests/
 daily-quests.json, the server's quest/daily_quests.go reads the same
 file). This step stages, per row:
 
-	- a questdata.txt row (the row's id and level; the title, reward
+	- a questdata.txt row (the row's id and minLevel; the title, reward
 	  title and reward body symbols),
 	- a questcontentsdata.txt row joined by codename (the objective
 	  symbol; both countries; the give-up warning),
@@ -87,7 +87,7 @@ def symbols(code):
 # ================
 def quest_row(row):
 	code, names = row["codename"], symbols(row["codename"])
-	return ["1", str(row["id"]), code, str(row["level"]), code, names["title"], names["rewardTitle"], NONE,
+	return ["1", str(row["id"]), code, str(row["minLevel"]), code, names["title"], names["rewardTitle"], NONE,
 		names["rewardBody"], NONE, NONE]
 
 

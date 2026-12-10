@@ -35,7 +35,7 @@ TEXTS = {"title": "Daily: T", "objective": "Hunt (%d/5)", "offer": "Go.", "compl
 # table_row
 # ================
 def table_row(code, identity):
-	return {"codename": code, "id": identity, "enabled": True, "npc": "NPC_CH_DAYMISSION", "level": 1,
+	return {"codename": code, "id": identity, "enabled": True, "npc": "NPC_CH_DAYMISSION", "minLevel": 1,
 		"objective": {"kind": "kill", "monsters": ["MOB_CH_MANGNYANG"], "count": 5},
 		"rewards": {"exp": 1, "skillPoints": 1, "honor": 1}, "text": dict(TEXTS)}
 

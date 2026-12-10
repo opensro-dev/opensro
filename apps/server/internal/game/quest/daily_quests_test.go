@@ -70,7 +70,7 @@ One table row as JSON, with the fields a test overrides.
 ================
 */
 func dailyTableRow(code string, id int, extra string) string {
-	return fmt.Sprintf(`{"codename": %q, "id": %d, "enabled": true, "npc": "NPC_CH_DAYMISSION", "level": 1,
+	return fmt.Sprintf(`{"codename": %q, "id": %d, "enabled": true, "npc": "NPC_CH_DAYMISSION", "minLevel": 1,
 		"objective": {"kind": "kill", "monsters": ["MOB_CH_MANGNYANG"], "count": 5},
 		"rewards": {"exp": 1, "skillPoints": 1, "honor": 1%s},
 		"text": {"title": "t", "objective": "o (%%d/5)", "offer": "o", "complete": "c", "inventoryFull": "f",
@@ -123,7 +123,10 @@ func TestDailyQuestRowValidation(t *testing.T) {
 		"zero count":         strings.Replace(good, `"count": 5`, `"count": 0`, 1),
 		"negative reward":    strings.Replace(good, `"exp": 1`, `"exp": -1`, 1),
 		"unknown objective":  strings.Replace(good, `"kind": "kill"`, `"kind": "talk"`, 1),
-		"unknown field":      strings.Replace(good, `"level": 1`, `"level": 1, "gold": 5`, 1),
+		"unknown field":      strings.Replace(good, `"minLevel": 1`, `"minLevel": 1, "gold": 5`, 1),
+		"old level field":    strings.Replace(good, `"minLevel": 1`, `"level": 1`, 1),
+		"min level zero":     strings.Replace(good, `"minLevel": 1`, `"minLevel": 0`, 1),
+		"max below min":      strings.Replace(good, `"minLevel": 1`, `"minLevel": 5, "maxLevel": 3`, 1),
 		"no npc":             strings.Replace(good, `"npc": "NPC_CH_DAYMISSION"`, `"npc": ""`, 1),
 		"no objective text":  strings.Replace(good, `"objective": "o (%d/5)"`, `"objective": ""`, 1),
 	}
@@ -266,4 +269,52 @@ func TestDailyQuestsClosedKeepActiveContract(t *testing.T) {
 	if hunter.DailyCompletionDays[dailyMockID] != dailyTestDayOne {
 		t.Fatalf("completion stamp = %d, want %d", hunter.DailyCompletionDays[dailyMockID], dailyTestDayOne)
 	}
+}
+
+/*
+================
+TestDailyQuestLevelBand
+
+Port-only, custom (#6167): a daily is offered, and its manager marked,
+on every level of its band, past the native trivial-quest rule that
+hides a quest six levels below the character; above maxLevel it is
+neither offered, marked nor accepted.
+================
+*/
+func TestDailyQuestLevelBand(t *testing.T) {
+	rt := dailyQuestRuntime(t)
+	veteran := questCharacter()
+	level := int64(90)
+	veteran.Level = &level
+	if !dailyOffered(rt, veteran) {
+		t.Fatal("a level-90 character is not offered the minLevel-1 daily")
+	}
+	if marker, ok := rt.MarkerStates(veteran)[dailyMockID]; !ok || marker.Codename != dailyMockNpc || marker.State != markerStateOffer {
+		t.Fatalf("marker = %+v %v, want the offer mark on %s", marker, ok, dailyMockNpc)
+	}
+	def, _ := rt.Defs.ByCodename(dailyMockCode)
+	def.MaxLevel = 89
+	if dailyOffered(rt, veteran) {
+		t.Fatal("a character above maxLevel is offered the daily")
+	}
+	if _, ok := rt.MarkerStates(veteran)[dailyMockID]; ok {
+		t.Fatal("a character above maxLevel sees the daily's marker")
+	}
+	if _, err := rt.StartQuest(veteran, dailyMockCode); err == nil {
+		t.Fatal("a character above maxLevel took the daily")
+	}
+}
+
+/*
+================
+dailyOffered
+================
+*/
+func dailyOffered(rt *Runtime, c *enterworld.Character) bool {
+	for _, option := range rt.OptionsForNpc(c, dailyMockNpc) {
+		if option.Codename == dailyMockCode && !option.Informational {
+			return true
+		}
+	}
+	return false
 }

@@ -5,7 +5,7 @@
 			"id": 30001,
 			"enabled": true,
 			"npc": "NPC_CH_DAYMISSION",
-			"level": 1,
+			"minLevel": 1,
 			"objective": { "kind": "kill", "monsters": ["MOB_CH_MANGNYANG"], "count": 5 },
 			"rewards": { "exp": 20000, "skillPoints": 100, "honor": 20 },
 			"text": {

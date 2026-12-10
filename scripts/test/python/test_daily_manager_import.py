@@ -116,7 +116,7 @@ def write_variant(native, output):
 def write_dailies(path, codes):
 	texts = {field: field for field in ("title", "objective", "offer", "complete", "inventoryFull", "countLimit",
 		"rewardTitle", "rewardBody")}
-	rows = [{"codename": code, "id": 30001 + at, "enabled": True, "npc": "NPC_CH_DAYMISSION", "level": 1,
+	rows = [{"codename": code, "id": 30001 + at, "enabled": True, "npc": "NPC_CH_DAYMISSION", "minLevel": 1,
 		"objective": {"kind": "kill", "monsters": ["MOB_CH_MANGNYANG"], "count": 5},
 		"rewards": {"exp": 1, "skillPoints": 1, "honor": 1}, "text": texts} for at, code in enumerate(codes)]
 	path.write_text(json.dumps({"quests": rows}), encoding="utf-8")

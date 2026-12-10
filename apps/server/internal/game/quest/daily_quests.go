@@ -63,7 +63,8 @@ var dailyQuestRows = mustParseDailyQuestTable(dailyQuestTable)
 DailyQuestRow
 
 One daily, as the table writes it. HonorRanked and HonorCapped default to
-true when absent.
+true when absent. MinLevel and MaxLevel (0: none) bound the levels the
+daily is offered to; across that band its manager is always marked.
 ================
 */
 type DailyQuestRow struct {
@@ -71,7 +72,8 @@ type DailyQuestRow struct {
 	ID        uint32              `json:"id"`
 	Enabled   bool                `json:"enabled"`
 	Npc       string              `json:"npc"`
-	Level     uint8               `json:"level"`
+	MinLevel  uint8               `json:"minLevel"`
+	MaxLevel  uint8               `json:"maxLevel"`
 	Objective DailyQuestObjective `json:"objective"`
 	Rewards   DailyQuestRewards   `json:"rewards"`
 	Text      DailyQuestText      `json:"text"`
@@ -157,6 +159,8 @@ func (row DailyQuestRow) validate() error {
 	switch {
 	case row.Codename == "" || row.ID == 0 || row.Npc == "":
 		return fmt.Errorf("daily quest %q needs a codename, an id and an npc", row.Codename)
+	case row.MinLevel == 0 || row.MaxLevel != 0 && row.MaxLevel < row.MinLevel:
+		return fmt.Errorf("daily quest %s: level band %d-%d (minLevel 1 or more, maxLevel 0 or at least minLevel)", row.Codename, row.MinLevel, row.MaxLevel)
 	case row.Objective.Kind != dailyObjectiveKill:
 		return fmt.Errorf("daily quest %s: objective kind %q (only %q)", row.Codename, row.Objective.Kind, dailyObjectiveKill)
 	case len(row.Objective.Monsters) == 0 || row.Objective.Count == 0:
@@ -230,6 +234,9 @@ func (row DailyQuestRow) spec() QuestSpec {
 		RewardHonorUncapped:  row.Rewards.HonorCapped != nil && !*row.Rewards.HonorCapped,
 		DailyReset:           true,
 		MaxCompletions:       dailyCompletionsPerDay,
+		MinLevel:             row.MinLevel,
+		MaxLevel:             row.MaxLevel,
+		BandMarker:           true,
 		StartNpcCodename:     row.Npc,
 		EndNpcCodename:       row.Npc,
 		OfferPromptSymbol:    symbols["offer"],

@@ -170,6 +170,13 @@ type QuestSpec struct {
 	// table 0xC2 +0x4 under flag 1, the server's quest prerequisite check).
 	// Zero means the questdata level, which otherwise only picks the marker.
 	MinLevel uint8
+	// MaxLevel, when set, is the highest level the quest is offered to and
+	// may be taken at; BandMarker marks its start NPC on every level from
+	// the admission level to MaxLevel, past the native trivial-quest rule
+	// (markers.go offerMarkerState). Port-only, custom (#6167): the daily
+	// quests' level bands.
+	MaxLevel   uint8
+	BandMarker bool
 	// RequiredHeldItems must all be in the bag and RequiredAnyHeldItems needs
 	// one, for the quest to be offered (condition table 0xC2 flag 4, its
 	// vectors at +0x28 and +0x38; the server's quest prerequisite check).
