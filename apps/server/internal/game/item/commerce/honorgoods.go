@@ -20,8 +20,10 @@ import) is left out instead of stopping the boot (ExtraGood.IfHeld).
 The prices are the spec's starting values; where the data differs from
 the spec (no 1-day premium item, the 4-week tickets' "50-100 by grade")
 the defaults are recorded with the owner's questions (questions.txt A1-A3).
-The character skin change scroll is not here: its price rises with each
-change (slice 5).
+With SRO_SKIN_CHANGE_RULES on too (slice 5b), the Character skin change
+scroll sells last: 150 honor plus seven hours of gold (decision 7), its
+honor rising with the buyer's changes (decision 8; the action lane's
+skinScrollHonorPrice charges it).
 
 "off" (the default) lists nothing. "on" needs Activity Honor
 (SRO_ACTIVITY_HONOR) to pay the goods and the gold sink hour to price
@@ -36,6 +38,7 @@ import (
 	"math"
 	"os"
 
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/honor"
 )
 
@@ -67,6 +70,13 @@ const (
 const (
 	honorPetPrice      = 30
 	honorPetMilliHours = 4000
+)
+
+// The skin change scroll's starting price: honor plus seven hours of
+// gold (decision 7); the honor rises with each change (decision 8).
+const (
+	honorSkinScrollPrice      = 150
+	honorSkinScrollMilliHours = 7000
 )
 
 // honorGood is one good sold for honor alone.
@@ -130,14 +140,20 @@ var honorPets = []string{
 HonorEarnGoods
 
 The earned goods on every honor shop's second tab at an hour's gold:
-the honor-only goods, then the pets at honor plus gold. Each is bound
+the honor-only goods, then the pets at honor plus gold, then the skin
+change scroll when skinScroll says the skin rules run. Each is bound
 on delivery and listed only where the item data holds it.
 ================
 */
-func HonorEarnGoods(hour uint64) []ExtraGood {
+func HonorEarnGoods(hour uint64, skinScroll bool) []ExtraGood {
 	var goods []ExtraGood
 	for _, tab := range nasrunShopTabs {
 		goods = append(goods, honorEarnTabGoods(tab, hour)...)
+		if skinScroll {
+			goods = append(goods, ExtraGood{Tab: tab, Codename: enterworld.SkinChangeScrollCodename,
+				Price: goldSinkPrice(hour, honorSkinScrollMilliHours), Currency: PaymentGold,
+				HonorPrice: honorSkinScrollPrice, CharacterBound: true, IfHeld: true})
+		}
 	}
 	return goods
 }
@@ -188,8 +204,8 @@ func HonorEarnGoodsFromEnv() ([]ExtraGood, error) {
 	if hour == 0 {
 		return nil, fmt.Errorf("%s=on needs %s: the pets' gold is hours of income", EnvHonorEarnGoods, EnvShopGoldSinks)
 	}
-	if goldSinkPrice(hour, honorPetMilliHours) > math.MaxUint32 {
-		return nil, fmt.Errorf("%s=on: a pet at %s=%d overflows an offer's gold", EnvHonorEarnGoods, EnvShopGoldSinks, hour)
+	if goldSinkPrice(hour, honorSkinScrollMilliHours) > math.MaxUint32 {
+		return nil, fmt.Errorf("%s=on: the skin scroll at %s=%d overflows an offer's gold", EnvHonorEarnGoods, EnvShopGoldSinks, hour)
 	}
-	return HonorEarnGoods(hour), nil
+	return HonorEarnGoods(hour, enterworld.SkinChangeRulesEnabled()), nil
 }

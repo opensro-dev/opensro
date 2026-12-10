@@ -42,7 +42,7 @@ pets for 30 honor plus four hours of gold.
 ================
 */
 func TestHonorEarnGoodsPrices(t *testing.T) {
-	goods := HonorEarnGoods(honorGoodsTestHour)
+	goods := HonorEarnGoods(honorGoodsTestHour, false)
 	perTab := len(honorOnlyGoods) + len(honorPets)
 	if len(goods) != len(nasrunShopTabs)*perTab {
 		t.Fatalf("%d goods, want %d per tab on %d tabs", len(goods), perTab, len(nasrunShopTabs))
@@ -173,6 +173,34 @@ func TestGrantPackageStampsCharacterBound(t *testing.T) {
 			if item.CharacterBound != bound {
 				t.Fatalf("bound=%t delivered %+v", bound, item)
 			}
+		}
+	}
+}
+
+/*
+================
+TestHonorEarnGoodsListTheSkinScroll
+
+With the skin rules on, every honor tab ends with the bound skin change
+scroll at 150 honor plus seven hours of gold; off, no tab lists it.
+================
+*/
+func TestHonorEarnGoodsListTheSkinScroll(t *testing.T) {
+	perTab := len(honorOnlyGoods) + len(honorPets) + 1
+	goods := HonorEarnGoods(honorGoodsTestHour, true)
+	if len(goods) != len(nasrunShopTabs)*perTab {
+		t.Fatalf("%d goods, want %d per tab on %d tabs", len(goods), perTab, len(nasrunShopTabs))
+	}
+	for tab := range nasrunShopTabs {
+		scroll := goods[(tab+1)*perTab-1]
+		if scroll.Codename != enterworld.SkinChangeScrollCodename || scroll.HonorPrice != honorSkinScrollPrice ||
+			scroll.Price != goldSinkPrice(honorGoodsTestHour, honorSkinScrollMilliHours) || !scroll.CharacterBound {
+			t.Fatalf("tab %d ends with %+v", tab, scroll)
+		}
+	}
+	for _, good := range HonorEarnGoods(honorGoodsTestHour, false) {
+		if good.Codename == enterworld.SkinChangeScrollCodename {
+			t.Fatal("the scroll is listed with the skin rules off")
 		}
 	}
 }

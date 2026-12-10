@@ -264,7 +264,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Wave 1 \"Earn, Don't Buy\": attendance pays only when players find the calendar window, so the check-in comes to them."},
 		{Flag: enterworld.EnvSkinChangeRules, On: action.SkinChangeRulesFromEnv(),
 			Native: "The Character skin change scroll changes sex as often as it is used.",
-			Now:    "A change of sex opens again 30 days later; a change of face, height or build is free of it. Every new character gets one bound scroll that works up to level 40, skips the wait and leaves the bag at level 41. Each change of sex tells the character's guild \"<name> changed form\".",
+			Now:    "A change of sex opens again 30 days later; a change of face, height or build is free of it. Every new character gets one bound scroll that works up to level 40, skips the wait and leaves the bag at level 41. Each change of sex tells the character's guild \"<name> changed form\". With the Honor Shop's earned goods on, the scroll sells there for 150 honor plus 7 hours of gold, then 300 and 450 honor for later changes.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": a change of identity is earned and visible, and the starter copy fixes a day-one misclick."},
 		{Flag: action.EnvBalloonBuffOff, On: action.BalloonBuffOffFromEnv(),
 			Native: "v1.150 has no balloons; the later clients' mall balloons each cast a damage, absorb, STR or INT buff while worn.",

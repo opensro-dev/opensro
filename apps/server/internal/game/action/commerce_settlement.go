@@ -333,10 +333,13 @@ and a short balance refuses with its own code.
 func (s *commerceSettlement) chargeOfferPointPrices(offer commerce.Offer) bool {
 	quantity := uint64(s.q.Quantity)
 	if offer.HonorPrice > 0 {
-		if offer.HonorPrice > math.MaxUint32/quantity {
+		// The skin change scroll's honor rises with its buyer's changes
+		// (skinchange_rules.go); every other offer pays its price.
+		honorPrice := skinScrollHonorPrice(s.c, offer)
+		if honorPrice > math.MaxUint32/quantity {
 			return false
 		}
-		s.honorCost = offer.HonorPrice * quantity
+		s.honorCost = honorPrice * quantity
 		if s.honorCost > s.availableHonor {
 			s.refusal = wire.ErrCodeNotEnoughHonor
 			return false
