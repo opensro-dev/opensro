@@ -296,7 +296,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "questMarkerColors",
 						id: "experimental-quest-marker-colors",
 						label: "Quest marker colours",
-						description: "NPC quest marks: ? and ! coloured by quest type (daily, weekly).",
+						description: "NPC ? and ! quest marks coloured by quest type.",
 						origin: "later-native:v1.696"
 					},
 					{
