@@ -35,18 +35,28 @@ type recordingWallet struct {
 	balance     uint64
 	spent       uint64
 	goodsInDoor bool
+	// bySource is today's spend per ledger source (the daily caps).
+	bySource map[string]uint64
 }
 
 func (w *recordingWallet) Balance(*domain.Character) uint64 { return w.balance }
 
-func (w *recordingWallet) SpendInDoor(c *domain.Character, cost uint64, _ string) bool {
+func (w *recordingWallet) SpendInDoor(c *domain.Character, cost uint64, source, _ string) bool {
 	if w.balance < cost {
 		return false
 	}
 	w.goodsInDoor = len(c.MissionInventory) == 1
 	w.balance -= cost
 	w.spent += cost
+	if w.bySource == nil {
+		w.bySource = map[string]uint64{}
+	}
+	w.bySource[source] += cost
 	return true
+}
+
+func (w *recordingWallet) SpentToday(_ *domain.Character, source string) (uint64, error) {
+	return w.bySource[source], nil
 }
 
 /*

@@ -433,50 +433,6 @@ func (e *Engine) Weekly(c *domain.Character) int64 {
 	return weeklyIn(e.deps.Store.HonorBalanceOf(e.deps.Division, c.ID), e.config.WeekStart(e.deps.Now()))
 }
 
-/*
-================
-SpendInDoor
-
-Debits cost from the permanent balance of c and notes the ledger row,
-from inside the door that delivers what was bought (UpdateHonorInDoor):
-the caller's door commits both or neither. The weekly score and the
-ranking are never touched. False (nothing changed) when the balance is
-short; the caller checks it (Balance) before it changes anything, since
-a refused door keeps no rollback. Never takes mu.
-================
-*/
-func (e *Engine) SpendInDoor(c *domain.Character, cost uint64, ref string) bool {
-	if c == nil || cost == 0 || cost > math.MaxInt64 {
-		return false
-	}
-	now := e.deps.Now()
-	weekMs := e.config.WeekStart(now)
-	_, spent := e.deps.Store.UpdateHonorInDoor(e.deps.Division, c.ID,
-		func(current domain.CharacterHonor, _ string) (domain.CharacterHonor, domain.HonorLedgerRow, bool) {
-			if current.Balance < int64(cost) {
-				return current, domain.HonorLedgerRow{}, false
-			}
-			next := current
-			next.Balance -= int64(cost)
-			return next, domain.HonorLedgerRow{
-				AtMs: now.UnixMilli(), Source: SourceShop, Ref: ref, BalanceDelta: -int64(cost),
-				WeeklyAfter: weeklyIn(current, weekMs), BalanceAfter: next.Balance, WeekMs: weekMs,
-			}, true
-		})
-	return spent
-}
-
-/*
-================
-SpendNotice
-
-The notice a committed purchase leaves its buyer.
-================
-*/
-func SpendNotice(cost uint64, balance int64) string {
-	return fmt.Sprintf(spendNotice, cost, balance)
-}
-
 //============================================================================
 
 /*
