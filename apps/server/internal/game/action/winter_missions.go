@@ -161,14 +161,14 @@ Runtime.reportWinterKill
 
 A Snow Slave's kill counts once for the Snow Slave Hunting Event, its
 killer the would-be winner (amount 1). Called from the kill
-settlement, inside its door.
+settlement, inside its door; true when the mission counted it.
 ================
 */
-func (rt *Runtime) reportWinterKill(division string, killer *enterworld.Character, defeated monster.Instance, nowMs int64) {
+func (rt *Runtime) reportWinterKill(division string, killer *enterworld.Character, defeated monster.Instance, nowMs int64) bool {
 	if killer == nil || defeated.Ref.Codename != progression.ChristmasSnowSlaveCodename {
-		return
+		return false
 	}
-	rt.recordWinterMission(division, progression.WinterTriggerKill, 1, killer.Name, time.UnixMilli(nowMs))
+	return rt.recordWinterMission(division, progression.WinterTriggerKill, 1, killer.Name, time.UnixMilli(nowMs))
 }
 
 /*
@@ -177,7 +177,8 @@ Runtime.reportWinterExchange
 
 A So-ok click counts its gifts for the Snow Flake Event (amount = the
 exchanges of the talk). Called after the exchange commits,
-outside its door.
+outside its door, so a counted exchange pays its Server Mission honor
+here (mission_honor.go).
 ================
 */
 func (rt *Runtime) reportWinterExchange(character *enterworld.Character, gifts uint32) {
@@ -186,9 +187,23 @@ func (rt *Runtime) reportWinterExchange(character *enterworld.Character, gifts u
 	}
 	for _, population := range rt.Monsters.OpenWorldPopulations() {
 		if rt.findCharacter(population.Division, character.Name) == character {
-			rt.recordWinterMission(population.Division, progression.WinterTriggerExchange, int(gifts), character.Name, rt.Now())
+			rt.countWinterExchange(population.Division, character, gifts, rt.Now())
 			return
 		}
+	}
+}
+
+/*
+================
+Runtime.countWinterExchange
+
+One exchange into its division's Snow Flake Event; a counted exchange
+pays its Server Mission honor (mission_honor.go).
+================
+*/
+func (rt *Runtime) countWinterExchange(division string, character *enterworld.Character, gifts uint32, now time.Time) {
+	if rt.recordWinterMission(division, progression.WinterTriggerExchange, int(gifts), character.Name, now) {
+		rt.earnMissionHonor(missionHonorPlan(character, missionHonorExchange, now.UnixMilli()))
 	}
 }
 
@@ -198,23 +213,25 @@ Runtime.recordWinterMission
 
 One report into the division's missions; each completion waits for its
 reward delay. A division the tick has not prepared yet reports nothing.
+True when the report counted.
 ================
 */
-func (rt *Runtime) recordWinterMission(division string, trigger progression.WinterMissionTrigger, amount int, player string, now time.Time) {
+func (rt *Runtime) recordWinterMission(division string, trigger progression.WinterMissionTrigger, amount int, player string, now time.Time) bool {
 	if !rt.Christmas.ActiveAt(now) {
-		return
+		return false
 	}
 	w := &rt.winterMissions
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	state := w.divisions[division]
 	if state == nil {
-		return
+		return false
 	}
 	state.dirty = true
 	for _, done := range state.missions.Record(trigger, amount, player, state.online) {
 		w.pending = append(w.pending, winterReward{division: division, completion: done, dueAt: now.Add(progression.WinterMissionRewardDelay)})
 	}
+	return true
 }
 
 //============================================================================

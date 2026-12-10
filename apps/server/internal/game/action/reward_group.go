@@ -661,8 +661,11 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 		rt.triggerTempleKill(division, killer, impact.Instance, now)
 	}
 	// The winter Snow Slave Hunting Event counts the kill
-	// (winter_missions.go).
-	rt.reportWinterKill(division, killer, impact.Instance, now)
+	// (winter_missions.go); a counted kill plans its Server Mission
+	// honor, paid after this door (mission_honor.go).
+	if rt.reportWinterKill(division, killer, impact.Instance, now) && rt.HonorAwards != nil {
+		out.uniqueHonor = append(out.uniqueHonor, missionHonorPlan(killer, missionHonorKill, now))
+	}
 	// The achievement tracker (achievements.go, #3502 slice C) sees
 	// the same credited kill: a hunted monster only - the GM kill
 	// lane settles with the counting switch off, and a conjured
