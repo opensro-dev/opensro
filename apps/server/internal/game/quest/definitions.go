@@ -59,6 +59,10 @@ const (
 	// Appended, never inserted: these values are persisted in quest records
 	// and authored in JSON specs.
 	ObjectiveCollectionTheme
+	// ObjectiveJobWar is done when the character took part in a Job War
+	// run on the daily's day (jobwar_objective.go). Port-only, custom: only
+	// the daily-quest table authors it.
+	ObjectiveJobWar
 )
 
 /*
@@ -276,6 +280,11 @@ type QuestSpec struct {
 	// RewardSkillExp: skill EXP feeds progression's conversion quotient,
 	// this names the points themselves.
 	RewardSkillPoints int64
+	// RewardJobExp is job experience paid into the character's current job
+	// (ApplyJobExperience); a character holding no hunter or thief job is
+	// answered with JobRequiredSymbol and keeps the quest. Port-only,
+	// custom: only the daily-quest table sets it.
+	RewardJobExp int64
 	// RewardHonor is the Activity Honor the turn-in pays through the honor
 	// engine (honor_reward.go), keyed by quest and real day so a repeated
 	// delivery pays once. RewardHonorUnranked keeps it out of the weekly
@@ -313,6 +322,9 @@ type QuestSpec struct {
 	// answered with TurnInGoldShortSymbol and keeps the quest.
 	TurnInGold            int64
 	TurnInGoldShortSymbol string
+	// JobRequiredSymbol answers a RewardJobExp turn-in by a character
+	// holding no hunter or thief job.
+	JobRequiredSymbol string
 	// NPC/session fields are codename/symbol keyed because their numeric IDs
 	// are version-local. They are curated only where shipped dialogue text
 	// and the v1.188 mechanism establish a complete interaction segment.
@@ -670,7 +682,7 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 		}
 		// A new enum value needs an objective owner and lifecycle acceptance;
 		// it must never inherit the no-counter talk fallback by accident.
-		if spec.Objective != ObjectiveTalk && spec.Objective != ObjectiveCollect && spec.Objective != ObjectiveKill && spec.Objective != ObjectiveParallel && spec.Objective != ObjectiveDelivery && spec.Objective != ObjectiveCollectionTheme {
+		if spec.Objective != ObjectiveTalk && spec.Objective != ObjectiveCollect && spec.Objective != ObjectiveKill && spec.Objective != ObjectiveParallel && spec.Objective != ObjectiveDelivery && spec.Objective != ObjectiveCollectionTheme && spec.Objective != ObjectiveJobWar {
 			return nil, fmt.Errorf("quest %s unsupported objective kind %d", spec.Codename, spec.Objective)
 		}
 		row, ok := catalog.QuestByCodename(spec.Codename)

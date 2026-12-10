@@ -259,7 +259,7 @@ func BuildActiveQuestRecord(def *Definition, progress uint32) enterworld.ActiveQ
 		Description: def.ContentsSymbol,
 	}
 	switch def.Objective {
-	case ObjectiveCollect, ObjectiveKill, ObjectiveCollectionTheme:
+	case ObjectiveCollect, ObjectiveKill, ObjectiveCollectionTheme, ObjectiveJobWar:
 		// A kill counter and a Collection Book theme's registered count
 		// stop at the objective; a collect count is the raw balance
 		// (heldCollectCount).
@@ -375,6 +375,10 @@ func objectiveMet(c *enterworld.Character, def *Definition, record enterworld.Ac
 		// The native talisman mission's check: registered count ==
 		// CompleteNum (CMissionTalismanCollection::Check).
 		return collectionThemeAccomplished(c, def)
+	case ObjectiveJobWar:
+		// The progress the acceptance and JobWarUpdater set: a daily once
+		// done stays done until it is turned in.
+		return recordProgress(record) >= jobWarObjectiveCount
 	default:
 		return false
 	}
@@ -575,6 +579,10 @@ func (rt *Runtime) StartQuest(character *enterworld.Character, codename string) 
 			// so a theme finished before the acceptance stands complete at
 			// once (the theme-reward quest finding, claim 3.4).
 			progress = collectionThemeRegistered(character, def)
+		case ObjectiveJobWar:
+			// A run taken part in before the acceptance counts: the
+			// daily is the participation, not what follows the talk.
+			progress = rt.jobWarProgress(character)
 		}
 		record = BuildActiveQuestRecord(def, progress)
 		if def.Codename == easteu21QuestCodename {
