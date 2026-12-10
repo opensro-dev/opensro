@@ -5,6 +5,11 @@ import (
 	"opensro.online/server/internal/game/item/inventory"
 )
 
+// dissolveBoundRefusal answers a character-bound target (port-only,
+// custom, wave 1): the cannot-dissolve code an ineligible target gets,
+// because dissolving would turn an earned bound copy into free stones.
+const dissolveBoundRefusal = 6
+
 // dissolveRondo is the additive every equipment dissolution consumes.
 const dissolveRondo = "ITEM_ETC_ARCHEMY_RONDO_02"
 
@@ -58,6 +63,9 @@ func (c *Catalog) Dissolve(items []inventory.Item, r ProcessRequest, roll Roll) 
 		if target.Codename == dissolveRondo || (c.AlchemyBox && target.Codename == advancedRondo) {
 			target, named = named, target
 		}
+	}
+	if target.CharacterBound {
+		return out, Refusal(dissolveBoundRefusal)
 	}
 	ref := c.Items[target.Codename]
 	degree := ref.Degree()

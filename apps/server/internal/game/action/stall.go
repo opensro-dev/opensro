@@ -682,7 +682,7 @@ func (rt *Runtime) stallOfferable(division string, c *enterworld.Character, bagS
 	if item.RentExpiresUnix > 0 && item.RentExpiresUnix > rt.Now().Unix() {
 		return inventory.Item{}, wire.StallErrPeriodRunning
 	}
-	if !rt.Tradeable(item.Codename, item.ForgeBound, item.EarnedBought, item.Summon) {
+	if !rt.Tradeable(item.Codename, item.ForgeBound || item.CharacterBound, item.EarnedBought, item.Summon) {
 		return inventory.Item{}, wire.StallErrNotTradeable
 	}
 	return item, 0

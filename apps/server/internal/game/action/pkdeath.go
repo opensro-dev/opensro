@@ -292,6 +292,11 @@ func (rt *Runtime) deathDropSlots(c *enterworld.Character) []pk.DropSlot {
 		}
 		s := &slots[row.Slot]
 		s.Occupied = true
+		// Port-only, custom (wave 1): a character-bound row never drops,
+		// or a killer could take an earned copy off its character.
+		if row.CharacterBound {
+			continue
+		}
 		if refs == nil {
 			continue
 		}

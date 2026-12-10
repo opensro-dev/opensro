@@ -86,6 +86,14 @@ type InventoryRow struct {
 	// seal above still refuses first. Absent on every other row, which
 	// is the migration: pre-split mall items read as granted/bound.
 	EarnedBought bool `json:"earnedBought,omitempty"`
+	// CharacterBound marks an earned copy bound to the character that
+	// holds it (port-only, custom; the wave 1 Earn, Don't Buy rework):
+	// an Honor Shop item, an activity reward, a prize drawn with a bound
+	// card. It refuses every door an item can leave its character by -
+	// trade, stall, market, pet load, guild and account storage, NPC
+	// sale, alchemy dissolve and every ground drop, a death drop
+	// included. Absent on every native row and every row saved before.
+	CharacterBound bool `json:"characterBound,omitempty"`
 	// RentExpiresUnix is a rental's deletion time in unix seconds
 	// (native _RentItemInfo: a rented item's PeriodEndTime, filled from
 	// its scrap's refrentitem term at delivery, #4240). The world-entry

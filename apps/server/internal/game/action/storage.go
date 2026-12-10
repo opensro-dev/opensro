@@ -385,6 +385,11 @@ storableItem
 ================
 */
 func (rt *Runtime) storableItem(item inventory.Item) bool {
+	// Port-only, custom (wave 1): a character-bound copy stays with its
+	// character; a warehouse would hand it to the account's others.
+	if item.CharacterBound {
+		return false
+	}
 	// Port-only, not native (halloween.go): a sealed event helmet never
 	// enters either warehouse, however storable its row is.
 	if rt.HalloweenHelmetSeal.Sealed(item.Codename) {
@@ -419,6 +424,11 @@ carries (a sealed helmet, the mall copy) hold here too.
 ================
 */
 func (rt *Runtime) guildStorableItem(item inventory.Item) bool {
+	// Port-only, custom (wave 1): a character-bound copy stays with its
+	// character; a warehouse would hand it to the account's others.
+	if item.CharacterBound {
+		return false
+	}
 	if rt.HalloweenHelmetSeal.Sealed(item.Codename) {
 		return false
 	}

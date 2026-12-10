@@ -329,6 +329,9 @@ type WireItem struct {
 	// EarnedBought mirrors InventoryRow.EarnedBought (port only,
 	// issue #4133); never set for starter items.
 	EarnedBought bool
+	// CharacterBound mirrors InventoryRow.CharacterBound (port-only,
+	// custom); never set for starter items.
+	CharacterBound bool
 	// RentExpiresUnix mirrors InventoryRow.RentExpiresUnix (native
 	// _RentItemInfo, #4240); never set for starter items.
 	RentExpiresUnix int64
@@ -465,6 +468,7 @@ func EnsureMissionInventory(character *Character, equipRoster []WireItem) []Inve
 				Data:         item.Data, Summon: domain.CloneCOS(item.Summon),
 				ForgeBound:      item.ForgeBound,
 				EarnedBought:    item.EarnedBought,
+				CharacterBound:  item.CharacterBound,
 				RentExpiresUnix: item.RentExpiresUnix,
 			})
 		}
@@ -685,6 +689,7 @@ func InventoryWireItems(rows []InventoryRow) []WireItem {
 			LinkedStorage:   domain.CloneCOSContainer(row.LinkedStorage),
 			ForgeBound:      row.ForgeBound,
 			EarnedBought:    row.EarnedBought,
+			CharacterBound:  row.CharacterBound,
 			RentExpiresUnix: row.RentExpiresUnix,
 		})
 	}

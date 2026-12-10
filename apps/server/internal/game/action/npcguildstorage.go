@@ -362,7 +362,7 @@ func (rt *Runtime) applyGuildStorageMove(division string, c *enterworld.Characte
 	if personal == wire.MoveTypeStorageDeposit {
 		if snapshot := rt.characterSnapshot(division, c); snapshot != nil {
 			if row, present := bagOf(snapshot).At(q.SourceSlot); present &&
-				(row.ForgeBound || !rt.petLoadTradeable(snapshot, row)) {
+				(row.ForgeBound || row.CharacterBound || !rt.petLoadTradeable(snapshot, row)) {
 				return failureResult(errCodeInvalidStorageTarget)
 			}
 		}

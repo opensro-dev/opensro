@@ -408,6 +408,12 @@ func (s *commerceSettlement) sell() bool {
 		s.refusal = wire.ErrCodeCannotDealAtShop
 		return false
 	}
+	// Port-only, custom (wave 1): an earned character-bound copy is
+	// not sold for gold either, so earned goods never turn into gold.
+	if item.CharacterBound {
+		s.refusal = wire.ErrCodeCannotDealAtShop
+		return false
+	}
 	// Port-only, not native (#3906): a Magic Cube that still holds
 	// elixirs refuses the merchant (UIIT_STT_MAGIC_CUBE_STORE_SELL_
 	// ERROR / 01:8E). Empty cubes sell like any other mall item.

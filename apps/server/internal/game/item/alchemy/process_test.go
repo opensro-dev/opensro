@@ -212,3 +212,27 @@ func TestProcessDecoderRejectsTruncationTrailingAndDuplicateSlots(t *testing.T) 
 		t.Fatal(r, err)
 	}
 }
+
+/*
+================
+TestDissolveRefusesACharacterBoundTarget
+
+Port-only, custom (wave 1): a character-bound target is refused before
+any draw or consumption, so an earned bound copy never turns into free
+stones. The unbound control reaches the later assignment check instead.
+================
+*/
+func TestDissolveRefusesACharacterBoundTarget(t *testing.T) {
+	for _, bound := range []bool{true, false} {
+		c, items := fixture()
+		items[0].CharacterBound = bound
+		before := append([]inventory.Item(nil), items...)
+		_, err := c.Dissolve(items, ProcessRequest{BagEnd: domain.DefaultInventorySize, Mode: 3, Quantity: 1, Slots: []uint8{13}}, func() (uint32, error) { t.Fatal("dissolve drew randomness"); return 0, nil })
+		if refused := errors.Is(err, Refusal(dissolveBoundRefusal)); refused != bound {
+			t.Fatalf("bound=%v dissolve err = %v", bound, err)
+		}
+		if !reflect.DeepEqual(items, before) {
+			t.Fatalf("bound=%v the dissolve moved the bag", bound)
+		}
+	}
+}

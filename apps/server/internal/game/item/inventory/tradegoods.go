@@ -14,6 +14,7 @@ them stack (port-only, #583), and a merge must then keep that value.
 ForgeBound rides the same identity: a merge keeps the destination row
 and rewrites only its count, so bound quantity must never pour into an
 unbound row - it would come out tradeable (port-only, issue #1980).
+CharacterBound (port-only, custom) rides it for the same reason.
 
 ===========================================================================
 */
@@ -74,6 +75,9 @@ func stackIdentityMatches(a, b Item) bool {
 	if a.EarnedBought != b.EarnedBought {
 		return false
 	}
+	if a.CharacterBound != b.CharacterBound {
+		return false
+	}
 	// A merge keeps the destination row: two rentals of the same item
 	// with different clocks must never pour into one row (#4240).
 	if a.RentExpiresUnix != b.RentExpiresUnix {
@@ -103,7 +107,7 @@ the transfer and the door share this one test so they cannot drift.
 */
 func WholeStackIdentityMatches(a, b Item, stackCap uint16) bool {
 	if stackCap == 1 && a.Quantity == 1 && b.Quantity == 1 {
-		return a.ForgeBound == b.ForgeBound && a.EarnedBought == b.EarnedBought &&
+		return a.ForgeBound == b.ForgeBound && a.EarnedBought == b.EarnedBought && a.CharacterBound == b.CharacterBound &&
 			a.RentExpiresUnix == b.RentExpiresUnix && nativeStackIdentityMatches(a, b)
 	}
 	return stackIdentityMatches(a, b)
