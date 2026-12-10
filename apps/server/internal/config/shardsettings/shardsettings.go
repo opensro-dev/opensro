@@ -19,75 +19,16 @@ Port-only beta rules (SRO_BETA_*) default native here (#606): off, rate 1,
 no bands. A deployment names its own beta values in its environment; ours
 are config/shard-settings.json, which the release passes to sro-nomad.
 
+This file is the table alone, kept whole: the asset build reads its rows
+as text (scripts/core/build_env.py, scripts/lib/buildSettings.mjs,
+scripts/build/shared/shardSwitch.mjs), and the release's server data key
+follows this one file. A row's shape is setting.go, its origin kinds
+origin.go, the job's other variables notsettings.go, and reading a row's
+value shardsettings_resolve.go.
+
 ===========================================================================
 */
 package shardsettings
-
-// The GameWorld job's variable that carries every table-filled setting
-// as environment name to value (opensro-ops #683, gameworld.nomad.hcl
-// merges it into the task's env).
-const JobEnvVariable = "shard_env"
-
-/*
-================
-Source
-
-Who fills a setting's job variable.
-================
-*/
-type Source int
-
-const (
-	// FromTable: sro-nomad passes the operator's value, else Default.
-	FromTable Source = iota
-	// Built: sro-nomad computes the value itself (a state file or a parsed
-	// list); the table still holds the default the job file and the
-	// catalogue use.
-	Built
-)
-
-/*
-================
-ValueValidation
-
-The gameplay-owned parser the deployer applies to an effective job value.
-These beta controls are port-only, not native. Validation never chooses a
-default or changes the setting's value.
-================
-*/
-type ValueValidation int
-
-const (
-	ValueUnchecked ValueValidation = iota
-	ValueSwitch
-	ValueBetaGrowth
-	ValueBetaDropMix
-	ValueBetaSilk
-	// ValueBetaGrowthBands is progression.ParseGrowthBands's band list.
-	ValueBetaGrowthBands
-	// ValueHwanKnob is quest.HwanKnobsFromEnv's parser for the setting's own
-	// variable (the Blue Berserk quest knobs).
-	ValueHwanKnob
-)
-
-/*
-================
-Setting
-
-One shard setting. Catalogue marks the settings sro-catalogue reads (what
-the site publishes depends on them); the rest are server only. Origin
-says which spec a change to the row is held to (#5934).
-================
-*/
-type Setting struct {
-	Env        string
-	NomadVar   string
-	Default    string
-	Catalogue  bool
-	Source     Source
-	Validation ValueValidation
-	Origin     Origin
-}
 
 // Settings is the table, in the job file's order.
 var Settings = []Setting{
@@ -960,41 +901,4 @@ var Settings = []Setting{
 	// entry otherwise). "off" sends every record raw. Server only: a
 	// client always asks, and the record itself says what it is.
 	{Env: "SRO_WEBTRANSPORT_COMPRESSION", NomadVar: "webtransport_compression", Default: "off"},
-}
-
-// NotSettings are the job's other SRO_ variables: what a deployment
-// derives (identity, paths, topology, release), not a rule it chooses.
-// Each says why it is not in Settings; a test keeps the job file, Settings
-// and this list in step.
-var NotSettings = map[string]string{
-	"SRO_SHARD_ID":                         "shard identity, from the catalogue",
-	"SRO_SHARD_CATALOG_PATH":               "path to the shard catalogue",
-	"SRO_AUTHORITY_STATE_DIR":              "path to the shard's authority store",
-	"SRO_SERVER_GAME_DATA_ROOT":            "path to the released server game data",
-	"SRO_SERVER_GAME_DATA_MANIFEST_DIGEST": "identity of the released server game data",
-	"SRO_GM_CHARACTERS":                    "operator GM grants, from the state directory",
-	"SRO_GAMEWORLD_PRIVATE_NETWORK":        "host topology",
-	"SRO_CONTRIBUTORS_FILE":                "path to the operations sync's members file (opensro-ops#325)",
-	"SRO_AGENT_URL":                        "the agent's address, fixed at deploy time",
-	"SRO_BENCHMARK_FIXTURE_CONTROL":        "derived from the host network and namespace",
-	"SRO_MOVE_PATH_GUARD":                  "movement enforcement mode, operational",
-	"SRO_MOVE_CLIENT_CLIP":                 "movement enforcement mode, operational",
-	"SRO_MAINTENANCE_GATE_PATH":            "release path: the maintenance gate file",
-	"SRO_STANDBY_HANDOVER":                 "release machinery: the canary standby handover posture (opensro-ops#281), operational",
-	"SRO_PUBLIC_API_ADDR":                  "the public API listener, per shard",
-	"SRO_TRANSPORT_TLS_ID":                 "transport certificate identity",
-	"SRO_RELEASE_ID":                       "release identity",
-	// The store's write path (#2802, port-only): it moves the SQLite
-	// commit off the store lock; what a player plays is unchanged.
-	"SRO_STORE_ASYNC_COMMIT": "store write path: the asynchronous commit writer",
-	// The monster leg's worker pool (#2137, port-only): it plans the leg
-	// on more cores and commits in the serial order; what a player plays
-	// is unchanged (#2150, the tick target).
-	"SRO_MONSTER_LEG_WORKERS": "tick concurrency: the monster leg's planning workers",
-	// The bug-report set (opensro-ops #213): the GameWorld hosts /report
-	// beside the Agent and reads the same operator values; they shape report
-	// delivery, not the game a player plays.
-	"SRO_BUG_REPORT_REPLAY_DEFAULT": "bug-report delivery: replay recording default",
-	"SRO_BUG_REPORT_MAX_BYTES":      "bug-report delivery: attachment size cap",
-	"SRO_BUG_REPORT_DIRECTORY":      "bug-report delivery: report archive path",
 }
