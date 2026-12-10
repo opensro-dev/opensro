@@ -228,7 +228,7 @@ func TestAvatarDress4xMdiaAndLucaInCombat(t *testing.T) {
 }
 
 // A worn job suit ships with durability 0 and is never broken
-// (equip-item load 0x495C00), so its MATTR_STR_3JOB ('strj',
+// (the equip-item load), so its MATTR_STR_3JOB ('strj',
 // GItemEquip's keeper entry 1) raises STR like any option (#bug-reports,
 // "Job outfit ... shows only 1 STR").
 func TestWornJobSuitStrengthOptionApplies(t *testing.T) {

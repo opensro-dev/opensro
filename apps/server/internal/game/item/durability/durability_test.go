@@ -59,8 +59,8 @@ func TestWriteAuthorityAndAssertionDomains(t *testing.T) {
 }
 
 // A job suit (and a free-battle cape) ships with durability 0 and is
-// never broken in the world (equip-item load 0x495C00, job-item test
-// 0x483240); an ordinary garment at durability 0 still is, and a write
+// never broken in the world (the equip-item load and its job-item
+// test); an ordinary garment at durability 0 still is, and a write
 // that drives a job item to 0 keeps the durability-write rule (Broken).
 func TestJobEquipIsNeverBrokenWhenWorn(t *testing.T) {
 	const jobSuit, cape, garment = 0x13AC, 0x2BAC, 0x132C // TID 3.1.7.2, 3.1.7.5, 3.1.6.2

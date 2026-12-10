@@ -8,7 +8,7 @@ var ErrNativeDomain = errors.New("durability: native signed assertion domain")
 var ErrWriteDenied = errors.New("durability: item record mutation disabled")
 
 // jobEquipFamily is TID3 7, job suits and free-battle capes:
-// the server's job-item test (virtual slot 260, 0x483240) is
+// the server's job-item test (virtual slot 260) is
 // (tid & 0x780) == 0x380.
 const jobEquipFamily = 7
 
@@ -25,9 +25,9 @@ func Broken(tid uint16, requested bool) bool {
 }
 
 // Worn is the +190 flag an item carries once it is in the world, read
-// from its stored durability: the server's equip-item load (0x495C00)
+// from its stored durability: the server's equip-item load
 // clears it for a job item before any durability test, and runs the
-// durability-write rule (Broken, 0x495980) on every other. Job suits and capes ship with no
+// durability-write rule (Broken) on every other. Job suits and capes ship with no
 // durability, so stored 0 is their normal state, not a broken one.
 func Worn(tid uint16, zero bool) bool {
 	if equipment(tid) && (tid>>7)&15 == jobEquipFamily {
