@@ -49,7 +49,7 @@ allDailiesLoaded
 */
 func allDailiesLoaded() *fakeDailyDefinitions {
 	f := &fakeDailyDefinitions{loaded: map[string]bool{}}
-	for _, code := range quest.DailyQuestCodenames(true) {
+	for _, code := range quest.DailyQuestCodenames(false) {
 		f.loaded[code] = true
 	}
 	return f

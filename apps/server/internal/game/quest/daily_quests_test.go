@@ -57,8 +57,10 @@ func TestDailyQuestTableProjectsMock(t *testing.T) {
 	if s.OfferPromptSymbol != talk+"_01" || s.InventoryFullSymbol != talk+"_05" || s.CompletePromptSymbol != talk+"_06" || s.CountLimitSymbol != talk+"_CL" {
 		t.Fatalf("talk symbols = %s %s %s %s", s.OfferPromptSymbol, s.InventoryFullSymbol, s.CompletePromptSymbol, s.CountLimitSymbol)
 	}
-	if s.AcceptanceUnavailable != "" {
-		t.Fatalf("enabled mock is closed: %q", s.AcceptanceUnavailable)
+	// The shipped mock is the table's worked example, disabled (owner,
+	// #6167): it is staged and loaded but never offered.
+	if s.AcceptanceUnavailable != dailyClosedReason {
+		t.Fatalf("shipped mock is open: %q", s.AcceptanceUnavailable)
 	}
 }
 
@@ -189,7 +191,9 @@ func writeDailyCatalog(t *testing.T) *Catalog {
 ================
 dailyQuestRuntime
 
-A runtime over the daily catalog whose granters always apply.
+A runtime over the daily catalog whose granters always apply, with the
+shipped mock opened as an enabled row would be: the table ships it
+disabled, as its worked example.
 ================
 */
 func dailyQuestRuntime(t *testing.T) *Runtime {
@@ -198,6 +202,11 @@ func dailyQuestRuntime(t *testing.T) *Runtime {
 	if err != nil {
 		t.Fatalf("LoadDefinitions: %v", err)
 	}
+	mock, ok := defs.ByCodename(dailyMockCode)
+	if !ok {
+		t.Fatal("the daily mock is not loaded")
+	}
+	mock.AcceptanceUnavailable = ""
 	rt, err := NewRuntime(&enterworld.Deps{}, defs,
 		func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true },
 		func(*enterworld.Character, int64) ([]wire.Frame, bool) { return nil, true })

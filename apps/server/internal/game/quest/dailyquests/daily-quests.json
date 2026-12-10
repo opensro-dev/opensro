@@ -3,7 +3,7 @@
 		{
 			"codename": "QSP_PORT_DAILY_CH_MANGNYANG",
 			"id": 30001,
-			"enabled": true,
+			"enabled": false,
 			"npc": "NPC_CH_DAYMISSION",
 			"minLevel": 1,
 			"objective": { "kind": "kill", "monsters": ["MOB_CH_MANGNYANG"], "count": 5 },

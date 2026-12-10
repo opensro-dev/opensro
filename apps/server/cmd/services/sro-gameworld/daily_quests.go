@@ -43,6 +43,9 @@ type dailyQuestDefinitions interface {
 applyDailyQuestSwitch
 
 Reads SRO_DAILY_QUESTS once, before any character can talk to a manager.
+On, every table row must be loaded, disabled ones too: the importer
+stages each row whatever its enabled flag, so a missing one means a build
+without the managers' layer, not a row left out on purpose.
 ================
 */
 func applyDailyQuestSwitch(defs dailyQuestDefinitions) error {
@@ -61,7 +64,7 @@ func applyDailyQuestSwitch(defs dailyQuestDefinitions) error {
 	if !managers {
 		return fmt.Errorf("%s=on needs %s=on: no manager would stand to give the daily quests", quest.EnvDailyQuests, simulation.EnvDailyQuestManagers)
 	}
-	for _, code := range quest.DailyQuestCodenames(true) {
+	for _, code := range quest.DailyQuestCodenames(false) {
 		if _, ok := defs.ByCodename(code); !ok {
 			return fmt.Errorf("%s=on but daily quest %s has no staged rows: build with SRO_V1696_ROOT set (the managers' layer stages them)", quest.EnvDailyQuests, code)
 		}
