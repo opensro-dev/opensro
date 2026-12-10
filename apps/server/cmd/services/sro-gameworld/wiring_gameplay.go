@@ -404,6 +404,13 @@ func newGameplayPlane(
 	// SRO_NASRUN_UNIQUE_DROPS (port-only, not native, #3456 3b): the Devil's Spirit
 	// token goods on the honor stores (commerce/nasrungoods.go).
 	extraGoods = append(extraGoods, commerce.NasrunGoodsFromEnv()...)
+	// SRO_HONOR_EARN_GOODS (port-only, custom, wave 1 slice 3): the Item
+	// Mall's power goods, bound, on the same tabs (commerce/honorgoods.go).
+	earnGoods, err := commerce.HonorEarnGoodsFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	extraGoods = append(extraGoods, earnGoods...)
 	// SRO_BATTLE_ARENA (port-only, not native, #3910): the arena coin
 	// store on its own two tabs (commerce/arenastore.go).
 	arenaGoods, err := commerce.ArenaStoreGoodsFromEnv()

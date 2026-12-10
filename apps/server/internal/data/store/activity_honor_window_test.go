@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-activity_honor_windows_test.go - the honor ledger's time windows
+activity_honor_window_test.go - the honor ledger's time windows
 
 The overall daily cap (wave 1, slice 2) reads every source's credits at
 once: only credits inside the window count, summed by source, and a

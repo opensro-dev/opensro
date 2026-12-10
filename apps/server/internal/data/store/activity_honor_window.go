@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-activity_honor_windows.go - the honor ledger's time windows
+activity_honor_window.go - the honor ledger's time windows
 
 Port-only, not native (SRO_ACTIVITY_HONOR). The sums the daily caps read
 (honor.Store): one source's credits for one character, and since the

@@ -26,7 +26,9 @@ GrantMarks
 The instance marks a delivery stamps on every item it grants. Bound seals
 the item through the inventory's one bound flag
 (inventory.Item.ForgeBound); EarnedBought records a payment made wholly
-with earned Silk (inventory.Item.EarnedBought, #4133). NowUnix is the
+with earned Silk (inventory.Item.EarnedBought, #4133). CharacterBound
+binds the item to its buyer (inventory.Item.CharacterBound, an earned
+Honor Shop good). NowUnix is the
 delivery clock a rental's expiry is stamped from (native _RentItemInfo:
 the clock runs from acquisition, #4240); a rental granted without one
 refuses - it would ship permanently. The Item Mall passes what its
@@ -35,9 +37,10 @@ zero value - neither mark.
 ================
 */
 type GrantMarks struct {
-	Bound        bool
-	EarnedBought bool
-	NowUnix      int64
+	Bound          bool
+	EarnedBought   bool
+	CharacterBound bool
+	NowUnix        int64
 }
 
 /*
@@ -82,7 +85,7 @@ func GrantPackage(inv *inventory.Inventory, contents []Content, quantity uint16,
 				}
 				rentExpires = marks.NowUnix + int64(template.RentMinutes)*60
 			}
-			item := inventory.Item{TradeOwner: template.TradeOwner, RefObjID: template.Ref.RefObjID, Codename: template.Ref.Codename, TypeFlags: template.Ref.TypeFlags(), Plus: template.Plus, VarianceBits: template.Variance, Durability: template.Data, MagicOptions: append([]uint64(nil), template.Magic...), Quantity: amount, ForgeBound: marks.Bound, EarnedBought: marks.EarnedBought, RentExpiresUnix: rentExpires}
+			item := inventory.Item{TradeOwner: template.TradeOwner, RefObjID: template.Ref.RefObjID, Codename: template.Ref.Codename, TypeFlags: template.Ref.TypeFlags(), Plus: template.Plus, VarianceBits: template.Variance, Durability: template.Data, MagicOptions: append([]uint64(nil), template.Magic...), Quantity: amount, ForgeBound: marks.Bound, EarnedBought: marks.EarnedBought, CharacterBound: marks.CharacterBound, RentExpiresUnix: rentExpires}
 			var slot uint8
 			if stackable {
 				grant, fault := inv.GrantStack(item, template.Stack)
