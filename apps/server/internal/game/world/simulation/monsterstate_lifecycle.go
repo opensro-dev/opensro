@@ -64,6 +64,9 @@ type nestRuntime struct {
 	// occupant replaces the nest's authored reference.
 	vacant   bool
 	occupant uint32
+	// heldBy is the released unique that still holds the nest
+	// (SRO_UNIQUE_HOLDS_NEST, unique_nest_hold.go); noHolder otherwise.
+	heldBy uint32
 }
 
 /*
@@ -684,6 +687,9 @@ func (s *MonsterState) Defeat(divisionID string, gid uint32, at time.Time) bool 
 	state.removeRegionGid(instance.Spawn.RegionID, gid)
 	if attached {
 		s.nestDeath(state, index, at.UnixMilli())
+	}
+	if instance.NestDetached {
+		s.releaseHeldNest(state, gid, at.UnixMilli())
 	}
 	if s.tombChain != nil {
 		s.tombChain.onInstanceDefeated(s, state, gid, at.UnixMilli())

@@ -18,6 +18,9 @@ func (s *MonsterState) detachNestLocked(state *divisionMonsterState, gid uint32,
 	delete(state.gidNests, gid)
 	actor.NestDetached = true
 	state.instances.set(gid, actor)
+	if s.holdReleasedUnique(state, index, gid) {
+		return true
+	}
 	s.nestDeath(state, index, now)
 	return true
 }
