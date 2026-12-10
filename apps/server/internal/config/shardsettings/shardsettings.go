@@ -758,6 +758,8 @@ var Settings = []Setting{
 	{Env: "SRO_HONOR_EARN_GOODS", NomadVar: "honor_earn_goods", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Wave 1 slice 12: the mall balloons are worn without their buff.
 	{Env: "SRO_BALLOON_BUFF_OFF", NomadVar: "balloon_buff_off", Default: "off", Origin: OriginCustom},
+	// Wave 1 slice 5: the skin change cooldown, starter copy and guild line.
+	{Env: "SRO_SKIN_CHANGE_RULES", NomadVar: "skin_change_rules", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_ALCHEMY_NO_ASSIMILATION", NomadVar: "alchemy_no_assimilation", Default: "on"},
 	// Owner, 2026-10-14: 8 per ambush (was 16), thieves and hunters alike.
 	{Env: "SRO_CARAVAN_BANDIT_CAP", NomadVar: "caravan_bandit_cap", Default: "8"},

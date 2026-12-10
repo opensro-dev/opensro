@@ -236,6 +236,9 @@ func newGameplayPlane(
 	// SRO_BALLOON_BUFF_OFF (port-only, custom, wave 1 slice 12): the mall
 	// balloons are cosmetic (action/ballooneffect.go).
 	items.BalloonBuffOff = action.BalloonBuffOffFromEnv()
+	// SRO_SKIN_CHANGE_RULES (port-only, custom, wave 1 slice 5): the
+	// skin change cooldown, starter copy and guild line.
+	items.SkinChangeRules = action.SkinChangeRulesFromEnv()
 	if items.FellowRiding {
 		log.Infof("pets: Fellow riding ON (%s): a summoned Fellow carries its rider on the saddle model", action.EnvFellowRiding)
 	}

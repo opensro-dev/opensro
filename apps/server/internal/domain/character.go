@@ -763,6 +763,13 @@ type Character struct {
 	// mutation door on every grant or revoke.
 	// False means an ordinary player.
 	GMPrivilege bool `json:"gmPrivilege,omitempty"`
+	// SexChanges counts the character's sex changes with an earned skin
+	// scroll (the Honor Shop scroll's rising price), and
+	// StarterSkinScrolls how many of its bound skin scrolls are the
+	// starter copy (port-only, custom; see SexChangedUnix). Bytes, in the
+	// padding before GMCapabilities.
+	SexChanges         uint8 `json:"sexChanges,omitempty"`
+	StarterSkinScrolls uint8 `json:"starterSkinScrolls,omitempty"`
 	// GMCapabilities are the staff.Capability bits the GM may use
 	// (port-only, not native; owner decision 2026-11-23). The original
 	// has one GM bit; the staff book splits it per command, and the GM
@@ -779,6 +786,14 @@ type Character struct {
 	PCRoomEvent bool               `json:"pcRoomEvent,omitempty"`
 	AutoPotion  AutoPotionSettings `json:"autoPotion"`
 	Macro       MacroSettings      `json:"macro,omitzero"`
+	// SexChangedUnix is when the character last changed sex with an
+	// earned skin change scroll, in unix seconds: the 30-day cooldown
+	// (port-only, custom; wave 1 slice 5, SRO_SKIN_CHANGE_RULES; its two
+	// counters sit after GMPrivilege). Top-level, so the schema step is
+	// additive. The skin record's three fields fill padding holes, so the
+	// struct keeps its size: every tick copies characters, and a byte
+	// more crosses a Go size class (action TestTickAllocationBudget).
+	SexChangedUnix uint32 `json:"sexChangedUnix,omitempty"`
 	// Keep new macro fields at the top level so older stores in the read window can round-trip them.
 	// Publish by replacing the pointer, never mutating its array in place.
 	MacroGearRefs *[MacroGearRefs]uint32 `json:"macroGearRefs,omitempty"`

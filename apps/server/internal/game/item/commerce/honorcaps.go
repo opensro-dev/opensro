@@ -1,0 +1,120 @@
+/*
+===========================================================================
+
+honorcaps.go - the earned goods' daily purchase caps
+
+Port-only, custom (wave 1 "Earn, Don't Buy", slice 3). The spec caps two
+of the earned goods (honorgoods.go) per character per honor day: three
+Gacha Cards and two booster uses. A capped good's honor spend is noted
+in the ledger under its own source (HonorShopSource), so the cap counts
+the day's buys from the ledger (honor.Engine.SpentToday) and a restart
+forgets none.
+
+A cap counts uses, not items: a member's spend divided by the honor one
+use of it costs. A two-use booster costs two uses' honor, so it fills
+two of the day's booster uses, as its price says.
+
+===========================================================================
+*/
+package commerce
+
+import (
+	"strings"
+
+	"opensro.online/server/internal/game/honor"
+)
+
+// The daily limits, in uses.
+const (
+	honorGachaDailyLimit   = 3
+	honorBoosterDailyLimit = 2
+)
+
+// honorShopSourceSeparator joins the shop's source and an item codename.
+const honorShopSourceSeparator = ":"
+
+/*
+================
+HonorCapMember
+
+One good a cap counts, and the honor one use of it costs.
+================
+*/
+type HonorCapMember struct {
+	Codename string
+	PerUse   uint64
+}
+
+/*
+================
+HonorDailyCap
+
+A group of goods one character may buy only Limit uses of per honor
+day; Label names them in the refusal notice.
+================
+*/
+type HonorDailyCap struct {
+	Label   string
+	Limit   uint64
+	Members []HonorCapMember
+}
+
+// honorDailyCaps are the spec's caps on the earned goods.
+var honorDailyCaps = []HonorDailyCap{
+	{Label: "Gacha Cards", Limit: honorGachaDailyLimit, Members: []HonorCapMember{
+		{"ITEM_MALL_GACHA_CARD", honorGachaCardPrice},
+	}},
+	{Label: "booster uses", Limit: honorBoosterDailyLimit, Members: []HonorCapMember{
+		{"ITEM_MALL_100_EXP_SCROLL_1TIME", honorBooster100Price},
+		{"ITEM_MALL_100_EXP_SCROLL_2TIME", honorBooster100Price},
+		{"ITEM_MALL_100_SKILL_EXP_SCROLL_1TIME", honorBooster100Price},
+		{"ITEM_MALL_100_SKILL_EXP_SCROLL_2TIME", honorBooster100Price},
+		{"ITEM_MALL_200_SKILL_EXP_SCROLL_1TIME", honorBooster200Price},
+		{"ITEM_MALL_200_SKILL_EXP_SCROLL_2TIME", honorBooster200Price},
+	}},
+}
+
+/*
+================
+HonorDailyCapFor
+
+The cap codename falls under, and its member row.
+================
+*/
+func HonorDailyCapFor(codename string) (HonorDailyCap, HonorCapMember, bool) {
+	for _, cap := range honorDailyCaps {
+		for _, member := range cap.Members {
+			if member.Codename == codename {
+				return cap, member, true
+			}
+		}
+	}
+	return HonorDailyCap{}, HonorCapMember{}, false
+}
+
+/*
+================
+HonorShopSource
+
+The ledger source a capped good's honor spend is noted under: the
+shop's source and the item, lower-cased as every honor source is.
+================
+*/
+func HonorShopSource(codename string) string {
+	return honor.SourceShop + honorShopSourceSeparator + strings.ToLower(codename)
+}
+
+/*
+================
+HonorCapUses
+
+The uses honor spent on member buys: never a fraction, since every
+price is a whole number of uses.
+================
+*/
+func HonorCapUses(member HonorCapMember, honorSpent uint64) uint64 {
+	if member.PerUse == 0 {
+		return 0
+	}
+	return honorSpent / member.PerUse
+}

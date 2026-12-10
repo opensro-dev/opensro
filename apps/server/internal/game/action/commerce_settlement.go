@@ -80,6 +80,7 @@ type commerceSettlement struct {
 	collected      int64
 	guildPointCost uint64
 	honorCost      uint64
+	honorSource    string
 	// credit is the gold the sale in flight pays the seller.
 	credit       uint64
 	payouts      []tradePayout
@@ -196,7 +197,7 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 		// Port-only (SRO_ACTIVITY_HONOR): the debit rides this door with the
 		// goods. The balance was checked above against the live record,
 		// so it cannot come up short here.
-		if !rt.HonorWallet.SpendInDoor(c, s.honorCost, honorSpendRef(s.npc.RefObjID, q)) {
+		if !rt.HonorWallet.SpendInDoor(c, s.honorCost, s.honorSource, honorSpendRef(s.npc.RefObjID, q)) {
 			log.Errorf("commerce: honor debit of %d refused after its check for %s", s.honorCost, c.Name)
 		}
 	}
@@ -246,6 +247,7 @@ func (s *commerceSettlement) buy() bool {
 	if offer == nil || q.Quantity == 0 {
 		return false
 	}
+	s.honorSource = honorSpendSource(*offer)
 	unit, valid := offerUnitPrice(*offer, rt.commerceTax(s.division, s.npc, s.c))
 	if !valid || unit > math.MaxInt64/uint64(q.Quantity) {
 		return false

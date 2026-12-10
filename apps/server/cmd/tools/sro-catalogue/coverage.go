@@ -267,6 +267,7 @@ var catalogueExempt = map[string]string{
 	"SRO_MALL_EXTRA_GOODS":                     "the Item Mall's listing; the catalogue publishes no mall listing, and items.json publishes the goods either way",
 	"SRO_MALL_CATEGORIES":                      "the Item Mall's categories and listing; the catalogue publishes no mall listing, and items.json publishes the goods either way",
 	"SRO_GACHA_EARN_SOURCES":                   "the activities' item rewards in the GameWorld; the catalogue publishes no reward grant",
+	"SRO_SKIN_CHANGE_RULES":                    "a skin scroll's use and a new character's bag in the GameWorld; the catalogue publishes neither",
 	"SRO_BALLOON_BUFF_OFF":                     "a worn balloon's buff in the GameWorld; the catalogue publishes no buff",
 	"SRO_MALL_POWER_ITEMS_OFF":                 "the Item Mall's listing; the catalogue publishes no mall listing, and items.json publishes the goods either way",
 	"SRO_MALL_P2W_SCROLLS_OFF":                 "the Item Mall's listing; the catalogue publishes no mall listing, and items.json publishes the scrolls either way",

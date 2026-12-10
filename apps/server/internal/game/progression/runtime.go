@@ -173,6 +173,10 @@ type Runtime struct {
 	NowMs func() int64
 	// Growth is the closed-beta rate switch (growth.go); zero is native.
 	Growth GrowthRates
+	// LevelsGained runs inside a level-up's door after the level commits
+	// and returns its frames (port-only: the starter skin scroll leaves at
+	// 41, action.Runtime.RetireStarterSkinScroll); nil runs nothing.
+	LevelsGained func(*enterworld.Character) []wire.Frame
 	// LevelLimit is set at startup; zero keeps the native cap (levelcap.go).
 	LevelLimit int64
 	// MasteryTotalOverride is the beta budget; zero keeps native race rules.

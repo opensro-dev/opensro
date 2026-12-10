@@ -12,13 +12,24 @@ family pair (res/item/etc/mall_balloon_l_<family>.bsr and _r_) by
 codename, so the import writes the right-hand resource into the model
 column and checks both halves exist.
 
+Wave 1 "Earn, Don't Buy" (slice 12, decision 13; port-only, custom):
+with the shard switch SRO_BALLOON_BUFF_OFF on, the server takes the
+balloons' buff away, and the build rewrites their text to match
+(cosmetic_texts): the name drops its buff in brackets ("Roc Balloon
+(Damage Increase)" reads "Roc Balloon") and the tooltip says the balloon
+is cosmetic instead of naming its buff, its 30 minutes and which buffs
+it stacks with. Off (the default) keeps the later client's text.
+
 ===========================================================================
 """
+import re
+
 from cap110 import cap110_items as items
 from cap110 import cap110_skills as skills
 from content import alexandria_npcs as text_tables
 from content import later_tables
 from content import variant_tables
+from core import build_env
 from core import skilldata_enc as skill_tables
 from core import sro_pk2
 from vsro import import_vsro_alexandria as tables
@@ -39,6 +50,23 @@ SKILL_INDEX = "skilldata.txt"
 # reads the same three cells of the native skill layout).
 SKILL_NAME_KEY = 62
 SKILL_DESCRIPTION_KEYS = (64, 65)
+# The shard switch that makes the balloons cosmetic (the server's
+# action/ballooneffect.go), and the text it rewrites: the balloon rows'
+# name symbols, the tooltip key suffix, the name's bracketed buff, the
+# tooltip's shape clause it keeps, and the cosmetic tooltip.
+BUFF_OFF_FLAG = "SRO_BALLOON_BUFF_OFF"
+BALLOON_TEXT_PREFIX = "SN_" + BALLOON_PREFIX
+TOOLTIP_SUFFIX = "_TT_DESC"
+NAME_BUFF = re.compile(r" \([^()]*\)$")
+TOOLTIP_SHAPE = re.compile(r"This balloon, shaped like [^,.<]+")
+COSMETIC_TOOLTIP = "<sml2>{shape}, floats beside you while worn. It is cosmetic and grants no buff.</sml2>"
+# A text row's key and first text cell (the VSRO textdata layout).
+TEXT_KEY = 1
+TEXT_FIRST = 2
+TEXT_ENGLISH = text_tables.TEXT_ENGLISH_COLUMN
+TEXT_CELL_SEPARATOR = "\t"
+TEXT_RECORD_END = "\r\n"
+UTF16_LE_MARK = b"\xff\xfe"
 
 
 # ================
@@ -198,3 +226,49 @@ def import_balloon_skills(variant, read_later, balloons, later_texts, merged_tex
 # ================
 def remove_balloon_skills(variant):
 	variant_tables.remove_shard(variant, SKILL_INDEX, BALLOON_SKILL_SHARD)
+
+
+# ================
+# cosmetic_text
+#
+# One balloon text cell as the cosmetic balloon reads: a name without its
+# bracketed buff, a tooltip with only the shape clause. A tooltip that
+# names no shape keeps its text: there is nothing to say in its place.
+# ================
+def cosmetic_text(key, english):
+	if not key.endswith(TOOLTIP_SUFFIX):
+		return NAME_BUFF.sub("", english)
+	shape = TOOLTIP_SHAPE.search(english)
+	if shape is None:
+		return english
+	return COSMETIC_TOOLTIP.format(shape=shape.group(0))
+
+
+# ================
+# cosmetic_record
+#
+# One text record with every cell that held the English text rewritten
+# (a later row copies its English into absent translations); records of
+# other keys pass through unchanged.
+# ================
+def cosmetic_record(record):
+	cells = record.split(TEXT_CELL_SEPARATOR)
+	if len(cells) <= TEXT_ENGLISH or not cells[TEXT_KEY].startswith(BALLOON_TEXT_PREFIX):
+		return record
+	english = cells[TEXT_ENGLISH]
+	cosmetic = cosmetic_text(cells[TEXT_KEY], english)
+	cells[TEXT_FIRST:] = [cosmetic if cell == english else cell for cell in cells[TEXT_FIRST:]]
+	return TEXT_CELL_SEPARATOR.join(cells)
+
+
+# ================
+# cosmetic_texts
+#
+# The merged name table with the balloon rows rewritten while
+# SRO_BALLOON_BUFF_OFF is on; off returns the table's bytes untouched.
+# ================
+def cosmetic_texts(raw, env=None):
+	if not build_env.switch(BUFF_OFF_FLAG, env):
+		return raw
+	rewritten = [cosmetic_record(record) for record in tables.records(tables.decode_table(raw))]
+	return UTF16_LE_MARK + (TEXT_RECORD_END.join(rewritten) + TEXT_RECORD_END).encode("utf-16-le")
