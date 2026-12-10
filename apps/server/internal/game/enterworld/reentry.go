@@ -14,9 +14,18 @@ a slow one names its parts (#2802).
 package enterworld
 
 import (
+	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/transport"
+)
+
+// The refusals encodeReentry names (#6103): a teleport whose re-entry is
+// refused rolls back silently, so each refusal is logged with its cause.
+const (
+	reentryRefusedBuild   = "build"
+	reentryRefusedReset   = "no-reset-head"
+	reentryRefusedPayload = "entry-payload"
 )
 
 // ReentryPackets rebuilds the native reset/character/object-list
@@ -53,10 +62,14 @@ func (d *Deps) ReentryPackets(divisionID, characterName string) ([]Packet, bool)
 		CharacterName: characterName,
 		hold:          &hold,
 	})
-	packets, ok := projection.encodeReentry(result)
+	packets, refused := projection.encodeReentry(result)
 	hold.Mark("encode")
 	hold.Report(d.PublicationHold)
-	return packets, ok
+	if refused != "" {
+		logReentryRefused(characterName, refused, result)
+		return nil, false
+	}
+	return packets, true
 }
 
 // PreparedReentry couples the packets to the resolved placement they encode.
@@ -103,8 +116,9 @@ func (d *Deps) PrepareReentry(divisionID string, character *Character) (Prepared
 		inventoryBase = domain.InventoryPagesBase
 	}
 	result := buildCharacterProjection(&projection, divisionID, snapshot, nil, "")
-	packets, ok := d.encodeReentry(result)
-	if !ok {
+	packets, refused := d.encodeReentry(result)
+	if refused != "" {
+		logReentryRefused(character.Name, refused, result)
 		return PreparedReentry{}, false
 	}
 	spawn := result.LocalPlayerEntry.StartProfile
@@ -116,18 +130,20 @@ func (d *Deps) PrepareReentry(divisionID string, character *Character) (Prepared
 /*
 ================
 encodeReentry
+
+The re-entry packets, or the name of the step that refused them.
 ================
 */
-func (d *Deps) encodeReentry(result *BootstrapResult) ([]Packet, bool) {
+func (d *Deps) encodeReentry(result *BootstrapResult) ([]Packet, string) {
 	if result == nil || result.NativeResult != nativeResultSuccess {
-		return nil, false
+		return nil, reentryRefusedBuild
 	}
 	if len(result.Packets) == 0 || result.Packets[0].NativeOpcode != OpcodeResetClient {
-		return nil, false
+		return nil, reentryRefusedReset
 	}
 	payload, err := d.entryPayload(result)
 	if err != nil {
-		return nil, false
+		return nil, reentryRefusedPayload
 	}
 	// Reset opens the existing session's re-entry admission. Replace the browser
 	// projection before its GID latch: retaining the login DTO here resurrects
@@ -136,5 +152,22 @@ func (d *Deps) encodeReentry(result *BootstrapResult) ([]Packet, bool) {
 	packets = append(packets, result.Packets[0], NewPacket(transport.OpEnterWorldResult, payload))
 	packets = append(packets, result.Packets[1:]...)
 	d.adoptEncodedInventory(result)
-	return packets, true
+	return packets, ""
+}
+
+/*
+================
+logReentryRefused
+
+One warning per refused re-entry: the step and the build's own result,
+error code and reason. The caller's teleport rolls back on it.
+================
+*/
+func logReentryRefused(characterName, step string, result *BootstrapResult) {
+	fields := log.Fields{"character": characterName, "step": step}
+	if result != nil {
+		fields["nativeResult"], fields["errorCode"], fields["reason"] = result.NativeResult, result.NativeErrorCode, result.Reason
+		fields["packets"] = len(result.Packets)
+	}
+	log.WithFields(fields).Warn("enterworld: re-entry refused")
 }
