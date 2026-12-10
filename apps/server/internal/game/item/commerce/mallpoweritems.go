@@ -11,7 +11,8 @@ buying convenience and looks; power is earned.
 
   - Power: the Gacha Card, the Immortal and Astral stones of degrees 1-11,
     the 12th Magic Proof Stones, the sealed runes, the instant potions and
-    the growth (attack) pets.
+    the growth (attack) pets, and Extension Gear (the 50-silk listing;
+    the Nasrun goods still sell it for gold or honor).
   - Growth speed: the premium packages, every gold, silver and skill time
     ticket of every duration, and the EXP and skill EXP boosters.
 
@@ -90,6 +91,9 @@ var MallPowerItems = []string{
 	"ITEM_PET2_SCROLL_PRO_DOG_A",
 	"ITEM_PET2_SCROLL_PRO_KLOX_A",
 	"ITEM_PET2_SCROLL_PRO_SILVERBACK_A",
+	// Extension Gear (the Devil's Spirit, 4 more weeks): only the silk
+	// listing goes; Nasrun goods sell it for gold or honor.
+	"ITEM_MALL_NASRUN_EXTENSION",
 	"ITEM_MALL_PREMIUM_GLOBAL_GOLDTIME",
 	"ITEM_MALL_PREMIUM_GLOBAL_GOLDTIME_PLUS",
 	"ITEM_MALL_PREMIUM_GLOBAL_SILVERTIME",
