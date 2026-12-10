@@ -751,6 +751,9 @@ type Runtime struct {
 	// the mall (SRO_MALL_POWER_ITEMS_OFF, port-only, custom, wave 1;
 	// commerce/mallpoweritems.go). The zero value is the shipped mall.
 	MallPowerItemsOff bool
+	// BalloonBuffOff wears the mall balloons bare (SRO_BALLOON_BUFF_OFF,
+	// port-only, custom, wave 1; ballooneffect.go).
+	BalloonBuffOff bool
 
 	// EquipSwitch enables each port-only equipment switch scroll by kind
 	// (SRO_WEAPON_SWITCH_SCROLL, SRO_ARMOR_SWITCH_SCROLL,
