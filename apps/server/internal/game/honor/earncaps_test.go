@@ -170,3 +170,41 @@ func TestCapsSettingParses(t *testing.T) {
 		t.Fatal("a malformed caps setting was accepted")
 	}
 }
+
+/*
+================
+TestUncappedAwardSkipsTotalCap
+
+Port-only, custom (#6167): a daily quest row with honorCapped false pays
+past the overall cap; the same award without the exemption is refused.
+================
+*/
+func TestUncappedAwardSkipsTotalCap(t *testing.T) {
+	h := newHarness(t, wednesday, capConfig(map[string]int64{CapTotal: capTestTotal}))
+	h.character(capTestChar, "acct")
+	h.earn(SourceAttendance, "d1", capTestTotal)
+	free, err := h.engine.Award(Award{CharacterID: capTestChar, Source: SourceDailyQuest, Ref: "q:20261210", Points: 20, Uncapped: true})
+	if err != nil || free.Granted != 20 || free.Capped {
+		t.Fatalf("uncapped daily = %+v, %v; want 20 past the total", free, err)
+	}
+	if r := h.earn(SourceDailyQuest, "q2:20261210", 20); r.Granted != 0 || !r.Capped {
+		t.Fatalf("capped daily = %+v, want refused by the total", r)
+	}
+}
+
+/*
+================
+TestUncappedAwardKeepsSourceCap
+
+The exemption is from the overall cap only: the source's own cap still
+cuts the award.
+================
+*/
+func TestUncappedAwardKeepsSourceCap(t *testing.T) {
+	h := newHarness(t, wednesday, capConfig(map[string]int64{SourceDailyQuest: 5}))
+	h.character(capTestChar, "acct")
+	r, err := h.engine.Award(Award{CharacterID: capTestChar, Source: SourceDailyQuest, Ref: "q:20261210", Points: 20, Uncapped: true})
+	if err != nil || r.Granted != 5 || !r.Capped {
+		t.Fatalf("uncapped daily under its source cap = %+v, %v; want 5", r, err)
+	}
+}

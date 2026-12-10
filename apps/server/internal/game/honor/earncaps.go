@@ -49,6 +49,9 @@ const (
 	SourceServerMission       = "server-mission"
 	SourceFortressHolder      = "fortress-holder"
 	SourceFortressParticipant = "fortress-participant"
+	// SourceDailyQuest pays the Daily Quest Managers' quests (port-only,
+	// custom, #6167): ranked and under the total cap unless a row opts out.
+	SourceDailyQuest = "daily-quest"
 	// SourceAchievementPrefix opens the achievement keys, one per tier
 	// (achievement-1 to achievement-4).
 	SourceAchievementPrefix = "achievement-"
@@ -129,7 +132,7 @@ already holds every award made before this one.
 func (e *Engine) earnableLocked(a Award, nowMs int64) (int64, error) {
 	sourceCap, hasSourceCap := e.config.CapFor(a.Source)
 	totalCap, hasTotalCap := e.config.CapFor(CapTotal)
-	hasTotalCap = hasTotalCap && countsTowardTotal(a.Source)
+	hasTotalCap = hasTotalCap && countsTowardTotal(a.Source) && !a.Uncapped
 	if a.Source == SourceGM || !hasSourceCap && !hasTotalCap {
 		return a.Points, nil
 	}

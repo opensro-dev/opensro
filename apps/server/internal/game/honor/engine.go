@@ -144,6 +144,10 @@ type Award struct {
 	// the ranking never see it (the owner's ruling for unique-kill honor,
 	// #5860 decision 4). The ledger row records a zero weekly delta.
 	Unranked bool
+	// Uncapped leaves the award outside the overall daily cap; its source's
+	// own cap still applies. Port-only, custom (#6167): a daily quest row's
+	// honorCapped false.
+	Uncapped bool
 }
 
 /*
