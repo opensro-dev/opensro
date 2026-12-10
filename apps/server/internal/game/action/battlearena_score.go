@@ -30,6 +30,7 @@ side, so the strongest single contributor carries the kill).
 package action
 
 import (
+	"sort"
 	"time"
 
 	"opensro.online/server/internal/domain"
@@ -118,6 +119,7 @@ func (match *battleArenaMatch) creditLocked(characterID int64, points int, nowMs
 	}
 	p.points += points
 	match.score[p.side] += points
+	match.honor.creditLocked(characterID)
 	pushes := []battleArenaPush{{name: p.fighter.Name, frames: []wire.Frame{{Opcode: wire.OpBattleArenaNotice,
 		Payload: wire.EncodeBattleArenaPoints(uint32(points))}}}}
 	return append(pushes, match.scoreChangedLocked(nowMs)...)
@@ -363,4 +365,47 @@ func (rt *Runtime) battleArenaMonsterKill(division string, killer *enterworld.Ch
 	match.mu.Unlock()
 	rt.battleArenaPushAll(division, pushes)
 	return rt.battleArenaTicketDrop(match, died, killer, enterworld.ObjectIDForCharacter(killer), time.UnixMilli(nowMs))
+}
+
+/*
+================
+battleArenaMatch.scoresFrameLocked
+
+The team score and the five strongest scorers. A row keeps its points
+whatever became of its scorer: the reference server's rank list holds
+each top scorer's object id and points, which no leave touches, and
+reads the side and the name afresh at every send. The side comes from
+the side seats, so a scorer whose logout took them off the match
+(delisted) rows as 0xFF, the seat lookup's miss; the name (the job
+alias in the job arena, battleArenaShownName) comes from the scorer's
+live object, so one not on the server at the send rows
+with an empty name, and with their own name again once they log back
+in. The caller holds mu.
+================
+*/
+func (match *battleArenaMatch) scoresFrameLocked() []byte {
+	if match.flag != nil {
+		totals := match.flag.Totals()
+		return wire.EncodeBattleArenaFlagScores(uint32(totals[0]), uint32(totals[1]))
+	}
+	var rows []wire.BattleArenaRankRow
+	for _, id := range match.order {
+		p := match.participants[id]
+		if p == nil || p.points <= 0 {
+			continue
+		}
+		row := wire.BattleArenaRankRow{Side: uint8(p.side), Name: battleArenaShownName(match.plan.Mode, p.fighter), Points: uint32(p.points)}
+		if !p.listedLocked() || p.unseated {
+			row.Side = battleArenaNoSeat
+		}
+		if match.present != nil && !match.present(p.fighter.Name) {
+			row.Name = ""
+		}
+		rows = append(rows, row)
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Points > rows[j].Points })
+	if len(rows) > battlearena.RankListSize {
+		rows = rows[:battlearena.RankListSize]
+	}
+	return wire.EncodeBattleArenaScores(uint32(match.score[0]), uint32(match.score[1]), rows)
 }

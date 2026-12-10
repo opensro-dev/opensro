@@ -349,12 +349,13 @@ type monsterSettlement struct {
 	// door runs them (trackAchievementKills) beside the quest-kill
 	// shares.
 	achievementKills []achievementKill
-	// uniqueHonor: this settlement's planned unique-kill honor
-	// (#5860). Planned inside the door from its roster snapshot; the
-	// lane that held the door pays it after the door closes
+	// uniqueHonor: this settlement's planned kill honor, the
+	// unique-kill award (#5860) and the Forgotten World boss award
+	// (fgw_honor.go). Planned inside the door from its roster snapshot;
+	// the lane that held the door pays it after the door closes
 	// (payNasrunUniqueHonor), because the honor engine takes its own
 	// store door.
-	uniqueHonor []nasrunUniqueHonorPlan
+	uniqueHonor []killHonorPlan
 }
 
 /*
@@ -463,6 +464,7 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	// planned from where the unique died and paid after this door.
 	died := simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}
 	out.uniqueHonor = rt.planNasrunUniqueHonor(division, roster, impact, died, arena != nil, now)
+	out.uniqueHonor = append(out.uniqueHonor, rt.planFGWBossHonor(division, roster, impact, died, now)...)
 	// Port-only, not native (nasrun_drops.go): the Devil's Spirit lucky
 	// drops, rolled for the same contributors as the honor.
 	dropFrames, dropOthers := rt.payNasrunLuckyDropsInsideDoor(division, actor, roster, impact, died, arena != nil, now)

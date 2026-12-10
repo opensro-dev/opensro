@@ -102,6 +102,11 @@ type styriaMatch struct {
 	// Each side's next blessing (styria_buffs.go): the family's
 	// grant cursor, advanced by that side's box openings.
 	blessings [2]int
+
+	// The match's honor contributors and the awards its verdict owes
+	// (match_honor.go), paid by the drain beside the rewards.
+	honor        matchContribution
+	pendingHonor []matchHonorDue
 }
 
 /*
@@ -214,6 +219,8 @@ func (rt *Runtime) styriaStartMatch(division string, entrants []StyriaRegistrant
 	match.seq = rt.styria.matchSeq
 	rt.styria.matches[division] = match
 	rt.styria.mu.Unlock()
+	rt.recordEventRun(EventRun{Event: EventRunStyria, Phase: EventRunStart, Division: division,
+		Ref: eventRunRef(lease), Players: len(match.order)})
 }
 
 /*
@@ -253,6 +260,7 @@ func (rt *Runtime) advanceStyriaMatches(nowMs int64) []simulation.DivisionFrames
 		for _, due := range dues {
 			rt.styriaPayReward(match, due)
 		}
+		rt.payStyriaHonor(match)
 
 		match.mu.Lock()
 		closeNow := match.closeMs != 0 && nowMs >= match.closeMs
@@ -295,6 +303,7 @@ func (rt *Runtime) styriaTickMatch(match *styriaMatch, nowMs int64) []simulation
 	if match.closeMs == 0 && nowMs >= match.endsMs {
 		match.closeMs = nowMs + styriaCloseAfterEndMs
 		match.outcome = styriaVerdict(match.score)
+		match.pendingHonor = match.styriaHonorDuesLocked()
 		ended = true
 		// Everyone still standing in the match is owed its reward
 		// (styria_reward.go); the drain pays it off this lock.
@@ -326,6 +335,11 @@ func (rt *Runtime) styriaTickMatch(match *styriaMatch, nowMs int64) []simulation
 		unlock()
 		rt.styriaRetireBlessings(match.division, character, nowMs)
 	}
+	match.mu.Lock()
+	outcome := match.outcome
+	match.mu.Unlock()
+	rt.recordEventRun(EventRun{Event: EventRunStyria, Phase: EventRunEnd, Division: match.division,
+		Ref: eventRunRef(match.lease), Players: len(standing), Result: styriaRunResult(outcome)})
 	return styriaEndFrames(match)
 }
 

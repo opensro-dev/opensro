@@ -1253,6 +1253,13 @@ type Runtime struct {
 	// RecordCrestChange journals each committed crest change or
 	// staff removal (crestregister.go), beside RecordSilkGrant.
 	RecordCrestChange func(CrestChange)
+
+	// RecordEventRun journals each start and end of a Styria, Capture
+	// the Flag, Battle Arena or Forgotten World run (event_runs.go),
+	// beside RecordSilkGrant. Nil records nothing.
+	RecordEventRun func(EventRun)
+	// templeRuns are the Forgotten World layers with a run under way.
+	templeRuns templeRunBook
 	// RecordCharacterDeath journals each settled player death: the
 	// victim, its settled death kind and the killer's name (a player's
 	// name, a monster's codename, "" when nothing dealt the blow). It
@@ -1341,6 +1348,10 @@ type Runtime struct {
 	// credited through it, once per (source, reference, character). Nil
 	// (the switch off, the native default) credits no activity honor.
 	HonorAwards HonorAwarder
+
+	// fgwHeals is when each Forgotten World healer last healed a party
+	// member (fgw_honor.go): the boss kill's healer test reads it.
+	fgwHeals fgwHealTally
 
 	// jobWarGoodsLifetime is the ground life of the Job War caravan's
 	// goods, in nanoseconds (sweep.go SetJobWarGoodsLifetime; 0: native).

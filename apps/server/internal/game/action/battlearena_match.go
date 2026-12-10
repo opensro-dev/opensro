@@ -46,13 +46,11 @@ match lock is never held across a call that takes the lane.
 package action
 
 import (
-	"sort"
 	"sync"
 
 	log "github.com/sirupsen/logrus"
 
 	"opensro.online/server/internal/domain"
-	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/battlearena"
@@ -186,6 +184,11 @@ type battleArenaMatch struct {
 	// they stand (battleArenaPresent); the rank rows read it. Set at the
 	// start; nil counts everyone present.
 	present func(name string) bool
+
+	// The match's honor contributors and the awards its verdict owes
+	// (match_honor.go), paid by the drain beside the dues.
+	honor        matchContribution
+	pendingHonor []matchHonorDue
 }
 
 /*
@@ -325,6 +328,8 @@ func (rt *Runtime) battleArenaStartMatch(plan battlearena.Plan, nowMs int64) *ba
 	rt.battleArena.matches.mu.Lock()
 	rt.battleArena.matches.list = append(rt.battleArena.matches.list, match)
 	rt.battleArena.matches.mu.Unlock()
+	rt.recordEventRun(EventRun{Event: EventRunBattleArena, Phase: EventRunStart, Division: plan.Division,
+		Ref: eventRunRef(lease), Players: entered, Detail: battleArenaRunDetail(plan)})
 	return match
 }
 
@@ -460,10 +465,12 @@ func (rt *Runtime) advanceBattleArenaMatches(nowMs int64) []simulation.DivisionF
 		for _, due := range dues {
 			rt.battleArenaPay(match, due)
 		}
+		rt.payBattleArenaHonor(match)
 		if !closeNow {
 			continue
 		}
 		if notice {
+			rt.battleArenaRunEnd(match)
 			if !ended[match.plan.Mode] {
 				ended[match.plan.Mode] = true
 				out = append(out, rt.battleArenaEndNotices(match.plan.Mode)...)
@@ -600,6 +607,7 @@ func (rt *Runtime) battleArenaTickMatch(match *battleArenaMatch, nowMs int64) bo
 			match.score = match.flag.Totals()
 		}
 		match.outcome = battlearena.Verdict(match.score)
+		match.pendingHonor = match.battleArenaHonorDuesLocked()
 		// Every listed fighter is owed the verdict; the pay tells and
 		// pays only those still in the layer (battleArenaPay).
 		for _, id := range match.order {
@@ -627,49 +635,6 @@ func (rt *Runtime) battleArenaTickMatch(match *battleArenaMatch, nowMs int64) bo
 		unlock()
 	}
 	return paced
-}
-
-/*
-================
-battleArenaMatch.scoresFrameLocked
-
-The team score and the five strongest scorers. A row keeps its points
-whatever became of its scorer: the reference server's rank list holds
-each top scorer's object id and points, which no leave touches, and
-reads the side and the name afresh at every send. The side comes from
-the side seats, so a scorer whose logout took them off the match
-(delisted) rows as 0xFF, the seat lookup's miss; the name (the job
-alias in the job arena, battleArenaShownName) comes from the scorer's
-live object, so one not on the server at the send rows
-with an empty name, and with their own name again once they log back
-in. The caller holds mu.
-================
-*/
-func (match *battleArenaMatch) scoresFrameLocked() []byte {
-	if match.flag != nil {
-		totals := match.flag.Totals()
-		return wire.EncodeBattleArenaFlagScores(uint32(totals[0]), uint32(totals[1]))
-	}
-	var rows []wire.BattleArenaRankRow
-	for _, id := range match.order {
-		p := match.participants[id]
-		if p == nil || p.points <= 0 {
-			continue
-		}
-		row := wire.BattleArenaRankRow{Side: uint8(p.side), Name: battleArenaShownName(match.plan.Mode, p.fighter), Points: uint32(p.points)}
-		if !p.listedLocked() || p.unseated {
-			row.Side = battleArenaNoSeat
-		}
-		if match.present != nil && !match.present(p.fighter.Name) {
-			row.Name = ""
-		}
-		rows = append(rows, row)
-	}
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Points > rows[j].Points })
-	if len(rows) > battlearena.RankListSize {
-		rows = rows[:battlearena.RankListSize]
-	}
-	return wire.EncodeBattleArenaScores(uint32(match.score[0]), uint32(match.score[1]), rows)
 }
 
 /*
@@ -790,107 +755,4 @@ func (rt *Runtime) battleArenaPay(match *battleArenaMatch, due battleArenaDue) {
 	if rt.PushCharacterFrames != nil {
 		rt.PushCharacterFrames(match.division, due.name, frames)
 	}
-}
-
-/*
-================
-battleArenaMatchOf
-
-The running match a character stands in as an entered participant, or
-nil.
-================
-*/
-func (rt *Runtime) battleArenaMatchOf(division string, character *enterworld.Character) *battleArenaMatch {
-	if rt.battleArena == nil || character == nil {
-		return nil
-	}
-	rt.battleArena.matches.mu.Lock()
-	matches := append([]*battleArenaMatch(nil), rt.battleArena.matches.list...)
-	rt.battleArena.matches.mu.Unlock()
-	for _, match := range matches {
-		if match.division != division {
-			continue
-		}
-		match.mu.Lock()
-		p := match.participants[character.ID]
-		in := p != nil && p.entered
-		match.mu.Unlock()
-		if in {
-			return match
-		}
-	}
-	return nil
-}
-
-/*
-================
-battleArenaResidentMatch
-
-The camp match a character revives in: an entered participant standing
-in the match's own admitted layer. The caller holds the division door.
-================
-*/
-func (rt *Runtime) battleArenaResidentMatch(division string, character *enterworld.Character) *battleArenaMatch {
-	match := rt.battleArenaMatchOf(division, character)
-	if match == nil || instance.ID(domain.CharacterWorldInstance(character)) != match.lease.ID {
-		return nil
-	}
-	admitted, ok := rt.EntryPopulationLease(division, character.Name)
-	if !ok || admitted != match.lease {
-		return nil
-	}
-	return match
-}
-
-/*
-================
-battleArenaMatch.campRebirthPoint
-
-A fallen participant's revival: their side's gate in the match's layer,
-until the revivals stop. Only the revival queue revives an arena
-fighter (battlearena_revival.go): the request itself never reaches
-rebirth.go's choice, so no town revival follows the stop either.
-================
-*/
-func (match *battleArenaMatch) campRebirthPoint(characterID, nowMs int64) (travelPoint, bool) {
-	match.mu.Lock()
-	defer match.mu.Unlock()
-	p := match.participants[characterID]
-	if p == nil || !p.entered || match.closeMs != 0 || nowMs >= match.stopRevivalMs {
-		return travelPoint{}, false
-	}
-	return travelPoint{spawn: battleArenaGateSpawn(match.world, p.side), world: match.lease.ID}, true
-}
-
-/*
-================
-battleArenaMatch.campLease
-================
-*/
-func (match *battleArenaMatch) campLease() instance.Lease {
-	return match.lease
-}
-
-/*
-================
-battleArenaMatch.campSceneFrames
-
-A revived participant's re-entry: the arena set, the match
-state (the time left, which re-arms the timer plate) and then the current
-scores. The arena set clears the client's rank window and the paced score
-update only goes out on the next change, so without the scores frame the
-re-entered client held an empty rank list (and, under the Flag rule, no
-team counter) until someone scored again.
-================
-*/
-func (match *battleArenaMatch) campSceneFrames(rt *Runtime, _, nowMs int64) []wire.Frame {
-	match.mu.Lock()
-	defer match.mu.Unlock()
-	mode, rule := uint8(match.plan.Mode), uint8(match.plan.Rule)
-	frames := []wire.Frame{
-		{Opcode: wire.OpBattleArenaNotice, Payload: wire.EncodeBattleArenaArm(mode, rule)},
-		{Opcode: wire.OpBattleArenaNotice, Payload: wire.EncodeBattleArenaSync(uint32(match.clockEndsMs), uint32(nowMs), mode, rule)},
-		{Opcode: wire.OpBattleArenaNotice, Payload: match.scoresFrameLocked()},
-	}
-	return frames
 }

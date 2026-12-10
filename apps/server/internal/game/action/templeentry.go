@@ -308,6 +308,7 @@ func (rt *Runtime) enterTempleLayer(division string, c *enterworld.Character, la
 		})
 		return status, nil
 	}
+	rt.noteTempleEntrant(division, layer, c.ID)
 	return status, rt.triggerTempleEntrance(division, c, layer, nowMs)
 }
 

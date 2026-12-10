@@ -60,11 +60,8 @@ import (
 	"sort"
 	"sync"
 
-	log "github.com/sirupsen/logrus"
-
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
@@ -271,6 +268,11 @@ type flagWarMatch struct {
 	lastSyncMs int64
 	announced  bool // the mission-start + create rows went out
 	winner     int  // -1 undecided/draw, else the winning side
+
+	// The match's honor contributors and the awards its end owes
+	// (match_honor.go), paid by the drain beside the mints.
+	honor        matchContribution
+	pendingHonor []matchHonorDue
 }
 
 /*
@@ -341,26 +343,6 @@ func flagWarObjectGID(slot int) uint32 {
 
 /*
 ================
-flagWarPush
-
-Push frames to one named character on the runtime's push lane (the
-same lane the operator grant receipts ride). Nil-safe: unwired
-runtimes (tests) simply do not push.
-================
-*/
-func (rt *Runtime) flagWarPush(division, name string, frames ...simulation.Frame) {
-	if rt.PushCharacterFrames == nil || len(frames) == 0 {
-		return
-	}
-	wireFrames := make([]wire.Frame, len(frames))
-	for i, frame := range frames {
-		wireFrames[i] = wire.Frame{Opcode: frame.Opcode, Payload: frame.Payload}
-	}
-	rt.PushCharacterFrames(division, name, wireFrames)
-}
-
-/*
-================
 flagWarMatchFor
 
 The live match in a division, or nil.
@@ -373,59 +355,6 @@ func (rt *Runtime) flagWarMatchFor(division string) *flagWarMatch {
 		return nil
 	}
 	return rt.flagWarLive.byDivision[division]
-}
-
-/*
-================
-flagWarParticipantFrames
-
-One event frame to one participant.
-================
-*/
-func flagWarParticipantFrames(p *flagWarParticipant, opcode uint16, payload []byte) simulation.DivisionFrames {
-	return simulation.DivisionFrames{
-		DivisionID:      p.registrant.Division,
-		OnlyCharacterID: p.registrant.CharacterID,
-		Frames:          []simulation.Frame{{Opcode: opcode, Payload: payload}},
-	}
-}
-
-/*
-================
-flagWarAllFrames
-
-One event frame to every entered participant, in entry order.
-================
-*/
-func (m *flagWarMatch) allFrames(opcode uint16, payload []byte) []simulation.DivisionFrames {
-	out := make([]simulation.DivisionFrames, 0, len(m.order))
-	for _, id := range m.order {
-		p := m.participants[id]
-		if p == nil || !p.entered {
-			continue
-		}
-		out = append(out, flagWarParticipantFrames(p, opcode, payload))
-	}
-	return out
-}
-
-/*
-================
-flagWarTeamFrames
-
-One event frame to every entered participant of one side.
-================
-*/
-func (m *flagWarMatch) teamFrames(team int, opcode uint16, payload []byte) []simulation.DivisionFrames {
-	out := make([]simulation.DivisionFrames, 0, len(m.order))
-	for _, id := range m.order {
-		p := m.participants[id]
-		if p == nil || !p.entered || p.team != team {
-			continue
-		}
-		out = append(out, flagWarParticipantFrames(p, opcode, payload))
-	}
-	return out
 }
 
 //============================================================================
@@ -595,6 +524,8 @@ func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRe
 	}
 	rt.flagWarLive.byDivision[division] = match
 	rt.flagWarLive.mu.Unlock()
+	rt.recordEventRun(EventRun{Event: EventRunCaptureTheFlag, Phase: EventRunStart, Division: division,
+		Ref: eventRunRef(lease), Players: len(match.order)})
 	return out
 }
 
@@ -641,6 +572,7 @@ func (rt *Runtime) advanceFlagWarMatches(nowMs int64) []simulation.DivisionFrame
 		for _, name := range mints {
 			rt.flagWarGrantTrophy(match.division, name)
 		}
+		rt.payFlagWarHonor(match)
 		if closeNow {
 			rt.CloseInstanceWorld(match.division, match.lease)
 			// A fallible evacuation leaves the layer retiring. Keep its match
@@ -789,144 +721,4 @@ func (rt *Runtime) flagWarReconcile(match *flagWarMatch, nowMs int64) []simulati
 		}
 	}
 	return out
-}
-
-/*
-================
-flagWarTickChannels
-
-Channel completion and movement cancellation. A channeler who moved
-past the leeway, died, or left (reconciliation already cleared them)
-loses the channel silently, the way walking breaks a native channel.
-================
-*/
-func (rt *Runtime) flagWarTickChannels(match *flagWarMatch, nowMs int64) []simulation.DivisionFrames {
-	var out []simulation.DivisionFrames
-	for pole := 0; pole < 3; pole++ {
-		ch := match.channels[pole]
-		if ch == nil {
-			continue
-		}
-		channeler := match.participants[ch.characterID]
-		if channeler == nil || !channeler.entered {
-			match.channels[pole] = nil
-			continue
-		}
-		if nowMs < ch.deadlineMs {
-			if channeler.hasPose {
-				dx := channeler.lastSpawn.X - ch.startX
-				dz := channeler.lastSpawn.Z - ch.startZ
-				if dx*dx+dz*dz > flagWarChannelMoveLeeway*flagWarChannelMoveLeeway {
-					match.channels[pole] = nil
-				}
-			}
-			continue
-		}
-		match.channels[pole] = nil
-		out = append(out, rt.flagWarCompleteChannel(match, pole, ch, channeler, nowMs)...)
-	}
-	return out
-}
-
-/*
-================
-flagWarCompleteChannel
-
-Steal: the pole comes down, the channeler carries, the taker's side
-cheers and the victims hear the other notice. Score: the pole flies,
-the mission result names the scorer, the carry ends.
-================
-*/
-func (rt *Runtime) flagWarCompleteChannel(match *flagWarMatch, pole int, ch *flagWarChannel, channeler *flagWarParticipant, nowMs int64) []simulation.DivisionFrames {
-	var out []simulation.DivisionFrames
-	if ch.mode == 1 {
-		match.poles[pole] = false
-		out = append(out, rt.flagWarSwapPole(match, pole)...)
-		// Single-flag rule: while a carrier carries or the dropped
-		// flag stands, a completing steal only grounds the pole -
-		// nobody becomes a second carrier (the client tracks one
-		// carrier gid; two carriers desync it).
-		if match.carrierID != 0 || match.flagLive {
-			return out
-		}
-		match.carrierID = ch.characterID
-		match.carrierSinceMs = nowMs
-		out = append(out, match.allFrames(wire.OpFlagWarEvent,
-			wire.EncodeFlagWarCarrier(ch.gid))...)
-		out = append(out, match.teamFrames(ch.team, wire.OpFlagWarEvent,
-			wire.EncodeFlagWarNamed(wire.FlagWarPickupOurs, ch.name))...)
-		// The enemy notice carries no name natively (FlagWarClient.md).
-		out = append(out, match.teamFrames(1-ch.team, wire.OpFlagWarEvent,
-			wire.EncodeFlagWarEventSubtype(wire.FlagWarPickupTheirs))...)
-		return out
-	}
-	// Score: the channeler must still be the carrier. A fall during
-	// the channel resets the channel set, so this is the second lock
-	// on the same door - never score a flag nobody carries home.
-	if match.carrierID != ch.characterID {
-		return out
-	}
-	match.poles[pole] = true
-	out = append(out, rt.flagWarSwapPole(match, pole)...)
-	match.carrierID = 0
-	out = append(out, match.allFrames(wire.OpFlagWarEvent,
-		wire.EncodeFlagWarMissionResult(uint8(ch.team), ch.name))...)
-	return out
-}
-
-/*
-================
-flagWarEndMatch
-
-The clock ends. The side whose team pole flies wins (both or neither
-flying is a draw - PORT CHOICE where the native is silent): winners
-take the win notice and one trophy each, everyone's timer stops, and
-the world closes a minute later onto the return anchors.
-================
-*/
-func (rt *Runtime) flagWarEndMatch(match *flagWarMatch, nowMs int64) []simulation.DivisionFrames {
-	match.closeMs = nowMs + flagWarCloseAfterEndMs
-	side0, side1 := match.poles[1], match.poles[2]
-	match.winner = -1
-	if side0 != side1 {
-		if side0 {
-			match.winner = 0
-		} else {
-			match.winner = 1
-		}
-	}
-	out := match.allFrames(wire.OpFlagWarEvent, wire.EncodeFlagWarEventType(wire.FlagWarTimerStop))
-	if match.winner >= 0 {
-		out = append(out, match.teamFrames(match.winner, wire.OpFlagWarEvent,
-			wire.EncodeFlagWarEventSubtype(wire.FlagWarGameWin))...)
-		for _, id := range match.order {
-			p := match.participants[id]
-			if p == nil || !p.entered || p.team != match.winner {
-				continue
-			}
-			match.pendingMints = append(match.pendingMints, p.registrant.Name)
-		}
-	}
-	return out
-}
-
-/*
-================
-flagWarGrantTrophy
-
-One trophy, through the operator grant lane (the quest-shaped mint:
-refuses mid-bargain, pushes the ordinary item receipts). Called only
-from the match tick's drain, with no lane held: the grant lane takes
-the division lock itself, which is exactly why the death hook queues
-its mint instead of granting inline. A failed mint is logged and not
-retried - the match test pins the exact mint counts on the success
-path.
-================
-*/
-func (rt *Runtime) flagWarGrantTrophy(division, name string) {
-	if err := rt.OperatorGrantItems(division, name, []inventory.ItemAmount{
-		{Codename: flagWarTrophyCodename, Count: 1},
-	}); err != nil {
-		log.WithError(err).WithField("character", name).Warn("flagwar: trophy mint failed")
-	}
 }
