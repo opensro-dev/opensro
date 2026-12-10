@@ -197,6 +197,17 @@ func ExtraGoodsFromEnv() ([]ExtraGood, error) {
 	if active {
 		goods = regroupJanganAlchemy(goods, goodsOff)
 	}
+	// The gold sinks (SRO_SHOP_GOLD_SINKS, goldsinks.go) join after the
+	// list: their stones on the regrouped stone tab, else the smith's.
+	hour, err := GoldSinkHourFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	stoneTab := janganSmithTab
+	if active {
+		stoneTab = janganMagicStonesTab
+	}
+	goods = append(goods, goldSinkGoods(hour, stoneTab)...)
 	// The Devil's Spirit token goods (SRO_NASRUN_UNIQUE_DROPS) are not this setting's:
 	// the shop builders append NasrunGoodsFromEnv beside it, so the rules
 	// page's extra-goods row reads only SRO_SHOP_EXTRA_GOODS.

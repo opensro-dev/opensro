@@ -71,6 +71,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 	mobLevelClampOn, _ := monster.MobLevelClampFromEnv()
 	shopGoods, _ := commerce.ExtraGoodsFromEnv()
 	janganAlchemyOn, _ := commerce.JanganAlchemyShopActiveFromEnv()
+	goldSinkHour, _ := commerce.GoldSinkHourFromEnv()
 	xlPotionsOn, _ := commerce.TownXLPotionsFromEnv()
 	aboveDegree9GoodsOff, _ := commerce.AboveDegree9GoodsOffFromEnv()
 	petPages, _ := companion.PetInventoryPagesFromEnv()
@@ -299,6 +300,13 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Native: "NPC shops sell the v1.150 stock.",
 			Now:    "Some NPC shops also sell extra goods for gold, such as elixirs and degree-9 stones.",
 			Why:    "Beta balance: gold buys enhancement."},
+		{Flag: commerce.EnvShopGoldSinks, On: goldSinkHour > 0,
+			Native: "The Immortal and Astral stones of degrees 1-8, the sealed runes and the HP and MP +1000 and +2000 instant potions are Item Mall goods.",
+			Now: fmt.Sprintf("NPC shops sell them for gold, priced in hours of median level 80-90 income (%s gold an hour): "+
+				"the stones (Immortal %s to %s gold, Astral twice that) and the runes at Jangan's alchemy stones, the instant potions at every herbalist (+1000 for %s).",
+				groupedGold(int64(goldSinkHour)), goldSinkGold(goldSinkHour, "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_01"),
+				goldSinkGold(goldSinkHour, "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_08"), goldSinkGold(goldSinkHour, "ITEM_MALL_HP_INC_1000_POTION")),
+			Why: "Wave 1 \"Earn, Don't Buy\": power is earned, not bought; gold buys reinforcement, and pricing in hours keeps it right after every drop retune."},
 		{Flag: commerce.EnvJanganAlchemyShop, On: janganAlchemyOn,
 			Native: "Jangan's grocer is Grocery Trader Jinjin, her alchemy goods share one tab, and the smith sells the elixirs.",
 			Now:    "Jangan's grocer is OpenSRO Alchemy - Jangan: elixirs and powders, attribute stones, alchemy stones and degree-10 stones (at the degree-9 prices) on four tabs of their own, the elixirs moved from the smith.",
@@ -393,4 +401,15 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Now:    "Thief and hunter monsters walk and run 30% faster.",
 			Why:    "Requested for the beta so job ambushes keep up with a transport; the original returns with one setting."},
 	}
+}
+
+/*
+================
+goldSinkGold
+
+A gold sink's price, grouped, at the shard's hour.
+================
+*/
+func goldSinkGold(hour uint64, codename string) string {
+	return groupedGold(int64(commerce.GoldSinkPrice(hour, codename)))
 }
