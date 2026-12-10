@@ -403,6 +403,7 @@ export function createSession(): SessionOwner {
 			if ( command.kind === "bug-report" ) return fileBugReport( command );
 			if ( command.kind === "replay-record" ) return world.record();
 			if ( command.kind === "replay-stop" ) return world.stopRecording();
+			if ( command.kind === "presence" ) return world.presence( command.report );
 			if ( command.kind !== "client-report" ) return preference( command );
 			incidents.client( command, {
 				phase: state.phase,

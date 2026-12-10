@@ -8,6 +8,8 @@ goldsinks_test.go - the gold sinks' setting, prices and shelves
 package commerce
 
 import (
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -40,9 +42,11 @@ func TestGoldSinkHourParses(t *testing.T) {
 TestGoldSinkGoodsPriceInHours
 
 Each good costs its hours times the hour's gold: Immortal 1 at 0.05 h,
-Astral 8 at a full hour (twice Immortal 8), a +1000 potion at 0.05 h.
-The stones and runes go on the stone tab given, the potions on every
-herbalist's tab; switched off there are none.
+Astral 8 at a full hour (twice Immortal 8), a +1000 potion at 0.05 h,
+the 100% resurrection scroll at 0.1 h. The stones and runes go on the
+stone tab given, the potions and resurrection scrolls on every
+herbalist's tab, the scrolls only where the data holds them; switched
+off there are none.
 ================
 */
 func TestGoldSinkGoodsPriceInHours(t *testing.T) {
@@ -60,9 +64,12 @@ func TestGoldSinkGoodsPriceInHours(t *testing.T) {
 			herbalists[good.Tab]++
 			continue
 		}
-		if good.Tab != janganMagicStonesTab && good.Codename != "ITEM_MALL_MP_INC_1000_POTION" &&
-			good.Codename != "ITEM_MALL_HP_INC_2000_POTION" && good.Codename != "ITEM_MALL_MP_INC_2000_POTION" {
-			t.Fatalf("%s on %s, want the stone tab", good.Codename, good.Tab)
+		herbalist := slices.Contains(goldSinkHerbalistTabs, good.Tab)
+		if good.Tab != janganMagicStonesTab && !herbalist {
+			t.Fatalf("%s on %s, want the stone tab or a herbalist", good.Codename, good.Tab)
+		}
+		if strings.Contains(good.Codename, "RESURRECTION") != good.IfHeld {
+			t.Fatalf("%s IfHeld = %v, want only the resurrection scrolls held-only", good.Codename, good.IfHeld)
 		}
 		price[good.Codename] = good.Price
 	}
@@ -71,6 +78,7 @@ func TestGoldSinkGoodsPriceInHours(t *testing.T) {
 		"ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_08": 10_000_000,
 		"ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_08":    goldSinkTestHour,
 		"ITEM_MALL_TRADE_MAGICRUNE_SEAL":           2_000_000,
+		"ITEM_MALL_RESURRECTION_100P_SCROLL":       2_000_000,
 	} {
 		if price[codename] != want {
 			t.Fatalf("%s costs %d, want %d", codename, price[codename], want)

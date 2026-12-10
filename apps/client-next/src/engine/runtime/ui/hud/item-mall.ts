@@ -15,6 +15,11 @@ import { renewalGoodsCells } from "@/engine/foundation/ui/renewal-mall";
 import type { MallPurchase } from "@/engine/foundation/gameplay/item-mall-wire";
 import { MAGIC_CUBE_COPY } from "@/engine/foundation/gameplay/magic-cube";
 
+// The avatar shop (refshoptab MALL_AVATAR_GROUP1: booth 0, hat 1, dress 2,
+// attach 3, then the boards); the booth tab sells stall looks, not garments.
+const AVATAR_SHOP = "MALL_AVATAR";
+const AVATAR_BOOTH_TAB = 0;
+
 /*
 ================
 createItemMall
@@ -64,6 +69,9 @@ export function createItemMall() {
 	const basket = new Set<number>();
 	const worn = new Map<number, MallOffer>();
 	let preview: MallPreviewState = { wearable: [] };
+	// Whether the mannequin can dress in every item of the offer.
+	const dressable = ( offer: MallOffer ) =>
+		offer.itemIds.length > 0 && offer.itemIds.every( id => preview.wearable.includes( id ) );
 	let question: { kind: "reserve" | "remove" | "worn" | "basket"; offers: readonly MallOffer[]; } | null = null;
 	let queue: readonly (MallOffer & MallPurchase)[] = [];
 	let awaiting: { revision: number; offer: MallOffer; } | null = null;
@@ -712,25 +720,28 @@ export function createItemMall() {
 		================
 		canWear
 
-		6C2390 enables native Wear only for the avatar dress and hat tabs.
-		The shared visual catalogue also enforces the character's body family.
+		The mannequin can dress in every item of the offer: the shared
+		visual catalogue holds it as an avatar for the character's body.
 		================
 		*/
 		canWear( offer: MallOffer, state: MallState ) {
-			return this.wearEnabled( offer, state ) && offer.itemIds.length > 0 &&
-				offer.itemIds.every( id => preview.wearable.includes( id ) );
+			return this.wearEnabled( offer, state ) && dressable( offer );
 		},
 		/*
 		================
 		wearEnabled
 
-		6C2390 enables the control by tab. 6CA770 separately rejects an
-		incompatible character body with the ordinary equipment error message.
+		6C2390 enables native Wear only on the avatar dress and hat tabs.
+		Port-only (owner 2026-12-11: "always greyed out"): every avatar tab
+		but the booth one enables it, and so does any offer the mannequin
+		can dress in, wherever it lists (the HOT shop's Models, the board
+		tabs). 6CA770 still rejects an avatar tab's garment for another
+		body with the ordinary equipment error message.
 		================
 		*/
 		wearEnabled( offer: MallOffer, state: MallState ) {
 			const entry = state.tabs.find( row => row.shop === offer.shop && row.tab === offer.tab );
-			return entry?.category === "MALL_AVATAR" && (entry.tab === 1 || entry.tab === 2);
+			return (entry?.category === AVATAR_SHOP && entry.tab !== AVATAR_BOOTH_TAB) || dressable( offer );
 		},
 		/*
 		================

@@ -94,6 +94,7 @@ func TestItemTypePathsFollowTheTooltipNames(t *testing.T) {
 		{3, 1, 12, 3}: "accessory/ring",
 		{3, 1, 4, 1}:  "shield",
 		{3, 1, 13, 2}: "avatar/dress",
+		{3, 1, 14, 1}: "avatar/devil-spirit",
 		{3, 3, 8, 2}:  "etc/trade-goods",
 		{3, 3, 8, 8}:  "etc/8-8",
 		{3, 3, 9, 0}:  "etc/quest",

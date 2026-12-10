@@ -71,6 +71,7 @@ func TestControlOpcodesNameOneFramePerWay(t *testing.T) {
 		{"opMarket", opMarket, true, true},
 		{"progression.SkillRecallControl", progression.SkillRecallControl, false, true},
 		{"opAmmoReloadPreference", opAmmoReloadPreference, true, false},
+		{"OpBetaSilkPresence", OpBetaSilkPresence, true, false},
 	}
 	toServer := map[uint16]string{}
 	toClient := map[uint16]string{}

@@ -127,6 +127,7 @@ var catalogueExempt = map[string]string{
 	"SRO_BETA_SILK":                            "an hourly silk grant to accounts; the catalogue publishes no account state",
 	"SRO_MALL_STARTER_SILK":                    "the silk a new account's wallet starts with; the catalogue publishes no account state",
 	"SRO_BETA_SILK_ACTIVE_ONLY":                "which hours count for the silk grant; the catalogue publishes no account state",
+	"SRO_BETA_SILK_PRESENCE":                   "which silk-grant hours count in full (a person at the keyboard); the catalogue publishes no account state",
 	"SRO_MAGIC_POP_SEAL_CHANCES":               "the Magic Pop seal prizes' win chances at runtime; the catalogue publishes no prize odds",
 	"SRO_MAINTENANCE_MESSAGE":                  "the refusal shown during a release window; no catalogue file carries it",
 	"SRO_COMING_SOON_SHARDS":                   "announced-but-unopened shards on the title server list; no catalogue file carries it",

@@ -73,11 +73,15 @@ var MallPowerItems = []string{
 	"ITEM_MALL_MP_INC_1000_POTION",
 	"ITEM_MALL_MP_INC_2000_POTION",
 	"ITEM_COS_P_BEAR_SCROLL",
+	// The silk Grey Wolf: every stable sells the same wolf for gold
+	// (ITEM_COS_P_FLUTE, natively), so only the silk listing goes.
+	"ITEM_COS_P_FLUTE_SILK",
 	"ITEM_COS_P_FLUTE_WHITE",
 	"ITEM_COS_P_FLUTE_WHITE_SMALL",
 	"ITEM_COS_P_FOX_SCROLL",
 	"ITEM_COS_P_GORILLA_SCROLL",
 	"ITEM_COS_P_JINN_SCROLL",
+	"ITEM_COS_P_KANGAROO_SCROLL",
 	"ITEM_COS_P_PENGUIN_SCROLL",
 	"ITEM_COS_P_RAVEN_SCROLL",
 	"ITEM_PET2_SCROLL_ASS_BIRD_A",

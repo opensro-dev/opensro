@@ -26,6 +26,7 @@ resumes in; only an exhausted grace rejects the entry.
 
 ===========================================================================
 */
+import { encodePresence, PRESENCE_CONTROL, type PresenceReport } from "@/engine/foundation/gameplay/presence";
 import { createNetwork, outOfMemoryFailure } from "@/engine/runtime/simulation/worker/network/network";
 import { createWorldCore } from "./core";
 import { createDeparture } from "./departure";
@@ -630,6 +631,18 @@ export function createWorldSession(
 			}
 		},
 		stopRecording: () => replay.stop(),
+		/*
+		================
+		presence
+
+		The page's minute presence report (port-only, custom): sent only
+		from a ready world; one before or between worlds is dropped.
+		================
+		*/
+		presence( report: PresenceReport ) {
+			if ( state.phase !== "world" || !state.ready ) return;
+			network.send( { opcode: PRESENCE_CONTROL, payload: encodePresence( report ) } );
+		},
 		takeReplay: () => replay.take(),
 		/*
 		================

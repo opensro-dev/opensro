@@ -328,6 +328,8 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 			} else authoredChrome( frame, node, ox, oy );
 		}
 	}
+	// The bar's last drawn rect (bounds()).
+	let drawn: UiRect | null = null;
 	/*
 	================
 	draw
@@ -336,6 +338,7 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 	function draw( frame: UiAuthoredFrame, view: HudView ): void {
 		const { hudData, compact } = view;
 		const { w, h, quads, controls, blocks, full } = frame;
+		drawn = null;
 		if ( !hudData || (compact && compact.overlay !== "extra") ) {
 			later?.dismiss();
 			if ( laterWasActive ) extOptions = false;
@@ -348,6 +351,10 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 		}
 		if ( later?.draw( frame, view ) ) {
 			laterWasActive = true;
+			const laterLayout = deps.v1696.hud()!
+				.extended[Number( extVertical ) * LAYOUTS_PER_ORIENTATION + Number( extDouble )]!;
+			const laterHeader = Object.values( laterLayout ).find( node => node.id === HEADER_ID );
+			if ( laterHeader ) drawn = layoutBounds( laterLayout, deps.extendedOrigin( w, h, laterHeader, false ) );
 			if ( extOptions ) {
 				const layout = deps.v1696.hud()!
 					.extended[Number( extVertical ) * LAYOUTS_PER_ORIENTATION + Number( extDouble )]!;
@@ -365,6 +372,7 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 		const header = Object.values( layout ).find( n => n.id === HEADER_ID )!;
 		const [ex, ey] = deps.extendedOrigin( w, h, header, !!compact ),
 			alpha = extTransparent ? EXTENDED_ALPHA / COLOR_ALPHA_MAX : 1;
+		drawn = layoutBounds( layout, [ ex, ey ] );
 		controls.push( {
 			id: "ext-drag",
 			label: "Move extended quickslot bar",
@@ -448,6 +456,9 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 	}
 	return {
 		draw,
+		// The bar's rect as last drawn, or null: the Server Mission gauge
+		// steps aside from it (server-event-hud.ts serverEventLayout).
+		bounds: (): UiRect | null => drawn,
 		activate,
 		state: options,
 		localRows: () => later?.localRows() ?? EMPTY_LOCAL_ROWS,
@@ -461,4 +472,23 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 		event: ( event: UiEvent ) => later?.event( event ) ?? false,
 		dismiss: () => later?.dismiss()
 	};
+}
+
+/*
+================
+layoutBounds
+
+The union of an authored layout's control rects placed at origin.
+================
+*/
+function layoutBounds( layout: Record<string, AuthoredControl>, origin: readonly [number, number] ): UiRect {
+	let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+	for ( const node of Object.values( layout ) ) {
+		const r = authoredRect( node, origin[0], origin[1] );
+		left = Math.min( left, r[0] );
+		top = Math.min( top, r[1] );
+		right = Math.max( right, r[0] + r[2] );
+		bottom = Math.max( bottom, r[1] + r[3] );
+	}
+	return [ left, top, right - left, bottom - top ];
 }

@@ -87,9 +87,16 @@ type MallPackage struct {
 	// by packageCount, the grant's own rule). The client puts it in the
 	// goods' title, so a single and its pack never look the same; 0
 	// - and no JSON field - for a single or a bundle of several items.
-	Count  uint16     `json:"count,omitempty"`
-	Code   string     `json:"-"`
-	Scraps [][]string `json:"-"`
+	Count uint16 `json:"count,omitempty"`
+	// RentDays is how many days a rental package lends its item (the
+	// later mall's _1D, _7D and _28D packages, issue #4240; set in
+	// Hydrate by packageRentDays). Port-only: the client puts it in
+	// the goods' title, so a dress sold for good and for 1, 7 or 28
+	// days at four prices never looks like four copies of one good;
+	// 0 - and no JSON field - for anything sold to keep.
+	RentDays uint16     `json:"rentDays,omitempty"`
+	Code     string     `json:"-"`
+	Scraps   [][]string `json:"-"`
 }
 
 /*

@@ -12,7 +12,8 @@ that holds one of them, the single scroll and its pack of eleven alike,
 so silk never buys a combat edge. The armor gender switch tools (Basic,
 Middle, Advanced and Superior, ITEM_MALL_EQUIP_TRANSGENDER_1-4) go with
 them (owner, 2026-12-06, #5856): they let silk rebuy a set for the other
-sex instead of farming it. Off (the default) is the shipped mall.
+sex instead of farming it; since 2026-12-11 the Honor Shop sells them
+for a little honor (honorgoods.go). Off (the default) is the shipped mall.
 
 Only the listing goes: the item rows stay in the tree, so a scroll a
 player already owns keeps its use, and drops or GM grants still make

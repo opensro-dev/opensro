@@ -20,6 +20,17 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+// uniqueMoonOverSun is how far a unique's Moon chance stands above its own
+// Sun when that Sun beats the shared one-in-five Moon, in
+// uniqueSunChanceDomain units (owner 2026-12-11: the Moon "should follow
+// those too, slightly better odds"; 5 points, so the White Viper's 50% Sun
+// comes with a 55% Moon and the Black Viper's 25% with 30%).
+const uniqueMoonOverSun uint32 = 500
+
+// uniqueMoonOneIn is the shared Moon draw: one unique kill in five (owner
+// 2026-12-01).
+const uniqueMoonOneIn uint32 = 5
+
 /*
 ================
 uniqueDropContext
@@ -408,21 +419,45 @@ func (rt *Runtime) rollUniqueSun(codename string) (bool, bool) {
 
 /*
 ================
+uniqueMoonChance
+
+The Moon chance of a unique whose own Sun beats the shared one kill in
+oneIn, in uniqueSunChanceDomain units: its Sun plus uniqueMoonOverSun, at
+most every kill. false for every other unique, which keeps the shared draw.
+================
+*/
+func uniqueMoonChance(codename string, oneIn uint32) (uint32, bool) {
+	sun, ok := uniqueSunChance(codename)
+	if !ok || oneIn <= 1 || sun < uniqueSunChanceDomain/oneIn {
+		return 0, false
+	}
+	return min(sun+uniqueMoonOverSun, uniqueSunChanceDomain), true
+}
+
+/*
+================
 drawUniqueSeal
 
 Whether one unconditional seal tier of uniqueSealRewards leaves this kill.
 oneIn 0 or 1 is every kill. While SRO_UNIQUE_SEAL_CHANCES is named the Moon
-draws its percent on the combined roll instead of one kill in oneIn. false,
+draws its percent on the combined roll instead of one kill in oneIn; so does
+the Moon of a unique whose Sun beats one in oneIn (uniqueMoonChance). false,
 false is a failed draw: the caller keeps the drops it already has.
 ================
 */
-func (rt *Runtime) drawUniqueSeal(tier int, oneIn uint32) (bool, bool) {
+func (rt *Runtime) drawUniqueSeal(tier int, oneIn uint32, codename string) (bool, bool) {
+	chance, percent := uint32(0), false
 	if tuned := rt.UniqueRules.SealChances; tuned.Named && tier == enterworld.SealMoon {
+		chance, percent = tuned.Moon*uniquePercentUnits, true
+	} else if tier == enterworld.SealMoon {
+		chance, percent = uniqueMoonChance(codename, oneIn)
+	}
+	if percent {
 		roll, ok := rt.rollCombinedMillion()
 		if !ok {
 			return false, false
 		}
-		return roll%uniqueSunChanceDomain < tuned.Moon*uniquePercentUnits, true
+		return roll%uniqueSunChanceDomain < chance, true
 	}
 	if oneIn <= 1 {
 		return true, true
@@ -445,12 +480,14 @@ five. The Sun is not here: it is the unique's own chance (uniqueSunChances),
 drawn last so the reward order stays Star, Moon, Sun.
 ================
 */
+// The Moon's oneIn is also the bar uniqueMoonChance measures a unique's Sun
+// against.
 var uniqueSealRewards = []struct {
 	tier  int
 	oneIn uint32
 }{
 	{enterworld.SealStar, 0},
-	{enterworld.SealMoon, 5},
+	{enterworld.SealMoon, uniqueMoonOneIn},
 }
 
 /*
@@ -466,6 +503,24 @@ func UniqueSunChances() map[string]uint32 {
 	chances := make(map[string]uint32, len(uniqueSunChances))
 	for codename, chance := range uniqueSunChances {
 		chances[codename] = chance
+	}
+	return chances
+}
+
+/*
+================
+UniqueMoonChances
+
+The Moon chance of every unique whose Sun beats the shared one-in-five
+Moon, per 10000 kills, keyed by base codename; the catalogue publishes it.
+================
+*/
+func UniqueMoonChances() map[string]uint32 {
+	chances := make(map[string]uint32)
+	for codename := range uniqueSunChances {
+		if chance, ok := uniqueMoonChance(codename, uniqueMoonOneIn); ok {
+			chances[codename] = chance
+		}
 	}
 	return chances
 }
@@ -494,7 +549,7 @@ func (rt *Runtime) prepareUniqueSeals(ctx uniqueDropContext) []grounditem.Item {
 	level := rt.uniqueDropTableLevel(ctx.mob)
 	var drops []grounditem.Item
 	for _, reward := range uniqueSealRewards {
-		won, ok := rt.drawUniqueSeal(reward.tier, reward.oneIn)
+		won, ok := rt.drawUniqueSeal(reward.tier, reward.oneIn, ctx.mob.Ref.Codename)
 		if !ok {
 			return drops
 		}

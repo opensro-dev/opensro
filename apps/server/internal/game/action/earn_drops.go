@@ -12,10 +12,12 @@ tradable, from the kills that take a group or a schedule:
 	Immortal or Astral, Lvl 6-9                     Forgotten World bosses                      15%
 	Immortal or Astral, Lvl 10                      the Lvl 10 bosses (below)                   10%
 	Sealed Magic or Reinforcement Rune              uniques                                     5%
+	10% Damage Increase, Absorption or both scroll  uniques                                     2%
 
 A kill takes one stone row: the Lvl 10 bosses first, then the Forgotten
 World bosses, then the other uniques, then champions and giants. The
-rune row rolls for every unique beside its stone row. "Or" is one roll
+rune and damage scroll rows roll for every unique beside its stone row.
+"Or" is one roll
 at the row's chance and an even pick between the two items (an
 inference: the spec prices the pair as one row).
 
@@ -135,7 +137,20 @@ type EarnDropFamily int
 const (
 	EarnFamilyStone EarnDropFamily = iota
 	EarnFamilyRune
+	EarnFamilyDamageScroll
 )
+
+// earnDamageScrolls are the 10% scrolls the damage scroll row picks
+// between: increase, absorption, both. They left the mall with the other
+// combat scrolls (SRO_MALL_P2W_SCROLLS_OFF); the owner brought the 10%
+// ones back as tradable loot (2026-12-10), never as a shop good: on sale
+// for honor, the honor the fights pay would buy the damage that wins
+// them. The 20% scrolls stay out.
+var earnDamageScrolls = []string{
+	"ITEM_MALL_DAMAGE_INC_10P_SCROLL",
+	"ITEM_MALL_DAMAGE_ABS_10P_SCROLL",
+	"ITEM_MALL_DAMAGE_INC_ABS_10P_SCROLL",
+}
 
 /*
 ================
@@ -160,6 +175,7 @@ var EarnDropRows = []EarnDropRow{
 	{Source: EarnSourceFGWBoss, Family: EarnFamilyStone, MinDegree: 6, MaxDegree: 9, ChanceBps: 1_500},
 	{Source: EarnSourceDegree10Boss, Family: EarnFamilyStone, MinDegree: earnDegree10, MaxDegree: earnDegree10, ChanceBps: 1_000},
 	{Source: EarnSourceAnyUnique, Family: EarnFamilyRune, ChanceBps: 500},
+	{Source: EarnSourceAnyUnique, Family: EarnFamilyDamageScroll, ChanceBps: 200},
 }
 
 // EarnDegree10Bosses lists the Lvl 10 row's named bosses, for the
@@ -195,6 +211,9 @@ The items a row picks between at a degree (the even pick).
 func EarnRowCodenames(row EarnDropRow, degree int) []string {
 	if row.Family == EarnFamilyRune {
 		return []string{styria.MagicRuneSealCodename, styria.StrengthRuneSealCodename}
+	}
+	if row.Family == EarnFamilyDamageScroll {
+		return append([]string(nil), earnDamageScrolls...)
 	}
 	return []string{fmt.Sprintf(earnStoneCodename, earnStoneImmortal, degree), fmt.Sprintf(earnStoneCodename, earnStoneAstral, degree)}
 }

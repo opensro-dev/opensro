@@ -43,7 +43,7 @@ pets for 30 honor plus four hours of gold.
 */
 func TestHonorEarnGoodsPrices(t *testing.T) {
 	goods := HonorEarnGoods(honorGoodsTestHour, false)
-	perTab := len(honorOnlyGoods) + len(honorPets)
+	perTab := len(honorOnlyGoods) + len(honorPets) + len(honorUtilityGoods()) + len(honorStones)
 	if len(goods) != len(nasrunShopTabs)*perTab {
 		t.Fatalf("%d goods, want %d per tab on %d tabs", len(goods), perTab, len(nasrunShopTabs))
 	}
@@ -52,10 +52,19 @@ func TestHonorEarnGoodsPrices(t *testing.T) {
 		"ITEM_MALL_PREMIUM_GLOBAL_GOLDTIME_PLUS":      honorGoldPlusPremiumPrice,
 		"ITEM_MALL_200_SKILL_EXP_SCROLL_2TIME":        2 * honorBooster200Price,
 		"ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_4W": honorGoldTicketPrice,
+		"ITEM_MALL_REVERSE_RETURN_SCROLL":             honorReturnScrollPrice,
+		"ITEM_MALL_EQUIP_TRANSGENDER_1":               honorGenderToolPrice,
+		"ITEM_MALL_EQUIP_TRANSGENDER_4":               honorGenderToolPrice + 3,
 	}
 	for _, good := range goods {
 		if !good.CharacterBound || !good.IfHeld {
 			t.Fatalf("%+v is not bound and data-gated", good)
+		}
+		if good.Currency == PaymentGold && strings.Contains(good.Codename, "MAGICSTONE") {
+			continue // TestHonorEarnGoodsSellTheDegree9Stones
+		}
+		if good.HonorPrice == honorUtilityPrice {
+			continue // TestHonorEarnGoodsSellTheUtilityPets
 		}
 		if good.Currency == PaymentGold {
 			if good.Price != honorGoodsTestPetGold || good.HonorPrice != honorPetPrice {
@@ -186,7 +195,7 @@ scroll at 150 honor plus seven hours of gold; off, no tab lists it.
 ================
 */
 func TestHonorEarnGoodsListTheSkinScroll(t *testing.T) {
-	perTab := len(honorOnlyGoods) + len(honorPets) + 1
+	perTab := len(honorOnlyGoods) + len(honorPets) + len(honorUtilityGoods()) + len(honorStones) + 1
 	goods := HonorEarnGoods(honorGoodsTestHour, true)
 	if len(goods) != len(nasrunShopTabs)*perTab {
 		t.Fatalf("%d goods, want %d per tab on %d tabs", len(goods), perTab, len(nasrunShopTabs))
@@ -202,5 +211,68 @@ func TestHonorEarnGoodsListTheSkinScroll(t *testing.T) {
 		if good.Codename == enterworld.SkinChangeScrollCodename {
 			t.Fatal("the scroll is listed with the skin rules off")
 		}
+	}
+}
+
+/*
+================
+TestHonorEarnGoodsSellTheDegree9Stones
+
+Owner 2026-12-11: the degree 9 Immortal and Astral stones sell for a
+little honor plus half the gold Jangan's alchemist asks (12,500,000
+and 25,000,000 today), bound to the buyer.
+================
+*/
+func TestHonorEarnGoodsSellTheDegree9Stones(t *testing.T) {
+	want := map[string][2]uint64{
+		"ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_09": {12_500_000, honorImmortalStonePrice},
+		"ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_09":    {25_000_000, honorAstralStonePrice},
+	}
+	seen := 0
+	for _, good := range HonorEarnGoods(honorGoodsTestHour, false) {
+		price, stone := want[good.Codename]
+		if !stone {
+			continue
+		}
+		seen++
+		if good.Currency != PaymentGold || good.Price != price[0] || good.HonorPrice != price[1] || !good.CharacterBound {
+			t.Fatalf("%s = %+v, want %d gold and %d honor, bound", good.Codename, good, price[0], price[1])
+		}
+	}
+	if seen != len(want)*len(nasrunShopTabs) {
+		t.Fatalf("%d stone listings, want %d", seen, len(want)*len(nasrunShopTabs))
+	}
+}
+
+/*
+================
+TestHonorEarnGoodsSellTheUtilityPets
+
+Owner 2026-12-11: Pikachu and the other ability pets, the rides (the
+Beetle among them) and the transports sell for 15 honor plus two hours of
+gold, bound; the stables' gold horses and carts are not among them.
+================
+*/
+func TestHonorEarnGoodsSellTheUtilityPets(t *testing.T) {
+	want := map[string]bool{
+		"ITEM_COS_P_PIKACHU_SCROLL":       true,
+		"ITEM_COS_C_SCARABAEUS_SCROLL":    true,
+		"ITEM_COS_T_WHITEELEPHANT_SCROLL": true,
+	}
+	gold := goldSinkPrice(honorGoodsTestHour, honorUtilityMilliHours)
+	for _, good := range HonorEarnGoods(honorGoodsTestHour, false) {
+		if good.Codename == "ITEM_COS_C_HORSE1" || good.Codename == "ITEM_COS_T_HORSE1" {
+			t.Fatalf("%s is the stables' gold good", good.Codename)
+		}
+		if !want[good.Codename] {
+			continue
+		}
+		delete(want, good.Codename)
+		if good.Price != gold || good.HonorPrice != honorUtilityPrice || !good.CharacterBound {
+			t.Fatalf("%s = %+v, want %d gold and %d honor, bound", good.Codename, good, gold, honorUtilityPrice)
+		}
+	}
+	if len(want) > 0 {
+		t.Fatalf("missing %v", want)
 	}
 }

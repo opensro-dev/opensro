@@ -75,7 +75,7 @@ func TestUniqueSealChancesReplaceMoonAndSun(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rt := Runtime{UniqueRules: tuned, DropRoll: dropRollSequence(tc.roll, 0)}
-			if moon, ok := rt.drawUniqueSeal(enterworld.SealMoon, 5); !ok || moon != tc.moon {
+			if moon, ok := rt.drawUniqueSeal(enterworld.SealMoon, 5, ""); !ok || moon != tc.moon {
 				t.Fatalf("roll %d: moon = %v/%v, want %v", tc.roll, moon, ok, tc.moon)
 			}
 			rt.DropRoll = dropRollSequence(tc.roll, 0)
@@ -96,10 +96,45 @@ table draws no Sun.
 */
 func TestUniqueSealChancesUnnamedKeepTheShippedDraws(t *testing.T) {
 	rt := Runtime{UniqueRules: progression.UniqueRules{SealDrops: true}, DropRoll: constantDropRoll(5)}
-	if moon, ok := rt.drawUniqueSeal(enterworld.SealMoon, 5); !ok || !moon {
+	if moon, ok := rt.drawUniqueSeal(enterworld.SealMoon, 5, ""); !ok || !moon {
 		t.Fatalf("roll 5: moon = %v/%v, want the one-in-five win", moon, ok)
 	}
 	if sun, ok := rt.rollUniqueSun("MOB_NOT_IN_THE_SUN_TABLE"); !ok || sun {
 		t.Fatalf("sun = %v/%v, want none outside the table", sun, ok)
+	}
+}
+
+/*
+================
+TestUniqueMoonFollowsAHighSun
+
+Owner 2026-12-11: a unique whose Sun beats the one-in-five Moon draws its
+Moon at its Sun plus 5 points (the White Viper 55%, the Black Viper 30%);
+every other unique keeps the one kill in five.
+================
+*/
+func TestUniqueMoonFollowsAHighSun(t *testing.T) {
+	rules := progression.UniqueRules{SealDrops: true}
+	for _, tc := range []struct {
+		codename string
+		roll     uint32
+		moon     bool
+	}{
+		{"MOB_TQ_WHITESNAKE", 5499, true},
+		{"MOB_TQ_WHITESNAKE", 5500, false},
+		{"MOB_TQ_BLACKSNAKE", 2999, true},
+		{"MOB_TQ_BLACKSNAKE", 3000, false},
+	} {
+		rt := Runtime{UniqueRules: rules, DropRoll: dropRollSequence(tc.roll, 0)}
+		if moon, ok := rt.drawUniqueSeal(enterworld.SealMoon, 5, tc.codename); !ok || moon != tc.moon {
+			t.Fatalf("%s roll %d: moon = %v/%v, want %v", tc.codename, tc.roll, moon, ok, tc.moon)
+		}
+	}
+	if _, ok := uniqueMoonChance("MOB_RM_TAHOMET", 5); ok {
+		t.Fatal("Demon Shaitan's 15% Sun is under the Moon's 20%: it keeps the shared draw")
+	}
+	rt := Runtime{UniqueRules: rules, DropRoll: constantDropRoll(4)}
+	if moon, ok := rt.drawUniqueSeal(enterworld.SealMoon, 5, "MOB_CH_TIGERWOMAN"); !ok || moon {
+		t.Fatalf("Tiger Girl roll 4: moon = %v/%v, want the one-in-five loss", moon, ok)
 	}
 }

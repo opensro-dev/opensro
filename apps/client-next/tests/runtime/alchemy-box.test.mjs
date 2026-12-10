@@ -175,3 +175,14 @@ test("a degree-12 dismantle without the advanced rondo shows its line", () => {
 		"UIIT_MSG_ENCHANT_LOAD_HIGH_RONDO_FIRST"
 	);
 });
+
+test("a worn Devil's Spirit dropped on the alchemy window says to take it off; other worn avatars stay silent", async () => {
+	const { wornAlchemyNotice, WORN_SPIRIT_ALCHEMY_KEY } = await import(
+		"../../src/engine/foundation/ui/alchemy-selection.ts"
+	);
+	// 3/1/14 (the Spirit) and 3/1/13 (a v1.150 avatar hat) as packed type words.
+	const spirit = 3 << 2 | 1 << 5 | 14 << 7 | 1 << 11,
+		hat = 3 << 2 | 1 << 5 | 13 << 7 | 1 << 11;
+	assert.equal( wornAlchemyNotice( spirit ), WORN_SPIRIT_ALCHEMY_KEY );
+	assert.equal( wornAlchemyNotice( hat ), null );
+});

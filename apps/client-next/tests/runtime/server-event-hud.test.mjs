@@ -46,6 +46,19 @@ test("with the minimap drawn, the widget sits under it, 8 px from the right edge
 	} );
 });
 
+test("the gauge steps left of an extended quickslot bar at its default spot", () => {
+	// Owner 2026-12-11: the bar's default (right edge, y 181) sat under the
+	// gauge. The gauge's right end now stops 4 px left of the bar; a bar
+	// moved elsewhere leaves the gauge under the minimap.
+	/** @type {[number, number, number, number]} */
+	const bar = [ 962, 181, 36, 400 ];
+	const beside = serverEventLayout( 1024, [ 895, 0, 140, 184 ], bar );
+	assert.equal( beside.snow[0] + 122, 962 - 4 );
+	assert.equal( beside.frame[1], 179 );
+	const away = serverEventLayout( 1024, [ 895, 0, 140, 184 ], [ 300, 500, 36, 400 ] );
+	assert.deepEqual( away.frame, [ 895, 179, 120, 24 ] );
+});
+
 test("the SRO Macro icon sits 8 px from the right edge under the gauge's slot", () => {
 	const gauge = serverEventLayout( 1024, [ 895, 0, 140, 184 ] );
 	const icon = macroGuideIconRect( 1024, [ 32, 32 ], gauge.snow[1] + gauge.snow[3] );

@@ -23,6 +23,7 @@ import (
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/social/eventbot"
+	"opensro.online/server/internal/game/world/battlearena"
 )
 
 // weekRows is how often a daily event is listed: its next occurrence and
@@ -240,13 +241,14 @@ func TestPublicScheduleKindsAllPublish(t *testing.T) {
 	now := scheduleTestDay.Add(time.Hour)
 	src := scheduleSources{halloween: halloweenOn(t, scheduleTestDay, scheduleTestDay.AddDate(0, 0, 7)),
 		christmas: christmasOn(t, scheduleTestDay, scheduleTestDay.AddDate(0, 0, 7)),
-		styriaOn:  true, eventBot: eventBotFixture(t)}
+		styriaOn:  true, eventBot: eventBotFixture(t), arena: battlearena.DefaultSlots, arenaOn: true}
 	seen := map[string]bool{}
 	for _, event := range publicSchedule(src, now) {
 		seen[event.Kind] = true
 	}
 	for _, kind := range []string{publicstats.ScheduleKindMaintenance, publicstats.ScheduleKindFlagWarSignup, publicstats.ScheduleKindFlagWar, publicstats.ScheduleKindHalloween, publicstats.ScheduleKindEventBot,
-		publicstats.ScheduleKindChristmas, publicstats.ScheduleKindStyriaClashSignup, publicstats.ScheduleKindStyriaClash} {
+		publicstats.ScheduleKindChristmas, publicstats.ScheduleKindStyriaClashSignup, publicstats.ScheduleKindStyriaClash,
+		publicstats.ScheduleKindBattleArenaSignup} {
 		if !seen[kind] {
 			t.Errorf("kind %q is never published", kind)
 		}
@@ -325,5 +327,67 @@ func TestPublicScheduleListsEachDailyFlagWarWindow(t *testing.T) {
 	}
 	if running != 1 || evenings != weekRows {
 		t.Fatalf("matches %+v: want the morning one running and an evening one every day", matches)
+	}
+}
+
+/*
+================
+TestFlagWarHourlyListsOneRowAndTheNextMatch
+
+An hourly Capture the Flag lists one all-day row, the match still
+running from the hour, and the next sign-up and match: never 48 rows.
+================
+*/
+func TestFlagWarHourlyListsOneRowAndTheNextMatch(t *testing.T) {
+	t.Setenv(action.EnvFlagWarStartUTC, "hourly")
+	settings, err := action.FlagWarSettingsFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 11, 13, 5, 0, 0, time.UTC)
+	events := flagWarEvents(settings, nil, now)
+	if len(events) != 4 {
+		t.Fatalf("events = %d, want the all-day row, the running match, the sign-up and the next match: %+v", len(events), events)
+	}
+	running, signup, next := events[1], events[2], events[3]
+	if !events[0].Running || !events[0].End.IsZero() {
+		t.Fatalf("all-day row = %+v", events[0])
+	}
+	if !running.Running || !running.Start.Equal(time.Date(2026, 12, 11, 13, 0, 0, 0, time.UTC)) {
+		t.Fatalf("running match = %+v", running)
+	}
+	if signup.Kind != publicstats.ScheduleKindFlagWarSignup || !signup.Start.Equal(time.Date(2026, 12, 11, 13, 50, 0, 0, time.UTC)) {
+		t.Fatalf("sign-up = %+v", signup)
+	}
+	if !next.Start.Equal(time.Date(2026, 12, 11, 14, 0, 0, 0, time.UTC)) {
+		t.Fatalf("next match = %+v", next)
+	}
+}
+
+/*
+================
+TestPublicScheduleListsTheArenaWindowsOfTheNextDay
+
+Every Battle Arena window opens once in the next day: the one open now
+runs, each names its mode and rules, and a switched-off arena lists none.
+================
+*/
+func TestPublicScheduleListsTheArenaWindowsOfTheNextDay(t *testing.T) {
+	now := scheduleTestDay.Add(20*time.Minute + 5*time.Minute)
+	src := scheduleSources{flagWarOff: true, arena: battlearena.DefaultSlots, arenaOn: true}
+	windows := eventsOfKind(publicSchedule(src, now), publicstats.ScheduleKindBattleArenaSignup)
+	if len(windows) != len(battlearena.DefaultSlots) {
+		t.Fatalf("%d windows, want %d", len(windows), len(battlearena.DefaultSlots))
+	}
+	first := windows[0]
+	if !first.Running || first.Title != "Battle Arena sign-up (Party, Flag)" || first.End.Sub(first.Start) != battlearena.ParticipationWindow {
+		t.Fatalf("first window = %+v, want the running 00:20 party flag sign-up", first)
+	}
+	if windows[1].Running {
+		t.Fatalf("second window %+v runs before it opens", windows[1])
+	}
+	src.arenaOn = false
+	if off := eventsOfKind(publicSchedule(src, now), publicstats.ScheduleKindBattleArenaSignup); len(off) != 0 {
+		t.Fatalf("switched off: %d windows", len(off))
 	}
 }

@@ -566,7 +566,8 @@ func run(out, release, textdata string) error {
 	dropTables := catalogue.BuildDropTables(monsters, dropItemID, header)
 	dropTables.PetGear = catalogue.BuildPetGearRule(store.DefaultPetGearDropFactor, itemID)
 	files := map[string]any{
-		"items.json":    catalogue.ItemsFile{Header: header, Items: items},
+		"items.json": catalogue.ItemsFile{Header: header, Items: items, RareShine: catalogue.RareShine(),
+			MallWithheld: catalogue.BuildMallWithheld(itemID)},
 		"quests.json":   catalogue.QuestsFile{Header: header, Quests: quests},
 		"monsters.json": catalogue.MonstersFile{Header: header, Monsters: monsters},
 		"skills.json":   catalogue.SkillsFile{Header: header, Masteries: []catalogue.SkillMastery{}, Skills: skills},

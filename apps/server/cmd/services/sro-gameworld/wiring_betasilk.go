@@ -48,6 +48,14 @@ func composeBetaSilk(authorityStore *store.Store, deps *enterworld.Deps) (*actio
 	if activeOnly {
 		log.Infof("item mall: beta silk credits active play only (%s)", action.EnvBetaSilkActiveOnly)
 	}
+	presence, err := action.BetaSilkPresenceFromEnv()
+	if err != nil {
+		return nil, nil, err
+	}
+	betaSilk.Presence = presence
+	if presence {
+		log.Infof("item mall: beta silk runs at a quarter without a person present (%s)", action.EnvBetaSilkPresence)
+	}
 	deps.EntryBetaSilk = betaSilk.Starter
 	log.Infof("item mall: beta silk ON (%s): %d silk per in-world hour", action.EnvBetaSilk, rate)
 	return betaSilk, betaSilk, nil

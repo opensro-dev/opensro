@@ -258,6 +258,12 @@ func LoadWithExtraGoods(dir string, refs enterworld.ItemRefSource, extra []Extra
 	if err := c.AddExtraGoods(extra, refs); err != nil {
 		return nil, err
 	}
+	// The Lucky Powders follow the gold sinks' hour (goldsinkpowders.go).
+	hour, err := GoldSinkHourFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	c.PriceLuckyPowders(hour)
 	return c, nil
 }
 

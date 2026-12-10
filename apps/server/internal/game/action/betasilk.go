@@ -281,6 +281,10 @@ type betaSilkClock struct {
 	// acted says activeMs is set, since 0 is a valid clock reading.
 	activeMs int64
 	acted    bool
+	// humanMs is the tick that last saw a person's presence report
+	// (Presence, betasilk_presence.go); human says it is set.
+	humanMs int64
+	human   bool
 	// loaded says earnedMs resumed the persisted progress; savedMs is
 	// what the store holds now.
 	loaded  bool
@@ -303,6 +307,12 @@ type BetaSilk struct {
 	// only: a restart forgets activity (the next action resumes it), while
 	// the uncredited time itself is persisted.
 	ActiveOnly bool
+	// Presence counts time without a person present at a quarter rate
+	// (EnvBetaSilkPresence, betasilk_presence.go).
+	Presence bool
+	// present holds accounts whose client reported a person since the
+	// last Tick, stamped by Tick like noted.
+	present    map[string]bool
 	mu         sync.Mutex
 	generation uint64
 	clocks     map[string]*betaSilkClock
@@ -514,7 +524,8 @@ func (b *BetaSilk) Tick(nowMs int64, sessions []simulation.SessionView, lookup f
 		// noted action; otherwise the hour stands still, as absence pauses it.
 		active := !b.ActiveOnly || clock.acted && nowMs-clock.activeMs <= betaSilkActivityWindowMs
 		if active && !clock.capped && clock.generation != 0 && clock.generation == b.generation-1 && nowMs > clock.lastMs {
-			clock.earnedMs += min(nowMs-clock.lastMs, betaSilkMaxStepMs)
+			step := min(nowMs-clock.lastMs, betaSilkMaxStepMs)
+			clock.earnedMs += b.presenceStep(character.AccountID, clock, character, nowMs, step)
 		}
 		clock.lastMs, clock.generation = nowMs, b.generation
 		if clock.capped || clock.earnedMs < betaSilkHourMs || nowMs < clock.retryAtMs {
@@ -555,6 +566,7 @@ func (b *BetaSilk) Tick(nowMs int64, sessions []simulation.SessionView, lookup f
 	// A note from an account this tick did not see (left before the tick)
 	// is stale by the next one.
 	clear(b.noted)
+	clear(b.present)
 	var out []simulation.DivisionFrames
 	for i, session := range sessions {
 		if payload, ok := updates[accounts[i]]; ok {

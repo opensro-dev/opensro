@@ -25,6 +25,12 @@ import { isSpiritItem } from "@/engine/foundation/gameplay/avatar-socket";
 // Spirit takes (port-only; the server's alchemy/nasrun.go spiritStone).
 const SPIRIT_STONE_FLAGS = 0x3dec;
 
+// The line a worn Spirit dropped on the alchemy window prints (port-only
+// copy: no client's catalogue has a row for it; see wornAlchemyNotice).
+export const WORN_SPIRIT_ALCHEMY_KEY = "UIIT_PORT_NASRUN_TAKE_OFF_FOR_ALCHEMY";
+export const WORN_SPIRIT_ALCHEMY_COPY =
+	"Take the Devil's Spirit off to strengthen it: the alchemy window takes items from your bag. Its awakening time keeps running.";
+
 // 0x005504C0: the fortress hammer (TypeID 3/1/6/16), equipment the
 // Reinforce page names as unreinforceable rather than as missing.
 const FORTRESS_HAMMER_FLAGS = 0x832c;
@@ -157,6 +163,26 @@ export function alchemyStoneRefusal( target: InventoryItem, stone: InventoryItem
 		} else return null;
 	}
 	return candidates.some( bit => (mask & bit) !== 0 ) ? null : "UIIT_STRGERR_CANNOT_BE_USED_TO_TARGET";
+}
+
+/*
+================
+wornAlchemyNotice
+
+A worn avatar item dropped on the alchemy window. The window binds bag
+slots alone: v1.150's CIFAlchemyReinforce_BindItemSlot (0x0062B6D0)
+drops any control whose message code is not the inventory slot's 0x46,
+silently, as OpenVSRO's later DefaultReject does, and the v1.188 server
+refuses a target outside the bag (0x5414). A native avatar is never a
+target, so the silence costs nothing; the port's Devil's Spirit is one
+(SRO_NASRUN), and players dropping the worn Spirit saw nothing happen
+and read Sabakun's Jewel as broken while the Spirit is awake (owner
+report, 2026-12-10). So a worn Spirit names the step instead (port-only
+line); any other worn item keeps the native silence.
+================
+*/
+export function wornAlchemyNotice( typeFlags: number ): string | null {
+	return isSpiritItem( typeFlags ) ? WORN_SPIRIT_ALCHEMY_KEY : null;
 }
 
 /*
