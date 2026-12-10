@@ -26,7 +26,6 @@ export function uiPanels() {
 		"Academy honor",
 		"Academy Matching",
 		"Actions",
-		"Achievements",
 		"Alchemy",
 		"Attendance Calendar",
 		"Auto Potion",

@@ -636,6 +636,9 @@ export type GameplayCommand =
 	// The Title window's choice (#3502): wear this owned title id
 	// (0x7FDD), 0 to untitle; the wearer's own 0x3FC3 echo answers.
 	| { readonly kind: "title-choose"; readonly id: number; }
+	// The Achievement page's ask (#6176, achievement-window.ts): the tab
+	// opened; the worker sends 0x7FE0 and the answer is every achievement.
+	| { readonly kind: "achievement-window"; }
 	| { readonly kind: "arena-decision"; readonly operation: 0 | 1 | 2 | 5; readonly id: string; }
 	| {
 		readonly kind: "arena-decision";
@@ -1033,6 +1036,9 @@ export interface GameplayState extends MoverPublication {
 	// The owned titles and the one worn (title-window.ts, #3502),
 	// answered on the Title window's ask.
 	readonly titleWindow?: import("./title-window").TitleWindowFeed | null;
+	// Every achievement with the player's progress (achievement-window.ts,
+	// #6176), answered on the Achievement page's ask.
+	readonly achievementWindow?: import("./achievement-window").AchievementWindowFeed | null;
 	// Port-only most-wanted state of the local player (most-wanted.ts).
 	readonly mostWanted?: import("./most-wanted").MostWantedState;
 	// Port-only Blue Berserk level of the local player (hwan-level.ts); absent at 0.

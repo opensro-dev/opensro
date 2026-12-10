@@ -12,9 +12,15 @@ choice. Opening the window asks the server for the owned set
 echo keeps the feed's worn id current, so an open window needs
 no re-ask.
 
-This owner carries the window's whole behaviour: the picked row,
-the list's scroll state, its wheel and thumb routing, and the
-choice a Wear or Untitle click sends. ui.ts keeps only the
+The Achievement tab (#6176) shows the achievement page instead; each
+page keeps its own pick, category and scroll, so a tab switch
+returns to the list as it was left. Showing the Achievement page
+arms one ask for the achievement snapshot (0x7FE0), which ui.ts sends;
+the server pushes a fresh snapshot after a completion.
+
+This owner carries the window's whole behaviour: the page on show,
+each page's picked row and scroll state, the wheel and thumb routing,
+and the choice a Wear or Untitle click sends. ui.ts keeps only the
 window admission and the draw-operation loop.
 
 ===========================================================================
@@ -22,12 +28,28 @@ window admission and the draw-operation loop.
 import type { UiRect } from "@/engine/contracts/ui";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
 import {
+	ACHIEVEMENT_CATEGORY_ALL,
+	ACHIEVEMENT_PAGE_CATEGORY,
+	ACHIEVEMENT_PAGE_ROW,
+	ACHIEVEMENT_PAGE_SCROLL
+} from "./achievement-page-view";
+import {
+	ACHIEVEMENT_PAGE,
 	TITLE_CATEGORY_ALL,
+	TITLE_PAGE,
 	TITLE_WINDOW_CATEGORY,
 	TITLE_WINDOW_ROW,
+	TITLE_WINDOW_TAB,
 	TITLE_WINDOW_UNTITLE,
 	TITLE_WINDOW_WEAR
 } from "./title-window-view";
+
+// The title page's scrollbar id (title-window-view.ts) and the parts
+// chatScrollbar names below a bar's id.
+const TITLE_SCROLL = "title-window-scroll";
+const SCROLL_UP = "-up";
+const SCROLL_DOWN = "-down";
+const SCROLL_THUMB = "-thumb";
 
 /*
 ================
@@ -48,16 +70,46 @@ export interface TitleWindowPointerEvent {
 
 /*
 ================
+PageList
+
+One page's list: the picked row's id (0 while none is picked), the
+first visible row, and the chosen category (E2E9C0 stores the title
+page's at 0x768; every row lists until one is chosen).
+================
+*/
+interface PageList {
+	selectedId: number;
+	firstRow: number;
+	category: number;
+}
+
+/*
+================
+PageRoutes
+
+The control ids that act on one page's list.
+================
+*/
+interface PageRoutes {
+	readonly list: PageList;
+	readonly category: string;
+	readonly row: string;
+	readonly scroll: string;
+}
+
+/*
+================
 createTitleWindowHud
 ================
 */
 export function createTitleWindowHud() {
-	// The picked title's id; 0 while no row is picked.
-	let selectedId = 0;
-	let firstRow = 0;
-	// The chosen category button (E2E9C0 stores it at 0x768); every
-	// title lists until one is chosen.
-	let category: number = TITLE_CATEGORY_ALL;
+	let page = TITLE_PAGE;
+	const titles: PageList = { selectedId: 0, firstRow: 0, category: TITLE_CATEGORY_ALL };
+	const feats: PageList = { selectedId: 0, firstRow: 0, category: ACHIEVEMENT_CATEGORY_ALL };
+	const routes: readonly PageRoutes[] = [
+		{ list: titles, category: TITLE_WINDOW_CATEGORY, row: TITLE_WINDOW_ROW, scroll: TITLE_SCROLL },
+		{ list: feats, category: ACHIEVEMENT_PAGE_CATEGORY, row: ACHIEVEMENT_PAGE_ROW, scroll: ACHIEVEMENT_PAGE_SCROLL }
+	];
 	// The list the last frame drew (its rect, rows, page), the ids
 	// its visible rows carried, and how far its scrollbar thumb
 	// travels: the pointer and the row picks route against these.
@@ -67,16 +119,44 @@ export function createTitleWindowHud() {
 	// The choice a Wear or Untitle click armed, for ui.ts to send;
 	// null while neither was clicked (or the click could not send).
 	let choice: number | null = null;
+	// Whether showing the Achievement page armed its snapshot ask.
+	let achievementAsk = false;
 
+	/*
+================
+current
+
+The list of the page on show.
+================
+	*/
+	function current(): PageList {
+		return page === ACHIEVEMENT_PAGE ? feats : titles;
+	}
+	/*
+================
+show
+
+Puts a page on show; the drawn list is the other page's until the
+next frame. The Achievement page arms its ask.
+================
+	*/
+	function show( next: number ) {
+		if ( next !== page ) {
+			drawnList = null;
+			drawnIds = [];
+		}
+		page = next;
+		if ( page === ACHIEVEMENT_PAGE ) achievementAsk = true;
+	}
 	/*
 ================
 scroll
 
-Moves the first visible row by whole rows, clamped to the list.
+Moves a list's first visible row by whole rows, clamped to it.
 ================
 	*/
-	function scroll( delta: number, total: number, page: number ) {
-		firstRow = Math.min( Math.max( 0, total - page ), Math.max( 0, firstRow + delta ) );
+	function scroll( list: PageList, delta: number, total: number, rows: number ) {
+		list.firstRow = Math.min( Math.max( 0, total - rows ), Math.max( 0, list.firstRow + delta ) );
 	}
 	/*
 ================
@@ -85,58 +165,112 @@ dragThumb
 The scrollbar thumb dragged by dy pixels over its travel.
 ================
 	*/
-	function dragThumb( dy: number, total: number, page: number ) {
+	function dragThumb( dy: number, total: number, rows: number ) {
 		if ( thumbTravel <= 0 ) return;
-		const range = Math.max( 0, total - page );
-		firstRow = Math.min( range, Math.max( 0, Math.round( firstRow + dy * range / thumbTravel ) ) );
+		const range = Math.max( 0, total - rows );
+		const list = current();
+		list.firstRow = Math.min( range, Math.max( 0, Math.round( list.firstRow + dy * range / thumbTravel ) ) );
+	}
+	/*
+================
+clickList
+
+A category, row or scroll-step click on one page's list; false when
+the id is none of that page's.
+================
+	*/
+	function clickList( route: PageRoutes, id: string ): boolean {
+		const { list } = route;
+		if ( id.startsWith( route.category ) ) {
+			list.category = Number( id.slice( route.category.length ) );
+			list.firstRow = 0;
+			return true;
+		}
+		if ( id.startsWith( route.row ) ) {
+			const picked = drawnIds[Number( id.slice( route.row.length ) )];
+			if ( picked !== undefined ) list.selectedId = picked;
+			return true;
+		}
+		if ( id !== route.scroll + SCROLL_UP && id !== route.scroll + SCROLL_DOWN ) return false;
+		scroll( list, id === route.scroll + SCROLL_UP ? -1 : 1, drawnList?.total ?? 0, drawnList?.page ?? 0 );
+		return true;
 	}
 	return {
 		/*
 ================
 state
 
-What the window draws: the picked title's id and the first
-visible row. (The window itself is the "Title" panel; ui.ts owns
-its opening.)
+What the window draws: the page on show and each page's picked
+row, category and first visible row. (The window itself is the
+"Title" panel; ui.ts owns its opening.)
 ================
 		*/
-		state: () => ({ selectedId, firstRow, category }),
+		state: () => ({
+			page,
+			selectedId: titles.selectedId,
+			firstRow: titles.firstRow,
+			category: titles.category,
+			achievement: { selectedId: feats.selectedId, firstRow: feats.firstRow, category: feats.category }
+		}),
 		/*
 ================
 click
 
-One control of the window, by its id: a category button (lists that
-category from its top), a row pick, Wear (arms the
+One control of the window, by its id: a tab, a category button
+(lists that category from its top), a row pick, Wear (arms the
 picked title's choice), Untitle (arms the untitle choice), or a
 scroll step. True when the id is this window's; takeChoice reads
 the armed choice out.
 ================
 		*/
 		click( id: string ): boolean {
-			if ( id.startsWith( TITLE_WINDOW_CATEGORY ) ) {
-				category = Number( id.slice( TITLE_WINDOW_CATEGORY.length ) );
-				firstRow = 0;
-				return true;
-			}
-			if ( id.startsWith( TITLE_WINDOW_ROW ) ) {
-				const at = Number( id.slice( TITLE_WINDOW_ROW.length ) );
-				const picked = drawnIds[at];
-				if ( picked !== undefined ) selectedId = picked;
+			if ( id.startsWith( TITLE_WINDOW_TAB ) ) {
+				show( Number( id.slice( TITLE_WINDOW_TAB.length ) ) );
 				return true;
 			}
 			if ( id === TITLE_WINDOW_WEAR ) {
-				if ( selectedId ) choice = selectedId;
+				if ( titles.selectedId ) choice = titles.selectedId;
 				return true;
 			}
 			if ( id === TITLE_WINDOW_UNTITLE ) {
 				choice = 0;
 				return true;
 			}
-			if ( id === "title-window-scroll-up" || id === "title-window-scroll-down" ) {
-				scroll( id === "title-window-scroll-up" ? -1 : 1, drawnList?.total ?? 0, drawnList?.page ?? 0 );
-				return true;
-			}
-			return false;
+			return routes.some( route => clickList( route, id ) );
+		},
+		/*
+================
+noteOpened
+
+The window opened: on the Achievement page it asks again, since
+the snapshot may be stale since it last showed.
+================
+		*/
+		noteOpened() {
+			if ( page === ACHIEVEMENT_PAGE ) achievementAsk = true;
+		},
+		/*
+================
+openOn
+
+Puts a page on show before the window opens (the Features menu's
+Achievements entry opens it on the Achievement page).
+================
+		*/
+		openOn( next: number ) {
+			show( next );
+		},
+		/*
+================
+takeAchievementAsk
+
+Whether the Achievement page's ask is armed, once.
+================
+		*/
+		takeAchievementAsk(): boolean {
+			const armed = achievementAsk;
+			achievementAsk = false;
+			return armed;
 		},
 		/*
 ================
@@ -166,21 +300,20 @@ geometry the last frame drew. True when the event was the list's
 				if ( !drawnList || !containsPoint( drawnList.rect, event.x ?? -1, event.y ?? -1 ) ) {
 					return false;
 				}
-				scroll( Math.sign( event.delta ?? 0 ), drawnList.total, drawnList.page );
+				scroll( current(), Math.sign( event.delta ?? 0 ), drawnList.total, drawnList.page );
 				return true;
 			}
-			if ( event.id === "title-window-scroll-thumb" && drawnList ) {
-				if ( event.kind === "drag" ) dragThumb( event.dy ?? 0, drawnList.total, drawnList.page );
-				return true;
-			}
-			return false;
+			const thumb = routes[page]!.scroll + SCROLL_THUMB;
+			if ( event.id !== thumb || !drawnList ) return false;
+			if ( event.kind === "drag" ) dragThumb( event.dy ?? 0, drawnList.total, drawnList.page );
+			return true;
 		},
 		/*
 ================
 noteDrawn
 
-Records what the last frame drew of the list: its geometry, the
-ids its visible rows carried (the row picks read them), and its
+Records what the last frame drew of the list on show: its geometry,
+the ids its visible rows carried (the row picks read them), and its
 scrollbar thumb's travel when a bar was drawn.
 ================
 		*/
@@ -197,18 +330,19 @@ scrollbar thumb's travel when a bar was drawn.
 ================
 reset
 
-Leaving the world forgets the pick and the drawn list: the next
-world's window starts unpicked at the top.
+Leaving the world forgets the picks and the drawn list: the next
+world's window starts on the Title page, unpicked at the top.
 ================
 		*/
 		reset() {
-			selectedId = 0;
-			firstRow = 0;
-			category = TITLE_CATEGORY_ALL;
+			page = TITLE_PAGE;
+			Object.assign( titles, { selectedId: 0, firstRow: 0, category: TITLE_CATEGORY_ALL } );
+			Object.assign( feats, { selectedId: 0, firstRow: 0, category: ACHIEVEMENT_CATEGORY_ALL } );
 			drawnList = null;
 			drawnIds = [];
 			thumbTravel = 0;
 			choice = null;
+			achievementAsk = false;
 		}
 	};
 }
