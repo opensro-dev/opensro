@@ -227,6 +227,12 @@ func newGameplayPlane(
 	// SRO_FELLOW_RIDING (later-native v1.696, #4796): Fellow kinds join
 	// the shared ride transition; unset is the v1.150 baseline.
 	items.FellowRiding = action.FellowRidingFromEnv()
+	// SRO_GACHA_EARN_SOURCES (port-only, custom, wave 1 slice 6): bound
+	// Gacha Cards for a Styria win and a flag capture (action/gacha_earned.go).
+	items.GachaEarnSources = action.GachaEarnSourcesFromEnv()
+	// SRO_EARN_DROP_ROWS (port-only, custom, wave 1 slice 7): the stone
+	// and rune drop rows (action/earn_drops.go).
+	items.EarnDropRows = action.EarnDropRowsFromEnv()
 	// SRO_BALLOON_BUFF_OFF (port-only, custom, wave 1 slice 12): the mall
 	// balloons are cosmetic (action/ballooneffect.go).
 	items.BalloonBuffOff = action.BalloonBuffOffFromEnv()

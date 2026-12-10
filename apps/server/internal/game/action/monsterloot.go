@@ -890,6 +890,9 @@ func (rt *Runtime) planMonsterKillLoot(
 		key.OwnerJID = ownerJID
 		admitted = append(admitted, rt.scatterMonsterDrop(key, at, monster.Rarity()))
 	}
+	// Port-only, custom (SRO_EARN_DROP_ROWS, wave 1): the stone and rune
+	// rows, after admission and the drop cap (earn_drops.go).
+	admitted = rt.applyEarnDrops(admitted, uniqueDropContext{mob: monster, at: at, owner: snapshot.Name, now: now}, snapshot)
 	return admitted, pity
 }
 

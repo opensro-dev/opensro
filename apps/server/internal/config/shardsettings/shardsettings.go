@@ -750,6 +750,10 @@ var Settings = []Setting{
 	// Wave 1 slice 1: the power and growth goods leave the Item Mall; the
 	// wave's settings change turns it on.
 	{Env: "SRO_MALL_POWER_ITEMS_OFF", NomadVar: "mall_power_items_off", Default: "off", Origin: OriginCustom},
+	// Wave 1 slice 6: bound Gacha Cards for a Styria win and a flag capture.
+	{Env: "SRO_GACHA_EARN_SOURCES", NomadVar: "gacha_earn_sources", Default: "off", Origin: OriginCustom},
+	// Wave 1 slice 7: stones and runes from champions, uniques and bosses.
+	{Env: "SRO_EARN_DROP_ROWS", NomadVar: "earn_drop_rows", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Wave 1 slice 3: those goods sell bound on the Honor Shop (commerce/honorgoods.go).
 	{Env: "SRO_HONOR_EARN_GOODS", NomadVar: "honor_earn_goods", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Wave 1 slice 12: the mall balloons are worn without their buff.

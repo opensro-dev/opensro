@@ -98,7 +98,8 @@ func (rt *Runtime) prepareSelectedItem(chosen loot.DropItem, owner string) (inve
 	}
 	// Port-only, not native, beta balance (owner 2026-10-13): degree-9
 	// alchemy goods come only from the shop, so their pick drops nothing.
-	if itemClass, _ := ref.NativeFields.Lookup("itemClass"); rt.ShopOnly.Excludes(ref.TypeIDs, int(itemClass)) {
+	// The wave 1 drop rows are exempt (earn_drops.go, decision 16).
+	if itemClass, _ := ref.NativeFields.Lookup("itemClass"); !chosen.ShopOnlyExempt && rt.ShopOnly.Excludes(ref.TypeIDs, int(itemClass)) {
 		return inventory.Item{}, false
 	}
 	// Port-only, not native (owner 2026-10-14; narrowed 2026-10-18 to

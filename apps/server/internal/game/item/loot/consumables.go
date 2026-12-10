@@ -34,6 +34,9 @@ type DropItem struct {
 	NonRepair  bool
 	Assigned   bool
 	FromUnique bool
+	// ShopOnlyExempt drops even while SRO_BETA_SHOP_ONLY_DEGREE9 holds the
+	// degree back (port-only, custom: the wave 1 drop rows, decision 16).
+	ShopOnlyExempt bool
 }
 
 /*

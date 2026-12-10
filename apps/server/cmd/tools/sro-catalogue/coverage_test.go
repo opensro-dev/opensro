@@ -351,6 +351,7 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		{"SRO_UNIQUE_POP_TICKET", "off", nil, "droptables", ""},
 		{"SRO_UNIQUE_MAX_LEVEL_LOOT", "on", nil, "droptables", ""},
 		{"SRO_UNIQUE_SEAL_DROPS", "on", nil, "droptables", ""},
+		{"SRO_EARN_DROP_ROWS", "on", nil, "droptables", ""},
 		{"SRO_UNIQUE_LOOT_DEGREE", "10", map[string]string{"SRO_UNIQUE_MAX_LEVEL_LOOT": "on"}, "droptables", ""},
 		{"SRO_UNIQUE_SEAL_CHANCES", "moon=10,sun=5", map[string]string{"SRO_UNIQUE_SEAL_DROPS": "on"}, "droptables", ""},
 		{"SRO_STR_INT_UNIQUES", "on", nil, "monsters", ""},

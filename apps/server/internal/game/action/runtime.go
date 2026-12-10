@@ -495,6 +495,13 @@ type Runtime struct {
 	// GachaPoolV2 says the catalog carries the port-only prize pool
 	// (EnvGachaPoolV2); rolls are logged so the pool's supply is visible.
 	GachaPoolV2 bool
+	// GachaEarnSources pays bound Gacha Cards for a Styria win and a
+	// flag capture (SRO_GACHA_EARN_SOURCES, port-only, custom, wave 1;
+	// gacha_earned.go).
+	GachaEarnSources bool
+	// EarnDropRows runs the wave 1 stone and rune drop rows
+	// (SRO_EARN_DROP_ROWS, port-only, custom; earn_drops.go).
+	EarnDropRows bool
 	// GachaLevelCap is the server level cap the v1.696 rows' column 16 is
 	// gated by (gacha.go).
 	GachaLevelCap int64

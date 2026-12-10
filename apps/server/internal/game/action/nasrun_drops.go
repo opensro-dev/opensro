@@ -105,6 +105,10 @@ func (rt *Runtime) payNasrunLuckyDropsInsideDoor(division string, actor *enterwo
 			grant = append(grant, inventory.ItemAmount{Codename: nasrunDropJewel, Count: 1})
 			notices = append(notices, nasrunJewelDropNotice)
 		}
+		if card := rt.luckyGachaCard(roll); card != nil {
+			grant = append(grant, card...)
+			notices = append(notices, luckyGachaCardNotice)
+		}
 		if len(grant) == 0 {
 			continue
 		}
