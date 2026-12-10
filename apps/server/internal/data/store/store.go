@@ -420,6 +420,9 @@ type Store struct {
 	// characterEventSink is the installed lifecycle observer
 	// (SetCharacterEventSink); nil records nothing.
 	characterEventSink func(CharacterEvent)
+	// goldChangeSink is the installed committed-gold observer
+	// (SetGoldChangeSink, gold_sink.go); nil records nothing.
+	goldChangeSink func([]GoldChange)
 	// commitFail is a test failpoint: when non-nil every commit fails
 	// with it (the database is never touched), exercising the
 	// fail-open-loud path.

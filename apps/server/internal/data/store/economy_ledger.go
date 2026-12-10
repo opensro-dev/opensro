@@ -447,13 +447,14 @@ func flushLedgerTx(tx sqlExecer, rows []ledgerRow) error {
 ================
 countLedgerRows
 
-Committed rows join the per-reason totals.
+Committed rows join the per-reason totals and go to the gold observer.
 ================
 */
 func (s *Store) countLedgerRows(rows []ledgerRow) {
 	if len(rows) == 0 {
 		return
 	}
+	s.emitGoldChanges(rows)
 	s.ledger.mu.Lock()
 	defer s.ledger.mu.Unlock()
 	if s.ledger.totals == nil {

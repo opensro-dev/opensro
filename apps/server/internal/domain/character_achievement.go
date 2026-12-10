@@ -67,12 +67,27 @@ func (c *Character) AchievementProgressFor(conditionID uint32) uint32 {
 ================
 AdvanceAchievement
 
-Advance one condition by one, never past its required value, and
-return the recorded count. The state is created on the first
-advance, so an untracked character stays nil.
+Advance one condition by one (AdvanceAchievementBy).
 ================
 */
 func (c *Character) AdvanceAchievement(conditionID, required uint32) uint32 {
+	return c.AdvanceAchievementBy(conditionID, 1, required)
+}
+
+/*
+================
+AdvanceAchievementBy
+
+Advance one condition by amount, never past its required value, and
+return the recorded count. The state is created on the first
+advance, so an untracked character stays nil; an amount of zero
+records nothing.
+================
+*/
+func (c *Character) AdvanceAchievementBy(conditionID, amount, required uint32) uint32 {
+	if amount == 0 {
+		return c.AchievementProgressFor(conditionID)
+	}
 	if c.Achievements == nil {
 		c.Achievements = &AchievementState{}
 	}
@@ -80,13 +95,26 @@ func (c *Character) AdvanceAchievement(conditionID, required uint32) uint32 {
 		if row.ConditionID != conditionID {
 			continue
 		}
-		if row.Count < required {
-			c.Achievements.Progress[i].Count++
-		}
+		c.Achievements.Progress[i].Count = cappedProgress(row.Count, amount, required)
 		return c.Achievements.Progress[i].Count
 	}
-	c.Achievements.Progress = append(c.Achievements.Progress, AchievementProgress{ConditionID: conditionID, Count: 1})
-	return 1
+	count := cappedProgress(0, amount, required)
+	c.Achievements.Progress = append(c.Achievements.Progress, AchievementProgress{ConditionID: conditionID, Count: count})
+	return count
+}
+
+/*
+================
+cappedProgress
+
+count plus amount, held at required and safe from wrapping.
+================
+*/
+func cappedProgress(count, amount, required uint32) uint32 {
+	if count >= required || amount >= required-count {
+		return max(count, required)
+	}
+	return count + amount
 }
 
 /*

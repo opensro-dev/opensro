@@ -1,26 +1,32 @@
 /*
 ===========================================================================
 
-achievement.go - the later client's achievement tables (#3502 slice C):
-what each achievement asks for and which title completing it grants
+achievement.go - the later client's achievement tables (#3502, #6176):
+what each achievement asks for, when it unlocks, and which title
+completing it grants
 
 Later-native, not port-only: the achievement system is the later
 client's own (build 1696), so it ships as the default with no switch
 (the owner's later-native rule). achievements.txt
 (scripts/content/achievement_import.py, cut from that client's
-Media.pk2) carries the client's four reference tables as typed rows:
-achievements (id, codename), conditions (achievement, condition id,
-kind, required value, detail object id) and the reward titles that
-completing an achievement grants - the system's only rewards; no
-other reward table exists in that client's data.
+Media.pk2) carries the in-service rows of the client's reference
+tables (parse.go reads them).
 
-A character completes an achievement when every one of its conditions
-reaches its required value. This slice tracks one condition kind,
-monster kills (kind 10, whose detail is the slain monster's object
-id): the other kinds import with their rows intact and simply never
-advance, so teaching the tracker a kind later needs no re-import.
-Only the killer advances - a kill's credit is the same settlement
-credit the quest shares follow (action/achievements.go).
+The rules come from the iSRO-R shard's own procedures
+(research/notes/achievements-native-evidence-2026-12-10.md):
+
+  - An achievement unlocks once the character's level reaches its
+    UnlockLevel, inside its StartDate..EndDate window
+    (_Achievement_AddNewChar, _Achievement_CharLevelUP).
+  - A condition is done once its count reaches its CompleteCount; the
+    achievement completes when every condition is done
+    (_Achievement_PlayingData).
+  - Only rows in service count: the cut leaves the rest out, so the
+    Japan-only rows and the out-of-service conditions of a served
+    achievement never reach the server.
+
+The condition kinds are named by the v1.696 client's own strings
+(UIIT_STT_ACHIEVE_TYPE_xx, read by the client title window at E2EF20).
 
 InitAchievements is the one load, at wiring time beside the title
 table; a missing file leaves every achievement unknown and nothing
@@ -35,35 +41,93 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
+	"sort"
 )
 
 // achievementsFile is the generated table's name in the server textdata root.
 const achievementsFile = "achievements.txt"
 
-// ConditionKindMonsterKill is the condition kind this slice tracks:
-// the detail names the slain monster's object id and each credited
-// kill advances the count by one (later-client RefAchievement
-// condition kind 10; the rule is inferred from its monster detail
-// table joining exactly these rows).
-const ConditionKindMonsterKill = 10
+// The condition kinds (UIIT_STT_ACHIEVE_TYPE_xx in the v1.696 client).
+const (
+	KindGoldGain         = 0  // Acquire %s gold
+	KindGoldUse          = 1  // Spend %s gold
+	KindItemGainCode     = 3  // Acquire %s (x%d), one item
+	KindItemGainType     = 4  // Acquire %s (x%d), an item type
+	KindItemUseCode      = 5  // Use %s (x%d), one item
+	KindItemUseType      = 6  // Use %s (x%d), an item type
+	KindItemEquip        = 7  // Equip %s
+	KindCharLevel        = 8  // Achieve %d (character level)
+	KindJobLevel         = 9  // Achieve %d (job level)
+	KindMonsterKill      = 10 // Slay %s (x%d), one monster
+	KindMonsterRarity    = 11 // Slay %s (x%d), a rarity
+	KindWinBattleArena   = 17 // Win %d Battle Arena matches
+	KindWinStyria        = 19 // Win %d Styria Clash matches
+	KindWinFortress      = 20 // Win %d Fortress War matches
+	KindConsignmentTrade = 21 // consignment trades (a later job system)
+	KindTargetTrade      = 22 // target trades (a later job system)
+)
 
-// Achievement is one row of the later client's RefAchievement.
-type Achievement struct {
-	ID       uint32
-	Codename string
+// An item type detail packs TypeID1-4, TypeID1 in the highest byte;
+// 255 matches any value (RefAchievementConditionItem).
+const (
+	itemTypeBits     = 8
+	itemTypeMask     = 0xFF
+	itemTypeWildcard = 0xFF
+	itemTypeFields   = 4
+)
+
+// trackedKinds are the kinds a v1.150 world can produce, each with a
+// source in action/achievement_sources.go. 21 and 22 count trades of
+// a later job system (_Invest_ConsignmentTrade, the target trade) that
+// v1.150 does not have; 3, 4, 5, 7, 9 and 11 have no in-service row.
+var trackedKinds = map[uint32]bool{
+	KindGoldGain:       true,
+	KindGoldUse:        true,
+	KindItemUseType:    true,
+	KindCharLevel:      true,
+	KindMonsterKill:    true,
+	KindWinBattleArena: true,
+	KindWinStyria:      true,
+	KindWinFortress:    true,
 }
 
-// Condition is one row of the later client's RefAchievementCondition
-// with its kind's detail object id resolved (the monster's object id
-// for the kill kind; zero while the kind reads no detail here).
+/*
+================
+Achievement
+
+One in-service row of the later client's RefAchievement: its unlock
+level, its category (the title categories: 0 general, 2 unique, 3
+matches, 4 event), its window in Unix seconds and its English name.
+================
+*/
+type Achievement struct {
+	ID          uint32
+	Codename    string
+	Name        string
+	UnlockLevel uint32
+	Category    uint8
+	StartUnix   int64
+	EndUnix     int64
+}
+
+/*
+================
+Condition
+
+One in-service row of RefAchievementCondition with the detail its
+kind reads: the monster's object id, the item's object id, the packed
+item type or the level; zero while the kind reads none. Label is the
+English name its window line prints (the monster, the item type),
+empty for a kind that names none.
+================
+*/
 type Condition struct {
-	ID              uint32
-	AchieveID       uint32
-	Kind            uint32
-	Required        uint32
-	MonsterRefObjID uint32
+	ID        uint32
+	AchieveID uint32
+	Kind      uint32
+	Required  uint32
+	Detail    uint32
+	Label     string
 }
 
 // tables is the loaded achievement set, replaced whole by
@@ -71,6 +135,8 @@ type Condition struct {
 // title table's shape).
 type tables struct {
 	achievements map[uint32]Achievement
+	order        []uint32
+	byKind       map[uint32][]Condition
 	byMonster    map[uint32][]Condition
 	conditionsOf map[uint32][]Condition
 	rewardsOf    map[uint32][]uint32
@@ -109,200 +175,25 @@ func InitAchievements(textdataDir string) error {
 
 /*
 ================
-ParseAchievements
+index
 
-Parses the generated achievements.txt: typed rows, one per line,
-'A' <TAB> id <TAB> codename for an achievement, 'C' <TAB> achieveId
-<TAB> conditionId <TAB> kind <TAB> required <TAB> detailRefObjId for
-a condition and 'R' <TAB> achieveId <TAB> titleId for a reward title,
-'#' comments and blank lines aside. Strict, because a half-read table
-would grant titles for half-met requirements: a malformed row, a
-duplicate achievement or condition id, a reference to an unknown
-achievement, a condition requiring nothing, or a kill condition with
-no monster refuses the whole file.
+Builds the lookups a parsed set answers from: the ids in order, and
+the conditions by kind and by monster.
 ================
 */
-func ParseAchievements(data []byte) (tables, error) {
-	parsed := tables{
-		achievements: map[uint32]Achievement{},
-		byMonster:    map[uint32][]Condition{},
-		conditionsOf: map[uint32][]Condition{},
-		rewardsOf:    map[uint32][]uint32{},
+func (t *tables) index() {
+	for id := range t.achievements {
+		t.order = append(t.order, id)
 	}
-	seenConditions := map[uint32]bool{}
-	for lineNo, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimRight(line, "\r")
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		fields := strings.Split(line, "\t")
-		if err := parseRow(&parsed, seenConditions, fields); err != nil {
-			return tables{}, fmt.Errorf("line %d: %w", lineNo+1, err)
+	sort.Slice(t.order, func(i, j int) bool { return t.order[i] < t.order[j] })
+	for _, id := range t.order {
+		for _, condition := range t.conditionsOf[id] {
+			t.byKind[condition.Kind] = append(t.byKind[condition.Kind], condition)
+			if condition.Kind == KindMonsterKill {
+				t.byMonster[condition.Detail] = append(t.byMonster[condition.Detail], condition)
+			}
 		}
 	}
-	if err := validateReferences(&parsed); err != nil {
-		return tables{}, err
-	}
-	return parsed, nil
-}
-
-/*
-================
-parseRow
-
-Reads one typed row into the tables under construction.
-================
-*/
-func parseRow(parsed *tables, seenConditions map[uint32]bool, fields []string) error {
-	switch fields[0] {
-	case "A":
-		return parseAchievementRow(parsed, fields)
-	case "C":
-		return parseConditionRow(parsed, seenConditions, fields)
-	case "R":
-		return parseRewardRow(parsed, fields)
-	}
-	return fmt.Errorf("unknown row kind %q", fields[0])
-}
-
-/*
-================
-parseAchievementRow
-
-Reads 'A' <TAB> id <TAB> codename.
-================
-*/
-func parseAchievementRow(parsed *tables, fields []string) error {
-	if len(fields) != 3 {
-		return fmt.Errorf("%d fields, want 3", len(fields))
-	}
-	id, err := parseID(fields[1], "achievement id")
-	if err != nil {
-		return err
-	}
-	if fields[2] == "" {
-		return fmt.Errorf("empty codename")
-	}
-	if _, dup := parsed.achievements[id]; dup {
-		return fmt.Errorf("duplicate achievement id %d", id)
-	}
-	parsed.achievements[id] = Achievement{ID: id, Codename: fields[2]}
-	return nil
-}
-
-/*
-================
-parseConditionRow
-
-Reads 'C' <TAB> achieveId <TAB> conditionId <TAB> kind <TAB> required
-<TAB> detailRefObjId, and indexes the row under its monster when it
-is a kill condition.
-================
-*/
-func parseConditionRow(parsed *tables, seenConditions map[uint32]bool, fields []string) error {
-	if len(fields) != 6 {
-		return fmt.Errorf("%d fields, want 6", len(fields))
-	}
-	achieveID, err := parseID(fields[1], "achievement id")
-	if err != nil {
-		return err
-	}
-	conditionID, err := parseID(fields[2], "condition id")
-	if err != nil {
-		return err
-	}
-	kind, err := strconv.ParseUint(fields[3], 10, 32)
-	if err != nil {
-		return fmt.Errorf("bad kind %q", fields[3])
-	}
-	required, err := strconv.ParseUint(fields[4], 10, 32)
-	if err != nil || required == 0 {
-		return fmt.Errorf("bad required value %q", fields[4])
-	}
-	detail, err := strconv.ParseUint(fields[5], 10, 32)
-	if err != nil {
-		return fmt.Errorf("bad detail object id %q", fields[5])
-	}
-	if seenConditions[conditionID] {
-		return fmt.Errorf("duplicate condition id %d", conditionID)
-	}
-	if kind == ConditionKindMonsterKill && detail == 0 {
-		return fmt.Errorf("kill condition %d names no monster", conditionID)
-	}
-	seenConditions[conditionID] = true
-	condition := Condition{
-		ID:              conditionID,
-		AchieveID:       achieveID,
-		Kind:            uint32(kind),
-		Required:        uint32(required),
-		MonsterRefObjID: uint32(detail),
-	}
-	parsed.conditionsOf[achieveID] = append(parsed.conditionsOf[achieveID], condition)
-	if kind == ConditionKindMonsterKill {
-		parsed.byMonster[condition.MonsterRefObjID] = append(parsed.byMonster[condition.MonsterRefObjID], condition)
-	}
-	return nil
-}
-
-/*
-================
-parseRewardRow
-
-Reads 'R' <TAB> achieveId <TAB> titleId.
-================
-*/
-func parseRewardRow(parsed *tables, fields []string) error {
-	if len(fields) != 3 {
-		return fmt.Errorf("%d fields, want 3", len(fields))
-	}
-	achieveID, err := parseID(fields[1], "achievement id")
-	if err != nil {
-		return err
-	}
-	titleID, err := parseID(fields[2], "title id")
-	if err != nil {
-		return err
-	}
-	parsed.rewardsOf[achieveID] = append(parsed.rewardsOf[achieveID], titleID)
-	return nil
-}
-
-/*
-================
-parseID
-
-A nonzero uint32 id field, shared by the row parsers.
-================
-*/
-func parseID(field, what string) (uint32, error) {
-	id, err := strconv.ParseUint(field, 10, 32)
-	if err != nil || id == 0 {
-		return 0, fmt.Errorf("bad %s %q", what, field)
-	}
-	return uint32(id), nil
-}
-
-/*
-================
-validateReferences
-
-Every condition and reward names an achievement the file carries:
-a dangling reference would let a character advance toward a reward
-the table cannot describe, so it refuses the whole file.
-================
-*/
-func validateReferences(parsed *tables) error {
-	for achieveID := range parsed.conditionsOf {
-		if _, ok := parsed.achievements[achieveID]; !ok {
-			return fmt.Errorf("conditions name unknown achievement %d", achieveID)
-		}
-	}
-	for achieveID := range parsed.rewardsOf {
-		if _, ok := parsed.achievements[achieveID]; !ok {
-			return fmt.Errorf("rewards name unknown achievement %d", achieveID)
-		}
-	}
-	return nil
 }
 
 /*
@@ -319,10 +210,49 @@ func Known(achieveID uint32) bool {
 
 /*
 ================
+Get
+
+One achievement's row; false while the table does not carry it.
+================
+*/
+func Get(achieveID uint32) (Achievement, bool) {
+	row, ok := loaded.achievements[achieveID]
+	return row, ok
+}
+
+/*
+================
+All
+
+Every achievement the table carries, in id order.
+================
+*/
+func All() []Achievement {
+	rows := make([]Achievement, 0, len(loaded.order))
+	for _, id := range loaded.order {
+		rows = append(rows, loaded.achievements[id])
+	}
+	return rows
+}
+
+/*
+================
+ConditionsOfKind
+
+Every condition of one kind, in achievement then table order; nil
+while the table carries none.
+================
+*/
+func ConditionsOfKind(kind uint32) []Condition {
+	return loaded.byKind[kind]
+}
+
+/*
+================
 ConditionsForMonster
 
-The tracked kill conditions one monster's death advances, in table
-order; nil while the table carries none for it.
+The kill conditions one monster's death advances, in table order;
+nil while the table carries none for it.
 ================
 */
 func ConditionsForMonster(refObjID uint32) []Condition {
@@ -351,4 +281,72 @@ nil while it grants none.
 */
 func RewardsOf(achieveID uint32) []uint32 {
 	return loaded.rewardsOf[achieveID]
+}
+
+/*
+================
+Tracked
+
+Whether this server advances the kind: an achievement with a kind it
+does not track can never complete here, and its window row reads
+unavailable.
+================
+*/
+func Tracked(kind uint32) bool {
+	return trackedKinds[kind]
+}
+
+/*
+================
+Advanceable
+
+Whether every condition of the achievement is of a tracked kind.
+================
+*/
+func Advanceable(achieveID uint32) bool {
+	conditions := loaded.conditionsOf[achieveID]
+	if len(conditions) == 0 {
+		return false
+	}
+	for _, condition := range conditions {
+		if !trackedKinds[condition.Kind] {
+			return false
+		}
+	}
+	return true
+}
+
+/*
+================
+Unlocked
+
+Whether a character of the given level may advance the achievement
+at nowUnix: its level reached the unlock level and the window is
+open (_Achievement_ManageAchievement).
+================
+*/
+func (a Achievement) Unlocked(level int64, nowUnix int64) bool {
+	if level < int64(a.UnlockLevel) {
+		return false
+	}
+	return nowUnix >= a.StartUnix && nowUnix <= a.EndUnix
+}
+
+/*
+================
+ItemTypeMatches
+
+Whether an item of TypeID1-4 matches a packed item type detail, each
+255 byte matching any value.
+================
+*/
+func ItemTypeMatches(detail uint32, typeIDs [itemTypeFields]uint8) bool {
+	for i := 0; i < itemTypeFields; i++ {
+		shift := uint((itemTypeFields - 1 - i) * itemTypeBits)
+		want := (detail >> shift) & itemTypeMask
+		if want != itemTypeWildcard && want != uint32(typeIDs[i]) {
+			return false
+		}
+	}
+	return true
 }

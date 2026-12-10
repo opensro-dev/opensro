@@ -27,6 +27,17 @@ func PackTypeFlags(tid1, tid2, tid3, tid4 uint8) uint16 {
 		uint16(tid4&0x1F)<<11
 }
 
+// UnpackTypeFlags is PackTypeFlags reversed: the TypeID1..4 columns of a
+// type-flag word.
+func UnpackTypeFlags(typeFlags uint16) [4]uint8 {
+	return [4]uint8{
+		uint8(typeFlags>>2) & 0x07,
+		uint8(typeFlags>>5) & 0x03,
+		uint8(typeFlags>>7) & 0x0F,
+		uint8(typeFlags>>11) & 0x1F,
+	}
+}
+
 // IsEquipmentBand reports whether the row carries the one-byte equipment
 // discard field.
 func IsEquipmentBand(typeFlags uint16) bool {

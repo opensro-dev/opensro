@@ -12,6 +12,7 @@ package action
 
 import (
 	"encoding/json"
+	"opensro.online/server/internal/game/achievement"
 	"sync/atomic"
 	"time"
 
@@ -65,6 +66,9 @@ func (rt *Runtime) Register(hub *transport.Hub) {
 	// later-native titles on port-carried frames, game/title).
 	hub.Handle(title.OpTitleWindowRequest, rt.hubHandler(hub, rt.HandleTitleWindowRequest))
 	hub.Handle(title.OpTitleChoose, rt.hubHandler(hub, rt.HandleTitleChoose))
+	// 0x7FE0 Achievement page ask (achievement_window.go; later-native
+	// achievements on a port-carried frame, game/achievement).
+	hub.Handle(achievement.OpAchievementWindowRequest, rt.hubHandler(hub, rt.HandleAchievementWindowRequest))
 	// 0x7FDC Dynamic Ranking (dynamicranking.go; port-only, silent while off).
 	hub.Handle(wire.OpDynamicRankingRequest, rt.hubHandler(hub, rt.HandleDynamicRankingRequest))
 	// 0x7554 SRO Macro settings (macro.go; port-only, silent while off).
