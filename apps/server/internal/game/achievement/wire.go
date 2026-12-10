@@ -4,8 +4,8 @@
 wire.go - the Achievement page's snapshot (#6176)
 
 The later client keeps its achievement tables in its own Media.pk2
-and hears progress on 0x3612 (v1.696 handler CCEA80: a full list,
-then one condition or one state at a time). The browser client holds
+and hears progress on 0x3612 (v1.696 client handler CCEA80: a full
+list, then one condition or one state at a time). The browser client holds
 no later tables, so the port carries one resolved snapshot instead,
 the title window's pattern (title/wire.go): the page asks when it
 opens, and the server pushes the snapshot again when an achievement

@@ -26,7 +26,7 @@ The rules come from the iSRO-R shard's own procedures
     achievement never reach the server.
 
 The condition kinds are named by the v1.696 client's own strings
-(UIIT_STT_ACHIEVE_TYPE_xx, read in its title window at E2EF20).
+(UIIT_STT_ACHIEVE_TYPE_xx, read by the client title window at E2EF20).
 
 InitAchievements is the one load, at wiring time beside the title
 table; a missing file leaves every achievement unknown and nothing
