@@ -750,6 +750,8 @@ var Settings = []Setting{
 	// Wave 1 slice 1: the power and growth goods leave the Item Mall; the
 	// wave's settings change turns it on.
 	{Env: "SRO_MALL_POWER_ITEMS_OFF", NomadVar: "mall_power_items_off", Default: "off", Origin: OriginCustom},
+	// Wave 1 slice 3: those goods sell bound on the Honor Shop (commerce/honorgoods.go).
+	{Env: "SRO_HONOR_EARN_GOODS", NomadVar: "honor_earn_goods", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Wave 1 slice 12: the mall balloons are worn without their buff.
 	{Env: "SRO_BALLOON_BUFF_OFF", NomadVar: "balloon_buff_off", Default: "off", Origin: OriginCustom},
 	// Wave 1 slice 5: the skin change cooldown, starter copy and guild line.

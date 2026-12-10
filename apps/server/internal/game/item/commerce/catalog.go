@@ -62,6 +62,9 @@ type Offer struct {
 	ArenaCoinPrice uint64
 	Stack          uint16
 	Contents       []Content
+	// CharacterBound delivers every bought item bound to its buyer
+	// (port-only, custom: the earned Honor Shop goods, honorgoods.go).
+	CharacterBound bool
 }
 
 /*
