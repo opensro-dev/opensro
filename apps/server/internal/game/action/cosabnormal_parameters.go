@@ -72,7 +72,7 @@ func (rt *Runtime) cosReference(pet *enterworld.CharacterCOS) (*enterworld.Chara
 	if !valid {
 		return ref, false
 	}
-	if rt.AttackPetExpansion && pet.BroodStage == 0 && companion.PetKind(pet.Codename) != "" {
+	if rt.AttackPetExpansion && pet.BroodStage == 0 && ref.TidWord>>11 == attackPetBand {
 		copy := *ref
 		bonus := min(2250.0, max(0.0, companion.ModifiersFor(pet).GearStats.MaxHPPercent))
 		// Rounded, not truncated: D10 gear authors 1000/3 % per piece, so

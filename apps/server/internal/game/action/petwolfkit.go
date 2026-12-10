@@ -149,7 +149,7 @@ The stat keeper and owner indicator share the strongest eligible grant.
 ================
 */
 func (rt *Runtime) wolfHowlFor(division string, c *enterworld.Character) wolfHowl {
-	if !rt.AttackPetExpansion || c == nil || !enterworld.CharacterAlive(c) || rt.inFreeBattle(c) || wearsJobSuit(c, rt.deps.ItemReferences()) || rt.inTown(division, c) || !petExpansionWorld(c) {
+	if c == nil || !enterworld.CharacterAlive(c) || !rt.petExpansionOwnerAllowed(c) || rt.inTown(division, c) {
 		return wolfHowl{}
 	}
 	now, selected := rt.Now().UnixMilli(), (wolfHowl{})

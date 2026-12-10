@@ -302,6 +302,8 @@ test("learned pet actives bind to normal numbered slots and resolve the current 
 		arg: wolf.id,
 		target: 123
 	} );
+	const legacyFox = { ...binding, payload: binding.payload + 60 };
+	assert.deepEqual( quickSlotCommand( legacyFox, state ), quickSlotCommand( binding, state ) );
 	assert.equal( quickSlotCommand( binding, { ...state, petTraining: undefined } ), null );
 	training.receive( {
 		opcode: OP_PET_TRAINING_STATE,

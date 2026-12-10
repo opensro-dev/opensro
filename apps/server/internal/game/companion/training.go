@@ -66,6 +66,11 @@ A skill of this pet by ID; false for another pet's skill.
 ================
 */
 func PetSkill(p *domain.CharacterCOS, id uint8) (SkillDef, bool) {
+	// Fox trained ranks already use the same slots as Wolf. Accept old skill
+	// IDs from saved queues and clients with existing shortcuts.
+	if strings.HasPrefix(p.Codename, "COS_P_FOX_") && id >= 61 && id <= 75 {
+		id -= 60
+	}
 	s, ok := Skill(id)
 	if p.Training.TreeVersion >= 2 {
 		ok = false
@@ -262,14 +267,14 @@ func Queue(p *domain.CharacterCOS, id uint8, nowMs int64) string {
 	if !ok || !s.Active || !s.Live() || EffectiveLevel(p, s, gearModifiersFor(p)) == 0 {
 		return "Only a learned action can be used."
 	}
-	if p.Training.Queued == id {
+	if queued, found := PetSkill(p, p.Training.Queued); found && queued.ID == s.ID {
 		p.Training.Queued = 0
 		return ""
 	}
 	if !RowReady(&p.Training, s.Row, nowMs) {
 		return s.Name + " is not ready: its row is on cooldown."
 	}
-	p.Training.Queued = id
+	p.Training.Queued = s.ID
 	return ""
 }
 

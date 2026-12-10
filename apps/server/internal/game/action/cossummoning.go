@@ -98,7 +98,9 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 	// the persistent-summoner toggle opens with the same test.
 	// UIIT_MSG_COS_CAN_NOT_CREATE_BATTLE's text names vehicles,
 	// but the server sends it for attack and pickup pets as well.
-	if inBattleState(c, use.nowMs) || rt.AttackPetExpansion && use.ref.TypeIDs[3]+2 == attackPetBand && rt.attackPetSummonBlocked(use.division, c, use.nowMs) {
+	growth := use.ref.TypeIDs[3]+2 == attackPetBand
+	if !(growth && rt.growthPetEventSummon(c)) && (inBattleState(c, use.nowMs) ||
+		rt.AttackPetExpansion && growth && rt.attackPetSummonBlocked(use.division, c, use.nowMs)) {
 		*result = itemUseFailure(cosSummonInBattle)
 		return false
 	}
@@ -191,6 +193,7 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 			ref = effective
 		}
 		pet.CurrentHP = min(pet.CurrentHP, ref.MaxHP)
+		pet.CurrentMP = min(pet.CurrentMP, ref.MaxMP)
 	}
 	pet.GID, pet.InventorySlot = gid, use.request.Slot
 	// A fresh summon is never ridden: a stale persisted ride clears

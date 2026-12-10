@@ -104,7 +104,7 @@ func (rt *Runtime) HandleCosCancel(division string, c *enterworld.Character, pay
 		return cosCancelResult(3)
 	}
 	now := rt.Now().UnixMilli()
-	if rt.AttackPetExpansion && ref.TidWord>>11 == attackPetBand && rt.attackPetSummonBlocked(division, snapshot, now) {
+	if rt.AttackPetExpansion && ref.TidWord>>11 == attackPetBand && !rt.growthPetEventSummon(snapshot) && rt.attackPetSummonBlocked(division, snapshot, now) {
 		return cosCancelResult(cosSummonInBattle)
 	}
 	owner := rt.liveSpawn(simulation.WorldKey(division, c.Name), snapshot, now)

@@ -99,3 +99,36 @@ func TestShippedAttackPetHealthStaysNativeAtBenchmarkLevels(t *testing.T) {
 		items.ApplyAttackPetProfiles()
 	}
 }
+
+/*
+================
+TestGrowthPetAliasesUseWolfCombatStats
+================
+*/
+func TestGrowthPetAliasesUseWolfCombatStats(t *testing.T) {
+	wolf := &CharacterRef{Codename: "COS_P_WOLF_040", Level: 40, TidWord: 3 << 11, MaxHP: 1000, MaxMP: 150, RunSpeed: 60}
+	wolf.Parameters.PhysicalDefense = 100
+	wolf.Parameters.HitRate = 25
+	wolf.Parameters.DefaultSkillIDs[0] = 123
+	fellow := &CharacterRef{Codename: "COS_PET2_PRO_BEAR_A_040", Level: 40, TidWord: 3 << 11, MaxHP: 800, RefObjID: 456, NextCodename: "COS_PET2_PRO_BEAR_A_041", CanRide: true}
+	fellow.Parameters.ModelPath = "fellow.bsr"
+	pickup := &CharacterRef{Codename: "COS_P_PICKUP", Level: 40, TidWord: 4 << 11, MaxHP: 300}
+	items := &TextdataItems{charactersByCodename: map[string]*CharacterRef{
+		wolf.Codename: wolf, fellow.Codename: fellow, pickup.Codename: pickup,
+	}, summonableCharacters: []CharacterRef{*wolf, *fellow, *pickup}}
+	items.once.Do(func() {})
+	t.Setenv(companion.EnvAttackPetExpansion, "off")
+	if items.ApplyAttackPetExpansion() || fellow.MaxHP != 800 {
+		t.Fatal("native Fellow stats changed with expansion off")
+	}
+	t.Setenv(companion.EnvAttackPetExpansion, "on")
+	items.ApplyAttackPetExpansion()
+	if fellow.MaxHP != wolf.MaxHP || fellow.MaxMP != wolf.MaxMP || fellow.RunSpeed != wolf.RunSpeed ||
+		fellow.Parameters.PhysicalDefense != 70 || fellow.Parameters.HitRate != 25 || fellow.Parameters.DefaultSkillIDs != wolf.Parameters.DefaultSkillIDs {
+		t.Fatalf("Fellow did not receive the level-matched Wolf profile: %+v", fellow)
+	}
+	if fellow.RefObjID != 456 || fellow.NextCodename != "COS_PET2_PRO_BEAR_A_041" || !fellow.CanRide ||
+		fellow.Parameters.ModelPath != "fellow.bsr" || pickup.MaxHP != 300 || items.summonableCharacters[1].MaxHP != wolf.MaxHP {
+		t.Fatal("the projection changed identity, affected the pickup pet, or left the summon reference stale")
+	}
+}

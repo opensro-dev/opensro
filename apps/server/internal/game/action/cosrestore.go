@@ -84,8 +84,10 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 					changed = true
 				}
 			}
-			if rt.AttackPetExpansion && ref.TidWord>>11 == attackPetBand && pet.CurrentHP > ref.MaxHP {
-				pet.CurrentHP = ref.MaxHP
+			if rt.AttackPetExpansion && ref.TidWord>>11 == attackPetBand &&
+				(pet.CurrentHP > ref.MaxHP || pet.CurrentMP > ref.MaxMP) {
+				pet.CurrentHP = min(pet.CurrentHP, ref.MaxHP)
+				pet.CurrentMP = min(pet.CurrentMP, ref.MaxMP)
 				changed = true
 			}
 			// The reference server restores only records whose alive and summoned bits are set.

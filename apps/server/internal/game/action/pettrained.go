@@ -11,7 +11,7 @@ crow keeps its own authored animation. Statuses use the native abnormal
 engine with argument layouts copied from native skills (noted per
 status). Row cooldowns, counters, leech and owner heals commit in the
 transaction of the primary target's hit; a refused commit spends nothing.
-Every bonus applies to ordinary-world monsters only.
+Trained strike effects are applied through the monster hit path.
 
 ===========================================================================
 */
@@ -113,30 +113,31 @@ type petTrainedStrike struct {
 ================
 petExpansionAllowed
 
-Bonuses apply only to ordinary monster combat. No job suit, free battle or
-instanced-world bonuses, except the Forgotten World (petExpansionWorld);
-attacks on players/COS never enter this path.
+Port-only, custom under SRO_ATTACK_PET_EXPANSION. World eligibility also
+applies to support effects. Trained strikes still require monster targets.
 ================
 */
 func (rt *Runtime) petExpansionAllowed(c *enterworld.Character, pet *domain.CharacterCOS) bool {
-	return rt.AttackPetExpansion && companion.PetKind(pet.Codename) != "" &&
-		!rt.inFreeBattle(c) && !wearsJobSuit(c, rt.deps.ItemReferences()) && petExpansionWorld(c)
+	if !rt.petExpansionOwnerAllowed(c) {
+		return false
+	}
+	ref, valid := rt.cosReferenceVerdict(pet)
+	return valid && ref.TidWord>>11 == attackPetBand
 }
 
 /*
 ================
 petExpansionWorld
 
-Whether the character's world admits the attack-pet expansion: the open
-world, or one of the Forgotten World's temple band worlds, where the
-owner hunts ordinary monsters the way the open world does. Every other
-instance keeps the exclusion (port-only, not native, owner decision
-2026-12-04: wolf skills refused in the Forgotten World).
+The open world, Forgotten World and Capture the Flag admit the expansion.
 ================
 */
 func petExpansionWorld(c *enterworld.Character) bool {
 	world := domain.CharacterWorldInstance(c)
 	if world == domain.DefaultWorldInstance {
+		return true
+	}
+	if instance.ID(world).Definition() == flagWarWorldDefinition {
 		return true
 	}
 	definition, ok := instance.Lookup(instance.ID(world).Definition())
@@ -736,4 +737,26 @@ func (rt *Runtime) petTrainedHitTaken(owner *enterworld.Character, live *domain.
 	if rt.petExpansionAllowed(owner, live) {
 		companion.CountEvent(&live.Training, companion.TriggerHits)
 	}
+}
+
+/*
+================
+petExpansionOwnerAllowed
+================
+*/
+func (rt *Runtime) petExpansionOwnerAllowed(c *enterworld.Character) bool {
+	return rt.AttackPetExpansion && !rt.inFreeBattle(c) && petExpansionWorld(c)
+}
+
+/*
+================
+growthPetEventSummon
+
+Port-only, custom under SRO_ATTACK_PET_EXPANSION. The battle timer must
+allow the owner to replace a defeated growth pet in these modes.
+================
+*/
+func (rt *Runtime) growthPetEventSummon(c *enterworld.Character) bool {
+	return rt.petExpansionOwnerAllowed(c) &&
+		(domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance || enterworld.DressedJob(c) != 0)
 }

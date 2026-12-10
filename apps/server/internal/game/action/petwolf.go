@@ -235,9 +235,7 @@ func (rt *Runtime) armElementalFactsSession(key petOwnerKey, state *petSession, 
 			}
 			return true
 		})
-		facts.expansionOK = len(facts.pets) > 0 && !rt.inFreeBattle(owner) &&
-			!wearsJobSuit(owner, rt.deps.ItemReferences()) &&
-			petExpansionWorld(owner)
+		facts.expansionOK = len(facts.pets) > 0 && rt.petExpansionOwnerAllowed(owner)
 	}
 	guard.Release()
 	if facts.ownerViable {
@@ -378,8 +376,7 @@ func (rt *Runtime) elementalWalkRefused(division string, owner *enterworld.Chara
 	rt.deps.Read(division, func() {
 		admitted = !owner.DeletePending && enterworld.CharacterAlive(owner) && hasElementalCandidate(owner, q)
 		if admitted {
-			expansionOK = !rt.inFreeBattle(owner) && !wearsJobSuit(owner, rt.deps.ItemReferences()) &&
-				petExpansionWorld(owner)
+			expansionOK = rt.petExpansionOwnerAllowed(owner)
 		}
 	})
 	if !admitted || !expansionOK {

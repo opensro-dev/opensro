@@ -390,8 +390,8 @@ Hit-time exclusion without reading character storage inside its write door.
 ================
 */
 func (rt *Runtime) petShieldRecipientAllowed(division string, c *enterworld.Character) bool {
-	return rt.AttackPetExpansion && !rt.inFreeBattle(c) && !wearsJobSuit(c, rt.deps.ItemReferences()) &&
-		(domain.CharacterWorldInstance(c) == domain.DefaultWorldInstance || rt.sookRun(division, c) != nil)
+	return rt.petExpansionOwnerAllowed(c) || rt.AttackPetExpansion && !rt.inFreeBattle(c) &&
+		!wearsJobSuit(c, rt.deps.ItemReferences()) && rt.sookRun(division, c) != nil
 }
 
 /*

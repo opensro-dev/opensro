@@ -233,14 +233,18 @@ func petByName(d Design, name string) *PetDef {
 ================
 PetKind
 
-The design pet a COS codename belongs to; "" for every other companion.
+The skill tree for a growth-pet codename. Callers admitting companions
+check the reference band first. Only the four original designs are distinct.
 ================
 */
 func PetKind(codename string) string {
 	for _, p := range D.Pets {
-		if strings.HasPrefix(codename, p.CodenamePrefix) {
+		if p.Name != "Fox" && strings.HasPrefix(codename, p.CodenamePrefix) {
 			return p.Name
 		}
+	}
+	if strings.HasPrefix(codename, "COS_P_") || strings.HasPrefix(codename, "COS_F_") || strings.HasPrefix(codename, "COS_PET2_") {
+		return "Wolf"
 	}
 	return ""
 }

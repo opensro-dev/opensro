@@ -80,8 +80,7 @@ func (rt *Runtime) bondSourceRefused(key petOwnerKey, state *petSession) (refuse
 	pet := owner.CompanionByGID(key.gid)
 	if owner.DeletePending || pet == nil || pet.CurrentHP == 0 || companion.PetKind(pet.Codename) != "Bear" || !pet.Summoned {
 		refused = true
-	} else if rt.inFreeBattle(owner) || wearsJobSuit(owner, rt.deps.ItemReferences()) ||
-		domain.CharacterWorldInstance(owner) != domain.DefaultWorldInstance {
+	} else if !rt.petExpansionOwnerAllowed(owner) {
 		refused = true
 	} else {
 		row := *pet

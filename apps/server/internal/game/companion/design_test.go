@@ -95,6 +95,10 @@ and a companion outside the design gets none.
 */
 func TestSkillsForPetSharesTheWorkbookLists(t *testing.T) {
 	for _, pet := range D.Pets {
+		kind := pet.Name
+		if kind == "Fox" {
+			kind = "Wolf"
+		}
 		for _, version := range []uint8{0, 1, 2, 3} {
 			p := &domain.CharacterCOS{
 				Codename: pet.CodenamePrefix + "_017",
@@ -104,7 +108,7 @@ func TestSkillsForPetSharesTheWorkbookLists(t *testing.T) {
 			if version < 2 {
 				rows = D.Skills
 			}
-			sameSkillRows(t, "pet", pet.Name, SkillsForPet(p), filterSkillsByKind(rows, pet.Name))
+			sameSkillRows(t, "pet", pet.Name, SkillsForPet(p), filterSkillsByKind(rows, kind))
 		}
 	}
 	stranger := &domain.CharacterCOS{Codename: "COS_T_HORSE1", Training: domain.PetTraining{TreeVersion: 2}}

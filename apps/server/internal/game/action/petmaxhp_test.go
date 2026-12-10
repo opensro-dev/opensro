@@ -168,15 +168,12 @@ func TestAttackPetSummonPublishesEffectiveMax(t *testing.T) {
 
 /*
 ================
-TestFellowSummonPublishesNoTrainingState
+TestFellowSummonPublishesWolfTrainingState
 
-A Fellow kind (COS_PET2_*) has no design tree (companion.PetKind is
-""), so its summon must not publish a training state: the state is the
-client's Skills-tab entitlement, and a point it cannot spend over an
-empty grid is the #5175 symptom.
+A Fellow receives the Wolf tree as soon as its growth scroll is summoned.
 ================
 */
-func TestFellowSummonPublishesNoTrainingState(t *testing.T) {
+func TestFellowSummonPublishesWolfTrainingState(t *testing.T) {
 	c := testCharacter()
 	level := int64(5)
 	c.Level = &level
@@ -205,11 +202,11 @@ func TestFellowSummonPublishesNoTrainingState(t *testing.T) {
 	if pet == nil || !pet.Summoned {
 		t.Fatalf("summoned fellow %+v", pet)
 	}
-	if _, found := petStatePush(result.Frames); found {
-		t.Fatalf("fellow summon published a training state (points with no rows): %+v", result.Frames)
+	if _, found := petStatePush(result.Frames); !found {
+		t.Fatal("fellow summon did not publish training")
 	}
-	if frames := rt.petTrainingStateFrames(pet, rt.Now().UnixMilli()); len(frames) != 0 {
-		t.Fatalf("builder emitted %d frame(s) for a design-less kind", len(frames))
+	if skill, ok := companion.PetSkill(pet, 1); !ok || skill.Pet != "Wolf" {
+		t.Fatalf("fellow first skill = %+v, want Wolf", skill)
 	}
 }
 
