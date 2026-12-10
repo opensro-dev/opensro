@@ -60,6 +60,10 @@ const FILE_CACHE = buildStatePath( "catalogue-file-cache" );
 // A requirement value no item asks for: requirements read as met (white),
 // since the catalogue has no player to compare against.
 const MET = 0xffff;
+// What the client publishes for an icon, in preference order: the NTX
+// container of an archive image (#5302 flipped those from PNG), then a PNG
+// the build drew itself. encode_icons.py reads either.
+const ICON_SOURCE_SUFFIXES = [ ".texture", ".png" ];
 
 /*
 ================
@@ -299,26 +303,52 @@ function atlasTiles( out ) {
 
 /*
 ================
-iconPairs
+iconSource
 
-The PNG the client publishes for each icon and the WebP the catalogue
-writes beside the JSON (icons/<path>.webp).
+The file the client publishes for one catalogue icon (icons/<path>.webp):
+its .texture container, else a build-drawn .png, else null.
 ================
 */
-function iconPairs( rows, out ) {
-	const pairs = new Map();
-	for ( const item of rows ) {
-		if ( !item.icon || pairs.has( item.icon ) ) continue;
+function iconSource( icon ) {
+	const stem = icon.replace( /\.webp$/, "" ).split( "/" );
+	for ( const suffix of ICON_SOURCE_SUFFIXES ) {
 		const source = clientPublicPath(
 			"assets",
 			"images",
 			"Media_extracted",
 			"icon",
-			...item.icon.replace( /\.webp$/, ".png" ).split( "/" )
+			...stem.slice( 0, -1 ),
+			stem.at( -1 ) + suffix
 		);
-		if ( existsSync( source ) ) {
-			pairs.set( item.icon, [ source, path.join( out, "icons", ...item.icon.split( "/" ) ) ] );
-		}
+		if ( existsSync( source ) ) return source;
+	}
+	return null;
+}
+
+/*
+================
+iconPairs
+
+The image the client publishes for each icon and the WebP the catalogue
+writes beside the JSON (icons/<path>.webp). Rows name icons but none has a
+source only when the client tree publishes them under a name this reader
+does not know: that throws, since the release would ship with no icon at
+all (#5302 did that silently, release c5844e1).
+================
+*/
+function iconPairs( rows, out ) {
+	const pairs = new Map();
+	let named = 0;
+	for ( const item of rows ) {
+		if ( !item.icon || pairs.has( item.icon ) ) continue;
+		named += 1;
+		const source = iconSource( item.icon );
+		if ( source ) pairs.set( item.icon, [ source, path.join( out, "icons", ...item.icon.split( "/" ) ) ] );
+	}
+	if ( named > 0 && pairs.size === 0 ) {
+		throw new Error(
+			`catalogue: ${named} icons named, none published under ${ICON_SOURCE_SUFFIXES.join( " or " )}`
+		);
 	}
 	return [ ...pairs.entries() ];
 }
