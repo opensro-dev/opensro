@@ -10,7 +10,11 @@ every other rule at its authored chance (port-only, not native)
 
 package loot
 
-import "testing"
+import (
+	"math"
+	"math/rand/v2"
+	"testing"
+)
 
 // betaTalismanFactor is the factor the beta passes (progression's
 // BetaTalismanFactor); loot does not import progression.
@@ -173,5 +177,42 @@ func TestTalismanFactorScalesFixedTalismans(t *testing.T) {
 	beta.TalismanFactor = betaTalismanFactor
 	if got := AssignedRound(beta, sequenceRoll(draws...)); len(got) != 1 {
 		t.Fatalf("beta roll 599999 on a 20%% fixed talisman: %+v, want the talisman", got)
+	}
+}
+
+/*
+================
+TestAssignedChancesPublishTheTalismanRoll
+
+The published odds are AssignedRound's: a 20% talisman rule is marked a
+talisman, and its factored chance matches the share of 60000 seeded beta
+rounds that plan it, within five standard errors; an ordinary rule is
+not marked and keeps its chance at any factor.
+================
+*/
+func TestAssignedChancesPublishTheTalismanRoll(t *testing.T) {
+	const kills = 60000
+	before := consumables
+	t.Cleanup(func() { consumables = before })
+	consumables = singleRuleCatalogue(t, godTalisman(), 0.2)
+	rows, err := AssignedDropChancesAt(godBox, betaTalismanFactor)
+	if err != nil || len(rows) != 1 || !rows[0].Talisman {
+		t.Fatalf("rows = %+v (%v), want one talisman row", rows, err)
+	}
+	random := rand.New(rand.NewPCG(1, 2))
+	roll := func() (uint32, error) { return random.Uint32() & 0x7fff, nil }
+	planned := 0
+	for range kills {
+		planned += len(AssignedRound(AssignedPass{Monster: godBox, Limit: 8, TalismanFactor: betaTalismanFactor}, roll))
+	}
+	share := float64(planned) / kills
+	tolerance := 5 * math.Sqrt(share*(1-share)/kills)
+	if math.Abs(share-rows[0].FactorPerKill) > tolerance || math.Abs(rows[0].PerKill-0.2) > 0.001 {
+		t.Fatalf("published %v (native %v), planned %v of kills", rows[0].FactorPerKill, rows[0].PerKill, share)
+	}
+	consumables = singleRuleCatalogue(t, godShield, 0.2)
+	rows, err = AssignedDropChancesAt(godBox, betaTalismanFactor)
+	if err != nil || rows[0].Talisman || rows[0].FactorPerKill != rows[0].PerKill {
+		t.Fatalf("ordinary rule = %+v (%v), want it unmarked at its own chance", rows, err)
 	}
 }
