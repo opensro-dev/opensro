@@ -85,7 +85,7 @@ useSkinChangeScroll
 Runs inside the item use's character Update.
 ================
 */
-func (rt *Runtime) useSkinChangeScroll(use skillItemUse, c *enterworld.Character, tail []byte, result *OpResult) bool {
+func (rt *Runtime) useSkinChangeScroll(use skillItemUse, c *enterworld.Character, tail []byte, result *OpResult, after *func()) bool {
 	r := wire.NewReader(tail)
 	model, e := r.U32()
 	shape, e2 := r.U8()
@@ -109,8 +109,15 @@ func (rt *Runtime) useSkinChangeScroll(use skillItemUse, c *enterworld.Character
 		return false
 	}
 	gender := enterworld.ResolveCharacterGenderIndex(next)
-	if gender != enterworld.ResolveCharacterGenderIndex(current) && skinBodyBound(c) {
+	sexChange := gender != enterworld.ResolveCharacterGenderIndex(current)
+	if sexChange && skinBodyBound(c) {
 		*result = itemUseFailure(errCodeSkinArmour)
+		return false
+	}
+	// Port-only, custom (SRO_SKIN_CHANGE_RULES, skinchange_rules.go).
+	scroll, nowUnix := c.MissionInventory[use.row], use.nowMs/1000
+	if refusal := rt.skinChangeRefusal(c, scroll, sexChange, nowUnix); refusal != nil {
+		*result = *refusal
 		return false
 	}
 	key := simulation.WorldKey(use.division, c.Name)
@@ -126,5 +133,6 @@ func (rt *Runtime) useSkinChangeScroll(use skillItemUse, c *enterworld.Character
 	// The port packs height low and volume high (agent/api/characters.go).
 	c.BodyShapeByte, c.HeightIndex, c.VolumeIndex = &body, &height, &volume
 	c.HeightScale, c.VolumeScale = nil, nil
+	rt.noteSkinChange(use.division, c, scroll, sexChange, nowUnix, after)
 	return true
 }

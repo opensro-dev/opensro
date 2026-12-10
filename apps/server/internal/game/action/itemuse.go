@@ -602,7 +602,7 @@ func (rt *Runtime) handleItemUse(
 		if family == itemUseSkinChange {
 			return rt.useSkinChangeScroll(skillItemUse{
 				division: divisionID, ref: ref, row: rowIndex, request: request, nowMs: nowMs,
-			}, character, tail, &result)
+			}, character, tail, &result, &after)
 		}
 		if family == itemUseGlobalChat {
 			return rt.useGlobalChatting(globalChatUse{division: divisionID, character: character, row: rowIndex,

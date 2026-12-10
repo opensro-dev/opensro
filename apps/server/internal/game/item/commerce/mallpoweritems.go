@@ -15,6 +15,9 @@ buying convenience and looks; power is earned.
     the Nasrun goods still sell it for gold or honor).
   - Growth speed: the premium packages, every gold, silver and skill time
     ticket of every duration, and the EXP and skill EXP boosters.
+  - Identity: the Character skin change scroll (slice 5): earned on the
+    Honor Shop, with a starter copy for every new character
+    (SRO_SKIN_CHANGE_RULES).
 
 Where they come from instead is the wave's other slices: the stones,
 runes and potions for gold at NPC shops (SRO_SHOP_GOLD_SINKS), the
@@ -106,6 +109,9 @@ var MallPowerItems = []string{
 	"ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_4W",
 	"ITEM_MALL_SKILL_SILVER_TIME_SERVICE_TICKET_1D",
 	"ITEM_MALL_SKILL_SILVER_TIME_SERVICE_TICKET_4W",
+	// Identity (slice 5, decision 1): the skin change scroll is earned
+	// on the Honor Shop and given once to every new character.
+	"ITEM_MALL_CHAR_SKIN_CHANGE_SCROLL",
 	"ITEM_MALL_100_EXP_SCROLL_1TIME",
 	"ITEM_MALL_100_EXP_SCROLL_2TIME",
 	"ITEM_MALL_100_SKILL_EXP_SCROLL_1TIME",

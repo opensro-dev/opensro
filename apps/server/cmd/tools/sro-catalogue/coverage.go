@@ -265,6 +265,7 @@ var catalogueExempt = map[string]string{
 	"SRO_FLAGWAR_MIN_PLAYERS":                  "the Capture the Flag team minimum; the catalogue's event list carries no Capture the Flag row",
 	"SRO_MALL_EXTRA_GOODS":                     "the Item Mall's listing; the catalogue publishes no mall listing, and items.json publishes the goods either way",
 	"SRO_MALL_CATEGORIES":                      "the Item Mall's categories and listing; the catalogue publishes no mall listing, and items.json publishes the goods either way",
+	"SRO_SKIN_CHANGE_RULES":                    "a skin scroll's use and a new character's bag in the GameWorld; the catalogue publishes neither",
 	"SRO_BALLOON_BUFF_OFF":                     "a worn balloon's buff in the GameWorld; the catalogue publishes no buff",
 	"SRO_MALL_POWER_ITEMS_OFF":                 "the Item Mall's listing; the catalogue publishes no mall listing, and items.json publishes the goods either way",
 	"SRO_MALL_P2W_SCROLLS_OFF":                 "the Item Mall's listing; the catalogue publishes no mall listing, and items.json publishes the scrolls either way",

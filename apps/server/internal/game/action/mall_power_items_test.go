@@ -72,6 +72,8 @@ TestPowerItemsListLeavesConvenienceAndTheScrollSwitch
 
 The list holds no convenience good the audit keeps for silk, and none
 of SRO_MALL_P2W_SCROLLS_OFF's items: the two switches stay separable.
+The skin change scroll is on it: decision 1 takes it out of the mall,
+and slice 5 gives every new character a starter copy instead.
 ================
 */
 func TestPowerItemsListLeavesConvenienceAndTheScrollSwitch(t *testing.T) {
@@ -84,9 +86,12 @@ func TestPowerItemsListLeavesConvenienceAndTheScrollSwitch(t *testing.T) {
 	}
 	for _, kept := range append([]string{"ITEM_MALL_REVERSE_RETURN_SCROLL", "ITEM_MALL_RETURN_SCROLL_HIGH_SPEED",
 		"ITEM_MALL_INVENTORY_ADDITION", "ITEM_MALL_WAREHOUSE_ADDITION", "ITEM_COS_P_EXTENSION",
-		"ITEM_MALL_CHAR_SKIN_CHANGE_SCROLL", "ITEM_MALL_HP_SUPERSET_2_BAG"}, commerce.P2WScrollItems...) {
+		"ITEM_MALL_HP_SUPERSET_2_BAG"}, commerce.P2WScrollItems...) {
 		if listed[kept] {
 			t.Fatalf("%s is on the power list", kept)
 		}
+	}
+	if !listed[enterworld.SkinChangeScrollCodename] {
+		t.Fatal("the skin change scroll is missing from the power list")
 	}
 }

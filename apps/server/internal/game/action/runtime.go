@@ -489,6 +489,9 @@ type Runtime struct {
 	// v1.150 tables, or the v1.696 ones under EnvMagicPopV1696. The
 	// composition root installs it before Register admits 0x7338/0x7053.
 	GachaCatalog *gacha.Catalog
+	// SkinChangeRules runs the skin change scroll's wave 1 rules
+	// (SRO_SKIN_CHANGE_RULES, port-only, custom; skinchange_rules.go).
+	SkinChangeRules bool
 	// GachaPoolV2 says the catalog carries the port-only prize pool
 	// (EnvGachaPoolV2); rolls are logged so the pool's supply is visible.
 	GachaPoolV2 bool
