@@ -10,6 +10,9 @@ flag off the request is ignored; with it on, wiring installs
 AttendanceRequest, which checks in or claims a tier and answers with
 the month snapshot (0x3FD2). A claimed tier's items are paid here, by
 GrantAttendanceReward, through the attendance-reward free-grant door.
+A new check-in also earns its Activity Honor (EarnAttendanceHonor; the
+wave 1 rework, port-only, custom: priced by SRO_ACTIVITY_HONOR_REWARDS'
+attendance key, nothing when unpriced or with Activity Honor off).
 A client that predates 0x7FD2 never sends it, so no release-protocol
 bump carries it.
 
@@ -23,8 +26,11 @@ import (
 	"os"
 	"strings"
 
+	log "github.com/sirupsen/logrus"
+
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/platform/attendance"
@@ -33,6 +39,11 @@ import (
 // EnvAttendance turns the port-only attendance calendar on ("on", "1",
 // "true"). Off, the native default, opens no ledger and sends nothing.
 const EnvAttendance = "SRO_ATTENDANCE"
+
+// attendanceHonorRef names one check-in's honor reward: the account's
+// calendar day, so a second character of the account, or a repeated
+// request, earns nothing twice.
+const attendanceHonorRef = "%s:%d-%02d"
 
 /*
 ================
@@ -138,4 +149,28 @@ func attendanceRewardCodenames() []string {
 		}
 	}
 	return out
+}
+
+/*
+================
+EarnAttendanceHonor
+
+Port-only, custom (wave 1, slice 2): the Activity Honor of one new
+check-in, credited to the character that checked its account in (the
+attendance source, ranked, capped by SRO_ACTIVITY_HONOR_CAPS). The
+caller calls it only for the account's first check-in of the day. A
+refusal is logged and dropped: a check-in has nothing to retry from.
+================
+*/
+func (rt *Runtime) EarnAttendanceHonor(c *enterworld.Character, monthKey, day int) {
+	if c == nil || rt.HonorAwards == nil {
+		return
+	}
+	_, err := rt.HonorAwards.Earn(honor.Earning{
+		CharacterID: c.ID, Source: honor.SourceAttendance,
+		Ref: fmt.Sprintf(attendanceHonorRef, c.AccountID, monthKey, day),
+	})
+	if err != nil {
+		log.WithError(err).WithField("character", c.ID).Warn("attendance: check-in honor refused; dropped")
+	}
 }

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 )
@@ -168,5 +169,33 @@ func TestAttendanceRewardsJoinTheStaticReferences(t *testing.T) {
 		if !slices.Contains(names, want) {
 			t.Fatalf("flag on: %s missing from the static references", want)
 		}
+	}
+}
+
+/*
+================
+TestEarnAttendanceHonorPaysThePricedSource
+
+Wave 1, slice 2: a check-in earns the attendance price once per account
+day (a repeat is the engine's duplicate), nothing when unpriced, and
+nothing with Activity Honor off.
+================
+*/
+func TestEarnAttendanceHonorPaysThePricedSource(t *testing.T) {
+	c := testCharacter()
+	rt, _ := newTestRuntime(c, testItems())
+	rt.EarnAttendanceHonor(c, 202612, 10) // Activity Honor off: no panic, nothing.
+	unpriced := &fakeHonorAwards{}
+	rt.HonorAwards = unpriced
+	rt.EarnAttendanceHonor(c, 202612, 10)
+	if len(unpriced.awards) != 0 {
+		t.Fatalf("unpriced check-in earned %+v", unpriced.awards)
+	}
+	awards := &fakeHonorAwards{rewards: map[string]int64{honor.SourceAttendance: 2}}
+	rt.HonorAwards = awards
+	rt.EarnAttendanceHonor(c, 202612, 10)
+	rt.EarnAttendanceHonor(c, 202612, 10)
+	if len(awards.awards) != 1 || awards.awards[0].Points != 2 || awards.awards[0].Source != honor.SourceAttendance {
+		t.Fatalf("awards = %+v, want one of 2 attendance points", awards.awards)
 	}
 }

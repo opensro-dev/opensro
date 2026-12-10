@@ -584,6 +584,10 @@ var Settings = []Setting{
 	{Env: "SRO_ACTIVITY_HONOR_EVALUATION_HOURS", NomadVar: "activity_honor_evaluation_hours", Default: "12"},
 	{Env: "SRO_ACTIVITY_HONOR_WEEK_DAYS", NomadVar: "activity_honor_week_days", Default: "7"},
 	{Env: "SRO_ACTIVITY_HONOR_REWARDS", NomadVar: "activity_honor_rewards", Default: ""},
+	// Wave 1 Earn, Don't Buy rework (slice 2, 2026-12-10): daily honor
+	// caps per source and "total" over the 04:00 UTC honor day. Empty
+	// caps nothing, the engine as it was.
+	{Env: "SRO_ACTIVITY_HONOR_CAPS", NomadVar: "activity_honor_caps", Default: "", Origin: OriginCustom},
 	// Owner, 2026-11-12 (#3255): a monthly attendance calendar with
 	// continuity and accumulation tiers. Port-only; off is native:
 	// nothing opens and no snapshot is sent.

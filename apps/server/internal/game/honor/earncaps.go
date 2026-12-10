@@ -1,0 +1,223 @@
+/*
+===========================================================================
+
+earncaps.go - the daily earning caps and the unranked sources
+
+Port-only, custom (the wave 1 Earn, Don't Buy rework, slice 2). Every
+activity credits through Engine.Award; this file decides how much of a
+credit the day still has room for, and which sources never reach the
+weekly ranking.
+
+SRO_ACTIVITY_HONOR_CAPS is "source=points,...,total=points", the format
+of SRO_ACTIVITY_HONOR_REWARDS. A source's key caps that source alone;
+total caps every source together except the one-off achievement-*
+awards and the staff's gm grants. Both are counted in the honor ledger
+over one honor day, 04:00 UTC to 04:00 UTC (the unique-kill token day,
+nasrun/tokens.go), so a restart forgets nothing. Empty, the default,
+caps nothing: the engine as it was.
+
+Which sources are unranked is code, not a setting (the spec's decision
+6): nasrun-unique, fortress-holder and every achievement-* key raise the
+permanent balance only, so honor saved from them cannot buy a ranking
+place.
+
+===========================================================================
+*/
+package honor
+
+import (
+	"fmt"
+	"strings"
+)
+
+// EnvCaps names the caps setting.
+const EnvCaps = "SRO_ACTIVITY_HONOR_CAPS"
+
+// CapTotal is the caps key of the overall daily cap.
+const CapTotal = "total"
+
+// The sources the wave 1 rework names (the honor ledger's source column
+// and the keys of both settings). nasrun-unique and jobwar keep their
+// own constants beside their activities.
+const (
+	SourceNasrunUnique        = "nasrun-unique"
+	SourceStyria              = "styria"
+	SourceBattleArena         = "battlearena"
+	SourceCTF                 = "ctf"
+	SourceFGWBoss             = "fgw-boss"
+	SourceAttendance          = "attendance"
+	SourceServerMission       = "server-mission"
+	SourceFortressHolder      = "fortress-holder"
+	SourceFortressParticipant = "fortress-participant"
+	// SourceAchievementPrefix opens the achievement keys, one per tier
+	// (achievement-1 to achievement-4).
+	SourceAchievementPrefix = "achievement-"
+)
+
+const (
+	// earnDayResetHour is the UTC hour an honor day starts: the unique
+	// kill token day's (nasrun tokenDayResetHour), so every daily cap
+	// restarts at one moment.
+	earnDayResetHour = 4
+	earnDayResetMs   = earnDayResetHour * msPerHour
+)
+
+/*
+================
+UnrankedSource
+
+Whether a source credits the permanent balance only. Fixed in code
+(decision 6): the unique kills (#5860), the fortress holder and every
+achievement tier.
+================
+*/
+func UnrankedSource(source string) bool {
+	source = strings.ToLower(strings.TrimSpace(source))
+	switch source {
+	case SourceNasrunUnique, SourceFortressHolder:
+		return true
+	}
+	return strings.HasPrefix(source, SourceAchievementPrefix)
+}
+
+/*
+================
+countsTowardTotal
+
+Whether a source's credits fill the overall cap: every activity except
+the one-off achievements and the staff's grants.
+================
+*/
+func countsTowardTotal(source string) bool {
+	return source != SourceGM && !strings.HasPrefix(source, SourceAchievementPrefix)
+}
+
+/*
+================
+EarnDayWindow
+
+The millisecond window [fromMs, toMs) of the honor day holding atMs.
+================
+*/
+func EarnDayWindow(atMs int64) (fromMs, toMs int64) {
+	fromMs = floorTo(atMs, earnDayResetMs, msPerDay)
+	return fromMs, fromMs + msPerDay
+}
+
+/*
+================
+CapFor
+
+The configured cap of a source or of CapTotal, and whether one is set.
+================
+*/
+func (c Config) CapFor(source string) (int64, bool) {
+	points, ok := c.Caps[strings.ToLower(source)]
+	return points, ok
+}
+
+/*
+================
+earnableLocked
+
+How many of an award's points today still has room for, under the
+source's cap and the overall cap (none when neither is set or the
+award is the staff's). Called with e.mu held, so the ledger it reads
+already holds every award made before this one.
+================
+*/
+func (e *Engine) earnableLocked(a Award, nowMs int64) (int64, error) {
+	sourceCap, hasSourceCap := e.config.CapFor(a.Source)
+	totalCap, hasTotalCap := e.config.CapFor(CapTotal)
+	hasTotalCap = hasTotalCap && countsTowardTotal(a.Source)
+	if a.Source == SourceGM || !hasSourceCap && !hasTotalCap {
+		return a.Points, nil
+	}
+	fromMs, toMs := EarnDayWindow(nowMs)
+	earned, err := e.deps.Store.HonorEarnedBySource(e.deps.Division, a.CharacterID, fromMs, toMs)
+	if err != nil {
+		return 0, fmt.Errorf("honor: read today's earnings: %w", err)
+	}
+	grant := a.Points
+	if hasSourceCap {
+		grant = min(grant, sourceCap-earned[a.Source])
+	}
+	if hasTotalCap {
+		grant = min(grant, totalCap-totalEarned(earned))
+	}
+	return max(grant, 0), nil
+}
+
+/*
+================
+totalEarned
+
+The day's credits that fill the overall cap.
+================
+*/
+func totalEarned(earned map[string]int64) int64 {
+	var total int64
+	for source, points := range earned {
+		if countsTowardTotal(source) {
+			total += points
+		}
+	}
+	return total
+}
+
+/*
+================
+Earning
+
+One activity's reward, priced by the operator: the ledger source its
+caps count, the activity's own reference (the duplicate guard), and the
+SRO_ACTIVITY_HONOR_REWARDS keys whose points it sums. No keys means the
+source's own key; a result-priced source names its result keys
+(styria-win, battlearena-finish plus battlearena-win).
+================
+*/
+type Earning struct {
+	CharacterID int64
+	Source      string
+	Ref         string
+	Keys        []string
+}
+
+/*
+================
+Earn
+
+Credits one activity reward at its configured price (RewardFor), under
+the caps and the unranked rule of Award. An unpriced reward earns
+nothing and is no error: SRO_ACTIVITY_HONOR_REWARDS empty pays nothing.
+================
+*/
+func (e *Engine) Earn(earning Earning) (AwardResult, error) {
+	keys := earning.Keys
+	if len(keys) == 0 {
+		keys = []string{earning.Source}
+	}
+	var points int64
+	for _, key := range keys {
+		points += e.config.RewardFor(key)
+	}
+	if points <= 0 {
+		return AwardResult{}, nil
+	}
+	return e.Award(Award{CharacterID: earning.CharacterID, Source: earning.Source, Ref: earning.Ref, Points: points})
+}
+
+/*
+================
+AwardedBetween
+
+The points one source has credited one character in [fromMs, toMs),
+read from the ledger under the award lock so a source's daily cap
+counts what its own awards just wrote (the unique-kill cap, #5860).
+================
+*/
+func (e *Engine) AwardedBetween(source string, charID, fromMs, toMs int64) (int64, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.deps.Store.HonorSourceWindow(e.deps.Division, strings.ToLower(strings.TrimSpace(source)), charID, fromMs, toMs)
+}

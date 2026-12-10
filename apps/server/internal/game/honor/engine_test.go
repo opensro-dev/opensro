@@ -124,6 +124,16 @@ func (f *fakeStore) HonorRecentRewards(_ string, since int64) ([]domain.HonorLed
 	return credits, nil
 }
 
+func (f *fakeStore) HonorEarnedBySource(_ string, charID, fromMs, toMs int64) (map[string]int64, error) {
+	out := map[string]int64{}
+	for _, row := range f.ledger {
+		if row.CharID == charID && row.BalanceDelta > 0 && row.AtMs >= fromMs && row.AtMs < toMs {
+			out[row.Source] += row.BalanceDelta
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeStore) HonorSourceWindow(_ string, source string, charID, fromMs, toMs int64) (int64, error) {
 	var total int64
 	for _, row := range f.ledger {

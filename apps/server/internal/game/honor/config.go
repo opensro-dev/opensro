@@ -14,6 +14,8 @@ boot; every period is UTC:
 	SRO_ACTIVITY_HONOR_WEEK_DAYS        days in an honor week, from Monday 00:00 (default 7)
 	SRO_ACTIVITY_HONOR_REWARDS          the points each activity awards:
 	                              "source=points,..." (RewardFor)
+	SRO_ACTIVITY_HONOR_CAPS             the daily caps, same format plus
+	                              "total=points" (CapFor, earncaps.go)
 
 ===========================================================================
 */
@@ -49,7 +51,8 @@ const (
 Config
 
 The switch and the numbers. Rewards maps a source name to the points
-its activity awards (RewardFor).
+its activity awards (RewardFor); Caps maps a source name, or CapTotal,
+to its daily cap (CapFor).
 ================
 */
 type Config struct {
@@ -58,6 +61,7 @@ type Config struct {
 	EvaluationHours int
 	WeekDays        int
 	Rewards         map[string]int64
+	Caps            map[string]int64
 }
 
 /*
@@ -91,6 +95,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		EvaluationHours: DefaultEvaluationHours,
 		WeekDays:        DefaultWeekDays,
 		Rewards:         map[string]int64{},
+		Caps:            map[string]int64{},
 	}
 	if !config.Enabled {
 		return config, nil
@@ -113,6 +118,9 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	config.WeekDays = int(days)
 	if config.Rewards, err = pointsBySource(getenv(EnvRewards), EnvRewards); err != nil {
+		return config, err
+	}
+	if config.Caps, err = pointsBySource(getenv(EnvCaps), EnvCaps); err != nil {
 		return config, err
 	}
 	return config, nil

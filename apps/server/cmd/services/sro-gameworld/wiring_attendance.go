@@ -68,7 +68,7 @@ func installAttendance(application *gameWorldApplication, gameplay *gameplayPlan
 		},
 		Now: service.Now,
 	})
-	gameplay.items.AttendanceRequest = attendanceRequest(service, gameplay.items.GrantAttendanceReward)
+	gameplay.items.AttendanceRequest = attendanceRequest(service, gameplay.items.GrantAttendanceReward, gameplay.items.EarnAttendanceHonor)
 	log.Infof("attendance: monthly calendar on (%s, port-only, not native); ledger in %s",
 		action.EnvAttendance, filepath.Join(dir, attendance.FileName))
 	return nil
@@ -96,6 +96,10 @@ func (game *gameplayPlane) attendanceAccount(characterID int64) string {
 // (action.Runtime.GrantAttendanceReward; tests inject a refusal).
 type attendanceGrantFunc func(division string, c *enterworld.Character, items []inventory.ItemAmount) ([]wire.Frame, error)
 
+// attendanceEarnFunc credits a new check-in's Activity Honor (wave 1,
+// action.Runtime.EarnAttendanceHonor); nil earns nothing.
+type attendanceEarnFunc func(c *enterworld.Character, monthKey, day int)
+
 /*
 ================
 attendanceRequest
@@ -103,20 +107,25 @@ attendanceRequest
 Answers 0x7FD2: check-in (empty or op 0) or a continuity/accumulation
 claim (op 1/2 + tier index), for the character's account. A claim marks
 the tier, grants every item of it, and rolls the mark back if the grant
-refuses. Every answer is the month snapshot (claims also carry the
-inventory receipts).
+refuses. The account's first check-in of the day earns its honor
+(earn, wave 1). Every answer is the month snapshot (claims also carry
+the inventory receipts).
 ================
 */
-func attendanceRequest(service *attendance.Service, grant attendanceGrantFunc) action.AttendanceRequestFunc {
+func attendanceRequest(service *attendance.Service, grant attendanceGrantFunc, earn attendanceEarnFunc) action.AttendanceRequestFunc {
 	return func(division string, c *enterworld.Character, payload []byte) []wire.Frame {
 		if c == nil || service == nil {
 			return nil
 		}
 		switch {
 		case len(payload) == 0 || (len(payload) == 1 && payload[0] == wire.AttendanceOpCheckIn):
-			month, _, err := service.CheckIn(c.AccountID)
+			month, checked, err := service.CheckIn(c.AccountID)
 			if err != nil {
 				return nil
+			}
+			if checked && earn != nil {
+				monthKey, day := attendance.Today(service.Now())
+				earn(c, monthKey, day)
 			}
 			return attendanceSnapshotFrames(month, service.Now())
 		case len(payload) == 2 && (payload[0] == wire.AttendanceOpClaimContinuity || payload[0] == wire.AttendanceOpClaimAccumulation):
