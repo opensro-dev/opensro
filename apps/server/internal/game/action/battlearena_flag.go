@@ -621,6 +621,7 @@ func (rt *Runtime) battleArenaFlagTick(match *battleArenaMatch, nowMs int64) {
 		stops = append(stops, p.fighter.Name)
 		done, _, announced := match.flag.Complete(want.Pole, nowMs)
 		finished = true
+		match.honor.creditLocked(want.Actor)
 		step := battleArenaFlagBuffStep{name: p.fighter.Name, actor: p.fighter.CharacterID,
 			kind: done.Kind, from: len(pushes)}
 		if announced {

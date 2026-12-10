@@ -119,6 +119,7 @@ func (match *battleArenaMatch) creditLocked(characterID int64, points int, nowMs
 	}
 	p.points += points
 	match.score[p.side] += points
+	match.honor.creditLocked(characterID)
 	pushes := []battleArenaPush{{name: p.fighter.Name, frames: []wire.Frame{{Opcode: wire.OpBattleArenaNotice,
 		Payload: wire.EncodeBattleArenaPoints(uint32(points))}}}}
 	return append(pushes, match.scoreChangedLocked(nowMs)...)

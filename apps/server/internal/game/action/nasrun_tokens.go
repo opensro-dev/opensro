@@ -139,17 +139,20 @@ func orderNasrunEarners(earners []nasrunTokenEarner) {
 
 /*
 ================
-nasrunUniqueHonorPlan
+killHonorPlan
 
-One earner's planned credit of a kill: who, how many points, and the
-kill's reference. Planned inside the door from its roster snapshot;
-paid after it by payNasrunUniqueHonor.
+One earner's planned credit of a kill: who, how many points, the kill's
+reference and the honor source. Planned inside the door from its roster
+snapshot; paid after it by payNasrunUniqueHonor. A unique-kill plan
+carries its points (its own cap rule pays it); a Forgotten World boss
+plan (fgw_honor.go) is priced by the engine and carries none.
 ================
 */
-type nasrunUniqueHonorPlan struct {
+type killHonorPlan struct {
 	character *enterworld.Character
 	points    int64
 	ref       string
+	source    string
 }
 
 /*
@@ -166,7 +169,7 @@ either. No frames and no writes: the door's transaction stays the
 kill's own.
 ================
 */
-func (rt *Runtime) planNasrunUniqueHonor(division string, roster rewardRoster, impact simulation.MonsterDamageResult, at simulation.Spawn, arena bool, now int64) []nasrunUniqueHonorPlan {
+func (rt *Runtime) planNasrunUniqueHonor(division string, roster rewardRoster, impact simulation.MonsterDamageResult, at simulation.Spawn, arena bool, now int64) []killHonorPlan {
 	if !rt.NasrunUniqueRewards || arena || !impact.Fatal || impact.Instance.GMSpawned {
 		return nil
 	}
@@ -179,9 +182,9 @@ func (rt *Runtime) planNasrunUniqueHonor(division string, roster rewardRoster, i
 		return nil
 	}
 	ref := fmt.Sprintf("unique:%s:%d:%d", impact.Instance.Ref.BaseCodename(), impact.Instance.Gid, now)
-	plans := make([]nasrunUniqueHonorPlan, 0, len(earners))
+	plans := make([]killHonorPlan, 0, len(earners))
 	for _, earner := range earners {
-		plans = append(plans, nasrunUniqueHonorPlan{character: earner.character, points: award, ref: ref})
+		plans = append(plans, killHonorPlan{character: earner.character, points: award, ref: ref, source: nasrunUniqueHonorSource})
 	}
 	return plans
 }
@@ -190,7 +193,8 @@ func (rt *Runtime) planNasrunUniqueHonor(division string, roster rewardRoster, i
 ================
 payNasrunUniqueHonor
 
-Pays a settlement's planned unique-kill honor, after its door closed:
+Pays a settlement's planned kill honor, after its door closed. A
+Forgotten World boss plan goes to earnFGWBossHonor; a unique-kill plan:
 one Unranked award per earner (permanent balance only, #5860 decision
 4), cut to what the source's daily cap leaves, counted in the honor
 ledger over the token day. The cap notice goes to an earner whose
@@ -210,6 +214,10 @@ func (rt *Runtime) payNasrunUniqueHonor(actor *enterworld.Character, settlement 
 	}
 	fromMs, toMs := nasrun.TokenDayWindow(nasrun.TokenDay(time.UnixMilli(now).UTC()))
 	for _, plan := range plans {
+		if plan.source == honor.SourceFGWBoss {
+			rt.earnFGWBossHonor(plan)
+			continue
+		}
 		c := plan.character
 		today, err := rt.HonorAwards.AwardedBetween(nasrunUniqueHonorSource, c.ID, fromMs, toMs)
 		if err != nil {

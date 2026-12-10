@@ -95,6 +95,8 @@ func (rt *Runtime) skillHealAmounts(division string, recipient, caster *enterwor
 		hp += bonusHP
 		mp += bonusMP
 	}
+	rt.noteMatchSupport(division, caster, recipient, rt.Now().UnixMilli())
+	rt.noteFGWHeal(division, caster, recipient, rt.Now().UnixMilli())
 	return hp, mp, true
 }
 
