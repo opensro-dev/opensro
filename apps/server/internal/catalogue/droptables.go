@@ -228,17 +228,22 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 		}
 		file.Categories = append(file.Categories, shares)
 	}
+	// The boot refuses malformed settings, so an error here is never
+	// published; the zero level is each unique's own.
+	uniqueLevel, _, _ := action.UniqueTableLevelFromEnv()
 	levels := map[uint8]bool{}
 	for _, m := range monsters {
 		level, country := uint8(m.Level), m.Country
 		levels[level] = true
-		if _, done := file.Equipment[m.Table]; !done {
-			file.Equipment[m.Table] = EquipmentTable{Normal: dropChances(loot.EquipmentAttemptChances(level, country, false), itemID),
-				Rare: dropChances(loot.EquipmentAttemptChances(level, country, true), itemID)}
+		addEquipmentTable(file, m.Table, level, country, itemID)
+		if m.Unique == nil {
+			continue
 		}
-		if m.Unique != nil {
-			file.Special[m.Unique.Table] = dropChances(loot.SpecialEquipmentChances(level, country), itemID)
-		}
+		// The unique's own key, or the level-cap one it really rolls
+		// while SRO_UNIQUE_MAX_LEVEL_LOOT runs (UniqueBonus.Table).
+		tableLevel := uniqueTableLevel(level, uniqueLevel)
+		addEquipmentTable(file, m.Unique.Table, tableLevel, country, itemID)
+		file.Special[m.Unique.Table] = dropChances(loot.SpecialEquipmentChances(tableLevel, country), itemID)
 	}
 	for level := range levels {
 		for _, category := range loot.ConsumableFamilies() {
@@ -254,23 +259,12 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 			RareChance: action.RareEquipmentChance(beta.RareRate), Seals: progression.BetaSealRatesFromEnv().Table(),
 			ElixirDropsOff: progression.ElixirDropsFromEnv().Off(), ShopOnlyDegree9: progression.BetaShopOnlyDegree9FromEnv().Enabled(),
 			MaterialDropsOff: progression.MaterialDropsFromEnv().Off(), SunDropRate: sunRate.Rate(), SunCurveFix: sunCurveFix}
-		sealBand := progression.BetaSealRatesFromEnv().Enabled()
+		rare := composedRare{sealBand: progression.BetaSealRatesFromEnv().Enabled(), sunRate: sunRate, sunCurveFix: sunCurveFix, itemID: itemID}
 		for _, m := range monsters {
-			level := uint8(m.Level)
-			if _, done := file.Beta.Rare[m.Table]; done {
-				continue
+			rare.add(file.Beta, m.Table, uint8(m.Level), m.Country)
+			if m.Unique != nil {
+				rare.add(file.Beta, m.Unique.Table, uniqueTableLevel(uint8(m.Level), uniqueLevel), m.Country)
 			}
-			// The published rare attempt is the one the roll composes:
-			// the seal band's row while the band runs, the Sun-widened
-			// class while the rate runs, both together on levels 86-90.
-			if !(sealBand && loot.InSealBand(level)) && !(sunRate.Active() && loot.SunScaleCovers(level)) &&
-				!(sunCurveFix && loot.SunFloorCovers(level)) {
-				continue
-			}
-			if file.Beta.Rare == nil {
-				file.Beta.Rare = map[string][]DropChance{}
-			}
-			file.Beta.Rare[m.Table] = dropChances(loot.ComposedRareChances(level, m.Country, sealBand, sunRate.MassMultiplier(), sunCurveFix), itemID)
 		}
 		// A malformed mix stops the GameWorld at boot, and sro-catalogue
 		// refuses it before building, so an error here is never published.
@@ -308,6 +302,73 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 		file.Unique = unique
 	}
 	return file
+}
+
+/*
+================
+uniqueTableLevel
+
+The level a unique's tables roll at: the level-cap one while
+SRO_UNIQUE_MAX_LEVEL_LOOT runs (nonzero), else its own.
+================
+*/
+func uniqueTableLevel(own, capLevel uint8) uint8 {
+	if capLevel > 0 {
+		return capLevel
+	}
+	return own
+}
+
+/*
+================
+addEquipmentTable
+
+One level/country equipment table, normal and rare attempts, once per key.
+================
+*/
+func addEquipmentTable(file DropTablesFile, key string, level, country uint8, itemID func(string) uint32) {
+	if _, done := file.Equipment[key]; done {
+		return
+	}
+	file.Equipment[key] = EquipmentTable{Normal: dropChances(loot.EquipmentAttemptChances(level, country, false), itemID),
+		Rare: dropChances(loot.EquipmentAttemptChances(level, country, true), itemID)}
+}
+
+/*
+================
+composedRare
+
+The beta rare attempts the roll composes: the seal band's row while the
+band runs, the Sun-widened class while the rate runs, both together on
+levels 86-90.
+================
+*/
+type composedRare struct {
+	sealBand    bool
+	sunRate     progression.SunRate
+	sunCurveFix bool
+	itemID      func(string) uint32
+}
+
+/*
+================
+composedRare.add
+
+The rare attempt of one table, published only where a beta rule changes it.
+================
+*/
+func (c composedRare) add(beta *BetaRates, key string, level, country uint8) {
+	if _, done := beta.Rare[key]; done {
+		return
+	}
+	if !(c.sealBand && loot.InSealBand(level)) && !(c.sunRate.Active() && loot.SunScaleCovers(level)) &&
+		!(c.sunCurveFix && loot.SunFloorCovers(level)) {
+		return
+	}
+	if beta.Rare == nil {
+		beta.Rare = map[string][]DropChance{}
+	}
+	beta.Rare[key] = dropChances(loot.ComposedRareChances(level, country, c.sealBand, c.sunRate.MassMultiplier(), c.sunCurveFix), c.itemID)
 }
 
 /*

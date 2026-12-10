@@ -106,17 +106,22 @@ UniqueBonus
 
 What a unique drops before anything else (prepareUniqueDrops): special
 equipment picks from droptables special[Table], Elixir recipes and return
-scrolls, each a count range.
+scrolls, each a count range, and each equipment piece's chance per kill.
+With SRO_UNIQUE_MAX_LEVEL_LOOT on, Table is the level-cap table every
+unique rolls (action.UniqueTableLevel), not the unique's own level.
 ================
 */
 type UniqueBonus struct {
-	Table        string `json:"table"`
+	Table        string `json:"table" doc:"The level/country key of the tables the unique rolls: its prepass pick (special), and while unique.maxLevelLoot runs its ordinary equipment passes too (equipment and beta.rare). Its own level's key unless maxLevelLoot runs."`
 	EquipmentMin int    `json:"equipmentMin"`
 	EquipmentMax int    `json:"equipmentMax"`
 	RecipesMin   int    `json:"recipesMin"`
 	RecipesMax   int    `json:"recipesMax"`
 	ScrollsMin   int    `json:"scrollsMin"`
 	ScrollsMax   int    `json:"scrollsMax"`
+	// Prepass is each equipment piece's chance per kill through the
+	// prepass (action.UniquePrepassChances).
+	Prepass []DropChance `json:"prepass,omitempty" doc:"Port-published odds: each equipment piece's chance to leave one kill through the prepass picks (both batches, outside the beta drop cap), highest first."`
 }
 
 /*
@@ -172,6 +177,13 @@ type MonsterSource struct {
 	// Skills resolves the default skills whose summons a placed unique
 	// brings into the world (enterworld.MonsterSummonClosure).
 	Skills enterworld.SkillDataSource
+	// UniqueTableLevel is the level every unique's tables roll at while
+	// SRO_UNIQUE_MAX_LEVEL_LOOT runs (action.UniqueTableLevelFromEnv);
+	// 0 is each unique's own level.
+	UniqueTableLevel uint8
+	// PrepassRefuses says whether the prepass constructor refuses a
+	// codename (action.UniquePrepassRefuses); nil publishes no prepass odds.
+	PrepassRefuses func(codename string) bool
 }
 
 /*
@@ -222,7 +234,7 @@ func BuildMonsters(source MonsterSource) ([]Monster, error) {
 			return nil, err
 		}
 		m.Drops = drops
-		m.Unique = uniqueBonus(ref)
+		m.Unique = uniqueBonus(ref, source)
 		m.Standing = applyGaps("monster", id, Standing{Status: StatusImplemented})
 		monsters = append(monsters, m)
 	}
@@ -402,10 +414,11 @@ uniqueBonus
 
 The counts prepareUniqueDrops rolls for a monster whose grade runs the
 prepass (action.RollsUniqueDrops, UniqueDropCounts); its two equipment
-batches are added together.
+batches are added together. The table and the prepass odds are those of
+the level the unique really rolls at (source.UniqueTableLevel).
 ================
 */
-func uniqueBonus(ref monster.MonsterRef) *UniqueBonus {
+func uniqueBonus(ref monster.MonsterRef, source MonsterSource) *UniqueBonus {
 	if !action.RollsUniqueDrops(ref.MonsterType) {
 		return nil
 	}
@@ -414,7 +427,11 @@ func uniqueBonus(ref monster.MonsterRef) *UniqueBonus {
 	// the published counts read the same nibble.
 	grade := ref.MonsterType & 0x0f
 	c := action.UniqueDropCounts(grade, ref.BaseCodename())
-	bonus := &UniqueBonus{Table: equipmentTableKey(ref.Level, ref.Country),
+	level := ref.Level
+	if source.UniqueTableLevel > 0 {
+		level = source.UniqueTableLevel
+	}
+	bonus := &UniqueBonus{Table: equipmentTableKey(level, ref.Country),
 		EquipmentMin: c[0].Min + c[1].Min, EquipmentMax: c[0].Max + c[1].Max,
 		RecipesMin: c[2].Min, RecipesMax: c[2].Max, ScrollsMin: c[3].Min, ScrollsMax: c[3].Max}
 	// Port-only, not native: the same tomb gear rate multiplies the
@@ -422,9 +439,15 @@ func uniqueBonus(ref monster.MonsterRef) *UniqueBonus {
 	// above (action.RollsUniqueDrops, grades 3 and 8) is wider than the
 	// gear rate's own gate (action.PharaohGearRate, grades 6 and 8), so
 	// of the prepass grades only the grade-8 tomb uniques take it.
-	if rate := action.PharaohGearRate(grade, int(ref.PharaohGearRate)); rate > 1 {
+	rate := action.PharaohGearRate(grade, int(ref.PharaohGearRate))
+	if rate > 1 {
 		bonus.EquipmentMin *= rate
 		bonus.EquipmentMax *= rate
+	}
+	if source.PrepassRefuses != nil {
+		odds := action.UniquePrepassOdds{Rarity: grade, Codename: ref.BaseCodename(), Level: level, Country: ref.Country,
+			GearRate: rate, Refuses: source.PrepassRefuses}
+		bonus.Prepass = dropChances(action.UniquePrepassChances(odds), source.ItemID)
 	}
 	return bonus
 }

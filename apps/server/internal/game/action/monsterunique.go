@@ -78,7 +78,7 @@ func (rt *Runtime) prepareUniqueEquipment(ctx uniqueDropContext, nonRepair bool)
 	if !ok || ref == nil {
 		return grounditem.Item{}, false, false
 	}
-	if ref.TypeIDs[2] == 5 || ref.TypeIDs[2] == 12 {
+	if UniquePrepassRefuses(ref) {
 		return grounditem.Item{}, false, true
 	}
 	plus := uint8(5)
@@ -93,6 +93,26 @@ func (rt *Runtime) prepareUniqueEquipment(ctx uniqueDropContext, nonRepair bool)
 		Codename: chosen.Codename, Count: 1, Plus: plus, Special: true, NonRepair: nonRepair, FromUnique: true,
 	}, ctx.at, ctx.owner, ctx.now)
 	return item, ok, false
+}
+
+// The item type (TypeID3) of the two accessory families the native
+// special equipment constructor refuses: Chinese and European accessories.
+const (
+	typeAccessoryChinese  = 5
+	typeAccessoryEuropean = 12
+)
+
+/*
+================
+UniquePrepassRefuses
+
+Whether the prepass's special equipment constructor refuses this item: an
+accessory (prepareUniqueEquipment). The website's catalogue reads it to
+publish the prepass odds.
+================
+*/
+func UniquePrepassRefuses(ref *enterworld.ItemRef) bool {
+	return ref.TypeIDs[2] == typeAccessoryChinese || ref.TypeIDs[2] == typeAccessoryEuropean
 }
 
 // The four count stages of a unique's prepass, in roll order: non-repair
