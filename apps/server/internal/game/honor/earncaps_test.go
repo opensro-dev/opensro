@@ -1,0 +1,172 @@
+/*
+===========================================================================
+
+earncaps_test.go - the daily earning caps and the unranked sources
+
+Port-only, custom (wave 1, slice 2): a source stops at its own cap and
+every source at the total, both over the 04:00 UTC honor day; the
+achievement keys and the staff's grants never fill the total; empty
+caps change nothing; the fixed unranked sources never reach the weekly
+score.
+
+===========================================================================
+*/
+package honor
+
+import (
+	"testing"
+	"time"
+)
+
+// The test's numbers: the spec's proposed styria and total caps.
+const (
+	capTestStyria = 18
+	capTestTotal  = 40
+	capTestChar   = 7
+)
+
+// capDayLate is 03:59 UTC on Thursday: still Wednesday's honor day, which
+// began at 04:00 UTC on Wednesday.
+var capDayLate = time.Date(2026, 12, 3, 3, 59, 0, 0, time.UTC)
+
+/*
+================
+capConfig
+================
+*/
+func capConfig(caps map[string]int64) Config {
+	config := defaultConfig()
+	config.Caps = caps
+	return config
+}
+
+/*
+================
+earn
+
+One award of source through the engine, failing the test on an error.
+================
+*/
+func (h *harness) earn(source, ref string, points int64) AwardResult {
+	h.t.Helper()
+	result, err := h.engine.Award(Award{CharacterID: capTestChar, Source: source, Ref: ref, Points: points})
+	if err != nil {
+		h.t.Fatalf("award %s %s: %v", source, ref, err)
+	}
+	return result
+}
+
+/*
+================
+TestSourceCapCutsAndStopsAnAward
+================
+*/
+func TestSourceCapCutsAndStopsAnAward(t *testing.T) {
+	h := newHarness(t, wednesday, capConfig(map[string]int64{SourceStyria: capTestStyria}))
+	h.character(capTestChar, "acct")
+	if r := h.earn(SourceStyria, "m1", 12); r.Granted != 12 || r.Capped {
+		t.Fatalf("first match = %+v", r)
+	}
+	if r := h.earn(SourceStyria, "m2", 12); r.Granted != capTestStyria-12 || !r.Capped {
+		t.Fatalf("second match = %+v, want cut to %d", r, capTestStyria-12)
+	}
+	if r := h.earn(SourceStyria, "m3", 6); r.Granted != 0 || !r.Capped {
+		t.Fatalf("third match = %+v, want refused", r)
+	}
+	// Another source has no cap of its own and no total is set.
+	if r := h.earn(SourceBattleArena, "a1", 5); r.Granted != 5 || r.Capped {
+		t.Fatalf("uncapped source = %+v", r)
+	}
+	// The cap restarts at 04:00 UTC, not at midnight.
+	h.now = capDayLate
+	if r := h.earn(SourceStyria, "m4", 6); r.Granted != 0 {
+		t.Fatalf("03:59 match = %+v, still the same honor day", r)
+	}
+	h.now = capDayLate.Add(time.Minute)
+	if r := h.earn(SourceStyria, "m5", 6); r.Granted != 6 {
+		t.Fatalf("04:00 match = %+v, a new honor day", r)
+	}
+}
+
+/*
+================
+TestTotalCapSpansSourcesButNotAchievementsOrStaff
+================
+*/
+func TestTotalCapSpansSourcesButNotAchievementsOrStaff(t *testing.T) {
+	h := newHarness(t, wednesday, capConfig(map[string]int64{CapTotal: capTestTotal}))
+	h.character(capTestChar, "acct")
+	h.earn(SourceStyria, "m1", 30)
+	if r := h.earn(SourceAchievementPrefix+"4", "ach", 25); r.Granted != 25 || r.Capped {
+		t.Fatalf("achievement = %+v, never capped by the total", r)
+	}
+	if r := h.earn(SourceGM, "staff", 50); r.Granted != 50 || r.Capped {
+		t.Fatalf("staff grant = %+v, never capped", r)
+	}
+	if r := h.earn(SourceCTF, "c1", 15); r.Granted != capTestTotal-30 || !r.Capped {
+		t.Fatalf("ctf = %+v, want cut to %d", r, capTestTotal-30)
+	}
+	if r := h.earn(SourceAttendance, "d1", 2); r.Granted != 0 || !r.Capped {
+		t.Fatalf("attendance past the total = %+v", r)
+	}
+}
+
+/*
+================
+TestEmptyCapsChangeNothing
+================
+*/
+func TestEmptyCapsChangeNothing(t *testing.T) {
+	h := newHarness(t, wednesday, defaultConfig())
+	h.character(capTestChar, "acct")
+	for i, ref := range []string{"m1", "m2", "m3"} {
+		if r := h.earn(SourceStyria, ref, 30); r.Granted != 30 || r.Capped {
+			t.Fatalf("award %d = %+v with no caps", i, r)
+		}
+	}
+}
+
+/*
+================
+TestFixedUnrankedSourcesSkipTheWeeklyScore
+
+The unranked sources are code: an award of one never moves the weekly
+score, even when its caller forgot the flag; a ranked source does.
+================
+*/
+func TestFixedUnrankedSourcesSkipTheWeeklyScore(t *testing.T) {
+	h := newHarness(t, wednesday, defaultConfig())
+	h.character(capTestChar, "acct")
+	for _, source := range []string{SourceNasrunUnique, SourceFortressHolder, SourceAchievementPrefix + "1"} {
+		r := h.earn(source, "x", 5)
+		if r.Granted != 5 || r.Weekly != 0 {
+			t.Fatalf("%s = %+v, want balance only", source, r)
+		}
+	}
+	if r := h.earn(SourceFortressParticipant, "x", 8); r.Weekly != 8 || r.Balance != 23 {
+		t.Fatalf("fortress participant = %+v, want ranked", r)
+	}
+}
+
+/*
+================
+TestCapsSettingParses
+================
+*/
+func TestCapsSettingParses(t *testing.T) {
+	env := map[string]string{EnvEnabled: "on", EnvCaps: "Styria=18, total=40"}
+	config, err := ConfigFromEnv(func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := config.CapFor(SourceStyria); !ok || got != capTestStyria {
+		t.Fatalf("styria cap = %d, %v", got, ok)
+	}
+	if got, ok := config.CapFor(CapTotal); !ok || got != capTestTotal {
+		t.Fatalf("total cap = %d, %v", got, ok)
+	}
+	env[EnvCaps] = "styria"
+	if _, err := ConfigFromEnv(func(k string) string { return env[k] }); err == nil {
+		t.Fatal("a malformed caps setting was accepted")
+	}
+}

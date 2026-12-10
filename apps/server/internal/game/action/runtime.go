@@ -1545,6 +1545,9 @@ was already credited.
 */
 type HonorAwarder interface {
 	Award(a honor.Award) (honor.AwardResult, error)
+	// Earn credits an activity reward at its SRO_ACTIVITY_HONOR_REWARDS
+	// price, under the daily caps (wave 1, slice 2; honor/earncaps.go).
+	Earn(earning honor.Earning) (honor.AwardResult, error)
 	// AwardedBetween reads one source's credited points for one
 	// character in a window: a source's daily cap counts itself
 	// (the unique-kill cap, #5860).

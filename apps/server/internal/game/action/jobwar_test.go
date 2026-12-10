@@ -495,9 +495,33 @@ while behind is set.
 ================
 */
 type fakeHonorAwards struct {
-	awards []honor.Award
-	seen   map[string]bool
-	behind bool
+	awards  []honor.Award
+	seen    map[string]bool
+	behind  bool
+	rewards map[string]int64
+}
+
+/*
+================
+fakeHonorAwards.Earn
+
+Prices an earning from the fake's rewards, as the engine does from
+SRO_ACTIVITY_HONOR_REWARDS, and awards it; unpriced earns nothing.
+================
+*/
+func (f *fakeHonorAwards) Earn(e honor.Earning) (honor.AwardResult, error) {
+	keys := e.Keys
+	if len(keys) == 0 {
+		keys = []string{e.Source}
+	}
+	var points int64
+	for _, key := range keys {
+		points += f.rewards[key]
+	}
+	if points <= 0 {
+		return honor.AwardResult{}, nil
+	}
+	return f.Award(honor.Award{CharacterID: e.CharacterID, Source: e.Source, Ref: e.Ref, Points: points})
 }
 
 /*

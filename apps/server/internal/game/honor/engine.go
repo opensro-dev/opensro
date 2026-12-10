@@ -10,10 +10,11 @@ Port-only, not native (SRO_ACTIVITY_HONOR). One Engine per division owns:
     the weekly score and the permanent balance together, in one
     character door that also notes its ledger row, so the two counters
     and the audit row are durable together. An Unranked credit raises
-    the balance alone (the owner's ruling for unique kills, #5860).
-    (Source, Ref, character) is the duplicate guard. The engine sets no
-    earning limit: each activity decides who takes part, how much it
-    awards and how often.
+    the balance alone (the owner's ruling for unique kills, #5860; the
+    unranked sources are fixed in earncaps.go). (Source, Ref, character)
+    is the duplicate guard. The daily caps of SRO_ACTIVITY_HONOR_CAPS cut
+    a credit to what the honor day still has room for (earncaps.go);
+    each activity still decides who takes part and how much it awards.
   - SpendInDoor: a debit of the permanent balance only, made from inside
     the door that delivers the goods (the Honor Shop), so the payment
     and the item commit together or not at all.
@@ -104,6 +105,9 @@ type Store interface {
 	// (the unique-kill cap, #5860), so the count survives restarts in
 	// the ledger instead of in a character field.
 	HonorSourceWindow(division, source string, charID, fromMs, toMs int64) (int64, error)
+	// HonorEarnedBySource sums one character's credits over [fromMs,
+	// toMs) by source: the daily caps read it (earncaps.go).
+	HonorEarnedBySource(division string, charID, fromMs, toMs int64) (map[string]int64, error)
 }
 
 /*
@@ -153,8 +157,10 @@ it was a duplicate, and the counters after it.
 type AwardResult struct {
 	Granted   int64
 	Duplicate bool
-	Weekly    int64
-	Balance   int64
+	// Capped: a daily cap cut the award (Granted may then be zero).
+	Capped  bool
+	Weekly  int64
+	Balance int64
 }
 
 // rewardKey is the duplicate guard's key.
@@ -286,6 +292,16 @@ func (e *Engine) Award(a Award) (AwardResult, error) {
 		return AwardResult{Duplicate: true}, nil
 	}
 	nowMs := now.UnixMilli()
+	a.Unranked = a.Unranked || UnrankedSource(a.Source)
+	earnable, err := e.earnableLocked(a, nowMs)
+	if err != nil {
+		return AwardResult{}, err
+	}
+	if earnable <= 0 {
+		return AwardResult{Capped: true}, nil
+	}
+	capped := earnable < a.Points
+	a.Points = earnable
 	weekMs := e.config.WeekStart(now)
 	var result AwardResult
 	_, committed := e.deps.Store.UpdateHonor(e.deps.Division, a.CharacterID, awardDoorLabel,
@@ -304,7 +320,7 @@ func (e *Engine) Award(a Award) (AwardResult, error) {
 			if a.Unranked {
 				next.WeeklyAtMs = current.WeeklyAtMs
 			}
-			result = AwardResult{Granted: granted, Weekly: next.Weekly, Balance: next.Balance}
+			result = AwardResult{Granted: granted, Capped: capped, Weekly: next.Weekly, Balance: next.Balance}
 			return next, domain.HonorLedgerRow{
 				AtMs: nowMs, Source: a.Source, Ref: a.Ref, WeeklyDelta: weeklyGranted, BalanceDelta: granted,
 				WeeklyAfter: next.Weekly, BalanceAfter: next.Balance, WeekMs: weekMs,
@@ -322,21 +338,6 @@ func (e *Engine) Award(a Award) (AwardResult, error) {
 		e.deps.Notify(c, fmt.Sprintf(awardNotice, result.Granted, result.Weekly, result.Balance))
 	}
 	return result, nil
-}
-
-/*
-================
-AwardedBetween
-
-The points one source has credited one character in [fromMs, toMs),
-read from the ledger under the award lock so a source's daily cap
-counts what its own awards just wrote (the unique-kill cap, #5860).
-================
-*/
-func (e *Engine) AwardedBetween(source string, charID, fromMs, toMs int64) (int64, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.deps.Store.HonorSourceWindow(e.deps.Division, strings.ToLower(strings.TrimSpace(source)), charID, fromMs, toMs)
 }
 
 // The notices an award and a purchase leave (port-only: the native

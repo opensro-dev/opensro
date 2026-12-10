@@ -38,7 +38,7 @@ import (
 
 // nasrunUniqueHonorSource names the source in the honor ledger and in
 // SRO_ACTIVITY_HONOR_REWARDS' company: the one name a reviewer greps.
-const nasrunUniqueHonorSource = "nasrun-unique"
+const nasrunUniqueHonorSource = honor.SourceNasrunUnique
 
 // The cap notice travels as the native subtype-7 chat notice, through
 // sookBanner, which keeps its 96-unit length contract. The award's own

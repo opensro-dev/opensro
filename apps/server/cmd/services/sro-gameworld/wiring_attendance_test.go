@@ -12,6 +12,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -87,7 +88,7 @@ func TestAttendanceCheckInMarksToday(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = service.Close() })
-	request := attendanceRequest(service, nil)
+	request := attendanceRequest(service, nil, nil)
 	character := &enterworld.Character{ID: 7, AccountID: "acct-7", Name: "Tester"}
 
 	if frames := request("", character, []byte{9}); frames != nil {
@@ -160,7 +161,7 @@ func TestAttendanceAccountSharedByItsCharacters(t *testing.T) {
 		grants = append(grants, items)
 		return nil, nil
 	}
-	request := attendanceRequest(service, grant)
+	request := attendanceRequest(service, grant, nil)
 	first := &enterworld.Character{ID: 7, AccountID: "acct-7", Name: "First"}
 	second := &enterworld.Character{ID: 8, AccountID: "acct-7", Name: "Second"}
 
@@ -210,7 +211,7 @@ func TestAttendanceRefusedGrantRollsBackAndLogs(t *testing.T) {
 	refuse := func(string, *enterworld.Character, []inventory.ItemAmount) ([]wire.Frame, error) {
 		return nil, errors.New("bag full")
 	}
-	if frames := attendanceRequest(service, refuse)("", character, []byte{wire.AttendanceOpClaimContinuity, 0}); frames != nil {
+	if frames := attendanceRequest(service, refuse, nil)("", character, []byte{wire.AttendanceOpClaimContinuity, 0}); frames != nil {
 		t.Fatalf("refused grant answered %+v", frames)
 	}
 	if month, err := service.Current("acct-7"); err != nil || month.ContinuityClaimed != 0 {
@@ -225,7 +226,7 @@ func TestAttendanceRefusedGrantRollsBackAndLogs(t *testing.T) {
 		_ = service.Close()
 		return nil, errors.New("bag full")
 	}
-	if frames := attendanceRequest(service, closeThenRefuse)("", character, []byte{wire.AttendanceOpClaimContinuity, 0}); frames != nil {
+	if frames := attendanceRequest(service, closeThenRefuse, nil)("", character, []byte{wire.AttendanceOpClaimContinuity, 0}); frames != nil {
 		t.Fatalf("refused grant answered %+v", frames)
 	}
 	if !attendanceLogged(hook, "continuity tier 0 claim rollback for Tester failed: "+attendance.ErrClosed.Error()) {
@@ -270,5 +271,37 @@ func TestAttendanceAccountResolvesThroughTheDivision(t *testing.T) {
 	}
 	if got := (&gameplayPlane{divisionID: "shard-a"}).attendanceAccount(7); got != "" {
 		t.Fatalf("no lookup resolved to %q", got)
+	}
+}
+
+/*
+================
+TestAttendanceFirstCheckInEarnsOnce
+
+Wave 1, slice 2: only the account's first check-in of the day earns its
+honor - a repeated request and the account's second character do not -
+and it names the calendar day the ledger marked.
+================
+*/
+func TestAttendanceFirstCheckInEarnsOnce(t *testing.T) {
+	clock := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	service, err := attendance.Open(t.TempDir(), func() time.Time { return clock })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = service.Close() })
+	type earned struct{ charID, monthKey, day int }
+	var earnings []earned
+	earn := func(c *enterworld.Character, monthKey, day int) {
+		earnings = append(earnings, earned{int(c.ID), monthKey, day})
+	}
+	request := attendanceRequest(service, nil, earn)
+	first := &enterworld.Character{ID: 7, AccountID: "acct-7", Name: "Tester"}
+	second := &enterworld.Character{ID: 8, AccountID: "acct-7", Name: "Alt"}
+	request("", first, nil)
+	request("", first, []byte{wire.AttendanceOpCheckIn})
+	request("", second, nil)
+	if want := []earned{{7, 202611, 26}}; !reflect.DeepEqual(earnings, want) {
+		t.Fatalf("earnings = %+v, want %+v", earnings, want)
 	}
 }
