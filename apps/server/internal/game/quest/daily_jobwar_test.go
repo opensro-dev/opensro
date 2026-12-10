@@ -244,3 +244,31 @@ func TestDailyQuestJobWarTurnIn(t *testing.T) {
 		t.Fatal("a refused job EXP grant paid gold or dropped the daily")
 	}
 }
+
+/*
+================
+TestDailyQuestJobWarRowProjects
+
+The shipped Job War daily: a jobwar objective at the Donwhang manager,
+from level 20, paying 10,000,000 gold, 7,500,000 job EXP and 20 honor,
+open (the shard switches decide whether it is offered).
+================
+*/
+func TestDailyQuestJobWarRowProjects(t *testing.T) {
+	s, ok := dailySpecNamed(dailyJobWarCode)
+	if !ok {
+		t.Fatal("the Job War daily is not projected")
+	}
+	if s.Objective != ObjectiveJobWar || len(s.KillMonsterCodenames) != 0 || s.MinLevel != 20 {
+		t.Fatalf("objective %d monsters %v level %d", s.Objective, s.KillMonsterCodenames, s.MinLevel)
+	}
+	if s.RewardGold != 10_000_000 || s.RewardJobExp != 7_500_000 || s.RewardHonor != 20 || s.RewardExp != 0 {
+		t.Fatalf("rewards gold %d job EXP %d honor %d exp %d", s.RewardGold, s.RewardJobExp, s.RewardHonor, s.RewardExp)
+	}
+	if s.StartNpcCodename != dailyJobWarNpc || s.EndNpcCodename != dailyJobWarNpc || s.AcceptanceUnavailable != "" {
+		t.Fatalf("npc %s/%s closed %q", s.StartNpcCodename, s.EndNpcCodename, s.AcceptanceUnavailable)
+	}
+	if s.JobRequiredSymbol != "SN_TALK_"+dailyJobWarCode+"_07" {
+		t.Fatalf("jobRequired symbol %q", s.JobRequiredSymbol)
+	}
+}
