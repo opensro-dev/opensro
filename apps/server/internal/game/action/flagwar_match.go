@@ -730,5 +730,6 @@ func (rt *Runtime) flagWarReconcile(match *flagWarMatch, nowMs int64) []simulati
 	}
 	return out
 }
+
 // The v1.150 gameworld row INS_EVENT_RANDOMMATCH.
 const flagWarWorldDefinition instance.DefinitionID = 29

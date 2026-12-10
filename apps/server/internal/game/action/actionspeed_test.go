@@ -142,13 +142,12 @@ func TestEntryActionSpeedCastCopyMatchesFullCopy(t *testing.T) {
 	check("howl grant, dead owner", 100)
 	*c.CurrentHP = 100
 
-	// Dressed: the worn suit's slot-8 verdict refuses the howl grant.
-	// An inventory-blind copy would go on applying it, so this state is
-	// the one that sees the copy's equipment rows at all.
+	// Dressed: growth pets serve in job mode (petExpansionOwnerAllowed
+	// no longer reads the worn suit), so the howl grant holds through it.
 	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{
 		Slot: enterworld.JobSuitSlot, RefObjID: 90001, Codename: "ITEM_TEST_JOB_SUIT",
 		TypeFlags: wire.PackTypeFlags(3, 1, 7, 3), StackCount: 1})
-	check("howl grant, suited owner", 100)
+	check("howl grant, suited owner", float32(100.0/6))
 }
 
 /*
