@@ -3,7 +3,7 @@
 
 grand.go - the hourly grand caravan (port-only)
 
-Two five-star Traders and six Hunters muster at one shop, then ride out
+Two five-star Traders and four Hunters muster at one shop, then ride out
 together; StartGrandCaravan lets a GM start one now.
 
 ===========================================================================

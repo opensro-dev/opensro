@@ -55,8 +55,8 @@ func worldRules() []publicstats.Rule {
 	return []publicstats.Rule{
 		{Flag: caravanai.EnvAICaravans, On: caravanCfg.Enabled,
 			Native: "These autonomous player-like caravan agents are a port-only addition.",
-			Now: fmt.Sprintf("AI traders, hunters and thieves use the three-town highway. Nearby Hunters can escort recruiting Traders for gold, staying close for nearly the whole run, with at most %d paid deliveries per Hunter per UTC day; hiring an AI agent costs %s gold.",
-				caravanai.MaxPaidEscortsPerDay, caravanai.GoldText(caravanCfg.HireFeeGold)),
+			Now: fmt.Sprintf("AI traders, hunters and thieves use the three-town highway. Nearby Hunters can escort recruiting Traders for gold, staying close for nearly the whole run, with at most %d paid deliveries per Hunter per UTC day; hiring an AI agent costs %s gold, at most %d at once.",
+				caravanai.MaxPaidEscortsPerDay, caravanai.GoldText(caravanCfg.HireFeeGold), caravanai.MaxHiresPerPlayer),
 			Why: "Populates the trade roads with optional job encounters."},
 		{Flag: progression.EnvMaxLevel, On: levelCap > progression.LevelCap,
 			Native: "The character level cap is 90.",
