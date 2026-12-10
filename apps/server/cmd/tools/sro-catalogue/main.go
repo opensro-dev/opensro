@@ -488,8 +488,19 @@ func run(out, release, textdata string) error {
 	if err != nil {
 		return err
 	}
+	// The tables every unique really rolls (SRO_UNIQUE_MAX_LEVEL_LOOT) and
+	// the accessories its prepass refuses, so the published prepass odds
+	// and unique tables are the GameWorld's own.
+	uniqueLevel, _, err := action.UniqueTableLevelFromEnv()
+	if err != nil {
+		return err
+	}
+	prepassRefuses := func(codename string) bool {
+		ref, ok := itemSource.ItemRefByCodename(codename)
+		return ok && ref != nil && action.UniquePrepassRefuses(ref)
+	}
 	monsters, err := catalogue.BuildMonsters(catalogue.MonsterSource{Template: template, ItemID: dropItemID,
-		Skills: skillData})
+		Skills: skillData, UniqueTableLevel: uniqueLevel, PrepassRefuses: prepassRefuses})
 	if err != nil {
 		return fmt.Errorf("monsters: %w", err)
 	}

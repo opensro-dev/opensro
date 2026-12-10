@@ -8,6 +8,7 @@ pharaoh_test.go - the catalogue models the Pharaoh Tomb gear rate
 package catalogue
 
 import (
+	"reflect"
 	"testing"
 
 	"opensro.online/server/internal/game/world/monster"
@@ -57,8 +58,8 @@ func TestPharaohGearRateScalesTheTombDrops(t *testing.T) {
 			got.Passes, got.GearRate)
 	}
 
-	native := uniqueBonus(ref(8, 1))
-	geared := uniqueBonus(ref(8, 3))
+	native := uniqueBonus(ref(8, 1), MonsterSource{})
+	geared := uniqueBonus(ref(8, 3), MonsterSource{})
 	if native == nil || geared == nil {
 		t.Fatal("a grade-8 tomb monster has no unique bonus")
 	}
@@ -72,14 +73,14 @@ func TestPharaohGearRateScalesTheTombDrops(t *testing.T) {
 	// The runtime reads the grade's low nibble (Instance.Rarity), so a
 	// party nibble on the authored byte changes nothing it rolls; the
 	// published bonus must read the same nibble.
-	if flagged := uniqueBonus(ref(0x18, 3)); flagged == nil || *flagged != *geared {
+	if flagged := uniqueBonus(ref(0x18, 3), MonsterSource{}); flagged == nil || !reflect.DeepEqual(*flagged, *geared) {
 		t.Errorf("party-flagged unique bonus %+v, want the grade-8 bonus %+v (the runtime reads the low nibble)",
 			flagged, geared)
 	}
-	if bonus := uniqueBonus(ref(6, 3)); bonus != nil {
+	if bonus := uniqueBonus(ref(6, 3), MonsterSource{}); bonus != nil {
 		t.Errorf("grade 6 published a unique bonus %+v; it runs no prepass", bonus)
 	}
-	if bonus := uniqueBonus(ref(3, 3)); bonus == nil || bonus.EquipmentMax != uniqueBonus(ref(3, 1)).EquipmentMax {
+	if bonus := uniqueBonus(ref(3, 3), MonsterSource{}); bonus == nil || bonus.EquipmentMax != uniqueBonus(ref(3, 1), MonsterSource{}).EquipmentMax {
 		t.Error("grade 3 equipment counts moved with the rate; it takes grades 6 and 8 only")
 	}
 }

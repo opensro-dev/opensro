@@ -18,6 +18,8 @@ package loot
 import (
 	"fmt"
 	"sort"
+
+	"opensro.online/server/internal/game/enterworld"
 )
 
 /*
@@ -404,4 +406,26 @@ func (acc chanceAccumulator) sorted() []Chance {
 		return out[i].Count < out[j].Count
 	})
 	return out
+}
+
+/*
+================
+EquipmentMagicEntry
+
+The chance EquipmentMagic's entry gate passes for this item: always for a
+sealed item, rand%101 <= 30 over the 15-bit draw otherwise. A special
+equipment pick (a unique's prepass) is discarded when the gate fails, so
+its published odds carry this factor. Zero for an item without loot
+properties, which EquipmentMagic refuses.
+================
+*/
+func EquipmentMagicEntry(code string) float64 {
+	item, exists := properties.Items[code]
+	if !exists {
+		return 0
+	}
+	if enterworld.RaritySealed(int(item.Rarity)) {
+		return 1
+	}
+	return float64(moduloRangeMass(randomRange, magicChanceDenominator, 0, magicChanceThreshold)) / float64(randomRange)
 }
