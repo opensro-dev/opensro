@@ -91,6 +91,15 @@ and refquestrewarditems rows) joined by codename; each choice's refId
 resolves through the itemdata shards (column 1). Additive - format
 version stays 5, as with the seasonal talk merge above.
 
+VERSION 6 addendum (port-only, custom, #6167): the Daily Quest Managers'
+daily quests ship a VALUES-ONLY block - selectionCount 0, no choices -
+with an `honor` field (Activity Honor). Their rows come from the
+server's daily-quest table (apps/server/internal/game/quest/dailyquests/
+daily-quests.json), the file the server and the content importer read
+too; a daily the questdata table does not keep (no client root at build)
+ships nothing. Selection blocks carry no `honor` (absent = 0). Format
+version stays 5.
+
 PINNED COLUMN MISS (the expansion audit, 2026-07-28): questdata.txt
 has NO objective/description column the EXPANSION consumes -
 CIFQuestSlotSub_ExpandDetail's text arrives on the wire (SQuestContents+0x08).
@@ -155,6 +164,20 @@ const sqlRewardsPath = path.join(
 	"quest",
 	"sql-rewards-source.json"
 );
+// The server's daily-quest table (VERSION 6 addendum above).
+const dailyQuestTablePath = path.join(
+	import.meta.dirname,
+	"..",
+	"..",
+	"..",
+	"apps",
+	"server",
+	"internal",
+	"game",
+	"quest",
+	"dailyquests",
+	"daily-quests.json"
+);
 // itemdata columns: column 1 is the RefObjID the pick names, column 2
 // the codename, column 5 the NameStrID (the buildMissionPresentationAsset
 // .mjs shard read; column 4 is the loader-discarded placeholder).
@@ -183,6 +206,38 @@ const CONTENTS_COUNTRY_COLUMN = 2;
 // progress-sentinel clear byte. The shipped table stops at column 12, so
 // every retail row parses 0 (see the VERSION 5 banner note).
 const CONTENTS_PROGRESS_CLEAR_COLUMN = 13;
+
+/*
+================
+dailyRewardBlocks
+
+The daily quests' values-only reward blocks, keyed by quest id, for
+the kept quests (id, codename) a daily row names. A disabled row still
+ships its block: the server decides whether it is offered.
+================
+*/
+export function dailyRewardBlocks( keptQuests, dailyRows ) {
+	const byCodename = new Map( dailyRows.map( ( row ) => [ row.codename, row ] ) );
+	const blocks = {};
+	for ( const kept of keptQuests ) {
+		const row = byCodename.get( kept.codename );
+		if ( !row ) {
+			continue;
+		}
+		blocks[String( kept.id )] = {
+			selectionCount: 0,
+			gold: 0,
+			exp: row.rewards.exp ?? 0,
+			skillPoints: row.rewards.skillPoints ?? 0,
+			skillExp: 0,
+			ap: 0,
+			jobExp: 0,
+			honor: row.rewards.honor ?? 0,
+			choices: []
+		};
+	}
+	return blocks;
+}
 
 /*
 ================
@@ -363,6 +418,8 @@ export function buildQuestDataAsset() {
 				choices
 			};
 		}
+		const dailyRows = JSON.parse( fs.readFileSync( dailyQuestTablePath, "utf8" ) ).quests ?? [];
+		Object.assign( rewards, dailyRewardBlocks( keptQuests, dailyRows ) );
 	}
 
 	// The FULL textquest table (version 2): key column 1, English column 8
