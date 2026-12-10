@@ -78,6 +78,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 	mallGoods, _ := commerce.MallExtraGoodsFromEnv()
 	mallCategoriesOn, _ := commerce.MallCategoriesFromEnv()
 	mallP2WScrollsOff, _ := commerce.MallP2WScrollsOffFromEnv()
+	mallPowerItemsOff, _ := commerce.MallPowerItemsOffFromEnv()
 	alchemyMaxPlusNow := fmt.Sprintf("The native +%d reinforcement ceiling applies.", alchemy.NativeReinforceCeiling)
 	if alchemyMaxPlus > 0 {
 		alchemyMaxPlusNow = fmt.Sprintf("Reinforcement stops at +%d.", alchemyMaxPlus)
@@ -318,6 +319,10 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Native: "The Item Mall sells damage increase and absorption scrolls, resurrection scrolls and the instant return scroll.",
 			Now:    "The Item Mall no longer sells the combat and resurrection scrolls or the armor gender switch tools. Ones a player already owns still work; the EXP boosters and the reverse return and high-speed return scrolls are still sold.",
 			Why:    "Owner decision (2026-11-28): silk must not buy a combat edge. The high-speed return scroll came back (owner, 2026-11-30): a faster trip to town is no combat edge. The gender switch tools left too (owner, 2026-12-06): silk must not replace farming a set."},
+		{Flag: commerce.EnvMallPowerItemsOff, On: mallPowerItemsOff,
+			Native: "The Item Mall sells reinforcement stones, runes, instant potions, Gacha Cards, growth pets, premium and time tickets and EXP boosters for silk.",
+			Now:    "The Item Mall no longer sells them: the stones, runes and instant potions sell for gold at NPC shops, and the cards, pets and tickets come from play. Silk still buys convenience and looks, and items a player already owns keep working.",
+			Why:    "Wave 1 \"Earn, Don't Buy\": power and growth speed are earned in the game, not bought with silk."},
 		{Flag: action.EnvNameChangeScroll, On: action.NameChangeScrollFromEnv(),
 			Native: "A character's name never changes.",
 			Now:    "The Item Mall sells a name-change scroll for 500 silk; the new name applies at the next login, renames cool down for 30 days, and the old name stays reserved for 90 days.",

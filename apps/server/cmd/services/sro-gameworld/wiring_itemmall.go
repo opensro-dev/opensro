@@ -87,6 +87,12 @@ func configureItemMall(items *action.Runtime, textdataDir string, mallAuthority 
 	if err != nil {
 		return err
 	}
+	// SRO_MALL_POWER_ITEMS_OFF (port-only, custom, wave 1): the power and
+	// growth goods leave the mall (commerce/mallpoweritems.go).
+	items.MallPowerItemsOff, err = commerce.MallPowerItemsOffFromEnv()
+	if err != nil {
+		return err
+	}
 	if err := items.ConfigureMall(textdataDir, mallAuthority, mallExtra, mallCategories); err != nil {
 		return fmt.Errorf("mall catalogue: %w", err)
 	}

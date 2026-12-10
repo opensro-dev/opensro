@@ -747,6 +747,9 @@ var Settings = []Setting{
 	// the Item Mall (port-only, not native; "off" is the shipped mall;
 	// commerce/mallp2wscrolls.go). Owned scrolls keep their use.
 	{Env: "SRO_MALL_P2W_SCROLLS_OFF", NomadVar: "mall_p2w_scrolls_off", Default: "off"},
+	// Wave 1 slice 1: the power and growth goods leave the Item Mall; the
+	// wave's settings change turns it on.
+	{Env: "SRO_MALL_POWER_ITEMS_OFF", NomadVar: "mall_power_items_off", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_ALCHEMY_NO_ASSIMILATION", NomadVar: "alchemy_no_assimilation", Default: "on"},
 	// Owner, 2026-10-14: 8 per ambush (was 16), thieves and hunters alike.
 	{Env: "SRO_CARAVAN_BANDIT_CAP", NomadVar: "caravan_bandit_cap", Default: "8"},

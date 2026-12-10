@@ -137,6 +137,7 @@ func (rt *Runtime) ConfigureMall(dir string, authority domain.MallAuthority, ext
 	}
 	rt.withholdUniqueOnlyGoods(catalog)
 	rt.withholdP2WScrolls(catalog)
+	rt.withholdPowerItems(catalog)
 	rt.mallCatalog, rt.mallAuthority = catalog, authority
 	return nil
 }
@@ -203,6 +204,24 @@ func (rt *Runtime) withholdP2WScrolls(catalog *commerce.MallCatalog) {
 	}
 	removed := catalog.WithholdItemsNamed(refs, commerce.P2WScrollItems)
 	log.Infof("mall: %d pay-to-win scroll offer(s) withheld (%s, port-only)", removed, commerce.EnvMallP2WScrollsOff)
+}
+
+/*
+================
+withholdPowerItems
+
+Port-only, custom (wave 1 slice 1): with MallPowerItemsOff the mall
+stops selling every package holding one of the audit's power or growth
+goods (commerce.MallPowerItems). Owned items keep their use.
+================
+*/
+func (rt *Runtime) withholdPowerItems(catalog *commerce.MallCatalog) {
+	refs := rt.deps.ItemReferences()
+	if !rt.MallPowerItemsOff || refs == nil {
+		return
+	}
+	removed := catalog.WithholdItemsNamed(refs, commerce.MallPowerItems)
+	log.Infof("mall: %d power and growth offer(s) withheld (%s, port-only)", removed, commerce.EnvMallPowerItemsOff)
 }
 
 /*
