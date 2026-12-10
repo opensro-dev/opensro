@@ -129,6 +129,20 @@ export const BREAK_NOTICE_CHANNEL = 0x82;
 // feedback, not a broadcast a player opts out of.
 export const RENAME_NOTICE_CHANNEL = 0x83;
 
+// Port-only, not native: the guide notice channel (server
+// wire.GuideNoticeChannel), for the shard's recurring reminders such as
+// the hot route of the hour. Laid out like channel 7, it prints only in
+// the bottom-right message log, light blue like the [Guide] message tips
+// (native type 6, 0x67A600), never in chat or on the banner: a reminder
+// that repeats every hour must not crowd out what players say. It is no
+// server notice channel (isServerNoticeChannel), so chat never sees it;
+// an older client's chat decoder drops the unknown channel.
+export const GUIDE_NOTICE_CHANNEL = 0x84;
+
+// The message log's guide line type (6875F0 timer 2 sends the message
+// tips as type 6 through 67A600, which colours it light blue).
+const GUIDE_MESSAGE_TYPE = 6;
+
 /*
 ================
 isServerNoticeChannel
@@ -286,7 +300,8 @@ export function serverNotification( opcode: number, p: Uint8Array ): SystemNotic
 			text: new TextDecoder( "utf-16le", { fatal: true } ).decode( p.subarray( 16 ) )
 		};
 	}
-	if ( !isServerNoticeChannel( p[0] ) ) return null;
+	const guide = p[0] === GUIDE_NOTICE_CHANNEL;
+	if ( !guide && !isServerNoticeChannel( p[0] ) ) return null;
 	if ( p.length < 3 ) throw Error( "Truncated server notification" );
 	const n = viewOf( p ).getUint16( 1, true );
 	// Port-only: a drop/plus notice may carry its links after the text
@@ -297,6 +312,7 @@ export function serverNotification( opcode: number, p: Uint8Array ): SystemNotic
 		throw Error( "Invalid server notification length" );
 	}
 	const text = new TextDecoder( "utf-16le", { fatal: true } ).decode( p.subarray( 3, 3 + 2 * n ) );
+	if ( guide ) return { key: "", text, value: 0, nativeType: GUIDE_MESSAGE_TYPE };
 	const notice: SystemNotice = { key: "", text, value: 0, bannerOnly: true };
 	if ( p[0] === JOB_KILL_NOTICE_CHANNEL ) return { ...notice, notificationBanner: true, jobKill: true };
 	if ( p[0] === BREAK_NOTICE_CHANNEL ) return { ...notice, notificationBanner: true, itemBreak: true };

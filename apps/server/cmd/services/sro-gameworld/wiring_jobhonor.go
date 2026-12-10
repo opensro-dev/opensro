@@ -121,8 +121,9 @@ hotRouteTick
 
 The hot route's announcement (#3530): the first time the tick sees a
 character in an hour - its login, and again when the hour turns - its
-session gets the hour's route as one server notice (0x3667, the line
-the chat log shows). The scorer multiplies by the same selector
+session gets the hour's route as one guide notice (0x3667 on
+wire.GuideNoticeChannel: the bottom-right message log, beside the
+[Guide] tips, never chat; owner, 2026-12-10). The scorer multiplies by the same selector
 (action.HotRouteNames / hotRouteAt), so the line never promises what
 the scorer does not pay.
 
@@ -156,7 +157,7 @@ func (game *gameplayPlane) hotRouteTick(ticker *simulation.Ticker, nowMs int64) 
 			from, to := action.HotRouteNames(at)
 			line = "Hot route this hour: " + from + " to " + to + " - job honor on this route pays x1.5."
 		}
-		frame := wire.NotificationFrame(line)
+		frame := wire.GuideNotificationFrame(line)
 		ticker.Push.PushToSession(view.SessionID, []simulation.Frame{{Opcode: frame.Opcode, Payload: frame.Payload}})
 	}
 	return nil

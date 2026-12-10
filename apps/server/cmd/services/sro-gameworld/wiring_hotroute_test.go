@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -21,11 +22,18 @@ type hotRouteSessions struct{ views []simulation.SessionView }
 func (s *hotRouteSessions) SnapshotSessions() []simulation.SessionSnapshot { return nil }
 func (s *hotRouteSessions) SnapshotSessionViews() []simulation.SessionView { return s.views }
 
-// hotRoutePushes counts the frames pushed to each session.
-type hotRoutePushes struct{ sent map[string]int }
+// hotRoutePushes counts the frames pushed to each session and keeps
+// the notice channel of each.
+type hotRoutePushes struct {
+	sent     map[string]int
+	channels []byte
+}
 
 func (p *hotRoutePushes) PushToSession(sessionID string, frames []simulation.Frame) {
 	p.sent[sessionID] += len(frames)
+	for _, frame := range frames {
+		p.channels = append(p.channels, frame.Payload[0])
+	}
 }
 func (p *hotRoutePushes) PushToDivision(string, []simulation.Frame, string) {}
 
@@ -62,5 +70,12 @@ func TestHotRouteAnnouncedOncePerCharacterAndHour(t *testing.T) {
 	tick(hour.Add(61 * time.Minute))
 	if pushes.sent["teleport"] != 1 {
 		t.Fatalf("the next hour heard %d notices, want 1", pushes.sent["teleport"])
+	}
+	// The line belongs beside the [Guide] tips, never in chat (owner,
+	// 2026-12-10): every notice rides the guide channel.
+	for _, channel := range pushes.channels {
+		if channel != wire.GuideNoticeChannel {
+			t.Fatalf("a hot route notice rode channel %#x, want the guide channel", channel)
+		}
 	}
 }
