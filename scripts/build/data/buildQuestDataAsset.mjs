@@ -93,7 +93,8 @@ version stays 5, as with the seasonal talk merge above.
 
 VERSION 6 addendum (port-only, custom, #6167): the Daily Quest Managers'
 daily quests ship a VALUES-ONLY block - selectionCount 0, no choices -
-with an `honor` field (Activity Honor). Their rows come from the
+with an `honor` field (Activity Honor), and the row's `gold` and
+`jobExp` when it pays some (the Job War daily). Their rows come from the
 server's daily-quest table (apps/server/internal/game/quest/dailyquests/
 daily-quests.json), the file the server and the content importer read
 too; a daily the questdata table does not keep (no client root at build)
@@ -255,12 +256,12 @@ export function dailyRewardBlocks( keptQuests, dailyRows ) {
 		}
 		blocks[String( kept.id )] = {
 			selectionCount: 0,
-			gold: 0,
+			gold: row.rewards.gold ?? 0,
 			exp: row.rewards.exp ?? 0,
 			skillPoints: row.rewards.skillPoints ?? 0,
 			skillExp: 0,
 			ap: 0,
-			jobExp: 0,
+			jobExp: row.rewards.jobExp ?? 0,
 			honor: row.rewards.honor ?? 0,
 			choices: []
 		};
