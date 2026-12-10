@@ -28,7 +28,7 @@ window admission and the draw-operation loop.
 import type { UiRect } from "@/engine/contracts/ui";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
 import {
-	ACHIEVEMENT_CATEGORY_ALL,
+	ACHIEVEMENT_CATEGORY_FIRST,
 	ACHIEVEMENT_PAGE_CATEGORY,
 	ACHIEVEMENT_PAGE_ROW,
 	ACHIEVEMENT_PAGE_SCROLL
@@ -105,7 +105,7 @@ createTitleWindowHud
 export function createTitleWindowHud() {
 	let page = TITLE_PAGE;
 	const titles: PageList = { selectedId: 0, firstRow: 0, category: TITLE_CATEGORY_ALL };
-	const feats: PageList = { selectedId: 0, firstRow: 0, category: ACHIEVEMENT_CATEGORY_ALL };
+	const feats: PageList = { selectedId: 0, firstRow: 0, category: ACHIEVEMENT_CATEGORY_FIRST };
 	const routes: readonly PageRoutes[] = [
 		{ list: titles, category: TITLE_WINDOW_CATEGORY, row: TITLE_WINDOW_ROW, scroll: TITLE_SCROLL },
 		{ list: feats, category: ACHIEVEMENT_PAGE_CATEGORY, row: ACHIEVEMENT_PAGE_ROW, scroll: ACHIEVEMENT_PAGE_SCROLL }
@@ -337,7 +337,7 @@ world's window starts on the Title page, unpicked at the top.
 		reset() {
 			page = TITLE_PAGE;
 			Object.assign( titles, { selectedId: 0, firstRow: 0, category: TITLE_CATEGORY_ALL } );
-			Object.assign( feats, { selectedId: 0, firstRow: 0, category: ACHIEVEMENT_CATEGORY_ALL } );
+			Object.assign( feats, { selectedId: 0, firstRow: 0, category: ACHIEVEMENT_CATEGORY_FIRST } );
 			drawnList = null;
 			drawnIds = [];
 			thumbTravel = 0;

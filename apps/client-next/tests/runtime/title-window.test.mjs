@@ -188,7 +188,7 @@ function drawTitle( fields ) {
 	return /** @type {any} */ (titleWindowView( {
 		origin: [ 317, 232 ],
 		page: 0,
-		achievement: { feed: null, selectedId: 0, category: 6, firstRow: 0, nowMs: 0 },
+		achievement: { feed: null, selectedId: 0, category: 0, firstRow: 0 },
 		feed: null,
 		selectedId: 0,
 		category: TITLE_CATEGORY_ALL,

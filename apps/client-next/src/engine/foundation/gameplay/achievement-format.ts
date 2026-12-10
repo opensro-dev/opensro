@@ -3,14 +3,14 @@
 
 achievement-format.ts - the Achievement page's text
 
-The later client's achievements (#6176): each condition prints one
-line from the v1.696 client's own strings (textuisystem
-UIIT_STT_ACHIEVE_TYPE_xx, read by its title window at E2EF20), with
-the name the server resolved for it; an achievement's rate is
-"%d %%" (E2A960) and its period "%s - %s" or "Expired". The progress
-count after a condition's line ("(3/20)") is the port's: the
-snapshot carries the count, and the line alone would not say how far
-along a player is.
+The later client's achievements (#6176), as the v1.696 client words
+them. Each condition prints one line from its own strings (textuisystem
+UIIT_STT_ACHIEVE_TYPE_xx), with the name the server resolved for it,
+followed by its mark (v1.696 client 0xe27680): "(progress / required)"
+while an achievement is in progress and the condition counts past one,
+else "(Finished)" or "(Not Finished)", and "(Unavailable)" on an
+achievement that cannot be done. The page's completion bar reads
+"%d %%" (0xe2a960).
 
 Every string goes through the caller's copy lookup by key, with the
 v1.696 English text as the fallback when the table lacks the key.
@@ -20,14 +20,13 @@ v1.696 English text as the fallback when the table lacks the key.
 import {
 	ACHIEVEMENT_COMPLETED,
 	ACHIEVEMENT_IMPOSSIBLE,
+	ACHIEVEMENT_IN_PROGRESS,
 	type AchievementCondition,
 	type AchievementRow
 } from "@/engine/contracts/achievement-window";
+import { groupedNumber } from "@/engine/foundation/ui/guide-content";
 
 const PERCENT = 100;
-const MS_PER_SECOND = 1000;
-// "YYYY-MM-DD" out of an ISO timestamp.
-const DATE_CHARS = 10;
 
 /*
 ================
@@ -83,72 +82,78 @@ export function achievementCopy( copy: ( key: string ) => string, key: string, f
 
 /*
 ================
-groupedNumber
-
-A count with thousands separators ("100,000,000").
-================
-*/
-export function groupedNumber( value: number ): string {
-	return Math.trunc( value ).toString().replace( /\B(?=(\d{3})+(?!\d))/g, "," );
-}
-
-/*
-================
 fillFormat
 
-Fills the native format's %s and %d in order.
+Fills the native format's %s and %d in order, and its %% as one %.
 ================
 */
 function fillFormat( format: string, values: readonly (string | number)[] ): string {
 	let next = 0;
-	return format.replace( /%[sd]/g, () => String( values[next++] ?? "" ) );
+	return format.replace( /%[sd]/g, () => String( values[next++] ?? "" ) ).replace( "%%", "%" );
+}
+
+/*
+================
+conditionText
+
+One condition's own text, as the kind's string words it; a kind the
+table does not name prints nothing.
+================
+*/
+function conditionText( condition: AchievementCondition, copy: ( key: string ) => string ): string {
+	const text: ConditionText | undefined =
+		(CONDITION_TEXTS as Readonly<Record<number, ConditionText>>)[condition.kind];
+	if ( !text ) return "";
+	const format = achievementCopy( copy, text.key, text.fallback );
+	if ( text.fill === "gold" ) return fillFormat( format, [ groupedNumber( condition.required ) ] );
+	if ( text.fill === "label-count" ) return fillFormat( format, [ condition.label, condition.required ] );
+	if ( text.fill === "level" ) return fillFormat( format, [ condition.detail ] );
+	return fillFormat( format, [ condition.required ] );
+}
+
+/*
+================
+conditionMark
+
+The bracket after a condition's text (0xe27680): the achievement's
+own state decides it, except while it is in progress, when a count
+past one reads "(progress / required)" and a single one reads
+finished or not.
+================
+*/
+function conditionMark( row: AchievementRow, condition: AchievementCondition, copy: ( key: string ) => string ) {
+	const finished = achievementCopy( copy, "UIIT_STT_ACHIEVEMENT_COMPLETE", "Finished" );
+	const unfinished = achievementCopy( copy, "UIIT_STT_ACHIEVEMENT_NOTCOMPLETE", "Not Finished" );
+	if ( row.state === ACHIEVEMENT_COMPLETED ) return `(${finished})`;
+	if ( row.state === ACHIEVEMENT_IMPOSSIBLE ) {
+		return `(${achievementCopy( copy, "UIIT_STT_ACHIEVE_UI_COMPLETE_IMPOSSIBLE", "Unavailable" )})`;
+	}
+	if ( row.state !== ACHIEVEMENT_IN_PROGRESS ) return `(${unfinished})`;
+	if ( condition.required > 1 ) return `(${condition.progress} / ${condition.required})`;
+	return `(${condition.progress >= condition.required ? finished : unfinished})`;
 }
 
 /*
 ================
 conditionLine
 
-One condition's line with its progress count; a kind the table does
-not name prints its count alone.
+One condition's line: its text and its mark, joined as the later
+client joins them, with no space between.
 ================
 */
-export function conditionLine( condition: AchievementCondition, copy: ( key: string ) => string ): string {
-	const text: ConditionText | undefined =
-		(CONDITION_TEXTS as Readonly<Record<number, ConditionText>>)[condition.kind];
-	const progress = `(${groupedNumber( condition.progress )}/${groupedNumber( condition.required )})`;
-	if ( !text ) return progress;
-	const format = achievementCopy( copy, text.key, text.fallback );
-	if ( text.fill === "gold" ) return `${fillFormat( format, [ groupedNumber( condition.required ) ] )} ${progress}`;
-	if ( text.fill === "label-count" ) {
-		return `${fillFormat( format, [ condition.label, condition.required ] )} ${progress}`;
-	}
-	if ( text.fill === "level" ) return fillFormat( format, [ condition.detail ] );
-	return `${fillFormat( format, [ condition.required ] )} ${progress}`;
-}
-
-/*
-================
-achievementRate
-
-How far along the achievement is, 0-100: a completed one is 100,
-else the mean of its conditions' shares, each held at whole.
-================
-*/
-export function achievementRate( row: AchievementRow ): number {
-	if ( row.state === ACHIEVEMENT_COMPLETED ) return PERCENT;
-	if ( row.conditions.length === 0 ) return 0;
-	let sum = 0;
-	for ( const condition of row.conditions ) {
-		sum += Math.min( 1, condition.required ? condition.progress / condition.required : 0 );
-	}
-	return Math.floor( sum / row.conditions.length * PERCENT );
+export function conditionLine(
+	row: AchievementRow,
+	condition: AchievementCondition,
+	copy: ( key: string ) => string
+): string {
+	return conditionText( condition, copy ) + conditionMark( row, condition, copy );
 }
 
 /*
 ================
 completionRate
 
-The share of the listed achievements completed, 0-100 (the page's
+The share of the achievements completed, 0-100 (the page's
 Achievement Complete bar). The later client counts every row of the
 category, completed over all (v1.696 client 0xe2a960). Port-only: an
 unavailable one is left out, since no player here can complete it and
@@ -164,18 +169,11 @@ export function completionRate( rows: readonly AchievementRow[] ): number {
 
 /*
 ================
-periodText
+rateText
 
-"%s - %s" over the window's UTC dates, or "Expired" once it ended.
+The bar's caption: the later client's "%d %%".
 ================
 */
-export function periodText( row: AchievementRow, nowMs: number, copy: ( key: string ) => string ): string {
-	if ( nowMs > row.endUnix * MS_PER_SECOND ) {
-		return achievementCopy( copy, "UIIT_STT_ACHIEVE_UI_PERIOD_OVER", "Expired" );
-	}
-	const day = ( unix: number ) => new Date( unix * MS_PER_SECOND ).toISOString().slice( 0, DATE_CHARS );
-	return fillFormat( achievementCopy( copy, "UIIT_STT_ACHIEVE_UI_PERIOD_SET", "%s - %s" ), [
-		day( row.startUnix ),
-		day( row.endUnix )
-	] );
+export function rateText( rate: number, copy: ( key: string ) => string ): string {
+	return fillFormat( achievementCopy( copy, "UIIT_STT_ACHIEVE_UI_COMPLETE_RATE", "%d %%" ), [ rate ] );
 }
