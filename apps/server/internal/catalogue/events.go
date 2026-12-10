@@ -42,9 +42,9 @@ type EventDrop struct {
 	// LevelGap says the drop passes the level-gap admission like any
 	// ordinary drop (a hunter far above the monster loots nothing).
 	LevelGap bool `json:"levelGap,omitempty" doc:"The drop passes the native level-gap admission like an ordinary drop, so a hunter far above the monster loots nothing. Absent: every eligible kill rolls it."`
-	// DailyCap is how many of the item one character may mint per day
+	// DailyCap is how many of the item one account may mint per day
 	// (0: no cap). The day resets at 04:00 UTC.
-	DailyCap int `json:"dailyCap,omitempty"`
+	DailyCap int `json:"dailyCap,omitempty" doc:"How many of the item one account may get per day from these kills; the day resets at 04:00 UTC. Absent: no cap."`
 }
 
 /*
@@ -117,7 +117,7 @@ compares the published window with its own clock.
 */
 func BuildEvents(header Header, itemID func(string) uint32) EventsFile {
 	file := EventsFile{Header: header, Events: []EventRow{}}
-	for _, event := range []*EventRow{christmasEventRow(itemID), halloweenEventRow(itemID)} {
+	for _, event := range []*EventRow{christmasEventRow(itemID), halloweenEventRow(itemID), winterEventRow()} {
 		if event != nil {
 			file.Events = append(file.Events, *event)
 		}
@@ -145,7 +145,7 @@ func halloweenEventRow(itemID func(string) uint32) *EventRow {
 	if !valid {
 		return nil
 	}
-	row := EventRow{ID: "halloween", Name: "Halloween Day",
+	row := EventRow{ID: eventHalloween, Name: "Halloween Day",
 		StartsAt: startsAt.Format(time.RFC3339), EndsAt: endsAt.Format(time.RFC3339)}
 	if boxID := itemID(progression.HalloweenBoxCodename); boxID != 0 {
 		row.Drops = []EventDrop{{ItemID: boxID, Codename: progression.HalloweenBoxCodename,
@@ -191,7 +191,7 @@ func christmasEventRow(itemID func(string) uint32) *EventRow {
 	if !valid {
 		return nil
 	}
-	row := EventRow{ID: "christmas", Name: "So-Ok's Christmas Gift",
+	row := EventRow{ID: eventSoOkChristmas, Name: "So-Ok's Christmas Gift",
 		StartsAt: startsAt.Format(time.RFC3339), EndsAt: endsAt.Format(time.RFC3339)}
 	if boxID := itemID(progression.SoOkChristmasBoxCodename); boxID != 0 {
 		row.Drops = []EventDrop{{ItemID: boxID, Codename: progression.SoOkChristmasBoxCodename,
@@ -205,4 +205,26 @@ func christmasEventRow(itemID func(string) uint32) *EventRow {
 		row.Gifts = append(row.Gifts, EventGift{ItemID: id, Codename: gift.Codename, Count: gift.Count, Weight: gift.Weight})
 	}
 	return &row
+}
+
+/*
+================
+winterEventRow
+
+The winter event's row (the winter and full modes), or nil while the
+shard does not run it: its monsters (eventmonsters.go) name it, so a
+page can say when the Snow Slaves, White Knights and Princesses stand.
+Its drops are those monsters' own (monsters.json extras).
+================
+*/
+func winterEventRow() *EventRow {
+	event := progression.ChristmasEventFromEnv()
+	if !event.Enabled() || !event.WindowValid() {
+		return nil
+	}
+	startsAt, endsAt, valid := event.Window()
+	if !valid {
+		return nil
+	}
+	return &EventRow{ID: eventWinter, Name: "Winter event", StartsAt: startsAt.Format(time.RFC3339), EndsAt: endsAt.Format(time.RFC3339)}
 }

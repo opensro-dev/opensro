@@ -27,6 +27,8 @@ var schemaEnums = map[string][]string{
 	"searchKind":      searchKindEnum,
 	"noteArea":        noteAreaEnum,
 	"killExtraSource": killExtraSourceEnum,
+	"sealPityMode":    sealPityModeEnum,
+	"sealTier":        sealTierNames[:],
 }
 
 /*

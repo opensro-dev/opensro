@@ -176,8 +176,8 @@ func TestEventsPublishSoOksJewelBox(t *testing.T) {
 	t.Setenv(progression.EnvChristmasEventWindow, "2026-11-27T00:00:00Z/2027-01-07T00:00:00Z")
 	t.Setenv("SRO_GACHA_EARN_SOURCES", "on")
 	file := BuildEvents(Header{}, extraItemID)
-	if len(file.Events) == 0 || file.Events[0].ID != "christmas" {
-		t.Fatalf("events = %+v, want the christmas row first", file.Events)
+	if len(file.Events) == 0 || file.Events[0].ID != eventSoOkChristmas {
+		t.Fatalf("events = %+v, want So-Ok's row first", file.Events)
 	}
 	event := file.Events[0]
 	if len(event.Drops) != 1 || event.Drops[0].ChancePercent != 1.5 || !event.Drops[0].LevelGap {
@@ -192,7 +192,7 @@ func TestEventsPublishSoOksJewelBox(t *testing.T) {
 		t.Fatalf("gifts end with %s at %v, want the card at weight 10", names[last.ItemID], last.Weight)
 	}
 	t.Setenv(progression.EnvChristmasEventMode, "winter")
-	if got := BuildEvents(Header{}, extraItemID).Events; len(got) != 0 && got[0].ID == "christmas" {
+	if got := BuildEvents(Header{}, extraItemID).Events; len(got) != 0 && got[0].ID == eventSoOkChristmas {
 		t.Fatalf("the winter mode published So-Ok's row: %+v", got)
 	}
 }

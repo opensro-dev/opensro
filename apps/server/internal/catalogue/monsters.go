@@ -80,7 +80,12 @@ type MonsterVariant struct {
 	GoldMax uint64 `json:"goldMax"`
 	// Extras are the drops this form's kill adds outside its loot tables
 	// (killextras.go).
-	Extras []KillExtra `json:"extras,omitempty" doc:"Port-only drops this form's kill adds outside its loot tables, the level gap and the drop cap: the wave 1 drop rows, a unique's lucky drops and the Ch'in Tomb keys. Absent while none runs for it."`
+	Extras []KillExtra `json:"extras,omitempty" doc:"Port-only drops this form's kill adds outside its loot tables, the level gap and the drop cap: the wave 1 drop rows, a unique's lucky drops, the Ch'in Tomb keys and an event monster's own drop. Absent while none runs for it."`
+	// ExtrasOnly says the kill leaves its extras and nothing else.
+	ExtrasOnly bool `json:"extrasOnly,omitempty" doc:"The kill leaves its extras and nothing else: no item rolls, no gold, no assigned rows, no event box (the Snow Slave's flake)."`
+	// LootGrade is the grade the kill's budget and gold read when it is
+	// not the form's own (a balanced White Knight loots as a champion).
+	LootGrade string `json:"lootGrade,omitempty" enum:"grade" doc:"The grade this form's loot budget, gold and own-row rounds read, when not its own: a White Knight under SRO_WINTER_SUMMON_BALANCE loots as a champion, so none of its rounds stands outside the drop cap."`
 }
 
 /*
@@ -124,7 +129,10 @@ type UniqueBonus struct {
 	ScrollsMax   int    `json:"scrollsMax"`
 	// Prepass is each equipment piece's chance per kill through the
 	// prepass (action.UniquePrepassChances).
-	Prepass []DropChance `json:"prepass,omitempty" doc:"Port-published odds: each equipment piece's chance to leave one kill through the prepass picks (both batches, outside the beta drop cap), highest first."`
+	// PrepassShare is the share of kills that run the prepass (a winter
+	// summon's), absent at every kill.
+	PrepassShare float64      `json:"prepassShare,omitempty" doc:"The share of kills that run the prepass at all (a winter summon under SRO_WINTER_SUMMON_BALANCE: a White Knight 0.1, a Princess 0.5); prepass already carries it. Absent: every kill."`
+	Prepass      []DropChance `json:"prepass,omitempty" doc:"Port-published odds: each equipment piece's chance to leave one kill through the prepass picks (both batches, outside the beta drop cap), highest first."`
 }
 
 /*
@@ -148,6 +156,8 @@ type Monster struct {
 	// FormerIDs is filled by the Node stage from the published-id pin
 	// (scripts/build/catalogue/formerIds.mjs, #3994).
 	FormerIDs []uint32 `json:"formerIds,omitempty" doc:"The ids this monster had in earlier releases, ascending. A monster moves only off a released id a player-held item also shipped on (#3994); a link to an old id names this monster. Absent when it never moved."`
+	// Event is the events.json event whose run spawns the monster.
+	Event string `json:"event,omitempty" doc:"The events.json id of the event that spawns this monster: it stands in the world only while that event runs. Absent: the world spawns it always."`
 	// Regions are the world regions with a nest of this monster.
 	Regions  []uint16         `json:"regions"`
 	Variants []MonsterVariant `json:"variants"`
@@ -190,6 +200,9 @@ type MonsterSource struct {
 	// KillExtras are the switches of the drops a kill adds outside its
 	// loot tables (KillExtraRulesFromEnv); the zero value publishes none.
 	KillExtras KillExtraRules
+	// Events are the switches of the events that spawn monsters
+	// (EventMonsterRulesFromEnv); the zero value lists none.
+	Events EventMonsterRules
 }
 
 /*
@@ -224,6 +237,7 @@ func BuildMonsters(source MonsterSource) ([]Monster, error) {
 			promotes[nest.RefObjID] = true
 		}
 	}
+	events := admitEventMonsters(source, produced)
 	var monsters []Monster
 	for id, ref := range source.Template.Refs {
 		if ref.Structure || produced[id] == "" {
@@ -241,6 +255,11 @@ func BuildMonsters(source MonsterSource) ([]Monster, error) {
 		}
 		m.Drops = drops
 		m.Unique = uniqueBonus(ref, source)
+		if event, ok := events[id]; ok {
+			m.Event = event.event
+			m.Regions = append(m.Regions, event.regions...)
+			shapeEventLoot(&m, ref, source.Events, source.ItemID)
+		}
 		m.Standing = applyGaps("monster", id, Standing{Status: StatusImplemented})
 		monsters = append(monsters, m)
 	}
@@ -319,6 +338,7 @@ func producibleMonsters(source MonsterSource) (map[uint32]string, error) {
 
 // The spawn sources producibleMonsters reads, as its result names them.
 const (
+	SourceEvent  = "event"
 	SourceNest   = "nest"
 	SourceChain  = "chain"
 	SourceQuest  = "quest"
@@ -493,4 +513,29 @@ func MonsterStandings(monsters []Monster) []Standing {
 		out[i] = m.Standing
 	}
 	return out
+}
+
+/*
+================
+admitEventMonsters
+
+The event monsters (eventmonsters.go) no other source already produces,
+admitted as SourceEvent: a monster a nest also places stands in the world
+whatever the event does, so it is listed as any other.
+================
+*/
+func admitEventMonsters(source MonsterSource, produced map[uint32]string) map[uint32]eventMonster {
+	byCodename := map[string]uint32{}
+	for id, ref := range source.Template.Refs {
+		byCodename[ref.Codename] = id
+	}
+	events := eventMonsters(source.Events, byCodename)
+	for id := range events {
+		if produced[id] != "" {
+			delete(events, id)
+			continue
+		}
+		produced[id] = SourceEvent
+	}
+	return events
 }

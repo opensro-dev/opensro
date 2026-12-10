@@ -207,6 +207,71 @@ type DropTablesFile struct {
 	// EarnRows are the wave 1 drop rows (action.EarnDropRows), present
 	// only while SRO_EARN_DROP_ROWS runs.
 	EarnRows []EarnDropRow `json:"earnRows,omitempty" doc:"Port-only, custom (wave 1): stones and sealed runes that drop, tradable, from champions, giants, uniques and bosses, after admission and the drop cap; degree 9 drops here despite shopOnlyDegree9. While present, a unique kill leaves no Gacha Card on the ground (popTicket is withdrawn): its card is a bound 5% lucky drop."`
+	// SealPity is the seal pity rule (sealpity.go), in every mode.
+	SealPity *SealPityRule `json:"sealPity,omitempty" doc:"Port-only: the seal pity rule (SRO_SEAL_PITY) as the shard runs it, off included. Absent only from an export that predates it."`
+}
+
+/*
+================
+SealPityRule
+
+The seal pity rule as published: its mode, and while it forces drops
+the tiers it tracks and the daily bound on forced drops.
+================
+*/
+type SealPityRule struct {
+	Mode       string              `json:"mode" enum:"sealPityMode" doc:"off: no counters (native). shadow: the counters run but force nothing, so players see no difference. on: a counter that reaches its threshold forces the tier's drop on the next eligible kill."`
+	Thresholds []SealPityThreshold `json:"thresholds,omitempty" doc:"The tracked tiers while the mode is on."`
+	DailyCap   int                 `json:"dailyCap,omitempty" doc:"Forced drops per character per tier per UTC day, while the mode is on."`
+}
+
+/*
+================
+SealPityThreshold
+
+One tracked tier: the debt in expected drops that forces its next drop.
+================
+*/
+type SealPityThreshold struct {
+	Degree   int     `json:"degree"`
+	Tier     string  `json:"tier" enum:"sealTier"`
+	Expected float64 `json:"expected" doc:"The luck debt, in expected drops of the tier, at which the next eligible kill forces one: every kill adds its exact chance of the tier, and a drop of the tier resets it."`
+}
+
+var sealPityModeEnum = []string{"off", "shadow", "on"}
+
+// sealTierNames are the pity tiers' names, in progression's tier order.
+var sealTierNames = [...]string{progression.SealStar: "star", progression.SealMoon: "moon", progression.SealSun: "sun"}
+
+// maxPityDegree is the last degree a threshold can name.
+const maxPityDegree = 9
+
+/*
+================
+sealPityRule
+
+The shard's rule, or nil when its settings do not parse (the GameWorld
+refuses to boot on them, so no rule runs).
+================
+*/
+func sealPityRule() *SealPityRule {
+	pity, err := progression.SealPityFromEnv()
+	if err != nil {
+		return nil
+	}
+	rule := &SealPityRule{Mode: pity.Mode().Name()}
+	if !pity.ForcesDrops() {
+		return rule
+	}
+	rule.DailyCap = pity.DailyCap()
+	for degree := 1; degree <= maxPityDegree; degree++ {
+		for tier, name := range sealTierNames {
+			if expected := pity.Threshold(degree, tier); expected > 0 {
+				rule.Thresholds = append(rule.Thresholds, SealPityThreshold{Degree: degree, Tier: name, Expected: expected})
+			}
+		}
+	}
+	return rule
 }
 
 /*
@@ -275,6 +340,7 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 	// The unique rules are not a beta rule: the GameWorld wires them
 	// (UniqueRulesFromEnv) whether or not beta growth runs, so they are
 	// published here, outside the beta gate, while any of them runs.
+	file.SealPity = sealPityRule()
 	earnRows := action.EarnDropRowsFromEnv()
 	if earnRows {
 		file.EarnRows = earnDropRows(itemID)
