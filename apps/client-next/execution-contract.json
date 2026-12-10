@@ -2803,6 +2803,14 @@
 			"reason": "The stage animation duration callback moves intact to the auxiliary presentation owner."
 		},
 		{
+			"consumer": "src/engine/foundation/animation/animation-dispatch.ts",
+			"provider": "src/engine/runtime/characters/presentation-stages.ts",
+			"functions": [
+				"callback:step:2"
+			],
+			"reason": "The stage animation duration callback moves intact to the auxiliary presentation owner."
+		},
+		{
 			"consumer": "src/engine/runtime/characters/footprints.ts",
 			"provider": "src/engine/runtime/characters/characters.ts",
 			"functions": [
@@ -2927,7 +2935,7 @@
 		},
 		{
 			"consumer": "src/engine/foundation/animation/character-selection.ts",
-			"provider": "src/engine/runtime/characters/presentation-auxiliary.ts",
+			"provider": "src/engine/runtime/characters/presentation-stages.ts",
 			"functions": [
 				"effectDistances"
 			],
@@ -5747,9 +5755,9 @@
 			"reason": "Fortress banners use the parent renderer's model assembly path; a crest part skins the cloth."
 		},
 		{
-			"file": "src/engine/runtime/characters/presentation-auxiliary.ts",
+			"file": "src/engine/runtime/characters/presentation-stages.ts",
 			"expression": "renderer.setCharacterAssembly",
-			"function": "presentStages",
+			"function": "present",
 			"kind": "callback",
 			"reason": "Stage actor assemblies are published through the parent renderer."
 		},
@@ -5775,35 +5783,42 @@
 			"reason": "Booth model and particle dependencies are requested before their animation clock starts."
 		},
 		{
-			"file": "src/engine/runtime/characters/presentation-auxiliary.ts",
+			"file": "src/engine/runtime/characters/presentation-stages.ts",
 			"expression": "effects.animationModel",
-			"function": "presentStages",
+			"function": "present",
 			"kind": "callback",
 			"reason": "The parent effect owner supplies admitted stage animation metadata."
 		},
 		{
-			"file": "src/engine/runtime/characters/presentation-auxiliary.ts",
+			"file": "src/engine/runtime/characters/presentation-stages.ts",
 			"expression": "effects.takeBudget",
-			"function": "presentStages",
+			"function": "present",
 			"kind": "callback",
 			"reason": "The parent effect owner reports the actors it drew and the effects its budget turned away, for the frame probe; it changes nothing."
 		},
 		{
-			"file": "src/engine/runtime/characters/presentation-auxiliary.ts",
+			"file": "src/engine/runtime/characters/presentation-stages.ts",
 			"expression": "probe?.characterCount",
-			"function": "presentStages",
+			"function": "present",
 			"kind": "callback",
 			"reason": "Optional runtime-owned frame observer, passed with the frame; counts effects that gave way to either bound. Production supplies none."
 		},
 		{
-			"file": "src/engine/runtime/characters/presentation-auxiliary.ts",
+			"file": "src/engine/runtime/characters/presentation-stages.ts",
 			"expression": "renderer.sharedActorRoom",
-			"function": "presentStages",
+			"function": "present",
 			"kind": "callback",
 			"reason": "The parent renderer reports whether the Experimental shared actor room is on; it changes nothing."
 		},
 		{
 			"file": "src/engine/runtime/characters/presentation-auxiliary.ts",
+			"expression": "resources.duration",
+			"function": "callback:step:2",
+			"kind": "callback",
+			"reason": "Stage dispatch synchronously borrows resident clip duration."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-stages.ts",
 			"expression": "resources.duration",
 			"function": "callback:step:2",
 			"kind": "callback",

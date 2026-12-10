@@ -19,6 +19,10 @@ import type { DeathModel, ItemPresentation, Resource } from "./internal/catalogu
 import { isEffectProgramModel } from "@/engine/foundation/assets/effect-programs";
 import { modelAmbientParticles } from "@/engine/foundation/animation/model-emission";
 
+// Only a monster links a characterInfo ride (presentation-auxiliary.ts
+// LINKED_RIDE_KIND, 861B00); a pet's ride row is its saddle model.
+const LINKED_RIDE_KIND = "monster";
+
 /*
 ================
 ViewerQuerySources
@@ -193,13 +197,16 @@ export function createViewerQueries(
 		linkedRide
 
 		The drawn actor of the entity's linked ride (the four riding uniques,
-		presentation-auxiliary.ts): undefined when it has none, null while its
-		ride is not drawn yet. The ride is the actor that picks as its rider.
+		presentation-auxiliary.ts): undefined when it has none (every kind but
+		a monster), null while its ride is not drawn yet. The ride is the
+		actor that picks as its rider.
 		================
 		*/
 		linkedRide( entity: EntityState ): number | null | undefined {
 			const resource = resourceFor( entity );
-			if ( !resource || !published.ridesByRider.has( resource.codename ) ) return undefined;
+			if ( entity.kind !== LINKED_RIDE_KIND || !resource || !published.ridesByRider.has( resource.codename ) ) {
+				return undefined;
+			}
 			for ( const actor of output.displayed.values() ) {
 				if ( actor.pickOwner === entity.gid && actor.gid !== entity.gid ) return actor.gid;
 			}
