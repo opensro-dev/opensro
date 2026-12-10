@@ -14,7 +14,8 @@ A new check-in also earns its Activity Honor (EarnAttendanceHonor; the
 wave 1 rework, port-only, custom: priced by SRO_ACTIVITY_HONOR_REWARDS'
 attendance key, nothing when unpriced or with Activity Honor off).
 A client that predates 0x7FD2 never sends it, so no release-protocol
-bump carries it.
+bump carries it. SRO_ATTENDANCE_AUTO (wave 1 slice 9, port-only,
+custom) checks the account in at world entry as well (wiring_attendance.go).
 
 ===========================================================================
 */
@@ -40,6 +41,11 @@ import (
 // "true"). Off, the native default, opens no ledger and sends nothing.
 const EnvAttendance = "SRO_ATTENDANCE"
 
+// EnvAttendanceAuto checks an account in at its first world entry of
+// the attendance day ("on", "1", "true"); off, the default, leaves the
+// window's Check Attendance button the only way. It needs EnvAttendance.
+const EnvAttendanceAuto = "SRO_ATTENDANCE_AUTO"
+
 // attendanceHonorRef names one check-in's honor reward: the account's
 // calendar day, so a second character of the account, or a repeated
 // request, earns nothing twice.
@@ -51,7 +57,27 @@ AttendanceFromEnv
 ================
 */
 func AttendanceFromEnv() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvAttendance))) {
+	return attendanceSwitchOn(EnvAttendance)
+}
+
+/*
+================
+AttendanceAutoFromEnv
+================
+*/
+func AttendanceAutoFromEnv() bool {
+	return attendanceSwitchOn(EnvAttendanceAuto)
+}
+
+/*
+================
+attendanceSwitchOn
+
+"on", "1" or "true"; anything else is off.
+================
+*/
+func attendanceSwitchOn(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
 	case "on", "1", "true":
 		return true
 	}
