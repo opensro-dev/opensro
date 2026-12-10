@@ -328,10 +328,10 @@ func TestJobWarPendingPaidOnceToEarner(t *testing.T) {
 	for range 2 {
 		rt.EntryEventFrames(testDivision, c)
 	}
-	if goldOf(c) != 6000 || c.Job.Exp != 50 || len(c.PaidJobWarKeys()) != 1 || !jobWarPaidHolds(c.PaidJobWarKeys(), jobWarPayoutKey(own)) {
+	if goldOf(c) != 6000 || c.Job.Exp != 50 || len(c.PaidJobWarKeys()) != 1 || !jobWarPaidHolds(c.PaidJobWarKeys(), jobwar.PayoutKey(own)) {
 		t.Fatalf("gold %d exp %d keys %q, want one payment", goldOf(c), c.Job.Exp, c.PaidJobWarKeys())
 	}
-	if want := []fakeJobWarPaid{{key: jobWarPayoutKey(own), gold: 1000}}; !reflect.DeepEqual(hooks.paid, want) {
+	if want := []fakeJobWarPaid{{key: jobwar.PayoutKey(own), gold: 1000}}; !reflect.DeepEqual(hooks.paid, want) {
 		t.Fatalf("paid rows %+v, want %+v", hooks.paid, want)
 	}
 }
@@ -362,7 +362,7 @@ func TestJobWarPayIdempotentAfterCrash(t *testing.T) {
 	if goldOf(c) != 6000 || c.Job.Exp != 50 || len(c.PaidJobWarKeys()) != 1 {
 		t.Fatalf("the retry paid again: gold %d exp %d keys %q", goldOf(c), c.Job.Exp, c.PaidJobWarKeys())
 	}
-	if want := []fakeJobWarPaid{{key: jobWarPayoutKey(p), gold: 0}}; !reflect.DeepEqual(hooks.paid, want) {
+	if want := []fakeJobWarPaid{{key: jobwar.PayoutKey(p), gold: 0}}; !reflect.DeepEqual(hooks.paid, want) {
 		t.Fatalf("paid rows %+v, want only the mark", hooks.paid)
 	}
 	zero := jobWarPayout(c, jobwar.PayoutHunterBonus, 1, jobwar.Reward{})
@@ -389,7 +389,7 @@ func TestJobWarPaidKeysBounded(t *testing.T) {
 	c.SetPaidJobWarKeys([]string{stale, oldRunRecent, odd})
 	p := jobWarPayout(c, jobwar.PayoutHunterKill, 1, jobwar.Reward{Gold: 10})
 	rt.PayJobWar(testDivision, c, p)
-	if want := []string{oldRunRecent, odd, jobWarPayoutKey(p) + "@20261125"}; !slices.Equal(c.PaidJobWarKeys(), want) {
+	if want := []string{oldRunRecent, odd, jobwar.PayoutKey(p) + "@20261125"}; !slices.Equal(c.PaidJobWarKeys(), want) {
 		t.Fatalf("entries %q, want %q", c.PaidJobWarKeys(), want)
 	}
 }
@@ -415,8 +415,8 @@ func TestJobWarPaidKeyPrunedByCreditDate(t *testing.T) {
 	if frames := rt.PayJobWar(testDivision, c, old); frames != nil || goldOf(c) != 6010 {
 		t.Fatalf("the old run's row paid twice: gold %d, frames %+v", goldOf(c), frames)
 	}
-	if want := []fakeJobWarPaid{{key: jobWarPayoutKey(jobWarPayout(c, jobwar.PayoutHunterKill, 1, jobwar.Reward{})), gold: 10},
-		{key: jobWarPayoutKey(old), gold: 0}}; !reflect.DeepEqual(hooks.paid, want) {
+	if want := []fakeJobWarPaid{{key: jobwar.PayoutKey(jobWarPayout(c, jobwar.PayoutHunterKill, 1, jobwar.Reward{})), gold: 10},
+		{key: jobwar.PayoutKey(old), gold: 0}}; !reflect.DeepEqual(hooks.paid, want) {
 		t.Fatalf("paid rows %+v, want %+v", hooks.paid, want)
 	}
 }
@@ -591,7 +591,7 @@ func TestJobWarPayHonorThroughActivityHonor(t *testing.T) {
 		t.Fatalf("honor on: notice %q, want %q", on, want)
 	}
 	rt.PayJobWar(testDivision, c, p)
-	want := []honor.Award{{CharacterID: c.ID, Source: jobWarHonorSource, Ref: jobWarPayoutKey(p), Points: 7}}
+	want := []honor.Award{{CharacterID: c.ID, Source: jobWarHonorSource, Ref: jobwar.PayoutKey(p), Points: 7}}
 	if !reflect.DeepEqual(awards.awards, want) {
 		t.Fatalf("honor awards %+v, want %+v", awards.awards, want)
 	}
