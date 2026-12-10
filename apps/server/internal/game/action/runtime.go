@@ -952,7 +952,7 @@ type Runtime struct {
 	UniqueCapDropLevel func(levelCap uint8) uint8
 
 	// PetExpPace is the closed-beta growth multiplier for an attack pet's
-	// EXP gain, read at the owner's level (progression GrowthRates.ExpPace,
+	// EXP gain, read at min(owner, pet) level (progression GrowthRates.ExpPace,
 	// petgrowth.go). Nil is native; the growth switch sets it (port-only).
 	PetExpPace func(ownerLevel int64) float64
 	// Port-only Hunter wolf pilot; off preserves native companion behavior.

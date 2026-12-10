@@ -232,8 +232,8 @@ func levelPace(levels enterworld.LevelDataSource, level int64) float64 {
 ExpPace
 
 The multiplier a positive EXP gain at this level gets: the level band's
-(growthbands.go) with the beta on, 1 (native) with it off. The attack pets' beta EXP reads it at the
-owner's level (action.Runtime.PetExpPace).
+(growthbands.go) with the beta on, 1 (native) with it off. Attack pets read it
+at min(owner, pet) level (action.Runtime.PetExpPace, petgrowth.go).
 ================
 */
 func (g GrowthRates) ExpPace(levels enterworld.LevelDataSource, level int64) float64 {
