@@ -138,6 +138,7 @@ func (rt *Runtime) ConfigureMall(dir string, authority domain.MallAuthority, ext
 	rt.withholdUniqueOnlyGoods(catalog)
 	rt.withholdP2WScrolls(catalog)
 	rt.withholdPowerItems(catalog)
+	rt.withholdHonorUtility(catalog)
 	rt.mallCatalog, rt.mallAuthority = catalog, authority
 	return nil
 }
@@ -222,6 +223,25 @@ func (rt *Runtime) withholdPowerItems(catalog *commerce.MallCatalog) {
 	}
 	removed := catalog.WithholdItemsNamed(refs, commerce.MallPowerItems)
 	log.Infof("mall: %d power and growth offer(s) withheld (%s, port-only)", removed, commerce.EnvMallPowerItemsOff)
+}
+
+/*
+================
+withholdHonorUtility
+
+Port-only, custom (wave 1, owner 2026-12-11): with HonorUtilityOffMall
+the mall stops selling every package holding an ability pet, ride or
+transport the Honor Shop lists (commerce.HonorUtilityItems). Owned ones
+keep their use.
+================
+*/
+func (rt *Runtime) withholdHonorUtility(catalog *commerce.MallCatalog) {
+	refs := rt.deps.ItemReferences()
+	if !rt.HonorUtilityOffMall || refs == nil {
+		return
+	}
+	removed := catalog.WithholdItemsNamed(refs, commerce.HonorUtilityItems())
+	log.Infof("mall: %d pet and vehicle offer(s) withheld for the Honor Shop (%s, port-only)", removed, commerce.EnvHonorEarnGoods)
 }
 
 /*

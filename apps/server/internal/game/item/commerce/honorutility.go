@@ -9,8 +9,10 @@ spec kept the ability (grab) pets, the rides and the transports in the
 Item Mall: they save time and do not fight. The owner wants play to earn
 them too, so the Honor Shop lists every one the mall sells, at half an
 attack pet's price: 15 honor plus two hours of median level 80-90 gold.
-The mall keeps selling them for silk. Each is bound to its buyer, like
-every earned good.
+Each is bound to its buyer, like every earned good. While the Honor Shop
+lists them the mall stops selling them for silk (owner 2026-12-11: "remove
+them from the Silk Mall, but all of them should be available in the honor
+shop"), so one good never sits on two shelves at two prices.
 
 The lists are the v1.150 mall's own listings (refshopgoods MALL_PET_*):
 one scroll per ability pet (the mall's own listing, a _SILK one where
@@ -117,4 +119,28 @@ Every ability pet, ride and transport, in that order on the shelf.
 func honorUtilityGoods() []string {
 	goods := append(append([]string{}, honorAbilityPets...), honorRides...)
 	return append(goods, honorTransports...)
+}
+
+/*
+================
+HonorUtilityItems
+
+The utility shelf's goods, for the mall to withhold while the Honor
+Shop lists them.
+================
+*/
+func HonorUtilityItems() []string {
+	return honorUtilityGoods()
+}
+
+/*
+================
+HonorUtilityOffMallFromEnv
+
+Whether the mall withholds the utility goods: the earned goods' own
+switch, since the Honor Shop lists them exactly when it is on.
+================
+*/
+func HonorUtilityOffMallFromEnv() (bool, error) {
+	return switchFromEnv(EnvHonorEarnGoods, false)
 }
