@@ -8,6 +8,7 @@
 		"arena-chest-ui.test.mjs",
 		"arena-correction.test.mjs",
 		"arrow-trail.test.mjs",
+		"attendance-notice.test.mjs",
 		"authored-animation-bindings.test.mjs",
 		"avatar-visual-overrides.test.mjs",
 		"bear-roar.test.mjs",
