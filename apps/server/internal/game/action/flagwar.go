@@ -21,7 +21,9 @@ success/cancel text from its own row state), [0xFF, 0x05] below level
 The schedule is one match a day at a fixed UTC time (owner,
 2026-10-24): sign-up opens ten minutes before the start and the
 standby notices fire at -10/-5/-1 minutes to every online player.
-SRO_FLAGWAR_START_UTC moves the start (default 20:00) and
+SRO_FLAGWAR_START_UTC moves the start (default 20:00); a comma list
+of times runs a match at each (port-only, custom: wave 1 "Earn, Don't
+Buy" asks for 08:00,20:00, so both halves of the world get one), and
 SRO_FLAGWAR_MIN_PLAYERS the house minimum (default 4); a start with
 fewer registrants cancels with the native game-cancel notice, whose
 text is exactly that the required number was not met. With enough
@@ -37,6 +39,7 @@ package action
 import (
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,7 +52,8 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-// EnvFlagWarStartUTC moves the daily Capture the Flag start ("HH:MM", UTC).
+// EnvFlagWarStartUTC moves the daily Capture the Flag start ("HH:MM", UTC);
+// a comma list ("08:00,20:00") runs a match at each time.
 const EnvFlagWarStartUTC = "SRO_FLAGWAR_START_UTC"
 
 // EnvFlagWarMinPlayers sets the smallest house that starts a match.
@@ -67,6 +71,14 @@ const (
 	flagWarMinPlayersCeiling = 16
 	// flagWarSignupMinutes is the native sign-up window before a start.
 	flagWarSignupMinutes = 10
+	// flagWarStartGapMinutes is the least time between two daily starts:
+	// one start's sign-up opens only after the match before it ended, so
+	// one queue and one running match are all the event ever holds.
+	flagWarStartGapMinutes = flagWarSignupMinutes + int(flagWarMatchDurationMs/60_000)
+	// flagWarStartSeparator splits the times of SRO_FLAGWAR_START_UTC.
+	flagWarStartSeparator = ","
+	minutesPerHour        = 60
+	minutesPerDay         = 24 * minutesPerHour
 	// flagWarLevelMinimum is the native registration gate (the reference server's register check).
 	flagWarLevelMinimum = 20
 	// flagWarRegistrationNPC is the codename the select byte is gated
@@ -78,14 +90,14 @@ const (
 ================
 FlagWarSettings
 
-The Capture the Flag schedule: the daily start as a UTC minute of day
-and the smallest registered house that starts a match. The zero value
-is the native default (20:00 UTC, 4 players).
+The Capture the Flag schedule: the daily starts as UTC minutes of day,
+in order, and the smallest registered house that starts a match. The
+zero value is the native default (20:00 UTC, 4 players).
 ================
 */
 type FlagWarSettings struct {
-	StartMinuteOfDay int
-	MinPlayers       int
+	StartMinutes []int
+	MinPlayers   int
 }
 
 /*
@@ -96,7 +108,7 @@ DefaultFlagWarSettings is the schedule with no environment override.
 ================
 */
 func DefaultFlagWarSettings() FlagWarSettings {
-	return FlagWarSettings{StartMinuteOfDay: flagWarDefaultStartMinute, MinPlayers: flagWarDefaultMinPlayers}
+	return FlagWarSettings{StartMinutes: []int{flagWarDefaultStartMinute}, MinPlayers: flagWarDefaultMinPlayers}
 }
 
 /*
@@ -110,16 +122,11 @@ of silently moving a daily event.
 func FlagWarSettingsFromEnv() (FlagWarSettings, error) {
 	settings := DefaultFlagWarSettings()
 	if value := strings.TrimSpace(os.Getenv(EnvFlagWarStartUTC)); value != "" {
-		parts := strings.Split(value, ":")
-		if len(parts) != 2 {
-			return FlagWarSettings{}, fmt.Errorf("%s must be HH:MM in UTC, got %q", EnvFlagWarStartUTC, value)
+		starts, err := flagWarStartMinutes(value)
+		if err != nil {
+			return FlagWarSettings{}, err
 		}
-		hour, hourErr := strconv.Atoi(parts[0])
-		minute, minuteErr := strconv.Atoi(parts[1])
-		if hourErr != nil || minuteErr != nil || hour < 0 || hour > 23 || minute < 0 || minute > 59 {
-			return FlagWarSettings{}, fmt.Errorf("%s must be HH:MM in UTC, got %q", EnvFlagWarStartUTC, value)
-		}
-		settings.StartMinuteOfDay = hour*60 + minute
+		settings.StartMinutes = starts
 	}
 	if value := strings.TrimSpace(os.Getenv(EnvFlagWarMinPlayers)); value != "" {
 		minimum, err := strconv.Atoi(value)
@@ -134,6 +141,55 @@ func FlagWarSettingsFromEnv() (FlagWarSettings, error) {
 
 /*
 ================
+flagWarStartMinutes
+
+The times of SRO_FLAGWAR_START_UTC as UTC minutes of day, in order.
+Each is HH:MM; two starts closer than flagWarStartGapMinutes, across
+midnight too, are refused, as is a repeated time.
+================
+*/
+func flagWarStartMinutes(value string) ([]int, error) {
+	var starts []int
+	for _, field := range strings.Split(value, flagWarStartSeparator) {
+		minute, err := flagWarMinuteOfDay(strings.TrimSpace(field))
+		if err != nil {
+			return nil, fmt.Errorf("%s must be HH:MM in UTC, or a comma list of them, got %q", EnvFlagWarStartUTC, value)
+		}
+		starts = append(starts, minute)
+	}
+	slices.Sort(starts)
+	for i, start := range starts {
+		next := starts[(i+1)%len(starts)]
+		if gap := (next - start + minutesPerDay) % minutesPerDay; len(starts) > 1 && gap < flagWarStartGapMinutes {
+			return nil, fmt.Errorf("%s=%q: starts must be at least %d minutes apart, a sign-up and a match",
+				EnvFlagWarStartUTC, value, flagWarStartGapMinutes)
+		}
+	}
+	return starts, nil
+}
+
+/*
+================
+flagWarMinuteOfDay
+
+One HH:MM as a minute of the UTC day.
+================
+*/
+func flagWarMinuteOfDay(text string) (int, error) {
+	parts := strings.Split(text, ":")
+	if len(parts) != 2 {
+		return 0, fmt.Errorf("not HH:MM: %q", text)
+	}
+	hour, hourErr := strconv.Atoi(parts[0])
+	minute, minuteErr := strconv.Atoi(parts[1])
+	if hourErr != nil || minuteErr != nil || hour < 0 || hour >= minutesPerDay/minutesPerHour || minute < 0 || minute >= minutesPerHour {
+		return 0, fmt.Errorf("not HH:MM: %q", text)
+	}
+	return hour*minutesPerHour + minute, nil
+}
+
+/*
+================
 normalized
 
 A zero settings field (an unwired runtime) still schedules the native
@@ -141,41 +197,85 @@ default rather than a midnight four-o-clock accident.
 ================
 */
 func (s FlagWarSettings) normalized() FlagWarSettings {
-	if s == (FlagWarSettings{}) {
+	if len(s.StartMinutes) == 0 && s.MinPlayers == 0 {
 		return DefaultFlagWarSettings()
+	}
+	if len(s.StartMinutes) == 0 {
+		s.StartMinutes = []int{flagWarDefaultStartMinute}
 	}
 	return s
 }
 
 /*
 ================
-startOn
+EachStart
 
-The start instant of the UTC day that contains now.
+One single-start schedule per daily start, in order, for the public
+calendar, which lists each start's sign-up and match on its own.
 ================
 */
-func (s FlagWarSettings) startOn(now time.Time) time.Time {
+func (s FlagWarSettings) EachStart() []FlagWarSettings {
+	s = s.normalized()
+	out := make([]FlagWarSettings, 0, len(s.StartMinutes))
+	for _, minute := range s.StartMinutes {
+		out = append(out, FlagWarSettings{StartMinutes: []int{minute}, MinPlayers: s.MinPlayers})
+	}
+	return out
+}
+
+/*
+================
+startsOn
+
+The start instants of the UTC day that contains now, in order.
+================
+*/
+func (s FlagWarSettings) startsOn(now time.Time) []time.Time {
 	now = now.UTC()
-	return time.Date(now.Year(), now.Month(), now.Day(),
-		s.StartMinuteOfDay/60, s.StartMinuteOfDay%60, 0, 0, time.UTC)
+	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	out := make([]time.Time, 0, len(s.StartMinutes))
+	for _, minute := range s.StartMinutes {
+		out = append(out, day.Add(time.Duration(minute)*time.Minute))
+	}
+	return out
 }
 
 /*
 ================
 NextMatch
 
-The next daily match the scheduler runs, as the public schedule shows
-it: sign-up opens flagWarSignupMinutes before the start. Today's match
-until its start instant, tomorrow's from then on.
+The next match the scheduler runs, as the public schedule shows it:
+sign-up opens flagWarSignupMinutes before the start. The first of
+today's starts still ahead, else tomorrow's first.
 ================
 */
 func (s FlagWarSettings) NextMatch(now time.Time) (signupAt, startsAt time.Time) {
 	s = s.normalized()
-	startsAt = s.startOn(now)
-	if !now.Before(startsAt) {
-		startsAt = startsAt.AddDate(0, 0, 1)
+	today := s.startsOn(now)
+	startsAt = today[0].AddDate(0, 0, 1)
+	for _, start := range today {
+		if now.Before(start) {
+			startsAt = start
+			break
+		}
 	}
 	return startsAt.Add(-flagWarSignupMinutes * time.Minute), startsAt
+}
+
+/*
+================
+StartTimes
+
+The daily starts as "HH:MM" for the rules page and the boot log.
+================
+*/
+func (s FlagWarSettings) StartTimes() []string {
+	s = s.normalized()
+	out := make([]string, 0, len(s.StartMinutes))
+	for _, minute := range s.StartMinutes {
+		out = append(out, fmt.Sprintf("%02d:%02d", minute/minutesPerHour, minute%minutesPerHour))
+	}
+	return out
 }
 
 /*
@@ -193,17 +293,24 @@ func FlagWarMatchLength() time.Duration {
 ================
 nearStarts
 
-Yesterday's start, today's and tomorrow's. A start in the first minutes
-after midnight UTC has its sign-up and standby notices on the day before,
-so every check looks at tomorrow's too; a tick that stalls across
-midnight right after a late start (23:59) resumes on the next UTC day,
-and only yesterday's start names the edge it still owes (#3706). The
-three are a day apart, so at most one edge of each is ever in reach.
+Each daily start yesterday, today and tomorrow, in time order. A start
+in the first minutes after midnight UTC has its sign-up and standby
+notices on the day before, so every check looks at tomorrow's too; a
+tick that stalls across midnight right after a late start (23:59)
+resumes on the next UTC day, and only yesterday's start names the edge
+it still owes (#3706). Starts are at least flagWarStartGapMinutes
+apart, so their edges never interleave.
 ================
 */
-func (s FlagWarSettings) nearStarts(now time.Time) [3]time.Time {
-	today := s.startOn(now)
-	return [3]time.Time{today.AddDate(0, 0, -1), today, today.AddDate(0, 0, 1)}
+func (s FlagWarSettings) nearStarts(now time.Time) []time.Time {
+	today := s.startsOn(now)
+	out := make([]time.Time, 0, 3*len(today))
+	for _, dayOffset := range []int{-1, 0, 1} {
+		for _, start := range today {
+			out = append(out, start.AddDate(0, 0, dayOffset))
+		}
+	}
+	return out
 }
 
 /*
@@ -525,7 +632,7 @@ The start instant: the queue drains in sign-up order. The match
 owner, when installed, takes a full house from there; anything else
 cancels every registrant with the native game-cancel notice, records
 the start as cancelled for the public schedule (FlagWarCancelled), and
-the queue clears for tomorrow.
+the queue clears for the next start.
 ================
 */
 func (rt *Runtime) flagWarStart(settings FlagWarSettings, start time.Time) []simulation.DivisionFrames {

@@ -13,6 +13,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	livepresence "opensro.online/server/internal/game/social"
 
@@ -332,12 +333,39 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Saves the walk between gates on long trips; the price stays what the chain of gates costs."},
 		{Flag: action.EnvFlagWarStartUTC, On: true,
 			Native: "Capture the Flag runs on the reference server's event schedule.",
-			Now: fmt.Sprintf("One Capture the Flag match a day at %02d:%02d UTC; sign-up opens ten minutes before the start at Event So-Ok (level 20 and up).",
-				flagWar.StartMinuteOfDay/60, flagWar.StartMinuteOfDay%60),
-			Why: "The owner's daily slot, so the one match a day is a meeting point."},
+			Now:    flagWarScheduleNow(flagWar), Why: flagWarScheduleWhy(flagWar)},
 		{Flag: action.EnvFlagWarMinPlayers, On: true,
 			Native: "A Capture the Flag match starts when enough players have registered for two teams.",
 			Now:    fmt.Sprintf("A match starts with at least %d registered players, split evenly between the two teams; the winning team takes a trophy.", flagWar.MinPlayers),
 			Why:    "The owner's house minimum."},
 	}
+}
+
+/*
+================
+flagWarScheduleNow
+
+The Capture the Flag start row: the one daily match as it always read,
+or every start of a list (wave 1's two windows).
+================
+*/
+func flagWarScheduleNow(flagWar action.FlagWarSettings) string {
+	times := flagWar.StartTimes()
+	if len(times) == 1 {
+		return fmt.Sprintf("One Capture the Flag match a day at %s UTC; sign-up opens ten minutes before the start at Event So-Ok (level 20 and up).", times[0])
+	}
+	return fmt.Sprintf("%d Capture the Flag matches a day, at %s UTC; sign-up opens ten minutes before each start at Event So-Ok (level 20 and up).",
+		len(times), strings.Join(times, ", "))
+}
+
+/*
+================
+flagWarScheduleWhy
+================
+*/
+func flagWarScheduleWhy(flagWar action.FlagWarSettings) string {
+	if len(flagWar.StartTimes()) == 1 {
+		return "The owner's daily slot, so the one match a day is a meeting point."
+	}
+	return "Wave 1 \"Earn, Don't Buy\": a match pays honor, and a second window half a day away gives players on the other side of the world one too."
 }

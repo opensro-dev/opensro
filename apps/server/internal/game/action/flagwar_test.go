@@ -13,6 +13,7 @@ at the start instant while a full one goes to the match owner.
 package action
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -35,14 +36,14 @@ func TestFlagWarSettingsFromEnv(t *testing.T) {
 	t.Setenv(EnvFlagWarStartUTC, "")
 	t.Setenv(EnvFlagWarMinPlayers, "")
 	settings, err := FlagWarSettingsFromEnv()
-	if err != nil || settings != DefaultFlagWarSettings() {
+	if err != nil || !slices.Equal(settings.StartMinutes, DefaultFlagWarSettings().StartMinutes) || settings.MinPlayers != DefaultFlagWarSettings().MinPlayers {
 		t.Fatalf("defaults: %v, %v", settings, err)
 	}
 
 	t.Setenv(EnvFlagWarStartUTC, "07:30")
 	t.Setenv(EnvFlagWarMinPlayers, "8")
 	settings, err = FlagWarSettingsFromEnv()
-	if err != nil || settings.StartMinuteOfDay != 7*60+30 || settings.MinPlayers != 8 {
+	if err != nil || !slices.Equal(settings.StartMinutes, []int{7*60 + 30}) || settings.MinPlayers != 8 {
 		t.Fatalf("overrides: %v, %v", settings, err)
 	}
 
@@ -94,14 +95,13 @@ midnight, the runtime's sign-up is exactly the calendar's (NextMatch).
 */
 func TestFlagWarSignupAgreesWithTheCalendarAcrossMidnight(t *testing.T) {
 	day := time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC)
-	for _, minuteOfDay := range []int{0, 5, 9, 10, 20 * 60, 23*60 + 59} {
+	for _, starts := range [][]int{{0}, {5}, {9}, {10}, {20 * 60}, {23*60 + 59}, {5, 12*60 + 5}, {8 * 60, 20 * 60}} {
 		settings := DefaultFlagWarSettings()
-		settings.StartMinuteOfDay = minuteOfDay
+		settings.StartMinutes = starts
 		for at := day; at.Before(day.AddDate(0, 0, 2)); at = at.Add(time.Minute) {
 			signupAt, _ := settings.NextMatch(at)
 			if want := !at.Before(signupAt); settings.signupOpen(at) != want {
-				t.Fatalf("start %02d:%02d at %v: signupOpen = %v, the calendar says %v",
-					minuteOfDay/60, minuteOfDay%60, at, !want, want)
+				t.Fatalf("starts %v at %v: signupOpen = %v, the calendar says %v", starts, at, !want, want)
 			}
 		}
 	}
@@ -121,7 +121,7 @@ func TestFlagWarSchedulerStartsAMatchJustAfterMidnight(t *testing.T) {
 	rt.characterAdmissions.Store(simulation.WorldKey(testDivision, character.Name),
 		populationAdmission{division: testDivision, name: character.Name})
 	rt.FlagWar = DefaultFlagWarSettings()
-	rt.FlagWar.StartMinuteOfDay = 5
+	rt.FlagWar.StartMinutes = []int{5}
 	start := time.Date(2026, 11, 17, 0, 5, 0, 0, time.UTC)
 	rt.advanceFlagWar(start.Add(-11 * time.Minute).UnixMilli())
 	if out := rt.advanceFlagWar(start.Add(-10 * time.Minute).UnixMilli()); len(out) == 0 {
@@ -333,7 +333,7 @@ the next UTC day, and only yesterday's start names the edge it owes
 func TestFlagWarSchedulerFiresALateStartAcrossAStalledMidnight(t *testing.T) {
 	first := rebirthTestCharacter(20, 100)
 	rt, _ := newTestRuntime(first, testItems())
-	rt.FlagWar = FlagWarSettings{StartMinuteOfDay: 23*60 + 59, MinPlayers: 4}
+	rt.FlagWar = FlagWarSettings{StartMinutes: []int{23*60 + 59}, MinPlayers: 4}
 	start := time.Date(2026, 10, 24, 23, 59, 0, 0, time.UTC)
 
 	rt.advanceFlagWar(start.Add(-2 * time.Minute).UnixMilli())
@@ -365,7 +365,7 @@ TestFlagWarSchedulerHandsAFullHouseToTheMatchOwner
 func TestFlagWarSchedulerHandsAFullHouseToTheMatchOwner(t *testing.T) {
 	first := rebirthTestCharacter(20, 100)
 	rt, _ := newTestRuntime(first, testItems())
-	rt.FlagWar = FlagWarSettings{StartMinuteOfDay: 20 * 60, MinPlayers: 2}
+	rt.FlagWar = FlagWarSettings{StartMinutes: []int{20 * 60}, MinPlayers: 2}
 	second := rebirthTestCharacter(20, 100)
 	second.Name, second.ID = "Second", first.ID+1000
 	rt.flagWarToggle(testDivision, second)
