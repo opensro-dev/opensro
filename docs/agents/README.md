@@ -8,6 +8,7 @@ held only by reviewers, so an agent has to know it.
 | --- | --- |
 | [Native evidence](native-evidence.md) | A change or verdict rests on what the original game does |
 | [Reviews and merges](reviews-and-merges.md) | You open, review or land a PR |
+| [Long tasks](long-tasks.md) | Work spans several stages, a context compaction, or a session handoff |
 | [Persistence](persistence.md) | You change what the server saves |
 | [Client gates](client-gates.md) | You add a client module or change client behaviour |
 | [Windows tooling](windows-tooling.md) | You run gates or scripts on Windows |

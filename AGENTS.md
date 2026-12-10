@@ -9,6 +9,9 @@ Area rules live next to the code:
 - [`scripts/AGENTS.md`](scripts/AGENTS.md) - asset pipeline, checks, task runner
 
 Topic guides for contributors' agents live in [`docs/agents/`](docs/agents/README.md).
+For work that spans several stages or sessions, use the
+[long-task guide](docs/agents/long-tasks.md) to save a checkpoint, resume from
+the working tree, and verify the handoff.
 
 Several agents working at once also follow
 [`docs/agents/AGENT-COORDINATION.md`](docs/agents/AGENT-COORDINATION.md): the shared log,
