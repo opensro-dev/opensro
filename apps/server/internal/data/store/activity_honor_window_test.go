@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-activity_honor_windows_test.go - the honor ledger's time windows
+activity_honor_window_test.go - the honor ledger's time windows
 
 The overall daily cap (wave 1, slice 2) reads every source's credits at
 once: only credits inside the window count, summed by source, and a
@@ -61,5 +61,109 @@ func TestHonorEarnedBySourceSumsCreditsInTheWindow(t *testing.T) {
 	}
 	if len(got) != 2 || got["styria"] != 10 || got["ctf"] != 5 {
 		t.Fatalf("earned by source = %v, want styria 10 and ctf 5", got)
+	}
+}
+
+// The rows of the memory tests: a source, its points, and a span past
+// the two days memory keeps.
+const (
+	recentSource   = "shop:card"
+	recentPoints   = 8
+	recentPastSpan = honorRecentSpanMs + 60*60*1000
+)
+
+/*
+================
+applyRecentRow
+
+One committed row of recentSource at atMs.
+================
+*/
+func applyRecentRow(t *testing.T, s *Store, charID, atMs int64) {
+	t.Helper()
+	row := domain.HonorLedgerRow{AtMs: atMs, Source: recentSource, Ref: "r", BalanceDelta: recentPoints}
+	_, ok := s.UpdateHonor(testDivision, charID, "honor-test", func(current domain.CharacterHonor, _ string) (domain.CharacterHonor, domain.HonorLedgerRow, bool) {
+		current.Balance += row.BalanceDelta
+		row.BalanceAfter = current.Balance
+		return current, row, true
+	})
+	if !ok {
+		t.Fatal("row refused")
+	}
+}
+
+/*
+================
+TestHonorWindowsCountRowsNotYetWritten
+
+A row applied in a door that never commits is in memory only: both
+windows count it at once, though the table has nothing.
+================
+*/
+func TestHonorWindowsCountRowsNotYetWritten(t *testing.T) {
+	t.Parallel()
+	s := openTest(t, t.TempDir(), newTestClock())
+	defer s.Close()
+	if err := s.LoadHonorBalances(testDivision); err != nil {
+		t.Fatal(err)
+	}
+	c := honorCharacter(t, s, "HonorUnsaved")
+	s.UpdateCharacter(c, "honor-test", func() bool {
+		s.UpdateHonorInDoor(testDivision, c.ID, func(current domain.CharacterHonor, _ string) (domain.CharacterHonor, domain.HonorLedgerRow, bool) {
+			current.Balance += recentPoints
+			return current, domain.HonorLedgerRow{AtMs: windowInsideMs, Source: recentSource, BalanceDelta: recentPoints, BalanceAfter: current.Balance}, true
+		})
+		return false
+	})
+	if written, err := s.ledgerSourceSum(testDivision, recentSource, c.ID, windowFromMs, windowToMs); err != nil || written != 0 {
+		t.Fatalf("table holds %d (%v), want the row unwritten", written, err)
+	}
+	if got, err := s.HonorSourceWindow(testDivision, recentSource, c.ID, windowFromMs, windowToMs); err != nil || got != recentPoints {
+		t.Fatalf("source window = %d (%v), want %d", got, err, recentPoints)
+	}
+	if got, err := s.HonorEarnedBySource(testDivision, c.ID, windowFromMs, windowToMs); err != nil || got[recentSource] != recentPoints {
+		t.Fatalf("earned by source = %v (%v)", got, err)
+	}
+}
+
+/*
+================
+TestHonorWindowsCountEachRowOnce
+
+Rows written before a restart come from the table, rows applied after
+it from memory, and a row both written and kept is counted once; past
+the two days memory keeps, the dropped rows come from the table again.
+================
+*/
+func TestHonorWindowsCountEachRowOnce(t *testing.T) {
+	t.Parallel()
+	dir, clock := t.TempDir(), newTestClock()
+	s := openTestSync(t, dir, clock)
+	if err := s.LoadHonorBalances(testDivision); err != nil {
+		t.Fatal(err)
+	}
+	c := honorCharacter(t, s, "HonorOnce")
+	applyRecentRow(t, s, c.ID, windowFromMs)
+	s.Close()
+
+	s = openTestSync(t, dir, clock)
+	defer s.Close()
+	if err := s.LoadHonorBalances(testDivision); err != nil {
+		t.Fatal(err)
+	}
+	applyRecentRow(t, s, c.ID, windowInsideMs)
+	window := func(toMs int64) int64 {
+		got, err := s.HonorSourceWindow(testDivision, recentSource, c.ID, windowFromMs, toMs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := window(windowToMs); got != 2*recentPoints {
+		t.Fatalf("after the restart = %d, want the two rows once each", got)
+	}
+	applyRecentRow(t, s, c.ID, windowInsideMs+recentPastSpan)
+	if got := window(windowInsideMs + recentPastSpan + 1); got != 3*recentPoints {
+		t.Fatalf("past the span = %d, want the three rows once each", got)
 	}
 }

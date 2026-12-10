@@ -156,6 +156,11 @@ type honorLedgerState struct {
 	balances map[honorBalanceKey]honorBalanceRow
 	dirty    map[honorBalanceKey]bool
 	loaded   map[string]bool
+	// recent holds the rows applied since boot, from recentFromMs on,
+	// for the windows (activity_honor_window.go).
+	recent       []domain.HonorLedgerRow
+	recentFromMs int64
+	recentOn     bool
 }
 
 /*
@@ -303,6 +308,7 @@ func (s *Store) applyHonorLocked(division string, charID int64, change HonorChan
 	s.honor.balances[key] = honorBalanceRow{accountID: c.AccountID, honor: next}
 	s.honor.dirty[key] = true
 	s.honor.pending = append(s.honor.pending, row)
+	s.noteRecentHonorLocked(row)
 	return next, true
 }
 
