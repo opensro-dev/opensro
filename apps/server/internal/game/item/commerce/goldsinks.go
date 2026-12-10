@@ -44,6 +44,10 @@ const EnvShopGoldSinks = "SRO_SHOP_GOLD_SINKS"
 // hour to the hour's gold.
 const goldSinkMilliHoursPerHour = 1000
 
+// goldSinkHourBits bounds the hour at parse: far above any income, and
+// it keeps every later conversion of the hour in range.
+const goldSinkHourBits = 32
+
 /*
 ================
 goldSinkGood
@@ -119,7 +123,9 @@ func parseGoldSinkHour(text string) (uint64, error) {
 	case "", "off", "0", "false":
 		return 0, nil
 	}
-	hour, err := strconv.ParseUint(text, 10, 64)
+	// 32 bits: an hour of income is far below 2^32 gold, and the
+	// bound lets the rules page show the hour as an int64.
+	hour, err := strconv.ParseUint(text, 10, goldSinkHourBits)
 	if err != nil || hour == 0 || goldSinkPrice(hour, goldSinkDearest()) > math.MaxUint32 {
 		return 0, fmt.Errorf("%s=%q: want off or one hour of median income in gold, at most %d",
 			EnvShopGoldSinks, text, uint64(math.MaxUint32)*goldSinkMilliHoursPerHour/goldSinkDearest())
