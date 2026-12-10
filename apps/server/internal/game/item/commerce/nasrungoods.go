@@ -25,6 +25,11 @@ gear since its use (slice 4, action/spiritextend.go), so the shop never
 sells an item that does nothing. The A grade Spirits are the plain,
 yellow and blue rows; the _UNIQUE pair is the S grade and is not sold.
 
+Wave 1 (spec "Character binding": every Honor Shop item is bound): the
+Spirits and the jewel bought here are CharacterBound, so an alt cannot
+buy them and trade them to a main; the copies uniques drop keep their
+native tradability. The gear needs no mark: its row is not tradable.
+
 The goods list while the Nasrun switches are on AND Activity Honor runs
 (SRO_ACTIVITY_HONOR): an honor price nothing could pay would be a dead
 shop, so the listing rides the currency's own switch.
@@ -88,9 +93,11 @@ func NasrunGoods() []ExtraGood {
 	var goods []ExtraGood
 	for _, tab := range nasrunShopTabs {
 		for _, spirit := range nasrunSpirits {
-			goods = append(goods, ExtraGood{Tab: tab, Codename: spirit, Price: nasrunSpiritHonorPrice, Currency: PaymentHonor})
+			goods = append(goods, ExtraGood{Tab: tab, Codename: spirit, Price: nasrunSpiritHonorPrice, Currency: PaymentHonor,
+				CharacterBound: true})
 		}
-		goods = append(goods, ExtraGood{Tab: tab, Codename: nasrunJewel, Price: nasrunJewelHonorPrice, Currency: PaymentHonor},
+		goods = append(goods, ExtraGood{Tab: tab, Codename: nasrunJewel, Price: nasrunJewelHonorPrice, Currency: PaymentHonor,
+			CharacterBound: true},
 			ExtraGood{Tab: tab, Codename: nasrunGear, Price: nasrunGearHonorPrice, Currency: PaymentHonor},
 			ExtraGood{Tab: tab, Codename: nasrunGear, Price: nasrunGearGoldPrice, Currency: PaymentGold})
 	}

@@ -439,6 +439,9 @@ func newGameplayPlane(
 		return nil, err
 	}
 	items.AlexandriaHideD11Goods = hideD11
+	// SRO_HONOR_EARN_GOODS (wave 1): the honor shops' sealed weapons leave
+	// with the earned goods' arrival (commerce/honorsox.go).
+	items.HonorSoxWithheld = len(earnGoods) > 0
 	if hideD11 {
 		log.Infof("shops: Alexandria's degree-11 goods are hidden (%s, port-only, not native)", commerce.EnvAlexandriaHideD11Goods)
 	}

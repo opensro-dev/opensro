@@ -31,6 +31,10 @@ const styriaBlessingSeconds = 120
 // fill again (action/styria_score.go).
 const styriaBoxRefillSeconds = 60
 
+// styriaEarnedRewardsText is the wave 1 rewards' part of the row
+// (SRO_GACHA_EARN_SOURCES, action/earn_daily_caps.go).
+const styriaEarnedRewardsText = " A player who fell after fighting (a hit on an enemy, or a heal or buff on an ally who was fighting) gets the match's items too, without the EXP. A character's wins pay their items three times an honor day (from 04:00 UTC); later wins pay the EXP only."
+
 /*
 ================
 styriaScheduleText
@@ -57,13 +61,17 @@ func styriaClashRule() publicstats.Rule {
 	if err != nil {
 		settings = action.DefaultStyriaSettings()
 	}
+	earnedNow := ""
+	if action.GachaEarnSourcesFromEnv() {
+		earnedNow = styriaEarnedRewardsText
+	}
 	now := fmt.Sprintf("Styria Clash pits the Hunters (a trader or hunter suit) against the Thieves (a thief suit) in their own arena. "+
 		"Apply at the arena manager in any of the six towns, wearing a job suit and out of a party; one application per character. %s "+
 		"A match lasts %d minutes. Opening a treasure box scores 1 and gives your side its next arena blessing for %d seconds, in turn: damage +30%%, damage absorption 30%%, HP and MP +1000, hit rate +20%%, parry +20%%; a box fills again %d seconds after it opens. Killing an opponent scores 1. Death or leaving ends your seat. "+
-		"When the clock runs out the higher score wins and an equal score draws. Everyone still in the match is paid: job EXP %d for a win, %d for a draw, %d for a loss; skill EXP by level; %d Blue Stone and %d Black Stone for a win, %d of each for a draw, %d for a loss; a win also pays a Sealed Magic Rune, a Sealed Reinforcement Rune and a Gacha Card.",
+		"When the clock runs out the higher score wins and an equal score draws. Everyone still in the match is paid: job EXP %d for a win, %d for a draw, %d for a loss; skill EXP by level; %d Blue Stone and %d Black Stone for a win, %d of each for a draw, %d for a loss; a win also pays a Sealed Magic Rune, a Sealed Reinforcement Rune and a Gacha Card.%s",
 		styriaScheduleText(settings), int(action.StyriaMatchLength().Minutes()), styriaBlessingSeconds, styriaBoxRefillSeconds,
 		styria.RewardJobExpWin, styria.RewardJobExpDraw, styria.RewardJobExpLose,
-		styria.RewardStonesWin, styria.RewardStonesWin, styria.RewardStonesDraw, styria.RewardStonesLose)
+		styria.RewardStonesWin, styria.RewardStonesWin, styria.RewardStonesDraw, styria.RewardStonesLose, earnedNow)
 	return publicstats.Rule{Flag: styria.Env, On: styria.Enabled(),
 		Native: "There is no Styria Clash.",
 		Now:    now,

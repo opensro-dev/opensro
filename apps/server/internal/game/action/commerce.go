@@ -69,6 +69,11 @@ func (rt *Runtime) ConfigureCommerce(dir string, extra []commerce.ExtraGood) err
 	if rt.AlexandriaHideD11Goods {
 		c.WithholdAlexandriaD11()
 	}
+	// Port-only, wave 1 (commerce/honorsox.go): the honor shops' sealed
+	// weapons leave while the earned goods list.
+	if rt.HonorSoxWithheld {
+		c.WithholdGoods(commerce.HonorSoxGood)
+	}
 	if rt.TradeTiers {
 		// Port-only, not native: the shops price trade goods with their
 		// scaled references (SRO_TRADE_TIERS).

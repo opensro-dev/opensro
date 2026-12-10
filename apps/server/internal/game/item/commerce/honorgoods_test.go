@@ -48,13 +48,17 @@ func TestHonorEarnGoodsPrices(t *testing.T) {
 		t.Fatalf("%d goods, want %d per tab on %d tabs", len(goods), perTab, len(nasrunShopTabs))
 	}
 	want := map[string]uint64{
-		"ITEM_MALL_GACHA_CARD":                        honorGachaCardPrice,
-		"ITEM_MALL_PREMIUM_GLOBAL_GOLDTIME_PLUS":      honorGoldPlusPremiumPrice,
-		"ITEM_MALL_200_SKILL_EXP_SCROLL_2TIME":        2 * honorBooster200Price,
-		"ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_4W": honorGoldTicketPrice,
-		"ITEM_MALL_REVERSE_RETURN_SCROLL":             honorReturnScrollPrice,
-		"ITEM_MALL_EQUIP_TRANSGENDER_1":               honorGenderToolPrice,
-		"ITEM_MALL_EQUIP_TRANSGENDER_4":               honorGenderToolPrice + 3,
+		"ITEM_MALL_GACHA_CARD":                          honorGachaCardPrice,
+		"ITEM_MALL_PREMIUM_GLOBAL_GOLDTIME_PLUS":        honorGoldPlusPremiumPrice,
+		"ITEM_MALL_200_SKILL_EXP_SCROLL_2TIME":          2 * honorBooster200Price,
+		"ITEM_MALL_GOLD_TIME_SERVICE_TICKET_4W":         honorGoldTicketPrice,
+		"ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_4W":   60,
+		"ITEM_MALL_SKILL_SILVER_TIME_SERVICE_TICKET_4W": 30,
+		"ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_1D":   3,
+		"ITEM_MALL_SKILL_SILVER_TIME_SERVICE_TICKET_1D": 2,
+		"ITEM_MALL_REVERSE_RETURN_SCROLL":               honorReturnScrollPrice,
+		"ITEM_MALL_EQUIP_TRANSGENDER_1":                 honorGenderToolPrice,
+		"ITEM_MALL_EQUIP_TRANSGENDER_4":                 honorGenderToolPrice + 3,
 	}
 	for _, good := range goods {
 		if !good.CharacterBound || !good.IfHeld {
