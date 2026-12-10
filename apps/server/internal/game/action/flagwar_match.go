@@ -249,6 +249,9 @@ type flagWarMatch struct {
 	// lock the mint lane takes, so the mint itself is queued here
 	// and drained by the match tick outside every lane.
 	pendingMints []string
+	// Earned Gacha Cards owed for captures (gacha_earned.go), drained
+	// with the mints.
+	pendingCards []string
 
 	poles    [3]bool // flying per pole index
 	channels [3]*flagWarChannel
@@ -565,12 +568,15 @@ func (rt *Runtime) advanceFlagWarMatches(nowMs int64) []simulation.DivisionFrame
 		// holding the division lock and waiting on the match can
 		// never meet this tick waiting back.
 		match.mu.Lock()
-		mints := match.pendingMints
-		match.pendingMints = nil
+		mints, cards := match.pendingMints, match.pendingCards
+		match.pendingMints, match.pendingCards = nil, nil
 		closeNow := match.closeMs != 0 && nowMs >= match.closeMs
 		match.mu.Unlock()
 		for _, name := range mints {
 			rt.flagWarGrantTrophy(match.division, name)
+		}
+		for _, name := range cards {
+			rt.grantEarnedGachaCard(match.division, name, "flagwar")
 		}
 		rt.payFlagWarHonor(match)
 		if closeNow {

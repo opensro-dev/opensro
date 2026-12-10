@@ -553,14 +553,17 @@ func (rt *Runtime) HandleGachaRoll(
 		// Natively both parameters are written for either result card.
 		magicOptions := []uint64{uint64(prize.RewardRefObjID), uint64(prize.Quantity)}
 		delta := gacha.EncodeResultItemDelta(request.InventorySlot, result.RefObjID, prize.RewardRefObjID, prize.Quantity)
+		// Port-only (wave 1 slice 6): a bound card's voucher stays bound,
+		// so the prize it pays is bound too (gacha_exchange.go).
 		*row = enterworld.InventoryRow{
-			Slot:         int64(request.InventorySlot),
-			RefObjID:     result.RefObjID,
-			Codename:     result.Codename,
-			TypeFlags:    result.TypeFlags,
-			VarianceBits: "0",
-			StackCount:   1,
-			MagicOptions: magicOptions,
+			Slot:           int64(request.InventorySlot),
+			RefObjID:       result.RefObjID,
+			Codename:       result.Codename,
+			TypeFlags:      result.TypeFlags,
+			VarianceBits:   "0",
+			StackCount:     1,
+			MagicOptions:   magicOptions,
+			CharacterBound: row.CharacterBound,
 		}
 		frames = []wire.Frame{
 			{Opcode: gacha.OpItemStateDelta, Payload: delta},
