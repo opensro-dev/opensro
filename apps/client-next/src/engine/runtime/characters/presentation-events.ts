@@ -54,6 +54,7 @@ interface PresentationEventEffects {
 				| "inventory"
 				| "attachedEffects"
 				| "homingProjectiles"
+				| "questMarkerColors"
 				| "social"
 			>
 			| null,
@@ -375,7 +376,8 @@ export function createPresentationEvents() {
 					// the crowd step keeps; copied so a predicted cast's
 					// frame classifies like the adopted one.
 					social: gameplay.social,
-					...(gameplay.homingProjectiles ? { homingProjectiles: gameplay.homingProjectiles } : {})
+					...(gameplay.homingProjectiles ? { homingProjectiles: gameplay.homingProjectiles } : {}),
+					...(gameplay.questMarkerColors ? { questMarkerColors: gameplay.questMarkerColors } : {})
 				} :
 				gameplay;
 			const effectActors = effects.step(

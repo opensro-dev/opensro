@@ -2097,6 +2097,9 @@ pending copy, and the next settings replay repairs what it commits.
 	// The Experimental "Homing projectiles" row: off by default so projectiles
 	// fly to their launch-captured endpoint as natively.
 	let homingProjectiles = false;
+	// The Experimental "Quest marker colours" row: off by default so NPC
+	// quest markers stay the native scrolls.
+	let questMarkerColors = false;
 	// The Experimental pickup-pet item filter's kind mask (#841,
 	// experimentalGameplay); undefined while the row is off, which leaves
 	// the native pickup loop untouched.
@@ -2955,6 +2958,7 @@ The Experimental window's gameplay rows (experimentalGameplay).
 			christmasCarols = value.christmasCarols === true;
 			highlightEventNotices = value.highlightEventNotices !== false;
 			homingProjectiles = value.homingProjectiles === true;
+			questMarkerColors = value.questMarkerColors === true;
 			petPickupKinds = value.petPickupKinds;
 			const smallestAmmoStack = value.smallestAmmoStack === true;
 			if ( smallestAmmoStack !== ammoReloadSmallest ) {
@@ -8346,6 +8350,7 @@ The published plane when something changed since the last take, else null.
 				...(jobWarGuideRule ? { jobWarGuide: true } : {}),
 				...(v1696SocialRule ? { v1696Social: true } : {}),
 				...(homingProjectiles ? { homingProjectiles } : {}),
+				...(questMarkerColors ? { questMarkerColors } : {}),
 				...(reverseMapPoints.length ? { reverseMapPoints } : {}),
 				...(reverseUserPoint.point() ? { reverseUserPoint: reverseUserPoint.point()! } : {}),
 				storage: presentedStorage(),

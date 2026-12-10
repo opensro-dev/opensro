@@ -50,6 +50,11 @@ import {
 import { petRoarRadius } from "@/engine/foundation/ui/pet-training";
 import { castResultAt } from "@/engine/foundation/gameplay/cast-results";
 import { questMarkerEffect } from "@/engine/foundation/gameplay/quest";
+import {
+	decodeQuestMarkerCategories,
+	questMarkerResource,
+	type QuestMarkerCategories
+} from "@/engine/foundation/gameplay/quest-marker-art";
 import { createPresentationIds } from "@/engine/foundation/animation/presentation-ids";
 import { itemEffectClock, type ItemEffectClock } from "@/engine/foundation/animation/item-effect-clock";
 import { createHitLights } from "@/engine/foundation/animation/hit-light";
@@ -145,6 +150,7 @@ type EffectGameplay = Pick<
 	| "inventory"
 	| "attachedEffects"
 	| "homingProjectiles"
+	| "questMarkerColors"
 	| "petTraining"
 	| "movementRevision"
 	| "movementPath"
@@ -472,11 +478,14 @@ export function createCharacterEffects(
 		}
 	>();
 	let weapons: Record<string, string> = {};
+	// Port-only: the Experimental quest marker colours' category per quest
+	// id, fetched only once the row is on (quest-marker-art.ts).
+	let markerCategories: QuestMarkerCategories | null = null;
 	const weaponOwners = new Map<number, number>(), hiddenWeapons = new Set<number>();
 	const spineAims = createSpineAims();
 	let job: {
 			id: number;
-			kind: "records" | "models" | "named";
+			kind: "records" | "models" | "named" | "markers";
 		} | null = null,
 		failure: string | null = null,
 		disposed = false;
@@ -889,7 +898,7 @@ export function createCharacterEffects(
 	with a capped backoff.
 	================
 	*/
-	function load( now: number, wanted: boolean, namedWanted: boolean ) {
+	function load( now: number, wanted: boolean, namedWanted: boolean, markersWanted: boolean ) {
 		try {
 			if ( job ) {
 				const result = assets.take( job.id );
@@ -900,7 +909,11 @@ export function createCharacterEffects(
 						throw new Error( result.error );
 					}
 					if ( kind === "named" && result.kind === "effects" ) namedCatalog = result.catalog;
-					else if ( kind === "records" && result.kind === "effects" ) {
+					else if ( kind === "markers" && result.kind === "bytes" ) {
+						markerCategories = decodeQuestMarkerCategories(
+							JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) )
+						);
+					} else if ( kind === "records" && result.kind === "effects" ) {
 						catalog = result.catalog;
 						impactIndexes.clear();
 					} else if ( kind === "models" && result.kind === "bytes" ) {
@@ -1007,6 +1020,11 @@ export function createCharacterEffects(
 					job = {
 						id: assets.request( new URL( "/assets/skillfx/manifest.json", origin ).href ),
 						kind: "models"
+					};
+				} else if ( markersWanted && !markerCategories ) {
+					job = {
+						id: assets.request( new URL( "/assets/data/questMarkers.json", origin ).href ),
+						kind: "markers"
 					};
 				}
 			}
@@ -1495,7 +1513,8 @@ export function createCharacterEffects(
 				now,
 				entities.length > 0 || external.size > 0,
 				(gameplay?.vitals?.some( v => !!((v.abnormal ?? 0) & STATUS_DECORATION_MASK) ) ?? false) ||
-					Object.keys( gameplay?.hwanLevels ?? {} ).length > 0
+					Object.keys( gameplay?.hwanLevels ?? {} ).length > 0,
+				gameplay?.questMarkerColors === true
 			);
 			failure = null;
 			try {
@@ -1865,6 +1884,10 @@ export function createCharacterEffects(
 				// 787DB0 builds the NPC index from flag 2 / optional gid, taking
 				// the first record in ascending registry-key order for each NPC.
 				const marked = new Set<number>();
+				// Port-only: the Experimental quest marker colours swap the
+				// marker record's model for the v1.696 one its state and
+				// category pick; a model the build did not make keeps native.
+				const markerArt = new Map<number, { readonly effectId: number; readonly resource: string; }>();
 				for (
 					let markerIndex = 0,
 						markerList = [ ...gameplay?.questMarkers ?? [] ].sort( ( a, b ) => a.refId - b.refId );
@@ -1875,7 +1898,12 @@ export function createCharacterEffects(
 					const gid = marker.optional;
 					if ( !(marker.flags & 2) || !gid || marked.has( gid ) ) continue;
 					marked.add( gid );
-					stateEffects.set( gid, [ ...stateEffects.get( gid ) ?? [], questMarkerEffect( marker.valueA ) ] );
+					const effectId = questMarkerEffect( marker.valueA );
+					stateEffects.set( gid, [ ...stateEffects.get( gid ) ?? [], effectId ] );
+					const resource = gameplay?.questMarkerColors && markerCategories ?
+						questMarkerResource( marker.valueA, markerCategories.get( marker.refId ) ) :
+						undefined;
+					if ( resource && models?.[resource] ) markerArt.set( gid, { effectId, resource } );
 				}
 				for ( let entityIndex3 = 0; entityIndex3 < entities.length; entityIndex3++ ) {
 					const entity = entities[entityIndex3]!;
@@ -1885,8 +1913,12 @@ export function createCharacterEffects(
 						effectIdIndex++
 					) {
 						const effectId = effectIdList[effectIdIndex]!;
+						const art = markerArt.get( entity.gid );
+						const artResource = art?.effectId === effectId ? art.resource : "";
 						try {
-							const key = `${entity.gid}:${entity.refObjId}:${entity.bodyShape ?? 0}:${effectId}`;
+							const key = `${entity.gid}:${entity.refObjId}:${
+								entity.bodyShape ?? 0
+							}:${effectId}:${artResource}`;
 							wantedPersistent.add( key );
 							const owner = presentation.get( entity.gid );
 							if ( !owner || !catalog || !models ) continue;
@@ -1908,7 +1940,8 @@ export function createCharacterEffects(
 										stage.action !== "AT_LOOP" || stage.move !== "MOV_NONE" ||
 										stage.scripts.length || stage.count !== 1 || !stage.resource || stage.life !== 0
 									) throw Error( "Unsupported persistent effect stage" );
-									const model = models[stage.resource];
+									const resource = artResource || stage.resource;
+									const model = models[resource];
 									if ( !model ) throw Error( "Missing persistent effect model" );
 									if ( !model.clips.length && model.particleModifiers === undefined ) {
 										throw Error( "Stale effect manifest lacks particle attachments" );
@@ -1928,7 +1961,7 @@ export function createCharacterEffects(
 										attachment: stageAttachment(
 											owner,
 											stageBinding( stage, false ),
-											stage.resource
+											resource
 										)
 									} );
 									for (

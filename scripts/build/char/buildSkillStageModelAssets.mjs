@@ -23,6 +23,7 @@ import path from "node:path";
 
 import { buildEffectRecordTable, parseSkillAniSet, parseSkillEffectSet } from "./parseSkillEffect.mjs";
 import { compileBsrVisualToGlb } from "./compileBsrVisual.mjs";
+import { derivedQuestMarkerModels, QUEST_MARKER_MODELS } from "../effects/questMarkerArt.mjs";
 import { dataAssetExists } from "../shared/jmxAssetIO.mjs";
 import { publicRoot } from "../world/paths.mjs";
 import {
@@ -127,7 +128,14 @@ export async function buildSkillStageModelAssets() {
 			}
 		}
 	}
-	const references = [ ...new Set( [ ...collectSkillStageBsrPaths(), ...Object.values( weapons ) ] ) ].sort();
+	// Port-only, later-native (v1.696): the coloured quest marker models
+	// the Experimental "Quest marker colours" option draws, published only
+	// where the variant laid them, so a native build's manifest keeps its
+	// bytes.
+	const questMarkers = QUEST_MARKER_MODELS.filter( resourcePath => dataAssetExists( resourcePath ) );
+	const references = [
+		...new Set( [ ...collectSkillStageBsrPaths(), ...Object.values( weapons ), ...questMarkers ] )
+	].sort();
 	const manifestPath = path.join( outputRoot, "manifest.json" );
 	const previousGlbPaths = readPreviousResourceGlbPaths( manifestPath );
 	const models = {};
@@ -184,6 +192,10 @@ export async function buildSkillStageModelAssets() {
 		}
 		models[resourcePath] = entry;
 	}
+
+	// Port-only, custom: the purple and orange markers reuse a built
+	// base model with a recoloured program (questMarkerArt.mjs).
+	Object.assign( models, derivedQuestMarkerModels( models ) );
 
 	const manifest = {
 		format: "sro-skill-stage-models",

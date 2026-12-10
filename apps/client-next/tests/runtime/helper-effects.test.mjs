@@ -260,6 +260,89 @@ test("quest marker registry renders every authored family and retires replacemen
 	owner.dispose();
 });
 
+test("quest marker colours draw the category's v1.696 mark when on, the native scroll when off or unbuilt", () => {
+	let id = 0;
+	const jobs = new Map(), catalog = createEffectDecoder().decode( records );
+	// The published manifest plus the v1.696 marks a variant build lays:
+	// each reuses the native start mark's row under its own GLB. The
+	// weekly purple is left unbuilt.
+	const value = JSON.parse( new TextDecoder().decode( manifest ) );
+	const start = value.models["res/etc/ex_mark_start.bsr"];
+	for ( const name of [ "quest_mark_y", "quest_mark_b", "quest_mark_g", "ex_mark_b" ] ) {
+		value.models[`res/etc/${name}.bsr`] = { ...start, glb: `/assets/skillfx/etc/${name}.glb` };
+	}
+	const categories = {
+		format: "sro-quest-marker-categories",
+		version: 1,
+		categories: { 30001: "daily", 30002: "weekly" }
+	};
+	const fetched = [];
+	const owner = createCharacterEffects(
+		{
+			available: () => 4,
+			request( url, limit, kind ) {
+				fetched.push( url );
+				jobs.set(
+					++id,
+					kind === "effects" ?
+						{ kind: "effects", catalog } :
+						{
+							kind: "bytes",
+							buffer: encode( url.endsWith( "/questMarkers.json" ) ? categories : value ).buffer
+						}
+				);
+				return id;
+			},
+			take( id ) {
+				const r = jobs.get( id );
+				jobs.delete( id );
+				return r;
+			},
+			cancel( id ) {
+				jobs.delete( id );
+			}
+		},
+		"http://localhost",
+		() => {},
+		createPresentationRandom( 1 )
+	);
+	const entities = [ { gid: 10, refObjId: 1907, kind: "npc" } ],
+		body = {
+			gid: 10,
+			height: 20,
+			model: "/assets/body.glb",
+			pose: { regionId: 257, x: 100, y: 0, z: 100, yaw: 0 },
+			clip: "stand",
+			time: 0,
+			loop: true,
+			scale: 1
+		};
+	const gameplay = { casts: [], questMarkers: [ { refId: 30001, flags: 2, valueA: 1, optional: 10 } ] };
+	let now = 0;
+	const step = () => owner.step( entities, gameplay, now += .1, () => true, () => 1.5, [], undefined, [ body ] );
+	const drawn = () => step().filter( a => a.model.endsWith( ".glb" ) ).map( a => a.model );
+	for ( let i = 0; i < 4; i++ ) step();
+	assert.deepEqual( drawn(), [ start.glb ], "off: the native scroll" );
+	assert.ok( !fetched.some( url => url.endsWith( "/questMarkers.json" ) ), "off: the categories are never fetched" );
+
+	gameplay.questMarkerColors = true;
+	for ( let i = 0; i < 3; i++ ) step();
+	assert.deepEqual( drawn(), [ "/assets/skillfx/etc/quest_mark_b.glb" ], "a daily offer is the blue ?" );
+	gameplay.questMarkers = [ { refId: 30001, flags: 2, valueA: 3, optional: 10 } ];
+	assert.deepEqual( drawn(), [ "/assets/skillfx/etc/ex_mark_b.glb" ], "a daily report is the blue !" );
+	gameplay.questMarkers = [ { refId: 7, flags: 2, valueA: 1, optional: 10 } ];
+	assert.deepEqual( drawn(), [ "/assets/skillfx/etc/quest_mark_y.glb" ], "a normal offer is the yellow ?" );
+	gameplay.questMarkers = [ { refId: 30001, flags: 2, valueA: 2, optional: 10 } ];
+	assert.deepEqual( drawn(), [ "/assets/skillfx/etc/quest_mark_g.glb" ], "in progress is the grey ?" );
+	gameplay.questMarkers = [ { refId: 30002, flags: 2, valueA: 1, optional: 10 } ];
+	assert.deepEqual( drawn(), [ start.glb ], "an unbuilt colour keeps the native scroll" );
+	gameplay.questMarkers = [ { refId: 30001, flags: 2, valueA: 1, optional: 10 } ];
+	gameplay.questMarkerColors = false;
+	assert.deepEqual( drawn(), [ start.glb ], "turned off: the native scroll again" );
+	assert.equal( owner.error(), null );
+	owner.dispose();
+});
+
 test("missing marker metadata reports its identity without suppressing another actors fire and sound; recovery admits marker", () => {
 	let id = 0;
 	const jobs = new Map(), catalog = createEffectDecoder().decode( records ), sounds = [];

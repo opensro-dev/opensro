@@ -62,6 +62,7 @@ import { buildEffectRecordTable } from "../char/parseSkillEffect.mjs";
 import { loadCharacterDataRows } from "../char/resolveCharRoster.mjs";
 import { parseStructureEffects } from "../char/structureEffects.mjs";
 import { isOwnedModel } from "../char/ownedModels.mjs";
+import { derivedQuestMarkerPrograms, isDerivedQuestMarkerEffect } from "./questMarkerArt.mjs";
 import { writeIntoPublicTreeSync } from "../shared/publicWrite.mjs";
 import { gameImageTexture } from "../textures/gameImages.mjs";
 import { NATIVE_IMAGE_SUFFIX } from "../shared/assetPaths.mjs";
@@ -709,6 +710,9 @@ export async function buildEffectProgramsAsset() {
 
 	const reachability = collectEffectReferences();
 	for ( const effectName of reachability.references ) {
+		// Port-only: a derived quest marker program is no archive file; it
+		// is recoloured from its built base below.
+		if ( isDerivedQuestMarkerEffect( effectName ) ) continue;
 		const resolved = resolveEffectFiles( efpIndex, effectName );
 		if ( !resolved.length ) {
 			// AFF730 keeps a reset stored object after B1F270 fails its header read.
@@ -743,6 +747,14 @@ export async function buildEffectProgramsAsset() {
 			for ( const mesh of ownMeshes ) meshNames.add( mesh );
 			for ( const texture of ownTextures ) textureNames.add( texture );
 		}
+	}
+
+	// Port-only, custom: the purple and orange quest markers carry their
+	// base program's meshes and textures (questMarkerArt.mjs).
+	for ( const [key, derived] of Object.entries( derivedQuestMarkerPrograms( reachability.references, effects ) ) ) {
+		effects[key] = derived.effect;
+		effectMeshes.set( key, new Set( effectMeshes.get( derived.source ) ) );
+		effectTextures.set( key, new Set( effectTextures.get( derived.source ) ) );
 	}
 
 	if ( missingEffects.length > 0 ) {

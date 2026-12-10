@@ -570,7 +570,7 @@ export const LOOSE_FAMILIES = {
 	},
 	// The guide reads both catalogs and the localized menu dictionary; publishing
 	// only the catalogs leaves Help labels and item descriptions on an old
-	// revision, so all four data files ride with the inline images.
+	// revision, so every data file rides with the inline images.
 	"guide": {
 		kind: "refresh",
 		label: "guide data files and inline images",
@@ -582,6 +582,8 @@ export const LOOSE_FAMILIES = {
 			const data = await packedJson( [
 				"/assets/data/event-guide-catalog.json",
 				"/assets/data/questData.json",
+				// Port-only: the quest marker colours' categories.
+				"/assets/data/questMarkers.json",
 				"/assets/text/texthelp.en.json",
 				"/assets/text/textdataname.en.json"
 			] );

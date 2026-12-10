@@ -379,6 +379,14 @@ export const EXPERIMENTAL_TABS = [
 						description: "Steer straight projectiles toward a moving target."
 					},
 					{
+						// Port-only: off is the v1.150 scroll markers.
+						key: "questMarkerColors",
+						id: "experimental-quest-marker-colors",
+						label: "Quest marker colours",
+						description: "NPC quest marks: ? and ! coloured by quest type (daily, weekly).",
+						origin: "later-native:v1.696"
+					},
+					{
 						// Port-only, not native (#4527): off is the
 						// original's reload from the lowest bag slot.
 						key: "smallestAmmoStack",
