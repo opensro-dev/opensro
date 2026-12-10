@@ -239,7 +239,7 @@ func TestFortressWarRewardSwitchSpellings(t *testing.T) {
 TestFortressRewardRowsLoadFromTheDataDir
 
 The operator's table beside the other siege data: Service rows only,
-an absent file is an empty table, a malformed row fails the load.
+an empty file is an empty table, a malformed row fails the load.
 ================
 */
 func TestFortressRewardRowsLoadFromTheDataDir(t *testing.T) {
@@ -260,12 +260,15 @@ func TestFortressRewardRowsLoadFromTheDataDir(t *testing.T) {
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("loaded rows %+v, want %+v", got, want)
 	}
-	empty := &Runtime{}
-	if err := empty.ConfigureFortressRewards(t.TempDir()); err != nil {
-		t.Fatalf("an absent reward table failed the load: %v", err)
+	emptyDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(emptyDir, "siegefortressrewards.txt"), []byte("// none\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if len(empty.FortressRewardRows) != 0 {
-		t.Fatalf("an absent reward table loaded %+v", empty.FortressRewardRows)
+	if err := rt.ConfigureFortressRewards(emptyDir); err != nil {
+		t.Fatalf("an empty reward table failed the load: %v", err)
+	}
+	if len(rt.FortressRewardRows) != 0 {
+		t.Fatalf("an empty reward table loaded %+v", rt.FortressRewardRows)
 	}
 	bad := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bad, "siegefortressrewards.txt"), []byte("1\t1\t5\n"), 0o600); err != nil {
@@ -273,5 +276,33 @@ func TestFortressRewardRowsLoadFromTheDataDir(t *testing.T) {
 	}
 	if err := (&Runtime{}).ConfigureFortressRewards(bad); err == nil {
 		t.Fatal("a truncated reward row loaded without error")
+	}
+}
+
+/*
+================
+TestAbsentRewardTablePaysTheShardDefault
+
+Without the operator's file every fortress gets the wave 1 default: one
+experience row of value 1, and no item row (an item sent to the master
+would arrive without the character-bound mark). A runtime without a
+fortress authority installs nothing.
+================
+*/
+func TestAbsentRewardTablePaysTheShardDefault(t *testing.T) {
+	rt, _, _, jangan, _, _ := rewardFixture(t)
+	if err := rt.ConfigureFortressRewards(t.TempDir()); err != nil {
+		t.Fatalf("an absent reward table failed the load: %v", err)
+	}
+	want := FortressRewardRow{Type: FortressRewardTypeExperience, Value: 1, Count: 1}
+	if got := rt.FortressRewardRows[jangan]; len(got) != 1 || got[0] != want {
+		t.Fatalf("Jangan's default rows %+v, want [%+v]", got, want)
+	}
+	if len(rt.FortressRewardRows) != len(rt.fortressWorlds()) {
+		t.Fatalf("default rows for %d fortresses, want every one of %d", len(rt.FortressRewardRows), len(rt.fortressWorlds()))
+	}
+	bare := &Runtime{}
+	if err := bare.ConfigureFortressRewards(t.TempDir()); err != nil || len(bare.FortressRewardRows) != 0 {
+		t.Fatalf("a runtime without fortresses loaded %+v, err %v", bare.FortressRewardRows, err)
 	}
 }

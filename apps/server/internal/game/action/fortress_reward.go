@@ -6,8 +6,7 @@ fortress_reward.go - the fortress war-end rewards (#4978)
 Later-native (v1.188), port-only behind SRO_FORTRESS_WAR_REWARD: when a
 fortress's war ends, the guild left holding it is paid from the
 operator's reward table (siegefortressrewards.txt beside the other
-siege textdata; the shipped table is empty, so an unconfigured shard
-pays nothing). One row names a fortress, a kind and an amount:
+siege textdata). One row names a fortress, a kind and an amount:
 
 	type 1  an item (its reference id, x its count) to the holder
 	        guild's master, wherever he stands; an offline master,
@@ -19,7 +18,14 @@ pays nothing). One row names a fortress, a kind and an amount:
 	        While the holder stands in an alliance, the alliance's
 	        members present are paid instead
 
-Any other kind pays nothing. The payment runs once per war end, from
+Any other kind pays nothing. Without the file the shard pays its own
+default (port-only, custom: the wave 1 "Earn, Don't Buy" rework): one
+type 5 row of value 1 for every fortress, one monster-experience basis
+to each member present. It has no type 1 row: an item sent that way
+would arrive without the character-bound mark. An operator's file,
+even an empty one, replaces the default whole.
+
+The payment runs once per war end, from
 the war-end settle (settleFortressWar), defended fortresses included;
 an unwired table (the switch off) leaves the settle byte-identical.
 
@@ -28,7 +34,9 @@ an unwired table (the switch off) leaves the settle byte-identical.
 package action
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -66,6 +74,13 @@ const (
 // RewardTypeID, RewardValue, RewardCount.
 const fortressRewardColumns = 5
 
+// The shard's default row for every fortress when the operator ships no
+// table (wave 1): experience, one monster-experience basis per member.
+const (
+	fortressRewardDefaultValue uint32 = 1
+	fortressRewardDefaultCount uint32 = 1
+)
+
 /*
 ================
 FortressRewardRow
@@ -100,17 +115,45 @@ func FortressWarRewardEnabled() bool {
 ConfigureFortressRewards
 
 Loads the operator's reward table from the data dir into the runtime.
-An absent file is the shipped empty table, not an error; a malformed
-row fails the load, as the other siege tables' loaders fail.
+An absent file installs the shard's default (defaultFortressRewards); a
+malformed row fails the load, as the other siege tables' loaders fail.
 ================
 */
 func (rt *Runtime) ConfigureFortressRewards(dir string) error {
+	_, err := os.Stat(filepath.Join(dir, fortressRewardFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		rt.FortressRewardRows = rt.defaultFortressRewards()
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("siegefortressrewards: %w", err)
+	}
 	rows, err := loadFortressRewards(dir)
 	if err != nil {
 		return err
 	}
 	rt.FortressRewardRows = rows
 	return nil
+}
+
+/*
+================
+defaultFortressRewards
+
+One experience row for every fortress the runtime serves; none without
+a fortress authority.
+================
+*/
+func (rt *Runtime) defaultFortressRewards() map[uint32][]FortressRewardRow {
+	out := map[uint32][]FortressRewardRow{}
+	if rt.Fortresses == nil {
+		return out
+	}
+	for fortressID := range rt.fortressWorlds() {
+		out[fortressID] = []FortressRewardRow{{
+			Type: FortressRewardTypeExperience, Value: fortressRewardDefaultValue, Count: fortressRewardDefaultCount}}
+	}
+	return out
 }
 
 /*
