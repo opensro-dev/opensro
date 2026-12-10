@@ -62,8 +62,9 @@ the native trade sale and every native jobbing rule stay as they are.
 
 1. **Scheduled**: the configured times (daily, or listed weekdays, shard
    local time) pick a route. Overlapping occurrences refuse the file.
-   v1 ships no schedule (owner, 2026-11-30): the shipped file's
-   `schedule` is empty, so a run starts only from `/jobwar start`.
+   The shipped file runs Donwhang to Hotan at 14:00 and 20:00 every day
+   (owner, 2026-12-10; v1 shipped no schedule, 2026-11-30). `/jobwar
+   start` still starts an extra run.
 2. **Announced**: notices at the configured minutes before departure
    (default 10, 5, 1), naming the route and the departure town.
 3. **On the road**: the Behemoth spawns at the route's first waypoint and
