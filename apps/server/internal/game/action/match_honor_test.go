@@ -1,0 +1,203 @@
+/*
+===========================================================================
+
+match_honor_test.go - the Styria Clash and Battle Arena match honor
+
+===========================================================================
+*/
+package action
+
+import (
+	"testing"
+	"time"
+
+	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
+	"opensro.online/server/internal/game/world/battlearena"
+)
+
+// matchHonorPrices are the spec's proposed starting prices.
+var matchHonorPrices = map[string]int64{
+	styriaHonorWin: 6, styriaHonorDraw: 4, styriaHonorLoss: 3,
+	battleArenaHonorFinish: 2, battleArenaHonorWinner: 3,
+}
+
+/*
+================
+honorPaid
+
+The points one character earned from one source, and how many awards.
+================
+*/
+func honorPaid(awards *fakeHonorAwards, characterID int64, source string) (points int64, count int) {
+	for _, a := range awards.awards {
+		if a.CharacterID == characterID && a.Source == source {
+			points += a.Points
+			count++
+		}
+	}
+	return points, count
+}
+
+/*
+================
+TestStyriaHonorPaysContributorsByResult
+
+Two Hunters against two Thieves. The first Hunter and the first Thief
+trade hits; the second Thief heals the first while he is in combat; the
+second Hunter heals only after the 10 s window. The Hunters win on a
+kill, and the first Thief falls out of the match before the clock. At
+the verdict: the first Hunter earns the win, both Thieves the loss (the
+fallen one too), the late healer nothing, and nobody twice.
+================
+*/
+func TestStyriaHonorPaysContributorsByResult(t *testing.T) {
+	hunter := styriaTestCharacter(1, "Hunter", domain.JobHunter)
+	lateHealer := styriaTestCharacter(2, "LateHealer", domain.JobHunter)
+	thief := styriaTestCharacter(3, "Thief", domain.JobThief)
+	healer := styriaTestCharacter(4, "Healer", domain.JobThief)
+	rt, clock := newStyriaRuntime(t, hunter, lateHealer, thief, healer)
+	awards := &fakeHonorAwards{rewards: matchHonorPrices}
+	rt.HonorAwards = awards
+	match := styriaStartApplied(t, rt, clock, hunter, lateHealer, thief, healer)
+
+	now := clock.NowMs()
+	rt.noteMatchHit(testDivision, hunter, thief, now)
+	rt.noteMatchHit(testDivision, thief, hunter, now)
+	rt.noteMatchSupport(testDivision, healer, thief, now+matchHonorCombatWindowMs)
+	rt.noteMatchSupport(testDivision, lateHealer, hunter, now+matchHonorCombatWindowMs+1)
+	rt.styriaRecordDeath(testDivision, thief, hunter, now)
+	match.mu.Lock()
+	match.participants[thief.ID].entered = false
+	match.mu.Unlock()
+
+	clock.now = time.UnixMilli(match.endsMs)
+	rt.advanceStyriaMatches(clock.NowMs())
+	rt.advanceStyriaMatches(clock.NowMs())
+
+	want := map[int64]int64{hunter.ID: 6, thief.ID: 3, healer.ID: 3, lateHealer.ID: 0}
+	for id, points := range want {
+		got, count := honorPaid(awards, id, honor.SourceStyria)
+		if got != points || count > 1 {
+			t.Fatalf("character %d earned %d in %d awards, want %d once", id, got, count, points)
+		}
+	}
+}
+
+/*
+================
+TestMatchHonorNeedsTheEngine
+
+Without the honor engine (SRO_ACTIVITY_HONOR off) nothing is tallied,
+and hits between characters outside a match count for nothing.
+================
+*/
+func TestMatchHonorNeedsTheEngine(t *testing.T) {
+	hunter := styriaTestCharacter(1, "Hunter", domain.JobHunter)
+	thief := styriaTestCharacter(2, "Thief", domain.JobThief)
+	rt, clock := newStyriaRuntime(t, hunter, thief)
+	rt.noteMatchHit(testDivision, hunter, thief, clock.NowMs())
+
+	match := styriaStartApplied(t, rt, clock, hunter, thief)
+	rt.noteMatchHit(testDivision, hunter, thief, clock.NowMs())
+	if len(match.honor.contributed) != 0 {
+		t.Fatalf("the tally ran without the engine: %v", match.honor.contributed)
+	}
+}
+
+/*
+================
+TestBattleArenaHonorPaysFinishAndWin
+
+Four fighters. One fighter on each side lands a hit; a third scores a
+monster kill for side B; the fourth does nothing. Side B wins on the
+clock: its contributors earn finish plus win, side A's hitter the
+finish only, the idle fighter nothing.
+================
+*/
+func TestBattleArenaHonorPaysFinishAndWin(t *testing.T) {
+	fighters := arenaFighters(4, 40)
+	rt, clock, _ := newArenaRuntime(t, fighters...)
+	awards := &fakeHonorAwards{rewards: matchHonorPrices}
+	rt.HonorAwards = awards
+	rt.battleArenaClosed(battlearena.Slot{Mode: battlearena.ModeRandom}, arenaRandomBucket(fighters))
+	match := onlyArenaMatch(t, rt)
+	clock.now = clock.now.Add(time.Duration(battlearena.StartCountdownMs) * time.Millisecond)
+	rt.advanceBattleArenaMatches(clock.NowMs())
+
+	var sides [2][]*enterworld.Character
+	for _, c := range fighters {
+		side := match.participants[c.ID].side
+		sides[side] = append(sides[side], c)
+	}
+	a, idle, b, scorer := sides[0][0], sides[0][1], sides[1][0], sides[1][1]
+	rt.noteMatchHit(testDivision, a, b, clock.NowMs())
+	rt.noteMatchHit(testDivision, b, a, clock.NowMs())
+	match.mu.Lock()
+	match.creditLocked(scorer.ID, battlearena.PointsPlayerKill, clock.NowMs())
+	match.mu.Unlock()
+
+	clock.now = clock.now.Add(time.Duration(battlearena.PlayMs) * time.Millisecond)
+	rt.advanceBattleArenaMatches(clock.NowMs())
+	rt.advanceBattleArenaMatches(clock.NowMs())
+	if match.outcome != battlearena.OutcomeSideB {
+		t.Fatalf("outcome = %d, want side B", match.outcome)
+	}
+	want := map[int64]int64{a.ID: 2, idle.ID: 0, b.ID: 5, scorer.ID: 5}
+	for id, points := range want {
+		got, count := honorPaid(awards, id, honor.SourceBattleArena)
+		if got != points || count > 1 {
+			t.Fatalf("fighter %d earned %d in %d awards, want %d once", id, got, count, points)
+		}
+	}
+}
+
+/*
+================
+TestFlagWarHonorPaysCapturesAndFightsOutsideBase
+
+Team 1's Bravo steals the centre flag and scores it home: a capture.
+Team 0's Alpha hits Delta from the open field; Charly hits Delta from
+team 0's own spawn. At the end Bravo and Alpha earn the ctf award,
+Charly (in base) and Delta (hit, never contributing) nothing.
+================
+*/
+func TestFlagWarHonorPaysCapturesAndFightsOutsideBase(t *testing.T) {
+	players := []*enterworld.Character{
+		flagWarPlayer(11, "Alpha", 30), flagWarPlayer(12, "Bravo", 40),
+		flagWarPlayer(13, "Charly", 50), flagWarPlayer(14, "Delta", 60),
+	}
+	alpha, bravo, charly, delta := players[0], players[1], players[2], players[3]
+	rig := newFlagWarMatchRuntime(t, players...)
+	awards := &fakeHonorAwards{rewards: map[string]int64{honor.SourceCTF: 5}}
+	rig.rt.HonorAwards = awards
+	match := rig.startMatch(t, players...)
+	rig.clock.now = time.UnixMilli(match.startMs)
+
+	rig.movePlayer(alpha, flagWarPoleSpawns[1])
+	rig.movePlayer(charly, flagWarTeamSpawns[0])
+	rig.rt.advanceFlagWarMatches(match.startMs + 1)
+	rig.rt.noteMatchHit(testDivision, alpha, delta, match.startMs+1)
+	rig.rt.noteMatchHit(testDivision, charly, delta, match.startMs+1)
+
+	rig.movePlayer(bravo, flagWarPoleSpawns[0])
+	rig.selectObject(t, bravo, flagWarObjectGID(flagWarSlotPole0))
+	rig.rt.advanceFlagWarMatches(match.startMs + 6000)
+	rig.movePlayer(bravo, flagWarPoleSpawns[2])
+	rig.selectObject(t, bravo, flagWarObjectGID(flagWarSlotPole0+2))
+	rig.rt.advanceFlagWarMatches(match.startMs + 12000)
+	if !match.poles[2] {
+		t.Fatal("Bravo's capture did not land")
+	}
+
+	rig.rt.advanceFlagWarMatches(match.endsMs)
+	rig.rt.advanceFlagWarMatches(match.endsMs + 1)
+	want := map[int64]int64{alpha.ID: 5, bravo.ID: 5, charly.ID: 0, delta.ID: 0}
+	for id, points := range want {
+		got, count := honorPaid(awards, id, honor.SourceCTF)
+		if got != points || count > 1 {
+			t.Fatalf("player %d earned %d in %d awards, want %d once", id, got, count, points)
+		}
+	}
+}

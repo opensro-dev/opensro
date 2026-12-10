@@ -184,6 +184,11 @@ type battleArenaMatch struct {
 	// they stand (battleArenaPresent); the rank rows read it. Set at the
 	// start; nil counts everyone present.
 	present func(name string) bool
+
+	// The match's honor contributors and the awards its verdict owes
+	// (match_honor.go), paid by the drain beside the dues.
+	honor        matchContribution
+	pendingHonor []matchHonorDue
 }
 
 /*
@@ -458,6 +463,7 @@ func (rt *Runtime) advanceBattleArenaMatches(nowMs int64) []simulation.DivisionF
 		for _, due := range dues {
 			rt.battleArenaPay(match, due)
 		}
+		rt.payBattleArenaHonor(match)
 		if !closeNow {
 			continue
 		}
@@ -598,6 +604,7 @@ func (rt *Runtime) battleArenaTickMatch(match *battleArenaMatch, nowMs int64) bo
 			match.score = match.flag.Totals()
 		}
 		match.outcome = battlearena.Verdict(match.score)
+		match.pendingHonor = match.battleArenaHonorDuesLocked()
 		// Every listed fighter is owed the verdict; the pay tells and
 		// pays only those still in the layer (battleArenaPay).
 		for _, id := range match.order {

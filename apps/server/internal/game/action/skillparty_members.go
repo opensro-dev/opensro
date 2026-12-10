@@ -151,6 +151,7 @@ func (rt *Runtime) joinAura(u *auraUpdate, aura *partyAura, caster *enterworld.C
 			continue
 		}
 		aura.members[member.Name] = child
+		rt.noteMatchSupport(aura.division, caster, member, now)
 		u.frames = append(u.frames, simulation.DivisionFrames{DivisionID: aura.division, SourceGID: gid, Frames: simFrames(installed)})
 		if rt.instanceWrites(aura.division, member, child) {
 			u.oweStats(aura.division, member)

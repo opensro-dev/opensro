@@ -1338,6 +1338,10 @@ type Runtime struct {
 	// (the switch off, the native default) credits no activity honor.
 	HonorAwards HonorAwarder
 
+	// fgwHeals is when each Forgotten World healer last healed a party
+	// member (fgw_honor.go): the boss kill's healer test reads it.
+	fgwHeals fgwHealTally
+
 	// jobWarGoodsLifetime is the ground life of the Job War caravan's
 	// goods, in nanoseconds (sweep.go SetJobWarGoodsLifetime; 0: native).
 	jobWarGoodsLifetime atomic.Int64

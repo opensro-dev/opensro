@@ -232,6 +232,7 @@ func (rt *Runtime) commitPlayerHitInDoor(division string, caster *enterworld.Cha
 	if len(h.struck.impacts) == 0 {
 		return out
 	}
+	rt.noteMatchHit(division, caster, victim, now)
 	if h.struck.fatal {
 		if victim.RuntimeOnly && victim.ActiveCOS != nil && victim.ActiveCOS.Container != nil {
 			out.public = append(out.public, rt.scatterTransportCargo(division, victim, victim.ActiveCOS, now, cargoLoss{cause: "caravan-defeat", winnerName: caster.Name})...)

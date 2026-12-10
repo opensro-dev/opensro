@@ -133,7 +133,8 @@ func (rt *Runtime) acceptTimedSelfEffect(division string, c, snapshot *enterworl
 		return OpResult{DiagnosticRefusal: "timed-effect-release-commit-refused"}, skillCastRefused
 	}
 	if area.Present {
-		rt.installRecipientEffectsThrough(doors.update, division, rt.concealmentRecipients(division, c, area, now), skill, rider, now)
+		installed := rt.installRecipientEffectsThrough(doors.update, division, rt.concealmentRecipients(division, c, area, now), skill, rider, now)
+		rt.noteMatchSupports(division, c, installed, now)
 	}
 	if skill.TimedEffect.PulseArea.Present {
 		rt.trackPulseArea(division, c.Name)

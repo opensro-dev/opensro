@@ -94,6 +94,7 @@ func (rt *Runtime) flagWarCompleteChannel(match *flagWarMatch, pole int, ch *fla
 	match.poles[pole] = true
 	out = append(out, rt.flagWarSwapPole(match, pole)...)
 	match.carrierID = 0
+	match.honor.creditLocked(ch.characterID)
 	out = append(out, match.allFrames(wire.OpFlagWarEvent,
 		wire.EncodeFlagWarMissionResult(uint8(ch.team), ch.name))...)
 	return out

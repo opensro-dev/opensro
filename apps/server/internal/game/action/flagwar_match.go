@@ -268,6 +268,11 @@ type flagWarMatch struct {
 	lastSyncMs int64
 	announced  bool // the mission-start + create rows went out
 	winner     int  // -1 undecided/draw, else the winning side
+
+	// The match's honor contributors and the awards its end owes
+	// (match_honor.go), paid by the drain beside the mints.
+	honor        matchContribution
+	pendingHonor []matchHonorDue
 }
 
 /*
@@ -565,6 +570,7 @@ func (rt *Runtime) advanceFlagWarMatches(nowMs int64) []simulation.DivisionFrame
 		for _, name := range mints {
 			rt.flagWarGrantTrophy(match.division, name)
 		}
+		rt.payFlagWarHonor(match)
 		if closeNow {
 			rt.CloseInstanceWorld(match.division, match.lease)
 			// A fallible evacuation leaves the layer retiring. Keep its match
