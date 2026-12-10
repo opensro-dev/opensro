@@ -230,6 +230,9 @@ func newGameplayPlane(
 	// SRO_GACHA_EARN_SOURCES (port-only, custom, wave 1 slice 6): bound
 	// Gacha Cards for a Styria win and a flag capture (action/gacha_earned.go).
 	items.GachaEarnSources = action.GachaEarnSourcesFromEnv()
+	// SRO_EARN_DROP_ROWS (port-only, custom, wave 1 slice 7): the stone
+	// and rune drop rows (action/earn_drops.go).
+	items.EarnDropRows = action.EarnDropRowsFromEnv()
 	if items.FellowRiding {
 		log.Infof("pets: Fellow riding ON (%s): a summoned Fellow carries its rider on the saddle model", action.EnvFellowRiding)
 	}

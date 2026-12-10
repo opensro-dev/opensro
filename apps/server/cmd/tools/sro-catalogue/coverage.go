@@ -77,6 +77,7 @@ var catalogueReaders = map[string]string{
 	"SRO_UNIQUE_GAP_EXEMPT":                  "BuildDropTables publishes it in the unique object (unique.gapExempt, progression.UniqueRulesFromEnv)",
 	"SRO_UNIQUE_POP_TICKET":                  "BuildDropTables publishes it in the unique object (unique.popTicket and popTicketItem, progression.UniqueRulesFromEnv)",
 	"SRO_UNIQUE_MAX_LEVEL_LOOT":              "BuildDropTables publishes it in the unique object (unique.maxLevelLoot, progression.UniqueRulesFromEnv)",
+	"SRO_EARN_DROP_ROWS":                     "BuildDropTables publishes the rows (earnRows) and withdraws unique.popTicket",
 	"SRO_UNIQUE_SEAL_DROPS":                  "BuildDropTables publishes it in the unique object (unique.sealDrops, progression.UniqueRulesFromEnv)",
 	"SRO_UNIQUE_LOOT_DEGREE":                 "BuildDropTables publishes it in the unique object (unique.lootDegree, progression.UniqueTuningFromEnv)",
 	"SRO_UNIQUE_SEAL_CHANCES":                "BuildDropTables publishes it in the unique object (unique.sealPercents, progression.UniqueTuningFromEnv)",

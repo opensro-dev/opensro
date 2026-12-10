@@ -30,6 +30,9 @@ import (
 	"opensro.online/server/internal/game/progression"
 )
 
+// earnDropBps is one whole chance in action.EarnDropRow's basis points.
+const earnDropBps = 10_000
+
 /*
 ================
 DropChance
@@ -152,6 +155,24 @@ type UniqueSealPercents struct {
 
 /*
 ================
+EarnDropRow
+
+One wave 1 drop row as published (action.EarnDropRows): its kills, the
+degrees it covers, its chance per kill and the items one hit picks
+between, evenly.
+================
+*/
+type EarnDropRow struct {
+	Source    string     `json:"source" doc:"The kills the row rolls for: champion (champions and giants), unique, fgw-boss (Forgotten World bosses), degree10-boss (the monsters list, and the bosses of a Forgotten World band topping out at 100) or any-unique."`
+	Monsters  []string   `json:"monsters,omitempty" doc:"The named bosses of the degree10-boss row."`
+	MinDegree int        `json:"minDegree,omitempty" doc:"The lowest kill degree the row covers; a kill's degree is its level's equipment degree. Absent for the runes."`
+	MaxDegree int        `json:"maxDegree,omitempty" doc:"The highest kill degree the row covers."`
+	Chance    float64    `json:"chance" doc:"The row's chance per kill; a hit drops one of its items, picked evenly."`
+	Items     [][]uint32 `json:"items" doc:"Per degree from minDegree (one list for the runes), the item ids a hit picks between."`
+}
+
+/*
+================
 DropTablesFile
 ================
 */
@@ -183,6 +204,9 @@ type DropTablesFile struct {
 	// GameWorld wires the rules whether or not beta growth runs, so a
 	// beta-off shard running them must still publish them (#2537).
 	Unique *UniqueRules `json:"unique,omitempty" doc:"Port-only: the rules a unique kill runs after admission and the per-kill drop cap (gapExempt, popTicket, maxLevelLoot, sealDrops). Absent when every rule is off, which is the native game; a rule that is off stays absent inside the object too."`
+	// EarnRows are the wave 1 drop rows (action.EarnDropRows), present
+	// only while SRO_EARN_DROP_ROWS runs.
+	EarnRows []EarnDropRow `json:"earnRows,omitempty" doc:"Port-only, custom (wave 1): stones and sealed runes that drop, tradable, from champions, giants, uniques and bosses, after admission and the drop cap; degree 9 drops here despite shopOnlyDegree9. While present, a unique kill leaves no Gacha Card on the ground (popTicket is withdrawn): its card is a bound 5% lucky drop."`
 }
 
 /*
@@ -257,8 +281,14 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 	// The unique rules are not a beta rule: the GameWorld wires them
 	// (UniqueRulesFromEnv) whether or not beta growth runs, so they are
 	// published here, outside the beta gate, while any of them runs.
-	if rules := progression.UniqueRulesFromEnv(); rules.GapExempt || rules.PopTicket ||
-		rules.MaxLevelLoot || rules.SealDrops {
+	earnRows := action.EarnDropRowsFromEnv()
+	if earnRows {
+		file.EarnRows = earnDropRows(itemID)
+	}
+	rules := progression.UniqueRulesFromEnv()
+	// The earn rows retire a unique's ground cards (action/earn_drops.go).
+	rules.PopTicket = rules.PopTicket && !earnRows
+	if rules.GapExempt || rules.PopTicket || rules.MaxLevelLoot || rules.SealDrops {
 		unique := &UniqueRules{GapExempt: rules.GapExempt, PopTicket: rules.PopTicket,
 			MaxLevelLoot: rules.MaxLevelLoot, SealDrops: rules.SealDrops}
 		if rules.PopTicket {
@@ -303,4 +333,53 @@ func dropChances(chances []loot.Chance, itemID func(string) uint32) []DropChance
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Chance > out[j].Chance })
 	return out
+}
+
+// earnSourceNames are the published names of action.EarnDropSource.
+var earnSourceNames = map[action.EarnDropSource]string{
+	action.EarnSourceChampion:     "champion",
+	action.EarnSourceUnique:       "unique",
+	action.EarnSourceFGWBoss:      "fgw-boss",
+	action.EarnSourceDegree10Boss: "degree10-boss",
+	action.EarnSourceAnyUnique:    "any-unique",
+}
+
+/*
+================
+earnDropRows
+
+The wave 1 rows with their items by id; an item the references lack is
+left out, as the planner's prepareSelectedDrop refuses it.
+================
+*/
+func earnDropRows(itemID func(string) uint32) []EarnDropRow {
+	rows := make([]EarnDropRow, 0, len(action.EarnDropRows))
+	for _, row := range action.EarnDropRows {
+		out := EarnDropRow{Source: earnSourceNames[row.Source], MinDegree: row.MinDegree, MaxDegree: row.MaxDegree,
+			Chance: float64(row.ChanceBps) / earnDropBps}
+		if row.Source == action.EarnSourceDegree10Boss {
+			out.Monsters = action.EarnDegree10Bosses()
+			sort.Strings(out.Monsters)
+		}
+		for degree := row.MinDegree; degree <= row.MaxDegree; degree++ {
+			out.Items = append(out.Items, earnRowItemIDs(row, degree, itemID))
+		}
+		rows = append(rows, out)
+	}
+	return rows
+}
+
+/*
+================
+earnRowItemIDs
+================
+*/
+func earnRowItemIDs(row action.EarnDropRow, degree int, itemID func(string) uint32) []uint32 {
+	ids := []uint32{}
+	for _, codename := range action.EarnRowCodenames(row, degree) {
+		if id := itemID(codename); id != 0 {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
