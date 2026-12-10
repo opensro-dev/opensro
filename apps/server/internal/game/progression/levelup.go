@@ -776,6 +776,9 @@ func (rt *Runtime) commitExperience(
 		if frame, grew := rt.growTransportBag(character); grew {
 			frames = append(frames, frame)
 		}
+		if rt.LevelsGained != nil {
+			frames = append(frames, rt.LevelsGained(character)...)
+		}
 	}
 	return frames, true, spMinted
 }

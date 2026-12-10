@@ -330,7 +330,8 @@ type WireItem struct {
 	// issue #4133); never set for starter items.
 	EarnedBought bool
 	// CharacterBound mirrors InventoryRow.CharacterBound (port-only,
-	// custom); never set for starter items.
+	// custom); among starter items only the starter skin scroll carries
+	// it (starterskinscroll.go).
 	CharacterBound bool
 	// RentExpiresUnix mirrors InventoryRow.RentExpiresUnix (native
 	// _RentItemInfo, #4240); never set for starter items.
@@ -552,7 +553,7 @@ func CreationExternItems(items ItemRefSource) []WireItem {
 			StackCount:   grant.count,
 		})
 	}
-	return externs
+	return appendStarterSkinScroll(externs, items)
 }
 
 /*
@@ -582,6 +583,8 @@ func grantCreationExterns(character *Character, externs []WireItem) {
 			StackCount:   item.StackCount,
 			MagicOptions: copyMagicOptions(item.MagicOptions),
 			Data:         item.Data,
+			// The starter skin scroll (starterskinscroll.go).
+			CharacterBound: item.CharacterBound,
 		})
 	}
 }
@@ -602,6 +605,7 @@ func GrantStarterInventory(character *Character, starter []WireItem, externs []W
 	}
 	EnsureMissionInventory(character, starter)
 	grantCreationExterns(character, externs)
+	countStarterSkinScrolls(character)
 	gold := int64(0)
 	if character.Gold != nil {
 		gold = coerceInt(character.Gold, 0, 1<<53-1, 0)
