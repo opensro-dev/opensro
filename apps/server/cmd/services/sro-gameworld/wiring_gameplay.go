@@ -227,6 +227,9 @@ func newGameplayPlane(
 	// SRO_FELLOW_RIDING (later-native v1.696, #4796): Fellow kinds join
 	// the shared ride transition; unset is the v1.150 baseline.
 	items.FellowRiding = action.FellowRidingFromEnv()
+	// SRO_BALLOON_BUFF_OFF (port-only, custom, wave 1 slice 12): the mall
+	// balloons are cosmetic (action/ballooneffect.go).
+	items.BalloonBuffOff = action.BalloonBuffOffFromEnv()
 	if items.FellowRiding {
 		log.Infof("pets: Fellow riding ON (%s): a summoned Fellow carries its rider on the saddle model", action.EnvFellowRiding)
 	}
