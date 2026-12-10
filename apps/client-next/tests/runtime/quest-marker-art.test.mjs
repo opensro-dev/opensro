@@ -33,7 +33,7 @@ test("a report shows the category's exclamation mark", () => {
 });
 
 test("in progress is grey and too low is red, whatever the category", () => {
-	for ( const category of [ undefined, "daily", "weekly" ] ) {
+	for ( const category of /** @type {const} */ ([ undefined, "daily", "weekly" ]) ) {
 		assert.equal( art.questMarkerResource( GOING, category ), "res/etc/quest_mark_g.bsr" );
 		assert.equal( art.questMarkerResource( TOO_LOW, category ), "res/etc/quest_mark_r.bsr" );
 	}
@@ -69,4 +69,24 @@ test("the categories file decodes by quest id and refuses a bad shape", () => {
 			} ),
 		/categories/
 	);
+});
+
+test("turning the row on or off republishes the gameplay plane at once", async () => {
+	const { createGameplay } = await import(
+		"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
+	);
+	const { experimentalOptions, experimentalGameplay } = await import(
+		"../../src/engine/foundation/ui/experimental-options.ts"
+	);
+	const g = createGameplay( () => {} );
+	g.bootstrap( {} );
+	g.take();
+	assert.equal( g.take(), null, "nothing changed since the last take" );
+	g.experimental( experimentalGameplay( experimentalOptions( { questMarkerColors: true } ) ) );
+	assert.equal( g.take()?.questMarkerColors, true, "the row's change alone publishes the plane" );
+	g.experimental( experimentalGameplay( experimentalOptions( { questMarkerColors: false } ) ) );
+	const off = g.take();
+	assert.ok( off, "turning it off publishes too" );
+	assert.equal( off.questMarkerColors, undefined );
+	g.dispose();
 });

@@ -271,6 +271,7 @@ test("quest marker colours draw the category's v1.696 mark when on, the native s
 	for ( const name of [ "quest_mark_y", "quest_mark_b", "quest_mark_g", "ex_mark_b" ] ) {
 		value.models[`res/etc/${name}.bsr`] = { ...start, glb: `/assets/skillfx/etc/${name}.glb` };
 	}
+	delete value.models["res/etc/port_quest_mark_p.bsr"];
 	const categories = {
 		format: "sro-quest-marker-categories",
 		version: 1,

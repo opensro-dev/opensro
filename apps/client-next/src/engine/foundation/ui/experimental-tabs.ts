@@ -291,6 +291,15 @@ export const EXPERIMENTAL_TABS = [
 				title: "Other",
 				rows: [
 					{
+						// Port-only, on unless turned off (owner, 2026-12-10): off
+						// is the v1.150 scroll markers.
+						key: "questMarkerColors",
+						id: "experimental-quest-marker-colors",
+						label: "Quest marker colours",
+						description: "NPC quest marks: ? and ! coloured by quest type (daily, weekly).",
+						origin: "later-native:v1.696"
+					},
+					{
 						key: "safeLoadingScreen",
 						id: "experimental-safe-loading-screen",
 						label: "Safe loading screen",
@@ -377,14 +386,6 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-homing-projectiles",
 						label: "Homing projectiles",
 						description: "Steer straight projectiles toward a moving target."
-					},
-					{
-						// Port-only: off is the v1.150 scroll markers.
-						key: "questMarkerColors",
-						id: "experimental-quest-marker-colors",
-						label: "Quest marker colours",
-						description: "NPC quest marks: ? and ! coloured by quest type (daily, weekly).",
-						origin: "later-native:v1.696"
 					},
 					{
 						// Port-only, not native (#4527): off is the
