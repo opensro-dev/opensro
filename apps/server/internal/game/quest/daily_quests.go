@@ -363,6 +363,23 @@ func DailyQuestsFromEnv(getenv func(string) string) (bool, error) {
 
 /*
 ================
+DailyQuestCodenamesOfKind
+
+The table's codenames whose objective is kind ("kill", "jobwar").
+================
+*/
+func DailyQuestCodenamesOfKind(kind string) []string {
+	var codes []string
+	for _, row := range dailyQuestRows {
+		if row.Objective.Kind == kind {
+			codes = append(codes, row.Codename)
+		}
+	}
+	return codes
+}
+
+/*
+================
 Definitions.CloseDailyQuests
 
 Marks every daily of the table unavailable for acceptance (the switch is
@@ -370,7 +387,20 @@ off). Called once at boot, before any character can talk to a manager.
 ================
 */
 func (d *Definitions) CloseDailyQuests(reason string) {
-	for _, code := range DailyQuestCodenames(false) {
+	d.CloseDailyQuestCodenames(DailyQuestCodenames(false), reason)
+}
+
+/*
+================
+Definitions.CloseDailyQuestCodenames
+
+Marks the named dailies unavailable for acceptance (a jobwar daily on a
+shard without the Job War); an accepted one still turns in. Called once
+at boot.
+================
+*/
+func (d *Definitions) CloseDailyQuestCodenames(codes []string, reason string) {
+	for _, code := range codes {
 		if def, ok := d.byCodename[code]; ok {
 			def.AcceptanceUnavailable = reason
 		}

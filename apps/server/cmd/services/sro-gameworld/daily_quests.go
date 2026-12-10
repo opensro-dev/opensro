@@ -9,7 +9,9 @@ at boot whether they are offered. Off is native: every daily is closed
 (no manager offers one). On needs the managers standing
 (SRO_DAILY_QUEST_MANAGERS) and every enabled daily's rows in the build
 (staged by the managers' layer, which needs SRO_V1696_ROOT): a missing
-daily refuses the boot rather than offering nothing in silence.
+daily refuses the boot rather than offering nothing in silence. A jobwar
+daily (port-only, custom) is closed on a shard without SRO_JOB_WAR, which
+alone could complete it.
 
 ===========================================================================
 */
@@ -20,11 +22,18 @@ import (
 	"os"
 
 	"opensro.online/server/internal/game/quest"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-// dailyQuestsOffReason is a closed daily's acceptance refusal.
-const dailyQuestsOffReason = "SRO_DAILY_QUESTS is off"
+const (
+	// dailyQuestsOffReason is a closed daily's acceptance refusal.
+	dailyQuestsOffReason = "SRO_DAILY_QUESTS is off"
+	// dailyJobWarOffReason closes the jobwar dailies without the event.
+	dailyJobWarOffReason = "SRO_JOB_WAR is off"
+	// dailyJobWarKind is the table's jobwar objective kind.
+	dailyJobWarKind = "jobwar"
+)
 
 /*
 ================
@@ -36,6 +45,7 @@ What the switch reads and changes of the loaded quest definitions.
 type dailyQuestDefinitions interface {
 	ByCodename(codename string) (*quest.Definition, bool)
 	CloseDailyQuests(reason string)
+	CloseDailyQuestCodenames(codes []string, reason string)
 }
 
 /*
@@ -68,6 +78,9 @@ func applyDailyQuestSwitch(defs dailyQuestDefinitions) error {
 		if _, ok := defs.ByCodename(code); !ok {
 			return fmt.Errorf("%s=on but daily quest %s has no staged rows: build with SRO_V1696_ROOT set (the managers' layer stages them)", quest.EnvDailyQuests, code)
 		}
+	}
+	if !monster.JobWarEnabled() {
+		defs.CloseDailyQuestCodenames(quest.DailyQuestCodenamesOfKind(dailyJobWarKind), dailyJobWarOffReason)
 	}
 	return nil
 }

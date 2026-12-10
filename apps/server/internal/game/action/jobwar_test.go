@@ -736,3 +736,39 @@ func TestJobWarRewardNoticeNamesOnlyWhatItPays(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestPayJobWarRefreshesQuestObjective
+
+A credited payout runs the quest updater inside the payment door, after
+the key is written, and its frames travel with the payment's; review
+focus 4: a retry that finds the key credits nothing and refreshes
+nothing.
+================
+*/
+func TestPayJobWarRefreshesQuestObjective(t *testing.T) {
+	rt, c, _ := jobWarPayFixture(t)
+	p := jobWarPayout(c, jobwar.PayoutHunterBase, 1, jobwar.Reward{Gold: 10})
+	quest := wire.Frame{Opcode: 0x30d5}
+	var seen [][]string
+	rt.UpdateQuestJobWar = func(live *enterworld.Character) ([]wire.Frame, bool) {
+		seen = append(seen, append([]string(nil), live.PaidJobWarKeys()...))
+		return []wire.Frame{quest}, true
+	}
+	frames := rt.PayJobWar(testDivision, c, p)
+	if len(seen) != 1 || !jobWarPaidHolds(seen[0], jobwar.PayoutKey(p)) {
+		t.Fatalf("the updater saw %v, want the new key once", seen)
+	}
+	found := false
+	for _, frame := range frames {
+		found = found || frame.Opcode == quest.Opcode
+	}
+	if !found {
+		t.Fatalf("the quest frame is not in the payment's frames: %+v", frames)
+	}
+	rt.PayJobWar(testDivision, c, p)
+	if len(seen) != 1 {
+		t.Fatalf("a repaid payout refreshed the quest again (%d calls)", len(seen))
+	}
+}

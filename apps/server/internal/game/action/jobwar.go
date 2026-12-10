@@ -233,6 +233,12 @@ func (rt *Runtime) PayJobWar(division string, c *enterworld.Character, p jobwar.
 			frames = append(frames, goldFrame(live))
 		}
 		live.SetPaidJobWarKeys(appendJobWarPaid(live.PaidJobWarKeys(), key, at))
+		// The Job War daily reads the keys just written: a participation
+		// credited now completes it in the same door (port-only, custom).
+		if rt.UpdateQuestJobWar != nil {
+			quest, _ := rt.UpdateQuestJobWar(live)
+			frames = append(frames, quest...)
+		}
 		credited = true
 		return true
 	})
