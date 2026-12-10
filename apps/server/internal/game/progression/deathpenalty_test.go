@@ -154,3 +154,21 @@ func TestJobExpMovesThiefAndHunterContribution(t *testing.T) {
 		t.Fatalf("a trader's job EXP contributed %d", trader.Job.WeeklyReward)
 	}
 }
+
+/*
+================
+TestJobExpAccumulatesAtTheTopGrade
+
+The job-info add's grade < 7 gate: at grade 7 a gain accumulates without
+reading the curve, whose grade 7 row is -1 (leveldata keeps no value),
+and still moves the week's contribution.
+================
+*/
+func TestJobExpAccumulatesAtTheTopGrade(t *testing.T) {
+	top := &enterworld.Character{}
+	top.Job.Type, top.Job.Grade, top.Job.Exp, top.Job.WeeklyReward = 3, 7, 100, 10
+	frames, ok := AddJobExp(top, deathLevels{}, 7500000)
+	if !ok || top.Job.Grade != 7 || top.Job.Exp != 7500100 || top.Job.WeeklyReward != 7500010 || len(frames) != 1 {
+		t.Fatalf("grade 7 add = %v, job %+v", ok, top.Job)
+	}
+}

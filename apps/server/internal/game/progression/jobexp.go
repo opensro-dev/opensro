@@ -57,15 +57,21 @@ func AddJobExp(c *enterworld.Character, levels enterworld.JobLevelDataSource, de
 		job.Exp = uint32(max(0, exp+delta))
 		return jobExpFrames(c), true
 	}
+	// The grade < 7 gate comes before the curve: the grade 7 row holds -1
+	// (leveldata keeps no value), so a top-grade gain only accumulates.
+	if job.Grade >= maxJobGrade {
+		job.Exp = uint32(min(exp+delta, int64(^uint32(0))))
+		return jobExpFrames(c), true
+	}
 	need, ok := levels.JobExpRequired(int64(job.Grade), job.Type)
 	if !ok {
 		return nil, false
 	}
-	if job.Grade < maxJobGrade && exp+delta >= need {
+	if exp+delta >= need {
 		job.Grade++
 		job.Exp = uint32(exp - need + delta)
 	} else {
-		job.Exp = uint32(min(exp+delta, int64(^uint32(0))))
+		job.Exp = uint32(exp + delta)
 	}
 	return jobExpFrames(c), true
 }
