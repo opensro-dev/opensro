@@ -1,0 +1,343 @@
+/*
+===========================================================================
+
+public_rules_systems.go - the systems rows of the public rules page
+
+One run of the "Original vs OpenSRO" list, in the page's display order
+(public_rules.go joins the runs). The game systems: jobs and Most Wanted, teleports and movement, the Magic POP machine, the social windows, notices, rankings, honor and the events.
+
+===========================================================================
+*/
+package main
+
+import (
+	"fmt"
+	"os"
+
+	livepresence "opensro.online/server/internal/game/social"
+
+	"opensro.online/server/internal/agent/publicstats"
+	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/dynamicranking"
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
+	"opensro.online/server/internal/game/social/chat"
+	"opensro.online/server/internal/game/social/eventbot"
+	"opensro.online/server/internal/game/tunables"
+	"opensro.online/server/internal/game/uniquehistory"
+	"opensro.online/server/internal/game/uniquestatus"
+	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/movement"
+	"opensro.online/server/internal/game/world/townarea"
+)
+
+/*
+================
+systemsRules
+
+The rows in display order, each read through the function the game
+reads its setting with.
+================
+*/
+func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicstats.Rule {
+	// The Magic POP page reports what the machine serves, not just the
+	// switch: the flag is on while its tables are absent, and the v1.150
+	// machine and pool v2 are what ConfigureGacha settled.
+	gachaV1696, gachaPoolV2 := items.GachaRuleState()
+	thiefCartTownAreasOn, _ := townarea.ThiefCartTownAreasFromEnv()
+	rideFactor, rideOn, _ := enterworld.MallRideSpeedFromEnv()
+	flagWar, _ := action.FlagWarSettingsFromEnv()
+	testKills := settings.Int(tunables.MostWantedTestKills)
+	magicPopSealNow := magicPopSealRuleNow()
+	eventBotNow := "Nobody answers to the name EventBot; no automated chat events run."
+	if eventbot.EnabledFromEnv() {
+		eventBotNow = "EventBot announces the schedule file's chat events, takes entries and answers by whisper, draws each round's winner and pays the file's item prize (audited, capped per account per day)."
+	}
+	return []publicstats.Rule{
+		{Flag: monster.EnvJobMonsterAggression, On: monster.JobMonsterAggressionFromEnv(),
+			Native: "Thief and hunter monsters wait out the ordinary spawn hold before they can attack, and hit for their authored damage.",
+			Now:    "Thief and hunter monsters attack as soon as they spawn, and their damage is doubled.",
+			Why:    "Owner request (#2474) so a trade-run ambush is a threat from the first second; the original returns with one setting."},
+		{Flag: enterworld.EnvJobTransportSpeed, On: enterworld.JobTransportSpeedFromEnv(),
+			Native: "Job trade transports move at their original speed.",
+			Now:    "Job trade transports walk and run 30% faster.",
+			Why:    "Owner request (#2474) so a loaded transport is not run down as easily; the original returns with one setting."},
+		{Flag: action.EnvTransportFollow, On: action.TransportFollowFromEnv(),
+			Native: "A trade transport you step off stays where it stands, and you cannot walk more than 100 m away from it.",
+			Now:    "A trade transport you step off follows you on foot, like a pet.",
+			Why:    "Requested for the beta so a trader or a thief can fight or loot beside the cargo; the original returns with one setting."},
+		{Flag: action.EnvTransportFollowTether, On: action.TransportFollowFromEnv() && action.TransportFollowTetherFromEnv(),
+			Native: "A trade transport you step off stays put; the 100 m limit holds you near where it stands.",
+			Now:    "While your transport follows you, you still cannot walk more than 100 m away from it.",
+			Why:    "So a trader cannot run far ahead of a transport held back by a fight; it applies only while transports follow."},
+		{Flag: action.EnvJobGoodsTeleport, On: action.JobGoodsTeleportFromEnv(),
+			Native: "With a trade transport out you cannot use a town gate, a return scroll or the reverse return (ferries are allowed).",
+			Now:    "You can use town gates, return scrolls and the reverse return with a trade transport out; the transport travels with you.",
+			Why:    "Requested for the beta, for testing trade runs; the original returns with one setting."},
+		{Flag: townarea.EnvThiefCartTownAreas, On: thiefCartTownAreasOn,
+			Native: "A thief with a transport out is stopped at a town's protected ground; the outer streets of some towns are open ground the cart can reach.",
+			Now:    "The cart is also stopped at the walls of those towns (Hotan, Constantinople and Samarkand).",
+			Why:    "Owner decision: thieves should not bring stolen goods into any part of a town."},
+		{Flag: action.EnvMostWanted, On: action.MostWantedFromEnv(),
+			Native: "Job kills earn job EXP only.",
+			Now: "Each job kill while suited adds to a streak; every 10 is a wanted level (up to 10), worth +1 STR, +1 INT and +1% move speed each, " +
+				"and 1%/2%/3% more damage dealt and less taken at levels 3/5/10. Killing a wanted player pays 100,000,000 gold per level. " +
+				"Kills of your own account, party, guild or union never count, and one victim counts at most 3 times an hour. Death or taking the suit off ends the streak.",
+			Why: "Requested for the beta, to reward job-war streaks and put a price on them; the original returns with one setting."},
+		{Flag: action.EnvMostWantedTest, On: action.MostWantedFromEnv() && action.MostWantedTestFromEnv(),
+			Native: "There is no Most Wanted rule.",
+			Now: fmt.Sprintf("Most Wanted is in test pacing: %d job kills a wanted level (level 10 at %d), the same player counts every time, and the bounty is %s gold per level.",
+				testKills, 10*testKills, groupedGold(settings.Int(tunables.MostWantedTestBounty))),
+			Why: "Temporary, for testing the rule quickly without moving real gold; the ordinary rule returns with one setting."},
+		{Flag: action.EnvMostWantedBountyTransfer, On: action.MostWantedFromEnv() && action.MostWantedBountyTransferFromEnv(),
+			Native: "There is no bounty; a kill moves no gold.",
+			Now:    "A wanted player's bounty comes out of their own gold: the killer takes up to 100,000,000 per wanted level, never more than the wanted player carries. No new gold enters the game.",
+			Why:    "Requested for the beta so a bounty puts the wanted player's own gold at stake; the original returns with one setting."},
+		{Flag: action.EnvMostWantedStreakNotice, On: action.MostWantedFromEnv() && action.MostWantedStreakNoticeFromEnv(),
+			Native: "There is no Most Wanted rule.",
+			Now:    "After every job kill that counts toward Most Wanted, you see your progress to the next wanted level, such as \"Most Wanted: 3/10 to LV 1\". Only you see it.",
+			Why:    "Requested after players could not tell whether their kills counted; the rule without the notice returns with one setting."},
+		{Flag: action.EnvMostWantedCOSKills, On: action.MostWantedFromEnv() && action.MostWantedCOSKillsFromEnv(),
+			Native: "There is no Most Wanted rule.",
+			Now:    "A job kill your attack pet or other companion delivers counts toward your streak, wanted level and bounties as if you had dealt the blow yourself.",
+			Why:    "Requested so a companion's killing blow is not lost to the rule; the original returns with one setting."},
+		{Flag: action.EnvTradeTiers, On: action.TradeTiersFromEnv(),
+			Native: "Every trade good is worth 348 gold, a caravan's stars count its goods against the trader's level, and every route pays its listed price.",
+			Now: "Trade goods are worth 21 times as much (7,308 for a 348 good): buying, selling, stolen goods at the Den and the cargo value all scale, so profit, trader job EXP, hunter shares, the weekly trade pool and the fortress trade tax are 21 times larger too. " +
+				"Stars follow the cargo's gold value: 1 star below 10M, 2 from 10M, 3 from 20M, 4 from 35M, 5 from 50M (bandits, the trade-scale menu and the stars in the transport's bag follow them). " +
+				fmt.Sprintf("Selling between Jangan and another town raises the PROFIT (sale minus cost), both ways: Donwhang +%d%%, Hotan +%d%%, Samarkand +%d%%, Constantinople +%d%%.",
+					settings.Int(tunables.TradeRouteDonwhangPercent), settings.Int(tunables.TradeRouteHotanPercent),
+					settings.Int(tunables.TradeRouteSamarkandPercent), settings.Int(tunables.TradeRouteConstantinoplePercent)) +
+				fmt.Sprintf(" A 5-star caravan is a target: everyone nearby sees its stars over the transport. A thief who sells a 5-star load earns +%d%% more gold, "+
+					"hunters escorting a trader's 5-star sale earn +%d%% more gold, and a hunter who kills a thief caught attacking a 5-star caravan earns up to +%d%% more job experience: "+
+					"the bounty scales with the robbed cargo against the largest ordinary full load, and never pays less than +%d%%.",
+					settings.Int(tunables.TradeFiveStarThiefPercent), settings.Int(tunables.TradeFiveStarHunterPercent),
+					settings.Int(tunables.TradeFiveStarBountyPercent), settings.Int(tunables.TradeFiveStarBountyFloorPercent)),
+			Why: "Requested for the beta so bigger loads and longer roads pay; the original returns with one setting."},
+		{Flag: action.EnvTeleportGrace, On: action.TeleportGraceFromEnv(),
+			Native: "Only a revival makes you briefly untouchable; a scroll, gate or move arrives as attackable as you left.",
+			Now:    "After a return scroll, reverse return scroll, gate or move, you are untouchable for 6 seconds (11 in a fortress war) once loading ends: monsters ignore you and you cannot attack.",
+			Why:    "Requested so a slow load cannot end with monsters already attacking; the original returns with one setting."},
+		{Flag: action.EnvQuickFuse, On: action.QuickFuseFromEnv(),
+			Native: "Fuse plays a short preparation effect (about 0.8 s) before the attempt is sent, and the window takes no new press until the result effect has played.",
+			Now:    "Fuse sends the attempt at once and takes the next press as soon as the result arrives; the effects still play.",
+			Why:    "Requested so repeated fusing is not slowed by the animation; the success rates are unchanged, and the original timing returns with one setting."},
+		{Flag: action.EnvJobSuitHidesArmor, On: action.JobSuitHidesArmorFromEnv(),
+			Native: "Only a thief suit hides the armour worn under it; trader and hunter suits are drawn over it.",
+			Now:    "Trader and hunter suits hide worn armour too.",
+			Why:    "Requested for the beta, so every job suit reads clearly; the original look returns with one setting."},
+		{Flag: action.EnvJobSuitTiers, On: action.JobSuitTiersFromEnv(),
+			Native: "A job suit shows your job and gates job play; it grants no stats.",
+			Now: "While you wear a job suit, your job level grants a tier: tier 1 at job level 1, then at 2, 3, 5 and 7. " +
+				"A tier adds STR and INT (1, 5, 10, 15 and 20 by tier) and 1% move speed per tier, shown as a buff with your job's icon for 7 days from each wear. " +
+				"Taking the suit off ends it; which suit you wear only picks the look, and every suit still asks its own job level to wear.",
+			Why: "Requested for the beta, to make job levels worth climbing in China and Europe alike; the original returns with one setting."},
+		{Flag: action.EnvJobDressTownSpawn, On: action.JobDressTownSpawnFromEnv(),
+			Native: "Putting a job suit on or taking it off leaves you where you stand.",
+			Now:    "Once the suit is on or off, you reappear at the spawn point of the nearest town.",
+			Why:    "Requested so a rival job player who watched you change cannot follow you; the original returns with one setting."},
+		{Flag: "SRO_JOB_BLOCK_RESURRECTION_SCROLL", On: settings.Int(tunables.JobBlockResurrectionScroll) == 1,
+			Native: "A player in a job suit who falls can use a resurrection scroll like anyone else.",
+			Now:    "While you wear a job suit, resurrection scrolls cannot be used.",
+			Why:    "Requested so a job player who falls cannot get straight back up in the fight; the original returns with one setting."},
+		{Flag: "SRO_JOB_BLOCK_REVERSE_RETURN_SCROLL", On: settings.Int(tunables.JobBlockReverseReturnScroll) == 1,
+			Native: "A player in a job suit can use a reverse return scroll to go back to their last recall or death point.",
+			Now:    "While you wear a job suit, reverse return scrolls cannot be used.",
+			Why:    "Requested so a job player cannot jump straight back to where they fell; the original returns with one setting."},
+		{Flag: action.EnvMoonlitThiefSuit, On: action.MoonlitThiefSuitFromEnv(),
+			Native: "The level-20 thief suits look as they always have: a black hood with red trim, or the European suit's own look.",
+			Now:    "They wear the Moonlit Ash look: the higher thief suit's outfit in ash-silver silk with pale-gold trim. Only the look changes.",
+			Why:    "Picked for the beta by the community's balance advisor; the original look returns with one setting."},
+		{Flag: chat.EnvWhisperJobAlias, On: chat.WhisperJobAliasEnabled(),
+			Native: "A whisper resolves its target by character name only; a job alias cannot be whispered to.",
+			Now:    "A whisper typed to the job alias of a player wearing their job suit reaches that player.",
+			Why:    "Every name a player can see should be a name the server can route to."},
+		{Flag: action.EnvFastDenReturn, On: action.FastDenReturnFromEnv(),
+			Native: "The Bandit Den Return Scroll counts down 5 minutes before the thief arrives.",
+			Now:    "It counts down 2 minutes 30 seconds.",
+			Why:    "Owner-approved for the beta; the original countdown returns with one setting."},
+		{Flag: action.EnvUniqueDamageRank, On: action.UniqueDamageRankFromEnv(),
+			Native: "When a unique dies, the shard is told only who killed it.",
+			Now:    "Everyone who damaged it also sees the twelve players who did the most damage, with each one's share and party place, and their own place.",
+			Why:    "So every attacker sees what their part was. Off by default; the original notice alone is the native setting."},
+		{Flag: eventbot.EnvEventBot, On: eventbot.EnabledFromEnv(),
+			Native: "Nobody answers to the name EventBot; the original runs no automated chat events.",
+			Now:    eventBotNow,
+			Why:    "Automated chat events from the shard's schedule file, with drawn winners and audited item prizes. Off by default; the original silence is the native setting."},
+		{Flag: movement.EnvCaveSeamStep, On: movement.CaveSeamStepFromEnv(),
+			Native: "A monster chasing you through a cave can get stuck pacing at a few doorways.",
+			Now:    "It steps through those doorways and keeps following.",
+			Why:    "The original's whole-unit steps stop just short of a few doorways; the original step returns with one setting."},
+		{Flag: movement.EnvCaveModernChase, On: movement.CaveModernChaseFromEnv(),
+			Native: "A monster chasing you through a cave follows the original's room-by-room route, which can leave it pacing back and forth in some rooms.",
+			Now:    "It follows a modern path planner that finds the way through the rooms and corridors to you.",
+			Why:    "Owner-approved for gameplay: in tests the original route lost more chases; the original route returns with one setting."},
+		{Flag: movement.EnvCaveObstacleEscape, On: movement.CaveObstacleEscapeFromEnv(),
+			Native: "A monster standing inside the space of a cave pillar cannot step further in, which blocks two ramps in the Donwhang cave for chasing monsters.",
+			Now:    "A monster can walk out of a pillar's space in any direction; walking into one from outside is still blocked. Players' own walking is unchanged.",
+			Why:    "Owner-approved for gameplay: those ramps trapped chasing monsters; the original pillar test returns with one setting."},
+		{Flag: movement.EnvClosedObjectRescue, On: movement.ClosedObjectRescueFromEnv(),
+			Native: "A character that logs in inside a tree trunk or a rock stays there and cannot walk out.",
+			Now:    "Logging in inside one moves the character to the nearest open ground.",
+			Why:    "A player was stuck inside a tree with every move refused; the original returns with one setting."},
+		{Flag: movement.EnvDeepWaterRefusal, On: movement.DeepWaterRefusalFromEnv(),
+			Native: "A character can walk anywhere the ground allows, including along the bottom of deep water.",
+			Now:    "A click on a spot more than 12 units under water is refused.",
+			Why:    "An early port rule kept characters out of deep water; the original returns with one setting."},
+		{Flag: action.EnvDenNoTransportSummon, On: action.DenNoTransportSummonFromEnv(),
+			Native: "A transport can be summoned while the Bandit Den Return Scroll counts down.",
+			Now:    "No transport can be summoned during that countdown.",
+			Why:    "Thieves left stolen goods on the ground and loaded them just before arriving; the original rule returns with one setting."},
+		{Flag: action.EnvMagicPopV1696, On: gachaV1696,
+			Native: "The Magic Pop machine offers twelve fixed prizes on one page: six degree 7-8 Seal of Star weapons and six consumables.",
+			Now:    "The machine is the later client's Magic POP: a select window picks a class, type and degree, and its prize table pages through event Seal gear and more.",
+			Why:    "The owner chose the later client's Magic POP as the default; the original machine returns with one setting."},
+		{Flag: action.EnvGachaPoolV2, On: gachaPoolV2,
+			Native: "Magic Pop's six weapon prizes are the degree 7-8 Seal of Star weapons, and the losing pool carries no Hwan scroll.",
+			Now:    "The six weapons pay their degree-9 Star (Seal of Star) step at 30 in 10000 each, and a losing ticket can draw a Hwan scroll at 300 in 10000. Applies only while the v1.696 Magic POP is off.",
+			Why:    "Owner-approved for the beta so a ticket can pay a Star weapon; the retail pool returns with one setting."},
+		{Flag: action.EnvMagicPopSealChances, On: action.MagicPopSealChancesActive(),
+			Native: "A Magic Pop seal prize wins at its table chance: at degree 9, 30 in 10000 for Star, 20 for Moon and 10 for Sun.",
+			Now:    magicPopSealNow,
+			Why:    "Owner-approved so the tickets uniques leave pay seals to players who play; the table chances return with one setting."},
+		{Flag: action.EnvTraderCargoDrop, On: action.TraderCargoDropFromEnv(),
+			Native: "A trader killed while riding a transport, or logging out with one, takes the goods with it; only the transport's own death drops them.",
+			Now: "A trader killed while riding drops the goods around the transport. Logging out outside a town kills a loaded transport where it stands and drops " +
+				"its goods; in town the transport is dismissed as before. A parked transport stays when its trader dies, and a server restart drops nothing.",
+			Why: "Traders made goods vanish by dying on the transport or logging out when thieves or hunters caught them; the original rule returns with one setting."},
+		{Flag: action.EnvPremiumUpgrade, On: action.PremiumUpgradeFromEnv(),
+			Native: "A premium time ticket refuses while any premium already runs; the running one must expire first.",
+			Now: "Using a strictly higher-grade premium of the same family (a bigger daily allowance first, then a longer period) replaces the running lower one. " +
+				"A full premium likewise replaces a running skill-only ticket at any grade; a skill-only ticket never replaces a running full premium. " +
+				"The replaced ticket's unused time is added to the new ticket's end and the daily allowance restarts with the new ticket; lower or equal grades still refuse.",
+			Why: "Owner request (#1624): a better premium bought with silk could not be used until a four-week ticket expired."},
+		{Flag: enterworld.EnvMallTransportSpeed, On: enterworld.MallTransportSpeedFromEnv(),
+			Native: "Item Mall transports (buffalo, rhinoceros, white elephant) move at their listed speed.",
+			Now:    "They move 50% faster.",
+			Why:    "Requested for the beta; the original speed returns with one setting."},
+		{Flag: enterworld.EnvMallRideSpeed, On: rideOn,
+			Native: "Item Mall riding vehicles (ostrich, scarab, tiger) and pets move at their listed speed.",
+			Now:    fmt.Sprintf("They move %.0f%% faster.", (rideFactor-1)*100),
+			Why:    "Requested for the beta; the original speed returns with one setting."},
+		{Flag: action.EnvAnnounceSoxDrop, On: action.AnnouncementsFromEnv().SoxDrop,
+			Native: "A Seal of Star, Moon or Sun drop is not announced.",
+			Now: fmt.Sprintf("Everyone sees a seal drop notice for degree %d and above: a Star's stays in the Event chat lines, while a Moon's and a Sun's also show in the top-centre banner; a Sun's leads with SEAL OF SUN and its line is coloured, as the Star's and Moon's are by their tiers.",
+				settings.Int(tunables.SoxNoticeMinDegree)),
+			Why: "Requested for the beta; the original quiet drop returns with one setting."},
+		{Flag: "SRO_STABLE_PURIFY_CHANCE", On: settings.Int(tunables.StablePurifyChance) != tunables.StablePurifyChanceNative,
+			Native: fmt.Sprintf("Purifying the Sunset Witch's stable with holy water yields a Stable Filth on a roll of %d in 101.", tunables.StablePurifyChanceNative+1),
+			Now:    fmt.Sprintf("It yields a Stable Filth on a roll of %d in 101.", settings.Int(tunables.StablePurifyChance)+1),
+			Why:    "Owner-approved (#3714): the stable's native odds ask many holy waters for five Filths."},
+		{Flag: action.EnvSealBoard, On: action.SealBoardFromEnv(),
+			Native: "A seal drop is the looter's own business; nothing tallies them.",
+			Now:    "The site's seal board counts the week's Star, Moon and Sun drops for each job alias, resetting every Monday. Aliases only: no character names, and a player who hides from the public pages is not on it.",
+			Why:    "Owner-approved vote (#1604 P9), so the week's seal luck is visible without naming anyone's characters."},
+		{Flag: action.EnvJobHonor, On: action.JobHonorFromEnv(),
+			Native: "Jobs have only their native ranking; nothing scores honor.",
+			Now:    "A trader's sale scores honor points from its profit and a thief's sale at the thieves' merchant scores more, up to 250 a run and 1000 a day per account, shared by all its characters. Every day at 05:00 server time the last 7 days are ranked per job: #1 is King, the top 10% Gold and the top 30% Silver.",
+			Why:    "Owner-approved spec (#3530), so job play has a standing of its own that alts and bots cannot buy."},
+		{Flag: honor.EnvEnabled, On: honor.Enabled(os.Getenv(honor.EnvEnabled)),
+			Native: "Honor points come only from Academy graduations; the storage keeper's Honor Ranking ranks Academies and its buffs go to their masters.",
+			Now:    "Honor System Rework: activities award honor points to a weekly score and a permanent balance. The Honor Ranking shows the week's characters; at 00:00 and 12:00 UTC its top 50 receive the honor buffs, and every Monday 00:00 UTC the week starts over. The balance never resets and buys at the Honor Shop. Graduations no longer give honor.",
+			Why:    "Owner-approved (2026-11-30): Academy graduation was farmed with throwaway characters; honor now rewards play, and the weekly race starts fresh."},
+		{Flag: livepresence.EnvV1696Social, On: livepresence.V1696SocialFromEnv(),
+			Native: "A party matching listing shows only its title, leader, member count and level range.",
+			Now:    "With the later interface option on, right-clicking a party matching listing shows each member's race, level and two masteries, as the later client does.",
+			Why:    "Owner-approved (2026-12-03): the later interface's party, guild and community actions, behind one setting."},
+		{Flag: action.EnvAttendance, On: action.AttendanceFromEnv(),
+			Native: "There is no attendance calendar; logging in on consecutive days earns nothing.",
+			Now:    "Each account keeps one monthly attendance calendar, shared by all its characters. A day runs from 04:00 to 04:00 server time, and a new month starts empty. Each reward tier pays its listed items once per month per account.",
+			Why:    "Owner ask (#3255), so regular play has a monthly goal of its own."},
+		{Flag: action.EnvAnnouncePlus, On: action.AnnouncementsFromEnv().Plus,
+			Native: "Reinforcement results are private.",
+			Now:    "Everyone sees \"<player> advanced <item> (<seal>) to +N\" for +7 and above.",
+			Why:    "Requested for the beta; the original returns with one setting."},
+		{Flag: action.EnvAnnouncePlusTiers, On: action.AnnouncementsFromEnv().PlusTiers,
+			Native: "A +10 or +11 success reads like any other.",
+			Now:    "A +10 plus notice leads with \"Great success!\" and one of +11 or above with \"LEGENDARY!\"; +7 to +9 read as before.",
+			Why:    "Owner-approved (#1739); the plain lines return with one setting."},
+		{Flag: action.EnvAnnounceJobKill, On: action.AnnouncementsFromEnv().JobKill,
+			Native: "Job kills are not announced.",
+			Now:    "Everyone sees which job killed which (\"Thief killed Trader\"), no names.",
+			Why:    "Requested for the beta; the original returns with one setting."},
+		{Flag: action.EnvAnnounceMostWanted, On: action.AnnouncementsFromEnv().MostWanted,
+			Native: "Most Wanted levels and bounties are not announced.",
+			Now:    "Everyone sees a player's new Most Wanted level and each claimed bounty, by job alias, no names.",
+			Why:    "Requested for the beta; the original returns with one setting."},
+		{Flag: action.EnvAlchemyBreakNotice, On: action.AnnouncementsFromEnv().Break,
+			Native: "An item destroyed by reinforcement is not announced.",
+			Now:    "Everyone sees the destroyed item of a player who opted in on the account page, named by job alias (\"a player\" when they set none), never by character name.",
+			Why:    "Owner-approved vote (#1604 P7.2); the original silence returns with one setting, and the opt-in stays off until a player turns it on."},
+		{Flag: action.EnvAnnounceGachaWin, On: action.AnnouncementsFromEnv().GachaWin,
+			Native: "A Magic Pop win shows the winner a banner naming the prize, and no one learns who won.",
+			Now:    "Everyone also sees \"<player> won <prize> xN from Magic Pang\" in the Event chat lines; the winner's banner is unchanged.",
+			Why:    "Owner report (#2852); the original banner-only win returns with one setting."},
+		{Flag: action.EnvAnnouncePlusFail, On: action.AnnouncementsFromEnv().PlusFail,
+			Native: "A failed reinforcement is private.",
+			Now: fmt.Sprintf("Everyone sees \"<alias> failed +N on <item>: destroyed\", \"saved by Immortal\" or \"dropped to +M\" for a failed reinforce attempted at +%d or above, for every player who has not opted out on the account page or with /plusfail off, named by job alias (\"a player\" when they set none), never by character name.",
+				action.AnnouncementsFromEnv().PlusFailMin),
+			Why: "Owner report (#2852), made an opt-out for every player by the owner's decision (#3682), keeping the break notice's alias rule (#1738); the original silence returns with one setting, and a single player's silence returns with their opt-out."},
+		{Flag: action.EnvAnnounceFailNames, On: action.AnnouncementsFromEnv().FailNames,
+			Native: "Reinforcement results are not announced by name, success or failure (the original has no failure notices at all).",
+			Now:    "The destroyed-item and failed-reinforce notices name the character, as the success notice does, instead of the job alias.",
+			Why:    "Owner decision (2026-12-06, a player report that success and failure named players differently); the alias naming returns with one setting."},
+		{Flag: uniquestatus.EnvUniqueStatus, On: uniquestatus.Enabled(os.Getenv),
+			Native: "No window lists the uniques; a spawn or a kill is announced as it happens and then is gone.",
+			Now:    "The Unique Status window (Experimental row) lists every unique with its level, Alive or Dead, and for the dead when it died (server time) and who killed it - the same states and kill record as the public API's uniques page. A player can mark uniques to be told in game, and in the browser, when they spawn or die.",
+			Why:    "Feature request (#3531), so hunters can see which uniques are up without leaving the game; the original silence returns with one setting, and no respawn timing is ever shown."},
+		{Flag: uniquehistory.EnvUniqueHistory, On: uniquehistory.Enabled(os.Getenv),
+			Native: "A unique kill is announced as it happens and then is gone; no kill history is kept for players.",
+			Now:    "The Unique History window (Main Menu, its own Experimental row) lists the shard's latest hundred unique kills - the unique, who killed it and when (server time) - from the same kill record as the public API's uniques page.",
+			Why:    "Owner ask in the Main Menu epic (#3256), split out as #4961, so hunters can see who took a unique without leaving the game; the original silence returns with one setting, and no respawn timing is ever shown."},
+		{Flag: dynamicranking.EnvDynamicRanking, On: dynamicranking.Enabled(os.Getenv),
+			Native: "No window ranks the shard's players; who leads is outside knowledge.",
+			Now:    "The Dynamic Ranking window (Main Menu, its own Experimental row) lists the shard's top fifty players by level and by unique kills - the same boards, in the same order, as the public rankings page - composed fresh each time the window asks.",
+			Why:    "Owner ask in the Main Menu epic (#3256), split out as #4960, so who leads the shard is readable without leaving the game; the original silence returns with one setting."},
+		{Flag: enterworld.EnvMainMenu, On: enterworld.MainMenuFromEnv(),
+			Native: "The menu offers no event schedule, achievements or changelog.",
+			Now:    "The Main Menu window (Experimental row) also offers Event Schedule, which opens the week's event calendar, Achievements, which shows the progress the shard tracks, and Changelog, which shows the patch notes the catalogue publishes.",
+			Why:    "Feature request (#4962), so the week's events, a player's progress and the latest changes are readable without leaving the game; the original menu returns with one setting."},
+		{Flag: enterworld.EnvGrantName, On: enterworld.GrantNameFromEnv(),
+			Native: "No menu offers the player's titles; the name a player wears is the plain character name.",
+			Now:    "The Main Menu window (its own Experimental row) also offers Grant Name, opening the Title window, where the titles a player has earned sit and the one the player wears is chosen.",
+			Why:    "Owner ask in the Main Menu epic (#3256), split out as #4959, so earned titles can be seen and the worn one chosen without leaving the game; the original menu returns with one setting."},
+		{Flag: action.EnvJobKillNoticeRepeat, On: action.AnnouncementsFromEnv().JobKillRepeat,
+			Native: fmt.Sprintf("The same two players' job kills are announced at most once every %d minutes.",
+				settings.Int(tunables.JobKillRepeatMinutes)),
+			Now: fmt.Sprintf("Every job kill between the same two players is announced, up to %d notices a minute.",
+				settings.Int(tunables.JobKillNoticesPerMinute)),
+			Why: "Requested for the beta, so repeated kills between one pair can be seen; the window returns with one setting."},
+		{Flag: action.EnvThiefPartyBonus, On: action.ThiefPartyBonusFromEnv(),
+			Native: "A party's thieves change nothing about its monster rewards.",
+			Now: fmt.Sprintf("Each party member dressed as a thief adds %d%% monster EXP and gold for the party, up to %d%%.",
+				settings.Int(tunables.ThiefPartyPercentEach), settings.Int(tunables.ThiefPartyPercentCap)),
+			Why: "Requested for the beta, to make thieves welcome in hunting parties; the original returns with one setting."},
+		{Flag: action.EnvTradeJobBonus, On: action.TradeJobBonusFromEnv(),
+			Native: "A trade sale's party hunters take their usual share and the trader its usual profit.",
+			Now: fmt.Sprintf("The trader earns %d%% more profit per party hunter nearby (up to %d%%), and each hunter %d%% more gold per party trader (up to %d%%).",
+				settings.Int(tunables.TradeJobTraderPercentPerHunter), settings.Int(tunables.TradeJobTraderPercentCap),
+				settings.Int(tunables.TradeJobHunterPercentPerTrader), settings.Int(tunables.TradeJobHunterPercentCap)),
+			Why: "Requested for the beta, so traders and hunters gain from escorting each other; the original returns with one setting."},
+		{Flag: monster.EnvQinShiTomb, On: monster.QinShiTombFromEnv(),
+			Native: "Qin-Shi Emperor Tomb has its geometry and entrance in the v1.150 client, without monster spawns or walk-in gates; its door moves nobody.",
+			Now:    "Qin-Shi Emperor Tomb is open on all six floors: its door by Jangan admits players of level 70 and above, its gates move between floors, and its monsters are awake.",
+			Why:    "Opens the Jangan tomb dungeon shipped in the v1.150 client assets (GH #1013); the original returns with one setting."},
+		{Flag: action.EnvJanganTombTeleport, On: action.JanganTombTeleportEnabled(),
+			Native: "The Jangan teleporter does not lead into Qin-Shi Emperor Tomb; players walk in through its door.",
+			Now:    "The Jangan teleporter also offers Qin-Shi Emperor Tomb floors 1 to 3 and each corner of floor 4 for 40,000 gold, from level 70.",
+			Why:    "A quicker way to the tomb floors, on the same terms as the Alexandria rows of the same gate."},
+		{Flag: action.EnvCrossCityTeleport, On: action.CrossCityTeleportEnabled(),
+			Native: "Each town teleporter leads only to the next town on the Silk Road: Constantinople to Jangan takes four trips.",
+			Now:    "Every town teleporter (Jangan, Donwhang, Hotan, Samarkand, Constantinople) leads straight to the other four, for what the trips through the towns between cost (5,000 gold a trip: Constantinople to Jangan is 20,000).",
+			Why:    "Saves the walk between gates on long trips; the price stays what the chain of gates costs."},
+		{Flag: action.EnvFlagWarStartUTC, On: true,
+			Native: "Capture the Flag runs on the reference server's event schedule.",
+			Now: fmt.Sprintf("One Capture the Flag match a day at %02d:%02d UTC; sign-up opens ten minutes before the start at Event So-Ok (level 20 and up).",
+				flagWar.StartMinuteOfDay/60, flagWar.StartMinuteOfDay%60),
+			Why: "The owner's daily slot, so the one match a day is a meeting point."},
+		{Flag: action.EnvFlagWarMinPlayers, On: true,
+			Native: "A Capture the Flag match starts when enough players have registered for two teams.",
+			Now:    fmt.Sprintf("A match starts with at least %d registered players, split evenly between the two teams; the winning team takes a trophy.", flagWar.MinPlayers),
+			Why:    "The owner's house minimum."},
+	}
+}

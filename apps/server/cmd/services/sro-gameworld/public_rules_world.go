@@ -1,0 +1,198 @@
+/*
+===========================================================================
+
+public_rules_world.go - the world and content rows of the public rules page
+
+One run of the "Original vs OpenSRO" list, in the page's display order
+(public_rules.go joins the runs). World and content: the AI caravans, the level cap, the optional expansion's monsters, dungeons and temples, Alexandria and the daily quest managers.
+
+===========================================================================
+*/
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"opensro.online/server/internal/agent/publicstats"
+	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/caravanai"
+	"opensro.online/server/internal/game/companion"
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/alchemy"
+	"opensro.online/server/internal/game/item/commerce"
+	"opensro.online/server/internal/game/progression"
+	"opensro.online/server/internal/game/world/alexandria"
+	"opensro.online/server/internal/game/world/battlearena"
+	"opensro.online/server/internal/game/world/fortress"
+	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/pharaohtemple"
+	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/game/world/temple"
+)
+
+/*
+================
+worldRules
+
+The rows in display order, each read through the function the game
+reads its setting with.
+================
+*/
+func worldRules() []publicstats.Rule {
+	levelCap, _ := progression.LevelCapFromEnv()
+	pharaohGear, _ := monster.PharaohGearRateFromEnv()
+	fwCooldownMs := temple.EntryCooldownMs()
+	fwCooldownNow := "The Dimension Hole's reuse wait and the Forgotten World re-entry wait both last the native five hours (300 minutes)."
+	if fwCooldownMs != temple.CooldownMs {
+		fwCooldownNow = fmt.Sprintf("The Dimension Hole's reuse wait and the Forgotten World re-entry wait both last %d minutes.", fwCooldownMs/(60*1000))
+	}
+	alexandriaOn, _ := alexandria.EnabledFromEnv()
+	dailyManagersOn, _ := simulation.DailyQuestManagersFromEnv()
+	hideAlexandriaD11, _ := commerce.AlexandriaHideD11GoodsFromEnv()
+	caravanCfg := caravanai.ConfigFromEnv()
+	return []publicstats.Rule{
+		{Flag: caravanai.EnvAICaravans, On: caravanCfg.Enabled,
+			Native: "These autonomous player-like caravan agents are a port-only addition.",
+			Now: fmt.Sprintf("AI traders, hunters and thieves use the three-town highway. Nearby Hunters can escort recruiting Traders for gold, staying close for nearly the whole run, with at most %d paid deliveries per Hunter per UTC day; hiring an AI agent costs %s gold.",
+				caravanai.MaxPaidEscortsPerDay, caravanai.GoldText(caravanCfg.HireFeeGold)),
+			Why: "Populates the trade roads with optional job encounters."},
+		{Flag: progression.EnvMaxLevel, On: levelCap > progression.LevelCap,
+			Native: "The character level cap is 90.",
+			Now:    fmt.Sprintf("The character level cap is %d, using the installed v1.150 experience curve.", levelCap),
+			Why:    "Optional progression past the native cap."},
+		{Flag: monster.EnvCap110Monsters, On: monster.Cap110Enabled(),
+			Native: "The v1.150 monster population and equipment drop catalog.",
+			Now:    "Alexandria field monsters at levels 100-110 and database equipment drops through level 110.",
+			Why:    "An outdoor leveling route for the optional cap-110 expansion."},
+		{Flag: monster.EnvCap110Level100, On: monster.Cap110Level100Enabled(),
+			Native: "The expansion field population stands or falls as one switch.",
+			Now:    "Alexandria's level-100 field monsters are admitted for hunting; levels 101-110 follow the population switch.",
+			Why:    "Levels 95-99 gain a hunting ground at the level-100 monsters ahead of the full expansion."},
+		{Flag: enterworld.EnvCap110SetBonuses, On: enterworld.SetBonusesEnabled(),
+			Native: "The v1.150 client has no degree-10/11 equipment sets; a worn piece grants its own stats only.",
+			Now:    "Wearing 2, 4 or 6 pieces of one degree-11 set activates that tier - the highest met replaces the lower - reinforcing each worn piece and raising abnormal resistance.",
+			Why:    "Completes the optional cap-110 expansion's equipment sets."},
+		{Flag: monster.EnvPharaohTomb, On: monster.PharaohTombEnabled(),
+			Native: "There is no Pharaoh Tomb.",
+			Now:    "The Pharaoh Tombs open from Kings Valley, each a shared area of level 100-110 monsters and bosses.",
+			Why:    "Endgame hunting for the optional cap-110 expansion."},
+		{Flag: pharaohtemple.EnvPharaohTemple, On: pharaohtemple.Enabled(),
+			Native: "There is no Pharaoh Temple.",
+			Now:    "The Pharaoh Temple opens in the Storm and Cloud Desert: two desert gates (one for the merchant and hunter jobs, one for the thief job) lead to the Temple and its six sanctums, for characters of level 105 and over.",
+			Why:    "Endgame dungeon for the optional cap-110 expansion."},
+		{Flag: monster.EnvCap110Temple, On: monster.TempleEnabled(),
+			Native: "There is no Forgotten World.",
+			Now:    "Forgotten World's instanced worlds (Togui Village, Flame Mountain and the Shipwreck) and their monsters are loaded on the server, and the talismans register into the Collection Book. They have no entrance unless the Forgotten World entry rule is also on.",
+			Why:    "Instanced group hunting for the optional cap-110 expansion."},
+		{Flag: monster.EnvForgottenWorldEntry, On: monster.ForgottenWorldEntryEnabled(),
+			Native: "There is no way into Forgotten World.",
+			Now:    "Killing monsters can raise a Dimension Pillar; its summons drop Dimension Holes. A Hole used anywhere outside an instance world opens a gate to Togui Village, Flame Mountain or the Shipwreck that only its user can enter, within the world's level band and the re-entry limit below. Inside, clearing each hive's monsters activates the next nests, opens the area's gates and posts the v1.188 trigger notices.",
+			Why:    "Ports the v1.188 entry chain for the optional Forgotten World."},
+		{Flag: temple.EnvShipwreckFrom90, On: temple.ShipwreckFrom90Enabled(),
+			Native: "The Shipwreck's lower worlds and their Dimension Holes admit characters of level 91 to 100.",
+			Now:    "The Shipwreck's lower worlds and their Dimension Holes admit characters of level 90 to 100. Every other Forgotten World band keeps its levels.",
+			Why:    "At the level-90 cap a character can raise the Shipwreck's pillar and win its Holes, but could never use them (owner 2026-12-04)."},
+		{Flag: temple.EnvCooldownMinutes, On: fwCooldownMs != temple.CooldownMs,
+			Native: "A Dimension Hole cannot be used again for five hours (300 minutes), and the same five hours keep a player out of a Forgotten World they just entered.",
+			Now:    fwCooldownNow,
+			Why:    "Owner request (2026-12-04): on a small shard one death or a short run ended a player's evening."},
+		{Flag: monster.EnvSkytemple, On: monster.SkytempleEnabled(),
+			Native: "There is no Sky Temple.",
+			Now:    "The Sky Temple's four fields open above Jangan's Jupiter Temple, hunting grounds of monsters at levels 131 to 178.",
+			Why:    "Higher hunting grounds for the optional expansion's upper levels."},
+		{Flag: monster.EnvJanganCaveExtraNests, On: monster.JanganCaveExtraNestsEnabled(),
+			Native: "The Jangan cave's monsters stand in camps with long empty corridors and halls between them.",
+			Now:    "About 3,000 more groups of the same monsters stand in those gaps, so the floors fill evenly.",
+			Why:    "Players walked a long way between camps. Off by default; the original camps alone are the native setting."},
+		{Flag: monster.EnvAlexandriaExtraNests, On: monster.AlexandriaExtraNestsEnabled(),
+			Native: "Alexandria's field monsters stand alone, one per spot, with long empty ground between them.",
+			Now:    "Each spot holds six monsters, and about 900 more spots stand on the empty ground.",
+			Why:    "Parties found too little to hunt in Alexandria. Off by default; the original field alone is the native setting."},
+		{Flag: monster.EnvRoc, On: monster.RocEnabled(),
+			Native: "There is no Roc chain: the village chief offers none of its quests and no quest monster stands on the Roc mountain.",
+			Now:    "The village chief offers the Roc chain's first quest, and its feather masks and rock golem clones stand on the Roc mountain.",
+			Why:    "The way to the Roc, the later clients' Roc mountain boss, opens one step at a time."},
+		{Flag: monster.EnvArabia, On: monster.ArabiaEnabled(),
+			Native: "There is no Arabia.",
+			Now:    "The Arabia continent opens east of Jangan: Baghdad town, its three fields and Petra, hunting grounds of monsters at levels 120 to 130.",
+			Why:    "Higher hunting grounds for the optional expansion's upper levels."},
+		{Flag: monster.EnvBaghdadDungeon, On: monster.BaghdadDungeonEnabled(),
+			Native: "There is no Baghdad dungeon.",
+			Now:    "The Baghdad dungeon opens from the city's own portals: a shared dungeon of monsters at levels 120 to 130 beneath Baghdad.",
+			Why:    "The dungeon half of the Arabia expansion, opened apart from the continent."},
+		{Flag: monster.EnvConstantinople, On: monster.ConstantinopleEnabled(),
+			Native: "Constantinople has no fortress; Jangan's is the only fortress war.",
+			Now:    "The Constantinople fortress stands west of the city with its gates, towers and fort stone, and joins the fortress war beside Jangan's.",
+			Why:    "The second fortress of the later client, for guilds that outgrow one war."},
+		{Flag: monster.EnvHotanFortress, On: monster.HotanFortressEnabled(),
+			Native: "Hotan's fortress holds no fortress war.",
+			Now:    "The Hotan fortress joins the fortress war with its fort stone, gates and towers, and its official stands at the fortress.",
+			Why:    "A fortress the later client fights over, for guilds in the west."},
+		{Flag: monster.EnvBanditFortress, On: monster.BanditFortressEnabled(),
+			Native: "The Bandit fortress by Jangan holds no fortress war.",
+			Now:    "The Bandit fortress joins the fortress war with its fort stone, gate and towers.",
+			Why:    "The later client's fortress beside Jangan, run once the shard has guilds enough to fill it."},
+		{Flag: fortress.EnvFortIntroduction, On: fortress.IntroductionEnabled(),
+			Native: "A fortress shows no introduction text.",
+			Now:    "The guild holding a fortress can write an introduction of up to 120 letters at its fortress manager (Experimental: Fortress introduction); its master writes it, its members read it, and a fortress war's end clears it.",
+			Why:    "The later server's fortress introduction (#5341), for guilds that hold a fortress and want to say who they are."},
+		{Flag: monster.EnvJanganFortress, On: !monster.JanganFortressEnabled(),
+			Native: "Jangan's fortress holds a fortress war every week.",
+			Now:    "Jangan's fortress holds no fortress war: its list row, applications and siege world are closed.",
+			Why:    "A shard too small to fill the war; its holder and treasury are kept for when it opens again."},
+		{Flag: monster.EnvCap110Qinshi, On: monster.QinshiEnabled(),
+			Native: "The Qin-Shi Emperor Tomb holds its v1.150 monsters.",
+			Now:    "The tomb's upper floors also hold the later database's level 81-110 monsters.",
+			Why:    "Levels 91-99 gain a hunting ground in the optional cap-110 expansion."},
+		{Flag: monster.EnvJupiter, On: monster.JupiterEnabled(),
+			Native: "There is no Jupiter field.",
+			Now:    "The Jupiter field stands open: a shared area of level 111-120 monsters.",
+			Why:    "High-level hunting from a later client, imported as optional content."},
+		{Flag: monster.EnvJupiterTemple, On: monster.JupiterTempleEnabled(),
+			Native: "There are no Mirror Dimension temples.",
+			Now:    "The two Mirror Dimension temple sets stand beside the Jupiter field, each a shared area of level 111-120 monsters.",
+			Why:    "High-level hunting from a later client, imported as optional content."},
+		{Flag: monster.EnvMuhan, On: monster.MuhanEnabled(),
+			Native: "There is no Muhan, the Battlefield of Infinity.",
+			Now:    "Muhan, the Battlefield of Infinity, stands open: eight arenas (solo and party, for levels 75, 85, 95 and 105) each run twenty waves of monsters.",
+			Why:    "Wave-defence hunting from a later client, imported as optional content."},
+		{Flag: battlearena.Env, On: battlearena.Enabled(),
+			Native: "There is no Battle Arena.",
+			Now:    "The Battle Arena takes applications at the arena manager: random, party and guild matches on the later client's Score and Capture the Flag arenas, paid in arena coins the arena exchanger trades for goods.",
+			Why:    "Player-versus-player matches from a later client, imported as optional content."},
+		{Flag: monster.EnvHunting2, On: monster.Hunting2Enabled(),
+			Native: "There is no second hunting ground set.",
+			Now:    "The second hunting grounds stand open: a shared area of level 49-140 monsters.",
+			Why:    "More hunting ground from a later client, imported as optional content."},
+		{Flag: monster.EnvExportWorld, On: monster.ExportWorldEnabled(),
+			Native: "The world is the v1.150 map and the lands the port has imported.",
+			Now:    "Lands from the pinned content archive join the world, one imported area at a time.",
+			Why:    "Areas from a later client, imported as optional content."},
+		{Flag: monster.EnvPharaohGearRate, On: pharaohGear > 1,
+			Native: "A Pharaoh Tomb elite or unique rolls its equipment at the original rate.",
+			Now:    fmt.Sprintf("A Pharaoh Tomb elite or unique rolls its equipment %d times as often.", pharaohGear),
+			Why:    "The tomb's gear is rare by design; testers need to see it."},
+		{Flag: alexandria.EnvAlexandria, On: alexandriaOn,
+			Native: "The world is the v1.150 map; Alexandria is not part of it.",
+			Now:    "The Alexandria city is open, with its gates, ferry and townspeople.",
+			Why:    "Optional Alexandria expansion, imported from a later client."},
+		{Flag: commerce.EnvAlexandriaHideD11Goods, On: hideAlexandriaD11,
+			Native: "Alexandria's smith, armourer and accessory shops sell degree-11 gear and alchemy, as the original game's shops did.",
+			Now:    "Degree-11 goods are hidden from Alexandria's shops; degree-11 gear comes from monster drops only.",
+			Why:    "An operator choice for shards that want degree-11 gear earned by grinding, not bought."},
+		{Flag: companion.EnvAttackPetExpansion, On: companion.AttackPetExpansionEnabled(),
+			Native: "Growth pets use their original skills and stats.",
+			Now:    "Bear, wolf, penguin and crow have two active and three passive skill rows. Monster equipment drops can also yield same-degree pet gear with up to six bonuses; the database controls its relative drop chance.",
+			Why:    "Owner-approved attack-pet expansion; competitive and instanced worlds keep original stats."},
+		{Flag: action.EnvFellowRiding, On: action.FellowRidingFromEnv(),
+			Native: "A Fellow pet fights at your side; nobody rides one.",
+			Now:    "A summoned Fellow can be ridden: it presents its saddle model and carries its rider at its own run speed, like a transport.",
+			Why:    "The later client's Fellow riding (v1.696), admitted behind this switch; the original behaviour returns with one setting."},
+		{Flag: alchemy.EnvAlchemyBox, On: alchemy.BoxEnabled(os.Getenv(alchemy.EnvAlchemyBox)),
+			Native: "Alchemy works in the classic window, and degree-12 equipment cannot be dismantled for its advanced materials.",
+			Now:    "Alchemy opens in the tabbed Alchemy box (Manufacture, Strengthening, Disjoint, Dismantle); degree-12 equipment dismantles with an Advanced Destroyer Rondo.",
+			Why:    "The later client's Alchemy box (v1.696), admitted behind this switch; the original behaviour returns with one setting."},
+		{Flag: simulation.EnvDailyQuestManagers, On: dailyManagersOn, Native: "No town has a Daily Quest Manager.", Now: "Wei Yan (Jangan), Bai Man (Donwhang), Dasra (Hotan), Asshur (Constantinople) and Senlaf (Samarkand) stand in town and greet you; their daily quests are not offered yet.", Why: "The later client's Daily Quest Managers (v1.696), admitted behind this switch; the original town returns with one setting."},
+	}
+}
