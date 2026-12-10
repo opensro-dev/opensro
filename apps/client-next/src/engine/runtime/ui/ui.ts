@@ -19171,19 +19171,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				if ( questList?.trackedCount() ) {
 					// The HUD mini tracker (issue #4245): tracked
-					// quests at the right edge from y=267, stepping
-					// around the windows already occupying the screen.
+					// quests at the right edge from y=267, under the minimap,
+					// stepping below the windows already occupying it.
 					const entries = questList.trackerEntries( hudCopy ), [, height] = questTrackerSize( entries, 30 );
-					const obstacles = [ ...admittedWindows.values() ].flatMap( win => win.blocks );
-					const beside = obstacles.filter( r => r[0] + r[2] >= w - 324 ),
-						above = obstacles.filter( r => !(r[0] + r[2] >= w - 324) );
+					const windows = [ ...admittedWindows.values() ].flatMap( win => win.blocks );
 					const [tx, ty] = questTrackerPlacement( {
 						screenWidth: w,
 						screenHeight: h,
 						width: 324,
 						height,
-						beside,
-						above
+						windows
 					} );
 					questList.drawTracker( drawFrame, tx, ty, hudCopy );
 				}

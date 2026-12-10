@@ -115,23 +115,31 @@ test("tracker entries: title, party/guild prefix, objective lines, fold", () => 
 	assert.deepEqual( out[1].lines, [] );
 });
 
-test("placement: right edge from y 267; beside pushes left, above pushes down", () => {
-	const [x, y] = model.questTrackerPlacement(
-		{ screenWidth: 1280, screenHeight: 800, width: 324, height: 60, beside: [], above: [] }
-	);
+test("placement: right edge from y 267, under the minimap; a window it would overlap pushes it down, never left", () => {
+	const [x, y] = model.questTrackerPlacement( {
+		screenWidth: 1280,
+		screenHeight: 800,
+		width: 324,
+		height: 60,
+		windows: []
+	} );
 	assert.equal( x, 956 );
 	assert.equal( y, 267 );
-	const beside = model.questTrackerPlacement(
-		{ screenWidth: 1280, screenHeight: 800, width: 324, height: 60, beside: [ [ 950, 250, 330, 120 ] ], above: [] }
+	const wide = model.questTrackerPlacement(
+		{ screenWidth: 1280, screenHeight: 800, width: 324, height: 60, windows: [ [ 950, 250, 330, 120 ] ] }
 	);
-	assert.equal( beside[0], 950 - 324 );
-	const above = model.questTrackerPlacement(
-		{ screenWidth: 1280, screenHeight: 800, width: 324, height: 60, beside: [], above: [ [ 1000, 240, 200, 40 ] ] }
+	assert.deepEqual( wide, [ 956, 370 ], "a window at the right edge moves it below, on the same side" );
+	const narrow = model.questTrackerPlacement(
+		{ screenWidth: 1280, screenHeight: 800, width: 324, height: 60, windows: [ [ 1000, 240, 200, 40 ] ] }
 	);
-	assert.equal( above[1], 280 );
-	const clamped = model.questTrackerPlacement(
-		{ screenWidth: 250, screenHeight: 200, width: 324, height: 60, beside: [], above: [] }
-	);
+	assert.equal( narrow[1], 280 );
+	const clamped = model.questTrackerPlacement( {
+		screenWidth: 250,
+		screenHeight: 200,
+		width: 324,
+		height: 60,
+		windows: []
+	} );
 	assert.equal( clamped[0], 0 );
 });
 

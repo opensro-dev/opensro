@@ -226,15 +226,16 @@ test("a daily quest's values-only block decodes; a pick with no choices or a bad
 	}
 });
 
-test("the reward window lists Activity Honor only when the shard runs it", () => {
-	const shown = questRewardValueRows( valuesOnly, true );
-	assert.equal( shown.length, 7 );
-	assert.deepEqual( shown[6], [ QUEST_REWARD_HONOR_KEY, 20 ] );
-	assert.deepEqual( shown[1], [ "UIIT_STT_QUESTREWARD_EXP", 20000 ] );
-	assert.equal( questRewardValueRows( valuesOnly, false ).length, 6 );
-	assert.equal( questRewardValueRows( { ...valuesOnly, honor: 0 }, true ).length, 6 );
+test("a daily's reward window lists only what it pays, Activity Honor only when the shard runs it", () => {
+	assert.deepEqual( questRewardValueRows( valuesOnly, true ), [
+		[ "UIIT_STT_QUESTREWARD_EXP", 20000 ],
+		[ "UIIT_STT_QUESTREWARD_SP", 100 ],
+		[ QUEST_REWARD_HONOR_KEY, 20 ]
+	] );
+	assert.equal( questRewardValueRows( valuesOnly, false ).length, 2 );
+	assert.equal( questRewardValueRows( { ...valuesOnly, honor: 0 }, true ).length, 2 );
 	const { honor: _honor, ...selection } = { ...valuesOnly, selectionCount: 1 };
-	assert.equal( questRewardValueRows( selection, true ).length, 6 );
+	assert.equal( questRewardValueRows( selection, true ).length, 6, "a native pick keeps its six rows" );
 	assert.equal( rewardNeedsPick( valuesOnly ), false );
 	assert.equal( rewardNeedsPick( selection ), true );
 });

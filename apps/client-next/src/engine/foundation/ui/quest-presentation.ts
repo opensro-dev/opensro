@@ -74,7 +74,9 @@ questRewardValueRows
 
 The value rows the reward window lists, two per line: the six native
 rows, then Activity Honor when the block pays some and the shard runs
-Activity Honor (without it the server pays no honor, #6167).
+Activity Honor (without it the server pays no honor, #6167). A
+values-only block (a daily, port-only, custom) lists only the rows it
+pays; a native pick keeps all six as the window authors them.
 ================
 */
 export function questRewardValueRows(
@@ -90,7 +92,7 @@ export function questRewardValueRows(
 		[ "UIIT_STT_QUESTREWARD_JOBEXP", reward.jobExp ]
 	];
 	if ( activityHonor && (reward.honor ?? 0) > 0 ) rows.push( [ QUEST_REWARD_HONOR_KEY, reward.honor! ] );
-	return rows;
+	return rewardNeedsPick( reward ) ? rows : rows.filter( ( [, value] ) => value !== 0 );
 }
 
 /*
