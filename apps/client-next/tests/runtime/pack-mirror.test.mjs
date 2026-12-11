@@ -120,3 +120,22 @@ test("without a mirror every read goes to the published origin", async t => {
 	const reads = await load( t, null );
 	assert.ok( reads.every( read => read.startsWith( "network " ) ), reads.join( ", " ) );
 });
+
+test("a read the mirror serves settles like a network read: its load is marked decoding", async t => {
+	// The watchdog judges a load by its decode window only once the pipe
+	// has drained (load-progress.ts). A mirrored read that never settled
+	// its download count left the pipe busy for the session, so no load was
+	// ever marked decoding again.
+	const asset = packedAsset( false ), kinds = [];
+	t.mock.method( globalThis, "fetch", async ( url, options ) => {
+		return asset.serve( ORIGIN + new URL( url ).pathname, options );
+	} );
+	const loader = createLoader( message => kinds.push( message.kind ) );
+	t.after( () => loader.dispose() );
+	loader.receive( { kind: "pack-mirror", origin: MIRROR } );
+	loader.receive( { kind: "load", id: 1, url: ORIGIN + asset.path, limit: asset.bytes.length } );
+	const deadline = Date.now() + LOAD_DEADLINE_MS;
+	while ( !kinds.includes( "bytes" ) && Date.now() < deadline ) await settle();
+	assert.ok( kinds.includes( "bytes" ), kinds.join( ", " ) );
+	assert.ok( kinds.includes( "job-decoding" ), "the drained pipe marks the load decoding: " + kinds.join( ", " ) );
+});

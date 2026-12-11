@@ -15,7 +15,8 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-const { createLoader, transientAssetFault } = await import( "../../src/engine/runtime/assets/worker/loader.ts" );
+const { createLoader } = await import( "../../src/engine/runtime/assets/worker/loader.ts" );
+const { transientAssetFault } = await import( "../../src/engine/runtime/assets/worker/download.ts" );
 const { NO_PROGRESS_MS, settle, settleUntil, fixture, packedAsset, stallingBody } = await import(
 	"../helpers/asset-download.mjs"
 );

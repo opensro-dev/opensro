@@ -258,6 +258,45 @@
 			]
 		},
 		{
+			"consumer": "src/engine/runtime/viewer-runtime.ts",
+			"provider": "src/engine/runtime/assets/assets.ts",
+			"functions": [
+				"snapshot"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/viewer/viewer-timeline.ts",
+			"provider": "src/engine/runtime/viewer-runtime.ts",
+			"functions": [
+				"now",
+				"log"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/viewer/viewer.ts",
+			"provider": "src/engine/runtime/viewer/viewer-timeline.ts",
+			"functions": [
+				"has",
+				"mark",
+				"report"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/viewer/viewer.ts",
+			"provider": "src/engine/runtime/viewer-runtime.ts",
+			"functions": [
+				"downloads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/viewer/viewer-input.ts",
+			"provider": "src/engine/runtime/viewer/viewer.ts",
+			"functions": [
+				"ready",
+				"change"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/characters/effects/effects.ts",
 			"provider": "src/engine/runtime/viewer-runtime.ts",
 			"functions": [
@@ -742,11 +781,44 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/assets/worker/packs/blocks.ts",
+			"consumer": "src/engine/runtime/assets/worker/download.ts",
+			"provider": "src/engine/runtime/assets/worker/load-progress.ts",
+			"functions": ["started", "ended", "noteRequestTiming", "read", "transferred"]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/load-progress.ts",
 			"provider": "src/engine/runtime/assets/worker/loader.ts",
-			"functions": [
-				"download"
-			]
+			"functions": ["callback:createLoadProgress:1"]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/load-progress.ts",
+			"provider": "src/engine/runtime/assets/worker/entry.ts",
+			"functions": ["sendToHost"]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/image-load.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": ["open", "deliver"]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/model-load.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": ["open", "deliver"]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/world-load.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": ["post", "live", "deliver"]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/world-load.ts",
+			"provider": "src/engine/runtime/assets/worker/world/world.ts",
+			"functions": ["decodeSteps"]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/blocks.ts",
+			"provider": "src/engine/runtime/assets/worker/download.ts",
+			"functions": ["download"]
 		},
 		{
 			"consumer": "src/engine/runtime/platform/platform.ts",
@@ -1177,17 +1249,13 @@
 		},
 		{
 			"consumer": "src/engine/runtime/assets/worker/world/resources/resources.ts",
-			"provider": "src/engine/runtime/assets/worker/loader.ts",
-			"functions": [
-				"readWorldResource"
-			]
+			"provider": "src/engine/runtime/assets/worker/world-load.ts",
+			"functions": ["readWorldResource"]
 		},
 		{
 			"consumer": "src/engine/runtime/assets/worker/world/world.ts",
-			"provider": "src/engine/runtime/assets/worker/loader.ts",
-			"functions": [
-				"noteDecodeWork"
-			]
+			"provider": "src/engine/runtime/assets/worker/world-load.ts",
+			"functions": ["noteDecodeWork"]
 		},
 		{
 			"consumer": "src/engine/runtime/assets/worker/world/world.ts",
@@ -1197,7 +1265,7 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/assets/worker/loader.ts",
+			"consumer": "src/engine/runtime/assets/worker/world-load.ts",
 			"provider": "src/engine/runtime/assets/worker/world/resources/resources.ts",
 			"functions": [
 				"resolve",
@@ -1387,7 +1455,7 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/assets/worker/loader.ts",
+			"consumer": "src/engine/runtime/assets/worker/model-load.ts",
 			"provider": "src/engine/runtime/assets/worker/effects/program/program.ts",
 			"functions": [
 				"parseEffectProgram",
@@ -3340,7 +3408,7 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/assets/worker/loader.ts",
+			"consumer": "src/engine/runtime/assets/worker/download.ts",
 			"provider": "src/engine/runtime/assets/worker/packs/reader/manifests.ts",
 			"functions": [
 				"callback:download:4"
@@ -3348,10 +3416,8 @@
 		},
 		{
 			"consumer": "src/engine/runtime/assets/worker/packs/reader/hd-set.ts",
-			"provider": "src/engine/runtime/assets/worker/loader.ts",
-			"functions": [
-				"download"
-			]
+			"provider": "src/engine/runtime/assets/worker/download.ts",
+			"functions": ["download"]
 		},
 		{
 			"consumer": "src/engine/runtime/assets/worker/packs/reader/hd-set.ts",
@@ -3369,12 +3435,13 @@
 		},
 		{
 			"consumer": "src/engine/runtime/assets/worker/packs/reader/manifests.ts",
+			"provider": "src/engine/runtime/assets/worker/download.ts",
+			"functions": ["download", "liveManifestValidator"]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/manifests.ts",
 			"provider": "src/engine/runtime/assets/worker/loader.ts",
-			"functions": [
-				"download",
-				"hdAvailability",
-				"liveManifestValidator"
-			]
+			"functions": ["hdAvailability"]
 		},
 		{
 			"consumer": "src/engine/runtime/assets/worker/packs/reader/manifests.ts",
@@ -3413,10 +3480,8 @@
 		},
 		{
 			"consumer": "src/engine/runtime/assets/worker/packs/reader/pack-headers.ts",
-			"provider": "src/engine/runtime/assets/worker/loader.ts",
-			"functions": [
-				"download"
-			]
+			"provider": "src/engine/runtime/assets/worker/download.ts",
+			"functions": ["download"]
 		},
 		{
 			"consumer": "src/engine/runtime/assets/worker/packs/reader/pack-headers.ts",
@@ -3427,11 +3492,13 @@
 		},
 		{
 			"consumer": "src/engine/runtime/assets/worker/packs/reader/reads.ts",
-			"provider": "src/engine/runtime/assets/worker/loader.ts",
-			"functions": [
-				"activity",
-				"download"
-			]
+			"provider": "src/engine/runtime/assets/worker/load-progress.ts",
+			"functions": ["activity"]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/reads.ts",
+			"provider": "src/engine/runtime/assets/worker/download.ts",
+			"functions": ["download"]
 		},
 		{
 			"consumer": "src/engine/runtime/assets/worker/packs/reader/reads.ts",
@@ -3469,10 +3536,8 @@
 		},
 		{
 			"consumer": "src/engine/runtime/assets/worker/packs/reader/whole-packs.ts",
-			"provider": "src/engine/runtime/assets/worker/loader.ts",
-			"functions": [
-				"download"
-			]
+			"provider": "src/engine/runtime/assets/worker/download.ts",
+			"functions": ["download"]
 		},
 		{
 			"consumer": "src/engine/runtime/assets/worker/packs/shared-blocks.ts",
@@ -4906,11 +4971,81 @@
 			"reason": "Promise resolvers of background-install waiters (worker/install.ts): settled when the last foreground load releases capacity."
 		},
 		{
-			"file": "src/engine/runtime/assets/worker/loader.ts",
+			"file": "src/engine/runtime/assets/worker/download.ts",
 			"expression": "restart",
 			"function": "restartStallWindows",
 			"kind": "callback",
-			"reason": "Stall-window restarts of the downloads in flight (loader.ts downloadAttempt): a synchronous span (syncWork) or a world decode (decodeWorld) restarts each attempt's own restart closure when it ends."
+			"reason": "Stall-window restarts of the downloads in flight (download.ts downloadAttempt): a synchronous span (syncWork) or a world decode (decodeWorld) restarts each attempt's own restart closure when it ends."
+		},
+		{
+			"file": "src/engine/runtime/assets/worker/download.ts",
+			"expression": "run",
+			"function": "syncWork",
+			"kind": "callback",
+			"reason": "A world load's synchronous span (world-load.ts), run through syncWork so the stall windows restart when it ends (#2862)."
+		},
+		{
+			"file": "src/engine/runtime/assets/worker/model-load.ts",
+			"expression": "packs.read",
+			"function": "effectImages",
+			"kind": "callback",
+			"reason": "model-load.ts reads an effect's images through the pack reader the loader lends it (internal/loader-contract.ts); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/assets/worker/model-load.ts",
+			"expression": "packs.read",
+			"function": "effectMesh",
+			"kind": "callback",
+			"reason": "model-load.ts reads an effect's meshes through the pack reader the loader lends it (internal/loader-contract.ts); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/assets/worker/model-load.ts",
+			"expression": "characterModel",
+			"function": "load",
+			"kind": "callback",
+			"reason": "model-load.ts decodes a character through the model decoder the loader lends it (internal/loader-contract.ts); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/assets/worker/world-load.ts",
+			"expression": "downloads.restartStallWindows",
+			"function": "decodeWorld",
+			"kind": "callback",
+			"reason": "world-load.ts restarts the reads' stall windows after a decode the loader lends it (internal/loader-contract.ts); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/assets/worker/world-load.ts",
+			"expression": "packs.read",
+			"function": "readWorldResource",
+			"kind": "callback",
+			"reason": "world-load.ts reads a world's dependencies through the pack reader the loader lends it (internal/loader-contract.ts); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/assets/worker/world-load.ts",
+			"expression": "packs.worldAnimationManifests",
+			"function": "animateObjects",
+			"kind": "callback",
+			"reason": "world-load.ts lists a world's animation manifests through the pack reader the loader lends it (internal/loader-contract.ts); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/assets/worker/world-load.ts",
+			"expression": "characterModel",
+			"function": "animateObjects",
+			"kind": "callback",
+			"reason": "world-load.ts decodes an animated object's model through the model decoder the loader lends it (internal/loader-contract.ts); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/assets/worker/world-load.ts",
+			"expression": "downloads.syncWork",
+			"function": "loadTerrain",
+			"kind": "callback",
+			"reason": "world-load.ts packs a terrain scene as a synchronous span of the reads the loader lends it (internal/loader-contract.ts); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/assets/worker/world-load.ts",
+			"expression": "downloads.syncWork",
+			"function": "load",
+			"kind": "callback",
+			"reason": "world-load.ts packs a world scene as a synchronous span of the reads the loader lends it (internal/loader-contract.ts); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/platform/keep-awake.ts",
