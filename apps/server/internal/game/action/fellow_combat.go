@@ -54,7 +54,7 @@ const (
 	// owner at or under half HP (port-only, custom).
 	fellowGuardHPPercent = 50
 	// fellowSkillUnlockLevels: a readied slot opens, and a milestone
-	// arrives, every 30 Fellow levels (v1.696 0x6e3980).
+	// arrives, every 30 Fellow levels (v1.696 client 0x6e3980).
 	fellowSkillUnlockLevels = 30
 	// fellowEffectSource keys a readied effect's parameter writes, one
 	// source per effect slot.

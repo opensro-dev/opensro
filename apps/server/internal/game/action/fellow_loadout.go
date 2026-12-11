@@ -142,7 +142,7 @@ func fellowBook(ref *enterworld.ItemRef) bool {
 fellowUnlocked
 
 How many readied slots a Fellow of level has open: one per
-fellowSkillUnlockLevels (v1.696 0x6e3980).
+fellowSkillUnlockLevels (v1.696 client 0x6e3980).
 ================
 */
 func fellowUnlocked(level byte) byte {
