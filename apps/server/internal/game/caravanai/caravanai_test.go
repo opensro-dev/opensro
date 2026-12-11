@@ -402,11 +402,11 @@ func TestSchedulerMinActiveTradesHireableHuntersAndDistressAid(t *testing.T) {
 	for _, u := range roster {
 		counts[u.Role]++
 	}
-	if counts[RoleHunter] != 20 || counts[RoleTrader] != 10 || counts[RoleThief] != 10 {
-		t.Fatalf("roster is %v, want 20 Hunters, 10 Traders, 10 Thieves", counts)
+	if counts[RoleHunter] != RosterHunters || counts[RoleTrader] != RosterTraders || counts[RoleThief] != RosterThieves {
+		t.Fatalf("roster is %v, want %d Hunters, %d Traders, %d Thieves", counts, RosterHunters, RosterTraders, RosterThieves)
 	}
 
-	// The first step sends out two solo runs and two runs with three Hunters each.
+	// The first step sends out StandingSoloRuns solo runs and StandingEscortedRuns runs with EscortsPerRun Hunters each.
 	rt.StepAgent(context.Background(), div, "[AI]Thief_Wisp", nil, 1_000)
 	runs := func() (solo, escorted, guards, hireableHunters int) {
 		for _, u := range rt.EnsureDivisionRoster(div) {
@@ -423,8 +423,10 @@ func TestSchedulerMinActiveTradesHireableHuntersAndDistressAid(t *testing.T) {
 		}
 		return
 	}
-	if solo, escorted, guards, free := runs(); solo != 2 || escorted != 2 || guards != 6 || free != 14 {
-		t.Fatalf("want 2 solo, 2 escorted, 6 guards, 14 free Hunters; got %d %d %d %d", solo, escorted, guards, free)
+	wantGuards := StandingEscortedRuns * EscortsPerRun
+	wantFree := RosterHunters - wantGuards
+	if solo, escorted, guards, free := runs(); solo != StandingSoloRuns || escorted != StandingEscortedRuns || guards != wantGuards || free != wantFree {
+		t.Fatalf("want %d solo, %d escorted, %d guards, %d free Hunters; got %d %d %d %d", StandingSoloRuns, StandingEscortedRuns, wantGuards, wantFree, solo, escorted, guards, free)
 	}
 
 	// A robbed escorted Trader rests 30 minutes; its guards go home and a
@@ -441,9 +443,11 @@ func TestSchedulerMinActiveTradesHireableHuntersAndDistressAid(t *testing.T) {
 	if _, defeated, _ := rt.RecordPlayerAttack(div, robbed, "BanditKing", 50_000, 2_000); !defeated {
 		t.Fatal("expected the escorted Trader to be robbed")
 	}
+	respawnAt := int64(2_000) + GroupedRespawnMs
+	rt.StepAgent(context.Background(), div, robbed, nil, respawnAt)
 	rt.mu.Lock()
 	victim := rt.findAgentLocked(div, robbed)
-	if victim.CooldownUntilMs != 2_000+RobbedCooldownMs || victim.RunKind != RunNone {
+	if victim.CooldownUntilMs != respawnAt+RobbedCooldownMs || victim.RunKind != RunNone {
 		t.Fatalf("robbed Trader not on its 30 minute cooldown: %+v", victim)
 	}
 	for _, u := range rt.agents[div] {
@@ -453,8 +457,8 @@ func TestSchedulerMinActiveTradesHireableHuntersAndDistressAid(t *testing.T) {
 	}
 	rt.mu.Unlock()
 	rt.ActorSynchronized(div, robbed)
-	rt.StepAgent(context.Background(), div, "[AI]Thief_Wisp", nil, 3_000)
-	if solo, escorted, guards, _ := runs(); solo != 2 || escorted != 2 || guards != 6 {
+	rt.StepAgent(context.Background(), div, "[AI]Thief_Wisp", nil, respawnAt+1_000)
+	if solo, escorted, guards, _ := runs(); solo != StandingSoloRuns || escorted != StandingEscortedRuns || guards != wantGuards {
 		t.Fatalf("runs not refilled after the robbery: %d solo, %d escorted, %d guards", solo, escorted, guards)
 	}
 	rt.mu.Lock()

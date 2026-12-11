@@ -40,8 +40,11 @@ type caravanMovePublish struct {
 
 const caravanActorIDBase int64 = 90_000
 
-// caravanHunterRunSpeed is an AI Hunter's run speed (port-only).
-const caravanHunterRunSpeed float32 = 75
+// caravanMovementSpeedOpcode is the native 0x376f movement-speed update frame.
+const caravanMovementSpeedOpcode uint16 = 0x376f
+
+// caravanHunterRunSpeed is an AI Hunter's run speed (+40% over 75, port-only).
+const caravanHunterRunSpeed float32 = 105
 
 const (
 	caravanRoadNodesPerTick   = 64
@@ -58,16 +61,22 @@ caravanRunSpeed
 ================
 */
 func (game *gameplayPlane) caravanRunSpeed(c *enterworld.Character) float32 {
-	if c.ActiveCOS != nil {
+	var cosCode string
+	game.deps.Read(game.divisionID, func() {
+		if c.ActiveCOS != nil {
+			cosCode = c.ActiveCOS.Codename
+		}
+	})
+	if cosCode != "" {
 		if refs, ok := game.deps.Items.(enterworld.CharacterRefSource); ok {
-			if ref, found := refs.CharacterRefByCodename(c.ActiveCOS.Codename); found {
+			if ref, found := refs.CharacterRefByCodename(cosCode); found && ref.RunSpeed > 0 {
 				return ref.RunSpeed
 			}
 		}
 	}
-	// Hunters run at 75 (port-only, they must catch caravans); everyone
-	// else at the native speed, which the 50% speed potion raises to the
-	// same 75 (keepCaravanSpeed).
+	// Hunters run at 105 (+40% over 75, port-only, so they swiftly intercept
+	// threats and keep up with fast players); everyone else runs at the native
+	// speed, which the 50% speed potion raises to 75 while no transport is out.
 	if c.Job.Type == domain.JobHunter {
 		return caravanHunterRunSpeed
 	}
@@ -153,7 +162,7 @@ func (game *gameplayPlane) initCaravanActors() error {
 				return fmt.Errorf("caravan owner cannot own a transport: %s", c.Name)
 			}
 			if unit.Role == caravanai.RoleTrader {
-				c.ActiveCOS, err = game.items.NewServerActorTransport(c.RuntimeTransportGID)
+				c.ActiveCOS, err = game.items.NewServerActorTransportFor(c, c.RuntimeTransportGID)
 				if err != nil {
 					return err
 				}
@@ -214,6 +223,56 @@ outdoor detour planner; missing geometry never authorizes a straight walk.
 ================
 */
 func (game *gameplayPlane) caravanMove(name string, from, to caravanai.Waypoint, distance float32) (caravanai.Waypoint, bool) {
+	next, arrived := game.caravanMoveStep(name, from, to, distance)
+	if game.thiefCitySafeZoneBlocked(name, from, next) {
+		delete(game.caravanChords, name)
+		delete(game.caravanRoads, name)
+		return from, false
+	}
+	return next, arrived
+}
+
+/*
+================
+thiefCitySafeZoneBlocked
+
+Prevents an AI Thief from crossing into a non-Den city safe zone or town wall
+rectangle (regioninfo.txt ThiefCartTownAreas), and forbids any move inside a
+non-Den safe zone while carrying a summoned transport.
+================
+*/
+func (game *gameplayPlane) thiefCitySafeZoneBlocked(name string, from, to caravanai.Waypoint) bool {
+	if game.items == nil {
+		return false
+	}
+	c := game.deps.CharacterByName(game.divisionID, name)
+	if c == nil || c.Job.Type != domain.JobThief {
+		return false
+	}
+	denRegion := caravanai.TownWaypoint(caravanai.TownThiefDen).RegionID
+	if game.caravanAgents != nil {
+		if den, ok := game.caravanAgents.Config().Terminals[caravanai.TownThiefDen]; ok && den.RegionID != 0 {
+			denRegion = den.RegionID
+		}
+	}
+	fromXZ := worldgeom.RegionXZ{RegionID: from.RegionID, X: float64(from.X), Z: float64(from.Z)}
+	toXZ := worldgeom.RegionXZ{RegionID: to.RegionID, X: float64(to.X), Z: float64(to.Z)}
+	hasTransport := false
+	game.deps.Read(game.divisionID, func() {
+		hasTransport = c.ActiveCOS != nil
+	})
+	if hasTransport {
+		return game.items.CitySafeZoneEntered(fromXZ, toXZ, denRegion)
+	}
+	return !game.items.CitySafeZoneAt(fromXZ, denRegion) && game.items.CitySafeZoneEntered(fromXZ, toXZ, denRegion)
+}
+
+/*
+================
+caravanMoveStep
+================
+*/
+func (game *gameplayPlane) caravanMoveStep(name string, from, to caravanai.Waypoint, distance float32) (caravanai.Waypoint, bool) {
 	if caravanai.WaypointDistance(from, to) < 0.01 {
 		return from, true
 	}
@@ -492,6 +551,12 @@ publishCaravanActor
 */
 func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views []simulation.SessionView, previous, unit *caravanai.AgentUnit, c *enterworld.Character, nowMs int64) {
 	at := simulation.Spawn{RegionID: unit.RegionID, X: float64(unit.X), Y: float64(unit.Y), Z: float64(unit.Z)}
+	if unit.RespawnPending && unit.Role == caravanai.RoleThief {
+		if frames := game.items.ServerActorDismissTransport(game.divisionID, c.Name); len(frames) > 0 && game.items.PushDivisionPeerFrames != nil {
+			game.items.PushDivisionPeerFrames(game.divisionID, c.Name, frames)
+		}
+		game.caravanAgents.NoteThiefCargo(game.divisionID, c.Name, false)
+	}
 	hasDivisionView := false
 	for i := range views {
 		if views[i].DivisionID == game.divisionID {
@@ -500,7 +565,7 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 		}
 	}
 	if !hasDivisionView {
-		game.items.SyncServerActorTick(game.divisionID, c, at, unit.RespawnPending, unit.CargoStacks, unit.CargoStars, unit.OriginTown == caravanai.TownDonwhang)
+		game.items.SyncServerActorTownTick(game.divisionID, c, at, unit.RespawnPending, unit.CargoStacks, unit.CargoStars, string(unit.OriginTown))
 		if unit.RespawnPending {
 			game.caravanAgents.ActorSynchronized(game.divisionID, c.Name)
 		}
@@ -510,7 +575,7 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 		game.caravanLook[c.Name] = unit.AvailableForHire && !unit.RespawnPending
 		return
 	}
-	game.items.SyncServerActorTick(game.divisionID, c, at, unit.RespawnPending, unit.CargoStacks, unit.CargoStars, unit.OriginTown == caravanai.TownDonwhang)
+	game.items.SyncServerActorTownTick(game.divisionID, c, at, unit.RespawnPending, unit.CargoStacks, unit.CargoStars, string(unit.OriginTown))
 	if unit.RespawnPending {
 		game.caravanAgents.ActorSynchronized(game.divisionID, c.Name)
 	}
@@ -555,11 +620,13 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 			game.caravanMoving = make(map[string]bool)
 			game.caravanMode = make(map[string]uint8)
 			game.caravanMovePub = make(map[string]caravanMovePublish)
+			game.caravanPubSpeed = make(map[string]float32)
 		}
 		moveKey := view.SessionID + "|" + c.Name
 		if visible && !shown {
 			delete(game.caravanMoving, moveKey)
 			delete(game.caravanMovePub, moveKey)
+			game.caravanPubSpeed[moveKey] = appearance.Run
 			frames = append(frames, game.items.PeerItemReferences(appearance.ItemIDs())...)
 			frames = append(frames, simulation.Frame{Opcode: wire.OpSingleObjectSpawn, Payload: simulation.BuildPeerSpawnRow(appearance, gid, at), ScopeGID: gid, ScopeVisible: true})
 			if !look.alive {
@@ -568,7 +635,14 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 		} else if !visible && shown {
 			delete(game.caravanMoving, moveKey)
 			delete(game.caravanMovePub, moveKey)
+			delete(game.caravanPubSpeed, moveKey)
 			frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: gid}).Encode(), ScopeGID: gid})
+		} else if visible && shown && game.caravanPubSpeed[moveKey] != appearance.Run {
+			game.caravanPubSpeed[moveKey] = appearance.Run
+			frames = append(frames, simulation.Frame{
+				Opcode:  caravanMovementSpeedOpcode,
+				Payload: wire.NewWriter(12).U32(gid).F32(simulation.WalkSpeed).F32(appearance.Run).Payload(),
+			})
 		}
 		moved := previous.RegionID != unit.RegionID || previous.X != unit.X || previous.Z != unit.Z
 		canMove := visible && shown && (moveGID == gid || slices.Contains(view.PublishedObjects, moveGID))
@@ -639,7 +713,8 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 				petShown = false
 			}
 			if visible && !petShown {
-				row := wire.CosSpawnBand2{Band: 2, RefObjID: pet.RefObjID, Gid: pet.GID, Position: wire.Position{RegionID: at.RegionID, X: unit.X, Y: unit.Y, Z: unit.Z}, Walk: 20, Run: unit.RunSpeed, Scale: 100, Name: pet.Name, OwnerName: c.Name, OwnerGid: gid,
+				petWalk, petRun, petScale := game.caravanTransportSpeeds(pet.Codename, unit.RunSpeed)
+				row := wire.CosSpawnBand2{Band: 2, RefObjID: pet.RefObjID, Gid: pet.GID, Position: wire.Position{RegionID: at.RegionID, X: unit.X, Y: unit.Y, Z: unit.Z}, Walk: petWalk, Run: petRun, Scale: petScale, Name: pet.Name, OwnerName: c.Name, OwnerGid: gid,
 					// The owner's job marks the transport for the client's hostility
 					// test (a Thief's plain click on a Trader's), as on the agent itself.
 					HoldType: look.holdType}
@@ -677,6 +752,32 @@ type caravanActorLook struct {
 	transportGID uint32
 	hasPet       bool
 	pet          enterworld.CharacterCOS
+}
+
+/*
+================
+caravanTransportSpeeds
+
+Returns the transport's authored WalkSpeed, RunSpeed, and Scale from
+CharacterRef so CosSpawnBand2 never publishes the owner's speed-potion run.
+================
+*/
+func (game *gameplayPlane) caravanTransportSpeeds(codename string, fallbackRun float32) (walk, run, scale float32) {
+	walk, run, scale = 20, fallbackRun, 100
+	if refs, ok := game.deps.Items.(enterworld.CharacterRefSource); ok && codename != "" {
+		if ref, found := refs.CharacterRefByCodename(codename); found {
+			if ref.WalkSpeed > 0 {
+				walk = ref.WalkSpeed
+			}
+			if ref.RunSpeed > 0 {
+				run = ref.RunSpeed
+			}
+			if ref.Scale > 0 {
+				scale = ref.Scale
+			}
+		}
+	}
+	return walk, run, scale
 }
 
 /*

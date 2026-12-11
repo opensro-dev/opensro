@@ -17,7 +17,11 @@ package action
 import (
 	"strings"
 
+	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/tunables"
 )
 
@@ -58,9 +62,23 @@ False when the shop or the goods cannot be valued.
 ================
 */
 func (rt *Runtime) ServerActorCargoSale(division, name, shopCodename string) (int64, bool) {
+	gold, _, ok := rt.ServerActorCargoSaleReward(division, name, shopCodename)
+	return gold, ok
+}
+
+/*
+================
+ServerActorCargoSaleReward
+
+Values an AI Trader's or AI Thief's transport cargo at the named shop,
+returning both total sale gold and total Job EXP earned across every row
+(using the native TradeJobExperience multiplier on each row's profit).
+================
+*/
+func (rt *Runtime) ServerActorCargoSaleReward(division, name, shopCodename string) (int64, int64, bool) {
 	c := rt.findCharacter(division, name)
 	if c == nil || !c.RuntimeOnly || rt.Commerce == nil {
-		return 0, false
+		return 0, 0, false
 	}
 	shop := -1
 	for i := range rt.NpcRoster {
@@ -70,26 +88,69 @@ func (rt *Runtime) ServerActorCargoSale(division, name, shopCodename string) (in
 		}
 	}
 	if shop < 0 {
-		return 0, false
+		return 0, 0, false
 	}
 	npc := rt.NpcRoster[shop]
 	settings := tunables.Current()
-	var total int64
+	var totalGold, totalExp int64
 	valued := false
 	rt.deps.Read(division, func() {
 		if c.ActiveCOS == nil || c.ActiveCOS.Container == nil {
 			return
 		}
+		sellerJob := enterworld.DressedJob(c)
+		if sellerJob == domain.JobNone {
+			sellerJob = c.Job.Type
+		}
+		tier, _ := rt.caravanTier(c)
+		oneStar := tier == 1
 		for _, row := range c.ActiveCOS.Container.Rows {
 			if row.StackCount <= 0 || !inventory.IsTradeGoods(row.TypeFlags) {
 				continue
 			}
 			item := inventory.Item{RefObjID: row.RefObjID, Codename: row.Codename, TypeFlags: row.TypeFlags, Quantity: uint16(row.StackCount), TradeOwner: row.TradeOwner}
-			if credit, _, _, ok := rt.tradeSaleValue(division, c, npc, item, settings); ok {
-				total += int64(credit)
+			if credit, profit, _, ok := rt.tradeSaleValue(division, c, npc, item, settings); ok {
+				totalGold += int64(credit)
+				if profit > 0 {
+					totalExp += commerce.TradeJobExperience(sellerJob, profit, oneStar)
+				}
 				valued = true
 			}
 		}
 	})
-	return total, valued
+	return totalGold, totalExp, valued
+}
+
+/*
+================
+GrantCaravanJobExperience
+
+Awards Job EXP earned by a hired AI Trader or AI Thief's cargo sale to its
+hirer inside a character mutation door, returning the progression wire frames
+to push to the online session.
+================
+*/
+func (rt *Runtime) GrantCaravanJobExperience(division, playerName string, exp int64) ([]wire.Frame, bool) {
+	if exp <= 0 {
+		return nil, false
+	}
+	unlock := rt.lockDivision(division)
+	defer unlock()
+	c := rt.findCharacter(division, playerName)
+	if c == nil || c.RuntimeOnly {
+		return nil, false
+	}
+	var frames []wire.Frame
+	committed := rt.deps.Update(c, "caravan-hire-job-exp", func() bool {
+		if c.RuntimeOnly || c.DeletePending || enterworld.DressedJob(c) == domain.JobNone {
+			return false
+		}
+		var ok bool
+		frames, ok = rt.addJobExperience(division, c, exp)
+		return ok
+	})
+	if !committed {
+		return nil, false
+	}
+	return frames, true
 }

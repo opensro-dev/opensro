@@ -49,17 +49,19 @@ func (game *gameplayPlane) configureCaravanHighway(cfg *caravanai.Config) error 
 		default:
 			continue
 		}
-		cfg.Terminals[town] = caravanai.Waypoint{Town: town, Name: npc.Name, SpecialtyShop: npc.Codename, RegionID: npc.Spawn.RegionID, X: float32(npc.Spawn.X), Y: float32(npc.Spawn.Y), Z: float32(npc.Spawn.Z)}
+		cfg.Terminals[town] = caravanai.Waypoint{Town: town, Name: npc.Name, SpecialtyShop: npc.Codename, RegionID: npc.Spawn.RegionID, X: float32(npc.Spawn.X), Y: float32(npc.Spawn.Y), Z: float32(npc.Spawn.Z), SafeZone: true}
 	}
 	if len(cfg.Terminals) != 3 {
 		return fmt.Errorf("three shipped specialty shops are required")
 	}
 	// The Thieves' home: an open walkable courtyard spot in front of the
 	// Thief Den's stolen-goods buyer (the NPC itself stands against the stairs).
+	denRegion := caravanai.TownWaypoint(caravanai.TownThiefDen).RegionID
 	for _, npc := range game.items.NpcRoster {
 		if npc.Codename == caravanThiefDenNPC {
 			raw := caravanai.Waypoint{Town: caravanai.TownThiefDen, Name: npc.Name, SpecialtyShop: npc.Codename, RegionID: npc.Spawn.RegionID, X: float32(npc.Spawn.X), Y: float32(npc.Spawn.Y), Z: float32(npc.Spawn.Z)}
 			cfg.Terminals[caravanai.TownThiefDen] = game.caravanWalkableNear(raw)
+			denRegion = cfg.Terminals[caravanai.TownThiefDen].RegionID
 			break
 		}
 	}
@@ -75,19 +77,23 @@ func (game *gameplayPlane) configureCaravanHighway(cfg *caravanai.Config) error 
 	if desertPost.RegionID == 0 {
 		return fmt.Errorf("desert trade road post unavailable")
 	}
+	// Route through open ground beside the post, clear of the NPC's scenery.
+	desertPost = game.caravanWalkableNear(desertPost)
 	cfg.Highway = make(map[[2]caravanai.TownID][]caravanai.Waypoint)
 	cfg.Detours = make(map[[2]caravanai.TownID][]caravanai.Waypoint)
 	cfg.Routes = make(map[[2]caravanai.TownID][][]caravanai.Waypoint)
 	gates := make(map[[2]caravanai.TownID][]caravanai.Waypoint)
 	for _, entry := range []struct {
-		from, to caravanai.TownID
-		codes    [2]string
-		outsideX float64
+		from, to   caravanai.TownID
+		codes      [2]string
+		outsideX   float64
+		ferryProbe [2]string
+		towardPost bool
 	}{
-		{caravanai.TownJangan, caravanai.TownDonwhang, [2]string{"NPC_CH_SOLDIER_WE1", "NPC_CH_SOLDIER_WE2"}, -128},
-		{caravanai.TownDonwhang, caravanai.TownJangan, [2]string{"NPC_WC_SOLDIER_EA1", "NPC_WC_SOLDIER_EA2"}, 128},
-		{caravanai.TownDonwhang, caravanai.TownHotan, [2]string{"NPC_WC_SOLDIER_WE1", "NPC_WC_SOLDIER_WE2"}, -128},
-		{caravanai.TownHotan, caravanai.TownDonwhang, [2]string{"NPC_KT_SOLDIER_EA1", "NPC_KT_SOLDIER_EA2"}, 128},
+		{caravanai.TownJangan, caravanai.TownDonwhang, [2]string{"NPC_CH_SOLDIER_WE1", "NPC_CH_SOLDIER_WE2"}, -128, [2]string{"GATE_NPC_CH_FERRY", "GATE_NPC_WC_FERRY"}, false},
+		{caravanai.TownDonwhang, caravanai.TownJangan, [2]string{"NPC_WC_SOLDIER_EA1", "NPC_WC_SOLDIER_EA2"}, 128, [2]string{"GATE_NPC_WC_FERRY", "GATE_NPC_CH_FERRY"}, false},
+		{caravanai.TownDonwhang, caravanai.TownHotan, [2]string{"NPC_WC_SOLDIER_WE1", "NPC_WC_SOLDIER_WE2"}, -128, [2]string{}, true},
+		{caravanai.TownHotan, caravanai.TownDonwhang, [2]string{"NPC_KT_SOLDIER_EA1", "NPC_KT_SOLDIER_EA2"}, 128, [2]string{"GATE_NPC_KT_FERRY2", "GATE_NPC_WC_FERRY3"}, false},
 	} {
 		positions := []caravanai.Waypoint{}
 		for _, code := range entry.codes {
@@ -104,9 +110,31 @@ func (game *gameplayPlane) configureCaravanHighway(cfg *caravanai.Config) error 
 		base := worldgeom.RegionXZ{RegionID: positions[0].RegionID, X: float64(positions[0].X), Z: float64(positions[0].Z)}
 		dx, dz := worldgeom.Delta(base, worldgeom.RegionXZ{RegionID: positions[1].RegionID, X: float64(positions[1].X), Z: float64(positions[1].Z)})
 		middle := worldgeom.NormalizeOutdoor(worldgeom.RegionXZ{RegionID: base.RegionID, X: base.X + dx/2, Z: base.Z + dz/2})
-		gate := caravanai.Waypoint{Name: string(entry.from) + " road gate", RegionID: middle.RegionID, X: float32(middle.X), Y: (positions[0].Y + positions[1].Y) / 2, Z: float32(middle.Z)}
-		outside := worldgeom.NormalizeOutdoor(worldgeom.RegionXZ{RegionID: middle.RegionID, X: middle.X + entry.outsideX, Z: middle.Z})
-		gates[[2]caravanai.TownID{entry.from, entry.to}] = []caravanai.Waypoint{gate, {Name: string(entry.from) + " road", RegionID: outside.RegionID, X: float32(outside.X), Y: gate.Y, Z: float32(outside.Z)}}
+		gate := caravanai.Waypoint{Name: string(entry.from) + " road gate", RegionID: middle.RegionID, X: float32(middle.X), Y: (positions[0].Y + positions[1].Y) / 2, Z: float32(middle.Z), SafeZone: true}
+		stepX, stepZ := entry.outsideX, 0.0
+		var aimXZ worldgeom.RegionXZ
+		if entry.towardPost {
+			aimXZ = worldgeom.RegionXZ{RegionID: desertPost.RegionID, X: float64(desertPost.X), Z: float64(desertPost.Z)}
+		} else if npc, _, _, ok := game.items.ServerActorFerryRoute(entry.ferryProbe[0], entry.ferryProbe[1]); ok {
+			aimXZ = worldgeom.RegionXZ{RegionID: npc.Spawn.RegionID, X: npc.Spawn.X, Z: npc.Spawn.Z}
+		}
+		// Hotan's east gate follows a raised bridge; aiming at the ferry leaves its deck.
+		if aimXZ.RegionID != 0 && entry.from != caravanai.TownHotan {
+			ax, az := worldgeom.Delta(middle, aimXZ)
+			if norm := math.Hypot(ax, az); norm > 1 {
+				stepX, stepZ = 128*ax/norm, 128*az/norm
+			}
+		}
+		outside := worldgeom.NormalizeOutdoor(worldgeom.RegionXZ{RegionID: middle.RegionID, X: middle.X + stepX, Z: middle.Z + stepZ})
+		for mult := 2.0; mult <= 32.0 && game.items.CitySafeZoneAt(outside, denRegion); mult++ {
+			outside = worldgeom.NormalizeOutdoor(worldgeom.RegionXZ{RegionID: middle.RegionID, X: middle.X + stepX*mult, Z: middle.Z + stepZ*mult})
+		}
+		outsideWp := game.caravanWalkableNear(caravanai.Waypoint{Name: string(entry.from) + " road", RegionID: outside.RegionID, X: float32(outside.X), Y: gate.Y, Z: float32(outside.Z)})
+		if game.items.CitySafeZoneAt(worldgeom.RegionXZ{RegionID: outsideWp.RegionID, X: float64(outsideWp.X), Z: float64(outsideWp.Z)}, denRegion) {
+			outside = worldgeom.NormalizeOutdoor(worldgeom.RegionXZ{RegionID: outside.RegionID, X: outside.X + stepX*2, Z: outside.Z + stepZ*2})
+			outsideWp = game.caravanWalkableNear(caravanai.Waypoint{Name: string(entry.from) + " road", RegionID: outside.RegionID, X: float32(outside.X), Y: gate.Y, Z: float32(outside.Z)})
+		}
+		gates[[2]caravanai.TownID{entry.from, entry.to}] = []caravanai.Waypoint{gate, outsideWp}
 	}
 	links := []struct {
 		from, to                                         caravanai.TownID

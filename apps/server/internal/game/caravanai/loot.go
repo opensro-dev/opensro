@@ -18,9 +18,12 @@ const (
 	// LootReach is how far an agent goes for loot it sees.
 	LootReach float64 = 30 * UnitsPerMeter
 	// lootPickupReach is how near it must stand to pick the item up.
-	lootPickupReach float64 = 1.5 * UnitsPerMeter
+	lootPickupReach float64 = 3.5 * UnitsPerMeter
 	// lootGiveUpMs ends a walk to loot that does not get there.
 	lootGiveUpMs int64 = 15_000
+	// lootHoldWindowMs holds the agent at the cargo pile after each pickup so
+	// the next 100ms scan hands it the next stack without running back first.
+	lootHoldWindowMs int64 = 600
 )
 
 /*
@@ -28,8 +31,8 @@ const (
 LootSought
 
 Whether the agent looks for loot now: a Trader with goods to recover when
-no truce runs and it is not under attack, a Thief that is not fighting.
-Idle agents strolling in town, waiting for hire, never do.
+no truce runs and it is not under attack, a Thief whenever alive outside
+idle town hire staging.
 ================
 */
 func (r *Runtime) LootSought(division, name string, nowMs int64) bool {
@@ -37,12 +40,12 @@ func (r *Runtime) LootSought(division, name string, nowMs int64) bool {
 	defer r.mu.Unlock()
 	u := r.findAgentLocked(division, name)
 	if u == nil || u.RespawnPending || u.HP <= 0 || u.State == StateIdleInTown || u.State == StateRecruiting ||
-		u.State == StateInCombat || u.State == StateParleying {
+		u.State == StateParleying {
 		return false
 	}
 	switch u.Role {
 	case RoleTrader:
-		return !u.UnderAttack && !r.parleys.TruceActive(division, u.Name, nowMs)
+		return u.State != StateInCombat && !u.UnderAttack && !r.parleys.TruceActive(division, u.Name, nowMs)
 	case RoleThief:
 		return true
 	}
@@ -58,6 +61,18 @@ its item while that item is still the one in reach.
 ================
 */
 func (r *Runtime) NoteLoot(division, name string, gid uint32, at Waypoint, nowMs int64) {
+	r.NoteLootItem(division, name, gid, at, false, nowMs)
+}
+
+/*
+================
+NoteLootItem
+
+Records the nearest eligible ground item and whether it is trade cargo. Clearing
+loot (gid 0) also releases any post-pickup hold so the agent moves on at once.
+================
+*/
+func (r *Runtime) NoteLootItem(division, name string, gid uint32, at Waypoint, goods bool, nowMs int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	u := r.findAgentLocked(division, name)
@@ -65,9 +80,10 @@ func (r *Runtime) NoteLoot(division, name string, gid uint32, at Waypoint, nowMs
 		return
 	}
 	if gid == 0 {
-		u.lootGID = 0
+		u.lootGID, u.lootGoods, u.lootHoldUntilMs = 0, false, 0
 		return
 	}
+	u.lootGoods = goods
 	if u.lootGID == gid {
 		return
 	}

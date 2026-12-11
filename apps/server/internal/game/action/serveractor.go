@@ -16,6 +16,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/simulation"
 	"strings"
 )
@@ -26,6 +27,20 @@ NewServerActorTransport
 ================
 */
 func (rt *Runtime) NewServerActorTransport(gid uint32) (*enterworld.CharacterCOS, error) {
+	return rt.NewServerActorTransportFor(nil, gid)
+}
+
+/*
+================
+NewServerActorTransportFor
+
+Creates the Buffalo trade transport for an AI caravan Trader or Thief at the
+actor's level band (ITEM_COS_T_BUFFALO_SCROLL -> COS_T_BUFFALO_<level>).
+Falls back to DHORSE rows only in minimal synthetic test fixtures that do not
+load the Buffalo character rows.
+================
+*/
+func (rt *Runtime) NewServerActorTransportFor(c *enterworld.Character, gid uint32) (*enterworld.CharacterCOS, error) {
 	if gid < domain.COSGIDBase || gid > domain.COSGIDLimit {
 		return nil, fmt.Errorf("caravan transport gid outside COS identity range")
 	}
@@ -34,24 +49,58 @@ func (rt *Runtime) NewServerActorTransport(gid uint32) (*enterworld.CharacterCOS
 	if !ok {
 		return nil, fmt.Errorf("caravan transport references unavailable")
 	}
-	// Prefer the max-level Lv.90 armored transport horse (COS_T_DHORSE3: 101 slots, 87,829 HP);
-	// fall back to ITEM_COS_T_DHORSE1 only in minimal test fixtures lacking DHORSE3.
-	summon, ok := items.ItemRefByCodename("ITEM_COS_T_DHORSE3")
-	if !ok {
-		summon, ok = items.ItemRefByCodename("ITEM_COS_T_DHORSE1")
+	ownerLevel := int64(90)
+	if c != nil && c.Level != nil && *c.Level > 0 {
+		ownerLevel = *c.Level
 	}
-	if !ok {
-		return nil, fmt.Errorf("caravan transport summoner unavailable")
+	var ref *enterworld.CharacterRef
+	if summon, found := items.ItemRefByCodename("ITEM_COS_T_BUFFALO_SCROLL"); found {
+		if resolved, valid := enterworld.SummonCharacterReference(refs, summon, ownerLevel); valid {
+			ref = resolved
+		}
 	}
-	ref, ok := refs.CharacterRefByCodename(summon.AssociatedCharacterCodename)
-	if !ok {
-		return nil, fmt.Errorf("caravan transport %s unavailable", summon.AssociatedCharacterCodename)
+	if ref == nil {
+		if buffalo, found := refs.CharacterRefByCodename("COS_T_BUFFALO_90"); found && buffalo != nil && buffalo.RefObjID != 0 {
+			ref = buffalo
+		}
 	}
-	capacity := rt.PetInventoryPages.TransportCapacity(ref.InventoryCapacity)
+	if ref == nil {
+		summon, found := items.ItemRefByCodename("ITEM_COS_T_DHORSE3")
+		if !found {
+			summon, found = items.ItemRefByCodename("ITEM_COS_T_DHORSE1")
+		}
+		if !found {
+			return nil, fmt.Errorf("caravan transport summoner unavailable")
+		}
+		resolved, found := refs.CharacterRefByCodename(summon.AssociatedCharacterCodename)
+		if !found {
+			return nil, fmt.Errorf("caravan transport %s unavailable", summon.AssociatedCharacterCodename)
+		}
+		ref = resolved
+	}
+	rawCap := ref.InventoryCapacity
+	if c != nil {
+		rawCap = rt.transportBagCapacity(c, ref)
+	}
+	capacity := rt.PetInventoryPages.TransportCapacity(rawCap)
 	if capacity == 0 {
-		capacity = uint8(ref.InventoryCapacity)
+		capacity = ref.InventoryCapacity
 	}
-	return &enterworld.CharacterCOS{GID: gid, RefObjID: ref.RefObjID, Codename: ref.Codename, Summoned: true, CurrentHP: ref.MaxHP, CurrentMP: ref.MaxMP, Name: "Caravan horse", Container: &domain.COSContainer{Capacity: capacity}}, nil
+	name := ref.Name
+	if name == "" {
+		name = "Buffalo"
+	}
+	return &enterworld.CharacterCOS{
+		GID:       gid,
+		RefObjID:  ref.RefObjID,
+		Codename:  ref.Codename,
+		Level:     ref.Level,
+		Summoned:  true,
+		CurrentHP: ref.MaxHP,
+		CurrentMP: ref.MaxMP,
+		Name:      name,
+		Container: &domain.COSContainer{Capacity: capacity},
+	}, nil
 }
 
 /*
@@ -69,13 +118,13 @@ SyncServerActorCargo
 
 Synchronizes a RuntimeOnly caravan actor's position, vitals, and (for Traders)
 transport cargo. When targetStars > 0, Traders load enough trade stacks on
-their max-level transport horse to genuinely reach that star rating under the
-shard's active caravanTier rules (scaled by stacks/10 after partial drops).
-Thieves manage their own loot transports and are never trimmed here.
+their transport Buffalo to genuinely reach that star rating under the shard's
+active caravanTier rules (scaled by stacks/10 after partial drops). Thieves
+manage their own loot transports and are never trimmed here.
 ================
 */
 func (rt *Runtime) SyncServerActorCargo(division string, c *enterworld.Character, at simulation.Spawn, respawn bool, stacks int, targetStars uint8, westernGoods bool) *enterworld.Character {
-	return rt.syncServerActor(division, c, at, respawn, stacks, targetStars, westernGoods, true)
+	return rt.syncServerActor(division, c, at, respawn, stacks, targetStars, rt.serverActorGoodsCode("", westernGoods), true)
 }
 
 /*
@@ -88,10 +137,40 @@ peer viewers are online to observe it.
 ================
 */
 func (rt *Runtime) SyncServerActorTick(division string, c *enterworld.Character, at simulation.Spawn, respawn bool, stacks int, targetStars uint8, westernGoods bool) {
-	rt.syncServerActor(division, c, at, respawn, stacks, targetStars, westernGoods, false)
+	rt.syncServerActor(division, c, at, respawn, stacks, targetStars, rt.serverActorGoodsCode("", westernGoods), false)
 }
 
-func (rt *Runtime) syncServerActor(division string, c *enterworld.Character, at simulation.Spawn, respawn bool, stacks int, targetStars uint8, westernGoods, wantSnapshot bool) *enterworld.Character {
+/*
+================
+SyncServerActorTownTick
+
+Synchronizes a RuntimeOnly caravan actor's position, vitals, and origin-town
+specialty cargo (Jangan CH, Donwhang WC, or Hotan KT) on the 100ms tick.
+================
+*/
+func (rt *Runtime) SyncServerActorTownTick(division string, c *enterworld.Character, at simulation.Spawn, respawn bool, stacks int, targetStars uint8, originTown string) {
+	rt.syncServerActor(division, c, at, respawn, stacks, targetStars, rt.serverActorGoodsCode(originTown, false), false)
+}
+
+func (rt *Runtime) serverActorGoodsCode(originTown string, westernGoods bool) string {
+	switch strings.ToLower(strings.TrimSpace(originTown)) {
+	case "hotan":
+		if items := rt.deps.ItemReferences(); items != nil {
+			if _, found := items.ItemRefByCodename("ITEM_ETC_TRADE_KT_01"); found {
+				return "ITEM_ETC_TRADE_KT_01"
+			}
+		}
+		return "ITEM_ETC_TRADE_WC_01"
+	case "donwhang":
+		return "ITEM_ETC_TRADE_WC_01"
+	}
+	if westernGoods {
+		return "ITEM_ETC_TRADE_WC_01"
+	}
+	return "ITEM_ETC_TRADE_CH_01"
+}
+
+func (rt *Runtime) syncServerActor(division string, c *enterworld.Character, at simulation.Spawn, respawn bool, stacks int, targetStars uint8, goodsCode string, wantSnapshot bool) *enterworld.Character {
 	if c == nil || !c.RuntimeOnly {
 		return nil
 	}
@@ -114,15 +193,19 @@ func (rt *Runtime) syncServerActor(division string, c *enterworld.Character, at 
 	rt.caravanStacksMu.Unlock()
 
 	var needTraderTransport, needGold, needCargo bool
+	var retireOldCOSGID uint32
 	desired := stacks
 	rt.deps.Read(division, func() {
 		alive := enterworld.CharacterAlive(c)
+		if respawn && c.ActiveCOS != nil {
+			retireOldCOSGID = c.ActiveCOS.GID
+		}
 		needTraderTransport = c.Job.Type == domain.JobTrader && c.RuntimeTransportGID != 0 &&
 			(respawn || (c.ActiveCOS == nil && !hadTransport && alive && stacks > 0))
 		needGold = c.Gold == nil || *c.Gold < 100_000
 		if c.Job.Type == domain.JobTrader && c.ActiveCOS != nil && c.ActiveCOS.Container != nil && (respawn || alive) {
 			if targetStars > 0 && stacks > 0 {
-				desired = rt.serverActorDesiredStacks(c, stacks, targetStars, westernGoods)
+				desired = rt.serverActorDesiredStacks(c, stacks, targetStars, goodsCode)
 			}
 			if desired < 0 {
 				desired = 0
@@ -130,12 +213,13 @@ func (rt *Runtime) syncServerActor(division string, c *enterworld.Character, at 
 			if capSlots := int(c.ActiveCOS.Container.Capacity); capSlots > 0 && desired > capSlots {
 				desired = capSlots
 			}
-			needCargo = len(c.ActiveCOS.Container.Rows) != desired
+			wrongGoods := len(c.ActiveCOS.Container.Rows) > 0 && c.ActiveCOS.Container.Rows[0].Codename != goodsCode
+			needCargo = len(c.ActiveCOS.Container.Rows) != desired || wrongGoods
 		}
 	})
 	if needTraderTransport {
 		var err error
-		restored, err = rt.NewServerActorTransport(c.RuntimeTransportGID)
+		restored, err = rt.NewServerActorTransportFor(c, c.RuntimeTransportGID)
 		if err != nil {
 			if wantSnapshot {
 				return rt.characterSnapshot(division, c)
@@ -158,6 +242,9 @@ func (rt *Runtime) syncServerActor(division string, c *enterworld.Character, at 
 					hp, mp := enterworld.DerivedMaxHP(c), enterworld.DerivedMaxMP(c)
 					c.CurrentHP, c.CurrentMP = &hp, &mp
 				}
+				if c.Job.Type == domain.JobThief {
+					c.ActiveCOS = nil
+				}
 			}
 			if restored != nil {
 				c.ActiveCOS = restored
@@ -169,7 +256,7 @@ func (rt *Runtime) syncServerActor(division string, c *enterworld.Character, at 
 				pet := c.ActiveCOS
 				want := stacks
 				if targetStars > 0 && stacks > 0 {
-					want = rt.serverActorDesiredStacks(c, stacks, targetStars, westernGoods)
+					want = rt.serverActorDesiredStacks(c, stacks, targetStars, goodsCode)
 				}
 				if want < 0 {
 					want = 0
@@ -178,24 +265,26 @@ func (rt *Runtime) syncServerActor(division string, c *enterworld.Character, at 
 				if capSlots > 0 && want > capSlots {
 					want = capSlots
 				}
+				if len(pet.Container.Rows) > 0 && pet.Container.Rows[0].Codename != goodsCode {
+					pet.Container.Rows = pet.Container.Rows[:0]
+				}
 				if len(pet.Container.Rows) > want {
 					pet.Container.Rows = pet.Container.Rows[:want]
 				}
 				if len(pet.Container.Rows) < want {
-					code := "ITEM_ETC_TRADE_CH_01"
-					if westernGoods {
-						code = "ITEM_ETC_TRADE_WC_01"
-					}
-					if ref, found := rt.deps.ItemReferences().ItemRefByCodename(code); found {
-						maxStack := int64(rt.maxStackFor(ref.TypeFlags(), code))
+					if ref, found := rt.deps.ItemReferences().ItemRefByCodename(goodsCode); found {
+						maxStack := int64(rt.maxStackFor(ref.TypeFlags(), goodsCode))
 						for len(pet.Container.Rows) < want {
-							pet.Container.Rows = append(pet.Container.Rows, enterworld.InventoryRow{Slot: int64(len(pet.Container.Rows)), RefObjID: ref.RefObjID, Codename: code, TypeFlags: ref.TypeFlags(), StackCount: maxStack, TradeOwner: c.Job.Alias})
+							pet.Container.Rows = append(pet.Container.Rows, enterworld.InventoryRow{Slot: int64(len(pet.Container.Rows)), RefObjID: ref.RefObjID, Codename: goodsCode, TypeFlags: ref.TypeFlags(), StackCount: maxStack, TradeOwner: c.Job.Alias})
 						}
 						cargoLoaded = true
 					}
 				}
 			}
 		})
+	}
+	if retireOldCOSGID != 0 {
+		_ = rt.retireCosRuntime(division, c, retireOldCOSGID)
 	}
 	if restored != nil {
 		rt.petMu.Lock()
@@ -241,11 +330,11 @@ func (rt *Runtime) syncServerActor(division string, c *enterworld.Character, at 
 type caravanStacksMemo struct {
 	stacks, capacity int
 	stars            uint8
-	western          bool
+	goodsCode        string
 	desired          int
 }
 
-func (rt *Runtime) serverActorDesiredStacks(c *enterworld.Character, logicalStacks int, targetStars uint8, westernGoods bool) int {
+func (rt *Runtime) serverActorDesiredStacks(c *enterworld.Character, logicalStacks int, targetStars uint8, goodsCode string) int {
 	pet := c.ActiveCOS
 	if pet == nil || pet.Container == nil || pet.Container.Capacity == 0 {
 		return logicalStacks
@@ -253,14 +342,14 @@ func (rt *Runtime) serverActorDesiredStacks(c *enterworld.Character, logicalStac
 	// The answer depends only on these inputs (the rows are always this
 	// Trader's own trade goods): probe once per change, not every tick.
 	key := strings.ToLower(c.Name)
-	in := caravanStacksMemo{stacks: logicalStacks, capacity: int(pet.Container.Capacity), stars: targetStars, western: westernGoods}
+	in := caravanStacksMemo{stacks: logicalStacks, capacity: int(pet.Container.Capacity), stars: targetStars, goodsCode: goodsCode}
 	rt.caravanStacksMu.Lock()
 	memo, ok := rt.caravanStacks[key]
 	rt.caravanStacksMu.Unlock()
-	if ok && memo.stacks == in.stacks && memo.capacity == in.capacity && memo.stars == in.stars && memo.western == in.western {
+	if ok && memo.stacks == in.stacks && memo.capacity == in.capacity && memo.stars == in.stars && memo.goodsCode == in.goodsCode {
 		return memo.desired
 	}
-	in.desired = rt.probeServerActorStacks(c, logicalStacks, targetStars, westernGoods)
+	in.desired = rt.probeServerActorStacks(c, logicalStacks, targetStars, goodsCode)
 	rt.caravanStacksMu.Lock()
 	if rt.caravanStacks == nil {
 		rt.caravanStacks = make(map[string]caravanStacksMemo)
@@ -270,30 +359,26 @@ func (rt *Runtime) serverActorDesiredStacks(c *enterworld.Character, logicalStac
 	return in.desired
 }
 
-func (rt *Runtime) probeServerActorStacks(c *enterworld.Character, logicalStacks int, targetStars uint8, westernGoods bool) int {
+func (rt *Runtime) probeServerActorStacks(c *enterworld.Character, logicalStacks int, targetStars uint8, goodsCode string) int {
 	pet := c.ActiveCOS
 	capSlots := int(pet.Container.Capacity)
 	if targetStars > 5 {
 		targetStars = 5
 	}
-	// Fast path: if the transport already holds rows and logicalStacks >= 10,
+	// Fast path: if the transport already holds matching rows and logicalStacks >= 10,
 	// check whether it already matches the target star rating.
-	if logicalStacks >= 10 && len(pet.Container.Rows) > 0 {
+	if logicalStacks >= 10 && len(pet.Container.Rows) > 0 && pet.Container.Rows[0].Codename == goodsCode {
 		tier, stars := rt.caravanTier(c)
 		if tier == targetStars && (targetStars != 2 || stars <= 2) {
 			return len(pet.Container.Rows)
 		}
 	}
 	// Probe the minimum stack count on a scratch copy so caravanTier reaches targetStars.
-	code := "ITEM_ETC_TRADE_CH_01"
-	if westernGoods {
-		code = "ITEM_ETC_TRADE_WC_01"
-	}
-	ref, found := rt.deps.ItemReferences().ItemRefByCodename(code)
+	ref, found := rt.deps.ItemReferences().ItemRefByCodename(goodsCode)
 	if !found {
 		return logicalStacks
 	}
-	maxStack := int64(rt.maxStackFor(ref.TypeFlags(), code))
+	maxStack := int64(rt.maxStackFor(ref.TypeFlags(), goodsCode))
 	probe := *c
 	probeCOS := *pet
 	probeCont := domain.COSContainer{Capacity: pet.Container.Capacity, Rows: make([]enterworld.InventoryRow, 0, capSlots)}
@@ -301,8 +386,8 @@ func (rt *Runtime) probeServerActorStacks(c *enterworld.Character, logicalStacks
 	probe.ActiveCOS = &probeCOS
 	fullForStars := capSlots
 	for n := 1; n <= capSlots; n++ {
-		row := enterworld.InventoryRow{Slot: int64(n - 1), RefObjID: ref.RefObjID, Codename: code, TypeFlags: ref.TypeFlags(), StackCount: maxStack, TradeOwner: c.Job.Alias}
-		if n <= len(pet.Container.Rows) {
+		row := enterworld.InventoryRow{Slot: int64(n - 1), RefObjID: ref.RefObjID, Codename: goodsCode, TypeFlags: ref.TypeFlags(), StackCount: maxStack, TradeOwner: c.Job.Alias}
+		if n <= len(pet.Container.Rows) && pet.Container.Rows[n-1].Codename == goodsCode {
 			row = pet.Container.Rows[n-1]
 		}
 		probeCont.Rows = append(probeCont.Rows, row)
@@ -337,7 +422,14 @@ func (rt *Runtime) summonServerActorTransportLocked(division string, c *enterwor
 	if c.ActiveCOS != nil {
 		return true
 	}
-	pet, err := rt.NewServerActorTransport(c.RuntimeTransportGID)
+	at := rt.liveSpawn(simulation.WorldKey(division, c.Name), c, rt.Now().UnixMilli())
+	if c.Job.Type == domain.JobThief || enterworld.DressedJob(c) == domain.JobThief {
+		atXZ := worldgeom.RegionXZ{RegionID: at.RegionID, X: at.X, Z: at.Z}
+		if townRegion(at.RegionID) || (rt.ThiefCartTownAreas != nil && rt.ThiefCartTownAreas.Contains(atXZ)) {
+			return false
+		}
+	}
+	pet, err := rt.NewServerActorTransportFor(c, c.RuntimeTransportGID)
 	if err != nil {
 		return false
 	}
@@ -346,13 +438,18 @@ func (rt *Runtime) summonServerActorTransportLocked(division string, c *enterwor
 			c.ActiveCOS = pet
 		}
 	})
-	at := rt.liveSpawn(simulation.WorldKey(division, c.Name), c, rt.Now().UnixMilli())
+	key := strings.ToLower(c.Name)
 	rt.petMu.Lock()
-	parent := rt.petSessions[petOwnerKey{division: division, name: strings.ToLower(c.Name)}]
+	parent := rt.petSessions[petOwnerKey{division: division, name: key}]
 	rt.petMu.Unlock()
 	if parent != nil {
 		rt.bindCompanionSession(division, parent, pet)
+		rt.petMu.Lock()
 		parent.mover.Park(pet.GID, at)
+		if child := rt.petSessions[petOwnerKey{division: division, name: key, gid: pet.GID}]; child != nil {
+			child.mover.Park(pet.GID, at)
+		}
+		rt.petMu.Unlock()
 	}
 	return true
 }

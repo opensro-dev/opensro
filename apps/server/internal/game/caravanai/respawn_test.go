@@ -98,25 +98,54 @@ func TestGroupedRespawnDelayResurrectionAndSoloInstantRespawn(t *testing.T) {
 	rt.EnsureDivisionRoster("division")
 	rt.manualRuns = true
 
-	// 1. Solo Thief respawns immediately in town.
+	if GroupedRespawnMs != 2*60_000 {
+		t.Fatalf("GroupedRespawnMs = %d, want 120000 (2 minutes)", GroupedRespawnMs)
+	}
+
+	// 1. Solo Thief and Solo Trader both wait 2 minutes dead on the ground before respawning in town.
 	rt.mu.Lock()
 	solo := rt.findAgentLocked("division", "[AI]Thief_Kael")
 	solo.RegionID, solo.X, solo.Z = 25239, 900, 900
 	solo.HiredBy, solo.EscortingTrader, solo.DedicatedEscortFor, solo.RunKind = "", "", "", RunNone
+	soloTrader := rt.findAgentLocked("division", "[AI]Trader_Bao")
+	soloTrader.RegionID, soloTrader.X, soloTrader.Z = 25239, 920, 900
+	soloTrader.HiredBy, soloTrader.RunKind = "", RunSolo
 	rt.mu.Unlock()
 	_, defeated, _ := rt.RecordPlayerAttack("division", "[AI]Thief_Kael", "Guard", 999999, 1000)
 	if !defeated {
 		t.Fatal("expected solo thief defeat")
 	}
+	_, defeated, _ = rt.RecordPlayerAttack("division", "[AI]Trader_Bao", "Bandit", 999999, 1000)
+	if !defeated {
+		t.Fatal("expected solo trader defeat")
+	}
 	rt.mu.Lock()
 	solo = rt.findAgentLocked("division", "[AI]Thief_Kael")
-	if solo.DeadUntilMs != 0 || !solo.RespawnPending || solo.HP <= 0 {
+	soloTrader = rt.findAgentLocked("division", "[AI]Trader_Bao")
+	if solo.DeadUntilMs != 1000+GroupedRespawnMs || solo.RespawnPending || solo.HP != 0 {
 		rt.mu.Unlock()
-		t.Fatalf("expected solo thief to respawn immediately, got DeadUntilMs=%d RespawnPending=%v HP=%d", solo.DeadUntilMs, solo.RespawnPending, solo.HP)
+		t.Fatalf("expected solo thief to wait 2min for resurrection, got DeadUntilMs=%d RespawnPending=%v HP=%d", solo.DeadUntilMs, solo.RespawnPending, solo.HP)
+	}
+	if soloTrader.DeadUntilMs != 1000+GroupedRespawnMs || soloTrader.RespawnPending || soloTrader.HP != 0 {
+		rt.mu.Unlock()
+		t.Fatalf("expected solo trader to wait 2min for resurrection, got DeadUntilMs=%d RespawnPending=%v HP=%d", soloTrader.DeadUntilMs, soloTrader.RespawnPending, soloTrader.HP)
 	}
 	rt.mu.Unlock()
+	// Still dead at 1m59s; respawns in town at 2m00s.
+	_, thiefMid, _ := rt.StepAgent(ctx, "division", "[AI]Thief_Kael", nil, 1000+GroupedRespawnMs-1000)
+	if thiefMid.DeadUntilMs == 0 || thiefMid.RespawnPending {
+		t.Fatalf("solo thief respawned before 2min: %+v", thiefMid)
+	}
+	_, thiefTown, _ := rt.StepAgent(ctx, "division", "[AI]Thief_Kael", nil, 1000+GroupedRespawnMs)
+	_, traderTown, _ := rt.StepAgent(ctx, "division", "[AI]Trader_Bao", nil, 1000+GroupedRespawnMs)
+	if thiefTown.DeadUntilMs != 0 || !thiefTown.RespawnPending || !isTownRegion(thiefTown.RegionID) {
+		t.Fatalf("expected solo thief town respawn at 2min, got %+v", thiefTown)
+	}
+	if traderTown.DeadUntilMs != 0 || !traderTown.RespawnPending || !isTownRegion(traderTown.RegionID) {
+		t.Fatalf("expected solo trader town respawn at 2min, got %+v", traderTown)
+	}
 
-	// 2. Hired Hunter dies on the highway -> waits 4 minutes on the ground (does NOT teleport back).
+	// 2. Hired Hunter dies on the highway -> waits 2 minutes on the ground (does NOT teleport back).
 	deathAt := Waypoint{RegionID: 25239, X: 900, Z: 1000}
 	rt.mu.Lock()
 	kwan := rt.findAgentLocked("division", "[AI]Hunter_Kwan")
@@ -188,6 +217,9 @@ func TestDisbandedEscortsAndReinforcementsTeleportToTownImmediately(t *testing.T
 	if !defeated {
 		t.Fatal("expected Jin defeat")
 	}
+	// Jin waits dead on the ground for 2 minutes; once the 2-minute window
+	// expires and Jin respawns in town, its escorts and reinforcements disband.
+	rt.StepAgent(context.Background(), "division", jin.Name, nil, 2000+GroupedRespawnMs)
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	for _, h := range []*AgentUnit{feng, chen} {

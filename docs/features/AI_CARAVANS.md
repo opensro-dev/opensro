@@ -705,3 +705,33 @@ The five-star overhead icons were not independently resolved in the browser.
 The GameWorld regression verified the marker packet for both loaded AI
 transports. See `.state/grand-browser-live.log` for the live ferry trace and
 `.state/grand-browser-tests.log` for the regression results.
+
+## Buffalo transports, 100M 5-star runs, Job EXP, 2-minute resurrection wait, and hire expiry rules
+
+- **Buffalo transports & survivability**: AI Traders and AI Thieves always summon the Buffalo transport (`ITEM_COS_T_BUFFALO_SCROLL` -> `COS_T_BUFFALO_<level>`, e.g. `COS_T_BUFFALO_90` with `202,598 HP` and `Level 110`). Vehicle combat projection (`cosCombatStats`, `rollMonsterOnCOS`, `rollPlayerOnCOS`) and vehicle summoning (`itemuse.go`, `serveractor.go`) now populate and project the vehicle's authoritative `CharacterRef.Level` and `MaxHP` instead of `Level 0`.
+- **100M 5-star run profit & stolen loot value (`SRO_TRADE_TIERS`)**: `TradeGoodsPriceFactor` is `95` (`33,060` gold per unit, `1,322,400` per 40-stack), and foreign specialty-shop route profit bonuses scale symmetrically by Silkroad town-step distance (`1..4` hops: defaults `650%`, `900%`, `1200%`, `1500%`), including Donwhang <-> Hotan. One full 5-star reference run (`101` stacks) yields `100,171,800` gold (~100.2M) profit for Traders and `100,171,800` gold (~100.2M) stolen loot sale value at the Thief Den.
+- **Gold + Job EXP on hired AI sales**: Both hired AI Traders selling at a town specialty shop and hired AI Thieves selling stolen loot at the Thief Den buyer award native `TradeJobExperience` alongside gold to their hirer (`ServerActorCargoSaleReward`, `GrantCaravanJobExperience`).
+- **Thief transport speed**: Removed the `5.0` step floor in `stepDistanceFor`, prevented follow-stall teleports while carrying goods, synchronized actor run speed immediately on cargo pickup and transport dismissal, broadcast `0x376f` speed updates to active viewers, and published the transport's authored `WalkSpeed`/`RunSpeed` in `CosSpawnBand2`.
+- **Universal 2-minute resurrection wait**: Every defeated AI Trader, Hunter, and Thief (solo, escorted, or hired) waits dead on the ground for 2 minutes (`GroupedRespawnMs = 120_000ms`) so players or resurrecting Hunters can revive them in place before respawning in town.
+- **Hire expiry & 30-minute Bandit Den wait (`caravanai/hiretime.go`)**: Hired Traders and Hunters always finish an active trade run before leaving the party, even if the run exceeds 1 hour. Hired Thieves leave immediately when their hire expires, except while teleporting via the Bandit Den Return Scroll (or holding Bandit-teleported loot in the Thief Den), in which case they wait in the Thief Den for their owner to settle the sale, capped at 30 minutes (`ThiefDenMaxWaitMs`).
+- **Hunter movement speed (+40%), 5-Hunter escort squads, and caravan-attacker priority**:
+  - AI Hunters run at `105` (`1.4 * 75`, +40% faster than standard speed-potion run speed) and hold full flank sprint speed down to `25` units (`2.5m`) from their formation slot.
+  - The division roster fields `28` AI Hunters (`RosterHunters = 28`) and prioritizes `3` escorted AI Trader runs with `5` Hunters per Trader (`StandingEscortedRuns = 3`, `EscortsPerRun = 5`, `StandingSoloRuns = 1`).
+  - Strikes on an AI Trader's Buffalo transport notify `ServerActorHit` (`damage = 0, fatal = false`), escorting Hunters extend threat sight around their escorted Trader/hirer, Spear/Glaive `AreaBurst` skills cast untargeted as required natively, and `HardcodedBrain` prioritizes Thieves actively attacking or ambushing the caravan before older vendettas or distant scouts.
+- **Transport-death-only cargo drops, fast continuous Thief loot pickup, safe-zone blocking, and town-outskirts Thief spawns**:
+  - Killing an AI Thief or AI Trader dismounts the dead rider and leaves its living Buffalo transport standing at the death spot with its cargo intact; cargo scatters onto the ground **only** when the Buffalo transport itself is killed (`cosdeath.go`).
+  - AI Thieves sweep multi-stack cargo piles continuously every `100ms` (`10` stacks/sec) while holding position at the pile (`lootHoldUntilMs`, `3.5m` reach) instead of waiting `1s` and running back between stacks, then immediately start the Bandit Den Return Scroll once all nearby stacks are loaded.
+  - AI Thieves cannot summon transports in, target dropped trade goods inside, or walk into non-Den city safe zones and town wall rectangles (`CitySafeZoneAt` / `CitySafeZoneEntered` across protected town regions and `regioninfo.txt` `ThiefCartTownAreas`), and patrol routes turn back at town outskirts before city gates.
+  - AI Thieves never teleport onto mid-highway waypoints or onto players (`!hire`, escort distance, route stalls, or vengeance hunts); highway patrol, vengeance, and Den-exiting Thieves spawn at a city's outer gate road (`thiefRouteBounds` / `nearestTownOutskirtsLocked`) and travel the highway on foot.
+
+## Donwhang-Hotan route and combat regression verification
+
+The desert-post waypoint uses nearby open ground instead of the NPC's scenery.
+Hotan's approach stays aligned with its east-gate bridge instead of selecting
+a point below the deck. Shipped-data tests traverse the highway and alternate
+routes with town walls enabled.
+
+The combat regression checks that hits on a mounted Thief damage its Buffalo,
+that killing the dismounted rider retains its cargo, and that killing the
+transport drops both original 40-unit stacks. All ten caravan integration tests,
+the six affected Go package suites, and Go vet passed.

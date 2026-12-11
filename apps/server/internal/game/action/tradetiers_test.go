@@ -303,8 +303,8 @@ func TestTradeLoadDoorLabelNamesTheLoad(t *testing.T) {
 ================
 TestRoutePercentBothWays
 
-Jangan to and from each town, nothing between two other towns, nothing
-for a good of no specialty town (an outpost trader's).
+Symmetric route profit bonuses across Silkroad specialty-town step distances
+(1..4 hops), nothing for same-town sales, and nothing for an outpost good.
 ================
 */
 func TestRoutePercentBothWays(t *testing.T) {
@@ -314,11 +314,13 @@ func TestRoutePercentBothWays(t *testing.T) {
 		item uint32
 		want int64
 	}{
-		{"NPC_WC_SPECIAL", 1, 50}, {"NPC_CH_SPECIAL", 2, 50},
-		{"NPC_KT_SPECIAL", 1, 100}, {"NPC_CH_SPECIAL", 3, 100},
-		{"NPC_CA_SPECIAL", 1, 200}, {"NPC_CH_SPECIAL", 4, 200},
-		{"NPC_EU_SPECIAL", 1, 300}, {"NPC_CH_SPECIAL", 5, 300},
-		{"NPC_CH_SPECIAL", 1, 0}, {"NPC_WC_SPECIAL", 5, 0}, {"NPC_CH_SPECIAL2", 1, 0}, {"NPC_CH_SPECIAL", 99, 0},
+		{"NPC_WC_SPECIAL", 1, 650}, {"NPC_CH_SPECIAL", 2, 650},
+		{"NPC_KT_SPECIAL", 2, 650}, {"NPC_WC_SPECIAL", 3, 650},
+		{"NPC_KT_SPECIAL", 1, 900}, {"NPC_CH_SPECIAL", 3, 900},
+		{"NPC_CA_SPECIAL", 1, 1200}, {"NPC_CH_SPECIAL", 4, 1200},
+		{"NPC_EU_SPECIAL", 2, 1200}, {"NPC_WC_SPECIAL", 5, 1200},
+		{"NPC_EU_SPECIAL", 1, 1500}, {"NPC_CH_SPECIAL", 5, 1500},
+		{"NPC_CH_SPECIAL", 1, 0}, {"NPC_CH_SPECIAL2", 1, 0}, {"NPC_CH_SPECIAL", 99, 0},
 	} {
 		if got := routePercent(origins, tc.npc, tc.item, tunables.Current()); got != tc.want {
 			t.Fatalf("%s item %d: %d%%, want %d%%", tc.npc, tc.item, got, tc.want)
@@ -379,8 +381,9 @@ func TestJanganRouteRaisesTheSaleProfit(t *testing.T) {
 	}
 	nativeCredit, nativeProfit := sale(false)
 	credit, profit := sale(true)
-	if nativeProfit <= 0 || profit != nativeProfit+nativeProfit/2 || credit != nativeCredit+nativeProfit/2 {
-		t.Fatalf("native %d/%d, on %d/%d", nativeCredit, nativeProfit, credit, profit)
+	wantExtra := nativeProfit * tunables.Current().Int(tunables.TradeRouteDonwhangPercent) / 100
+	if nativeProfit <= 0 || profit != nativeProfit+wantExtra || credit != nativeCredit+wantExtra {
+		t.Fatalf("native %d/%d, on %d/%d (want extra %d)", nativeCredit, nativeProfit, credit, profit, wantExtra)
 	}
 }
 

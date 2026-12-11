@@ -11,6 +11,8 @@ agent's death when the combat authority judged the strike fatal.
 package caravanai
 
 import (
+	"strings"
+
 	"opensro.online/server/internal/domain"
 )
 
@@ -71,6 +73,7 @@ func (r *Runtime) recordAttack(
 	}
 	unit.UnderAttack = true
 	unit.LastAttacker = attackerPlayerName
+	unit.lastAttackedAtMs = nowMs
 	if damage > 0 {
 		unit.HP -= damage
 	}
@@ -97,4 +100,49 @@ func (r *Runtime) recordAttack(
 		memRow = r.memories.RecordRobberyOrKill(division, agentName, attackerPlayerName, stolenGold, regionID, "", nowMs)
 	}
 	return betrayedParley, defeated, memRow
+}
+
+// caravanAttackerFreshMs is how long an attacker that struck a Trader, its
+// transport, or one of its escorting Hunters remains flagged as actively
+// attacking the caravan for Hunter target prioritization.
+const caravanAttackerFreshMs int64 = 15_000
+
+/*
+================
+isAttackingCaravanLocked
+
+Reports whether observed player p is a Thief actively attacking unit, unit's
+escorted caravan, a fellow guard of the same caravan, or an active distress call.
+================
+*/
+func (r *Runtime) isAttackingCaravanLocked(division string, unit *AgentUnit, p ObservedPlayer, nowMs int64) bool {
+	if p.AttackingCaravan {
+		return true
+	}
+	if p.JobType != domain.JobThief || p.Name == "" {
+		return false
+	}
+	freshHit := func(victim *AgentUnit) bool {
+		return victim != nil && strings.EqualFold(victim.LastAttacker, p.Name) &&
+			(victim.UnderAttack || (victim.lastAttackedAtMs > 0 && nowMs-victim.lastAttackedAtMs <= caravanAttackerFreshMs))
+	}
+	if freshHit(unit) {
+		return true
+	}
+	if unit.EscortingTrader != "" {
+		if leader := r.findAgentLocked(division, unit.EscortingTrader); freshHit(leader) {
+			return true
+		}
+		for _, other := range r.agents[division] {
+			if other != unit && strings.EqualFold(other.EscortingTrader, unit.EscortingTrader) && freshHit(other) {
+				return true
+			}
+		}
+	}
+	if call, ok := r.distress[strings.TrimSpace(division)]; ok && nowMs < call.ExpiresAtMs && strings.EqualFold(call.AttackerName, p.Name) {
+		if unit.EscortingTrader == "" || strings.EqualFold(call.TraderName, unit.EscortingTrader) || strings.EqualFold(call.Escorting, unit.EscortingTrader) {
+			return true
+		}
+	}
+	return false
 }

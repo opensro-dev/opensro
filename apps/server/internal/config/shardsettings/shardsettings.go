@@ -513,12 +513,12 @@ var Settings = []Setting{
 	// the public people counts (#2716/#2717, opensro-web#78; port-only,
 	// not native; "off" opens no journal and installs no census route).
 	{Env: "SRO_CONNECTION_JOURNAL", NomadVar: "connection_journal", Default: "off"},
-	// F10 trade group (game/tunables): the Jangan route profit percents. The
-	// site's trade quotes read them, so the catalogue does too.
-	{Env: "SRO_TRADE_ROUTE_DONWHANG_PERCENT", NomadVar: "trade_route_donwhang_percent", Default: "50", Catalogue: true},
-	{Env: "SRO_TRADE_ROUTE_HOTAN_PERCENT", NomadVar: "trade_route_hotan_percent", Default: "100", Catalogue: true},
-	{Env: "SRO_TRADE_ROUTE_SAMARKAND_PERCENT", NomadVar: "trade_route_samarkand_percent", Default: "200", Catalogue: true},
-	{Env: "SRO_TRADE_ROUTE_CONSTANTINOPLE_PERCENT", NomadVar: "trade_route_constantinople_percent", Default: "300",
+	// F10 trade group (game/tunables): Silkroad route profit percents by
+	// town-step distance (1..4 hops); read by website quotes and catalogue.
+	{Env: "SRO_TRADE_ROUTE_DONWHANG_PERCENT", NomadVar: "trade_route_donwhang_percent", Default: "650", Catalogue: true},
+	{Env: "SRO_TRADE_ROUTE_HOTAN_PERCENT", NomadVar: "trade_route_hotan_percent", Default: "900", Catalogue: true},
+	{Env: "SRO_TRADE_ROUTE_SAMARKAND_PERCENT", NomadVar: "trade_route_samarkand_percent", Default: "1200", Catalogue: true},
+	{Env: "SRO_TRADE_ROUTE_CONSTANTINOPLE_PERCENT", NomadVar: "trade_route_constantinople_percent", Default: "1500",
 		Catalogue: true},
 	// #2958 (game/tunables): the 5-star caravan stakes - a bigger thief
 	// cut, a bigger hunter escort share, and the bounty on a thief who

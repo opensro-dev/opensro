@@ -598,6 +598,7 @@ func TestTraderRecruitsAfterRobberyAndTravelsSoloAfterDelivery(t *testing.T) {
 	if _, defeated, _ := rt.RecordPlayerAttack("division", trader.Name, "[AI]Thief_Kael", 50000, 2000); !defeated {
 		t.Fatal("test thief did not defeat the trader")
 	}
+	rt.StepAgent(context.Background(), "division", trader.Name, nil, 2000+GroupedRespawnMs)
 	rt.ActorSynchronized("division", trader.Name)
 	now := trader.CooldownUntilMs + TownRestDurationMs
 	if trader.escortPreference != 1 || rt.eligibleTraderLocked("division", now, RunSolo) == trader {

@@ -62,6 +62,9 @@ func TestCaravanShippedActors(t *testing.T) {
 	game.movement.Nav = game.water
 	game.movement.PathGuard = movement.NewPathGuardFromEnv(game.water)
 	game.movement.ClientClip = movement.NewClientClipFromEnv(game.water)
+	if err := configureThiefCartTownAreas(game.items, game.movement, paths.TextdataDir); err != nil {
+		t.Fatal(err)
+	}
 	game.items.NpcRoster = simulation.LoadNpcWorldRoster(paths.TextdataDir)
 	if err := game.items.ConfigurePortals(paths.TextdataDir); err != nil {
 		t.Fatal(err)
@@ -94,7 +97,7 @@ func TestCaravanShippedActors(t *testing.T) {
 		if !game.caravanObject(enterworld.ObjectIDForCharacter(c)) || (c.RuntimeTransportGID != 0 && !game.caravanObject(c.RuntimeTransportGID)) {
 			t.Fatalf("%s is not a routed runtime object", c.Name)
 		}
-		if c.ActiveCOS != nil && (c.ActiveCOS.GID < domain.COSGIDBase || c.ActiveCOS.GID > domain.COSGIDLimit || c.ActiveCOS.Codename != "COS_T_DHORSE3") {
+		if c.ActiveCOS != nil && (c.ActiveCOS.GID < domain.COSGIDBase || c.ActiveCOS.GID > domain.COSGIDLimit || c.ActiveCOS.Codename != "COS_T_BUFFALO_90" || c.ActiveCOS.Level == 0 || c.ActiveCOS.CurrentHP < 200_000) {
 			t.Fatalf("transport identity or shipped reference invalid: %+v", c.ActiveCOS)
 		}
 		if !c.RuntimeOnly || c.AccountID != "" || enterworld.DressedJob(c) == 0 || deps.CharacterByID(game.divisionID, c.ID) != c {
@@ -236,7 +239,7 @@ func TestCaravanShippedActors(t *testing.T) {
 				}
 			}
 			if index < len(points) {
-				t.Fatalf("highway %s->%s variant %d stuck at %d region=%d x=%.1f y=%.1f z=%.1f", pair[0], pair[1], variant, index, at.RegionID, at.X, at.Y, at.Z)
+				t.Fatalf("highway %s->%s variant %d stuck at %d region=%d x=%.1f y=%.1f z=%.1f goal=%+v road=%+v", pair[0], pair[1], variant, index, at.RegionID, at.X, at.Y, at.Z, points[index], game.caravanRoads[initial.Name])
 			}
 		}
 	}
@@ -672,8 +675,8 @@ func TestCaravanPartyAndMovementPolish(t *testing.T) {
 	if kwanActor == nil {
 		t.Fatal("missing [AI]Hunter_Kwan actor")
 	}
-	if speed := game.caravanRunSpeed(kwanActor); speed != 75 {
-		t.Fatalf("caravanRunSpeed(JobHunter) = %v, want 75", speed)
+	if speed := game.caravanRunSpeed(kwanActor); speed != caravanHunterRunSpeed {
+		t.Fatalf("caravanRunSpeed(JobHunter) = %v, want %v", speed, caravanHunterRunSpeed)
 	}
 	if label := formatCaravanMapLabel(&caravanai.AgentUnit{
 		Name: "[AI]Trader_Jin", Role: caravanai.RoleTrader, State: caravanai.StateTraveling,
@@ -824,7 +827,7 @@ Verifies against the shipped v1.150 navmesh that:
   - TownThiefDen terminal is on open walkable ground (not inside NPC_TD_THIEF_BUY's stairs),
   - Idle Thieves in Thief Den actually move around instead of stacking stuck on one pixel,
   - Highway patrol Thieves remain out on the roads (outside Thief Den),
-  - Traders stay mounted on their Lv.90 COS_T_DHORSE3 transport horses.
+  - Traders stay mounted on their Lv.90 COS_T_BUFFALO_90 transport buffaloes.
 
 ================
 */
@@ -869,7 +872,7 @@ func TestCaravanThiefDenOpenPlazaAndMovement(t *testing.T) {
 
 	// Step all agents 80 ticks (8 seconds) and verify idle Thieves move freely
 	// in Thief Den, 4 highway Thieves stay outside Thief Den, and every Trader
-	// mounts its Lv.90 COS_T_DHORSE3 transport horse.
+	// mounts its Lv.90 COS_T_BUFFALO_90 transport buffalo.
 	initial := map[string]caravanai.Waypoint{}
 	for _, u := range game.caravanAgents.EnsureDivisionRoster(game.divisionID) {
 		initial[u.Name] = caravanai.Waypoint{RegionID: u.RegionID, X: u.X, Y: u.Y, Z: u.Z}
@@ -909,8 +912,8 @@ func TestCaravanThiefDenOpenPlazaAndMovement(t *testing.T) {
 		}
 		if u.Role == caravanai.RoleTrader {
 			c := game.caravanActors[i]
-			if c.ActiveCOS == nil || !c.ActiveCOS.Mounted || c.ActiveCOS.Codename != "COS_T_DHORSE3" {
-				t.Fatalf("Trader %s lost mounted COS_T_DHORSE3: %+v", c.Name, c.ActiveCOS)
+			if c.ActiveCOS == nil || !c.ActiveCOS.Mounted || c.ActiveCOS.Codename != "COS_T_BUFFALO_90" {
+				t.Fatalf("Trader %s lost mounted COS_T_BUFFALO_90: %+v", c.Name, c.ActiveCOS)
 			}
 		}
 	}

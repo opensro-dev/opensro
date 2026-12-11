@@ -162,6 +162,16 @@ func (rt *Runtime) releaseRiddenVehicleInDoor(division string, c *enterworld.Cha
 	if ride == nil || !ride.Summoned || !ride.Mounted {
 		return nil, nil
 	}
+	if c.RuntimeOnly {
+		if ref, found := rt.cosReference(ride); found && ref.TidWord>>11 == cosBandTransport {
+			gid := ride.GID
+			rt.unmountCompanion(division, c, ride, now)
+			public = append(public, wire.Frame{Opcode: wire.OpCosRideState,
+				Payload: wire.EncodeCosRideState(enterworld.ObjectIDForCharacter(c), false, gid)})
+			public = append(public, rt.refreshMovementEffects(division, c, now)...)
+			return public, nil
+		}
+	}
 	// Port-only, not native: a loaded transport's goods stay in the world.
 	public = rt.dropRiddenCargoInDoor(division, c, now, lostTo)
 	gid := ride.GID

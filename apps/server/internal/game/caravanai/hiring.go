@@ -180,8 +180,8 @@ func (r *Runtime) HireAgentStars(division, player string, playerJob uint8, agent
 	if unit.Role == RoleTrader {
 		unit.CargoStars, unit.CargoStacks, unit.StackValueGold = stars, 10, goods/10
 	}
-	if unit.Role != RoleTrader {
-		// Traders walk over from the shop; the others appear at the hirer.
+	if unit.Role == RoleHunter {
+		// Traders and Thieves walk over from where they stand; Hunters step up to the hirer.
 		tp := offsetPoint(at.At, 12, 0)
 		unit.pendingTeleport = &tp
 	}
@@ -203,6 +203,8 @@ func bindHire(unit *AgentUnit, player string, town TownID, goods, hiredAtMs int6
 	unit.HiredBy, unit.HiredAtMs, unit.HireTown = player, hiredAtMs, town
 	unit.hireLeftTown, unit.leftTownAtMs, unit.leaderMissingAtMs = false, 0, 0
 	unit.seenInParty, unit.hireDone = false, false
+	unit.hirerOutAtMs, unit.expiryWarned = 0, false
+	unit.thiefReturning, unit.denCargo, unit.denArrivedAtMs = false, false, 0
 	unit.RunKind, unit.State, unit.AvailableForHire = RunHired, StateTraveling, false
 	unit.EscortingTrader, unit.GoodsCostGold, unit.TownDepartAtMs = player, goods, 0
 	unit.OriginTown, unit.DestTown = town, nextTown(town)
@@ -447,8 +449,7 @@ func (r *Runtime) superviseHireLocked(unit *AgentUnit, nowMs int64) bool {
 	if unit.IsDead(nowMs) {
 		return false
 	}
-	if unit.Role != RoleTrader && !unit.carriesGoods && !unit.denCargo {
-		// A Thief with a haul ends its hire after the sale (thiefcargo.go).
+	if unit.Role != RoleTrader {
 		if r.superviseHireTimeLocked(unit, p, nowMs) {
 			return true
 		}
@@ -691,18 +692,27 @@ func (r *Runtime) endHireLocked(units []*AgentUnit, end HireEnd, nowMs int64) {
 		}
 		player := u.HiredBy
 		gold := int64(0)
+		jobExp := int64(0)
 		var saleTown TownID
 		if u.Role == RoleTrader && u.CargoStacks > 0 {
-			gold = int64(u.CargoStacks) * u.StackValueGold
+			cost := int64(u.CargoStacks) * u.StackValueGold
+			gold = cost
 			if end == HireCompleted {
-				gold = gold * int64(100+HiredGoodsMarginPerStarPct*int(u.CargoStars)) / 100
+				gold = cost * int64(100+HiredGoodsMarginPerStarPct*int(u.CargoStars)) / 100
+				if profit := gold - cost; profit > 0 {
+					mult := float32(0.5)
+					if u.CargoStars == 1 {
+						mult = 0.8
+					}
+					jobExp = max(int64(float32(float64(profit)*float64(mult))), 1)
+				}
 				saleTown = u.sellAt
 			}
 		}
 		u.sellAt = ""
 		r.outbox = append(r.outbox, outboxItem{chat: true, agent: u.Name, regionID: u.RegionID, text: hireFarewell(u, player, end)})
 		r.releaseLocked(u, nowMs, true)
-		r.outbox = append(r.outbox, outboxItem{player: player, agent: u.Name, gold: gold, end: end, saleTown: saleTown})
+		r.outbox = append(r.outbox, outboxItem{player: player, agent: u.Name, gold: gold, jobExp: jobExp, end: end, saleTown: saleTown})
 		if len(r.hiresOfLocked(u.Division, player)) == 0 {
 			delete(r.leadBy, agentKey(u.Division, player))
 			delete(r.partyOrder, agentKey(u.Division, player))
@@ -757,14 +767,24 @@ func (r *Runtime) flushOutbox(division string) {
 			}
 			continue
 		}
-		if item.saleTown != "" && r.hooks.CargoSale != nil {
-			// The goods sell as a player's would at that shop.
-			if sale, ok := r.hooks.CargoSale(division, item.agent, item.saleTown); ok {
-				item.gold = sale
+		if item.saleTown != "" {
+			if r.hooks.CargoSaleReward != nil {
+				// The goods sell for gold and Job EXP as a player's would at that shop.
+				if sale, exp, ok := r.hooks.CargoSaleReward(division, item.agent, item.saleTown); ok {
+					item.gold, item.jobExp = sale, exp
+				}
+			} else if r.hooks.CargoSale != nil {
+				// Fallback when only CargoSale is wired in tests.
+				if sale, ok := r.hooks.CargoSale(division, item.agent, item.saleTown); ok {
+					item.gold = sale
+				}
 			}
 		}
 		if item.gold > 0 && r.hooks.OnHirePayout != nil {
 			r.hooks.OnHirePayout(division, item.player, item.gold)
+		}
+		if item.jobExp > 0 && r.hooks.OnHireJobExp != nil {
+			r.hooks.OnHireJobExp(division, item.player, item.jobExp)
 		}
 		if r.hooks.OnHireEnded != nil {
 			r.hooks.OnHireEnded(division, item.player, item.agent, item.end, item.gold)
@@ -834,124 +854,4 @@ func (r *Runtime) DebugHires(division, player string) string {
 			DisplayName(u.Name), u.State, u.lastAction, DisplayName(lead), u.WaypointIndex, len(u.Route), hirer, far))
 	}
 	return strings.Join(lines, "\n")
-}
-
-/*
-================
-superviseHireTimeLocked
-
-A Hunter's or Thief's hire time: a notice HireWarnMs before its hour runs
-out and the end when it does; hired with no Trader, the end of the run
-too - the hirer back in a town (or the Den) after HireOutRunMs out. A
-shorter trip out does not count. True when the hire ended.
-================
-*/
-func (r *Runtime) superviseHireTimeLocked(unit *AgentUnit, p PlayerPosition, nowMs int64) bool {
-	expires := unit.HiredAtMs + HireDurationMs
-	if nowMs >= expires {
-		r.endHireLocked([]*AgentUnit{unit}, HireTimedOut, nowMs)
-		return true
-	}
-	if nowMs >= expires-HireWarnMs && !unit.expiryWarned {
-		unit.expiryWarned = true
-		where := "a specialty shop"
-		if unit.Role == RoleThief {
-			where = "the Thief Den"
-		}
-		r.outbox = append(r.outbox, outboxItem{notice: true, player: unit.HiredBy, text: fmt.Sprintf("%s's hire ends in %d minutes. Extend it at %s.", DisplayName(unit.Name), HireWarnMs/60_000, where)})
-	}
-	if len(r.hiredTradersLocked(unit.Division, unit.HiredBy)) > 0 {
-		unit.hirerOutAtMs = 0
-		return false
-	}
-	if _, inTown := r.placeAtLocked(p.At); !inTown {
-		if unit.hirerOutAtMs == 0 {
-			unit.hirerOutAtMs = nowMs
-		}
-		return false
-	}
-	out := unit.hirerOutAtMs
-	unit.hirerOutAtMs = 0
-	if out > 0 && nowMs-out >= HireOutRunMs {
-		r.endHireLocked([]*AgentUnit{unit}, HireCompleted, nowMs)
-		return true
-	}
-	return false
-}
-
-/*
-================
-freeOfRoleLocked
-
-How many agents of role wait free for hire at place (Thieves in the Den,
-Hunters at their town).
-================
-*/
-func (r *Runtime) freeOfRoleLocked(division string, role AgentRole, place TownID) int {
-	n := 0
-	for _, u := range r.agents[division] {
-		if u.Role == role && hireable(u) && r.homeLocked(u) == place {
-			n++
-		}
-	}
-	return n
-}
-
-/*
-================
-ExtendHire
-
-The hire window's renewal of the player's own Hunter or Thief: another
-HireDurationMs for the hire fee, at a city shop (Hunters) or the Den
-(Thieves), never more than HireMaxAheadMs ahead.
-================
-*/
-func (r *Runtime) ExtendHire(division, player, agentName string, nowMs int64) string {
-	division = strings.TrimSpace(division)
-	if r.hooks.Player == nil {
-		return "Caravan hiring is unavailable."
-	}
-	at, ok := r.hooks.Player(division, player)
-	if !ok {
-		return "Caravan help is hired in town."
-	}
-	r.mu.Lock()
-	unit := r.findAgentLocked(division, agentName)
-	if unit == nil || !strings.EqualFold(unit.HiredBy, player) || unit.Role == RoleTrader {
-		r.mu.Unlock()
-		return "Only your own hired Hunters and Thieves can be extended."
-	}
-	short := DisplayName(unit.Name)
-	place, inTown := r.placeAtLocked(at.At)
-	if !inTown || (unit.Role == RoleThief) != (place == TownThiefDen) {
-		r.mu.Unlock()
-		if unit.Role == RoleThief {
-			return "Thieves' hires are extended in the Thief Den."
-		}
-		return "Hunters' hires are extended at a town's specialty shop."
-	}
-	if unit.HiredAtMs+HireDurationMs-nowMs > HireMaxAheadMs-HireDurationMs {
-		r.mu.Unlock()
-		return fmt.Sprintf("%s is already hired for the next %d minutes.", short, (unit.HiredAtMs+HireDurationMs-nowMs)/60_000)
-	}
-	r.mu.Unlock()
-	if r.hooks.OnHireFee == nil || !r.hooks.OnHireFee(division, player, r.HireFee()) {
-		return fmt.Sprintf("Extending %s's hire costs %s gold.", short, GoldText(r.HireFee()))
-	}
-	r.mu.Lock()
-	unit = r.findAgentLocked(division, agentName)
-	if unit == nil || !strings.EqualFold(unit.HiredBy, player) {
-		r.mu.Unlock()
-		if r.hooks.OnHirePayout != nil {
-			r.hooks.OnHirePayout(division, player, r.HireFee())
-		}
-		return fmt.Sprintf("%s's hire already ended; your gold is returned.", short)
-	}
-	// The hour runs on from when it would have ended (or from now, if it is
-	// past due): HiredAtMs carries the end, and it is persisted with the hire.
-	unit.HiredAtMs = max(unit.HiredAtMs, nowMs-HireDurationMs) + HireDurationMs
-	unit.expiryWarned = false
-	left := (unit.HiredAtMs + HireDurationMs - nowMs) / 60_000
-	r.mu.Unlock()
-	return fmt.Sprintf("%s's hire is extended: %d minutes left. Paid %s gold.", short, left, GoldText(r.HireFee()))
 }

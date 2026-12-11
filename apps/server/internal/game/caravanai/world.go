@@ -52,7 +52,7 @@ func stepDistanceFor(unit *AgentUnit) float32 {
 	if unit == nil || unit.RunSpeed <= 0 {
 		return 5
 	}
-	return max(unit.RunSpeed/10, 5)
+	return unit.RunSpeed / 10
 }
 
 /*
@@ -302,6 +302,7 @@ type ActorObservation struct {
 	COSHP, COSMaxHP int64
 	TransportLost   bool
 	HasCargo        bool
+	ReturnPending   bool
 }
 
 /*
@@ -321,6 +322,7 @@ func (r *Runtime) ObserveActorPreStep(division, name string, obs ActorObservatio
 	}
 	if unit.Role == RoleThief {
 		unit.carriesGoods = obs.HasCargo
+		unit.thiefReturning = obs.ReturnPending
 	}
 	if unit.Role == RoleTrader && unit.DeadUntilMs > 0 && unit.CargoStacks > 0 && !obs.HasCargo {
 		unit.CargoStacks = 0

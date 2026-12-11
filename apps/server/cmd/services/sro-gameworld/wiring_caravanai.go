@@ -60,6 +60,7 @@ type caravanRuntimeState struct {
 	caravanMoving       map[string]bool
 	caravanMode         map[string]uint8
 	caravanMovePub      map[string]caravanMovePublish
+	caravanPubSpeed     map[string]float32
 	caravanLook         map[string]bool
 	caravanSpeedAtMs    map[string]int64
 	caravanSpeedRefused map[string]bool
@@ -152,11 +153,19 @@ func (game *gameplayPlane) wireCaravanAgents() {
 	if s, ok := game.deps.Characters.(caravanai.EscortDayStore); ok {
 		dayStore = s
 	}
+	var lastHireExp sync.Map
 	rt := caravanai.NewRuntime(cfg, memStore, dayStore, caravanai.WorldHooks{
 		Move: game.caravanMove, Player: game.caravanPlayer, Heal: game.items.HealServerActor,
 		Casting: game.items.ServerActorCasting,
 		Ferry:   game.caravanFerry, FollowFerry: game.caravanFollowFerry,
 		OnHireFee: game.caravanHireFee, OnHirePayout: game.caravanHirePayout,
+		OnHireJobExp: func(division, playerName string, exp int64) bool {
+			if game.caravanHireJobExp(division, playerName, exp) {
+				lastHireExp.Store(division+":"+strings.ToLower(playerName), exp)
+				return true
+			}
+			return false
+		},
 		UseItem: game.caravanUseItem,
 		PickUp:  game.caravanPickUp,
 		// Hired goods are priced and sold like a player's own load.
@@ -168,6 +177,13 @@ func (game *gameplayPlane) wireCaravanAgents() {
 			}
 			return game.items.ServerActorCargoSale(division, agentName, shop)
 		},
+		CargoSaleReward: func(division, agentName string, town caravanai.TownID) (int64, int64, bool) {
+			shop, ok := caravanShopCodename[town]
+			if !ok {
+				return 0, 0, false
+			}
+			return game.items.ServerActorCargoSaleReward(division, agentName, shop)
+		},
 		OnContractFormed: func(division, playerName, agentName string) {
 			if game.parties != nil {
 				game.parties.InvitePlayerFromRuntimeActor(division, agentName, playerName)
@@ -178,9 +194,24 @@ func (game *gameplayPlane) wireCaravanAgents() {
 			if game.parties != nil {
 				game.parties.RemoveRuntimeActor(division, agentName)
 			}
+			if c := game.deps.CharacterByName(division, agentName); c != nil && c.Job.Type == domain.JobThief &&
+				!game.items.ServerActorHasTransportGoods(division, agentName) {
+				delete(game.caravanThiefReturning, agentName)
+				frames := game.items.ServerActorDismissTransport(division, agentName)
+				if len(frames) > 0 && game.items.PushDivisionPeerFrames != nil {
+					game.items.PushDivisionPeerFrames(division, agentName, frames)
+				}
+				game.syncCaravanRunSpeed(c, nil, game.items.ServerActorMovementBuff(division, agentName))
+			}
+			var grantedExp int64
+			if v, loaded := lastHireExp.LoadAndDelete(division + ":" + strings.ToLower(playerName)); loaded {
+				grantedExp, _ = v.(int64)
+			}
 			name := caravanai.DisplayName(agentName)
 			text := fmt.Sprintf("%s's hire has %s.", name, end)
 			switch {
+			case gold > 0 && grantedExp > 0 && end == caravanai.HireCompleted:
+				text = fmt.Sprintf("%s sold the goods: %s gold and %s job EXP paid to you.", name, caravanai.GoldText(gold), caravanai.GoldText(grantedExp))
 			case gold > 0 && end == caravanai.HireCompleted:
 				text = fmt.Sprintf("%s sold the goods: %s gold paid to you.", name, caravanai.GoldText(gold))
 			case gold > 0:
@@ -411,16 +442,28 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 			continue
 		}
 		nearby := nearbyBuf[:0]
+		leaderAt, hasLeader := game.caravanLeaderWaypoint(unit, roster)
 		for _, other := range outdoor {
 			if other.Name == unit.Name {
 				continue
 			}
-			distance := float32(caravanai.WaypointDistance(caravanai.Waypoint{RegionID: unit.RegionID, X: unit.X, Z: unit.Z}, caravanai.Waypoint{RegionID: other.RegionID, X: other.X, Z: other.Z}))
-			if distance <= caravanSightRange {
-				nearby = append(nearby, caravanai.ObservedPlayer{Name: other.Name, JobType: caravanJob(other.Role), HPPercent: caravanai.HPPercent(int64(other.HP), int64(other.MaxHP)), Distance: distance})
+			otherAt := caravanai.Waypoint{RegionID: other.RegionID, X: other.X, Z: other.Z}
+			distance := float32(caravanai.WaypointDistance(caravanai.Waypoint{RegionID: unit.RegionID, X: unit.X, Z: unit.Z}, otherAt))
+			leaderDist := float64(caravanSightRange) + 1
+			if hasLeader && other.Role == caravanai.RoleThief {
+				leaderDist = caravanai.WaypointDistance(leaderAt, otherAt)
+			}
+			if distance <= caravanSightRange || leaderDist <= caravanSightRange {
+				nearby = append(nearby, caravanai.ObservedPlayer{
+					Name:             other.Name,
+					JobType:          caravanJob(other.Role),
+					HPPercent:        caravanai.HPPercent(int64(other.HP), int64(other.MaxHP)),
+					Distance:         distance,
+					AttackingCaravan: leaderDist <= caravanAmbushProximity,
+				})
 			}
 		}
-		nearby = game.appendNearbyPrey(nearby, views, unit, nowMs)
+		nearby = game.appendNearbyPrey(nearby, views, unit, leaderAt, hasLeader, nowMs)
 		var mustRejoin, casting, castingKnown bool
 		if i < len(game.caravanActors) {
 			c := game.caravanActors[i]
@@ -436,6 +479,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 				COSMaxHP:      obs.COSMaxHP,
 				TransportLost: obs.TransportLost,
 				HasCargo:      obs.HasCargo,
+				ReturnPending: unit.Role == caravanai.RoleThief && (game.caravanThiefReturning[c.Name] || game.items.ServerActorReturnPending(game.divisionID, c.Name)),
 			}, nowMs)
 			if unit.Role == caravanai.RoleThief {
 				if unit.IsDead(nowMs) {
@@ -668,14 +712,38 @@ func (game *gameplayPlane) keepCaravanSpeed(c *enterworld.Character, unit *carav
 			log.Infof("caravan-ai: agents keep %s running (first: %s)", caravanai.SpeedPotionItem, c.Name)
 		}
 	}
+	game.syncCaravanRunSpeed(c, unit, buffed)
+}
+
+/*
+================
+syncCaravanRunSpeed
+
+Projects an actor's live movement speed into caravanai immediately: whenever
+an actor has a summoned transport (Trader or Thief), it moves at the
+transport's speed and never at the 50% speed potion's 75.
+================
+*/
+func (game *gameplayPlane) syncCaravanRunSpeed(c *enterworld.Character, unit *caravanai.AgentUnit, buffed bool) {
+	if c == nil || game.caravanAgents == nil {
+		return
+	}
+	hasTransport := false
+	game.deps.Read(game.divisionID, func() {
+		hasTransport = c.ActiveCOS != nil
+	})
 	run, factor := game.caravanRunSpeed(c), float32(1)
-	if buffed && (c.ActiveCOS == nil || (!c.ActiveCOS.Mounted && unit.Role != caravanai.RoleThief)) {
+	if buffed && !hasTransport {
 		// The potion's speed (the client's committed speed); a Hunter's
-		// own 75 is already that fast.
+		// own 75 is already that fast. Any actor leading or riding a
+		// transport moves at the transport's speed instead.
 		run, factor = max(run, simulation.RunSpeed*caravanai.SpeedPotionFactor), caravanai.SpeedPotionFactor
 	}
-	if run != unit.RunSpeed {
+	if unit == nil || run != unit.RunSpeed {
 		game.caravanAgents.SetRunSpeed(game.divisionID, c.Name, run, factor)
+		if unit != nil {
+			unit.RunSpeed = run
+		}
 	}
 }
 
@@ -704,7 +772,7 @@ func (game *gameplayPlane) showCaravanLoot(c *enterworld.Character, unit *carava
 	thief := unit.Role == caravanai.RoleThief
 	if !game.caravanAgents.LootSought(game.divisionID, c.Name, nowMs) || (trader && thiefInSight(nearby)) ||
 		(thief && game.items.ServerActorReturnPending(game.divisionID, c.Name)) {
-		game.caravanAgents.NoteLoot(game.divisionID, c.Name, 0, caravanai.Waypoint{}, nowMs)
+		game.caravanAgents.NoteLootItem(game.divisionID, c.Name, 0, caravanai.Waypoint{}, false, nowMs)
 		return
 	}
 	here := caravanai.Waypoint{RegionID: unit.RegionID, X: unit.X, Z: unit.Z}
@@ -746,6 +814,7 @@ func (game *gameplayPlane) showCaravanLoot(c *enterworld.Character, unit *carava
 			game.caravanThiefReturning = make(map[string]bool)
 		}
 		game.caravanThiefReturning[c.Name] = true
+		game.caravanAgents.NoteThiefReturning(game.divisionID, c.Name, true)
 	}
 	if bestGID != 0 && game.caravanLootSeen[c.Name] != bestGID {
 		if game.caravanLootSeen == nil {
@@ -754,7 +823,7 @@ func (game *gameplayPlane) showCaravanLoot(c *enterworld.Character, unit *carava
 		game.caravanLootSeen[c.Name] = bestGID
 		log.Debugf("caravan-ai: %s goes for ground item %d (%.0f units away)", c.Name, bestGID, bestDist)
 	}
-	game.caravanAgents.NoteLoot(game.divisionID, c.Name, bestGID, best, nowMs)
+	game.caravanAgents.NoteLootItem(game.divisionID, c.Name, bestGID, best, bestGoods, nowMs)
 }
 
 const caravanLootRefusedMs int64 = 60_000
@@ -775,6 +844,11 @@ func (game *gameplayPlane) caravanPickUp(division, name string, itemGID uint32) 
 	game.publishCaravanAction(c, result)
 	picked := len(result.Broadcast) > 0
 	if picked {
+		// Re-scan on the very next 100ms tick so the Thief sweeps every nearby
+		// stack continuously instead of waiting 1s and running back between stacks.
+		delete(game.caravanLootAtMs, name)
+		game.caravanGroundAtMs = 0
+		game.syncCaravanRunSpeed(c, nil, game.items.ServerActorMovementBuff(division, name))
 		log.Debugf("caravan-ai: %s picked up ground item %d", name, itemGID)
 	} else {
 		// Leave that item alone for a minute: retrying every second only
@@ -886,10 +960,11 @@ this one moved it - so only the ones in range are read again whole
 (caravanPrey: alive, dressed for a job, and where they stand now).
 ================
 */
-func (game *gameplayPlane) appendNearbyPrey(nearby []caravanai.ObservedPlayer, views []simulation.SessionView, unit *caravanai.AgentUnit, nowMs int64) []caravanai.ObservedPlayer {
+func (game *gameplayPlane) appendNearbyPrey(nearby []caravanai.ObservedPlayer, views []simulation.SessionView, unit *caravanai.AgentUnit, leaderAt caravanai.Waypoint, hasLeader bool, nowMs int64) []caravanai.ObservedPlayer {
 	from := caravanai.Waypoint{RegionID: unit.RegionID, X: unit.X, Z: unit.Z}
 	for _, candidate := range game.caravanPreyCandidates(views, nowMs) {
-		if caravanai.WaypointDistance(candidate.at, from) > caravanSightRange {
+		if caravanai.WaypointDistance(candidate.at, from) > caravanSightRange &&
+			(!hasLeader || caravanai.WaypointDistance(candidate.at, leaderAt) > caravanSightRange) {
 			continue
 		}
 		p, ok := game.caravanPrey(candidate.name)
@@ -897,7 +972,12 @@ func (game *gameplayPlane) appendNearbyPrey(nearby []caravanai.ObservedPlayer, v
 			continue
 		}
 		p.Distance = float32(caravanai.WaypointDistance(p.At, from))
-		if p.Distance <= caravanSightRange {
+		leaderDist := float64(caravanSightRange) + 1
+		if hasLeader && p.JobType == domain.JobThief {
+			leaderDist = caravanai.WaypointDistance(p.At, leaderAt)
+		}
+		if p.Distance <= caravanSightRange || leaderDist <= caravanSightRange {
+			p.AttackingCaravan = leaderDist <= caravanAmbushProximity
 			nearby = append(nearby, p.ObservedPlayer)
 		}
 	}
