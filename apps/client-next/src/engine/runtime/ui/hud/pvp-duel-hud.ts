@@ -1,0 +1,169 @@
+/*
+===========================================================================
+
+pvp-duel-hud.ts - the ranked duel's HUD state (port-only, custom)
+
+Server SRO_PVP_QUEUE, Experimental row "PvP queue". This owner keeps
+what the duel's pictures choose and when the HUD asks: the board's mode
+and page, the status ask's cadence, and the verdict card's window. It
+routes the duel's control ids into gameplay commands; ui.ts sends them,
+admits the panels and paints hud/pvp-duel-view.ts's ops.
+
+The shard names its switch at world entry (gameplay.pvpQueue), so the
+HUD asks for the duel status only when the queue window opens, and
+again every STATUS_MS while that window stays open or the player is
+queued, so the wait estimate stays fresh. Nothing asks otherwise.
+
+===========================================================================
+*/
+import type { GameplayCommand } from "@/engine/contracts/gameplay";
+import type { PvpDuelFeed, PvpDuelMode } from "@/engine/contracts/pvp-duel";
+import {
+	PVP_BOARD_MODE_ID,
+	PVP_BOARD_NEXT_ID,
+	PVP_BOARD_PREVIOUS_ID,
+	PVP_JOIN_ID,
+	PVP_LEAVE_ID,
+	PVP_VERDICT_MS
+} from "@/engine/foundation/gameplay/pvp-duel";
+
+// The status re-ask's cadence (see the header).
+export const STATUS_MS = 10_000;
+// The open board's re-ask: a live board, as the Dynamic Ranking window's.
+export const BOARD_ASK_MS = 30_000;
+
+/*
+================
+pvpMode
+================
+*/
+function pvpMode( value: string ): PvpDuelMode | null {
+	if ( value === "1" ) return 1;
+	if ( value === "2" ) return 2;
+	return null;
+}
+
+/*
+================
+createPvpDuelHud
+================
+*/
+export function createPvpDuelHud() {
+	let boardMode: PvpDuelMode = 1;
+	let boardPage = 0;
+	let statusAskedAt = Number.NEGATIVE_INFINITY;
+	let boardAskedAt = Number.NEGATIVE_INFINITY;
+	let resultRevision = 0;
+	let resultUntil = 0;
+
+	/*
+================
+boardAsk
+================
+	*/
+	function boardAsk( now: number ): GameplayCommand {
+		boardAskedAt = now;
+		return { kind: "pvp-duel-board", mode: boardMode, page: boardPage };
+	}
+
+	return {
+		/*
+================
+state
+
+The board's mode and page, and when the verdict card goes.
+================
+		*/
+		state: () => ({ boardMode, boardPage, resultUntil }),
+		/*
+================
+click
+
+One of the duel's controls by id: the command to send, or null.
+================
+		*/
+		click( id: string, now: number ): GameplayCommand | null {
+			if ( id.startsWith( PVP_JOIN_ID ) ) {
+				const mode = pvpMode( id.slice( PVP_JOIN_ID.length ) );
+				return mode ? { kind: "pvp-duel-join", mode } : null;
+			}
+			if ( id === PVP_LEAVE_ID ) return { kind: "pvp-duel-leave" };
+			if ( id.startsWith( PVP_BOARD_MODE_ID ) ) {
+				boardMode = pvpMode( id.slice( PVP_BOARD_MODE_ID.length ) ) ?? boardMode;
+				boardPage = 0;
+				return boardAsk( now );
+			}
+			if ( id === PVP_BOARD_PREVIOUS_ID || id === PVP_BOARD_NEXT_ID ) {
+				boardPage = Math.max( 0, boardPage + (id === PVP_BOARD_NEXT_ID ? 1 : -1) );
+				return boardAsk( now );
+			}
+			return null;
+		},
+		/*
+================
+statusOpened
+
+The queue window opened: ask for the status now.
+================
+		*/
+		statusOpened( now: number ): GameplayCommand {
+			statusAskedAt = now;
+			return { kind: "pvp-duel-status" };
+		},
+		/*
+================
+statusAsk
+
+The status re-ask when it is due (the queue window open or the player
+queued), else null.
+================
+		*/
+		statusAsk( feed: PvpDuelFeed | null, queueOpen: boolean, now: number ): GameplayCommand | null {
+			if ( !queueOpen && !feed?.queue ) return null;
+			if ( now - statusAskedAt < STATUS_MS ) return null;
+			statusAskedAt = now;
+			return { kind: "pvp-duel-status" };
+		},
+		/*
+================
+boardOpened
+
+The board window opened: ask for its page now.
+================
+		*/
+		boardOpened: ( now: number ) => boardAsk( now ),
+		/*
+================
+boardAskDue
+
+The open board's re-ask when it is due, else null.
+================
+		*/
+		boardAskDue: ( now: number ) => now - boardAskedAt >= BOARD_ASK_MS ? boardAsk( now ) : null,
+		/*
+================
+noteFeed
+
+A new verdict opens the card's window.
+================
+		*/
+		noteFeed( feed: PvpDuelFeed | null, now: number ) {
+			if ( !feed || feed.resultRevision === resultRevision ) return;
+			resultRevision = feed.resultRevision;
+			if ( feed.result ) resultUntil = now + PVP_VERDICT_MS;
+		},
+		/*
+================
+reset
+
+Leaving the world: the next one asks again from the start.
+================
+		*/
+		reset() {
+			boardMode = 1;
+			boardPage = 0;
+			statusAskedAt = boardAskedAt = Number.NEGATIVE_INFINITY;
+			resultUntil = 0;
+		}
+	};
+}

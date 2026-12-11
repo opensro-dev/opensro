@@ -436,6 +436,14 @@ export const EXPERIMENTAL_TABS = [
 						description: "Features menu: top players by level and unique kills."
 					},
 					{
+						// Port-only, custom: the ranked duel queue; it
+						// shows only on a shard that runs it.
+						key: "pvpQueue",
+						id: "experimental-pvp-queue",
+						label: "PvP queue",
+						description: "Ranked 1v1 and 2v2 duels and the PvP Kings board."
+					},
+					{
 						key: "vHidesCompanions",
 						id: "experimental-v-hides-companions",
 						label: "V hides pets and transports",

@@ -1,0 +1,472 @@
+/*
+===========================================================================
+
+pvp-duel.ts - the ranked duel's events (port-only, custom)
+
+SRO_PVP_QUEUE. The player's asks go out on 0x7FE1 (join, leave, status,
+board); the server's answers and the match's news arrive on 0x3FE1 and
+are decoded here into the feed the HUD draws (contracts/pvp-duel.ts).
+A shard with the switch off answers nothing, so the feed stays
+unavailable and the HUD shows nothing of the duel.
+
+The layouts are the server's (apps/server/internal/game/item/wire/
+pvpduel.go, frozen by its pvpduel_test.go), little-endian, kind first:
+
+	status:  1, u8 queuedMode, u32 waitedMs, u32 estimateMs,
+	         2 x (u16 rating, u32 wins, u32 losses, u32 rank)
+	refusal: 2, u8 code
+	duel:    3, u8 mode, u8 phase, u8 round, u8 ours, u8 theirs,
+	         u32 phaseLeftMs, u16 region, f32 x, f32 z, u16 radius,
+	         u8 count, count x (u8 side, u8 nameLength, name, u16 rating)
+	leash:   4, u8 outside, u32 forfeitLeftMs
+	result:  5, u8 outcome, i16 delta, u16 rating
+	board:   6, u8 mode, u16 page, u16 pages, u32 total, u8 count,
+	         count x row, u8 hasOwn, [row]
+	row:     u32 rank, u8 nameLength, name, u16 level, u16 rating,
+	         u32 wins, u32 losses
+
+A malformed frame is a protocol error, never a partial feed.
+
+===========================================================================
+*/
+import type { GameplayCommand } from "@/engine/contracts/gameplay";
+import type { WireFrame } from "@/engine/contracts/network";
+import type { SystemNotice } from "@/engine/foundation/gameplay/system-notices";
+import type {
+	PvpDuelBoard,
+	PvpDuelBoardRow,
+	PvpDuelFeed,
+	PvpDuelFighter,
+	PvpDuelMatch,
+	PvpDuelMode,
+	PvpDuelPhase,
+	PvpDuelQueue,
+	PvpDuelResult,
+	PvpDuelStanding
+} from "@/engine/contracts/pvp-duel";
+
+export const OP_PVP_DUEL_REQUEST = 0x7fe1;
+export const OP_PVP_DUEL_EVENT = 0x3fe1;
+
+// The request's commands.
+export const PVP_DUEL_JOIN = 1;
+export const PVP_DUEL_LEAVE = 2;
+export const PVP_DUEL_STATUS = 3;
+export const PVP_DUEL_BOARD = 4;
+
+// The event kinds.
+const EVENT_STATUS = 1;
+const EVENT_REFUSAL = 2;
+const EVENT_DUEL = 3;
+const EVENT_LEASH = 4;
+const EVENT_RESULT = 5;
+const EVENT_BOARD = 6;
+
+// Byte sizes of the fixed parts.
+const STATUS_BYTES = 10 + 2 * 14;
+const DUEL_HEADER_BYTES = 22;
+const LEASH_BYTES = 6;
+const RESULT_BYTES = 6;
+const BOARD_HEADER_BYTES = 11;
+// A row's bytes after its name: level, rating, wins, losses.
+const ROW_TAIL_BYTES = 12;
+
+// The wire's phase byte (1..4) and outcome byte (0..2).
+const PHASES: readonly (PvpDuelPhase | undefined)[] = [ undefined, "countdown", "fight", "reset", "over" ];
+const OUTCOMES: readonly PvpDuelResult["outcome"][] = [ "loss", "win", "void" ];
+
+// The server's refusal codes (wire/pvpduel.go) as the banner says them.
+export const PVP_DUEL_REFUSALS: Readonly<Record<number, string>> = {
+	1: "You cannot queue now: dead, trading, in a stall, an event, an instance or mounted.",
+	2: "You must be level 20 or higher to queue for PvP.",
+	3: "Take off your job suit to queue for PvP.",
+	4: "You are already in the PvP queue.",
+	5: "2v2 needs a party of exactly two.",
+	6: "Only the party leader can queue for 2v2.",
+	7: "Your partner cannot queue right now.",
+	8: "You were not ready when your match was found and left the queue.",
+	9: "Your opponent was not ready. You are back in the queue.",
+	10: "Your party changed. You left the 2v2 queue.",
+	11: "You cannot leave a PvP match that way."
+};
+const REFUSAL_FALLBACK = "The PvP queue refused that.";
+const MS_PER_SECOND = 1000;
+
+const UNRATED: PvpDuelStanding = { rating: 0, wins: 0, losses: 0, rank: 0 };
+
+const names = new TextDecoder( "utf-8", { fatal: true } );
+
+/*
+================
+pvpDuelMode
+================
+*/
+function pvpDuelMode( byte: number ): PvpDuelMode {
+	if ( byte !== 1 && byte !== 2 ) throw new Error( "Invalid pvp duel mode" );
+	return byte;
+}
+
+/*
+================
+readName
+
+A length-prefixed UTF-8 name at `at`, and the offset past it.
+================
+*/
+function readName( p: Uint8Array, at: number ): readonly [string, number] {
+	if ( at + 1 > p.length ) throw new Error( "Truncated pvp duel name" );
+	const length = p[at]!;
+	if ( at + 1 + length > p.length ) throw new Error( "Truncated pvp duel name" );
+	return [ names.decode( p.subarray( at + 1, at + 1 + length ) ), at + 1 + length ];
+}
+
+/*
+================
+readRow
+================
+*/
+function readRow( p: Uint8Array, v: DataView, at: number ): readonly [PvpDuelBoardRow, number] {
+	if ( at + 4 > p.length ) throw new Error( "Truncated pvp duel row" );
+	const rank = v.getUint32( at, true );
+	const [name, next] = readName( p, at + 4 );
+	if ( next + ROW_TAIL_BYTES > p.length ) throw new Error( "Truncated pvp duel row" );
+	const row = {
+		rank,
+		name,
+		level: v.getUint16( next, true ),
+		rating: v.getUint16( next + 2, true ),
+		wins: v.getUint32( next + 4, true ),
+		losses: v.getUint32( next + 8, true )
+	};
+	return [ row, next + ROW_TAIL_BYTES ];
+}
+
+/*
+================
+readStanding
+================
+*/
+function readStanding( v: DataView, at: number ): PvpDuelStanding {
+	return {
+		rating: v.getUint16( at, true ),
+		wins: v.getUint32( at + 2, true ),
+		losses: v.getUint32( at + 6, true ),
+		rank: v.getUint32( at + 10, true )
+	};
+}
+
+/*
+================
+readFighters
+================
+*/
+function readFighters( p: Uint8Array, v: DataView, at: number, count: number ): PvpDuelFighter[] {
+	const fighters: PvpDuelFighter[] = [];
+	for ( let i = 0; i < count; i++ ) {
+		if ( at + 1 > p.length ) throw new Error( "Truncated pvp duel fighter" );
+		const ours = p[at] === 0;
+		const [name, next] = readName( p, at + 1 );
+		if ( next + 2 > p.length ) throw new Error( "Truncated pvp duel fighter" );
+		fighters.push( { ours, name, rating: v.getUint16( next, true ) } );
+		at = next + 2;
+	}
+	if ( at !== p.length ) throw new Error( "Invalid pvp duel tail" );
+	return fighters;
+}
+
+/*
+================
+decodeMatch
+================
+*/
+function decodeMatch( p: Uint8Array, v: DataView, nowMs: number ): PvpDuelMatch {
+	if ( p.length < DUEL_HEADER_BYTES ) throw new Error( "Truncated pvp duel state" );
+	const phase = PHASES[p[2]!];
+	if ( phase === undefined ) throw new Error( "Invalid pvp duel phase" );
+	return {
+		mode: pvpDuelMode( p[1]! ),
+		phase,
+		round: p[3]!,
+		ours: p[4]!,
+		theirs: p[5]!,
+		phaseEndsAtMs: nowMs + v.getUint32( 6, true ),
+		region: v.getUint16( 10, true ),
+		x: v.getFloat32( 12, true ),
+		z: v.getFloat32( 16, true ),
+		radius: v.getUint16( 20, true ),
+		fighters: readFighters( p, v, DUEL_HEADER_BYTES + 1, p[DUEL_HEADER_BYTES] ?? 0 )
+	};
+}
+
+/*
+================
+decodeBoard
+================
+*/
+function decodeBoard( p: Uint8Array, v: DataView ): PvpDuelBoard {
+	if ( p.length < BOARD_HEADER_BYTES ) throw new Error( "Truncated pvp duel board" );
+	const rows: PvpDuelBoardRow[] = [];
+	let at = BOARD_HEADER_BYTES;
+	for ( let i = 0; i < p[10]!; i++ ) {
+		const [row, next] = readRow( p, v, at );
+		rows.push( row );
+		at = next;
+	}
+	if ( at + 1 > p.length ) throw new Error( "Truncated pvp duel board" );
+	let own: PvpDuelBoardRow | null = null;
+	if ( p[at] === 1 ) [own, at] = readRow( p, v, at + 1 );
+	else at += 1;
+	if ( at !== p.length ) throw new Error( "Invalid pvp duel board tail" );
+	return {
+		mode: pvpDuelMode( p[1]! ),
+		page: v.getUint16( 2, true ),
+		pages: v.getUint16( 4, true ),
+		total: v.getUint32( 6, true ),
+		rows,
+		own
+	};
+}
+
+/*
+================
+pvpDuelRequest
+
+One 0x7FE1 body: a command and its arguments.
+================
+*/
+export function pvpDuelRequest( command: number, mode = 0, page = 0 ): Uint8Array {
+	if ( command === PVP_DUEL_JOIN ) return new Uint8Array( [ command, mode ] );
+	if ( command === PVP_DUEL_BOARD ) return new Uint8Array( [ command, mode, page & 0xff, page >> 8 & 0xff ] );
+	return new Uint8Array( [ command ] );
+}
+
+/*
+================
+PvpDuelCommand
+
+The gameplay commands this owner sends.
+================
+*/
+export type PvpDuelCommand = Extract<
+	GameplayCommand,
+	{ kind: "pvp-duel-join" | "pvp-duel-leave" | "pvp-duel-status" | "pvp-duel-board"; }
+>;
+
+/*
+================
+pvpDuelCommandBody
+
+The 0x7FE1 body of one gameplay command.
+================
+*/
+export function pvpDuelCommandBody( command: PvpDuelCommand ): Uint8Array {
+	if ( command.kind === "pvp-duel-join" ) return pvpDuelRequest( PVP_DUEL_JOIN, command.mode );
+	if ( command.kind === "pvp-duel-leave" ) return pvpDuelRequest( PVP_DUEL_LEAVE );
+	if ( command.kind === "pvp-duel-board" ) return pvpDuelRequest( PVP_DUEL_BOARD, command.mode, command.page );
+	return pvpDuelRequest( PVP_DUEL_STATUS );
+}
+
+/*
+================
+createPvpDuel
+
+The feed's owner. Each event is read against the wall clock at its
+arrival (receive's nowMs), which the HUD counts down against.
+================
+*/
+export function createPvpDuel() {
+	let available = false;
+	let standings: readonly [PvpDuelStanding, PvpDuelStanding] = [ UNRATED, UNRATED ];
+	let queue: PvpDuelQueue | null = null;
+	let match: PvpDuelMatch | null = null;
+	let leashForfeitAtMs: number | null = null;
+	let result: PvpDuelResult | null = null;
+	let resultRevision = 0;
+	let board: PvpDuelBoard | null = null;
+	// Banner lines waiting for the gameplay owner (takeNotices).
+	let pending: SystemNotice[] = [];
+	// Never reset: the HUD reacts to a rise, so a revision restarting
+	// after a teleport would hide a later event.
+	let revision = 0;
+
+	/*
+================
+say
+
+One top-center banner line (a port-only notice: no key, its own text).
+================
+	*/
+	function say( text: string ) {
+		pending.push( { key: "", value: 0, text, notificationBanner: true, bannerOnly: true } );
+	}
+
+	/*
+================
+announce
+
+The banner for a match state, against the state before it.
+================
+	*/
+	function announce( before: PvpDuelMatch | null, after: PvpDuelMatch, nowMs: number ) {
+		const fresh = !before || before.phase === "over";
+		if ( fresh && after.phase === "countdown" ) {
+			const seconds = Math.round( (after.phaseEndsAtMs - nowMs) / MS_PER_SECOND );
+			say( "Match found! You are protected for " + seconds + " seconds." );
+			return;
+		}
+		if ( after.phase === "fight" && before?.phase !== "fight" ) {
+			say( "Round " + after.round + " - fight!" );
+			return;
+		}
+		if ( after.phase !== "reset" || before?.phase !== "fight" ) return;
+		if ( after.ours > before.ours ) say( "You won round " + before.round + "." );
+		else if ( after.theirs > before.theirs ) say( "You lost round " + before.round + "." );
+		else say( "Round " + before.round + " is replayed." );
+	}
+
+	/*
+================
+status
+================
+	*/
+	function status( p: Uint8Array, v: DataView, nowMs: number ) {
+		if ( p.length !== STATUS_BYTES ) throw new Error( "Invalid pvp duel status" );
+		available = true;
+		standings = [ readStanding( v, 10 ), readStanding( v, 24 ) ];
+		const mode = p[1]!;
+		queue = mode === 0 ?
+			null :
+			{ mode: pvpDuelMode( mode ), sinceMs: nowMs - v.getUint32( 2, true ), estimateMs: v.getUint32( 6, true ) };
+	}
+
+	/*
+================
+duel
+
+A match's state; any state ends the queue. An over match stays in the
+feed: the HUD stops drawing it when its verdict window ends.
+================
+	*/
+	function duel( p: Uint8Array, v: DataView, nowMs: number ) {
+		const before = match;
+		match = decodeMatch( p, v, nowMs );
+		queue = null;
+		announce( before, match, nowMs );
+		if ( match.phase === "countdown" && match.round === 1 ) result = null;
+		if ( match.phase === "over" ) leashForfeitAtMs = null;
+	}
+
+	/*
+================
+leash
+================
+	*/
+	function leash( p: Uint8Array, v: DataView, nowMs: number ) {
+		if ( p.length !== LEASH_BYTES ) throw new Error( "Invalid pvp duel leash" );
+		const outside = p[1] === 1;
+		if ( outside && leashForfeitAtMs === null ) say( "Return to the fight or you forfeit!" );
+		leashForfeitAtMs = outside ? nowMs + v.getUint32( 2, true ) : null;
+	}
+
+	/*
+================
+verdict
+================
+	*/
+	function verdict( p: Uint8Array, v: DataView ) {
+		if ( p.length !== RESULT_BYTES ) throw new Error( "Invalid pvp duel result" );
+		const outcome = OUTCOMES[p[1]!];
+		if ( outcome === undefined ) throw new Error( "Invalid pvp duel outcome" );
+		result = { outcome, delta: v.getInt16( 2, true ), rating: v.getUint16( 4, true ) };
+		resultRevision++;
+		if ( outcome === "void" ) say( "The match was void. Ratings are unchanged." );
+		else say( (outcome === "win" ? "Victory! " : "Defeat. ") + "Your rating is now " + result.rating + "." );
+	}
+
+	/*
+================
+refusal
+================
+	*/
+	function refusal( p: Uint8Array ) {
+		if ( p.length !== 2 ) throw new Error( "Invalid pvp duel refusal" );
+		say( PVP_DUEL_REFUSALS[p[1]!] ?? REFUSAL_FALLBACK );
+	}
+
+	return {
+		/*
+================
+receive
+
+Consumes a duel event, read against nowMs (the wall clock); false for
+any other opcode.
+================
+		*/
+		receive( frame: WireFrame, nowMs = Date.now() ): boolean {
+			if ( frame.opcode !== OP_PVP_DUEL_EVENT ) return false;
+			const p = frame.payload, v = new DataView( p.buffer, p.byteOffset, p.byteLength );
+			if ( p.length < 1 ) throw new Error( "Truncated pvp duel event" );
+			const kind = p[0];
+			if ( kind === EVENT_STATUS ) status( p, v, nowMs );
+			else if ( kind === EVENT_REFUSAL ) refusal( p );
+			else if ( kind === EVENT_DUEL ) duel( p, v, nowMs );
+			else if ( kind === EVENT_LEASH ) leash( p, v, nowMs );
+			else if ( kind === EVENT_RESULT ) verdict( p, v );
+			else if ( kind === EVENT_BOARD ) board = decodeBoard( p, v );
+			else throw new Error( "Invalid pvp duel event" );
+			revision++;
+			return true;
+		},
+		/*
+================
+current
+
+The feed, or null before the shard ever answered.
+================
+		*/
+		current(): PvpDuelFeed | null {
+			if ( !available ) return null;
+			return {
+				available,
+				standings,
+				queue,
+				match,
+				leashForfeitAtMs,
+				result,
+				resultRevision,
+				board,
+				revision
+			};
+		},
+		/*
+================
+takeNotices
+
+The banner lines since the last take.
+================
+		*/
+		takeNotices(): readonly SystemNotice[] {
+			const taken = pending;
+			pending = [];
+			return taken;
+		},
+		/*
+================
+clear
+
+A new character: everything goes, the revision stays (see above).
+================
+		*/
+		clear() {
+			available = false;
+			standings = [ UNRATED, UNRATED ];
+			queue = null;
+			match = null;
+			result = null;
+			board = null;
+			leashForfeitAtMs = null;
+			pending = [];
+			revision++;
+		}
+	};
+}

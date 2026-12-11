@@ -48,6 +48,10 @@ const ICON_PATHS: Readonly<Record<UiFeatureMenuIcon, string>> = {
 		'<path d="M6 5.5h4M6 8h4M6 10.5h3" stroke="currentColor" stroke-width="1.2"/>',
 	// Three podium bars.
 	ranking: '<path d="M2 9h4v5H2zM6 4h4v10H6zM10 7h4v7h-4z" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+	// Two crossed swords: the PvP Kings board.
+	pvp: '<path d="M3 2.5l9 9M13 2.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.5"/>' +
+		'<path d="M10 12.5l2.5-2.5M6 12.5L3.5 10M12 13.5l1.5-1.5M4 13.5L2.5 12" ' +
+		'fill="none" stroke="currentColor" stroke-width="1.3"/>',
 	// A ribbon medal.
 	honor: '<path d="M5 1.5h2.2L8 4l.8-2.5H11L9.3 6.2" fill="none" stroke="currentColor" stroke-width="1.2"/>' +
 		'<circle cx="8" cy="10" r="3.8" fill="none" stroke="currentColor" stroke-width="1.4"/>' +

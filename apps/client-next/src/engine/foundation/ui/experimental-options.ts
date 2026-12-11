@@ -241,6 +241,13 @@ export interface ExperimentalOptions {
 	// answer comes and the window only waits. On by default (owner,
 	// 2026-12-06, #5856).
 	readonly dynamicRanking: boolean;
+	// Port-only, custom: the ranked 1v1/2v2 duel queue (pvp-duel-hud.ts) -
+	// the crossed-swords icon in the right column, the queue window, the
+	// match's top-center countdown, score and leash warning, and the PvP
+	// Kings board in the Features menu. Nothing shows until the shard
+	// answers the status ask (server SRO_PVP_QUEUE, off by default), so
+	// the row reads on.
+	readonly pvpQueue: boolean;
 	// Port-only, not native: holding V (UIIT_STT_USER_MOSTER_BLIND) also
 	// hides other players' pets and transports. The original hides only
 	// monsters and players (8602C0, 85E550): a COS draws through its owner
@@ -548,6 +555,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		uniqueStatus: record.uniqueStatus !== false,
 		uniqueHistory: record.uniqueHistory !== false,
 		dynamicRanking: record.dynamicRanking !== false,
+		pvpQueue: record.pvpQueue !== false,
 		vHidesCompanions: enabled( "vHidesCompanions" ),
 		exchangeClickShortcuts: record.exchangeClickShortcuts !== false,
 		noticeLinks: record.noticeLinks !== false,

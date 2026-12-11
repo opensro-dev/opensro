@@ -81,6 +81,9 @@ export const OFF = Object.freeze( {
 	uniqueHistory: true,
 	// On by default (owner 2026-12-06, #5856): listed in the Features menu.
 	dynamicRanking: true,
+	// On by default (port-only, custom): nothing of the duel queue shows
+	// until the shard answers its status (SRO_PVP_QUEUE, off by default).
+	pvpQueue: true,
 	// Off by default: V hides only monsters and players, as the original does.
 	vHidesCompanions: false,
 	// On by default (owner 2026-10-24): click shortcuts stage into an exchange.

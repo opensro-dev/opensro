@@ -1,0 +1,280 @@
+/*
+===========================================================================
+
+pvp-duel.test.mjs - the ranked duel's events, decoded
+
+The worker decodes every 0x3FE1 event whole or not at all. The bytes
+are the server's frozen layouts (apps/server/internal/game/item/wire/
+pvpduel_test.go TestPvpDuelFramesAreFrozen), so a layout change on
+either side fails one of the two tests. Port-only, custom.
+
+===========================================================================
+*/
+import "../helpers/native-source-loader.mjs";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+const {
+	createPvpDuel,
+	OP_PVP_DUEL_EVENT,
+	pvpDuelRequest,
+	PVP_DUEL_BOARD,
+	PVP_DUEL_JOIN,
+	PVP_DUEL_STATUS
+} = await import(
+	"../../src/engine/runtime/simulation/worker/session/world/gameplay/pvp-duel/pvp-duel.ts"
+);
+
+// The wall clock the decoder reads instants against.
+const NOW_MS = 1_000_000;
+
+// The server's frozen frames (wire/pvpduel_test.go).
+const STATUS = [
+	1,
+	1,
+	1,
+	0,
+	0,
+	0,
+	2,
+	0,
+	0,
+	0,
+	0xe8,
+	0x03,
+	3,
+	0,
+	0,
+	0,
+	4,
+	0,
+	0,
+	0,
+	5,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0
+];
+const DUEL = [
+	3,
+	1,
+	2,
+	2,
+	1,
+	0,
+	0xe8,
+	0x03,
+	0,
+	0,
+	0x60,
+	0x64,
+	0,
+	0,
+	0x80,
+	0x3f,
+	0,
+	0,
+	0,
+	0x40,
+	0xf4,
+	0x01,
+	1,
+	1,
+	2,
+	65,
+	108,
+	0xe8,
+	0x03
+];
+const LEASH = [ 4, 1, 0x88, 0x13, 0, 0 ];
+const RESULT = [ 5, 1, 0xf0, 0xff, 0xf8, 0x03 ];
+const BOARD = [
+	6,
+	2,
+	0,
+	0,
+	1,
+	0,
+	1,
+	0,
+	0,
+	0,
+	1,
+	2,
+	0,
+	0,
+	0,
+	2,
+	66,
+	111,
+	80,
+	0,
+	0xf8,
+	0x03,
+	1,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	1,
+	2,
+	0,
+	0,
+	0,
+	2,
+	66,
+	111,
+	80,
+	0,
+	0xf8,
+	0x03,
+	1,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0
+];
+const REFUSAL = [ 2, 11 ];
+
+/*
+================
+frame
+================
+*/
+function frame( bytes ) {
+	return { opcode: OP_PVP_DUEL_EVENT, payload: new Uint8Array( bytes ) };
+}
+
+/*
+================
+must
+================
+*/
+function must( value ) {
+	assert.ok( value );
+	return value;
+}
+
+test("nothing of the duel exists before the shard answers a status ask", () => {
+	const duel = createPvpDuel();
+	assert.equal( duel.current(), null );
+	assert.equal( duel.receive( { opcode: 0x3fdc, payload: new Uint8Array( 0 ) } ), false );
+});
+
+test("the status names the queue, its wait and both standings", () => {
+	const duel = createPvpDuel();
+	assert.equal( duel.receive( frame( STATUS ), NOW_MS ), true );
+	const feed = must( duel.current() );
+	assert.deepEqual( feed.queue, { mode: 1, sinceMs: NOW_MS - 1, estimateMs: 2 } );
+	assert.deepEqual( feed.standings[0], { rating: 1000, wins: 3, losses: 4, rank: 5 } );
+	assert.equal( feed.standings[1].rating, 0 );
+});
+
+test("a duel state ends the queue and counts its phase from now", () => {
+	const duel = createPvpDuel();
+	duel.receive( frame( STATUS ), NOW_MS );
+	duel.receive( frame( DUEL ), NOW_MS );
+	const feed = must( duel.current() );
+	assert.equal( feed.queue, null );
+	const match = must( feed.match );
+	assert.equal( match.phase, "fight" );
+	assert.equal( match.round, 2 );
+	assert.equal( match.phaseEndsAtMs, NOW_MS + 1000 );
+	assert.deepEqual( [ match.region, match.x, match.z, match.radius ], [ 0x6460, 1, 2, 500 ] );
+	assert.deepEqual( match.fighters, [ { ours: false, name: "Al", rating: 1000 } ] );
+});
+
+test("the leash, the verdict, a refusal and a board page decode", () => {
+	const duel = createPvpDuel();
+	duel.receive( frame( STATUS ), NOW_MS );
+	duel.receive( frame( LEASH ), NOW_MS );
+	assert.equal( must( duel.current() ).leashForfeitAtMs, NOW_MS + 5000 );
+	duel.receive( frame( RESULT ), NOW_MS );
+	assert.deepEqual( must( duel.current() ).result, { outcome: "win", delta: -16, rating: 1016 } );
+	duel.takeNotices();
+	duel.receive( frame( REFUSAL ), NOW_MS );
+	assert.deepEqual( duel.takeNotices().map( notice => notice.text ), [ "You cannot leave a PvP match that way." ] );
+	assert.deepEqual( duel.takeNotices(), [] );
+	duel.receive( frame( BOARD ), NOW_MS );
+	const board = must( must( duel.current() ).board );
+	assert.equal( board.mode, 2 );
+	assert.equal( board.total, 1 );
+	assert.deepEqual( board.rows[0], { rank: 2, name: "Bo", level: 80, rating: 1016, wins: 1, losses: 0 } );
+	assert.deepEqual( board.own, board.rows[0] );
+});
+
+test("a malformed event is a protocol error, never a partial feed", () => {
+	const duel = createPvpDuel();
+	for (
+		const bad of [ [], [ 9 ], STATUS.slice( 0, -1 ), DUEL.slice( 0, -1 ), BOARD.slice( 0, -1 ), [
+			5,
+			7,
+			0,
+			0,
+			0,
+			0
+		] ]
+	) {
+		assert.throws( () => duel.receive( frame( bad ), NOW_MS ) );
+	}
+	assert.equal( duel.current(), null );
+});
+
+test("the requests carry the server's command layouts", () => {
+	assert.deepEqual( [ ...pvpDuelRequest( PVP_DUEL_JOIN, 2 ) ], [ 1, 2 ] );
+	assert.deepEqual( [ ...pvpDuelRequest( PVP_DUEL_STATUS ) ], [ 3 ] );
+	assert.deepEqual( [ ...pvpDuelRequest( PVP_DUEL_BOARD, 1, 258 ) ], [ 4, 1, 2, 1 ] );
+});
+
+/*
+================
+duelBytes
+
+A duel state in the server's layout, with no fighters.
+================
+*/
+function duelBytes( phase, round, ours, theirs, leftMs ) {
+	const bytes = new Uint8Array( 23 ), view = new DataView( bytes.buffer );
+	bytes.set( [ 3, 1, phase, round, ours, theirs ] );
+	view.setUint32( 6, leftMs, true );
+	return [ ...bytes ];
+}
+
+test("the match's news reaches the banner once each", () => {
+	const duel = createPvpDuel();
+	const said = () => duel.takeNotices().map( notice => notice.text );
+	duel.receive( frame( duelBytes( 1, 1, 0, 0, 20_000 ) ), NOW_MS );
+	assert.deepEqual( said(), [ "Match found! You are protected for 20 seconds." ] );
+	duel.receive( frame( duelBytes( 1, 1, 0, 0, 19_000 ) ), NOW_MS );
+	duel.receive( frame( duelBytes( 2, 1, 0, 0, 90_000 ) ), NOW_MS );
+	assert.deepEqual( said(), [ "Round 1 - fight!" ] );
+	duel.receive( frame( duelBytes( 3, 1, 1, 0, 5_000 ) ), NOW_MS );
+	assert.deepEqual( said(), [ "You won round 1." ] );
+	duel.receive( frame( duelBytes( 2, 2, 1, 0, 90_000 ) ), NOW_MS );
+	duel.receive( frame( duelBytes( 3, 2, 1, 0, 5_000 ) ), NOW_MS );
+	assert.deepEqual( said(), [ "Round 2 - fight!", "Round 2 is replayed." ] );
+	duel.receive( frame( LEASH ), NOW_MS );
+	duel.receive( frame( LEASH ), NOW_MS );
+	assert.deepEqual( said(), [ "Return to the fight or you forfeit!" ] );
+	duel.receive( frame( RESULT ), NOW_MS );
+	assert.deepEqual( said(), [ "Victory! Your rating is now 1016." ] );
+});

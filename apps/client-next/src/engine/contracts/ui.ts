@@ -262,6 +262,7 @@ export type UiFeatureMenuIcon =
 	| "unique"
 	| "history"
 	| "ranking"
+	| "pvp"
 	| "honor"
 	| "achievements"
 	| "changelog"
