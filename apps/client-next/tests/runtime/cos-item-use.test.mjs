@@ -112,8 +112,9 @@ test("revival identifies the dead summoner slot and never appends a live GID", (
 });
 
 test("Fellow evolution waits for a slot and one of the potion's three choices", () => {
-	const potion = { slot: 24, typeFlags: flags( 15, 30 ) };
-	const pet = { slot: 25, typeFlags: 0x08cc };
+	const bagItem = { refObjId: 1, quantity: 1, plus: 0, durability: 0, variance: "0", magic: [] };
+	const potion = { ...bagItem, slot: 24, typeFlags: flags( 15, 30 ) };
+	const pet = { ...bagItem, slot: 25, typeFlags: 0x08cc };
 	assert.equal( armsItemTargetCursor( potion.typeFlags ), true );
 	assert.deepEqual( companionItemTargetCommand( potion, pet ), { kind: "item-use", slot: 24, summonerSlot: 25 } );
 	assert.throws( () => cosItemUseTail( potion.typeFlags, [], { records: [], summonerSlot: 25 } ), /destination/ );

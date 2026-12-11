@@ -310,7 +310,14 @@ func isVersionMismatch(err error) bool {
 // wave 1 slice 5, SRO_SKIN_CHANGE_RULES); every saved record survives
 // unchanged. The fields sit at the top of their record, so the step is
 // additive and rides the schema-84 read window.
-const CurrentVersion = 85
+// Version 88 adds the optional Fellow loadout (domain.CharacterCOS
+// Fellow: worn gear, readied skills, reuse and stored skill EXP;
+// later-native v1.696 behind SRO_FELLOW_LOADOUT, #4797/#4798). Every saved
+// companion reads with no loadout, but the key nests in every item row's
+// summon record, which the schema-85 binary refuses (json.go keeps only
+// top-level unknown fields), so it skips that read window: 86 and 87 are
+// never written, as 82-83 before step 84.
+const CurrentVersion = 88
 
 /*
 ================
@@ -417,7 +424,8 @@ var storeSteps = map[int]storeStep{
 	80: {true, "optional seal pity luck-debt counters (port-only, SRO_SEAL_PITY, #1690)", 20, 20},
 	81: {true, "optional macroGearRefs for independent Auto-Skills loadouts", 20, 20},
 	84: {false, "optional characterBound item mark (port-only, wave 1 rework); nested in every item row, so it skips the schema-81 read window", 20, 20},
-	85: {true, "optional top-level skin change record (port-only, SRO_SKIN_CHANGE_RULES, wave 1)", 5, 20},
+	85: {true, "optional top-level skin change record (port-only, SRO_SKIN_CHANGE_RULES, wave 1)", 20, 20},
+	88: {false, "optional Fellow loadout (later-native v1.696, SRO_FELLOW_LOADOUT, #4797); nested in every item row's summon, so it skips the schema-85 read window", 5, 20},
 }
 
 /*
