@@ -487,6 +487,7 @@ holds the division lock.
 func (rt *Runtime) commitGateTravel(travel gateTravel, admit func() (int64, OpResult, bool)) OpResult {
 	division, c, destination, destinationWorld, reason := travel.division, travel.character, travel.destination, travel.world, travel.reason
 	currentWorld := instance.ID(domain.CharacterWorldInstance(c))
+	var previousCombatPets []combatPetModeVitals
 	var previous simulation.WorldState
 	rt.bindResidentRegion(simulation.WorldKey(division, c.Name), rt.Now().UnixMilli())
 	previousWorld := c.World
@@ -512,7 +513,7 @@ func (rt *Runtime) commitGateTravel(travel gateTravel, admit func() (int64, OpRe
 		writeBackWorld(c, state)
 		rt.notePlacement(c, "gate-travel")
 		c.World.MoveSegment = nil
-		setCharacterWorld(c, destinationWorld)
+		previousCombatPets = rt.setCombatPetWorld(c, destinationWorld)
 		gold := int64(0)
 		if c.Gold != nil {
 			gold = *c.Gold
@@ -530,6 +531,7 @@ func (rt *Runtime) commitGateTravel(travel gateTravel, admit func() (int64, OpRe
 			rt.deps.Update(c, "portal-world-rollback", func() bool {
 				rt.Worlds.Update(key, func() simulation.WorldState { return previous }, func(w *simulation.WorldState) { *w = previous })
 				c.World = previousWorld
+				restoreCombatPetModeVitals(previousCombatPets)
 				c.Gold = previousGold
 				c.MissionInventory = previousInventory
 				return true
@@ -551,6 +553,7 @@ func (rt *Runtime) commitGateTravel(travel gateTravel, admit func() (int64, OpRe
 		rt.deps.Update(c, "portal-entry-rollback", func() bool {
 			rt.Worlds.Update(key, func() simulation.WorldState { return previous }, func(w *simulation.WorldState) { *w = previous })
 			c.World = previousWorld
+			restoreCombatPetModeVitals(previousCombatPets)
 			c.Gold = previousGold
 			c.MissionInventory = previousInventory
 			return true

@@ -569,7 +569,7 @@ func (rt *Runtime) pulseStructureHealCompanion(division string, b structureAuraB
 		if pet == nil || !pet.Summoned || pet.CurrentHP == 0 {
 			return false
 		}
-		ref, valid := rt.cosReference(pet)
+		ref, valid := rt.cosReference(pet, owner)
 		if !valid {
 			return false
 		}

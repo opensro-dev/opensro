@@ -69,7 +69,7 @@ func (rt *Runtime) extendCompanionLease(use companionLeaseUse, result *OpResult)
 		return false
 	}
 	pet := selected.Summon
-	cosRef, valid := rt.cosReference(pet)
+	cosRef, valid := rt.cosReferenceVerdict(pet)
 	if !valid || cosRef.TidWord>>11 != 4 {
 		return false
 	}

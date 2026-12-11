@@ -54,7 +54,7 @@ func (rt *Runtime) recoverClosedInstance(division string, c *enterworld.Characte
 		state := simulation.SeedWorldState(c)
 		state.Spawn, state.SpawnSet, state.MoveSegment = point.spawn, true, nil
 		writeBackWorld(c, state)
-		setCharacterWorld(c, point.world)
+		rt.setCombatPetWorld(c, point.world)
 		c.World.InstanceReturn = nil
 		return true
 	}) {

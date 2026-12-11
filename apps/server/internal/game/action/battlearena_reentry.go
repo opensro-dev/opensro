@@ -182,7 +182,7 @@ func (rt *Runtime) battleArenaSendHome(division string, c *enterworld.Character,
 		state.Spawn = home.spawn
 		state.MoveSegment = nil
 		writeBackWorld(c, state)
-		setCharacterWorld(c, home.world)
+		rt.setCombatPetWorld(c, home.world)
 		c.World.InstanceReturn = nil
 		return true
 	}) {

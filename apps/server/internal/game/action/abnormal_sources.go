@@ -144,7 +144,7 @@ func (rt *Runtime) captureAbnormalSource(division string, gid uint32) abnormalSo
 		}
 		level := pet.Level
 		if level == 0 {
-			if ref, ok := rt.cosReference(pet); ok {
+			if ref, ok := rt.cosReferenceVerdict(pet); ok {
 				level = ref.Level
 			}
 		}

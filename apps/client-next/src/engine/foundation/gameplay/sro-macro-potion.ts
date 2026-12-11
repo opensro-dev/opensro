@@ -494,3 +494,28 @@ export function macroPotionFired( queue: MacroPotionQueue, row: MacroPotionRow, 
 		waiting: [ ...queue.waiting, { row, readyAt: now + MACRO_POTION_REARM_MS } ]
 	};
 }
+
+/*
+================
+combatPetRecoveryMs
+
+An owner-only timer sent on death and on a blocked attempt after reconnect.
+================
+*/
+export function combatPetRecoveryMs( frame: { readonly opcode: number; readonly payload: Uint8Array } ): number | null {
+	if ( frame.opcode !== 0x3ff2 ) return null;
+	if ( frame.payload.length !== 4 ) throw Error( "Invalid combat pet recovery timer" );
+	const remaining = new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true );
+	if ( remaining === 0 || remaining > 60000 ) throw Error( "Invalid combat pet recovery duration" );
+	return remaining;
+}
+
+/*
+================
+macroCombatPetRecoveryBlocks
+================
+*/
+export function macroCombatPetRecoveryBlocks( row: MacroPotionRow, summonerFlags: number ): boolean {
+	return (row === MACRO_ROW_PET_RESURRECT || row === MACRO_ROW_PET_SUMMON) &&
+		(summonerFlags & TYPE_FAMILY_MASK) === SUMMONER_FAMILY && summonerFlags >>> 11 === 1;
+}

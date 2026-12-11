@@ -150,7 +150,7 @@ func (rt *Runtime) transportSummoned(c *enterworld.Character) bool {
 	if c.ActiveCOS == nil || !c.ActiveCOS.Summoned || c.ActiveCOS.CurrentHP <= 0 {
 		return false
 	}
-	ref, valid := rt.cosReference(c.ActiveCOS)
+	ref, valid := rt.cosReferenceVerdict(c.ActiveCOS)
 	return valid && isVehicleCOS(ref.TidWord)
 }
 

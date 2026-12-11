@@ -190,7 +190,7 @@ func (rt *Runtime) combatTargetExistsFor(division string, attackerID int64, atta
 	}) {
 		return false
 	}
-	ref, found := rt.cosReference(pet)
+	ref, found := rt.cosReferenceVerdict(pet)
 	return found && ref.TidWord>>11 != domain.PickupPetBand
 }
 
@@ -235,7 +235,7 @@ func (rt *Runtime) resolveCOSTarget(division string, attacker *enterworld.Charac
 	if pet == nil {
 		return combatTarget{}, false
 	}
-	ref, found := rt.cosReference(pet)
+	ref, found := rt.cosReference(pet, snapshot)
 	if !found || ref.TidWord>>11 == domain.PickupPetBand {
 		return combatTarget{}, false
 	}
@@ -265,6 +265,7 @@ not here (#2033).
 func (rt *Runtime) resolveCOSTargetJudged(division string, attacker *enterworld.Character, gid uint32, now int64) (combatTarget, bool) {
 	owner := rt.characterByCosGID(division, gid)
 	var pet enterworld.CharacterCOS
+	var ref *enterworld.CharacterRef
 	if !rt.characterAdmitted(division, owner, func(live *enterworld.Character) bool {
 		if live.ID == attacker.ID || live.DeletePending ||
 			domain.CharacterWorldInstance(live) != domain.CharacterWorldInstance(attacker) {
@@ -276,12 +277,10 @@ func (rt *Runtime) resolveCOSTargetJudged(division string, attacker *enterworld.
 			return false
 		}
 		pet = *found
-		return true
+		var valid bool
+		ref, valid = rt.cosReference(&pet, live)
+		return valid && ref.TidWord>>11 != domain.PickupPetBand
 	}) {
-		return combatTarget{}, false
-	}
-	ref, found := rt.cosReference(&pet)
-	if !found || ref.TidWord>>11 == domain.PickupPetBand {
 		return combatTarget{}, false
 	}
 	at := rt.companionLiveSpawn(division, owner, &pet, now)

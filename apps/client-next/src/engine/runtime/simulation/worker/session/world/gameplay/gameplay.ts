@@ -449,6 +449,7 @@ import {
 } from "@/engine/foundation/gameplay/sro-macro-dot";
 import {
 	BAG_FIRST_SLOT,
+	combatPetRecoveryMs,
 	emptyMacroPotionQueue,
 	MACRO_ROW_BUFF_ITEM,
 	MACRO_ROW_PET_CURE,
@@ -456,6 +457,7 @@ import {
 	MACRO_ROW_PET_HUNGER,
 	MACRO_ROW_PET_RESURRECT,
 	MACRO_ROW_PET_SUMMON,
+	macroCombatPetRecoveryBlocks,
 	macroPetFacts,
 	macroPetLiving,
 	macroPotionBagSlot,
@@ -2119,6 +2121,7 @@ pending copy, and the next settings replay repairs what it commits.
 	// (checkMacroSkill), and auto-hunt start clock (checkMacroHunt).
 	let sroMacroEnabled = false;
 	let macroPotionQueue = emptyMacroPotionQueue();
+	let combatPetRecoveryUntilMs = 0;
 	let macroSkillLoop = emptyMacroSkillLoop();
 	// Port-only, custom. Serialize Warlock DoT presses through the server's
 	// cast close, after every recipient attachment has been published.
@@ -2438,8 +2441,12 @@ refusal would otherwise repeat its notice.
 			summonRef: potionSlot( settings.potion, MACRO_ROW_PET_SUMMON ).item
 		} );
 		const petGid = pet.present ? macroPetLiving( [ ...cosRecords.values() ], cosSelection.selected() ) : 0;
+		const recoverySummonerSlot = now < combatPetRecoveryUntilMs ?
+			macroPotionBagSlot( settings.potion, MACRO_ROW_PET_SUMMON, bag ) : undefined;
+		const recoverySummoner = recoverySummonerSlot === undefined ? undefined : bag.find( item => item.slot === recoverySummonerSlot );
 		macroPotionQueue = rearmMacroPotion( macroPotionQueue, now );
 		for ( const row of macroPotionQueue.ready ) {
+			if ( recoverySummoner && macroCombatPetRecoveryBlocks( row, recoverySummoner.typeFlags ) ) continue;
 			const skillId = row === MACRO_ROW_BUFF_ITEM ? buffSkillId : 0;
 			if ( !macroPotionWants( settings.potion, row, facts, skillId, pet ) ) continue;
 			const slot = macroPotionBagSlot( settings.potion, row, bag );
@@ -2666,6 +2673,7 @@ clears it when another character enters.
 		contributorTitles.clear();
 		sroMacro.clear();
 		macroPotionQueue = emptyMacroPotionQueue();
+		combatPetRecoveryUntilMs = 0;
 		macroSkillLoop = emptyMacroSkillLoop();
 		macroDotFlight = undefined;
 		macroSwapWaits.clear();
@@ -6393,6 +6401,11 @@ Packet handling must not depend on which HUD panel is currently open.
 						cosWindows = [ ...kept, windowUpdate.timer ];
 					}
 					dirty = true;
+					return true;
+				}
+				const recoveryMs = combatPetRecoveryMs( frame );
+				if ( recoveryMs !== null ) {
+					combatPetRecoveryUntilMs = now + recoveryMs;
 					return true;
 				}
 				const portalSeconds = fortressPortalCooldown( frame );

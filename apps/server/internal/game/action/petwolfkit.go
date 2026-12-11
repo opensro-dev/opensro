@@ -122,7 +122,7 @@ func (rt *Runtime) castWolfHowl(division string, owner *enterworld.Character, gi
 	public = append(public, rt.wolfHowlFrames(division, howl)...)
 	public = append(public, wire.Frame{Opcode: wire.OpActionEmote, Payload: wire.ActionEmotePush{Gid: gid, Action: skill.ID}.Encode()})
 	public = append(public, wire.ActionSpeedFrame(gid, cosParameter(step.ref, step.pet, rt.cosAbnormal(division, owner.Name, gid), actionSpeedParameter)/float32(rt.petAttackSpeed(step))))
-	return OpResult{Frames: append(append([]wire.Frame{}, public...), rt.petTrainingStateFrames(owner.CompanionByGID(gid), now)...), Broadcast: public}
+	return OpResult{Frames: append(append([]wire.Frame{}, public...), rt.petTrainingStateFrames(owner.CompanionByGID(gid), now, owner)...), Broadcast: public}
 }
 
 /*

@@ -31,7 +31,7 @@ func TestPetSpiritHitLifetimeAndTiers(t *testing.T) {
 			c.MissionInventory = nil
 			learnPetBook(t, c, 21+tier)
 			pet := c.ActiveCOS
-			base, _ := rt.cosReference(pet)
+			base, _ := rt.cosReference(pet, nil)
 			pet.CurrentHP = base.MaxHP / 2
 			before := pet.CurrentHP
 			block := rt.newCosAbnormalOwnerForPet(testDivision, c, pet, clock.NowMs())
@@ -40,7 +40,7 @@ func TestPetSpiritHitLifetimeAndTiers(t *testing.T) {
 			if !rt.applyCOSHitInDoor(testDivision, &hit, clock.NowMs()) || pet.ResolveStacks != 1 {
 				t.Fatal("real hit did not grant Resolve")
 			}
-			next, _ := rt.cosReference(pet)
+			next, _ := rt.cosReference(pet, nil)
 			if pet.CurrentHP != before-1+next.MaxHP-base.MaxHP || base.MaxHP == next.MaxHP {
 				t.Fatal("new maximum was not filled exactly once")
 			}
@@ -76,7 +76,7 @@ func TestPetSpiritHitLifetimeAndTiers(t *testing.T) {
 			}
 			rt.AttackPetExpansion = false
 			pet.ResolveStacks = 10
-			native, _ := rt.cosReference(pet)
+			native, _ := rt.cosReference(pet, nil)
 			if native.MaxHP != base.MaxHP {
 				t.Fatal("disabled expansion retained bonus maximum HP")
 			}
@@ -104,17 +104,17 @@ func TestPetSpiritLosingStacksRemovesTheBonusHP(t *testing.T) {
 	c.MissionInventory = nil
 	learnPetBook(t, c, 24)
 	pet := c.ActiveCOS
-	base, _ := rt.cosReference(pet)
+	base, _ := rt.cosReference(pet, nil)
 	pet.CurrentHP = base.MaxHP / 2
 	earned := pet.CurrentHP
 	for range 10 {
 		rt.gainPetSpirit(testDivision, c, pet, clock.NowMs())
 	}
-	buffed, _ := rt.cosReference(pet)
+	buffed, _ := rt.cosReference(pet, nil)
 	if pet.ResolveStacks != 10 || buffed.MaxHP <= base.MaxHP || pet.CurrentHP != earned+(buffed.MaxHP-base.MaxHP) {
 		t.Fatalf("stacks did not raise and fill the maximum: %d/%d", pet.CurrentHP, buffed.MaxHP)
 	}
-	rt.setPetSpirit(pet, 0)
+	rt.setPetSpirit(pet, 0, nil)
 	if pet.CurrentHP != earned {
 		t.Fatalf("losing stacks kept bonus HP: %d, want exactly the earned %d of %d", pet.CurrentHP, earned, base.MaxHP)
 	}
@@ -123,7 +123,7 @@ func TestPetSpiritLosingStacksRemovesTheBonusHP(t *testing.T) {
 		rt.gainPetSpirit(testDivision, c, pet, clock.NowMs())
 	}
 	pet.CurrentHP = 3
-	rt.setPetSpirit(pet, 0)
+	rt.setPetSpirit(pet, 0, nil)
 	if pet.CurrentHP != 1 {
 		t.Fatalf("bonus removal killed or healed: %d, want floor 1", pet.CurrentHP)
 	}
@@ -154,7 +154,7 @@ func TestPetSpiritRoarReachAndCapacity(t *testing.T) {
 	rt.manualPetSkill(testDivision, c, c.Snapshot(), pet.GID, 18, 0, clock.NowMs())
 	clock.now = clock.now.Add(time.Second)
 	state := rt.petSessionFor(testDivision, c.Name, pet.GID)
-	ref, _ := rt.cosReference(pet)
+	ref, _ := rt.cosReference(pet, nil)
 	rt.advancePetRoar(petCombatStep{key: petOwnerKey{division: testDivision, name: c.Name, gid: pet.GID},
 		state: state, snapshot: c, pet: pet, ref: ref, nowMs: clock.NowMs()})
 	targets := 0
@@ -228,7 +228,7 @@ func TestPetSpiritShieldAndRoarAdmission(t *testing.T) {
 			c.BattleUntilMs = 0
 			rt.petSessionFor(testDivision, c.Name, pet.GID).combat = nil
 			rt.HandleCosCommand(testDivision, c, trainingCommand(pet.GID, petTrainingRefund, 0))
-			ref, _ := rt.cosReference(pet)
+			ref, _ := rt.cosReference(pet, nil)
 			if pet.ResolveStacks != 0 || pet.CurrentHP > ref.MaxHP {
 				t.Fatal("refund retained stacks or HP above the new maximum")
 			}

@@ -90,6 +90,9 @@ Natively the player is in free battle when it wears a free-battle cape, group
 ================
 */
 func (rt *Runtime) inFreeBattle(c *enterworld.Character) bool {
+	if c == nil {
+		return false
+	}
 	_, cape := rt.playerRelationEquipment(c)
 	return cape >= 1 && cape <= freeBattleAllOpponents
 }

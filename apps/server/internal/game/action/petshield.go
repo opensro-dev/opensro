@@ -117,7 +117,7 @@ func (rt *Runtime) castPetShield(division string, owner, snapshot *enterworld.Ch
 		live.Training.Queued = 0
 		unbuffed := *live
 		unbuffed.ResolveStacks = 0
-		if ref, ok := rt.cosReference(&unbuffed); ok {
+		if ref, ok := rt.cosReference(&unbuffed, owner); ok {
 			shieldMaxHP = ref.MaxHP
 		}
 		empowered = rt.spendPetSpirit(owner, live)
@@ -188,7 +188,7 @@ func (rt *Runtime) castPetShield(division string, owner, snapshot *enterworld.Ch
 		public = append(public, petShieldFrame(s, now, false))
 	}
 	rt.petShields.Unlock()
-	return OpResult{Frames: append(append([]wire.Frame{}, public...), rt.petTrainingStateFrames(updated, now)...), Broadcast: public}
+	return OpResult{Frames: append(append([]wire.Frame{}, public...), rt.petTrainingStateFrames(updated, now, owner)...), Broadcast: public}
 }
 
 /*
@@ -338,7 +338,7 @@ func (rt *Runtime) burstPetShield(s petShield, owner *enterworld.Character, at s
 	}
 	liveOwner := rt.findCharacter(s.key.division, owner.Name)
 	pet := owner.CompanionByGID(s.source.gid)
-	ref, ok := rt.cosReference(pet)
+	ref, ok := rt.cosReference(pet, owner)
 	if !ok || len(ref.Parameters.DefaultSkillIDs) == 0 {
 		return nil
 	}

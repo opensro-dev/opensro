@@ -116,6 +116,15 @@ test("attack pet uses the effective maximum instead of a native reference maximu
 		companionGid: 42
 	} );
 });
+test("a full combat pet does not drink after the job or instance clamp updates its maximum", () => {
+	const base = fixture();
+	const f = fixture( {
+		records: [ { ...base.records[1], hp: 39434 } ],
+		maxima: [ { gid: 42, maxHp: 157736 } ]
+	} );
+	assert.deepEqual( companionAutoPotion( f ), { slot: 20, companionGid: 42 } );
+	assert.equal( companionAutoPotion( { ...f, maxima: [ { gid: 42, maxHp: 39434 } ] } ), null );
+});
 test("OK persists per character; cancel and malformed preferences cannot enable arbitrary targets", () => {
 	const values = new Map(),
 		storage = { getItem: key => values.get( key ) ?? null, setItem: ( key, value ) => values.set( key, value ) };
@@ -467,4 +476,19 @@ test("companion HP and pill bindings use native slot numbers too", () => {
 	assert.deepEqual( companionAutoPotion( f ), { slot: 20, companionGid: 41 } );
 	f.items = [ item( 20, CURE ), item( 21, CURE ) ];
 	assert.deepEqual( companionAutoPotion( f ), { slot: 20, companionGid: 41 } );
+});
+
+test("each recovery kit tooltip states the trade transport and combat pet amounts", async () => {
+	const { itemTooltipRecovery } = await import("../../src/engine/foundation/ui/item-tooltip-recovery.ts");
+	for (const [tier, base, perLevel, percent] of [["01", 360, 4, 0.8], ["02", 660, 9, 1.6], ["03", 1110, 12, 2]]) {
+		const rows = itemTooltipRecovery({
+			...item(20, HP),
+			codename: "ITEM_ETC_COS_HP_POTION_" + tier,
+			tooltip: {fields: {itemParam1_29c: base}}
+		}, symbol => symbol);
+		assert.deepEqual(rows.map(row => row.value), [
+			`Mounts and trade transports: ${base} base HP, scaled by the owner's level and Strength.`,
+			`Attack and Fellow pets with the expansion: ${perLevel} HP per pet level + ${percent}% of max HP.`
+		]);
+	}
 });

@@ -282,7 +282,12 @@ func (rt *Runtime) applyInventoryMove(
 		// Publish the inventory only after every fallible post-move stat
 		// derivation succeeded. The visual and 0x343C frames describe this
 		// exact committed occupancy snapshot.
+		wasJobDressed := rt.jobDressed(character)
 		character.MissionInventory = nextRows
+		var petVitals []wire.Frame
+		if wasJobDressed != rt.jobDressed(character) {
+			petVitals = rt.clampCombatPetVitals(character)
+		}
 
 		// After a move, natively self buffs whose reqi the new equipment fails end,
 		// and the stats the move publishes are the ones without them.
@@ -312,7 +317,7 @@ func (rt *Runtime) applyInventoryMove(
 					if !pet.Summoned {
 						continue
 					}
-					if ref, valid := rt.cosReference(pet); !valid || ref.TidWord>>11 != attackPetBand {
+					if ref, valid := rt.cosReferenceVerdict(pet); !valid || ref.TidWord>>11 != attackPetBand {
 						continue
 					}
 					pet.Summoned = false
@@ -352,6 +357,12 @@ func (rt *Runtime) applyInventoryMove(
 			// viewer that already sees this character needs the same pushes:
 			// 777800/777980 resolve any gid, not just the local player's.
 			Broadcast: append([]wire.Frame(nil), shown...),
+		}
+
+		if wasJobDressed != rt.jobDressed(character) {
+			result.Frames = append(result.Frames, petVitals...)
+			result.Broadcast = append(result.Broadcast, petVitals...)
+			result.Frames = append(result.Frames, rt.combatPetMaxFrames(character, rt.Now().UnixMilli())...)
 		}
 
 		if statFrame != nil {

@@ -73,7 +73,7 @@ func TestMercenaryColdSkillAppliesWithoutDamage(t *testing.T) {
 	if !skill.CreatureStatusCast || skill.StatusCast || skill.Attack.Present {
 		t.Fatalf("creature admission %+v", skill)
 	}
-	ref, _ := rt.cosReference(c.ActiveCOS)
+	ref, _ := rt.cosReference(c.ActiveCOS, nil)
 	state := rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID)
 	step := petCombatStep{key: petOwnerKey{division: testDivision, name: c.Name, gid: c.ActiveCOS.GID}, state: state,
 		snapshot: c, pet: c.ActiveCOS, ref: ref, nowMs: clock.NowMs()}
@@ -101,7 +101,7 @@ TestCompanionVictimKnockdownOwnsPositionAndHold
 func TestCompanionVictimKnockdownOwnsPositionAndHold(t *testing.T) {
 	for _, immune := range []bool{false, true} {
 		rt, clock, c, attacker := newPetCombatRuntime(t, 1000000, domain.MercenaryBand)
-		ref, _ := rt.cosReference(c.ActiveCOS)
+		ref, _ := rt.cosReference(c.ActiveCOS, nil)
 		ref.Parameters.Knockdown, ref.Parameters.KORecoverMs = 1, 1000
 		if immune {
 			ref.Parameters.Knockdown = 0

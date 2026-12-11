@@ -157,7 +157,7 @@ func (rt *Runtime) publishPenguinMagic(step petCombatStep) {
 			}
 			return true
 		})
-		rt.queueMonsterLegFrames([]simulation.DivisionFrames{{DivisionID: step.key.division, OnlyCharacterID: step.state.character.ID, Frames: simFrames(rt.petTrainingStateFrames(step.state.character.CompanionByGID(step.pet.GID), step.nowMs))}})
+		rt.queueMonsterLegFrames([]simulation.DivisionFrames{{DivisionID: step.key.division, OnlyCharacterID: step.state.character.ID, Frames: simFrames(rt.petTrainingStateFrames(step.state.character.CompanionByGID(step.pet.GID), step.nowMs, step.state.character))}})
 	}
 	rt.wolfHowls.Lock()
 	old := rt.wolfHowls.arcane[step.key]

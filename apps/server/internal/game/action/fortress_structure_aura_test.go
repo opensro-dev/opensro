@@ -220,7 +220,7 @@ func TestFortressFlagAuraInstallsForAHolderCompanion(t *testing.T) {
 	if len(words) != 1 || words[0].SkillID != flag || words[0].Tag != cosWordDamageTag {
 		t.Fatalf("the holder's pet holds %+v, want the flag's damage word", words)
 	}
-	ref, valid := rt.cosReference(pet)
+	ref, valid := rt.cosReference(pet, nil)
 	if !valid {
 		t.Fatal("the pet's catalogue row does not resolve")
 	}
@@ -284,7 +284,7 @@ func TestFortressHealingFlagPulsesACompanion(t *testing.T) {
 	enemyPet := seatAuraCompanion(t, rt, enemy, simulation.Spawn{RegionID: 0x62aa, X: 570, Y: 20, Z: 500})
 	placeResident(rt, c, simulation.Spawn{RegionID: 0x62aa, X: 555, Y: 20, Z: 500})
 	placeResident(rt, enemy, simulation.Spawn{RegionID: 0x62aa, X: 565, Y: 20, Z: 500})
-	ref, valid := rt.cosReference(pet)
+	ref, valid := rt.cosReference(pet, nil)
 	if !valid {
 		t.Fatal("the pet's catalogue row does not resolve")
 	}
