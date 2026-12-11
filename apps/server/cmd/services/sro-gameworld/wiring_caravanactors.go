@@ -43,10 +43,16 @@ const caravanActorIDBase int64 = 90_000
 // caravanHunterRunSpeed is an AI Hunter's run speed (port-only).
 const caravanHunterRunSpeed float32 = 75
 
+// caravanRoadTickBudget is the road search nodes every caravan together
+// may probe in one agent tick. Each node is a ground clip (about 100 us);
+// the live shard spent the whole 64 every tick, 6.6 ms of a 100 ms tick
+// (2026-12-12 capture), so the budget is halved: a blocked caravan finds
+// its way round a tick or two later.
+const caravanRoadTickBudget = 32
+
 const (
 	caravanRoadNodesPerTick   = 64
 	caravanRoadAgentTickNodes = 24
-	caravanRoadTickBudget     = 64
 	caravanRoadRetryCooldown  = 10
 	caravanRoamChordMaxLen    = 320
 	caravanRoadChordMaxLen    = 256

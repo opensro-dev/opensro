@@ -258,10 +258,16 @@ func (rt *Runtime) planPetBond(division string, victim *enterworld.Character, no
 		key   petOwnerKey
 		state *petSession
 	}
+	// Only the victim's own bear or a party member's can bond them
+	// (bondRecipient), and party membership is one group both sides
+	// share: every other bear is dropped here, before bondSource copies
+	// its owner. The copies for bears that could never bond were 317 MB
+	// of a 30 s live capture (2026-12-12), from the abnormal tick alone.
+	party := rt.auraParty(division, victim)
 	var sources []source
 	rt.petMu.Lock()
 	for key, state := range rt.petSessions {
-		if key.division == division && key.gid != 0 && state.ready {
+		if key.division == division && key.gid != 0 && state.ready && bondCanReach(state.character, victim, party) {
 			sources = append(sources, source{key, state})
 		}
 	}
@@ -299,6 +305,21 @@ func (rt *Runtime) planPetBond(division string, victim *enterworld.Character, no
 		}
 	}
 	return best
+}
+
+/*
+================
+bondCanReach
+
+Whether a bear of owner could bond the victim at all: the victim is the
+owner, or in the owner's party (victimParty is the victim's auraParty).
+================
+*/
+func bondCanReach(owner, victim *enterworld.Character, victimParty map[uint32]bool) bool {
+	if owner == nil {
+		return false
+	}
+	return owner.Name == victim.Name || victimParty[enterworld.ObjectIDForCharacter(owner)]
 }
 
 /*

@@ -167,6 +167,9 @@ type moverStorage struct {
 	slots   []moverSlot
 	byGID   map[uint32]uint32
 	spatial moverInterestIndex
+	// reach files the same movers on the finer reach grid
+	// (mover_interest_index.go) for the combat reach query.
+	reach moverInterestIndex
 
 	// blocks keeps interest-block membership between scans
 	// (mover_block_index.go).
@@ -275,13 +278,8 @@ bounds the value moves, and fold the value into the slot's record.
 func (s *moverStorage) setRow(slot uint32, gid uint32, row monster.MoverState, exists bool) {
 	s.slots[slot].gen++
 	old := s.slots[slot].rec
-	after := moverInterestBoundsFor(row)
-	if !exists {
-		s.spatial.add(gid, after)
-	} else if before := old.interestBounds(); before != after {
-		s.spatial.remove(gid, before)
-		s.spatial.add(gid, after)
-	}
+	s.spatial.move(gid, old.interestBounds(), moverInterestBoundsFor(row), exists)
+	s.reach.move(gid, old.interestBoundsSized(moverReachCellSize), moverInterestBoundsSized(row, moverReachCellSize), exists)
 	if p, ok := row.PendingSnapshot(); ok {
 		if old.pending != nil {
 			old.pending.set(p)
@@ -350,18 +348,29 @@ never in flight and its bounds are its pose region alone.
 ================
 */
 func (r moverRecord) interestBounds() moverInterestBounds {
+	return r.interestBoundsSized(worldgeom.OutdoorRegionSize)
+}
+
+/*
+================
+moverRecord.interestBoundsSized
+
+interestBounds on a grid of size-unit cells.
+================
+*/
+func (r moverRecord) interestBoundsSized(size float64) moverInterestBounds {
 	if r.live != nil {
-		return moverInterestBoundsFor(*r.live)
+		return moverInterestBoundsSized(*r.live, size)
 	}
 	if r.pending != nil {
-		pose := moverInterestRegionAt(worldgeom.RegionXZ{
+		pose := moverInterestCellAt(worldgeom.RegionXZ{
 			RegionID: r.pending.pose.RegionID,
 			X:        r.pending.pose.X,
 			Z:        r.pending.pose.Z,
-		})
+		}, size)
 		return moverInterestBounds{pose: pose, low: pose, high: pose}
 	}
-	return moverInterestBoundsFor(monster.MoverState{})
+	return moverInterestBoundsSized(monster.MoverState{}, size)
 }
 
 /*
@@ -967,6 +976,7 @@ func (s *moverStorage) remove(gid uint32) {
 	s.blocks.leaveSlot(slot, gid, s.slotOf)
 	s.noteRoster(gid)
 	s.spatial.remove(gid, s.slots[slot].rec.interestBounds())
+	s.reach.remove(gid, s.slots[slot].rec.interestBoundsSized(moverReachCellSize))
 	last := uint32(len(s.slots) - 1)
 	if slot != last {
 		s.slots[slot] = s.slots[last]

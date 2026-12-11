@@ -329,11 +329,18 @@ func (rt *Runtime) fieldCandidates(object skillobject.Object, owner *enterworld.
 	sel := object.Program.Select
 	var out []*enterworld.Character
 	for _, c := range rt.deps.CharactersForDivision(object.Division) {
-		if c == nil || c.DeletePending || !enterworld.CharacterAlive(c) || c.NativeTeleportMode != 0 ||
-			domain.CharacterWorldInstance(c) != world {
+		if c == nil || c.DeletePending || c.NativeTeleportMode != 0 || domain.CharacterWorldInstance(c) != world {
 			continue
 		}
-		if rt.RewardActorPresent != nil && !rt.RewardActorPresent(object.Division, c.Name) {
+		// The reach first: every test here is a read and all must hold, so
+		// the order changes no answer, and the costly ones (life, the
+		// session's presence, the enemy rules) run only for the few
+		// characters standing in the field, not the whole division (7 ms a
+		// tick on the live shard, 2026-12-12 capture).
+		if !partyAreaReach(center, rt.liveSpawn(simulation.WorldKey(object.Division, c.Name), c, nowMs), object.Program.Radius) {
+			continue
+		}
+		if !enterworld.CharacterAlive(c) || rt.RewardActorPresent != nil && !rt.RewardActorPresent(object.Division, c.Name) {
 			continue
 		}
 		gid := enterworld.ObjectIDForCharacter(c)
@@ -346,7 +353,7 @@ func (rt *Runtime) fieldCandidates(object skillobject.Object, owner *enterworld.
 		default:
 			admitted = sel&enterworld.SelectCharacter != 0 && !rt.worldPlayerEnemy(object.Division, owner, c)
 		}
-		if !admitted || !partyAreaReach(center, rt.liveSpawn(simulation.WorldKey(object.Division, c.Name), c, nowMs), object.Program.Radius) {
+		if !admitted {
 			continue
 		}
 		out = append(out, c)

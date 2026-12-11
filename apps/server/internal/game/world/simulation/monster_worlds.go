@@ -213,6 +213,23 @@ gid probes were the store map walk this removes.
 ================
 */
 func (s *MonsterState) populationForObjectAt(division string, gid uint32, monsterSlot uint32) *divisionMonsterState {
+	if state := s.populationHoldingAt(division, gid, monsterSlot); state != nil {
+		return state
+	}
+	return &divisionMonsterState{}
+}
+
+/*
+================
+populationHoldingAt
+
+populationForObjectAt's search, nil when no population holds the gid.
+A read that only answers "absent" on a miss calls this: the empty
+population populationForObjectAt hands back is a fresh allocation, and
+MoverAt's misses made it 317 MB of a 30 s live capture (2026-12-12).
+================
+*/
+func (s *MonsterState) populationHoldingAt(division string, gid uint32, monsterSlot uint32) *divisionMonsterState {
 	if state := s.divisionState(division); state != nil {
 		if state.instances.containsAt(monsterSlot, gid) {
 			return state
@@ -233,7 +250,7 @@ func (s *MonsterState) populationForObjectAt(division string, gid uint32, monste
 			}
 		}
 	}
-	return &divisionMonsterState{}
+	return nil
 }
 
 /*

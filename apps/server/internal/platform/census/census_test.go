@@ -166,11 +166,13 @@ func TestPublicCountsReuseTheirAnswer(t *testing.T) {
 		return spans, nil
 	}, nil, nil, func() time.Time { return clock })
 
-	for poll := 0; poll < 5; poll++ {
+	// The first load, then a poll once the staff snapshot is stale, then
+	// one just inside the public TTL.
+	for _, at := range []time.Duration{0, snapshotTTL, publicCountsTTL - time.Second} {
+		clock = testNowTime.Add(at)
 		if _, _, err := service.PublicCounts(); err != nil {
 			t.Fatal(err)
 		}
-		clock = clock.Add(snapshotTTL)
 	}
 	if loads != 1 {
 		t.Fatalf("public polls inside the TTL loaded the journal %d times, want 1", loads)

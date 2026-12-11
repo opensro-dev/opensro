@@ -594,7 +594,10 @@ is verified against the owner's own records before it is trusted: a
 gid the index cannot vouch for falls back to the division walk,
 which then notes what it found. The walk was the whole cost of this
 question (#2138) and stays only as the authority behind the index,
-so a missed maintenance door costs one walk, never a wrong owner.
+so a missed maintenance door costs one walk, never a wrong owner. A
+walk that finds nobody is remembered until the next pet is noted
+(cosOwnerIndex.noteMiss), so a gid that is no pet costs one walk, not
+one per tick.
 ================
 */
 func (rt *Runtime) characterByCosGID(division string, gid uint32) *enterworld.Character {
@@ -609,12 +612,16 @@ func (rt *Runtime) characterByCosGID(division string, gid uint32) *enterworld.Ch
 		// forget the stale entry and let the walk answer.
 		rt.cosOwners.forget(division, gid)
 	}
+	if rt.cosOwners.missed(division, gid) {
+		return nil
+	}
 	for _, character := range rt.deps.CharactersForDivision(division) {
 		if character != nil && character.CompanionByGID(gid) != nil {
 			rt.cosOwners.note(division, gid, character)
 			return character
 		}
 	}
+	rt.cosOwners.noteMiss(division, gid)
 	return nil
 }
 
