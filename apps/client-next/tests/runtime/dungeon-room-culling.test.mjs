@@ -377,3 +377,34 @@ test("publishCharacters drops the /hideme local player's body", () => {
 	assert.equal( byGid.get( 1 ).pickable, false );
 	assert.equal( byGid.get( 2 ).opacity, undefined );
 });
+
+test("publishCharacters drops a duel spectator's own body, see-through or not", () => {
+	const published = [];
+	const frame = /** @type {any} */ ({
+		local: { gid: 1, refObjId: 9, appearanceState: [ 0, 0, 4 ] },
+		gameplay: undefined,
+		next: new Map( [ 1, 2 ].map( gid => [ gid, { gid, model: "m" + gid } ] ) ),
+		clocks: new Map(),
+		republish: createRepublisher(),
+		seconds: 0,
+		blindHeld: false,
+		spectating: true,
+		reservedActors: 0
+	});
+	const bindings = /** @type {any} */ ({
+		renderer: {
+			setCharacterAssembly() {},
+			setCharacterActors( actors ) {
+				published.push( ...actors );
+			}
+		},
+		resources: { retainWanted() {} },
+		mallPreview: { skin: () => null, step: () => [] }
+	});
+	const catalog = /** @type {any} */ ({ catalog: new Map(), dress: null, manifest: 0 });
+	publishCharacters( frame, { displayed: new Map(), displayedClocks: new Map() }, catalog, bindings );
+	const byGid = new Map( published.map( a => [ a.gid, a ] ) );
+	assert.equal( byGid.get( 1 ).opacity, 0, "the spectator's body is gone" );
+	assert.equal( byGid.get( 1 ).pickable, false );
+	assert.equal( byGid.get( 2 ).opacity, undefined, "the fighters still draw" );
+});

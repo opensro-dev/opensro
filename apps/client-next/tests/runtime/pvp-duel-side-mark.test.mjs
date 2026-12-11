@@ -44,13 +44,13 @@ duelGame
 A spectator's gameplay: the watched match seen from its first side.
 ================
 */
-function duelGame( match = true ) {
+function duelGame( match = true, phase = "fight" ) {
 	const fighters = [ { ours: true, name: "RedOne", rating: 1000 }, { ours: false, name: "BlueOne", rating: 1000 } ];
 	return {
 		localGid: 1,
 		social: emptySocial( "Watcher" ),
 		vitals: [],
-		pvpDuel: match ? { match: { fighters } } : null
+		pvpDuel: match ? { match: { phase, fighters } } : null
 	};
 }
 
@@ -78,7 +78,8 @@ test("the emblem rides where a fortress mark does, at the score pill's size", ()
 	assert.equal( mark.y, -(options.guildNames ? 64 : 44) );
 });
 
-test("with no match the native stack carries no emblem", () => {
+test("with no match, or a decided one, the native stack carries no emblem", () => {
 	assert.equal( layoutFor( red, duelGame( false ) ).fortressMark, null );
+	assert.equal( layoutFor( red, duelGame( true, "over" ) ).fortressMark, null, "a decided match marks nobody" );
 	assert.equal( layoutFor( blue, { localGid: 1, social: emptySocial( "Watcher" ), vitals: [] } ).fortressMark, null );
 });

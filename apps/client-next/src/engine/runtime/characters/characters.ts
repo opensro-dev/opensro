@@ -1152,7 +1152,17 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			}
 		);
 		publishCharacters(
-			{ local, gameplay, next, clocks, republish, seconds, blindHeld, reservedActors },
+			{
+				local,
+				gameplay,
+				next,
+				clocks,
+				republish,
+				seconds,
+				blindHeld,
+				reservedActors,
+				spectating: observer !== null
+			},
 			output,
 			published,
 			{ renderer, resources, mallPreview, costumeDoll, portraitEmission, characterSlots }

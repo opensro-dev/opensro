@@ -264,6 +264,9 @@ red for the first side and blue for the other, as the score pill shows
 them (owner, 2026-12-12: the spectator should see the blue and red icon
 next to the name tags). It stands for a spectator and the fighters
 alike; with the shard's queue off no match arrives and nothing shows.
+A decided match keeps its record (phase "over") until the next one, so
+the emblems end at the verdict, as the score pill does (owner,
+2026-12-12: they stayed after the fighters went home).
 ================
 */
 function duelSideMark(
@@ -273,7 +276,9 @@ function duelSideMark(
 	own: boolean,
 	social: GameplayState["social"]
 ) {
-	const fighter = entity.name ? game.pvpDuel?.match?.fighters.find( f => f.name === entity.name ) : undefined;
+	const match = game.pvpDuel?.match;
+	if ( !entity.name || !match || match.phase === "over" ) return null;
+	const fighter = match.fighters.find( f => f.name === entity.name );
 	if ( !fighter ) return null;
 	const status = own ?
 		options.ownStatus :
