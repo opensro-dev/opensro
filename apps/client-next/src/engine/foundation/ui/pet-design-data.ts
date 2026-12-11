@@ -1924,7 +1924,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 2,
 						"parryRatio": 0,
-						"maxHPPercent": 33.333333333333336
+						"maxHPPercent": 4
 					}
 				},
 				{
@@ -1939,7 +1939,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 3,
 						"hitRatio": 0,
 						"parryRatio": 2,
-						"maxHPPercent": 33.333333333333336
+						"maxHPPercent": 4
 					}
 				},
 				{
@@ -1954,7 +1954,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 1,
 						"hitRatio": 1,
 						"parryRatio": 1,
-						"maxHPPercent": 33.333333333333336
+						"maxHPPercent": 4
 					}
 				}
 			],
@@ -2001,7 +2001,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 4,
 						"parryRatio": 0,
-						"maxHPPercent": 66.66666666666667
+						"maxHPPercent": 8
 					}
 				},
 				{
@@ -2016,7 +2016,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 10,
 						"hitRatio": 0,
 						"parryRatio": 4,
-						"maxHPPercent": 66.66666666666667
+						"maxHPPercent": 8
 					}
 				},
 				{
@@ -2031,7 +2031,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 5,
 						"hitRatio": 2,
 						"parryRatio": 2,
-						"maxHPPercent": 66.66666666666667
+						"maxHPPercent": 8
 					}
 				}
 			],
@@ -2078,7 +2078,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 6,
 						"parryRatio": 0,
-						"maxHPPercent": 100.0
+						"maxHPPercent": 12
 					}
 				},
 				{
@@ -2093,7 +2093,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 18,
 						"hitRatio": 0,
 						"parryRatio": 6,
-						"maxHPPercent": 100.0
+						"maxHPPercent": 12
 					}
 				},
 				{
@@ -2108,7 +2108,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 9,
 						"hitRatio": 3,
 						"parryRatio": 3,
-						"maxHPPercent": 100.0
+						"maxHPPercent": 12
 					}
 				}
 			],
@@ -2155,7 +2155,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 8,
 						"parryRatio": 0,
-						"maxHPPercent": 133.33333333333334
+						"maxHPPercent": 16
 					}
 				},
 				{
@@ -2170,7 +2170,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 26,
 						"hitRatio": 0,
 						"parryRatio": 8,
-						"maxHPPercent": 133.33333333333334
+						"maxHPPercent": 16
 					}
 				},
 				{
@@ -2185,7 +2185,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 13,
 						"hitRatio": 4,
 						"parryRatio": 4,
-						"maxHPPercent": 133.33333333333334
+						"maxHPPercent": 16
 					}
 				}
 			],
@@ -2232,7 +2232,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 10,
 						"parryRatio": 0,
-						"maxHPPercent": 166.66666666666666
+						"maxHPPercent": 20
 					}
 				},
 				{
@@ -2247,7 +2247,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 34,
 						"hitRatio": 0,
 						"parryRatio": 10,
-						"maxHPPercent": 166.66666666666666
+						"maxHPPercent": 20
 					}
 				},
 				{
@@ -2262,7 +2262,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 17,
 						"hitRatio": 5,
 						"parryRatio": 5,
-						"maxHPPercent": 166.66666666666666
+						"maxHPPercent": 20
 					}
 				}
 			],
@@ -2309,7 +2309,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 12,
 						"parryRatio": 0,
-						"maxHPPercent": 200.0
+						"maxHPPercent": 24
 					}
 				},
 				{
@@ -2324,7 +2324,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 44,
 						"hitRatio": 0,
 						"parryRatio": 12,
-						"maxHPPercent": 200.0
+						"maxHPPercent": 24
 					}
 				},
 				{
@@ -2339,7 +2339,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 22,
 						"hitRatio": 6,
 						"parryRatio": 6,
-						"maxHPPercent": 200.0
+						"maxHPPercent": 24
 					}
 				}
 			],
@@ -2386,7 +2386,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 14,
 						"parryRatio": 0,
-						"maxHPPercent": 233.33333333333334
+						"maxHPPercent": 28
 					}
 				},
 				{
@@ -2401,7 +2401,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 54,
 						"hitRatio": 0,
 						"parryRatio": 14,
-						"maxHPPercent": 233.33333333333334
+						"maxHPPercent": 28
 					}
 				},
 				{
@@ -2416,7 +2416,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 27,
 						"hitRatio": 7,
 						"parryRatio": 7,
-						"maxHPPercent": 233.33333333333334
+						"maxHPPercent": 28
 					}
 				}
 			],
@@ -2463,7 +2463,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 16,
 						"parryRatio": 0,
-						"maxHPPercent": 266.6666666666667
+						"maxHPPercent": 32
 					}
 				},
 				{
@@ -2478,7 +2478,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 66,
 						"hitRatio": 0,
 						"parryRatio": 16,
-						"maxHPPercent": 266.6666666666667
+						"maxHPPercent": 32
 					}
 				},
 				{
@@ -2493,7 +2493,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 33,
 						"hitRatio": 8,
 						"parryRatio": 8,
-						"maxHPPercent": 266.6666666666667
+						"maxHPPercent": 32
 					}
 				}
 			],
@@ -2540,7 +2540,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 18,
 						"parryRatio": 0,
-						"maxHPPercent": 300.0
+						"maxHPPercent": 35
 					}
 				},
 				{
@@ -2555,7 +2555,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 78,
 						"hitRatio": 0,
 						"parryRatio": 18,
-						"maxHPPercent": 300.0
+						"maxHPPercent": 35
 					}
 				},
 				{
@@ -2570,7 +2570,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 39,
 						"hitRatio": 9,
 						"parryRatio": 9,
-						"maxHPPercent": 300.0
+						"maxHPPercent": 35
 					}
 				}
 			],
@@ -2617,7 +2617,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 0,
 						"hitRatio": 20,
 						"parryRatio": 0,
-						"maxHPPercent": 333.333333333333
+						"maxHPPercent": 45
 					}
 				},
 				{
@@ -2632,7 +2632,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 90,
 						"hitRatio": 0,
 						"parryRatio": 20,
-						"maxHPPercent": 333.333333333333
+						"maxHPPercent": 45
 					}
 				},
 				{
@@ -2647,7 +2647,7 @@ export const PET_DESIGN = {
 						"magicalDefense": 45,
 						"hitRatio": 10,
 						"parryRatio": 10,
-						"maxHPPercent": 333.333333333333
+						"maxHPPercent": 45
 					}
 				}
 			],
