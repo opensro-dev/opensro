@@ -521,7 +521,7 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 			after := rt.characterSnapshot(division, c)
 			// The shop is sent again so the balance it shows follows the
 			// purchase.
-			result.Frames = append(result.Frames, wire.PrivateLineFrame(honor.NoticeSender, honor.SpendNotice(s.honorCost, int64(rt.HonorWallet.Balance(after)))),
+			result.Frames = append(result.Frames, wire.StatusNotificationFrame(honor.SpendNotice(s.honorCost, int64(rt.HonorWallet.Balance(after)))),
 				rt.shopCatalog(division, c, q.NpcGID))
 		} else if s.honorDebited && rt.NotifyHonorPointsSpent != nil {
 			rt.NotifyHonorPointsSpent(division, snapshot, s.honorRemaining, s.honorMembers)

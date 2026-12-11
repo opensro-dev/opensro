@@ -9,13 +9,18 @@ under the minimap. The ack state is this module's own; every per-frame
 value rides the HUD view, and the letter send and the server-event slot
 owner come once as deps.
 
+It also keeps what the right column drew (placed this frame, shown the
+frame before): the quest tracker draws before the guides do, so it steps
+below the column as the last frame drew it (occupied), which is the same
+column every frame the members stay up.
+
 ===========================================================================
 */
 import type { UiRect } from "@/engine/contracts/ui";
 import type { SessionCommand } from "@/engine/contracts/session";
 import { MACRO_GUIDE_ICON_PATH, macroGuideIconRect } from "./sro-macro-hud";
-import { guideRect, guideTop, iconRow, rowBottom } from "./right-column-layout";
-import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { guideRect, guideTop, iconRow, nextGuideTop, rowBottom, stackTop } from "./right-column-layout";
+import { nativeImage, pngImage } from "@/engine/foundation/assets/native-image-path";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
 import type { InterfaceSkin } from "./interface-skin";
@@ -35,8 +40,11 @@ const GUIDE_ICON_SIZE = 40;
 const EVENT_GUIDE_Y = 179;
 // Port-only, custom (SRO_PVP_QUEUE): the duel queue's icon, the macro
 // icon's frame with crossed swords (scripts/build/shared/art/guide/
-// pvp_duel.png, published beside gd_control.png).
-const DUEL_ICON_PATH = nativeImage( "Media/interface/guide/pvp_duel.ddj" );
+// pvp_duel.png). The build publishes the port's guide art as PNG beside
+// gd_control.png (cifResources.mjs PORT_GUIDE_IMAGES), so it is read as
+// PNG like gd_control (guide-catalog.ts); the native container path
+// asked for a file no build lays and the icon never drew.
+const DUEL_ICON_PATH = pngImage( "Media/interface/guide/pvp_duel.ddj" );
 // Its control id; a click toggles the queue window (ui.ts).
 export const PVP_DUEL_ICON_ID = "pvp-duel-icon";
 // The gap between the macro and duel icons without the column's row.
@@ -74,6 +82,16 @@ export interface GuideColumn {
 
 /*
 ================
+sameRects
+================
+*/
+function sameRects( a: readonly UiRect[], b: readonly UiRect[] ): boolean {
+	if ( a.length !== b.length ) return false;
+	return a.every( ( rect, i ) => rect.every( ( value, k ) => value === b[i]![k] ) );
+}
+
+/*
+================
 createGuideIconsHud
 ================
 */
@@ -85,8 +103,11 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	let letterAlarmAcked = false;
 	const arrivals: { key: string; seen: number; }[] = [];
 	let frameNumber = 0, frameWidth = 0;
-	// The guide icons placed in the right column so far this frame.
-	let columnGuides = 0;
+	// Where the next guide icon of the right column may start this frame.
+	let guideNext = 0;
+	// Every icon the column placed this frame, and the last frame's whole
+	// list (occupied); a new list each frame, never refilled in place.
+	let placed: UiRect[] = [], shown: readonly UiRect[] = [];
 
 	/*
 	================
@@ -98,7 +119,9 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	function beginFrame( width: number ) {
 		frameWidth = width;
 		frameNumber++;
-		columnGuides = 0;
+		guideNext = 0;
+		shown = placed;
+		placed = [];
 		if ( !deps.skin.v1696() ) {
 			arrivals.length = 0;
 			return;
@@ -119,7 +142,9 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 			arrivals.splice( i, 1 );
 			removed = true;
 		}
-		return removed;
+		// A column that moved redraws once more, so the tracker placed
+		// from the last frame's column (occupied) catches up.
+		return removed || !sameRects( placed, shown );
 	}
 
 	/*
@@ -127,8 +152,8 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	slot
 	================
 	*/
-	function slot( key: string, nativeRect: UiRect, _view: HudView ): UiRect {
-		if ( !deps.skin.v1696() ) return nativeRect;
+	function slot( key: string, nativeRect: UiRect, view: HudView ): UiRect {
+		if ( !deps.skin.v1696() ) return place( nativeRect );
 		let index = -1;
 		for ( let i = 0; i < arrivals.length; i++ ) {
 			if ( arrivals[i]!.key !== key ) continue;
@@ -140,12 +165,51 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 			arrivals.push( { key, seen: frameNumber } );
 		}
 		arrivals[index]!.seen = frameNumber;
-		return [
+		const top = stackTop( STACK_TOP, stackBand(), view.guideColumn?.bar ?? null );
+		return place( [
 			frameWidth - STACK_RIGHT - (index % STACK_COLUMNS) * STACK_STEP_X,
-			STACK_TOP + Math.floor( index / STACK_COLUMNS ) * STACK_STEP_Y,
+			top + Math.floor( index / STACK_COLUMNS ) * STACK_STEP_Y,
 			GUIDE_ICON_SIZE,
 			GUIDE_ICON_SIZE
-		];
+		] );
+	}
+
+	/*
+	================
+	stackBand
+
+	The v1.696 stack's first row: STACK_COLUMNS icons leftwards from the
+	right edge.
+	================
+	*/
+	function stackBand(): UiRect {
+		const left = frameWidth - STACK_RIGHT - (STACK_COLUMNS - 1) * STACK_STEP_X;
+		return [ left, STACK_TOP, frameWidth - STACK_RIGHT + GUIDE_ICON_SIZE - left, GUIDE_ICON_SIZE ];
+	}
+
+	/*
+	================
+	place
+
+	Records an icon the column draws this frame and hands it back.
+	================
+	*/
+	function place( rect: UiRect ): UiRect {
+		placed.push( rect );
+		return rect;
+	}
+
+	/*
+	================
+	occupied
+
+	What the right column holds for a member placed before the icons draw
+	(the quest tracker): the icons the last frame placed, and the extended
+	bar as this frame drew it.
+	================
+	*/
+	function occupied( bar: UiRect | null ): readonly UiRect[] {
+		return bar ? [ ...shown, bar ] : shown;
 	}
 
 	/*
@@ -233,7 +297,8 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 		// Port-only (#3907): CIFMacroSystemGuide under the minimap
 		// (0xab8fe0 loads mecro_0; 0xab9080 opens CNIFMacroMenuWnd).
 		const row = iconRowRects( drawFrame, view, view.hudCorner );
-		drawDuelIcon( drawFrame, row[1] );
+		// The v1.696 skin stacks the duel icon with the others (slot()).
+		drawDuelIcon( drawFrame, row[1] && slot( "duel", row[1], view ) );
 		const nativeRect = row[0];
 		if ( !nativeRect ) return;
 		const macroIconRect = slot( "macro", nativeRect, view );
@@ -358,6 +423,28 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 
 	/*
 	================
+	guideColumn
+
+	The right column the guides hang in this frame, named on every desktop
+	layout with a minimap: the bottom of the gauge slot and the icon row
+	(the gauge slot's own when the row is empty) and the extended bar as
+	drawn. Undefined without a minimap (the compact layout), where the
+	guides keep their native spots.
+	================
+	*/
+	function guideColumn(
+		drawFrame: UiAuthoredFrame,
+		view: HudView,
+		minimap: UiRect | undefined,
+		bar: UiRect | null
+	): GuideColumn | undefined {
+		if ( !minimap ) return undefined;
+		const top = gaugeSlotBottom( drawFrame.w, minimap );
+		return { above: rowBottom( top, iconRowRects( drawFrame, view, minimap ) ), bar };
+	}
+
+	/*
+	================
 	columnGuide
 
 	A guide icon's rect: the next slot of the right column, one under the
@@ -368,9 +455,11 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	function columnGuide( key: string, nativeRect: UiRect, view: HudView ): UiRect {
 		const column = view.guideColumn;
 		if ( deps.skin.v1696() || !column ) return slot( key, nativeRect, view );
-		const size = nativeRect[RECT_WIDTH];
-		const top = guideTop( frameWidth, column.above, column.bar, size );
-		return guideRect( frameWidth, top, columnGuides++, size );
+		const size = [ nativeRect[RECT_WIDTH], nativeRect[RECT_HEIGHT] ] as const;
+		const top = Math.max( guideTop( frameWidth, column.above, column.bar, size[0] ), guideNext );
+		const rect = guideRect( frameWidth, top, size );
+		guideNext = nextGuideTop( rect );
+		return place( rect );
 	}
 	/*
 	================
@@ -386,6 +475,8 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 		slot,
 		columnGuide,
 		columnAbove,
+		guideColumn,
+		occupied,
 		drawLetterAlarm,
 		drawEventGuide,
 		drawMacroGuide,

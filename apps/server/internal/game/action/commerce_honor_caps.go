@@ -88,12 +88,12 @@ func (rt *Runtime) honorCapUsed(c *enterworld.Character, cap commerce.HonorDaily
 ================
 honorCapRefused
 
-The generic refusal plus the private line that says why.
+The generic refusal plus the status line that says why.
 ================
 */
 func honorCapRefused(notice string) *OpResult {
 	result := failureResult(wire.ErrCodeInvalidRequest)
-	result.Frames = append(result.Frames, wire.PrivateLineFrame(honor.NoticeSender, notice))
+	result.Frames = append(result.Frames, wire.StatusNotificationFrame(notice))
 	return &result
 }
 

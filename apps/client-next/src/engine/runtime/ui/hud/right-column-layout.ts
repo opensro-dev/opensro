@@ -13,8 +13,18 @@ stack right-aligned, top to bottom, never overlapping:
      left on the same row;
   3. the extended quickslot bar, while it sits at its default spot (a
      bar the player dragged keeps the spot they chose);
-  4. the guide icons (the academy and the event guide), one under the
-     other, under whatever of the above stands in their column.
+  4. the guide icons (the academy, the event guide and the level-up
+     quest notice), one under the
+     other, under whatever of the above stands in their column. With
+     the icon row empty the bar keeps its native spot, and the guides
+     still hang under it rather than on it (owner, 2026-12-11: whatever
+     the settings, nothing in the column overlaps);
+  5. the quest tracker, stepping below every member it would cover
+     (questTrackerPlacement).
+
+The v1.696 skin stacks its guide icons in rows (guide-icons-hud.ts
+slot()); that stack starts under the bar when the bar stands in its
+band (stackTop).
 
 Every function here is pure: the caller hands in the gauge slot's bottom
 (serverEventLayout under the minimap) and the members' sizes, so the
@@ -106,14 +116,49 @@ export function guideTop( width: number, above: number, bar: UiRect | null, guid
 
 /*
 ================
-guideRect
+stackTop
 
-The index-th guide icon of the column, each size x size, one under the
-other from top.
+Where a stack of icons whose first row is band starts: at top, or under
+the bar when the bar covers any of the band.
 ================
 */
-export function guideRect( width: number, top: number, index: number, size: number ): UiRect {
-	return [ width - COLUMN_RIGHT_INSET - size, top + index * (size + COLUMN_GAP), size, size ];
+export function stackTop( top: number, band: UiRect, bar: UiRect | null ): number {
+	if ( !bar || !overlaps( band, bar ) ) return top;
+	return Math.max( top, bar[RECT_Y] + bar[RECT_HEIGHT] + COLUMN_GAP );
+}
+
+/*
+================
+overlaps
+================
+*/
+function overlaps( a: UiRect, b: UiRect ): boolean {
+	return a[RECT_X] < b[RECT_X] + b[RECT_WIDTH] && b[RECT_X] < a[RECT_X] + a[RECT_WIDTH] &&
+		a[RECT_Y] < b[RECT_Y] + b[RECT_HEIGHT] && b[RECT_Y] < a[RECT_Y] + a[RECT_HEIGHT];
+}
+
+/*
+================
+guideRect
+
+A guide icon of the column at top, right-aligned at its own size; the
+next one starts at nextGuideTop. Icons of different sizes (the 40x40
+guides, the quest notice's own art) stack without overlapping.
+================
+*/
+export function guideRect( width: number, top: number, size: readonly [number, number] ): UiRect {
+	return [ width - COLUMN_RIGHT_INSET - size[0], top, size[0], size[1] ];
+}
+
+/*
+================
+nextGuideTop
+
+Where the guide after rect starts.
+================
+*/
+export function nextGuideTop( rect: UiRect ): number {
+	return rect[RECT_Y] + rect[RECT_HEIGHT] + COLUMN_GAP;
 }
 
 /*

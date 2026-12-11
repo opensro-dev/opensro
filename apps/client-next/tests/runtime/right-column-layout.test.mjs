@@ -13,10 +13,20 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { barOrigin, guideBubbleAnchor, guideRect, guideTop, iconRow, rowBottom, COLUMN_GAP, COLUMN_RIGHT_INSET } =
-	await import(
-		"../../src/engine/runtime/ui/hud/right-column-layout.ts"
-	);
+const {
+	barOrigin,
+	guideBubbleAnchor,
+	guideRect,
+	guideTop,
+	iconRow,
+	nextGuideTop,
+	rowBottom,
+	stackTop,
+	COLUMN_GAP,
+	COLUMN_RIGHT_INSET
+} = await import(
+	"../../src/engine/runtime/ui/hud/right-column-layout.ts"
+);
 const { tooltipBubble } = await import( "../../src/engine/foundation/ui/helper-bubble.ts" );
 const { serverEventLayout } = await import( "../../src/engine/runtime/ui/hud/server-event-hud.ts" );
 const { createExtendedPlacement } = await import( "../../src/engine/runtime/ui/hud/extended-quickslot-placement.ts" );
@@ -127,7 +137,8 @@ test("gauge slot, icon row, bar and guides never overlap at their default spots"
 		/** @type {[number, number, number, number]} */
 		const bar = [ origin[0], origin[1], HEADER[0], BAR_HEIGHT ];
 		const top = guideTop( width, above, bar, GUIDE );
-		const guides = [ guideRect( width, top, 0, GUIDE ), guideRect( width, top, 1, GUIDE ) ];
+		const first = guideRect( width, top, [ GUIDE, GUIDE ] );
+		const guides = [ first, guideRect( width, nextGuideTop( first ), [ GUIDE, GUIDE ] ) ];
 		const rects = [ gauge, macro, bar, guides[0], guides[1] ];
 		const names = [ "gauge", "macro", "bar", "academy", "event" ];
 		for ( let i = 0; i < rects.length; i++ ) {
@@ -207,4 +218,24 @@ test("reset forgets the player's spot", () => {
 	owner.drag( { width: WIDTH, height: HEIGHT, extent: HEADER, dx: -10, dy: 0 } );
 	owner.reset();
 	assert.equal( owner.position(), null );
+});
+
+test("guides of different sizes stack one under the other without touching", () => {
+	const quest = guideRect( WIDTH, 300, [ 28, 34 ] );
+	const academy = guideRect( WIDTH, nextGuideTop( quest ), [ GUIDE, GUIDE ] );
+	assert.equal( quest[0] + quest[2], WIDTH - COLUMN_RIGHT_INSET, "right-aligned at its own width" );
+	assert.equal( academy[1], quest[1] + quest[3] + COLUMN_GAP );
+	assert.ok( !overlaps( quest, academy ) );
+});
+
+test("the v1.696 stack starts under a bar that stands in its first row", () => {
+	/** @type {[number, number, number, number]} */
+	const band = [ WIDTH - 174, 180, 166, GUIDE ];
+	/** @type {[number, number, number, number]} */
+	const bar = [ WIDTH - 140, 181, 142, 229 ];
+	assert.equal( stackTop( 180, band, bar ), bar[1] + bar[3] + COLUMN_GAP );
+	assert.equal( stackTop( 180, band, null ), 180, "no bar keeps the native top" );
+	/** @type {[number, number, number, number]} */
+	const moved = [ 200, 400, 142, 229 ];
+	assert.equal( stackTop( 180, band, moved ), 180, "a bar dragged elsewhere keeps the native top" );
 });

@@ -15403,20 +15403,15 @@ export function createUi( ports: UiPorts ) {
 						);
 					}
 				}
-				// The right column under the minimap (right-column-layout.ts),
-				// on the desktop v1.150 layout: the bar's default spot hangs
-				// under the gauge slot and the icon row, the guides under it.
+				// The right column under the minimap (right-column-layout.ts): the
+				// bar's default spot hangs under the gauge slot and the icon row,
+				// the guides under whatever stands above them, on every desktop layout.
 				hudView.worldVisible = worldVisible;
 				const columnMinimap = compact ? undefined : minimapHud.deskCorner( hudView, w );
-				const columnAbove = guideIconsHud.columnAbove( drawFrame, hudView, columnMinimap );
-				extPlacement.setColumn( columnAbove );
+				extPlacement.setColumn( guideIconsHud.columnAbove( drawFrame, hudView, columnMinimap ) );
 				extendedQuickslotHud.draw( drawFrame, hudView );
-				if ( columnAbove !== undefined ) {
-					hudView.guideColumn = {
-						above: columnAbove,
-						bar: extendedQuickslotHud.bounds()
-					};
-				}
+				const columnBar = extendedQuickslotHud.bounds();
+				hudView.guideColumn = guideIconsHud.guideColumn( drawFrame, hudView, columnMinimap, columnBar );
 				if ( clearHotbar ) {
 					button(
 						"hotbar-clear",
@@ -19299,11 +19294,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( infoAdmission, "quest-info" );
 				}
 				if ( questList?.trackedCount() ) {
-					// The HUD mini tracker (issue #4245): tracked
-					// quests at the right edge from y=267, under the minimap,
-					// stepping below the windows already occupying it.
+					// The HUD mini tracker (issue #4245): tracked quests at the right
+					// edge from y=267, under the minimap, stepping below the windows
+					// and the right column's members already occupying it (guide-icons-hud.ts).
 					const entries = questList.trackerEntries( hudCopy ), [, height] = questTrackerSize( entries, 30 );
-					const windows = [ ...admittedWindows.values() ].flatMap( win => win.blocks );
+					const column = guideIconsHud.occupied( extendedQuickslotHud.bounds() );
+					const windows = [ ...admittedWindows.values() ].flatMap( win => win.blocks ).concat( column );
 					const [tx, ty] = questTrackerPlacement( {
 						screenWidth: w,
 						screenHeight: h,
@@ -33800,11 +33796,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 			}
 			const hudData = hud.data();
-			// The level-up quest notice (#2310): the blinking icon at its
-			// native spot, painted in the topmost group because 69CCA0
-			// brings its own window to the front (69C150), over the
-			// minimap plate that covers the spot. Its QuestInfo window
-			// draws with the other windows.
+			// The level-up quest notice (#2310): the blinking icon, painted
+			// in the topmost group because 69CCA0 brings its own window to
+			// the front (69C150). Its native spot sits on the extended bar's,
+			// so it joins the right column's guides (owner, 2026-12-11). Its
+			// QuestInfo window draws with the other windows.
 			if ( hudData && questInfo.iconVisible() ) {
 				const iconPath = questInfo.iconPath();
 				// Demanded before the size gate, not inside it: an image
@@ -33812,7 +33808,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				paths.push( iconPath );
 				const iconSize = resources.size( iconPath );
 				if ( iconSize ) {
-					const iconRect: UiRect = guideIconsHud.slot( "quest", [
+					const iconRect: UiRect = guideIconsHud.columnGuide( "quest", [
 						w - QUEST_INFO_ICON_X_INSET,
 						QUEST_INFO_ICON_Y,
 						iconSize[0],
