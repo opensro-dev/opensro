@@ -186,6 +186,10 @@ type Deps struct {
 	// MainMenu publishes the port-only SRO_MAIN_MENU switch (mainmenu.go):
 	// the client then offers its Main Menu entries; false is native.
 	MainMenu bool
+	// PvpQueue publishes the port-only SRO_PVP_QUEUE switch (action/
+	// pvpduel.go): the client then shows the duel queue's icon and its
+	// PvP Kings board; false is native.
+	PvpQueue bool
 	// GrantName publishes the port-only SRO_GRANT_NAME switch
 	// (mainmenu.go): the client then lists the Main Menu's Grant Name
 	// entry, opening the Title window; false is native.

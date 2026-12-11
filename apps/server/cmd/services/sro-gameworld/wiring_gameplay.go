@@ -526,6 +526,9 @@ func newGameplayPlane(
 	// SRO_MAIN_MENU likewise (port-only, not native, #4962): the blob
 	// names the Main Menu entries only while the shard runs them.
 	deps.MainMenu = enterworld.MainMenuFromEnv()
+	// SRO_PVP_QUEUE likewise (port-only, custom): the blob names the ranked
+	// duel queue only while the shard runs it.
+	deps.PvpQueue = action.PvpDuelFromEnv()
 	// SRO_GRANT_NAME likewise (port-only, not native, #4959): the blob
 	// names the Grant Name entry only while the shard runs it.
 	deps.GrantName = enterworld.GrantNameFromEnv()
