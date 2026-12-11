@@ -139,13 +139,14 @@ func (event *pvpDuelEvent) liveMatch(division string, id uint32) *pvpDuelMatch {
 pvpDuelWatchBlocked
 
 Zero when the character may watch now, else the refusal code: busy as
-for the queue (the level floor and a job suit do not matter to a
-spectator), queued, fighting, already watching, or in a body mode.
+for the queue (the level floor, a job suit and a free-battle cape do not
+matter to a sealed spectator, owner 2026-12-12: "couldn't spectate when
+I was in PVP cape"), queued, fighting, already watching, or in a body
+mode.
 ================
 */
 func (rt *Runtime) pvpDuelWatchBlocked(division string, c *enterworld.Character) uint8 {
-	code := rt.pvpDuelBlocked(division, c)
-	if code != 0 && code != wire.PvpDuelRefuseLevel && code != wire.PvpDuelRefuseJobSuit {
+	if code := rt.pvpDuelOccupied(division, c); code != 0 {
 		return code
 	}
 	event := rt.pvpDuel

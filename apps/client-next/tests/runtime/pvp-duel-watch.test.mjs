@@ -23,7 +23,7 @@ const { createPvpDuel, OP_PVP_DUEL_EVENT, pvpDuelCommandBody } = await import(
 const { pvpDuelOverlay, pvpDuelOverlayBottom, pvpQueueView } = await import(
 	"../../src/engine/runtime/ui/hud/pvp-duel-view.ts"
 );
-const { createPvpDuelHud, DOUBLE_CLICK_MS, LIVE_ASK_MS, STATUS_MS } = await import(
+const { createPvpDuelHud, LIVE_ASK_MS, STATUS_MS } = await import(
 	"../../src/engine/runtime/ui/hud/pvp-duel-hud.ts"
 );
 const { createFreeCameraFades, FREE_CAMERA_BOOST, seedFreeCamera, stepFreeCamera } = await import(
@@ -186,15 +186,11 @@ test("the queue window's third column lists the page's matches and pages on", ()
 	for ( const row of rows ) assert.ok( row.rect[0] + row.rect[2] <= 708, "the column stays inside the window" );
 });
 
-test("a double-click on a row watches it; a slow second click does not", () => {
+test("one click on a row watches it", () => {
 	const hud = createPvpDuelHud( ROW_ON );
 	const row = "pvp-duel-live:" + MATCH_ID;
-	assert.equal( hud.click( row, NOW ), null );
-	assert.equal( hud.click( row, NOW + DOUBLE_CLICK_MS + 1 ), null, "too slow: a new first click" );
-	assert.deepEqual( hud.click( row, NOW + DOUBLE_CLICK_MS + 2 ), { kind: "pvp-duel-watch", id: MATCH_ID } );
-	assert.equal( hud.click( row, NOW + DOUBLE_CLICK_MS + 3 ), null, "a third click starts over" );
-	assert.equal( hud.click( "pvp-duel-live:9", NOW + 10_000 ), null );
-	assert.equal( hud.click( row, NOW + 10_001 ), null, "another row's click is no double" );
+	assert.deepEqual( hud.click( row, NOW ), { kind: "pvp-duel-watch", id: MATCH_ID } );
+	assert.deepEqual( hud.click( "pvp-duel-live:9", NOW + 1 ), { kind: "pvp-duel-watch", id: 9 } );
 	assert.deepEqual( hud.click( "pvp-duel-unwatch", NOW ), { kind: "pvp-duel-unwatch" } );
 	assert.deepEqual( hud.click( "pvp-duel-live-next", NOW ), { kind: "pvp-duel-matches", page: 1 } );
 });
@@ -297,4 +293,36 @@ test("the spectator's key profile: W A S D, E up, Ctrl or Q down, Shift faster, 
 	assert.equal( must( keys.freeCameraKeys() ).sink, true, "Q sinks too (Ctrl+W closes the tab)" );
 	keys.setSpectator( false );
 	assert.equal( keys.freeCameraKeys(), null );
+});
+
+test("while spectating, the flight keys never reach the interface's shortcuts", async () => {
+	const { createRuntimeKeys } = await import( "../../src/engine/runtime/runtime-keys.ts" );
+	const { createUiEvents } = await import( "../../src/engine/runtime/runtime-ui-events.ts" );
+	const keys = createRuntimeKeys( {
+		arrowKey: () => 1,
+		drawnLocal: () => undefined,
+		walk: () => {},
+		turn: () => {},
+		ready: () => true
+	} );
+	/** @type {string[]} */
+	const forwarded = [];
+	// Every other port answers nothing; the events owner reads only these.
+	const ports = new Proxy( {}, {
+		get: ( _target, name ) => {
+			if ( name === "spectatorFlies" ) return code => keys.spectatorFlies( code );
+			if ( name === "forward" ) return event => forwarded.push( event.code ?? event.kind );
+			return () => undefined;
+		}
+	} );
+	const events = createUiEvents( /** @type {any} */ (ports) );
+	const press = code => events.event( { kind: "key", code } );
+	press( "KeyS" );
+	keys.setSpectator( true );
+	for ( const code of [ "KeyW", "KeyA", "KeyS", "KeyD", "KeyE", "KeyQ", "ControlLeft", "ShiftRight", "KeyI" ] ) {
+		press( code );
+	}
+	keys.setSpectator( false );
+	press( "KeyE" );
+	assert.deepEqual( forwarded, [ "KeyS", "KeyI", "KeyE" ], "only the flight keys are kept, and only while watching" );
 });

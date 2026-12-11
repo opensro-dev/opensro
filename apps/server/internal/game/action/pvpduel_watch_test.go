@@ -234,3 +234,52 @@ func TestPvpDuelSpectatorLogoutSavesHome(t *testing.T) {
 		t.Fatalf("saved %.1f from home, want saved where they stood", d)
 	}
 }
+
+/*
+================
+TestPvpDuelCapedPlayerMayWatch
+
+Owner, 2026-12-12: "couldn't spectate when I was in PVP cape". A sealed
+spectator reaches nobody, so a free-battle cape is no reason to refuse
+the watch; the queue still refuses it (TestPvpDuelJoinRefusals).
+================
+*/
+func TestPvpDuelCapedPlayerMayWatch(t *testing.T) {
+	r := newDuelRig(t)
+	match := r.startOneVsOne(t)
+	spectator := r.chars[watchRigSpectator]
+	r.wearCape(spectator)
+	if result := r.request(spectator, watchRequest(match.id)...); len(result.Frames) != 0 {
+		t.Fatalf("a caped player's watch refused: %x", result.Frames[0].Payload)
+	}
+	if !r.rt.pvpDuelWatching(spectator) {
+		t.Fatal("the caped player is not watching")
+	}
+}
+
+/*
+================
+TestPvpDuelSpectatorHearsEveryPhase
+
+Owner, 2026-12-12: the spectator saw "Protected - buff up" and 0:00 for
+the whole match. Every state the fighters hear reaches the spectator
+too: the warmup's end puts the round in front of them with its clock.
+================
+*/
+func TestPvpDuelSpectatorHearsEveryPhase(t *testing.T) {
+	r, match := watchRigWatching(t)
+	name := r.chars[watchRigSpectator].Name
+	before := len(r.events(name, wire.PvpDuelEventDuel))
+	r.fight(t, match)
+	states := r.events(name, wire.PvpDuelEventDuel)
+	if len(states) <= before {
+		t.Fatalf("the spectator heard %d states, %d at the watch", len(states), before)
+	}
+	last := states[len(states)-1]
+	if last[2] != wire.PvpDuelPhaseFight {
+		t.Fatalf("the spectator's last state is phase %d, want the round", last[2])
+	}
+	if left := binary.LittleEndian.Uint32(last[6:10]); left == 0 {
+		t.Fatal("the round's clock reached the spectator at 0")
+	}
+}

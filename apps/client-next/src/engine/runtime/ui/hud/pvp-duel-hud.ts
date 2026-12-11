@@ -16,8 +16,8 @@ queued, so the wait estimate stays fresh. Nothing asks otherwise.
 
 While the queue window is open it also asks for its page of running
 matches every LIVE_ASK_MS (the spectators' column; owner, 2026-12-12).
-Two clicks on one match's row within DOUBLE_CLICK_MS watch it; the
-overlay's Stop watching ends the watch.
+One click on a match's row watches it (owner, 2026-12-12: a single
+click, not a double-click); the overlay's Stop watching ends the watch.
 
 ===========================================================================
 */
@@ -45,8 +45,6 @@ export const STATUS_MS = 10_000;
 export const BOARD_ASK_MS = 30_000;
 // The open queue window's re-ask of the running matches: a live list.
 export const LIVE_ASK_MS = 3_000;
-// Two clicks on one row this close together are a double-click.
-export const DOUBLE_CLICK_MS = 400;
 
 /*
 ================
@@ -99,11 +97,9 @@ export function createPvpDuelHud( options: PvpDuelHudOptions ) {
 	let resultUntil = 0;
 	// The last pulse step the duel icon's count was drawn at.
 	let pulseStep = -1;
-	// The running matches' page, when it was last asked, and the last row
-	// click (its id and time) a second click may complete.
+	// The running matches' page and when it was last asked.
 	let livePage = 0;
 	let liveAskedAt = Number.NEGATIVE_INFINITY;
-	let rowClick = { id: "", at: Number.NEGATIVE_INFINITY };
 
 	/*
 ================
@@ -129,15 +125,13 @@ liveAsk
 ================
 rowPress
 
-A press on a running match's row: the watch on the second press within
-DOUBLE_CLICK_MS, else null (the first press is remembered).
+A press on a running match's row: its watch, or null for a row with
+no match id.
 ================
 	*/
-	function rowPress( id: string, now: number ): GameplayCommand | null {
+	function rowPress( id: string ): GameplayCommand | null {
 		const match = Number( id.slice( PVP_LIVE_ROW_ID.length ) );
-		const second = rowClick.id === id && now - rowClick.at <= DOUBLE_CLICK_MS;
-		rowClick = second ? { id: "", at: Number.NEGATIVE_INFINITY } : { id, at: now };
-		return second && match > 0 ? { kind: "pvp-duel-watch", id: match } : null;
+		return match > 0 ? { kind: "pvp-duel-watch", id: match } : null;
 	}
 
 	/*
@@ -216,7 +210,7 @@ One of the duel's controls by id: the command to send, or null.
 				boardPage = Math.max( 0, boardPage + (id === PVP_BOARD_NEXT_ID ? 1 : -1) );
 				return boardAsk( now );
 			}
-			if ( id.startsWith( PVP_LIVE_ROW_ID ) ) return rowPress( id, now );
+			if ( id.startsWith( PVP_LIVE_ROW_ID ) ) return rowPress( id );
 			if ( id === PVP_LIVE_PREVIOUS_ID || id === PVP_LIVE_NEXT_ID ) {
 				livePage = Math.max( 0, livePage + (id === PVP_LIVE_NEXT_ID ? 1 : -1) );
 				return liveAsk( now );
@@ -301,7 +295,6 @@ Leaving the world: the next one asks again from the start.
 			boardPage = 0;
 			livePage = 0;
 			statusAskedAt = boardAskedAt = liveAskedAt = Number.NEGATIVE_INFINITY;
-			rowClick = { id: "", at: Number.NEGATIVE_INFINITY };
 			resultUntil = 0;
 		}
 	};

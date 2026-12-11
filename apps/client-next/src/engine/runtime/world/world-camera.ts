@@ -14,7 +14,7 @@ free arm seeds from it and re-applies it until it moves.
 ===========================================================================
 */
 import type { Renderer } from "@/engine/contracts/runtime";
-import type { Pose } from "@/engine/contracts/gameplay";
+import type { Pose, SpectatorFocus } from "@/engine/contracts/gameplay";
 import type { CameraInput } from "@/engine/contracts/input";
 import type { FollowCameraTarget, WorldCamera } from "@/engine/contracts/scene";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
@@ -318,6 +318,21 @@ export function createWorldCamera( renderer: Renderer, random: PresentationRando
 			lastCamera = null;
 			freeFly.setLook( null );
 			freeFly.setFree( on );
+		},
+		/*
+		================
+		spectatorFocus
+
+		Port-only, custom (server SRO_PVP_QUEUE): where a spectator's eye
+		stands, in a pose's region terms, so the name boards' and damage
+		numbers' range measure from it rather than from the hidden body at
+		the spot's centre; null unless a spectator's camera is held.
+		================
+		*/
+		spectatorFocus(): SpectatorFocus | null {
+			if ( !spectator || !lastCamera || lastCamera.originRegion === undefined ) return null;
+			const [x, y, z] = lastCamera.eye;
+			return { regionId: lastCamera.originRegion, x, y, z };
 		},
 		setFreeSpeed: ( speed: number ) => freeFly.setSpeed( speed ),
 		setFreeKeys: ( keys: FreeCameraKeys | null ) => freeFly.setKeys( keys ),

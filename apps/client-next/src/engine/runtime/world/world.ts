@@ -618,6 +618,9 @@ export function createWorldStream(
 		setSpectatorCamera( on: boolean ) {
 			if ( !disposed ) camera.setSpectator( on );
 		},
+		spectatorFocus() {
+			return disposed ? null : camera.spectatorFocus();
+		},
 		setFreeCameraSpeed( speed: number ) {
 			if ( !disposed ) camera.setFreeSpeed( speed );
 		},

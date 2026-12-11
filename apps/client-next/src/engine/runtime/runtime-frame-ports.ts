@@ -20,7 +20,7 @@ import type { CameraScript } from "@/engine/contracts/camera-script";
 import type { DamageText } from "@/engine/contracts/damage-text";
 import type { EffectRecord } from "@/engine/contracts/effects";
 import type { CreationSnapshot, FrontendSnapshot } from "@/engine/contracts/frontend";
-import type { GameplayState, Pose, WorldClockSeed } from "@/engine/contracts/gameplay";
+import type { GameplayState, Pose, SpectatorFocus, WorldClockSeed } from "@/engine/contracts/gameplay";
 import type { CameraInput, InputOwner } from "@/engine/contracts/input";
 import type { MallPreviewState } from "@/engine/contracts/item-mall";
 import type { Degradation } from "@/engine/contracts/network";
@@ -186,6 +186,7 @@ export interface CharactersPort {
 	mallPreviewState(): MallPreviewState;
 	orbGauge(): BerserkGauge;
 	receiveFeedback( events: readonly VisualFeedback[], entities: readonly EntityState[] ): void;
+	setObserver( focus: SpectatorFocus | null ): void;
 	shownCharacters(): number;
 	step(
 		entities: readonly EntityState[],
@@ -293,6 +294,7 @@ export interface WorldPort {
 	retryTransient(): void;
 	setFreeCameraKeys( keys: FreeCameraKeys | null ): void;
 	setSpectatorCamera( on: boolean ): void;
+	spectatorFocus(): SpectatorFocus | null;
 	step(
 		pose: Pose | null,
 		input?: CameraInput,

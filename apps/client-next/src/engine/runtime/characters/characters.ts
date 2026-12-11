@@ -51,7 +51,7 @@ import type { CharacterRecord, SuitRuleFlags } from "@/engine/contracts/session"
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { RenderFrameProbe, Renderer } from "@/engine/contracts/runtime";
 import type { EntityState } from "@/engine/contracts/world";
-import type { GameplayState, Pose } from "@/engine/contracts/gameplay";
+import type { GameplayState, Pose, SpectatorFocus } from "@/engine/contracts/gameplay";
 import type { CharacterActor } from "@/engine/contracts/character";
 import { createPresentationCatalog } from "./presentation-catalog";
 import { createActorPresentation } from "./actor-presentation";
@@ -335,6 +335,9 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	// The GM console's /id byte (0xCCB5D8, ships standing): 8D5856 spawns a
 	// hit's damage number only while it stands (setDamageNumbers).
 	let damageNumbers = true;
+	// Port-only, custom (server SRO_PVP_QUEUE): a duel spectator's eye,
+	// which the damage numbers' range measures from (setObserver).
+	let observer: SpectatorFocus | null = null;
 	// Port-only, not native (#3921): the crowd step for other players'
 	// skill effects (otherPlayerEffects). "all" is the native frame.
 	let otherPlayerEffectsTier: OtherPlayerEffects = OTHER_PLAYER_EFFECTS_DEFAULT;
@@ -887,6 +890,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				bloodEnabled,
 				otherPlayerEffects,
 				damageNumbers,
+				observer,
 				resources,
 				renderer,
 				feedback,
@@ -1200,6 +1204,20 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		*/
 		setDamageNumbers( shown: boolean ) {
 			damageNumbers = shown;
+		},
+		/*
+		================
+		setObserver
+
+		Port-only, custom (server SRO_PVP_QUEUE): while a ranked duel's
+		spectator flies the camera, 8D583B's 200-unit range for a hit's
+		number measures from their eye, not from the hidden body at the
+		spot's centre (owner, 2026-12-12: no damage numbers while watching);
+		null puts it back on the local pose.
+		================
+		*/
+		setObserver( focus: SpectatorFocus | null ) {
+			observer = focus;
 		},
 		/*
 		================

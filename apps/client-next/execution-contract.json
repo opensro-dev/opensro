@@ -1000,7 +1000,7 @@
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
 			"provider": "src/engine/runtime/characters/characters.ts",
-			"functions": ["cameraTarget", "crestSource", "damageText", "dockReady", "effectCatalog", "error", "eventRain", "frameWork", "mallPreviewState", "orbGauge", "receiveFeedback", "shownCharacters", "step", "takeCameraScripts", "takePresentationDegradations"]
+			"functions": ["cameraTarget", "crestSource", "damageText", "dockReady", "effectCatalog", "error", "eventRain", "frameWork", "mallPreviewState", "orbGauge", "receiveFeedback", "setObserver", "shownCharacters", "step", "takeCameraScripts", "takePresentationDegradations"]
 		},
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
@@ -1080,7 +1080,7 @@
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
 			"provider": "src/engine/runtime/world/world.ts",
-			"functions": ["error", "loadingRegion", "progress", "pumpCameraScripts", "reconnecting", "retryTransient", "setFreeCameraKeys", "setSpectatorCamera", "step", "terminalFailure"]
+			"functions": ["error", "loadingRegion", "progress", "pumpCameraScripts", "reconnecting", "retryTransient", "setFreeCameraKeys", "setSpectatorCamera", "spectatorFocus", "step", "terminalFailure"]
 		},
 		{
 			"consumer": "src/engine/runtime/runtime-lifetime.ts",

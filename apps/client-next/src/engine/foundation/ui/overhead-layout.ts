@@ -56,6 +56,13 @@ export const CONTRIBUTOR_TITLE_FORMAT = "<Contributor> %s";
 // (#3358, 2026-11-14), not the name's colour; #5791 lost it when the title
 // moved onto the name line (owner, 2026-12-06).
 export const CONTRIBUTOR_TITLE_COLOR = [ 1, 1, 0, 1 ] as const;
+// Port-only, custom (server SRO_PVP_QUEUE): a ranked duel's side marks,
+// the guild-war emblems the top-centre score pill shows (pvp-duel-view.ts);
+// red is the first side (the viewer's own, or the first for a spectator).
+export const PVP_DUEL_OUR_MARK = "Media/interface/guild/gil_red_dregon.ddj";
+export const PVP_DUEL_THEIR_MARK = "Media/interface/guild/gil_blue_tiger.ddj";
+// The side mark's square over a fighter's name, the score pill's size.
+const PVP_DUEL_MARK_SIZE = 19;
 // The name line's text ahead of the name under CONTRIBUTOR_TITLE_FORMAT.
 const CONTRIBUTOR_TITLE_LEAD = "<Contributor> ";
 // The gap between the title and the name on the board, in pixels.
@@ -249,6 +256,37 @@ export function companionOwnerNameplate(
 
 /*
 ================
+duelSideMark
+
+Port-only, custom (server SRO_PVP_QUEUE): a running ranked duel's
+fighter wears their side's emblem where a fortress war's mark rides,
+red for the first side and blue for the other, as the score pill shows
+them (owner, 2026-12-12: the spectator should see the blue and red icon
+next to the name tags). It stands for a spectator and the fighters
+alike; with the shard's queue off no match arrives and nothing shows.
+================
+*/
+function duelSideMark(
+	entity: EntityState,
+	game: GameplayState,
+	options: GameOptions,
+	own: boolean,
+	social: GameplayState["social"]
+) {
+	const fighter = entity.name ? game.pvpDuel?.match?.fighters.find( f => f.name === entity.name ) : undefined;
+	if ( !fighter ) return null;
+	const status = own ?
+		options.ownStatus :
+		options.partyStatus && social?.members.some( m => m.name === entity.name );
+	return {
+		path: nativeImage( fighter.ours ? PVP_DUEL_OUR_MARK : PVP_DUEL_THEIR_MARK ),
+		y: -(options.guildNames ? 64 : 44) - (status ? 16 : 0),
+		size: PVP_DUEL_MARK_SIZE
+	};
+}
+
+/*
+================
 overheadLayout
 
 85F4A0 dispatches kind 4 independently of the base-name gate. 86B350
@@ -316,7 +354,7 @@ export function overheadLayout(
 		guildY = guildText ? -20 : 0,
 		ownerY = companionOwnerShown( entity, options ) ? COMPANION_OWNER_Y : 0,
 		statusY = Math.min( guildY, ownerY ) - (status ? 25 : 0);
-	let fortressMark: { path: string; y: number; } | null = null;
+	let fortressMark: { path: string; y: number; size?: number; } | null = null;
 	const war = game.fortress, team = role, targetGuild = own ? guild?.id : entity.guildId;
 	if ( options.fortressNames && war && fortressActive( war ) && targetGuild && (team === 1 || team === 2) ) {
 		const localGuild = social?.guild?.id ?? 0,
@@ -339,6 +377,7 @@ export function overheadLayout(
 			};
 		}
 	}
+	fortressMark = duelSideMark( entity, game, options, own, social ) ?? fortressMark;
 	const ownerFortress = game.fortress?.wars.find( w => w.name === name ),
 		fortressCrest = ownerFortress ?
 			iconPath( game.fortress?.fortresses.find( f => f.id === ownerFortress.id )?.icon ) :

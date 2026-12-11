@@ -277,8 +277,10 @@ func pvpDuelStateFrame(match *pvpDuelMatch, viewer *pvpDuelFighter, nowMs int64)
 ================
 pvpDuelAnnounce
 
-Tells every fighter still here the match's state. Takes mu for the
-snapshot only.
+Tells every fighter still here the match's state, and its spectators
+the same state from the first side (owner, 2026-12-12: the spectator
+saw "Protected - buff up" and 0:00 for the whole match, told only once
+at the watch). Takes mu for the snapshot only.
 ================
 */
 func (rt *Runtime) pvpDuelAnnounce(match *pvpDuelMatch, nowMs int64) {
@@ -291,6 +293,11 @@ func (rt *Runtime) pvpDuelAnnounce(match *pvpDuelMatch, nowMs int64) {
 	for _, f := range match.fighters {
 		if !f.gone {
 			notes = append(notes, note{f.name, pvpDuelStateFrame(match, f, nowMs)})
+		}
+	}
+	for _, w := range rt.pvpDuel.watchers {
+		if w.match == match {
+			notes = append(notes, note{w.name, pvpDuelStateFrame(match, pvpDuelFirstSide, nowMs)})
 		}
 	}
 	rt.pvpDuel.mu.Unlock()

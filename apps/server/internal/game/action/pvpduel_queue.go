@@ -34,16 +34,42 @@ code. The caller holds the division lock.
 ================
 */
 func (rt *Runtime) pvpDuelBlocked(division string, c *enterworld.Character) uint8 {
+	// The cape gets its own answer so the player knows what to take off
+	// (owner, 2026-12-12: the busy notice never named the cape).
+	if c != nil && rt.inFreeBattle(c) {
+		return wire.PvpDuelRefuseCape
+	}
+	if code := rt.pvpDuelOccupied(division, c); code != 0 {
+		return code
+	}
+	if c.Level == nil || *c.Level < playerCombatMinimumLevel {
+		return wire.PvpDuelRefuseLevel
+	}
+	if enterworld.DressedJob(c) != 0 {
+		return wire.PvpDuelRefuseJobSuit
+	}
+	return 0
+}
+
+/*
+================
+pvpDuelOccupied
+
+Busy for a duel's fighter and its spectator alike: offline, outside the
+arena's entry conditions (a cape aside: the queue refuses it on its own
+and a spectator may wear one, owner 2026-12-12), trading, watching, or
+signed up for the Battle Arena or the flag war. The caller holds the
+division lock.
+================
+*/
+func (rt *Runtime) pvpDuelOccupied(division string, c *enterworld.Character) uint8 {
 	if c == nil {
 		return wire.PvpDuelRefuseBusy
 	}
-	// The arena's entry check below refuses a free-battle cape too; the
-	// cape gets its own answer so the player knows what to take off
-	// (owner, 2026-12-12: the busy notice never named the cape).
-	if rt.inFreeBattle(c) {
-		return wire.PvpDuelRefuseCape
+	if _, online := rt.EntryPopulationLease(division, c.Name); !online {
+		return wire.PvpDuelRefuseBusy
 	}
-	if _, online := rt.EntryPopulationLease(division, c.Name); !online || !rt.battleArenaCanEnter(division, c) {
+	if !flagWarFieldReady(c) || !rt.battleArenaFree(division, c) {
 		return wire.PvpDuelRefuseBusy
 	}
 	if rt.Exchanges != nil && rt.Exchanges.Trading(division, c.Name) || rt.pvpDuelWatching(c) {
@@ -51,12 +77,6 @@ func (rt *Runtime) pvpDuelBlocked(division string, c *enterworld.Character) uint
 	}
 	if rt.battleArena != nil && rt.battleArena.book.Has(division, c.Name) || rt.flagWarRegistered(division, c.Name) {
 		return wire.PvpDuelRefuseBusy
-	}
-	if c.Level == nil || *c.Level < playerCombatMinimumLevel {
-		return wire.PvpDuelRefuseLevel
-	}
-	if enterworld.DressedJob(c) != 0 {
-		return wire.PvpDuelRefuseJobSuit
 	}
 	return 0
 }

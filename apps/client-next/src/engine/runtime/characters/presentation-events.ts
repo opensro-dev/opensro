@@ -21,7 +21,7 @@ import type { createReferenceAppearances } from "@/engine/foundation/animation/r
 import type { CharacterSoundContext } from "@/engine/foundation/animation/sound-selectors";
 import type { AttachedEffect } from "@/engine/foundation/gameplay/attached-effects";
 import type { EntityState } from "@/engine/contracts/world";
-import type { GameplayState, CastState, CastImpact, Pose } from "@/engine/contracts/gameplay";
+import type { GameplayState, CastState, CastImpact, Pose, SpectatorFocus } from "@/engine/contracts/gameplay";
 import type { CharacterActor } from "@/engine/contracts/character";
 import type { DamageText } from "@/engine/contracts/damage-text";
 import type { EffectTrigger, EffectImpactEvent, HawkImpact, ImpactFeedback } from "@/engine/contracts/effects";
@@ -167,6 +167,9 @@ interface PresentationEventFrame {
 	readonly otherPlayerEffects?: OtherPlayerEffects;
 	// The /id byte (0xCCB5D8): 8D5856 spawns a hit's number only while set.
 	readonly damageNumbers: boolean;
+	// Port-only, custom: a duel spectator's eye, which the numbers' range
+	// measures from instead of the local pose; absent or null otherwise.
+	readonly observer?: SpectatorFocus | null;
 	readonly resources: {
 		ready( path: string ): boolean;
 		duration( path: string, clip: string ): number;
@@ -270,6 +273,7 @@ export function createPresentationEvents() {
 				bloodEnabled,
 				otherPlayerEffects,
 				damageNumbers,
+				observer: spectatorEye,
 				clocks,
 				resources,
 				renderer,
@@ -552,7 +556,7 @@ export function createPresentationEvents() {
 					impact.flags,
 					Math.trunc( seconds * 1000 )
 				);
-				const observer = gameplay?.pose;
+				const observer = spectatorEye ?? gameplay?.pose;
 				// Local movement owns gameplay.pose; the entity row can still
 				// contain the spawn position. Admission and text placement must
 				// use the same current victim position. Admission is a distance

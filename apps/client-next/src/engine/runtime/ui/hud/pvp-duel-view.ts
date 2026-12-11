@@ -13,7 +13,7 @@ nothing else of them. Three pictures:
     rating, record and place, and one Find Match / Leave Queue button
     each; 2v2 names why it cannot start unless the player leads a party
     of exactly two; a third column pages the running matches, and a
-    double-click on one watches it (owner, 2026-12-12);
+    click on one watches it (owner, 2026-12-12);
   - the PvP Kings window: mode tabs, a podium for the board's top three
     (the first crowned "PvP King"), the page's table and the player's
     own row pinned under it, and a pager;
@@ -40,6 +40,7 @@ import type {
 	PvpDuelStanding
 } from "@/engine/contracts/pvp-duel";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { PVP_DUEL_OUR_MARK, PVP_DUEL_THEIR_MARK } from "@/engine/foundation/ui/overhead-layout";
 import {
 	PVP_BOARD_MODE_ID,
 	PVP_BOARD_NEXT_ID,
@@ -94,8 +95,8 @@ const TILE_B = nativeImage( ART + "ifcommon/bg_tile/com_bg_tile_b.ddj" );
 const BUTTON = nativeImage( ART + "ifcommon/com_mid_button02.ddj" );
 const SMALL_DIGIT = ART + "guild/gil_small_count_";
 const SMALL_COLON = nativeImage( ART + "guild/gil_small_count.ddj" );
-const OUR_MARK = nativeImage( ART + "guild/gil_red_dregon.ddj" );
-const THEIR_MARK = nativeImage( ART + "guild/gil_blue_tiger.ddj" );
+const OUR_MARK = nativeImage( PVP_DUEL_OUR_MARK );
+const THEIR_MARK = nativeImage( PVP_DUEL_THEIR_MARK );
 const VERDICT_WIN = nativeImage( ART + "guild/gil_win.ddj" );
 const VERDICT_LOSE = nativeImage( ART + "guild/gil_lose.ddj" );
 const VERDICT_DRAW = nativeImage( ART + "guild/gil_draw.ddj" );
@@ -413,8 +414,8 @@ function liveSide( live: PvpDuelLive, first: boolean ): string {
 liveColumn
 
 The queue window's third column: one page of the running matches, a
-row each (the sides, their round wins), and the pager. A double-click
-on a row watches that match (hud/pvp-duel-hud.ts).
+row each (the sides, their round wins), and the pager. One click on a
+row watches that match (hud/pvp-duel-hud.ts).
 ================
 */
 function liveColumn( b: ReturnType<typeof opsBuilder>, feed: PvpDuelFeed ) {
@@ -439,7 +440,7 @@ function liveColumn( b: ReturnType<typeof opsBuilder>, feed: PvpDuelFeed ) {
 		b.button( PVP_LIVE_ROW_ID + live.id, label, row );
 	} );
 	const pager: UiRect = [ left, top + LIVE_PAGER_Y, LIVE_WIDTH, LIVE_PAGER_HEIGHT ];
-	b.text( "Double-click to watch  -  " + (page.page + 1) + " / " + Math.max( 1, page.pages ), pager, GREY, 1 );
+	b.text( "Click a match to watch  -  " + (page.page + 1) + " / " + Math.max( 1, page.pages ), pager, GREY, 1 );
 	if ( page.page > 0 ) {
 		b.button( PVP_LIVE_PREVIOUS_ID, "<", [ left + LIVE_ROW_INSET, pager[1], LIVE_PAGER_WIDTH, LIVE_PAGER_HEIGHT ] );
 	}

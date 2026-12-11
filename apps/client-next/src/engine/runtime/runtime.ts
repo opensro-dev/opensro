@@ -259,6 +259,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		session: command => simulation.session( command ),
 		retryWorld: () => retryWorld(),
 		flowerArmed: () => placementArmed(),
+		spectatorFlies: code => keys.spectatorFlies( code ),
 		uiClick: () => audio.uiClick(),
 		reveal: () => frontend.reveal(),
 		create: () => frontend.create(),

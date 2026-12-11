@@ -48,6 +48,18 @@ const FREE_CAMERA_CODES: Readonly<Record<Exclude<keyof FreeCameraKeys, "rise" | 
 const SPECTATOR_RISE_CODES = [ "KeyE" ];
 const SPECTATOR_SINK_CODES = [ "ControlLeft", "ControlRight", "KeyQ" ];
 const SPECTATOR_BOOST_CODES = [ "ShiftLeft", "ShiftRight" ];
+// Every key a spectator flies with: while watching, none of them reaches
+// the interface's own shortcuts (owner, 2026-12-12: "disable the original
+// ASDE (it pops up some UI stuff)").
+const SPECTATOR_FLIGHT_CODES = new Set( [
+	FREE_CAMERA_CODES.forward,
+	FREE_CAMERA_CODES.back,
+	FREE_CAMERA_CODES.strafeLeft,
+	FREE_CAMERA_CODES.strafeRight,
+	...SPECTATOR_RISE_CODES,
+	...SPECTATOR_SINK_CODES,
+	...SPECTATOR_BOOST_CODES
+] );
 
 /*
 ================
@@ -243,6 +255,17 @@ export function createRuntimeKeys( ports: KeyPorts ) {
 			spectatorOn = on;
 		},
 		spectating: () => spectatorOn,
+		/*
+		================
+		spectatorFlies
+
+		Whether a key belongs to the spectator's flight now: the interface
+		leaves it alone (runtime-ui-events.ts).
+		================
+		*/
+		spectatorFlies( code: string ): boolean {
+			return spectatorOn && SPECTATOR_FLIGHT_CODES.has( code );
+		},
 		/*
 		================
 		freeCameraKeys

@@ -14,7 +14,9 @@ drive it directly.
     are within the wider of their windows: WindowStart, widened by
     WindowStep every WindowEvery waited, up to WindowMax.
   - Win-trading guards: two characters of one account never meet, and a
-    pair that met is not matched again for RematchCooldown.
+    pair that met within RematchCooldown is matched again only when
+    neither has anyone else who fits (owner, 2026-12-12: two players
+    queueing again after their match were never matched).
   - An entry whose opponent failed the ready check goes back with the
     time it already waited (Requeue), so it stays at the front.
   - The estimate is the median of the last EstimateSamples waits in the
@@ -260,22 +262,32 @@ func (b *Book) Match(now time.Time) []Pair {
 ================
 Book::partner
 
-The oldest entry after i that i may meet, or -1.
+The oldest entry after i that i may meet and has not met lately; failing
+that, the oldest that fits at all, so a pair alone in the queue still
+meets again, or -1.
 ================
 */
 func (b *Book) partner(i int, now time.Time) int {
-	a := b.entries[i]
+	a, fallback := b.entries[i], -1
 	for j := i + 1; j < len(b.entries); j++ {
-		if b.compatible(a, b.entries[j], now) {
+		if !b.compatible(a, b.entries[j], now) {
+			continue
+		}
+		if !b.metLately(a, b.entries[j]) {
 			return j
 		}
+		if fallback < 0 {
+			fallback = j
+		}
 	}
-	return -1
+	return fallback
 }
 
 /*
 ================
 Book::compatible
+
+Same mode, ratings within the wider window, and no shared account.
 ================
 */
 func (b *Book) compatible(a, c Entry, now time.Time) bool {
@@ -287,23 +299,37 @@ func (b *Book) compatible(a, c Entry, now time.Time) bool {
 	if gap < -window || gap > window {
 		return false
 	}
-	return !b.guarded(a, c)
+	return !sameAccount(a, c)
 }
 
 /*
 ================
-Book::guarded
+sameAccount
 
-Whether any member of a may not meet any member of c: one account, or
-a pair still in its rematch cooldown.
+Whether a member of a and a member of c share an account: they never meet.
 ================
 */
-func (b *Book) guarded(a, c Entry) bool {
+func sameAccount(a, c Entry) bool {
 	for _, x := range a.Members {
 		for _, y := range c.Members {
 			if x.Account == y.Account {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+/*
+================
+Book::metLately
+
+Whether a member of a met a member of c within RematchCooldown.
+================
+*/
+func (b *Book) metLately(a, c Entry) bool {
+	for _, x := range a.Members {
+		for _, y := range c.Members {
 			if _, ok := b.met[key(x.CharacterID, y.CharacterID)]; ok {
 				return true
 			}

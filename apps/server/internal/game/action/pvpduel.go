@@ -71,8 +71,9 @@ const (
 	// pvpDuelRoundCap ends a match after this many rounds: more round
 	// wins take it, a tie is a void draw.
 	pvpDuelRoundCap = 9
-	// pvpDuelOverMs shows the verdict before the trip home.
-	pvpDuelOverMs = 5_000
+	// pvpDuelOverMs shows the verdict before the trip home (owner,
+	// 2026-12-12: not so fast after a win, 10 seconds).
+	pvpDuelOverMs = 10_000
 	// pvpDuelLeashRadius is the fight's radius around the spot, in
 	// world units (10 per metre): 50 m.
 	pvpDuelLeashRadius = 500

@@ -258,7 +258,19 @@ exchange is no refusal here. Read under the division door.
 ================
 */
 func (rt *Runtime) battleArenaCanEnter(divisionID string, character *enterworld.Character) bool {
-	if character == nil || character.DeletePending || !rt.flagWarCanEnter(character) {
+	return rt.flagWarCanEnter(character) && rt.battleArenaFree(divisionID, character)
+}
+
+/*
+================
+battleArenaFree
+
+The entry conditions past the flag war's admission: not pending
+deletion, no return anchor of another programme, no stall kept.
+================
+*/
+func (rt *Runtime) battleArenaFree(divisionID string, character *enterworld.Character) bool {
+	if character == nil || character.DeletePending {
 		return false
 	}
 	if character.World != nil && character.World.InstanceReturn != nil {
