@@ -1110,6 +1110,7 @@ import { createPartyMatchCardV1696 } from "./hud/v1696-party-match-card";
 import { createMinimapHud } from "./hud/minimap-hud";
 import { createChatHud } from "./hud/chat-hud";
 import { createGuideIconsHud, PVP_DUEL_ICON_ID } from "./hud/guide-icons-hud";
+import { guideBubbleAnchor } from "./hud/right-column-layout";
 import { createMainPopupHud } from "./hud/main-popup-hud";
 import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
 import type { CloseControlId, UiAuthoredFrame } from "./frame/frame-contract";
@@ -27258,9 +27259,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			// bubble shows once across relogs.
 			const guideBubble = hudView.guideBubble, guideIconRect = hudView.guideIconRect;
 			if ( guideBubble && guideIconRect && guideBubble.title ) {
+				const guideNeighbors = controls.filter( control =>
+					control.id === "sro-macro-icon" || control.id === "academy-open" || control.id === PVP_DUEL_ICON_ID
+				).map( control => control.rect );
 				const bubble = tooltipBubble(
 					[ { value: guideBubble.title, color: 0xffffffff, strong: true } ],
-					guideIconRect,
+					guideBubbleAnchor( guideIconRect, guideNeighbors ),
 					full,
 					( s, strong ) => text.run( s, strong ? 2 : 0 ).width
 				);

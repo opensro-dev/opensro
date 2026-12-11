@@ -13,9 +13,11 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { barOrigin, guideRect, guideTop, iconRow, rowBottom, COLUMN_GAP, COLUMN_RIGHT_INSET } = await import(
-	"../../src/engine/runtime/ui/hud/right-column-layout.ts"
-);
+const { barOrigin, guideBubbleAnchor, guideRect, guideTop, iconRow, rowBottom, COLUMN_GAP, COLUMN_RIGHT_INSET } =
+	await import(
+		"../../src/engine/runtime/ui/hud/right-column-layout.ts"
+	);
+const { tooltipBubble } = await import( "../../src/engine/foundation/ui/helper-bubble.ts" );
 const { serverEventLayout } = await import( "../../src/engine/runtime/ui/hud/server-event-hud.ts" );
 const { createExtendedPlacement } = await import( "../../src/engine/runtime/ui/hud/extended-quickslot-placement.ts" );
 
@@ -43,6 +45,21 @@ overlaps
 function overlaps( a, b ) {
 	return a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
 }
+
+test("the Berserker mode label clears the guide icons at the reported window size", () => {
+	const width = Math.floor( 1281 / 1.1 ), height = Math.floor( 721 / 1.1 );
+	/** @type {import("../../src/engine/contracts/ui").UiRect} */
+	const guide = [ width - 48, 180, 40, 40 ];
+	/** @type {import("../../src/engine/contracts/ui").UiRect} */
+	const macro = [ guide[0] - 42, 180, 40, 40 ];
+	const bubble = tooltipBubble(
+		[ { value: "Berserker mode", color: 0xffffffff } ],
+		guideBubbleAnchor( guide, [ macro ] ),
+		[ 0, 0, width, height ],
+		() => 128
+	);
+	assert.ok( bubble.quads.every( quad => !overlaps( quad.rect, macro ) && !overlaps( quad.rect, guide ) ) );
+});
 
 /*
 ================

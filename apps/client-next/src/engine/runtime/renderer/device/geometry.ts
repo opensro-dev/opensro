@@ -292,7 +292,8 @@ export function createGeometryResources(
 				cpuUploadBytes: palettes.cpuUploadBytes(),
 				culledDraws: instanceCull.stats().draws,
 				cullDispatches: instanceCull.stats().dispatches,
-				actorSlots: actorTable?.capacity() ?? 0
+				actorSlots: actorTable?.capacity() ?? 0,
+				cloth: cloth.stats()
 			}),
 			socketChannel: () => socketChannel( skeletal ),
 			prepareGpuBones: ( request: GpuBonesRequest ) => palettes.prepareGpuBones( request ),

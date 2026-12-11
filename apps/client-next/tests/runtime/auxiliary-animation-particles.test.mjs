@@ -17,6 +17,9 @@ import assert from "node:assert/strict";
 const { createAuxiliaryPresentation } = await import(
 	"../../src/engine/runtime/characters/presentation-auxiliary.ts"
 );
+const { assembleEquipmentAppearance } = await import(
+	"../../src/engine/foundation/animation/equipment-appearance.ts"
+);
 const { radians } = await import( "../../src/engine/foundation/math/angles.ts" );
 const { clocked } = await import( "../../src/engine/foundation/animation/actor-clock.ts" );
 
@@ -74,24 +77,26 @@ function fixture( ready = () => true, sets = [ standSet() ] ) {
 			modifierSets: [ { kind: 1, stateId: 0, animationSetName: "default", count: 1, firstBaseWord4: 0 } ]
 		}
 	};
+	/** @type {Map<number, readonly import("../../src/engine/runtime/characters/internal/character-state").Auxiliary[]>} */
+	const committedAuxiliary = new Map( [ [ entity.gid, [ wing ] ] ] );
 	const bindings = {
 		resourceFor: () => undefined,
 		dress: {},
 		resources: { ready, duration: () => STAND_MS / 1000 },
 		ridesByRider: new Map(),
 		riderModes: new Map(),
-		committedAuxiliary: new Map( [ [ entity.gid, [ wing ] ] ] )
+		committedAuxiliary
 	};
 	/*
 	================
 	step
 	================
 	*/
-	function step( seconds ) {
+	function step( seconds, x = 0 ) {
 		const owner = {
 			gid: entity.gid,
 			model: "/assets/body.glb",
-			pose: { regionId: 257, x: 0, y: 0, z: 0, yaw: radians( 0 ) },
+			pose: { regionId: 257, x, y: 0, z: 0, yaw: radians( 0 ) },
 			clip: "stand",
 			time: 0,
 			loop: true,
@@ -116,9 +121,9 @@ function fixture( ready = () => true, sets = [ standSet() ] ) {
 		assert.ok( wingRow, "the wing handle has an actor" );
 		// Its model animation travels in the frame's clock table
 		// (actor-clock.ts), as every reader of the row resolves it.
-		return { animationHolders, wingRow, wingActor: clocked( wingRow, frame.clocks ) };
+		return { animationHolders, wingRow, wingActor: clocked( wingRow, frame.clocks ), actors: frame.next };
 	}
-	return { step };
+	return { step, bindings, wing, entity };
 }
 
 test("a wing handle's stand set is selected and dispatched on its own clock", () => {
@@ -157,4 +162,59 @@ test("a wing without kind-1 sets publishes no animation holder", () => {
 	const { animationHolders, wingActor } = f.step( 1 );
 	assert.equal( animationHolders.length, 0 );
 	assert.equal( wingActor.modelAnimation, undefined );
+});
+
+test("both animated halves of a worn balloon are presented, each attached to the moving wearer", () => {
+	const f = fixture( () => true, [] );
+	const right = { ...f.wing.entry, bone: "Bip01 Spine" };
+	const left = { ...right, glb: "/assets/balloon-left.glb" };
+	const { id } = f.wing;
+	const appearance = assembleEquipmentAppearance( {
+		resource: { codename: "CHAR_CH_MAN_ADVENTURER" },
+		dress: {
+			equipment: {
+				[id]: {
+					slot: null,
+					avatarSlot: 6,
+					armorClass: 0,
+					thiefSuit: false,
+					visualMask: 0,
+					visualPriority: 0,
+					model: "balloon",
+					source: null,
+					bodies: { CH_M: { glb: right.glb, parts: [], auxiliary: right } }
+				}
+			},
+			avatarAuxiliary: { [id]: left }
+		},
+		equipment: [],
+		avatars: [ { refObjId: id } ],
+		hwanHair: false,
+		mounted: false,
+		weaponHidden: false,
+		shieldHidden: false,
+		attachmentsHidden: false,
+		fortressIndex: -1,
+		player: true,
+		ownerless: false,
+		committedWear: [],
+		freezeWear: true
+	} );
+	assert.deepEqual( appearance.auxiliary.map( part => part.entry.glb ), [ right.glb, left.glb ] );
+	f.bindings.committedAuxiliary.set( f.entity.gid, appearance.auxiliary );
+	const idle = f.step( 1 ).actors, moved = f.step( 2, 42 ).actors;
+	const children = [ ...moved.values() ].filter( actor => actor.attachment );
+	// Native 8E9DD0 attaches <name>_l.bsr and <name>_r.bsr as two handles,
+	// each its own animated part: two children, kept across the move.
+	assert.equal( children.length, 2 );
+	assert.equal( new Set( children.map( child => child.gid ) ).size, 2 );
+	for ( const child of children ) {
+		assert.equal( idle.get( child.gid )?.model, child.model );
+		assert.deepEqual( child.attachment, {
+			gid: f.entity.gid,
+			bone: "Bip01 Spine",
+			offset: [ 0, 0, 0 ],
+			basis: "compound"
+		} );
+	}
 });

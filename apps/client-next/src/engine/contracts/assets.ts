@@ -131,6 +131,10 @@ owner strips credentials and queries exactly as for job paths.
 */
 export interface AssetRequestTiming {
 	readonly path: string;
+	// When the attempt started, in epoch milliseconds (the worker's
+	// performance.timeOrigin + now), so a page can place it on its own
+	// clock (performance.timeOrigin differs per thread).
+	readonly startedAtMs?: number;
 	// Milliseconds from the attempt's start to its headers; -1 if none came.
 	readonly firstByteMs: number;
 	// Milliseconds from the attempt's start to its settlement.

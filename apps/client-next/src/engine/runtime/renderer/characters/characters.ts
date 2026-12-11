@@ -559,12 +559,12 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		takeDegradations
 
 		The snapshot owners' held-clock reports since the last take
-		(#2407) and the pose reports, in the Degradation shape every owner
-		hands its reporter.
+		(#2407), the pose reports and the mesh draws' overwritten-palette
+		reports, in the Degradation shape every owner hands its reporter.
 		================
 		*/
 		takeDegradations(): Degradation[] {
-			return [ ...publication.takeDegradations(), ...poses.takeDegradations() ];
+			return [ ...publication.takeDegradations(), ...poses.takeDegradations(), ...draws.takeDegradations() ];
 		},
 		/*
 		================

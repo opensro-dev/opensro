@@ -13,11 +13,11 @@ using a slot.
 
 A cancelled request keeps its slot until the worker acknowledges it, and the
 release can lag when the worker is inside a native decode that AbortSignal
-cannot interrupt (loader.ts createImageBitmap / DecompressionStream). A slow
-release is abandoned, not fatal: its slot stays reserved and the fault is
-reported as a degraded incident. Only a worker holding every stream slot in
-unacknowledged cancellations is treated as dead: the world could never load
-again.
+cannot interrupt (model-load.ts and image-load.ts createImageBitmap,
+DecompressionStream). A slow release is abandoned, not fatal: its slot
+stays reserved and the fault is reported as a degraded incident. Only a
+worker holding every stream slot in unacknowledged cancellations is
+treated as dead: the world could never load again.
 
 ===========================================================================
 */

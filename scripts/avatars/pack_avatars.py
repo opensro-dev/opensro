@@ -48,6 +48,7 @@ from core import child_outputs
 from vsro import import_vsro_alexandria as tables
 from avatars import mall_avatar_import as importer
 from content import pet_import as pets
+from content import pet_icons
 from content import pet_inference
 from content import pet_rows
 from core import skilldata_enc as skill_tables
@@ -453,7 +454,7 @@ def pack_pets(archives, natives, texts, closure=None):
 	native_chars, native_items = pets.native_tables(natives.tree)
 
 	def has_icon(name):
-		return natives.tree.exists(pets.icon_path(name)) or ("icon/" + name) in index
+		return natives.tree.exists(pet_icons.icon_path(name)) or ("icon/" + name) in index
 
 	inferred_chars, inferred_scrolls, text_rows = pet_inference.infer_kinds(
 		later_chars, later_items, texts, has_icon, kinds=pet_inference.ARCHIVE_KINDS)

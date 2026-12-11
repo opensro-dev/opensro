@@ -9,7 +9,10 @@ first; a software adapter such as SwiftShader - the only WebGPU in a
 GPU-less VM - needs seconds for that). The readback then refused a doll
 target that did not exist yet and the still failed "render". The frame
 now waits for phase "running" before anything settles, and a renderer
-that never starts fails as the timeout it is.
+that never starts fails as the timeout it is. The model loads meanwhile:
+the character steps run from the first frame, so its downloads overlap
+the device's warm-up. Only a still waits for a doll's glows; the
+interactive view's first picture does not.
 
 ===========================================================================
 */
@@ -18,6 +21,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const { createViewer } = await import( "../../src/engine/runtime/viewer/viewer.ts" );
+const { createViewerTimeline } = await import( "../../src/engine/runtime/viewer/viewer-timeline.ts" );
+
+/*
+================
+quietTimeline
+
+The load timeline a test host carries: a still clock and no log.
+================
+*/
+function quietTimeline() {
+	return {
+		timeline: createViewerTimeline( false, { now: () => 0, origin: 0, log() {} } ),
+		downloads: () => []
+	};
+}
 // The page globals the viewer installs (__viewerStill), untyped in this
 // test: the fakes stand in for browser objects.
 const scope = /** @type {any} */ (globalThis);
@@ -29,12 +47,15 @@ fakeHost
 A viewer host whose renderer starts in the given phase and whose doll
 target exists once it runs: readDoll records every call and answers a
 small opaque still. The character owner knows the monster and has it
-ready and dressed, so a running renderer frames it at once.
+ready and dressed, so a running renderer frames it at once. options:
+the page's query (a batch still by default) and whether the doll has
+glows that never draw.
 ================
 */
-function fakeHost( phase ) {
-	const state = { phase, readbacks: 0, error: /** @type {string | null} */ (null) };
+function fakeHost( phase, options = { search: "?monster=1933&still=1&batch=1", glows: false } ) {
+	const state = { phase, readbacks: 0, steps: 0, error: /** @type {string | null} */ (null) };
 	const host = {
+		...quietTimeline(),
 		canvas: { width: 0, height: 0 },
 		picture: {
 			clientWidth: 0,
@@ -44,7 +65,7 @@ function fakeHost( phase ) {
 			addEventListener() {},
 			getContext: () => null
 		},
-		search: "?monster=1933&still=1&batch=1",
+		search: options.search,
 		wake() {},
 		renderer: {
 			setViewerLight() {},
@@ -61,13 +82,15 @@ function fakeHost( phase ) {
 		},
 		characters: {
 			receiveLifecycle() {},
-			step() {},
+			step() {
+				state.steps++;
+			},
 			ready: () => true,
 			knows: () => true,
 			itemType: () => undefined,
 			dressed: () => true,
 			linkedRide: () => undefined,
-			glows: () => false,
+			glows: () => options.glows,
 			glowing: () => false,
 			error: () => null,
 			failure: () => null
@@ -189,4 +212,32 @@ test("a renderer that fails names its reason in the still's render failure (#565
 		viewer.frame( 0 );
 		await rejection;
 		assert.equal( state.readbacks, 0 );
+	} ));
+
+test("the model loads while the renderer starts", () =>
+	withBrowserGlobals( async () => {
+		const { host, state } = fakeHost( "starting" );
+		const viewer = createViewer( host );
+		for ( let i = 0; i < 5; i++ ) assert.equal( viewer.frame( i * 16 ), "draw" );
+		await tick();
+		// Every start-up frame stepped the presentation (which asks for the
+		// model's parts), and none read the doll back.
+		assert.equal( state.steps, 5 );
+		assert.equal( state.readbacks, 0 );
+	} ));
+
+test("only a still waits for its glows; the interactive view reads its first picture at once", () =>
+	withBrowserGlobals( async () => {
+		/** @type {[string, boolean][]} */
+		const cases = [ [ "?monster=1933&still=1", true ], [ "?monster=1933", false ] ];
+		for ( const [search, waits] of cases ) {
+			const { host, state } = fakeHost( "running", { search, glows: true } );
+			const viewer = createViewer( host );
+			// Half a second of frames, the doll's glows never drawing.
+			for ( let i = 0; i < 30; i++ ) {
+				viewer.frame( i * 16 );
+				await tick();
+			}
+			assert.equal( state.readbacks === 0, waits, search );
+		}
 	} ));

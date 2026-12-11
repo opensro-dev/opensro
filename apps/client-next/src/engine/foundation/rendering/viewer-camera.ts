@@ -7,7 +7,8 @@ Port-only, not native (docs/guides/VIEWER.md). Frames one model from its bounds:
 the camera looks at the bounds' centre from VIEWER_YAW off the model's
 front and VIEWER_PITCH above it, at the nearest distance where all eight
 corners of the box fit the field of view with a margin, for the output's
-aspect (width / height). Pure.
+aspect (width / height). pannedCamera moves a framed camera across its
+view for the interactive view's right drag (viewer-input.ts). Pure.
 
 ===========================================================================
 */
@@ -23,6 +24,32 @@ const VIEWER_FOV = 0.6;
 const VIEWER_MARGIN = 1.08;
 // The nearest plane never reaches the eye.
 const MIN_NEAR = 0.01;
+
+/*
+================
+pannedCamera
+
+The camera moved across its own view, eye and target together, so the
+model is seen from the same angle and distance: pan is how far the model
+moves on screen, in half-heights of the picture (x right, y up). Half a
+height is the view's half-extent at the target's distance, so the same
+pan moves the model by the same share of the picture at any zoom.
+================
+*/
+export function pannedCamera( camera: WorldCamera, pan: readonly [number, number] ): WorldCamera {
+	if ( pan[0] === 0 && pan[1] === 0 ) return camera;
+	const { right, up } = cameraBasis( camera );
+	const distance = Math.hypot( ...camera.target.map( ( v, i ) => v - camera.eye[i]! ) );
+	const half = distance * Math.tan( camera.fov / 2 );
+	// The camera moves against the model's move on screen.
+	const shift = [ 0, 1, 2 ].map( axis => -(right[axis]! * pan[0] + up[axis]! * pan[1]) * half );
+	const moved = ( point: readonly [number, number, number] ): [number, number, number] => [
+		point[0] + shift[0]!,
+		point[1] + shift[1]!,
+		point[2] + shift[2]!
+	];
+	return { ...camera, eye: moved( camera.eye ), target: moved( camera.target ) };
+}
 
 /*
 ================

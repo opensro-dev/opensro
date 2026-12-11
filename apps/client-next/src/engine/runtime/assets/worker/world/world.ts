@@ -132,7 +132,7 @@ export function createWorldDecoder( budget = WORLD_DECODE_BYTES ) {
 		The decode as spans of synchronous work with a yield at every work
 		report: the scene it builds is the one the old straight-line decode
 		built, only the scheduling changed. decode drives the spans back
-		to back; the asset worker (loader.ts decodeWorld) gives the
+		to back; the asset worker (world-load.ts decodeWorld) gives the
 		worker's message loop a turn at each yield, so a cancel posted
 		during a minutes-long city decode is read - and the decode
 		abandoned - while it is still running (#3998).
