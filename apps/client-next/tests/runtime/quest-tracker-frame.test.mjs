@@ -206,6 +206,9 @@ test("on, the tracker starts hidden and the quest list's switch shows and hides 
 	}
 });
 
+// The quest list window's rect on screen (questlist.2dt root, 624 x 369).
+const LIST_WINDOW = [ 100, 50, 624, 369 ];
+
 test("the quest list's switch draws in the map's checkbox faces and reads the tracker's state", () => {
 	const frame = createQuestTrackerFrame();
 	const drawSwitch = () => {
@@ -219,16 +222,26 @@ test("the quest list's switch draws in the map's checkbox faces and reads the tr
 			full: [ 0, 0, 1024, 768 ],
 			white: [ 1, 1, 1, 1 ]
 		};
-		frame.drawSwitch( /** @type {any} */ (out), [ 100, 50 ] );
+		frame.drawSwitch( /** @type {any} */ (out), LIST_WINDOW );
 		const control = out.controls.find( c => c.id === QUEST_TRACKER_SHOWN_ID );
-		assert.ok( control, "the switch is a control" );
-		return { art: out.paths.at( -1 ) ?? "", control };
+		const foot = out.controls.find( c => c.id === "quest-list-foot" );
+		assert.ok( control && foot, "the switch and its foot are controls" );
+		return { art: out.paths.at( -1 ) ?? "", control, foot };
 	};
 	const off = drawSwitch();
 	assert.equal( frame.shown(), false, "off at first" );
 	assert.match( off.art, /com_checkbutton_off/ );
 	assert.equal( off.control.selected, false );
-	assert.ok( off.control.rect[0] > 100 && off.control.rect[1] > 50, "inside the window's corner" );
+	const bottom = LIST_WINDOW[1] + LIST_WINDOW[3];
+	assert.ok( off.control.rect[1] >= bottom, "under the window's bottom edge, not over its caption" );
+	assert.ok(
+		off.foot.rect[1] < bottom && off.foot.rect[1] + off.foot.rect[3] > bottom,
+		"the foot hangs from the edge"
+	);
+	assert.ok(
+		off.control.rect[1] + off.control.rect[3] <= off.foot.rect[1] + off.foot.rect[3],
+		"the box inside its foot"
+	);
 	assert.ok( frame.handleControl( QUEST_TRACKER_SHOWN_ID ) );
 	const on = drawSwitch();
 	assert.match( on.art, /com_checkbutton_on/ );

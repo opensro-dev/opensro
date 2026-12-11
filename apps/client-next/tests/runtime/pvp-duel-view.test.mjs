@@ -90,6 +90,8 @@ function match( overrides = {} ) {
 texts / buttons
 ================
 */
+// The room a table cell keeps from its box's inner edge.
+const TABLE_PADDING = 8;
 const texts = ops => ops.filter( op => op.kind === "text" ).map( op => op.value );
 const buttons = ops => ops.filter( op => op.kind === "button" ).map( op => op.id );
 
@@ -188,6 +190,27 @@ test("the PvP Kings window crowns the first place and pages", () => {
 	assert.ok( !buttons( ops ).includes( "pvp-duel-board-previous" ) );
 	const other = pvpKingsView( { origin: [ 0, 0 ], board, mode: 2, page: 0 } );
 	assert.ok( texts( other ).includes( "Waiting for the shard's answer." ) );
+});
+
+test("every PvP Kings column stays inside the table's box", () => {
+	const rows = [ { rank: 1, name: "LongestNameHere", level: 110, rating: 2222, wins: 999, losses: 999 } ];
+	const board = { mode: 1, page: 1, pages: 2, total: 11, rows, own: rows[0] };
+	const ops = /** @type {any[]} */ (pvpKingsView( {
+		origin: [ 0, 0 ],
+		board: /** @type {any} */ (board),
+		mode: 1,
+		page: 1
+	} ));
+	const header = ops.find( op => op.kind === "text" && op.value === "Win %" );
+	const table = ops.find( op =>
+		op.kind === "stretch" && op.rect[1] <= header.rect[1] && header.rect[1] < op.rect[1] + op.rect[3]
+	);
+	assert.ok( header && table );
+	const right = table.rect[0] + table.rect[2] - TABLE_PADDING;
+	const cells = ops.filter( op =>
+		op.kind === "text" && op.rect[1] >= header.rect[1] && op.rect[1] < table.rect[1] + table.rect[3]
+	);
+	for ( const cell of cells ) assert.ok( cell.rect[0] + cell.rect[2] <= right, cell.value + " runs past the box" );
 });
 
 test("the HUD turns clicks into asks and keeps the status cadence", () => {

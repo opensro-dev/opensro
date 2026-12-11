@@ -58,11 +58,18 @@ const PLATE_TEXTURE = "interface/quest/qst_list_background.ddj";
 const FOLD_OPEN_ART = "Media/interface/quest/qst_list_close_button.ddj";
 const FOLD_SHUT_ART = "Media/interface/quest/qst_list_open_button.ddj";
 const CAPTION_COLOR = [ 1, 1, 1, 1 ] as const;
-// The switch, from the quest list window's corner: the band between the
-// caption (res-layout.ts, y 7..19) and the list's panel (questlist.2dt
-// id 1 at y 38).
-const SWITCH_CHECK: UiRect = [ 16, 20, 16, 16 ];
-const SWITCH_LABEL: UiRect = [ 36, 23, 160, 10 ];
+// The switch rides a foot under the quest list window, as the map's
+// unique spawns switch rides the map's foot (map-chrome.ts V1188_CHROME:
+// the foot tucks 10 under the window's bottom edge and is 44 tall, its
+// checkbox 14 down; owner, 2026-12-12: at the bottom, not over the
+// caption). The list fills the window to 9 above its edge
+// (questlist.2dt), so the switch cannot stand inside it.
+const SWITCH_FOOT_TUCK = 10;
+const SWITCH_FOOT_HEIGHT = 44;
+const SWITCH_FOOT_ART = nativeImage( "Media/interface/worldmap/wmap_wnd_bottom_frame.ddj" );
+// The checkbox and its label, from the foot's corner.
+const SWITCH_CHECK: UiRect = [ 16, 14, 16, 16 ];
+const SWITCH_LABEL: UiRect = [ 36, 17, 160, 10 ];
 const SWITCH_TEXT = "Show quest tracker";
 const CHECK_ON_ART = nativeImage( "Media/interface/ifcommon/com_checkbutton_on.ddj" );
 const CHECK_OFF_ART = nativeImage( "Media/interface/ifcommon/com_checkbutton_off.ddj" );
@@ -144,10 +151,22 @@ export function createQuestTrackerFrame() {
 		================
 		drawSwitch
 
-		The quest list window's tracker switch at the window's corner.
+		The quest list window's tracker switch, on a foot under the
+		window's rect.
 		================
 		*/
-		drawSwitch( frame: UiFrame, corner: Origin ) {
+		drawSwitch( frame: UiFrame, window: UiRect ) {
+			const foot: UiRect = [
+				window[0],
+				window[1] + window[3] - SWITCH_FOOT_TUCK,
+				window[2],
+				SWITCH_FOOT_HEIGHT
+			];
+			const corner: Origin = [ foot[0], foot[1] ];
+			image( frame, foot, SWITCH_FOOT_ART );
+			// The foot reaches below the window: its surface keeps clicks off
+			// the world as the window's own does (the map's foot, too).
+			frame.controls.push( { id: "quest-list-foot", label: "Quest list foot", kind: "region", rect: foot } );
 			const box: UiRect = [
 				corner[0] + SWITCH_CHECK[0],
 				corner[1] + SWITCH_CHECK[1],

@@ -484,7 +484,8 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout,
 			// the window shows the same words from the text table.
 			window.setText( window.layout.root.key, copy( QUEST_LIST_CAPTION ) );
 			window.draw( frame, ox, oy );
-			if ( headed() ) trackerFrame.drawSwitch( frame, [ ox, oy ] );
+			const size = window.layout.root.rect;
+			if ( headed() ) trackerFrame.drawSwitch( frame, [ ox, oy, size[2], size[3] ] );
 		},
 		/*
 ================

@@ -130,14 +130,16 @@ const TABLE_TOP = 158;
 const ROW_PITCH = 20;
 const PAGE_ROWS = 10;
 const PODIUM_PLACES = 3;
-// [left, width, hAlign] of rank, name, level, rating, record and win rate.
+// [left, width, hAlign] of rank, name, level, rating, record and win rate,
+// from the table's left; the last ends 12 px inside the table's 488 so
+// the right-aligned rate stays off the box's edge (owner, 2026-12-12).
 const COLUMNS = [
-	[ 12, 44, 0 ],
-	[ 60, 170, 0 ],
-	[ 232, 44, 2 ],
-	[ 290, 56, 2 ],
-	[ 356, 80, 2 ],
-	[ 440, 56, 2 ]
+	[ 4, 36, 0 ],
+	[ 44, 170, 0 ],
+	[ 218, 44, 2 ],
+	[ 268, 56, 2 ],
+	[ 330, 76, 2 ],
+	[ 412, 64, 2 ]
 ] as const;
 
 // The overlay: a pill at the screen's top center.
