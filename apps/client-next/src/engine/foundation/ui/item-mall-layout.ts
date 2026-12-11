@@ -12,6 +12,8 @@ Premium tab captions use the server's labels, including carried v1.696 tabs.
 
 import type { AuthoredControl, AuthoredLayout } from "./authored-layout";
 import type { MallOffer, MallState } from "@/engine/contracts/item-mall";
+import type { UiRect } from "@/engine/contracts/ui";
+import { RENEWAL_MALL_WIDTH } from "./renewal-mall";
 import { mallHonorOffer, mallHonorOutcomeText, mallHonorRows } from "./mall-honor";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { ITEM_MALL_SILK_FIRST_SECTION } from "./native-window-sections";
@@ -21,6 +23,10 @@ export const MALL_ROWS_PER_PAGE = 6;
 // The largest page any mall window shows: the renewal window's 2x5 goods
 // grid (port-only, foundation/ui/renewal-mall.ts RENEWAL_GOODS_PER_PAGE).
 export const MALL_PAGE_SIZE_LIMIT = 10;
+// The silk list page's backdrop on the renewal window: CIFSilkBuyList is
+// its own window over the mall, so no goods card beneath shows through
+// its frame's gaps (owner, 2026-12-12).
+export const MALL_SILK_BACKDROP = [ 0, 0, 0, 1 ] as const;
 /*
 ================
 compactMallBagLayout
@@ -277,6 +283,34 @@ sections stand after the shop's own (native-window-sections.ts).
 */
 export function mallSilkPageNode( node: AuthoredControl ): boolean {
 	return (node.creationSection ?? 0) >= ITEM_MALL_SILK_FIRST_SECTION;
+}
+
+/*
+================
+mallSilkPagePlace
+
+Where the silk list page stands on the renewal window: its authored frame
+(the classic shop's silk sections, mallSilkPageNode) centred on the window,
+as the native list is its own window over the mall. Returns the shop origin
+to draw at and the page's screen rect, which blocks input and takes the
+backdrop; no rect when the layout holds no silk section. height is the
+window's (renewal-mall-wallet.ts).
+================
+*/
+export function mallSilkPagePlace( shop: AuthoredLayout, origin: readonly [number, number], height: number ) {
+	let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+	for ( const node of Object.values( shop ) ) {
+		if ( !mallSilkPageNode( node ) ) continue;
+		left = Math.min( left, node.rect[0] );
+		top = Math.min( top, node.rect[1] );
+		right = Math.max( right, node.rect[0] + node.rect[2] );
+		bottom = Math.max( bottom, node.rect[1] + node.rect[3] );
+	}
+	if ( !Number.isFinite( left ) ) return { sx: origin[0], sy: origin[1], block: null };
+	const sx = origin[0] + Math.round( (RENEWAL_MALL_WIDTH - (right - left)) / 2 ) - left;
+	const sy = origin[1] + Math.round( (height - (bottom - top)) / 2 ) - top;
+	const block: UiRect = [ sx + left, sy + top, right - left, bottom - top ];
+	return { sx, sy, block };
 }
 
 /*

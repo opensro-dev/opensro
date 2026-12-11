@@ -6,13 +6,15 @@ item-mall-silk-lists.test.mjs - the mall's Buying and Obtained lists open
 Owner, 2026-12-12: pressing either list in F10 stopped the client with
 "Runtime failed: Error: Missing native Item Mall control 40". The
 production HUD (ui-fixture) opens the renewal mall and presses each list;
-the page must draw its title and the period combo.
+the page must draw its title and the period combo. Later that day the
+goods cards beneath showed through the page's header: the page now stands
+on an opaque backdrop, as the native list is its own window.
 
 ===========================================================================
 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { uiFixture } from "../helpers/ui-fixture.mjs";
+import { fontAtlas, uiFixture } from "../helpers/ui-fixture.mjs";
 import "../helpers/native-source-loader.mjs";
 
 // The renewal window's Buying List and Obtained List buttons (ui.ts).
@@ -74,3 +76,38 @@ test("the silk list's sections follow the shop's own, so the shop keeps its sect
 	assert.deepEqual( sections.slice( 0, ITEM_MALL_SILK_FIRST_SECTION ), SHOP_SECTIONS );
 	assert.equal( sections[ITEM_MALL_SILK_FIRST_SECTION], "SilkInquiryBtn" );
 });
+
+/*
+================
+contains
+================
+*/
+function contains( outer, inner ) {
+	return inner[0] >= outer[0] && inner[1] >= outer[1] && inner[0] + inner[2] <= outer[0] + outer[2] &&
+		inner[1] + inner[3] <= outer[1] + outer[3];
+}
+
+for ( const list of LISTS ) {
+	test(`${list}: the page stands on an opaque backdrop, its text above it`, () => {
+		const { f, step, controls } = mallFixture();
+		try {
+			f.ui.event( { kind: "activate", id: list } );
+			step();
+			const combo = controls().find( c => c.id.startsWith( PERIOD_COMBO ) );
+			assert.ok( combo );
+			const quads = f.scenes.at( -1 )?.quads ?? [];
+			const backdrop = quads.findIndex( q =>
+				!q.texture && q.color.every( ( value, channel ) => value === (channel === 3 ? 1 : 0) ) &&
+				contains( q.rect, combo.rect )
+			);
+			assert.ok( backdrop >= 0, "an opaque backdrop covers the page" );
+			const page = quads[backdrop].rect;
+			const textAbove = quads.slice( backdrop + 1 ).filter( q =>
+				q.texture === fontAtlas.image && contains( page, q.rect )
+			);
+			assert.ok( textAbove.length > 0, "the page's own text draws above it" );
+		} finally {
+			f.dispose();
+		}
+	});
+}

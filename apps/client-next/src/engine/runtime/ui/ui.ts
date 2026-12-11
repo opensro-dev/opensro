@@ -256,7 +256,9 @@ import {
 	mallSilkPeriodTexts,
 	mallSilkHistoryDate,
 	mallSilkPageNode,
-	MALL_ROWS_PER_PAGE
+	mallSilkPagePlace,
+	MALL_ROWS_PER_PAGE,
+	MALL_SILK_BACKDROP
 } from "@/engine/foundation/ui/item-mall-layout";
 import {
 	RENEWAL_GOODS_PER_PAGE,
@@ -31595,34 +31597,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 					}
 				}
-				/*
-				================
-				mallSilkPagePlace
-
-				Where the Buying list page stands on the renewal window:
-				its authored frame (the classic shop's silk sections,
-				mallSilkPageNode) centred on the window, as the native list is its
-				own window over the mall. Returns the shop origin to
-				draw at and the panel's screen rect to block input with.
-				height is the window's (renewal-mall-wallet.ts).
-				================
-				*/
-				function mallSilkPagePlace( origin: readonly [number, number], height: number ) {
-					const shop = data.windows.ifitemmallshop!;
-					let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-					for ( const node of authoredPaintOrder( shop ) ) {
-						if ( !mallSilkPageNode( node ) ) continue;
-						left = Math.min( left, node.rect[0] );
-						top = Math.min( top, node.rect[1] );
-						right = Math.max( right, node.rect[0] + node.rect[2] );
-						bottom = Math.max( bottom, node.rect[1] + node.rect[3] );
-					}
-					if ( !Number.isFinite( left ) ) return { sx: origin[0], sy: origin[1], block: null };
-					const sx = origin[0] + Math.round( (RENEWAL_MALL_WIDTH - (right - left)) / 2 ) - left;
-					const sy = origin[1] + Math.round( (height - (bottom - top)) / 2 ) - top;
-					const block: UiRect = [ sx + left, sy + top, right - left, bottom - top ];
-					return { sx, sy, block };
-				}
 				// Underlying windows retain state while the mall is open; CGWndBase
 				// input dispatch (9FEC50 -> CGInterface_OnWorldMessage 67CCA0) still
 				// forwards world pointer events outside CIFItemMall's bounds.
@@ -32252,8 +32226,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 						closeButton( origin[0] + RENEWAL_MALL_WIDTH - 26, origin[1] + 10, "item-mall-close" );
 						if ( state.silk.open ) {
-							const place = mallSilkPagePlace( origin, height );
-							if ( place.block ) blocks.push( place.block );
+							const place = mallSilkPagePlace( data.windows.ifitemmallshop!, origin, height );
+							if ( place.block ) {
+								blocks.push( place.block );
+								rect( place.block, MALL_SILK_BACKDROP );
+							}
 							drawMallSilkPage( place.sx, place.sy );
 						}
 					} else {
