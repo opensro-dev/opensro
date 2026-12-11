@@ -27,6 +27,7 @@ import {
 	DURABILITY_WARNING_ICON,
 	durabilityWarningHelp,
 	durabilityWarningOrigin,
+	durabilityWarningOverlayUv,
 	durabilityWarnings
 } from "@/engine/foundation/ui/durability-warnings";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
@@ -60,9 +61,21 @@ createDurabilityWarningHud
 ================
 */
 export function createDurabilityWarningHud( deps: DurabilityWarningHudDeps ) {
-	const { rect } = deps.draw;
+	const { rect, image } = deps.draw;
 	const { resources, hudCopy } = deps;
 	const brokenIcon = nativeImage( DURABILITY_BROKEN_ICON ), warningIcon = nativeImage( DURABILITY_WARNING_ICON );
+
+	/*
+	================
+	drawItem
+
+	The worn item's own icon, under the sprite (6F346C).
+	================
+	*/
+	function drawItem( drawFrame: UiAuthoredFrame, r: UiRect, icon: string | undefined, view: HudView ) {
+		const path = view.itemSlots?.iconPath( icon );
+		if ( path ) image( drawFrame, r, path );
+	}
 
 	/*
 	================
@@ -78,9 +91,13 @@ export function createDurabilityWarningHud( deps: DurabilityWarningHudDeps ) {
 			const warning = warnings[index]!, node = layout[ICON_CONTROL_PREFIX + index];
 			if ( !node ) continue;
 			const r = place( COLUMN_KEY_PREFIX + index, authoredRect( node, x, y ), view );
+			drawItem( drawFrame, r, warning.icon, view );
 			const icon = warning.broken ? brokenIcon : warningIcon;
 			drawFrame.paths.push( icon );
-			if ( resources.has( icon ) ) rect( drawFrame, r, drawFrame.white, icon );
+			const uv = durabilityWarningOverlayUv( warning, view.itemSlots?.warningPhase ?? 0 );
+			if ( resources.has( icon ) ) rect( drawFrame, r, drawFrame.white, icon, uv );
+			// The blink clock only redraws while something blinks.
+			if ( !warning.broken ) view.itemSlots?.warningShown();
 			drawFrame.controls.push( {
 				id: CONTROL_ID_PREFIX + warning.slot,
 				label: warning.name,
