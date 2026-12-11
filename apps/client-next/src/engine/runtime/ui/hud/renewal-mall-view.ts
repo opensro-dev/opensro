@@ -55,7 +55,7 @@ import {
 	renewalPopupRect,
 	renewalRailIcon,
 	renewalRailRows,
-	renewalRailSubTitle,
+	renewalRailSubTitleFit,
 	type RenewalMallControl,
 	type RenewalMallData,
 	type RenewalMallSection
@@ -188,6 +188,9 @@ export interface RenewalMallInput {
 	// Whether the search field has the keyboard focus: its prompt gives
 	// way to the caret.
 	readonly searchFocused: boolean;
+	// A caption's drawn width in the window's font, bold or not: a rail
+	// sub's title is fitted into its slot by it (renewalRailSubTitleFit).
+	readonly textWidth: ( value: string, bold: boolean ) => number;
 }
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
@@ -322,8 +325,9 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	railSub
 
 	A sub-category of the open category: a bare hit area, its title
-	left-aligned in renewalRailSubTitle's box, bold yellow while selected
-	(the v1.696 window draws no picture behind it).
+	left-aligned in renewalRailSubTitle's box, moved left as far as a long
+	title needs to stay inside the slot (renewalRailSubTitleFit), bold
+	yellow while selected (the v1.696 window draws no picture behind it).
 	================
 	*/
 	function railSub( index: number, rect: UiRect, on: boolean ) {
@@ -341,7 +345,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 		ops.push( {
 			kind: "text",
 			value: caption,
-			rect: renewalRailSubTitle( rect ),
+			rect: renewalRailSubTitleFit( rect, input.textWidth( caption, on ) ),
 			color: on ? YELLOW : WHITE,
 			hAlign: 0,
 			vAlign: 1,

@@ -265,6 +265,7 @@ import {
 	renewalNameLayout
 } from "@/engine/foundation/ui/renewal-mall";
 import { renewalMallPictures, renewalMallView } from "./hud/renewal-mall-view";
+import { createMallDoll } from "./hud/mall-doll";
 import { EARNED_SILK_CAPTION, silkWalletHelp } from "@/engine/foundation/ui/mall-wallet";
 import {
 	quickslotCooldownQuads,
@@ -2297,7 +2298,7 @@ export function createUi( ports: UiPorts ) {
 	const partySummonHud = createPartySummonHud();
 	// The Forgotten World recall roster and its status labels (#4896).
 	const partyRecallHud = createPartyRecallHud();
-	const itemMall = createItemMall();
+	const itemMall = createItemMall(), mallDoll = createMallDoll();
 	// CIFMallNotifyWnd (mall-notify.ts): "pending" until the session's first
 	// world entry decides it, as 683B40's +0x6FC latch; then shown or closed.
 	// Deliberate deviation (owner, 2026-10-28): a close is remembered per
@@ -8492,6 +8493,12 @@ export function createUi( ports: UiPorts ) {
 		*/
 		event( event: UiEvent ) {
 			if ( disposed ) return;
+			// The Item Mall mannequin's drag and wheel (mall-doll.ts) only ever name
+			// its region, which a dialog drawn over it hides from both.
+			if ( mallDoll.event( event, controls ) ) {
+				dirty = true;
+				return;
+			}
 			if (
 				event.kind === "scroll" && topmostControlAt( controls, event.x, event.y )?.id === "party-join-progress"
 			) return;
@@ -31946,14 +31953,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								0
 							);
 							if ( game.localGid && previewRect[2] > 0 && previewRect[3] > 0 ) {
-								quads.push( {
-									doll: { gid: state.previewGid ?? game.localGid, yaw: 0 },
-									texture: "__doll",
-									rect: previewRect,
-									uv: [ 0, 0, 1, 1 ],
-									color: white,
-									clip: full
-								} );
+								quads.push( mallDoll.quad( previewRect, state.previewGid ?? game.localGid, full ) );
+								controls.push( mallDoll.control( previewRect ) );
 							}
 							mallButton( "item-mall-root:4", "Buy worn", [
 								margin,
@@ -32133,7 +32134,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							wearable: state.offers.map( offer =>
 								!!game.itemMall && itemMall.canWear( offer, game.itemMall )
 							),
-							searchFocused: focus === "item-mall-search"
+							searchFocused: focus === "item-mall-search",
+							textWidth: ( value, bold ) => text.run( value, bold ? 2 : 0 ).width
 						} );
 						paths.push( ...renewalMallPictures( ops, PARTS ) );
 						for ( const op of ops ) {
@@ -32247,14 +32249,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									);
 								}
 							} else if ( game.localGid ) {
-								quads.push( {
-									doll: { gid: state.previewGid ?? game.localGid, yaw: 0 },
-									texture: "__doll",
-									rect: op.rect,
-									uv: [ 0, 0, 1, 1 ],
-									color: white,
-									clip: full
-								} );
+								quads.push( mallDoll.quad( op.rect, state.previewGid ?? game.localGid, full ) );
+								controls.push( mallDoll.control( op.rect ) );
 							}
 						}
 						closeButton( origin[0] + RENEWAL_MALL_WIDTH - 26, origin[1] + 10, "item-mall-close" );
@@ -32350,6 +32346,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								oy + infoOrigin[1]
 							);
 							paths.push( PICTURE_CLIP_PLAYER );
+							const [dx, dy, dw, dh] = authoredRect( mallControl( root, 9 ), ox, oy );
+							// 6BB5BA applies the native viewport insets before its 30-degree camera.
+							const dollRect: UiRect = [ dx + 2, dy + 15, dw - 2, dh - 37 ];
 							quads.push( {
 								portraitGid: game.localGid,
 								texture: "__portrait",
@@ -32358,18 +32357,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								color: white,
 								clip: full,
 								mask: pictureClip( PICTURE_CLIP_PLAYER, picture )
-							}, {
-								doll: { gid: state.previewGid ?? game.localGid, yaw: 0 },
-								texture: "__doll",
-								rect: (() => {
-									const [x, y, width, height] = authoredRect( mallControl( root, 9 ), ox, oy );
-									// 6BB5BA applies the native viewport insets before its 30-degree camera.
-									return [ x + 2, y + 15, width - 2, height - 37 ];
-								})(),
-								uv: [ 0, 0, 1, 1 ],
-								color: white,
-								clip: full
-							} );
+							}, mallDoll.quad( dollRect, state.previewGid ?? game.localGid, full ) );
+							controls.push( mallDoll.control( dollRect ) );
 						}
 						for (
 							const [id, value] of [
@@ -33544,14 +33533,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						),
 						item = items[0];
 					if ( id.startsWith( "item-mall-offer:" ) || id.startsWith( "item-mall-popup:" ) ) {
-						// The classic row's icon names its package; a renewal card
-						// names its place on the page (renewal-mall-view.ts).
+						// The classic row's icon names its package; a renewal card its place on the page
+						// (renewal-mall-view.ts). No card tooltip covers an open card menu (owner, 2026-12-11).
+						const mall = game.itemMall && itemMall.read( game.itemMall );
 						const offer = id.startsWith( "item-mall-offer:" ) ?
 							game.itemMall?.offers.find( row =>
 								row.packageId === Number( id.slice( "item-mall-offer:".length ) )
 							) :
-							game.itemMall &&
-							itemMall.read( game.itemMall ).offers[Number( id.slice( "item-mall-popup:".length ) )];
+							mall && mall.popup < 0 && mall.offers[Number( id.slice( "item-mall-popup:".length ) )];
 						if ( offer ) {
 							tooltip = [
 								{ value: mallTitle( lookup( offer.name ), offer ), color: 0xffffffff, heading: true },

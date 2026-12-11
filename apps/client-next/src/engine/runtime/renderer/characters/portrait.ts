@@ -26,6 +26,8 @@ const PORTRAIT_DISTANCE = 6.5;
 const PREVIEW_NEAR = 0.01;
 const PREVIEW_FAR = 500000;
 const DOLL_ASPECT = 176 / 318;
+// The fixed doll camera's vertical field of view.
+const DOLL_FOV = Math.PI / 6;
 const EMPTY_DRAWS: readonly GeometryDraw[] = Object.freeze( [] );
 // Worn glows whose start the doll remembers. A glow missing for a frame (the
 // world's particle budget, a program still loading) keeps its start; past this
@@ -196,6 +198,9 @@ export function createPortrait(
 				readonly seconds?: number;
 				readonly aspect?: number;
 				readonly camera?: import("@/engine/contracts/scene").WorldCamera;
+				// How much closer than the fixed doll camera (its field of view
+				// narrowed by this factor); absent, 1.
+				readonly zoom?: number;
 			} = {}
 		) {
 			const dollYaw = frame.yaw, seconds = frame.seconds ?? 0;
@@ -328,7 +333,7 @@ export function createPortrait(
 						frame.camera ?? {
 							eye: [ 0, 9, -40 ],
 							target: [ 0, 9, 0 ],
-							fov: Math.PI / 6,
+							fov: DOLL_FOV / (frame.zoom ?? 1),
 							near: PREVIEW_NEAR,
 							far: PREVIEW_FAR
 						},

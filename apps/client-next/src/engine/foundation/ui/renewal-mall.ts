@@ -86,6 +86,13 @@ const RAIL_SUB_TITLE_LEFT = 43;
 const RAIL_SUB_TITLE_TOP = 5;
 const RAIL_SUB_TITLE_WIDTH = 93;
 const RAIL_SUB_TITLE_HEIGHT = 15;
+// Port-only (owner, 2026-12-11): a sub's title ends this far inside its
+// slot, and a title too long for the native indent moves left, never
+// nearer the slot's left edge than RAIL_SUB_TITLE_MIN_LEFT. The native box
+// (43 + 93) runs 20 pixels past the 116-wide slot, into the goods grid,
+// so "Custom Avatars" and its kin drew over the cards.
+const RAIL_SUB_TITLE_RIGHT_INSET = 4;
+const RAIL_SUB_TITLE_MIN_LEFT = 8;
 
 // The pager under the grid (mall_page_prev / mall_page_next, 36x12),
 // centred on the grid (141..543, centre 342) with an 86-pixel label
@@ -419,6 +426,23 @@ export function renewalRailSubTitle( rect: UiRect ): UiRect {
 		RAIL_SUB_TITLE_WIDTH,
 		RAIL_SUB_TITLE_HEIGHT
 	];
+}
+
+/*
+================
+renewalRailSubTitleFit
+
+The box a sub's title of textWidth pixels draws in: the native box
+(renewalRailSubTitle) cut at the slot's right edge, its left moved in as
+far as the title needs, down to RAIL_SUB_TITLE_MIN_LEFT. A title wider
+than even that is cut with "..." by the painter, inside the slot.
+================
+*/
+export function renewalRailSubTitleFit( rect: UiRect, textWidth: number ): UiRect {
+	const native = renewalRailSubTitle( rect );
+	const right = rect[0] + rect[2] - RAIL_SUB_TITLE_RIGHT_INSET;
+	const left = Math.max( rect[0] + RAIL_SUB_TITLE_MIN_LEFT, Math.min( native[0], right - textWidth ) );
+	return [ left, native[1], right - left, native[3] ];
 }
 
 /*

@@ -26,6 +26,7 @@ import { test } from "node:test";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
+const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 const { defaultMacroSettings } = await import( "../../src/engine/foundation/gameplay/sro-macro.ts" );
 const { questTrackerPlacement, questTrackerSize } = await import( "../../src/engine/foundation/ui/quest-list.ts" );
 const { rememberMallNoticeClosed } = await import( "../../src/engine/foundation/ui/mall-notice-memory.ts" );
@@ -160,6 +161,11 @@ function quest( refId ) {
 settle
 ================
 */
+/**
+ * @param {any} f
+ * @param {number} now
+ * @param {import("../../src/engine/contracts/ui.ts").UiSemantics | undefined} [last]
+ */
 function settle( f, now, last = undefined ) {
 	let view = last;
 	for ( let i = 0; i < SETTLE_STEPS; i++ ) view = f.ui.step( f.state, now += STEP_MS ) ?? view;
@@ -182,7 +188,9 @@ function drawColumn( width, height, v1696, row ) {
 		"/assets/data/questData.json": questData()
 	} );
 	try {
-		if ( v1696 ) f.ui.event( { kind: "experimental-preferences", value: { v1696Interface: true } } );
+		if ( v1696 ) {
+			f.ui.event( { kind: "experimental-preferences", value: experimentalOptions( { v1696Interface: true } ) } );
+		}
 		f.state.entities = f.state.entities.map( e => ({ ...e, countryByte9c: 0 }) );
 		f.state.width = width;
 		f.state.height = height;

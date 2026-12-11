@@ -580,6 +580,7 @@
     "src/engine/runtime/ui/hud/option-window-v1696.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/chat-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/guide-icons-hud.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/mall-doll.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/right-column-layout.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/extended-quickslot-placement.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/main-popup-hud.ts": "src/engine/runtime/ui/ui.ts",

@@ -1158,7 +1158,8 @@ export function createRenderer(
 							yaw: dollInput.yaw,
 							seconds: timeSeconds,
 							aspect: width / height,
-							camera: dollCamera( dollInput, width / height )
+							camera: dollCamera( dollInput, width / height ),
+							zoom: dollInput.zoom
 						}
 					) :
 					[];
