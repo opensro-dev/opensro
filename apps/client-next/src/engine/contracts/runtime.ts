@@ -646,6 +646,67 @@ export interface RuntimeControl extends Disposable {
 
 /*
 ================
+ViewerMark
+
+A stage of a viewer page's load, marked once on the page's clock
+(viewer-timeline.ts VIEWER_MARKS keeps their order).
+================
+*/
+export type ViewerMark =
+	| "entry"
+	| "features"
+	| "renderer"
+	| "catalogue"
+	| "dressed"
+	| "resident"
+	| "framed"
+	| "glowing"
+	| "fitted"
+	| "painted"
+	| "picture";
+
+/*
+================
+ViewerDownloads
+
+The worker's downloads on the page's clock: how many, their bytes, the
+first start and the last end, and the slowest few.
+================
+*/
+export interface ViewerDownloads {
+	count: number;
+	bytes: number;
+	firstStartMs: number | null;
+	lastEndMs: number | null;
+	slowest: { path: string; startMs: number; ms: number; firstByteMs: number; bytes: number; }[];
+}
+
+/*
+================
+ViewerLoadReport
+================
+*/
+export interface ViewerLoadReport {
+	// Each reached stage's time, in page milliseconds.
+	marks: Partial<Record<ViewerMark, number>>;
+	downloads: ViewerDownloads;
+}
+
+/*
+================
+ViewerTimeline
+================
+*/
+export interface ViewerTimeline {
+	// Notes a stage's first arrival; later calls are ignored.
+	mark( stage: ViewerMark ): void;
+	has( stage: ViewerMark ): boolean;
+	// The report so far, with the worker's download records.
+	report( requests: readonly import("./assets").AssetRequestTiming[] ): ViewerLoadReport;
+}
+
+/*
+================
 ViewerLight
 
 Port-only, not native: the 3D viewer's studio light. The renderer writes it

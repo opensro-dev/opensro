@@ -258,6 +258,37 @@
 			]
 		},
 		{
+			"consumer": "src/engine/runtime/viewer-runtime.ts",
+			"provider": "src/engine/runtime/assets/assets.ts",
+			"functions": [
+				"snapshot"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/viewer/viewer-timeline.ts",
+			"provider": "src/engine/runtime/viewer-runtime.ts",
+			"functions": [
+				"now",
+				"log"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/viewer/viewer.ts",
+			"provider": "src/engine/runtime/viewer/viewer-timeline.ts",
+			"functions": [
+				"has",
+				"mark",
+				"report"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/viewer/viewer.ts",
+			"provider": "src/engine/runtime/viewer-runtime.ts",
+			"functions": [
+				"downloads"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/viewer/viewer-input.ts",
 			"provider": "src/engine/runtime/viewer/viewer.ts",
 			"functions": [

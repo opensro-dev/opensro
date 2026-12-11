@@ -55,10 +55,25 @@ P6 `look` object: `bodyRefObjId`, `worn[]` of `{slot, refItemId, plus}`,
   reflection stage. The renderer applies it only for the viewer page
   (`setViewerLight`); the game's inventory and party portraits keep the native
   light.
-- When the model is drawn, the page posts `{ type: "viewer-ready" }` to its
+- When the model is drawn, the page posts `{ type: "viewer-ready", timeline }` to its
   parent or opener. A still also posts `{ type: "viewer-still", png }` (a PNG
   data URL). `window.__viewerStill` resolves with the PNG of the first picture,
   in both modes.
+- Every load reports where its time went (`viewer-timeline.ts`). Each stage is
+  marked once on the page's clock (milliseconds since the page began): `entry`,
+  `features`, `renderer` (device running), `catalogue`, `dressed`, `resident`
+  (every part loaded), `framed`, `glowing`, `fitted`, `painted` and `picture`.
+  The worker's downloads are placed on the same clock. The page logs one
+  `[viewer] ms: ...` line at its first picture. `trace=1` in the query also logs
+  each mark as it happens and the eight slowest downloads. The same report is
+  the ready message's `timeline` and `window.__viewerTimeline`.
+- Loading overlaps the device's start-up: the character steps run from the
+  first frame and ask for the model's parts while the pipelines compile. Only
+  drawing and settling wait for the renderer to run. The particle graph passes
+  compile without holding the renderer's start (`particles.ts`); a doll's glows
+  draw once they are built. An interactive view paints its first picture without
+  waiting for glows; a still still waits for them (`GLOW_WARMUP_MS`), so a
+  portrait's pixels do not change.
 - On failure the page posts `{ type: "viewer-error", reason, stage }` and rejects
   `window.__viewerStill` with `Error(reason)`, whose `cause.stage` is the same stage.
   `reason` is one of a fixed set, exported from `viewer-request.ts`:

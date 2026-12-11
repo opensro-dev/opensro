@@ -30,10 +30,9 @@ builder can draw one still per description instead of one per monster
 ===========================================================================
 */
 import type { EntityEquipment, EntityState } from "@/engine/contracts/world";
-import type { Renderer } from "@/engine/contracts/runtime";
 import type { UiQuad, UiScene } from "@/engine/contracts/ui";
 import type { WorldCamera } from "@/engine/contracts/scene";
-import type { ViewerLight } from "@/engine/contracts/runtime";
+import type { Renderer, ViewerLight, ViewerLoadReport, ViewerTimeline } from "@/engine/contracts/runtime";
 import {
 	parseViewerRequest,
 	viewerError,
@@ -55,6 +54,7 @@ import {
 } from "@/engine/foundation/rendering/viewer-camera";
 import { opaqueBox } from "@/engine/foundation/rendering/texel-readback";
 import { attachViewerInput, type ViewerView } from "./viewer-input";
+import type { AssetRequestTiming } from "@/engine/contracts/assets";
 
 // The first entity's gid. A batch gives each next monster the following
 // gid: the character owner keeps per-gid state, so a new monster under the
@@ -123,6 +123,7 @@ const VIEWER_LIGHT: ViewerLight = {
 declare global {
 	interface Window {
 		__viewerStill?: Promise<string>;
+		__viewerTimeline?: ViewerLoadReport;
 		__viewerNext?: ( refObjId: number ) => Promise<string>;
 		__viewerDescribe?: ( refObjId: number ) => Promise<StillDescription>;
 	}
@@ -166,6 +167,10 @@ export interface ViewerHost {
 	readonly wake: () => void;
 	readonly renderer: Renderer;
 	readonly characters: ViewerCharacters;
+	// Where the load's time went (viewer-timeline.ts), and the worker's
+	// download records it reads at the first picture.
+	readonly timeline: ViewerTimeline;
+	readonly downloads: () => readonly AssetRequestTiming[];
 }
 
 /*
@@ -419,6 +424,19 @@ export function createViewer( host: ViewerHost ) {
 	};
 	/*
 	================
+	noteResident
+
+	Marks the dressed model's parts all resident, once (viewer-timeline.ts).
+	================
+	*/
+	const noteResident = () => {
+		if ( !dressed || host.timeline.has( "resident" ) ) return;
+		if ( host.characters.ready( entity.gid ) && host.characters.dressed( entity.gid ) ) {
+			host.timeline.mark( "resident" );
+		}
+	};
+	/*
+	================
 	stage
 
 	How far the draw got, for a failure report: the catalogue still loading,
@@ -439,7 +457,10 @@ export function createViewer( host: ViewerHost ) {
 	const succeed = ( png: string ) => {
 		if ( finished ) return;
 		finished = true;
-		post( { type: "viewer-ready" } );
+		host.timeline.mark( "picture" );
+		const timeline = host.timeline.report( host.downloads() );
+		window.__viewerTimeline = timeline;
+		post( { type: "viewer-ready", timeline } );
 		if ( request?.still ) post( { type: "viewer-still", png } );
 		settle( { png } );
 	};
@@ -636,14 +657,10 @@ export function createViewer( host: ViewerHost ) {
 				fail( "render" );
 				return stopped();
 			}
-			// The renderer draws nothing until its device is running: the
-			// warm-up compiles the pipelines first, which a software adapter
-			// (SwiftShader, the only WebGPU in a GPU-less VM) needs seconds
-			// for. Counting those frames as settled would read the doll back
-			// before its target exists (#4015). The timeout above still
-			// bounds a renderer that never starts.
-			if ( host.renderer.phase() !== "running" ) return "draw";
+			const running = host.renderer.phase() === "running";
+			if ( running ) host.timeline.mark( "renderer" );
 			const known = host.characters.knows( entity );
+			if ( known ) host.timeline.mark( "catalogue" );
 			if ( known === false ) {
 				fail( request?.kind === "look" ? "bad-request" : "unknown-monster" );
 				return stopped();
@@ -652,11 +669,22 @@ export function createViewer( host: ViewerHost ) {
 				entity = dressedEntity( entity, request.look, refObjId => host.characters.itemType( refObjId ) );
 				entities = [ entity ];
 				dressed = true;
+				host.timeline.mark( "dressed" );
 			}
 			// The interactive view animates in real time; a still on its own
 			// clock (STILL_FRAME_SECONDS).
 			const seconds = request?.still ? pose : elapsed / 1000;
+			// The model loads while the device warms up: the step resolves the
+			// catalogue and asks for every part, as the game steps its
+			// characters before its renderer runs (runtime-frame.ts).
 			host.characters.step( entities, null, seconds );
+			// The renderer draws nothing until its device is running: the
+			// warm-up compiles the pipelines first, which a software adapter
+			// (SwiftShader, the only WebGPU in a GPU-less VM) needs seconds
+			// for. Counting those frames as settled would read the doll back
+			// before its target exists (#4015). The timeout above still
+			// bounds a renderer that never starts.
+			if ( !running ) return "draw";
 			// A riding unique waits for its ride, which the doll draws with it.
 			const ride = host.characters.linkedRide( entity );
 			if (
@@ -671,7 +699,9 @@ export function createViewer( host: ViewerHost ) {
 					camera = viewerCamera( box, MODEL_FRONT, viewport.width / viewport.height );
 				}
 			}
+			noteResident();
 			if ( camera ) {
+				host.timeline.mark( "framed" );
 				host.renderer.setUi(
 					dollScene( ++revision, viewport.width, viewport.height, {
 						gid: entity.gid,
@@ -698,19 +728,26 @@ export function createViewer( host: ViewerHost ) {
 			}
 			host.renderer.frame( viewport, seconds );
 			if ( !camera ) return "draw";
-			// A doll with effect particles (a SoX glow, 8EA960) settles once they
-			// draw and have run GLOW_WARMUP_MS, or after GLOW_WAIT_MS without them.
+			// A still of a doll with effect particles (a SoX glow, 8EA960)
+			// settles once they draw and have run GLOW_WARMUP_MS, or after
+			// GLOW_WAIT_MS without them.
 			// The warm-up counts on the presentation clock, the give-up on wall
 			// time (an effect still loading is not part of the picture).
 			const glows = host.characters.glows( entity.gid ), clock = request?.still ? pose * 1000 : elapsed;
 			if ( glows ) {
 				if ( glowWaitAt < 0 ) glowWaitAt = elapsed;
-				if ( glowingAt < 0 && host.characters.glowing( entity.gid ) ) glowingAt = clock;
+				if ( glowingAt < 0 && host.characters.glowing( entity.gid ) ) {
+					glowingAt = clock;
+					host.timeline.mark( "glowing" );
+				}
 			}
 			// A still's clock runs only once its glows are drawn: how many
 			// frames their programs took to load never reaches the pose.
 			if ( request?.still && (!glows || glowingAt >= 0) ) pose += STILL_FRAME_SECONDS;
-			if ( glows ) {
+			// Only a still waits for them: the interactive view keeps
+			// drawing, so its glows show as they emit, and its first picture
+			// never waits on effect programs and textures still loading.
+			if ( glows && request?.still ) {
 				const warmed = glowingAt >= 0 && clock - glowingAt >= GLOW_WARMUP_MS;
 				if ( !warmed && elapsed - glowWaitAt < GLOW_WAIT_MS ) return "draw";
 			}
@@ -739,10 +776,12 @@ export function createViewer( host: ViewerHost ) {
 					return;
 				}
 				framing = false;
+				host.timeline.mark( "fitted" );
 				// A still is read once: it stays reading until the PNG settles it.
 				if ( request?.still ) return encodePng( still ).then( succeed );
 				reading = false;
 				paint( still );
+				host.timeline.mark( "painted" );
 				if ( !shown ) {
 					// The first picture: viewer-ready, and __viewerStill holds it.
 					shown = true;

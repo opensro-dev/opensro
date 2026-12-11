@@ -242,7 +242,7 @@ test("a height fill may leave the sides; a contained still may not", () => {
 });
 
 test("a pan moves the model across the picture by the asked half-heights", () => {
-	const bounds = { min: [ -0.5, 0, -0.5 ], max: [ 0.5, 2, 0.5 ] };
+	const bounds = /** @type {const} */ ({ min: [ -0.5, 0, -0.5 ], max: [ 0.5, 2, 0.5 ] });
 	for ( const [width, height] of [ [ 400, 400 ], [ 300, 600 ] ] ) {
 		const camera = viewerCamera( bounds, [ 0, -1 ], width / height );
 		const [x, y] = pixelOf( pannedCamera( camera, [ 0.5, -0.25 ] ), camera.target, width, height );

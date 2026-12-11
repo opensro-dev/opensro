@@ -232,6 +232,7 @@
     "src/engine/runtime/random/random.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/viewer/viewer.ts": "src/engine/runtime/viewer-runtime.ts",
     "src/engine/runtime/viewer/viewer-input.ts": "src/engine/runtime/viewer/viewer.ts",
+    "src/engine/runtime/viewer/viewer-timeline.ts": "src/engine/runtime/viewer-runtime.ts",
     "src/engine/runtime/ui/guide/resources.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/characters/pose-presentation.ts": "src/engine/runtime/characters/characters.ts",
     "src/engine/runtime/characters/own-walk-interpolation.ts": "src/engine/runtime/characters/pose-presentation.ts",
