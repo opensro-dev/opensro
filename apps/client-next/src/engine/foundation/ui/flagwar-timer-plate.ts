@@ -26,6 +26,7 @@ with the authored layout rects; the worker owns the clock.
 */
 
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { cosStatusDesktopTop, cosStatusRowBottom } from "./cos-command";
 
 /*
 ================
@@ -83,6 +84,10 @@ export function flagWarTimerDigitTexture( digit: number ): string {
 // - 0x81 - its own width, 0x44 down).
 export const VIEWPORT_MINIMAP_INSET = 0x81;
 export const TIMER_PLATE_TOP = 0x44;
+// Port-only: the plate's gap under the companion status row, which the
+// port lowered under its HUD tool strip (cos-command.ts
+// cosStatusDesktopTop, BUG-087) onto the plate's native spot.
+const TIMER_PLATE_ROW_GAP = 4;
 
 /*
 ================
@@ -92,9 +97,16 @@ Where the viewport layout puts the timer plate (CIFTimerWnd, ginterface
 GDR_TIMER_WND): its right edge against the minimap's left edge, 68 down.
 6A0BC0 reads the plate's own size (CGWndBase_GetSize 9FCCF0) and moves
 it there on every layout, so the ginterface rect's (624, 7) is only the
-creation point; the flag war and the arena both show the plate here.
+creation point; the flag war, the arena and a ranked duel all show the
+plate here.
+
+Port-only: the plate stands under the companion status row whenever the
+row reaches its native top. The row moved down under the HUD tool strip
+and drew over the digits (owner, 2026-12-12: "the countdown big yellow is
+hidden behind the COS icons").
 ================
 */
 export function timerPlateOrigin( screenWidth: number, plateWidth: number ): readonly [number, number] {
-	return [ screenWidth - VIEWPORT_MINIMAP_INSET - plateWidth, TIMER_PLATE_TOP ];
+	const underRow = cosStatusRowBottom( cosStatusDesktopTop() ) + TIMER_PLATE_ROW_GAP;
+	return [ screenWidth - VIEWPORT_MINIMAP_INSET - plateWidth, Math.max( TIMER_PLATE_TOP, underRow ) ];
 }
