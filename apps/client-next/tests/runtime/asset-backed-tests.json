@@ -1,6 +1,7 @@
 {
 	"tests": [
 		"academy-honor.test.mjs",
+		"academy-join.test.mjs",
 		"academy-invite.test.mjs",
 		"academy-open.test.mjs",
 		"alchemy-ctrl-click.test.mjs",
