@@ -373,7 +373,8 @@ export const createPacks=()=>({worldAnimationManifests:async()=>[],textureVarian
 		if ( result.kind === "world" ) throw Error( "fixture transfer failed" );
 		// Liveness notes (progress, job bytes, the decoding mark) are not answers.
 		if (
-			[ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes( result.kind )
+			[ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability", "request-timings" ]
+				.includes( result.kind )
 		) return;
 		results.push( result );
 		answered();

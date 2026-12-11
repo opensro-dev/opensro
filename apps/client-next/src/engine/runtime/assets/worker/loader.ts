@@ -289,9 +289,11 @@ export function createLoader( send: Send ) {
 		const signal = controller.signal;
 		const live = () => !disposed && !signal.aborted && pending.get( request.id ) === controller;
 		const open = () => !disposed && !signal.aborted;
+		// Send, then retire: a send that throws (a failed transfer) leaves the
+		// request pending, so the load's catch still answers it with an error.
 		const deliver = ( message: AssetWorkerMessage, transfer: Transferable[] ) => {
-			pending.delete( request.id );
 			send( message, transfer );
+			pending.delete( request.id );
 		};
 		const kind = request.decode;
 		if ( kind === "world" || kind === "frontend-world" ) {
