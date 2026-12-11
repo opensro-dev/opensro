@@ -32121,7 +32121,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					itemMall.setPageSize( renewalMall ? RENEWAL_GOODS_PER_PAGE : MALL_ROWS_PER_PAGE );
 					state = itemMall.read( game.itemMall );
 					if ( renewalMall ) {
-						const height = renewalMallHeight( renewalMall, game.itemMall );
+						const height = renewalMallHeight( game.itemMall );
 						const origin = renewalMallOrigin( w, h, height );
 						const windowRect: UiRect = [ origin[0], origin[1], RENEWAL_MALL_WIDTH, height ];
 						blocks.push( windowRect );
@@ -32154,7 +32154,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									)
 								);
 							} else if ( op.kind === "image" ) {
-								image( op.rect, op.path );
+								image( op.rect, op.path, white, op.uv );
 							} else if ( op.kind === "tile" ) {
 								quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
 							} else if ( op.kind === "icon" ) {

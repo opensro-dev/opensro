@@ -39,7 +39,9 @@ is the try-on mannequin.
 */
 export type RenewalMallOp =
 	| { readonly kind: "frame"; readonly prefix: string; readonly rect: UiRect; }
-	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; }
+	// uv: the part of the picture drawn, [u, v, width, height] (0 to 1); the
+	// whole picture when absent (the wallet box's bands use a part).
+	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; readonly uv?: UiRect; }
 	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
 	| { readonly kind: "icon"; readonly icon: string; readonly rect: UiRect; }
 	| {

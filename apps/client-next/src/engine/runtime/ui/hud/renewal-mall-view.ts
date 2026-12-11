@@ -178,7 +178,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	// The window grows under the wallet's extra rows (renewal-mall-wallet.ts):
 	// every authored control that reaches the wallet box's bottom - the
 	// frames and backgrounds around it - stretches as far.
-	const growth = renewalWalletGrowth( data.myInfo, renewalWalletRows( input.balance ) );
+	const growth = renewalWalletGrowth( renewalWalletRows( input.balance ) );
 	const infoOrigin = renewalMallControl( data.windowInfo, "GDR_ITEM_MALL_MYINFO" ).rect;
 	const walletBox = renewalMallControl( data.myInfo, WALLET_BACKGROUND ).rect;
 	const walletBottom = infoOrigin[1] + walletBox[1] + walletBox[3];
@@ -293,7 +293,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	ops.push( {
 		kind: "frame",
 		prefix: RENEWAL_WINDOW_FRAME_URL,
-		rect: [ ox, oy, RENEWAL_MALL_WIDTH, renewalMallHeight( data, input.balance ) ]
+		rect: [ ox, oy, RENEWAL_MALL_WIDTH, renewalMallHeight( input.balance ) ]
 	} );
 	label(
 		copy( TITLE_KEY ),

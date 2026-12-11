@@ -15,7 +15,7 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defined } from "../helpers/defined.mjs";
-import { catalogueFile, offers, renewalMall, state, view } from "../helpers/renewal-mall-fixture.mjs";
+import { offers, renewalMall, state, view } from "../helpers/renewal-mall-fixture.mjs";
 const { mallProjection } = await import( "../../src/engine/foundation/gameplay/item-mall-catalog.ts" );
 const { mallCurrencyRows, mallPurchaseOutcomeText } = await import(
 	"../../src/engine/foundation/ui/item-mall-layout.ts"
@@ -27,7 +27,6 @@ const {
 	mallPriceUnitKey
 } = await import( "../../src/engine/foundation/ui/mall-honor.ts" );
 const { HONOR_WALLET_HELP } = await import( "../../src/engine/foundation/ui/mall-wallet.ts" );
-const { decodeRenewalMall } = await import( "../../src/engine/foundation/ui/renewal-mall.ts" );
 const { renewalMallHeight } = await import( "../../src/engine/foundation/ui/renewal-mall-wallet.ts" );
 
 // The client's words the honor prices print (the Honor Shop's).
@@ -40,11 +39,44 @@ const WORDS = {
 };
 /** @param {string} key */
 const copy = key => WORDS[key] ?? key;
-// The fixture's authored row pitch (Point 50 to Gift Silk 69) and box.
-const PITCH = 19;
+// One band of the wallet box's art (mall_charac_textbox's separators at
+// 21, 42 and 63 of its 88 rows): the box grows by one for the honor row,
+// and the rows then sit a band apart. The fixture's box and buttons.
+const BAND = 21;
+const ART_SEPARATORS = [ 21, 42, 63 ];
 const INFO_Y = 449;
 const BOX = { y: 0, height: 88 };
 const BUTTON_Y = 92;
+
+/*
+================
+boxSlices
+
+The wallet box's pictures, top to bottom.
+================
+*/
+/** @param {readonly any[]} ops */
+function boxSlices( ops ) {
+	return ops.filter( op => op.kind === "image" && op.path.endsWith( "mall_charac_textbox.texture" ) );
+}
+
+/*
+================
+boxSeparators
+
+Where the box's drawn art puts its separator lines on screen: each art
+separator through the slice that shows it.
+================
+*/
+/** @param {readonly any[]} ops */
+function boxSeparators( ops ) {
+	return boxSlices( ops ).flatMap( op => {
+		const uv = op.uv ?? [ 0, 0, 1, 1 ];
+		const first = uv[1] * BOX.height, rows = uv[3] * BOX.height;
+		return ART_SEPARATORS.filter( row => row >= first && row < first + rows )
+			.map( row => op.rect[1] + (row - first) * op.rect[3] / rows );
+	} );
+}
 
 /*
 ================
@@ -205,27 +237,36 @@ test("the classic and compact windows print an honor price, never 0 Silk", () =>
 });
 
 test("the renewal window grows one row under Bonus Silk for the Activity Honor balance", () => {
-	const data = defined( decodeRenewalMall( catalogueFile() ) );
-	assert.equal( renewalMallHeight( data, undefined ), 600 );
-	assert.equal( renewalMallHeight( data, honorBalance() ), 600 + PITCH );
+	assert.equal( renewalMallHeight( undefined ), 600 );
+	assert.equal( renewalMallHeight( honorBalance() ), 600 + BAND );
 	const mall = renewalMall();
 	const plain = view( mall, { strings: WORDS } );
 	const tall = view( mall, { strings: WORDS, balance: honorBalance() } );
 	const outer = ( ops ) => ops.find( op => op.kind === "frame" && op.rect[0] === 0 && op.rect[1] === 0 ).rect;
 	assert.equal( outer( plain )[3], 600 );
-	assert.equal( outer( tall )[3], 600 + PITCH );
-	// The box grows by the row; the buttons under it move as far.
-	const box = ( ops ) => ops.find( op => op.kind === "image" && op.path.endsWith( "mall_charac_textbox.texture" ) );
+	assert.equal( outer( tall )[3], 600 + BAND );
+	// The box grows by a band; the buttons under it move as far.
+	const box = ( ops ) => {
+		const slices = boxSlices( ops ), last = defined( slices.at( -1 ) );
+		return {
+			rect: [
+				slices[0].rect[0],
+				slices[0].rect[1],
+				slices[0].rect[2],
+				last.rect[1] + last.rect[3] - slices[0].rect[1]
+			]
+		};
+	};
 	assert.equal( box( plain ).rect[3], BOX.height );
-	assert.equal( box( tall ).rect[3], BOX.height + PITCH );
+	assert.equal( box( tall ).rect[3], BOX.height + BAND );
 	const buySilk = ( ops ) => ops.find( op => op.kind === "button" && op.id.startsWith( "item-mall-renewal-" ) );
 	assert.equal( buySilk( plain ).rect[1], INFO_Y + BUTTON_Y );
-	assert.equal( buySilk( tall ).rect[1], INFO_Y + BUTTON_Y + PITCH );
-	// The honor row sits one pitch under Bonus Silk, its "P" after it, with
+	assert.equal( buySilk( tall ).rect[1], INFO_Y + BUTTON_Y + BAND );
+	// The honor row sits one band under Bonus Silk, its "P" after it, with
 	// its own help; no row is drawn without the balance.
 	const row = ( ops, value ) => ops.find( op => op.kind === "text" && op.value === value );
 	const bonus = defined( row( tall, "20" ) ), honor = defined( row( tall, "1234" ) );
-	assert.equal( honor.rect[1] - bonus.rect[1], PITCH );
+	assert.equal( honor.rect[1] - bonus.rect[1], BAND );
 	assert.ok( row( tall, "Activity Honor" ) && row( tall, "P" ) );
 	assert.equal( row( plain, "Activity Honor" ), undefined );
 	const help = tall.find( op => op.kind === "help" && op.id === "item-mall-renewal-wallet-honor" );
@@ -233,19 +274,41 @@ test("the renewal window grows one row under Bonus Silk for the Activity Honor b
 	assert.ok( honor.rect[1] + honor.rect[3] <= box( tall ).rect[1] + box( tall ).rect[3], "the row stays on the box" );
 });
 
+test("the grown wallet box draws a separator between each two of its five lines, its art unstretched", () => {
+	const mall = renewalMall();
+	const tall = view( mall, { strings: WORDS, balance: honorBalance() } );
+	// The name band, then Silk, Earned Silk, Bonus Silk and Activity Honor.
+	const centre = ( value ) => {
+		const r = defined( tall.find( op => op.kind === "text" && op.value === value ) ).rect;
+		return r[1] + r[3] / 2;
+	};
+	const top = boxSlices( tall )[0].rect[1];
+	const lines = [ top, ...[ "700", "25", "20", "1234" ].map( centre ) ];
+	const separators = boxSeparators( tall );
+	assert.equal( separators.length, lines.length - 1, JSON.stringify( separators ) );
+	separators.forEach( ( y, i ) =>
+		assert.ok( lines[i] < y && y < lines[i + 1], `line ${y} between ${lines[i]} and ${lines[i + 1]}` )
+	);
+	for ( const op of boxSlices( tall ) ) {
+		assert.equal( op.rect[3], defined( op.uv )[3] * BOX.height, "a slice at the art's scale" );
+	}
+});
+
 test("the frames and backgrounds that reach the wallet box stretch with it, the rest stay", () => {
 	const mall = renewalMall();
 	const plain = view( mall, { strings: WORDS } );
 	const tall = view( mall, { strings: WORDS, balance: honorBalance() } );
 	const walletBottom = INFO_Y + BOX.y + BOX.height;
-	const pictures = ( ops ) => ops.filter( op => op.kind === "frame" || op.kind === "tile" || op.kind === "image" );
+	const notBox = ( op ) => !(op.kind === "image" && op.path.endsWith( "mall_charac_textbox.texture" ));
+	const pictures = ( ops ) =>
+		ops.filter( op => (op.kind === "frame" || op.kind === "tile" || op.kind === "image") && notBox( op ) );
 	const before = pictures( plain ), after = pictures( tall );
 	assert.equal( before.length, after.length );
 	let stretched = 0;
 	for ( let i = 0; i < before.length; i++ ) {
 		const grows = before[i].rect[1] + before[i].rect[3] >= walletBottom;
 		stretched += grows ? 1 : 0;
-		assert.equal( after[i].rect[3] - before[i].rect[3], grows ? PITCH : 0, JSON.stringify( before[i] ) );
+		assert.equal( after[i].rect[3] - before[i].rect[3], grows ? BAND : 0, JSON.stringify( before[i] ) );
 	}
 	assert.ok( stretched > 1, "the window's frames grow" );
 });

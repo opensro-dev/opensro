@@ -10,9 +10,9 @@ Coupon buttons. The window owner (renewal-mall-view.ts) draws the rest
 of the window and appends these operations; the rows' room is
 foundation/ui/renewal-mall-wallet.ts's, their captions and help
 foundation/ui/mall-wallet.ts's. While the wallet holds the Activity
-Honor row (port-only, owner 2026-12-11) the box grows by a row and the
-buttons under it move down as far; the window grows with them
-(renewal-mall-view.ts).
+Honor row (port-only, owner 2026-12-11) the box grows by a band of its
+art and the buttons under it move down as far; the window grows with
+them (renewal-mall-view.ts).
 
 ===========================================================================
 */
@@ -25,7 +25,7 @@ import {
 	HONOR_WALLET_HELP,
 	silkWalletHelp
 } from "@/engine/foundation/ui/mall-wallet";
-import { renewalMallControl, type RenewalMallData } from "@/engine/foundation/ui/renewal-mall";
+import { type RenewalMallControl, renewalMallControl, type RenewalMallData } from "@/engine/foundation/ui/renewal-mall";
 import {
 	RENEWAL_GOLD,
 	RENEWAL_MUTED,
@@ -43,6 +43,7 @@ import {
 	type RenewalWalletBalance,
 	renewalWalletGrowth,
 	renewalWalletRows,
+	renewalWalletSlices,
 	renewalWalletStep
 } from "@/engine/foundation/ui/renewal-mall-wallet";
 
@@ -66,6 +67,25 @@ export interface RenewalWalletInput {
 	readonly character: { readonly name: string; readonly level: number | undefined; };
 	readonly origin: readonly [number, number];
 	readonly strings: Readonly<Record<string, string>>;
+}
+
+/*
+================
+walletBoxOps
+
+The box under the rows, band by band (renewalWalletSlices): the art
+whole, or its bands with the Silk band repeated for each extra row.
+================
+*/
+function walletBoxOps( box: RenewalMallControl, rows: number, ix: number, iy: number ): RenewalMallOp[] {
+	if ( !box.texture ) return [];
+	const [x, y, width, height] = box.rect;
+	return renewalWalletSlices( height, rows ).map( slice => ({
+		kind: "image",
+		path: box.texture,
+		rect: [ ix + x, iy + y + slice.top, width, slice.height ],
+		uv: [ 0, slice.v, 1, slice.dv ]
+	}) );
 }
 
 /*
@@ -95,17 +115,15 @@ export function renewalWalletOps( input: RenewalWalletInput ): RenewalMallOp[] {
 		if ( value ) ops.push( renewalTextOp( value, rect, color, hAlign ) );
 	};
 	const rowCount = renewalWalletRows( input.balance );
-	const growth = renewalWalletGrowth( info, rowCount );
-	const box = infoControl( WALLET_BACKGROUND );
-	push(
-		renewalAuthoredOp( { ...box, rect: [ box.rect[0], box.rect[1], box.rect[2], box.rect[3] + growth ] }, ix, iy )
-	);
+	const growth = renewalWalletGrowth( rowCount );
+	ops.push( ...walletBoxOps( infoControl( WALLET_BACKGROUND ), rowCount, ix, iy ) );
 	label( input.character.name, infoRect( "GDR_ITEM_MALL_MYINFO_NAME" ), RENEWAL_GOLD );
 	if ( input.character.level !== undefined ) {
 		label( "Lv. " + input.character.level, infoRect( "GDR_ITEM_MALL_MYINFO_LEVEL" ), RENEWAL_WHITE, 2 );
 	}
 	// The wallet's three Silk rows (#4480): Silk, Earned Silk and Bonus
-	// Silk, top to bottom at the authored pitch, captions and help from
+	// Silk, top to bottom at the authored pitch (a band of the box's art
+	// apart on a grown box), captions and help from
 	// foundation/ui/mall-wallet.ts. The authored box holds Silk 29, Point 50
 	// and Gift Silk 69 (ifnewitemmallmyinfo.txt). The Point row is never
 	// drawn: the English client hides it in the classic window
