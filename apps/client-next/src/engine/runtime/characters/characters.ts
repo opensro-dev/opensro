@@ -1220,10 +1220,11 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		setObserver
 
 		Port-only, custom (server SRO_PVP_QUEUE): while a ranked duel's
-		spectator flies the camera, 8D583B's 200-unit range for a hit's
-		number measures from their eye, not from the hidden body at the
-		spot's centre (owner, 2026-12-12: no damage numbers while watching);
-		null puts it back on the local pose.
+		spectator flies the camera, the 200-unit range for a hit's
+		number (presentation-events.ts) measures from their eye, not
+		from the hidden body at the spot's centre (owner, 2026-12-12: no
+		damage numbers while watching); null puts it back on the local
+		pose.
 		================
 		*/
 		setObserver( focus: SpectatorFocus | null ) {
