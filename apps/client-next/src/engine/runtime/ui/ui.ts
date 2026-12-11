@@ -26711,7 +26711,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					level = game.progression?.level ?? roster.find( c => c.name === next.session?.character )?.level;
 				if ( level !== undefined && level < 40 && !academy.member ) {
 					const path = nativeImage( ROOT + "icon/etc/wintereventguide_1.ddj" ),
-						r: UiRect = guideIconsHud.columnGuide( "academy", [ Math.max( 0, w - 46 ), 249, 40, 40 ], hudView );
+						r: UiRect = guideIconsHud.columnGuide(
+							"academy",
+							[ Math.max( 0, w - 46 ), 249, 40, 40 ],
+							hudView
+						);
 					image( r, path );
 					controls.push( {
 						id: "academy-open",
