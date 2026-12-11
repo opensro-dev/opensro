@@ -19313,7 +19313,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// edge from y=267, under the minimap, stepping below the windows
 					// and the right column's members already occupying it (guide-icons-hud.ts).
 					const height = questList.trackerHeight( hudCopy );
-					const column = guideIconsHud.occupied( extendedQuickslotHud.bounds() );
+					const column = guideIconsHud.occupied( extPlacement.columnBar( extendedQuickslotHud.bounds() ) );
 					const windows = [ ...admittedWindows.values() ].flatMap( win => win.blocks ).concat( column );
 					const [tx, ty] = questTrackerPlacement( {
 						screenWidth: w,

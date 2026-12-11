@@ -13,13 +13,11 @@ Owns the bar's origin, moved here out of ui.ts. Two kinds of spot:
     caller names no column (no port-only icon in it, the v1.696 skin, the
     compact layout), the default is the native spot.
 
-A player's spot that reaches into the column's stack (the gauge, the icon
-row and the quest tracker, across the tracker's width from the right edge
-and down to the column's bottom) shows at the default under it instead:
-the tracker keeps its native spot over the bar, and never steps below the
-bar into the message lines (owner, 2026-12-12: "it should have been above
-the skillbar by default"). The spot itself is kept, and a drag starts from
-where the bar shows.
+The player's spot is free, like any window's: the bar stands wherever it
+was dropped, over the quest tracker too, and the tracker keeps its own
+spot instead of stepping below it (columnBar; owner, 2026-12-12: the
+tracker had stepped under a remembered bar into the message lines, and
+a bar that snapped back under the tracker read as a collision).
 
 Before the column, ui.ts cached the default as though it were the
 player's own spot and saved it with the window positions, so a player
@@ -29,7 +27,6 @@ lands there again whenever the column is empty.
 
 ===========================================================================
 */
-import { QUEST_TRACKER_WIDTH } from "@/engine/foundation/ui/quest-list";
 import { barOrigin } from "./right-column-layout";
 
 // The native default spot (CGInterface_ShowExtendedQuickSlot 0x69e330,
@@ -119,29 +116,6 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 
 	/*
 	================
-	yields
-
-	Whether the player's spot reaches into the column's stack.
-	================
-	*/
-	function yields( spot: Origin, width: number, extent: Extent ): boolean {
-		if ( column === undefined ) return false;
-		return spot[1] < column && spot[0] + extent[0] > width - QUEST_TRACKER_WIDTH;
-	}
-
-	/*
-	================
-	shownOrigin
-
-	The player's spot unless it yields to the column, else the default.
-	================
-	*/
-	function shownOrigin( width: number, extent: Extent ): Origin {
-		return placed && !yields( placed, width, extent ) ? placed : defaultOrigin( width, extent );
-	}
-
-	/*
-	================
 	compactOrigin
 	================
 	*/
@@ -166,7 +140,7 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 		origin( width: number, height: number, extent: Extent, compact: boolean ): Origin {
 			adopt( width, height, extent );
 			if ( compact ) return compactOrigin( width, height, extent );
-			return shownOrigin( width, extent );
+			return placed ?? defaultOrigin( width, extent );
 		},
 		/*
 		================
@@ -185,7 +159,7 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 			const compact = step.compactBandTop !== undefined;
 			const origin = compact ?
 				compactOrigin( step.width, step.height, step.extent ) :
-				shownOrigin( step.width, step.extent );
+				placed ?? defaultOrigin( step.width, step.extent );
 			// On compact the renderer fits the bar into a band of this
 			// height; storing a lower spot would strand the drag in a dead
 			// zone the fit pulls back from.
@@ -207,6 +181,17 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 		fit( width: number, height: number, extent: Extent ) {
 			if ( !placed ) return;
 			placed = [ Math.min( placed[0], width - extent[0] ), Math.min( placed[1], height - extent[1] ) ];
+		},
+		/*
+		================
+		columnBar
+
+		The bar as the right column's member, which the quest tracker steps
+		below: only at its default spot. A player's spot is their own.
+		================
+		*/
+		columnBar<T>( bounds: T | null ): T | null {
+			return placed ? null : bounds;
 		},
 		/*
 		================
