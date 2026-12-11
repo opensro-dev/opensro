@@ -159,8 +159,9 @@ func TestParseConfigDailyRunCap(t *testing.T) {
 TestShippedConfigIsTheOwners
 
 The shipped data file (config/jobwar/jobwar.json, the one SRO_JOB_WAR
-on loads with no SRO_JOB_WAR_FILE) has no schedule - v1 runs start
-only from /jobwar (owner, 2026-11-30) - and carries the owner's
+on loads with no SRO_JOB_WAR_FILE) runs Donwhang to Hotan every day at
+14:00 and 20:00 (owner, 2026-12-10; v1 shipped none, 2026-11-30) and
+carries the owner's
 rewards and caps (job EXP doubled and a 30 s arrival, owner
 2026-11-30) and its loads.
 ================
@@ -174,8 +175,14 @@ func TestShippedConfigIsTheOwners(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Schedule) != 0 {
-		t.Fatalf("schedule = %+v, want none in v1", cfg.Schedule)
+	wantAt := []time.Duration{14 * time.Hour, 20 * time.Hour}
+	if len(cfg.Schedule) != len(wantAt) {
+		t.Fatalf("schedule = %+v, want daily runs at 14:00 and 20:00", cfg.Schedule)
+	}
+	for i, slot := range cfg.Schedule {
+		if slot.At != wantAt[i] || len(slot.Days) != 0 || slot.Route != "donwhang-hotan" {
+			t.Fatalf("slot %d = %+v, want daily donwhang-hotan at %v", i, slot, wantAt[i])
+		}
 	}
 	// A load is two full transports (owner, 2026-12-01): 234 heaps of 40,
 	// 9,360 goods, at most 15 a run, 90 s immune after each, its goods
