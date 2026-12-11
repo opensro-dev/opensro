@@ -7,7 +7,9 @@ tools live in `apps/client-next/tools/perf`; run them from
 
 ## In-game developer diagnostics
 
-The ordinary minimap FPS icon shows only FPS and gameplay ping. To reveal the
+The minimap FPS icon shows render FPS, p95 frame time and gameplay ping.
+Render FPS counts completed visible game frames over two seconds. Chrome
+can still drop these frames before presentation. To reveal the
 separate `</>` developer icon beside it, run this in the browser console:
 
 ```js
@@ -69,6 +71,46 @@ is bounded by the Agent's login budget (a burst of 10, then one every 6 s), so
 a freshly admitted crowd has at most 32 peers; hold one crowd with
 `crowd-host.mjs` across benches, and hold a larger one from saved sessions
 (below). It measures what every drawn character costs (#3563).
+
+### Compare a recorded fight
+
+From `apps/client-next`, play the same file against the same bench preview
+twice. Supply its URL with `--base` on both runs if it differs from the
+probe endpoint.
+
+```
+node tools/perf/replay/player.mjs fight.sroreplay.json.gz --headed --presentation
+node tools/perf/replay/player.mjs fight.sroreplay.json.gz --headed --presentation --crowd-refresh
+```
+
+`--crowd-refresh` enables **Experimental → Graphics → High FPS in crowds**
+for this run. It is off by default. In a stationary scene with at least
+128 entities (including drops), the game schedules CPU character work
+around the 60 Hz HUD. It can draw the previous crowd for one more frame
+while publishing the new poses and effects, then prepare them on the
+following frame. This trades some motion fidelity for shorter frame gaps.
+The camera and GPU-clocked skeletal animation advance on each draw.
+Turning retests excluded bodies and effects against the current views.
+Local movement and predicted casts return to full updates.
+
+Headed playback uses normal display sync and opens the FPS readout.
+`--frame-limit` sets the game's cap. Headless runs and explicit
+`--unlocked` runs disable Chrome's frame limiter and vertical sync for
+throughput tests. This can overload the compositor.
+
+Check stream and input delivery, entry time, and whether the tab was
+hidden. The report separates `callbacks` (browser animation opportunities),
+`frames` (finished visible game updates) and `presentation` (full Chrome
+compositor updates, measured only with `--headed --presentation`). Use
+presentation FPS, p95 and p99 gaps to judge smoothness. The display's
+physical scanout is outside the browser measurement. At 239 Hz even a
+normal 4.18 ms interval exceeds the exact `over240` threshold.
+
+Recordings without a camera track use the client's starting view. Keep
+manual movement separate from still runs. For a separate diagnostic
+pass, add `--spans --gpu-time` and inspect `crowd-reused`, `crowd-staged`
+and the GPU passes. Capture `--trace` separately from `--presentation`.
+`tools/perf/replay/profile.mjs` also accepts `--crowd-refresh`.
 
 ### A large crowd held from saved sessions
 

@@ -25,6 +25,7 @@ export const OFF = Object.freeze( {
 	monsterGuide: false,
 	developerDiagnostics: false,
 	replayRecorder: false,
+	crowdRefresh: false,
 	postProcessing: false,
 	anisotropicFiltering: false,
 	heightFog: false,

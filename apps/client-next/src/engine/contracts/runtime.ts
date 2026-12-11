@@ -486,7 +486,13 @@ export interface Renderer extends Disposable {
 	setGeometryTransform( transform: Float32Array ): void;
 	setGeometry( data: Geometry | null ): void;
 	setImage( image: ImageBitmap | null ): void;
-	frame( viewport: Viewport, timeSeconds?: number, frameId?: number, probe?: RenderFrameProbe ): void | Promise<void>;
+	frame(
+		viewport: Viewport,
+		timeSeconds?: number,
+		frameId?: number,
+		probe?: RenderFrameProbe,
+		crowdFrame?: "refresh" | "reuse" | "stage"
+	): void | Promise<void>;
 	phase(): RuntimePhase;
 	error(): string | null;
 	/** The failure's stack when a frame threw it, else null (renderer_failed carries it, #4504). */

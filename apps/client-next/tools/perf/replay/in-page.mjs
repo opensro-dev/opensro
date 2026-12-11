@@ -31,6 +31,11 @@ export function bootState( { seed, character, tabKey, videoKey, video } ) {
 		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 	};
 	const frames = globalThis.__replayFrames = [];
+	globalThis.__replayRendered = [];
+	globalThis.__replayHidden = false;
+	document.addEventListener( "visibilitychange", () => {
+		if ( document.hidden ) globalThis.__replayHidden = true;
+	} );
 	const tick = () => {
 		frames.push( performance.timeOrigin + performance.now() );
 		requestAnimationFrame( tick );

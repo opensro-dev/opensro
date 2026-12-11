@@ -23,6 +23,59 @@ answer between (one frame of a 60 Hz client):
 // The native client's frame time at 60 frames a second.
 export const NATIVE_FRAME_MS = 16.666666666666668; // 1000 / 60
 
+// Port-only, custom (#6049). Count all world rows, including drops.
+// The fight spends CPU time both presenting these and preparing their draws.
+const CROWD_ROWS = 128;
+const CROWD_RESET_MS = 50;
+const CROWD_MIN_FRAMES = 3;
+const UI_LEAD_MS = 4;
+const DEADLINE_TOLERANCE_MS = 0.25;
+
+/*
+================
+createCrowdCadence
+
+Prefer the frame after a UI step for publishing actor state. Stage draws
+on the following frame, keeping the three CPU workloads apart. After
+two UI intervals publish even if the UI step was delayed. A new world,
+local movement or a newly selected target requires immediate preparation.
+Hidden maintenance, entry and small scenes always publish.
+================
+*/
+export function createCrowdCadence() {
+	let local = 0, target = 0, region = 0, last = -Infinity, next = -Infinity, frames = 0;
+	return {
+		frame(
+			now: number,
+			eligible: boolean,
+			count: number,
+			gid: number,
+			selected: number,
+			origin: number,
+			uiStepped = false
+		) {
+			if ( !eligible || count < CROWD_ROWS ) {
+				last = -Infinity;
+				return undefined;
+			}
+			const fresh = local !== gid || target !== selected || region !== origin || now < last ||
+				now - last >= CROWD_RESET_MS;
+			last = now;
+			local = gid;
+			target = selected;
+			region = origin;
+			frames++;
+			const aligned = uiStepped && frames >= CROWD_MIN_FRAMES && now + UI_LEAD_MS >= next;
+			if ( !fresh && !aligned && now + DEADLINE_TOLERANCE_MS < next + NATIVE_FRAME_MS ) {
+				return "reuse" as const;
+			}
+			frames = 0;
+			next = now + NATIVE_FRAME_MS;
+			return fresh || !aligned ? "refresh" as const : "stage" as const;
+		}
+	};
+}
+
 /*
 ================
 NativeCadence

@@ -969,7 +969,7 @@ export function createRenderer(
 		frame
 		================
 		*/
-		frame( viewport, timeSeconds = 0, frameId, probe ) {
+		frame( viewport, timeSeconds = 0, frameId, probe, crowdFrame ) {
 			probe?.renderBegin();
 			characters.profile( probe );
 			world.profile( probe );
@@ -1073,7 +1073,8 @@ export function createRenderer(
 					video.records[video.active][7] === 1,
 					world.night(),
 					video.records[video.active][12] === 1,
-					scene.reflectionMatrix
+					scene.reflectionMatrix,
+					crowdFrame
 				);
 				// The light effects behind a query draw after the world, in the
 				// deferred pass; the rest with the characters.

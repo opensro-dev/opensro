@@ -53,3 +53,17 @@ export function frameProbe(): FrameProbe | undefined {
 	if ( !import.meta.env.DEV && import.meta.env.MODE !== "bench" ) return undefined;
 	return (globalThis as { __worldProbeFrameProfiler?: FrameProbe; }).__worldProbeFrameProfiler;
 }
+
+/*
+================
+recordBenchFrame
+
+The replay's lightweight timestamp channel. Count finished visible frames,
+including when the optional, more expensive profiler is off.
+================
+*/
+export function recordBenchFrame( finished: number ) {
+	if ( !import.meta.env.DEV && import.meta.env.MODE !== "bench" ) return;
+	const frames = (globalThis as { __replayRendered?: number[]; }).__replayRendered;
+	if ( frames ) frames.push( performance.timeOrigin + finished );
+}

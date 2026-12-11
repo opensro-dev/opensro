@@ -272,7 +272,9 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		select: name => frontend.select( name ),
 		forward: event => {
 			ui.event( event );
-			uiCadence.reset();
+			// Deliver every delta. Repaint continuous drags on the UI clock,
+			// keeping presses, releases and cancellation immediate.
+			if ( event.kind !== "drag" ) uiCadence.reset();
 		}
 	} );
 	// Hosted deployments route /api to Agent. A build-time override supports a

@@ -97,7 +97,9 @@ export function createTelemetry( options: TelemetryOptions ) {
 		latest = sample;
 		const ping = sample.pingMs == null ? "—" : String( Math.round( sample.pingMs ) );
 		if ( fpsReadout && !fpsReadout.hidden ) {
-			fpsReadout.textContent = `${Math.round( sample.fps )} FPS · ${ping} ms`;
+			fpsReadout.textContent = `${Math.round( sample.fps )} render FPS · p95 ${
+				sample.p95FrameMs.toFixed( 1 )
+			} ms · ${ping} ms`;
 		}
 		if ( !enabled || readout.hidden ) return;
 		const ms = ( value: number ) => `${value.toFixed( value < 10 ? 1 : 0 )} ms`;

@@ -14,7 +14,7 @@ slack the sphere leaves; it proves no tighter bound safe by itself.
 */
 import type { CharacterActor, CharacterModel, CharacterPrimitive } from "@/engine/contracts/character";
 import { writeRegionOffsetXZ } from "@/engine/foundation/world/world-space";
-import { visibleFrustumSphere } from "@/engine/foundation/rendering/world-math";
+import { prepareViewFrustum, visibleFrustumSphere } from "@/engine/foundation/rendering/world-math";
 import { hypot3 } from "@/engine/foundation/math/hypot";
 import type { ActorTransforms } from "./actor-transforms";
 import type { CharacterModels } from "./character-models";
@@ -27,6 +27,13 @@ export const BODY_VOLUME_SCALE = 1.2;
 const FRUSTUM_WORDS = 30;
 const PLANE_WORDS = 5;
 const PLANE_LENGTH = 4;
+// In crowd mode admit one character height beyond the edge. The GPU
+// still clips against the current view. A faster turn retests the rejects.
+const CROWD_MARGIN = 18;
+const SPHERE_WORDS = 4;
+// Limit the change in the facing vector of a perspective view. A cut,
+// a changed orthographic view or a large jump needs new billboard axes.
+const MAX_TURN_DELTA = 0.18;
 // Skinned vertex layout: three position words, four influences.
 const POSITION_WORDS = 3;
 const INFLUENCES = 4;
@@ -143,6 +150,8 @@ createCharacterCulling
 export function createCharacterCulling( models: CharacterModels, poses: CharacterPoses, transforms: ActorTransforms ) {
 	// The culling sphere of the actor being tested, [x, y, z, radius]; reused.
 	const sphere = new Float64Array( 4 );
+	const rejected: number[] = [];
+	let guard = false;
 	// The last main (non-preview) frame's culling inputs and admitted
 	// actors, for the opt-in culling census only. One record, its fields
 	// overwritten each main frame; disposal clears it.
@@ -358,8 +367,40 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 	): boolean | undefined {
 		if ( !cullSphere( actor, frame.chains, frame.origin, sphere ) ) return undefined;
 		sphere[3] = Math.max( sphere[3]!, reach );
-		return !frusta.length ||
-			frusta.some( frustum => visibleFrustumSphere( frustum, sphere[0]!, sphere[1]!, sphere[2]!, sphere[3]! ) );
+		const radius = sphere[3]! + (guard ? CROWD_MARGIN : 0);
+		if (
+			!frusta.length ||
+			frusta.some( frustum => visibleFrustumSphere( frustum, sphere[0]!, sphere[1]!, sphere[2]!, radius ) )
+		) return true;
+		if ( guard ) rejected.push( sphere[0]!, sphere[1]!, sphere[2]!, sphere[3]! );
+		return false;
+	}
+
+	/*
+	================
+	covered
+
+	A small orbit can keep the previous draws when none of the bodies
+	or emitters outside the padded view now intersects the real view.
+	Use the matrix at preparation, never the preceding pointer event.
+	================
+	*/
+	function covered( before?: Float32Array, now?: Float32Array ): boolean {
+		if ( !before || !now ) return before === now;
+		if ( now.every( ( n, i ) => n === before[i] ) ) return true;
+		if ( !guard ) return false;
+		const length = hypot3( before[3]!, before[7]!, before[11]! );
+		if (
+			!length || hypot3( now[3]! - before[3]!, now[7]! - before[7]!, now[11]! - before[11]! ) >
+				length * MAX_TURN_DELTA
+		) return false;
+		const planes = prepareViewFrustum( now );
+		for ( let i = 0; i < rejected.length; i += SPHERE_WORDS ) {
+			if ( visibleFrustumSphere( planes, rejected[i]!, rejected[i + 1]!, rejected[i + 2]!, rejected[i + 3]! ) ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/*
@@ -390,6 +431,11 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 
 	return {
 		chainInView,
+		covered,
+		beginView( crowd: boolean ) {
+			rejected.length = 0;
+			guard = crowd;
+		},
 		/*
 		================
 		presentationView
@@ -476,6 +522,8 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 		================
 		*/
 		dispose() {
+			rejected.length = 0;
+			guard = false;
 			cullFrame.valid = false;
 			cullFrame.frusta = [];
 			cullFrame.visible = [];

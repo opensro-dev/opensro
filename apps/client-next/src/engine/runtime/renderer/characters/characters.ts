@@ -189,6 +189,17 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 	const owners = createOwners( random );
 	const { hooks, publication, materialClocks, deferred, hierarchy, rowStreams, batches, models } = owners;
 	const scene = owners.scene;
+	let pending = false;
+	let retained: {
+		geometry: GeometryCommands;
+		origin: number;
+		view: Float32Array;
+		reflection?: Float32Array;
+		deferredEnabled: boolean;
+		night: boolean;
+		dynamicAnimation: boolean;
+		output: GeometryDraw[];
+	} | undefined;
 	const { poses, culling, emitters, frameActors, plan, rows, draws } = owners;
 	// The current scene's authored per-block dungeon lights (dungeonLights());
 	// rows index it by their own dungeonBlock.
@@ -207,12 +218,19 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 	Opens a prepared frame on every owner that counts per frame.
 	================
 	*/
-	function beginFrame( geometry: GeometryCommands, seconds: number, deferredEnabled: boolean, night: boolean ) {
+	function beginFrame(
+		geometry: GeometryCommands,
+		seconds: number,
+		deferredEnabled: boolean,
+		night: boolean,
+		reuse: boolean
+	) {
+		if ( world && geometry.clockGpuBones ) geometry.clockGpuBones( seconds );
+		if ( reuse ) return;
 		const probe = hooks.probe();
 		probe?.characterBegin();
 		deferred.begin( seconds, frameActors.hasDeferred() ? publication.actors() : [], deferredEnabled, night );
 		poses.beginFrame( seconds, !!geometry.prepareGpuBones, world );
-		if ( world && geometry.clockGpuBones ) geometry.clockGpuBones( seconds );
 		gpuAnimation = geometry.gpuAnimationStats;
 		draws.beginFrame();
 		frameGroups = 0;
@@ -497,6 +515,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		================
 		*/
 		animation( id: string, name: string, source: NativeClip ): number {
+			retained = undefined;
 			const { bytes, rebuilt } = models.animation( id, name, source );
 			for ( let keyIndex = 0, keyList = rebuilt; keyIndex < keyList.length; keyIndex++ ) {
 				const key = keyList[keyIndex]!;
@@ -524,6 +543,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		================
 		*/
 		model( id: string, model: CharacterModel, images: WorldTexture[] ) {
+			retained = undefined;
 			models.model( id, model, images );
 		},
 		/*
@@ -535,6 +555,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		================
 		*/
 		assembly( id: string, base: string, parts: readonly CharacterAttachment[] ) {
+			if ( !models.has( id ) ) retained = undefined;
 			models.assembly( id, base, parts );
 		},
 		/*
@@ -579,6 +600,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 			clocks?: ActorClocks
 		) {
 			const changed = publication.publish( value, portraitActors, clocks );
+			pending = true;
 			models.published();
 			rows.published();
 			frameActors.published();
@@ -598,6 +620,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 			portraitActors: readonly CharacterActor[] = []
 		) {
 			const changed = publication.publishSlots( value, portraitActors );
+			pending = true;
 			models.published();
 			rows.published();
 			frameActors.published();
@@ -612,6 +635,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		================
 		*/
 		dungeonLights( value: readonly (readonly DungeonBlockLight[])[] | undefined ) {
+			if ( blockLights !== value ) retained = undefined;
 			blockLights = value;
 		},
 		/*
@@ -635,6 +659,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		================
 		*/
 		setRenderMode( mode: number, enabled: boolean ) {
+			retained = undefined;
 			if ( mode === GRAPHIC_OPTION_CHARACTERS ) charactersShown = enabled;
 		},
 		/*
@@ -648,6 +673,8 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		================
 		*/
 		releaseRetired( geometry: GeometryCommands ) {
+			retained = undefined;
+			owners.picking.reset();
 			batches.releaseRetired( geometry );
 		},
 		/*
@@ -671,14 +698,41 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 			deferredEnabled = true,
 			night = true,
 			dynamicAnimation = false,
-			reflectedView?: Float32Array
+			reflectedView?: Float32Array,
+			crowdFrame?: "refresh" | "reuse" | "stage"
 		): GeometryDraw[] {
+			// A retained world still submits all its draws. The device samples
+			// clocked skeletons and culls opaque instances every display frame.
+			// A turning camera retests what the CPU excluded (including effects).
+			const previous = retained;
+			const probe = hooks.probe();
+			if (
+				(crowdFrame === "stage" || (crowdFrame === "reuse" && !pending)) &&
+				previous && world && !preview && charactersShown &&
+				geometry === previous.geometry && origin === previous.origin &&
+				(crowdFrame === "stage" || !models.dirty()) &&
+				deferredEnabled === previous.deferredEnabled && night === previous.night &&
+				dynamicAnimation === previous.dynamicAnimation &&
+				culling.covered( previous.view, view ) && culling.covered( previous.reflection, reflectedView )
+			) {
+				beginFrame( geometry, seconds, deferredEnabled, night, true );
+				if ( crowdFrame === "stage" ) {
+					probe?.characterCount( "crowd-staged", 1 );
+					retained = undefined;
+				}
+				probe?.characterCount( "crowd-reused", 1 );
+				return previous.output;
+			}
+			retained = undefined;
+			pending = false;
+			owners.picking.reset();
 			frameActors.begin();
 			if ( !charactersShown ) return [];
-			beginFrame( geometry, seconds, deferredEnabled, night );
+			beginFrame( geometry, seconds, deferredEnabled, night, false );
 			const options = { preview, seconds, deferredEnabled, night, dynamicAnimation, world };
 			const frame = frameOf( geometry, images, origin, view, options );
 			const frusta = [ view, reflectedView ].filter( ( v ): v is Float32Array => !!v ).map( prepareViewFrustum );
+			culling.beginView( !!crowdFrame && world && !preview );
 			emitters.testHeld( frame, frusta );
 			const planned = plan.plan( frame, culling.selectBodies( frame, frusta ) );
 			emitters.simulate( frame, planned.simulated );
@@ -696,11 +750,22 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 			}
 			owners.sockets.queue( draws.prepared() );
 			if ( world ) geometry.publishActors?.( scene.update() );
-			const probe = hooks.probe();
 			probe?.characterMark( "character-upload" );
 			probe?.characterCount( "pose-evaluations", poses.evaluations() );
 			frameGroups = planned.grouped.size;
 			poses.endFrame();
+			if ( crowdFrame && world && !preview && view ) {
+				retained = {
+					geometry,
+					origin,
+					view: view.slice(),
+					reflection: reflectedView?.slice(),
+					deferredEnabled,
+					night,
+					dynamicAnimation,
+					output: frame.output
+				};
+			}
 			return frame.output;
 		},
 		/*
@@ -711,6 +776,8 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		================
 		*/
 		invalidate() {
+			retained = undefined;
+			owners.picking.reset();
 			clearRowStreams( rowStreams );
 			scene.invalidate();
 			batches.invalidate();
@@ -725,6 +792,8 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		================
 		*/
 		dispose( geometry: GeometryCommands | null, images: ImageCommands | null ) {
+			retained = undefined;
+			owners.picking.reset();
 			if ( disposed ) return;
 			disposed = true;
 			clearRowStreams( rowStreams );

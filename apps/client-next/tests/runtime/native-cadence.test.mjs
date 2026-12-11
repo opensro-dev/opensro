@@ -12,7 +12,7 @@ import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { createNativeCadence, NATIVE_FRAME_MS } = await import(
+const { createCrowdCadence, createNativeCadence, NATIVE_FRAME_MS } = await import(
 	sourceFileUrl( "src/engine/foundation/rendering/native-cadence.ts" ).href
 );
 
@@ -37,4 +37,39 @@ test("a reset picks on the very next frame, and a clock that steps back does not
 	cadence.reset();
 	assert.equal( cadence.due( 102 ), true );
 	assert.equal( cadence.due( 50 ), true );
+});
+
+test("crowds separate UI, publication and draw preparation on a 240 Hz display", () => {
+	const cadence = createCrowdCadence();
+	const frame = ( now, afterUi = false ) => cadence.frame( now, true, 128, 1, 0, 257, afterUi );
+	const frames = Array.from( { length: 240 }, ( _, i ) => frame( i * 1000 / 240, i % 4 === 1 ) );
+	assert.equal( frames.filter( f => f === "refresh" ).length, 1 );
+	assert.equal( frames.filter( f => f === "stage" ).length, 59 );
+	assert.equal( frames.filter( f => f === "reuse" ).length, 180 );
+	assert.deepEqual( frames.slice( 4, 8 ), [ "reuse", "stage", "reuse", "reuse" ] );
+	for ( let i = 0; i < 10; i++ ) assert.equal( frame( i * 50 ), "refresh" );
+});
+
+test("a missed UI tick cannot starve the crowd", () => {
+	const cadence = createCrowdCadence();
+	const frame = now => cadence.frame( now, true, 128, 1, 0, 257 );
+	assert.equal( frame( 0 ), "refresh" );
+	assert.equal( frame( 25 ), "reuse" );
+	assert.equal( frame( 34 ), "refresh" );
+	assert.equal( frame( 35 ), "reuse" );
+	assert.equal( frame( 2 ), "refresh" );
+});
+
+test("exit, small scenes, a new player, a target change or a new region break crowd reuse", () => {
+	const { frame } = createCrowdCadence();
+	assert.equal( frame( 0, true, 200, 1, 0, 257 ), "refresh" );
+	assert.equal( frame( 1, true, 200, 1, 0, 257 ), "reuse" );
+	assert.equal( frame( 2, false, 200, 1, 0, 257 ), undefined );
+	assert.equal( frame( 3, true, 200, 1, 0, 257 ), "refresh" );
+	assert.equal( frame( 4, true, 127, 1, 0, 257 ), undefined );
+	assert.equal( frame( 5, true, 200, 1, 0, 257 ), "refresh" );
+	assert.equal( frame( 6, true, 200, 2, 0, 257 ), "refresh" );
+	assert.equal( frame( 7, true, 200, 2, 3, 257 ), "refresh" );
+	assert.equal( frame( 8, true, 200, 2, 3, 258 ), "refresh" );
+	assert.equal( frame( 9, true, 200, 2, 3, 258 ), "reuse" );
 });

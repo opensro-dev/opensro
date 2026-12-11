@@ -3,7 +3,7 @@
 
 window-capture.mjs - what a replay measures over its world window
 
-The frames drawn between the world's opening and the stream's end, and
+Frame timings between the world's opening and the stream's end, and
 the captures a run asks for around that window (profile.mjs runs one per
 pass, since each costs the frames it measures): the frame probe's
 window (frame-measure.mjs), the renderer's GPU pass times (gpu-time.mjs)
@@ -41,7 +41,8 @@ const PERCENTILES = [ 0.5, 0.95, 0.99 ];
 ================
 frameReport
 
-The frames drawn between the stream's start and end.
+Intervals in one clock domain. Callers label browser callbacks, finished
+game frames and compositor presentations independently.
 ================
 */
 export function frameReport( stamps, t0, done ) {
@@ -117,18 +118,66 @@ times, a Chrome trace. Answers what each captured.
 ================
 */
 export async function captureWindow( page, options, ended ) {
+	const display = options.presentation ?
+		await startChromeTraceCapture( page, { categories: [ "benchmark", "blink.user_timing" ] } ) :
+		null;
+	// Match the trace clock to the stream. Reading the probe and stopping
+	// tracing may take much longer than a frame after the final packet.
+	const start = display ?
+		await page.evaluate( () => performance.timeOrigin + performance.mark( "sro-replay-start" ).startTime ) :
+		0;
 	const gpuCursor = options.gpuTime ? await gpuTimingCursor( page ) : null;
 	const traced = options.trace ? traceWindow( page, options, ended() ) : null;
 	const probe = options.probe ?
 		await measure( page, "replay", MEASURE_UNBOUNDED_MS, () => ended() ) :
 		(await ended(), null);
 	if ( traced ) await traced;
-	if ( gpuCursor === null ) return { probe };
+	const presentation = display ?
+		presentationReport( (await display.stop()).traceEvents, (await ended())[1] - start ) :
+		undefined;
+	if ( gpuCursor === null ) return { probe, presentation };
 	await new Promise( resolve => setTimeout( resolve, GPU_TIMING_SETTLE_MS ) );
 	const timed = await gpuTimingSince( page, gpuCursor );
 	return {
 		probe,
+		presentation,
 		gpuTime: summarizeGpuTiming( timed.samples ),
 		gpuTimeFailures: { failed: timed.failed, skipped: timed.skipped, omittedPasses: timed.omittedPasses }
 	};
+}
+
+/*
+================
+presentationReport
+
+Chrome PipelineReporter slices carry state on begin and presentation
+time on end. Local ids are scoped to a process and may be reused.
+Count the page's full updates once, excluding forked partial reports
+for the same swap. These are compositor timestamps, not panel scans.
+================
+*/
+export function presentationReport( events, durationMs ) {
+	const open = new Map(), presented = new Set();
+	const microsPerMs = 1000;
+	const start = events.find( e => e.name === "sro-replay-start" );
+	if ( !start || !(durationMs > 0) ) throw Error( "Missing replay presentation window" );
+	const end = start.ts + durationMs * microsPerMs;
+	let dropped = 0;
+	const reports = events.filter( e => e.name === "PipelineReporter" && e.pid === start.pid && e.ts <= end )
+		.sort( ( a, b ) => a.ts - b.ts );
+	for ( const event of reports ) {
+		if ( event.id2?.local === undefined ) continue;
+		const key = event.pid + "/" + event.id2.local;
+		if ( event.ph === "b" ) {
+			open.set( key, event.args?.frame_reporter );
+		} else if ( event.ph === "e" ) {
+			const report = open.get( key );
+			open.delete( key );
+			if ( event.ts < start.ts || !report?.has_main_animation || report.frame_type === "FORKED" ) continue;
+			if ( report.state === "STATE_PRESENTED_ALL" ) presented.add( event.ts / microsPerMs );
+			if ( report.state === "STATE_DROPPED" ) dropped++;
+		}
+	}
+	if ( presented.size < 2 ) throw Error( "No usable Chrome presentation timestamps" );
+	return { ...frameReport( [ ...presented ], -Infinity, Infinity ), dropped };
 }

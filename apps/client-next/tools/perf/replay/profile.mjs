@@ -4,7 +4,7 @@
 profile.mjs - where a replayed live session's frame time goes
 
 Usage: node tools/perf/replay/profile.mjs FILE --out DIR [--base URL] [--seed N] [--top N]
-       [--until S] [--trace-seconds N] [--clean]
+       [--until S] [--trace-seconds N] [--clean] [--crowd-refresh]
 
 Plays one recording (player.mjs) once per capture, so no capture's own
 cost lands in another's numbers:
@@ -39,7 +39,7 @@ import { play } from "./player.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../../scripts/lib/probeEndpoints.mjs";
 
 const USAGE = "usage: node tools/perf/replay/profile.mjs FILE --out DIR [--base URL] [--seed N] [--top N] " +
-	"[--until S] [--trace-seconds N] [--clean]";
+	"[--until S] [--trace-seconds N] [--clean] [--crowd-refresh]";
 const CLIENT_ROOT = fileURLToPath( new URL( "../../../", import.meta.url ) );
 const ANALYZER = path.join( CLIENT_ROOT, "tools/perf/analyze/trace.mjs" );
 // The bench bundle's source maps (vite.config.mjs bench outDir).
@@ -87,6 +87,7 @@ function parseArgs( argv ) {
 		top: DEFAULT_TOP,
 		until: DEFAULT_UNTIL_S,
 		traceSeconds: DEFAULT_TRACE_S,
+		crowdRefresh: false,
 		clean: false
 	};
 	for ( let i = 0; i < argv.length; i++ ) {
@@ -98,6 +99,7 @@ function parseArgs( argv ) {
 		else if ( arg === "--until" ) options.until = Number( argv[++i] );
 		else if ( arg === "--trace-seconds" ) options.traceSeconds = Number( argv[++i] );
 		else if ( arg === "--clean" ) options.clean = true;
+		else if ( arg === "--crowd-refresh" ) options.crowdRefresh = true;
 		else if ( !options.file ) options.file = arg;
 		else throw Error( USAGE );
 	}
@@ -132,6 +134,7 @@ async function pass( options, name, captures ) {
 			file: options.file,
 			base: options.base,
 			seed: options.seed,
+			crowdRefresh: options.crowdRefresh,
 			headed: false,
 			tail: 0,
 			shot: null,
@@ -168,7 +171,7 @@ function headline( report ) {
 	return [
 		`replay ${report.character}, ${report.view.width}x${report.view.height}@${report.view.dpr}, ` +
 		`window ${report.stream.seconds} s of stream, latest server frame ${report.stream.worldLateMs} ms late, entry ${report.entryMs} ms`,
-		`fps ${frames.fps} (${frames.frames} frames)  interval p50 ${frames.p50Ms} p95 ${frames.p95Ms} p99 ${frames.p99Ms} max ${frames.maxMs} ms`,
+		`render fps ${frames.fps} (${frames.frames} intervals)  p50 ${frames.p50Ms} p95 ${frames.p95Ms} p99 ${frames.p99Ms} max ${frames.maxMs} ms`,
 		`over the 240 fps frame (${
 			ms( FRAME_240_MS )
 		} ms): ${frames.over240} of ${frames.frames}; over 8 ms: ${frames.over8Ms}`,
