@@ -154,6 +154,7 @@ type pvpDuelFighter struct {
 	id        int64
 	name      string
 	side      int
+	mark      int
 	rating    int
 	home      simulation.Spawn
 	homeWorld instance.ID

@@ -9,7 +9,8 @@ has pvpDuelLeashGraceMs to come back; coming back clears the warning,
 staying out forfeits the match for their side. A teleport out (the
 escape items are refused, pvpduel_relation.go) lands far outside and so
 forfeits after the same warning. The dead are not leashed: a death is a
-round lost wherever it happens. A fighter who is offline without the
+round lost wherever it happens, and the reset stands the fallen up back
+inside the fight (pvpDuelReturnToMark). A fighter who is offline without the
 logout hook having run (a lost session) forfeits at once.
 
 ===========================================================================

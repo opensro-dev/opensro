@@ -9,8 +9,10 @@ runs:
 	- opponents are enemies during a round and untouchable during the
 	  countdown, the reset and the verdict; teammates are allies;
 	- nobody outside the match can hit, heal or buff a fighter, and a
-	  fighter can do none of it to them (monsters are not players and
-	  stay as they are: a monster's kill loses the round);
+	  fighter can do none of it to them;
+	- no monster sees a fighter: none acquires, chases, strikes or
+	  splashes them until they go home (PlayerSealedFromMonsters), so a
+	  wandering monster never decides a round;
 	- a fighter's death is a team death (pk.DeathTeam, as the Battle
 	  Arena's: no EXP loss, no drop, no murder, no PK point);
 	- a fighter's own rebirth request is consumed: the match stands the
@@ -150,6 +152,34 @@ func (rt *Runtime) pvpDuelFighting(c *enterworld.Character) bool {
 	defer event.mu.Unlock()
 	match, _ := event.matchOf(c)
 	return match != nil && match.phase != wire.PvpDuelPhaseOver
+}
+
+/*
+================
+PlayerSealedFromMonsters
+
+Whether a player fights in a match, verdict included, so the monsters
+leave them be (the monster leg, area victims and attack commands ask).
+Asked for every player at every monster leg: the switch off or no
+match running answers before the character lookup.
+================
+*/
+func (rt *Runtime) PlayerSealedFromMonsters(division string, playerGID uint32) bool {
+	event := rt.pvpDuel
+	if event == nil {
+		return false
+	}
+	event.mu.Lock()
+	idle := len(event.fighting) == 0
+	event.mu.Unlock()
+	if idle {
+		return false
+	}
+	c := rt.findCharacterByGid(division, playerGID)
+	event.mu.Lock()
+	defer event.mu.Unlock()
+	match, _ := event.matchOf(c)
+	return match != nil
 }
 
 /*

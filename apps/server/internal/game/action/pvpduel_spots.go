@@ -6,11 +6,13 @@ pvpduel_spots.go - where ranked duels are fought
 Port-only, custom (SRO_PVP_QUEUE, pvpduel.go). Twenty-four open field
 spots spread over the map, each in a battlefield region (the region's
 player-combat flag, worldgeom.RegionPlayerCombat), on walkable terrain,
-with the ground walkable 15 m out on both axes, outside every closed
-object, and at least 70 m from every monster nest (npcpos), so a duel
-rarely meets a monster. Y is the terrain height at the spot. Chosen
-once from the game data; TestPvpDuelSpotsAreOpenField holds every row
-to those rules.
+with the ground walkable 15 m out on both axes, the spot and every
+side's marks outside every closed object, a straight walk between any
+two opposing marks, and at least 70 m from every monster nest (npcpos).
+Y is the terrain height at the spot. Chosen once from the game data;
+TestPvpDuelSpotsAreOpenField holds every row to those rules. Two rows
+were moved on 2026-12-11 (0x6678 and 0x6B6D), whose one side stood
+inside a closed object: the other side was held at its wall.
 
 The sides stand 15 m either side of the spot on the x axis, facing
 each other; a 2v2 partner stands 4 m nearer the middle.
@@ -53,13 +55,13 @@ var pvpDuelSpots = []simulation.Spawn{
 	{RegionID: 0x634B, X: 1600, Y: -11.1, Z: 1600},  // sector 75,99
 	{RegionID: 0x6460, X: 1400, Y: 250.8, Z: 1400},  // sector 96,100
 	{RegionID: 0x655A, X: 200, Y: 38.2, Z: 1200},    // sector 90,101
+	{RegionID: 0x6577, X: 1600, Y: 295.8, Z: 1600},  // sector 119,101
 	{RegionID: 0x6585, X: 1200, Y: -232.4, Z: 600},  // sector 133,101
-	{RegionID: 0x6678, X: 1400, Y: 180.3, Z: 1600},  // sector 120,102
 	{RegionID: 0x6768, X: 400, Y: 246.0, Z: 400},    // sector 104,103
 	{RegionID: 0x6781, X: 1400, Y: 83.9, Z: 600},    // sector 129,103
 	{RegionID: 0x695F, X: 200, Y: 386.7, Z: 200},    // sector 95,105
 	{RegionID: 0x6A75, X: 1400, Y: 142.7, Z: 600},   // sector 117,106
-	{RegionID: 0x6B6D, X: 200, Y: 180.0, Z: 200},    // sector 109,107
+	{RegionID: 0x6B6A, X: 1800, Y: 180.4, Z: 400},   // sector 106,107
 }
 
 /*

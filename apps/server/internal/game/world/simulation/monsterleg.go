@@ -6,8 +6,10 @@ monsterleg.go - monster leg admission, candidate capture and dispatch
 package simulation
 
 import (
-	worldgeom "opensro.online/server/internal/game/world"
 	"time"
+
+	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/instance"
 )
 
 // RunMonsterLeg advances actors independently of observer interest.
@@ -169,21 +171,7 @@ func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapsho
 		// commit armed, and the remainder sweep has nothing to add.
 		batch.actors = ops.recheckPendingBatch(batch, nowMs, stats)
 		batches[batchIndex].actors = batch.actors
-		var players []playerPose
-		for _, session := range combatants {
-			if session.DivisionID != divisionID || session.Population != batch.key.lease || !session.CombatEligible {
-				continue
-			}
-			player := sessionPlayerPose(session, nowMs)
-			if ops.FirstAttackGuard != nil {
-				player.Guard = ops.FirstAttackGuard(divisionID, player.Gid, nowMs)
-			}
-			if ops.PlayerStoneCursed != nil {
-				player.StoneCursed = ops.PlayerStoneCursed(divisionID, player.Gid)
-			}
-			players = append(players, player)
-			players = appendCompanionTargets(players, ops.companionTargets(divisionID, player, nowMs))
-		}
+		players := ops.legPlayers(divisionID, batch.key.lease, combatants, nowMs)
 		ops.Monsters.watchSightQuiet(batch.key, players, nowMs)
 		view := ops.Monsters.legSnapshot(batch.key, batch.actors)
 		if ops.pooledLeg() && len(batch.actors) > 1 {
@@ -256,4 +244,37 @@ func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapsho
 	if stats.total >= SlowHookThreshold {
 		stats.logSlow(ops.divisionID)
 	}
+}
+
+/*
+==================
+legPlayers
+
+The players one batch's monsters weigh: the living sessions of the
+batch's world, each with its first-attack protection and stone curse,
+followed by its companions. A sealed player (PlayerSealed, a ranked
+duel's fighter) and their companions are left out, so no monster
+acquires, chases or splashes them.
+==================
+*/
+func (ops *MonsterMoverOps) legPlayers(divisionID string, lease instance.Lease, combatants []SessionSnapshot, nowMs int64) []playerPose {
+	var players []playerPose
+	for _, session := range combatants {
+		if session.DivisionID != divisionID || session.Population != lease || !session.CombatEligible {
+			continue
+		}
+		player := sessionPlayerPose(session, nowMs)
+		if ops.PlayerSealed != nil && ops.PlayerSealed(divisionID, player.Gid) {
+			continue
+		}
+		if ops.FirstAttackGuard != nil {
+			player.Guard = ops.FirstAttackGuard(divisionID, player.Gid, nowMs)
+		}
+		if ops.PlayerStoneCursed != nil {
+			player.StoneCursed = ops.PlayerStoneCursed(divisionID, player.Gid)
+		}
+		players = append(players, player)
+		players = appendCompanionTargets(players, ops.companionTargets(divisionID, player, nowMs))
+	}
+	return players
 }

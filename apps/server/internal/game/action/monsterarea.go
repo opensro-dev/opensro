@@ -324,6 +324,9 @@ func (rt *Runtime) monsterAreaCandidates(in monsterStrikeInput) []monsterAreaVic
 		if _, sameWorld := rt.characterMonsterFor(in.division, view.owner.Name, view.worldInstance, in.instance.Gid); !sameWorld {
 			continue
 		}
+		if rt.PlayerSealedFromMonsters(in.division, view.gid) {
+			continue
+		}
 		gid := view.gid
 		guard := rt.FirstAttackGuard(in.division, gid, in.now)
 		player := monsterAreaVictim{owner: view.owner, gid: gid, radius: view.radius,

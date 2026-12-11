@@ -6,9 +6,12 @@ pvpduel_match.go - the ranked duel's matches: trip out, rounds, verdict
 Port-only, custom (SRO_PVP_QUEUE, pvpduel.go). A found pair is moved to
 a free field spot, healed, and held in a 20 s protected countdown. A
 round ends when one side has nobody standing; every round begins with
-everyone standing, full and rid of the last round's abnormal states
-(a poison or a wandering monster in the protected pause decides
-nothing); both sides down at once,
+everyone standing, full, rid of the last round's abnormal states (a
+poison or a wandering monster in the protected pause decides nothing)
+and inside the fight: one who fell or walked past the radius goes back
+to their own mark, so a death out there costs the round, never the
+match (the leash would otherwise forfeit them as they stand up); both
+sides down at once,
 or a 90 s round whose sides hold the same share of health, replays it.
 First to three round wins takes the match; after nine rounds the side
 with more wins takes it and a tie is a void draw. The verdict settles
@@ -96,7 +99,7 @@ func (rt *Runtime) pvpDuelSeatSide(match *pvpDuelMatch, side int, entry pvpqueue
 		if rt.pvpDuelBlocked(match.division, c) != 0 {
 			return false
 		}
-		f := &pvpDuelFighter{id: c.ID, name: c.Name, side: side, rating: rt.pvpDuel.ratings.Get(c.ID, match.mode).Rating,
+		f := &pvpDuelFighter{id: c.ID, name: c.Name, side: side, mark: i, rating: rt.pvpDuel.ratings.Get(c.ID, match.mode).Rating,
 			home: rt.LiveSpawnFor(match.division, c), homeWorld: instance.ID(domain.CharacterWorldInstance(c))}
 		mark := pvpDuelMark(match.spot, side, i)
 		if !rt.relocateCharacter(match.division, c, "pvp-duel-out", func() (travelPoint, bool) {
@@ -388,10 +391,32 @@ pvpDuelRestoreAll
 */
 func (rt *Runtime) pvpDuelRestoreAll(match *pvpDuelMatch) {
 	for _, f := range match.fighters {
-		if c := rt.findCharacterByID(match.division, f.id); !f.gone && c != nil {
-			rt.pvpDuelRestore(match.division, c)
+		c := rt.findCharacterByID(match.division, f.id)
+		if f.gone || c == nil {
+			continue
 		}
+		rt.pvpDuelRestore(match.division, c)
+		rt.pvpDuelReturnToMark(match, f, c)
 	}
+}
+
+/*
+================
+pvpDuelReturnToMark
+
+Puts a fighter who stands outside the fight back on their own mark. A
+fighter inside stays where they stand, which spares everyone a trip
+each round; a refused move leaves them to the leash.
+================
+*/
+func (rt *Runtime) pvpDuelReturnToMark(match *pvpDuelMatch, f *pvpDuelFighter, c *enterworld.Character) {
+	if !rt.pvpDuelOutside(match, f, c) {
+		return
+	}
+	mark := pvpDuelMark(match.spot, f.side, f.mark)
+	rt.relocateCharacter(match.division, c, "pvp-duel-mark", func() (travelPoint, bool) {
+		return travelPoint{spawn: mark, world: f.homeWorld}, true
+	})
 }
 
 /*
