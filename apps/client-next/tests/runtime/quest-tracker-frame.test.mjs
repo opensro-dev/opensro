@@ -207,6 +207,7 @@ test("on, the tracker starts hidden and the quest list's switch shows and hides 
 });
 
 // The quest list window's rect on screen (questlist.2dt root, 624 x 369).
+/** @type {[number, number, number, number]} */
 const LIST_WINDOW = [ 100, 50, 624, 369 ];
 
 test("the quest list's switch draws in the map's checkbox faces and reads the tracker's state", () => {

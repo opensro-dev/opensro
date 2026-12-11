@@ -155,11 +155,11 @@ export function createQuestTrackerFrame() {
 		window's rect.
 		================
 		*/
-		drawSwitch( frame: UiFrame, window: UiRect ) {
+		drawSwitch( frame: UiFrame, list: UiRect ) {
 			const foot: UiRect = [
-				window[0],
-				window[1] + window[3] - SWITCH_FOOT_TUCK,
-				window[2],
+				list[0],
+				list[1] + list[3] - SWITCH_FOOT_TUCK,
+				list[2],
 				SWITCH_FOOT_HEIGHT
 			];
 			const corner: Origin = [ foot[0], foot[1] ];
