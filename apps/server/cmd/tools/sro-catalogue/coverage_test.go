@@ -267,6 +267,16 @@ func (fx *flipFixture) buildErr(t *testing.T, family string) ([]byte, error) {
 		}
 		return marshal(catalogue.BuildQuests(catalogue.QuestSource{Catalog: catalog, Definitions: definitions,
 			Text: englishText(fx.dir), Listed: listedQuests(fx.dir), ItemID: fx.itemID, Levels: fx.levels})), nil
+	case "magic-pop":
+		levelCap, err := progression.LevelCapFromEnv()
+		if err != nil {
+			return nil, err
+		}
+		pool, err := catalogue.BuildMagicPop(fx.dir, fx.items, levelCap)
+		if err != nil {
+			return nil, err
+		}
+		return marshal(pool), nil
 	case "events":
 		return marshal(catalogue.BuildEvents(fx.header, fx.itemID)), nil
 	case "alchemy":
@@ -408,6 +418,8 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		{"SRO_CHRISTMAS_WEEKLY_GIFTS", "on", christmas, "events", ""},
 		{"SRO_GACHA_EARN_SOURCES", "on", sook, "events", ""},
 		{"SRO_TOMB_TREASURE_BOXES", "on", nil, "monsters", ""},
+		{"SRO_GACHA_POOL_V2", "off", map[string]string{"SRO_MAGIC_POP_V1696": "off"}, "magic-pop", ""},
+		{"SRO_MAGIC_POP_SEAL_CHANCES", "star=44,moon=9,sun=2", nil, "magic-pop", ""},
 		{"SRO_ALCHEMY_RATES", "off", nil, "alchemy", ""},
 		{"SRO_ALCHEMY_MAX_PLUS", "11", nil, "alchemy", ""},
 	}
@@ -415,6 +427,7 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 	// over the shipped data can show, and the test that proves the
 	// reader instead. Every other modelled setting flips above.
 	flipUnitProven := map[string]string{
+		"SRO_MAGIC_POP_V1696":           "the shipped native fixture has no v1.696 tables; action.TestConfigureGachaPicksTheTablesByFlag exercises the shared loader with both generations present",
 		"SRO_JANGAN_CAVE_EXTRA_NESTS":   "the copies are pinned by the monster package's TestWithJanganCaveExtraNests and the env read by its TestJanganCaveExtraNestsEnabled; every copy stands in its source nest's region on the same monster, so no monster or region in the catalogue can differ",
 		"SRO_NASRUN":                    "commerce.TestNasrunGoodsFollowTheSwitch proves both switches gate the optional imported token goods",
 		"SRO_NASRUN_UNIQUE_DROPS":       "commerce.TestNasrunGoodsFollowTheSwitch proves both switches gate the optional imported token goods",
