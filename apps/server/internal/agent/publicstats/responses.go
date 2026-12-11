@@ -137,6 +137,28 @@ type JobHonorResponse struct {
 	Rows        []JobHonorRow `json:"rows"`
 }
 
+// PvpBoardRow is one character on the PvP Kings board.
+type PvpBoardRow struct {
+	Rank   int    `json:"rank"`
+	Name   string `json:"name"`
+	Level  int64  `json:"level"`
+	Rating int    `json:"rating"`
+	Wins   int    `json:"wins"`
+	Losses int    `json:"losses"`
+}
+
+// PvpBoardResponse is GET /public/v1/leaderboards/pvp: one page (from
+// 0) of one mode's board, Elo down.
+type PvpBoardResponse struct {
+	Mode        string        `json:"mode"`
+	Page        int           `json:"page"`
+	PageSize    int           `json:"pageSize"`
+	Pages       int           `json:"pages"`
+	Total       int           `json:"total"`
+	GeneratedAt string        `json:"generatedAt"`
+	Rows        []PvpBoardRow `json:"rows"`
+}
+
 // LevelFirst is one P4 level milestone.
 type LevelFirst struct {
 	Level uint8  `json:"level"`

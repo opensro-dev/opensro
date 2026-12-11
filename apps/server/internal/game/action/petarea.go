@@ -55,7 +55,7 @@ func (rt *Runtime) petAreaTargets(step petCombatStep, primary petCombatTarget, s
 	var candidates []monsterAreaVictim
 	targets := make(map[uint32]petCombatTarget)
 	add := func(target petCombatTarget, radius float64) {
-		penguin := rt.AttackPetExpansion && companion.PetKind(step.pet.Codename) == "Penguin"
+		penguin := rt.petExpansionAllowed(step.snapshot, step.pet) && companion.PetKind(step.pet.Codename) == "Penguin"
 		if penguin && target.monster == nil {
 			return
 		}

@@ -170,6 +170,10 @@ func (rt *Runtime) returnCastAdmission(division string, c *enterworld.Character,
 		result.Frames = append(result.Frames, exchangeBanner(partySummonArenaLine))
 		return false
 	}
+	// Port-only, custom: nor from a ranked duel (pvpduel_relation.go).
+	if rt.pvpDuelEscapeRefused(c, result) {
+		return false
+	}
 	if rt.hasOpenSkillCast(division, c.Name) {
 		return false
 	}
@@ -662,6 +666,7 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 		rt.returnCasts.Delete(key)
 		return nil, nil
 	}
+	var previousCombatPets []combatPetModeVitals
 	var previous simulation.WorldState
 	var previousWorld *enterworld.CharacterWorld
 	var destination simulation.Spawn
@@ -706,7 +711,7 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 		writeBackWorld(c, state)
 		rt.notePlacement(c, "return-scroll")
 		c.World.MoveSegment = nil
-		setCharacterWorld(c, arrival.world)
+		previousCombatPets = rt.setCombatPetWorld(c, arrival.world)
 		c.NativeTeleportMode = 0
 		return true
 	}) {
@@ -731,6 +736,7 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 		rt.deps.UpdateDeferred(c, "return-scroll-world-rollback", func() bool {
 			rt.Worlds.Update(key, func() simulation.WorldState { return previous }, func(w *simulation.WorldState) { *w = previous })
 			c.World = previousWorld
+			restoreCombatPetModeVitals(previousCombatPets)
 			return true
 		})
 		return append([]wire.Frame{clearMode}, append(headActor, headPublic...)...), append([]wire.Frame{clearMode}, headPublic...)
@@ -758,6 +764,7 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 		rt.deps.UpdateDeferred(c, "return-scroll-entry-rollback", func() bool {
 			rt.Worlds.Update(key, func() simulation.WorldState { return previous }, func(w *simulation.WorldState) { *w = previous })
 			c.World = previousWorld
+			restoreCombatPetModeVitals(previousCombatPets)
 			return true
 		})
 		return append([]wire.Frame{clear}, append(headActor, headPublic...)...), append([]wire.Frame{clear}, headPublic...)

@@ -51,6 +51,7 @@ type TextdataItems struct {
 	byCodename             map[string]*ItemRef
 	byID                   map[uint32]*ItemRef
 	charactersByCodename   map[string]*CharacterRef
+	nativeAttackPetRefs    map[string]*CharacterRef
 	characterIDsByCodename map[string]characterIdentity // every service row (characterids.go)
 	summonableCharacters   []CharacterRef
 	// refusedSummonRows names service characterdata rows a summon item

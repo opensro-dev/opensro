@@ -266,7 +266,7 @@ func (rt *Runtime) SettleDeadExitPlace(division string, c *enterworld.Character)
 		next := *c.World
 		next.Spawn = worldSpawnFromMission(point.spawn)
 		c.World = &next
-		setCharacterWorld(c, point.world)
+		rt.setCombatPetWorld(c, point.world)
 		return true
 	})
 }
@@ -424,6 +424,9 @@ func (rt *Runtime) HandleLocalRebirth(
 	if result, consumed := rt.battleArenaRebirthRequest(divisionID, character); consumed {
 		return result
 	}
+	if result, consumed := rt.pvpDuelRebirthRequest(character); consumed {
+		return result
+	}
 	return rt.handleRebirthInDoor(divisionID, character, choice, false)
 }
 
@@ -459,6 +462,10 @@ func (rt *Runtime) prepareLocalRebirth(divisionID string, character *enterworld.
 	if arena, consumed := rt.battleArenaRebirthRequest(divisionID, character); consumed {
 		unlock()
 		return func() OpResult { return arena }, true
+	}
+	if duel, consumed := rt.pvpDuelRebirthRequest(character); consumed {
+		unlock()
+		return func() OpResult { return duel }, true
 	}
 	plan, result, ready := rt.planRebirth(divisionID, character, choice, false)
 	unlock()
@@ -630,7 +637,7 @@ func (rt *Runtime) planRebirth(
 		preview := corpse
 		preview.Spawn = destination
 		writeBackWorld(candidate, preview)
-		setCharacterWorld(candidate, arrival.world)
+		rt.setCombatPetWorld(candidate, arrival.world)
 		plan.destination = destination
 		// Re-entry is built against the destination world's membership.
 		// A same-world revival already holds it, so its corpus can be
@@ -739,7 +746,7 @@ func (rt *Runtime) commitRebirth(divisionID string, character *enterworld.Charac
 		writeBackWorld(character, state)
 		rt.notePlacement(character, "rebirth")
 		character.World.MoveSegment = nil
-		setCharacterWorld(character, arrivalWorld)
+		rt.setCombatPetWorld(character, arrivalWorld)
 		character.CurrentHP, character.CurrentMP = &restoredHP, &restoredMP
 		character.LastExpLoss = 0 // cleared by the native town teleport
 		character.DeathKind = 0   // cleared by the native town teleport

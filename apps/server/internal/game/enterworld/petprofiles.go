@@ -42,10 +42,19 @@ ApplyAttackPetProfiles
 */
 func (t *TextdataItems) ApplyAttackPetProfiles() {
 	t.once.Do(t.load)
-	for _, ref := range t.charactersByCodename {
+	if t.nativeAttackPetRefs != nil {
+		return
+	}
+	t.ownRows()
+	t.nativeAttackPetRefs = make(map[string]*CharacterRef)
+	for code, ref := range t.charactersByCodename {
 		if ref.TidWord>>11 != 3 {
 			continue
 		}
+		t.nativeAttackPetRefs[code] = ref
+		projected := *ref
+		ref = &projected
+		t.charactersByCodename[code] = ref
 		p := companion.Profile(ref.Codename)
 		if p.Name == "Wolf" {
 			code := fmt.Sprintf("%s_%03d", p.CodenamePrefix, ref.Level)
@@ -93,4 +102,16 @@ func applyWolfGrowthStats(ref, wolf *CharacterRef) {
 	p.BlockRate, p.HitRate, p.CriticalRate = w.BlockRate, w.HitRate, w.CriticalRate
 	p.ElementResist = w.ElementResist
 	p.DefaultSkillIDs = w.DefaultSkillIDs
+}
+
+/*
+==================
+NativeAttackPetReference
+
+The original character row underneath startup-only pet balance.
+==================
+*/
+func (t *TextdataItems) NativeAttackPetReference(codename string) (*CharacterRef, bool) {
+	ref, found := t.nativeAttackPetRefs[codename]
+	return ref, found
 }

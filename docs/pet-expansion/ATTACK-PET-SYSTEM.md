@@ -51,7 +51,40 @@ Open pet information with **Insert**.
 ### Native health and level-90 progression
 
 Pet base maximum HP remains the native per-level character row. Equipment
-and defensive skills modify survival without replacing that base HP.
+and defensive skills modify survival without replacing that base HP. Ordinary
+D9 and D10 gear add 35% and 45% HP per piece. Seal multipliers apply before
+the three slots are summed, with the gear bonus capped at 300%. A level 90
+pet with 39,434 base HP can reach 157,736 HP from gear. Growth and Fellow
+pets use the same gear rules.
+
+Job suits and instances outside Forgotten World and Muhan wave defence disable the expansion combat
+bonuses and restore the original pet reference for effective stats. This
+includes Fortress War, Battle Arena, Styria Clash, Capture the Flag and Solo
+Survival. Solo Survival keeps its scripted ability exceptions, including Iron
+Hide. Free-battle capes dismiss growth pets. Entering a restricted mode
+clamps current HP to the new maximum. Returning to an eligible world raises
+the maximum without refilling HP.
+
+The three stocked recovery kits use pet level and effective max HP for
+growth and Fellow pets. Small gives 4 HP per pet level plus 0.8% of max HP.
+Large gives 9 plus 1.6%, and x-large gives 12 plus 2.0%. The final amount is
+rounded to the nearest HP. Mounts and job transports use standard recovery.
+All three kits share the 1.1-second server HP lane.
+
+A combat pet death starts a 60-second owner-wide timer for combat pet revival
+and summoning. Grass of Life costs 50,000 gold and restores 30% of effective
+HP and MP after the timer. Existing skill-based heals keep their own rules.
+Legacy Second Wind heals 15% at rank 1 with a 90-second timer and 33% at
+rank 10 with a 63-second timer. It triggers on an eligible monster attack
+while below 30% health.
+
+The GameWorld `pet_combat.damage.*` metrics report counts, damage totals and
+cumulative damage buckets for committed hits. Watch rank-10 Second Wind
+(33% healing on a 63-second timer) alongside these counters during the
+first week of Wave 1. The lanes distinguish damage
+to players, ordinary monsters and Uniques and damage from monsters or
+players and their companions. Sample the counters over time to compare
+damage rates during the balance review.
 
 Books unlock at pet levels **10 / 40 / 90**. The first two books reach rank
 10 at levels 40 and 90. The third book has a single rank, learned at level
@@ -229,7 +262,7 @@ server side shipped here:
 | --- | --- | --- |
 | Fox (`COS_P_FOX`, levels 1–140) | attack | The design's fifth pet: `pets` entry (120/30/65/65) plus 15 `skills` and 15 `treeSkills` rows on the wolf's implemented families, so the expansion serves it whole when `SRO_ATTACK_PET_EXPANSION` is on. |
 | Winter snowman (`COS_P_WINTER_SNOWMAN`) | pickup | No design entry: the pickup lane is generic. Its two scrolls (ordinary and event copy) summon it through the persistent summoner. |
-| Fellow kinds (`COS_F_*`) | fellow | Inference, recorded in `pet_import.py`: fellows ride the attack-pet lane — summoned by their rows' own band, fighting with their native per-level rows, no `petdesign` entry (the design is attack-pet only). |
+| Fellow kinds (`COS_F_*` and `COS_PET2_*`) | fellow | Their summon rows use the attack-pet band. They follow the level-matched Wolf profile, skill tree, gear eligibility and recovery rules in eligible worlds and use their own reference in restricted worlds. |
 
 Summon scrolls sell in the Item Mall's Pet shop (`SRO_MALL_CATEGORIES`
 on): the fox in Growth, the snowman's two scrolls with the silk pickup

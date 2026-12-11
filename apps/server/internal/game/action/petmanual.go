@@ -38,7 +38,7 @@ func (rt *Runtime) manualPetSkill(division string, owner, snapshot *enterworld.C
 	}
 	skill, _ := companion.PetSkill(pet, id)
 	state := rt.petSessionFor(division, owner.Name, gid)
-	ref, found := rt.cosReference(pet)
+	ref, found := rt.cosReference(pet, owner)
 	if state == nil || state.mover.AnyFollower() == nil || !found {
 		return petTrainingReceipt("The pet is not ready.")
 	}
@@ -79,7 +79,7 @@ func (rt *Runtime) manualPetSkill(division string, owner, snapshot *enterworld.C
 		public = append(public, wire.Frame{Opcode: wire.OpActionEmote,
 			Payload: wire.ActionEmotePush{Gid: gid, Action: skill.ID}.Encode()})
 		return OpResult{
-			Frames:    append(append([]wire.Frame{}, public...), rt.petTrainingStateFrames(updated, now)...),
+			Frames:    append(append([]wire.Frame{}, public...), rt.petTrainingStateFrames(updated, now, owner)...),
 			Broadcast: public,
 		}
 	case "Rejuvenating Plume":
@@ -151,7 +151,7 @@ func (rt *Runtime) manualPetSkill(division string, owner, snapshot *enterworld.C
 		if state.combat != nil && state.combat.castToken == 0 {
 			state.combat.nextAttackMs = now
 		}
-		order.Frames = append(order.Frames, rt.petTrainingStateFrames(owner.CompanionByGID(gid), now)...)
+		order.Frames = append(order.Frames, rt.petTrainingStateFrames(owner.CompanionByGID(gid), now, owner)...)
 		return order
 	}
 }

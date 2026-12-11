@@ -141,6 +141,9 @@ type Runtime struct {
 	// ConfigureBattleArena while SRO_BATTLE_ARENA is on; nil is the
 	// feature off (battlearena.go).
 	battleArena *battleArenaEvent
+	// pvpDuel is the ranked duel queue (pvpduel.go; port-only, custom),
+	// built by InstallPvpDuel while SRO_PVP_QUEUE is on; nil is off.
+	pvpDuel *pvpDuelEvent
 	// battleArenaMatcher takes a closed window's applications by bucket
 	// (the match slice installs it; nil clears them, battleArenaClosed).
 	battleArenaMatcher func(battlearena.Slot, map[int][]battlearena.Entry) []simulation.DivisionFrames

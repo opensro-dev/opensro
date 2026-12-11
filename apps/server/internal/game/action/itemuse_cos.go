@@ -75,7 +75,7 @@ func (rt *Runtime) applyCosItemUse(
 	case itemUsePetCure:
 		return rt.applyPetCure(divisionID, character, ref, rowIndex, request, tail, nowMs, result)
 	case itemUsePetRevive:
-		return rt.applyPetRevival(character, ref, rowIndex, request, tail, result)
+		return rt.applyPetRevival(character, ref, rowIndex, request, tail, nowMs, result)
 	case itemUsePetFeed:
 		return rt.applyPetFeed(petFeedUse{character: character, ref: ref, row: rowIndex, request: request, tail: tail}, result)
 	case itemUsePetPotion:
@@ -115,7 +115,7 @@ livePet
 */
 func (rt *Runtime) livePet(character *enterworld.Character, gid uint32) bool {
 	pet := character.CompanionByGID(gid)
-	ref, valid := rt.cosReference(pet)
+	ref, valid := rt.cosReferenceVerdict(pet)
 	return valid && ref.TidWord>>11 != domain.PickupPetBand && pet != nil && pet.BroodStage == 0 && pet.Summoned && pet.CurrentHP > 0 && pet.GID == gid && pet.GID != 0
 }
 
@@ -172,6 +172,7 @@ func (rt *Runtime) applyPetRevival(
 	rowIndex int,
 	request wire.ItemUseRequest,
 	tail []byte,
+	nowMs int64,
 	result *OpResult,
 ) bool {
 	if len(tail) != 1 {
@@ -200,14 +201,22 @@ func (rt *Runtime) applyPetRevival(
 		*result = itemUseFailure(wire.ErrCodeCosRefused)
 		return false
 	}
-	cosRef, exists := rt.cosReference(pet)
+	cosRef, exists := rt.cosReference(pet, character)
 	if !exists || cosRef == nil || cosRef.RefObjID != pet.RefObjID {
+		return false
+	}
+	combatPet := rt.AttackPetExpansion && cosRef.TidWord>>11 == attackPetBand
+	if combatPet && combatPetRecovering(character, nowMs, result) {
 		return false
 	}
 	pet.StateFlags |= 1
 	// HP is CCOSData+0x2C from ref+0x19C; MP is +0x30 from ref+0x1A0.
 	pet.CurrentHP = cosRef.MaxHP
 	pet.CurrentMP = cosRef.MaxMP
+	if combatPet {
+		pet.CurrentHP = max(1, uint32(uint64(cosRef.MaxHP)*30/100))
+		pet.CurrentMP = uint32(uint64(cosRef.MaxMP) * 30 / 100)
+	}
 	// Hunger percent is (word * 100) / 10000. Below 30, set 3000 (0xBB8).
 	if uint32(pet.Satiety)*100/10000 < 30 {
 		pet.Satiety = 3000
@@ -258,24 +267,32 @@ func (rt *Runtime) applyPetPotion(
 		*result = itemUseFailure(wire.ErrCodeItemReuseDelay)
 		return false
 	}
-	stats, _, statsErr := rt.playerCombatStats(divisionID, character)
-	if statsErr != nil {
+	pet := character.CompanionByGID(gid)
+	owner := rt.newCosAbnormalOwnerForPet(divisionID, character, pet, nowMs)
+	if owner.ref == nil {
 		return false
 	}
-	// Natively the recovery amount reads the item owner's STR/INT/level (PC
-	// vfuncs), then the COS recovery reductions and effective maxima apply.
-	maxHP, maxMP, _, _ := keeperVitalsFrom(character, stats, nil)
-	amount, valid := computePotionAmount(ref, stats.Level, stats.Strength, stats.Intellect, maxHP, maxMP)
-	if !valid {
-		return false
+	var amount potionAmount
+	if rt.AttackPetExpansion && owner.ref.TidWord>>11 == attackPetBand && ref.TypeIDs[3] == 4 {
+		level := pet.Level
+		if level == 0 {
+			level = owner.ref.Level
+		}
+		amount.hp = combatPetPotionHP(ref.Codename, level, owner.MaxHP())
+	} else {
+		stats, _, err := rt.playerCombatStats(divisionID, character)
+		if err != nil {
+			return false
+		}
+		maxHP, maxMP, _, _ := keeperVitalsFrom(character, stats, nil)
+		var valid bool
+		amount, valid = computePotionAmount(ref, stats.Level, stats.Strength, stats.Intellect, maxHP, maxMP)
+		if !valid {
+			return false
+		}
 	}
 	if amount.hp <= 0 && amount.mp <= 0 {
 		*result = itemUseFailure(wire.ErrCodeInvalidRequest)
-		return false
-	}
-	pet := character.CompanionByGID(gid)
-	owner := rt.newCosAbnormalOwnerForPet(divisionID, character, character.CompanionByGID(gid), nowMs)
-	if owner.ref == nil {
 		return false
 	}
 	beforeHP := pet.CurrentHP
@@ -313,7 +330,7 @@ func (rt *Runtime) applyPetPotion(
 		frames = append(frames, owner.private...)
 	}
 	frames = append(frames, rt.updateQuestInventory(character)...)
-	frames = append(frames, rt.petEffectiveMaxFrames(pet, nowMs)...)
+	frames = append(frames, rt.petEffectiveMaxFrames(pet, nowMs, character)...)
 	*result = OpResult{Frames: frames, Broadcast: public}
 	return true
 }

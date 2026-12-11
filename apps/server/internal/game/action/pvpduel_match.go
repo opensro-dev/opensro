@@ -1,0 +1,556 @@
+/*
+===========================================================================
+
+pvpduel_match.go - the ranked duel's matches: trip out, rounds, verdict
+
+Port-only, custom (SRO_PVP_QUEUE, pvpduel.go). A found pair is moved to
+a free field spot, healed, and held in a 20 s protected countdown. A
+round ends when one side has nobody standing; every round begins with
+everyone standing, full and rid of the last round's abnormal states
+(a poison or a wandering monster in the protected pause decides
+nothing); both sides down at once,
+or a 90 s round whose sides hold the same share of health, replays it.
+First to three round wins takes the match; after nine rounds the side
+with more wins takes it and a tie is a void draw. The verdict settles
+the Elo (platform/pvprating), shows for 5 s, then everyone stands up,
+is healed and goes back where they stood when the match began.
+
+A fighter who logs out, or stays out of the fight's radius past the
+leash (pvpduel_leash.go), forfeits for their side.
+
+===========================================================================
+*/
+
+package action
+
+import (
+	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/pvpqueue"
+	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/platform/pvprating"
+)
+
+// pvpDuelVoid is a match's verdict when nobody won it.
+const pvpDuelVoid = -1
+
+// pvpDuelSides is a match's side count.
+const pvpDuelSides = 2
+
+// pvpDuelPercent scales a health share for the timeout's comparison.
+const pvpDuelPercent = 100
+
+/*
+================
+pvpDuelStart
+
+Moves a found pair out to a free spot and begins its countdown. A
+member who cannot be moved drops their side; the other side goes back
+to the queue with its wait kept. The caller holds the division lock.
+================
+*/
+func (rt *Runtime) pvpDuelStart(division string, pair pvpqueue.Pair, nowMs int64) {
+	event := rt.pvpDuel
+	match := &pvpDuelMatch{division: division, mode: pair.A.Mode, spot: rt.pvpDuelFreeSpot(division), verdict: pvpDuelVoid}
+	for side, entry := range []pvpqueue.Entry{pair.A, pair.B} {
+		if !rt.pvpDuelSeatSide(match, side, entry) {
+			rt.pvpDuelSendHome(match)
+			event.mu.Lock()
+			event.book(division).Forget(pair)
+			event.mu.Unlock()
+			rt.pvpDuelDrop(division, entry)
+			rt.pvpDuelRequeue(division, []pvpqueue.Entry{pair.B, pair.A}[side])
+			return
+		}
+	}
+	event.mu.Lock()
+	for _, entry := range []pvpqueue.Entry{pair.A, pair.B} {
+		event.book(division).RecordWait(entry.Mode, entry.Rating, rt.Now().Sub(entry.JoinedAt))
+		for _, m := range entry.Members {
+			delete(event.seats, m.CharacterID)
+		}
+	}
+	for _, f := range match.fighters {
+		event.fighting[f.id] = match
+	}
+	match.phase, match.phaseEndMs, match.round = wire.PvpDuelPhaseCountdown, nowMs+pvpDuelCountdownMs, 1
+	event.matches = append(event.matches, match)
+	event.mu.Unlock()
+	rt.pvpDuelAnnounce(match, nowMs)
+}
+
+/*
+================
+pvpDuelSeatSide
+
+Moves one side's members to their marks and heals them; false when a
+member is gone or the move is refused. Moved members are recorded on
+the match first, so a failure can send them home.
+================
+*/
+func (rt *Runtime) pvpDuelSeatSide(match *pvpDuelMatch, side int, entry pvpqueue.Entry) bool {
+	for i, m := range entry.Members {
+		c := rt.findCharacterByID(match.division, m.CharacterID)
+		if rt.pvpDuelBlocked(match.division, c) != 0 {
+			return false
+		}
+		f := &pvpDuelFighter{id: c.ID, name: c.Name, side: side, rating: rt.pvpDuel.ratings.Get(c.ID, match.mode).Rating,
+			home: rt.LiveSpawnFor(match.division, c), homeWorld: instance.ID(domain.CharacterWorldInstance(c))}
+		mark := pvpDuelMark(match.spot, side, i)
+		if !rt.relocateCharacter(match.division, c, "pvp-duel-out", func() (travelPoint, bool) {
+			return travelPoint{spawn: mark, world: f.homeWorld}, true
+		}) {
+			return false
+		}
+		match.fighters = append(match.fighters, f)
+		rt.pvpDuelRestore(match.division, c)
+	}
+	return true
+}
+
+/*
+================
+pvpDuelFreeSpot
+
+A random spot no running match of the division uses; any spot when
+all are taken (two duels then share the ground, which only costs
+the view).
+================
+*/
+func (rt *Runtime) pvpDuelFreeSpot(division string) int {
+	event := rt.pvpDuel
+	event.mu.Lock()
+	used := map[int]bool{}
+	for _, m := range event.matches {
+		if m.division == division {
+			used[m.spot] = true
+		}
+	}
+	event.mu.Unlock()
+	var free []int
+	for i := range pvpDuelSpots {
+		if !used[i] {
+			free = append(free, i)
+		}
+	}
+	if len(free) == 0 {
+		return event.pickSpot(len(pvpDuelSpots))
+	}
+	return free[event.pickSpot(len(free))]
+}
+
+/*
+================
+pvpDuelRestore
+
+Stands a dead fighter up where they fell, clears their abnormal
+states and fills their health and mana, telling them and the ground
+around. The caller holds the division lock.
+================
+*/
+func (rt *Runtime) pvpDuelRestore(division string, c *enterworld.Character) {
+	alive := true
+	rt.deps.Read(division, func() { alive = enterworld.CharacterAlive(c) })
+	if !alive {
+		result := rt.handleRebirthInDoor(division, c, wire.RebirthAtPresentPoint, false)
+		rt.pvpDuelPush(division, c.Name, result.Frames...)
+		if rt.PushDivisionPeerFrames != nil && len(result.Broadcast) > 0 {
+			rt.PushDivisionPeerFrames(division, c.Name, result.Broadcast)
+		}
+	}
+	rt.pvpDuelClearStates(division, c)
+	var vitals simulation.Vitals
+	healed := false
+	rt.deps.UpdateDeferred(c, "pvp-duel-restore", func() bool {
+		if !enterworld.CharacterAlive(c) || c.DeletePending {
+			return false
+		}
+		maxHP, maxMP, currentHP, currentMP := rt.playerKeeperVitals(division, c)
+		if currentHP >= maxHP && currentMP >= maxMP {
+			return false
+		}
+		c.CurrentHP, c.CurrentMP = &maxHP, &maxMP
+		vitals, healed = simulation.Vitals{CurrentHP: uint32(maxHP), CurrentMP: uint32(maxMP)}, true
+		return true
+	})
+	if !healed {
+		return
+	}
+	gid := enterworld.ObjectIDForCharacter(c)
+	rt.pvpDuelPush(division, c.Name, wire.Frame{Opcode: simulation.OpVitalsUpdate,
+		Payload: simulation.VitalsRefreshWithSourcePayload(gid, simulation.VitalsSourceNaturalRecovery, vitals)})
+	if rt.PushDivisionPeerFrames != nil {
+		rt.PushDivisionPeerFrames(division, c.Name, []wire.Frame{{Opcode: simulation.OpVitalsUpdate,
+			Payload: simulation.HPRefreshPayload(gid, simulation.VitalsSourceNaturalRecovery, vitals.CurrentHP)}})
+	}
+}
+
+/*
+================
+pvpDuelClearStates
+
+Clears a standing fighter's abnormal states (the native clear a death
+runs, playerAbnormal) and tells them and the ground around. The caller
+holds the division lock.
+================
+*/
+func (rt *Runtime) pvpDuelClearStates(division string, c *enterworld.Character) {
+	var publication playerAbnormalFrames
+	rt.deps.UpdateDeferred(c, "pvp-duel-states", func() bool {
+		owner := rt.clearPlayerAbnormalInDoor(division, c, rt.Now().UnixMilli())
+		if owner == nil {
+			return false
+		}
+		publication = rt.playerAbnormalPublication(division, c, owner)
+		return true
+	})
+	if len(publication.actor)+len(publication.public) > 0 {
+		rt.pvpDuelPush(division, c.Name, append(publication.actor, publication.public...)...)
+	}
+	if rt.PushDivisionPeerFrames != nil && len(publication.public) > 0 {
+		rt.PushDivisionPeerFrames(division, c.Name, publication.public)
+	}
+}
+
+/*
+================
+pvpDuelStateFrame
+
+The match as one fighter sees it: their side's wins first.
+================
+*/
+func pvpDuelStateFrame(match *pvpDuelMatch, viewer *pvpDuelFighter, nowMs int64) wire.Frame {
+	centre := pvpDuelSpots[match.spot]
+	state := wire.PvpDuelState{Mode: uint8(match.mode), Phase: match.phase, Round: match.round,
+		Ours: match.wins[viewer.side], Theirs: match.wins[1-viewer.side],
+		PhaseLeftMs: uint32(max(match.phaseEndMs-nowMs, 0)), Region: centre.RegionID,
+		X: float32(centre.X), Z: float32(centre.Z), Radius: pvpDuelLeashRadius}
+	for _, f := range match.fighters {
+		side := wire.PvpDuelSideOurs
+		if f.side != viewer.side {
+			side = wire.PvpDuelSideTheirs
+		}
+		state.Fighters = append(state.Fighters, wire.PvpDuelFighter{Side: side, Name: f.name, Rating: uint16(f.rating)})
+	}
+	return pvpDuelFrame(wire.EncodePvpDuelState(state))
+}
+
+/*
+================
+pvpDuelAnnounce
+
+Tells every fighter still here the match's state. Takes mu for the
+snapshot only.
+================
+*/
+func (rt *Runtime) pvpDuelAnnounce(match *pvpDuelMatch, nowMs int64) {
+	type note struct {
+		name  string
+		frame wire.Frame
+	}
+	var notes []note
+	rt.pvpDuel.mu.Lock()
+	for _, f := range match.fighters {
+		if !f.gone {
+			notes = append(notes, note{f.name, pvpDuelStateFrame(match, f, nowMs)})
+		}
+	}
+	rt.pvpDuel.mu.Unlock()
+	for _, n := range notes {
+		rt.pvpDuelPush(match.division, n.name, n.frame)
+	}
+}
+
+/*
+================
+pvpDuelRoundWinner
+
+The side that won the round now, or -1 while it runs; replay reports
+a round to fight again (both sides down, or a timeout with equal
+health). The caller holds the division lock.
+================
+*/
+func (rt *Runtime) pvpDuelRoundWinner(match *pvpDuelMatch, nowMs int64) (winner int, replay bool) {
+	var standing [pvpDuelSides]int
+	var share [pvpDuelSides]int64
+	for _, f := range match.fighters {
+		c := rt.findCharacterByID(match.division, f.id)
+		if f.gone || c == nil {
+			continue
+		}
+		maxHP, _, currentHP, _ := rt.playerKeeperVitals(match.division, c)
+		alive := false
+		rt.deps.Read(match.division, func() { alive = enterworld.CharacterAlive(c) })
+		if !alive || maxHP <= 0 {
+			continue
+		}
+		standing[f.side]++
+		share[f.side] += currentHP * pvpDuelPercent / maxHP
+	}
+	switch {
+	case standing[0] == 0 && standing[1] == 0:
+		return -1, true
+	case standing[0] == 0:
+		return 1, false
+	case standing[1] == 0:
+		return 0, false
+	case nowMs < match.phaseEndMs:
+		return -1, false
+	case share[0] == share[1]:
+		return -1, true
+	case share[0] > share[1]:
+		return 0, false
+	}
+	return 1, false
+}
+
+/*
+================
+pvpDuelAdvance
+
+One match's tick. The caller holds the division lock.
+================
+*/
+func (rt *Runtime) pvpDuelAdvance(match *pvpDuelMatch, nowMs int64) {
+	if match.phase == wire.PvpDuelPhaseOver {
+		if nowMs >= match.phaseEndMs {
+			rt.pvpDuelSendHome(match)
+			rt.pvpDuelRetire(match)
+		}
+		return
+	}
+	if side, forfeit := rt.pvpDuelLeash(match, nowMs); forfeit {
+		rt.pvpDuelFinish(match, 1-side, nowMs)
+		return
+	}
+	if match.phase != wire.PvpDuelPhaseFight {
+		if nowMs < match.phaseEndMs {
+			return
+		}
+		rt.pvpDuel.mu.Lock()
+		match.phase, match.phaseEndMs = wire.PvpDuelPhaseFight, nowMs+pvpDuelRoundMaxMs
+		rt.pvpDuel.mu.Unlock()
+		rt.pvpDuelRestoreAll(match)
+		rt.pvpDuelAnnounce(match, nowMs)
+		return
+	}
+	winner, replay := rt.pvpDuelRoundWinner(match, nowMs)
+	if winner < 0 && !replay {
+		return
+	}
+	rt.pvpDuelRoundOver(match, winner, nowMs)
+}
+
+/*
+================
+pvpDuelRoundOver
+
+Counts a round (winner -1 for a replay) and finishes the match or
+begins the protected reset before the next round.
+================
+*/
+func (rt *Runtime) pvpDuelRoundOver(match *pvpDuelMatch, winner int, nowMs int64) {
+	rt.pvpDuel.mu.Lock()
+	if winner >= 0 {
+		match.wins[winner]++
+	}
+	decided := winner >= 0 && match.wins[winner] >= pvpDuelWinsNeeded
+	capped := match.round >= pvpDuelRoundCap
+	rt.pvpDuel.mu.Unlock()
+	switch {
+	case decided:
+		rt.pvpDuelFinish(match, winner, nowMs)
+		return
+	case capped && match.wins[0] == match.wins[1]:
+		rt.pvpDuelFinish(match, pvpDuelVoid, nowMs)
+		return
+	case capped && match.wins[0] > match.wins[1]:
+		rt.pvpDuelFinish(match, 0, nowMs)
+		return
+	case capped:
+		rt.pvpDuelFinish(match, 1, nowMs)
+		return
+	}
+	rt.pvpDuel.mu.Lock()
+	match.round++
+	match.phase, match.phaseEndMs = wire.PvpDuelPhaseReset, nowMs+pvpDuelResetMs
+	rt.pvpDuel.mu.Unlock()
+	rt.pvpDuelRestoreAll(match)
+	rt.pvpDuelAnnounce(match, nowMs)
+}
+
+/*
+================
+pvpDuelRestoreAll
+================
+*/
+func (rt *Runtime) pvpDuelRestoreAll(match *pvpDuelMatch) {
+	for _, f := range match.fighters {
+		if c := rt.findCharacterByID(match.division, f.id); !f.gone && c != nil {
+			rt.pvpDuelRestore(match.division, c)
+		}
+	}
+}
+
+/*
+================
+pvpDuelFinish
+
+Ends the match with winner's side (pvpDuelVoid: nobody), settles the
+Elo, and tells every fighter the verdict. Twice is harmless: the first
+verdict stands.
+================
+*/
+func (rt *Runtime) pvpDuelFinish(match *pvpDuelMatch, winner int, nowMs int64) {
+	event := rt.pvpDuel
+	event.mu.Lock()
+	if match.phase == wire.PvpDuelPhaseOver {
+		event.mu.Unlock()
+		return
+	}
+	match.phase, match.phaseEndMs, match.verdict = wire.PvpDuelPhaseOver, nowMs+pvpDuelOverMs, winner
+	result := pvprating.Result{Mode: match.mode, At: rt.Now()}
+	for _, f := range match.fighters {
+		if f.side == winner {
+			result.Winners = append(result.Winners, f.id)
+		} else {
+			result.Losers = append(result.Losers, f.id)
+		}
+	}
+	event.mu.Unlock()
+	deltas := map[int64]pvprating.Delta{}
+	if winner != pvpDuelVoid {
+		for _, d := range event.ratings.Settle(result) {
+			deltas[d.CharacterID] = d
+		}
+	}
+	event.mu.Lock()
+	match.deltas = deltas
+	event.mu.Unlock()
+	rt.pvpDuelAnnounce(match, nowMs)
+	for _, f := range match.fighters {
+		if !f.gone {
+			rt.pvpDuelPush(match.division, f.name, pvpDuelResultFrame(match, f))
+		}
+	}
+}
+
+/*
+================
+pvpDuelResultFrame
+================
+*/
+func pvpDuelResultFrame(match *pvpDuelMatch, f *pvpDuelFighter) wire.Frame {
+	outcome := wire.PvpDuelLoss
+	switch match.verdict {
+	case pvpDuelVoid:
+		outcome = wire.PvpDuelVoid
+	case f.side:
+		outcome = wire.PvpDuelWin
+	}
+	d, ok := match.deltas[f.id]
+	if !ok {
+		d = pvprating.Delta{Before: f.rating, After: f.rating}
+	}
+	return pvpDuelFrame(wire.EncodePvpDuelResult(outcome, int16(d.After-d.Before), uint16(d.After)))
+}
+
+/*
+================
+pvpDuelSendHome
+
+Stands every fighter still here up, heals them and moves them back to
+where they stood when the match began. The caller holds the division
+lock.
+================
+*/
+func (rt *Runtime) pvpDuelSendHome(match *pvpDuelMatch) {
+	for _, f := range match.fighters {
+		c := rt.findCharacterByID(match.division, f.id)
+		if f.gone || c == nil {
+			continue
+		}
+		rt.pvpDuelRestore(match.division, c)
+		home := travelPoint{spawn: f.home, world: f.homeWorld}
+		rt.relocateCharacter(match.division, c, "pvp-duel-home", func() (travelPoint, bool) { return home, true })
+	}
+}
+
+/*
+================
+pvpDuelRetire
+
+Forgets a match that went home.
+================
+*/
+func (rt *Runtime) pvpDuelRetire(match *pvpDuelMatch) {
+	event := rt.pvpDuel
+	event.mu.Lock()
+	defer event.mu.Unlock()
+	for _, f := range match.fighters {
+		if event.fighting[f.id] == match {
+			delete(event.fighting, f.id)
+		}
+	}
+	for i, m := range event.matches {
+		if m == match {
+			event.matches = append(event.matches[:i], event.matches[i+1:]...)
+			return
+		}
+	}
+}
+
+/*
+================
+advancePvpDuel
+
+The tick step: each division's queue upkeep once a second, and every
+running match each tick. Nil work while the switch is off.
+================
+*/
+func (rt *Runtime) advancePvpDuel(nowMs int64) []simulation.DivisionFrames {
+	event := rt.pvpDuel
+	if event == nil || event.draining.Load() {
+		return nil
+	}
+	event.mu.Lock()
+	upkeep := nowMs >= event.upkeepMs
+	if upkeep {
+		event.upkeepMs = nowMs + pvpDuelUpkeepMs
+	}
+	divisions := map[string]bool{}
+	for division := range event.books {
+		divisions[division] = upkeep
+	}
+	matches := append([]*pvpDuelMatch(nil), event.matches...)
+	for _, m := range matches {
+		if _, listed := divisions[m.division]; !listed {
+			divisions[m.division] = false
+		}
+	}
+	event.mu.Unlock()
+	for division, due := range divisions {
+		rt.pvpDuelDivisionTick(division, due, matches, nowMs)
+	}
+	return nil
+}
+
+/*
+================
+pvpDuelDivisionTick
+================
+*/
+func (rt *Runtime) pvpDuelDivisionTick(division string, upkeep bool, matches []*pvpDuelMatch, nowMs int64) {
+	unlock := rt.lockDivision(division)
+	defer unlock()
+	if upkeep {
+		rt.pvpDuelUpkeep(division, nowMs)
+	}
+	for _, m := range matches {
+		if m.division == division {
+			rt.pvpDuelAdvance(m, nowMs)
+		}
+	}
+}

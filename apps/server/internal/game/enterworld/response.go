@@ -392,6 +392,11 @@ type BootstrapResult struct {
 	// its Experimental row the client then offers Event Schedule,
 	// Achievements and Changelog. The server switch alone decides it.
 	MainMenu bool
+	// PvpQueue tells the client the shard runs the ranked duel queue
+	// (SRO_PVP_QUEUE, port-only, custom; false is native): beside its
+	// Experimental row the client then shows the queue's icon and the PvP
+	// Kings board. The server switch alone decides it.
+	PvpQueue bool
 	// GrantName tells the client the shard runs the Main Menu's Grant
 	// Name entry (SRO_GRANT_NAME, port-only, not native; false is
 	// native): beside its Experimental row the client then lists it,

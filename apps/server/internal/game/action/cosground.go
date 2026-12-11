@@ -426,7 +426,7 @@ func (rt *Runtime) findPickupPetGID(c *enterworld.Character) uint32 {
 		if pet == nil || !pet.Summoned || pet.Mounted || pet.CurrentHP == 0 || pet.GID == 0 {
 			continue
 		}
-		ref, valid := rt.cosReference(pet)
+		ref, valid := rt.cosReferenceVerdict(pet)
 		if !valid || ref.TidWord>>11 != 4 {
 			continue
 		}

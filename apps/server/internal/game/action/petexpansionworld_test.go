@@ -4,7 +4,7 @@
 petexpansionworld_test.go - which worlds admit the attack-pet expansion
 
 The expansion runs in the open world and the Forgotten World's temple band
-worlds and in Capture the Flag; unrelated instances still refuse it.
+worlds and in Muhan wave defence; unrelated instances still refuse it.
 
 ===========================================================================
 */
@@ -29,6 +29,10 @@ func TestPetExpansionWorld(t *testing.T) {
 	if err := instance.RegisterPortOnly(instance.TempleDefinitions()); err != nil {
 		t.Fatal(err)
 	}
+	if err := instance.RegisterPortOnly(instance.MuhanDefinitions()); err != nil {
+		t.Fatal(err)
+	}
+	muhan := uint32(instance.Pack(instance.DefinitionID(instance.MuhanDefinitions()[0].ID), 1))
 	worlds := temple.Worlds()
 	if len(worlds) == 0 {
 		t.Fatal("no temple worlds")
@@ -43,7 +47,8 @@ func TestPetExpansionWorld(t *testing.T) {
 		{"open world", nil, true},
 		{"temple band layer", packedFor(worlds[0], 3), true},
 		{"last temple band layer", packedFor(worlds[len(worlds)-1], 1), true},
-		{"Capture the Flag", &ctf, true},
+		{"Muhan", &muhan, true},
+		{"Capture the Flag", &ctf, false},
 		{"unknown instance", &other, false},
 	} {
 		c := &enterworld.Character{}
@@ -77,11 +82,12 @@ func TestGrowthPetsSummonInEventBattle(t *testing.T) {
 	}
 	ctf := uint32(instance.Pack(flagWarWorldDefinition, 1))
 	for _, tc := range []struct {
-		name  string
-		world *uint32
-		job   bool
+		name          string
+		world         *uint32
+		job           bool
+		wantExpansion bool
 	}{
-		{name: "Forgotten World", world: packedFor(temple.Worlds()[0], 1)},
+		{name: "Forgotten World", world: packedFor(temple.Worlds()[0], 1), wantExpansion: true},
 		{name: "Capture the Flag", world: &ctf},
 		{name: "job suit", job: true},
 	} {
@@ -104,8 +110,8 @@ func TestGrowthPetsSummonInEventBattle(t *testing.T) {
 			useSummonerFixture(t, rt, c, 23, attack)
 			row, _ := inventoryRowAt(c, 23)
 			pet := row.Summon
-			if pet == nil || !rt.petExpansionAllowed(c, pet) {
-				t.Fatal("summoned growth pet has no expansion access")
+			if pet == nil || rt.petExpansionAllowed(c, pet) != tc.wantExpansion {
+				t.Fatal("summon changed the expansion world verdict")
 			}
 			cancel := rt.HandleCosCancel(testDivision, c, wire.NewWriter(4).U32(pet.GID).Payload())
 			if len(cancel.Frames) == 0 || cancel.Frames[0].Payload[0] != 1 {

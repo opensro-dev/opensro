@@ -97,6 +97,7 @@ type bootstrapSuccessView struct {
 	Alexandria              bool                     `json:"alexandria,omitempty"`
 	BattleArena             bool                     `json:"battleArena,omitempty"`
 	MainMenu                bool                     `json:"mainMenu,omitempty"`
+	PvpQueue                bool                     `json:"pvpQueue,omitempty"`
 	GrantName               bool                     `json:"grantName,omitempty"`
 	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
 	StorageGoldDepositLimit uint64                   `json:"storageGoldDepositLimit,omitempty"`
@@ -208,6 +209,7 @@ type bootstrapBlobSuccessView struct {
 	Alexandria              bool                     `json:"alexandria,omitempty"`
 	BattleArena             bool                     `json:"battleArena,omitempty"`
 	MainMenu                bool                     `json:"mainMenu,omitempty"`
+	PvpQueue                bool                     `json:"pvpQueue,omitempty"`
 	GrantName               bool                     `json:"grantName,omitempty"`
 	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
 	StorageGoldDepositLimit uint64                   `json:"storageGoldDepositLimit,omitempty"`
@@ -276,6 +278,7 @@ type bootstrapReferenceBlobSuccessView struct {
 	Alexandria              bool                     `json:"alexandria,omitempty"`
 	BattleArena             bool                     `json:"battleArena,omitempty"`
 	MainMenu                bool                     `json:"mainMenu,omitempty"`
+	PvpQueue                bool                     `json:"pvpQueue,omitempty"`
 	GrantName               bool                     `json:"grantName,omitempty"`
 	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
 	StorageGoldDepositLimit uint64                   `json:"storageGoldDepositLimit,omitempty"`
@@ -372,6 +375,7 @@ func (r *BootstrapResult) blobView() any {
 		Alexandria:                r.Alexandria,
 		BattleArena:               r.BattleArena,
 		MainMenu:                  r.MainMenu,
+		PvpQueue:                  r.PvpQueue,
 		GrantName:                 r.GrantName,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
 		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
@@ -457,6 +461,7 @@ func (r *BootstrapResult) referenceBlobView() any {
 		Alexandria:                r.Alexandria,
 		BattleArena:               r.BattleArena,
 		MainMenu:                  r.MainMenu,
+		PvpQueue:                  r.PvpQueue,
 		GrantName:                 r.GrantName,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
 		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
@@ -576,6 +581,7 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		Alexandria:                r.Alexandria,
 		BattleArena:               r.BattleArena,
 		MainMenu:                  r.MainMenu,
+		PvpQueue:                  r.PvpQueue,
 		GrantName:                 r.GrantName,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
 		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,

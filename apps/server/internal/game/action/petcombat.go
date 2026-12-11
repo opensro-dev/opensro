@@ -149,7 +149,7 @@ func (rt *Runtime) admitPetAttack(order petAttackRequest) OpResult {
 	if pet == nil || !pet.Summoned || pet.Mounted || pet.CurrentHP == 0 || targetGID == 0 {
 		return refuse("pet not summoned, mounted, dead or no target")
 	}
-	ref, ok := rt.cosReference(pet)
+	ref, ok := rt.cosReference(pet, snapshot)
 	if !ok || ref.TidWord>>11 != attackPetBand {
 		return refuse("not an attack pet")
 	}
@@ -656,6 +656,13 @@ func (rt *Runtime) petStrike(step petCombatStep, target monster.Instance, skill 
 	for index, applied := range committed {
 		impacts = append(impacts, committedSkillImpact(formulas[index], applied))
 	}
+	if step.ref.TidWord>>11 == attackPetBand {
+		lane := petDamageToMonster
+		if target.IsUnique() {
+			lane = petDamageToUnique
+		}
+		rt.countPetDamage(lane, impacts)
+	}
 	fatal := committed[len(committed)-1].Fatal
 	public := rt.monsterImpactAbnormalFrames(division, target.Gid, committed)
 	if step.huntTier == 3 && hpDamage > 0 && !target.IsUnique() {
@@ -752,6 +759,9 @@ func (rt *Runtime) petStrikePlayer(step petCombatStep, target combatTarget, skil
 		return len(hit.struck.impacts) > 0
 	}) {
 		return petStrikeResult{}, false
+	}
+	if step.ref.TidWord>>11 == attackPetBand {
+		rt.countPetDamage(petDamageToPlayer, hit.struck.impacts)
 	}
 	public, recipient := rt.publishPlayerHit(division, hit, step.nowMs)
 	public = append(public, commit.public...)

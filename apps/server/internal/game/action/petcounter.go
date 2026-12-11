@@ -83,7 +83,7 @@ func (rt *Runtime) petCounterStun(hit petCounterHit) []wire.Frame {
 	if state == nil || state.mover.AnyFollower() == nil {
 		return nil
 	}
-	ref, found := rt.cosReference(pet)
+	ref, found := rt.cosReference(pet, owner)
 	if !found {
 		return nil
 	}

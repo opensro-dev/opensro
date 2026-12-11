@@ -14,6 +14,7 @@ import type { CharacterRecord } from "@/engine/contracts/session";
 import type { BuffViewerState } from "@/engine/foundation/ui/buff-viewer";
 import type { petMiniInfo } from "@/engine/foundation/ui/pet-mini-info";
 import type { GameplayState } from "@/engine/contracts/gameplay";
+import type { GuideColumn } from "./guide-icons-hud";
 const EMPTY_LOCAL_QUICKSLOTS: readonly import("@/engine/foundation/ui/v1696-quickslots").V1696QuickslotRow[] = Object
 	.freeze( [] ); // Port-only, not native (v1.696 interface, #5118): shared empty result.
 
@@ -182,6 +183,8 @@ export interface HudView {
 	worldVisible: boolean;
 	/** Minimap corner rect this step, read by the macro guide. */
 	hudCorner: UiRect | undefined;
+	/** The right column this step (guide-icons-hud.ts), on the desktop v1.150 layout. */
+	guideColumn: GuideColumn | undefined;
 }
 
 /*
@@ -250,6 +253,7 @@ export function createHudView(): HudView {
 		guideBubble: null,
 		guideIconRect: null,
 		worldVisible: false,
-		hudCorner: undefined
+		hudCorner: undefined,
+		guideColumn: undefined
 	};
 }

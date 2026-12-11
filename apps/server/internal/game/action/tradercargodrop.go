@@ -81,7 +81,7 @@ func (rt *Runtime) loadedTransport(pet *enterworld.CharacterCOS) bool {
 	if pet == nil || !pet.Summoned || pet.Container == nil || len(pet.Container.Rows) == 0 {
 		return false
 	}
-	ref, found := rt.cosReference(pet)
+	ref, found := rt.cosReferenceVerdict(pet)
 	return found && ref.TidWord>>11 == cosBandTransport
 }
 

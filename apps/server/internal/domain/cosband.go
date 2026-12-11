@@ -17,3 +17,8 @@ const (
 	// research server's pickup-pet test classifies it.
 	PickupPetBand = 4
 )
+
+// CombatPetDeathCooldownGroup is a server-only item reuse group for
+// all of an owner?s combat-pet summoners and revival items. Native item
+// cooldown groups occupy the low byte.
+const CombatPetDeathCooldownGroup uint32 = 0x100

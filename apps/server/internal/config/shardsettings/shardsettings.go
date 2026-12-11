@@ -581,6 +581,10 @@ var Settings = []Setting{
 	// event, its schedule and rewards in config/jobwar/jobwar.json. Off is
 	// native: no event, the job guide keeps its native rows.
 	{Env: "SRO_JOB_WAR", NomadVar: "job_war", Default: "off", Origin: OriginCustom},
+	// Owner, 2026-12-11: the ranked duel queue - 1v1 and 2v2 Elo duels on
+	// field spots and the PvP Kings board (action/pvpduel.go). Port-only,
+	// custom; off is native: no queue, no duel icon, no board.
+	{Env: "SRO_PVP_QUEUE", NomadVar: "pvp_queue", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-11-30: Activity Honor ("Honor System Rework") - activity honor points, a
 	// weekly ranking with 00:00/12:00 UTC buff evaluations and a
 	// permanent honor currency, replacing the Academy's honor. Port-only;

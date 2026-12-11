@@ -60,7 +60,7 @@ func (rt *Runtime) applyPetFeed(use petFeedUse, result *OpResult) bool {
 		*result = itemUseFailure(wire.ErrCodeCosRefused)
 		return false
 	}
-	petRef, valid := rt.cosReference(c.CompanionByGID(gid))
+	petRef, valid := rt.cosReferenceVerdict(c.CompanionByGID(gid))
 	if !valid || petRef.TidWord>>11 != 3 {
 		*result = itemUseFailure(wire.ErrCodeCosRefused)
 		return false

@@ -44,7 +44,7 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 		// Legacy records are adopted only by their matching summoner slot.
 		// Never fabricate an item or overwrite another retained companion.
 		if legacy := c.ActiveCOS; legacy != nil {
-			if ref, valid := rt.cosReference(legacy); valid && (ref.TidWord>>11 == 3 || ref.TidWord>>11 == 4) {
+			if ref, valid := rt.cosReference(legacy, c); valid && (ref.TidWord>>11 == 3 || ref.TidWord>>11 == 4) {
 				for i := range c.MissionInventory {
 					row := &c.MissionInventory[i]
 					item, found := rt.deps.ItemReferences().ItemRefByCodename(row.Codename)
@@ -71,7 +71,7 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 			delete(rt.wolfHowls.arcane, petOwnerKey{division: division, name: strings.ToLower(c.Name), gid: pet.GID})
 			rt.wolfHowls.Unlock()
 			changed = pet.RefreshRentalTimes(now) || changed
-			ref, valid := rt.cosReference(pet)
+			ref, valid := rt.cosReference(pet, c)
 			if !valid || row.Slot < 0 || row.Slot > 255 {
 				continue
 			}
@@ -105,7 +105,7 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 		}
 		kept := make([]*enterworld.CharacterCOS, 0, len(c.Mercenaries))
 		for _, soldier := range c.Mercenaries {
-			ref, valid := rt.cosReference(soldier)
+			ref, valid := rt.cosReferenceVerdict(soldier)
 			if !valid || ref.TidWord>>11 != 5 || !c.OwnsMercenaryID(soldier.GID) || soldier.CurrentHP == 0 || !soldier.Summoned || soldier.RentalExpiresAtUnix <= now {
 				changed = true
 				continue

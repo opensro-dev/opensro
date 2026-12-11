@@ -26,6 +26,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/muhan"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/temple"
 )
@@ -129,7 +130,7 @@ func (rt *Runtime) petExpansionAllowed(c *enterworld.Character, pet *domain.Char
 ================
 petExpansionWorld
 
-The open world, Forgotten World and Capture the Flag admit the expansion.
+The open world, Forgotten World and registered Muhan wave worlds admit the expansion.
 ================
 */
 func petExpansionWorld(c *enterworld.Character) bool {
@@ -137,11 +138,12 @@ func petExpansionWorld(c *enterworld.Character) bool {
 	if world == domain.DefaultWorldInstance {
 		return true
 	}
-	if instance.ID(world).Definition() == flagWarWorldDefinition {
-		return true
-	}
 	definition, ok := instance.Lookup(instance.ID(world).Definition())
-	return ok && temple.IsWorldCode(definition.CodeName)
+	if !ok {
+		return false
+	}
+	code, wave := muhan.CodeName(int(definition.ID))
+	return temple.IsWorldCode(definition.CodeName) || wave && code == definition.CodeName
 }
 
 /*
@@ -632,7 +634,7 @@ func (rt *Runtime) petTrainedCommit(step petCombatStep, owner *enterworld.Charac
 	penguinReserve(step, live, ts)
 	if len(ts.uses) > 0 || live.Training.Rows != previousRows {
 		// The owner's window shows the spent row and the cleared queue.
-		ts.ownerState = rt.petTrainingStateFrames(live, step.nowMs)
+		ts.ownerState = rt.petTrainingStateFrames(live, step.nowMs, step.state.character)
 	}
 	if ts.passive >= 0 {
 		live.Training.PassiveReadyAtMs[ts.passive-companion.ActiveRowCount] = ts.passiveMs
@@ -641,7 +643,7 @@ func (rt *Runtime) petTrainedCommit(step petCombatStep, owner *enterworld.Charac
 	// The heal caps at the pet's effective max, gear included: clamping
 	// to the bare reference cut a geared pet's HP on every leech (#1896).
 	maxHP := uint64(max(1, step.ref.MaxHP))
-	if effective := rt.petEffectiveMaxHP(live); effective != 0 {
+	if effective := rt.petEffectiveMaxHP(live, step.state.character); effective != 0 {
 		maxHP = uint64(max(1, effective))
 	}
 	heal := uint64(float64(damage)*ts.mods.LeechPct/100) + uint64(float64(maxHP)*ts.petHeal/100)
@@ -745,7 +747,7 @@ petExpansionOwnerAllowed
 ================
 */
 func (rt *Runtime) petExpansionOwnerAllowed(c *enterworld.Character) bool {
-	return rt.AttackPetExpansion && !rt.inFreeBattle(c) && petExpansionWorld(c)
+	return rt.AttackPetExpansion && petExpansionWorld(c) && enterworld.DressedJob(c) == 0 && !rt.inFreeBattle(c)
 }
 
 /*
@@ -757,6 +759,8 @@ allow the owner to replace a defeated growth pet in these modes.
 ================
 */
 func (rt *Runtime) growthPetEventSummon(c *enterworld.Character) bool {
-	return rt.petExpansionOwnerAllowed(c) &&
-		(domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance || enterworld.DressedJob(c) != 0)
+	world := instance.ID(domain.CharacterWorldInstance(c))
+	return rt.AttackPetExpansion && !rt.inFreeBattle(c) &&
+		(petExpansionWorld(c) || world.Definition() == flagWarWorldDefinition) &&
+		(uint32(world) != domain.DefaultWorldInstance || enterworld.DressedJob(c) != 0)
 }

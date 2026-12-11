@@ -371,7 +371,7 @@ func (rt *Runtime) strikeMonsterAreaVictim(in monsterStrikeInput, victim monster
 		if pet == nil || !pet.Summoned || pet.CurrentHP == 0 {
 			return monsterStrikeOutcome{}
 		}
-		ref, ok := rt.cosReference(pet)
+		ref, ok := rt.cosReference(pet, snapshot)
 		if !ok {
 			return monsterStrikeOutcome{}
 		}

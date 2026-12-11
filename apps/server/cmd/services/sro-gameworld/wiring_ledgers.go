@@ -14,6 +14,9 @@ The attendance ledger (wiring_attendance.go, #3255) is the same kind of
 port-only ledger but writes through, so it has no timer: it is only
 closed.
 
+The ranked duel's Elo ledger (SRO_PVP_QUEUE, wiring_pvpduel.go) is
+one more timed ledger of the same kind.
+
 The Job War's ledger (SRO_JOB_WAR, jobwar.go) shares it too: its store
 goroutine flushes and pays while the world runs, and its close
 interrupts the live run, settles it and closes the store.
@@ -35,6 +38,7 @@ import (
 	"opensro.online/server/internal/game/caravanai"
 	"opensro.online/server/internal/platform/attendance"
 	"opensro.online/server/internal/platform/jobhonor"
+	"opensro.online/server/internal/platform/pvprating"
 	"opensro.online/server/internal/platform/sealboard"
 )
 
@@ -56,6 +60,8 @@ type shardLedgers struct {
 	caravans *caravanai.Runtime
 	// jobWar is the Job War controller; nil off.
 	jobWar *jobWar
+	// pvpRating is the ranked duel's Elo ledger; nil off.
+	pvpRating *pvprating.Service
 }
 
 /*
@@ -79,7 +85,7 @@ func installShardLedgers(application *gameWorldApplication, gameplay *gameplayPl
 	if err := installJobWar(application, gameplay, shardID); err != nil {
 		return err
 	}
-	return nil
+	return installPvpDuel(application, gameplay, shardID)
 }
 
 /*
@@ -114,6 +120,12 @@ func (ledgers *shardLedgers) run(group *errgroup.Group, ctx context.Context) {
 			return nil
 		})
 	}
+	if ledgers.pvpRating != nil {
+		group.Go(func() error {
+			ledgers.pvpRating.Run(ctx)
+			return nil
+		})
+	}
 }
 
 /*
@@ -142,6 +154,9 @@ func (ledgers *shardLedgers) close() error {
 	}
 	if ledgers.caravans != nil {
 		err = errors.Join(err, ledgers.caravans.Close())
+	}
+	if ledgers.pvpRating != nil {
+		err = errors.Join(err, ledgers.pvpRating.Close())
 	}
 	return err
 }

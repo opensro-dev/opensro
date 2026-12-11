@@ -53,7 +53,7 @@ func TestMercenaryAttributePurchaseResetAndRefusal(t *testing.T) {
 			t.Fatalf("attribute %d gold %d", step.attribute, goldOf(c))
 		}
 		for _, pet := range c.Mercenaries {
-			ref, _ := d.rt.cosReference(pet)
+			ref, _ := d.rt.cosReference(pet, nil)
 			maxHP := float32(100)
 			if step.flags&8 != 0 {
 				maxHP = 135
@@ -82,7 +82,7 @@ func TestMercenaryAttributeSummonInitializesVitalsBeforeModifiers(t *testing.T) 
 	}
 	useSummonerFixture(t, d.rt, d.character, 23, item)
 	for _, pet := range d.character.Mercenaries {
-		ref, _ := d.rt.cosReference(pet)
+		ref, _ := d.rt.cosReference(pet, nil)
 		if pet.CurrentHP != 100 || cosParameter(ref, pet, nil, abnormalMaxHPParam) != 135 {
 			t.Fatalf("spawn order %+v", pet)
 		}

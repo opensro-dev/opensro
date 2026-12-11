@@ -394,6 +394,21 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 
 	/*
 	================
+	deskCorner
+
+	The v1.150 minimap's rect on the desktop layout (not compact), known
+	before it draws: the HUD's right column hangs under it, and the
+	extended bar in that column draws first (right-column-layout.ts).
+	================
+	*/
+	function deskCorner( view: HudView, w: number ): UiRect | undefined {
+		const root = view.hudData?.root.GDR_MINIMAP;
+		if ( !root ) return undefined;
+		return [ Math.max( 0, w - VIEWPORT_MINIMAP_INSET ), 0, root.rect[RECT_WIDTH], root.rect[RECT_HEIGHT] ];
+	}
+
+	/*
+	================
 	draw
 	================
 	*/
@@ -470,5 +485,5 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		minimapZoom = minimapTarget = INITIAL_MINIMAP_ZOOM;
 		minimapLast = null;
 	}
-	return { draw, activate, advance, reset };
+	return { draw, deskCorner, activate, advance, reset };
 }
