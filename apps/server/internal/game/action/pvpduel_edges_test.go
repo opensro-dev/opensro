@@ -9,6 +9,10 @@ edges (2026-12-11), on the rig of pvpduel_test.go:
 	  native attack validation, so it answers for the duel too;
 	- a round begins with everyone standing and rid of the last round's
 	  abnormal states;
+	- a fighter who falls outside the fight stands up back on their
+	  mark, so the death costs the round and never the match;
+	- no monster strikes or splashes a fighter until they leave the
+	  match (the leg's own seal is monsterleg_sealed_test.go);
 	- a fighter's join while the verdict shows is busy, not queued;
 	- the request door paces a flood per character and command;
 	- a board page past the end answers the last page.
@@ -26,12 +30,17 @@ import (
 	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/platform/pvprating"
 )
 
 // duelEdgeStateMs is the test abnormal state's length: longer than a
 // round's reset, so only the clear can end it.
 const duelEdgeStateMs = 60_000
+
+// duelEdgeMonsterSkill is the combat fixture's basic attack, given to
+// its monster as the default skill.
+const duelEdgeMonsterSkill uint32 = 2
 
 /*
 ================
@@ -98,6 +107,82 @@ func TestPvpDuelRoundBeginsClean(t *testing.T) {
 	r.winRound(t, match)
 	if frozen() {
 		t.Fatal("the survivor carried the frost into the next round")
+	}
+}
+
+/*
+================
+TestPvpDuelFallenOutsideStandUpOnTheirMark
+
+The 2026-12-11 bot run: a fighter chased out of the radius died to a
+monster there, stood up where they fell and was leash-forfeited 5 s
+into the next round. The reset puts them back on their mark instead.
+================
+*/
+func TestPvpDuelFallenOutsideStandUpOnTheirMark(t *testing.T) {
+	r := newDuelRig(t)
+	match := r.startOneVsOne(t)
+	r.fight(t, match)
+	fallen := r.chars[1]
+	r.rt.Worlds.Update(simulation.WorldKey(testDivision, fallen.Name), func() simulation.WorldState { return simulation.SeedWorldState(fallen) },
+		func(w *simulation.WorldState) { w.Spawn = r.homes[1] })
+	duelRigKill(fallen)
+	r.tick(100 * time.Millisecond)
+	if match.phase != wire.PvpDuelPhaseReset || match.wins != [pvpDuelSides]uint8{1, 0} {
+		t.Fatalf("phase %d wins %v, want Duel1's round and the reset", match.phase, match.wins)
+	}
+	mark := pvpDuelMark(match.spot, 1, 0)
+	if at := r.rt.LiveSpawnFor(testDivision, fallen); !enterworld.CharacterAlive(fallen) || simulation.WorldDistance2D(at, mark) > 1 {
+		t.Fatalf("alive %v at %+v, want standing on the mark %+v", enterworld.CharacterAlive(fallen), at, mark)
+	}
+	r.tick((pvpDuelResetMs + pvpDuelLeashGraceMs) * time.Millisecond)
+	if match.phase != wire.PvpDuelPhaseFight || len(r.events(fallen.Name, wire.PvpDuelEventLeash)) != 0 {
+		t.Fatalf("phase %d leash %v, want the next round with no warning", match.phase, r.events(fallen.Name, wire.PvpDuelEventLeash))
+	}
+}
+
+/*
+================
+TestPvpDuelMonstersLeaveFightersBe
+
+Owner, 2026-12-11: monsters must not aggro a duel's fighters (a bot
+run lost rounds to a monster at the circle's edge). A fighter is sealed
+from the attack command and the area victims, the seal lifts when they
+leave the match, and with the switch off nobody is sealed.
+================
+*/
+func TestPvpDuelMonstersLeaveFightersBe(t *testing.T) {
+	rt, clock, c, m := newCombatTestRuntime(t, 100)
+	m.Ref.DefaultSkillIDs[0] = duelEdgeMonsterSkill
+	gid := enterworld.ObjectIDForCharacter(c)
+	struck := func() (simulation.MonsterAttackResult, bool) {
+		before := enterworld.CurrentHP(c)
+		result := rt.MonsterBasicAttack(testDivision, m, gid, duelEdgeMonsterSkill, clock.NowMs())
+		return result, enterworld.CurrentHP(c) < before
+	}
+	splashed := func() bool {
+		for _, victim := range rt.monsterAreaCandidates(monsterStrikeInput{division: testDivision, instance: m, now: clock.NowMs()}) {
+			if victim.gid == gid {
+				return true
+			}
+		}
+		return false
+	}
+	if rt.PlayerSealedFromMonsters(testDivision, gid) || !splashed() {
+		t.Fatal("the switch off sealed a player from monsters")
+	}
+	rt.InstallPvpDuel(nil)
+	fighter := &pvpDuelFighter{id: c.ID, name: c.Name}
+	rt.pvpDuel.fighting[c.ID] = &pvpDuelMatch{division: testDivision, fighters: []*pvpDuelFighter{fighter}}
+	if result, hurt := struck(); hurt || result.Accepted || result.Refusal != simulation.MonsterAttackCommandRejected {
+		t.Fatalf("a fighter struck: hurt %v, result %+v; want a refused command and no damage", hurt, result)
+	}
+	if splashed() {
+		t.Fatal("a fighter is a monster's area victim")
+	}
+	fighter.gone = true
+	if result, hurt := struck(); !hurt || !result.Accepted || !splashed() {
+		t.Fatalf("after the match: hurt %v, result %+v; want the monster's strike and area back", hurt, result)
 	}
 }
 

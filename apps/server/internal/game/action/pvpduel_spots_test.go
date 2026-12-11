@@ -36,6 +36,10 @@ const (
 	pvpDuelOpenWorld = "INS_DEFAULT"
 )
 
+// pvpDuelMarkPairs is every (side 0 mark, side 1 mark) of a 2v2; the
+// 1v1 marks are the first pair.
+var pvpDuelMarkPairs = [][2]int{{0, 0}, {0, 1}, {1, 0}, {1, 1}}
+
 /*
 ================
 TestPvpDuelSpotsAreOpenField
@@ -80,6 +84,35 @@ func assertDuelSpotGround(t *testing.T, v *movement.WaterValidator, i int, spot 
 			t.Fatalf("spot %d side %d: the walk to the mark is %s", i, side, report.Verdict)
 		}
 	}
+	assertDuelSpotMarksMeet(t, v, i)
+}
+
+/*
+================
+assertDuelSpotMarksMeet
+
+Every mark stands on walkable ground outside every closed object and
+walks straight to every opposing mark. The 2026-12-11 bot run at
+0x6B6D put one side's mark inside a closed object: the other side's
+fighter was held at its wall, 89 units short, for six replayed rounds.
+================
+*/
+func assertDuelSpotMarksMeet(t *testing.T, v *movement.WaterValidator, i int) {
+	t.Helper()
+	for _, mark := range pvpDuelSpotMarks(i) {
+		if _, inside := v.InsideClosedObject(mark); inside {
+			t.Errorf("spot %d: the mark at %+v stands inside a closed object", i, mark)
+		}
+		if _, walkable := v.WalkableTerrainHeightAt(mark.RegionID, mark.X, mark.Z); !walkable {
+			t.Errorf("spot %d: the mark at %+v is not walkable", i, mark)
+		}
+	}
+	for _, pair := range pvpDuelMarkPairs {
+		from, to := pvpDuelMark(i, 0, pair[0]), pvpDuelMark(i, 1, pair[1])
+		if report := v.ValidateMovementPath(from, to); report.Verdict != movement.PathLegal {
+			t.Errorf("spot %d: the walk from side 0 mark %d to side 1 mark %d is %s", i, pair[0], pair[1], report.Verdict)
+		}
+	}
 }
 
 /*
@@ -94,4 +127,19 @@ func assertDuelSpotClear(t *testing.T, nests []simulation.Spawn, i int, spot sim
 			t.Fatalf("spot %d stands %.0f units from a nest in region 0x%04X", i, d, nest.RegionID)
 		}
 	}
+}
+
+/*
+================
+pvpDuelSpotMarks
+
+Every mark of a spot: both sides, both 2v2 places.
+================
+*/
+func pvpDuelSpotMarks(i int) []simulation.Spawn {
+	var marks []simulation.Spawn
+	for side := 0; side < pvpDuelSides; side++ {
+		marks = append(marks, pvpDuelMark(i, side, 0), pvpDuelMark(i, side, 1))
+	}
+	return marks
 }
