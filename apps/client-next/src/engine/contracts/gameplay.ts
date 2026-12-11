@@ -426,6 +426,13 @@ export type GameplayCommand =
 		readonly arg: number;
 		readonly target?: number;
 	}
+	| {
+		readonly kind: "fellow-loadout";
+		readonly gid: number;
+		readonly operation: number;
+		readonly position: number;
+		readonly slot: number;
+	}
 	| { readonly kind: "cos-follow"; readonly gid: number; }
 	| { readonly kind: "cos-cancel"; readonly gid: number; }
 	| { readonly kind: "cos-clean"; readonly gid: number; }
@@ -555,6 +562,7 @@ export type GameplayCommand =
 		readonly slot: number;
 		readonly companionGid?: number;
 		readonly revivalSlot?: number;
+		readonly fellowEvolutionChoice?: number;
 		readonly summonerSlot?: number;
 		// The skin change window's choice (CIFChangePlayerModel_OnConfirm).
 		readonly skin?: import("@/engine/foundation/gameplay/skin-change").SkinChoice;
@@ -1061,6 +1069,7 @@ export interface GameplayState extends MoverPublication {
 	readonly hwanLevels?: Readonly<Record<number, number>>;
 	// Port-only wolf skill tree of the pet window's wolf (pet-training.ts).
 	readonly petTraining?: PetTraining;
+	readonly fellowLoadout?: import("@/engine/foundation/gameplay/fellow-loadout").FellowLoadout;
 	readonly arenaChest?: ArenaChest;
 	readonly caravanHire?: CaravanHire;
 	// Who leads the hirer's hired Traders (port-only, caravan-hire.ts).
@@ -1163,6 +1172,9 @@ export interface GameplayState extends MoverPublication {
 	// The server's later-native (v1.696) SRO_FELLOW_RIDING rule, published
 	// at world entry: a Fellow pet may be ridden (#4796).
 	readonly fellowRiding?: boolean;
+	// The server's later-native (v1.696) SRO_FELLOW_LOADOUT rule, published
+	// at world entry: the Fellow loadout is asked for and offered (#4797).
+	readonly fellowLoadoutRule?: boolean;
 	// The server's later-native (v1.696) SRO_ALCHEMY_BOX rule, published
 	// at world entry: the tabbed Alchemy box, with the Advanced
 	// Destroyer Rondo's degree-12 dismantle (#3915).

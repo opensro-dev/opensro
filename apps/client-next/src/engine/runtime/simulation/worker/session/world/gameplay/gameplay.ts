@@ -564,6 +564,12 @@ import {
 	withNameplates
 } from "@/engine/foundation/gameplay/staff-roster";
 import { createMostWanted } from "./most-wanted/most-wanted";
+import {
+	decodeFellowLoadout,
+	fellowLoadoutCommand,
+	OP_FELLOW_LOADOUT,
+	type FellowLoadout
+} from "@/engine/foundation/gameplay/fellow-loadout";
 import { createPetTraining } from "./pet-training/pet-training";
 import type {
 	GameplayCommand,
@@ -919,6 +925,9 @@ export function createGameplay(
 	// The server's later-native (v1.696) Fellow riding rule
 	// (SRO_FELLOW_RIDING, #4796): a band-3 Fellow may be ridden.
 	let fellowRiding = false;
+	// The server's later-native (v1.696) Fellow loadout rule
+	// (SRO_FELLOW_LOADOUT, #4797): the loadout is asked for and offered.
+	let fellowLoadoutRule = false;
 	// The server's later-native (v1.696) Alchemy box rule
 	// (SRO_ALCHEMY_BOX, #3915): the tabbed window and its catalyst slot.
 	let alchemyBox = false;
@@ -1035,6 +1044,7 @@ export function createGameplay(
 		reverseUserPoint = createReverseUserPoint(),
 		// The wolf tree's worn gear resolves through the bag's references.
 		petTraining = createPetTraining( ( ref, slot, magic ) => inventory.petGearItem( ref, slot, magic ) );
+	let fellowLoadout: FellowLoadout | undefined;
 	/*
 ================
 sendFrame
@@ -2716,6 +2726,7 @@ clears it when another character enters.
 		reverseUserPoint.clear();
 		reverseFlight = 0;
 		petTraining.clear();
+		fellowLoadout = undefined;
 		partyMatching = emptyPartyMatching();
 		partyMatchAutoSession = false;
 		levelCap = NATIVE_LEVEL_CAP;
@@ -3050,6 +3061,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			jobSuitHidesArmor = (value as { jobSuitHidesArmor?: unknown; } | null)?.jobSuitHidesArmor === true;
 			moonlitThiefSuit = (value as { moonlitThiefSuit?: unknown; } | null)?.moonlitThiefSuit === true;
 			fellowRiding = (value as { fellowRiding?: unknown; } | null)?.fellowRiding === true;
+			fellowLoadoutRule = (value as { fellowLoadoutRule?: unknown; } | null)?.fellowLoadoutRule === true;
 			alchemyBox = (value as { alchemyBox?: unknown; } | null)?.alchemyBox === true;
 			alexandria = (value as { alexandria?: unknown; } | null)?.alexandria === true;
 			// Port-only (#3910): the shard's SRO_BATTLE_ARENA switch alone
@@ -4902,6 +4914,14 @@ state here before a command can claim a native wire conversation.
 				new DataView( payload.buffer ).setUint32( 1, record.gid, true );
 				return sendFrame( { opcode: COS_RIDE_REQUEST_OPCODE, payload } );
 			}
+			if ( command.kind === "fellow-loadout" ) {
+				const record = cosRecords.get( command.gid );
+				if ( !record || record.band !== 3 || record.dead || record.hp === 0 ) return null;
+				return sendFrame( {
+					opcode: COS_COMMAND_REQUEST_OPCODE,
+					payload: fellowLoadoutCommand( command.gid, command.operation, command.position, command.slot )
+				} );
+			}
 			if ( command.kind === "cos-training" ) {
 				// Port-only, not native: the seven-byte F0 command (op, arg). The
 				// server owns points, levels, ownership, gear and combat admission.
@@ -5523,6 +5543,7 @@ state here before a command can claim a native wire conversation.
 					targetGid: targeting.state().target ?? 0,
 					revivalSlot: command.revivalSlot,
 					summonerSlot: command.summonerSlot,
+					fellowEvolutionChoice: command.fellowEvolutionChoice,
 					skin: command.skin,
 					targetSlot: command.targetSlot,
 					reverseChoice: command.reverseChoice,
@@ -6001,6 +6022,11 @@ Packet handling must not depend on which HUD panel is currently open.
 					return true;
 				}
 				if ( tradeProgress.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				if ( frame.opcode === OP_FELLOW_LOADOUT ) {
+					fellowLoadout = decodeFellowLoadout( frame.payload );
 					dirty = true;
 					return true;
 				}
@@ -8405,6 +8431,7 @@ The published plane when something changed since the last take, else null.
 				...(jobSuitHidesArmor ? { jobSuitHidesArmor } : {}),
 				...(moonlitThiefSuit ? { moonlitThiefSuit } : {}),
 				...(fellowRiding ? { fellowRiding } : {}),
+				...(fellowLoadoutRule ? { fellowLoadoutRule } : {}),
 				...(alchemyBox ? { alchemyBox } : {}),
 				...(alexandria ? { alexandria } : {}),
 				...(battleArena.enabled() ? { battleArenaOn: true } : {}),
@@ -8539,6 +8566,7 @@ The published plane when something changed since the last take, else null.
 				hwanLevel: localGid === undefined ? undefined : hwanLevel.levelOf( localGid ) || undefined,
 				hwanLevels: hwanLevel.all(),
 				petTraining: petTraining.state(),
+				fellowLoadout,
 				petTailwind: petTraining.tailwind(),
 				petGuidance: petTraining.guidance(),
 				petHowl: petTraining.howl(),

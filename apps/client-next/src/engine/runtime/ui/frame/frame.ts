@@ -39,6 +39,7 @@ import { narrowFace, textLines } from "@/engine/foundation/ui/text-lines";
 import { messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/text-message-box";
 
 export { beginWindow, endWindow, unloadedImages } from "./admission";
+export { messageChrome } from "./message-chrome";
 import { image, rect } from "./draw";
 import { buttonCaptionFit, type CaptionFit, wrappedLabelBand } from "./label-fit";
 

@@ -156,6 +156,10 @@ type Deps struct {
 	// rule (action/fellowriding.go, #4796) so the client admits a Fellow
 	// ride; false is the v1.150 baseline.
 	FellowRiding bool
+	// FellowLoadout publishes the later-native (v1.696) SRO_FELLOW_LOADOUT
+	// rule (action/fellow_loadout.go, #4797) so the client asks for and
+	// offers the Fellow's loadout window; false is the v1.150 baseline.
+	FellowLoadout bool
 	// AlchemyBox publishes the later-native (v1.696) SRO_ALCHEMY_BOX
 	// rule (item/alchemy/box.go, #3915) so the client draws the tabbed
 	// Alchemy box; false is the v1.150 baseline.

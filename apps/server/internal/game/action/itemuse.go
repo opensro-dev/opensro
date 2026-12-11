@@ -263,6 +263,7 @@ func (rt *Runtime) handleItemUse(
 	// Read before the door: the guild read inside it would deadlock
 	// (admitContext.FortressRole).
 	fortressRole := rt.guildFortressRole(divisionID, character)
+	atStable := rt.FellowEvolution && request.TypeWord == wire.PackTypeFlags(3, 3, 15, 30) && rt.fellowEvolutionAtStable(divisionID, character)
 	update := func() bool {
 		if character.DeletePending || rt.deps.ItemReferences() == nil ||
 			!inventory.IsBagSlot(request.Slot, inventory.BagEnd(character)) {
@@ -792,6 +793,16 @@ func (rt *Runtime) handleItemUse(
 			return true
 		}
 
+		if family == itemUseFellowEvolution {
+			if !rt.FellowEvolution {
+				return false
+			}
+			if !atStable {
+				result = petTrainingReceipt("Select a stable keeper nearby to evolve a growth pet.")
+				return false
+			}
+			return rt.applyFellowEvolution(character, ref, rowIndex, request, tail, &result)
+		}
 		if family == itemUsePetPotion || family == itemUsePetCure || family == itemUsePetRevive || family == itemUsePetFeed {
 			visualGID = petItemVisualTarget(family, tail)
 			return rt.applyCosItemUse(divisionID, character, ref, family, rowIndex, request, tail, nowMs, &result)

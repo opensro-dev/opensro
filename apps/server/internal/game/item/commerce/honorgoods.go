@@ -44,6 +44,7 @@ import (
 	"math"
 	"os"
 
+	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/honor"
 )
@@ -83,6 +84,11 @@ const (
 	// grade one more each.
 	honorReturnScrollPrice = 1
 	honorGenderToolPrice   = 2
+
+	// honorFellowEvolutionPrice is an evolution potion's honor
+	// (port-only, custom, #4797; an owner decision): the potion is
+	// v1.696's mall item, which no v1.150 shop sells.
+	honorFellowEvolutionPrice = 5
 )
 
 // The pets' price: honor plus four hours of gold.
@@ -118,6 +124,16 @@ const (
 type honorGood struct {
 	codename string
 	honor    uint64
+}
+
+// honorFellowEvolutionGoods are v1.696's four evolution potions, first
+// on the shelf while SRO_FELLOW_EVOLUTION runs: with it off, item use
+// refuses them, so the shelf does not sell them.
+var honorFellowEvolutionGoods = []honorGood{
+	{"ITEM_MALL_PET2_SYS_EVOLUTION", honorFellowEvolutionPrice},
+	{"ITEM_MALL_PET2_SYS_EVOLUTION_MAGIC", honorFellowEvolutionPrice},
+	{"ITEM_MALL_PET2_SYS_EVOLUTION_2", honorFellowEvolutionPrice},
+	{"ITEM_MALL_PET2_SYS_EVOLUTION_MAGIC_2", honorFellowEvolutionPrice},
 }
 
 // honorOnlyGoods are the draw, the premium time and tickets, the
@@ -192,14 +208,18 @@ var honorPets = []string{
 HonorEarnGoods
 
 The earned goods on every honor shop's second tab at an hour's gold:
-the honor-only goods, then the pets at honor plus gold, then the skin
-change scroll when skinScroll says the skin rules run. Each is bound
-on delivery and listed only where the item data holds it.
+the evolution potions when fellowEvolution says SRO_FELLOW_EVOLUTION
+runs, the honor-only goods, then the pets at honor plus gold, then the
+skin change scroll when skinScroll says the skin rules run. Each is
+bound on delivery and listed only where the item data holds it.
 ================
 */
-func HonorEarnGoods(hour uint64, skinScroll bool) []ExtraGood {
+func HonorEarnGoods(hour uint64, skinScroll, fellowEvolution bool) []ExtraGood {
 	var goods []ExtraGood
 	for _, tab := range nasrunShopTabs {
+		if fellowEvolution {
+			goods = append(goods, honorOnlyOffers(tab, honorFellowEvolutionGoods)...)
+		}
 		goods = append(goods, honorEarnTabGoods(tab, hour)...)
 		if skinScroll {
 			goods = append(goods, ExtraGood{Tab: tab, Codename: enterworld.SkinChangeScrollCodename,
@@ -220,10 +240,7 @@ One tab's earned goods.
 func honorEarnTabGoods(tab string, hour uint64) []ExtraGood {
 	utility := honorUtilityGoods()
 	goods := make([]ExtraGood, 0, len(honorOnlyGoods)+len(honorPets)+len(utility)+len(honorStones))
-	for _, good := range honorOnlyGoods {
-		goods = append(goods, ExtraGood{Tab: tab, Codename: good.codename, Price: good.honor, Currency: PaymentHonor,
-			CharacterBound: true, IfHeld: true})
-	}
+	goods = append(goods, honorOnlyOffers(tab, honorOnlyGoods)...)
 	petGold := goldSinkPrice(hour, honorPetMilliHours)
 	for _, pet := range honorPets {
 		goods = append(goods, ExtraGood{Tab: tab, Codename: pet, Price: petGold, Currency: PaymentGold,
@@ -240,6 +257,22 @@ func honorEarnTabGoods(tab string, hour uint64) []ExtraGood {
 			HonorPrice: stone.honor, CharacterBound: true, IfHeld: true})
 	}
 	return goods
+}
+
+/*
+================
+honorOnlyOffers
+
+One tab's offers for goods sold for honor alone.
+================
+*/
+func honorOnlyOffers(tab string, list []honorGood) []ExtraGood {
+	offers := make([]ExtraGood, 0, len(list))
+	for _, good := range list {
+		offers = append(offers, ExtraGood{Tab: tab, Codename: good.codename, Price: good.honor, Currency: PaymentHonor,
+			CharacterBound: true, IfHeld: true})
+	}
+	return offers
 }
 
 /*
@@ -287,5 +320,5 @@ func HonorEarnGoodsFromEnv() ([]ExtraGood, error) {
 	if goldSinkPrice(hour, honorSkinScrollMilliHours) > math.MaxUint32 {
 		return nil, fmt.Errorf("%s=on: the skin scroll at %s=%d overflows an offer's gold", EnvHonorEarnGoods, EnvShopGoldSinks, hour)
 	}
-	return HonorEarnGoods(hour, enterworld.SkinChangeRulesEnabled()), nil
+	return HonorEarnGoods(hour, enterworld.SkinChangeRulesEnabled(), companion.FellowEvolutionEnabled()), nil
 }

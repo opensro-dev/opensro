@@ -350,6 +350,9 @@ type BootstrapResult struct {
 	// FellowRiding tells the client the shard admits riding a Fellow pet
 	// (later-native v1.696, #4796; false is the v1.150 baseline).
 	FellowRiding bool
+	// FellowLoadout tells the client the shard runs the Fellow loadout
+	// (later-native v1.696, #4797; false is the v1.150 baseline).
+	FellowLoadout bool
 	// AlchemyBox tells the client to draw the tabbed Alchemy box and
 	// charge the Advanced Destroyer Rondo for a degree-12 dismantle
 	// (later-native v1.696, #3915; false is the v1.150 baseline).

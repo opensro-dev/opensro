@@ -42,7 +42,7 @@ func TestCrowMagicStrikeKeepsNativeFlagOff(t *testing.T) {
 	if !ok {
 		t.Fatal("target unavailable")
 	}
-	native, ok := rt.petAttackSkill(step, &petCombatIntent{}, simulation.AttackTarget{})
+	native, ok := rt.petAttackSkill(step, &petCombatIntent{}, simulation.AttackTarget{}, true)
 	if !ok {
 		t.Fatal("native crow strike unavailable")
 	}

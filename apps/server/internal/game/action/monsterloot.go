@@ -690,6 +690,19 @@ func (rt *Runtime) planMonsterKillLoot(
 		}
 	}
 
+	if rt.FellowLoadout {
+		for _, parent := range admitted {
+			if parentRef, ok := rt.deps.ItemReferences().ItemRefByID(parent.RefObjID); ok && parentRef != nil &&
+				parentRef.TypeIDs[0] == 3 && parentRef.TypeIDs[1] == 1 {
+				if item, won := rt.prepareFellowLoot(snapshot, monster.Ref.Level, at, now); won {
+					item.OwnerJID = ownerJID
+					admitted = append(admitted, rt.scatterMonsterDrop(item, at, monster.Rarity()))
+				}
+				break
+			}
+		}
+	}
+
 	// Port-only, not native (owner 2026-10-20, count raised 2026-12-01):
 	// with SRO_UNIQUE_POP_TICKET a unique kill leaves exactly two Magic
 	// Pop tickets. The native assigned rows already carry the card at

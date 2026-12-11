@@ -353,6 +353,8 @@ import { createCosHud } from "./hud/cos-hud";
 import { createMallUseHud } from "./hud/mall-use-hud";
 import { isMallUseConfirmItem } from "@/engine/foundation/gameplay/mall-use";
 import { caravanHireLeadRequest, caravanHireOpenRequest, createCaravanHireHud } from "./hud/caravan-hire-hud";
+import { createFellowLoadoutHud } from "./hud/fellow-loadout-hud";
+import { drawFellowLoadout, drawFellowOpenButton } from "./hud/fellow-loadout-window";
 import { type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-window";
 import { createMagicCubeHud } from "./hud/magic-cube-hud";
 import {
@@ -2901,6 +2903,7 @@ export function createUi( ports: UiPorts ) {
 		// Different attack pets reuse the same band GID; refresh by reference identity.
 		const attackPet = game?.cosRecords?.find( record => record.band === 3 && !record.dead && record.hp > 0 );
 		if ( !attackPet ) petTrainingAskedRef = 0;
+		fellowLoadoutHud.syncPet( attackPet, game, sendGameplay );
 		const stateAsk = petStateAsk(
 			petStateAsked,
 			attackPet,
@@ -4006,6 +4009,11 @@ export function createUi( ports: UiPorts ) {
 			// quickslot is stopped here.
 			if ( collectionBook.state().ask && command.collectionBook === undefined ) return;
 			const item = view?.gameplay?.inventory.find( row => row.slot === command.slot );
+			const refuseFellow = ( key: string ) => hudMessages.append( hudCopy( key ), 0xffff7070 );
+			if ( fellowLoadoutHud.holdEvolution( command, view?.gameplay, refuseFellow ) ) {
+				dirty = true;
+				return;
+			}
 			// 5608B0: a siege manual is judged where the fortress map catalog
 			// lives; the worker stands the previews or shows the refusal.
 			const siegeKind = siegeManualKind( item?.codename );
@@ -4945,6 +4953,7 @@ export function createUi( ports: UiPorts ) {
 	let arenaPage = 0, arenaPageKey = "", arenaHiddenID = "";
 	// The caravan hire window's filter, page and pending hire (port-only).
 	const caravanHireHud = createCaravanHireHud();
+	const fellowLoadoutHud = createFellowLoadoutHud();
 	const arenaDiscard = { chestID: "" };
 	/*
 	================
@@ -4967,6 +4976,10 @@ export function createUi( ports: UiPorts ) {
 			mainPopupHud.activate( id, currentPanel );
 	}
 	function activate( id: string ) {
+		if ( fellowLoadoutHud.activate( id, view?.gameplay, sendGameplay ) ) {
+			dirty = true;
+			return;
+		}
 		let routed: HudActivation;
 		if ( caravanHireHud.activate( id, view?.gameplay?.caravanHire, sendGameplay ) ) {
 			dirty = true;
@@ -9517,6 +9530,10 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
+			if ( fellowLoadoutHud.input( event, controls, view?.gameplay, sendGameplay ) ) {
+				dirty = true;
+				return;
+			}
 			if ( cosHud.itemTargetCursor() !== null ) {
 				if ( event.kind === "right-activate" || event.kind === "key" && event.code === "Escape" ) {
 					cosHud.takeTargetUse();
@@ -9525,9 +9542,12 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind === "activate" && event.id.startsWith( "slot:" ) ) {
 					if ( controls.some( c => c.id === event.id && !c.disabled ) ) {
+						const direct = fellowLoadoutHud.skipsUseConfirm( cosHud.itemTargetSource() );
 						cosHud.chooseItemTarget(
 							view?.gameplay?.inventory.find( item => item.slot === Number( event.id.slice( 5 ) ) )
 						);
+						const command = direct ? cosHud.takeTargetUse() : null;
+						if ( command ) sendGameplay( command );
 						dirty = true;
 					}
 					return;
@@ -19936,26 +19956,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const admission = beginWindow(),
 						box = reverseReturnLayout( w, h, 2 + (mapRow ? 1 : 0) + laterRows );
 					blocks.push( full );
-					paths.push( ...partyProposalAssets() );
-					quads.push(
-						...frameRing(
-							box.frame,
-							frameParts().map( framePart( MESSAGE_FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-							full
-						)
-					);
-					quads.push(
-						...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
-					);
 					// 53259C titles the box UIIT_STT_CONFIRM_BOX; 532611 puts the
 					// question in id 1.
-					quads.push(
-						...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), box.title, full, white, {
-							hAlign: 1,
-							vAlign: 0
-						} )
-					);
+					frameDraw.messageChrome( drawFrame, box, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 					quads.push(
 						...text.quads(
 							hudCopy( "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE_REVERSE_PORTAL" ),
@@ -20053,29 +20056,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						const admission = beginWindow(),
 							box = reverseReturnLayout( w, h, Math.max( 1, members.length ) );
 						blocks.push( full );
-						paths.push( ...partyProposalAssets() );
-						quads.push(
-							...frameRing(
-								box.frame,
-								frameParts().map( framePart( MESSAGE_FRAME ) ),
-								PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-								full
-							)
-						);
-						quads.push(
-							...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
-						);
-						quads.push(
-							...text.quads(
-								hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_PARTY_MOVE" ),
-								box.title,
-								full,
-								white,
-								{
-									hAlign: 1,
-									vAlign: 0
-								}
-							)
+						frameDraw.messageChrome(
+							drawFrame,
+							box,
+							hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_PARTY_MOVE" )
 						);
 						members.forEach( ( member, index ) => {
 							authoredLabeledButton(
@@ -20106,26 +20090,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const saved = game?.reverseUserPoint;
 					const admission = beginWindow(), box = reverseReturnLayout( w, h, 2 );
 					blocks.push( full );
-					paths.push( ...partyProposalAssets() );
-					quads.push(
-						...frameRing(
-							box.frame,
-							frameParts().map( framePart( MESSAGE_FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-							full
-						)
-					);
-					quads.push(
-						...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
-					);
-					quads.push(
-						...text.quads(
-							hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION" ),
-							box.title,
-							full,
-							white,
-							{ hAlign: 1, vAlign: 0 }
-						)
+					frameDraw.messageChrome(
+						drawFrame,
+						box,
+						hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION" )
 					);
 					if ( reverseScrollHud.confirmEnroll() ) {
 						quads.push(
@@ -20187,6 +20155,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						hudCopy( "UIIT_CTL_CANCEL" )
 					);
 					endWindow( admission, "reverse-user" );
+				}
+				if ( fellowLoadoutHud.modal( game ) ) {
+					controls = drawFellowLoadout( drawFrame, frameDraw, { hud: fellowLoadoutHud, game } );
 				}
 				if ( panel === "Blocking" && hudData && !drawV1696GuildPanel( "Blocking" ) ) {
 					const admission = beginWindow(),
@@ -23287,6 +23258,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								busy || (node.id === 40 && cosDraft === (record?.commandMode ?? 0))
 							);
 						}
+					}
+					if ( panel === "COS inventory" ) {
+						drawFellowOpenButton( drawFrame, frameDraw, {
+							game,
+							record,
+							right: px + root.rect[2],
+							top: py
+						} );
 					}
 					endWindow( admission, "service:COS inventory" );
 					if ( petNameDialog ) petNameDialogBox( petNameDialog );
@@ -30006,16 +29985,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const box = reverseReturnLayout( w, h, switchRows.length );
 				controls = drawFrame.controls = [];
 				blocks = drawFrame.blocks = [ full ];
-				paths.push( ...partyProposalAssets() );
+				frameDraw.messageChrome( drawFrame, box, WEAPON_SWITCH_TITLE );
 				quads.push(
-					...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						box.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( WEAPON_SWITCH_TITLE, box.title, full, white, { hAlign: 1, vAlign: 0 } ),
 					...text.quads(
 						raceStep ? WEAPON_SWITCH_RACE_QUESTION : WEAPON_SWITCH_QUESTION,
 						box.question,

@@ -48,6 +48,14 @@ func (rt *Runtime) handleCosCommand(divisionID string, character *enterworld.Cha
 		defer unlock()
 		return rt.handlePetTraining(divisionID, character, payload)
 	}
+	// The Fellow loadout's tag is read only while the shard runs it (port-only,
+	// later-native v1.696); off, the payload reaches the retail decoder.
+	if rt.FellowLoadout && character != nil && len(payload) == fellowLoadoutCommandSize &&
+		payload[4] == fellowLoadoutTag {
+		unlock := rt.lockDivision(divisionID)
+		defer unlock()
+		return rt.handleFellowLoadout(divisionID, character, payload)
+	}
 	command, err := wire.DecodeCosCommand(payload)
 	if err != nil || character == nil {
 		return OpResult{}

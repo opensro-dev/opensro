@@ -56,6 +56,8 @@ var Settings = []Setting{
 	// kinds' staged rows carry the saddle and the gate byte, so this
 	// switch is the only door. Off is the v1.150 baseline.
 	{Env: "SRO_FELLOW_RIDING", NomadVar: "fellow_riding", Default: "off", Origin: LaterNativeOrigin("v1.696")},
+	{Env: "SRO_FELLOW_LOADOUT", NomadVar: "fellow_loadout", Default: "off", Origin: LaterNativeOrigin("v1.696")},
+	{Env: "SRO_FELLOW_EVOLUTION", NomadVar: "fellow_evolution", Default: "off", Origin: LaterNativeOrigin("v1.696")},
 	// Later-native (v1.696, #3915): the tabbed Alchemy box. The build
 	// stages the Advanced Destroyer Rondo and the box's captions under
 	// the same switch (scripts/content/alchemy_box_items_import.py);

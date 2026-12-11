@@ -78,6 +78,9 @@ func (game *gameplayPlane) wireJobRules() error {
 	// Later-native (v1.696, #4796): the client admits a Fellow ride only
 	// while the shard runs it; the server's own gate is the runtime's.
 	game.deps.FellowRiding = action.FellowRidingFromEnv()
+	// Later-native (v1.696, #4797): the client asks for a Fellow's loadout
+	// only while the shard runs it, so a native shard never sees the tag.
+	game.deps.FellowLoadout = action.FellowLoadoutFromEnv()
 	// Later-native (v1.696, #3915): the client draws the tabbed Alchemy
 	// box only while the shard runs it; the server's dismantle tier
 	// reads the same switch through the alchemy catalogue.

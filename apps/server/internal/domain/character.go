@@ -931,6 +931,7 @@ Owned companion state; its inventory commits with the owning character.
 ================
 */
 type CharacterCOS struct {
+	Fellow *FellowLoadout `json:"fellow,omitzero"`
 	// Port-only Stormbrood actor: 1 egg, 2 unhealable clone.
 	BroodStage   uint8  `json:"-"`
 	BroodSource  uint32 `json:"-"`

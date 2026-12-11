@@ -19,6 +19,7 @@ import unittest
 
 from content import alexandria_npcs as characters
 from cap110 import cap110_items as items
+from content import fellow_evolution
 from content import pet_fellows as fellows
 from content import pet_import
 
@@ -109,6 +110,28 @@ class FellowTablesTest(unittest.TestCase):
 		chars, later_items = tables()
 		self.chars, self.items, self.kinds = fellows.fellow_tables(chars, later_items, SKILLS)
 		self.by_code = {row[characters.CODENAME_COLUMN]: row for row in self.chars}
+
+	def test_evolution_potion_and_dedicated_form(self):
+		chars, rows = tables()
+		chars[-1][4] = KIND
+		chars[-1][characters.ID_COLUMN] = "38712"
+		potion = item_row("ITEM_MALL_PET2_SYS_EVOLUTION_MAGIC", 40623, "5", "ITEM_PET2_SCROLL_ASS_BIRD_A")
+		potion[9:13] = ["3", "3", "16", "5"]
+		potion[125] = KIND
+		converted, = fellow_evolution.evolution_items(fellow_evolution.bases(chars), rows + [potion])
+		self.assertEqual(converted[9:13], ["3", "3", "15", "30"])
+		self.assertEqual(converted[24], "1")
+		self.assertEqual(converted[119], "ITEM_PET2_SCROLL_ASS_EVOLUTION_A")
+
+		chars, rows, kinds = fellows.fellow_tables(chars, rows, SKILLS, evolution=True)
+		self.assertIn(EVOLUTION, kinds)
+		first = next(row for row in chars if row[characters.CODENAME_COLUMN] == fellows.level_code(EVOLUTION, 1))
+		mature = next(row for row in chars if row[characters.CODENAME_COLUMN] == fellows.level_code(EVOLUTION, 90))
+		self.assertEqual(first[characters.ID_COLUMN], "38712")
+		self.assertEqual(mature[characters.LATER_DEFAULT_SKILL_AT:characters.LATER_DEFAULT_SKILL_AT + 2], ["1085", "2090"])
+		scroll = next(row for row in rows if row[items.CODENAME] == converted[119])
+		self.assertEqual(scroll[items.TYPE_FOURTH], "1")
+		self.assertEqual(scroll[items.SUMMONED_CHARACTER], fellows.level_code(EVOLUTION, 1))
 
 	def level(self, level):
 		return self.by_code[fellows.level_code(KIND, level)]

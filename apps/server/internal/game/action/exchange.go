@@ -358,6 +358,11 @@ func (rt *Runtime) Tradeable(codename string, forgeBound bool, earnedBought bool
 	if summon != nil && !rt.carriedRowsTradeable(summon.Container) {
 		return false
 	}
+	// Port-only, later-native (v1.696; #4797): a Fellow's worn gear rides
+	// its scroll the same way, and its stored skill EXP never changes hands.
+	if summon != nil && !rt.fellowLoadTradeable(summon.Fellow) {
+		return false
+	}
 	items := rt.deps.ItemReferences()
 	if items == nil {
 		return false
@@ -391,6 +396,30 @@ func (rt *Runtime) carriedRowsTradeable(container *domain.COSContainer) bool {
 	}
 	for _, held := range container.Rows {
 		if !rt.Tradeable(held.Codename, held.ForgeBound || held.CharacterBound, held.EarnedBought, held.Summon) {
+			return false
+		}
+	}
+	return true
+}
+
+/*
+================
+fellowLoadTradeable
+
+Whether a Fellow's load may change hands with its scroll: no stored
+skill EXP (the owner's own progress), and every worn piece passing
+Tradeable on its own, so the bound starter set holds the scroll back.
+================
+*/
+func (rt *Runtime) fellowLoadTradeable(fellow *domain.FellowLoadout) bool {
+	if fellow == nil {
+		return true
+	}
+	if fellow.StoredSP > 0 {
+		return false
+	}
+	for _, worn := range fellow.Equipment {
+		if worn != nil && !rt.Tradeable(worn.Codename, worn.ForgeBound || worn.CharacterBound, worn.EarnedBought, nil) {
 			return false
 		}
 	}

@@ -233,6 +233,7 @@ func (rt *Runtime) monsterStrikeCOS(in monsterStrikeInput, owner *enterworld.Cha
 	// Companion attackers also reuse this function. Only a population
 	// monster may encounter the pilot's defensive gear bonus.
 	if populationMonster {
+		rt.applyFellowAbsorption(&defender, owner, pet)
 		defender = rt.petTrainingDefense(owner, pet, ref.MaxHP, defender)
 	}
 	var displacement *playerDisplacement
