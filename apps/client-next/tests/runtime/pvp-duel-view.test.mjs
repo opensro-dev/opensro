@@ -33,6 +33,10 @@ feed
 A feed with the given overrides.
 ================
 */
+/**
+ * @param {Partial<import("../../src/engine/contracts/pvp-duel.ts").PvpDuelFeed>} overrides
+ * @returns {import("../../src/engine/contracts/pvp-duel.ts").PvpDuelFeed}
+ */
 function feed( overrides = {} ) {
 	return {
 		available: true,
@@ -53,6 +57,10 @@ function feed( overrides = {} ) {
 match
 ================
 */
+/**
+ * @param {Partial<import("../../src/engine/contracts/pvp-duel.ts").PvpDuelMatch>} overrides
+ * @returns {import("../../src/engine/contracts/pvp-duel.ts").PvpDuelMatch}
+ */
 function match( overrides = {} ) {
 	return {
 		mode: 1,
@@ -128,6 +136,7 @@ test("the PvP Kings window crowns the first place and pages", () => {
 		wins: 4,
 		losses: 1
 	}) );
+	/** @type {import("../../src/engine/contracts/pvp-duel.ts").PvpDuelBoard} */
 	const board = { mode: 1, page: 0, pages: 2, total: 14, rows, own: rows[3] };
 	const ops = pvpKingsView( { origin: [ 0, 0 ], board, mode: 1, page: 0 } );
 	assert.ok( texts( ops ).includes( "PvP King" ) );

@@ -61,6 +61,15 @@ after the event that opens the window; the sweep then settles the HUD.
 */
 /** @type {Record<string, (f: Fixture, step: () => void) => void>} */
 const OPENERS = {
+	"PvP Queue"( f ) {
+		// Port-only, custom: the shard names SRO_PVP_QUEUE at world entry.
+		f.state.gameplay.pvpQueue = true;
+		f.ui.event( { kind: "activate", id: "open-window:PvP Queue" } );
+	},
+	"PvP Kings"( f ) {
+		f.state.gameplay.pvpQueue = true;
+		f.ui.event( { kind: "activate", id: "open-window:PvP Kings" } );
+	},
 	"COS inventory"( f ) {
 		f.state.gameplay.cosRecords = [ { gid: 7, refObjId: 100, band: 4, hp: 100, mp: 0, status: 0, dead: false } ];
 		f.ui.event( { kind: "activate", id: "open-window:COS inventory" } );
@@ -403,6 +412,9 @@ test("every window's interface art is warm at world entry", t => {
 		try {
 			let now = 0;
 			const step = () => f.ui.step( f.state, now += 1600 );
+			// The duel windows exist only on a shard that names SRO_PVP_QUEUE
+			// at world entry, where its icon art is part of the entry demand.
+			if ( panel === "PvP Queue" || panel === "PvP Kings" ) f.state.gameplay.pvpQueue = true;
 			// Settle: the world-entry demand (HUD and guide warm sets, the
 			// declared window art) has all been requested.
 			let last = -1, stable = 0;
