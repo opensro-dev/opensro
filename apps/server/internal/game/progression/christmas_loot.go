@@ -138,3 +138,34 @@ is the table a boot keeps).
 func ChristmasGifts() []HalloweenGift {
 	return christmasGifts
 }
+
+/*
+================
+ChristmasRewardCodenames
+
+Every item the winter event's default tables can hand out: the snow flake
+gifts, So-Ok's box gifts and the gifts of the week, each female variant
+included, once each. SRO_CHRISTMAS_REWARD_STACKS raises the stackable ones
+(enterworld/rewardstacks.go).
+================
+*/
+func ChristmasRewardCodenames() []string {
+	gifts := append(append([]HalloweenGift{}, christmasGifts...), soOkChristmasGifts...)
+	for _, weekly := range christmasWeeklyGifts {
+		gifts = append(gifts, weekly.Gift)
+	}
+	names := make([]string, 0, 2*len(gifts))
+	for _, gift := range gifts {
+		names = append(names, gift.Codename, gift.FemaleCodename)
+	}
+	seen := map[string]bool{}
+	codenames := []string{}
+	for _, name := range names {
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		codenames = append(codenames, name)
+	}
+	return codenames
+}

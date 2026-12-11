@@ -377,6 +377,7 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		{"SRO_STACK_SIZES", "off", nil, "items", ""},
 		{"SRO_TRADE_TIERS", "off", nil, "items", ""},
 		{"SRO_UNICORN_LIKE_RUDOLPH", "on", nil, "items", ""},
+		{"SRO_CHRISTMAS_REWARD_STACKS", "on", nil, "items", ""},
 		{"SRO_SHOP_EXTRA_GOODS", "off", nil, "shops", ""},
 		{"SRO_JANGAN_ALCHEMY_SHOP", "off", nil, "shops", ""},
 		{"SRO_TOWN_XL_POTIONS", "off", nil, "shops", ""},
