@@ -15,7 +15,7 @@ Port-only, custom (SRO_PVP_QUEUE).
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-const { pvpDuelOverlay, pvpKingsView, pvpQueueView, clock } = await import(
+const { pvpDuelOverlay, pvpDuelOverlayBottom, pvpKingsView, pvpQueueView, clock } = await import(
 	"../../src/engine/runtime/ui/hud/pvp-duel-view.ts"
 );
 const { createPvpDuelHud, STATUS_MS } = await import(
@@ -23,6 +23,8 @@ const { createPvpDuelHud, STATUS_MS } = await import(
 );
 
 const NOW = 1_000_000;
+// The Experimental row "PvP queue" on, and the view's own overlay measure.
+const ROW_ON = { experimental: { state: () => ({ saved: { pvpQueue: true } }) }, overlayBottom: pvpDuelOverlayBottom };
 const STANDING = { rating: 1016, wins: 3, losses: 1, rank: 2 };
 const UNRATED = { rating: 0, wins: 0, losses: 0, rank: 0 };
 
@@ -130,7 +132,7 @@ test("the queue window and the top-center pill never share a control", () => {
 	}
 	const queued = feed( { queue: { mode: 1, ...queue } } );
 	const pill = buttons( pvpDuelOverlay( { screenWidth: 1024, feed: queued, now: NOW, resultUntil: 0 } ) );
-	const hud = createPvpDuelHud();
+	const hud = createPvpDuelHud( ROW_ON );
 	assert.deepEqual(
 		pill.map( id => hud.click( id, NOW ) ),
 		[ { kind: "pvp-duel-leave" } ],
@@ -182,7 +184,7 @@ test("the PvP Kings window crowns the first place and pages", () => {
 });
 
 test("the HUD turns clicks into asks and keeps the status cadence", () => {
-	const hud = createPvpDuelHud();
+	const hud = createPvpDuelHud( ROW_ON );
 	assert.deepEqual( hud.click( "pvp-duel-join:2", NOW ), { kind: "pvp-duel-join", mode: 2 } );
 	assert.deepEqual( hud.click( "pvp-duel-leave", NOW ), { kind: "pvp-duel-leave" } );
 	assert.deepEqual( hud.click( "pvp-duel-board-mode:2", NOW ), { kind: "pvp-duel-board", mode: 2, page: 0 } );
@@ -200,7 +202,7 @@ test("the HUD turns clicks into asks and keeps the status cadence", () => {
 });
 
 test("a board that shrank under the open window moves the pager to its last page", () => {
-	const hud = createPvpDuelHud();
+	const hud = createPvpDuelHud( ROW_ON );
 	for ( let i = 0; i < 4; i++ ) hud.click( "pvp-duel-board-next", NOW );
 	assert.equal( hud.state().boardPage, 4 );
 	/** @type {import("../../src/engine/contracts/pvp-duel.ts").PvpDuelBoard} */

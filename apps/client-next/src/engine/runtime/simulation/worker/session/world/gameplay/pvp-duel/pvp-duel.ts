@@ -87,7 +87,8 @@ export const PVP_DUEL_REFUSALS: Readonly<Record<number, string>> = {
 	8: "You were not ready when your match was found and left the queue.",
 	9: "Your opponent was not ready. You are back in the queue.",
 	10: "Your party changed. You left the 2v2 queue.",
-	11: "You cannot leave a PvP match that way."
+	11: "You cannot leave a PvP match that way.",
+	12: "Take off your PvP cape to queue for PvP."
 };
 const REFUSAL_FALLBACK = "The PvP queue refused that.";
 const MS_PER_SECOND = 1000;
@@ -321,7 +322,9 @@ The banner for a match state, against the state before it.
 		if ( after.phase !== "reset" || before?.phase !== "fight" ) return;
 		if ( after.ours > before.ours ) say( "You won round " + before.round + "." );
 		else if ( after.theirs > before.theirs ) say( "You lost round " + before.round + "." );
-		else say( "Round " + before.round + " is replayed." );
+		// A timeout with equal health or a double fall: a draw, fought again
+		// (owner, 2026-12-12: an untouched round "didn't say draw").
+		else say( "Round " + before.round + " is a draw. Fight it again!" );
 	}
 
 	/*
@@ -379,7 +382,7 @@ verdict
 		if ( outcome === undefined ) throw new Error( "Invalid pvp duel outcome" );
 		result = { outcome, delta: v.getInt16( 2, true ), rating: v.getUint16( 4, true ) };
 		resultRevision++;
-		if ( outcome === "void" ) say( "The match was void. Ratings are unchanged." );
+		if ( outcome === "void" ) say( "Draw! Ratings are unchanged." );
 		else say( (outcome === "win" ? "Victory! " : "Defeat. ") + "Your rating is now " + result.rating + "." );
 	}
 

@@ -180,6 +180,9 @@ const (
 	// announceJobWar has its own bucket, so the Job War's road notices
 	// never starve another kind (port-only, jobwar.go).
 	announceJobWar
+	// announcePvpDuelWin has its own bucket and rides the kill
+	// notices' channel (port-only, pvpduel_announce.go).
+	announcePvpDuelWin
 	announceKinds
 )
 
@@ -305,7 +308,7 @@ func (rt *Runtime) announce(division string, kind announceKind, text string, lin
 	// wire.BreakNoticeChannel).
 	frame := wire.DropPlusNotificationFrame(text, link)
 	switch kind {
-	case announceJobKill, announceMostWanted:
+	case announceJobKill, announceMostWanted, announcePvpDuelWin:
 		frame = wire.JobKillNotificationFrame(text)
 	case announceBreak, announcePlusFail:
 		// The link is a plus-fail's item (#3260); a break passes none.

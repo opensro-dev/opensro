@@ -195,9 +195,10 @@ test("an authored bit prints at zero; points author no price row", () => {
 });
 
 test("an Honor Shop good prints the shop's gold and honor rows, never silk (owner 2026-12-11)", () => {
+	// Gold carries thousands separators as every mall gold price does (owner, 2026-12-12).
 	assert.deepEqual(
 		mallTooltipRows( mallOffer( { honor: 30, gold: 50000 } ), mallCopy ).map( row => row.value ),
-		[ " ", "PRICE : 50000 GOLD", "HONOR : 30P" ]
+		[ " ", "PRICE : 50,000 GOLD", "HONOR : 30P" ]
 	);
 	assert.deepEqual(
 		mallTooltipRows( mallOffer( { honor: 8, gold: 0 } ), mallCopy ).map( row => row.value ),

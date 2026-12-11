@@ -271,7 +271,7 @@ test("the match's news reaches the banner once each", () => {
 	assert.deepEqual( said(), [ "You won round 1." ] );
 	duel.receive( frame( duelBytes( 2, 2, 1, 0, 90_000 ) ), NOW_MS );
 	duel.receive( frame( duelBytes( 3, 2, 1, 0, 5_000 ) ), NOW_MS );
-	assert.deepEqual( said(), [ "Round 2 - fight!", "Round 2 is replayed." ] );
+	assert.deepEqual( said(), [ "Round 2 - fight!", "Round 2 is a draw. Fight it again!" ] );
 	duel.receive( frame( LEASH ), NOW_MS );
 	duel.receive( frame( LEASH ), NOW_MS );
 	assert.deepEqual( said(), [ "Return to the fight or you forfeit!" ] );

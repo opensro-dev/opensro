@@ -200,6 +200,16 @@
 			"functions": ["textWidth"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/pvp-duel-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/pvp-duel-view.ts",
+			"functions": ["pvpDuelOverlayBottom"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pvp-duel-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
+			"functions": ["state"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/frame/frame.ts",
 			"provider": "src/engine/runtime/ui/hud/resources.ts",
 			"functions": ["buttonFamily"]

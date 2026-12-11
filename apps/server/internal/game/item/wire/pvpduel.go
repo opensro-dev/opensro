@@ -82,6 +82,7 @@ const (
 	PvpDuelRefuseOpponent    uint8 = 9  // the opponent was not ready: back in queue
 	PvpDuelRefusePartyChange uint8 = 10 // the party changed: queue left
 	PvpDuelRefuseEscape      uint8 = 11 // no escape inside a duel
+	PvpDuelRefuseCape        uint8 = 12 // wearing a PvP cape (free battle)
 )
 
 // Duel phases.

@@ -143,6 +143,10 @@ const PILL_BUTTON_WIDTH = 64;
 const SCORE_DIGIT_SIZE = [ 12, 24 ] as const;
 const MARK_SIZE = 19;
 const VERDICT_SIZE = [ 181, 40 ] as const;
+// The verdict card's art from the pill's top, and its rating line under it.
+const VERDICT_INSET = 4, VERDICT_LINE_GAP = 2;
+// The gap between the overlay and the target window it pushes down.
+const OVERLAY_GAP = 4;
 
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
@@ -545,14 +549,33 @@ function verdictOps( b: ReturnType<typeof opsBuilder>, result: PvpDuelResult, cx
 	b.image( art, [ cx - VERDICT_SIZE[0] / 2, y, VERDICT_SIZE[0], VERDICT_SIZE[1] ] );
 	const delta = result.delta > 0 ? "+" + result.delta : String( result.delta );
 	const line = result.outcome === "void" ?
-		"Void - ratings unchanged" :
+		"Draw - ratings unchanged" :
 		"Rating " + delta + "  (" + result.rating + ")";
 	b.text(
 		line,
-		[ cx - PILL_WIDTH / 2, y + VERDICT_SIZE[1] + 2, PILL_WIDTH, LINE ],
+		[ cx - PILL_WIDTH / 2, y + VERDICT_SIZE[1] + VERDICT_LINE_GAP, PILL_WIDTH, LINE ],
 		result.delta >= 0 ? GREEN : RED,
 		1
 	);
+}
+
+/*
+================
+pvpDuelOverlayBottom
+
+Where the top-center overlay ends this frame, its gap included, or 0
+while it draws nothing. The target window shares the screen's top
+center and stands below it (owner, 2026-12-12: "when you are in queue,
+the monster window should be below it").
+================
+*/
+export function pvpDuelOverlayBottom( feed: PvpDuelFeed | null, now: number, resultUntil: number ): number {
+	if ( !feed ) return 0;
+	if ( feed.result && resultUntil > now ) {
+		return PILL_TOP + VERDICT_INSET + VERDICT_SIZE[1] + VERDICT_LINE_GAP + LINE + OVERLAY_GAP;
+	}
+	if ( !pvpDuelLiveMatch( feed, now ) && !feed.queue ) return 0;
+	return PILL_TOP + PILL_HEIGHT + OVERLAY_GAP;
 }
 
 /*
@@ -569,7 +592,7 @@ export function pvpDuelOverlay( input: PvpDuelOverlayInput ): PvpDuelOp[] {
 	const b = opsBuilder( 0, 0 );
 	const pill: UiRect = [ cx - PILL_WIDTH / 2, PILL_TOP, PILL_WIDTH, PILL_HEIGHT ];
 	if ( feed.result && input.resultUntil > now ) {
-		verdictOps( b, feed.result, cx, PILL_TOP + 4 );
+		verdictOps( b, feed.result, cx, PILL_TOP + VERDICT_INSET );
 		return b.ops;
 	}
 	const match = pvpDuelLiveMatch( feed, now );

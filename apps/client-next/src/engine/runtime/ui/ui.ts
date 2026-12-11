@@ -663,6 +663,7 @@ import {
 	PVP_QUEUE_WIDTH,
 	pvpDuelLiveMatch,
 	pvpDuelOverlay,
+	pvpDuelOverlayBottom,
 	pvpKingsView,
 	pvpQueueView
 } from "./hud/pvp-duel-view";
@@ -2215,7 +2216,7 @@ export function createUi( ports: UiPorts ) {
 	const uniqueHistoryHud = createUniqueHistoryHud();
 	const dynamicRankingHud = createDynamicRankingHud();
 	// Port-only, custom (SRO_PVP_QUEUE): the ranked duel's HUD state.
-	const pvpDuelHud = createPvpDuelHud();
+	const pvpDuelHud = createPvpDuelHud( { experimental, overlayBottom: pvpDuelOverlayBottom } );
 	// The later client's Title window (#3502): its pick and scroll.
 	const titleWindowHud = createTitleWindowHud();
 	// Port-only (#3531): the Unique Status window's last drawn list (its
@@ -3090,7 +3091,8 @@ export function createUi( ports: UiPorts ) {
 		hudCopy,
 		skillsOf,
 		structureRemoveAction,
-		sendGameplay
+		sendGameplay,
+		topReserve: view => pvpDuelHud.overlayBottom( view.next?.gameplay, Date.now() )
 	} );
 	const minimapHud = createMinimapHud( {
 		draw: hudDraw,
@@ -16009,10 +16011,8 @@ export function createUi( ports: UiPorts ) {
 					} ) );
 				}
 				if ( hudData && phase === "world" && pvpQueueOn ) {
-					// Port-only, custom (SRO_PVP_QUEUE): the status re-ask while
-					// the queue window is open or the player queued
-					// (hud/pvp-duel-hud.ts), then the top-center queue pill,
-					// match line and verdict card.
+					// Port-only, custom (SRO_PVP_QUEUE): the status re-ask while the queue window is
+					// open or the player queued (hud/pvp-duel-hud.ts), then the top-center overlay.
 					const ask = pvpDuelHud.statusAsk( pvpDuel, panel === PVP_QUEUE_PANEL, Date.now() );
 					if ( ask ) sendGameplay( ask );
 					pvpDuelHud.noteFeed( pvpDuel, Date.now() );

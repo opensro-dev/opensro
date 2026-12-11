@@ -46,10 +46,36 @@ function pvpMode( value: string ): PvpDuelMode | null {
 
 /*
 ================
+PvpDuelHudOptions
+
+The Experimental row the overlay follows, and the view's measure of
+where the overlay ends (pvp-duel-view.ts pvpDuelOverlayBottom, handed
+in by ui.ts, which owns both modules).
+================
+*/
+export interface PvpDuelHudOptions {
+	experimental: { state(): { readonly saved: { readonly pvpQueue: boolean; }; }; };
+	overlayBottom( feed: PvpDuelFeed | null, now: number, resultUntil: number ): number;
+}
+
+/*
+================
+PvpDuelGameplay
+
+The frame's gameplay fields the overlay reads.
+================
+*/
+interface PvpDuelGameplay {
+	readonly pvpQueue?: boolean;
+	readonly pvpDuel?: PvpDuelFeed | null;
+}
+
+/*
+================
 createPvpDuelHud
 ================
 */
-export function createPvpDuelHud() {
+export function createPvpDuelHud( options: PvpDuelHudOptions ) {
 	let boardMode: PvpDuelMode = 1;
 	let boardPage = 0;
 	let statusAskedAt = Number.NEGATIVE_INFINITY;
@@ -76,6 +102,19 @@ The board's mode and page, and when the verdict card goes.
 ================
 		*/
 		state: () => ({ boardMode, boardPage, resultUntil }),
+		/*
+================
+overlayBottom
+
+Where the top-center overlay ends for this frame's gameplay, its gap
+included (PvpDuelHudOptions overlayBottom); 0 while the row is off or
+the shard runs no queue. The target window stands below it.
+================
+		*/
+		overlayBottom( gameplay: PvpDuelGameplay | null | undefined, now: number ): number {
+			if ( !options.experimental.state().saved.pvpQueue || gameplay?.pvpQueue !== true ) return 0;
+			return options.overlayBottom( gameplay.pvpDuel ?? null, now, resultUntil );
+		},
 		/*
 ================
 click

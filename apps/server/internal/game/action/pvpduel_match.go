@@ -103,6 +103,7 @@ func (rt *Runtime) pvpDuelSeatSide(match *pvpDuelMatch, side int, entry pvpqueue
 			home: rt.LiveSpawnFor(match.division, c), homeWorld: instance.ID(domain.CharacterWorldInstance(c))}
 		mark := pvpDuelMark(match.spot, side, i)
 		if !rt.relocateCharacter(match.division, c, "pvp-duel-out", func() (travelPoint, bool) {
+			c.EventMembership = pvpDuelTeam(f)
 			return travelPoint{spawn: mark, world: f.homeWorld}, true
 		}) {
 			return false
@@ -111,6 +112,28 @@ func (rt *Runtime) pvpDuelSeatSide(match *pvpDuelMatch, side int, entry pvpqueue
 		rt.pvpDuelRestore(match.division, c)
 	}
 	return true
+}
+
+/*
+================
+pvpDuelTeam
+
+A fighter's side as an event membership, granted in the move's own
+commit so the arrival's character data and every spawn of them carry
+it (pvpDuelSeatSide), and taken back in the move home. The v1.150
+client's event-team branches then hold for the match as they do in the
+Battle Arena (battleArenaTeam): it admits an attack by team alone
+(client 868F40, foundation/gameplay/player-attack.ts canAttackPlayer),
+which no field rule admits for two players without capes or a war
+(owner, 2026-12-12: "i can't attack him!"), names the other side red
+and dresses each side in its team colour. The layer is the field world
+the match runs on, so any move to another world ends it
+(setCharacterWorld); the duel's own relation still decides what the
+server admits (pvpduel_relation.go).
+================
+*/
+func pvpDuelTeam(f *pvpDuelFighter) *domain.EventMembership {
+	return &domain.EventMembership{ID: uint32(f.homeWorld), Team: uint8(f.side)}
 }
 
 /*
@@ -455,6 +478,7 @@ func (rt *Runtime) pvpDuelFinish(match *pvpDuelMatch, winner int, nowMs int64) {
 	match.deltas = deltas
 	event.mu.Unlock()
 	rt.pvpDuelAnnounce(match, nowMs)
+	rt.pvpDuelAnnounceWin(match, nowMs)
 	for _, f := range match.fighters {
 		if !f.gone {
 			rt.pvpDuelPush(match.division, f.name, pvpDuelResultFrame(match, f))
@@ -499,7 +523,10 @@ func (rt *Runtime) pvpDuelSendHome(match *pvpDuelMatch) {
 		}
 		rt.pvpDuelRestore(match.division, c)
 		home := travelPoint{spawn: f.home, world: f.homeWorld}
-		rt.relocateCharacter(match.division, c, "pvp-duel-home", func() (travelPoint, bool) { return home, true })
+		rt.relocateCharacter(match.division, c, "pvp-duel-home", func() (travelPoint, bool) {
+			c.EventMembership = nil
+			return home, true
+		})
 	}
 }
 

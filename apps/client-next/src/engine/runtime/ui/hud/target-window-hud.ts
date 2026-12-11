@@ -86,6 +86,10 @@ export interface TargetWindowHudDeps {
 	sendGameplay( command: GameplayCommand ): void;
 	skin: { v1696(): boolean; };
 	v1696: { hud(): V1696HudData | null; };
+	// Port-only, custom: how far down a top-center overlay reaches this
+	// frame (the PvP queue pill, hud/pvp-duel-hud.ts overlayBottom), 0
+	// for none; the target window stands below it.
+	topReserve( view: HudView ): number;
 }
 
 /*
@@ -304,7 +308,7 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 			Math.trunc( (w - output.width) / CENTER_DIVISOR );
 		let ty = compact && !compactOutput && tx < playerRect[0] + playerRect[RECT_WIDTH] + COMPACT_GAP ?
 			playerRect[1] + playerRect[RECT_HEIGHT] + COMPACT_GAP :
-			TARGET_TOP;
+			Math.max( TARGET_TOP, deps.topReserve( view ) );
 		if ( compact && pet && petPanel && petLayout ) {
 			const petRect = authoredRect( petPanel, playerRect[0], playerRect[1] );
 			if (

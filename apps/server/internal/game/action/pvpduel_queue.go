@@ -37,6 +37,12 @@ func (rt *Runtime) pvpDuelBlocked(division string, c *enterworld.Character) uint
 	if c == nil {
 		return wire.PvpDuelRefuseBusy
 	}
+	// The arena's entry check below refuses a free-battle cape too; the
+	// cape gets its own answer so the player knows what to take off
+	// (owner, 2026-12-12: the busy notice never named the cape).
+	if rt.inFreeBattle(c) {
+		return wire.PvpDuelRefuseCape
+	}
 	if _, online := rt.EntryPopulationLease(division, c.Name); !online || !rt.battleArenaCanEnter(division, c) {
 		return wire.PvpDuelRefuseBusy
 	}
