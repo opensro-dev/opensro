@@ -220,6 +220,10 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 				"A full premium likewise replaces a running skill-only ticket at any grade; a skill-only ticket never replaces a running full premium. " +
 				"The replaced ticket's unused time is added to the new ticket's end and the daily allowance restarts with the new ticket; lower or equal grades still refuse.",
 			Why: "Owner request (#1624): a better premium bought with silk could not be used until a four-week ticket expired."},
+		{Flag: enterworld.EnvUnicornLikeRudolph, On: enterworld.UnicornLikeRudolphFromEnv(),
+			Native: "The Unicorn summon takes one bag slot each and can be neither sold to a merchant, traded, stored nor dropped.",
+			Now:    "It works like the Rudolph summon: it stacks to 50, sells to merchants at the Rudolph's price, and can be traded, stored and dropped.",
+			Why:    "The winter event's snow flake gifts hand out many Unicorns; the original rule returns with one setting."},
 		{Flag: enterworld.EnvMallTransportSpeed, On: enterworld.MallTransportSpeedFromEnv(),
 			Native: "Item Mall transports (buffalo, rhinoceros, white elephant) move at their listed speed.",
 			Now:    "They move 50% faster.",
