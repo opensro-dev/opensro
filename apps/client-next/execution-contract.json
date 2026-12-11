@@ -6923,6 +6923,13 @@
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
+			"expression": "chatScroll.followTail",
+			"function": "followOpenTab",
+			"kind": "callback",
+			"reason": "chat-hud.ts calls chatScroll.followTail, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
 			"expression": "statusScroll.offset",
 			"function": "drawStatus",
 			"kind": "callback",

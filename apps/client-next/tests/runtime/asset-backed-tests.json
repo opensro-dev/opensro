@@ -29,6 +29,7 @@
 		"character-pick.test.mjs",
 		"character-presentation.test.mjs",
 		"character-resources.test.mjs",
+		"chat-follow-tail.test.mjs",
 		"chat-item-links-layout.test.mjs",
 		"chat-layout.test.mjs",
 		"chat-link-gesture.test.mjs",
