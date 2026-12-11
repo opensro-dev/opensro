@@ -9,8 +9,10 @@ With the Experimental row questTrackerFrame on, the production HUD
 the owner's picture, draws a header over the tracked quests. Its button folds
 the tracker to the header, and the extended bar under it follows it up;
 a drag on it moves the tracker, which then leaves the right column, so
-the bar takes its spot under the icon row. Off, the tracker is the
-native one: no header.
+the bar takes its spot under the icon row. A bar the player dragged into
+the column's stack shows under the tracker, which keeps its spot (owner,
+2026-12-12: the tracker had stepped below such a bar into the message
+lines). Off, the tracker is the native one: no header.
 
 ===========================================================================
 */
@@ -41,6 +43,9 @@ const BAR_HEADER_ID = "ext-drag";
 const FOLD_PREFIX = "quest-tracker-fold:";
 // A drag that carries the tracker to the screen's middle.
 const DRAG = { dx: -600, dy: 240 };
+// A bar drag that ends inside the tracker's rows, and one that then
+// leaves the tracker's 324-pixel span to the left.
+const BAR_INTO_TRACKER = 40, BAR_CLEAR_DX = -400;
 
 /*
 ================
@@ -148,6 +153,35 @@ test("a dragged header takes the tracker along and gives the bar the tracker's s
 			before.folds[0][1] + DRAG.dy
 		] );
 		assert.ok( after.barTop < before.header[1], `the bar rises into the column: ${after.barTop}` );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("a bar dragged into the column shows under the tracker, which keeps its spot", () => {
+	const { f, draw } = trackerHud();
+	try {
+		const before = draw();
+		// Up into the tracker's rows, along the right edge.
+		f.ui.event( {
+			kind: "drag",
+			id: BAR_HEADER_ID,
+			dx: 0,
+			dy: before.header[1] - before.barTop + BAR_INTO_TRACKER
+		} );
+		const into = draw();
+		assert.deepEqual( into.header, before.header, "the tracker keeps its spot" );
+		assert.ok( into.barTop > into.folds.at( -1 )[1], `the bar shows under the tracker: ${into.barTop}` );
+		// Up again but clear of the tracker's span: the player's spot holds.
+		f.ui.event( {
+			kind: "drag",
+			id: BAR_HEADER_ID,
+			dx: BAR_CLEAR_DX,
+			dy: before.header[1] - into.barTop + BAR_INTO_TRACKER
+		} );
+		const clear = draw();
+		assert.equal( clear.barTop, before.header[1] + BAR_INTO_TRACKER, "it stays where it was dropped" );
+		assert.deepEqual( clear.header, before.header );
 	} finally {
 		f.dispose();
 	}

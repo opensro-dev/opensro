@@ -29,6 +29,8 @@ export const QUEST_TRACKED_MAX = 3;
 // x=702); here the tracker starts at the right edge of the actual
 // screen, y=267, then steps around the windows it would overlap.
 export const QUEST_TRACKER_Y = 267;
+// The tracker plate's width (the questminilist root, 324 at x=702).
+export const QUEST_TRACKER_WIDTH = 324;
 // Port-only (owner 2026-12-12: the tracker touched the extended bar above
 // it): a window the tracker steps below keeps this gap over it, the right
 // column's gap between two members (right-column-layout.ts COLUMN_GAP).
@@ -385,7 +387,7 @@ export function questTrackerSize(
 		height += slotHeight;
 		height += entry.lines.length * QUEST_TRACKER_OBJECTIVE_LINE_HEIGHT;
 	}
-	return [ 324, height ];
+	return [ QUEST_TRACKER_WIDTH, height ];
 }
 
 /*
