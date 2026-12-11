@@ -254,7 +254,52 @@ func shardShops(dir string, items enterworld.ItemRefSource) (*commerce.Catalog, 
 	if action.TradeTiersFromEnv() {
 		shops.ScaleTradeGoodsPrices(enterworld.TradeGoodsPriceFactor)
 	}
+	// And takes off the Honor Shop the goods the mall sells for honor
+	// and gold instead (SRO_HONOR_EARN_GOODS, #6254); a tab that leaves
+	// empty is not published (npcTabs), as the shop window skips it.
+	moved, err := shardMallMoves(dir, items)
+	if err != nil {
+		return nil, err
+	}
+	shops.WithholdEarnedGoods(moved)
 	return shops, nil
+}
+
+/*
+================
+shardMallMoves
+
+The codenames the shard's mall sells for Activity Honor and gold, which
+the Honor Shop stops selling: the mall loaded with the operator's extra
+goods (SRO_MALL_EXTRA_GOODS) and layout (SRO_MALL_CATEGORIES), shaped by
+the GameWorld's own passes (action.ShapeMall). The scrolls the
+GameWorld's wiring also lists (name change, reset, equipment switch,
+Magic Cube) are left out: no Honor Shop good shares their codenames
+(TestMallWiringScrollsAreNoHonorGoods), so they move nothing either list
+shows. Nil while SRO_HONOR_EARN_GOODS is off.
+================
+*/
+func shardMallMoves(dir string, items enterworld.ItemRefSource) (map[string]bool, error) {
+	rules, err := action.MallRulesFromEnv()
+	if err != nil || len(rules.HonorPrices) == 0 {
+		return nil, err
+	}
+	extra, err := commerce.MallExtraGoodsFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	categories, err := commerce.MallCategoriesFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	mall, err := commerce.LoadMall(dir, extra, categories, items)
+	if err != nil {
+		return nil, fmt.Errorf("mall: %w", err)
+	}
+	if err := mall.Hydrate(items); err != nil {
+		return nil, fmt.Errorf("mall: %w", err)
+	}
+	return action.ShapeMall(mall, items, rules), nil
 }
 
 /*
@@ -519,6 +564,10 @@ func run(out, release, textdata string) error {
 	if err != nil {
 		return fmt.Errorf("shops: %w", err)
 	}
+	mallMoves, err := shardMallMoves(dir, itemSource)
+	if err != nil {
+		return fmt.Errorf("mall: %w", err)
+	}
 	alchemyCatalog, err := alchemy.LoadCatalog(dir, itemSource)
 	if err != nil {
 		return fmt.Errorf("alchemy: %w", err)
@@ -582,7 +631,7 @@ func run(out, release, textdata string) error {
 	dropTables.PetGear = catalogue.BuildPetGearRule(store.DefaultPetGearDropFactor, itemID)
 	files := map[string]any{
 		"items.json": catalogue.ItemsFile{Header: header, Items: items, RareShine: catalogue.RareShine(),
-			MallWithheld: catalogue.BuildMallWithheld(itemID)},
+			MallWithheld: catalogue.BuildMallWithheld(itemID, mallMoves)},
 		"quests.json":   catalogue.QuestsFile{Header: header, Quests: quests},
 		"monsters.json": catalogue.MonstersFile{Header: header, Monsters: monsters},
 		"skills.json":   catalogue.SkillsFile{Header: header, Masteries: []catalogue.SkillMastery{}, Skills: skills},
