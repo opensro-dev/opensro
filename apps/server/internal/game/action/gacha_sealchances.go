@@ -86,7 +86,7 @@ Applies EnvMagicPopSealChances to a freshly loaded catalog of either
 table generation; a no-op while the setting is unset.
 ================
 */
-func (rt *Runtime) applyMagicPopSealChances(catalog *gacha.Catalog) error {
+func applyMagicPopSealChances(catalog *gacha.Catalog, items enterworld.ItemRefSource) error {
 	chances, named, err := MagicPopSealChancesFromEnv()
 	if err != nil {
 		return err
@@ -94,7 +94,7 @@ func (rt *Runtime) applyMagicPopSealChances(catalog *gacha.Catalog) error {
 	if !named {
 		return nil
 	}
-	if err := catalog.ApplySealChances(rt.deps.ItemReferences(), chances); err != nil {
+	if err := catalog.ApplySealChances(items, chances); err != nil {
 		return err
 	}
 	log.Infof("gacha: port-only seal chances active (%s): star %d, moon %d, sun %d per 10000; the shipped tables are untouched",

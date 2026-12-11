@@ -726,6 +726,8 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 	membership, moved := rt.moveWorldMembership(job.division, c, currentWorld, arrival.world)
 	hold.Mark("membership")
 	if !moved {
+		log.WithFields(log.Fields{"character": job.name, "world": arrival.world}).
+			Warn("action: return arrival rolled back: world membership refused")
 		rt.deps.UpdateDeferred(c, "return-scroll-world-rollback", func() bool {
 			rt.Worlds.Update(key, func() simulation.WorldState { return previous }, func(w *simulation.WorldState) { *w = previous })
 			c.World = previousWorld
@@ -744,6 +746,11 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 	hold.Mark("reentry")
 	clear := teleportState(c, 0)
 	if !accepted || len(packets) == 0 || packets[0].NativeOpcode != enterworld.OpcodeResetClient {
+		// The player sees only the cast end (#6103); the re-entry names its
+		// own refusal, this names the teleport it undid.
+		log.WithFields(log.Fields{"character": job.name, "region": destination.RegionID,
+			"x": destination.X, "z": destination.Z, "accepted": accepted, "packets": len(packets)}).
+			Warn("action: return arrival rolled back")
 		if arrival.world != currentWorld {
 			rt.restorePopulationSession(membership)
 		}

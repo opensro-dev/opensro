@@ -549,9 +549,8 @@ var Settings = []Setting{
 	{Env: "SRO_DEN_NO_TRANSPORT_SUMMON", NomadVar: "den_no_transport_summon", Default: "on"},
 	// Owner, 2026-11-27: the v1.696 Magic POP is the default machine
 	// (its tables, select window and published pool); "off" is the
-	// v1.150 machine. Server and browser: the pool rides the public
-	// references, not the catalogue.
-	{Env: "SRO_MAGIC_POP_V1696", NomadVar: "magic_pop_v1696", Default: "on"},
+	// v1.150 machine. Both the game and the catalogue select the active table.
+	{Env: "SRO_MAGIC_POP_V1696", NomadVar: "magic_pop_v1696", Default: "on", Catalogue: true},
 	// Owner, 2026-12-03: the v1.696 social features (party, guild and
 	// community actions the v1.696 interface adds), port-only, one switch
 	// for all (internal/game/social/v1696.go). Not a catalogue setting:
@@ -559,12 +558,11 @@ var Settings = []Setting{
 	{Env: "SRO_V1696_SOCIAL", NomadVar: "v1696_social", Default: "off"},
 	// Owner, 2026-12-01: the Magic Pop seal win chances, as percents per
 	// tier ("star=50,moon=10,sun=5"); empty pays the shipped tables.
-	{Env: "SRO_MAGIC_POP_SEAL_CHANCES", NomadVar: "magic_pop_seal_chances", Default: ""},
-	// Owner, 2026-10-20: Magic Pop prize pool v2 (port-only). Server
-	// only: the catalogue publishes no Magic Pop pool, so nothing it
-	// publishes changes; a pool export is its own change (#2542).
+	{Env: "SRO_MAGIC_POP_SEAL_CHANCES", NomadVar: "magic_pop_seal_chances", Default: "", Catalogue: true},
+	// Owner, 2026-10-20: Magic Pop prize pool v2 (port-only). The
+	// catalogue publishes the active pool.
 	// Applies only while SRO_MAGIC_POP_V1696 is off.
-	{Env: "SRO_GACHA_POOL_V2", NomadVar: "gacha_pool_v2", Default: "on"},
+	{Env: "SRO_GACHA_POOL_V2", NomadVar: "gacha_pool_v2", Default: "on", Catalogue: true},
 	// Owner, 2026-10-14: a trader's goods drop on rider death and field logout.
 	{Env: "SRO_TRADER_CARGO_DROP", NomadVar: "trader_cargo_drop", Default: "on"},
 	// Owner, 2026-10-14: Item Mall transports move 1.5 times as fast.

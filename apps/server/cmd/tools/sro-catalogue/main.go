@@ -569,6 +569,10 @@ func run(out, release, textdata string) error {
 		return err
 	}
 	dropTables := catalogue.BuildDropTables(monsters, dropItemID, header)
+	dropTables.MagicPopPool, err = catalogue.BuildMagicPop(dir, refItems, levelCap)
+	if err != nil {
+		return fmt.Errorf("catalogue Magic Pop: %w", err)
+	}
 	dropTables.PetGear = catalogue.BuildPetGearRule(store.DefaultPetGearDropFactor, itemID)
 	files := map[string]any{
 		"items.json": catalogue.ItemsFile{Header: header, Items: items, RareShine: catalogue.RareShine(),

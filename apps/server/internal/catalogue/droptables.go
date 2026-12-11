@@ -180,6 +180,7 @@ DropTablesFile
 */
 type DropTablesFile struct {
 	Header
+	MagicPopPool *MagicPopPool `json:"magicPopPool,omitempty" doc:"The selectable Magic Pop prizes and win chances per card, by machine."`
 	// RareChance is the native chance a pass rolls on the rare table.
 	RareChance float64 `json:"rareChance"`
 	// Categories are the consumable draws of a pass, in order: each a
