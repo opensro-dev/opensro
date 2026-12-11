@@ -53,6 +53,7 @@ func worldRules() []publicstats.Rule {
 	hideAlexandriaD11, _ := commerce.AlexandriaHideD11GoodsFromEnv()
 	caravanCfg := caravanai.ConfigFromEnv()
 	return []publicstats.Rule{
+		{Flag: monster.EnvJobWar, On: monster.JobWarEnabled(), Native: "No scheduled caravan crosses the roads.", Now: "The Job War: a Behemoth caravan walks from Donwhang to Hotan at the shard's scheduled times. Hunters escort it and Thieves raid its loads, for gold, job experience and Activity Honor (when the shard runs it).", Why: "A port-only job event, admitted behind this switch; the original roads return with one setting."},
 		{Flag: caravanai.EnvAICaravans, On: caravanCfg.Enabled,
 			Native: "These autonomous player-like caravan agents are a port-only addition.",
 			Now: fmt.Sprintf("AI traders, hunters and thieves use the three-town highway. Nearby Hunters can escort recruiting Traders for gold, staying close for nearly the whole run, with at most %d paid deliveries per Hunter per UTC day; hiring an AI agent costs %s gold, at most %d at once.",

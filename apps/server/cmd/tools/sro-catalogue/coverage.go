@@ -211,6 +211,7 @@ var catalogueExempt = map[string]string{
 	"SRO_ANNOUNCE_SOX_DROP":                    "a shard-wide drop notice; the catalogue publishes no notices",
 	"SRO_SEAL_BOARD":                           "a weekly tally kept from committed drops; no catalogue file carries it",
 	"SRO_JOB_HONOR":                            "a ledger scored from committed job events; no catalogue file carries it",
+	"SRO_JOB_WAR":                              "an event run from its own data file (config/jobwar/jobwar.json); no catalogue file carries it",
 	"SRO_ACTIVITY_HONOR":                       "honor balances and rankings kept in the authority store; no catalogue file carries them",
 	"SRO_ACTIVITY_HONOR_MIN_POINTS":            "a ranking threshold applied at run time; no catalogue file carries it",
 	"SRO_ACTIVITY_HONOR_EVALUATION_HOURS":      "a schedule read at run time; no catalogue file carries it",
