@@ -37,6 +37,18 @@ const layouts = Object.fromEntries(
 		)
 	)
 );
+const laterLayouts = Object.fromEntries(
+	await Promise.all(
+		[ "iftargetwindow", "iftw_specialmob", "iftw_commonenemy" ].map(
+			async name => [
+				name,
+				decodeAuthoredLayout(
+					await readPublishedAssetJson( "/assets/cif/layouts-v1696/" + name + ".json" )
+				)
+			]
+		)
+	)
+);
 const entity = { gid: 1, kind: "monster", name: "Mangyang", level: 10, maxHp: 100, rarity: 0 };
 const render = e => targetStatus( layouts, e, 10, 50, k => k, s => s.length * 6, "remembered.texture" );
 test("target width follows the selected authored frame", () => {
@@ -190,4 +202,23 @@ test("later short companion targets use the player frame and authored name width
 	assert.equal( native.width, 196 );
 	assert.equal( native.height, 36 );
 	assert.equal( native.texts[0].node.rect[2], 122 );
+});
+
+// #6124: on the v1.696 skin a full-HP monster's bar stopped at 168 of the
+// frame's 208 track. The v1.696 client sizes every wide target's gauge
+// 208x4 (0xbfafc0, 0xbf8a30); the native 196 frames keep 168.
+test("a wide target frame carries the 208 gauge on the v1.696 skin; the narrow frame keeps 168", () => {
+	const later = e => defined( targetStatus( laterLayouts, e, 10, 100, k => k, s => s.length * 6, "", true ) );
+	const gauge = output => defined( output.images.find( i => i.node.name.includes( "HPGAUGE" ) ) );
+	const monster = later( entity );
+	assert.equal( monster.width, 236 );
+	assert.deepEqual( gauge( monster ).node.rect, [ 14, 37, 208, 4 ] );
+	assert.equal( gauge( monster ).fraction, 1 );
+	const pet = later( { ...entity, kind: "cos", tidWord: 0x9c6 } );
+	assert.equal( pet.width, 236 );
+	assert.equal( gauge( pet ).node.rect[2], 208 );
+	assert.equal( pet.texts[0].node.rect[2], 177 );
+	assert.equal( gauge( defined( render( entity ) ) ).node.rect[2], 168 );
+	assert.equal( gauge( defined( render( { ...entity, kind: "cos", tidWord: 0x9c6 } ) ) ).node.rect[2], 168 );
+	assert.equal( laterLayouts.iftw_specialmob.GDR_TWSM_GAUGE_HPGAUGE.rect[2], 168, "authored data is never mutated" );
 });
