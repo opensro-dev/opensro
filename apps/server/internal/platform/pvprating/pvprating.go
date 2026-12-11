@@ -364,6 +364,25 @@ func (s *Service) Board(mode int) []Rating {
 
 /*
 ================
+Visible
+
+The board without the rows keep refuses (a deleted or public-hidden
+character), in the same order. The in-game board and the public one
+both rank this list, so the two never disagree.
+================
+*/
+func Visible(board []Rating, keep func(characterID int64) bool) []Rating {
+	out := make([]Rating, 0, len(board))
+	for _, r := range board {
+		if keep(r.CharacterID) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+/*
+================
 better
 ================
 */

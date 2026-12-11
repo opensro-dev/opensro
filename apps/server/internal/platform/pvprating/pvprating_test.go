@@ -172,3 +172,19 @@ func TestRatingsSurviveReopen(t *testing.T) {
 		t.Fatalf("after reopen = %+v", r)
 	}
 }
+
+/*
+================
+TestVisibleKeepsOrderAndDropsHidden
+================
+*/
+func TestVisibleKeepsOrderAndDropsHidden(t *testing.T) {
+	board := []Rating{{CharacterID: 3, Rating: 1100}, {CharacterID: 1, Rating: 1050}, {CharacterID: 2, Rating: 990}}
+	got := Visible(board, func(id int64) bool { return id != 1 })
+	if len(got) != 2 || got[0].CharacterID != 3 || got[1].CharacterID != 2 {
+		t.Fatalf("visible = %+v, want ids 3 then 2", got)
+	}
+	if RankOf(got, 2) != 2 {
+		t.Fatalf("rank of 2 = %d, want 2 once 1 is hidden", RankOf(got, 2))
+	}
+}

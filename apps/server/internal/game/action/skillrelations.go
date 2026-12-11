@@ -151,6 +151,11 @@ func (rt *Runtime) hostilePlayerRelation(division string, caster, target *enterw
 	if hostile, arena := rt.battleArenaRelation(division, caster, target); arena {
 		return hostile
 	}
+	// A ranked duel's fighters answer to the duel alone: opponents
+	// during a round, nobody else (pvpduel_relation.go).
+	if relation := rt.pvpDuelRelationOf(caster, target); relation != pvpDuelUnrelated {
+		return relation == pvpDuelEnemies
+	}
 	if rt.sharePartyObject(division, caster, target) {
 		return false
 	}
@@ -190,6 +195,16 @@ func (rt *Runtime) playerSkillRelationAllowed(division string, caster, target *e
 	// and anyone else friendly ones only (battlearena_attack.go).
 	if enemy, arena := rt.battleArenaRelation(division, caster, target); arena {
 		return enemy == hostile
+	}
+	// A ranked duel: hostile skills between opponents, friendly ones
+	// between teammates, nothing across the duel's edge.
+	switch rt.pvpDuelRelationOf(caster, target) {
+	case pvpDuelEnemies:
+		return hostile
+	case pvpDuelAllies:
+		return !hostile
+	case pvpDuelSealed:
+		return false
 	}
 	if rt.hostilePlayerRelation(division, caster, target) {
 		return hostile

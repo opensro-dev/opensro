@@ -170,6 +170,10 @@ func (rt *Runtime) returnCastAdmission(division string, c *enterworld.Character,
 		result.Frames = append(result.Frames, exchangeBanner(partySummonArenaLine))
 		return false
 	}
+	// Port-only, custom: nor from a ranked duel (pvpduel_relation.go).
+	if rt.pvpDuelEscapeRefused(c, result) {
+		return false
+	}
 	if rt.hasOpenSkillCast(division, c.Name) {
 		return false
 	}

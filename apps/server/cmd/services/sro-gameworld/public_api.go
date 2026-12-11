@@ -538,6 +538,10 @@ func publicSources(gameplay *gameplayPlane, hub *transport.Hub, authority *store
 		sources.JobHonorCurrent = gameplay.jobHonor.Current
 		sources.JobHonorPrevious = gameplay.jobHonor.Previous
 	}
+	// The PvP Kings board: a nil ledger (SRO_PVP_QUEUE off) leaves it unserved.
+	if gameplay.pvpRating != nil {
+		sources.PvpBoard = gameplay.pvpRating.Board
+	}
 	// The player census's public counts (console#9 part 4,
 	// opensro-web#78): a nil service - the connection journal off -
 	// leaves the status fields omitted, and a failed read counts as

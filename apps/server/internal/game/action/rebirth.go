@@ -424,6 +424,9 @@ func (rt *Runtime) HandleLocalRebirth(
 	if result, consumed := rt.battleArenaRebirthRequest(divisionID, character); consumed {
 		return result
 	}
+	if result, consumed := rt.pvpDuelRebirthRequest(character); consumed {
+		return result
+	}
 	return rt.handleRebirthInDoor(divisionID, character, choice, false)
 }
 
@@ -459,6 +462,10 @@ func (rt *Runtime) prepareLocalRebirth(divisionID string, character *enterworld.
 	if arena, consumed := rt.battleArenaRebirthRequest(divisionID, character); consumed {
 		unlock()
 		return func() OpResult { return arena }, true
+	}
+	if duel, consumed := rt.pvpDuelRebirthRequest(character); consumed {
+		unlock()
+		return func() OpResult { return duel }, true
 	}
 	plan, result, ready := rt.planRebirth(divisionID, character, choice, false)
 	unlock()
