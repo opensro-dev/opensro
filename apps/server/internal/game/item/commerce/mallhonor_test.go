@@ -30,6 +30,8 @@ const (
 	mallHonorPetGold      = 40000
 	mallHonorPackPieces   = 11
 	mallHonorTestHonorTab = 7
+	// mallHonorTestBooster is a good the booster cap (two uses a day) counts.
+	mallHonorTestBooster = "ITEM_MALL_100_EXP_SCROLL_1TIME"
 )
 
 /*
@@ -152,5 +154,27 @@ func TestWithholdEarnedGoodsLeavesUnboundStock(t *testing.T) {
 	}
 	if !c.Emptied(mallHonorTestHonorTab) || c.Emptied(stableTab) {
 		t.Fatalf("emptied honor %v stable %v, want only the honor tab", c.Emptied(mallHonorTestHonorTab), c.Emptied(stableTab))
+	}
+}
+
+/*
+================
+TestRelistForHonorLeavesOutAPackOverADailyCap
+
+The review of #6253 found six eleven-packs of boosters relisted on a
+two-a-day cap: no one could ever buy one. The single scroll comes back;
+the pack stays withheld.
+================
+*/
+func TestRelistForHonorLeavesOutAPackOverADailyCap(t *testing.T) {
+	booster := &enterworld.ItemRef{RefObjID: 104, Codename: mallHonorTestBooster, TypeIDs: [4]int64{3, 3, 14, 1}}
+	prices := MallHonorPrices([]ExtraGood{{Tab: "STORE_CH_HONOR_TAB2", Codename: mallHonorTestBooster,
+		Price: honorBooster100Price, Currency: PaymentHonor, CharacterBound: true}})
+	single := MallPackage{MallAddress: MallAddress{Slot: 0}, Contents: []Content{{Ref: booster, Data: 1}}}
+	pack := MallPackage{MallAddress: MallAddress{Slot: 1}, Contents: []Content{{Ref: booster, Data: mallHonorPackPieces}}}
+	catalog := &MallCatalog{}
+	catalog.RelistForHonor([]MallPackage{single, pack}, prices)
+	if len(catalog.Offers) != 1 || catalog.Offers[0].MallAddress != single.MallAddress {
+		t.Fatalf("offers = %+v, want the single scroll alone", catalog.Offers)
 	}
 }

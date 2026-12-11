@@ -236,3 +236,25 @@ func TestShopTabsLeaveOutAnEmptiedTab(t *testing.T) {
 		t.Fatalf("tabs %+v, want the second alone, still at index 1", got)
 	}
 }
+
+/*
+================
+TestMallHonorPackageCountsItsRowsTogether
+
+The review of #6253: a package of two card rows checked each row against
+the same day's total, so two such packages bought four cards on a
+three-card cap. The rows of one cap are summed before the check.
+================
+*/
+func TestMallHonorPackageCountsItsRowsTogether(t *testing.T) {
+	rt, c, wallet, _ := mallHonorFixture(t)
+	offer := &rt.mallCatalog.Offers[0]
+	offer.Contents = append(offer.Contents, offer.Contents[0])
+	offer.HonorPrice *= 2
+	if bought, _ := mallHonorBought(t, buyMallSlot(t, rt, c, 0)); !bought {
+		t.Fatal("the first two cards were refused under the cap")
+	}
+	if bought, _ := mallHonorBought(t, buyMallSlot(t, rt, c, 0)); bought {
+		t.Fatalf("bought four cards on a %d-card cap, honor spent %d", mallHonorCardLimit, wallet.spent)
+	}
+}

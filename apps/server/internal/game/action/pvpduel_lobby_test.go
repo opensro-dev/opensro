@@ -114,3 +114,36 @@ func TestPvpDuelFlaglessStatusNeverHearsTheLobby(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestPvpDuelLobbyCorrectsAnAnswerBetweenUpkeeps
+
+The review of #6253: a listener asked while one player was queued (the
+answer said one), the player left before the next upkeep, and the upkeep
+saw zero, the same as its last word, so it said nothing and the icon
+kept one forever. The answer unsettles the division; the next upkeep
+speaks its zeros.
+================
+*/
+func TestPvpDuelLobbyCorrectsAnAnswerBetweenUpkeeps(t *testing.T) {
+	r := newDuelRig(t)
+	upkeep := func() [][]byte {
+		r.clock.Advance(pvpDuelUpkeepMs * time.Millisecond)
+		return lobbyWords(r.rt.advancePvpDuel(r.clock.NowMs()), r.chars[1].ID)
+	}
+	upkeep()
+	r.request(r.chars[0], wire.PvpDuelJoin, pvprating.Mode1v1)
+	answer := r.request(r.chars[1], wire.PvpDuelStatus, wire.PvpDuelStatusLobby).Frames[1].Payload
+	if answer[1] != 1 {
+		t.Fatalf("the answer = %v, want one queued", answer)
+	}
+	r.request(r.chars[0], wire.PvpDuelLeave)
+	words := upkeep()
+	if len(words) != 1 || words[0][1] != 0 {
+		t.Fatalf("after the queue drained the listener heard %v, want one word of zeros", words)
+	}
+	if words = upkeep(); len(words) != 0 {
+		t.Fatalf("a settled division spoke again: %v", words)
+	}
+}

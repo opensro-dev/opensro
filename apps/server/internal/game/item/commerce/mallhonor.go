@@ -117,7 +117,9 @@ honorOffer
 
 The offer at the Honor Shop's price: each item's honor and gold times
 the pieces the package delivers of it. False when the package is a
-rental, holds an item prices does not name, or prices to no honor.
+rental, holds an item prices does not name, prices to no honor, or
+delivers more uses of a daily cap's goods than one day allows (an
+eleven-pack of boosters on a two-a-day cap could never be bought).
 ================
 */
 func honorOffer(offer MallPackage, prices map[string]MallHonorPrice) (MallPackage, bool) {
@@ -142,6 +144,11 @@ func honorOffer(offer MallPackage, prices map[string]MallHonorPrice) (MallPackag
 	}
 	offer.HonorPrice, offer.GoldPrice = honor, gold
 	offer.Silk, offer.GiftSilk, offer.CurrencyMask, offer.AllowsPoints = 0, 0, 0, false
+	for _, demand := range HonorCapDemands(MallHonorShares(offer, prices), 1) {
+		if demand.Uses > demand.Cap.Limit {
+			return offer, false
+		}
+	}
 	return offer, true
 }
 

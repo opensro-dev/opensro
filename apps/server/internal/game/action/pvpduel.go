@@ -218,9 +218,12 @@ type pvpDuelEvent struct {
 	pickSpot func(n int) int
 	draining atomic.Bool
 	// lobby is each division's last lobby word, and listeners the
-	// characters there that asked for it (pvpduel_lobby.go).
+	// characters there that asked for it (pvpduel_lobby.go); unsettled
+	// marks a division whose listeners last heard different words, so its
+	// next upkeep speaks even when the lobby equals the last word.
 	lobby     map[string]wire.PvpDuelLobby
 	listeners map[string]map[int64]bool
+	unsettled map[string]bool
 }
 
 /*
@@ -233,7 +236,7 @@ The composition root's install, only with EnvPvpQueue on.
 func (rt *Runtime) InstallPvpDuel(ratings PvpDuelRatings) {
 	rt.pvpDuel = &pvpDuelEvent{ratings: ratings, books: map[string]*pvpqueue.Book{},
 		seats: map[int64]pvpDuelSeat{}, fighting: map[int64]*pvpDuelMatch{}, asked: map[int64]int64{}, pickSpot: rand.IntN,
-		lobby: map[string]wire.PvpDuelLobby{}, listeners: map[string]map[int64]bool{}}
+		lobby: map[string]wire.PvpDuelLobby{}, listeners: map[string]map[int64]bool{}, unsettled: map[string]bool{}}
 }
 
 /*

@@ -168,10 +168,8 @@ func (rt *Runtime) purchaseMallForHonor(division string, character, snapshot *en
 		refusal:   wire.ErrCodeInvalidRequest,
 		balance:   balance,
 	}
-	for _, share := range p.shares {
-		if refused := rt.honorCapRefusalFor(snapshot, share.Codename, share.Honor*quantity); refused != nil {
-			return *refused
-		}
+	if refused := rt.honorCapsRefusal(snapshot, commerce.HonorCapDemands(p.shares, quantity)); refused != nil {
+		return *refused
 	}
 	rt.Pending.Clear(grounditem.PendingKey(division, character.Name))
 	if !rt.deps.Update(character, mallHonorDoor, p.settle) {

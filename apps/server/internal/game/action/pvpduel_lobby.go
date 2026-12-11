@@ -10,7 +10,11 @@ players are queuing"). The lobby counts the players queued per mode and
 the matches running. A client asks for it with the status ask's lobby
 flag (wire.PvpDuelStatusLobby): the answer carries it at once, and the
 asker hears it again at the queue's upkeep (once a second) whenever it
-changed since the last word, so a quiet queue costs nothing. Only those
+changed since the last word, so a quiet queue costs nothing. An answer
+that differs from the last word (the queue moved between two upkeeps)
+unsettles the division: its next upkeep speaks to every listener even
+when the lobby is back at the last word, or the asker would keep a count
+nobody corrects. Only those
 listeners hear it: a client older than the lobby never sets the flag,
 and it refuses an event kind it does not know, which ends its session.
 
@@ -70,7 +74,11 @@ func (rt *Runtime) pvpDuelStatusAnswer(division string, characterID int64, paylo
 		event.listeners[division] = map[int64]bool{}
 	}
 	event.listeners[division][characterID] = true
-	return OpResult{Frames: append(frames, pvpDuelFrame(wire.EncodePvpDuelLobby(event.lobbyLocked(division))))}
+	lobby := event.lobbyLocked(division)
+	if lobby != event.lobby[division] {
+		event.unsettled[division] = true
+	}
+	return OpResult{Frames: append(frames, pvpDuelFrame(wire.EncodePvpDuelLobby(lobby)))}
 }
 
 /*
@@ -107,8 +115,9 @@ func (event *pvpDuelEvent) lobbyFramesLocked(division string, lobby wire.PvpDuel
 ================
 pvpDuelLobbyChanges
 
-The lobby of every division whose lobby changed since its last word,
-for each of its listeners; a division that emptied says its zeros once.
+The lobby of every division whose lobby changed since its last word, or
+that an answer unsettled, for each of its listeners; a division that
+emptied says its zeros once.
 ================
 */
 func (rt *Runtime) pvpDuelLobbyChanges() []simulation.DivisionFrames {
@@ -125,10 +134,11 @@ func (rt *Runtime) pvpDuelLobbyChanges() []simulation.DivisionFrames {
 	var out []simulation.DivisionFrames
 	for division := range divisions {
 		lobby := event.lobbyLocked(division)
-		if lobby == event.lobby[division] {
+		if lobby == event.lobby[division] && !event.unsettled[division] {
 			continue
 		}
 		event.lobby[division] = lobby
+		delete(event.unsettled, division)
 		out = append(out, event.lobbyFramesLocked(division, lobby)...)
 	}
 	return out

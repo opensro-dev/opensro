@@ -63,19 +63,29 @@ so one day's cap counts both.
 ================
 */
 func (rt *Runtime) honorCapRefusalFor(c *enterworld.Character, codename string, honor uint64) *OpResult {
-	cap, member, capped := commerce.HonorDailyCapFor(codename)
-	if !capped {
-		return nil
+	return rt.honorCapsRefusal(c, commerce.HonorCapDemands([]commerce.MallHonorShare{{Codename: codename, Honor: honor}}, 1))
+}
+
+/*
+================
+honorCapsRefusal
+
+The refusal of a purchase whose summed uses (commerce.HonorCapDemands)
+pass a daily cap's room for the day, or nil when every cap has room.
+================
+*/
+func (rt *Runtime) honorCapsRefusal(c *enterworld.Character, demands []commerce.HonorCapDemand) *OpResult {
+	for _, demand := range demands {
+		used, err := rt.honorCapUsed(c, demand.Cap)
+		if err != nil {
+			log.Errorf("commerce: daily cap %s unread for %s: %v", demand.Cap.Label, c.Name, err)
+			return honorCapRefused(honorCapReadNotice)
+		}
+		if used+demand.Uses > demand.Cap.Limit {
+			return honorCapRefused(fmt.Sprintf(honorCapNotice, demand.Cap.Limit, demand.Cap.Label))
+		}
 	}
-	used, err := rt.honorCapUsed(c, cap)
-	if err != nil {
-		log.Errorf("commerce: daily cap of %s unread for %s: %v", codename, c.Name, err)
-		return honorCapRefused(honorCapReadNotice)
-	}
-	if used+commerce.HonorCapUses(member, honor) <= cap.Limit {
-		return nil
-	}
-	return honorCapRefused(fmt.Sprintf(honorCapNotice, cap.Limit, cap.Label))
+	return nil
 }
 
 /*
