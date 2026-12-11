@@ -25,6 +25,11 @@ const ASYNC_OWNERS = [
 	// Its cert-hash fetch and establish deadline (#1448).
 	runtime + "simulation/worker/network/wt-path.ts",
 	runtime + "assets/worker/loader.ts",
+	// The asset worker's reads and the decodes of a world, a model and an image.
+	runtime + "assets/worker/download.ts",
+	runtime + "assets/worker/world-load.ts",
+	runtime + "assets/worker/model-load.ts",
+	runtime + "assets/worker/image-load.ts",
 	"src/engine/foundation/assets/read-bytes.ts",
 	// The digest that names and checks content-addressed bytes (packs, references).
 	"src/engine/foundation/assets/sha256.ts",
@@ -247,7 +252,8 @@ export const rules = {
 	// The viewer page drives its own frames (viewer-runtime.ts, docs/guides/VIEWER.md).
 	requestAnimationFrame: [ runtime + "runtime-frame.ts", runtime + "viewer-runtime.ts" ],
 	cancelAnimationFrame: [ runtime + "runtime-frame.ts", runtime + "runtime-lifetime.ts" ],
-	// The asset loader owns progress/retry timers; persistent storage owns bounded
+	// The asset worker's reads own their retry and stall timers, its progress
+	// beat its coalescing timer (download.ts, load-progress.ts); persistent storage owns bounded
 	// optional-cache deadlines, cleared on settlement or owner timeout. The
 	// background installer owns its whole-game pause recheck (#3926): one timer
 	// at a time, its loop ended by the row turning off or by disposal.
@@ -257,7 +263,8 @@ export const rules = {
 	// timer re-armed per read and cleared on disposal.
 	setTimeout: [
 		runtime + "simulation/worker/clock/clock.ts",
-		runtime + "assets/worker/loader.ts",
+		runtime + "assets/worker/download.ts",
+		runtime + "assets/worker/load-progress.ts",
 		runtime + "assets/worker/install.ts",
 		runtime + "assets/worker/packs/store/admission.ts",
 		runtime + "assets/worker/packs/blocks.ts",
@@ -269,7 +276,8 @@ export const rules = {
 	],
 	clearTimeout: [
 		runtime + "simulation/worker/clock/clock.ts",
-		runtime + "assets/worker/loader.ts",
+		runtime + "assets/worker/download.ts",
+		runtime + "assets/worker/load-progress.ts",
 		runtime + "assets/worker/packs/store/admission.ts",
 		runtime + "assets/worker/packs/blocks.ts",
 		runtime + "simulation/worker/network/network.ts",
@@ -289,7 +297,7 @@ export const rules = {
 	beginComputePass: [ frame ],
 	finish: [ frame, device ],
 	submit: [ frame, device ],
-	createImageBitmap: [ runtime + "assets/worker/loader.ts" ],
+	createImageBitmap: [ runtime + "assets/worker/model-load.ts", runtime + "assets/worker/image-load.ts" ],
 	createSampler: [ device ],
 	getContext: [
 		surface,
@@ -318,7 +326,7 @@ export const rules = {
 	configure: [ surface, device, bugRecorder, bugTranscode ],
 	unconfigure: [ surface ],
 	addEventListener: [
-		runtime + "assets/worker/loader.ts", // AbortSignal releases a pending download backoff.
+		runtime + "assets/worker/download.ts", // AbortSignal releases a pending download backoff.
 		// Cancellation releases a cache waiter, retaining native admission.
 		runtime + "assets/worker/packs/store/admission.ts",
 		runtime + "assets/worker/packs/store/open.ts",
@@ -358,7 +366,7 @@ export const rules = {
 	],
 	fetch: [
 		runtime + "simulation/worker/session/http/http.ts",
-		runtime + "assets/worker/loader.ts",
+		runtime + "assets/worker/download.ts",
 		// The transport's cert-hash document before a WebTransport attempt (#1448).
 		runtime + "simulation/worker/network/wt-path.ts",
 		bugReport,
