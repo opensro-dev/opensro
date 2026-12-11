@@ -77,6 +77,33 @@ export function transientAssetFault( error: unknown ): boolean {
 
 /*
 ================
+transientDownloadFault
+
+Whether an attempt's failure is worth another attempt: a network error
+(TypeError), a stall, a transient asset fault, or an HTTP status a
+server answers when it is briefly overloaded or restarting.
+================
+*/
+function transientDownloadFault( error: unknown ): boolean {
+	if ( error instanceof TypeError || error instanceof NoProgressError || transientAssetFault( error ) ) return true;
+	return error instanceof Error && "status" in error && TRANSIENT_HTTP_STATUS.has( Number( error.status ) );
+}
+
+/*
+================
+RetryState
+
+One read's retries: the retries spent since the read last moved
+further, and the furthest byte any attempt kept.
+================
+*/
+interface RetryState {
+	failures: number;
+	reached: number;
+}
+
+/*
+================
 createDownloads
 
 One worker's reads: the stall windows of the attempts in flight and the
@@ -125,7 +152,13 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 	================
 	download
 
-	Read a bounded asset through the shared pack and network owner.
+	Read a bounded asset through the shared pack and network owner. Every
+	load in flight shares this pipe (packs.ts deduplicates its reads), so
+	the download counts toward all of them from its start to its end,
+	whichever copy serves it: it flips any decoding-marked load back to
+	fetching, and its chunks credit every load's byte note in
+	downloadBytes. A read the launcher's copy served once left the count
+	raised for the session, and no load was marked decoding again.
 	================
 	*/
 	async function download(
@@ -135,54 +168,78 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 		range?: ByteRange,
 		observeValidator?: ( validator: string | null ) => void
 	) {
-		// Every load in flight shares this pipe (packs.ts deduplicates its
-		// reads), so the download counts toward all of them: it flips any
-		// decoding-marked load back to fetching, and its chunks credit every
-		// load's byte note in downloadBytes.
 		meter.started();
-		const partial: PartialRead = { chunks: [], size: 0, whole: null };
-		// The desktop launcher's copy first, once and without retries: any
-		// failure there is the network's read to make (pack-mirror.ts). Its
-		// bytes are checked by their owners exactly as the network's are.
-		const mirrored = mirror.url( url );
-		if ( mirrored !== null ) {
-			try {
-				return await downloadAttempt( { url: mirrored, limit, signal, range, partial }, undefined, false );
-			} catch ( error ) {
-				signal.throwIfAborted();
-				mirror.missed( error );
-				forgetPartial( partial );
-			}
-		}
-		// failures counts the retries spent since the read last moved
-		// further; reached is the furthest byte any attempt kept.
-		let failures = 0, reached = 0;
 		try {
-			for ( ;; ) {
-				signal.throwIfAborted();
-				try {
-					return await downloadAttempt( { url, limit, signal, range, partial }, observeValidator );
-				} catch ( error ) {
-					const transient = error instanceof TypeError || error instanceof NoProgressError ||
-						transientAssetFault( error ) ||
-						(error instanceof Error && "status" in error &&
-							TRANSIENT_HTTP_STATUS.has( Number( error.status ) ));
-					if ( signal.aborted || !transient ) throw error;
-					// Bytes only a resumable read keeps count as progress; a
-					// whole read that cannot resume starts over, as before.
-					if ( !range && !partial.whole ) forgetPartial( partial );
-					if ( partial.size > reached ) {
-						reached = partial.size;
-						failures = 0;
-					}
-					const delay = DOWNLOAD_RETRY_DELAYS_MS[failures++];
-					if ( delay === undefined ) throw assetFailure( String( error ), true );
-					await retryDownloadAfter( delay, signal );
-				}
-			}
+			const read: DownloadRead = { url, limit, signal, range, partial: { chunks: [], size: 0, whole: null } };
+			// Without a mirror the network read starts at once: no hop
+			// before its fetch, so a load's request leaves in the same turn.
+			const mirrored = mirror.url( url );
+			const bytes = mirrored === null ? null : await mirroredRead( read, mirrored );
+			return bytes ?? await networkRead( read, observeValidator );
 		} finally {
 			meter.ended();
 		}
+	}
+	/*
+	================
+	mirroredRead
+
+	The desktop launcher's copy first, once and without retries: any
+	failure there is the network's read to make (pack-mirror.ts), and
+	null sends it there. mirrored is the read's address in the copy. Its bytes are checked by their owners exactly as
+	the network's are.
+	================
+	*/
+	async function mirroredRead( read: DownloadRead, mirrored: string ) {
+		try {
+			return await downloadAttempt( { ...read, url: mirrored }, undefined, false );
+		} catch ( error ) {
+			read.signal.throwIfAborted();
+			mirror.missed( error );
+			forgetPartial( read.partial );
+			return null;
+		}
+	}
+	/*
+	================
+	networkRead
+
+	The published origin's copy, attempt after attempt while the failures
+	are transport faults (retryAfter).
+	================
+	*/
+	async function networkRead( read: DownloadRead, observeValidator?: ( validator: string | null ) => void ) {
+		const retry: RetryState = { failures: 0, reached: 0 };
+		for ( ;; ) {
+			read.signal.throwIfAborted();
+			try {
+				return await downloadAttempt( read, observeValidator );
+			} catch ( error ) {
+				await retryAfter( read, error, retry );
+			}
+		}
+	}
+	/*
+	================
+	retryAfter
+
+	Waits out the backoff before the next attempt, or throws: a failure
+	that is not a transport fault, a cancellation, or the last retry. An
+	attempt that carried the read further than any before it spends no
+	retry. Bytes only a resumable read keeps count as progress; a whole
+	read that cannot resume starts over.
+	================
+	*/
+	async function retryAfter( read: DownloadRead, error: unknown, retry: RetryState ) {
+		if ( read.signal.aborted || !transientDownloadFault( error ) ) throw error;
+		if ( !read.range && !read.partial.whole ) forgetPartial( read.partial );
+		if ( read.partial.size > retry.reached ) {
+			retry.reached = read.partial.size;
+			retry.failures = 0;
+		}
+		const delay = DOWNLOAD_RETRY_DELAYS_MS[retry.failures++];
+		if ( delay === undefined ) throw assetFailure( String( error ), true );
+		await retryDownloadAfter( delay, read.signal );
 	}
 	/*
 	================
@@ -274,6 +331,20 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 				...(status === undefined ? {} : { status })
 			} );
 		};
+		/*
+		================
+		recordFailure
+
+		Closes the measure of an attempt the link ended: its stall, its
+		HTTP status, or another transport error.
+		================
+		*/
+		const recordFailure = ( error: unknown ) => {
+			const status = error instanceof Error && "status" in error ? Number( error.status ) : NaN;
+			if ( attempt.signal.reason === stalled ) recordTiming( "stall" );
+			else if ( Number.isFinite( status ) ) recordTiming( "http", status );
+			else recordTiming( "error" );
+		};
 		try {
 			const bytes = await downloadBytes(
 				{ ...read, signal: attempt.signal },
@@ -286,12 +357,7 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 			recordTiming( "ok" );
 			return bytes;
 		} catch ( error ) {
-			if ( !signal.aborted ) {
-				const status = error instanceof Error && "status" in error ? Number( error.status ) : NaN;
-				if ( attempt.signal.reason === stalled ) recordTiming( "stall" );
-				else if ( Number.isFinite( status ) ) recordTiming( "http", status );
-				else recordTiming( "error" );
-			}
+			if ( !signal.aborted ) recordFailure( error );
 			// The caller's cancellation wins whatever else ended the attempt: a
 			// cancel racing the stall must surface its own reason, not the stall.
 			signal.throwIfAborted();
