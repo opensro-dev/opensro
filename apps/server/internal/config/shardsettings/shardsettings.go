@@ -567,6 +567,11 @@ var Settings = []Setting{
 	{Env: "SRO_GACHA_POOL_V2", NomadVar: "gacha_pool_v2", Default: "on", Catalogue: true},
 	// Owner, 2026-10-14: a trader's goods drop on rider death and field logout.
 	{Env: "SRO_TRADER_CARGO_DROP", NomadVar: "trader_cargo_drop", Default: "on"},
+	// Owner, 2026-12-11: the Unicorn summon (a winter snow flake gift)
+	// takes the Rudolph summon's trade, sale, storage, drop and stack
+	// columns (enterworld/unicornmount.go). "off" is native: a single,
+	// unsellable, untradable row.
+	{Env: "SRO_UNICORN_LIKE_RUDOLPH", NomadVar: "unicorn_like_rudolph", Default: "off", Catalogue: true, Origin: OriginTuning},
 	// Owner, 2026-10-14: Item Mall transports move 1.5 times as fast.
 	{Env: "SRO_MALL_TRANSPORT_SPEED", NomadVar: "mall_transport_speed", Default: "on"},
 	// Owner, 2026-10-15: Item Mall vehicles and pets move 30% faster.
