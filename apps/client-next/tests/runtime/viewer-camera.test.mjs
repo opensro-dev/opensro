@@ -5,7 +5,9 @@ viewer-camera.test.mjs - the 3D viewer frames a model from its bounds
 
 Tall, wide and tiny models fill the field of view without leaving it,
 seen from the same three-quarter angle, with the whole model between the
-near and far planes.
+near and far planes. A pan moves the camera across its view: the model
+follows the drag on screen by the asked share of the picture, at any
+zoom, and keeps the angle it was seen from.
 
 ===========================================================================
 */
@@ -14,10 +16,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const { viewProjection } = await import( "../../src/engine/foundation/rendering/world-math.ts" );
-const { viewerCamera, refitCamera, touchesEdge, widenCamera, framed, nextFraming, VIEWER_YAW, VIEWER_PITCH } =
-	await import(
-		"../../src/engine/foundation/rendering/viewer-camera.ts"
-	);
+const {
+	viewerCamera,
+	refitCamera,
+	touchesEdge,
+	widenCamera,
+	framed,
+	nextFraming,
+	pannedCamera,
+	VIEWER_YAW,
+	VIEWER_PITCH
+} = await import(
+	"../../src/engine/foundation/rendering/viewer-camera.ts"
+);
 
 /*
 ================
@@ -228,4 +239,24 @@ test("a height fill may leave the sides; a contained still may not", () => {
 	assert.equal( framed( [ 15, 20, 285, 380 ], 300, 400, contain ), true );
 	assert.equal( framed( [ 60, 60, 240, 340 ], 300, 400, contain ), false );
 	assert.equal( framed( [ 40, 20, 300, 380 ], 300, 400, contain ), false );
+});
+
+test("a pan moves the model across the picture by the asked half-heights", () => {
+	const bounds = { min: [ -0.5, 0, -0.5 ], max: [ 0.5, 2, 0.5 ] };
+	for ( const [width, height] of [ [ 400, 400 ], [ 300, 600 ] ] ) {
+		const camera = viewerCamera( bounds, [ 0, -1 ], width / height );
+		const [x, y] = pixelOf( pannedCamera( camera, [ 0.5, -0.25 ] ), camera.target, width, height );
+		// Half-heights: half the picture's height is one unit, either way (the
+		// projection runs in float32, hence a thousandth of a pixel).
+		assert.ok( Math.abs( x - (width / 2 + 0.5 * height / 2) ) < 1e-3, `right by a quarter height: ${x}` );
+		assert.ok( Math.abs( y - (height / 2 + 0.25 * height / 2) ) < 1e-3, `down by an eighth height: ${y}` );
+	}
+});
+
+test("a pan keeps the view's angle and distance", () => {
+	const camera = viewerCamera( { min: [ -1, 0, -1 ], max: [ 1, 2, 1 ] }, [ 0, -1 ] );
+	const panned = pannedCamera( camera, [ -0.8, 0.6 ] );
+	const along = ( c ) => c.target.map( ( v, i ) => v - c.eye[i] );
+	along( panned ).forEach( ( v, i ) => assert.ok( Math.abs( v - along( camera )[i] ) < 1e-12 ) );
+	assert.deepEqual( pannedCamera( camera, [ 0, 0 ] ), camera );
 });

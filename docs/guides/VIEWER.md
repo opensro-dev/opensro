@@ -6,8 +6,8 @@ with no game session and no login. It serves the community website
 (opensro-web `docs/COMMUNITY.md`, V1): profile pages, unique cards and the
 catalogue's monster portraits.
 
-Status: monster stills, `look` characters and the interactive view (drag to turn, wheel to
-zoom) work in the dev server and in a production build.
+Status: monster stills, `look` characters and the interactive view (left drag to turn, right
+drag to move the camera, wheel to zoom) work in the dev server and in a production build.
 
 ## Contract
 
@@ -30,8 +30,10 @@ P6 `look` object: `bodyRefObjId`, `worn[]` of `{slot, refItemId, plus}`,
   of one per monster (#5204 item 3 PR B).
 - Without `still`, the view is interactive. The picture takes the iframe's own box
   at device pixels (longer side at most 1024) and fills 88% of its height,
-  centred. A long weapon may leave the sides. Drag turns the model, and the wheel
-  zooms (0.4..2.5x from that fit). The page draws only while something changes:
+  centred. A long weapon may leave the sides. A left drag (or one finger) turns the
+  model, a right drag moves the camera across the view (the model follows the
+  pointer, its centre never leaving the picture), and the wheel zooms (0.4..2.5x
+  from that fit). The page's context menu never opens (viewer-input.ts). The page draws only while something changes:
   an idle view asks for no animation frames, so several embeds cost nothing at rest.
 - The background is always transparent. The embedding iframe must set
   `color-scheme: normal` (or the same scheme as the viewer page, which declares

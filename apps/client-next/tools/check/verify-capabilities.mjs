@@ -351,8 +351,10 @@ export const rules = {
 		// while it records (an AbortController removes both).
 		recordControl,
 		replayInput,
-		// The 3D viewer's drag and wheel on its picture canvas (docs/guides/VIEWER.md).
-		runtime + "viewer/viewer.ts"
+		// The 3D viewer's resize, and its turn, pan, zoom and refused context
+		// menu on the picture canvas (docs/guides/VIEWER.md); the page's life.
+		runtime + "viewer/viewer.ts",
+		runtime + "viewer/viewer-input.ts"
 	],
 	fetch: [
 		runtime + "simulation/worker/session/http/http.ts",

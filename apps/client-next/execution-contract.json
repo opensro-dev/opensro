@@ -258,6 +258,14 @@
 			]
 		},
 		{
+			"consumer": "src/engine/runtime/viewer/viewer-input.ts",
+			"provider": "src/engine/runtime/viewer/viewer.ts",
+			"functions": [
+				"ready",
+				"change"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/characters/effects/effects.ts",
 			"provider": "src/engine/runtime/viewer-runtime.ts",
 			"functions": [

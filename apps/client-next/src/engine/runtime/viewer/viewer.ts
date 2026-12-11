@@ -10,8 +10,9 @@ shows and reports the outcome. The model is one entity fed through the
 game's own character owner, so it resolves and loads exactly as in the
 world; the picture is the inventory doll's transparent target, framed by
 viewer-camera.ts and read back: once for a still, or after every change
-into the page's picture canvas for the interactive view (drag turns the
-model, the wheel zooms). The interactive view draws only while something
+into the page's picture canvas for the interactive view (viewer-input.ts:
+a left drag turns the model, a right drag moves the camera, the wheel
+zooms). The interactive view draws only while something
 changes: frame() answers "idle" and input wakes the runtime's loop.
 
 The outcome goes to the embedding page: viewer-ready / viewer-still /
@@ -46,12 +47,14 @@ import {
 import {
 	dollBounds,
 	nextFraming,
+	pannedCamera,
 	viewerCamera,
 	type ViewerFitting,
 	type ViewerBounds,
 	type ViewerFill
 } from "@/engine/foundation/rendering/viewer-camera";
 import { opaqueBox } from "@/engine/foundation/rendering/texel-readback";
+import { attachViewerInput, type ViewerView } from "./viewer-input";
 
 // The first entity's gid. A batch gives each next monster the following
 // gid: the character owner keeps per-gid state, so a new monster under the
@@ -92,11 +95,6 @@ const BATCH_GAP_SECONDS = 2;
 // How long a framed doll waits for its effect programs before it settles
 // without them (an effect that cannot load must not fail the picture).
 const GLOW_WAIT_MS = 8000;
-// The interactive view: radians of turn per dragged pixel, the zoom factor
-// per wheel pixel, and the zoom range around the framed distance.
-const YAW_PER_PIXEL = 0.01;
-const ZOOM_PER_WHEEL_PIXEL = 0.001;
-const MIN_ZOOM = 0.4, MAX_ZOOM = 2.5;
 // How the drawn model fills the picture after the refit: a portrait view
 // by its height (a long weapon may leave the sides), a still whole.
 const VIEW_FILL: ViewerFill = { kind: "height", share: 0.88 };
@@ -386,9 +384,10 @@ export function createViewer( host: ViewerHost ) {
 	// the doll is framed and its glows draw, then steps once a drawn frame.
 	let pose = 0;
 	let camera: WorldCamera | null = null;
-	// The interactive view: the model's turn and the camera's zoom, whether
-	// they changed since the last picture, and the drag in progress.
-	let yaw = 0, zoom = 1, changed = false, dragX: number | null = null, shown = false;
+	// The interactive view (viewer-input.ts), and whether it changed since
+	// the last picture.
+	const view: ViewerView = { yaw: 0, zoom: 1, pan: [ 0, 0 ] };
+	let changed = false, shown = false;
 	// Whether the camera is still being fitted to the drawn pictures, and how
 	// far that fitting has gone (nextFraming).
 	let framing = true, fitting: ViewerFitting = { widened: 0, refits: 0 };
@@ -599,29 +598,7 @@ export function createViewer( host: ViewerHost ) {
 			measure();
 			change();
 		} );
-		host.picture.addEventListener( "pointerdown", event => {
-			dragX = event.clientX;
-			host.picture.setPointerCapture( event.pointerId );
-		} );
-		host.picture.addEventListener( "pointermove", event => {
-			if ( dragX === null || !camera ) return;
-			yaw += (event.clientX - dragX) * YAW_PER_PIXEL;
-			dragX = event.clientX;
-			change();
-		} );
-		// A cancelled touch or a lost capture ends the drag as a release does,
-		// so the next move does not turn the model.
-		for ( const end of [ "pointerup", "pointercancel", "lostpointercapture" ] as const ) {
-			host.picture.addEventListener( end, () => {
-				dragX = null;
-			} );
-		}
-		host.picture.addEventListener( "wheel", event => {
-			if ( !camera ) return;
-			event.preventDefault();
-			zoom = Math.min( MAX_ZOOM, Math.max( MIN_ZOOM, zoom * Math.exp( event.deltaY * ZOOM_PER_WHEEL_PIXEL ) ) );
-			change();
-		}, { passive: false } );
+		attachViewerInput( host.picture, view, { ready: () => camera !== null, change } );
 	}
 	if ( !failure ) {
 		host.renderer.setViewerLight?.( VIEWER_LIGHT );
@@ -698,8 +675,8 @@ export function createViewer( host: ViewerHost ) {
 				host.renderer.setUi(
 					dollScene( ++revision, viewport.width, viewport.height, {
 						gid: entity.gid,
-						yaw,
-						camera: zoomed( camera, zoom ),
+						yaw: view.yaw,
+						camera: pannedCamera( zoomed( camera, view.zoom ), view.pan ),
 						mount: true
 					} )
 				);
