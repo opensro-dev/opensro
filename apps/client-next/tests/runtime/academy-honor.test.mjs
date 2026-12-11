@@ -17,6 +17,7 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const {
 	academyBootstrap,
@@ -193,13 +194,26 @@ test("0x72D0 / 0xB2D0 Honor Ranking wire codec and pagination (703070, 771750, 6
 });
 
 test("Activity Honor 0x3FD5 heads the count column Honor Points; native keeps Graduation (port-only)", () => {
+	// The heads by their native names, as the published layout numbers them:
+	// the rename must land on the Graduation head over the count column,
+	// never on the Level head beside it (owner, 2026-12-11).
+	const layout = readPublishedAssetJsonSync( "/assets/cif/layouts/ifapprenticeshiphonorranking.json" );
+	const headId = name => {
+		const node = layout.sections.flatMap( section => section.nodes ).find( node => node.name === name );
+		return node.properties.ID.value;
+	};
+	const graduation = headId( "GDR_APPRENTICESHIP_HONOR_RANKING_GRADUATION" );
+	const level = headId( "GDR_APPRENTICESHIP_HONOR_RANKING_LEVEL" );
+	const name = headId( "GDR_APPRENTICESHIP_HONOR_RANKING_NAME" );
 	const base = defined( academyBootstrap( { academyMember: false } ) );
 	assert.equal( base.honorPointsColumn, undefined );
-	assert.equal( academyHonorHeadText( 24, "Graduation", false ), "Graduation" );
+	assert.equal( academyHonorHeadText( graduation, "Graduation", false ), "Graduation" );
+	assert.equal( academyHonorHeadText( name, "Guardian", false ), "Guardian" );
 	const marked = defined( academyPacket( base, { opcode: 0x3fd5, payload: Uint8Array.of( 1 ) } ) );
 	assert.equal( marked.honorPointsColumn, true );
-	assert.equal( academyHonorHeadText( 24, "Graduation", true ), "Honor Points" );
-	assert.equal( academyHonorHeadText( 22, "Guardian", true ), "Guardian", "only the count column is renamed" );
+	assert.equal( academyHonorHeadText( graduation, "Graduation", true ), "Honor Points" );
+	assert.equal( academyHonorHeadText( name, "Guardian", true ), "Name", "Activity Honor ranks characters" );
+	assert.equal( academyHonorHeadText( level, "Level", true ), "Level", "the Level head keeps its caption" );
 	const rows = [ { ranking: 1, rank: 1, name: "WeeklyTop", level: 80, maxLevel: 80, graduates: 1234, guild: "" } ];
 	const ranked = defined( academyPacket( marked, { opcode: 0xb2d0, payload: encodeHonorList( rows ) } ) );
 	assert.equal( ranked.honorPointsColumn, true );

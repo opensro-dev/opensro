@@ -22160,12 +22160,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					nativeFrame( root, px, py, hudCopy( root.text ), "academy-honor-close" );
 					nativePage( layout, px, py, [ 3, 4, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39 ] );
 					// 6E8C10 creates RankingListBtn and leaves it shown: the five column
-					// heads (Rank, Class, Guardian, Level, Graduation; CIFButton ids
-					// 20-24 on the gil_subj_button plates) beside the Guild bar (25).
+					// heads (CIFButton ids 20-24: Rank, Class, Guardian, Graduation, Level,
+					// on the gil_subj_button plates) beside the Guild bar (25).
 					// No handler of the window reads them, so they draw as plates
 					// with their captions and take no input.
-					// Port-only (SRO_ACTIVITY_HONOR, 0x3FD5): the count column heads
-					// "Honor Points" while the rows carry weekly honor.
+					// Port-only (SRO_ACTIVITY_HONOR, 0x3FD5): the count and name columns
+					// head "Honor Points" and "Name" while the rows carry weekly honor.
 					const pointsColumn = game?.academy?.honorPointsColumn === true;
 					for ( const id of ACADEMY_HONOR_HEADER_IDS ) {
 						const head = byId( id );
