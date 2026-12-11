@@ -258,7 +258,10 @@ func TestPvpDuelJoinRefusals(t *testing.T) {
 			t.Fatalf("%s mode %d: %+v, want refusal %d", tc.c.Name, tc.mode, result.Frames, tc.code)
 		}
 	}
+	// One character's repeated join waits out the door's pacing.
+	r.clock.Advance(pvpDuelAskGapMs * time.Millisecond)
 	r.request(r.chars[0], wire.PvpDuelJoin, pvprating.Mode1v1)
+	r.clock.Advance(pvpDuelAskGapMs * time.Millisecond)
 	again := r.request(r.chars[0], wire.PvpDuelJoin, pvprating.Mode1v1)
 	if again.Frames[0].Payload[1] != wire.PvpDuelRefuseQueued {
 		t.Fatalf("a second join answered %+v", again.Frames)

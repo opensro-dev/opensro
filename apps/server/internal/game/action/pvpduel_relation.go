@@ -15,6 +15,12 @@ runs:
 	  Arena's: no EXP loss, no drop, no murder, no PK point);
 	- a fighter's own rebirth request is consumed: the match stands the
 	  dead up at the reset;
+	- the same rules hold for basic attacks, companion strikes and area
+	  spill, which only pass the native attack validation
+	  (playerAttackRefusal): opponents in a round are admitted ahead of
+	  regions, aggression and PK limits, so a no-battle patch inside the
+	  fight's radius is no hiding place and a fighter at the PK cap can
+	  still fight;
 	- the return and reverse return scrolls are refused;
 	- a logout forfeits the match for the leaver's side and saves the
 	  leaver at home, so the next login starts where the match began.
@@ -32,6 +38,14 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
+)
+
+// The native attack validation's answers the duel gives: a teammate
+// refuses as a party member does, anything across the duel's edge (or
+// an opponent outside a round) as an untouchable body.
+const (
+	pvpDuelAllyRefusal   uint16 = 0x3022
+	pvpDuelSealedRefusal uint16 = 0x3020
 )
 
 // pvpDuelRelation is two players' relation under the duel's rules.
@@ -98,6 +112,26 @@ func (rt *Runtime) pvpDuelRelationOf(a, b *enterworld.Character) pvpDuelRelation
 		return pvpDuelEnemies
 	}
 	return pvpDuelSealed
+}
+
+/*
+================
+pvpDuelAttackRefusal
+
+The duel's answer for the native attack validation, and whether it
+decided: false when neither player fights in a match.
+================
+*/
+func (rt *Runtime) pvpDuelAttackRefusal(caster, target *enterworld.Character) (uint16, bool) {
+	switch rt.pvpDuelRelationOf(caster, target) {
+	case pvpDuelEnemies:
+		return 0, true
+	case pvpDuelAllies:
+		return pvpDuelAllyRefusal, true
+	case pvpDuelSealed:
+		return pvpDuelSealedRefusal, true
+	}
+	return 0, false
 }
 
 /*
@@ -171,6 +205,7 @@ func (rt *Runtime) pvpDuelLogoutLeave(division, name string) {
 		}
 	}
 	event.mu.Lock()
+	event.forgetAsks(c.ID)
 	match, f := event.matchOf(c)
 	if f != nil {
 		f.gone = true

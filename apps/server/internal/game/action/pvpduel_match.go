@@ -5,7 +5,10 @@ pvpduel_match.go - the ranked duel's matches: trip out, rounds, verdict
 
 Port-only, custom (SRO_PVP_QUEUE, pvpduel.go). A found pair is moved to
 a free field spot, healed, and held in a 20 s protected countdown. A
-round ends when one side has nobody standing; both sides down at once,
+round ends when one side has nobody standing; every round begins with
+everyone standing, full and rid of the last round's abnormal states
+(a poison or a wandering monster in the protected pause decides
+nothing); both sides down at once,
 or a 90 s round whose sides hold the same share of health, replays it.
 First to three round wins takes the match; after nine rounds the side
 with more wins takes it and a tie is a void draw. The verdict settles
@@ -142,9 +145,9 @@ func (rt *Runtime) pvpDuelFreeSpot(division string) int {
 ================
 pvpDuelRestore
 
-Stands a dead fighter up where they fell and fills their health and
-mana, telling them and the ground around. The caller holds the
-division lock.
+Stands a dead fighter up where they fell, clears their abnormal
+states and fills their health and mana, telling them and the ground
+around. The caller holds the division lock.
 ================
 */
 func (rt *Runtime) pvpDuelRestore(division string, c *enterworld.Character) {
@@ -157,6 +160,7 @@ func (rt *Runtime) pvpDuelRestore(division string, c *enterworld.Character) {
 			rt.PushDivisionPeerFrames(division, c.Name, result.Broadcast)
 		}
 	}
+	rt.pvpDuelClearStates(division, c)
 	var vitals simulation.Vitals
 	healed := false
 	rt.deps.UpdateDeferred(c, "pvp-duel-restore", func() bool {
@@ -180,6 +184,33 @@ func (rt *Runtime) pvpDuelRestore(division string, c *enterworld.Character) {
 	if rt.PushDivisionPeerFrames != nil {
 		rt.PushDivisionPeerFrames(division, c.Name, []wire.Frame{{Opcode: simulation.OpVitalsUpdate,
 			Payload: simulation.HPRefreshPayload(gid, simulation.VitalsSourceNaturalRecovery, vitals.CurrentHP)}})
+	}
+}
+
+/*
+================
+pvpDuelClearStates
+
+Clears a standing fighter's abnormal states (the native clear a death
+runs, playerAbnormal) and tells them and the ground around. The caller
+holds the division lock.
+================
+*/
+func (rt *Runtime) pvpDuelClearStates(division string, c *enterworld.Character) {
+	var publication playerAbnormalFrames
+	rt.deps.UpdateDeferred(c, "pvp-duel-states", func() bool {
+		owner := rt.clearPlayerAbnormalInDoor(division, c, rt.Now().UnixMilli())
+		if owner == nil {
+			return false
+		}
+		publication = rt.playerAbnormalPublication(division, c, owner)
+		return true
+	})
+	if len(publication.actor)+len(publication.public) > 0 {
+		rt.pvpDuelPush(division, c.Name, append(publication.actor, publication.public...)...)
+	}
+	if rt.PushDivisionPeerFrames != nil && len(publication.public) > 0 {
+		rt.PushDivisionPeerFrames(division, c.Name, publication.public)
 	}
 }
 
@@ -301,6 +332,7 @@ func (rt *Runtime) pvpDuelAdvance(match *pvpDuelMatch, nowMs int64) {
 		rt.pvpDuel.mu.Lock()
 		match.phase, match.phaseEndMs = wire.PvpDuelPhaseFight, nowMs+pvpDuelRoundMaxMs
 		rt.pvpDuel.mu.Unlock()
+		rt.pvpDuelRestoreAll(match)
 		rt.pvpDuelAnnounce(match, nowMs)
 		return
 	}
