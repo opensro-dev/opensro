@@ -41,31 +41,41 @@ const mallHonorDoor = "mall honor purchase"
 relistHonorGoods
 
 Lists again, for honor and gold, the withheld packages of loaded the
-Honor Shop sells (commerce.MallCatalog.RelistForHonor), moves what the
-mall still sells for silk but the wardrobe to honor and gold
-(ConvertForHonor, owner 2026-12-12), and takes those goods off the
-Honor Shop's tabs, so each good is sold in one place. Without prices
-(the switch off) both stay as loaded.
+Honor Shop sells (commerce.MallCatalog.RelistForHonor), and moves what
+the mall still sells for silk but the wardrobe to honor and gold
+(ConvertForHonor, owner 2026-12-12). Returns the codenames moved, which
+the Honor Shop stops selling, so each good is sold in one place.
+Without prices (the switch off) the mall stays as loaded and nothing
+moves.
 ================
 */
-func (rt *Runtime) relistHonorGoods(catalog *commerce.MallCatalog, loaded []commerce.MallPackage) {
-	if len(rt.MallHonorPrices) == 0 {
-		return
+func relistHonorGoods(catalog *commerce.MallCatalog, loaded []commerce.MallPackage, rules MallRules) map[string]bool {
+	if len(rules.HonorPrices) == 0 {
+		return nil
 	}
-	relisted := catalog.RelistForHonor(loaded, rt.MallHonorPrices)
-	converted := catalog.ConvertForHonor(rt.MallHonorPrices, rt.MallSilkRate)
+	relisted := catalog.RelistForHonor(loaded, rules.HonorPrices)
+	converted := catalog.ConvertForHonor(rules.HonorPrices, rules.SilkRate)
 	moved := make(map[string]bool, len(relisted)+len(converted))
 	maps.Copy(moved, relisted)
 	maps.Copy(moved, converted)
-	if len(moved) == 0 {
+	log.Infof("mall: %d Honor Shop good(s) back in the mall for Activity Honor and gold, %d silk good(s) moved to them (%s, port-only)",
+		len(relisted), len(converted), commerce.EnvHonorEarnGoods)
+	return moved
+}
+
+/*
+================
+withdrawMallHonorGoods
+
+Takes the goods the mall now sells for honor off the Honor Shop's tabs.
+================
+*/
+func (rt *Runtime) withdrawMallHonorGoods(moved map[string]bool) {
+	if len(moved) == 0 || rt.Commerce == nil {
 		return
 	}
-	withdrawn := 0
-	if rt.Commerce != nil {
-		withdrawn = rt.Commerce.WithholdEarnedGoods(moved)
-	}
-	log.Infof("mall: %d Honor Shop good(s) back in the mall for Activity Honor and gold, %d silk good(s) moved to them, %d Honor Shop offer(s) withdrawn (%s, port-only)",
-		len(relisted), len(converted), withdrawn, commerce.EnvHonorEarnGoods)
+	withdrawn := rt.Commerce.WithholdEarnedGoods(moved)
+	log.Infof("mall: %d Honor Shop offer(s) withdrawn for the mall's honor goods (%s, port-only)", withdrawn, commerce.EnvHonorEarnGoods)
 }
 
 /*

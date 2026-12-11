@@ -15,15 +15,12 @@ import (
 	"encoding/json"
 	"fmt"
 
-	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/commerce"
-	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/game/nasrun"
 	"opensro.online/server/internal/transport"
 )
 
@@ -142,115 +139,10 @@ func (rt *Runtime) ConfigureMall(dir string, authority domain.MallAuthority, ext
 	if err := catalog.Hydrate(rt.deps.ItemReferences()); err != nil {
 		return err
 	}
-	loaded := append([]commerce.MallPackage(nil), catalog.Offers...)
-	rt.withholdUniqueOnlyGoods(catalog)
-	rt.withholdP2WScrolls(catalog)
-	rt.withholdPowerItems(catalog)
-	rt.withholdHonorUtility(catalog)
-	rt.relistHonorGoods(catalog, loaded)
+	moved := ShapeMall(catalog, rt.deps.ItemReferences(), rt.mallRules())
+	rt.withdrawMallHonorGoods(moved)
 	rt.mallCatalog, rt.mallAuthority = catalog, authority
 	return nil
-}
-
-/*
-================
-withholdUniqueOnlyGoods
-
-Port-only, not native (owner 2026-11-25): goods a unique kill guarantees
-or rolls come from uniques only, so the mall stops selling every package
-that holds one. While SRO_UNIQUE_POP_TICKET adds a Magic Pop card to each
-unique kill the card leaves the mall; while the Devil's Spirit lucky drops
-run (NasrunUniqueRewards, nasrun_drops.go) their two prizes leave it: every
-Spirit, both sexes and colours, and Sabakun's Jewel. The token shop keeps
-selling Spirits: its tokens are unique rewards too. Both off, the mall is
-the one the built tree carries. The wiring sets
-UniqueRules before the mall loads (wiring_gameplay.go).
-================
-*/
-func (rt *Runtime) withholdUniqueOnlyGoods(catalog *commerce.MallCatalog) {
-	refs := rt.deps.ItemReferences()
-	if refs == nil {
-		return
-	}
-	var card uint32
-	if rt.UniqueRules.PopTicket {
-		if ref, ok := refs.ItemRefByCodename(gacha.CardCodename); ok && ref != nil {
-			card = ref.RefObjID
-		}
-	}
-	spirits := rt.NasrunUniqueRewards
-	if card == 0 && !spirits {
-		return
-	}
-	removed := catalog.WithholdPackagesHolding(func(refObjID uint32) bool {
-		if card != 0 && refObjID == card {
-			return true
-		}
-		if !spirits {
-			return false
-		}
-		ref, ok := refs.ItemRefByID(refObjID)
-		return ok && ref != nil && (nasrun.IsSpirit(ref.TypeFlags()) || ref.Codename == nasrunDropJewel)
-	})
-	if removed > 0 {
-		log.Infof("mall: %d unique-only offer(s) withheld (Magic Pop card %t, Devil's Spirit %t; port-only)",
-			removed, card != 0, spirits)
-	}
-}
-
-/*
-================
-withholdP2WScrolls
-
-Port-only, not native (owner 2026-11-28): with MallP2WScrollsOff the mall
-stops selling every package holding a damage or resurrection scroll
-(commerce.P2WScrollItems). Owned scrolls keep their use.
-================
-*/
-func (rt *Runtime) withholdP2WScrolls(catalog *commerce.MallCatalog) {
-	refs := rt.deps.ItemReferences()
-	if !rt.MallP2WScrollsOff || refs == nil {
-		return
-	}
-	removed := catalog.WithholdItemsNamed(refs, commerce.P2WScrollItems)
-	log.Infof("mall: %d pay-to-win scroll offer(s) withheld (%s, port-only)", removed, commerce.EnvMallP2WScrollsOff)
-}
-
-/*
-================
-withholdPowerItems
-
-Port-only, custom (wave 1 slice 1): with MallPowerItemsOff the mall
-stops selling every package holding one of the audit's power or growth
-goods (commerce.MallPowerItems). Owned items keep their use.
-================
-*/
-func (rt *Runtime) withholdPowerItems(catalog *commerce.MallCatalog) {
-	refs := rt.deps.ItemReferences()
-	if !rt.MallPowerItemsOff || refs == nil {
-		return
-	}
-	removed := catalog.WithholdItemsNamed(refs, commerce.MallPowerItems)
-	log.Infof("mall: %d power and growth offer(s) withheld (%s, port-only)", removed, commerce.EnvMallPowerItemsOff)
-}
-
-/*
-================
-withholdHonorUtility
-
-Port-only, custom (wave 1, owner 2026-12-11): with HonorUtilityOffMall
-the mall stops selling every package holding an ability pet, ride or
-transport the Honor Shop lists (commerce.HonorUtilityItems). Owned ones
-keep their use.
-================
-*/
-func (rt *Runtime) withholdHonorUtility(catalog *commerce.MallCatalog) {
-	refs := rt.deps.ItemReferences()
-	if !rt.HonorUtilityOffMall || refs == nil {
-		return
-	}
-	removed := catalog.WithholdItemsNamed(refs, commerce.HonorUtilityItems())
-	log.Infof("mall: %d pet and vehicle offer(s) withheld for the Honor Shop (%s, port-only)", removed, commerce.EnvHonorEarnGoods)
 }
 
 /*
