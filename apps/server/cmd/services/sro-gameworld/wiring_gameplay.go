@@ -431,9 +431,14 @@ func newGameplayPlane(
 	extraGoods = append(extraGoods, earnGoods...)
 	// The same goods' Honor Shop prices: the mall lists the ones a switch
 	// took off it again at these prices, and the Honor Shop drops them
-	// (owner 2026-12-11, commerce/mallhonor.go). Nil while off.
+	// (owner 2026-12-11, commerce/mallhonor.go); the rate moves what the
+	// mall still sells for silk but the wardrobe to honor and gold
+	// (owner 2026-12-12, commerce/mallhonorrule.go). Nil while off.
 	if len(earnGoods) > 0 {
 		items.MallHonorPrices = commerce.MallHonorPrices(earnGoods)
+		if items.MallSilkRate, err = commerce.MallSilkRateFromEnv(); err != nil {
+			return nil, err
+		}
 	}
 	// SRO_BATTLE_ARENA (port-only, not native, #3910): the arena coin
 	// store on its own two tabs (commerce/arenastore.go).

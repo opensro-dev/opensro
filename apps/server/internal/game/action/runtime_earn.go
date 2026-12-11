@@ -37,6 +37,10 @@ type earnRules struct {
 	// (commerce.MallHonorPrices): the mall lists the goods a switch
 	// took off it again at these prices (mallhonor.go). Nil is native.
 	MallHonorPrices map[string]commerce.MallHonorPrice
+	// MallSilkRate prices the goods the mall still sells for silk that
+	// the rule moves to honor and gold (commerce/mallhonorrule.go); the
+	// zero value moves none.
+	MallSilkRate commerce.MallSilkRate
 	// earnCaps counts the matches' capped item grants per honor day
 	// (earn_daily_caps.go); the zero value is ready.
 	earnCaps earnDailyCaps

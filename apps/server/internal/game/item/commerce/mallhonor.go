@@ -15,8 +15,8 @@ So a package a withholding pass removed is listed again, at its own
 mall address, when the Honor Shop sells every item it holds: priced as
 the Honor Shop prices those items, Activity Honor and gold, and never
 for silk. The Honor Shop then drops the goods the mall sells
-(Catalog.WithholdEarnedGoods). A package the silk mall still sells
-keeps its silk price; a rental stays withheld (the Honor Shop sells
+(Catalog.WithholdEarnedGoods). A package the silk mall still sells is
+the rule's to move or keep (mallhonorrule.go); a rental stays withheld (the Honor Shop sells
 nothing for a term); so does a package holding anything the Honor Shop
 does not sell. The skin change scroll is never relisted: its honor
 rises with each of its buyer's changes, a price only the Honor Shop's
@@ -178,10 +178,17 @@ MallHonorShares
 
 Each item's share of one relisted package's honor, in package order:
 the daily caps and the honor ledger count an earned good by its own
-share, as the Honor Shop's counter does.
+share, as the Honor Shop's counter does. A package the rate priced
+(mallhonorrule.go) holds one item kind the Honor Shop does not price,
+so its whole honor is that item's one share.
 ================
 */
 func MallHonorShares(offer MallPackage, prices map[string]MallHonorPrice) []MallHonorShare {
+	if first := offer.Contents; len(first) > 0 && first[0].Ref != nil {
+		if _, priced := prices[first[0].Ref.Codename]; !priced {
+			return []MallHonorShare{{Codename: first[0].Ref.Codename, Honor: offer.HonorPrice}}
+		}
+	}
 	shares := make([]MallHonorShare, 0, len(offer.Contents))
 	for _, content := range offer.Contents {
 		if content.Ref == nil {

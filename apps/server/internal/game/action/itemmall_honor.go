@@ -21,6 +21,7 @@ package action
 
 import (
 	"fmt"
+	"maps"
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
@@ -40,16 +41,22 @@ const mallHonorDoor = "mall honor purchase"
 relistHonorGoods
 
 Lists again, for honor and gold, the withheld packages of loaded the
-Honor Shop sells (commerce.MallCatalog.RelistForHonor), and takes those
-goods off the Honor Shop's tabs, so each good is sold in one place.
-Without prices (the switch off) both stay as loaded.
+Honor Shop sells (commerce.MallCatalog.RelistForHonor), moves what the
+mall still sells for silk but the wardrobe to honor and gold
+(ConvertForHonor, owner 2026-12-12), and takes those goods off the
+Honor Shop's tabs, so each good is sold in one place. Without prices
+(the switch off) both stay as loaded.
 ================
 */
 func (rt *Runtime) relistHonorGoods(catalog *commerce.MallCatalog, loaded []commerce.MallPackage) {
 	if len(rt.MallHonorPrices) == 0 {
 		return
 	}
-	moved := catalog.RelistForHonor(loaded, rt.MallHonorPrices)
+	relisted := catalog.RelistForHonor(loaded, rt.MallHonorPrices)
+	converted := catalog.ConvertForHonor(rt.MallHonorPrices, rt.MallSilkRate)
+	moved := make(map[string]bool, len(relisted)+len(converted))
+	maps.Copy(moved, relisted)
+	maps.Copy(moved, converted)
 	if len(moved) == 0 {
 		return
 	}
@@ -57,8 +64,8 @@ func (rt *Runtime) relistHonorGoods(catalog *commerce.MallCatalog, loaded []comm
 	if rt.Commerce != nil {
 		withdrawn = rt.Commerce.WithholdEarnedGoods(moved)
 	}
-	log.Infof("mall: %d Honor Shop good(s) back in the mall for Activity Honor and gold, %d Honor Shop offer(s) withdrawn (%s, port-only)",
-		len(moved), withdrawn, commerce.EnvHonorEarnGoods)
+	log.Infof("mall: %d Honor Shop good(s) back in the mall for Activity Honor and gold, %d silk good(s) moved to them, %d Honor Shop offer(s) withdrawn (%s, port-only)",
+		len(relisted), len(converted), withdrawn, commerce.EnvHonorEarnGoods)
 }
 
 /*
