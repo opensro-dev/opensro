@@ -13,7 +13,9 @@ synchronously: a locate names the quest whose objective the world map
 should centre on, a content view asks for the quest-detail window,
 and the tracker-full refusal surfaces the helper copy. With the Experimental
 row questTrackerFrame on, the tracker wears a header that folds and moves
-it (quest-tracker-frame.ts, port-only).
+it, and the list window carries a switch that shows it, off at first
+(quest-tracker-frame.ts, port-only); with the row off the tracker is the
+native one, always shown.
 
 Quest data comes from the session's QuestRecord list and the quest
 presentation catalogue (records + text), never from outside the asset
@@ -130,6 +132,9 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout,
 		trackerWindow: ResLayoutWindow = createResLayoutWindow( questMiniList ),
 		trackerFrame = createQuestTrackerFrame();
 	const headed = () => options.state().saved.questTrackerFrame;
+	// The native tracker always stands; the headed one only while the
+	// list window's switch is on.
+	const trackerOn = () => !headed() || trackerFrame.shown();
 	let quests: readonly QuestRecord[] = [],
 		tracked: readonly number[] = [],
 		seen: readonly number[] = [],
@@ -350,7 +355,7 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout,
 ================
 		*/
 		trackerHeight( copy: ( key: string ) => string ): number {
-			if ( tracked.length === 0 ) return 0;
+			if ( tracked.length === 0 || !trackerOn() ) return 0;
 			const body = questTrackerSize( this.trackerEntries( copy ), QUEST_TRACKER_TITLE_HEIGHT )[1];
 			return headed() ? trackerFrame.height( body ) : body;
 		},
@@ -373,7 +378,7 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout,
 ================
 		*/
 		trackerEvent( event: UiEvent ): boolean {
-			return headed() && trackerFrame.event( event );
+			return headed() && trackerOn() && trackerFrame.event( event );
 		},
 		/*
 ================
@@ -479,6 +484,7 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout,
 			// the window shows the same words from the text table.
 			window.setText( window.layout.root.key, copy( QUEST_LIST_CAPTION ) );
 			window.draw( frame, ox, oy );
+			if ( headed() ) trackerFrame.drawSwitch( frame, [ ox, oy ] );
 		},
 		/*
 ================
@@ -493,6 +499,7 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout,
 			oy: number,
 			copy: ( key: string ) => string
 		) {
+			if ( !trackerOn() ) return;
 			const body = drawHeader( frame, [ ox, oy ], copy );
 			if ( !body ) return;
 			[ox, oy] = body;

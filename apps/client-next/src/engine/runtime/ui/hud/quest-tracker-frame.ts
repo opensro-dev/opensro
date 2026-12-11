@@ -20,7 +20,15 @@ the slot button's inset, and the quest list's caption with the count.
     where they are (compact-hud.ts compactWindowDrag), so there the
     header only folds.
 
-Both last for the session; nothing is saved.
+  - A switch in the quest list window turns the whole tracker on and
+    off; it starts off (the owner, 2026-12-12: "I should be able to
+    disable the Quest list HUD that is draggable (Same as in (M) show
+    uniques) and default is off"). v1.696's window (questlist.2dt,
+    CNIFQuestSlot 304) has only each quest's own track box, so the
+    switch stands in the band between the window's caption and its
+    list, in the map's checkbox faces.
+
+All three last for the session; nothing is saved.
 
 ===========================================================================
 */
@@ -33,6 +41,7 @@ import type { UiFrame } from "./../frame/frame-contract";
 // quest-list.ts handleControl.
 export const QUEST_TRACKER_TOGGLE_ID = "quest-tracker-toggle";
 export const QUEST_TRACKER_DRAG_ID = "quest-tracker-drag";
+export const QUEST_TRACKER_SHOWN_ID = "quest-tracker-shown";
 // The header row: a tracker slot's authored plate (questminilist.2dt
 // CNIFMiniQuestSlot, 324x30).
 export const QUEST_TRACKER_HEADER_HEIGHT = 30;
@@ -49,6 +58,14 @@ const PLATE_TEXTURE = "interface/quest/qst_list_background.ddj";
 const FOLD_OPEN_ART = "Media/interface/quest/qst_list_close_button.ddj";
 const FOLD_SHUT_ART = "Media/interface/quest/qst_list_open_button.ddj";
 const CAPTION_COLOR = [ 1, 1, 1, 1 ] as const;
+// The switch, from the quest list window's corner: the band between the
+// caption (res-layout.ts, y 7..19) and the list's panel (questlist.2dt
+// id 1 at y 38).
+const SWITCH_CHECK: UiRect = [ 16, 20, 16, 16 ];
+const SWITCH_LABEL: UiRect = [ 36, 23, 160, 10 ];
+const SWITCH_TEXT = "Show quest tracker";
+const CHECK_ON_ART = nativeImage( "Media/interface/ifcommon/com_checkbutton_on.ddj" );
+const CHECK_OFF_ART = nativeImage( "Media/interface/ifcommon/com_checkbutton_off.ddj" );
 
 type Origin = readonly [number, number];
 
@@ -59,6 +76,8 @@ createQuestTrackerFrame
 */
 export function createQuestTrackerFrame() {
 	let folded = false;
+	// The quest list window's switch: the tracker starts hidden.
+	let shown = false;
 	// The player's spot, once they drag the header; null keeps the
 	// caller's placement.
 	let placed: Origin | null = null;
@@ -82,6 +101,7 @@ export function createQuestTrackerFrame() {
 	return {
 		folded: () => folded,
 		moved: () => placed !== null,
+		shown: () => shown,
 		/*
 		================
 		height
@@ -112,9 +132,46 @@ export function createQuestTrackerFrame() {
 		================
 		*/
 		handleControl( id: string ): boolean {
+			if ( id === QUEST_TRACKER_SHOWN_ID ) {
+				shown = !shown;
+				return true;
+			}
 			if ( id !== QUEST_TRACKER_TOGGLE_ID ) return false;
 			folded = !folded;
 			return true;
+		},
+		/*
+		================
+		drawSwitch
+
+		The quest list window's tracker switch at the window's corner.
+		================
+		*/
+		drawSwitch( frame: UiFrame, corner: Origin ) {
+			const box: UiRect = [
+				corner[0] + SWITCH_CHECK[0],
+				corner[1] + SWITCH_CHECK[1],
+				SWITCH_CHECK[2],
+				SWITCH_CHECK[3]
+			];
+			const label: UiRect = [
+				corner[0] + SWITCH_LABEL[0],
+				corner[1] + SWITCH_LABEL[1],
+				SWITCH_LABEL[2],
+				SWITCH_LABEL[3]
+			];
+			image( frame, box, shown ? CHECK_ON_ART : CHECK_OFF_ART );
+			frame.quads.push(
+				...frame.text.quads( SWITCH_TEXT, label, label, CAPTION_COLOR, { hAlign: 0, vAlign: 1 } )
+			);
+			frame.controls.push( {
+				id: QUEST_TRACKER_SHOWN_ID,
+				label: SWITCH_TEXT,
+				helpText: "Show the tracked quests' list on the screen",
+				kind: "button",
+				rect: [ box[0], box[1], label[0] + label[2] - box[0], box[3] ],
+				selected: shown
+			} );
 		},
 		/*
 		================

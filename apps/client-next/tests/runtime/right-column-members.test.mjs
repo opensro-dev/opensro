@@ -234,6 +234,9 @@ function drawColumn( width, height, v1696, row ) {
 			academy: { member: false }
 		} );
 		const first = settle( f, 0 );
+		// The headed tracker starts hidden: the quest list's switch shows it,
+		// once the HUD has built the quest list from its layouts.
+		f.ui.event( { kind: "activate", id: "quest-tracker-shown" } );
 		f.state.gameplay = { ...f.state.gameplay, progression: { ...progression, level: LEVEL_AFTER } };
 		const { view } = settle( f, first.now, first.view );
 		assert.ok( view, "the HUD drew" );

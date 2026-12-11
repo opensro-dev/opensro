@@ -26,7 +26,13 @@ const { experimentalOptions } = await import( "../../src/engine/foundation/ui/ex
 const { defaultMacroSettings } = await import( "../../src/engine/foundation/gameplay/sro-macro.ts" );
 const { rememberMallNoticeClosed } = await import( "../../src/engine/foundation/ui/mall-notice-memory.ts" );
 const { COLUMN_GAP } = await import( "../../src/engine/runtime/ui/hud/right-column-layout.ts" );
-const { QUEST_TRACKER_DRAG_ID, QUEST_TRACKER_HEADER_HEIGHT, QUEST_TRACKER_TOGGLE_ID } = await import(
+const {
+	createQuestTrackerFrame,
+	QUEST_TRACKER_DRAG_ID,
+	QUEST_TRACKER_HEADER_HEIGHT,
+	QUEST_TRACKER_SHOWN_ID,
+	QUEST_TRACKER_TOGGLE_ID
+} = await import(
 	"../../src/engine/runtime/ui/hud/quest-tracker-frame.ts"
 );
 
@@ -80,12 +86,13 @@ function quest( refId ) {
 ================
 trackerHud
 
-The production HUD tracking two quests, with the header row on or off.
-Returns the fixture and a draw that settles it and reads the header, the
+The production HUD tracking two quests, with the header row on or off,
+and with the row on the quest list's switch turned on unless shown is
+false. Returns the fixture and a draw that settles it and reads the header, the
 fold buttons and the bar's top.
 ================
 */
-function trackerHud( frame = true ) {
+function trackerHud( frame = true, shown = true ) {
 	const served = new TextEncoder().encode(
 		JSON.stringify( readPublishedAssetJsonSync( "/assets/data/questData.json" ) )
 	);
@@ -100,6 +107,10 @@ function trackerHud( frame = true ) {
 	// its native spot (guide-icons-hud.ts columnAbove).
 	Object.assign( f.state.gameplay, { quests: TRACKED_QUESTS.map( quest ), sroMacro: defaultMacroSettings() } );
 	let now = 0, view;
+	// The headed tracker starts hidden: the quest list's switch shows it,
+	// once the HUD has built the quest list from its layouts.
+	for ( let i = 0; i < SETTLE_STEPS; i++ ) view = f.ui.step( f.state, now += STEP_MS ) ?? view;
+	if ( frame && shown ) f.ui.event( { kind: "activate", id: QUEST_TRACKER_SHOWN_ID } );
 	const draw = () => {
 		for ( let i = 0; i < SETTLE_STEPS; i++ ) view = f.ui.step( f.state, now += STEP_MS ) ?? view;
 		assert.ok( view, "the HUD drew" );
@@ -175,6 +186,53 @@ test("a bar dragged onto the tracker stays where it is dropped, and the tracker 
 	} finally {
 		f.dispose();
 	}
+});
+
+test("on, the tracker starts hidden and the quest list's switch shows and hides it", () => {
+	const { f, draw } = trackerHud( true, false );
+	try {
+		const hidden = draw();
+		assert.equal( hidden.header, undefined, "no header while the switch is off" );
+		assert.equal( hidden.folds.length, 0, "no tracked quest drawn" );
+		f.ui.event( { kind: "activate", id: QUEST_TRACKER_SHOWN_ID } );
+		const shown = draw();
+		assert.ok( shown.header, "the switch shows the tracker" );
+		assert.equal( shown.folds.length, TRACKED_QUESTS.length );
+		assert.ok( shown.barTop > hidden.barTop, "the bar steps under the shown tracker" );
+		f.ui.event( { kind: "activate", id: QUEST_TRACKER_SHOWN_ID } );
+		assert.equal( draw().header, undefined, "and hides it again" );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("the quest list's switch draws in the map's checkbox faces and reads the tracker's state", () => {
+	const frame = createQuestTrackerFrame();
+	const drawSwitch = () => {
+		/** @type {{ paths: string[], quads: any[], controls: any[], [key: string]: any }} */
+		const out = {
+			paths: [],
+			quads: [],
+			controls: [],
+			resources: { has: () => false },
+			text: { quads: () => [] },
+			full: [ 0, 0, 1024, 768 ],
+			white: [ 1, 1, 1, 1 ]
+		};
+		frame.drawSwitch( /** @type {any} */ (out), [ 100, 50 ] );
+		const control = out.controls.find( c => c.id === QUEST_TRACKER_SHOWN_ID );
+		assert.ok( control, "the switch is a control" );
+		return { art: out.paths.at( -1 ) ?? "", control };
+	};
+	const off = drawSwitch();
+	assert.equal( frame.shown(), false, "off at first" );
+	assert.match( off.art, /com_checkbutton_off/ );
+	assert.equal( off.control.selected, false );
+	assert.ok( off.control.rect[0] > 100 && off.control.rect[1] > 50, "inside the window's corner" );
+	assert.ok( frame.handleControl( QUEST_TRACKER_SHOWN_ID ) );
+	const on = drawSwitch();
+	assert.match( on.art, /com_checkbutton_on/ );
+	assert.equal( on.control.selected, true );
 });
 
 test("off, the tracker is the native one: no header", () => {
