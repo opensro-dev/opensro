@@ -324,6 +324,7 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 			if ( !timed ) return;
 			meter.timing( {
 				path: new URL( url ).pathname,
+				startedAtMs: Math.round( performance.timeOrigin + startedAt ),
 				firstByteMs: firstByteAt < 0 ? -1 : Math.round( firstByteAt - startedAt ),
 				durationMs: Math.round( performance.now() - startedAt ),
 				bytes: read.partial.size - keptAtStart,
