@@ -31,7 +31,6 @@ import (
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/progression"
-	"opensro.online/server/internal/game/quest"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/gamedata"
@@ -458,11 +457,6 @@ func run(out, release, textdata string) error {
 	if err != nil {
 		return err
 	}
-	questCatalog := quest.NewCatalog(dir)
-	definitions, err := quest.LoadDefinitions(questCatalog, itemSource)
-	if err != nil {
-		return fmt.Errorf("quest definitions: %w", err)
-	}
 	itemID := func(codename string) uint32 {
 		if ref, ok := itemSource.ItemRefByCodename(codename); ok {
 			return ref.RefObjID
@@ -490,8 +484,10 @@ func run(out, release, textdata string) error {
 		}
 		return itemID(codename)
 	}
-	quests := catalogue.BuildQuests(catalogue.QuestSource{Catalog: questCatalog, Definitions: definitions,
-		Text: englishText(dir), Listed: listedQuests(dir), ItemID: itemID, Levels: enterworld.NewTextdataLevels(dir)})
+	quests, err := shardQuests(dir, itemSource, itemID)
+	if err != nil {
+		return err
+	}
 	skillData := enterworld.NewTextdataSkills(dir)
 	template, err := shardPopulation(dir, cap110)
 	if err != nil {

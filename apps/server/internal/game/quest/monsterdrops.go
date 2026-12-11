@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sort"
 	"strings"
 
 	"opensro.online/server/internal/game/enterworld"
@@ -344,6 +345,14 @@ func gatheringMissionHolds(c *enterworld.Character, def *Definition, itemCodenam
 	return true, gatherHeldCount(c, def, rule, code) >= uint64(ceiling)
 }
 
+// The two draws cover 30 bits before reduction to the Lua roll domain.
+const (
+	questDropDrawBits = 15
+	questDropSamples  = 1 << (2 * questDropDrawBits)
+	questDropModulus  = 1_000_000
+	questDropDrawMask = (1 << questDropDrawBits) - 1
+)
+
 /*
 ================
 nativeQuestDropChance
@@ -353,7 +362,33 @@ before comparison. Zero fails and equality succeeds, including fractional rates.
 ================
 */
 func nativeQuestDropChance(chance float32, first, second uint32) bool {
-	value := ((second&0x7fff)<<15 | (first & 0x7fff)) % 1000000
-	sample := float32(float64(value) / 1000000)
-	return sample >= float32(0.000001) && float64(chance) >= float64(sample)*100
+	value := ((second&questDropDrawMask)<<questDropDrawBits | (first & questDropDrawMask)) % questDropModulus
+	return value != 0 && questDropSampleWins(chance, value)
+}
+
+/*
+================
+questDropSampleWins
+================
+*/
+func questDropSampleWins(chance float32, value uint32) bool {
+	sample := float32(float64(value) / questDropModulus)
+	return float64(chance) >= float64(sample)*100
+}
+
+/*
+================
+QuestDropProbability
+
+Count the accepted nonzero samples in all complete modulo cycles and
+the partial cycle at the end of the two-draw source.
+================
+*/
+func QuestDropProbability(chance float32) float64 {
+	stop := sort.Search(questDropModulus-1, func(n int) bool {
+		return !questDropSampleWins(chance, uint32(n+1))
+	})
+	wins := (questDropSamples/questDropModulus)*stop +
+		min(stop, questDropSamples%questDropModulus-1)
+	return float64(wins) / questDropSamples
 }
