@@ -256,6 +256,7 @@
     "src/engine/runtime/audio/preparation.ts": "src/engine/runtime/audio/audio.ts",
     "src/engine/runtime/ui/hud/item-mall.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/renewal-mall-view.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/renewal-mall-wallet-view.ts": "src/engine/runtime/ui/hud/renewal-mall-view.ts",
     "src/engine/runtime/bug-report/bug-report.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/replay/replay.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/presence/presence.ts": "src/engine/runtime/runtime.ts",
