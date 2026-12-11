@@ -58,6 +58,30 @@ const NATIVE_TAB_COUNT = 4;
 
 /*
 ================
+chatTabCount
+
+The tabs the chat row offers: the native four, or five with the
+port-only Event tab.
+================
+*/
+export function chatTabCount( eventTab: boolean ): number {
+	return eventTab ? EVENT_TAB_COUNT : NATIVE_TAB_COUNT;
+}
+
+/*
+================
+chatActiveTab
+
+The tab a saved selection names: one past the tabs the row offers now
+(the Event tab, after the option was turned off) reads as the last one.
+================
+*/
+export function chatActiveTab( tab: number, eventTab: boolean ): number {
+	return Math.min( Math.max( 0, tab ), chatTabCount( eventTab ) - 1 );
+}
+
+/*
+================
 chatTabShows
 
 Whether a line of the given chat channel shows on the given tab. Stall

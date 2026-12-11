@@ -17,6 +17,8 @@ import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { chatLayout } from "@/engine/foundation/ui/chat-layout";
+import { chatActiveTab, chatTabShows } from "@/engine/foundation/gameplay/chat-tabs";
+import type { ChatLine } from "@/engine/contracts/gameplay";
 import { visibleTitleFormat } from "@/engine/foundation/ui/overhead-layout";
 import type { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import type { MessageTip } from "@/engine/foundation/ui/message-tips";
@@ -143,6 +145,7 @@ The linked scroll owner of the chat and status panels (hud/scroll.ts).
 interface ChatScroll {
 	offset(): number;
 	geometry( value: { range: number; travel: number; bounds: UiRect; } ): void;
+	followTail(): void;
 }
 
 /*
@@ -226,6 +229,8 @@ export function createChatHud( deps: ChatHudDeps ) {
 	// a window above them (#5165).
 	let chatWheelBlocks: readonly UiRect[] = [], statusWheelBlocks: readonly UiRect[] = [];
 	let chatWheelControls: readonly UiControl[] = [], statusWheelControls: readonly UiControl[] = [];
+	// The newest chat line's sequence this pane has drawn (followOpenTab).
+	let chatSeen = 0;
 	const state = {
 		get chatHidden() {
 			return chatHidden;
@@ -283,6 +288,30 @@ export function createChatHud( deps: ChatHudDeps ) {
 
 	/*
 	================
+	followOpenTab
+
+	A line that arrives for the open tab brings the pane back to its newest
+	row, as the native list does on every insertion (53A150 -> 524FDC ->
+	523B70 -> 544E00 moves the scrollbar to its end; OpenVSRO
+	CIFChatViewer.cpp 1143-1148). A line only another tab shows leaves
+	the scrollback where the reader put it (#6225).
+	================
+	*/
+	function followOpenTab( lines: readonly ChatLine[], tab: number, eventTab: boolean ) {
+		const newest = lines.at( -1 )?.sequence ?? 0;
+		const seen = chatSeen;
+		chatSeen = newest;
+		// A fresh log (relog, replayed history) restarts the sequence.
+		if ( newest <= seen ) return;
+		const open = chatActiveTab( tab, eventTab );
+		const arrived = lines.filter( line => (line.sequence ?? 0) > seen );
+		if ( arrived.some( line => chatTabShows( line.channel, open, eventTab, !!line.event, !!line.everyTab ) ) ) {
+			chatScroll.followTail();
+		}
+	}
+
+	/*
+	================
 	drawChat
 	================
 	*/
@@ -304,6 +333,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 		const later = deps.skin.v1696() ? deps.v1696Resources.hud()?.layouts.ifchatviewer : undefined;
 		const modeButton = later?.GDR_CHAT_MODE_BTN?.texture;
 		selectedPlayer = view.target?.kind === "player" ? view.target.name : "";
+		followOpenTab( game?.chat?.lines ?? [], chatTab, experimental.state().saved.eventChatTab );
 		const { w, h, hover, pressed, focus, quads, controls, blocks, paths, resources } = drawFrame;
 		const lines = game?.chat?.lines ?? [],
 			key: unknown[] = [

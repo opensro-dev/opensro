@@ -18,7 +18,7 @@ import type { AuthoredLayout } from "./authored-layout";
 import { chatScrollbar } from "./chat-scrollbar";
 import { imageFace, nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { textLines } from "./text-lines";
-import { CHAT_TAB_LINES, chatTabShows } from "@/engine/foundation/gameplay/chat-tabs";
+import { CHAT_TAB_LINES, chatActiveTab, chatTabCount, chatTabShows } from "@/engine/foundation/gameplay/chat-tabs";
 import { type NoticeRowLink, noticeWrappedLinks, projectSpans } from "@/engine/foundation/gameplay/notice-links";
 import { CHAT_LINK_MARKER, chatLinkSpans, replaceChatMarkers } from "@/engine/foundation/gameplay/chat-item-links";
 import { titleLabel } from "@/engine/foundation/gameplay/title-format";
@@ -356,8 +356,8 @@ export function chatLayout( state: ChatLayoutInput ) {
 	// Port-only, not native (v1.696 interface, #5118): the Academy tab is hidden because the server has no academy chat type.
 	// The Event tab (eventTab) is index 4; a saved selection past the tabs
 	// the row currently offers reads as the last offered tab.
-	const tabCount = state.eventTab ? 5 : 4,
-		activeTab = Math.min( Math.max( 0, tab ), tabCount - 1 );
+	const tabCount = chatTabCount( !!state.eventTab ),
+		activeTab = chatActiveTab( tab, !!state.eventTab );
 	// Only the displayed rows change: resizing must not overwrite the saved size.
 	const chatWidth = state.compact ? Math.max( 0, Math.min( 399, width ) ) : 399,
 		bottom = state.compact ? Math.max( 0, Math.min( height - 20, state.compact.bottom ) ) : state.bottom ?? 52,
