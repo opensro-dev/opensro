@@ -532,7 +532,8 @@ lookups remain cached and fail closed if a non-production caller skips it.
 ==================
 */
 type TextdataSkills struct {
-	dir string
+	fellowPrograms map[uint32]*FellowSkillProgram
+	dir            string
 	// tomb pins the Qin-Shi tomb switch (SRO_QINSHI_TOMB) at
 	// construction: the merged 232 tomb rows are instance state,
 	// never a parse-time environment read, so an exported switch
@@ -710,6 +711,12 @@ func (t *TextdataSkills) parse(shards []string) {
 			id, ok := textdataInt(fields[skilldataColID])
 			if !ok || id < 1 || id > 0xffffffff {
 				continue
+			}
+			if program := parseFellowSkill(fields); program != nil {
+				if t.fellowPrograms == nil {
+					t.fellowPrograms = make(map[uint32]*FellowSkillProgram)
+				}
+				t.fellowPrograms[uint32(id)] = program
 			}
 			row := SkillRow{
 				RequiredRace:           SkillRaceAny,
@@ -977,24 +984,3 @@ func (t *TextdataSkills) parse(shards []string) {
 	}
 	log.Infof("bootstrap: skilldata loaded from %s (%d skill row(s))", t.dir, t.rows.len())
 }
-
-/*
-==================
-SkillActionHandler
-
-RefSkill+0x168, column 68: the handler-kind index the server's
-action-handler table reads. The row reader fills the columns in order, so it is
-the word before Param1 (+0x16C).
-Every shipped row with a flying speed is 1 and every dura row is 3, but a
-projectile may fly at speed 0 (SKILL_EU_CROSSBOW_BASE_01,
-SKILL_CH_SPEAR_SHOOT_*), so the speed does not stand in for the kind.
-==================
-*/
-type SkillActionHandler uint8
-
-const (
-	SkillActionInstant    SkillActionHandler = 0
-	SkillActionProjectile SkillActionHandler = 1
-	SkillActionPersistent SkillActionHandler = 3
-	SkillActionContinuous SkillActionHandler = 4
-)

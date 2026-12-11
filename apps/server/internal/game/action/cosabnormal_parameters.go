@@ -101,7 +101,7 @@ func (rt *Runtime) cosReference(pet *enterworld.CharacterCOS, owner *enterworld.
 		copy.MaxHP = uint32(float64(ref.MaxHP) * (1 + companion.SpiritHPPercent(pet)/100))
 		ref = &copy
 	}
-	return ref, true
+	return rt.fellowGearStats(ref, pet, owner), true
 }
 
 /*

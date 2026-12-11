@@ -66,6 +66,7 @@ native strategy interval.
 ================
 */
 type petCombatIntent struct {
+	fellowSlot   byte
 	target       uint32
 	skillID      uint32
 	intervalMs   uint32
@@ -331,7 +332,15 @@ func (rt *Runtime) advancePetCombat(step petCombatStep) (frames []simulation.Fra
 		rt.cancelPetCombat(step.key, step.state, step.nowMs)
 		return nil, false
 	}
-	skill, ok := rt.petAttackSkill(step, intent, simulation.AttackTarget{Distance: float32(areaDistance(step.state.mover.AnyFollower().Position(step.nowMs), targetAt)), BodyRadius: targetRadius})
+	if intent.fellowSlot != 0 {
+		row, ready := rt.fellowSkill(step.pet, int(intent.fellowSlot-1))
+		if !ready || row.ID != intent.skillID || target.monster == nil ||
+			!rt.fellowCombatAllowed(step.snapshot, step.pet) {
+			rt.cancelPetCombat(step.key, step.state, step.nowMs)
+			return nil, false
+		}
+	}
+	skill, ok := rt.petAttackSkill(step, intent, simulation.AttackTarget{Distance: float32(areaDistance(step.state.mover.AnyFollower().Position(step.nowMs), targetAt)), BodyRadius: targetRadius}, target.monster != nil)
 	if !ok {
 		rt.petDiagnostic(step.key.division, step.snapshot.Name, step.pet.GID, "fight ended: no usable attack skill", log.Fields{"target": intent.target, "ref": step.ref.Codename})
 		rt.cancelPetCombat(step.key, step.state, step.nowMs)
@@ -410,7 +419,9 @@ func (rt *Runtime) advancePetCombat(step petCombatStep) (frames []simulation.Fra
 		}
 	}
 	step.announced = intent.castToken != 0
-	skill, step.trained = rt.petTrainedDecide(step, skill, target)
+	if intent.fellowSlot == 0 {
+		skill, step.trained = rt.petTrainedDecide(step, skill, target)
+	}
 	if step.huntTier != 0 {
 		skill.ActionCastingTimeMs = 0
 		step.state.public = append(step.state.public, lunge...)
@@ -422,6 +433,7 @@ func (rt *Runtime) advancePetCombat(step petCombatStep) (frames []simulation.Fra
 		rt.cancelPetCombat(step.key, step.state, step.nowMs)
 		return frames, true
 	}
+	rt.finishFellowAttack(step, intent, skill)
 	if intent.castToken == 0 {
 		intent.nextAttackMs = step.nowMs + int64(intent.intervalMs)
 	}
@@ -444,10 +456,15 @@ targeted attack rows. Choosing resamples the strategy interval, as
 adoptMonsterAttack does on a skill change.
 ================
 */
-func (rt *Runtime) petAttackSkill(step petCombatStep, intent *petCombatIntent, target simulation.AttackTarget) (enterworld.SkillRow, bool) {
+func (rt *Runtime) petAttackSkill(step petCombatStep, intent *petCombatIntent, target simulation.AttackTarget, monsterTarget bool) (enterworld.SkillRow, bool) {
 	skills := rt.deps.SkillData()
 	if skills == nil {
 		return enterworld.SkillRow{}, false
+	}
+	if monsterTarget && intent.castToken == 0 {
+		if row, ok := rt.fellowAttackSkill(step, intent); ok {
+			return row, true
+		}
 	}
 	if intent.skillID != 0 {
 		if row, ok := skills.SkillByID(intent.skillID); ok {
@@ -540,6 +557,7 @@ func (rt *Runtime) petStrike(step petCombatStep, target monster.Instance, skill 
 			attacker.CriticalRate += crit
 		}
 	}
+	skill = rt.fellowGearAttack(step.snapshot, step.pet, skill)
 	actor := criticalActor{division: division, monster: step.pet.GID}
 	formulas := make([]combat.Result, 0, skill.Attack.ImpactCount)
 	for range creatureImpactCount(skill) {

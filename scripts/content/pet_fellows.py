@@ -43,7 +43,7 @@ import re
 from content import alexandria_npcs as characters
 from cap110 import cap110_items as items
 from content import later_tables
-from content import pet_rows
+from content import pet_rows, fellow_loadout
 
 MAX_LEVEL = 140
 TEMPLATE_FAMILY = "COS_P_WOLF"
@@ -202,7 +202,7 @@ def fellow_ride_rows(char_rows, later_info, evolution_bases=None):
 # (chars, items, kinds), where kinds are the families expanded.
 # A source without the template curve refuses.
 # ================
-def fellow_tables(later_chars, later_items, skill_rows, *, evolution=False):
+def fellow_tables(later_chars, later_items, skill_rows, *, evolution=False, loadout=False):
 	fellows = {row[characters.CODENAME_COLUMN]: row for row in later_chars
 		if len(row) > characters.CODENAME_COLUMN and pet_rows.is_fellow(row[characters.CODENAME_COLUMN])}
 	plain = {row[items.SUMMONED_CHARACTER].strip() for row in pet_rows.scroll_rows(later_items, set(fellows))
@@ -231,5 +231,8 @@ def fellow_tables(later_chars, later_items, skill_rows, *, evolution=False):
 		if named not in replaced:
 			item_rows.append(row)
 		elif not pet_rows.is_premium_scroll(row[items.CODENAME]):
-			item_rows.append(growth_scroll(row, template_scroll, named))
+			out = growth_scroll(row, template_scroll, named)
+			if loadout:
+				fellow_loadout.copy_starter_gear(out, row)
+			item_rows.append(out)
 	return chars, item_rows, kinds

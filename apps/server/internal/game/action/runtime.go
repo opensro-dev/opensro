@@ -858,6 +858,7 @@ type Runtime struct {
 	FellowRiding bool
 	// FellowEvolution enables the later Fellow equipment, skills and evolution.
 	FellowEvolution bool
+	FellowLoadout   bool
 	// AlexandriaHideD11Goods keeps degree-11 goods out of Alexandria's
 	// own shops (commerce/alexandriashops.go; port-only, not native).
 	// False is native: the original game sold them there (#2842).
@@ -1174,7 +1175,8 @@ type Runtime struct {
 	// path invokes it synchronously in its own character progression door; the
 	// monster registry is ephemeral and owns no durable transaction. Nil keeps
 	// detached unit runtimes fail-closed on rewards.
-	UpdateExperience func(
+	UpdateHuntExperience func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool)
+	UpdateExperience     func(
 		character *enterworld.Character,
 		expDelta, skillExpDelta int64,
 		sourceGid uint32,

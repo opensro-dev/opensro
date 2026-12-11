@@ -164,6 +164,7 @@ func (rt *Runtime) applyFellowEvolution(c *enterworld.Character, potion *enterwo
 	// assigned again in the existing growth-pet tree. Existing gear stays
 	// on the item, since OpenSRO uses that same gear system for both kinds.
 	evolved.Training = domain.PetTraining{BonusPoints: pet.Training.BonusPoints, Gear: pet.Training.Gear}
+	rt.initializeFellowLoadout(evolved, scroll)
 	source.RefObjID, source.Codename, source.TypeFlags, source.Summon = scroll.RefObjID, scroll.Codename, scroll.TypeFlags(), evolved
 	body := wire.ItemBody{RefObjID: scroll.RefObjID, TypeFlags: scroll.TypeFlags(), Summon: evolved, Quantity: 1}
 	if len(body.Encode()) == 0 {

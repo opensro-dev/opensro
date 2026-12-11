@@ -158,6 +158,7 @@ import {
 	fellowEvolutionChoices,
 	isFellowEvolutionPotion
 } from "@/engine/foundation/gameplay/fellow-evolution";
+import { FELLOW_GEAR_NAMES, FELLOW_REMOVAL_RONDO, isFellowBagItem } from "@/engine/foundation/gameplay/fellow-loadout";
 import { siegeManualKind, siegeManualPlan } from "@/engine/foundation/gameplay/siege-manual";
 import { siegeGroundKind, siegeGroundPlan } from "@/engine/foundation/gameplay/siege-tablet";
 import {
@@ -2901,10 +2902,23 @@ export function createUi( ports: UiPorts ) {
 	askPetTrainingState
 	================
 	*/
+	let fellowAskRef = 0;
+	let fellowWindow = false;
+	let fellowSkills = false;
+	let fellowPosition = 0;
+	let fellowPage = 0;
 	function askPetTrainingState( game: UiView["gameplay"] ) {
 		// Different attack pets reuse the same band GID; refresh by reference identity.
 		const attackPet = game?.cosRecords?.find( record => record.band === 3 && !record.dead && record.hp > 0 );
 		if ( !attackPet ) petTrainingAskedRef = 0;
+		if ( !attackPet ) {
+			fellowAskRef = 0;
+			fellowWindow = false;
+		} else if ( fellowAskRef !== attackPet.refObjId ) {
+			fellowAskRef = attackPet.refObjId;
+			fellowWindow = false;
+			sendGameplay( { kind: "fellow-loadout", gid: attackPet.gid, operation: 0, position: 0, slot: 0 } );
+		}
 		const stateAsk = petStateAsk(
 			petStateAsked,
 			attackPet,
@@ -4995,6 +5009,48 @@ export function createUi( ports: UiPorts ) {
 			mainPopupHud.activate( id, currentPanel );
 	}
 	function activate( id: string ) {
+		if ( id.startsWith( "fellow-loadout:" ) ) {
+			const action = id.slice( "fellow-loadout:".length );
+			const game = view?.gameplay;
+			const loadout = game?.fellowLoadout;
+			if ( action === "close" ) fellowWindow = false;
+			else if ( action === "open" ) {
+				fellowWindow = true;
+				fellowSkills = false;
+				fellowPage = fellowPosition = 0;
+				if ( loadout ) {
+					sendGameplay( { kind: "fellow-loadout", gid: loadout.gid, operation: 0, position: 0, slot: 0 } );
+				}
+			} else if ( action === "gear" || action === "skills" ) {
+				fellowSkills = action === "skills";
+				fellowPage = fellowPosition = 0;
+			} else if ( action === "prev" || action === "next" ) {
+				fellowPage = Math.max( 0, fellowPage + (action === "prev" ? -1 : 1) );
+			} else if ( action.startsWith( "position-" ) ) {
+				fellowPosition = Number( action.slice( "position-".length ) );
+				fellowPage = 0;
+			} else if ( loadout && game && !game.inventoryPending ) {
+				const slot = action.startsWith( "bag-" ) ?
+					Number( action.slice( "bag-".length ) ) :
+					game.inventory.find( item => item.codename === FELLOW_REMOVAL_RONDO )?.slot ?? 0;
+				sendGameplay( {
+					kind: "fellow-loadout",
+					gid: loadout.gid,
+					operation: action === "toggle" ?
+						6 :
+						action === "sp" ?
+						5 :
+						action === "remove" ?
+						(fellowSkills ? 4 : 2) :
+						(fellowSkills ? 3 : 1),
+					position: fellowPosition,
+					slot
+				} );
+			}
+			dirty = true;
+			return;
+		}
+
 		if ( fellowEvolution && id.startsWith( "fellow-evolution:" ) ) {
 			const pending = fellowEvolution;
 			fellowEvolution = null;
@@ -9564,6 +9620,14 @@ export function createUi( ports: UiPorts ) {
 				magicCubeHud.close();
 				dirty = true;
 				return;
+			}
+			if ( fellowWindow ) {
+				if ( event.kind === "key" && event.code === "Escape" ) activate( "fellow-loadout:close" );
+				if (
+					event.kind === "activate" && event.id.startsWith( "fellow-loadout:" ) &&
+					controls.some( control => control.id === event.id && !control.disabled )
+				) activate( event.id );
+				if ( event.kind !== "hover" ) return;
 			}
 			if ( fellowEvolution ) {
 				if ( event.kind === "key" && event.code === "Escape" ) activate( "fellow-evolution:cancel" );
@@ -20290,6 +20354,108 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					);
 					endWindow( admission, "fellow-evolution" );
 				}
+				if ( fellowWindow && game?.fellowLoadout ) {
+					const loadout = game.fellowLoadout;
+					const pet = game.cosRecords?.find( row => row.gid === loadout.gid && row.refObjId === loadout.ref );
+					if ( pet ) {
+						controls = drawFrame.controls = [];
+						const admission = beginWindow();
+						const x = Math.max( 0, Math.floor( (w - 492) / 2 ) ),
+							y = Math.max( 0, Math.floor( (h - 350) / 2 ) );
+						const frame: UiRect = [ x, y, 492, 350 ];
+						blocks.push( full );
+						paths.push( ...partyProposalAssets() );
+						quads.push(
+							...frameRing(
+								frame,
+								frameParts().map( framePart( MESSAGE_FRAME ) ),
+								PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
+								full
+							),
+							...normalTile(
+								[ x + 8, y + 8, 476, 334 ],
+								MESSAGE_TILE_URL,
+								resources.size( MESSAGE_TILE_URL ),
+								full
+							),
+							...text.quads(
+								`${pet.name || "Fellow"} ? ${
+									[ "Assault", "Protection", "Enchantment" ][loadout.role - 3]
+								}`,
+								[ x + 18, y + 14, 454, 20 ],
+								full,
+								white
+							)
+						);
+						const button = ( id: string, label: string, rect: UiRect, disabled = false ) =>
+							authoredLabeledButton(
+								reverseReturnButton( rect ),
+								0,
+								0,
+								"fellow-loadout:" + id,
+								label,
+								disabled
+							);
+						button( "gear", "Equipment", [ x + 18, y + 42, 105, 24 ], !fellowSkills );
+						button( "skills", "Readied Skills", [ x + 130, y + 42, 105, 24 ], fellowSkills );
+						button( "close", hudCopy( "UIIT_CTL_CANCEL" ), [ x + 397, y + 42, 75, 24 ] );
+						const slots = fellowSkills ? loadout.skills : loadout.gear;
+						slots.forEach( ( item, index ) => {
+							const label = fellowSkills ? "Skill " + (index + 1) : FELLOW_GEAR_NAMES[index];
+							const locked = fellowSkills && index >= loadout.unlocked;
+							const off = fellowSkills && (loadout.disabledSkills & (1 << index)) !== 0;
+							const detail = locked ?
+								`Lv. ${(index + 1) * 30}` :
+								item?.name ?
+								item.name + (off ? " (off)" : "") :
+								"Empty";
+							button(
+								"position-" + index,
+								`${index === fellowPosition ? "? " : ""}${label} ? ${detail}`,
+								[ x + 18, y + 78 + index * 27, 217, 24 ],
+								locked
+							);
+						} );
+						const worn = slots[fellowPosition];
+						const eligible = game.inventory.filter( item =>
+							item.slot >= 13 &&
+							isFellowBagItem( item.typeFlags, fellowPosition, fellowSkills ) &&
+							(item.nativeFields?.reqGender === undefined || item.nativeFields.reqGender === loadout.role)
+						);
+						const last = Math.max( 0, Math.ceil( eligible.length / 7 ) - 1 );
+						const page = Math.min( fellowPage, last );
+						quads.push( ...text.quads( "Bag", [ x + 252, y + 78, 218, 19 ], full, white ) );
+						eligible.slice( page * 7, page * 7 + 7 ).forEach( ( item, index ) =>
+							button(
+								"bag-" + item.slot,
+								item.name ?? item.codename ?? "Item",
+								[ x + 252, y + 99 + index * 26, 220, 23 ],
+								!!game.inventoryPending ||
+									fellowSkills && (!!worn || fellowPosition >= loadout.unlocked)
+							)
+						);
+						button( "prev", "Previous", [ x + 252, y + 287, 78, 22 ], page === 0 );
+						button( "next", "Next", [ x + 394, y + 287, 78, 22 ], page >= last );
+						const rondo = game.inventory.some( item => item.codename === FELLOW_REMOVAL_RONDO );
+						button( "remove", fellowSkills ? "Use Removal Rondo" : "Return to Bag", [
+							x + 18,
+							y + 309,
+							217,
+							23
+						], !worn || fellowSkills && !rondo || !!game.inventoryPending );
+						button(
+							fellowSkills ? "toggle" : "sp",
+							fellowSkills ?
+								((loadout.disabledSkills & (1 << fellowPosition)) !== 0 ?
+									"Enable Skill" :
+									"Disable Skill") :
+								`Withdraw skill EXP (${loadout.storedSp})`,
+							[ x + 252, y + 312, 220, 22 ],
+							fellowSkills ? !worn : loadout.storedSp === 0
+						);
+						endWindow( admission, "fellow-loadout" );
+					}
+				}
 				if ( panel === "Blocking" && hudData && !drawV1696GuildPanel( "Blocking" ) ) {
 					const admission = beginWindow(),
 						[px, py] = windowOrigin( "Blocking", [
@@ -23389,6 +23555,18 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								busy || (node.id === 40 && cosDraft === (record?.commandMode ?? 0))
 							);
 						}
+					}
+					if (
+						panel === "COS inventory" && record && game?.fellowLoadout?.gid === record.gid &&
+						game.fellowLoadout.ref === record.refObjId
+					) {
+						authoredLabeledButton(
+							reverseReturnButton( [ px + root.rect[2] - 147, py + 12, 104, 22 ] ),
+							0,
+							0,
+							"fellow-loadout:open",
+							"Fellow Loadout"
+						);
 					}
 					endWindow( admission, "service:COS inventory" );
 					if ( petNameDialog ) petNameDialogBox( petNameDialog );

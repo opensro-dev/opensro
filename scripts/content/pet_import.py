@@ -79,7 +79,7 @@ from avatars import mall_avatar_import as mall_authoring
 from content import mall_tables as mall
 from content import pet_archive_resources
 from content import pet_fellows
-from content import fellow_evolution
+from content import fellow_evolution, fellow_loadout
 from content import pet_inference
 from content import pet_rows
 from core import skilldata_enc as skill_tables
@@ -419,11 +419,13 @@ def native_tables(tree, exclude_shards=()):
 # rows (skilldata_enc.client_skill_rows), read once by the caller.
 # Returns (char_rows, skill code->id map).
 # ================
-def stage_pet_skills(client_skills, variant, skill_shard, char_rows, previous_skills=None):
+def stage_pet_skills(client_skills, variant, skill_shard, char_rows, previous_skills=None, role_skills=False):
 	needed = {
 		int(value) for row in char_rows for value in row[characters.NATIVE_DEFAULT_SKILL_AT:characters.NATIVE_DEFAULT_SKILL_END]
 		if len(row) >= characters.NATIVE_DEFAULT_SKILL_END and value.isdigit() and int(value)
 	}
+	if role_skills:
+		needed.update(int(row[SKILL_ID]) for row in client_skills if len(row) > SKILL_CODE and row[SKILL_CODE].startswith(fellow_loadout.ROLE_SKILLS))
 	if not needed:
 		variant_tables.remove_shard(variant, SKILL_INDEX, skill_shard)
 		return char_rows, {}, []
@@ -854,9 +856,12 @@ def add_pets(root, variant, source=VSRO_SOURCE, earlier_codes=(), env=None):
 		client_skills = skill_tables.client_skill_rows(read) if source.get("fellows") else None
 		fellow_on = source.get("fellows") and build_env.switch(fellow_evolution.FLAG, env)
 		evolution_bases = fellow_evolution.bases(later_chars) if fellow_on else {}
-		extra_items = fellow_evolution.evolution_items(evolution_bases, later_items) if fellow_on else ()
+		loadout_on = source.get("fellows") and build_env.switch(fellow_loadout.FLAG, env)
+		extra_items = fellow_evolution.evolution_items(evolution_bases, later_items) if fellow_on else []
+		if loadout_on:
+			extra_items.extend(fellow_loadout.loadout_items(later_items))
 		if client_skills is not None:
-			later_chars, later_items, _ = pet_fellows.fellow_tables(later_chars, later_items, client_skills, evolution=fellow_on)
+			later_chars, later_items, _ = pet_fellows.fellow_tables(later_chars, later_items, client_skills, evolution=fellow_on, loadout=loadout_on)
 		skill_rows = []
 		has_model = lambda model: model.rsplit("/", 1)[-1] in models or f"res/{model}" in data_index
 		char_rows, item_rows, report = select_pets(
@@ -867,7 +872,7 @@ def add_pets(root, variant, source=VSRO_SOURCE, earlier_codes=(), env=None):
 		rides = None
 		if char_rows:
 			client_skills = client_skills if client_skills is not None else skill_tables.client_skill_rows(read)
-			char_rows, skills, skill_rows = stage_pet_skills(client_skills, variant, source["skill_shard"], char_rows, prior.get("skills", {}))
+			char_rows, skills, skill_rows = stage_pet_skills(client_skills, variant, source["skill_shard"], char_rows, prior.get("skills", {}), role_skills=loadout_on)
 			report["skills"] = skills
 			if source.get("fellows"):
 				rides = pet_fellows.fellow_ride_rows(char_rows, effects.later_characterinfo(read), evolution_bases)

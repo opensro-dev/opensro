@@ -627,7 +627,7 @@ func (rt *Runtime) broodDeathStorm(key petOwnerKey, state *petSession, snapshot 
 			continue
 		}
 		intent := petCombatIntent{}
-		skill, found := rt.petAttackSkill(step, &intent, simulation.AttackTarget{})
+		skill, found := rt.petAttackSkill(step, &intent, simulation.AttackTarget{}, true)
 		if !found {
 			continue
 		}

@@ -48,6 +48,11 @@ func (rt *Runtime) handleCosCommand(divisionID string, character *enterworld.Cha
 		defer unlock()
 		return rt.handlePetTraining(divisionID, character, payload)
 	}
+	if character != nil && len(payload) == fellowLoadoutCommandSize && payload[4] == fellowLoadoutTag {
+		unlock := rt.lockDivision(divisionID)
+		defer unlock()
+		return rt.handleFellowLoadout(divisionID, character, payload)
+	}
 	command, err := wire.DecodeCosCommand(payload)
 	if err != nil || character == nil {
 		return OpResult{}

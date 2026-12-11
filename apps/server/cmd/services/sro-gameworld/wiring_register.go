@@ -411,6 +411,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	// with the quest composition (wiring_quests.go).
 	game.wireQuestDoors(quests)
 	game.items.UpdateExperience = stats.ExperienceUpdater()
+	game.items.UpdateHuntExperience = stats.HuntExperienceUpdater(game.items.EscrowFellowSkillExperience)
 	// SRO_SKIN_CHANGE_RULES: the starter skin scroll leaves at level 41.
 	stats.LevelsGained = game.items.RetireStarterSkinScroll
 	// The Academy cumulated buff earns and drains on each member's kill

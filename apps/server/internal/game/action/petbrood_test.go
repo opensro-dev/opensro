@@ -297,7 +297,7 @@ func TestCrowBroodNativeDamageAndWindBurst(t *testing.T) {
 			seedBroodTargetSlow(t, rt, c, mob.Gid)
 		}
 		cloneStep := petCombatStep{key: petOwnerKey{division: key.division, name: key.name, gid: egg.GID}, state: child, snapshot: rt.characterSnapshot(key.division, c), pet: egg, ref: ref, nowMs: clock.NowMs(), percent: fullAreaPercent}
-		attack, found := rt.petAttackSkill(cloneStep, &petCombatIntent{}, simulation.AttackTarget{})
+		attack, found := rt.petAttackSkill(cloneStep, &petCombatIntent{}, simulation.AttackTarget{}, true)
 		if !found {
 			t.Fatal("missing clone attack")
 		}

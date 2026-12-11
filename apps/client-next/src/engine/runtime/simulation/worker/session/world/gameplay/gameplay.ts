@@ -564,6 +564,12 @@ import {
 	withNameplates
 } from "@/engine/foundation/gameplay/staff-roster";
 import { createMostWanted } from "./most-wanted/most-wanted";
+import {
+	decodeFellowLoadout,
+	fellowLoadoutCommand,
+	OP_FELLOW_LOADOUT,
+	type FellowLoadout
+} from "@/engine/foundation/gameplay/fellow-loadout";
 import { createPetTraining } from "./pet-training/pet-training";
 import type {
 	GameplayCommand,
@@ -1035,6 +1041,7 @@ export function createGameplay(
 		reverseUserPoint = createReverseUserPoint(),
 		// The wolf tree's worn gear resolves through the bag's references.
 		petTraining = createPetTraining( ( ref, slot, magic ) => inventory.petGearItem( ref, slot, magic ) );
+	let fellowLoadout: FellowLoadout | undefined;
 	/*
 ================
 sendFrame
@@ -2716,6 +2723,7 @@ clears it when another character enters.
 		reverseUserPoint.clear();
 		reverseFlight = 0;
 		petTraining.clear();
+		fellowLoadout = undefined;
 		partyMatching = emptyPartyMatching();
 		partyMatchAutoSession = false;
 		levelCap = NATIVE_LEVEL_CAP;
@@ -4902,6 +4910,14 @@ state here before a command can claim a native wire conversation.
 				new DataView( payload.buffer ).setUint32( 1, record.gid, true );
 				return sendFrame( { opcode: COS_RIDE_REQUEST_OPCODE, payload } );
 			}
+			if ( command.kind === "fellow-loadout" ) {
+				const record = cosRecords.get( command.gid );
+				if ( !record || record.band !== 3 || record.dead || record.hp === 0 ) return null;
+				return sendFrame( {
+					opcode: COS_COMMAND_REQUEST_OPCODE,
+					payload: fellowLoadoutCommand( command.gid, command.operation, command.position, command.slot )
+				} );
+			}
 			if ( command.kind === "cos-training" ) {
 				// Port-only, not native: the seven-byte F0 command (op, arg). The
 				// server owns points, levels, ownership, gear and combat admission.
@@ -6002,6 +6018,11 @@ Packet handling must not depend on which HUD panel is currently open.
 					return true;
 				}
 				if ( tradeProgress.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				if ( frame.opcode === OP_FELLOW_LOADOUT ) {
+					fellowLoadout = decodeFellowLoadout( frame.payload );
 					dirty = true;
 					return true;
 				}
@@ -8540,6 +8561,7 @@ The published plane when something changed since the last take, else null.
 				hwanLevel: localGid === undefined ? undefined : hwanLevel.levelOf( localGid ) || undefined,
 				hwanLevels: hwanLevel.all(),
 				petTraining: petTraining.state(),
+				fellowLoadout,
 				petTailwind: petTraining.tailwind(),
 				petGuidance: petTraining.guidance(),
 				petHowl: petTraining.howl(),

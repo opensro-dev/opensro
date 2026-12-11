@@ -426,6 +426,13 @@ export type GameplayCommand =
 		readonly arg: number;
 		readonly target?: number;
 	}
+	| {
+		readonly kind: "fellow-loadout";
+		readonly gid: number;
+		readonly operation: number;
+		readonly position: number;
+		readonly slot: number;
+	}
 	| { readonly kind: "cos-follow"; readonly gid: number; }
 	| { readonly kind: "cos-cancel"; readonly gid: number; }
 	| { readonly kind: "cos-clean"; readonly gid: number; }
@@ -1062,6 +1069,7 @@ export interface GameplayState extends MoverPublication {
 	readonly hwanLevels?: Readonly<Record<number, number>>;
 	// Port-only wolf skill tree of the pet window's wolf (pet-training.ts).
 	readonly petTraining?: PetTraining;
+	readonly fellowLoadout?: import("@/engine/foundation/gameplay/fellow-loadout").FellowLoadout;
 	readonly arenaChest?: ArenaChest;
 	readonly caravanHire?: CaravanHire;
 	// Who leads the hirer's hired Traders (port-only, caravan-hire.ts).

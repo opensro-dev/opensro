@@ -57,6 +57,7 @@ petSession
 ================
 */
 type petSession struct {
+	fellowNextPulse  int64
 	formationBattle  bool
 	formationActive  bool
 	relocatedAtMs    int64
@@ -480,6 +481,7 @@ func (rt *Runtime) advancePetInDivision(key petOwnerKey, state *petSession, nowM
 	rt.clearElementalFacts(factsKey)
 	frames = append(frames, rt.advancePetSpiritSession(key, state, nowMs)...)
 	frames = append(frames, rt.advancePetBond(key, state, nowMs)...)
+	frames = append(frames, rt.advanceFellow(key, state, nowMs)...)
 	frames = append(frames, rt.advancePetSatietySession(key, state, nowMs)...)
 	frames = append(frames, rt.advancePetNaturalRecoverySession(key, state, nowMs)...)
 	frames = append(frames, rt.advancePetSession(key, state, nowMs)...)

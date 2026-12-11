@@ -185,6 +185,7 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 			pet.RentalExpiresAtUnix = use.nowMs/1000 + int64(minutes)*60
 		}
 	}
+	rt.initializeFellowLoadout(pet, use.ref)
 	if pet.SummonGeneration == math.MaxUint64 {
 		return false
 	}

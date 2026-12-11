@@ -43,6 +43,7 @@ func CloneCOS(source *CharacterCOS) *CharacterCOS {
 	}
 	copy := *source
 	copy.Rentals = cloneSlice(source.Rentals)
+	copy.Fellow = cloneFellowLoadout(source.Fellow)
 	if source.Container != nil {
 		copy.Container = CloneCOSContainer(source.Container)
 	}

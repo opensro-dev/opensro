@@ -107,6 +107,10 @@ func (rt *Runtime) HandleCosRide(division string, c *enterworld.Character, paylo
 	if snapshot == nil || !rt.cosRideAdmitted(ref) {
 		return cosRideFailure(cosRideUnknownActor)
 	}
+	if payload[0] == 1 && rt.FellowLoadout && isFellowCodename(ref.Codename) &&
+		rt.fellowGearRef(snapshot.CompanionByGID(binary.LittleEndian.Uint32(payload[1:])), 2) == nil {
+		return cosRideFailure(cosRideUnknownActor)
+	}
 	if payload[0] == 0 && (!rt.CaravanTransportStepDown || ref.TidWord>>11 == 1) && rt.riderMoving(division, c) {
 		return cosRideFailure(cosRideRunning)
 	}

@@ -547,8 +547,12 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 				sexp = min(sexp, math.MaxInt32)
 			}
 			var frames []wire.Frame
-			if rt.UpdateExperience != nil && (exp != 0 || sexp != 0) {
-				frames, _ = rt.UpdateExperience(a.character, exp, sexp, impact.Instance.Gid)
+			grant := rt.UpdateExperience
+			if rt.FellowLoadout && rt.UpdateHuntExperience != nil {
+				grant = rt.UpdateHuntExperience
+			}
+			if grant != nil && (exp != 0 || sexp != 0) {
+				frames, _ = grant(a.character, exp, sexp, impact.Instance.Gid)
 			}
 			frames = append(frames, buffFrames...)
 			// Port-only, not native (killstats.go): the award counts in
