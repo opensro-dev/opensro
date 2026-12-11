@@ -291,6 +291,11 @@ const (
 	// refuses) does not match the character (native CSOItem_Query_789C60
 	// bit 0x040, charRecord+0x1ac vs ref[0x6b]).
 	ErrCodeGenderMismatch uint8 = 0x16
+	// ErrCodeCannotBeMerged is UIIT_MSG_STRGERR_CAN_NOT_BE_MERGED (01:19,
+	// "The selected item cannot be combined."; the client notice table's
+	// 0x119 row). Port-only use (#6120): a move that would merge two rows
+	// a hidden mark keeps apart (inventory.hiddenMarkMergeRefused).
+	ErrCodeCannotBeMerged uint8 = 0x19
 	// ErrCodePositiveNumberOnly is
 	// UIIT_MSG_STRGERR_SPECIFY_POSITIVE_NUMBER_ONLY (01:29): a zero/absent
 	// quantity where one is required. INFERRED from the client notice table;
