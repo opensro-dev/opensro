@@ -55,6 +55,10 @@ export const PVP_DUEL_JOIN = 1;
 export const PVP_DUEL_LEAVE = 2;
 export const PVP_DUEL_STATUS = 3;
 export const PVP_DUEL_BOARD = 4;
+// The status ask's flag for the lobby word (event 7). The shard sends
+// the lobby only to askers that set it: a tab older than the lobby
+// refuses the unknown event kind, which ends its session.
+export const PVP_DUEL_STATUS_LOBBY = 1;
 
 // The event kinds.
 const EVENT_STATUS = 1;
@@ -236,12 +240,14 @@ function decodeBoard( p: Uint8Array, v: DataView ): PvpDuelBoard {
 ================
 pvpDuelRequest
 
-One 0x7FE1 body: a command and its arguments.
+One 0x7FE1 body: a command and its arguments. A status ask always
+asks for the lobby as well (PVP_DUEL_STATUS_LOBBY).
 ================
 */
 export function pvpDuelRequest( command: number, mode = 0, page = 0 ): Uint8Array {
 	if ( command === PVP_DUEL_JOIN ) return new Uint8Array( [ command, mode ] );
 	if ( command === PVP_DUEL_BOARD ) return new Uint8Array( [ command, mode, page & 0xff, page >> 8 & 0xff ] );
+	if ( command === PVP_DUEL_STATUS ) return new Uint8Array( [ command, PVP_DUEL_STATUS_LOBBY ] );
 	return new Uint8Array( [ command ] );
 }
 

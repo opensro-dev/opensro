@@ -7,10 +7,12 @@ Port-only, custom (SRO_PVP_QUEUE, pvpduel.go; owner, 2026-12-12: "show
 how many are in the queue on the icon of the two swords PVP icon ...
 and when you click it, it shows in detail for both 1v1 and 2v2 how many
 players are queuing"). The lobby counts the players queued per mode and
-the matches running. Every session of the division hears it at the
-queue's upkeep (once a second) when it changed since the last word,
-so a quiet queue costs nothing; the status answer carries it too, so a
-player who just entered the world reads it at once.
+the matches running. A client asks for it with the status ask's lobby
+flag (wire.PvpDuelStatusLobby): the answer carries it at once, and the
+asker hears it again at the queue's upkeep (once a second) whenever it
+changed since the last word, so a quiet queue costs nothing. Only those
+listeners hear it: a client older than the lobby never sets the flag,
+and it refuses an event kind it does not know, which ends its session.
 
 ===========================================================================
 */
@@ -49,16 +51,56 @@ func (event *pvpDuelEvent) lobbyLocked(division string) wire.PvpDuelLobby {
 
 /*
 ================
-pvpDuelLobbyFrame
+pvpDuelStatusAnswer
 
-The division's lobby now, for the status answer.
+The status answer, and the lobby word for an asker that sets the flag,
+who then hears every change.
 ================
 */
-func (rt *Runtime) pvpDuelLobbyFrame(division string) wire.Frame {
+func (rt *Runtime) pvpDuelStatusAnswer(division string, characterID int64, payload []byte) OpResult {
+	frames := []wire.Frame{rt.pvpDuelStatusFrame(division, characterID)}
+	if len(payload) <= pvpDuelStatusFlags || payload[pvpDuelStatusFlags]&wire.PvpDuelStatusLobby == 0 {
+		return OpResult{Frames: frames}
+	}
 	event := rt.pvpDuel
 	event.mu.Lock()
 	defer event.mu.Unlock()
-	return pvpDuelFrame(wire.EncodePvpDuelLobby(event.lobbyLocked(division)))
+	event.forgetListener(characterID)
+	if event.listeners[division] == nil {
+		event.listeners[division] = map[int64]bool{}
+	}
+	event.listeners[division][characterID] = true
+	return OpResult{Frames: append(frames, pvpDuelFrame(wire.EncodePvpDuelLobby(event.lobbyLocked(division))))}
+}
+
+/*
+================
+pvpDuelEvent::forgetListener
+
+Drops a character from every division's listeners. The caller holds mu.
+================
+*/
+func (event *pvpDuelEvent) forgetListener(characterID int64) {
+	for _, listeners := range event.listeners {
+		delete(listeners, characterID)
+	}
+}
+
+/*
+================
+pvpDuelEvent::lobbyFramesLocked
+
+One lobby word for each listener of the division, each its own payload
+(the Pusher owns what it is handed). The caller holds mu.
+================
+*/
+func (event *pvpDuelEvent) lobbyFramesLocked(division string, lobby wire.PvpDuelLobby) []simulation.DivisionFrames {
+	var out []simulation.DivisionFrames
+	for id := range event.listeners[division] {
+		out = append(out, simulation.DivisionFrames{DivisionID: division, OnlyCharacterID: id,
+			Frames: []simulation.Frame{{Opcode: wire.OpPvpDuelEvent, Payload: wire.EncodePvpDuelLobby(lobby)}}})
+	}
+	return out
 }
 
 /*
@@ -66,7 +108,7 @@ func (rt *Runtime) pvpDuelLobbyFrame(division string) wire.Frame {
 pvpDuelLobbyChanges
 
 The lobby of every division whose lobby changed since its last word,
-for every session there; a division that emptied hears its zeros once.
+for each of its listeners; a division that emptied says its zeros once.
 ================
 */
 func (rt *Runtime) pvpDuelLobbyChanges() []simulation.DivisionFrames {
@@ -87,9 +129,7 @@ func (rt *Runtime) pvpDuelLobbyChanges() []simulation.DivisionFrames {
 			continue
 		}
 		event.lobby[division] = lobby
-		frame := pvpDuelFrame(wire.EncodePvpDuelLobby(lobby))
-		out = append(out, simulation.DivisionFrames{DivisionID: division,
-			Frames: []simulation.Frame{{Opcode: frame.Opcode, Payload: frame.Payload}}})
+		out = append(out, event.lobbyFramesLocked(division, lobby)...)
 	}
 	return out
 }

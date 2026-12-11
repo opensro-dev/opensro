@@ -3,8 +3,10 @@
 
 pvpduel_lobby_test.go - the division's queue at a glance
 
-The lobby is heard once per change at the upkeep, zeros included, and
-rides every status answer (pvpduel_lobby.go).
+The lobby is heard once per change at the upkeep, zeros included, by
+the characters that asked for it with the status ask's lobby flag; a
+flagless ask (a client older than the lobby) never hears it
+(pvpduel_lobby.go).
 
 ===========================================================================
 */
@@ -21,22 +23,26 @@ import (
 	"opensro.online/server/internal/platform/pvprating"
 )
 
-// statusAnswerFrames is a status answer's frame count: the status and
-// the lobby.
+// statusAnswerFrames is a flagged status answer's frame count: the
+// status and the lobby.
 const statusAnswerFrames = 2
 
 /*
 ================
 lobbyWords
 
-The lobby payloads a tick step sent to the test division.
+The lobby payloads a tick step sent to one character of the test
+division.
 ================
 */
-func lobbyWords(sent []simulation.DivisionFrames) [][]byte {
+func lobbyWords(sent []simulation.DivisionFrames, characterID int64) [][]byte {
 	var out [][]byte
 	for _, d := range sent {
+		if d.DivisionID != testDivision || d.OnlyCharacterID != characterID {
+			continue
+		}
 		for _, f := range d.Frames {
-			if d.DivisionID == testDivision && f.Opcode == wire.OpPvpDuelEvent && f.Payload[0] == wire.PvpDuelEventLobby {
+			if f.Opcode == wire.OpPvpDuelEvent && f.Payload[0] == wire.PvpDuelEventLobby {
 				out = append(out, f.Payload)
 			}
 		}
@@ -55,25 +61,56 @@ func TestPvpDuelLobbyIsHeardOncePerChange(t *testing.T) {
 		r.clock.Advance(pvpDuelUpkeepMs * time.Millisecond)
 		return r.rt.advancePvpDuel(r.clock.NowMs())
 	}
+	listener := r.chars[1].ID
+	zero := wire.EncodePvpDuelLobby(wire.PvpDuelLobby{})
+	status := r.request(r.chars[1], wire.PvpDuelStatus, wire.PvpDuelStatusLobby)
+	if len(status.Frames) != statusAnswerFrames || !bytes.Equal(status.Frames[1].Payload, zero) {
+		t.Fatalf("the flagged status answer carried %+v, want the lobby second", status.Frames)
+	}
 	r.request(r.chars[0], wire.PvpDuelJoin, pvprating.Mode1v1)
 	one := wire.EncodePvpDuelLobby(wire.PvpDuelLobby{Queued: [2]uint16{1, 0}})
-	if words := lobbyWords(upkeep()); len(words) != 1 || !bytes.Equal(words[0], one) {
-		t.Fatalf("after a join the division heard %v, want one player queued", words)
+	sent := upkeep()
+	if words := lobbyWords(sent, listener); len(words) != 1 || !bytes.Equal(words[0], one) {
+		t.Fatalf("after a join the listener heard %v, want one player queued", words)
 	}
-	if words := lobbyWords(upkeep()); len(words) != 0 {
+	if words := lobbyWords(sent, r.chars[0].ID); len(words) != 0 {
+		t.Fatalf("a character that never asked heard %v", words)
+	}
+	if words := lobbyWords(upkeep(), listener); len(words) != 0 {
 		t.Fatalf("a quiet queue spoke again: %v", words)
-	}
-	status := r.request(r.chars[1], wire.PvpDuelStatus)
-	if len(status.Frames) != statusAnswerFrames || !bytes.Equal(status.Frames[1].Payload, one) {
-		t.Fatalf("the status answer carried %+v, want the lobby second", status.Frames)
 	}
 	r.clock.Advance(pvpDuelAskGapMs * time.Millisecond)
 	r.request(r.chars[0], wire.PvpDuelLeave)
-	zero := wire.EncodePvpDuelLobby(wire.PvpDuelLobby{})
-	if words := lobbyWords(upkeep()); len(words) != 1 || !bytes.Equal(words[0], zero) {
-		t.Fatalf("after the leave the division heard %v, want the zeros", words)
+	if words := lobbyWords(upkeep(), listener); len(words) != 1 || !bytes.Equal(words[0], zero) {
+		t.Fatalf("after the leave the listener heard %v, want the zeros", words)
 	}
-	if words := lobbyWords(upkeep()); len(words) != 0 {
+	if words := lobbyWords(upkeep(), listener); len(words) != 0 {
 		t.Fatalf("an empty queue spoke again: %v", words)
+	}
+}
+
+/*
+================
+TestPvpDuelFlaglessStatusNeverHearsTheLobby
+
+A client older than the lobby refuses event 7 and loses its session:
+its one-byte status ask gets the status alone, and no change after it
+reaches that client.
+================
+*/
+func TestPvpDuelFlaglessStatusNeverHearsTheLobby(t *testing.T) {
+	r := newDuelRig(t)
+	status := r.request(r.chars[1], wire.PvpDuelStatus)
+	if len(status.Frames) != 1 || status.Frames[0].Payload[0] != wire.PvpDuelEventStatus {
+		t.Fatalf("a flagless status answer carried %+v, want the status alone", status.Frames)
+	}
+	r.request(r.chars[0], wire.PvpDuelJoin, pvprating.Mode1v1)
+	r.clock.Advance(pvpDuelUpkeepMs * time.Millisecond)
+	for _, d := range r.rt.advancePvpDuel(r.clock.NowMs()) {
+		for _, f := range d.Frames {
+			if f.Opcode == wire.OpPvpDuelEvent && f.Payload[0] == wire.PvpDuelEventLobby {
+				t.Fatalf("a lobby word went out with no listener: %+v", d)
+			}
+		}
 	}
 }

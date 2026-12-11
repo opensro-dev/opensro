@@ -92,6 +92,8 @@ const (
 	pvpDuelRequestMin  = 1
 	pvpDuelJoinLength  = 2
 	pvpDuelBoardLength = 4
+	// pvpDuelStatusFlags is the status ask's optional flags byte.
+	pvpDuelStatusFlags = 1
 )
 
 // pvpDuelModes maps each mode to its team size.
@@ -203,8 +205,10 @@ type pvpDuelEvent struct {
 	asked    map[int64]int64
 	pickSpot func(n int) int
 	draining atomic.Bool
-	// lobby is each division's last lobby word (pvpduel_lobby.go).
-	lobby map[string]wire.PvpDuelLobby
+	// lobby is each division's last lobby word, and listeners the
+	// characters there that asked for it (pvpduel_lobby.go).
+	lobby     map[string]wire.PvpDuelLobby
+	listeners map[string]map[int64]bool
 }
 
 /*
@@ -217,7 +221,7 @@ The composition root's install, only with EnvPvpQueue on.
 func (rt *Runtime) InstallPvpDuel(ratings PvpDuelRatings) {
 	rt.pvpDuel = &pvpDuelEvent{ratings: ratings, books: map[string]*pvpqueue.Book{},
 		seats: map[int64]pvpDuelSeat{}, fighting: map[int64]*pvpDuelMatch{}, asked: map[int64]int64{}, pickSpot: rand.IntN,
-		lobby: map[string]wire.PvpDuelLobby{}}
+		lobby: map[string]wire.PvpDuelLobby{}, listeners: map[string]map[int64]bool{}}
 }
 
 /*
@@ -294,7 +298,7 @@ func (rt *Runtime) HandlePvpDuelRequest(division string, c *enterworld.Character
 	case wire.PvpDuelLeave:
 		return rt.pvpDuelLeave(division, c)
 	case wire.PvpDuelStatus:
-		return OpResult{Frames: []wire.Frame{rt.pvpDuelStatusFrame(division, c.ID), rt.pvpDuelLobbyFrame(division)}}
+		return rt.pvpDuelStatusAnswer(division, c.ID, payload)
 	case wire.PvpDuelBoard:
 		if len(payload) < pvpDuelBoardLength {
 			return OpResult{DiagnosticRefusal: "pvp-duel-short"}

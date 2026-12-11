@@ -19,7 +19,8 @@ const {
 	pvpDuelRequest,
 	PVP_DUEL_BOARD,
 	PVP_DUEL_JOIN,
-	PVP_DUEL_STATUS
+	PVP_DUEL_STATUS,
+	PVP_DUEL_STATUS_LOBBY
 } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/pvp-duel/pvp-duel.ts"
 );
@@ -251,7 +252,9 @@ test("a malformed event is a protocol error, never a partial feed", () => {
 
 test("the requests carry the server's command layouts", () => {
 	assert.deepEqual( [ ...pvpDuelRequest( PVP_DUEL_JOIN, 2 ) ], [ 1, 2 ] );
-	assert.deepEqual( [ ...pvpDuelRequest( PVP_DUEL_STATUS ) ], [ 3 ] );
+	// The status ask sets the lobby flag: the shard sends the lobby word
+	// only to askers that can read it.
+	assert.deepEqual( [ ...pvpDuelRequest( PVP_DUEL_STATUS ) ], [ 3, PVP_DUEL_STATUS_LOBBY ] );
 	assert.deepEqual( [ ...pvpDuelRequest( PVP_DUEL_BOARD, 1, 258 ) ], [ 4, 1, 2, 1 ] );
 });
 

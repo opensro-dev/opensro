@@ -238,6 +238,7 @@ func (rt *Runtime) pvpDuelLogoutLeave(division, name string) {
 	}
 	event.mu.Lock()
 	event.forgetAsks(c.ID)
+	event.forgetListener(c.ID)
 	match, f := event.matchOf(c)
 	if f != nil {
 		f.gone = true
