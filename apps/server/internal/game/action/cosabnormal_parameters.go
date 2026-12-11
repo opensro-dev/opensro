@@ -34,7 +34,7 @@ func (rt *Runtime) cosCharacterRef(character *enterworld.Character) (*enterworld
 	if character == nil || character.ActiveCOS == nil {
 		return nil, false
 	}
-	return rt.cosReference(character.ActiveCOS)
+	return rt.cosReference(character.ActiveCOS, character)
 }
 
 /*
@@ -67,16 +67,26 @@ cosReference
 Resolve the selected canonical companion without assuming it is the rider.
 ================
 */
-func (rt *Runtime) cosReference(pet *enterworld.CharacterCOS) (*enterworld.CharacterRef, bool) {
+func (rt *Runtime) cosReference(pet *enterworld.CharacterCOS, owner *enterworld.Character) (*enterworld.CharacterRef, bool) {
 	ref, valid := rt.cosReferenceVerdict(pet)
 	if !valid {
 		return ref, false
 	}
-	if rt.AttackPetExpansion && pet.BroodStage == 0 && ref.TidWord>>11 == attackPetBand {
+	combatPet := ref.TidWord>>11 == attackPetBand
+	expanded := combatPet && rt.petExpansionOwnerAllowed(owner)
+	if combatPet && rt.AttackPetExpansion && !expanded {
+		if source, ok := rt.deps.ItemReferences().(interface {
+			NativeAttackPetReference(string) (*enterworld.CharacterRef, bool)
+		}); ok {
+			if native, found := source.NativeAttackPetReference(pet.Codename); found && native.RefObjID == pet.RefObjID {
+				ref = native
+			}
+		}
+	}
+	if expanded && pet.BroodStage == 0 {
 		copy := *ref
-		bonus := min(2250.0, max(0.0, companion.ModifiersFor(pet).GearStats.MaxHPPercent))
-		// Rounded, not truncated: D10 gear authors 1000/3 % per piece, so
-		// a full set sums to 999.999...% and truncation lost one HP.
+		bonus := min(300.0, max(0.0, companion.ModifiersFor(pet).GearStats.MaxHPPercent))
+		// A seal can produce fractional percentages. Round once after all gear is summed.
 		copy.MaxHP = uint32(math.Round(float64(ref.MaxHP) * (1 + bonus/100)))
 		copy.Parameters.MaxHP = copy.MaxHP
 		ref = &copy
@@ -86,12 +96,12 @@ func (rt *Runtime) cosReference(pet *enterworld.CharacterCOS) (*enterworld.Chara
 		copy.MaxHP = pet.BroodMaxHP
 		ref = &copy
 	}
-	if rt.AttackPetExpansion && pet.ResolveStacks > 0 {
+	if expanded && pet.ResolveStacks > 0 {
 		copy := *ref
 		copy.MaxHP = uint32(float64(ref.MaxHP) * (1 + companion.SpiritHPPercent(pet)/100))
 		ref = &copy
 	}
-	return ref, true
+	return rt.fellowGearStats(ref, pet, owner), true
 }
 
 /*

@@ -31,7 +31,6 @@ import (
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/progression"
-	"opensro.online/server/internal/game/quest"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/gamedata"
@@ -263,8 +262,9 @@ func shardShops(dir string, items enterworld.ItemRefSource) (*commerce.Catalog, 
 shardItems
 
 The item references as the GameWorld holds them: SRO_STACK_SIZES raises
-the stack caps (port-only), and SRO_TRADE_TIERS prices trade goods at
-TradeGoodsPriceFactor times their v1.150 price.
+the stack caps (port-only), SRO_TRADE_TIERS prices trade goods at
+TradeGoodsPriceFactor times their v1.150 price, and SRO_UNICORN_LIKE_RUDOLPH
+gives the Unicorn summon the Rudolph's sale price and stack cap.
 ================
 */
 func shardItems(dir string) (*enterworld.TextdataItems, error) {
@@ -278,6 +278,11 @@ func shardItems(dir string) (*enterworld.TextdataItems, error) {
 	}
 	if action.TradeTiersFromEnv() {
 		if _, err := items.ApplyTradeGoodsPriceFactor(enterworld.TradeGoodsPriceFactor); err != nil {
+			return nil, err
+		}
+	}
+	if enterworld.UnicornLikeRudolphFromEnv() {
+		if _, err := items.ApplyUnicornLikeRudolph(); err != nil {
 			return nil, err
 		}
 	}
@@ -458,11 +463,6 @@ func run(out, release, textdata string) error {
 	if err != nil {
 		return err
 	}
-	questCatalog := quest.NewCatalog(dir)
-	definitions, err := quest.LoadDefinitions(questCatalog, itemSource)
-	if err != nil {
-		return fmt.Errorf("quest definitions: %w", err)
-	}
 	itemID := func(codename string) uint32 {
 		if ref, ok := itemSource.ItemRefByCodename(codename); ok {
 			return ref.RefObjID
@@ -490,8 +490,10 @@ func run(out, release, textdata string) error {
 		}
 		return itemID(codename)
 	}
-	quests := catalogue.BuildQuests(catalogue.QuestSource{Catalog: questCatalog, Definitions: definitions,
-		Text: englishText(dir), Listed: listedQuests(dir), ItemID: itemID, Levels: enterworld.NewTextdataLevels(dir)})
+	quests, err := shardQuests(dir, itemSource, itemID)
+	if err != nil {
+		return err
+	}
 	skillData := enterworld.NewTextdataSkills(dir)
 	template, err := shardPopulation(dir, cap110)
 	if err != nil {
@@ -573,6 +575,10 @@ func run(out, release, textdata string) error {
 		return err
 	}
 	dropTables := catalogue.BuildDropTables(monsters, dropItemID, header)
+	dropTables.MagicPopPool, err = catalogue.BuildMagicPop(dir, refItems, levelCap)
+	if err != nil {
+		return fmt.Errorf("catalogue Magic Pop: %w", err)
+	}
 	dropTables.PetGear = catalogue.BuildPetGearRule(store.DefaultPetGearDropFactor, itemID)
 	files := map[string]any{
 		"items.json": catalogue.ItemsFile{Header: header, Items: items, RareShine: catalogue.RareShine(),

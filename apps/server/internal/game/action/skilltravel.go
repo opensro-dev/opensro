@@ -159,12 +159,10 @@ func (rt *Runtime) planSkillSeat(name string, from simulation.Spawn, owner simul
 	}
 	to.X, to.Z = math.Trunc(to.X), math.Trunc(to.Z)
 	owner = walk.Rest
-	if rt.ResolveNavOwner != nil {
-		seat, hint := to, walk.Rest
-		if teleport {
-			seat.Y, hint = requestedY, simulation.NavOwner{}
-		}
-		if resolved, y, ok := rt.ResolveNavOwner(seat, hint); ok {
+	if rt.ResolveNavOwner != nil && teleport {
+		owner, to.Y = rt.seatTeleport(to, walk.Rest, requestedY)
+	} else if rt.ResolveNavOwner != nil {
+		if resolved, y, ok := rt.ResolveNavOwner(to, walk.Rest); ok {
 			owner, to.Y = resolved, y
 		}
 	}
@@ -173,6 +171,39 @@ func (rt *Runtime) planSkillSeat(name string, from simulation.Spawn, owner simul
 		return skillTravelPlan{}, false
 	}
 	return skillTravelPlan{to: to, owner: owner, point: point}, true
+}
+
+/*
+================
+seatTeleport
+
+A teleport's landing cell: of the cells at the point, the one nearest the
+requested height (FindNavCell, terrain wins ties). The point is seated
+afresh, with no owner hint (#3927), and the cell the walk itself rests on
+is weighed beside it. The quantized point can sit just off the edge of
+the deck the walk ended on, where the fresh query no longer finds that
+deck and answers with the terrain far below it: a Wizard teleporting on
+Lord Yarkan's arena deck (region 0x697E, y 583) was seated on the
+terrain at y 338 inside a closed pocket under the arena (#6107). The
+walk's resting cell is a cell at the point too, so it stays a candidate.
+================
+*/
+func (rt *Runtime) seatTeleport(to simulation.Spawn, rest simulation.NavOwner, requestedY float64) (simulation.NavOwner, float64) {
+	owner, y := rest, to.Y
+	best := math.Inf(1)
+	at := to
+	at.Y = requestedY
+	if fresh, freshY, ok := rt.ResolveNavOwner(at, simulation.NavOwner{}); ok {
+		owner, y, best = fresh, freshY, math.Abs(freshY-requestedY)
+	}
+	// A fresh cell at the requested height itself: none can be nearer.
+	if best == 0 || !rest.Resolved() {
+		return owner, y
+	}
+	if held, heldY, ok := rt.ResolveNavOwner(to, rest); ok && math.Abs(heldY-requestedY) < best {
+		owner, y = held, heldY
+	}
+	return owner, y
 }
 
 /*

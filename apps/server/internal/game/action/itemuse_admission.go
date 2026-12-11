@@ -40,6 +40,7 @@ const (
 	itemUsePetPotion
 	itemUsePetCure
 	itemUsePetRevive
+	itemUseFellowEvolution
 	itemUsePetFeed
 	itemUseMonsterCapsule
 	itemUseQuestTool
@@ -332,6 +333,9 @@ func admittedItemUseFamily(ref *enterworld.ItemRef) itemUseFamily {
 	}
 	if ref.TypeIDs == [4]int64{3, 3, 2, 7} {
 		return itemUsePetCure
+	}
+	if isFellowEvolutionPotion(ref) {
+		return itemUseFellowEvolution
 	}
 	// TID3 2 is the player cure family; TID4 1 is the universal pill.
 	// TID4 7 is the pet cure, which the native COS item use applies to the owner's COS, not

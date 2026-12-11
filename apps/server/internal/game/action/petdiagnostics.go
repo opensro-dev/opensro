@@ -20,6 +20,7 @@ target. Production logged ~100 such kills in 25 minutes (2026-10-14).
 package action
 
 import (
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,6 +28,7 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 )
 
 const (
@@ -50,6 +52,7 @@ type petDiagnostics struct {
 	// The fights and orders that ended on a dead or departed target.
 	orderTargetDied, orderTargetGone atomic.Uint64
 	fightTargetDied, fightTargetGone atomic.Uint64
+	damage                           [5]petDamageCounts
 }
 
 // The ways a pet's target can be gone (petTargetEnded).
@@ -123,6 +126,17 @@ func (rt *Runtime) PetCombatCounters() map[string]uint64 {
 		"fight_ended.target_died":   rt.petDiag.fightTargetDied.Load(),
 		"fight_ended.target_gone":   rt.petDiag.fightTargetGone.Load(),
 	}
+	for index := range rt.petDiag.damage {
+		counter := &rt.petDiag.damage[index]
+		if hits := counter.hits.Load(); hits != 0 {
+			prefix := "damage." + petDamageLane(index).name()
+			out[prefix+".hits"] = hits
+			out[prefix+".total"] = counter.total.Load()
+			for i, ceiling := range petDamageCeilings {
+				out[prefix+".le_"+strconv.FormatUint(uint64(ceiling), 10)] = counter.buckets[i].Load()
+			}
+		}
+	}
 	rt.petRecovery.into(out)
 	return out
 }
@@ -153,4 +167,64 @@ func (rt *Runtime) petDiagnostic(division, owner string, pet uint32, reason stri
 		entry[name] = value
 	}
 	log.WithFields(entry).Info("action: attack pet did not fight")
+}
+
+/*
+==================
+petDamageLane
+
+Report bounded per-impact histograms through the existing pet_combat metrics.
+==================
+*/
+type petDamageLane uint8
+
+const (
+	petDamageToMonster petDamageLane = iota
+	petDamageToUnique
+	petDamageToPlayer
+	petDamageFromMonster
+	petDamageFromPlayerOrPet
+)
+
+var petDamageCeilings = [...]uint32{500, 1000, 2500, 5000, 10000, 20000, 40000}
+
+type petDamageCounts struct {
+	hits, total atomic.Uint64
+	buckets     [len(petDamageCeilings)]atomic.Uint64
+}
+
+/*
+==================
+name
+==================
+*/
+func (lane petDamageLane) name() string {
+	return [...]string{"to_monster", "to_unique", "to_player", "from_monster", "from_player_or_pet"}[lane]
+}
+
+/*
+==================
+countPetDamage
+
+Only committed, damaging impacts reach this call. Fixed lanes and buckets
+keep metric cardinality independent of characters and spawn identifiers.
+==================
+*/
+func (rt *Runtime) countPetDamage(lane petDamageLane, impacts []wire.SkillCastTargetImpact) {
+	if !rt.AttackPetExpansion {
+		return
+	}
+	counter := &rt.petDiag.damage[lane]
+	for _, impact := range impacts {
+		if impact.Blocked || impact.Damage == 0 {
+			continue
+		}
+		counter.hits.Add(1)
+		counter.total.Add(uint64(impact.Damage))
+		for i, ceiling := range petDamageCeilings {
+			if impact.Damage <= ceiling {
+				counter.buckets[i].Add(1)
+			}
+		}
+	}
 }

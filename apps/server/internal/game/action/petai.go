@@ -57,6 +57,7 @@ petSession
 ================
 */
 type petSession struct {
+	fellowNextPulse  int64
 	formationBattle  bool
 	formationActive  bool
 	relocatedAtMs    int64
@@ -244,7 +245,7 @@ func (rt *Runtime) bindPetSession(division string, c *enterworld.Character, sess
 	var restored []simulation.Frame
 	for _, cos := range companions {
 		if cos.Summoned {
-			restored = append(restored, simFrames(rt.petEffectiveMaxFrames(cos, nowMs))...)
+			restored = append(restored, simFrames(rt.petEffectiveMaxFrames(cos, nowMs, c))...)
 		}
 	}
 	if len(restored) > 0 {
@@ -480,6 +481,7 @@ func (rt *Runtime) advancePetInDivision(key petOwnerKey, state *petSession, nowM
 	rt.clearElementalFacts(factsKey)
 	frames = append(frames, rt.advancePetSpiritSession(key, state, nowMs)...)
 	frames = append(frames, rt.advancePetBond(key, state, nowMs)...)
+	frames = append(frames, rt.advanceFellow(key, state, nowMs)...)
 	frames = append(frames, rt.advancePetSatietySession(key, state, nowMs)...)
 	frames = append(frames, rt.advancePetNaturalRecoverySession(key, state, nowMs)...)
 	frames = append(frames, rt.advancePetSession(key, state, nowMs)...)
@@ -1281,7 +1283,7 @@ func (rt *Runtime) petArrivalFrames(division string, c *enterworld.Character) []
 			frames = append(frames, wire.Frame{Opcode: frame.Opcode, Payload: frame.Payload})
 		}
 	}
-	return frames
+	return append(frames, rt.combatPetMaxFrames(c, nowMs)...)
 }
 
 /*
@@ -1353,7 +1355,7 @@ func (rt *Runtime) companionTargets(division string, ownerGID uint32, nowMs int6
 		if pet.Mounted || pet.LifeState == wire.LifeStateDead || pet.Row.Band == domain.PickupPetBand {
 			continue
 		}
-		ref, found := rt.cosReference(&records[i])
+		ref, found := rt.cosReferenceVerdict(&records[i])
 		if !found {
 			continue
 		}

@@ -92,6 +92,10 @@ func (rt *Runtime) registerPlayerAttack(division string, caster, target *enterwo
 	if hostile, arena := rt.battleArenaRelation(division, caster, target); arena && hostile {
 		return nil
 	}
+	// A ranked duel's blows register nothing either (pvpduel_relation.go).
+	if rt.pvpDuelRelationOf(caster, target) != pvpDuelUnrelated {
+		return nil
+	}
 	if rt.hostilePlayerEquipment(caster, target) || rt.guildsAtWar(division, caster, target) || target.PVPState() == 2 {
 		return nil
 	}

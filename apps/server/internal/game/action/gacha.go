@@ -32,7 +32,10 @@ import (
 	"opensro.online/server/internal/transport"
 )
 
-const gachaRollDenominator uint32 = 10000
+const (
+	gachaRollDenominator uint32 = 10000
+	gachaRollSamples     uint32 = 1 << 15
+)
 
 // EnvGachaPoolV2 turns the port-only Magic Pop prize pool on (owner,
 // 2026-10-20; not native). Unset is on; "off" restores the retail
@@ -157,43 +160,56 @@ func (rt *Runtime) ConfigureGacha(textdataDir string) error {
 		return err
 	}
 	rt.GachaLevelCap = levelCap
-	if MagicPopV1696FromEnv() {
-		if gacha.HasV1696Tables(textdataDir) {
-			catalog, err := gacha.LoadCatalogV1696(textdataDir, rt.deps.ItemReferences())
-			if err != nil {
-				return err
-			}
-			if err := rt.validateGachaSpecs(catalog); err != nil {
-				return err
-			}
-			if err := rt.applyMagicPopSealChances(catalog); err != nil {
-				return err
-			}
-			// The v1.696 table retires pool v2, whatever its flag says.
-			rt.GachaPoolV2 = false
-			rt.GachaCatalog = catalog
-			log.Infof("gacha: v1.696 Magic POP tables active (%s), %d prizes; pool v2 retired",
-				EnvMagicPopV1696, len(catalog.Prizes()))
-			return nil
-		}
-		log.Warnf("gacha: %s is on but %s is absent; serving the v1.150 machine", EnvMagicPopV1696, gacha.PrizeTableV1696)
-	}
-	catalog, err := gacha.LoadCatalog(textdataDir, rt.deps.ItemReferences())
+	catalog, poolV2, err := LoadGachaCatalog(textdataDir, rt.deps.ItemReferences())
 	if err != nil {
 		return err
 	}
-	rt.GachaPoolV2 = GachaPoolV2FromEnv()
-	if rt.GachaPoolV2 {
-		if err := catalog.ApplyPoolV2(rt.deps.ItemReferences()); err != nil {
+	if catalog.V1696 {
+		if err := rt.validateGachaSpecs(catalog); err != nil {
 			return err
 		}
+		log.Infof("gacha: v1.696 Magic POP tables active (%s), %d prizes; pool v2 retired",
+			EnvMagicPopV1696, len(catalog.Prizes()))
+	} else if poolV2 {
 		log.Infof("gacha: port-only prize pool v2 active (%s); the shipped gachaitemset.txt is untouched", EnvGachaPoolV2)
 	}
-	if err := rt.applyMagicPopSealChances(catalog); err != nil {
-		return err
-	}
+	rt.GachaPoolV2 = poolV2
 	rt.GachaCatalog = catalog
 	return nil
+}
+
+/*
+================
+LoadGachaCatalog
+
+The machine and the public catalogue share table selection and prize
+overrides. The later tables take precedence when present.
+================
+*/
+func LoadGachaCatalog(textdataDir string, items enterworld.ItemRefSource) (*gacha.Catalog, bool, error) {
+	load := gacha.LoadCatalog
+	poolV2 := GachaPoolV2FromEnv()
+	if MagicPopV1696FromEnv() {
+		if gacha.HasV1696Tables(textdataDir) {
+			load = gacha.LoadCatalogV1696
+			poolV2 = false
+		} else {
+			log.Warnf("gacha: %s is on but %s is absent; serving the v1.150 machine", EnvMagicPopV1696, gacha.PrizeTableV1696)
+		}
+	}
+	catalog, err := load(textdataDir, items)
+	if err != nil {
+		return nil, false, err
+	}
+	if poolV2 {
+		if err := catalog.ApplyPoolV2(items); err != nil {
+			return nil, false, err
+		}
+	}
+	if err := applyMagicPopSealChances(catalog, items); err != nil {
+		return nil, false, err
+	}
+	return catalog, poolV2, nil
 }
 
 /*
@@ -304,13 +320,47 @@ secureGachaRoll
 ================
 */
 func secureGachaRoll() (uint32, error) {
-	value, err := rand.Int(rand.Reader, big.NewInt(1<<15))
+	value, err := rand.Int(rand.Reader, big.NewInt(int64(gachaRollSamples)))
 	if err != nil {
 		return 0, fmt.Errorf("gacha: random source: %w", err)
 	}
 	// Native rand() returns 15 bits; the reference server takes %10000.
 	// Keep its distribution while retaining the server-owned secure source.
-	return uint32(value.Uint64()) % gachaRollDenominator, nil
+	return gachaRollSample(uint32(value.Uint64())), nil
+}
+
+/*
+================
+gachaRollSample
+================
+*/
+func gachaRollSample(sample uint32) uint32 {
+	return sample % gachaRollDenominator
+}
+
+/*
+================
+gachaWins
+================
+*/
+func gachaWins(roll, threshold uint32) bool {
+	return roll < threshold
+}
+
+/*
+================
+GachaWinChance
+
+The exact probability of winning the selected prize. Each complete
+modulo cycle contributes threshold wins. The final partial cycle
+contributes the lesser of its length and the threshold.
+================
+*/
+func GachaWinChance(threshold uint32) float64 {
+	threshold = min(threshold, gachaRollDenominator)
+	wins := (gachaRollSamples/gachaRollDenominator)*threshold +
+		min(gachaRollSamples%gachaRollDenominator, threshold)
+	return float64(wins) / float64(gachaRollSamples)
 }
 
 /*
@@ -527,7 +577,7 @@ func (rt *Runtime) HandleGachaRoll(
 			failure = "Gacha random source returned an out-of-range value"
 			return false
 		}
-		win := roll < prize.ChancePer10000
+		win := gachaWins(roll, prize.ChancePer10000)
 		if !win {
 			sample, err := rt.GachaRoll()
 			if err != nil {

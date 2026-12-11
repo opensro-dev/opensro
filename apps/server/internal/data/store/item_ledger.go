@@ -29,6 +29,14 @@ bucket item_ledger_char_hours instead. Both tables are additive, created
 at open with no schema stamp (an older binary ignores them), like the
 gold buckets (#3187).
 
+A unique row (domain.UniqueRow: a single item with a plus or blues)
+that leaves a character is also written whole to item_row_ledger,
+through any door, bulk or not: the count says "one ring fewer", the row
+says which ring, with its plus, stats and blues, as JSON an operator
+pastes into the restore-item action (action/operator_restore.go). Those
+rows are kept a week (lostRowRetentionMs): each write that adds one
+drops the expired ones, one seek on the at_ms index.
+
 Decisions recorded here: a deleted character writes no rows (the archive
 keeps its record's bytes, and a restore brings the items back); the
 warehouse and guild storage are not holders, so a deposit reads as the
@@ -42,13 +50,21 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
+
+	log "github.com/sirupsen/logrus"
 
 	"opensro.online/server/internal/domain"
 )
 
-// itemLedgerSchema creates the item ledger's two tables: the exact rows
-// and the bulk doors' hourly buckets.
+// lostRowRetentionMs is how long a lost unique row stays restorable: a
+// week (owner, 2026-12-11), so the table holds about a week of rows
+// (some 2,500 Seal rows a day on live) and never grows the disk.
+const lostRowRetentionMs = 7 * 24 * 60 * 60 * 1000
+
+// itemLedgerSchema creates the item ledger's tables: the exact rows, the
+// bulk doors' hourly buckets and the unique rows lost whole.
 const itemLedgerSchema = `
 CREATE TABLE IF NOT EXISTS item_ledger (
   seq      INTEGER PRIMARY KEY,
@@ -69,6 +85,17 @@ CREATE TABLE IF NOT EXISTS item_ledger_char_hours (
   n       INTEGER NOT NULL,
   PRIMARY KEY (hour_ms, char_id, door, item)
 );
+CREATE TABLE IF NOT EXISTS item_row_ledger (
+  seq      INTEGER PRIMARY KEY,
+  at_ms    INTEGER NOT NULL,
+  division TEXT    NOT NULL,
+  char_id  INTEGER NOT NULL,
+  door     TEXT    NOT NULL,
+  item     TEXT    NOT NULL,
+  row      TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS item_row_ledger_char_at ON item_row_ledger (char_id, at_ms);
+CREATE INDEX IF NOT EXISTS item_row_ledger_at ON item_row_ledger (at_ms);
 `
 
 /*
@@ -107,10 +134,21 @@ WHERE type = 'table' AND name IN ('item_ledger', 'item_ledger_char_hours')`).Sca
 	if tables != 2 {
 		return fmt.Errorf("item ledger: one of its tables is missing")
 	}
-	for _, shape := range []string{
+	shapes := []string{
 		"SELECT seq, at_ms, division, char_id, door, item, count FROM item_ledger LIMIT 0",
 		"SELECT hour_ms, char_id, door, item, total, n FROM item_ledger_char_hours LIMIT 0",
-	} {
+	}
+	// item_row_ledger came later: a file an older binary wrote gains it at
+	// this open (ensureItemLedger), so only a present one is read.
+	var rowTable int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema
+WHERE type = 'table' AND name = 'item_row_ledger'`).Scan(&rowTable); err != nil {
+		return err
+	}
+	if rowTable == 1 {
+		shapes = append(shapes, "SELECT seq, at_ms, division, char_id, door, item, row FROM item_row_ledger LIMIT 0")
+	}
+	for _, shape := range shapes {
 		rows, err := db.Query(shape)
 		if err != nil {
 			return err
@@ -132,7 +170,9 @@ itemLedgerRow
 
 One item's change through one door: count is signed. account is the
 character's at the change, so a free grant's day (grant_days.go) needs
-no record read and survives the character's deletion.
+no record read and survives the character's deletion. A lost unique
+row's record carries row (its JSON) and count 0: it rides the count
+rows' paths (pending, retried, rolled back) and sums to nothing.
 ================
 */
 type itemLedgerRow struct {
@@ -143,6 +183,7 @@ type itemLedgerRow struct {
 	door     string
 	item     string
 	count    int64
+	row      []byte
 }
 
 /*
@@ -176,6 +217,37 @@ func (s *Store) itemChangeRowsLocked(label, division string, character *domain.C
 		})
 	}
 	return rows
+}
+
+/*
+================
+lostRowRecordsLocked
+
+The records of the unique rows a door lost: before's rows after no
+longer holds, for the items the door's count rows say fell (items, all
+of one character and door). None when no item fell.
+================
+*/
+func (s *Store) lostRowRecordsLocked(items []itemLedgerRow, before, after []domain.InventoryRow) []itemLedgerRow {
+	dropped := map[string]int64{}
+	for _, change := range items {
+		if change.count < 0 {
+			dropped[change.item] -= change.count
+		}
+	}
+	lost := domain.LostUniqueRows(before, after, dropped)
+	records := make([]itemLedgerRow, 0, len(lost))
+	for i := range lost {
+		encoded, err := json.Marshal(&lost[i])
+		if err != nil {
+			log.WithError(err).WithField("item", lost[i].Codename).Warn("item ledger: a lost row could not be encoded")
+			continue
+		}
+		record := items[0]
+		record.item, record.count, record.row = domain.ItemHoldingKey(&lost[i]), 0, encoded
+		records = append(records, record)
+	}
+	return records
 }
 
 /*
@@ -215,6 +287,12 @@ free grant's gain also joins the account's day (grant_days.go).
 func flushItemLedgerTx(tx sqlExecer, rows []itemLedgerRow) error {
 	buckets := map[itemBucketKey]*itemBucketFold{}
 	for _, row := range rows {
+		if row.row != nil {
+			if err := insertLostRowTx(tx, row); err != nil {
+				return err
+			}
+			continue
+		}
 		if domain.ItemDoorBulk(row.door) {
 			key := itemBucketKey{hourMs: economyHourStartMs(row.atMs), charID: row.charID, door: row.door, item: row.item}
 			fold := buckets[key]
@@ -257,6 +335,22 @@ ON CONFLICT (hour_ms, char_id, door, item) DO UPDATE SET
 		}
 		return nil
 	})
+}
+
+/*
+================
+insertLostRowTx
+================
+*/
+func insertLostRowTx(tx sqlExecer, row itemLedgerRow) error {
+	if _, err := tx.Exec(`DELETE FROM item_row_ledger WHERE at_ms < ?`, row.atMs-lostRowRetentionMs); err != nil {
+		return fmt.Errorf("item row ledger retention: %w", err)
+	}
+	if _, err := tx.Exec(`INSERT INTO item_row_ledger (at_ms, division, char_id, door, item, row)
+VALUES (?, ?, ?, ?, ?, ?)`, row.atMs, row.division, row.charID, row.door, row.item, string(row.row)); err != nil {
+		return fmt.Errorf("item row ledger: %w", err)
+	}
+	return nil
 }
 
 /*
@@ -347,6 +441,54 @@ WHERE char_id = ? AND hour_ms >= ? ORDER BY hour_ms, door, item`, charID, econom
 			return nil, err
 		}
 		out = append(out, hour)
+	}
+	return out, rows.Err()
+}
+
+/*
+================
+LostItemRow
+
+One unique row a character lost, as read back: the ledger seq, when,
+through which door, and the row's JSON exactly as the restore-item
+operator action takes it.
+================
+*/
+type LostItemRow struct {
+	Seq      int64
+	AtMs     int64
+	Division string
+	Door     string
+	Item     string
+	Row      string
+}
+
+/*
+================
+LostItemRows
+
+The unique rows the character lost since sinceMs, oldest first.
+================
+*/
+func (s *Store) LostItemRows(charID int64, sinceMs int64) ([]LostItemRow, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.db == nil {
+		return nil, fmt.Errorf("item row ledger: no database open")
+	}
+	rows, err := s.db.Query(`SELECT seq, at_ms, division, door, item, row FROM item_row_ledger
+WHERE char_id = ? AND at_ms >= ? ORDER BY seq`, charID, sinceMs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []LostItemRow
+	for rows.Next() {
+		var lost LostItemRow
+		if err := rows.Scan(&lost.Seq, &lost.AtMs, &lost.Division, &lost.Door, &lost.Item, &lost.Row); err != nil {
+			return nil, err
+		}
+		out = append(out, lost)
 	}
 	return out, rows.Err()
 }

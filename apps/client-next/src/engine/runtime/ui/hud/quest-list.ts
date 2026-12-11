@@ -25,6 +25,7 @@ import type { QuestRecord } from "@/engine/contracts/gameplay";
 import type { QuestListRow, QuestTrackerEntry } from "@/engine/foundation/ui/quest-list";
 import {
 	QUEST_TRACKED_MAX,
+	QUEST_TRACKER_OBJECTIVE_LINE_HEIGHT,
 	questContentFace,
 	questContentFaceTexture,
 	questListRows,
@@ -64,6 +65,11 @@ export const QUEST_TRACKER_TITLE_ID = 57;
 // Free-standing objective lines drawn under a tracker slot's title.
 export const QUEST_TRACKER_LINE_X = 10;
 export const QUEST_TRACKER_LINE_Y = 44;
+// A tracker slot's authored height (questminilist.2dt CNIFMiniQuestSlot),
+// the title row its objective lines extend.
+export const QUEST_TRACKER_TITLE_HEIGHT = 30;
+// The objective lines' text width inside the slot.
+const QUEST_TRACKER_LINE_WIDTH = 304;
 
 /*
 ================
@@ -439,6 +445,7 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 				window.setId( msgKey( slotKey, QUEST_TRACKER_FOLD_ID ), "quest-tracker-fold:" + entry.refId );
 				void QUEST_TRACKER_SLOTS;
 			} );
+			placeTrackerSlots( window, entries );
 			window.draw( frame, ox, oy );
 			// Objective lines under each slot's title, drawn free-
 			// standing (the later client composes them from text
@@ -446,9 +453,14 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 			// authored inset so the lines keep the slot's margin.
 			let y = oy;
 			for ( const entry of entries ) {
-				y += 30;
+				y += QUEST_TRACKER_TITLE_HEIGHT;
 				for ( const line of entry.lines ) {
-					const rect = [ ox + QUEST_TRACKER_LINE_X, y, 304, 16 ] as const;
+					const rect = [
+						ox + QUEST_TRACKER_LINE_X,
+						y,
+						QUEST_TRACKER_LINE_WIDTH,
+						QUEST_TRACKER_OBJECTIVE_LINE_HEIGHT
+					] as const;
 					frame.quads.push(
 						...frame.text.quads(
 							line.text,
@@ -460,7 +472,7 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 							}
 						)
 					);
-					y += 16;
+					y += QUEST_TRACKER_OBJECTIVE_LINE_HEIGHT;
 				}
 			}
 		},
@@ -512,6 +524,48 @@ order.
 */
 export function trackerSlotKeys( window: ResLayoutWindow ): readonly string[] {
 	return window.layout.order.filter( key => window.layout.controls[key]?.className === "CNIFMiniQuestSlot" );
+}
+
+/*
+================
+placeTrackerSlots
+
+Grows each shown tracker slot over its quest's objective lines and
+stacks the slots one under the other. The original client draws one
+background band (qst_list_background) behind a tracked quest's title and
+its lines, and starts the next quest under the last line (the owner's
+capture of the original, 2026-12-10); the layout authors every slot 30
+tall at a fixed y, out of y order, so the authored rects alone left the
+band on the title and the next title on the lines.
+================
+*/
+export function placeTrackerSlots( window: ResLayoutWindow, entries: readonly QuestTrackerEntry[] ) {
+	const rootY = window.layout.root.rect[1];
+	let top = 0;
+	trackerSlotKeys( window ).forEach( ( slotKey, index ) => {
+		const entry = entries[index];
+		if ( !entry ) return;
+		const height = QUEST_TRACKER_TITLE_HEIGHT + entry.lines.length * QUEST_TRACKER_OBJECTIVE_LINE_HEIGHT;
+		const rect = window.layout.controls[slotKey]!.rect;
+		shiftTrackerSlot( window, slotKey, rootY + top - rect[1] );
+		window.setRect( slotKey, [ rect[0], rect[1], rect[2], height ] );
+		top += height;
+	} );
+}
+
+/*
+================
+shiftTrackerSlot
+
+Moves a slot and every control under it by dy: a shift is per
+control, so the slot's fold button and title follow only when named.
+================
+*/
+function shiftTrackerSlot( window: ResLayoutWindow, slotKey: string, dy: number ) {
+	const prefix = slotKey + "/";
+	for ( const key of window.layout.order ) {
+		if ( key === slotKey || key.startsWith( prefix ) ) window.setShift( key, 0, dy );
+	}
 }
 
 // QUEST_TRACKED_MAX is re-exported for callers that bind the rule.

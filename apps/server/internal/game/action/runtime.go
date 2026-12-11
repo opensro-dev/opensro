@@ -73,6 +73,7 @@ type Runtime struct {
 	battleActors            sync.Map         // battle-state expiry index (battlestate.go)
 	cosRefusalLog           sync.Map         // cosground.go: cosRefusalKey -> *cosRefusalWindow (refusal log rollup)
 	cosRefusalTotals        sync.Map         // cosground.go: cause string -> *atomic.Uint64 (refusal metric)
+	fellowMissingRows       sync.Map         // fellow_combat.go: skill codename -> struct{} (a missing milestone row is logged once)
 	diagnosticRefusalTotals sync.Map         // register.go: DiagnosticRefusal reason -> *atomic.Uint64 (#4222)
 	aggressionActors        sync.Map         // scheduled counters; character owns aggression entries
 	caravanThiefMarks       sync.Map         // tradetiers.go (#2958): thief character id -> caravanThiefMark, session only
@@ -141,6 +142,9 @@ type Runtime struct {
 	// ConfigureBattleArena while SRO_BATTLE_ARENA is on; nil is the
 	// feature off (battlearena.go).
 	battleArena *battleArenaEvent
+	// pvpDuel is the ranked duel queue (pvpduel.go; port-only, custom),
+	// built by InstallPvpDuel while SRO_PVP_QUEUE is on; nil is off.
+	pvpDuel *pvpDuelEvent
 	// battleArenaMatcher takes a closed window's applications by bucket
 	// (the match slice installs it; nil clears them, battleArenaClosed).
 	battleArenaMatcher func(battlearena.Slot, map[int][]battlearena.Entry) []simulation.DivisionFrames
@@ -853,6 +857,15 @@ type Runtime struct {
 	// transition (fellowriding.go; later-native v1.696, #4796). False is
 	// the v1.150 baseline: a Fellow is a growth pet nobody rides.
 	FellowRiding bool
+	// FellowEvolution (SRO_FELLOW_EVOLUTION; port-only, later-native
+	// v1.696, #4797) lets the evolution potion turn a dismissed growth
+	// pet's scroll into a Fellow's (fellow_evolution.go).
+	FellowEvolution bool
+	// FellowLoadout (SRO_FELLOW_LOADOUT; port-only, later-native v1.696,
+	// #4797) runs a Fellow's equipment, readied skills, level milestones
+	// and stored skill EXP (fellow_loadout.go, fellow_gear.go,
+	// fellow_combat.go). Off, a Fellow fights as v1.150's attack pet.
+	FellowLoadout bool
 	// AlexandriaHideD11Goods keeps degree-11 goods out of Alexandria's
 	// own shops (commerce/alexandriashops.go; port-only, not native).
 	// False is native: the original game sold them there (#2842).
@@ -1014,7 +1027,11 @@ type Runtime struct {
 	// runs inside the item authority transaction so inventory and derived
 	// quest progress cannot tear across a crash.
 	UpdateQuestInventory func(character *enterworld.Character) ([]wire.Frame, bool)
-	AdvanceQuestMinute   func(character *enterworld.Character) []wire.Frame
+	// UpdateQuestJobWar completes the Job War daily (quest JobWarUpdater)
+	// inside PayJobWar's door once a payout is credited; nil is no quest
+	// runtime. Port-only, custom.
+	UpdateQuestJobWar  func(character *enterworld.Character) ([]wire.Frame, bool)
+	AdvanceQuestMinute func(character *enterworld.Character) []wire.Frame
 	// AdvanceQuestSecond is the quest lane's per-second timed-quest
 	// pulse (#5740); nil until the quest owner is wired.
 	AdvanceQuestSecond func(character *enterworld.Character) []wire.Frame
@@ -1165,7 +1182,8 @@ type Runtime struct {
 	// path invokes it synchronously in its own character progression door; the
 	// monster registry is ephemeral and owns no durable transaction. Nil keeps
 	// detached unit runtimes fail-closed on rewards.
-	UpdateExperience func(
+	UpdateHuntExperience func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool)
+	UpdateExperience     func(
 		character *enterworld.Character,
 		expDelta, skillExpDelta int64,
 		sourceGid uint32,

@@ -99,6 +99,9 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 	// UIIT_MSG_COS_CAN_NOT_CREATE_BATTLE's text names vehicles,
 	// but the server sends it for attack and pickup pets as well.
 	growth := use.ref.TypeIDs[3]+2 == attackPetBand
+	if growth && rt.AttackPetExpansion && (row.Summon == nil || !row.Summon.Summoned) && combatPetRecovering(c, use.nowMs, result) {
+		return false
+	}
 	if !(growth && rt.growthPetEventSummon(c)) && (inBattleState(c, use.nowMs) ||
 		rt.AttackPetExpansion && growth && rt.attackPetSummonBlocked(use.division, c, use.nowMs)) {
 		*result = itemUseFailure(cosSummonInBattle)
@@ -156,7 +159,7 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 		return false
 	}
 	for _, other := range c.Companions() {
-		otherRef, valid := rt.cosReference(other)
+		otherRef, valid := rt.cosReferenceVerdict(other)
 		if other.Summoned && valid && otherRef.TidWord == ref.TidWord {
 			*result = itemUseFailure(cosSummonDuplicateFamily)
 			return false
@@ -182,6 +185,7 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 			pet.RentalExpiresAtUnix = use.nowMs/1000 + int64(minutes)*60
 		}
 	}
+	rt.initializeFellowLoadout(pet, use.ref)
 	if pet.SummonGeneration == math.MaxUint64 {
 		return false
 	}
@@ -189,7 +193,7 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 	pet.ResolveStacks = 0
 	pet.ArcaneMagicPercent = 0
 	if rt.AttackPetExpansion && ref.TidWord>>11 == attackPetBand {
-		if effective, valid := rt.cosReference(pet); valid {
+		if effective, valid := rt.cosReference(pet, c); valid {
 			ref = effective
 		}
 		pet.CurrentHP = min(pet.CurrentHP, ref.MaxHP)
@@ -237,7 +241,7 @@ func (rt *Runtime) usePersistentSummoner(use persistentSummonUse, result *OpResu
 	frames = append(frames, rt.cosContainerReferenceFrames(pet)...)
 	*result = OpResult{Frames: append(frames, wire.Frame{Opcode: wire.OpCosRecordCreate, Payload: record}, spawn)}
 	result.Frames = append(result.Frames, companionItemStateFrames(c, pet)...)
-	result.Frames = append(result.Frames, rt.petEffectiveMaxFrames(pet, use.nowMs)...)
+	result.Frames = append(result.Frames, rt.petEffectiveMaxFrames(pet, use.nowMs, c)...)
 	return true
 }
 

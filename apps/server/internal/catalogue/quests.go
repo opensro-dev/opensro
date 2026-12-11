@@ -21,6 +21,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/quest"
+	"opensro.online/server/internal/game/tunables"
 )
 
 // questIssue is where quest gaps are tracked.
@@ -75,17 +76,19 @@ Quest
 ================
 */
 type Quest struct {
-	ID         uint32       `json:"id"`
-	Codename   string       `json:"codename"`
-	Name       string       `json:"name"`
-	Level      int          `json:"level"`
-	MinLevel   int          `json:"minLevel,omitempty"`
-	Giver      *QuestNPC    `json:"giver,omitempty"`
-	Finisher   *QuestNPC    `json:"finisher,omitempty"`
-	Requires   []uint32     `json:"requires"`
-	Unlocks    []uint32     `json:"unlocks"`
-	Repeatable bool         `json:"repeatable,omitempty"`
-	Rewards    QuestRewards `json:"rewards"`
+	ID          uint32            `json:"id"`
+	Codename    string            `json:"codename"`
+	Name        string            `json:"name"`
+	Level       int               `json:"level"`
+	MinLevel    int               `json:"minLevel,omitempty"`
+	Giver       *QuestNPC         `json:"giver,omitempty"`
+	Finisher    *QuestNPC         `json:"finisher,omitempty"`
+	Requires    []uint32          `json:"requires"`
+	Unlocks     []uint32          `json:"unlocks"`
+	Repeatable  bool              `json:"repeatable,omitempty"`
+	Rewards     QuestRewards      `json:"rewards"`
+	Objectives  []QuestObjective  `json:"objectives,omitempty"`
+	ActionRolls []QuestActionRoll `json:"actionRolls,omitempty"`
 	Standing
 }
 
@@ -113,6 +116,9 @@ type QuestSource struct {
 	Definitions *quest.Definitions
 	Text        func(symbol string) string
 	ItemID      func(codename string) uint32
+	Monsters    enterworld.CharacterRefSource
+	Hwan        quest.HwanKnobs
+	Tunables    *tunables.Settings
 	// Levels prices the paid rewards (PaidRewards); nil prices every
 	// pace band at the native pace, as a level without table rows does.
 	Levels enterworld.LevelDataSource
@@ -160,6 +166,8 @@ func BuildQuests(source QuestSource) []Quest {
 				}
 			}
 			q.Rewards = questRewards(def, source.ItemID)
+			q.Objectives = source.questObjectives(def)
+			q.ActionRolls = source.questActionRolls(def)
 			// The website shows what the shard pays, not the native
 			// reward (issue #2539): the beta growth priced at the
 			// quest's own level by the same GrowthRates the grant

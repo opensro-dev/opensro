@@ -10,8 +10,9 @@ the factor the variable names (game/tunables: off, on or 1..3).
 Only move speed changes. As with the mall transports (malltransport.go),
 the scale lands on the loaded reference rows before any owner reads them,
 so the summon, the entry spawn, riding, the pet AI and the speeds
-published to clients all agree. Off, the default here, is native; the
-GameWorld's Nomad job turns it on.
+published to clients all agree. Off is native, and since 2026-12-11
+also the deployment default: the owner keeps every vehicle at its
+characterdata speed.
 
 The families are the COS rows the mall's MALL_PET_A_GROWTH (growth pets),
 MALL_PET_B_SILK (pick pets) and MALL_PET_C_VEHICLE (vehicles) shop tabs

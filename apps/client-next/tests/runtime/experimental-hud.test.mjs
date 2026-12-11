@@ -242,11 +242,13 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// 86: the developer Replay recorder (#6049) joined Interface → Other.
 	// 87: the attendance reward notice (wave 1 slice 9) joined Game.
 	// 88: Quest marker colours (v1.696 marks) joined Interface → Other.
-	assert.equal( keys.length, 88 );
+	// 89: the ranked PvP queue joined Game's Combat section.
+	assert.equal( keys.length, 89 );
 	const combat = EXPERIMENTAL_TABS[2].sections.find( section => section.title === "Combat" );
 	assert.equal( combat?.rows.find( row => row.key === "warlockDotIcons" )?.origin, "custom" );
 	assert.equal( combat?.rows.find( row => row.key === "macroAttackOnlyImbue" )?.origin, "custom" );
 	assert.equal( combat?.rows.find( row => row.key === "macroSkillEditor" )?.origin, "custom" );
+	assert.equal( combat?.rows.find( row => row.key === "pvpQueue" )?.origin, "custom" );
 	const { macroBerserkMode, macroMonsterPriority, ...rowDefaults } = OFF;
 	assert.deepEqual( [ ...keys ].sort(), Object.keys( rowDefaults ).sort() );
 	const kinds = EXPERIMENTAL_TABS.flatMap( experimentalRows ).filter( row => row.parent );

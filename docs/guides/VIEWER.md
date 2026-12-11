@@ -6,8 +6,8 @@ with no game session and no login. It serves the community website
 (opensro-web `docs/COMMUNITY.md`, V1): profile pages, unique cards and the
 catalogue's monster portraits.
 
-Status: monster stills, `look` characters and the interactive view (drag to turn, wheel to
-zoom) work in the dev server and in a production build.
+Status: monster stills, `look` characters and the interactive view (left drag to turn, right
+drag to move the camera, wheel to zoom) work in the dev server and in a production build.
 
 ## Contract
 
@@ -30,8 +30,10 @@ P6 `look` object: `bodyRefObjId`, `worn[]` of `{slot, refItemId, plus}`,
   of one per monster (#5204 item 3 PR B).
 - Without `still`, the view is interactive. The picture takes the iframe's own box
   at device pixels (longer side at most 1024) and fills 88% of its height,
-  centred. A long weapon may leave the sides. Drag turns the model, and the wheel
-  zooms (0.4..2.5x from that fit). The page draws only while something changes:
+  centred. A long weapon may leave the sides. A left drag (or one finger) turns the
+  model, a right drag moves the camera across the view (the model follows the
+  pointer, its centre never leaving the picture), and the wheel zooms (0.4..2.5x
+  from that fit). The page's context menu never opens (viewer-input.ts). The page draws only while something changes:
   an idle view asks for no animation frames, so several embeds cost nothing at rest.
 - The background is always transparent. The embedding iframe must set
   `color-scheme: normal` (or the same scheme as the viewer page, which declares
@@ -53,10 +55,25 @@ P6 `look` object: `bodyRefObjId`, `worn[]` of `{slot, refItemId, plus}`,
   reflection stage. The renderer applies it only for the viewer page
   (`setViewerLight`); the game's inventory and party portraits keep the native
   light.
-- When the model is drawn, the page posts `{ type: "viewer-ready" }` to its
+- When the model is drawn, the page posts `{ type: "viewer-ready", timeline }` to its
   parent or opener. A still also posts `{ type: "viewer-still", png }` (a PNG
   data URL). `window.__viewerStill` resolves with the PNG of the first picture,
   in both modes.
+- Every load reports where its time went (`viewer-timeline.ts`). Each stage is
+  marked once on the page's clock (milliseconds since the page began): `entry`,
+  `features`, `renderer` (device running), `catalogue`, `dressed`, `resident`
+  (every part loaded), `framed`, `glowing`, `fitted`, `painted` and `picture`.
+  The worker's downloads are placed on the same clock. The page logs one
+  `[viewer] ms: ...` line at its first picture. `trace=1` in the query also logs
+  each mark as it happens and the eight slowest downloads. The same report is
+  the ready message's `timeline` and `window.__viewerTimeline`.
+- Loading overlaps the device's start-up: the character steps run from the
+  first frame and ask for the model's parts while the pipelines compile. Only
+  drawing and settling wait for the renderer to run. The particle graph passes
+  compile without holding the renderer's start (`particles.ts`); a doll's glows
+  draw once they are built. An interactive view paints its first picture without
+  waiting for glows; a still still waits for them (`GLOW_WARMUP_MS`), so a
+  portrait's pixels do not change.
 - On failure the page posts `{ type: "viewer-error", reason, stage }` and rejects
   `window.__viewerStill` with `Error(reason)`, whose `cause.stage` is the same stage.
   `reason` is one of a fixed set, exported from `viewer-request.ts`:

@@ -120,7 +120,7 @@ func (f *fakeJobWarHooks) Pending(c *enterworld.Character) []jobwar.Payout {
 	for _, p := range f.pending {
 		marked := false
 		for _, paid := range f.paid {
-			marked = marked || paid.key == jobWarPayoutKey(p)
+			marked = marked || paid.key == jobwar.PayoutKey(p)
 		}
 		if !marked && p.Account == c.AccountID {
 			out = append(out, p)
@@ -138,7 +138,7 @@ func (f *fakeJobWarHooks) Paid(p jobwar.Payout, goldCredited int64, _ time.Time)
 	if f.paidErr != nil {
 		return f.paidErr
 	}
-	f.paid = append(f.paid, fakeJobWarPaid{key: jobWarPayoutKey(p), gold: goldCredited})
+	f.paid = append(f.paid, fakeJobWarPaid{key: jobwar.PayoutKey(p), gold: goldCredited})
 	return nil
 }
 

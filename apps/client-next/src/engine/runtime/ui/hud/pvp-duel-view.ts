@@ -1,0 +1,608 @@
+/*
+===========================================================================
+
+pvp-duel-view.ts - the ranked duel's windows and overlay as draw operations
+
+Port-only, custom (server SRO_PVP_QUEUE; Experimental row "PvP queue").
+Turns the duel feed (contracts/pvp-duel.ts) and the HUD's choices
+(hud/pvp-duel-hud.ts) into the Battle Arena windows' op shapes
+(hud/battle-arena-view.ts), whose painter ui.ts shares; ui.ts owns
+nothing else of them. Three pictures:
+
+  - the queue window: two mode cards (1v1, 2v2) with the player's
+    rating, record and place, and one Find Match / Leave Queue button
+    each; 2v2 names why it cannot start unless the player leads a party
+    of exactly two;
+  - the PvP Kings window: mode tabs, a podium for the board's top three
+    (the first crowned "PvP King"), the page's table and the player's
+    own row pinned under it, and a pager;
+  - the top-center overlay: the queue pill (time waited, the estimate,
+    Leave), and in a match the round and score, the phase line (the
+    protected countdown, the fight, the reset), the leash warning and
+    the verdict card.
+
+Every picture is native art the arena family already ships: the msgbox2
+frame over com_bg_tile_b, com_blacksquare_ boxes, com_mid_button02, the
+arena's small digits and team marks, and its verdict pictures.
+
+===========================================================================
+*/
+import type { UiRect } from "@/engine/contracts/ui";
+import type {
+	PvpDuelBoard,
+	PvpDuelBoardRow,
+	PvpDuelFeed,
+	PvpDuelMatch,
+	PvpDuelMode,
+	PvpDuelResult,
+	PvpDuelStanding
+} from "@/engine/contracts/pvp-duel";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import {
+	PVP_BOARD_MODE_ID,
+	PVP_BOARD_NEXT_ID,
+	PVP_BOARD_PREVIOUS_ID,
+	PVP_JOIN_ID,
+	PVP_LEAVE_ID
+} from "@/engine/foundation/gameplay/pvp-duel";
+
+type Color = readonly [number, number, number, number];
+
+/*
+================
+PvpDuelOp
+
+One draw operation, in screen pixels: the Battle Arena windows' shapes.
+================
+*/
+export type PvpDuelOp =
+	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
+	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; }
+	| { readonly kind: "frame"; readonly prefix: string; readonly rect: UiRect; }
+	| { readonly kind: "stretch"; readonly prefix: string; readonly rect: UiRect; }
+	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
+	| {
+		readonly kind: "text";
+		readonly value: string;
+		readonly rect: UiRect;
+		readonly color: Color;
+		readonly hAlign: number;
+		readonly vAlign: number;
+	}
+	| {
+		readonly kind: "button";
+		readonly id: string;
+		readonly label: string;
+		readonly rect: UiRect;
+		readonly texture: string;
+		readonly color: Color;
+		readonly selected: boolean;
+	};
+
+// The arena family's art (hud/battle-arena-view.ts).
+const ART = "Media/interface/";
+const MESSAGE_FRAME = ART + "messagebox/msgbox2_window_";
+const BLACK_SQUARE = ART + "ifcommon/com_blacksquare_";
+const TILE_B = nativeImage( ART + "ifcommon/bg_tile/com_bg_tile_b.ddj" );
+const BUTTON = nativeImage( ART + "ifcommon/com_mid_button02.ddj" );
+const SMALL_DIGIT = ART + "guild/gil_small_count_";
+const SMALL_COLON = nativeImage( ART + "guild/gil_small_count.ddj" );
+const OUR_MARK = nativeImage( ART + "guild/gil_red_dregon.ddj" );
+const THEIR_MARK = nativeImage( ART + "guild/gil_blue_tiger.ddj" );
+const VERDICT_WIN = nativeImage( ART + "guild/gil_win.ddj" );
+const VERDICT_LOSE = nativeImage( ART + "guild/gil_lose.ddj" );
+const VERDICT_DRAW = nativeImage( ART + "guild/gil_draw.ddj" );
+
+const WHITE: Color = [ 1, 1, 1, 1 ];
+const GREY: Color = [ 0.7, 0.7, 0.7, 1 ];
+const GOLD: Color = [ 1, 222 / 255, 0, 1 ];
+const SILVER: Color = [ 0.82, 0.86, 0.92, 1 ];
+const BRONZE: Color = [ 0.86, 0.56, 0.3, 1 ];
+const GREEN: Color = [ 0.45, 1, 0.45, 1 ];
+const RED: Color = [ 1, 0.35, 0.3, 1 ];
+const SHADE: Color = [ 0, 0, 0, 0.55 ];
+const HIGHLIGHT: Color = [ 1, 222 / 255, 0, 0.14 ];
+const PODIUM_COLORS = [ GOLD, SILVER, BRONZE ] as const;
+
+// The windows' title line (the arena's msgbox2 title).
+const TITLE_LEFT = 10, TITLE_TOP = 11, TITLE_HEIGHT = 12;
+const BODY_INSET = 16, BODY_TOP = 36;
+const LINE = 18;
+const BUTTON_HEIGHT = 24;
+
+// The queue window: two cards side by side.
+export const PVP_QUEUE_WIDTH = 440;
+export const PVP_QUEUE_HEIGHT = 262;
+const CARD_WIDTH = 196, CARD_HEIGHT = 172, CARD_GAP = 16;
+const CARD_BUTTON_WIDTH = 150;
+
+// The PvP Kings window: tabs, the podium, ten rows, the own row, the pager.
+export const PVP_KINGS_WIDTH = 520;
+export const PVP_KINGS_HEIGHT = 476;
+const TAB_WIDTH = 96;
+const PODIUM_TOP = 70, PODIUM_HEIGHT = 74, PODIUM_WIDTH = 150, PODIUM_RISE = 12;
+const TABLE_TOP = 158;
+const ROW_PITCH = 20;
+const PAGE_ROWS = 10;
+const PODIUM_PLACES = 3;
+// [left, width, hAlign] of rank, name, level, rating, record and win rate.
+const COLUMNS = [
+	[ 12, 44, 0 ],
+	[ 60, 170, 0 ],
+	[ 232, 44, 2 ],
+	[ 290, 56, 2 ],
+	[ 356, 80, 2 ],
+	[ 440, 56, 2 ]
+] as const;
+
+// The overlay: a pill at the screen's top center.
+const PILL_TOP = 6;
+const PILL_WIDTH = 320, PILL_HEIGHT = 50;
+const PILL_BUTTON_WIDTH = 64;
+const SCORE_DIGIT_SIZE = [ 12, 24 ] as const;
+const MARK_SIZE = 19;
+const VERDICT_SIZE = [ 181, 40 ] as const;
+
+const MS_PER_SECOND = 1000;
+const SECONDS_PER_MINUTE = 60;
+const PERCENT = 100;
+
+const MODE_NAMES: Readonly<Record<PvpDuelMode, string>> = { 1: "1 vs 1", 2: "2 vs 2" };
+const MODES: readonly PvpDuelMode[] = [ 1, 2 ];
+
+/*
+================
+clock
+
+Milliseconds as m:ss, never negative.
+================
+*/
+export function clock( ms: number ): string {
+	const seconds = Math.max( 0, Math.ceil( ms / MS_PER_SECOND ) );
+	const rest = seconds % SECONDS_PER_MINUTE;
+	return Math.floor( seconds / SECONDS_PER_MINUTE ) + ":" + (rest < 10 ? "0" : "") + rest;
+}
+
+/*
+================
+pvpDuelLiveMatch
+
+The feed's match while it stands: an over match past its end is gone
+(the server sent everyone home).
+================
+*/
+export function pvpDuelLiveMatch( feed: PvpDuelFeed | null | undefined, now: number ): PvpDuelMatch | null {
+	const match = feed?.match ?? null;
+	if ( !match || (match.phase === "over" && match.phaseEndsAtMs <= now) ) return null;
+	return match;
+}
+
+/*
+================
+winRate
+================
+*/
+function winRate( wins: number, losses: number ): string {
+	const games = wins + losses;
+	return games ? Math.round( wins * PERCENT / games ) + "%" : "-";
+}
+
+/*
+================
+opsBuilder
+
+The shared op helpers, at an origin.
+================
+*/
+function opsBuilder( ox: number, oy: number ) {
+	const ops: PvpDuelOp[] = [];
+	const at = ( r: UiRect ): UiRect => [ ox + r[0], oy + r[1], r[2], r[3] ];
+	return {
+		ops,
+		text( value: string, r: UiRect, color: Color = WHITE, hAlign = 0, vAlign = 1 ) {
+			ops.push( { kind: "text", value, rect: at( r ), color, hAlign, vAlign } );
+		},
+		button( id: string, label: string, r: UiRect, selected = false ) {
+			ops.push( { kind: "button", id, label, rect: at( r ), texture: BUTTON, color: WHITE, selected } );
+			ops.push( {
+				kind: "text",
+				value: label,
+				rect: at( r ),
+				color: selected ? GOLD : WHITE,
+				hAlign: 1,
+				vAlign: 1
+			} );
+		},
+		box( r: UiRect ) {
+			ops.push( { kind: "stretch", prefix: BLACK_SQUARE, rect: at( r ) } );
+		},
+		fill( r: UiRect, color: Color ) {
+			ops.push( { kind: "rect", rect: at( r ), color } );
+		},
+		image( path: string, r: UiRect ) {
+			ops.push( { kind: "image", path, rect: at( r ) } );
+		},
+		window( title: string, width: number, height: number ) {
+			ops.push( { kind: "tile", path: TILE_B, rect: at( [ 5, 34, width - 10, height - 40 ] ) } );
+			ops.push( { kind: "frame", prefix: MESSAGE_FRAME, rect: [ ox, oy, width, height ] } );
+			ops.push( {
+				kind: "text",
+				value: title,
+				rect: at( [ TITLE_LEFT, TITLE_TOP, width - 2 * TITLE_LEFT, TITLE_HEIGHT ] ),
+				color: WHITE,
+				hAlign: 1,
+				vAlign: 0
+			} );
+		}
+	};
+}
+
+// ============================================================================
+
+/*
+================
+PvpQueueViewInput
+
+What the queue window draws: where it sits, the feed (null until the
+status answer arrives) and the player's party (its size counting the
+player, and whether the player leads it).
+================
+*/
+export interface PvpQueueViewInput {
+	readonly origin: readonly [number, number];
+	readonly feed: PvpDuelFeed | null;
+	readonly party: { readonly size: number; readonly leader: boolean; };
+	readonly now: number;
+}
+
+/*
+================
+twoVsTwoBlock
+
+Why 2v2 cannot start from this player, or null when it can.
+================
+*/
+function twoVsTwoBlock( party: PvpQueueViewInput["party"] ): string | null {
+	if ( party.size !== 2 ) return "Needs a party of exactly two.";
+	if ( !party.leader ) return "Only the party leader can queue.";
+	return null;
+}
+
+/*
+================
+standingLines
+================
+*/
+function standingLines( standing: PvpDuelStanding ): readonly (readonly [string, Color])[] {
+	const place = standing.rank ? "Rank #" + standing.rank : "Unranked";
+	return [
+		[ "Rating " + (standing.rating || "-"), GOLD ],
+		[
+			standing.wins + " W  /  " + standing.losses + " L  (" + winRate( standing.wins, standing.losses ) + ")",
+			WHITE
+		],
+		[ place, GREY ]
+	];
+}
+
+/*
+================
+pvpQueueView
+
+The queue window: the two mode cards and the rules line.
+================
+*/
+export function pvpQueueView( input: PvpQueueViewInput ): PvpDuelOp[] {
+	const b = opsBuilder( input.origin[0], input.origin[1] );
+	const { feed } = input;
+	b.window( "PvP Queue", PVP_QUEUE_WIDTH, PVP_QUEUE_HEIGHT );
+	if ( !feed ) {
+		b.text(
+			"Asking the shard...",
+			[ BODY_INSET, PVP_QUEUE_HEIGHT / 2 - LINE / 2, PVP_QUEUE_WIDTH - 2 * BODY_INSET, LINE ],
+			GREY,
+			1
+		);
+		return b.ops;
+	}
+	MODES.forEach( ( mode, index ) => {
+		const left = BODY_INSET + index * (CARD_WIDTH + CARD_GAP);
+		const card: UiRect = [ left, BODY_TOP + 6, CARD_WIDTH, CARD_HEIGHT ];
+		const queued = feed.queue?.mode === mode;
+		b.box( card );
+		if ( queued ) b.fill( [ left + 3, card[1] + 3, CARD_WIDTH - 6, CARD_HEIGHT - 6 ], HIGHLIGHT );
+		b.text( MODE_NAMES[mode], [ left, card[1] + 10, CARD_WIDTH, LINE ], GOLD, 1 );
+		standingLines( feed.standings[mode - 1]! ).forEach( ( [value, color], line ) => {
+			b.text( value, [ left, card[1] + 40 + line * LINE, CARD_WIDTH, LINE ], color, 1 );
+		} );
+		const blocked = mode === 2 ? twoVsTwoBlock( input.party ) : null;
+		if ( blocked && !queued ) b.text( blocked, [ left, card[1] + 104, CARD_WIDTH, LINE ], RED, 1 );
+		const buttonRect: UiRect = [
+			left + (CARD_WIDTH - CARD_BUTTON_WIDTH) / 2,
+			card[1] + CARD_HEIGHT - BUTTON_HEIGHT - 12,
+			CARD_BUTTON_WIDTH,
+			BUTTON_HEIGHT
+		];
+		if ( queued ) b.button( PVP_LEAVE_ID, "Leave queue", buttonRect, true );
+		else if ( !feed.queue && !pvpDuelLiveMatch( feed, input.now ) && !blocked ) {
+			b.button( PVP_JOIN_ID + mode, "Find match", buttonRect );
+		}
+	} );
+	const status = pvpDuelLiveMatch( feed, input.now ) ?
+		"You are in a match." :
+		feed.queue ?
+		"Searching " + clock( input.now - feed.queue.sinceMs ) + "  -  estimated " + clock( feed.queue.estimateMs ) :
+		"First to 3 rounds wins. 20 s protected countdown, then fight.";
+	b.text( status, [ BODY_INSET, PVP_QUEUE_HEIGHT - 38, PVP_QUEUE_WIDTH - 2 * BODY_INSET, LINE ], GREY, 1 );
+	return b.ops;
+}
+
+// ============================================================================
+
+/*
+================
+PvpKingsViewInput
+
+What the board window draws: the mode on show and the page asked for;
+a board for another mode or page reads as no answer yet.
+================
+*/
+export interface PvpKingsViewInput {
+	readonly origin: readonly [number, number];
+	readonly board: PvpDuelBoard | null;
+	readonly mode: PvpDuelMode;
+	readonly page: number;
+}
+
+/*
+================
+rowCells
+================
+*/
+function rowCells( row: PvpDuelBoardRow ): readonly string[] {
+	return [
+		"#" + row.rank,
+		row.name,
+		String( row.level ),
+		String( row.rating ),
+		row.wins + " / " + row.losses,
+		winRate( row.wins, row.losses )
+	];
+}
+
+/*
+================
+podium
+
+The board's first three: the first in the middle, raised and crowned.
+================
+*/
+function podium( b: ReturnType<typeof opsBuilder>, rows: readonly PvpDuelBoardRow[] ) {
+	const order = [ 1, 0, 2 ];
+	order.forEach( ( place, slot ) => {
+		const row = rows[place];
+		if ( !row ) return;
+		const left = BODY_INSET + slot * (PODIUM_WIDTH + 12) + 12;
+		const top = PODIUM_TOP + (place === 0 ? 0 : PODIUM_RISE);
+		const color = PODIUM_COLORS[place]!;
+		b.box( [ left, top, PODIUM_WIDTH, PODIUM_HEIGHT - (place === 0 ? 0 : PODIUM_RISE) ] );
+		b.text( place === 0 ? "PvP King" : "#" + (place + 1), [ left, top + 6, PODIUM_WIDTH, LINE ], color, 1 );
+		b.text( row.name, [ left, top + 6 + LINE, PODIUM_WIDTH, LINE ], WHITE, 1 );
+		b.text( "Rating " + row.rating, [ left, top + 6 + 2 * LINE, PODIUM_WIDTH, LINE ], color, 1 );
+	} );
+}
+
+/*
+================
+tableRow
+================
+*/
+function tableRow( b: ReturnType<typeof opsBuilder>, values: readonly string[], top: number, color: Color ) {
+	values.forEach( ( value, i ) => {
+		const [left, width, hAlign] = COLUMNS[i]!;
+		b.text( value, [ BODY_INSET + left, top, width, ROW_PITCH ], color, hAlign );
+	} );
+}
+
+/*
+================
+pvpKingsView
+
+The PvP Kings window.
+================
+*/
+export function pvpKingsView( input: PvpKingsViewInput ): PvpDuelOp[] {
+	const b = opsBuilder( input.origin[0], input.origin[1] );
+	const board = input.board && input.board.mode === input.mode && input.board.page === input.page ?
+		input.board :
+		null;
+	b.window( "PvP Kings", PVP_KINGS_WIDTH, PVP_KINGS_HEIGHT );
+	MODES.forEach( ( mode, i ) => {
+		b.button( PVP_BOARD_MODE_ID + mode, MODE_NAMES[mode], [
+			BODY_INSET + i * (TAB_WIDTH + 6),
+			BODY_TOP + 2,
+			TAB_WIDTH,
+			BUTTON_HEIGHT
+		], mode === input.mode );
+	} );
+	const tableLeft = BODY_INSET, tableWidth = PVP_KINGS_WIDTH - 2 * BODY_INSET;
+	if ( !board ) {
+		b.text( "Waiting for the shard's answer.", [ tableLeft, TABLE_TOP + 60, tableWidth, LINE ], GREY, 1 );
+		return b.ops;
+	}
+	if ( board.page === 0 ) podium( b, board.rows.slice( 0, PODIUM_PLACES ) );
+	b.box( [ tableLeft - 4, TABLE_TOP - 4, tableWidth + 8, (PAGE_ROWS + 1) * ROW_PITCH + 12 ] );
+	tableRow( b, [ "Rank", "Name", "Level", "Rating", "W / L", "Win %" ], TABLE_TOP, GREY );
+	board.rows.slice( 0, PAGE_ROWS ).forEach( ( row, i ) => {
+		const top = TABLE_TOP + (i + 1) * ROW_PITCH;
+		if ( row.name === board.own?.name ) b.fill( [ tableLeft, top, tableWidth, ROW_PITCH ], HIGHLIGHT );
+		tableRow( b, rowCells( row ), top, PODIUM_COLORS[row.rank - 1] ?? WHITE );
+	} );
+	if ( board.rows.length === 0 ) {
+		b.text( "No ranked players yet.", [ tableLeft, TABLE_TOP + 3 * ROW_PITCH, tableWidth, LINE ], GREY, 1 );
+	}
+	const ownTop = TABLE_TOP + (PAGE_ROWS + 1) * ROW_PITCH + 14;
+	if ( board.own ) tableRow( b, rowCells( board.own ), ownTop, GOLD );
+	else b.text( "Play a ranked match to appear here.", [ tableLeft, ownTop, tableWidth, ROW_PITCH ], GREY, 1 );
+	const pagerTop = PVP_KINGS_HEIGHT - 44;
+	if ( board.page > 0 ) {
+		b.button( PVP_BOARD_PREVIOUS_ID, "<", [ PVP_KINGS_WIDTH / 2 - 110, pagerTop, 40, BUTTON_HEIGHT ] );
+	}
+	b.text(
+		"Page " + (board.page + 1) + " / " + Math.max( 1, board.pages ),
+		[ PVP_KINGS_WIDTH / 2 - 60, pagerTop, 120, BUTTON_HEIGHT ],
+		WHITE,
+		1
+	);
+	if ( board.page + 1 < board.pages ) {
+		b.button( PVP_BOARD_NEXT_ID, ">", [ PVP_KINGS_WIDTH / 2 + 70, pagerTop, 40, BUTTON_HEIGHT ] );
+	}
+	return b.ops;
+}
+
+// ============================================================================
+
+/*
+================
+PvpDuelOverlayInput
+
+What the top-center overlay draws this frame; resultUntil is when the
+verdict card goes (hud/pvp-duel-hud.ts), 0 for none.
+================
+*/
+export interface PvpDuelOverlayInput {
+	readonly screenWidth: number;
+	readonly feed: PvpDuelFeed;
+	readonly now: number;
+	readonly resultUntil: number;
+}
+
+/*
+================
+digitOps
+
+A number in the arena's small digits, left edge at x.
+================
+*/
+function digitOps( b: ReturnType<typeof opsBuilder>, value: number, x: number, y: number ): number {
+	const digits = String( Math.max( 0, Math.trunc( value ) ) );
+	[ ...digits ].forEach( ( digit, i ) => {
+		b.image( nativeImage( SMALL_DIGIT + digit + ".ddj" ), [
+			x + i * SCORE_DIGIT_SIZE[0],
+			y,
+			SCORE_DIGIT_SIZE[0],
+			SCORE_DIGIT_SIZE[1]
+		] );
+	} );
+	return digits.length * SCORE_DIGIT_SIZE[0];
+}
+
+/*
+================
+phaseLine
+
+The match's phase as one line and its color.
+================
+*/
+function phaseLine( match: PvpDuelMatch, now: number ): readonly [string, Color] {
+	const left = clock( match.phaseEndsAtMs - now );
+	if ( match.phase === "countdown" ) return [ "Protected - the round starts in " + left, GOLD ];
+	if ( match.phase === "fight" ) return [ "FIGHT!  " + left + " left", RED ];
+	if ( match.phase === "reset" ) return [ "Next round in " + left, WHITE ];
+	return [ "Match over - going home in " + left, WHITE ];
+}
+
+/*
+================
+scoreOps
+
+Round, then our mark and wins, the colon, their wins and mark, centred
+at cx on the pill's first line.
+================
+*/
+function scoreOps( b: ReturnType<typeof opsBuilder>, match: PvpDuelMatch, cx: number, y: number ) {
+	const width = 2 * MARK_SIZE + 2 * SCORE_DIGIT_SIZE[0] + 3 * 8 + SCORE_DIGIT_SIZE[0];
+	let x = cx - width / 2;
+	b.text( "Round " + match.round, [ x - 84, y, 76, SCORE_DIGIT_SIZE[1] ], WHITE, 2 );
+	b.image( OUR_MARK, [ x, y + 2, MARK_SIZE, MARK_SIZE ] );
+	x += MARK_SIZE + 8;
+	x += digitOps( b, match.ours, x, y ) + 4;
+	b.image( SMALL_COLON, [ x, y, SCORE_DIGIT_SIZE[0], SCORE_DIGIT_SIZE[1] ] );
+	x += SCORE_DIGIT_SIZE[0] + 4;
+	x += digitOps( b, match.theirs, x, y ) + 8;
+	b.image( THEIR_MARK, [ x, y + 2, MARK_SIZE, MARK_SIZE ] );
+	b.text( "First to 3", [ x + MARK_SIZE + 8, y, 76, SCORE_DIGIT_SIZE[1] ], GREY, 0 );
+}
+
+/*
+================
+verdictOps
+================
+*/
+function verdictOps( b: ReturnType<typeof opsBuilder>, result: PvpDuelResult, cx: number, y: number ) {
+	const art = result.outcome === "win" ? VERDICT_WIN : result.outcome === "loss" ? VERDICT_LOSE : VERDICT_DRAW;
+	b.image( art, [ cx - VERDICT_SIZE[0] / 2, y, VERDICT_SIZE[0], VERDICT_SIZE[1] ] );
+	const delta = result.delta > 0 ? "+" + result.delta : String( result.delta );
+	const line = result.outcome === "void" ?
+		"Void - ratings unchanged" :
+		"Rating " + delta + "  (" + result.rating + ")";
+	b.text(
+		line,
+		[ cx - PILL_WIDTH / 2, y + VERDICT_SIZE[1] + 2, PILL_WIDTH, LINE ],
+		result.delta >= 0 ? GREEN : RED,
+		1
+	);
+}
+
+/*
+================
+pvpDuelOverlay
+
+The top-center overlay, or nothing outside a queue, a match and the
+verdict's window.
+================
+*/
+export function pvpDuelOverlay( input: PvpDuelOverlayInput ): PvpDuelOp[] {
+	const { feed, now } = input;
+	const cx = input.screenWidth / 2;
+	const b = opsBuilder( 0, 0 );
+	const pill: UiRect = [ cx - PILL_WIDTH / 2, PILL_TOP, PILL_WIDTH, PILL_HEIGHT ];
+	if ( feed.result && input.resultUntil > now ) {
+		verdictOps( b, feed.result, cx, PILL_TOP + 4 );
+		return b.ops;
+	}
+	const match = pvpDuelLiveMatch( feed, now );
+	if ( match ) {
+		b.fill( pill, SHADE );
+		b.box( pill );
+		scoreOps( b, match, cx, PILL_TOP + 3 );
+		const [line, color] = feed.leashForfeitAtMs !== null ?
+			[ "Return to the fight! Forfeit in " + clock( feed.leashForfeitAtMs - now ), RED ] as const :
+			phaseLine( match, now );
+		b.text( line, [ pill[0], PILL_TOP + 28, PILL_WIDTH, LINE ], color, 1 );
+		return b.ops;
+	}
+	if ( !feed.queue ) return b.ops;
+	b.fill( pill, SHADE );
+	b.box( pill );
+	const textWidth = PILL_WIDTH - PILL_BUTTON_WIDTH - 24;
+	b.text(
+		"Finding " + MODE_NAMES[feed.queue.mode] + " match  " + clock( now - feed.queue.sinceMs ),
+		[ pill[0] + 12, PILL_TOP + 6, textWidth, LINE ],
+		GOLD,
+		0
+	);
+	b.text(
+		"Estimated wait " + clock( feed.queue.estimateMs ),
+		[ pill[0] + 12, PILL_TOP + 26, textWidth, LINE ],
+		GREY,
+		0
+	);
+	b.button( PVP_LEAVE_ID, "Leave", [
+		pill[0] + PILL_WIDTH - PILL_BUTTON_WIDTH - 10,
+		PILL_TOP + 13,
+		PILL_BUTTON_WIDTH,
+		BUTTON_HEIGHT
+	] );
+	return b.ops;
+}

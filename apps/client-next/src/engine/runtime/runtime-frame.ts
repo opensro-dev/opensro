@@ -289,13 +289,16 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	================
 	presentWorldState
 
-	The mall preview's state, the weather and the seasonal decoration the
-	server's event groups set.
+	The mall preview's state, the weather (a ranked duel's rain too) and
+	the seasonal decoration the server's event groups set.
 	================
 	*/
 	function presentWorldState( worldPresented: boolean ) {
 		ui.mallPreviewState( characters.mallPreviewState() );
-		const eventRain = characters.eventRain();
+		// Port-only, custom (SRO_PVP_QUEUE): a standing duel brings the
+		// same dark rain as Cerberus' row until the match is over.
+		const duel = presentation.gameplay()?.pvpDuel?.match;
+		const eventRain = characters.eventRain() || (!!duel && duel.phase !== "over");
 		renderer.setWeather(
 			worldPresented ? { ...(presentation.gameplay()?.weather ?? CLEAR_WEATHER), eventRain } : null
 		);

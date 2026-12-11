@@ -283,6 +283,7 @@ export function createCharacterDraws( ports: DrawPorts ) {
 	return {
 		prepareGroup,
 		boneUploadBytes: () => mesh.boneUploadBytes(),
+		takeDegradations: () => mesh.takeDegradations(),
 		/*
 		================
 		beginFrame

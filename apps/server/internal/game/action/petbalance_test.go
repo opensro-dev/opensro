@@ -83,19 +83,19 @@ func TestPetGearHealthProjection(t *testing.T) {
 	equipShippedPet(t, rt, c, items, "COS_P_WOLF_090")
 	c.ActiveCOS.Level = 90
 	rt.AttackPetExpansion = true
-	bare, _ := rt.cosReference(c.ActiveCOS)
+	bare, _ := rt.cosReference(c.ActiveCOS, nil)
 	for _, d := range companion.D.Gear {
 		for i, g := range d.Items {
 			c.ActiveCOS.Training.Gear[i] = domain.PetGear{RefObjID: g.ID}
 		}
-		geared, _ := rt.cosReference(c.ActiveCOS)
-		want := bare.MaxHP * uint32(d.Degree+1)
+		geared, _ := rt.cosReference(c.ActiveCOS, nil)
+		want := [...]uint32{44166, 48898, 53630, 58362, 63094, 67826, 72559, 77291, 80840, 92670}[d.Degree-1]
 		if geared.MaxHP != want || geared.Parameters.MaxHP != want {
 			t.Fatalf("D%d max HP=%d/%d, want %d", d.Degree, geared.MaxHP, geared.Parameters.MaxHP, want)
 		}
 	}
 	rt.AttackPetExpansion = false
-	off, _ := rt.cosReference(c.ActiveCOS)
+	off, _ := rt.cosReference(c.ActiveCOS, nil)
 	if off.MaxHP != bare.MaxHP {
 		t.Fatal("gear changed expansion-off health")
 	}
@@ -110,15 +110,15 @@ func TestPetGearHealthChangesDoNotCreateHealing(t *testing.T) {
 	rt, _, c, _ := newPetCombatRuntime(t, 10000, attackPetBand)
 	makeTrainedPet(rt, c, "COS_P_BEAR_090", 90)
 	rt.AttackPetExpansion = true
-	bare, _ := rt.cosReference(c.ActiveCOS)
+	bare, _ := rt.cosReference(c.ActiveCOS, nil)
 	c.ActiveCOS.CurrentHP = bare.MaxHP / 2
 	before := c.ActiveCOS.CurrentHP
 	gear := companion.D.Gear[8].Items[0]
 	grantGear(t, rt, c, gear.ID)
 	row, _ := bagItem(c, gear.Codename)
 	train(rt, c, petTrainingEquip, uint8(row.Slot))
-	worn, _ := rt.cosReference(c.ActiveCOS)
-	if worn.MaxHP != bare.MaxHP*4 || c.ActiveCOS.CurrentHP != before {
+	worn, _ := rt.cosReference(c.ActiveCOS, nil)
+	if worn.MaxHP != (bare.MaxHP*135+50)/100 || c.ActiveCOS.CurrentHP != before {
 		t.Fatal("equipping failed to raise capacity without healing")
 	}
 	c.ActiveCOS.CurrentHP = worn.MaxHP

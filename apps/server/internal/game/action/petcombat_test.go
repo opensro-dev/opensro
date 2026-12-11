@@ -279,7 +279,7 @@ func TestAttackPetKillOfACOSBooksMurderForItsOwner(t *testing.T) {
 	transport := victim.ActiveCOS
 	transport.Level = uint8(rewardLevel(c)) + 4
 	transport.CurrentHP = 1
-	attackerRef, ok := rt.cosReference(c.ActiveCOS)
+	attackerRef, ok := rt.cosReference(c.ActiveCOS, nil)
 	if !ok {
 		t.Fatal("the attack pet has no reference")
 	}

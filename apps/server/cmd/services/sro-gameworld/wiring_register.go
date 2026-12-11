@@ -383,6 +383,10 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 		return fmt.Errorf("quest runtime: %w", err)
 	}
 	game.quests = quests
+	// Port-only, custom (the Job War daily): the job EXP a daily pays goes
+	// through the progression owner inside the reward door, scaled to the
+	// grade and outside the week's contribution.
+	quests.ApplyJobExperience = stats.QuestJobExperienceUpdater()
 	game.items.InstanceEventSink = func(event action.InstanceEvent) {
 		quests.DispatchInstanceEvent(quest.InstanceEvent{
 			Kind:       quest.InstanceEventKind(event.Kind),
@@ -407,6 +411,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	// with the quest composition (wiring_quests.go).
 	game.wireQuestDoors(quests)
 	game.items.UpdateExperience = stats.ExperienceUpdater()
+	game.items.UpdateHuntExperience = stats.HuntExperienceUpdater(game.items.EscrowFellowSkillExperience)
 	// SRO_SKIN_CHANGE_RULES: the starter skin scroll leaves at level 41.
 	stats.LevelsGained = game.items.RetireStarterSkinScroll
 	// The Academy cumulated buff earns and drains on each member's kill

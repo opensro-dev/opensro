@@ -233,6 +233,7 @@ func (rt *Runtime) monsterStrikeCOS(in monsterStrikeInput, owner *enterworld.Cha
 	// Companion attackers also reuse this function. Only a population
 	// monster may encounter the pilot's defensive gear bonus.
 	if populationMonster {
+		rt.applyFellowAbsorption(&defender, owner, pet)
 		defender = rt.petTrainingDefense(owner, pet, ref.MaxHP, defender)
 	}
 	var displacement *playerDisplacement
@@ -291,7 +292,7 @@ func (rt *Runtime) monsterStrikeCOS(in monsterStrikeInput, owner *enterworld.Cha
 			}
 		}
 		if live.Training.Rows != previousRows {
-			hit.strike.private = append(hit.strike.private, rt.petTrainingStateFrames(live, nowMs)...)
+			hit.strike.private = append(hit.strike.private, rt.petTrainingStateFrames(live, nowMs, owner)...)
 		}
 		return true
 	}) {
@@ -387,7 +388,7 @@ func (rt *Runtime) applyCOSHitInDoor(divisionID string, hit *cosHit, nowMs int64
 			blockFrames := rt.gainPetSpirit(divisionID, owner, live, nowMs)
 			spiritFrames = append(spiritFrames, blockFrames...)
 			if len(blockFrames) > 0 {
-				spiritPrivate = append(spiritPrivate, rt.petTrainingStateFrames(live, nowMs)...)
+				spiritPrivate = append(spiritPrivate, rt.petTrainingStateFrames(live, nowMs, owner)...)
 			}
 		}
 		strike.fatal = live.CurrentHP == 0
@@ -402,7 +403,7 @@ func (rt *Runtime) applyCOSHitInDoor(divisionID string, hit *cosHit, nowMs int64
 		hit.block.private = append(hit.block.private, spiritPrivate...)
 	}
 	block := hit.block
-	if ref, ok := rt.cosReference(live); ok {
+	if ref, ok := rt.cosReference(live, owner); ok {
 		block.ref = ref
 	}
 	if !strike.fatal && hit.displacement != nil && hit.displaceAt < len(strike.impacts) {
@@ -477,6 +478,13 @@ func (rt *Runtime) publishCOSHit(hit *cosHit) monsterStrike {
 		if landed {
 			rt.ServerActorHit(hit.block.division, hit.owner.Name, hit.winnerName, 0, false, rt.Now().UnixMilli())
 		}
+	}
+	if hit.ref != nil && hit.ref.TidWord>>11 == attackPetBand && hit.pet.BroodStage == 0 {
+		lane := petDamageFromPlayerOrPet
+		if hit.monsterSource {
+			lane = petDamageFromMonster
+		}
+		rt.countPetDamage(lane, strike.impacts)
 	}
 	strike.public = append(strike.public, wire.Frame{
 		Opcode:  simulation.OpVitalsUpdate,

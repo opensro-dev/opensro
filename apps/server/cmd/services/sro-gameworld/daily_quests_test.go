@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/quest"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -29,6 +30,8 @@ reason the dailies were closed with.
 type fakeDailyDefinitions struct {
 	loaded map[string]bool
 	closed string
+	// closedCodes is each codename closed one by one, with its reason.
+	closedCodes map[string]string
 }
 
 func (f *fakeDailyDefinitions) ByCodename(code string) (*quest.Definition, bool) {
@@ -40,6 +43,15 @@ func (f *fakeDailyDefinitions) ByCodename(code string) (*quest.Definition, bool)
 
 func (f *fakeDailyDefinitions) CloseDailyQuests(reason string) {
 	f.closed = reason
+}
+
+func (f *fakeDailyDefinitions) CloseDailyQuestCodenames(codes []string, reason string) {
+	if f.closedCodes == nil {
+		f.closedCodes = map[string]string{}
+	}
+	for _, code := range codes {
+		f.closedCodes[code] = reason
+	}
 }
 
 /*
@@ -91,5 +103,36 @@ func TestApplyDailyQuestSwitch(t *testing.T) {
 				t.Fatalf("closed = %q, want closed %v", tc.defs.closed, tc.wantClosed)
 			}
 		})
+	}
+}
+
+/*
+================
+TestDailyQuestJobWarRowClosedWithoutJobWar
+
+The Job War daily could never be done on a shard without the event: with
+the dailies on and SRO_JOB_WAR off it alone is closed; with the event on
+it stays open.
+================
+*/
+func TestDailyQuestJobWarRowClosedWithoutJobWar(t *testing.T) {
+	const jobWarDaily = "QSP_PORT_DAILY_WC_JOBWAR_CARAVAN"
+	t.Setenv(quest.EnvDailyQuests, "on")
+	t.Setenv(simulation.EnvDailyQuestManagers, "on")
+	t.Setenv(monster.EnvJobWar, "")
+	off := allDailiesLoaded()
+	if err := applyDailyQuestSwitch(off); err != nil {
+		t.Fatal(err)
+	}
+	if off.closedCodes[jobWarDaily] != "SRO_JOB_WAR is off" || len(off.closedCodes) != 1 || off.closed != "" {
+		t.Fatalf("closed %q, one by one %v; want only the Job War daily", off.closed, off.closedCodes)
+	}
+	t.Setenv(monster.EnvJobWar, "on")
+	on := allDailiesLoaded()
+	if err := applyDailyQuestSwitch(on); err != nil {
+		t.Fatal(err)
+	}
+	if len(on.closedCodes) != 0 || on.closed != "" {
+		t.Fatalf("with the event on, closed %q / %v", on.closed, on.closedCodes)
 	}
 }

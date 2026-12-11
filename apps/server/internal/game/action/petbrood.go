@@ -88,7 +88,7 @@ func (rt *Runtime) castCrowBrood(division string, owner *enterworld.Character, g
 		source.Training.Rows[skill.Row] = row
 		companion.StartRow(&source.Training, skill.Row, skill, level, now, mods)
 		source.Training.Queued = 0
-		private = rt.petTrainingStateFrames(source, now)
+		private = rt.petTrainingStateFrames(source, now, owner)
 		return true
 	}) {
 		return petTrainingReceipt("No stored cast or the live egg/clone limit is reached.")
@@ -386,7 +386,7 @@ func (rt *Runtime) crowBroodJudge(key petOwnerKey, state *petSession, now int64)
 		// nothing to remove, so the town read is only paid by a
 		// tick that could actually retire a brood pet.
 		if petCount > 0 {
-			valid = source != nil && rt.AttackPetExpansion && source.Summoned && source.CurrentHP > 0 &&
+			valid = source != nil && rt.petExpansionAllowed(live, source) && source.Summoned && source.CurrentHP > 0 &&
 				enterworld.CharacterAlive(live) && !rt.inTown(key.division, live)
 		}
 	}
@@ -444,7 +444,7 @@ func (rt *Runtime) crowBroodRecharge(key petOwnerKey, state *petSession, now int
 			return false
 		}
 		live.Training.Rows[1] = row
-		reuse = rt.petTrainingStateFrames(live, now)
+		reuse = rt.petTrainingStateFrames(live, now, state.character)
 		return true
 	})
 	return reuse
@@ -520,7 +520,7 @@ func (rt *Runtime) advanceCrowBroodSession(key petOwnerKey, state *petSession, n
 	valid := false
 	if snapshot != nil {
 		source := crowBroodSource(snapshot, key.gid)
-		valid = source != nil && rt.AttackPetExpansion && source.Summoned && source.CurrentHP > 0 && enterworld.CharacterAlive(snapshot) && !rt.inTown(key.division, snapshot)
+		valid = source != nil && rt.petExpansionAllowed(snapshot, source) && source.Summoned && source.CurrentHP > 0 && enterworld.CharacterAlive(snapshot) && !rt.inTown(key.division, snapshot)
 	}
 	var output []wire.Frame
 	reuse := rt.crowBroodRecharge(key, state, now)
@@ -605,7 +605,7 @@ func (rt *Runtime) broodDeathStorm(key petOwnerKey, state *petSession, snapshot 
 	at := state.broodAt
 	visual := wire.Frame{Opcode: broodWindOpcode, Payload: wire.NewWriter(18).U32(pet.GID).U16(at.RegionID).F32(float32(at.X)).F32(float32(at.Y)).F32(float32(at.Z)).Payload()}
 	rt.queueMonsterLegFrames(rt.sealTickPrivate([]simulation.DivisionFrames{{DivisionID: key.division, SourceGID: key.gid, Frames: simFrames([]wire.Frame{visual})}}))
-	ref, ok := rt.cosReference(pet)
+	ref, ok := rt.cosReference(pet, snapshot)
 	if !ok || rt.Monsters == nil {
 		return
 	}
@@ -627,7 +627,7 @@ func (rt *Runtime) broodDeathStorm(key petOwnerKey, state *petSession, snapshot 
 			continue
 		}
 		intent := petCombatIntent{}
-		skill, found := rt.petAttackSkill(step, &intent, simulation.AttackTarget{})
+		skill, found := rt.petAttackSkill(step, &intent, simulation.AttackTarget{}, true)
 		if !found {
 			continue
 		}

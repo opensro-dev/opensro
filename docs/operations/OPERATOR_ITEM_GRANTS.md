@@ -46,3 +46,46 @@ must be inspected with `GET /internal/operations/player?character=CodexProbe`
 and the shard's `operator-audit.jsonl` before submitting a new ID. The response
 includes the character's inventory and storage health. This is at-most-once
 admission, not a promise that a failed HTTP response means no items were added.
+
+## Restoring a lost item exactly
+
+A grant makes a +0 item with no blues. To give back one specific item, use
+`action: "restore-item"`: it puts back the exact row, with its plus, stats and
+blues.
+
+**Where the row comes from.** Whenever a character loses a single item with
+a plus, or any Seal item (Star, Moon, Sun), the item ledger saves the whole
+row in `item_row_ledger`. That covers any door: an NPC sale, a drop, a
+destroy, a trade, a deposit or an operator removal. The table is in the
+shard's `state.db`. Rows are kept for 7 days. A +0 item with random blues and
+item stacks only get the usual codename count in `item_ledger`. Read the rows
+without writing to the database:
+
+```sh
+sqlite3 -readonly state.db "SELECT r.seq, datetime(r.at_ms/1000,'unixepoch'), r.door, r.item, r.row
+FROM item_row_ledger r JOIN characters c ON c.id = r.char_id AND c.division = r.division
+WHERE c.name_lower = 'bambukiller' ORDER BY r.seq"
+```
+
+**The request.** Paste the `row` column as it is:
+
+```json
+{
+  "id": "unique-request-id-at-least-16-characters",
+  "operator": "local-operator",
+  "character": "Bambukiller",
+  "action": "restore-item",
+  "reason": "Give back the ring a bot sold to the NPC",
+  "row": { "slot": 14, "refObjId": 42373, "codename": "ITEM_CH_RING_10_A_RARE", "typeFlags": 6828, "plus": 10, "varianceBits": "825", "durability": 1, "stackCount": 1, "magicOptions": [4294967493] }
+}
+```
+
+**What happens.**
+- The item lands in the first free bag slot, which the response names.
+- The restore goes on the item ledger under `operator-restore-item`.
+- A row with an unknown field, with no plus and not a Seal item, a stack,
+  or a codename that doesn't match its reference ID is refused, and nothing
+  changes.
+- A full bag, an open exchange or a stall is refused the same way.
+
+Each restore takes one row, so restore two items with two requests.

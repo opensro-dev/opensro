@@ -386,15 +386,20 @@ export function createGpuSockets( poses: CharacterPoses ) {
 	================
 	targetRow
 
-	Job's row in each of group's skinned draws: a ribbon, particle, cloth
-	or emission draw places its row another way.
+	Job's row in each of group's mesh draws: a ribbon, particle or emission
+	draw places its row another way. A cloth draw is a mesh draw: its
+	vertices live in the body's skeleton space and its row carries the
+	world, as native draws every submesh of an object under the one world
+	it sets, the dynamic cloth batch (A5CF10) included
+	(CObjRendererVS_RenderObjectBatch A5EE80). Left out, a rider's avatar
+	dress kept the CPU row and was drawn at the mount's feet (#6104).
 	================
 	*/
 	function targetRow( group: GroupFrame, job: number, row: number ) {
 		for ( let p = 0; p < group.batch.draws.length; p++ ) {
 			const draw = group.batch.draws[p], primitive = group.model.primitives[p];
 			if ( !draw || !primitive || group.batch.particles[p] ) continue;
-			if ( !primitive.emission && !primitive.ribbon && !primitive.cloth ) writer.target( job, draw, row );
+			if ( !primitive.emission && !primitive.ribbon ) writer.target( job, draw, row );
 		}
 	}
 

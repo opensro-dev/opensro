@@ -16,6 +16,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const { createViewer } = await import( "../../src/engine/runtime/viewer/viewer.ts" );
+const { createViewerTimeline } = await import( "../../src/engine/runtime/viewer/viewer-timeline.ts" );
+
+/*
+================
+quietTimeline
+
+The load timeline a test host carries: a still clock and no log.
+================
+*/
+function quietTimeline() {
+	return {
+		timeline: createViewerTimeline( false, { now: () => 0, origin: 0, log() {} } ),
+		downloads: () => []
+	};
+}
 // The page globals the viewer installs (__viewerStill, __viewerNext), untyped
 // in this test: the fakes stand in for browser objects.
 const scope = /** @type {any} */ (globalThis);
@@ -33,6 +48,7 @@ function fakeHost( search, known ) {
 	const lifecycle = /** @type {any[]} */ ([]);
 	let wakes = 0;
 	const host = {
+		...quietTimeline(),
 		canvas: { width: 0, height: 0 },
 		picture: { clientWidth: 0, clientHeight: 0, addEventListener() {} },
 		search,
@@ -161,6 +177,7 @@ drawn. Counts the still readbacks, which never answer.
 function framingHost( search, known, glowing ) {
 	let reads = 0;
 	const host = {
+		...quietTimeline(),
 		canvas: { width: 100, height: 100 },
 		picture: { clientWidth: 100, clientHeight: 100, addEventListener() {} },
 		search,
@@ -216,6 +233,7 @@ answer, so a still that reaches one is known by the read count alone.
 function latchHost( search ) {
 	let reads = 0, latched = null, readyNow = false;
 	const host = {
+		...quietTimeline(),
 		canvas: { width: 100, height: 100 },
 		picture: { clientWidth: 100, clientHeight: 100, addEventListener() {} },
 		search,
@@ -349,6 +367,7 @@ function clockHost( search, loadFrames ) {
 	let reads = 0, frames = 0;
 	const steps = /** @type {number[]} */ ([]);
 	const host = {
+		...quietTimeline(),
 		canvas: { width: 100, height: 100 },
 		picture: { clientWidth: 100, clientHeight: 100, addEventListener() {} },
 		search,

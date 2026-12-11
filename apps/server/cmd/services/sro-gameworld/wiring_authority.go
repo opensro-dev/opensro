@@ -215,6 +215,15 @@ func loadAuthorityTextdata(devPaths enterworld.DevPaths) (authorityTextdata, err
 		}
 		log.Infof("trade: %s priced %d trade goods x%d (port-only, not native)", action.EnvTradeTiers, scaled, enterworld.TradeGoodsPriceFactor)
 	}
+	// Port-only, tuning: the Unicorn summon trades, sells, stores and
+	// stacks like the Rudolph (SRO_UNICORN_LIKE_RUDOLPH, enterworld/unicornmount.go).
+	if enterworld.UnicornLikeRudolphFromEnv() {
+		changed, err := textdata.Items.ApplyUnicornLikeRudolph()
+		if err != nil {
+			return authorityTextdata{}, err
+		}
+		log.Infof("items: %s copied the Rudolph's trade and stack columns onto the Unicorn: %v (port-only, not native)", enterworld.EnvUnicornLikeRudolph, changed)
+	}
 	// Port-only, not native: the Item Mall transports move 1.5 times as fast.
 	if enterworld.MallTransportSpeedFromEnv() {
 		scaled, err := textdata.Items.ApplyMallTransportSpeed()

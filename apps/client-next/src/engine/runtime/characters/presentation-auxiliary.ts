@@ -328,7 +328,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 	const stages = createStagePresentation( republish );
 	const auxiliaryActors = new Map<
 		number,
-		Map<number, AuxiliaryChild>
+		Map<string, AuxiliaryChild>
 	>();
 	// Each published auxiliary entry's ambient set, read once per entry.
 	const auxiliaryParticles = new WeakMap<object, readonly ModelParticle[]>();
@@ -666,7 +666,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 					children = new Map();
 					auxiliaryActors.set( entity.gid, children );
 				}
-				const alive = new Set<number>();
+				const alive = new Set<string>();
 				let moving = (localMover( entity.gid ) ? gameplay!.moving : entity.moving) ?? false;
 				const requested = auxiliaryLocomotion( {
 					mounted: entity.mountedOn !== undefined,
@@ -680,9 +680,11 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 				} );
 				for ( let rowIndex = 0, rowList = entries; rowIndex < rowList.length; rowIndex++ ) {
 					const { id, entry } = rowList[rowIndex]!;
-					alive.add( id );
-					let child = children.get( id );
-					if ( !child || child.model !== entry.glb ) {
+					// One worn item may have two independent animated handles.
+					const key = `${id}:${entry.glb}`;
+					alive.add( key );
+					let child = children.get( key );
+					if ( !child ) {
 						child = {
 							gid: allocateActor(),
 							model: entry.glb,
@@ -691,7 +693,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 							dispatch: createAnimationDispatch(),
 							selection: createModelAnimation()
 						};
-						children.set( id, child );
+						children.set( key, child );
 					}
 					// 8E8340 retains the existing track on a missing lookup. Wing
 					// BSRs have state 0 and 7, but no fabricated walk animation.

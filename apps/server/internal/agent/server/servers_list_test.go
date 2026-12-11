@@ -85,8 +85,8 @@ func TestTitleServerListOffersOnlyThePublicShard(t *testing.T) {
 		t.Fatalf("title server list = %+v, want exactly one row", servers)
 	}
 	row := servers[0]
-	if row.ID != "global-official" || row.Name != "OpenSRO" || !row.Operating {
-		t.Fatalf("title server row = %+v, want the operating OpenSRO shard", row)
+	if row.ID != "global-official" || row.Name != "OpenSRO [TEST]" || !row.Operating {
+		t.Fatalf("title server row = %+v, want the operating \"OpenSRO [TEST]\" shard", row)
 	}
 }
 

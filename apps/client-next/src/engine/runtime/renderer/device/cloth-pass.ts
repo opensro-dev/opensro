@@ -354,8 +354,11 @@ type ClothState = {
 	paramWords: Uint32Array;
 	paramFloats: Float32Array;
 	binding: GPUBindGroup | undefined;
-	// The draw buffers binding was made over (skin, bones, instances).
-	bound: readonly (GPUBuffer | undefined)[];
+	// What binding was made over: the skin buffer and the bones' and
+	// instances' bindings. A binding, not its buffer: an instance table
+	// that grows may get a range of the same slab (buffer-slabs.ts), and
+	// the old range's bytes go to another draw.
+	bound: readonly (GPUBuffer | GPUBufferBinding | undefined)[];
 };
 
 /*
@@ -451,9 +454,9 @@ export function createClothPass( device: GPUDevice, registry: DrawRegistry, reti
 		if ( !meta || !meta.clothBase ) return undefined;
 		const bones = meta.drawn.bones, instances = meta.drawn.instances;
 		const bound = cloth.bound;
-		const same = bound[0] === meta.skin && bound[1] === bones.buffer && bound[2] === instances.buffer;
+		const same = bound[0] === meta.skin && bound[1] === bones && bound[2] === instances;
 		if ( cloth.binding && same ) return cloth.binding;
-		cloth.bound = [ meta.skin, bones.buffer, instances.buffer ];
+		cloth.bound = [ meta.skin, bones, instances ];
 		cloth.binding = device.createBindGroup( {
 			label: "cloth-solver",
 			layout,

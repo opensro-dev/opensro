@@ -1,5 +1,8 @@
 {
-  "schedule": [],
+  "schedule": [
+    { "at": "14:00", "days": "daily", "route": "donwhang-hotan" },
+    { "at": "20:00", "days": "daily", "route": "donwhang-hotan" }
+  ],
   "announceMinutes": [10, 5, 1],
   "radius": 600,
   "routes": {

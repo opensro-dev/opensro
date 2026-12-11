@@ -123,6 +123,12 @@ func TestGrowthPetAliasesUseWolfCombatStats(t *testing.T) {
 	}
 	t.Setenv(companion.EnvAttackPetExpansion, "on")
 	items.ApplyAttackPetExpansion()
+	native, found := items.NativeAttackPetReference(fellow.Codename)
+	if !found || native.MaxHP != 800 || native.Parameters.PhysicalDefense != 0 {
+		t.Fatalf("native Fellow baseline lost: %+v", native)
+	}
+	fellow, _ = items.CharacterRefByCodename(fellow.Codename)
+	wolf, _ = items.CharacterRefByCodename(wolf.Codename)
 	if fellow.MaxHP != wolf.MaxHP || fellow.MaxMP != wolf.MaxMP || fellow.RunSpeed != wolf.RunSpeed ||
 		fellow.Parameters.PhysicalDefense != 70 || fellow.Parameters.HitRate != 25 || fellow.Parameters.DefaultSkillIDs != wolf.Parameters.DefaultSkillIDs {
 		t.Fatalf("Fellow did not receive the level-matched Wolf profile: %+v", fellow)

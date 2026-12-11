@@ -301,6 +301,7 @@ import {
 	academyOpenRequest,
 	academyPassBuffRequest
 } from "@/engine/foundation/gameplay/academy";
+import { academyJoinAnswer, academyJoinRequestPacket } from "@/engine/foundation/gameplay/academy-join";
 import {
 	academyAcknowledgment,
 	academyBuffNotices,
@@ -448,6 +449,7 @@ import {
 } from "@/engine/foundation/gameplay/sro-macro-dot";
 import {
 	BAG_FIRST_SLOT,
+	combatPetRecoveryMs,
 	emptyMacroPotionQueue,
 	MACRO_ROW_BUFF_ITEM,
 	MACRO_ROW_PET_CURE,
@@ -455,6 +457,7 @@ import {
 	MACRO_ROW_PET_HUNGER,
 	MACRO_ROW_PET_RESURRECT,
 	MACRO_ROW_PET_SUMMON,
+	macroCombatPetRecoveryBlocks,
 	macroPetFacts,
 	macroPetLiving,
 	macroPotionBagSlot,
@@ -540,6 +543,7 @@ import {
 	dynamicRankingBoardByte,
 	OP_DYNAMIC_RANKING_REQUEST
 } from "./dynamic-ranking/dynamic-ranking";
+import { createPvpDuel, OP_PVP_DUEL_REQUEST, pvpDuelCommandBody } from "./pvp-duel/pvp-duel";
 import { createTitleWindow, OP_TITLE_CHOOSE, OP_TITLE_WINDOW_REQUEST } from "./title-window/title-window";
 import { createAchievementWindow, OP_ACHIEVEMENT_WINDOW_REQUEST } from "./achievement-window/achievement-window";
 import { createHwanLevel } from "./hwan-level/hwan-level";
@@ -560,6 +564,12 @@ import {
 	withNameplates
 } from "@/engine/foundation/gameplay/staff-roster";
 import { createMostWanted } from "./most-wanted/most-wanted";
+import {
+	decodeFellowLoadout,
+	fellowLoadoutCommand,
+	OP_FELLOW_LOADOUT,
+	type FellowLoadout
+} from "@/engine/foundation/gameplay/fellow-loadout";
 import { createPetTraining } from "./pet-training/pet-training";
 import type {
 	GameplayCommand,
@@ -616,6 +626,7 @@ import {
 	LOCAL_REBIRTH_REQUEST_OPCODE,
 	MASTERY_LEVEL_UP_RESPONSE_OPCODE,
 	MENTOR_JOIN_ACK_OPCODE,
+	MENTOR_JOIN_REQUEST_OPCODE,
 	MENTOR_LISTING_PAGE_OPCODE,
 	MERCENARY_DISMISS_OPCODE,
 	MOTION_STATE_REQUEST_OPCODE,
@@ -904,6 +915,9 @@ export function createGameplay(
 	let consignment = false;
 	// The server's port-only Main Menu entries (SRO_MAIN_MENU, #4962).
 	let mainMenu = false;
+	// Port-only, custom: the shard runs the ranked duel queue
+	// (SRO_PVP_QUEUE), named in the world-entry blob.
+	let pvpQueue = false;
 	// The server's port-only job-suit armour rule (jobSuitHidesArmor).
 	let jobSuitHidesArmor = false;
 	// The server's port-only Moonlit Ash thief suit rule (moonlitThiefSuit).
@@ -911,6 +925,9 @@ export function createGameplay(
 	// The server's later-native (v1.696) Fellow riding rule
 	// (SRO_FELLOW_RIDING, #4796): a band-3 Fellow may be ridden.
 	let fellowRiding = false;
+	// The server's later-native (v1.696) Fellow loadout rule
+	// (SRO_FELLOW_LOADOUT, #4797): the loadout is asked for and offered.
+	let fellowLoadoutRule = false;
 	// The server's later-native (v1.696) Alchemy box rule
 	// (SRO_ALCHEMY_BOX, #3915): the tabbed window and its catalyst slot.
 	let alchemyBox = false;
@@ -1019,6 +1036,7 @@ export function createGameplay(
 		uniqueStatus = createUniqueStatus(),
 		uniqueHistory = createUniqueHistory(),
 		dynamicRanking = createDynamicRanking(),
+		pvpDuel = createPvpDuel(),
 		titleWindow = createTitleWindow( () => localGid || undefined ),
 		achievementWindow = createAchievementWindow(),
 		mostWanted = createMostWanted(),
@@ -1026,6 +1044,7 @@ export function createGameplay(
 		reverseUserPoint = createReverseUserPoint(),
 		// The wolf tree's worn gear resolves through the bag's references.
 		petTraining = createPetTraining( ( ref, slot, magic ) => inventory.petGearItem( ref, slot, magic ) );
+	let fellowLoadout: FellowLoadout | undefined;
 	/*
 ================
 sendFrame
@@ -2117,6 +2136,7 @@ pending copy, and the next settings replay repairs what it commits.
 	// (checkMacroSkill), and auto-hunt start clock (checkMacroHunt).
 	let sroMacroEnabled = false;
 	let macroPotionQueue = emptyMacroPotionQueue();
+	let combatPetRecoveryUntilMs = 0;
 	let macroSkillLoop = emptyMacroSkillLoop();
 	// Port-only, custom. Serialize Warlock DoT presses through the server's
 	// cast close, after every recipient attachment has been published.
@@ -2436,8 +2456,15 @@ refusal would otherwise repeat its notice.
 			summonRef: potionSlot( settings.potion, MACRO_ROW_PET_SUMMON ).item
 		} );
 		const petGid = pet.present ? macroPetLiving( [ ...cosRecords.values() ], cosSelection.selected() ) : 0;
+		const recoverySummonerSlot = now < combatPetRecoveryUntilMs ?
+			macroPotionBagSlot( settings.potion, MACRO_ROW_PET_SUMMON, bag ) :
+			undefined;
+		const recoverySummoner = recoverySummonerSlot === undefined ?
+			undefined :
+			bag.find( item => item.slot === recoverySummonerSlot );
 		macroPotionQueue = rearmMacroPotion( macroPotionQueue, now );
 		for ( const row of macroPotionQueue.ready ) {
+			if ( recoverySummoner && macroCombatPetRecoveryBlocks( row, recoverySummoner.typeFlags ) ) continue;
 			const skillId = row === MACRO_ROW_BUFF_ITEM ? buffSkillId : 0;
 			if ( !macroPotionWants( settings.potion, row, facts, skillId, pet ) ) continue;
 			const slot = macroPotionBagSlot( settings.potion, row, bag );
@@ -2664,6 +2691,7 @@ clears it when another character enters.
 		contributorTitles.clear();
 		sroMacro.clear();
 		macroPotionQueue = emptyMacroPotionQueue();
+		combatPetRecoveryUntilMs = 0;
 		macroSkillLoop = emptyMacroSkillLoop();
 		macroDotFlight = undefined;
 		macroSwapWaits.clear();
@@ -2690,6 +2718,7 @@ clears it when another character enters.
 		uniqueStatus.clear();
 		uniqueHistory.clear();
 		dynamicRanking.clear();
+		pvpDuel.clear();
 		titleWindow.clear();
 		achievementWindow.clear();
 		mostWanted.clear();
@@ -2697,6 +2726,7 @@ clears it when another character enters.
 		reverseUserPoint.clear();
 		reverseFlight = 0;
 		petTraining.clear();
+		fellowLoadout = undefined;
 		partyMatching = emptyPartyMatching();
 		partyMatchAutoSession = false;
 		levelCap = NATIVE_LEVEL_CAP;
@@ -3027,9 +3057,11 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			tradeTiers = (value as { tradeTiers?: unknown; } | null)?.tradeTiers === true;
 			consignment = (value as { consignment?: unknown; } | null)?.consignment === true;
 			mainMenu = (value as { mainMenu?: unknown; } | null)?.mainMenu === true;
+			pvpQueue = (value as { pvpQueue?: unknown; } | null)?.pvpQueue === true;
 			jobSuitHidesArmor = (value as { jobSuitHidesArmor?: unknown; } | null)?.jobSuitHidesArmor === true;
 			moonlitThiefSuit = (value as { moonlitThiefSuit?: unknown; } | null)?.moonlitThiefSuit === true;
 			fellowRiding = (value as { fellowRiding?: unknown; } | null)?.fellowRiding === true;
+			fellowLoadoutRule = (value as { fellowLoadoutRule?: unknown; } | null)?.fellowLoadoutRule === true;
 			alchemyBox = (value as { alchemyBox?: unknown; } | null)?.alchemyBox === true;
 			alexandria = (value as { alexandria?: unknown; } | null)?.alexandria === true;
 			// Port-only (#3910): the shard's SRO_BATTLE_ARENA switch alone
@@ -3697,6 +3729,16 @@ state here before a command can claim a native wire conversation.
 					opcode: OP_DYNAMIC_RANKING_REQUEST,
 					payload: new Uint8Array( [ dynamicRankingBoardByte( command.board ) ] )
 				} );
+			}
+			if (
+				command.kind === "pvp-duel-join" || command.kind === "pvp-duel-leave" ||
+				command.kind === "pvp-duel-status" ||
+				command.kind === "pvp-duel-board"
+			) {
+				// Port-only, custom (SRO_PVP_QUEUE): 0x7FE1, the ranked
+				// duel's asks. Not entered yet sends nothing.
+				if ( !localGid ) return null;
+				return sendFrame( { opcode: OP_PVP_DUEL_REQUEST, payload: pvpDuelCommandBody( command ) } );
 			}
 			if ( command.kind === "title-window" ) {
 				// The Title window's ask (#3502): 0x7FDB, empty body.
@@ -4430,8 +4472,17 @@ state here before a command can claim a native wire conversation.
 				if ( !academy || !localGid ) throw Error( "Academy session is not initialized" );
 				const next = academyRequest( academy, command, progression.level );
 				send( next.frame );
-				academy = next.state;
+				academy = command.kind === "academy-join" ? { ...next.state, joinStarted: now } : next.state;
 				return next.frame;
+			}
+			if ( command.kind === "academy-join-answer" ) {
+				// The master's box (academy-join.ts); a request already
+				// answered by its timer sends nothing.
+				if ( !academy?.joinRequest ) return null;
+				const frame = academyJoinAnswer( academy.joinRequest, command.accept );
+				academy = { ...academy, joinRequest: null };
+				dirty = true;
+				return sendFrame( frame );
 			}
 			if ( command.kind === "academy-honor-rank" ) {
 				// 5D9CF0 row 0x2E sends 0x72D0 with the selected storage NPC's GID.
@@ -4862,6 +4913,14 @@ state here before a command can claim a native wire conversation.
 				payload[0] = Number( command.mounted );
 				new DataView( payload.buffer ).setUint32( 1, record.gid, true );
 				return sendFrame( { opcode: COS_RIDE_REQUEST_OPCODE, payload } );
+			}
+			if ( command.kind === "fellow-loadout" ) {
+				const record = cosRecords.get( command.gid );
+				if ( !record || record.band !== 3 || record.dead || record.hp === 0 ) return null;
+				return sendFrame( {
+					opcode: COS_COMMAND_REQUEST_OPCODE,
+					payload: fellowLoadoutCommand( command.gid, command.operation, command.position, command.slot )
+				} );
 			}
 			if ( command.kind === "cos-training" ) {
 				// Port-only, not native: the seven-byte F0 command (op, arg). The
@@ -5484,6 +5543,7 @@ state here before a command can claim a native wire conversation.
 					targetGid: targeting.state().target ?? 0,
 					revivalSlot: command.revivalSlot,
 					summonerSlot: command.summonerSlot,
+					fellowEvolutionChoice: command.fellowEvolutionChoice,
 					skin: command.skin,
 					targetSlot: command.targetSlot,
 					reverseChoice: command.reverseChoice,
@@ -5965,6 +6025,11 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
+				if ( frame.opcode === OP_FELLOW_LOADOUT ) {
+					fellowLoadout = decodeFellowLoadout( frame.payload );
+					dirty = true;
+					return true;
+				}
 				if ( caravanHire.receive( frame ) ) {
 					dirty = true;
 					return true;
@@ -5990,6 +6055,15 @@ Packet handling must not depend on which HUD panel is currently open.
 				// Port-only (#4960): the Dynamic Ranking answer
 				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
 				if ( dynamicRanking.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// Port-only, custom: the ranked duel's events
+				// (pvp-duel.ts), under SRO_PVP_QUEUE.
+				if ( pvpDuel.receive( frame ) ) {
+					for ( const notice of pvpDuel.takeNotices() ) {
+						notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+					}
 					dirty = true;
 					return true;
 				}
@@ -6294,6 +6368,16 @@ Packet handling must not depend on which HUD panel is currently open.
 						return true;
 					}
 				}
+				if ( academy && frame.opcode === MENTOR_JOIN_REQUEST_OPCODE ) {
+					// 769E30: a student asks to join this master's camp (#6205).
+					const request = academyJoinRequestPacket( frame, now )!;
+					academy = {
+						...academy,
+						joinRequest: { ...request, country: worldReferences.country( request.model ) }
+					};
+					dirty = true;
+					return true;
+				}
 				if ( academy ) {
 					const next = academyPacket( academy, frame, now, social.localName );
 					if ( next ) {
@@ -6372,6 +6456,11 @@ Packet handling must not depend on which HUD panel is currently open.
 						cosWindows = [ ...kept, windowUpdate.timer ];
 					}
 					dirty = true;
+					return true;
+				}
+				const recoveryMs = combatPetRecoveryMs( frame );
+				if ( recoveryMs !== null ) {
+					combatPetRecoveryUntilMs = now + recoveryMs;
 					return true;
 				}
 				const portalSeconds = fortressPortalCooldown( frame );
@@ -8083,6 +8172,12 @@ before take assembles the presentation snapshot.
 				npcConversation.clear();
 				dirty = true;
 			}
+			if ( academy?.joinRequest && now >= academy.joinRequest.expires ) {
+				// 526580: the box's 15 s timer answers a refusal.
+				send( academyJoinAnswer( academy.joinRequest, false ) );
+				academy = { ...academy, joinRequest: null };
+				dirty = true;
+			}
 			if ( partyMatching.request && now >= partyMatching.request.expires ) {
 				const { a, b } = partyMatching.request,
 					next = partyMatchRequest(
@@ -8332,9 +8427,11 @@ The published plane when something changed since the last take, else null.
 				...(tradeTiers ? { tradeTiers } : {}),
 				...(consignment ? { consignment } : {}),
 				...(mainMenu ? { mainMenu } : {}),
+				...(pvpQueue ? { pvpQueue } : {}),
 				...(jobSuitHidesArmor ? { jobSuitHidesArmor } : {}),
 				...(moonlitThiefSuit ? { moonlitThiefSuit } : {}),
 				...(fellowRiding ? { fellowRiding } : {}),
+				...(fellowLoadoutRule ? { fellowLoadoutRule } : {}),
 				...(alchemyBox ? { alchemyBox } : {}),
 				...(alexandria ? { alexandria } : {}),
 				...(battleArena.enabled() ? { battleArenaOn: true } : {}),
@@ -8457,6 +8554,8 @@ The published plane when something changed since the last take, else null.
 				// Port-only (#4960): the Dynamic Ranking answer
 				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
 				dynamicRanking: dynamicRanking.current(),
+				// Port-only, custom: the ranked duel's feed (pvp-duel.ts).
+				pvpDuel: pvpDuel.current(),
 				// The owned titles and the one worn (title-window.ts,
 				// #3502), answered on the Title window's ask.
 				titleWindow: titleWindow.current(),
@@ -8467,6 +8566,7 @@ The published plane when something changed since the last take, else null.
 				hwanLevel: localGid === undefined ? undefined : hwanLevel.levelOf( localGid ) || undefined,
 				hwanLevels: hwanLevel.all(),
 				petTraining: petTraining.state(),
+				fellowLoadout,
 				petTailwind: petTraining.tailwind(),
 				petGuidance: petTraining.guidance(),
 				petHowl: petTraining.howl(),

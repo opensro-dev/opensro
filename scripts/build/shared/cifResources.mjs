@@ -52,8 +52,9 @@ import {
 const ICON_COPY_CONCURRENCY = 32;
 // Port-only guide art that no retail article references, published beside
 // the native guide images (gd_control: the controls article's closing
-// line, guide-catalog.ts). Sources live in ./art/guide.
-const PORT_GUIDE_IMAGES = [ "gd_control.png" ];
+// line, guide-catalog.ts; pvp_duel: the ranked duel queue's right-column
+// icon, guide-icons-hud.ts, port-only custom). Sources live in ./art/guide.
+const PORT_GUIDE_IMAGES = [ "gd_control.png", "pvp_duel.png" ];
 
 // The PNG signature (8) plus the IHDR length, type, width and height (16).
 const PNG_HEADER_BYTES = 24;

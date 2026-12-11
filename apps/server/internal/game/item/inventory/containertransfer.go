@@ -37,6 +37,11 @@ func (inv *Inventory) TransferWholeTo(destination *Inventory, sourceSlot, destin
 	}
 	if j >= 0 {
 		source, target := inv.items[i], destination.items[j]
+		// Port-only (#6120): as Transfer, a pair the client would merge
+		// but a hidden mark keeps apart is refused, not swapped.
+		if IsEtcStackableTypeFlags(source.TypeFlags) && wholeStackMergeRefused(source, target, stackCap) {
+			return newFault(wire.ErrCodeCannotBeMerged, "hiddenMarkMerge")
+		}
 		if IsEtcStackableTypeFlags(source.TypeFlags) && WholeStackIdentityMatches(source, target, stackCap) {
 			if stackCap == 0 || source.Quantity == 0 || target.Quantity == 0 {
 				return newFault(wire.ErrCodeInvalidRequest, "invalidContainerStack")

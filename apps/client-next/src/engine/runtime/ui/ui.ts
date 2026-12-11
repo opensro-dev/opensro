@@ -353,6 +353,8 @@ import { createCosHud } from "./hud/cos-hud";
 import { createMallUseHud } from "./hud/mall-use-hud";
 import { isMallUseConfirmItem } from "@/engine/foundation/gameplay/mall-use";
 import { caravanHireLeadRequest, caravanHireOpenRequest, createCaravanHireHud } from "./hud/caravan-hire-hud";
+import { createFellowLoadoutHud } from "./hud/fellow-loadout-hud";
+import { drawFellowLoadout, drawFellowOpenButton } from "./hud/fellow-loadout-window";
 import { type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-window";
 import { createMagicCubeHud } from "./hud/magic-cube-hud";
 import {
@@ -644,6 +646,18 @@ import { createUniqueHistoryHud } from "./hud/unique-history-hud";
 import { UNIQUE_HISTORY_HEIGHT, UNIQUE_HISTORY_WIDTH, uniqueHistoryView } from "./hud/unique-history-view";
 import { createDynamicRankingHud } from "./hud/dynamic-ranking-hud";
 import { DYNAMIC_RANKING_HEIGHT, DYNAMIC_RANKING_WIDTH, dynamicRankingView } from "./hud/dynamic-ranking-view";
+import { createPvpDuelHud } from "./hud/pvp-duel-hud";
+import { PVP_DUEL_ID_PREFIX, PVP_KINGS_PANEL, PVP_QUEUE_PANEL } from "@/engine/foundation/gameplay/pvp-duel";
+import {
+	PVP_KINGS_HEIGHT,
+	PVP_KINGS_WIDTH,
+	PVP_QUEUE_HEIGHT,
+	PVP_QUEUE_WIDTH,
+	pvpDuelLiveMatch,
+	pvpDuelOverlay,
+	pvpKingsView,
+	pvpQueueView
+} from "./hud/pvp-duel-view";
 import { createTitleWindowHud } from "./hud/title-window-hud";
 import {
 	ACHIEVEMENT_PAGE,
@@ -1078,6 +1092,7 @@ import { createHudView, ACTIVATION_NONE, ACTIVATION_CLEAN } from "./hud/hud-view
 import type { HudActivation } from "./hud/hud-view";
 import { createHudDraw } from "./hud/hud-draw";
 import { createExtendedQuickslotHud } from "./hud/extended-quickslot-hud";
+import { createExtendedPlacement } from "./hud/extended-quickslot-placement";
 import { createHotbarHud } from "./hud/hotbar-hud";
 import { createUnderBarHud } from "./hud/under-bar-hud";
 import { createBuffBoardHud } from "./hud/buff-board-hud";
@@ -1090,7 +1105,8 @@ import { createPartyWindowV1696 } from "./hud/party-window-v1696";
 import { createPartyMatchCardV1696 } from "./hud/v1696-party-match-card";
 import { createMinimapHud } from "./hud/minimap-hud";
 import { createChatHud } from "./hud/chat-hud";
-import { createGuideIconsHud } from "./hud/guide-icons-hud";
+import { createGuideIconsHud, PVP_DUEL_ICON_ID } from "./hud/guide-icons-hud";
+import { guideBubbleAnchor } from "./hud/right-column-layout";
 import { createMainPopupHud } from "./hud/main-popup-hud";
 import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
 import type { CloseControlId, UiAuthoredFrame } from "./frame/frame-contract";
@@ -1249,6 +1265,12 @@ import {
 	inventorySlots
 } from "@/engine/foundation/ui/inventory-layout";
 import { fillMarkup, groupedNumber, guideTokens, hasSml2Markup } from "@/engine/foundation/ui/guide-content";
+import {
+	ACADEMY_JOIN_BOX_KEYS,
+	ACADEMY_JOIN_NO,
+	ACADEMY_JOIN_YES,
+	academyJoinBoxLines
+} from "@/engine/foundation/gameplay/academy-join";
 import { withJobWarGuide } from "@/engine/foundation/ui/job-war-guide";
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { SessionCommand, ServerRecord, CharacterRecord } from "@/engine/contracts/session";
@@ -1324,6 +1346,11 @@ const INPUT_LABEL_COUNT = inputLabels().length;
 const ROOT = "Media/";
 // The com_button file and its faces (the BUTTON_FOCUS family below).
 const BUTTON_FILE = ROOT + "interface/ifcommon/com_button.ddj";
+// The Alchemy window's footprint: the 376x152 root and the tall pane under
+// it (GDR_ALCHEMYBOX, ifnewalchemybox), and its body control's id (#6206):
+// not "alchemy-", which a dropped bag item reads as the Alchemy slot.
+const ALCHEMY_WINDOW_WIDTH = 376, ALCHEMY_WINDOW_HEIGHT = 378;
+const ALCHEMY_BODY_ID = "window-body:Alchemy";
 const PREPARE_SHEET = nativeImage( "Media/interface/alchemy/alcm_effect_prepare.ddj" ),
 	BUTTON = nativeImage( BUTTON_FILE );
 // 683B40 assigns the notice root this texture after creating it.
@@ -2179,6 +2206,8 @@ export function createUi( ports: UiPorts ) {
 	const uniqueStatusHud = createUniqueStatusHud( () => extensions.uniqueNotifyBook?.() ?? {} );
 	const uniqueHistoryHud = createUniqueHistoryHud();
 	const dynamicRankingHud = createDynamicRankingHud();
+	// Port-only, custom (SRO_PVP_QUEUE): the ranked duel's HUD state.
+	const pvpDuelHud = createPvpDuelHud();
 	// The later client's Title window (#3502): its pick and scroll.
 	const titleWindowHud = createTitleWindowHud();
 	// Port-only (#3531): the Unique Status window's last drawn list (its
@@ -2212,7 +2241,8 @@ export function createUi( ports: UiPorts ) {
 	// layouts decode; null until then keeps the Quests panel empty
 	// while the layout demand is in flight (#4245).
 	let questList: ReturnType<typeof createQuestList> | null = null;
-	const hudMessages = createHudMessages( chooseTip );
+	const statusScroll = createMessageScroll( "status-scroll" );
+	const hudMessages = createHudMessages( chooseTip, statusScroll.followTail );
 	const speech = createSpeech();
 	let academyWasVisible = false;
 	// The last AcademyState.opened seen: an accepted opening (0xB2EC [1])
@@ -2325,7 +2355,7 @@ export function createUi( ports: UiPorts ) {
 	// compact HUD is the touch layout; a fine pointer keeps the native HUD at
 	// any window size (the underbar is scaled to fit instead).
 	const displayClass = browserDisplayClass();
-	const chatScroll = createMessageScroll( "chat-scroll" ), statusScroll = createMessageScroll( "status-scroll" );
+	const chatScroll = createMessageScroll( "chat-scroll" );
 	const stallChatScroll = createMessageScroll( "stall-chat-scroll" ),
 		stallMemberScroll = createMessageScroll( "stall-member-scroll", "head" );
 	const chatLayoutCache = createRetainedLayout<ReturnType<typeof chatLayout>>(),
@@ -2859,7 +2889,11 @@ export function createUi( ports: UiPorts ) {
 	// Port-only (#3907): a bound SRO Macro potion icon lifted for drag-out clear.
 	let carriedMacroSlot: { id: string; icon: string | undefined; x: number; y: number; } | null = null;
 	let quickslotTime = 0, quickslotTick = -1;
-	let extPosition: readonly [number, number] | null = null;
+	// The extended bar's spot: the player's own or the right column's default.
+	const extPlacement = createExtendedPlacement( {
+		takeRemembered: ( width, height, extent ) =>
+			windowPlacement.takeRemembered( "extendedQuickslot", width, height, extent )
+	} );
 	/*
 	================
 	askPetTrainingState
@@ -2869,6 +2903,7 @@ export function createUi( ports: UiPorts ) {
 		// Different attack pets reuse the same band GID; refresh by reference identity.
 		const attackPet = game?.cosRecords?.find( record => record.band === 3 && !record.dead && record.hp > 0 );
 		if ( !attackPet ) petTrainingAskedRef = 0;
+		fellowLoadoutHud.syncPet( attackPet, game, sendGameplay );
 		const stateAsk = petStateAsk(
 			petStateAsked,
 			attackPet,
@@ -2899,34 +2934,14 @@ export function createUi( ports: UiPorts ) {
 			transparent: extendedQuickslotHud.state().extTransparent,
 			slotLock: extendedQuickslotHud.state().extSlotLock,
 			positionLock: extendedQuickslotHud.state().extPositionLock,
-			position: extPosition
+			position: extPlacement.position()
 		} );
 	}
 	/*
 	================
-	extendedCompactOrigin
-
-	The extended bar's origin while the compact layout is active: the dragged
-	position when there is one, held inside the viewport by the header size;
-	otherwise the centred compact spot. The renderer and the drag share it,
-	so a first drag starts from the bar as drawn, not from a desktop spot.
-	================
-	*/
-	function extendedCompactOrigin(
-		width: number,
-		height: number,
-		headerWidth: number,
-		headerHeight: number
-	): readonly [number, number] {
-		if ( !extPosition ) return [ Math.max( 0, (width - headerWidth) / 2 ), 80 ];
-		return [
-			Math.max( 0, Math.min( width - headerWidth, extPosition[0] ) ),
-			Math.max( 0, Math.min( height - headerHeight, extPosition[1] ) )
-		];
-	}
-	/*
-	================
 	extendedOrigin
+
+	The extended bar's origin (extended-quickslot-placement.ts).
 	================
 	*/
 	function extendedOrigin(
@@ -2935,16 +2950,7 @@ export function createUi( ports: UiPorts ) {
 		header: AuthoredControl,
 		compact: boolean
 	): readonly [number, number] {
-		if ( !extPosition ) {
-			extPosition = windowPlacement.takeRemembered( "extendedQuickslot", w, h, [
-				header.rect[2],
-				header.rect[3]
-			] ) ??
-				(compact ? null : [ w - header.rect[2] - 26, 181 ]);
-		}
-		return compact ?
-			extendedCompactOrigin( w, h, header.rect[2], header.rect[3] ) :
-			[ extPosition![0], extPosition![1] ];
+		return extPlacement.origin( w, h, [ header.rect[2], header.rect[3] ], compact );
 	}
 	/*
 	================
@@ -2987,7 +2993,7 @@ export function createUi( ports: UiPorts ) {
 			mainPopup: [ popup[0], popup[1] ],
 			worldMap: mapHud.position(),
 			...(guideX !== null && guideY !== null ? { gameGuide: [ guideX, guideY ] as const } : {}),
-			...(extPosition ? { extendedQuickslot: extPosition } : {})
+			...(extPlacement.position() ? { extendedQuickslot: extPlacement.position()! } : {})
 		};
 		for (
 			const [key, name, id] of [
@@ -3745,6 +3751,17 @@ export function createUi( ports: UiPorts ) {
 			sendGameplay( { kind: "dynamic-ranking", board: dynamicRankingHud.state().board } );
 			dynamicRankingHud.noteAsked( performance.now() );
 		}
+		if ( next === PVP_QUEUE_PANEL ) {
+			// Port-only, custom (SRO_PVP_QUEUE): opening the queue window
+			// asks for the player's standings and queue (0x7FE1); the
+			// draw re-asks while it is open or the player is queued.
+			sendGameplay( pvpDuelHud.statusOpened( Date.now() ) );
+		}
+		if ( next === PVP_KINGS_PANEL ) {
+			// Port-only, custom (SRO_PVP_QUEUE): opening the board asks
+			// for its page (0x7FE1); the draw re-asks while it is open.
+			sendGameplay( pvpDuelHud.boardOpened( Date.now() ) );
+		}
 		if ( next === "Title" ) {
 			// The Title window (#3502): opening it asks the shard for
 			// the owned set (0x7FDB); the wearer's own echo keeps the
@@ -3992,6 +4009,11 @@ export function createUi( ports: UiPorts ) {
 			// quickslot is stopped here.
 			if ( collectionBook.state().ask && command.collectionBook === undefined ) return;
 			const item = view?.gameplay?.inventory.find( row => row.slot === command.slot );
+			const refuseFellow = ( key: string ) => hudMessages.append( hudCopy( key ), 0xffff7070 );
+			if ( fellowLoadoutHud.holdEvolution( command, view?.gameplay, refuseFellow ) ) {
+				dirty = true;
+				return;
+			}
 			// 5608B0: a siege manual is judged where the fortress map catalog
 			// lives; the worker stands the previews or shows the refusal.
 			const siegeKind = siegeManualKind( item?.codename );
@@ -4931,6 +4953,7 @@ export function createUi( ports: UiPorts ) {
 	let arenaPage = 0, arenaPageKey = "", arenaHiddenID = "";
 	// The caravan hire window's filter, page and pending hire (port-only).
 	const caravanHireHud = createCaravanHireHud();
+	const fellowLoadoutHud = createFellowLoadoutHud();
 	const arenaDiscard = { chestID: "" };
 	/*
 	================
@@ -4953,6 +4976,10 @@ export function createUi( ports: UiPorts ) {
 			mainPopupHud.activate( id, currentPanel );
 	}
 	function activate( id: string ) {
+		if ( fellowLoadoutHud.activate( id, view?.gameplay, sendGameplay ) ) {
+			dirty = true;
+			return;
+		}
 		let routed: HudActivation;
 		if ( caravanHireHud.activate( id, view?.gameplay?.caravanHire, sendGameplay ) ) {
 			dirty = true;
@@ -7313,6 +7340,16 @@ export function createUi( ports: UiPorts ) {
 				}
 				dirty = true;
 			}
+		} else if ( id === PVP_DUEL_ICON_ID ) {
+			// Port-only, custom (SRO_PVP_QUEUE): the right column's
+			// crossed swords toggle the queue window.
+			togglePanel( PVP_QUEUE_PANEL );
+		} else if ( id.startsWith( PVP_DUEL_ID_PREFIX ) ) {
+			// The duel's controls (hud/pvp-duel-hud.ts): queue asks and
+			// the board's tabs and pager.
+			const command = pvpDuelHud.click( id, Date.now() );
+			if ( command ) sendGameplay( command );
+			dirty = true;
 		} else if ( id.startsWith( "title-window-" ) ) {
 			// The Title window (#3502): its row picks and list steps; a
 			// Wear or Untitle click sends the choice it armed (0x7FDD).
@@ -9159,6 +9196,20 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind !== "hover" ) return;
 			}
+			if ( view?.gameplay?.academy?.joinRequest && academyHud.currentConfirm() === null ) {
+				// The master's join box is modal: Enter or Yes accepts, Escape
+				// or No refuses (6971B0 case 0xB).
+				const accept = event.kind === "key" && event.code === "Enter" && !composing ||
+					event.kind === "activate" && event.id === ACADEMY_JOIN_YES;
+				const refuse = event.kind === "key" && event.code === "Escape" ||
+					event.kind === "activate" && event.id === ACADEMY_JOIN_NO;
+				if ( accept || refuse ) {
+					sendGameplay( { kind: "academy-join-answer", accept } );
+					dirty = true;
+					return;
+				}
+				if ( event.kind !== "hover" ) return;
+			}
 			if ( academyHud.currentConfirm() !== null ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
@@ -9479,6 +9530,10 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
+			if ( fellowLoadoutHud.input( event, controls, view?.gameplay, sendGameplay ) ) {
+				dirty = true;
+				return;
+			}
 			if ( cosHud.itemTargetCursor() !== null ) {
 				if ( event.kind === "right-activate" || event.kind === "key" && event.code === "Escape" ) {
 					cosHud.takeTargetUse();
@@ -9487,9 +9542,12 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind === "activate" && event.id.startsWith( "slot:" ) ) {
 					if ( controls.some( c => c.id === event.id && !c.disabled ) ) {
+						const direct = fellowLoadoutHud.skipsUseConfirm( cosHud.itemTargetSource() );
 						cosHud.chooseItemTarget(
 							view?.gameplay?.inventory.find( item => item.slot === Number( event.id.slice( 5 ) ) )
 						);
+						const command = direct ? cosHud.takeTargetUse() : null;
+						if ( command ) sendGameplay( command );
 						dirty = true;
 					}
 					return;
@@ -10577,20 +10635,17 @@ export function createUi( ports: UiPorts ) {
 							Number( extendedQuickslotHud.state().extDouble )
 						],
 					header = extended ? Object.values( extended ).find( node => node.id === 10 ) : undefined,
-					compactLayout = compactHudLayout( view.width, view.height, displayClass.coarsePointer ),
-					origin = compactLayout && header ?
-						extendedCompactOrigin( view.width, view.height, header.rect[2], header.rect[3] ) :
-						extPosition ?? [ Math.max( 0, view.width - 106 ), 181 ],
-					// On compact the renderer fits the bar into a band of this
-					// height; storing a lower spot would strand the drag in a
-					// dead zone the fit pulls back from.
-					yLimit = compactLayout ?
-						view.height - Math.max( 1, compactLayout.top - 80 ) :
-						view.height - 44;
-				extPosition = [
-					Math.max( 0, Math.min( view.width - 44, origin[0] + event.dx ) ),
-					Math.max( 0, Math.min( Math.max( 0, yLimit ), origin[1] + event.dy ) )
-				];
+					compactLayout = compactHudLayout( view.width, view.height, displayClass.coarsePointer );
+				// The drag handle is the header's own control: no header, no drag.
+				if ( !header ) return;
+				extPlacement.drag( {
+					width: view.width,
+					height: view.height,
+					extent: [ header.rect[2], header.rect[3] ],
+					...(compactLayout ? { compactBandTop: compactLayout.top } : {}),
+					dx: event.dx,
+					dy: event.dy
+				} );
 				dirty = true;
 				return;
 			}
@@ -13661,7 +13716,7 @@ export function createUi( ports: UiPorts ) {
 						popupPosition = remembered.mainPopup ?? null;
 						mapHud.restorePosition( remembered.worldMap, next );
 						guideX = guideY = null;
-						extPosition = null;
+						extPlacement.reset();
 					}
 				}
 				if ( phase !== "world" && !retainedWorld ) {
@@ -13672,6 +13727,7 @@ export function createUi( ports: UiPorts ) {
 					uniqueStatusHud.reset();
 					uniqueHistoryHud.reset();
 					dynamicRankingHud.reset();
+					pvpDuelHud.reset();
 					titleWindowHud.reset();
 					eventCalendar.reset();
 					changelogHud.reset();
@@ -13767,13 +13823,10 @@ export function createUi( ports: UiPorts ) {
 						Number( extendedQuickslotHud.state().extVertical ) * 2 +
 						Number( extendedQuickslotHud.state().extDouble )
 					];
-				if ( extPosition && extended ) {
+				if ( extended ) {
 					// 548490 sizes the widget root from header ID10, not the protruding slots.
 					const header = Object.values( extended ).find( node => node.id === 10 )!;
-					extPosition = [
-						Math.min( extPosition[0], next.width - header.rect[2] ),
-						Math.min( extPosition[1], next.height - header.rect[3] )
-					];
+					extPlacement.fit( next.width, next.height, [ header.rect[2], header.rect[3] ] );
 				}
 			}
 			if ( phase === "world" && windowPlacement.needsInitialSave() ) persistWindowPositions( false );
@@ -15048,6 +15101,8 @@ export function createUi( ports: UiPorts ) {
 			const worldVisible = (phase === "world" || retainedWorld) && !loading && next.worldReady &&
 				(!next.frontend || next.frontend.phase === "world");
 			worldShown = worldVisible;
+			// Named again below when the bar draws in the right column.
+			hudView.guideColumn = undefined;
 			// Port-only (#3925): the maintenance notice reads the schedule
 			// only while the title screens are up and its row is on.
 			const noticeOn = experimental.state().saved.maintenanceNotice;
@@ -15186,7 +15241,11 @@ export function createUi( ports: UiPorts ) {
 				// #3910, the Experimental row) the Battle Arena's match clock,
 				// which the later client arms on the same CIFTimerWnd (VSRO
 				// 89FE64 on the begin, 89D1C4 on every match state).
-				const timerEndsAt = game?.flagWar?.timerEndsAt || game?.battleArena?.match?.timerEndsAt || 0;
+				// Port-only, custom: a duel's phase clock arms it too, its
+				// wall-clock end read onto the simulation clock.
+				const duelMatch = pvpDuelLiveMatch( game?.pvpDuel, Date.now() );
+				const duelEndsAt = duelMatch ? quickslotTime + duelMatch.phaseEndsAtMs - Date.now() : 0;
+				const timerEndsAt = game?.flagWar?.timerEndsAt || game?.battleArena?.match?.timerEndsAt || duelEndsAt;
 				if ( hudData && timerEndsAt ) {
 					const plate = hudData.windows.iftimerwnd;
 					if ( plate ) {
@@ -15344,7 +15403,20 @@ export function createUi( ports: UiPorts ) {
 						);
 					}
 				}
+				// The right column under the minimap (right-column-layout.ts),
+				// on the desktop v1.150 layout: the bar's default spot hangs
+				// under the gauge slot and the icon row, the guides under it.
+				hudView.worldVisible = worldVisible;
+				const columnMinimap = compact ? undefined : minimapHud.deskCorner( hudView, w );
+				const columnAbove = guideIconsHud.columnAbove( drawFrame, hudView, columnMinimap );
+				extPlacement.setColumn( columnAbove );
 				extendedQuickslotHud.draw( drawFrame, hudView );
+				if ( columnAbove !== undefined ) {
+					hudView.guideColumn = {
+						above: columnAbove,
+						bar: extendedQuickslotHud.bounds()
+					};
+				}
 				if ( clearHotbar ) {
 					button(
 						"hotbar-clear",
@@ -15758,6 +15830,52 @@ export function createUi( ports: UiPorts ) {
 					} ) );
 					endWindow( admission );
 				}
+				const pvpQueueOn = experimental.state().saved.pvpQueue && next.gameplay?.pvpQueue === true;
+				const pvpDuel = pvpQueueOn ? next.gameplay?.pvpDuel ?? null : null;
+				if ( panel === PVP_QUEUE_PANEL && hudData && pvpQueueOn ) {
+					// Port-only, custom (SRO_PVP_QUEUE): the queue window's
+					// drawing is hud/pvp-duel-view.ts's ops.
+					const admission = beginWindow();
+					const [px, py] = windowOrigin( PVP_QUEUE_PANEL, [
+						(w - PVP_QUEUE_WIDTH) / 2,
+						(h - PVP_QUEUE_HEIGHT) / 3,
+						PVP_QUEUE_WIDTH,
+						PVP_QUEUE_HEIGHT
+					] );
+					const social = next.gameplay?.social;
+					paintArenaOps( pvpQueueView( {
+						origin: [ px, py ],
+						feed: pvpDuel,
+						party: {
+							size: social?.leader && next.gameplay ? partyMembers( next.gameplay ).length + 1 : 1,
+							leader: !!social?.leader && social.leader === social.self
+						},
+						now: Date.now()
+					} ) );
+					closeButton( px + PVP_QUEUE_WIDTH - 26, py + 10, panelCloseId( PVP_QUEUE_PANEL ) );
+					endWindow( admission );
+				}
+				if ( panel === PVP_KINGS_PANEL && hudData && pvpQueueOn ) {
+					// Port-only, custom: the PvP Kings board, re-asked while open.
+					const ask = pvpDuelHud.boardAskDue( Date.now() );
+					if ( ask ) sendGameplay( ask );
+					const admission = beginWindow();
+					const [px, py] = windowOrigin( PVP_KINGS_PANEL, [
+						(w - PVP_KINGS_WIDTH) / 2,
+						Math.max( 0, (h - PVP_KINGS_HEIGHT) / 3 ),
+						PVP_KINGS_WIDTH,
+						PVP_KINGS_HEIGHT
+					] );
+					const boardState = pvpDuelHud.state();
+					paintArenaOps( pvpKingsView( {
+						origin: [ px, py ],
+						board: pvpDuel?.board ?? null,
+						mode: boardState.boardMode,
+						page: boardState.boardPage
+					} ) );
+					closeButton( px + PVP_KINGS_WIDTH - 26, py + 10, panelCloseId( PVP_KINGS_PANEL ) );
+					endWindow( admission );
+				}
 				/*
 				================
 				paintArenaOps
@@ -15881,6 +15999,23 @@ export function createUi( ports: UiPorts ) {
 						state: battleArena.state(),
 						v1696: v1696Ui
 					} ) );
+				}
+				if ( hudData && phase === "world" && pvpQueueOn ) {
+					// Port-only, custom (SRO_PVP_QUEUE): the status re-ask while
+					// the queue window is open or the player queued
+					// (hud/pvp-duel-hud.ts), then the top-center queue pill,
+					// match line and verdict card.
+					const ask = pvpDuelHud.statusAsk( pvpDuel, panel === PVP_QUEUE_PANEL, Date.now() );
+					if ( ask ) sendGameplay( ask );
+					pvpDuelHud.noteFeed( pvpDuel, Date.now() );
+					if ( pvpDuel ) {
+						paintArenaOps( pvpDuelOverlay( {
+							screenWidth: w,
+							feed: pvpDuel,
+							now: Date.now(),
+							resultUntil: pvpDuelHud.state().resultUntil
+						} ) );
+					}
 				}
 				if ( panel === "Collection Book" && hudData ) {
 					const admission = beginWindow();
@@ -19821,26 +19956,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const admission = beginWindow(),
 						box = reverseReturnLayout( w, h, 2 + (mapRow ? 1 : 0) + laterRows );
 					blocks.push( full );
-					paths.push( ...partyProposalAssets() );
-					quads.push(
-						...frameRing(
-							box.frame,
-							frameParts().map( framePart( MESSAGE_FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-							full
-						)
-					);
-					quads.push(
-						...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
-					);
 					// 53259C titles the box UIIT_STT_CONFIRM_BOX; 532611 puts the
 					// question in id 1.
-					quads.push(
-						...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), box.title, full, white, {
-							hAlign: 1,
-							vAlign: 0
-						} )
-					);
+					frameDraw.messageChrome( drawFrame, box, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 					quads.push(
 						...text.quads(
 							hudCopy( "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE_REVERSE_PORTAL" ),
@@ -19938,29 +20056,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						const admission = beginWindow(),
 							box = reverseReturnLayout( w, h, Math.max( 1, members.length ) );
 						blocks.push( full );
-						paths.push( ...partyProposalAssets() );
-						quads.push(
-							...frameRing(
-								box.frame,
-								frameParts().map( framePart( MESSAGE_FRAME ) ),
-								PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-								full
-							)
-						);
-						quads.push(
-							...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
-						);
-						quads.push(
-							...text.quads(
-								hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_PARTY_MOVE" ),
-								box.title,
-								full,
-								white,
-								{
-									hAlign: 1,
-									vAlign: 0
-								}
-							)
+						frameDraw.messageChrome(
+							drawFrame,
+							box,
+							hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_PARTY_MOVE" )
 						);
 						members.forEach( ( member, index ) => {
 							authoredLabeledButton(
@@ -19991,26 +20090,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const saved = game?.reverseUserPoint;
 					const admission = beginWindow(), box = reverseReturnLayout( w, h, 2 );
 					blocks.push( full );
-					paths.push( ...partyProposalAssets() );
-					quads.push(
-						...frameRing(
-							box.frame,
-							frameParts().map( framePart( MESSAGE_FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-							full
-						)
-					);
-					quads.push(
-						...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
-					);
-					quads.push(
-						...text.quads(
-							hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION" ),
-							box.title,
-							full,
-							white,
-							{ hAlign: 1, vAlign: 0 }
-						)
+					frameDraw.messageChrome(
+						drawFrame,
+						box,
+						hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION" )
 					);
 					if ( reverseScrollHud.confirmEnroll() ) {
 						quads.push(
@@ -20072,6 +20155,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						hudCopy( "UIIT_CTL_CANCEL" )
 					);
 					endWindow( admission, "reverse-user" );
+				}
+				if ( fellowLoadoutHud.modal( game ) ) {
+					controls = drawFellowLoadout( drawFrame, frameDraw, { hud: fellowLoadoutHud, game } );
 				}
 				if ( panel === "Blocking" && hudData && !drawV1696GuildPanel( "Blocking" ) ) {
 					const admission = beginWindow(),
@@ -20930,7 +21016,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						root = Object.values( hudData.root ).find( node => node.id === 0x2c )!,
 						[px, py] = windowOrigin(
 							"Alchemy",
-							[ Math.max( 0, w - 388 - 392 ), Math.max( 0, h - 478 ), 376, 378 ],
+							[
+								Math.max( 0, w - 388 - 392 ),
+								Math.max( 0, h - 478 ),
+								ALCHEMY_WINDOW_WIDTH,
+								ALCHEMY_WINDOW_HEIGHT
+							],
 							"window-drag:Alchemy",
 							{
 								drag: frame.GDR_ALCHEMYBOX_DRAG!.rect,
@@ -20948,7 +21039,18 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// 53F4B0 stretches it over the window's authored extent (ginterface
 					// GDR_ALCHEMYBOX 376x152), which keeps the parchment under the PML.
 					if ( resources.has( top ) ) rect( [ px, py, root.rect[2], root.rect[3] ], white, top );
-					blocks.push( [ px, py, 376, 378 ] );
+					const alchemyBody: UiRect = [ px, py, ALCHEMY_WINDOW_WIDTH, ALCHEMY_WINDOW_HEIGHT ];
+					blocks.push( alchemyBody );
+					// The window takes the pointer over its whole footprint, as a
+					// native CGWnd does: the slots of a window behind it (the
+					// equipment and inventory) must not hover or pick up through it
+					// (#6206). Under the drag bar windowOrigin just pushed.
+					controls.splice( controls.length - 1, 0, {
+						id: ALCHEMY_BODY_ID,
+						label: hudCopy( "UIIT_CTL_ALCHEMYBOX" ),
+						kind: "region",
+						rect: alchemyBody
+					} );
 					authoredText( frame.GDR_ALCHEMYBOX_TITLE!, px, py, hudCopy( "UIIT_CTL_ALCHEMYBOX" ) );
 					authoredButton(
 						frame.GDR_ALCHEMYBOX_CLOSE!,
@@ -23156,6 +23258,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								busy || (node.id === 40 && cosDraft === (record?.commandMode ?? 0))
 							);
 						}
+					}
+					if ( panel === "COS inventory" ) {
+						drawFellowOpenButton( drawFrame, frameDraw, {
+							game,
+							record,
+							right: px + root.rect[2],
+							top: py
+						} );
 					}
 					endWindow( admission, "service:COS inventory" );
 					if ( petNameDialog ) petNameDialogBox( petNameDialog );
@@ -26684,7 +26794,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					level = game.progression?.level ?? roster.find( c => c.name === next.session?.character )?.level;
 				if ( level !== undefined && level < 40 && !academy.member ) {
 					const path = nativeImage( ROOT + "icon/etc/wintereventguide_1.ddj" ),
-						r: UiRect = guideIconsHud.slot( "academy", [ Math.max( 0, w - 46 ), 249, 40, 40 ], hudView );
+						r: UiRect = guideIconsHud.columnGuide(
+							"academy",
+							[ Math.max( 0, w - 46 ), 249, 40, 40 ],
+							hudView
+						);
 					image( r, path );
 					controls.push( {
 						id: "academy-open",
@@ -26765,30 +26879,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					quads.push( ...projected.quads );
 					paths.push( ...projected.paths );
 					controls.push( ...projected.controls );
-					const joinLabel = academyJoinLabel( academy );
-					const progressNode = joinLabel ? guideData.mentor.GDR_MENTORMATCH_JOIN_PROGRESS : undefined;
-					if ( joinLabel && progressNode ) {
-						// 62E540 mode 1: while the join application runs,
-						// the matching window's status label (the
-						// JOIN_PROGRESS surface) formats the progress
-						// text with the applicant and camp names, the
-						// party window's substitution.
-						const r = authoredRect( progressNode, ax, ay ),
-							copy = hudCopy( joinLabel.key ).replace(
-								"%s",
-								next.session?.character ?? ""
-							).replace( "%s", joinLabel.campName ),
-							out = text.guide( guideTokens( copy ), r, r, white, resources.size, {
-								align: progressNode.hAlign === 1 ?
-									"center" :
-									progressNode.hAlign === 2 ?
-									"right" :
-									"left",
-								vAlign: progressNode.vAlign
-							} );
-						quads.push( ...out.quads );
-						paths.push( ...out.paths );
-					}
 					endWindow( admission );
 				}
 			}
@@ -26867,9 +26957,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			// bubble shows once across relogs.
 			const guideBubble = hudView.guideBubble, guideIconRect = hudView.guideIconRect;
 			if ( guideBubble && guideIconRect && guideBubble.title ) {
+				const guideNeighbors = controls.filter( control =>
+					control.id === "sro-macro-icon" || control.id === "academy-open" || control.id === PVP_DUEL_ICON_ID
+				).map( control => control.rect );
 				const bubble = tooltipBubble(
 					[ { value: guideBubble.title, color: 0xffffffff, strong: true } ],
-					guideIconRect,
+					guideBubbleAnchor( guideIconRect, guideNeighbors ),
 					full,
 					( s, strong ) => text.run( s, strong ? 2 : 0 ).width
 				);
@@ -27564,7 +27657,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					single: "confirm"
 				} );
 			}
-			const partyJoining = game?.partyMatching?.joining,
+			// The join pane (CIFPartyJoinProgress): a party join, or an Academy
+			// join through GDR_MENTORMATCH_JOIN_PROGRESS, the same class and
+			// layout (#6205).
+			const academyJoin = game?.academy ? academyJoinLabel( game.academy ) : null,
+				partyJoining = game?.partyMatching?.joining ??
+					(academyJoin && game?.academy?.joinStarted !== undefined ?
+						{ name: academyJoin.campName, since: game.academy.joinStarted } :
+						undefined),
 				joinElapsed = partyJoining ? Math.max( 0, (next.simulationTimeMs ?? now) - partyJoining.since ) : 10000;
 			if ( worldVisible && partyJoining && joinElapsed < 10000 && hud.data() && !game?.partyMatching?.request ) {
 				const mark = beginWindow(),
@@ -29117,7 +29217,26 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				endWindow( [ admission[0], 0, 0, admission[3] ], "modal:academy-judge" );
 			}
-			const academyAsk = academyHud.currentConfirm();
+			const academyAsk = academyHud.currentConfirm(),
+				academyJoinAsk = game?.academy?.joinRequest;
+			if ( worldVisible && academyJoinAsk && !academyAsk ) {
+				// 769E30 -> message box kind 0xE: a student asks to join this
+				// master's camp (academy-join.ts, #6205).
+				controls = drawFrame.controls = [];
+				blocks = drawFrame.blocks = [ full ];
+				simpleMessageBox( {
+					title: hudCopy( "UIIT_PAG_PARTYMATCH_JOINREQUEST" ),
+					lines: academyJoinBoxLines(
+						academyJoinAsk,
+						Object.fromEntries( ACADEMY_JOIN_BOX_KEYS.map( key => [ key, hudCopy( key ) ] ) ) as Record<
+							(typeof ACADEMY_JOIN_BOX_KEYS)[number],
+							string
+						>
+					),
+					yes: ACADEMY_JOIN_YES,
+					no: ACADEMY_JOIN_NO
+				} );
+			}
 			if ( worldVisible && (jobAsk || aliasWindow?.confirming || academyAsk) ) {
 				// 5D26F0's question boxes (types 4, 5 and 6), the alias window's
 				// confirm (646470) and the academy camp confirms (5C51A0 / 5C7550).
@@ -29866,16 +29985,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const box = reverseReturnLayout( w, h, switchRows.length );
 				controls = drawFrame.controls = [];
 				blocks = drawFrame.blocks = [ full ];
-				paths.push( ...partyProposalAssets() );
+				frameDraw.messageChrome( drawFrame, box, WEAPON_SWITCH_TITLE );
 				quads.push(
-					...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						box.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( WEAPON_SWITCH_TITLE, box.title, full, white, { hAlign: 1, vAlign: 0 } ),
 					...text.quads(
 						raceStep ? WEAPON_SWITCH_RACE_QUESTION : WEAPON_SWITCH_QUESTION,
 						box.question,
@@ -33888,6 +33999,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// gates whether an ask is ever answered, not the listing.
 					uniqueHistory: experimental.state().saved.uniqueHistory,
 					dynamicRanking: experimental.state().saved.dynamicRanking,
+					// Port-only, custom: the row and the shard's SRO_PVP_QUEUE,
+					// named at world entry.
+					pvpKings: experimental.state().saved.pvpQueue && next.gameplay?.pvpQueue === true,
 					jobHonor: experimental.state().saved.jobHonor,
 					// #4962: the player's row and the shard's SRO_MAIN_MENU.
 					news: experimental.state().saved.mainMenu && next.gameplay?.mainMenu === true,

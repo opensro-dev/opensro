@@ -25,7 +25,6 @@ import (
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/progression"
-	"opensro.online/server/internal/game/quest"
 	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
@@ -260,13 +259,21 @@ func (fx *flipFixture) buildErr(t *testing.T, family string) ([]byte, error) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		catalog := quest.NewCatalog(fx.dir)
-		definitions, err := quest.LoadDefinitions(catalog, itemSource)
+		rows, err := shardQuests(fx.dir, itemSource, fx.itemID)
 		if err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
-		return marshal(catalogue.BuildQuests(catalogue.QuestSource{Catalog: catalog, Definitions: definitions,
-			Text: englishText(fx.dir), Listed: listedQuests(fx.dir), ItemID: fx.itemID, Levels: fx.levels})), nil
+		return marshal(rows), nil
+	case "magic-pop":
+		levelCap, err := progression.LevelCapFromEnv()
+		if err != nil {
+			return nil, err
+		}
+		pool, err := catalogue.BuildMagicPop(fx.dir, fx.items, levelCap)
+		if err != nil {
+			return nil, err
+		}
+		return marshal(pool), nil
 	case "events":
 		return marshal(catalogue.BuildEvents(fx.header, fx.itemID)), nil
 	case "alchemy":
@@ -363,11 +370,13 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		// monsters (95-100) move down to 89.
 		{"SRO_MOB_LEVEL_CLAMP", "on", nil, "monsters", ""},
 		{"SRO_BETA_MASTERY", "on", nil, "levels", ""},
+		{"SRO_STABLE_PURIFY_CHANCE", "37", nil, "quests", ""},
 		{"SRO_BETA_GROWTH_BANDS", "1-110:2", growth, "quests", ""},
 		{"SRO_LEVEL_CAP", "110", nil, "levels", ""},
 		{"SRO_MAX_LEVEL", "120", nil, "levels", ""},
 		{"SRO_STACK_SIZES", "off", nil, "items", ""},
 		{"SRO_TRADE_TIERS", "off", nil, "items", ""},
+		{"SRO_UNICORN_LIKE_RUDOLPH", "on", nil, "items", ""},
 		{"SRO_SHOP_EXTRA_GOODS", "off", nil, "shops", ""},
 		{"SRO_JANGAN_ALCHEMY_SHOP", "off", nil, "shops", ""},
 		{"SRO_TOWN_XL_POTIONS", "off", nil, "shops", ""},
@@ -408,6 +417,8 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		{"SRO_CHRISTMAS_WEEKLY_GIFTS", "on", christmas, "events", ""},
 		{"SRO_GACHA_EARN_SOURCES", "on", sook, "events", ""},
 		{"SRO_TOMB_TREASURE_BOXES", "on", nil, "monsters", ""},
+		{"SRO_GACHA_POOL_V2", "off", map[string]string{"SRO_MAGIC_POP_V1696": "off"}, "magic-pop", ""},
+		{"SRO_MAGIC_POP_SEAL_CHANCES", "star=44,moon=9,sun=2", nil, "magic-pop", ""},
 		{"SRO_ALCHEMY_RATES", "off", nil, "alchemy", ""},
 		{"SRO_ALCHEMY_MAX_PLUS", "11", nil, "alchemy", ""},
 	}
@@ -415,6 +426,7 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 	// over the shipped data can show, and the test that proves the
 	// reader instead. Every other modelled setting flips above.
 	flipUnitProven := map[string]string{
+		"SRO_MAGIC_POP_V1696":           "the shipped native fixture has no v1.696 tables; action.TestConfigureGachaPicksTheTablesByFlag exercises the shared loader with both generations present",
 		"SRO_JANGAN_CAVE_EXTRA_NESTS":   "the copies are pinned by the monster package's TestWithJanganCaveExtraNests and the env read by its TestJanganCaveExtraNestsEnabled; every copy stands in its source nest's region on the same monster, so no monster or region in the catalogue can differ",
 		"SRO_NASRUN":                    "commerce.TestNasrunGoodsFollowTheSwitch proves both switches gate the optional imported token goods",
 		"SRO_NASRUN_UNIQUE_DROPS":       "commerce.TestNasrunGoodsFollowTheSwitch proves both switches gate the optional imported token goods",
@@ -428,6 +440,9 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		"SRO_SHOP_GOLD_SINKS":           "the goods and their shelves are pinned by the commerce package's TestGoldSinkGoodsPriceInHours and the env read through the extra goods by its TestExtraGoodsCarryTheGoldSinks; the runes and instant potions are later Item Mall goods the shipped data lacks, so a shops build over it stops on the first",
 		"SRO_WINTER_SUMMON_BALANCE":     "the winter summons' forms are pinned by the catalogue package's TestBalancedWinterSummonsLootAsTheyRoll and TestNativeWinterSummonsKeepAUniquesLoot; the shipped data has no winter monsters (the later client's import adds them), so no monster output can differ",
 		"SRO_BAGHDAD_DUNGEON":           "the dungeon slice's admission is pinned by the monster package's TestArabiaDungeonFollowsItsOwnSwitch and TestBaghdadDungeonFlagWords; over the shipped data the arabia population is absent, so the catalogue build refuses before the slice can differ",
+		"SRO_HWAN_3_FAST_DROP":          "catalogue.TestQuestHwanSettingFlips uses Hwan objective fixtures whose rows the shipped v1.150 catalogue does not carry",
+		"SRO_HWAN_NIYA_CAPTURE_RATES":   "catalogue.TestQuestHwanSettingFlips uses Hwan objective fixtures whose rows the shipped v1.150 catalogue does not carry",
+		"SRO_HWAN_SUN_RELIC":            "catalogue.TestQuestHwanSettingFlips uses Hwan objective fixtures whose rows the shipped v1.150 catalogue does not carry",
 	}
 	flipped := map[string]bool{}
 	for _, flip := range flips {

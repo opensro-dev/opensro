@@ -14,6 +14,7 @@ owner come once as deps.
 import type { UiRect } from "@/engine/contracts/ui";
 import type { SessionCommand } from "@/engine/contracts/session";
 import { MACRO_GUIDE_ICON_PATH, macroGuideIconRect } from "./sro-macro-hud";
+import { guideRect, guideTop, iconRow, rowBottom } from "./right-column-layout";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
@@ -32,8 +33,16 @@ const GUIDE_RIGHT_INSET = 46;
 const GUIDE_ICON_SIZE = 40;
 // Event guide vertical position.
 const EVENT_GUIDE_Y = 179;
-// Rectangle tuple height component.
-const RECT_HEIGHT = 3;
+// Port-only, custom (SRO_PVP_QUEUE): the duel queue's icon, the macro
+// icon's frame with crossed swords (scripts/build/shared/art/guide/
+// pvp_duel.png, published beside gd_control.png).
+const DUEL_ICON_PATH = nativeImage( "Media/interface/guide/pvp_duel.ddj" );
+// Its control id; a click toggles the queue window (ui.ts).
+export const PVP_DUEL_ICON_ID = "pvp-duel-icon";
+// The gap between the macro and duel icons without the column's row.
+const DUEL_ICON_GAP = 4;
+// Rectangle tuple components.
+const RECT_Y = 1, RECT_WIDTH = 2, RECT_HEIGHT = 3;
 
 /*
 ================
@@ -45,8 +54,22 @@ export interface GuideIconsHudDeps {
 	skin: InterfaceSkin;
 	ROOT: string;
 	sendGameplay: ( command: Extract<SessionCommand, { kind: "gameplay"; }>["command"] ) => void;
-	experimental: { state(): { saved: { sroMacro: boolean; }; }; };
+	experimental: { state(): { saved: { sroMacro: boolean; pvpQueue: boolean; }; }; };
 	serverEventLayout: ( width: number, minimap?: UiRect ) => { snow: UiRect; };
+}
+
+/*
+================
+GuideColumn
+
+The HUD's right column this frame (right-column-layout.ts): the bottom
+of the gauge slot and icon row, and the extended bar as drawn. ui.ts
+names it on the desktop v1.150 layout only.
+================
+*/
+export interface GuideColumn {
+	readonly above: number;
+	readonly bar: UiRect | null;
 }
 
 /*
@@ -62,6 +85,8 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	let letterAlarmAcked = false;
 	const arrivals: { key: string; seen: number; }[] = [];
 	let frameNumber = 0, frameWidth = 0;
+	// The guide icons placed in the right column so far this frame.
+	let columnGuides = 0;
 
 	/*
 	================
@@ -73,6 +98,7 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	function beginFrame( width: number ) {
 		frameWidth = width;
 		frameNumber++;
+		columnGuides = 0;
 		if ( !deps.skin.v1696() ) {
 			arrivals.length = 0;
 			return;
@@ -184,7 +210,7 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 		view.guideIconRect = null;
 		if ( worldVisible && options.eventGuide && guidePending && panel !== "Game Guide" ) {
 			const path = nativeImage( ROOT + "icon/etc/eventguide_1.ddj" ),
-				r = slot( "event", [
+				r = columnGuide( "event", [
 					Math.max( 0, w - GUIDE_RIGHT_INSET ),
 					EVENT_GUIDE_Y,
 					GUIDE_ICON_SIZE,
@@ -203,32 +229,148 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	================
 	*/
 	function drawMacroGuide( drawFrame: UiAuthoredFrame, view: HudView ) {
-		const { worldVisible, game, hudCorner } = view;
-		const { w, paths, controls, white, resources } = drawFrame;
+		const { controls, white } = drawFrame;
 		// Port-only (#3907): CIFMacroSystemGuide under the minimap
 		// (0xab8fe0 loads mecro_0; 0xab9080 opens CNIFMacroMenuWnd).
-		if ( worldVisible && experimental.state().saved.sroMacro && game?.sroMacro ) {
-			paths.push( MACRO_GUIDE_ICON_PATH );
-			const macroIconSize = resources.size( MACRO_GUIDE_ICON_PATH );
-			if ( macroIconSize ) {
-				// Under the Server Mission gauge's slot, shown or not, so the
-				// two never overlap (owner, 2026-11-28).
-				const gaugeSlot = hudCorner ? serverEventLayout( w, hudCorner ).snow : undefined;
-				const nativeRect = macroGuideIconRect(
-					w,
-					macroIconSize,
-					gaugeSlot && gaugeSlot[1] + gaugeSlot[RECT_HEIGHT]
-				);
-				const macroIconRect = slot( "macro", nativeRect, view );
-				rect( drawFrame, macroIconRect, white, MACRO_GUIDE_ICON_PATH );
-				controls.push( {
-					id: "sro-macro-icon",
-					label: "SRO Macro",
-					kind: "button",
-					rect: macroIconRect
-				} );
-			}
-		}
+		const row = iconRowRects( drawFrame, view, view.hudCorner );
+		drawDuelIcon( drawFrame, row[1] );
+		const nativeRect = row[0];
+		if ( !nativeRect ) return;
+		const macroIconRect = slot( "macro", nativeRect, view );
+		rect( drawFrame, macroIconRect, white, MACRO_GUIDE_ICON_PATH );
+		controls.push( {
+			id: "sro-macro-icon",
+			label: "SRO Macro",
+			kind: "button",
+			rect: macroIconRect
+		} );
+	}
+
+	/*
+	================
+	drawDuelIcon
+
+	Port-only, custom (SRO_PVP_QUEUE): the crossed swords left of the
+	macro icon on the column's row; a click toggles the queue window.
+	================
+	*/
+	function drawDuelIcon( drawFrame: UiAuthoredFrame, r: UiRect | undefined ) {
+		if ( !r ) return;
+		rect( drawFrame, r, drawFrame.white, DUEL_ICON_PATH );
+		drawFrame.controls.push( { id: PVP_DUEL_ICON_ID, label: "PvP Queue", kind: "button", rect: r } );
+	}
+
+	/*
+	================
+	duelIconSize
+
+	The duel icon's size while it shows: in the world, with the
+	Experimental row on, on a shard whose entry names the queue
+	(SRO_PVP_QUEUE), once the art is here.
+	================
+	*/
+	function duelIconSize( drawFrame: UiAuthoredFrame, view: HudView ): readonly [number, number] | undefined {
+		if ( !view.worldVisible || !experimental.state().saved.pvpQueue || !view.game?.pvpQueue ) return undefined;
+		const { paths, resources } = drawFrame;
+		paths.push( DUEL_ICON_PATH );
+		return resources.size( DUEL_ICON_PATH ) ?? undefined;
+	}
+
+	/*
+	================
+	macroIconSize
+
+	The macro icon's size while it shows: in the world, with the
+	Experimental row on and the macro's settings in, once its art is
+	here.
+	================
+	*/
+	function macroIconSize( drawFrame: UiAuthoredFrame, view: HudView ): readonly [number, number] | undefined {
+		const { worldVisible, game } = view;
+		if ( !worldVisible || !experimental.state().saved.sroMacro || !game?.sroMacro ) return undefined;
+		const { paths, resources } = drawFrame;
+		paths.push( MACRO_GUIDE_ICON_PATH );
+		return resources.size( MACRO_GUIDE_ICON_PATH ) ?? undefined;
+	}
+
+	/*
+	================
+	iconRowRects
+
+	The right column's icon row (right-column-layout.ts): the macro icon
+	first, the duel icon left of it. Without the minimap's rect the macro
+	icon keeps its native spot and the duel icon stands left of that.
+	================
+	*/
+	function iconRowRects( drawFrame: UiAuthoredFrame, view: HudView, minimap: UiRect | undefined ) {
+		const macro = macroIconSize( drawFrame, view ), duel = duelIconSize( drawFrame, view );
+		if ( minimap ) return iconRow( drawFrame.w, gaugeSlotBottom( drawFrame.w, minimap ), [ macro, duel ] );
+		const macroRect = macro && macroGuideIconRect( drawFrame.w, macro );
+		return [ macroRect, duel && besideRect( drawFrame.w, macroRect, duel ) ];
+	}
+
+	/*
+	================
+	besideRect
+
+	Without a minimap: the duel icon left of the macro icon, or where the
+	macro icon would stand when it is off.
+	================
+	*/
+	function besideRect( width: number, macroRect: UiRect | undefined, size: readonly [number, number] ): UiRect {
+		const anchor = macroRect ?? macroGuideIconRect( width, size );
+		if ( !macroRect ) return anchor;
+		return [ anchor[0] - size[0] - DUEL_ICON_GAP, anchor[1], size[0], size[1] ];
+	}
+
+	/*
+	================
+	gaugeSlotBottom
+
+	The Server Mission gauge's slot under the minimap, reserved whether the
+	gauge shows or not, so nothing jumps when a mission starts (owner,
+	2026-11-28).
+	================
+	*/
+	function gaugeSlotBottom( width: number, minimap: UiRect ): number {
+		const snow = serverEventLayout( width, minimap ).snow;
+		return snow[RECT_Y] + snow[RECT_HEIGHT];
+	}
+
+	/*
+	================
+	columnAbove
+
+	The bottom of the gauge slot and the icon row under the minimap: the
+	extended bar's default spot and the guide icons start under it.
+	Undefined while the icon row is empty: with no port-only icon in the
+	column the bar keeps its native spot (0x69e330: width - bar - 0x1a,
+	y 0xb5) and the guides theirs. Undefined too without a minimap and
+	on the v1.696 skin, whose icons stack by slot().
+	================
+	*/
+	function columnAbove( drawFrame: UiAuthoredFrame, view: HudView, minimap: UiRect | undefined ): number | undefined {
+		if ( !minimap || deps.skin.v1696() ) return undefined;
+		const row = iconRowRects( drawFrame, view, minimap );
+		if ( !row.some( rect => rect ) ) return undefined;
+		return rowBottom( gaugeSlotBottom( drawFrame.w, minimap ), row );
+	}
+
+	/*
+	================
+	columnGuide
+
+	A guide icon's rect: the next slot of the right column, one under the
+	other in draw order, when ui.ts names the column; else the native rect
+	(slot() stacks them on the v1.696 skin).
+	================
+	*/
+	function columnGuide( key: string, nativeRect: UiRect, view: HudView ): UiRect {
+		const column = view.guideColumn;
+		if ( deps.skin.v1696() || !column ) return slot( key, nativeRect, view );
+		const size = nativeRect[RECT_WIDTH];
+		const top = guideTop( frameWidth, column.above, column.bar, size );
+		return guideRect( frameWidth, top, columnGuides++, size );
 	}
 	/*
 	================
@@ -238,5 +380,16 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	function activate( _id: string ): HudActivation {
 		return ACTIVATION_NONE;
 	}
-	return { beginFrame, endFrame, slot, drawLetterAlarm, drawEventGuide, drawMacroGuide, resetLetterAlarm, activate };
+	return {
+		beginFrame,
+		endFrame,
+		slot,
+		columnGuide,
+		columnAbove,
+		drawLetterAlarm,
+		drawEventGuide,
+		drawMacroGuide,
+		resetLetterAlarm,
+		activate
+	};
 }

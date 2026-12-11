@@ -380,7 +380,7 @@ func (rt *Runtime) summonedVehicle(c *enterworld.Character) bool {
 	if pet == nil || !pet.Summoned {
 		return false
 	}
-	ref, ok := rt.cosReference(pet)
+	ref, ok := rt.cosReferenceVerdict(pet)
 	return ok && isVehicleCOS(ref.TidWord)
 }
 

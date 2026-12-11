@@ -106,7 +106,7 @@ func (rt *Runtime) grantTradeGoodsPickup(g pickupGrant) OpResult {
 		return pickupRefusal(code)
 	}
 	cart := c.ActiveCOS
-	ref, valid := rt.cosReference(cart)
+	ref, valid := rt.cosReferenceVerdict(cart)
 	if cart == nil || !cart.Summoned || cart.CurrentHP == 0 || !valid || !isVehicleCOS(ref.TidWord) {
 		return pickupRefusal(tradePickupErrNoCart)
 	}

@@ -551,6 +551,12 @@ func (inv *Inventory) Transfer(sourceSlot, destSlot uint8, quantity uint16, stac
 		}
 	}
 
+	// Port-only (#6120): the client would merge this pair, a hidden mark
+	// keeps it apart; a swap would leave the client one stack short.
+	if stackable && destIndex >= 0 && hiddenMarkMergeRefused(inv.items[destIndex], inv.items[sourceIndex]) {
+		return out, newFault(wire.ErrCodeCannotBeMerged, "hiddenMarkMerge")
+	}
+
 	out.SourceSlot = sourceSlot
 	out.DestSlot = destSlot
 

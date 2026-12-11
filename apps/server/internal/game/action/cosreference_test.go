@@ -78,7 +78,7 @@ func TestCosReferenceVerdictSkipsTheMaxHPCopies(t *testing.T) {
 	for _, shape := range shapes {
 		rt.AttackPetExpansion = shape.expansion
 		verdict, verdictValid := rt.cosReferenceVerdict(shape.pet)
-		full, fullValid := rt.cosReference(shape.pet)
+		full, fullValid := rt.cosReference(shape.pet, nil)
 		if verdictValid != fullValid {
 			t.Fatalf("%s: verdict validity %v, full read %v", shape.name, verdictValid, fullValid)
 		}
@@ -103,7 +103,7 @@ func TestCosReferenceVerdictSkipsTheMaxHPCopies(t *testing.T) {
 		}
 	}
 	rt.AttackPetExpansion = false
-	if broodRef, valid := rt.cosReference(&brood); !valid || broodRef.MaxHP != brood.BroodMaxHP {
+	if broodRef, valid := rt.cosReference(&brood, nil); !valid || broodRef.MaxHP != brood.BroodMaxHP {
 		t.Fatalf("brood copy lost its stored max: %+v (valid %v)", broodRef, valid)
 	}
 	if got := testing.AllocsPerRun(100, func() {

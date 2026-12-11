@@ -225,7 +225,7 @@ func TestPetSkillPreviewIncludesGear(t *testing.T) {
 	c.ActiveCOS.Training.Levels[skill.Index()] = 1
 	c.ActiveCOS.Training.Gear[2].RefObjID = companion.D.Gear[7].Items[2].ID
 	c.ActiveCOS.Training.Gear[2].Options[0] = companion.EncodeAffix(65, 2) // of the Bulwark: +2 Bear skills.
-	for _, f := range rt.petTrainingStateFrames(c.ActiveCOS, 0) {
+	for _, f := range rt.petTrainingStateFrames(c.ActiveCOS, 0, nil) {
 		if f.Opcode != wire.OpPetTrainingState {
 			continue
 		}

@@ -108,6 +108,8 @@ var economyDoorReasons = map[string]economyDoorReason{
 	"guild-war-compensation":     {gain: "guild_war_compensation"},
 	"mercenary-attribute":        {loss: "guild_fee"},
 	"operator-grant-items":       {gain: "gm_grant", loss: "gm_grant"},
+	// The operator's restore of a lost unique row (action/operator_restore.go).
+	"operator-restore-item": {gain: "gm_grant"},
 	// The operator's gold correction (#3309): one signed adjustment
 	// through the character's own door. Its kind follows the sign
 	// (EconomyReasonKindAt): a credit mints, a debit burns.

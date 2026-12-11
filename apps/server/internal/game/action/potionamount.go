@@ -93,3 +93,24 @@ func crtFtol(v float64) int64 {
 	}
 	return int64(int32(v))
 }
+
+/*
+==================
+combatPetPotionHP
+
+Port-only attack-pet expansion. The three shipped kits are small, large
+and x-large. Integer basis points round the percentage to the nearest HP.
+==================
+*/
+func combatPetPotionHP(codename string, level uint8, maxHP uint32) int64 {
+	var perLevel, basisPoints int64
+	switch codename {
+	case "ITEM_ETC_COS_HP_POTION_01":
+		perLevel, basisPoints = 4, 80
+	case "ITEM_ETC_COS_HP_POTION_02":
+		perLevel, basisPoints = 9, 160
+	case "ITEM_ETC_COS_HP_POTION_03":
+		perLevel, basisPoints = 12, 200
+	}
+	return int64(level)*perLevel + (int64(maxHP)*basisPoints+5000)/10000
+}

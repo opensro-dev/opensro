@@ -53,6 +53,7 @@ func worldRules() []publicstats.Rule {
 	hideAlexandriaD11, _ := commerce.AlexandriaHideD11GoodsFromEnv()
 	caravanCfg := caravanai.ConfigFromEnv()
 	return []publicstats.Rule{
+		{Flag: monster.EnvJobWar, On: monster.JobWarEnabled(), Native: "No scheduled caravan crosses the roads.", Now: "The Job War: a Behemoth caravan walks from Donwhang to Hotan at the shard's scheduled times. Hunters escort it and Thieves raid its loads, for gold, job experience and Activity Honor (when the shard runs it).", Why: "A port-only job event, admitted behind this switch; the original roads return with one setting."},
 		{Flag: caravanai.EnvAICaravans, On: caravanCfg.Enabled,
 			Native: "These autonomous player-like caravan agents are a port-only addition.",
 			Now: fmt.Sprintf("AI traders, hunters and thieves use the three-town highway. Nearby Hunters can escort recruiting Traders for gold, staying close for nearly the whole run, with at most %d paid deliveries per Hunter per UTC day; hiring an AI agent costs %s gold, at most %d at once.",
@@ -179,12 +180,24 @@ func worldRules() []publicstats.Rule {
 			Why:    "An operator choice for shards that want degree-11 gear earned by grinding, not bought."},
 		{Flag: companion.EnvAttackPetExpansion, On: companion.AttackPetExpansionEnabled(),
 			Native: "Growth pets use their original skills and stats.",
-			Now:    "Bear, wolf, penguin and crow have two active and three passive skill rows; every other growth pet (fox, Klox and the rest) uses the wolf's rows and the wolf's stats at its level. The rows also work in job mode, Capture the Flag and the Forgotten World, where a fallen growth pet can be summoned again mid-fight; trained attacks still hit monsters only. Monster equipment drops can also yield same-degree pet gear with up to six bonuses; the database controls its relative drop chance.",
-			Why:    "Owner-approved attack-pet expansion; free battle and the other instanced worlds keep original stats."},
+			Now:    "Growth and Fellow pets use expansion gear and training in the open world, Forgotten World and Muhan wave defence. Gear can add up to 300% of base HP. Trained attacks still hit monsters only. Companion recovery kits scale with pet level and effective maximum HP. A fallen combat pet starts a 60-second owner-wide recovery timer and revives at 30% HP and MP.",
+			Why:    "Job suits, Fortress War, Capture the Flag, Styria Clash and Battle Arena use original pet combat stats. Free-battle capes dismiss growth pets."},
 		{Flag: action.EnvFellowRiding, On: action.FellowRidingFromEnv(),
 			Native: "A Fellow pet fights at your side; nobody rides one.",
 			Now:    "A summoned Fellow can be ridden: it presents its saddle model and carries its rider at its own run speed, like a transport.",
 			Why:    "The later client's Fellow riding (v1.696), admitted behind this switch; the original behaviour returns with one setting."},
+		{Flag: action.EnvFellowLoadout, On: action.FellowLoadoutFromEnv(),
+			Native: "Fellows use the original companion inventory.",
+			Now: "Fellows can equip role gear and learn readied skills in their loadout window; Fellow levels 30, 60 and 90 add a role milestone. " +
+				"An SP recovery amulet stores 80% of hunted skill EXP, up to 400,000, to withdraw later. Worn gear and stored skill EXP live in the Fellow's scroll: " +
+				"a scroll holding stored skill EXP or its bound starter gear cannot be traded, stored, dropped or sold, and any worn gear keeps it from the merchant. " +
+				"With Fellow riding on, a Fellow needs a saddle to be ridden.",
+			Why: "The later client's Fellow equipment and skills (v1.696). The gear's scaling, the 10% equipment drop, the storage cap and the milestone timings are this server's own. " +
+				"Turning the switch off leaves worn gear and stored skill EXP in the scroll until it is on again."},
+		{Flag: action.EnvFellowEvolution, On: action.FellowEvolutionFromEnv(),
+			Native: "Growth pets have no evolution service.",
+			Now:    "A nearby stable keeper can evolve a living, dismissed growth pet into a Fellow. The service uses one potion and 50,000 gold. The pet keeps its name and level and starts at zero experience.",
+			Why:    "The later client's Fellow evolution (v1.696). Activity Honor buys the potions."},
 		{Flag: alchemy.EnvAlchemyBox, On: alchemy.BoxEnabled(os.Getenv(alchemy.EnvAlchemyBox)),
 			Native: "Alchemy works in the classic window, and degree-12 equipment cannot be dismantled for its advanced materials.",
 			Now:    "Alchemy opens in the tabbed Alchemy box (Manufacture, Strengthening, Disjoint, Dismantle); degree-12 equipment dismantles with an Advanced Destroyer Rondo.",

@@ -488,7 +488,7 @@ func (rt *Runtime) elementalSelect(division string, snapshot *enterworld.Charact
 		if !samePlaneAdjacent(from, at) || q.passive != "Tailwind" && areaDistance(from, at) > 20*petAreaPerMeter || !allowTown && townRegion(from.RegionID) {
 			continue
 		}
-		ref, found := rt.cosReference(pet)
+		ref, found := rt.cosReference(pet, snapshot)
 		if !found {
 			continue
 		}

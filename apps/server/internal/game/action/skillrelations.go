@@ -90,6 +90,9 @@ Natively the player is in free battle when it wears a free-battle cape, group
 ================
 */
 func (rt *Runtime) inFreeBattle(c *enterworld.Character) bool {
+	if c == nil {
+		return false
+	}
 	_, cape := rt.playerRelationEquipment(c)
 	return cape >= 1 && cape <= freeBattleAllOpponents
 }
@@ -151,6 +154,11 @@ func (rt *Runtime) hostilePlayerRelation(division string, caster, target *enterw
 	if hostile, arena := rt.battleArenaRelation(division, caster, target); arena {
 		return hostile
 	}
+	// A ranked duel's fighters answer to the duel alone: opponents
+	// during a round, nobody else (pvpduel_relation.go).
+	if relation := rt.pvpDuelRelationOf(caster, target); relation != pvpDuelUnrelated {
+		return relation == pvpDuelEnemies
+	}
 	if rt.sharePartyObject(division, caster, target) {
 		return false
 	}
@@ -190,6 +198,16 @@ func (rt *Runtime) playerSkillRelationAllowed(division string, caster, target *e
 	// and anyone else friendly ones only (battlearena_attack.go).
 	if enemy, arena := rt.battleArenaRelation(division, caster, target); arena {
 		return enemy == hostile
+	}
+	// A ranked duel: hostile skills between opponents, friendly ones
+	// between teammates, nothing across the duel's edge.
+	switch rt.pvpDuelRelationOf(caster, target) {
+	case pvpDuelEnemies:
+		return hostile
+	case pvpDuelAllies:
+		return !hostile
+	case pvpDuelSealed:
+		return false
 	}
 	if rt.hostilePlayerRelation(division, caster, target) {
 		return hostile
@@ -320,6 +338,12 @@ func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterwor
 	if caster.NativeBodyStatus == untouchableBodyStatus ||
 		target.NativeBodyStatus >= mercenaryBodyProtectedFirst && target.NativeBodyStatus <= mercenaryBodyProtectedLast {
 		return 0x3020
+	}
+	// A ranked duel answers for its fighters ahead of regions, parties,
+	// capes and PK limits (pvpduel_relation.go): basic attacks and
+	// companion strikes never pass the skill relation.
+	if code, duel := rt.pvpDuelAttackRefusal(caster, target); duel {
+		return code
 	}
 	for _, actor := range []*enterworld.Character{caster, target} {
 		at := rt.liveSpawn(simulation.WorldKey(division, actor.Name), actor, now)

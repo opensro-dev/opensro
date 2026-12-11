@@ -163,7 +163,7 @@ func (rt *Runtime) releaseRiddenVehicleInDoor(division string, c *enterworld.Cha
 		return nil, nil
 	}
 	if c.RuntimeOnly {
-		if ref, found := rt.cosReference(ride); found && ref.TidWord>>11 == cosBandTransport {
+		if ref, found := rt.cosReference(ride, c); found && ref.TidWord>>11 == cosBandTransport {
 			gid := ride.GID
 			rt.unmountCompanion(division, c, ride, now)
 			public = append(public, wire.Frame{Opcode: wire.OpCosRideState,

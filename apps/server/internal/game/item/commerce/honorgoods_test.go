@@ -42,7 +42,7 @@ pets for 30 honor plus four hours of gold.
 ================
 */
 func TestHonorEarnGoodsPrices(t *testing.T) {
-	goods := HonorEarnGoods(honorGoodsTestHour, false)
+	goods := HonorEarnGoods(honorGoodsTestHour, false, false)
 	perTab := len(honorOnlyGoods) + len(honorPets) + len(honorUtilityGoods()) + len(honorStones)
 	if len(goods) != len(nasrunShopTabs)*perTab {
 		t.Fatalf("%d goods, want %d per tab on %d tabs", len(goods), perTab, len(nasrunShopTabs))
@@ -200,7 +200,7 @@ scroll at 150 honor plus seven hours of gold; off, no tab lists it.
 */
 func TestHonorEarnGoodsListTheSkinScroll(t *testing.T) {
 	perTab := len(honorOnlyGoods) + len(honorPets) + len(honorUtilityGoods()) + len(honorStones) + 1
-	goods := HonorEarnGoods(honorGoodsTestHour, true)
+	goods := HonorEarnGoods(honorGoodsTestHour, true, false)
 	if len(goods) != len(nasrunShopTabs)*perTab {
 		t.Fatalf("%d goods, want %d per tab on %d tabs", len(goods), perTab, len(nasrunShopTabs))
 	}
@@ -211,7 +211,7 @@ func TestHonorEarnGoodsListTheSkinScroll(t *testing.T) {
 			t.Fatalf("tab %d ends with %+v", tab, scroll)
 		}
 	}
-	for _, good := range HonorEarnGoods(honorGoodsTestHour, false) {
+	for _, good := range HonorEarnGoods(honorGoodsTestHour, false, false) {
 		if good.Codename == enterworld.SkinChangeScrollCodename {
 			t.Fatal("the scroll is listed with the skin rules off")
 		}
@@ -233,7 +233,7 @@ func TestHonorEarnGoodsSellTheDegree9Stones(t *testing.T) {
 		"ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_09":    {25_000_000, honorAstralStonePrice},
 	}
 	seen := 0
-	for _, good := range HonorEarnGoods(honorGoodsTestHour, false) {
+	for _, good := range HonorEarnGoods(honorGoodsTestHour, false, false) {
 		price, stone := want[good.Codename]
 		if !stone {
 			continue
@@ -264,7 +264,7 @@ func TestHonorEarnGoodsSellTheUtilityPets(t *testing.T) {
 		"ITEM_COS_T_WHITEELEPHANT_SCROLL": true,
 	}
 	gold := goldSinkPrice(honorGoodsTestHour, honorUtilityMilliHours)
-	for _, good := range HonorEarnGoods(honorGoodsTestHour, false) {
+	for _, good := range HonorEarnGoods(honorGoodsTestHour, false, false) {
 		if good.Codename == "ITEM_COS_C_HORSE1" || good.Codename == "ITEM_COS_T_HORSE1" {
 			t.Fatalf("%s is the stables' gold good", good.Codename)
 		}
@@ -278,5 +278,33 @@ func TestHonorEarnGoodsSellTheUtilityPets(t *testing.T) {
 	}
 	if len(want) > 0 {
 		t.Fatalf("missing %v", want)
+	}
+}
+
+/*
+================
+TestHonorEarnGoodsSellEvolutionOnlyWithItsSwitch
+
+The evolution potions are on the shelf only while SRO_FELLOW_EVOLUTION
+runs: with it off, item use refuses them, so the shelf must not sell
+them (#4797).
+================
+*/
+func TestHonorEarnGoodsSellEvolutionOnlyWithItsSwitch(t *testing.T) {
+	t.Parallel()
+	count := func(goods []ExtraGood) int {
+		n := 0
+		for _, good := range goods {
+			if good.Codename == honorFellowEvolutionGoods[0].codename {
+				n++
+			}
+		}
+		return n
+	}
+	if n := count(HonorEarnGoods(honorGoodsTestHour, false, false)); n != 0 {
+		t.Fatalf("switch off: %d evolution offers, want none", n)
+	}
+	if n := count(HonorEarnGoods(honorGoodsTestHour, false, true)); n != len(nasrunShopTabs) {
+		t.Fatalf("switch on: %d evolution offers, want one per tab (%d)", n, len(nasrunShopTabs))
 	}
 }

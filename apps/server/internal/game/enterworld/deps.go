@@ -156,6 +156,10 @@ type Deps struct {
 	// rule (action/fellowriding.go, #4796) so the client admits a Fellow
 	// ride; false is the v1.150 baseline.
 	FellowRiding bool
+	// FellowLoadout publishes the later-native (v1.696) SRO_FELLOW_LOADOUT
+	// rule (action/fellow_loadout.go, #4797) so the client asks for and
+	// offers the Fellow's loadout window; false is the v1.150 baseline.
+	FellowLoadout bool
 	// AlchemyBox publishes the later-native (v1.696) SRO_ALCHEMY_BOX
 	// rule (item/alchemy/box.go, #3915) so the client draws the tabbed
 	// Alchemy box; false is the v1.150 baseline.
@@ -186,6 +190,10 @@ type Deps struct {
 	// MainMenu publishes the port-only SRO_MAIN_MENU switch (mainmenu.go):
 	// the client then offers its Main Menu entries; false is native.
 	MainMenu bool
+	// PvpQueue publishes the port-only SRO_PVP_QUEUE switch (action/
+	// pvpduel.go): the client then shows the duel queue's icon and its
+	// PvP Kings board; false is native.
+	PvpQueue bool
 	// GrantName publishes the port-only SRO_GRANT_NAME switch
 	// (mainmenu.go): the client then lists the Main Menu's Grant Name
 	// entry, opening the Title window; false is native.

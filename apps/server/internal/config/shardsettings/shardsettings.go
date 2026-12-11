@@ -56,6 +56,8 @@ var Settings = []Setting{
 	// kinds' staged rows carry the saddle and the gate byte, so this
 	// switch is the only door. Off is the v1.150 baseline.
 	{Env: "SRO_FELLOW_RIDING", NomadVar: "fellow_riding", Default: "off", Origin: LaterNativeOrigin("v1.696")},
+	{Env: "SRO_FELLOW_LOADOUT", NomadVar: "fellow_loadout", Default: "off", Origin: LaterNativeOrigin("v1.696")},
+	{Env: "SRO_FELLOW_EVOLUTION", NomadVar: "fellow_evolution", Default: "off", Origin: LaterNativeOrigin("v1.696")},
 	// Later-native (v1.696, #3915): the tabbed Alchemy box. The build
 	// stages the Advanced Destroyer Rondo and the box's captions under
 	// the same switch (scripts/content/alchemy_box_items_import.py);
@@ -146,9 +148,9 @@ var Settings = []Setting{
 	{Env: "SRO_CAP110_QUESTS", NomadVar: "cap110_quests", Default: "off"},
 	// Port-only, not native: operator knobs of those quests (quest/hwanknobs.go).
 	// Unset is the original behaviour; a malformed value refuses the boot.
-	{Env: "SRO_HWAN_NIYA_CAPTURE_RATES", NomadVar: "hwan_niya_capture_rates", Default: "", Validation: ValueHwanKnob},
-	{Env: "SRO_HWAN_SUN_RELIC", NomadVar: "hwan_sun_relic", Default: "", Validation: ValueHwanKnob},
-	{Env: "SRO_HWAN_3_FAST_DROP", NomadVar: "hwan_3_fast_drop", Default: "off", Validation: ValueHwanKnob},
+	{Env: "SRO_HWAN_NIYA_CAPTURE_RATES", NomadVar: "hwan_niya_capture_rates", Default: "", Validation: ValueHwanKnob, Catalogue: true},
+	{Env: "SRO_HWAN_SUN_RELIC", NomadVar: "hwan_sun_relic", Default: "", Validation: ValueHwanKnob, Catalogue: true},
+	{Env: "SRO_HWAN_3_FAST_DROP", NomadVar: "hwan_3_fast_drop", Default: "off", Validation: ValueHwanKnob, Catalogue: true},
 	// Port-only, not native: the later client's mall avatars (outfits, hats,
 	// attachments). Cosmetic, so the owner approved it on by default
 	// (2026-11-04). Build time only, like the two above: mall_avatar_import.py
@@ -549,9 +551,8 @@ var Settings = []Setting{
 	{Env: "SRO_DEN_NO_TRANSPORT_SUMMON", NomadVar: "den_no_transport_summon", Default: "on"},
 	// Owner, 2026-11-27: the v1.696 Magic POP is the default machine
 	// (its tables, select window and published pool); "off" is the
-	// v1.150 machine. Server and browser: the pool rides the public
-	// references, not the catalogue.
-	{Env: "SRO_MAGIC_POP_V1696", NomadVar: "magic_pop_v1696", Default: "on"},
+	// v1.150 machine. Both the game and the catalogue select the active table.
+	{Env: "SRO_MAGIC_POP_V1696", NomadVar: "magic_pop_v1696", Default: "on", Catalogue: true},
 	// Owner, 2026-12-03: the v1.696 social features (party, guild and
 	// community actions the v1.696 interface adds), port-only, one switch
 	// for all (internal/game/social/v1696.go). Not a catalogue setting:
@@ -559,18 +560,28 @@ var Settings = []Setting{
 	{Env: "SRO_V1696_SOCIAL", NomadVar: "v1696_social", Default: "off"},
 	// Owner, 2026-12-01: the Magic Pop seal win chances, as percents per
 	// tier ("star=50,moon=10,sun=5"); empty pays the shipped tables.
-	{Env: "SRO_MAGIC_POP_SEAL_CHANCES", NomadVar: "magic_pop_seal_chances", Default: ""},
-	// Owner, 2026-10-20: Magic Pop prize pool v2 (port-only). Server
-	// only: the catalogue publishes no Magic Pop pool, so nothing it
-	// publishes changes; a pool export is its own change (#2542).
+	{Env: "SRO_MAGIC_POP_SEAL_CHANCES", NomadVar: "magic_pop_seal_chances", Default: "", Catalogue: true},
+	// Owner, 2026-10-20: Magic Pop prize pool v2 (port-only). The
+	// catalogue publishes the active pool.
 	// Applies only while SRO_MAGIC_POP_V1696 is off.
-	{Env: "SRO_GACHA_POOL_V2", NomadVar: "gacha_pool_v2", Default: "on"},
+	{Env: "SRO_GACHA_POOL_V2", NomadVar: "gacha_pool_v2", Default: "on", Catalogue: true},
 	// Owner, 2026-10-14: a trader's goods drop on rider death and field logout.
 	{Env: "SRO_TRADER_CARGO_DROP", NomadVar: "trader_cargo_drop", Default: "on"},
+	// Owner, 2026-12-11: the Unicorn summon (a winter snow flake gift)
+	// takes the Rudolph summon's trade, sale, storage, drop and stack
+	// columns (enterworld/unicornmount.go). "off" is native: a single,
+	// unsellable, untradable row.
+	{Env: "SRO_UNICORN_LIKE_RUDOLPH", NomadVar: "unicorn_like_rudolph", Default: "off", Catalogue: true, Origin: OriginTuning},
 	// Owner, 2026-10-14: Item Mall transports move 1.5 times as fast.
-	{Env: "SRO_MALL_TRANSPORT_SPEED", NomadVar: "mall_transport_speed", Default: "on"},
+	// Owner, 2026-12-11: reversed; vehicles keep their characterdata speeds
+	// (a rider moves at its ride's), so the deployment
+	// default is native ("off").
+	{Env: "SRO_MALL_TRANSPORT_SPEED", NomadVar: "mall_transport_speed", Default: "off"},
 	// Owner, 2026-10-15: Item Mall vehicles and pets move 30% faster.
-	{Env: "SRO_MALL_RIDE_SPEED", NomadVar: "mall_ride_speed", Default: "on"},
+	// Owner, 2026-12-11: reversed; vehicles keep their characterdata speeds
+	// (a rider moves at its ride's), so the deployment
+	// default is native ("off").
+	{Env: "SRO_MALL_RIDE_SPEED", NomadVar: "mall_ride_speed", Default: "off"},
 	// Owner, 2026-10-14: shard notices for seal drops, +7 and above, and job kills.
 	{Env: "SRO_ANNOUNCE_SOX_DROP", NomadVar: "announce_sox_drop", Default: "on"},
 	// Owner, 2026-10-25 (#1604 P9): the weekly seal board counts Star,
@@ -579,6 +590,14 @@ var Settings = []Setting{
 	// Owner, 2026-11-15 (#3530 spec): job honor points, a shared account
 	// cap and daily tiers. Port-only; off is native: nothing scores.
 	{Env: "SRO_JOB_HONOR", NomadVar: "job_honor", Default: "off"},
+	// Port-only, custom (docs/features/JOB_WAR.md): the Job War caravan
+	// event, its schedule and rewards in config/jobwar/jobwar.json. Off is
+	// native: no event, the job guide keeps its native rows.
+	{Env: "SRO_JOB_WAR", NomadVar: "job_war", Default: "off", Origin: OriginCustom},
+	// Owner, 2026-12-11: the ranked duel queue - 1v1 and 2v2 Elo duels on
+	// field spots and the PvP Kings board (action/pvpduel.go). Port-only,
+	// custom; off is native: no queue, no duel icon, no board.
+	{Env: "SRO_PVP_QUEUE", NomadVar: "pvp_queue", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-11-30: Activity Honor ("Honor System Rework") - activity honor points, a
 	// weekly ranking with 00:00/12:00 UTC buff evaluations and a
 	// permanent honor currency, replacing the Academy's honor. Port-only;
@@ -626,7 +645,7 @@ var Settings = []Setting{
 	{Env: "SRO_SOX_NOTICE_MIN_DEGREE", NomadVar: "sox_notice_min_degree", Default: "6"},
 	// The stable quest's purify chance (#3714, port-only, not native;
 	// "50" is native).
-	{Env: "SRO_STABLE_PURIFY_CHANCE", NomadVar: "stable_purify_chance", Default: "50"},
+	{Env: "SRO_STABLE_PURIFY_CHANCE", NomadVar: "stable_purify_chance", Default: "50", Catalogue: true},
 	// F10 uiTuning: the client values sent at world entry (game/tunables).
 	{Env: "SRO_SHORT_NOTICE_SHOW_MS", NomadVar: "short_notice_show_ms", Default: "5000"},
 	{Env: "SRO_SHORT_NOTICE_FADE_MS", NomadVar: "short_notice_fade_ms", Default: "1000"},
@@ -776,7 +795,10 @@ var Settings = []Setting{
 	// spawn (no spawn hold) and their damage is doubled.
 	{Env: "SRO_JOB_MONSTER_AGGRESSION", NomadVar: "job_monster_aggression", Default: "on"},
 	// Owner, 2026-11-04 (#2474): job trade transports move 30% faster.
-	{Env: "SRO_JOB_TRANSPORT_SPEED", NomadVar: "job_transport_speed", Default: "on"},
+	// Owner, 2026-12-11: reversed; vehicles keep their characterdata speeds
+	// (a rider moves at its ride's), so the deployment
+	// default is native ("off").
+	{Env: "SRO_JOB_TRANSPORT_SPEED", NomadVar: "job_transport_speed", Default: "off"},
 	// Owner, 2026-10-18: reversed the 2026-10-15 follow setting; the
 	// deployment default stays native ("off").
 	{Env: "SRO_TRANSPORT_FOLLOW", NomadVar: "transport_follow", Default: "off"},

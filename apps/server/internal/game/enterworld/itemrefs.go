@@ -48,9 +48,12 @@ type TextdataItems struct {
 	dir      string
 
 	once                   sync.Once
+	fellowOnce             sync.Once
+	fellowItems            []*ItemRef
 	byCodename             map[string]*ItemRef
 	byID                   map[uint32]*ItemRef
 	charactersByCodename   map[string]*CharacterRef
+	nativeAttackPetRefs    map[string]*CharacterRef
 	characterIDsByCodename map[string]characterIdentity // every service row (characterids.go)
 	summonableCharacters   []CharacterRef
 	// refusedSummonRows names service characterdata rows a summon item
@@ -95,6 +98,31 @@ func (t *TextdataItems) ItemRefByCodename(codename string) (*ItemRef, bool) {
 	}
 	row, ok := t.byCodename[codename]
 	return row, ok
+}
+
+// FellowItemReferences is the sorted list of available Fellow hunt rewards.
+func (t *TextdataItems) FellowItemReferences() []*ItemRef {
+	t.once.Do(t.load)
+	t.fellowOnce.Do(func() {
+		keys := t.byCodename
+		if t.archive != nil {
+			keys = make(map[string]*ItemRef, len(t.nameKeys))
+			for code := range t.nameKeys {
+				keys[code] = nil
+			}
+		}
+		for code := range keys {
+			if !strings.HasPrefix(code, "ITEM_PET2_") && !strings.HasPrefix(code, "ITEM_MALL_PET2_EQUIP_") {
+				continue
+			}
+			ref, ok := t.ItemRefByCodename(code)
+			if ok && ref != nil && ref.TypeIDs[2] == 15 {
+				t.fellowItems = append(t.fellowItems, ref)
+			}
+		}
+		sort.Slice(t.fellowItems, func(i, j int) bool { return t.fellowItems[i].Codename < t.fellowItems[j].Codename })
+	})
+	return t.fellowItems
 }
 
 /*
@@ -602,7 +630,8 @@ func buildItemRef(fields []string, names map[string]string) *ItemRef {
 	capsule := ref.TypeIDs[0] == 3 && ref.TypeIDs[1] == 2 && ref.TypeIDs[2] == 2
 	repair := ref.TypeIDs == [4]int64{3, 3, 1, 10}
 	shockBomb := ref.TypeIDs == [4]int64{3, 3, 6, 2}
-	if (ref.TypeIDs[2] == 13 || capsule || repair || shockBomb) && len(fields) > 119 {
+	fellowBook := ref.TypeIDs == [4]int64{3, 3, 15, 31}
+	if (ref.TypeIDs[2] == 13 || capsule || repair || shockBomb || fellowBook) && len(fields) > 119 {
 		ref.AssociatedSkillCodename = strings.TrimSpace(fields[119])
 	}
 	// The typed equip-requirement columns (see ItemRef field docs). All

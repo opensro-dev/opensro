@@ -71,6 +71,8 @@ func (rt *Runtime) Register(hub *transport.Hub) {
 	hub.Handle(achievement.OpAchievementWindowRequest, rt.hubHandler(hub, rt.HandleAchievementWindowRequest))
 	// 0x7FDC Dynamic Ranking (dynamicranking.go; port-only, silent while off).
 	hub.Handle(wire.OpDynamicRankingRequest, rt.hubHandler(hub, rt.HandleDynamicRankingRequest))
+	// 0x7FE1 ranked duel queue (pvpduel.go; port-only, silent while off).
+	hub.Handle(wire.OpPvpDuelRequest, rt.hubHandler(hub, rt.HandlePvpDuelRequest))
 	// 0x7554 SRO Macro settings (macro.go; port-only, silent while off).
 	hub.Handle(macro.OpRequest, rt.hubHandler(hub, rt.HandleMacroRequest))
 	rt.registerDeparture(hub)

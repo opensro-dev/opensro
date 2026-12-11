@@ -80,6 +80,7 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	game.items.CanPlaceQuestTrap = quests.CanPlaceTrap
 	game.items.CaptureQuestTrap = quests.CaptureQuestTrap
 	game.items.UpdateQuestInventory = quests.InventoryUpdater()
+	game.items.UpdateQuestJobWar = quests.JobWarUpdater()
 	game.items.UpdateQuestKill = quests.KillUpdater()
 	game.items.UpdateQuestKillFor = quests.CreditKillQuests
 	game.items.NoteQuestKillChains = quests.NoteKillChains

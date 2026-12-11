@@ -318,7 +318,7 @@ func (rt *Runtime) petLoadTradeable(snapshot *enterworld.Character, row inventor
 	if pet == nil {
 		return true
 	}
-	if !rt.carriedRowsTradeable(pet.Container) {
+	if !rt.carriedRowsTradeable(pet.Container) || !rt.fellowLoadTradeable(pet.Fellow) {
 		return false
 	}
 	if active := snapshot.ActiveCOS; active != nil && active.GID == pet.GID {

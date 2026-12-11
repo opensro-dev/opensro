@@ -212,7 +212,7 @@ func (rt *Runtime) newCosAbnormalOwnerForPet(division string, c *enterworld.Char
 		return o
 	}
 	o.aliveBefore = pet.CurrentHP > 0
-	if ref, valid := rt.cosReference(pet); valid {
+	if ref, valid := rt.cosReference(pet, c); valid {
 		o.ref = ref
 	}
 	if current := rt.cosAbnormal(division, c.Name, pet.GID); current != nil {
@@ -264,6 +264,12 @@ func (o *cosAbnormalOwner) commit() {
 				o.public = append(o.public, wire.Frame{Opcode: wire.OpCosRideState,
 					Payload: wire.EncodeCosRideState(enterworld.ObjectIDForCharacter(o.c), false, pet.GID)})
 				o.public = append(o.public, o.rt.refreshMovementEffects(o.division, o.c, o.now)...)
+			}
+			if o.rt.AttackPetExpansion && o.ref != nil && o.ref.TidWord>>11 == attackPetBand && pet.BroodStage == 0 {
+				group := domain.CombatPetDeathCooldownGroup
+				until := max(itemCooldownUntil(o.c, nil, group), o.now+combatPetDeathLockMs)
+				armItemCooldown(o.c, nil, group, until)
+				o.private = append(o.private, combatPetRecoveryFrame(until-o.now))
 			}
 			o.rt.settleCompanionDeath(o)
 		}
@@ -747,7 +753,7 @@ func (rt *Runtime) monsterHitSummonedCOS(divisionID string, instance monster.Ins
 		return result
 	}
 	result.TargetAlive = true
-	ref, validRef := rt.cosReference(snapshot.CompanionByGID(pet.GID))
+	ref, validRef := rt.cosReference(snapshot.CompanionByGID(pet.GID), snapshot)
 	// The native hostility body-status check refuses a grab pet first: its
 	// target's slot 0x43C is the pick-pet test.
 	if !validRef || ref.TidWord>>11 == domain.PickupPetBand {

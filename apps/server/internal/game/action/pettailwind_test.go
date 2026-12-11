@@ -316,7 +316,7 @@ func TestPetPassiveStateIgnoresSavedLowerTier(t *testing.T) {
 	rt, clock, c, _, _ := tailwindFixture(t, 1)
 	learnPetBook(t, c, 54)
 	c.ActiveCOS.Training.Slotted[0] = 1
-	frames := rt.petTrainingStateFrames(c.ActiveCOS, clock.NowMs())
+	frames := rt.petTrainingStateFrames(c.ActiveCOS, clock.NowMs(), nil)
 	p := frames[len(frames)-1].Payload
 	at := 9
 	for range companion.ActiveRowCount {

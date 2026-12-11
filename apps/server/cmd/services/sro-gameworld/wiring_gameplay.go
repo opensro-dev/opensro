@@ -64,6 +64,7 @@ import (
 	"opensro.online/server/internal/game/world/worldarea"
 	"opensro.online/server/internal/platform/attendance"
 	"opensro.online/server/internal/platform/jobhonor"
+	"opensro.online/server/internal/platform/pvprating"
 	"opensro.online/server/internal/transport"
 )
 
@@ -85,6 +86,9 @@ type gameplayPlane struct {
 	textdataDir string
 	// jobHonor is the job honor ledger the public board reads; nil off.
 	jobHonor *jobhonor.Service
+	// pvpRating is the ranked duel's ledger the public board reads; nil
+	// off (wiring_pvpduel.go).
+	pvpRating *pvprating.Service
 	// honor is the honor source this boot runs (wiring_honor.go): the
 	// native camp source, or Activity Honor's when honorEngine is
 	// set (SRO_ACTIVITY_HONOR, port-only).
@@ -227,6 +231,8 @@ func newGameplayPlane(
 	// SRO_FELLOW_RIDING (later-native v1.696, #4796): Fellow kinds join
 	// the shared ride transition; unset is the v1.150 baseline.
 	items.FellowRiding = action.FellowRidingFromEnv()
+	items.FellowEvolution = action.FellowEvolutionFromEnv()
+	items.FellowLoadout = action.FellowLoadoutFromEnv()
 	// SRO_GACHA_EARN_SOURCES (port-only, custom, wave 1 slice 6): bound
 	// Gacha Cards for a Styria win and a flag capture (action/gacha_earned.go).
 	items.GachaEarnSources = action.GachaEarnSourcesFromEnv()
@@ -522,6 +528,9 @@ func newGameplayPlane(
 	// SRO_MAIN_MENU likewise (port-only, not native, #4962): the blob
 	// names the Main Menu entries only while the shard runs them.
 	deps.MainMenu = enterworld.MainMenuFromEnv()
+	// SRO_PVP_QUEUE likewise (port-only, custom): the blob names the ranked
+	// duel queue only while the shard runs it.
+	deps.PvpQueue = action.PvpDuelFromEnv()
 	// SRO_GRANT_NAME likewise (port-only, not native, #4959): the blob
 	// names the Grant Name entry only while the shard runs it.
 	deps.GrantName = enterworld.GrantNameFromEnv()

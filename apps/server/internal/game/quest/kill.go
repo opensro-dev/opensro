@@ -20,6 +20,8 @@ func objectiveRequired(def *Definition) uint32 {
 	switch def.Objective {
 	case ObjectiveKill:
 		return def.KillCount
+	case ObjectiveJobWar:
+		return jobWarObjectiveCount
 	case ObjectiveCollectionTheme:
 		// The loader refuses a theme the book does not name, so the unknown
 		// arm cannot stand for a loaded quest.
