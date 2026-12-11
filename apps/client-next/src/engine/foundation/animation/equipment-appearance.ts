@@ -375,17 +375,17 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 			// An animated avatar resource (the Santa hats) is its own handle.
 			auxiliary.push( { id: item.refObjId, entry: entry.auxiliary } );
 			parts.push( { model: entry.auxiliary.glb, parts: [], covers: coverIndices( entry.auxiliary, resource ) } );
-			continue;
+		} else {
+			parts.push( {
+				model: entry.glb,
+				parts: entry.parts,
+				...(entry.branches ? { branches: { slot: visual.avatarSlot, entries: entry.branches } } : {}),
+				covers: coverIndices( entry, resource )
+			} );
+			// The avatar resource's own ambient set (the noblesse and halloween
+			// dresses' fires), socketed under the avatar's own slot.
+			particles.push( ...branchAmbientParticles( visual.avatarSlot, entry.branches ) );
 		}
-		parts.push( {
-			model: entry.glb,
-			parts: entry.parts,
-			...(entry.branches ? { branches: { slot: visual.avatarSlot, entries: entry.branches } } : {}),
-			covers: coverIndices( entry, resource )
-		} );
-		// The avatar resource's own ambient set (the noblesse and halloween
-		// dresses' fires), socketed under the avatar's own slot.
-		particles.push( ...branchAmbientParticles( visual.avatarSlot, entry.branches ) );
 		// A second handle beside the item's own: an override's additional
 		// resource, or a worn balloon's left half (#4668).
 		const extra = dress.avatarAuxiliary?.[item.refObjId];

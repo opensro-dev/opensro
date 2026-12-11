@@ -342,12 +342,17 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 		// on its own placement instead of vanishing until the vehicle draws.
 		const rider = !actor.attachment && actor.mountedOn !== undefined;
 		const follows = ownerId !== undefined && !(rider && !rows.has( ownerId ));
+		// Animated worn handles have their own draw rows. Compose their CPU
+		// placement against the current owner even when a GPU socket job is
+		// available. A previous readback can pin the fallback row at the
+		// equip position while the owner moves (#6118).
+		const wornHandle = actor.shadowAttachment && actor.attachment?.basis === "compound";
 		// A kept GPU job's world is the final placement: no step below runs.
 		follow.rows = rows;
 		follow.origin = origin;
 		follow.cache = cache;
 		follow.chain = chain;
-		const replayed = follows ? replayAttached( actor, ownerId!, follow ) : null;
+		const replayed = follows && !wornHandle ? replayAttached( actor, ownerId!, follow ) : null;
 		if ( replayed ) {
 			cache.set( actor.gid, replayed );
 			scene.placed( cache, actor, replayed, sockets.jobOf( actor, cache ) );
