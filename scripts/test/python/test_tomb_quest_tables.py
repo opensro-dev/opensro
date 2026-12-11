@@ -19,9 +19,11 @@ import os
 import pk2_fixture
 import tempfile
 import unittest
+import unittest.mock as mock
 from pathlib import Path
 
 from content import alexandria_npcs as characters
+from core import build_env
 from content import tomb_quest_tables as quest_tables
 from test_nasrun_import import archive_bytes, utf16
 
@@ -55,6 +57,11 @@ def text_row(key, english):
 	row = ["1", key, "korean"] + ["0"] * 12
 	row[characters.TEXT_ENGLISH_COLUMN] = english
 	return row
+
+
+def character_row(identity, codename):
+	row = ["1", identity, codename] + ["0"] * 8
+	return "	".join(row)
 
 
 # ================
@@ -213,11 +220,19 @@ class TombQuestTablesTest(unittest.TestCase):
 			self.assertNotIn("23258", npcpos)
 			self.assertIn("2021", npcpos)
 
+	# ================
+	# test_stage_then_switch_off_restores
+	#
+	# Without the v1.696 root (CI's case) only the tables stage. The
+	# workstation's own SRO_V1696_ROOT is blanked, so the run never
+	# reads a real client.
+	# ================
 	def test_stage_then_switch_off_restores(self):
-		with tempfile.TemporaryDirectory() as scratch:
+		with tempfile.TemporaryDirectory() as scratch, mock.patch.dict(os.environ, {build_env.V1696_ROOT_ENV: ""}):
 			vsro, native, output, text_root = stage_fixture(Path(scratch))
 			before = {path.name: path.read_bytes() for path in text_root.iterdir()}
 			summary = quest_tables.add_tomb_quest_tables(vsro, native, output)
+			self.assertEqual(summary["placements"], [])
 			self.assertTrue(summary["enabled"])
 			self.assertEqual(summary["quests"], sorted(CODES))
 			questdata = (text_root / "questdata.txt").read_bytes().decode("utf-16")
@@ -229,10 +244,42 @@ class TombQuestTablesTest(unittest.TestCase):
 			self.assertTrue((output / ".opensro-tomb-quest-tables.json").exists() or
 				any(path.name == quest_tables.MARKER for path in output.rglob(quest_tables.MARKER)))
 			# Switch off: the reap restores the variant exactly.
-			import unittest.mock as mock
 			with mock.patch.object(quest_tables, "enabled", return_value=False):
 				summary = quest_tables.add_tomb_quest_tables(vsro, native, output)
 			self.assertEqual(summary, {"enabled": False})
+			after = {path.name: path.read_bytes() for path in text_root.iterdir()}
+			self.assertEqual(after, before)
+
+	# ================
+	# test_placements_follow_the_later_npcpos
+	#
+	# With the v1.696 root named, a quest NPC the variant has but does
+	# not stand gets the later client's standing row (its first five
+	# columns): Moonshadow here. The potion merchant already stands and
+	# an id the variant never names is ignored. Off, the reap takes the
+	# row back out.
+	# ================
+	def test_placements_follow_the_later_npcpos(self):
+		with tempfile.TemporaryDirectory() as scratch:
+			base = Path(scratch)
+			vsro, native, output, text_root = stage_fixture(base)
+			later = base / "v1696"
+			later.mkdir()
+			moonshadow = ["2001", "25001", "100", "0", "200", "1"]
+			standings = [moonshadow, ["2002", "25000", "1", "0", "1"], ["9999", "1", "1", "1", "1"]]
+			(later / "Media.pk2").write_bytes(archive_bytes({quest_tables.NPCPOS_TABLE: utf16(standings)}))
+			(text_root / quest_tables.CHARACTER_INDEX).write_bytes(table("characterdata_100.txt", ""))
+			(text_root / "characterdata_100.txt").write_bytes(table(character_row("2001", "NPC_CH_MOONSHADOW"),
+				character_row("2002", "NPC_CH_POTION"), ""))
+			(text_root / quest_tables.NPCPOS_TABLE).write_bytes(table("2002	25000	1	0	1", ""))
+			before = {path.name: path.read_bytes() for path in text_root.iterdir()}
+			with mock.patch.dict(os.environ, {build_env.V1696_ROOT_ENV: str(later)}):
+				summary = quest_tables.add_tomb_quest_tables(vsro, native, output)
+			self.assertEqual(summary["placements"], [moonshadow[:5]])
+			npcpos = (text_root / quest_tables.NPCPOS_TABLE).read_bytes().decode("utf-16")
+			self.assertEqual([line.split("	")[0] for line in npcpos.splitlines() if line], ["2002", "2001"])
+			with mock.patch.object(quest_tables, "enabled", return_value=False):
+				quest_tables.add_tomb_quest_tables(vsro, native, output)
 			after = {path.name: path.read_bytes() for path in text_root.iterdir()}
 			self.assertEqual(after, before)
 
