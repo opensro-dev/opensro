@@ -262,8 +262,9 @@ func shardShops(dir string, items enterworld.ItemRefSource) (*commerce.Catalog, 
 shardItems
 
 The item references as the GameWorld holds them: SRO_STACK_SIZES raises
-the stack caps (port-only), and SRO_TRADE_TIERS prices trade goods at
-TradeGoodsPriceFactor times their v1.150 price.
+the stack caps (port-only), SRO_TRADE_TIERS prices trade goods at
+TradeGoodsPriceFactor times their v1.150 price, and SRO_UNICORN_LIKE_RUDOLPH
+gives the Unicorn summon the Rudolph's sale price and stack cap.
 ================
 */
 func shardItems(dir string) (*enterworld.TextdataItems, error) {
@@ -277,6 +278,11 @@ func shardItems(dir string) (*enterworld.TextdataItems, error) {
 	}
 	if action.TradeTiersFromEnv() {
 		if _, err := items.ApplyTradeGoodsPriceFactor(enterworld.TradeGoodsPriceFactor); err != nil {
+			return nil, err
+		}
+	}
+	if enterworld.UnicornLikeRudolphFromEnv() {
+		if _, err := items.ApplyUnicornLikeRudolph(); err != nil {
 			return nil, err
 		}
 	}
