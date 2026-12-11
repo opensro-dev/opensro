@@ -41,6 +41,14 @@ export function createMessageScroll( id: string, anchor: "tail" | "head" = "tail
 		},
 		/*
 		================
+		followTail
+		================
+		*/
+		followTail() {
+			position = 0;
+		},
+		/*
+		================
 		reset
 		================
 		*/

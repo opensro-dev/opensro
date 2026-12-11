@@ -6,6 +6,7 @@
 		"academy-open.test.mjs",
 		"alchemy-ctrl-click.test.mjs",
 		"alchemy-fuse-busy.test.mjs",
+		"alchemy-notice-scroll.test.mjs",
 		"alchemy-window-occludes.test.mjs",
 		"arena-chest-ui.test.mjs",
 		"arena-correction.test.mjs",
