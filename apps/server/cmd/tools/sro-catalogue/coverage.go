@@ -20,6 +20,9 @@ package main
 // catalogueReaders names, for every shard setting the catalogue build
 // reads, the catalogue function whose output the setting changes.
 var catalogueReaders = map[string]string{
+	"SRO_MAGIC_POP_SEAL_CHANCES":             "BuildMagicPop reads it through the machine's shared loader for prize odds in droptables.json",
+	"SRO_GACHA_POOL_V2":                      "BuildMagicPop reads it through the shared loader for the v1.150 pool in droptables.json",
+	"SRO_MAGIC_POP_V1696":                    "BuildMagicPop reads it through the shared loader to select the table generation in droptables.json",
 	"SRO_SEAL_PITY":                          "BuildDropTables reads it (progression.SealPityFromEnv): droptables.json's sealPity.mode, published off included",
 	"SRO_SEAL_PITY_THRESHOLDS":               "BuildDropTables reads it (progression.SealPityFromEnv): droptables.json's sealPity.thresholds",
 	"SRO_SEAL_PITY_DAILY_CAP":                "BuildDropTables reads it (progression.SealPityFromEnv): droptables.json's sealPity.dailyCap",
@@ -128,7 +131,6 @@ var catalogueExempt = map[string]string{
 	"SRO_MALL_STARTER_SILK":                    "the silk a new account's wallet starts with; the catalogue publishes no account state",
 	"SRO_BETA_SILK_ACTIVE_ONLY":                "which hours count for the silk grant; the catalogue publishes no account state",
 	"SRO_BETA_SILK_PRESENCE":                   "which silk-grant hours count in full (a person at the keyboard); the catalogue publishes no account state",
-	"SRO_MAGIC_POP_SEAL_CHANCES":               "the Magic Pop seal prizes' win chances at runtime; the catalogue publishes no prize odds",
 	"SRO_MAINTENANCE_MESSAGE":                  "the refusal shown during a release window; no catalogue file carries it",
 	"SRO_COMING_SOON_SHARDS":                   "announced-but-unopened shards on the title server list; no catalogue file carries it",
 	"SRO_PET_PACING":                           "pet movement speed at runtime; the catalogue publishes no movement speeds",
@@ -201,8 +203,6 @@ var catalogueExempt = map[string]string{
 	"SRO_WEATHER":                              "the region weather sent at runtime; no catalogue file carries it",
 	"SRO_MOONLIT_THIEF_SUIT":                   "a worn suit's look; the catalogue publishes no rendering",
 	"SRO_DEN_NO_TRANSPORT_SUMMON":              "a summon refusal during a countdown; no catalogue file carries it",
-	"SRO_GACHA_POOL_V2":                        "the Magic Pop prize pool; the catalogue publishes no Magic Pop pool",
-	"SRO_MAGIC_POP_V1696":                      "the v1.696 Magic POP tables; the pool rides the game's public references, not the catalogue",
 	"SRO_V1696_SOCIAL":                         "party, guild and community actions at runtime; no catalogue file carries social state",
 	"SRO_TELEPORT_GRACE":                       "an arrival grace at runtime; the catalogue publishes no arrival timing, and the rules page states it",
 	"SRO_TRADER_CARGO_DROP":                    "what a killed trader's transport drops at runtime; the catalogue publishes no transport state",
