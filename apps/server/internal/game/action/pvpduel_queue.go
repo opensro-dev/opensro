@@ -139,7 +139,11 @@ func (rt *Runtime) pvpDuelEnqueue(division string, mode int, party uint64, membe
 	event.mu.Lock()
 	defer event.mu.Unlock()
 	for _, m := range members {
-		if _, queued := event.seats[m.ID]; queued || event.fighting[m.ID] != nil {
+		if event.fighting[m.ID] != nil {
+			// The verdict still shows, or the trip home is due.
+			return wire.PvpDuelRefuseBusy
+		}
+		if _, queued := event.seats[m.ID]; queued {
 			return wire.PvpDuelRefuseQueued
 		}
 	}

@@ -339,6 +339,12 @@ func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterwor
 		target.NativeBodyStatus >= mercenaryBodyProtectedFirst && target.NativeBodyStatus <= mercenaryBodyProtectedLast {
 		return 0x3020
 	}
+	// A ranked duel answers for its fighters ahead of regions, parties,
+	// capes and PK limits (pvpduel_relation.go): basic attacks and
+	// companion strikes never pass the skill relation.
+	if code, duel := rt.pvpDuelAttackRefusal(caster, target); duel {
+		return code
+	}
 	for _, actor := range []*enterworld.Character{caster, target} {
 		at := rt.liveSpawn(simulation.WorldKey(division, actor.Name), actor, now)
 		allowed, known := worldgeom.RegionPlayerCombat(at.RegionID)

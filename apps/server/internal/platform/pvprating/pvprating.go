@@ -58,6 +58,11 @@ const (
 	ProvisionalK       = 32
 	SettledK           = 24
 	ProvisionalMatches = 30
+	// RatingFloor and RatingCeiling bound a rating: a long losing streak
+	// against ever lower opponents would otherwise sink it below zero,
+	// and the duel's wire carries it in 16 bits.
+	RatingFloor   = 0
+	RatingCeiling = math.MaxUint16
 	// eloScale is the Elo logistic's rating span for a 10x odds ratio.
 	eloScale = 400.0
 )
@@ -314,7 +319,8 @@ func (s *Service) Settle(r Result) []Delta {
 Service::moveLocked
 
 One member's move: their own K times the team's surprise, rounded, at
-least one point either way so a win always counts.
+least one point either way so a win always counts, kept between
+RatingFloor and RatingCeiling.
 ================
 */
 func (s *Service) moveLocked(id int64, mode int, surprise float64, won bool, at int64) Delta {
@@ -327,7 +333,7 @@ func (s *Service) moveLocked(id int64, mode int, surprise float64, won bool, at 
 	if !won && step > -1 {
 		step = -1
 	}
-	r.Rating += step
+	r.Rating = min(max(r.Rating+step, RatingFloor), RatingCeiling)
 	r.Matches++
 	if won {
 		r.Wins++

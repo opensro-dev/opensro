@@ -188,3 +188,24 @@ func TestVisibleKeepsOrderAndDropsHidden(t *testing.T) {
 		t.Fatalf("rank of 2 = %d, want 2 once 1 is hidden", RankOf(got, 2))
 	}
 }
+
+/*
+================
+TestRatingStaysInBounds
+
+A rating at the floor loses no more, and one at the ceiling gains no
+more: the duel's wire carries it in 16 bits.
+================
+*/
+func TestRatingStaysInBounds(t *testing.T) {
+	s := openTest(t, t.TempDir())
+	defer s.Close()
+	s.mu.Lock()
+	s.ratings[ratingKey{1, Mode1v1}] = Rating{CharacterID: 1, Mode: Mode1v1, Rating: RatingCeiling, Matches: ProvisionalMatches}
+	s.ratings[ratingKey{2, Mode1v1}] = Rating{CharacterID: 2, Mode: Mode1v1, Rating: RatingFloor, Matches: ProvisionalMatches}
+	s.mu.Unlock()
+	deltas := s.Settle(Result{Mode: Mode1v1, Winners: []int64{1}, Losers: []int64{2}, At: testAt})
+	if deltas[0].After != RatingCeiling || deltas[1].After != RatingFloor {
+		t.Fatalf("deltas = %+v, want the bounds held", deltas)
+	}
+}

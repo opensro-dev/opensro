@@ -79,6 +79,14 @@ const (
 	pvpDuelBoardPageSize = 10
 	// pvpDuelPartySize is the 2v2 party: exactly two.
 	pvpDuelPartySize = 2
+	// pvpDuelAskGapMs is the least time between two of one character's
+	// requests of one command: the status and board answers sort whole
+	// boards under the division lock, and a client asks at most every
+	// few seconds, so a faster ask is a flood and goes unanswered.
+	pvpDuelAskGapMs = 250
+	// pvpDuelCommands is the request door's command count (wire), for
+	// the pacing's key.
+	pvpDuelCommands = 8
 	// pvpDuelRequestMin is the shortest request (the command byte);
 	// pvpDuelJoinLength and pvpDuelBoardLength the full join and board.
 	pvpDuelRequestMin  = 1
@@ -191,6 +199,7 @@ type pvpDuelEvent struct {
 	matches  []*pvpDuelMatch
 	fighting map[int64]*pvpDuelMatch
 	upkeepMs int64
+	asked    map[int64]int64
 	pickSpot func(n int) int
 	draining atomic.Bool
 }
@@ -204,7 +213,7 @@ The composition root's install, only with EnvPvpQueue on.
 */
 func (rt *Runtime) InstallPvpDuel(ratings PvpDuelRatings) {
 	rt.pvpDuel = &pvpDuelEvent{ratings: ratings, books: map[string]*pvpqueue.Book{},
-		seats: map[int64]pvpDuelSeat{}, fighting: map[int64]*pvpDuelMatch{}, pickSpot: rand.IntN}
+		seats: map[int64]pvpDuelSeat{}, fighting: map[int64]*pvpDuelMatch{}, asked: map[int64]int64{}, pickSpot: rand.IntN}
 }
 
 /*
@@ -225,6 +234,38 @@ func (event *pvpDuelEvent) book(division string) *pvpqueue.Book {
 
 /*
 ================
+pvpDuelEvent::askDue
+
+Whether a character's request of one command may be answered now (the
+pacing, pvpDuelAskGapMs); records it when it may.
+================
+*/
+func (event *pvpDuelEvent) askDue(characterID int64, command uint8, nowMs int64) bool {
+	event.mu.Lock()
+	defer event.mu.Unlock()
+	key := characterID*pvpDuelCommands + int64(command%pvpDuelCommands)
+	if last, ok := event.asked[key]; ok && nowMs-last < pvpDuelAskGapMs {
+		return false
+	}
+	event.asked[key] = nowMs
+	return true
+}
+
+/*
+================
+pvpDuelEvent::forgetAsks
+
+Drops a character's pacing (logout). The caller holds mu.
+================
+*/
+func (event *pvpDuelEvent) forgetAsks(characterID int64) {
+	for command := int64(0); command < pvpDuelCommands; command++ {
+		delete(event.asked, characterID*pvpDuelCommands+command)
+	}
+}
+
+/*
+================
 HandlePvpDuelRequest
 
 The 0x7FE1 door. Silent while the switch is off, so a client learns
@@ -234,6 +275,9 @@ the duel exists only from the status answer.
 func (rt *Runtime) HandlePvpDuelRequest(division string, c *enterworld.Character, payload []byte) OpResult {
 	if rt.pvpDuel == nil || rt.pvpDuel.draining.Load() || c == nil || len(payload) < pvpDuelRequestMin {
 		return OpResult{DiagnosticRefusal: "pvp-duel-off"}
+	}
+	if !rt.pvpDuel.askDue(c.ID, payload[0], rt.Now().UnixMilli()) {
+		return OpResult{DiagnosticRefusal: "pvp-duel-paced"}
 	}
 	unlock := rt.lockDivision(division)
 	defer unlock()
@@ -364,9 +408,12 @@ func (rt *Runtime) pvpDuelBoardFrame(division string, characterID int64, mode, p
 	}
 	roster := rt.pvpDuelRoster(division)
 	board := pvprating.Visible(rt.pvpDuel.ratings.Board(mode), func(id int64) bool { return roster[id] != nil })
+	pages := (len(board) + pvpDuelBoardPageSize - 1) / pvpDuelBoardPageSize
+	// A page past the end (the board shrank under an open window) answers
+	// the last page, which the client then shows.
+	page = max(min(page, pages-1), 0)
 	rows, total := pvprating.Page(board, page, pvpDuelBoardPageSize)
-	out := wire.PvpDuelBoardPage{Mode: uint8(mode), Page: uint16(page), Total: uint32(total),
-		Pages: uint16((total + pvpDuelBoardPageSize - 1) / pvpDuelBoardPageSize)}
+	out := wire.PvpDuelBoardPage{Mode: uint8(mode), Page: uint16(page), Total: uint32(total), Pages: uint16(pages)}
 	for i, r := range rows {
 		out.Rows = append(out.Rows, pvpDuelBoardRow(r, page*pvpDuelBoardPageSize+i+1, roster[r.CharacterID]))
 	}
