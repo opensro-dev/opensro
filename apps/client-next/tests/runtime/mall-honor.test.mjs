@@ -28,6 +28,7 @@ const {
 } = await import( "../../src/engine/foundation/ui/mall-honor.ts" );
 const { HONOR_WALLET_HELP } = await import( "../../src/engine/foundation/ui/mall-wallet.ts" );
 const { renewalMallHeight } = await import( "../../src/engine/foundation/ui/renewal-mall-wallet.ts" );
+const { inventoryNotice } = await import( "../../src/engine/foundation/gameplay/inventory-notices.ts" );
 
 // The client's words the honor prices print (the Honor Shop's).
 /** @type {Record<string, string>} */
@@ -43,10 +44,18 @@ const copy = key => WORDS[key] ?? key;
 // 21, 42 and 63 of its 88 rows): the box grows by one for the honor row,
 // and the rows then sit a band apart. The fixture's box and buttons.
 const BAND = 21;
+// An honor card's gold line: from the name's left (x 60) to the count
+// line's right (x 190) in ifnewitemmallshopitemslot.
+const GOLD_LINE_WIDTH = 130;
 const ART_SEPARATORS = [ 21, 42, 63 ];
 const INFO_Y = 449;
 const BOX = { y: 0, height: 88 };
 const BUTTON_Y = 92;
+// The server's refusal bytes for a mall purchase (wire opcodes.go): the
+// honor or the gold short, and the bare invalid request that once
+// answered every honor good (a snapshot's balance read).
+const NOT_ENOUGH_HONOR = 0xd4, NOT_ENOUGH_GOLD = 0x0f, INVALID_REQUEST = 0x02;
+const ITEM_MOVE_RESPONSE = 0xb06d, REFUSED = 2, COUNTRY = 0;
 
 /*
 ================
@@ -229,7 +238,7 @@ test("the classic and compact windows print an honor price, never 0 Silk", () =>
 		"UIIT_STT_SILKMALL_P_POINT"
 	] );
 	assert.deepEqual( [ mallPriceAmount( silk ), mallPriceUnitKey( silk ) ], [ 130, "UIIT_STT_SILKMALL_SILK" ] );
-	assert.equal( mallCompactPrice( honorOffer(), copy ), "Honor Point 30P   50000 Gold" );
+	assert.equal( mallCompactPrice( honorOffer(), copy ), "Honor Point 30P   50,000 Gold" );
 	assert.equal( mallCompactPrice( { ...honorOffer(), gold: 0 }, copy ), "Honor Point 30P" );
 	assert.equal( mallCompactPrice( silk, copy ), "Silk 130   Gift 0" );
 	assert.equal( mallHonorBalanceText( { honor: 1234 } ), "   Activity Honor 1234" );
@@ -318,10 +327,24 @@ test("an honor good's card prints its honor, the P mark and its gold, and no sil
 	const goods = [ { ...honorOffer(), badge: "new" }, ...offers( 3 ).slice( 1 ) ];
 	const ops = view( mall, { strings: WORDS, state: { ...state(), offers: goods }, balance: honorBalance() } );
 	const text = ops.filter( op => op.kind === "text" ).map( op => op.value );
-	assert.ok( text.includes( "30" ) && text.includes( "50000 Gold" ), text.join( "|" ) );
+	assert.ok( text.includes( "30" ) && text.includes( "50,000 Gold" ), text.join( "|" ) );
+	// Owner 2026-12-12: the count line's 83 px cut "42000000 Gold" to
+	// "42000000 G"; the gold line reaches left to the name's edge.
+	const gold = ops.find( op => op.kind === "text" && op.value === "50,000 Gold" );
+	assert.ok( gold && gold.kind === "text" && gold.rect[2] >= GOLD_LINE_WIDTH, `the gold line ${gold?.rect}` );
 	assert.ok( !text.includes( "0" ), "no 0 silk price" );
 	// One silk coin for the silk card (the second, badged hot), none for
 	// the honor card, beside the wallet's own three (Silk, Earned, Bonus).
 	const coins = ops.filter( op => op.kind === "image" && op.path.endsWith( "mall_silk_icon.texture" ) );
 	assert.equal( coins.length, 1 + 3 );
+});
+
+test("a mall purchase the honor or the gold cannot pay prints the client's own refusal", () => {
+	/** @param {number} code */
+	const refusal = code => inventoryNotice( ITEM_MOVE_RESPONSE, Uint8Array.of( REFUSED, code ), COUNTRY, true );
+	assert.equal( refusal( NOT_ENOUGH_HONOR )?.key, "UIIT_MSG_TC_LACK_HONOR_POINT" );
+	assert.equal( refusal( NOT_ENOUGH_GOLD )?.key, "UIIT_MSG_STRGERR_NOT_ENOUGH_GOLD" );
+	// The invalid request is silent, as the client prints it: the server
+	// must name the short balance (owner 2026-12-12: no feedback).
+	assert.equal( refusal( INVALID_REQUEST ), null );
 });

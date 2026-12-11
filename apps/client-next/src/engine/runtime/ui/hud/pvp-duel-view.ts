@@ -43,7 +43,8 @@ import {
 	PVP_BOARD_NEXT_ID,
 	PVP_BOARD_PREVIOUS_ID,
 	PVP_JOIN_ID,
-	PVP_LEAVE_ID
+	PVP_LEAVE_ID,
+	PVP_PILL_LEAVE_ID
 } from "@/engine/foundation/gameplay/pvp-duel";
 
 type Color = readonly [number, number, number, number];
@@ -598,7 +599,7 @@ export function pvpDuelOverlay( input: PvpDuelOverlayInput ): PvpDuelOp[] {
 		GREY,
 		0
 	);
-	b.button( PVP_LEAVE_ID, "Leave", [
+	b.button( PVP_PILL_LEAVE_ID, "Leave", [
 		pill[0] + PILL_WIDTH - PILL_BUTTON_WIDTH - 10,
 		PILL_TOP + 13,
 		PILL_BUTTON_WIDTH,

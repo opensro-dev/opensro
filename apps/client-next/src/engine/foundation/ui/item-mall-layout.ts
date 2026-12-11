@@ -14,6 +14,7 @@ import type { AuthoredControl, AuthoredLayout } from "./authored-layout";
 import type { MallOffer, MallState } from "@/engine/contracts/item-mall";
 import { mallHonorOffer, mallHonorOutcomeText, mallHonorRows } from "./mall-honor";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { ITEM_MALL_SILK_FIRST_SECTION } from "./native-window-sections";
 
 export const MALL_MENU_COUNT = 8;
 export const MALL_ROWS_PER_PAGE = 6;
@@ -264,6 +265,18 @@ export function mallMenuArtwork(): readonly string[] {
 		),
 		nativeImage( ART + "mall_tab_disable.ddj" )
 	];
+}
+
+/*
+================
+mallSilkPageNode
+
+Whether a classic shop control belongs to the silk list page: its
+sections stand after the shop's own (native-window-sections.ts).
+================
+*/
+export function mallSilkPageNode( node: AuthoredControl ): boolean {
+	return (node.creationSection ?? 0) >= ITEM_MALL_SILK_FIRST_SECTION;
 }
 
 /*

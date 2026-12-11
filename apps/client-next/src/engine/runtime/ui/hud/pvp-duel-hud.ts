@@ -24,6 +24,7 @@ import {
 	PVP_BOARD_PREVIOUS_ID,
 	PVP_JOIN_ID,
 	PVP_LEAVE_ID,
+	PVP_PILL_LEAVE_ID,
 	PVP_VERDICT_MS
 } from "@/engine/foundation/gameplay/pvp-duel";
 
@@ -87,7 +88,7 @@ One of the duel's controls by id: the command to send, or null.
 				const mode = pvpMode( id.slice( PVP_JOIN_ID.length ) );
 				return mode ? { kind: "pvp-duel-join", mode } : null;
 			}
-			if ( id === PVP_LEAVE_ID ) return { kind: "pvp-duel-leave" };
+			if ( id === PVP_LEAVE_ID || id === PVP_PILL_LEAVE_ID ) return { kind: "pvp-duel-leave" };
 			if ( id.startsWith( PVP_BOARD_MODE_ID ) ) {
 				boardMode = pvpMode( id.slice( PVP_BOARD_MODE_ID.length ) ) ?? boardMode;
 				boardPage = 0;

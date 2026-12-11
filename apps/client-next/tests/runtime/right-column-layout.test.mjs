@@ -4,7 +4,9 @@
 right-column-layout.test.mjs - the right column's order, and the bar's spot
 
 The pure owners: right-column-layout.ts stacks the gauge slot, the icon
-row (the macro, duel and guide icons on one band) and the extended bar;
+row (the macro, duel and guide icons on one band), the quest tracker and
+the extended bar, a gap apart (owner, 2026-12-12: the tracker touched the
+bar);
 extended-quickslot-placement.ts keeps a player's own bar spot and drops
 the native default a save held.
 
@@ -23,6 +25,7 @@ const {
 	rowBottom,
 	rowSlot,
 	stackTop,
+	trackerBottom,
 	COLUMN_GAP,
 	COLUMN_RIGHT_INSET,
 	ROW_HEIGHT
@@ -32,6 +35,7 @@ const {
 const { tooltipBubble } = await import( "../../src/engine/foundation/ui/helper-bubble.ts" );
 const { serverEventLayout } = await import( "../../src/engine/runtime/ui/hud/server-event-hud.ts" );
 const { createExtendedPlacement } = await import( "../../src/engine/runtime/ui/hud/extended-quickslot-placement.ts" );
+const { QUEST_TRACKER_Y, questTrackerPlacement } = await import( "../../src/engine/foundation/ui/quest-list.ts" );
 
 // A desktop minimap rect at a 1600-wide screen.
 const WIDTH = 1600, HEIGHT = 900;
@@ -50,6 +54,11 @@ const BAR_HEIGHT = 208;
 const GUIDE = 40;
 /** @type {[number, number]} */
 const QUEST = [ 28, 34 ];
+// The quest tracker's width (questminilist.2dt) and a tracked quest's
+// height, header included.
+const TRACKER_WIDTH = 324, TRACKER_HEIGHT = 120;
+// How far past the tracker's line a taller icon row may end.
+const ROW_PAST_LINE = 30;
 
 /*
 ================
@@ -188,6 +197,29 @@ test("gauge slot, icon row, bar and guides never overlap at their default spots"
 		}
 		assert.ok( guides[1][0] < guides[0][0] && guides[0][0] < macro[0], "right to left: macro, academy, quest" );
 	}
+});
+
+test("the tracker keeps its line under the icon row, and the bar stands a gap under it", () => {
+	const top = slotBottom( WIDTH, MINIMAP ), row = iconRow( WIDTH, top, [ MACRO, MACRO ] );
+	const above = rowBottom( top, row );
+	assert.equal( trackerBottom( above, 0 ), above, "no tracked quest: the bar hangs from the row" );
+	const bottom = trackerBottom( above, TRACKER_HEIGHT );
+	assert.equal( bottom, QUEST_TRACKER_Y + TRACKER_HEIGHT, "the tracker on its authored line" );
+	const [tx, ty] = questTrackerPlacement( {
+		screenWidth: WIDTH,
+		screenHeight: HEIGHT,
+		width: TRACKER_WIDTH,
+		height: TRACKER_HEIGHT,
+		windows: row.filter( rect => rect !== undefined )
+	} );
+	assert.equal( ty + TRACKER_HEIGHT, bottom, "the column and the tracker's own placement agree" );
+	const origin = barOrigin( WIDTH, bottom, HEADER[0] );
+	/** @type {[number, number, number, number]} */
+	const tracker = [ tx, ty, TRACKER_WIDTH, TRACKER_HEIGHT ];
+	assert.equal( origin[1], tracker[1] + tracker[3] + COLUMN_GAP, "the bar a gap under the tracker" );
+	for ( const icon of row ) assert.ok( must( icon )[1] + must( icon )[3] <= tracker[1], "the icons over it" );
+	const past = QUEST_TRACKER_Y + ROW_PAST_LINE;
+	assert.equal( trackerBottom( past, TRACKER_HEIGHT ), past + COLUMN_GAP + TRACKER_HEIGHT, "a row past the line" );
 });
 
 test("the guides stay on the icon row wherever the bar is", () => {

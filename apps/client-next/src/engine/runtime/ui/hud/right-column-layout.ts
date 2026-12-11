@@ -14,15 +14,19 @@ stack right-aligned, top to bottom, never overlapping:
      level-up quest notice) left of those, every icon centred on one
      band (owner, 2026-12-12: "those icons should always be on same
      row"). The band keeps the guides' height whether one shows or not,
-     so the bar under it never jumps when one appears;
-  3. the extended quickslot bar, while it sits at its default spot (a
-     bar the player dragged keeps the spot they chose);
-  4. with the icon row empty (no macro or duel icon) the bar keeps its
-     native spot and the guides make a row of their own under it rather
-     than on it (owner, 2026-12-11: whatever the settings, nothing in
-     the column overlaps);
-  5. the quest tracker, stepping below every member it would cover
-     (questTrackerPlacement).
+     so nothing under it jumps when one appears;
+  3. the quest tracker, while a quest is tracked, on its authored line
+     (y 267) under the row (owner, 2026-12-12: gauge, icons, tracker,
+     then the bar);
+  4. the extended quickslot bar, while it sits at its default spot: under
+     the tracker, or under the row with no quest tracked (a bar the
+     player dragged keeps the spot they chose).
+
+With the icon row empty (no macro or duel icon) the bar keeps its native
+spot, the guides make a row of their own under it rather than on it
+(owner, 2026-12-11: whatever the settings, nothing in the column
+overlaps), and the tracker steps below every member it would cover
+(questTrackerPlacement), as it does below any window.
 
 The v1.696 skin stacks its guide icons in rows (guide-icons-hud.ts
 slot()); that stack starts under the bar when the bar stands in its
@@ -36,6 +40,7 @@ minimap does).
 ===========================================================================
 */
 import type { UiRect } from "@/engine/contracts/ui";
+import { QUEST_TRACKER_Y } from "@/engine/foundation/ui/quest-list";
 import { MACRO_GUIDE_ICON_EDGE_INSET, MACRO_GUIDE_ICON_GAUGE_GAP } from "./sro-macro-hud";
 
 // The column's distance from the screen's right edge: the gauge's and the
@@ -151,10 +156,25 @@ export function guideRowStart( width: number, column: GuideColumn, guideWidth: n
 
 /*
 ================
+trackerBottom
+
+The bottom of the quest tracker under the icon row (its bottom at
+above): the tracker stands on its authored line, or a gap under the row
+should the row reach past it, as questTrackerPlacement steps it; above
+itself while the column holds no tracker (height 0).
+================
+*/
+export function trackerBottom( above: number, height: number ): number {
+	if ( height <= 0 ) return above;
+	return (above > QUEST_TRACKER_Y ? above + COLUMN_GAP : QUEST_TRACKER_Y) + height;
+}
+
+/*
+================
 barOrigin
 
-The extended quickslot bar's default origin: right-aligned under the
-icon row.
+The extended quickslot bar's default origin: right-aligned under above,
+the column's last member before it (the tracker, else the icon row).
 ================
 */
 export function barOrigin( width: number, above: number, barWidth: number ): readonly [number, number] {

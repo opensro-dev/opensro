@@ -61,6 +61,7 @@ import {
 	RENEWAL_GOLD as GOLD,
 	RENEWAL_MUTED as MUTED,
 	RENEWAL_WHITE as WHITE,
+	RENEWAL_YELLOW as YELLOW,
 	renewalAuthoredOp,
 	renewalButtonOp,
 	type RenewalMallColor as Color,
@@ -76,6 +77,7 @@ import {
 } from "@/engine/foundation/ui/renewal-mall-wallet";
 import { MALL_GOLD_KEY, MALL_HONOR_UNIT_KEY, mallGoldText, mallHonorOffer } from "@/engine/foundation/ui/mall-honor";
 import { renewalWalletOps } from "./renewal-mall-wallet-view";
+import { renewalMallTitle } from "./renewal-mall-title";
 
 // The frame op carries a published part prefix (the authored controls'
 // domain), so the outer frame's prefix is cut from its first part's
@@ -145,11 +147,11 @@ export interface RenewalMallInput {
 	// A caption's drawn width in the window's font, bold or not: a rail
 	// sub's title is fitted into its slot by it (renewalRailSubTitleFit).
 	readonly textWidth: ( value: string, bold: boolean ) => number;
+	// The Experimental row mallGoodsTitle: a title band over the goods
+	// (renewal-mall-title.ts). Absent is the native window.
+	readonly goodsTitle?: boolean;
 }
 
-// The selected rail sub-category's title, bold (255,255,0 and twice
-// the stroke in the owner's capture of the v1.696 window, 2026-12-09).
-const YELLOW: Color = [ 1, 1, 0, 1 ];
 // The window title the outer frame carries: the classic window's own
 // (ginterface GDR_ITEM_MALL's Text, "Item Mall").
 const TITLE_KEY = "UIIT_STT_SILKMALL";
@@ -349,6 +351,19 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	button( find, "item-mall-search-find", input.busy );
 	label( copy( find.text ), at( find.rect ), WHITE, 1 );
 
+	// The page's title band over the goods (port-only, the row): the
+	// search's words, else the open category and its selected sub.
+	const category = browse.categories[browse.category], sub = browse.tabs[browse.tab];
+	const page = sub ? mallTabCaptionLater( sub.category, browse.tab ) ?? copy( sub.label ) : "";
+	const title = browse.search !== "" ?
+		{ section: copy( find.text ), page: browse.search } :
+		category && { section: copy( "UIIT_STT_SILKMALL_" + category.text ), page };
+	if ( input.goodsTitle && title ) {
+		ops.push(
+			...renewalMallTitle( { ...title, origin: [ ox, oy ], count: browse.count, textWidth: input.textWidth } )
+		);
+	}
+
 	// The goods grid.
 	const slot = data.itemSlot;
 	const slotName = renewalMallControl( slot, "GDR_RENEWAL_ITEM_MALL_ITEM_NAME" );
@@ -393,7 +408,11 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 			const inCard = (
 				c: RenewalMallControl
 			): UiRect => [ card[0] + c.rect[0], card[1] + c.rect[1], c.rect[2], c.rect[3] ];
-			const rects = { value: inCard( slotSilk ), mark: inCard( slotSilkMark ), count: inCard( slotCount ) };
+			// The gold reaches left to the name's edge: the count line's own
+			// 83 px cut "42,000,000 Gold" (owner 2026-12-12).
+			const count = inCard( slotCount ), left = card[0] + slotName.rect[0];
+			const gold: UiRect = [ left, count[1], count[0] + count[2] - left, count[3] ];
+			const rects = { value: inCard( slotSilk ), mark: inCard( slotSilkMark ), count: gold };
 			ops.push( ...renewalHonorPrice( offer, rects, copy( MALL_HONOR_UNIT_KEY ), copy( MALL_GOLD_KEY ) ) );
 			continue;
 		}

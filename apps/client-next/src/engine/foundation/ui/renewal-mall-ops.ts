@@ -22,6 +22,9 @@ export type RenewalMallColor = readonly [number, number, number, number];
 export const RENEWAL_WHITE: RenewalMallColor = [ 1, 1, 1, 1 ] as const;
 export const RENEWAL_GOLD: RenewalMallColor = [ 1, 0.86, 0.45, 1 ] as const;
 export const RENEWAL_MUTED: RenewalMallColor = [ 0.62, 0.6, 0.55, 1 ] as const;
+// The selected rail sub-category's title, bold (255,255,0 and twice the
+// stroke in the owner's capture of the v1.696 window, 2026-12-09).
+export const RENEWAL_YELLOW: RenewalMallColor = [ 1, 1, 0, 1 ] as const;
 
 // The tiled backgrounds (the com_bg_tile_* fills) repeat their picture.
 const TILE_PATH = "/bg_tile/";

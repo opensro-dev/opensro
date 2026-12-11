@@ -111,6 +111,33 @@ test("a queued player sees only Leave, and the window counts the wait", () => {
 	assert.ok( texts( ops ).includes( "Searching 0:42  -  estimated 1:10" ) );
 });
 
+test("the queue window and the top-center pill never share a control", () => {
+	// Queued with the window open, both offer Leave in one frame; the UI
+	// refuses two controls of one identity (owner 2026-12-12: "Runtime
+	// failed: Error: Duplicate UI control identity: pvp-duel-leave").
+	const queue = { sinceMs: NOW - 42_000, estimateMs: 70_000 };
+	const states = [
+		feed(),
+		feed( { queue: { mode: 1, ...queue } } ),
+		feed( { queue: { mode: 2, ...queue } } ),
+		feed( { match: match() } )
+	];
+	for ( const state of states ) {
+		const window = pvpQueueView( { origin: [ 0, 0 ], feed: state, party: { size: 2, leader: true }, now: NOW } );
+		const pill = pvpDuelOverlay( { screenWidth: 1024, feed: state, now: NOW, resultUntil: 0 } );
+		const ids = [ ...buttons( window ), ...buttons( pill ) ];
+		assert.equal( new Set( ids ).size, ids.length, ids.join( "," ) );
+	}
+	const queued = feed( { queue: { mode: 1, ...queue } } );
+	const pill = buttons( pvpDuelOverlay( { screenWidth: 1024, feed: queued, now: NOW, resultUntil: 0 } ) );
+	const hud = createPvpDuelHud();
+	assert.deepEqual(
+		pill.map( id => hud.click( id, NOW ) ),
+		[ { kind: "pvp-duel-leave" } ],
+		"the pill's Leave leaves"
+	);
+});
+
 test("the overlay walks the queue, the match, the leash and the verdict", () => {
 	const at = ( f, resultUntil = 0 ) =>
 		texts( pvpDuelOverlay( { screenWidth: 1024, feed: f, now: NOW, resultUntil } ) );

@@ -29,6 +29,10 @@ export const QUEST_TRACKED_MAX = 3;
 // x=702); here the tracker starts at the right edge of the actual
 // screen, y=267, then steps around the windows it would overlap.
 export const QUEST_TRACKER_Y = 267;
+// Port-only (owner 2026-12-12: the tracker touched the extended bar above
+// it): a window the tracker steps below keeps this gap over it, the right
+// column's gap between two members (right-column-layout.ts COLUMN_GAP).
+export const QUEST_TRACKER_STEP_GAP = 4;
 
 // Free-standing text lines the tracker draws under a slot's title:
 // one line per objective, at this line pitch (native screen point).
@@ -339,7 +343,8 @@ questTrackerPlacement
 
 Places the tracker: it starts at the screen's right edge on its
 authored line (y = 267, under the minimap) and keeps that edge; a
-window it would overlap moves it below that window, at most sixteen
+window it would overlap moves it below that window, QUEST_TRACKER_STEP_GAP
+under it, at most sixteen
 steps, and it clamps to the screen at the end. Stepping left put it on
 the far side of the screen behind any window at the right edge.
 Returns the tracker's top-left corner.
@@ -356,7 +361,7 @@ export function questTrackerPlacement(
 	for ( let step = 0; step < 16; step++ ) {
 		const blocker = input.windows.find( collides );
 		if ( !blocker ) break;
-		y = blocker[1] + blocker[3];
+		y = blocker[1] + blocker[3] + QUEST_TRACKER_STEP_GAP;
 	}
 	const x = Math.max( 0, x0 );
 	y = Math.max( 0, Math.min( input.screenHeight - input.height, y ) );

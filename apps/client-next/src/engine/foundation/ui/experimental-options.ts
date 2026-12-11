@@ -399,6 +399,16 @@ export interface ExperimentalOptions {
 	// hidden until the next login (server-event-hud.ts). On unless turned
 	// off (owner, 2026-12-06); off is that native close.
 	readonly serverEventReopen: boolean;
+	// Port-only, not native: a header over the quest tracker folds it and
+	// drags it (quest-tracker-frame.ts); the v1.150 and v1.696 trackers have
+	// none. On unless turned off (owner, 2026-12-12); off is the native
+	// tracker.
+	readonly questTrackerFrame: boolean;
+	// Port-only, not native: a title band over the renewal mall's goods
+	// names the category and sub (renewal-mall-title.ts); the v1.696
+	// window names them only in its rail. On unless turned off (owner,
+	// 2026-12-12); off is the native window.
+	readonly mallGoodsTitle: boolean;
 	// Port-only, not native (#2496): a rare item's seal line sits under the
 	// item name. 558FF0 appends it after the requirement rows (the 56B099
 	// call in FormatWeapon, after 568500). Off unless turned on; off is the
@@ -492,7 +502,7 @@ Only an explicit true enables a toggle, except smoothCamera, enchantSparks,
 compressedTextures, jobKillNotices, dropPlusNotices,
 breakNotices, highlightEventNotices, exchangeClickShortcuts, noticeLinks, chatItemLinks, shortNotices,
 petClickOpensWindow, touchInspect, uniqueSpawnPoints, phoneRenderCap, webTransport, eventChatTab, transportAutoPotion,
-christmasCarols, staffNameplateFx and sroMacro (owners, 2026-11-15, 2026-11-28 and 2026-11-21: on by default, off by the player's choice), serverEventReopen (owner, 2026-12-06), attendanceCalendar (owner, 2026-12-05, #3255), and the Features menu's rows
+christmasCarols, staffNameplateFx and sroMacro (owners, 2026-11-15, 2026-11-28 and 2026-11-21: on by default, off by the player's choice), serverEventReopen (owner, 2026-12-06), questTrackerFrame and mallGoodsTitle (owner, 2026-12-12), attendanceCalendar (owner, 2026-12-05, #3255), and the Features menu's rows
 eventCalendar, uniqueStatus, uniqueHistory, dynamicRanking, jobHonor and mainMenu
 (owner, 2026-12-06, #5856), which only an explicit false turns off.
 The pickup filter's kinds (petFilterGold and its siblings) also only turn off
@@ -587,6 +597,8 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		dungeonFootsteps: enabled( "dungeonFootsteps" ),
 		staffNameplateFx: record.staffNameplateFx !== false,
 		serverEventReopen: record.serverEventReopen !== false,
+		questTrackerFrame: record.questTrackerFrame !== false,
+		mallGoodsTitle: record.mallGoodsTitle !== false,
 		sealUnderHeading: enabled( "sealUnderHeading" ),
 		setBonusTooltip: enabled( "setBonusTooltip" ),
 		sroMacro: record.sroMacro !== false,

@@ -11,7 +11,9 @@ and draws the layout instances). Clicks arrive as the control ids the
 draw emitted; actions the UI must service are reported back
 synchronously: a locate names the quest whose objective the world map
 should centre on, a content view asks for the quest-detail window,
-and the tracker-full refusal surfaces the helper copy.
+and the tracker-full refusal surfaces the helper copy. With the Experimental
+row questTrackerFrame on, the tracker wears a header that folds and moves
+it (quest-tracker-frame.ts, port-only).
 
 Quest data comes from the session's QuestRecord list and the quest
 presentation catalogue (records + text), never from outside the asset
@@ -32,10 +34,13 @@ import {
 	questListTitle,
 	questAutoTracked,
 	questToggleTracked,
-	questTrackerEntries
+	questTrackerEntries,
+	questTrackerSize
 } from "@/engine/foundation/ui/quest-list";
 import type { QuestPresentation } from "@/engine/foundation/ui/quest-presentation";
 import { createResLayoutWindow, type ResLayoutWindow } from "./../res-layout/res-layout";
+import type { UiEvent } from "@/engine/contracts/ui";
+import { createQuestTrackerFrame, QUEST_TRACKER_HEADER_HEIGHT } from "./quest-tracker-frame";
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import type { UiFrame } from "./../frame/frame-contract";
 
@@ -102,12 +107,29 @@ export type QuestListAction = { kind: "locate"; refId: number; } | { kind: "cont
 
 /*
 ================
+QuestListOptions
+
+The Experimental rows this owner reads: questTrackerFrame puts the
+port-only header on the tracker.
+================
+*/
+export interface QuestListOptions {
+	state(): { readonly saved: { readonly questTrackerFrame: boolean; }; };
+}
+
+// Without options the tracker is the native one.
+const NATIVE_OPTIONS: QuestListOptions = { state: () => ({ saved: { questTrackerFrame: false } }) };
+
+/*
+================
 createQuestList
 ================
 */
-export function createQuestList( questList: ResLayout, questMiniList: ResLayout ) {
+export function createQuestList( questList: ResLayout, questMiniList: ResLayout, options = NATIVE_OPTIONS ) {
 	const listWindow: ResLayoutWindow = createResLayoutWindow( questList ),
-		trackerWindow: ResLayoutWindow = createResLayoutWindow( questMiniList );
+		trackerWindow: ResLayoutWindow = createResLayoutWindow( questMiniList ),
+		trackerFrame = createQuestTrackerFrame();
+	const headed = () => options.state().saved.questTrackerFrame;
 	let quests: readonly QuestRecord[] = [],
 		tracked: readonly number[] = [],
 		seen: readonly number[] = [],
@@ -120,6 +142,23 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 	// The last quest the player located (world-map marking); 0 clears.
 	let located = 0;
 	let levelFace = new Map<number, "blue" | "normal" | "red">();
+	/*
+================
+	drawHeader
+
+	The tracker's header at its corner (quest-tracker-frame.ts), with the
+	row on: the player's spot once they moved it. Returns the slots'
+	corner under it, or null while folded.
+================
+	*/
+	const drawHeader = ( frame: UiFrame, at: readonly [number, number], copy: ( key: string ) => string ) => {
+		if ( !headed() ) return at;
+		const corner = trackerFrame.origin( at, frame );
+		const caption = `${copy( QUEST_LIST_CAPTION ).trim()} (${tracked.length})`;
+		trackerFrame.draw( frame, trackerWindow.layout.images, corner, caption );
+		if ( trackerFrame.folded() ) return null;
+		return [ corner[0], corner[1] + QUEST_TRACKER_HEADER_HEIGHT ] as const;
+	};
 	/*
 ================
 	queueAction
@@ -223,16 +262,6 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 		},
 		/*
 ================
-		toggleFolded
-
-		Folds or unfolds one tracked quest in the tracker.
-		*/
-		toggleFolded( refId: number ) {
-			if ( folded.has( refId ) ) folded.delete( refId );
-			else folded.add( refId );
-		},
-		/*
-================
 		scrollBy
 
 		Scrolls the list by a row delta (wheel ticks arrive positive
@@ -312,12 +341,49 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 		},
 		/*
 ================
+		trackerHeight
+
+		The tracker's height this frame: its slots at the native title
+		height and their objective lines (questTrackerSize) under the
+		header, if any; 0 while no quest is tracked. ui.ts places the
+		tracker by it.
+================
+		*/
+		trackerHeight( copy: ( key: string ) => string ): number {
+			if ( tracked.length === 0 ) return 0;
+			const body = questTrackerSize( this.trackerEntries( copy ), QUEST_TRACKER_TITLE_HEIGHT )[1];
+			return headed() ? trackerFrame.height( body ) : body;
+		},
+		/*
+================
+		columnHeight
+
+		The tracker's height in the right column, which hangs the
+		extended bar's default spot under it: 0 once the player moved it.
+================
+		*/
+		columnHeight( copy: ( key: string ) => string ): number {
+			return headed() && trackerFrame.moved() ? 0 : this.trackerHeight( copy );
+		},
+		/*
+================
+		trackerEvent
+
+		A drag on the tracker's header.
+================
+		*/
+		trackerEvent( event: UiEvent ): boolean {
+			return headed() && trackerFrame.event( event );
+		},
+		/*
+================
 		handleControl
 
 		Acts on one drawn control id; returns whether the owner
 		consumed it so the caller can leave the rest unrouted.
 		*/
 		handleControl( id: string ): boolean {
+			if ( trackerFrame.handleControl( id ) ) return true;
 			if ( id.startsWith( "quest-list-track:" ) ) {
 				const refId = Number( id.slice( "quest-list-track:".length ) ),
 					result = questToggleTracked( tracked, refId );
@@ -427,6 +493,9 @@ export function createQuestList( questList: ResLayout, questMiniList: ResLayout 
 			oy: number,
 			copy: ( key: string ) => string
 		) {
+			const body = drawHeader( frame, [ ox, oy ], copy );
+			if ( !body ) return;
+			[ox, oy] = body;
 			const entries = this.trackerEntries( copy );
 			const window = trackerWindow;
 			const slots = trackerSlotKeys( window );

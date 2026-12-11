@@ -19,6 +19,8 @@ The tracker has no control of its own beyond its fold buttons, so its
 spot is read through them: questTrackerPlacement stepped below the drawn
 members must land at one fixed offset from the first fold button in
 every case, which holds only when the HUD hands the tracker the column.
+On the v1.150 skin with an icon in the row the order is the owner's
+picture (2026-12-12): gauge, icon row, tracker, then the bar.
 
 ===========================================================================
 */
@@ -67,6 +69,9 @@ const FIXTURE_CHARACTER = "Player";
 // How far the bar's drawn chrome may reach past its controls (its frame's
 // edge): the HUD steps the tracker below the bar as drawn.
 const BAR_CHROME = 4;
+// The tracker's header (quest-tracker-frame.ts), on by default.
+const TRACKER_HEADER_ID = "quest-tracker-drag";
+const ICON_NAMES = [ "macro", "duel", "event", "academy", "quest" ];
 const MEMBER_IDS = {
 	macro: "sro-macro-icon",
 	duel: "pvp-duel-icon",
@@ -239,8 +244,9 @@ function drawColumn( width, height, v1696, row ) {
 		}
 		members.bar = drawnBar( view.controls, f.scenes.at( -1 )?.quads ?? [] );
 		const folds = view.controls.filter( c => c.id.startsWith( "quest-tracker-fold:" ) ).map( c => c.rect );
+		const header = view.controls.find( c => c.id === TRACKER_HEADER_ID )?.rect;
 		assert.ok( !view.controls.some( c => c.id === MALL_NOTICE_CLOSE ), "the mall notice stays closed" );
-		return { members, folds };
+		return { members, folds, header };
 	} finally {
 		f.dispose();
 	}
@@ -251,14 +257,14 @@ for ( const [width, height] of SIZES ) {
 		test(`${width}x${height} v1696=${v1696}: every right-column member and the tracker stand apart`, () => {
 			const offsets = new Set();
 			for ( const row of ROWS ) {
-				const { members, folds } = drawColumn( width, height, v1696, row );
+				const { members, folds, header } = drawColumn( width, height, v1696, row );
 				const label = `macro=${row.macro} duel=${row.duel}`;
 				assert.ok( members.bar, `${label}: the extended bar draws` );
 				assert.equal( !!members.duel, row.duel, `${label}: the duel icon draws exactly when queued` );
 				assert.equal( !!members.macro, row.macro, `${label}: the macro icon` );
 				assert.ok( members.event && members.academy && members.quest, `${label}: the guide icons draw` );
 				if ( !v1696 ) {
-					const icons = [ "macro", "duel", "event", "academy", "quest" ].filter( name => members[name] );
+					const icons = ICON_NAMES.filter( name => members[name] );
 					const centres = new Set( icons.map( name => members[name][1] + members[name][3] / 2 ) );
 					assert.equal( centres.size, 1, `${label}: ${icons.map( name => name + " " + members[name] )}` );
 				}
@@ -273,6 +279,15 @@ for ( const [width, height] of SIZES ) {
 					}
 				}
 				assert.equal( folds.length, TRACKED_QUESTS.length, `${label}: the tracker draws` );
+				if ( !v1696 && (row.macro || row.duel) ) {
+					assert.ok( header, `${label}: the tracker's header draws` );
+					for ( const name of ICON_NAMES.filter( icon => members[icon] ) ) {
+						const icon = members[name];
+						assert.ok( icon[1] + icon[3] <= header[1], `${label}: ${name} over the tracker` );
+					}
+					const lastFold = folds[folds.length - 1];
+					assert.ok( members.bar[1] > lastFold[1], `${label}: the bar under the tracker` );
+				}
 				const pitch = folds[1][1] - folds[0][1];
 				const [trackerWidth] = questTrackerSize( [], pitch );
 				const blockers = Object.values( members );

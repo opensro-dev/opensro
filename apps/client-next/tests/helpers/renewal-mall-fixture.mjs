@@ -345,7 +345,8 @@ export function view( mall, options = {} ) {
 		busy: options.busy ?? false,
 		wearable: options.wearable ?? browse.offers.map( () => true ),
 		searchFocused: options.searchFocused ?? false,
-		textWidth: options.textWidth ?? (value => value.length * STAND_IN_GLYPH_WIDTH)
+		textWidth: options.textWidth ?? (value => value.length * STAND_IN_GLYPH_WIDTH),
+		goodsTitle: options.goodsTitle ?? false
 	} );
 }
 

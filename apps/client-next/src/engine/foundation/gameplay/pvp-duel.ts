@@ -20,6 +20,10 @@ export const PVP_KINGS_PANEL = "PvP Kings";
 export const PVP_DUEL_ID_PREFIX = "pvp-duel-";
 export const PVP_JOIN_ID = "pvp-duel-join:";
 export const PVP_LEAVE_ID = "pvp-duel-leave";
+// The queue pill's own Leave: the queue window's Leave stands on screen
+// with it while the player waits, and the UI refuses two controls of one
+// identity ("Duplicate UI control identity: pvp-duel-leave").
+export const PVP_PILL_LEAVE_ID = "pvp-duel-pill-leave";
 export const PVP_BOARD_MODE_ID = "pvp-duel-board-mode:";
 export const PVP_BOARD_PREVIOUS_ID = "pvp-duel-board-previous";
 export const PVP_BOARD_NEXT_ID = "pvp-duel-board-next";

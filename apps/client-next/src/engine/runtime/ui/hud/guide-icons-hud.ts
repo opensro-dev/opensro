@@ -26,7 +26,8 @@ import {
 	nextRowRight,
 	rowBottom,
 	rowSlot,
-	stackTop
+	stackTop,
+	trackerBottom
 } from "./right-column-layout";
 import { nativeImage, pngImage } from "@/engine/foundation/assets/native-image-path";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
@@ -72,6 +73,10 @@ export interface GuideIconsHudDeps {
 	sendGameplay: ( command: Extract<SessionCommand, { kind: "gameplay"; }>["command"] ) => void;
 	experimental: { state(): { saved: { sroMacro: boolean; pvpQueue: boolean; }; }; };
 	serverEventLayout: ( width: number, minimap?: UiRect ) => { snow: UiRect; };
+	// The quest tracker's height in the column this frame, 0 while no
+	// quest is tracked or the player moved it (hud/quest-list.ts
+	// columnHeight): the bar's default spot hangs under it.
+	trackerHeight: () => number;
 }
 
 /*
@@ -401,11 +406,11 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	================
 	columnAbove
 
-	The bottom of the gauge slot and the icon row under the minimap: the
-	extended bar's default spot and the guide icons start under it.
-	Undefined while the icon row is empty: with no port-only icon in the
-	column the bar keeps its native spot (0x69e330: width - bar - 0x1a,
-	y 0xb5) and the guides theirs. Undefined too without a minimap and
+	Where the extended bar's default spot hangs from: the bottom of the
+	quest tracker standing under the gauge slot and the icon row, or of
+	the row while no quest is tracked. Undefined while the icon row is
+	empty: with no port-only icon in the column the bar keeps its native
+	spot (0x69e330: width - bar - 0x1a, y 0xb5) and the guides theirs. Undefined too without a minimap and
 	on the v1.696 skin, whose icons stack by slot().
 	================
 	*/
@@ -413,7 +418,7 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 		if ( !minimap || deps.skin.v1696() ) return undefined;
 		const row = iconRowRects( drawFrame, view, minimap );
 		if ( !row.some( rect => rect ) ) return undefined;
-		return rowBottom( gaugeSlotBottom( drawFrame.w, minimap ), row );
+		return trackerBottom( rowBottom( gaugeSlotBottom( drawFrame.w, minimap ), row ), deps.trackerHeight() );
 	}
 
 	/*

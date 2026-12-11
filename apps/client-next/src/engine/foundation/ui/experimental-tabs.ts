@@ -216,6 +216,15 @@ export const EXPERIMENTAL_TABS = [
 						description: "Ctrl+click, right-click or double-click a bag item to offer it."
 					},
 					{
+						// Port-only, custom (owner, 2026-12-12): the tracker
+						// has no title bar; on, a header folds it and drags it.
+						key: "questTrackerFrame",
+						id: "experimental-quest-tracker-frame",
+						label: "Quest tracker header",
+						description: "Fold the tracked quests, or drag them anywhere.",
+						origin: "custom"
+					},
+					{
 						key: "touchInspect",
 						id: "experimental-touch-inspect",
 						label: "Tap shows item details",
@@ -261,6 +270,16 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-set-bonus-tooltip",
 						label: "Set bonus on item tooltips",
 						description: "List an armor piece's set tiers and worn pieces."
+					},
+					{
+						// Port-only, custom (owner, 2026-12-12): the v1.696
+						// mall names its page only in the rail; on, a title
+						// band over the goods names the category and sub.
+						key: "mallGoodsTitle",
+						id: "experimental-mall-goods-title",
+						label: "Item Mall page title",
+						description: "A title over the goods names the category you browse.",
+						origin: "custom"
 					}
 				]
 			},

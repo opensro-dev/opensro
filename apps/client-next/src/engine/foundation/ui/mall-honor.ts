@@ -31,6 +31,10 @@ export const MALL_HONOR_KEY = "UIIT_STT_TC_HONOR_POINT";
 export const MALL_HONOR_UNIT_KEY = "UIIT_STT_SILKMALL_P_POINT";
 export const MALL_PRICE_KEY = "UIIT_STT_PRICE";
 export const MALL_GOLD_KEY = "UIIT_STT_GOLD";
+// The mall's gold prices group their digits ("42,000,000 Gold"; owner
+// 2026-12-12: "hard to read how many million"). The NPC shop's native
+// "Price : %d Gold" stays ungrouped (commerce-tooltip.ts).
+const GOLD_DIGIT_LOCALE = "en-US";
 // The silk offers' unit, which the classic row and the confirm print.
 const MALL_SILK_KEY = "UIIT_STT_SILKMALL_SILK";
 
@@ -108,12 +112,12 @@ export function mallPriceUnitKey( offer: Pick<MallOffer, "honor"> ): string {
 mallGoldText
 
 An honor offer's gold, as the Honor Shop's gold line words it after its
-caption ("300 Gold", goldWord the client's MALL_GOLD_KEY); empty for
-every other offer.
+caption ("42,000,000 Gold", goldWord the client's MALL_GOLD_KEY, its
+digits grouped); empty for every other offer.
 ================
 */
 export function mallGoldText( offer: Pick<MallOffer, "gold">, goldWord: string ): string {
-	return offer.gold ? `${offer.gold} ${goldWord}` : "";
+	return offer.gold ? `${offer.gold.toLocaleString( GOLD_DIGIT_LOCALE )} ${goldWord}` : "";
 }
 
 /*

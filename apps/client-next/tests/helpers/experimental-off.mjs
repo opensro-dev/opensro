@@ -151,6 +151,11 @@ export const OFF = Object.freeze( {
 	// On by default (owner 2026-12-06): a closed Server Mission gauge keeps
 	// its snow icon to reopen it.
 	serverEventReopen: true,
+	// On by default (owner 2026-12-12): the quest tracker's header folds and
+	// drags it.
+	questTrackerFrame: true,
+	// On by default (owner 2026-12-12): a title band names the mall's page.
+	mallGoodsTitle: true,
 	// Off by default (#2496): the seal line under the item name instead of
 	// after the requirement rows (558FF0 at 56B099).
 	sealUnderHeading: false,
