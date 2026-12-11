@@ -2,6 +2,34 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/frame/message-chrome.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"size"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/message-chrome.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/fellow-loadout-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/frame/message-chrome.ts",
+			"functions": [
+				"messageChrome"
+			]
+		},
+		{
 			"consumer": "src/engine/foundation/ui/record-control.ts",
 			"provider": "src/engine/runtime/bug-report/dialog.ts",
 			"functions": ["record", "stop"]
@@ -4501,6 +4529,55 @@
 		}
 	],
 	"boundaries": [
+		{
+			"file": "src/engine/runtime/ui/hud/fellow-loadout-window.ts",
+			"expression": "paint.authoredLabeledButton",
+			"function": "button",
+			"kind": "callback",
+			"reason": "fellow-loadout-window.ts calls paint.authoredLabeledButton, the frame primitives ui.ts lends the Fellow windows (FellowPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/fellow-loadout-window.ts",
+			"expression": "paint.beginWindow",
+			"function": "drawWindow",
+			"kind": "callback",
+			"reason": "fellow-loadout-window.ts calls paint.beginWindow, the frame primitives ui.ts lends the Fellow windows (FellowPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/fellow-loadout-window.ts",
+			"expression": "paint.messageChrome",
+			"function": "drawWindow",
+			"kind": "callback",
+			"reason": "fellow-loadout-window.ts calls paint.messageChrome, the frame primitives ui.ts lends the Fellow windows (FellowPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/fellow-loadout-window.ts",
+			"expression": "paint.endWindow",
+			"function": "drawWindow",
+			"kind": "callback",
+			"reason": "fellow-loadout-window.ts calls paint.endWindow, the frame primitives ui.ts lends the Fellow windows (FellowPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/fellow-loadout-window.ts",
+			"expression": "paint.beginWindow",
+			"function": "drawEvolution",
+			"kind": "callback",
+			"reason": "fellow-loadout-window.ts calls paint.beginWindow, the frame primitives ui.ts lends the Fellow windows (FellowPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/fellow-loadout-window.ts",
+			"expression": "paint.messageChrome",
+			"function": "drawEvolution",
+			"kind": "callback",
+			"reason": "fellow-loadout-window.ts calls paint.messageChrome, the frame primitives ui.ts lends the Fellow windows (FellowPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/fellow-loadout-window.ts",
+			"expression": "paint.endWindow",
+			"function": "drawEvolution",
+			"kind": "callback",
+			"reason": "fellow-loadout-window.ts calls paint.endWindow, the frame primitives ui.ts lends the Fellow windows (FellowPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+		},
 		{
 			"file": "src/engine/runtime/ui/hud/option-window-v1696.ts",
 			"expression": "frame.resources.size",

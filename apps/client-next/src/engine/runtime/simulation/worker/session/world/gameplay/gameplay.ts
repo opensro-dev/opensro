@@ -925,6 +925,9 @@ export function createGameplay(
 	// The server's later-native (v1.696) Fellow riding rule
 	// (SRO_FELLOW_RIDING, #4796): a band-3 Fellow may be ridden.
 	let fellowRiding = false;
+	// The server's later-native (v1.696) Fellow loadout rule
+	// (SRO_FELLOW_LOADOUT, #4797): the loadout is asked for and offered.
+	let fellowLoadoutRule = false;
 	// The server's later-native (v1.696) Alchemy box rule
 	// (SRO_ALCHEMY_BOX, #3915): the tabbed window and its catalyst slot.
 	let alchemyBox = false;
@@ -3058,6 +3061,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			jobSuitHidesArmor = (value as { jobSuitHidesArmor?: unknown; } | null)?.jobSuitHidesArmor === true;
 			moonlitThiefSuit = (value as { moonlitThiefSuit?: unknown; } | null)?.moonlitThiefSuit === true;
 			fellowRiding = (value as { fellowRiding?: unknown; } | null)?.fellowRiding === true;
+			fellowLoadoutRule = (value as { fellowLoadoutRule?: unknown; } | null)?.fellowLoadoutRule === true;
 			alchemyBox = (value as { alchemyBox?: unknown; } | null)?.alchemyBox === true;
 			alexandria = (value as { alexandria?: unknown; } | null)?.alexandria === true;
 			// Port-only (#3910): the shard's SRO_BATTLE_ARENA switch alone
@@ -8427,6 +8431,7 @@ The published plane when something changed since the last take, else null.
 				...(jobSuitHidesArmor ? { jobSuitHidesArmor } : {}),
 				...(moonlitThiefSuit ? { moonlitThiefSuit } : {}),
 				...(fellowRiding ? { fellowRiding } : {}),
+				...(fellowLoadoutRule ? { fellowLoadoutRule } : {}),
 				...(alchemyBox ? { alchemyBox } : {}),
 				...(alexandria ? { alexandria } : {}),
 				...(battleArena.enabled() ? { battleArenaOn: true } : {}),

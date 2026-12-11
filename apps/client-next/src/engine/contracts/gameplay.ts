@@ -1172,6 +1172,9 @@ export interface GameplayState extends MoverPublication {
 	// The server's later-native (v1.696) SRO_FELLOW_RIDING rule, published
 	// at world entry: a Fellow pet may be ridden (#4796).
 	readonly fellowRiding?: boolean;
+	// The server's later-native (v1.696) SRO_FELLOW_LOADOUT rule, published
+	// at world entry: the Fellow loadout is asked for and offered (#4797).
+	readonly fellowLoadoutRule?: boolean;
 	// The server's later-native (v1.696) SRO_ALCHEMY_BOX rule, published
 	// at world entry: the tabbed Alchemy box, with the Advanced
 	// Destroyer Rondo's degree-12 dismantle (#3915).

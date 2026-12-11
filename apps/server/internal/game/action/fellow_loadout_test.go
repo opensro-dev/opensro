@@ -12,9 +12,20 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/instance"
 )
 
+/*
+================
+TestFellowLoadoutTransactions
+
+Equipping, both tattoo positions, unequipping with the row's identity
+kept, readying a book in an open slot, toggling it, and the Removal
+Rondo's removal.
+================
+*/
 func TestFellowLoadoutTransactions(t *testing.T) {
 	rt, _, c, _ := newPetCombatRuntime(t, 100, attackPetBand)
 	rt.FellowLoadout = true
@@ -84,5 +95,113 @@ func TestFellowLoadoutTransactions(t *testing.T) {
 	send(fellowForget, 2, 25)
 	if c.CompanionByGID(pet.GID).Fellow.Readied[2] != "" {
 		t.Fatal("Removal Rondo left the skill installed")
+	}
+}
+
+/*
+================
+TestFellowLoadoutCommandNeedsTheSwitch
+
+With SRO_FELLOW_LOADOUT off the tagged tail is no loadout command: no
+view is answered and no loadout is made (#4797).
+================
+*/
+func TestFellowLoadoutCommandNeedsTheSwitch(t *testing.T) {
+	rt, _, c, _ := newPetCombatRuntime(t, 100, attackPetBand)
+	makeTrainedPet(rt, c, "COS_PET2_ASS_BIRD_A_090", 90)
+	pet := c.ActiveCOS
+	result := rt.HandleCosCommand(testDivision, c, wire.NewWriter(fellowLoadoutCommandSize).
+		U32(pet.GID).U8(fellowLoadoutTag).U8(fellowQuery).U8(0).U8(0).Payload())
+	for _, frame := range result.Frames {
+		if frame.Opcode == opFellowLoadout {
+			t.Fatal("switch off: the loadout view was answered")
+		}
+	}
+	if live := c.CompanionByGID(pet.GID); live != nil && live.Fellow != nil {
+		t.Fatal("switch off: a loadout was made")
+	}
+}
+
+/*
+================
+TestFellowLoadHoldsItsScroll
+
+The loadout lives inside the scroll, so it goes wherever the scroll
+goes. Stored skill EXP and a bound worn piece (the starter set) hold the
+scroll to its character at trade and the warehouse; tradeable worn gear
+travels with it, and any load at all refuses the merchant.
+================
+*/
+func TestFellowLoadHoldsItsScroll(t *testing.T) {
+	rt, _, _, _ := newPetCombatRuntime(t, 100, attackPetBand)
+	scroll := func(fellow *domain.FellowLoadout) *domain.CharacterCOS { return &domain.CharacterCOS{Fellow: fellow} }
+	worn := scroll(&domain.FellowLoadout{})
+	worn.Fellow.Equipment[fellowPosClaw] = &domain.InventoryRow{Codename: "ITEM_PET2_EQUIP_ATT_CLAW_A_001", Durability: 10}
+	boundWorn := scroll(&domain.FellowLoadout{})
+	boundWorn.Fellow.Equipment[fellowPosTattoo] = &domain.InventoryRow{Codename: "ITEM_PET2_EQUIP_ATT_TATTOO_A_001",
+		Durability: 10, CharacterBound: true}
+	cases := []struct {
+		name          string
+		pet           *domain.CharacterCOS
+		carries, held bool
+	}{
+		{"no loadout", scroll(nil), false, false},
+		{"empty", scroll(&domain.FellowLoadout{}), false, false},
+		{"tradeable piece", worn, true, false},
+		{"bound starter piece", boundWorn, true, true},
+		{"stored skill EXP", scroll(&domain.FellowLoadout{StoredSP: 1}), true, true},
+	}
+	for _, c := range cases {
+		if got := fellowCarriesLoad(c.pet); got != c.carries {
+			t.Errorf("%s: carries %v, want %v", c.name, got, c.carries)
+		}
+		if got := fellowLoadBound(c.pet); got != c.held {
+			t.Errorf("%s: held %v, want %v", c.name, got, c.held)
+		}
+		if c.held && rt.fellowLoadTradeable(c.pet.Fellow) {
+			t.Errorf("%s: trade admits the scroll", c.name)
+		}
+		if c.held && rt.storableItem(inventory.Item{Codename: "ITEM_COS_P_WOLF_SCROLL", Summon: c.pet}) {
+			t.Errorf("%s: the warehouse admits the scroll", c.name)
+		}
+	}
+}
+
+/*
+================
+TestFellowCombatStaysInItsScope
+
+The loadout, its milestones and the level-30 revival work only where
+fellowCombatAllowed says: never with the switch off, for a pet still
+brooding, in a restricted world (a flag war) or in a job suit.
+================
+*/
+func TestFellowCombatStaysInItsScope(t *testing.T) {
+	rt, owner, pet := petMaxRuntime(t, true)
+	rt.FellowLoadout = true
+	pet.Codename = "COS_PET2_ASS_BIRD_A_090"
+	pet.Fellow = &domain.FellowLoadout{}
+	if !rt.fellowCombatAllowed(owner, pet) {
+		t.Fatal("a Fellow in the field must fight with its loadout")
+	}
+	rt.FellowLoadout = false
+	if rt.fellowCombatAllowed(owner, pet) {
+		t.Fatal("switch off: the loadout still works")
+	}
+	rt.FellowLoadout = true
+	pet.BroodStage = 1
+	if rt.fellowCombatAllowed(owner, pet) {
+		t.Fatal("a brooding pet works as a Fellow")
+	}
+	pet.BroodStage = 0
+	rt.setCombatPetWorld(owner, instance.Pack(flagWarWorldDefinition, 1))
+	if rt.fellowCombatAllowed(owner, pet) {
+		t.Fatal("a flag war admits the loadout")
+	}
+	rt.setCombatPetWorld(owner, instance.ID(domain.DefaultWorldInstance))
+	suit := &enterworld.ItemRef{TypeIDs: [4]int64{3, 1, 7, int64(domain.JobHunter)}}
+	owner.MissionInventory = append(owner.MissionInventory, enterworld.InventoryRow{Slot: enterworld.JobSuitSlot, TypeFlags: suit.TypeFlags()})
+	if rt.fellowCombatAllowed(owner, pet) {
+		t.Fatal("a job suit admits the loadout")
 	}
 }

@@ -303,6 +303,36 @@ export function completeRestrictionText( entries ) {
 //   the later client's "expended" included; USE_ERORR (the later key's
 //   own spelling) is the limit refusal's line, 01:FE.
 export const LATER_UI_TEXT_COMPLETIONS = Object.freeze( {
+	// v1.696's Fellow rows (textuisystem, English column), for the port's
+	// Fellow loadout window and evolution chooser (#4797).
+	UIIT_CTL_WK_COS_PET2_ITEM: "Fellow Equipment",
+	UIIT_STT_PET2_ITEM_TOOLTIP_1: "Claw",
+	UIIT_STT_PET2_ITEM_TOOLTIP_2: "Talisman",
+	UIIT_STT_PET2_ITEM_TOOLTIP_3: "Saddle",
+	UIIT_STT_PET2_ITEM_TOOLTIP_4: "Scale",
+	UIIT_STT_PET2_ITEM_TOOLTIP_5: "Amulet",
+	UIIT_STT_PET2_ITEM_TOOLTIP_6: "Necklace",
+	UIIT_STT_PET2_ITEM_TOOLTIP_7: "Tattoo",
+	UIIT_STT_PET2_PETTYPE_ASS: "Aggressive",
+	UIIT_STT_PET2_PETTYPE_PRO: "Defensive",
+	UIIT_STT_PET2_PETTYPE_ENC: "Buff",
+	UIIT_STT_PET2_UNTITLE: "Unnamed",
+	UIIT_STT_PET2_INFO_STRING_2: "Stored SP",
+	UIIT_STT_PET2_INFO_STRING_6: "Readied Skills",
+	UIIT_STT_PET2_LEVEL: "Fellow Level",
+	UIIT_STT_PET2_INTERACTION_2: "Fellow Skill Removal",
+	UIIT_STT_PET2_UI_TITLE_1: "Pet Evolution",
+	UIIT_STT_PET2_NEED_MONEY: "Gold needed: %d",
+	UIIT_STT_PET2_ERR6: "No evolution item available",
+	UIIT_STT_PET2_GROW_ERR_1: "Only growth-type pets are allowed.",
+	UIIT_STT_PET2_GROW_ERR_2: "A growth-type pet cannot evolve into a Fellow while it is dead.",
+	UIIT_STT_PET2_GROW_ERR_3: "Summoned growth-pets cannot evolve.  Dismiss your pet and try again.",
+	UIIT_STT_PET2_GROW_ERR_4: "This pet cannot be evolved.",
+	// Port-written: v1.696 ships these two with the Korean column only
+	// (textuisystem_5300.txt); translated from it in the voice of their
+	// _1/_3 siblings, which carry v1.696's own English.
+	UIIT_STT_PET2_GROW_MSG_2: "Insert the evolution item.",
+	UIIT_STT_PET2_TRANSFER_LEVEL_MSG_2: "Insert the Fellow level transfer item.",
 	UIIT_MSG_NASRUN_WEAR_EXTENSION_ITEM_NOT_USE: "You cannot use this while you are wearing it.",
 	UIIT_CLT_REVERSE_RETRUN_SCROLL_TO_APPOINT_CHANGE: "Move to certain location at the map.",
 	UIIT_CLT_REVERSE_RETRUN_SCROLL_PARTY_MOVE: "Move to party members.",

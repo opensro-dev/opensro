@@ -448,7 +448,9 @@ func (rt *Runtime) applyGroundDrop(
 		// leaves for the ground by a player's hand - the forge's own
 		// creation drop is the only bound drop there is. A character-bound
 		// copy (port-only, custom, wave 1) never reaches the ground at all.
-		if row, present := inv.At(sourceSlot); present && (row.ForgeBound || row.CharacterBound) {
+		// A Fellow scroll holding stored skill EXP or bound worn gear is held
+		// as such a copy is (port-only, later-native v1.696, #4797).
+		if row, present := inv.At(sourceSlot); present && (row.ForgeBound || row.CharacterBound || fellowLoadBound(row.Summon)) {
 			result = failureResult(wire.ErrCodeCannotBeDropped)
 			return false
 		}

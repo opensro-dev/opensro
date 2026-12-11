@@ -419,6 +419,13 @@ func (s *commerceSettlement) sell() bool {
 		s.refusal = wire.ErrCodeCannotDealAtShop
 		return false
 	}
+	// Port-only, later-native (v1.696; #4797): a Fellow scroll that still
+	// wears gear or holds stored skill EXP refuses the merchant, as a Magic
+	// Cube holding elixirs does, so a sale never destroys what it carries.
+	if fellowCarriesLoad(item.Summon) {
+		s.refusal = wire.ErrCodeCannotDealAtShop
+		return false
+	}
 	// Port-only, not native (#3906): a Magic Cube that still holds
 	// elixirs refuses the merchant (UIIT_STT_MAGIC_CUBE_STORE_SELL_
 	// ERROR / 01:8E). Empty cubes sell like any other mall item.

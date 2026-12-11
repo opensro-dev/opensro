@@ -3,8 +3,13 @@
 
 fellow_loadout.go - later-native Fellow item and readied-skill transactions
 
-The v1.150 port extends the owned-COS command. Equipment swaps and book
-installation commit through the same inventory authority as growth-pet gear.
+Port-only, later-native (v1.696; SRO_FELLOW_LOADOUT, #4797). The v1.150
+port extends the owned-COS command with a tagged tail (0xF1): a query, an
+equipment swap, a readied book's install or removal, a slot's toggle and
+the stored skill EXP's withdrawal. Swaps and installs commit through the
+same inventory authority as growth-pet gear, and the loadout lives in the
+scroll's own record (domain.CharacterCOS.Fellow), so it goes wherever the
+scroll goes; fellowLoadBound says when it holds the scroll back.
 
 ===========================================================================
 */
@@ -25,13 +30,45 @@ import (
 )
 
 const (
-	EnvFellowLoadout                = "SRO_FELLOW_LOADOUT"
-	fellowLoadoutTag                = 0xf1
-	fellowLoadoutCommandSize        = 8
-	opFellowLoadout          uint16 = 0x3fe2
-	fellowRemovalRondo              = "ITEM_ETC_ARCHEMY_RONDO_01"
+	// EnvFellowLoadout switches the loadout on; unset is v1.150's attack pet.
+	EnvFellowLoadout = "SRO_FELLOW_LOADOUT"
+	// fellowLoadoutTag marks the owned-COS command's loadout tail
+	// (port-only, custom: v1.150 has no Fellow command to borrow).
+	fellowLoadoutTag = 0xf1
+	// fellowLoadoutCommandSize: gid (4), tag, operation, position, bag slot.
+	fellowLoadoutCommandSize = 8
+	// The tail's byte offsets after the gid and tag.
+	fellowLoadoutOpAt  = 5
+	fellowLoadoutPosAt = 6
+	fellowLoadoutBagAt = 7
+	// opFellowLoadout is the port-only answer carrying the loadout view
+	// (port-only, custom; doc.go lists it).
+	opFellowLoadout uint16 = 0x3fe2
+	// fellowRemovalRondo is the item a readied book's removal consumes.
+	fellowRemovalRondo = "ITEM_ETC_ARCHEMY_RONDO_01"
+	// fellowGearMarker is in every Fellow piece's codename.
+	fellowGearMarker = "_PET2_EQUIP_"
+	// fellowGearKindTattoo is the last TID4 kind: both tattoo positions
+	// take it.
+	fellowGearKindTattoo = 7
+	// fellowStarterPieces and fellowStarterParamFirst: a Fellow scroll
+	// names its five starter pieces in ParamDescriptions[13..17]
+	// (copy_starter_gear stages them into columns 145 and on).
+	fellowStarterPieces     = 5
+	fellowStarterParamFirst = 13
+	// fellowSkillFamilyParts: P2SKILL_<ROLE>_<LEVEL>_<GRADE> splits into
+	// four; a family is its role and grade.
+	fellowSkillFamilyParts = 4
 )
 
+// fellowGearTypeIDs and fellowBookTypeIDs are the later items' TIDs: a
+// piece is 3/1/15/kind, a readied book 3/3/15/31.
+var (
+	fellowGearTypeIDs = [3]int64{3, 1, 15}
+	fellowBookTypeIDs = [4]int64{3, 3, 15, 31}
+)
+
+// The loadout command's operations (the client's FELLOW_OP_*).
 const (
 	fellowQuery byte = iota
 	fellowEquip
@@ -42,6 +79,11 @@ const (
 	fellowToggle
 )
 
+/*
+================
+FellowLoadoutFromEnv
+================
+*/
 func FellowLoadoutFromEnv() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvFellowLoadout))) {
 	case "on", "true", "1":
@@ -50,23 +92,44 @@ func FellowLoadoutFromEnv() bool {
 	return false
 }
 
-// fellowLoadoutRequirement checks the later item's companion role and level.
+/*
+================
+fellowLoadoutRequirement
+
+Whether a later item fits the Fellow's role and level.
+================
+*/
 func fellowLoadoutRequirement(ref *enterworld.ItemRef, pet *domain.CharacterCOS) bool {
 	role := companion.FellowRoleOf(pet.Codename)
-	return ref != nil && role != 0 && ref.NativeFields.Get("reqGender") == float64(role) &&
+	return ref != nil && role != 0 && ref.NativeFields.Get(fellowColRole) == float64(role) &&
 		ref.ReqQuadTypes[0] == 1 && ref.ReqQuadValues[0] >= 1 && ref.ReqQuadValues[0] <= int64(pet.Level)
 }
 
+/*
+================
+fellowGearPosition
+
+Whether ref is a Fellow piece worn at pos: kind pos+1, with both tattoo
+positions taking the tattoo kind.
+================
+*/
 func fellowGearPosition(ref *enterworld.ItemRef, pos byte) bool {
-	if ref == nil || !strings.Contains(ref.Codename, "_PET2_EQUIP_") || ref.TypeIDs[0] != 3 ||
-		ref.TypeIDs[1] != 1 || ref.TypeIDs[2] != 15 || pos >= domain.FellowGearSlots {
+	if ref == nil || !strings.Contains(ref.Codename, fellowGearMarker) ||
+		[3]int64(ref.TypeIDs[:3]) != fellowGearTypeIDs || pos >= domain.FellowGearSlots {
 		return false
 	}
-	return ref.TypeIDs[3] == int64(min(pos+1, 7))
+	return ref.TypeIDs[3] == int64(min(pos+1, fellowGearKindTattoo))
 }
 
+/*
+================
+fellowBook
+
+Whether ref is a readied book of one of the three roles.
+================
+*/
 func fellowBook(ref *enterworld.ItemRef) bool {
-	if ref == nil || ref.TypeIDs != [4]int64{3, 3, 15, 31} {
+	if ref == nil || ref.TypeIDs != fellowBookTypeIDs {
 		return false
 	}
 	code := ref.AssociatedSkillCodename
@@ -74,13 +137,37 @@ func fellowBook(ref *enterworld.ItemRef) bool {
 		strings.HasPrefix(code, "P2SKILL_ENC_")
 }
 
-func fellowUnlocked(level byte) byte { return min(level/30, domain.FellowSkillSlots) }
+/*
+================
+fellowUnlocked
 
+How many readied slots a Fellow of level has open: one per
+fellowSkillUnlockLevels (v1.696 0x6e3980).
+================
+*/
+func fellowUnlocked(level byte) byte {
+	return min(level/fellowSkillUnlockLevels, domain.FellowSkillSlots)
+}
+
+/*
+================
+fellowSlotView
+
+One worn piece or readied book, as the client's window names it.
+================
+*/
 type fellowSlotView struct {
 	ID   uint32 `json:"id"`
 	Name string `json:"name"`
 }
 
+/*
+================
+fellowLoadoutView
+
+The opFellowLoadout answer (the client's decodeFellowLoadout).
+================
+*/
 type fellowLoadoutView struct {
 	DisabledSkills uint8                                    `json:"disabledSkills"`
 	Ref            uint32                                   `json:"ref"`
@@ -92,41 +179,69 @@ type fellowLoadoutView struct {
 	StoredSP       uint32                                   `json:"storedSp"`
 }
 
+/*
+================
+fellowLoadoutFrame
+
+The loadout view of pet, for its owner's window.
+================
+*/
 func (rt *Runtime) fellowLoadoutFrame(pet *domain.CharacterCOS) wire.Frame {
 	v := fellowLoadoutView{GID: pet.GID, Ref: pet.RefObjID, Role: companion.FellowRoleOf(pet.Codename), Unlocked: fellowUnlocked(pet.Level)}
-	items := rt.deps.ItemReferences()
 	if pet.Fellow != nil {
-		v.StoredSP = pet.Fellow.StoredSP
-		v.DisabledSkills = pet.Fellow.DisabledSkills
-		for i, row := range pet.Fellow.Equipment {
-			if row != nil {
-				if ref, ok := items.ItemRefByID(row.RefObjID); ok && ref != nil {
-					v.Gear[i] = &fellowSlotView{ref.RefObjID, ref.Name}
-				}
-			}
-		}
-		for i, code := range pet.Fellow.Readied {
-			if code != "" {
-				if ref, ok := items.ItemRefByCodename(code); ok && ref != nil {
-					v.Skills[i] = &fellowSlotView{ref.RefObjID, ref.Name}
-				}
-			}
-		}
+		rt.fillFellowLoadoutView(&v, pet.Fellow)
 	}
 	body, _ := json.Marshal(v)
 	return wire.Frame{Opcode: opFellowLoadout, Payload: body}
 }
 
-// initializeFellowLoadout uses the original summoner's five authored defaults
-// once. Existing Fellows use the same path the first time they enter this feature.
+/*
+================
+fillFellowLoadoutView
+
+The worn pieces and readied books by name; a row whose reference is gone
+shows as empty.
+================
+*/
+func (rt *Runtime) fillFellowLoadoutView(v *fellowLoadoutView, loadout *domain.FellowLoadout) {
+	items := rt.deps.ItemReferences()
+	v.StoredSP = loadout.StoredSP
+	v.DisabledSkills = loadout.DisabledSkills
+	for i, row := range loadout.Equipment {
+		if row == nil {
+			continue
+		}
+		if ref, ok := items.ItemRefByID(row.RefObjID); ok && ref != nil {
+			v.Gear[i] = &fellowSlotView{ref.RefObjID, ref.Name}
+		}
+	}
+	for i, code := range loadout.Readied {
+		if code == "" {
+			continue
+		}
+		if ref, ok := items.ItemRefByCodename(code); ok && ref != nil {
+			v.Skills[i] = &fellowSlotView{ref.RefObjID, ref.Name}
+		}
+	}
+}
+
+/*
+================
+initializeFellowLoadout
+
+Gives a Fellow its scroll's five authored starter pieces, once, bound to
+the character. A Fellow saved before the switch was on takes the same
+path the first time its owner opens the window.
+================
+*/
 func (rt *Runtime) initializeFellowLoadout(pet *domain.CharacterCOS, scroll *enterworld.ItemRef) {
 	if !rt.FellowLoadout || scroll == nil || companion.FellowRoleOf(pet.Codename) == 0 || pet.Fellow != nil {
 		return
 	}
 	loadout := &domain.FellowLoadout{}
 	items := rt.deps.ItemReferences()
-	for pos := byte(0); pos < 5; pos++ {
-		ref, ok := items.ItemRefByCodename(scroll.ParamDescriptions[13+pos])
+	for pos := byte(0); pos < fellowStarterPieces; pos++ {
+		ref, ok := items.ItemRefByCodename(scroll.ParamDescriptions[fellowStarterParamFirst+pos])
 		if !ok || !fellowGearPosition(ref, pos) || !fellowLoadoutRequirement(ref, pet) {
 			continue
 		}
@@ -137,13 +252,29 @@ func (rt *Runtime) initializeFellowLoadout(pet *domain.CharacterCOS, scroll *ent
 	pet.Fellow = loadout
 }
 
+/*
+================
+fellowItemDurability
+
+A new piece's durability: its row's authored minimum, at least 1.
+================
+*/
 func fellowItemDurability(ref *enterworld.ItemRef) uint32 {
-	return uint32(max(1, ref.NativeFields.Get("varianceIntMin1c0")))
+	return uint32(max(1, ref.NativeFields.Get(fellowColDurability)))
 }
 
+/*
+================
+handleFellowLoadout
+
+The loadout command: a query answers the view, every change commits in
+one character update and answers the view with the bag's frames. A
+refusal answers the pet-training receipt, as the growth pet's gear does.
+================
+*/
 func (rt *Runtime) handleFellowLoadout(division string, c *enterworld.Character, payload []byte) OpResult {
 	gid := binary.LittleEndian.Uint32(payload)
-	op, pos, bag := payload[5], payload[6], payload[7]
+	op, pos, bag := payload[fellowLoadoutOpAt], payload[fellowLoadoutPosAt], payload[fellowLoadoutBagAt]
 	if !rt.FellowLoadout || op > fellowToggle {
 		return OpResult{}
 	}
@@ -159,12 +290,7 @@ func (rt *Runtime) handleFellowLoadout(division string, c *enterworld.Character,
 		return petTrainingReceipt("Select a nearby stable keeper to use a Removal Rondo.")
 	}
 	if op == fellowQuery {
-		if pet.Fellow == nil {
-			if initialized := rt.initializeOwnedFellow(c, gid); initialized != nil {
-				pet = initialized
-			}
-		}
-		return OpResult{Frames: []wire.Frame{rt.fellowLoadoutFrame(pet)}}
+		return OpResult{Frames: []wire.Frame{rt.fellowLoadoutFrame(rt.queriedFellow(c, gid, pet))}}
 	}
 	if pet.Mounted || pet.CurrentHP == 0 || rt.Stalls.Keeping(division, c.Name) ||
 		rt.Exchanges.Trading(division, c.Name) {
@@ -185,8 +311,32 @@ func (rt *Runtime) handleFellowLoadout(division string, c *enterworld.Character,
 	return OpResult{Frames: frames}
 }
 
-// initializeOwnedFellow brings forward a standing Fellow saved before the
-// loadout flag was enabled. Its own scroll remains the starter source.
+/*
+================
+queriedFellow
+
+The Fellow a query answers: pet, with its starter pieces given first if
+it has no loadout yet.
+================
+*/
+func (rt *Runtime) queriedFellow(c *enterworld.Character, gid uint32, pet *domain.CharacterCOS) *domain.CharacterCOS {
+	if pet.Fellow != nil {
+		return pet
+	}
+	if initialized := rt.initializeOwnedFellow(c, gid); initialized != nil {
+		return initialized
+	}
+	return pet
+}
+
+/*
+================
+initializeOwnedFellow
+
+Brings forward a standing Fellow saved before the loadout switch was on.
+Its own scroll remains the starter source.
+================
+*/
 func (rt *Runtime) initializeOwnedFellow(c *enterworld.Character, gid uint32) *domain.CharacterCOS {
 	var initialized *domain.CharacterCOS
 	if !rt.deps.Update(c, "fellow-starter-loadout", func() bool {
@@ -211,6 +361,14 @@ func (rt *Runtime) initializeOwnedFellow(c *enterworld.Character, gid uint32) *d
 	return initialized
 }
 
+/*
+================
+changeFellowLoadout
+
+One change inside the character update: a toggle or a withdrawal works
+on the loadout alone; a swap, install or removal moves a bag row too.
+================
+*/
 func (rt *Runtime) changeFellowLoadout(division string, c *enterworld.Character, gid uint32, op, pos, bag byte) ([]wire.Frame, error) {
 	pet := c.CompanionByGID(gid)
 	if pet == nil || !pet.Summoned || pet.Mounted || pet.CurrentHP == 0 {
@@ -259,32 +417,27 @@ func (rt *Runtime) changeFellowLoadout(division string, c *enterworld.Character,
 	return append(frames, rt.fellowLoadoutFrame(pet)), nil
 }
 
+/*
+================
+changeFellowGear
+
+Wears the bag row at bag in position pos, or takes the worn piece off;
+a piece it replaces goes back to the bag.
+================
+*/
 func (rt *Runtime) changeFellowGear(pet *domain.CharacterCOS, loadout *domain.FellowLoadout, inv *inventory.Inventory, op, pos, bag byte) error {
 	if pos >= domain.FellowGearSlots {
 		return errors.New("choose a Fellow equipment position")
 	}
 	previous := loadout.Equipment[pos]
+	if op != fellowEquip && previous == nil {
+		return errors.New("this position is empty")
+	}
+	loadout.Equipment[pos] = nil
 	if op == fellowEquip {
-		if bag < inventory.EquipmentSlotEnd {
-			return errors.New("choose equipment in your bag")
+		if err := rt.wearFellowGear(pet, loadout, inv, pos, bag); err != nil {
+			return err
 		}
-		item, fault := inv.DropQuantity(bag, 1)
-		if fault != nil {
-			return errors.New("choose equipment in your bag")
-		}
-		ref, _ := rt.deps.ItemReferences().ItemRefByID(item.RefObjID)
-		if !fellowGearPosition(ref, pos) || !fellowLoadoutRequirement(ref, pet) ||
-			item.Durability == 0 || item.RentExpiresUnix != 0 || item.Summon != nil || item.LinkedStorage != nil {
-			return errors.New("this item does not fit the role, level, or equipment position")
-		}
-		row := rowsFromInvItems([]inventory.Item{item})[0]
-		row.Slot = int64(pos)
-		loadout.Equipment[pos] = &row
-	} else {
-		if previous == nil {
-			return errors.New("this position is empty")
-		}
-		loadout.Equipment[pos] = nil
 	}
 	if previous == nil {
 		return nil
@@ -300,6 +453,41 @@ func (rt *Runtime) changeFellowGear(pet *domain.CharacterCOS, loadout *domain.Fe
 	return nil
 }
 
+/*
+================
+wearFellowGear
+
+Takes the piece at bag out of the bag and wears it at pos, when it fits
+the position, the role and the level, and is a plain owned piece.
+================
+*/
+func (rt *Runtime) wearFellowGear(pet *domain.CharacterCOS, loadout *domain.FellowLoadout, inv *inventory.Inventory, pos, bag byte) error {
+	if bag < inventory.EquipmentSlotEnd {
+		return errors.New("choose equipment in your bag")
+	}
+	item, fault := inv.DropQuantity(bag, 1)
+	if fault != nil {
+		return errors.New("choose equipment in your bag")
+	}
+	ref, _ := rt.deps.ItemReferences().ItemRefByID(item.RefObjID)
+	if !fellowGearPosition(ref, pos) || !fellowLoadoutRequirement(ref, pet) ||
+		item.Durability == 0 || item.RentExpiresUnix != 0 || item.Summon != nil || item.LinkedStorage != nil {
+		return errors.New("this item does not fit the role, level, or equipment position")
+	}
+	row := rowsFromInvItems([]inventory.Item{item})[0]
+	row.Slot = int64(pos)
+	loadout.Equipment[pos] = &row
+	return nil
+}
+
+/*
+================
+changeFellowSkill
+
+Installs the book at bag in readied slot pos, or spends a Removal Rondo
+to clear it. Two ranks of one family never stand readied together.
+================
+*/
 func (rt *Runtime) changeFellowSkill(pet *domain.CharacterCOS, loadout *domain.FellowLoadout, inv *inventory.Inventory, op, pos, bag byte) error {
 	if pos >= fellowUnlocked(pet.Level) || bag < inventory.EquipmentSlotEnd {
 		return errors.New("choose an unlocked skill position and a bag item")
@@ -335,10 +523,66 @@ func (rt *Runtime) changeFellowSkill(pet *domain.CharacterCOS, loadout *domain.F
 	return nil
 }
 
+/*
+================
+fellowSkillFamily
+
+A book skill's role and grade, without its level.
+================
+*/
 func fellowSkillFamily(code string) string {
 	parts := strings.Split(code, "_")
-	if len(parts) != 4 {
+	if len(parts) != fellowSkillFamilyParts {
 		return code
 	}
 	return parts[1] + "_" + parts[3]
+}
+
+/*
+================
+fellowCarriesLoad
+
+Whether a scroll's Fellow wears any gear or holds stored skill EXP: the
+load lives inside the scroll (CharacterCOS.Fellow), so it goes wherever
+the scroll goes.
+================
+*/
+func fellowCarriesLoad(summon *domain.CharacterCOS) bool {
+	if summon == nil || summon.Fellow == nil {
+		return false
+	}
+	if summon.Fellow.StoredSP > 0 {
+		return true
+	}
+	for _, worn := range summon.Fellow.Equipment {
+		if worn != nil {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
+fellowLoadBound
+
+Whether a scroll's Fellow load holds the scroll to its character, as a
+character-bound copy is held: stored skill EXP is the owner's own
+progress, and a bound worn piece (the starter set) is bound wherever it
+rides. Tradeable worn gear travels with the scroll, as a pet's bag does.
+================
+*/
+func fellowLoadBound(summon *domain.CharacterCOS) bool {
+	if summon == nil || summon.Fellow == nil {
+		return false
+	}
+	if summon.Fellow.StoredSP > 0 {
+		return true
+	}
+	for _, worn := range summon.Fellow.Equipment {
+		if worn != nil && (worn.CharacterBound || worn.ForgeBound) {
+			return true
+		}
+	}
+	return false
 }

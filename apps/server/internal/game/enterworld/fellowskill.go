@@ -4,8 +4,8 @@
 fellowskill.go - the readied Fellow skill's companion-specific data
 
 Port-only, later-native (v1.696): the Fellow skill rows (P2SKILL_ASS_,
-_PRO_, _ENC_ and _SOCKET_) put a pet2 trigger beside the usual skill
-programs. Their tails are walked tag by tag with each tag's arity, the
+_PRO_, _ENC_, _SOCKET_ and the gear's _SPECIAL_) put a pet2 trigger beside
+the usual skill programs. Their tails are walked tag by tag with each tag's arity, the
 way the client's cursor reads them, so a value that happens to equal a
 tag word is never read as one. Ordinary v1.150 skills are parsed
 elsewhere and never reach this file.
@@ -17,9 +17,10 @@ package enterworld
 import "strings"
 
 const (
-	// fellowTagPet2 is pet2: the trigger word, its threshold, and two
-	// values the port does not read (every v1.696 P2SKILL row carries
-	// exactly four: "pet2 all 100 0 100", "pet2 mhp 2 1 100").
+	// fellowTagPet2 is pet2: the trigger word, its threshold, the share a
+	// SPECIAL row works at, and a value the port does not read (every
+	// v1.696 P2SKILL row carries exactly four: "pet2 all 100 0 100",
+	// "pet2 mhp 2 1 100", the SP save amulet's "pet2 spsv 100 80 1").
 	fellowTagPet2   = 0x70657432
 	fellowPet2Arity = 4
 	// fellowTagAttackPercent (apru) and fellowTagDefensePercent (defr)
@@ -32,8 +33,8 @@ const (
 )
 
 // fellowSkillPrefixes name the rows that carry a Fellow program; the
-// innate and SPECIAL rows do not.
-var fellowSkillPrefixes = [...]string{"P2SKILL_ASS_", "P2SKILL_PRO_", "P2SKILL_ENC_", "P2SKILL_SOCKET_"}
+// innate rows do not.
+var fellowSkillPrefixes = [...]string{"P2SKILL_ASS_", "P2SKILL_PRO_", "P2SKILL_ENC_", "P2SKILL_SOCKET_", "P2SKILL_SPECIAL_"}
 
 /*
 ================
@@ -43,8 +44,12 @@ One Fellow skill's trigger and effect values, read from its row's tail.
 ================
 */
 type FellowSkillProgram struct {
-	Trigger                                       uint32
-	Threshold                                     uint32
+	Trigger   uint32
+	Threshold uint32
+	// Share is pet2's third value: the percent a SPECIAL row works at
+	// (P2SKILL_SPECIAL_SP_SAVE_A, v1.696 _RefSkill 33737: spsv 80, the
+	// stored share of a hunt's skill EXP).
+	Share                                         uint32
 	Duration                                      uint32
 	PhysicalAttack, MagicalAttack                 uint32
 	PhysicalDefense, MagicalDefense               uint32
@@ -131,7 +136,7 @@ applyFellowTag
 func applyFellowTag(p *FellowSkillProgram, tag uint32, v [fellowMaxArity]uint32) {
 	switch tag {
 	case fellowTagPet2:
-		p.Trigger, p.Threshold = v[0], v[1]
+		p.Trigger, p.Threshold, p.Share = v[0], v[1], v[2]
 	case itemEffectDuration:
 		p.Duration = v[0]
 	case tagTimedAttack:

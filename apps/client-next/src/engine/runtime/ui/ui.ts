@@ -153,12 +153,6 @@ import {
 	isReverseReturnScroll,
 	spiritExtensionWornNotice
 } from "@/engine/foundation/gameplay/cos-item-use";
-import {
-	FELLOW_EVOLUTION_GOLD,
-	fellowEvolutionChoices,
-	isFellowEvolutionPotion
-} from "@/engine/foundation/gameplay/fellow-evolution";
-import { FELLOW_GEAR_NAMES, FELLOW_REMOVAL_RONDO, isFellowBagItem } from "@/engine/foundation/gameplay/fellow-loadout";
 import { siegeManualKind, siegeManualPlan } from "@/engine/foundation/gameplay/siege-manual";
 import { siegeGroundKind, siegeGroundPlan } from "@/engine/foundation/gameplay/siege-tablet";
 import {
@@ -359,6 +353,8 @@ import { createCosHud } from "./hud/cos-hud";
 import { createMallUseHud } from "./hud/mall-use-hud";
 import { isMallUseConfirmItem } from "@/engine/foundation/gameplay/mall-use";
 import { caravanHireLeadRequest, caravanHireOpenRequest, createCaravanHireHud } from "./hud/caravan-hire-hud";
+import { createFellowLoadoutHud } from "./hud/fellow-loadout-hud";
+import { drawFellowLoadout, drawFellowOpenButton } from "./hud/fellow-loadout-window";
 import { type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-window";
 import { createMagicCubeHud } from "./hud/magic-cube-hud";
 import {
@@ -2903,23 +2899,11 @@ export function createUi( ports: UiPorts ) {
 	askPetTrainingState
 	================
 	*/
-	let fellowAskRef = 0;
-	let fellowWindow = false;
-	let fellowSkills = false;
-	let fellowPosition = 0;
-	let fellowPage = 0;
 	function askPetTrainingState( game: UiView["gameplay"] ) {
 		// Different attack pets reuse the same band GID; refresh by reference identity.
 		const attackPet = game?.cosRecords?.find( record => record.band === 3 && !record.dead && record.hp > 0 );
 		if ( !attackPet ) petTrainingAskedRef = 0;
-		if ( !attackPet ) {
-			fellowAskRef = 0;
-			fellowWindow = false;
-		} else if ( fellowAskRef !== attackPet.refObjId ) {
-			fellowAskRef = attackPet.refObjId;
-			fellowWindow = false;
-			sendGameplay( { kind: "fellow-loadout", gid: attackPet.gid, operation: 0, position: 0, slot: 0 } );
-		}
+		fellowLoadoutHud.syncPet( attackPet, game, sendGameplay );
 		const stateAsk = petStateAsk(
 			petStateAsked,
 			attackPet,
@@ -4010,7 +3994,6 @@ export function createUi( ports: UiPorts ) {
 	sendGameplay
 	================
 	*/
-	let fellowEvolution: { potionSlot: number; petSlot: number; potionCode: string; petRef: number; } | null = null;
 	function sendGameplay( command: Extract<SessionCommand, { kind: "gameplay"; }>["command"] ) {
 		if ( command.kind === "inventory-move" ) {
 			const inventory = view?.gameplay?.inventory ?? [];
@@ -4026,31 +4009,13 @@ export function createUi( ports: UiPorts ) {
 			// quickslot is stopped here.
 			if ( collectionBook.state().ask && command.collectionBook === undefined ) return;
 			const item = view?.gameplay?.inventory.find( row => row.slot === command.slot );
-			// 5608B0: a siege manual is judged where the fortress map catalog
-			// lives; the worker stands the previews or shows the refusal.
-			if (
-				item && isFellowEvolutionPotion( item.typeFlags ) && command.summonerSlot !== undefined &&
-				command.fellowEvolutionChoice === undefined
-			) {
-				const pet = view?.gameplay?.inventory.find( row => row.slot === command.summonerSlot );
-				if (
-					!pet || (pet.typeFlags & 0x7fe) !== 0xcc || !pet.summon || pet.summon.state !== 3 ||
-					pet.codename?.startsWith( "ITEM_PET2_SCROLL_" ) || !item.codename ||
-					!fellowEvolutionChoices( item.codename ).length
-				) {
-					hudMessages.append( "Choose a living, dismissed growth pet.", 0xffff7070 );
-					dirty = true;
-					return;
-				}
-				fellowEvolution = {
-					potionSlot: item.slot,
-					petSlot: pet.slot,
-					potionCode: item.codename,
-					petRef: pet.refObjId
-				};
+			const refuseFellow = ( key: string ) => hudMessages.append( hudCopy( key ), 0xffff7070 );
+			if ( fellowLoadoutHud.holdEvolution( command, view?.gameplay, refuseFellow ) ) {
 				dirty = true;
 				return;
 			}
+			// 5608B0: a siege manual is judged where the fortress map catalog
+			// lives; the worker stands the previews or shows the refusal.
 			const siegeKind = siegeManualKind( item?.codename );
 			if ( item && siegeKind && command.siegePlan === undefined ) {
 				const game = view?.gameplay, catalog = hud.data()?.fortressMap;
@@ -4988,6 +4953,7 @@ export function createUi( ports: UiPorts ) {
 	let arenaPage = 0, arenaPageKey = "", arenaHiddenID = "";
 	// The caravan hire window's filter, page and pending hire (port-only).
 	const caravanHireHud = createCaravanHireHud();
+	const fellowLoadoutHud = createFellowLoadoutHud();
 	const arenaDiscard = { chestID: "" };
 	/*
 	================
@@ -5010,65 +4976,7 @@ export function createUi( ports: UiPorts ) {
 			mainPopupHud.activate( id, currentPanel );
 	}
 	function activate( id: string ) {
-		if ( id.startsWith( "fellow-loadout:" ) ) {
-			const action = id.slice( "fellow-loadout:".length );
-			const game = view?.gameplay;
-			const loadout = game?.fellowLoadout;
-			if ( action === "close" ) fellowWindow = false;
-			else if ( action === "open" ) {
-				fellowWindow = true;
-				fellowSkills = false;
-				fellowPage = fellowPosition = 0;
-				if ( loadout ) {
-					sendGameplay( { kind: "fellow-loadout", gid: loadout.gid, operation: 0, position: 0, slot: 0 } );
-				}
-			} else if ( action === "gear" || action === "skills" ) {
-				fellowSkills = action === "skills";
-				fellowPage = fellowPosition = 0;
-			} else if ( action === "prev" || action === "next" ) {
-				fellowPage = Math.max( 0, fellowPage + (action === "prev" ? -1 : 1) );
-			} else if ( action.startsWith( "position-" ) ) {
-				fellowPosition = Number( action.slice( "position-".length ) );
-				fellowPage = 0;
-			} else if ( loadout && game && !game.inventoryPending ) {
-				const slot = action.startsWith( "bag-" ) ?
-					Number( action.slice( "bag-".length ) ) :
-					game.inventory.find( item => item.codename === FELLOW_REMOVAL_RONDO )?.slot ?? 0;
-				sendGameplay( {
-					kind: "fellow-loadout",
-					gid: loadout.gid,
-					operation: action === "toggle" ?
-						6 :
-						action === "sp" ?
-						5 :
-						action === "remove" ?
-						(fellowSkills ? 4 : 2) :
-						(fellowSkills ? 3 : 1),
-					position: fellowPosition,
-					slot
-				} );
-			}
-			dirty = true;
-			return;
-		}
-
-		if ( fellowEvolution && id.startsWith( "fellow-evolution:" ) ) {
-			const pending = fellowEvolution;
-			fellowEvolution = null;
-			const choice = Number( id.slice( "fellow-evolution:".length ) );
-			const bag = view?.gameplay?.inventory ?? [];
-			if (
-				Number.isInteger( choice ) && fellowEvolutionChoices( pending.potionCode )[choice] &&
-				bag.find( row => row.slot === pending.potionSlot )?.codename === pending.potionCode &&
-				bag.find( row => row.slot === pending.petSlot )?.refObjId === pending.petRef
-			) {
-				sendGameplay( {
-					kind: "item-use",
-					slot: pending.potionSlot,
-					summonerSlot: pending.petSlot,
-					fellowEvolutionChoice: choice
-				} );
-			}
+		if ( fellowLoadoutHud.activate( id, view?.gameplay, sendGameplay ) ) {
 			dirty = true;
 			return;
 		}
@@ -9622,21 +9530,9 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( fellowWindow ) {
-				if ( event.kind === "key" && event.code === "Escape" ) activate( "fellow-loadout:close" );
-				if (
-					event.kind === "activate" && event.id.startsWith( "fellow-loadout:" ) &&
-					controls.some( control => control.id === event.id && !control.disabled )
-				) activate( event.id );
-				if ( event.kind !== "hover" ) return;
-			}
-			if ( fellowEvolution ) {
-				if ( event.kind === "key" && event.code === "Escape" ) activate( "fellow-evolution:cancel" );
-				if (
-					event.kind === "activate" && event.id.startsWith( "fellow-evolution:" ) &&
-					controls.some( control => control.id === event.id && !control.disabled )
-				) activate( event.id );
-				if ( event.kind !== "hover" ) return;
+			if ( fellowLoadoutHud.input( event, controls, view?.gameplay, sendGameplay ) ) {
+				dirty = true;
+				return;
 			}
 			if ( cosHud.itemTargetCursor() !== null ) {
 				if ( event.kind === "right-activate" || event.kind === "key" && event.code === "Escape" ) {
@@ -9646,14 +9542,12 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind === "activate" && event.id.startsWith( "slot:" ) ) {
 					if ( controls.some( c => c.id === event.id && !c.disabled ) ) {
-						const source = cosHud.itemTargetSource();
+						const direct = fellowLoadoutHud.skipsUseConfirm( cosHud.itemTargetSource() );
 						cosHud.chooseItemTarget(
 							view?.gameplay?.inventory.find( item => item.slot === Number( event.id.slice( 5 ) ) )
 						);
-						if ( source && isFellowEvolutionPotion( source.typeFlags ) ) {
-							const command = cosHud.takeTargetUse();
-							if ( command ) sendGameplay( command );
-						}
+						const command = direct ? cosHud.takeTargetUse() : null;
+						if ( command ) sendGameplay( command );
 						dirty = true;
 					}
 					return;
@@ -20062,26 +19956,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const admission = beginWindow(),
 						box = reverseReturnLayout( w, h, 2 + (mapRow ? 1 : 0) + laterRows );
 					blocks.push( full );
-					paths.push( ...partyProposalAssets() );
-					quads.push(
-						...frameRing(
-							box.frame,
-							frameParts().map( framePart( MESSAGE_FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-							full
-						)
-					);
-					quads.push(
-						...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
-					);
 					// 53259C titles the box UIIT_STT_CONFIRM_BOX; 532611 puts the
 					// question in id 1.
-					quads.push(
-						...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), box.title, full, white, {
-							hAlign: 1,
-							vAlign: 0
-						} )
-					);
+					frameDraw.messageChrome( drawFrame, box, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
 					quads.push(
 						...text.quads(
 							hudCopy( "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE_REVERSE_PORTAL" ),
@@ -20179,29 +20056,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						const admission = beginWindow(),
 							box = reverseReturnLayout( w, h, Math.max( 1, members.length ) );
 						blocks.push( full );
-						paths.push( ...partyProposalAssets() );
-						quads.push(
-							...frameRing(
-								box.frame,
-								frameParts().map( framePart( MESSAGE_FRAME ) ),
-								PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-								full
-							)
-						);
-						quads.push(
-							...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
-						);
-						quads.push(
-							...text.quads(
-								hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_PARTY_MOVE" ),
-								box.title,
-								full,
-								white,
-								{
-									hAlign: 1,
-									vAlign: 0
-								}
-							)
+						frameDraw.messageChrome(
+							drawFrame,
+							box,
+							hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_PARTY_MOVE" )
 						);
 						members.forEach( ( member, index ) => {
 							authoredLabeledButton(
@@ -20232,26 +20090,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const saved = game?.reverseUserPoint;
 					const admission = beginWindow(), box = reverseReturnLayout( w, h, 2 );
 					blocks.push( full );
-					paths.push( ...partyProposalAssets() );
-					quads.push(
-						...frameRing(
-							box.frame,
-							frameParts().map( framePart( MESSAGE_FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-							full
-						)
-					);
-					quads.push(
-						...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
-					);
-					quads.push(
-						...text.quads(
-							hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION" ),
-							box.title,
-							full,
-							white,
-							{ hAlign: 1, vAlign: 0 }
-						)
+					frameDraw.messageChrome(
+						drawFrame,
+						box,
+						hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION" )
 					);
 					if ( reverseScrollHud.confirmEnroll() ) {
 						quads.push(
@@ -20314,148 +20156,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					);
 					endWindow( admission, "reverse-user" );
 				}
-				if ( fellowEvolution ) {
-					const choices = fellowEvolutionChoices( fellowEvolution.potionCode );
-					controls = drawFrame.controls = [];
-					const admission = beginWindow(), box = reverseReturnLayout( w, h, choices.length );
-					blocks.push( full );
-					paths.push( ...partyProposalAssets() );
-					quads.push(
-						...frameRing(
-							box.frame,
-							frameParts().map( framePart( MESSAGE_FRAME ) ),
-							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-							full
-						),
-						...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-						...text.quads( "Evolve Growth Pet", box.title, full, white, { hAlign: 1, vAlign: 0 } ),
-						...text.quads(
-							`Spend one potion and ${FELLOW_EVOLUTION_GOLD.toLocaleString( "en-US" )} gold.`,
-							box.question,
-							full,
-							white,
-							{ hAlign: 1, vAlign: 0 }
-						)
-					);
-					choices.forEach( ( choice, index ) =>
-						authoredLabeledButton(
-							reverseReturnButton( box.points[index]! ),
-							0,
-							0,
-							`fellow-evolution:${index}`,
-							choice
-						)
-					);
-					authoredLabeledButton(
-						reverseReturnButton( box.refuse ),
-						0,
-						0,
-						"fellow-evolution:cancel",
-						hudCopy( "UIIT_CTL_CANCEL" )
-					);
-					endWindow( admission, "fellow-evolution" );
-				}
-				if ( fellowWindow && game?.fellowLoadout ) {
-					const loadout = game.fellowLoadout;
-					const pet = game.cosRecords?.find( row => row.gid === loadout.gid && row.refObjId === loadout.ref );
-					if ( pet ) {
-						controls = drawFrame.controls = [];
-						const admission = beginWindow();
-						const x = Math.max( 0, Math.floor( (w - 492) / 2 ) ),
-							y = Math.max( 0, Math.floor( (h - 350) / 2 ) );
-						const frame: UiRect = [ x, y, 492, 350 ];
-						blocks.push( full );
-						paths.push( ...partyProposalAssets() );
-						quads.push(
-							...frameRing(
-								frame,
-								frameParts().map( framePart( MESSAGE_FRAME ) ),
-								PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-								full
-							),
-							...normalTile(
-								[ x + 8, y + 8, 476, 334 ],
-								MESSAGE_TILE_URL,
-								resources.size( MESSAGE_TILE_URL ),
-								full
-							),
-							...text.quads(
-								`${pet.name || "Fellow"} ? ${
-									[ "Assault", "Protection", "Enchantment" ][loadout.role - 3]
-								}`,
-								[ x + 18, y + 14, 454, 20 ],
-								full,
-								white
-							)
-						);
-						const button = ( id: string, label: string, rect: UiRect, disabled = false ) =>
-							authoredLabeledButton(
-								reverseReturnButton( rect ),
-								0,
-								0,
-								"fellow-loadout:" + id,
-								label,
-								disabled
-							);
-						button( "gear", "Equipment", [ x + 18, y + 42, 105, 24 ], !fellowSkills );
-						button( "skills", "Readied Skills", [ x + 130, y + 42, 105, 24 ], fellowSkills );
-						button( "close", hudCopy( "UIIT_CTL_CANCEL" ), [ x + 397, y + 42, 75, 24 ] );
-						const slots = fellowSkills ? loadout.skills : loadout.gear;
-						slots.forEach( ( item, index ) => {
-							const label = fellowSkills ? "Skill " + (index + 1) : FELLOW_GEAR_NAMES[index];
-							const locked = fellowSkills && index >= loadout.unlocked;
-							const off = fellowSkills && (loadout.disabledSkills & (1 << index)) !== 0;
-							const detail = locked ?
-								`Lv. ${(index + 1) * 30}` :
-								item?.name ?
-								item.name + (off ? " (off)" : "") :
-								"Empty";
-							button(
-								"position-" + index,
-								`${index === fellowPosition ? "? " : ""}${label} ? ${detail}`,
-								[ x + 18, y + 78 + index * 27, 217, 24 ],
-								locked
-							);
-						} );
-						const worn = slots[fellowPosition];
-						const eligible = game.inventory.filter( item =>
-							item.slot >= 13 &&
-							isFellowBagItem( item.typeFlags, fellowPosition, fellowSkills ) &&
-							(item.nativeFields?.reqGender === undefined || item.nativeFields.reqGender === loadout.role)
-						);
-						const last = Math.max( 0, Math.ceil( eligible.length / 7 ) - 1 );
-						const page = Math.min( fellowPage, last );
-						quads.push( ...text.quads( "Bag", [ x + 252, y + 78, 218, 19 ], full, white ) );
-						eligible.slice( page * 7, page * 7 + 7 ).forEach( ( item, index ) =>
-							button(
-								"bag-" + item.slot,
-								item.name ?? item.codename ?? "Item",
-								[ x + 252, y + 99 + index * 26, 220, 23 ],
-								!!game.inventoryPending ||
-									fellowSkills && (!!worn || fellowPosition >= loadout.unlocked)
-							)
-						);
-						button( "prev", "Previous", [ x + 252, y + 287, 78, 22 ], page === 0 );
-						button( "next", "Next", [ x + 394, y + 287, 78, 22 ], page >= last );
-						const rondo = game.inventory.some( item => item.codename === FELLOW_REMOVAL_RONDO );
-						button( "remove", fellowSkills ? "Use Removal Rondo" : "Return to Bag", [
-							x + 18,
-							y + 309,
-							217,
-							23
-						], !worn || fellowSkills && !rondo || !!game.inventoryPending );
-						button(
-							fellowSkills ? "toggle" : "sp",
-							fellowSkills ?
-								((loadout.disabledSkills & (1 << fellowPosition)) !== 0 ?
-									"Enable Skill" :
-									"Disable Skill") :
-								`Withdraw skill EXP (${loadout.storedSp})`,
-							[ x + 252, y + 312, 220, 22 ],
-							fellowSkills ? !worn : loadout.storedSp === 0
-						);
-						endWindow( admission, "fellow-loadout" );
-					}
+				if ( fellowLoadoutHud.modal( game ) ) {
+					controls = drawFellowLoadout( drawFrame, frameDraw, { hud: fellowLoadoutHud, game } );
 				}
 				if ( panel === "Blocking" && hudData && !drawV1696GuildPanel( "Blocking" ) ) {
 					const admission = beginWindow(),
@@ -23557,17 +23259,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							);
 						}
 					}
-					if (
-						panel === "COS inventory" && record && game?.fellowLoadout?.gid === record.gid &&
-						game.fellowLoadout.ref === record.refObjId
-					) {
-						authoredLabeledButton(
-							reverseReturnButton( [ px + root.rect[2] - 147, py + 12, 104, 22 ] ),
-							0,
-							0,
-							"fellow-loadout:open",
-							"Fellow Loadout"
-						);
+					if ( panel === "COS inventory" ) {
+						drawFellowOpenButton( drawFrame, frameDraw, {
+							game,
+							record,
+							right: px + root.rect[2],
+							top: py
+						} );
 					}
 					endWindow( admission, "service:COS inventory" );
 					if ( petNameDialog ) petNameDialogBox( petNameDialog );
@@ -30287,16 +29985,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const box = reverseReturnLayout( w, h, switchRows.length );
 				controls = drawFrame.controls = [];
 				blocks = drawFrame.blocks = [ full ];
-				paths.push( ...partyProposalAssets() );
+				frameDraw.messageChrome( drawFrame, box, WEAPON_SWITCH_TITLE );
 				quads.push(
-					...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						box.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( WEAPON_SWITCH_TITLE, box.title, full, white, { hAlign: 1, vAlign: 0 } ),
 					...text.quads(
 						raceStep ? WEAPON_SWITCH_RACE_QUESTION : WEAPON_SWITCH_QUESTION,
 						box.question,

@@ -3,6 +3,15 @@
 
 fellow_combat.go - readied Fellow spells, gear specials and milestones
 
+Port-only, later-native (v1.696; SRO_FELLOW_LOADOUT, #4797). A Fellow
+casts what its owner readied: an assault book strikes the monster it
+fights, and a protection or enchantment book buffs, heals or guards the
+owner (or the Fellow) when its pet2 trigger holds. Fellow levels 30, 60
+and 90 add the role's SOCKET milestone; the level-30 one revives a dead
+owner. v1.696 names the rows and their triggers; the once-a-second
+pulse, the reuse floors and the revival's HP share are the port's own
+(port-only, custom; each constant below says so).
+
 ===========================================================================
 */
 package action
@@ -11,6 +20,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	log "github.com/sirupsen/logrus"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/abnormal"
@@ -22,21 +33,99 @@ import (
 )
 
 const (
-	fellowPulseMs          = 1000
+	// fellowPulseMs: a Fellow checks its readied triggers once a second
+	// (port-only, custom).
+	fellowPulseMs = 1000
+	// fellowMilestoneReuseMs floors a readied buff's reuse (port-only,
+	// custom).
 	fellowMilestoneReuseMs = 60_000
-	fellowRevivalReuseMs   = 600_000
-	fellowEffectSource     = 0x7ffa0000
-	fellowOwnerHP          = 0x6d6870
-	fellowOwnerHPP         = 0x6d687070
-	fellowOwnerMP          = 0x6d6d70
-	fellowPetHP            = 0x706870
-	fellowPetHPP           = 0x70687070
-	fellowOwnerBuff        = 0x6d6266
-	fellowOwnerDebuff      = 0x6d646266
+	// fellowRevivalReuseMs: the milestone revival's own reuse, ten
+	// minutes (port-only, custom).
+	fellowRevivalReuseMs = 600_000
+	// fellowRevivalHPPercent is the HP share a revived owner stands with
+	// (port-only, custom).
+	fellowRevivalHPPercent = 30
+	// fellowRevivalLevelMargin: an owner at most this many levels above
+	// the Fellow may be revived (bondRevivalTarget).
+	fellowRevivalLevelMargin = 10
+	// fellowMinActionMs floors a Fellow strike's interval and its reuse.
+	fellowMinActionMs = 1000
+	// fellowGuardHPPercent: a protection book's debuff trigger guards an
+	// owner at or under half HP (port-only, custom).
+	fellowGuardHPPercent = 50
+	// fellowSkillUnlockLevels: a readied slot opens, and a milestone
+	// arrives, every 30 Fellow levels (v1.696 0x6e3980).
+	fellowSkillUnlockLevels = 30
+	// fellowEffectSource keys a readied effect's parameter writes, one
+	// source per effect slot.
+	fellowEffectSource = 0x7ffa0000
+	// fellowOwnerReviveCooldownGroup is the revival's item-cooldown group.
+	fellowOwnerReviveCooldownGroup uint32 = 0x101
+	// A book's last letter is its grade; a grade keeps its reuse when the
+	// book moves to another slot.
+	fellowGradeFirst = 'A'
+	fellowGradeLast  = 'F'
+	// fellowSocketSkillFormat names a role's milestone row by level.
+	fellowSocketSkillFormat = "P2SKILL_SOCKET_%s_A%03d"
+	// fellowGuardBookPrefix marks the protection books.
+	fellowGuardBookPrefix = "P2SKILL_PRO_"
 )
 
-const fellowOwnerReviveCooldownGroup uint32 = 0x101
+// The pet2 trigger words (v1.696 P2SKILL rows).
+const (
+	fellowTriggerAll  = 0x616c6c   // all: the owner's squad fights the target
+	fellowOwnerHP     = 0x6d6870   // mhp: the owner's HP under the threshold
+	fellowOwnerHPP    = 0x6d687070 // mhpp
+	fellowOwnerMP     = 0x6d6d70   // mmp: the owner's MP under the threshold
+	fellowPetHP       = 0x706870   // php: the Fellow's HP under the threshold
+	fellowPetHPP      = 0x70687070 // phpp
+	fellowOwnerBuff   = 0x6d6266   // mbf: the owner is fighting
+	fellowOwnerDebuff = 0x6d646266 // mdbf: the owner carries a bad status
+)
 
+// The parameter ids a readied effect writes (paramkeeper's native table).
+const (
+	fellowParamSTR          uint16 = 1
+	fellowParamINT          uint16 = 2
+	fellowParamMaxHP        uint16 = 3
+	fellowParamMaxMP        uint16 = 4
+	fellowParamPhyDefense   uint16 = 5
+	fellowParamMagDefense   uint16 = 6
+	fellowParamEvasion      uint16 = 9
+	fellowParamCritical     uint16 = 12
+	fellowParamPhyAttackMin uint16 = 13
+	fellowParamPhyAttackMax uint16 = 14
+	fellowParamMagAttackMin uint16 = 15
+	fellowParamMagAttackMax uint16 = 16
+)
+
+// fellowSocketRoles name each role's milestone rows, from FellowAssault.
+var fellowSocketRoles = [...]string{"ASS", "PRO", "ENC"}
+
+/*
+================
+fellowPulse
+
+One Fellow's once-a-second look: its owner's snapshot, the live session
+and the Fellow's reference, at now.
+================
+*/
+type fellowPulse struct {
+	key   petOwnerKey
+	state *petSession
+	owner *enterworld.Character
+	pet   *domain.CharacterCOS
+	ref   *enterworld.CharacterRef
+	now   int64
+}
+
+/*
+================
+fellowProgram
+
+The Fellow side data of skill id (enterworld.FellowSkillProgram).
+================
+*/
 func (rt *Runtime) fellowProgram(id uint32) (enterworld.FellowSkillProgram, bool) {
 	source, ok := rt.deps.SkillData().(interface {
 		FellowProgram(uint32) (enterworld.FellowSkillProgram, bool)
@@ -47,94 +136,206 @@ func (rt *Runtime) fellowProgram(id uint32) (enterworld.FellowSkillProgram, bool
 	return source.FellowProgram(id)
 }
 
+/*
+================
+fellowSkill
+
+The skill at position pos: a readied book under FellowSkillSlots, a
+level milestone past it.
+================
+*/
 func (rt *Runtime) fellowSkill(pet *domain.CharacterCOS, pos int) (enterworld.SkillRow, bool) {
 	if pet.Fellow == nil || pos < 0 {
 		return enterworld.SkillRow{}, false
 	}
 	if pos < domain.FellowSkillSlots {
-		if pos >= int(fellowUnlocked(pet.Level)) || pet.Fellow.Readied[pos] == "" || pet.Fellow.DisabledSkills&(1<<pos) != 0 {
-			return enterworld.SkillRow{}, false
-		}
-		book, ok := rt.deps.ItemReferences().ItemRefByCodename(pet.Fellow.Readied[pos])
-		if !ok || !fellowBook(book) || !fellowLoadoutRequirement(book, pet) {
-			return enterworld.SkillRow{}, false
-		}
-		return rt.skillByCodename(book.AssociatedSkillCodename)
+		return rt.readiedFellowSkill(pet, pos)
 	}
+	return rt.milestoneFellowSkill(pet, pos)
+}
+
+/*
+================
+readiedFellowSkill
+
+The book readied at pos, while its slot is open, enabled, and the book
+still fits the Fellow's role and level.
+================
+*/
+func (rt *Runtime) readiedFellowSkill(pet *domain.CharacterCOS, pos int) (enterworld.SkillRow, bool) {
+	if pos >= int(fellowUnlocked(pet.Level)) || pet.Fellow.Readied[pos] == "" || pet.Fellow.DisabledSkills&(1<<pos) != 0 {
+		return enterworld.SkillRow{}, false
+	}
+	book, ok := rt.deps.ItemReferences().ItemRefByCodename(pet.Fellow.Readied[pos])
+	if !ok || !fellowBook(book) || !fellowLoadoutRequirement(book, pet) {
+		return enterworld.SkillRow{}, false
+	}
+	return rt.skillByCodename(book.AssociatedSkillCodename)
+}
+
+/*
+================
+milestoneFellowSkill
+
+The role's SOCKET row for the milestone at pos (levels 30, 60, 90),
+once the Fellow has reached it. A row the data lacks is logged once.
+================
+*/
+func (rt *Runtime) milestoneFellowSkill(pet *domain.CharacterCOS, pos int) (enterworld.SkillRow, bool) {
 	role := companion.FellowRoleOf(pet.Codename)
-	level := 30 * (pos - domain.FellowSkillSlots + 1)
+	level := fellowSkillUnlockLevels * (pos - domain.FellowSkillSlots + 1)
 	if role < companion.FellowAssault || role > companion.FellowEnchantment || int(pet.Level) < level {
 		return enterworld.SkillRow{}, false
 	}
-	return rt.skillByCodename(fmt.Sprintf("P2SKILL_SOCKET_%s_A%03d", [...]string{"ASS", "PRO", "ENC"}[role-companion.FellowAssault], level))
-}
-
-// A book keeps the reuse of its role-tree family when moved to another slot.
-func fellowReuseIndex(row enterworld.SkillRow, position int) int {
-	if position < domain.FellowSkillSlots && len(row.Codename) > 0 {
-		grade := row.Codename[len(row.Codename)-1]
-		if grade >= 'A' && grade <= 'F' {
-			return int(grade - 'A')
-		}
+	code := fmt.Sprintf(fellowSocketSkillFormat, fellowSocketRoles[role-companion.FellowAssault], level)
+	row, ok := rt.skillByCodename(code)
+	if !ok {
+		rt.reportMissingFellowRow(code)
 	}
-	return position
+	return row, ok
 }
 
+/*
+================
+reportMissingFellowRow
+
+A milestone row the skill data lacks never fires; say so once per row,
+so a data gap is not silent.
+================
+*/
+func (rt *Runtime) reportMissingFellowRow(code string) {
+	if _, seen := rt.fellowMissingRows.LoadOrStore(code, struct{}{}); !seen {
+		log.Warnf("pets: Fellow milestone %s is not in the skill data, so it never fires (%s)", code, EnvFellowLoadout)
+	}
+}
+
+/*
+================
+fellowReuseIndex
+
+The ReadyAt index a skill's reuse lives at: a readied book keeps the
+reuse of its grade when moved to another slot.
+================
+*/
+func fellowReuseIndex(row enterworld.SkillRow, position int) int {
+	if position >= domain.FellowSkillSlots || len(row.Codename) == 0 {
+		return position
+	}
+	grade := row.Codename[len(row.Codename)-1]
+	if grade < fellowGradeFirst || grade > fellowGradeLast {
+		return position
+	}
+	return int(grade - fellowGradeFirst)
+}
+
+/*
+================
+fellowHealthBelow
+
+Whether current is at or under threshold percent of maximum.
+================
+*/
 func fellowHealthBelow(current, maximum int64, threshold uint32) bool {
-	return maximum > 0 && current*100 <= maximum*int64(threshold)
+	return maximum > 0 && current*fellowPercent <= maximum*int64(threshold)
 }
 
-func (rt *Runtime) fellowBuffReady(division string, owner *enterworld.Character, pet *domain.CharacterCOS, ref *enterworld.CharacterRef, row enterworld.SkillRow, now int64, fighting bool) (bool, bool) {
-	p, _ := rt.fellowProgram(row.ID)
-	hp, mp, currentHP, currentMP := rt.playerKeeperVitals(division, owner)
-	switch p.Trigger {
+/*
+================
+fellowBuffReady
+
+Whether a readied buff's pet2 trigger holds now, and whether it lands on
+the Fellow itself rather than its owner.
+================
+*/
+func (rt *Runtime) fellowBuffReady(p fellowPulse, row enterworld.SkillRow) (ready bool, self bool) {
+	program, _ := rt.fellowProgram(row.ID)
+	hp, mp, currentHP, currentMP := rt.playerKeeperVitals(p.key.division, p.owner)
+	switch program.Trigger {
 	case fellowOwnerHP, fellowOwnerHPP:
-		return fellowHealthBelow(currentHP, hp, p.Threshold), false
+		return fellowHealthBelow(currentHP, hp, program.Threshold), false
 	case fellowOwnerMP:
-		return fellowHealthBelow(currentMP, mp, p.Threshold), false
+		return fellowHealthBelow(currentMP, mp, program.Threshold), false
 	case fellowPetHP, fellowPetHPP:
-		return fellowHealthBelow(int64(pet.CurrentHP), int64(ref.MaxHP), p.Threshold), true
+		return fellowHealthBelow(int64(p.pet.CurrentHP), int64(p.ref.MaxHP), program.Threshold), true
 	case fellowOwnerBuff:
-		return fighting || owner.BattleUntilMs > now, false
+		return p.state.combat != nil || p.owner.BattleUntilMs > p.now, false
 	case fellowOwnerDebuff:
-		if strings.HasPrefix(row.Codename, "P2SKILL_PRO_") {
-			return fellowHealthBelow(currentHP, hp, 50), false
-		}
-		block := rt.playerAbnormal(division, owner.Name)
-		return block != nil && block.Mask != 0, false
+		return rt.fellowGuardDue(p, row, currentHP, hp), false
 	}
 	return false, false
 }
 
-// fellowAttackSkill selects an equipped assault action for a monster fight.
-// The released cast owns its normal animation, target selection and damage.
+/*
+================
+fellowGuardDue
+
+A debuff trigger: a protection book guards a hurt owner, the others
+cleanse an owner who carries a bad status.
+================
+*/
+func (rt *Runtime) fellowGuardDue(p fellowPulse, row enterworld.SkillRow, currentHP, hp int64) bool {
+	if strings.HasPrefix(row.Codename, fellowGuardBookPrefix) {
+		return fellowHealthBelow(currentHP, hp, fellowGuardHPPercent)
+	}
+	block := rt.playerAbnormal(p.key.division, p.owner.Name)
+	return block != nil && block.Mask != 0
+}
+
+/*
+================
+fellowAttackSkill
+
+Selects a readied assault book for a monster fight. The released cast
+owns its normal animation, target selection and damage.
+================
+*/
 func (rt *Runtime) fellowAttackSkill(step petCombatStep, intent *petCombatIntent) (enterworld.SkillRow, bool) {
 	if !rt.FellowLoadout || step.pet.Fellow == nil || step.nowMs < intent.nextAttackMs || !rt.fellowCombatAllowed(step.snapshot, step.pet) {
 		return enterworld.SkillRow{}, false
 	}
 	for pos := 0; pos < int(fellowUnlocked(step.pet.Level)); pos++ {
 		skill, ok := rt.fellowSkill(step.pet, pos)
-		program, supplied := rt.fellowProgram(skill.ID)
-		if !ok || !supplied || !skill.Attack.Present || !skill.TargetRequired || skill.ActionRange <= 0 ||
-			step.pet.Fellow.ReadyAt[fellowReuseIndex(skill, pos)] > step.nowMs {
-			continue
-		}
-		if program.Trigger == 0x616c6c && !slices.Contains(
-			rt.Monsters.TargetSquad(step.key.division, enterworld.ObjectIDForCharacter(step.snapshot)), intent.target) {
-			continue
-		}
-		if program.Trigger == fellowPetHP &&
-			!fellowHealthBelow(int64(step.pet.CurrentHP), int64(step.ref.MaxHP), program.Threshold) {
+		if !ok || !rt.fellowStrikeReady(step, intent, skill, pos) {
 			continue
 		}
 		intent.fellowSlot = byte(pos + 1)
 		intent.skillID = skill.ID
-		intent.intervalMs = uint32(max(1000, skill.ActionCastingTimeMs))
+		intent.intervalMs = uint32(max(fellowMinActionMs, skill.ActionCastingTimeMs))
 		return skill, true
 	}
 	return enterworld.SkillRow{}, false
 }
 
+/*
+================
+fellowStrikeReady
+
+Whether a readied strike may fire at the intent's target: a targeted
+attack off its reuse, whose pet2 trigger holds (the owner's squad
+fights the target, or the Fellow is hurt enough).
+================
+*/
+func (rt *Runtime) fellowStrikeReady(step petCombatStep, intent *petCombatIntent, skill enterworld.SkillRow, pos int) bool {
+	program, supplied := rt.fellowProgram(skill.ID)
+	if !supplied || !skill.Attack.Present || !skill.TargetRequired || skill.ActionRange <= 0 ||
+		step.pet.Fellow.ReadyAt[fellowReuseIndex(skill, pos)] > step.nowMs {
+		return false
+	}
+	squad := rt.Monsters.TargetSquad(step.key.division, enterworld.ObjectIDForCharacter(step.snapshot))
+	if program.Trigger == fellowTriggerAll && !slices.Contains(squad, intent.target) {
+		return false
+	}
+	return program.Trigger != fellowPetHP ||
+		fellowHealthBelow(int64(step.pet.CurrentHP), int64(step.ref.MaxHP), program.Threshold)
+}
+
+/*
+================
+finishFellowAttack
+
+Arms the reuse of the readied strike the intent released.
+================
+*/
 func (rt *Runtime) finishFellowAttack(step petCombatStep, intent *petCombatIntent, skill enterworld.SkillRow) {
 	if intent.fellowSlot == 0 {
 		return
@@ -147,12 +348,21 @@ func (rt *Runtime) finishFellowAttack(step petCombatStep, intent *petCombatInten
 			return false
 		}
 		next := *pet.Fellow
-		next.ReadyAt[fellowReuseIndex(skill, int(pos))] = step.nowMs + max(1000, int64(skill.CoolTimeMs))
+		next.ReadyAt[fellowReuseIndex(skill, int(pos))] = step.nowMs + max(fellowMinActionMs, int64(skill.CoolTimeMs))
 		pet.Fellow = &next
 		return true
 	})
 }
 
+/*
+================
+advanceFellow
+
+A summoned Fellow's pulse: revive a dead owner, or expire its effects,
+follow its owner's Berserk, and cast the first readied buff whose
+trigger holds.
+================
+*/
 func (rt *Runtime) advanceFellow(key petOwnerKey, state *petSession, now int64) []simulation.Frame {
 	if !rt.FellowLoadout || state == nil || now < state.fellowNextPulse {
 		return nil
@@ -170,148 +380,278 @@ func (rt *Runtime) advanceFellow(key petOwnerKey, state *petSession, now int64) 
 	if !valid {
 		return nil
 	}
+	p := fellowPulse{key: key, state: state, owner: owner, pet: pet, ref: ref, now: now}
 	if !enterworld.CharacterAlive(owner) {
-		return rt.fellowRevive(key, state, pet, owner, now)
+		return rt.fellowRevive(p)
 	}
-	frames := rt.expireFellowEffects(key, state, pet, now)
-	berserk := owner.NativeBodyStatus == 1 && rt.fellowGearSpecial(pet, 5, "P2SKILL_SPECIAL_HWAN_ACTIVE_A")
-	nextBody := uint8(0)
-	if berserk {
-		nextBody = 1
-	}
-	if pet.NativeBodyStatus != nextBody && rt.deps.UpdateDeferred(state.character, "fellow-berserk", func() bool {
-		if live := state.character.CompanionByGID(key.gid); live != nil {
-			live.NativeBodyStatus = nextBody
-			return true
-		}
-		return false
-	}) {
-		frames = append(frames, simFrames([]wire.Frame{bodyStatusFrame(key.gid, nextBody)})...)
-	}
-	for pos := range pet.Fellow.ReadyAt {
-		if pos == domain.FellowSkillSlots {
-			continue
-		}
-		row, ok := rt.fellowSkill(pet, pos)
-		if !ok || row.Attack.Present || pet.Fellow.ReadyAt[fellowReuseIndex(row, pos)] > now {
-			continue
-		}
-		if ready, self := rt.fellowBuffReady(key.division, owner, pet, ref, row, now, state.combat != nil); ready {
-			return append(frames, rt.commitFellowBuff(key, state, row, pos, self, now)...)
-		}
-	}
-	return frames
+	frames := append(rt.expireFellowEffects(p), rt.syncFellowBerserk(p)...)
+	return append(frames, rt.castReadyFellowBuff(p)...)
 }
 
-// expireFellowEffects republishes the owner gauges at the first pulse past
-// expiry. The stat projection already ignores the expired contributions.
-func (rt *Runtime) expireFellowEffects(key petOwnerKey, state *petSession, pet *domain.CharacterCOS, now int64) []simulation.Frame {
-	expired := false
-	for _, effect := range pet.Fellow.Effects {
-		expired = expired || effect.ID != 0 && effect.Until <= now
+/*
+================
+syncFellowBerserk
+
+A Fellow whose necklace carries the Hwan special enters Berserk with its
+owner, and leaves it with them.
+================
+*/
+func (rt *Runtime) syncFellowBerserk(p fellowPulse) []simulation.Frame {
+	nextBody := uint8(0)
+	if p.owner.NativeBodyStatus == bodyStatusHwan && rt.fellowGearSpecial(p.pet, fellowPosNecklace, fellowSpecialHwan) {
+		nextBody = bodyStatusHwan
 	}
-	if !expired {
+	if p.pet.NativeBodyStatus == nextBody {
 		return nil
 	}
-	c := state.character
-	var frame wire.Frame
-	if !rt.deps.UpdateDeferred(c, "fellow-effect-expiry", func() bool {
-		live := c.CompanionByGID(key.gid)
-		if live == nil || live.Fellow == nil {
+	if !rt.deps.UpdateDeferred(p.state.character, "fellow-berserk", func() bool {
+		live := p.state.character.CompanionByGID(p.key.gid)
+		if live == nil {
 			return false
 		}
-		next := *live.Fellow
-		for pos, effect := range next.Effects {
-			if effect.Until <= now {
-				next.Effects[pos] = domain.FellowEffect{}
-			}
-		}
-		live.Fellow = &next
-		frame = rt.fellowOwnerVitals(key.division, c)
+		live.NativeBodyStatus = nextBody
 		return true
 	}) {
 		return nil
 	}
-	state.public = append(state.public, frame)
+	return simFrames([]wire.Frame{bodyStatusFrame(p.key.gid, nextBody)})
+}
+
+/*
+================
+castReadyFellowBuff
+
+The first readied buff or milestone off its reuse whose trigger holds.
+The level-30 milestone is the revival, which only fellowRevive fires.
+================
+*/
+func (rt *Runtime) castReadyFellowBuff(p fellowPulse) []simulation.Frame {
+	for pos := range p.pet.Fellow.ReadyAt {
+		if pos == domain.FellowSkillSlots {
+			continue
+		}
+		row, ok := rt.fellowSkill(p.pet, pos)
+		if !ok || row.Attack.Present || p.pet.Fellow.ReadyAt[fellowReuseIndex(row, pos)] > p.now {
+			continue
+		}
+		if ready, self := rt.fellowBuffReady(p, row); ready {
+			return rt.commitFellowBuff(p, row, pos, self)
+		}
+	}
+	return nil
+}
+
+/*
+================
+expireFellowEffects
+
+Republishes the owner's gauges at the first pulse past an effect's
+expiry. The stat projection already ignores the expired contributions.
+================
+*/
+func (rt *Runtime) expireFellowEffects(p fellowPulse) []simulation.Frame {
+	if !fellowEffectsExpired(p.pet.Fellow, p.now) {
+		return nil
+	}
+	c := p.state.character
+	var frame wire.Frame
+	if !rt.deps.UpdateDeferred(c, "fellow-effect-expiry", func() bool {
+		live := c.CompanionByGID(p.key.gid)
+		if live == nil || live.Fellow == nil {
+			return false
+		}
+		next := *live.Fellow
+		clearExpiredFellowEffects(&next, p.now)
+		live.Fellow = &next
+		frame = rt.fellowOwnerVitals(p.key.division, c)
+		return true
+	}) {
+		return nil
+	}
+	p.state.public = append(p.state.public, frame)
 	return simFrames([]wire.Frame{frame})
 }
 
-// fellowOwnerVitals clamps the saved gauges to the live guarded modifiers
-// before making the normal vitals publication.
+/*
+================
+fellowEffectsExpired
+================
+*/
+func fellowEffectsExpired(loadout *domain.FellowLoadout, now int64) bool {
+	for _, effect := range loadout.Effects {
+		if effect.ID != 0 && effect.Until <= now {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
+clearExpiredFellowEffects
+================
+*/
+func clearExpiredFellowEffects(loadout *domain.FellowLoadout, now int64) {
+	for pos, effect := range loadout.Effects {
+		if effect.Until <= now {
+			loadout.Effects[pos] = domain.FellowEffect{}
+		}
+	}
+}
+
+/*
+================
+fellowOwnerVitals
+
+Clamps the saved gauges to the live guarded modifiers before making the
+normal vitals publication.
+================
+*/
 func (rt *Runtime) fellowOwnerVitals(division string, c *enterworld.Character) wire.Frame {
 	_, _, hp, mp := rt.playerKeeperVitals(division, c)
 	if enterworld.CharacterAlive(c) {
 		c.CurrentHP, c.CurrentMP = &hp, &mp
 	}
-	return wire.Frame{Opcode: simulation.OpVitalsUpdate, Payload: simulation.VitalsRefreshPayload(enterworld.ObjectIDForCharacter(c), rt.publishedVitals(division, c))}
+	return rt.fellowVitalsFrame(division, c)
 }
 
-func (rt *Runtime) fellowRevive(key petOwnerKey, state *petSession, pet *domain.CharacterCOS, owner *enterworld.Character, now int64) []simulation.Frame {
+/*
+================
+fellowVitalsFrame
+
+The owner's vitals publication.
+================
+*/
+func (rt *Runtime) fellowVitalsFrame(division string, c *enterworld.Character) wire.Frame {
+	payload := simulation.VitalsRefreshPayload(enterworld.ObjectIDForCharacter(c), rt.publishedVitals(division, c))
+	return wire.Frame{Opcode: simulation.OpVitalsUpdate, Payload: payload}
+}
+
+/*
+================
+fellowRevive
+
+The level-30 milestone raises a dead owner where they fell, at
+fellowRevivalHPPercent, once per fellowRevivalReuseMs.
+================
+*/
+func (rt *Runtime) fellowRevive(p fellowPulse) []simulation.Frame {
 	pos := domain.FellowSkillSlots
-	if itemCooldownUntil(owner, nil, fellowOwnerReviveCooldownGroup) > now || pet.Fellow.ReadyAt[pos] > now || !bondRevivalTarget(owner, int64(pet.Level)+10, now) {
+	if !rt.fellowRevivalDue(p.owner, p.pet, p.now) {
 		return nil
 	}
-	if _, ok := rt.fellowSkill(pet, pos); !ok {
+	if _, ok := rt.fellowSkill(p.pet, pos); !ok {
 		return nil
 	}
-	maxHP, _, _, _ := rt.playerKeeperVitals(key.division, owner)
+	maxHP, _, _, _ := rt.playerKeeperVitals(p.key.division, p.owner)
+	offer := resurrectionOffer{hp: max(0, maxHP*fellowRevivalHPPercent/fellowPercent-1)}
+	c := p.state.character
 	var revived revivedWhereDead
-	if !rt.deps.UpdateDeferred(state.character, "fellow-milestone-revival", func() bool {
-		live := state.character.CompanionByGID(key.gid)
-		if live == nil || !rt.fellowCombatAllowed(state.character, live) ||
-			itemCooldownUntil(state.character, nil, fellowOwnerReviveCooldownGroup) > now || live.Fellow.ReadyAt[pos] > now || !bondRevivalTarget(state.character, int64(live.Level)+10, now) {
+	if !rt.deps.UpdateDeferred(c, "fellow-milestone-revival", func() bool {
+		live := c.CompanionByGID(p.key.gid)
+		if live == nil || !rt.fellowCombatAllowed(c, live) || !rt.fellowRevivalDue(c, live, p.now) {
 			return false
 		}
 		next := *live.Fellow
-		next.ReadyAt[pos] = now + fellowRevivalReuseMs
-		armItemCooldown(state.character, nil, fellowOwnerReviveCooldownGroup, next.ReadyAt[pos])
+		next.ReadyAt[pos] = p.now + fellowRevivalReuseMs
+		armItemCooldown(c, nil, fellowOwnerReviveCooldownGroup, next.ReadyAt[pos])
 		live.Fellow = &next
-		revived = rt.reviveWhereDead(key.division, state.character, resurrectionOffer{hp: max(0, maxHP*30/100-1)}, now)
+		revived = rt.reviveWhereDead(p.key.division, c, offer, p.now)
 		return true
 	}) {
 		return nil
 	}
-	rt.resurrections.drop(key.division, state.character.Name)
-	actor, peers := rt.revivalFrames(key.division, state.character, revived, now)
-	state.public = append(state.public, peers...)
+	rt.resurrections.drop(p.key.division, c.Name)
+	actor, peers := rt.revivalFrames(p.key.division, c, revived, p.now)
+	p.state.public = append(p.state.public, peers...)
 	return simFrames(actor)
 }
 
-func (rt *Runtime) commitFellowBuff(key petOwnerKey, state *petSession, row enterworld.SkillRow, pos int, self bool, now int64) []simulation.Frame {
-	c := state.character
-	p, _ := rt.fellowProgram(row.ID)
+/*
+================
+fellowRevivalDue
+
+Whether the revival is off both its cooldowns and owner may be raised
+(bondRevivalTarget: within fellowRevivalLevelMargin of the Fellow).
+================
+*/
+func (rt *Runtime) fellowRevivalDue(owner *enterworld.Character, pet *domain.CharacterCOS, now int64) bool {
+	return itemCooldownUntil(owner, nil, fellowOwnerReviveCooldownGroup) <= now &&
+		pet.Fellow.ReadyAt[domain.FellowSkillSlots] <= now &&
+		bondRevivalTarget(owner, int64(pet.Level)+fellowRevivalLevelMargin, now)
+}
+
+/*
+================
+commitFellowBuff
+
+Casts a readied buff: a heal restores the owner's gauges at once, a
+timed effect lands on the owner or the Fellow until it expires.
+================
+*/
+func (rt *Runtime) commitFellowBuff(p fellowPulse, row enterworld.SkillRow, pos int, self bool) []simulation.Frame {
+	c := p.state.character
+	program, _ := rt.fellowProgram(row.ID)
 	reuse := fellowReuseIndex(row, pos)
 	cooldown := max(fellowMilestoneReuseMs, int64(row.CoolTimeMs))
 	var effect []wire.Frame
 	if !rt.deps.UpdateDeferred(c, "fellow-readied-effect", func() bool {
-		pet := c.CompanionByGID(key.gid)
-		if pet == nil || !rt.fellowCombatAllowed(c, pet) || !enterworld.CharacterAlive(c) ||
-			pet.Fellow.ReadyAt[reuse] > now {
+		pet := c.CompanionByGID(p.key.gid)
+		if pet == nil || !rt.fellowCombatAllowed(c, pet) || !enterworld.CharacterAlive(c) || pet.Fellow.ReadyAt[reuse] > p.now {
 			return false
 		}
 		next := *pet.Fellow
-		next.ReadyAt[reuse] = now + cooldown
-		if row.Heal.Present || p.HealHP != 0 || p.HealHPPercent != 0 || p.HealMP != 0 || p.HealMPPercent != 0 {
-			hp, mp, curHP, curMP := rt.playerKeeperVitals(key.division, c)
-			block := rt.playerAbnormal(key.division, c.Name)
-			if block == nil || block.Mask&abnormal.Zombie.Bit() == 0 {
-				newHP := min(hp, curHP+int64(p.HealHP)+hp*int64(p.HealHPPercent)/100)
-				newMP := min(mp, curMP+int64(p.HealMP)+mp*int64(p.HealMPPercent)/100)
-				c.CurrentHP, c.CurrentMP = &newHP, &newMP
-			}
-		} else if p.Duration > 0 {
-			next.Effects[pos] = domain.FellowEffect{ID: row.ID, Until: now + int64(p.Duration), Pet: self}
+		next.ReadyAt[reuse] = p.now + cooldown
+		if fellowHeals(row, program) {
+			rt.applyFellowHeal(p.key.division, c, program)
+		} else if program.Duration > 0 {
+			next.Effects[pos] = domain.FellowEffect{ID: row.ID, Until: p.now + int64(program.Duration), Pet: self}
 		}
 		pet.Fellow = &next
-		effect = append(effect, wire.Frame{Opcode: simulation.OpVitalsUpdate, Payload: simulation.VitalsRefreshPayload(enterworld.ObjectIDForCharacter(c), rt.publishedVitals(key.division, c))})
+		effect = append(effect, rt.fellowVitalsFrame(p.key.division, c))
 		return true
 	}) {
 		return nil
 	}
-	state.public = append(state.public, effect...)
+	p.state.public = append(p.state.public, effect...)
 	return simFrames(effect)
 }
 
+/*
+================
+fellowHeals
+================
+*/
+func fellowHeals(row enterworld.SkillRow, p enterworld.FellowSkillProgram) bool {
+	return row.Heal.Present || p.HealHP != 0 || p.HealHPPercent != 0 || p.HealMP != 0 || p.HealMPPercent != 0
+}
+
+/*
+================
+applyFellowHeal
+
+A readied heal on the owner; a zombie's status turns it away.
+================
+*/
+func (rt *Runtime) applyFellowHeal(division string, c *enterworld.Character, p enterworld.FellowSkillProgram) {
+	hp, mp, currentHP, currentMP := rt.playerKeeperVitals(division, c)
+	block := rt.playerAbnormal(division, c.Name)
+	if block != nil && block.Mask&abnormal.Zombie.Bit() != 0 {
+		return
+	}
+	nextHP := min(hp, currentHP+int64(p.HealHP)+hp*int64(p.HealHPPercent)/fellowPercent)
+	nextMP := min(mp, currentMP+int64(p.HealMP)+mp*int64(p.HealMPPercent)/fellowPercent)
+	c.CurrentHP, c.CurrentMP = &nextHP, &nextMP
+}
+
+/*
+================
+fellowPlayerWrites
+
+The owner's parameter writes from the effects their summoned Fellows
+cast on them.
+================
+*/
 func (rt *Runtime) fellowPlayerWrites(c *enterworld.Character, writes []paramkeeper.Write) []paramkeeper.Write {
 	if !rt.FellowLoadout {
 		return writes
@@ -319,30 +659,64 @@ func (rt *Runtime) fellowPlayerWrites(c *enterworld.Character, writes []paramkee
 	now := rt.Now().UnixMilli()
 	for _, pet := range c.Companions() {
 		if pet.Summoned && pet.CurrentHP > 0 && rt.fellowCombatAllowed(c, pet) {
-			for pos, effect := range pet.Fellow.Effects {
-				if !effect.Pet && effect.ID != 0 && effect.Until > now {
-					if program, ok := rt.fellowProgram(effect.ID); ok {
-						writes = fellowProgramWrites(writes, program, fellowEffectSource+uint32(pos))
-					}
-				}
-			}
+			writes = rt.fellowOwnerEffectWrites(writes, pet.Fellow, now)
 		}
 	}
 	return writes
 }
 
-func fellowProgramWrites(writes []paramkeeper.Write, p enterworld.FellowSkillProgram, source uint32) []paramkeeper.Write {
-	for id, value := range [...]uint32{0, p.Strength, p.Intellect, p.MaxHP, p.MaxMP, p.PhysicalDefense, p.MagicalDefense, 0, 0, p.Evasion, 0, 0, p.Critical, p.PhysicalAttack, p.PhysicalAttack, p.MagicalAttack, p.MagicalAttack} {
-		if value != 0 {
-			writes = append(writes, paramkeeper.Write{Parameter: uint16(id), Channel: paramkeeper.Flat, Source: source, Value: float32(value)})
+/*
+================
+fellowOwnerEffectWrites
+
+One Fellow's live effects on its owner, each under its own source.
+================
+*/
+func (rt *Runtime) fellowOwnerEffectWrites(writes []paramkeeper.Write, loadout *domain.FellowLoadout, now int64) []paramkeeper.Write {
+	for pos, effect := range loadout.Effects {
+		if effect.Pet || effect.ID == 0 || effect.Until <= now {
+			continue
+		}
+		if program, ok := rt.fellowProgram(effect.ID); ok {
+			writes = fellowProgramWrites(writes, program, fellowEffectSource+uint32(pos))
 		}
 	}
-	for _, entry := range [...]struct {
+	return writes
+}
+
+/*
+================
+fellowProgramWrites
+
+A program's flat bonuses, then its percent bonuses.
+================
+*/
+func fellowProgramWrites(writes []paramkeeper.Write, p enterworld.FellowSkillProgram, source uint32) []paramkeeper.Write {
+	type entry struct {
 		id    uint16
 		value uint32
-	}{{5, p.PhysicalDefensePercent}, {13, p.PhysicalAttackPercent}, {14, p.PhysicalAttackPercent}} {
-		if entry.value != 0 {
-			writes = append(writes, paramkeeper.Write{Parameter: entry.id, Channel: paramkeeper.PercentSum, Source: source, Value: float32(entry.value)})
+	}
+	flat := [...]entry{
+		{fellowParamSTR, p.Strength}, {fellowParamINT, p.Intellect}, {fellowParamMaxHP, p.MaxHP},
+		{fellowParamMaxMP, p.MaxMP}, {fellowParamPhyDefense, p.PhysicalDefense},
+		{fellowParamMagDefense, p.MagicalDefense}, {fellowParamEvasion, p.Evasion},
+		{fellowParamCritical, p.Critical}, {fellowParamPhyAttackMin, p.PhysicalAttack},
+		{fellowParamPhyAttackMax, p.PhysicalAttack}, {fellowParamMagAttackMin, p.MagicalAttack},
+		{fellowParamMagAttackMax, p.MagicalAttack},
+	}
+	for _, e := range flat {
+		if e.value != 0 {
+			writes = append(writes, paramkeeper.Write{Parameter: e.id, Channel: paramkeeper.Flat, Source: source, Value: float32(e.value)})
+		}
+	}
+	percent := [...]entry{
+		{fellowParamPhyDefense, p.PhysicalDefensePercent},
+		{fellowParamPhyAttackMin, p.PhysicalAttackPercent},
+		{fellowParamPhyAttackMax, p.PhysicalAttackPercent},
+	}
+	for _, e := range percent {
+		if e.value != 0 {
+			writes = append(writes, paramkeeper.Write{Parameter: e.id, Channel: paramkeeper.PercentSum, Source: source, Value: float32(e.value)})
 		}
 	}
 	return writes

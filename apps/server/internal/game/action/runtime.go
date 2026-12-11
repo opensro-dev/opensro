@@ -73,6 +73,7 @@ type Runtime struct {
 	battleActors            sync.Map         // battle-state expiry index (battlestate.go)
 	cosRefusalLog           sync.Map         // cosground.go: cosRefusalKey -> *cosRefusalWindow (refusal log rollup)
 	cosRefusalTotals        sync.Map         // cosground.go: cause string -> *atomic.Uint64 (refusal metric)
+	fellowMissingRows       sync.Map         // fellow_combat.go: skill codename -> struct{} (a missing milestone row is logged once)
 	diagnosticRefusalTotals sync.Map         // register.go: DiagnosticRefusal reason -> *atomic.Uint64 (#4222)
 	aggressionActors        sync.Map         // scheduled counters; character owns aggression entries
 	caravanThiefMarks       sync.Map         // tradetiers.go (#2958): thief character id -> caravanThiefMark, session only
@@ -856,9 +857,15 @@ type Runtime struct {
 	// transition (fellowriding.go; later-native v1.696, #4796). False is
 	// the v1.150 baseline: a Fellow is a growth pet nobody rides.
 	FellowRiding bool
-	// FellowEvolution enables the later Fellow equipment, skills and evolution.
+	// FellowEvolution (SRO_FELLOW_EVOLUTION; port-only, later-native
+	// v1.696, #4797) lets the evolution potion turn a dismissed growth
+	// pet's scroll into a Fellow's (fellow_evolution.go).
 	FellowEvolution bool
-	FellowLoadout   bool
+	// FellowLoadout (SRO_FELLOW_LOADOUT; port-only, later-native v1.696,
+	// #4797) runs a Fellow's equipment, readied skills, level milestones
+	// and stored skill EXP (fellow_loadout.go, fellow_gear.go,
+	// fellow_combat.go). Off, a Fellow fights as v1.150's attack pet.
+	FellowLoadout bool
 	// AlexandriaHideD11Goods keeps degree-11 goods out of Alexandria's
 	// own shops (commerce/alexandriashops.go; port-only, not native).
 	// False is native: the original game sold them there (#2842).

@@ -188,8 +188,12 @@ func worldRules() []publicstats.Rule {
 			Why:    "The later client's Fellow riding (v1.696), admitted behind this switch; the original behaviour returns with one setting."},
 		{Flag: action.EnvFellowLoadout, On: action.FellowLoadoutFromEnv(),
 			Native: "Fellows use the original companion inventory.",
-			Now:    "Fellows can equip role gear and learn readied skills in their loadout window.",
-			Why:    "The later client's Fellow equipment and skills (v1.696)."},
+			Now: "Fellows can equip role gear and learn readied skills in their loadout window; Fellow levels 30, 60 and 90 add a role milestone. " +
+				"An SP recovery amulet stores 80% of hunted skill EXP, up to 400,000, to withdraw later. Worn gear and stored skill EXP live in the Fellow's scroll: " +
+				"a scroll holding stored skill EXP or its bound starter gear cannot be traded, stored, dropped or sold, and any worn gear keeps it from the merchant. " +
+				"With Fellow riding on, a Fellow needs a saddle to be ridden.",
+			Why: "The later client's Fellow equipment and skills (v1.696). The gear's scaling, the 10% equipment drop, the storage cap and the milestone timings are this server's own. " +
+				"Turning the switch off leaves worn gear and stored skill EXP in the scroll until it is on again."},
 		{Flag: action.EnvFellowEvolution, On: action.FellowEvolutionFromEnv(),
 			Native: "Growth pets have no evolution service.",
 			Now:    "A nearby stable keeper can evolve a living, dismissed growth pet into a Fellow. The service uses one potion and 50,000 gold. The pet keeps its name and level and starts at zero experience.",

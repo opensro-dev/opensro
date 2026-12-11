@@ -386,8 +386,10 @@ storableItem
 */
 func (rt *Runtime) storableItem(item inventory.Item) bool {
 	// Port-only, custom (wave 1): a character-bound copy stays with its
-	// character; a warehouse would hand it to the account's others.
-	if item.CharacterBound {
+	// character; a warehouse would hand it to the account's others. A
+	// Fellow scroll holding stored skill EXP or bound worn gear is held the
+	// same way (port-only, later-native v1.696, #4797).
+	if item.CharacterBound || fellowLoadBound(item.Summon) {
 		return false
 	}
 	// Port-only, not native (halloween.go): a sealed event helmet never

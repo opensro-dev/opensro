@@ -86,7 +86,7 @@ func tagWord(tag string) uint32 {
 TestFellowSkillTailWalksEachTagsArity
 
 The tails are v1.696 rows (P2SKILL_PRO_110_C, P2SKILL_ENC_80_C,
-P2SKILL_ASS_70_A). The last case puts a read tag's word ("cr") where a
+P2SKILL_ASS_70_A, P2SKILL_SPECIAL_SP_SAVE_A). The last case puts a read tag's word ("cr") where a
 pet2 value sits: the walk steps over pet2's four values, so it is never
 read as a critical bonus.
 ================
@@ -99,13 +99,15 @@ func TestFellowSkillTailWalksEachTagsArity(t *testing.T) {
 		want FellowSkillProgram
 	}{
 		{"guard", fellowRow("P2SKILL_PRO_110_C", "defp", "475", "0", "0", "dura", "20000", "pet2", "mdbf", "bl", "1", "100"),
-			FellowSkillProgram{Trigger: tagWord("mdbf"), Threshold: tagWord("bl"), Duration: 20000, PhysicalDefense: 475}},
+			FellowSkillProgram{Trigger: tagWord("mdbf"), Threshold: tagWord("bl"), Share: 1, Duration: 20000, PhysicalDefense: 475}},
 		{"heal", fellowRow("P2SKILL_ENC_80_C", "heal", "364", "0", "0", "0", "dura", "60000", "pet2", "mhp", "2", "1", "100"),
-			FellowSkillProgram{Trigger: tagWord("mhp"), Threshold: 2, Duration: 60000, HealHP: 364}},
+			FellowSkillProgram{Trigger: tagWord("mhp"), Threshold: 2, Share: 1, Duration: 60000, HealHP: 364}},
 		{"attack", fellowRow("P2SKILL_ASS_70_A", "att", "9", "544", "713", "872", "100", "mc", "2", "1", "pet2", "all", "100", "0", "100", "bl", "15000", "10", "7", "755", "20"),
 			FellowSkillProgram{Trigger: tagWord("all"), Threshold: 100}},
 		{"tag word as a value", fellowRow("P2SKILL_PRO_120_E", "pet2", "php", "70", "cr", "5", "dura", "20000"),
-			FellowSkillProgram{Trigger: tagWord("php"), Threshold: 70, Duration: 20000}},
+			FellowSkillProgram{Trigger: tagWord("php"), Threshold: 70, Share: tagWord("cr"), Duration: 20000}},
+		{"sp save", fellowRow("P2SKILL_SPECIAL_SP_SAVE_A", "4", "pet2", "spsv", "100", "80", "1"),
+			FellowSkillProgram{Trigger: tagWord("spsv"), Threshold: 100, Share: 80}},
 	}
 	for _, c := range cases {
 		got := parseFellowSkill(c.row)
