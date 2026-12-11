@@ -67,6 +67,7 @@ const (
 	PvpDuelEventLeash   uint8 = 4
 	PvpDuelEventResult  uint8 = 5
 	PvpDuelEventBoard   uint8 = 6
+	PvpDuelEventLobby   uint8 = 7
 )
 
 // Refusal codes; the client words each one.
@@ -219,6 +220,34 @@ func EncodePvpDuelStatus(s PvpDuelStatusInfo) []byte {
 		out = binary.LittleEndian.AppendUint32(out, st.Rank)
 	}
 	return out
+}
+
+/*
+================
+PvpDuelLobby
+
+The division's queue at a glance (owner, 2026-12-12: the count on the
+duel icon, and per mode in its window): players queued per mode (1v1,
+2v2) and the matches running.
+================
+*/
+type PvpDuelLobby struct {
+	Queued  [2]uint16
+	Matches uint16
+}
+
+/*
+================
+EncodePvpDuelLobby
+
+7, u16 queued1v1, u16 queued2v2, u16 matches.
+================
+*/
+func EncodePvpDuelLobby(l PvpDuelLobby) []byte {
+	out := []byte{PvpDuelEventLobby}
+	out = binary.LittleEndian.AppendUint16(out, l.Queued[0])
+	out = binary.LittleEndian.AppendUint16(out, l.Queued[1])
+	return binary.LittleEndian.AppendUint16(out, l.Matches)
 }
 
 /*

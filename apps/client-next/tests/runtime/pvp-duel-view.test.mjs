@@ -21,8 +21,12 @@ const { pvpDuelOverlay, pvpDuelOverlayBottom, pvpKingsView, pvpQueueView, clock 
 const { createPvpDuelHud, STATUS_MS } = await import(
 	"../../src/engine/runtime/ui/hud/pvp-duel-hud.ts"
 );
+const { pvpCountPulseAlpha } = await import( "../../src/engine/foundation/gameplay/pvp-duel.ts" );
+const { cornerCountQuads } = await import( "../../src/engine/foundation/ui/item-count.ts" );
 
 const NOW = 1_000_000;
+// One step of the count's pulse (foundation/gameplay/pvp-duel.ts: 2400 ms in 12 steps).
+const PULSE_STEP_MS = 200;
 // The Experimental row "PvP queue" on, and the view's own overlay measure.
 const ROW_ON = { experimental: { state: () => ({ saved: { pvpQueue: true } }) }, overlayBottom: pvpDuelOverlayBottom };
 const STANDING = { rating: 1016, wins: 3, losses: 1, rank: 2 };
@@ -49,6 +53,7 @@ function feed( overrides = {} ) {
 		result: null,
 		resultRevision: 0,
 		board: null,
+		lobby: null,
 		revision: 1,
 		...overrides
 	};
@@ -190,13 +195,14 @@ test("the HUD turns clicks into asks and keeps the status cadence", () => {
 	assert.deepEqual( hud.click( "pvp-duel-board-mode:2", NOW ), { kind: "pvp-duel-board", mode: 2, page: 0 } );
 	assert.deepEqual( hud.click( "pvp-duel-board-next", NOW ), { kind: "pvp-duel-board", mode: 2, page: 1 } );
 	assert.equal( hud.click( "pvp-duel-join:9", NOW ), null );
-	assert.equal( hud.statusAsk( null, false, NOW ), null, "nothing asks while the window is shut" );
+	const known = feed( { lobby: lobbyOf( 0, 0 ) } );
+	assert.equal( hud.statusAsk( known, false, NOW ), null, "a known lobby asks nothing while the window is shut" );
 	assert.deepEqual( hud.statusOpened( NOW ), { kind: "pvp-duel-status" } );
 	assert.equal( hud.statusAsk( null, true, NOW + STATUS_MS - 1 ), null );
 	assert.ok( hud.statusAsk( null, true, NOW + STATUS_MS ) );
 	const queued = feed( { queue: { mode: 1, sinceMs: NOW, estimateMs: 0 } } );
 	assert.ok( hud.statusAsk( queued, false, NOW + 2 * STATUS_MS ), "a queued player keeps the estimate fresh" );
-	assert.equal( hud.statusAsk( feed(), false, NOW + 10 * STATUS_MS ), null );
+	assert.equal( hud.statusAsk( known, false, NOW + 10 * STATUS_MS ), null );
 	hud.noteFeed( feed( { result: { outcome: "loss", delta: -9, rating: 991 }, resultRevision: 1 } ), NOW );
 	assert.ok( hud.state().resultUntil > NOW );
 });
@@ -215,4 +221,61 @@ test("a board that shrank under the open window moves the pager to its last page
 test("the clock never reads negative", () => {
 	assert.equal( clock( -5 ), "0:00" );
 	assert.equal( clock( 61_001 ), "1:02" );
+});
+
+/*
+================
+lobbyOf
+
+A lobby word: each mode's queue and the matches running.
+================
+*/
+function lobbyOf( one, two, matches = 0 ) {
+	return { queued: /** @type {[number, number]} */ ([ one, two ]), matches };
+}
+
+test("each mode's card counts the players queuing for it once the lobby is known", () => {
+	const party = { size: 1, leader: false };
+	const unknown = texts( pvpQueueView( { origin: [ 0, 0 ], feed: feed(), party, now: NOW } ) );
+	assert.ok( !unknown.some( line => line.includes( "queuing" ) ), "no count before the lobby word" );
+	const lobby = lobbyOf( 3, 0, 1 );
+	const lines = texts( pvpQueueView( { origin: [ 0, 0 ], feed: feed( { lobby } ), party, now: NOW } ) );
+	assert.ok( lines.includes( "3 players queuing" ), lines.join( "|" ) );
+	assert.ok( lines.includes( "Nobody queuing" ), lines.join( "|" ) );
+});
+
+test("the icon's count pulse redraws once per step, only while anyone queues", () => {
+	const hud = createPvpDuelHud( ROW_ON );
+	const quiet = { pvpQueue: true, pvpDuel: feed( { lobby: lobbyOf( 0, 0, 0 ) } ) };
+	assert.equal( hud.countPulse( quiet, NOW ), false, "nobody queues: no redraw" );
+	const busy = { pvpQueue: true, pvpDuel: feed( { lobby: lobbyOf( 1, 2, 0 ) } ) };
+	assert.equal( hud.countPulse( busy, NOW ), true, "a new step redraws" );
+	assert.equal( hud.countPulse( busy, NOW + 1 ), false, "the same step does not" );
+	assert.equal( hud.countPulse( busy, NOW + PULSE_STEP_MS ), true, "the next step does" );
+	assert.equal( hud.countPulse( { pvpQueue: false, pvpDuel: busy.pvpDuel }, NOW + 2 * PULSE_STEP_MS ), false );
+	assert.ok( pvpCountPulseAlpha( NOW ) > 0 && pvpCountPulseAlpha( NOW ) <= 1 );
+});
+
+test("until the shard's first lobby word the HUD asks for the status", () => {
+	const hud = createPvpDuelHud( ROW_ON );
+	assert.deepEqual( hud.statusAsk( null, false, NOW ), { kind: "pvp-duel-status" }, "a fresh entry asks" );
+	const known = feed( { lobby: lobbyOf( 0, 0 ) } );
+	assert.equal( hud.statusAsk( known, false, NOW + STATUS_MS ), null, "a known lobby needs no ask" );
+});
+
+test("the icon's count sits right-aligned in its bottom-right corner, one native digit each", () => {
+	const icon = /** @type {[number, number, number, number]} */ ([ 100, 50, 32, 32 ]);
+	const screen = /** @type {[number, number, number, number]} */ ([ 0, 0, 800, 600 ]);
+	const quads = cornerCountQuads( 12, icon, screen, 0.5 );
+	assert.equal( quads.length, 2 );
+	const [ones, tens] = quads;
+	assert.ok(
+		ones.texture.includes( "item_number_2." ) && tens.texture.includes( "item_number_1." ),
+		"the ones digit is drawn first"
+	);
+	assert.equal( ones.rect[0] + ones.rect[2], icon[0] + icon[2] - 1, "the right edge is one pixel in" );
+	assert.equal( ones.rect[1] + ones.rect[3], icon[1] + icon[3] - 1, "the bottom edge is one pixel in" );
+	assert.ok( tens.rect[0] < ones.rect[0] );
+	assert.equal( ones.color[3], 0.5 );
+	assert.equal( cornerCountQuads( 5000, icon, screen, 1 ).length, 3, "capped at 999" );
 });

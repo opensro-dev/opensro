@@ -28,6 +28,7 @@ func TestPvpDuelFramesAreFrozen(t *testing.T) {
 		want []byte
 	}{
 		{"refusal", EncodePvpDuelRefusal(PvpDuelRefuseEscape), []byte{2, 11}},
+		{"lobby", EncodePvpDuelLobby(PvpDuelLobby{Queued: [2]uint16{3, 4}, Matches: 0x102}), []byte{7, 3, 0, 4, 0, 2, 1}},
 		{"leash", EncodePvpDuelLeash(true, 5000), []byte{4, 1, 0x88, 0x13, 0, 0}},
 		{"result", EncodePvpDuelResult(PvpDuelWin, -16, 1016), []byte{5, 1, 0xF0, 0xFF, 0xF8, 0x03}},
 		{"status", EncodePvpDuelStatus(PvpDuelStatusInfo{QueuedMode: 1, WaitedMs: 1, EstimateMs: 2,

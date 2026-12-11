@@ -30,6 +30,8 @@ import {
 	trackerBottom
 } from "./right-column-layout";
 import { nativeImage, pngImage } from "@/engine/foundation/assets/native-image-path";
+import { cornerCountQuads } from "@/engine/foundation/ui/item-count";
+import { pvpCountPulseAlpha, pvpLobbyQueued } from "@/engine/foundation/gameplay/pvp-duel";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
 import type { InterfaceSkin } from "./interface-skin";
@@ -298,7 +300,7 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 		// (0xab8fe0 loads mecro_0; 0xab9080 opens CNIFMacroMenuWnd).
 		const row = iconRowRects( drawFrame, view, view.hudCorner );
 		// The v1.696 skin stacks the duel icon with the others (slot()).
-		drawDuelIcon( drawFrame, row[1] && slot( "duel", row[1], view ) );
+		drawDuelIcon( drawFrame, view, row[1] && slot( "duel", row[1], view ) );
 		const nativeRect = row[0];
 		if ( !nativeRect ) return;
 		const macroIconRect = slot( "macro", nativeRect, view );
@@ -317,12 +319,27 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 
 	Port-only, custom (SRO_PVP_QUEUE): the crossed swords left of the
 	macro icon on the column's row; a click toggles the queue window.
+	While anyone in the division queues, the count of queued players
+	breathes in the icon's bottom-right corner, and the hover help names
+	each mode's count and the matches running (the lobby word,
+	pvp-duel.ts).
 	================
 	*/
-	function drawDuelIcon( drawFrame: UiAuthoredFrame, r: UiRect | undefined ) {
+	function drawDuelIcon( drawFrame: UiAuthoredFrame, view: HudView, r: UiRect | undefined ) {
 		if ( !r ) return;
 		rect( drawFrame, r, drawFrame.white, DUEL_ICON_PATH );
-		drawFrame.controls.push( { id: PVP_DUEL_ICON_ID, label: "PvP Queue", kind: "button", rect: r } );
+		const lobby = view.game?.pvpDuel?.lobby, queued = pvpLobbyQueued( lobby );
+		const helpText = lobby ?
+			`PvP Queue
+1v1: ${lobby.queued[0]} queuing
+2v2: ${lobby.queued[1]} queuing
+${lobby.matches} matches running` :
+			undefined;
+		drawFrame.controls.push( { id: PVP_DUEL_ICON_ID, label: "PvP Queue", helpText, kind: "button", rect: r } );
+		if ( queued <= 0 ) return;
+		for ( const q of cornerCountQuads( queued, r, drawFrame.full, pvpCountPulseAlpha( view.now ) ) ) {
+			image( drawFrame, q.rect, q.texture!, q.color );
+		}
 	}
 
 	/*

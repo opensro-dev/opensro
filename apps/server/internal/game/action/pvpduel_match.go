@@ -559,7 +559,9 @@ func (rt *Runtime) pvpDuelRetire(match *pvpDuelMatch) {
 advancePvpDuel
 
 The tick step: each division's queue upkeep once a second, and every
-running match each tick. Nil work while the switch is off.
+running match each tick; at the upkeep, the lobby of each division
+whose lobby changed (pvpduel_lobby.go). Nil work while the switch is
+off.
 ================
 */
 func (rt *Runtime) advancePvpDuel(nowMs int64) []simulation.DivisionFrames {
@@ -586,7 +588,10 @@ func (rt *Runtime) advancePvpDuel(nowMs int64) []simulation.DivisionFrames {
 	for division, due := range divisions {
 		rt.pvpDuelDivisionTick(division, due, matches, nowMs)
 	}
-	return nil
+	if !upkeep {
+		return nil
+	}
+	return rt.pvpDuelLobbyChanges()
 }
 
 /*

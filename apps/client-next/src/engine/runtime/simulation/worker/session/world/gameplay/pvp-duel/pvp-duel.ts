@@ -24,6 +24,7 @@ pvpduel.go, frozen by its pvpduel_test.go), little-endian, kind first:
 	         count x row, u8 hasOwn, [row]
 	row:     u32 rank, u8 nameLength, name, u16 level, u16 rating,
 	         u32 wins, u32 losses
+	lobby:   7, u16 queued1v1, u16 queued2v2, u16 matches
 
 A malformed frame is a protocol error, never a partial feed.
 
@@ -37,6 +38,7 @@ import type {
 	PvpDuelBoardRow,
 	PvpDuelFeed,
 	PvpDuelFighter,
+	PvpDuelLobby,
 	PvpDuelMatch,
 	PvpDuelMode,
 	PvpDuelPhase,
@@ -61,12 +63,14 @@ const EVENT_DUEL = 3;
 const EVENT_LEASH = 4;
 const EVENT_RESULT = 5;
 const EVENT_BOARD = 6;
+const EVENT_LOBBY = 7;
 
 // Byte sizes of the fixed parts.
 const STATUS_BYTES = 10 + 2 * 14;
 const DUEL_HEADER_BYTES = 22;
 const LEASH_BYTES = 6;
 const RESULT_BYTES = 6;
+const LOBBY_BYTES = 7;
 const BOARD_HEADER_BYTES = 11;
 // A row's bytes after its name: level, rating, wins, losses.
 const ROW_TAIL_BYTES = 12;
@@ -284,6 +288,7 @@ export function createPvpDuel() {
 	let result: PvpDuelResult | null = null;
 	let resultRevision = 0;
 	let board: PvpDuelBoard | null = null;
+	let lobby: PvpDuelLobby | null = null;
 	// Banner lines waiting for the gameplay owner (takeNotices).
 	let pending: SystemNotice[] = [];
 	// Never reset: the HUD reacts to a rise, so a revision restarting
@@ -388,6 +393,20 @@ verdict
 
 	/*
 ================
+lobbyWord
+
+The division's queue at a glance; a shard that speaks it runs the
+queue, so the feed becomes available.
+================
+	*/
+	function lobbyWord( p: Uint8Array, v: DataView ) {
+		if ( p.length !== LOBBY_BYTES ) throw new Error( "Invalid pvp duel lobby" );
+		available = true;
+		lobby = { queued: [ v.getUint16( 1, true ), v.getUint16( 3, true ) ], matches: v.getUint16( 5, true ) };
+	}
+
+	/*
+================
 refusal
 ================
 	*/
@@ -416,6 +435,7 @@ any other opcode.
 			else if ( kind === EVENT_LEASH ) leash( p, v, nowMs );
 			else if ( kind === EVENT_RESULT ) verdict( p, v );
 			else if ( kind === EVENT_BOARD ) board = decodeBoard( p, v );
+			else if ( kind === EVENT_LOBBY ) lobbyWord( p, v );
 			else throw new Error( "Invalid pvp duel event" );
 			revision++;
 			return true;
@@ -438,6 +458,7 @@ The feed, or null before the shard ever answered.
 				result,
 				resultRevision,
 				board,
+				lobby,
 				revision
 			};
 		},
@@ -467,6 +488,7 @@ A new character: everything goes, the revision stays (see above).
 			match = null;
 			result = null;
 			board = null;
+			lobby = null;
 			leashForfeitAtMs = null;
 			pending = [];
 			revision++;

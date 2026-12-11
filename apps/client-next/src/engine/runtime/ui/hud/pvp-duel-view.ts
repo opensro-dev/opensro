@@ -116,6 +116,10 @@ export const PVP_QUEUE_WIDTH = 440;
 export const PVP_QUEUE_HEIGHT = 262;
 const CARD_WIDTH = 196, CARD_HEIGHT = 172, CARD_GAP = 16;
 const CARD_BUTTON_WIDTH = 150;
+// A card's lines from its top: the mode's name, how many queue for it
+// (the lobby word; owner, 2026-12-12), the standing's three lines, and
+// why 2v2 cannot start.
+const CARD_TITLE_Y = 8, CARD_COUNT_Y = 26, CARD_STANDING_Y = 46, CARD_BLOCK_Y = 106;
 
 // The PvP Kings window: tabs, the podium, ten rows, the own row, the pager.
 export const PVP_KINGS_WIDTH = 520;
@@ -292,6 +296,18 @@ function standingLines( standing: PvpDuelStanding ): readonly (readonly [string,
 
 /*
 ================
+queuingLine
+
+How many players queue for one mode, green while anyone does.
+================
+*/
+function queuingLine( count: number ): readonly [string, Color] {
+	if ( count <= 0 ) return [ "Nobody queuing", GREY ];
+	return [ count + (count === 1 ? " player" : " players") + " queuing", GREEN ];
+}
+
+/*
+================
 pvpQueueView
 
 The queue window: the two mode cards and the rules line.
@@ -316,12 +332,16 @@ export function pvpQueueView( input: PvpQueueViewInput ): PvpDuelOp[] {
 		const queued = feed.queue?.mode === mode;
 		b.box( card );
 		if ( queued ) b.fill( [ left + 3, card[1] + 3, CARD_WIDTH - 6, CARD_HEIGHT - 6 ], HIGHLIGHT );
-		b.text( MODE_NAMES[mode], [ left, card[1] + 10, CARD_WIDTH, LINE ], GOLD, 1 );
+		b.text( MODE_NAMES[mode], [ left, card[1] + CARD_TITLE_Y, CARD_WIDTH, LINE ], GOLD, 1 );
+		if ( feed.lobby ) {
+			const [line, color] = queuingLine( feed.lobby.queued[mode - 1]! );
+			b.text( line, [ left, card[1] + CARD_COUNT_Y, CARD_WIDTH, LINE ], color, 1 );
+		}
 		standingLines( feed.standings[mode - 1]! ).forEach( ( [value, color], line ) => {
-			b.text( value, [ left, card[1] + 40 + line * LINE, CARD_WIDTH, LINE ], color, 1 );
+			b.text( value, [ left, card[1] + CARD_STANDING_Y + line * LINE, CARD_WIDTH, LINE ], color, 1 );
 		} );
 		const blocked = mode === 2 ? twoVsTwoBlock( input.party ) : null;
-		if ( blocked && !queued ) b.text( blocked, [ left, card[1] + 104, CARD_WIDTH, LINE ], RED, 1 );
+		if ( blocked && !queued ) b.text( blocked, [ left, card[1] + CARD_BLOCK_Y, CARD_WIDTH, LINE ], RED, 1 );
 		const buttonRect: UiRect = [
 			left + (CARD_WIDTH - CARD_BUTTON_WIDTH) / 2,
 			card[1] + CARD_HEIGHT - BUTTON_HEIGHT - 12,

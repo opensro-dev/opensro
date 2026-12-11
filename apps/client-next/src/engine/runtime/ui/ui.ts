@@ -13329,7 +13329,7 @@ export function createUi( ports: UiPorts ) {
 				view.hoveredEntity === next.hoveredEntity &&
 				view.berserkGauge?.displayed === next.berserkGauge?.displayed && view.width === next.width &&
 				view.height === next.height;
-			if ( sroMacroHud.tickSkillHover( now ) ) dirty = true;
+			if ( sroMacroHud.tickSkillHover( now ) || pvpDuelHud.countPulse( next.gameplay, now ) ) dirty = true;
 			if ( stableWorld && !dirty ) return null;
 			if (
 				!loading && !next.frontend && !dirty && now < nextPoll && view?.resourceError === next.resourceError &&
@@ -33438,6 +33438,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 				}
 			}
+			hudView.hudCorner = hudCorner;
+			hudView.game = game;
+			if ( worldVisible ) durabilityWarningHud.draw( drawFrame, hudView, guideIconsHud.columnGuide );
+			guideIconsHud.drawMacroGuide( drawFrame, hudView );
 			if ( worldVisible ) {
 				paths.push(
 					nativeImage( ROOT + "interface/ifcommon/com_tooltip_corner.ddj" ),
@@ -33799,10 +33803,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					} );
 				}
 			}
-			hudView.hudCorner = hudCorner;
-			hudView.game = game;
-			if ( worldVisible ) durabilityWarningHud.draw( drawFrame, hudView, guideIconsHud.columnGuide );
-			guideIconsHud.drawMacroGuide( drawFrame, hudView );
 			const guideIconsChanged = guideIconsHud.endFrame();
 			mapHud.details( { worldVisible, panel, pressed, hover, full, paths, quads, text, resources, rect } );
 			targetMenuHud.draw( drawFrame, hudView );

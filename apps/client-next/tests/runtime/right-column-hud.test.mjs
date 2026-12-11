@@ -178,3 +178,29 @@ test("worn gear's durability icons join the icon row beside the macro icon, over
 		}
 	}
 });
+
+test("hovering a durability icon shows its item and durability (6F32D0's tooltip)", t => {
+	// The icons draw before the frame's tooltip lookup reads the hovered
+	// control; drawn after it, they had no tooltip (owner, 2026-12-12).
+	const fixture = uiFixture();
+	t.after( () => fixture.dispose() );
+	const items = WORN.map( ( [slot, durability] ) => ({
+		slot,
+		typeFlags: ARMOUR,
+		durability,
+		name: "Item " + slot,
+		tooltip: { fields: { maxDurability: MAX_DURABILITY } }
+	}) );
+	Object.assign( fixture.state.gameplay, { inventory: items, sroMacro: defaultMacroSettings() } );
+	let now = 0;
+	const settle = () => {
+		for ( let i = 0; i < SETTLE_STEPS; i++ ) fixture.ui.step( fixture.state, now += STEP_MS );
+	};
+	settle();
+	for ( const [slot, durability] of WORN ) {
+		fixture.ui.event( { kind: "hover", id: DURABILITY_PREFIX + slot } );
+		settle();
+		assert.ok( fixture.hasText( "Item " + slot ), `slot ${slot}: the item's name` );
+		assert.ok( fixture.hasText( "Durability : " + durability ), `slot ${slot}: its durability` );
+	}
+});

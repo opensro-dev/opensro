@@ -215,7 +215,8 @@ command, or the same after the gap, is answered.
 func TestPvpDuelPacesAFlood(t *testing.T) {
 	r := newDuelRig(t)
 	asker := r.chars[0]
-	if len(r.request(asker, wire.PvpDuelStatus).Frames) != 1 {
+	// A status answer is the status and the division's lobby.
+	if len(r.request(asker, wire.PvpDuelStatus).Frames) != statusAnswerFrames {
 		t.Fatal("the first status ask went unanswered")
 	}
 	if again := r.request(asker, wire.PvpDuelStatus); len(again.Frames) != 0 || again.DiagnosticRefusal != "pvp-duel-paced" {
@@ -224,11 +225,11 @@ func TestPvpDuelPacesAFlood(t *testing.T) {
 	if len(r.request(asker, wire.PvpDuelBoard, pvprating.Mode1v1, 0, 0).Frames) != 1 {
 		t.Fatal("a board ask beside the status ask went unanswered")
 	}
-	if len(r.request(r.chars[1], wire.PvpDuelStatus).Frames) != 1 {
+	if len(r.request(r.chars[1], wire.PvpDuelStatus).Frames) != statusAnswerFrames {
 		t.Fatal("another character's ask was paced")
 	}
 	r.clock.Advance(pvpDuelAskGapMs * time.Millisecond)
-	if len(r.request(asker, wire.PvpDuelStatus).Frames) != 1 {
+	if len(r.request(asker, wire.PvpDuelStatus).Frames) != statusAnswerFrames {
 		t.Fatal("a status ask after the gap went unanswered")
 	}
 }

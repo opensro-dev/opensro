@@ -154,6 +154,7 @@ const BOARD = [
 	0
 ];
 const REFUSAL = [ 2, 11 ];
+const LOBBY = [ 7, 3, 0, 4, 0, 2, 1 ];
 
 /*
 ================
@@ -220,6 +221,15 @@ test("the leash, the verdict, a refusal and a board page decode", () => {
 	assert.equal( board.total, 1 );
 	assert.deepEqual( board.rows[0], { rank: 2, name: "Bo", level: 80, rating: 1016, wins: 1, losses: 0 } );
 	assert.deepEqual( board.own, board.rows[0] );
+});
+
+test("the lobby word counts each mode's queue and the matches, and alone makes the feed available", () => {
+	const duel = createPvpDuel();
+	duel.receive( frame( LOBBY ), NOW_MS );
+	assert.deepEqual( must( duel.current() ).lobby, { queued: [ 3, 4 ], matches: 0x102 } );
+	assert.throws( () => duel.receive( frame( LOBBY.slice( 0, -1 ) ), NOW_MS ) );
+	duel.clear();
+	assert.equal( duel.current(), null, "a new character forgets the lobby" );
 });
 
 test("a malformed event is a protocol error, never a partial feed", () => {

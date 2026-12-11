@@ -146,11 +146,25 @@ export interface PvpDuelBoard {
 
 /*
 ================
+PvpDuelLobby
+
+The division's queue at a glance: players queued per mode (1v1, 2v2)
+and the matches running.
+================
+*/
+export interface PvpDuelLobby {
+	readonly queued: readonly [number, number];
+	readonly matches: number;
+}
+
+/*
+================
 PvpDuelFeed
 
 Everything the HUD draws. available turns true at the first status
-answer: the shard runs the queue. leashForfeitAtMs is when staying out
-forfeits, null while inside.
+answer or lobby word: the shard runs the queue. leashForfeitAtMs is
+when staying out forfeits, null while inside. lobby is null until the
+shard's first lobby word.
 ================
 */
 export interface PvpDuelFeed {
@@ -162,5 +176,6 @@ export interface PvpDuelFeed {
 	readonly result: PvpDuelResult | null;
 	readonly resultRevision: number;
 	readonly board: PvpDuelBoard | null;
+	readonly lobby: PvpDuelLobby | null;
 	readonly revision: number;
 }
