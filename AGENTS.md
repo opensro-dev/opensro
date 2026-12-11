@@ -206,6 +206,12 @@ is mechanical (reverse it and reproduce the old hash) before re-freezing.
   cut a cohesive owner apart, and do not squeeze a file under the limit. When
   no boundary exists, add `path # reason` to `scripts/checks/size-baseline.txt`,
   the single size ledger for every language (`check:source-size` owns it).
+- `ui.ts` (`apps/client-next/src/engine/runtime/ui/ui.ts`) may never grow,
+  only shrink: `scripts/checks/size-ceiling.txt` holds its line ceiling and
+  `check:source-size` refuses one line over it. New UI code goes to a named
+  owner module beside it (as `hud/caravan-hire-hud.ts` and
+  `hud/caravan-hire-window.ts`); a change that removes lines lowers the
+  ceiling with `pnpm task check:source-size -- --update`.
 - Generated output belongs in `.generated/` or `.state/`, not in the source
   tree.
 - One owner says where `.generated/` is: `scripts/lib/generatedRoot.mjs`
