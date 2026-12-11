@@ -364,7 +364,7 @@ func TestAttackPetKillOfATransportKeepsCargoOnOpposingCapes(t *testing.T) {
 	transport.CurrentHP = 1
 	dressTestCape(t, rt, c, 0, 2)
 	dressTestCape(t, rt, &victim, 1, 1)
-	attackerRef, ok := rt.cosReference(c.ActiveCOS)
+	attackerRef, ok := rt.cosReference(c.ActiveCOS, nil)
 	if !ok {
 		t.Fatal("the attack pet has no reference")
 	}

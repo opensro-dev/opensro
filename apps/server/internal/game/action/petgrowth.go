@@ -75,7 +75,7 @@ to its reference. Nil when none is out.
 */
 func (rt *Runtime) summonedAttackPet(c *enterworld.Character) *enterworld.CharacterCOS {
 	for _, pet := range c.Companions() {
-		ref, ok := rt.cosReference(pet)
+		ref, ok := rt.cosReferenceVerdict(pet)
 		if pet.Summoned && pet.CurrentHP != 0 && ok && isAttackPetRef(ref) {
 			return pet
 		}
@@ -163,7 +163,7 @@ Called inside the reward's character transaction.
 func (rt *Runtime) awardAttackPetExperience(c *enterworld.Character, target monster.Instance, damage uint32, factor float32, nowMs int64) (owner, area []wire.Frame) {
 	ownerPercent := paramJobPercent(c, paramExpRate, nowMs) + paramJobPercent(c, paramPremiumExpRate, nowMs)
 	for _, pet := range c.Companions() {
-		ref, ok := rt.cosReference(pet)
+		ref, ok := rt.cosReference(pet, c)
 		if !pet.Summoned || pet.CurrentHP == 0 || !ok || !isAttackPetRef(ref) {
 			continue
 		}
@@ -208,7 +208,7 @@ func (rt *Runtime) awardAttackPetPvPExperience(killer, victim *enterworld.Charac
 	}
 	source := enterworld.ObjectIDForCharacter(victim)
 	for _, pet := range killer.Companions() {
-		ref, ok := rt.cosReference(pet)
+		ref, ok := rt.cosReference(pet, killer)
 		if !pet.Summoned || pet.CurrentHP == 0 || !ok || !isAttackPetRef(ref) {
 			continue
 		}
@@ -293,7 +293,7 @@ func (rt *Runtime) applyAttackPetExperience(c *enterworld.Character, pet *enterw
 	pet.Experience = uint64(exp)
 	if form != ref {
 		pet.RefObjID, pet.Codename, pet.Level = form.RefObjID, form.Codename, form.Level
-		if effective, valid := rt.cosReference(pet); valid {
+		if effective, valid := rt.cosReference(pet, c); valid {
 			form = effective
 		}
 		pet.CurrentHP, pet.CurrentMP, pet.Satiety = form.MaxHP, form.MaxMP, petLevelUpSatiety
@@ -309,7 +309,7 @@ func (rt *Runtime) applyAttackPetExperience(c *enterworld.Character, pet *enterw
 	if form != ref {
 		// A new form's effective max is not the catalog max the client
 		// divides by: publish it with the gain (#1896).
-		owner = append(owner, rt.petEffectiveMaxFrames(pet, rt.Now().UnixMilli())...)
+		owner = append(owner, rt.petEffectiveMaxFrames(pet, rt.Now().UnixMilli(), c)...)
 	}
 	return owner, area
 }

@@ -48,7 +48,7 @@ func (rt *Runtime) settleCompanionDeath(o *cosAbnormalOwner) {
 	ref := o.ref
 	if ref == nil {
 		found := false
-		if ref, found = rt.cosReference(o.pet); !found {
+		if ref, found = rt.cosReference(o.pet, o.c); !found {
 			return
 		}
 	}

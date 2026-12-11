@@ -47,7 +47,7 @@ The caller holds the division lock, never petMu, across geometry admission.
 ================
 */
 func (rt *Runtime) companionAdmissionSpawn(pet *enterworld.CharacterCOS, centre simulation.Spawn) simulation.Spawn {
-	ref, found := rt.cosReference(pet)
+	ref, found := rt.cosReferenceVerdict(pet)
 	if !found || ref.TidWord>>11 < 3 || ref.TidWord>>11 > 5 {
 		return centre
 	}
@@ -104,7 +104,7 @@ Reconnect and teleport publish the same parameter projection as live peers.
 ================
 */
 func (rt *Runtime) EntryCompanionMovementSpeeds(division string, character *enterworld.Character, pet *enterworld.CharacterCOS) (float32, float32) {
-	ref, valid := rt.cosReference(pet)
+	ref, valid := rt.cosReferenceVerdict(pet)
 	if !valid {
 		return 0, 0
 	}

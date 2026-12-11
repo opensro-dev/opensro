@@ -628,7 +628,7 @@ func TestPetCounterPushAfterAttack(t *testing.T) {
 	state := rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID)
 	c.ActiveCOS.Training.Rows[frenzy.Row].Left = 1
 	strike := &petTrainedStrike{passive: -1}
-	ref, _ := rt.cosReference(c.ActiveCOS)
+	ref, _ := rt.cosReference(c.ActiveCOS, nil)
 	step := petCombatStep{pet: c.ActiveCOS, state: state, ref: ref, nowMs: clock.NowMs()}
 	rt.petTrainedCommit(step, c, c.ActiveCOS, strike, 1, false, false)
 	if c.ActiveCOS.Training.Rows[frenzy.Row].Left != 0 || len(strike.ownerState) == 0 {

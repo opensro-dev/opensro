@@ -274,7 +274,7 @@ func TestCrowBroodNativeDamageAndWindBurst(t *testing.T) {
 		skill := learnPetBook(t, c, book)
 		rt.castCrowBrood(testDivision, c, key.gid, skill, clock.NowMs())
 		egg := c.Brood[0]
-		ref, _ := rt.cosReference(egg)
+		ref, _ := rt.cosReference(egg, nil)
 		block := rt.newCosAbnormalOwnerForPet(testDivision, c, egg, clock.NowMs())
 		hit := cosHit{monsterSource: true, owner: c, pet: egg, ref: ref, block: block, formulas: []combat.Result{{Damage: 1}}, displaceAt: -1}
 		hp := egg.CurrentHP

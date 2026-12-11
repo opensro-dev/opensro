@@ -427,7 +427,7 @@ func (rt *Runtime) advanceSookArena(now int64) {
 			frames := append(sookPowerResume(run, now), rt.refreshMovementEffects(run.division, c, now)...)
 			if rt.AttackPetExpansion {
 				if pet := rt.summonedAttackPet(c); pet != nil && pet.BroodStage == 0 {
-					frames = append(frames, rt.petTrainingStateFrames(pet, now)...)
+					frames = append(frames, rt.petTrainingStateFrames(pet, now, c)...)
 				}
 			}
 			rt.PushCharacterFrames(run.division, c.Name, append(frames, rt.arenaChestFrames(c, run, "")...))
@@ -643,7 +643,7 @@ func (rt *Runtime) recoverSookArena(division string, c *enterworld.Character) {
 			state.Spawn = simulation.Spawn{RegionID: a.RegionID, X: float64(a.X), Y: float64(a.Y), Z: float64(a.Z), Angle: a.Angle}
 			state.MoveSegment = nil
 			writeBackWorld(c, state)
-			setCharacterWorld(c, instance.ID(a.PackedInstance))
+			rt.setCombatPetWorld(c, instance.ID(a.PackedInstance))
 			c.World.InstanceReturn = nil
 		}
 		if !enterworld.CharacterAlive(c) {

@@ -38,6 +38,7 @@ func (rt *Runtime) relocateCharacter(division string, c *enterworld.Character, l
 		return false
 	}
 	name, key := c.Name, simulation.WorldKey(division, c.Name)
+	var previousCombatPets []combatPetModeVitals
 	var previous simulation.WorldState
 	var previousWorld *enterworld.CharacterWorld
 	var arrival travelPoint
@@ -64,7 +65,7 @@ func (rt *Runtime) relocateCharacter(division string, c *enterworld.Character, l
 		writeBackWorld(c, state)
 		rt.notePlacement(c, "relocation")
 		c.World.MoveSegment = nil
-		setCharacterWorld(c, arrival.world)
+		previousCombatPets = rt.setCombatPetWorld(c, arrival.world)
 		return true
 	}) {
 		log.WithFields(log.Fields{"character": name, "label": label}).Info("relocation: not admitted (the destination was refused or the character is being deleted)")
@@ -74,6 +75,7 @@ func (rt *Runtime) relocateCharacter(division string, c *enterworld.Character, l
 		rt.deps.Update(c, label+"-rollback", func() bool {
 			rt.Worlds.Update(key, func() simulation.WorldState { return previous }, func(w *simulation.WorldState) { *w = previous })
 			c.World = previousWorld
+			restoreCombatPetModeVitals(previousCombatPets)
 			return true
 		})
 	}

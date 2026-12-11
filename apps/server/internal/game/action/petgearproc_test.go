@@ -321,7 +321,7 @@ func TestPetGearProcsUseCommittedCombatHooks(t *testing.T) {
 			rt, clock, c, mob := wolfFieldFixture(t, 1)
 			wearProc(t, c, "ProcFireTaken", 9)
 			state := rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID)
-			ref, _ := rt.cosReference(c.ActiveCOS)
+			ref, _ := rt.cosReference(c.ActiveCOS, nil)
 			at := state.mover.AnyFollower().Position(clock.NowMs())
 			skill := rt.deps.SkillData().(staticSkillSource)[2]
 			if kind == "magic" {

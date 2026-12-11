@@ -266,7 +266,7 @@ func (rt *Runtime) SettleDeadExitPlace(division string, c *enterworld.Character)
 		next := *c.World
 		next.Spawn = worldSpawnFromMission(point.spawn)
 		c.World = &next
-		setCharacterWorld(c, point.world)
+		rt.setCombatPetWorld(c, point.world)
 		return true
 	})
 }
@@ -630,7 +630,7 @@ func (rt *Runtime) planRebirth(
 		preview := corpse
 		preview.Spawn = destination
 		writeBackWorld(candidate, preview)
-		setCharacterWorld(candidate, arrival.world)
+		rt.setCombatPetWorld(candidate, arrival.world)
 		plan.destination = destination
 		// Re-entry is built against the destination world's membership.
 		// A same-world revival already holds it, so its corpus can be
@@ -739,7 +739,7 @@ func (rt *Runtime) commitRebirth(divisionID string, character *enterworld.Charac
 		writeBackWorld(character, state)
 		rt.notePlacement(character, "rebirth")
 		character.World.MoveSegment = nil
-		setCharacterWorld(character, arrivalWorld)
+		rt.setCombatPetWorld(character, arrivalWorld)
 		character.CurrentHP, character.CurrentMP = &restoredHP, &restoredMP
 		character.LastExpLoss = 0 // cleared by the native town teleport
 		character.DeathKind = 0   // cleared by the native town teleport

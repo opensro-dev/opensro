@@ -279,7 +279,7 @@ func (rt *Runtime) planPetBond(division string, victim *enterworld.Character, no
 			continue
 		}
 		percent := min(float64(skill.Option)*10, skill.ValueAt(min(level, skill.MaxLevel)))
-		ref, found := rt.cosReference(pet)
+		ref, found := rt.cosReference(pet, owner)
 		if !found || pet.CurrentHP <= 1 {
 			continue
 		}
@@ -467,7 +467,7 @@ func (rt *Runtime) advancePetBond(key petOwnerKey, state *petSession, now int64)
 			state.public = append(state.public, append(peers, pulse)...)
 		}
 		state.others = append(state.others, RecipientFrames{CharacterID: target.ID, Frames: actor})
-		return simFrames(rt.petTrainingStateFrames(state.character.CompanionByGID(pet.GID), now))
+		return simFrames(rt.petTrainingStateFrames(state.character.CompanionByGID(pet.GID), now, state.character))
 	}
 	return nil
 }

@@ -348,7 +348,7 @@ func vehicleCarriesGoods(rt *Runtime, c *enterworld.Character) bool {
 	if pet == nil || !pet.Summoned || pet.Container == nil {
 		return false
 	}
-	ref, ok := rt.cosReference(pet)
+	ref, ok := rt.cosReferenceVerdict(pet)
 	if !ok || !isVehicleCOS(ref.TidWord) {
 		return false
 	}
