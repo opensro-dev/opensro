@@ -148,8 +148,11 @@ func (rt *Runtime) purchaseMallForHonor(division string, character, snapshot *en
 	// The purchase spends no silk, so the balance the answer's mall frame
 	// shows is read first: the client matches its receipt against that
 	// frame, and a purchase whose frame could not be built would end the
-	// session instead of showing the goods.
-	balance, err := rt.mallAuthority.MallBalance(snapshot)
+	// session instead of showing the goods. The store knows the live
+	// record only, as the silk purchase reads it (HandleMallBalance): a
+	// snapshot read "unknown character" and refused every honor good
+	// (owner 2026-12-12: no feedback for a short balance).
+	balance, err := rt.mallAuthority.MallBalance(character)
 	if err != nil {
 		log.Errorf("mall: balance unread before %s's honor purchase: %v", snapshot.Name, err)
 		return failureResult(wire.ErrCodeInvalidRequest)

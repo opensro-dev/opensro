@@ -63,7 +63,9 @@ func mallHonorFixture(t *testing.T) (*Runtime, *enterworld.Character, *recording
 	rt, _ := newTestRuntime(c, refs)
 	wallet := &recordingWallet{balance: mallHonorBalance}
 	rt.HonorWallet = wallet
-	authority := &mallTestAuthority{balance: domain.MallBalance{Silk: mallHonorSilk}}
+	// The store knows the live record only (store.MallBalance): the
+	// purchase must read the balance through it, never a snapshot.
+	authority := &mallTestAuthority{balance: domain.MallBalance{Silk: mallHonorSilk}, known: c}
 	rt.mallAuthority = authority
 	rt.MallHonorPrices = map[string]commerce.MallHonorPrice{
 		mallHonorCard:   {Honor: mallHonorCardPrice},
