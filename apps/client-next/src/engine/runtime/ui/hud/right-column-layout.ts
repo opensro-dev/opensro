@@ -9,16 +9,18 @@ stack right-aligned, top to bottom, never overlapping:
   1. the Server Mission gauge's slot (server-event-hud.ts), reserved
      whether the gauge shows or not, so nothing jumps when a mission
      starts (owner, 2026-11-28);
-  2. the icon row: the SRO Macro icon at the right, later icons to its
-     left on the same row;
+  2. the icon row: the SRO Macro icon at the right, the duel icon left
+     of it, then the guide icons (the academy, the event guide and the
+     level-up quest notice) left of those, every icon centred on one
+     band (owner, 2026-12-12: "those icons should always be on same
+     row"). The band keeps the guides' height whether one shows or not,
+     so the bar under it never jumps when one appears;
   3. the extended quickslot bar, while it sits at its default spot (a
      bar the player dragged keeps the spot they chose);
-  4. the guide icons (the academy, the event guide and the level-up
-     quest notice), one under the
-     other, under whatever of the above stands in their column. With
-     the icon row empty the bar keeps its native spot, and the guides
-     still hang under it rather than on it (owner, 2026-12-11: whatever
-     the settings, nothing in the column overlaps);
+  4. with the icon row empty (no macro or duel icon) the bar keeps its
+     native spot and the guides make a row of their own under it rather
+     than on it (owner, 2026-12-11: whatever the settings, nothing in
+     the column overlaps);
   5. the quest tracker, stepping below every member it would cover
      (questTrackerPlacement).
 
@@ -42,8 +44,26 @@ export const COLUMN_RIGHT_INSET = MACRO_GUIDE_ICON_EDGE_INSET;
 // The gap between two stacked members, and between two icons on a row:
 // the macro icon's gap under the gauge.
 export const COLUMN_GAP = MACRO_GUIDE_ICON_GAUGE_GAP;
+// The icon row's band: the guide icons' 40x40 art (guide-icons-hud.ts
+// GUIDE_ICON_SIZE), the tallest icon the row holds.
+export const ROW_HEIGHT = 40;
 // UiRect components.
 const RECT_X = 0, RECT_Y = 1, RECT_WIDTH = 2, RECT_HEIGHT = 3;
+
+/*
+================
+GuideColumn
+
+The HUD's right column this frame: the bottom of the gauge slot, the
+icon row's icons (iconRow) and the extended bar as drawn. ui.ts names it
+on the desktop v1.150 layout only.
+================
+*/
+export interface GuideColumn {
+	readonly above: number;
+	readonly row: readonly (UiRect | undefined)[];
+	readonly bar: UiRect | null;
+}
 
 /*
 ================
@@ -51,7 +71,8 @@ iconRow
 
 The icon row under the gauge slot (its bottom at top), laid right to left: sizes[0] (the
 macro icon) at the column's right edge, each next present icon left of
-the last. An absent icon (undefined) takes no room.
+the last, all centred on the row's band. An absent icon (undefined)
+takes no room.
 ================
 */
 export function iconRow(
@@ -59,12 +80,11 @@ export function iconRow(
 	top: number,
 	sizes: readonly (readonly [number, number] | undefined)[]
 ): (UiRect | undefined)[] {
-	const y = top + COLUMN_GAP;
 	let right = width - COLUMN_RIGHT_INSET;
 	return sizes.map( size => {
 		if ( !size ) return undefined;
-		const rect: UiRect = [ right - size[0], y, size[0], size[1] ];
-		right = rect[RECT_X] - COLUMN_GAP;
+		const rect = rowSlot( right, top + COLUMN_GAP, size );
+		right = nextRowRight( rect );
 		return rect;
 	} );
 }
@@ -73,15 +93,60 @@ export function iconRow(
 ================
 rowBottom
 
-The icon row's bottom, or the gauge slot's when the row is empty.
+The icon row's bottom - its whole band, whatever its icons' heights - or
+the gauge slot's when the row is empty.
 ================
 */
 export function rowBottom( top: number, row: readonly (UiRect | undefined)[] ): number {
 	let bottom = top;
 	for ( const rect of row ) {
-		if ( rect ) bottom = Math.max( bottom, rect[RECT_Y] + rect[RECT_HEIGHT] );
+		if ( rect ) bottom = Math.max( bottom, top + COLUMN_GAP + ROW_HEIGHT, rect[RECT_Y] + rect[RECT_HEIGHT] );
 	}
 	return bottom;
+}
+
+/*
+================
+rowSlot
+
+An icon on a row whose band starts at top: its right edge at right,
+centred on the band (an icon taller than the band hangs from its top).
+================
+*/
+export function rowSlot( right: number, top: number, size: readonly [number, number] ): UiRect {
+	return [ right - size[0], top + Math.max( 0, Math.floor( (ROW_HEIGHT - size[1]) / 2 ) ), size[0], size[1] ];
+}
+
+/*
+================
+nextRowRight
+
+Where the icon left of rect ends on its row.
+================
+*/
+export function nextRowRight( rect: UiRect ): number {
+	return rect[RECT_X] - COLUMN_GAP;
+}
+
+/*
+================
+guideRowStart
+
+Where the guide icons' row starts, as [right edge, band top]: on the
+icon row, left of its icons, while it holds one; else a row of their
+own at the column's right edge, under the bar when the bar stands in
+the column (guideTop). guideWidth is the first guide's width.
+================
+*/
+export function guideRowStart( width: number, column: GuideColumn, guideWidth: number ): readonly [number, number] {
+	let right = width - COLUMN_RIGHT_INSET, icons = 0;
+	for ( const rect of column.row ) {
+		if ( !rect ) continue;
+		right = Math.min( right, nextRowRight( rect ) );
+		icons++;
+	}
+	if ( icons > 0 ) return [ right, column.above + COLUMN_GAP ];
+	return [ right, guideTop( width, column.above, column.bar, guideWidth ) ];
 }
 
 /*
@@ -100,10 +165,10 @@ export function barOrigin( width: number, above: number, barWidth: number ): rea
 ================
 guideTop
 
-Where the guide icons start: under the icon row, and under the bar when
-the bar stands in the guides' column (its right part covers the column's
-right edge band of guideWidth). A bar dragged elsewhere leaves the
-guides under the row.
+Where the guides' own row starts while the icon row is empty: under the
+gauge slot (above), and under the bar when the bar stands in the guides'
+column (its right part covers the column's right edge band of
+guideWidth). A bar dragged elsewhere leaves the guides under the slot.
 ================
 */
 export function guideTop( width: number, above: number, bar: UiRect | null, guideWidth: number ): number {
@@ -135,30 +200,6 @@ overlaps
 function overlaps( a: UiRect, b: UiRect ): boolean {
 	return a[RECT_X] < b[RECT_X] + b[RECT_WIDTH] && b[RECT_X] < a[RECT_X] + a[RECT_WIDTH] &&
 		a[RECT_Y] < b[RECT_Y] + b[RECT_HEIGHT] && b[RECT_Y] < a[RECT_Y] + a[RECT_HEIGHT];
-}
-
-/*
-================
-guideRect
-
-A guide icon of the column at top, right-aligned at its own size; the
-next one starts at nextGuideTop. Icons of different sizes (the 40x40
-guides, the quest notice's own art) stack without overlapping.
-================
-*/
-export function guideRect( width: number, top: number, size: readonly [number, number] ): UiRect {
-	return [ width - COLUMN_RIGHT_INSET - size[0], top, size[0], size[1] ];
-}
-
-/*
-================
-nextGuideTop
-
-Where the guide after rect starts.
-================
-*/
-export function nextGuideTop( rect: UiRect ): number {
-	return rect[RECT_Y] + rect[RECT_HEIGHT] + COLUMN_GAP;
 }
 
 /*

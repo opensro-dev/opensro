@@ -19,7 +19,15 @@ column every frame the members stay up.
 import type { UiRect } from "@/engine/contracts/ui";
 import type { SessionCommand } from "@/engine/contracts/session";
 import { MACRO_GUIDE_ICON_PATH, macroGuideIconRect } from "./sro-macro-hud";
-import { guideRect, guideTop, iconRow, nextGuideTop, rowBottom, stackTop } from "./right-column-layout";
+import {
+	type GuideColumn,
+	guideRowStart,
+	iconRow,
+	nextRowRight,
+	rowBottom,
+	rowSlot,
+	stackTop
+} from "./right-column-layout";
 import { nativeImage, pngImage } from "@/engine/foundation/assets/native-image-path";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
@@ -68,20 +76,6 @@ export interface GuideIconsHudDeps {
 
 /*
 ================
-GuideColumn
-
-The HUD's right column this frame (right-column-layout.ts): the bottom
-of the gauge slot and icon row, and the extended bar as drawn. ui.ts
-names it on the desktop v1.150 layout only.
-================
-*/
-export interface GuideColumn {
-	readonly above: number;
-	readonly bar: UiRect | null;
-}
-
-/*
-================
 sameRects
 ================
 */
@@ -103,8 +97,9 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	let letterAlarmAcked = false;
 	const arrivals: { key: string; seen: number; }[] = [];
 	let frameNumber = 0, frameWidth = 0;
-	// Where the next guide icon of the right column may start this frame.
-	let guideNext = 0;
+	// The right column's guide row this frame: its band's top (NaN until
+	// the first guide places the row) and the next guide's right edge.
+	let guideRowTop = NaN, guideRowRight = 0;
 	// Every icon the column placed this frame, and the last frame's whole
 	// list (occupied); a new list each frame, never refilled in place.
 	let placed: UiRect[] = [], shown: readonly UiRect[] = [];
@@ -119,7 +114,7 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	function beginFrame( width: number ) {
 		frameWidth = width;
 		frameNumber++;
-		guideNext = 0;
+		guideRowTop = NaN;
 		shown = placed;
 		placed = [];
 		if ( !deps.skin.v1696() ) {
@@ -425,11 +420,10 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	================
 	guideColumn
 
-	The right column the guides hang in this frame, named on every desktop
-	layout with a minimap: the bottom of the gauge slot and the icon row
-	(the gauge slot's own when the row is empty) and the extended bar as
-	drawn. Undefined without a minimap (the compact layout), where the
-	guides keep their native spots.
+	The right column the guides join this frame, named on every desktop
+	layout with a minimap: the bottom of the gauge slot, the icon row's
+	icons and the extended bar as drawn. Undefined without a minimap (the
+	compact layout), where the guides keep their native spots.
 	================
 	*/
 	function guideColumn(
@@ -439,26 +433,26 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 		bar: UiRect | null
 	): GuideColumn | undefined {
 		if ( !minimap ) return undefined;
-		const top = gaugeSlotBottom( drawFrame.w, minimap );
-		return { above: rowBottom( top, iconRowRects( drawFrame, view, minimap ) ), bar };
+		return { above: gaugeSlotBottom( drawFrame.w, minimap ), row: iconRowRects( drawFrame, view, minimap ), bar };
 	}
 
 	/*
 	================
 	columnGuide
 
-	A guide icon's rect: the next slot of the right column, one under the
-	other in draw order, when ui.ts names the column; else the native rect
-	(slot() stacks them on the v1.696 skin).
+	A guide icon's rect: the next slot of the right column's row, right
+	to left in draw order, when ui.ts names the column - beside the macro
+	and duel icons, or a row of their own without them (guideRowStart);
+	else the native rect (slot() stacks them on the v1.696 skin).
 	================
 	*/
 	function columnGuide( key: string, nativeRect: UiRect, view: HudView ): UiRect {
 		const column = view.guideColumn;
 		if ( deps.skin.v1696() || !column ) return slot( key, nativeRect, view );
 		const size = [ nativeRect[RECT_WIDTH], nativeRect[RECT_HEIGHT] ] as const;
-		const top = Math.max( guideTop( frameWidth, column.above, column.bar, size[0] ), guideNext );
-		const rect = guideRect( frameWidth, top, size );
-		guideNext = nextGuideTop( rect );
+		if ( Number.isNaN( guideRowTop ) ) [guideRowRight, guideRowTop] = guideRowStart( frameWidth, column, size[0] );
+		const rect = rowSlot( guideRowRight, guideRowTop, size );
+		guideRowRight = nextRowRight( rect );
 		return place( rect );
 	}
 	/*

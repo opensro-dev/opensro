@@ -5,9 +5,11 @@ right-column-hud.test.mjs - the drawn right column never overlaps
 
 Draws the HUD at several screen sizes, with the Server Mission gauge and
 the academy guide icon on and off, and checks the members under the
-minimap: the gauge, the SRO Macro icon, the extended quickslot bar and the
-academy icon stack top to bottom without touching (right-column-layout.ts).
-Before the column the bar's default spot covered the macro icon.
+minimap: the gauge, then the SRO Macro icon with the academy icon on its
+row (owner, 2026-12-12: "those icons should always be on same row"),
+then the extended quickslot bar, stack top to bottom without touching
+(right-column-layout.ts). Before the column the bar's default spot
+covered the macro icon.
 
 ===========================================================================
 */
@@ -118,10 +120,14 @@ for ( const [width, height] of SIZES ) {
 				}
 				assert.ok( column.bar[1] >= column.macro[1] + column.macro[3], "the bar hangs under the macro icon" );
 				if ( academy ) {
-					assert.ok(
-						(column.academy?.[1] ?? -1) >= column.bar[1] + column.bar[3],
-						"the guides under the bar"
+					const [macro, guide] = [ column.macro, column.academy ?? [ 0, -1, 0, 0 ] ];
+					assert.equal(
+						guide[1] + guide[3] / 2,
+						macro[1] + macro[3] / 2,
+						"the guide on the macro icon's row"
 					);
+					assert.ok( guide[0] + guide[2] <= macro[0], "left of the macro icon" );
+					assert.ok( column.bar[1] >= guide[1] + guide[3], "the bar under the row" );
 				}
 			});
 		}

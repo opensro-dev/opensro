@@ -10,7 +10,10 @@ tracker - and checks no two of them touch (owner, 2026-12-11: whatever
 the settings, the placement knows what it draws). Before, with the icon
 row empty the event guide and the quest notice sat on the bar's native
 spot, the v1.696 stack sat on its bar, the tracker covered the bar on
-every layout, and the duel icon asked for art no build lays.
+every layout, and the duel icon asked for art no build lays. On the
+v1.150 skin the macro, duel and guide icons share one row (owner,
+2026-12-12: "those icons should always be on same row"); before, the
+guides hung one under the other below the duel icon.
 
 The tracker has no control of its own beyond its fold buttons, so its
 spot is read through them: questTrackerPlacement stepped below the drawn
@@ -61,6 +64,9 @@ const CLIENT_REVISION = "right-column-members";
 // The fixture's own character (ui-fixture.mjs session).
 const FIXTURE_CHARACTER = "Player";
 // The members' control ids.
+// How far the bar's drawn chrome may reach past its controls (its frame's
+// edge): the HUD steps the tracker below the bar as drawn.
+const BAR_CHROME = 4;
 const MEMBER_IDS = {
 	macro: "sro-macro-icon",
 	duel: "pvp-duel-icon",
@@ -105,6 +111,25 @@ function barRect( controls ) {
 		c.id.startsWith( "hotbar:" ) && c.rect[1] >= hy && c.rect[0] >= hx - hw && c.rect[0] <= hx + hw
 	);
 	return union( [ ...controls.filter( c => c.id.startsWith( "ext-" ) ), ...slots ].map( c => c.rect ) );
+}
+
+/*
+================
+drawnBar
+
+The bar as drawn: its controls (barRect) and the pictures inside them,
+whose frame reaches a little past the last slot row.
+================
+*/
+function drawnBar( controls, quads ) {
+	const bar = barRect( controls );
+	if ( !bar ) return undefined;
+	const [x0, y0] = [ bar[0] - BAR_CHROME, bar[1] - BAR_CHROME ];
+	const [x1, y1] = [ bar[0] + bar[2] + BAR_CHROME, bar[1] + bar[3] + BAR_CHROME ];
+	const inside = quads.filter( q =>
+		q.rect[0] >= x0 && q.rect[1] >= y0 && q.rect[0] + q.rect[2] <= x1 && q.rect[1] + q.rect[3] <= y1
+	);
+	return union( [ bar, ...inside.map( q => q.rect ) ] );
 }
 
 /*
@@ -212,7 +237,7 @@ function drawColumn( width, height, v1696, row ) {
 			const rect = view.controls.find( c => c.id === id )?.rect;
 			if ( rect ) members[name] = rect;
 		}
-		members.bar = barRect( view.controls );
+		members.bar = drawnBar( view.controls, f.scenes.at( -1 )?.quads ?? [] );
 		const folds = view.controls.filter( c => c.id.startsWith( "quest-tracker-fold:" ) ).map( c => c.rect );
 		assert.ok( !view.controls.some( c => c.id === MALL_NOTICE_CLOSE ), "the mall notice stays closed" );
 		return { members, folds };
@@ -232,6 +257,11 @@ for ( const [width, height] of SIZES ) {
 				assert.equal( !!members.duel, row.duel, `${label}: the duel icon draws exactly when queued` );
 				assert.equal( !!members.macro, row.macro, `${label}: the macro icon` );
 				assert.ok( members.event && members.academy && members.quest, `${label}: the guide icons draw` );
+				if ( !v1696 ) {
+					const icons = [ "macro", "duel", "event", "academy", "quest" ].filter( name => members[name] );
+					const centres = new Set( icons.map( name => members[name][1] + members[name][3] / 2 ) );
+					assert.equal( centres.size, 1, `${label}: ${icons.map( name => name + " " + members[name] )}` );
+				}
 				const names = Object.keys( members );
 				for ( let i = 0; i < names.length; i++ ) {
 					for ( let j = i + 1; j < names.length; j++ ) {

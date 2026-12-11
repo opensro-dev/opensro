@@ -4,8 +4,9 @@
 right-column-layout.test.mjs - the right column's order, and the bar's spot
 
 The pure owners: right-column-layout.ts stacks the gauge slot, the icon
-row, the extended bar and the guide icons; extended-quickslot-placement.ts
-keeps a player's own bar spot and drops the native default a save held.
+row (the macro, duel and guide icons on one band) and the extended bar;
+extended-quickslot-placement.ts keeps a player's own bar spot and drops
+the native default a save held.
 
 ===========================================================================
 */
@@ -16,14 +17,15 @@ import { test } from "node:test";
 const {
 	barOrigin,
 	guideBubbleAnchor,
-	guideRect,
-	guideTop,
+	guideRowStart,
 	iconRow,
-	nextGuideTop,
+	nextRowRight,
 	rowBottom,
+	rowSlot,
 	stackTop,
 	COLUMN_GAP,
-	COLUMN_RIGHT_INSET
+	COLUMN_RIGHT_INSET,
+	ROW_HEIGHT
 } = await import(
 	"../../src/engine/runtime/ui/hud/right-column-layout.ts"
 );
@@ -44,8 +46,10 @@ const HEADER = [ 80, 32 ];
 const NATIVE_RIGHT_INSET = 0x1a, NATIVE_TOP = 0xb5;
 // A bar's full drawn rect at its default spot (header plus two slot columns).
 const BAR_HEIGHT = 208;
-// The guide icons' size.
+// The guide icons' size, and the level-up quest notice's art.
 const GUIDE = 40;
+/** @type {[number, number]} */
+const QUEST = [ 28, 34 ];
 
 /*
 ================
@@ -73,11 +77,38 @@ test("the Berserker mode label clears the guide icons at the reported window siz
 
 /*
 ================
-slotBottom
+centre
 
-The gauge slot's bottom under the minimap, as guide-icons-hud.ts names it.
+A rect's vertical centre.
 ================
 */
+/** @param {readonly number[]} rect */
+function centre( rect ) {
+	return rect[1] + rect[3] / 2;
+}
+
+/*
+================
+guideRow
+
+The guides of the given sizes on the column's row, right to left, as
+guide-icons-hud.ts columnGuide places them.
+================
+*/
+/**
+ * @param {number} width
+ * @param {{ above: number, row: readonly any[], bar: any }} column
+ * @param {readonly [number, number][]} sizes
+ */
+function guideRow( width, column, sizes ) {
+	let [right, top] = guideRowStart( width, column, sizes[0][0] );
+	return sizes.map( size => {
+		const rect = rowSlot( right, top, size );
+		right = nextRowRight( rect );
+		return rect;
+	} );
+}
+
 /*
 ================
 must
@@ -111,13 +142,16 @@ function slotBottom( width, minimap ) {
 	return snow[1] + snow[3];
 }
 
-test("the icon row starts under the gauge slot and lays icons right to left", () => {
-	const row = iconRow( WIDTH, slotBottom( WIDTH, MINIMAP ), [ MACRO, MACRO ] );
+test("the icon row starts under the gauge slot and lays icons right to left on one band", () => {
+	const top = slotBottom( WIDTH, MINIMAP );
+	const row = iconRow( WIDTH, top, [ MACRO, MACRO ] );
 	const macro = must( row[0] ), duel = must( row[1] );
-	assert.equal( macro[1], slotBottom( WIDTH, MINIMAP ) + COLUMN_GAP );
+	assert.equal( centre( macro ), top + COLUMN_GAP + ROW_HEIGHT / 2 );
 	assert.equal( macro[0] + macro[2], WIDTH - COLUMN_RIGHT_INSET );
 	assert.equal( duel[0] + duel[2], macro[0] - COLUMN_GAP );
-	assert.equal( rowBottom( slotBottom( WIDTH, MINIMAP ), [ macro, duel ] ), macro[1] + macro[3] );
+	assert.equal( duel[1], macro[1] );
+	// The band keeps the guides' height whether a guide shows or not.
+	assert.equal( rowBottom( top, [ macro, duel ] ), top + COLUMN_GAP + ROW_HEIGHT );
 });
 
 test("an empty icon row takes no room", () => {
@@ -136,26 +170,47 @@ test("gauge slot, icon row, bar and guides never overlap at their default spots"
 		const origin = barOrigin( width, above, HEADER[0] );
 		/** @type {[number, number, number, number]} */
 		const bar = [ origin[0], origin[1], HEADER[0], BAR_HEIGHT ];
-		const top = guideTop( width, above, bar, GUIDE );
-		const first = guideRect( width, top, [ GUIDE, GUIDE ] );
-		const guides = [ first, guideRect( width, nextGuideTop( first ), [ GUIDE, GUIDE ] ) ];
+		const guides = guideRow( width, { above: slotBottom( width, minimap ), row, bar }, [
+			[ GUIDE, GUIDE ],
+			QUEST
+		] );
 		const rects = [ gauge, macro, bar, guides[0], guides[1] ];
-		const names = [ "gauge", "macro", "bar", "academy", "event" ];
+		const names = [ "gauge", "macro", "bar", "academy", "quest" ];
 		for ( let i = 0; i < rects.length; i++ ) {
 			for ( let j = i + 1; j < rects.length; j++ ) {
 				assert.ok( !overlaps( rects[i], rects[j] ), `${width}: ${names[i]} x ${names[j]}` );
 			}
 		}
 		assert.ok( macro[1] >= gauge[1] + gauge[3], "macro under the gauge" );
-		assert.ok( bar[1] >= macro[1] + macro[3], "bar under the macro icon" );
-		assert.ok( guides[0][1] >= bar[1] + bar[3], "guides under the bar" );
+		for ( const guide of guides ) {
+			assert.equal( centre( guide ), centre( macro ), `${width}: the guides on the macro icon's row` );
+			assert.ok( bar[1] >= guide[1] + guide[3], `${width}: the bar under the row` );
+		}
+		assert.ok( guides[1][0] < guides[0][0] && guides[0][0] < macro[0], "right to left: macro, academy, quest" );
 	}
 });
 
-test("a bar dragged out of the column leaves the guides under the icon row", () => {
-	const above = rowBottom( slotBottom( WIDTH, MINIMAP ), iconRow( WIDTH, slotBottom( WIDTH, MINIMAP ), [ MACRO ] ) );
-	assert.equal( guideTop( WIDTH, above, [ 400, 300, HEADER[0], BAR_HEIGHT ], GUIDE ), above + COLUMN_GAP );
-	assert.equal( guideTop( WIDTH, above, null, GUIDE ), above + COLUMN_GAP );
+test("the guides stay on the icon row wherever the bar is", () => {
+	const above = slotBottom( WIDTH, MINIMAP ), row = iconRow( WIDTH, above, [ MACRO, MACRO ] );
+	const onRow = guideRowStart( WIDTH, { above, row, bar: null }, GUIDE );
+	assert.deepEqual( onRow, [ must( row[1] )[0] - COLUMN_GAP, must( row[0] )[1] - (ROW_HEIGHT - MACRO[1]) / 2 ] );
+	// Dragged away, and dragged into the column under the row.
+	/** @type {[number, number, number, number][]} */
+	const bars = [ [ 400, 300, HEADER[0], BAR_HEIGHT ], [ WIDTH - 120, above + 60, HEADER[0], BAR_HEIGHT ] ];
+	for ( const bar of bars ) assert.deepEqual( guideRowStart( WIDTH, { above, row, bar }, GUIDE ), onRow );
+});
+
+test("without a macro or duel icon the guides make a row of their own under the bar", () => {
+	const above = slotBottom( WIDTH, MINIMAP );
+	/** @type {[number, number, number, number]} */
+	const bar = [ WIDTH - HEADER[0] - NATIVE_RIGHT_INSET, NATIVE_TOP, HEADER[0], BAR_HEIGHT ];
+	const guides = guideRow( WIDTH, { above, row: [ undefined, undefined ], bar }, [ [ GUIDE, GUIDE ], QUEST ] );
+	assert.equal( guides[0][0] + guides[0][2], WIDTH - COLUMN_RIGHT_INSET );
+	assert.equal( guides[0][1], bar[1] + bar[3] + COLUMN_GAP );
+	assert.equal( centre( guides[1] ), centre( guides[0] ) );
+	assert.equal( guides[1][0] + guides[1][2], guides[0][0] - COLUMN_GAP );
+	const free = guideRow( WIDTH, { above, row: [], bar: [ 400, 300, HEADER[0], BAR_HEIGHT ] }, [ [ GUIDE, GUIDE ] ] );
+	assert.equal( free[0][1], above + COLUMN_GAP, "a bar dragged away leaves them under the gauge slot" );
 });
 
 /*
@@ -220,12 +275,13 @@ test("reset forgets the player's spot", () => {
 	assert.equal( owner.position(), null );
 });
 
-test("guides of different sizes stack one under the other without touching", () => {
-	const quest = guideRect( WIDTH, 300, [ 28, 34 ] );
-	const academy = guideRect( WIDTH, nextGuideTop( quest ), [ GUIDE, GUIDE ] );
+test("icons of different sizes share the row's centre without touching", () => {
+	const quest = rowSlot( WIDTH - COLUMN_RIGHT_INSET, 300, QUEST );
+	const academy = rowSlot( nextRowRight( quest ), 300, [ GUIDE, GUIDE ] );
+	const macro = rowSlot( nextRowRight( academy ), 300, MACRO );
 	assert.equal( quest[0] + quest[2], WIDTH - COLUMN_RIGHT_INSET, "right-aligned at its own width" );
-	assert.equal( academy[1], quest[1] + quest[3] + COLUMN_GAP );
-	assert.ok( !overlaps( quest, academy ) );
+	assert.equal( academy[0] + academy[2], quest[0] - COLUMN_GAP );
+	assert.ok( [ academy, macro ].every( rect => centre( rect ) === centre( quest ) && !overlaps( rect, quest ) ) );
 });
 
 test("the v1.696 stack starts under a bar that stands in its first row", () => {
