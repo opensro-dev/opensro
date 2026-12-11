@@ -540,10 +540,11 @@ The goods grid's cells, in reading order, for one filtered offer list:
 each cell holds an index into offers, or -1 for an empty cell. A
 gendered pair shares one row, male on the left and female on the right,
 in the order the pair first appears. An outfit whose partner the list
-does not hold at all flows like an offer without a sex: the retail
-custom avatar shelf splits one list over three tabs, and its second tab
-(MALL_AVATAR_BOARD_CU_2) holds only female packages, so pairing them drew
-one right-hand column beside an empty one (#5856). Offers without a
+does not hold at all flows like an offer without a sex: a search can
+list one sex of an outfit, and the custom avatar board's second page
+(MALL_AVATAR_BOARD_CU_2), a tab of its own until the window listed the
+pages as one shelf (mall-shelves.ts), held only female packages, so
+pairing them drew one right-hand column beside an empty one (#5856). Offers without a
 partner flow two to a row, after the pair rows they appear among. INFERENCE: no v1.188 binary
 is at hand; the later mall's avatar pages show each outfit's two
 packages side by side, row by row.
