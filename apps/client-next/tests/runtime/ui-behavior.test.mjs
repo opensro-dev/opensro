@@ -4856,7 +4856,17 @@ test("skill training UI rechecks SP at confirmation, waits for authority, and ex
 		game.progression = { ...game.progression, skillPoints: 4 };
 		draw();
 		click( "skill-confirm-ok" );
-		assert.equal( commands.length, 0, "SP changed while confirmation was open" );
+		// 5DE690: the commit re-checks the stashed SP cost and, short of it,
+		// shows the Confirm box (type 9, 52F460) instead of the request (#6132).
+		assert.deepEqual( commands.splice( 0 ), [ {
+			kind: "local-notice",
+			notice: {
+				key: "",
+				value: 0,
+				bannerOnly: true,
+				dialog: { title: "UIIT_STT_CONFIRM_BOX", lines: [ "UIIT_STT_SKILL_POINT_INSUFFICIENCY_RECOVER_FAIL" ] }
+			}
+		} ], "SP changed while confirmation was open: the short-SP box, no request" );
 		assert.deepEqual( game.skills, [ 3 ] );
 		game.progression = { ...game.progression, skillPoints: 5 };
 		draw();
