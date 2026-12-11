@@ -33,6 +33,14 @@ const GUIDE_RIGHT_INSET = 46;
 const GUIDE_ICON_SIZE = 40;
 // Event guide vertical position.
 const EVENT_GUIDE_Y = 179;
+// Port-only, custom (SRO_PVP_QUEUE): the duel queue's icon, the macro
+// icon's frame with crossed swords (scripts/build/shared/art/guide/
+// pvp_duel.png, published beside gd_control.png).
+const DUEL_ICON_PATH = nativeImage( "Media/interface/guide/pvp_duel.ddj" );
+// Its control id; a click toggles the queue window (ui.ts).
+export const PVP_DUEL_ICON_ID = "pvp-duel-icon";
+// The gap between the macro and duel icons without the column's row.
+const DUEL_ICON_GAP = 4;
 // Rectangle tuple components.
 const RECT_Y = 1, RECT_WIDTH = 2, RECT_HEIGHT = 3;
 
@@ -46,7 +54,7 @@ export interface GuideIconsHudDeps {
 	skin: InterfaceSkin;
 	ROOT: string;
 	sendGameplay: ( command: Extract<SessionCommand, { kind: "gameplay"; }>["command"] ) => void;
-	experimental: { state(): { saved: { sroMacro: boolean; }; }; };
+	experimental: { state(): { saved: { sroMacro: boolean; pvpQueue: boolean; }; }; };
 	serverEventLayout: ( width: number, minimap?: UiRect ) => { snow: UiRect; };
 }
 
@@ -224,7 +232,9 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 		const { controls, white } = drawFrame;
 		// Port-only (#3907): CIFMacroSystemGuide under the minimap
 		// (0xab8fe0 loads mecro_0; 0xab9080 opens CNIFMacroMenuWnd).
-		const nativeRect = iconRowRects( drawFrame, view, view.hudCorner )[0];
+		const row = iconRowRects( drawFrame, view, view.hudCorner );
+		drawDuelIcon( drawFrame, row[1] );
+		const nativeRect = row[0];
 		if ( !nativeRect ) return;
 		const macroIconRect = slot( "macro", nativeRect, view );
 		rect( drawFrame, macroIconRect, white, MACRO_GUIDE_ICON_PATH );
@@ -234,6 +244,36 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 			kind: "button",
 			rect: macroIconRect
 		} );
+	}
+
+	/*
+	================
+	drawDuelIcon
+
+	Port-only, custom (SRO_PVP_QUEUE): the crossed swords left of the
+	macro icon on the column's row; a click toggles the queue window.
+	================
+	*/
+	function drawDuelIcon( drawFrame: UiAuthoredFrame, r: UiRect | undefined ) {
+		if ( !r ) return;
+		rect( drawFrame, r, drawFrame.white, DUEL_ICON_PATH );
+		drawFrame.controls.push( { id: PVP_DUEL_ICON_ID, label: "PvP Queue", kind: "button", rect: r } );
+	}
+
+	/*
+	================
+	duelIconSize
+
+	The duel icon's size while it shows: in the world, with the
+	Experimental row on, on a shard whose entry names the queue
+	(SRO_PVP_QUEUE), once the art is here.
+	================
+	*/
+	function duelIconSize( drawFrame: UiAuthoredFrame, view: HudView ): readonly [number, number] | undefined {
+		if ( !view.worldVisible || !experimental.state().saved.pvpQueue || !view.game?.pvpQueue ) return undefined;
+		const { paths, resources } = drawFrame;
+		paths.push( DUEL_ICON_PATH );
+		return resources.size( DUEL_ICON_PATH ) ?? undefined;
 	}
 
 	/*
@@ -258,13 +298,29 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	iconRowRects
 
 	The right column's icon row (right-column-layout.ts): the macro icon
-	first. Without the minimap's rect the macro icon keeps its native spot.
+	first, the duel icon left of it. Without the minimap's rect the macro
+	icon keeps its native spot and the duel icon stands left of that.
 	================
 	*/
 	function iconRowRects( drawFrame: UiAuthoredFrame, view: HudView, minimap: UiRect | undefined ) {
-		const macro = macroIconSize( drawFrame, view );
-		if ( !minimap ) return [ macro && macroGuideIconRect( drawFrame.w, macro ) ];
-		return iconRow( drawFrame.w, gaugeSlotBottom( drawFrame.w, minimap ), [ macro ] );
+		const macro = macroIconSize( drawFrame, view ), duel = duelIconSize( drawFrame, view );
+		if ( minimap ) return iconRow( drawFrame.w, gaugeSlotBottom( drawFrame.w, minimap ), [ macro, duel ] );
+		const macroRect = macro && macroGuideIconRect( drawFrame.w, macro );
+		return [ macroRect, duel && besideRect( drawFrame.w, macroRect, duel ) ];
+	}
+
+	/*
+	================
+	besideRect
+
+	Without a minimap: the duel icon left of the macro icon, or where the
+	macro icon would stand when it is off.
+	================
+	*/
+	function besideRect( width: number, macroRect: UiRect | undefined, size: readonly [number, number] ): UiRect {
+		const anchor = macroRect ?? macroGuideIconRect( width, size );
+		if ( !macroRect ) return anchor;
+		return [ anchor[0] - size[0] - DUEL_ICON_GAP, anchor[1], size[0], size[1] ];
 	}
 
 	/*

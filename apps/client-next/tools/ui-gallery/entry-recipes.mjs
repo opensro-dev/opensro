@@ -81,6 +81,15 @@ export const OPENERS = {
 		grant.take( hat );
 		f.state.gameplay = { ...f.state.gameplay, inventory: [ hat ], magicOption: grant.state() };
 	},
+	"PvP Queue"( f ) {
+		// Port-only, custom: the shard names SRO_PVP_QUEUE at world entry.
+		f.state.gameplay.pvpQueue = true;
+		f.ui.event( { kind: "activate", id: "open-window:PvP Queue" } );
+	},
+	"PvP Kings"( f ) {
+		f.state.gameplay.pvpQueue = true;
+		f.ui.event( { kind: "activate", id: "open-window:PvP Kings" } );
+	},
 	"COS inventory"( f ) {
 		f.state.gameplay.cosRecords = [ { gid: 7, refObjId: 100, band: 4, hp: 100, mp: 0, status: 0, dead: false } ];
 		f.ui.event( { kind: "activate", id: "open-window:COS inventory" } );

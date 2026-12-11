@@ -543,6 +543,7 @@ import {
 	dynamicRankingBoardByte,
 	OP_DYNAMIC_RANKING_REQUEST
 } from "./dynamic-ranking/dynamic-ranking";
+import { createPvpDuel, OP_PVP_DUEL_REQUEST, pvpDuelCommandBody } from "./pvp-duel/pvp-duel";
 import { createTitleWindow, OP_TITLE_CHOOSE, OP_TITLE_WINDOW_REQUEST } from "./title-window/title-window";
 import { createAchievementWindow, OP_ACHIEVEMENT_WINDOW_REQUEST } from "./achievement-window/achievement-window";
 import { createHwanLevel } from "./hwan-level/hwan-level";
@@ -908,6 +909,9 @@ export function createGameplay(
 	let consignment = false;
 	// The server's port-only Main Menu entries (SRO_MAIN_MENU, #4962).
 	let mainMenu = false;
+	// Port-only, custom: the shard runs the ranked duel queue
+	// (SRO_PVP_QUEUE), named in the world-entry blob.
+	let pvpQueue = false;
 	// The server's port-only job-suit armour rule (jobSuitHidesArmor).
 	let jobSuitHidesArmor = false;
 	// The server's port-only Moonlit Ash thief suit rule (moonlitThiefSuit).
@@ -1023,6 +1027,7 @@ export function createGameplay(
 		uniqueStatus = createUniqueStatus(),
 		uniqueHistory = createUniqueHistory(),
 		dynamicRanking = createDynamicRanking(),
+		pvpDuel = createPvpDuel(),
 		titleWindow = createTitleWindow( () => localGid || undefined ),
 		achievementWindow = createAchievementWindow(),
 		mostWanted = createMostWanted(),
@@ -2703,6 +2708,7 @@ clears it when another character enters.
 		uniqueStatus.clear();
 		uniqueHistory.clear();
 		dynamicRanking.clear();
+		pvpDuel.clear();
 		titleWindow.clear();
 		achievementWindow.clear();
 		mostWanted.clear();
@@ -3040,6 +3046,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			tradeTiers = (value as { tradeTiers?: unknown; } | null)?.tradeTiers === true;
 			consignment = (value as { consignment?: unknown; } | null)?.consignment === true;
 			mainMenu = (value as { mainMenu?: unknown; } | null)?.mainMenu === true;
+			pvpQueue = (value as { pvpQueue?: unknown; } | null)?.pvpQueue === true;
 			jobSuitHidesArmor = (value as { jobSuitHidesArmor?: unknown; } | null)?.jobSuitHidesArmor === true;
 			moonlitThiefSuit = (value as { moonlitThiefSuit?: unknown; } | null)?.moonlitThiefSuit === true;
 			fellowRiding = (value as { fellowRiding?: unknown; } | null)?.fellowRiding === true;
@@ -3710,6 +3717,16 @@ state here before a command can claim a native wire conversation.
 					opcode: OP_DYNAMIC_RANKING_REQUEST,
 					payload: new Uint8Array( [ dynamicRankingBoardByte( command.board ) ] )
 				} );
+			}
+			if (
+				command.kind === "pvp-duel-join" || command.kind === "pvp-duel-leave" ||
+				command.kind === "pvp-duel-status" ||
+				command.kind === "pvp-duel-board"
+			) {
+				// Port-only, custom (SRO_PVP_QUEUE): 0x7FE1, the ranked
+				// duel's asks. Not entered yet sends nothing.
+				if ( !localGid ) return null;
+				return sendFrame( { opcode: OP_PVP_DUEL_REQUEST, payload: pvpDuelCommandBody( command ) } );
 			}
 			if ( command.kind === "title-window" ) {
 				// The Title window's ask (#3502): 0x7FDB, empty body.
@@ -6012,6 +6029,15 @@ Packet handling must not depend on which HUD panel is currently open.
 				// Port-only (#4960): the Dynamic Ranking answer
 				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
 				if ( dynamicRanking.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// Port-only, custom: the ranked duel's events
+				// (pvp-duel.ts), under SRO_PVP_QUEUE.
+				if ( pvpDuel.receive( frame ) ) {
+					for ( const notice of pvpDuel.takeNotices() ) {
+						notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+					}
 					dirty = true;
 					return true;
 				}
@@ -8375,6 +8401,7 @@ The published plane when something changed since the last take, else null.
 				...(tradeTiers ? { tradeTiers } : {}),
 				...(consignment ? { consignment } : {}),
 				...(mainMenu ? { mainMenu } : {}),
+				...(pvpQueue ? { pvpQueue } : {}),
 				...(jobSuitHidesArmor ? { jobSuitHidesArmor } : {}),
 				...(moonlitThiefSuit ? { moonlitThiefSuit } : {}),
 				...(fellowRiding ? { fellowRiding } : {}),
@@ -8500,6 +8527,8 @@ The published plane when something changed since the last take, else null.
 				// Port-only (#4960): the Dynamic Ranking answer
 				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
 				dynamicRanking: dynamicRanking.current(),
+				// Port-only, custom: the ranked duel's feed (pvp-duel.ts).
+				pvpDuel: pvpDuel.current(),
 				// The owned titles and the one worn (title-window.ts,
 				// #3502), answered on the Title window's ask.
 				titleWindow: titleWindow.current(),

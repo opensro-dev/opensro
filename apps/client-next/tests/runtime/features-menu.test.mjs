@@ -158,6 +158,7 @@ test("every port-only window lists in order, each opening its own window", () =>
 		uniqueStatus: true,
 		uniqueHistory: true,
 		dynamicRanking: true,
+		pvpKings: true,
 		jobHonor: true,
 		news: true,
 		collectionBook: true
@@ -169,6 +170,7 @@ test("every port-only window lists in order, each opening its own window", () =>
 		"toggle-window:Unique Status",
 		"toggle-window:Unique History",
 		"toggle-window:Dynamic Ranking",
+		"toggle-window:PvP Kings",
 		"toggle-window:Job Honor Rank",
 		"achievements-open",
 		"toggle-window:Changelog",

@@ -644,6 +644,18 @@ import { createUniqueHistoryHud } from "./hud/unique-history-hud";
 import { UNIQUE_HISTORY_HEIGHT, UNIQUE_HISTORY_WIDTH, uniqueHistoryView } from "./hud/unique-history-view";
 import { createDynamicRankingHud } from "./hud/dynamic-ranking-hud";
 import { DYNAMIC_RANKING_HEIGHT, DYNAMIC_RANKING_WIDTH, dynamicRankingView } from "./hud/dynamic-ranking-view";
+import { createPvpDuelHud } from "./hud/pvp-duel-hud";
+import { PVP_DUEL_ID_PREFIX, PVP_KINGS_PANEL, PVP_QUEUE_PANEL } from "@/engine/foundation/gameplay/pvp-duel";
+import {
+	PVP_KINGS_HEIGHT,
+	PVP_KINGS_WIDTH,
+	PVP_QUEUE_HEIGHT,
+	PVP_QUEUE_WIDTH,
+	pvpDuelLiveMatch,
+	pvpDuelOverlay,
+	pvpKingsView,
+	pvpQueueView
+} from "./hud/pvp-duel-view";
 import { createTitleWindowHud } from "./hud/title-window-hud";
 import {
 	ACHIEVEMENT_PAGE,
@@ -1091,7 +1103,7 @@ import { createPartyWindowV1696 } from "./hud/party-window-v1696";
 import { createPartyMatchCardV1696 } from "./hud/v1696-party-match-card";
 import { createMinimapHud } from "./hud/minimap-hud";
 import { createChatHud } from "./hud/chat-hud";
-import { createGuideIconsHud } from "./hud/guide-icons-hud";
+import { createGuideIconsHud, PVP_DUEL_ICON_ID } from "./hud/guide-icons-hud";
 import { createMainPopupHud } from "./hud/main-popup-hud";
 import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
 import type { CloseControlId, UiAuthoredFrame } from "./frame/frame-contract";
@@ -2191,6 +2203,8 @@ export function createUi( ports: UiPorts ) {
 	const uniqueStatusHud = createUniqueStatusHud( () => extensions.uniqueNotifyBook?.() ?? {} );
 	const uniqueHistoryHud = createUniqueHistoryHud();
 	const dynamicRankingHud = createDynamicRankingHud();
+	// Port-only, custom (SRO_PVP_QUEUE): the ranked duel's HUD state.
+	const pvpDuelHud = createPvpDuelHud();
 	// The later client's Title window (#3502): its pick and scroll.
 	const titleWindowHud = createTitleWindowHud();
 	// Port-only (#3531): the Unique Status window's last drawn list (its
@@ -3732,6 +3746,17 @@ export function createUi( ports: UiPorts ) {
 			// while the window stays open.
 			sendGameplay( { kind: "dynamic-ranking", board: dynamicRankingHud.state().board } );
 			dynamicRankingHud.noteAsked( performance.now() );
+		}
+		if ( next === PVP_QUEUE_PANEL ) {
+			// Port-only, custom (SRO_PVP_QUEUE): opening the queue window
+			// asks for the player's standings and queue (0x7FE1); the
+			// draw re-asks while it is open or the player is queued.
+			sendGameplay( pvpDuelHud.statusOpened( Date.now() ) );
+		}
+		if ( next === PVP_KINGS_PANEL ) {
+			// Port-only, custom (SRO_PVP_QUEUE): opening the board asks
+			// for its page (0x7FE1); the draw re-asks while it is open.
+			sendGameplay( pvpDuelHud.boardOpened( Date.now() ) );
 		}
 		if ( next === "Title" ) {
 			// The Title window (#3502): opening it asks the shard for
@@ -7301,6 +7326,16 @@ export function createUi( ports: UiPorts ) {
 				}
 				dirty = true;
 			}
+		} else if ( id === PVP_DUEL_ICON_ID ) {
+			// Port-only, custom (SRO_PVP_QUEUE): the right column's
+			// crossed swords toggle the queue window.
+			togglePanel( PVP_QUEUE_PANEL );
+		} else if ( id.startsWith( PVP_DUEL_ID_PREFIX ) ) {
+			// The duel's controls (hud/pvp-duel-hud.ts): queue asks and
+			// the board's tabs and pager.
+			const command = pvpDuelHud.click( id, Date.now() );
+			if ( command ) sendGameplay( command );
+			dirty = true;
 		} else if ( id.startsWith( "title-window-" ) ) {
 			// The Title window (#3502): its row picks and list steps; a
 			// Wear or Untitle click sends the choice it armed (0x7FDD).
@@ -13671,6 +13706,7 @@ export function createUi( ports: UiPorts ) {
 					uniqueStatusHud.reset();
 					uniqueHistoryHud.reset();
 					dynamicRankingHud.reset();
+					pvpDuelHud.reset();
 					titleWindowHud.reset();
 					eventCalendar.reset();
 					changelogHud.reset();
@@ -15184,7 +15220,11 @@ export function createUi( ports: UiPorts ) {
 				// #3910, the Experimental row) the Battle Arena's match clock,
 				// which the later client arms on the same CIFTimerWnd (VSRO
 				// 89FE64 on the begin, 89D1C4 on every match state).
-				const timerEndsAt = game?.flagWar?.timerEndsAt || game?.battleArena?.match?.timerEndsAt || 0;
+				// Port-only, custom: a duel's phase clock arms it too, its
+				// wall-clock end read onto the simulation clock.
+				const duelMatch = pvpDuelLiveMatch( game?.pvpDuel, Date.now() );
+				const duelEndsAt = duelMatch ? quickslotTime + duelMatch.phaseEndsAtMs - Date.now() : 0;
+				const timerEndsAt = game?.flagWar?.timerEndsAt || game?.battleArena?.match?.timerEndsAt || duelEndsAt;
 				if ( hudData && timerEndsAt ) {
 					const plate = hudData.windows.iftimerwnd;
 					if ( plate ) {
@@ -15769,6 +15809,52 @@ export function createUi( ports: UiPorts ) {
 					} ) );
 					endWindow( admission );
 				}
+				const pvpQueueOn = experimental.state().saved.pvpQueue && next.gameplay?.pvpQueue === true;
+				const pvpDuel = pvpQueueOn ? next.gameplay?.pvpDuel ?? null : null;
+				if ( panel === PVP_QUEUE_PANEL && hudData && pvpQueueOn ) {
+					// Port-only, custom (SRO_PVP_QUEUE): the queue window's
+					// drawing is hud/pvp-duel-view.ts's ops.
+					const admission = beginWindow();
+					const [px, py] = windowOrigin( PVP_QUEUE_PANEL, [
+						(w - PVP_QUEUE_WIDTH) / 2,
+						(h - PVP_QUEUE_HEIGHT) / 3,
+						PVP_QUEUE_WIDTH,
+						PVP_QUEUE_HEIGHT
+					] );
+					const social = next.gameplay?.social;
+					paintArenaOps( pvpQueueView( {
+						origin: [ px, py ],
+						feed: pvpDuel,
+						party: {
+							size: social?.leader && next.gameplay ? partyMembers( next.gameplay ).length + 1 : 1,
+							leader: !!social?.leader && social.leader === social.self
+						},
+						now: Date.now()
+					} ) );
+					closeButton( px + PVP_QUEUE_WIDTH - 26, py + 10, panelCloseId( PVP_QUEUE_PANEL ) );
+					endWindow( admission );
+				}
+				if ( panel === PVP_KINGS_PANEL && hudData && pvpQueueOn ) {
+					// Port-only, custom: the PvP Kings board, re-asked while open.
+					const ask = pvpDuelHud.boardAskDue( Date.now() );
+					if ( ask ) sendGameplay( ask );
+					const admission = beginWindow();
+					const [px, py] = windowOrigin( PVP_KINGS_PANEL, [
+						(w - PVP_KINGS_WIDTH) / 2,
+						Math.max( 0, (h - PVP_KINGS_HEIGHT) / 3 ),
+						PVP_KINGS_WIDTH,
+						PVP_KINGS_HEIGHT
+					] );
+					const boardState = pvpDuelHud.state();
+					paintArenaOps( pvpKingsView( {
+						origin: [ px, py ],
+						board: pvpDuel?.board ?? null,
+						mode: boardState.boardMode,
+						page: boardState.boardPage
+					} ) );
+					closeButton( px + PVP_KINGS_WIDTH - 26, py + 10, panelCloseId( PVP_KINGS_PANEL ) );
+					endWindow( admission );
+				}
 				/*
 				================
 				paintArenaOps
@@ -15892,6 +15978,23 @@ export function createUi( ports: UiPorts ) {
 						state: battleArena.state(),
 						v1696: v1696Ui
 					} ) );
+				}
+				if ( hudData && phase === "world" && pvpQueueOn ) {
+					// Port-only, custom (SRO_PVP_QUEUE): the status re-ask while
+					// the queue window is open or the player queued
+					// (hud/pvp-duel-hud.ts), then the top-center queue pill,
+					// match line and verdict card.
+					const ask = pvpDuelHud.statusAsk( pvpDuel, panel === PVP_QUEUE_PANEL, Date.now() );
+					if ( ask ) sendGameplay( ask );
+					pvpDuelHud.noteFeed( pvpDuel, Date.now() );
+					if ( pvpDuel ) {
+						paintArenaOps( pvpDuelOverlay( {
+							screenWidth: w,
+							feed: pvpDuel,
+							now: Date.now(),
+							resultUntil: pvpDuelHud.state().resultUntil
+						} ) );
+					}
 				}
 				if ( panel === "Collection Book" && hudData ) {
 					const admission = beginWindow();
@@ -33921,6 +34024,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// gates whether an ask is ever answered, not the listing.
 					uniqueHistory: experimental.state().saved.uniqueHistory,
 					dynamicRanking: experimental.state().saved.dynamicRanking,
+					// Port-only, custom: the row and the shard's SRO_PVP_QUEUE,
+					// named at world entry.
+					pvpKings: experimental.state().saved.pvpQueue && next.gameplay?.pvpQueue === true,
 					jobHonor: experimental.state().saved.jobHonor,
 					// #4962: the player's row and the shard's SRO_MAIN_MENU.
 					news: experimental.state().saved.mainMenu && next.gameplay?.mainMenu === true,

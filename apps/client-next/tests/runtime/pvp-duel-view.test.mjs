@@ -1,0 +1,189 @@
+/*
+===========================================================================
+
+pvp-duel-view.test.mjs - the ranked duel's windows, overlay and HUD state
+
+The queue window offers each mode only when the player can start it,
+the overlay shows the queue pill, the match line, the leash warning and
+the verdict card in their turns and nothing once a match is over, the
+PvP Kings window crowns the first place and pages, and the HUD owner
+turns clicks into the server's asks and keeps the status cadence.
+Port-only, custom (SRO_PVP_QUEUE).
+
+===========================================================================
+*/
+import "../helpers/native-source-loader.mjs";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+const { pvpDuelOverlay, pvpKingsView, pvpQueueView, clock } = await import(
+	"../../src/engine/runtime/ui/hud/pvp-duel-view.ts"
+);
+const { createPvpDuelHud, STATUS_MS } = await import(
+	"../../src/engine/runtime/ui/hud/pvp-duel-hud.ts"
+);
+
+const NOW = 1_000_000;
+const STANDING = { rating: 1016, wins: 3, losses: 1, rank: 2 };
+const UNRATED = { rating: 0, wins: 0, losses: 0, rank: 0 };
+
+/*
+================
+feed
+
+A feed with the given overrides.
+================
+*/
+/**
+ * @param {Partial<import("../../src/engine/contracts/pvp-duel.ts").PvpDuelFeed>} overrides
+ * @returns {import("../../src/engine/contracts/pvp-duel.ts").PvpDuelFeed}
+ */
+function feed( overrides = {} ) {
+	return {
+		available: true,
+		standings: [ STANDING, UNRATED ],
+		queue: null,
+		match: null,
+		leashForfeitAtMs: null,
+		result: null,
+		resultRevision: 0,
+		board: null,
+		revision: 1,
+		...overrides
+	};
+}
+
+/*
+================
+match
+================
+*/
+/**
+ * @param {Partial<import("../../src/engine/contracts/pvp-duel.ts").PvpDuelMatch>} overrides
+ * @returns {import("../../src/engine/contracts/pvp-duel.ts").PvpDuelMatch}
+ */
+function match( overrides = {} ) {
+	return {
+		mode: 1,
+		phase: "countdown",
+		phaseEndsAtMs: NOW + 14_000,
+		round: 1,
+		ours: 0,
+		theirs: 0,
+		region: 1,
+		x: 0,
+		z: 0,
+		radius: 500,
+		fighters: [],
+		...overrides
+	};
+}
+
+/*
+================
+texts / buttons
+================
+*/
+const texts = ops => ops.filter( op => op.kind === "text" ).map( op => op.value );
+const buttons = ops => ops.filter( op => op.kind === "button" ).map( op => op.id );
+
+test("the queue window waits for the status answer", () => {
+	const ops = pvpQueueView( { origin: [ 0, 0 ], feed: null, party: { size: 1, leader: false }, now: NOW } );
+	assert.deepEqual( buttons( ops ), [] );
+	assert.ok( texts( ops ).includes( "Asking the shard..." ) );
+});
+
+test("the queue window offers 2v2 only to the leader of a party of two", () => {
+	const solo = pvpQueueView( { origin: [ 0, 0 ], feed: feed(), party: { size: 1, leader: false }, now: NOW } );
+	assert.deepEqual( buttons( solo ), [ "pvp-duel-join:1" ] );
+	assert.ok( texts( solo ).includes( "Needs a party of exactly two." ) );
+	assert.ok( texts( solo ).includes( "Rating 1016" ) );
+	assert.ok( texts( solo ).includes( "Rank #2" ) );
+	const member = pvpQueueView( { origin: [ 0, 0 ], feed: feed(), party: { size: 2, leader: false }, now: NOW } );
+	assert.ok( texts( member ).includes( "Only the party leader can queue." ) );
+	const leader = pvpQueueView( { origin: [ 0, 0 ], feed: feed(), party: { size: 2, leader: true }, now: NOW } );
+	assert.deepEqual( buttons( leader ), [ "pvp-duel-join:1", "pvp-duel-join:2" ] );
+});
+
+test("a queued player sees only Leave, and the window counts the wait", () => {
+	const queued = feed( { queue: { mode: 1, sinceMs: NOW - 42_000, estimateMs: 70_000 } } );
+	const ops = pvpQueueView( { origin: [ 0, 0 ], feed: queued, party: { size: 2, leader: true }, now: NOW } );
+	assert.deepEqual( buttons( ops ), [ "pvp-duel-leave" ] );
+	assert.ok( texts( ops ).includes( "Searching 0:42  -  estimated 1:10" ) );
+});
+
+test("the overlay walks the queue, the match, the leash and the verdict", () => {
+	const at = ( f, resultUntil = 0 ) =>
+		texts( pvpDuelOverlay( { screenWidth: 1024, feed: f, now: NOW, resultUntil } ) );
+	assert.deepEqual( at( feed() ), [] );
+	const pill = at( feed( { queue: { mode: 2, sinceMs: NOW - 42_000, estimateMs: 70_000 } } ) );
+	assert.ok( pill.includes( "Finding 2 vs 2 match  0:42" ) );
+	assert.ok( pill.includes( "Estimated wait 1:10" ) );
+	assert.ok( at( feed( { match: match() } ) ).includes( "Protected - the round starts in 0:14" ) );
+	const fight = match( { phase: "fight", phaseEndsAtMs: NOW + 83_000, round: 2, ours: 1 } );
+	assert.ok( at( feed( { match: fight } ) ).includes( "FIGHT!  1:23 left" ) );
+	assert.ok( at( feed( { match: fight } ) ).includes( "Round 2" ) );
+	const leashed = feed( { match: fight, leashForfeitAtMs: NOW + 4_000 } );
+	assert.ok( at( leashed ).includes( "Return to the fight! Forfeit in 0:04" ) );
+	const over = match( { phase: "over", phaseEndsAtMs: NOW - 1 } );
+	assert.deepEqual( at( feed( { match: over } ) ), [] );
+	const won = feed( { match: over, result: { outcome: "win", delta: 16, rating: 1016 }, resultRevision: 1 } );
+	const card = pvpDuelOverlay( { screenWidth: 1024, feed: won, now: NOW, resultUntil: NOW + 1 } );
+	assert.ok( card.some( op => op.kind === "image" && op.path.includes( "gil_win" ) ) );
+	assert.ok( texts( card ).includes( "Rating +16  (1016)" ) );
+	assert.deepEqual( at( won, NOW - 1 ), [] );
+});
+
+test("the PvP Kings window crowns the first place and pages", () => {
+	const rows = [ 1, 2, 3, 4 ].map( rank => ({
+		rank,
+		name: "P" + rank,
+		level: 80,
+		rating: 1100 - rank,
+		wins: 4,
+		losses: 1
+	}) );
+	/** @type {import("../../src/engine/contracts/pvp-duel.ts").PvpDuelBoard} */
+	const board = { mode: 1, page: 0, pages: 2, total: 14, rows, own: rows[3] };
+	const ops = pvpKingsView( { origin: [ 0, 0 ], board, mode: 1, page: 0 } );
+	assert.ok( texts( ops ).includes( "PvP King" ) );
+	assert.ok( texts( ops ).includes( "Page 1 / 2" ) );
+	assert.ok( texts( ops ).includes( "80%" ) );
+	assert.ok( buttons( ops ).includes( "pvp-duel-board-next" ) );
+	assert.ok( !buttons( ops ).includes( "pvp-duel-board-previous" ) );
+	const other = pvpKingsView( { origin: [ 0, 0 ], board, mode: 2, page: 0 } );
+	assert.ok( texts( other ).includes( "Waiting for the shard's answer." ) );
+});
+
+test("the HUD turns clicks into asks and keeps the status cadence", () => {
+	const hud = createPvpDuelHud();
+	assert.deepEqual( hud.click( "pvp-duel-join:2", NOW ), { kind: "pvp-duel-join", mode: 2 } );
+	assert.deepEqual( hud.click( "pvp-duel-leave", NOW ), { kind: "pvp-duel-leave" } );
+	assert.deepEqual( hud.click( "pvp-duel-board-mode:2", NOW ), { kind: "pvp-duel-board", mode: 2, page: 0 } );
+	assert.deepEqual( hud.click( "pvp-duel-board-next", NOW ), { kind: "pvp-duel-board", mode: 2, page: 1 } );
+	assert.equal( hud.click( "pvp-duel-join:9", NOW ), null );
+	assert.equal( hud.statusAsk( null, false, NOW ), null, "nothing asks while the window is shut" );
+	assert.deepEqual( hud.statusOpened( NOW ), { kind: "pvp-duel-status" } );
+	assert.equal( hud.statusAsk( null, true, NOW + STATUS_MS - 1 ), null );
+	assert.ok( hud.statusAsk( null, true, NOW + STATUS_MS ) );
+	const queued = feed( { queue: { mode: 1, sinceMs: NOW, estimateMs: 0 } } );
+	assert.ok( hud.statusAsk( queued, false, NOW + 2 * STATUS_MS ), "a queued player keeps the estimate fresh" );
+	assert.equal( hud.statusAsk( feed(), false, NOW + 10 * STATUS_MS ), null );
+	hud.noteFeed( feed( { result: { outcome: "loss", delta: -9, rating: 991 }, resultRevision: 1 } ), NOW );
+	assert.ok( hud.state().resultUntil > NOW );
+});
+
+test("a board that shrank under the open window moves the pager to its last page", () => {
+	const hud = createPvpDuelHud();
+	for ( let i = 0; i < 4; i++ ) hud.click( "pvp-duel-board-next", NOW );
+	assert.equal( hud.state().boardPage, 4 );
+	/** @type {import("../../src/engine/contracts/pvp-duel.ts").PvpDuelBoard} */
+	const last = { mode: 1, page: 1, pages: 2, total: 14, rows: [], own: null };
+	hud.noteFeed( feed( { board: last } ), NOW );
+	assert.equal( hud.state().boardPage, 1 );
+	assert.deepEqual( hud.click( "pvp-duel-board-previous", NOW ), { kind: "pvp-duel-board", mode: 1, page: 0 } );
+});
+
+test("the clock never reads negative", () => {
+	assert.equal( clock( -5 ), "0:00" );
+	assert.equal( clock( 61_001 ), "1:02" );
+});

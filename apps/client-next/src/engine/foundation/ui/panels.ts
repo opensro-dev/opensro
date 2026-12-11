@@ -38,6 +38,9 @@ export function uiPanels() {
 		"Chat",
 		"Collection Book",
 		"Dynamic Ranking",
+		// Port-only, custom (SRO_PVP_QUEUE): the duel queue and its board.
+		"PvP Queue",
+		"PvP Kings",
 		"Event Calendar",
 		"Experimental",
 		"Fortress war application",

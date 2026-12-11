@@ -17,6 +17,7 @@ This module only decides the entries; platform/feature-menu.ts draws them.
 
 ===========================================================================
 */
+import { PVP_KINGS_PANEL } from "@/engine/foundation/gameplay/pvp-duel";
 import type { UiFeatureMenuEntry } from "@/engine/contracts/ui";
 
 // The click each entry sends (ui.ts window routes and the market's toggle).
@@ -33,6 +34,7 @@ const UNIQUE_STATUS_PANEL = "Unique Status";
 const JOB_HONOR_PANEL = "Job Honor Rank";
 const UNIQUE_HISTORY_PANEL = "Unique History";
 const DYNAMIC_RANKING_PANEL = "Dynamic Ranking";
+
 // The Achievements entry opens the Title window on its Achievement page
 // (#6176, ui.ts routes the id; again while that page shows closes it).
 export const ACHIEVEMENTS_OPEN_ID = "achievements-open";
@@ -63,6 +65,9 @@ export interface FeatureMenuState {
 	readonly uniqueStatus: boolean;
 	readonly uniqueHistory: boolean;
 	readonly dynamicRanking: boolean;
+	// The PvP Kings board: the player's row and a shard that answered
+	// the duel status (SRO_PVP_QUEUE).
+	readonly pvpKings?: boolean;
 	readonly jobHonor: boolean;
 	readonly news: boolean;
 	readonly collectionBook: boolean;
@@ -111,6 +116,7 @@ export function featureMenuEntries( state: FeatureMenuState ): readonly UiFeatur
 	if ( state.uniqueStatus ) entries.push( toggleEntry( state, UNIQUE_STATUS_PANEL, "unique" ) );
 	if ( state.uniqueHistory ) entries.push( toggleEntry( state, UNIQUE_HISTORY_PANEL, "history" ) );
 	if ( state.dynamicRanking ) entries.push( toggleEntry( state, DYNAMIC_RANKING_PANEL, "ranking" ) );
+	if ( state.pvpKings ) entries.push( toggleEntry( state, PVP_KINGS_PANEL, "pvp" ) );
 	if ( state.jobHonor ) entries.push( toggleEntry( state, JOB_HONOR_PANEL, "honor" ) );
 	if ( state.news ) {
 		entries.push(
