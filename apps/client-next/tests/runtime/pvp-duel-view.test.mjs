@@ -86,6 +86,12 @@ texts / buttons
 const texts = ops => ops.filter( op => op.kind === "text" ).map( op => op.value );
 const buttons = ops => ops.filter( op => op.kind === "button" ).map( op => op.id );
 
+test("the queue window waits for the status answer", () => {
+	const ops = pvpQueueView( { origin: [ 0, 0 ], feed: null, party: { size: 1, leader: false }, now: NOW } );
+	assert.deepEqual( buttons( ops ), [] );
+	assert.ok( texts( ops ).includes( "Asking the shard..." ) );
+});
+
 test("the queue window offers 2v2 only to the leader of a party of two", () => {
 	const solo = pvpQueueView( { origin: [ 0, 0 ], feed: feed(), party: { size: 1, leader: false }, now: NOW } );
 	assert.deepEqual( buttons( solo ), [ "pvp-duel-join:1" ] );
@@ -164,6 +170,17 @@ test("the HUD turns clicks into asks and keeps the status cadence", () => {
 	assert.equal( hud.statusAsk( feed(), false, NOW + 10 * STATUS_MS ), null );
 	hud.noteFeed( feed( { result: { outcome: "loss", delta: -9, rating: 991 }, resultRevision: 1 } ), NOW );
 	assert.ok( hud.state().resultUntil > NOW );
+});
+
+test("a board that shrank under the open window moves the pager to its last page", () => {
+	const hud = createPvpDuelHud();
+	for ( let i = 0; i < 4; i++ ) hud.click( "pvp-duel-board-next", NOW );
+	assert.equal( hud.state().boardPage, 4 );
+	/** @type {import("../../src/engine/contracts/pvp-duel.ts").PvpDuelBoard} */
+	const last = { mode: 1, page: 1, pages: 2, total: 14, rows: [], own: null };
+	hud.noteFeed( feed( { board: last } ), NOW );
+	assert.equal( hud.state().boardPage, 1 );
+	assert.deepEqual( hud.click( "pvp-duel-board-previous", NOW ), { kind: "pvp-duel-board", mode: 1, page: 0 } );
 });
 
 test("the clock never reads negative", () => {

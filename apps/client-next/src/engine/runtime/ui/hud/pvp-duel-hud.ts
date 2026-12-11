@@ -144,10 +144,15 @@ The open board's re-ask when it is due, else null.
 ================
 noteFeed
 
-A new verdict opens the card's window.
+A new verdict opens the card's window; a board answered at an earlier
+page than the one asked (the shard's last) moves the pager there.
 ================
 		*/
 		noteFeed( feed: PvpDuelFeed | null, now: number ) {
+			// The board shrank under the open window: the shard answered its
+			// last page, and the pager goes on from there.
+			const board = feed?.board;
+			if ( board && board.mode === boardMode && boardPage >= Math.max( 1, board.pages ) ) boardPage = board.page;
 			if ( !feed || feed.resultRevision === resultRevision ) return;
 			resultRevision = feed.resultRevision;
 			if ( feed.result ) resultUntil = now + PVP_VERDICT_MS;
