@@ -121,6 +121,10 @@ type gameWorldApplication struct {
 	// its fighters home before the sessions drain (port-only, #3910;
 	// a no-op while SRO_BATTLE_ARENA is off).
 	stopBattleArena func()
+	// stopPvpDuel voids every running ranked duel before the sessions
+	// drain, so each fighter's logout saves them at home (port-only,
+	// custom; nil while SRO_PVP_QUEUE is off).
+	stopPvpDuel     func()
 	settings        *settingsapi.SQLiteStore
 	skillCache      io.Closer
 	itemCache       io.Closer

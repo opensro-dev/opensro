@@ -36,6 +36,9 @@ func (application *gameWorldApplication) drainNetwork() error {
 	if application.stopBattleArena != nil {
 		application.stopBattleArena()
 	}
+	if application.stopPvpDuel != nil {
+		application.stopPvpDuel()
+	}
 	if application.preserveArenaRewards != nil {
 		application.preserveArenaRewards()
 	}

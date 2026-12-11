@@ -21,6 +21,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/platform/jobhonor"
+	"opensro.online/server/internal/platform/pvprating"
 	"opensro.online/server/internal/platform/sealboard"
 	"opensro.online/server/internal/transport"
 )
@@ -394,6 +395,8 @@ func TestSchemaDescribesEveryEncodedAnswer(t *testing.T) {
 		return []jobhonor.Standing{{CharacterID: 1, Job: jobhonor.JobTrader, Points: 10, Rank: 1, Tier: jobhonor.TierKing}}, nil
 	}
 	s.src.JobHonorPrevious = func() ([]jobhonor.Standing, time.Time, error) { return nil, time.Time{}, nil }
+	// A rated visible character, so the PvP board's rows meet the schema.
+	s.src.PvpBoard = func(int) []pvprating.Rating { return []pvprating.Rating{{CharacterID: 1, Rating: 1016, Wins: 1}} }
 	// The Contributor title's read answers for a contributor, so its schema meets a real answer.
 	group := &titleGroup{accounts: []string{"alpha", "beta"}, holder: "alpha"}
 	s.src.ContributorTitleOf = group.title
@@ -414,6 +417,7 @@ func TestSchemaDescribesEveryEncodedAnswer(t *testing.T) {
 		"/public/v1/leaderboards/uniques":     "/public/v1/leaderboards/uniques",
 		"/public/v1/leaderboards/seals":       "/public/v1/leaderboards/seals",
 		"/public/v1/leaderboards/job-honor":   "/public/v1/leaderboards/job-honor",
+		"/public/v1/leaderboards/pvp":         "/public/v1/leaderboards/pvp",
 		"/public/v1/firsts":                   "/public/v1/firsts",
 		"/public/v1/characters":               "/public/v1/characters?q=k",
 		"/public/v1/characters/{name}":        "/public/v1/characters/Kekw",

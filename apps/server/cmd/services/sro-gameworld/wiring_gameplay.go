@@ -64,6 +64,7 @@ import (
 	"opensro.online/server/internal/game/world/worldarea"
 	"opensro.online/server/internal/platform/attendance"
 	"opensro.online/server/internal/platform/jobhonor"
+	"opensro.online/server/internal/platform/pvprating"
 	"opensro.online/server/internal/transport"
 )
 
@@ -85,6 +86,9 @@ type gameplayPlane struct {
 	textdataDir string
 	// jobHonor is the job honor ledger the public board reads; nil off.
 	jobHonor *jobhonor.Service
+	// pvpRating is the ranked duel's ledger the public board reads; nil
+	// off (wiring_pvpduel.go).
+	pvpRating *pvprating.Service
 	// honor is the honor source this boot runs (wiring_honor.go): the
 	// native camp source, or Activity Honor's when honorEngine is
 	// set (SRO_ACTIVITY_HONOR, port-only).

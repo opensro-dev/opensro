@@ -43,6 +43,7 @@ import (
 	"opensro.online/server/internal/game/social/chatfeed"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/platform/jobhonor"
+	"opensro.online/server/internal/platform/pvprating"
 	"opensro.online/server/internal/platform/sealboard"
 	"opensro.online/server/internal/transport"
 )
@@ -196,6 +197,10 @@ type Sources struct {
 	// snapshot. Nil leaves the board unserved (404): SRO_JOB_HONOR off.
 	JobHonorCurrent  func() ([]jobhonor.Standing, error)
 	JobHonorPrevious func() ([]jobhonor.Standing, time.Time, error)
+	// PvpBoard reads the ranked duel's Elo ledger (platform/pvprating):
+	// one mode's rated characters, best first. Nil leaves the PvP Kings
+	// board unserved (404): SRO_PVP_QUEUE off.
+	PvpBoard func(mode int) []pvprating.Rating
 	// CensusPeople returns the player census's two public counts
 	// (people online now, unique people over 7 days); ok is false
 	// while the census cannot answer. Nil while the connection
@@ -311,6 +316,10 @@ func (s *Service) Handler() http.Handler {
 	// The job honor board likewise exists only while its ledger is wired.
 	if s.src.JobHonorCurrent != nil {
 		mux.HandleFunc("GET /public/v1/leaderboards/job-honor", s.cached(boardsMaxAge, s.jobHonorBoard))
+	}
+	// And the PvP Kings board while the duel's ledger is wired.
+	if s.src.PvpBoard != nil {
+		mux.HandleFunc("GET /public/v1/leaderboards/pvp", s.cached(boardsMaxAge, s.pvpBoard))
 	}
 	mux.HandleFunc("GET /public/v1/firsts", s.cached(boardsMaxAge, s.firsts))
 	mux.HandleFunc("GET /public/v1/characters", s.cached(charactersMaxAge, s.search))
