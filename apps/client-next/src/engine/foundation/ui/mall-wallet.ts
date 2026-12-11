@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-mall-wallet.ts - the Silk wallet's captions and hover help (port-only)
+mall-wallet.ts - the mall wallet's captions and hover help (port-only)
 
 The port's mall wallet holds three Silk balances (#4133), and players
 could not tell them apart (#4480). This module is the one owner of what
@@ -24,6 +24,11 @@ Silk"), the name the purchase dialog already prints.
 
 The hourly rate and the cap are shard settings, so no help names them.
 
+  * Activity Honor (port-only, custom, owner 2026-12-11): the balance the
+    Honor Shop's goods are paid from, shown under Bonus Silk while the
+    mall sells them (foundation/ui/mall-honor.ts). No client string names
+    the balance, so its caption is the port's, as the shop's is.
+
 ===========================================================================
 */
 
@@ -34,6 +39,12 @@ export const EARNED_SILK_CAPTION = "Earned Silk";
 export const BONUS_SILK_CAPTION_KEY = "UIIT_CTL_SILK_INQUIRY_GIFT_SILK";
 
 export type SilkWalletKind = "silk" | "earned" | "bonus";
+
+// The Activity Honor row's caption and help: the balance's own name in
+// the port (the Honor Shop and the HUD call it Activity Honor).
+export const HONOR_WALLET_CAPTION = "Activity Honor";
+export const HONOR_WALLET_HELP =
+	"Activity Honor: earned by playing in the world. Goods priced in it cost Activity Honor and gold, never Silk, and are bound to this character.";
 
 const SILK_HELP =
 	"Silk: your main balance, from starter Silk, staff grants and your consignment market sales. Item Mall goods it pays for are account-bound.";

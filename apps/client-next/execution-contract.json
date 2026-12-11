@@ -409,6 +409,21 @@
 			]
 		},
 		{
+			"consumer": "src/engine/foundation/ui/commerce-tooltip.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"lookup"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/mall-honor.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy",
+				"lookup"
+			]
+		},
+		{
 			"consumer": "src/engine/foundation/gameplay/fortress-production.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [

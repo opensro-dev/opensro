@@ -182,6 +182,9 @@ type Catalog struct {
 	// (the v1.188 server's package price check, "(%s) register gold
 	// price."), so a data defect is reported instead of a silent gap.
 	Unpriced []string
+	// emptied names the tabs a withholding pass left with no goods
+	// (withhold.go): the shop stops showing them (Emptied).
+	emptied map[int32]bool
 }
 
 /*

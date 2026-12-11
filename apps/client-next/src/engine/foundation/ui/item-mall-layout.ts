@@ -11,6 +11,8 @@ Premium tab captions use the server's labels, including carried v1.696 tabs.
 */
 
 import type { AuthoredControl, AuthoredLayout } from "./authored-layout";
+import type { MallOffer, MallState } from "@/engine/contracts/item-mall";
+import { mallHonorOffer, mallHonorOutcomeText, mallHonorRows } from "./mall-honor";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 
 export const MALL_MENU_COUNT = 8;
@@ -397,17 +399,21 @@ the buttons sit at height - 40 (6BF92A/6BF956). Zero-cost rows are
 still present when their authored currency bit is set. The port-only
 outcome line (#4133) takes one more such step under the last currency
 row and the window grows for it too, so the notice never lands on a
-currency row and the buttons stay below it (#4424).
+currency row and the buttons stay below it (#4424). An Honor Shop good
+(port-only, mall-honor.ts) authors no currency bit: its gold and honor
+rows take the Silk row's step instead.
 ================
 */
-export function mallCurrencyRows(
-	offer: import("@/engine/contracts/item-mall").MallOffer,
-	quantity: number,
-	points: number
-) {
+export function mallCurrencyRows( offer: MallOffer, quantity: number, points: number ) {
 	const ROW_START = 80, ROW_STEP = 22, GIFT_GROWTH = 20, BASE_HEIGHT = 155;
 	const rows: { y: number; amount: number; label: string; points: boolean; }[] = [];
 	let y = ROW_START, height = BASE_HEIGHT;
+	const honor = mallHonorOffer( offer ) ? mallHonorRows( offer, quantity ) : [];
+	for ( const row of honor ) {
+		y += ROW_STEP;
+		height += ROW_STEP;
+		rows.push( { y, amount: row.amount, label: row.label, points: false } );
+	}
 	for ( const currency of [ 2, 4, 16 ] ) {
 		if ( !(offer.currencyMask & currency) ) continue;
 		y += ROW_STEP;
@@ -445,7 +451,7 @@ the server's bound flag at delivery is the authority.
 ================
 */
 export function mallPurchaseTradable(
-	state: import("@/engine/contracts/item-mall").MallState,
+	state: MallState,
 	silkTotal: number,
 	giftSilkTotal: number,
 	points: number
@@ -459,18 +465,23 @@ export function mallPurchaseTradable(
 mallPurchaseOutcomeText
 
 The one confirm sentence (#4133): what mallPurchaseTradable decides,
-stated before the player buys. Every confirm dialog prints this and
-nothing else words the outcome, so the sentence cannot drift from the
-rule it reports.
+stated before the player buys, for quantity of each of offers with
+points spent. Every confirm dialog prints this and nothing else words
+the outcome, so the sentence cannot drift from the rule it reports.
+Honor Shop goods are bound to the character instead (mall-honor.ts).
 ================
 */
 export function mallPurchaseOutcomeText(
-	state: import("@/engine/contracts/item-mall").MallState,
-	silkTotal: number,
-	giftSilkTotal: number,
+	state: MallState,
+	offers: readonly MallOffer[],
+	quantity: number,
 	points: number,
 	many: boolean
 ): string {
+	const honor = mallHonorOutcomeText( offers, many );
+	if ( honor !== undefined ) return honor;
+	const silkTotal = offers.reduce( ( sum, offer ) => sum + offer.silk * quantity, 0 );
+	const giftSilkTotal = offers.reduce( ( sum, offer ) => sum + offer.giftSilk * quantity, 0 );
 	const tradable = mallPurchaseTradable( state, silkTotal, giftSilkTotal, points );
 	if ( many ) {
 		return tradable ?

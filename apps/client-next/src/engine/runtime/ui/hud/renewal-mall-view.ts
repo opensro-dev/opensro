@@ -40,7 +40,6 @@ import { type MallCategoryList, mallTabCaptionLater } from "@/engine/foundation/
 import {
 	RENEWAL_ART,
 	RENEWAL_GOODS_PER_PAGE,
-	RENEWAL_MALL_HEIGHT,
 	RENEWAL_MALL_TITLE_HEIGHT,
 	RENEWAL_MALL_WIDTH,
 	RENEWAL_WINDOW_FRAME,
@@ -65,9 +64,17 @@ import {
 	renewalAuthoredOp,
 	renewalButtonOp,
 	type RenewalMallColor as Color,
-	type RenewalMallOp
+	type RenewalMallOp,
+	renewalTextOp
 } from "@/engine/foundation/ui/renewal-mall-ops";
-import type { RenewalWalletBalance } from "@/engine/foundation/ui/renewal-mall-wallet";
+import {
+	renewalMallHeight,
+	renewalWalletGrowth,
+	renewalWalletRows,
+	type RenewalWalletBalance,
+	WALLET_BACKGROUND
+} from "@/engine/foundation/ui/renewal-mall-wallet";
+import { MALL_GOLD_KEY, MALL_HONOR_UNIT_KEY, mallGoldText, mallHonorOffer } from "@/engine/foundation/ui/mall-honor";
 import { renewalWalletOps } from "./renewal-mall-wallet-view";
 
 // The frame op carries a published part prefix (the authored controls'
@@ -168,6 +175,17 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	const copy = ( key: string ) => input.strings[key] || data.strings[key] || "";
 	const at = ( r: UiRect ): UiRect => [ ox + r[0], oy + r[1], r[2], r[3] ];
 	const control = ( name: string ) => renewalMallControl( data.window, name );
+	// The window grows under the wallet's extra rows (renewal-mall-wallet.ts):
+	// every authored control that reaches the wallet box's bottom - the
+	// frames and backgrounds around it - stretches as far.
+	const growth = renewalWalletGrowth( data.myInfo, renewalWalletRows( input.balance ) );
+	const infoOrigin = renewalMallControl( data.windowInfo, "GDR_ITEM_MALL_MYINFO" ).rect;
+	const walletBox = renewalMallControl( data.myInfo, WALLET_BACKGROUND ).rect;
+	const walletBottom = infoOrigin[1] + walletBox[1] + walletBox[3];
+	const grown = ( c: RenewalMallControl ): RenewalMallControl =>
+		c.rect[1] + c.rect[3] < walletBottom ?
+			c :
+			{ ...c, rect: [ c.rect[0], c.rect[1], c.rect[2], c.rect[3] + growth ] };
 
 	/*
 	================
@@ -275,7 +293,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	ops.push( {
 		kind: "frame",
 		prefix: RENEWAL_WINDOW_FRAME_URL,
-		rect: [ ox, oy, RENEWAL_MALL_WIDTH, RENEWAL_MALL_HEIGHT ]
+		rect: [ ox, oy, RENEWAL_MALL_WIDTH, renewalMallHeight( data, input.balance ) ]
 	} );
 	label(
 		copy( TITLE_KEY ),
@@ -296,7 +314,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 			"GDR_RENEWAL_ITEM_MALL_SEARCH_BG"
 		]
 	) {
-		authored( control( name ) );
+		authored( grown( control( name ) ) );
 	}
 
 	// The main page button and the category rail under it: every
@@ -371,6 +389,14 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 			0,
 			true
 		);
+		if ( mallHonorOffer( offer ) ) {
+			const inCard = (
+				c: RenewalMallControl
+			): UiRect => [ card[0] + c.rect[0], card[1] + c.rect[1], c.rect[2], c.rect[3] ];
+			const rects = { value: inCard( slotSilk ), mark: inCard( slotSilkMark ), count: inCard( slotCount ) };
+			ops.push( ...renewalHonorPrice( offer, rects, copy( MALL_HONOR_UNIT_KEY ), copy( MALL_GOLD_KEY ) ) );
+			continue;
+		}
 		label(
 			String( offer.silk ),
 			[ card[0] + slotSilk.rect[0], card[1] + slotSilk.rect[1], slotSilk.rect[2], slotSilk.rect[3] ],
@@ -531,6 +557,32 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 			label( copy( key ), rect, off ? MUTED : WHITE, 1 );
 		}
 	}
+	return ops;
+}
+
+/*
+================
+renewalHonorPrice
+
+An Honor Shop good's price on its card (port-only, mall-honor.ts): its
+Activity Honor where a silk offer prints its silk, the honor unit ("P",
+as the wallet's Activity Honor row and the shop's price line mark it)
+where the silk coin sits, and its gold on the count line, where a silk
+offer prints its gift silk.
+================
+*/
+function renewalHonorPrice(
+	offer: MallOffer,
+	rects: { readonly value: UiRect; readonly mark: UiRect; readonly count: UiRect; },
+	unitWord: string,
+	goldWord: string
+): RenewalMallOp[] {
+	const ops = [
+		renewalTextOp( String( offer.honor ), rects.value, GOLD, 2 ),
+		renewalTextOp( unitWord, rects.mark, WHITE, 1 )
+	];
+	const gold = mallGoldText( offer, goldWord );
+	if ( gold ) ops.push( renewalTextOp( gold, rects.count, WHITE, 2 ) );
 	return ops;
 }
 

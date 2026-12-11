@@ -94,9 +94,16 @@ type MallPackage struct {
 	// the goods' title, so a dress sold for good and for 1, 7 or 28
 	// days at four prices never looks like four copies of one good;
 	// 0 - and no JSON field - for anything sold to keep.
-	RentDays uint16     `json:"rentDays,omitempty"`
-	Code     string     `json:"-"`
-	Scraps   [][]string `json:"-"`
+	RentDays uint16 `json:"rentDays,omitempty"`
+	// HonorPrice and GoldPrice price a package the shard took off the
+	// silk mall for the Honor Shop and lists again at the Honor Shop's
+	// price (port-only, custom, owner 2026-12-11, mallhonor.go):
+	// Activity Honor and gold, with no silk, gift silk or points. Both
+	// 0 - and no JSON field - for every silk package.
+	HonorPrice uint64     `json:"honor,omitempty"`
+	GoldPrice  uint64     `json:"gold,omitempty"`
+	Code       string     `json:"-"`
+	Scraps     [][]string `json:"-"`
 }
 
 /*

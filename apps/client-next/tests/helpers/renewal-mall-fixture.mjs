@@ -321,7 +321,7 @@ export function view( mall, options = {} ) {
 	return renewalMallView( {
 		data,
 		browse,
-		balance: {
+		balance: options.balance ?? {
 			silk: 700,
 			earnedSilk: 25,
 			giftSilk: 20,

@@ -259,7 +259,6 @@ import {
 } from "@/engine/foundation/ui/item-mall-layout";
 import {
 	RENEWAL_GOODS_PER_PAGE,
-	RENEWAL_MALL_HEIGHT,
 	RENEWAL_MALL_WIDTH,
 	renewalMallOrigin,
 	renewalNameLayout
@@ -267,6 +266,13 @@ import {
 import { renewalMallPictures, renewalMallView } from "./hud/renewal-mall-view";
 import { createMallDoll } from "./hud/mall-doll";
 import { EARNED_SILK_CAPTION, silkWalletHelp } from "@/engine/foundation/ui/mall-wallet";
+import { renewalMallHeight } from "@/engine/foundation/ui/renewal-mall-wallet";
+import {
+	mallCompactPrice,
+	mallHonorBalanceText,
+	mallPriceAmount,
+	mallPriceUnitKey
+} from "@/engine/foundation/ui/mall-honor";
 import {
 	quickslotCooldownQuads,
 	inventoryItemCooldownQuads,
@@ -31601,9 +31607,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				and 9) centred on the window, as the native list is its
 				own window over the mall. Returns the shop origin to
 				draw at and the panel's screen rect to block input with.
+				height is the window's (renewal-mall-wallet.ts).
 				================
 				*/
-				function mallSilkPagePlace( origin: readonly [number, number] ) {
+				function mallSilkPagePlace( origin: readonly [number, number], height: number ) {
 					const shop = data.windows.ifitemmallshop!;
 					let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
 					for ( const node of authoredPaintOrder( shop ) ) {
@@ -31618,7 +31625,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					if ( !Number.isFinite( left ) ) return { sx: origin[0], sy: origin[1], block: null };
 					const sx = origin[0] + Math.round( (RENEWAL_MALL_WIDTH - (right - left)) / 2 ) - left;
-					const sy = origin[1] + Math.round( (RENEWAL_MALL_HEIGHT - (bottom - top)) / 2 ) - top;
+					const sy = origin[1] + Math.round( (height - (bottom - top)) / 2 ) - top;
 					const block: UiRect = [ sx + left, sy + top, right - left, bottom - top ];
 					return { sx, sy, block };
 				}
@@ -31689,7 +31696,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					mallText(
 						`Silk ${game.itemMall?.silk ?? 0}   Earned ${game.itemMall?.earnedSilk ?? 0}   Gift ${
 							game.itemMall?.giftSilk ?? 0
-						}   Points ${game.itemMall?.points ?? 0}`,
+						}   Points ${game.itemMall?.points ?? 0}${mallHonorBalanceText( game.itemMall )}`,
 						[ margin, 52, Math.max( 1, contentWidth - 64 ), 28 ]
 					);
 					if ( state.pointDialog || state.selected || state.question ) {
@@ -31770,8 +31777,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							mallText(
 								mallPurchaseOutcomeText(
 									game.itemMall,
-									offer.silk * state.quantity,
-									offer.giftSilk * state.quantity,
+									[ offer ],
+									state.quantity,
 									state.points,
 									false
 								),
@@ -31816,13 +31823,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							if ( (question.kind === "basket" || question.kind === "worn") && game.itemMall ) {
 								// Port-only (#4133): as the single purchase above.
 								mallText(
-									mallPurchaseOutcomeText(
-										game.itemMall,
-										question.offers.reduce( ( sum, offer ) => sum + offer.silk, 0 ),
-										question.offers.reduce( ( sum, offer ) => sum + offer.giftSilk, 0 ),
-										state.points,
-										true
-									),
+									mallPurchaseOutcomeText( game.itemMall, question.offers, 1, state.points, true ),
 									[ dx, h - touch - margin - 40, dw, 32 ]
 								);
 							}
@@ -32036,7 +32037,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									cardWidth - 44,
 									36
 								] );
-								mallText( `Silk ${offer.silk}   Gift ${offer.giftSilk}`, [
+								mallText( mallCompactPrice( offer, hudCopy ), [
 									x + 4,
 									y + 40,
 									cardWidth - 8,
@@ -32120,8 +32121,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					itemMall.setPageSize( renewalMall ? RENEWAL_GOODS_PER_PAGE : MALL_ROWS_PER_PAGE );
 					state = itemMall.read( game.itemMall );
 					if ( renewalMall ) {
-						const origin = renewalMallOrigin( w, h );
-						const windowRect: UiRect = [ origin[0], origin[1], RENEWAL_MALL_WIDTH, RENEWAL_MALL_HEIGHT ];
+						const height = renewalMallHeight( renewalMall, game.itemMall );
+						const origin = renewalMallOrigin( w, h, height );
+						const windowRect: UiRect = [ origin[0], origin[1], RENEWAL_MALL_WIDTH, height ];
 						blocks.push( windowRect );
 						const ops = renewalMallView( {
 							data: renewalMall,
@@ -32255,7 +32257,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 						closeButton( origin[0] + RENEWAL_MALL_WIDTH - 26, origin[1] + 10, "item-mall-close" );
 						if ( state.silk.open ) {
-							const place = mallSilkPagePlace( origin );
+							const place = mallSilkPagePlace( origin, height );
 							if ( place.block ) blocks.push( place.block );
 							drawMallSilkPage( place.sx, place.sy );
 						}
@@ -32670,8 +32672,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										ry,
 										mallTitle( hudCopy( offer.name ), offer )
 									);
-									authoredText( mallControl( row, 10 ), rx, ry, String( offer.silk ) );
-									authoredText( mallControl( row, 8 ), rx, ry, hudCopy( "UIIT_STT_SILKMALL_SILK" ) );
+									authoredText( mallControl( row, 10 ), rx, ry, String( mallPriceAmount( offer ) ) );
+									authoredText( mallControl( row, 8 ), rx, ry, hudCopy( mallPriceUnitKey( offer ) ) );
 									const icon = iconPath( offer.icon );
 									if ( icon ) authoredImage( { ...mallControl( row, 1 ), texture: icon }, rx, ry );
 									const mark = state.categoriesLater ? mallBadgeMark( offer.badge ) : undefined;
@@ -32791,8 +32793,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							my,
 							mallPurchaseOutcomeText(
 								game.itemMall,
-								state.selected.silk * state.quantity,
-								state.selected.giftSilk * state.quantity,
+								[ state.selected ],
+								state.quantity,
 								state.points,
 								false
 							)
@@ -32985,13 +32987,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								{ ...template, rect: [ 16, layout.noticeY, layout.width - 32, 14 ] },
 								mx,
 								my,
-								mallPurchaseOutcomeText(
-									game.itemMall,
-									question.offers.reduce( ( sum, offer ) => sum + offer.silk, 0 ),
-									question.offers.reduce( ( sum, offer ) => sum + offer.giftSilk, 0 ),
-									state.points,
-									true
-								)
+								mallPurchaseOutcomeText( game.itemMall, question.offers, 1, state.points, true )
 							);
 						}
 						authoredLabeledButton(
@@ -33545,11 +33541,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							tooltip = [
 								{ value: mallTitle( lookup( offer.name ), offer ), color: 0xffffffff, heading: true },
 								...tooltipDescription( lookup( offer.description ) ),
-								...mallTooltipRows( offer, {
-									rollOfCloth: lookup( "UIIT_STT_ROLL_OF_CLOTH" ),
-									silk: lookup( "UIIT_STT_SILKMALL_SILK" ),
-									giftSilk: lookup( "UIIT_CTL_SILK_INQUIRY_GET_SILK" )
-								} )
+								...mallTooltipRows( offer, lookup )
 							];
 						}
 					}

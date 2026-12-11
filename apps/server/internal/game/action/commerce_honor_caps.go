@@ -49,17 +49,30 @@ func (rt *Runtime) honorCapRefusal(c *enterworld.Character, npc simulation.NpcDe
 	if !found || !offer.CharacterBound {
 		return nil
 	}
-	cap, member, capped := commerce.HonorDailyCapFor(offer.Ref.Codename)
+	return rt.honorCapRefusalFor(c, offer.Ref.Codename, offer.HonorAmount()*uint64(q.Quantity))
+}
+
+/*
+================
+honorCapRefusalFor
+
+The refusal of spending honor on an earned good over its daily cap, or
+nil when the good has no cap or the day has room. The Honor Shop's
+counter and the Item Mall's honor goods (itemmall_honor.go) share it,
+so one day's cap counts both.
+================
+*/
+func (rt *Runtime) honorCapRefusalFor(c *enterworld.Character, codename string, honor uint64) *OpResult {
+	cap, member, capped := commerce.HonorDailyCapFor(codename)
 	if !capped {
 		return nil
 	}
 	used, err := rt.honorCapUsed(c, cap)
 	if err != nil {
-		log.Errorf("commerce: daily cap of %s unread for %s: %v", offer.Ref.Codename, c.Name, err)
+		log.Errorf("commerce: daily cap of %s unread for %s: %v", codename, c.Name, err)
 		return honorCapRefused(honorCapReadNotice)
 	}
-	wanted := commerce.HonorCapUses(member, offer.HonorAmount()*uint64(q.Quantity))
-	if used+wanted <= cap.Limit {
+	if used+commerce.HonorCapUses(member, honor) <= cap.Limit {
 		return nil
 	}
 	return honorCapRefused(fmt.Sprintf(honorCapNotice, cap.Limit, cap.Label))
@@ -109,10 +122,22 @@ func honorSpendSource(offer commerce.Offer) string {
 	if !offer.CharacterBound || offer.Ref == nil {
 		return honor.SourceShop
 	}
-	if _, _, capped := commerce.HonorDailyCapFor(offer.Ref.Codename); !capped {
+	return earnedGoodSource(offer.Ref.Codename)
+}
+
+/*
+================
+earnedGoodSource
+
+The ledger source of honor spent on an earned good: a capped good's
+own, which its cap counts, else the shop's.
+================
+*/
+func earnedGoodSource(codename string) string {
+	if _, _, capped := commerce.HonorDailyCapFor(codename); !capped {
 		return honor.SourceShop
 	}
-	return commerce.HonorShopSource(offer.Ref.Codename)
+	return commerce.HonorShopSource(codename)
 }
 
 /*

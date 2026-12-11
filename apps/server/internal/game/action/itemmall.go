@@ -116,6 +116,13 @@ type mallProjection struct {
 	Offers         []commerce.MallPackage `json:"offers"`
 	Items          []shopInventoryRow     `json:"items,omitempty"`
 	Error          string                 `json:"error,omitempty"`
+	// Honor is the buyer's Activity Honor while the mall sells goods
+	// for it, and HonorOffers those goods (itemmall_honor.go); no
+	// fields otherwise. Port-only. The goods ride their own list so a
+	// tab predating them, whose decoder refuses an offer with no silk
+	// currency, reads the silk mall it knows and never buys one.
+	Honor       *uint64                `json:"honor,omitempty"`
+	HonorOffers []commerce.MallPackage `json:"honorOffers,omitempty"`
 }
 
 /*
@@ -135,10 +142,12 @@ func (rt *Runtime) ConfigureMall(dir string, authority domain.MallAuthority, ext
 	if err := catalog.Hydrate(rt.deps.ItemReferences()); err != nil {
 		return err
 	}
+	loaded := append([]commerce.MallPackage(nil), catalog.Offers...)
 	rt.withholdUniqueOnlyGoods(catalog)
 	rt.withholdP2WScrolls(catalog)
 	rt.withholdPowerItems(catalog)
 	rt.withholdHonorUtility(catalog)
+	rt.relistHonorGoods(catalog, loaded)
 	rt.mallCatalog, rt.mallAuthority = catalog, authority
 	return nil
 }
@@ -259,8 +268,9 @@ func (rt *Runtime) registerMall(hub *transport.Hub) {
 mallFrame
 ================
 */
-func (rt *Runtime) mallFrame(balance domain.MallBalance, items []shopInventoryRow) (wire.Frame, error) {
-	payload, err := json.Marshal(mallProjection{Version: 1, MallBalance: balance, EarnedTradable: rt.MallEarnedTradable, Tabs: rt.mallCatalog.Tabs, Offers: rt.mallCatalog.Offers, Items: items})
+func (rt *Runtime) mallFrame(balance domain.MallBalance, honor *uint64, items []shopInventoryRow) (wire.Frame, error) {
+	offers, honorOffers := splitHonorOffers(rt.mallCatalog.Offers)
+	payload, err := json.Marshal(mallProjection{Version: 1, MallBalance: balance, EarnedTradable: rt.MallEarnedTradable, Tabs: rt.mallCatalog.Tabs, Offers: offers, Items: items, Honor: honor, HonorOffers: honorOffers})
 	return wire.Frame{Opcode: opMallCatalog, Payload: payload}, err
 }
 
@@ -286,7 +296,7 @@ func (rt *Runtime) HandleMallCatalog(division string, character *enterworld.Char
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
-	frame, err := rt.mallFrame(balance, nil)
+	frame, err := rt.mallFrame(balance, rt.mallHonorBalance(snapshot), nil)
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
@@ -386,6 +396,11 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 			return failureResult(wire.ErrCodeStorageAdditionLimit)
 		}
 	}
+	// Port-only, custom: an Honor Shop good back in the mall is paid in
+	// Activity Honor and gold, never silk (itemmall_honor.go).
+	if quote.Offer.HonorPrice > 0 {
+		return rt.purchaseMallForHonor(division, character, snapshot, request, quote)
+	}
 	rt.Pending.Clear(grounditem.PendingKey(division, character.Name))
 	var delivery []shopInventoryRow
 	var response []byte
@@ -423,7 +438,7 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 	if err != nil {
 		return commerceFailure(err)
 	}
-	frame, err := rt.mallFrame(balance, delivery)
+	frame, err := rt.mallFrame(balance, rt.mallHonorBalance(snapshot), delivery)
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}

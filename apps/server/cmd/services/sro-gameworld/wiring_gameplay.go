@@ -429,6 +429,12 @@ func newGameplayPlane(
 		return nil, err
 	}
 	extraGoods = append(extraGoods, earnGoods...)
+	// The same goods' Honor Shop prices: the mall lists the ones a switch
+	// took off it again at these prices, and the Honor Shop drops them
+	// (owner 2026-12-11, commerce/mallhonor.go). Nil while off.
+	if len(earnGoods) > 0 {
+		items.MallHonorPrices = commerce.MallHonorPrices(earnGoods)
+	}
 	// SRO_BATTLE_ARENA (port-only, not native, #3910): the arena coin
 	// store on its own two tabs (commerce/arenastore.go).
 	arenaGoods, err := commerce.ArenaStoreGoodsFromEnv()

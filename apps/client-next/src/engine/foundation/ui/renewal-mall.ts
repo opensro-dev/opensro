@@ -351,12 +351,18 @@ export function renewalMallControl( section: RenewalMallSection, name: string ):
 renewalMallOrigin
 
 The window's top-left: centered on the screen, never above or left of it.
+windowHeight is the window's own, taller than the authored 600 while the
+wallet holds an extra row (renewal-mall-wallet.ts renewalMallHeight).
 ================
 */
-export function renewalMallOrigin( width: number, height: number ): readonly [number, number] {
+export function renewalMallOrigin(
+	width: number,
+	height: number,
+	windowHeight = RENEWAL_MALL_HEIGHT
+): readonly [number, number] {
 	return [
 		Math.max( 0, Math.floor( (width - RENEWAL_MALL_WIDTH) / 2 ) ),
-		Math.max( 0, Math.floor( (height - RENEWAL_MALL_HEIGHT) / 2 ) )
+		Math.max( 0, Math.floor( (height - windowHeight) / 2 ) )
 	];
 }
 

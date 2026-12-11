@@ -9,13 +9,22 @@ wallet's balance rows with their hover help, and the Buy silk and
 Coupon buttons. The window owner (renewal-mall-view.ts) draws the rest
 of the window and appends these operations; the rows' room is
 foundation/ui/renewal-mall-wallet.ts's, their captions and help
-foundation/ui/mall-wallet.ts's.
+foundation/ui/mall-wallet.ts's. While the wallet holds the Activity
+Honor row (port-only, owner 2026-12-11) the box grows by a row and the
+buttons under it move down as far; the window grows with them
+(renewal-mall-view.ts).
 
 ===========================================================================
 */
 
 import type { UiRect } from "@/engine/contracts/ui";
-import { BONUS_SILK_CAPTION_KEY, EARNED_SILK_CAPTION, silkWalletHelp } from "@/engine/foundation/ui/mall-wallet";
+import {
+	BONUS_SILK_CAPTION_KEY,
+	EARNED_SILK_CAPTION,
+	HONOR_WALLET_CAPTION,
+	HONOR_WALLET_HELP,
+	silkWalletHelp
+} from "@/engine/foundation/ui/mall-wallet";
 import { renewalMallControl, type RenewalMallData } from "@/engine/foundation/ui/renewal-mall";
 import {
 	RENEWAL_GOLD,
@@ -29,8 +38,11 @@ import {
 import {
 	WALLET_BACKGROUND,
 	WALLET_GIFT_SILK,
+	WALLET_POINT,
 	WALLET_SILK,
 	type RenewalWalletBalance,
+	renewalWalletGrowth,
+	renewalWalletRows,
 	renewalWalletStep
 } from "@/engine/foundation/ui/renewal-mall-wallet";
 
@@ -82,7 +94,12 @@ export function renewalWalletOps( input: RenewalWalletInput ): RenewalMallOp[] {
 	const label = ( value: string, rect: UiRect, color = RENEWAL_WHITE, hAlign = 0 ) => {
 		if ( value ) ops.push( renewalTextOp( value, rect, color, hAlign ) );
 	};
-	push( renewalAuthoredOp( infoControl( WALLET_BACKGROUND ), ix, iy ) );
+	const rowCount = renewalWalletRows( input.balance );
+	const growth = renewalWalletGrowth( info, rowCount );
+	const box = infoControl( WALLET_BACKGROUND );
+	push(
+		renewalAuthoredOp( { ...box, rect: [ box.rect[0], box.rect[1], box.rect[2], box.rect[3] + growth ] }, ix, iy )
+	);
 	label( input.character.name, infoRect( "GDR_ITEM_MALL_MYINFO_NAME" ), RENEWAL_GOLD );
 	if ( input.character.level !== undefined ) {
 		label( "Lv. " + input.character.level, infoRect( "GDR_ITEM_MALL_MYINFO_LEVEL" ), RENEWAL_WHITE, 2 );
@@ -97,23 +114,39 @@ export function renewalWalletOps( input: RenewalWalletInput ): RenewalMallOp[] {
 	// (port-only, #4133) reuses the Silk row's controls and coin mark; Bonus
 	// Silk takes the client's own "Bonus Silk" caption, the name the
 	// classic window and the purchase dialog print, over the later string's
-	// "Gift Silk".
+	// "Gift Silk". Activity Honor (port-only) comes under Bonus Silk on the
+	// Point row's controls: its "P" mark is the unit honor prices print.
 	const tradable = input.balance?.earnedTradable === true;
 	const walletRows = [
 		{
 			caption: copy( infoControl( WALLET_SILK.caption ).text ),
 			names: WALLET_SILK,
 			amount: input.balance?.silk,
-			kind: "silk"
+			kind: "silk",
+			help: silkWalletHelp( "silk", tradable )
 		},
-		{ caption: EARNED_SILK_CAPTION, names: WALLET_SILK, amount: input.balance?.earnedSilk, kind: "earned" },
+		{
+			caption: EARNED_SILK_CAPTION,
+			names: WALLET_SILK,
+			amount: input.balance?.earnedSilk,
+			kind: "earned",
+			help: silkWalletHelp( "earned", tradable )
+		},
 		{
 			caption: copy( BONUS_SILK_CAPTION_KEY ) || copy( infoControl( WALLET_GIFT_SILK.caption ).text ),
 			names: WALLET_GIFT_SILK,
 			amount: input.balance?.giftSilk,
-			kind: "bonus"
+			kind: "bonus",
+			help: silkWalletHelp( "bonus", tradable )
+		},
+		{
+			caption: HONOR_WALLET_CAPTION,
+			names: WALLET_POINT,
+			amount: input.balance?.honor,
+			kind: "honor",
+			help: HONOR_WALLET_HELP
 		}
-	] as const;
+	].slice( 0, rowCount );
 	const walletStep = renewalWalletStep( info, walletRows.length );
 	const walletTop = infoControl( WALLET_SILK.value ).rect[1];
 	walletRows.forEach( ( row, index ) => {
@@ -139,18 +172,20 @@ export function renewalWalletOps( input: RenewalWalletInput ): RenewalMallOp[] {
 		ops.push( {
 			kind: "help",
 			id: "item-mall-renewal-wallet-" + row.kind,
-			text: silkWalletHelp( row.kind, tradable ),
+			text: row.help,
 			rect: [ caption[0], top, mark[0] + mark[2] - caption[0], bottom - top ]
 		} );
 	} );
-	// Buy silk and Coupon stay disabled, as the classic window's do.
+	// Buy silk and Coupon stay disabled, as the classic window's do,
+	// under the box as far down as it grew.
 	for ( const name of INFO_BUTTONS ) {
 		const node = infoControl( name );
+		const rect = infoRect( name );
 		ops.push( renewalButtonOp( node, "item-mall-renewal-" + node.id, node.text ? copy( node.text ) : "", true, [
 			ix,
-			iy
+			iy + growth
 		] ) );
-		label( copy( node.text ), infoRect( name ), RENEWAL_MUTED, 1 );
+		label( copy( node.text ), [ rect[0], rect[1] + growth, rect[2], rect[3] ], RENEWAL_MUTED, 1 );
 	}
 	return ops;
 }
