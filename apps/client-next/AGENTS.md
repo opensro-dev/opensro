@@ -18,6 +18,12 @@ root).
 - Module state is owned by one module and changed through its functions. Do
   not add another mutable `let` to a large closure such as `createUi`; give
   the state a named owner.
+- `ui.ts` has a hard line ceiling (`scripts/checks/size-ceiling.txt`): it
+  may only shrink. A window's state, clicks and drawing live in their own
+  modules under `runtime/ui/hud/` (a `*-hud.ts` state owner and a
+  `*-window.ts` drawer handed the frame's primitives); `ui.ts` only calls
+  them. Moving code out lowers the ceiling (`pnpm task check:source-size --
+  --update`).
 - Tools and profilers never patch source text (`.replace()` on a `.ts` file
   served through Playwright). Add an explicit instrumentation hook instead.
 - `execution-contract.json` is the reviewed source of truth for capabilities,

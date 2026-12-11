@@ -29,6 +29,17 @@ The ledger only shrinks:
 
 `--update` removes the entries that no longer apply. It never adds a file.
 
+size-ceiling.txt holds hard ceilings, as `path lines`, for files that may
+only shrink (ui.ts, whose createUi closure every window once grew into).
+It is the shared ledger ratchet (ledgerRatchet.mjs) over line counts:
+
+- a file longer than its ceiling fails the gate, whatever it adds;
+- a file shorter than its ceiling fails the gate until `--update` lowers
+  the ceiling, so lines a change removes are never spent again;
+- a ceiling whose file no longer exists fails the gate until `--update`.
+
+New code for a ceilinged file goes to a named owner module beside it.
+
 ===========================================================================
 */
 
@@ -36,6 +47,7 @@ import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { compareText } from "../build/shared/textOrder.mjs";
+import { evaluateLedgerRatchet, formatLedger, parseLedger } from "./ledgerRatchet.mjs";
 
 const MAX_SOURCE_LINES = 1000;
 const LEDGER_HEADER_LINES = 3;
@@ -47,6 +59,13 @@ const rebuildRoot = path.resolve(
 
 const checksDirectory = path.join( rebuildRoot, "scripts", "checks" );
 const sizeBaselinePath = path.join( checksDirectory, "size-baseline.txt" );
+const sizeCeilingPath = path.join( checksDirectory, "size-ceiling.txt" );
+const CEILING_HEADER_LINES = 3;
+const CEILING_WORDS = {
+	introduce: "a size ceiling",
+	ledger: "size-ceiling.txt",
+	updateCommand: "pnpm task check:source-size -- --update"
+};
 const formatBaselinePath = path.join( checksDirectory, "format-baseline.txt" );
 // The asset pipeline's source lives in scripts/build, which the build-output
 // rule below would otherwise skip.
@@ -186,6 +205,30 @@ function writeSizeLedger( entries ) {
 
 /*
 ================
+evaluateSizeCeilings
+
+The ceiling ratchet over the measured line counts (Map<path, lines>).
+Only the files the ledger names are measured against it; every other
+file answers to MAX_SOURCE_LINES alone. Returns the problems and the
+ledger text --update writes.
+================
+*/
+export function evaluateSizeCeilings( ledgerText, lineCounts, update ) {
+	const ceilings = parseLedger( ledgerText, "size-ceiling.txt" );
+	const actual = new Map();
+	for ( const file of ceilings.keys() ) {
+		if ( lineCounts.has( file ) ) {
+			actual.set( file, lineCounts.get( file ) );
+		}
+	}
+	const header = ledgerText.split( /\r?\n/ ).slice( 0, CEILING_HEADER_LINES );
+	const exists = ( file ) => lineCounts.has( file );
+	const result = evaluateLedgerRatchet( actual, ceilings, exists, update, CEILING_WORDS );
+	return { problems: result.problems, nextText: formatLedger( header, result.nextBaseline ) };
+}
+
+/*
+================
 main
 ================
 */
@@ -225,13 +268,22 @@ export function main() {
 		const lines = lineCounts.get( file );
 		return lines === undefined || (!unformatted.has( file ) && lines <= MAX_SOURCE_LINES);
 	} );
+	const ceilings = evaluateSizeCeilings( readFileSync( sizeCeilingPath, "utf8" ), lineCounts, update );
 	if ( update ) {
 		for ( const file of stale ) {
 			ledger.delete( file );
 		}
 		writeSizeLedger( ledger );
-		process.stdout.write( `source-size: removed ${stale.length} ledger entries\n` );
+		writeFileSync( sizeCeilingPath, ceilings.nextText );
+		process.stdout.write( `source-size: removed ${stale.length} ledger entries; ceilings lowered to the files\n` );
 		return;
+	}
+	if ( ceilings.problems.length > 0 ) {
+		process.stderr.write(
+			`${ceilings.problems.join( "\n" )}\nA ceilinged file may only shrink: move new code to a named ` +
+				"owner module beside it (scripts/checks/size-ceiling.txt).\n"
+		);
+		process.exit( 1 );
 	}
 	if ( stale.length > 0 ) {
 		process.stderr.write(

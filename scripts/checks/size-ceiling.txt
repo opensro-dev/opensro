@@ -1,0 +1,4 @@
+# Physical line ceilings, as `path lines`, for files that may only shrink. A change that grows one fails
+# check:source-size; a change that shrinks one lowers its line with `pnpm task check:source-size -- --update`.
+# New code for these files goes to a named owner module beside them. See scripts/checks/check_source_file_size.mjs.
+apps/client-next/src/engine/runtime/ui/ui.ts 34203
