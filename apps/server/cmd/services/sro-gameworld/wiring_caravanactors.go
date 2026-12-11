@@ -43,13 +43,6 @@ const caravanActorIDBase int64 = 90_000
 // caravanHunterRunSpeed is an AI Hunter's run speed (port-only).
 const caravanHunterRunSpeed float32 = 75
 
-// caravanRoadTickBudget is the road search nodes every caravan together
-// may probe in one agent tick. Each node is a ground clip (about 100 us);
-// the live shard spent the whole 64 every tick, 6.6 ms of a 100 ms tick
-// (2026-12-12 capture), so the budget is halved: a blocked caravan finds
-// its way round a tick or two later.
-const caravanRoadTickBudget = 32
-
 const (
 	caravanRoadNodesPerTick   = 64
 	caravanRoadAgentTickNodes = 24
@@ -260,11 +253,10 @@ func (game *gameplayPlane) caravanMove(name string, from, to caravanai.Waypoint,
 		if road.route == nil {
 			nodes := caravanRoadNodesPerTick
 			if game.caravanRoadBudgeted {
-				if game.caravanRoadBudget <= 0 {
-					return from, false
-				}
-				nodes = min(caravanRoadAgentTickNodes, game.caravanRoadBudget)
-				game.caravanRoadBudget -= nodes
+				nodes = game.grantCaravanRoadNodes(road)
+			}
+			if nodes <= 0 {
+				return from, false
 			}
 			road.route = road.search.Advance(nodes)
 		}
@@ -338,6 +330,9 @@ type caravanRoad struct {
 	index    int
 	failed   bool
 	cooldown int
+	// refused is set when the last tick's budget had no node left for this
+	// search; the next tick sets one aside for it (grantCaravanRoadNodes).
+	refused bool
 }
 
 /*
