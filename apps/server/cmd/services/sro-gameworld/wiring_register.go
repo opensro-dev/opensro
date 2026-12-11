@@ -574,7 +574,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	var _ gmcommand.LivePositions = game.items
 	// Port-only, not native (SRO_JOB_WAR): /jobwar rides /LOADMONSTER of
 	// the Behemoth (jobwar_gm.go), and the map sign's teleport.
-	gmcommand.Register(hub, game.deps, game.presence, game.jobWarGMPort(gmLaneOwner{Runtime: game.items, desk: game.gmModeration, honor: gmHonor{engine: game.honorEngine, deps: game.deps}}))
+	gmcommand.Register(hub, game.deps, game.presence, game.jobWarGMPort(gmLaneOwner{Runtime: game.items, desk: game.gmModeration, honor: gmHonor{engine: game.honorEngine, deps: game.deps}, missions: game.serverMissions}))
 	game.registerJobWarTeleport(hub)
 	game.matches.Register(hub)
 	game.parties.Register(hub)

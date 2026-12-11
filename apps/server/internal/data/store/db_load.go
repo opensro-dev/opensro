@@ -182,6 +182,10 @@ func loadDB(db *sql.DB, current int, currentLayout int, headroom int) (*loadedDB
 	if err != nil {
 		return nil, err
 	}
+	out.meta.ServerMissions, out.residues.planes[metaKeyServerMissions], err = loadServerMissions(db)
+	if err != nil {
+		return nil, err
+	}
 	if currentLayout >= 11 {
 		out.nameReservations, err = loadNameReservations(db)
 		if err != nil {

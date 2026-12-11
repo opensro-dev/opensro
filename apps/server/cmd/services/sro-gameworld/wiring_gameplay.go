@@ -94,6 +94,10 @@ type gameplayPlane struct {
 	// set (SRO_ACTIVITY_HONOR, port-only).
 	honor       honor.Source
 	honorEngine *honor.Engine
+	// serverMissions is the division's Server Mission Engine
+	// (wiring_servermission.go; port-only, SRO_SERVER_MISSIONS; nil while
+	// off).
+	serverMissions *serverMissions
 	// honorNextTickMs, honorNextErrorLogMs and honorReconciledGeneration pace
 	// the activity schedule's frame and its one reconcile per evaluation
 	// (activityHonorTick; only used while honorEngine is set).
@@ -795,5 +799,7 @@ func newGameplayPlane(
 	if game.honorEngine, err = openHonorEngine(game, authorityStore); err != nil {
 		return nil, err
 	}
+	// The Server Mission Engine (port-only, SRO_SERVER_MISSIONS; nil while off).
+	game.serverMissions = openServerMissions(game.divisionID, authorityStore)
 	return game, nil
 }

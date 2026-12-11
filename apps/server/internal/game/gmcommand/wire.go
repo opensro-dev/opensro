@@ -194,6 +194,19 @@ const (
 	// name bound) and a number.
 	HonorTextMaxBytes = 160
 
+	// SubServerMission is the port's /MISSION (GM tooling for the
+	// port-only Server Mission Engine, SRO_SERVER_MISSIONS; mission.go):
+	// subcmd, u16-sized ASCII text - "status", "start <id>", "complete",
+	// "fail", "progress <value>", "skipcooldown", "reload" or "cancel
+	// <eventInstanceId>". 0xEE..0xFE is taken, so it extends the private
+	// band down to 0xED; no native GM subcommand reaches past 0x30. The
+	// reply is EncodeModerationReply's.
+	SubServerMission uint8 = 0xED
+
+	// ServerMissionTextMaxBytes bounds the /MISSION frame: a verb and an
+	// id (at most 32 bytes) or a number.
+	ServerMissionTextMaxBytes = 64
+
 	// NoticeTextMaxBytes bounds the /NOTICE frame: the banner's
 	// MaxChatNoticeUnits UTF-16 units at four UTF-8 bytes each at most.
 	// The unit limit itself is the handler's, so the GM reads why.
@@ -409,6 +422,16 @@ func DecodeGmCommand(payload []byte) (Request, error) {
 		}
 		if reader.Remaining() != 0 {
 			return Request{}, fmt.Errorf("gmcommand: trailing /HONOR bytes")
+		}
+		return request, nil
+	}
+	if subcmd == SubServerMission {
+		// subcmd, u16-sized text, nothing after it.
+		if request.Text, err = sizedText(reader, ServerMissionTextMaxBytes); err != nil {
+			return Request{}, err
+		}
+		if reader.Remaining() != 0 {
+			return Request{}, fmt.Errorf("gmcommand: trailing /MISSION bytes")
 		}
 		return request, nil
 	}

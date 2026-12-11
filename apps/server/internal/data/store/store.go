@@ -173,6 +173,8 @@ type changeSet struct {
 	sookArenaAccounts bool
 	// winterMissions is the winter Server Missions' plane.
 	winterMissions bool
+	// serverMissions is the Server Mission Engine's plane.
+	serverMissions bool
 }
 
 func newChangeSet() changeSet {
@@ -204,7 +206,8 @@ func (changes changeSet) empty() bool {
 		!changes.jobRankings &&
 		!changes.halloweenBoxes &&
 		!changes.sookArenaAccounts &&
-		!changes.winterMissions
+		!changes.winterMissions &&
+		!changes.serverMissions
 }
 
 // groundState owns the boundary between the live gameplay registry and its

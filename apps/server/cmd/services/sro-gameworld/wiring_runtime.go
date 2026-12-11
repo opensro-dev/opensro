@@ -195,6 +195,9 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			return game.contributorRosterTick(ticker, nowMs)
 		}})
 	}
+	// Port-only, custom (SRO_SERVER_MISSIONS): the Server Mission Engine's
+	// step (wiring_servermission.go); none while off.
+	hooks = append(hooks, serverMissionHooks(game.serverMissions)...)
 	// Port-only (SRO_ACTIVITY_HONOR): Activity Honor schedule and its
 	// one buff reconcile per evaluation (wiring_honor.go).
 	if game.honorEngine != nil {
