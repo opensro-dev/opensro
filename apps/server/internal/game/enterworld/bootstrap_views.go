@@ -55,7 +55,7 @@ type bootstrapSuccessView struct {
 	RefSkillSnapshot          []SpawnSkillRow        `json:"refSkillSnapshot"`
 	// SpiritSkills are the skills a worn, awake Devil's Spirit grants
 	// (port-only, SRO_NASRUN; wire.OpSpiritSkills keeps them current).
-	SpiritSkills        []uint32             `json:"spiritSkills,omitempty"`
+	SpiritSkills        *[]uint32            `json:"spiritSkills,omitempty"`
 	SkillCooldowns      []EntrySkillCooldown `json:"skillCooldowns"`
 	ItemCooldowns       []EntryItemCooldown  `json:"itemCooldowns,omitempty"`
 	RefItemSnapshot     []RefItemRow         `json:"refItemSnapshot"`
@@ -167,7 +167,7 @@ type bootstrapBlobSuccessView struct {
 	RefSkillSnapshot          []SpawnSkillRow       `json:"refSkillSnapshot"`
 	// SpiritSkills are the skills a worn, awake Devil's Spirit grants
 	// (port-only, SRO_NASRUN; wire.OpSpiritSkills keeps them current).
-	SpiritSkills        []uint32             `json:"spiritSkills,omitempty"`
+	SpiritSkills        *[]uint32            `json:"spiritSkills,omitempty"`
 	SkillCooldowns      []EntrySkillCooldown `json:"skillCooldowns"`
 	ItemCooldowns       []EntryItemCooldown  `json:"itemCooldowns,omitempty"`
 	RefItemSnapshot     []RefItemRow         `json:"refItemSnapshot"`
@@ -235,7 +235,7 @@ type bootstrapReferenceBlobSuccessView struct {
 	BubbleGuideStateMask      uint64                `json:"bubbleGuideStateMask"`
 	RefObjSnapshot            []RefObjRow           `json:"refObjSnapshot"`
 	// SpiritSkills: as bootstrapSuccessView's (#4384).
-	SpiritSkills        []uint32             `json:"spiritSkills,omitempty"`
+	SpiritSkills        *[]uint32            `json:"spiritSkills,omitempty"`
 	SkillCooldowns      []EntrySkillCooldown `json:"skillCooldowns"`
 	ItemCooldowns       []EntryItemCooldown  `json:"itemCooldowns,omitempty"`
 	RefItemSnapshot     []RefItemRow         `json:"refItemSnapshot"`
@@ -334,7 +334,7 @@ func (r *BootstrapResult) blobView() any {
 		BubbleGuideStateMask:      r.BubbleGuideStateMask,
 		RefObjSnapshot:            r.RefObjSnapshot,
 		RefSkillSnapshot:          r.RefSkillSnapshot,
-		SpiritSkills:              r.SpiritSkills,
+		SpiritSkills:              spiritSkillsField(r.SpiritSkills),
 		SkillCooldowns:            cooldowns,
 		ItemCooldowns:             r.ItemCooldowns,
 		RefItemSnapshot:           r.RefItemSnapshot,
@@ -419,7 +419,7 @@ func (r *BootstrapResult) referenceBlobView() any {
 		EventGuideStateMask:       r.EventGuideStateMask,
 		BubbleGuideStateMask:      r.BubbleGuideStateMask,
 		RefObjSnapshot:            r.RefObjSnapshot,
-		SpiritSkills:              r.SpiritSkills,
+		SpiritSkills:              spiritSkillsField(r.SpiritSkills),
 		SkillCooldowns:            cooldowns,
 		ItemCooldowns:             r.ItemCooldowns,
 		RefItemSnapshot:           r.RefItemSnapshot,
@@ -474,6 +474,26 @@ func (r *BootstrapResult) referenceBlobView() any {
 
 /*
 ================
+spiritSkillsField
+
+The views' spirit skills field (port-only, SRO_NASRUN). Off, the list is
+nil and the field stays absent: the native entry. On, the field is named
+even when nothing is lent, since the browser follows the switch by the
+field's presence (#5933). encoding/json's omitempty drops an empty slice
+as it drops nil, so the views hold a pointer, which it drops only when
+nil; a plain slice hid the fifth avatar socket from every player whose
+Spirit lent nothing (#6207).
+================
+*/
+func spiritSkillsField(skills []uint32) *[]uint32 {
+	if skills == nil {
+		return nil
+	}
+	return &skills
+}
+
+/*
+================
 MarshalJSON
 
 MarshalJSON emits the native failure or success envelope.
@@ -517,7 +537,7 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		BubbleGuideStateMask:      r.BubbleGuideStateMask,
 		RefObjSnapshot:            r.RefObjSnapshot,
 		RefSkillSnapshot:          r.RefSkillSnapshot,
-		SpiritSkills:              r.SpiritSkills,
+		SpiritSkills:              spiritSkillsField(r.SpiritSkills),
 		SkillCooldowns:            cooldowns,
 		ItemCooldowns:             r.ItemCooldowns,
 		RefItemSnapshot:           r.RefItemSnapshot,
