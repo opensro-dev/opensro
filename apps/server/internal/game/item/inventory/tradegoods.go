@@ -16,6 +16,10 @@ and rewrites only its count, so bound quantity must never pour into an
 unbound row - it would come out tradeable (port-only, issue #1980).
 CharacterBound (port-only, custom) rides it for the same reason.
 
+None of those marks reaches the client, which merges by the visible
+identity alone; a move that would merge two rows the marks keep apart
+is refused (hiddenMarkMergeRefused, #6120).
+
 ===========================================================================
 */
 package inventory
@@ -56,6 +60,41 @@ func nativeStackIdentityMatches(a, b Item) bool {
 
 /*
 ================
+visibleStackIdentityMatches
+
+The merge identity the client can see: the native comparison and the
+stone's plus (port-only, #583). The client's sameStackIdentity
+(container-transfer.ts) is this rule, so a pair that passes it is a
+pair the client merges when the server answers a move with success.
+================
+*/
+func visibleStackIdentityMatches(a, b Item) bool {
+	if !nativeStackIdentityMatches(a, b) {
+		return false
+	}
+	if wire.EtcCarriesPlusByte(a.TypeFlags) || wire.EtcCarriesPlusByte(b.TypeFlags) {
+		return a.Plus == b.Plus
+	}
+	return true
+}
+
+/*
+================
+hiddenMarksMatch
+
+The port-only marks no wire row carries: GM forge bound (#1980), the
+earned-Silk purchase (#4133), the character-bound reward (#6141) and a
+rental's clock (#4240; a merge keeps the destination row, so two clocks
+must never pour into one row).
+================
+*/
+func hiddenMarksMatch(a, b Item) bool {
+	return a.ForgeBound == b.ForgeBound && a.EarnedBought == b.EarnedBought &&
+		a.CharacterBound == b.CharacterBound && a.RentExpiresUnix == b.RentExpiresUnix
+}
+
+/*
+================
 stackIdentityMatches
 
 Port-only, not native: quantity transfers between value-carrying stones
@@ -66,27 +105,23 @@ pour into a full singleton.
 ================
 */
 func stackIdentityMatches(a, b Item) bool {
-	if !nativeStackIdentityMatches(a, b) {
-		return false
-	}
-	if a.ForgeBound != b.ForgeBound {
-		return false
-	}
-	if a.EarnedBought != b.EarnedBought {
-		return false
-	}
-	if a.CharacterBound != b.CharacterBound {
-		return false
-	}
-	// A merge keeps the destination row: two rentals of the same item
-	// with different clocks must never pour into one row (#4240).
-	if a.RentExpiresUnix != b.RentExpiresUnix {
-		return false
-	}
-	if wire.EtcCarriesPlusByte(a.TypeFlags) || wire.EtcCarriesPlusByte(b.TypeFlags) {
-		return a.Plus == b.Plus
-	}
-	return true
+	return visibleStackIdentityMatches(a, b) && hiddenMarksMatch(a, b)
+}
+
+/*
+================
+hiddenMarkMergeRefused
+
+Port-only, not native (#6120): a pair the client would merge but a
+hidden mark keeps apart. The client plans a successful move by the
+visible identity alone, so a server swap there leaves the client showing
+one merged stack over two rows (21 Reverse Return Scrolls on screen, 9
+and 12 on the server). The move is refused instead: nothing changes on
+either side, and the client says the item cannot be combined.
+================
+*/
+func hiddenMarkMergeRefused(a, b Item) bool {
+	return visibleStackIdentityMatches(a, b) && !hiddenMarksMatch(a, b)
 }
 
 /*
@@ -107,8 +142,24 @@ the transfer and the door share this one test so they cannot drift.
 */
 func WholeStackIdentityMatches(a, b Item, stackCap uint16) bool {
 	if stackCap == 1 && a.Quantity == 1 && b.Quantity == 1 {
-		return a.ForgeBound == b.ForgeBound && a.EarnedBought == b.EarnedBought && a.CharacterBound == b.CharacterBound &&
-			a.RentExpiresUnix == b.RentExpiresUnix && nativeStackIdentityMatches(a, b)
+		return hiddenMarksMatch(a, b) && nativeStackIdentityMatches(a, b)
 	}
 	return stackIdentityMatches(a, b)
+}
+
+/*
+================
+wholeStackMergeRefused
+
+hiddenMarkMergeRefused for a whole-container transfer. Two singles at
+cap one are exempt: the client's native arm (planWholeTransfer) only
+exchanges their counts, which reads exactly like the swap the server
+does, so nothing the client shows goes wrong.
+================
+*/
+func wholeStackMergeRefused(a, b Item, stackCap uint16) bool {
+	if stackCap == 1 && a.Quantity == 1 && b.Quantity == 1 {
+		return false
+	}
+	return hiddenMarkMergeRefused(a, b)
 }

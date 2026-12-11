@@ -579,6 +579,10 @@ var Settings = []Setting{
 	// Owner, 2026-11-15 (#3530 spec): job honor points, a shared account
 	// cap and daily tiers. Port-only; off is native: nothing scores.
 	{Env: "SRO_JOB_HONOR", NomadVar: "job_honor", Default: "off"},
+	// Port-only, custom (docs/features/JOB_WAR.md): the Job War caravan
+	// event, its schedule and rewards in config/jobwar/jobwar.json. Off is
+	// native: no event, the job guide keeps its native rows.
+	{Env: "SRO_JOB_WAR", NomadVar: "job_war", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-11-30: Activity Honor ("Honor System Rework") - activity honor points, a
 	// weekly ranking with 00:00/12:00 UTC buff evaluations and a
 	// permanent honor currency, replacing the Academy's honor. Port-only;

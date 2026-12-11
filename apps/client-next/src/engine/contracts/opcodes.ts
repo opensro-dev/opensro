@@ -207,6 +207,10 @@ export const MENTOR_REGISTER_ACK_OPCODE = 0xb55d;
 export const COS_CANCEL_RESPONSE_OPCODE = 0xb56c;
 export const COS_SELL_RESPONSE_OPCODE = 0xb1dc;
 export const MENTOR_JOIN_ACK_OPCODE = 0xb592;
+// A matching join: the student's request and, inbound, the master's copy
+// (769E30); the master's answer {u32 a, u32 b, u8 answer} (6FE690).
+export const MENTOR_JOIN_REQUEST_OPCODE = 0x7592;
+export const MENTOR_JOIN_ANSWER_OPCODE = 0x35d5;
 export const GM_COMMAND_ACK_OPCODE = 0xb5b6;
 export const ITEM_USE_RESPONSE_OPCODE = 0xb5bd;
 export const PARTY_JOIN_ACK_OPCODE = 0xb5bf;

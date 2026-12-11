@@ -18,6 +18,26 @@
 				"rewardTitle": "Daily: Mangyang Hunt",
 				"rewardBody": "Hunt five Mangyangs around Jangan, then return to the Daily Quest Manager."
 			}
+		},
+		{
+			"codename": "QSP_PORT_DAILY_WC_JOBWAR_CARAVAN",
+			"id": 30002,
+			"enabled": true,
+			"npc": "NPC_WC_DAYMISSION",
+			"minLevel": 20,
+			"objective": { "kind": "jobwar" },
+			"rewards": { "gold": 10000000, "jobExp": 7500000, "jobExpPercent": 10, "honor": 20 },
+			"text": {
+				"title": "Daily: Behemoth Caravan",
+				"objective": "Take part in the Behemoth caravan (%d/1)",
+				"offer": "The Behemoth caravan takes the road today. Hunters, escort it for eleven minutes; thieves, sell its goods at Thief Town. Do your part, then come back to me.",
+				"complete": "You did your part on the caravan road. Here is your reward. Come back tomorrow.",
+				"inventoryFull": "Your bag is too full to take your reward. Make some room and come back.",
+				"countLimit": "You have already done today's caravan task. Come back tomorrow.",
+				"rewardTitle": "Daily: Behemoth Caravan",
+				"rewardBody": "Escort the Behemoth caravan for eleven minutes as a hunter, or sell its goods at Thief Town as a thief, then return to the Daily Quest Manager in Donwhang. Job experience: a tenth of your job grade's requirement, at most 7,500,000.",
+				"jobRequired": "This reward is paid in job experience. Join the hunters or the thieves again, then come back for it."
+			}
 		}
 	]
 }

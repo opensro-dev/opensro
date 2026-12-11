@@ -67,6 +67,12 @@ type Runtime struct {
 	// definition's direct skill-point reward inside the same
 	// transaction (the Forgotten World RS quests).
 	ApplySkillPoints func(character *enterworld.Character, skillPoints int64) ([]wire.Frame, bool)
+	// ApplyJobExperience is the progression updater that pays a
+	// definition's job EXP (percent of the grade's requirement, at most
+	// ceiling: RewardJobExpPercent, RewardJobExp) into the current job
+	// inside the same transaction; it opens no door. Nil refuses such a
+	// turn-in rather than drop the reward. Port-only, custom.
+	ApplyJobExperience func(character *enterworld.Character, percent, ceiling int64) ([]wire.Frame, bool)
 	// HonorAwards pays a quest's Activity Honor (honor_reward.go); nil is
 	// Activity Honor off. Port-only, custom (#6167).
 	HonorAwards HonorAwarder
@@ -259,7 +265,7 @@ func BuildActiveQuestRecord(def *Definition, progress uint32) enterworld.ActiveQ
 		Description: def.ContentsSymbol,
 	}
 	switch def.Objective {
-	case ObjectiveCollect, ObjectiveKill, ObjectiveCollectionTheme:
+	case ObjectiveCollect, ObjectiveKill, ObjectiveCollectionTheme, ObjectiveJobWar:
 		// A kill counter and a Collection Book theme's registered count
 		// stop at the objective; a collect count is the raw balance
 		// (heldCollectCount).
@@ -375,6 +381,10 @@ func objectiveMet(c *enterworld.Character, def *Definition, record enterworld.Ac
 		// The native talisman mission's check: registered count ==
 		// CompleteNum (CMissionTalismanCollection::Check).
 		return collectionThemeAccomplished(c, def)
+	case ObjectiveJobWar:
+		// The progress the acceptance and JobWarUpdater set: a daily once
+		// done stays done until it is turned in.
+		return recordProgress(record) >= jobWarObjectiveCount
 	default:
 		return false
 	}
@@ -575,6 +585,10 @@ func (rt *Runtime) StartQuest(character *enterworld.Character, codename string) 
 			// so a theme finished before the acceptance stands complete at
 			// once (the theme-reward quest finding, claim 3.4).
 			progress = collectionThemeRegistered(character, def)
+		case ObjectiveJobWar:
+			// A run taken part in before the acceptance counts: the
+			// daily is the participation, not what follows the talk.
+			progress = rt.jobWarProgress(character)
 		}
 		record = BuildActiveQuestRecord(def, progress)
 		if def.Codename == easteu21QuestCodename {
@@ -660,6 +674,9 @@ completion row whatever the room.
 ================
 */
 func (rt *Runtime) completionOption(character *enterworld.Character, done NpcOption, def *Definition, record enterworld.ActiveQuestRecord) NpcOption {
+	if !holdsRewardJob(character, def) {
+		return NpcOption{Codename: done.Codename, TitleSymbol: done.TitleSymbol, PromptSymbol: def.JobRequiredSymbol, Informational: true}
+	}
 	full := rewardFullDefinition(def)
 	if full.InventoryFullSymbol == "" || rt.rewardFitsAfterHandIn(character, def, record) {
 		return done
@@ -1109,6 +1126,7 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 	var hwanFrames []wire.Frame
 	var experienceFrames []wire.Frame
 	var skillPointFrames []wire.Frame
+	var jobExpFrames []wire.Frame
 	var inventoryFrames []wire.Frame
 	var objectiveFrames []wire.Frame
 	var advanced *enterworld.ActiveQuestRecord
@@ -1162,6 +1180,13 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 			}
 			return false
 		}
+		if !force && !holdsRewardJob(character, def) {
+			refusal = &dialogueRefusal{
+				fmt.Errorf("quest reward: %s pays job EXP and the character holds no hunter or thief job", def.Codename),
+				def.JobRequiredSymbol,
+			}
+			return false
+		}
 		if (len(root.Stages) == 0 || int(def.stageIndex)+1 == len(root.Stages)) && !questCompleted(character, refID) && len(character.CompletedQuestIds) >= maxQuestWireRecords {
 			refusal = fmt.Errorf("quest reward: completed quest wire capacity reached")
 			return false
@@ -1212,6 +1237,14 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 			if !applied {
 				skillPointFrames = nil
 			}
+		}
+		// The last step that may refuse: nothing after it can, so its
+		// own refusal only has the job record to put back.
+		var jobExpRefused error
+		jobExpFrames, jobExpRefused = rt.payJobExperience(character, def, force)
+		if jobExpRefused != nil {
+			refusal = jobExpRefused
+			return false
 		}
 		if inventoryRows != nil {
 			character.MissionInventory = inventoryRows
@@ -1311,6 +1344,7 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 	frames = append(frames, objectiveFrames...)
 	frames = append(frames, experienceFrames...)
 	frames = append(frames, skillPointFrames...)
+	frames = append(frames, jobExpFrames...)
 	frames = append(frames, hwanFrames...)
 	// The server's POTION_3 end talk sends its notice before it completes
 	// and pays the quest.

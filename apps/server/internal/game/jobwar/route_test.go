@@ -207,9 +207,6 @@ func TestShippedConfigParses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Schedule) != 0 {
-		t.Errorf("schedule = %d slots, want empty", len(cfg.Schedule))
-	}
 	rc, ok := cfg.Routes[routeName]
 	if !ok || rc.File != "routes/"+routeName+".json" {
 		t.Fatalf("route = %+v %v", rc, ok)

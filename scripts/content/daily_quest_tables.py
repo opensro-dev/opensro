@@ -51,6 +51,9 @@ CONTENTS_COUNTRY_BOTH = "3"
 CONTENTS_GIVEUP_WARN = "1"
 CONTENTS_COLUMNS = 13
 NONE = "xxx"
+# The jobRequired text's talk suffix, after the template's _01/_05/_06
+# (quest/daily_quests.go dailyJobRequiredTalk).
+JOB_REQUIRED_TALK = "_07"
 # A VSRO-layout text row (map_tables.native_text_row's input): service,
 # key, Korean, then language cells, English at TEXT_ENGLISH_COLUMN.
 VSRO_TEXT_COLUMNS = 15
@@ -68,15 +71,20 @@ def read_table(path):
 # ================
 # symbols
 #
-# Each text field's symbol: quest/daily_quests.go dailyQuestSymbols.
+# Each text field's symbol: quest/daily_quests.go dailyQuestSymbols. A
+# jobwar row's jobRequired text (SN_TALK_<code>_07) only when the row has
+# it: a kill row stages its eight texts and no more.
 # ================
-def symbols(code):
+def symbols(code, text):
 	talk = "SN_TALK_" + code
-	return {
+	names = {
 		"title": "SN_" + code, "objective": "SN_CON_" + code + "_1",
 		"offer": talk + "_01", "inventoryFull": talk + "_05", "complete": talk + "_06", "countLimit": talk + "_CL",
 		"rewardTitle": "SN_PAY_" + code, "rewardBody": "SN_PAYCON_" + code,
 	}
+	if text.get("jobRequired"):
+		names["jobRequired"] = talk + JOB_REQUIRED_TALK
+	return names
 
 
 # ================
@@ -86,7 +94,7 @@ def symbols(code):
 # guide has nothing to say about a daily.
 # ================
 def quest_row(row):
-	code, names = row["codename"], symbols(row["codename"])
+	code, names = row["codename"], symbols(row["codename"], row["text"])
 	return ["1", str(row["id"]), code, str(row["minLevel"]), code, names["title"], names["rewardTitle"], NONE,
 		names["rewardBody"], NONE, NONE]
 
@@ -96,7 +104,7 @@ def quest_row(row):
 # ================
 def contents_row(row):
 	code = row["codename"]
-	cells = [code, code, CONTENTS_COUNTRY_BOTH, NONE, CONTENTS_GIVEUP_WARN, symbols(code)["objective"]]
+	cells = [code, code, CONTENTS_COUNTRY_BOTH, NONE, CONTENTS_GIVEUP_WARN, symbols(code, row["text"])["objective"]]
 	return cells + [NONE] * (CONTENTS_COLUMNS - len(cells))
 
 
@@ -107,7 +115,7 @@ def contents_row(row):
 # ================
 def text_rows(row):
 	by_key = {}
-	for field, key in symbols(row["codename"]).items():
+	for field, key in symbols(row["codename"], row["text"]).items():
 		cells = ["1", key, row["text"][field]] + [""] * (VSRO_TEXT_COLUMNS - 3)
 		cells[characters.TEXT_ENGLISH_COLUMN] = row["text"][field]
 		by_key[key] = cells

@@ -1,10 +1,12 @@
 {
 	"tests": [
 		"academy-honor.test.mjs",
+		"academy-join.test.mjs",
 		"academy-invite.test.mjs",
 		"academy-open.test.mjs",
 		"alchemy-ctrl-click.test.mjs",
 		"alchemy-fuse-busy.test.mjs",
+		"alchemy-window-occludes.test.mjs",
 		"arena-chest-ui.test.mjs",
 		"arena-correction.test.mjs",
 		"arrow-trail.test.mjs",

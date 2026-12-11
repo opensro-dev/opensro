@@ -1249,6 +1249,12 @@ import {
 	inventorySlots
 } from "@/engine/foundation/ui/inventory-layout";
 import { fillMarkup, groupedNumber, guideTokens, hasSml2Markup } from "@/engine/foundation/ui/guide-content";
+import {
+	ACADEMY_JOIN_BOX_KEYS,
+	ACADEMY_JOIN_NO,
+	ACADEMY_JOIN_YES,
+	academyJoinBoxLines
+} from "@/engine/foundation/gameplay/academy-join";
 import { withJobWarGuide } from "@/engine/foundation/ui/job-war-guide";
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { SessionCommand, ServerRecord, CharacterRecord } from "@/engine/contracts/session";
@@ -1324,6 +1330,11 @@ const INPUT_LABEL_COUNT = inputLabels().length;
 const ROOT = "Media/";
 // The com_button file and its faces (the BUTTON_FOCUS family below).
 const BUTTON_FILE = ROOT + "interface/ifcommon/com_button.ddj";
+// The Alchemy window's footprint: the 376x152 root and the tall pane under
+// it (GDR_ALCHEMYBOX, ifnewalchemybox), and its body control's id (#6206):
+// not "alchemy-", which a dropped bag item reads as the Alchemy slot.
+const ALCHEMY_WINDOW_WIDTH = 376, ALCHEMY_WINDOW_HEIGHT = 378;
+const ALCHEMY_BODY_ID = "window-body:Alchemy";
 const PREPARE_SHEET = nativeImage( "Media/interface/alchemy/alcm_effect_prepare.ddj" ),
 	BUTTON = nativeImage( BUTTON_FILE );
 // 683B40 assigns the notice root this texture after creating it.
@@ -9155,6 +9166,20 @@ export function createUi( ports: UiPorts ) {
 								{ kind: "academy-open" }
 						);
 					}
+					return;
+				}
+				if ( event.kind !== "hover" ) return;
+			}
+			if ( view?.gameplay?.academy?.joinRequest && academyHud.currentConfirm() === null ) {
+				// The master's join box is modal: Enter or Yes accepts, Escape
+				// or No refuses (6971B0 case 0xB).
+				const accept = event.kind === "key" && event.code === "Enter" && !composing ||
+					event.kind === "activate" && event.id === ACADEMY_JOIN_YES;
+				const refuse = event.kind === "key" && event.code === "Escape" ||
+					event.kind === "activate" && event.id === ACADEMY_JOIN_NO;
+				if ( accept || refuse ) {
+					sendGameplay( { kind: "academy-join-answer", accept } );
+					dirty = true;
 					return;
 				}
 				if ( event.kind !== "hover" ) return;
@@ -20930,7 +20955,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						root = Object.values( hudData.root ).find( node => node.id === 0x2c )!,
 						[px, py] = windowOrigin(
 							"Alchemy",
-							[ Math.max( 0, w - 388 - 392 ), Math.max( 0, h - 478 ), 376, 378 ],
+							[
+								Math.max( 0, w - 388 - 392 ),
+								Math.max( 0, h - 478 ),
+								ALCHEMY_WINDOW_WIDTH,
+								ALCHEMY_WINDOW_HEIGHT
+							],
 							"window-drag:Alchemy",
 							{
 								drag: frame.GDR_ALCHEMYBOX_DRAG!.rect,
@@ -20948,7 +20978,18 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// 53F4B0 stretches it over the window's authored extent (ginterface
 					// GDR_ALCHEMYBOX 376x152), which keeps the parchment under the PML.
 					if ( resources.has( top ) ) rect( [ px, py, root.rect[2], root.rect[3] ], white, top );
-					blocks.push( [ px, py, 376, 378 ] );
+					const alchemyBody: UiRect = [ px, py, ALCHEMY_WINDOW_WIDTH, ALCHEMY_WINDOW_HEIGHT ];
+					blocks.push( alchemyBody );
+					// The window takes the pointer over its whole footprint, as a
+					// native CGWnd does: the slots of a window behind it (the
+					// equipment and inventory) must not hover or pick up through it
+					// (#6206). Under the drag bar windowOrigin just pushed.
+					controls.splice( controls.length - 1, 0, {
+						id: ALCHEMY_BODY_ID,
+						label: hudCopy( "UIIT_CTL_ALCHEMYBOX" ),
+						kind: "region",
+						rect: alchemyBody
+					} );
 					authoredText( frame.GDR_ALCHEMYBOX_TITLE!, px, py, hudCopy( "UIIT_CTL_ALCHEMYBOX" ) );
 					authoredButton(
 						frame.GDR_ALCHEMYBOX_CLOSE!,
@@ -26765,30 +26806,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					quads.push( ...projected.quads );
 					paths.push( ...projected.paths );
 					controls.push( ...projected.controls );
-					const joinLabel = academyJoinLabel( academy );
-					const progressNode = joinLabel ? guideData.mentor.GDR_MENTORMATCH_JOIN_PROGRESS : undefined;
-					if ( joinLabel && progressNode ) {
-						// 62E540 mode 1: while the join application runs,
-						// the matching window's status label (the
-						// JOIN_PROGRESS surface) formats the progress
-						// text with the applicant and camp names, the
-						// party window's substitution.
-						const r = authoredRect( progressNode, ax, ay ),
-							copy = hudCopy( joinLabel.key ).replace(
-								"%s",
-								next.session?.character ?? ""
-							).replace( "%s", joinLabel.campName ),
-							out = text.guide( guideTokens( copy ), r, r, white, resources.size, {
-								align: progressNode.hAlign === 1 ?
-									"center" :
-									progressNode.hAlign === 2 ?
-									"right" :
-									"left",
-								vAlign: progressNode.vAlign
-							} );
-						quads.push( ...out.quads );
-						paths.push( ...out.paths );
-					}
 					endWindow( admission );
 				}
 			}
@@ -27564,7 +27581,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					single: "confirm"
 				} );
 			}
-			const partyJoining = game?.partyMatching?.joining,
+			// The join pane (CIFPartyJoinProgress): a party join, or an Academy
+			// join through GDR_MENTORMATCH_JOIN_PROGRESS, the same class and
+			// layout (#6205).
+			const academyJoin = game?.academy ? academyJoinLabel( game.academy ) : null,
+				partyJoining = game?.partyMatching?.joining ??
+					(academyJoin && game?.academy?.joinStarted !== undefined ?
+						{ name: academyJoin.campName, since: game.academy.joinStarted } :
+						undefined),
 				joinElapsed = partyJoining ? Math.max( 0, (next.simulationTimeMs ?? now) - partyJoining.since ) : 10000;
 			if ( worldVisible && partyJoining && joinElapsed < 10000 && hud.data() && !game?.partyMatching?.request ) {
 				const mark = beginWindow(),
@@ -29117,7 +29141,26 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				endWindow( [ admission[0], 0, 0, admission[3] ], "modal:academy-judge" );
 			}
-			const academyAsk = academyHud.currentConfirm();
+			const academyAsk = academyHud.currentConfirm(),
+				academyJoinAsk = game?.academy?.joinRequest;
+			if ( worldVisible && academyJoinAsk && !academyAsk ) {
+				// 769E30 -> message box kind 0xE: a student asks to join this
+				// master's camp (academy-join.ts, #6205).
+				controls = drawFrame.controls = [];
+				blocks = drawFrame.blocks = [ full ];
+				simpleMessageBox( {
+					title: hudCopy( "UIIT_PAG_PARTYMATCH_JOINREQUEST" ),
+					lines: academyJoinBoxLines(
+						academyJoinAsk,
+						Object.fromEntries( ACADEMY_JOIN_BOX_KEYS.map( key => [ key, hudCopy( key ) ] ) ) as Record<
+							(typeof ACADEMY_JOIN_BOX_KEYS)[number],
+							string
+						>
+					),
+					yes: ACADEMY_JOIN_YES,
+					no: ACADEMY_JOIN_NO
+				} );
+			}
 			if ( worldVisible && (jobAsk || aliasWindow?.confirming || academyAsk) ) {
 				// 5D26F0's question boxes (types 4, 5 and 6), the alias window's
 				// confirm (646470) and the academy camp confirms (5C51A0 / 5C7550).

@@ -50,14 +50,6 @@ const (
 	// the retry it guards (a Paid that failed after the credit) runs at
 	// the next settlement or world entry, long before.
 	jobWarPaidKeyDays = 30
-	// jobWarCreditDateLayout is the credit day an entry carries
-	// (YYYYMMDD, shard-local).
-	jobWarCreditDateLayout = "20060102"
-	// jobWarKeySeparator joins a payout key's fields.
-	jobWarKeySeparator = "|"
-	// jobWarCreditSeparator joins a paid entry's key and its credit day:
-	// "<key>@<YYYYMMDD>".
-	jobWarCreditSeparator = "@"
 	// jobWarNoGoldCap is GoldLeft's answer when no daily cap applies.
 	jobWarNoGoldCap int64 = -1
 	// The private line a payment shows: its prefix, then only the parts
@@ -123,34 +115,6 @@ func jobWarRole(c *enterworld.Character) jobwar.Role {
 
 /*
 ================
-jobWarPayoutKey
-
-The key a payout is paid under in the character's record:
-"<runID>|<charID>|<kind>|<seq>", unique within a run.
-================
-*/
-func jobWarPayoutKey(p jobwar.Payout) string {
-	return strings.Join([]string{p.RunID, fmt.Sprint(p.CharID), string(p.Kind), fmt.Sprint(p.Seq)}, jobWarKeySeparator)
-}
-
-/*
-================
-splitJobWarPaid
-
-A paid entry's key and credit day ("<key>@<YYYYMMDD>"); day is "" for
-an entry that carries none.
-================
-*/
-func splitJobWarPaid(entry string) (key, day string) {
-	at := strings.LastIndex(entry, jobWarCreditSeparator)
-	if at < 0 {
-		return entry, ""
-	}
-	return entry[:at], entry[at+len(jobWarCreditSeparator):]
-}
-
-/*
-================
 jobWarPaidHolds
 
 Whether the paid entries hold key, whatever its credit day.
@@ -158,7 +122,7 @@ Whether the paid entries hold key, whatever its credit day.
 */
 func jobWarPaidHolds(entries []string, key string) bool {
 	for _, entry := range entries {
-		if held, _ := splitJobWarPaid(entry); held == key {
+		if held, _ := jobwar.SplitPaid(entry); held == key {
 			return true
 		}
 	}
@@ -177,17 +141,17 @@ parse is kept: dropping it could let its payout pay twice.
 ================
 */
 func appendJobWarPaid(entries []string, key string, at time.Time) []string {
-	cutoff := at.AddDate(0, 0, -jobWarPaidKeyDays).Format(jobWarCreditDateLayout)
+	cutoff := at.AddDate(0, 0, -jobWarPaidKeyDays).Format(jobwar.PaidDateLayout)
 	kept := make([]string, 0, len(entries)+1)
 	for _, entry := range entries {
-		if _, day := splitJobWarPaid(entry); day != "" {
-			if _, err := time.Parse(jobWarCreditDateLayout, day); err == nil && day < cutoff {
+		if _, day := jobwar.SplitPaid(entry); day != "" {
+			if _, err := time.Parse(jobwar.PaidDateLayout, day); err == nil && day < cutoff {
 				continue
 			}
 		}
 		kept = append(kept, entry)
 	}
-	return append(kept, key+jobWarCreditSeparator+at.Format(jobWarCreditDateLayout))
+	return append(kept, jobwar.PaidEntry(key, at))
 }
 
 /*
@@ -237,7 +201,7 @@ func (rt *Runtime) PayJobWar(division string, c *enterworld.Character, p jobwar.
 		return nil
 	}
 	at := rt.Now()
-	key := jobWarPayoutKey(p)
+	key := jobwar.PayoutKey(p)
 	left := rt.JobWar.GoldLeft(p.Account, at)
 	var frames []wire.Frame
 	var gold int64
@@ -269,6 +233,12 @@ func (rt *Runtime) PayJobWar(division string, c *enterworld.Character, p jobwar.
 			frames = append(frames, goldFrame(live))
 		}
 		live.SetPaidJobWarKeys(appendJobWarPaid(live.PaidJobWarKeys(), key, at))
+		// The Job War daily reads the keys just written: a participation
+		// credited now completes it in the same door (port-only, custom).
+		if rt.UpdateQuestJobWar != nil {
+			quest, _ := rt.UpdateQuestJobWar(live)
+			frames = append(frames, quest...)
+		}
 		credited = true
 		return true
 	})

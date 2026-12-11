@@ -301,6 +301,7 @@ import {
 	academyOpenRequest,
 	academyPassBuffRequest
 } from "@/engine/foundation/gameplay/academy";
+import { academyJoinAnswer, academyJoinRequestPacket } from "@/engine/foundation/gameplay/academy-join";
 import {
 	academyAcknowledgment,
 	academyBuffNotices,
@@ -616,6 +617,7 @@ import {
 	LOCAL_REBIRTH_REQUEST_OPCODE,
 	MASTERY_LEVEL_UP_RESPONSE_OPCODE,
 	MENTOR_JOIN_ACK_OPCODE,
+	MENTOR_JOIN_REQUEST_OPCODE,
 	MENTOR_LISTING_PAGE_OPCODE,
 	MERCENARY_DISMISS_OPCODE,
 	MOTION_STATE_REQUEST_OPCODE,
@@ -4430,8 +4432,17 @@ state here before a command can claim a native wire conversation.
 				if ( !academy || !localGid ) throw Error( "Academy session is not initialized" );
 				const next = academyRequest( academy, command, progression.level );
 				send( next.frame );
-				academy = next.state;
+				academy = command.kind === "academy-join" ? { ...next.state, joinStarted: now } : next.state;
 				return next.frame;
+			}
+			if ( command.kind === "academy-join-answer" ) {
+				// The master's box (academy-join.ts); a request already
+				// answered by its timer sends nothing.
+				if ( !academy?.joinRequest ) return null;
+				const frame = academyJoinAnswer( academy.joinRequest, command.accept );
+				academy = { ...academy, joinRequest: null };
+				dirty = true;
+				return sendFrame( frame );
 			}
 			if ( command.kind === "academy-honor-rank" ) {
 				// 5D9CF0 row 0x2E sends 0x72D0 with the selected storage NPC's GID.
@@ -6294,6 +6305,16 @@ Packet handling must not depend on which HUD panel is currently open.
 						return true;
 					}
 				}
+				if ( academy && frame.opcode === MENTOR_JOIN_REQUEST_OPCODE ) {
+					// 769E30: a student asks to join this master's camp (#6205).
+					const request = academyJoinRequestPacket( frame, now )!;
+					academy = {
+						...academy,
+						joinRequest: { ...request, country: worldReferences.country( request.model ) }
+					};
+					dirty = true;
+					return true;
+				}
 				if ( academy ) {
 					const next = academyPacket( academy, frame, now, social.localName );
 					if ( next ) {
@@ -8081,6 +8102,12 @@ before take assembles the presentation snapshot.
 			const conversation = npcConversation.state();
 			if ( conversation.phase !== "closed" && targeting.state().target !== conversation.gid ) {
 				npcConversation.clear();
+				dirty = true;
+			}
+			if ( academy?.joinRequest && now >= academy.joinRequest.expires ) {
+				// 526580: the box's 15 s timer answers a refusal.
+				send( academyJoinAnswer( academy.joinRequest, false ) );
+				academy = { ...academy, joinRequest: null };
 				dirty = true;
 			}
 			if ( partyMatching.request && now >= partyMatching.request.expires ) {
