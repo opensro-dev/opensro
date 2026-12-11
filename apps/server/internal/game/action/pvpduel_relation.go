@@ -26,6 +26,8 @@ runs:
 	- each side wears an event team (pvpDuelTeam), so the client admits
 	  the attack on an opponent and names the sides;
 	- the return and reverse return scrolls are refused;
+	- a spectator (pvpduel_watch.go) is sealed from every player and
+	  every monster, and refused the scrolls too;
 	- a logout forfeits the match for the leaver's side and saves the
 	  leaver at home, so the next login starts where the match began.
 
@@ -106,6 +108,9 @@ func (rt *Runtime) pvpDuelRelationOf(a, b *enterworld.Character) pvpDuelRelation
 	ma, fa := event.matchOf(a)
 	mb, fb := event.matchOf(b)
 	switch {
+	case event.watchers[a.ID] != nil || event.watchers[b.ID] != nil:
+		// A spectator reaches nobody and nobody reaches them.
+		return pvpDuelSealed
 	case ma == nil && mb == nil:
 		return pvpDuelUnrelated
 	case ma != mb:
@@ -191,16 +196,19 @@ func (rt *Runtime) PlayerSealedFromMonsters(division string, playerGID uint32) b
 		return false
 	}
 	event.mu.Lock()
-	idle := len(event.fighting) == 0
+	idle := len(event.fighting) == 0 && len(event.watchers) == 0
 	event.mu.Unlock()
 	if idle {
 		return false
 	}
 	c := rt.findCharacterByGid(division, playerGID)
+	if c == nil {
+		return false
+	}
 	event.mu.Lock()
 	defer event.mu.Unlock()
 	match, _ := event.matchOf(c)
-	return match != nil
+	return match != nil || event.watchers[c.ID] != nil
 }
 
 /*
@@ -227,7 +235,7 @@ which the v1.150 client does not word, and the duel's own notice.
 ================
 */
 func (rt *Runtime) pvpDuelEscapeRefused(c *enterworld.Character, result *OpResult) bool {
-	if !rt.pvpDuelFighting(c) {
+	if !rt.pvpDuelFighting(c) && !rt.pvpDuelWatching(c) {
 		return false
 	}
 	*result = itemUseFailure(errCodeArenaReturn)
@@ -255,6 +263,7 @@ func (rt *Runtime) pvpDuelLogoutLeave(division, name string) {
 			rt.pvpDuelPush(seat.division, seat.name, pvpDuelFrame(wire.EncodePvpDuelRefusal(wire.PvpDuelRefusePartner)), rt.pvpDuelStatusFrame(seat.division, seat.id))
 		}
 	}
+	rt.pvpDuelWatcherLogout(c)
 	event.mu.Lock()
 	event.forgetAsks(c.ID)
 	event.forgetListener(c.ID)

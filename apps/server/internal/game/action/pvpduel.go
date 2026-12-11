@@ -31,6 +31,7 @@ combat paths.
 package action
 
 import (
+	"encoding/binary"
 	"math/rand/v2"
 	"os"
 	"strings"
@@ -70,8 +71,9 @@ const (
 	// pvpDuelRoundCap ends a match after this many rounds: more round
 	// wins take it, a tie is a void draw.
 	pvpDuelRoundCap = 9
-	// pvpDuelOverMs shows the verdict before the trip home.
-	pvpDuelOverMs = 5_000
+	// pvpDuelOverMs shows the verdict before the trip home (owner,
+	// 2026-12-12: not so fast after a win, 10 seconds).
+	pvpDuelOverMs = 10_000
 	// pvpDuelLeashRadius is the fight's radius around the spot, in
 	// world units (10 per metre): 50 m.
 	pvpDuelLeashRadius = 500
@@ -183,6 +185,8 @@ winning side once Over (-1 a void draw).
 ================
 */
 type pvpDuelMatch struct {
+	// id names the match to its spectators (pvpduel_watch.go).
+	id         uint32
 	division   string
 	mode       int
 	spot       int
@@ -224,6 +228,10 @@ type pvpDuelEvent struct {
 	lobby     map[string]wire.PvpDuelLobby
 	listeners map[string]map[int64]bool
 	unsettled map[string]bool
+	// watchers are the spectators by character id, and lastMatchID the
+	// last id given to a match (pvpduel_watch.go).
+	watchers    map[int64]*pvpDuelWatcher
+	lastMatchID uint32
 }
 
 /*
@@ -236,7 +244,8 @@ The composition root's install, only with EnvPvpQueue on.
 func (rt *Runtime) InstallPvpDuel(ratings PvpDuelRatings) {
 	rt.pvpDuel = &pvpDuelEvent{ratings: ratings, books: map[string]*pvpqueue.Book{},
 		seats: map[int64]pvpDuelSeat{}, fighting: map[int64]*pvpDuelMatch{}, asked: map[int64]int64{}, pickSpot: rand.IntN,
-		lobby: map[string]wire.PvpDuelLobby{}, listeners: map[string]map[int64]bool{}, unsettled: map[string]bool{}}
+		lobby: map[string]wire.PvpDuelLobby{}, listeners: map[string]map[int64]bool{}, unsettled: map[string]bool{},
+		watchers: map[int64]*pvpDuelWatcher{}}
 }
 
 /*
@@ -320,6 +329,18 @@ func (rt *Runtime) HandlePvpDuelRequest(division string, c *enterworld.Character
 		}
 		page := int(payload[2]) | int(payload[3])<<8
 		return OpResult{Frames: []wire.Frame{rt.pvpDuelBoardFrame(division, c.ID, int(payload[1]), page)}}
+	case wire.PvpDuelMatches:
+		if len(payload) < pvpDuelMatchesLength {
+			return OpResult{DiagnosticRefusal: "pvp-duel-short"}
+		}
+		return OpResult{Frames: []wire.Frame{rt.pvpDuelMatchesFrame(division, int(binary.LittleEndian.Uint16(payload[1:])))}}
+	case wire.PvpDuelWatch:
+		if len(payload) < pvpDuelWatchLength {
+			return OpResult{DiagnosticRefusal: "pvp-duel-short"}
+		}
+		return rt.pvpDuelWatch(division, c, binary.LittleEndian.Uint32(payload[1:]))
+	case wire.PvpDuelUnwatch:
+		return rt.pvpDuelUnwatch(c)
 	}
 	return OpResult{DiagnosticRefusal: "pvp-duel-command"}
 }

@@ -314,6 +314,8 @@ test("authored impact events produce damage text and sparse head reactions while
 		// No view: every character stays awake (presentation-view.ts).
 		presentationView: () => null,
 		presentationCamera: () => null,
+		// No listener: a hit's sound plays unplaced (a spectator's hit sounds).
+		audioListener: () => null,
 		setCharacterModel() {},
 		setCharacterAssembly() {},
 		retainCharacterModels() {},
@@ -416,6 +418,18 @@ test("authored impact events produce damage text and sparse head reactions while
 		true,
 		"local attacker keeps feedback beyond the near-player gate"
 	);
+	// Port-only, custom: a duel spectator's eye stands near the far fight,
+	// so its hits number from there (characters.ts setObserver).
+	const far = presenter.damageText().filter( row => row.anchor.x === 211 ).length;
+	presenter.setObserver( { regionId: 257, x: 200, y: 0, z: 0 } );
+	game.casts = [ { ...game.casts[0], token: 6, caster: 2, receivedAtMs: 6500 } ];
+	presenter.step( entities, game, 6.5, 6500 );
+	presenter.step( entities, game, 6.81, 6810 );
+	assert.ok(
+		presenter.damageText().filter( row => row.anchor.x === 211 ).length > far,
+		"a spectator sees the numbers of the fight they watch"
+	);
+	presenter.setObserver( null );
 	game.casts = [];
 	game.environmentalDamage = [ { sequence: 1, gid: 1, damage: 17, atMs: 10000 } ];
 	presenter.step( entities, game, 10, 10000 );

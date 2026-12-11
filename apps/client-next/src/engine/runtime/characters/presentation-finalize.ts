@@ -438,6 +438,10 @@ interface PortraitFrame {
 	readonly republish: Republisher;
 	readonly seconds: number;
 	readonly blindHeld: boolean;
+	// Port-only, custom (server SRO_PVP_QUEUE): a ranked duel's spectator
+	// flies the camera; their own body is not drawn (owner, 2026-12-12:
+	// not even the invisible body mode's see-through one).
+	readonly spectating?: boolean;
 	// The reserved actors presentEmission published into next (model
 	// particles and scenery in their own rooms): outside the scene's room.
 	readonly reservedActors: number;
@@ -531,7 +535,7 @@ export function publishCharacters(
 	published: PortraitCatalog,
 	bindings: PortraitBindings
 ) {
-	const { local, gameplay, next, seconds, blindHeld, reservedActors } = frame;
+	const { local, gameplay, next, seconds, blindHeld, reservedActors, spectating } = frame;
 	const { catalog, dress, manifest } = published;
 	const { renderer, resources, mallPreview, costumeDoll, portraitEmission } = bindings;
 	// 5BAF70 -> 5B9DF0 builds a slot-owned preview from the roster model.
@@ -625,8 +629,9 @@ export function publishCharacters(
 	const presentedActors: CharacterActor[] = [], wanted: string[] = [];
 	const companionsBlind = blindHeld && renderer.vHidesCompanions?.() === true;
 	// /hideme (690C40 case 113): the shown byte (CICPlayer +0xB8) cleared
-	// on the local player's record drops its body like a blinded actor's.
-	const localHiddenGid = local?.debugHidden ? local.gid : -1;
+	// on the local player's record drops its body like a blinded actor's;
+	// a duel spectator's body drops the same way.
+	const localHiddenGid = local && (local.debugHidden || spectating) ? local.gid : -1;
 	// A blinded character hides whole (2570): everything riding on it -
 	// attachments and the staged effects chained through attachment.gid,
 	// the same links the renderer's fades walk - goes invisible with the

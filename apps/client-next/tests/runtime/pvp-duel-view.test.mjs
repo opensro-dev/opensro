@@ -223,7 +223,9 @@ test("the HUD turns clicks into asks and keeps the status cadence", () => {
 	const known = feed( { lobby: lobbyOf( 0, 0 ) } );
 	assert.equal( hud.statusAsk( known, false, NOW ), null, "a known lobby asks nothing while the window is shut" );
 	assert.deepEqual( hud.statusOpened( NOW ), { kind: "pvp-duel-status" } );
-	assert.equal( hud.statusAsk( null, true, NOW + STATUS_MS - 1 ), null );
+	// Between status asks the open window asks for the running matches
+	// instead (pvp-duel-watch.test.mjs).
+	assert.equal( hud.statusAsk( null, true, NOW + STATUS_MS - 1 )?.kind, "pvp-duel-matches" );
 	assert.ok( hud.statusAsk( null, true, NOW + STATUS_MS ) );
 	const queued = feed( { queue: { mode: 1, sinceMs: NOW, estimateMs: 0 } } );
 	assert.ok( hud.statusAsk( queued, false, NOW + 2 * STATUS_MS ), "a queued player keeps the estimate fresh" );

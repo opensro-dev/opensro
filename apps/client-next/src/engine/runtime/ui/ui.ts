@@ -26264,7 +26264,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							if ( resources.has( mark.path ) ) {
 								quads.push( {
 									characterAnchor: entity.gid,
-									rect: [ -16, mark.y, 32, 32 ],
+									rect: [ -(mark.size ?? 32) / 2, mark.y, mark.size ?? 32, mark.size ?? 32 ],
 									clip: full,
 									uv: [ 0, 0, 1, 1 ],
 									texture: mark.path,

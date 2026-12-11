@@ -39,6 +39,10 @@ const noEventTeam = 0xff
 // duelRigStepMs is one short tick: a death counted, a held warmup begun.
 const duelRigStepMs = 100
 
+// pvpDuelOverEarlyMs is how long before the verdict's hold ends the test
+// checks the fighters still stand in the match.
+const pvpDuelOverEarlyMs = 1_000
+
 // duelRigCapeRef is the free-battle cape duelRigWearCape puts on
 // (TID 3/1/7/5, group 1).
 const duelRigCapeRef = 63100
@@ -413,7 +417,11 @@ func TestPvpDuelFirstToThreeSettlesEloAndGoesHome(t *testing.T) {
 	if len(result) != 1 || result[0][1] != wire.PvpDuelWin {
 		t.Fatalf("the winner heard %v", result)
 	}
-	r.tick(pvpDuelOverMs * time.Millisecond)
+	r.tick((pvpDuelOverMs - pvpDuelOverEarlyMs) * time.Millisecond)
+	if r.match(r.chars[0]) == nil {
+		t.Fatal("the fighters went home before the verdict's hold ended")
+	}
+	r.tick(pvpDuelOverEarlyMs * time.Millisecond)
 	if r.match(r.chars[0]) != nil {
 		t.Fatal("the match outlived its trip home")
 	}

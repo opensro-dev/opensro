@@ -7,12 +7,15 @@ Port-only, custom (SRO_PVP_QUEUE, pvpduel.go). Twenty-four open field
 spots spread over the map, each in a battlefield region (the region's
 player-combat flag, worldgeom.RegionPlayerCombat), on walkable terrain,
 with the ground walkable 15 m out on both axes, the spot and every
-side's marks outside every closed object, a straight walk between any
-two opposing marks, and at least 70 m from every monster nest (npcpos).
+side's marks outside every closed object and under no object deck, a
+straight walk between any two opposing marks, and at least 70 m from
+every monster nest (npcpos).
 Y is the terrain height at the spot. Chosen once from the game data;
 TestPvpDuelSpotsAreOpenField holds every row to those rules. Two rows
 were moved on 2026-12-11 (0x6678 and 0x6B6D), whose one side stood
-inside a closed object: the other side was held at its wall.
+inside a closed object: the other side was held at its wall. 0x6781
+was moved on 2026-12-12: its east side stood under a platform, and a
+fighter sent to the terrain height landed beneath it.
 
 The sides stand 15 m either side of the spot on the x axis, facing
 each other; a 2v2 partner stands 4 m nearer the middle.
@@ -58,7 +61,7 @@ var pvpDuelSpots = []simulation.Spawn{
 	{RegionID: 0x6577, X: 1600, Y: 295.8, Z: 1600},  // sector 119,101
 	{RegionID: 0x6585, X: 1200, Y: -232.4, Z: 600},  // sector 133,101
 	{RegionID: 0x6768, X: 400, Y: 246.0, Z: 400},    // sector 104,103
-	{RegionID: 0x6781, X: 1400, Y: 83.9, Z: 600},    // sector 129,103
+	{RegionID: 0x6781, X: 1700, Y: 82.2, Z: 1800},   // sector 129,103
 	{RegionID: 0x695F, X: 200, Y: 386.7, Z: 200},    // sector 95,105
 	{RegionID: 0x6A75, X: 1400, Y: 142.7, Z: 600},   // sector 117,106
 	{RegionID: 0x6B6A, X: 1800, Y: 180.4, Z: 400},   // sector 106,107

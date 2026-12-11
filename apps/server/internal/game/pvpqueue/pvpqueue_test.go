@@ -131,29 +131,28 @@ func TestSameAccountNeverMeets(t *testing.T) {
 ================
 TestRematchCooldown
 
-Edge case 8: a pair that met waits RematchCooldown; a void match's
-Forget lifts it.
+Edge case 8: a pair that met is matched again at once when nobody else
+fits (owner, 2026-12-12: two players queueing again after their match
+were never matched), but within RematchCooldown either one meets someone
+else first when someone else fits.
 ================
 */
 func TestRematchCooldown(t *testing.T) {
 	b := newBook()
 	b.Join(one(1, "a", 1000, t0))
 	b.Join(one(2, "b", 1000, t0))
-	first := b.Match(t0)
+	b.Match(t0)
 	b.Join(one(1, "a", 1000, t0))
 	b.Join(one(2, "b", 1000, t0))
-	if pairs := b.Match(t0.Add(time.Minute)); len(pairs) != 0 {
-		t.Fatalf("rematched inside the cooldown: %+v", pairs)
-	}
-	if pairs := b.Match(t0.Add(RematchCooldown)); len(pairs) != 1 {
-		t.Fatalf("no rematch after the cooldown: %+v", pairs)
+	if pairs := b.Match(t0.Add(time.Minute)); len(pairs) != 1 {
+		t.Fatalf("a pair alone in the queue never met again: %+v", pairs)
 	}
 	b.Join(one(1, "a", 1000, t0))
 	b.Join(one(2, "b", 1000, t0))
-	b.Forget(first[0])
-	b.Forget(Pair{A: one(1, "a", 0, t0), B: one(2, "b", 0, t0)})
-	if pairs := b.Match(t0.Add(RematchCooldown + time.Second)); len(pairs) != 1 {
-		t.Fatalf("Forget left the cooldown: %+v", pairs)
+	b.Join(one(3, "c", 1000, t0.Add(time.Second)))
+	pairs := b.Match(t0.Add(2 * time.Minute))
+	if len(pairs) != 1 || pairs[0].B.Members[0].CharacterID != 3 {
+		t.Fatalf("a recent pair met again while someone else fit: %+v", pairs)
 	}
 }
 
@@ -224,5 +223,29 @@ func TestEstimate(t *testing.T) {
 	}
 	if got := b.Estimate(solo, 1000); got != time.Second {
 		t.Fatalf("old samples were kept: %v", got)
+	}
+}
+
+/*
+================
+TestRematchNeverTakesAFreshOpponent
+
+The review of #6255: A (1000) and B (1090) met; with C (1180) queued
+beside them, C fits B but not A. The fresh pair B-C is made, A waits,
+and no recent pair is matched again while a fresh one can be made.
+================
+*/
+func TestRematchNeverTakesAFreshOpponent(t *testing.T) {
+	b := newBook()
+	a, second, third := one(1, "a", 1000, t0), one(2, "b", 1090, t0), one(3, "c", 1180, t0)
+	b.Join(a)
+	b.Join(second)
+	b.Match(t0)
+	b.Join(a)
+	b.Join(second)
+	b.Join(third)
+	pairs := b.Match(t0)
+	if len(pairs) != 1 || pairs[0].A.Members[0].CharacterID != 2 || pairs[0].B.Members[0].CharacterID != 3 {
+		t.Fatalf("pairs = %+v, want the fresh B-C", pairs)
 	}
 }

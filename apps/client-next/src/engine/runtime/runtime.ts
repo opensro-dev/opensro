@@ -259,6 +259,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		session: command => simulation.session( command ),
 		retryWorld: () => retryWorld(),
 		flowerArmed: () => placementArmed(),
+		spectatorFlies: code => keys.spectatorFlies( code ),
 		uiClick: () => audio.uiClick(),
 		reveal: () => frontend.reveal(),
 		create: () => frontend.create(),
@@ -583,9 +584,13 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	/*
 	================
 	worldClick
+
+	A ranked duel's spectator (runtime-keys.ts spectating) stands hidden at
+	the fight: a press on the world walks, picks and attacks nothing.
 	================
 	*/
 	function worldClick( x: number, y: number, click?: WorldClickInput ) {
+		if ( keys.spectating() ) return;
 		worldInput.click( x, y, click );
 	}
 
