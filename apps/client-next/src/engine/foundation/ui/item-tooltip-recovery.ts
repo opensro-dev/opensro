@@ -25,7 +25,7 @@ export function itemTooltipRecovery( item: InventoryItem, text: ( symbol: string
 			ITEM_ETC_COS_HP_POTION_03: [ 12, 2 ]
 		} as const;
 		if ( item.codename && Object.hasOwn( petHeal, item.codename ) ) {
-			const [ perLevel, percent ] = petHeal[item.codename as keyof typeof petHeal];
+			const [perLevel, percent] = petHeal[item.codename as keyof typeof petHeal];
 			add( `Mounts and trade transports: ${values[0]} base HP, scaled by the owner's level and Strength.` );
 			add( `Attack and Fellow pets with the expansion: ${perLevel} HP per pet level + ${percent}% of max HP.` );
 			return rows;

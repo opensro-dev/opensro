@@ -502,7 +502,9 @@ combatPetRecoveryMs
 An owner-only timer sent on death and on a blocked attempt after reconnect.
 ================
 */
-export function combatPetRecoveryMs( frame: { readonly opcode: number; readonly payload: Uint8Array } ): number | null {
+export function combatPetRecoveryMs(
+	frame: { readonly opcode: number; readonly payload: Uint8Array; }
+): number | null {
 	if ( frame.opcode !== 0x3ff2 ) return null;
 	if ( frame.payload.length !== 4 ) throw Error( "Invalid combat pet recovery timer" );
 	const remaining = new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true );

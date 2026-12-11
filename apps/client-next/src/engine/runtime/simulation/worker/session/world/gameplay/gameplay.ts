@@ -2442,8 +2442,11 @@ refusal would otherwise repeat its notice.
 		} );
 		const petGid = pet.present ? macroPetLiving( [ ...cosRecords.values() ], cosSelection.selected() ) : 0;
 		const recoverySummonerSlot = now < combatPetRecoveryUntilMs ?
-			macroPotionBagSlot( settings.potion, MACRO_ROW_PET_SUMMON, bag ) : undefined;
-		const recoverySummoner = recoverySummonerSlot === undefined ? undefined : bag.find( item => item.slot === recoverySummonerSlot );
+			macroPotionBagSlot( settings.potion, MACRO_ROW_PET_SUMMON, bag ) :
+			undefined;
+		const recoverySummoner = recoverySummonerSlot === undefined ?
+			undefined :
+			bag.find( item => item.slot === recoverySummonerSlot );
 		macroPotionQueue = rearmMacroPotion( macroPotionQueue, now );
 		for ( const row of macroPotionQueue.ready ) {
 			if ( recoverySummoner && macroCombatPetRecoveryBlocks( row, recoverySummoner.typeFlags ) ) continue;

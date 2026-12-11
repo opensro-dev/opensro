@@ -714,16 +714,16 @@ test("macroPetFacts prefers the selected living companion and falls back to the 
 });
 
 test("combat pet recovery timer holds both growth pet macro steps", () => {
-	const payload = new Uint8Array(4);
-	const v = new DataView(payload.buffer);
-	v.setUint32(0, 60000, true);
-	assert.equal(loop.combatPetRecoveryMs({opcode: 0x3ff2, payload}), 60000);
-	assert.equal(loop.combatPetRecoveryMs({opcode: 0xb5bd, payload}), null);
-	assert.throws(() => loop.combatPetRecoveryMs({opcode: 0x3ff2, payload: payload.subarray(0, 2)}));
+	const payload = new Uint8Array( 4 );
+	const v = new DataView( payload.buffer );
+	v.setUint32( 0, 60000, true );
+	assert.equal( loop.combatPetRecoveryMs( { opcode: 0x3ff2, payload } ), 60000 );
+	assert.equal( loop.combatPetRecoveryMs( { opcode: 0xb5bd, payload } ), null );
+	assert.throws( () => loop.combatPetRecoveryMs( { opcode: 0x3ff2, payload: payload.subarray( 0, 2 ) } ) );
 	const growthPet = 0xcc | 1 << 11;
 	const pickupPet = 0xcc | 2 << 11;
-	assert.equal(loop.macroCombatPetRecoveryBlocks(MACRO_ROW_PET_RESURRECT, growthPet), true);
-	assert.equal(loop.macroCombatPetRecoveryBlocks(MACRO_ROW_PET_SUMMON, growthPet), true);
-	assert.equal(loop.macroCombatPetRecoveryBlocks(MACRO_ROW_HP, growthPet), false);
-	assert.equal(loop.macroCombatPetRecoveryBlocks(MACRO_ROW_PET_SUMMON, pickupPet), false);
+	assert.equal( loop.macroCombatPetRecoveryBlocks( MACRO_ROW_PET_RESURRECT, growthPet ), true );
+	assert.equal( loop.macroCombatPetRecoveryBlocks( MACRO_ROW_PET_SUMMON, growthPet ), true );
+	assert.equal( loop.macroCombatPetRecoveryBlocks( MACRO_ROW_HP, growthPet ), false );
+	assert.equal( loop.macroCombatPetRecoveryBlocks( MACRO_ROW_PET_SUMMON, pickupPet ), false );
 });
