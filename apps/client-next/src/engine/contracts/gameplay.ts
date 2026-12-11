@@ -555,6 +555,7 @@ export type GameplayCommand =
 		readonly slot: number;
 		readonly companionGid?: number;
 		readonly revivalSlot?: number;
+		readonly fellowEvolutionChoice?: number;
 		readonly summonerSlot?: number;
 		// The skin change window's choice (CIFChangePlayerModel_OnConfirm).
 		readonly skin?: import("@/engine/foundation/gameplay/skin-change").SkinChoice;

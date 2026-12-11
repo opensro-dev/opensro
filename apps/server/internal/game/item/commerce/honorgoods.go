@@ -123,7 +123,13 @@ type honorGood struct {
 // honorOnlyGoods are the draw, the premium time and tickets, the
 // boosters, the return scrolls and the gender switch tools, in that
 // order on the shelf.
+const honorFellowEvolutionPrice = 5
+
 var honorOnlyGoods = []honorGood{
+	{"ITEM_MALL_PET2_SYS_EVOLUTION", honorFellowEvolutionPrice},
+	{"ITEM_MALL_PET2_SYS_EVOLUTION_MAGIC", honorFellowEvolutionPrice},
+	{"ITEM_MALL_PET2_SYS_EVOLUTION_2", honorFellowEvolutionPrice},
+	{"ITEM_MALL_PET2_SYS_EVOLUTION_MAGIC_2", honorFellowEvolutionPrice},
 	{"ITEM_MALL_GACHA_CARD", honorGachaCardPrice},
 	{"ITEM_MALL_SILVER_TIME_SERVICE_TICKET_1D", honorSilverDayPrice},
 	{"ITEM_MALL_GOLD_TIME_SERVICE_TICKET_1D", honorGoldDayPrice},

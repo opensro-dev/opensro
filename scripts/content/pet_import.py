@@ -77,7 +77,9 @@ from core import published_ids
 from content import later_world_import
 from avatars import mall_avatar_import as mall_authoring
 from content import mall_tables as mall
+from content import pet_archive_resources
 from content import pet_fellows
+from content import fellow_evolution
 from content import pet_inference
 from content import pet_rows
 from core import skilldata_enc as skill_tables
@@ -104,7 +106,6 @@ ICON_FOLDER = "Media/icon"
 MODEL_FOLDER = "Data/res"
 MODEL_SUFFIX = ".bsr"
 # The archives an archive source's resources join the variant from.
-RESOURCE_ARCHIVES = ("Data", "Particles")
 # The indexes the shards are listed in, and the name table.
 CHARACTER_INDEX = "characterdata.txt"
 ITEM_INDEX = "itemdata.txt"
@@ -250,7 +251,7 @@ def kind_of(family, rows):
 # itemdata is 160 columns in every client.
 # ================
 def select_pets(native_chars, native_items, earlier_codes, later_chars, later_items, previous=None, missing=lambda family, rows: [], reserved_ids=(),
-		pinned=None):
+		pinned=None, extra_items=()):
 	native_codes = {row[characters.CODENAME_COLUMN] for row in native_chars if len(row) > characters.CODENAME_COLUMN}
 	taken_ids = {int(row[characters.ID_COLUMN]) for row in native_chars if len(row) > characters.ID_COLUMN and row[characters.ID_COLUMN].isdigit()}
 	taken_ids |= {int(row[items.IDENTITY]) for row in native_items if len(row) > items.IDENTITY and row[items.IDENTITY].isdigit()}
@@ -301,6 +302,7 @@ def select_pets(native_chars, native_items, earlier_codes, later_chars, later_it
 	if pinned:
 		staged = [row[characters.CODENAME_COLUMN] for _, _, rows, _ in chosen for row in rows]
 		staged += [row[items.CODENAME] for _, _, _, linked in chosen for row in linked]
+		staged += [row[items.CODENAME] for row in extra_items]
 		held, previous = published_ids.overlay(pinned, staged, taken_ids, previous)
 		taken_ids = published_ids.Taken(taken_ids, held)
 	targets = {}
@@ -349,6 +351,13 @@ def select_pets(native_chars, native_items, earlier_codes, later_chars, later_it
 			id_map[row[items.CODENAME]] = {"source": int(row[items.IDENTITY]), "target": targets[row[items.CODENAME]]}
 			converted[items.IDENTITY] = str(targets[row[items.CODENAME]])
 			item_rows.append(converted)
+	for row in extra_items:
+		code, source_id = row[items.CODENAME], int(row[items.IDENTITY])
+		claim(code, source_id)
+		converted = list(row)
+		converted[items.IDENTITY] = str(targets[code])
+		item_rows.append(converted)
+		id_map[code] = {"source": source_id, "target": targets[code]}
 	report = {"added": report_kinds, "existing": existing, "deferred": deferred, "skipped": skipped, "idMap": id_map}
 	return char_rows, item_rows, report
 
@@ -676,7 +685,9 @@ def _list_in_mall(variant, item_rows, report, prior, source, native_goods=()):
 		code = row[items.CODENAME]
 		tab = MALL_TAB.get(kind_of_scroll.get(code, ""))
 		price = tab_price(current, tab) if tab else None
-		if code.startswith(pet_rows.EVENT_SCROLL_PREFIX):
+		if code.startswith("ITEM_PET2_SCROLL_") and "_EVOLUTION_" in code:
+			unlisted.append({"code": code, "reason": "evolution only"})
+		elif code.startswith(pet_rows.EVENT_SCROLL_PREFIX):
 			unlisted.append({"code": code, "reason": "event copy"})
 		elif code in sold:
 			unlisted.append({"code": code, "reason": "already sold"})
@@ -841,23 +852,28 @@ def add_pets(root, variant, source=VSRO_SOURCE, earlier_codes=(), env=None):
 		# The v1.696 Fellows become level rows before selection, so they
 		# are chosen, identified and staged like every growth pet.
 		client_skills = skill_tables.client_skill_rows(read) if source.get("fellows") else None
+		fellow_on = source.get("fellows") and build_env.switch(fellow_evolution.FLAG, env)
+		evolution_bases = fellow_evolution.bases(later_chars) if fellow_on else {}
+		extra_items = fellow_evolution.evolution_items(evolution_bases, later_items) if fellow_on else ()
 		if client_skills is not None:
-			later_chars, later_items, _ = pet_fellows.fellow_tables(later_chars, later_items, client_skills)
+			later_chars, later_items, _ = pet_fellows.fellow_tables(later_chars, later_items, client_skills, evolution=fellow_on)
 		skill_rows = []
 		has_model = lambda model: model.rsplit("/", 1)[-1] in models or f"res/{model}" in data_index
 		char_rows, item_rows, report = select_pets(
 			native_chars, native_items, set(earlier_codes), later_chars, later_items,
 			previous=mall_authoring.previous_targets(prior), missing=lambda family, rows: model_missing(rows, has_model),
-			reserved_ids=reserved_objects(variant, source), pinned=published_ids.published(published_ids.OBJECTS))
+			reserved_ids=reserved_objects(variant, source), pinned=published_ids.published(published_ids.OBJECTS),
+			extra_items=extra_items)
 		rides = None
 		if char_rows:
 			client_skills = client_skills if client_skills is not None else skill_tables.client_skill_rows(read)
 			char_rows, skills, skill_rows = stage_pet_skills(client_skills, variant, source["skill_shard"], char_rows, prior.get("skills", {}))
 			report["skills"] = skills
-			rides = pet_fellows.fellow_ride_rows(char_rows, effects.later_characterinfo(read)) if source.get("fellows") else None
+			if source.get("fellows"):
+				rides = pet_fellows.fellow_ride_rows(char_rows, effects.later_characterinfo(read), evolution_bases)
 	if rides:
 		report["characterInfo"] = effects.join_characterinfo(variant, rides, set(rides))
-	if char_rows:
+	if char_rows or item_rows:
 		_merge_name_text(variant, char_rows, item_rows, later_text, report)
 	report["_prior"] = prior
 	_copy_icons(root, variant, row_icons(char_rows + item_rows, items.ICON) + row_icons(skill_rows, SKILL_ICON), report)
@@ -921,34 +937,7 @@ def stage_archive_kinds(variant, read, archives, selected, report, prior):
 		char_rows[:] = staged
 		report["skills"] = skills
 	_merge_name_text(variant, char_rows, item_rows, later_text, report)
-	lay_archive_resources(variant, archives)
-
-
-# ================
-# lay_archive_resources
-#
-# The archive's Data and Particles join the variant at their pk2 paths,
-# so the model builder reads one tree for every source. Particles too: a
-# pet's BSR names its own effect programs (the Circus Bear's stand1, the
-# summer ghost's pick), and the asset build refuses a model whose
-# runtime-reachable EFP closure is incomplete. A file the tree already
-# holds is kept.
-# ================
-def lay_archive_resources(variant, archives):
-	for kind in RESOURCE_ARCHIVES:
-		if kind not in archives:
-			continue
-		blob, index = archives[kind]
-		for key in sorted(index):
-			lay_archive_file(variant, f"{kind}/{index[key].path}", blob, index[key])
-
-
-# ================
-# lay_archive_file
-# ================
-def lay_archive_file(variant, game_path, blob, entry):
-	if not variant.exists(game_path):
-		variant.write(game_path, sro_pk2.payload(blob, entry))
+	pet_archive_resources.lay_archive_resources(variant, archives)
 
 
 # ================

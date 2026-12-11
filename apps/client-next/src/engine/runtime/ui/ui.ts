@@ -153,6 +153,11 @@ import {
 	isReverseReturnScroll,
 	spiritExtensionWornNotice
 } from "@/engine/foundation/gameplay/cos-item-use";
+import {
+	FELLOW_EVOLUTION_GOLD,
+	fellowEvolutionChoices,
+	isFellowEvolutionPotion
+} from "@/engine/foundation/gameplay/fellow-evolution";
 import { siegeManualKind, siegeManualPlan } from "@/engine/foundation/gameplay/siege-manual";
 import { siegeGroundKind, siegeGroundPlan } from "@/engine/foundation/gameplay/siege-tablet";
 import {
@@ -3990,6 +3995,7 @@ export function createUi( ports: UiPorts ) {
 	sendGameplay
 	================
 	*/
+	let fellowEvolution: { potionSlot: number; petSlot: number; potionCode: string; petRef: number; } | null = null;
 	function sendGameplay( command: Extract<SessionCommand, { kind: "gameplay"; }>["command"] ) {
 		if ( command.kind === "inventory-move" ) {
 			const inventory = view?.gameplay?.inventory ?? [];
@@ -4007,6 +4013,29 @@ export function createUi( ports: UiPorts ) {
 			const item = view?.gameplay?.inventory.find( row => row.slot === command.slot );
 			// 5608B0: a siege manual is judged where the fortress map catalog
 			// lives; the worker stands the previews or shows the refusal.
+			if (
+				item && isFellowEvolutionPotion( item.typeFlags ) && command.summonerSlot !== undefined &&
+				command.fellowEvolutionChoice === undefined
+			) {
+				const pet = view?.gameplay?.inventory.find( row => row.slot === command.summonerSlot );
+				if (
+					!pet || (pet.typeFlags & 0x7fe) !== 0xcc || !pet.summon || pet.summon.state !== 3 ||
+					pet.codename?.startsWith( "ITEM_PET2_SCROLL_" ) || !item.codename ||
+					!fellowEvolutionChoices( item.codename ).length
+				) {
+					hudMessages.append( "Choose a living, dismissed growth pet.", 0xffff7070 );
+					dirty = true;
+					return;
+				}
+				fellowEvolution = {
+					potionSlot: item.slot,
+					petSlot: pet.slot,
+					potionCode: item.codename,
+					petRef: pet.refObjId
+				};
+				dirty = true;
+				return;
+			}
 			const siegeKind = siegeManualKind( item?.codename );
 			if ( item && siegeKind && command.siegePlan === undefined ) {
 				const game = view?.gameplay, catalog = hud.data()?.fortressMap;
@@ -4966,6 +4995,26 @@ export function createUi( ports: UiPorts ) {
 			mainPopupHud.activate( id, currentPanel );
 	}
 	function activate( id: string ) {
+		if ( fellowEvolution && id.startsWith( "fellow-evolution:" ) ) {
+			const pending = fellowEvolution;
+			fellowEvolution = null;
+			const choice = Number( id.slice( "fellow-evolution:".length ) );
+			const bag = view?.gameplay?.inventory ?? [];
+			if (
+				Number.isInteger( choice ) && fellowEvolutionChoices( pending.potionCode )[choice] &&
+				bag.find( row => row.slot === pending.potionSlot )?.codename === pending.potionCode &&
+				bag.find( row => row.slot === pending.petSlot )?.refObjId === pending.petRef
+			) {
+				sendGameplay( {
+					kind: "item-use",
+					slot: pending.potionSlot,
+					summonerSlot: pending.petSlot,
+					fellowEvolutionChoice: choice
+				} );
+			}
+			dirty = true;
+			return;
+		}
 		let routed: HudActivation;
 		if ( caravanHireHud.activate( id, view?.gameplay?.caravanHire, sendGameplay ) ) {
 			dirty = true;
@@ -9516,6 +9565,14 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
+			if ( fellowEvolution ) {
+				if ( event.kind === "key" && event.code === "Escape" ) activate( "fellow-evolution:cancel" );
+				if (
+					event.kind === "activate" && event.id.startsWith( "fellow-evolution:" ) &&
+					controls.some( control => control.id === event.id && !control.disabled )
+				) activate( event.id );
+				if ( event.kind !== "hover" ) return;
+			}
 			if ( cosHud.itemTargetCursor() !== null ) {
 				if ( event.kind === "right-activate" || event.kind === "key" && event.code === "Escape" ) {
 					cosHud.takeTargetUse();
@@ -9524,9 +9581,14 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind === "activate" && event.id.startsWith( "slot:" ) ) {
 					if ( controls.some( c => c.id === event.id && !c.disabled ) ) {
+						const source = cosHud.itemTargetSource();
 						cosHud.chooseItemTarget(
 							view?.gameplay?.inventory.find( item => item.slot === Number( event.id.slice( 5 ) ) )
 						);
+						if ( source && isFellowEvolutionPotion( source.typeFlags ) ) {
+							const command = cosHud.takeTargetUse();
+							if ( command ) sendGameplay( command );
+						}
 						dirty = true;
 					}
 					return;
@@ -20186,6 +20248,47 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						hudCopy( "UIIT_CTL_CANCEL" )
 					);
 					endWindow( admission, "reverse-user" );
+				}
+				if ( fellowEvolution ) {
+					const choices = fellowEvolutionChoices( fellowEvolution.potionCode );
+					controls = drawFrame.controls = [];
+					const admission = beginWindow(), box = reverseReturnLayout( w, h, choices.length );
+					blocks.push( full );
+					paths.push( ...partyProposalAssets() );
+					quads.push(
+						...frameRing(
+							box.frame,
+							frameParts().map( framePart( MESSAGE_FRAME ) ),
+							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
+							full
+						),
+						...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
+						...text.quads( "Evolve Growth Pet", box.title, full, white, { hAlign: 1, vAlign: 0 } ),
+						...text.quads(
+							`Spend one potion and ${FELLOW_EVOLUTION_GOLD.toLocaleString( "en-US" )} gold.`,
+							box.question,
+							full,
+							white,
+							{ hAlign: 1, vAlign: 0 }
+						)
+					);
+					choices.forEach( ( choice, index ) =>
+						authoredLabeledButton(
+							reverseReturnButton( box.points[index]! ),
+							0,
+							0,
+							`fellow-evolution:${index}`,
+							choice
+						)
+					);
+					authoredLabeledButton(
+						reverseReturnButton( box.refuse ),
+						0,
+						0,
+						"fellow-evolution:cancel",
+						hudCopy( "UIIT_CTL_CANCEL" )
+					);
+					endWindow( admission, "fellow-evolution" );
 				}
 				if ( panel === "Blocking" && hudData && !drawV1696GuildPanel( "Blocking" ) ) {
 					const admission = beginWindow(),

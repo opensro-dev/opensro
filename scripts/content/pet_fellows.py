@@ -21,11 +21,10 @@ its six innate chains, each link unlocked at the level its code names
 
 Left for the later slices, each its own issue: the seven-slot
 equipment and its 3.5.x items (#4797), the role trees, sockets and
-specials (#4798) and evolution through the *_EVOLUTION_ summons
-(#4799). Their columns (58 role, the scroll's equipment defaults)
-mean something else in the v1.150 layout and are not carried onto
-these rows; the evolution kinds stay single rows, which pet_import
-defers.
+specials (#4798). Their columns (58 role, the scroll's equipment
+defaults) mean something else in the v1.150 layout. The evolution
+option (#4799) gives the rebirth forms the same growth curve and their
+base species' innate chains.
 
 Riding (#4796) is carried: every level row names the kind's saddle
 model (column 55, the v1.696 CICPet2 attach BSR) and sets the CanRide
@@ -172,13 +171,16 @@ def growth_scroll(scroll, template, family):
 # fallback profile and no ride. Returns {codename: row} for
 # cap110_skill_effects.join_characterinfo (pet_import stages them).
 # ================
-def fellow_ride_rows(char_rows, later_info):
+def fellow_ride_rows(char_rows, later_info, evolution_bases=None):
+	evolution_bases = evolution_bases or {}
 	rides = {}
 	for row in char_rows:
 		code = row[characters.CODENAME_COLUMN]
-		if not pet_rows.is_fellow(code) or pet_rows.is_evolution(code):
+		if not pet_rows.is_fellow(code):
 			continue
-		base = later_info.get(pet_rows.family_of(code)) or later_info.get(row[characters.FIRST_FORM_COLUMN])
+		family = pet_rows.family_of(code)
+		base = (later_info.get(family) or later_info.get(row[characters.FIRST_FORM_COLUMN])
+			or later_info.get(evolution_bases.get(family)))
 		saddle = row[characters.SADDLE_MODEL_COLUMN].strip() if len(row) > characters.SADDLE_MODEL_COLUMN else ""
 		if base is None or not saddle:
 			continue
@@ -195,17 +197,17 @@ def fellow_ride_rows(char_rows, later_info):
 # later_chars / later_items with every summonable Fellow kind replaced
 # by its level rows, and each of its scrolls (the plain one and its
 # event copy; premium copies are never ported, pet_rows) by a growth
-# scroll. A kind is summonable when a plain scroll names it; the
-# evolution summons' scrolls name no kind of their own, so those rows
-# pass through unchanged. Returns (chars, items, kinds), kinds the
-# families expanded. A source without the template curve refuses.
+# scroll. A kind is summonable when a plain scroll names it; evolution
+# forms stay untouched unless the port stages the evolution system. Returns
+# (chars, items, kinds), where kinds are the families expanded.
+# A source without the template curve refuses.
 # ================
-def fellow_tables(later_chars, later_items, skill_rows):
+def fellow_tables(later_chars, later_items, skill_rows, *, evolution=False):
 	fellows = {row[characters.CODENAME_COLUMN]: row for row in later_chars
 		if len(row) > characters.CODENAME_COLUMN and pet_rows.is_fellow(row[characters.CODENAME_COLUMN])}
 	plain = {row[items.SUMMONED_CHARACTER].strip() for row in pet_rows.scroll_rows(later_items, set(fellows))
 		if row[items.SERVICE] == later_tables.SERVICE_ON}
-	kinds = sorted(code for code in fellows if code in plain and not pet_rows.is_evolution(code))
+	kinds = sorted(code for code in fellows if code in plain and (evolution or not pet_rows.is_evolution(code)))
 	if not kinds:
 		return later_chars, later_items, []
 	by_code = {row[characters.CODENAME_COLUMN]: row for row in later_chars if len(row) > characters.CODENAME_COLUMN}
@@ -218,7 +220,11 @@ def fellow_tables(later_chars, later_items, skill_rows):
 	replaced = set(kinds)
 	chars = [row for row in later_chars if row[characters.CODENAME_COLUMN] not in replaced]
 	for code in kinds:
-		chars += level_rows(fellows[code], templates, chains, chain_of)
+		row = list(fellows[code])
+		if pet_rows.is_evolution(code):
+			start, end = characters.LATER_DEFAULT_SKILL_AT, characters.LATER_DEFAULT_SKILL_END
+			row[start:end] = fellows[row[4]][start:end]
+		chars += level_rows(row, templates, chains, chain_of)
 	item_rows = []
 	for row in later_items:
 		named = row[items.SUMMONED_CHARACTER].strip() if len(row) > items.SUMMONED_CHARACTER else ""

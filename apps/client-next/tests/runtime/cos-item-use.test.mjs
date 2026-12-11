@@ -87,6 +87,21 @@ test("revival identifies the dead summoner slot and never appends a live GID", (
 	);
 });
 
+test("Fellow evolution waits for a slot and one of the potion's three choices", () => {
+	const potion = { slot: 24, typeFlags: flags( 15, 30 ) };
+	const pet = { slot: 25, typeFlags: 0x08cc };
+	assert.equal( armsItemTargetCursor( potion.typeFlags ), true );
+	assert.deepEqual( companionItemTargetCommand( potion, pet ), { kind: "item-use", slot: 24, summonerSlot: 25 } );
+	assert.throws( () => cosItemUseTail( potion.typeFlags, [], { records: [], summonerSlot: 25 } ), /destination/ );
+	assert.throws( () =>
+		cosItemUseTail( potion.typeFlags, [], { records: [], summonerSlot: 25, fellowEvolutionChoice: 3 } )
+	);
+	assert.deepEqual(
+		cosItemUseTail( potion.typeFlags, [], { records: [], summonerSlot: 25, fellowEvolutionChoice: 0 } ),
+		Uint8Array.of( 25, 0 )
+	);
+});
+
 test("native satiety publication updates only the named attack-pet record", () => {
 	const sent = [];
 	const gameplay = createGameplay( frame => sent.push( frame ) );

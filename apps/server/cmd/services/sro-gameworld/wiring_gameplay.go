@@ -231,6 +231,7 @@ func newGameplayPlane(
 	// SRO_FELLOW_RIDING (later-native v1.696, #4796): Fellow kinds join
 	// the shared ride transition; unset is the v1.150 baseline.
 	items.FellowRiding = action.FellowRidingFromEnv()
+	items.FellowEvolution = action.FellowEvolutionFromEnv()
 	// SRO_GACHA_EARN_SOURCES (port-only, custom, wave 1 slice 6): bound
 	// Gacha Cards for a Styria win and a flag capture (action/gacha_earned.go).
 	items.GachaEarnSources = action.GachaEarnSourcesFromEnv()

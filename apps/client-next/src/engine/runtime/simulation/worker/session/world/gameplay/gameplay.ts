@@ -5523,6 +5523,7 @@ state here before a command can claim a native wire conversation.
 					targetGid: targeting.state().target ?? 0,
 					revivalSlot: command.revivalSlot,
 					summonerSlot: command.summonerSlot,
+					fellowEvolutionChoice: command.fellowEvolutionChoice,
 					skin: command.skin,
 					targetSlot: command.targetSlot,
 					reverseChoice: command.reverseChoice,

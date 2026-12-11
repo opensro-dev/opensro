@@ -856,6 +856,8 @@ type Runtime struct {
 	// transition (fellowriding.go; later-native v1.696, #4796). False is
 	// the v1.150 baseline: a Fellow is a growth pet nobody rides.
 	FellowRiding bool
+	// FellowEvolution enables the later Fellow equipment, skills and evolution.
+	FellowEvolution bool
 	// AlexandriaHideD11Goods keeps degree-11 goods out of Alexandria's
 	// own shops (commerce/alexandriashops.go; port-only, not native).
 	// False is native: the original game sold them there (#2842).

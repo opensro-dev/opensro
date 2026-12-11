@@ -46,6 +46,16 @@ For example, the physical evolution potion `38900` lists Dinosaur, Tribal Bear, 
 
 The archived `[dbo].[_NewPet_Evolution]` procedure checks gold and the potion quantity, then changes the existing scroll's `RefItemID` and existing `_CharCOS.RefCharID` in a transaction. It clears `SkillSlot`, resets `ExpOffset`, keeps hunger up to the destination's cap, and decrements or removes the potion. It leaves the original pet record, name, and level in place. The archived procedure passes the gold charge in as `@NeedGold`; it does not calculate the amount. The exact fee rule and destination substitution remain unresolved.
 
-## Port dependencies
+## OpenSRO evolution
 
-The equipment and skill slices depend on the same role metadata and persisted Fellow inventory. Publishing the items before implementing their rules would make them unusable or misrepresent the existing expansion gear. Evolution additionally needs the destination rules, gold fee, and an atomic update that preserves the scroll and companion identity. These requirements are independent of the existing saddle model and growth-pet balance settings.
+With `SRO_FELLOW_EVOLUTION=on` in the data build and shard config, the Activity Honor shop offers the four evolution potions for **5 Activity Honor** each. The conversion costs **50,000 gold** and one potion. The gold fee matches a basic stable revival. A new Fellow costs 30 Activity Honor plus four hours of benchmark gold, so evolution is priced as an upgrade for someone who already owns a pet.
+
+Select a nearby stable keeper, then use an evolution potion on a living, dismissed growth pet's scroll and pick one of its three displayed destinations. The server validates the selected stable and resolves the chosen destination from the potion reference. Bear, Bird, and Cat choices use the linked rebirth forms. The other choices use the potion's matching species. That mapping is an OpenSRO rule inferred from the three dedicated rows and their base-species references. The transaction preserves the existing scroll slot, record, name, and level, clears XP and trained skills, and keeps any separately equipped OpenSRO training gear. The native Fellow starter equipment belongs to #4797.
+
+The v1.150 port sends the source scroll slot and choice on its usual item-use opcode. The retail service guide independently confirms the stable-keeper interaction and experience reset. [Official Turkish Silkroad Fellow guide](https://silkroad.gamegami.com/guide.php?catid=89).
+
+## OpenSRO socket grant decision
+
+Grant the nine effects through Fellow level milestones at **30, 60, and 90**, one effect per role at each milestone. These milestones follow the spacing of the client's readied-slot unlocks and the socket skill names. They should leave the six role-item slots available. The readied skills themselves come from hunting and quests, with role and minimum-level requirements. [Fellow readied skills and gear reference](https://sroway.com/threads/silkroad-online-fellow-skills-and-fellow-gear-full-tables-for-all-three-types.1376/).
+
+Binary Ninja confirms that `0x6e3980` registers readied skills by item reference and enabled slot. The archived database and both server images yielded no native grant call site for the nine effects. The milestone grant is an OpenSRO balance rule. Use the existing companion world and job-suit guard for the new effects. The level-30 `resu` rows use the `mdie` trigger, which indicates the master's death. That effect needs the server's existing resurrection admission and reuse rules. The level-60 and 90 rows carry their own conditional triggers, including `mhp`, `mhpp`, `php`, and `phpp`. Preserve them as conditional effects when implementing combat behavior.
