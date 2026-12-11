@@ -8,8 +8,9 @@ With SRO_MALL_TRANSPORT_SPEED on, the transports the Item Mall sells walk
 and run 1.5 times their characterdata speeds. Only move speed changes. The
 scale lands on the loaded reference rows, so every owner that reads a
 COS's speed (summon, entry spawn, pet AI, formation, combat chase) and the
-speeds published to clients agree. Off, the default here, is native; the
-GameWorld's Nomad job turns it on.
+speeds published to clients agree. Off is native, and since 2026-12-11
+also the deployment default: the owner keeps every vehicle at its
+characterdata speed.
 
 The mall's transports are the families its MALL_PET_D_CART shop group
 sells (refshopgoods): the buffalo, rhinoceros and white elephant scrolls,

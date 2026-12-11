@@ -571,9 +571,15 @@ var Settings = []Setting{
 	// unsellable, untradable row.
 	{Env: "SRO_UNICORN_LIKE_RUDOLPH", NomadVar: "unicorn_like_rudolph", Default: "off", Catalogue: true, Origin: OriginTuning},
 	// Owner, 2026-10-14: Item Mall transports move 1.5 times as fast.
-	{Env: "SRO_MALL_TRANSPORT_SPEED", NomadVar: "mall_transport_speed", Default: "on"},
+	// Owner, 2026-12-11: reversed; vehicles keep their characterdata speeds
+	// (a rider moves at its ride's, v1.188 0x4AA410), so the deployment
+	// default is native ("off").
+	{Env: "SRO_MALL_TRANSPORT_SPEED", NomadVar: "mall_transport_speed", Default: "off"},
 	// Owner, 2026-10-15: Item Mall vehicles and pets move 30% faster.
-	{Env: "SRO_MALL_RIDE_SPEED", NomadVar: "mall_ride_speed", Default: "on"},
+	// Owner, 2026-12-11: reversed; vehicles keep their characterdata speeds
+	// (a rider moves at its ride's, v1.188 0x4AA410), so the deployment
+	// default is native ("off").
+	{Env: "SRO_MALL_RIDE_SPEED", NomadVar: "mall_ride_speed", Default: "off"},
 	// Owner, 2026-10-14: shard notices for seal drops, +7 and above, and job kills.
 	{Env: "SRO_ANNOUNCE_SOX_DROP", NomadVar: "announce_sox_drop", Default: "on"},
 	// Owner, 2026-10-25 (#1604 P9): the weekly seal board counts Star,
@@ -787,7 +793,10 @@ var Settings = []Setting{
 	// spawn (no spawn hold) and their damage is doubled.
 	{Env: "SRO_JOB_MONSTER_AGGRESSION", NomadVar: "job_monster_aggression", Default: "on"},
 	// Owner, 2026-11-04 (#2474): job trade transports move 30% faster.
-	{Env: "SRO_JOB_TRANSPORT_SPEED", NomadVar: "job_transport_speed", Default: "on"},
+	// Owner, 2026-12-11: reversed; vehicles keep their characterdata speeds
+	// (a rider moves at its ride's, v1.188 0x4AA410), so the deployment
+	// default is native ("off").
+	{Env: "SRO_JOB_TRANSPORT_SPEED", NomadVar: "job_transport_speed", Default: "off"},
 	// Owner, 2026-10-18: reversed the 2026-10-15 follow setting; the
 	// deployment default stays native ("off").
 	{Env: "SRO_TRANSPORT_FOLLOW", NomadVar: "transport_follow", Default: "off"},
