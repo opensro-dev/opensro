@@ -16,6 +16,9 @@ Request (C->S 0x7FE1), little-endian, u8 command first:
 	leave:  u8 2
 	status: u8 3, [u8 flags]
 	board:  u8 4, u8 mode, u16 page
+	matches: u8 5, u16 page        (the live matches, to watch one)
+	watch:   u8 6, u32 matchID     (spectate it)
+	unwatch: u8 7                  (leave spectating)
 
 	A status ask's flags byte, bit 0 (PvpDuelStatusLobby), asks for the
 	lobby word as well, at once and at every change after. A client that
@@ -35,11 +38,19 @@ Event (S->C 0x3FE1), u8 kind first:
 	board:   u8 6, u8 mode, u16 page, u16 pages, u32 total, u8 count,
 	         count x row, u8 hasOwn, [row]
 	lobby:   u8 7, u16 queued1v1, u16 queued2v2, u16 matches
+	matches: u8 8, u16 page, u16 pages, u8 count, count x live
+	watch:   u8 9, u32 matchID (0: not watching)
+
+	A client older than the spectators never sends 5 to 7 and so never
+	hears events 8 and 9; a spectator hears its match as duel states
+	(event 3) seen from the first side, never a leash or a result.
 
 	standing: u16 rating, u32 wins, u32 losses, u32 rank
 	fighter:  u8 side (0 ours, 1 theirs), u8 nameLength, name, u16 rating
 	row:      u32 rank, u8 nameLength, name, u16 level, u16 rating,
 	          u32 wins, u32 losses
+	live:     u32 id, u8 mode, u8 phase, u8 round, u8 firstWins,
+	          u8 secondWins, u8 count, count x fighter (side 0 first)
 
 ===========================================================================
 */
@@ -63,6 +74,10 @@ const (
 	PvpDuelLeave  uint8 = 2
 	PvpDuelStatus uint8 = 3
 	PvpDuelBoard  uint8 = 4
+	// The spectators' requests (owner, 2026-12-12).
+	PvpDuelMatches uint8 = 5
+	PvpDuelWatch   uint8 = 6
+	PvpDuelUnwatch uint8 = 7
 )
 
 // PvpDuelStatusLobby is the status ask's flag for the lobby word.
@@ -77,6 +92,8 @@ const (
 	PvpDuelEventResult  uint8 = 5
 	PvpDuelEventBoard   uint8 = 6
 	PvpDuelEventLobby   uint8 = 7
+	PvpDuelEventMatches uint8 = 8
+	PvpDuelEventWatch   uint8 = 9
 )
 
 // Refusal codes; the client words each one.
@@ -93,6 +110,7 @@ const (
 	PvpDuelRefusePartyChange uint8 = 10 // the party changed: queue left
 	PvpDuelRefuseEscape      uint8 = 11 // no escape inside a duel
 	PvpDuelRefuseCape        uint8 = 12 // wearing a PvP cape (free battle)
+	PvpDuelRefuseMatchGone   uint8 = 13 // the match to watch is over
 )
 
 // Duel phases.
@@ -345,4 +363,65 @@ func EncodePvpDuelBoard(p PvpDuelBoardPage) []byte {
 		return append(out, 0)
 	}
 	return pvpBoardRow(append(out, 1), *p.Own)
+}
+
+/*
+================
+PvpDuelLive
+
+One running match in the spectators' list: its id, mode, phase, round,
+each side's round wins and its fighters (Side 0 the first side).
+================
+*/
+type PvpDuelLive struct {
+	ID       uint32
+	Mode     uint8
+	Phase    uint8
+	Round    uint8
+	Wins     [2]uint8
+	Fighters []PvpDuelFighter
+}
+
+/*
+================
+PvpDuelLivePage
+================
+*/
+type PvpDuelLivePage struct {
+	Page    uint16
+	Pages   uint16
+	Matches []PvpDuelLive
+}
+
+/*
+================
+EncodePvpDuelMatches
+================
+*/
+func EncodePvpDuelMatches(p PvpDuelLivePage) []byte {
+	out := []byte{PvpDuelEventMatches}
+	out = binary.LittleEndian.AppendUint16(out, p.Page)
+	out = binary.LittleEndian.AppendUint16(out, p.Pages)
+	out = append(out, byte(len(p.Matches)))
+	for _, m := range p.Matches {
+		out = binary.LittleEndian.AppendUint32(out, m.ID)
+		out = append(out, m.Mode, m.Phase, m.Round, m.Wins[0], m.Wins[1], byte(len(m.Fighters)))
+		for _, f := range m.Fighters {
+			out = append(out, f.Side)
+			out = pvpName(out, f.Name)
+			out = binary.LittleEndian.AppendUint16(out, f.Rating)
+		}
+	}
+	return out
+}
+
+/*
+================
+EncodePvpDuelWatch
+
+The match a spectator watches now, 0 for none.
+================
+*/
+func EncodePvpDuelWatch(matchID uint32) []byte {
+	return binary.LittleEndian.AppendUint32([]byte{PvpDuelEventWatch}, matchID)
 }

@@ -1080,7 +1080,7 @@
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
 			"provider": "src/engine/runtime/world/world.ts",
-			"functions": ["error", "loadingRegion", "progress", "pumpCameraScripts", "reconnecting", "retryTransient", "setFreeCameraKeys", "step", "terminalFailure"]
+			"functions": ["error", "loadingRegion", "progress", "pumpCameraScripts", "reconnecting", "retryTransient", "setFreeCameraKeys", "setSpectatorCamera", "step", "terminalFailure"]
 		},
 		{
 			"consumer": "src/engine/runtime/runtime-lifetime.ts",

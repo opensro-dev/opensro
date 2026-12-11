@@ -84,6 +84,8 @@ func (rt *Runtime) pvpDuelStart(division string, pair pvpqueue.Pair, nowMs int64
 	// The warmup is held (phaseEndMs 0) until both sides have arrived.
 	match.phase, match.phaseEndMs, match.round = wire.PvpDuelPhaseCountdown, 0, 1
 	match.arrivalEndMs = nowMs + pvpDuelArrivalWaitMs
+	event.lastMatchID++
+	match.id = event.lastMatchID
 	event.matches = append(event.matches, match)
 	event.mu.Unlock()
 	rt.pvpDuelAnnounce(match, nowMs)
@@ -673,4 +675,5 @@ func (rt *Runtime) pvpDuelDivisionTick(division string, upkeep bool, matches []*
 			rt.pvpDuelAdvance(m, nowMs)
 		}
 	}
+	rt.pvpDuelWatchUpkeep(division)
 }

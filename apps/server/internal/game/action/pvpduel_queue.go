@@ -46,7 +46,7 @@ func (rt *Runtime) pvpDuelBlocked(division string, c *enterworld.Character) uint
 	if _, online := rt.EntryPopulationLease(division, c.Name); !online || !rt.battleArenaCanEnter(division, c) {
 		return wire.PvpDuelRefuseBusy
 	}
-	if rt.Exchanges != nil && rt.Exchanges.Trading(division, c.Name) {
+	if rt.Exchanges != nil && rt.Exchanges.Trading(division, c.Name) || rt.pvpDuelWatching(c) {
 		return wire.PvpDuelRefuseBusy
 	}
 	if rt.battleArena != nil && rt.battleArena.book.Has(division, c.Name) || rt.flagWarRegistered(division, c.Name) {

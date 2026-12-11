@@ -102,6 +102,9 @@ export function createWorldCamera( renderer: Renderer, random: PresentationRando
 	let fieldOfView = initialCameraFieldOfView();
 	let dungeonBlock: number | undefined;
 	let lastCamera: WorldCamera | null = null;
+	// Port-only, custom: a ranked duel's spectator flies the free arm and
+	// looks with the drag (setSpectator).
+	let spectator = false;
 
 	/*
 	================
@@ -244,6 +247,7 @@ export function createWorldCamera( renderer: Renderer, random: PresentationRando
 	) {
 		const target = input.target ?? undefined, followed = target?.pose ?? pose;
 		const live = followCamera( followed, camera, target, offset );
+		if ( spectator ) freeFly.setLook( camera ? { yaw: camera.yaw, pitch: camera.pitch } : null );
 		if ( freeFly.active() ) stepFreeFly( followed, live, input.nowMs );
 		else apply( live );
 	}
@@ -299,6 +303,22 @@ export function createWorldCamera( renderer: Renderer, random: PresentationRando
 			fieldOfView = cameraFieldOfViewRadians( degrees );
 		},
 		setFree: ( free: boolean ) => freeFly.setFree( free ),
+		/*
+		================
+		setSpectator
+
+		Port-only, custom (server SRO_PVP_QUEUE): a ranked duel's spectator
+		flies the free arm from where the follow stands now (not the camera
+		held from before the trip there) and looks with the drag; leaving
+		lands the camera back on the follow.
+		================
+		*/
+		setSpectator( on: boolean ) {
+			spectator = on;
+			lastCamera = null;
+			freeFly.setLook( null );
+			freeFly.setFree( on );
+		},
 		setFreeSpeed: ( speed: number ) => freeFly.setSpeed( speed ),
 		setFreeKeys: ( keys: FreeCameraKeys | null ) => freeFly.setKeys( keys ),
 		setWaypoints: ( keyframes: readonly CameraWaypoint[] ) => waypoints.setKeyframes( keyframes ),

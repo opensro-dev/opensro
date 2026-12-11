@@ -292,6 +292,7 @@ export interface WorldPort {
 	reconnecting(): boolean;
 	retryTransient(): void;
 	setFreeCameraKeys( keys: FreeCameraKeys | null ): void;
+	setSpectatorCamera( on: boolean ): void;
 	step(
 		pose: Pose | null,
 		input?: CameraInput,

@@ -30,6 +30,13 @@ export const PVP_PILL_LEAVE_ID = "pvp-duel-pill-leave";
 export const PVP_BOARD_MODE_ID = "pvp-duel-board-mode:";
 export const PVP_BOARD_PREVIOUS_ID = "pvp-duel-board-previous";
 export const PVP_BOARD_NEXT_ID = "pvp-duel-board-next";
+// The queue window's third column, the running matches (owner,
+// 2026-12-12): a row by its match id, a double-click watches it; the
+// list's pager; the overlay's button that stops watching.
+export const PVP_LIVE_ROW_ID = "pvp-duel-live:";
+export const PVP_LIVE_PREVIOUS_ID = "pvp-duel-live-previous";
+export const PVP_LIVE_NEXT_ID = "pvp-duel-live-next";
+export const PVP_UNWATCH_ID = "pvp-duel-unwatch";
 
 // How long the verdict card stays after the result arrives.
 export const PVP_VERDICT_MS = 6000;

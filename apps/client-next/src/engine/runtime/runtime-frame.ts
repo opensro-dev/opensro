@@ -289,8 +289,9 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	================
 	presentWorldState
 
-	The mall preview's state, the weather (a ranked duel's rain too) and
-	the seasonal decoration the server's event groups set.
+	The mall preview's state, the weather (a ranked duel's rain too),
+	the seasonal decoration the server's event groups set, and a duel
+	spectator's camera (stepSpectator), ahead of the frame's camera keys.
 	================
 	*/
 	function presentWorldState( worldPresented: boolean ) {
@@ -303,6 +304,24 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			worldPresented ? { ...(presentation.gameplay()?.weather ?? CLEAR_WEATHER), eventRain } : null
 		);
 		renderer.setWorldLayers( activeWorldLayers( presentation.gameplay()?.eventGroups ) );
+		stepSpectator( worldPresented );
+	}
+
+	/*
+	================
+	stepSpectator
+
+	Port-only, custom (SRO_PVP_QUEUE): while the player watches a ranked
+	duel, once the world stands after the trip there, the keys and the
+	camera fly free (runtime-keys.ts, world-camera.ts); the watch's end,
+	or a world not yet presented, lands them back on the follow.
+	================
+	*/
+	function stepSpectator( worldPresented: boolean ) {
+		const watching = worldPresented && !!presentation.gameplay()?.pvpDuel?.watching;
+		if ( watching === keys.spectating() ) return;
+		keys.setSpectator( watching );
+		world.setSpectatorCamera( watching );
 	}
 
 	/*

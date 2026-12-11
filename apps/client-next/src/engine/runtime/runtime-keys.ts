@@ -30,7 +30,7 @@ const ARROW_KEYS: Readonly<Record<string, ArrowKey>> = {
 	ArrowRight: "right"
 };
 // The free-fly arm's keys (690146 reads them with CCursorManager_IsKeyDown).
-const FREE_CAMERA_CODES: Readonly<Record<keyof FreeCameraKeys, string>> = {
+const FREE_CAMERA_CODES: Readonly<Record<Exclude<keyof FreeCameraKeys, "rise" | "sink" | "boost">, string>> = {
 	forward: "KeyW",
 	back: "KeyS",
 	strafeRight: "KeyD",
@@ -42,6 +42,12 @@ const FREE_CAMERA_CODES: Readonly<Record<keyof FreeCameraKeys, string>> = {
 	rollPositive: "KeyQ",
 	rollNegative: "KeyE"
 };
+// Port-only, custom (server SRO_PVP_QUEUE; owner, 2026-12-12): a ranked
+// duel's spectator flies with W/A/S/D, E up, Ctrl down (Q too: Ctrl+W is
+// the browser's close-tab), Shift faster, and looks with the mouse.
+const SPECTATOR_RISE_CODES = [ "KeyE" ];
+const SPECTATOR_SINK_CODES = [ "ControlLeft", "ControlRight", "KeyQ" ];
+const SPECTATOR_BOOST_CODES = [ "ShiftLeft", "ShiftRight" ];
 
 /*
 ================
@@ -80,7 +86,43 @@ createRuntimeKeys
 export function createRuntimeKeys( ports: KeyPorts ) {
 	const arrowsHeld = new Set<ArrowKey>();
 	let freeCameraOn = false;
+	let spectatorOn = false;
 	const freeCameraHeld = new Set<string>();
+
+	/*
+	================
+	heldAny
+	================
+	*/
+	function heldAny( codes: readonly string[] ): boolean {
+		return codes.some( code => freeCameraHeld.has( code ) );
+	}
+
+	/*
+	================
+	spectatorKeys
+
+	The spectator's flight (see SPECTATOR_RISE_CODES): no turn or roll
+	key, the mouse looks.
+	================
+	*/
+	function spectatorKeys(): FreeCameraKeys {
+		return {
+			forward: freeCameraHeld.has( FREE_CAMERA_CODES.forward ),
+			back: freeCameraHeld.has( FREE_CAMERA_CODES.back ),
+			strafeRight: freeCameraHeld.has( FREE_CAMERA_CODES.strafeRight ),
+			strafeLeft: freeCameraHeld.has( FREE_CAMERA_CODES.strafeLeft ),
+			turnLeft: false,
+			turnRight: false,
+			pitchUp: false,
+			pitchDown: false,
+			rollPositive: false,
+			rollNegative: false,
+			rise: heldAny( SPECTATOR_RISE_CODES ),
+			sink: heldAny( SPECTATOR_SINK_CODES ),
+			boost: heldAny( SPECTATOR_BOOST_CODES )
+		};
+	}
 
 	/*
 	================
@@ -129,7 +171,7 @@ export function createRuntimeKeys( ports: KeyPorts ) {
 	================
 	*/
 	function press( key: ArrowKey ) {
-		if ( freeCameraOn || arrowsHeld.has( key ) || !ports.ready() || textFocused() ) return;
+		if ( freeCameraOn || spectatorOn || arrowsHeld.has( key ) || !ports.ready() || textFocused() ) return;
 		arrowsHeld.add( key );
 		predict( key, true, ports.arrowKey( key, true ) );
 	}
@@ -192,6 +234,17 @@ export function createRuntimeKeys( ports: KeyPorts ) {
 		},
 		/*
 		================
+		setSpectator
+
+		Port-only, custom: a ranked duel's spectator flies (spectatorKeys).
+		================
+		*/
+		setSpectator( on: boolean ) {
+			spectatorOn = on;
+		},
+		spectating: () => spectatorOn,
+		/*
+		================
 		freeCameraKeys
 
 		The free-fly arm's keys for this frame, or null while a text field has
@@ -200,7 +253,8 @@ export function createRuntimeKeys( ports: KeyPorts ) {
 		================
 		*/
 		freeCameraKeys(): FreeCameraKeys | null {
-			if ( !freeCameraOn || textFocused() ) return null;
+			if ( !freeCameraOn && !spectatorOn || textFocused() ) return null;
+			if ( spectatorOn ) return spectatorKeys();
 			return {
 				forward: freeCameraHeld.has( FREE_CAMERA_CODES.forward ),
 				back: freeCameraHeld.has( FREE_CAMERA_CODES.back ),
