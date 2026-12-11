@@ -1324,6 +1324,11 @@ const INPUT_LABEL_COUNT = inputLabels().length;
 const ROOT = "Media/";
 // The com_button file and its faces (the BUTTON_FOCUS family below).
 const BUTTON_FILE = ROOT + "interface/ifcommon/com_button.ddj";
+// The Alchemy window's footprint: the 376x152 root and the tall pane under
+// it (GDR_ALCHEMYBOX, ifnewalchemybox), and its body control's id (#6206):
+// not "alchemy-", which a dropped bag item reads as the Alchemy slot.
+const ALCHEMY_WINDOW_WIDTH = 376, ALCHEMY_WINDOW_HEIGHT = 378;
+const ALCHEMY_BODY_ID = "window-body:Alchemy";
 const PREPARE_SHEET = nativeImage( "Media/interface/alchemy/alcm_effect_prepare.ddj" ),
 	BUTTON = nativeImage( BUTTON_FILE );
 // 683B40 assigns the notice root this texture after creating it.
@@ -20930,7 +20935,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						root = Object.values( hudData.root ).find( node => node.id === 0x2c )!,
 						[px, py] = windowOrigin(
 							"Alchemy",
-							[ Math.max( 0, w - 388 - 392 ), Math.max( 0, h - 478 ), 376, 378 ],
+							[
+								Math.max( 0, w - 388 - 392 ),
+								Math.max( 0, h - 478 ),
+								ALCHEMY_WINDOW_WIDTH,
+								ALCHEMY_WINDOW_HEIGHT
+							],
 							"window-drag:Alchemy",
 							{
 								drag: frame.GDR_ALCHEMYBOX_DRAG!.rect,
@@ -20948,7 +20958,18 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// 53F4B0 stretches it over the window's authored extent (ginterface
 					// GDR_ALCHEMYBOX 376x152), which keeps the parchment under the PML.
 					if ( resources.has( top ) ) rect( [ px, py, root.rect[2], root.rect[3] ], white, top );
-					blocks.push( [ px, py, 376, 378 ] );
+					const alchemyBody: UiRect = [ px, py, ALCHEMY_WINDOW_WIDTH, ALCHEMY_WINDOW_HEIGHT ];
+					blocks.push( alchemyBody );
+					// The window takes the pointer over its whole footprint, as a
+					// native CGWnd does: the slots of a window behind it (the
+					// equipment and inventory) must not hover or pick up through it
+					// (#6206). Under the drag bar windowOrigin just pushed.
+					controls.splice( controls.length - 1, 0, {
+						id: ALCHEMY_BODY_ID,
+						label: hudCopy( "UIIT_CTL_ALCHEMYBOX" ),
+						kind: "region",
+						rect: alchemyBody
+					} );
 					authoredText( frame.GDR_ALCHEMYBOX_TITLE!, px, py, hudCopy( "UIIT_CTL_ALCHEMYBOX" ) );
 					authoredButton(
 						frame.GDR_ALCHEMYBOX_CLOSE!,
