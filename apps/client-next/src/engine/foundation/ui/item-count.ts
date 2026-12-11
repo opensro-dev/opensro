@@ -24,6 +24,10 @@ const INFINITY_WIDTH = 8;
 const INFINITY_HEIGHT = 5;
 // Left edge where a two-digit count would start.
 const INFINITY_LEFT = 1;
+// A corner count's inset from its rect's bottom-right corner, and the
+// largest count it spells (more reads as this).
+const CORNER_INSET = 1;
+const CORNER_COUNT_MAX = 999;
 
 /*
 ================
@@ -119,6 +123,32 @@ export function itemCountQuads(
 			rect: [ x, r[1] + DIGIT_TOP, DIGIT_SIZE, DIGIT_SIZE ],
 			clip,
 			color: [ 1, 1, 1, 1 ],
+			texture: nativeImage( ROOT + digits[i] + ".ddj" ),
+			uv: [ 0, 0, 1, 1 ]
+		} );
+	}
+	return quads;
+}
+
+/*
+================
+cornerCountQuads
+
+Port-only, custom: a count in the same digit sprites, right-aligned in
+the bottom-right corner of r, at the given alpha (the PvP queue's count
+on its icon, guide-icons-hud.ts drawDuelIcon). Counts past
+CORNER_COUNT_MAX spell that.
+================
+*/
+export function cornerCountQuads( count: number, r: UiRect, clip: UiRect, alpha: number ): UiQuad[] {
+	const digits = String( Math.min( Math.max( Math.trunc( count ), 0 ), CORNER_COUNT_MAX ) ), quads: UiQuad[] = [];
+	const top = r[1] + r[3] - DIGIT_SIZE - CORNER_INSET;
+	let x = r[0] + r[2] - DIGIT_SIZE - CORNER_INSET;
+	for ( let i = digits.length - 1; i >= 0; i--, x -= DIGIT_STEP ) {
+		quads.push( {
+			rect: [ x, top, DIGIT_SIZE, DIGIT_SIZE ],
+			clip,
+			color: [ 1, 1, 1, alpha ],
 			texture: nativeImage( ROOT + digits[i] + ".ddj" ),
 			uv: [ 0, 0, 1, 1 ]
 		} );

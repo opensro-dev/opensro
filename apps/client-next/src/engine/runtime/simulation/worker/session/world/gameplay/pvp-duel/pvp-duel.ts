@@ -24,6 +24,7 @@ pvpduel.go, frozen by its pvpduel_test.go), little-endian, kind first:
 	         count x row, u8 hasOwn, [row]
 	row:     u32 rank, u8 nameLength, name, u16 level, u16 rating,
 	         u32 wins, u32 losses
+	lobby:   7, u16 queued1v1, u16 queued2v2, u16 matches
 
 A malformed frame is a protocol error, never a partial feed.
 
@@ -37,6 +38,7 @@ import type {
 	PvpDuelBoardRow,
 	PvpDuelFeed,
 	PvpDuelFighter,
+	PvpDuelLobby,
 	PvpDuelMatch,
 	PvpDuelMode,
 	PvpDuelPhase,
@@ -53,6 +55,10 @@ export const PVP_DUEL_JOIN = 1;
 export const PVP_DUEL_LEAVE = 2;
 export const PVP_DUEL_STATUS = 3;
 export const PVP_DUEL_BOARD = 4;
+// The status ask's flag for the lobby word (event 7). The shard sends
+// the lobby only to askers that set it: a tab older than the lobby
+// refuses the unknown event kind, which ends its session.
+export const PVP_DUEL_STATUS_LOBBY = 1;
 
 // The event kinds.
 const EVENT_STATUS = 1;
@@ -61,12 +67,14 @@ const EVENT_DUEL = 3;
 const EVENT_LEASH = 4;
 const EVENT_RESULT = 5;
 const EVENT_BOARD = 6;
+const EVENT_LOBBY = 7;
 
 // Byte sizes of the fixed parts.
 const STATUS_BYTES = 10 + 2 * 14;
 const DUEL_HEADER_BYTES = 22;
 const LEASH_BYTES = 6;
 const RESULT_BYTES = 6;
+const LOBBY_BYTES = 7;
 const BOARD_HEADER_BYTES = 11;
 // A row's bytes after its name: level, rating, wins, losses.
 const ROW_TAIL_BYTES = 12;
@@ -87,7 +95,8 @@ export const PVP_DUEL_REFUSALS: Readonly<Record<number, string>> = {
 	8: "You were not ready when your match was found and left the queue.",
 	9: "Your opponent was not ready. You are back in the queue.",
 	10: "Your party changed. You left the 2v2 queue.",
-	11: "You cannot leave a PvP match that way."
+	11: "You cannot leave a PvP match that way.",
+	12: "Take off your PvP cape to queue for PvP."
 };
 const REFUSAL_FALLBACK = "The PvP queue refused that.";
 const MS_PER_SECOND = 1000;
@@ -190,6 +199,7 @@ function decodeMatch( p: Uint8Array, v: DataView, nowMs: number ): PvpDuelMatch 
 		ours: p[4]!,
 		theirs: p[5]!,
 		phaseEndsAtMs: nowMs + v.getUint32( 6, true ),
+		held: phase === "countdown" && v.getUint32( 6, true ) === 0,
 		region: v.getUint16( 10, true ),
 		x: v.getFloat32( 12, true ),
 		z: v.getFloat32( 16, true ),
@@ -231,12 +241,14 @@ function decodeBoard( p: Uint8Array, v: DataView ): PvpDuelBoard {
 ================
 pvpDuelRequest
 
-One 0x7FE1 body: a command and its arguments.
+One 0x7FE1 body: a command and its arguments. A status ask always
+asks for the lobby as well (PVP_DUEL_STATUS_LOBBY).
 ================
 */
 export function pvpDuelRequest( command: number, mode = 0, page = 0 ): Uint8Array {
 	if ( command === PVP_DUEL_JOIN ) return new Uint8Array( [ command, mode ] );
 	if ( command === PVP_DUEL_BOARD ) return new Uint8Array( [ command, mode, page & 0xff, page >> 8 & 0xff ] );
+	if ( command === PVP_DUEL_STATUS ) return new Uint8Array( [ command, PVP_DUEL_STATUS_LOBBY ] );
 	return new Uint8Array( [ command ] );
 }
 
@@ -283,6 +295,7 @@ export function createPvpDuel() {
 	let result: PvpDuelResult | null = null;
 	let resultRevision = 0;
 	let board: PvpDuelBoard | null = null;
+	let lobby: PvpDuelLobby | null = null;
 	// Banner lines waiting for the gameplay owner (takeNotices).
 	let pending: SystemNotice[] = [];
 	// Never reset: the HUD reacts to a rise, so a revision restarting
@@ -309,9 +322,20 @@ The banner for a match state, against the state before it.
 	*/
 	function announce( before: PvpDuelMatch | null, after: PvpDuelMatch, nowMs: number ) {
 		const fresh = !before || before.phase === "over";
+		const seconds = Math.round( (after.phaseEndsAtMs - nowMs) / MS_PER_SECOND );
+		if ( fresh && after.held ) {
+			say( "Match found! The warmup starts once both fighters have arrived." );
+			return;
+		}
 		if ( fresh && after.phase === "countdown" ) {
-			const seconds = Math.round( (after.phaseEndsAtMs - nowMs) / MS_PER_SECOND );
 			say( "Match found! You are protected for " + seconds + " seconds." );
+			return;
+		}
+		// Owner, 2026-12-12: a 30 s warmup to buff up opens every round, the
+		// first once both sides have arrived.
+		const warmup = after.phase === "countdown" && !after.held && (before?.held || before?.phase === "reset");
+		if ( warmup ) {
+			say( seconds + " seconds to buff up - round " + after.round + " starts then." );
 			return;
 		}
 		if ( after.phase === "fight" && before?.phase !== "fight" ) {
@@ -321,7 +345,9 @@ The banner for a match state, against the state before it.
 		if ( after.phase !== "reset" || before?.phase !== "fight" ) return;
 		if ( after.ours > before.ours ) say( "You won round " + before.round + "." );
 		else if ( after.theirs > before.theirs ) say( "You lost round " + before.round + "." );
-		else say( "Round " + before.round + " is replayed." );
+		// A timeout with equal health or a double fall: a draw, fought again
+		// (owner, 2026-12-12: an untouched round "didn't say draw").
+		else say( "Round " + before.round + " is a draw. Fight it again!" );
 	}
 
 	/*
@@ -379,8 +405,22 @@ verdict
 		if ( outcome === undefined ) throw new Error( "Invalid pvp duel outcome" );
 		result = { outcome, delta: v.getInt16( 2, true ), rating: v.getUint16( 4, true ) };
 		resultRevision++;
-		if ( outcome === "void" ) say( "The match was void. Ratings are unchanged." );
+		if ( outcome === "void" ) say( "Draw! Ratings are unchanged." );
 		else say( (outcome === "win" ? "Victory! " : "Defeat. ") + "Your rating is now " + result.rating + "." );
+	}
+
+	/*
+================
+lobbyWord
+
+The division's queue at a glance; a shard that speaks it runs the
+queue, so the feed becomes available.
+================
+	*/
+	function lobbyWord( p: Uint8Array, v: DataView ) {
+		if ( p.length !== LOBBY_BYTES ) throw new Error( "Invalid pvp duel lobby" );
+		available = true;
+		lobby = { queued: [ v.getUint16( 1, true ), v.getUint16( 3, true ) ], matches: v.getUint16( 5, true ) };
 	}
 
 	/*
@@ -413,6 +453,7 @@ any other opcode.
 			else if ( kind === EVENT_LEASH ) leash( p, v, nowMs );
 			else if ( kind === EVENT_RESULT ) verdict( p, v );
 			else if ( kind === EVENT_BOARD ) board = decodeBoard( p, v );
+			else if ( kind === EVENT_LOBBY ) lobbyWord( p, v );
 			else throw new Error( "Invalid pvp duel event" );
 			revision++;
 			return true;
@@ -435,6 +476,7 @@ The feed, or null before the shard ever answered.
 				result,
 				resultRevision,
 				board,
+				lobby,
 				revision
 			};
 		},
@@ -464,6 +506,7 @@ A new character: everything goes, the revision stays (see above).
 			match = null;
 			result = null;
 			board = null;
+			lobby = null;
 			leashForfeitAtMs = null;
 			pending = [];
 			revision++;

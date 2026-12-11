@@ -15,9 +15,11 @@ them from the Silk Mall, but all of them should be available in the honor
 shop"), so one good never sits on two shelves at two prices.
 
 The lists are the v1.150 mall's own listings (refshopgoods MALL_PET_*):
-one scroll per ability pet (the mall's own listing, a _SILK one where
-that is the only one), and every ride (MALL_PET_C_VEHICLE) and
-transport (MALL_PET_D_CART) the stables do not already sell for gold.
+every scroll of an ability pet the mall lists, its _SILK twin too where
+the mall's silk tab sells that one (Black Pig and Nullsfav, owner
+2026-12-12: the mall still sold them for silk), and every ride
+(MALL_PET_C_VEHICLE, the Pegasus among them) and transport
+(MALL_PET_D_CART) the stables do not already sell for gold.
 A good the shard's item data lacks is left out (ExtraGood.IfHeld).
 
 ===========================================================================
@@ -34,6 +36,7 @@ const (
 // honorAbilityPets are the ability (grab) pets: they pick up loot.
 var honorAbilityPets = []string{
 	"ITEM_COS_P_BLACKPIG_SCROLL",
+	"ITEM_COS_P_BLACKPIG_SCROLL_SILK",
 	"ITEM_COS_P_BROWNIE_SCROLL",
 	"ITEM_COS_P_CAT_SCROLL",
 	"ITEM_COS_P_CHARMANDER_SCROLL",
@@ -46,6 +49,7 @@ var honorAbilityPets = []string{
 	"ITEM_COS_P_MOVOI_SCROLL",
 	"ITEM_COS_P_MYOWON_SCROLL",
 	"ITEM_COS_P_NULLSFAV_SCROLL",
+	"ITEM_COS_P_NULLSFAV_SCROLL_SILK",
 	"ITEM_COS_P_PIKACHU_SCROLL",
 	"ITEM_COS_P_PINKPIG_SCROLL",
 	"ITEM_COS_P_RABBIT_SCROLL_SILK",
@@ -71,6 +75,7 @@ var honorRides = []string{
 	"ITEM_COS_C_HELLHORSE_SCROLL",
 	"ITEM_COS_C_JEWEL_BALLOON_SCROLL",
 	"ITEM_COS_C_OSTRICH_SCROLL",
+	"ITEM_COS_C_PEGASUS_SCROLL",
 	"ITEM_COS_C_PLAINHORSE",
 	"ITEM_COS_C_POTION_BALLOON_SCROLL",
 	"ITEM_COS_C_RUDOLPH",

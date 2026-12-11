@@ -14,8 +14,13 @@ Request (C->S 0x7FE1), little-endian, u8 command first:
 
 	join:   u8 1, u8 mode (1 1v1, 2 2v2)
 	leave:  u8 2
-	status: u8 3
+	status: u8 3, [u8 flags]
 	board:  u8 4, u8 mode, u16 page
+
+	A status ask's flags byte, bit 0 (PvpDuelStatusLobby), asks for the
+	lobby word as well, at once and at every change after. A client that
+	predates the lobby sends no flags and never hears event 7, which it
+	would refuse.
 
 Event (S->C 0x3FE1), u8 kind first:
 
@@ -29,6 +34,7 @@ Event (S->C 0x3FE1), u8 kind first:
 	result:  u8 5, u8 outcome, i16 delta, u16 rating
 	board:   u8 6, u8 mode, u16 page, u16 pages, u32 total, u8 count,
 	         count x row, u8 hasOwn, [row]
+	lobby:   u8 7, u16 queued1v1, u16 queued2v2, u16 matches
 
 	standing: u16 rating, u32 wins, u32 losses, u32 rank
 	fighter:  u8 side (0 ours, 1 theirs), u8 nameLength, name, u16 rating
@@ -59,6 +65,9 @@ const (
 	PvpDuelBoard  uint8 = 4
 )
 
+// PvpDuelStatusLobby is the status ask's flag for the lobby word.
+const PvpDuelStatusLobby uint8 = 1
+
 // Event kinds.
 const (
 	PvpDuelEventStatus  uint8 = 1
@@ -67,6 +76,7 @@ const (
 	PvpDuelEventLeash   uint8 = 4
 	PvpDuelEventResult  uint8 = 5
 	PvpDuelEventBoard   uint8 = 6
+	PvpDuelEventLobby   uint8 = 7
 )
 
 // Refusal codes; the client words each one.
@@ -82,6 +92,7 @@ const (
 	PvpDuelRefuseOpponent    uint8 = 9  // the opponent was not ready: back in queue
 	PvpDuelRefusePartyChange uint8 = 10 // the party changed: queue left
 	PvpDuelRefuseEscape      uint8 = 11 // no escape inside a duel
+	PvpDuelRefuseCape        uint8 = 12 // wearing a PvP cape (free battle)
 )
 
 // Duel phases.
@@ -218,6 +229,34 @@ func EncodePvpDuelStatus(s PvpDuelStatusInfo) []byte {
 		out = binary.LittleEndian.AppendUint32(out, st.Rank)
 	}
 	return out
+}
+
+/*
+================
+PvpDuelLobby
+
+The division's queue at a glance (owner, 2026-12-12: the count on the
+duel icon, and per mode in its window): players queued per mode (1v1,
+2v2) and the matches running.
+================
+*/
+type PvpDuelLobby struct {
+	Queued  [2]uint16
+	Matches uint16
+}
+
+/*
+================
+EncodePvpDuelLobby
+
+7, u16 queued1v1, u16 queued2v2, u16 matches.
+================
+*/
+func EncodePvpDuelLobby(l PvpDuelLobby) []byte {
+	out := []byte{PvpDuelEventLobby}
+	out = binary.LittleEndian.AppendUint16(out, l.Queued[0])
+	out = binary.LittleEndian.AppendUint16(out, l.Queued[1])
+	return binary.LittleEndian.AppendUint16(out, l.Matches)
 }
 
 /*

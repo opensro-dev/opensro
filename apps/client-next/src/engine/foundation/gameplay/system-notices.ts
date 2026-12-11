@@ -139,9 +139,21 @@ export const RENAME_NOTICE_CHANNEL = 0x83;
 // an older client's chat decoder drops the unknown channel.
 export const GUIDE_NOTICE_CHANNEL = 0x84;
 
+// Port-only, custom: a player's own status lines (server
+// wire.StatusNoticeChannel), Activity Honor's earned, spent and balance
+// lines. Laid out like channel 7, it prints only in the bottom-right
+// message log as a gain line, like a gold or item gain, never in chat or
+// on the banner: it came as a whisper from "Honor" a player could click
+// and answer (owner, 2026-12-11). Like the guide channel it is no server
+// notice channel, so chat never sees it.
+export const STATUS_NOTICE_CHANNEL = 0x85;
+
 // The message log's guide line type (6875F0 timer 2 sends the message
 // tips as type 6 through 67A600, which colours it light blue).
 const GUIDE_MESSAGE_TYPE = 6;
+// The message log's gain line type (CGInterface_ChatSystemMessageFormatted
+// channel 1, as the gold gain, pickup-notice.ts).
+const GAIN_MESSAGE_TYPE = 1;
 
 /*
 ================
@@ -300,8 +312,12 @@ export function serverNotification( opcode: number, p: Uint8Array ): SystemNotic
 			text: new TextDecoder( "utf-16le", { fatal: true } ).decode( p.subarray( 16 ) )
 		};
 	}
-	const guide = p[0] === GUIDE_NOTICE_CHANNEL;
-	if ( !guide && !isServerNoticeChannel( p[0] ) ) return null;
+	const logType = p[0] === GUIDE_NOTICE_CHANNEL ?
+		GUIDE_MESSAGE_TYPE :
+		p[0] === STATUS_NOTICE_CHANNEL ?
+		GAIN_MESSAGE_TYPE :
+		undefined;
+	if ( logType === undefined && !isServerNoticeChannel( p[0] ) ) return null;
 	if ( p.length < 3 ) throw Error( "Truncated server notification" );
 	const n = viewOf( p ).getUint16( 1, true );
 	// Port-only: a drop/plus notice may carry its links after the text
@@ -312,7 +328,7 @@ export function serverNotification( opcode: number, p: Uint8Array ): SystemNotic
 		throw Error( "Invalid server notification length" );
 	}
 	const text = new TextDecoder( "utf-16le", { fatal: true } ).decode( p.subarray( 3, 3 + 2 * n ) );
-	if ( guide ) return { key: "", text, value: 0, nativeType: GUIDE_MESSAGE_TYPE };
+	if ( logType !== undefined ) return { key: "", text, value: 0, nativeType: logType };
 	const notice: SystemNotice = { key: "", text, value: 0, bannerOnly: true };
 	if ( p[0] === JOB_KILL_NOTICE_CHANNEL ) return { ...notice, notificationBanner: true, jobKill: true };
 	if ( p[0] === BREAK_NOTICE_CHANNEL ) return { ...notice, notificationBanner: true, itemBreak: true };

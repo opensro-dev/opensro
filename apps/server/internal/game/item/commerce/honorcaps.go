@@ -135,3 +135,53 @@ func HonorCapUses(member HonorCapMember, honorSpent uint64) uint64 {
 	}
 	return honorSpent / member.PerUse
 }
+
+/*
+================
+HonorCapDemand
+
+One daily cap and the uses a purchase asks of it.
+================
+*/
+type HonorCapDemand struct {
+	Cap  HonorDailyCap
+	Uses uint64
+}
+
+/*
+================
+HonorCapDemands
+
+The uses quantity packages of shares ask of each daily cap, summed per
+cap: a package with two rows of one cap's goods asks both of the cap at
+once, never each row against the same day's total alone.
+================
+*/
+func HonorCapDemands(shares []MallHonorShare, quantity uint64) []HonorCapDemand {
+	var demands []HonorCapDemand
+	for _, share := range shares {
+		cap, member, capped := HonorDailyCapFor(share.Codename)
+		if !capped {
+			continue
+		}
+		demands = addHonorCapDemand(demands, cap, HonorCapUses(member, share.Honor*quantity))
+	}
+	return demands
+}
+
+/*
+================
+addHonorCapDemand
+
+Adds uses to cap's demand, opening it on the cap's first share.
+================
+*/
+func addHonorCapDemand(demands []HonorCapDemand, cap HonorDailyCap, uses uint64) []HonorCapDemand {
+	for i := range demands {
+		if demands[i].Cap.Label == cap.Label {
+			demands[i].Uses += uses
+			return demands
+		}
+	}
+	return append(demands, HonorCapDemand{Cap: cap, Uses: uses})
+}

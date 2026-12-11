@@ -36,6 +36,8 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 				let semantics = null;
 				for ( let i = 0; i < 60; i++ ) semantics = f.ui.step( f.state, 1000 + i * 50 ) ?? semantics;
 				f.ui.event( { kind: "activate", id: "quest-list-track:1" } );
+				// The headed tracker starts hidden: the quest list's switch shows it.
+				f.ui.event( { kind: "activate", id: "quest-tracker-shown" } );
 				for ( let i = 0; i < 20; i++ ) semantics = f.ui.step( f.state, 5000 + i * 50 ) ?? semantics;
 				assert.ok( semantics );
 				assert.ok( semantics.hudCorner );

@@ -723,3 +723,24 @@ test("Wear works on every avatar tab but the booth, and on any dressable offer (
 	assert.equal( mall.canWear( offer( 5, 1, [ DRESS ] ), state ), true, "a HOT Models dress" );
 	assert.equal( mall.wearEnabled( offer( 5, 1, [ BOOTH ] ), state ), false, "a HOT good that is no garment" );
 });
+
+test("a board's pages under one label list as one tab selling every page's goods", () => {
+	// The avatar import's custom board: three pages of one label, then a
+	// tab of its own label (owner 2026-12-12: three "Custom avatars" tabs).
+	const board = "UIIT_STT_SILKMALL_AVATAR_BOARD_CU";
+	const page = ( tab, label = board ) => ({ shop: 2, tab, category: "MALL_AVATAR", label });
+	const initial = catalogue();
+	const state = {
+		...initial,
+		tabs: [ page( 1 ), page( 2 ), page( 3 ), page( 4, "UIIT_STT_SILKMALL_AVATAR_BOARD_EV" ) ],
+		offers: initial.offers.map( offer => ({ ...offer, tab: 1 + offer.slot % 4 }) )
+	};
+	const mall = createItemMall();
+	mall.open();
+	mall.browse( 1 );
+	const custom = mall.read( state );
+	assert.deepEqual( custom.tabs.map( tab => tab.label ), [ board, "UIIT_STT_SILKMALL_AVATAR_BOARD_EV" ] );
+	assert.deepEqual( custom.offers.map( offer => offer.tab ), [ 1, 2, 3, 1, 2, 3 ] );
+	mall.browse( 1, 1 );
+	assert.deepEqual( mall.read( state ).offers.map( offer => offer.slot ), [ 3, 7 ] );
+});

@@ -69,7 +69,7 @@ func openHonorEngine(game *gameplayPlane, authority *store.Store) (*honor.Engine
 		},
 		Notify: func(c *domain.Character, text string) {
 			if game.items.PushCharacterFrames != nil {
-				game.items.PushCharacterFrames(game.divisionID, c.Name, []wire.Frame{wire.PrivateLineFrame(honor.NoticeSender, text)})
+				game.items.PushCharacterFrames(game.divisionID, c.Name, []wire.Frame{wire.StatusNotificationFrame(text)})
 			}
 		},
 		Now: time.Now,

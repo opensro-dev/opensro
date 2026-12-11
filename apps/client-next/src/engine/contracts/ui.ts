@@ -100,6 +100,9 @@ export interface UiQuad {
 		// Port-only: frame the actor from its bind bounds (viewer-camera.ts)
 		// instead of the inventory's fixed camera (the pet window's wolf).
 		readonly fit?: boolean;
+		// Port-only: how much closer than the fixed camera the doll is seen
+		// (the Item Mall mannequin's wheel, mall-doll.ts). Absent, 1.
+		readonly zoom?: number;
 	};
 	readonly worldAnchor?: Omit<import("./gameplay").Pose, "angle">;
 	readonly portraitGid?: number;

@@ -2,6 +2,8 @@ package wire
 
 import (
 	"bytes"
+	"encoding/binary"
+	"strings"
 	"testing"
 )
 
@@ -79,5 +81,27 @@ func TestRenameNotificationFrameUsesItsOwnChannel(t *testing.T) {
 	f := RenameNotificationFrame("A")
 	if f.Opcode != 0x3667 || !bytes.Equal(f.Payload, []byte{RenameNoticeChannel, 1, 0, 65, 0}) {
 		t.Fatalf("rename notification wire opcode=%04x payload=%x", f.Opcode, f.Payload)
+	}
+}
+
+/*
+================
+TestStatusNotificationFrameClampsItsText
+
+A status line rides its own channel in the plain channel-7 layout, and
+text past the client's budget is cut (never inside a surrogate pair)
+rather than refused: Activity Honor's lines carry live numbers.
+================
+*/
+func TestStatusNotificationFrameClampsItsText(t *testing.T) {
+	f := StatusNotificationFrame("A")
+	if f.Opcode != 0x3667 || !bytes.Equal(f.Payload, []byte{StatusNoticeChannel, 1, 0, 65, 0}) {
+		t.Fatalf("status frame = %#x % x", f.Opcode, f.Payload)
+	}
+	// 99 units, then a pair that would end on unit 101: the pair goes whole.
+	long := StatusNotificationFrame(strings.Repeat("a", noticeTextUnits-1) + "😀" + "tail")
+	units := int(binary.LittleEndian.Uint16(long.Payload[1:3]))
+	if units != noticeTextUnits-1 || len(long.Payload) != 3+2*units {
+		t.Fatalf("clamped to %d units (%d bytes), want %d", units, len(long.Payload), noticeTextUnits-1)
 	}
 }

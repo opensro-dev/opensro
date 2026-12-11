@@ -12,6 +12,7 @@ and purchase completion. Closing a dialog never retries a purchase.
 import type { MallGender, MallOffer, MallSilkList, MallState, MallPreviewState } from "@/engine/contracts/item-mall";
 import { mallCategoriesLater, MALL_PAGE_SIZE_LIMIT, MALL_ROWS_PER_PAGE } from "@/engine/foundation/ui/item-mall-layout";
 import { renewalGoodsCells } from "@/engine/foundation/ui/renewal-mall";
+import { mallShelfHolds, mallShelves } from "@/engine/foundation/ui/mall-shelves";
 import type { MallPurchase } from "@/engine/foundation/gameplay/item-mall-wire";
 import { MAGIC_CUBE_COPY } from "@/engine/foundation/gameplay/magic-cube";
 
@@ -594,7 +595,7 @@ export function createItemMall() {
 		read( state?: MallState ) {
 			const list = categories();
 			const key = list[category]?.key;
-			const tabs = state?.tabs.filter( entry => entry.category === key ) ?? [];
+			const tabs = mallShelves( state?.tabs.filter( entry => entry.category === key ) ?? [] );
 			// The Recommended tab is the later client's own (issue
 			// #3257): it lists no tab of the catalogue's, it gathers
 			// the offers badged "recommended" from every tab.
@@ -619,7 +620,7 @@ export function createItemMall() {
 					) :
 					current && current.shop < 0 ?
 					offer.badge === "recommended" :
-					current && offer.shop === current.shop && offer.tab === current.tab
+					current && mallShelfHolds( current, offer )
 			) ?? [];
 			// The gender filter (#4480) narrows whatever list the tabs,
 			// the search or the basket chose: a gendered package must

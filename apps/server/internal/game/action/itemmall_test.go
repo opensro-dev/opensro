@@ -30,7 +30,10 @@ mallTestAuthority
 ================
 */
 type mallTestAuthority struct {
-	balance       domain.MallBalance
+	balance domain.MallBalance
+	// The live record the store knows: set, the fake refuses any other
+	// record (a snapshot) as the store does ("mall: unknown character").
+	known         *domain.Character
 	calls         int
 	fail          bool
 	history       []domain.SilkHistoryRow
@@ -44,7 +47,10 @@ type mallTestAuthority struct {
 MallBalance
 ================
 */
-func (a *mallTestAuthority) MallBalance(*domain.Character) (domain.MallBalance, error) {
+func (a *mallTestAuthority) MallBalance(c *domain.Character) (domain.MallBalance, error) {
+	if a.known != nil && c != a.known {
+		return domain.MallBalance{}, errors.New("mall: unknown character")
+	}
 	return a.balance, nil
 }
 

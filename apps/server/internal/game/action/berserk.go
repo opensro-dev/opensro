@@ -19,6 +19,10 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+// berserkStateRefusal is B341's code for a state that admits no berserk
+// (a transform, a mount, a ranked duel).
+const berserkStateRefusal = 5
+
 type berserkExpiry struct {
 	division, name string
 	until          int64
@@ -39,11 +43,16 @@ HandleBerserk
 
 The retail request is 7341 [1]; the research server uses 70A7. Success is
 authoritative points/body/speed publication; B341 carries refusals only.
+Port-only, custom (owner, 2026-12-12): no berserk in a ranked duel; it
+refuses with the state code a mount or a transform gets.
 ================
 */
 func (rt *Runtime) HandleBerserk(division string, c *enterworld.Character, payload []byte) OpResult {
 	if c == nil || len(payload) != 1 || payload[0] != 1 {
 		return OpResult{}
+	}
+	if rt.pvpDuelHolds(c) {
+		return OpResult{Frames: []wire.Frame{{Opcode: 0xb341, Payload: []byte{2, berserkStateRefusal}}}}
 	}
 	unlock := rt.lockDivision(division)
 	defer unlock()
@@ -55,7 +64,7 @@ func (rt *Runtime) HandleBerserk(division string, c *enterworld.Character, paylo
 		}
 		// Natively any transform (msch 1..4) refuses before the body checks.
 		if c.NativeBodyStatus != 2 && c.TransformMode != 0 {
-			code = 5
+			code = berserkStateRefusal
 			return false
 		}
 		switch c.NativeBodyStatus {
@@ -63,13 +72,13 @@ func (rt *Runtime) HandleBerserk(division string, c *enterworld.Character, paylo
 			code = 4
 			return false
 		case 6, 7:
-			code = 5
+			code = berserkStateRefusal
 			return false
 		case 1, 3, 4:
 			return false
 		}
 		if c.ActiveCOS != nil && c.ActiveCOS.Mounted {
-			code = 5
+			code = berserkStateRefusal
 			return false
 		}
 		if c.BerserkPoints < 5 {

@@ -4,8 +4,8 @@
 login.ts - the login window
 
 The small logo over the login box, its captions, the account and
-password edits, the server button with the chosen server's name, and OK
-and Cancel. The window takes input unless the server list is open or the
+password edits, the server button with the chosen server's name (kept to
+its field, fitted-text.ts), and OK and Cancel. The window takes input unless the server list is open or the
 login was accepted, and fits inside the playfield.
 
 ===========================================================================
@@ -13,6 +13,7 @@ login was accepted, and fits inside the playfield.
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import { drawLoginArt, loginBox } from "../later-title";
 import { button } from "./button";
+import { fittedText } from "./fitted-text";
 import { authoredText, image, picture, type TitleFrame } from "./frame";
 import { ACCOUNT_FIELD, drawCredentialField, type LoginPlace, loginLocal, PASSWORD_FIELD } from "./login-fields";
 
@@ -79,7 +80,8 @@ export function drawLogin( frame: TitleFrame, alpha: number ) {
 		inhibited: input.credentialsLocked === true
 	} );
 	const server = frame.view.servers.find( s => s.id === frame.view.selected );
-	authoredText( frame, nodes.GDR_STA_SERVER!, server?.name ?? "", loginLocal( frame, box, "GDR_STA_SERVER" ), alpha );
+	// Port-only: a name too wide for the field narrows or glides (fitted-text.ts).
+	fittedText( frame, nodes.GDR_STA_SERVER!, server?.name ?? "", loginLocal( frame, box, "GDR_STA_SERVER" ), alpha );
 	for ( const spec of LOGIN_BUTTONS ) drawLoginButton( frame, place, spec );
 	fitUiGroup( frame.quads, frame.controls, firstQuad, firstControl, frame.playfield, frame.full );
 }

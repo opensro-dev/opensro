@@ -59,3 +59,52 @@ test("the help is the item's name over the durability line", () => {
 	const copy = key => ({ PARAM_DUR: "Durability" })[key] ?? key;
 	assert.equal( durabilityWarningHelp( warning, copy ), "Item 5\nDurability : 3" );
 });
+
+const { durabilityWarningOverlayUv } = await import( "../../src/engine/foundation/ui/durability-warnings.ts" );
+const { equipmentWarningUv } = await import( "../../src/engine/foundation/ui/item-equipment-overlay.ts" );
+const { createDurabilityWarningHud } = await import( "../../src/engine/runtime/ui/hud/durability-warning-hud.ts" );
+
+const BLINK_PHASE = 5;
+const ICON = "item/eu_heavy_m_clo_01_sa_b.ddj";
+
+test("each icon is the worn item's own icon (6F346C)", () => {
+	const [warning] = durabilityWarnings( [ worn( 1, 3, { icon: ICON } ) ] );
+	assert.equal( warning.icon, ICON );
+});
+
+test("a broken item's sprite is its one frame; a worn item's blinks through the warning atlas", () => {
+	const [broken, wearing] = durabilityWarnings( [ worn( 0, 0 ), worn( 1, 4 ) ] );
+	assert.deepEqual( durabilityWarningOverlayUv( broken, BLINK_PHASE ), [ 0, 0, 1, 1 ] );
+	assert.deepEqual( durabilityWarningOverlayUv( wearing, BLINK_PHASE ), equipmentWarningUv( BLINK_PHASE ) );
+	assert.notDeepEqual( equipmentWarningUv( BLINK_PHASE ), [ 0, 0, 1, 1 ], "one atlas cell, never the whole sheet" );
+});
+
+test("the drawer lays the item's icon first and the sprite's frame over it, and keeps the blink clock running", () => {
+	const drawn = [];
+	let blinking = 0;
+	const draw = {
+		image: ( _frame, r, path ) => drawn.push( { path, r } ),
+		rect: ( _frame, r, _color, path, uv ) => drawn.push( { path, r, uv } )
+	};
+	// Fakes of the frame's primitives and the HUD view: only what the
+	// drawer reads.
+	const deps = /** @type {any} */ ({ draw, resources: { has: () => true }, hudCopy: key => key });
+	const hud = createDurabilityWarningHud( deps );
+	const node = { rect: [ 0, 0, 32, 32 ], size: [ 32, 32 ] };
+	const view = /** @type {any} */ ({
+		hudData: { windows: { ifdurabilityerr: { GDR_EQUIP_ERR_0: node, GDR_EQUIP_ERR_1: node } } },
+		game: { inventory: [ worn( 0, 0, { icon: "broken.ddj" } ), worn( 1, 4, { icon: ICON } ) ] },
+		itemSlots: { iconPath: icon => "Media/icon/" + icon, warningPhase: BLINK_PHASE, warningShown: () => blinking++ }
+	});
+	const frame = /** @type {any} */ ({ w: 1024, paths: [], controls: [], blocks: [], white: [ 1, 1, 1, 1 ] });
+	hud.draw( frame, view, ( _key, r ) => r );
+	// The sprites resolve to their published textures (native-image-path.ts).
+	assert.deepEqual( drawn.map( d => d.path.replace( /^.*\//, "" ) ), [
+		"broken.ddj",
+		"icon_item_broken.texture",
+		"eu_heavy_m_clo_01_sa_b.ddj",
+		"icon_item_warning.texture"
+	] );
+	assert.deepEqual( drawn[3].uv, equipmentWarningUv( BLINK_PHASE ) );
+	assert.equal( blinking, 1, "only the worn item blinks" );
+});

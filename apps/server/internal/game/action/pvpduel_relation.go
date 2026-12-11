@@ -23,6 +23,8 @@ runs:
 	  regions, aggression and PK limits, so a no-battle patch inside the
 	  fight's radius is no hiding place and a fighter at the PK cap can
 	  still fight;
+	- each side wears an event team (pvpDuelTeam), so the client admits
+	  the attack on an opponent and names the sides;
 	- the return and reverse return scrolls are refused;
 	- a logout forfeits the match for the leaver's side and saves the
 	  leaver at home, so the next login starts where the match began.
@@ -138,6 +140,25 @@ func (rt *Runtime) pvpDuelAttackRefusal(caster, target *enterworld.Character) (u
 
 /*
 ================
+pvpDuelHolds
+
+Whether the character is in a match, its verdict included: the duel
+stands its fallen up until the trip home (rebirth.go).
+================
+*/
+func (rt *Runtime) pvpDuelHolds(c *enterworld.Character) bool {
+	event := rt.pvpDuel
+	if event == nil {
+		return false
+	}
+	event.mu.Lock()
+	defer event.mu.Unlock()
+	match, _ := event.matchOf(c)
+	return match != nil
+}
+
+/*
+================
 pvpDuelFighting
 
 Whether the character fights in a match that has no verdict yet.
@@ -236,6 +257,7 @@ func (rt *Runtime) pvpDuelLogoutLeave(division, name string) {
 	}
 	event.mu.Lock()
 	event.forgetAsks(c.ID)
+	event.forgetListener(c.ID)
 	match, f := event.matchOf(c)
 	if f != nil {
 		f.gone = true
@@ -248,6 +270,7 @@ func (rt *Runtime) pvpDuelLogoutLeave(division, name string) {
 	home.Spawn = f.home
 	rt.deps.Update(c, "pvp-duel-logout-home", func() bool {
 		writeBackWorld(c, home)
+		c.EventMembership = nil
 		return true
 	})
 	if !event.draining.Load() {

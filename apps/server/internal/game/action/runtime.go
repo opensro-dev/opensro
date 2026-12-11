@@ -1255,6 +1255,11 @@ type Runtime struct {
 	// burst after the authority door closes. Pending pickups use captured
 	// delivery when configured; detached runtimes retain this actor fallback.
 	PushCharacterFrames func(divisionID, characterName string, frames []wire.Frame)
+	// CharacterScene is a character's scene revision and whether that
+	// scene is live (loaded) on their session; ok false without one. The
+	// ranked duel waits on it for both sides' arrival. Nil reads every
+	// scene as live.
+	CharacterScene func(divisionID, characterName string) (revision uint64, live, ok bool)
 	// StaffRoster is the division's staff tags and colours (the staff
 	// book plus the host allowlist; staff.go, port-only). Nil sends no
 	// roster, the native behaviour.

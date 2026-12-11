@@ -24,7 +24,10 @@ import {
 	PVP_BOARD_PREVIOUS_ID,
 	PVP_JOIN_ID,
 	PVP_LEAVE_ID,
-	PVP_VERDICT_MS
+	PVP_PILL_LEAVE_ID,
+	PVP_VERDICT_MS,
+	pvpCountPulseStep,
+	pvpLobbyQueued
 } from "@/engine/foundation/gameplay/pvp-duel";
 
 // The status re-ask's cadence (see the header).
@@ -45,16 +48,44 @@ function pvpMode( value: string ): PvpDuelMode | null {
 
 /*
 ================
+PvpDuelHudOptions
+
+The Experimental row the overlay follows, and the view's measure of
+where the overlay ends (pvp-duel-view.ts pvpDuelOverlayBottom, handed
+in by ui.ts, which owns both modules).
+================
+*/
+export interface PvpDuelHudOptions {
+	experimental: { state(): { readonly saved: { readonly pvpQueue: boolean; }; }; };
+	overlayBottom( feed: PvpDuelFeed | null, now: number, resultUntil: number ): number;
+}
+
+/*
+================
+PvpDuelGameplay
+
+The frame's gameplay fields the overlay reads.
+================
+*/
+interface PvpDuelGameplay {
+	readonly pvpQueue?: boolean;
+	readonly pvpDuel?: PvpDuelFeed | null;
+}
+
+/*
+================
 createPvpDuelHud
 ================
 */
-export function createPvpDuelHud() {
+export function createPvpDuelHud( options: PvpDuelHudOptions ) {
 	let boardMode: PvpDuelMode = 1;
 	let boardPage = 0;
 	let statusAskedAt = Number.NEGATIVE_INFINITY;
 	let boardAskedAt = Number.NEGATIVE_INFINITY;
 	let resultRevision = 0;
 	let resultUntil = 0;
+	// The last pulse step the duel icon's count was drawn at.
+	let pulseStep = -1;
 
 	/*
 ================
@@ -77,6 +108,37 @@ The board's mode and page, and when the verdict card goes.
 		state: () => ({ boardMode, boardPage, resultUntil }),
 		/*
 ================
+countPulse
+
+Whether the duel icon's queue count stepped its pulse since the last
+ask (guide-icons-hud.ts drawDuelIcon): ui.ts redraws then. False while
+the row is off, the shard runs no queue or nobody queues, so an idle
+HUD stays idle.
+================
+		*/
+		countPulse( gameplay: PvpDuelGameplay | null | undefined, now: number ): boolean {
+			if ( !options.experimental.state().saved.pvpQueue || gameplay?.pvpQueue !== true ) return false;
+			if ( pvpLobbyQueued( gameplay.pvpDuel?.lobby ) <= 0 ) return false;
+			const step = pvpCountPulseStep( now );
+			if ( step === pulseStep ) return false;
+			pulseStep = step;
+			return true;
+		},
+		/*
+================
+overlayBottom
+
+Where the top-center overlay ends for this frame's gameplay, its gap
+included (PvpDuelHudOptions overlayBottom); 0 while the row is off or
+the shard runs no queue. The target window stands below it.
+================
+		*/
+		overlayBottom( gameplay: PvpDuelGameplay | null | undefined, now: number ): number {
+			if ( !options.experimental.state().saved.pvpQueue || gameplay?.pvpQueue !== true ) return 0;
+			return options.overlayBottom( gameplay.pvpDuel ?? null, now, resultUntil );
+		},
+		/*
+================
 click
 
 One of the duel's controls by id: the command to send, or null.
@@ -87,7 +149,7 @@ One of the duel's controls by id: the command to send, or null.
 				const mode = pvpMode( id.slice( PVP_JOIN_ID.length ) );
 				return mode ? { kind: "pvp-duel-join", mode } : null;
 			}
-			if ( id === PVP_LEAVE_ID ) return { kind: "pvp-duel-leave" };
+			if ( id === PVP_LEAVE_ID || id === PVP_PILL_LEAVE_ID ) return { kind: "pvp-duel-leave" };
 			if ( id.startsWith( PVP_BOARD_MODE_ID ) ) {
 				boardMode = pvpMode( id.slice( PVP_BOARD_MODE_ID.length ) ) ?? boardMode;
 				boardPage = 0;
@@ -115,11 +177,13 @@ The queue window opened: ask for the status now.
 statusAsk
 
 The status re-ask when it is due (the queue window open or the player
-queued), else null.
+queued), else null. Until the shard first answers, it asks too, so a
+player who just entered the world reads the queue's count on the duel
+icon at once (the lobby word rides the status answer).
 ================
 		*/
 		statusAsk( feed: PvpDuelFeed | null, queueOpen: boolean, now: number ): GameplayCommand | null {
-			if ( !queueOpen && !feed?.queue ) return null;
+			if ( !queueOpen && !feed?.queue && feed?.lobby ) return null;
 			if ( now - statusAskedAt < STATUS_MS ) return null;
 			statusAskedAt = now;
 			return { kind: "pvp-duel-status" };
