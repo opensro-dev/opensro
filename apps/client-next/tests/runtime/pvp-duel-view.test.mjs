@@ -15,7 +15,7 @@ Port-only, custom (SRO_PVP_QUEUE).
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-const { pvpDuelOverlay, pvpDuelOverlayBottom, pvpKingsView, pvpQueueView, clock } = await import(
+const { pvpDuelClockEnd, pvpDuelOverlay, pvpDuelOverlayBottom, pvpKingsView, pvpQueueView, clock } = await import(
 	"../../src/engine/runtime/ui/hud/pvp-duel-view.ts"
 );
 const { createPvpDuelHud, STATUS_MS } = await import(
@@ -152,7 +152,9 @@ test("the overlay walks the queue, the match, the leash and the verdict", () => 
 	const pill = at( feed( { queue: { mode: 2, sinceMs: NOW - 42_000, estimateMs: 70_000 } } ) );
 	assert.ok( pill.includes( "Finding 2 vs 2 match  0:42" ) );
 	assert.ok( pill.includes( "Estimated wait 1:10" ) );
-	assert.ok( at( feed( { match: match() } ) ).includes( "Protected - the round starts in 0:14" ) );
+	assert.ok( at( feed( { match: match() } ) ).includes( "Protected - buff up, the round starts in 0:14" ) );
+	const held = match( { held: true, phaseEndsAtMs: NOW } );
+	assert.ok( at( feed( { match: held } ) ).includes( "Protected - waiting for both fighters to arrive" ) );
 	const fight = match( { phase: "fight", phaseEndsAtMs: NOW + 83_000, round: 2, ours: 1 } );
 	assert.ok( at( feed( { match: fight } ) ).includes( "FIGHT!  1:23 left" ) );
 	assert.ok( at( feed( { match: fight } ) ).includes( "Round 2" ) );
@@ -278,4 +280,11 @@ test("the icon's count sits right-aligned in its bottom-right corner, one native
 	assert.ok( tens.rect[0] < ones.rect[0] );
 	assert.equal( ones.color[3], 0.5 );
 	assert.equal( cornerCountQuads( 5000, icon, screen, 1 ).length, 3, "capped at 999" );
+});
+
+test("the timer plate's duel clock runs out with the phase, and not while the warmup is held", () => {
+	const CLOCK = 5_000;
+	assert.equal( pvpDuelClockEnd( feed( { match: match() } ), CLOCK, NOW ), CLOCK + 14_000 );
+	assert.equal( pvpDuelClockEnd( feed( { match: match( { held: true, phaseEndsAtMs: NOW } ) } ), CLOCK, NOW ), 0 );
+	assert.equal( pvpDuelClockEnd( feed(), CLOCK, NOW ), 0 );
 });

@@ -4,15 +4,18 @@
 pvpduel_match.go - the ranked duel's matches: trip out, rounds, verdict
 
 Port-only, custom (SRO_PVP_QUEUE, pvpduel.go). A found pair is moved to
-a free field spot, healed, and held in a 20 s protected countdown. A
-round ends when one side has nobody standing; every round begins with
-everyone standing, full, rid of the last round's abnormal states (a
-poison or a wandering monster in the protected pause decides nothing)
-and inside the fight: one who fell or walked past the radius goes back
-to their own mark, so a death out there costs the round, never the
-match (the leash would otherwise forfeit them as they stand up); both
-sides down at once,
-or a 90 s round whose sides hold the same share of health, replays it.
+a free field spot and healed. A 30 s protected warmup, held until both
+sides' scenes have loaded there (at most 60 s), opens every round. A
+round ends when one side has nobody standing; the fallen lie through a
+5 s protected pause, then everyone stands up full, rid of the last
+round's abnormal states (a poison or a wandering monster in the pause
+decides nothing) and inside the fight for the next warmup: one who fell
+or walked past the radius goes back to their own mark, so a death out
+there costs the round, never the match (the leash would otherwise
+forfeit them as they stand up); both sides down at once, or a 90 s
+round whose sides hold the same share of health, replays it. The duel
+revives its own fallen in place at any level, and the client shows them
+no rebirth box (owner, 2026-12-12).
 First to three round wins takes the match; after nine rounds the side
 with more wins takes it and a tie is a void draw. The verdict settles
 the Elo (platform/pvprating), shows for 5 s, then everyone stands up,
@@ -78,7 +81,9 @@ func (rt *Runtime) pvpDuelStart(division string, pair pvpqueue.Pair, nowMs int64
 	for _, f := range match.fighters {
 		event.fighting[f.id] = match
 	}
-	match.phase, match.phaseEndMs, match.round = wire.PvpDuelPhaseCountdown, nowMs+pvpDuelCountdownMs, 1
+	// The warmup is held (phaseEndMs 0) until both sides have arrived.
+	match.phase, match.phaseEndMs, match.round = wire.PvpDuelPhaseCountdown, 0, 1
+	match.arrivalEndMs = nowMs + pvpDuelArrivalWaitMs
 	event.matches = append(event.matches, match)
 	event.mu.Unlock()
 	rt.pvpDuelAnnounce(match, nowMs)
@@ -101,6 +106,9 @@ func (rt *Runtime) pvpDuelSeatSide(match *pvpDuelMatch, side int, entry pvpqueue
 		}
 		f := &pvpDuelFighter{id: c.ID, name: c.Name, side: side, mark: i, rating: rt.pvpDuel.ratings.Get(c.ID, match.mode).Rating,
 			home: rt.LiveSpawnFor(match.division, c), homeWorld: instance.ID(domain.CharacterWorldInstance(c))}
+		if rt.CharacterScene != nil {
+			f.scene, _, _ = rt.CharacterScene(match.division, c.Name)
+		}
 		mark := pvpDuelMark(match.spot, side, i)
 		if !rt.relocateCharacter(match.division, c, "pvp-duel-out", func() (travelPoint, bool) {
 			c.EventMembership = pvpDuelTeam(f)
@@ -352,14 +360,7 @@ func (rt *Runtime) pvpDuelAdvance(match *pvpDuelMatch, nowMs int64) {
 		return
 	}
 	if match.phase != wire.PvpDuelPhaseFight {
-		if nowMs < match.phaseEndMs {
-			return
-		}
-		rt.pvpDuel.mu.Lock()
-		match.phase, match.phaseEndMs = wire.PvpDuelPhaseFight, nowMs+pvpDuelRoundMaxMs
-		rt.pvpDuel.mu.Unlock()
-		rt.pvpDuelRestoreAll(match)
-		rt.pvpDuelAnnounce(match, nowMs)
+		rt.pvpDuelAdvanceProtected(match, nowMs)
 		return
 	}
 	winner, replay := rt.pvpDuelRoundWinner(match, nowMs)
@@ -399,12 +400,74 @@ func (rt *Runtime) pvpDuelRoundOver(match *pvpDuelMatch, winner int, nowMs int64
 		rt.pvpDuelFinish(match, 1, nowMs)
 		return
 	}
+	// The fallen lie through the pause; its end stands everyone up.
 	rt.pvpDuel.mu.Lock()
 	match.round++
-	match.phase, match.phaseEndMs = wire.PvpDuelPhaseReset, nowMs+pvpDuelResetMs
 	rt.pvpDuel.mu.Unlock()
-	rt.pvpDuelRestoreAll(match)
+	rt.pvpDuelBeginPhase(match, wire.PvpDuelPhaseReset, nowMs+pvpDuelResetMs, nowMs)
+}
+
+/*
+================
+pvpDuelAdvanceProtected
+
+The protected phases' tick: the first warmup held for both arrivals,
+then the pause's end (everyone up and healed, a fresh warmup) and the
+warmup's end (the fight). The caller holds the division lock.
+================
+*/
+func (rt *Runtime) pvpDuelAdvanceProtected(match *pvpDuelMatch, nowMs int64) {
+	switch {
+	case match.phaseEndMs == 0:
+		if !rt.pvpDuelArrived(match) && nowMs < match.arrivalEndMs {
+			return
+		}
+		rt.pvpDuelBeginPhase(match, wire.PvpDuelPhaseCountdown, nowMs+pvpDuelCountdownMs, nowMs)
+	case nowMs < match.phaseEndMs:
+		return
+	case match.phase == wire.PvpDuelPhaseReset:
+		rt.pvpDuelRestoreAll(match)
+		rt.pvpDuelBeginPhase(match, wire.PvpDuelPhaseCountdown, nowMs+pvpDuelCountdownMs, nowMs)
+	default:
+		rt.pvpDuelRestoreAll(match)
+		rt.pvpDuelBeginPhase(match, wire.PvpDuelPhaseFight, nowMs+pvpDuelRoundMaxMs, nowMs)
+	}
+}
+
+/*
+================
+pvpDuelBeginPhase
+
+Sets the match's phase and its end, and tells every fighter.
+================
+*/
+func (rt *Runtime) pvpDuelBeginPhase(match *pvpDuelMatch, phase uint8, endMs, nowMs int64) {
+	rt.pvpDuel.mu.Lock()
+	match.phase, match.phaseEndMs = phase, endMs
+	rt.pvpDuel.mu.Unlock()
 	rt.pvpDuelAnnounce(match, nowMs)
+}
+
+/*
+================
+pvpDuelArrived
+
+Whether every fighter still here has loaded the scene the trip out
+began: a live scene newer than the one before it. Nil hook, or a
+fighter with no session (logout forfeits them), waits for nobody.
+================
+*/
+func (rt *Runtime) pvpDuelArrived(match *pvpDuelMatch) bool {
+	if rt.CharacterScene == nil {
+		return true
+	}
+	for _, f := range match.fighters {
+		revision, live, ok := rt.CharacterScene(match.division, f.name)
+		if !f.gone && ok && (!live || revision <= f.scene) {
+			return false
+		}
+	}
+	return true
 }
 
 /*

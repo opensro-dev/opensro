@@ -663,6 +663,7 @@ import {
 	PVP_KINGS_WIDTH,
 	PVP_QUEUE_HEIGHT,
 	PVP_QUEUE_WIDTH,
+	pvpDuelClockEnd,
 	pvpDuelLiveMatch,
 	pvpDuelOverlay,
 	pvpDuelOverlayBottom,
@@ -2498,10 +2499,10 @@ export function createUi( ports: UiPorts ) {
 				if ( notice ) notificationBanner.show( notice );
 			}
 		}
-		// Port-only: survival deaths return automatically, without the native town-rebirth prompt.
+		// Port-only: survival deaths and a ranked duel's fallen stand up without the rebirth prompt.
 		const definition = (next.gameplay?.fortress?.worldId ?? 0) & 65535;
 		const arena = next.gameplay?.pose?.regionId === 25580 && (definition === 30 || definition === 31);
-		const due = !arena && !!deathIdentity &&
+		const due = !arena && !pvpDuelLiveMatch( next.gameplay?.pvpDuel, Date.now() ) && !!deathIdentity &&
 			(deathRequested || now >= Math.min( deathStateAt ?? Infinity, deathLifeAt + 5000 ) + 3000);
 		if ( due !== rebirthDue ) {
 			rebirthDue = due;
@@ -15261,8 +15262,7 @@ export function createUi( ports: UiPorts ) {
 				// 89FE64 on the begin, 89D1C4 on every match state).
 				// Port-only, custom: a duel's phase clock arms it too, its
 				// wall-clock end read onto the simulation clock.
-				const duelMatch = pvpDuelLiveMatch( game?.pvpDuel, Date.now() );
-				const duelEndsAt = duelMatch ? quickslotTime + duelMatch.phaseEndsAtMs - Date.now() : 0;
+				const duelEndsAt = pvpDuelClockEnd( game?.pvpDuel, quickslotTime, Date.now() );
 				const timerEndsAt = game?.flagWar?.timerEndsAt || game?.battleArena?.match?.timerEndsAt || duelEndsAt;
 				if ( hudData && timerEndsAt ) {
 					const plate = hudData.windows.iftimerwnd;

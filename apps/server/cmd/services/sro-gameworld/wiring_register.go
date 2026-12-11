@@ -432,6 +432,13 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 			action.SendFrames(session, frames)
 		}
 	}
+	game.items.CharacterScene = func(divisionID, characterName string) (uint64, bool, bool) {
+		for _, session := range hub.CharacterSessions(divisionID, characterName) {
+			revision, live := session.SceneRevision()
+			return revision, live, true
+		}
+		return 0, false, false
+	}
 	// A member's guild frames: 0x3B29 deltas only while the session holds
 	// that guild's block (guild/baseline.go), every other frame as is, in
 	// one enqueue.

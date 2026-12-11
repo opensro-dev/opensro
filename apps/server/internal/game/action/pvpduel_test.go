@@ -36,6 +36,9 @@ const duelRigFirstID = 101
 // noEventTeam is EventTeam's answer outside every event (domain/pk.go).
 const noEventTeam = 0xff
 
+// duelRigStepMs is one short tick: a death counted, a held warmup begun.
+const duelRigStepMs = 100
+
 // duelRigCapeRef is the free-battle cape duelRigWearCape puts on
 // (TID 3/1/7/5, group 1).
 const duelRigCapeRef = 63100
@@ -214,11 +217,14 @@ func duelRigKill(c *enterworld.Character) {
 ================
 duelRig.fight
 
-Runs the countdown out so the match is in a round.
+Runs the warmup out so the match is in a round: one short tick lets a
+held first warmup begin (the rig has no scenes to wait for), then the
+countdown runs.
 ================
 */
 func (r *duelRig) fight(t *testing.T, match *pvpDuelMatch) {
 	t.Helper()
+	r.tick(duelRigStepMs * time.Millisecond)
 	r.tick(pvpDuelCountdownMs * time.Millisecond)
 	if match.phase != wire.PvpDuelPhaseFight {
 		t.Fatalf("phase %d after the countdown, want a round", match.phase)
@@ -229,20 +235,25 @@ func (r *duelRig) fight(t *testing.T, match *pvpDuelMatch) {
 ================
 duelRig.winRound
 
-Duel2 falls; the tick counts the round and the reset ends.
+Duel2 falls; the tick counts the round, the loser lies through the
+pause, stands up at its end, and the next warmup runs out.
 ================
 */
 func (r *duelRig) winRound(t *testing.T, match *pvpDuelMatch) {
 	t.Helper()
 	duelRigKill(r.chars[1])
-	r.tick(100 * time.Millisecond)
+	r.tick(duelRigStepMs * time.Millisecond)
 	if match.phase == wire.PvpDuelPhaseOver {
 		return
 	}
-	if !enterworld.CharacterAlive(r.chars[1]) {
-		t.Fatal("the reset did not stand the loser up")
+	if enterworld.CharacterAlive(r.chars[1]) {
+		t.Fatal("the loser stood up before the pause ended")
 	}
 	r.tick(pvpDuelResetMs * time.Millisecond)
+	if !enterworld.CharacterAlive(r.chars[1]) || match.phase != wire.PvpDuelPhaseCountdown {
+		t.Fatalf("alive %v phase %d after the pause, want the loser up and the warmup", enterworld.CharacterAlive(r.chars[1]), match.phase)
+	}
+	r.fight(t, match)
 }
 
 /*
@@ -436,6 +447,7 @@ func TestPvpDuelRoundRules(t *testing.T) {
 		t.Fatalf("after a double death: wins %v round %d phase %d", match.wins, match.round, match.phase)
 	}
 	r.tick(pvpDuelResetMs * time.Millisecond)
+	r.fight(t, match)
 	low := int64(1)
 	r.chars[1].CurrentHP = &low
 	r.tick(pvpDuelRoundMaxMs * time.Millisecond)

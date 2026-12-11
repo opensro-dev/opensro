@@ -167,6 +167,7 @@
 		"published-effect-admission.test.mjs",
 		"published-reward-effects.test.mjs",
 		"published-routing.test.mjs",
+		"pvp-duel-death.test.mjs",
 		"pvp-duel-target.test.mjs",
 		"quest-guide.test.mjs",
 		"quest-info.test.mjs",

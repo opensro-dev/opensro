@@ -83,13 +83,15 @@ PvpDuelMatch
 
 The running match: its phase and when it ends, the round, each side's
 round wins, the spot (region, x, z) and the leash radius in world
-units.
+units. held marks the first warmup waiting for both sides to finish
+loading after the trip out (the shard sends it with no time left).
 ================
 */
 export interface PvpDuelMatch {
 	readonly mode: PvpDuelMode;
 	readonly phase: PvpDuelPhase;
 	readonly phaseEndsAtMs: number;
+	readonly held?: boolean;
 	readonly round: number;
 	readonly ours: number;
 	readonly theirs: number;

@@ -50,11 +50,17 @@ const EnvPvpQueue = "SRO_PVP_QUEUE"
 
 // The duel's rules (owner request 2026-12-11, the approved plan).
 const (
-	// pvpDuelCountdownMs is the protected countdown after the trip out:
-	// nobody can hit anybody.
-	pvpDuelCountdownMs = 20_000
-	// pvpDuelResetMs is the protected pause between rounds; the dead
-	// stand up and everyone is healed at its start.
+	// pvpDuelCountdownMs is the protected warmup before every round:
+	// nobody can hit anybody, and both sides buff (owner, 2026-12-12:
+	// 30 s, at the start and after each round).
+	pvpDuelCountdownMs = 30_000
+	// pvpDuelArrivalWaitMs is the longest the first warmup waits for
+	// both sides' scenes to load after the trip out (owner, 2026-12-12:
+	// "this 30 sec warmup should be when they both connected"); a client
+	// still loading past it starts behind.
+	pvpDuelArrivalWaitMs = 60_000
+	// pvpDuelResetMs is the protected pause after a round: the fallen lie
+	// this long, then everyone stands up healed for the next warmup.
 	pvpDuelResetMs = 5_000
 	// pvpDuelRoundMaxMs ends a round that runs this long: the side with
 	// more of its health left wins it, a tie replays it.
@@ -162,6 +168,9 @@ type pvpDuelFighter struct {
 	homeWorld instance.ID
 	outsideMs int64
 	gone      bool
+	// scene is the fighter's scene revision before the trip out; a
+	// newer live scene is their arrival (pvpDuelArrived).
+	scene uint64
 }
 
 /*
@@ -184,6 +193,9 @@ type pvpDuelMatch struct {
 	wins       [2]uint8
 	verdict    int
 	deltas     map[int64]pvprating.Delta
+	// arrivalEndMs ends the first warmup's wait for both arrivals; while
+	// it waits, the countdown is held (phaseEndMs 0).
+	arrivalEndMs int64
 }
 
 /*

@@ -116,7 +116,7 @@ TestPvpDuelFallenOutsideStandUpOnTheirMark
 
 The 2026-12-11 bot run: a fighter chased out of the radius died to a
 monster there, stood up where they fell and was leash-forfeited 5 s
-into the next round. The reset puts them back on their mark instead.
+into the next round. The pause's end puts them back on their mark instead.
 ================
 */
 func TestPvpDuelFallenOutsideStandUpOnTheirMark(t *testing.T) {
@@ -127,15 +127,16 @@ func TestPvpDuelFallenOutsideStandUpOnTheirMark(t *testing.T) {
 	r.rt.Worlds.Update(simulation.WorldKey(testDivision, fallen.Name), func() simulation.WorldState { return simulation.SeedWorldState(fallen) },
 		func(w *simulation.WorldState) { w.Spawn = r.homes[1] })
 	duelRigKill(fallen)
-	r.tick(100 * time.Millisecond)
+	r.tick(duelRigStepMs * time.Millisecond)
 	if match.phase != wire.PvpDuelPhaseReset || match.wins != [pvpDuelSides]uint8{1, 0} {
 		t.Fatalf("phase %d wins %v, want Duel1's round and the reset", match.phase, match.wins)
 	}
+	r.tick(pvpDuelResetMs * time.Millisecond)
 	mark := pvpDuelMark(match.spot, 1, 0)
 	if at := r.rt.LiveSpawnFor(testDivision, fallen); !enterworld.CharacterAlive(fallen) || simulation.WorldDistance2D(at, mark) > 1 {
 		t.Fatalf("alive %v at %+v, want standing on the mark %+v", enterworld.CharacterAlive(fallen), at, mark)
 	}
-	r.tick((pvpDuelResetMs + pvpDuelLeashGraceMs) * time.Millisecond)
+	r.tick((pvpDuelCountdownMs + pvpDuelLeashGraceMs) * time.Millisecond)
 	if match.phase != wire.PvpDuelPhaseFight || len(r.events(fallen.Name, wire.PvpDuelEventLeash)) != 0 {
 		t.Fatalf("phase %d leash %v, want the next round with no warning", match.phase, r.events(fallen.Name, wire.PvpDuelEventLeash))
 	}

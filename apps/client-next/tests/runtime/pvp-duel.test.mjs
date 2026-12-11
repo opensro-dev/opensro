@@ -272,6 +272,25 @@ function duelBytes( phase, round, ours, theirs, leftMs ) {
 	return [ ...bytes ];
 }
 
+test("a held warmup decodes as held, and its start and each round's warmup are announced", () => {
+	const duel = createPvpDuel();
+	const said = () => duel.takeNotices().map( notice => notice.text );
+	duel.receive( frame( STATUS ), NOW_MS );
+	// The shard holds the first warmup (no time left) until both arrive.
+	duel.receive( frame( duelBytes( 1, 1, 0, 0, 0 ) ), NOW_MS );
+	assert.equal( must( must( duel.current() ).match ).held, true );
+	assert.deepEqual( said(), [ "Match found! The warmup starts once both fighters have arrived." ] );
+	duel.receive( frame( duelBytes( 1, 1, 0, 0, 30_000 ) ), NOW_MS );
+	assert.equal( must( must( duel.current() ).match ).held, false );
+	assert.deepEqual( said(), [ "30 seconds to buff up - round 1 starts then." ] );
+	duel.receive( frame( duelBytes( 2, 1, 0, 0, 90_000 ) ), NOW_MS );
+	duel.receive( frame( duelBytes( 3, 2, 1, 0, 5_000 ) ), NOW_MS );
+	said();
+	// The pause's end: everyone up, the next round's warmup.
+	duel.receive( frame( duelBytes( 1, 2, 1, 0, 30_000 ) ), NOW_MS );
+	assert.deepEqual( said(), [ "30 seconds to buff up - round 2 starts then." ] );
+});
+
 test("the match's news reaches the banner once each", () => {
 	const duel = createPvpDuel();
 	const said = () => duel.takeNotices().map( notice => notice.text );

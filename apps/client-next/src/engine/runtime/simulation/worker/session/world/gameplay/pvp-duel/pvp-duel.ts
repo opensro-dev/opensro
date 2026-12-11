@@ -199,6 +199,7 @@ function decodeMatch( p: Uint8Array, v: DataView, nowMs: number ): PvpDuelMatch 
 		ours: p[4]!,
 		theirs: p[5]!,
 		phaseEndsAtMs: nowMs + v.getUint32( 6, true ),
+		held: phase === "countdown" && v.getUint32( 6, true ) === 0,
 		region: v.getUint16( 10, true ),
 		x: v.getFloat32( 12, true ),
 		z: v.getFloat32( 16, true ),
@@ -321,9 +322,20 @@ The banner for a match state, against the state before it.
 	*/
 	function announce( before: PvpDuelMatch | null, after: PvpDuelMatch, nowMs: number ) {
 		const fresh = !before || before.phase === "over";
+		const seconds = Math.round( (after.phaseEndsAtMs - nowMs) / MS_PER_SECOND );
+		if ( fresh && after.held ) {
+			say( "Match found! The warmup starts once both fighters have arrived." );
+			return;
+		}
 		if ( fresh && after.phase === "countdown" ) {
-			const seconds = Math.round( (after.phaseEndsAtMs - nowMs) / MS_PER_SECOND );
 			say( "Match found! You are protected for " + seconds + " seconds." );
+			return;
+		}
+		// Owner, 2026-12-12: a 30 s warmup to buff up opens every round, the
+		// first once both sides have arrived.
+		const warmup = after.phase === "countdown" && !after.held && (before?.held || before?.phase === "reset");
+		if ( warmup ) {
+			say( seconds + " seconds to buff up - round " + after.round + " starts then." );
 			return;
 		}
 		if ( after.phase === "fight" && before?.phase !== "fight" ) {

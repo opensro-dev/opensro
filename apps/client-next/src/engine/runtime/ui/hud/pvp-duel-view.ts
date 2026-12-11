@@ -188,6 +188,21 @@ export function pvpDuelLiveMatch( feed: PvpDuelFeed | null | undefined, now: num
 
 /*
 ================
+pvpDuelClockEnd
+
+Where the timer plate's duel clock runs out on the simulation clock
+(clock is that clock now), or 0 for no clock: no match, or a warmup
+held for both arrivals.
+================
+*/
+export function pvpDuelClockEnd( feed: PvpDuelFeed | null | undefined, clock: number, now: number ): number {
+	const match = pvpDuelLiveMatch( feed, now );
+	if ( !match || match.held ) return 0;
+	return clock + match.phaseEndsAtMs - now;
+}
+
+/*
+================
 winRate
 ================
 */
@@ -531,7 +546,8 @@ The match's phase as one line and its color.
 */
 function phaseLine( match: PvpDuelMatch, now: number ): readonly [string, Color] {
 	const left = clock( match.phaseEndsAtMs - now );
-	if ( match.phase === "countdown" ) return [ "Protected - the round starts in " + left, GOLD ];
+	if ( match.held ) return [ "Protected - waiting for both fighters to arrive", GOLD ];
+	if ( match.phase === "countdown" ) return [ "Protected - buff up, the round starts in " + left, GOLD ];
 	if ( match.phase === "fight" ) return [ "FIGHT!  " + left + " left", RED ];
 	if ( match.phase === "reset" ) return [ "Next round in " + left, WHITE ];
 	return [ "Match over - going home in " + left, WHITE ];

@@ -140,6 +140,25 @@ func (rt *Runtime) pvpDuelAttackRefusal(caster, target *enterworld.Character) (u
 
 /*
 ================
+pvpDuelHolds
+
+Whether the character is in a match, its verdict included: the duel
+stands its fallen up until the trip home (rebirth.go).
+================
+*/
+func (rt *Runtime) pvpDuelHolds(c *enterworld.Character) bool {
+	event := rt.pvpDuel
+	if event == nil {
+		return false
+	}
+	event.mu.Lock()
+	defer event.mu.Unlock()
+	match, _ := event.matchOf(c)
+	return match != nil
+}
+
+/*
+================
 pvpDuelFighting
 
 Whether the character fights in a match that has no verdict yet.
