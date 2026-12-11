@@ -11,8 +11,9 @@ references walk and run 1.3 times as fast. The scale lands on the
 loaded reference rows, so every owner that reads a COS's speed (summon,
 entry spawn, pet AI, formation, combat chase) and the speeds published
 to clients agree. The Item Mall's three transport families keep their
-own 1.5 rule (malltransport.go) and are not scaled twice. Off is native;
-the GameWorld's Nomad job turns it on.
+own 1.5 rule (malltransport.go) and are not scaled twice. Off is
+native, and since 2026-12-11 also the deployment default: the owner
+keeps every vehicle at its characterdata speed.
 
 ===========================================================================
 */
