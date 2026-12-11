@@ -62,8 +62,8 @@ func (s *MonsterState) MoverAt(divisionID string, gid uint32, slot, monsterSlot 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	state := s.populationForObjectAt(divisionID, gid, monsterSlot)
-	if !state.instances.containsAt(monsterSlot, gid) {
+	state := s.populationHoldingAt(divisionID, gid, monsterSlot)
+	if state == nil {
 		return monster.MoverState{}, false
 	}
 	if mover, ok := state.movers.lookupAt(slot, gid); ok {

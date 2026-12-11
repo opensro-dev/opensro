@@ -46,7 +46,6 @@ const caravanHunterRunSpeed float32 = 75
 const (
 	caravanRoadNodesPerTick   = 64
 	caravanRoadAgentTickNodes = 24
-	caravanRoadTickBudget     = 64
 	caravanRoadRetryCooldown  = 10
 	caravanRoamChordMaxLen    = 320
 	caravanRoadChordMaxLen    = 256
@@ -254,11 +253,10 @@ func (game *gameplayPlane) caravanMove(name string, from, to caravanai.Waypoint,
 		if road.route == nil {
 			nodes := caravanRoadNodesPerTick
 			if game.caravanRoadBudgeted {
-				if game.caravanRoadBudget <= 0 {
-					return from, false
-				}
-				nodes = min(caravanRoadAgentTickNodes, game.caravanRoadBudget)
-				game.caravanRoadBudget -= nodes
+				nodes = game.grantCaravanRoadNodes(road)
+			}
+			if nodes <= 0 {
+				return from, false
 			}
 			road.route = road.search.Advance(nodes)
 		}
@@ -332,6 +330,9 @@ type caravanRoad struct {
 	index    int
 	failed   bool
 	cooldown int
+	// refused is set when the last tick's budget had no node left for this
+	// search; the next tick sets one aside for it (grantCaravanRoadNodes).
+	refused bool
 }
 
 /*

@@ -19,6 +19,14 @@ index cannot vouch for the gid, so a missed door costs one walk, not
 a wrong owner. Gids are reused; a later pet must never inherit a
 dead pet's owner.
 
+A gid that is no pet at all (an abnormal's source monster that died,
+a player gone from the division) used to pay that walk on every
+lookup, every tick: 5 ms a tick on the live shard (2026-12-12 capture,
+advancePlayerAbnormals). A walk that finds no owner now remembers the
+miss until the next note, the one door a new pet comes through, which
+clears every miss; so a pet bound under a gid that was a miss is found
+at once.
+
 ===========================================================================
 */
 package action
@@ -55,7 +63,14 @@ ready to use.
 type cosOwnerIndex struct {
 	mu     sync.RWMutex
 	owners map[cosOwnerKey]*enterworld.Character
+	// misses are the gids a division walk found no owner for since the
+	// last note (see the file header).
+	misses map[cosOwnerKey]struct{}
 }
+
+// cosOwnerMissCap bounds the remembered misses: past it the set starts
+// over, so a long quiet spell without a summon never grows it unbounded.
+const cosOwnerMissCap = 4096
 
 /*
 ================
@@ -77,7 +92,42 @@ func (index *cosOwnerIndex) note(division string, gid uint32, owner *enterworld.
 		index.owners = make(map[cosOwnerKey]*enterworld.Character)
 	}
 	index.owners[key] = owner
+	// A new pet may hold a gid a walk missed before.
+	clear(index.misses)
 	index.mu.Unlock()
+}
+
+/*
+================
+noteMiss
+
+A division walk found no owner for the gid.
+================
+*/
+func (index *cosOwnerIndex) noteMiss(division string, gid uint32) {
+	if gid == 0 {
+		return
+	}
+	index.mu.Lock()
+	if index.misses == nil || len(index.misses) >= cosOwnerMissCap {
+		index.misses = make(map[cosOwnerKey]struct{})
+	}
+	index.misses[cosOwnerKey{division: division, gid: gid}] = struct{}{}
+	index.mu.Unlock()
+}
+
+/*
+================
+missed
+
+Whether a walk found no owner for the gid since the last note.
+================
+*/
+func (index *cosOwnerIndex) missed(division string, gid uint32) bool {
+	index.mu.RLock()
+	_, miss := index.misses[cosOwnerKey{division: division, gid: gid}]
+	index.mu.RUnlock()
+	return miss
 }
 
 /*

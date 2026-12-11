@@ -78,7 +78,10 @@ const (
 	windowDayMs = 24 * 60 * 60 * 1000
 	// snapshotTTL bounds how stale one computed snapshot may be:
 	// staff polling shares one load, like the observatory's capture.
-	snapshotTTL = 10 * time.Second
+	// Each load reads the whole 30-day journal: an open staff churn
+	// page reloaded it every 10 s, 0.71 GB of allocation in a 30 s live
+	// capture (2026-12-12), so staff readings may lag a minute.
+	snapshotTTL = time.Minute
 	// publicCountsTTL bounds how stale the public pair may be. The
 	// public status route is polled by every site visitor, and each
 	// snapshot reloads the whole 30-day journal: on 2026-11-27 that
