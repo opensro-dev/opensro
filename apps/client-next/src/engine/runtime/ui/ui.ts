@@ -1078,6 +1078,7 @@ import { createHudView, ACTIVATION_NONE, ACTIVATION_CLEAN } from "./hud/hud-view
 import type { HudActivation } from "./hud/hud-view";
 import { createHudDraw } from "./hud/hud-draw";
 import { createExtendedQuickslotHud } from "./hud/extended-quickslot-hud";
+import { createExtendedPlacement } from "./hud/extended-quickslot-placement";
 import { createHotbarHud } from "./hud/hotbar-hud";
 import { createUnderBarHud } from "./hud/under-bar-hud";
 import { createBuffBoardHud } from "./hud/buff-board-hud";
@@ -2871,7 +2872,11 @@ export function createUi( ports: UiPorts ) {
 	// Port-only (#3907): a bound SRO Macro potion icon lifted for drag-out clear.
 	let carriedMacroSlot: { id: string; icon: string | undefined; x: number; y: number; } | null = null;
 	let quickslotTime = 0, quickslotTick = -1;
-	let extPosition: readonly [number, number] | null = null;
+	// The extended bar's spot: the player's own or the right column's default.
+	const extPlacement = createExtendedPlacement( {
+		takeRemembered: ( width, height, extent ) =>
+			windowPlacement.takeRemembered( "extendedQuickslot", width, height, extent )
+	} );
 	/*
 	================
 	askPetTrainingState
@@ -2911,34 +2916,14 @@ export function createUi( ports: UiPorts ) {
 			transparent: extendedQuickslotHud.state().extTransparent,
 			slotLock: extendedQuickslotHud.state().extSlotLock,
 			positionLock: extendedQuickslotHud.state().extPositionLock,
-			position: extPosition
+			position: extPlacement.position()
 		} );
 	}
 	/*
 	================
-	extendedCompactOrigin
-
-	The extended bar's origin while the compact layout is active: the dragged
-	position when there is one, held inside the viewport by the header size;
-	otherwise the centred compact spot. The renderer and the drag share it,
-	so a first drag starts from the bar as drawn, not from a desktop spot.
-	================
-	*/
-	function extendedCompactOrigin(
-		width: number,
-		height: number,
-		headerWidth: number,
-		headerHeight: number
-	): readonly [number, number] {
-		if ( !extPosition ) return [ Math.max( 0, (width - headerWidth) / 2 ), 80 ];
-		return [
-			Math.max( 0, Math.min( width - headerWidth, extPosition[0] ) ),
-			Math.max( 0, Math.min( height - headerHeight, extPosition[1] ) )
-		];
-	}
-	/*
-	================
 	extendedOrigin
+
+	The extended bar's origin (extended-quickslot-placement.ts).
 	================
 	*/
 	function extendedOrigin(
@@ -2947,16 +2932,7 @@ export function createUi( ports: UiPorts ) {
 		header: AuthoredControl,
 		compact: boolean
 	): readonly [number, number] {
-		if ( !extPosition ) {
-			extPosition = windowPlacement.takeRemembered( "extendedQuickslot", w, h, [
-				header.rect[2],
-				header.rect[3]
-			] ) ??
-				(compact ? null : [ w - header.rect[2] - 26, 181 ]);
-		}
-		return compact ?
-			extendedCompactOrigin( w, h, header.rect[2], header.rect[3] ) :
-			[ extPosition![0], extPosition![1] ];
+		return extPlacement.origin( w, h, [ header.rect[2], header.rect[3] ], compact );
 	}
 	/*
 	================
@@ -2999,7 +2975,7 @@ export function createUi( ports: UiPorts ) {
 			mainPopup: [ popup[0], popup[1] ],
 			worldMap: mapHud.position(),
 			...(guideX !== null && guideY !== null ? { gameGuide: [ guideX, guideY ] as const } : {}),
-			...(extPosition ? { extendedQuickslot: extPosition } : {})
+			...(extPlacement.position() ? { extendedQuickslot: extPlacement.position()! } : {})
 		};
 		for (
 			const [key, name, id] of [
@@ -10603,20 +10579,17 @@ export function createUi( ports: UiPorts ) {
 							Number( extendedQuickslotHud.state().extDouble )
 						],
 					header = extended ? Object.values( extended ).find( node => node.id === 10 ) : undefined,
-					compactLayout = compactHudLayout( view.width, view.height, displayClass.coarsePointer ),
-					origin = compactLayout && header ?
-						extendedCompactOrigin( view.width, view.height, header.rect[2], header.rect[3] ) :
-						extPosition ?? [ Math.max( 0, view.width - 106 ), 181 ],
-					// On compact the renderer fits the bar into a band of this
-					// height; storing a lower spot would strand the drag in a
-					// dead zone the fit pulls back from.
-					yLimit = compactLayout ?
-						view.height - Math.max( 1, compactLayout.top - 80 ) :
-						view.height - 44;
-				extPosition = [
-					Math.max( 0, Math.min( view.width - 44, origin[0] + event.dx ) ),
-					Math.max( 0, Math.min( Math.max( 0, yLimit ), origin[1] + event.dy ) )
-				];
+					compactLayout = compactHudLayout( view.width, view.height, displayClass.coarsePointer );
+				// The drag handle is the header's own control: no header, no drag.
+				if ( !header ) return;
+				extPlacement.drag( {
+					width: view.width,
+					height: view.height,
+					extent: [ header.rect[2], header.rect[3] ],
+					...(compactLayout ? { compactBandTop: compactLayout.top } : {}),
+					dx: event.dx,
+					dy: event.dy
+				} );
 				dirty = true;
 				return;
 			}
@@ -13687,7 +13660,7 @@ export function createUi( ports: UiPorts ) {
 						popupPosition = remembered.mainPopup ?? null;
 						mapHud.restorePosition( remembered.worldMap, next );
 						guideX = guideY = null;
-						extPosition = null;
+						extPlacement.reset();
 					}
 				}
 				if ( phase !== "world" && !retainedWorld ) {
@@ -13793,13 +13766,10 @@ export function createUi( ports: UiPorts ) {
 						Number( extendedQuickslotHud.state().extVertical ) * 2 +
 						Number( extendedQuickslotHud.state().extDouble )
 					];
-				if ( extPosition && extended ) {
+				if ( extended ) {
 					// 548490 sizes the widget root from header ID10, not the protruding slots.
 					const header = Object.values( extended ).find( node => node.id === 10 )!;
-					extPosition = [
-						Math.min( extPosition[0], next.width - header.rect[2] ),
-						Math.min( extPosition[1], next.height - header.rect[3] )
-					];
+					extPlacement.fit( next.width, next.height, [ header.rect[2], header.rect[3] ] );
 				}
 			}
 			if ( phase === "world" && windowPlacement.needsInitialSave() ) persistWindowPositions( false );
@@ -15074,6 +15044,8 @@ export function createUi( ports: UiPorts ) {
 			const worldVisible = (phase === "world" || retainedWorld) && !loading && next.worldReady &&
 				(!next.frontend || next.frontend.phase === "world");
 			worldShown = worldVisible;
+			// Named again below when the bar draws in the right column.
+			hudView.guideColumn = undefined;
 			// Port-only (#3925): the maintenance notice reads the schedule
 			// only while the title screens are up and its row is on.
 			const noticeOn = experimental.state().saved.maintenanceNotice;
@@ -15370,7 +15342,20 @@ export function createUi( ports: UiPorts ) {
 						);
 					}
 				}
+				// The right column under the minimap (right-column-layout.ts),
+				// on the desktop v1.150 layout: the bar's default spot hangs
+				// under the gauge slot and the icon row, the guides under it.
+				hudView.worldVisible = worldVisible;
+				const columnMinimap = compact ? undefined : minimapHud.deskCorner( hudView, w );
+				const columnAbove = guideIconsHud.columnAbove( drawFrame, hudView, columnMinimap );
+				extPlacement.setColumn( columnAbove );
 				extendedQuickslotHud.draw( drawFrame, hudView );
+				if ( columnAbove !== undefined ) {
+					hudView.guideColumn = {
+						above: columnAbove,
+						bar: extendedQuickslotHud.bounds()
+					};
+				}
 				if ( clearHotbar ) {
 					button(
 						"hotbar-clear",
@@ -26726,7 +26711,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					level = game.progression?.level ?? roster.find( c => c.name === next.session?.character )?.level;
 				if ( level !== undefined && level < 40 && !academy.member ) {
 					const path = nativeImage( ROOT + "icon/etc/wintereventguide_1.ddj" ),
-						r: UiRect = guideIconsHud.slot( "academy", [ Math.max( 0, w - 46 ), 249, 40, 40 ], hudView );
+						r: UiRect = guideIconsHud.columnGuide(
+							"academy",
+							[ Math.max( 0, w - 46 ), 249, 40, 40 ],
+							hudView
+						);
 					image( r, path );
 					controls.push( {
 						id: "academy-open",
