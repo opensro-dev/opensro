@@ -225,3 +225,27 @@ func TestEstimate(t *testing.T) {
 		t.Fatalf("old samples were kept: %v", got)
 	}
 }
+
+/*
+================
+TestRematchNeverTakesAFreshOpponent
+
+The review of #6255: A (1000) and B (1090) met; with C (1180) queued
+beside them, C fits B but not A. The fresh pair B-C is made, A waits,
+and no recent pair is matched again while a fresh one can be made.
+================
+*/
+func TestRematchNeverTakesAFreshOpponent(t *testing.T) {
+	b := newBook()
+	a, second, third := one(1, "a", 1000, t0), one(2, "b", 1090, t0), one(3, "c", 1180, t0)
+	b.Join(a)
+	b.Join(second)
+	b.Match(t0)
+	b.Join(a)
+	b.Join(second)
+	b.Join(third)
+	pairs := b.Match(t0)
+	if len(pairs) != 1 || pairs[0].A.Members[0].CharacterID != 2 || pairs[0].B.Members[0].CharacterID != 3 {
+		t.Fatalf("pairs = %+v, want the fresh B-C", pairs)
+	}
+}
