@@ -1988,6 +1988,11 @@
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/messages.ts",
+			"provider": "src/engine/runtime/ui/hud/scroll.ts",
+			"functions": ["followTail"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/messages.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
 				"chooseTip"

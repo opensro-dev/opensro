@@ -2223,7 +2223,8 @@ export function createUi( ports: UiPorts ) {
 	// layouts decode; null until then keeps the Quests panel empty
 	// while the layout demand is in flight (#4245).
 	let questList: ReturnType<typeof createQuestList> | null = null;
-	const hudMessages = createHudMessages( chooseTip );
+	const statusScroll = createMessageScroll( "status-scroll" );
+	const hudMessages = createHudMessages( chooseTip, statusScroll.followTail );
 	const speech = createSpeech();
 	let academyWasVisible = false;
 	// The last AcademyState.opened seen: an accepted opening (0xB2EC [1])
@@ -2336,7 +2337,7 @@ export function createUi( ports: UiPorts ) {
 	// compact HUD is the touch layout; a fine pointer keeps the native HUD at
 	// any window size (the underbar is scaled to fit instead).
 	const displayClass = browserDisplayClass();
-	const chatScroll = createMessageScroll( "chat-scroll" ), statusScroll = createMessageScroll( "status-scroll" );
+	const chatScroll = createMessageScroll( "chat-scroll" );
 	const stallChatScroll = createMessageScroll( "stall-chat-scroll" ),
 		stallMemberScroll = createMessageScroll( "stall-member-scroll", "head" );
 	const chatLayoutCache = createRetainedLayout<ReturnType<typeof chatLayout>>(),
