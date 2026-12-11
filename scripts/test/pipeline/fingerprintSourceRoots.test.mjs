@@ -17,7 +17,11 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { openFileHashCache } from "../../build/shared/fileHashCache.mjs";
-import { folderHashes, hashRoots } from "../../build/shared/resourceBuildFingerprint.mjs";
+import {
+	computeResourceBuildFingerprint,
+	folderHashes,
+	hashRoots
+} from "../../build/shared/resourceBuildFingerprint.mjs";
 
 /*
 ================
@@ -66,6 +70,35 @@ test("a source root keeps its hash when only mtimes move, and moves on a byte ch
 	await writeFile( path.join( art, "a.png" ), "alphA" );
 	await touch( path.join( art, "a.png" ), 360 );
 	assert.notEqual( await hash( roots ), before, "a byte change moves the key" );
+});
+
+test("the published identity pin follows bytes across checkouts, even with preserved timestamps", async t => {
+	const { art } = await fixture( t );
+	const saved = process.env.SRO_PUBLISHED_IDENTITIES;
+	t.after( () => {
+		if ( saved === undefined ) delete process.env.SRO_PUBLISHED_IDENTITIES;
+		else process.env.SRO_PUBLISHED_IDENTITIES = saved;
+	} );
+	const pin = path.join( art, "pin.json" );
+	process.env.SRO_PUBLISHED_IDENTITIES = pin;
+	const read = async () => {
+		const { roots } = await computeResourceBuildFingerprint( undefined, {
+			select: root => root.label === "source:SRO_PUBLISHED_IDENTITIES",
+			codeRoots: false
+		} );
+		assert.equal( roots.length, 1 );
+		return roots[0].hash;
+	};
+	const absent = await read();
+	await writeFile( pin, '{"id":1}' );
+	const before = await read();
+	assert.notEqual( before, absent );
+	const checkout = new Date( 1700000000000 );
+	await utimes( pin, checkout, checkout );
+	assert.equal( await read(), before );
+	await writeFile( pin, '{"id":2}' );
+	await utimes( pin, checkout, checkout );
+	assert.notEqual( await read(), before );
 });
 
 test("a data root still moves on a touch", async t => {
