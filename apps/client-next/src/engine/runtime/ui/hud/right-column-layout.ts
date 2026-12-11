@@ -115,3 +115,20 @@ other from top.
 export function guideRect( width: number, top: number, index: number, size: number ): UiRect {
 	return [ width - COLUMN_RIGHT_INSET - size, top + index * (size + COLUMN_GAP), size, size ];
 }
+
+/*
+================
+guideBubbleAnchor
+
+The beginner guide label opens left of its icon. Use the whole guide
+row as the anchor so its label clears neighboring buttons on that row.
+================
+*/
+export function guideBubbleAnchor( icon: UiRect, neighbors: readonly UiRect[] ): UiRect {
+	const [x, y, width, height] = icon;
+	let left = x;
+	for ( const [nx, ny, , nh] of neighbors ) {
+		if ( ny < y + height && y < ny + nh ) left = Math.min( left, nx );
+	}
+	return [ left, y, width + x - left, height ];
+}

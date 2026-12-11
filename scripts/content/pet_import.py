@@ -78,6 +78,7 @@ from content import later_world_import
 from avatars import mall_avatar_import as mall_authoring
 from content import mall_tables as mall
 from content import pet_fellows
+from content import pet_icons
 from content import pet_inference
 from content import pet_rows
 from core import skilldata_enc as skill_tables
@@ -97,8 +98,6 @@ FLAG = "SRO_PETS"
 AVATARS_PIN_FILE = AVATARS_ARCHIVE_PINS
 V1696_PIN_FILE = V1696_ARCHIVE_PINS
 FOLDERS = shared.FOLDERS
-# Where a row's icon column points (Media icon/).
-ICON_FOLDER = "Media/icon"
 # Where a character row's model column points (Data res/), and the
 # model files' extension.
 MODEL_FOLDER = "Data/res"
@@ -461,93 +460,8 @@ def remove_import(variant, source):
 	if codes and variant.laid_file(effects.effect_table()) is not None:
 		text = effects.drop_characterinfo_rows(tables.decode_table(variant.read(effects.effect_table())), codes)
 		variant.write(effects.effect_table(), effects.UTF16_MARK + text.encode("utf-16-le"))
-	_remove_icons(variant, marker)
+	pet_icons.remove_icons(variant, marker)
 	(variant.root / source["report"]).unlink(missing_ok=True)
-
-
-# ================
-# icon_path
-#
-# The game path of a row's icon (column 54, relative to Media icon/).
-# ================
-def icon_path(name):
-	return f"{ICON_FOLDER}/{name}"
-
-
-# ================
-# _remove_icons
-#
-# The icons a previous pass copied (its marker's "icons"), gone with it.
-# Only files this importer wrote are named there; native icons never are.
-# ================
-def _remove_icons(variant, marker):
-	for name in marker.get("icons", []):
-		if variant.laid_file(icon_path(name)) is not None:
-			variant.remove(icon_path(name))
-
-
-# ================
-# _copy_icons
-#
-# The icons of the added kinds and their scrolls (column 54, relative to
-# Media icon/): a pet's portrait and its scroll's inventory picture. The
-# later archive is the only source of a kind v1.150 lacks, and the row
-# import alone left the item with no picture at all (the snowman scroll's
-# "no image"). An icon the native tree has is never copied; one neither
-# holds is reported. A rebuild first removes what the last pass copied.
-# ================
-def _copy_icons(root, variant, names, report):
-	with open(Path(root) / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
-		index = tables.archive_index(media)
-
-		def later_icon(name):
-			entry = index.get("icon/" + name)
-			return None if entry is None else sro_pk2.payload(media, entry)
-
-		copy_icon_files(variant, names, report, later_icon)
-
-
-# ================
-# row_icons
-#
-# The icons rows name at one column, relative to Media icon/: column 54
-# of a character or item row, SKILL_ICON of a skill row. The Fellows'
-# innate skills (pet2/skill/*) are later-only pictures as much as their
-# portraits are; copying only the item and character icons left all of
-# them at icon_default (#5535).
-# ================
-def row_icons(rows, column):
-	return [
-		shared.normalized_path(row[column]) for row in rows
-		if len(row) > column and row[column] not in ("", items.UNUSED)
-	]
-
-
-# ================
-# copy_icon_files
-#
-# _copy_icons' rule over any later source: names are the wanted icons
-# (row_icons), later_icon(name) answers the bytes of Media icon/<name>,
-# or None. report's "_prior" is the previous
-# marker, whose copies go first; report gains "icons" (what was copied)
-# and, when some icon exists nowhere, "missingIcons".
-# ================
-def copy_icon_files(variant, names, report, later_icon):
-	_remove_icons(variant, report.pop("_prior", {}))
-	wanted = sorted(set(names))
-	copied, absent = [], []
-	for name in wanted:
-		if variant.native.exists(icon_path(name)):
-			continue
-		raw = later_icon(name)
-		if raw is None:
-			absent.append(name)
-			continue
-		variant.write(icon_path(name), raw)
-		copied.append(name)
-	report["icons"] = copied
-	if absent:
-		report["missingIcons"] = absent
 
 
 # ================
@@ -735,7 +649,7 @@ def native_scrolls(native_chars, native_items):
 # ================
 def inferred_tables(later_chars, later_items, later_text, native_tree, media_index):
 	def has_icon(name):
-		return native_tree.exists(icon_path(name)) or ("icon/" + name) in media_index
+		return native_tree.exists(pet_icons.icon_path(name)) or ("icon/" + name) in media_index
 
 	texts = {row[1]: row for row in characters.translation_rows(later_text) if len(row) > 1}
 	chars, scrolls, text_rows = pet_inference.infer_kinds(later_chars, later_items, texts, has_icon)
@@ -860,7 +774,7 @@ def add_pets(root, variant, source=VSRO_SOURCE, earlier_codes=(), env=None):
 	if char_rows:
 		_merge_name_text(variant, char_rows, item_rows, later_text, report)
 	report["_prior"] = prior
-	_copy_icons(root, variant, row_icons(char_rows + item_rows, items.ICON) + row_icons(skill_rows, SKILL_ICON), report)
+	pet_icons.copy_pk2_icons(root, variant, pet_icons.row_icons(char_rows + item_rows, items.ICON) + pet_icons.row_icons(skill_rows, SKILL_ICON), report)
 	native_goods = native_scrolls(native_chars, native_items) if source is VSRO_SOURCE else ()
 	_list_in_mall(variant, item_rows, report, prior, source, native_goods)
 	return _write_pass(variant, source, char_rows, item_rows, report)
@@ -900,6 +814,8 @@ def add_archive_pets(variant, earlier_codes=(), env=None):
 		reserved_ids=reserved_objects(variant, ARCHIVE_SOURCE), pinned=published_ids.published(published_ids.OBJECTS))
 	if char_rows:
 		stage_archive_kinds(variant, read, archives, (char_rows, item_rows, later_text), report, prior)
+	else:
+		pet_icons.remove_icons(variant, prior)
 	_list_in_mall(variant, item_rows, report, prior, ARCHIVE_SOURCE)
 	return _write_pass(variant, ARCHIVE_SOURCE, char_rows, item_rows, report)
 
@@ -915,12 +831,22 @@ def add_archive_pets(variant, earlier_codes=(), env=None):
 # ================
 def stage_archive_kinds(variant, read, archives, selected, report, prior):
 	char_rows, item_rows, later_text = selected
+	skill_rows = []
 	if any(read.has(name) for name in ("skilldata.txt", "skilldataenc.txt")):
-		staged, skills, _ = stage_pet_skills(
+		staged, skills, skill_rows = stage_pet_skills(
 			skill_tables.client_skill_rows(read), variant, ARCHIVE_SOURCE["skill_shard"], char_rows, prior.get("skills", {}))
 		char_rows[:] = staged
 		report["skills"] = skills
 	_merge_name_text(variant, char_rows, item_rows, later_text, report)
+	media, media_index = archives["Media"]
+
+	def archive_icon(name):
+		entry = media_index.get("icon/" + name)
+		return sro_pk2.payload(media, entry) if entry else None
+
+	report["_prior"] = prior
+	pet_icons.copy_icon_files(variant, pet_icons.row_icons(char_rows + item_rows, items.ICON) + pet_icons.row_icons(skill_rows, SKILL_ICON),
+		report, archive_icon)
 	lay_archive_resources(variant, archives)
 
 

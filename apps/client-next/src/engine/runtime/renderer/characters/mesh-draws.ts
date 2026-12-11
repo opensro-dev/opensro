@@ -8,13 +8,15 @@ One draw per mesh primitive, uploaded once with its material policy
 rows' instances when a row changed (the GPU placement pass copies moved
 rows' matrices when nothing else did), and the bones from the batch's
 palette or its GPU stream. A cloth primitive adds its solver, on the GPU
-when the device runs it. Counts the bone bytes it uploads.
+when the device runs it. Counts the bone bytes it uploads, and reports a
+CPU palette written over rows the GPU pass samples (uploadStream).
 
 The upload is shared with the particle draws (particle-draws.ts), which
 make their draw through it once.
 
 ===========================================================================
 */
+import type { Degradation } from "@/engine/contracts/network";
 import { identity } from "@/engine/foundation/rendering/world-math";
 import { NO_ACTOR_SLOT } from "@/engine/foundation/rendering/actor-scene-layout";
 import type { GeometryDraw } from "../internal/gpu-contract";
@@ -40,6 +42,9 @@ const AXIS_Z = 8;
 // CIObject 853C40 initializes the cloth wind speed (+C4) to zero; 85DEBB
 // clears it each tick.
 const CLOTH_WIND_SPEED = 0;
+// Overwritten-palette reports one renderer holds between takes: each model
+// reports once, so this only bounds an undrained owner.
+const MAX_PALETTE_DEGRADATIONS = 32;
 
 /*
 ================
@@ -139,6 +144,10 @@ createMeshDraws
 export function createMeshDraws( ports: MeshDrawPorts ) {
 	const { batches, rows: rowWriter, cloth, modifiers, rowStreams, hooks, scene } = ports;
 	let boneUploadBytes = 0;
+	// The models an overwritten GPU palette was reported for, and the
+	// reports not yet taken (uploadStream).
+	const overwritten = new Set<string>();
+	const degradations: Degradation[] = [];
 	// One primitive's stream record, refilled per draw: drawCloth and
 	// drawSkinned read it before the next primitive is built.
 	const primitiveStreams: PrimitiveRows = {
@@ -321,6 +330,36 @@ export function createMeshDraws( ports: MeshDrawPorts ) {
 
 	/*
 	================
+	uploadStream
+
+	The draw's bones from the batch's palette stream. The stream's words
+	hold only the rows the CPU paletted: a row the GPU pass sampled is
+	written on the device (geometry-palettes.ts prepareGpuBones), so an
+	upload at an unchanged revision writes nothing. Bytes written while a
+	row is GPU-sampled mean the device palette was made again after this
+	revision was sampled (#6118: a cloth draw released its palette's last
+	reference before its replacement took one): those rows now hold words
+	nobody wrote, zero matrices, and a clocked pose, which takes no new
+	revision, never samples them again. A development build throws; a
+	release reports it once a model as degraded.
+	================
+	*/
+	function uploadStream( frame: PrepareFrame, group: GroupFrame, draw: GeometryDraw, p: number ) {
+		const stream = group.batch.streams!.streams[p]!;
+		const bytes = frame.geometry.updateBones( draw, stream.words, stream.revision ) ?? 0;
+		boneUploadBytes += bytes;
+		if ( !bytes || !stream.sampled.includes( 1 ) ) return;
+		const model = group.rows[0]!.model;
+		if ( overwritten.has( model ) ) return;
+		overwritten.add( model );
+		const message = `CPU palette written over GPU-sampled rows of ${model}`;
+		if ( import.meta.env?.DEV ) throw Error( message );
+		if ( degradations.length >= MAX_PALETTE_DEGRADATIONS ) return;
+		degradations.push( { code: "gpu-palette-overwritten", message } );
+	}
+
+	/*
+	================
 	drawCloth
 
 	A cloth primitive. A skinned cloth mesh is drawn skinned: the GPU skins
@@ -330,7 +369,10 @@ export function createMeshDraws( ports: MeshDrawPorts ) {
 	pins and rewrote and uploaded the whole vertex stream every frame: with
 	avatar dresses in a crowd that was the largest cost of the main thread.
 	An unskinned cloth mesh keeps its CPU vertex stream (cloth-vertices.ts).
-	Cloth draws never enter the particle compute writer.
+	Cloth draws never enter the particle compute writer. A draw the CPU
+	solver laid out is released only after its GPU replacement took the
+	shared palette: releasing it first dropped the palette's last
+	reference, which retires the buffer and its skeletal stream (#6118).
 	================
 	*/
 	function drawCloth( frame: PrepareFrame, group: GroupFrame, p: number ): GeometryDraw {
@@ -347,19 +389,18 @@ export function createMeshDraws( ports: MeshDrawPorts ) {
 		const solver = skinned && !gpu ? cloth.stream( group, p ) : undefined;
 		// A draw laid out for the CPU solver's slots is made again for the GPU's.
 		const stale = gpu?.migrated ? batch.draws[p] : undefined;
-		if ( stale ) geometry.release( stale );
 		if ( gpu ) gpu.migrated = false;
 		const kept = stale ? undefined : batch.draws[p];
 		const full = !kept || fullRefresh( group, primitiveStreams, stream?.mappingChanged );
 		const made = kept ?? uploadPrimitive( frame, group, p, batch.instances, stream?.offsets );
+		if ( stale ) geometry.release( stale );
 		const draw = batch.draws[p] = refreshInstances( frame, group, made, stream?.offsets, full );
 		const palette = batch.palettes[p]!;
 		if ( !solver && !gpu ) {
 			const vertices = cloth.vertices( group, p ).update( palette, frame.seconds, enabled, motion );
 			geometry.writeVertices( draw, 0, vertices );
-		} else if ( stream ) {
-			boneUploadBytes += geometry.updateBones( draw, stream.words, stream.revision ) ?? 0;
-		} else uploadPalette( frame, group, draw, p );
+		} else if ( stream ) uploadStream( frame, group, draw, p );
+		else uploadPalette( frame, group, draw, p );
 		const write = solver?.update( cloth.palettes( group, p, !!stream, palette ), frame.seconds, enabled, motion );
 		if ( write ) geometry.writeClothStream( draw, write.first, write.entries );
 		const command = gpu?.schedule.update( frame.seconds, enabled, motion );
@@ -414,7 +455,7 @@ export function createMeshDraws( ports: MeshDrawPorts ) {
 	function drawSkinned( frame: PrepareFrame, group: GroupFrame, p: number ): GeometryDraw {
 		const kept = group.batch.draws[p], stream = group.batch.streams?.streams[p];
 		const draw = kept ? keptSkinned( frame, group, p, kept ) : firstSkinned( frame, group, p );
-		if ( stream ) boneUploadBytes += frame.geometry.updateBones( draw, stream.words, stream.revision ) ?? 0;
+		if ( stream ) uploadStream( frame, group, draw, p );
 		modifiers.updateModifiers( frame.geometry, group, draw, p, true );
 		mapRows( frame, group, draw );
 		return draw;
@@ -445,6 +486,7 @@ export function createMeshDraws( ports: MeshDrawPorts ) {
 	return {
 		upload: uploadPrimitive,
 		boneUploadBytes: () => boneUploadBytes,
+		takeDegradations: (): Degradation[] => degradations.splice( 0 ),
 		/*
 		================
 		beginFrame
