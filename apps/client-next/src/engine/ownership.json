@@ -473,6 +473,7 @@
     "src/engine/runtime/ui/title/draw/dock-info.ts": "src/engine/runtime/ui/title/title.ts",
     "src/engine/runtime/ui/title/draw/dock-names.ts": "src/engine/runtime/ui/title/title.ts",
     "src/engine/runtime/ui/title/draw/dock-status.ts": "src/engine/runtime/ui/title/title.ts",
+    "src/engine/runtime/ui/title/draw/fitted-text.ts": "src/engine/runtime/ui/title/title.ts",
     "src/engine/runtime/ui/title/draw/frame.ts": "src/engine/runtime/ui/title/title.ts",
     "src/engine/runtime/ui/title/draw/login.ts": "src/engine/runtime/ui/title/title.ts",
     "src/engine/runtime/ui/title/draw/login-fields.ts": "src/engine/runtime/ui/title/title.ts",
