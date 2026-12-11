@@ -372,7 +372,7 @@ export function pvpQueueView( input: PvpQueueViewInput ): PvpDuelOp[] {
 		"You are in a match." :
 		feed.queue ?
 		"Searching " + clock( input.now - feed.queue.sinceMs ) + "  -  estimated " + clock( feed.queue.estimateMs ) :
-		"First to 3 rounds wins. 20 s protected countdown, then fight.";
+		"First to 3 rounds wins. 30 s to buff up before every round.";
 	b.text( status, [ BODY_INSET, PVP_QUEUE_HEIGHT - 38, PVP_QUEUE_WIDTH - 2 * BODY_INSET, LINE ], GREY, 1 );
 	return b.ops;
 }

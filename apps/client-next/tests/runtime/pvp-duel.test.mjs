@@ -294,8 +294,8 @@ test("a held warmup decodes as held, and its start and each round's warmup are a
 test("the match's news reaches the banner once each", () => {
 	const duel = createPvpDuel();
 	const said = () => duel.takeNotices().map( notice => notice.text );
-	duel.receive( frame( duelBytes( 1, 1, 0, 0, 20_000 ) ), NOW_MS );
-	assert.deepEqual( said(), [ "Match found! You are protected for 20 seconds." ] );
+	duel.receive( frame( duelBytes( 1, 1, 0, 0, 30_000 ) ), NOW_MS );
+	assert.deepEqual( said(), [ "Match found! You are protected for 30 seconds." ] );
 	duel.receive( frame( duelBytes( 1, 1, 0, 0, 19_000 ) ), NOW_MS );
 	duel.receive( frame( duelBytes( 2, 1, 0, 0, 90_000 ) ), NOW_MS );
 	assert.deepEqual( said(), [ "Round 1 - fight!" ] );
