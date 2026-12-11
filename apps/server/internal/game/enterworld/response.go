@@ -388,6 +388,11 @@ type BootstrapResult struct {
 	// its Experimental row the client then offers Event Schedule,
 	// Achievements and Changelog. The server switch alone decides it.
 	MainMenu bool
+	// PvpQueue tells the client the shard runs the ranked duel queue
+	// (SRO_PVP_QUEUE, port-only, custom; false is native): beside its
+	// Experimental row the client then shows the queue's icon and the PvP
+	// Kings board. The server switch alone decides it.
+	PvpQueue bool
 	// GrantName tells the client the shard runs the Main Menu's Grant
 	// Name entry (SRO_GRANT_NAME, port-only, not native; false is
 	// native): beside its Experimental row the client then lists it,
@@ -486,6 +491,7 @@ type bootstrapSuccessView struct {
 	Alexandria              bool                     `json:"alexandria,omitempty"`
 	BattleArena             bool                     `json:"battleArena,omitempty"`
 	MainMenu                bool                     `json:"mainMenu,omitempty"`
+	PvpQueue                bool                     `json:"pvpQueue,omitempty"`
 	GrantName               bool                     `json:"grantName,omitempty"`
 	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
 	StorageGoldDepositLimit uint64                   `json:"storageGoldDepositLimit,omitempty"`
@@ -597,6 +603,7 @@ type bootstrapBlobSuccessView struct {
 	Alexandria              bool                     `json:"alexandria,omitempty"`
 	BattleArena             bool                     `json:"battleArena,omitempty"`
 	MainMenu                bool                     `json:"mainMenu,omitempty"`
+	PvpQueue                bool                     `json:"pvpQueue,omitempty"`
 	GrantName               bool                     `json:"grantName,omitempty"`
 	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
 	StorageGoldDepositLimit uint64                   `json:"storageGoldDepositLimit,omitempty"`
@@ -665,6 +672,7 @@ type bootstrapReferenceBlobSuccessView struct {
 	Alexandria              bool                     `json:"alexandria,omitempty"`
 	BattleArena             bool                     `json:"battleArena,omitempty"`
 	MainMenu                bool                     `json:"mainMenu,omitempty"`
+	PvpQueue                bool                     `json:"pvpQueue,omitempty"`
 	GrantName               bool                     `json:"grantName,omitempty"`
 	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
 	StorageGoldDepositLimit uint64                   `json:"storageGoldDepositLimit,omitempty"`
@@ -761,6 +769,7 @@ func (r *BootstrapResult) blobView() any {
 		Alexandria:                r.Alexandria,
 		BattleArena:               r.BattleArena,
 		MainMenu:                  r.MainMenu,
+		PvpQueue:                  r.PvpQueue,
 		GrantName:                 r.GrantName,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
 		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
@@ -846,6 +855,7 @@ func (r *BootstrapResult) referenceBlobView() any {
 		Alexandria:                r.Alexandria,
 		BattleArena:               r.BattleArena,
 		MainMenu:                  r.MainMenu,
+		PvpQueue:                  r.PvpQueue,
 		GrantName:                 r.GrantName,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
 		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
@@ -945,6 +955,7 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		Alexandria:                r.Alexandria,
 		BattleArena:               r.BattleArena,
 		MainMenu:                  r.MainMenu,
+		PvpQueue:                  r.PvpQueue,
 		GrantName:                 r.GrantName,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
 		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
