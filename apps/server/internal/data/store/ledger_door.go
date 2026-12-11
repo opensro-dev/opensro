@@ -49,15 +49,19 @@ const unclosedDoorLabel = "unclosed-door"
 ================
 doorBefore
 
-A character as a door found it: its gold and its item row counts. The
-items buffer is kept across doors, so a steady-state door allocates
-nothing.
+A character as a door found it: its gold, its item row counts and
+copies of its unique rows (domain.UniqueRow), so a door that loses one
+can write it whole. rowsKnown is false for the commit check's expected
+snapshot, which has counts but no rows. The buffers are kept across
+doors, so a steady-state door allocates nothing.
 ================
 */
 type doorBefore struct {
-	c     *domain.Character
-	gold  int64
-	items []domain.ItemCount
+	c         *domain.Character
+	gold      int64
+	items     []domain.ItemCount
+	unique    []domain.InventoryRow
+	rowsKnown bool
 }
 
 /*
@@ -65,16 +69,18 @@ type doorBefore struct {
 doorLedger
 
 open holds the snapshots of the door in progress; scratch is the after
-counts buffer the diff reuses, and expected the commit check's; warned
+counts buffer the diff reuses (scratchRows the after unique rows), and
+expected the commit check's; warned
 names the characters whose undeclared change was already logged, once
 each.
 ================
 */
 type doorLedger struct {
-	open     []doorBefore
-	scratch  []domain.ItemCount
-	expected []domain.ItemCount
-	warned   map[committedCharacterKey]bool
+	open        []doorBefore
+	scratch     []domain.ItemCount
+	scratchRows []domain.InventoryRow
+	expected    []domain.ItemCount
+	warned      map[committedCharacterKey]bool
 }
 
 /*
@@ -129,6 +135,8 @@ func (s *Store) beginDoorLocked(cs ...*domain.Character) {
 		slot := s.openSlotLocked(c)
 		slot.gold = ledgerGold(c)
 		slot.items = domain.AppendItemRowCounts(slot.items, c)
+		slot.unique = domain.AppendUniqueRows(slot.unique, c)
+		slot.rowsKnown = true
 	}
 }
 
@@ -147,6 +155,8 @@ func (s *Store) beginNewCharacterLocked(c *domain.Character) {
 	slot := s.openSlotLocked(c)
 	slot.gold = 0
 	slot.items = slot.items[:0]
+	slot.unique = slot.unique[:0]
+	slot.rowsKnown = true
 }
 
 /*
@@ -192,7 +202,7 @@ closeDoorLocked
 */
 func (s *Store) closeDoorLocked() {
 	for i := range s.door.open {
-		// Drop the record pointer; keep the item buffer for the next door.
+		// Drop the record pointer; keep the item buffers for the next door.
 		s.door.open[i].c = nil
 	}
 	s.door.open = s.door.open[:0]
@@ -235,7 +245,12 @@ func (s *Store) ledgerRowsLocked(label, division string, before *doorBefore, aft
 	if domain.SameItemHoldings(before.items, s.door.scratch) {
 		return gold, moved, nil
 	}
-	return gold, moved, s.itemChangeRowsLocked(label, division, after, before.items, s.door.scratch)
+	items := s.itemChangeRowsLocked(label, division, after, before.items, s.door.scratch)
+	if !before.rowsKnown {
+		return gold, moved, items
+	}
+	s.door.scratchRows = domain.AppendUniqueRows(s.door.scratchRows, after)
+	return gold, moved, append(items, s.lostRowRecordsLocked(items, before.unique, s.door.scratchRows)...)
 }
 
 //============================================================================
