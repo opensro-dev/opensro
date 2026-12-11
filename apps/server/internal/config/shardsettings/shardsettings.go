@@ -146,9 +146,9 @@ var Settings = []Setting{
 	{Env: "SRO_CAP110_QUESTS", NomadVar: "cap110_quests", Default: "off"},
 	// Port-only, not native: operator knobs of those quests (quest/hwanknobs.go).
 	// Unset is the original behaviour; a malformed value refuses the boot.
-	{Env: "SRO_HWAN_NIYA_CAPTURE_RATES", NomadVar: "hwan_niya_capture_rates", Default: "", Validation: ValueHwanKnob},
-	{Env: "SRO_HWAN_SUN_RELIC", NomadVar: "hwan_sun_relic", Default: "", Validation: ValueHwanKnob},
-	{Env: "SRO_HWAN_3_FAST_DROP", NomadVar: "hwan_3_fast_drop", Default: "off", Validation: ValueHwanKnob},
+	{Env: "SRO_HWAN_NIYA_CAPTURE_RATES", NomadVar: "hwan_niya_capture_rates", Default: "", Validation: ValueHwanKnob, Catalogue: true},
+	{Env: "SRO_HWAN_SUN_RELIC", NomadVar: "hwan_sun_relic", Default: "", Validation: ValueHwanKnob, Catalogue: true},
+	{Env: "SRO_HWAN_3_FAST_DROP", NomadVar: "hwan_3_fast_drop", Default: "off", Validation: ValueHwanKnob, Catalogue: true},
 	// Port-only, not native: the later client's mall avatars (outfits, hats,
 	// attachments). Cosmetic, so the owner approved it on by default
 	// (2026-11-04). Build time only, like the two above: mall_avatar_import.py
@@ -630,7 +630,7 @@ var Settings = []Setting{
 	{Env: "SRO_SOX_NOTICE_MIN_DEGREE", NomadVar: "sox_notice_min_degree", Default: "6"},
 	// The stable quest's purify chance (#3714, port-only, not native;
 	// "50" is native).
-	{Env: "SRO_STABLE_PURIFY_CHANCE", NomadVar: "stable_purify_chance", Default: "50"},
+	{Env: "SRO_STABLE_PURIFY_CHANCE", NomadVar: "stable_purify_chance", Default: "50", Catalogue: true},
 	// F10 uiTuning: the client values sent at world entry (game/tunables).
 	{Env: "SRO_SHORT_NOTICE_SHOW_MS", NomadVar: "short_notice_show_ms", Default: "5000"},
 	{Env: "SRO_SHORT_NOTICE_FADE_MS", NomadVar: "short_notice_fade_ms", Default: "1000"},
