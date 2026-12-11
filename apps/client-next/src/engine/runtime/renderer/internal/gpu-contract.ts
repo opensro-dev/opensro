@@ -723,6 +723,10 @@ export interface GeometryCommands {
 		culledDraws?: number;
 		cullDispatches?: number;
 		actorSlots?: number;
+		// The GPU cloth solver (cloth-pass.ts): its pipeline built, why it
+		// failed to build (cloth then stays on the CPU solver), the draws
+		// holding solver state and its dispatches so far.
+		cloth?: { ready: boolean; failure: string | null; cloths: number; dispatches: number; };
 	};
 	updateMaterialColors( draw: GeometryDraw, rgb: Float32Array, flags: number ): void;
 	updateTextureFactor( draw: GeometryDraw, rgba: Float32Array ): void;

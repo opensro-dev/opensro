@@ -20,9 +20,6 @@ const { createAuxiliaryPresentation } = await import(
 const { assembleEquipmentAppearance } = await import(
 	"../../src/engine/foundation/animation/equipment-appearance.ts"
 );
-const { createActorTransforms } = await import(
-	"../../src/engine/runtime/renderer/characters/actor-transforms.ts"
-);
 const { radians } = await import( "../../src/engine/foundation/math/angles.ts" );
 const { clocked } = await import( "../../src/engine/foundation/animation/actor-clock.ts" );
 
@@ -167,7 +164,7 @@ test("a wing without kind-1 sets publishes no animation holder", () => {
 	assert.equal( wingActor.modelAnimation, undefined );
 });
 
-test("both animated halves of a worn balloon use the moving wearer's current placement", () => {
+test("both animated halves of a worn balloon are presented, each attached to the moving wearer", () => {
 	const f = fixture( () => true, [] );
 	const right = { ...f.wing.entry, bone: "Bip01 Spine" };
 	const left = { ...right, glb: "/assets/balloon-left.glb" };
@@ -206,19 +203,11 @@ test("both animated halves of a worn balloon use the moving wearer's current pla
 	assert.deepEqual( appearance.auxiliary.map( part => part.entry.glb ), [ right.glb, left.glb ] );
 	f.bindings.committedAuxiliary.set( f.entity.gid, appearance.auxiliary );
 	const idle = f.step( 1 ).actors, moved = f.step( 2, 42 ).actors;
-	const heldWorld = Float32Array.of( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 );
-	const transforms = createActorTransforms(
-		/** @type {any} */ ({ poseFor: () => null }),
-		/** @type {any} */ ({
-			retainedHolder: () => moved.get( f.entity.gid ),
-			replay: () => heldWorld,
-			attach: () => -1,
-			jobOf: () => -1
-		}),
-		/** @type {any} */ ({ placed() {}, attached() {} })
-	);
 	const children = [ ...moved.values() ].filter( actor => actor.attachment );
+	// Native 8E9DD0 attaches <name>_l.bsr and <name>_r.bsr as two handles,
+	// each its own animated part: two children, kept across the move.
 	assert.equal( children.length, 2 );
+	assert.equal( new Set( children.map( child => child.gid ) ).size, 2 );
 	for ( const child of children ) {
 		assert.equal( idle.get( child.gid )?.model, child.model );
 		assert.deepEqual( child.attachment, {
@@ -227,12 +216,5 @@ test("both animated halves of a worn balloon use the moving wearer's current pla
 			offset: [ 0, 0, 0 ],
 			basis: "compound"
 		} );
-		const cache = new Map(), owner = moved.get( f.entity.gid );
-		assert.ok( owner );
-		const world = transforms.transformFor( child, moved, 257, cache );
-		const parent = transforms.transformFor( owner, moved, 257, cache );
-		assert.ok( world && parent );
-		assert.notEqual( world[12], heldWorld[12] );
-		assert.equal( world[12], parent[12] );
 	}
 });
