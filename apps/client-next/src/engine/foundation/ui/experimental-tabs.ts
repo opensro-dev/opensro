@@ -441,7 +441,8 @@ export const EXPERIMENTAL_TABS = [
 						key: "pvpQueue",
 						id: "experimental-pvp-queue",
 						label: "PvP queue",
-						description: "Ranked 1v1 and 2v2 duels and the PvP Kings board."
+						description: "Ranked 1v1 and 2v2 duels and the PvP Kings board.",
+						origin: "custom"
 					},
 					{
 						key: "vHidesCompanions",
