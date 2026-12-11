@@ -137,6 +137,20 @@ class DailyQuestTablesTest(unittest.TestCase):
 			self.add()
 
 	# ================
+	# test_job_required_text_is_staged_only_with_its_row
+	# ================
+	def test_job_required_text_is_staged_only_with_its_row(self):
+		job = table_row(OTHER, 30003)
+		job["objective"] = {"kind": "jobwar"}
+		job["text"]["jobRequired"] = "Join again."
+		self.write_table([table_row(CODE, 30002), job])
+		self.add()
+		text = {row[1]: row[8] for row in self.rows("textquest.txt")}
+		self.assertEqual(text.get("SN_TALK_" + OTHER + "_07"), "Join again.")
+		self.assertNotIn("SN_TALK_" + CODE + "_07", text)
+		self.assertEqual(len(dailies.symbols(CODE, TEXTS)), 8)
+
+	# ================
 	# test_shipped_table_carries_the_mock
 	# ================
 	def test_shipped_table_carries_the_mock(self):

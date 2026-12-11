@@ -308,6 +308,37 @@ none) bounds the event's gold.
   rewritten). A binary whose store read window ends below 65 refuses a
   schema 64 store; one with read headroom over it (#3093) opens it.
 
+## Daily quest (port-only, custom)
+
+The Donwhang Daily Quest Manager (`NPC_WC_DAYMISSION`) offers the daily
+`QSP_PORT_DAILY_WC_JOBWAR_CARAVAN` (id 30002, level 20+), a row of the
+daily-quest table (`apps/server/internal/game/quest/dailyquests/daily-quests.json`).
+It is a participation quest: kills and the run's bonuses play no part.
+
+- **Done**: the character holds a credited `hunter-base` (eleven minutes
+  beside the caravan) or `thief-sale` (the run's goods sold at Thief Town)
+  payout on the daily's calendar day. The objective reads the character's
+  own paid keys (`jobwar.ParticipatedOn`), so it is met at acceptance when
+  the credit came first, and `PayJobWar` completes an accepted one inside
+  its door when the credit comes later (the hunter base at the caravan's
+  departure, a sale when it is credited). Offline, late and pre-acceptance
+  credits count alike. Traders never earn either payout (D8).
+- **Turn-in** at the same manager: 10,000,000 gold, 20 Activity Honor and
+  job EXP into the current job: `jobExpPercent` (10) percent of the current
+  grade's requirement, at most `jobExp` (7,500,000); grade 7, which has no
+  requirement, reads grade 6's. With the shipped curve that is 7,087 at
+  grade 1 up to the ceiling from grade 5 on: about ten dailies a grade to
+  grade 5, then 13 and 33. The grant goes through the job-info add only
+  (`progression.QuestJobExp`): it grades up like any job EXP but never moves
+  the week's contribution, which the participation's own payout already
+  moved, so the daily does not decide the weekly ranking. Rates are table
+  values, to tune from feedback. A character that is no longer a hunter
+  or a thief is refused with the quest's jobRequired text and keeps the
+  daily; a job EXP grant that cannot be applied refuses the turn-in.
+- **Switches**: it needs `SRO_DAILY_QUESTS` like every daily, and is closed
+  for acceptance on a shard without `SRO_JOB_WAR` (an accepted one still
+  turns in). The honor part follows `SRO_ACTIVITY_HONOR`.
+
 ## Job Honor independence (D7)
 
 Event goods and the event never feed honor's own rules:
