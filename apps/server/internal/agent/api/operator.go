@@ -94,6 +94,9 @@ type PlayerOperation struct {
 	// endpoint carries it whole; the staff book owns its shape and rules
 	// (this package may not import game code: internal/gates).
 	StaffRole json.RawMessage `json:"staffRole,omitempty"`
+	// Row is a restore-item operation's item row: the JSON the item row
+	// ledger kept for a lost unique item (item_row_ledger.row), as is.
+	Row json.RawMessage `json:"row,omitempty"`
 }
 
 // ErrForbidden marks an operation the signed-in console role may not
@@ -149,6 +152,9 @@ type PlayerOperations struct {
 	// RemoveItem removes one named bag row of the character (operator
 	// tooling, #4900: the stuck bound item every player exit refuses).
 	RemoveItem func(PlayerOperation) (any, error)
+	// RestoreItem puts one lost unique item row back into the bag
+	// (operator tooling: the item row ledger's restore).
+	RestoreItem func(PlayerOperation) (any, error)
 	// AdjustGold applies a signed gold correction to the character
 	// through its mutation door (#3309, operator tooling).
 	AdjustGold func(PlayerOperation) (any, error)
@@ -288,6 +294,10 @@ func (endpoint *operatorEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "a slot belongs to remove-item only", http.StatusBadRequest)
 		return
 	}
+	if (request.Action == "restore-item") != (len(request.Row) != 0) {
+		http.Error(w, "an item row belongs to restore-item, which needs one", http.StatusBadRequest)
+		return
+	}
 	staffAction := strings.HasPrefix(request.Action, "staff-")
 	if staffAction != (request.ConsoleRole != "") || (staffAction && !operatorConsoleRoles[request.ConsoleRole]) {
 		http.Error(w, "a staff action needs the console role; other actions take none", http.StatusBadRequest)
@@ -344,6 +354,12 @@ func (endpoint *operatorEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		operation = endpoint.config.RemoveItem
+	case "restore-item":
+		if endpoint.config.RestoreItem == nil || request.Town != 0 || len(request.Items) != 0 || request.Silk != 0 {
+			http.Error(w, "invalid item restore", http.StatusBadRequest)
+			return
+		}
+		operation = endpoint.config.RestoreItem
 	case "reset-stats":
 		if endpoint.config.ResetStats == nil || request.Town != 0 || len(request.Items) != 0 {
 			http.Error(w, "invalid stat reset", http.StatusBadRequest)
