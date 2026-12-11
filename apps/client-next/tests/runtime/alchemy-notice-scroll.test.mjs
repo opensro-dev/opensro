@@ -40,7 +40,10 @@ function equipmentBody( plus ) {
 
 /*
 ================
-enhancementHistory
+reinforcement result over scrolled history
+
+The status pane is read twelve rows back when the +6 result lands; native
+524FDC -> 523B70 -> 544E00 moves the scrollbar to its end on insertion.
 ================
 */
 test("a reinforcement result brings the system pane back to the latest plus", () => {
