@@ -134,6 +134,7 @@ function fieldOfViewWorldFixture( t ) {
 		setWorldRenderMode: unexpectedCameraWork,
 		setFootprints: unexpectedCameraWork,
 		setSunDropMarkers: unexpectedCameraWork,
+		setGroundRings: unexpectedCameraWork,
 		pickGround: unexpectedCameraWork,
 		presentationCamera: unexpectedCameraWork,
 		presentationView: unexpectedCameraWork,
