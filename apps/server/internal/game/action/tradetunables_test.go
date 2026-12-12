@@ -93,10 +93,12 @@ func TestRoutePercentReadsItsTunables(t *testing.T) {
 		want int64
 	}{
 		{"NPC_WC_SPECIAL", 1, 70}, {"NPC_CH_SPECIAL", 2, 70},
+		{"NPC_KT_SPECIAL", 2, 70}, {"NPC_WC_SPECIAL", 3, 70},
 		{"NPC_KT_SPECIAL", 1, 0}, {"NPC_CH_SPECIAL", 3, 0},
 		{"NPC_CA_SPECIAL", 1, 250}, {"NPC_CH_SPECIAL", 4, 250},
+		{"NPC_EU_SPECIAL", 2, 250}, {"NPC_WC_SPECIAL", 5, 250},
 		{"NPC_EU_SPECIAL", 1, 500}, {"NPC_CH_SPECIAL", 5, 500},
-		{"NPC_WC_SPECIAL", 5, 0},
+		{"NPC_WC_SPECIAL", 2, 0},
 	} {
 		if got := routePercent(origins, tc.npc, tc.item, s); got != tc.want {
 			t.Fatalf("%s item %d: %d%%, want %d%%", tc.npc, tc.item, got, tc.want)
@@ -119,8 +121,8 @@ func TestTradeRouteProfitFollowsALiveChange(t *testing.T) {
 	}
 	restore := tunables.Swap(tradeSettings(t, nil))
 	defer restore()
-	if got := quote("NPC_EU_SPECIAL", 1); got != 300 {
-		t.Fatalf("before the change: %d%%, want the default 300%%", got)
+	if got := quote("NPC_EU_SPECIAL", 1); got != 1500 {
+		t.Fatalf("before the change: %d%%, want the default 1500%%", got)
 	}
 	if applied, err := tunables.Apply(tunables.TradeRouteConstantinoplePercent, "120"); err != nil || !applied {
 		t.Fatalf("live change: applied=%v err=%v", applied, err)
