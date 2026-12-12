@@ -18,9 +18,9 @@ type campLookup interface {
 	Camp(divisionID string, campID int64) (domain.TrainingCampRecord, []domain.TrainingCampMemberRecord, bool)
 }
 
-// campNameSource resolves a member id to the live character name.
+// campNameSource resolves one member id to the live character.
 type campNameSource interface {
-	CharactersForDivision(divisionID string) []*enterworld.Character
+	CharacterByID(divisionID string, characterID int64) *enterworld.Character
 }
 
 type campAudience struct {
@@ -57,21 +57,14 @@ func (a campAudience) CampChatAudience(divisionID string, sender *enterworld.Cha
 	if !ok {
 		return nil, false
 	}
-	byID := map[int64]string{}
-	if a.names != nil {
-		for _, character := range a.names.CharactersForDivision(divisionID) {
-			if character != nil {
-				byID[character.ID] = character.Name
-			}
-		}
-	}
 	names := make([]string, 0, len(members))
 	for _, member := range members {
-		if member.CharID == sender.ID {
+		if member.CharID == sender.ID || a.names == nil {
 			continue
 		}
-		if name := byID[member.CharID]; name != "" {
-			names = append(names, name)
+		character := a.names.CharacterByID(divisionID, member.CharID)
+		if character != nil && character.Name != "" {
+			names = append(names, character.Name)
 		}
 	}
 	return names, true

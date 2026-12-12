@@ -254,6 +254,7 @@ test("the Academy tab uses the later menu key and the line uses the window key",
 		copy: key => key === "UIIT_CTL_CHATMENU_TRAININGCAMP" ? "&Academy" : copy( key )
 	} ) );
 	const tab = present.controls.find( c => c.id === "chat-tab:4" );
+	assert.ok( tab );
 	assert.equal( tab.label, "&Academy" );
 	assert.ok( tab.rect[2] - 5 >= input().measure( "&Academy", { fontStyle: 2 } ) );
 	assert.deepEqual( visibleLabels( present ), [ "Mira(Academy):hello" ] );

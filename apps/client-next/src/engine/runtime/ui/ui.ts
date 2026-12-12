@@ -5006,7 +5006,6 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
-		// The chat commands all read the same draft without the tab marker.
 		const tabPrefix = id === "chat-send" || id === "submit" ? chatTabPrefix( chatTab, skin.v1696() ) : "";
 		const commandText = id === "chat-send" ? chatText.slice( tabPrefix.length ) : null;
 		const partyLine = commandText === null ? null : partyChatCommand( commandText, hudCopy );
@@ -7399,7 +7398,8 @@ export function createUi( ports: UiPorts ) {
 						"$" + chatTarget + " " :
 						({ 4: "#", 5: "@", 11: "%", 16: "&" } as Record<number, string>)[chatChannel] ?? "") +
 					chatText :
-					chatText
+					chatText,
+				skin.v1696()
 			);
 			if ( draft ) {
 				// Sent or refused, the line is given up and its links with it.
