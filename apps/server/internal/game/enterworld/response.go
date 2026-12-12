@@ -79,6 +79,27 @@ type RefObjRow struct {
 	// Pointer-to-slice keeps RefObjRow comparable for the pinned monster
 	// fixture while JSON still emits the exact array shape for NPC rows.
 	NpcTalkStoreGroups *[]simulation.NpcTalkStoreGroup `json:"npcTalkStoreGroups,omitempty"`
+	// GroundRing is port-only, custom: a coloured ring the reference's
+	// entities stand on while they live (client ground-rings.ts). Nil on
+	// every native row; a pointer keeps RefObjRow comparable.
+	GroundRing *RefGroundRing `json:"groundRing,omitempty"`
+}
+
+/*
+================
+RefGroundRing
+
+A reference row's ground ring, port-only, custom: the native selection
+ring texture of Slot (Media/effect/select_0<Slot+1>: 0 grey, 1 green,
+2 blue, 3 orange) multiplied by Tint (RGB, each channel in [0, 1]) and
+Size world units wide (the native selection ring is 12). The client
+refuses a catalog whose ring breaks any of these rules.
+================
+*/
+type RefGroundRing struct {
+	Slot uint8      `json:"slot"`
+	Tint [3]float64 `json:"tint"`
+	Size float64    `json:"size"`
 }
 
 /*

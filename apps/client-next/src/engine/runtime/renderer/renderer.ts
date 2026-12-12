@@ -668,6 +668,7 @@ export function createRenderer(
 		},
 		setFootprints: world.footprints,
 		setSunDropMarkers: world.sunDropMarkers,
+		setGroundRings: world.groundRings,
 		setSelectionDecal: world.selectionDecal,
 		/*
 		================

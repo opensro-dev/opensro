@@ -31,6 +31,7 @@ import {
 import { decodeMovementSpeeds } from "@/engine/foundation/gameplay/native-movement";
 import { spawnSkillReferences, entrySpawnSkills } from "@/engine/foundation/gameplay/spawn-skills";
 import { merchantBranches } from "@/engine/foundation/gameplay/merchant-branches";
+import { referenceGroundRing } from "@/engine/foundation/gameplay/entity-ground-ring";
 import { decodeCharacterSpawn } from "@/engine/foundation/gameplay/character-spawn";
 import { AUTOMOB_CODENAME, autoMobSpawn } from "@/engine/foundation/gameplay/automob";
 import { decodeGroundItem, isDropInAppear, sunSealDrop } from "@/engine/foundation/gameplay/ground-item";
@@ -245,6 +246,7 @@ export function createEntities(
 			countryByte9c?: number;
 			sexSelector1ac?: number;
 			merchantBranches?: EntityState["merchantBranches"];
+			groundRing?: EntityState["groundRing"];
 		}>();
 	let receivedAt = 0;
 	// Simulation time the oldest event of the unpublished queue arrived;
@@ -1173,6 +1175,8 @@ export function createEntities(
 						maxHp: row.maxHp,
 						countryByte9c: row.countryByte9c,
 						sexSelector1ac: row.sexSelector1ac,
+						// Port-only, custom (entity-ground-ring.ts).
+						...(row.groundRing !== undefined ? { groundRing: referenceGroundRing( row.groundRing ) } : {}),
 						...(row.kind === "npc" ? { merchantBranches: merchantBranches( row.npcTalkStoreGroups ) } : {}),
 						...(row.kind === "npc" && row.fortressId ? { fortressId: row.fortressId } : {})
 					} );

@@ -36,6 +36,7 @@ import { createPresentationEvents } from "./presentation-events";
 import { holdSurvivesRevision, resolveDrawnPoses } from "./presentation-poses";
 import { createFootprints } from "./footprints";
 import { createSunDropMarkers } from "./sun-drop-markers";
+import { createGroundRings } from "./ground-rings";
 import { createCharacterStateIndex } from "./state-index";
 import { createSkillObjects, SKILL_OBJECT_MANIFESTS } from "./skill-objects";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
@@ -234,6 +235,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	let animationDelta = createModifierDelta();
 	const footprints = createFootprints( renderer, soundSurface );
 	const sunDropMarkers = createSunDropMarkers( renderer );
+	const groundRings = createGroundRings( renderer );
 	const groundClocks = new Map<number, GroundClock>();
 	const referenceAppearances = createReferenceAppearances( () => random.range( 0, 32768 ) );
 	const presentationState = createPresentationState();
@@ -399,6 +401,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		else skillObjects.dispose();
 		footprints.clearFootprints();
 		sunDropMarkers.clear();
+		groundRings.clear();
 		if ( mode === "reset" ) animationDelta = createModifierDelta();
 		presentationActions.resetWarm();
 		if ( mode === "reset" ) output.commonReady = false;
@@ -1056,6 +1059,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		}
 		footprints.step( seconds );
 		sunDropMarkers.step( entities );
+		groundRings.step( entities, drawnPoseMap, states );
 		const settled = new Set<number>();
 		for ( let entityIndex3 = 0, entityList3 = entities; entityIndex3 < entityList3.length; entityIndex3++ ) {
 			const entity = entityList3[entityIndex3]!;
