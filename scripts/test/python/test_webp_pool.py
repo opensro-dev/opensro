@@ -72,6 +72,23 @@ class WebpPoolTest(unittest.TestCase):
 			encode_lossless(stream.read(), str(target))
 		return target.read_bytes()
 
+	def test_groups_keep_input_order_across_batches(self):
+		pairs = self.pairs * (1 + webp_pool.READ_BATCH // len(self.pairs))
+		expected = {}
+		for source, target in pairs:
+			key = webp_pool.cache_key("test", Path(source).read_bytes())
+			expected.setdefault(key, [source, []])[1].append(target)
+		actual = webp_pool.group_sources(pairs, "test")
+		self.assertEqual(list(actual.items()), list(expected.items()))
+
+	def test_unreadable_source_publishes_no_partial_results(self):
+		self.pairs.append([str(self.root / "missing.png"), str(self.root / "missing.webp")])
+		cache = self.root / "cache"
+		with self.assertRaises(FileNotFoundError):
+			webp_pool.encode_pairs(self.pairs, encode_lossless, "test", str(cache))
+		self.assertEqual(list(cache.iterdir()), [])
+		self.assertFalse((self.root / "out").exists())
+
 	def test_identical_sources_encode_once_and_every_target_matches(self):
 		cache = self.root / "cache"
 		counts = webp_pool.encode_pairs(self.pairs, encode_lossless, "lossless", str(cache))
