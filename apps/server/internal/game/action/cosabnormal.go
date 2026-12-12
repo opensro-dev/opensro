@@ -820,7 +820,7 @@ func (rt *Runtime) rollMonsterOnCOS(input cosAbnormalRoll) ([]abnormal.Record, e
 	pet := input.target.pet
 	in := abnormal.RollInput{
 		Params:      input.params,
-		TargetLevel: pet.Level,
+		TargetLevel: cosEffectiveLevel(input.target.ref, pet),
 		CasterLevel: input.caster.Ref.Level,
 		SourceGID:   input.caster.Gid,
 		TargetGID:   pet.GID,
