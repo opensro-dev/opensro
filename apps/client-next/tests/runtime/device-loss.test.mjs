@@ -249,8 +249,17 @@ test("a rejected requestAdapter can be tried again, even on a first start", asyn
 	device.dispose();
 });
 
+test("first start can use a software adapter when the default request returns null", async () => {
+	const gpu = installGpu( { noAdapter: true } );
+	const device = createDevice();
+	for ( let i = 0; i < 20 && device.phase() !== "running"; i++ ) await settle();
+	assert.equal( device.phase(), "running" );
+	assert.deepEqual( gpu.adapterCalls, [ undefined, { forceFallbackAdapter: true } ] );
+	device.dispose();
+});
+
 test("no adapter means no WebGPU on a first start, and a reset under way on a replacement", async () => {
-	installGpu( { noAdapter: true } );
+	installGpu( { noAdapter: true, noFallbackAdapter: true } );
 	const first = createDevice();
 	for ( let i = 0; i < 20 && first.phase() !== "failed"; i++ ) await settle();
 	assert.equal( first.recoverable(), false );

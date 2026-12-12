@@ -314,6 +314,10 @@ func TestBattleArenaE2ECoinsOutgrowAStack(t *testing.T) {
 	}
 	gold := int64(offer.Price)
 	hoarder.Gold = &gold
+	// The verdict precedes evacuation. The field exchanger only stands
+	// in the field world, even when the viewer shares its coordinates.
+	e.closeMatches()
+	e.rt.tickInstanceWorlds(e.clock.NowMs())
 	styriaStandAt(e.rt, hoarder, exchanger.Spawn)
 	if outcome := e.rt.HandleObjectSelect(testDivision, hoarder, selectBody(exchanger.ObjectID)); outcome.Refusal != "" {
 		t.Fatalf("the exchanger could not be selected: %q", outcome.Refusal)

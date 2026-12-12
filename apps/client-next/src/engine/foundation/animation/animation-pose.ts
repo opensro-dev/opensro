@@ -39,6 +39,7 @@ import {
 	createGpuSampleRequest,
 	DEFAULT_BODY_VOLUME,
 	gpuPoseRefusal,
+	sampled,
 	gpuPoseSample,
 	type PoseLayer
 } from "./gpu-pose-layers";
@@ -317,6 +318,7 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 	const sampleRequest = createGpuSampleRequest( model.clips[0]! );
 	let volume = DEFAULT_BODY_VOLUME, female = false;
 	let resolved: PoseLayer[] = [], pendingLayers: PoseLayer[] = [], hasPose = false;
+	let hasSample = false;
 	let poseVersion = 0, cpuPending = false, cpuEvaluations = 0;
 	const cpuReasons = new Uint32Array( POSE_CPU_REASONS.length );
 	// A direct evaluation's clip clocks, prepared once by begin for all its
@@ -488,6 +490,7 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 	================
 	*/
 	function resolveLayers( count: number, layers: readonly CharacterLayer[] | undefined ) {
+		hasSample = false;
 		let changed = !hasPose || count !== resolved.length || rotator.changed;
 		lineChanged = changed;
 		for ( let i = 0; i < count; i++ ) {
@@ -505,6 +508,7 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 			candidate.lane = request.lane;
 			candidate.loop = loop;
 			candidate.clock = clockLive ? request.clock : undefined;
+			hasSample ||= sampled( candidate );
 			if ( !sameLayer( resolved[i], candidate ) ) changed = true;
 			if ( drifted( resolved[i], candidate ) ) lineChanged = true;
 			copyLayer( pendingLayers, i, candidate );
@@ -642,11 +646,21 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 			layers?: readonly CharacterLayer[],
 			defer: PoseDeferral = false
 		) {
-			const count = layers?.length ?? 1;
+			let count = layers?.length ?? 1;
 			single.clip = name;
 			single.time = seconds;
 			single.loop = loop;
-			const changed = resolveLayers( count, layers );
+			let changed = resolveLayers( count, layers );
+			// A companion transition can drop every layer for a frame. Use
+			// the authored idle loop for the whole pose, including its CPU
+			// fallback. Explicit rest-pose queries still get the bind pose.
+			if ( defer && !hasSample && clips.get( MISSING_CLIP_FALLBACK ) ) {
+				single.clip = MISSING_CLIP_FALLBACK;
+				single.loop = true;
+				single.clock = undefined;
+				count = 1;
+				changed = resolveLayers( count, undefined );
+			}
 			single.clock = undefined;
 			if ( !changed ) {
 				if ( defer === false ) materialize( REASON_EVALUATE );

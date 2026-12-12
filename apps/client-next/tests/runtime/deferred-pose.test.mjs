@@ -241,6 +241,20 @@ test("models that share clips share one clip plan; a skeleton is per model", () 
 	assert.ok( a.data.length < clips.data.length + a.data.length, "skeleton holds no keyframes" );
 });
 
+test("a companion with no contributing layers holds its authored idle on GPU and CPU", () => {
+	const m = model();
+	m.clips[0].name = "stand";
+	for ( const layers of [ undefined, [], [ { clip: "stand", weight: 0, time: .2, loop: true, lane: "timed" } ] ] ) {
+		const pose = createCharacterPose( m );
+		pose.evaluate( "", .5, true, layers, true );
+		assert.equal( pose.gpuRefusal(), null );
+		assert.equal( pose.gpuSample().layers[0].clip.name, "stand" );
+		const palette = new Float32Array( 32 );
+		pose.palette( m.primitives[0], palette );
+		assert.equal( palette[12], 5 );
+	}
+});
+
 test("a model with no clips draws its bind pose and refuses nothing (#5658)", () => {
 	// A guild flag: one joint, no animation.
 	const m = { ...model(), clips: [] }, pose = createCharacterPose( m ), bank = createPaletteStreams( m, 1 );

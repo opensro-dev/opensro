@@ -206,8 +206,8 @@ createDevice
 
 Initialize one device generation and grant checked capabilities after its pipelines are ready.
 `recovering` marks a replacement for a lost device: the adapter can be
-missing for a moment during a GPU reset, where on a first start it means
-this machine has no WebGPU. `fallbackAdapter` asks for the browser's
+missing for a moment during a GPU reset, where on a first start we try
+the browser's software adapter once before reporting WebGPU unavailable. `fallbackAdapter` asks for the browser's
 software adapter instead of a hardware one: the last resort when device
 creation itself keeps refusing (#4882). `releaseStacks` has each released
 draw record its stack for the stale-draw report (RuntimeDiagnostics
@@ -322,12 +322,17 @@ export function createDevice(
 	if ( !navigator.gpu ) {
 		fail( "WebGPU is unavailable" );
 	} else {
-		// The software adapter only when this start is the last resort:
-		// a plain request must keep meeting the hardware adapter.
+		// Hardware first. A null result on first launch can still have a
+		// software adapter. A replacement keeps its existing retry policy.
 		const adapterRequest: GPURequestAdapterOptions | undefined = fallbackAdapter ?
 			{ forceFallbackAdapter: true } :
 			undefined;
-		navigator.gpu.requestAdapter( adapterRequest ).then( adapter => {
+		const requested = navigator.gpu.requestAdapter( adapterRequest );
+		const available = recovering || fallbackAdapter ? requested : requested.then( adapter => {
+			if ( adapter || generation !== epoch ) return adapter;
+			return navigator.gpu.requestAdapter( { forceFallbackAdapter: true } );
+		} );
+		available.then( adapter => {
 			if ( generation !== epoch ) {
 				return null;
 			}

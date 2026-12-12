@@ -354,7 +354,7 @@ func (e *Engine) Award(a Award) (AwardResult, error) {
 	e.seen[key] = nowMs
 	e.dropRankingCache()
 	if c := e.deps.Character(a.CharacterID); c != nil && e.deps.Notify != nil {
-		e.deps.Notify(c, fmt.Sprintf(awardNotice, result.Granted, result.Weekly, result.Balance))
+		e.deps.Notify(c, fmt.Sprintf(awardNotice, result.Granted, pointUnit(uint64(result.Granted)), result.Weekly, result.Balance))
 	}
 	return result, nil
 }
@@ -364,9 +364,21 @@ func (e *Engine) Award(a Award) (AwardResult, error) {
 // reach the one character concerned as a status line in the message log
 // (wire.StatusNotificationFrame), never chat or a shard notice.
 const (
-	awardNotice = "You earned %d Honor Points. This week: %d, balance: %d."
-	spendNotice = "You spent %d Honor Points. Balance: %d."
+	awardNotice = "You earned %d %s. This week: %d, balance: %d."
+	spendNotice = "You spent %d %s. Balance: %d."
 )
+
+/*
+================
+pointUnit
+================
+*/
+func pointUnit(amount uint64) string {
+	if amount == 1 {
+		return "Honor Point"
+	}
+	return "Honor Points"
+}
 
 /*
 ================
