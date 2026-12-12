@@ -211,7 +211,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 		{Flag: loot.EnvHighLevelSeals, On: loot.HighLevelSealsEnabled(),
 			Native: "Monsters above level 94 never drop sealed (SoX) equipment: no rare row exists past level 94.",
 			Now: "Monsters of level 91-94 drop their degree-10 Seal of Moon beside the Seal of Star, and monsters of level 95-110 can drop the Seal of Star and Moon of the degree their level drops, " +
-				"at the level-94 rate (about 0.27% of equipment drops). A Seal of Sun stays a unique and alchemy reward.",
+				"at the level-94 rate (about 0.27% of equipment drops). This field bonus adds no Seal of Sun drops.",
 			Why: "Opt-in tuning so the endgame field has a seal roll; off keeps the native table."},
 		{Flag: progression.EnvUniqueSealDrops, On: progression.UniqueRulesFromEnv().SealDrops,
 			Native: "A unique drops sealed (SoX) equipment only from its ordinary rare roll, without a guaranteed seal reward.",
