@@ -87,6 +87,7 @@ createExtendedPlacement
 */
 export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 	let placed: Origin | null = null;
+	let nativeSpot: Origin | null = null;
 	// The right column's bottom above the bar this frame; undefined
 	// leaves the native default.
 	let column: number | undefined;
@@ -139,6 +140,8 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 		*/
 		origin( width: number, height: number, extent: Extent, compact: boolean ): Origin {
 			adopt( width, height, extent );
+			const x = width - extent[0] - NATIVE_RIGHT_INSET;
+			if ( nativeSpot?.[0] !== x ) nativeSpot = [ x, NATIVE_TOP ];
 			if ( compact ) return compactOrigin( width, height, extent );
 			return placed ?? defaultOrigin( width, extent );
 		},
@@ -202,12 +205,26 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 		*/
 		reset() {
 			placed = null;
+			nativeSpot = null;
+		},
+		/*
+		================
+		saveOrigin
+
+		The native position writer repeats the previous window's coordinates
+		for an absent entry. Supply the native default for an untouched bar
+		so a guide position cannot pin it on the next login. adopt treats
+		that default as unplaced and follows the right column again.
+		================
+		*/
+		saveOrigin(): Origin | null {
+			return placed ?? nativeSpot;
 		},
 		/*
 		================
 		position
 
-		The player's own spot, the only one persisted.
+		The player's own spot, absent while following the column.
 		================
 		*/
 		position(): Origin | null {

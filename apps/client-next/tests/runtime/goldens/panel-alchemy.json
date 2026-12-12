@@ -178,6 +178,7 @@
   "{\"disabled\":false,\"id\":\"doll-right\",\"kind\":\"button\",\"label\":\"Rotate right\",\"rect\":[1506,790,28,16]}",
   "{\"disabled\":false,\"id\":\"doll-reset\",\"kind\":\"button\",\"label\":\"Reset rotation\",\"rect\":[1491,790,16,16]}",
   "{\"disabled\":false,\"id\":\"inventory-gold\",\"kind\":\"button\",\"label\":\"Gold\",\"rect\":[1237,795,20,20]}",
+  "{\"id\":\"window-body:Alchemy\",\"kind\":\"region\",\"label\":\"Alchemy\",\"rect\":[820,422,376,378]}",
   "{\"draggable\":true,\"id\":\"window-drag:Alchemy\",\"kind\":\"region\",\"label\":\"Alchemy\",\"rect\":[830,422,355,42]}",
   "{\"disabled\":false,\"id\":\"close-window:Alchemy\",\"kind\":\"button\",\"label\":\"Close\",\"rect\":[1170,437,16,16]}",
   "{\"disabled\":false,\"id\":\"alchemy-mode:compound\",\"kind\":\"button\",\"label\":\"Material processing\",\"rect\":[838,471,80,24],\"selected\":false}",
