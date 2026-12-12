@@ -65,6 +65,18 @@ test("the data set reads the server's Go code through its exports, not its sourc
 	assert.ok( inputs.includes( "@node,scripts/build/shared/serverDataKey.mjs" ) );
 });
 
+test("operator READMEs change the server freeze without rebuilding variant assets", () => {
+	const files = set =>
+		snapshot( inputSet( set ).filter( input => !/^[@!]/.test( input ) ) ).map( ( [file] ) => file );
+	const data = files( "data" );
+	const server = files( "server" );
+	const doc = "apps/server/cmd/operations/sro-return-guild-pet/README.md";
+	assert.ok( server.includes( doc ) );
+	assert.ok( !data.includes( doc ) );
+	assert.ok( data.includes( "apps/server/internal/game/combat/README.md" ) );
+	assert.ok( data.includes( "apps/server/config/shard-settings.json" ) );
+});
+
 test("an exclusion pathspec never narrows which changes reach a gate", () => {
 	const inputs = [ "apps/server", ":(exclude,glob)**/*_test.go" ];
 	assert.equal( inputSetTouched( inputs, [ "apps/server/a_test.go" ] ), true );
