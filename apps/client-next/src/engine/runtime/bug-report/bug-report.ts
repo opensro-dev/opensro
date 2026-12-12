@@ -157,7 +157,8 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 	const lifetime = new AbortController();
 	const recorder = createReplayRecorder( options.canvas, options.sound );
 	const archive = createReportArchive();
-	const journal = createJournal( options.canvas, { firstError: options.firstError } );
+	const errors: string[] = [];
+	const journal = createJournal( options.canvas, { firstError: options.firstError, recentError: listError } );
 	const assetHistory = createAssetHistory( {
 		read: () => options.assets?.(),
 		phase: () => options.state().session?.phase ?? null
@@ -202,7 +203,6 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 	// It lapses after PENDING_OPEN_MS: a window popping up minutes later, in
 	// the middle of a fight, would be worse than typing /bug again.
 	let pendingOpen: string | null = null, pendingOpenAtMs = 0;
-	const errors: string[] = [];
 	// The newest chat sequence examined for a report request; lines at or
 	// below it are history. null until the first frame primes it.
 	let lastChatSequence: number | null = null;
@@ -250,10 +250,9 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 	================
 	listError
 
-	The report's recent-errors list. Uncaught page failures only join the
-	list here: the journal records them for the timeline itself, with
-	their stacks (journal.ts recordError), so noting them again would
-	double every failure in the timeline.
+	The journal classifies uncaught failures before they reach the report.
+	Handling window events here too reported extension crashes as client
+	failures and repeated them once per displayed second (#6294).
 	================
 	*/
 	function listError( message: string ) {
@@ -262,17 +261,6 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 		errors.push( line );
 		if ( errors.length > MAX_ERRORS ) errors.splice( 0, errors.length - MAX_ERRORS );
 	}
-	window.addEventListener( "error", event => listError( event.message || String( event.error ) ), {
-		signal: lifetime.signal
-	} );
-	window.addEventListener(
-		"unhandledrejection",
-		event => listError( "Unhandled rejection: " + String( event.reason ) ),
-		{
-			signal: lifetime.signal
-		}
-	);
-
 	/*
 	================
 	replayState
