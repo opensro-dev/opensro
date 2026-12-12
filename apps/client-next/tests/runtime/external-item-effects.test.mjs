@@ -95,10 +95,10 @@ function harness( item, typeFlags = 0x36c, recordOverride ) {
 		heightFactor: 1,
 		pose: { ...source, yaw: 0 }
 	};
-	const step = ( at, entities = [ source ], detail = 2 ) => {
+	const step = ( at, entities = [ source ], detail = 2, gameplay = { casts: [] } ) => {
 		const out = owner.step(
 			entities,
-			{ casts: [] },
+			gameplay,
 			at,
 			() => admitted,
 			duration,
@@ -141,6 +141,27 @@ for ( const id of [ 63, 64, 65, 66, 69, 3834, 3835, 3836 ] ) {
 		h.owner.dispose();
 	} );
 }
+test("a firework launches from where its user stands, not where the entity row spawned", () => {
+	// The local player's entity row keeps its spawn position; the movement
+	// owner's pose (gameplay.pose) is where the player stands now.
+	const h = harness( 3834 );
+	const walked = {
+		casts: [],
+		localGid: source.gid,
+		pose: { regionId: source.regionId, x: 640, y: 20, z: -210, angle: 0 }
+	};
+	const launched = [];
+	for ( let i = 0; i <= 40; i++ ) {
+		const actors = h.step( i * .05, [ source ], 2, walked );
+		launched.push( ...actors.filter( a => a.model.includes( "#" ) ).map( a => ({ ...a.pose }) ) );
+	}
+	assert.ok( launched.length > 0 );
+	for ( const pose of launched ) {
+		assert.equal( pose.x, 640 );
+		assert.equal( pose.z, -210 );
+	}
+	h.owner.dispose();
+});
 test("native emitter advances at most once after a stall and reset removes delayed sounds", () => {
 	const h = harness( 69 );
 	for ( let i = 0; i < 4; i++ ) h.step( i * .01 );
