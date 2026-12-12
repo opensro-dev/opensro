@@ -372,9 +372,8 @@ func (rt *Runtime) applyGuildStorageMove(division string, c *enterworld.Characte
 	// its bound or untradeable rows, and a withdraw would hand them to whichever
 	// member takes the pet. The chest row's record is dormant - a pet
 	// in the chest is nobody's live companion - so it decides alone.
-	// Refusing removes nothing: the row stays the guild's until an
-	// operator empties the pet, where a sweep would have to destroy
-	// the bound rows outright. The refusal runs inside the move's own
+	// An operator can return a verified legacy deposit intact through
+	// sro-return-guild-pet on the stopped shard (#6316). The refusal runs inside the move's own
 	// commit, under the store lock, so no chest move between a check
 	// and the withdraw can slip a loaded pet into the slot.
 	transfer := rt.storageMutation(division, personal, q, true)
