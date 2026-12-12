@@ -94,6 +94,7 @@ func (s *Store) ReapMaturedDeletions() []string {
 				continue
 			}
 			if s.hasStoredBelongingsLocked(c) {
+				log.Warnf("store: matured deletion deferred for character %d pending personal storage clearance", c.ID)
 				continue
 			}
 			if s.characterHasGroupMembershipLocked(divisionID, c.ID) {

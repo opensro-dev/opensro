@@ -8,8 +8,9 @@ mallaccess.go - farming supplies and winter wardrobe prices
 package commerce
 
 import (
-	"opensro.online/server/internal/game/wardrobe"
 	"strings"
+
+	"opensro.online/server/internal/game/wardrobe"
 )
 
 // Changing the package identity rejects a confirmation left open across
