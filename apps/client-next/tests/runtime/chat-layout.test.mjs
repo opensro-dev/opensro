@@ -232,27 +232,31 @@ test("whisper, GM and type 10 lines show on every native chat tab beside the tab
 	}
 });
 
-test("the Academy tab and message prefix share a caption when the later chat key is absent", () => {
+test("the Academy tab uses the later menu key and the line uses the window key", () => {
 	const lines = [ { channel: 16, name: "Mira", text: "hello", outgoing: false } ];
-	for ( const caption of [ "", "Académie" ] ) {
-		const result = chatLayout( input( {
-			lines,
-			tab: 4,
-			academyTab: true,
-			eventTab: true,
-			copy: key => key === "UIIT_CTL_CHATMENU_TRAININGCAMP" ? caption : ""
-		} ) );
-		const label = caption || "Academy";
-		const academy = result.controls.find( c => c.id === "chat-tab:4" );
-		const event = result.controls.find( c => c.id === "chat-tab:5" );
-		assert.ok( academy && event );
-		assert.equal( academy.label, label );
-		assert.equal( event.label, "Event" );
-		assert.ok( academy.rect[2] - 5 >= input().measure( label, { fontStyle: 2 } ) );
-		assert.equal( event.rect[0], academy.rect[0] + academy.rect[2] - 1 );
-		assert.ok( event.rect[0] + event.rect[2] <= 399 );
-		assert.deepEqual( visibleLabels( result ), [ `Mira(${label}):hello` ] );
-	}
+	const copy = key => {
+		if ( key === "UIIT_CTL_CHATMENU_TRAININGCAMP" ) return "";
+		if ( key === "UIIT_CTL_TC_TRAININGCAMP" ) return "Academy";
+		return "";
+	};
+	const missing = chatLayout( input( { lines, tab: 4, academyTab: true, eventTab: true, copy } ) );
+	const academy = missing.controls.find( c => c.id === "chat-tab:4" );
+	const event = missing.controls.find( c => c.id === "chat-tab:5" );
+	assert.ok( academy && event );
+	assert.equal( academy.label, "Academy" );
+	assert.equal( event.label, "Event" );
+	assert.deepEqual( visibleLabels( missing ), [ "Mira(Academy):hello" ] );
+	const present = chatLayout( input( {
+		lines,
+		tab: 4,
+		academyTab: true,
+		eventTab: true,
+		copy: key => key === "UIIT_CTL_CHATMENU_TRAININGCAMP" ? "&Academy" : copy( key )
+	} ) );
+	const tab = present.controls.find( c => c.id === "chat-tab:4" );
+	assert.equal( tab.label, "&Academy" );
+	assert.ok( tab.rect[2] - 5 >= input().measure( "&Academy", { fontStyle: 2 } ) );
+	assert.deepEqual( visibleLabels( present ), [ "Mira(Academy):hello" ] );
 });
 
 test("the Event tab holds channel-7 notices and All skips the event notices", () => {

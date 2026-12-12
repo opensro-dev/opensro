@@ -354,8 +354,10 @@ export function chatLayout( state: ChatLayoutInput ) {
 	================
 	chatCopy
 
-	The v1.150 catalogue lacks the later chat key. Use the same fallback
-	for the tab and for Academy lines, including those shown in All.
+	The v1.150 catalogue lacks the later tab key
+	(UIIT_CTL_CHATMENU_TRAININGCAMP, English "&Academy"). The line
+	prefix is a different key, UIIT_CTL_TC_TRAININGCAMP ("Academy",
+	v1.696 0x9d1624), so this fallback is the tab only.
 	================
 	*/
 	function chatCopy( key: string ): string {

@@ -29,7 +29,7 @@ export function chatLineText(line:ChatLine,copy:(key:string)=>string){
  if(channel===7)return '('+copy('UIIT_MSG_NOTIFY')+'):'+text;
  if(!name)return text;
  if(channel===2)return `${name}(${copy(outgoing?'UIIT_CHATERR_WHISPER_TO_MESSAGE':'UIIT_CHATERR_WHISPER_FROM_MESSAGE')}):${text}`;
- const key=({4:'UIIT_CTL_PARTY',5:'UIIT_CTL_GUILD',11:'UIIT_STT_GUILD_RESPECT_ALLY',16:'UIIT_CTL_CHATMENU_TRAININGCAMP'} as Record<number,string>)[channel];
+ const key=({4:'UIIT_CTL_PARTY',5:'UIIT_CTL_GUILD',11:'UIIT_STT_GUILD_RESPECT_ALLY',16:'UIIT_CTL_TC_TRAININGCAMP'} as Record<number,string>)[channel];
  return name+(key?'('+copy(key)+')':'')+':'+text;
 }
 export function chatFeedbackText(notice:ChatFeedback,copy:(key:string)=>string){

@@ -137,9 +137,12 @@ const (
 	// ChatErrNoStall: a stall line from a player at no stall (server
 	// the reference server's chat request, type 9); the client shows no text.
 	ChatErrNoStall uint8 = 5
-	// ChatErrNoAcademy: a training-camp line from someone who is not a
-	// current member (#5996). The v1.150 error switch stops at 0x0E, so
-	// this port's client maps 0x0F to UIIT_MSG_TC_ERROR_TRAININGCAMP_NOTHING.
+	// ChatErrNoAcademy: the low byte of the v1.188 camp-missing ack
+	// 0x200F (CGObjPC_OnChatRequest type 0x10, character+0x1CCC null,
+	// SR_GameServer.exe bec2375e). The v1.696 chat-error switch
+	// (code-0x2008, sro_client.exe 8af7afc2 at 0xc9ce5a) sends 0x200F
+	// to its default arm, not to UIIT_MSG_TC_ERROR_TRAININGCAMP_NOTHING.
+	// This port's one-byte ack maps 0x0F to that academy sentence.
 	ChatErrNoAcademy uint8 = 0x0F
 )
 
