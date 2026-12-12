@@ -11,9 +11,9 @@ import (
 ================
 TestHiredLeadStopsAndResumes
 
-The leading hired Trader stops while its hirer or another hired Trader is
-out of range (HiredLeadStopDistance) and sets off again as soon as all
-are back in range.
+The leading hired Trader stops while another hired Trader is out of range
+(HiredLeadStopDistance), fetches a hirer that is, and sets off again as
+soon as all are back in range.
 ================
 */
 func TestHiredLeadStopsAndResumes(t *testing.T) {
@@ -77,23 +77,33 @@ func TestHiredLeadStopsAndResumes(t *testing.T) {
 	if x("[AI]Trader_Jin") <= stopped {
 		t.Fatal("the lead did not set off again with everyone back in range")
 	}
-	// The hirer falls 85m behind: it stops; back in range, it goes.
-	players["Boss"].at = wp(x("[AI]Trader_Jin")-850, "")
-	place("[AI]Trader_Bao", wp(x("[AI]Trader_Jin")-20, ""))
-	step()
-	stopped = x("[AI]Trader_Jin")
-	for range 20 {
+	// The hirer rides 85m off and waits there: the lead walks over to
+	// fetch it rather than wait itself (#6114), then sets off again.
+	place("[AI]Trader_Bao", wp(x("[AI]Trader_Jin")+20, ""))
+	hirer := wp(x("[AI]Trader_Jin")+850, "")
+	players["Boss"].at = hirer
+	gap := func() float64 {
+		rt.mu.Lock()
+		defer rt.mu.Unlock()
+		return WaypointDistance(position(rt.findAgentLocked("division", "[AI]Trader_Jin")), hirer)
+	}
+	for range 2000 {
 		step()
+		if gap() <= HiredLeadRejoinDistance {
+			break
+		}
 	}
-	if x("[AI]Trader_Jin") != stopped {
-		t.Fatal("the lead went on without its hirer")
+	if gap() > HiredLeadRejoinDistance {
+		t.Fatalf("the lead did not fetch its hirer: %.0fm away", gap()/UnitsPerMeter)
 	}
-	players["Boss"].at = wp(stopped-30, "")
+	players["Boss"].at = wp(hirer.X+5, "")
+	place("[AI]Trader_Bao", wp(hirer.X, ""))
+	back := x("[AI]Trader_Jin")
 	for range 5 {
 		step()
 	}
-	if x("[AI]Trader_Jin") <= stopped {
-		t.Fatal("the lead did not set off again once its hirer was back")
+	if x("[AI]Trader_Jin") <= back {
+		t.Fatal("the lead did not set off again once it had its hirer")
 	}
 }
 
