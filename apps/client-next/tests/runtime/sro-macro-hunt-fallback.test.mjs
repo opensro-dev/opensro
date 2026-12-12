@@ -438,6 +438,33 @@ test("an unanswered imbue costs one attack, then never delays another on that ta
 	g.dispose();
 });
 
+test("a target switch keeps the in-flight imbue but never parks a new target for an old timeout", () => {
+	for ( const attached of [ false, true ] ) {
+		const { g, local, mob, other, sent } = huntWorld( 1, false, false, {
+			basic: RANGED_BASICS[0],
+			coating: FIRE_COATING,
+			stacks: [ [ 7, ARROWS, 25 ] ]
+		} );
+		const actions = () => sent.filter( row => row.opcode === ACTION ).map( row => row.payload[1] );
+		other.appearanceState = [ 2, 0, 0 ];
+		g.step( 10, local );
+		g.step( 110, local );
+		mob.appearanceState = [ 2, 0, 0 ];
+		other.appearanceState = [ 1, 0, 0 ];
+		g.step( 220, local );
+		g.step( 340, local );
+		assert.deepEqual( actions(), [ 4 ], "do not duplicate a pending self buff" );
+		if ( attached ) {
+			g.receive( castAt( local.gid, local.gid, 61, FIRE_COATING.id ), 410 );
+			finishCoatingCast( g, local.gid, 61, 420 );
+			publishCoatingEffect( g, local.gid, FIRE_COATING.id, 61, 530 );
+		}
+		g.step( 750, local );
+		assert.deepEqual( actions(), attached ? [ 4, 1 ] : [ 4, 4 ] );
+		g.dispose();
+	}
+});
+
 test("an admitted imbue holds the first swing past the no-answer deadline", () => {
 	const { g, local, other, sent } = huntWorld( 1, false, false, {
 		basic: RANGED_BASICS[0],
