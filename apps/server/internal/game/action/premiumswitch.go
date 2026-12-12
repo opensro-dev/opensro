@@ -11,6 +11,10 @@ package, the package's timed buff (its USU1 skill, the hand on the
 buff bar) must leave too. Otherwise the old package's buff runs beside
 the new one, and a package of the same kind is refused outright: a
 persistent skill job of that id already runs (commitCharacterEffect).
+So must the package's works (its daily limited uses, the stall booth,
+the quest limit): left behind, a Premium Plus used over a running
+premium package ran both packages' extras for the old one's whole term,
+which players saw as a double premium (BR-261211-1020-88A4).
 
 The package is found through the character's own composite jobs: each
 records the package that started it, and a package whose UIU1 entry
@@ -22,9 +26,30 @@ names the replaced ticket owns that ticket's buff.
 package action
 
 import (
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 )
+
+/*
+================
+packageCarries
+
+Whether one of package's UIU1 entries is ticket.
+================
+*/
+func packageCarries(pkg *enterworld.ItemRef, ticket string) bool {
+	entries, ok := compositeEntries(pkg)
+	if !ok {
+		return false
+	}
+	for _, entry := range entries {
+		if entry.tag == compositeUseInternalItem && entry.args[0] == ticket {
+			return true
+		}
+	}
+	return false
+}
 
 /*
 ================
@@ -36,21 +61,14 @@ nil when the package does not carry that ticket.
 */
 func (rt *Runtime) packageBuffsOf(pkg *enterworld.ItemRef, ticket string) []uint32 {
 	entries, ok := compositeEntries(pkg)
-	if !ok {
+	if !ok || !packageCarries(pkg, ticket) {
 		return nil
 	}
-	carries := false
 	var skills []string
 	for _, entry := range entries {
-		switch entry.tag {
-		case compositeUseInternalItem:
-			carries = carries || entry.args[0] == ticket
-		case compositeUseSkill:
+		if entry.tag == compositeUseSkill {
 			skills = append(skills, entry.args[0])
 		}
-	}
-	if !carries {
-		return nil
 	}
 	var ids []uint32
 	for _, codename := range skills {
@@ -116,4 +134,53 @@ func (rt *Runtime) retireReplacedPremiumBuffs(division string, c *enterworld.Cha
 		return nil, nil
 	}
 	return rt.finishEndedEffects(division, c, rt.effects.RetireInstances(division, c.Name, tokens), nowMs)
+}
+
+/*
+================
+carriesReplaced
+
+Whether the package a composite job records carried the replaced
+ticket, each package read once (memo).
+================
+*/
+func (rt *Runtime) carriesReplaced(packageID uint32, replaced *enterworld.ItemRef, memo map[uint32]bool) bool {
+	if carries, seen := memo[packageID]; seen {
+		return carries
+	}
+	pkg, found := rt.deps.ItemReferences().ItemRefByID(packageID)
+	carries := found && pkg != nil && packageCarries(pkg, replaced.Codename)
+	memo[packageID] = carries
+	return carries
+}
+
+/*
+================
+retireReplacedPackageWorks
+
+Drops the works of every package that carried the replaced ticket,
+inside the item-use door, and returns the count-job ends for the
+board's limited uses (as advanceCompositeJobs ends an expired one).
+Runs after retireReplacedPremiumBuffs, which finds the packages
+through these same jobs, and before the new package's works are added.
+================
+*/
+func (rt *Runtime) retireReplacedPackageWorks(c *enterworld.Character, replaced *enterworld.ItemRef) []wire.Frame {
+	if replaced == nil || len(c.CompositeJobs) == 0 {
+		return nil
+	}
+	memo := map[uint32]bool{}
+	var frames []wire.Frame
+	kept := make([]domain.CompositeJob, 0, len(c.CompositeJobs))
+	for _, job := range c.CompositeJobs {
+		if !rt.carriesReplaced(job.PackageRefObjID, replaced, memo) {
+			kept = append(kept, job)
+			continue
+		}
+		if job.Kind == domain.CompositeUsedItemLimit {
+			frames = append(frames, wire.Frame{Opcode: wire.OpCountJobEnd, Payload: wire.EncodeCountJobEnd(job.PackageRefObjID, job.Target)})
+		}
+	}
+	c.CompositeJobs = kept
+	return frames
 }

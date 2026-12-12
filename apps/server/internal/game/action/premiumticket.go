@@ -324,6 +324,7 @@ func (rt *Runtime) usePremiumTicket(use skillItemUse, c *enterworld.Character, t
 		return false
 	}
 	retiredPublic, retiredActor := rt.retireReplacedPremiumBuffs(use.division, c, replaced, use.nowMs)
+	retiredWorks := rt.retireReplacedPackageWorks(c, replaced)
 	c.PremiumClock = clock
 	remaining := rt.consumeItemUseRow(c, use.row)
 	// One board row per ticket: every keeper shares its reference.
@@ -334,6 +335,7 @@ func (rt *Runtime) usePremiumTicket(use skillItemUse, c *enterworld.Character, t
 		frames = append(frames, wire.Frame{Opcode: wire.OpParamJobEnd,
 			Payload: wire.EncodeParamJobEnd(enterworld.ObjectIDForCharacter(c), replaced.RefObjID)})
 	}
+	frames = append(frames, retiredWorks...)
 	frames = append(frames, wire.Frame{Opcode: wire.OpParamJobStart,
 		Payload: wire.EncodeParamJobRow(enterworld.ObjectIDForCharacter(c), paramJobRemaining(jobs[0], use.nowMs), use.ref.RefObjID)})
 	frames = append(frames, retiredPublic...)
