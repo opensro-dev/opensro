@@ -44,7 +44,7 @@ func (s *Store) GrantBetaPremium(accounts []string, refID uint32, flags uint16) 
 	if err != nil {
 		return BetaPremiumResult{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	receipt, err := tx.Exec("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO NOTHING", metaKeyBetaPremium, "1")
 	if err != nil {
 		return BetaPremiumResult{}, err

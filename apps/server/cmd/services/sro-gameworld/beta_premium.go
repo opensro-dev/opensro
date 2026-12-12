@@ -17,15 +17,23 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 )
 
+const envBetaPremiumBridge = "SRO_BETA_PREMIUM_BRIDGE"
+
+func betaPremiumBridgeEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(envBetaPremiumBridge))) {
+	case "on", "true", "1":
+		return true
+	}
+	return false
+}
+
 /*
 ================
 grantBetaPremium
 ================
 */
 func grantBetaPremium(s *store.Store, accounts []string, data *enterworld.TextdataCatalogs) error {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("SRO_BETA_PREMIUM_BRIDGE"))) {
-	case "on", "true", "1":
-	default:
+	if !betaPremiumBridgeEnabled() {
 		return nil
 	}
 	ref, ok := data.Items.ItemRefByCodename(store.BetaPremiumPlus)

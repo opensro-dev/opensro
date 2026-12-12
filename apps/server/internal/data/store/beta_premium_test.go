@@ -21,7 +21,7 @@ func TestBetaPremiumSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	room := domain.NewAccountStorage()
 	room.Capacity = domain.StorageMaxCapacity
 	room.Gold = 12345
