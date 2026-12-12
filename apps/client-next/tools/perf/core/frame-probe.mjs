@@ -38,7 +38,7 @@ export function instrument( { spans, target = globalThis } ) {
 	const ROW_CAP = 16384, ROW_TRIM = 4096;
 
 	let frameStart = 0, worldStart = 0, worldEnd = 0, frameMark = 0, renderMark = 0, characterMark = 0;
-	let measuring = null, intervalMs, displayed;
+	let measuring = null, intervalMs, displayed, frameId;
 	const tally = {}, opened = {};
 	target.__benchRows = [];
 	target.__benchMovement = [];
@@ -131,7 +131,8 @@ export function instrument( { spans, target = globalThis } ) {
 	counters.
 	================
 	*/
-	function begin() {
+	function begin( id ) {
+		frameId = id;
 		displayed = undefined;
 		frameStart = frameMark = now();
 		measuring = target.__benchLoop === true ? target.__benchLongFrames : null;
@@ -228,7 +229,12 @@ export function instrument( { spans, target = globalThis } ) {
 	function end() {
 		const endedAtMs = now(), elapsedMs = endedAtMs - frameStart, counts = { ...tally };
 		if ( displayed ) displayed.presentedAtMs = endedAtMs;
-		pushCapped( target.__benchRows, [ elapsedMs, worldEnd - worldStart, counts, frameStart ], ROW_CAP, ROW_TRIM );
+		pushCapped(
+			target.__benchRows,
+			[ elapsedMs, worldEnd - worldStart, counts, frameStart, frameId ],
+			ROW_CAP,
+			ROW_TRIM
+		);
 		if ( !measuring || target.__benchLoop !== true || measuring !== target.__benchLongFrames ) return;
 		const frame = { endedAtMs, elapsedMs, cpuMs: counts["cpu-ms"] ?? elapsedMs, counts };
 		noteOpening( openingOf( measuring ), frame );

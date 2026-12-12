@@ -29,8 +29,14 @@ const commands = [
 	"writeBuffer",
 	"writeBuffer bytes",
 	"bundle draws recorded",
+	"recorded draw",
+	"recorded drawIndexed",
+	"recorded drawIndirect",
+	"recorded drawIndexedIndirect",
+	"bundles executed",
 	"bundle draws executed",
 	"pass draws",
+	"terrain dispatches",
 	"dispatches"
 ];
 

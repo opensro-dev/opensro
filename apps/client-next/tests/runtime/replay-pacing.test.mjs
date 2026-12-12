@@ -9,7 +9,59 @@ import "../helpers/native-source-loader.mjs";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { frameReport, presentationReport } from "../../tools/perf/replay/window-capture.mjs";
+import {
+	collectGpuSamples,
+	frameReport,
+	gpuWindow,
+	presentationReport
+} from "../../tools/perf/replay/window-capture.mjs";
+
+test("overlapping timestamp reads preserve early frames and join the drag by render ID", () => {
+	const sample = ( sequence, ms ) => ({ sequence, frameId: sequence + 10, passes: [ { name: "main", ms } ] });
+	let rows = [ sample( 1, 50 ) ], tick = () => {}, stopped = false, completed = 1;
+	const finish = collectGpuSamples(
+		/** @type {any} */ ({
+			__benchRuntime: {
+				gpuTiming: () => ({
+					enabled: true,
+					supported: true,
+					failed: 0,
+					skipped: 2,
+					omittedPasses: 0,
+					completed,
+					samples: rows
+				})
+			},
+			setInterval( read ) {
+				tick = read;
+				return 42;
+			},
+			clearInterval( id ) {
+				assert.equal( id, 42 );
+				stopped = true;
+			}
+		})
+	);
+	rows = [ sample( 3, 3 ), sample( 2, 1 ) ];
+	tick();
+	rows = [ sample( 2, 1 ), sample( 4, 5 ) ];
+	tick();
+	rows = [ sample( 5, 6 ) ];
+	completed = 5;
+	const timed = finish();
+	assert.ok( stopped );
+	assert.equal( timed.samples.length, 4 );
+	assert.equal( timed.missing, 0 );
+	assert.equal( timed.skipped, 0 );
+	const probe = {
+		timeOriginMs: 2000,
+		stageRows: [ [ 1, 0, {}, 10, 12 ], [ 1, 0, {}, 20, 13 ], [ 1, 0, {}, 40, 14 ] ]
+	};
+	const data = gpuWindow( timed.samples, probe, { start: 2010, end: 2020 } );
+	assert.equal( data.gpuTime?.meanMs, 3 );
+	assert.equal( data.gpuPress?.meanMs, 2 );
+	assert.deepEqual( data.gpuCoverage, { frames: 3, pressed: 2 } );
+});
 
 test("presentation reports match full updates within the marked tab, clock window and process", () => {
 	const events = [ { pid: 7, name: "sro-replay-start", ts: 1000 } ];

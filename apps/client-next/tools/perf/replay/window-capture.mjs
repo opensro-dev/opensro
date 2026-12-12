@@ -13,7 +13,7 @@ and a Chrome trace (chromeTraceCapture.mjs).
 */
 import { measure } from "../core/frame-measure.mjs";
 import { createCaptures } from "../core/captures.mjs";
-import { gpuTimingCursor, gpuTimingSince, summarizeGpuTiming } from "../core/gpu-time.mjs";
+import { summarizeGpuTiming } from "../core/gpu-time.mjs";
 import {
 	startChromeTraceCapture,
 	DEFAULT_BROWSER_EVENT_LOOP_TRACE_CATEGORIES
@@ -111,6 +111,68 @@ async function traceWindow( page, options, ended ) {
 
 /*
 ================
+collectGpuSamples
+
+Runs on the replay page only with --gpu-time. The renderer keeps 240
+completed queries. Sample throughout the run so the final second cannot
+replace all the frames where the camera moved. Sequence IDs deduplicate
+overlapping reads, including callbacks arriving out of order.
+================
+*/
+export function collectGpuSamples( target = globalThis ) {
+	const initial = target.__benchRuntime.gpuTiming();
+	if ( !initial.enabled || !initial.supported ) throw Error( "gpu-time: GPU timestamps unavailable" );
+	const first = initial.samples.reduce( ( max, sample ) => Math.max( max, sample.sequence ), -1 );
+	const samples = new Map(), limit = 16384;
+	function read() {
+		const stats = target.__benchRuntime.gpuTiming();
+		for ( const sample of stats.samples ) {
+			if ( sample.sequence > first ) samples.set( sample.sequence, sample );
+		}
+		while ( samples.size > limit ) samples.delete( samples.keys().next().value );
+		return stats;
+	}
+	const timer = target.setInterval( read, 400 );
+	return () => {
+		target.clearInterval( timer );
+		const stats = read();
+		return {
+			samples: [ ...samples.values() ],
+			failed: stats.failed - initial.failed,
+			skipped: stats.skipped - initial.skipped,
+			omittedPasses: stats.omittedPasses - initial.omittedPasses,
+			missing: Math.max( 0, stats.completed - initial.completed - samples.size )
+		};
+	};
+}
+
+/*
+================
+gpuWindow
+
+Use frame start times, never the time the query finished mapping.
+The same frame ID travels through the runtime probe and the GPU query.
+================
+*/
+export function gpuWindow( samples, probe, press ) {
+	if ( !probe?.stageRows?.length ) return { gpuTime: summarizeGpuTiming( samples ) };
+	const frames = new Set(), held = new Set();
+	for ( const row of probe.stageRows ) {
+		if ( !Number.isInteger( row[4] ) ) continue;
+		frames.add( row[4] );
+		const at = probe.timeOriginMs + row[3];
+		if ( press && at >= press.start && at <= press.end ) held.add( row[4] );
+	}
+	const selected = samples.filter( sample => frames.has( sample.frameId ) );
+	return {
+		gpuTime: summarizeGpuTiming( selected ),
+		gpuPress: press ? summarizeGpuTiming( selected.filter( sample => held.has( sample.frameId ) ) ) : undefined,
+		gpuCoverage: { frames: frames.size, pressed: held.size }
+	};
+}
+
+/*
+================
 captureWindow
 
 Runs the world window until ended() settles, with the captures options
@@ -131,7 +193,7 @@ export async function captureWindow( page, options, ended ) {
 	const start = display ?
 		await page.evaluate( () => performance.timeOrigin + performance.mark( "sro-replay-start" ).startTime ) :
 		0;
-	const gpuCursor = options.gpuTime ? await gpuTimingCursor( page ) : null;
+	const collector = options.gpuTime ? await page.evaluateHandle( collectGpuSamples ) : null;
 	const traced = options.trace ? traceWindow( page, options, ended() ) : null;
 	const probe = options.probe ?
 		await measure( page, "replay", MEASURE_UNBOUNDED_MS, () => ended(), options.frameLimit, options.spans ) :
@@ -139,7 +201,7 @@ export async function captureWindow( page, options, ended ) {
 	const allocation = heap ? { bytes: await heap.stop( "replay" ), memory: heap.memorySpan() } : undefined;
 	await heap?.finish();
 	if ( traced ) await traced;
-	const press = display ? await page.evaluate( () => globalThis.__replayPress ) : null;
+	const press = display || collector ? await page.evaluate( () => globalThis.__replayPress ) : null;
 	const presentation = display ?
 		presentationReport(
 			(await display.stop()).traceEvents,
@@ -147,15 +209,21 @@ export async function captureWindow( page, options, ended ) {
 			press ? [ press.start - start, press.end - start ] : undefined
 		) :
 		undefined;
-	if ( gpuCursor === null ) return { probe, presentation, allocation };
+	if ( !collector ) return { probe, presentation, allocation };
 	await new Promise( resolve => setTimeout( resolve, GPU_TIMING_SETTLE_MS ) );
-	const timed = await gpuTimingSince( page, gpuCursor );
+	const timed = await collector.evaluate( finish => finish() );
+	await collector.dispose();
 	return {
 		probe,
 		allocation,
 		presentation,
-		gpuTime: summarizeGpuTiming( timed.samples ),
-		gpuTimeFailures: { failed: timed.failed, skipped: timed.skipped, omittedPasses: timed.omittedPasses }
+		...gpuWindow( timed.samples, probe, press ),
+		gpuTimeFailures: {
+			failed: timed.failed,
+			skipped: timed.skipped,
+			omittedPasses: timed.omittedPasses,
+			missing: timed.missing
+		}
 	};
 }
 

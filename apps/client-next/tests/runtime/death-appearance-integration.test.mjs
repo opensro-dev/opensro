@@ -305,6 +305,7 @@ test("actor-motion drops outgoing live-body locomotion and active installations 
 				sampleActorDetails: false,
 				seconds,
 				selected: [ entity ],
+				selectedGids: new Set( [ entity.gid ] ),
 				soundContext: () => ({ player: false, weapon: "PUNCH", critical: false, berserk: false }),
 				vitalsByGid: new Map(),
 				waitingActors: new Set()
