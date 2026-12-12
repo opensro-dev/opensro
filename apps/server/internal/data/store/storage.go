@@ -246,3 +246,27 @@ func validateAccountStorages(db *sql.DB) error {
 	}
 	return rows.Err()
 }
+
+/*
+================
+hasStoredBelongingsLocked
+
+The deletion reservation and final reap both run under the storage lock.
+Fail closed on an unreadable room so an id never leaves orphaned goods.
+================
+*/
+func (s *Store) hasStoredBelongingsLocked(c *domain.Character) bool {
+	if c.AccountID == "" || s.db == nil {
+		return false
+	}
+	room, err := s.readAccountStorage(s.syncDBLocked(), c.AccountID)
+	if err != nil {
+		return true
+	}
+	for _, r := range room.Rows {
+		if r.WarehouseOwner != 0 && r.WarehouseOwner == c.ID {
+			return true
+		}
+	}
+	return false
+}

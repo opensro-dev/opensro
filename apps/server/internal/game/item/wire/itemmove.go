@@ -42,14 +42,15 @@ ItemBody
 ================
 */
 type ItemBody struct {
-	TradeOwner   string
-	Summon       *domain.CharacterCOS
-	RefObjID     uint32
-	TypeFlags    uint16
-	Plus         uint8
-	VarianceBits uint64
-	Durability   uint32
-	Quantity     uint16
+	CharacterBound, AccountSupply, ForeignOwner bool
+	TradeOwner                                  string
+	Summon                                      *domain.CharacterCOS
+	RefObjID                                    uint32
+	TypeFlags                                   uint16
+	Plus                                        uint8
+	VarianceBits                                uint64
+	Durability                                  uint32
+	Quantity                                    uint16
 	// MagicOptions are the encoded magic-option u64 params (reinforce-leg
 	// shape: low u16 = magicoption.txt param id, high u32 = magnitude).
 	// The count byte is derived from the length.
@@ -117,7 +118,7 @@ func (b ItemBody) Encode() []byte {
 	if len(options) > MaxMagicOptionsPerItem {
 		options = options[:MaxMagicOptionsPerItem]
 	}
-	w := NewWriter(b.EncodedSize()).U32(b.RefObjID)
+	w := NewWriter(b.EncodedSize()).U32(b.inventoryReference())
 	if IsMonsterCapsule(b.TypeFlags) || IsMagicCube(b.TypeFlags) {
 		// Capsule: Data is the captured monster. Magic Cube: Data is
 		// StoredItemCount (issue #3906).
@@ -225,6 +226,10 @@ func readItemBody(r *Reader, typeFlags uint16, rented func(refObjID uint32) bool
 	if err != nil {
 		return out, err
 	}
+	out.CharacterBound = refObjID&boundReference != 0
+	out.AccountSupply = refObjID&accountReference != 0
+	out.ForeignOwner = refObjID&foreignReference != 0
+	refObjID &^= boundReference | accountReference | foreignReference
 	out.RefObjID = refObjID
 	if IsMonsterCapsule(typeFlags) {
 		out.Quantity = 1
@@ -438,6 +443,7 @@ ItemMoveRequest
 ================
 */
 type ItemMoveRequest struct {
+	Disposal  uint64
 	NpcGID    uint32
 	CosGID    uint32
 	GroundGID uint32

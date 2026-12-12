@@ -44,7 +44,7 @@ func TestTheArenaSwitchRaisesTheShardsOldestProtocol(t *testing.T) {
 TestTheAttendanceSwitchRaisesTheShardsOldestProtocol
 
 Off is native and serves every released protocol; on, alone or beside
-the arena, serves only from the attendance protocol, the later one.
+the arena, cannot lower the shard's inventory protocol floor.
 ================
 */
 func TestTheAttendanceSwitchRaisesTheShardsOldestProtocol(t *testing.T) {
@@ -54,11 +54,11 @@ func TestTheAttendanceSwitchRaisesTheShardsOldestProtocol(t *testing.T) {
 		t.Fatalf("attendance off: oldest protocol = %d, want %d", got, releaseprotocol.Oldest)
 	}
 	t.Setenv(action.EnvAttendance, "on")
-	if got := shardOldestProtocol(); got != releaseprotocol.AttendanceProtocol {
-		t.Fatalf("attendance on: oldest protocol = %d, want %d", got, releaseprotocol.AttendanceProtocol)
+	if got := shardOldestProtocol(); got != max(releaseprotocol.Oldest, releaseprotocol.AttendanceProtocol) {
+		t.Fatalf("attendance on: oldest protocol = %d, want %d", got, max(releaseprotocol.Oldest, releaseprotocol.AttendanceProtocol))
 	}
 	t.Setenv(battlearena.Env, "on")
-	if got := shardOldestProtocol(); got != releaseprotocol.AttendanceProtocol {
-		t.Fatalf("attendance and arena on: oldest protocol = %d, want %d", got, releaseprotocol.AttendanceProtocol)
+	if got := shardOldestProtocol(); got != max(releaseprotocol.Oldest, releaseprotocol.AttendanceProtocol) {
+		t.Fatalf("attendance and arena on: oldest protocol = %d, want %d", got, max(releaseprotocol.Oldest, releaseprotocol.AttendanceProtocol))
 	}
 }

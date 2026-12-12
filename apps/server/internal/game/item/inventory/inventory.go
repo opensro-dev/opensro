@@ -112,6 +112,7 @@ type Item struct {
 	// doors). Part of stack identity like the forge seal: a merge can
 	// never pour bound quantity into an unbound row.
 	CharacterBound bool
+	AccountSupply  bool
 	// RentExpiresUnix is a rental's expiry in unix seconds (native
 	// _RentItemInfo PeriodEndTime): the world-entry sweep deletes the
 	// row at or past it. Zero is not a rental (issue #4240).
@@ -127,6 +128,7 @@ Body
 */
 func (i Item) Body() wire.ItemBody {
 	body := wire.ItemBody{
+		CharacterBound: i.CharacterBound, AccountSupply: i.AccountSupply,
 		TradeOwner:   i.TradeOwner,
 		RefObjID:     i.RefObjID,
 		TypeFlags:    i.TypeFlags,
@@ -466,11 +468,8 @@ func (inv *Inventory) DeathDrop(sourceSlot uint8) (Item, *Fault) {
 // deathDropWeaponSlot is the weapon socket the death drop refuses.
 const deathDropWeaponSlot = 6
 
-// DropQuantity removes count units from the row at a wire slot. FIXTURE
-// POLICY, NOT NATIVE: the native type-7 wire has no quantity field, so this
-// only serves the fixture's out-of-band partial-drop request; absent that,
-// callers use Drop.
-//
+// DropQuantity removes count units for a confirmed bound disposal or a
+// fixture partial drop. The native type-7 wire still drops only whole rows.
 // Dropping the whole stack removes the row; a partial drop leaves
 // stackCount - count behind in the same slot and returns a copy carrying
 // count. The bounds check runs on the raw request - a zero must refuse, not

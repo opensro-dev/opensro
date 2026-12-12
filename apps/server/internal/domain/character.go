@@ -94,6 +94,10 @@ type InventoryRow struct {
 	// sale, alchemy dissolve and every ground drop, a death drop
 	// included. Absent on every native row and every row saved before.
 	CharacterBound bool `json:"characterBound,omitempty"`
+	// Port-only, custom. Only a paid supply checkout can relax this mark
+	// within the buyer's account. A warehouse lock never travels in the bag.
+	AccountSupply  bool  `json:"accountSupply,omitempty"`
+	WarehouseOwner int64 `json:"warehouseOwner,omitempty"`
 	// RentExpiresUnix is a rental's deletion time in unix seconds
 	// (native _RentItemInfo: a rented item's PeriodEndTime, filled from
 	// its scrap's refrentitem term at delivery, #4240). The world-entry

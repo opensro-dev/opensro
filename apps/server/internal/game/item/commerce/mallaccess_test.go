@@ -34,3 +34,25 @@ func TestTravelScrollNativeSilkCheckout(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestBoundPaidSuppliesOnly
+================
+*/
+func TestBoundPaidSuppliesOnly(t *testing.T) {
+	for _, sample := range []struct {
+		code  string
+		count uint16
+		share bool
+	}{
+		{"ITEM_MALL_HP_SUPERSET_4_BAG", 1000, true}, {"ITEM_MALL_MP_SUPERSET_5_BAG", 1000, true}, {"ITEM_MALL_QUIVER", 10000, true}, {"ITEM_MALL_BOLT", 10000, true}, {"ITEM_MALL_REPAIR_HAMMER", 11, true},
+		{"ITEM_MALL_HP_SUPERSET_4_BAG", 11, false}, {"ITEM_MALL_INVENTORY_ADDITION", 0, false}, {"ITEM_MALL_WAREHOUSE_ADDITION", 0, false}, {"ITEM_MALL_GACHA_CARD", 11, false},
+	} {
+		c := MallCatalog{Offers: []MallPackage{{PackageID: 42, Count: sample.count, HonorPrice: 1, GoldPrice: 42, Contents: []Content{{Ref: &enterworld.ItemRef{Codename: sample.code}}}}}}
+		c.PriceAccessGoods()
+		if c.Offers[0].AccountSupply != sample.share {
+			t.Errorf("%s count %d", sample.code, sample.count)
+		}
+	}
+}

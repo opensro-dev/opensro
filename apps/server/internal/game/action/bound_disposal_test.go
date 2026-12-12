@@ -1,0 +1,236 @@
+/*
+===========================================================================
+
+bound_disposal_test.go - port-only ownership and settlement regressions
+
+===========================================================================
+*/
+package action
+
+import (
+	"encoding/json"
+	"strconv"
+	"testing"
+
+	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/commerce"
+	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/item/wire"
+)
+
+const boundTestSupply = "ITEM_MALL_HP_SUPERSET_4_BAG"
+
+/*
+================
+boundFixtureRow
+================
+*/
+func boundFixtureRow(rt *Runtime, c *domain.Character, account bool) {
+	rt.HonorWallet = &recordingWallet{balance: 45}
+	refs := rt.deps.ItemReferences().(staticItemSource)
+	ref := *refs["ITEM_ETC_HP_POTION_01"]
+	ref.Codename = boundTestSupply
+	refs[boundTestSupply] = &ref
+	c.MissionInventory = []domain.InventoryRow{{Slot: 14, Codename: ref.Codename, RefObjID: ref.RefObjID, TypeFlags: ref.TypeFlags(), CharacterBound: true, AccountSupply: account, StackCount: 12, VarianceBits: "0"}}
+}
+
+/*
+================
+readDisposal
+================
+*/
+func readDisposal(t *testing.T, rt *Runtime, c *enterworld.Character) uint64 {
+	t.Helper()
+	var p shopProjection
+	if err := json.Unmarshal(rt.shopCatalog(testDivision, c, 17).Payload, &p); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.SaleQuotes) != 1 || p.SaleQuotes[0].Price != "0" || !p.SaleQuotes[0].NoBuyback {
+		t.Fatalf("missing zero quote %+v", p.SaleQuotes)
+	}
+	key, err := strconv.ParseUint(p.SaleQuotes[0].Disposal, 10, 64)
+	if err != nil || key == 0 {
+		t.Fatal("missing confirmation")
+	}
+	return key
+}
+
+/*
+================
+TestBoundMerchantDisposal
+================
+*/
+func TestBoundMerchantDisposal(t *testing.T) {
+	rt, c := merchantFixture(t)
+	boundFixtureRow(rt, c, false)
+	gold := goldOf(c)
+	q := wire.ItemMoveRequest{MovementType: 9, NpcGID: 17, SourceSlot: 14, Quantity: 5}
+	first := readDisposal(t, rt, c)
+	for _, token := range []uint64{0, first + 1} {
+		q.Disposal = token
+		if trade(t, rt, c, q).Frames[0].Payload[0] == 1 {
+			t.Fatal("unconfirmed destruction")
+		}
+	}
+	q.Disposal = first
+	c.MissionInventory[0].StackCount++
+	if trade(t, rt, c, q).Frames[0].Payload[0] == 1 {
+		t.Fatal("stale quantity")
+	}
+	q.Disposal = readDisposal(t, rt, c)
+	if trade(t, rt, c, q).Frames[0].Payload[0] != 1 || c.MissionInventory[0].StackCount != 8 {
+		t.Fatal("partial disposal failed")
+	}
+	if trade(t, rt, c, q).Frames[0].Payload[0] == 1 {
+		t.Fatal("replayed destruction")
+	}
+	q.Quantity = 8
+	q.Disposal = readDisposal(t, rt, c)
+	if trade(t, rt, c, q).Frames[0].Payload[0] != 1 || len(c.MissionInventory) != 0 || len(c.Buyback) != 0 || goldOf(c) != gold || rt.HonorWallet.Balance(c) != 45 {
+		t.Fatal("settlement changed value or left an item")
+	}
+}
+
+/*
+================
+TestBoundRetirementProtection
+================
+*/
+func TestBoundRetirementProtection(t *testing.T) {
+	i := inventory.Item{CharacterBound: true, TypeFlags: wire.PackTypeFlags(3, 2, 1, 1), Quantity: 1}
+	if !disposalAllowed(i, false) {
+		t.Fatal("unused pet blocked")
+	}
+	for _, p := range []*domain.CharacterCOS{
+		{Summoned: true}, {Level: 2}, {Experience: 1}, {Mounted: true},
+		{Container: &domain.COSContainer{Rows: []domain.InventoryRow{{Slot: 0}}}},
+		{Training: domain.PetTraining{BonusPoints: 1}},
+		{Fellow: &domain.FellowLoadout{StoredSP: 1}},
+	} {
+		i.Summon = p
+		if disposalAllowed(i, false) {
+			t.Fatalf("unsafe retirement %+v", p)
+		}
+	}
+	i = inventory.Item{CharacterBound: true, Quantity: 1, Codename: "ITEM_MALL_GACHA_CARD", TypeFlags: wire.PackTypeFlags(3, 3, 13, 1)}
+	if disposalAllowed(i, false) {
+		t.Fatal("currency exposed")
+	}
+}
+
+/*
+================
+TestBoundRoomBothEndpoints
+================
+*/
+func TestBoundRoomBothEndpoints(t *testing.T) {
+	for _, account := range []bool{false, true} {
+		rt, c, store := storageFixture(t)
+		boundFixtureRow(rt, c, account)
+		if c.ID <= 0 {
+			c.ID = 99
+		}
+		before := goldOf(c)
+		d := wire.ItemMoveRequest{MovementType: wire.MoveTypeStorageDeposit, SourceSlot: 14, DestSlot: 3, NpcGID: 17}
+		if trade(t, rt, c, d).Frames[0].Payload[0] != 1 || len(store.room.Rows) != 1 {
+			t.Fatal("deposit refused")
+		}
+		if (store.room.Rows[0].WarehouseOwner == c.ID) == account || goldOf(c) >= before {
+			t.Fatal("owner or keeping fee")
+		}
+		other := c.Snapshot()
+		other.ID++
+		boundFixtureRow(rt, other, account)
+		w := wire.ItemMoveRequest{MovementType: wire.MoveTypeStorageWithdraw, SourceSlot: 3, DestSlot: 15, NpcGID: 17}
+		for _, q := range []wire.ItemMoveRequest{w, d, {MovementType: wire.MoveTypeStorage, SourceSlot: 3, DestSlot: 2, Quantity: 12}, {MovementType: wire.MoveTypeStorage, SourceSlot: 2, DestSlot: 3}} {
+			copy := store.room
+			err := rt.storageMutation(q.MovementType, q, false)(other, &copy)
+			if account {
+				if err != nil {
+					t.Fatal(err)
+				}
+				break
+			}
+			if err == nil {
+				t.Fatal("other character touched lock")
+			}
+		}
+		if trade(t, rt, c, w).Frames[0].Payload[0] != 1 || !c.MissionInventory[0].CharacterBound || c.MissionInventory[0].WarehouseOwner != 0 {
+			t.Fatal("lost binding on withdrawal")
+		}
+	}
+}
+
+/*
+================
+TestBoundRulesOff
+================
+*/
+func TestBoundRulesOff(t *testing.T) {
+	rt, c := merchantFixture(t)
+	boundFixtureRow(rt, c, false)
+	rt.HonorWallet = nil
+	item := invItemsFromBag(c)[0]
+	if rt.personalDeposit(item, c.ID) || len(rt.shopSaleQuotes(testDivision, c, rt.NpcRoster[0])) != 0 {
+		t.Fatal("inactive rules relaxed binding")
+	}
+}
+
+/*
+================
+TestBoundNightFangAtMerchant
+================
+*/
+func TestBoundNightFangAtMerchant(t *testing.T) {
+	rt, c := merchantFixture(t)
+	rt.HonorWallet = &recordingWallet{}
+	refs := rt.deps.ItemReferences().(staticItemSource)
+	ref := *refs["ITEM_ETC_HP_POTION_01"]
+	ref.Codename = "ITEM_PET2_SCROLL_ASS_JAGUAR_A"
+	ref.RefObjID = 41187
+	ref.TypeIDs = [4]int64{3, 2, 1, 1}
+	refs[ref.Codename] = &ref
+	c.MissionInventory = []domain.InventoryRow{{Slot: 14, Codename: ref.Codename, RefObjID: ref.RefObjID, TypeFlags: ref.TypeFlags(), CharacterBound: true, StackCount: 1, VarianceBits: "0"}}
+	q := wire.ItemMoveRequest{MovementType: wire.MoveTypeShopSell, NpcGID: 17, SourceSlot: 14, Quantity: 1, Disposal: readDisposal(t, rt, c)}
+	gold := goldOf(c)
+	if trade(t, rt, c, q).Frames[0].Payload[0] != 1 || len(c.MissionInventory) != 0 || goldOf(c) != gold || len(c.Buyback) != 0 {
+		t.Fatal("unused Night Fang cannot be retired safely")
+	}
+}
+
+/*
+================
+TestBoundGoldCheckoutSeparatesOldCopies
+================
+*/
+func TestBoundGoldCheckoutSeparatesOldCopies(t *testing.T) {
+	rt, c, wallet, _ := mallHonorFixture(t)
+	refs := rt.deps.ItemReferences().(staticItemSource)
+	ref := *refs["ITEM_ETC_HP_POTION_01"]
+	ref.Codename = boundTestSupply
+	ref.NativeFields = ref.NativeFields.With("maxStack", 2000)
+	refs[boundTestSupply] = &ref
+	c.MissionInventory = []domain.InventoryRow{{Slot: 14, Codename: ref.Codename, RefObjID: ref.RefObjID, TypeFlags: ref.TypeFlags(), CharacterBound: true, StackCount: 12, VarianceBits: "0"}}
+	p := &rt.mallCatalog.Offers[1]
+	p.Count = 1000
+	p.Contents = []commerce.Content{{Ref: &ref, Stack: 2000, Data: 1000}}
+	rt.mallCatalog.PriceAccessGoods()
+	if !p.AccountSupply || p.HonorPrice != 0 {
+		t.Fatal("wrong gold offer")
+	}
+	req := wire.MallPurchase{Group: 852, Shop: 2, Tab: 3, Slot: 1, Package: p.PackageID, Quantity: 1}
+	payload, err := req.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.HandleItemMove(testDivision, c, payload)
+	if len(c.MissionInventory) != 2 || goldOf(c) != mallHonorGold-mallHonorTicketGld || wallet.balance != mallHonorBalance {
+		t.Fatalf("wrong settlement %+v", c.MissionInventory)
+	}
+	for _, r := range c.MissionInventory {
+		if !r.CharacterBound || (r.Slot == 14 && (r.AccountSupply || r.StackCount != 12)) || (r.Slot != 14 && (!r.AccountSupply || r.StackCount != 1000)) {
+			t.Fatalf("purchase changed origin %+v", r)
+		}
+	}
+}

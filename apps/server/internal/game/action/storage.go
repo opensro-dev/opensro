@@ -343,7 +343,7 @@ func (rt *Runtime) HandleStorageList(divisionID string, character *enterworld.Ch
 			return nil, err.Error()
 		}
 	}
-	list, err := rt.storageListPayload(storage)
+	list, err := rt.storageForViewer(storage, character.ID)
 	if err != nil {
 		return nil, err.Error()
 	}
@@ -362,12 +362,27 @@ storageListPayload
 ================
 */
 func (rt *Runtime) storageListPayload(storage domain.AccountStorage) ([]byte, error) {
+	return rt.storageForViewer(storage, 0)
+}
+
+/*
+================
+storageForViewer
+================
+*/
+func (rt *Runtime) storageForViewer(storage domain.AccountStorage, viewer int64) ([]byte, error) {
 	rows := make([]wire.StorageListRow, 0, len(storage.Rows))
+	var locked [256]bool
+	for _, r := range storage.Rows {
+		locked[uint8(r.Slot)] = foreignOwner(r, viewer)
+	}
 	for _, item := range invItemsFromRowsWithin(storage.Rows, storage.Capacity) {
 		if item.Summon != nil {
 			item.Summon.RefreshRentalTimes(rt.Now().Unix())
 		}
-		body := item.Body().Encode()
+		value := item.Body()
+		value.ForeignOwner = locked[item.Slot]
+		body := value.Encode()
 		if len(body) == 0 {
 			return nil, fmt.Errorf("storage: invalid persistent item in slot %d", item.Slot)
 		}
@@ -557,6 +572,9 @@ func (rt *Runtime) storageMutation(movement uint8, q wire.ItemMoveRequest, guild
 			return fault
 		}
 		bag := bagOf(next)
+		if !rt.admitStorageEndpoints(movement, q, guild, next.ID, bag, storage.Rows) {
+			return storageRefusal(errCodeInvalidStorageTarget)
+		}
 		gold := int64(0)
 		if next.Gold != nil {
 			gold = *next.Gold
@@ -575,7 +593,7 @@ func (rt *Runtime) storageMutation(movement uint8, q wire.ItemMoveRequest, guild
 			if !present || !inventory.IsBagSlot(q.SourceSlot, inventory.BagEnd(next)) {
 				return storageRefusal(wire.ErrCodeInvalidRequest)
 			}
-			admitted := rt.storableItem(item)
+			admitted := rt.personalDeposit(item, next.ID)
 			if guild {
 				admitted = rt.guildStorableItem(item)
 			}
@@ -638,7 +656,11 @@ func (rt *Runtime) storageMutation(movement uint8, q wire.ItemMoveRequest, guild
 		default:
 			return storageRefusal(wire.ErrCodeInvalidRequest)
 		}
-		storage.Rows = rowsFromInvItems(room.Items())
+		rows := rowsFromInvItems(room.Items())
+		if !guild {
+			stampStorageOwners(rows, storage.Rows, next.ID)
+		}
+		storage.Rows = rows
 		next.MissionInventory = rowsFromInvItems(bag.Items())
 		next.Gold = &gold
 		return nil

@@ -32,6 +32,8 @@ shopSaleQuote
 ================
 */
 type shopSaleQuote struct {
+	Disposal  string   `json:"disposal,omitempty"`
+	Retire    bool     `json:"retire,omitempty"`
 	CosGID    uint32   `json:"cosGid,omitempty"`
 	Totals    []string `json:"totals,omitempty"`
 	NoBuyback bool     `json:"noBuyback"`
@@ -52,6 +54,7 @@ merchant, the party roster, one snapshot of the live tunables
 ================
 */
 type saleQuoteContext struct {
+	challenge      disposalChallenge
 	division       string
 	character      *enterworld.Character
 	npc            simulation.NpcDef
@@ -74,6 +77,9 @@ func (rt *Runtime) shopSaleQuotes(division string, c *enterworld.Character, npc 
 			ctx.roster.members[i] = ctx.roster.members[i].Snapshot()
 		}
 	})
+	if rt.HonorWallet != nil {
+		ctx.challenge = rt.beginDisposal(simulation.WorldKey(division, c.Name), c.ID, npc.ObjectID)
+	}
 	for _, item := range invItemsFromBag(c) {
 		if item.Slot < inventory.EquipmentSlotEnd {
 			continue
@@ -111,6 +117,15 @@ func (rt *Runtime) saleQuote(ctx *saleQuoteContext, cosGID uint32, item inventor
 	// settles a COS sale without it, so a COS-carried item keeps the
 	// plain admission rule instead of a 0 quote the sale would refuse.
 	spent := cosGID == 0 && ctx.spentAdditions[item.RefObjID]
+	if item.CharacterBound {
+		if cosGID != 0 || rt.tradeAdmission(ctx.division, ctx.character, ctx.npc, item) != 0 {
+			return shopSaleQuote{}, false
+		}
+		return ctx.challenge.quote(item, spent)
+	}
+	if item.ForgeBound && !nasrun.IsSpirit(item.TypeFlags) || fellowCarriesLoad(item.Summon) {
+		return shopSaleQuote{}, false
+	}
 	if !commerceItemSaleAdmitted(ref, item) && !spent {
 		return shopSaleQuote{}, false
 	}

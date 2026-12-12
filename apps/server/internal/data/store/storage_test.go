@@ -147,3 +147,51 @@ func TestStoragePagesRaiseEveryWarehouse(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestBoundOwnerSurvivesReopenAndBlocksDeletion
+================
+*/
+func TestBoundOwnerSurvivesReopenAndBlocksDeletion(t *testing.T) {
+	dir := t.TempDir()
+	clock := newTestClock()
+	s := openTest(t, dir, clock)
+	c := seededCharacter()
+	if err := s.CreateCharacter(testDivision, "owner-account", c); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.TransactStorage(c, func(next *domain.Character, room *domain.AccountStorage) error {
+		r := next.MissionInventory[0]
+		r.CharacterBound = true
+		r.WarehouseOwner = c.ID
+		r.Slot = 4
+		next.MissionInventory = next.MissionInventory[1:]
+		room.Rows = []domain.InventoryRow{r}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	db := openTest(t, dir, clock)
+	owner := db.Characters().CharactersForDivision(testDivision)[0]
+	room, err := db.AccountStorage(owner)
+	if err != nil || owner.ID <= 0 || len(room.Rows) != 1 || room.Rows[0].WarehouseOwner != owner.ID {
+		t.Fatal("owner lost", room, err)
+	}
+	if db.ReserveCharacterDeletion(owner, "2026-01-01T00:00:00Z") {
+		t.Fatal("would orphan bound item")
+	}
+	_, err = db.TransactStorage(owner, func(next *domain.Character, room *domain.AccountStorage) error {
+		r := room.Rows[0]
+		r.WarehouseOwner = 0
+		r.Slot = 13
+		next.MissionInventory = append(next.MissionInventory, r)
+		room.Rows = nil
+		return nil
+	})
+	if err != nil || !db.ReserveCharacterDeletion(owner, "2026-01-01T00:00:00Z") {
+		t.Fatal("deletion still blocked after withdrawal", err)
+	}
+}

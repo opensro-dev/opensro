@@ -521,6 +521,10 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		return failureResult(s.refusal)
 	}
 	result = s.result
+	if s.disposed.CharacterBound {
+		result.Frames = append(result.Frames, rt.shopCatalog(division, c, q.NpcGID))
+		log.Infof("bound-disposal char=%d ref=%d item=%s count=%d accountSupply=%t pet=%t gold=0", c.ID, s.disposed.RefObjID, s.disposed.Codename, q.Quantity, s.disposed.AccountSupply, wire.IsCosSummoner(s.disposed.TypeFlags))
+	}
 	if s.soldItem != "" {
 		rt.noteItemSale(c.ID, s.soldItem, s.soldCount, s.soldGold)
 	}

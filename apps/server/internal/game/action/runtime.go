@@ -1369,7 +1369,8 @@ type Runtime struct {
 	// it inside the purchase's own door, so the payment and the goods
 	// commit together, and SpendHonorPointsInDoor is not called. Nil (the
 	// native default) debits the Academy member row inside the same door.
-	HonorWallet honor.Wallet
+	HonorWallet    honor.Wallet
+	disposalQuotes sync.Map // port-only, last merchant challenge by world key
 
 	// HonorBuffRank is the Activity Honor buff entitlement (port-only,
 	// SRO_ACTIVITY_HONOR): set, every scene that goes live (a login, each

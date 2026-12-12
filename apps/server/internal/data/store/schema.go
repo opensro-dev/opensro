@@ -322,7 +322,9 @@ func isVersionMismatch(err error) bool {
 // Old accounts start with no receipts. Guild storage stays unchanged.
 // Version 90 adds the optional winter event start timestamp and delivered
 // gift count at character top level. Older records start at zero progress.
-const CurrentVersion = 90
+// Versions 91 and 92 skip the read window of schema 90. Version 93
+// records ownership on nested inventory rows. Old saves have neither mark.
+const CurrentVersion = 93
 
 /*
 ================
@@ -432,7 +434,8 @@ var storeSteps = map[int]storeStep{
 	85: {true, "optional top-level skin change record (port-only, SRO_SKIN_CHANGE_RULES, wave 1)", 20, 20},
 	88: {false, "optional Fellow loadout (later-native v1.696, SRO_FELLOW_LOADOUT, #4797); nested in every item row's summon, so it skips the schema-85 read window", 20, 20},
 	89: {true, "optional account mall receipts and first warehouse discount", 20, 20},
-	90: {true, "optional character winter window and So-ok gift counter", 5, 20},
+	90: {true, "optional character winter window and So-ok gift counter", 20, 20},
+	93: {false, "warehouse owner and gold purchase marks nest in inventory rows throughout the store", 5, 20},
 }
 
 /*

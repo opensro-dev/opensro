@@ -1,14 +1,14 @@
 {
 	"client": {
-		"protocol": 29,
+		"protocol": 30,
 		"assetSchema": 6
 	},
 	"server": {
-		"protocolMin": 28,
-		"protocolMax": 29,
-		"storeReadMin": 90,
-		"storeReadMax": 92,
-		"storeWrite": 90,
+		"protocolMin": 30,
+		"protocolMax": 30,
+		"storeReadMin": 93,
+		"storeReadMax": 95,
+		"storeWrite": 93,
 		"storeUpgradeFrom": 13
 	}
 }

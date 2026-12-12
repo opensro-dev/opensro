@@ -1,3 +1,10 @@
+/*
+===========================================================================
+
+commerce.go - merchant request encoding and optional disposal confirmation
+
+===========================================================================
+*/
 package wire
 
 import "fmt"
@@ -35,6 +42,12 @@ func (q ItemMoveRequest) encodeCommerce(w *Writer) error {
 		w.U8(q.SourceSlot)
 	}
 	w.U16(q.Quantity).U32(q.NpcGID)
+	if q.Disposal != 0 {
+		if q.MovementType != MoveTypeShopSell {
+			return fmt.Errorf("wire: invalid disposal")
+		}
+		w.U64(q.Disposal)
+	}
 	return nil
 }
 func (q *ItemMoveRequest) decodeCommerce(r *Reader) (err error) {
@@ -63,6 +76,11 @@ func (q *ItemMoveRequest) decodeCommerce(r *Reader) (err error) {
 	}
 	if q.NpcGID, err = r.U32(); err != nil {
 		return err
+	}
+	if q.MovementType == MoveTypeShopSell && r.Remaining() != 0 {
+		if q.Disposal, err = r.U64(); err != nil || q.Disposal == 0 {
+			return fmt.Errorf("wire: invalid disposal confirmation")
+		}
 	}
 	if q.Quantity == 0 || q.NpcGID == 0 {
 		return fmt.Errorf("wire: invalid commerce identity or quantity")
