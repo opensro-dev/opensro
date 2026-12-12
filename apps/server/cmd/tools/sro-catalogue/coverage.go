@@ -106,6 +106,7 @@ var catalogueReaders = map[string]string{
 	"SRO_TOWN_XL_POTIONS":                    "shardShops reads it (commerce.TownXLPotionGoodsFromEnv) into every non-Hotan potion tab",
 	"SRO_STACK_SIZES":                        "shardItems reads it (enterworld.StackSizesFromEnv) into items.json's stack caps",
 	"SRO_UNICORN_LIKE_RUDOLPH":               "shardItems reads it (enterworld.UnicornLikeRudolphFromEnv) into the Unicorn summon's items.json sell price and stack cap",
+	"SRO_CHRISTMAS_REWARD_STACKS":            "shardItems reads it (enterworld.ChristmasRewardStacksFromEnv) into the winter rewards' items.json stack caps",
 	"SRO_ALEXANDRIA":                         "BuildNpcs' roster reads it (simulation.LoadNpcWorldRoster hides the city while off, alexandria.Hidden)",
 	"SRO_ALEXANDRIA_HIDE_D11_GOODS":          "shardShops reads it (commerce.AlexandriaHideD11GoodsFromEnv) to withhold Alexandria's degree-11 goods from the shops",
 	"SRO_HONOR_EARN_GOODS":                   "shardShops reads it (commerce.HonorEarnGoodsFromEnv) into the honor shops' earned goods",

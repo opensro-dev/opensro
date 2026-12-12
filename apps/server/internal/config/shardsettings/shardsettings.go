@@ -572,6 +572,10 @@ var Settings = []Setting{
 	// columns (enterworld/unicornmount.go). "off" is native: a single,
 	// unsellable, untradable row.
 	{Env: "SRO_UNICORN_LIKE_RUDOLPH", NomadVar: "unicorn_like_rudolph", Default: "off", Catalogue: true, Origin: OriginTuning},
+	// Owner, 2026-12-11: the winter event's stackable rewards (scrolls,
+	// Monster Summon Scroll, Pandora's Box, fireworks, luck potion) stack
+	// 50 (enterworld/rewardstacks.go). "off" is native: 10.
+	{Env: "SRO_CHRISTMAS_REWARD_STACKS", NomadVar: "christmas_reward_stacks", Default: "off", Catalogue: true, Origin: OriginTuning},
 	// Owner, 2026-10-14: Item Mall transports move 1.5 times as fast.
 	// Owner, 2026-12-11: reversed; vehicles keep their characterdata speeds
 	// (a rider moves at its ride's), so the deployment
