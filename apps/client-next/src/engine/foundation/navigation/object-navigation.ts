@@ -14,6 +14,7 @@ import { outsideEdgeStart } from "./vertex-direction";
 import type { NavigationIndex } from "./spatial-index";
 import { cellEntry, edgeResponse, slideNormal } from "./contact-response";
 import type { NavPassage } from "./topology";
+import { sunkenLaneExit } from "./sealed-lane";
 import type { NavMesh, NavPlacement, ObjectNavWire } from "@/engine/contracts/navigation";
 import { base64Bytes } from "@/engine/foundation/assets/base64";
 // Native BMS offset 7: CRTNavMeshObj_Load, CRTNavMeshObj_ReadEdges. Header word 11 is flags, not an offset.
@@ -271,6 +272,9 @@ export function navContactDetail(
 		) {
 			continue;
 		}
+		// Leaving a sealed sunken lane on the terrain plane: its outline walls
+		// entry, never this departure (sealed-lane.ts; server #4148, #6127).
+		if ( !ownership && outline && exits && approach * side > 0 && sunkenLaneExit( p, objects, a, src ) ) continue;
 		if ( outline && exits && flags === 0 && approach * side <= 0 ) continue;
 		if (
 			outline && (flags & 8) && passages.some( link =>
