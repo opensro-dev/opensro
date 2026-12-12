@@ -28,7 +28,9 @@ export function itemTooltipRecovery( item: InventoryItem, text: ( symbol: string
 			const [perLevel, percent] = petHeal[item.codename as keyof typeof petHeal];
 			add( `Mounts and trade transports: ${values[0]} base HP, scaled by the owner's level and Strength.` );
 			add( `Attack and Fellow pets with the expansion: ${perLevel} HP per pet level + ${percent}% of max HP.` );
-			add( "The per-level heal gains half the active gear HP bonus. For example, +100% HP adds 50% to that heal." );
+			add(
+				"The per-level heal gains half the active gear HP bonus. For example, +100% HP adds 50% to that heal."
+			);
 			return rows;
 		}
 	}
