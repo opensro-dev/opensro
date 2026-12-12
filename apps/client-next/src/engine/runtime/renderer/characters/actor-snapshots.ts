@@ -356,6 +356,7 @@ export function createActorSnapshots() {
 				owned.root = source.attachment.root;
 				owned.rootIfMissing = source.attachment.rootIfMissing;
 				owned.keepRotation = source.attachment.keepRotation;
+				owned.worn = source.attachment.worn;
 				owned.ground = source.attachment.ground;
 				owned.facing = source.attachment.facing;
 				owned.rotation = rotation;

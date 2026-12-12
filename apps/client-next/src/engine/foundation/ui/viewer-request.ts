@@ -42,11 +42,12 @@ const MAX_LOOK_ITEMS = 32;
 // A reference id is a positive u32.
 const MAX_REF_ID = 0xffffffff;
 // A worn slot is an equipment socket (0..12). An avatar slot is one of the
-// four native sockets (0..3) or the Devil's Spirit's fifth socket, 4
-// (port-only, not native: SRO_NASRUN, #3456), which a shard running it
-// publishes in the look like any other avatar row.
+// four native sockets (0..3), the Devil's Spirit's fifth socket, 4
+// (port-only, not native: SRO_NASRUN, #3456), or the mall balloon's sixth,
+// 5 (#4668): the server keeps avatar storage at six slots
+// (action/avatartransfer.go) and publishes each worn one in the look.
 const MAX_WORN_SLOT = 12;
-const MAX_AVATAR_SLOT = 4;
+const MAX_AVATAR_SLOT = 5;
 const MAX_PLUS = 255;
 // The base64url text of a look is bounded before it is decoded.
 const MAX_LOOK_TEXT = 4096;
