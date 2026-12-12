@@ -253,8 +253,9 @@ Every reward is a triple `{gold, jobExp, honor}` (D1), each 0 to disable:
 The parser defaults to zero. A qualifying hunter escort pays 100,000,000 gold, 4,000 job EXP and 10 Activity Honor.
 The bonus pays 2,000 job EXP. Either side can earn 10,000,000 gold per kill for up to 10 kills per run.
 A thief earns 12,000,000 gold and 1 Honor per credited star, capped at 160,000,000 gold and 10 Honor per run.
-The shard schedules two runs a day and caps Job War Honor at 20 per Honor day. The event also limits a character to
-three rewarded runs a day. The daily quest pays a separate 5 Honor. Both count toward the shared 40.
+The shard schedules two runs a day. The event limits a character to three rewarded runs a day across all
+reward types, including any extra runs. The daily quest pays a separate 5 Honor. The beta has no daily
+Activity Honor earning ceiling. Ordinary contested deliveries follow the [Activity Honor rules](ACTIVITY_HONOR.md).
 The Behemoth leaves 30 s after its arrival (`arrivalS` 30).
 Gold credit is capped by the character's gold ceiling (native rule).
 Job EXP goes through the native job EXP path (`addJobExperience`).
