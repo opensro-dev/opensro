@@ -159,6 +159,17 @@ func (rt *Runtime) applyCosGroundAt(division string, c *enterworld.Character, q 
 			refusalCause = "forge-bound"
 			return false
 		}
+		// A trade good enters only a trade transport's cargo (#6276):
+		// the v1.150 client refuses one into any other COS bag (the
+		// client port's cosSpecialtyMoveRefused) and the player's own
+		// pickup sends goods to the transport alone, by the job rules
+		// (tradepickup.go). 0xB1 retires the client's auto-pickup
+		// target, so the pet stops proposing the drop.
+		if isPickupTradeGoods(item.TypeFlags) {
+			rt.logCosRefusal(c, q, wire.ErrCodeCannotEnterCosBag, "trade-goods")
+			result = failureResult(wire.ErrCodeCannotEnterCosBag)
+			return false
+		}
 		item.Summon.RefreshRentalTimes(now.Unix())
 		from := grounditem.Point{RegionID: at.RegionID, X: float32(at.X), Z: float32(at.Z)}
 		distance := grounditem.Distance2D(from, item.Position)
@@ -307,8 +318,9 @@ func (rt *Runtime) sharePetPickup(division string, c *enterworld.Character, q wi
 	if q.MovementType != wire.MoveTypeCosPickup {
 		return OpResult{}, false
 	}
+	// Trade goods never share; the pet path below refuses them (#6276).
 	item, found := rt.characterGround(division, c, q.GroundGID)
-	if !found || item.TradeOwner != "" {
+	if !found || item.TradeOwner != "" || isPickupTradeGoods(item.TypeFlags) {
 		return OpResult{}, false
 	}
 	// Port-only (forge.go, issue #1980): a bound forged drop never takes
@@ -596,12 +608,13 @@ cosRefusalExpected
 Whether a refusal cause is ordinary play rather than a fault. A drop
 another client took first (not-found) and one still reserved for its
 owner (reserved) are the steady state of any busy spot (#2298: 1,318
-of 1,335 refusals in the live read); the rest name a broken grant or
-container.
+of 1,335 refusals in the live read), and so are trade goods the
+client's pet proposes (trade-goods, #6276); the rest name a broken
+grant or container.
 ================
 */
 func cosRefusalExpected(cause string) bool {
-	return cause == "not-found" || cause == "reserved"
+	return cause == "not-found" || cause == "reserved" || cause == "trade-goods"
 }
 
 /*

@@ -52,4 +52,4 @@ them:
 - the v1.696 mailbox, guild introduction, GP and guild history, remote guild storage, friend groups, refusal categories
 - title window, event word, quest reward window, shrine reputation, survival PvP arena, fellow pet window
 - web item mall, silk received list, magic lamp, in-game survey and other later-only alarms
-- the chat command helper's other twelve rows, the academy chat tab, the +8 reinforce centre message, later buff icons
+- the chat command helper's other twelve rows, the +8 reinforce centre message, later buff icons

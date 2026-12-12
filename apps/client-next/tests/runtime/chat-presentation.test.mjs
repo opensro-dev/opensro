@@ -28,11 +28,16 @@ test("tabs seed markers without rewriting drafts; the actual prefix owns routing
 		assert.equal( selectChatTab( "#draft", tab ), "#draft" );
 		assert.deepEqual( composeChat( marker + "hello" ), { channel, target: "", text: "hello" } );
 	}
+	assert.deepEqual( composeChat( "&hello" ), { channel: 1, target: "", text: "&hello" } );
+	assert.deepEqual( composeChat( "&hello", true ), { channel: 16, target: "", text: "hello" } );
+	assert.equal( composeChat( "&", true ), null );
+	assert.equal( selectChatTab( "&", 0 ), "&" );
+	assert.equal( selectChatTab( "&", 4, true ), "&" );
 	assert.equal( composeChat( "#" ), null );
 	assert.equal( composeChat( "$Peer" ), null );
 	assert.deepEqual( composeChat( "$Peer hello" ), { channel: 2, target: "Peer", text: "hello" } );
 });
-test("all native rejection arms drain their keyed pending request and publish localized feedback once", () => {
+test("native and Academy rejections drain their keyed pending request and publish localized feedback once", () => {
 	const keys = {
 		3: "UIIT_CHATERR_CANT_FIND_TARGET",
 		6: "UIIT_CHATERR_YOU_ARE_SQUELCHED",
@@ -41,16 +46,19 @@ test("all native rejection arms drain their keyed pending request and publish lo
 		11: "UIIT_CHATERR_ALLIANCE_PERMISSION_DENIED",
 		12: "UIIT_CHATERR_ALLIANCE_PERMISSION_DENIED",
 		13: "UIIT_STT_CANT_CHATTING",
-		14: "UIIT_MSG_GUILD_UNION_CHAT_LIMIT"
+		14: "UIIT_MSG_GUILD_UNION_CHAT_LIMIT",
+		15: "UIIT_MSG_TC_ERROR_TRAININGCAMP_NOTHING"
 	};
 	const chat = createChat( () => {} );
 	chat.bootstrap( { character: { name: "Me" } } );
 	for ( let code = 3; code <= 15; code++ ) {
 		const before = chat.state().feedback.length;
-		chat.request( 2, "message", "Peer", 0 );
-		chat.receive( { opcode: 0xb367, payload: Uint8Array.of( 2, code, 2, 1 ) }, 1 );
+		const channel = code === 15 ? 16 : 2;
+		const target = channel === 2 ? "Peer" : "";
+		chat.request( channel, "message", target, 0 );
+		chat.receive( { opcode: 0xb367, payload: Uint8Array.of( 2, code, channel, 1 ) }, 1 );
 		assert.equal( chat.state().pending, true );
-		const frame = { opcode: 0xb367, payload: Uint8Array.of( 2, code, 2, 255 ) };
+		const frame = { opcode: 0xb367, payload: Uint8Array.of( 2, code, channel, 255 ) };
 		chat.receive( frame, 1 );
 		chat.receive( frame, 1 );
 		assert.equal( chat.state().pending, false );
@@ -60,7 +68,7 @@ test("all native rejection arms drain their keyed pending request and publish lo
 			assert.deepEqual( { ...chat.state().feedback.at( -1 ), sequence: 0 }, {
 				sequence: 0,
 				key: keys[code],
-				argument: "Peer"
+				argument: target
 			} );
 		}
 		if ( keys[code] ) {

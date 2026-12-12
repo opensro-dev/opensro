@@ -76,6 +76,8 @@ type Runtime struct {
 	Unions UnionView
 	// Stalls answers stall chat; set by wiring before the hub serves.
 	Stalls StallView
+	// Camps answers training-camp chat (#5996); set by wiring before the hub serves.
+	Camps CampView
 	// ItemLinks is the port-only SRO_CHAT_ITEM_LINKS switch (itemlinks.go):
 	// nil keeps the native lane. Set by wiring before the hub serves.
 	ItemLinks *ItemLinks

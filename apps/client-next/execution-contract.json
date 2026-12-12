@@ -7103,7 +7103,7 @@
 		{
 			"file": "src/engine/foundation/ui/chat-layout.ts",
 			"expression": "copy",
-			"function": "callback:array:0",
+			"function": "chatCopy",
 			"kind": "callback",
 			"reason": "Called with the localized copy lookup (hudCopy), which hud/chat-hud.ts passes on from the deps ui.ts lends it; the flow cannot follow a value lent across the owner boundary."
 		},

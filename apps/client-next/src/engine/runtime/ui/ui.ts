@@ -5006,16 +5006,11 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
-		// A party chat command (6AD990), parsed once from the line being sent.
-		const partyLine = id === "chat-send" ?
-			partyChatCommand( chatText.slice( chatTabPrefix( chatTab ).length ), hudCopy ) :
-			null;
-		const cosLine = id === "chat-send" ?
-			cosChatCommand( chatText.slice( chatTabPrefix( chatTab ).length ), hudCopy ) :
-			null;
-		const tradeLine = id === "chat-send" ?
-			tradeChatCommand( chatText.slice( chatTabPrefix( chatTab ).length ), hudCopy ) :
-			null;
+		const tabPrefix = id === "chat-send" || id === "submit" ? chatTabPrefix( chatTab, skin.v1696() ) : "";
+		const commandText = id === "chat-send" ? chatText.slice( tabPrefix.length ) : null;
+		const partyLine = commandText === null ? null : partyChatCommand( commandText, hudCopy );
+		const cosLine = commandText === null ? null : cosChatCommand( commandText, hudCopy );
+		const tradeLine = commandText === null ? null : tradeChatCommand( commandText, hudCopy );
 		if ( id.startsWith( "gm-helper-row:" ) ) {
 			gmHelper.select( Number( id.slice( "gm-helper-row:".length ) ) );
 			// The row button took DOM focus; Enter must reach the prompt again
@@ -6983,7 +6978,7 @@ export function createUi( ports: UiPorts ) {
 			focus = null;
 		} else if ( id.startsWith( "chat-tab:" ) ) {
 			chatTab = Number( id.slice( 9 ) );
-			chatText = selectChatTab( chatText, chatTab );
+			chatText = selectChatTab( chatText, chatTab, skin.v1696() );
 			chatScroll.reset();
 			focusAtEnd( "chat-text", chatText );
 		} else if ( id === "berserk" ) {
@@ -7109,15 +7104,13 @@ export function createUi( ports: UiPorts ) {
 			questDetails = false;
 			rewardPicks = [];
 		} else if ( id === "quest-reward-no" ) confirmReward = false;
-		else if (
-			id === "chat-send" && BUG_COMMAND.test( chatText.slice( chatTabPrefix( chatTab ).length ) )
-		) {
+		else if ( id === "chat-send" && BUG_COMMAND.test( chatText.slice( tabPrefix.length ) ) ) {
 			// /bug opens the bug reporter (issue #90); it is never sent as chat.
-			const text = chatText.slice( chatTabPrefix( chatTab ).length ).trim().replace( BUG_COMMAND, "" );
+			const text = chatText.slice( tabPrefix.length ).trim().replace( BUG_COMMAND, "" );
 			const opened = bugReport ? bugReport.open( text ) : "off";
 			if ( opened === "off" ) hudMessages.append( BUG_REPORTS_DISABLED );
 			else if ( opened === "unavailable" ) hudMessages.append( BUG_REPORTS_UNAVAILABLE );
-			chatText = chatTabPrefix( chatTab );
+			chatText = tabPrefix;
 			selection = [ chatText.length, chatText.length ];
 			focus = null;
 			focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
@@ -7131,14 +7124,12 @@ export function createUi( ports: UiPorts ) {
 				hudMessages.append( MACRO_UNAVAILABLE );
 			}
 			dirty = true;
-		} else if (
-			id === "chat-send" && premiumCommand( chatText.slice( chatTabPrefix( chatTab ).length ), hudCopy )
-		) {
+		} else if ( id === "chat-send" && premiumCommand( chatText.slice( tabPrefix.length ), hudCopy ) ) {
 			// 6AD990: /Return, /Reverse Return and /Resurrection spend a premium
 			// package's limited use; they are never sent as chat.
-			const command = premiumCommand( chatText.slice( chatTabPrefix( chatTab ).length ), hudCopy )!;
+			const command = premiumCommand( chatText.slice( tabPrefix.length ), hudCopy )!;
 			sendGameplay( { kind: "premium-command", command } );
-			chatText = chatTabPrefix( chatTab );
+			chatText = tabPrefix;
 			selection = [ chatText.length, chatText.length ];
 			focus = null;
 			focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
@@ -7148,7 +7139,7 @@ export function createUi( ports: UiPorts ) {
 			// 6AD990: the party commands act on the party; they are never sent as chat.
 			const order = partyChatOrder( partyLine, view.gameplay?.social, partyOptions );
 			if ( order ) sendGameplay( order );
-			chatText = chatTabPrefix( chatTab );
+			chatText = tabPrefix;
 			selection = [ chatText.length, chatText.length ];
 			focus = null;
 			focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
@@ -7158,7 +7149,7 @@ export function createUi( ports: UiPorts ) {
 			// 6AD990: /Exchange, /Stall, /Acquire and /Fight are never sent as chat.
 			const order = tradeChatOrder( tradeLine );
 			if ( order ) sendGameplay( order );
-			chatText = chatTabPrefix( chatTab );
+			chatText = tabPrefix;
 			selection = [ chatText.length, chatText.length ];
 			focus = null;
 			focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
@@ -7169,7 +7160,7 @@ export function createUi( ports: UiPorts ) {
 			// never sent as chat. Each route gates itself the way
 			// 6F2520 does: no pet, no answer, no line.
 			runCosChatCommand( cosLine.kind );
-			chatText = chatTabPrefix( chatTab );
+			chatText = tabPrefix;
 			selection = [ chatText.length, chatText.length ];
 			focus = null;
 			focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
@@ -7397,7 +7388,7 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "chat-send" && !view.gameplay?.chat?.pending ) {
 			// Port-only, not native (v1.696 interface, #5118): v1.696's /Whisper
 			// command (UIIT_STT_CHAT_COMMAND_SECRET_TALK) is the "$" whisper prefix.
-			const tabPrefix = chatTabPrefix( chatTab ), typed = chatText.slice( tabPrefix.length );
+			const typed = chatText.slice( tabPrefix.length );
 			if ( skin.v1696() && V1696_WHISPER_COMMAND.test( typed ) ) {
 				chatText = "$" + typed.replace( V1696_WHISPER_COMMAND, "" );
 			}
@@ -7405,8 +7396,10 @@ export function createUi( ports: UiPorts ) {
 				panel === "Chat" ?
 					(chatChannel === 2 ?
 						"$" + chatTarget + " " :
-						({ 4: "#", 5: "@", 11: "%" } as Record<number, string>)[chatChannel] ?? "") + chatText :
-					chatText
+						({ 4: "#", 5: "@", 11: "%", 16: "&" } as Record<number, string>)[chatChannel] ?? "") +
+					chatText :
+					chatText,
+				skin.v1696()
 			);
 			if ( draft ) {
 				// Sent or refused, the line is given up and its links with it.
@@ -7419,6 +7412,8 @@ export function createUi( ports: UiPorts ) {
 					"UIIT_MSG_PARTYERR_CANT_FIND_PARTY" :
 					draft.channel === 5 && !view.gameplay?.social?.guild ?
 					"UIIT_MSG_GUILD_NON_EXISTING" :
+					draft.channel === 16 && !view.gameplay?.academy?.member ?
+					"UIIT_MSG_TC_ERROR_TRAININGCAMP_NOTHING" :
 					null;
 				// 545EF0: a composed line the chat column of the abuse
 				// filter refuses (790C70) prints the filter line in red
@@ -7432,7 +7427,7 @@ export function createUi( ports: UiPorts ) {
 					chatText = "";
 				} else {
 					sendGameplay( { kind: "chat", ...draft, ...(links.length ? { links } : {}) } );
-					chatText = chatTabPrefix( chatTab ) || (draft.channel === 2 ? "$" + draft.target + " " : "");
+					chatText = tabPrefix || (draft.channel === 2 ? "$" + draft.target + " " : "");
 				}
 			} else {
 				focus = null;
