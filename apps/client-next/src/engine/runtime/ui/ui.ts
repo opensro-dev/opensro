@@ -2962,7 +2962,7 @@ export function createUi( ports: UiPorts ) {
 			mainPopup: [ popup[0], popup[1] ],
 			worldMap: mapHud.position(),
 			...(guideX !== null && guideY !== null ? { gameGuide: [ guideX, guideY ] as const } : {}),
-			...(extPlacement.position() ? { extendedQuickslot: extPlacement.position()! } : {})
+			...(extPlacement.saveOrigin() ? { extendedQuickslot: extPlacement.saveOrigin()! } : {})
 		};
 		for (
 			const [key, name, id] of [

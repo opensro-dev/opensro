@@ -573,7 +573,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "attendanceNotice",
 						id: "experimental-attendance-notice",
 						label: "Attendance reward notice",
-						description: "Show a Receive notice when an attendance reward is ready.",
+						description: "Show a notice when a reward is ready to claim.",
 						origin: "custom"
 					},
 					{
