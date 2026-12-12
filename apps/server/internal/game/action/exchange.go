@@ -50,6 +50,18 @@ const (
 	// exchangePromptKind is the 0x3393 kind of an exchange request
 	// (client 7644E0 case 0 opens confirm box 7).
 	exchangePromptKind uint8 = 1
+
+	// The rule names an exchange offer's refusal log carries (#6278): the
+	// player's client shows one "cannot be traded" line for all of them.
+	tradeRuleSlotOutsideBag  = "slot-outside-bag"
+	tradeRuleEmptySlot       = "empty-slot"
+	tradeRuleBound           = "bound"
+	tradeRuleSummonedPet     = "summoned-pet"
+	tradeRulePetLoad         = "pet-load-untradeable"
+	tradeRuleFellowLoad      = "fellow-load-untradeable"
+	tradeRuleNoReference     = "no-item-reference"
+	tradeRuleReferenceRefuse = "reference-cannot-trade"
+	tradeRuleSealedHelmet    = "sealed-event-helmet"
 )
 
 /*
@@ -297,28 +309,46 @@ func (rt *Runtime) applyExchangeMove(division string, c *enterworld.Character, r
 ================
 exchangeOfferable
 
-A bag item that may go on the table.
+A bag item that may go on the table. Every refusal is logged with the
+rule that made it (#6278): the client prints one "cannot be traded"
+line for all of them, so the log is the only place a report can be
+traced to its rule.
 ================
 */
 func (rt *Runtime) exchangeOfferable(c *enterworld.Character, slot uint8) (inventory.Item, uint8) {
 	if slot < inventory.EquipmentSlotEnd || slot >= inventory.BagEnd(c) {
+		logExchangeRefusal(c, slot, "", tradeRuleSlotOutsideBag)
 		return inventory.Item{}, wire.ExchangeErrCannotTrade
 	}
 	item, ok := bagOf(c).At(slot)
 	if !ok {
+		logExchangeRefusal(c, slot, "", tradeRuleEmptySlot)
 		return inventory.Item{}, wire.ErrCodeInvalidRequest
 	}
-	// Tradeable below still owns the judgment; the door only names
+	// tradeRefusal below still owns the judgment; the door only names
 	// the refusal, and a summoned pet's item carries its own native
 	// refusal rather than the generic cannot-trade byte (#4490
 	// U18-01).
 	if item.Summon != nil && item.Summon.Summoned {
+		logExchangeRefusal(c, slot, item.Codename, tradeRuleSummonedPet)
 		return inventory.Item{}, wire.ExchangeErrSummonedPet
 	}
-	if !rt.Tradeable(item.Codename, item.ForgeBound || item.CharacterBound, item.EarnedBought, item.Summon) {
+	rule := rt.tradeRefusal(item.Codename, item.ForgeBound || item.CharacterBound, item.EarnedBought, item.Summon)
+	if rule != "" {
+		logExchangeRefusal(c, slot, item.Codename, rule)
 		return inventory.Item{}, wire.ExchangeErrCannotTrade
 	}
 	return item, 0
+}
+
+/*
+================
+logExchangeRefusal
+================
+*/
+func logExchangeRefusal(c *enterworld.Character, slot uint8, codename, rule string) {
+	log.Infof("exchange: %s's offer from bag slot %d (%s) refused: %s (bag ends at %d)",
+		c.Name, slot, codename, rule, inventory.BagEnd(c))
 }
 
 /*
@@ -340,13 +370,25 @@ rule off at delivery) refuses whatever the mark says.
 ================
 */
 func (rt *Runtime) Tradeable(codename string, forgeBound bool, earnedBought bool, summon *domain.CharacterCOS) bool {
+	return rt.tradeRefusal(codename, forgeBound, earnedBought, summon) == ""
+}
+
+/*
+================
+tradeRefusal
+
+Tradeable's judgment, naming the rule that refuses ("" passes), so a
+door can log why an item stayed (#6278).
+================
+*/
+func (rt *Runtime) tradeRefusal(codename string, forgeBound bool, earnedBought bool, summon *domain.CharacterCOS) string {
 	// Port-only (forge.go, issue #1980): a bound forged item never
 	// reaches the table, however tradeable its row is.
 	if forgeBound {
-		return false
+		return tradeRuleBound
 	}
 	if summon != nil && summon.Summoned {
-		return false
+		return tradeRuleSummonedPet
 	}
 	// Port-only (#4491; the guild warehouse's rule in #4479): a pet
 	// changes hands with everything it carries, so it passes only when
@@ -356,29 +398,32 @@ func (rt *Runtime) Tradeable(codename string, forgeBound bool, earnedBought bool
 	// and it is the record every door holds: the table and the stall
 	// read the bag row, the market reads the stored row.
 	if summon != nil && !rt.carriedRowsTradeable(summon.Container) {
-		return false
+		return tradeRulePetLoad
 	}
 	// Port-only, later-native (v1.696; #4797): a Fellow's worn gear rides
 	// its scroll the same way, and its stored skill EXP never changes hands.
 	if summon != nil && !rt.fellowLoadTradeable(summon.Fellow) {
-		return false
+		return tradeRuleFellowLoad
 	}
 	items := rt.deps.ItemReferences()
 	if items == nil {
-		return false
+		return tradeRuleNoReference
 	}
 	ref, ok := items.ItemRefByCodename(codename)
 	if !ok || ref == nil {
-		return false
+		return tradeRuleNoReference
 	}
 	if !earnedBought {
 		if value, present := ref.NativeFields.Lookup("canTrade"); !present || value < 1 {
-			return false
+			return tradeRuleReferenceRefuse
 		}
 	}
 	// Port-only, not native (halloween.go): a sealed event helmet never
 	// reaches the table either, however tradeable its row is.
-	return !rt.HalloweenHelmetSeal.Sealed(codename)
+	if rt.HalloweenHelmetSeal.Sealed(codename) {
+		return tradeRuleSealedHelmet
+	}
+	return ""
 }
 
 /*
