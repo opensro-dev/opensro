@@ -88,12 +88,36 @@ function itemRareRows( byCode ) {
 equipmentParticleCatalog
 
 Only the sealed special states (2 and 6) activate itemrare's authored particle descriptors.
+A sealed item with no row of its own borrows its linked item's rows (eventSealRows).
 ================
 */
 export function equipmentParticleCatalog( records = loadEquipmentRecords() ) {
 	const byCode = new Map( [ ...records.values() ].map( r => [ r.code, r ] ) ), out = {};
 	for ( const [code, rows] of itemRareRows( byCode ) ) {
 		out[byCode.get( code ).id] = rows.map( row => ({ ...row, offset: [ 0, 0, 0 ], root: false }) );
+	}
+	for ( const [id, rows] of eventSealRows( records, byCode, out ) ) out[id] = rows;
+	return out;
+}
+
+/*
+================
+eventSealRows
+
+Port-only, not native (owner, 2026-12-13, BR-261212-1732-5F83): the event
+copies of the Seal items (ITEM_EVENT_..._RARE, the Magic POP's prizes) draw
+their ordinary item's shine. They wear that item's model through
+OrgObjCodeName128 (linkedCode), but itemrare.txt names only the ordinary
+codes and 8EA960 looks the table up by the worn item's own id, so the
+v1.150 client drew them plain. On by default, no setting (owner).
+================
+*/
+function eventSealRows( records, byCode, catalog ) {
+	const out = [];
+	for ( const record of records.values() ) {
+		if ( catalog[record.id] || !SEALED_STATES.has( record.specialState ) ) continue;
+		const rows = catalog[byCode.get( record.linkedCode )?.id];
+		if ( rows ) out.push( [ record.id, rows.map( row => ({ ...row }) ) ] );
 	}
 	return out;
 }
