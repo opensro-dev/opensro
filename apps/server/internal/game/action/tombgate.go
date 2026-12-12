@@ -34,6 +34,7 @@ import (
 	"sync"
 	"time"
 
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/schedule"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -82,19 +83,34 @@ local clock: inside one, the native job has the gate's link set.
 ================
 */
 func tombGateOpenAt(t time.Time, loc *time.Location) bool {
+	_, in := tombGateOpeningAt(t, loc)
+	return in
+}
+
+/*
+================
+tombGateOpeningAt
+
+The start of the window holding t, in Unix milliseconds: the identity
+of one opening, whose Floor 5 and Floor 6 layers every entrant shares
+(tomb_instance.go). False outside every window.
+================
+*/
+func tombGateOpeningAt(t time.Time, loc *time.Location) (int64, bool) {
 	for _, window := range tombGateWindows() {
-		if _, _, in := window.Current(t, loc); in {
-			return true
+		if start, _, in := window.Current(t, loc); in {
+			return start.UnixMilli(), true
 		}
 	}
-	return false
+	return 0, false
 }
 
 /*
 ================
 tombGateRuntime
 
-The gate's last observed state, so the tick announces each edge once.
+The gate's last observed state, so the tick announces each edge once,
+and each division's Floor 5 layer of the opening it was opened for.
 ================
 */
 type tombGateRuntime struct {
@@ -102,6 +118,21 @@ type tombGateRuntime struct {
 	loc   *time.Location
 	known bool
 	open  bool
+	// floor5 is each division's shared Floor 5 layer and the opening
+	// (tombGateOpeningAt) it belongs to.
+	floor5 map[string]tombOpening
+}
+
+/*
+================
+tombOpening
+
+One opening's shared Floor 5 layer.
+================
+*/
+type tombOpening struct {
+	startMs int64
+	lease   instance.Lease
 }
 
 /*

@@ -1,12 +1,14 @@
 /*
 ===========================================================================
 
-tomb_instance_test.go - the Qin-Shi instance entry programme (#5720)
+tomb_instance_test.go - the Qin-Shi instance entry programme (#5720, #6281)
 
-The Sarin gate opens a Floor 5 layer per party and the Floor 5 exits
-pair it with one Floor 6 layer: two parties never share a floor, a
-party already inside a programme is refused without a layer leaking,
-and a closed Floor 6 layer is re-opened fresh for the next exit.
+One opening of the Sarin gate shares one Floor 5 layer server-wide, as
+the v1.188 schedule job opens one (tomb_instance.go): every entrant of
+the opening lands on it, a party member travels only by taking the gate
+too, the next opening opens a fresh layer, the gate outside its window
+opens nothing, a user already inside a programme is refused, and the
+Floor 5 exits pair the layer with one Floor 6 layer.
 
 ===========================================================================
 */
@@ -14,6 +16,7 @@ package action
 
 import (
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
@@ -23,6 +26,30 @@ import (
 
 // tombTestEntry is the Floor 5 entry spawn the gate leads to.
 var tombTestEntry = simulation.Spawn{RegionID: 0x8003, X: 1498, Y: 59, Z: 1650}
+
+// The gate's two daily openings (10:59:12 and 13:59:12, ten minutes
+// each) on a UTC test clock, and an hour between them.
+var (
+	tombTestFirstOpening  = time.Date(2026, 12, 13, 11, 0, 0, 0, time.UTC)
+	tombTestSecondOpening = time.Date(2026, 12, 13, 14, 0, 0, 0, time.UTC)
+	tombTestClosedHour    = time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+)
+
+/*
+================
+newTombRuntime
+
+An instance runtime whose Sarin gate runs its schedule on a UTC clock
+standing inside the first opening.
+================
+*/
+func newTombRuntime(t *testing.T, characters ...*enterworld.Character) (*Runtime, *fakeClock) {
+	t.Helper()
+	rt, clock := newInstanceWorldRuntime(t, characters...)
+	rt.tombGate = &tombGateRuntime{loc: time.UTC}
+	clock.now = tombTestFirstOpening
+	return rt, clock
+}
 
 /*
 ================
@@ -58,14 +85,36 @@ func tombTrackedLayers(rt *Runtime, definition instance.DefinitionID) []instance
 
 /*
 ================
-TestTombFloor5GateOpensALayerPerParty
+tombEnteredFloor5
+
+The Floor 5 layer c stands in after a gate use, or the test stops.
 ================
 */
-func TestTombFloor5GateOpensALayerPerParty(t *testing.T) {
+func tombEnteredFloor5(t *testing.T, rt *Runtime, c *enterworld.Character) instance.ID {
+	t.Helper()
+	if out := tombGateUse(rt, c); len(out.Frames) != 0 && out.Frames[0].Opcode == 0xb495 {
+		t.Fatalf("gate use refused %s: %+v", c.Name, out.Frames)
+	}
+	world := instance.ID(domain.CharacterWorldInstance(c))
+	if world.Definition() != tombFloor5Definition {
+		t.Fatalf("%s stands in world %v, want a Floor 5 layer", c.Name, world)
+	}
+	if c.World.InstanceReturn == nil {
+		t.Fatalf("%s holds no Floor 4 return anchor", c.Name)
+	}
+	return world
+}
+
+/*
+================
+TestTombFloor5GateSharesOneLayerPerOpening
+================
+*/
+func TestTombFloor5GateSharesOneLayerPerOpening(t *testing.T) {
 	leader := instanceWorldTestCharacter(11, "Leader")
 	mate := instanceWorldTestCharacter(12, "Mate")
 	solo := instanceWorldTestCharacter(13, "Solo")
-	rt, clock := newInstanceWorldRuntime(t, leader, mate, solo)
+	rt, clock := newTombRuntime(t, leader, mate, solo)
 	admitInstanceWorldCharacter(t, rt, leader, 1, instanceWorldTestStart)
 	admitInstanceWorldCharacter(t, rt, mate, 2, instanceWorldTestStart)
 	admitInstanceWorldCharacter(t, rt, solo, 3, instanceWorldTestStart)
@@ -76,40 +125,65 @@ func TestTombFloor5GateOpensALayerPerParty(t *testing.T) {
 		}}}
 	}
 
-	out := tombGateUse(rt, leader)
-	if len(out.Frames) != 0 && out.Frames[0].Opcode == 0xb495 {
-		t.Fatalf("gate use refused the party: %+v", out.Frames)
+	floor := tombEnteredFloor5(t, rt, leader)
+	if world := instance.ID(domain.CharacterWorldInstance(mate)); world.Definition() == tombFloor5Definition {
+		t.Fatal("the party member was carried in; the gate moves only its user")
 	}
-	leaderWorld := instance.ID(domain.CharacterWorldInstance(leader))
-	if leaderWorld.Definition() != tombFloor5Definition {
-		t.Fatalf("leader stands in world %v, want a Floor 5 layer", leaderWorld)
+	if got := tombEnteredFloor5(t, rt, solo); got != floor {
+		t.Fatalf("a second entrant of the opening stands in %v, want the shared layer %v", got, floor)
 	}
-	if instance.ID(domain.CharacterWorldInstance(mate)) != leaderWorld {
-		t.Fatal("the party member did not follow into the leader's Floor 5 layer")
-	}
-	if leader.World.InstanceReturn == nil || mate.World.InstanceReturn == nil {
-		t.Fatal("entered members hold no Floor 4 return anchor")
+	if got := tombEnteredFloor5(t, rt, mate); got != floor {
+		t.Fatalf("the party member stands in %v, want the shared layer %v", got, floor)
 	}
 	layers := tombTrackedLayers(rt, tombFloor5Definition)
-	if len(layers) != 1 || layers[0].ID != leaderWorld {
-		t.Fatalf("tracked Floor 5 layers = %+v, want the party's one", layers)
+	if len(layers) != 1 || layers[0].ID != floor {
+		t.Fatalf("tracked Floor 5 layers = %+v, want the opening's one", layers)
 	}
-	tracked, _ := rt.instanceWorlds.Load(instanceWorldKey{division: testDivision, id: leaderWorld})
-	if deadline := tracked.(*trackedInstanceWorld).deadlineMs; deadline != clock.now.UnixMilli()+tombInstanceLifetimeMs {
-		t.Fatalf("layer deadline = %d, want now + the port-chosen lifetime (%d)", deadline, tombInstanceLifetimeMs)
+	tracked, _ := rt.instanceWorlds.Load(instanceWorldKey{division: testDivision, id: floor})
+	if deadline := tracked.(*trackedInstanceWorld).deadlineMs; deadline != clock.now.UnixMilli()+18_000_000 {
+		t.Fatalf("layer deadline = %d, want now + the schedule job's five hours", deadline)
 	}
+}
 
-	// A second party at the same gate gets its own floor.
-	out = tombGateUse(rt, solo)
-	if len(out.Frames) != 0 && out.Frames[0].Opcode == 0xb495 {
-		t.Fatalf("gate use refused the solo entrant: %+v", out.Frames)
-	}
-	soloWorld := instance.ID(domain.CharacterWorldInstance(solo))
-	if soloWorld.Definition() != tombFloor5Definition || soloWorld == leaderWorld {
-		t.Fatalf("solo entrant stands in world %v, want a separate Floor 5 layer", soloWorld)
+/*
+================
+TestTombFloor5GateOpensAFreshLayerPerOpening
+================
+*/
+func TestTombFloor5GateOpensAFreshLayerPerOpening(t *testing.T) {
+	first := instanceWorldTestCharacter(11, "First")
+	second := instanceWorldTestCharacter(12, "Second")
+	rt, clock := newTombRuntime(t, first, second)
+	admitInstanceWorldCharacter(t, rt, first, 1, instanceWorldTestStart)
+	admitInstanceWorldCharacter(t, rt, second, 2, instanceWorldTestStart)
+
+	morning := tombEnteredFloor5(t, rt, first)
+	clock.now = tombTestSecondOpening
+	afternoon := tombEnteredFloor5(t, rt, second)
+	if afternoon == morning {
+		t.Fatalf("the second opening reused %v, want a fresh layer", morning)
 	}
 	if got := len(tombTrackedLayers(rt, tombFloor5Definition)); got != 2 {
-		t.Fatalf("tracked Floor 5 layers = %d, want 2 (one per party)", got)
+		t.Fatalf("tracked Floor 5 layers = %d, want 2 (the morning floor keeps its lifetime)", got)
+	}
+}
+
+/*
+================
+TestTombFloor5GateOpensNothingOutsideAnOpening
+================
+*/
+func TestTombFloor5GateOpensNothingOutsideAnOpening(t *testing.T) {
+	late := instanceWorldTestCharacter(11, "Late")
+	rt, clock := newTombRuntime(t, late)
+	admitInstanceWorldCharacter(t, rt, late, 1, instanceWorldTestStart)
+	clock.now = tombTestClosedHour
+	out := tombGateUse(rt, late)
+	if len(out.Frames) != 1 || out.Frames[0].Opcode != 0xb495 {
+		t.Fatalf("gate use outside an opening answered %+v, want the teleport refusal", out.Frames)
+	}
+	if got := len(tombTrackedLayers(rt, tombFloor5Definition)); got != 0 {
+		t.Fatalf("tracked Floor 5 layers = %d, want none", got)
 	}
 }
 
@@ -120,7 +194,7 @@ TestTombFloor5GateRefusesInsideAProgramme
 */
 func TestTombFloor5GateRefusesInsideAProgramme(t *testing.T) {
 	leader := instanceWorldTestCharacter(11, "Leader")
-	rt, _ := newInstanceWorldRuntime(t, leader)
+	rt, _ := newTombRuntime(t, leader)
 	admitInstanceWorldCharacter(t, rt, leader, 1, instanceWorldTestStart)
 	if out := tombGateUse(rt, leader); len(out.Frames) != 0 && out.Frames[0].Opcode == 0xb495 {
 		t.Fatalf("first gate use refused: %+v", out.Frames)
