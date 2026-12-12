@@ -87,7 +87,12 @@ const CONFIGURABLE_FAMILIES = [
 	0x156c,
 	0xdec,
 	0x15ec,
-	0x3dec
+	0x3dec,
+	// The winter rewards (rewardstacks.go): scroll, firework, summon boxes.
+	0xeec,
+	0xb6c,
+	0xfec,
+	0x17ec
 ];
 
 test("all configurable families transfer retained stacks", () => {
@@ -158,5 +163,21 @@ test("native stone singles retain count-only cross-container behavior", () => {
 			from: [ { ...b, slot: 13 } ],
 			to: [ { ...retained, slot: 0 } ]
 		} );
+	}
+});
+
+test("retained winter reward and ride summon stacks split at their native cap (#6251)", () => {
+	for ( const [flags, cap] of [ [ 0xeec, 10 ], [ 0xb6c, 10 ], [ 0xfec, 10 ], [ 0x17ec, 10 ], [ 0x11ec, 1 ] ] ) {
+		const result = planContainerMove(
+			[ item( 13, 50, flags ) ],
+			{ source: 13, destination: 14, quantity: 3 },
+			new Map( [ [ 1, cap ] ] ),
+			"bag"
+		);
+		assert.deepEqual(
+			result.map( row => [ row.slot, row.quantity ] ),
+			[ [ 13, 47 ], [ 14, 3 ] ],
+			flags.toString( 16 )
+		);
 	}
 });

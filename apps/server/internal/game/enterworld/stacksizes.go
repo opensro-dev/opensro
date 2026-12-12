@@ -71,7 +71,8 @@ type stackGroup struct {
 // they merge only with an equal value (inventory.stackIdentityMatches,
 // #583). The 3/3/11/7 magic stones carry none and merge like elixirs.
 // inventory.retainedOversizedStack and the client's container-transfer.ts
-// list the same kinds.
+// list the same kinds, with the winter reward and ride summon families
+// (rewardstacks.go, unicornmount.go).
 var stackGroups = []stackGroup{
 	{name: "potion", kinds: []stackKind{{1, 1}, {1, 2}, {1, 3}}},
 	// Pet HP and hunger potions (3/3/1/4, 3/3/1/9) and the pet abnormal
