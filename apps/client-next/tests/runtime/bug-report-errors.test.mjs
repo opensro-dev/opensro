@@ -45,9 +45,9 @@ document's script elements).
 */
 /**
  * @param {import("node:test").TestContext} t
- * @param {{ document?: { scripts: { src: string }[] }, scripts?: Set<string>, firstError?: (failure: import("../../src/engine/runtime/bug-report/journal.ts").UncaughtFailure) => void }} [page]
+ * @param {{ document?: { scripts: { src: string }[] }, scripts?: Set<string>, recentError?: (message: string) => void, firstError?: (failure: import("../../src/engine/runtime/bug-report/journal.ts").UncaughtFailure) => void }} [page]
  */
-function installPage( t, { document, scripts = PAGE_SCRIPTS, firstError } = {} ) {
+function installPage( t, { document, scripts = PAGE_SCRIPTS, firstError, recentError } = {} ) {
 	let now = 0;
 	t.mock.method( performance, "now", () => now );
 	const saved = new Map(
@@ -65,7 +65,7 @@ function installPage( t, { document, scripts = PAGE_SCRIPTS, firstError } = {} )
 	if ( document ) Object.defineProperty( globalThis, "document", { value: document, configurable: true } );
 	const journal = createJournal(
 		/** @type {HTMLCanvasElement} */ ({}),
-		document ? { firstError } : { scriptPaths: () => scripts, firstError }
+		document ? { firstError, recentError } : { scriptPaths: () => scripts, firstError, recentError }
 	);
 	t.after( () => journal.dispose() );
 	return {
@@ -736,4 +736,38 @@ test("a proven foreign failure files nothing and is never the journal's to count
 	assert.equal( filed.length, 1 );
 	assert.equal( page.errors().length, 1 );
 	assert.equal( page.errors()[0]?.count, 1 );
+});
+
+test("recent errors share the journal's ownership, source and repeat count across the clip boundary", t => {
+	const recent = [];
+	const page = installPage( t, { recentError: message => recent.push( message ) } );
+	for ( let second = 0; second < 6; second++ ) {
+		throwStackless( page, "chrome-extension://example/content.js" );
+		page.advance( 1000 );
+	}
+	assert.deepEqual( recent, [] );
+	for ( let second = 0; second < 6; second++ ) {
+		throwStackless( page, ORIGIN + "/src/stall.ts" );
+		page.advance( 1000 );
+	}
+	page.advance( 300000 );
+	assert.deepEqual( recent, [ "RangeError: Maximum call stack size exceeded at /src/stall.ts:7:3" ] );
+	assert.equal( page.errors()[0].count, 6 );
+	throwStackless( page, ORIGIN + "/src/stall.ts", 8 );
+	assert.equal( recent.length, 2, "a different source remains visible" );
+});
+
+test("the report list ignores external rejection storms and keeps an unlocated client failure", t => {
+	const recent = [];
+	const page = installPage( t, { recentError: message => recent.push( message ) } );
+	const error = new RangeError( "Maximum call stack size exceeded" );
+	error.stack = "RangeError\n    at walk (chrome-extension://example/content.js:3:9)";
+	for ( let second = 0; second < 6; second++ ) {
+		throwNow( page, error );
+		page.window.dispatchEvent( Object.assign( new Event( "unhandledrejection" ), { reason: error } ) );
+		page.advance( 1000 );
+	}
+	assert.deepEqual( recent, [] );
+	throwStackless( page, "" );
+	assert.deepEqual( recent, [ "RangeError: Maximum call stack size exceeded" ] );
 });

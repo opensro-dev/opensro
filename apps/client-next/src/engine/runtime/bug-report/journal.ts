@@ -452,6 +452,8 @@ default); tests pass their own.
 */
 export interface JournalOptions {
 	readonly scriptPaths?: () => ReadonlySet<string>;
+	/** Report summary for the first occurrence of a client failure. */
+	readonly recentError?: ( message: string ) => void;
 	/** The first throw of each distinct uncaught failure, redacted for an
 	 * automatic incident (uncaughtIncident); at most MAX_KEPT_ERRORS per
 	 * page, plus one late filing per proven storm (recordError). */
@@ -645,6 +647,12 @@ export function createJournal( canvas: HTMLCanvasElement, options: JournalOption
 		if ( kept ) {
 			keptErrors.set( signature, { ...kept, count: Number( kept.count ) + 1, lastAtMs: atMs } );
 			return;
+		}
+		// Share the journal's ownership and signature decisions with the
+		// Discord list. Only a verified page frame may name a file there.
+		if ( !overflowRepeats.has( signature ) ) {
+			const site = fields.frames?.[0]?.trim();
+			options.recentError?.( site ? failure.message + " " + site : failure.message );
 		}
 		if ( keptErrors.size < MAX_KEPT_ERRORS ) {
 			keptErrors.set( signature, { ...recorded( fields ), atMs, kind: "error", count: 1, lastAtMs: atMs } );
