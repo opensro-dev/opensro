@@ -91,8 +91,8 @@ TestPublishedHonorShopDropsTheMallsHonorGoods
 A shard with SRO_HONOR_EARN_GOODS on: the mall sells some Honor Shop
 goods for honor; no published shop tab still sells one of them bound,
 none a pass emptied is published (an authored empty tab still is, as the
-GameWorld sends it), and the kept-out-of-the-mall list names none of
-them.
+GameWorld sends it), the kept-out-of-the-mall list names none of them,
+and the published mall honor list names every one.
 ================
 */
 func TestPublishedHonorShopDropsTheMallsHonorGoods(t *testing.T) {
@@ -108,12 +108,18 @@ func TestPublishedHonorShopDropsTheMallsHonorGoods(t *testing.T) {
 	for _, sink := range commerce.GoldSinkGoods() {
 		items.sinks[sink.Codename] = true
 	}
-	moved, err := shardMallMoves(dir, items)
+	mall, moved, err := shardMall(dir, items)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(moved) == 0 {
 		t.Fatal("the shard's mall sells no Honor Shop good for honor")
+	}
+	published := map[uint32]bool{}
+	for _, good := range catalogue.BuildMallHonor(mall.Offers) {
+		for _, id := range good.ItemIDs {
+			published[id] = true
+		}
 	}
 	shops, err := shardShops(dir, items)
 	if err != nil {
@@ -140,6 +146,9 @@ func TestPublishedHonorShopDropsTheMallsHonorGoods(t *testing.T) {
 	sold := map[uint32]string{}
 	for codename := range moved {
 		sold[itemID(codename)] = codename
+		if !published[itemID(codename)] {
+			t.Errorf("the mall sells %s for honor but the published mall honor list leaves it out", codename)
+		}
 	}
 	for _, withheld := range catalogue.BuildMallWithheld(itemID, moved) {
 		for _, id := range withheld.ItemIDs {

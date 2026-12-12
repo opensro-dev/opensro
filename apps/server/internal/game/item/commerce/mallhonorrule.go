@@ -152,18 +152,39 @@ a rate or a silk price, or for a package of more than one item kind.
 ================
 */
 func rateOffer(offer MallPackage, rate MallSilkRate) (MallPackage, bool) {
-	if rate.Hour == 0 || offer.Silk == 0 || !singleKind(offer) {
+	if !singleKind(offer) {
 		return offer, false
 	}
-	silk := uint64(offer.Silk)
-	honor := max((silk*honorUtilityPrice+honorRateSilk-1)/honorRateSilk, 1)
-	gold := goldSinkPrice(rate.Hour, silk*honorUtilityMilliHours/honorRateSilk)
-	if honor > math.MaxUint32 || gold > math.MaxUint32 {
+	honor, gold, ok := rate.Price(uint64(offer.Silk))
+	if !ok {
 		return offer, false
 	}
 	offer.HonorPrice, offer.GoldPrice = honor, gold
 	offer.Silk, offer.GiftSilk, offer.CurrencyMask, offer.AllowsPoints = 0, 0, 0, false
 	return offer, true
+}
+
+/*
+================
+MallSilkRate.Price
+
+A silk price at the rate: silk*15/88 Activity Honor (rounded up, never
+less than one) and silk*2000/88 milli-hours of gold. The rules rows
+quote it for the goods the wiring lists at a silk price, so the words
+and the mall never disagree. False without a rate or a silk price, or
+past the mall's 32-bit price fields.
+================
+*/
+func (rate MallSilkRate) Price(silk uint64) (honor, gold uint64, ok bool) {
+	if rate.Hour == 0 || silk == 0 {
+		return 0, 0, false
+	}
+	honor = max((silk*honorUtilityPrice+honorRateSilk-1)/honorRateSilk, 1)
+	gold = goldSinkPrice(rate.Hour, silk*honorUtilityMilliHours/honorRateSilk)
+	if honor > math.MaxUint32 || gold > math.MaxUint32 {
+		return 0, 0, false
+	}
+	return honor, gold, true
 }
 
 /*
