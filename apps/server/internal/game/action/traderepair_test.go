@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"testing"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 )
@@ -104,5 +105,51 @@ func TestBagTradeGoodsRepairKeepsRowsWhenRefundOverflows(t *testing.T) {
 	}
 	if got := goldOf(c); got != uint64(math.MaxInt64-100) {
 		t.Fatalf("gold = %d, want the balance untouched", got)
+	}
+}
+
+/*
+================
+TestPickupPetTradeGoodsRepairRefundsAndSparesTransport
+
+#6276: a summoned pickup pet's bag full of looted trade goods. On
+load the goods leave the pet's bag and their reference price (12 x
+100) lands in the balance, the pet's other row stays, and a trade
+transport's cargo of the same goods is never touched. A second load
+changes nothing.
+================
+*/
+func TestPickupPetTradeGoodsRepairRefundsAndSparesTransport(t *testing.T) {
+	c := testCharacter()
+	refs := testCosSource(tradeRepairItems())
+	refs.characters["PET"] = &enterworld.CharacterRef{Codename: "PET", RefObjID: 9, TidWord: 0x21c6}
+	refs.characters["COS_T_DONKEY"] = &enterworld.CharacterRef{Codename: "COS_T_DONKEY", RefObjID: 3910, TidWord: 0x11c6}
+	goods := domain.InventoryRow{Slot: 0, RefObjID: 5005, Codename: "ITEM_ETC_TRADE_WC_04",
+		TypeFlags: wire.PackTypeFlags(3, 3, 8, 1), StackCount: 12}
+	kept := c.MissionInventory[0]
+	kept.Slot = 1
+	c.ActiveCOS = &enterworld.CharacterCOS{Codename: "PET", RefObjID: 9, CurrentHP: 100, Summoned: true,
+		Container: &domain.COSContainer{Capacity: 2, Rows: []domain.InventoryRow{goods, kept}}}
+	transport := &enterworld.CharacterCOS{Codename: "COS_T_DONKEY", RefObjID: 3910,
+		Container: &domain.COSContainer{Capacity: 2, Rows: []domain.InventoryRow{goods}}}
+	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{Slot: 40, RefObjID: 3905,
+		Codename: "ITEM_COS_T_DHORSE3", TypeFlags: wire.PackTypeFlags(3, 3, 3, 2), StackCount: 1, Summon: transport})
+	rt, _ := newTestRuntime(c, refs)
+
+	rt.RestoreTimedSkillJobs(testDivision, c.Name)
+	if !reflect.DeepEqual(c.ActiveCOS.Container.Rows, []domain.InventoryRow{kept}) {
+		t.Fatalf("pet bag after repair = %+v, want only the non-goods row", c.ActiveCOS.Container.Rows)
+	}
+	if !reflect.DeepEqual(transport.Container.Rows, []domain.InventoryRow{goods}) {
+		t.Fatalf("the repair touched a transport's cargo: %+v", transport.Container.Rows)
+	}
+	if got := goldOf(c); got != 6200 {
+		t.Fatalf("gold = %d, want 5000 + 12*100 refund", got)
+	}
+
+	before := c.Snapshot()
+	rt.RestoreTimedSkillJobs(testDivision, c.Name)
+	if !reflect.DeepEqual(before, c.Snapshot()) {
+		t.Fatal("a second load changed the character; the repair must converge")
 	}
 }
