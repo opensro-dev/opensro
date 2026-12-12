@@ -67,8 +67,12 @@ the maximum without refilling HP.
 
 The three stocked recovery kits use pet level and effective max HP for
 growth and Fellow pets. Small gives 4 HP per pet level plus 0.8% of max HP.
-Large gives 9 plus 1.6%, and x-large gives 12 plus 2.0%. The final amount is
-rounded to the nearest HP. Mounts and job transports use standard recovery.
+Large gives 9 plus 1.6%, and x-large gives 12 plus 2.0%. Only the level term gains
+half the active gear HP bonus. Round each term to the nearest HP, then add.
+A level 90 pet with +300% HP gear and 157,736 max HP gets 2,700 + 3,155 =
+5,855 HP from an x-large kit. With gear disabled at 39,434 HP it gets
+1,080 + 789 = 1,869 HP. Other max HP effects count only in the percentage
+term. Mounts and job transports use standard recovery.
 All three kits share the 1.1-second server HP lane.
 
 A combat pet death starts a 60-second owner-wide timer for combat pet revival

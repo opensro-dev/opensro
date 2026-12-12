@@ -31,16 +31,21 @@ func TestCombatPetRecoveryAmount(t *testing.T) {
 		kit   string
 		level uint8
 		hp    uint32
+		gear  float64
 		want  int64
 	}{
-		{"01", 90, 39_434, 675},
-		{"02", 90, 39_434, 1441},
-		{"03", 20, 2500, 290},
-		{"03", 90, 39_434, 1869},
-		{"03", 90, 100_000, 3080},
-		{"03", 90, 157_736, 4235},
+		{"01", 90, 39_434, 0, 675},
+		{"02", 90, 39_434, 0, 1441},
+		{"03", 20, 2500, 0, 290},
+		{"03", 90, 39_434, 0, 1869},
+		{"03", 90, 100_000, 0, 3080},
+		{"03", 90, 114_000, 189, 4381},
+		{"03", 90, 157_736, 300, 5855},
+		{"01", 90, 157_736, 300, 2162},
+		{"02", 90, 157_736, 300, 4549},
+		{"03", 20, 5000, 56.25, 408},
 	} {
-		if got := combatPetPotionHP("ITEM_ETC_COS_HP_POTION_"+c.kit, c.level, c.hp); got != c.want {
+		if got := combatPetPotionHP("ITEM_ETC_COS_HP_POTION_"+c.kit, c.level, c.hp, c.gear); got != c.want {
 			t.Errorf("kit %s, level %d, max HP %d: recovered %d, want %d", c.kit, c.level, c.hp, got, c.want)
 		}
 	}
@@ -58,6 +63,13 @@ func TestCombatPetWorldTransitionUpdatesMax(t *testing.T) {
 		pet.Training.Gear[i] = domain.PetGear{RefObjID: gear.ID + 30}
 	}
 	pet.CurrentHP = 4000
+	assertKit := func(want int64) {
+		t.Helper()
+		o := rt.newCosAbnormalOwnerForPet(testDivision, owner, pet, rt.Now().UnixMilli())
+		if got := combatPetPotionHP("ITEM_ETC_COS_HP_POTION_03", pet.Level, o.MaxHP(), o.gearHPPercent); got != want {
+			t.Fatalf("recovered %d HP with %.2f%% active gear, want %d", got, o.gearHPPercent, want)
+		}
+	}
 	ctf := instance.Pack(flagWarWorldDefinition, 1)
 
 	rt.setCombatPetWorld(owner, ctf)
@@ -65,11 +77,13 @@ func TestCombatPetWorldTransitionUpdatesMax(t *testing.T) {
 		t.Fatalf("restricted HP=%d or training still active", pet.CurrentHP)
 	}
 	assertCombatPetPublishedMax(t, rt.combatPetMaxFrames(owner, 0), 1000)
+	assertKit(1100)
 	rt.setCombatPetWorld(owner, instance.ID(domain.DefaultWorldInstance))
 	if pet.CurrentHP != 1000 || !rt.petExpansionAllowed(owner, pet) {
 		t.Fatalf("return refilled to %d HP or training stayed inactive", pet.CurrentHP)
 	}
 	assertCombatPetPublishedMax(t, rt.combatPetMaxFrames(owner, 0), 4000)
+	assertKit(2780)
 
 	suit := &enterworld.ItemRef{TypeIDs: [4]int64{3, 1, 7, int64(domain.JobHunter)}}
 	owner.MissionInventory = append(owner.MissionInventory, enterworld.InventoryRow{Slot: enterworld.JobSuitSlot, TypeFlags: suit.TypeFlags()})
@@ -79,6 +93,7 @@ func TestCombatPetWorldTransitionUpdatesMax(t *testing.T) {
 		t.Fatalf("job suit HP=%d or training still active", pet.CurrentHP)
 	}
 	assertCombatPetPublishedMax(t, rt.combatPetMaxFrames(owner, 0), 1000)
+	assertKit(1100)
 }
 
 /*
