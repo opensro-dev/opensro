@@ -713,6 +713,31 @@ test("macroPetFacts prefers the selected living companion and falls back to the 
 	assert.equal( idle.summonState, 1, "first bag stack of the summon ref" );
 });
 
+test("the hunger row never feeds a transport (BR-261211-1251-8C63)", () => {
+	// A selected trade transport carries no satiety. Read as 0 it was always
+	// hungry, and the server refuses HGP food to anything but an attack pet,
+	// so the row sent a refused use every re-arm: "Cannot find target" twice
+	// a second.
+	const potion = row( MACRO_ROW_PET_HUNGER, { item: 2, a: 50, b: 1 } );
+	const transport = loop.macroPetFacts( {
+		records: [ { gid: 7, band: 2, hp: 71000, dead: false, maxHp: 71000 } ],
+		selectedGid: 7,
+		vitals: [ { gid: 7, hp: 71000 } ],
+		bag: [],
+		summonRef: 0
+	} );
+	assert.equal( transport.present, true, "the transport still answers the HP and cure rows" );
+	assert.equal( loop.macroPotionWants( potion, MACRO_ROW_PET_HUNGER, facts(), 0, transport ), false );
+	const attackPet = loop.macroPetFacts( {
+		records: [ { gid: 8, band: 3, hp: 400, dead: false, maxHp: 400, satiety: 1000 } ],
+		selectedGid: 8,
+		vitals: [ { gid: 8, hp: 400 } ],
+		bag: [],
+		summonRef: 0
+	} );
+	assert.equal( loop.macroPotionWants( potion, MACRO_ROW_PET_HUNGER, facts(), 0, attackPet ), true );
+});
+
 test("combat pet recovery timer holds both growth pet macro steps", () => {
 	const payload = new Uint8Array( 4 );
 	const v = new DataView( payload.buffer );
