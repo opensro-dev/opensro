@@ -151,7 +151,7 @@ export function jobHonorView( input: JobHonorViewInput ): JobHonorOp[] {
 	if ( input.tile ) {
 		ops.push( { kind: "tile", path: input.tile, rect: [ ox + 16, oy + 44, JOB_HONOR_WIDTH - 32, 106 ] } );
 	}
-	text( "My honor", [ ox + 28, oy + 52, 300, 14 ], GOLD );
+	text( "My Job Honor", [ ox + 28, oy + 52, 300, 14 ], GOLD );
 	if ( !feed ) {
 		text( "Waiting for the ranking...", [ ox + 28, oy + 96, JOB_HONOR_WIDTH - 56, 14 ], WHITE, 1 );
 	} else if ( !feed.own.present ) {

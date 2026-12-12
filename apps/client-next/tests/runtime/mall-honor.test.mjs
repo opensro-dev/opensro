@@ -280,6 +280,7 @@ test("the renewal window grows one row under Bonus Silk for the Activity Honor b
 	assert.equal( row( plain, "Activity Honor" ), undefined );
 	const help = tall.find( op => op.kind === "help" && op.id === "item-mall-renewal-wallet-honor" );
 	assert.equal( help?.kind === "help" ? help.text : undefined, HONOR_WALLET_HELP );
+	assert.match( HONOR_WALLET_HELP, /Activity Honor.*\/honor.*Job Honor Rank/ );
 	assert.ok( honor.rect[1] + honor.rect[3] <= box( tall ).rect[1] + box( tall ).rect[3], "the row stays on the box" );
 });
 

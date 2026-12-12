@@ -375,9 +375,9 @@ pointUnit
 */
 func pointUnit(amount uint64) string {
 	if amount == 1 {
-		return "Honor Point"
+		return "Activity Honor Point"
 	}
-	return "Honor Points"
+	return "Activity Honor Points"
 }
 
 /*

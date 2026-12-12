@@ -27,7 +27,7 @@ import (
 const honorCommand = "/honor"
 
 const (
-	answerHonorBalance = "Honor Points: %d (this week: %d)."
+	answerHonorBalance = "Activity Honor: %d (this week: %d)."
 	answerHonorUsage   = "Usage: /honor"
 )
 

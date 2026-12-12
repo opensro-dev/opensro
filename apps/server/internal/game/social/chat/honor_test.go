@@ -36,7 +36,7 @@ func TestHonorCommandAnswersTheBalance(t *testing.T) {
 	}
 	for _, line := range []string{"/honor", "/HONOR", "  /Honor  "} {
 		answer, handled := chat.HonorCommand(character, line, balance)
-		if !handled || answer != "Honor Points: 1500 (this week: 300)." {
+		if !handled || answer != "Activity Honor: 1500 (this week: 300)." {
 			t.Fatalf("%q answered %q (handled %v)", line, answer, handled)
 		}
 	}
@@ -64,7 +64,7 @@ named chat line from "Honor" that a player could click and whisper
 ================
 */
 func TestHonorAnswerIsAStatusLine(t *testing.T) {
-	const answer = "Honor Points: 1500 (this week: 300)."
+	const answer = "Activity Honor: 1500 (this week: 300)."
 	body := chat.HonorAnswer(answer)
 	if _, _, _, named := chat.DecodeChatBroadcastNamed(body); named {
 		t.Fatalf("the answer decodes as a named chat line: % x", body)

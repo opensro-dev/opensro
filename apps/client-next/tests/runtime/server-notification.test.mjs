@@ -90,7 +90,13 @@ test("status lines reach only the message log, as gain lines with no sender to w
 	assert.equal( row?.value, text );
 	assert.equal( row?.category, "gain" );
 	assert.equal( row?.colorArgb, 0xff72f1c0 );
-	for ( const line of [ "You earned 1 Honor Point.", "You spent 3 Honor Points.", "Honor Points: 4" ] ) {
+	for (
+		const line of [
+			"You earned 1 Activity Honor Point.",
+			"You spent 3 Activity Honor Points.",
+			"Activity Honor: 4"
+		]
+	) {
 		const bytes = Buffer.concat( [ Buffer.from( [ 0x85, line.length, 0 ] ), Buffer.from( line, "utf16le" ) ] );
 		assert.equal( serverNotification( 0x3667, bytes )?.colorArgb, 0xff72f1c0 );
 	}
