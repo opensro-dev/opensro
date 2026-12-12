@@ -64,21 +64,6 @@ export interface TransformSkin {
 
 /*
 ================
-EntityAura
-
-Port-only, custom: a looping effect program (a path relative to the
-effect program bundle, as a skill stage's .efp resource) whose particles
-and meshes are multiplied by tint, each channel in [0, 1]. The server's
-reference row names it; nothing native carries one.
-================
-*/
-export interface EntityAura {
-	readonly effect: string;
-	readonly tint: readonly [number, number, number];
-}
-
-/*
-================
 EntityState
 
 Optional family records carry native spawn data without borrowing another
@@ -142,10 +127,6 @@ export interface EntityState {
 	readonly level?: number;
 	readonly maxHp?: number;
 	readonly countryByte9c?: number;
-	// Port-only, custom: an aura the reference wears for as long as it
-	// stands, an effect program looping on its root with its colour
-	// multiplied by tint (effects.ts auraActor).
-	readonly aura?: EntityAura;
 	readonly rarity?: number;
 	readonly rarityAuxIcon?: number;
 	// 861B00: a thief or hunter trade NPC's equipment variant (861720 indexes the trade equipment table).

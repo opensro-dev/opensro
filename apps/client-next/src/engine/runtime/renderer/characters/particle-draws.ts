@@ -28,10 +28,8 @@ import {
 	setTickMode,
 	writeParticleRow,
 	writeRetainedRow,
-	type ParticleStream,
-	type RetainedLook
+	type ParticleStream
 } from "./particle-streams";
-import { particleTintWord } from "@/engine/foundation/animation/particle-records";
 import type { GeometryDraw } from "../internal/gpu-contract";
 import type { CharacterEmitters } from "./character-emitters";
 import type { CharacterModifiers } from "./character-modifiers";
@@ -72,8 +70,6 @@ export function createParticleDraws( ports: ParticleDrawPorts ) {
 	const { poses, emitters, sockets, hooks, modifiers, mesh } = ports;
 	// One actor's inputs to its particle streams, refilled per actor.
 	const particleRow = createParticleRow();
-	// A retained row's opacity and tint, refilled per row.
-	const retainedLook: RetainedLook = { opacity: OPAQUE, tint: 0 };
 
 	/*
 	================
@@ -128,16 +124,15 @@ export function createParticleDraws( ports: ParticleDrawPorts ) {
 		hideRetiredRows( particles, rows.length );
 		for ( let i = 0; i < rows.length; i++ ) {
 			const actor = rows[i]!, history = emitters.history( actor.gid )!;
-			retainedLook.opacity = group.fading ? frame.opacity( actor ) : OPAQUE;
-			retainedLook.tint = particleTintWord( actor.particleTint );
+			const opacity = group.fading ? frame.opacity( actor ) : OPAQUE;
 			// No graph instance (the device runs no particle graphs): the
 			// row has nothing to draw, and no CPU graph stands in.
 			if ( !history.graph ) {
 				hideRow( particles, i );
 				continue;
 			}
-			if ( retainedRowChanged( particles, i, history, retainedLook ) ) {
-				writeRetainedRow( particles, i, history, retainedLook );
+			if ( retainedRowChanged( particles, i, history, opacity ) ) {
+				writeRetainedRow( particles, i, history, opacity );
 			}
 		}
 		particles.live = rows.length * particles.slots;
@@ -199,9 +194,10 @@ export function createParticleDraws( ports: ParticleDrawPorts ) {
 			if ( first.live !== rows.length * first.slots ) return false;
 			for ( let i = 0; i < rows.length; i++ ) {
 				const actor = rows[i]!, history = emitters.history( actor.gid );
-				retainedLook.opacity = group.fading ? frame.opacity( actor ) : OPAQUE;
-				retainedLook.tint = particleTintWord( actor.particleTint );
-				if ( !history?.graph || retainedRowChanged( first, i, history, retainedLook ) ) return false;
+				if (
+					!history?.graph ||
+					retainedRowChanged( first, i, history, group.fading ? frame.opacity( actor ) : OPAQUE )
+				) return false;
 			}
 			for ( let p = 0; p < batch.draws.length; p++ ) {
 				if ( !retain( batch.draws[p]! ) ) return false;

@@ -103,7 +103,7 @@ import { importedModelBasis, nativeRootOffset } from "@/engine/foundation/render
 import { SPINE_AIM_BONE } from "@/engine/foundation/animation/spine-aim";
 import { createSpineAims } from "./spine-aims";
 import type { CastState, GameplayState, Pose, VitalState } from "@/engine/contracts/gameplay";
-import type { EntityAura, EntityState } from "@/engine/contracts/world";
+import type { EntityState } from "@/engine/contracts/world";
 import { characterHeadingYaw, nativeHeadingYaw, radians, type Radians } from "@/engine/foundation/math/angles";
 import { hawkInitial, hawkEvent, hawkAnimation, stepHawk, type HawkState } from "@/engine/foundation/animation/hawk";
 import { hypot3 } from "@/engine/foundation/math/hypot";
@@ -328,37 +328,6 @@ CICCos_EquipOwnerReferenceAppearance (8554E0): a COS whose type word is band
 function isCapturedMonster( entity: import("@/engine/contracts/world").EntityState ): boolean {
 	const tid = entity.tidWord ?? 0;
 	return entity.kind === "cos" && (tid & 0x7fe) === 0x1c6 && (tid & 0xf800) === CAPTURED_MONSTER_TYPE;
-}
-/*
-================
-auraActor
-
-Port-only, custom: an entity's aura (contracts/world.ts EntityAura) as
-one looping effect program on its holder's root, as a persistent stage's
-.efp resource is drawn; its tint multiplies the program's particles and
-meshes alike.
-================
-*/
-function auraActor( gid: number, holder: number, pose: CharacterActor["pose"], aura: EntityAura ): CharacterActor {
-	return {
-		gid,
-		model: effectProgramModel( aura.effect ),
-		pose,
-		clip: "effect",
-		time: 0,
-		loop: true,
-		scale: 1,
-		pickable: false,
-		materialTint: aura.tint,
-		particleTint: aura.tint,
-		attachment: {
-			gid: holder,
-			bone: "",
-			root: true,
-			basis: stageAttachmentBasis( aura.effect ),
-			offset: [ 0, 0, 0 ]
-		}
-	};
 }
 /*
 ================
@@ -2062,23 +2031,6 @@ export function createCharacterEffects(
 							}, actor ${entity.gid}, reference ${entity.refObjId}: ${String( error )}`;
 						}
 					}
-				}
-				// Port-only, custom: a reference's aura rides the persistent rows,
-				// so it is admitted, drawn and dropped with the state effects.
-				for ( let auraIndex = 0; auraIndex < entities.length; auraIndex++ ) {
-					const entity = entities[auraIndex]!, aura = entity.aura;
-					if ( !aura ) continue;
-					const key = `${entity.gid}:aura:${aura.effect}:${aura.tint.join( "," )}`;
-					wantedPersistent.add( key );
-					const owner = presentation.get( entity.gid );
-					if ( !owner || persistent.has( key ) ) continue;
-					const actor = auraActor( allocate(), entity.gid, owner.pose, aura );
-					const held = [ ...persistent.values() ].reduce( ( n, row ) => n + row.actors.length, 0 );
-					if ( 1 + active.size + held > EFFECT_ACTOR_BUDGET ) {
-						budgetGaveWay++;
-						continue;
-					}
-					if ( ready( actor.model ) ) persistent.set( key, { started: now, actors: [ actor ] } );
 				}
 				persistent.forEach( ( _value, key ) => {
 					if ( !wantedPersistent.has( key ) ) persistent.delete( key );

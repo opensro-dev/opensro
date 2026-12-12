@@ -60,7 +60,7 @@ struct Actor {
 	clock: vec4f,		// time, opacity, graph tick fraction
 	palette: mat4x4f,
 	follow: mat4x4f,	// the holder's turn and move since the graph's tick
-	pivot: vec4f,		// the holder's position at that tick; w, the tint word
+	pivot: vec4f,		// the holder's position at that tick
 }
 struct Params {
 	shape: vec4u,		// slots per actor, slots, graph, view mode
@@ -445,17 +445,6 @@ fn retainedActor( actor: ptr<function, Actor>, params: ptr<function, Params> ) -
 	return true;
 }
 
-// The RGB an actor's particles are multiplied by: its tint word
-// (particle-records.ts particleTintWord, 8 bits a channel plus one), or
-// white for the zero word. Port-only, custom.
-fn tintOf( word: f32 ) -> vec3f {
-	if ( word < 1.0 ) {
-		return vec3f( 1.0 );
-	}
-	let packed = u32( word ) - 1u;
-	return vec3f( f32( ( packed >> 16u ) & 255u ), f32( ( packed >> 8u ) & 255u ), f32( packed & 255u ) ) / 255.0;
-}
-
 // Record vec4 i of a slot: of the retained batch's graph state page at
 // word base, or of the arena's records at vec4 base.
 fn rec( graph: bool, base: u32, i: u32 ) -> vec4f {
@@ -485,8 +474,6 @@ fn main( @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) l
 		bitcast<vec4f>( frame[row + 3u] ), bitcast<vec4f>( frame[row + 4u] ) ), mat4x4f(
 		bitcast<vec4f>( frame[row + 5u] ), bitcast<vec4f>( frame[row + 6u] ),
 		bitcast<vec4f>( frame[row + 7u] ), bitcast<vec4f>( frame[row + 8u] ) ), bitcast<vec4f>( frame[row + 9u] ) );
-	// Read before a retained row's pivot is replaced by its graph frame's.
-	let tint = tintOf( actor.pivot.w );
 	if ( graph ) {
 		// A retained row reads its records in place (its record source); a
 		// row on another page is another batch's, and past its count, or
@@ -589,7 +576,6 @@ fn main( @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) l
 		color = frames[start + index] * ( 1.0 - blend ) + frames[start + next] * blend;
 		window = frames[start + count + index];
 	}
-	color = vec4f( color.rgb * tint, color.a );
 	instances[output] = Instance(
 		instance,
 		vec4f( actor.clock.y, 0.0, 0.0, 0.0 ),

@@ -399,7 +399,6 @@ export function createActorSnapshots() {
 			} else target.bloodEffects = [ ...source.bloodEffects ];
 		} else target.bloodEffects = undefined;
 		target.materialTint = copyVector( target.materialTint, source.materialTint );
-		target.particleTint = copyVector( target.particleTint, source.particleTint );
 		target.heightFactor = source.heightFactor;
 		target.effectBaseScale = source.effectBaseScale;
 		target.absoluteEffectScale = source.absoluteEffectScale;
@@ -500,11 +499,6 @@ export function createActorSnapshots() {
 				actor.materialTint.some( v => !Number.isFinite( v ) || v < 0 || v > 1 ))
 		) throw Error( "Invalid character material tint" );
 		if (
-			actor.particleTint &&
-			(actor.particleTint.length !== 3 ||
-				actor.particleTint.some( v => !Number.isFinite( v ) || v < 0 || v > 1 ))
-		) throw Error( "Invalid effect particle tint" );
-		if (
 			actor.emissionEnd !== undefined && (!Number.isFinite( actor.emissionEnd ) || actor.emissionEnd < 0)
 		) throw Error( "Invalid effect emission end" );
 		if (
@@ -561,7 +555,6 @@ export function createActorSnapshots() {
 						pointLight: undefined,
 						bloodEffects: undefined,
 						materialTint: undefined,
-						particleTint: undefined,
 						effectAnchor: undefined,
 						boneRotation: undefined
 					};
@@ -685,7 +678,6 @@ export function createActorSnapshots() {
 							pointLight: undefined,
 							bloodEffects: undefined,
 							materialTint: undefined,
-							particleTint: undefined,
 							effectAnchor: undefined,
 							boneRotation: undefined
 						};

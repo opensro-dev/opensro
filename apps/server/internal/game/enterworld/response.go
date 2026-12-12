@@ -79,26 +79,6 @@ type RefObjRow struct {
 	// Pointer-to-slice keeps RefObjRow comparable for the pinned monster
 	// fixture while JSON still emits the exact array shape for NPC rows.
 	NpcTalkStoreGroups *[]simulation.NpcTalkStoreGroup `json:"npcTalkStoreGroups,omitempty"`
-	// Aura is port-only, custom: an effect program the reference's
-	// entities wear for as long as they stand (client entity-aura.ts).
-	// Nil on every native row; a pointer keeps RefObjRow comparable.
-	Aura *RefAura `json:"aura,omitempty"`
-}
-
-/*
-================
-RefAura
-
-A reference row's aura, port-only, custom: Effect is an effect program
-path relative to the client's effect bundle, as a skill stage's .efp
-resource ("monster/skill_nachal_attack1_motion_wait.efp"); Tint is the
-RGB, each channel in [0, 1], its particles and meshes are multiplied by.
-The client refuses a catalog whose aura breaks either rule.
-================
-*/
-type RefAura struct {
-	Effect string     `json:"effect"`
-	Tint   [3]float64 `json:"tint"`
 }
 
 /*
