@@ -103,6 +103,16 @@ Pose
 Coordinates remain local to the native region, with height on the Y axis.
 ================
 */
+/*
+================
+SpectatorFocus
+
+Port-only, custom (server SRO_PVP_QUEUE): a ranked duel spectator's eye,
+in a pose's region terms (world-camera.ts spectatorFocus).
+================
+*/
+export type SpectatorFocus = Pick<Pose, "regionId" | "x" | "y" | "z">;
+
 export interface Pose {
 	readonly regionId: number;
 	readonly x: number;
@@ -649,6 +659,11 @@ export type GameplayCommand =
 		readonly mode: import("./pvp-duel").PvpDuelMode;
 		readonly page: number;
 	}
+	// The spectators' asks: one page of the running matches, watch one,
+	// stop watching.
+	| { readonly kind: "pvp-duel-matches"; readonly page: number; }
+	| { readonly kind: "pvp-duel-watch"; readonly id: number; }
+	| { readonly kind: "pvp-duel-unwatch"; }
 	// The Title window's ask (#3502, title-window.ts): the window
 	// opened; the worker sends 0x7FDB and the answer is the owned set.
 	| { readonly kind: "title-window"; }

@@ -281,6 +281,22 @@ targets). The flight keeps the native fYaw for its own arc offset
 function programPlacementYaw( nativeYaw: number ): Radians {
 	return radians( -nativeYaw );
 }
+/*
+================
+launchOrigin
+
+Where a firework launches. 74F540 places the effect on the user's object as
+the client holds it when the use arrives. The source the 0x3449 event
+snapshots is the worker's entity row, and the local player's row keeps its
+wire/spawn position while the movement owner walks it: launched from there,
+every firework rose where the player entered the world, off screen and out
+of earshot. The step's byGid row carries the live pose, so the caller passes
+it when the source is still indexed, else the snapshot.
+================
+*/
+function launchOrigin( at: Pick<EntityState, "regionId" | "x" | "y" | "z" | "heading"> ) {
+	return { regionId: at.regionId, x: at.x, y: at.y, z: at.z, yaw: nativeHeadingYaw( at.heading ) };
+}
 /** One decoded stage binding; see stageBinding. */
 type StageBinding = {
 	readonly bone: string | null;
@@ -440,6 +456,9 @@ export function createCharacterEffects(
 			event: import("@/engine/contracts/orb").ItemEffectFeedback;
 			clock: ItemEffectClock;
 			hostGid: number;
+			// Where a firework launches: the source's position on the first
+			// step that holds the row (launchOrigin).
+			origin?: ReturnType<typeof launchOrigin>;
 			children: {
 				serial: number;
 				at: number;
@@ -3208,6 +3227,9 @@ export function createCharacterEffects(
 				// captured host; they never borrow a combat cast or its lifetime.
 				external.forEach( ( row, id ) => {
 					const { event } = row, reference = itemReference?.( event.item );
+					// Captured before the catalogues can hold the row back, so a
+					// cold first use still launches where its user stood.
+					const origin = row.origin ??= launchOrigin( byGid.get( event.source.gid ) ?? event.source );
 					if ( !catalog || !namedCatalog || !models || !reference ) return;
 					const flags = event.typeFlags,
 						consumable = !(flags & 2) && (flags & 0x1c) === 0xc && (flags & 0x60) === 0x60,
@@ -3258,15 +3280,7 @@ export function createCharacterEffects(
 					if ( !firework && !currentOwner ) return;
 					const host = firework ? reference.model : undefined;
 					if ( firework && !host ) return;
-					const base = firework ?
-						{
-							regionId: event.source.regionId,
-							x: event.source.x,
-							y: event.source.y,
-							z: event.source.z,
-							yaw: nativeHeadingYaw( event.source.heading )
-						} :
-						currentOwner!.pose;
+					const base = firework ? origin : currentOwner!.pose;
 					let admitted = !host || ready( host.glb );
 					for ( let stageIndex2 = 0; stageIndex2 < stages.length; stageIndex2++ ) {
 						const stage = stages[stageIndex2]!;

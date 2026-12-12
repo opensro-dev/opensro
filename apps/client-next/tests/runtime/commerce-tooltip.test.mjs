@@ -17,7 +17,18 @@ const { commerceTooltip, mallTitle, mallTooltipRows } = await import(
 );
 
 // Independent translated labels catch accidental raw-symbol output.
-const mallCopy = { rollOfCloth: "ROLL", silk: "SILK", giftSilk: "GIFT" };
+/** @type {Record<string, string>} */
+const MALL_WORDS = {
+	UIIT_STT_ROLL_OF_CLOTH: "ROLL",
+	UIIT_STT_SILKMALL_SILK: "SILK",
+	UIIT_CTL_SILK_INQUIRY_GET_SILK: "GIFT",
+	UIIT_STT_TC_HONOR_POINT: "HONOR",
+	UIIT_STT_SILKMALL_P_POINT: "P",
+	UIIT_STT_PRICE: "PRICE",
+	UIIT_STT_GOLD: "GOLD"
+};
+/** @param {string} key */
+const mallCopy = key => MALL_WORDS[key] ?? key;
 
 /**
  * @param {object} [fields]
@@ -181,6 +192,18 @@ test("an authored bit prints at zero; points author no price row", () => {
 	);
 	assert.deepEqual( mallTooltipRows( mallOffer( { currencyMask: 16 } ), mallCopy ), [] );
 	assert.deepEqual( mallTooltipRows( mallOffer(), mallCopy ), [] );
+});
+
+test("an Honor Shop good prints the shop's gold and honor rows, never silk (owner 2026-12-11)", () => {
+	// Gold carries thousands separators as every mall gold price does (owner, 2026-12-12).
+	assert.deepEqual(
+		mallTooltipRows( mallOffer( { honor: 30, gold: 50000 } ), mallCopy ).map( row => row.value ),
+		[ " ", "PRICE : 50,000 GOLD", "HONOR : 30P" ]
+	);
+	assert.deepEqual(
+		mallTooltipRows( mallOffer( { honor: 8, gold: 0 } ), mallCopy ).map( row => row.value ),
+		[ " ", "HONOR : 8P" ]
+	);
 });
 
 test("a Devil's Spirit offer prints its honor price (the #5860 fold)", () => {

@@ -9,8 +9,10 @@ runs:
 	- opponents are enemies during a round and untouchable during the
 	  countdown, the reset and the verdict; teammates are allies;
 	- nobody outside the match can hit, heal or buff a fighter, and a
-	  fighter can do none of it to them (monsters are not players and
-	  stay as they are: a monster's kill loses the round);
+	  fighter can do none of it to them;
+	- no monster sees a fighter: none acquires, chases, strikes or
+	  splashes them until they go home (PlayerSealedFromMonsters), so a
+	  wandering monster never decides a round;
 	- a fighter's death is a team death (pk.DeathTeam, as the Battle
 	  Arena's: no EXP loss, no drop, no murder, no PK point);
 	- a fighter's own rebirth request is consumed: the match stands the
@@ -21,7 +23,11 @@ runs:
 	  regions, aggression and PK limits, so a no-battle patch inside the
 	  fight's radius is no hiding place and a fighter at the PK cap can
 	  still fight;
+	- each side wears an event team (pvpDuelTeam), so the client admits
+	  the attack on an opponent and names the sides;
 	- the return and reverse return scrolls are refused;
+	- a spectator (pvpduel_watch.go) is sealed from every player and
+	  every monster, and refused the scrolls too;
 	- a logout forfeits the match for the leaver's side and saves the
 	  leaver at home, so the next login starts where the match began.
 
@@ -102,6 +108,9 @@ func (rt *Runtime) pvpDuelRelationOf(a, b *enterworld.Character) pvpDuelRelation
 	ma, fa := event.matchOf(a)
 	mb, fb := event.matchOf(b)
 	switch {
+	case event.watchers[a.ID] != nil || event.watchers[b.ID] != nil:
+		// A spectator reaches nobody and nobody reaches them.
+		return pvpDuelSealed
 	case ma == nil && mb == nil:
 		return pvpDuelUnrelated
 	case ma != mb:
@@ -136,6 +145,25 @@ func (rt *Runtime) pvpDuelAttackRefusal(caster, target *enterworld.Character) (u
 
 /*
 ================
+pvpDuelHolds
+
+Whether the character is in a match, its verdict included: the duel
+stands its fallen up until the trip home (rebirth.go).
+================
+*/
+func (rt *Runtime) pvpDuelHolds(c *enterworld.Character) bool {
+	event := rt.pvpDuel
+	if event == nil {
+		return false
+	}
+	event.mu.Lock()
+	defer event.mu.Unlock()
+	match, _ := event.matchOf(c)
+	return match != nil
+}
+
+/*
+================
 pvpDuelFighting
 
 Whether the character fights in a match that has no verdict yet.
@@ -150,6 +178,37 @@ func (rt *Runtime) pvpDuelFighting(c *enterworld.Character) bool {
 	defer event.mu.Unlock()
 	match, _ := event.matchOf(c)
 	return match != nil && match.phase != wire.PvpDuelPhaseOver
+}
+
+/*
+================
+PlayerSealedFromMonsters
+
+Whether a player fights in a match, verdict included, so the monsters
+leave them be (the monster leg, area victims and attack commands ask).
+Asked for every player at every monster leg: the switch off or no
+match running answers before the character lookup.
+================
+*/
+func (rt *Runtime) PlayerSealedFromMonsters(division string, playerGID uint32) bool {
+	event := rt.pvpDuel
+	if event == nil {
+		return false
+	}
+	event.mu.Lock()
+	idle := len(event.fighting) == 0 && len(event.watchers) == 0
+	event.mu.Unlock()
+	if idle {
+		return false
+	}
+	c := rt.findCharacterByGid(division, playerGID)
+	if c == nil {
+		return false
+	}
+	event.mu.Lock()
+	defer event.mu.Unlock()
+	match, _ := event.matchOf(c)
+	return match != nil || event.watchers[c.ID] != nil
 }
 
 /*
@@ -176,7 +235,7 @@ which the v1.150 client does not word, and the duel's own notice.
 ================
 */
 func (rt *Runtime) pvpDuelEscapeRefused(c *enterworld.Character, result *OpResult) bool {
-	if !rt.pvpDuelFighting(c) {
+	if !rt.pvpDuelFighting(c) && !rt.pvpDuelWatching(c) {
 		return false
 	}
 	*result = itemUseFailure(errCodeArenaReturn)
@@ -204,8 +263,10 @@ func (rt *Runtime) pvpDuelLogoutLeave(division, name string) {
 			rt.pvpDuelPush(seat.division, seat.name, pvpDuelFrame(wire.EncodePvpDuelRefusal(wire.PvpDuelRefusePartner)), rt.pvpDuelStatusFrame(seat.division, seat.id))
 		}
 	}
+	rt.pvpDuelWatcherLogout(c)
 	event.mu.Lock()
 	event.forgetAsks(c.ID)
+	event.forgetListener(c.ID)
 	match, f := event.matchOf(c)
 	if f != nil {
 		f.gone = true
@@ -218,6 +279,7 @@ func (rt *Runtime) pvpDuelLogoutLeave(division, name string) {
 	home.Spawn = f.home
 	rt.deps.Update(c, "pvp-duel-logout-home", func() bool {
 		writeBackWorld(c, home)
+		c.EventMembership = nil
 		return true
 	})
 	if !event.draining.Load() {

@@ -50,7 +50,7 @@ func TestHonorUtilityGoodsLeaveTheMall(t *testing.T) {
 			{Code: "TRANSPORT", ItemIDs: []uint32{62003}},
 			{Code: "STORAGE", ItemIDs: []uint32{62004}},
 		}}
-		rt.withholdHonorUtility(mall)
+		withholdHonorUtility(mall, rt.deps.ItemReferences(), rt.mallRules())
 		if len(mall.Offers) != len(tc.want) {
 			t.Fatalf("off %t: kept %+v, want %v", tc.off, mall.Offers, tc.want)
 		}

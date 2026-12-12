@@ -82,6 +82,13 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 	mallP2WScrollsOff, _ := commerce.MallP2WScrollsOffFromEnv()
 	mallPowerItemsOff, _ := commerce.MallPowerItemsOffFromEnv()
 	earnGoods, _ := commerce.HonorEarnGoodsFromEnv()
+	pricing := mallPricingFromEnv()
+	rondoNow := "is listed for silk"
+	silkNow := "Silk still buys convenience and looks"
+	if pricing.converts() {
+		rondoNow = "is listed for Activity Honor and gold"
+		silkNow = "Silk buys only looks: the wardrobe (dresses, hats and attachments), the stall booths and the global chat; the mall's other goods cost Activity Honor and gold (see the honor goods row)"
+	}
 	nasrunDropsOn := nasrun.UniqueDropsEnabled(os.Getenv)
 	nasrunMallNow := "The Item Mall lists Spirits and extension gear, and with SRO_MALL_CATEGORIES on also the authored Sabakun's Jewel offer."
 	if nasrunDropsOn {
@@ -343,7 +350,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Beta balance: the outfits were already in the game data."},
 		{Flag: commerce.EnvMallCategories, On: mallCategoriesOn,
 			Native: "The Item Mall's categories are the v1.150 shops: Expendables, Avatar, Pet, Premium and Alchemy.",
-			Now:    "A HOT shop joins them with Halloween exclusives and recommended goods, Premium and Alchemy gain tabs of their own, and the Destruction Rondo is listed for silk.",
+			Now:    "A HOT shop joins them with Halloween exclusives and recommended goods, Premium and Alchemy gain tabs of their own, and the Destruction Rondo " + rondoNow + ".",
 			Why:    "Owner ask (#3257): the later mall's shape. It is the v1.696 client's own layout (#3916), so it stands by default; SRO_MALL_CATEGORIES=off is the operator opt-out back to the shipped mall."},
 		{Flag: commerce.EnvMallP2WScrollsOff, On: mallP2WScrollsOff,
 			Native: "The Item Mall sells damage increase and absorption scrolls, resurrection scrolls and the instant return scroll.",
@@ -351,35 +358,35 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Owner decision (2026-11-28): silk must not buy a combat edge. The high-speed return scroll came back (owner, 2026-11-30): a faster trip to town is no combat edge. The gender switch tools left too (owner, 2026-12-06): silk must not replace farming a set. The resurrection and 10% damage scrolls came back as gold goods and loot, never for honor (owner, 2026-12-10): honor that buys damage would pay the fights' winners twice."},
 		{Flag: commerce.EnvMallPowerItemsOff, On: mallPowerItemsOff,
 			Native: "The Item Mall sells reinforcement stones, runes, instant potions, Gacha Cards, growth pets, premium and time tickets and EXP boosters for silk.",
-			Now:    "The Item Mall no longer sells them: the stones, runes and instant potions sell for gold at NPC shops, and the cards, pets and tickets come from play. Silk still buys convenience and looks, and items a player already owns keep working.",
+			Now:    "The Item Mall no longer sells them: the stones, runes and instant potions sell for gold at NPC shops, and the cards, pets and tickets come from play. " + silkNow + ", and items a player already owns keep working.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": power and growth speed are earned in the game, not bought with silk."},
 		{Flag: commerce.EnvHonorEarnGoods, On: len(earnGoods) > 0,
 			Native: "Gacha Cards, premium and time tickets, EXP boosters, pets, rides and transports are Item Mall goods.",
-			Now:    "Every town's Honor Shop sells them for Activity Honor (Gacha Card 8, tickets 2 to 140 with the skill-only ones at about 60% of the full ticket, boosters 6 to 24); the attack and fellow pets cost 30 honor plus four hours of median level 80-90 gold; the ability pets (Pikachu and the other loot pickers), rides (the Beetle among them) and transports 15 honor plus two hours, and the Item Mall no longer sells those for silk; the degree 9 Immortal and Astral stones 4 and 6 honor plus half Jangan's gold; the Instant and Reverse Return Scrolls 1 honor; the armor gender switch tools 2 to 5. Each is bound to the character who buys it, and a character buys at most 3 Gacha Cards and 2 booster uses an honor day. The original honor shops' 25 sealed weapons (1,000 to 6,000 honor) leave the shelves: sealed gear comes from uniques, the hunt and Magic POP.",
+			Now:    "Activity Honor buys them, at one price wherever they are sold: Gacha Card 8, tickets 2 to 140 with the skill-only ones at about 60% of the full ticket, boosters 6 to 24; the attack and fellow pets 30 honor plus four hours of median level 80-90 gold; the ability pets (Pikachu and the other loot pickers), rides (the Beetle among them) and transports 15 honor plus two hours; the degree 9 Immortal and Astral stones 4 and 6 honor plus half Jangan's gold; the Instant and Reverse Return Scrolls 1 honor; the armor gender switch tools 2 to 5. The Item Mall sells most of them beside its silk goods, and the storage keepers' Honor Shops sell the rest. Every other good the mall still sold for silk costs Activity Honor and gold too, at an ability pet's rate (88 silk is 15 honor and two hours of gold): the skill restoration potions, the reset scrolls, the expansions, the potion bags and the arrows among them. Silk buys only the wardrobe, the stall booths and the global chat. Each honor good is bound to the character who buys it, and a character buys at most 3 Gacha Cards and 2 booster uses an honor day. The original honor shops' 25 sealed weapons (1,000 to 6,000 honor) leave the shelves: sealed gear comes from uniques, the hunt and Magic POP.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": honor is earned only by playing and is per character, so neither silk nor an alt account can buy power."},
 		{Flag: action.EnvNameChangeScroll, On: action.NameChangeScrollFromEnv(),
 			Native: "A character's name never changes.",
-			Now:    "The Item Mall sells a name-change scroll for 500 silk; the new name applies at the next login, renames cool down for 30 days, and the old name stays reserved for 90 days.",
+			Now:    "The Item Mall sells a name-change scroll for " + pricing.priceText(action.NameChangePriceSilk) + "; the new name applies at the next login, renames cool down for 30 days, and the old name stays reserved for 90 days.",
 			Why:    "Owner decision (#1689): a paid, rate-limited way to fix a name."},
 		{Flag: commerce.EnvStatResetScroll, On: commerce.ResetScrollEnabledFromEnv(commerce.ResetScrolls[commerce.StatReset]),
 			Native: "Stat points come back only through the level-tier recall scrolls.",
-			Now:    "The Item Mall sells a Stat Recall (All Levels) for 690 silk: every stat point you spent comes back, at any level.",
+			Now:    "The Item Mall sells a Stat Recall (All Levels) for " + pricing.priceText(commerce.ResetScrolls[commerce.StatReset].Silk) + ": every stat point you spent comes back, at any level.",
 			Why:    "Owner decision (2026-11-21): one stat reset for every level."},
 		{Flag: commerce.EnvSkillResetScroll, On: commerce.ResetScrollEnabledFromEnv(commerce.ResetScrolls[commerce.SkillReset]),
 			Native: "Skill and mastery points come back one rank at a time, for gold and restoration potions.",
-			Now:    "The Item Mall sells a Scroll of Skill Restore for 690 silk: every skill is forgotten, every mastery goes back to 0 and every spent point comes back.",
+			Now:    "The Item Mall sells a Scroll of Skill Restore for " + pricing.priceText(commerce.ResetScrolls[commerce.SkillReset].Silk) + ": every skill is forgotten, every mastery goes back to 0 and every spent point comes back.",
 			Why:    "Owner decision (2026-11-21): a full build change for silk."},
 		{Flag: commerce.EnvWeaponSwitchScroll, On: equipSwitchOn(commerce.EnvWeaponSwitchScroll),
 			Native: "A weapon keeps its kind for good.",
-			Now:    "The Item Mall sells a weapon switch scroll for 1490 silk: use it on a weapon in the bag to turn it into another kind, Chinese or European, of the same degree, grade and seal; its plus and blue options are kept.",
+			Now:    "The Item Mall sells a weapon switch scroll for " + pricing.priceText(commerce.EquipSwitchScrolls[commerce.SwitchWeapon].Silk) + ": use it on a weapon in the bag to turn it into another kind, Chinese or European, of the same degree, grade and seal; its plus and blue options are kept.",
 			Why:    "Owner decision: try another build without farming the weapon again."},
 		{Flag: commerce.EnvArmorSwitchScroll, On: equipSwitchOn(commerce.EnvArmorSwitchScroll),
 			Native: "Armor and shields keep their race for good.",
-			Now:    "The Item Mall sells an armor switch scroll for 990 silk: use it on armor or a shield in the bag to turn it into the same piece of the other race (robe and garment, light armor and protector, heavy armor and armor); its plus and blue options are kept.",
+			Now:    "The Item Mall sells an armor switch scroll for " + pricing.priceText(commerce.EquipSwitchScrolls[commerce.SwitchArmor].Silk) + ": use it on armor or a shield in the bag to turn it into the same piece of the other race (robe and garment, light armor and protector, heavy armor and armor); its plus and blue options are kept.",
 			Why:    "Owner decision (2026-11-21): change race without farming the gear again."},
 		{Flag: commerce.EnvAccessorySwitchScroll, On: equipSwitchOn(commerce.EnvAccessorySwitchScroll),
 			Native: "Accessories keep their race for good.",
-			Now:    "The Item Mall sells an accessory switch scroll for 990 silk: use it on an earring, necklace or ring in the bag to turn it into the same accessory of the other race; its plus and blue options are kept.",
+			Now:    "The Item Mall sells an accessory switch scroll for " + pricing.priceText(commerce.EquipSwitchScrolls[commerce.SwitchAccessory].Silk) + ": use it on an earring, necklace or ring in the bag to turn it into the same accessory of the other race; its plus and blue options are kept.",
 			Why:    "Owner decision (2026-11-21): change race without farming the gear again."},
 		{Flag: simulation.EnvBetaPlayerMap, On: simulation.BetaPlayerMapEnabled(),
 			Native: "The world map shows only your own position.",

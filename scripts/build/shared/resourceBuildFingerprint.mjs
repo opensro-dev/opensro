@@ -48,6 +48,7 @@ import { buildStatePath } from "../../lib/generatedRoot.mjs";
 import { cachedServerExportsKey } from "../char/npcModelRoster.mjs";
 import { codeClosure } from "./codeStamp.mjs";
 import { openFileHashCache } from "./fileHashCache.mjs";
+import { sha256File } from "./hash.mjs";
 import { answerDigests, buildSettings, setting } from "../../lib/buildSettings.mjs";
 import { readJsonOrUndefined } from "./jsonOut.mjs";
 import { writeStateFile } from "./stateFile.mjs";
@@ -67,6 +68,7 @@ import { ARCHIVE_SUFFIX, GAME_ARCHIVES } from "../../lib/gameTree.mjs";
 
 // The live pack index a release lays its packs out against (build-settings.json).
 const PACK_BASELINE_ENV = "SRO_ASSET_PACK_BASELINE";
+const PUBLISHED_IDENTITIES_ENV = "SRO_PUBLISHED_IDENTITIES";
 // The settings document's kind of a row that names a source (build_env.py).
 const SOURCE_KIND = "source";
 // A source setting's root label: the setting's name, never its path text.
@@ -456,7 +458,9 @@ Each named source setting (a client folder, a database, a font face) as
 a root under its name, keyed by its files' size and mtime. The settings
 part answers a source only as named, so that a path's spelling never
 misses the skip; the files it names are keyed here instead, wherever
-they sit. The pack baseline has its own root (packBaselineRoot).
+they sit. The small identity pin travels with the freeze. Read its bytes
+even when a checkout preserves its size and timestamp (ops #625). The
+pack baseline has its own root (packBaselineRoot).
 ================
 */
 function sourceRoots() {
@@ -466,6 +470,7 @@ function sourceRoots() {
 	);
 	return named.sort().map( name => ({
 		label: SOURCE_ROOT_PREFIX + name,
+		contentFile: name === PUBLISHED_IDENTITIES_ENV,
 		absolutePath: path.resolve( rebuildRoot, values[name] )
 	}) );
 }
@@ -670,7 +675,11 @@ async function collectRoot( root, lines, hashes ) {
 	}
 
 	if ( rootStat.isFile() ) {
-		lines.push( await fileLine( root.label, root.absolutePath, rootStat, root.source, hashes ) );
+		if ( root.contentFile ) {
+			lines.push( `${root.label}|sha256|${await sha256File( root.absolutePath )}` );
+		} else {
+			lines.push( await fileLine( root.label, root.absolutePath, rootStat, root.source, hashes ) );
+		}
 		return;
 	}
 

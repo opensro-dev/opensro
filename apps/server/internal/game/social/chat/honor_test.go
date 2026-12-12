@@ -11,6 +11,7 @@ score; extra words answer the usage; any other line is not the command.
 package chat_test
 
 import (
+	"bytes"
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
@@ -54,17 +55,21 @@ func TestHonorCommandAnswersTheBalance(t *testing.T) {
 
 /*
 ================
-TestHonorLinesArePrivateWhispers
+TestHonorAnswerIsAStatusLine
 
-The honor lines (the /honor answer, the award and purchase lines) are a
-named whisper from "Honor": the chat log of the one player they are
-sent to, never the shard notice channel and its banner.
+The /honor answer rides the status channel, as the award and purchase
+lines do: the message log of the one player it is sent to, never a
+named chat line from "Honor" that a player could click and whisper
+(owner, 2026-12-11), and never the shard notice banner.
 ================
 */
-func TestHonorLinesArePrivateWhispers(t *testing.T) {
-	frame := wire.PrivateLineFrame("Honor", "Honor Points: 1500 (this week: 300).")
-	chatType, sender, text, ok := chat.DecodeChatBroadcastNamed(frame.Payload)
-	if frame.Opcode != chat.OpChatBroadcast || !ok || chatType != chat.ChatTypeWhisper || sender != "Honor" || text != "Honor Points: 1500 (this week: 300)." {
-		t.Fatalf("private line = %d %q %q ok=%v (opcode %#x)", chatType, sender, text, ok, frame.Opcode)
+func TestHonorAnswerIsAStatusLine(t *testing.T) {
+	const answer = "Honor Points: 1500 (this week: 300)."
+	body := chat.HonorAnswer(answer)
+	if _, _, _, named := chat.DecodeChatBroadcastNamed(body); named {
+		t.Fatalf("the answer decodes as a named chat line: % x", body)
+	}
+	if !bytes.Equal(body, wire.StatusNotificationFrame(answer).Payload) || body[0] != wire.StatusNoticeChannel {
+		t.Fatalf("answer body % x, want the status line", body)
 	}
 }

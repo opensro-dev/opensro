@@ -122,11 +122,14 @@ func (rt *Runtime) recordSkillHostility(division string, target uint32, events [
 			}
 			continue
 		}
-		snapshot := rt.characterSnapshot(division, character)
-		if snapshot == nil || snapshot.DeletePending || !enterworld.CharacterAlive(snapshot) || !monster.AllowsTargetStatus(instance.Ref.TidWord, instance.Nest.NativeTacticsFlags, snapshot.NativeBodyStatus) {
+		// The three life facts as values, not a copy of the whole record:
+		// a full snapshot per struck player was 90 MB of a 30 s live
+		// capture (2026-12-12).
+		alive, deletePending, bodyStatus := rt.characterLifeState(division, character)
+		if !alive || deletePending || !monster.AllowsTargetStatus(instance.Ref.TidWord, instance.Nest.NativeTacticsFlags, bodyStatus) {
 			continue
 		}
-		to := rt.liveSpawn(simulation.WorldKey(division, snapshot.Name), snapshot, now)
+		to := rt.liveSpawn(simulation.WorldKey(division, character.Name), character, now)
 		candidates[gid] = monster.OpponentCandidate{GID: gid, Eligible: true, Distance: simulation.WorldDistance2D(from, to), ActorDistance: monster.NativeActorDistance(pose, monster.Pose{RegionID: to.RegionID, X: to.X, Y: to.Y, Z: to.Z})}
 	}
 	rt.Monsters.RecordHostilitySequence(division, target, events, candidates, now)

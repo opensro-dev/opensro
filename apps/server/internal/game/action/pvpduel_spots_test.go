@@ -7,8 +7,10 @@ The table in pvpduel_spots.go was chosen once from the game data; this
 holds each row to the rules its banner states, against the projected
 tree (skips without it): a battlefield region, walkable terrain within
 pvpDuelSpotHeightSlack of the row's y, both sides' marks reachable in a
-straight walk, outside every closed object, and pvpDuelSpotNestClear
-from every open-world monster nest.
+straight walk, outside every closed object, with no object deck over
+the terrain (owner, 2026-12-12: a fighter landed under a platform at
+spot 0x6781), and pvpDuelSpotNestClear from every open-world monster
+nest.
 
 ===========================================================================
 */
@@ -32,9 +34,19 @@ const (
 	// pvpDuelSpotHeightSlack is how far the row's y may sit from the
 	// terrain: 1 m.
 	pvpDuelSpotHeightSlack = 10
+	// pvpDuelSpotRoofReach is how high over the terrain an object deck
+	// still counts as a roof over the spot: 60 m.
+	pvpDuelSpotRoofReach = 600
+	// pvpDuelSpotFlushDeck is how far over the terrain a deck may lie
+	// and still be the ground itself (a paving, a low step): 2 m.
+	pvpDuelSpotFlushDeck = 20
 	// pvpDuelOpenWorld is the open world's nest code (empty or default).
 	pvpDuelOpenWorld = "INS_DEFAULT"
 )
+
+// pvpDuelMarkPairs is every (side 0 mark, side 1 mark) of a 2v2; the
+// 1v1 marks are the first pair.
+var pvpDuelMarkPairs = [][2]int{{0, 0}, {0, 1}, {1, 0}, {1, 1}}
 
 /*
 ================
@@ -80,6 +92,69 @@ func assertDuelSpotGround(t *testing.T, v *movement.WaterValidator, i int, spot 
 			t.Fatalf("spot %d side %d: the walk to the mark is %s", i, side, report.Verdict)
 		}
 	}
+	assertDuelSpotMarksMeet(t, v, i)
+}
+
+/*
+================
+assertDuelSpotMarksMeet
+
+Every mark stands on walkable ground outside every closed object and
+walks straight to every opposing mark. The 2026-12-11 bot run at
+0x6B6D put one side's mark inside a closed object: the other side's
+fighter was held at its wall, 89 units short, for six replayed rounds.
+================
+*/
+func assertDuelSpotMarksMeet(t *testing.T, v *movement.WaterValidator, i int) {
+	t.Helper()
+	for _, mark := range append(pvpDuelSpotMarks(i), spot(i)) {
+		if _, inside := v.InsideClosedObject(mark); inside {
+			t.Errorf("spot %d: the mark at %+v stands inside a closed object", i, mark)
+		}
+		if roofed(v, mark) {
+			t.Errorf("spot %d: an object deck lies over the terrain at %+v", i, mark)
+		}
+		if _, walkable := v.WalkableTerrainHeightAt(mark.RegionID, mark.X, mark.Z); !walkable {
+			t.Errorf("spot %d: the mark at %+v is not walkable", i, mark)
+		}
+	}
+	for _, pair := range pvpDuelMarkPairs {
+		from, to := pvpDuelMark(i, 0, pair[0]), pvpDuelMark(i, 1, pair[1])
+		if report := v.ValidateMovementPath(from, to); report.Verdict != movement.PathLegal {
+			t.Errorf("spot %d: the walk from side 0 mark %d to side 1 mark %d is %s", i, pair[0], pair[1], report.Verdict)
+		}
+	}
+}
+
+/*
+================
+spot
+
+Spot i at its terrain height, as the marks are.
+================
+*/
+func spot(i int) simulation.Spawn {
+	return simulation.NormalizeSpawnFrame(pvpDuelSpots[i])
+}
+
+/*
+================
+roofed
+
+Whether an object deck (a platform, a bridge, a roof) lies over the
+terrain at p, higher than a flush deck: a fighter sent to the terrain
+height would stand under it. The marks carry the spot's terrain height,
+so the search starts from the terrain under p.
+================
+*/
+func roofed(v *movement.WaterValidator, p simulation.Spawn) bool {
+	ground, walkable := v.WalkableTerrainHeightAt(p.RegionID, p.X, p.Z)
+	if !walkable {
+		ground = p.Y
+	}
+	top := p
+	top.Y = ground + pvpDuelSpotRoofReach
+	return v.ObjectDeckUnder(top, pvpDuelSpotRoofReach-pvpDuelSpotFlushDeck)
 }
 
 /*
@@ -94,4 +169,19 @@ func assertDuelSpotClear(t *testing.T, nests []simulation.Spawn, i int, spot sim
 			t.Fatalf("spot %d stands %.0f units from a nest in region 0x%04X", i, d, nest.RegionID)
 		}
 	}
+}
+
+/*
+================
+pvpDuelSpotMarks
+
+Every mark of a spot: both sides, both 2v2 places.
+================
+*/
+func pvpDuelSpotMarks(i int) []simulation.Spawn {
+	var marks []simulation.Spawn
+	for side := 0; side < pvpDuelSides; side++ {
+		marks = append(marks, pvpDuelMark(i, side, 0), pvpDuelMark(i, side, 1))
+	}
+	return marks
 }

@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 )
 
 // honorCommand is the chat line the balance answers to.
@@ -50,4 +51,17 @@ func HonorCommand(character *enterworld.Character, message string, balance func(
 	}
 	permanent, weekly := balance(character)
 	return fmt.Sprintf(answerHonorBalance, permanent, weekly), true
+}
+
+/*
+================
+HonorAnswer
+
+The 0x3667 body that carries an answer: a status line in the speaker's
+message log (wire.StatusNoticeChannel), never a chat line with a sender
+a player could click and whisper.
+================
+*/
+func HonorAnswer(answer string) []byte {
+	return wire.StatusNotificationFrame(answer).Payload
 }

@@ -94,6 +94,114 @@ function rentDays( value: unknown ): number | undefined {
 
 /*
 ================
+mallOffer
+
+One offer row: its address unique and on a listed tab, its package and
+artwork, and its price. A silk offer authors its currency bits (1..22,
+points exactly when allowed); an honor offer (honor true) has none and
+no silk, and carries its Activity Honor and gold instead.
+================
+*/
+function mallOffer(
+	row: Record<string, unknown>,
+	tabKeys: ReadonlySet<string>,
+	addresses: Set<string>,
+	honor: boolean
+): MallOffer {
+	const group = commerceInteger( row.group, 65535, 1 ),
+		shop = commerceInteger( row.shop, 255 ),
+		tab = commerceInteger( row.tab, 255 ),
+		slot = commerceInteger( row.slot, 255 );
+	const key = group + ":" + shop + ":" + tab + ":" + slot;
+	if ( addresses.has( key ) || !tabKeys.has( shop + ":" + tab ) ) throw Error( "Invalid mall address" );
+	addresses.add( key );
+	if (
+		typeof row.allowsPoints !== "boolean" || !Array.isArray( row.itemIds ) || row.itemIds.length === 0 ||
+		row.itemIds.length > MAX_PACKAGE_ITEMS
+	) throw Error( "Invalid mall package" );
+	const currencyMask = mallCurrencyMask( row, honor );
+	const silk = commerceInteger( row.silk ), giftSilk = commerceInteger( row.giftSilk );
+	if ( silk !== 0 && !(currencyMask & 2) || giftSilk !== 0 && !(currencyMask & 4) ) {
+		throw Error( "Mall price has no matching currency" );
+	}
+	return {
+		group,
+		shop,
+		tab,
+		slot,
+		currencyMask,
+		packageId: commerceInteger( row.packageId, 0xffffffff, 1 ),
+		name: caption( row.name ),
+		description: caption( row.description ),
+		icon: mallIcon( row.icon ),
+		silk,
+		giftSilk,
+		allowsPoints: row.allowsPoints,
+		purchaseLimit: commerceInteger( row.purchaseLimit, 65535, 1 ),
+		itemIds: row.itemIds.map( id => commerceInteger( id, 0xffffffff, 1 ) ),
+		badge: badge( row.badge ),
+		gender: gender( row.gender ),
+		count: packCount( row.count ),
+		rentDays: rentDays( row.rentDays ),
+		...(honor ? mallHonorPrice( row ) : {})
+	};
+}
+
+/*
+================
+mallCurrencyMask
+
+A silk offer's authored currency bits; an honor offer's none, which
+also admits no points.
+================
+*/
+function mallCurrencyMask( row: Record<string, unknown>, honor: boolean ): number {
+	if ( honor ) {
+		if ( row.currencyMask !== 0 || row.allowsPoints !== false ) throw Error( "Invalid mall honor offer" );
+		return 0;
+	}
+	const currencyMask = commerceInteger( row.currencyMask, 22, 1 );
+	if ( (currencyMask & ~22) !== 0 || Boolean( currencyMask & 16 ) !== row.allowsPoints ) {
+		throw Error( "Invalid mall currency mask" );
+	}
+	return currencyMask;
+}
+
+/*
+================
+mallHonorPrice
+
+An honor offer's price: at least one Activity Honor, and its gold (an
+honor-only good sends none).
+================
+*/
+function mallHonorPrice( row: Record<string, unknown> ): { honor: number; gold: number; } {
+	return {
+		honor: commerceInteger( row.honor, 0xffffffff, 1 ),
+		gold: row.gold === undefined ? 0 : commerceInteger( row.gold, 0xffffffff )
+	};
+}
+
+/*
+================
+mallIcon
+
+A package's artwork path, refused when it could leave the icon tree.
+================
+*/
+function mallIcon( value: unknown ): string {
+	const icon = caption( value ).replaceAll( "\\", "/" );
+	if (
+		icon.startsWith( "/" ) || /[:%?#\u0000-\u001f\u007f]/.test( icon ) ||
+		icon.split( "/" ).includes( ".." )
+	) {
+		throw Error( "Invalid mall artwork path" );
+	}
+	return icon;
+}
+
+/*
+================
 mallProjection
 ================
 */
@@ -103,23 +211,20 @@ export function mallProjection( payload: Uint8Array ) {
 	// balances and a reason, no catalogue. Surface it instead of
 	// rejecting the frame for the catalogue it does not carry.
 	if ( typeof value.error === "string" && value.error !== "" ) {
-		return {
-			state: {
-				tabs: [],
-				offers: [],
-				silk: commerceInteger( value.silk ),
-				// Absent against a server predating the split (#4133):
-				// no earned balance, everything granted.
-				earnedSilk: value.earnedSilk === undefined ? 0 : commerceInteger( value.earnedSilk ),
-				earnedTradable: value.earnedTradable === true,
-				giftSilk: commerceInteger( value.giftSilk ),
-				points: commerceInteger( value.points ),
-				pending: false,
-				revision: 0
-			},
-			items: undefined,
-			error: caption( value.error )
+		const refused: MallState = {
+			tabs: [],
+			offers: [],
+			silk: commerceInteger( value.silk ),
+			// Absent against a server predating the split (#4133):
+			// no earned balance, everything granted.
+			earnedSilk: value.earnedSilk === undefined ? 0 : commerceInteger( value.earnedSilk ),
+			earnedTradable: value.earnedTradable === true,
+			giftSilk: commerceInteger( value.giftSilk ),
+			points: commerceInteger( value.points ),
+			pending: false,
+			revision: 0
 		};
+		return { state: refused, items: undefined, error: caption( value.error ) };
 	}
 	if (
 		!Array.isArray( value.tabs ) || value.tabs.length > MAX_MALL_TABS || !Array.isArray( value.offers ) ||
@@ -136,55 +241,14 @@ export function mallProjection( payload: Uint8Array ) {
 		return { shop, tab, category: caption( row.category ), label: caption( row.label ) };
 	} );
 	const addresses = new Set<string>();
-	const offers: MallOffer[] = value.offers.map( value => {
-		const row = record( value ),
-			group = commerceInteger( row.group, 65535, 1 ),
-			shop = commerceInteger( row.shop, 255 ),
-			tab = commerceInteger( row.tab, 255 ),
-			slot = commerceInteger( row.slot, 255 );
-		const key = group + ":" + shop + ":" + tab + ":" + slot;
-		if ( addresses.has( key ) || !tabKeys.has( shop + ":" + tab ) ) throw Error( "Invalid mall address" );
-		addresses.add( key );
-		if (
-			typeof row.allowsPoints !== "boolean" || !Array.isArray( row.itemIds ) || row.itemIds.length === 0 ||
-			row.itemIds.length > MAX_PACKAGE_ITEMS
-		) throw Error( "Invalid mall package" );
-		const currencyMask = commerceInteger( row.currencyMask, 22, 1 );
-		if ( (currencyMask & ~22) !== 0 || Boolean( currencyMask & 16 ) !== row.allowsPoints ) {
-			throw Error( "Invalid mall currency mask" );
-		}
-		const icon = caption( row.icon ).replaceAll( "\\", "/" );
-		if (
-			icon.startsWith( "/" ) || /[:%?#\u0000-\u001f\u007f]/.test( icon ) ||
-			icon.split( "/" ).includes( ".." )
-		) {
-			throw Error( "Invalid mall artwork path" );
-		}
-		const silk = commerceInteger( row.silk ), giftSilk = commerceInteger( row.giftSilk );
-		if ( silk !== 0 && !(currencyMask & 2) || giftSilk !== 0 && !(currencyMask & 4) ) {
-			throw Error( "Mall price has no matching currency" );
-		}
-		return {
-			group,
-			shop,
-			tab,
-			slot,
-			currencyMask,
-			packageId: commerceInteger( row.packageId, 0xffffffff, 1 ),
-			name: caption( row.name ),
-			description: caption( row.description ),
-			icon,
-			silk,
-			giftSilk,
-			allowsPoints: row.allowsPoints,
-			purchaseLimit: commerceInteger( row.purchaseLimit, 65535, 1 ),
-			itemIds: row.itemIds.map( id => commerceInteger( id, 0xffffffff, 1 ) ),
-			badge: badge( row.badge ),
-			gender: gender( row.gender ),
-			count: packCount( row.count ),
-			rentDays: rentDays( row.rentDays )
-		};
-	} );
+	const offers: MallOffer[] = value.offers.map( row => mallOffer( record( row ), tabKeys, addresses, false ) );
+	// Port-only (server itemmall_honor.go): the Honor Shop's goods back in
+	// the mall ride their own list, which a client predating them ignores.
+	const honorRows = value.honorOffers ?? [];
+	if ( !Array.isArray( honorRows ) || offers.length + honorRows.length > MAX_MALL_OFFERS ) {
+		throw Error( "Invalid mall honor offers" );
+	}
+	for ( const row of honorRows ) offers.push( mallOffer( record( row ), tabKeys, addresses, true ) );
 	const state: MallState = {
 		tabs,
 		offers,
@@ -195,6 +259,7 @@ export function mallProjection( payload: Uint8Array ) {
 		earnedTradable: value.earnedTradable === true,
 		giftSilk: commerceInteger( value.giftSilk ),
 		points: commerceInteger( value.points ),
+		...(value.honor === undefined ? {} : { honor: commerceInteger( value.honor ) }),
 		pending: false,
 		revision: 0
 	};

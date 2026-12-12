@@ -15,14 +15,20 @@ Port-only, custom (SRO_PVP_QUEUE).
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-const { pvpDuelOverlay, pvpKingsView, pvpQueueView, clock } = await import(
+const { pvpDuelClockEnd, pvpDuelOverlay, pvpDuelOverlayBottom, pvpKingsView, pvpQueueView, clock } = await import(
 	"../../src/engine/runtime/ui/hud/pvp-duel-view.ts"
 );
 const { createPvpDuelHud, STATUS_MS } = await import(
 	"../../src/engine/runtime/ui/hud/pvp-duel-hud.ts"
 );
+const { pvpCountPulseAlpha } = await import( "../../src/engine/foundation/gameplay/pvp-duel.ts" );
+const { cornerCountQuads } = await import( "../../src/engine/foundation/ui/item-count.ts" );
 
 const NOW = 1_000_000;
+// One step of the count's pulse (foundation/gameplay/pvp-duel.ts: 2400 ms in 12 steps).
+const PULSE_STEP_MS = 200;
+// The Experimental row "PvP queue" on, and the view's own overlay measure.
+const ROW_ON = { experimental: { state: () => ({ saved: { pvpQueue: true } }) }, overlayBottom: pvpDuelOverlayBottom };
 const STANDING = { rating: 1016, wins: 3, losses: 1, rank: 2 };
 const UNRATED = { rating: 0, wins: 0, losses: 0, rank: 0 };
 
@@ -47,6 +53,7 @@ function feed( overrides = {} ) {
 		result: null,
 		resultRevision: 0,
 		board: null,
+		lobby: null,
 		revision: 1,
 		...overrides
 	};
@@ -83,6 +90,8 @@ function match( overrides = {} ) {
 texts / buttons
 ================
 */
+// The room a table cell keeps from its box's inner edge.
+const TABLE_PADDING = 8;
 const texts = ops => ops.filter( op => op.kind === "text" ).map( op => op.value );
 const buttons = ops => ops.filter( op => op.kind === "button" ).map( op => op.id );
 
@@ -111,6 +120,33 @@ test("a queued player sees only Leave, and the window counts the wait", () => {
 	assert.ok( texts( ops ).includes( "Searching 0:42  -  estimated 1:10" ) );
 });
 
+test("the queue window and the top-center pill never share a control", () => {
+	// Queued with the window open, both offer Leave in one frame; the UI
+	// refuses two controls of one identity (owner 2026-12-12: "Runtime
+	// failed: Error: Duplicate UI control identity: pvp-duel-leave").
+	const queue = { sinceMs: NOW - 42_000, estimateMs: 70_000 };
+	const states = [
+		feed(),
+		feed( { queue: { mode: 1, ...queue } } ),
+		feed( { queue: { mode: 2, ...queue } } ),
+		feed( { match: match() } )
+	];
+	for ( const state of states ) {
+		const window = pvpQueueView( { origin: [ 0, 0 ], feed: state, party: { size: 2, leader: true }, now: NOW } );
+		const pill = pvpDuelOverlay( { screenWidth: 1024, feed: state, now: NOW, resultUntil: 0 } );
+		const ids = [ ...buttons( window ), ...buttons( pill ) ];
+		assert.equal( new Set( ids ).size, ids.length, ids.join( "," ) );
+	}
+	const queued = feed( { queue: { mode: 1, ...queue } } );
+	const pill = buttons( pvpDuelOverlay( { screenWidth: 1024, feed: queued, now: NOW, resultUntil: 0 } ) );
+	const hud = createPvpDuelHud( ROW_ON );
+	assert.deepEqual(
+		pill.map( id => hud.click( id, NOW ) ),
+		[ { kind: "pvp-duel-leave" } ],
+		"the pill's Leave leaves"
+	);
+});
+
 test("the overlay walks the queue, the match, the leash and the verdict", () => {
 	const at = ( f, resultUntil = 0 ) =>
 		texts( pvpDuelOverlay( { screenWidth: 1024, feed: f, now: NOW, resultUntil } ) );
@@ -118,7 +154,9 @@ test("the overlay walks the queue, the match, the leash and the verdict", () => 
 	const pill = at( feed( { queue: { mode: 2, sinceMs: NOW - 42_000, estimateMs: 70_000 } } ) );
 	assert.ok( pill.includes( "Finding 2 vs 2 match  0:42" ) );
 	assert.ok( pill.includes( "Estimated wait 1:10" ) );
-	assert.ok( at( feed( { match: match() } ) ).includes( "Protected - the round starts in 0:14" ) );
+	assert.ok( at( feed( { match: match() } ) ).includes( "Protected - buff up, the round starts in 0:14" ) );
+	const held = match( { held: true, phaseEndsAtMs: NOW } );
+	assert.ok( at( feed( { match: held } ) ).includes( "Protected - waiting for both fighters to arrive" ) );
 	const fight = match( { phase: "fight", phaseEndsAtMs: NOW + 83_000, round: 2, ours: 1 } );
 	assert.ok( at( feed( { match: fight } ) ).includes( "FIGHT!  1:23 left" ) );
 	assert.ok( at( feed( { match: fight } ) ).includes( "Round 2" ) );
@@ -154,26 +192,50 @@ test("the PvP Kings window crowns the first place and pages", () => {
 	assert.ok( texts( other ).includes( "Waiting for the shard's answer." ) );
 });
 
+test("every PvP Kings column stays inside the table's box", () => {
+	const rows = [ { rank: 1, name: "LongestNameHere", level: 110, rating: 2222, wins: 999, losses: 999 } ];
+	const board = { mode: 1, page: 1, pages: 2, total: 11, rows, own: rows[0] };
+	const ops = /** @type {any[]} */ (pvpKingsView( {
+		origin: [ 0, 0 ],
+		board: /** @type {any} */ (board),
+		mode: 1,
+		page: 1
+	} ));
+	const header = ops.find( op => op.kind === "text" && op.value === "Win %" );
+	const table = ops.find( op =>
+		op.kind === "stretch" && op.rect[1] <= header.rect[1] && header.rect[1] < op.rect[1] + op.rect[3]
+	);
+	assert.ok( header && table );
+	const right = table.rect[0] + table.rect[2] - TABLE_PADDING;
+	const cells = ops.filter( op =>
+		op.kind === "text" && op.rect[1] >= header.rect[1] && op.rect[1] < table.rect[1] + table.rect[3]
+	);
+	for ( const cell of cells ) assert.ok( cell.rect[0] + cell.rect[2] <= right, cell.value + " runs past the box" );
+});
+
 test("the HUD turns clicks into asks and keeps the status cadence", () => {
-	const hud = createPvpDuelHud();
+	const hud = createPvpDuelHud( ROW_ON );
 	assert.deepEqual( hud.click( "pvp-duel-join:2", NOW ), { kind: "pvp-duel-join", mode: 2 } );
 	assert.deepEqual( hud.click( "pvp-duel-leave", NOW ), { kind: "pvp-duel-leave" } );
 	assert.deepEqual( hud.click( "pvp-duel-board-mode:2", NOW ), { kind: "pvp-duel-board", mode: 2, page: 0 } );
 	assert.deepEqual( hud.click( "pvp-duel-board-next", NOW ), { kind: "pvp-duel-board", mode: 2, page: 1 } );
 	assert.equal( hud.click( "pvp-duel-join:9", NOW ), null );
-	assert.equal( hud.statusAsk( null, false, NOW ), null, "nothing asks while the window is shut" );
+	const known = feed( { lobby: lobbyOf( 0, 0 ) } );
+	assert.equal( hud.statusAsk( known, false, NOW ), null, "a known lobby asks nothing while the window is shut" );
 	assert.deepEqual( hud.statusOpened( NOW ), { kind: "pvp-duel-status" } );
-	assert.equal( hud.statusAsk( null, true, NOW + STATUS_MS - 1 ), null );
+	// Between status asks the open window asks for the running matches
+	// instead (pvp-duel-watch.test.mjs).
+	assert.equal( hud.statusAsk( null, true, NOW + STATUS_MS - 1 )?.kind, "pvp-duel-matches" );
 	assert.ok( hud.statusAsk( null, true, NOW + STATUS_MS ) );
 	const queued = feed( { queue: { mode: 1, sinceMs: NOW, estimateMs: 0 } } );
 	assert.ok( hud.statusAsk( queued, false, NOW + 2 * STATUS_MS ), "a queued player keeps the estimate fresh" );
-	assert.equal( hud.statusAsk( feed(), false, NOW + 10 * STATUS_MS ), null );
+	assert.equal( hud.statusAsk( known, false, NOW + 10 * STATUS_MS ), null );
 	hud.noteFeed( feed( { result: { outcome: "loss", delta: -9, rating: 991 }, resultRevision: 1 } ), NOW );
 	assert.ok( hud.state().resultUntil > NOW );
 });
 
 test("a board that shrank under the open window moves the pager to its last page", () => {
-	const hud = createPvpDuelHud();
+	const hud = createPvpDuelHud( ROW_ON );
 	for ( let i = 0; i < 4; i++ ) hud.click( "pvp-duel-board-next", NOW );
 	assert.equal( hud.state().boardPage, 4 );
 	/** @type {import("../../src/engine/contracts/pvp-duel.ts").PvpDuelBoard} */
@@ -186,4 +248,68 @@ test("a board that shrank under the open window moves the pager to its last page
 test("the clock never reads negative", () => {
 	assert.equal( clock( -5 ), "0:00" );
 	assert.equal( clock( 61_001 ), "1:02" );
+});
+
+/*
+================
+lobbyOf
+
+A lobby word: each mode's queue and the matches running.
+================
+*/
+function lobbyOf( one, two, matches = 0 ) {
+	return { queued: /** @type {[number, number]} */ ([ one, two ]), matches };
+}
+
+test("each mode's card counts the players queuing for it once the lobby is known", () => {
+	const party = { size: 1, leader: false };
+	const unknown = texts( pvpQueueView( { origin: [ 0, 0 ], feed: feed(), party, now: NOW } ) );
+	assert.ok( !unknown.some( line => line.includes( "queuing" ) ), "no count before the lobby word" );
+	const lobby = lobbyOf( 3, 0, 1 );
+	const lines = texts( pvpQueueView( { origin: [ 0, 0 ], feed: feed( { lobby } ), party, now: NOW } ) );
+	assert.ok( lines.includes( "3 players queuing" ), lines.join( "|" ) );
+	assert.ok( lines.includes( "Nobody queuing" ), lines.join( "|" ) );
+});
+
+test("the icon's count pulse redraws once per step, only while anyone queues", () => {
+	const hud = createPvpDuelHud( ROW_ON );
+	const quiet = { pvpQueue: true, pvpDuel: feed( { lobby: lobbyOf( 0, 0, 0 ) } ) };
+	assert.equal( hud.countPulse( quiet, NOW ), false, "nobody queues: no redraw" );
+	const busy = { pvpQueue: true, pvpDuel: feed( { lobby: lobbyOf( 1, 2, 0 ) } ) };
+	assert.equal( hud.countPulse( busy, NOW ), true, "a new step redraws" );
+	assert.equal( hud.countPulse( busy, NOW + 1 ), false, "the same step does not" );
+	assert.equal( hud.countPulse( busy, NOW + PULSE_STEP_MS ), true, "the next step does" );
+	assert.equal( hud.countPulse( { pvpQueue: false, pvpDuel: busy.pvpDuel }, NOW + 2 * PULSE_STEP_MS ), false );
+	assert.ok( pvpCountPulseAlpha( NOW ) > 0 && pvpCountPulseAlpha( NOW ) <= 1 );
+});
+
+test("until the shard's first lobby word the HUD asks for the status", () => {
+	const hud = createPvpDuelHud( ROW_ON );
+	assert.deepEqual( hud.statusAsk( null, false, NOW ), { kind: "pvp-duel-status" }, "a fresh entry asks" );
+	const known = feed( { lobby: lobbyOf( 0, 0 ) } );
+	assert.equal( hud.statusAsk( known, false, NOW + STATUS_MS ), null, "a known lobby needs no ask" );
+});
+
+test("the icon's count sits right-aligned in its bottom-right corner, one native digit each", () => {
+	const icon = /** @type {[number, number, number, number]} */ ([ 100, 50, 32, 32 ]);
+	const screen = /** @type {[number, number, number, number]} */ ([ 0, 0, 800, 600 ]);
+	const quads = cornerCountQuads( 12, icon, screen, 0.5 );
+	assert.equal( quads.length, 2 );
+	const [ones, tens] = quads;
+	assert.ok(
+		ones.texture.includes( "item_number_2." ) && tens.texture.includes( "item_number_1." ),
+		"the ones digit is drawn first"
+	);
+	assert.equal( ones.rect[0] + ones.rect[2], icon[0] + icon[2] - 1, "the right edge is one pixel in" );
+	assert.equal( ones.rect[1] + ones.rect[3], icon[1] + icon[3] - 1, "the bottom edge is one pixel in" );
+	assert.ok( tens.rect[0] < ones.rect[0] );
+	assert.equal( ones.color[3], 0.5 );
+	assert.equal( cornerCountQuads( 5000, icon, screen, 1 ).length, 3, "capped at 999" );
+});
+
+test("the timer plate's duel clock runs out with the phase, and not while the warmup is held", () => {
+	const CLOCK = 5_000;
+	assert.equal( pvpDuelClockEnd( feed( { match: match() } ), CLOCK, NOW ), CLOCK + 14_000 );
+	assert.equal( pvpDuelClockEnd( feed( { match: match( { held: true, phaseEndsAtMs: NOW } ) } ), CLOCK, NOW ), 0 );
+	assert.equal( pvpDuelClockEnd( feed(), CLOCK, NOW ), 0 );
 });

@@ -377,6 +377,9 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			// The stone curse: a petrified player is refused by the native
 			// mob target checks (they read char+0xC44).
 			PlayerStoneCursed: game.items.PlayerStoneCursed,
+			// Port-only, custom: a ranked duel's fighter is hidden from
+			// every monster (SRO_PVP_QUEUE).
+			PlayerSealed: game.items.PlayerSealedFromMonsters,
 			// Fortress guards and tablet monsters judge players by their
 			// owner guild (target selector 5).
 			SiegeObjectHostile: game.items.SiegeObjectHostile,

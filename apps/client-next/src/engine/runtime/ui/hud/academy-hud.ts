@@ -106,23 +106,31 @@ export function academyHonorPages( rowCount: number ): number {
 	return Math.max( 1, Math.ceil( Math.max( 0, rowCount ) / ACADEMY_HONOR_PAGE_ROWS ) );
 }
 
-// ACADEMY_HONOR_COUNT_HEAD is the ranking's fifth head (CIFButton 24,
-// "Graduation"), over the rows' u32 count column.
-const ACADEMY_HONOR_COUNT_HEAD = 24;
-// The head Activity Honor gives that column (port-only, SRO_ACTIVITY_HONOR):
-// its rows carry weekly honor points there, not graduates.
-const ACADEMY_HONOR_POINTS_HEAD = "Honor Points";
+// The heads Activity Honor renames (port-only, SRO_ACTIVITY_HONOR), by
+// their CIFButton ids in ifapprenticeshiphonorranking.txt: 23
+// (GDR_APPRENTICESHIP_HONOR_RANKING_GRADUATION, x 319) over the rows' u32
+// count column, which carries weekly honor points, not graduates; and 22
+// (_NAME, "Guardian"), since the ranking lists characters, not Academy
+// guardians. Id 24 is the Level head (x 243): renaming it put "Honor
+// Points" over the levels and left "Graduation" over the points (owner,
+// 2026-12-11: "I never graduated people from my academy").
+const ACADEMY_HONOR_COUNT_HEAD = 23;
+const ACADEMY_HONOR_NAME_HEAD = 22;
+const ACTIVITY_HONOR_HEADS: ReadonlyMap<number, string> = new Map( [
+	[ ACADEMY_HONOR_COUNT_HEAD, "Honor Points" ],
+	[ ACADEMY_HONOR_NAME_HEAD, "Name" ]
+] );
 
 /*
 ================
 academyHonorHeadText
 
-A ranking head's caption: the native one, except the count column's
-while the shard runs Activity Honor (0x3FD5 seen).
+A ranking head's caption: the native one, except the count and name
+columns' while the shard runs Activity Honor (0x3FD5 seen).
 ================
 */
 export function academyHonorHeadText( id: number, nativeText: string, pointsColumn: boolean ): string {
-	return pointsColumn && id === ACADEMY_HONOR_COUNT_HEAD ? ACADEMY_HONOR_POINTS_HEAD : nativeText;
+	return pointsColumn ? ACTIVITY_HONOR_HEADS.get( id ) ?? nativeText : nativeText;
 }
 
 /*

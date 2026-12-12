@@ -90,6 +90,8 @@ type caravanRuntimeState struct {
 	caravanChords         map[string]*caravanChord
 	caravanRoads          map[string]*caravanRoad
 	caravanRoadBudget     int
+	caravanRoadShare      int
+	caravanRoadReserve    int
 	caravanRoadBudgeted   bool
 	caravanRoadActive     map[string]bool
 	caravanRepaired       map[string]bool
@@ -411,7 +413,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 	roster := game.caravanRosterSnap
 	ctx := context.Background()
 	game.caravanRoadBudgeted = true
-	game.caravanRoadBudget = caravanRoadTickBudget
+	game.planCaravanRoadTick()
 	defer func() { game.caravanRoadBudgeted = false }()
 	// Take queued chat before publishing actors so hires and teleports appear before their lines.
 	game.caravanChatMu.Lock()

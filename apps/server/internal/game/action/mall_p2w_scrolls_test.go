@@ -51,7 +51,7 @@ func TestP2WScrollsLeaveTheMall(t *testing.T) {
 			{Code: "REVERSE_RETURN", ItemIDs: []uint32{61003}},
 			{Code: "EXP_BOOSTER", ItemIDs: []uint32{61004}},
 		}}
-		rt.withholdP2WScrolls(mall)
+		withholdP2WScrolls(mall, rt.deps.ItemReferences(), rt.mallRules())
 		if len(mall.Offers) != len(tc.want) {
 			t.Fatalf("off %t: kept %+v, want %v", tc.off, mall.Offers, tc.want)
 		}

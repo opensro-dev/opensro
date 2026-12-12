@@ -62,6 +62,12 @@ export interface MallOffer {
 	// How many days a rental package lends its item (the later mall's
 	// 1, 7 and 28 day packages); absent for goods sold to keep.
 	readonly rentDays?: number;
+	// Port-only, custom (owner 2026-12-11): an Honor Shop good back in
+	// the mall costs Activity Honor and gold, never silk (server
+	// itemmall_honor.go, foundation/ui/mall-honor.ts). Absent on every
+	// silk offer.
+	readonly honor?: number;
+	readonly gold?: number;
 }
 
 /*
@@ -95,6 +101,9 @@ export interface MallState {
 	readonly earnedTradable: boolean;
 	readonly giftSilk: number;
 	readonly points: number;
+	// The buyer's Activity Honor while the mall sells goods for it
+	// (port-only); absent otherwise.
+	readonly honor?: number;
 	readonly pending: boolean;
 	readonly revision: number;
 	readonly error?: string;

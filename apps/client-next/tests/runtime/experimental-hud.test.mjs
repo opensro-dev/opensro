@@ -243,7 +243,9 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// 87: the attendance reward notice (wave 1 slice 9) joined Game.
 	// 88: Quest marker colours (v1.696 marks) joined Interface → Other.
 	// 89: the ranked PvP queue joined Game's Combat section.
-	assert.equal( keys.length, 89 );
+	// 91: the quest tracker's header joined Interface → Windows and the
+	// Item Mall page title joined Items and mall (owner, 2026-12-12).
+	assert.equal( keys.length, 91 );
 	const combat = EXPERIMENTAL_TABS[2].sections.find( section => section.title === "Combat" );
 	assert.equal( combat?.rows.find( row => row.key === "warlockDotIcons" )?.origin, "custom" );
 	assert.equal( combat?.rows.find( row => row.key === "macroAttackOnlyImbue" )?.origin, "custom" );

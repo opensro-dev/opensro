@@ -254,7 +254,66 @@ func shardShops(dir string, items enterworld.ItemRefSource) (*commerce.Catalog, 
 	if action.TradeTiersFromEnv() {
 		shops.ScaleTradeGoodsPrices(enterworld.TradeGoodsPriceFactor)
 	}
+	// And takes off the Honor Shop the goods the mall sells for honor
+	// and gold instead (SRO_HONOR_EARN_GOODS, #6254); a tab that leaves
+	// empty is not published (npcTabs), as the shop window skips it.
+	moved, err := shardMallMoves(dir, items)
+	if err != nil {
+		return nil, err
+	}
+	shops.WithholdEarnedGoods(moved)
 	return shops, nil
+}
+
+/*
+================
+shardMallMoves
+
+The codenames the shard's mall sells for Activity Honor and gold, which
+the Honor Shop stops selling (shardMall).
+================
+*/
+func shardMallMoves(dir string, items enterworld.ItemRefSource) (map[string]bool, error) {
+	_, moved, err := shardMall(dir, items)
+	return moved, err
+}
+
+/*
+================
+shardMall
+
+The shard's mall as the GameWorld shapes it, and the codenames it sells
+for Activity Honor and gold: the mall loaded with the operator's extra
+goods (SRO_MALL_EXTRA_GOODS) and layout (SRO_MALL_CATEGORIES), shaped by
+the GameWorld's own passes (action.ShapeMall). The scrolls the
+GameWorld's wiring also lists (name change, reset, equipment switch,
+Magic Cube) are left out: no Honor Shop good shares their codenames
+(TestMallWiringScrollsAreNoHonorGoods), so they move nothing either list
+shows, and the rules rows of their switches name their prices. Nil, and
+no moves, while SRO_HONOR_EARN_GOODS is off.
+================
+*/
+func shardMall(dir string, items enterworld.ItemRefSource) (*commerce.MallCatalog, map[string]bool, error) {
+	rules, err := action.MallRulesFromEnv()
+	if err != nil || len(rules.HonorPrices) == 0 {
+		return nil, nil, err
+	}
+	extra, err := commerce.MallExtraGoodsFromEnv()
+	if err != nil {
+		return nil, nil, err
+	}
+	categories, err := commerce.MallCategoriesFromEnv()
+	if err != nil {
+		return nil, nil, err
+	}
+	mall, err := commerce.LoadMall(dir, extra, categories, items)
+	if err != nil {
+		return nil, nil, fmt.Errorf("mall: %w", err)
+	}
+	if err := mall.Hydrate(items); err != nil {
+		return nil, nil, fmt.Errorf("mall: %w", err)
+	}
+	return mall, action.ShapeMall(mall, items, rules), nil
 }
 
 /*
@@ -263,8 +322,9 @@ shardItems
 
 The item references as the GameWorld holds them: SRO_STACK_SIZES raises
 the stack caps (port-only), SRO_TRADE_TIERS prices trade goods at
-TradeGoodsPriceFactor times their v1.150 price, and SRO_UNICORN_LIKE_RUDOLPH
-gives the Unicorn summon the Rudolph's sale price and stack cap.
+TradeGoodsPriceFactor times their v1.150 price, SRO_UNICORN_LIKE_RUDOLPH
+gives the Unicorn summon the Rudolph's sale price and stack cap, and
+SRO_CHRISTMAS_REWARD_STACKS raises the winter rewards' stacks to 50.
 ================
 */
 func shardItems(dir string) (*enterworld.TextdataItems, error) {
@@ -283,6 +343,11 @@ func shardItems(dir string) (*enterworld.TextdataItems, error) {
 	}
 	if enterworld.UnicornLikeRudolphFromEnv() {
 		if _, err := items.ApplyUnicornLikeRudolph(); err != nil {
+			return nil, err
+		}
+	}
+	if enterworld.ChristmasRewardStacksFromEnv() {
+		if _, err := items.ApplyRewardStacks(progression.ChristmasRewardCodenames()); err != nil {
 			return nil, err
 		}
 	}
@@ -519,6 +584,14 @@ func run(out, release, textdata string) error {
 	if err != nil {
 		return fmt.Errorf("shops: %w", err)
 	}
+	mall, mallMoves, err := shardMall(dir, itemSource)
+	if err != nil {
+		return fmt.Errorf("mall: %w", err)
+	}
+	var mallOffers []commerce.MallPackage
+	if mall != nil {
+		mallOffers = mall.Offers
+	}
 	alchemyCatalog, err := alchemy.LoadCatalog(dir, itemSource)
 	if err != nil {
 		return fmt.Errorf("alchemy: %w", err)
@@ -582,7 +655,7 @@ func run(out, release, textdata string) error {
 	dropTables.PetGear = catalogue.BuildPetGearRule(store.DefaultPetGearDropFactor, itemID)
 	files := map[string]any{
 		"items.json": catalogue.ItemsFile{Header: header, Items: items, RareShine: catalogue.RareShine(),
-			MallWithheld: catalogue.BuildMallWithheld(itemID)},
+			MallWithheld: catalogue.BuildMallWithheld(itemID, mallMoves), MallHonor: catalogue.BuildMallHonor(mallOffers)},
 		"quests.json":   catalogue.QuestsFile{Header: header, Quests: quests},
 		"monsters.json": catalogue.MonstersFile{Header: header, Monsters: monsters},
 		"skills.json":   catalogue.SkillsFile{Header: header, Masteries: []catalogue.SkillMastery{}, Skills: skills},

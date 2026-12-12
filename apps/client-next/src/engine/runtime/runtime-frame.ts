@@ -29,6 +29,7 @@ import { sampleWorldClock } from "@/engine/foundation/gameplay/world-clock";
 import { worldAudioPosition } from "@/engine/foundation/world/world-space";
 import { activeWorldLayers } from "@/engine/foundation/world/world-layers";
 import type { FrontendSnapshot } from "@/engine/contracts/frontend";
+import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { Renderer } from "@/engine/contracts/runtime";
 import type { UiSemantics } from "@/engine/contracts/ui";
 import { creationPreview, creationStage, dockActive, streamsWorld, titleMusic } from "./runtime-phases";
@@ -167,7 +168,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 				berserkGauge: characters.orbGauge(),
 				frontend: frontendState,
 				session: state.session,
-				gameplay: presentation.gameplay(),
+				gameplay: uiGameplay(),
 				entities: presentation.entities(),
 				width: viewport.width,
 				height: viewport.height,
@@ -289,8 +290,9 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	================
 	presentWorldState
 
-	The mall preview's state, the weather (a ranked duel's rain too) and
-	the seasonal decoration the server's event groups set.
+	The mall preview's state, the weather (a ranked duel's rain too),
+	the seasonal decoration the server's event groups set, and a duel
+	spectator's camera (stepSpectator), ahead of the frame's camera keys.
 	================
 	*/
 	function presentWorldState( worldPresented: boolean ) {
@@ -303,6 +305,46 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			worldPresented ? { ...(presentation.gameplay()?.weather ?? CLEAR_WEATHER), eventRain } : null
 		);
 		renderer.setWorldLayers( activeWorldLayers( presentation.gameplay()?.eventGroups ) );
+		stepSpectator( worldPresented );
+	}
+
+	/*
+	================
+	stepSpectator
+
+	Port-only, custom (SRO_PVP_QUEUE): while the player watches a ranked
+	duel, once the world stands after the trip there, the keys and the
+	camera fly free (runtime-keys.ts, world-camera.ts); the watch's end,
+	or a world not yet presented, lands them back on the follow. Each
+	frame the damage numbers' range follows the spectator's eye (the
+	interface's follows in uiGameplay).
+	================
+	*/
+	function stepSpectator( worldPresented: boolean ) {
+		const watching = worldPresented && !!presentation.gameplay()?.pvpDuel?.watching;
+		characters.setObserver( watching ? world.spectatorFocus() : null );
+		if ( watching === keys.spectating() ) return;
+		keys.setSpectator( watching );
+		world.setSpectatorCamera( watching );
+	}
+
+	/*
+	================
+	uiGameplay
+
+	The gameplay the interface reads. Port-only, custom (server
+	SRO_PVP_QUEUE): while a ranked duel's spectator flies the camera, the
+	pose the interface measures from is their eye, so the name boards'
+	range (name-visibility.ts nameInRange) and the minimap follow what they
+	watch, not the hidden body at the spot's centre (owner, 2026-12-12:
+	"it doesn't show name tags").
+	================
+	*/
+	function uiGameplay(): GameplayState | null {
+		const game = presentation.gameplay();
+		const focus = keys.spectating() ? world.spectatorFocus() : null;
+		if ( !game?.pose || !focus ) return game;
+		return { ...game, pose: { ...game.pose, ...focus } };
 	}
 
 	/*

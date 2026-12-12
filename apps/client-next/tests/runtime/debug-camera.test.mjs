@@ -541,3 +541,21 @@ test("re-entering the free camera starts again from the follow", t => {
 	const entered = f.draw( away, 3100 );
 	assert.deepEqual( entered.target, following.target );
 });
+
+test("a duel spectator's eye is the flown camera's, in the pose's region, and only while watching", t => {
+	const f = cameraWorldFixture( t );
+	const home = { regionId: 1, x: 10, y: 0, z: 20, angle: 0 };
+	f.draw( home, 900 );
+	assert.equal( f.stream.spectatorFocus(), null, "no spectator, no eye" );
+	f.stream.setSpectatorCamera( true );
+	let camera = f.draw( home, 1000 );
+	for ( let now = 1100; now <= 2000; now += 100 ) {
+		f.stream.setFreeCameraKeys( { ...NO_FREE_KEYS, forward: true } );
+		camera = f.draw( home, now );
+	}
+	const eye = f.stream.spectatorFocus();
+	assert.deepEqual( eye, { regionId: 1, x: camera.eye[0], y: camera.eye[1], z: camera.eye[2] } );
+	assert.ok( Math.hypot( eye.x - home.x, eye.z - home.z ) > 1, "the eye flew away from the body" );
+	f.stream.setSpectatorCamera( false );
+	assert.equal( f.stream.spectatorFocus(), null, "leaving drops the eye" );
+});

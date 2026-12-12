@@ -11,13 +11,22 @@ Premium tab captions use the server's labels, including carried v1.696 tabs.
 */
 
 import type { AuthoredControl, AuthoredLayout } from "./authored-layout";
+import type { MallOffer, MallState } from "@/engine/contracts/item-mall";
+import type { UiRect } from "@/engine/contracts/ui";
+import { RENEWAL_MALL_WIDTH } from "./renewal-mall";
+import { mallHonorOffer, mallHonorOutcomeText, mallHonorRows } from "./mall-honor";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { ITEM_MALL_SILK_FIRST_SECTION } from "./native-window-sections";
 
 export const MALL_MENU_COUNT = 8;
 export const MALL_ROWS_PER_PAGE = 6;
 // The largest page any mall window shows: the renewal window's 2x5 goods
 // grid (port-only, foundation/ui/renewal-mall.ts RENEWAL_GOODS_PER_PAGE).
 export const MALL_PAGE_SIZE_LIMIT = 10;
+// The silk list page's backdrop on the renewal window: CIFSilkBuyList is
+// its own window over the mall, so no goods card beneath shows through
+// its frame's gaps (owner, 2026-12-12).
+export const MALL_SILK_BACKDROP = [ 0, 0, 0, 1 ] as const;
 /*
 ================
 compactMallBagLayout
@@ -266,6 +275,46 @@ export function mallMenuArtwork(): readonly string[] {
 
 /*
 ================
+mallSilkPageNode
+
+Whether a classic shop control belongs to the silk list page: its
+sections stand after the shop's own (native-window-sections.ts).
+================
+*/
+export function mallSilkPageNode( node: AuthoredControl ): boolean {
+	return (node.creationSection ?? 0) >= ITEM_MALL_SILK_FIRST_SECTION;
+}
+
+/*
+================
+mallSilkPagePlace
+
+Where the silk list page stands on the renewal window: its authored frame
+(the classic shop's silk sections, mallSilkPageNode) centred on the window,
+as the native list is its own window over the mall. Returns the shop origin
+to draw at and the page's screen rect, which blocks input and takes the
+backdrop; no rect when the layout holds no silk section. height is the
+window's (renewal-mall-wallet.ts).
+================
+*/
+export function mallSilkPagePlace( shop: AuthoredLayout, origin: readonly [number, number], height: number ) {
+	let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+	for ( const node of Object.values( shop ) ) {
+		if ( !mallSilkPageNode( node ) ) continue;
+		left = Math.min( left, node.rect[0] );
+		top = Math.min( top, node.rect[1] );
+		right = Math.max( right, node.rect[0] + node.rect[2] );
+		bottom = Math.max( bottom, node.rect[1] + node.rect[3] );
+	}
+	if ( !Number.isFinite( left ) ) return { sx: origin[0], sy: origin[1], block: null };
+	const sx = origin[0] + Math.round( (RENEWAL_MALL_WIDTH - (right - left)) / 2 ) - left;
+	const sy = origin[1] + Math.round( (height - (bottom - top)) / 2 ) - top;
+	const block: UiRect = [ sx + left, sy + top, right - left, bottom - top ];
+	return { sx, sy, block };
+}
+
+/*
+================
 mallControl
 
 Control IDs are local to their native owner. Never search across layouts,
@@ -397,17 +446,21 @@ the buttons sit at height - 40 (6BF92A/6BF956). Zero-cost rows are
 still present when their authored currency bit is set. The port-only
 outcome line (#4133) takes one more such step under the last currency
 row and the window grows for it too, so the notice never lands on a
-currency row and the buttons stay below it (#4424).
+currency row and the buttons stay below it (#4424). An Honor Shop good
+(port-only, mall-honor.ts) authors no currency bit: its gold and honor
+rows take the Silk row's step instead.
 ================
 */
-export function mallCurrencyRows(
-	offer: import("@/engine/contracts/item-mall").MallOffer,
-	quantity: number,
-	points: number
-) {
+export function mallCurrencyRows( offer: MallOffer, quantity: number, points: number ) {
 	const ROW_START = 80, ROW_STEP = 22, GIFT_GROWTH = 20, BASE_HEIGHT = 155;
 	const rows: { y: number; amount: number; label: string; points: boolean; }[] = [];
 	let y = ROW_START, height = BASE_HEIGHT;
+	const honor = mallHonorOffer( offer ) ? mallHonorRows( offer, quantity ) : [];
+	for ( const row of honor ) {
+		y += ROW_STEP;
+		height += ROW_STEP;
+		rows.push( { y, amount: row.amount, label: row.label, points: false } );
+	}
 	for ( const currency of [ 2, 4, 16 ] ) {
 		if ( !(offer.currencyMask & currency) ) continue;
 		y += ROW_STEP;
@@ -445,7 +498,7 @@ the server's bound flag at delivery is the authority.
 ================
 */
 export function mallPurchaseTradable(
-	state: import("@/engine/contracts/item-mall").MallState,
+	state: MallState,
 	silkTotal: number,
 	giftSilkTotal: number,
 	points: number
@@ -459,18 +512,23 @@ export function mallPurchaseTradable(
 mallPurchaseOutcomeText
 
 The one confirm sentence (#4133): what mallPurchaseTradable decides,
-stated before the player buys. Every confirm dialog prints this and
-nothing else words the outcome, so the sentence cannot drift from the
-rule it reports.
+stated before the player buys, for quantity of each of offers with
+points spent. Every confirm dialog prints this and nothing else words
+the outcome, so the sentence cannot drift from the rule it reports.
+Honor Shop goods are bound to the character instead (mall-honor.ts).
 ================
 */
 export function mallPurchaseOutcomeText(
-	state: import("@/engine/contracts/item-mall").MallState,
-	silkTotal: number,
-	giftSilkTotal: number,
+	state: MallState,
+	offers: readonly MallOffer[],
+	quantity: number,
 	points: number,
 	many: boolean
 ): string {
+	const honor = mallHonorOutcomeText( offers, many );
+	if ( honor !== undefined ) return honor;
+	const silkTotal = offers.reduce( ( sum, offer ) => sum + offer.silk * quantity, 0 );
+	const giftSilkTotal = offers.reduce( ( sum, offer ) => sum + offer.giftSilk * quantity, 0 );
 	const tradable = mallPurchaseTradable( state, silkTotal, giftSilkTotal, points );
 	if ( many ) {
 		return tradable ?

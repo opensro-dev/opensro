@@ -19,7 +19,6 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/wire"
 )
@@ -79,7 +78,7 @@ func TestEarnedCardCapRefusesTheFourth(t *testing.T) {
 	if wallet.balance != balance || len(c.MissionInventory) != items {
 		t.Fatalf("the fourth card moved state: honor %d -> %d, rows %d -> %d", balance, wallet.balance, items, len(c.MissionInventory))
 	}
-	want := wire.PrivateLineFrame(honor.NoticeSender, fmt.Sprintf(honorCapNotice, capShopDaily, "Gacha Cards"))
+	want := wire.StatusNotificationFrame(fmt.Sprintf(honorCapNotice, capShopDaily, "Gacha Cards"))
 	noticed := false
 	for _, frame := range res.Frames {
 		noticed = noticed || (frame.Opcode == want.Opcode && bytes.Equal(frame.Payload, want.Payload))

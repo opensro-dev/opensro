@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/pk"
@@ -31,6 +32,20 @@ const duelRigSize = 4
 
 // duelRigFirstID is the first rig character's id.
 const duelRigFirstID = 101
+
+// noEventTeam is EventTeam's answer outside every event (domain/pk.go).
+const noEventTeam = 0xff
+
+// duelRigStepMs is one short tick: a death counted, a held warmup begun.
+const duelRigStepMs = 100
+
+// pvpDuelOverEarlyMs is how long before the verdict's hold ends the test
+// checks the fighters still stand in the match.
+const pvpDuelOverEarlyMs = 1_000
+
+// duelRigCapeRef is the free-battle cape duelRigWearCape puts on
+// (TID 3/1/7/5, group 1).
+const duelRigCapeRef = 63100
 
 /*
 ================
@@ -85,6 +100,27 @@ func newDuelRig(t *testing.T) *duelRig {
 		r.homes = append(r.homes, home)
 	}
 	return r
+}
+
+/*
+================
+duelRig::wearCape
+
+Puts a free-battle cape in the character's job slot.
+================
+*/
+func (r *duelRig) wearCape(c *enterworld.Character) {
+	items := r.rt.deps.ItemReferences().(staticItemSource)
+	cape := &enterworld.ItemRef{
+		RefObjID: duelRigCapeRef, Codename: "TEST_DUEL_PVP_CAPE",
+		TypeIDs:      [4]int64{3, 1, 7, 5},
+		NativeFields: enterworld.NewNativeFields(map[string]float64{freeBattleGroupField: 1}),
+		Combat:       &enterworld.ItemCombatRef{},
+	}
+	items[cape.Codename] = cape
+	c.MissionInventory = append(append([]enterworld.InventoryRow(nil), c.MissionInventory...), enterworld.InventoryRow{
+		Slot: domain.JobSuitSlot, RefObjID: cape.RefObjID, Codename: cape.Codename, TypeFlags: cape.TypeFlags(), StackCount: 1, VarianceBits: "0",
+	})
 }
 
 /*
@@ -185,11 +221,14 @@ func duelRigKill(c *enterworld.Character) {
 ================
 duelRig.fight
 
-Runs the countdown out so the match is in a round.
+Runs the warmup out so the match is in a round: one short tick lets a
+held first warmup begin (the rig has no scenes to wait for), then the
+countdown runs.
 ================
 */
 func (r *duelRig) fight(t *testing.T, match *pvpDuelMatch) {
 	t.Helper()
+	r.tick(duelRigStepMs * time.Millisecond)
 	r.tick(pvpDuelCountdownMs * time.Millisecond)
 	if match.phase != wire.PvpDuelPhaseFight {
 		t.Fatalf("phase %d after the countdown, want a round", match.phase)
@@ -200,20 +239,25 @@ func (r *duelRig) fight(t *testing.T, match *pvpDuelMatch) {
 ================
 duelRig.winRound
 
-Duel2 falls; the tick counts the round and the reset ends.
+Duel2 falls; the tick counts the round, the loser lies through the
+pause, stands up at its end, and the next warmup runs out.
 ================
 */
 func (r *duelRig) winRound(t *testing.T, match *pvpDuelMatch) {
 	t.Helper()
 	duelRigKill(r.chars[1])
-	r.tick(100 * time.Millisecond)
+	r.tick(duelRigStepMs * time.Millisecond)
 	if match.phase == wire.PvpDuelPhaseOver {
 		return
 	}
-	if !enterworld.CharacterAlive(r.chars[1]) {
-		t.Fatal("the reset did not stand the loser up")
+	if enterworld.CharacterAlive(r.chars[1]) {
+		t.Fatal("the loser stood up before the pause ended")
 	}
 	r.tick(pvpDuelResetMs * time.Millisecond)
+	if !enterworld.CharacterAlive(r.chars[1]) || match.phase != wire.PvpDuelPhaseCountdown {
+		t.Fatalf("alive %v phase %d after the pause, want the loser up and the warmup", enterworld.CharacterAlive(r.chars[1]), match.phase)
+	}
+	r.fight(t, match)
 }
 
 /*
@@ -243,6 +287,7 @@ func TestPvpDuelJoinRefusals(t *testing.T) {
 	low := int64(playerCombatMinimumLevel - 1)
 	r.chars[2].Level = &low
 	duelRigKill(r.chars[3])
+	r.wearCape(r.chars[1])
 	cases := []struct {
 		c    *enterworld.Character
 		mode byte
@@ -250,6 +295,7 @@ func TestPvpDuelJoinRefusals(t *testing.T) {
 	}{
 		{r.chars[2], pvprating.Mode1v1, wire.PvpDuelRefuseLevel},
 		{r.chars[3], pvprating.Mode1v1, wire.PvpDuelRefuseBusy},
+		{r.chars[1], pvprating.Mode1v1, wire.PvpDuelRefuseCape},
 		{r.chars[0], pvprating.Mode2v2, wire.PvpDuelRefuseParty},
 	}
 	for _, tc := range cases {
@@ -327,6 +373,11 @@ func TestPvpDuelMatchTakesBothOutAndSealsTheCountdown(t *testing.T) {
 	if match.phase != wire.PvpDuelPhaseCountdown {
 		t.Fatalf("phase %d, want the countdown", match.phase)
 	}
+	// Each side wears its event team, the byte the client admits an
+	// attack by (pvpDuelTeam); the outsider wears none.
+	if r.chars[0].EventTeam() != 0 || r.chars[1].EventTeam() != 1 || r.chars[2].EventTeam() != noEventTeam {
+		t.Fatalf("teams %d %d %d, want 0 1 none", r.chars[0].EventTeam(), r.chars[1].EventTeam(), r.chars[2].EventTeam())
+	}
 	if r.rt.hostilePlayerRelation(testDivision, r.chars[0], r.chars[1]) {
 		t.Fatal("the opponents can hit each other in the countdown")
 	}
@@ -366,7 +417,11 @@ func TestPvpDuelFirstToThreeSettlesEloAndGoesHome(t *testing.T) {
 	if len(result) != 1 || result[0][1] != wire.PvpDuelWin {
 		t.Fatalf("the winner heard %v", result)
 	}
-	r.tick(pvpDuelOverMs * time.Millisecond)
+	r.tick((pvpDuelOverMs - pvpDuelOverEarlyMs) * time.Millisecond)
+	if r.match(r.chars[0]) == nil {
+		t.Fatal("the fighters went home before the verdict's hold ended")
+	}
+	r.tick(pvpDuelOverEarlyMs * time.Millisecond)
 	if r.match(r.chars[0]) != nil {
 		t.Fatal("the match outlived its trip home")
 	}
@@ -374,6 +429,9 @@ func TestPvpDuelFirstToThreeSettlesEloAndGoesHome(t *testing.T) {
 		at := r.rt.LiveSpawnFor(testDivision, c)
 		if at.RegionID != r.homes[i].RegionID || simulation.WorldDistance2D(at, r.homes[i]) > 1 {
 			t.Fatalf("%s stands at %+v, want home %+v", c.Name, at, r.homes[i])
+		}
+		if c.EventTeam() != noEventTeam {
+			t.Fatalf("%s came home still wearing team %d", c.Name, c.EventTeam())
 		}
 	}
 }
@@ -397,6 +455,7 @@ func TestPvpDuelRoundRules(t *testing.T) {
 		t.Fatalf("after a double death: wins %v round %d phase %d", match.wins, match.round, match.phase)
 	}
 	r.tick(pvpDuelResetMs * time.Millisecond)
+	r.fight(t, match)
 	low := int64(1)
 	r.chars[1].CurrentHP = &low
 	r.tick(pvpDuelRoundMaxMs * time.Millisecond)

@@ -13,6 +13,12 @@ Owns the bar's origin, moved here out of ui.ts. Two kinds of spot:
     caller names no column (no port-only icon in it, the v1.696 skin, the
     compact layout), the default is the native spot.
 
+The player's spot is free, like any window's: the bar stands wherever it
+was dropped, over the quest tracker too, and the tracker keeps its own
+spot instead of stepping below it (columnBar; owner, 2026-12-12: the
+tracker had stepped under a remembered bar into the message lines, and
+a bar that snapped back under the tracker read as a collision).
+
 Before the column, ui.ts cached the default as though it were the
 player's own spot and saved it with the window positions, so a player
 who never moved the bar kept the spot that overlapped the macro icon. A
@@ -175,6 +181,17 @@ export function createExtendedPlacement( deps: ExtendedPlacementDeps ) {
 		fit( width: number, height: number, extent: Extent ) {
 			if ( !placed ) return;
 			placed = [ Math.min( placed[0], width - extent[0] ), Math.min( placed[1], height - extent[1] ) ];
+		},
+		/*
+		================
+		columnBar
+
+		The bar as the right column's member, which the quest tracker steps
+		below: only at its default spot. A player's spot is their own.
+		================
+		*/
+		columnBar<T>( bounds: T | null ): T | null {
+			return placed ? null : bounds;
 		},
 		/*
 		================

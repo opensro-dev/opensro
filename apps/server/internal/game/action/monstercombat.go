@@ -321,6 +321,12 @@ func (rt *Runtime) monsterAttackStage(divisionID string, instance monster.Instan
 		result.Refusal = simulation.MonsterAttackCommandRejected
 		return result
 	}
+	// Port-only, custom: a ranked duel's fighter is sealed from monsters
+	// (pvpduel_relation.go); a cast already owned does not land either.
+	if rt.PlayerSealedFromMonsters(divisionID, targetGid) {
+		result.Refusal = simulation.MonsterAttackCommandRejected
+		return result
+	}
 	// A Battle Arena world's check judges a monster's attack too: out of
 	// play the command is refused (the AI keeps its target and asks again),
 	// and a cast's release does not land (battlearena_attack.go).

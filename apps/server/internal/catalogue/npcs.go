@@ -219,6 +219,10 @@ func npcTabs(groups []simulation.NpcTalkStoreGroup, shops *commerce.Catalog) []N
 	}
 	for _, group := range groups {
 		for _, tab := range group.Tabs {
+			// A tab a withholding pass emptied is not shown (#6254).
+			if shops.Emptied(tab.TabID) {
+				continue
+			}
 			out := NpcTab{ID: tab.TabID, LabelSymbol: tab.LabelSymbol, Goods: []NpcGood{}}
 			for _, offer := range shops.Tabs[tab.TabID] {
 				if offer.Ref == nil {

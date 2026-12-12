@@ -19,7 +19,8 @@ const {
 	pvpDuelRequest,
 	PVP_DUEL_BOARD,
 	PVP_DUEL_JOIN,
-	PVP_DUEL_STATUS
+	PVP_DUEL_STATUS,
+	PVP_DUEL_STATUS_LOBBY
 } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/pvp-duel/pvp-duel.ts"
 );
@@ -154,6 +155,7 @@ const BOARD = [
 	0
 ];
 const REFUSAL = [ 2, 11 ];
+const LOBBY = [ 7, 3, 0, 4, 0, 2, 1 ];
 
 /*
 ================
@@ -222,6 +224,15 @@ test("the leash, the verdict, a refusal and a board page decode", () => {
 	assert.deepEqual( board.own, board.rows[0] );
 });
 
+test("the lobby word counts each mode's queue and the matches, and alone makes the feed available", () => {
+	const duel = createPvpDuel();
+	duel.receive( frame( LOBBY ), NOW_MS );
+	assert.deepEqual( must( duel.current() ).lobby, { queued: [ 3, 4 ], matches: 0x102 } );
+	assert.throws( () => duel.receive( frame( LOBBY.slice( 0, -1 ) ), NOW_MS ) );
+	duel.clear();
+	assert.equal( duel.current(), null, "a new character forgets the lobby" );
+});
+
 test("a malformed event is a protocol error, never a partial feed", () => {
 	const duel = createPvpDuel();
 	for (
@@ -241,7 +252,9 @@ test("a malformed event is a protocol error, never a partial feed", () => {
 
 test("the requests carry the server's command layouts", () => {
 	assert.deepEqual( [ ...pvpDuelRequest( PVP_DUEL_JOIN, 2 ) ], [ 1, 2 ] );
-	assert.deepEqual( [ ...pvpDuelRequest( PVP_DUEL_STATUS ) ], [ 3 ] );
+	// The status ask sets the lobby flag: the shard sends the lobby word
+	// only to askers that can read it.
+	assert.deepEqual( [ ...pvpDuelRequest( PVP_DUEL_STATUS ) ], [ 3, PVP_DUEL_STATUS_LOBBY ] );
 	assert.deepEqual( [ ...pvpDuelRequest( PVP_DUEL_BOARD, 1, 258 ) ], [ 4, 1, 2, 1 ] );
 });
 
@@ -259,11 +272,30 @@ function duelBytes( phase, round, ours, theirs, leftMs ) {
 	return [ ...bytes ];
 }
 
+test("a held warmup decodes as held, and its start and each round's warmup are announced", () => {
+	const duel = createPvpDuel();
+	const said = () => duel.takeNotices().map( notice => notice.text );
+	duel.receive( frame( STATUS ), NOW_MS );
+	// The shard holds the first warmup (no time left) until both arrive.
+	duel.receive( frame( duelBytes( 1, 1, 0, 0, 0 ) ), NOW_MS );
+	assert.equal( must( must( duel.current() ).match ).held, true );
+	assert.deepEqual( said(), [ "Match found! The warmup starts once both fighters have arrived." ] );
+	duel.receive( frame( duelBytes( 1, 1, 0, 0, 30_000 ) ), NOW_MS );
+	assert.equal( must( must( duel.current() ).match ).held, false );
+	assert.deepEqual( said(), [ "30 seconds to buff up - round 1 starts then." ] );
+	duel.receive( frame( duelBytes( 2, 1, 0, 0, 90_000 ) ), NOW_MS );
+	duel.receive( frame( duelBytes( 3, 2, 1, 0, 5_000 ) ), NOW_MS );
+	said();
+	// The pause's end: everyone up, the next round's warmup.
+	duel.receive( frame( duelBytes( 1, 2, 1, 0, 30_000 ) ), NOW_MS );
+	assert.deepEqual( said(), [ "30 seconds to buff up - round 2 starts then." ] );
+});
+
 test("the match's news reaches the banner once each", () => {
 	const duel = createPvpDuel();
 	const said = () => duel.takeNotices().map( notice => notice.text );
-	duel.receive( frame( duelBytes( 1, 1, 0, 0, 20_000 ) ), NOW_MS );
-	assert.deepEqual( said(), [ "Match found! You are protected for 20 seconds." ] );
+	duel.receive( frame( duelBytes( 1, 1, 0, 0, 30_000 ) ), NOW_MS );
+	assert.deepEqual( said(), [ "Match found! You are protected for 30 seconds." ] );
 	duel.receive( frame( duelBytes( 1, 1, 0, 0, 19_000 ) ), NOW_MS );
 	duel.receive( frame( duelBytes( 2, 1, 0, 0, 90_000 ) ), NOW_MS );
 	assert.deepEqual( said(), [ "Round 1 - fight!" ] );
@@ -271,7 +303,7 @@ test("the match's news reaches the banner once each", () => {
 	assert.deepEqual( said(), [ "You won round 1." ] );
 	duel.receive( frame( duelBytes( 2, 2, 1, 0, 90_000 ) ), NOW_MS );
 	duel.receive( frame( duelBytes( 3, 2, 1, 0, 5_000 ) ), NOW_MS );
-	assert.deepEqual( said(), [ "Round 2 - fight!", "Round 2 is replayed." ] );
+	assert.deepEqual( said(), [ "Round 2 - fight!", "Round 2 is a draw. Fight it again!" ] );
 	duel.receive( frame( LEASH ), NOW_MS );
 	duel.receive( frame( LEASH ), NOW_MS );
 	assert.deepEqual( said(), [ "Return to the fight or you forfeit!" ] );

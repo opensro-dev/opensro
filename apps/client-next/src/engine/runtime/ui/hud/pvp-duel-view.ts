@@ -12,14 +12,15 @@ nothing else of them. Three pictures:
   - the queue window: two mode cards (1v1, 2v2) with the player's
     rating, record and place, and one Find Match / Leave Queue button
     each; 2v2 names why it cannot start unless the player leads a party
-    of exactly two;
+    of exactly two; a third column pages the running matches, and a
+    click on one watches it (owner, 2026-12-12);
   - the PvP Kings window: mode tabs, a podium for the board's top three
     (the first crowned "PvP King"), the page's table and the player's
     own row pinned under it, and a pager;
   - the top-center overlay: the queue pill (time waited, the estimate,
     Leave), and in a match the round and score, the phase line (the
     protected countdown, the fight, the reset), the leash warning and
-    the verdict card.
+    the verdict card; a spectator's Stop watching button under it.
 
 Every picture is native art the arena family already ships: the msgbox2
 frame over com_bg_tile_b, com_blacksquare_ boxes, com_mid_button02, the
@@ -32,18 +33,25 @@ import type {
 	PvpDuelBoard,
 	PvpDuelBoardRow,
 	PvpDuelFeed,
+	PvpDuelLive,
 	PvpDuelMatch,
 	PvpDuelMode,
 	PvpDuelResult,
 	PvpDuelStanding
 } from "@/engine/contracts/pvp-duel";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { PVP_DUEL_OUR_MARK, PVP_DUEL_THEIR_MARK } from "@/engine/foundation/ui/overhead-layout";
 import {
 	PVP_BOARD_MODE_ID,
 	PVP_BOARD_NEXT_ID,
 	PVP_BOARD_PREVIOUS_ID,
 	PVP_JOIN_ID,
-	PVP_LEAVE_ID
+	PVP_LEAVE_ID,
+	PVP_LIVE_NEXT_ID,
+	PVP_LIVE_PREVIOUS_ID,
+	PVP_LIVE_ROW_ID,
+	PVP_PILL_LEAVE_ID,
+	PVP_UNWATCH_ID
 } from "@/engine/foundation/gameplay/pvp-duel";
 
 type Color = readonly [number, number, number, number];
@@ -87,8 +95,8 @@ const TILE_B = nativeImage( ART + "ifcommon/bg_tile/com_bg_tile_b.ddj" );
 const BUTTON = nativeImage( ART + "ifcommon/com_mid_button02.ddj" );
 const SMALL_DIGIT = ART + "guild/gil_small_count_";
 const SMALL_COLON = nativeImage( ART + "guild/gil_small_count.ddj" );
-const OUR_MARK = nativeImage( ART + "guild/gil_red_dregon.ddj" );
-const THEIR_MARK = nativeImage( ART + "guild/gil_blue_tiger.ddj" );
+const OUR_MARK = nativeImage( PVP_DUEL_OUR_MARK );
+const THEIR_MARK = nativeImage( PVP_DUEL_THEIR_MARK );
 const VERDICT_WIN = nativeImage( ART + "guild/gil_win.ddj" );
 const VERDICT_LOSE = nativeImage( ART + "guild/gil_lose.ddj" );
 const VERDICT_DRAW = nativeImage( ART + "guild/gil_draw.ddj" );
@@ -110,11 +118,21 @@ const BODY_INSET = 16, BODY_TOP = 36;
 const LINE = 18;
 const BUTTON_HEIGHT = 24;
 
-// The queue window: two cards side by side.
-export const PVP_QUEUE_WIDTH = 440;
+// The queue window: two cards side by side, then the running matches.
+export const PVP_QUEUE_WIDTH = 708;
 export const PVP_QUEUE_HEIGHT = 262;
 const CARD_WIDTH = 196, CARD_HEIGHT = 172, CARD_GAP = 16;
 const CARD_BUTTON_WIDTH = 150;
+// A card's lines from its top: the mode's name, how many queue for it
+// (the lobby word; owner, 2026-12-12), the standing's three lines, and
+// why 2v2 cannot start.
+const CARD_TITLE_Y = 8, CARD_COUNT_Y = 26, CARD_STANDING_Y = 46, CARD_BLOCK_Y = 106;
+// The running matches' column: its width, its rows from the column's
+// top (pitch and height), the pager's line and the pager buttons' width.
+const LIVE_WIDTH = 252;
+const LIVE_ROWS_Y = 28, LIVE_ROW_PITCH = 22, LIVE_ROW_HEIGHT = 20, LIVE_ROW_INSET = 8;
+const LIVE_PAGE_ROWS = 5;
+const LIVE_PAGER_Y = 144, LIVE_PAGER_HEIGHT = 20, LIVE_PAGER_WIDTH = 28;
 
 // The PvP Kings window: tabs, the podium, ten rows, the own row, the pager.
 export const PVP_KINGS_WIDTH = 520;
@@ -125,23 +143,31 @@ const TABLE_TOP = 158;
 const ROW_PITCH = 20;
 const PAGE_ROWS = 10;
 const PODIUM_PLACES = 3;
-// [left, width, hAlign] of rank, name, level, rating, record and win rate.
+// [left, width, hAlign] of rank, name, level, rating, record and win rate,
+// from the table's left; the last ends 12 px inside the table's 488 so
+// the right-aligned rate stays off the box's edge (owner, 2026-12-12).
 const COLUMNS = [
-	[ 12, 44, 0 ],
-	[ 60, 170, 0 ],
-	[ 232, 44, 2 ],
-	[ 290, 56, 2 ],
-	[ 356, 80, 2 ],
-	[ 440, 56, 2 ]
+	[ 4, 36, 0 ],
+	[ 44, 170, 0 ],
+	[ 218, 44, 2 ],
+	[ 268, 56, 2 ],
+	[ 330, 76, 2 ],
+	[ 412, 64, 2 ]
 ] as const;
 
 // The overlay: a pill at the screen's top center.
 const PILL_TOP = 6;
 const PILL_WIDTH = 320, PILL_HEIGHT = 50;
 const PILL_BUTTON_WIDTH = 64;
+// A spectator's Stop watching button, under the pill.
+const UNWATCH_WIDTH = 120;
 const SCORE_DIGIT_SIZE = [ 12, 24 ] as const;
 const MARK_SIZE = 19;
 const VERDICT_SIZE = [ 181, 40 ] as const;
+// The verdict card's art from the pill's top, and its rating line under it.
+const VERDICT_INSET = 4, VERDICT_LINE_GAP = 2;
+// The gap between the overlay and the target window it pushes down.
+const OVERLAY_GAP = 4;
 
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
@@ -175,6 +201,21 @@ export function pvpDuelLiveMatch( feed: PvpDuelFeed | null | undefined, now: num
 	const match = feed?.match ?? null;
 	if ( !match || (match.phase === "over" && match.phaseEndsAtMs <= now) ) return null;
 	return match;
+}
+
+/*
+================
+pvpDuelClockEnd
+
+Where the timer plate's duel clock runs out on the simulation clock
+(clock is that clock now), or 0 for no clock: no match, or a warmup
+held for both arrivals.
+================
+*/
+export function pvpDuelClockEnd( feed: PvpDuelFeed | null | undefined, clock: number, now: number ): number {
+	const match = pvpDuelLiveMatch( feed, now );
+	if ( !match || match.held ) return 0;
+	return clock + match.phaseEndsAtMs - now;
 }
 
 /*
@@ -287,6 +328,18 @@ function standingLines( standing: PvpDuelStanding ): readonly (readonly [string,
 
 /*
 ================
+queuingLine
+
+How many players queue for one mode, green while anyone does.
+================
+*/
+function queuingLine( count: number ): readonly [string, Color] {
+	if ( count <= 0 ) return [ "Nobody queuing", GREY ];
+	return [ count + (count === 1 ? " player" : " players") + " queuing", GREEN ];
+}
+
+/*
+================
 pvpQueueView
 
 The queue window: the two mode cards and the rules line.
@@ -311,12 +364,16 @@ export function pvpQueueView( input: PvpQueueViewInput ): PvpDuelOp[] {
 		const queued = feed.queue?.mode === mode;
 		b.box( card );
 		if ( queued ) b.fill( [ left + 3, card[1] + 3, CARD_WIDTH - 6, CARD_HEIGHT - 6 ], HIGHLIGHT );
-		b.text( MODE_NAMES[mode], [ left, card[1] + 10, CARD_WIDTH, LINE ], GOLD, 1 );
+		b.text( MODE_NAMES[mode], [ left, card[1] + CARD_TITLE_Y, CARD_WIDTH, LINE ], GOLD, 1 );
+		if ( feed.lobby ) {
+			const [line, color] = queuingLine( feed.lobby.queued[mode - 1]! );
+			b.text( line, [ left, card[1] + CARD_COUNT_Y, CARD_WIDTH, LINE ], color, 1 );
+		}
 		standingLines( feed.standings[mode - 1]! ).forEach( ( [value, color], line ) => {
-			b.text( value, [ left, card[1] + 40 + line * LINE, CARD_WIDTH, LINE ], color, 1 );
+			b.text( value, [ left, card[1] + CARD_STANDING_Y + line * LINE, CARD_WIDTH, LINE ], color, 1 );
 		} );
 		const blocked = mode === 2 ? twoVsTwoBlock( input.party ) : null;
-		if ( blocked && !queued ) b.text( blocked, [ left, card[1] + 104, CARD_WIDTH, LINE ], RED, 1 );
+		if ( blocked && !queued ) b.text( blocked, [ left, card[1] + CARD_BLOCK_Y, CARD_WIDTH, LINE ], RED, 1 );
 		const buttonRect: UiRect = [
 			left + (CARD_WIDTH - CARD_BUTTON_WIDTH) / 2,
 			card[1] + CARD_HEIGHT - BUTTON_HEIGHT - 12,
@@ -329,12 +386,68 @@ export function pvpQueueView( input: PvpQueueViewInput ): PvpDuelOp[] {
 		}
 	} );
 	const status = pvpDuelLiveMatch( feed, input.now ) ?
-		"You are in a match." :
+		feed.watching ? "You are spectating a match." : "You are in a match." :
 		feed.queue ?
 		"Searching " + clock( input.now - feed.queue.sinceMs ) + "  -  estimated " + clock( feed.queue.estimateMs ) :
-		"First to 3 rounds wins. 20 s protected countdown, then fight.";
+		"First to 3 rounds wins. 30 s to buff up before every round.";
 	b.text( status, [ BODY_INSET, PVP_QUEUE_HEIGHT - 38, PVP_QUEUE_WIDTH - 2 * BODY_INSET, LINE ], GREY, 1 );
+	liveColumn( b, feed );
 	return b.ops;
+}
+
+/*
+================
+liveSide
+
+One side of a running match as a row names it: the first fighter, and
+how many stand with them.
+================
+*/
+function liveSide( live: PvpDuelLive, first: boolean ): string {
+	const side = live.fighters.filter( f => f.ours === first );
+	if ( !side.length ) return "?";
+	return side.length > 1 ? side[0]!.name + " +" + (side.length - 1) : side[0]!.name;
+}
+
+/*
+================
+liveColumn
+
+The queue window's third column: one page of the running matches, a
+row each (the sides, their round wins), and the pager. One click on a
+row watches that match (hud/pvp-duel-hud.ts).
+================
+*/
+function liveColumn( b: ReturnType<typeof opsBuilder>, feed: PvpDuelFeed ) {
+	const left = BODY_INSET + MODES.length * (CARD_WIDTH + CARD_GAP);
+	const top = BODY_TOP + 6;
+	b.box( [ left, top, LIVE_WIDTH, CARD_HEIGHT ] );
+	b.text( "Live matches", [ left, top + CARD_TITLE_Y, LIVE_WIDTH, LINE ], GOLD, 1 );
+	const page = feed.live;
+	if ( !page?.matches.length ) {
+		b.text( "No match is running.", [ left, top + LIVE_ROWS_Y, LIVE_WIDTH, LINE ], GREY, 1 );
+		return;
+	}
+	page.matches.slice( 0, LIVE_PAGE_ROWS ).forEach( ( live, index ) => {
+		const label = liveSide( live, true ) + " vs " + liveSide( live, false ) + "   " + live.wins[0] + " - " +
+			live.wins[1];
+		const row: UiRect = [
+			left + LIVE_ROW_INSET,
+			top + LIVE_ROWS_Y + index * LIVE_ROW_PITCH,
+			LIVE_WIDTH - 2 * LIVE_ROW_INSET,
+			LIVE_ROW_HEIGHT
+		];
+		b.button( PVP_LIVE_ROW_ID + live.id, label, row );
+	} );
+	const pager: UiRect = [ left, top + LIVE_PAGER_Y, LIVE_WIDTH, LIVE_PAGER_HEIGHT ];
+	b.text( "Click a match to watch  -  " + (page.page + 1) + " / " + Math.max( 1, page.pages ), pager, GREY, 1 );
+	if ( page.page > 0 ) {
+		b.button( PVP_LIVE_PREVIOUS_ID, "<", [ left + LIVE_ROW_INSET, pager[1], LIVE_PAGER_WIDTH, LIVE_PAGER_HEIGHT ] );
+	}
+	if ( page.page + 1 < page.pages ) {
+		const x = left + LIVE_WIDTH - LIVE_ROW_INSET - LIVE_PAGER_WIDTH;
+		b.button( PVP_LIVE_NEXT_ID, ">", [ x, pager[1], LIVE_PAGER_WIDTH, LIVE_PAGER_HEIGHT ] );
+	}
 }
 
 // ============================================================================
@@ -506,7 +619,8 @@ The match's phase as one line and its color.
 */
 function phaseLine( match: PvpDuelMatch, now: number ): readonly [string, Color] {
 	const left = clock( match.phaseEndsAtMs - now );
-	if ( match.phase === "countdown" ) return [ "Protected - the round starts in " + left, GOLD ];
+	if ( match.held ) return [ "Protected - waiting for both fighters to arrive", GOLD ];
+	if ( match.phase === "countdown" ) return [ "Protected - buff up, the round starts in " + left, GOLD ];
 	if ( match.phase === "fight" ) return [ "FIGHT!  " + left + " left", RED ];
 	if ( match.phase === "reset" ) return [ "Next round in " + left, WHITE ];
 	return [ "Match over - going home in " + left, WHITE ];
@@ -544,14 +658,46 @@ function verdictOps( b: ReturnType<typeof opsBuilder>, result: PvpDuelResult, cx
 	b.image( art, [ cx - VERDICT_SIZE[0] / 2, y, VERDICT_SIZE[0], VERDICT_SIZE[1] ] );
 	const delta = result.delta > 0 ? "+" + result.delta : String( result.delta );
 	const line = result.outcome === "void" ?
-		"Void - ratings unchanged" :
+		"Draw - ratings unchanged" :
 		"Rating " + delta + "  (" + result.rating + ")";
 	b.text(
 		line,
-		[ cx - PILL_WIDTH / 2, y + VERDICT_SIZE[1] + 2, PILL_WIDTH, LINE ],
+		[ cx - PILL_WIDTH / 2, y + VERDICT_SIZE[1] + VERDICT_LINE_GAP, PILL_WIDTH, LINE ],
 		result.delta >= 0 ? GREEN : RED,
 		1
 	);
+}
+
+/*
+================
+pvpDuelOverlayBottom
+
+Where the top-center overlay ends this frame, its gap included, or 0
+while it draws nothing. The target window shares the screen's top
+center and stands below it (owner, 2026-12-12: "when you are in queue,
+the monster window should be below it").
+================
+*/
+export function pvpDuelOverlayBottom( feed: PvpDuelFeed | null, now: number, resultUntil: number ): number {
+	if ( !feed ) return 0;
+	if ( feed.result && resultUntil > now ) {
+		return PILL_TOP + VERDICT_INSET + VERDICT_SIZE[1] + VERDICT_LINE_GAP + LINE + OVERLAY_GAP;
+	}
+	const unwatch = feed.watching ? BUTTON_HEIGHT + OVERLAY_GAP : 0;
+	if ( !pvpDuelLiveMatch( feed, now ) && !feed.queue && !unwatch ) return 0;
+	return PILL_TOP + PILL_HEIGHT + OVERLAY_GAP + unwatch;
+}
+
+/*
+================
+unwatchOps
+
+A spectator's Stop watching button, centred under the pill.
+================
+*/
+function unwatchOps( b: ReturnType<typeof opsBuilder>, cx: number ) {
+	const y = PILL_TOP + PILL_HEIGHT + OVERLAY_GAP;
+	b.button( PVP_UNWATCH_ID, "Stop watching", [ cx - UNWATCH_WIDTH / 2, y, UNWATCH_WIDTH, BUTTON_HEIGHT ] );
 }
 
 /*
@@ -568,9 +714,10 @@ export function pvpDuelOverlay( input: PvpDuelOverlayInput ): PvpDuelOp[] {
 	const b = opsBuilder( 0, 0 );
 	const pill: UiRect = [ cx - PILL_WIDTH / 2, PILL_TOP, PILL_WIDTH, PILL_HEIGHT ];
 	if ( feed.result && input.resultUntil > now ) {
-		verdictOps( b, feed.result, cx, PILL_TOP + 4 );
+		verdictOps( b, feed.result, cx, PILL_TOP + VERDICT_INSET );
 		return b.ops;
 	}
+	if ( feed.watching ) unwatchOps( b, cx );
 	const match = pvpDuelLiveMatch( feed, now );
 	if ( match ) {
 		b.fill( pill, SHADE );
@@ -598,7 +745,7 @@ export function pvpDuelOverlay( input: PvpDuelOverlayInput ): PvpDuelOp[] {
 		GREY,
 		0
 	);
-	b.button( PVP_LEAVE_ID, "Leave", [
+	b.button( PVP_PILL_LEAVE_ID, "Leave", [
 		pill[0] + PILL_WIDTH - PILL_BUTTON_WIDTH - 10,
 		PILL_TOP + 13,
 		PILL_BUTTON_WIDTH,

@@ -80,6 +80,8 @@ export type UiEventPorts = {
 	session( command: SessionCommand ): void;
 	retryWorld(): void;
 	flowerArmed(): boolean;
+	// A spectator's flight key, kept from the interface's shortcuts.
+	spectatorFlies( code: string ): boolean;
 	uiClick(): void;
 	reveal(): void;
 	create(): void;
@@ -288,6 +290,7 @@ export function createUiEvents( ports: UiEventPorts ) {
 			preferences( event );
 			if ( event.kind === "activate" && activate( event.id ) ) return;
 			if ( event.kind === "key" && event.code === "Escape" && escape() ) return;
+			if ( event.kind === "key" && ports.spectatorFlies( event.code ) ) return;
 			if ( event.kind === "hover" && event.id?.startsWith( CREATE_PREFIX ) ) {
 				ports.creationAction( "create:explain", event.id.split( ":" )[1] );
 			}

@@ -361,11 +361,9 @@ func (e *Engine) Award(a Award) (AwardResult, error) {
 
 // The notices an award and a purchase leave (port-only: the native
 // client never shows an honor balance outside the Academy window). They
-// reach the one character concerned as a private line from NoticeSender
-// (wire.PrivateLineFrame), never as a shard notice.
+// reach the one character concerned as a status line in the message log
+// (wire.StatusNotificationFrame), never chat or a shard notice.
 const (
-	NoticeSender = "Honor"
-
 	awardNotice = "You earned %d Honor Points. This week: %d, balance: %d."
 	spendNotice = "You spent %d Honor Points. Balance: %d."
 )

@@ -47,7 +47,9 @@ the client shows no duel icon, and `/public/v1/leaderboards/pvp` answers 404.
    - A round lasting 90 s goes to the side with the larger share of its health
      left. A tie replays it.
    - Between rounds there's a 5 s protected reset: the dead stand up where they
-     fell, and everyone is healed.
+     fell, and everyone is healed. A fighter who stands outside the 50 m
+     radius then goes back to their own mark, so a death out there costs the
+     round, never the match.
 4. **Verdict:**
    - The first side to win 3 rounds takes the match.
    - After 9 rounds, the side with more round wins takes it, and a tie is a
@@ -62,7 +64,9 @@ While a match runs:
   - teammates are allies;
   - nobody outside the match can hit, heal or buff a fighter, and a fighter
     can't do any of that to them.
-- **Monsters** are not affected: a monster's kill loses the round.
+- **Monsters** leave fighters alone: no monster picks a fighter as a target,
+  chases them, strikes them or catches them in an area attack, from the trip
+  out until they go home (owner decision, 2026-12-11).
 - **Deaths** are team deaths, as in the Battle Arena: no EXP loss, no drop, no
   murder, no PK points.
 - **Rebirth:** a fighter's own rebirth request is consumed (the reset stands

@@ -10,16 +10,38 @@ urgent tint under a minute is behind the timer's mode byte
 arms mode 1, so these tests pin plain digits at every remainder:
 the full match, the last minute, the expiry instant and a remainder
 past the plate's two minute digits; and where the viewport layout
-(6A0BC0) places the plate.
+(6A0BC0) places the plate, which (port-only) stands under the companion
+status row the port lowered onto its native spot.
 
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { flagWarTimerReading, flagWarTimerDigitTexture, timerPlateOrigin } = await import(
+const { flagWarTimerReading, flagWarTimerDigitTexture, timerPlateOrigin, TIMER_PLATE_TOP } = await import(
 	"../../src/engine/foundation/ui/flagwar-timer-plate.ts"
 );
+const cos = await import( "../../src/engine/foundation/ui/cos-command.ts" );
+
+// The plate's width and its digits' height (ginterface GDR_TIMER_WND,
+// timer_<d>), and the companions a row can show.
+const PLATE_WIDTH = 120, PLATE_HEIGHT = 52, ROW_ICONS = 4;
+const COS_CLASSES = [
+	cos.COS_CLASS_RIDING,
+	cos.COS_CLASS_TRANSPORT,
+	cos.COS_CLASS_PICKUP,
+	cos.COS_CLASS_ATTACK,
+	cos.COS_CLASS_GUILD
+];
+
+/*
+================
+overlaps
+================
+*/
+function overlaps( a, b ) {
+	return a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+}
 
 test("a fresh match reads 20:00", () => {
 	assert.deepEqual( flagWarTimerReading( 0x124f80 ), {
@@ -74,9 +96,30 @@ test("the plate sits beside the minimap, not at its ginterface point", () => {
 	// CGInterface_LayoutWindowsForViewport 6A0BC0: screen width - 0x81 -
 	// the plate's width (120, ginterface GDR_TIMER_WND), 0x44 down. On an
 	// 800-wide screen the original shows the clock's left edge near x 551.
-	assert.deepEqual( timerPlateOrigin( 800, 120 ), [ 551, 68 ] );
-	assert.deepEqual( timerPlateOrigin( 1366, 120 ), [ 1117, 68 ] );
+	assert.equal( timerPlateOrigin( 800, 120 )[0], 551 );
+	assert.equal( timerPlateOrigin( 1366, 120 )[0], 1117 );
 	// A wider plate keeps its right edge against the minimap.
 	const [x] = timerPlateOrigin( 1024, 160 );
 	assert.equal( x + 160, 1024 - 0x81 );
+});
+
+test("the plate stands clear under the companion status row", () => {
+	// The port's row hangs under its HUD tool strip (BUG-087), over the
+	// plate's native 0x44; an attack pet's icon covered the duel countdown.
+	const width = 1920, [x, y] = timerPlateOrigin( width, PLATE_WIDTH );
+	const plate = [ x, y, PLATE_WIDTH, PLATE_HEIGHT ];
+	assert.ok( y > TIMER_PLATE_TOP, `lowered under the row: ${y}` );
+	for ( const cls of COS_CLASSES ) {
+		const outline = cos.cosStatusChrome( cls ).outlineSize;
+		for ( let i = 0; i < ROW_ICONS; i++ ) {
+			const icon = cos.cosStatusRect( width, i, cls, cos.cosStatusDesktopTop() );
+			const ring = [
+				icon[0] - cos.COS_STATUS_OUTLINE_MARGIN,
+				icon[1] - cos.COS_STATUS_OUTLINE_MARGIN,
+				outline[0],
+				outline[1]
+			];
+			assert.ok( !overlaps( plate, icon ) && !overlaps( plate, ring ), `class ${cls} icon ${i}` );
+		}
+	}
 });

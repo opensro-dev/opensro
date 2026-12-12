@@ -73,6 +73,24 @@ test("guide notices reach only the message log, in the [Guide] tips' blue", asyn
 	assert.equal( row?.colorArgb, 0xffbacff2 );
 	assert.throws( () => serverNotification( 0x3667, payload.subarray( 0, payload.length - 1 ) ) );
 });
+test("status lines reach only the message log, as gain lines with no sender to whisper", async () => {
+	const { createHudMessages } = await import( "../../src/engine/runtime/ui/hud/messages.ts" );
+	const text = "You earned 12 Honor Points. This week: 40, balance: 300.";
+	const payload = Buffer.concat( [ Buffer.from( [ 0x85, text.length, 0 ] ), Buffer.from( text, "utf16le" ) ] );
+	const game = createGameplay( () => {} );
+	game.receive( { opcode: 0x3667, payload }, 100 );
+	const state = defined( game.take() );
+	assert.equal( state.chat?.lines.some( line => line.text === text ) ?? false, false );
+	const notice = defined( state.notices?.at( -1 ) );
+	assert.equal( notice.text, text );
+	assert.equal( notice.nativeType, 1 );
+	assert.equal( notice.notificationBanner, undefined );
+	assert.equal( notice.bannerOnly, undefined );
+	const row = createHudMessages( () => 0 ).step( 100, [], 1, 0, [ notice ], () => "", false )[0];
+	assert.equal( row?.value, text );
+	assert.equal( row?.category, "gain" );
+	assert.throws( () => serverNotification( 0x3667, payload.subarray( 0, payload.length - 1 ) ) );
+});
 test("server refusal reaches the independent native red notice and pink chat log", () => {
 	const text = "This skill is not implemented yet.",
 		bytes = Buffer.from( text, "utf16le" ),
@@ -200,13 +218,13 @@ test("a plus notice for a +7 item (channel 0x81) is a drop/plus notice: the +7 r
 	hidden.receive( { opcode: 0x3667, payload }, 100 );
 	const quiet = hidden.take();
 	assert.equal( quiet?.notices?.some( n => n.text === text ) ?? false, false );
-	// No further channel was introduced: an 0x85 frame is not a notice
+	// No further channel was introduced: an 0x86 frame is not a notice
 	// (0x82 is the item-break channel, #1738; 0x83 the rename channel, #1689;
-	// 0x84 the guide channel).
+	// 0x84 the guide channel; 0x85 the status channel).
 	assert.equal(
 		serverNotification(
 			0x3667,
-			Buffer.concat( [ Buffer.from( [ 0x85, 5, 0 ] ), Buffer.from( "Hello", "utf16le" ) ] )
+			Buffer.concat( [ Buffer.from( [ 0x86, 5, 0 ] ), Buffer.from( "Hello", "utf16le" ) ] )
 		),
 		null
 	);

@@ -76,6 +76,20 @@ const TID_1_2_5 = 0x2c4;
 const FORTRESS_TARGET_WIDTH = 236;
 const FORTRESS_TARGET_GAUGE_WIDTH = 195;
 const FORTRESS_TARGET_NAME_WIDTH = 177;
+// A target frame 236 wide carries a 208x4 HP gauge at the authored 14,37
+// and a 177-wide name; the 196-wide frames keep the authored 168 gauge.
+// The v1.150 NPC window takes the wide frame (below). On the v1.696 skin
+// every frame is wide: the special-monster window's create resizes its
+// gauge (v1.696 client 0xbfafc0, key 1 to 0xd0 x 4), and the common-enemy
+// window's full form does at each target (0xbf8a30: frame 0xec x 0x33,
+// gauge 0xd0 x 4, name 0xb1). The authored files still say 168, so a
+// full bar filled only 168 of the 208 track (#6124).
+const WIDE_TARGET_WIDTH = 236;
+const WIDE_TARGET_GAUGE_WIDTH = 208;
+const WIDE_TARGET_NAME_WIDTH = 177;
+const NARROW_TARGET_WIDTH = 196;
+const NARROW_TARGET_GAUGE_WIDTH = 168;
+const NARROW_TARGET_NAME_WIDTH = 137;
 
 /*
 ================
@@ -121,6 +135,28 @@ function npcTargetFrame( frame: AuthoredControl, laterSkin: boolean ): AuthoredC
 	return { ...frame, uv: [ .723632991, .220703006, .95410198 - .723632991, .320313007 - .220703006 ] };
 }
 
+/*
+================
+targetGaugeWidth
+
+The HP gauge's width in a frame of this width (WIDE_TARGET_WIDTH).
+================
+*/
+function targetGaugeWidth( frameWidth: number ) {
+	return frameWidth === WIDE_TARGET_WIDTH ? WIDE_TARGET_GAUGE_WIDTH : NARROW_TARGET_GAUGE_WIDTH;
+}
+/*
+================
+targetNameWidth
+
+The common-enemy name's width in a frame of this width; any other frame
+keeps the authored width.
+================
+*/
+function targetNameWidth( frameWidth: number, authored: number ) {
+	if ( frameWidth === NARROW_TARGET_WIDTH ) return NARROW_TARGET_NAME_WIDTH;
+	return frameWidth === WIDE_TARGET_WIDTH ? WIDE_TARGET_NAME_WIDTH : authored;
+}
 /*
 ================
 targetStatus
@@ -189,9 +225,14 @@ export function targetStatus(
 		}
 		if ( gradeIcon ) images.push( { node: change( icon, { texture: gradeIcon, uv: [ 0, 0, 1, 1 ] } ) } );
 		put( titleNode, title );
-		const max = monsterMaximumHp( entity );
+		const max = monsterMaximumHp( entity ), gauge = p.GDR_TWSM_GAUGE_HPGAUGE!;
 		if ( hp !== undefined && max ) {
-			images.push( { node: p.GDR_TWSM_GAUGE_HPGAUGE!, fraction: Math.max( 0, Math.min( 1, hp / max ) ) } );
+			images.push( {
+				node: change( gauge, {
+					rect: [ gauge.rect[0], gauge.rect[1], targetGaugeWidth( width ), gauge.rect[3] ]
+				} ),
+				fraction: Math.max( 0, Math.min( 1, hp / max ) )
+			} );
 		}
 	} else if ( entity.kind === "player" ) {
 		const job = entity.jobType ?? 4,
@@ -246,11 +287,11 @@ export function targetStatus(
 		const p = layouts.iftw_commonenemy!,
 			flags = entity.tidWord ?? 0,
 			compact = entity.kind === "cos" && (flags & 0x7fe) === 0x1c6 && [ 3, 4, 5 ].includes( flags >>> 11 );
-		let nameWidth = width === 196 ? 137 : p.GDR_TWCE_TEXT_ID!.rect[2], gaugeWidth = 168;
+		let nameWidth = targetNameWidth( width, p.GDR_TWCE_TEXT_ID!.rect[2] ), gaugeWidth = targetGaugeWidth( width );
 		if ( entity.kind === "npc" ) {
-			width = 236;
-			nameWidth = 177;
-			gaugeWidth = 208;
+			width = WIDE_TARGET_WIDTH;
+			nameWidth = WIDE_TARGET_NAME_WIDTH;
+			gaugeWidth = WIDE_TARGET_GAUGE_WIDTH;
 			frame = npcTargetFrame( frame, laterSkin );
 		} else if ( compact ) {
 			frame = compactCosFrame( frame, roots, laterSkin );

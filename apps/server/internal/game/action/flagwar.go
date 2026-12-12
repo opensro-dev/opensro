@@ -440,16 +440,27 @@ see - so they are recorded here, not guessed.
 ================
 */
 func (rt *Runtime) flagWarCanEnter(character *enterworld.Character) bool {
+	return flagWarFieldReady(character) && !rt.inFreeBattle(character)
+}
+
+/*
+================
+flagWarFieldReady
+
+The entry admission without its free-battle test: alive, in the open
+world, not riding. A ranked duel's spectator may wear a free-battle
+cape (pvpduel_queue.go pvpDuelOccupied); every other caller goes through
+flagWarCanEnter.
+================
+*/
+func flagWarFieldReady(character *enterworld.Character) bool {
 	if character == nil || !enterworld.CharacterAlive(character) {
 		return false
 	}
 	if domain.CharacterWorldInstance(character) != domain.DefaultWorldInstance {
 		return false
 	}
-	if character.ActiveCOS != nil && character.ActiveCOS.Mounted {
-		return false
-	}
-	return !rt.inFreeBattle(character)
+	return character.ActiveCOS == nil || !character.ActiveCOS.Mounted
 }
 
 /*

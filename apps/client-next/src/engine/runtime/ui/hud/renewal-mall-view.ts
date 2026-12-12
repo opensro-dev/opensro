@@ -37,11 +37,9 @@ import {
 	nativeImageState
 } from "@/engine/foundation/assets/native-image-path";
 import { type MallCategoryList, mallTabCaptionLater } from "@/engine/foundation/ui/item-mall-layout";
-import { BONUS_SILK_CAPTION_KEY, EARNED_SILK_CAPTION, silkWalletHelp } from "@/engine/foundation/ui/mall-wallet";
 import {
 	RENEWAL_ART,
 	RENEWAL_GOODS_PER_PAGE,
-	RENEWAL_MALL_HEIGHT,
 	RENEWAL_MALL_TITLE_HEIGHT,
 	RENEWAL_MALL_WIDTH,
 	RENEWAL_WINDOW_FRAME,
@@ -55,13 +53,31 @@ import {
 	renewalPopupRect,
 	renewalRailIcon,
 	renewalRailRows,
-	renewalRailSubTitle,
+	renewalRailSubTitleFit,
 	type RenewalMallControl,
-	type RenewalMallData,
-	type RenewalMallSection
+	type RenewalMallData
 } from "@/engine/foundation/ui/renewal-mall";
-
-type Color = readonly [number, number, number, number];
+import {
+	RENEWAL_GOLD as GOLD,
+	RENEWAL_MUTED as MUTED,
+	RENEWAL_WHITE as WHITE,
+	RENEWAL_YELLOW as YELLOW,
+	renewalAuthoredOp,
+	renewalButtonOp,
+	type RenewalMallColor as Color,
+	type RenewalMallOp,
+	renewalTextOp
+} from "@/engine/foundation/ui/renewal-mall-ops";
+import {
+	renewalMallHeight,
+	renewalWalletGrowth,
+	renewalWalletRows,
+	type RenewalWalletBalance,
+	WALLET_BACKGROUND
+} from "@/engine/foundation/ui/renewal-mall-wallet";
+import { MALL_GOLD_KEY, MALL_HONOR_UNIT_KEY, mallGoldText, mallHonorOffer } from "@/engine/foundation/ui/mall-honor";
+import { renewalWalletOps } from "./renewal-mall-wallet-view";
+import { renewalMallTitle } from "./renewal-mall-title";
 
 // The frame op carries a published part prefix (the authored controls'
 // domain), so the outer frame's prefix is cut from its first part's
@@ -70,59 +86,6 @@ const RENEWAL_WINDOW_FRAME_URL = imageUrlStem( nativeImage( RENEWAL_WINDOW_FRAME
 	0,
 	-"left_up".length
 );
-
-/*
-================
-RenewalMallOp
-
-One draw operation, in screen pixels. "frame" is an eight-part ring
-under prefix, a published part prefix like the authored controls carry;
-"tile" repeats its picture over rect; "button" and "edit" are hit areas
-as well as pixels; "icon" is an item icon by its catalogue name; "doll"
-is the try-on mannequin.
-================
-*/
-export type RenewalMallOp =
-	| { readonly kind: "frame"; readonly prefix: string; readonly rect: UiRect; }
-	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
-	| { readonly kind: "icon"; readonly icon: string; readonly rect: UiRect; }
-	| {
-		readonly kind: "text";
-		readonly value: string;
-		readonly rect: UiRect;
-		readonly color: Color;
-		readonly hAlign: number;
-		readonly vAlign: number;
-		// Word-wrapped from the rect's top (a card's name); otherwise one
-		// line, aligned in the rect and cut with "..." when too long.
-		readonly wrap: boolean;
-		// The bold face (the selected rail sub-category's title).
-		readonly bold?: boolean;
-	}
-	| {
-		readonly kind: "button";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly texture: string;
-		readonly disabled: boolean;
-		readonly selected: boolean;
-	}
-	| {
-		readonly kind: "edit";
-		readonly id: string;
-		readonly label: string;
-		readonly rect: UiRect;
-		readonly value: string;
-		readonly maxLength: number;
-		// Where the value's text is drawn; the renderer puts the blinking
-		// caret after it while the field has focus.
-		readonly textRect: UiRect;
-	}
-	| { readonly kind: "doll"; readonly rect: UiRect; }
-	// A hover region whose help the HUD shows as a tooltip (port-only).
-	| { readonly kind: "help"; readonly id: string; readonly text: string; readonly rect: UiRect; };
 
 /*
 ================
@@ -172,14 +135,7 @@ the page can be tried on (parallel to browse.offers).
 export interface RenewalMallInput {
 	readonly data: RenewalMallData;
 	readonly browse: RenewalMallBrowse;
-	readonly balance: {
-		readonly silk: number;
-		readonly earnedSilk: number;
-		readonly giftSilk: number;
-		readonly points: number;
-		// The shard's earned purchase rule (SRO_EARNED_SILK_TRADABLE).
-		readonly earnedTradable: boolean;
-	} | undefined;
+	readonly balance: RenewalWalletBalance;
 	readonly character: { readonly name: string; readonly level: number | undefined; };
 	readonly origin: readonly [number, number];
 	readonly strings: Readonly<Record<string, string>>;
@@ -188,14 +144,14 @@ export interface RenewalMallInput {
 	// Whether the search field has the keyboard focus: its prompt gives
 	// way to the caret.
 	readonly searchFocused: boolean;
+	// A caption's drawn width in the window's font, bold or not: a rail
+	// sub's title is fitted into its slot by it (renewalRailSubTitleFit).
+	readonly textWidth: ( value: string, bold: boolean ) => number;
+	// The Experimental row mallGoodsTitle: a title band over the goods
+	// (renewal-mall-title.ts). Absent is the native window.
+	readonly goodsTitle?: boolean;
 }
 
-const WHITE: Color = [ 1, 1, 1, 1 ];
-const GOLD: Color = [ 1, 0.86, 0.45, 1 ];
-// The selected rail sub-category's title, bold (255,255,0 and twice
-// the stroke in the owner's capture of the v1.696 window, 2026-12-09).
-const YELLOW: Color = [ 1, 1, 0, 1 ];
-const MUTED: Color = [ 0.62, 0.6, 0.55, 1 ];
 // The window title the outer frame carries: the classic window's own
 // (ginterface GDR_ITEM_MALL's Text, "Item Mall").
 const TITLE_KEY = "UIIT_STT_SILKMALL";
@@ -203,23 +159,6 @@ const TITLE_KEY = "UIIT_STT_SILKMALL";
 // UIIT_CTL_SILKMALL_DELETE_BASKET_ALL, whose text the shipped table
 // does not carry, so the port captions it as the native button reads.
 const EMPTY_BASKET_CAPTION = "Empty";
-// The authored wallet rows of ifnewitemmallmyinfo: caption, value and the
-// unit mark after the value.
-const WALLET_SILK = {
-	caption: "GDR_ITEM_MALL_MYINFO_STA_SILK_STR",
-	value: "GDR_ITEM_MALL_MYINFO_SILK",
-	mark: "GDR_ITEM_MALL_MYINFO_STA_SILK"
-} as const;
-const WALLET_POINT = {
-	caption: "GDR_ITEM_MALL_MYINFO_STA_POINT_STR",
-	value: "GDR_ITEM_MALL_MYINFO_POINT",
-	mark: "GDR_ITEM_MALL_MYINFO_STA_POINT_P"
-} as const;
-const WALLET_GIFT_SILK = {
-	caption: "GDR_ITEM_MALL_MYINFO_STA_GIFT_SILK_STR",
-	value: "GDR_ITEM_MALL_MYINFO_GIFT_SILK",
-	mark: "GDR_ITEM_MALL_MYINFO_STA_GIFT_SILK"
-} as const;
 const SEARCH_MAX = 32;
 
 /*
@@ -238,6 +177,17 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	const copy = ( key: string ) => input.strings[key] || data.strings[key] || "";
 	const at = ( r: UiRect ): UiRect => [ ox + r[0], oy + r[1], r[2], r[3] ];
 	const control = ( name: string ) => renewalMallControl( data.window, name );
+	// The window grows under the wallet's extra rows (renewal-mall-wallet.ts):
+	// every authored control that reaches the wallet box's bottom - the
+	// frames and backgrounds around it - stretches as far.
+	const growth = renewalWalletGrowth( renewalWalletRows( input.balance ) );
+	const infoOrigin = renewalMallControl( data.windowInfo, "GDR_ITEM_MALL_MYINFO" ).rect;
+	const walletBox = renewalMallControl( data.myInfo, WALLET_BACKGROUND ).rect;
+	const walletBottom = infoOrigin[1] + walletBox[1] + walletBox[3];
+	const grown = ( c: RenewalMallControl ): RenewalMallControl =>
+		c.rect[1] + c.rect[3] < walletBottom ?
+			c :
+			{ ...c, rect: [ c.rect[0], c.rect[1], c.rect[2], c.rect[3] + growth ] };
 
 	/*
 	================
@@ -248,11 +198,8 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	================
 	*/
 	function authored( c: RenewalMallControl, dx = ox, dy = oy ) {
-		if ( !c.texture ) return;
-		const rect: UiRect = [ dx + c.rect[0], dy + c.rect[1], c.rect[2], c.rect[3] ];
-		if ( c.frame ) ops.push( { kind: "frame", prefix: c.texture, rect } );
-		else if ( c.texture.includes( "/bg_tile/" ) ) ops.push( { kind: "tile", path: c.texture, rect } );
-		else ops.push( { kind: "image", path: c.texture, rect } );
+		const op = renewalAuthoredOp( c, dx, dy );
+		if ( op ) ops.push( op );
 	}
 
 	/*
@@ -271,16 +218,8 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	An authored button: its picture, caption key and font colour.
 	================
 	*/
-	function button( c: RenewalMallControl, id: string, disabled: boolean, dx = ox, dy = oy ) {
-		ops.push( {
-			kind: "button",
-			id,
-			label: c.text ? copy( c.text ) : "",
-			rect: [ dx + c.rect[0], dy + c.rect[1], c.rect[2], c.rect[3] ],
-			texture: c.texture,
-			disabled,
-			selected: false
-		} );
+	function button( c: RenewalMallControl, id: string, disabled: boolean ) {
+		ops.push( renewalButtonOp( c, id, c.text ? copy( c.text ) : "", disabled, input.origin ) );
 	}
 
 	/*
@@ -322,8 +261,9 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	railSub
 
 	A sub-category of the open category: a bare hit area, its title
-	left-aligned in renewalRailSubTitle's box, bold yellow while selected
-	(the v1.696 window draws no picture behind it).
+	left-aligned in renewalRailSubTitle's box, moved left as far as a long
+	title needs to stay inside the slot (renewalRailSubTitleFit), bold
+	yellow while selected (the v1.696 window draws no picture behind it).
 	================
 	*/
 	function railSub( index: number, rect: UiRect, on: boolean ) {
@@ -341,7 +281,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 		ops.push( {
 			kind: "text",
 			value: caption,
-			rect: renewalRailSubTitle( rect ),
+			rect: renewalRailSubTitleFit( rect, input.textWidth( caption, on ) ),
 			color: on ? YELLOW : WHITE,
 			hAlign: 0,
 			vAlign: 1,
@@ -355,7 +295,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	ops.push( {
 		kind: "frame",
 		prefix: RENEWAL_WINDOW_FRAME_URL,
-		rect: [ ox, oy, RENEWAL_MALL_WIDTH, RENEWAL_MALL_HEIGHT ]
+		rect: [ ox, oy, RENEWAL_MALL_WIDTH, renewalMallHeight( input.balance ) ]
 	} );
 	label(
 		copy( TITLE_KEY ),
@@ -376,7 +316,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 			"GDR_RENEWAL_ITEM_MALL_SEARCH_BG"
 		]
 	) {
-		authored( control( name ) );
+		authored( grown( control( name ) ) );
 	}
 
 	// The main page button and the category rail under it: every
@@ -410,6 +350,19 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	const find = control( "GDR_RENEWAL_ITEM_MALL_SEARCH_BTN" );
 	button( find, "item-mall-search-find", input.busy );
 	label( copy( find.text ), at( find.rect ), WHITE, 1 );
+
+	// The page's title band over the goods (port-only, the row): the
+	// search's words, else the open category and its selected sub.
+	const category = browse.categories[browse.category], sub = browse.tabs[browse.tab];
+	const page = sub ? mallTabCaptionLater( sub.category, browse.tab ) ?? copy( sub.label ) : "";
+	const title = browse.search !== "" ?
+		{ section: copy( find.text ), page: browse.search } :
+		category && { section: copy( "UIIT_STT_SILKMALL_" + category.text ), page };
+	if ( input.goodsTitle && title ) {
+		ops.push(
+			...renewalMallTitle( { ...title, origin: [ ox, oy ], count: browse.count, textWidth: input.textWidth } )
+		);
+	}
 
 	// The goods grid.
 	const slot = data.itemSlot;
@@ -451,6 +404,18 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 			0,
 			true
 		);
+		if ( mallHonorOffer( offer ) ) {
+			const inCard = (
+				c: RenewalMallControl
+			): UiRect => [ card[0] + c.rect[0], card[1] + c.rect[1], c.rect[2], c.rect[3] ];
+			// The gold reaches left to the name's edge: the count line's own
+			// 83 px cut "42,000,000 Gold" (owner 2026-12-12).
+			const count = inCard( slotCount ), left = card[0] + slotName.rect[0];
+			const gold: UiRect = [ left, count[1], count[0] + count[2] - left, count[3] ];
+			const rects = { value: inCard( slotSilk ), mark: inCard( slotSilkMark ), count: gold };
+			ops.push( ...renewalHonorPrice( offer, rects, copy( MALL_HONOR_UNIT_KEY ), copy( MALL_GOLD_KEY ) ) );
+			continue;
+		}
 		label(
 			String( offer.silk ),
 			[ card[0] + slotSilk.rect[0], card[1] + slotSilk.rect[1], slotSilk.rect[2], slotSilk.rect[3] ],
@@ -579,83 +544,8 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 		label( copy( node.text ), at( node.rect ), node.fontColor, 1 );
 	}
 
-	// My info, at the window's MyInfo section origin.
-	const infoOrigin = renewalMallControl( data.windowInfo, "GDR_ITEM_MALL_MYINFO" ).rect;
-	const ix = ox + infoOrigin[0], iy = oy + infoOrigin[1];
-	const info = data.myInfo;
-	const infoControl = ( name: string ) => renewalMallControl( info, name );
-	const infoRect = ( name: string ): UiRect => {
-		const r = infoControl( name ).rect;
-		return [ ix + r[0], iy + r[1], r[2], r[3] ];
-	};
-	authored( infoControl( "GDR_ITEM_MALL_MYINFO_BG" ), ix, iy );
-	label( input.character.name, infoRect( "GDR_ITEM_MALL_MYINFO_NAME" ), GOLD );
-	if ( input.character.level !== undefined ) {
-		label( "Lv. " + input.character.level, infoRect( "GDR_ITEM_MALL_MYINFO_LEVEL" ), WHITE, 2 );
-	}
-	// The wallet's three Silk rows (#4480): Silk, Earned Silk and Bonus
-	// Silk, top to bottom at the authored pitch, captions and help from
-	// foundation/ui/mall-wallet.ts. The authored box holds Silk 29, Point 50
-	// and Gift Silk 69 (ifnewitemmallmyinfo.txt). The Point row is never
-	// drawn: the English client hides it in the classic window
-	// (CIFItemMallMyInfo_OnCreate 6BDA60, language 4), and four rows in a
-	// box drawn for three crowded the last onto its edge. Earned Silk
-	// (port-only, #4133) reuses the Silk row's controls and coin mark; Bonus
-	// Silk takes the client's own "Bonus Silk" caption, the name the
-	// classic window and the purchase dialog print, over the later string's
-	// "Gift Silk".
-	const tradable = input.balance?.earnedTradable === true;
-	const walletRows = [
-		{
-			caption: copy( infoControl( WALLET_SILK.caption ).text ),
-			names: WALLET_SILK,
-			amount: input.balance?.silk,
-			kind: "silk"
-		},
-		{ caption: EARNED_SILK_CAPTION, names: WALLET_SILK, amount: input.balance?.earnedSilk, kind: "earned" },
-		{
-			caption: copy( BONUS_SILK_CAPTION_KEY ) || copy( infoControl( WALLET_GIFT_SILK.caption ).text ),
-			names: WALLET_GIFT_SILK,
-			amount: input.balance?.giftSilk,
-			kind: "bonus"
-		}
-	] as const;
-	const walletStep = renewalWalletStep( info, walletRows.length );
-	const walletTop = infoControl( WALLET_SILK.value ).rect[1];
-	walletRows.forEach( ( row, index ) => {
-		// The row moves as a whole: caption, value and mark keep their
-		// authored offsets from the row's value.
-		const dy = walletTop + index * walletStep - infoControl( row.names.value ).rect[1];
-		const shifted = ( name: string ): UiRect => {
-			const r = infoRect( name );
-			return [ r[0], r[1] + dy, r[2], r[3] ];
-		};
-		label( row.caption, shifted( row.names.caption ), WHITE );
-		label( String( row.amount ?? 0 ), shifted( row.names.value ), GOLD, 2 );
-		const markControl = infoControl( row.names.mark );
-		if ( markControl.texture ) authored( markControl, ix, iy + dy );
-		else label( copy( markControl.text ), shifted( row.names.mark ), WHITE );
-		// Port-only: hovering the row, caption to mark, says what the
-		// balance is and what spends it.
-		const caption = shifted( row.names.caption ),
-			mark = shifted( row.names.mark ),
-			value = shifted( row.names.value );
-		const top = Math.min( caption[1], value[1], mark[1] );
-		const bottom = Math.max( caption[1] + caption[3], value[1] + value[3], mark[1] + mark[3] );
-		ops.push( {
-			kind: "help",
-			id: "item-mall-renewal-wallet-" + row.kind,
-			text: silkWalletHelp( row.kind, tradable ),
-			rect: [ caption[0], top, mark[0] + mark[2] - caption[0], bottom - top ]
-		} );
-	} );
-	// Buy silk and Coupon open retail web pages; the port has none to
-	// link to, so both stay disabled as the classic window's do.
-	for ( const name of [ "GDR_ITEM_MALL_MYINFO_BUY_SILK_BTN", "GDR_ITEM_MALL_MYINFO_COUPON_EXCHANGE_BTN" ] ) {
-		const node = infoControl( name );
-		button( node, "item-mall-renewal-" + node.id, true, ix, iy );
-		label( copy( node.text ), infoRect( name ), MUTED, 1 );
-	}
+	// My info: the name, the wallet and its buttons (renewal-mall-wallet-view.ts).
+	ops.push( ...renewalWalletOps( input ) );
 
 	// The open card's popup: buy, preview (try on) and basket.
 	const popupOffer = browse.popup >= 0 ? browse.offers[browse.popup] : undefined;
@@ -691,24 +581,28 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 
 /*
 ================
-renewalWalletStep
+renewalHonorPrice
 
-The wallet's row pitch for rows rows from the Silk row down: the authored
-pitch (the smallest gap between the authored rows), or less when that
-many rows would run past the box's background.
+An Honor Shop good's price on its card (port-only, mall-honor.ts): its
+Activity Honor where a silk offer prints its silk, the honor unit ("P",
+as the wallet's Activity Honor row and the shop's price line mark it)
+where the silk coin sits, and its gold on the count line, where a silk
+offer prints its gift silk.
 ================
 */
-export function renewalWalletStep( info: RenewalMallSection, rows: number ): number {
-	const tops = [ WALLET_SILK, WALLET_POINT, WALLET_GIFT_SILK ]
-		.map( names => renewalMallControl( info, names.value ).rect[1] )
-		.sort( ( a, b ) => a - b );
-	let authored = Infinity;
-	for ( let i = 1; i < tops.length; i++ ) authored = Math.min( authored, tops[i]! - tops[i - 1]! );
-	if ( rows < 2 ) return authored;
-	const silk = renewalMallControl( info, WALLET_SILK.value ).rect;
-	const bg = renewalMallControl( info, "GDR_ITEM_MALL_MYINFO_BG" ).rect;
-	const room = bg[1] + bg[3] - silk[3] - silk[1];
-	return Math.min( authored, Math.floor( room / (rows - 1) ) );
+function renewalHonorPrice(
+	offer: MallOffer,
+	rects: { readonly value: UiRect; readonly mark: UiRect; readonly count: UiRect; },
+	unitWord: string,
+	goldWord: string
+): RenewalMallOp[] {
+	const ops = [
+		renewalTextOp( String( offer.honor ), rects.value, GOLD, 2 ),
+		renewalTextOp( unitWord, rects.mark, WHITE, 1 )
+	];
+	const gold = mallGoldText( offer, goldWord );
+	if ( gold ) ops.push( renewalTextOp( gold, rects.count, WHITE, 2 ) );
+	return ops;
 }
 
 /*

@@ -84,6 +84,10 @@ export const MACRO_CURE_ABNORMAL = 0x17fafff;
 const PERCENT_SCALE = 0.01;
 // Native pet HGP / satiety scale (CosRecord.satiety, item +0x34).
 export const PET_SATIETY_MAX = 10000;
+// The attack pet's companion band: the only companion with a hunger
+// gauge, and the only one the server feeds (cosfeeding.go applyPetFeed,
+// natively only the owner's live attack pet accepts HGP food).
+const ATTACK_PET_BAND = 3;
 // Slots below this are the equipment sockets, never a potion source.
 export const BAG_FIRST_SLOT = 13;
 // Expendable class bits, same mask autoPotionItemSlot reads.
@@ -356,7 +360,11 @@ export function macroPetFacts( input: {
 		hp,
 		// Prefer a live vital, then the caller's catalog/training stamp.
 		maxHp: vital?.maxHp || record.maxHp || 0,
-		satiety: vital?.satiety ?? record.satiety ?? 0,
+		// INFERENCE (BR-261211-1251-8C63): a transport or a riding horse
+		// has no hunger. Its missing satiety read as 0 made it always hungry,
+		// and every re-arm sent food the server refuses ("Cannot find
+		// target" twice a second); it reads full instead.
+		satiety: record.band === ATTACK_PET_BAND ? vital?.satiety ?? record.satiety ?? 0 : PET_SATIETY_MAX,
 		abnormal: vital?.abnormal ?? 0,
 		dead: record.dead || hp <= 0,
 		summonState: linked?.summon?.state ?? summonState

@@ -253,9 +253,18 @@ struck only by a trader or a hunter, a hunter bandit only by a thief,
 and a player outside job mode (no suit answers state 4) by neither,
 with the generic 0x3006 the validation answers. A Battle Arena world
 runs the arena's check instead (battlearena_attack.go).
+
+A ranked duel's spectator strikes no monster, as no player: the basic
+attack, skills, area victims and a companion's strike through its owner
+all ask here (port-only, custom: SRO_PVP_QUEUE, pvpduel_watch.go). The
+watch's move already dropped any attack or cast the spectator had
+running (relocateCharacter), and leaving the watch lifts this again.
 ================
 */
 func (rt *Runtime) monsterTargetRefusal(division string, attacker *enterworld.Character, target monster.Instance, now int64) uint16 {
+	if rt.pvpDuelWatching(attacker) {
+		return pvpDuelSealedRefusal
+	}
 	// A Battle Arena world answers with its own check alone
 	// (battlearena_attack.go).
 	if code, arena := rt.battleArenaMonsterRefusal(division, attacker, attacker.NativeBodyStatus, target, now); arena {

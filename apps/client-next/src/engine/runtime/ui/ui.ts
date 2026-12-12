@@ -255,17 +255,27 @@ import {
 	mallQuestionLayout,
 	mallSilkPeriodTexts,
 	mallSilkHistoryDate,
-	MALL_ROWS_PER_PAGE
+	mallSilkPageNode,
+	mallSilkPagePlace,
+	MALL_ROWS_PER_PAGE,
+	MALL_SILK_BACKDROP
 } from "@/engine/foundation/ui/item-mall-layout";
 import {
 	RENEWAL_GOODS_PER_PAGE,
-	RENEWAL_MALL_HEIGHT,
 	RENEWAL_MALL_WIDTH,
 	renewalMallOrigin,
 	renewalNameLayout
 } from "@/engine/foundation/ui/renewal-mall";
 import { renewalMallPictures, renewalMallView } from "./hud/renewal-mall-view";
+import { createMallDoll } from "./hud/mall-doll";
 import { EARNED_SILK_CAPTION, silkWalletHelp } from "@/engine/foundation/ui/mall-wallet";
+import { renewalMallHeight } from "@/engine/foundation/ui/renewal-mall-wallet";
+import {
+	mallCompactPrice,
+	mallHonorBalanceText,
+	mallPriceAmount,
+	mallPriceUnitKey
+} from "@/engine/foundation/ui/mall-honor";
 import {
 	quickslotCooldownQuads,
 	inventoryItemCooldownQuads,
@@ -653,8 +663,10 @@ import {
 	PVP_KINGS_WIDTH,
 	PVP_QUEUE_HEIGHT,
 	PVP_QUEUE_WIDTH,
+	pvpDuelClockEnd,
 	pvpDuelLiveMatch,
 	pvpDuelOverlay,
+	pvpDuelOverlayBottom,
 	pvpKingsView,
 	pvpQueueView
 } from "./hud/pvp-duel-view";
@@ -809,7 +821,7 @@ import {
 	questRewardValueRows,
 	rewardNeedsPick
 } from "@/engine/foundation/ui/quest-presentation";
-import { questHuntTarget, questTrackerPlacement, questTrackerSize } from "@/engine/foundation/ui/quest-list";
+import { questHuntTarget, questTrackerPlacement } from "@/engine/foundation/ui/quest-list";
 import { uniqueBannerQuads } from "@/engine/foundation/ui/unique-banner";
 import { nearestGroundItem } from "@/engine/foundation/gameplay/ground-item";
 import {
@@ -2207,7 +2219,7 @@ export function createUi( ports: UiPorts ) {
 	const uniqueHistoryHud = createUniqueHistoryHud();
 	const dynamicRankingHud = createDynamicRankingHud();
 	// Port-only, custom (SRO_PVP_QUEUE): the ranked duel's HUD state.
-	const pvpDuelHud = createPvpDuelHud();
+	const pvpDuelHud = createPvpDuelHud( { experimental, overlayBottom: pvpDuelOverlayBottom } );
 	// The later client's Title window (#3502): its pick and scroll.
 	const titleWindowHud = createTitleWindowHud();
 	// Port-only (#3531): the Unique Status window's last drawn list (its
@@ -2297,7 +2309,7 @@ export function createUi( ports: UiPorts ) {
 	const partySummonHud = createPartySummonHud();
 	// The Forgotten World recall roster and its status labels (#4896).
 	const partyRecallHud = createPartyRecallHud();
-	const itemMall = createItemMall();
+	const itemMall = createItemMall(), mallDoll = createMallDoll();
 	// CIFMallNotifyWnd (mall-notify.ts): "pending" until the session's first
 	// world entry decides it, as 683B40's +0x6FC latch; then shown or closed.
 	// Deliberate deviation (owner, 2026-10-28): a close is remembered per
@@ -2487,10 +2499,10 @@ export function createUi( ports: UiPorts ) {
 				if ( notice ) notificationBanner.show( notice );
 			}
 		}
-		// Port-only: survival deaths return automatically, without the native town-rebirth prompt.
+		// Port-only: survival deaths and a ranked duel's fallen stand up without the rebirth prompt.
 		const definition = (next.gameplay?.fortress?.worldId ?? 0) & 65535;
 		const arena = next.gameplay?.pose?.regionId === 25580 && (definition === 30 || definition === 31);
-		const due = !arena && !!deathIdentity &&
+		const due = !arena && !pvpDuelLiveMatch( next.gameplay?.pvpDuel, Date.now() ) && !!deathIdentity &&
 			(deathRequested || now >= Math.min( deathStateAt ?? Infinity, deathLifeAt + 5000 ) + 3000);
 		if ( due !== rebirthDue ) {
 			rebirthDue = due;
@@ -3082,7 +3094,8 @@ export function createUi( ports: UiPorts ) {
 		hudCopy,
 		skillsOf,
 		structureRemoveAction,
-		sendGameplay
+		sendGameplay,
+		topReserve: view => pvpDuelHud.overlayBottom( view.next?.gameplay, Date.now() )
 	} );
 	const minimapHud = createMinimapHud( {
 		draw: hudDraw,
@@ -3180,7 +3193,8 @@ export function createUi( ports: UiPorts ) {
 		ROOT,
 		sendGameplay,
 		experimental,
-		serverEventLayout
+		serverEventLayout,
+		trackerHeight: () => questList?.columnHeight( hudCopy ) ?? 0
 	} );
 	const mainPopupHud = createMainPopupHud( {
 		draw: hudDraw,
@@ -6865,8 +6879,8 @@ export function createUi( ports: UiPorts ) {
 				mapHud.locate( target );
 				setPanel( "Map" );
 			}
-		} else if ( id.startsWith( "quest-tracker-fold:" ) ) {
-			questList?.toggleFolded( Number( id.slice( 19 ) ) );
+		} else if ( id.startsWith( "quest-tracker-" ) ) {
+			questList?.handleControl( id );
 		} else if ( id === "quest-scroll-up" || id === "quest-scroll-down" ) {
 			questList?.scrollBy( id.endsWith( "up" ) ? -1 : 1 );
 		} else if ( id.startsWith( "skill-learn:" ) ) practice = { mode: PRACTICE_SKILL, id: Number( id.slice( 12 ) ) };
@@ -8492,6 +8506,12 @@ export function createUi( ports: UiPorts ) {
 		*/
 		event( event: UiEvent ) {
 			if ( disposed ) return;
+			// The Item Mall mannequin's drag and wheel (mall-doll.ts) only ever name
+			// its region, which a dialog drawn over it hides from both.
+			if ( mallDoll.event( event, controls ) ) {
+				dirty = true;
+				return;
+			}
 			if (
 				event.kind === "scroll" && topmostControlAt( controls, event.x, event.y )?.id === "party-join-progress"
 			) return;
@@ -10621,7 +10641,7 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( extendedQuickslotHud.event( event ) ) {
+			if ( extendedQuickslotHud.event( event ) || questList?.trackerEvent( event ) ) {
 				dirty = true;
 				return;
 			} // Port-only, not native (v1.696 interface, #5118): second-bar dragging.
@@ -13038,7 +13058,7 @@ export function createUi( ports: UiPorts ) {
 				if ( resLayoutResources.step( true, collectionBook.on() ) ) dirty = true;
 				if ( !questList && resLayoutResources.data() ) {
 					const layouts = resLayoutResources.data()!;
-					questList = createQuestList( layouts.questList, layouts.questMiniList );
+					questList = createQuestList( layouts.questList, layouts.questMiniList, experimental );
 				}
 				if ( questList ) {
 					questList.observe( {
@@ -13312,7 +13332,7 @@ export function createUi( ports: UiPorts ) {
 				view.hoveredEntity === next.hoveredEntity &&
 				view.berserkGauge?.displayed === next.berserkGauge?.displayed && view.width === next.width &&
 				view.height === next.height;
-			if ( sroMacroHud.tickSkillHover( now ) ) dirty = true;
+			if ( sroMacroHud.tickSkillHover( now ) || pvpDuelHud.countPulse( next.gameplay, now ) ) dirty = true;
 			if ( stableWorld && !dirty ) return null;
 			if (
 				!loading && !next.frontend && !dirty && now < nextPoll && view?.resourceError === next.resourceError &&
@@ -15236,15 +15256,13 @@ export function createUi( ports: UiPorts ) {
 				hudView.boardSuppressed = boardSuppressed;
 				hudView.simulationTimeMs = next.simulationTimeMs ?? 0;
 				buffBoardHud.draw( drawFrame, hudView, experimental.state().saved.warlockDotIcons );
-				durabilityWarningHud.draw( drawFrame, hudView, w );
 				// The plate's owner: the flag war's mission timer, or (port-only,
 				// #3910, the Experimental row) the Battle Arena's match clock,
 				// which the later client arms on the same CIFTimerWnd (VSRO
 				// 89FE64 on the begin, 89D1C4 on every match state).
 				// Port-only, custom: a duel's phase clock arms it too, its
 				// wall-clock end read onto the simulation clock.
-				const duelMatch = pvpDuelLiveMatch( game?.pvpDuel, Date.now() );
-				const duelEndsAt = duelMatch ? quickslotTime + duelMatch.phaseEndsAtMs - Date.now() : 0;
+				const duelEndsAt = pvpDuelClockEnd( game?.pvpDuel, quickslotTime, Date.now() );
 				const timerEndsAt = game?.flagWar?.timerEndsAt || game?.battleArena?.match?.timerEndsAt || duelEndsAt;
 				if ( hudData && timerEndsAt ) {
 					const plate = hudData.windows.iftimerwnd;
@@ -15403,20 +15421,14 @@ export function createUi( ports: UiPorts ) {
 						);
 					}
 				}
-				// The right column under the minimap (right-column-layout.ts),
-				// on the desktop v1.150 layout: the bar's default spot hangs
-				// under the gauge slot and the icon row, the guides under it.
+				// The right column under the minimap (right-column-layout.ts): gauge
+				// slot, icon row, quest tracker, then the bar's default spot.
 				hudView.worldVisible = worldVisible;
 				const columnMinimap = compact ? undefined : minimapHud.deskCorner( hudView, w );
-				const columnAbove = guideIconsHud.columnAbove( drawFrame, hudView, columnMinimap );
-				extPlacement.setColumn( columnAbove );
+				extPlacement.setColumn( guideIconsHud.columnAbove( drawFrame, hudView, columnMinimap ) );
 				extendedQuickslotHud.draw( drawFrame, hudView );
-				if ( columnAbove !== undefined ) {
-					hudView.guideColumn = {
-						above: columnAbove,
-						bar: extendedQuickslotHud.bounds()
-					};
-				}
+				const columnBar = extendedQuickslotHud.bounds();
+				hudView.guideColumn = guideIconsHud.guideColumn( drawFrame, hudView, columnMinimap, columnBar );
 				if ( clearHotbar ) {
 					button(
 						"hotbar-clear",
@@ -16001,10 +16013,8 @@ export function createUi( ports: UiPorts ) {
 					} ) );
 				}
 				if ( hudData && phase === "world" && pvpQueueOn ) {
-					// Port-only, custom (SRO_PVP_QUEUE): the status re-ask while
-					// the queue window is open or the player queued
-					// (hud/pvp-duel-hud.ts), then the top-center queue pill,
-					// match line and verdict card.
+					// Port-only, custom (SRO_PVP_QUEUE): the status re-ask while the queue window is
+					// open or the player queued (hud/pvp-duel-hud.ts), then the top-center overlay.
 					const ask = pvpDuelHud.statusAsk( pvpDuel, panel === PVP_QUEUE_PANEL, Date.now() );
 					if ( ask ) sendGameplay( ask );
 					pvpDuelHud.noteFeed( pvpDuel, Date.now() );
@@ -19299,11 +19309,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( infoAdmission, "quest-info" );
 				}
 				if ( questList?.trackedCount() ) {
-					// The HUD mini tracker (issue #4245): tracked
-					// quests at the right edge from y=267, under the minimap,
-					// stepping below the windows already occupying it.
-					const entries = questList.trackerEntries( hudCopy ), [, height] = questTrackerSize( entries, 30 );
-					const windows = [ ...admittedWindows.values() ].flatMap( win => win.blocks );
+					// The HUD mini tracker (issue #4245): tracked quests at the right
+					// edge from y=267, under the minimap, stepping below the windows
+					// and the right column's members already occupying it (guide-icons-hud.ts).
+					const height = questList.trackerHeight( hudCopy );
+					const column = guideIconsHud.occupied( extPlacement.columnBar( extendedQuickslotHud.bounds() ) );
+					const windows = [ ...admittedWindows.values() ].flatMap( win => win.blocks ).concat( column );
 					const [tx, ty] = questTrackerPlacement( {
 						screenWidth: w,
 						screenHeight: h,
@@ -22164,12 +22175,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					nativeFrame( root, px, py, hudCopy( root.text ), "academy-honor-close" );
 					nativePage( layout, px, py, [ 3, 4, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39 ] );
 					// 6E8C10 creates RankingListBtn and leaves it shown: the five column
-					// heads (Rank, Class, Guardian, Level, Graduation; CIFButton ids
-					// 20-24 on the gil_subj_button plates) beside the Guild bar (25).
+					// heads (CIFButton ids 20-24: Rank, Class, Guardian, Graduation, Level,
+					// on the gil_subj_button plates) beside the Guild bar (25).
 					// No handler of the window reads them, so they draw as plates
 					// with their captions and take no input.
-					// Port-only (SRO_ACTIVITY_HONOR, 0x3FD5): the count column heads
-					// "Honor Points" while the rows carry weekly honor.
+					// Port-only (SRO_ACTIVITY_HONOR, 0x3FD5): the count and name columns
+					// head "Honor Points" and "Name" while the rows carry weekly honor.
 					const pointsColumn = game?.academy?.honorPointsColumn === true;
 					for ( const id of ACADEMY_HONOR_HEADER_IDS ) {
 						const head = byId( id );
@@ -26253,7 +26264,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							if ( resources.has( mark.path ) ) {
 								quads.push( {
 									characterAnchor: entity.gid,
-									rect: [ -16, mark.y, 32, 32 ],
+									rect: [ -(mark.size ?? 32) / 2, mark.y, mark.size ?? 32, mark.size ?? 32 ],
 									clip: full,
 									uv: [ 0, 0, 1, 1 ],
 									texture: mark.path,
@@ -26783,7 +26794,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const snowArt = nativeImage( SERVER_EVENT_ART + "snow.ddj" );
 				paths.push( snowArt );
 				if ( resources.has( snowArt ) ) {
-					const snow = serverEventLayout( w, hudCorner, extendedQuickslotHud.bounds() ).snow;
+					const snow = serverEventLayout( w, hudCorner, extendedQuickslotHud.bounds() ).closed;
 					image( snow, snowArt );
 					blocks.push( snow );
 					controls.push( { id: "server-event-open", label: "Server Mission", kind: "button", rect: snow } );
@@ -31477,10 +31488,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				function drawMallSilkPage( sx: number, sy: number ) {
 					const shop = data.windows.ifitemmallshop!;
 					for ( const node of authoredPaintOrder( shop ) ) {
-						if (
-							node.creationSection === 3 || node.creationSection === 4 ||
-							node.creationSection === 5 || node.creationSection === 9
-						) authoredChrome( node, sx, sy );
+						if ( mallSilkPageNode( node ) ) authoredChrome( node, sx, sy );
 					}
 					const history = game?.itemMallSilkHistory;
 					const shown = history?.period === state.silk.period && history?.list === state.silk.list ?
@@ -31589,36 +31597,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 					}
 				}
-				/*
-				================
-				mallSilkPagePlace
-
-				Where the Buying list page stands on the renewal window:
-				its authored frame (the classic shop's sections 3, 4, 5
-				and 9) centred on the window, as the native list is its
-				own window over the mall. Returns the shop origin to
-				draw at and the panel's screen rect to block input with.
-				================
-				*/
-				function mallSilkPagePlace( origin: readonly [number, number] ) {
-					const shop = data.windows.ifitemmallshop!;
-					let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-					for ( const node of authoredPaintOrder( shop ) ) {
-						if (
-							node.creationSection !== 3 && node.creationSection !== 4 &&
-							node.creationSection !== 5 && node.creationSection !== 9
-						) continue;
-						left = Math.min( left, node.rect[0] );
-						top = Math.min( top, node.rect[1] );
-						right = Math.max( right, node.rect[0] + node.rect[2] );
-						bottom = Math.max( bottom, node.rect[1] + node.rect[3] );
-					}
-					if ( !Number.isFinite( left ) ) return { sx: origin[0], sy: origin[1], block: null };
-					const sx = origin[0] + Math.round( (RENEWAL_MALL_WIDTH - (right - left)) / 2 ) - left;
-					const sy = origin[1] + Math.round( (RENEWAL_MALL_HEIGHT - (bottom - top)) / 2 ) - top;
-					const block: UiRect = [ sx + left, sy + top, right - left, bottom - top ];
-					return { sx, sy, block };
-				}
 				// Underlying windows retain state while the mall is open; CGWndBase
 				// input dispatch (9FEC50 -> CGInterface_OnWorldMessage 67CCA0) still
 				// forwards world pointer events outside CIFItemMall's bounds.
@@ -31686,7 +31664,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					mallText(
 						`Silk ${game.itemMall?.silk ?? 0}   Earned ${game.itemMall?.earnedSilk ?? 0}   Gift ${
 							game.itemMall?.giftSilk ?? 0
-						}   Points ${game.itemMall?.points ?? 0}`,
+						}   Points ${game.itemMall?.points ?? 0}${mallHonorBalanceText( game.itemMall )}`,
 						[ margin, 52, Math.max( 1, contentWidth - 64 ), 28 ]
 					);
 					if ( state.pointDialog || state.selected || state.question ) {
@@ -31767,8 +31745,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							mallText(
 								mallPurchaseOutcomeText(
 									game.itemMall,
-									offer.silk * state.quantity,
-									offer.giftSilk * state.quantity,
+									[ offer ],
+									state.quantity,
 									state.points,
 									false
 								),
@@ -31813,13 +31791,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							if ( (question.kind === "basket" || question.kind === "worn") && game.itemMall ) {
 								// Port-only (#4133): as the single purchase above.
 								mallText(
-									mallPurchaseOutcomeText(
-										game.itemMall,
-										question.offers.reduce( ( sum, offer ) => sum + offer.silk, 0 ),
-										question.offers.reduce( ( sum, offer ) => sum + offer.giftSilk, 0 ),
-										state.points,
-										true
-									),
+									mallPurchaseOutcomeText( game.itemMall, question.offers, 1, state.points, true ),
 									[ dx, h - touch - margin - 40, dw, 32 ]
 								);
 							}
@@ -31950,14 +31922,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								0
 							);
 							if ( game.localGid && previewRect[2] > 0 && previewRect[3] > 0 ) {
-								quads.push( {
-									doll: { gid: state.previewGid ?? game.localGid, yaw: 0 },
-									texture: "__doll",
-									rect: previewRect,
-									uv: [ 0, 0, 1, 1 ],
-									color: white,
-									clip: full
-								} );
+								quads.push( mallDoll.quad( previewRect, state.previewGid ?? game.localGid, full ) );
+								controls.push( mallDoll.control( previewRect ) );
 							}
 							mallButton( "item-mall-root:4", "Buy worn", [
 								margin,
@@ -32039,7 +32005,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									cardWidth - 44,
 									36
 								] );
-								mallText( `Silk ${offer.silk}   Gift ${offer.giftSilk}`, [
+								mallText( mallCompactPrice( offer, hudCopy ), [
 									x + 4,
 									y + 40,
 									cardWidth - 8,
@@ -32123,8 +32089,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					itemMall.setPageSize( renewalMall ? RENEWAL_GOODS_PER_PAGE : MALL_ROWS_PER_PAGE );
 					state = itemMall.read( game.itemMall );
 					if ( renewalMall ) {
-						const origin = renewalMallOrigin( w, h );
-						const windowRect: UiRect = [ origin[0], origin[1], RENEWAL_MALL_WIDTH, RENEWAL_MALL_HEIGHT ];
+						const height = renewalMallHeight( game.itemMall );
+						const origin = renewalMallOrigin( w, h, height );
+						const windowRect: UiRect = [ origin[0], origin[1], RENEWAL_MALL_WIDTH, height ];
 						blocks.push( windowRect );
 						const ops = renewalMallView( {
 							data: renewalMall,
@@ -32137,7 +32104,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							wearable: state.offers.map( offer =>
 								!!game.itemMall && itemMall.canWear( offer, game.itemMall )
 							),
-							searchFocused: focus === "item-mall-search"
+							searchFocused: focus === "item-mall-search",
+							textWidth: ( value, bold ) => text.run( value, bold ? 2 : 0 ).width,
+							goodsTitle: experimental.state().saved.mallGoodsTitle
 						} );
 						paths.push( ...renewalMallPictures( ops, PARTS ) );
 						for ( const op of ops ) {
@@ -32154,7 +32123,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									)
 								);
 							} else if ( op.kind === "image" ) {
-								image( op.rect, op.path );
+								image( op.rect, op.path, white, op.uv );
 							} else if ( op.kind === "tile" ) {
 								quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
 							} else if ( op.kind === "icon" ) {
@@ -32251,20 +32220,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									);
 								}
 							} else if ( game.localGid ) {
-								quads.push( {
-									doll: { gid: state.previewGid ?? game.localGid, yaw: 0 },
-									texture: "__doll",
-									rect: op.rect,
-									uv: [ 0, 0, 1, 1 ],
-									color: white,
-									clip: full
-								} );
+								quads.push( mallDoll.quad( op.rect, state.previewGid ?? game.localGid, full ) );
+								controls.push( mallDoll.control( op.rect ) );
 							}
 						}
 						closeButton( origin[0] + RENEWAL_MALL_WIDTH - 26, origin[1] + 10, "item-mall-close" );
 						if ( state.silk.open ) {
-							const place = mallSilkPagePlace( origin );
-							if ( place.block ) blocks.push( place.block );
+							const place = mallSilkPagePlace( data.windows.ifitemmallshop!, origin, height );
+							if ( place.block ) {
+								blocks.push( place.block );
+								rect( place.block, MALL_SILK_BACKDROP );
+							}
 							drawMallSilkPage( place.sx, place.sy );
 						}
 					} else {
@@ -32354,6 +32320,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								oy + infoOrigin[1]
 							);
 							paths.push( PICTURE_CLIP_PLAYER );
+							const [dx, dy, dw, dh] = authoredRect( mallControl( root, 9 ), ox, oy );
+							// 6BB5BA applies the native viewport insets before its 30-degree camera.
+							const dollRect: UiRect = [ dx + 2, dy + 15, dw - 2, dh - 37 ];
 							quads.push( {
 								portraitGid: game.localGid,
 								texture: "__portrait",
@@ -32362,18 +32331,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								color: white,
 								clip: full,
 								mask: pictureClip( PICTURE_CLIP_PLAYER, picture )
-							}, {
-								doll: { gid: state.previewGid ?? game.localGid, yaw: 0 },
-								texture: "__doll",
-								rect: (() => {
-									const [x, y, width, height] = authoredRect( mallControl( root, 9 ), ox, oy );
-									// 6BB5BA applies the native viewport insets before its 30-degree camera.
-									return [ x + 2, y + 15, width - 2, height - 37 ];
-								})(),
-								uv: [ 0, 0, 1, 1 ],
-								color: white,
-								clip: full
-							} );
+							}, mallDoll.quad( dollRect, state.previewGid ?? game.localGid, full ) );
+							controls.push( mallDoll.control( dollRect ) );
 						}
 						for (
 							const [id, value] of [
@@ -32685,8 +32644,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										ry,
 										mallTitle( hudCopy( offer.name ), offer )
 									);
-									authoredText( mallControl( row, 10 ), rx, ry, String( offer.silk ) );
-									authoredText( mallControl( row, 8 ), rx, ry, hudCopy( "UIIT_STT_SILKMALL_SILK" ) );
+									authoredText( mallControl( row, 10 ), rx, ry, String( mallPriceAmount( offer ) ) );
+									authoredText( mallControl( row, 8 ), rx, ry, hudCopy( mallPriceUnitKey( offer ) ) );
 									const icon = iconPath( offer.icon );
 									if ( icon ) authoredImage( { ...mallControl( row, 1 ), texture: icon }, rx, ry );
 									const mark = state.categoriesLater ? mallBadgeMark( offer.badge ) : undefined;
@@ -32806,8 +32765,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							my,
 							mallPurchaseOutcomeText(
 								game.itemMall,
-								state.selected.silk * state.quantity,
-								state.selected.giftSilk * state.quantity,
+								[ state.selected ],
+								state.quantity,
 								state.points,
 								false
 							)
@@ -33000,13 +32959,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								{ ...template, rect: [ 16, layout.noticeY, layout.width - 32, 14 ] },
 								mx,
 								my,
-								mallPurchaseOutcomeText(
-									game.itemMall,
-									question.offers.reduce( ( sum, offer ) => sum + offer.silk, 0 ),
-									question.offers.reduce( ( sum, offer ) => sum + offer.giftSilk, 0 ),
-									state.points,
-									true
-								)
+								mallPurchaseOutcomeText( game.itemMall, question.offers, 1, state.points, true )
 							);
 						}
 						authoredLabeledButton(
@@ -33462,6 +33415,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 				}
 			}
+			hudView.hudCorner = hudCorner;
+			hudView.game = game;
+			if ( worldVisible ) durabilityWarningHud.draw( drawFrame, hudView, guideIconsHud.columnGuide );
+			guideIconsHud.drawMacroGuide( drawFrame, hudView );
 			if ( worldVisible ) {
 				paths.push(
 					nativeImage( ROOT + "interface/ifcommon/com_tooltip_corner.ddj" ),
@@ -33548,23 +33505,19 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						),
 						item = items[0];
 					if ( id.startsWith( "item-mall-offer:" ) || id.startsWith( "item-mall-popup:" ) ) {
-						// The classic row's icon names its package; a renewal card
-						// names its place on the page (renewal-mall-view.ts).
+						// The classic row's icon names its package; a renewal card its place on the page
+						// (renewal-mall-view.ts). No card tooltip covers an open card menu (owner, 2026-12-11).
+						const mall = game.itemMall && itemMall.read( game.itemMall );
 						const offer = id.startsWith( "item-mall-offer:" ) ?
 							game.itemMall?.offers.find( row =>
 								row.packageId === Number( id.slice( "item-mall-offer:".length ) )
 							) :
-							game.itemMall &&
-							itemMall.read( game.itemMall ).offers[Number( id.slice( "item-mall-popup:".length ) )];
+							mall && mall.popup < 0 && mall.offers[Number( id.slice( "item-mall-popup:".length ) )];
 						if ( offer ) {
 							tooltip = [
 								{ value: mallTitle( lookup( offer.name ), offer ), color: 0xffffffff, heading: true },
 								...tooltipDescription( lookup( offer.description ) ),
-								...mallTooltipRows( offer, {
-									rollOfCloth: lookup( "UIIT_STT_ROLL_OF_CLOTH" ),
-									silk: lookup( "UIIT_STT_SILKMALL_SILK" ),
-									giftSilk: lookup( "UIIT_CTL_SILK_INQUIRY_GET_SILK" )
-								} )
+								...mallTooltipRows( offer, lookup )
 							];
 						}
 					}
@@ -33800,11 +33753,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 			}
 			const hudData = hud.data();
-			// The level-up quest notice (#2310): the blinking icon at its
-			// native spot, painted in the topmost group because 69CCA0
-			// brings its own window to the front (69C150), over the
-			// minimap plate that covers the spot. Its QuestInfo window
-			// draws with the other windows.
+			// The level-up quest notice (#2310): the blinking icon, painted
+			// in the topmost group because 69CCA0 brings its own window to
+			// the front (69C150). Its native spot sits on the extended bar's,
+			// so it joins the right column's guides (owner, 2026-12-11). Its
+			// QuestInfo window draws with the other windows.
 			if ( hudData && questInfo.iconVisible() ) {
 				const iconPath = questInfo.iconPath();
 				// Demanded before the size gate, not inside it: an image
@@ -33812,7 +33765,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				paths.push( iconPath );
 				const iconSize = resources.size( iconPath );
 				if ( iconSize ) {
-					const iconRect: UiRect = guideIconsHud.slot( "quest", [
+					const iconRect: UiRect = guideIconsHud.columnGuide( "quest", [
 						w - QUEST_INFO_ICON_X_INSET,
 						QUEST_INFO_ICON_Y,
 						iconSize[0],
@@ -33827,9 +33780,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					} );
 				}
 			}
-			hudView.hudCorner = hudCorner;
-			hudView.game = game;
-			guideIconsHud.drawMacroGuide( drawFrame, hudView );
 			const guideIconsChanged = guideIconsHud.endFrame();
 			mapHud.details( { worldVisible, panel, pressed, hover, full, paths, quads, text, resources, rect } );
 			targetMenuHud.draw( drawFrame, hudView );

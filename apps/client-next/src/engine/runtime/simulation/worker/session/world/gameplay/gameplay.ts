@@ -3733,7 +3733,8 @@ state here before a command can claim a native wire conversation.
 			if (
 				command.kind === "pvp-duel-join" || command.kind === "pvp-duel-leave" ||
 				command.kind === "pvp-duel-status" ||
-				command.kind === "pvp-duel-board"
+				command.kind === "pvp-duel-board" || command.kind === "pvp-duel-matches" ||
+				command.kind === "pvp-duel-watch" || command.kind === "pvp-duel-unwatch"
 			) {
 				// Port-only, custom (SRO_PVP_QUEUE): 0x7FE1, the ranked
 				// duel's asks. Not entered yet sends nothing.

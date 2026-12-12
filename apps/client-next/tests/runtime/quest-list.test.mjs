@@ -128,11 +128,11 @@ test("placement: right edge from y 267, under the minimap; a window it would ove
 	const wide = model.questTrackerPlacement(
 		{ screenWidth: 1280, screenHeight: 800, width: 324, height: 60, windows: [ [ 950, 250, 330, 120 ] ] }
 	);
-	assert.deepEqual( wide, [ 956, 370 ], "a window at the right edge moves it below, on the same side" );
+	assert.deepEqual( wide, [ 956, 374 ], "a window at the right edge moves it below, 4 px under, on the same side" );
 	const narrow = model.questTrackerPlacement(
 		{ screenWidth: 1280, screenHeight: 800, width: 324, height: 60, windows: [ [ 1000, 240, 200, 40 ] ] }
 	);
-	assert.equal( narrow[1], 280 );
+	assert.equal( narrow[1], 284, "never touching the window above (owner 2026-12-12)" );
 	const clamped = model.questTrackerPlacement( {
 		screenWidth: 250,
 		screenHeight: 200,

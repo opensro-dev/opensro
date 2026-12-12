@@ -605,7 +605,9 @@ func (rt *Runtime) planRebirth(
 	}
 	// The finished match returns to town; a team-death or beginner choice
 	// must not revive inside a layer whose evacuation is already underway.
-	inPlace := !matchRebirth && rt.revivesInPlace(before.DeathKind)
+	// Port-only, custom: a ranked duel stands its own fallen up where they
+	// fell at any level (pvpduel_match.go pvpDuelRestore).
+	inPlace := !matchRebirth && (rt.revivesInPlace(before.DeathKind) || rt.pvpDuelHolds(before))
 	if inPlace && !forceTown {
 		choice = wire.RebirthAtPresentPoint
 	}

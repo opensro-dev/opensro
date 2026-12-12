@@ -190,6 +190,26 @@
 			"functions": ["measure"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/renewal-mall-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["textWidth"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/renewal-mall-title.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["textWidth"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pvp-duel-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/pvp-duel-view.ts",
+			"functions": ["pvpDuelOverlayBottom"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pvp-duel-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
+			"functions": ["state"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/frame/frame.ts",
 			"provider": "src/engine/runtime/ui/hud/resources.ts",
 			"functions": ["buttonFamily"]
@@ -401,6 +421,21 @@
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
 				"hudCopy"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/commerce-tooltip.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"lookup"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/mall-honor.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy",
+				"lookup"
 			]
 		},
 		{
@@ -965,7 +1000,7 @@
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
 			"provider": "src/engine/runtime/characters/characters.ts",
-			"functions": ["cameraTarget", "crestSource", "damageText", "dockReady", "effectCatalog", "error", "eventRain", "frameWork", "mallPreviewState", "orbGauge", "receiveFeedback", "shownCharacters", "step", "takeCameraScripts", "takePresentationDegradations"]
+			"functions": ["cameraTarget", "crestSource", "damageText", "dockReady", "effectCatalog", "error", "eventRain", "frameWork", "mallPreviewState", "orbGauge", "receiveFeedback", "setObserver", "shownCharacters", "step", "takeCameraScripts", "takePresentationDegradations"]
 		},
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
@@ -1045,7 +1080,7 @@
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
 			"provider": "src/engine/runtime/world/world.ts",
-			"functions": ["error", "loadingRegion", "progress", "pumpCameraScripts", "reconnecting", "retryTransient", "setFreeCameraKeys", "step", "terminalFailure"]
+			"functions": ["error", "loadingRegion", "progress", "pumpCameraScripts", "reconnecting", "retryTransient", "setFreeCameraKeys", "setSpectatorCamera", "spectatorFocus", "step", "terminalFailure"]
 		},
 		{
 			"consumer": "src/engine/runtime/runtime-lifetime.ts",
@@ -3386,7 +3421,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/quest-list.ts",
-			"functions": ["createQuestList", "observe", "trackedCount", "handleControl", "drawList", "drawTracker", "scrollBy", "locateQuest", "lastLocated", "trackerEntries"]
+			"functions": ["createQuestList", "observe", "trackedCount", "handleControl", "drawList", "drawTracker", "scrollBy", "locateQuest", "lastLocated"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
@@ -3397,6 +3432,21 @@
 			"consumer": "src/engine/runtime/ui/hud/quest-list.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-list.ts",
+			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
+			"functions": ["state"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-tracker-frame.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quest-tracker-frame.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/res-layout/res-layout-resources.ts",

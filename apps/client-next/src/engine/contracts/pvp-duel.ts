@@ -83,13 +83,15 @@ PvpDuelMatch
 
 The running match: its phase and when it ends, the round, each side's
 round wins, the spot (region, x, z) and the leash radius in world
-units.
+units. held marks the first warmup waiting for both sides to finish
+loading after the trip out (the shard sends it with no time left).
 ================
 */
 export interface PvpDuelMatch {
 	readonly mode: PvpDuelMode;
 	readonly phase: PvpDuelPhase;
 	readonly phaseEndsAtMs: number;
+	readonly held?: boolean;
 	readonly round: number;
 	readonly ours: number;
 	readonly theirs: number;
@@ -146,11 +148,59 @@ export interface PvpDuelBoard {
 
 /*
 ================
+PvpDuelLobby
+
+The division's queue at a glance: players queued per mode (1v1, 2v2)
+and the matches running.
+================
+*/
+export interface PvpDuelLobby {
+	readonly queued: readonly [number, number];
+	readonly matches: number;
+}
+
+/*
+================
+PvpDuelLive
+
+One running match in the spectators' list: its id, mode, phase, round,
+each side's round wins (the first side first) and its fighters, whose
+ours marks the first side.
+================
+*/
+export interface PvpDuelLive {
+	readonly id: number;
+	readonly mode: PvpDuelMode;
+	readonly phase: PvpDuelPhase;
+	readonly round: number;
+	readonly wins: readonly [number, number];
+	readonly fighters: readonly PvpDuelFighter[];
+}
+
+/*
+================
+PvpDuelLivePage
+
+One page of the running matches (pages count from 0).
+================
+*/
+export interface PvpDuelLivePage {
+	readonly page: number;
+	readonly pages: number;
+	readonly matches: readonly PvpDuelLive[];
+}
+
+/*
+================
 PvpDuelFeed
 
 Everything the HUD draws. available turns true at the first status
-answer: the shard runs the queue. leashForfeitAtMs is when staying out
-forfeits, null while inside.
+answer or lobby word: the shard runs the queue. leashForfeitAtMs is
+when staying out forfeits, null while inside. lobby is null until the
+shard's first lobby word. live is the last page of running matches
+asked for, and watching the id of the match the player spectates (0 or
+absent: none); while watching, match is that match seen from its first
+side.
 ================
 */
 export interface PvpDuelFeed {
@@ -162,5 +212,8 @@ export interface PvpDuelFeed {
 	readonly result: PvpDuelResult | null;
 	readonly resultRevision: number;
 	readonly board: PvpDuelBoard | null;
+	readonly lobby: PvpDuelLobby | null;
+	readonly live?: PvpDuelLivePage | null;
+	readonly watching?: number;
 	readonly revision: number;
 }

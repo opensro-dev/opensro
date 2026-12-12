@@ -28,7 +28,15 @@ func TestPvpDuelFramesAreFrozen(t *testing.T) {
 		want []byte
 	}{
 		{"refusal", EncodePvpDuelRefusal(PvpDuelRefuseEscape), []byte{2, 11}},
+		{"lobby", EncodePvpDuelLobby(PvpDuelLobby{Queued: [2]uint16{3, 4}, Matches: 0x102}), []byte{7, 3, 0, 4, 0, 2, 1}},
 		{"leash", EncodePvpDuelLeash(true, 5000), []byte{4, 1, 0x88, 0x13, 0, 0}},
+		// The spectators' list and watch words, as the client's
+		// pvp-duel-watch.test.mjs reads them.
+		{"matches", EncodePvpDuelMatches(PvpDuelLivePage{Page: 0, Pages: 3, Matches: []PvpDuelLive{{ID: 7, Mode: 1,
+			Phase: PvpDuelPhaseFight, Round: 2, Wins: [2]uint8{1, 0}, Fighters: []PvpDuelFighter{
+				{Side: 0, Name: "Al", Rating: 1000}, {Side: 1, Name: "Bo", Rating: 1000}}}}}),
+			[]byte{8, 0, 0, 3, 0, 1, 7, 0, 0, 0, 1, 2, 2, 1, 0, 2, 0, 2, 'A', 'l', 0xE8, 0x03, 1, 2, 'B', 'o', 0xE8, 0x03}},
+		{"watch", EncodePvpDuelWatch(7), []byte{9, 7, 0, 0, 0}},
 		{"result", EncodePvpDuelResult(PvpDuelWin, -16, 1016), []byte{5, 1, 0xF0, 0xFF, 0xF8, 0x03}},
 		{"status", EncodePvpDuelStatus(PvpDuelStatusInfo{QueuedMode: 1, WaitedMs: 1, EstimateMs: 2,
 			Standings: [2]PvpDuelStanding{{Rating: 1000, Wins: 3, Losses: 4, Rank: 5}}}),

@@ -31,6 +31,9 @@ import (
 const opShopCatalog uint16 = 11
 const opShopInventory uint16 = 12
 
+// shopTabCount bounds an NPC's tabs: an offer names its tab in one byte.
+const shopTabCount = 256
+
 /*
 ================
 ConfigureCommerce
@@ -200,7 +203,7 @@ func (rt *Runtime) eachShopOffer(npc simulation.NpcDef, visit func(uint8, commer
 	index := 0
 	for _, group := range npc.NpcTalkStoreGroups {
 		for _, tab := range group.Tabs {
-			if index > 255 {
+			if index >= shopTabCount {
 				return
 			}
 			for _, offer := range rt.Commerce.Tabs[tab.TabID] {
@@ -212,6 +215,31 @@ func (rt *Runtime) eachShopOffer(npc simulation.NpcDef, visit func(uint8, commer
 			index++
 		}
 	}
+}
+
+/*
+================
+shopTabs
+
+The NPC's tabs as the shop window lists them, each at its index among
+all of the NPC's tabs (an offer and a buy name a tab by it). A tab a
+withholding pass emptied is left out (Catalog.Emptied, port-only: no
+authored tab is empty): the window shows no empty page, and the rest
+keep their indexes.
+================
+*/
+func (rt *Runtime) shopTabs(npc simulation.NpcDef) []shopTabPresentation {
+	tabs := []shopTabPresentation{}
+	index := 0
+	for _, group := range npc.NpcTalkStoreGroups {
+		for _, tab := range group.Tabs {
+			if index < shopTabCount && !rt.Commerce.Emptied(tab.TabID) {
+				tabs = append(tabs, shopTabPresentation{Index: uint8(index), LabelSymbol: tab.LabelSymbol})
+			}
+			index++
+		}
+	}
+	return tabs
 }
 
 /*
@@ -230,13 +258,7 @@ func (rt *Runtime) shopCatalog(division string, c *enterworld.Character, gid uin
 		if npc.TalkFlags&simulation.NpcTalkFlagSpecialTrade != 0 && snapshot.ActiveCOS != nil && snapshot.ActiveCOS.Summoned {
 			p.CosGID = snapshot.ActiveCOS.GID
 		}
-		for _, group := range npc.NpcTalkStoreGroups {
-			for _, tab := range group.Tabs {
-				if len(p.Tabs) < 256 {
-					p.Tabs = append(p.Tabs, shopTabPresentation{Index: uint8(len(p.Tabs)), LabelSymbol: tab.LabelSymbol})
-				}
-			}
-		}
+		p.Tabs = rt.shopTabs(npc)
 		p.Buyback = rt.buybackOffers(rt.characterSnapshot(division, c), npc.RefObjID)
 		p.SaleQuotes = rt.shopSaleQuotes(division, snapshot, npc)
 		tax := rt.commerceTax(division, npc, snapshot)
@@ -521,7 +543,7 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 			after := rt.characterSnapshot(division, c)
 			// The shop is sent again so the balance it shows follows the
 			// purchase.
-			result.Frames = append(result.Frames, wire.PrivateLineFrame(honor.NoticeSender, honor.SpendNotice(s.honorCost, int64(rt.HonorWallet.Balance(after)))),
+			result.Frames = append(result.Frames, wire.StatusNotificationFrame(honor.SpendNotice(s.honorCost, int64(rt.HonorWallet.Balance(after)))),
 				rt.shopCatalog(division, c, q.NpcGID))
 		} else if s.honorDebited && rt.NotifyHonorPointsSpent != nil {
 			rt.NotifyHonorPointsSpent(division, snapshot, s.honorRemaining, s.honorMembers)

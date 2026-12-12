@@ -119,8 +119,13 @@ func main() {
 		churnFor    = flag.Duration("churn-for", 5*time.Minute, "how long churn mode runs")
 		arenaArg    = flag.String("arena", "", "Battle Arena mode (#3910): the scenario JSON the bots play (arena.go)")
 		arenaSuits  = flag.String("arena-suits", "", "with -arena: write the job suits' equipment rows to this directory instead of playing")
+		duelArg     = flag.String("duel", "", "ranked duel mode (SRO_PVP_QUEUE): the scenario JSON the bots play (duel.go)")
 	)
 	flag.Parse()
+	if *duelArg != "" {
+		os.Exit(duelMain(runConfig{agentURL: *agentURL, gameURL: *gameURL, serverID: *serverID, division: *division, timeout: *timeout,
+			loginRetries: arenaLoginRetries}, *duelArg, *outDir, *allowRemote))
+	}
 	if *arenaArg != "" {
 		os.Exit(arenaMain(runConfig{agentURL: *agentURL, gameURL: *gameURL, serverID: *serverID, division: *division, timeout: *timeout,
 			loginRetries: arenaLoginRetries},

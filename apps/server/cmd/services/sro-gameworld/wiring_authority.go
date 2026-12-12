@@ -224,6 +224,15 @@ func loadAuthorityTextdata(devPaths enterworld.DevPaths) (authorityTextdata, err
 		}
 		log.Infof("items: %s copied the Rudolph's trade and stack columns onto the Unicorn: %v (port-only, not native)", enterworld.EnvUnicornLikeRudolph, changed)
 	}
+	// Port-only, tuning: the winter event's stackable rewards stack 50
+	// (SRO_CHRISTMAS_REWARD_STACKS, enterworld/rewardstacks.go).
+	if enterworld.ChristmasRewardStacksFromEnv() {
+		raised, err := textdata.Items.ApplyRewardStacks(progression.ChristmasRewardCodenames())
+		if err != nil {
+			return authorityTextdata{}, err
+		}
+		log.Infof("items: %s raised %d winter reward cap(s) to 50 (port-only, not native)", enterworld.EnvChristmasRewardStacks, raised)
+	}
 	// Port-only, not native: the Item Mall transports move 1.5 times as fast.
 	if enterworld.MallTransportSpeedFromEnv() {
 		scaled, err := textdata.Items.ApplyMallTransportSpeed()

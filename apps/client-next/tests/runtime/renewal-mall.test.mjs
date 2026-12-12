@@ -31,6 +31,7 @@ const {
 	renewalPopupRect,
 	renewalRailRows,
 	renewalRailSubTitle,
+	renewalRailSubTitleFit,
 	RENEWAL_GOODS_AREA,
 	RENEWAL_GOODS_PER_PAGE,
 	renewalPagerRects,
@@ -404,6 +405,33 @@ test("the rail stacks its entries flush and stays in the left frame with any cat
 	assert.deepEqual( renewalRailSubTitle( [ 10, 20, 116, 23 ] ), [ 53, 25, 93, 15 ] );
 });
 
+test("a sub-category's title stays inside its slot: short ones at the native indent, long ones moved left", () => {
+	/** @type {[number, number, number, number]} */
+	const slot = [ 19, 100, 116, 23 ];
+	const right = slot[0] + slot[2];
+	const short = renewalRailSubTitleFit( slot, 30 );
+	assert.equal( short[0], renewalRailSubTitle( slot )[0], "a short title keeps the native indent" );
+	assert.ok( short[0] + short[2] <= right, "and ends inside the slot" );
+	const long = renewalRailSubTitleFit( slot, 84 );
+	assert.ok( long[0] < short[0] && long[2] >= 84, "a long title moves left until it fits" );
+	assert.ok( long[0] + long[2] <= right && long[0] > slot[0] );
+	const huge = renewalRailSubTitleFit( slot, 400 );
+	assert.ok( huge[0] > slot[0] && huge[0] + huge[2] <= right, "one too long for the slot is cut inside it" );
+});
+
+test("the drawn rail never puts a sub-category's title past its slot (owner, 2026-12-11)", () => {
+	const mall = renewalMall();
+	mall.toggleRailCategory( 1 );
+	mall.browse( 1, 1 );
+	const long = "Custom Avatars and More";
+	const ops = view( mall, { strings: { UIIT_STT_SILKMALL_DRESS: long } } );
+	const tab = ops.find( op => op.kind === "button" && op.id === "item-mall-tab:1" );
+	assert.ok( tab, "the avatar category's second tab is listed" );
+	const title = ops.find( op => op.kind === "text" && op.value === long );
+	assert.ok( title, "its title draws" );
+	assert.ok( title.rect[0] >= tab.rect[0] && title.rect[0] + title.rect[2] <= tab.rect[0] + tab.rect[2] );
+});
+
 test("goods cards repeat inside the parents the layouts author", () => {
 	const data = defined( decodeRenewalMall( catalogueFile() ) );
 	const mid = data.window.GDR_RENEWAL_ITEM_MALL_MID_BG.rect;
@@ -520,12 +548,16 @@ test("the rail, its sub-categories and the cards send their actions", () => {
 	// Each sub-category draws its caption from its title box, not only as
 	// the hit area's label; none draws a picture, the selected one's title
 	// is bold yellow.
-	for ( const [index, caption] of [ [ 0, "Booth" ], [ 1, "Dress" ] ] ) {
+	for ( const [index, caption] of /** @type {const} */ ([ [ 0, "Booth" ], [ 1, "Dress" ] ]) ) {
 		const tab = button( ops, "item-mall-tab:" + index );
 		assert.equal( tab.label, caption );
 		const drawn = ops.find( op => op.kind === "text" && op.value === caption );
 		assert.ok( drawn, caption + " is drawn" );
-		assert.deepEqual( drawn.rect, renewalRailSubTitle( tab.rect ), caption + " sits in its title box" );
+		// The stand-in font's width (renewal-mall-fixture.mjs): a short title
+		// keeps the native indent, its box cut at the slot's edge.
+		const fitted = renewalRailSubTitleFit( tab.rect, caption.length * 6 );
+		assert.deepEqual( drawn.rect, fitted, caption + " sits in its title box" );
+		assert.equal( drawn.rect[0], renewalRailSubTitle( tab.rect )[0], caption + " keeps the native indent" );
 	}
 	assert.equal( button( ops, "item-mall-tab:1" ).selected, true );
 	assert.deepEqual( [ button( ops, "item-mall-tab:0" ).texture, button( ops, "item-mall-tab:1" ).texture ], [

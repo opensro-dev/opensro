@@ -16,7 +16,6 @@ import (
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/restriction"
 	"opensro.online/server/internal/game/social/chatlog"
@@ -129,10 +128,10 @@ func (rt *Runtime) chatHubHandler(hub *transport.Hub, deps Dependencies, presenc
 		if rt.HonorBalance != nil {
 			if request, err := DecodeChatRequestWithLinks(payload); err == nil {
 				if answer, handled := HonorCommand(character, request.Message, rt.HonorBalance); handled {
-					// The player's own information: a private line from
-					// "Honor", never the shard notice banner.
+					// The player's own information: a status line in the
+					// message log, never chat or the shard notice banner.
 					_ = s.Send(OpChatAck, EncodeChatAckSuccess(request.ChatType, request.Second))
-					_ = s.Send(OpChatBroadcast, EncodeChatBroadcastNamed(ChatTypeWhisper, honor.NoticeSender, answer))
+					_ = s.Send(OpChatBroadcast, HonorAnswer(answer))
 					return
 				}
 			}
