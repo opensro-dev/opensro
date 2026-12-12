@@ -340,7 +340,7 @@ func (rt *Runtime) fieldCandidates(object skillobject.Object, owner *enterworld.
 		if !partyAreaReach(center, rt.liveSpawn(simulation.WorldKey(object.Division, c.Name), c, nowMs), object.Program.Radius) {
 			continue
 		}
-		if !enterworld.CharacterAlive(c) || rt.RewardActorPresent != nil && !rt.RewardActorPresent(object.Division, c.Name) {
+		if !enterworld.CharacterAlive(c) || !rt.buffRecipientPresent(object.Division, c) {
 			continue
 		}
 		gid := enterworld.ObjectIDForCharacter(c)

@@ -453,10 +453,14 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	}
 	game.items.PushDivisionPeerFrames = func(divisionID, exceptCharacterName string, frames []wire.Frame) {
 		if exceptCharacterName != "" {
-			// A character without a bound session is not in the world, so
-			// nobody can observe it and its frames have no audience.
+			// A player without a bound session is not in the world, so
+			// nobody can observe it; a RuntimeOnly actor never has one and
+			// is observed from its own object (wiring_serveractor_peers.go).
 			sources := hub.CharacterSessions(divisionID, exceptCharacterName)
 			if len(sources) == 0 {
+				if gid, ok := serverActorPeerSource(game.deps, divisionID, exceptCharacterName); ok {
+					action.BroadcastObservedFrames(hub, divisionID, 0, gid, frames)
+				}
 				return
 			}
 			if sourceGID, ok := sources[0].CharacterObjectID(); ok {

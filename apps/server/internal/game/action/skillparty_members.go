@@ -127,7 +127,7 @@ func (rt *Runtime) joinAura(u *auraUpdate, aura *partyAura, caster *enterworld.C
 		if !enterworld.CharacterAlive(member) {
 			continue
 		}
-		if rt.RewardActorPresent != nil && !rt.RewardActorPresent(aura.division, member.Name) {
+		if !rt.buffRecipientPresent(aura.division, member) {
 			continue
 		}
 		to := rt.liveSpawn(simulation.WorldKey(aura.division, member.Name), member, now)
@@ -237,4 +237,23 @@ func (rt *Runtime) auraReplacementAllowed(division string, member *enterworld.Ch
 		return true
 	}
 	return rt.requestEffectReplacement(division, member, skill, effectReplacementContext{casterIsRecipient: casterIsRecipient})
+}
+
+/*
+==================
+buffRecipientPresent
+
+Whether an area buff (a party aura's join walk, a buff field) may install
+on c now: a player's session must have its scene live (#2789, the
+RewardActorPresent gate). A RuntimeOnly actor, such as a hired caravan
+hunter, has no session and nothing to load, so it is always present
+(port-only, custom; #6114: the gate kept every party aura and buff field
+off hired units, while a targeted buff reached them).
+==================
+*/
+func (rt *Runtime) buffRecipientPresent(division string, c *enterworld.Character) bool {
+	if c.RuntimeOnly || rt.RewardActorPresent == nil {
+		return true
+	}
+	return rt.RewardActorPresent(division, c.Name)
 }
